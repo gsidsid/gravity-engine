@@ -107,17 +107,37 @@ void main(){
   tone=skin.rgb*(.62+.76*relief);rough=skin.a;
   }
 
+  // The faces of a wide stone are not plain: broken steps, stains and lichen.
+  float wide=smoothstep(.35,1.6,rest.z);
+  if(wide>0.){
+    vec4 step_=texture2D(grit,side.yx*.17+.6),stain=texture2D(grit,side*.047+.2);
+    n=normalize(n+wide*(along*((step_.r-.5)*1.1+(stain.r-.5)*1.2)+across*((step_.g-.5)*1.1+(stain.g-.5)*1.2)));
+    tone*=1.+wide*(.9*(step_.b-.5)+1.1*(stain.b-.5));
+    tone*=1.-.42*wide*smoothstep(.54,.66,.6*stain.b+.4*step_.b);
+    // Grain and small chips, which the stone's own picture is too coarse for.
+    vec4 grain=texture2D(grit,side*1.3),chip=texture2D(grit,side.yx*.47+.13);
+    n=normalize(n+wide*(along*((grain.r-.5)*1.1+(chip.r-.5)*1.3)+across*((grain.g-.5)*1.1+(chip.g-.5)*1.3)));
+    tone*=1.+wide*(.75*(grain.b-.5)+.8*(chip.b-.5));
+    relief=mix(relief,step_.b,.35*wide);
+  }
   tone=belong(tone);
+  // Wet land bleaches the rust out of a stone and lets moss grow on its top.
+  float damp=smoothstep(.45,.85,rest.w);
+  tone=mix(tone,dot(tone,vec3(.3,.59,.11))*vec3(.98,1.,.86),.7*damp);
+  tone=mix(tone,vec3(.13,.17,.07)*(.6+.7*relief),.75*damp*smoothstep(.35,.9,n.y+.5*(relief-.5)));
 
   // Earth of the place: washed against the foot, dry dust on top and in pits.
   float dry=sat(1.3-1.6*rest.w);
   vec3 earth=mix(soilLow,soilHigh,sat(.8-.6*rest.w))*(.68+.24*relief);
-  float high=min(.16,.02+.2*rest.z)*(.35+1.1*relief);
-  float dust=.5*dry*smoothstep(.25,.95,n.y)*(1.3-relief)+.2*dry;
+  // In snow the foot is drifted in, higher around a wide stone.
+  float drift=smoothstep(.15,.5,rest.y);
+  earth=mix(earth,vec3(.86,.89,.92),drift);
+  float high=min(.16+.3*drift,.02+(.2+.14*drift)*rest.z)*(.35+1.1*relief);
+  float dust=(1.-drift)*(.5*dry*smoothstep(.25,.95,n.y)*(1.3-relief)+.2*dry);
   tone=mix(tone,earth,sat(max(dust,1.-smoothstep(0.,high,rest.x*rest.z))));
 
   float clear=smoothstep(-.02,.5,rest.x);
-  float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*smoothstep(.15,.5,rest.y)*smoothstep(.02,.2,rest.x);
+  float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*drift*smoothstep(.02,.2,rest.x);
   tone=mix(tone*(1.-.22*climateAir.y),vec3(.86,.89,.92),hold);
   vec2 g=(local.xz-extent.xy)/extent.z+.5;
   vec2 trees=crownShade(local.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);
@@ -162,7 +182,7 @@ uniform vec3 sun;
 // little of its light, so its long shades are pale.
 void main(){
   float beam=1.36*max(sun.y,0.);
-  gl_FragColor=vec4(0.,0.,0.,.92*beam/(beam+.42)*depth);
+  gl_FragColor=vec4(0.,0.,0.,.92*beam/(beam+.25)*depth);
 }
 `,
 }

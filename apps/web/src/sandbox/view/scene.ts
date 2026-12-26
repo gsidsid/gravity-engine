@@ -20,6 +20,9 @@ import '@babylonjs/core/Culling/ray'
 import type {Wounds} from '../vessel'
 import {kestrelAssembly,type Assembly} from '../avionics/assembly'
 import {createStation} from '../station'
+import {takeTurns} from './compile'
+import {askForCopies} from './rehearse'
+import {Mesh} from '@babylonjs/core/Meshes/mesh'
 import {captureHorizon} from '../vessel/environment'
 import {createEffects} from '../particles'
 import {createWreckage} from '../particles/wreckage'
@@ -34,6 +37,7 @@ import {guide} from '../simulation/guidance'
 import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
+import {offsetOn,sameChart} from '../simulation/stations'
 import {createSurface,morning,surfaceLens} from './surface'
 import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
@@ -48,9 +52,11 @@ import {trajectory,type Cue} from './trajectory'
 import {orbitalPlot} from './orbit'
 import type {SurfaceMark} from '../avionics/waypoint'
 import {reference} from '../simulation/neighborhood'
+import {downed} from '../simulation/burn'
 import type {Plot} from '../maneuver/chart'
 import {localPlot} from './radar'
 import {equipment} from './hardware'
+import {prevailing} from '../simulation/weather'
 import {engines} from '../avionics/vehicle.ts'
 import {body,clamp,local,mag,rendezvous,scale,spin,sub,surfaceVelocity,unit,zero} from '../simulation/frames'
 import {RADIUS,type Triple,type Tick,type Forecast,type Pod,type View} from '../simulation/schema'
@@ -95,8 +101,13 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const params=new URLSearchParams(location.search)
  const modern=traced(params)
  const engine=new Engine(canvas,!modern,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
+ // Pictures are unpacked on another thread. The map of the planet held the page
+ // for over a second otherwise.
+ engine._features.forceBitmapOverHTMLImageElement=true
+ takeTurns(engine,()=>canvas.dataset.state==='ready')
  const scene=new Scene(engine)
  scene.useRightHandedSystem=true
+ scene.onNewMeshAddedObservable.add(mesh=>{if(mesh instanceof Mesh)askForCopies(mesh)})
  scene.clearColor=new Color4(.002,.006,.014,1)
  const camera=new Observer('observer',2.3,1.26,42,V.Zero(),scene)
  camera.minZ=.16;camera.maxZ=52000
@@ -241,6 +252,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const lost=(e:Event)=>{e.preventDefault();canvas.dataset.state='lost'}
  const restored=()=>{ready=false;forceFocus=true}
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored)
+ let touched=NaN,rested=0
  const render=()=>{
   // The event for lost graphics comes later than the loss itself.
   if(document.hidden||engine._gl.isContextLost())return
@@ -263,6 +275,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(ctrl.hull!==form){form=ctrl.hull;vessel.reshape(form)}
   if(loaded!==pod){vessel.fit(pod);loaded=pod}
   const t=craft.state.time_s,skin=air?.thermal.skin_k??295
+  // The flight ends at touchdown, but wind, snow, sea and traffic go on.
+  if(t!==touched){touched=t;rested=0}else if(air?.landed||downed(sample))rested+=dt
   if(running||hangar&&!still.matches)elapsed+=dt
   const site=sample.setup.mission==='landing'
   const surface=surfaces.set(sample),world=surface?.world
@@ -323,8 +337,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // map remains the fallback while a world or contact tile loads.
   const rot=spin*t
   const legacy=site?horizon.project(sub([RADIUS*Math.cos(rot),RADIUS*Math.sin(rot),0],craft.state.position_m)):undefined
-  const [chartE,chartS]=legacy?[-legacy[0],-legacy[2]]:air?.environment?.offset_m??[NaN,NaN]
+  // The drawn ground can be on another chart than the flight for a while.
   const survey=legacy?landingRange():surface?.sounding
+  const seat=surface?.sounding&&!sameChart(surface.sounding.place,sample.setup.place)?offsetOn(surface.sounding.place,craft.state):air?.environment?.offset_m
+  const [chartE,chartS]=legacy?[-legacy[0],-legacy[2]]:seat??[NaN,NaN]
   const drawn=surface?.displayedHeight
   const landBehind=survey&&Number.isFinite(chartE+chartS)&&!stationView&&!lane?.inside
       ?(x:number,z:number)=>{
@@ -341,7 +357,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const right=V.Cross(nose,V.Up()).normalize()
     lens.view={nose,roof:V.Cross(right,nose),eye};lens.fov=fixed.fov??.8
   }
-  const following=roadside.apply(lens,exterior,surface?.fleet,air?.environment?.offset_m,
+  const following=roadside.apply(lens,exterior,surface?.fleet,seat,
      altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
   const seated=flight&&lens.seat>0,low=flight&&lens.height<7500&&lens.range<11500
   const factor=inFlight?lens.factor:1
@@ -405,12 +421,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   floor.setEnabled(hangar)
 
   const intensity=air?clamp(Math.sqrt(Math.max(0,air.heat_w)/14000000)):0
-  const env=air?.environment,column=airColumn(altitude),[toEast,toSouth]=env?.offset_m??[0,0]
+  const env=air?.environment,column=airColumn(altitude),[toEast,toSouth]=seat??[0,0]
   const relief=site?landingRange():sounding,theme=site?'range':world?.theme??'range'
   const [gx,,gz]=site?horizon.project(sub([RADIUS*Math.cos(spin*t),RADIUS*Math.sin(spin*t),0],craft.state.position_m)):[-toEast,0,-toSouth]
   // The wind of a picture test moves the air as well, not only the flakes.
   const breeze=import.meta.env.DEV?(window as {__weather?:{wind?:Triple}}).__weather?.wind:undefined
-  const down=!!air?.crashed,lostShip=!down&&!air?.landed&&!!(air?.failed||sample.hardware?.failed)
+  const down=downed(sample),lostShip=!down&&!air?.landed&&!!(air?.failed||sample.hardware?.failed)
   const around={
     origin_m:[-gx,altitude+foot,-gz] as Triple,wind_m_s:breeze??env?.wind_m_s??zero,density_kg_m3:column.density_kg_m3,
     velocity_m_s:horizon.project(surfaceVelocity(craft.state)),gravity_m_s2:9.81,
@@ -423,14 +439,14 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(effects){
     const deep=lumen!.frame.weather.snowDepth,wet=lumen!.frame.weather.wet
     effects.feed({
-      time_s:t,dt_s:dt,ended:!!(air?.landed||air?.crashed),origin_m:around.origin_m,
+      time_s:t,dt_s:dt,ended:!!air?.landed||down,origin_m:around.origin_m,
       wind_m_s:around.wind_m_s,...column,temperature_k:env?.temperature_k??288,
       velocity_m_s:around.velocity_m_s,
       throttle:flight?power:0,thrust_n:power*200000,weight_n:240000,
       lift:gas?.lift?{thrust_n:gas.lift*liftN,speed_m_s:engines(sample.setup).liftExhaust,vanes:gas.vanes}:undefined,
       failed:flight&&!!air?.failed,near:low&&!stationView&&!!relief&&clearance<400,
       heightAt:around.heightAt,
-      groundAt:(e,s)=>lay(theme,{deck:site?Math.hypot(e,s)<44:!!world?.port&&paved(e,s),deep,wet,
+      groundAt:(e,s)=>lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,
         sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)}),
     })
   }
@@ -454,7 +470,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const eye=V.TransformCoordinates(V.Zero(),camera.getWorldMatrix())
   const center=inFlight?lens.center:new V(0,-1-altitude/RADIUS,0).subtract(eye.scale(1/RADIUS))
   const phi=lab?entry?.angle??0:Math.atan2(craft.state.position_m[1],craft.state.position_m[0])
-  const time=lab?entry?.time??0:t
+  const time=lab?entry?.time??0:t+rested
   const light=hangar?0:lab?1:mixed*mixed*(3-2*mixed)
   const night=nightWatch&&world?.port&&inFlight&&!lab&&!hangar
   const sunDir=night?new V(.591,-.273,-.779).normalize():world&&!lab&&!hangar?from(morning[world.theme]).normalize():
@@ -555,8 +571,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     // The frozen port keeps its snow. Everything else follows the air.
     const frozen=world?.theme==='ice'
     const coats=sample.skin?.frost
-    climate(frame.weather,t,frozen?.09:0,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
+    climate(frame.weather,time,frozen?.22:0,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
     frame.weather.yard=frozen?1:0
+    if(world)frame.weather.blow=prevailing(world.theme)
     if(trial){
       Object.assign(frame.weather,trial)
       const {rain,snowfall}=frame.weather,sky=frame.airborne

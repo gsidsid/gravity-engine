@@ -32,6 +32,7 @@ import { calmWeather, roofShader, soakShader, type Weather } from './rain'
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { deposits } from './matter'
+import { Drifts } from './drifts'
 import { Flakes, stillSky, type Airborne } from './flakes'
 import { period, places } from './swarm'
 import { lifts, Wash } from './wash'
@@ -111,6 +112,8 @@ export class Pipeline {
   veil?: Veil
   view = 0
   exposure = 1
+  /** How far the eye may open for a dark view, 0 to 1. */
+  private open = 0
   tracing = true
   /** Plants and stones darken what they stand on. */
   grounded = true
@@ -147,6 +150,7 @@ export class Pipeline {
   private sunTile = 0
   private soaked = false
   private snow?: SnowSheets
+  private drifts?: Drifts
   private flakes?: Flakes
   private readonly wash = new Wash()
   private readonly toCoat = Matrix.Identity()
@@ -232,7 +236,7 @@ export class Pipeline {
       fern: stage('frost feathers', frostShader, [], []),
       skyline: stage('heights for snow', skylineShader, ['roots', 'piece', 'texel'], ['web']),
       outline: stage('heights of one solid', outlineShader, ['roots', 'piece', 'texel'], ['web']),
-      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'tag', 'scars', 'deposit', 'roots'], ['heights', 'web']),
+      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'tag', 'scars', 'deposit', 'roots', 'WIND'], ['heights', 'web']),
       trace: stage(
         'paths',
         traceShader,
@@ -268,8 +272,8 @@ export class Pipeline {
       film: stage(
         'film',
         filmShader,
-        ['pitch', 'bloom', 'frame', 'exposure', 'raw'],
-        ['source', 'glow'],
+        ['pitch', 'bloom', 'frame', 'exposure', 'open', 'raw'],
+        ['source', 'glow', 'glare'],
       ),
     }
     this.hook()
@@ -398,9 +402,20 @@ export class Pipeline {
       this.finish()
       scene.updateTransformMatrix()
     })
+    const before = scene.onBeforeRenderObservable.add(() => {
+      const { weather, site, sunward } = this.frame,
+        lens = scene.activeCamera
+      if (!this.drifts && !(weather.snowDepth > 0.02 && site)) return
+      this.drifts ??= new Drifts(scene, () => this.snow)
+      if (!lens) return
+      // Its first beds come from the frame before.
+      const tall = this.targets?.h ?? engine.getRenderHeight(true)
+      this.drifts.update(this.snow && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall)
+    })
     this.release.push(() => {
       begin.remove()
       end.remove()
+      before.remove()
     })
   }
 
@@ -679,6 +694,7 @@ export class Pipeline {
         deposit,
         this.shipCoat(),
         parked,
+        weather.blow,
       )
     }
     const effect = this.bind('soak', t.soak)
@@ -1014,6 +1030,12 @@ export class Pipeline {
     effect = this.bind('film', null)
     effect._bindTexture('source', t.image[now].texture!)
     effect._bindTexture('glow', source.texture!)
+    // The hour is already in the light, and a cabin is dark beside its windows.
+    // So only daylight outside is judged by the view itself.
+    const day = frame.haze[0] && !frame.cabin ? Math.min(1, Math.max(0, frame.sunward.y * 8 - 0.2)) : 0
+    this.open = this.reset ? day : this.open + (day - this.open) * 0.06
+    effect._bindTexture('glare', t.glow[t.glow.length - 1].texture!)
+    effect.setFloat('open', this.open)
     effect.setFloat2('pitch', 1 / t.width, 1 / t.height)
     effect.setFloat('bloom', frame.bloom)
     effect.setFloat('frame', this.count)
@@ -1050,6 +1072,7 @@ export class Pipeline {
       effect.setFloat('period', period)
       effect.setFloat('shutter', 1 / 110)
       effect.setFloat('exposure', this.exposure)
+      effect.setFloat('open', this.open)
       effect.setFloat('cabin', frame.cabin)
       effect.setFloat('mapped', this.roof && frame.site ? 1 : 0)
       effect.setFloat4('plan', ...plan)
@@ -1060,6 +1083,8 @@ export class Pipeline {
       airflowOf(scene).bind(effect)
       effect._bindTexture('roof', this.roof?.texture ?? engine.emptyTexture)
       effect._bindTexture('depthMap', this.targets!.depth)
+      const { glow } = this.targets!
+      effect._bindTexture('glare', glow[glow.length - 1].texture!)
     })
   }
 
@@ -1094,6 +1119,7 @@ export class Pipeline {
     for (const s of Object.values(this.stages)) s.dispose()
     this.roof?.dispose()
     this.snow?.dispose()
+    this.drifts?.dispose()
     this.flakes?.dispose()
     this.sunMap?.dispose()
     this.hull?.texture.dispose()

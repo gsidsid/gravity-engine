@@ -3,11 +3,12 @@ import init,{landscape,landscape_share,atlas,site_plan,lay_roads,ground_seat,gro
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
-import {grid} from '../land/field.ts'
+import {grid,type LandData} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
+import {releasedRoads,takeRoads} from '../simulation/releasedRoads.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
 import type {Theme} from '../simulation/worlds.ts'
-import {seating,unpack,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {seating,unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 
 const ready=init()
 // Both the engine and this file make the pieces, and both have the hash of what
@@ -32,21 +33,56 @@ function nameOf(q:SurveyRequest){
  }
 }
 const arrays=(v:unknown):ArrayBuffer[]=>ArrayBuffer.isView(v)?[v.buffer as ArrayBuffer]:v&&typeof v==='object'?Object.values(v).flatMap(arrays):[]
-// Where trees grow depends on the parcels and roads of the site plan.
-let wood:ReturnType<typeof woodland>|undefined
-let clear:ReturnType<typeof offSite>
-function plan(key:string,world:SurveyRequest['world']){
- const site=world.port?decodeSite(site_plan(key)):undefined
- return {theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,
-   districts:site?.districts,roads:site?.roads}
+// Where trees and stones lie depends on the parcels and roads of the site plan,
+// and trees on the chart. A flight uses two charts for a while.
+type Site={wood:ReturnType<typeof woodland>,clear:ReturnType<typeof offSite>}
+const sites=new Map<string,Site>()
+const towns=new Map<string,LandData['town']>()
+/** The port that this land was levelled for, if it shows from here. */
+function townOf({theme,seed,town}:SurveyRequest['world']){
+ if(!town)return
+ const key=JSON.stringify({theme,seed,port:true})
+ let data=towns.get(key)
+ if(!data){
+  const {districts,roads}=decodeSite(site_plan(key))
+  towns.set(key,data={theme:theme as LandData['theme'],seed,port:true,districts,roads})
+ }
+ return data
 }
-const woods=(key:string,world:SurveyRequest['world'])=>wood??=woodland(plan(key,world))
+function siteOf(key:string,world:SurveyRequest['world']){
+ let site=sites.get(key)
+ if(!site){
+  const plan=world.port?decodeSite(site_plan(key)):undefined
+  const town=townOf(world)
+  const data={theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,place:world.place,town,
+   districts:plan?.districts,roads:plan?.roads}
+  if(sites.size>3)sites.clear()
+  sites.set(key,site={wood:woodland(data),clear:world.port||town?offSite(data):undefined})
+ }
+ return site
+}
+/** Open while the road plan of a port may still come. */
+let laid:Promise<void>|undefined,settle=()=>{},paved=false
+/** Without a plan in the message, look for one that came with the release or
+ * was kept. The flight worker sends its own if there is none, and `null` means
+ * that nobody has one, so it is planned here. */
+async function pave(world:SurveyRequest['world'],plan?:Float64Array|null){
+ const key=JSON.stringify(world)
+ laid??=new Promise<void>(done=>{settle=done})
+ if(plan===undefined)plan=await releasedRoads(key,ready)??await takeRoads(world)
+ await ready
+ if(paved||plan===undefined)return
+ paved=true
+ if(plan)lay_roads(key,plan)
+ settle()
+}
 self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
  try{
+    if(q.kind==='roads'){await pave(q.world,q.plan);return}
     const name=nameOf(q),known=name?await kept.take<SurveyResult>(name):undefined
     if(known){
       // It was kept with the ground that asked for it then.
-      if(known.kind==='tile'||known.kind==='rubble'||known.kind==='gravel')known.to='to' in q?q.to:undefined
+      if(known.kind==='tile'||known.kind==='rubble'||known.kind==='gravel'||known.kind==='region')known.to='to' in q?q.to:undefined
       self.postMessage(known,{transfer:[...new Set(arrays(known))]})
       return
     }
@@ -57,14 +93,15 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       return
     }
     if(q.kind==='ground'){
-      const geometry=grid(groundOf(q.world,q.data,q.at))
+      if(q.world.town)await ready
+      const geometry=grid(groundOf(q.world,q.data,q.at,townOf(q.world)))
       await send({kind:q.kind,geometry},arrays(geometry))
       return
     }
     await ready
+    await laid
     const key=JSON.stringify(q.world)
-    if(q.kind==='roads')lay_roads(key,q.plan)
-    else if(q.kind==='terrain'){
+    if(q.kind==='terrain'){
       const {part,parts}=q
       const packed=parts>1?landscape_share(key,part,parts,...(q.at??[0,0]) as [number,number]):landscape(key,false,0,0)
       const data=unpack(packed,parts>1?q:undefined)
@@ -74,8 +111,8 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       const pixels=atlas(key,q.width)
       await send({kind:q.kind,pixels,width:q.width},[pixels.buffer],name)
     }else if(q.kind==='seat'){
-      const heights=ground_seat(key,seating.step/8,seating.half,q.from,q.end,...(q.at??[0,0]) as [number,number])
-      await send({kind:q.kind,from:q.from,heights},[heights.buffer],name)
+      const {heights,cover}=unseat(ground_seat(key,seating.step/8,seating.half,q.from,q.end,...(q.at??[0,0]) as [number,number]))
+      await send({kind:q.kind,from:q.from,heights,cover},[heights.buffer as ArrayBuffer],name)
     }else if(q.kind==='rocks'){
       await send({kind:q.kind,rocks:JSON.parse(ground_rocks(key))},[],name)
     }else if(q.kind==='gravel'){
@@ -83,16 +120,15 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       await send({kind:q.kind,x:q.x,z:q.z,pixels,to:q.to},[pixels.buffer as ArrayBuffer],name)
     }else if(q.kind==='rubble'){
       const {level,x,z}=q.tile
-      if(q.world.port)clear??=offSite(plan(key,q.world))
-      const data=unpackRubble(ground_stones(key,level,x,z),clear)
+      const data=unpackRubble(ground_stones(key,level,x,z),siteOf(key,q.world).clear)
       await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.stones,data.indices,data.ranges].map(a=>a.buffer as ArrayBuffer),name)
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
-      const data=decode(ground_tile(key,level,x,z),q.tile,woods(key,q.world))
+      const data=decode(ground_tile(key,level,x,z),q.tile,siteOf(key,q.world).wood)
       await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.position,data.normal,data.crest,data.climate,data.pasture,data.arid].map(a=>a.buffer as ArrayBuffer),name)
     }else{
       const packed=q.kind==='region'?regional_scan(key):landscape(key,true,q.east,q.south)
-      await send({kind:q.kind,data:unpack(packed)},[packed.buffer],name)
+      await send({kind:q.kind,data:unpack(packed),to:q.to},[packed.buffer],name)
     }
  }catch(error){send({kind:'failure',message:String(error)})}
 }

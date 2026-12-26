@@ -49,7 +49,7 @@ mod descent;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod planet;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
-pub use planet::{haven, outlook, seek_haven};
+pub use planet::{bump, haven, outlook, seek_haven, solid_rocks};
 
 /// Versioned little-endian contact mesh, material layers and common wave phases.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
@@ -71,7 +71,8 @@ pub fn landscape_share(
     planet::share(input, part, parts, [east, south])
 }
 
-/// Heights on an even grid, for whatever stands on the ground.
+/// Heights and what the ground is like on an even grid, for whatever stands and
+/// grows there.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 #[wasm_bindgen]
 pub fn ground_seat(
@@ -82,7 +83,7 @@ pub fn ground_seat(
     to: u32,
     east: f64,
     south: f64,
-) -> Result<Vec<f32>, String> {
+) -> Result<Vec<u8>, String> {
     planet::seat(input, stride, half, from, to, [east, south])
 }
 

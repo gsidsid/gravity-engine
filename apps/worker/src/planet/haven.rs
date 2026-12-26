@@ -99,19 +99,19 @@ pub(super) struct Haven {
     pub gate_m: Option<f64>,
 }
 
-struct Spot {
-    height: f64,
+pub(super) struct Spot {
+    pub height: f64,
     tilt_deg: f64,
     water: bool,
     obstruction: bool,
 }
 
 impl World {
-    fn spot(&self, [east, south]: [f64; 2]) -> Option<Spot> {
+    pub(super) fn spot(&self, [east, south]: [f64; 2]) -> Option<Spot> {
         if east.abs().max(south.abs()) >= CELL_M * f64::from(HALF) {
             return None;
         }
-        let up = Vec3::new(self.planet.definition().radius_m, east, -south);
+        let up = self.on_planet(Vec3::new(self.planet.definition().radius_m, east, -south));
         let ground = self.support(up, 0.).ok()?;
         Some(Spot {
             height: ground.height,
@@ -340,6 +340,7 @@ mod tests {
                 theme,
                 seed,
                 port: true,
+                town: false,
                 place: None,
             }
             .resolve()
@@ -384,6 +385,7 @@ mod tests {
             theme: Theme::Alpine,
             seed: 7,
             port: true,
+            town: false,
             place: None,
         }
         .resolve()
@@ -431,6 +433,7 @@ mod tests {
             theme,
             seed,
             port: false,
+            town: false,
             place: None,
         };
         let sea = key(Theme::Ocean, 1).resolve().unwrap();

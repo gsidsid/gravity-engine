@@ -41,6 +41,8 @@ vec3 leafTint(float kind,float seed){
   vec3 larch=mix(vec3(.197,.207,.119),vec3(.377,.311,.171),tint);
   vec3 birch=mix(vec3(.152,.227,.118),vec3(.303,.294,.164),tint);
   vec3 scrub=mix(vec3(.161,.216,.102),vec3(.374,.352,.143),tint);
+  // What stands in dry country is felted grey, or last year's straw.
+  if(abs(kind-6.)<.5)scrub=mix(vec3(.25,.26,.19),vec3(.46,.39,.25),tint);
   vec3 leaves=kind<1.5?spruce:kind<2.5?larch:kind<3.5?birch:scrub;
 #ifdef BADLANDS
   leaves=mix(leaves,vec3(.456,.237,.119),.54*tint);

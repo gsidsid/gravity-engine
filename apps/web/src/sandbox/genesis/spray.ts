@@ -59,8 +59,18 @@ void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,ino
     // Full in the middle and ragged at the rim, so few pixels are in doubt.
     float rag=.16*sin(a*N*2.7+6.*r.y)+.1*sin(a*N*6.1+6.*r.z+c*N*2.);
     float in_=(1.-smoothstep(.7,.9,ac*N/(broad?.95:.72)+rag))*smoothstep(-.1*len,.1*len,a)*(1.-smoothstep(L+.2*len,L+.5*len,a));
+    float tone=.5+.24*(r.x-.5)+.5*rag;
+    if(broad){
+      // Leaves are gone but bunches of them still show, with gaps between the
+      // more the narrower they are. Without them a twig is a smooth sheet.
+      vec2 b=vec2(a*per*.4,c*N*2.2);
+      float seen=1.-smoothstep(.5,1.1,foot*max(per*.4,N*2.2));
+      vec4 q=fate(key^0x2Fu,uint(int(floor(b.x))*61+int(floor(b.y+.5*mod(floor(b.x),2.)))+9000));
+      in_*=mix(1.,step(q.x,mix(.62,.86,slim)),seen);
+      tone+=.22*(q.y-.5)*seen;
+    }
     float cover=in_*blur;
-    if(cover>best.a)best=vec4(.5+.24*(r.x-.5)+.5*rag,1.,0.,max(best.a*(1.-blur),cover));
+    if(cover>best.a)best=vec4(tone,1.,0.,max(best.a*(1.-blur),cover));
   }
 }
 varying float broadLeaved;
@@ -71,7 +81,16 @@ vec4 twigAt(vec2 uv,float species){
   vec4 r=fate(key,1u);
   vec2 p=vec2((uv.x-.5)*W,uv.y);
   p.x+=.035*sin(uv.y*(4.+3.*r.x)+6.28*r.y)*uv.y;
-  float foot=max(length(dFdx(uv*vec2(W,1.))),length(dFdy(uv*vec2(W,1.))));
+  vec2 dx=dFdx(uv*vec2(W,1.)),dy=dFdy(uv*vec2(W,1.));
+  float foot=max(length(dx),length(dy)),lean=1.;
+  if(broad){
+    // How far the card leans away from the eye: 1 seen flat, 0 along its plane.
+    // Leaves on a twig face all ways, but a card seen along its plane closes to
+    // a streak. So it goes, and one that leans much keeps its leaves apart.
+    float area=abs(dx.x*dy.y-dx.y*dy.x),sum=dot(dx,dx)+dot(dy,dy);
+    lean=2.*area/max(1e-12,sum+sqrt(max(0.,sum*sum-4.*area*area)));
+    foot=min(foot,1.6*sqrt(area));
+  }
   vec4 best=vec4(0.);
   float T=broad?5.+floor(3.*r.z):8.+floor(5.*r.z),phi=broad?.85:.92;
   leavesOn(p.y,p.x,.97,key,N,broad,foot,best);
@@ -91,6 +110,7 @@ vec4 twigAt(vec2 uv,float species){
     if(a>0.&&a<L&&abs(c)<max(.3*foot,.004*(1.-a/L)+.0012))best=vec4(.4,.2,0.,1.);
     leavesOn(a,c,L,key+uint(int(i)*2+s+1)*7919u,N,broad,foot,best);
   }
+  best.a*=smoothstep(.13,.22,lean);
   return best;
 }
 `
@@ -127,7 +147,9 @@ vec4 frond(vec2 uv,uint key){
     cover-=gap*mix(1.,.8,blur);
   }
   float in_=1.-smoothstep(w-foot*N*.6,w+foot*N*.6+1e-4,abs(c));
-  cover*=mix(in_,min(1.,2.*w),blur);
+  // Too far off to tell leaflets apart, the frond is whole and darker. A share of
+  // light through every pixel would make it a veil.
+  cover*=mix(in_,smoothstep(.36,.6,2.*w),blur);
   leafHue=vec3(.9+.2*h.z);
   leafLean=vec3((h.y-.5)*.5+sign(c)*.18,.2*(h.x-.5),(h.z-.5)*.5);
   return vec4(.47+.12*shine*(1.-blur)+.08*h.z,1.,0.,cover);
@@ -227,7 +249,10 @@ vec4 organAt(vec2 uv,float species,vec3 n){
   if(organKind<5.5)return bristle(uv,key);
   if(organKind<6.5)return blossom(uv,key);
   organFlesh=true;
-  return vec4(.42+.2*fate(uint(uv.x*37.)*97u+uint(uv.y*61.),5u).x,1.,0.,1.);
+  // A single seed or cone is a card with round ends, an ear is a tube.
+  vec2 e=uv*2.-1.;
+  float whole=organ.z>0.?1.-smoothstep(.8,1.,dot(e,e)):1.;
+  return vec4(.42+.2*fate(uint(uv.x*37.)*97u+uint(uv.y*61.),5u).x,1.,0.,whole);
 }
 `
 /** Old skin of a stem, as in `bark.ts`: plates between cracks, or pores pulled
@@ -331,7 +356,8 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       [
         'shown=species<3.5&&origin.w>=4.5?1.-smoothstep(38.,47.,d):grow;grow=shown>0.?species<3.5&&origin.w>=4.5?1.:grow:0.;',
         `bool tall=kindTree(species,origin.w);float near_=kindSeen(species,origin.w);
-  shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;`,
+  shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;
+  if(form.w>0.)grow=shown=1.;`,
       ],
       [
         'vec3 leaf=leafTint(species,seed)*lively(species,seed);',
@@ -362,7 +388,11 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       ['q.y-=.022;', 'float over=q.y*origin.w;q.y-=.022*smoothstep(18.,38.,d);'],
       [
         'p+=q*origin.w;',
-        `if(grow>.001){vec2 at_=p.xz+q.xz*origin.w;float rise=landPoint(vec3(at_.x,p.y,at_.y)).y-p.y,far_=1.2*length(q.xz)*origin.w+.05;
+        // A broken tree tips over its foot, `form.yz` east and south by `form.w`.
+        `if(form.w>0.){float c_=cos(form.w),s_=sin(form.w),a_=dot(q.xz,form.yz),y_=q.y;
+    q.y=y_*c_-a_*s_;q.xz+=form.yz*(a_*c_+y_*s_-a_);
+    a_=dot(barkAxis.xz,form.yz);y_=barkAxis.y;barkAxis.y=y_*c_-a_*s_;barkAxis.xz+=form.yz*(a_*c_+y_*s_-a_);}
+  if(grow>.001){vec2 at_=p.xz+q.xz*origin.w;float rise=landPoint(vec3(at_.x,p.y,at_.y)).y-p.y,far_=1.2*length(q.xz)*origin.w+.05;
     p.y+=clamp(rise,-far_,far_)*(1.-smoothstep(0.,kindTree(species,origin.w)?1.3:max(1.6,2.*origin.w),max(0.,over)));}
   p+=q*origin.w;`,
       ],

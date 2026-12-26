@@ -6,6 +6,7 @@
 //! stones that would be a few pixels wide there and draws the rest with fewer
 //! triangles. Each stone stands on the ground that ships touch.
 use super::{RELIEF_M, SPACING_M, World, read};
+use gravity_contact::strike::{Isometry, Obstacle, SharedShape};
 use gravity_environment::planet::{
     Patch, Shape,
     bedrock::{P, Rock, child, dot, unit},
@@ -13,6 +14,7 @@ use gravity_environment::planet::{
     rubble::{Ground, Lie, Nest, Rest, Rubble, Stone},
     skin::{self, Air, Make, Place, Weather, add, bare, blend, clamp, piece, rise},
 };
+use gravity_spatial::Point;
 
 /// Side of the finest tile. The browser's `rubble.ts` must use the same.
 const TILE_M: f64 = 8.;
@@ -89,8 +91,9 @@ impl Lie for Land<'_> {
                 ..none
             };
         }
-        // Frost and roots lift pieces out of bare rock. They stay where the
-        // ground is not too steep. Snow, sand and soil cover what is thin.
+        // Frost and roots lift pieces out of bare rock. A lone piece slides off
+        // at 35 degrees. Snow, sand and soil cover what is thin.
+        let lone = ((normal[1] - 0.82) / 0.1).clamp(0., 1.) * (1. - s.cover.snow);
         let rests = ((normal[1] - 0.72) / 0.12).clamp(0., 1.);
         // Broken rock heaps up a little steeper, to about 45 degrees. What falls
         // on a steeper face goes on to its foot.
@@ -102,7 +105,7 @@ impl Lie for Land<'_> {
             normal,
             crest: s.crest,
             face: s.face.max(s.loose),
-            loose: (s.loose * rests.max(heaps)).max(thin * rests) * snow,
+            loose: (s.loose * rests.max(heaps) * snow).max(thin * lone),
         }
     }
 }
@@ -511,7 +514,20 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
         // Height of a point of the stone above the slope it lies on.
         let up: P = axes.map(|a| dot(a, ground.normal));
         let foot = (c[1] - ground.height) * ground.normal[1];
-        let deep = -0.1 - 0.06 * stone.half;
+        // Under a wide stone the ground bends away from the slope at its middle.
+        let bend = if stone.half > 0.3 {
+            [[1., 0.], [-1., 0.], [0., 1.], [0., -1.]]
+                .map(|w| w.map(|v: f64| v * stone.half))
+                .iter()
+                .fold(0_f64, |most, w| {
+                    let flat = ground.height
+                        - (w[0] * ground.normal[0] + w[1] * ground.normal[2]) / ground.normal[1];
+                    most.max(flat - land.height(c[0] + w[0], c[2] + w[1]))
+                })
+        } else {
+            0.
+        };
+        let deep = -0.1 - 0.06 * stone.half - 1.4 * bend;
         let place = |v: &Vertex| v.position.map(|v| v - size);
         let over = |q: P| dot(q, up) + foot;
         let top = m
@@ -598,14 +614,59 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
     Ok(out)
 }
 
+/// A loose rock with the shape that the finest tile draws.
+pub(super) struct Lump(Stone);
+impl Lump {
+    pub fn key(&self) -> u64 {
+        self.0.key
+    }
+    pub fn centre(&self) -> P {
+        self.0.centre
+    }
+    pub fn width(&self) -> f64 {
+        2. * self.0.half
+    }
+    /// Its triangles in the landing chart: east, up and south.
+    pub fn obstacle(&self) -> Result<Obstacle, String> {
+        let (m, size, _) = shape(&self.0, LEAST_M);
+        let axes = self.0.axes();
+        let point = |v: &Vertex| {
+            let q = v.position.map(|v| v - size);
+            Point::from([0, 1, 2].map(|k| (0..3).map(|a| q[a] * axes[a][k]).sum::<f64>()))
+        };
+        let shape = SharedShape::trimesh(
+            m.vertices.iter().map(point).collect(),
+            m.indices.as_chunks::<3>().0.to_vec(),
+        )
+        .map_err(|e| e.to_string())?;
+        let [x, y, z] = self.0.centre;
+        Ok(Obstacle::new(Isometry::translation(x, y, z), shape))
+    }
+}
+
+/// The loose rocks at least `least` metres wide with their middle in a square.
+pub(super) fn lumps(w: &World, low: [f64; 2], side: f64, least: f64) -> Result<Vec<Lump>, String> {
+    let found = around(w, low, low.map(|v| v + side), least)?;
+    Ok(found.into_iter().map(Lump).collect())
+}
+
 /// East, south and radius of the loose rocks at least `least` metres wide
 /// within `reach` of a place. None at sea.
 pub(super) fn boulders(
     w: &World,
-    [east, south]: [f64; 2],
+    at: [f64; 2],
     reach: f64,
     least: f64,
 ) -> Result<Vec<[f64; 3]>, String> {
+    let near = |c: &[f64; 3]| (c[0] - at[0]).hypot(c[1] - at[1]) < reach + c[2];
+    let round = |s: &Stone| [s.centre[0], s.centre[2], s.half];
+    // The middle of a rock may lie outside, with its side within reach.
+    let far = reach + LARGEST_M / 2.;
+    let found = around(w, at.map(|v| v - far), at.map(|v| v + far), least)?;
+    Ok(found.iter().map(round).filter(near).collect())
+}
+
+fn around(w: &World, low: [f64; 2], high: [f64; 2], least: f64) -> Result<Vec<Stone>, String> {
     let Some(patch) = w.land.as_ref() else {
         return Ok(vec![]);
     };
@@ -617,18 +678,7 @@ pub(super) fn boulders(
     let Some(Field { rubble, nest, .. }) = nest.as_mut() else {
         return Ok(vec![]);
     };
-    // The middle of a rock may lie outside, with its side within reach.
-    let far = reach + LARGEST_M / 2.;
-    let found = rubble.lying(
-        nest,
-        &land,
-        [east - far, south - far],
-        [east + far, south + far],
-        least,
-    );
-    let near = |c: &[f64; 3]| (c[0] - east).hypot(c[1] - south) < reach + c[2];
-    let round = |s: &Stone| [s.centre[0], s.centre[2], s.half];
-    Ok(found.iter().map(round).filter(near).collect())
+    Ok(rubble.lying(nest, &land, low, high, least))
 }
 
 #[cfg(test)]
@@ -653,7 +703,7 @@ mod tests {
     fn a_tile_is_the_same_in_any_order() {
         let of = |x, z| stones(WORLD, 3, x, z).unwrap();
         let one = of(4, 3);
-        super::super::LAST.with(|l| l.replace(None));
+        super::super::LAST.take();
         of(-5, 6);
         of(3, 3);
         assert!(one == of(4, 3));

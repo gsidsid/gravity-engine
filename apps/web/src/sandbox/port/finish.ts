@@ -5,7 +5,7 @@ import { beamBearing, beaconSites } from '../berths/operations'
 import airfields from '../berths/airfields.json' with { type:'json' }
 import { reliefs, transferShader } from './relief'
 import { lampUniforms, sockets, reflector, illuminate } from './practicals'
-import { legendGLSL, plates } from './legends'
+import { legendGLSL, plates } from './plates'
 import { finishedStock } from './stock'
 import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
@@ -343,6 +343,9 @@ export class PortFinish extends MaterialPluginBase {
       )
     }
     Object.assign(defines, {
+      // Only WebGPU reads this. Here it makes the same shader twice, once for
+      // meshes with long indices.
+      VERTEX_PULLING_INDEX_BUFFER_32BITS: false,
       LUMEN: !!this.surfaces,
       SURVEYED_PARTS:reliefs.has(mesh),
       PORT_FACE: mesh.isVerticesDataPresent('portFace'),

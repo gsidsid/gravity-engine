@@ -149,7 +149,8 @@ async function pictures(size = '960x540', first = 0, last = Infinity, green = fa
   for (const [i, place] of places.entries()) {
     if (i < first || i > last) continue
     const name = `${String(i).padStart(2, '0')}-${place.theme}`
-    const page = await browser.newPage({ viewport: { width, height } })
+    // Software drawing loads several times faster into a tiny picture.
+    const page = await browser.newPage({ viewport: own ? { width: 160, height: 90 } : { width, height } })
     page.on('pageerror', (e) => console.error(name, e.message.slice(0, 400)))
     page.on('console', (m) => m.type() === 'error' && console.error(name, m.text().slice(0, 400)))
     const start = Date.now()
@@ -182,8 +183,10 @@ async function pictures(size = '960x540', first = 0, last = Infinity, green = fa
           .waitForFunction(
             () => {
               const t = window.__tiles?.(),
+                r = window.__stones?.(),
                 l = window.__lawn?.stats
-              const done = (!t || !(t.stale || t.waiting || t.wanted)) && (!l || l.whole)
+              const done =
+                (!t || !(t.stale || t.waiting || t.wanted)) && !r?.waiting && !r?.wanted && (!l || l.whole)
               window.__calm = done ? (window.__calm ?? 0) + 1 : 0
               return window.__calm > 3
             },

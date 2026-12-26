@@ -28,14 +28,19 @@ vec4 outcropVaried(vec2 uv,vec2 dx,vec2 dy,float k){
   return mix(a,b,smoothstep(.38,.62,f-.3*(a.z-b.z)));
 }
 
+// Every size is turned its own way. Alike, the joints of all three would run
+// down a slope side by side, like bark.
+mat2 turnOf(float e){float a=1.1*e;return mat2(cos(a),sin(a),-sin(a),cos(a));}
+vec4 upright(vec4 c,mat2 turn){return vec4((c.xy-.5)*turn+.5,c.zw);}
+
 // The side of a rock face. f runs along it and up, b counts the beds.
-void face(vec2 f,vec2 fx,vec2 fy,float size,float part,float k,out vec4 low,out vec4 mid,out vec4 high){
+void face(vec2 f,vec2 fx,vec2 fy,float size,float part,float k,mat2 t0,mat2 t1,mat2 t2,out vec4 low,out vec4 mid,out vec4 high){
   float s=pow(5.,-size);
-  high=outcropVaried(f*s+size*.37,fx*s,fy*s,k);
+  high=upright(outcropVaried(t0*f*s+size*.37,t0*fx*s,t0*fy*s,k),t0);
   s*=.2;
-  mid=outcropAt(f*s+(size+1.)*.37,fx*s,fy*s);
+  mid=upright(outcropAt(t1*f*s+(size+1.)*.37,t1*fx*s,t1*fy*s),t1);
   s*=.2;
-  low=outcropAt(f*s+(size+2.)*.37,fx*s,fy*s);
+  low=upright(outcropAt(t2*f*s+(size+2.)*.37,t2*fx*s,t2*fy*s),t2);
 }
 
 Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec4 patchy){
@@ -44,19 +49,39 @@ Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec4 patchy){
   float size=floor(level),part=level-size;
   vec3 share=vec3(part,1.,1.-part);
   float k=broad.w+.6*patchy.w;
+  mat2 t0=turnOf(size),t1=turnOf(size+1.),t2=turnOf(size+2.);
 
-  // Each face is seen from the side it looks to.
+  // Each face is seen from the side it looks to, and slabs that lie flatter
+  // than halfway from above. So no slope draws the pattern out into streaks.
   vec2 turn=n.xz*n.xz;
+  float flat_=smoothstep(.4,.6,n.y*n.y+.25*(patchy.y-.5));
   float east=smoothstep(.36,.64,turn.x/max(1e-6,turn.x+turn.y)+.25*(patchy.z-.5));
-  vec4 al=vec4(.5),am=al,ah=al,bl=al,bm=al,bh=al;
-  if(east>.01)face(p.zy,px.zy,py.zy,size,part,k,al,am,ah);
-  if(east<.99)face(p.xy+vec2(371.,0.),px.xy,py.xy,size,part,k,bl,bm,bh);
-  vec2 u=((al.xy-.5)*share.x+(am.xy-.5)*share.y+(ah.xy-.5)*share.z)*2.*east;
-  vec2 w=((bl.xy-.5)*share.x+(bm.xy-.5)*share.y+(bh.xy-.5)*share.z)*2.*(1.-east);
-  vec4 low=mix(bl,al,east),mid=mix(bm,am,east),high=mix(bh,ah,east);
-
+  vec3 way=vec3(east*(1.-flat_),(1.-east)*(1.-flat_),flat_);
+  vec4 low=vec4(0.),mid=low,high=low,l,m,h;
   Rock o;
-  o.lean=vec3(w.x,u.y+w.y,u.x);
+  o.lean=vec3(0.);
+  if(way.x>.01){
+    face(p.zy,px.zy,py.zy,size,part,k,t0,t1,t2,l,m,h);
+    low+=l*way.x;mid+=m*way.x;high+=h*way.x;
+    o.lean.zy+=((l.xy-.5)*share.x+(m.xy-.5)*share.y+(h.xy-.5)*share.z)*2.*way.x;
+  }
+  if(way.y>.01){
+    face(p.xy+vec2(371.,0.),px.xy,py.xy,size,part,k,t0,t1,t2,l,m,h);
+    low+=l*way.y;mid+=m*way.y;high+=h*way.y;
+    o.lean.xy+=((l.xy-.5)*share.x+(m.xy-.5)*share.y+(h.xy-.5)*share.z)*2.*way.y;
+  }
+  if(way.z>.01){
+    // Turned, so that joints do not run with the grid of the map.
+    const mat2 across=mat2(.83,.56,-.56,.83);
+    face(across*p.xz+vec2(0.,173.),across*px.xz,across*py.xz,size,part,k,t0,t1,t2,l,m,h);
+    low+=l*way.z;mid+=m*way.z;high+=h*way.z;
+    o.lean.xz+=(((l.xy-.5)*share.x+(m.xy-.5)*share.y+(h.xy-.5)*share.z)*2.*way.z)*across;
+  }
+  // The parts left out above are too small to see, but would darken the sum.
+  vec3 kept=step(vec3(.01),way)*way;
+  float whole=1./(kept.x+kept.y+kept.z);
+  low*=whole;mid*=whole;high*=whole;o.lean*=whole;
+
   o.high=dot(vec3(low.z,mid.z,high.z)-.5,share*vec3(.8,.8,.7));
   o.tone=dot(vec3(low.w,mid.w,high.w)-.5,share*vec3(.6,.6,.5));
 
@@ -70,6 +95,9 @@ Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec4 patchy){
   vec4 b=textureGrad(crags,vec3(bed*s+.03*mid.z,.5,1.),vec2(dx*s,0.),vec2(dy*s,0.));s*=.2;
   vec4 a=textureGrad(crags,vec3(bed*s+.03*low.z,.5,1.),vec2(dx*s,0.),vec2(dy*s,0.));
   float layered=mix(bedded*.35,min(1.,bedded*1.5),smoothstep(.3,.7,broad.z+.5*(patchy.w-.5)));
+  // On a slab that lies nearly along the beds their edges run out into wide
+  // stripes, so there the joints decide.
+  layered*=1.-.85*smoothstep(.5,.75,n.y);
   // The finest beds are faint, or a slab would look like planed wood.
   o.lean.y+=dot(vec3(a.x,b.x,c.x)*2.-1.,share*vec3(1.,1.,.45))*.8*layered;
   o.tone+=dot(vec3(a.z,b.z,c.z)-.5,share*vec3(.3,.3,.1))*layered;

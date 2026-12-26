@@ -5,6 +5,7 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Matrix, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder'
+import { pipelineOf } from '../light/pipeline'
 import { registerReveal } from '../vessel/reveal'
 import { floods } from './fittings'
 import { landingGeometry, wheels } from './layout'
@@ -66,7 +67,7 @@ const fragmentSource = `
                 +flood(mirror*searchOrigin,mirror*searchAxis,up,.318,218.);
       float work=flood(workOrigin,workAxis,up,.592,23.)
                 +flood(mirror*workOrigin,mirror*workAxis,up,.592,23.);
-      color+=vec3(.667,.698,.729)*beam+vec3(.328,.284,.219)*work;
+      color+=lights*(vec3(.667,.698,.729)*beam+vec3(.328,.284,.219)*work);
     }
     if(power>.0){
       vec2 spot=abs(at.xz-(at.y-motor.y)*vanes);
@@ -81,6 +82,10 @@ const fragmentSource = `
     float fade=(1.-smoothstep(36.,49.,length(offset)))*hullReveal;
     gl_FragColor=vec4(color/(1.+.65*color),shadow)*fade;
   }`
+
+/** The pools are drawn over the finished picture. Beside a clear sun they add a
+ * few percent to the ground, at night they are all there is. */
+const poolLight = (kindled = Infinity) => Math.min(1, 0.06 * kindled ** (1 / 0.6))
 
 /** A local deck sample like the existing aft-bell contact shadow. No
  * scene lights, depth reads or texture captures to maintain while aloft. */
@@ -151,7 +156,7 @@ export function deckWash(scene: Scene, root: TransformNode, profile = wheels) {
         .setMatrix('vehicle', inverse)
         .setVector2('vanes',deflection.copyFromFloats(...vanes))
         .setFloat('power', lift)
-        .setFloat('lights', lights ? 1 : 0)
+        .setFloat('lights', lights ? poolLight(pipelineOf(scene)?.frame.kindled) : 0)
         .setFloat('feet', Math.max(0, (gear - 0.86) / 0.14))
     },
     dispose() {

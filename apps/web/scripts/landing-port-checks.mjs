@@ -17,6 +17,8 @@ const seated = seating.step * seating.half
 const wanted = Object.entries(worlds).map(([theme, seed]) => ({ theme, seed, port: true }))
 // The three ports that flights use, on land that nobody chose.
 for (const theme of ['alpine', 'ice', 'badlands']) wanted.push({ theme, seed: 1234, port: true })
+// Trucks go far out at few ports, and this is one of them.
+wanted.push({ theme: 'ice', seed: 7, port: true })
 const measure = (world) =>
   new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./landing-port.mjs', import.meta.url), { workerData: world })
@@ -71,11 +73,20 @@ test('no ground stands through the platform of a parcel and none sinks away from
 function survey(keep) {
   const height = worst(),
     grade = worst()
+  const tight = worst()
   let steep = 0
   for (const { world, road } of ports)
     for (const [i, p] of road.entries()) {
       if (p.water || p.obstruction || !keep(p)) continue
       const at = [name(world), Math.round(p.x), Math.round(p.z)]
+      // The mesh of the ground has cells of 8 m. It cannot hold the bank
+      // between two roads on a slope that nearly touch.
+      const beside = (o) =>
+        o.k !== p.k && Math.hypot(o.x - p.x, o.z - p.z) < 30 && Math.abs(o.planned - p.planned) > 5
+      if (Math.abs(p.planned - p.height) > 0.7 && road.some(beside)) {
+        tight.add(Math.abs(p.planned - p.height), at)
+        continue
+      }
       height.add(Math.abs(p.planned - p.height), at)
       const last = road[i - 1]
       if (last?.k !== p.k || last.water || last.obstruction || p.run < 7) continue
@@ -83,7 +94,7 @@ function survey(keep) {
       grade.add(climb, at)
       if (climb > 0.2) steep++
     }
-  return { height, grade, steep }
+  return { height, grade, steep, tight }
 }
 /** Where the renderer keeps a finer grid of the ground. Roads must not depend
  * on it. */
@@ -95,8 +106,10 @@ for (const [where, keep, count, grades] of [
   ['far from the port', (p) => !near(p), 5000, 0.28],
 ])
   test(`roads ${where} lie on the ground that was built for them`, (t) => {
-    const { height, grade, steep } = survey(keep)
+    const { height, grade, steep, tight } = survey(keep)
     t.diagnostic(`deck off the ground: ${height}`)
+    t.diagnostic(`beside a road at another height: ${tight}`)
+    assert.ok(tight.count <= 1 && !(tight.value > 1.2), `${tight}`)
     t.diagnostic(`steepest 14 m: ${grade}, ${steep} steeper than 0.2`)
     assert.ok(height.count > count && height.value < 0.7, `${height}`)
     // Built to 0.13. Where a road meets level ground its last metres differ.

@@ -19,7 +19,7 @@ import {
 import { bell, draw, noise } from './swift.ts'
 import type { Genome } from './genome.ts'
 import { rind } from './bark.ts'
-import { blade, lay, settle, spread, type Mesh } from './leaf.ts'
+import { blade, lay, leafletOf, settle, spread, type Mesh } from './leaf.ts'
 
 // Growth. A plant is a tree of axes. Every axis draws from its own address,
 // and side branches never change the axis they sit on. So the first orders of
@@ -596,6 +596,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
       g.stems * (0.75 + 0.5 * draw(key, 1)) * (keep < 1 && g.stems > 6 ? Math.max(0.2, keep) : 1),
     ),
   )
+  const mat = g.mat > 0.15 ? g.mat : 0
   for (let i = 0; i < stems; i++) {
     const k = child(key, 10 + i)
     const a = i * 2.399963 + 0.5 * bell(k, 0)
@@ -603,9 +604,9 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     const lean = g.splay * far * (1 + 0.2 * bell(k, 1)) + 0.035 * bell(k, 2)
     const way = unit([cos(a) * sin(lean), cos(lean), sin(a) * sin(lean)])
     const foot: P = [
-      cos(a) * far * height * 0.08 * Math.min(1, stems / 6),
+      cos(a) * far * height * (0.08 + 4 * mat) * Math.min(1, stems / 6),
       0,
-      sin(a) * far * height * 0.08 * Math.min(1, stems / 6),
+      sin(a) * far * height * (0.08 + 4 * mat) * Math.min(1, stems / 6),
     ]
     const long = height * (stems > 1 ? mix(1.05, 0.62, far) * (1 + 0.13 * bell(k, 3)) : 1)
     axis(0, k, foot, way, long, long * g.stout * mix(0.9, 1.25, at.age), 1, beside(way))
@@ -844,7 +845,7 @@ function divided(out: Mesh, g: Genome, l: Leaf, d: Detail, tone: number, depth: 
           : pow(1.02 - t, 0.75) * 1.28
       const long =
         l.length *
-        (fan ? 0.9 : 0.36) *
+        (fan ? 0.9 : leafletOf(g)) *
         shape *
         (1 + 0.09 * bell(k, 2)) *
         (s === 0 && !fan ? 0.9 : 1) *

@@ -114,7 +114,7 @@ uniform highp sampler2D heights;
 uniform vec4 bed;        // open depth m, yard, object (1) or site (0), wetness of the snow
 uniform vec2 tag;
 uniform vec4 scars[6];   // where wash or wheels removed snow: x, z, radius, share
-const vec2 WIND=vec2(.917,.399);
+uniform vec2 WIND;       // where the wind that lays the snow blows to
 ivec2 mask;
 float H(ivec2 t){
   if(bed.z>.5)t=clamp(t,ivec2(0),mask);else t&=mask;
@@ -140,8 +140,8 @@ float waves(vec2 p){
   float fine=value(w*vec2(1.1,3.6)+warp*5.)-.5;
   // Heaps a stride across, most where the wind drops its load.
   float heap=smoothed(p*.9+63.)*.6+smoothed(p*2.7+5.)*.4;
-  heap=max(0.,heap-.42)*(.8+1.8*smoothstep(.4,.7,smoothed(w*.11+77.)));
-  return mix(1.,.12+1.15*swell+1.3*heap+.42*(smoothed(w*vec2(.55,1.3)+warp*3.)-.5)+patchy*(1.3*plate+.5*fine),deposit[2].w);
+  heap=max(0.,heap-.42)*2.6*smoothstep(.45,.72,smoothed(w*.09+77.));
+  return mix(1.,.12+1.15*swell+1.1*heap+.42*(smoothed(w*vec2(.55,1.3)+warp*3.)-.5)+patchy*(1.3*plate+.5*fine),deposit[2].w);
 }
 // What ploughs, wheels and engines did to snow at ground level.
 float worked(float s,vec2 at,float level,inout float crust){
@@ -149,20 +149,102 @@ float worked(float s,vec2 at,float level,inout float crust){
   float gone=way.x,edge=way.y;
   // The plough leaves its load beside the lane, in lumps.
   float clods=smoothed(at*1.7)*.5+smoothed(at*4.3)*.3+smoothed(at*7.7)*.2;
-  float bank=edge*min(.55,bed.x*4.)*(.35+1.1*clods);
+  float heap=smoothed(at*.31+23.)*.6+smoothed(at*.77)*.4;
+  // A heap stands no steeper than loose snow holds, so a narrow one stays low.
+  float broad=.38/max(.02,length(vec2(swept(at+vec2(.4,0.),bed.y)-swept(at-vec2(.4,0.),bed.y),swept(at+vec2(0.,.4),bed.y)-swept(at-vec2(0.,.4),bed.y)))/.8);
+  float bank=edge*min(min(.8,bed.x*3.4),.34*broad)*(.2+1.15*heap+.3*(clods-.5));
   // What stays on the lane is pressed thin along the traffic.
   float film=bed.x*.22*smoothstep(.52,.86,smoothed(at*vec2(.7,.11)+31.)*.62+smoothed(at*vec2(2.3,.9))*.28+smoothed(at*5.3)*.1);
-  s=mix(s+bank,film,gone);
-  crust=max(gone,edge*.12);
+  if(bed.y>.5){
+    // Wheels keep to their own lines and leave a rib of pressed snow between.
+    float u=abs(abs(abs(at.x)-116.)-20.),v=min(abs(u-1.1),abs(u-3.2));
+    float ways=(1.-smoothstep(4.6,5.6,u))*(1.-smoothstep(1440.,1470.,abs(at.y)));
+    float rut=1.-smoothstep(.22,.42,v+.16*(smoothed(at*vec2(1.7,.23))-.5));
+    film=mix(film,bed.x*.3*(.35+1.1*smoothed(at*vec2(1.9,.37)+7.))*(1.-rut),ways);
+  }
+  s=mix(max(s,bank)+.35*min(s,bank),film,gone);
+  crust=max(gone,edge*(.3+.5*clods));
   for(int i=0;i<6;i++){
     vec4 c=scars[i];
     if(c.w<=0.)continue;
     float r=length(at-c.xy)/c.z,torn=r+.3*(value(at*.8+9.)-.5)+.12*(value(at*3.1)-.5);
     float blown=(1.-smoothstep(.72,1.,torn))*c.w;
-    s=s*(1.-blown)+bed.x*.9*c.w*smoothstep(.8,1.02,torn)*(1.-smoothstep(1.02,1.3,torn));
+    s=s*(1.-blown)+min(.6,bed.x*1.6)*c.w*smoothstep(.8,1.02,torn)*(1.-smoothstep(1.02,1.3,torn));
     crust=max(crust,blown*.6);
   }
   return max(0.,s);
+}
+// What the wind does around solids. In their lee the snow fills up to a long
+// tail that falls one in six. Before a wall stands a low bank with a scoured
+// hollow behind it, and where the air squeezes past a corner little stays.
+const float FEEL=14.;
+float topAt(ivec2 t,vec2 way,float d){
+  float a=H(t+ivec2(round(way*(d+1.2*texel+.08)/texel))),b=H(t+ivec2(round(way*(d+1.2*texel+.7)/texel)));
+  return max(a,b);
+}
+// How high a wall is that a ray has met. Seen from above, an open shelter looks
+// like a block as tall as its roof, so a second ray feels for its upper part.
+float riseOf(ivec2 t,vec3 from,vec2 way,float d,float h){
+  float rise=topAt(t,way,d)-h;
+  if(rise>1.3&&!blocked(from+vec3(0.,1.,0.),normalize(vec3(way.x,.015,way.y)),d+1.))return .7;
+  return max(0.,rise);
+}
+float drifted(ivec2 t,vec2 at,float h,float open_){
+  float supply=min(1.1,bed.x*4.),tail=0.,bank=0.,keep=1.,sum=0.;
+  vec2 across=vec2(-WIND.y,WIND.x);
+  vec3 from=vec3(at.x,h+.28,at.y);
+  // Many ways the wind has blown. A few would draw their rays into the snow.
+  for(int i=0;i<9;i++){
+    float u=float(i-4),a=.13*u,w=exp(-.09*u*u);sum+=w;
+    vec2 up=-vec2(WIND.x*cos(a)-WIND.y*sin(a),WIND.x*sin(a)+WIND.y*cos(a));
+    vec3 o=from;o.xz+=across*u*.05;
+    Hit k=castRay(o,normalize(vec3(up.x,.015,up.y)),FEEL);
+    if(k.solid<0)continue;
+    float rise=min(9.,riseOf(t,o,up,k.t,h));
+    float high=max(0.,min(rise*.5,supply)-k.t*.13);
+    // The air also turns back at the foot of the wall and keeps it a little free.
+    tail+=w*high*mix(.45,1.,smoothstep(.0,.3+.2*min(rise,3.),k.t));
+  }
+  tail/=sum;
+  for(int i=-1;i<=1;i++){
+    float a=.3*float(i);
+    vec2 way=vec2(WIND.x*cos(a)-WIND.y*sin(a),WIND.x*sin(a)+WIND.y*cos(a));
+    Hit k=castRay(from,normalize(vec3(way.x,.015,way.y)),6.);
+    if(k.solid<0)continue;
+    float rise=min(2.4,riseOf(t,from,way,k.t,h)),far=.35+.85*rise,share=i==0?.5:.25;
+    float u=(k.t-far)/(.55*far);
+    bank+=share*min(rise*.36,supply*.6)*exp(-u*u);
+    keep-=share*.8*(1.-smoothstep(.12*far,.8*far,k.t))*smoothstep(.2,.7,rise);
+  }
+  for(int i=0;i<4;i++){
+    float a=.35*(float(i&1)-.5);
+    vec2 side=across*(i<2?1.:-1.);side=vec2(side.x*cos(a)-side.y*sin(a),side.x*sin(a)+side.y*cos(a));
+    Hit c=castRay(from,normalize(vec3(side.x,.015,side.y)),3.);
+    if(c.solid>=0)keep-=.13*(1.-smoothstep(.1,2.6,c.t))*smoothstep(.3,1.2,topAt(t,side,c.t)-h);
+  }
+  float uneven=.62+.5*smoothed(at*.36+17.)+.25*smoothed(at*1.1);
+  return open_*max(max(.05,keep),min(1.,tail*3.))+(tail+bank)*uneven;
+}
+// Open ground: whalebacks a man lies behind, steep on the side the wind blows
+// to, and between them places where it has left nothing.
+float dunes(vec2 p){
+  vec2 w=vec2(dot(p,WIND),dot(p,vec2(-WIND.y,WIND.x)));
+  vec2 bend=vec2(smoothed(w*.031+5.),smoothed(w*.031+19.))-.5;
+  float along=w.x*.058+bend.x*2.2+1.1*smoothed(w*vec2(.02,.06)+41.),x=fract(along);
+  float crest=smoothstep(0.,.74,x)*(1.-smoothstep(.78,1.,x));
+  float broken=smoothstep(.42,.66,smoothed(vec2(floor(along)*7.3,w.y*.055)+bend*1.5));
+  return min(.55,bed.x*2.2)*crest*crest*broken;
+}
+// Share of roofs around a place under one, so that no drift fills a hall.
+// Containers and vehicles are lower and shelter nothing.
+float housed(ivec2 t,vec2 at){
+  float under=0.;
+  for(int i=0;i<32;i++){
+    float a=2.4*float(i),r=9.*sqrt((float(i)+.5)/32.)/texel;
+    under+=smoothstep(3.5,6.,H(t+ivec2(round(r*vec2(cos(a),sin(a))))));
+  }
+  // What blows in ends in tongues and not in a line.
+  return smoothstep(.56,.86,under/32.+.9*(smoothed(at*.11+3.)-.5)+.45*(smoothed(at*.43)-.5)+.2*(smoothed(at*1.7)-.5));
 }
 void main(){
   mask=textureSize(heights,0)-1;
@@ -177,9 +259,24 @@ void main(){
   // Snow on a solid came down in gusts, sagged and slid, so it lies in mounds.
   float mound=smoothed(at*.23+7.)*.5+smoothed(at*.8)*.3+smoothed(at*2.3+4.)*.2;
   float open_=bed.x*(object?max(.12,.1+3.2*(mound-.22)):waves(at));
+  float plain=open_;
+  if(!object&&deposit[2].w>0.){
+    float swept_=smoothstep(.36,.50,smoothed(at*vec2(.052,.071)+61.)*.62+smoothed(at*.21+8.)*.26+smoothed(at*1.3)*.12);
+    plain=open_*mix(.015,1.,swept_)+dunes(at)*deposit[2].w;
+    open_=mix(open_,plain,h>1.2?.4:1.);
+    if(h>1.2){
+      // On a roof the wind shifts it into long loads, and where it leans a slab
+      // has slid off here and there, with a clean step at its upper end.
+      vec2 w=vec2(dot(at,WIND),dot(at,vec2(-WIND.y,WIND.x)));
+      float load=smoothed(w*vec2(.09,.16)+31.)*.6+smoothed(w*vec2(.27,.5)+3.)*.4;
+      float steep=length(g),slab=smoothed(at*.16+71.)*.65+smoothed(at*.55+9.)*.35+.06*(smoothed(at*2.7)-.5);
+      open_*=clamp(.25+3.4*(load-.28),.2,1.9);
+      open_*=mix(1.,smoothstep(.40,.43,slab),smoothstep(.2,.45,steep));
+    }
+  }
   // Ring by ring: how near is an edge to round off, how near a wall.
   float bare=9.,wall=9.,rise=0.,lee=0.;vec2 toWall=vec2(0.);
-  float reach=min(1.6,max(.35,bed.x*5.));
+  float reach=object?min(1.6,max(.35,bed.x*5.)):.5;
   int rings=min(10,int(ceil(reach/texel)));
   for(int r=1;r<=rings;r++)for(int k=0;k<10;k++){
     float a=.6283185*float(k)+.31*float(r);
@@ -200,22 +297,26 @@ void main(){
   float radius=max(object?2.2*texel:.02,open_*deposit[3].x);
   if(texel<.2){float e=1.-clamp((bare-.5*texel)/radius,0.,1.);s*=sqrt(max(0.,1.-e*e));}
   float crust=0.;
-  // Seen from above, a wing or a roof looks like a wall. Feel for it.
-  if(!object&&wall<9.&&rise>.6&&!blocked(vec3(at.x,h+.35,at.y),normalize(vec3(toWall.x,.001,toWall.y)),wall+2.*texel))wall=9.;
-  // Against a wall: a bank in its lee, a scoop first on the windward side.
-  if(wall<9.){
+  if(!object&&deposit[2].w>0.&&bed.x>.004)s=mix(s,drifted(t,at,h,s),hold);
+  // On an object: a bank against what stands up from it.
+  if(object&&wall<9.){
     float width=(bed.x*mix(3.,7.,.5+.5*lee)+.05)*(.45+1.1*smoothed(at*.6+21.)),u=clamp(1.-wall/width,0.,1.);
     float lumpy=.25+.9*smoothed(at*.7+17.)+.6*smoothed(at*2.6);
     float high=min(rise*.8,bed.x*mix(.35,1.9,.5+.5*lee)*lumpy);
-    float scoop=object?0.:max(0.,-lee)*(1.-smoothstep(.0,.5,wall))*bed.x*.8;
-    s=max(0.,s+(high*u*u*hold-scoop)*deposit[2].w);
+    s=max(0.,s+high*u*u*hold*deposit[2].w);
   }
   float ground=0.;
   if(!object){
     float level=1.-smoothstep(1.,2.2,h);
-    s=worked(s,at,level,crust);
+    // The rule is the same on both sides of an eave, or its line would show.
+    float shelter=housed(t,at);
+    s=worked(s,at,level,crust)*mix(1.,1.-shelter,level);
     ground=s;
-    if(h>1.2)ground=worked(open_,at,1.,crust);
+    if(h>1.2){
+      // Little blows in under a low roof.
+      float under=(1.-shelter)*mix(.8,1.,smoothstep(3.,9.,h));
+      ground=under>0.?worked(deposit[2].w>0.?drifted(t,at,0.,plain):plain,at,1.,crust)*under:0.;
+    }
   }
   // A solid keeps its broad slope here. Its painted relief must not show in snow.
   vec2 form=g*2.;float sum=2.;
@@ -388,7 +489,7 @@ void layer(highp sampler2D bed_,vec4 pick,vec2 hang,float share,vec2 from,float 
   vec4 grit=grainAt(q,px);
   o.crust=textureLod(bed_,(q-from)/span,0.).g;
   // Grain eats into thin snow first, so an edge ends in crumbs, not a blur.
-  float thin=s-.009*(1.-grit.b)-.0015,soft=.0016+.10*min(px,.05)+.006*o.crust;
+  float thin=s-.009*(1.-grit.b)-.0015,soft=.0016+.10*min(px,.25)+.006*o.crust;
   o.cover=smoothstep(-soft,soft,thin);
   o.deep=s;o.at=q;
   float rough=(1.-smoothstep(.012,.09,px))*deposit[2].z;
@@ -426,6 +527,7 @@ export class SnowSheets {
   private bed = 0
   private depth = 0
   private scarred = ''
+  private blow = [0.917, 0.399]
   private matter?: Deposit
   readonly scars: number[] = new Array(24).fill(0)
   constructor(engine: Engine) {
@@ -457,6 +559,7 @@ export class SnowSheets {
     matter: Deposit,
     ship: Coat | undefined,
     parked: Placed | undefined,
+    blow: readonly [number, number] = [0.917, 0.399],
   ) {
     const { engine } = this
     if (!this.grain) {
@@ -480,7 +583,8 @@ export class SnowSheets {
     }
     // A new depth makes new beds, but not for every flake.
     const scarred = this.scars.map((v) => v.toFixed(1)).join()
-    if (Math.abs(depth - this.depth) > 0.12 * this.depth + 0.001 || scarred !== this.scarred || matter !== this.matter) {
+    if (Math.abs(depth - this.depth) > 0.12 * this.depth + 0.001 || scarred !== this.scarred || matter !== this.matter || Math.hypot(blow[0] - this.blow[0], blow[1] - this.blow[1]) > 0.02) {
+      this.blow = [...blow]
       this.matter = matter
       this.depth = depth
       this.scarred = scarred
@@ -493,6 +597,7 @@ export class SnowSheets {
       effect._bindTexture('heights', from.texture!)
       effect.setFloat4('bed', this.depth, yard, object, 0)
       effect.setFloat2('tag', ...tag)
+      effect.setFloat2('WIND', this.blow[0], this.blow[1])
       effect.setFloat4('roots', web.root, 0, 0, 1)
       effect._bindTexture('web', web.texture)
       effect.setFloatArray4('deposit', packDeposit(matter))
@@ -569,6 +674,12 @@ export class SnowSheets {
       this.coats.get(id)!.bed.dispose()
       this.coats.delete(id)
     }
+  }
+  /** What the mesh of deep snow reads. */
+  lend(effect: Effect) {
+    effect._bindTexture('nearBed', this.pairs.near.bed.texture!)
+    effect._bindTexture('wideBed', this.pairs.wide.bed.texture!)
+    effect._bindTexture('snowGrain', this.grain?.texture ?? this.engine.emptyTexture)
   }
   bind(effect: Effect, parked: Placed | undefined) {
     const none = this.engine.emptyTexture

@@ -1,0 +1,42 @@
+// Compile the shaders of snow and rain in a browser. The type check cannot see
+// into them, and a mistake would otherwise show only as a missing picture.
+import { createServer } from 'vite'
+import { chromium } from 'playwright'
+import { fileURLToPath } from 'node:url'
+
+process.chdir(fileURLToPath(new URL('../', import.meta.url)))
+const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom', logLevel: 'error' })
+const L = '/src/sandbox/light/'
+const drifts = await server.ssrLoadModule(L + 'drifts.ts'), snow = await server.ssrLoadModule(L + 'snow.ts'), rain = await server.ssrLoadModule(L + 'rain.ts')
+const lit = (await server.ssrLoadModule(L + 'ground.ts')).ground(await server.ssrLoadModule('/src/sandbox/land/ground.ts'))
+// What the renderer does to a material before it compiles it.
+const modern = (s, defines) =>
+  v3(defines.map((d) => `#define ${d}\n`).join('') + 'precision highp float;\nprecision highp int;\nprecision highp sampler3D;\nlayout(location=0) out vec4 glFragColor;\n' + s.replace(/\bvarying\b/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace(/texture2D/g, 'texture'))
+const v3 = (s) => '#version 300 es\n' + s
+const jobs = [
+  ['drifts vertex', 0, v3(drifts.vertexSource.replace(/attribute/g, 'in').replace(/varying/g, 'out'))],
+  ['drifts fragment', 1, v3(drifts.fragmentSource.replace(/varying/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace('precision highp int;', 'precision highp int;\nlayout(location=0) out vec4 glFragColor;'))],
+  ['ground of mountains', 1, modern(lit.fragmentSource, ['TILED', 'WOODLAND'])],
+  ['ground of ice', 1, modern(lit.fragmentSource, ['TILED', 'GLACIAL', 'GRADED_SITE'])],
+  ...Object.entries({ ...snow, ...rain }).filter(([, s]) => typeof s === 'string' && /void main/.test(s)).map(([k, s]) => [k, 1, v3(s.trimStart())]),
+]
+await server.close()
+const browser = await chromium.launch({ args: process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+const page = await browser.newPage()
+const found = await page.evaluate((jobs) => {
+  const gl = document.createElement('canvas').getContext('webgl2')
+  const made = {}
+  const r = jobs.map(([name, kind, source]) => {
+    const s = gl.createShader(kind ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER)
+    gl.shaderSource(s, source); gl.compileShader(s); made[name] = s
+    const ok = gl.getShaderParameter(s, gl.COMPILE_STATUS), log = ok ? '' : gl.getShaderInfoLog(s)
+    const lines = source.split('\n')
+    return [name, ok, log, [...log.matchAll(/ERROR: 0:(\d+)/g)].slice(0, 5).map((m) => m[1] + ': ' + lines[m[1] - 1])]
+  })
+  const p = gl.createProgram(); gl.attachShader(p, made['drifts vertex']); gl.attachShader(p, made['drifts fragment']); gl.linkProgram(p)
+  r.push(['drifts link', gl.getProgramParameter(p, gl.LINK_STATUS), gl.getProgramInfoLog(p), []])
+  return r
+}, jobs)
+for (const [name, ok, log, lines] of found) console.log(ok ? 'ok   ' + name : 'FAIL ' + name + '\n' + log + '\n' + lines.join('\n'))
+await browser.close()
+process.exit(found.every((f) => f[1]) ? 0 : 1)

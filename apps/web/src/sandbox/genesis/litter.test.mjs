@@ -77,6 +77,32 @@ test('clods, twigs and scraps are the same from any tile', () => {
     assert.deepEqual(points([...f(1, 0, 4, 3), ...f(-2, 0, 1, 3)]), points(whole), name)
   }
 })
+test('lumps of soil lie on open soil only, and few of them are large', () => {
+  const lumps = (over, hidden) =>
+    L.clods(
+      key,
+      () => ({ ...spot, stone: 0, shed: 0, sand: 0, ...over }),
+      () => 0,
+      0,
+      0,
+      36,
+      36,
+      () => 0.022,
+      0,
+      hidden,
+    )
+  const count = (...o) => lumps(...o).positions.length
+  const open = count({ soil: 1, worn: 0.3 })
+  assert.ok(open > 0)
+  assert.equal(count({ soil: 0 }), 0)
+  assert.ok(count({ soil: 1, worn: 0.3 }, () => 1) < open / 4)
+  // Weather leaves fewer large lumps than wheels do.
+  assert.ok(count({ soil: 1, worn: 0, fresh: 0 }) < count({ soil: 1, worn: 0, fresh: 1 }) / 3)
+  const p = lumps({ soil: 1, worn: 0.3 })
+  assert.equal(p.normals.length, p.positions.length)
+  assert.equal(p.tones.length, p.positions.length)
+  assert.ok(p.indices.every((v) => v < p.positions.length / 3))
+})
 test('soil never comes round again and is finite everywhere', () => {
   const h = (x, z) => L.earth(key, spot, x, z, 0.002).height
   const far = [1, 2, 4, 8, 16, 64, 256].flatMap((d) => [

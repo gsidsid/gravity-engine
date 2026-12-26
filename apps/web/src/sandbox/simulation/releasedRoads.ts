@@ -1,0 +1,33 @@
+import plans from './releasePlans.ts'
+import {unpackRoads} from './roadEncoding.ts'
+import {pieceName,pieces} from './pieces.ts'
+import type {WorldKey} from './worlds.ts'
+
+/** Reads the road plan that came with this release, if the port has one. It
+ * waits only briefly once `ready` is through, as planning takes a second.
+ * Contact uses this plan, so the decoded doubles are checked against the exact
+ * output of the release's own planner. */
+export async function releasedRoads(key:string,ready:Promise<unknown>){
+ const entry=plans?.[key]
+ if(!entry||!globalThis.crypto?.subtle||typeof DecompressionStream==='undefined')return
+ const controller=new AbortController()
+ const pending=fetch(entry.url,{redirect:'error',signal:controller.signal})
+   .then(r=>r.ok?r.arrayBuffer():undefined).catch(()=>undefined)
+ await ready
+ // A slow asset can overlap WASM startup. Allow little extra wait after it.
+ const timer=setTimeout(()=>controller.abort(),180)
+ try{
+   const bytes=await pending
+   if(!bytes)return
+   const stream=new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'))
+   const data=unpackRoads(new Uint8Array(await new Response(stream).arrayBuffer()))
+   const hash=await crypto.subtle.digest('SHA-256',data)
+   if(btoa(String.fromCharCode(...new Uint8Array(hash)))===entry.digest)return data
+ }catch{/* The ordinary planner reconstructs the same world from its seed. */}
+ finally{clearTimeout(timer)}
+}
+
+/** Plans that didn't come with the release are kept after the first visit. */
+const kept=pieces('roads',import.meta.env?.PROD?new URL('../../pkg/gravity_bg.wasm',import.meta.url).href:'')
+export const takeRoads=(world:WorldKey)=>kept.take<Float64Array>(pieceName(world,'roads'))
+export const storeRoads=(world:WorldKey,plan:Float64Array)=>kept.keep(pieceName(world,'roads'),plan)
