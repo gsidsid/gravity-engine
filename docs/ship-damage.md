@@ -92,6 +92,15 @@ On a busy Mac with 100 ships of 256 parts, all damaged, a tick took under 1 ms l
 
 ## In the flight sandbox
 
-The sandbox ship follows the same rules, which live in [`gravity_assembly::wear`](../crates/assembly/src/wear.rs). Its parts are those of the air model, and they are joined where they touch. `hardware.parts` in a saved flight lists the damage and soot of each part from 0 to 1, with the side that it came from. `hardware.marks` lists where the hull struck the ground. The nose, cabin, pod and drive keep one temperature each and are as strong as their weakest body section. A broken wing or fin still lifts as before.
+The sandbox ship follows the same rules, which live in [`gravity_assembly::wear`](../crates/assembly/src/wear.rs). Its parts are those of the air model, and they are joined where they touch. `hardware.parts` in a saved flight lists the damage and soot of each part from 0 to 1, with the side that it came from. `hardware.marks` lists where the hull struck the ground. The nose, cabin, pod and drive keep one temperature each and are as strong as their weakest body section. 
+
+Wings, fins and flaps bend when the air presses harder than they can bear, and when they are struck. At twice the load that it can bear a wing bends by 0.35 rad in a second, and at 0.5 rad it snaps. A destroyed part lets go of its neighbours, and what is no longer joined to the heaviest sound group leaves, by the rules of shared worlds: up to seven solid pieces, the rest as debris. A lost part no longer lifts, drags or weighs, takes no more harm and steers nothing. A wing breaks beside the hull, but loses the lift of its stub too.
+
+| Field of `hardware.parts` | Meaning |
+| --- | --- |
+| `bend` | Turn of the part about its root, in radians |
+| `away` | 1 to 7 for the solid piece it left with, 255 for debris |
 
 `vessel/scars.ts` hands the state of each part to the hull shader, and `light/plating.ts` turns it into torn sheets, cracks, lost blocks and soot. `node scripts/tour.mjs OUT --only damage` in `apps/web` takes pictures of a ship in set states.
+
+`vessel/cuts.ts` cuts the hull along the joints before anything breaks, for 3 ms or 15% of a frame at most. The cuts get torn edges, the thickness of the skin and an inside of frames, stringers, pipes and cables. A break then only picks triangles. `vessel/pieces.ts` releases the pieces, at most 24 chunks of debris among them, and `vessel/fall.ts` lets them tumble, strike the ground and lie still. After a crash the ship itself does the same. This is only drawn: the flight knows nothing about the pieces, and nothing can collide with them. When 15 of 17 parts go at once, that frame takes about 70 ms longer on a cloud machine without a graphics card, and later frames 0.6 ms.

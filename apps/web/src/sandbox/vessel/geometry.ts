@@ -324,6 +324,10 @@ export class Shell {
     const p = (x: number, y: number) => add(at, add(mul(right, x * 0.5), mul(up, y * 0.5)))
     this.face([p(-1, 1), p(1, 1), p(1, -1), p(-1, -1)], m, cross(right, up), undefined, row)
   }
+  /** Raw vertices, for a caller that puts them into a mesh of its own. */
+  content() {
+    return { pos: this.pos, norm: this.norm, tint: this.tint, finish: this.finish }
+  }
   upload(name: string, parent: TransformNode, scene: Scene, mat: Material, hardware = false) {
     return finish(this.build(name, parent, scene, mat, hardware))
   }

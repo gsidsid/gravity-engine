@@ -9,6 +9,8 @@ use crate::damage::{Blow, Level, Mark, Record, Wear};
 use crate::hull::{Compiled, Hull, Lump};
 use crate::rig::Hardware;
 use crate::{FRAME, Space, tell};
+use gravity_assembly::wear::heaviest;
+pub use gravity_assembly::wear::{PIECES, SOLID};
 use gravity_authority::Emit;
 use gravity_contact::Placed;
 use gravity_dynamics::{Body, attractor::Attractor, coast};
@@ -17,12 +19,8 @@ use gravity_spatial::{Motion, Point, Rotation, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-/// Solid pieces of one ship at a time, with the ship itself.
-pub const PIECES: usize = 8;
 /// Solid wrecks in one world. Above it the oldest go first.
 pub const WRECKS: usize = 64;
-/// Smallest solid wreck, as a share of the mass of its design.
-pub const SOLID: f64 = 0.01;
 /// No solid piece leaves its ship faster than this. A quicker one leaves as debris,
 /// so the limit holds without a change to anyone's momentum.
 pub const LEAVE_M_S: f64 = 20.;
@@ -469,18 +467,14 @@ impl<W: Wear> Space<W> {
         let sound = |i: u16| !record.is_away(i as usize) && !record.parts[i as usize].destroyed();
         let mut groups = design.groups(sound);
         // The first of the heaviest stays the ship.
-        let heaviest = |groups: &[Vec<u16>]| {
-            let mass = groups.iter().map(|g| design.mass_of(g)).enumerate();
-            mass.reduce(|a, b| if b.1 > a.1 { b } else { a })
-                .map(|m| m.0)
-        };
-        let kept = match heaviest(&groups) {
+        let first = |groups: &[Vec<u16>]| heaviest(groups.iter().map(|g| design.mass_of(g)));
+        let kept = match first(&groups) {
             Some(i) => groups.remove(i),
             None => {
                 // Nothing is sound. One part still stands for the ship.
                 let parts = record.attached().into_iter().map(|i| vec![i]);
                 let mut parts = parts.collect::<Vec<_>>();
-                parts.swap_remove(heaviest(&parts).ok_or("a ship without parts")?)
+                parts.swap_remove(first(&parts).ok_or("a ship without parts")?)
             }
         };
         let whole = self.whole(id)?;
