@@ -85,3 +85,33 @@ export function reseat<S extends Seated>(setup:S,state:State,altitude_m:number,c
  const place=nearestStation(turned(state.position_m,-spin*state.time_s))
  return setup.place&&place.every((v,i)=>v===setup.place![i])?setup:{...setup,place}
 }
+
+/** Land whose plants and stones are counted in the metres of one station. */
+export type Plot={
+ /** From the metres of that station to those of the chart in use. */
+ to:(east:number,south:number)=>readonly [number,number]
+ from:(east:number,south:number)=>readonly [number,number]
+ /** Whether it owns a place, given in its own metres. */
+ owns:(east:number,south:number)=>boolean
+}
+/** Around the first site, the chart that a flight begins on owns the land. */
+const homestead=9000
+const ownerOf=(direction:Triple):Place|undefined=>
+ direction[0]>0&&RADIUS*Math.hypot(direction[1],direction[2])<homestead?undefined:nearestStation(direction)
+/** Every place belongs to one station, whichever chart shows it. What is sown
+ * by lot is sown in the metres of the owner, so a flight that changes its chart
+ * finds every tree where it stood. Lists the owners of a square around `at`. */
+export function plots(place:Place|undefined,[x,z]:readonly [number,number],reach:number):Plot[]{
+ const owners=new Map<string,Place|undefined>(),n=Math.max(1,Math.ceil(reach/500))
+ for(let j=-n;j<=n;j++)for(let i=-n;i<=n;i++){
+  const owner=ownerOf(directionOn(place,x+i*reach/n,z+j*reach/n))
+  owners.set(String(owner),owner)
+ }
+ return [...owners.values()].map(owner=>{
+  const name=String(owner)
+  const owns=(east:number,south:number)=>String(ownerOf(directionOn(owner,east,south)))===name
+  if(name===String(place))return {owns:owners.size===1?()=>true:owns,to:(e:number,s:number)=>[e,s] as const,from:(e:number,s:number)=>[e,s] as const}
+  const across=(a?:Place,b?:Place)=>(east:number,south:number)=>offsetOn(b,{position_m:directionOn(a,east,south),time_s:0})
+  return {owns,to:across(owner,place),from:across(place,owner)}
+ })
+}

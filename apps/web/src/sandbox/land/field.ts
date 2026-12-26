@@ -1,3 +1,4 @@
+import type { Place } from '../simulation/worlds.ts'
 import { routes } from '../districts/routes.ts'
 import type { District, Road } from '../simulation/sites'
 
@@ -20,6 +21,8 @@ export type LandData = {
   biomes?: Float32Array
   /** Mean level of open water, where some of it lies in this survey. */
   sea?: number
+  /** Station of the chart that all of this is measured on. */
+  place?: Place
   /** Middle of the survey, east and south. The site itself where it is left out. */
   at?: readonly [number, number]
   /** Heights every `step` metres in a square around that middle, in rows. */

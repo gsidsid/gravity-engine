@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { body, initialPose, local, mag, scale, sub } from './frames.ts'
 import { RADIUS } from './schema.ts'
+import { scatter } from '../land/scatter.ts'
 import { attitudeOn, directionOn, nearestStation, offsetOn, reseat, seatOf, vectorOn } from './stations.ts'
 
 const near = (a, b, e = 1e-6) => assert.ok(mag(sub(a, b)) < e, `${a} is not ${b}`)
@@ -54,4 +55,51 @@ test('a flight changes its chart once it is far, and comes back to its port', ()
   assert.equal(reseat(away, at(9000), 500).place, undefined)
   assert.equal(reseat(setup, at(90000), 60000), setup)
   assert.equal(reseat({ mission: 'station' }, at(90000), 500).place, undefined)
+})
+
+test('a flight that changes its chart finds every tree where it stood', () => {
+  const axis = Float64Array.from([-20000, -9000, -3000, 0, 3000, 9000, 20000]),
+    n = axis.length
+  const even = (...v) => Float32Array.from({ length: n * n * v.length }, (_, k) => v[k % v.length])
+  const seat = { step: 16, heights: new Float32Array(151 ** 2).fill(150) }
+  const trees = (place, at) => {
+    const south = axis.map((v) => v)
+    const data = { theme: 'meadow', seed: 7, axis, south, place, at, vertices: even(150, 0.7, 0.03, 285), seat }
+    return scatter(data, even(0, 0, 0, 0.93)).patches.flatMap((p) =>
+      Array.from({ length: p.trees.length / 8 }, (_, k) => p.trees.slice(8 * k, 8 * k + 8)),
+    )
+  }
+  // A place on the border of three stations, and one at the edge of the first site.
+  for (const [a, b, east, south] of [
+    [[90000, 90000], [90000, 180000], 5010, -4980],
+    [undefined, [90000, 0], 900, -8990],
+  ]) {
+    const at = directionOn(a, east, south)
+    const [e, s] = offsetOn(b, { position_m: at, time_s: 0 })
+    const first = trees(a, [east, south])
+    const second = trees(b, [e, s])
+    const near = new Map()
+    for (const t of second) {
+      const key = Math.floor(t[0]) + ':' + Math.floor(t[2])
+      near.set(key, [...(near.get(key) ?? []), t])
+    }
+    let missed = 0,
+      count = 0
+    for (const t of first) {
+      if (Math.hypot(t[0] - east, t[2] - south) > 800) continue
+      count++
+      const [x, z] = offsetOn(b, { position_m: directionOn(a, t[0], t[2]), time_s: 0 })
+      const found = [-1, 0, 1].some((i) =>
+        [-1, 0, 1].some((j) =>
+          near
+            .get(Math.floor(x) + i + ':' + (Math.floor(z) + j))
+            ?.some((o) => Math.hypot(o[0] - x, o[2] - z) < 0.01 && o[7] === t[7] && Math.abs(o[3] - t[3]) < 0.05),
+        ),
+      )
+      if (!found) missed++
+    }
+    assert.ok(count > 3000, `${count}`)
+    // Trees thin out with distance, and the two middles differ by a hair.
+    assert.ok(missed < count * 0.002, `${missed} of ${count}`)
+  }
 })
