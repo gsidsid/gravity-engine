@@ -6,14 +6,13 @@ import {groundOf,mix} from '../land/groundwork.ts'
 import {grid} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
-import engine from '../../pkg/gravity_bg.wasm?url'
 import type {Theme} from '../simulation/worlds.ts'
 import {seating,unpack,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 
 const ready=init()
 // Both the engine and this file make the pieces, and both have the hash of what
 // is in them in their names. A development server has no such names.
-const kept=pieces('land',import.meta.env.DEV?'':self.location.pathname+engine)
+const kept=pieces('land',import.meta.env?.PROD?self.location.pathname+new URL('../../pkg/gravity_bg.wasm',import.meta.url).pathname:'')
 /** Send a piece away, and keep it for the next visit. */
 async function send(message:SurveyResult,transfer:Transferable[]=[],name?:string){
  if(name)await kept.keep(name,message)

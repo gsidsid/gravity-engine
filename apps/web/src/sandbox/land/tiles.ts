@@ -114,7 +114,7 @@ export function createTiles(
     waiting--
     stale = true
     const n = nodes.get(nameOf(key.level, key.x, key.z))
-    if (!n) return
+    if (!n || n.mesh) return
     n.low = d.low
     n.high = d.high
     const mesh = new Mesh('Ground ' + n.name, scene)
