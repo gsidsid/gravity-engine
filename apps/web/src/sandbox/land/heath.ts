@@ -1,12 +1,12 @@
 /** Cold ground as an eye close above it sees it: cushions of moss and lichen,
  * small leaves, soil that frost has lifted and sorted, crust of old snow. The
- * forms are those of `Dried` in desert.ts. Needs `cells.ts`, `swell` and `Dried`.
+ * forms are those of `Bed` in pieces.ts. Needs `cells.ts`, `swell` and `Bed`.
  * All lengths are metres, and `footing` is the width of a pixel on the ground. */
 export const heathGLSL = `
 struct Dome{float high;uint key;float rim;};
 // Round cushions side by side, "size" wide and "tall" high. Those that stand in
 // front of the sun shade the seams, and little of the sky reaches down there.
-Dome domes(vec2 q,mat2 turned,float size,float tall,float keep,uint key,float footing,vec3 sun,inout Dried o){
+Dome domes(vec2 q,mat2 turned,float size,float tall,float keep,uint key,float footing,vec3 sun,inout Bed o){
   float seen=keep*(1.-smoothstep(.16,.5,footing/size));
   if(seen<=0.)return Dome(.6,key,.3);
   Cell c=cellAt(q/size,key,.95);
@@ -23,7 +23,7 @@ Dome domes(vec2 q,mat2 turned,float size,float tall,float keep,uint key,float fo
 }
 // Low leaves of dwarf shrubs, a nail wide, that lie over each other. "many" is
 // the share of ground below them. Hue says how far autumn has come.
-void leaflets(vec2 p,float size,float many,float autumn,float footing,vec3 sun,uint key,inout Dried o){
+void leaflets(vec2 p,float size,float many,float autumn,float footing,vec3 sun,uint key,inout Bed o){
   float seen=1.-smoothstep(.14,.42,footing/size);
   vec3 mean=mix(vec3(.62,.86,.5),vec3(1.5,.62,.36),autumn);
   o.tone=mix(o.tone,mean,(1.-seen)*many*.7);
@@ -63,7 +63,7 @@ void leaflets(vec2 p,float size,float many,float autumn,float footing,vec3 sun,u
 // Shoots of moss from above: stars of thin leaves around a bright tip, crowded
 // over each other. Lichen has thin arms with dark holes between (thin: 1).
 // Returns how high the surface stands, 0 deep between them.
-float shoots(vec2 p,float size,float thin,float footing,vec3 sun,uint key,inout Dried o){
+float shoots(vec2 p,float size,float thin,float footing,vec3 sun,uint key,inout Bed o){
   float seen=1.-smoothstep(.17,.42,footing/size);
   if(seen<=0.)return .5;
   float top=0.;vec2 lean=vec2(0.);float tint=.5;
@@ -99,7 +99,7 @@ float shoots(vec2 p,float size,float thin,float footing,vec3 sun,uint key,inout 
 }
 // Soft lumps with creases that wander, as moss swells between its neighbours.
 // Returns how far a place is out of the creases, 0 to 1.
-float billow(vec2 q,mat2 turned,float size,float tall,float keep,float footing,vec3 sun,inout Dried o){
+float billow(vec2 q,mat2 turned,float size,float tall,float keep,float footing,vec3 sun,inout Bed o){
   float seen=keep*(1.-smoothstep(.14,.45,footing/size));
   if(seen<=0.)return .5;
   vec4 s=swell(q/size);
@@ -115,7 +115,7 @@ float billow(vec2 q,mat2 turned,float size,float tall,float keep,float footing,v
 }
 // Reindeer lichen from above: round heads side by side, each a sponge of pale
 // twigs that fork and fork again.
-void coral(vec2 p,float footing,vec3 sun,inout Dried o){
+void coral(vec2 p,float footing,vec3 sun,inout Bed o){
   vec2 q=p+.012*swell(p/.041).xy;
   Dome a=domes(q,mat2(1.),.058,.007,.55,51u,footing,sun,o);
   o.tone*=.8+.34*a.high;
@@ -123,8 +123,8 @@ void coral(vec2 p,float footing,vec3 sun,inout Dried o){
   shoots(p+.003,.0058,1.,footing,sun,61u,o);
 }
 /** What grows on frozen ground. wet: 0 dry rims to 1 the shore of a pool. */
-Dried heathAt(vec2 p,float wet,float autumn,float footing,vec3 sun){
-  Dried o=Dried(vec3(1.),vec2(0.),1.,1.,1.);
+Bed heathAt(vec2 p,float wet,float autumn,float footing,vec3 sun){
+  Bed o=Bed(vec3(1.),vec2(0.),1.,1.,.95,1.);
   if(footing>.35)return o;
   vec4 slow=swell(p/5.3+3.1),mid=swell(p/1.27+8.7),small=swell(p/.31+2.3),bent=swell(oblique*p/.097+5.1);
   vec2 q=p+.23*mid.xy+.09*small.xy+.03*bent.xy;
@@ -137,10 +137,10 @@ Dried heathAt(vec2 p,float wet,float autumn,float footing,vec3 sun){
   float pale=smoothstep(.12,.2,kind+.22*(a-.5)+.3*(b-.5)-.45*wet+.1);
   float red=smoothstep(.02,.2,mid.x-.5*slow.y+.5*small.y+.3*bent.y-.2);
   vec3 moss=mix(mix(vec3(.72,.95,.5),vec3(1.35,1.3,.55),sat(.5+1.3*small.y+.7*bent.x)),vec3(1.35,.62,.46),.85*red);
-  Dried m=o;
+  Bed m=o;
   if(pale<1.){m.tone*=moss;shoots(p+.006*bent.xy,.0165,0.,footing,sun,9u,m);}
   if(pale>0.){
-    Dried l=o;l.tone*=mix(vec3(2.25,2.25,1.8),vec3(1.95,2.,1.35),sat(.5+small.y));
+    Bed l=o;l.tone*=mix(vec3(2.25,2.25,1.8),vec3(1.95,2.,1.35),sat(.5+small.y));
     coral(p,footing,sun,l);
     m.tone=mix(m.tone,l.tone,pale);m.lean=mix(m.lean,l.lean,pale);m.open=mix(m.open,l.open,pale);m.lit=mix(m.lit,l.lit,pale);
   }
@@ -168,8 +168,8 @@ Dried heathAt(vec2 p,float wet,float autumn,float footing,vec3 sun){
 /** Soil that frost lifts every winter: silt in the middle, that dries into a fine
  * net of cracks and crumbs, and the stones pushed out to the rim.
  * inside: 0 at the rim, .5 in the middle. */
-Dried heavedAt(vec2 p,float inside,float moist,float footing,vec3 v,vec3 sun){
-  Dried o=Dried(vec3(1.),vec2(0.),1.,1.,1.);
+Bed heavedAt(vec2 p,float inside,float moist,float footing,vec3 v,vec3 sun){
+  Bed o=Bed(vec3(1.),vec2(0.),1.,1.,.95,1.);
   if(footing>.3)return o;
   vec4 mid=swell(p/.83+4.4),small=swell(p/.21+7.9);
   vec2 q=p+.09*mid.xy+.035*small.xy;
@@ -209,8 +209,8 @@ Dried heavedAt(vec2 p,float inside,float moist,float footing,vec3 v,vec3 sun){
 }
 /** Old snow: grains that melted together, small cups and thin lips of crust that
  * the wind has cut from the side it comes from. */
-Dried crustAt(vec2 p,float footing,vec3 sun){
-  Dried o=Dried(vec3(1.),vec2(0.),1.,1.,1.);
+Bed crustAt(vec2 p,float footing,vec3 sun){
+  Bed o=Bed(vec3(1.),vec2(0.),1.,1.,.95,1.);
   if(footing>.12)return o;
   vec2 w=vec2(dot(p,lay),dot(p,vec2(-lay.y,lay.x)));
   mat2 back=mat2(lay.x,-lay.y,lay.y,lay.x);

@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { initSync, site_plan, landscape, regional_scan, atlas, descent } from '../src/pkg/gravity.js'
+import { initSync, site_plan, landscape, regional_scan, planet_rows, planet_tile, planet_sky, descent } from '../src/pkg/gravity.js'
 import { worldFor, validWorld } from '../src/sandbox/simulation/worlds.ts'
 import { decodeSite, obstacleAt, structures } from '../src/sandbox/simulation/sites.ts'
 import { coordinateIndex, elevation, soundingAt } from '../src/sandbox/simulation/relief.ts'
@@ -43,7 +43,9 @@ test('maps of the whole planet and of its surroundings fit into memory', () => {
   const key = JSON.stringify({ theme: 'meadow', seed: 2026, port: false, place: [7776000, 138207300], globe: true })
   const { memory } = initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
   regional_scan(key)
-  assert.equal(atlas(key, 128).length, 4 * 128 * 64)
+  assert.equal(planet_rows(key, 128, 0, 64).length, 12 * 128 * 64)
+  for (const level of [0, 4, 8]) assert.equal(planet_tile(key, 0, level, 0, 0).length, 12 * 128 * 128)
+  assert.equal(planet_sky(key, 128, 0, 64, 0).length, 4 * 128 * 64)
   assert.ok(memory.buffer.byteLength < 700e6, `${memory.buffer.byteLength >> 20} MB`)
 })
 test('the terrain grid and its finer windows agree with physical contact across a recenter', () => {
@@ -170,14 +172,15 @@ test('a planet reproduces from its seed and bad survey payloads fail before uplo
   assert.ok(validWorld(a) && validWorld(b))
   for (const seed of [-1, 1.2, 2 ** 32, NaN]) assert.ok(!validWorld({ ...a, seed }))
   assert.equal(world('station'), undefined)
-  const raster = (setup) => atlas(JSON.stringify(worldFor(setup)), 64)
+  const raster = (setup) => planet_rows(JSON.stringify(worldFor(setup)), 64, 0, 32)
   const first = raster(a)
-  assert.equal(first.length, 64 * 32 * 4)
+  assert.equal(first.length, 64 * 32 * 12)
   assert.notDeepEqual(first, raster(b))
   assert.deepEqual(first, raster(a))
   const input = JSON.stringify(world('ocean'))
   const data = landscape(input, false, 0, 0)
-  assert.throws(() => atlas(input, 48))
+  assert.throws(() => planet_rows(input, 48, 0, 99))
+  assert.throws(() => planet_tile(input, 6, 0, 0, 0))
   assert.throws(() => landscape(input, false, NaN, 0))
   assert.throws(() => unpack(data.subarray(1)))
   assert.throws(() => unpack(data.subarray(0, data.length - 1)))
