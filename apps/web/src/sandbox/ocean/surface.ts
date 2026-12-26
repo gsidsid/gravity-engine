@@ -577,6 +577,6 @@ void main(){
   float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(seaState.y,64.),vec2(.06711056,.00583715))));
   if(shelfBox.w>0.&&max(film2,veil*step(.0,depth))<=dither)discard;
   bool froth=veil+.5*(dither-.5)>.36;
-  lumenSurface(n,mix(column,white,veil),mix(clamp(rough,.09,.62),.88,veil),froth?0.:facing,1.,mix(1.,.8+.2*thick,cover),froth?1.:5.,0.);
+  lumenSurface(n,mix(column,white,veil),mix(clamp(rough,.09,.62),.88,veil),froth?0.:facing,1.,mix(1.,.8+.2*thick,cover),froth?6.:5.,0.);
   gl_FragColor=vec4(pow(glow*(1.-veil),vec3(1./2.2)),0.);
 }`

@@ -224,7 +224,7 @@ void main(){
   outMeta=meta;
   int code=int(meta.a*255.+.5),kind=code&7;
   // A liquid brings its own ripples, foam and ice.
-  if(kind==0||kind==5)return;
+  if(kind==0||kind>4)return;
   float depth=metres(texelFetch(depthMap,p,0).r);
   if(depth>9000.)return;
   float px=depth*lens.y*2./full.y;
