@@ -1,0 +1,135 @@
+import {planAirTraffic} from '../simulation/aviation.ts'
+import {seating,type Region,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import type {WorldKey} from '../simulation/worlds.ts'
+
+/** Lower goes first. Tiles are on screen, the ground under plants
+ * can wait, and loose rock waits for both. */
+const urgency={detail:0,terrain:1,tile:2,atlas:3,seat:4,rubble:5,roads:0}
+/** Rows of the ground under plants in one job, about 0.15 s of work. */
+const swath=48
+const tops=[[-1,-1],[0,-1],[-1,0],[0,0]]
+
+/** Several landscape workers behind the face of one. It asks for the survey by
+ * itself, shares it out in bands, and sends each result on when it is whole.
+ * The bands meet at the contact vertices, so who made which never shows. */
+export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void){
+ const land=world.theme!=='ocean'
+ const size=land?Math.max(3,Math.min(6,(navigator.hardwareConcurrency||4)-2)):1
+ const bands=land?2*size:1
+ const queue:SurveyRequest[]=[]
+ const hands:{worker:Worker,busy:boolean}[]=[]
+ // The first tiles are the same for every camera, so they are asked for early.
+ const early=new Map<string,Extract<SurveyResult,{kind:'tile'}>|'asked'>()
+ const nameOf=({level,x,z}:{level:number,x:number,z:number})=>`${level}:${x}:${z}`
+ let region:Region|undefined,missing=bands
+ const heights=new Float32Array(land?seating.rows**2:0)
+ let unseated=heights.length,closed=false
+
+ function hand(){
+   hands.forEach((h,i)=>{
+     if(h.busy)return
+     // One worker keeps the ground around the ship, so that a new window near
+     // the last one is quick.
+     // Another prefers the seats, or tiles would hold up the plants for long.
+     const rank=(q:SurveyRequest)=>i===1&&q.kind==='seat'?1.5:urgency[q.kind]
+     let best=-1
+     queue.forEach((q,k)=>{
+       if(i&&(q.kind==='detail'||q.kind==='atlas'))return
+       // The first worker never makes a new tile of ground wait for rock.
+       if(!i&&q.kind==='rubble')return
+       if(best<0||rank(q)<rank(queue[best]))best=k
+     })
+     if(best<0)return
+     h.busy=true
+     h.worker.postMessage(queue.splice(best,1)[0])
+   })
+ }
+ function prepare(){
+   for(const [x,z] of tops){
+     const tile={level:6,x,z}
+     early.set(nameOf(tile),'asked');queue.push({world,kind:'tile',tile})
+   }
+ }
+ /** Every worker lays the roads of a port on the same ground as the page. */
+ function pave(){
+   if(!world.port||missing||unseated||!region)return
+   const bed={axis:region.east,vertices:region.vertices,seat:{step:seating.step,heights}}
+   for(const h of hands)h.worker.postMessage({world,kind:'roads',bed} satisfies SurveyRequest)
+   prepare()
+ }
+ function gather(reply:Extract<SurveyResult,{kind:'terrain'}>){
+   const {data,part}=reply
+   if(!region){
+     const n=data.east.length
+     region=bands===1?data:{...data,vertices:new Float32Array(4*n*n),biomes:new Float32Array(8*n*n)}
+   }
+   if(bands>1){
+     const row=Math.floor(data.east.length*part/bands)*data.east.length
+     region.vertices.set(data.vertices,4*row)
+     region.biomes.set(data.biomes,8*row)
+   }
+   if(data.site)region.site=data.site
+   if(--missing)return
+   if(region.site)region.flights=planAirTraffic(region.site,region,world.seed)
+   pave()
+   receive({kind:'terrain',part:0,data:region})
+ }
+ function settle(reply:SurveyResult){
+   if(reply.kind==='terrain')gather(reply)
+   else if(reply.kind==='seat'){
+     heights.set(reply.heights,reply.from*seating.rows)
+     unseated-=reply.heights.length
+     if(unseated)return
+     pave()
+     receive({kind:'seat',from:0,heights})
+     retire()
+   }else if(reply.kind==='tile'&&early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
+   else receive(reply)
+ }
+ /** Three workers follow the camera. More only help while a world loads. */
+ function retire(){
+   for(const h of hands.splice(3)){
+     if(h.busy)leaving.add(h.worker)
+     else h.worker.terminate()
+   }
+ }
+ const leaving=new Set<Worker>()
+ for(let i=0;i<size;i++){
+   const worker=new Worker(new URL('./landscape.worker.ts',import.meta.url),{type:'module'})
+   const h={worker,busy:false}
+   hands.push(h)
+   worker.onmessage=({data}:MessageEvent<SurveyResult>)=>{
+     if(closed)return
+     h.busy=false
+     if(leaving.delete(worker))worker.terminate()
+     try{settle(data)}catch(error){fail(String(error))}
+     hand()
+   }
+   worker.onerror=e=>{if(!closed)fail(e.message||'Terrain worker unavailable')}
+ }
+ for(let part=0;part<bands;part++)queue.push({world,kind:'terrain',part,parts:bands})
+ if(land)for(let from=0;from<seating.rows;from+=swath)
+   queue.push({world,kind:'seat',from,to:Math.min(seating.rows,from+swath)})
+ if(land&&!world.port)prepare()
+ hand()
+ return {
+  ask(q:SurveyRequest){
+    if(closed)return
+    if(q.kind==='tile'){
+      const name=nameOf(q.tile),known=early.get(name)
+      if(known){
+        early.delete(name)
+        // Asked from inside a frame, so answer after it, as a worker would.
+        if(typeof known==='object')queueMicrotask(()=>{if(!closed)receive(known)})
+        // One still on its way is passed on when it comes.
+        return
+      }
+    }
+    queue.push(q);hand()
+  },
+  dispose(){
+    closed=true
+    for(const w of [...hands.map(h=>h.worker),...leaving])w.terminate()
+  },
+ }
+}
