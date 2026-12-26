@@ -3,6 +3,7 @@
 //! local +X axis points outwards. A common lattice owns all tile seams.
 use crate::Planet;
 use gravity_contact::Island;
+use gravity_dynamics::{attractor::Attractor, irregular::Irregular};
 use gravity_environment::terrain::{PhysicsMesh, Terrain};
 use gravity_spatial::{Point, Rotation, Vec3, rotation};
 use nalgebra::Isometry3;
@@ -150,19 +151,45 @@ impl crate::Model {
 }
 
 pub(crate) struct Ground {
-    sphere: SharedShape,
+    base: SharedShape,
     patch: Option<SharedShape>,
+    /// With the model epoch.
+    body: Option<(Irregular, i64)>,
     pub outer_radius_m: f64,
 }
 
+/// Room between a ball around the craft and the nearest ground.
+pub(crate) struct Room {
+    pub gap_m: f64,
+    /// Fastest that the ground can close the gap by turning.
+    pub ground_m_s: f64,
+}
+
 impl Ground {
-    pub fn compile(p: &Planet) -> Result<Self, String> {
+    pub fn compile(p: &Planet, epoch_us: i64) -> Result<Self, String> {
+        if let Some(body) = &p.body {
+            let shape = body.shape();
+            let points = shape.vertices_m().iter().map(|&v| v.into()).collect();
+            let base = SharedShape::trimesh_with_flags(
+                points,
+                shape.triangles().to_vec(),
+                TriMeshFlags::FIX_INTERNAL_EDGES,
+            )
+            .map_err(|e| format!("collision body: {e}"))?;
+            return Ok(Self {
+                base,
+                patch: None,
+                body: Some((body.clone(), epoch_us)),
+                outer_radius_m: shape.outer_radius_m(),
+            });
+        }
         let r = p.radius_m;
-        let sphere = SharedShape::ball(r);
+        let base = SharedShape::ball(r);
         let Some(def) = &p.terrain else {
             return Ok(Self {
-                sphere,
+                base,
                 patch: None,
+                body: None,
                 outer_radius_m: r,
             });
         };
@@ -188,13 +215,17 @@ impl Ground {
             SharedShape::trimesh_with_flags(points, triangles, TriMeshFlags::FIX_INTERNAL_EDGES)
                 .map_err(|e| format!("collision terrain: {e}"))?;
         Ok(Self {
-            sphere,
+            base,
             patch: Some(shape),
+            body: None,
             outer_radius_m,
         })
     }
     pub fn pose(&self, p: &Planet, elapsed_s: f64) -> Rotation {
-        Rotation::from_scaled_axis(p.omega_rad_s * elapsed_s)
+        match &self.body {
+            Some((body, epoch_us)) => body.attitude(*epoch_us, elapsed_s),
+            None => Rotation::from_scaled_axis(p.omega_rad_s * elapsed_s),
+        }
     }
     pub fn install(
         &self,
@@ -214,7 +245,44 @@ impl Ground {
         Ok(())
     }
     pub fn shapes(&self) -> impl Iterator<Item = (u64, &SharedShape)> {
-        std::iter::once((DATUM, &self.sphere)).chain(self.patch.iter().map(|s| (PATCH, s)))
+        std::iter::once((DATUM, &self.base)).chain(self.patch.iter().map(|s| (PATCH, s)))
+    }
+    /// Height of a point. Along the radius on a round primary, and the distance to the
+    /// closest ground on a shape.
+    pub fn altitude(&self, p: &Planet, r: Vec3, elapsed_s: f64) -> f64 {
+        match &self.body {
+            Some((body, _)) => {
+                let q = self.pose(p, elapsed_s);
+                body.shape().foot(q.inverse_transform_vector(&r)).altitude_m
+            }
+            None => r.norm() - self.radius_at(p, r, elapsed_s),
+        }
+    }
+    pub fn buried(&self, p: &Planet, r: Vec3, elapsed_s: f64) -> bool {
+        match &self.body {
+            Some(_) => r.norm() < self.outer_radius_m && self.altitude(p, r, elapsed_s) < -0.01,
+            None => r.norm() < p.radius_m - 0.01,
+        }
+    }
+    /// Direction that a resting plumb line gives on the closest ground of a shape.
+    pub fn up(&self, r: Vec3, elapsed_s: f64) -> Option<Vec3> {
+        let (body, epoch_us) = self.body.as_ref()?;
+        let at_us = epoch_us.saturating_add((elapsed_s * 1e6).round() as i64);
+        let ground = body.ground(at_us, r);
+        Some(ground.up.unwrap_or(ground.normal))
+    }
+    pub fn room(&self, p: &Planet, r: Vec3, hull_m: f64, elapsed_s: f64) -> Room {
+        let gap_m = r.norm() - self.outer_radius_m - hull_m;
+        if self.body.is_none() || gap_m > 0.01 * self.outer_radius_m {
+            return Room {
+                gap_m,
+                ground_m_s: 0.,
+            };
+        }
+        Room {
+            gap_m: self.altitude(p, r, elapsed_s) - hull_m,
+            ground_m_s: p.omega_rad_s.norm() * self.outer_radius_m,
+        }
     }
     pub fn radius_at(&self, p: &Planet, r: Vec3, elapsed_s: f64) -> f64 {
         let Some(patch) = self.patch.as_ref() else {

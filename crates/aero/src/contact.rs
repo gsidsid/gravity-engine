@@ -19,6 +19,7 @@ impl Compiled {
     /// altitude alone would still permit deeply embedded assemblies.
     pub fn check_placement(
         &self,
+        planet: &crate::Planet,
         position: Vec3,
         q: gravity_spatial::Rotation,
     ) -> Result<(), String> {
@@ -27,7 +28,11 @@ impl Compiled {
         if position.norm() > self.ground.outer_radius_m + self.hull_radius_m {
             return Ok(());
         }
-        let ground = Isometry3::translation(-position.x, -position.y, -position.z);
+        // A craft deep inside a shape touches none of its triangles.
+        if self.ground.buried(planet, position, 0.) {
+            return Err("initial assembly penetrates collision terrain".into());
+        }
+        let ground = Isometry3::from_parts((-position).into(), self.ground.pose(planet, 0.));
         let hull = Isometry3::from_parts((-(q * self.dry_center.coords)).into(), q);
         let parts = self
             .hull
@@ -57,17 +62,21 @@ impl Run {
         let start = self.now();
         let dt = until.checked_sub(start).ok_or("guard time overflow")? as f64 * 1e-6;
         let b = self.vehicle.state()?;
-        let distance = b.r_m.norm() - c.ground.outer_radius_m - c.hull_radius_m;
+        let elapsed = start
+            .checked_sub(m.epoch_us)
+            .ok_or("terrain epoch overflow")? as f64
+            * 1e-6;
+        let room = c.ground.room(&m.planet, b.r_m, c.hull_radius_m, elapsed);
+        let (distance, speed) = (room.gap_m, b.v_m_s.norm() + room.ground_m_s);
         // The center may move at most v0*dt + amax*dt²/2. The assembly
         // sphere covers every attitude, and the outer envelope includes
         // all rotations of the authoritative terrain.
-        let remaining = distance - b.v_m_s.norm() * dt - 0.5 * m.acceleration_bound_m_s2 * dt * dt;
+        let remaining = distance - speed * dt - 0.5 * m.acceleration_bound_m_s2 * dt * dt;
         if self.near.is_some() {
             // A short remainder of a split cadence must not retire the
             // island immediately before another full guard would admit it.
             let width = 1. / f64::from(m.cadence_hz) + 1e-6;
-            let clear =
-                distance - b.v_m_s.norm() * width - 0.5 * m.acceleration_bound_m_s2 * width.powi(2);
+            let clear = distance - speed * width - 0.5 * m.acceleration_bound_m_s2 * width.powi(2);
             if clear > 0.5 && self.support.is_none() {
                 self.near = None;
                 self.event(Effect::Retire, events);
@@ -76,10 +85,6 @@ impl Run {
             let o = self.orientation(m, c)?;
             let origin_m = b.r_m;
             let mut island = Island::new(LOCAL, start);
-            let elapsed = start
-                .checked_sub(m.epoch_us)
-                .ok_or("terrain epoch overflow")? as f64
-                * 1e-6;
             c.ground
                 .install(&mut island, &m.planet, origin_m, elapsed)?;
             island.insert(
@@ -181,7 +186,8 @@ impl Near {
         }
         let contacts = self.island.manifolds()?;
         let pos = after.motion.position_m.coords + self.origin_m;
-        if pos.norm() < model.planet.radius_m - 0.01 {
+        let elapsed = (step.until - model.epoch_us) as f64 * 1e-6;
+        if c.ground.buried(&model.planet, pos, elapsed) {
             return Err("unresolved surface penetration".into());
         }
         let inertia = c.dry_inertia + Matrix3::identity() * new_inertia;

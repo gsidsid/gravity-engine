@@ -1,7 +1,7 @@
 //! Reusable finite actuators. Control values are requests, never poses.
 //! The wheel bank stores three body-axis rotor momenta. The equal and
 //! opposite angular impulse is carried by the vehicle.
-use crate::Craft;
+use crate::{Craft, hull::Hinge};
 use gravity_contact::Wrench;
 use gravity_spatial::{Rotation, Vec3, rotation};
 use nalgebra::Matrix3;
@@ -281,7 +281,12 @@ pub fn thrust_axis([pitch, yaw]: [f64; 2]) -> Vec3 {
 }
 
 impl Craft {
-    /// Flap angles after moving for `seconds` toward what the stick asks.
+    /// Hinged members by ascending ID. Their angles follow those of the wings.
+    pub(crate) fn hinges(&self) -> impl Iterator<Item = &Hinge> {
+        self.members.iter().filter_map(|m| m.hinge.as_ref())
+    }
+
+    /// Flap and hinge angles after moving for `seconds` toward what the stick asks.
     pub(crate) fn flaps_at(
         &self,
         state: &Actuators,
@@ -292,6 +297,10 @@ impl Craft {
         if !state.flaps_failed {
             for (angle, w) in out.iter_mut().zip(&self.wings) {
                 *angle = w.deflect(*angle, w.target(stick), seconds);
+            }
+            for (angle, h) in out[self.wings.len()..].iter_mut().zip(self.hinges()) {
+                let step = h.rate_rad_s * seconds;
+                *angle += (h.target(stick) - *angle).clamp(-step, step);
             }
         }
         out
