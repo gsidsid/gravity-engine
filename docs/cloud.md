@@ -38,7 +38,7 @@ cargo fetch --locked
 
 A new package or profile also needs a place in the coverage map and in `tools/validation/suite.py`. `python3 tools/repository.py` names what is missing. After a change to dependencies, run `python3 -m tools.notices --write`.
 
-Many branches share GitHub's machines. Group your commits before you push. A newer run of a branch stops the older one.
+Many branches share GitHub's machines. Group your commits before you push. A newer run of a branch stops the older one. Only the sandbox check on `main` always finishes, and the newest commit waits behind it.
 
 If your machine cannot run steps 2 and 3, let GitHub do both, and name the branch that yours goes into. Leave out `-f` to compare with `main`:
 
