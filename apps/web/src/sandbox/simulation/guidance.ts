@@ -3,6 +3,7 @@ import { add, align, angle, body, local, mag, scale, sub, surfaceVelocity, unit 
 import { cutoff, delivered, elapsed, interrupted } from './burn.ts'
 
 import { canStart, compile, demand, endState, gateMiss, trim, type Trim } from '../maneuver/path.ts'
+import { selectedStand } from '../berths/operations.ts'
 import { courseCommand } from '../maneuver/forecast.ts'
 
 export type Program={node:Maneuver,left:Triple,automatic:boolean,started:boolean,wind?:Trim,missed?:boolean}
@@ -10,7 +11,21 @@ export const rates=[.05,.1,.25,.5,1,2,5,10,50,100,500]
 
 export function guide(t:Tick,program?:Program){
  if(program)return program.left
- if(MISSIONS[t.setup.mission].aim==='radial-out')return local(t.craft.state.position_m).up
+ // A stand overrides the generic mission's cruise objective. A prograde
+ // cue in a straight descent points the engine into the sky.
+ if(t.setup.vehicle==='kestrel'&&t.systems?.active){
+   const frame=local(t.craft.state.position_m)
+   const stand=selectedStand(t.setup), offset=t.air?.environment?.offset_m
+   if(stand&&offset){
+     const dx=stand.x-offset[0], dz=stand.z-offset[1]
+     if(Math.hypot(dx,dz)>Math.min(12,stand.radius*.35))return add(scale(frame.east,dx),scale(frame.north,-dz))
+   }
+   const [vx,,vz]=frame.project(surfaceVelocity(t.craft.state))
+   if(Math.hypot(vx,vz)>2&&!stand)return add(scale(frame.east,vx),scale(frame.north,-vz))
+   const [x,,z]=frame.project(body(t.pose).nose)
+   return Math.hypot(x,z)<.02?frame.east:add(scale(frame.east,x),scale(frame.north,-z))
+ }
+ if(t.setup.stand || MISSIONS[t.setup.mission].aim==='radial-out')return local(t.craft.state.position_m).up
  if(airAt(t))return surfaceVelocity(t.craft.state)
 }
 export const pointingError=(t:Tick,aim?:Triple)=>aim&&mag(aim)>1e-8?angle(body(t.pose).nose,aim):0
@@ -51,9 +66,12 @@ export function nextPulse(t:Tick,c:Controls,realSeconds:number,axes:Triple,sampl
  }
  const aim=guide(t,plan)
  let torque=axes
- if(!override&&!mag(axes)&&(c.steering||plan?.automatic)&&aim)torque=align(t.pose,aim)
+ if(!override&&!mag(axes)&&(c.steering||plan?.automatic)&&aim)torque=align(t.pose,aim,t.hardware?.rcs_fraction??1)
  const rate=stepRate(t,c.rate,c.manual,c.steering,plan)
  let dt=realSeconds*(mag(torque)?Math.min(1,rate):rate)
+ // Recompute the error before a jet can carry the nose through the
+ // target. Coarse worker batches otherwise hunt past the ignition guard.
+ if((c.steering||plan?.automatic)&&(mag(torque)>0||mag(t.pose.omega_rad_s)>.0001))dt=Math.min(.1,dt)
  let power=c.manual?c.throttle:0
  let missed=false,ignition=false,window=false
  if(plan){
@@ -72,7 +90,7 @@ export function nextPulse(t:Tick,c:Controls,realSeconds:number,axes:Triple,sampl
       if(power>0)dt=Math.min(dt,cutoff(t,power,mag(plan.left)))
    }
  }
- const request={kind:'pilot',dt:Math.min(120,Math.max(1e-8,dt)),throttle:power,axes:torque,assist:c.assist||!!plan?.automatic,samples} as const
+ const request={kind:'pilot',dt:Math.min(120,Math.max(1e-8,dt)),throttle:power,axes:torque,assist:c.assist||!!plan?.automatic,samples,...t.systems&&plan?.automatic?{instruments:{inhibit:true}}:{}} as const
  return {request,missed,ignition,window}
 }
 
