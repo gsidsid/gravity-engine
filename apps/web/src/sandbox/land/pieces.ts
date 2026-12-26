@@ -84,7 +84,7 @@ void strewPieces(vec2 p,Pieces b,uint key,float footing,vec3 v,vec3 sun,inout Be
     ray=vec3(t*l.x+s*l.z,l.y,-s*l.x+t*l.z)/size;
     float al=length(ray),bl=dot(m,ray)/al;
     float past=sqrt(max(0.,dot(m,m)-bl*bl)),soft=edge+.06+.1*max(0.,-bl);
-    dark*=1.-(1.-smoothstep(brim-soft,brim+soft,past))*smoothstep(.25,-.1,bl);
+    dark*=1.-(1.-smoothstep(brim-soft,brim+soft,past))*(1.-smoothstep(-.1,.25,bl));
     // Sky that the piece hides from the ground at its foot.
     shut*=1.-.55*exp(-3.2*max(0.,length(m.xz)-.75));
   }
@@ -111,5 +111,12 @@ void strewPieces(vec2 p,Pieces b,uint key,float footing,vec3 v,vec3 sun,inout Be
     o.whole+=w;
   }
   left_*=mix(vec2(1.),vec2(dark,shut),seen);
+}
+/** The same on a grid that is turned, so that two sizes never line up. The eye,
+ * the sun and the slopes turn with it, or its shadows would fall another way. */
+void strewTurned(vec2 p,Pieces b,uint key,float footing,vec3 v,vec3 sun,inout Bed o,inout vec2 left_){
+  v.xz=oblique*v.xz;sun.xz=oblique*sun.xz;o.lean=oblique*o.lean;
+  strewPieces(oblique*p,b,key,footing,v,sun,o,left_);
+  o.lean=o.lean*oblique;
 }
 `
