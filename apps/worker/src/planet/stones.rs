@@ -175,13 +175,14 @@ pub fn rocks(input: &str) -> Result<String, String> {
 fn field(w: &World, patch: &Patch) -> Result<Field, String> {
     let (beds, all, sky) = (beds(w), skin::rocks(), air(w, patch)?);
     let seed = w.planet.definition().seed;
-    let paint = |name: &str| {
-        let same = beds.iter().position(|b| b.0 == name).unwrap_or(0) as u32;
+    // The browser draws the same skin up close, with the same names for noise.
+    let paint = |i: usize| {
+        let name = beds[i].0;
         let make = all
             .iter()
             .find(|m| m.0.name == name)
             .map_or(skin::PLAIN, |m| m.0);
-        (skin::sub(seed, 1 + same), make, skin::weather(sky, &make))
+        (skin::sub(seed, i as u32), make, skin::weather(sky, &make))
     };
     Ok(Field {
         rubble: Rubble::new(
@@ -190,7 +191,7 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
             LARGEST_M,
         ),
         nest: Nest::default(),
-        paints: beds.map(|b| paint(b.0)),
+        paints: [0, 1, 2].map(paint),
     })
 }
 

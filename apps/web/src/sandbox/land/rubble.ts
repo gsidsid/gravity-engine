@@ -34,6 +34,8 @@ export type RubbleData = {
    * box it is painted on (u8), colour and roughness (4 x u8). */
   vertices: Uint8Array
   indices: Uint32Array
+  /** First index and number of indices of each stone. */
+  ranges: Uint32Array
   /** The first of the indices belong to stones wide enough to cast a shade. */
   casting: number
 }
@@ -58,6 +60,7 @@ export function unpackRubble(
   const stones = new Float32Array(copy.buffer, 0, count * row),
     vertices = new Uint8Array(copy.buffer, count * row * 4, n * stride),
     all = new Uint32Array(copy.buffer, list - at, faces)
+  const ranges = new Uint32Array(2 * count)
   const cast = view.getUint32(20, true)
   let kept = 0,
     casting = 0
@@ -67,6 +70,7 @@ export function unpackRubble(
       size = stones[s + 19]
     if (!clear(origin[0] + stones[s], origin[2] + stones[s + 2], stones[s + 11])) continue
     all.copyWithin(kept, first, first + size)
+    ranges.set([kept, size], 2 * k)
     kept += size
     if (first < cast) casting = kept
   }
@@ -77,6 +81,7 @@ export function unpackRubble(
     stones,
     vertices,
     indices: all.slice(0, kept),
+    ranges,
     casting,
   }
 }

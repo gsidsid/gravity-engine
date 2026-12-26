@@ -14,7 +14,7 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | Solid rock | `crates/environment/src/planet/bedrock.rs` | distance to cliffs with roofs, cracks and debris |
 | Loose rock | `crates/environment/src/planet/rubble.rs` | broken blocks from grit to house size, resting on the ground and on each other. The terrain supplies height, normal, `crest`, `face` and `loose`. One query has a fixed cost ceiling |
 | Triangles | `crates/environment/src/planet/mesh.rs` | any solid to triangles, with sharp edges and no gaps between levels. The solid gives a safe step, a `field` that is zero on the surface, and if it can a cheap bound |
-| Loose rock in the sandbox | `apps/worker/src/planet/stones.rs`, `land/rubble.ts`, `land/boulders.ts` | tiles of 8 to 512 m. Each stone is meshed once in its own frame, stands on the heights that ships touch, and carries its colour in its corners |
+| Loose rock in the sandbox | `apps/worker/src/planet/stones.rs`, `land/rubble.ts`, `land/boulders.ts` | tiles of 8 to 512 m. Each stone is meshed once in its own frame, stands on the heights that ships touch, and carries its colour in its corners. Stones over 40 pixels get their full surface from `rockcache.ts`, through `land/rockface.ts` |
 | Likeness | `variety.ts` | nearest-neighbour likeness, so that "nothing repeats" is a test |
 
 `tools/genesis/draw.sh` without arguments lists the offline pictures and measurements. They run on one processor core and need no browser. `node --test apps/web/src/sandbox/genesis/*.test.mjs` runs the tests.

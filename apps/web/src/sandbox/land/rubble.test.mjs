@@ -52,6 +52,7 @@ test('a stone that is refused takes its triangles and its shade with it', () => 
   const some = unpackRubble(bytes, (x, z, width) => !(x === 1002 && z === -298 && width === 2))
   assert.deepEqual([...some.indices], [0, 1, 2, 0, 2, 3, 8, 9, 10, 8, 10, 11])
   assert.equal(some.casting, 6)
+  assert.deepEqual([...some.ranges], [0, 6, 0, 0, 6, 6])
   assert.throws(() => unpackRubble(bytes.slice(0, -4)))
 })
 

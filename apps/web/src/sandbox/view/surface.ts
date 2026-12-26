@@ -71,6 +71,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  function receive(reply:SurveyResult){
    if(reply.kind==='failure'){onFailure(reply.message);return}
    if(reply.kind==='tile'){land?.receive(reply.tile,reply.data);return}
+   if(reply.kind==='rocks'){land?.receiveRocks(reply.rocks);return}
    if(reply.kind==='rubble'){land?.receiveRubble(reply.tile,reply.data);return}
    if(reply.kind==='seat'){
      seat.heights.set(reply.heights,reply.from*seating.rows);seated+=reply.heights.length
@@ -97,6 +98,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       if(world.port)for(const digger of [...diggers,mason!])digger.postMessage({world,kind:'roads',bed:{axis:d.east,vertices:d.vertices,seat}} satisfies SurveyRequest)
       land=createLand(scene,data,tile=>diggers[turn++%diggers.length].postMessage({world,kind:'tile',tile} satisfies SurveyRequest),
         tile=>mason!.postMessage({world,kind:'rubble',tile} satisfies SurveyRequest))
+      mason!.postMessage({world,kind:'rocks'} satisfies SurveyRequest)
       if(world.port){
         if(!d.site)throw Error('Settlement survey missing')
         districts=createDistricts(scene,world,d.site.districts,data)
@@ -164,7 +166,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(land&&active){
       land.root.position.set(-east,-craft.altitude_m-foot,-south)
       observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
-      land.follow(observer)
+      land.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight())
       land.update(time,weather,sun)
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
       flights?.update(time,sun,mist[world.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)

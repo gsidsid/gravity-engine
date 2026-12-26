@@ -15,6 +15,7 @@ import { locate } from './detail'
 import { createTiles } from './tiles'
 import { createBoulders } from './boulders'
 import type { RubbleData, RubbleKey } from './rubble'
+import type { Rocks } from './rockface'
 import type { TileData, TileKey } from './tile'
 import { stands } from './stands'
 import { coverExtent } from './scatter'
@@ -314,13 +315,14 @@ export function createLand(
     root,
     update,
     setDetail,
-    /** Choose tiles for a camera in site metres. */
-    follow(eye: Vector3) {
+    /** Choose tiles for a camera in site metres. `pixel` is the angle of one. */
+    follow(eye: Vector3, pixel = 0.001) {
       tiles?.update(eye)
-      boulders?.update(eye)
+      boulders?.update(eye, pixel)
     },
     receive: (key: TileKey, tile: TileData) => tiles?.receive(key, tile),
     receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
+    receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
     get rubbleDone() {
       return boulders?.complete
     },

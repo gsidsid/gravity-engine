@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import init,{landscape,atlas,site_plan,ground_seat,ground_tile,ground_stones} from '../../pkg/gravity.js'
+import init,{landscape,atlas,site_plan,ground_seat,ground_tile,ground_rocks,ground_stones} from '../../pkg/gravity.js'
 import {planAirTraffic} from '../simulation/aviation.ts'
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
@@ -31,11 +31,13 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
     }else if(q.kind==='seat'){
       const heights=ground_seat(key,seating.step/8,seating.half,q.from,q.to)
       send({kind:q.kind,from:q.from,heights},[heights.buffer])
+    }else if(q.kind==='rocks'){
+      send({kind:q.kind,rocks:JSON.parse(ground_rocks(key))})
     }else if(q.kind==='rubble'){
       const {level,x,z}=q.tile
       if(q.world.port)clear??=offSite(plan(key,q.world))
       const data=unpackRubble(ground_stones(key,level,x,z),clear)
-      send({kind:q.kind,tile:q.tile,data},[data.stones.buffer as ArrayBuffer,data.indices.buffer as ArrayBuffer])
+      send({kind:q.kind,tile:q.tile,data},[data.stones,data.indices,data.ranges].map(a=>a.buffer as ArrayBuffer))
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
       const data=decode(ground_tile(key,level,x,z),q.tile,woods(key,q.world))
