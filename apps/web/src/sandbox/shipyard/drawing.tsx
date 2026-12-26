@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { drives } from '../vessel/drives'
-import { fin, wing } from '../vessel/outfit'
+import { fin, wing } from '../vessel/foils'
 import { clamp, defaultHull, pressureBody, type HullShape, type HullSection } from '../vessel/shape'
 import type { Skin } from '../vessel/skin'
 import { format, label, scaleOf, type Field, type View } from './model'

@@ -1,7 +1,8 @@
 //! Hardware available to the sandbox vehicle. Translation and lift are
 //! independent of its attitude jets and its longitudinal rocket. These
 //! quantities are all in the inertial frame except for the support points.
-use super::{Deserialize, Rotation, Vec3, rotation};
+use super::{Deserialize, Rotation, Vec3};
+use gravity_spatial::rotation;
 
 pub(crate) const VENTRAL_N: f64 = 260_000.;
 pub(crate) const LIFT_EXHAUST: f64 = 345. * 9.80665;
