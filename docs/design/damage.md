@@ -56,7 +56,7 @@ The rules below run in every `Damaged` world, in `breakup.rs`.
 - **Lost parts count as lost mass**, so a ship that breaks in two may be lost although most parts are sound.
 - **Wrecks** are solid pieces of at least 1% of the design's mass. They collide, wear down and fall to the planet, but do not split again. One that is half destroyed becomes debris.
 - **Speed limit.** No wreck leaves its ship faster than `LEAVE_M_S`, 20 m/s. Pieces separate only by the spin the ship already had, so a cap on their speed would break the balance of momentum. A piece that would be faster leaves as debris instead, with its true motion. The center of mass of the ship itself also moves when it loses parts. It then flies on with the speed that point of the hull already had.
-- **Debris** is read with `damage().wreckage().debris(after)`. It is one body with its parts, mass, motion, spin and a seed, and is never saved.
+- **Debris** is read with `damage().wreckage().debris(after)`. It is one body with its parts, mass, motion, spin and a seed, and is never saved. The seed tells which debris is new.
 - **Replacement.** `Damaged::scrap` takes a lost ship out and leaves its hull as wreckage. `install` puts the next one in.
 - **Events.** `PARTS_LOST` for each split, and `BROKEN_UP` when the split loses the ship.
 

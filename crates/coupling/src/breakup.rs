@@ -140,8 +140,9 @@ impl Wreckage {
     pub fn shed(&self) -> Shed {
         self.shed
     }
-    /// What left later than `after`, in order. Pass the time of the last tick that
-    /// was sent, at most a second ago, and each message is read exactly once.
+    /// What left later than `after`, at most a second ago, in the order in which it left.
+    /// What fell onto the primary has the time at which its tick began, and a scrapped ship
+    /// that of the last tick. So read a little back, and tell what is new by its `seed`.
     pub fn debris(&self, after: i64) -> impl Iterator<Item = &Debris> {
         self.debris.iter().filter(move |d| d.at_us > after)
     }
@@ -448,7 +449,7 @@ impl<W: Wear> Space<W> {
             self.drain(id, &whole, out)?
         };
         let ship = self.fleet.ships.get_mut(&id).unwrap();
-        ship.vehicle.shed_dry(design.mass_of(&gone))?;
+        ship.vehicle.keep_dry(hull.dry.mass())?;
         let wet = self.definitions[&hardware].wet(&hull, ship.vehicle.mass_kg())?;
         let body = whole.at(wet.local_com, ship.vehicle.mass_kg());
         ship.vehicle.set_motion(body.r_m, body.v_m_s)?;
@@ -933,6 +934,55 @@ mod tests {
         assert_eq!(crowded.count(), 80 - WRECKS);
         assert!((kg(&sky) - before).abs() < 1e-6);
         sky.validate(now).unwrap();
+    }
+
+    /// A ship of about 1000 t whose first part is light.
+    fn heavy(small_kg: f64) -> Domain<Damaged> {
+        let base = fixture(E, 1, 0, 16, Access::Isolated).unwrap();
+        let mut hull = beam(16, 960.).unwrap();
+        let mut parts = hull.dry.parts().values().cloned().collect::<Vec<_>>();
+        for p in &mut parts {
+            let odd = (p.id as f64 * 12.9898 + small_kg).sin().abs();
+            p.mass_kg = if p.id == 1 {
+                small_kg
+            } else {
+                66_666.7 + 9_000. * odd
+            };
+        }
+        let links = hull.dry.links().copied().collect::<Vec<_>>();
+        let zero = Vec3::zeros();
+        hull.dry = gravity_assembly::Cluster::compile(parts, links, zero, zero).unwrap();
+        let mut fleet = base.fleet;
+        let v = &mut fleet.ships.get_mut(&1).unwrap().vehicle;
+        let mut body = v.state().unwrap();
+        body.mass_kg = hull.dry.mass_properties().unwrap().mass() + v.fuel_mg() as f64 / 1e6;
+        let (engine, fuel) = (v.engine.clone(), v.fuel_mg());
+        *v = gravity_flight::Vehicle::new(&v.frame, v.mu_m3_s2, v.now(), body, engine, fuel)
+            .unwrap();
+        let rigs = [(1, hull.install(1, false).unwrap())].into();
+        let world = Physical::new(fleet, base.reference, [(1, hull)].into(), rigs).unwrap();
+        Domain::new(E, 60, world.with_damage()).unwrap()
+    }
+    #[test]
+    fn a_light_rest_of_a_heavy_ship_can_be_saved() {
+        let opens = |world: &Domain<Damaged>| {
+            let bytes = bincode::serialize(world).unwrap();
+            let back: Domain<Damaged> = bincode::deserialize(&bytes).unwrap();
+            back.propose(&[]).map(|_| ())
+        };
+        for small in (0..40).map(|i| 1. + i as f64 * 0.137) {
+            let mut world = heavy(small);
+            destroy(&mut world, &(1..16).collect::<Vec<_>>());
+            opens(&world.propose(&[]).unwrap().0).unwrap();
+        }
+        for small in [1., 20., 1_000.] {
+            let mut world = heavy(small);
+            for i in (1..16).rev() {
+                destroy(&mut world, &[i]);
+                world = world.propose(&[]).unwrap().0;
+            }
+            opens(&world).unwrap();
+        }
     }
 
     #[test]
