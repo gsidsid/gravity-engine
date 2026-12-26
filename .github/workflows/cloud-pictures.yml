@@ -65,7 +65,7 @@ jobs:
       - run: |
           cd apps/web
           for style in calm fair bold towering; do
-            node scripts/tour.mjs "artifacts/clouds/$style" --only sky- --query "quality=high&clouds=$style" || true
+            node scripts/tour.mjs "artifacts/clouds/$style" --only sky-a,sky-b,sky-d --query "quality=high&clouds=$style" || true
           done
       - if: always()
         uses: actions/upload-artifact@v7
