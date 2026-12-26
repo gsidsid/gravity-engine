@@ -49,6 +49,8 @@ for(const save of new Set(list.map(j=>j.save??'start'))){
   if(j.from)await p.evaluate(e=>{window.__view.eye=e},[j.from[0],saves[save].around[j.from[0]+','+j.from[1]]-(/10$/.test(save)?14:34)+j.from[2],j.from[1]])
   await press();await p.evaluate(ms=>window.__slow(ms),j.ms??25);await frames(j.run??90)
   await p.setViewportSize({width:w,height:h});await p.evaluate(ms=>window.__slow(ms),j.fine??8);await frames(j.settle??40)
+  if(j.toWhirl){say('whirls',JSON.stringify(await p.evaluate(()=>{const d=window.__light.frame.dust,w=d.whirls,i=[0,1,2].sort((a,b)=>d.turns[4*b+2]-d.turns[4*a+2])[0]*4,far=2.2*w[i+3]+30
+    window.__view.at=[w[i],w[i+1]+.4*w[i+3],w[i+2]];window.__view.eye=[w[i]-far*.8,w[i+1]+22,w[i+2]+far*.6];return [w,d.turns]})));await frames(40)}
   const st=await p.evaluate(async()=>{const c=document.querySelector('#space').dataset;const {airflowOf}=await import('/src/sandbox/particles/airflow.ts');const a=airflowOf(window.__scene);const f=window.__light?.frame;return {weather:f?.weather,air:f?.airborne,h:c.clearance,burn:a.burning.map(j=>[(j.thrust_n/1000|0),j.ground_m.toFixed(1),...j.at.map(x=>x.toFixed(1))].join(' ')),wind:[a.wind.x,a.wind.z],cam:window.__scene.activeCamera.globalPosition.asArray().map(x=>+x.toFixed(1)),status:document.querySelector('main').dataset.status}})
   await p.screenshot({path:`${out}/${j.name}.jpg`,type:'jpeg',quality:92});say(j.name,JSON.stringify(st))
  }

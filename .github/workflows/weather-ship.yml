@@ -49,8 +49,8 @@ jobs:
       - name: Take the views
         run: |
           cd apps/web && mkdir -p artifacts/tour
-          for flight in ice dune forest ocean; do
-            node pictures/take.mjs 5410 $flight artifacts/tour 1600x900 pictures/weather.json 2>&1 | tee -a artifacts/tour/tour.log || true
+          for flight in dune; do
+            node pictures/take.mjs 5410 $flight artifacts/tour 1600x900 pictures/haze.json 2>&1 | tee -a artifacts/tour/tour.log || true
           done
       - name: Publish the pictures on their own branch
         if: always()
