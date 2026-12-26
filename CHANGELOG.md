@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A climate with seasons.** The tilt and the orbit of the planet decide where rain falls through the year: a wet equator, savanna, deserts beyond it, and dry land behind mountains. Kinds of land lie in large connected areas, clay pans are rare, and coasts are worn by water. The poles are open sea with pack ice, and polar land lies under ice sheets. Warm wet land has deep soil with few stones. Landing places and the three spaceports have moved. See [One planet with every climate](docs/design/biomes.md).
 - **Volcanic land.** The planet has hot spots with chains of shield volcanoes and arcs of steep cones. Around them lie ropy and blocky lava, ash plains, cinder cones, calderas, fallen lava tubes, warm ground with steam and black beaches. Old flows turn green. See [One planet with every climate](docs/design/biomes.md).
 - **One list for everything placed by hand.** The spaceports, shaped mountains, craters, fixed climates and clearings of the home planet are entries in `worlds/home.json`. The three spaceports now stand on the same globe as all other land. See [Places decided by people](docs/design/places.md).
 - **Belts and rings to fly through.** Asteroid belts and planet rings list the pieces around a ship, however large they are. What is hit flies off, strikes others and breaks into solid parts and dust. Nothing draws them yet. See [Belts and rings](docs/debris.md).
