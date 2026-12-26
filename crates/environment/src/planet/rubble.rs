@@ -38,6 +38,8 @@ pub const CLASSES: usize = 18;
 pub const HEAP: usize = 5;
 /// Most stones that get their full broken surface in one query.
 pub const DETAIL: usize = 4;
+/// How many more small stones lie beside a large one than on average.
+const NEAR: f64 = 2.4;
 const CUTS: usize = 14;
 const SLOTS: usize = 1 << 13;
 static STAMP: AtomicU64 = AtomicU64::new(1);
@@ -554,14 +556,15 @@ impl Rubble {
     /// width of a stone. Use one `Rubble` for one `Lie`.
     pub fn new(key: Key, rocks: &[Rock], largest_m: f64) -> Self {
         assert!(!rocks.is_empty() && largest_m > 0.);
-        // Each size covers about as much ground as the next, down from 20 cm. Larger ones are rarer, because few blocks survive the fall.
+        // Each size covers about as much ground as the next, up to 8 cm. Larger
+        // ones get rarer fast, because few blocks survive the fall.
         let mut share = [0.; CLASSES];
         let mut width = largest_m;
         for s in share.iter_mut() {
             let mut w = width;
             *s = 1.3;
-            while w > 0.2 {
-                *s *= 0.71;
+            while w > 0.08 {
+                *s *= 0.74;
                 w *= RATIO
             }
             width *= RATIO;
@@ -587,6 +590,7 @@ impl Rubble {
             (0., 0.)
         };
         let k = child(self.key, 2);
+        let q0 = [x, z];
         let mut streak = 0.;
         for i in -2..=2 {
             let q = [x + ux * 4.5 * i as f64, 0., z + uz * 4.5 * i as f64];
@@ -594,7 +598,13 @@ impl Rubble {
                 + 0.7 * noise(child(k, 1), [q[0] / 3.7, 0., q[2] / 3.7]);
         }
         let knot = noise(child(k, 2), [x / 1.3, class as f64 * 0.31, z / 1.3]);
-        let crowd = 0.62 + 0.42 * streak + 0.35 * knot - 0.45 * g.crest + 0.3 * g.face;
+        // One fall leaves a heap and long gaps, so the crowd grows by factors.
+        let belt = noise(child(k, 3), [q0[0] / 37., 0., q0[1] / 37.]);
+        let heap = 0.55 * streak + 0.9 * belt + 0.3 * knot;
+        let crowd = 0.55 * (1.5 * heap).exp().min(5.) - 0.45 * g.crest + 0.3 * g.face;
+        // Some falls brought down blocks and others only chips.
+        let blocks = noise(child(k, 4), [q0[0] / 29., 0., q0[1] / 29.]);
+        let crowd = crowd * (1.6 * blocks * rise(width, 0.2, 1.2)).exp();
         // Small pieces stay high on the pile and large ones roll to its foot.
         let sort = if width > 0.8 {
             1.25 - 0.75 * g.face
@@ -614,7 +624,7 @@ impl Rubble {
             * sort
             * lerp(
                 crowd.max(0.) * 0.9,
-                0.75 + 0.65 * crowd.max(0.),
+                0.45 + 0.75 * crowd.max(0.),
                 rise(g.loose, 0.45, 1.),
             )
     }
@@ -654,13 +664,21 @@ impl Rubble {
         x: f64,
         z: f64,
         g: &Ground,
-    ) -> (f64, P, bool) {
-        let (mut y, mut n, mut on) = (g.height, g.normal, false);
+    ) -> (f64, P, bool, f64) {
+        let (mut y, mut n, mut on, mut by) = (g.height, g.normal, false, 0f64);
         let mut pitch = self.largest_m;
         for c in 0..class {
             for (i, j) in corners(x, z, pitch) {
                 let slot = self.fill(nest, lie, c, i, j);
                 for s in &nest.slots[slot].4 {
+                    // How close it is to a much larger stone. Loose pieces roll
+                    // on, so the lee below the stone reaches farther.
+                    let d = [x - s.centre[0], z - s.centre[2]];
+                    let far = (d[0] * d[0] + d[1] * d[1]).sqrt() / s.half;
+                    if c + 2 < class && far < 3.2 {
+                        let below = (d[0] * g.normal[0] + d[1] * g.normal[2]) / s.half;
+                        by = by.max(rise(far - below.clamp(0., 0.9), 2.3, 1.1));
+                    }
                     if let Some((h, f)) = s.top(x, z).filter(|t| t.0 > y) {
                         y = h;
                         n = f;
@@ -670,7 +688,7 @@ impl Rubble {
             }
             pitch *= RATIO;
         }
-        (y, n, on)
+        (y, n, on, by)
     }
     fn pick(&self, key: Key, x: f64, z: f64, width: f64) -> Option<usize> {
         // Only rock with cracks far enough apart yields a stone this wide.
@@ -732,14 +750,21 @@ impl Rubble {
             (j as f64 + draw(key, 2)) * pitch,
         );
         let g = lie.ground(x, z);
-        if g.loose <= 0. || lot > self.share[class] * self.crowd(&g, x, z, class, 2. * half).min(3.)
-        {
+        if g.loose <= 0. {
+            return out;
+        }
+        let share = self.share[class] * self.crowd(&g, x, z, class, 2. * half);
+        if lot > (share * NEAR).min(self.share[class] * 3.) {
             return out;
         }
         let Some(rock) = self.pick(key, x, z, 2. * half) else {
             return out;
         };
-        let (y, n, on) = self.support(nest, lie, class, x, z, &g);
+        let (y, n, on, by) = self.support(nest, lie, class, x, z, &g);
+        // Chips lie around the block they broke from, and few lie elsewhere.
+        if lot > share * lerp(0.6, NEAR, by) {
+            return out;
+        }
         // Nothing stays on a steep side, and little stays on a high top.
         let over = (y - g.height) / (4. * half);
         if on && (n[1] < 0.72 || draw(key, 5) > 0.95 / (1. + over * over)) {
