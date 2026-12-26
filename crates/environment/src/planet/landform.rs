@@ -146,15 +146,53 @@ fn spread(h: u32) -> V {
 pub fn noise(seed: u32, p: V) -> Grad {
     let f = p.map(f64::floor);
     let c = f.map(|x| x as i64);
+    interpolate(p, f, |[i, j, k]| {
+        spread(hash(seed, c[0] + i, c[1] + j, c[2] + k))
+    })
+}
+
+/// Samples along a row often share all eight gradients. Retain one cell
+/// per frequency and direction of the bent mountain field.
+#[derive(Debug, Default)]
+struct Lattice {
+    seed: u32,
+    floor: V,
+    corners: Option<[[[V; 2]; 2]; 2]>,
+}
+
+impl Lattice {
+    fn sample(&mut self, seed: u32, p: V) -> Grad {
+        let f = p.map(f64::floor);
+        if self.seed != seed || self.floor != f {
+            self.seed = seed;
+            self.floor = f;
+            self.corners = None;
+        }
+        let gradients = self.corners.get_or_insert_with(|| {
+            let [x, y, z] = f.map(|v| v as i64);
+            std::array::from_fn(|k| {
+                std::array::from_fn(|j| {
+                    std::array::from_fn(|i| {
+                        spread(hash(seed, x + i as i64, y + j as i64, z + k as i64))
+                    })
+                })
+            })
+        });
+        interpolate(p, f, |[i, j, k]| {
+            gradients[k as usize][j as usize][i as usize]
+        })
+    }
+}
+
+fn interpolate(p: V, f: V, gradient: impl Fn([i64; 3]) -> V) -> Grad {
     let r = [p[0] - f[0], p[1] - f[1], p[2] - f[2]];
     let u = r.map(|t| t * t * t * (t * (t * 6. - 15.) + 10.));
     let d = r.map(|t| 30. * t * t * (t * (t - 2.) + 1.));
     let mut out = Grad::default();
-    // Visit adjacent corners in fixed order. Spelling out the eight offsets
-    // lets the compiler share the inner hashes and remove coordinate branches.
+    // Visit corners in fixed order. Constant offsets let the compiler share
+    // inner hashes or index stored gradients without coordinate branches.
     #[inline(always)]
-    fn corner(seed: u32, c: [i64; 3], r: V, u: V, d: V, o: [i64; 3], out: &mut Grad) {
-        let g = spread(hash(seed, c[0] + o[0], c[1] + o[1], c[2] + o[2]));
+    fn corner(g: V, r: V, u: V, d: V, o: [i64; 3], out: &mut Grad) {
         let at = [r[0] - o[0] as f64, r[1] - o[1] as f64, r[2] - o[2] as f64];
         let w: V = std::array::from_fn(|a| if o[a] == 1 { u[a] } else { 1. - u[a] });
         let e: V = std::array::from_fn(|a| if o[a] == 1 { d[a] } else { -d[a] });
@@ -165,7 +203,7 @@ pub fn noise(seed: u32, p: V) -> Grad {
         out.g[1] += g[1] * all + value * w[0] * e[1] * w[2];
         out.g[2] += g[2] * all + value * w[0] * w[1] * e[2];
     }
-    let mut add = |o| corner(seed, c, r, u, d, o, &mut out);
+    let mut add = |o| corner(gradient(o), r, u, d, o, &mut out);
     add([0, 0, 0]);
     add([1, 0, 0]);
     add([0, 1, 0]);
@@ -374,6 +412,8 @@ pub struct Memo {
     /// The patches around the last place, by octave. Samples come in rows, so
     /// most need no search.
     near: [Around; OCTAVES],
+    // Three directions at three scales, four folds and three swells.
+    lattice: [Lattice; 3 * 3 + 4 + 3],
     paths: glacier::Paths,
     rivers: river::Network,
 }
@@ -423,6 +463,7 @@ struct Base {
 }
 /// What the gullies down to some size have done at one place.
 struct Cut {
+    up: Grad,
     height: f64,
     slope: V,
     level: f64,
@@ -432,6 +473,7 @@ struct Cut {
 
 /// The land at one place before rivers.
 struct Rough {
+    up: Grad,
     base: Base,
     height: Grad,
     /// The same without lava.
@@ -466,11 +508,18 @@ const RIBBED: f64 = 0.22;
 const HORNS: f64 = 1.2;
 
 impl Land<'_> {
-    fn base(&self, field: V) -> Base {
+    fn base(&self, memo: &mut Memo, field: V) -> Base {
+        let mut cells = memo.lattice.iter_mut();
+        let mut next = |salt, p| {
+            let seed = self.seed ^ salt;
+            cells
+                .next()
+                .map_or_else(|| noise(seed, p), |cell| cell.sample(seed, p))
+        };
         let per = |k: f64| k / self.range_m;
-        let sample = |salt: u32, wavelength: f64| {
+        let mut sample = |salt: u32, wavelength: f64| {
             let k = per(wavelength);
-            let mut q = noise(self.seed ^ salt, mul(field, k));
+            let mut q = next(salt, mul(field, k));
             q.g = mul(q.g, k);
             q
         };
@@ -483,10 +532,10 @@ impl Land<'_> {
                 .plus(sample(salt ^ 0x1f83, 2.9).scale(0.06))
                 .plus(sample(salt ^ 0x7c25, 7.7).scale(0.022))
         });
-        let bent = |k: f64, salt: u32| {
+        let mut bent = |k: f64, salt: u32| {
             let m = per(k);
             let q: V = std::array::from_fn(|a| field[a] * m + k * bend[a].v);
-            let v = noise(self.seed ^ salt, q);
+            let v = next(salt, q);
             let mut g = mul(v.g, m);
             for (a, b) in bend.iter().enumerate() {
                 g = add(g, mul(b.g, k * v.g[a]));
@@ -606,7 +655,7 @@ impl Land<'_> {
         }
         let wave = self.wave(octave);
         let n = mul(centre, 1. / dot(centre, centre).sqrt().max(1e-12));
-        let base = self.base(mul(n, self.radius_m));
+        let base = self.base(memo, mul(n, self.radius_m));
         // A large gully cannot turn within a narrow crest, so it follows the
         // slope of a form that is worn to its own size.
         let worn = self.form(&base, self.round().max(1.1 * FOLD * wave / self.range_m));
@@ -750,6 +799,7 @@ impl Land<'_> {
         // Where the ground is level there is no fall line. A summit then
         // counts as a crest and a valley floor as a bed.
         let mut out = Cut {
+            up,
             height: 0.,
             slope: [0.; 3],
             level: ((up.v - 0.34) * 3.2).clamp(-1., 1.),
@@ -848,9 +898,9 @@ impl Land<'_> {
 
     /// Land that water made, without rubble, beds or impacts.
     fn watered(&self, memo: &mut Memo, field: V, spacing: f64) -> (Grad, Cut, Base) {
-        let base = self.base(field);
+        let base = self.base(memo, field);
         let water = self.cut(memo, &base, OCTAVES, spacing);
-        let mut height = self.form(&base, self.round()).scale(self.relief_m);
+        let mut height = water.up.scale(self.relief_m);
         height.v += water.height;
         height.g = add(tangent(base.n, height.g), water.slope);
         (height, water, base)
@@ -892,6 +942,7 @@ impl Land<'_> {
             lava = raised.pile.v;
         }
         Rough {
+            up: water.up,
             base,
             height,
             old,
@@ -908,6 +959,7 @@ impl Land<'_> {
     pub fn ground(&self, memo: &mut Memo, field: V, plain: f64, open: f64, spacing: f64) -> Ground {
         let s = self.shape;
         let Rough {
+            up,
             base,
             mut height,
             mut old,
@@ -917,7 +969,6 @@ impl Land<'_> {
             carved,
         } = self.rough(memo, field, spacing);
         let carved = s.glaciers.as_ref().zip(carved);
-        let up = self.form(&base, self.round());
         let mut valley = river::Valley::default();
         if let Some(rivers) = &s.rivers {
             let mut net = std::mem::take(&mut memo.rivers);
@@ -1080,6 +1131,25 @@ impl Land<'_> {
             },
             height,
             crest: crest.clamp(-1., 1.),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remembered_gradients_match_fresh_noise() {
+        let mut cell = Lattice::default();
+        for seed in [0, 17, u32::MAX, 0] {
+            for x in [0.25, 0.875, 1., 1.25, -0.125, -1., 0.25] {
+                let p = [x, 0.5, 0.75];
+                let fresh = noise(seed, p);
+                let saved = cell.sample(seed, p);
+                assert_eq!(fresh.v.to_bits(), saved.v.to_bits());
+                assert_eq!(fresh.g.map(f64::to_bits), saved.g.map(f64::to_bits));
+            }
         }
     }
 }

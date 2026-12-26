@@ -206,7 +206,7 @@ pub struct Planet {
     land: Perlin,
     moisture: Perlin,
     weather: Perlin,
-    charts: Vec<Chart>,
+    charts: Vec<(Chart, f64, f64)>,
     kept: Kept,
     roads: Option<Roadway>,
 }
@@ -298,7 +298,9 @@ impl Definition {
             {
                 return Err("invalid or duplicate terrain grade".into());
             }
-            charts.push(Chart::new(g.direction.into(), self.radius_m)?);
+            let chart = Chart::new(g.direction.into(), self.radius_m)?;
+            let (s, c) = g.yaw_rad.sin_cos();
+            charts.push((chart, s, c));
         }
         let roads = self
             .roads
@@ -597,9 +599,8 @@ impl Planet {
         let mut site = None;
         // Distance to the closest level ground of a grade.
         let mut verge = f64::INFINITY;
-        for (g, chart) in d.grades.iter().zip(&self.charts) {
+        for (g, (chart, s, c)) in d.grades.iter().zip(&self.charts) {
             if let Some([x, z]) = chart.offset(n) {
-                let (s, c) = g.yaw_rad.sin_cos();
                 let a = ((c * x + s * z).abs() - g.half_extent_m[0]).max(0.);
                 let b = ((c * z - s * x).abs() - g.half_extent_m[1]).max(0.);
                 let distance = (a * a + b * b).sqrt();
