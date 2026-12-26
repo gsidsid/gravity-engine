@@ -669,7 +669,7 @@ export function* stands(
       const lower = near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )
-      if (lower) grass([understory(data, i * 77, j * 77, 234)])
+      if (lower) grass([understory(data, i * 77, j * 77, 234, !hire)])
       else if (below) grass([])
       below = lower
     },

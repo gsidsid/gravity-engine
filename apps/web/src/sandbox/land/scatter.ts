@@ -179,9 +179,10 @@ export function* scattering(data: LandData, climate: Float32Array) {
       // Wet woods are open enough for a thicket below.
       const damp =
         0.18 * read.cover(4) +
-        0.38 * read.cover(2) +
-        0.12 * read.cover(5) +
-        0.3 * read.cover(1) * smooth((moist - 0.55) / 0.25)
+        0.55 * read.cover(2) +
+        0.45 * read.cover(5) +
+        0.1 * read.cover(3) +
+        0.55 * read.cover(1) * smooth((moist - 0.55) / 0.25)
       /** What a root finds here. */
       const site = (shade = 0) => ({ kelvin, moist, rock, slope, shade })
       const sparse = 1 - smooth((d - 1840) / 4150)
@@ -331,7 +332,8 @@ export function* scattering(data: LandData, climate: Float32Array) {
 // Mid-distance clumps follow broad moisture streaks, with a short reach
 // downwind. Sample every off-centre stem on its own triangle. A cluster can
 // straddle a grid edge without the lattice outline showing through.
-export function understory(data: LandData, x: number, z: number, span: number) {
+/** `dead`: with the shared clumps of dry scrub, where no grown shrubs stand. */
+export function understory(data: LandData, x: number, z: number, span: number, dead = true) {
   const { theme, seed, sea = -Infinity } = data
   const list: number[] = [],
     noise = lattice(seed + 539),
@@ -339,6 +341,7 @@ export function understory(data: LandData, x: number, z: number, span: number) {
   const dry = theme === 'dune' || theme === 'badlands'
   const floor = theme === 'alpine' || theme === 'meadow'
   if (floor) banks(data, x, z, span, list)
+  if (dry && !dead) return list
   const side = plotSide / 2
   for (let j = Math.floor((z - span) / side); j <= (z + span) / side; j++)
     for (let i = Math.floor((x - span) / side); i <= (x + span) / side; i++) {
