@@ -1,0 +1,814 @@
+//! Belts and rings that a ship can fly through. See `docs/debris.md`.
+//!
+//! [`Drift`] is a pure function: which pieces are near a place at a time. It
+//! stores nothing, however large the belt. A piece that something touches is
+//! taken out of it and lives in a [`Fray`], where pieces fly, collide and break.
+//!
+//! Positions are relative to the star or planet in the middle, on axes that do
+//! not turn, with the orbit in the x-y plane.
+use crate::factory::Field;
+use gravity_dynamics::irregular::Mesh;
+use gravity_spatial::Vec3;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::f64::consts::{PI, TAU};
+
+/// Each size class has half the radius of the one before.
+const CLASSES: u8 = 6;
+/// Exponent of the number of pieces over a radius, as in worn-down asteroids.
+const STEEP: f64 = 2.5;
+
+fn mix(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+/// A stream of numbers from 0 to 1 that depends only on its key.
+#[derive(Clone)]
+struct Draw(u64);
+impl Draw {
+    fn of(parts: &[u64]) -> Self {
+        Self(parts.iter().fold(0x6a09_e667, |h, p| mix(h ^ mix(*p))))
+    }
+    fn next(&mut self) -> f64 {
+        self.0 = mix(self.0);
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+    fn direction(&mut self) -> Vec3 {
+        let z = 2. * self.next() - 1.;
+        let (s, c) = (TAU * self.next()).sin_cos();
+        let flat = (1. - z * z).sqrt();
+        Vec3::new(flat * c, flat * s, z)
+    }
+}
+
+/// A piece that nobody has touched has the same name for ever.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Id {
+    class: u8,
+    lane: u32,
+    across: i32,
+    along: i64,
+    up: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Piece {
+    /// Key of its shape, see [`mesh`].
+    pub shape: u64,
+    pub radius_m: f64,
+    pub mass_kg: f64,
+    pub ice: bool,
+    pub position_m: Vec3,
+    pub velocity_m_s: Vec3,
+    /// Steady turning, in inertial axes.
+    pub spin_rad_s: Vec3,
+}
+
+/// What can be set. [`Look::of`] fills it for a [`Field`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Look {
+    pub seed: u64,
+    /// Pull of the body in the middle.
+    pub mu_m3_s2: f64,
+    pub inner_m: f64,
+    pub outer_m: f64,
+    /// Height from the lowest to the highest piece.
+    pub thick_m: f64,
+    /// Radius of the largest pieces.
+    pub largest_m: f64,
+    /// Mean distance between the largest pieces where they are densest.
+    pub spacing_m: f64,
+    /// Share of pieces made of ice.
+    pub ice: f64,
+    /// Length over which crowds of pieces and empty space take turns. 0 gives a
+    /// ring instead, with gaps between its bands.
+    pub crowd_m: f64,
+    /// All pieces of a lane go round together. Neighbouring lanes slip past each
+    /// other.
+    pub lane_m: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Drift {
+    look: Look,
+    lanes: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Near {
+    /// Large ones first.
+    pub pieces: Vec<(Id, Piece)>,
+    /// Smaller classes were left out, because the limit was reached.
+    pub cut: bool,
+}
+
+impl Look {
+    /// Real belts are all but empty: this one is crowded for the sake of flying.
+    /// Rings have the cover that they show from afar.
+    pub fn of(field: &Field, mu_m3_s2: f64, seed: u64) -> Self {
+        let base = Self {
+            seed: field.name.bytes().fold(seed, |h, b| mix(h ^ u64::from(b))),
+            mu_m3_s2,
+            inner_m: field.inner_m,
+            outer_m: field.outer_m,
+            thick_m: 0.1 * (field.outer_m - field.inner_m),
+            largest_m: 150.,
+            spacing_m: 1500.,
+            ice: field.ice,
+            crowd_m: 40_000.,
+            lane_m: 100_000.,
+        };
+        if field.parent.is_none() {
+            return base;
+        }
+        let largest_m = 6.;
+        // A class covers cover / CLASSES of the sky, half of its cells are full.
+        let share = (field.cover / f64::from(CLASSES)).clamp(1e-7, 0.15);
+        Self {
+            thick_m: 30.,
+            largest_m,
+            spacing_m: largest_m * (0.5 * PI / share).sqrt(),
+            crowd_m: 0.,
+            lane_m: (0.02 * (field.outer_m - field.inner_m)).min(2000.),
+            ..base
+        }
+    }
+}
+
+impl Drift {
+    pub fn new(look: Look) -> Result<Self, String> {
+        let l = &look;
+        let lanes = ((l.outer_m - l.inner_m) / l.lane_m).floor();
+        let fine = |x: f64, least: f64, most: f64| (least..=most).contains(&x);
+        if !fine(l.mu_m3_s2, 1., 1e22)
+            || !fine(l.inner_m, 1e3, 1e12)
+            || !fine(l.outer_m, l.inner_m, 1e12)
+            || !fine(l.largest_m, 0.1, 5000.)
+            || !fine(l.spacing_m, 2.5 * l.largest_m, 1e7)
+            || !fine(l.thick_m, 2. * l.largest_m, 1e11)
+            || !fine(l.ice, 0., 1.)
+            || !(l.crowd_m == 0. || fine(l.crowd_m, l.spacing_m, 1e9))
+            || !fine(l.lane_m, 2.5 * l.largest_m, 1e9)
+            || !fine(lanes, 1., 4e9)
+        {
+            return Err("belt or ring outside model range".into());
+        }
+        let drift = Self {
+            lanes: lanes as u32,
+            look,
+        };
+        // Beyond this, positions are no longer good to a millimetre of a cell.
+        if TAU * l.outer_m / drift.cell(CLASSES - 1).0 > 1e12 {
+            return Err("pieces too small and close for a belt of this length".into());
+        }
+        Ok(drift)
+    }
+    pub fn look(&self) -> &Look {
+        &self.look
+    }
+
+    fn radius(&self, class: u8) -> f64 {
+        self.look.largest_m * 0.5f64.powi(i32::from(class))
+    }
+    /// Side of a cell across the lane, their number, and layers from the middle.
+    fn cell(&self, class: u8) -> (f64, i32, i32) {
+        let l = &self.look;
+        // Flat rings share cover equally between classes, belts follow STEEP.
+        let step = if l.crowd_m == 0. { 1. } else { STEEP / 3. };
+        let wish = l.spacing_m * 0.5f64.powf(step * f64::from(class));
+        let across = (l.lane_m / wish).floor().max(1.);
+        let side = l.lane_m / across;
+        let layers = if l.crowd_m == 0. {
+            0
+        } else {
+            (0.5 * l.thick_m / side - 0.5).floor().clamp(0., 1e9) as i32
+        };
+        (side, across as i32, layers)
+    }
+    fn lane_radius(&self, lane: u32) -> f64 {
+        self.look.inner_m + (f64::from(lane) + 0.5) * self.look.lane_m
+    }
+    fn rate(&self, lane: u32) -> f64 {
+        (self.look.mu_m3_s2 / self.lane_radius(lane).powi(3)).sqrt()
+    }
+
+    /// How crowded it is, from 0 to 1. `across`, `along` and `up` in metres.
+    fn crowd(&self, lane: u32, along: f64, up: f64) -> f64 {
+        let l = &self.look;
+        let smooth = |x: f64| x * x * (3. - 2. * x);
+        if l.crowd_m == 0. {
+            // Bands of about 12 lanes, and a wider pattern of true gaps.
+            let wave = |width: f64, key: u64| {
+                let x = f64::from(lane) / width;
+                let at = |n: f64| Draw::of(&[l.seed, key, n as u64]).next();
+                let t = smooth(x.fract());
+                at(x.floor()) * (1. - t) + at(x.floor() + 1.) * t
+            };
+            let wide = wave(97., 1);
+            return if wide < 0.2 {
+                0.
+            } else {
+                0.4 + 0.6 * wave(12., 2)
+            };
+        }
+        let round = TAU * self.lane_radius(lane);
+        let count = (round / l.crowd_m).round().max(1.);
+        let (x, y) = (along / round * count, up / l.crowd_m);
+        let at = |i: f64, j: f64| {
+            Draw::of(&[
+                l.seed,
+                3,
+                lane.into(),
+                i.rem_euclid(count) as u64,
+                j as i64 as u64,
+            ])
+            .next()
+        };
+        let (i, j) = (x.floor(), y.floor());
+        let (s, t) = (smooth(x - i), smooth(y - j));
+        let low = at(i, j) * (1. - s) + at(i + 1., j) * s;
+        let high = at(i, j + 1.) * (1. - s) + at(i + 1., j + 1.) * s;
+        smooth(((low * (1. - t) + high * t - 0.45) / 0.35).clamp(0., 1.))
+    }
+
+    /// Crowd at a place, to find a good stretch to fly through.
+    pub fn crowded(&self, position_m: Vec3, elapsed_s: f64) -> f64 {
+        let r = position_m.xy().norm();
+        let lane = (r - self.look.inner_m) / self.look.lane_m;
+        if !(0.0..f64::from(self.lanes)).contains(&lane)
+            || position_m.z.abs() > 0.5 * self.look.thick_m
+        {
+            return 0.;
+        }
+        let lane = lane as u32;
+        let angle = position_m.y.atan2(position_m.x) - self.rate(lane) * elapsed_s;
+        self.crowd(
+            lane,
+            angle.rem_euclid(TAU) * self.lane_radius(lane),
+            position_m.z,
+        )
+    }
+
+    /// The piece in a cell, before larger ones push it out.
+    fn raw(&self, id: Id, elapsed_s: f64) -> Option<Piece> {
+        let (side, across, layers) = self.cell(id.class);
+        let middle = self.lane_radius(id.lane);
+        let count = (TAU * middle / side).floor().max(1.);
+        let mut draw = Draw::of(&[
+            self.look.seed,
+            4 + u64::from(id.class),
+            id.lane.into(),
+            id.across as u64,
+            id.along as u64,
+            id.up as u64,
+        ]);
+        let lot = draw.next();
+        let radius_m = self.radius(id.class) * (0.7 + 0.3 * draw.next());
+        // It stays inside its cell, so pieces of one class never overlap.
+        let mut inside = || (draw.next() - 0.5) * (1. - 2.1 * radius_m / side).max(0.);
+        let off = (f64::from(id.across) + 0.5 + inside()) * side - 0.5 * f64::from(across) * side;
+        let turn = (id.along as f64 + 0.5 + inside()) / count;
+        let up = if layers == 0 {
+            inside() * (self.look.thick_m - 2.1 * radius_m) / (1. - 2.1 * radius_m / side).max(0.05)
+        } else {
+            (f64::from(id.up) + inside()) * side
+        }
+        .clamp(-0.5 * self.look.thick_m, 0.5 * self.look.thick_m);
+        if lot >= 0.5 * self.crowd(id.lane, turn * TAU * middle, up) {
+            return None;
+        }
+        let rate = self.rate(id.lane);
+        let (s, c) = (TAU * turn + (rate * elapsed_s) % TAU).sin_cos();
+        let out = middle + off;
+        let ice = draw.next() < self.look.ice;
+        // Small ones turn faster.
+        let spin_rad_s = draw.direction() * (0.4 * draw.next() / (1. + radius_m).sqrt());
+        Some(Piece {
+            shape: draw.0,
+            radius_m,
+            mass_kg: mass(radius_m, ice),
+            ice,
+            position_m: Vec3::new(out * c, out * s, up),
+            velocity_m_s: Vec3::new(-out * s, out * c, 0.) * rate,
+            spin_rad_s,
+        })
+    }
+
+    /// The pieces that reach into a ball, down to a radius of `least_m`. Stops
+    /// before a size class that would look at more than `limit` cells in all.
+    pub fn near(
+        &self,
+        position_m: Vec3,
+        reach_m: f64,
+        least_m: f64,
+        elapsed_s: f64,
+        limit: usize,
+    ) -> Near {
+        let mut near = Near {
+            pieces: vec![],
+            cut: false,
+        };
+        if !(position_m.norm() + reach_m + elapsed_s).is_finite() || reach_m < 0. {
+            return near;
+        }
+        let l = &self.look;
+        // A larger piece just outside can still push one inside out of the way.
+        let mut wide = reach_m + 3. * l.largest_m;
+        let r = position_m.xy().norm();
+        let mut seen = 0usize;
+        // Larger pieces so far by the cube they lie in. Two that overlap are in
+        // the same cube or in neighbours.
+        let mut larger: HashMap<[i64; 3], Vec<(Vec3, f64)>> = HashMap::new();
+        let square = |p: Vec3| {
+            let q = (p - position_m) / (2. * l.largest_m);
+            [q.x.floor() as i64, q.y.floor() as i64, q.z.floor() as i64]
+        };
+        for class in 0..CLASSES {
+            let size = self.radius(class);
+            if size < least_m {
+                break;
+            }
+            let (side, across, layers) = self.cell(class);
+            let lane = |r: f64| {
+                ((r - l.inner_m) / l.lane_m)
+                    .floor()
+                    .clamp(-1., f64::from(self.lanes))
+            };
+            let (first, last) = (lane(r - wide), lane(r + wide));
+            let up =
+                |z: f64| ((z / side + 0.5).floor()).clamp(-f64::from(layers), f64::from(layers));
+            let (low, high) = (up(position_m.z - wide), up(position_m.z + wide));
+            let span = (2. * wide / side + 2.).min(TAU * l.outer_m / side);
+            let columns = span.min((last - first + 1.) * f64::from(across));
+            let cells = span * columns * (high - low + 1.);
+            if position_m.z.abs() > 0.5 * l.thick_m + wide {
+                break;
+            }
+            if seen as f64 + cells > limit as f64 {
+                near.cut = true;
+                break;
+            }
+            seen += cells as usize;
+            let first_new = near.pieces.len();
+            for lane in (first.max(0.) as u32)..(last + 1.).clamp(0., self.lanes.into()) as u32 {
+                let middle = self.lane_radius(lane);
+                let count = (TAU * middle / side).floor().max(1.);
+                let angle = position_m.y.atan2(position_m.x) - (self.rate(lane) * elapsed_s) % TAU;
+                let at = angle.rem_euclid(TAU) / TAU * count;
+                // Cells are a little wider at the outer edge of a lane.
+                let half = if r > 2. * wide {
+                    (wide / (r - wide) / TAU * 1.05 * count + 1.).min(0.5 * count)
+                } else {
+                    0.5 * count
+                };
+                let start = (at - half).floor();
+                let steps = ((at + half).floor() - start + 1.).min(count) as i64;
+                let edge = middle - 0.5 * l.lane_m;
+                let column = |r: f64| ((r - edge) / side).floor().clamp(0., f64::from(across - 1));
+                for i in column(r - wide) as i32..=column(r + wide) as i32 {
+                    for step in 0..steps {
+                        let j = (start + step as f64).rem_euclid(count) as i64;
+                        for k in low as i32..=high as i32 {
+                            let id = Id {
+                                class,
+                                lane,
+                                across: i,
+                                along: j,
+                                up: k,
+                            };
+                            let Some(piece) = self.raw(id, elapsed_s) else {
+                                continue;
+                            };
+                            let from = (piece.position_m - position_m).norm();
+                            let free = || {
+                                let [x, y, z] = square(piece.position_m);
+                                (0..27).all(|n| {
+                                    let at = [x + n % 3 - 1, y + n / 3 % 3 - 1, z + n / 9 - 1];
+                                    larger.get(&at).is_none_or(|all| {
+                                        all.iter().all(|(place, radius)| {
+                                            (place - piece.position_m).norm()
+                                                > radius + piece.radius_m
+                                        })
+                                    })
+                                })
+                            };
+                            if from < wide + piece.radius_m && free() {
+                                near.pieces.push((id, piece));
+                            }
+                        }
+                    }
+                }
+            }
+            for (_, p) in &near.pieces[first_new..] {
+                let at = square(p.position_m);
+                larger
+                    .entry(at)
+                    .or_default()
+                    .push((p.position_m, p.radius_m));
+            }
+            wide = reach_m + 3. * 0.5 * size;
+        }
+        near.pieces
+            .retain(|(_, p)| (p.position_m - position_m).norm() < reach_m + p.radius_m);
+        near
+    }
+}
+
+/// Rubble of stone, or of ice.
+fn mass(radius_m: f64, ice: bool) -> f64 {
+    4. / 3. * PI * radius_m.powi(3) * if ice { 900. } else { 2700. }
+}
+
+/// Outline of a piece: a ball cut by planes, as broken stone and ice are. No
+/// corner lies outside `radius_m`. `level` is that of [`Mesh::star`].
+pub fn mesh(piece: &Piece, level: u32) -> Result<Mesh, String> {
+    let mut draw = Draw(piece.shape);
+    let stretch = [1., 0.7 + 0.3 * draw.next(), 0.6 + 0.3 * draw.next()];
+    let planes: Vec<_> = (0..14)
+        .map(|_| (draw.direction(), 0.62 + 0.38 * draw.next()))
+        .collect();
+    Mesh::star(level, |d| {
+        let cut = planes
+            .iter()
+            .map(|(n, far)| {
+                if n.dot(&d) > 1e-9 {
+                    far / n.dot(&d)
+                } else {
+                    1.
+                }
+            })
+            .fold(1f64, f64::min);
+        let squeeze = Vec3::new(d.x / stretch[0], d.y / stretch[1], d.z / stretch[2]).norm();
+        piece.radius_m * (cut / squeeze).min(1.)
+    })
+}
+
+/// Loose pieces at once. Above it, the smallest turn to dust.
+pub const LOOSE: usize = 256;
+/// Solid parts that one break leaves, with the largest rest.
+pub const PARTS: usize = 8;
+/// A part of a part of a part no longer breaks, it only bounces.
+pub const DEPTH: u8 = 3;
+/// Smaller parts are dust.
+pub const DUST_M: f64 = 0.25;
+/// Of the speed at which two pieces meet, this share is left when they part.
+const BOUNCE: f64 = 0.35;
+/// Share of the lost energy that throws the parts of a break apart.
+const THROW: f64 = 0.1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Loose {
+    pub piece: Piece,
+    pub depth: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Puff {
+    pub position_m: Vec3,
+    pub velocity_m_s: Vec3,
+    pub mass_kg: f64,
+    /// Radius of the piece it came from.
+    pub radius_m: f64,
+    pub ice: bool,
+}
+
+/// A ship or anything else that does not belong to the belt, as a ball.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Guest {
+    pub position_m: Vec3,
+    pub velocity_m_s: Vec3,
+    pub radius_m: f64,
+    pub mass_kg: f64,
+}
+
+/// What a guest got. The host applies it to the real ship.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Knock {
+    pub guest: usize,
+    pub at_m: Vec3,
+    pub impulse_n_s: Vec3,
+    /// Energy that went into breaking and heat on both sides.
+    pub lost_j: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Events {
+    pub knocks: Vec<Knock>,
+    pub dust: Vec<Puff>,
+    /// Numbers of pieces that broke.
+    pub broken: Vec<u64>,
+}
+
+/// The disturbed part of a belt around some guests. Save it whole. Pieces fly
+/// straight between hits, seen from `anchor`, a point that coasts with the belt.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Fray {
+    /// Pieces that are gone from the belt.
+    pub taken: BTreeSet<Id>,
+    pub loose: BTreeMap<u64, Loose>,
+    next: u64,
+    /// Place and speed of the middle at `at_s`.
+    anchor_m: Vec3,
+    anchor_m_s: Vec3,
+    at_s: f64,
+}
+
+/// Energy per kilogram that leaves half of a body in its largest part (Benz and
+/// Asphaug, 1999: basalt at 3 km/s, ice at 0.5 km/s).
+pub fn strength_j_kg(radius_m: f64, ice: bool) -> f64 {
+    let cm = 100. * radius_m;
+    let (q, a, b, c, density) = if ice {
+        (7e7, -0.45, 2.1, 1.19, 0.9)
+    } else {
+        (3.5e7, -0.38, 0.3, 1.36, 2.7)
+    };
+    1e-4 * (q * cm.powf(a) + b * density * cm.powf(c))
+}
+/// Share of the mass in the largest rest, for energy over [`strength_j_kg`].
+fn rest(x: f64) -> f64 {
+    if x < 1.8 {
+        1. - 0.5 * x
+    } else {
+        0.1 * (x / 1.8).powf(-1.5)
+    }
+}
+
+impl Fray {
+    /// A quiet stretch of belt around a place, moving with it.
+    pub fn new(drift: &Drift, position_m: Vec3, elapsed_s: f64) -> Self {
+        let r = position_m.xy().norm().max(1.);
+        let speed = (drift.look.mu_m3_s2 / r).sqrt();
+        Self {
+            taken: BTreeSet::new(),
+            loose: BTreeMap::new(),
+            next: 1,
+            anchor_m: position_m,
+            anchor_m_s: Vec3::new(-position_m.y, position_m.x, 0.) * (speed / r),
+            at_s: elapsed_s,
+        }
+    }
+
+    fn pull(&self, drift: &Drift) -> Vec3 {
+        -self.anchor_m * (drift.look.mu_m3_s2 / self.anchor_m.norm().powi(3))
+    }
+
+    /// The untouched pieces of the belt near a place.
+    pub fn quiet(&self, drift: &Drift, at_m: Vec3, reach_m: f64, limit: usize) -> Near {
+        let mut near = drift.near(at_m, reach_m, 0., self.at_s, limit);
+        near.pieces.retain(|(id, _)| !self.taken.contains(id));
+        near
+    }
+
+    /// Moves everything on by `step_s`, at most a tenth of a second, and handles
+    /// what touches. Guests move by the host: it passes where they are at the end
+    /// of the step.
+    pub fn step(&mut self, drift: &Drift, step_s: f64, guests: &[Guest]) -> Result<Events, String> {
+        if !(1e-6..=0.1).contains(&step_s) || guests.len() > 64 {
+            return Err("step of 1 µs to 0.1 s with up to 64 guests".into());
+        }
+        let sane = |g: &Guest| {
+            (0.01..=1000.).contains(&g.radius_m)
+                && (0.1..=1e12).contains(&g.mass_kg)
+                && (g.position_m.norm() + g.velocity_m_s.norm()).is_finite()
+        };
+        if !guests.iter().all(sane) {
+            return Err("guest outside model range".into());
+        }
+        let mut events = Events::default();
+        // All fall together: tides over a few kilometres are left out.
+        let gained = self.pull(drift) * step_s;
+        for l in self.loose.values_mut() {
+            l.piece.position_m += (l.piece.velocity_m_s + 0.5 * gained) * step_s;
+            l.piece.velocity_m_s += gained;
+        }
+        self.anchor_m += (self.anchor_m_s + 0.5 * gained) * step_s;
+        self.anchor_m_s += gained;
+        self.at_s += step_s;
+
+        // Wake what a guest or a loose piece is about to touch.
+        let movers: Vec<_> = guests
+            .iter()
+            .map(|g| (g.position_m, g.velocity_m_s, g.radius_m))
+            .chain(self.loose.values().map(|l| {
+                let p = &l.piece;
+                (p.position_m, p.velocity_m_s, p.radius_m)
+            }))
+            .collect();
+        for (at, speed, radius) in movers {
+            for (id, piece) in self.quiet(drift, at, radius, 20_000).pieces {
+                if (piece.velocity_m_s - speed).dot(&(piece.position_m - at)) < 0. {
+                    self.taken.insert(id);
+                    self.add(Loose { piece, depth: 0 });
+                }
+            }
+        }
+
+        for (n, guest) in guests.iter().enumerate() {
+            let numbers: Vec<u64> = self.loose.keys().copied().collect();
+            // Later hits in this step see what earlier ones did.
+            let mut guest = *guest;
+            for number in numbers {
+                let l = self.loose[&number];
+                let p = &l.piece;
+                let Some(hit) = meet(
+                    (
+                        guest.position_m,
+                        guest.velocity_m_s,
+                        guest.radius_m,
+                        guest.mass_kg,
+                    ),
+                    (p.position_m, p.velocity_m_s, p.radius_m, p.mass_kg),
+                ) else {
+                    continue;
+                };
+                guest.velocity_m_s -= hit.impulse / guest.mass_kg;
+                events.knocks.push(Knock {
+                    guest: n,
+                    at_m: guest.position_m + hit.normal * guest.radius_m,
+                    impulse_n_s: -hit.impulse,
+                    lost_j: hit.lost,
+                });
+                self.strike(number, hit.impulse, hit.lost, &mut events);
+            }
+        }
+        for (a, b) in self.pairs() {
+            let (Some(x), Some(y)) = (self.loose.get(&a), self.loose.get(&b)) else {
+                continue;
+            };
+            let (p, q) = (x.piece, y.piece);
+            let Some(hit) = meet(
+                (p.position_m, p.velocity_m_s, p.radius_m, p.mass_kg),
+                (q.position_m, q.velocity_m_s, q.radius_m, q.mass_kg),
+            ) else {
+                continue;
+            };
+            // The smaller one takes most of the blow for each kilogram.
+            let share = q.mass_kg / (p.mass_kg + q.mass_kg);
+            self.strike(
+                a,
+                -hit.impulse,
+                hit.lost * (1. - share).clamp(0.1, 0.9),
+                &mut events,
+            );
+            self.strike(
+                b,
+                hit.impulse,
+                hit.lost * share.clamp(0.1, 0.9),
+                &mut events,
+            );
+        }
+        while self.loose.len() > LOOSE {
+            let (&number, _) = self
+                .loose
+                .iter()
+                .min_by(|a, b| a.1.piece.mass_kg.total_cmp(&b.1.piece.mass_kg))
+                .unwrap();
+            let p = self.loose.remove(&number).unwrap().piece;
+            events.dust.push(puff(&p, p.mass_kg, p.velocity_m_s));
+        }
+        Ok(events)
+    }
+
+    fn add(&mut self, loose: Loose) {
+        self.loose.insert(self.next, loose);
+        self.next += 1;
+    }
+
+    /// Pairs whose shadows on one axis overlap, in a fixed order.
+    fn pairs(&self) -> Vec<(u64, u64)> {
+        let mut along: Vec<_> = self
+            .loose
+            .iter()
+            .map(|(n, l)| {
+                let p = &l.piece;
+                let x = p.position_m.x - self.anchor_m.x;
+                (x - p.radius_m, x + p.radius_m, *n)
+            })
+            .collect();
+        along.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+        let mut pairs = vec![];
+        for (i, a) in along.iter().enumerate() {
+            for b in &along[i + 1..] {
+                if b.0 > a.1 {
+                    break;
+                }
+                pairs.push((a.2.min(b.2), a.2.max(b.2)));
+            }
+        }
+        pairs.sort_unstable();
+        pairs
+    }
+
+    /// Pushes a piece and breaks it when the energy is enough. Mass and momentum
+    /// go into its parts and dust without loss.
+    fn strike(&mut self, number: u64, impulse: Vec3, energy_j: f64, events: &mut Events) {
+        let Some(l) = self.loose.get_mut(&number) else {
+            return;
+        };
+        l.piece.velocity_m_s += impulse / l.piece.mass_kg;
+        let (p, depth) = (l.piece, l.depth);
+        let x = energy_j / p.mass_kg / strength_j_kg(p.radius_m, p.ice);
+        // Below this it only chips.
+        if x < 0.1 || depth >= DEPTH {
+            return;
+        }
+        self.loose.remove(&number);
+        events.broken.push(number);
+        let mut draw = Draw::of(&[p.shape, 11]);
+        let mut left = p.mass_kg;
+        let mut parts = vec![rest(x) * p.mass_kg];
+        left -= parts[0];
+        while parts.len() < PARTS {
+            // Each next part takes a like share of what is left.
+            let next = (left * (0.25 + 0.3 * draw.next())).min(parts[0]);
+            parts.push(next);
+            left -= next;
+        }
+        let density = p.mass_kg / p.radius_m.powi(3);
+        parts.retain(|m| {
+            let solid = (m / density).cbrt() >= DUST_M;
+            if !solid {
+                left += m;
+            }
+            solid
+        });
+        let thrown = (2. * THROW * energy_j / p.mass_kg).sqrt();
+        let mut made: Vec<Piece> = parts
+            .iter()
+            .enumerate()
+            .map(|(i, &mass_kg)| {
+                let radius_m = (mass_kg / density).cbrt();
+                // The largest rest stays near the middle.
+                let far = p.radius_m - radius_m;
+                let out = draw.direction() * far;
+                let slow = if i == 0 { 0.2 } else { 0.7 + 0.6 * draw.next() };
+                Piece {
+                    shape: Draw::of(&[p.shape, 12 + i as u64]).0,
+                    radius_m,
+                    mass_kg,
+                    ice: p.ice,
+                    position_m: p.position_m + out,
+                    velocity_m_s: out / p.radius_m * thrown * slow,
+                    spin_rad_s: p.spin_rad_s
+                        + draw.direction() * (thrown / p.radius_m * draw.next()).min(3.),
+                }
+            })
+            .collect();
+        // What the parts gained, the whole must not gain.
+        let solid: f64 = parts.iter().sum();
+        let excess: Vec3 = made.iter().map(|m| m.velocity_m_s * m.mass_kg).sum();
+        for m in &mut made {
+            m.velocity_m_s += p.velocity_m_s - excess / solid.max(1e-9);
+        }
+        if left > 0. {
+            events.dust.push(puff(&p, left, p.velocity_m_s));
+        }
+        for piece in made {
+            self.add(Loose {
+                piece,
+                depth: depth + 1,
+            });
+        }
+    }
+}
+
+fn puff(p: &Piece, mass_kg: f64, velocity_m_s: Vec3) -> Puff {
+    Puff {
+        position_m: p.position_m,
+        velocity_m_s,
+        mass_kg,
+        radius_m: p.radius_m,
+        ice: p.ice,
+    }
+}
+
+struct Hit {
+    /// From the first to the second.
+    normal: Vec3,
+    /// On the second.
+    impulse: Vec3,
+    lost: f64,
+}
+type Ball = (Vec3, Vec3, f64, f64);
+/// Two balls that overlap and come closer.
+fn meet(a: Ball, b: Ball) -> Option<Hit> {
+    let between = b.0 - a.0;
+    let far = between.norm();
+    if far >= a.2 + b.2 || far < 1e-9 {
+        return None;
+    }
+    let normal = between / far;
+    let closing = -(b.1 - a.1).dot(&normal);
+    if closing <= 0. {
+        return None;
+    }
+    let shared = a.3 * b.3 / (a.3 + b.3);
+    Some(Hit {
+        normal,
+        impulse: normal * ((1. + BOUNCE) * shared * closing),
+        lost: 0.5 * shared * closing * closing * (1. - BOUNCE * BOUNCE),
+    })
+}

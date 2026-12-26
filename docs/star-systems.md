@@ -59,7 +59,7 @@ The exception is then listed in `Body::exceptions`. A changed body never changes
 - **Spin.** The time in which tides stop a body, against the age of the star. An orbit with an eccentricity over 0.1 gives three turns in two orbits, as Mercury.
 - **Heat from below.** What is left from the start by mass and age, plus tides. Io comes out active and the Moon dead.
 
-They sort worlds well and are not a climate model. With orbit, mass and kind alone, all 13 bodies in the test get their true climate, and every radius is within 20%. Temperatures of the full file are within 10% for 11 of the 13. Triton and Pluto are about 20% off.
+They sort worlds well and are not a climate model. With orbit, mass and kind alone, all 13 bodies in the test get their true climate, and every radius is within 20%. Temperatures of the full file are within 10% for 10 of the 13. Io is 12% off, Triton and Pluto about 20%.
 
 ## Scale
 
