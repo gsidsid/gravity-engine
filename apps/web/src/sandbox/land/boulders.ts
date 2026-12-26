@@ -78,6 +78,9 @@ export function createBoulders(
     stale = true,
     detail: number = split[0]
   const last = new Vector3(Infinity, 0, 0)
+  const forward = Vector3.Forward(scene.useRightHandedSystem)
+  const gaze = new Vector3(),
+    lastGaze = new Vector3()
 
   for (const material of materials)
     material.onBindObservable.add((mesh) => {
@@ -126,11 +129,13 @@ export function createBoulders(
   }
 
   function receive(key: RubbleKey, d: RubbleData) {
+    const n = nodes.get(`${key.level}:${key.x}:${key.z}`)
+    if (!n?.asked || n.ready) return
+    n.asked = false
+    n.ready = true
     waiting--
     stale = true
-    const n = nodes.get(`${key.level}:${key.x}:${key.z}`)
-    if (!n) return
-    n.ready = true
+    dispatch()
     if (!d.stones.length) return
     n.low = d.low
     n.high = d.high
@@ -214,20 +219,49 @@ export function createBoulders(
   }
 
   const wanted: { n: Node; rank: number }[] = []
+  // Refill between frames. A camera move replaces only the unsent work.
+  function dispatch() {
+    while (waiting < 3 && wanted.length) {
+      const { n } = wanted.shift()!
+      n.asked = true
+      waiting++
+      ask({ level: n.level, x: n.x, z: n.z })
+    }
+  }
   /** Collect what to draw below a node. False if part of it is missing. */
-  function visit(n: Node, eye: Vector3, out: Node[]): boolean {
+  function visit(n: Node, eye: Vector3, out: Node[], group?: number, measured = true): boolean {
+    // planet/stones.rs accepts origins in [-20000, 19900) on both axes.
+    // A western or northern parent can start outside yet have valid children.
+    const first = Math.min(n.x, n.z) * n.size
+    if (first + n.size <= -20_000 || Math.max(n.x, n.z) * n.size >= 19_900) return true
+    const partial = first < -20_000
     const d = distance(n, eye)
-    if (d > 9 / smallest(detail)) return true
-    if (!n.ready && !n.asked) wanted.push({ n, rank: d / n.size })
+    const reach = 9 / smallest(detail)
+    if (d > reach) return true
+    // Cover the whole view first. Finer siblings share one rank because
+    // none can replace the parent until the entire group has arrived.
+    const rank = group ?? d / reach - 2
+    // A parent's measured heights can put the entire branch out of reach.
+    // Wait for those before requesting children, but use cached ones now.
+    if (measured && !partial && !n.ready && !n.asked) wanted.push({ n, rank })
     if (n.level > 0 && d < detail * n.size) {
       const at = out.length
+      // Favour the nearest group and the view ahead by up to half a diagonal.
+      const x = (n.x + 0.5) * n.size - eye.x,
+        z = (n.z + 0.5) * n.size - eye.z
+      const under = Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z
+      const facing = under ? 1 : (x * gaze.x + z * gaze.z) / Math.max(1, Math.hypot(x, z))
+      const priority = Math.max(rank, d / n.size - Math.SQRT1_2 * facing)
       let whole = true
-      for (let k = 0; k < 4; k++)
-        whole = visit(node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n), eye, out) && whole
+      for (let k = 0; k < 4; k++) {
+        const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
+        whole = visit(child, eye, out, priority, measured && (n.ready || partial)) && whole
+      }
       if (whole) return true
       // Until all four quarters are here the coarse tile stays.
       out.length = at
     }
+    if (partial) return true
     if (!n.ready) return false
     out.push(n)
     return true
@@ -279,7 +313,11 @@ export function createBoulders(
     sharpen(eye, pixel)
   }
   function choose(eye: Vector3) {
-    if (!stale && Vector3.DistanceSquared(eye, last) < 1) return
+    const still = !stale && Vector3.DistanceSquared(eye, last) < 1
+    if (still && !wanted.length) return
+    scene.activeCamera?.getDirectionToRef(forward, gaze)
+    if (still && Vector3.DistanceSquared(gaze, lastGaze) < 0.03) return
+    lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
     frame++
     wanted.length = 0
@@ -307,19 +345,24 @@ export function createBoulders(
         return
       }
     }
-    // Coarse tiles first, then the nearest.
-    wanted.sort((a, b) => b.n.level - a.n.level || a.rank - b.rank)
-    for (const { n } of wanted) {
-      if (waiting >= 3) break
-      n.asked = true
-      waiting++
-      ask({ level: n.level, x: n.x, z: n.z })
-    }
-    stale = wanted.length > 0
+    wanted.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)
+    stale = false
+    dispatch()
     if (nodes.size > keep) {
-      const old = [...nodes.values()].filter((n) => n.used < frame && n.ready)
-      old.sort((a, b) => a.used - b.used)
-      for (const n of old.slice(0, nodes.size - keep)) drop(n)
+      // Empty placeholders from zooming over a new area have no GPU cost.
+      // Discard abandoned ones before evicting any completed tiles.
+      const old: Node[] = []
+      let resident = 0
+      for (const n of nodes.values()) {
+        if (n.ready) resident++
+        if (n.used === frame || n.asked) continue
+        if (n.ready) old.push(n)
+        else nodes.delete(n.name)
+      }
+      if (resident > keep) {
+        old.sort((a, b) => a.used - b.used)
+        for (const n of old.slice(0, resident - keep)) drop(n)
+      }
     }
   }
   for (const material of materials)

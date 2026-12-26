@@ -3,10 +3,11 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { corners, top } from './tile.ts'
+import { row, side, stride } from './rubble.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -18,7 +19,79 @@ const hooks = registerHooks({
   },
 })
 const { createTiles } = await import('./tiles.ts')
+const { createBoulders } = await import('./boulders.ts')
 hooks.deregister()
+
+test('stones refill between frames and a high pan preserves the previous close meshes', (t) => {
+  const engine = new NullEngine()
+  const scene = new Scene(engine)
+  const root = new TransformNode('Ground', scene)
+  const pending = []
+  let fine = false
+  const rocks = createBoulders(
+    root,
+    { defines: [], uniforms: [], samplers: [] },
+    new Vector4(),
+    [() => 0, () => 0],
+    () => fine,
+    (key) => {
+      const size = side * 2 ** key.level
+      for (const i of [key.x, key.z]) assert.ok(i * size >= -20_000 && i * size < 19_900)
+      assert.ok(pending.length < 3)
+      pending.push(key)
+    },
+  )
+  t.after(() => {
+    rocks.dispose()
+    scene.dispose()
+    engine.dispose()
+  })
+  const receive = (key) =>
+    rocks.receive(key, {
+      low: 120,
+      high: 121,
+      origin: [0, 120, 0],
+      stones: new Float32Array(row),
+      vertices: new Uint8Array(3 * stride),
+      indices: Uint32Array.of(0, 1, 2),
+      ranges: Uint32Array.of(0, 3),
+      casting: 3,
+    })
+  const eye = new Vector3(4, 123, -4)
+  const update = () => rocks.update(eye, 0.001)
+  const fill = () => {
+    update()
+    for (let i = 0; !rocks.complete && i < 120; i++) {
+      for (const key of pending.splice(0).reverse()) receive(key)
+      update()
+    }
+    assert.ok(rocks.complete)
+  }
+  const active = () => scene.meshes.filter((m) => m.isEnabled())
+  update()
+  const first = pending.shift()
+  receive(first)
+  receive(first)
+  assert.equal(pending.length, 3)
+  assert.equal(rocks.stats.waiting, 3)
+  fill()
+  assert.equal(active().length, 0)
+  fine = true
+  update()
+  const close = active()
+  assert.ok(close.length > 0)
+  eye.set(8004, 1512, -7804)
+  fill()
+  eye.set(4, 123, -4)
+  update()
+  assert.equal(pending.length, 0)
+  assert.deepEqual(active(), close)
+
+  // The westernmost 8 m cell has an unsupported parent. Keep its valid stones.
+  eye.set(-19996, 123, 19896)
+  fill()
+  assert.ok(active().some((m) => m.metadata.node.level === 0 && m.metadata.node.x * side === -20_000))
+})
 
 test('ground refills between frames, keeps siblings together and follows a turn and a jump', (t) => {
   const engine = new NullEngine()
