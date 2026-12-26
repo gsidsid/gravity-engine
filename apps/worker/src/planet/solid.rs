@@ -189,7 +189,9 @@ impl<'a> Chart<'a> {
         }
     }
     fn place(&self, r: Vec3, later: f64) -> Vec3 {
-        let v = self.world.in_chart(rotate(r, -self.rot - self.spin * later));
+        let v = self
+            .world
+            .in_chart(rotate(r, -self.rot - self.spin * later));
         let scale = self.radius / v.x;
         Vec3::new(v.y * scale, r.norm() - self.radius, -v.z * scale)
     }
