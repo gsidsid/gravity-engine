@@ -82,6 +82,7 @@ function App(){
  const sound=useRef<ReturnType<typeof cabin>|null>(null)
  const latest=useRef<Tick|undefined>(undefined)
  const held=useRef(new Set<string>()),stick=useRef<Triple>(zero)
+ const orders=useRef<Parameters<Display['control']>[0]>(undefined)
  const activated=useRef(false),loaded=useRef(false),restarting=useRef(false)
  const lastEvent=useRef(0),revision=useRef(0),due=useRef(0)
  const [tick,setTick]=useState<Tick>()
@@ -461,6 +462,7 @@ function App(){
 
  useEffect(()=>{
    let step=0,reported=0,dialTime=0,lastPower=-1,lastSample=-Infinity,opening=true
+   let unhook=()=>{}
    const paint=instrument(ball.current!)
    const frameLoads=airframe()
    sound.current=cabin()
@@ -542,7 +544,7 @@ function App(){
        setTick(s);reported=stamp
      }
     },true)
-    ui.current=display(canvas.current!,fail,dt=>{
+    const mount=()=>display(canvas.current!,fail,dt=>{
      if(!loaded.current&&!restarting.current&&canvas.current?.dataset.state==='ready'){loaded.current=true;show(true)}
      const c=control.current,live=latest.current,sim=worker.current,predictor=trials.current
      if(!sim||!live||restarting.current)return
@@ -622,11 +624,41 @@ function App(){
      }
      if(sim.send(pulse.request))step=0
     },()=>setCam(k=>k==='station'?'track':'station'),retime,changeBand,deck.assembly)
+    // Lost graphics take painted textures and ground tiles with them, and most
+    // of those are not kept elsewhere. So the scene is built again, while the
+    // flight waits. This listener comes before the engine's own.
+    const screen=canvas.current!
+    let losses=0
+    const lost=(e:Event)=>{
+     // Without this the browser would not give the graphics back.
+     e.preventDefault()
+     freeze();loaded.current=false;show(false)
+     // Ground and plants keep arriving, and nothing can be made of them now.
+     const last=ui.current;ui.current=null
+     try{last?.dispose()}catch(e){fail(String(e))}
+     screen.dataset.state='lost'
+    }
+    const regain=(e:Event)=>{
+     e.stopImmediatePropagation()
+     if(++losses>3){fail('Graphics were interrupted several times');return}
+     try{
+      screen.dataset.state='loading'
+      const next=ui.current=mount()
+      if(orders.current)next.control(orders.current)
+      if(latest.current)next.observe(latest.current)
+      const c=control.current
+      const level=c.local?stops.maneuver:c.view==='map'?stops.orbit:c.cam==='pilot'?stops.cockpit:stops.ship
+      if(level!==stops.ship)next.navigate(level,true)
+     }catch(e){fail(String(e))}
+    }
+    screen.addEventListener('webglcontextlost',lost);screen.addEventListener('webglcontextrestored',regain)
+    unhook=()=>{screen.removeEventListener('webglcontextlost',lost);screen.removeEventListener('webglcontextrestored',regain)}
+    ui.current=mount()
     worker.current.send({kind:'reset',setup:initial})
    }catch(e){fail(String(e))}
    return ()=>{
     document.removeEventListener('fullscreenchange',onFull);document.removeEventListener('visibilitychange',hidden)
-    window.removeEventListener('blur',freeze)
+    window.removeEventListener('blur',freeze);unhook()
     worker.current?.dispose();trials.current?.dispose();ui.current?.dispose();sound.current?.close()
    }
  },[])
@@ -641,7 +673,8 @@ function App(){
   const cue=planned&&aim&&mag(aim)>0&&(!program?planned.path?pathPlot?.current:pending?.at===planned.at:true)?{
     trial,aim,started:!!program?.started,local:planned.scope==='local',draft:!program,at:planned.at??pending?.at??0
   }:undefined
-  ui.current?.control({view,local,pathPlot,surfacePin,placePin,camera:cam,power,throttle:coupled||program?.node.course?power:throttle/100,assist,steering,align:!!target&&!program?.automatic,pod:current.pod,hull:current.hull,shield:current.shield??0,forecast:view==='map'?forecast:route,running:active,cue})
+  orders.current={view,local,pathPlot,surfacePin,placePin,camera:cam,power,throttle:coupled||program?.node.course?power:throttle/100,assist,steering,align:!!target&&!program?.automatic,pod:current.pod,hull:current.hull,shield:current.shield??0,forecast:view==='map'?forecast:route,running:active,cue}
+  ui.current?.control(orders.current)
   if(!active&&latest.current&&!restarting.current)setTick(latest.current)
  },[view,local,cam,power,throttle,assist,steering,!!target,draft,setup,forecast,route,active,yard,program,localDraft,spec,waypoint,surfacePin])
  useEffect(()=>{due.current=0},[active,program?.node,assist])
