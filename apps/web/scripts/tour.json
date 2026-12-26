@@ -942,23 +942,6 @@
   "wait": 5
  },
  {
-  "name": "plants-meadow-1-eye",
-  "flight": "meadow&at=-27.40,-104.20",
-  "on": "land",
-  "eye": [
-   0,
-   1.8,
-   0
-  ],
-  "at": [
-   0,
-   2,
-   -30
-  ],
-  "above": true,
-  "wait": 5
- },
- {
   "name": "plants-meadow-1-high",
   "flight": "meadow&at=-27.40,-104.20",
   "on": "land",
@@ -971,23 +954,6 @@
    0,
    20,
    -150
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "plants-meadow-2-eye",
-  "flight": "meadow&at=29.82,11.78",
-  "on": "land",
-  "eye": [
-   0,
-   1.8,
-   0
-  ],
-  "at": [
-   0,
-   2,
-   -30
   ],
   "above": true,
   "wait": 5
@@ -1010,25 +976,8 @@
   "wait": 5
  },
  {
-  "name": "plants-meadow-3-eye",
-  "flight": "meadow&at=33.16,15.43",
-  "on": "land",
-  "eye": [
-   0,
-   1.8,
-   0
-  ],
-  "at": [
-   0,
-   2,
-   -30
-  ],
-  "above": true,
-  "wait": 5
- },
- {
   "name": "plants-meadow-3-high",
-  "flight": "meadow&at=33.16,15.43",
+  "flight": "meadow&at=-15.74,17.62",
   "on": "land",
   "eye": [
    0,
@@ -1045,7 +994,7 @@
  },
  {
   "name": "plants-dune-0-eye",
-  "flight": "dune",
+  "flight": "dune&at=13.28,106.48",
   "on": "land",
   "eye": [
    0,
@@ -1062,7 +1011,7 @@
  },
  {
   "name": "plants-dune-0-high",
-  "flight": "dune",
+  "flight": "dune&at=13.28,106.48",
   "on": "land",
   "eye": [
    0,
@@ -1078,42 +1027,8 @@
   "wait": 5
  },
  {
-  "name": "plants-dune-1-eye",
-  "flight": "dune&at=29.82,11.78",
-  "on": "land",
-  "eye": [
-   0,
-   1.8,
-   0
-  ],
-  "at": [
-   0,
-   2,
-   -30
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "plants-dune-2-eye",
-  "flight": "dune&at=33.16,15.43",
-  "on": "land",
-  "eye": [
-   0,
-   1.8,
-   0
-  ],
-  "at": [
-   0,
-   2,
-   -30
-  ],
-  "above": true,
-  "wait": 5
- },
- {
   "name": "plants-badlands-0-eye",
-  "flight": "badlands",
+  "flight": "badlands&at=25.75,-160.60",
   "on": "land",
   "eye": [
    0,
@@ -1130,7 +1045,75 @@
  },
  {
   "name": "plants-badlands-0-high",
-  "flight": "badlands",
+  "flight": "badlands&at=25.75,-160.60",
+  "on": "land",
+  "eye": [
+   0,
+   45,
+   0
+  ],
+  "at": [
+   0,
+   20,
+   -150
+  ],
+  "above": true,
+  "wait": 5
+ },
+ {
+  "name": "plants-marsh-0-eye",
+  "flight": "marsh",
+  "on": "land",
+  "eye": [
+   0,
+   1.8,
+   0
+  ],
+  "at": [
+   0,
+   2,
+   -30
+  ],
+  "above": true,
+  "wait": 5
+ },
+ {
+  "name": "plants-marsh-0-high",
+  "flight": "marsh",
+  "on": "land",
+  "eye": [
+   0,
+   45,
+   0
+  ],
+  "at": [
+   0,
+   20,
+   -150
+  ],
+  "above": true,
+  "wait": 5
+ },
+ {
+  "name": "plants-marsh-1-eye",
+  "flight": "marsh&at=16.10,-0.74",
+  "on": "land",
+  "eye": [
+   0,
+   1.8,
+   0
+  ],
+  "at": [
+   0,
+   2,
+   -30
+  ],
+  "above": true,
+  "wait": 5
+ },
+ {
+  "name": "plants-marsh-1-high",
+  "flight": "marsh&at=16.10,-0.74",
   "on": "land",
   "eye": [
    0,
