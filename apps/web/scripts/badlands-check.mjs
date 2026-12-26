@@ -408,6 +408,7 @@ await runBrowser(
 
     // What the badlands port waits for, on the same way as in the check.
     const known = await page.evaluate(() => window.__parts?.length ?? 0), from = Date.now()
+    const stop = await (await import('./hot.mjs')).hot(page, 'check')
     await click('Choose scenario')
     await click('Copper terminal')
     await wait('mission', 'dustport')
@@ -415,6 +416,7 @@ await runBrowser(
     await page.locator('.loading').waitFor({ state: 'detached', timeout: 200000 })
     console.log('open', Date.now() - from)
     const late = await page.waitForSelector('#space[data-state=ready]:not([data-scenery=loading])', { timeout: 240000 }).then(() => false, () => true)
+    await stop()
     console.log(late ? 'NEVER' : 'whole', Date.now() - from)
     for (const [b, i, t, ...rest] of await page.evaluate((k) => (window.__parts ?? []).slice(k), known)) console.log('  ', Math.round(b - zero), 'part', i, Math.round(t - zero), JSON.stringify(rest))
     console.log(JSON.stringify(await page.evaluate(() => ({ ...document.querySelector('#space').dataset, at: performance.now() }))))

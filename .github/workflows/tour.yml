@@ -40,7 +40,7 @@ jobs:
           GRAVITY_WASM_PROFILE=release tools/wasm.sh
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-          cd apps/web && npx vite build --outDir dist --emptyOutDir --logLevel error
+          cd apps/web && npx vite build --minify false --outDir dist --emptyOutDir --logLevel error
       - uses: actions/upload-artifact@v7
         with:
           name: site-${{ matrix.name }}
@@ -70,7 +70,8 @@ jobs:
           sysctl -n machdep.cpu.brand_string
           cd apps/web
           dist() { d=../../sites/site-$1; [ -d $d ] || d=../../sites; dirname $(find $d -name sandbox.html); }
-          for i in 1 2 3; do GRAVITY_BROWSER=chromium GRAVITY_SANDBOX_DIST=$(realpath $(dist watch)) node scripts/badlands-check.mjs || true; done
+          export GRAVITY_BROWSER=chromium GRAVITY_SANDBOX_DIST=$(realpath $(dist watch))
+          for i in 1 2; do node scripts/badlands.mjs $GRAVITY_SANDBOX_DIST 1 || true; node scripts/badlands-check.mjs || true; done
       - if: always()
         uses: actions/upload-artifact@v7
         with:
