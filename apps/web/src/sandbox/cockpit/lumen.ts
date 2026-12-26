@@ -68,7 +68,10 @@ float framed(){
   return z<0.&&z>-4.?0.:1.;
 }
 vec3 beyond(vec3 d,float level){
-  return min(unpack(adopt(textureLod(outside,outward(d)*vec3(1.,-1.,-1.),level).rgb)),vec3(12.));
+  vec3 c=textureLod(outside,outward(d)*vec3(1.,-1.,-1.),level).rgb;
+  // Undo the film on the strongest channel only, or bright sky turns yellow.
+  float m=max(c.r,max(c.g,c.b));
+  return min(unpack(adopt(vec3(m))).r,12.)*unpack(c/max(m,.001));
 }
 // Water on the outer face. xy leans like the surface of a drop, z says how
 // much of one is here.

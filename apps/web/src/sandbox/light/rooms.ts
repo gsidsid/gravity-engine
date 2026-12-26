@@ -181,10 +181,22 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
   }
   // Lamps above: tops are bright, sides less, undersides only see the floor.
   float down=h.n.y>.5?1.:h.n.y<-.5?.36:.6;
-  vec3 side=min(q,room-q);
-  float corner=(.5+.5*smoothstep(0.,.55,abs(h.n.x)>.5?9.:side.x))*(.45+.55*smoothstep(0.,.5,abs(h.n.y)>.5?9.:side.y))*(.55+.45*smoothstep(0.,.6,abs(h.n.z)>.5?9.:room.z-q.z));
-  // Pools of light on walls under each lamp.
-  if(abs(h.n.y)<.5)down*=.82+.36*smoothstep(.2,.9,.5+.5*cos((abs(h.n.z)>.5?q.x:q.z)*2.9))*smoothstep(.2,.95,u.y);
+  vec3 side=max(min(q,room-q),0.);
+  // Two surfaces that meet hide part of the room from each other: a deep
+  // crease at the joint, and a wide soft shade around it.
+  vec3 near=vec3(abs(h.n.x)>.5?9.:side.x,abs(h.n.y)>.5?9.:side.y,abs(h.n.z)>.5?9.:max(0.,room.z-q.z));
+  vec3 shade=1.-.42*exp(-near/.55)-.3*exp(-near/.09);
+  float corner=shade.x*shade.y*shade.z;
+  // Walls catch the lamps from the side: scallops under each row, brightest
+  // a little below the ceiling and fading towards the floor.
+  if(abs(h.n.y)<.5){
+    float below=room.y-q.y,along=abs(h.n.z)>.5?q.x:q.z;
+    float off=(fract(along/2.4)-.5)*2.4,far2=.9+off*off+(below-.2)*(below-.2);
+    down*=.34+1.5*smoothstep(.05,.9,below)/far2;
+  }else if(h.n.y>.5&&h.t==bare){
+    vec2 off=(fract(q.xz/vec2(2.4,1.8))-.5)*vec2(2.4,1.8);
+    down*=1.12-.16*dot(off,off);
+  }
   if(h.t<bare&&q.y<.68&&h.n.y<.5)down*=.62;
   vec3 light=warm*power*down;
   // Daylight falls off with depth. The sun leaves the shape of the panes.
@@ -321,6 +333,10 @@ Pane paneAt(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 sunward
   float on=mix(step(${(1 - litShare).toFixed(2)},lamp),${litShare.toFixed(2)},tiny);
   vec3 seen=vec3(1.,.93,.8)*on*${(roomLight * 0.42).toFixed(4)}+vec3(.86,.96,1.1)*day*.07;
   seen*=.7+.6*mix(paneHash(roomId+61.),.5,tiny);
+  // Rays into the room only while a storey is taller than about 25 pixels.
+  // Below that the average gets brighter towards the ceiling, as rooms do.
+  float plain=smoothstep(.04,.064,line/tallness);
+  seen*=mix(.6+.8*smoothstep(0.,1.,(s.y-a.y)/(b.y-a.y)),1.,tiny);
   if(small<1.){
     vec3 e=normalize(vec3(d.xy+bend*.55*bead,d.z));
     // The pair of panes moves the picture sideways like one thick sheet.
@@ -334,9 +350,9 @@ Pane paneAt(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 sunward
     if(paneHash(tag+3.3)>.7)drop=paneHash(tag+4.4);
     drop=kind>.42?drop*drop*1.05:0.;
     float down=(b.y-s.y-shift.y)/(b.y-a.y);
-    vec3 inside=vec3(0.);
+    vec3 inside=seen;
     // A shade that is down hides the room.
-    if(!(drop>.03&&down<drop&&kind<=.72))inside=paneRoom(from,e,room,roomId,vec2(a.x,a.y+lift),vec2(b.x,b.y+lift),span.x,light,day,on,line<.1);
+    if(plain<1.&&!(drop>.03&&down<drop&&kind<=.72))inside=mix(paneRoom(from,e,room,roomId,vec2(a.x,a.y+lift),vec2(b.x,b.y+lift),span.x,light,day,on,line<.1),seen,plain);
     vec3 back=vec3(1.,.93,.8)*on*${(roomLight * 0.3).toFixed(4)},front=vec3(.9,.97,1.05)*day*.55+vec3(1.,.9,.74)*sunward.w*max(0.,sunward.z)*o.sunlit;
     if(drop>.03&&down<drop){
       vec3 cloth=mix(vec3(.62,.6,.55),vec3(.3,.32,.33),step(.7,paneHash(roomId+43.)));
