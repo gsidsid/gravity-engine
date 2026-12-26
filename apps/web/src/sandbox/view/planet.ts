@@ -36,6 +36,8 @@ export type PlanetWeather = {
   top_m?: number
   kind?: 'clear' | 'cumulus' | 'stratus' | 'storm'
   clouds?: CloudAir
+  /** Dust in the air, on worlds where the ground decides it. */
+  dust_kg_m3?: number
   theme: 'alpine' | 'dune' | 'ice' | 'ocean' | 'meadow' | 'badlands' | 'marsh'
   /** Equirectangular sRGB albedo. North at v=1, prime meridian at u=0.5. */
   map?: BaseTexture
@@ -758,14 +760,11 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'opticalColumn',
         column.set(...opticalColumn(height * 0.001, visibility_m * 0.001, sun.y)),
       )
-      shader.setVector4(
-        'cloudDeck',
-        deck.set(...cloudLayer(weather.theme, cloud, precipitation, visibility_m * 0.001, sun.y)),
-      )
+      const { base_m = 1200, top_m = base_m + 1800 } = weather
+      const [base, thickness, ...dimmed] = cloudLayer(base_m * 0.001, top_m * 0.001, visibility_m * 0.001, sun.y)
+      const top = base + thickness
+      shader.setVector4('cloudDeck', deck.set(base, thickness, ...dimmed))
       const storm = weather.kind === 'storm' ? 1 : Math.min(1, Math.max(0, (precipitation - 0.25) * 2))
-      // Height, like amount and kind, comes from the weather of the place.
-      const base = weather.base_m === undefined ? deck.x : weather.base_m * 0.001
-      const top = Math.max(base + 0.3, Math.min(base + 8, weather.top_m === undefined ? deck.x + deck.y : weather.top_m * 0.001))
       // A sheet of cloud closes more of its gaps than single heaps do.
       const cover = Math.min(1, cloud * (weather.kind === 'stratus' ? 1.3 : 1.18))
       const form = cloudForm(weather.clouds ?? {}, storm, top - base, cloudStyle)

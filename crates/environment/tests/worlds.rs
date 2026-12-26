@@ -120,6 +120,7 @@ impl World {
                 ..Systems::temperate(40_000.)
             }),
             medium: Some(medium),
+            globe: None,
         }
     }
 

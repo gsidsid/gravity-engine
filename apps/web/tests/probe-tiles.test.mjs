@@ -21,7 +21,7 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
   scene.metadata = { gravityRadianceOrigin: eye }
   const source = tileIndices()
   const n = (quads + 1) ** 2
-  const bytes = new Uint8Array(12 + 24 * n)
+  const bytes = new Uint8Array(12 + 32 * n)
   new DataView(bytes.buffer).setUint32(0, n, true)
   const { position } = decode(bytes, { level: 0, x: 0, z: 0 }, () => 0)
   const mesh = new Mesh('Ground 0:0:0', scene)
