@@ -514,7 +514,13 @@ impl Glaciers {
             .times(up.shift(0.6))
             .scale(0.2 * land.relief_m)
             .plus(wave(land, 0x2f6b, field, 1.7).scale(0.11 * self.deep(land)));
-        (floor, massif)
+        let Some(globe) = land.globe else {
+            return (floor, massif);
+        };
+        // Low country has neither high floors nor mountains between them.
+        let gain = globe.gain(land.seed, land.radius_m, field);
+        let gain = land.places.gain(field, land.radius_m, gain);
+        (floor.times(gain), massif.times(gain.fade(0.12, 0.5)))
     }
 
     /// The main valley near a place, and the form `up` with that valley cut.

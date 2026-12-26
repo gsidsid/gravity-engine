@@ -804,11 +804,11 @@ impl Planet {
         if sheet > 0. && shelf > 0. {
             let own = noise(&self.moisture, n * (d.radius_m / 9000.));
             let far = shelf / 0.3;
-            let top = 1150. * far / (far + 0.03).sqrt() * (1. + 0.02 * own);
+            // It ends at the sea in a cliff.
+            let top = 14. + 1150. * far / (far + 0.03).sqrt() * (1. + 0.02 * own);
             let gap = top - height;
-            // At its edge the ice ends on the shore.
-            let sheet = sheet * fade(shelf / 0.03);
-            buried = sheet * fade((gap + 5.) / 40.);
+            let sheet = sheet * fade(shelf / 0.008);
+            buried = sheet * fade((gap + 5.) / 20.);
             height += sheet * 0.5 * (gap + (gap * gap + 80.).sqrt());
             slope *= 1. - buried;
         }
