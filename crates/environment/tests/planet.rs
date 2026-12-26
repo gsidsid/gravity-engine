@@ -762,3 +762,49 @@ fn roads_are_built_into_the_land_and_leave_the_rest_of_it() {
         assert!(spec.build().is_err());
     }
 }
+
+#[test]
+fn low_hills_have_ribs_and_gullies_of_their_own_size() {
+    // Along the contour of a slope: how far the ground stands from the middle
+    // of its two neighbours, 90 m to each side.
+    let p = worn(
+        7,
+        Shape {
+            gully_m: 1200.,
+            ..ALPINE
+        },
+    );
+    let radius_m = p.definition().radius_m;
+    let mut memo = Memo::default();
+    let mut bends = vec![];
+    for i in 0..4_000 {
+        let t = f64::from(i);
+        let up = Vec3::new(9., (t * 0.37) % 5. - 2.5, (t * 0.73) % 3. - 1.5).normalize();
+        let east = up.cross(&Vec3::z()).normalize();
+        let north = up.cross(&east);
+        let mut at = |x: f64, y: f64| {
+            let place = (up * radius_m + east * x + north * y).normalize();
+            let s = p.view(place, 8., &mut memo).unwrap();
+            (s.height_m, s.uplift)
+        };
+        let (h, uplift) = at(0., 0.);
+        if !(0.08..0.2).contains(&uplift) {
+            continue;
+        }
+        let g = [
+            at(60., 0.).0 - at(-60., 0.).0,
+            at(0., 60.).0 - at(0., -60.).0,
+        ]
+        .map(|d| d / 120.);
+        let slope = g[0].hypot(g[1]);
+        if slope < 0.3 {
+            continue;
+        }
+        let [x, y] = [-g[1], g[0]].map(|v| 90. * v / slope);
+        bends.push((h - 0.5 * (at(x, y).0 + at(-x, -y).0)).abs());
+    }
+    assert!(bends.len() > 300, "{}", bends.len());
+    bends.sort_by(f64::total_cmp);
+    let middle = bends[bends.len() / 2];
+    assert!(middle > 9., "{middle}");
+}
