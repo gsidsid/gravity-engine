@@ -40,7 +40,7 @@ A new package or profile also needs a place in the coverage map and in `tools/va
 
 Many branches share GitHub's machines. Group your commits before you push. A newer run of a branch stops the older one.
 
-If your machine cannot run step 2, let GitHub do it, and name the branch that yours goes into. Leave out `-f` to compare with `main`:
+If your machine cannot run steps 2 and 3, let GitHub do both, and name the branch that yours goes into. Leave out `-f` to compare with `main`:
 
 ```sh
 gh workflow run short.yml --ref work/TASK -f base=work/graphics
