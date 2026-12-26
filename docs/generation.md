@@ -11,7 +11,8 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | Plants | `genome.ts`, `founders.ts`, `natives.ts`, `grow.ts`, `leaf.ts` | families as data, inherited by genus, species, valley and individual |
 | Bark and dead wood | `bark.ts`, `decay.ts` | skin that cracks as the stem outgrows it, and rot by years, warmth and wet |
 | Quick draws | `swift.ts` | the draws of `exact.ts` without arrays, equal to the last bit |
-| Plants in the engine | `pack.ts`, `gardener.worker.ts`, `grove.ts` | each near tree grown in a worker into a slot of one buffer |
+| Plants in the engine | `pack.ts`, `dress.ts`, `quads.ts`, `gardener.worker.ts`, `grove.ts`, `spray.ts`, `kinds.ts` | each near plant grown in a worker into a slot of one buffer, see below |
+| Who grows where | `settle.ts` | every kind is asked how well it does at a place, and the best takes it |
 | Distant trees | `far.ts`, `far.worker.ts`, `farview.ts`, `woods.ts` | the same trees from 38 m to the horizon, see below |
 | Stones | `rocks.ts`, `stone.ts`, `blocks.ts` | blocks between beds and cracks |
 | Solid rock | `crates/environment/src/planet/bedrock.rs` | distance to cliffs with roofs, cracks and debris. Not yet compiled into the crate |
@@ -19,6 +20,23 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | Likeness | `variety.ts` | nearest-neighbour likeness, so that "nothing repeats" is a test |
 
 `tools/genesis/draw.sh` without arguments lists the offline pictures and measurements. They run on one processor core and need no browser. `node --test apps/web/src/sandbox/genesis/*.test.mjs` runs the tests.
+
+## Near plants
+
+`natives.ts` is the one table of kinds. Its row is the species number in a plant record, so rows never move and new ones go at the end. A row needs a genome and how the body is built (`form`). Leaves, colours, stiffness and range follow from the genes.
+
+`dress.ts` turns a grown plant into quads within a fixed number of them. Stems are tubes with fewer sides the thinner they are. Every leaf is a card, or a few along a bent one, and `spray.ts` cuts its leaflets, lobes, ribs, spines or petals out of it in the shader from the key of that leaf. When there are more leaves than room, some are left out and the rest grow wider.
+
+| Slots | Quads each | Triangles when full |
+| --- | --- | --- |
+| 8 trees within 22 m | 6144 | 98,000 |
+| 100 trees to 47 m | 1200 | 240,000 |
+| 14 smaller plants within 12 m | 2400 | 67,000 |
+| 100 smaller plants to 47 m, or as far as they can be seen | 220 | 44,000 |
+
+That is 450,000 triangles and 25 MB at most, in four draws.
+
+`settle.ts` picks the kind for each place that `scatter.ts` plants. `thrives` in `genome.ts` weighs warmth, water, soil, slope and light. What saves water grows slowly and loses where water is plenty. Every kind has its own wide patches, so neighbours tend to be alike. There is no list per biome.
 
 ## Distant trees
 

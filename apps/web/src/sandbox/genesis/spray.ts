@@ -175,7 +175,7 @@ vec4 bristle(vec2 uv,uint key){
   float off=abs(s-i-.5-(h.y-.5)*.6)/n*3.14159*R,long_=.45+.55*h.x;
   float wide_=.022*(1.05-R/long_),seen=max(wide_,.5*foot);
   if(R>long_)return vec4(0.);
-  return vec4(.5+.2*h.z,1.,0.,clamp((seen-off)/max(1e-4,.5*foot)+.5,0.,1.)*min(1.,wide_/seen+.25));
+  return vec4(.5+.2*h.z,1.,0.,clamp((seen-off)/max(1e-4,.5*foot)+.5,0.,1.)*min(1.,wide_/seen+.06));
 }
 /** Skin of a stem that stays alive: ribs, cushions of spines, or nodes. */
 vec4 flesh(vec2 uv,vec3 n,uint key){
@@ -184,7 +184,7 @@ vec4 flesh(vec2 uv,vec3 n,uint key){
   vec3 round_=normalize(cross(abs(n.y)>.95?vec3(1.,0.,0.):vec3(0.,1.,0.),n));
   float footX=fwidth(uv.x*max(1.,ribs)),footY=fwidth(uv.y*max(1.,marks));
   if(ribs>.5){
-    float a=uv.x*ribs*6.28318,show_=1.-smoothstep(.3,.8,min(footX,1.-0.*footX));
+    float a=uv.x*ribs*6.28318,show_=1.-smoothstep(.3,.8,footX);
     organN=normalize(n-round_*sin(a)*.75*show_);
     tone*=mix(.8,.66+.42*(.5+.5*cos(a)),show_);
   }
@@ -209,6 +209,7 @@ vec4 strap(vec2 uv,uint key){
   float x=uv.x*2.-1.,fine_=1.-smoothstep(.015,.07,fwidth(uv.x));
   vec4 r=fate(key,3u);
   float fibre=sin(uv.x*(37.+20.*r.x)+6.*r.y)*.6+sin(uv.x*91.+9.*r.z)*.4;
+  organFlesh=organCut.w<-.5;
   leafLean=vec3(-x*.55,0.,.25*(r.w-.5));
   float dry=smoothstep(.93,.985,uv.y+.03*r.z*fibre);
   leafHue=mix(vec3(.9+.2*uv.y),vec3(.75,.42,.28),dry);
@@ -224,6 +225,7 @@ vec4 organAt(vec2 uv,float species,vec3 n){
   if(organKind<4.5){organN=n;return flesh(uv,n,key);}
   if(organKind<5.5)return bristle(uv,key);
   if(organKind<6.5)return blossom(uv,key);
+  organFlesh=true;
   return vec4(.42+.2*fate(uint(uv.x*37.)*97u+uint(uv.y*61.),5u).x,1.,0.,1.);
 }
 `
@@ -261,7 +263,7 @@ export function sprays({ vertexSource, fragmentSource }: Source): Source {
   shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;`],
       ['vec3 leaf=leafTint(species,seed)*lively(species,seed);', `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
   organKind=organShow(code);organCut=kindCut[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
-  organSpine=organKind>3.5&&habit.z<.5?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`],
+  organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`],
       ['vec3 wood=barkTint(species);', 'vec3 wood=genes?kindBark[kindAt(species)]*1.25:barkTint(species);'],
       ['mix(wood,leaf,trait.x)', 'mix(wood,leaf,leafy)'],
       ['scale=vec4(trait.x,species,trait.zw);', 'scale=vec4(leafy,species,trait.zw);'],

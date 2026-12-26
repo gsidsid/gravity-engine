@@ -444,7 +444,7 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
       ['if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){', `if(layer>-.5&&layer<1.5&&tree_){
     float full_=.665+.691*fract(72.347*seed),reach_=genes?habit.x:reachOf(kind);
-    crownKind=vec4(kindBroad(kind)?0.:1.,genes?habit.y:kind<2.5?1.:0.,reach_,genes?habit.z<.5?2.:1.:0.);
+    crownKind=vec4(kindBroad(kind)?0.:1.,genes?habit.y:kind<2.5?1.:0.,reach_,genes?habit.z<.05?2.:1.:0.);
     if(genes){
       // As in organTint, for leaves of middle age.
       hue=kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));

@@ -31,17 +31,18 @@ export const kindsGLSL =
     natives.map((s, i) => [spread[i], s.form !== 'boughs' ? -1 : s.leaf === organs.needles && s.genome.apical > 0.7 ? 1 : 0, s.give, s.tree ? 1 : 0]),
   ) +
   // How the leaves are cut: width of a leaflet per gap, how often divided,
-  // depth of the lobes, 1 where the stalk joins inside the blade.
+  // depth of the lobes, 1 where the stalk joins inside the blade
+  // and -1 for thick flesh that lets no light through.
   array(
     'vec4',
     'kindCut',
-    natives.map(({ genome: g }) => [Math.min(0.92, Math.max(0.3, g.slim * 0.72 * Math.max(3, g.leaflets) * 0.5)), g.again, g.fan > 0.5 && g.leaflets >= 2 ? 0.93 : Math.max(g.cut, g.split), g.shield > 0.12 ? 1 : 0]),
+    natives.map(({ genome: g }) => [g.leaflets < 2 ? 0.6 : Math.min(0.92, Math.max(0.3, g.slim * 0.72 * Math.max(3, g.leaflets) * 0.5)), g.again, g.fan > 0.5 && g.leaflets >= 2 ? 0.93 : Math.max(g.cut, g.split), g.shield > 0.12 ? 1 : g.thick > 0.3 ? -1 : 0]),
   ) +
   `int kindAt(float species){return clamp(int(species+.5),0,${natives.length - 1});}
 bool kindGrown(float species){return species>${grown - 0.5};}
 /** Mean colour of a mass of leaves, which shade each other and turn their
  * edges to the light. A stem that is green itself keeps the colour of its skin. */
-vec3 kindFoliage(int k){vec3 c=kindLeaf[k];return kindForm[k].z<.5?c*.9:mix(vec3(dot(c,vec3(.25,.6,.15))),c,.86)*(kindForm[k].w>.5?.8:.6);}
+vec3 kindFoliage(int k){vec3 c=kindLeaf[k];return kindForm[k].z<.05?c*.9:mix(vec3(dot(c,vec3(.25,.6,.15))),c,.86)*(kindForm[k].w>.5?.8:.6);}
 /** Drawn as a tree, with a crown of its own. */
 bool kindTree(float species,float height){return kindGrown(species)?kindForm[kindAt(species)].w>.5:species<3.5&&height>=4.5;}
 /** How far off a smaller plant is drawn from its own shape. */

@@ -83,8 +83,8 @@ export const natives = list.map((r, i) => ({
   leaf: organ(r) as number,
   /** Tall enough to be seen as a tree from afar. */
   tree: r.genome.height_m >= 4.5,
-  /** Snow, dust and wind: 0 stiff as stone, 1 as a tree. */
-  give: r.genome.swell > 0.5 ? 0 : 1,
+  /** How far it gives way to wind: 0 stiff as stone, 1 as a tree. */
+  give: r.genome.swell > 0.5 ? 0 : r.genome.thick > 0.3 ? 0.1 : 1,
 }))
 /** Radius of an average crown as a share of its height. */
 export const spread: readonly number[] = natives.map((s, i) => [0.165, 0.145, 0.185, 0.25][i] ?? crown(s.genome, s.form))

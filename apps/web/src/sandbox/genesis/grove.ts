@@ -26,7 +26,9 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
   part('own', 20, 4, VertexBuffer.UNSIGNED_SHORT, true)
   // Only quads of trees that are shown, nearest tree first, so what is behind
   // is hidden before its needles are worked out.
-  const indices = new Uint32Array(slots * room * 6)
+  const indices = new Uint32Array(slots * room * 6),
+    order = new Uint32Array(slots * room * 6)
+  for (let q = 0; q < slots * room; q++) order.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6)
   mesh.setIndices(indices, slots * room * 4, true)
   const table = new Float32Array(slots * 3 * 4)
   const roots = new RawTexture(table, slots, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
@@ -44,15 +46,10 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
     shown = key
     let n = 0
     for (const i of parts) {
-      let v = i * room * 4
-      for (let q = 0; q < held[i].quads; q++, v += 4) {
-        indices[n++] = v
-        indices[n++] = v + 1
-        indices[n++] = v + 2
-        indices[n++] = v
-        indices[n++] = v + 2
-        indices[n++] = v + 3
-      }
+      const from = i * room * 6,
+        count = held[i].quads * 6
+      indices.set(order.subarray(from, from + count), n)
+      n += count
     }
     mesh.setEnabled(n > 0)
     if (!n) return

@@ -38,6 +38,8 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     H,
     // Further off the last twigs are left out, or drawn as the spray of theirs.
     o.fine ? 9 : boughs ? 1 : Math.max(1, levels - 1),
+    // There is room for few of the leaves of a clump, so fewer are grown.
+    o.fine || boughs || g.stems <= 6 ? 1 : 0.4,
   )
   const out = sheet(o.quads, H, o.slot),
     { put } = out
@@ -171,6 +173,12 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
 
   // Leaves
   const divided = g.leaflets >= 2
+  // Many more narrow leaves than there is room for: one card then shows a tuft
+  // of them, drawn as the leaflets of a frond.
+  const blades = boughs || divided || juicy || s.leaf === organs.fan ? 0 : plant.leaves.reduce((n, l) => n + Number(l.kind === 'leaf'), 0)
+  const left = 0.7 * (o.quads - out.quads()),
+    tufted = blades > 3 * left,
+    tuft = Math.min(3, Math.max(1.2, Math.sqrt((blades * g.slim) / (0.45 * left))))
   for (const l of boughs ? [] : plant.leaves) {
     if (l.kind === 'petal' || l.kind === 'disc') continue
     if (l.kind === 'seed') {
@@ -184,7 +192,10 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     if (l.kind !== 'leaf') continue
     const large = l.length / H
     const bends = Math.abs(g.curl) > 0.25 && large > 0.12
-    if (s.leaf === organs.fan) parts.push({ cost: 1 + (g.stalk > 0.15 ? 1 : 0), key: l.key, draw: (w) => fan(l, w) })
+    if (tufted) {
+      // As many cards as fit, all alike, so none has to grow wider.
+      if (draw(l.key, 98) < left / blades) parts.push({ cost: 1, key: l.key, draw: () => bunch(l) })
+    } else if (s.leaf === organs.fan) parts.push({ cost: 1 + (g.stalk > 0.15 ? 1 : 0), key: l.key, draw: (w) => fan(l, w) })
     else {
       const rows = l.open !== undefined ? 2 : bends ? (fine ? (divided ? 5 : 4) : 2) : fine ? 2 : 1
       const folds = !divided && fine && g.fold > 0.2 && large > 0.2
@@ -192,6 +203,17 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     }
   }
   const code = (l: Leaf) => Math.floor(draw(l.key, 80) * 65535)
+  function bunch(l: Leaf) {
+    const long = l.length * tuft
+    const count = Math.min(24, Math.max(3, (0.3 * tuft) / g.slim))
+    ribbon(1, shows.frond + aged(l.age), code(l), count, 0.95, (t) => ({
+      p: add(l.at, l.along, long * t),
+      across: unit(cross(l.along, l.face)),
+      half: 0.475 * long,
+      n: l.face,
+      tone: depth(l.at) * (0.92 + 0.16 * draw(l.key, 81)),
+    }))
+  }
   /** A thin stalk between a stem and a leaf. */
   function stalk(l: Leaf, to: P) {
     const way = add(to, l.at, -1)
