@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        style: [billowing]
+        style: [low, high]
     env:
       GRAVITY_BROWSER: chromium
     steps:
@@ -79,7 +79,9 @@ jobs:
             npm ci --prefix ../../old/apps/web
             node scripts/tour.mjs artifacts/clouds/now --tree ../../old --port 5422 --only sky-a,sky-c,sky-d --query quality=high
           else
-            node scripts/tour.mjs "artifacts/clouds/$STYLE" --only sky-a,sky-c,sky-d --query "quality=high&clouds=$STYLE"
+            if [ "$STYLE" = low ]; then V=type-humilis,type-congestus,type-anvil,type-anvilb,type-stratus,type-strato
+            else V=type-mackerel,type-alto,type-cirrus,type-veil,type-wave,type-mixed; fi
+            node scripts/tour.mjs "artifacts/clouds/$STYLE" --only $V --query quality=high
           fi
       - if: always()
         uses: actions/upload-artifact@v7
