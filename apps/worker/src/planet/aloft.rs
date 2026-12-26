@@ -9,8 +9,9 @@ use std::cell::RefCell;
 use std::f64::consts::{PI, TAU};
 use std::rc::Rc;
 
-/// Bytes of one sample: colour and ice (4 x u8), then height in km above the
-/// sea, its slope along the rows and down the columns, and bare rock (4 x f16).
+/// Bytes of one sample: colour times the share of land, and ice (4 x u8), then height in km above the
+/// sea, its slope along the rows and down the columns, and the share of land
+/// around it (4 x f16).
 pub(super) const SAMPLE: usize = 12;
 
 /// Samples to a side of a tile.
@@ -70,14 +71,14 @@ impl View {
     }
     /// Direction of a sample, and its distance in radii to the next one along
     /// its row and its column.
-    fn sample(self, x: i64, y: i64) -> (Vec3, [f64; 2]) {
+    fn sample(self, x: f64, y: f64) -> (Vec3, [f64; 2]) {
         match self {
             Self::Whole { width } => {
                 let step = TAU / f64::from(width);
                 // One row past a pole lies on the other side of it.
                 let ((z, r), (s, c)) = (
-                    ((y as f64 + 0.5) * step - PI / 2.).sin_cos(),
-                    ((x as f64 + 0.5) * step - PI).sin_cos(),
+                    ((y + 0.5) * step - PI / 2.).sin_cos(),
+                    ((x + 0.5) * step - PI).sin_cos(),
                 );
                 (
                     Vec3::new(r * c, r * s, z),
@@ -91,7 +92,7 @@ impl View {
                 step,
                 from,
             } => {
-                let at = |k: usize, v: i64| ((from[k] + v) as f64 + 0.5) * step;
+                let at = |k: usize, v: f64| (from[k] as f64 + v + 0.5) * step;
                 let v = up + east * at(0, x) + south * at(1, y);
                 let long = v.norm();
                 // The plane leans away from the sphere further out.
@@ -164,25 +165,31 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     // Display values as in land/palette.ts, squared to light.
     let iron = iron.clamp(0., 1.).powf(0.6);
     let light = |v: Rgb| v.map(|x| (x * x).min(0.85));
-    let hue = mix([1.02, 1., 0.95], [1.27, 0.94, 0.68], iron);
+    let hue = mix([1.02, 1., 0.95], [1.34, 0.93, 0.63], iron);
     let rock = light(hue.map(|h| h * (0.09 + 0.75 * pale) * 0.78));
-    let dust = mix([1.07, 1., 0.84], [1.3, 0.92, 0.55], iron);
+    let dust = mix([1.07, 1., 0.84], [1.38, 0.9, 0.51], iron);
     let soil = light(dust.map(|h| h * (0.03 + 1.08 * pale) * 0.8));
+    // Stones that lie bare in a desert for ages get a dark coat, and hide most
+    // of the soil between them.
+    let arid = if key.globe { 1. - ease(m, 0.1, 0.4) } else { 0. };
+    let coat = mix([1.; 3], [0.75, 0.67, 0.61], arid);
+    let rock = times(rock, coat);
+    let stony = times(soil, mix([1.; 3], coat, 0.75));
     let sand = light(mix([0.7, 0.61, 0.46], [0.72, 0.56, 0.37], iron));
     // Leaves darken with the warmth and the water of a wood, and needles are
     // the darkest.
     let warm = ease(k, 284., 299.);
-    let wood = mix([0.028, 0.045, 0.024], [0.026, 0.056, 0.016], warm);
+    let wood = mix([0.034, 0.045, 0.022], [0.034, 0.058, 0.015], warm);
     let lush = ease(m, 0.35, 0.75);
-    let grass = mix([0.21, 0.175, 0.075], [0.065, 0.098, 0.03], lush);
+    let grass = mix([0.19, 0.17, 0.065], [0.052, 0.09, 0.025], lush);
     let grass = mix([0.14, 0.12, 0.06], grass, ease(k, 275., 284.));
     let reed = [0.045, 0.062, 0.026];
-    let shrub = mix(soil, [0.082, 0.082, 0.035], 0.55);
-    let dry = mix(soil, [0.22, 0.18, 0.085], 0.6);
+    let shrub = mix(soil, [0.07, 0.08, 0.03], 0.65);
+    let dry = mix(soil, [0.165, 0.15, 0.055], 0.7);
     let snow = [0.8, 0.84, 0.88];
     let ice = [0.52, 0.66, 0.76];
     let bare = mix(
-        soil,
+        mix(stony, soil, s.soil.pan),
         sand,
         if key.globe {
             s.soil.sand
@@ -245,7 +252,23 @@ struct Spot {
     height_m: f64,
     colour: Rgb,
     ice: f64,
-    rock: f64,
+}
+
+/// Places in a sample, in parts of its width. No two share a row or a column.
+const FEW: [[f64; 2]; 4] = [
+    [-0.125, -0.375],
+    [0.375, -0.125],
+    [-0.375, 0.125],
+    [0.125, 0.375],
+];
+/// Rows and columns of a sample that the shore runs through.
+const SHORE: i32 = 4;
+/// Neighbours whose colour differs by this much, as the root of light, have
+/// something between them that one look at their middles would miss.
+const STARK: f64 = 0.035;
+
+fn stark(a: &Spot, b: &Spot) -> bool {
+    (0..3).any(|i| (a.colour[i].sqrt() - b.colour[i].sqrt()).abs() > STARK)
 }
 
 /// Rows `from` to `end` of the chart of the whole planet.
@@ -312,7 +335,7 @@ pub(super) fn chart(
     let [wide, _] = view.size();
     let radius = planet.definition().radius_m;
     let mut memo = Memo::default();
-    let mut look = |x: i64, y: i64| -> Result<Spot, String> {
+    let mut look = |x: f64, y: f64| -> Result<Spot, String> {
         let (n, step) = view.sample(x, y);
         // Near a pole the samples of a row crowd together, those of a column
         // don't.
@@ -323,39 +346,76 @@ pub(super) fn chart(
             height_m: over,
             colour: colour(&s),
             ice: s.cover.snow.clamp(0., 1.),
-            rock: s.rock,
         };
         if wet {
             // The recipe keeps no height below its zero. The plain goes on.
             spot.height_m = over.min(planet.plain_m(n) - sea.unwrap_or(0.));
             spot.ice = 1. - ease(s.temperature_k, 268.5, 272.5);
-            // What shows through shallow water.
-            spot.colour = mix([0.3, 0.26, 0.18], [0.74, 0.8, 0.85], spot.ice);
-            spot.rock = 0.;
         }
         Ok(spot)
     };
     // One sample more on every side, for the slopes.
-    let mut line =
-        |y: i64| -> Result<Vec<Spot>, String> { (-1..=wide).map(|x| look(x, y)).collect() };
-    let mut before = line(from - 1)?;
-    let mut here = line(from)?;
+    let line = |y: i64, look: &mut dyn FnMut(f64, f64) -> Result<Spot, String>| {
+        (-1..=wide)
+            .map(|x| look(x as f64, y as f64))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let mut before = line(from - 1, &mut look)?;
+    let mut here = line(from, &mut look)?;
     let mut out = Vec::with_capacity(((end - from) * wide) as usize * SAMPLE);
     for y in from..end {
-        let next = line(y + 1)?;
+        let next = line(y + 1, &mut look)?;
         for x in 0..wide as usize {
             let i = x + 1;
             let s = &here[i];
-            let (_, step) = view.sample(x as i64, y);
+            let (_, step) = view.sample(x as f64, y as f64);
             let top = |s: &Spot| s.height_m.max(0.);
             let run = [step[0] * 2. * radius, step[1] * 2. * radius];
             let slope = [
                 (top(&here[i + 1]) - top(&here[i - 1])) / run[0],
                 (top(&next[i]) - top(&before[i])) / run[1],
             ];
-            out.extend(s.colour.map(srgb));
-            out.push((s.ice * 255.).round() as u8);
-            for v in [s.height_m * 0.001, slope[0], slope[1], s.rock] {
+            let around = [&here[i - 1], &here[i + 1], &before[i], &next[i]];
+            let dry = |s: &Spot| s.height_m >= 0.;
+            let mut land = f64::from(u8::from(dry(s)));
+            let (mut tint, mut ice) = (s.colour, s.ice);
+            let mut also = |places: &mut dyn Iterator<Item = [f64; 2]>| -> Result<(), String> {
+                // The mean of what lies in this sample.
+                let (mut sum, mut frozen, mut above, mut count) = ([0.; 3], 0., 0., 0.);
+                for [u, v] in places {
+                    let s = look(x as f64 + u, y as f64 + v)?;
+                    if s.height_m >= 0. {
+                        sum = std::array::from_fn(|i| sum[i] + s.colour[i]);
+                        above += 1.;
+                    }
+                    frozen += s.ice;
+                    count += 1.;
+                }
+                if above > 0. {
+                    tint = sum.map(|v| v / above);
+                }
+                ice = frozen / count;
+                land = above / count;
+                Ok(())
+            };
+            let corner = [&before[i - 1], &before[i + 1], &next[i - 1], &next[i + 1]];
+            if sea.is_some() && around.iter().chain(&corner).any(|o| dry(o) != dry(s)) {
+                let at = |k: i32| (f64::from(k) + 0.5) / f64::from(SHORE) - 0.5;
+                also(&mut (0..SHORE * SHORE).map(|k| [at(k % SHORE), at(k / SHORE)]))?;
+            } else if dry(s) && around.iter().any(|o| stark(o, s)) {
+                also(&mut FEW.into_iter())?;
+            }
+            // Water and wind move what is fine and what is wet from the ridges
+            // into the hollows.
+            let level = around.iter().map(|o| top(o)).sum::<f64>() / 4.;
+            let hollow = (level - top(s)) / (step[0].max(step[1]) * radius);
+            let hollow = (hollow / (hollow.abs() + 0.02)).clamp(-1., 1.);
+            // Bare ground is pale where dust settles. Leaves are darkest there.
+            let green = ease(tint[1] - tint[0], -0.02, 0.02);
+            let tone = 1. + hollow * (0.2 - 0.42 * green) * (1. - s.ice);
+            out.extend(tint.map(|v| (f64::from(srgb(v * tone)) * land).round() as u8));
+            out.push((ice * 255.).round() as u8);
+            for v in [s.height_m * 0.001, slope[0], slope[1], land] {
                 out.extend(half(v));
             }
         }
@@ -408,7 +468,7 @@ mod tests {
             let bytes = tile(GLOBE, [face, level], [x, y]).unwrap();
             assert_eq!(bytes.len(), (TILE * TILE) as usize * SAMPLE);
             for (i, j) in [(3, 4), (120, 9), (57, 127)] {
-                let (n, [step, _]) = view.sample(i, j);
+                let (n, [step, _]) = view.sample(i as f64, j as f64);
                 let there = p
                     .view(n, step * p.definition().radius_m, &mut Memo::default())
                     .unwrap();
@@ -442,7 +502,7 @@ mod tests {
             View::tile([2, 1], [3, -2]).unwrap(),
             View::tile([2, 1], [4, -2]).unwrap(),
         );
-        assert!((a.sample(128, 5).0 - b.sample(0, 5).0).norm() < 1e-12);
+        assert!((a.sample(128., 5.).0 - b.sample(0., 5.).0).norm() < 1e-12);
     }
 
     #[test]
@@ -450,7 +510,7 @@ mod tests {
         let bytes = sky(GLOBE, 32, [0, 16], 5e4).unwrap();
         assert_eq!(bytes.len(), 32 * 16 * 4);
         let p = planet(GLOBE).unwrap().1;
-        let (n, _) = View::Whole { width: 32 }.sample(20, 9);
+        let (n, _) = View::Whole { width: 32 }.sample(20., 9.);
         let [cloud, ..] = p.overcast(n, 50_000_000_000).unwrap();
         assert!((f64::from(bytes[(9 * 32 + 20) * 4]) / 255. - cloud).abs() < 0.003);
         // Some places are clear and others are not.
