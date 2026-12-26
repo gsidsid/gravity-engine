@@ -81,7 +81,8 @@ vec3 approach(vec3 d,float angle,float pixel){
   // Solar angular radius at 1 AU. The cone footprint only softens the edge.
   float edge=max(.00025,.55*pixel);
   float disc=1.-smoothstep(.00465-edge,.00465+edge,angle);
-  sky+=disc*source*54.*smoothstep(-.005,.02,sun.y)*(1.-.97*wet)*(1.-veil);
+  // Far clouds pale into the air, but the sun never shows in front of one.
+  sky+=disc*cloudGap*cloudGap*source*54.*smoothstep(-.005,.02,sun.y)*(1.-.97*wet)*(1.-veil);
   float gradient=1.-exp(-skyward*mix(3.1,7.55,smoothstep(1.,25.,range)));
   sky=mix(haze,sky,gradient);
   return sqrt(max(vec3(0.),bank.rgb+sky*bank.a));
