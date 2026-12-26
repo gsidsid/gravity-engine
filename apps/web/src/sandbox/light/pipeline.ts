@@ -34,6 +34,7 @@ import { light, type Lamp } from './lamps'
 import { deposits } from './matter'
 import { Drifts } from './drifts'
 import { Flakes, stillSky, type Airborne } from './flakes'
+import { cloudCoverOf } from '../sky/cloudscape'
 import { period, places } from './swarm'
 import { lifts, Wash } from './wash'
 import { canopyOf } from './canopy'
@@ -263,8 +264,8 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint', 'cloudBody', 'cloudStyle', 'cloudLens'],
+        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'cloudMap'],
       ),
       resolve: stage(
         'supersampling',
@@ -945,10 +946,18 @@ export class Pipeline {
     effect.setFloat3('sweepTint', blown[0], blown[1], blown[2])
     effect.setFloat4('dust', frame.dust.loss_per_km, 1 / dustDepth, frame.dust.run[0], frame.dust.run[1])
     effect.setFloat4('dustTone', ...frame.dust.tone, frame.dust.foot)
+    effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km, 1 / frame.dust.fog_m)
     effect.setArray4('whirls', frame.dust.whirls)
     effect.setArray4('whirlTurn', frame.dust.turns)
     effect.setFloat3('cleared', ...this.cleared())
     effect.setFloat('view', this.view)
+    const cover = cloudCoverOf(this.scene)
+    effect._bindTexture('cloudMap', cover?.map.getInternalTexture() ?? engine.emptyTexture)
+    if (cover) {
+      effect.setVector4('cloudBody', cover.body)
+      effect.setVector4('cloudStyle', cover.style)
+      effect.setVector3('cloudLens', cover.lens)
+    } else effect.setFloat4('cloudBody', 0, 1, 0, 0)
     this.aboard(effect)
     effect.setFloat4('skinK', ...frame.skin)
     light(effect, this.lamps, this.scene.activeCamera!.globalPosition)
