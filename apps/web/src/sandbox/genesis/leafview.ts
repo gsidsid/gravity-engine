@@ -107,7 +107,7 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
 
 /** Light through the crown, as its own leaves let it: a mean and a way. Leaves
  * that grew in the shade are darker and bluer than those at the rim. */
-export const lighted = 'if(leafForm.x>.5){bough=vec2(clamp(leafLight.x+dot(leafLight.yzw,sun),0.,1.),.14+.86*clamp(leafLight.x+.5*leafLight.z,0.,1.));tint*=mix(vec3(.6,.74,.8),vec3(1.16,1.08,.88),smoothstep(.06,.55,leafLight.x));}\n  '
+export const lighted = 'if(leafForm.x>.5){bough=vec2(clamp(leafLight.x+dot(leafLight.yzw,sun),0.,1.),.3+.7*clamp(leafLight.x+.5*leafLight.z,0.,1.));tint*=mix(vec3(.72,.84,.84),vec3(1.16,1.08,.88),smoothstep(.06,.55,leafLight.x));}\n  '
 
 /** For the leaves here and for the branches of `farview.ts`. */
 export const bunches = String.raw`
