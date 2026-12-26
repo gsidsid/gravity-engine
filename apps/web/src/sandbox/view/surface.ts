@@ -473,6 +473,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
   serves(t:Tick){
     const next=worldFor(t.setup)
     if(!next||next.theme!==world.theme||next.seed!==world.seed||next.port&&!world.port)return false
+    // Some flights begin over the same land without its port.
+    if(!next.place&&next.port!==world.port)return false
     if(sameChart(next.place,chart.place)||t.craft.altitude_m>needed)return true
     const [east,south]=offsetOn(chart.place,t.craft.state)
     return whole&&Math.hypot(east,south)<gone

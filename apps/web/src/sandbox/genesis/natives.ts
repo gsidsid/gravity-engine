@@ -63,6 +63,10 @@ const list: Row[] = [
   own('cholla'),
   own('lantern'),
   own('methanereed'),
+  own('buttercup'),
+  own('cranesbill'),
+  own('bellflower'),
+  own('poppy'),
 ]
 /** Rows from here on are grown and coloured from their genes alone. */
 export const grown = 8
