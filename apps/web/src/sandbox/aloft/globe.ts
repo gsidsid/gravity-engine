@@ -91,7 +91,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
 
  function hire(){
   // The land around the ship has workers of its own, and the flight one more.
-  const count=Math.max(1,Math.min(3,(navigator.hardwareConcurrency||4)-2))
+  // This high up those of the land rest, so a computer with many cores lends more.
+  const cores=navigator.hardwareConcurrency||4
+  const count=Math.max(1,Math.min(5,cores-(cores>6?3:2)))
   while(hands.length<count){
    const h={worker:new Worker(new URL('./aloft.worker.ts',import.meta.url),{type:'module'}),busy:0}
    h.worker.onmessage=({data}:MessageEvent<AloftResult>)=>{h.busy--;if(!closed){receive(data);hand()}}
@@ -195,8 +197,8 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  return {
   /** Call it in every frame. `east`, `up` and `south` are the axes of the picture in
    * those of the planet, and `below` is the place under the eye. */
-  update({flight,frame:[east,up,south],below,height,pixel,seconds,now}:{flight?:WorldKey,frame:readonly [Triple,Triple,Triple],
-    below:Triple,height:number,pixel:number,seconds:number,now:number}){
+  update({flight,frame:[east,up,south],below,height,pixel,look,cone,seconds,now}:{flight?:WorldKey,frame:readonly [Triple,Triple,Triple],
+    below:Triple,height:number,pixel:number,look?:Triple,cone?:number,seconds:number,now:number}){
    const next=whole(flight),key=JSON.stringify(next)
    // Close to the ground nothing of this shows, and its workers need the time.
    const idle=resting=height*RADIUS<under
@@ -204,7 +206,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     if(!hands.length)hire()
     if(key!==name)start(next,key)
    }
-   const eye={below,height,pixel}
+   const eye={below,height,pixel,look,cone}
    const nextFace=faceOf(below,face<0?undefined:face)
    if(nextFace!==face){face=nextFace;for(const l of held)l.fill(undefined);checked=-1;turn++;asked.clear()}
    const level=levelFor(eye,top)

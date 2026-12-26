@@ -412,12 +412,16 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         [z * c, z * s, -r],
       ] as [Triple, Triple, Triple]
       const [x, y, k] = center.asArray().map((v) => -v / (1 + radii))
+      const turned = (v: Triple) => [0, 1, 2].map((i) => v[0] * frame[0][i] + v[1] * frame[1][i] + v[2] * frame[2][i]) as Triple
+      const tall = Math.tan(camera.fov / 2)
       globe.update({
         flight: world,
         frame,
-        below: [0, 1, 2].map((i) => x * frame[0][i] + y * frame[1][i] + k * frame[2][i]) as Triple,
+        below: turned([x, y, k]),
         height: radii,
-        pixel: (2 * Math.tan(camera.fov / 2)) / scene.getEngine().getRenderHeight(),
+        pixel: (2 * tall) / scene.getEngine().getRenderHeight(),
+        look: turned(camera.getDirection(Vector3.Forward(scene.useRightHandedSystem)).asArray() as Triple),
+        cone: Math.atan(tall * Math.hypot(1, scene.getEngine().getAspectRatio(camera))),
         seconds: elapsed,
         now: performance.now() / 1000,
       })
