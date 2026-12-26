@@ -61,7 +61,7 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
     return;
   }
   trait=vec4(1.,.6,side*.5+.5,t);
-  if(larger>(what==2?1.08:1.25)+.45*fract(key*.4142136)){
+  if(larger>1.06+.22*fract(key*.4142136)){
     // One plate for several of them, which bunch() draws one by one. It leans
     // towards the eye, so it hides more than a leaf would and can be smaller.
     bool shoot=what==2;
@@ -70,11 +70,11 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
     if(dot(face,toEye)<0.)face=-face;
     vec3 flat_=normalize(mix(face,toEye,shoot?.85:.6)),along=normalize(way-flat_*dot(way,flat_)+vec3(1e-4,0.,0.)),across=cross(flat_,along);
     // Shoots in a bunch are all young ones, however long the twig is.
-    float one=(shoot?min(long_,kindNeedle[kind].x*6./height):long_)*max(1.,larger/3.2),wide_=max(.75,.41*larger*(shoot?sqrt(long_*one):long_)/one+.12);
+    float full=max(1.,larger/(shoot?4.:9.)),one=(shoot?min(1.4*long_,kindNeedle[kind].x*10./height):long_)*full,wide_=max(.75,mix(.41,.35,smoothstep(3.,8.,larger))*larger*(shoot?sqrt(long_*one):long_)/one+.12);
     vec2 uv=vec2(side,t*2.-1.)*wide_;
     position=foot+way*long_*.5+(across*uv.x+along*uv.y)*one*open;
     // Shoots keep their length to the thickness of their needles.
-    leafForm=vec4(3.,wide_,shoot?clamp(kindNeedle[kind].x*max(1.,larger/3.2)*1.05/(one*height),.06,.3):leafOwn.z>0.?-1.:kindBlade[kind].x*.95,shoot?1.:0.);
+    leafForm=vec4(3.,wide_,shoot?clamp(kindNeedle[kind].x*full*1.5/(one*height),.05,.3):leafOwn.z>0.?-1.:kindBlade[kind].x*.95,shoot?1.:0.);
     leafUv=uv;leafAcross=across;treeNormal=shoot?normalize(toEye+.6*face):face;
     return;
   }
