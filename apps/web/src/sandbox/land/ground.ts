@@ -3,6 +3,7 @@ import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
+import { gravelShader } from './gravel'
 
 /** Material of the ground tiles. Where rock, scree, snow and soil lie comes
  * from the vertices: slope, crest or hollow, climate and eight covers. The
@@ -42,6 +43,7 @@ export const fragmentSource =
   traceDuff +
   streets +
   palette +
+  gravelShader +
   `
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
@@ -169,6 +171,22 @@ void main(){
 #endif
   ground=mix(ground,gravel,sat(scree));
   ground=mix(ground,stone,rock);
+  // Gravel lies in drifts, thick where rock comes down and around its blocks.
+  float joint=0.,pebbles=0.;
+  if(range<420.&&rock<1.){
+    vec2 chips=strewnAt(p.xz);
+    joint=chips.y;
+    float drift=smoothstep(.3,.75,.5*mid.w+.3*broad.w+.35*(fine.w-.5)+.12);
+    float thick=(1.15*dry.w+.2*sat(1.-1.7*living))*(.25+1.1*drift)+.75*chips.x*(.6+.8*fine.z);
+    thick=sat(thick)*(1.-.75*sat(living-.6*chips.x))*(1.-rock)*(1.-smoothstep(230.,420.,range));
+    if(thick>.01){
+      Gravel g=gravelAt(p.xz+bend*2.,px,py,min(thick,.93));
+      vec3 chip=mix(rockLow,rockHigh,g.tone)*(.8+.3*mid.z);
+      pebbles=g.cover;
+      ground=mix(ground,mix(chip,soil,.22),pebbles);
+      grad.xz+=g.lean*1.1;
+    }
+  }
 
   // Snow keeps to what is nearly level or hollow. Wind sweeps the crests.
   float hold=smoothstep(.36,.16,grade+.1*jitter+.14*crest);
@@ -203,6 +221,7 @@ void main(){
 #endif
   n=normalize(n+(grad-dot(n,grad)*n)*strength);
   float hollow=1.-.32*sat(-crest*1.6)*(1.-.5*snow);
+  hollow*=1.-.5*joint;
   float cavity=mix(1.,.66+.68*mix(mid.z,.5*(crag.z+chip.z),wall),mix(.55,.95,rock)*(1.-.7*snow));
 
   vec2 g=p.xz/extent+.5;

@@ -15,6 +15,7 @@ import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { createBoulders } from './boulders'
+import { bedTexels, gravelBed, litterMetres, litterTexels, strew } from './gravel'
 import type { RubbleData, RubbleKey } from './rubble'
 import type { Rocks } from './rockface'
 import type { TileData, TileKey } from './tile'
@@ -182,10 +183,37 @@ export function createLand(
   // Ground without plants has no shade of theirs.
   const open = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false)
   const nowhere = new Vector4(0, 0, maskExtent, 0)
+  const gravel = RawTexture.CreateRGBATexture(
+    gravelBed(data.seed),
+    bedTexels,
+    bedTexels,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  gravel.name = 'Basin • gravel'
+  gravel.wrapU = gravel.wrapV = Texture.WRAP_ADDRESSMODE
+  gravel.anisotropicFilteringLevel = 4
+  const chips = new Uint8Array(litterTexels * litterTexels * 2)
+  const strewn = new RawTexture(
+    chips,
+    litterTexels,
+    litterTexels,
+    Constants.TEXTUREFORMAT_RG,
+    scene,
+    false,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE,
+  )
+  strewn.name = 'Basin • litter of loose rock'
+  strewn.wrapU = strewn.wrapV = Texture.CLAMP_ADDRESSMODE
+  /** Centre, width in metres, and one once stones are there. */
+  const strewnFrame = new Vector4(1e6, 0, litterMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
   const aperture = new Vector4()
   function geology(name: string, tiled = false) {
-    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus']
+    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus', 'strewnFrame']
     if (site) uniforms.push('apronBounds', 'apronCorner')
     const slopes = new ShaderMaterial(
       name,
@@ -206,6 +234,8 @@ export function createLand(
           'skin',
           'cover',
           'shadows',
+          'gravel',
+          'strewn',
           ...(duff ? ['litter', 'loam'] : []),
           ...(guide ? ['guideways'] : []),
         ],
@@ -222,6 +252,10 @@ export function createLand(
     slopes.backFaceCulling = false
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setFloat('extent', coverExtent)
     slopes.setTexture('shadows', open).setVector4('focus', nowhere)
+    slopes
+      .setTexture('gravel', gravel)
+      .setTexture('strewn', strewn)
+      .setVector4('strewnFrame', strewnFrame)
     return slopes
   }
   const slopes = geology('Mountain ecology', !!ask)
@@ -322,6 +356,22 @@ export function createLand(
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
     }
   }
+  let litterOf = -1
+  /** Redraw the litter when the camera has moved on or other stones show. */
+  function litter(eye: Vector3) {
+    if (!boulders || boulders.stats.waiting) return
+    const moved = Math.max(Math.abs(eye.x - strewnFrame.x), Math.abs(eye.z - strewnFrame.y))
+    if (moved < 12 && litterOf === boulders.change) return
+    litterOf = boulders.change
+    strewnFrame.set(8 * Math.round(eye.x / 8), 8 * Math.round(eye.z / 8), litterMetres, 1)
+    strew(
+      chips,
+      boulders.around(strewnFrame.x, strewnFrame.y, litterMetres / 2),
+      strewnFrame.x,
+      strewnFrame.y,
+    )
+    strewn.update(chips)
+  }
   const last = new Vector3()
   function update(time: number, weather: PlanetWeather, sun: Vector3, viewDistanceMetres = 20000) {
     if (Vector3.DistanceSquared(last, sun) > 0.00004) {
@@ -358,6 +408,7 @@ export function createLand(
     follow(eye: Vector3, pixel = 0.001) {
       tiles?.update(eye)
       boulders?.update(eye, pixel)
+      litter(eye)
     },
     receive: (key: TileKey, tile: TileData) => tiles?.receive(key, tile),
     receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
@@ -382,6 +433,8 @@ export function createLand(
       duff?.litter.dispose()
       duff?.loam.dispose()
       skinMap.dispose()
+      gravel.dispose()
+      strewn.dispose()
       growth?.dispose()
       open.dispose()
     },
