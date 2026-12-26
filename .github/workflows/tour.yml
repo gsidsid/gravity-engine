@@ -1,4 +1,4 @@
-# How fast places appear, in main and in work/keep-land, on a real graphics card.
+# How fast places appear, in main and in work/fewer-shaders, on a real graphics card.
 name: Tour
 on:
   push:
