@@ -1,6 +1,7 @@
+import { cloudGround } from '../sky/shade.ts'
 import { localLight } from './crownLight.ts'
 // Solar occlusion is computed on the physical heightfield. Cloud shadows
-// share the sky density volume, advection and altitude of the lower deck.
+// follow the drawn clouds. The light stage draws them for every pixel instead.
 // Advect the slow gust front through every scale of vegetation. Separate
 // local flutter remains on the smaller leaves and stems.
 export const front = `
@@ -19,8 +20,7 @@ ${front}
 uniform sampler2D exposure;
 uniform float viewDistance;
 #ifdef CLOUDS
-uniform highp sampler3D bank;
-#endif
+${cloudGround}#endif
 varying vec3 veil;
 varying vec3 illumination;
 varying float transmission;
@@ -36,22 +36,10 @@ void illuminate(vec3 local,vec2 grid){
   float forward=pow(sunward,7.);
   float vapor=0.;
 #ifdef CLOUDS
-  float bottom=.85*(1.-cloud)-.48*wet;
-#ifdef MARSH
-  bottom+=1.46;
-#elif defined(BADLANDS)
-  bottom+=1.93;
-#else
-  bottom+=3.24;
-#endif
-  float drift=(bottom+.57-local.y*.001)/max(.08,sun.y);
-  vec3 observer=local*.001+drift*sun-vec3(prevailing.x,0.,prevailing.y)*.001;
-  vec3 deck=observer*vec3(.026,.062,.027)+vec3(.06,.413,.87);
-  vapor=textureLod(bank,deck,.0).r;
-  vapor=smoothstep(.29,.85,vapor+.36*cloud);
+  vapor=1.-cloudShade(vec3(local.x-prevailing.x,local.y,local.z-prevailing.y)*.001,sun);
 #endif
   vec3 shade=texture2D(exposure,grid).rgb;
-  float beam=shade.r*(1.-.55*cloud*cloud-.42*wet)*(1.-vapor*smoothstep(.0,.33,cloud)*.72);
+  float beam=shade.r*(1.-.55*cloud*cloud-.42*wet)*(1.-vapor);
   illumination=vec3(beam,shade.g,shade.b);
 #ifdef WOODLAND
   // A passing cloud removes the direct beam first. Diffuse sky remains,
