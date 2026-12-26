@@ -102,7 +102,8 @@ function updateStream(mesh: Mesh, kind: string, data: Float32Array) {
   const gpu = mesh.getVertexBuffer(matrix ? 'world0' : kind)?.getBuffer()
   if (!gpu) return mesh.thinInstanceBufferUpdated(kind)
   let saved = submitted.get(gpu)
-  if (!saved || saved.source.buffer !== data.buffer) {
+  if (!saved || saved.source.buffer !== data.buffer ||
+      saved.source.byteOffset !== data.byteOffset || saved.source.length !== data.length) {
     const source = new Uint32Array(data.buffer, data.byteOffset, data.length)
     saved = { source, last: new Uint32Array(data.length), valid: 0 }
     submitted.set(gpu, saved)
