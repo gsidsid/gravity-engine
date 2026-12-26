@@ -723,6 +723,8 @@ impl Land<'_> {
         let deep = 0.24 * worn * up.v.min(0.25) * 4.;
         let keen = 0.9 * (1. - self.shape.wear);
         let round = 0.004 + 0.05 * self.shape.wear;
+        // Low hills show their gullies less from afar, so these are cut deeper.
+        let keener = 0.31 - 0.07 * ramp(up.v, 0.3, 0.7);
         let mut share = 1.;
         for octave in 0..octaves {
             let wave = self.wave(octave);
@@ -734,7 +736,7 @@ impl Land<'_> {
             // alone, so level ground keeps its height.
             let more = if ridged {
                 let tall = ((up.v - 0.1) * self.relief_m / (0.65 * wave)).clamp(0., 1.);
-                (0.24 * worn * tall * (2. - tall) - deep).max(0.) * wide * wave * share
+                (keener * worn * tall * (2. - tall) - deep).max(0.) * wide * wave * share
             } else {
                 0.
             };
