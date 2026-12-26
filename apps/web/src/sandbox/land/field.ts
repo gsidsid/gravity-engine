@@ -1,3 +1,5 @@
+import { groves } from './groves.ts'
+import type { Place } from '../simulation/worlds.ts'
 import { routes } from '../districts/routes.ts'
 import type { District, Road } from '../simulation/sites'
 
@@ -20,6 +22,8 @@ export type LandData = {
   biomes?: Float32Array
   /** Mean level of open water, where some of it lies in this survey. */
   sea?: number
+  /** Station of the chart that all of this is measured on. */
+  place?: Place
   /** Middle of the survey, east and south. The site itself where it is left out. */
   at?: readonly [number, number]
   /** Heights every `step` metres in a square around that middle, in rows. */
@@ -189,21 +193,15 @@ export function clearance(data: LandData, x: number, z: number, low = false) {
  * height and the survey, and keep off every graded site. The ground tiles and
  * the single trees both ask here, so far woods stand where near trees do. */
 export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandData>) {
-  const noise = lattice(data.seed)
+  const { band, rim } = groves(data.seed, data.place)
   const site = data as LandData
   return (x: number, z: number, h: number, up: number, wet: number, rock: number, woods: number) => {
     const suitable = smooth((up - 0.7) / 0.18) * (1 - smooth((h - 1090) / 580))
     if (!suitable || !woods) return 0
-    const warp = 184 * noise(x / 289, z / 390)
-    const band =
-      0.43 * noise((x + warp) / 682, (z - x * 0.33) / 273) +
-      0.287 * noise((x + 0.55 * warp) / 191, z / 132) +
-      0.144 * noise(x / 63, z / 92) +
-      0.139 * noise(z / 27, x / 46)
     const water = data.sea === undefined ? 1 : smooth((h - data.sea + 0.29) / 1.86)
-    const share = suitable * water * woods * smooth((band + 0.159 * wet - 0.112 * rock - 0.57 + 0.205 * woods) / 0.204)
+    const share = suitable * water * woods * smooth((band(x, z) + 0.159 * wet - 0.112 * rock - 0.57 + 0.205 * woods) / 0.204)
     if (!share) return 0
-    return share * smooth(clearance(site, x, z) / (54 + 135 * noise(x / 184, z / 143)))
+    return share * smooth(clearance(site, x, z) / rim(x, z))
   }
 }
 

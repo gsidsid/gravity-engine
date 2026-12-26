@@ -34,6 +34,7 @@ import {guide} from '../simulation/guidance'
 import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
+import {offsetOn,sameChart} from '../simulation/stations'
 import {createSurface,morning,surfaceLens} from './surface'
 import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
@@ -315,8 +316,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // map remains the fallback while a world or contact tile loads.
   const rot=spin*t
   const legacy=site?horizon.project(sub([RADIUS*Math.cos(rot),RADIUS*Math.sin(rot),0],craft.state.position_m)):undefined
-  const [chartE,chartS]=legacy?[-legacy[0],-legacy[2]]:air?.environment?.offset_m??[NaN,NaN]
+  // The drawn ground can be on another chart than the flight for a while.
   const survey=legacy?landingRange():surface?.sounding
+  const seat=surface?.sounding&&!sameChart(surface.sounding.place,sample.setup.place)?offsetOn(surface.sounding.place,craft.state):air?.environment?.offset_m
+  const [chartE,chartS]=legacy?[-legacy[0],-legacy[2]]:seat??[NaN,NaN]
   const drawn=surface?.displayedHeight
   const landBehind=survey&&Number.isFinite(chartE+chartS)&&!stationView&&!lane?.inside
       ?(x:number,z:number)=>{
@@ -333,7 +336,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const right=V.Cross(nose,V.Up()).normalize()
     lens.view={nose,roof:V.Cross(right,nose),eye};lens.fov=fixed.fov??.8
   }
-  const following=roadside.apply(lens,exterior,surface?.fleet,air?.environment?.offset_m,
+  const following=roadside.apply(lens,exterior,surface?.fleet,seat,
      altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
   const seated=flight&&lens.seat>0,low=flight&&lens.height<7500&&lens.range<11500
   const factor=inFlight?lens.factor:1
@@ -398,7 +401,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
 
   const intensity=air?clamp(Math.sqrt(Math.max(0,air.heat_w)/14000000)):0
   if(effects){
-    const env=air?.environment,column=airColumn(altitude),[east,south]=env?.offset_m??[0,0]
+    const env=air?.environment,column=airColumn(altitude),[east,south]=seat??[0,0]
     const map=site?landingRange():sounding,theme=site?'range':world?.theme??'range'
     const [x,,z]=site?horizon.project(sub([RADIUS*Math.cos(spin*t),RADIUS*Math.sin(spin*t),0],craft.state.position_m)):[-east,0,-south]
     const deep=lumen!.frame.weather.snowDepth,wet=lumen!.frame.weather.wet
@@ -412,7 +415,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       lift:gas?.lift?{thrust_n:gas.lift*liftN,speed_m_s:engines(sample.setup).liftExhaust,vanes:gas.vanes}:undefined,
       failed:flight&&!!air?.failed,near:low&&!stationView&&!!map&&clearance<400,
       heightAt:(e,s)=>{const h=map?soundingAt(map,e,s):NaN;return map?.sea===undefined?h:h>map.sea?h:map.sea},
-      groundAt:(e,s)=>lay(theme,{deck:site?Math.hypot(e,s)<44:!!world?.port&&paved(e,s),deep,wet,
+      groundAt:(e,s)=>lay(theme,{deck:site?Math.hypot(e,s)<44:!!map?.port&&paved(e,s),deep,wet,
         sea:map?.sea!==undefined&&!(soundingAt(map,e,s)>map.sea+.05)}),
     })
   }
