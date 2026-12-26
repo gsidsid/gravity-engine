@@ -243,7 +243,7 @@ float housed(ivec2 t,vec2 at){
     under+=smoothstep(.8,2.4,H(t+ivec2(round(r*vec2(cos(a),sin(a))))));
   }
   // What blows in ends in tongues and not in a line.
-  return smoothstep(.45,.8,under/32.+.5*(smoothed(at*.19+3.)-.5)+.3*(smoothed(at*.83)-.5));
+  return smoothstep(.56,.86,under/32.+.5*(smoothed(at*.19+3.)-.5)+.3*(smoothed(at*.83)-.5));
 }
 void main(){
   mask=textureSize(heights,0)-1;
@@ -307,11 +307,13 @@ void main(){
   float ground=0.;
   if(!object){
     float level=1.-smoothstep(1.,2.2,h);
-    s=worked(s,at,level,crust);
+    // The rule is the same on both sides of an eave, or its line would show.
+    float shelter=housed(t,at);
+    s=worked(s,at,level,crust)*mix(1.,1.-shelter,level);
     ground=s;
     if(h>1.2){
       // Little blows in under a low roof.
-      float under=(1.-housed(t,at))*mix(.35,1.,smoothstep(3.,9.,h));
+      float under=(1.-shelter)*mix(.35,1.,smoothstep(3.,9.,h));
       ground=under>0.?worked(deposit[2].w>0.?drifted(t,at,0.,plain):plain,at,1.,crust)*under:0.;
     }
   }

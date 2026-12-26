@@ -333,6 +333,9 @@ void main(){
   // faces shed it. So the snow line reaches far down a gully and ends high up
   // on a rib.
   float supply=dry.z;
+  // Bare stone takes its share of a steep place. What counts for the snow is how
+  // much of the rest is white.
+  supply=max(supply,smoothstep(.01,.08,dry.z)*dry.z/max(.04,1.-dry.w));
   float snow=0.,lip=0.;
   if(supply>.02){
     float gully=sat(-crest*1.5),rib=sat(crest*1.5),lean=smoothstep(.02,.2,grade);
@@ -348,7 +351,7 @@ void main(){
     vec2 faces=n.xz/max(.05,length(n.xz));
     float lee=dot(faces,lay)*lean,cold=-faces.y*lean;
     // A ledge is where the grain of a wall tilts to the sky.
-    float ledge=sat(grad.y*1.4)*wall+(chip.z-.5)*.22*wall+(beds-.5)*.8*wall;
+    float ledge=sat(grad.y*.6)*wall+(chip.z-.5)*.22*wall+(beds-.5)*.8*wall;
     float kept=gully*.9+(.5-chute)*1.7+.22*lee+.17*cold-.75*rib+.35*ledge;
     float broken=.22*(mid.z-.5)+.05*(fine.z-.5)*near+.12*(broad.w-.5);
     float limit=.31+.2*sat(kept)-.17*sat(-kept)+.05*lee;
@@ -363,8 +366,8 @@ void main(){
   // Melt water freezes where it seeps from a cold wall, in long sheets.
   float seep=smoothstep(276.,268.,biome.z)*(1.-snow)*smoothstep(.02,.4,dry.z);
   if(seep>.01){
-    float ice=seep*smoothstep(.12,.42,sat(-crest)*.8+1.5*(broad.w-.5)+.7*(mid.z-.5));
-    ground=mix(ground,mix(vec3(.2,.39,.48),vec3(.62,.79,.85),tone),ice*.55);
+    float ice=seep*smoothstep(.2,.55,sat(-crest)*.8+1.3*(broad.w-.5)+.8*(mid.z-.5));
+    ground=mix(ground,mix(vec3(.27,.36,.41),vec3(.62,.72,.76),tone),ice*.5);
   }
   ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow*(1.-.35*lip));
   float strength=mix(mix(.5,.95,rock),.2,snow);
