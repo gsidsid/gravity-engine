@@ -24,8 +24,9 @@ use serde::{Deserialize, Serialize};
 
 const COLD: f64 = 295.;
 const SIGMA: f64 = 5.670_374_419e-8;
-// Keep in sync with descent.rs. The engine's rated force is 200 kN.
-const EXHAUST: f64 = 460. * 9.80665;
+use crate::descent::{LIFT_EXHAUST, VENTRAL_N};
+
+use crate::sandbox::{Drive, EXHAUST};
 const LATENT: f64 = 12_000_000.;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -54,6 +55,8 @@ struct Hardware {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
+    #[serde(default)]
+    drive: Drive,
     prior: Option<Hardware>,
     step_s: f64,
     nose: [f64; 3],
@@ -63,6 +66,10 @@ struct Input {
     // Remaining at END of interval, plus actual losses during this interval.
     fuel_kg: f64,
     burned_kg: f64,
+    // Subset of the measured tank loss attributable to the lift jets.
+    // A legacy request represents a main-only burn.
+    #[serde(default)]
+    lift_burned_kg: f64,
     coating_kg: f64,
     ablated_kg: f64,
     // Supply speed relative to terrain only on the leading edge of a crash.
@@ -247,7 +254,10 @@ impl Input {
             || !(0. ..=1e8).contains(&self.fuel_kg)
             || !(0. ..=500.).contains(&self.coating_kg)
             || !(0. ..=500.000_001 - self.coating_kg).contains(&self.ablated_kg)
-            || !(0. ..=self.step_s * 200_000. / EXHAUST + 1e-6).contains(&self.burned_kg)
+            || !(0. ..=self.burned_kg).contains(&self.lift_burned_kg)
+            || self.lift_burned_kg > self.step_s * VENTRAL_N / self.drive.lift_exhaust() + 1e-6
+            || self.burned_kg - self.lift_burned_kg
+                > self.step_s * 200_000. / self.drive.exhaust() + 1e-6
             || !(0. ..=1e6).contains(&self.impact_m_s)
             || (self.step_s == 0.
                 && (self.burned_kg > 0. || self.ablated_kg > 0. || self.impact_m_s > 0.))
@@ -278,9 +288,12 @@ impl Input {
         // Clamp at zero rather than turning ablation into active cooling.
         let net_w = (self.heat_w - self.ablated_kg * LATENT / self.step_s).max(0.);
         let mut power = face.shares().map(|fraction| fraction * net_w);
-        // Illustrative residual after regenerative cooling, 0.23% of jet
-        // kinetic power. Measured fuel use naturally cuts off at exhaustion.
-        power[3] += 0.0023 * 0.5 * EXHAUST.powi(2) * self.burned_kg / self.step_s;
+        // Residual waste heat per kg of feed after regenerative cooling.
+        // Both installations deposit the same J/kg (calibrated to 0.23%
+        // of the reference jet energy). Kestrel expels less mass per N·s.
+        let twice_reference_energy = EXHAUST.powi(2) * (self.burned_kg - self.lift_burned_kg)
+            + LIFT_EXHAUST.powi(2) * self.lift_burned_kg;
+        power[3] += 0.0023 * 0.5 * twice_reference_energy / self.step_s;
         let loaded = net_w > 0. || self.burned_kg > 0. || self.dynamic_pressure_pa > 0.;
         let transient = state.parts().iter().any(|p| p.temp_k != COLD);
         if loaded || transient {
@@ -367,6 +380,7 @@ mod tests {
 
     fn request(dt: f64) -> Input {
         Input {
+            drive: Drive::Standard,
             prior: None,
             step_s: dt,
             nose: [1., 0., 0.],
@@ -375,6 +389,7 @@ mod tests {
             dynamic_pressure_pa: 0.,
             fuel_kg: 2500.,
             burned_kg: 0.,
+            lift_burned_kg: 0.,
             coating_kg: 0.,
             ablated_kg: 0.,
             impact_m_s: 0.,
@@ -585,6 +600,30 @@ mod tests {
             close(a.temp_k, b.temp_k, 0.01);
             close(a.integrity, b.integrity, 1e-11);
         }
+    }
+
+    #[test]
+    fn simultaneous_jets_have_independent_flow_limits_and_measured_heat() {
+        let mut q = request(0.25);
+        let ventral = q.step_s * VENTRAL_N / LIFT_EXHAUST;
+        let main = q.step_s * 200_000. / EXHAUST;
+        q.lift_burned_kg = ventral;
+        q.burned_kg = main + ventral;
+        let combined = q.advance().unwrap();
+        q.burned_kg += 0.01;
+        assert!(q.advance().is_err());
+        q.burned_kg = ventral + 0.01;
+        q.lift_burned_kg = q.burned_kg;
+        assert!(q.advance().is_err());
+        q.burned_kg = main;
+        assert!(q.advance().is_err());
+        q.lift_burned_kg = main;
+        let lifting = q.advance().unwrap();
+        q.lift_burned_kg = 0.;
+        let accelerating = q.advance().unwrap();
+        assert!(lifting.drive.temp_k > COLD);
+        assert!(lifting.drive.temp_k < accelerating.drive.temp_k);
+        assert!(combined.drive.temp_k > accelerating.drive.temp_k);
     }
 
     #[test]

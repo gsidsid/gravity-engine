@@ -3,14 +3,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-core_checks() {
-  python3 tools/repository.py
-  python3 -m tools.profile_audit
+tool_tests() {
   python3 -m unittest tools.test_repository tools.test_tasks tools.test_desk \
     tools.test_target_paths tools.profile_audit.test_profiles tools.validation.test_suite \
     tools.debrief.test_debrief tools.validation_index.test_index \
     tools.supply_chain.test_supply_chain tools.notices.test_notices \
     tools.scaffold.test_scaffold
+}
+
+core_checks() {
+  python3 tools/repository.py
+  python3 -m tools.profile_audit
+  tool_tests
   python3 tools/coverage/test_coverage.py
   PYTHONPATH=tools/iteration python3 -m unittest wasm.test_matrix
   node --test tests/*.test.mjs examples/orbital/{reference/flight,acceptance/contract}.test.mjs
@@ -52,6 +56,8 @@ sandbox_checks() {
 online_checks() {
   python3 tools/validation/suite.py --tier database --run --fresh
   python3 tools/validation/suite.py --tier long --run --fresh
+  # Some web tests fly the worker itself.
+  GRAVITY_WASM_PROFILE=release tools/wasm.sh
   python3 tools/validation/suite.py --tier client --run --fresh
   # Compile both profiles outside the world drill's process timeout.
   for feature in physical workshop; do
@@ -61,15 +67,19 @@ online_checks() {
 }
 
 # A short check of what differs from another branch. It does not test packages
-# that depend on the changed ones, databases, or anything in a browser.
+# that depend on the changed ones, examples, databases, or anything in a browser.
 changed_checks() {
   local files packages="" name
-  files="$(git diff --name-only --diff-filter=d "$(git merge-base "$1" HEAD)")"
+  files="$(git diff --name-only "$(git merge-base "$1" HEAD)")"
   python3 tools/repository.py
   for name in $(grep -E '^(crates|apps)/[^/]+/' <<<"$files" | cut -d/ -f1,2 | sort -u); do
     if [[ -f "$name/Cargo.toml" ]]; then packages="$packages -p gravity-${name#*/}"; fi
   done
+  if grep -q '^tools/' <<<"$files"; then tool_tests; fi
   cargo fmt --all -- --check
+  if grep -qE '^Cargo\.(toml|lock)$' <<<"$files"; then
+    cargo check --locked --workspace --all-features --all-targets
+  fi
   if [[ -n "$packages" ]]; then
     # shellcheck disable=SC2086
     cargo clippy --locked --all-features --all-targets $packages -- -D warnings

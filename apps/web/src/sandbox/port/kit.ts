@@ -1,3 +1,7 @@
+import { substanceOf } from '../light/port'
+import { pipelineOf } from '../light/pipeline'
+import {transfer,type Relief} from './relief'
+import {surveyFace,type Elevation} from './fenestration'
 import type { Flux, Site } from './irradiance'
 import '@babylonjs/core/Meshes/thinInstanceMesh'
 import { PortFinish } from './finish'
@@ -5,6 +9,8 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { Painter } from '../light/web'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import {
   type V,
@@ -124,18 +130,20 @@ function* sheets(scene: Scene, site?: Site) {
     rect(0, 242, 256, 11, '#1e2426')
   }
   paint(tile.metal, () => {
-    ribs(12)
-    for (let j = 0; j < 5; j++) rect(0, j * 64, 256, 2, '#797c7a')
+    rect(0,0,256,256,'#cccac2')
+    for(const y of [11,238])rect(0,y,256,2,'#b3b2a9')
   })
   paint(tile.door, () => {
-    ribs(8)
-    rect(0, 41, 256, 11, '#333537')
-    for (let j = 0; j < 5; j++) {
-      rect(50 * j + 6, 72, 42, 14, '#272b2e')
-      rect(50 * j + 8, 73, 37, 7, '#59696f')
+    rect(0,0,256,256,'#a7a8a4')
+    rect(0,222,256,34,'#878884')
+    rect(0,0,256,34,'#999992')
+    for(let j=0;j<7;j++){
+      const x=21+j*31
+      rect(x,59,27,5,'#4b5251')
+      rect(x+1,60,25,3,'#2f393b')
+      rect(x,64,27,.53,'#dfddd3')
     }
-    rect(0, 222, 256, 35, '#a8a7a2')
-    for (let j = 0; j < 5; j++) rect(50 * j + 2, 0, 3, 256, '#424448')
+    rect(0,246,256,8,'#5d6060')
   })
   paint(tile.glazing, glazing)
   paint(tile.rib, () => {
@@ -143,12 +151,12 @@ function* sheets(scene: Scene, site?: Site) {
     for (const y of [16, 213]) rect(0, y, 256, 7, '#5e6466')
   })
   paint(tile.roof, () => {
-    for (let i = 0; i < 16; i++) {
-      rect(i * 16, 0, 16, 256, i % 7 ? '#c3c2b9' : '#a9aaa3')
-      rect(i * 16, 0, 2.2, 256, '#777b7c')
-      rect(i * 16 + 3, 0, 1, 256, '#fcfaf0')
+    rect(0,0,256,256,'#bbbcb5')
+    for (const x of [9,239]) {
+      rect(x,0,7,256,'#8d8d89')
+      rect(x+1,0,3,256,'#b2b0a6')
+      rect(x+6,0,1,256,'#d1cfc5')
     }
-    for (let j = 1; j < 8; j++) rect(0, 32 * j, 256, 0.8, '#464e4e')
   })
   paint(tile.number, () => {
     rect(0, 0, 256, 256, '#484e50')
@@ -236,16 +244,12 @@ function* sheets(scene: Scene, site?: Site) {
         for (const b of [y + 6, y + h - 9]) rect(a, b, 2.37, 1.83, '#292827')
   }
   paint(tile.cladding, () => {
-    rect(0, 0, 256, 256, '#242929')
-    for (let j = 0; j < 8; j++)
-      for (let i = 0; i < 4; i++) {
-        const x = 64 * i,
-          y = j * 32
-        const body = rng() > 0.2 ? '#c2bfb2' : '#949592'
-        plate(x, y, 64, 32, body, '#e4e0ce')
-        if ((3 * i + j) % 5 === 1) rect(x + 22, y + 6, 23, 3.4, '#383c3b')
-        if ((3 * i + j) % 7 === 3) rect(x + 15, y + 6, 35, 4.3, '#a76939')
-      }
+    rect(0,0,256,256,'#c6c3b9')
+    rect(0,202,256,54,'#bab9b0')
+    rect(0,205,256,1,'#aaa99f')
+    rect(0,206,256,1,'#d1cfc4')
+    rect(18,174,9,9,'#867564')
+    for (let k=0;k<4;k++)rect(31,174+k*2.24,k===1?11:17,.93,'#85857e')
   })
   paint(tile.armour, () => {
     rect(0, 0, 256, 256, '#262c2d')
@@ -330,25 +334,14 @@ function* sheets(scene: Scene, site?: Site) {
       }
   })
   paint(tile.deck, () => {
-    rect(0, 0, 256, 256, '#333b3c')
-    for (let j = 0; j < 8; j++)
-      for (let i = 0; i < 8; i++) {
-        const x = i * 32,
-          y = j * 32
-        rect(x + 0.5, y + 0.5, 31, 31, rng() > 0.61 ? '#858680' : '#90918c')
-        rect(x + 1, y + 1, 29, 0.93, '#c4c1b2')
-        if (j === 1 || j === 6) rect(x, y + 18, 22, 1.5, '#c3b897')
-        if (i === 0 || i === 7) rect(x + 20, y, 2.2, 32, '#c88c41')
-      }
+    rect(0,0,256,256,'#898b86')
+    for (const x of [19,236]) {
+      rect(x,0,1.36,256,'#c29e5a')
+      for(let i=0;i<5;i++)rect(x-1.5,24+i*51,4.4,.83,'#dfd7bd')
+    }
   })
   paint(tile.platform, () => {
-    rect(0, 0, 256, 256, '#252b2e')
-    for (let j = 0; j < 8; j++)
-      for (let i = 0; i < 8; i++) {
-        const x = i * 32,
-          y = j * 32
-        rect(x + 0.6, y + 0.6, 30.8, 30.8, rng() > 0.27 ? '#656663' : '#797b77')
-      }
+    rect(0,0,256,256,'#6d706c')
     for (const j of [7, 245]) {
       rect(j, 5, 3, 246, '#dca350')
       rect(5, j, 246, 3, '#dca350')
@@ -436,6 +429,16 @@ function* sheets(scene: Scene, site?: Site) {
   const albedo = new Uint8Array(c.getImageData(0, 0, n, n * 2).data.buffer)
   const map = RawTexture.CreateRGBATexture(albedo, n, n * 2, scene, true, false)
   map.name = 'Terminal • architectural sheet'
+  yield
+  cellMean.fill(0)
+  for (let z = 0; z < n * 2; z += 4)
+    for (let x = 0; x < n; x += 4) {
+      const cell = ((x >> 8) + 4 * (z >> 8)) * 4,
+        k = (z * n + x) * 4
+      for (let i = 0; i < 3; i++) cellMean[cell + i] += (albedo[k + i] / 255) ** 2 / 4096
+    }
+  for (const lit of [tile.light, tile.orange, tile.ice]) cellMean[lit * 4 + 3] = 5
+  for (const lit of [tile.windows, tile.offices, tile.ribbon, tile.transit]) cellMean[lit * 4 + 3] = 0.25
   yield
   const emission = new Uint8Array((n * n) / 2),
     specular = new Uint8Array(emission.length)
@@ -526,8 +529,7 @@ function* rolledSteel(scene: Scene) {
       const id = i + j * n
       const h = height[id],
         base = 4 * id
-      const edge = i % 64 === 0 || j % 128 === 0
-      pixel[base] = 128 + h + (rng() - 0.5) * 20 - (edge ? 13 : 0)
+      pixel[base] = 128 + h + (rng() - 0.5) * 20
       pixel[base + 1] = 128 + (height[i + ((j + 1) % n) * n] - h) * 1.57 + (rng() - 0.5) * 10
       pixel[base + 2] = 128
       pixel[base + 3] = 128 + (height[((i + 1) % n) + j * n] - h) * 1.57 + (rng() - 0.5) * 10
@@ -542,15 +544,73 @@ function* rolledSteel(scene: Scene) {
 }
 
 export const coat = (rgb: number): Coating => [rgb, 0.66, 0.8]
+/** Average colour and light of each sheet cell, for rays that meet it. */
+export const cellMean = new Float32Array(32 * 4)
+/** What rays see of a port mesh: its construction colour or the mean of its
+ * sheet cell, with the light it gives off. */
+export function portPaint(mesh: Mesh): Painter {
+  const color = mesh.getVerticesData('color'),
+    uv = mesh.getVerticesData('uv')!
+  const metals = [0, 0, 0.75, 0.95, 0, 0, 0, 0]
+  const rough = [0.85, 0.42, 0.45, 0.35, 0.9, 0.7, 0.06, 0.45]
+  return (t, index, out) => {
+    const a = index[t * 3]
+    let r = 1,
+      g = 1,
+      b = 1
+    if (color) {
+      r = g = b = 0
+      for (let j = 0; j < 3; j++) {
+        const k = index[t * 3 + j] * 4
+        r += color[k] / 3
+        g += color[k + 1] / 3
+        b += color[k + 2] / 3
+      }
+    }
+    const u = uv[a * 2],
+      v = uv[a * 2 + 1]
+    if (u < -0.5) {
+      const s = Math.min(7, Math.floor(-u - 0.5))
+      out.metal = metals[s]
+      out.rough = rough[s]
+    } else if (u >= 0 && v >= 0) {
+      const cell = (Math.min(3, Math.floor(u * 4)) + 4 * Math.min(7, Math.floor(v * 8))) * 4
+      r *= Math.sqrt(cellMean[cell])
+      g *= Math.sqrt(cellMean[cell + 1])
+      b *= Math.sqrt(cellMean[cell + 2])
+      out.glow = cellMean[cell + 3]
+      const id = cell / 4
+      if (id === 3 || id === 11 || id === 18 || id === 19 || id === 27) out.rough = 0.05
+    } else if (v < -3.5 && v > -23.08) {
+      const kind = Math.floor(0.5 * (-v - 4) + 0.025)
+      if (kind === 3 || kind === 8) {
+        r = g = b = 0.12
+        out.rough = 0.05
+      } else if (kind > 3) out.glow = 3
+      else out.metal = kind === 1 ? 0.9 : 0
+    }
+    out.r = r
+    out.g = g
+    out.b = b
+  }
+}
+// Unlabelled faces say what they are made of: u is -1 minus the substance.
+class Fabric extends Shell {
+  override vertex(p: V, n: V, paint: Coating, u = -1, v = -1) {
+    return super.vertex(p, n, paint, u === -1 ? -1 - substanceOf(paint[0]) : u, v)
+  }
+}
 export class Works {
   /** Mark unlabelled equipment faces for the close-range patina and keep
    * heated machinery free of roof-scale drifts. Preserve atlas decals. */
   smallEquipment = false
-  private geometry = new Shell(true)
+  relief?:Relief
+  private geometry = new Fabric(true)
   get g() {
     return this.geometry
   }
   readonly lamps: Lamp[] = []
+  readonly faces:Elevation[]=[]
   private readonly uniforms: [number, number, number, number][] = []
   /** Use the blank part of atlas cell zero for a small local vertex mask.
    * The mask only touches the newly built member and does not require an
@@ -580,6 +640,7 @@ export class Works {
     const m = coat(color)
     const n = reverse ? normal : mul(normal, -1)
     const i = g.pos.length / 3
+    if(row===undefined && surveyFace(id,p,n))this.faces.push({at:i,id,p,normal:n})
     const top = row === undefined ? 0.025 : row * 0.25 + 0.018
     const bottom = row === undefined ? 0.975 : row * 0.25 + 0.232
     for (let j = 0; j < 4; j++)
@@ -644,7 +705,7 @@ export class Works {
       lo[j] = Math.min(lo[j], p[i])
       hi[j] = Math.max(hi[j], p[i])
     }
-    const divisor = Math.max(1, Math.hypot(...sub(hi, lo)) / 29.1)
+    const divisor = Math.max(this.relief?.04:1, Math.hypot(...sub(hi, lo)) / 29.1)
     const center: V = mul([hi[0] + lo[0], hi[1] + lo[1], hi[2] + lo[2]], 0.5)
     // Fit this batch to the visibility baker, then restore metric positions
     // before instancing. Broad towers and fine equipment retain their own AO.
@@ -659,6 +720,7 @@ export class Works {
     const local = mesh.getVerticesData('position')!
     for (let i = 0; i < p.length; i++) local[i] = p[i] * divisor + center[i % 3]
     mesh.setVerticesData('position', local)
+    if(this.relief)transfer(mesh,this.relief)
     if (this.uniforms.length || this.smallEquipment) {
       const tags = mesh.getVerticesData('uv')!
       if (this.smallEquipment)
@@ -678,6 +740,8 @@ export class Works {
     }
     const paint = mesh.getVerticesData('color')!
     const secondary = mesh.getVerticesData('uv2')!
+    let panel:Float32Array|undefined
+    let optical=0
     for (let i = 0; i < paint.length; i += 4) {
       const q = (i / 4) * 3
       const x = local[q],
@@ -687,16 +751,42 @@ export class Works {
         (0.56 + 0.44 * paint[i + 3]) * (pavement ? 1 : 0.78 + 0.22 * Math.min(1, Math.max(0, y / 4.77)))
       for (let j = 0; j < 3; j++) paint[i + j] *= light
       paint[i + 3] = 1
+      const stock=secondary[i/2+1]
+      if(stock===75){optical++;paint[i+3]=.32}
+      if(stock>=64){
+        panel??=new Float32Array(paint.length)
+        panel[i+2]=stock
+        panel[i+3]=secondary[i/2]
+      }
       const horizontal = Math.abs(this.g.norm[q + 1]) > 0.61
       secondary[i / 2] = (horizontal ? x : x * 0.849 + z * 0.749) / 17.3
       secondary[i / 2 + 1] = (horizontal ? z : y) / 18.41
     }
+    if(this.faces.length&&!pavement) {
+      panel??=new Float32Array(paint.length)
+      for(const {at,id,p,normal} of this.faces){
+        const side = dot(cross(sub(p[1],p[0]),sub(p[0],p[3])),normal)<0?-1:1
+        const w=Math.hypot(...sub(p[1],p[0])),h=Math.hypot(...sub(p[0],p[3]))
+        for(let j=0;j<4;j++){
+          const i=4*(at+j)
+          panel[i]=w
+          panel[i+1]=h
+          panel[i+2]=id
+          panel[i+3]=side*(1+at%613)
+        }
+      }
+    }
+    if(optical) {
+      if(optical*4!==paint.length)throw Error('Glazing must have its own draw order')
+      mesh.hasVertexAlpha = true
+    }
+    if(panel)mesh.setVerticesData('portFace',panel,false,4)
     mesh.setVerticesData('uv2', secondary)
     mesh.setVerticesData('color', paint)
     mesh.isPickable = false
     // Mesh buffers now own the coordinates, indices and finish data. Keep
     // the lamp list for the optical pass without pinning authoring arrays.
-    this.geometry = new Shell(true)
+    this.geometry = new Fabric(true)
     return mesh
   }
 }
@@ -717,7 +807,7 @@ export function* fitting(scene: Scene, flux: Flux) {
     m.useGlossinessFromSpecularMapAlpha = true
     m.specularPower = 102
     m.detailMap.texture = relief
-    m.detailMap.isEnabled = true
+    m.detailMap.isEnabled = !pipelineOf(scene)
     m.detailMap.diffuseBlendLevel = layer ? 0.72 : 0.34
     m.detailMap.bumpLevel = layer ? 0.45 : 0.24
     if (layer) {

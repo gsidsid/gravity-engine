@@ -1,3 +1,6 @@
+import { webOf } from '../light/web'
+import { Matrix } from '@babylonjs/core/Maths/math.vector'
+import { pipelineOf } from '../light/pipeline'
 import type { Flux } from './irradiance'
 import { PortFinish } from './finish'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -10,20 +13,21 @@ import type { Scene } from '@babylonjs/core/scene'
 import { tau } from '../vessel/geometry'
 import { random } from '../land/field'
 import type { Slices } from '../view/slices'
+import { InkPaint, Marking } from '../light/marks'
 import { footprints, vehicles, pavementBounds } from './layout'
 
 const ivory = '#d6d2c4',
   ochre = '#dda856',
   coal = '#1d2224',
   stop = '#a44631'
-const aggregate = ['#706e66', '#777871', '#787871', '#686866', '#606263', '#656562']
+
 type Rect = [number, number, number, number]
 type District = { world: Rect; atlas: Rect; zone: 'pad' | 'apron' | 'runway' | 'overrun' }
 
 /** Disjoint physical rectangles and their print coordinates. Side streets
  * join both districts beyond each threshold. The overrun borrows a patch
  * of bare aggregate from the unmarked shoulder, then receives its stripes
- * and expansion joints in the material. */
+ * and path scuffs in the material. */
 export function landingSurface() {
   const { north, south, core } = pavementBounds
   const list: District[] = [{ world: [-74, -74, 148, 148], atlas: [0, 0, 1216, 1216], zone: 'pad' }]
@@ -57,7 +61,25 @@ type Point = [number, number]
 function* paint() {
   const c = document.createElement('canvas')
   c.width = c.height = 2048
-  const ctx = c.getContext('2d', { willReadFrequently: true })!
+  const { north, south, core } = pavementBounds
+  const marking = new Marking(
+    c.getContext('2d', { willReadFrequently: true })!,
+    [-core, north, 2 * core, south - north],
+    [
+      ivory,
+      ochre,
+      coal,
+      stop,
+      '#f6d187',
+      '#d2cabe',
+      '#bd9d5d',
+      '#a4a191',
+      '#96907b',
+      '#a36b43',
+      '#756347',
+    ],
+  )
+  const { ctx } = marking
   const rng = random(727)
   const list = landingSurface()
   function* zone(world: Rect, atlas: Rect, draw: Slices<void>) {
@@ -67,6 +89,7 @@ function* paint() {
     ctx.translate(a, b)
     ctx.scale(u / w, v / h)
     ctx.translate(-x, -y)
+    marking.zone(world)
     ctx.beginPath()
     ctx.rect(x, y, w, h)
     ctx.clip()
@@ -109,23 +132,12 @@ function* paint() {
     ctx.fillStyle = f
     ctx.fillRect(x - r, z - r, 2 * r, 2 * r)
   }
-  function slabs(x: number, z: number, w: number, h: number) {
-    box(x, z, w, h, '#737371')
-    for (let i = x; i < x + w; i += 11.2)
-      for (let j = z; j < z + h; j += 8.6) {
-        box(i, j, 11.2, 8.6, '#2c2e2e')
-        box(i + 0.046, j + 0.058, 11.073, 8.519, aggregate[Math.floor(rng() * aggregate.length)])
-        if (rng() < 0.37) box(i + 0.19, j + 0.039, 10.892, 0.064, '#b1b0a6aa')
-        if (rng() < 0.124)
-          line(
-            0.149,
-            '#2a2a266e',
-            [i, j + 2.958],
-            [i + 4, j + 3.31],
-            [i + 6, j + 3.04],
-            [i + 7.44, j + 4.63],
-          )
-      }
+  function pavement(x: number, z: number, w: number, h: number) {
+    box(x, z, w, h, '#6d6e6a')
+    for (let k=0;k<w*h/125;k++) {
+      const u=x+w*rng(),v=z+h*rng()
+      stain(u,v,3+11*rng(),rng()>.41?'#3d403d16':'#cdbda417')
+    }
   }
   function* scuff(x: number, z: number, w: number, h: number, n: number) {
     for (let i = 0; i < n; i++) {
@@ -190,7 +202,7 @@ function* paint() {
         r = (38.411 * (k + 0.5)) / 7
       for (let j = 0; j < n; j++) {
         const a = ((j + 0.31 * (k % 2)) * tau) / n
-        arc(0, 0, r, 5.489, coal, a, a + tau / n)
+        arc(0, 0, r, 5.489, '#1d2225', a, a + tau / n)
         arc(
           0,
           0,
@@ -332,7 +344,7 @@ function* paint() {
   function* apron(s: number) {
     ctx.save()
     if (s < 0) ctx.scale(-1, 1)
-    slabs(74, -243, 171, 486)
+    pavement(74, -243, 171, 486)
     yield
     for (let i = 0; i < 9; i++) {
       const z = -226 + i * 56
@@ -422,7 +434,7 @@ function* paint() {
     if (role === 'apron') yield* zone(world, atlas, apron(Math.sign(world[0])))
   }
   yield
-  return { list, pixels: new Uint8Array(ctx.getImageData(0, 0, 2048, 2048).data.buffer) }
+  return { list, marking, pixels: new Uint8Array(ctx.getImageData(0, 0, 2048, 2048).data.buffer) }
 }
 
 function concrete(scene: Scene) {
@@ -430,17 +442,14 @@ function concrete(scene: Scene) {
     pixels = new Uint8Array(n * n * 4),
     rng = random(623)
   for (let i = 0; i < n * n; i++) {
-    const x = (i % n) % 128,
-      z = Math.floor(i / n) % 128
-    const edge = x < 2 || z < 2,
-      stone = rng() - 0.5
-    pixels[4 * i] = 128 + stone * 58 - (edge ? 26 : 0) + 3 * Math.sin(i * 0.0031)
-    pixels[4 * i + 1] = 128 + stone * 32 + (z === 0 ? 29 : z === 2 ? -29 : 0)
+    const stone = rng() - .5
+    pixels[4 * i] = 128 + stone * 58 + 3 * Math.sin(i * 0.0031)
+    pixels[4 * i + 1] = 128 + stone * 32
     pixels[4 * i + 2] = 128
-    pixels[4 * i + 3] = 128 + (rng() - 0.5) * 34 + (x === 0 ? 29 : x === 2 ? -29 : 0)
+    pixels[4 * i + 3] = 128 + (rng() - .5) * 34
   }
   const texture = RawTexture.CreateRGBATexture(pixels, n, n, scene, true, false)
-  texture.name = 'Apron • aggregate and contraction joints'
+  texture.name = 'Apron • worn aggregate and drainage'
   texture.wrapU = texture.wrapV = Texture.WRAP_ADDRESSMODE
   texture.coordinatesIndex = 1
   texture.anisotropicFilteringLevel = 8
@@ -448,7 +457,7 @@ function concrete(scene: Scene) {
 }
 
 export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
-  const { list, pixels } = yield* paint()
+  const { list, pixels, marking } = yield* paint()
   yield
   const diffuse = RawTexture.CreateRGBATexture(pixels, 2048, 2048, scene, true, false)
   diffuse.name = 'Apron • runway, threshold and cradle'
@@ -457,6 +466,7 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
   const surface = new StandardMaterial('Apron • reinforced pavement', scene)
   new PortFinish(surface, 'deck', flux)
   surface.diffuseTexture = diffuse
+  new InkPaint(surface, scene, marking)
   surface.specularColor = new Color3(0.059, 0.061, 0.067)
   surface.specularPower = 37
   surface.zOffset = -0.68
@@ -464,7 +474,7 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
   yield
   const grit = concrete(scene)
   surface.detailMap.texture = grit
-  surface.detailMap.isEnabled = true
+  surface.detailMap.isEnabled = !pipelineOf(scene)
   surface.detailMap.diffuseBlendLevel = 0.694
   surface.detailMap.bumpLevel = 0.43
   const positions: number[] = [],
@@ -499,6 +509,10 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
   mesh.material = surface
   mesh.parent = root
   mesh.isPickable = false
+  webOf(scene)?.fix(mesh, new Float32Array(Matrix.Identity().m), (_t, _index, out) => {
+    out.r = out.g = out.b = 0.56
+    out.rough = 0.8
+  })
   return () => {
     surface.dispose()
     diffuse.dispose()

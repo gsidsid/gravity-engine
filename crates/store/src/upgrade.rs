@@ -130,15 +130,24 @@ pub async fn upgrade<Old: Model, New: Model>(
     .fetch_optional(&mut *tx)
     .await?;
     let fence = fence.context("the world changed during the upgrade. Stop its server first")?;
-    // End the old part with a checkpoint, so later packing cannot cross it.
-    sqlx::query("INSERT INTO cuts VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING")
+    // End the old part with a checkpoint, so later packing cannot cross it. One that is
+    // there already stays from now on.
+    sqlx::query(
+        "INSERT INTO cuts VALUES($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (universe,domain,tick) DO UPDATE SET extra=false",
+    )
+    .bind(&key.universe)
+    .bind(&key.domain)
+    .bind(tick)
+    .bind(from)
+    .bind(old.now)
+    .bind(encode(&old)?)
+    .bind(&audit.digest)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM cuts WHERE universe=$1 AND domain=$2 AND extra")
         .bind(&key.universe)
         .bind(&key.domain)
-        .bind(tick)
-        .bind(from)
-        .bind(old.now)
-        .bind(encode(&old)?)
-        .bind(&audit.digest)
         .execute(&mut *tx)
         .await?;
     sqlx::query(

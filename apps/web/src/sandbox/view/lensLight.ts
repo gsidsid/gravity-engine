@@ -2,115 +2,242 @@ import { Effect } from '@babylonjs/core/Materials/effect'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { PostProcess } from '@babylonjs/core/PostProcesses/postProcess'
 import { Constants } from '@babylonjs/core/Engines/constants'
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
+import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
+import { installVisibility } from '../visibility/index.ts'
+import { installRidges } from '../ridges/index.ts'
+import { dustUniforms, dustSamplers } from '../entrainment/index.ts'
+import { installIllumination } from '../illumination/index.ts'
+import { airFor, type Medium } from './weather'
+import { fixedPlacements } from '../optics/placements'
+import { frameBudget, readQuality } from '../optics/budget'
+import { temporalHistory } from '../optics/history'
+import { frameTargets } from '../optics/targets'
+import { gather, transport } from '../optics/transport'
+import { highlight, spread, temporal, finish, direct } from '../optics/film'
 
-// Keep the scene and the atmospheric integral unclipped until after the
-// lens response. The authored materials supply display-referred radiance.
-// Converting the bright samples to light before averaging keeps saturated
-// lamps bright without painting a second sprite on top of every fixture.
-export function sceneFormat(scene:Scene) {
- const caps=scene.getEngine().getCaps()
- return caps.textureHalfFloatRender&&caps.textureHalfFloatLinearFiltering?
-   Constants.TEXTURETYPE_HALF_FLOAT:Constants.TEXTURETYPE_UNSIGNED_BYTE
+// The extractor also draws directly from scene depth. When it leads the
+// camera chain it must use the same viewport as the atmospheric integrator.
+type Viewport = {
+  size: {width:number;height:number}
+  targets: ReturnType<typeof frameTargets>
+  extractor?: PostProcess
+  history?: ReturnType<typeof temporalHistory>
+  transfer: boolean
 }
-const common=`
-precision highp float;
-varying vec2 vUV;
-uniform sampler2D textureSampler;
-uniform vec2 pitch;
-`
-Effect.ShadersStore.gravityHighlightFragmentShader=common+`
-vec3 light(vec2 uv){
- vec3 l=min(max(texture2D(textureSampler,uv).rgb,vec3(.0)),vec3(4.5));
- float peak=max(max(l.r,l.g),l.b);
- float energy=mix(dot(l,vec3(.2126,.7152,.0722)),peak,.65);
- float band=smoothstep(.695,1.12,energy);
- return l*l*band*min(1.,2.8/max(.002,peak));
-}
-void main(){
- vec2 t=pitch*.5;
- vec3 a=light(vUV+t)+light(vUV-t);
- vec3 b=light(vUV+vec2(t.x,-t.y))+light(vUV+vec2(-t.x,t.y));
- gl_FragColor=vec4(.25*(a+b),1.);
-}
-`
-Effect.ShadersStore.gravitySpreadFragmentShader=common+`
-vec3 pair(vec2 t){return texture2D(textureSampler,vUV+t*pitch).rgb+texture2D(textureSampler,vUV-t*pitch).rgb;}
-void main(){
- vec3 center=texture2D(textureSampler,vUV).rgb;
- vec3 inner=pair(vec2(1.42,.38))+pair(vec2(-.38,1.42));
- vec3 mid=pair(vec2(1.89,-1.65))+pair(vec2(1.65,1.89));
- vec3 outer=pair(vec2(3.61,.11))+pair(vec2(.11,-3.61));
- gl_FragColor=vec4(.16*center+.128*inner+.056*mid+.026*outer,1.);
-}
-`
-Effect.ShadersStore.gravityDevelopFragmentShader=common+`
-uniform sampler2D plate,nearGlow,farGlow;
-uniform float strength;
-float luma(vec3 rgb){return dot(rgb,vec3(.241,.645,.114));}
-vec3 tap(vec2 d){return texture2D(plate,vUV+pitch*d).rgb;}
-void main(){
- vec3 rgb=texture2D(plate,vUV).rgb;
- // The volume pass uses a depth texture. A small directional edge resolve
- // here smooths the high contrast silhouette without blurring the UI plane.
- float a=luma(tap(vec2(-.75,-.75))),b=luma(tap(vec2(.75,-.75)));
- float c=luma(tap(vec2(-.75,.75))),d=luma(tap(vec2(.75,.75)));
- float lo=min(min(a,b),min(c,d)),hi=max(max(a,b),max(c,d));
- vec2 edge=vec2(c+d-a-b,a+c-b-d);
- float cut=smoothstep(.045,.17,hi-lo)*.61;
- edge*=.57/(length(edge)+.015);
- vec3 along=.5*(tap(edge)+tap(-edge));
- if(luma(along)<=hi&&luma(along)>=lo)rgb=mix(rgb,along,cut);
- vec3 bloom=texture2D(nearGlow,vUV).rgb*.28+texture2D(farGlow,vUV).rgb*.39;
- vec2 t=pitch*6.;
- bloom+=.0825*(texture2D(textureSampler,vUV+t).rgb+texture2D(textureSampler,vUV-t).rgb+
-           texture2D(textureSampler,vUV+vec2(t.x,-t.y)).rgb+texture2D(textureSampler,vUV+vec2(-t.x,t.y)).rgb);
- // Add energy in approximate linear space. The response rolls smoothly
- // into white while retaining the warm core and cyan rim of an engine.
- vec3 signal=max(vec3(.0),rgb);
- vec3 exposed=sqrt(signal*signal+bloom*strength);
- vec3 excess=max(exposed-.84,vec3(0.));
- vec3 film=min(exposed,vec3(.84))+.16*(1.-exp(-6.25*excess));
- gl_FragColor=vec4(film,1.);
-}
-`
+const viewports = new WeakMap<Scene, Viewport>()
+export const sceneOptics = (scene: Scene) => viewports.get(scene)
 
-export function lensLight(scene:Scene,camera:Camera){
- const engine=scene.getEngine(),format=sceneFormat(scene)
- const make=(label:string,shader:string,size:number,inputs:string[]=[])=>new PostProcess(
-   label,shader,['pitch','strength'],inputs,size,null,Texture.BILINEAR_SAMPLINGMODE,engine,false,null,format)
- const source=make('Photosites','gravityHighlight',1)
- const inner=make('Near scattering','gravitySpread',.5)
- const outer=make('Outer scattering','gravitySpread',.25)
- const image=make('Film response','gravityDevelop',.125,['plate','nearGlow','farGlow'])
- const stack=[source,inner,outer,image]
- let active=false,energy=0
- for(const pass of [source,inner,outer])pass.onApplyObservable.add(effect=>{
-    const scale=pass===outer?1.27:1
-    effect.setFloat2('pitch',scale/pass.width,scale/pass.height)
- })
- image.onApplyObservable.add(effect=>{
+export function sceneFormat(scene: Scene) {
+  const caps=scene.getEngine().getCaps()
+  return caps.textureHalfFloatRender && caps.textureHalfFloatLinearFiltering
+    ? Constants.TEXTURETYPE_HALF_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE
+}
+
+const shaders={transport,gather,highlight,spread,temporal,finish,direct}
+for(const [name,source] of Object.entries(shaders)) Effect.ShadersStore['gravity_'+name+'FragmentShader']=source
+
+export function lensLight(scene:Scene,camera:Camera) {
+  const engine=scene.getEngine(), format=sceneFormat(scene)
+  const canvas=engine.getRenderingCanvas()
+  const quality=readQuality(typeof location==='undefined'?'':location.search)
+  const budget=frameBudget(quality)
+  const targets=frameTargets(engine,format,budget.size)
+  const view:Viewport={size:budget.size,targets,transfer:false}
+  viewports.set(scene,view)
+  // The input to the second volume can be a transfer field at the same
+  // low resolution as the atmosphere itself. The original scene remains
+  // untouched until the joint depth-aware reconstruction.
+  const incidence={...view.size}
+  const releasePlacements=fixedPlacements(scene)
+  const visibility=installVisibility(scene,camera)
+  const ridges=installRidges(scene,camera)
+  const illumination=installIllumination(scene,camera)
+  const make=(label:string, shader:keyof typeof shaders, size:typeof budget.size, uniforms:string[]=[], samplers:string[]=[], defines='')=>{
+    const pass=new PostProcess(label,'gravity_'+shader,{
+      uniforms:['pitch','strength','surface',...uniforms],samplers,size,
+      samplingMode:Texture.BILINEAR_SAMPLINGMODE,engine,textureType:format,defines,
+    })
+    // The final display reads the alternating full-size history instead.
+    if(shader!=='finish')targets.register(pass,size)
+    return pass
+  }
+  const source=make('Photosites','highlight',budget.size)
+  const inner=make('Near scattering','spread',budget.half)
+  const outer=make('Outer scattering','spread',budget.quarter)
+  const bloom=['plate','nearGlow','farGlow']
+  const simple=make('Film response','direct',budget.eighth,[],bloom)
+  const basic=[source,inner,outer,simple]
+  const solar=Matrix.Identity(), lens=Vector3.Zero()
+  let energy=0, air:Medium|undefined, output=0
+  let sunMap:ShadowGenerator|undefined
+
+  // Only the first pass sees the real occluding surface. During a hangar
+  // transition that can be the extraction volume. Never render the world a
+  // second time just to recover its depth.
+  function depth(effect: Effect) {
+    effect._bindTexture('sceneDepth',targets.depth)
+    effect.setFloat2('clipRange',camera.minZ,camera.maxZ)
+  }
+  function compose(effect: Effect){
     effect.setTextureFromPostProcess('plate',source)
     effect.setTextureFromPostProcess('nearGlow',inner)
     effect.setTextureFromPostProcess('farGlow',outer)
     effect.setFloat2('pitch',1/source.width,1/source.height)
     effect.setFloat('strength',energy)
- })
- return {
-   update(amount:number){
-    energy=Math.max(0,Math.min(.3,amount))
-    if(!active&&stack.every(p=>p.isReady())){
-      for(const stage of stack)camera.attachPostProcess(stage)
-      active=true
-    }
-   },
-   dispose(){
-     for(const stage of stack){
-       if(active)camera.detachPostProcess(stage)
-       stage.dispose()
-     }
-   }
- }
-}
+    effect.setFloat('surface',0)
+  }
+  for(const pass of [source,inner,outer])pass.onApplyObservable.add(effect=>{
+    const scale=pass===outer?1.73:1
+    effect.setFloat2('pitch',scale/pass.width,scale/pass.height)
+  })
+  simple.onApplyObservable.add(compose)
 
+  // This path is only used where a real terrain survey and a filterable
+  // floating-point target are available. Off-world views stay single-frame.
+  function surfacePasses(){
+    const final=make('Lens response','finish',budget.size,['sunUV'],['highlights'])
+    final.autoClear=false
+    const history=temporalHistory(scene,camera,final)
+    const resolve=make('Temporal reconstruction','temporal',budget.eighth,
+      ['projection','cameraWorld','resolve','previousShip','previousWorld','shipLocal','liftMotion'],[...bloom,'memory'])
+    const upsample=make('Depth-aware light','gather',budget.light,['fieldSize','clipRange'],['plate','sceneDepth'])
+    let field:PostProcess
+    function volume(port:boolean){
+      const pass=make(port?'Port atmosphere':'Air scattering','transport',incidence,
+        ['projection','cameraWorld','clipRange','positionLocal','weather','tint','drift','sun','grid','altitudeMix','sequence','solar','withLift',...dustUniforms],
+        ['bottom','bank','portFlux','sceneDepth','unlit',...dustSamplers,...(port?['portSun']:[])],port?'#define PORT_SHADOW':'')
+      pass.onApplyObservable.add(effect=>{
+        depth(effect)
+        history.bindProjection(effect)
+        effect.setFloat2('pitch',1/view.size.width,1/view.size.height)
+        effect.setFloat('withLift',Number(view.transfer))
+        effect.setTextureFromPostProcess('unlit',view.transfer?view.extractor!:pass)
+        air!.bind(effect)
+        if(port&&sunMap){
+          effect.setDepthStencilTexture('portSun',sunMap.getShadowMap())
+          // March from the eye, in coordinates relative to the camera.
+          const eye=camera.globalPosition
+          Matrix.TranslationToRef(eye.x,eye.y,eye.z,solar)
+          solar.multiplyToRef(sunMap.getTransformMatrix(),solar)
+          effect.setMatrix('solar',solar)
+        }
+      })
+      return pass
+    }
+    const airOnly=volume(false),litSite=volume(true)
+    upsample.onApplyObservable.add(effect=>{
+      depth(effect)
+      effect.setTextureFromPostProcess('plate',view.transfer?view.extractor!:field)
+      effect.setFloat2('fieldSize',upsample.width,upsample.height)
+    })
+    resolve.onApplyObservable.add(effect=>{compose(effect); history.bind(effect)})
+    final.onApplyObservable.add(effect=>{
+      const sun=air!.sun
+      Vector3.TransformNormalToRef(sun,camera.getViewMatrix(),lens)
+      const p=camera.getProjectionMatrix().m
+      const u=.5+.5*(p[0]*lens.x/Math.max(.001,-lens.z)-p[8])
+      const v=.5+.5*(p[5]*lens.y/Math.max(.001,-lens.z)-p[9])
+      const border=Math.min(u,v,1-u,1-v)
+      const visible=lens.z<0&&sun.y>0&&air!.amount>0?Math.min(1,Math.max(0,border*28)):0
+      effect.setFloat4('sunUV',u,v,visible,final.width/final.height)
+      effect.setTextureFromPostProcess('highlights',inner)
+      effect.setFloat2('pitch',1/final.width,1/final.height)
+      effect.setFloat('strength',Math.max(0,1-source.width/final.width))
+      effect.setFloat('surface',sun.y<0?-1:1)
+    })
+    const valley=[airOnly,upsample,source,inner,outer,resolve,final]
+    const port=[litSite,...valley.slice(1)]
+    return {
+      stack() {
+        field=sunMap&&litSite.isReady()?litSite:airOnly
+        return field===litSite?port:valley
+      },
+      history,
+      dispose(){
+        history.dispose()
+        for(const stage of [airOnly,litSite,upsample,resolve,final])stage.dispose()
+      },
+    }
+  }
+  const advanced=engine.version>=2 && format===Constants.TEXTURETYPE_HALF_FLOAT &&
+    engine.getCaps().depthTextureExtension ? surfacePasses():undefined
+  const empty:PostProcess[]=[]
+  let current:PostProcess[]=empty
+  function attach(next:PostProcess[]){
+    if(next===current)return
+    // Detach leaves null slots in Babylon. Reuse our slots when moving
+    // from atmosphere to orbit and back, keeping earlier effects in place.
+    let first=current.length?camera._postProcesses.indexOf(current[0]):camera._postProcesses.length
+    if(!current.length)while(first>0 && camera._postProcesses[first-1]===null)first--
+    for(const stage of current)camera.detachPostProcess(stage)
+    for(let i=0;i<next.length;i++)camera.attachPostProcess(next[i],first+i)
+    current=next
+  }
+  function suspend(){
+    attach(empty)
+    view.transfer=false
+    view.history=undefined
+    advanced?.history.disable()
+    budget.reset()
+    output=0
+  }
+  const reset=engine.onContextRestoredObservable.add(suspend)
+  return {
+    update(amount:number){
+      energy=Math.max(0,Math.min(.3,amount))
+      const w=Math.max(1,engine.getRenderWidth(true)),h=Math.max(1,engine.getRenderHeight(true))
+      const extractor=camera._getFirstPostProcess()===view.extractor?view.extractor:undefined
+      if(!basic.every(pass=>pass.isReady())){
+        if(current.length)suspend()
+        budget.update(w,h,0,false)
+        targets.prepare(empty,extractor)
+        return
+      }
+      const field=advanced?airFor(scene):undefined
+      air=field&&(field.amount>0||extractor||field.dust)?field:undefined
+      const light=air?.port&&air.amount>0?scene.getLightByName('Sun'):undefined
+      const sun=light?.shadowEnabled?light.getShadowGenerator() as ShadowGenerator|undefined:undefined
+      sunMap=sun?.usePercentageCloserFiltering&&sun.getShadowMap()?sun:undefined
+      const next=air&&advanced?advanced.stack():basic
+      const surface=next!==basic&&next.every(p=>p.isReady())
+      // Full output resizes reset the history inside begin(). Changes in
+      // internal sampling density retain the same normalized viewport.
+      const changed=budget.update(w,h,engine.getDeltaTime(),surface)
+      const {width,height}=budget.size
+      view.history=surface?advanced?.history:undefined
+      view.transfer=!!(view.history && extractor && quality!=='native')
+      const incident=view.transfer?budget.light:budget.size
+      incidence.width=incident.width
+      incidence.height=incident.height
+      advanced?.history.begin(surface?air:undefined,w,h,width,height,!output||next!==current)
+      attach(surface?next:basic)
+      targets.prepare(current,extractor)
+      if(canvas&&(changed||output!==current.length)){
+        canvas.dataset.quality=quality
+        canvas.dataset.renderSize=width+'x'+height
+        canvas.dataset.optics=surface?'temporal':'direct'
+      }
+      output=current.length
+    },
+    dispose(){
+      reset.remove()
+      viewports.delete(scene)
+      attach(empty)
+      targets.dispose()
+      advanced?.dispose()
+      for(const stage of basic)stage.dispose()
+      releasePlacements()
+      visibility.dispose()
+      ridges.dispose()
+      illumination.dispose()
+      if(canvas){
+        delete canvas.dataset.quality
+        delete canvas.dataset.renderSize
+        delete canvas.dataset.optics
+      }
+    }
+  }
+}

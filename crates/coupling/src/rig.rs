@@ -1,3 +1,4 @@
+use crate::{damage::Record, hull::Compiled};
 use gravity_assembly::{Cluster, Part, Port, Pose, Socket};
 use gravity_environment::Thermal;
 use gravity_networks::{Demand, Network};
@@ -37,15 +38,9 @@ pub struct Rig {
     pub hold: bool,
     pub clear_us: i64,
 }
-#[derive(Clone)]
-pub(crate) struct Compiled {
-    pub shape: SharedShape,
-    pub dry: MassProperties,
-    pub bound_m: f64,
-}
 /// Contact shape of a welded hull. Boxes that share a whole face become one box,
 /// so the solver has fewer pairs to visit. The outline and the mass stay the same.
-fn joined(members: Vec<(Pose, SharedShape)>) -> SharedShape {
+pub(crate) fn joined(members: Vec<(Pose, SharedShape)>) -> SharedShape {
     let mut boxes = Vec::<(Pose, Vec3)>::new();
     let mut shapes = Vec::new();
     for (pose, shape) in members {
@@ -91,6 +86,21 @@ fn join(a: &(Pose, Vec3), b: &(Pose, Vec3)) -> Option<(Pose, Vec3)> {
     shift[axis] = b.1[axis].copysign(gap[axis]);
     let center = a.0 * Point::from(shift);
     Some((Pose::from_parts(center.coords.into(), a.0.rotation), half))
+}
+/// Equal in every bit.
+fn same(a: &Thermal, b: &Thermal) -> bool {
+    let bits = |t: &Thermal| {
+        [
+            t.skin_k,
+            t.core_k,
+            t.skin_j_k,
+            t.core_j_k,
+            t.conductance_w_k,
+            t.radiating_m2,
+        ]
+        .map(f64::to_bits)
+    };
+    bits(a) == bits(b)
 }
 impl Hardware {
     pub fn install(&self, hardware: u64, hold: bool) -> Result<Rig, String> {
@@ -149,19 +159,7 @@ impl Hardware {
         Ok(())
     }
     pub(crate) fn compile(&self) -> Result<Compiled, String> {
-        self.validate()?;
-        // The bound comes from the members, so joining them cannot change which craft wake.
-        let bounds = self.dry.compound()?.compute_local_bounding_sphere();
-        let members = self.dry.parts().values();
-        let members = members.map(|p| Ok((p.pose, self.dry.shape(p)?)));
-        let shape = joined(members.collect::<Result<_, String>>()?);
-        let dry = self.dry.mass_properties()?;
-        let bound_m = bounds.radius + (bounds.center - dry.local_com).norm();
-        Ok(Compiled {
-            shape,
-            dry,
-            bound_m,
-        })
+        Compiled::new(self)
     }
     pub(crate) fn inertia(
         &self,
@@ -238,8 +236,28 @@ impl Rig {
         us: i64,
         thrust_n: f64,
     ) -> Result<Option<&'static str>, String> {
+        let mut burnt = vec![];
+        let power = self.advance_parts(def, us, thrust_n, None, &mut burnt)?;
+        // Heat is the later of the two, and one hot part loses a plain ship.
+        Ok(if burnt.is_empty() {
+            power
+        } else {
+            Some("OVERHEAT")
+        })
+    }
+    /// The same interval for a ship whose parts fail one by one. Destroyed parts
+    /// have no temperature limit left, and parts that broke off no heat at all.
+    /// `burnt` lists parts that reach their limit now.
+    pub(crate) fn advance_parts(
+        &mut self,
+        def: &Hardware,
+        us: i64,
+        thrust_n: f64,
+        record: Option<&Record>,
+        burnt: &mut Vec<usize>,
+    ) -> Result<Option<&'static str>, String> {
         let mut next = self.clone();
-        let failure = next.apply_interval(def, us, thrust_n)?;
+        let failure = next.apply_interval(def, us, thrust_n, record, burnt)?;
         *self = next;
         Ok(failure)
     }
@@ -248,6 +266,8 @@ impl Rig {
         def: &Hardware,
         us: i64,
         thrust_n: f64,
+        record: Option<&Record>,
+        burnt: &mut Vec<usize>,
     ) -> Result<Option<&'static str>, String> {
         if !(1..=1_000_000).contains(&us)
             || !thrust_n.is_finite()
@@ -297,24 +317,44 @@ impl Rig {
             self.powered = false;
             failure = Some("POWER_LOST");
         }
-        let each = dissipated / self.cells.len() as f64;
+        let each = dissipated / record.map_or(self.cells.len(), Record::held) as f64;
+        // Most parts of a cool ship are in exactly the same state and get the same
+        // heat, so the result of one is the result of the next.
+        let mut last: Option<(Thermal, f64, bool, Thermal, i64)> = None;
         for (index, cell) in self.cells.iter_mut().enumerate() {
+            if record.is_some_and(|r| r.is_away(index)) {
+                continue;
+            }
             let power = each + def.engine_heat_fraction[index] * def.engine_heat_w_per_n * thrust_n;
-            let mut left = us;
-            if !self.failed
-                && let Some(dt) = cell.advance(us, power, def.failure_k)?
+            let limited = !self.failed && !record.is_some_and(|r| r.parts[index].destroyed());
+            if let Some((before, heat, limit, after, dt)) = last
+                && limit == limited
+                && heat.to_bits() == power.to_bits()
+                && same(&before, cell)
             {
+                *cell = after;
+                if dt >= 0 {
+                    burnt.push(index);
+                }
+                continue;
+            }
+            let before = *cell;
+            let mut crossed = -1;
+            let mut left = us;
+            if limited && let Some(dt) = cell.advance(us, power, def.failure_k)? {
                 if dt < us && dt > 0 {
                     return Err("unresolved interior heat crossing".into());
                 }
-                failure = Some("OVERHEAT");
+                burnt.push(index);
+                crossed = dt;
                 left -= dt;
-            } else if !self.failed {
+            } else if limited {
                 left = 0
             }
             if left > 0 && cell.advance(left, power, 1e9)?.is_some() {
                 return Err("heat domain".into());
             }
+            last = Some((before, power, limited, *cell, crossed));
         }
         Ok(failure)
     }

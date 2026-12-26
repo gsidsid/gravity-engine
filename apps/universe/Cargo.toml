@@ -20,6 +20,7 @@ gravity-authority={path="../../crates/authority"}
 gravity-fleet={path="../../crates/fleet"}
 gravity-foresight={path="../../crates/foresight"}
 gravity-flight={path="../../crates/flight"}
+gravity-dynamics={path="../../crates/dynamics"}
 gravity-runtime.workspace=true
 prost="0.14"
 anyhow="1"
@@ -31,7 +32,7 @@ bincode.workspace=true
 
 [dev-dependencies]
 tokio={version="1",features=["io-util"]}
-gravity-dynamics={path="../../crates/dynamics"}
+gravity-assembly={path="../../crates/assembly"}
 proptest={version="1",default-features=false,features=["std"]}
 
 [[bin]]

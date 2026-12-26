@@ -7,7 +7,7 @@ import {
   type HullSection,
   type HullShape,
 } from '../vessel/shape'
-import { wing } from '../vessel/outfit'
+import { wing } from '../vessel/foils'
 
 export const localFields = ['width', 'height', 'center', 'curvature'] as const
 export const globalFields = ['wingSweep', 'span', 'fairingWidth', 'crown'] as const

@@ -1,10 +1,13 @@
 //! An authored apron surrounded by seeded industries. Parcel boundaries
 //! follow actual mesh edges. The survey, renderer and collision solver share
 //! the resulting building prisms. All coordinates are in local metres.
-use super::{APRON_M, CELL_M, Theme, WorldKey};
-use gravity_environment::planet::{Definition, Grade, Memo, Planet};
+use super::{
+    APRON_M, CELL_M, Theme, WorldKey,
+    roads::{self, Parcel, Section},
+};
+use gravity_environment::planet::{Definition, Grade, Memo, Network, Planet};
 use gravity_spatial::Vec3;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 // x, z, half width, half depth, roof relative to district datum
 type Block = [f64; 5];
@@ -18,6 +21,18 @@ struct District {
     base: f64,
     kind: &'static str,
     seed: u32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    outpost: bool,
+    open_ground: bool,
+    hub: [f64; 2],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pad: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stop: Option<[f64; 2]>,
+    core: usize,
+    uses: Vec<&'static str>,
+    bridge: Vec<(usize, usize, f64, f64)>,
+    spans: Vec<Block>,
     blocks: Vec<Block>,
 }
 #[derive(Serialize)]
@@ -25,8 +40,20 @@ pub(super) struct Site {
     version: u8,
     base: f64,
     central: Vec<Block>,
+    // x, z, half-extents, deck, height, cosine and sine of local yaw.
+    // Below-grade decks require a separate datum from the apron.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    services: Vec<[f64; 8]>,
+    pads: Vec<[f64; 3]>,
+    terraces: Vec<[f64; 7]>,
+    #[serde(skip)]
+    extent: [f64; 2],
     districts: Vec<District>,
+    roads: Vec<Section>,
 }
+
+/// What contact reports on a road. Parcels count up from 2.
+const ROADS: u32 = 1000;
 
 struct Stream(u32);
 impl Stream {
@@ -42,57 +69,530 @@ impl Stream {
     }
 }
 
+// Set out a campus in the coordinates of its service street. A long winter
+// concourse, a tall cluster of residences and a refinery have different
+// hierarchies. In every case preserve an open court facing the supply road.
+// Roofs, the map and the renderer share the same measured distances.
 impl District {
-    fn lots(&mut self, sky: f64) {
+    fn campus(&mut self, theme: Theme, sky: f64, intensity: f64) {
         let mut rng = Stream(self.seed);
-        let target = match self.kind {
-            "habitat" => 93.,
-            "array" => 170.,
-            "yards" => 196.,
-            "cargo" => 138.,
-            _ => 119.,
+        let polar = theme == Theme::Ice;
+        let civil = self.kind == "habitat";
+        let factory = matches!(self.kind, "plant" | "power");
+        let dense = theme == Theme::Alpine && intensity > 0.2;
+        let along_z = self.half_z > self.half_x;
+        let (w, d, aspect) = if along_z {
+            (self.half_z - 7., self.half_x - 7., self.x)
+        } else {
+            (self.half_x - 7., self.half_z - 7., self.z)
         };
-        // Split rectangular lots around service streets, retaining big
-        // uninterrupted footprints for assembly halls and optical arrays.
-        let mut work = vec![(self.x, self.z, self.half_x - 10., self.half_z - 10.)];
-        while let Some((x, z, w, d)) = work.pop() {
-            let along = if w > d * 1.28 {
-                true
-            } else if d > w * 1.28 {
-                false
+        let outward = if aspect < 0. { -1. } else { 1. };
+        let pos = |u: f64, v: f64| {
+            if along_z {
+                [self.x + outward * v, self.z + u]
             } else {
-                rng.word() & 1 == 0
-            };
-            let span = if along { w } else { d };
-            if work.len() + self.blocks.len() < 29 && span > target * rng.range(0.67, 1.2) {
-                let a = span * rng.range(0.34, 0.66);
-                let b = span - a;
-                let street = rng.range(3., 7.);
-                if along {
-                    work.push((x - b, z, a - street, d));
-                    work.push((x + a, z, b - street, d));
+                [self.x + u, self.z + outward * v]
+            }
+        };
+        let hall = (w * rng.range(0.20, 0.46))
+            .clamp(
+                38.,
+                if polar {
+                    166.
+                } else if civil {
+                    93.
                 } else {
-                    work.push((x, z - b, w, a - street));
-                    work.push((x, z + a, w, b - street));
+                    122.
+                },
+            )
+            .min(w * 0.64);
+        let length = (d * rng.range(0.32, 0.65))
+            .min(if polar { 112. } else { 94. })
+            .max(19.)
+            .min(d * 0.6);
+        let seat = (w - hall) * rng.range(-0.62, 0.62);
+        let apron = (-d * 0.21).max(-67.);
+        let concourse = (apron + 26. + length).min(d - length);
+        let space = if matches!(self.kind, "cargo" | "habitat" | "yards") && d > 130. {
+            48.
+        } else {
+            31.
+        };
+        let court = (concourse - length - space).max(-d + 26.);
+        self.hub = pos(seat * 0.42, court);
+        let cap = match self.kind {
+            "habitat" if polar => rng.range(52., 92.) + intensity * 95.,
+            // Long-range landmarks only grow in a shared business centre.
+            // Quantise the occupied storeys before allowing roof equipment.
+            "habitat" => 12. + 4.2 * (rng.range(6., 13.) + intensity * rng.range(47., 94.)).round(),
+            "power" => rng.range(65., 129.) + intensity * 78.,
+            "plant" => rng.range(42., 99.) + intensity * 49.,
+            "cargo" => rng.range(38., 86.),
+            "array" => rng.range(23., 49.),
+            _ => rng.range(36., 95.),
+        } * sky;
+        let mut site = |u: f64, v: f64, a: f64, b: f64, height: f64, role: &'static str| {
+            if a < 11. || b < 10. || u.abs() + a > w + 0.01 || v.abs() + b > d + 0.01 {
+                return false;
+            }
+            let [x, z] = pos(u, v);
+            let (hx, hz) = if along_z { (b, a) } else { (a, b) };
+            if self
+                .blocks
+                .iter()
+                .any(|q| (q[0] - x).abs() < hx + q[2] + 5. && (q[1] - z).abs() < hz + q[3] + 5.)
+            {
+                return false;
+            }
+            self.blocks.push([x, z, hx, hz, height.round().max(6.)]);
+            self.uses.push(role);
+            true
+        };
+        site(seat, concourse, hall, length, cap, self.kind);
+        // The wings inherit the datum of the main building. Their floors
+        // step down to the sidings and stop at different distances.
+        let pitch = if polar {
+            114.
+        } else if civil {
+            59.
+        } else {
+            87.
+        };
+        for sign in [-1., 1.] {
+            let mut edge = seat + sign * hall;
+            let mut shoulder = cap;
+            let stop = w - rng.range(0., w * 0.16);
+            for j in 0..6 {
+                let gap = if polar {
+                    rng.range(26., 58.)
+                } else {
+                    rng.range(14., 35.)
+                };
+                let rem = stop - edge * sign - gap;
+                if rem < 32. {
+                    break;
                 }
+                let u = (pitch * rng.range(0.58, 1.25)).min(rem * 0.5);
+                let v = (length * rng.range(0.57, 1.11)).max(17.).min(d * 0.56);
+                let mid = (concourse + length * rng.range(-0.48, 0.42))
+                    .min(d - v)
+                    .max(-d + v);
+                let h = if j == 0 {
+                    (cap * rng.range(0.35, 0.68)).max(15.)
+                } else {
+                    (shoulder * rng.range(0.5, 0.99)).max(12.)
+                };
+                let role = if j > 0 && (civil || factory) && rng.word().is_multiple_of(2) {
+                    "cargo"
+                } else {
+                    self.kind
+                };
+                let centre = edge + sign * (gap + u);
+                site(centre, mid, u, v, h, role);
+                shoulder = h;
+                edge = centre + sign * u;
+            }
+        }
+        // Short service streets start where they can intersect the main
+        // gallery. Keeping the entrance open makes the plan an E, a hook
+        // or a staggered comb, never a block filling the surveyed rectangle.
+        let pitch = if dense {
+            37.
+        } else if polar {
+            86.
+        } else {
+            61.
+        };
+        let low = if dense { 11. } else { 17. };
+        for side in [-1., 1.] {
+            let start = if side > 0. {
+                concourse + length
+            } else {
+                concourse - length
+            };
+            let mut row = start * side + rng.range(17., if polar { 52. } else { 32. });
+            let stop = d - rng.range(0., d * 0.17);
+            for k in 0..5 {
+                let b = (pitch * rng.range(0.74, 1.29)).min((stop - row) * 0.5);
+                if b < low {
+                    break;
+                }
+                let v = (row + b) * side;
+                let mut cursor = -w + rng.range(0., w * 0.38);
+                let end = w - rng.range(0., w * 0.33);
+                let near = if k == 0 { 1. } else { 0.68 };
+                for j in 0..10 {
+                    let a = (pitch * rng.range(0.58, 1.34)).min((end - cursor) * 0.5);
+                    if a < low {
+                        break;
+                    }
+                    let mut u = cursor + a;
+                    cursor += 2. * a + rng.range(12., 31.);
+                    if side < 0. {
+                        let offset = (seat * 0.42 - u).abs() - a;
+                        let gap = if k == 0 { 37. } else { 22. };
+                        if offset < gap {
+                            cursor = cursor.max(seat * 0.42 + gap);
+                            continue;
+                        }
+                    }
+                    let half = b * rng.range(0.64, 1.);
+                    u += rng.range(-0.15, 0.15) * a;
+                    let role = match (self.kind, j % 3, k) {
+                        ("habitat", _, 0) if polar || !rng.word().is_multiple_of(4) => "habitat",
+                        ("habitat", _, _) if dense => "habitat",
+                        ("habitat", 0, _) | ("power", 0, _) => "yards",
+                        ("plant", 0, _) | ("power", 2, _) => "plant",
+                        ("power", _, _) => "array",
+                        ("array", 0, _) => "array",
+                        ("plant", _, _) | ("yards", _, _) if j % 2 == 1 => "cargo",
+                        (_, _, _) if j == 0 => "yards",
+                        _ => "cargo",
+                    };
+                    let h = match role {
+                        "habitat" if dense => (cap * rng.range(0.13, 0.68)).min(267.),
+                        "habitat" => cap * rng.range(0.28, 0.71),
+                        "plant" => cap * rng.range(0.22, 0.74),
+                        "array" => rng.range(14., 32.),
+                        "cargo" => rng.range(14., 47.),
+                        _ => rng.range(17., 39.),
+                    };
+                    site(u, v, a * 0.89, half, h * near, role);
+                }
+                row += 2. * b + rng.range(13., 37.);
+            }
+        }
+        self.passages(polar, civil || factory);
+        if civil || matches!(self.kind, "cargo" | "yards") {
+            self.taxi_pad();
+        }
+    }
+
+    fn taxi_pad(&mut self) {
+        // Use the empty side of an existing forecourt. Leave a dedicated
+        // loading stop clear of the approach and every service building.
+        let room = |x: f64, z: f64| {
+            self.blocks.iter().chain(&self.spans).fold(
+                (self.half_x - (x - self.x).abs()).min(self.half_z - (z - self.z).abs()),
+                |limit, b| {
+                    limit.min(
+                        ((x - b[0]).abs() - b[2])
+                            .max(0.)
+                            .hypot(((z - b[1]).abs() - b[3]).max(0.)),
+                    )
+                },
+            )
+        };
+        let [x, z] = self.hub;
+        for radius in [32., 24.] {
+            if room(x, z) < radius + 6. {
                 continue;
             }
-            let height = match self.kind {
-                "habitat" => (55. + rng.range(0., 1.).powi(2) * 340.) * sky,
-                "array" => rng.range(10., 36.),
-                "power" => rng.range(68., 219.) * sky,
-                "plant" => rng.range(35., 176.) * sky,
-                "cargo" => rng.range(18., 82.),
-                _ => rng.range(12., 66.),
+            let mut best = 13.;
+            for (a, b) in [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)] {
+                let dx = (radius + 20.) * a;
+                let dz = (radius + 20.) * b;
+                let clearance = (1..=4)
+                    .map(|k| room(x + dx * f64::from(k) / 4., z + dz * f64::from(k) / 4.))
+                    .fold(80., f64::min);
+                if clearance > best {
+                    self.pad = Some(radius);
+                    self.stop = Some([x + dx, z + dz]);
+                    best = clearance;
+                }
+            }
+            if self.pad.is_some() {
+                break;
+            }
+        }
+    }
+    // The foundation of a remote site is cut to the size of its equipment.
+    // A single long head house with an off-axis workshop occupies a crest
+    // far more naturally than a copy of the central district grid.
+    fn station(&mut self, distance: usize) {
+        let mut rng = Stream(self.seed);
+        let rot = self.half_z > self.half_x;
+        let (u, v) = if rot {
+            (self.half_z, self.half_x)
+        } else {
+            (self.half_x, self.half_z)
+        };
+        let pos = |x: f64, z: f64, a: f64, b: f64, h: f64| {
+            if rot {
+                [self.x + z, self.z + x, b, a, h]
+            } else {
+                [self.x + x, self.z + z, a, b, h]
+            }
+        };
+        let span = u * rng.range(0.36, 0.61);
+        let width = (v * 0.38).min(48.);
+        let height = if self.kind == "power" {
+            rng.range(67., 112.)
+        } else {
+            rng.range(19., 61.)
+        };
+        self.blocks
+            .push(pos(-u * 0.21, v * 0.26, span, width, height));
+        self.uses.push(self.kind);
+        let court = pos(-u * 0.25, -v * 0.44, 0., 0., 0.);
+        self.hub = [court[0], court[1]];
+        if distance < 2 && u > 82. {
+            self.blocks
+                .push(pos(u * 0.69, -v * 0.05, u * 0.21, v * 0.51, height * 0.61));
+            self.uses.push("yards");
+        }
+        if distance == 0 && v > 87. {
+            self.blocks
+                .push(pos(-u * 0.64, -v * 0.54, u * 0.21, v * 0.19, 19.));
+            self.uses.push("cargo");
+        }
+    }
+
+    // Join facing walls only. Do not put two corridors through each other,
+    // a third building or the open delivery court. All heights are relative
+    // to the same survey as the manufacturing geometry.
+    fn passages(&mut self, polar: bool, linked: bool) {
+        for (i, b) in self.blocks.iter().enumerate().skip(1) {
+            if self.uses.get(i) == Some(&"array") {
+                continue;
+            }
+            let mut best = None;
+            let mut nearest = if polar {
+                150.
+            } else if linked {
+                91.
+            } else {
+                37.
             };
-            let (u, v) = (w * rng.range(0.68, 1.), d * rng.range(0.65, 1.));
-            self.blocks.push([
-                x + rng.range(u - w, w - u),
-                z + rng.range(v - d, d - v),
-                u,
-                v,
-                height.round(),
-            ]);
+            for (j, a) in self.blocks[..i].iter().enumerate() {
+                if self.uses.get(j) == Some(&"array") {
+                    continue;
+                }
+                let roof = (a[4].min(b[4]) * 0.48)
+                    .floor()
+                    .min(if polar { 81. } else { 119. });
+                if roof < 15. {
+                    continue;
+                }
+                for k in 0..2 {
+                    let l = 1 - k;
+                    let gap = (b[k] - a[k]).abs() - a[k + 2] - b[k + 2];
+                    let lo = (b[l] - b[l + 2]).max(a[l] - a[l + 2]);
+                    let hi = (b[l] + b[l + 2]).min(a[l] + a[l + 2]);
+                    if gap < 8. || gap >= nearest || hi - lo < 19. {
+                        continue;
+                    }
+                    let width =
+                        ((hi - lo) * 0.28)
+                            .min(roof * 0.33)
+                            .min(if polar { 23. } else { 13. });
+                    let mut span = [0., 0., 0., 0., roof];
+                    span[k] = a[k] + (b[k] - a[k]).signum() * (a[k + 2] + gap * 0.5);
+                    span[l] = (lo + hi) * 0.5;
+                    span[k + 2] = gap * 0.5;
+                    span[l + 2] = width;
+                    let overlap = |c: &Block| {
+                        (span[0] - c[0]).abs() + 0.05 < span[2] + c[2]
+                            && (span[1] - c[1]).abs() + 0.05 < span[3] + c[3]
+                    };
+                    if self.blocks.iter().chain(self.spans.iter()).any(overlap)
+                        || overlap(&[self.hub[0], self.hub[1], 13., 13., 1.])
+                    {
+                        continue;
+                    }
+                    nearest = gap;
+                    best = Some((j, width, span));
+                }
+            }
+            if let Some((j, width, span)) = best {
+                self.bridge.push((j, i, span[4], width));
+                self.spans.push(span);
+            }
+        }
+    }
+}
+
+// The same survey drives the opening machinery and ground markings in the
+// client. Never fill an elevator shaft with a solid roof proxy. Each lane has
+// four walls and a clear, ground-level landing deck in the middle. The doors
+// retract before the ship reaches the rim, including on a vertical approach.
+#[derive(Deserialize)]
+struct GravingDock {
+    x: f64,
+    z: f64,
+    u: f64,
+    v: f64,
+    roof: f64,
+    depth: f64,
+    wing: f64,
+    end: f64,
+}
+
+#[derive(Deserialize)]
+struct Airfield {
+    capital: Option<GravingDock>,
+    bays: Vec<[f64; 2]>,
+    terraces: Vec<[f64; 7]>,
+    pads: Vec<[f64; 2]>,
+    piers: Vec<[f64; 6]>,
+    areas: Vec<[f64; 4]>,
+    carrier: Option<[f64; 4]>,
+}
+#[derive(Deserialize)]
+struct Airfields {
+    alpine: Airfield,
+    ice: Airfield,
+    badlands: Airfield,
+}
+
+fn airfield(theme: Theme) -> Result<Airfield, String> {
+    let fields: Airfields = serde_json::from_str(include_str!(
+        "../../../web/src/sandbox/berths/airfields.json"
+    ))
+    .map_err(|e| e.to_string())?;
+    Ok(match theme {
+        Theme::Ice => fields.ice,
+        Theme::Badlands => fields.badlands,
+        _ => fields.alpine,
+    })
+}
+
+// Mobile service parties only move once the vehicle has made contact,
+// when this simulation is already at rest. The traffic chart and flight
+// collision both see the equipment at the receiving stop.
+fn service_kit(theme: Theme) -> Result<Vec<[f64; 8]>, String> {
+    type Row = (
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        serde::de::IgnoredAny,
+        serde::de::IgnoredAny,
+        f64,
+    );
+    #[derive(Deserialize)]
+    struct Survey {
+        ice: Vec<Row>,
+        badlands: Vec<Row>,
+        alpine: Vec<Row>,
+    }
+    let chart: Survey = serde_json::from_str(include_str!(
+        "../../../web/src/sandbox/servicing/footprints.json"
+    ))
+    .map_err(|e| e.to_string())?;
+    let entries = match theme {
+        Theme::Ice => chart.ice,
+        Theme::Badlands => chart.badlands,
+        _ => chart.alpine,
+    };
+    Ok(entries
+        .into_iter()
+        .map(|(x, z, u, v, y, h, _, _, turn)| {
+            let (s, c) = (turn * std::f64::consts::FRAC_PI_2).sin_cos();
+            [x, z, u, v, y, h, c, s]
+        })
+        .collect())
+}
+
+impl Airfield {
+    /// What no road may cross, with room for a truck: piers, terraces, stands
+    /// and docks. Kept equal to `berths/reserve.ts`.
+    fn reserved(&self) -> Vec<[f64; 4]> {
+        let piers = self.piers.iter().map(|&[x, z, u, v, ..]| [x, z, u, v]);
+        let terraces = self.terraces.iter().map(|&[x, z, u, v, ..]| [x, z, u, v]);
+        let bays = self.bays.iter().map(|&[x, z]| [x, z, 108., 103.]);
+        let pads = self.pads.iter().map(|&[x, z]| [x, z, 80., 80.]);
+        let dock = self.capital.iter().map(|d| [d.x, d.z, d.wing, d.end]);
+        let carrier = self.carrier.iter().map(|&[x, z, r, _]| [x, z, r, r]);
+        piers
+            .chain(terraces)
+            .chain(bays)
+            .chain(pads)
+            .chain(dock)
+            .chain(carrier)
+            .map(|[x, z, u, v]| [x, z, u + 14., v + 14.])
+            .collect()
+    }
+    fn grade(&self, recipe: &mut Definition, axis: &[f64], solids: &mut Vec<Block>) {
+        // Extend to the next sample on either side of each plaza. This
+        // keeps the full perimeter level even on the coarsest contact mesh.
+        for &[x, z, u, v] in &self.areas {
+            let extend = |p: f64, r: f64| {
+                let west = axis.partition_point(|&q| q < p - r - 1.) - 1;
+                let east = axis.partition_point(|&q| q <= p + r + 1.);
+                (p - axis[west]).max(axis[east] - p) + 2.
+            };
+            recipe.grades.push(Grade {
+                id: 1000 + recipe.grades.len() as u32,
+                priority: 0,
+                direction: Vec3::new(recipe.radius_m, x, -z).normalize().into(),
+                yaw_rad: 0.,
+                half_extent_m: [extend(x, u), extend(z, v)],
+                shoulder_m: 758.,
+                elevation_m: APRON_M,
+            });
+        }
+        if let Some(ref dock) = self.capital {
+            // Carve into actual terrain. Extend one survey sample beyond
+            // either wall so interpolation never raises the receiving floor.
+            let cut = |p: f64, clear: f64| {
+                let west = axis.partition_point(|&q| q < p - clear - 1.) - 1;
+                let east = axis.partition_point(|&q| q <= p + clear + 1.);
+                (p - axis[west]).max(axis[east] - p) + 1.
+            };
+            recipe.grades.push(Grade {
+                id: 4100,
+                priority: 4,
+                direction: Vec3::new(recipe.radius_m, dock.x, -dock.z)
+                    .normalize()
+                    .into(),
+                yaw_rad: 0.,
+                half_extent_m: [cut(dock.x, dock.u), cut(dock.z, dock.v)],
+                shoulder_m: 12.,
+                elevation_m: APRON_M - dock.depth,
+            });
+            // Wide buttresses span the cut. The ribs and retracted leaves
+            // are outside the full-height vertical flight envelope.
+            let side = 0.5 * (dock.wing - dock.u);
+            let end = 0.5 * (dock.end - dock.v);
+            for s in [-1., 1.] {
+                solids.push([
+                    dock.x + s * (dock.u + side),
+                    dock.z,
+                    side,
+                    dock.v,
+                    dock.roof + 23.,
+                ]);
+                solids.push([
+                    dock.x,
+                    dock.z + s * (dock.v + end),
+                    dock.wing,
+                    end,
+                    dock.roof + 17.,
+                ]);
+                // The projector housings above the end bearings have
+                // individual footprints and leave the full throat clear.
+                for k in [-1., 1.] {
+                    solids.push([
+                        dock.x + k * (dock.u + 38.),
+                        dock.z + s * (dock.v + 56.),
+                        2.2,
+                        2.2,
+                        dock.roof + 26.6,
+                    ]);
+                }
+            }
+        }
+        for &[x, z, u, v, h, _] in &self.piers {
+            solids.push([x, z, u, v, h]);
+        }
+        for &[x, z] in &self.bays {
+            for s in [-1., 1.] {
+                solids.push([x + s * 84., z, 24., 103., 142.]);
+                solids.push([x, z + s * 81.5, 60., 21.5, 112.]);
+            }
         }
     }
 }
@@ -136,18 +636,68 @@ pub(super) fn hub(theme: Theme) -> Grade {
 }
 
 impl Site {
-    pub fn design(key: WorldKey, recipe: &mut Definition, axis: &[f64]) -> Result<Self, String> {
+    /// `laid` are the roads of this very site, if another thread planned them.
+    pub fn design(
+        key: WorldKey,
+        recipe: &mut Definition,
+        axis: &[f64],
+        laid: Option<Vec<Section>>,
+    ) -> Result<Self, String> {
         let mut site = Self {
-            version: 1,
+            version: 2,
             base: APRON_M,
             central: vec![],
+            services: vec![],
+            pads: vec![],
+            terraces: vec![],
+            extent: [0.; 2],
             districts: vec![],
+            roads: vec![],
         };
         if !key.port {
             return Ok(site);
         }
         let (cx, cz, cw, cd, json) = apron(key.theme);
         site.central = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let field = airfield(key.theme)?;
+        field.grade(recipe, axis, &mut site.central);
+        // Flat deck targets are circles within the clear openings. The
+        // surrounding structures remain solid even below an advertised roof.
+        site.pads.push([0., 0., 40.]);
+        if let Some(ref dock) = field.capital {
+            site.pads.push([dock.x, dock.z, dock.u - 58.]);
+        }
+        site.terraces.clone_from(&field.terraces);
+        site.pads.extend(
+            field
+                .terraces
+                .iter()
+                .map(|&[x, z, _, _, _, _, r]| [x, z, r]),
+        );
+        site.pads
+            .extend(field.pads.iter().map(|&[x, z]| [x, z, 40.]));
+        site.pads
+            .extend(field.bays.iter().map(|&[x, z]| [x, z, 50.]));
+        if matches!(key.theme, Theme::Ice | Theme::Badlands) {
+            #[derive(Deserialize)]
+            struct Mounts {
+                ice: Vec<Block>,
+                badlands: Vec<Block>,
+            }
+            let mounts: Mounts = serde_json::from_str(include_str!(
+                "../../../web/src/sandbox/launchworks/clearance.json"
+            ))
+            .map_err(|e| e.to_string())?;
+            site.central.extend(if key.theme == Theme::Ice {
+                mounts.ice
+            } else {
+                mounts.badlands
+            });
+        }
+        site.services = service_kit(key.theme)?;
+        site.extent = site.central.iter().fold([0_f64; 2], |[u, v], b| {
+            [u.max(b[0].abs() + b[2]), v.max(b[1].abs() + b[3])]
+        });
         let source = recipe.clone().build()?;
         // Lots lie close together. What one probe works out saves time for the
         // next and never changes a height.
@@ -155,7 +705,7 @@ impl Site {
         let (salt, count, sky, kinds) = match key.theme {
             Theme::Ice => (
                 0xdb1e_09e3,
-                37,
+                44,
                 0.84,
                 [
                     "array", "power", "plant", "cargo", "habitat", "array", "yards", "power",
@@ -163,7 +713,7 @@ impl Site {
             ),
             Theme::Badlands => (
                 0x20fa_7715,
-                57,
+                51,
                 1.12,
                 [
                     "plant", "plant", "power", "yards", "cargo", "habitat", "array", "power",
@@ -197,6 +747,9 @@ impl Site {
             // retaining wall into a neighbor's flat.
             if x.abs() < half_x + 330.
                 || ((x - cx).abs() < cw + half_x + 302. && (z - cz).abs() < cd + half_z + 302.)
+                || field.areas.iter().any(|&[u, v, w, h]| {
+                    (x - u).abs() < half_x + w + 287. && (z - v).abs() < half_z + h + 287.
+                })
                 || (key.theme == Theme::Ice
                     && (x + 2800.).abs() < half_x + 330.
                     && (z + 2750.).abs() < half_z + 330.)
@@ -207,10 +760,15 @@ impl Site {
             {
                 continue;
             }
-            let Some(base) = datum(&source, &mut memo, x, z, half_x, half_z)? else {
+            let Some(mut base) = datum(&source, &mut memo, x, z, half_x, half_z)? else {
                 continue;
             };
-            let mut d = District {
+            // The level ground lies 3 m below the slab. Keep it out of the
+            // water, and dry when waves run up the bank.
+            if let Some(sea) = key.sea_level_m() {
+                base = base.max(sea + 8.);
+            }
+            let d = District {
                 x,
                 z,
                 half_x,
@@ -218,9 +776,18 @@ impl Site {
                 base,
                 kind: kinds[(stream.word() % 8) as usize],
                 seed: stream.word(),
+                outpost: false,
+                open_ground: true,
+                hub: [x, z],
+                core: 0,
+                pad: None,
+                stop: None,
+                uses: vec![],
+                bridge: vec![],
+                spans: vec![],
                 blocks: vec![],
             };
-            d.lots(sky);
+
             recipe.grades.push(Grade {
                 id: 2 + site.districts.len() as u32,
                 priority: 1,
@@ -235,9 +802,197 @@ impl Site {
                 break;
             }
         }
+        // Allocate uses by proximity to developed neighbours, terrain and
+        // the public side of this terminal. Do not seed isolated skyscrapers
+        // on distant ridges. Different districts share one density gradient.
+        let mut ranking = Vec::new();
+        for d in &site.districts {
+            let front = match key.theme {
+                Theme::Ice => (d.x - 1130.).hypot(d.z - 2250.),
+                Theme::Badlands => (d.x + 2130.).hypot(d.z - 100.),
+                _ => (d.x - 2130.).hypot((d.z - 140.) * 0.69),
+            };
+            let neighbors = site
+                .districts
+                .iter()
+                .filter(|q| (d.x - q.x).hypot(d.z - q.z) < 2080.)
+                .count()
+                .saturating_sub(1);
+            let density = ((1. - front / 4310.).max(0.).powf(1.24)
+                * (neighbors as f64 / 2.).min(1.)
+                / (1. + (d.base - APRON_M).abs() / 310.))
+                .min(1.);
+            ranking.push(density)
+        }
+        for (d, strength) in site.districts.iter_mut().zip(ranking) {
+            if strength > 0.26 {
+                d.kind = "habitat";
+            } else if d.kind == "habitat" && d.x.hypot(d.z) > 5470. {
+                d.kind = if d.seed & 1 == 1 { "yards" } else { "cargo" };
+            }
+            d.campus(key.theme, sky, strength);
+            if let Some(r) = d.pad {
+                site.pads.push([d.hub[0], d.hub[1], r]);
+            }
+        }
+        // Outside the trunk road network, a chain of pump, radio and
+        // survey sites follows low-relief saddles. Use a separate stream so
+        // extending the range never reshuffles buildings closer to town.
+        let mut outer = Stream(key.seed ^ salt ^ 0x658b_f82d);
+        let mut occupied: Vec<[f64; 4]> = vec![];
+        for i in 0..900 {
+            if site.districts.len() >= (count + 14).min(64) {
+                break;
+            }
+            let remote = occupied.len() % 3;
+            let radius = outer.range(9300., 12150.) + 2700. * remote as f64;
+            let bearing = (i % 11) as f64 * 2.4 + outer.range(-0.32, 0.32);
+            let (sin, cos) = bearing.sin_cos();
+            // The physical grade still covers a whole mesh cell. The
+            // outpost itself occupies a smaller ledge within that cell.
+            let (x, u) = parcel(axis, radius * cos, 94.);
+            let (z, v) = parcel(axis, radius * sin, 94.);
+            let separation = |a: f64, b: f64, w: f64, h: f64| {
+                (x - a).abs() < u + w + 484. && (z - b).abs() < v + h + 484.
+            };
+            if x.abs() < u + 390.
+                || u < 61.
+                || v < 61.
+                || occupied.iter().any(|&[a, b, w, h]| separation(a, b, w, h))
+                || site
+                    .districts
+                    .iter()
+                    .any(|d| separation(d.x, d.z, d.half_x, d.half_z))
+            {
+                continue;
+            }
+            let Some(mut base) = datum(&source, &mut memo, x, z, u, v)? else {
+                continue;
+            };
+            if let Some(sea) = key.sea_level_m() {
+                base = base.max(sea + 8.);
+            }
+            let half_x = u.min(outer.range(73., 186. - 37. * remote as f64));
+            let half_z = v.min(outer.range(71., 154. - 35. * remote as f64));
+            let kind = match (key.theme, outer.word() % 6) {
+                (_, 0) | (Theme::Ice, 1 | 2) | (Theme::Badlands, 2) => "array",
+                (_, 3) | (Theme::Ice, 4) => "power",
+                (Theme::Badlands, 1 | 4) => "plant",
+                (_, 1) => "habitat",
+                (_, 5) => "yards",
+                _ => "cargo",
+            };
+            let mut d = District {
+                x,
+                z,
+                half_x,
+                half_z,
+                base,
+                kind,
+                seed: outer.word(),
+                outpost: true,
+                open_ground: true,
+                hub: [x, z],
+                core: 0,
+                pad: None,
+                stop: None,
+                uses: vec![],
+                bridge: vec![],
+                spans: vec![],
+                blocks: vec![],
+            };
+            d.station(remote);
+            occupied.push([x, z, u, v]);
+            recipe.grades.push(Grade {
+                id: 2 + site.districts.len() as u32,
+                priority: 1,
+                direction: Vec3::new(recipe.radius_m, x, -z).normalize().into(),
+                yaw_rad: 0.,
+                half_extent_m: [u + 10., v + 10.],
+                shoulder_m: 367.,
+                elevation_m: base - 3.,
+            });
+            site.districts.push(d);
+        }
+        site.roads = match laid {
+            Some(roads) => roads,
+            None => site.connect(key, recipe, &field, [cx, cz, cw, cd])?,
+        };
+        recipe.roads = Some(Network {
+            id: ROADS,
+            direction: [1., 0., 0.],
+            roads: site.roads.iter().map(Section::built).collect(),
+        });
         Ok(site)
     }
 
+    /// Plan the roads on the land with all parcels level.
+    fn connect(
+        &self,
+        key: WorldKey,
+        recipe: &Definition,
+        field: &Airfield,
+        [cx, cz, cw, cd]: [f64; 4],
+    ) -> Result<Vec<Section>, String> {
+        let graded = recipe.clone().build()?;
+        let mut memo = Memo::default();
+        // Level ground: the plazas of the port, then the parcels.
+        let plaza = |&[x, z, u, v]: &[f64; 4]| Parcel {
+            x,
+            z,
+            half: [u, v],
+            stop: None,
+        };
+        let mut parcels: Vec<_> = field.areas.iter().map(plaza).collect();
+        let mut blocked = field.reserved();
+        for d in &self.districts {
+            parcels.push(Parcel {
+                x: d.x,
+                z: d.z,
+                half: [d.half_x + 10., d.half_z + 10.],
+                stop: (!d.outpost).then(|| d.stop.unwrap_or(d.hub)),
+            });
+            let halls = d.blocks.iter().map(|&[x, z, u, v, _]| [x, z, u, v]);
+            let pad = d.pad.map(|r| [d.hub[0], d.hub[1], r, r]);
+            blocked.extend(
+                halls
+                    .chain(pad)
+                    .map(|[x, z, u, v]| [x, z, u + 10., v + 10.]),
+            );
+        }
+        let hub = Some(Parcel {
+            x: cx,
+            z: cz,
+            half: [cw, cd],
+            stop: None,
+        });
+        Ok(roads::plan(
+            key.theme,
+            &parcels,
+            &blocked,
+            hub,
+            key.sea_level_m(),
+            |x, z, detail_m| {
+                let n = Vec3::new(recipe.radius_m, x, -z).normalize();
+                graded
+                    .view(n, detail_m.max(super::CELL_M), &mut memo)
+                    .map_or(f64::NAN, |s| s.height_m)
+            },
+        ))
+    }
+    pub fn roads(&self) -> &[Section] {
+        &self.roads
+    }
+
+    // The outer guard band catches lateral strikes. Only the broad
+    // load-bearing surface inside the bevel is a horizontal landing floor.
+    pub(super) fn deck_surface(&self, x: f64, z: f64, roof: f64) -> bool {
+        self.terraces.iter().any(|&[a, b, w, d, cut, h, _]| {
+            let u = (x - a).abs() + 4.;
+            let v = (z - b).abs() + 4.;
+            roof == self.base + h && u <= w && v <= d && u + v <= w + d - cut
+        })
+    }
     pub fn peak(&self) -> f64 {
         if self.central.is_empty() {
             return 0.;
@@ -262,12 +1017,60 @@ impl Site {
             top
         };
         let mut top = f64::NEG_INFINITY;
-        if overlaps(0., 0., 2210., 1880.) {
+        if overlaps(0., 0., self.extent[0], self.extent[1]) {
             top = maximum(&self.central, self.base, top)
+        }
+        // Test the two axes of the swept chart box followed by the
+        // two axes of the part. An axis-aligned approximation alone
+        // would make invisible corners on the diagonal service roads.
+        for &[a, b, w, d, y, h, c, s] in &self.services {
+            if self.base + y + h <= top || (a - x).abs() > w + d + dx || (b - z).abs() > w + d + dz
+            {
+                continue;
+            }
+            let (m, n) = (c.abs(), s.abs());
+            let (p, q) = (x - a, z - b);
+            if overlaps(a, b, m * w + n * d, n * w + m * d)
+                && (c * p - s * q).abs() <= w + m * dx + n * dz
+                && (s * p + c * q).abs() <= d + n * dx + m * dz
+            {
+                top = self.base + y + h;
+            }
+        }
+        // A support rectangle clipped by four 45 degree edge planes. The
+        // same half-spaces define visible bevels and swept contact. Side
+        // impacts stay solid, even when approaching a clipped corner.
+        for &[a, b, w, d, cut, h, _] in &self.terraces {
+            let u = (x - a).abs() - dx;
+            let v = (z - b).abs() - dz;
+            if u <= w && v <= d && u + v <= w + d - cut {
+                top = top.max(self.base + h);
+            }
         }
         for d in &self.districts {
             if overlaps(d.x, d.z, d.half_x, d.half_z) {
-                top = maximum(&d.blocks, d.base, top.max(d.base + 1.));
+                top = maximum(&d.blocks, d.base, top);
+                top = maximum(&d.spans, d.base, top);
+                // Roadside ground supply sits outside the ship clearance.
+                // The signed road normal is cardinal (see taxi_pad). Use
+                // exactly the plinth and case dimensions in districts/tender.
+                if let (true, Some(r), Some([tx, tz])) = (d.open_ground, d.pad, d.stop) {
+                    let [a, b] = d.hub;
+                    let (s, c) = ((tx - a) / (r + 20.), (tz - b) / (r + 20.));
+                    let (u, v) = if s.abs() > 0.5 {
+                        (0.98, 1.98)
+                    } else {
+                        (1.98, 0.98)
+                    };
+                    if overlaps(
+                        a + c * 5.71 + s * (r + 1.648),
+                        b - s * 5.71 + c * (r + 1.648),
+                        u,
+                        v,
+                    ) {
+                        top = top.max(d.base - 3. + 1.772);
+                    }
+                }
             }
         }
         top
@@ -318,4 +1121,13 @@ fn datum(
         return Ok(None);
     }
     Ok(Some((mean.round() + 8.).min(planet.definition().relief_m)))
+}
+
+impl super::World {
+    pub(crate) fn on_landing_pad(&self, [east, south]: [f64; 2]) -> bool {
+        self.facilities
+            .pads
+            .iter()
+            .any(|&[x, z, r]| (east - x).powi(2) + (south - z).powi(2) <= r * r)
+    }
 }

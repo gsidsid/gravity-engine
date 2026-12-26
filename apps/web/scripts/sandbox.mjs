@@ -79,8 +79,16 @@ await runBrowser(
     }
     const wheel = async (delta, level) => {
       await page.mouse.move(500, 350)
-      await page.mouse.wheel(0, delta)
-      await wait('navigation', level.toFixed(4))
+      // Each band now has independent zoom travel plus a detent, and
+      // momentum from one crossing must not activate another one.
+      const arrive = async stop => {
+        const from = await number('navigation')
+        const clicks = from===2 ? (stop===1?11:20) : 6
+        for(let i=0;i<clicks;i++)await page.mouse.wheel(0,Math.sign(delta)*120)
+        await wait('navigation',stop.toFixed(4))
+      }
+      if(level===2&&await number('navigation')===0)await arrive(1)
+      await arrive(level)
     }
     const instrument = async (label) => {
       await click('Instruments')
@@ -281,25 +289,23 @@ await runBrowser(
     await wheel(-490, 1)
     await wheel(-490, 0)
     await wait('view', 'local')
-    await click('Single impulse')
-    await wait('maneuver', 'none')
-    await pull('East', 'positive', 0)
-    await pull('Up', 'negative', 1)
-    await pull('North', 'positive', 2)
+    assert.equal(await page.locator('#node [data-arm]').count(), 0)
+    assert.equal(await button('Single impulse').count(), 0)
+    await click('Orbit target')
+    await wait('maneuver', 'draft')
     await executable('Execute Maneuver')
     await shot('maneuver')
-    await wait('maneuver', 'draft')
     await click('Execute Maneuver')
     await wait('navigation', '1.0000')
-    await wait('maneuver', 'pending')
+    await wait('maneuver', 'active')
     await wheel(490, 2)
-    await wait('maneuver', 'pending')
+    await wait('maneuver', 'active')
     await above('clock', Number(checkpoint) + 0.1)
     await page.keyboard.down('w')
     await wait('maneuver', 'none')
     await wait('program', 'none')
     await page.keyboard.up('w')
-    assert.equal(await number('fuel'), fuel)
+    assert.ok(await number('fuel') <= fuel)
     await restore()
     console.log('Projected glass, station-relative plotting, live clock and manual takeover passed')
 

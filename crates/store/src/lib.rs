@@ -9,13 +9,18 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::{
     collections::BTreeMap,
     hash::{BuildHasher, RandomState},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 mod connect;
 pub use connect::{Managed, connect, migrate};
 mod maintenance;
 pub use maintenance::Maintenance;
+mod placement;
+pub use placement::{Holding, Host, Placement, placements};
+mod regions;
+pub use regions::{close_region, position, regions};
+pub use sqlx::PgPool as Pool;
 mod replay;
 pub use replay::{Audit, audit};
 mod upgrade;
@@ -99,6 +104,9 @@ pub struct Timing {
 const PATIENCE: Duration = Duration::from_millis(250);
 const FIRST_WAIT: Duration = Duration::from_millis(2);
 const LAST_WAIT: Duration = Duration::from_millis(32);
+/// How long the steps since the last checkpoint may take to compute. A restart computes
+/// them again before it can go on.
+const REPLAY: Duration = Duration::from_secs(1);
 pub struct Journal<M> {
     pool: PgPool,
     key: Key,
@@ -106,13 +114,56 @@ pub struct Journal<M> {
     rules: String,
     current: Domain<M>,
     digest: Vec<u8>,
+    /// The tick of the latest checkpoint, and how long the steps since then took.
+    checkpoint: i64,
+    since: Duration,
 }
 struct Candidate<M> {
     next: Domain<M>,
     step: Step,
     checkpoint: Option<Vec<u8>>,
+    /// The checkpoint is only there because the steps before it were slow.
+    extra: bool,
+    since: Duration,
     effects: Effects,
     receipts: Vec<(Vec<u8>, Vec<u8>)>,
+    passages: Vec<Passage>,
+}
+/// One row to write or to mark in `passages`.
+enum Passage {
+    Depart {
+        id: String,
+        target: String,
+        cargo: Vec<u8>,
+    },
+    Arrive {
+        id: String,
+        cargo: Vec<u8>,
+    },
+}
+impl Passage {
+    /// What a step does to the table, from its inputs and the cargo they made.
+    fn list<M: Model>(inputs: &[Sealed<M>], cargo: Vec<Vec<u8>>) -> Result<Vec<Self>> {
+        let mut cargo = cargo.into_iter();
+        let mut all = Vec::new();
+        for input in inputs {
+            match input {
+                Input::Depart {
+                    passage, target, ..
+                } => all.push(Self::Depart {
+                    id: passage.clone(),
+                    target: target.clone(),
+                    cargo: cargo.next().context("missing cargo")?,
+                }),
+                Input::Arrive { passage, cargo } => all.push(Self::Arrive {
+                    id: passage.clone(),
+                    cargo: cargo.clone(),
+                }),
+                _ => {}
+            }
+        }
+        Ok(all)
+    }
 }
 impl<M: Model> Journal<M> {
     pub fn state(&self) -> &Domain<M> {
@@ -169,6 +220,24 @@ impl<M: Model> Journal<M> {
                 .await?;
         }
         tx.commit().await?;
+        Self::recover(pool, key, rules, fence).await
+    }
+    /// Take over a domain that is already saved, at its own time.
+    pub async fn resume(pool: PgPool, key: Key, rules: &str) -> Result<Self> {
+        let fence: Option<i64> = sqlx::query_scalar(
+            "UPDATE frontier SET fence=fence+1 WHERE universe=$1 AND domain=$2 AND rules=$3
+             RETURNING fence",
+        )
+        .bind(&key.universe)
+        .bind(&key.domain)
+        .bind(rules)
+        .fetch_optional(&pool)
+        .await?;
+        let fence = fence.context("no such domain under these rules")?;
+        Self::recover(pool, key, rules, fence).await
+    }
+    async fn recover(pool: PgPool, key: Key, rules: &str, fence: i64) -> Result<Self> {
+        let start = Instant::now();
         let (current, audit) = replay::read::<M>(&pool, &key, rules, false).await?;
         ensure!(audit.fence == fence, "writer superseded during recovery");
         Ok(Self {
@@ -178,7 +247,21 @@ impl<M: Model> Journal<M> {
             rules: rules.into(),
             current,
             digest: audit.digest,
+            checkpoint: audit.checkpoint,
+            // If this server ends soon as well, the next one doesn't compute them again.
+            since: start.elapsed(),
         })
+    }
+    /// Passages that wait to enter this domain, the oldest first, with their cargo.
+    pub async fn waiting(&self) -> Result<Vec<(String, Vec<u8>)>> {
+        Ok(sqlx::query_as(
+            "SELECT id,cargo FROM passages WHERE universe=$1 AND target=$2 AND entered IS NULL
+             ORDER BY departed,id",
+        )
+        .bind(&self.key.universe)
+        .bind(&self.key.domain)
+        .fetch_all(&self.pool)
+        .await?)
     }
     pub async fn outcome(&self, actor: Actor, id: &str) -> Result<Option<Receipt>> {
         let reply: Option<Vec<u8>> = sqlx::query_scalar(
@@ -258,10 +341,21 @@ impl<M: Model> Journal<M> {
     /// The caller resolves retries before sealing. A racing cross-domain duplicate
     /// cannot be committed twice, even if both writers initially see no receipt.
     fn prepare(&self, inputs: &[Sealed<M>], force: bool) -> Result<Candidate<M>> {
-        let (next, effects) = internal(self.current.propose(inputs))?;
+        let start = Instant::now();
+        let gravity_authority::Proposal {
+            next,
+            effects,
+            cargo,
+        } = internal(self.current.compute(inputs))?;
+        let passages = Passage::list::<M>(inputs, cargo)?;
         let state = encode(&next)?;
         let hash = digest(&state);
-        let checkpoint = (force || next.tick.is_multiple_of(next.hz as u64 * 30)).then_some(state);
+        let since = self.since + start.elapsed();
+        // The speed of a machine is no part of the history. An audit accepts any checkpoint
+        // that agrees with the steps.
+        let kept = force || next.tick.is_multiple_of(next.hz as u64 * 30);
+        let extra = !kept && since >= REPLAY;
+        let checkpoint = (kept || extra).then_some(state);
         let step = Step {
             tick: i64::try_from(next.tick)?,
             fence: self.fence,
@@ -301,8 +395,11 @@ impl<M: Model> Journal<M> {
             next,
             step,
             checkpoint,
+            extra,
+            since,
             effects,
             receipts,
+            passages,
         })
     }
     /// Commit one step. A command that already has a receipt fails the whole step.
@@ -327,7 +424,7 @@ impl<M: Model> Journal<M> {
             let mut effects = match result {
                 Ok(effects) => effects,
                 Err(e) if recorded_elsewhere(&e) => {
-                    let lookup = std::time::Instant::now();
+                    let lookup = Instant::now();
                     let found = self.recorded(batch).await?;
                     timing.storage_us += lookup.elapsed().as_micros() as u64;
                     timing.retries += 1;
@@ -394,13 +491,18 @@ impl<M: Model> Journal<M> {
         write: impl AsyncFn(&mut sqlx::PgConnection, &Domain<M>, &Effects) -> Result<()>,
         timing: &mut Timing,
     ) -> Result<Effects> {
-        let simulation = std::time::Instant::now();
+        let simulation = Instant::now();
         let candidate = self.prepare(inputs, force)?;
         timing.simulation_us += simulation.elapsed().as_micros() as u64;
-        let storage = std::time::Instant::now();
+        let storage = Instant::now();
         let result = self.persevere(&candidate, &write, timing).await;
         timing.storage_us += storage.elapsed().as_micros() as u64;
         result?;
+        self.since = candidate.since;
+        if candidate.checkpoint.is_some() {
+            self.checkpoint = candidate.step.tick;
+            self.since = Duration::ZERO;
+        }
         self.current = candidate.next;
         self.digest = candidate.step.digest;
         Ok(candidate.effects)
@@ -420,7 +522,7 @@ impl<M: Model> Journal<M> {
                 Err(e) if retryable(&e) => e,
                 result => return result,
             };
-            let since = conflicted.get_or_insert_with(std::time::Instant::now);
+            let since = conflicted.get_or_insert_with(Instant::now);
             // Half fixed and half random, so that two writers do not stay in step.
             let share = RandomState::new().hash_one(0) as u32 as f64 / f64::from(u32::MAX);
             let wait = most.mul_f64(0.5 + 0.5 * share);
@@ -510,8 +612,39 @@ impl<M: Model> Journal<M> {
             .execute(&mut **tx)
             .await?;
         }
+        for passage in &c.passages {
+            let changed = match passage {
+                Passage::Depart { id, target, cargo } => {
+                    sqlx::query("INSERT INTO passages VALUES($1,$2,$3,$4,$5,NULL,$6)")
+                        .bind(&k.universe)
+                        .bind(id)
+                        .bind(&k.domain)
+                        .bind(s.tick)
+                        .bind(target)
+                        .bind(cargo)
+                }
+                Passage::Arrive { id, cargo } => sqlx::query(
+                    "UPDATE passages SET entered=$1 WHERE universe=$2 AND id=$3 AND target=$4
+                     AND entered IS NULL AND cargo=$5",
+                )
+                .bind(s.tick)
+                .bind(&k.universe)
+                .bind(id)
+                .bind(&k.domain)
+                .bind(cargo),
+            }
+            .execute(&mut **tx)
+            .await?;
+            ensure!(changed.rows_affected() == 1, "PASSAGE_USED_OR_UNKNOWN");
+        }
         if let Some(state) = &c.checkpoint {
-            sqlx::query("INSERT INTO cuts VALUES($1,$2,$3,$4,$5,$6,$7)")
+            sqlx::query("DELETE FROM cuts WHERE universe=$1 AND domain=$2 AND tick=$3 AND extra")
+                .bind(&k.universe)
+                .bind(&k.domain)
+                .bind(self.checkpoint)
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("INSERT INTO cuts VALUES($1,$2,$3,$4,$5,$6,$7,$8)")
                 .bind(&k.universe)
                 .bind(&k.domain)
                 .bind(s.tick)
@@ -519,6 +652,7 @@ impl<M: Model> Journal<M> {
                 .bind(s.to)
                 .bind(state)
                 .bind(&s.digest)
+                .bind(c.extra)
                 .execute(&mut **tx)
                 .await?;
         }

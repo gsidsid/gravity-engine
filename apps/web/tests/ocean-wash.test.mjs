@@ -1,0 +1,219 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { cells, emitters, particles, span, Wash } from '../src/sandbox/ocean/wash.ts'
+import {
+  bands,
+  ripples,
+  packBands,
+  packWaves,
+  rippleCurrent,
+  tileMetres,
+} from '../src/sandbox/ocean/waves.ts'
+
+const still = [0, 0, 0]
+const frame = (time, offset = [0, 0], wind = still) => ({ time, offset, wind })
+const drive = { kind: 'drive', u: 0, w: 0, force: 0.28, east: 0, south: 0, radius: 1.65 }
+const close = (a, b, epsilon = 1e-5) => assert.ok(Math.abs(a - b) < epsilon, `${a} vs ${b}`)
+
+function measure(w, channel = 0) {
+  let x = 0,
+    z = 0,
+    mass = 0
+  for (let j = 0; j < cells; j++)
+    for (let i = 0; i < cells; i++) {
+      const v = w.pixels[4 * (j * cells + i) + channel]
+      mass += v
+      x += v * (i + 0.5 - cells / 2)
+      z += v * (j + 0.5 - cells / 2)
+    }
+  return {
+    mass: mass / 255,
+    x: w.east + (x * span) / (cells * mass),
+    z: w.south + (z * span) / (cells * mass),
+  }
+}
+
+function run(hits = [drive], hz = 60) {
+  const w = new Wash()
+  for (let i = 0; i <= hz; i++) w.update(frame(i / hz), hits, [])
+  return w
+}
+
+test('Throttle cut releases pressure first. Old drops, bubbles and world positions survive re-ignition.', () => {
+  const wake = run()
+  const pressure = measure(wake).mass,
+    bubbles = measure(wake, 1).mass
+  const first = wake.launch.slice(0, 16)
+  wake.update(frame(1.5), [], [])
+  assert.equal(wake.emitted, false)
+  assert.equal(wake.mist, true)
+  close(measure(wake).mass / pressure, Math.exp(-0.5 / 0.49), 0.004)
+  close(measure(wake, 1).mass / bubbles, Math.exp(-0.5 / 1.56), 0.004)
+  wake.update(frame(1.6, [16, -4]), [drive], [])
+  assert.equal(wake.emitted, true)
+  assert.deepEqual(wake.launch.slice(0, 16), first)
+  assert.ok(measure(wake).x > 0 && measure(wake).x < 16)
+  for (let i = 2; i <= 6; i++) wake.update(frame(i), [], [])
+  assert.equal(wake.mist, false)
+  assert.ok(measure(wake, 1).mass > 0)
+  for (let i = 7; i <= 10; i++) wake.update(frame(i), [], [])
+  assert.equal(wake.active, false)
+  assert.equal(measure(wake, 1).mass, 0)
+  wake.update(frame(10.1), [drive], [])
+  assert.ok(wake.mist)
+  assert.equal(wake.impulse[200 * 16 + 1], 0, 'spent particles remain disabled')
+})
+
+test('Gust reversals carry airborne drops farther than bubbles. Recentring copies only whole water cells.', () => {
+  const w = run()
+  const x0 = measure(w, 1).x,
+    z0 = measure(w, 1).z
+  w.update(frame(1.5, [25.4, -19.1], [12, 0, -4]), [], [])
+  close(w.airX, 6)
+  close(w.airZ, -2)
+  close(measure(w, 1).x - x0, 6 * 0.027)
+  close(measure(w, 1).z - z0, -2 * 0.027)
+  w.update(frame(2, [0, 0], [-20, 0, 6]), [], [])
+  close(w.airX, -4)
+  close(w.airZ, 1)
+  close(measure(w, 1).x - x0, -4 * 0.027)
+  close(measure(w, 1).z - z0, 0.027)
+  close(w.east - w.slideX, -4 * 0.027)
+  close(w.south - w.slideZ, 0.027)
+})
+
+test('A pause leaves the same image. Seek, restart and relocation clear stale impulses.', () => {
+  const a = run(),
+    b = run()
+  a.update(frame(1, [0, 0], [30, 0, -3]), [drive], [])
+  assert.equal(a.emitted, false)
+  assert.deepEqual(a.launch, b.launch)
+  assert.deepEqual(a.pixels, b.pixels)
+  assert.equal(a.airX, 0)
+  for (const discontinuity of [frame(0.2), frame(20), frame(1, [420, 0])]) {
+    const w = run()
+    w.update(discontinuity, [drive], [])
+    assert.equal(w.active || w.mist || w.emitted, false)
+    assert.equal(measure(w).mass + measure(w, 1).mass, 0)
+  }
+})
+
+test('Emission, drift, pressure and bubble decay stay stable across frame rates. The pool is bounded.', () => {
+  const low = run([drive], 24),
+    high = run([drive], 144)
+  close(measure(low).mass, measure(high).mass, 0.03)
+  close(measure(low, 1).mass, measure(high, 1).mass, 0.03)
+  assert.deepEqual(low.impulse, high.impulse)
+  assert.deepEqual(low.launch, high.launch)
+  const w = run([{ ...drive, force: 1 }])
+  for (let i = 2; i <= 16; i++) w.update(frame(i), [{ ...drive, force: 1 }], [])
+  assert.equal(w.launch.length, 16 * particles)
+  assert.ok(w.launch.every((x, i) => i % 4 !== 3 || x >= 12))
+})
+
+test('Each droplet starts at the local wave height, in the direction of a real impinging nozzle.', () => {
+  const w = new Wash()
+  const sea = [0.21, -0.41, 0.78, 0.9, 0.02, 0.1, 0.28, 1.2]
+  const h = { ...drive, u: 0.78, w: -0.2, east: 14, south: -4 }
+  w.update(frame(0), [], sea)
+  w.update(frame(0.25, [0, 0], [4, 0, -7]), [h], sea)
+  const [x, y, z, born] = w.launch
+  close(y, 0.78 * Math.sin(0.21 * x - 0.41 * z + 0.9) + 0.28 * Math.sin(0.02 * x + 0.1 * z + 1.2))
+  assert.ok(w.impulse[0] > 0 && w.impulse[2] < 0)
+  close(w.carried[0], born * 4)
+  close(w.carried[1], -born * 7)
+  assert.ok(measure(w).x > 14)
+  assert.ok(measure(w).z < -4)
+})
+
+test('A main engine parallel to the sea cannot create a fake ring. Hover and trim can fire alone.', () => {
+  const h = Math.SQRT1_2
+  const tick = {
+    setup: { mission: 'ocean' },
+    craft: { state: { position_m: [6371000, 0, 0], fuel_kg: 4300 } },
+    air: { support_m: 3, environment: { water: true } },
+    pose: { attitude_xyzw: [0, 0, -h, h], jets: [0, 0, 0], rcs_kg: 48 },
+    actuators: { main: 1, ventral: 0, trim: [0, 0, 0], vanes: [0, 0] },
+    systems: { switches: { rcs: true } },
+  }
+  const state = { tick, clearance: 6, power: 1 }
+  assert.deepEqual(emitters(state), [])
+  const fallback = emitters({ ...state, tick: undefined })
+  assert.equal(fallback.length, 1)
+  tick.actuators.main = 0
+  state.power = 0
+  tick.actuators.ventral = 0.52
+  const hover = emitters(state)
+  assert.deepEqual(
+    hover.map((h) => h.kind),
+    ['lift', 'lift', 'lift', 'lift'],
+  )
+  tick.actuators.ventral = 0
+  tick.actuators.trim = [0, 0.8, 0]
+  const trim = emitters(state)
+  assert.equal(trim[0].kind, 'jet')
+  assert.ok(measure(run(hover)).mass > measure(run(trim)).mass)
+  assert.ok(measure(run(trim)).mass > 0)
+  tick.actuators.trim = still
+  tick.pose.jets = [0.76, 0, -0.31]
+  assert.ok(emitters(state).some((p) => p.kind === 'jet'))
+  tick.air.environment.water = false
+  assert.deepEqual(emitters(state), [])
+  tick.air.environment.water = true
+  assert.deepEqual(emitters({ ...state, contact: { time: 1, speed: 4 } }), [])
+})
+
+test('The sea follows deep-water dispersion at long wavelengths without stretching the short-wave clock.', () => {
+  const waves = [
+    [1, 0, 1, 98, 0],
+    [1, 0, 0.5, 24, 2],
+  ]
+  for (const [i, [, , , length, angle]] of waves.entries()) {
+    const c = Math.sqrt((9.81 * length) / (2 * Math.PI))
+    const packed = []
+    packWaves(packed, { time: 12.75, offset: [12.75 * c, 0], waves })
+    close(packed[4 * i + 3], angle)
+  }
+  assert.ok([...bands, ...ripples].every(([scale]) => scale >= 1))
+})
+
+test('A late gust cannot translate the texture by the whole flight age. Ripples follow chart displacement once.', () => {
+  const flow = rippleCurrent()
+  const f = frame(40_000, [0, 0], [4, 0, 6])
+  flow(f)
+  const later = frame(40_000.125, [0, 0], [-8, 0, 4])
+  assert.deepEqual(flow(later), [-1, 0, 0.5])
+  assert.deepEqual(flow(later), [-1, 0, 0.5])
+  const state = { ...later, tick: { air: { environment: { transport_m: [200, 0, -6] } } } }
+  assert.deepEqual(flow(state), [200, 0, -6])
+  const a = [],
+    b = []
+  packBands(a, state)
+  packBands(b, { ...state, wind: [40, 0, 10], offset: [0.125, 0] })
+  for (let i = 0; i < bands.length; i++) {
+    const delta = b[4 * i] + b[4 * i + 2] - a[4 * i] - a[4 * i + 2]
+    close(delta, (0.125 * bands[i][0]) / tileMetres)
+  }
+})
+
+test('Fine ripples preserve chart phase at remote sites and through periodic wraparound.', () => {
+  const travel = [2_018_123, 0, -582991.46]
+  const world = [-81197.28, 44081.12]
+  const anchored = (offset) => {
+    const out = []
+    packBands(out, frame(250, offset), travel)
+    assert.equal(out.length, bands.length * 4 + 4)
+    return ripples.flatMap(([scale, current], i) =>
+      [0, 1].map((axis) => {
+        const origin = out[bands.length * 4 + 2 * i + axis]
+        const at = origin + ((world[axis] - offset[axis]) * scale) / tileMetres
+        const exact = ((world[axis] - travel[axis * 2] * current) * scale) / tileMetres
+        close(at - exact, Math.round(at - exact), 1e-9)
+        return Math.cos(at * 2 * Math.PI)
+      }),
+    )
+  }
+  const a = anchored([0, 0]),
+    b = anchored([world[0] - 10, world[1] + 44])
+  for (let i = 0; i < a.length; i++) close(a[i], b[i], 1e-8)
+})

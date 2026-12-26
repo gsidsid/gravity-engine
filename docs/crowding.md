@@ -69,13 +69,13 @@ Don't lower `Physical::limit` for this. It counts ships in the contact solver. I
 
 Nothing is skipped or simplified. When steps take longer than a tick, the world runs slowly: every tick is still computed and saved in order, and the time at which it is due moves. The server logs `slow` when this starts, and again when the world has kept up for a second. `slowed_us` in its reports says how much time was given. Pilots can still join and command ships, and normal speed returns when the crowd parts.
 
-A pause of the computer or the database between steps is not a slow step. After a short one the world catches up in the time its steps leave free. If steps leave less than a tenth of a tick, it can't, and the world counts as slow for a moment. When pauses put the server 500 ms behind, it still stops with `safe frontier lag exceeded`, or holds the world with `--recover-stalls`.
+The speed follows the measured time of whole ticks, saving included, so a database that is always slow also slows the world and does not stop it. There is no limit by number of ships and no slowest speed. Each frame tells the pilot the speed in steps of 5 percent.
+
+A single pause of the computer or the database is not a slow step. After a short one the world catches up in the time its steps leave free. If steps leave less than a tenth of a tick, it can't, and the world counts as slow for a moment. When a pause puts the server 500 ms behind, it still stops with `safe frontier lag exceeded`, or holds the world with `--recover-stalls`.
 
 If the computer pauses during a step, the server can't tell the two apart and treats it as a slow step. The world goes on later than planned and does not stop. With `--recover-stalls`, one such pause from 500 ms to under 2 seconds holds the world instead.
 
-Clients are not told that a world is slow. They see world time advance more slowly than real time.
-
-A restart computes the ticks since the last checkpoint again, up to 30 seconds of world time, before pilots can join. After a slow crowd that takes as long as it did the first time.
+A restart computes the ticks since the last checkpoint again before pilots can join. A checkpoint comes every 30 seconds of world time, and also once the ticks since the last one took a second to compute. So a restart computes about one second, also after a slow crowd.
 
 ## How it is measured
 

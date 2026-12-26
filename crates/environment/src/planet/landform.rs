@@ -12,16 +12,21 @@
 //!
 //! Only + - * /, square root and floor are used on numbers that reach a
 //! height, so a server and a browser get the same bits.
+/// Height above water beyond which it no longer matters, in metres.
+pub(super) const HIGH_M: f64 = 60.;
+
 mod dunes;
 mod glacier;
 mod impact;
 mod nature;
+mod river;
 mod scarp;
 mod volcano;
 pub use dunes::{Dunes, Sand};
 pub use glacier::{Cold, Glaciers, Ice};
 pub use impact::Impacts;
 pub use nature::Nature;
+pub use river::Rivers;
 pub use scarp::Scarps;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -237,16 +242,18 @@ pub struct Shape {
     pub gully_m: f64,
     /// Height of one bed of hard and soft rock. Zero has no steps.
     pub strata_m: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub impacts: Option<Impacts>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub scarps: Option<Scarps>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub glaciers: Option<Glaciers>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub volcanoes: Option<Volcanoes>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub dunes: Option<Dunes>,
+    #[serde(default)]
+    pub rivers: Option<Rivers>,
 }
 
 impl Shape {
@@ -260,6 +267,7 @@ impl Shape {
             || self.glaciers.is_some_and(|g| !g.validate())
             || self.volcanoes.is_some_and(|v| !v.validate(radius_m))
             || self.dunes.is_some_and(|d| !d.validate(radius_m))
+            || self.rivers.is_some_and(|r| !r.validate())
         {
             return Err("invalid landform shape".into());
         }
@@ -285,6 +293,9 @@ pub struct Ground {
     pub face: f64,
     /// Share of the ground under fallen rock, 0 to 1.
     pub loose: f64,
+    /// Height above the nearest river, in metres, up to 60. Below zero is
+    /// under its water.
+    pub above_m: f64,
 }
 
 /// Crest lines per range length.
@@ -338,11 +349,12 @@ pub struct Memo {
     /// most need no search.
     near: [Around; OCTAVES],
     paths: glacier::Paths,
+    rivers: river::Network,
 }
 impl Memo {
     /// Small enough to keep between queries. A planet keeps a few of them.
     pub(super) fn is_light(&self) -> bool {
-        self.all.len() <= LIGHT && self.paths.is_light()
+        self.all.len() <= LIGHT && self.paths.is_light() && self.rivers.is_light()
     }
 }
 #[derive(Debug, Default)]
@@ -353,8 +365,8 @@ struct Around {
 }
 
 /// The land of one planet.
-#[derive(Clone, Copy, Debug)]
-pub struct Land {
+#[derive(Clone, Copy)]
+pub struct Land<'a> {
     pub seed: u32,
     pub range_m: f64,
     pub relief_m: f64,
@@ -362,6 +374,9 @@ pub struct Land {
     /// Fixed for the planet. A patch must not depend on the place that asked
     /// for it first, not even in its last bit.
     pub radius_m: f64,
+    /// Height of the plain that the land stands on, for a place in metres.
+    /// Rivers follow it to the sea.
+    pub plain: &'a dyn Fn(V) -> f64,
 }
 
 /// The large form at one place, before water.
@@ -384,6 +399,20 @@ struct Cut {
     crest: f64,
 }
 
+/// The land at one place before rivers.
+struct Rough {
+    base: Base,
+    height: Grad,
+    /// The same without lava.
+    old: Grad,
+    /// Its slope without craters or lava.
+    lean: V,
+    crest: f64,
+    /// Depth of lava.
+    lava: f64,
+    carved: Option<glacier::Carved>,
+}
+
 fn tangent(n: V, g: V) -> V {
     add(g, mul(n, -dot(g, n)))
 }
@@ -401,7 +430,7 @@ fn ramp(v: f64, low: f64, high: f64) -> f64 {
 const KEEN: f64 = 0.235;
 const BLADE: f64 = 0.15;
 
-impl Land {
+impl Land<'_> {
     fn base(&self, field: V) -> Base {
         let per = |k: f64| k / self.range_m;
         let sample = |salt: u32, wavelength: f64| {
@@ -719,13 +748,10 @@ impl Land {
         (height, water, base)
     }
 
-    /// The ground at `field`, a place on the sphere in metres, for a view with
-    /// samples `spacing` metres apart. `open` is the share of level soil that
-    /// plants leave to the wind.
-    pub fn ground(&self, memo: &mut Memo, field: V, open: f64, spacing: f64) -> Ground {
+    /// Everything that shapes the land on a large scale, before rivers.
+    fn rough(&self, memo: &mut Memo, field: V, spacing: f64) -> Rough {
         let s = self.shape;
         let (mut height, water, base) = self.watered(memo, field, spacing);
-        let up = self.form(&base, self.round());
         let mut crest = water.crest;
         let mut carved = None;
         if let Some(glaciers) = &s.glaciers {
@@ -756,6 +782,52 @@ impl Land {
             crest += raised.crest;
             lava = raised.pile.v;
         }
+        Rough {
+            base,
+            height,
+            old,
+            lean,
+            crest,
+            lava,
+            carved: carved.map(|(_, work)| work),
+        }
+    }
+
+    /// The ground at `field`, a place on the sphere in metres, for a view with
+    /// samples `spacing` metres apart. `plain` is the height of the plain there and
+    /// `open` the share of level soil that plants leave to the wind.
+    pub fn ground(&self, memo: &mut Memo, field: V, plain: f64, open: f64, spacing: f64) -> Ground {
+        let s = self.shape;
+        let Rough {
+            base,
+            mut height,
+            mut old,
+            mut lean,
+            mut crest,
+            lava,
+            carved,
+        } = self.rough(memo, field, spacing);
+        let carved = s.glaciers.as_ref().zip(carved);
+        let up = self.form(&base, self.round());
+        let mut valley = river::Valley::default();
+        if let Some(rivers) = &s.rivers {
+            let mut net = std::mem::take(&mut memo.rivers);
+            let wide = river::CELL * self.range_m;
+            let form = |at: V| self.rough(memo, at, wide).height.v + (self.plain)(at);
+            valley = rivers.valley(self, &mut net, field, spacing, form);
+            memo.rivers = net;
+            if valley.near > 0. {
+                let gap = valley.bed.shift(-plain).plus(height.scale(-1.));
+                let mut by = gap.times(valley.floor);
+                by.g = tangent(base.n, by.g);
+                height = height.plus(by);
+                old = old.plus(by);
+                lean = add(lean, by.g);
+                crest += (-0.7 - crest) * valley.floor.v;
+            }
+        }
+        // Beds and blocks stop at the floor of a valley.
+        let level = height;
         let slope_at = |now: &Grad| {
             if s.volcanoes.is_some() {
                 old.slope()
@@ -814,6 +886,12 @@ impl Land {
                 size *= 0.5;
             }
         }
+        if valley.near > 0. {
+            let kept = valley.floor.scale(-1.).shift(1.);
+            height = level.plus(height.plus(level.scale(-1.)).times(kept));
+            height = height.plus(valley.channel.scale(-1.));
+            height.g = tangent(base.n, height.g);
+        }
         // Ice and sand lie on the finished rock.
         let mut ice = glacier::Cover::default();
         if let Some((glaciers, carved)) = &carved {
@@ -867,6 +945,13 @@ impl Land {
             uplift: up.v,
             face: base.face,
             loose: above * rests * gathers * (1. - sand),
+            above_m: {
+                let rise = height.v + plain - valley.water_m;
+                // Ground beside a river can lie lower than its water.
+                let rise = rise.max(0.) + rise.min(0.) * valley.wet;
+                let share = valley.near;
+                (rise * share + HIGH_M * (1. - share)).min(HIGH_M)
+            },
             height,
             crest: crest.clamp(-1., 1.),
         }

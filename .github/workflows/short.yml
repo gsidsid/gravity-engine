@@ -1,13 +1,15 @@
-# Pull requests into work branches get a short check of what they change.
-# The full checks in ci.yml run for pull requests into main.
-name: Branch check
+# A short check of what a branch changes, started by hand. It blocks nothing.
+name: Short check
 on:
-  pull_request:
-    branches: ["work/**"]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Branch to compare with
+        default: main
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -16,9 +18,11 @@ jobs:
     timeout-minutes: 45
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
+      # Same as in ci.yml. The key of the shared cache includes it.
+      CARGO_BUILD_JOBS: 4
       CARGO_INCREMENTAL: 0
       CARGO_TERM_COLOR: never
-      BASE: origin/${{ github.base_ref }}
+      BASE: origin/${{ inputs.base }}
     steps:
       - uses: actions/checkout@v7
         with:

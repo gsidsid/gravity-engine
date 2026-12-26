@@ -2,8 +2,8 @@ use gravity_environment::{
     Atmosphere,
     column::{Column, Layer},
     planet::{
-        Biome, Climate, Definition, Face, Grade, Impacts, Memo, Nature, Patch, Planet, Scarps,
-        Shape, TileKey, VERSION,
+        Biome, Climate, Definition, Face, Grade, Impacts, Memo, Nature, Network, Patch, Planet,
+        Road, Scarps, Shape, TileKey, VERSION,
         water::{Sea, Wave},
     },
 };
@@ -44,7 +44,9 @@ fn recipe() -> Definition {
         },
         grades: vec![],
         landform: None,
+        roads: None,
         weather: None,
+        medium: None,
     }
 }
 
@@ -328,6 +330,7 @@ const ALPINE: Shape = Shape {
     glaciers: None,
     volcanoes: None,
     dunes: None,
+    rivers: None,
 };
 
 #[test]
@@ -644,4 +647,116 @@ fn the_sea_runs_up_the_valleys_of_an_eroded_coast() {
         }
     }
     assert!(coasts > 20 && changes > 0, "{coasts} {changes}");
+}
+
+#[test]
+fn roads_are_built_into_the_land_and_leave_the_rest_of_it() {
+    let spec = Definition {
+        grades: vec![apron(1, 0, 900.)],
+        ..recipe()
+    };
+    let wild = spec.clone().build().unwrap();
+    let at = |x: f64, z: f64| Vec3::new(6_371_000., x, -z).normalize();
+    let height = |p: &Planet, x: f64, z: f64| p.surface(at(x, z)).unwrap();
+    // A bend that climbs from the natural ground, and a branch that joins it.
+    let land = |x: f64, z: f64| height(&wild, x, z).height_m;
+    let road = |from, to| Road {
+        from,
+        to,
+        half_m: [15., 15.],
+    };
+    let network = |roads| Network {
+        id: 50,
+        direction: [1., 0., 0.],
+        roads,
+    };
+    let bend = [400., 0., land(400., 0.) + 6.];
+    let roads = vec![
+        road([200., 0., land(200., 0.) - 10.], bend),
+        road(bend, [500., 160., land(500., 160.) + 3.]),
+        road([560., -40., land(560., -40.) - 4.], bend),
+    ];
+    let built = Definition {
+        roads: Some(network(roads.clone())),
+        ..spec.clone()
+    };
+    let p = built.build().unwrap();
+    // The deck is level from side to side and as high as planned.
+    let deck = 0.5 * (roads[0].from[2] + bend[2]);
+    for (x, z) in [(300., 0.), (300., 14.), (300., -14.)] {
+        let s = height(&p, x, z);
+        assert!((s.height_m - deck).abs() < 1e-3, "{}", s.height_m);
+        assert_eq!(s.site, Some(50));
+    }
+    // Far from every road, and on the level part of a grade, nothing moves.
+    for (x, z) in [(300., 90.), (0., 0.), (31., 17.), (-900., 40.)] {
+        assert_eq!(height(&p, x, z), height(&wild, x, z));
+    }
+    // No walls: neither where roads meet, nor where their banks end.
+    let mut memo = Memo::default();
+    let mut steepest = 0.0_f64;
+    for z in (-140..=260).step_by(2) {
+        let mut last = None;
+        for x in 160..=660 {
+            let h = p.view(at(f64::from(x), f64::from(z)), 8., &mut memo);
+            let h = h.unwrap().height_m;
+            if let Some(last) = last.replace(h) {
+                steepest = steepest.max((h - last).abs());
+            }
+        }
+    }
+    assert!((0.1..1.5).contains(&steepest), "{steepest}");
+    // Two high banks meet between their roads. Roads are looked up by cells of
+    // 128 m, and no border of a cell may show in the ground.
+    let high = |x: f64, up: f64| {
+        let h = land(x, 0.) + up;
+        road([x, -200., h], [x, 200., h])
+    };
+    let banks = Definition {
+        roads: Some(network(vec![high(201., 80.), high(356., 160.)])),
+        ..spec.clone()
+    };
+    let banks = banks.build().unwrap();
+    let mut moved = 0;
+    for z in (-150..=150).step_by(10).map(f64::from) {
+        let [a, b] = [255.99, 256.01].map(|x| height(&banks, x, z).height_m);
+        assert!((a - b).abs() < 0.1, "a step of {} m at {z}", (a - b).abs());
+        moved += usize::from((a - land(255.99, z)).abs() > 1.);
+    }
+    assert!(moved > 20, "{moved}");
+    // Bad roads are refused before anything is built.
+    let bad = |f: fn(&mut Road)| {
+        let mut r = roads[0];
+        f(&mut r);
+        network(vec![r])
+    };
+    for broken in [
+        bad(|r| r.half_m[0] = 0.),
+        bad(|r| r.half_m[1] = f64::NAN),
+        // Refused before the good road beside it is spread over the planet.
+        network(vec![
+            roads[0],
+            Road {
+                half_m: [15., 1e300],
+                ..roads[1]
+            },
+        ]),
+        bad(|r| r.to[2] = -1.),
+        bad(|r| r.to[0] = 1e9),
+        bad(|r| r.from[1] = f64::INFINITY),
+        Network {
+            id: 1,
+            ..network(vec![])
+        },
+        Network {
+            id: 0,
+            ..network(vec![])
+        },
+    ] {
+        let spec = Definition {
+            roads: Some(broken),
+            ..spec.clone()
+        };
+        assert!(spec.build().is_err());
+    }
 }

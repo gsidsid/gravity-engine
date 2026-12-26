@@ -1,5 +1,5 @@
 import { timetable, type Checkpoint } from './schedule'
-import type { Motion, Pose } from './fabrication'
+import { releases, vehicle } from '../dispatch/duties'
 
 /** A cold-chain manifest travels the landside lane southbound on BOTH
  * sides of the runway. Its return flight crews use the faster inside
@@ -28,33 +28,22 @@ export function expressConvoy(side: number) {
     const cruise = orders[side > 0 ? i - 1 : i]?.[2]
     stations.push({ leg: outer, at: 1460 + side * z, speed: at, cruise, dwell })
   }
-  for (const z of [-1240, -422, 411, 1236]) {
-    stations.push({ leg: outer === 0 ? 2 : 0, at: 1460 - side * z, speed: 5.41 })
+  // Limit the return lane to walking-tractor speed through the cold
+  // stores and freight interfaces. Keep the two express approaches open.
+  const inner = outer === 0 ? 2 : 0
+  for (const centre of [-1240, -422, 411, 1236]) {
+    const at = 1460 - side * centre
+    stations.push({ leg: inner, at: at - 173, speed: 4.21 })
+    stations.push({ leg: inner, at: at + 173, speed: 4.21, cruise: 4.36 })
   }
   const clock = timetable(road, speed, stations)
   // The smallest headway keeps two loaded vehicles separated through
   // the longest dwell. Acceleration a at both ends leaves at least
   // a * (headway - dwell)^2 / 4 m between centres about the stop.
   const count = 119
-  const gap = 7.29
-  const excess = clock.period - count * gap
-  if (excess < 0) throw new Error('Insufficient recovery time for the cold-chain convoy')
-  const weight = Array.from({ length: count }, (_, i) => {
-    const j = i + 12 + (side > 0 ? 9 : 0)
-    return (j % 11 === 0 ? 26 : j % 7 === 2 ? 12 : 1) + 0.94 * Math.sin(2.341 * j)
-  })
-  const total = weight.reduce((a, b) => a + b, 0)
-  let cursor = side > 0 ? 1.24 : 4.71
-  const entries = weight.map((w) => {
-    const offset = cursor
-    cursor += gap + (excess * w) / total
-    const at: Motion = (seconds: number): Pose => {
-      const pose = clock.at(offset + seconds * side)
-      if (side < 0) pose[3] = (pose[3] ?? 0) + 2
-      return pose
-    }
-    return { at, odometer: clock.wheels(side, offset), offset }
-  })
+  const entries = releases(clock.period, count, 7.29, side > 0 ? 37481 : 97831).map((offset) =>
+    vehicle(clock, side, offset, side > 0 ? 1 : 0),
+  )
   // The scan heads and guide lamps run on the same absolute time base.
   // Work relative to the midpoint so a reversed lane needs no special
   // case for arrival versus departure.

@@ -1,5 +1,11 @@
+import { annunciator } from '../avionics/chime'
+import type { Warning } from '../avionics/alerts'
+import { pressureCycle, jetCurve } from '../acoustics/propulsion'
+import { mounts, type Vibration } from '../transmission'
+import { soundscape, type BayAudio } from '../acoustics/index'
+import type { Tick } from '../simulation/schema'
 // Interior acoustics. The crew hears pumps, pressure valves and vibration through the frame.
-type Cue = 'lock' | 'success' | 'warning' | 'cut'
+type Cue = 'lock' | 'success' | 'warning'
 type Stem = 'cabin' | 'drive' | 'jet' | 'panel' | 'cycle'
 type Controls = { power: number; jets: readonly number[]; heat: number }
 type Track = {
@@ -24,7 +30,7 @@ const clips = {
 } as const
 type Clip = keyof typeof clips
 
-function mixer(ctx: AudioContext) {
+export function mixer(ctx: AudioContext) {
   const master = ctx.createGain()
   master.gain.value = 0
   const guard = ctx.createBiquadFilter()
@@ -39,6 +45,16 @@ function mixer(ctx: AudioContext) {
   limiter.release.value = 0.18
   guard.connect(limiter).connect(master).connect(ctx.destination)
 
+  const drive = pressureCycle()
+  const mounting=mounts(ctx,guard)
+  const alarm=annunciator(ctx,guard)
+  let field:ReturnType<typeof soundscape>|undefined
+  try {
+    field=soundscape(ctx,guard)
+  } catch {
+    // A missing spatializer need not silence the engine or the controls.
+    console.warn('Spatial flight effects unavailable')
+  }
   const abort = new AbortController()
   const samples = new Map<Stem, AudioBuffer>()
   const transient = new Set<AudioBufferSourceNode>()
@@ -65,6 +81,7 @@ function mixer(ctx: AudioContext) {
     source.loopStart = 0.12
     source.loopEnd = 0.12 + seconds
     source.connect(tone).connect(level).connect(pan).connect(guard)
+    if (stem === 'drive' && field) pan.connect(field.drive)
     source.start(0, source.loopStart + stagger)
     return { source, level, pan, tone }
   }
@@ -106,14 +123,12 @@ function mixer(ctx: AudioContext) {
     }
     cycle.clear()
   }
-  function ignite(power: number) {
+  function combustion(active:boolean) {
+    const edge=drive.advance(ctx.currentTime,state.power,active)
+    if(!edge)return
     releaseCycle()
-    if (admit('ignite', 0.26)) voice('ignite', 0.39 + 0.38 * Math.sqrt(power), 0.92 + 0.13 * power)
-  }
-  function cut(power: number) {
-    if (!admit('cut', 0.28)) return
-    releaseCycle()
-    voice('stop', 0.27 + 0.32 * Math.sqrt(power), 0.95 + 0.065 * power)
+    if(edge.phase==='ignite')voice('ignite',.34+.33*Math.sqrt(edge.load),.92+.13*edge.load)
+    if(edge.phase==='shutdown')voice('stop',.22+.28*Math.sqrt(edge.load),.95+.065*edge.load)
   }
 
   function shape(
@@ -158,22 +173,8 @@ function mixer(ctx: AudioContext) {
     jets.forEach((track, axis) => {
       const f = state.jets[axis]
       const before = previous?.jets[axis] ?? 0
-      const pan = Math.sign(f || before) * [0.82, 0.42, 0.13][axis]
-      const rate = [0.81, 0.92, 0.715][axis] + 0.065 * Math.abs(f)
-      if (f && Math.sign(before) !== Math.sign(f) && admit('jet' + axis, 0.077)) {
-        voice('valve', 0.25, rate, pan)
-        voice('vent', 0.15 * Math.sqrt(Math.abs(f)), rate, pan, 0.008)
-      } else if (!f && before) {
-        voice('shut', 0.085, rate, pan)
-      }
-      shape(
-        track,
-        0.18 * Math.sqrt(Math.abs(f)),
-        rate,
-        3600 + 1600 * Math.abs(f),
-        pan,
-        f ? 0.042 : 0.015,
-      )
+      const jet=jetCurve(axis,f,before)
+      shape(track,jet.gain,jet.rate,jet.cutoff,jet.pan,jet.lag)
     })
   }
 
@@ -189,20 +190,35 @@ function mixer(ctx: AudioContext) {
       pressure = track(name, 1.9)
       for (const delay of [0.18, 0.75, 1.32]) jets.push(track(name, 1.9, delay))
     }
-    if (name === 'cycle' && state.power) {
-      last.delete('ignite')
-      ignite(state.power)
-    }
     mix(state)
   }
   // Failure to decode one layer must not silence the others or interrupt flight.
-  for (const stem of ['panel', 'cycle', 'cabin', 'jet', 'drive'] as const) {
-    void load(stem).catch(() => {
+  const ready = Promise.all((['panel', 'cycle', 'cabin', 'jet', 'drive'] as const).map(stem =>
+    load(stem).catch(() => {
       if (!abort.signal.aborted) console.warn('Unable to load cockpit audio:', stem)
-    })
-  }
+    })))
   return {
+    ready,
+    warn(w?:Warning){alarm.sound(enabled?w:undefined)},
+    frame(tick:Tick,active:boolean,cockpit:boolean,bay?:BayAudio,shake?:Vibration){
+      // Observe the accepted controls once per audio frame, even when
+      // throttle has remained exactly zero since the last input.
+      if(enabled&&samples.has('cycle'))combustion(active)
+      if(enabled&&shake)mounting.frame(shake)
+      field?.frame(tick,active,cockpit,bay)
+    },
+    reset(){
+      alarm.stop()
+      drive.reset()
+      mounting.reset()
+      field?.reset()
+      releaseCycle()
+      last.clear()
+      for(const s of transient) s.stop(ctx.currentTime+.02)
+    },
     play(active: boolean) {
+      if(!active){alarm.stop();mounting.reset();drive.reset();releaseCycle()}
+      field?.play(active)
       enabled = active
       clearTimeout(suspend)
       master.gain.setTargetAtTime(active ? 0.865 : 0, ctx.currentTime, active ? 0.058 : 0.012)
@@ -220,8 +236,6 @@ function mixer(ctx: AudioContext) {
       const previous = state
       state = next
       if (!enabled) return
-      if (next.power && !previous.power) ignite(next.power)
-      if (!next.power && previous.power) cut(previous.power)
       mix(previous)
     },
     click() {
@@ -230,7 +244,6 @@ function mixer(ctx: AudioContext) {
       voice(clip, 0.18, 0.78 + Math.random() * 0.12, -0.09)
     },
     cue(kind: Cue) {
-      if (kind === 'cut') return cut(state.power)
       if (!admit(kind, kind === 'warning' ? 1.15 : 0.55)) return
       if (kind === 'lock') {
         voice('valve', 0.28, 1.07, -0.16)
@@ -250,6 +263,9 @@ function mixer(ctx: AudioContext) {
       }
     },
     close() {
+      alarm.stop()
+      mounting.close()
+      field?.close()
       abort.abort()
       clearTimeout(suspend)
       enabled = false
@@ -280,6 +296,15 @@ export function cabin() {
   }
   return {
     enable,
+    warn(w?:Warning){engine?.warn(w)},
+    frame(tick:Tick,active:boolean,cockpit:boolean,bay?:BayAudio,shake?:Vibration){
+      engine?.frame(tick,active,cockpit,bay,shake)
+    },
+    reset(){
+      state=idle
+      engine?.update(idle)
+      engine?.reset()
+    },
     toggle() {
       if (!enabled) return enable()
       engine?.play(false)

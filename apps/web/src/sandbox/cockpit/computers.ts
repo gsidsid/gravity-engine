@@ -107,7 +107,7 @@ export function createShipComputers(
     {
       attributes: ['position', 'normal', 'uv'],
       samplers: ['dataGlass'],
-      uniforms: ['worldViewProjection', 'eyeTransform', 'stretch', 'light', 'sky', 'reveal', 'panel'],
+      uniforms: ['worldViewProjection', 'eyeTransform', 'stretch', 'light', 'ambientLight', 'sky', 'reveal', 'panel'],
     },
   )
   material.backFaceCulling = false
@@ -126,7 +126,7 @@ export function createShipComputers(
     stale = true
   })
 
-  function update(t: Tick, c: PilotControls, sun: Vector3, dirty = true) {
+  function update(t: Tick, c: PilotControls, sun: Vector3, dirty = true, daylight = 1) {
     if (disposed) return
     mesh.isVisible = c.seat > 0 && c.panel < 1
     if (!mesh.isVisible || !root.isEnabled()) {
@@ -176,7 +176,7 @@ export function createShipComputers(
     root.computeWorldMatrix(true).multiplyToRef(view, eyeTransform)
     Vector3.TransformNormalToRef(sun, view, light).normalize()
     Vector3.TransformNormalToRef(up, view, sky).normalize()
-    material.setVector3('sky', sky)
+    material.setFloat('ambientLight',daylight).setVector3('sky', sky)
     material.setMatrix('eyeTransform', eyeTransform)
     material.setVector3('light', light)
     material.setFloat('stretch', root.scaling.x)

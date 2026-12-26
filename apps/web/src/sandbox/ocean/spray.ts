@@ -9,7 +9,7 @@ precision highp float;
 attribute vec3 position;
 attribute vec2 uv;
 uniform mat4 worldView,projection;
-uniform vec4 seaState,impact;
+uniform vec4 impact;
 uniform vec2 contactPoint;
 uniform vec3 wind;
 varying vec2 local;
@@ -35,18 +35,15 @@ void main(){
     gl_Position=projection*worldView*vec4(xz.x,y,xz.y,1.);
     return;
   }
-  float drop=step(.38,seed.z);
-  float t=seaState.x;
-  float wash=seaState.w;
-  float age=mix(fract(t*(.72+.33*seed.x)+seed.z*32.)*1.31,impact.x-seed.y*.317,drop);
-  float power=mix(wash,impact.y,drop);
+  float age=impact.x-seed.y*.317;
+  float power=impact.y;
   float angle=seed.x*6.2831853;
   vec2 direction=vec2(cos(angle),sin(angle));
   float drag=1.-exp(-1.08*max(0.,age));
-  float spread=mix(3.,2.+seed.y*3.,drop)+drag*(7.+seed.z*13.)*power;
-  vec2 xz=direction*spread+mix(vec2(.0),contactPoint,drop)+wind.xz*drag*.22;
+  float spread=(2.+seed.y*3.)+drag*(7.+seed.z*13.)*power;
+  vec2 xz=direction*spread+contactPoint+wind.xz*drag*.22;
   float grain=fract(seed.y*33.37+seed.x*31.88+seed.z*39.53);
-  float vertical=mix(2.+seed.y*5.,4.+grain*8.+1.6*sin(9.*angle),drop);
+  float vertical=4.+grain*8.+1.6*sin(9.*angle);
   float y=impact.z+.42+vertical*age*sqrt(power)-4.905*age*age;
   vec4 viewPoint=worldView*vec4(xz.x,y,xz.y,1.);
   float width=(.045+.62*seed.y*seed.y*seed.y)*(.53+drag);
@@ -55,7 +52,7 @@ void main(){
   along/=max(.0001,length(along));
   viewPoint.xy+=width*(uv.x*vec2(along.y,-along.x)+uv.y*along*(1.17+.8*(1.-drag)));
   local=uv;
-  float fade=smoothstep(.0,.073,age)*(1.-smoothstep(.86,mix(1.31,2.59,drop),age));
+  float fade=smoothstep(.0,.073,age)*(1.-smoothstep(.86,2.59,age));
   alpha=min(1.,power)*fade*smoothstep(impact.z-.8,impact.z+.6,y)*(.154+.44*(1.-seed.y));
   gl_Position=projection*viewPoint;
 }
@@ -80,7 +77,7 @@ void main(){
 // One indexed draw. Seed attributes fix the ballistic paths in simulation
 // time so paused frames, rewinds and changes in visual frame rate agree.
 export function createSpray(scene: Scene, root: TransformNode) {
-  const count = 3280,
+  const count = 2034,
     segments = 252,
     layers = 6
   const vertices = count * 4 + (segments + 1) * (layers + 1)
@@ -90,7 +87,7 @@ export function createSpray(scene: Scene, root: TransformNode) {
   let seed = 20431
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   for (let i = 0; i < count; i++) {
-    const p = [rand(), rand(), rand()]
+    const p = [rand(), rand(), 0.38 + 0.62 * rand()]
     for (let j = 0; j < 4; j++) positions.set(p, i * 12 + j * 3)
     uv.set([-1, -1, 1, -1, 1, 1, -1, 1], i * 8)
     const j = i * 4
@@ -118,7 +115,7 @@ export function createSpray(scene: Scene, root: TransformNode) {
     { vertexSource, fragmentSource },
     {
       attributes: ['position', 'uv'],
-      uniforms: ['worldView', 'projection', 'seaState', 'impact', 'contactPoint', 'wind'],
+      uniforms: ['worldView', 'projection', 'impact', 'contactPoint', 'wind'],
       needAlphaBlending: true,
     },
   )
@@ -127,15 +124,11 @@ export function createSpray(scene: Scene, root: TransformNode) {
   mesh.material = material
   mesh.setEnabled(false)
   return {
-    update(params: Vector4, impact: Vector4, point: Vector2, wind: Vector3) {
-      const active = params.w > 0.022 || (impact.y > 0 && impact.x < 3)
+    update(impact: Vector4, point: Vector2, wind: Vector3) {
+      const active = impact.y > 0 && impact.x < 3
       mesh.setEnabled(active)
       if (active)
-        material
-          .setVector4('seaState', params)
-          .setVector4('impact', impact)
-          .setVector2('contactPoint', point)
-          .setVector3('wind', wind)
+        material.setVector4('impact', impact).setVector2('contactPoint', point).setVector3('wind', wind)
     },
     dispose() {
       material.dispose()

@@ -28,7 +28,7 @@ const { planTerminal } = await import('../src/sandbox/copper/index.ts')
 const { planCopper, plates, layout, circuits, workfaces, laneDistance, apronLevel } =
   await import('../src/sandbox/copper/plan.ts')
 const { loadingDocks } = await import('../src/sandbox/copper/transit.ts')
-const { timetable } = await import('../src/sandbox/port/traffic.ts')
+const { dutyOf, relativeTime } = await import('../src/sandbox/dispatch/duties.ts')
 hooks.deregister()
 
 const { yard, routes } = planTerminal()
@@ -126,9 +126,9 @@ test('haulage schedules retain their direction, separation and pavement datum on
   let index = 0
   const book = loadingDocks()
   assert.deepEqual(book, loadingDocks())
-  for (const [lane, speed, count] of circuits) {
-    const { period } = timetable(lane, speed),
-      cars = routes.slice(index, index + count)
+  for (const [lane, , count] of circuits) {
+    const cars = routes.slice(index, index + count)
+    const { period } = dutyOf(cars[0])
     index += count
     for (let j = 0; j <= 185; j++) {
       const t = (j * period) / 185
@@ -137,9 +137,18 @@ test('haulage schedules retain their direction, separation and pavement datum on
         assert.ok(Math.abs(laneDistance(lane, x, z)) < eps)
         assert.ok(y >= apronLevel && y - apronLevel <= 0.003)
         const [u, , v] = cars[i](t + 0.01)
-        assert.ok(
-          (u - x) * Math.sin((turn * Math.PI) / 2) + (v - z) * Math.cos((turn * Math.PI) / 2) > 0.01,
-        )
+        const step = (u - x) * Math.sin((turn * Math.PI) / 2) + (v - z) * Math.cos((turn * Math.PI) / 2)
+        assert.ok(step >= -eps)
+        if (step <= 0.01) {
+          const { calls } = dutyOf(cars[i])
+          assert.ok(
+            calls.some(
+              ({ centre, dwell, pose }) =>
+                Math.abs(relativeTime(t, centre, period)) <= dwell / 2 + 0.46 &&
+                Math.hypot(pose[0] - x, pose[2] - z) < 0.25,
+            ),
+          )
+        }
         const [a, , b] = poses[(i + 1) % count]
         assert.ok(Math.hypot(x - a, z - b) > 14)
       }

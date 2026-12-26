@@ -1,5 +1,14 @@
+import type { Rejection } from '../avionics/rejection.ts'
+import { landingGeometry } from '../undercarriage/layout.ts'
+import { shapeOrbit } from '../avionics/orbit.ts'
+import { shapeApproach } from '../avionics/approach.ts'
+import type { Instruments } from '../flightdeck/regulation.ts'
+import { cruise, cruiseFlow, hover, inertial } from './airCourse.ts'
+import { propulsion } from './impulses.ts'
+import { apronDatum, selectedStand } from '../berths/operations.ts'
+import { anglesFor, attitudeError, poseError, shipAxes, turnTo, type Attitude } from './attitude.ts'
 import { type Anchor, anchorFor, relativeFrame } from '../simulation/neighborhood.ts'
-import { delivered, elapsed, thrust } from '../simulation/burn.ts'
+import { elapsed, thrust } from '../simulation/burn.ts'
 import { type Tick, type Triple, PODS, RADIUS } from '../simulation/schema.ts'
 import {
   add,
@@ -16,13 +25,45 @@ import {
   zero,
 } from '../simulation/frames.ts'
 import { worldFor } from '../simulation/worlds.ts'
-import { type Waypoint, type Vertex, validVector, sample, vertices } from './spline.ts'
+import { type Waypoint, type Vertex, maxSpeed, validVector, sample, vertices } from './spline.ts'
 
 export type Path = { anchor: Anchor; points: Waypoint[] }
-export type Course = Path & { nodes: Vertex[] }
-export type GateMiss = { index: number; error: number; speedError: number }
+export type Course = Path & {
+  nodes: Vertex[]
+  departure: {
+    axes: ReturnType<typeof shipAxes>
+    omega: Triple
+    fuel: number
+    rcs: number
+    vehicle?: Tick['setup']['vehicle']
+    gearDown?: boolean
+    trimOn?: boolean
+  }
+}
+export type GateMiss = { index: number; error: number; speedError: number; angle?: number }
+export type Arrival = {
+  time: number
+  velocity: Triple
+  pose: Attitude
+  angle: number
+  error: number
+}
+export type Firing = {
+  leg: number
+  phase: 'drive' | 'trim' | 'brake' | 'lift'
+  impulse: number
+  from: number
+  to: number
+  peak: number
+  delta: Triple
+  fuel: number
+}
+export const poseTolerance = 1
 export type Evaluation = {
+  rejection?: Rejection
   gate?: GateMiss
+  arrivals: (Arrival | undefined)[]
+  firings: Firing[]
   error: number
   speedError: number
   worstError: number
@@ -51,7 +92,30 @@ export function compile(t: Tick, path: Path): Course {
     throw RangeError('Invalid local reference')
   const frame = relativeFrame(t, anchor)
   const start = { p: frame.position(t), v: frame.velocity(t), time: elapsed(t) }
-  return { ...path, nodes: vertices(start, points, frame.kind === 'station' ? 0.67 : 2.85) }
+  const departure = {
+    axes: shipAxes(t, frame.basis(t)),
+    omega: t.pose.omega_rad_s,
+    fuel: t.craft.state.fuel_kg,
+    rcs: t.pose.rcs_kg,
+    vehicle: t.setup.vehicle,
+    gearDown: t.systems?.switches.down,
+    trimOn: t.systems?.switches.rcs,
+  }
+  // The selected coordinate is the surface. The spline guides the ship's
+  // centre and the live contact controller follows the actual feet.
+  const fitted = frame.kind === 'surface' && t.setup.vehicle === 'kestrel'
+  const support = fitted ? landingGeometry.deployed : t.air?.support_m ?? 0
+  const gates = points.map((point) =>
+    point.land ? { ...point, p: add(point.p, [0, support, 0]) } : point,
+  )
+  const nodes = vertices(start, gates, frame.kind === 'station' ? 0.67 : 2.85)
+  const last = points.at(-1)!
+  if (last.orbit) {
+    if (frame.kind === 'inertial') throw RangeError('Choose a station or terrain centre')
+    shapeOrbit(nodes.at(-2)!, nodes.at(-1)!, last, frame.kind === 'station')
+  } else if (fitted)
+    shapeApproach(nodes.at(-2)!, nodes.at(-1)!, points.at(-1)!, t.systems?.gear ?? 0)
+  return { ...path, departure, nodes }
 }
 export const until = (course: Course) => course.nodes.at(-1)!.time
 export const touchdown = (course: Course) => !!course.points.at(-1)?.land
@@ -66,6 +130,19 @@ export function canStart(t: Tick, course: Course) {
   if (age < 0 || age > Math.min(2, 0.2 * (first.time - start.time))) return false
   const frame = relativeFrame(t, course.anchor)
   const slack = clamp(0.12 * mag(sub(first.p, start.p)), 0.3, 20)
+  // A ship can turn in place while a costly forecast is running. Its old
+  // translation can still match a trial that the nozzle can no longer fly.
+  const { axes, omega, fuel, rcs } = course.departure
+  if (
+    t.setup.vehicle !== course.departure.vehicle ||
+    t.systems?.switches.down !== course.departure.gearDown ||
+    t.systems?.switches.rcs !== course.departure.trimOn ||
+    attitudeError(axes, shipAxes(t, frame.basis(t))) > poseTolerance ||
+    mag(sub(omega, t.pose.omega_rad_s)) > 0.035 ||
+    fuel - t.craft.state.fuel_kg > 1 ||
+    rcs - t.pose.rcs_kg > 0.15
+  )
+    return false
   return mag(sub(frame.position(t), start.p)) <= slack && mag(sub(frame.velocity(t), start.v)) <= 4
 }
 
@@ -111,7 +188,9 @@ export function deviation(t: Tick, course: Course) {
     t.air?.ground_m !== undefined
   ) {
     const blend = clamp(1 - Math.max(0, remaining) / 4)
-    const height = t.air.ground_m
+    const support = t.setup.vehicle === 'kestrel' && t.systems?.gear !== 1
+      ? landingGeometry.deployed : t.air.support_m ?? 0
+    const height = t.air.ground_m + support
     const lift = height - end.p[1]
     desired.p = add(desired.p, [0, blend * lift, 0])
     desired.v = add(desired.v, [0, (sea?.wave_speed_m_s ?? 0) * blend, 0])
@@ -131,8 +210,7 @@ export function trim(before: Tick, after: Tick, course: Course, prior: Trim = ne
   if (dt < 1e-6 || course.anchor.kind !== 'surface') return prior
   const frame = relativeFrame(before, course.anchor)
   const change = sub(frame.velocity(after), frame.velocity(before))
-  const nozzle = unit(add(body(before.pose).nose, body(after.pose).nose))
-  const impulse = scale(frame.basis(before).project(nozzle), delivered(before, after))
+  const impulse = propulsion(before, after, frame).delta
   const external = sub(scale(sub(change, impulse), 1 / dt), drift(before, frame))
   const correction = sub(external, prior.air)
   const k = -Math.expm1(-dt / 0.48) * Math.min(1, 12 / Math.max(0.01, mag(correction)))
@@ -142,14 +220,24 @@ export function trim(before: Tick, after: Tick, course: Course, prior: Trim = ne
   return { air: add(prior.air, scale(correction, k)), heave }
 }
 
-export function demand(t: Tick, course: Course, wind: Trim = neutral) {
-  const { frame, desired, delta, dv, remaining, contact } = deviation(t, course)
+type Demand = {
+  axes: Triple
+  direction: Triple
+  demand: number
+  limit: number
+  throttle: number
+  instruments?: Instruments
+}
+export function demand(t: Tick, course: Course, wind: Trim = neutral): Demand {
+  const next = deviation(t, course)
+  const { frame, desired, delta, dv, remaining, contact } = next
   const basis = frame.basis(t)
   const vacuum = frame.kind === 'station'
   const ground = frame.kind === 'surface'
   const k = vacuum ? 0.087 : 0.39,
     d = vacuum ? 0.49 : 1.07
-  const force = add(drift(t, frame), wind.air)
+  const gravity = drift(t, frame)
+  const force = add(gravity, wind.air)
   let correction = add(scale(delta, k), scale(dv, d))
   if (ground) {
     // The vertical loop has direct throttle authority. The two transverse
@@ -161,7 +249,7 @@ export function demand(t: Tick, course: Course, wind: Trim = neutral) {
   if (contact && remaining < 1.36 && t.air) {
     // Finish with a soft settling speed relative to the instantaneous deck.
     // The reference tangent stays zero. Never snap the final state to it.
-    const gap = t.craft.altitude_m - (t.air.ground_m ?? 0)
+    const gap = t.craft.altitude_m - (t.air.ground_m ?? 0) - (t.air.support_m ?? 0)
     if (gap < 1.25) {
       const relative = t.air.vertical_m_s - (t.air.environment?.wave_speed_m_s ?? 0)
       // Track a decaying sink rate. Feed forward its derivative so that a
@@ -170,16 +258,40 @@ export function demand(t: Tick, course: Course, wind: Trim = neutral) {
       request[1] = wind.heave - force[1] + clamp(-1.28 * relative + 4.5 * (target - relative), -3, 5.4)
     }
   }
-  const acceleration = add(
-    scale(basis.east, request[0]),
-    sub(scale(basis.up, request[1]), scale(basis.north, request[2])),
-  )
+  const acceleration = inertial(basis, request)
   const direction = unit(acceleration, body(t.pose).nose)
   const mass =
     PODS[t.setup.pod].dry + t.craft.state.fuel_kg + (t.air?.thermal.coating_kg ?? t.setup.shield ?? 0)
   const limit = thrust(t, 1) / mass
   const throttle = limit > 0 ? clamp(dot(body(t.pose).nose, acceleration) / limit) : 0
-  return { direction, throttle, axes: align(t.pose, direction), demand: mag(acceleration), limit }
+  const now = elapsed(t)
+  const i = course.nodes.findIndex((n) => n.time > now + 1e-6)
+  const node = i < 0 ? course.points.length : i
+  const target = course.points[node - 1].pose
+  if (ground) {
+    const timeLeft = course.nodes[node].time - now
+    const flow = cruiseFlow(t)
+    if (flow) return cruise(t, next, flow, mass, limit, gravity, wind.air, target, timeLeft)
+    if (t.setup.vehicle === 'kestrel' && t.air && t.air.horizontal_m_s < 42)
+      return hover(t, basis, acceleration, mass, limit, target, timeLeft)
+  }
+  const turn = target
+    ? turnTo(t, basis, target, direction, course.nodes[node].time - now)
+    : { direction, axes: align(t.pose, direction, t.hardware?.rcs_fraction ?? 1) }
+  return { ...turn, throttle, demand: mag(acceleration), limit }
+}
+
+export function readArrival(t: Tick, course: Course, index: number): Arrival {
+  const frame = relativeFrame(t, course.anchor)
+  const basis = frame.basis(t)
+  const goal = course.points[index]
+  return {
+    time: elapsed(t),
+    velocity: frame.velocity(t),
+    pose: anglesFor(shipAxes(t, basis)),
+    angle: poseError(t, basis, goal.pose),
+    error: goal.land || goal.orbit ? residual(t, course).error : mag(sub(frame.position(t), goal.p)),
+  }
 }
 
 export function residual(t: Tick, course: Course) {
@@ -189,7 +301,13 @@ export function residual(t: Tick, course: Course) {
     vel = frame.velocity(t)
   if (touchdown(course) && t.air) {
     return {
-      error: mag(sub(pos, [end.p[0], t.air.ground_m ?? end.p[1], end.p[2]])),
+      error: mag(
+        sub(pos, [
+          end.p[0],
+          t.air.ground_m !== undefined ? t.air.ground_m + (t.air.support_m ?? 0) : end.p[1],
+          end.p[2],
+        ]),
+      ),
       speedError: mag(sub(vel, [0, t.air.environment?.wave_speed_m_s ?? 0, 0])),
     }
   }
@@ -208,27 +326,40 @@ export function gateMiss(t: Tick, course: Course): GateMiss | undefined {
     const error = mag(sub(frame.position(t), target.p))
     const speedError = mag(sub(frame.velocity(t), target.v))
     const speed = mag(target.v)
-    if (error > Math.min(2.2, 0.65 + 0.12 * speed) || speedError > Math.min(1.75, 0.18 + 0.07 * speed))
-      return { index: i, error, speedError }
+    const angle = poseError(t, frame.basis(t), course.points[i - 1].pose)
+    if (
+      angle > poseTolerance ||
+      error > Math.min(2.2, 0.65 + 0.12 * speed) ||
+      speedError > Math.min(1.75, 0.18 + 0.07 * speed)
+    )
+      return { index: i, error, speedError, angle }
   }
 }
 
 export function endState(t: Tick, course: Course): 'complete' | 'missed' | undefined {
-  const { remaining, contact, delta, dv } = deviation(t, course)
+  const { remaining, contact, delta, dv, frame } = deviation(t, course)
   const end = course.nodes.at(-1)!
   const stop = mag(end.v) < 1e-7
+  const aligned = () => poseError(t, frame.basis(t), course.points.at(-1)?.pose) <= poseTolerance
   const ok = mag(delta) < (stop ? 0.65 : 2.2) && mag(dv) < (stop ? 0.18 : 1.75)
   if (contact && t.air?.landed) {
     // Never count contact as completion while a later leg is pending,
     // even if the path happens to pass the eventual touchdown point.
     if (elapsed(t) + 1e-6 < course.nodes.at(-2)!.time || remaining > 1.36) return 'missed'
     const miss = residual(t, course)
-    return miss.error < 2 && miss.speedError < 0.5 ? 'complete' : 'missed'
+    return miss.error < 2 && miss.speedError < 0.5 && aligned() ? 'complete' : 'missed'
   }
-  if (!contact && remaining <= 1e-6 && ok && !t.air?.landed) return 'complete'
+  if (!contact && remaining <= 1e-6 && ok && !t.air?.landed && aligned()) return 'complete'
   // Holding forever can drain an entire ship. Give a stop a small settling
   // window and return authority to the pilot on a missed transit.
   if (remaining < -(contact ? 4 : stop ? 12 : 0.001)) return 'missed'
+}
+
+export function destination(t: Tick): Triple | undefined {
+  if (t.setup.mission === 'landing') return zero
+  if (!worldFor(t.setup)?.port) return
+  const stand = selectedStand(t.setup)
+  return [stand?.x ?? 0, apronDatum + (stand?.deck ?? 0), stand?.z ?? 0]
 }
 
 // Starter control point in the current chart. A body passing a station
@@ -237,22 +368,39 @@ export function suggestion(t: Tick): Path {
   const f = relativeFrame(t)
   const p = f.position(t),
     velocity = f.velocity(t)
-  const pad = worldFor(t.setup)?.port || t.setup.mission === 'landing'
+  const pad = destination(t)
   let goal: Waypoint
   if (f.kind === 'station') {
     const offset = scale(unit(p, [1, 0, 0]), Math.min(190, 0.65 * mag(p)))
     goal = { p: offset, speed: 0 }
   } else if (f.kind === 'surface') {
     const h = t.air?.ground_m ?? 0
-    if (pad && Math.hypot(p[0], p[2]) < 250)
-      goal = { p: [0, t.setup.mission === 'landing' ? 0 : 180, 0], speed: 0, land: true }
+    if (pad && Math.hypot(p[0] - pad[0], p[2] - pad[2]) < 250 && p[1] - pad[1] < 600)
+      goal = { p: pad, speed: 0, land: true }
     else if (p[1] - h < 600 && Math.hypot(velocity[0], velocity[2]) < 6)
       goal = { p: [p[0] + velocity[0] * 1.8, h, p[2] + velocity[2] * 1.8], speed: 0, land: true }
-    else
-      goal = {
-        p: add(p, scale(velocity, clamp(1500 / Math.max(1, mag(velocity)), 0.1, 12))),
-        speed: Math.min(180, mag(velocity)),
-      }
-  } else goal = { p: add(p, [85, -90, -12]), speed: 15 }
+    else {
+      const speed = mag(velocity)
+      // A trimmed lifting body can enter a constant ground-track pass in
+      // forward flight. Preserve the signed descent tangent through the
+      // first gate. The isolated trial still integrates the wind and stall.
+      const seconds = clamp(1800 / Math.max(1, speed), 0.1, 12)
+      goal =
+        speed <= maxSpeed && cruiseFlow(t)
+          ? { p: add(p, scale(velocity, seconds)), velocity, speed, seconds }
+          : {
+              p: add(p, scale(velocity, clamp(1500 / Math.max(1, speed), 0.1, 12))),
+              speed: Math.min(180, speed),
+            }
+    }
+  } else {
+    // Departure tangents in this chart are inertial. Gravity alone drops a
+    // low-orbit vehicle hundreds of metres in ten seconds. Seed a reachable
+    // arc under the measured acceleration and a gentle prograde burn.
+    const seconds = 8
+    const a = add(drift(t, f), scale(f.basis(t).project(body(t.pose).nose), 1.35))
+    const v = add(velocity, scale(a, seconds))
+    goal = { p: add(p, scale(add(velocity, v), 0.5 * seconds)), speed: mag(v), velocity: v, seconds }
+  }
   return pathFrom(t, [goal])
 }

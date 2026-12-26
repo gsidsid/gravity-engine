@@ -250,6 +250,50 @@ impl Cluster {
         Ok(output)
     }
 
+    /// Break several welds at once. The rigid pieces come back in ascending
+    /// order of their lowest member ID and keep the motion they had together.
+    pub fn sever(&self, broken: &[[Port; 2]]) -> Result<Vec<Self>, String> {
+        let mut rest = self.clone();
+        for edge in broken {
+            let mut edge = *edge;
+            edge.sort();
+            if !rest.links.remove(&edge) {
+                return Err(format!("weld {edge:?} is not connected"));
+            }
+        }
+        let center = self.properties()?.center_m;
+        let pieces = rest.components();
+        let owner = pieces
+            .iter()
+            .enumerate()
+            .flat_map(|(i, ids)| ids.iter().map(move |&id| (id, i)))
+            .collect::<BTreeMap<_, _>>();
+        let mut output = vec![
+            Self {
+                parts: BTreeMap::new(),
+                links: BTreeSet::new(),
+                forms: BTreeMap::new(),
+                velocity_m_s: self.velocity_m_s,
+                omega_rad_s: self.omega_rad_s,
+            };
+            pieces.len()
+        ];
+        for (id, part) in rest.parts {
+            output[owner[&id]].parts.insert(id, part);
+        }
+        for edge in rest.links {
+            output[owner[&edge[0].0]].links.insert(edge);
+        }
+        for (id, form) in rest.forms {
+            output[owner[&id]].forms.insert(id, form);
+        }
+        for piece in &mut output {
+            let offset = piece.properties()?.center_m - center;
+            piece.velocity_m_s += self.omega_rad_s.cross(&offset);
+        }
+        Ok(output)
+    }
+
     /// Perfectly inelastic capture. Return dissipated kinetic energy for the caller to account.
     pub fn weld(
         &self,
@@ -388,6 +432,45 @@ mod tests {
         assert!((joined.omega_rad_s - p.omega_rad_s).norm() < 1e-9);
         assert_eq!(joined.parts()[&1].damage_j, 2.);
         assert!(joined.detach(link[0], 2., Some(7)).is_err());
+    }
+    #[test]
+    fn severed_pieces_match_a_chain_of_single_splits() {
+        let socket = |x: f64| Socket {
+            kind: "flange".into(),
+            offset_m: Point::new(0.5 * x, 0., 0.),
+            outward: Vec3::x() * x,
+        };
+        let parts = (1..=4)
+            .map(|id| Part {
+                pose: Pose::translation(id as f64, 0., 0.),
+                half_extents_m: Vec3::new(0.4, 0.3, 0.2),
+                sockets: [(1, socket(1.)), (2, socket(-1.))].into(),
+                ..part(id, 1., 1. + id as f64)
+            })
+            .collect();
+        let links = [1, 2, 3].map(|id| [Port(id, 1), Port(id + 1, 2)]);
+        let whole = Cluster::compile(
+            parts,
+            links.to_vec(),
+            Vec3::new(10., 2., -1.),
+            Vec3::new(1., 0.2, -3.),
+        )
+        .unwrap();
+        let pieces = whole.sever(&[links[2], links[0]]).unwrap();
+        let ids = pieces
+            .iter()
+            .map(|c| c.parts().keys().copied().collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, [vec![1], vec![2, 3], vec![4]]);
+        assert_eq!(pieces[1].links().collect::<Vec<_>>(), [&links[1]]);
+        let first = whole.detach(links[0][0], 0., None).unwrap();
+        let rest = first[1].detach(links[2][0], 0., None).unwrap();
+        for (a, b) in pieces.iter().zip([&first[0], &rest[0], &rest[1]]) {
+            assert!((a.velocity_m_s - b.velocity_m_s).norm() < 1e-12);
+            assert_eq!(a.omega_rad_s, b.omega_rad_s);
+        }
+        assert!(whole.sever(&[links[0], links[0]]).is_err());
+        assert!(whole.sever(&[[Port(1, 1), Port(3, 2)]]).is_err());
     }
     #[test]
     fn invalid_or_busy_ports_are_atomic() {

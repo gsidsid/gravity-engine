@@ -8,6 +8,11 @@ Earth, night lights and clouds in these scenes use the NASA imagery credited bel
 
 Cockpit and thruster effects generated with OpenAI Sound, edited and mixed for Gravity Engine.
 
+The spaceports and their procedural architecture are original project models.
+The atmospheric, airframe, contact and spaceport effects in audio/field/ were
+generated with OpenAI Sound for Gravity Engine. Six source reels were edited
+into loops and one-shots for the simulator. See audio/field/credits.txt.
+
 Earth surface and cloud textures
 NASA Goddard Space Flight Center. Blue Marble, 2002.
 Imagery by Reto Stöckli. Enhancements by Robert Simmon.
@@ -21,3 +26,18 @@ https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
 Third-party software, fonts, imagery and licenses are listed in /credits.txt.
 
 Extended daylight, bathymetry and night imagery credits are in /planet/credits.txt.
+
+Surface recipes
+The ground, rock, concrete, asphalt and bark in the ray-traced view are generated.
+Their contrast, colour range and roughness follow statistics measured on nine
+Poly Haven scans, released under CC0 1.0. No scan is included.
+https://polyhaven.com/a/concrete_floor_worn_001
+https://polyhaven.com/a/asphalt_02
+https://polyhaven.com/a/rock_face_03
+https://polyhaven.com/a/forest_ground_04
+https://polyhaven.com/a/leafy_grass
+https://polyhaven.com/a/snow_02
+https://polyhaven.com/a/coast_sand_01
+https://polyhaven.com/a/aerial_grass_rock
+https://polyhaven.com/a/pine_bark
+https://creativecommons.org/publicdomain/zero/1.0/

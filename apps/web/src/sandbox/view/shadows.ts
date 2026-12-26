@@ -179,13 +179,13 @@ export function createShadows(
     const detach =
       hardware instanceof ShaderMaterial ? receiveSun(hardware, detail.generator) : undefined
     return {
-      update(pose: Matrix, casters: AbstractMesh[]) {
+      update(pose: Matrix, casters: AbstractMesh[], moved=false) {
         if (!detach || !root.isEnabled()) {
           detail.suspend()
           return
         }
         light.direction.copyFrom(sun.direction)
-        detail.update(root.getAbsolutePosition(), pose, casters)
+        detail.update(root.getAbsolutePosition(), pose, casters, moved)
       },
       dispose() {
         detach?.()
@@ -242,8 +242,10 @@ export function createShadows(
   }
   const anchor = new Vector3(),
     localPose = Matrix.Identity()
-  let previousSpan=0
-  function update(terrain?: TransformNode, span=0) {
+  let previousSpan=0, lastDoor:number|undefined, lastGear=-1
+  function update(terrain?: TransformNode, span=0, gear=0) {
+    const landingGearMoved=gear!==lastGear
+    lastGear=gear
     const port=span>0
     const view = vessel.isEnabled()
     const opaque = view
@@ -254,7 +256,7 @@ export function createShadows(
           )
       : []
     const pose = vessel.computeWorldMatrix(true)
-    vesselDepth.update(pose, opaque)
+    vesselDepth.update(pose, opaque, landingGearMoved)
     if (station && dock?.length) {
       if (station.isEnabled()) stationDepth ??= self(station, 'station.hull', 1280, 214, 360)
       // The ring turns relative to the dock. Its world matrix includes
@@ -288,7 +290,10 @@ export function createShadows(
         const material = mesh.material
         if (!(material instanceof StandardMaterial) || material.needAlphaBlending()) continue
         receive(mesh)
-        if (mesh.name.includes('launch facilities') && !mesh.metadata?.gravityMobile) scenery.push(mesh)
+        // Flush inset lenses and paint receive the sun. Only the recessed
+        // structural plinth casts into the kilometre-scale depth map.
+        if (mesh.name.includes('launch facilities') && !mesh.metadata?.gravityMobile &&
+            !mesh.name.startsWith('Range • flightline')) scenery.push(mesh)
       }
     }
     if (!port && Math.abs(pad.y) > 2800) {
@@ -299,10 +304,17 @@ export function createShadows(
       projection(sun,2048,502,1540)
     for (const body of opaque) if (body.material instanceof StandardMaterial) receive(body)
     anchor.copyFrom(pad)
-    if(port)anchor.addInPlaceFromFloats(span===3850?180:0,155,span===3850?20:0)
+    if(port)anchor.y+=155
     else anchor.y += 12
     const close = view && Math.abs(pad.y) < (port?740:380)
-    ground.update(anchor, close ? pose : localPose, close ? scenery.concat(opaque) : scenery)
+    const doors = port ? terrain.getChildMeshes(false,m=>m.metadata?.movingRoof&&m.isVisible) : []
+    const structure = doors.length ? scenery.concat(doors) : scenery
+    // The presentation clock keeps the interlocked shutters moving even
+    // after the flight clock stops. Refresh only while their transforms move.
+    const progress=terrain.metadata?.doorCycle as number | undefined
+    const moving=progress!==lastDoor||close&&landingGearMoved
+    lastDoor=progress
+    ground.update(anchor, close ? pose : localPose, close ? structure.concat(opaque) : structure,moving)
   }
   return {
     update,
