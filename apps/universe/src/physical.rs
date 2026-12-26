@@ -7,7 +7,7 @@ use gravity_coupling::{
     damage::{Mark, Wear},
     fixture,
     outside::{Fragment, Harm, Piece, Pose},
-    touch::{self, Ahead, Load, Memory, Rules},
+    touch::{self, Load, Memory, Rules},
     traffic::Survey,
 };
 use gravity_fleet::Outside;
@@ -118,8 +118,8 @@ const WAIT_US: i64 = 3_000_000;
 /// Gives a fight that would not fit in a tick a region of its own.
 #[derive(Default)]
 struct Watch(Memory);
-impl Planner<Physical> for Watch {
-    fn plan(&mut self, places: &[Place<Physical>], ahead: Duration) -> Result<Vec<Move>> {
+impl<W: Wear> Planner<Space<W>> for Watch {
+    fn plan(&mut self, places: &[Place<Space<W>>], ahead: Duration) -> Result<Vec<Move>> {
         let (sky, regions) = places.split_first().context("no sky")?;
         let now_us = sky.seen.universe_us;
         let mut craft = vec![];
@@ -128,15 +128,13 @@ impl Planner<Physical> for Watch {
             let seen = region(&place.seen).craft(world, now_us);
             craft.extend(seen.map_err(anyhow::Error::msg)?);
         }
-        let ahead = Ahead {
-            seconds: ahead.as_secs_f64(),
-            // Nothing breaks off a craft without damage by degrees.
-            fragment_m_s: 0.,
-        };
         let world = &sky.seen.state.model;
+        let ahead = world.ahead(ahead.as_secs_f64());
         let groups = touch::touch(&craft, world.primary(), ahead).map_err(anyhow::Error::msg)?;
-        let load = |p: &Place<Physical>| Load {
-            ids: p.seen.state.model.rigs.keys().copied().collect(),
+        let load = |p: &Place<Space<W>>| Load {
+            ids: gravity_authority::Model::members(&p.seen.state.model)
+                .into_iter()
+                .collect(),
             tick_us: p.load.as_secs_f64() * 1e6,
         };
         let regions = regions.iter().map(|p| (p.domain.to_owned(), load(p)));
@@ -545,6 +543,9 @@ impl Adapter for Worn {
         ahead: bool,
     ) -> Result<Sections> {
         look(own, others, actor, ahead)
+    }
+    fn planner(&self) -> Option<Box<dyn Planner<Damaged>>> {
+        Some(Box::new(Watch::default()))
     }
     fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
         Orbital.event(e)
