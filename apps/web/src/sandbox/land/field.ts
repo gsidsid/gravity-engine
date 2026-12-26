@@ -140,13 +140,32 @@ export function wash(data: LandData, x: number, z: number) {
     reach
   return smooth((low(60) - 0.02) / 0.09) * smooth((low(20) - 0.01) / 0.07)
 }
+/** What `sown` asks of a place, see `reading`. */
+export type Soil = {
+  cover: (channel: number) => number
+  moist: () => number
+  pan: () => number
+  ice: () => number
+  sand: () => number
+}
+/** Whether the survey of a small world is dry country. On the globe only the
+ * place itself can say, by its water. */
+export const parched = ({ theme, globe }: Pick<LandData, 'theme' | 'globe'>, moist: number) =>
+  globe ? thirst(moist) > 0.5 : theme === 'dune' || theme === 'badlands'
+/** Whether woods have a floor of ferns, seedlings and litter. */
+export const floored = ({ theme, globe }: Pick<LandData, 'theme' | 'globe'>) =>
+  !!globe || theme === 'alpine' || theme === 'meadow'
 /** Share of what could grow here that does. A desert is bare, but for a rare
  * plant that lives on dew, and for places where the little rain runs together. */
-export function sown(data: LandData, x: number, z: number, desert: number, moist: number) {
-  if (desert <= 0) return 1
-  const held = 0.012 + 0.4 * smooth((moist - 0.05) / 0.15) * wash(data, x, z)
+export function sown(data: LandData, x: number, z: number, ground: Soil, desert = ground.cover(5)) {
+  // Dried clay seals itself and cracks the roots, and ice has no soil at all.
+  const soil = (1 - smooth(ground.pan() / 0.5)) * (1 - ground.ice())
+  if (desert <= 0 || soil <= 0) return soil
+  const rain = smooth((ground.moist() - 0.05) / 0.15)
+  // Blown sand buries what sprouts.
+  const held = (0.012 + 0.4 * rain * wash(data, x, z)) * (1 - 0.85 * ground.sand())
   // Dry steppe already thins out long before it is a desert.
-  return mix(1, held, smooth((desert - 0.15) / 0.6))
+  return soil * mix(1, held, smooth((desert - 0.15) / 0.6))
 }
 /** How far short of water a place is: 0 where rain is plenty, 1 in a desert. */
 export const thirst = (moist: number) => 1 - smooth((moist - 0.1) / 0.24)
