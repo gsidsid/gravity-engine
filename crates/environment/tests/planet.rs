@@ -47,6 +47,7 @@ fn recipe() -> Definition {
         roads: None,
         weather: None,
         medium: None,
+        globe: None,
     }
 }
 

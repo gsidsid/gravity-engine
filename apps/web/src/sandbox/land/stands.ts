@@ -33,7 +33,7 @@ import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
 import { finish } from '../view/slices'
 import type { refine } from './detail'
-import { alive, elevation as heightOf, smooth, type LandData } from './field'
+import { alive, elevation as heightOf, floored, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
 import { floorShape, floorVertex, floorFragment } from './bracken'
 import { thickets, floorContacts } from './understorey'
@@ -162,7 +162,7 @@ export function* stands(
   atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
   const shadowFrame = new Vector4()
   const cascade =
-    (data.theme === 'alpine' || data.theme === 'meadow') && crownPixels
+    floored(data) && crownPixels
       ? crownProjection(
           data,
           patches,
@@ -519,7 +519,7 @@ export function* stands(
   }
   yield
   const groundLayer =
-    data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends) : undefined
+    floored(data) ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends) : undefined
   const brush = groundLayer
     ? [
         'Turf and leaves',

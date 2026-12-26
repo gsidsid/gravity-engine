@@ -12,6 +12,8 @@ import {
   random,
   smooth,
   sown,
+  parched,
+  floored,
   elevation,
   hollow,
   thirst,
@@ -53,7 +55,7 @@ const lot = (seed: number, i: number, j: number, k: number) =>
 /** The same, with a pause after each row of plots. Distances count from the
  * middle of the survey: farther out fewer of the same plants are kept. */
 export function* scattering(data: LandData, climate: Float32Array) {
-  const { axis, south = axis, theme, seat, seed, sea = -Infinity } = data,
+  const { axis, south = axis, seat, seed, sea = -Infinity } = data,
     n = axis.length
   const [midX, midZ] = data.at ?? [0, 0]
   const noise = lattice(seed + 61),
@@ -132,7 +134,6 @@ export function* scattering(data: LandData, climate: Float32Array) {
       1,
     )
   }
-  const dry = theme === 'dune' || theme === 'badlands'
   const far = Math.min(reach, 6700)
   // A plot on the rim of a small survey is read at that rim.
   const within = (axis: Float64Array, v: number) => Math.min(axis[n - 1] - 1e-6, Math.max(axis[0], v))
@@ -255,12 +256,14 @@ export function* scattering(data: LandData, climate: Float32Array) {
           (1 - 0.85 * smooth((stand - 0.3) / 0.4)) *
           (0.3 + cohorts)
         const short = thirst(moist)
-        const life = sown(data, x, z, read.cover(5), moist)
+        const life = sown(data, x, z, read),
+          dry = parched(data, moist)
         // In grass a few trees got away from fire and grazing. Most of them stand
         // in loose groups, far apart, and more of them where the ground is moist.
+        // Where summers are colder than that no tree stands without a wood.
         const grass = read.cover(0) + 1.6 * read.cover(2) + 0.55 * read.cover(3) + 0.35 * read.cover(4)
         const group = smooth((noise(X / 71 + 40.3, Z / 71 + 9.7) - 0.79) / 0.09)
-        const lone = grass * (1 - stand) * alive * sparse * smooth((moist - 0.2) / 0.3) * (0.0012 + 0.055 * group)
+        const lone = grass * (1 - stand) * alive * sparse * smooth((moist - 0.2) / 0.3) * smooth((kelvin - 276.5) / 4) * (0.0012 + 0.055 * group)
         const scrub =
           life * (bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp) + 0.42 * margin)
         const density =
@@ -288,10 +291,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
           // Without water to spare they keep to hollows.
           if (short > 0 && rand() > 1 - short * (1 - hollow(data, ...owner.to(xx, zz)) ** 2)) continue
           const own = settle(shrub, seed, xx, zz)
-          // Shrubs of the shared shapes stay where nothing else does better, and
-          // among the others where it is warm enough for a juniper.
-          if (own < 0 || (!dry && seeded(seed, xx, zz) < 0.3 * smooth((kelvin - 268) / 12))) emit(xx, zz, height, dry ? 6 : 4, rand())
-          else emit(xx, zz, heightOf(own, height / 2.25, seed, xx, zz), own, rand())
+          if (own >= 0) emit(xx, zz, heightOf(own, height / 2.25, seed, xx, zz), own, rand())
         }
         for (let t = 0; t < trees; t++) {
           const rand = lot(seed + 73, i, j, t)
@@ -332,7 +332,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
               if (kind >= 0) emit(a, b, heightOf(kind, grow, seed, a, b), kind, shape)
             }
           }
-          if ((theme !== 'alpine' && theme !== 'meadow') || height <= 9 || stand <= 0.22 || d >= 4200)
+          if (!floored(data) || height <= 9 || stand <= 0.22 || d >= 4200)
             continue
           // Seed a small cohort in the lee of established trees.
           if (rand() > (0.116 + 0.23 * cohorts) * sparse) continue
@@ -377,16 +377,16 @@ export function understory(data: LandData, x: number, z: number, span: number, d
   const list: number[] = [],
     noise = lattice(seed + 539),
     read = reading(data)
-  const dry = theme === 'dune' || theme === 'badlands'
-  const floor = theme === 'alpine' || theme === 'meadow'
+  const floor = floored(data)
   if (floor) banks(data, x, z, span, list)
-  if (dry && !dead) return list
   const side = plotSide / 2
   for (let j = Math.floor((z - span) / side); j <= (z + span) / side; j++)
     for (let i = Math.floor((x - span) / side); i <= (x + span) / side; i++) {
       if (!read.go((i + 0.5) * side, (j + 0.5) * side)) continue
       const rand = lot(seed + 11, i, j, 0)
-      const life = sown(data, (i + 0.5) * side, (j + 0.5) * side, read.cover(5), read.moist())
+      const life = sown(data, (i + 0.5) * side, (j + 0.5) * side, read),
+        dry = parched(data, read.moist())
+      if (dry && !dead) continue
       const density = life * (1 - clamp(read.rock())) * (1 - read.cover(6)) * (dry ? 0.021 : 0.098)
       const count = Math.min(100, Math.floor(rand() + side * side * density))
       for (let q = 0; q < count; q++) {
@@ -401,7 +401,7 @@ export function understory(data: LandData, x: number, z: number, span: number, d
         if (rand() > belt) continue
         const short = thirst(read.moist())
         if (short > 0 && rand() > 1 - short * (1 - 0.6 * hollow(data, x0, z0))) continue
-        const drySeason = dry || (theme !== 'marsh' && rand() < 0.128)
+        const drySeason = dry || ((data.globe || theme !== 'marsh') && rand() < 0.128)
         const kind = drySeason ? 6 : rand() > 0.76 ? 7 : 5
         const reach = 0.628 + rand() * 2.17
         const population = 2 + Math.floor(rand() * ((floor ? 5 : 8) + (floor ? 9 : 14) * belt))

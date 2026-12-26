@@ -342,6 +342,7 @@ mod tests {
                 port: true,
                 town: false,
                 place: None,
+                globe: false,
             }
             .resolve()
             .unwrap();
@@ -387,6 +388,7 @@ mod tests {
             port: true,
             town: false,
             place: None,
+            globe: false,
         }
         .resolve()
         .unwrap();
@@ -435,6 +437,7 @@ mod tests {
             port: false,
             town: false,
             place: None,
+            globe: false,
         };
         let sea = key(Theme::Ocean, 1).resolve().unwrap();
         let haven = haven(&sea, [30., -20.], 200., &[]).unwrap();
