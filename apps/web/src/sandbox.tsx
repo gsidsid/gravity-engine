@@ -625,12 +625,19 @@ function App(){
     // flight waits. This listener comes before the engine's own.
     const screen=canvas.current!
     let losses=0
-    const lost=()=>{freeze();loaded.current=false;show(false)}
+    const lost=(e:Event)=>{
+     // Without this the browser would not give the graphics back.
+     e.preventDefault()
+     freeze();loaded.current=false;show(false)
+     // Ground and plants keep arriving, and nothing can be made of them now.
+     const last=ui.current;ui.current=null
+     try{last?.dispose()}catch(e){fail(String(e))}
+     screen.dataset.state='lost'
+    }
     const regain=(e:Event)=>{
      e.stopImmediatePropagation()
      if(++losses>3){fail('Graphics were interrupted several times');return}
      try{
-      ui.current?.dispose()
       screen.dataset.state='loading'
       const next=ui.current=mount()
       if(orders.current)next.control(orders.current)
