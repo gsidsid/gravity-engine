@@ -42,7 +42,7 @@ client_checks() {
   python3 -m unittest tools.test_session
   # Small programs must stay free of the physics engine, SQL and the server.
   python3 gravity profiles
-  kit
+  GRAVITY_WASM_PROFILE=release kit
   npm run build --prefix apps/web
   node apps/web/scripts/budget.mjs --size
   python3 tools/coverage/test_coverage.py --browser
@@ -53,7 +53,7 @@ client_checks() {
 # Needs a graphics card: software drawing is far too slow for its time limits.
 sandbox_checks() {
   GRAVITY_WASM_PROFILE=release tools/wasm.sh
-  kit
+  GRAVITY_WASM_PROFILE=release kit
   npm run build --prefix apps/web
   node apps/web/scripts/sandbox.mjs
 }
