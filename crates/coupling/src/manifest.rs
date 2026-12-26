@@ -213,8 +213,6 @@ impl<W: Wear> Space<W> {
         }
         Ok(with)
     }
-    /// The contact between these craft, for the region that they are about to enter.
-    /// There is none if they touch nobody. A pair that touches can't be parted.
     /// All in a contact that holds two ships or more, also if only wrecks are between them.
     pub(super) fn fights(&self) -> BTreeSet<u64> {
         let mut left = self.incident.clone();
@@ -240,6 +238,8 @@ impl<W: Wear> Space<W> {
         }
         fights
     }
+    /// The contact between these craft, for the region that they are about to enter.
+    /// There is none if they touch nobody. A pair that touches can't be parted.
     pub(super) fn touching(
         &self,
         ids: &BTreeSet<u64>,
