@@ -144,6 +144,7 @@ S learnt(vec2 p){
     s.z+=(follow*a+sqrt(1.-follow*follow)*b)*slope[i]/(6.2832*exp2(float(i)))*1.2;
   }
   tone/=sqrt(var);
+#ifdef FORMS
   // Shapes the statistics cannot hold. They only move the tone and height, so
   // the colours stay those of the scan.
   vec2 bend=vec2(cloud(p,5,k+601,4,.55),cloud(p,5,k+631,4,.55))-.5;
@@ -180,6 +181,7 @@ S learnt(vec2 p){
     tone+=blades.z*(top.x*(.6+1.3*(top.y-.4))-.35);
     s.z+=blades.w*top.x/blades.x;
   }
+#endif
   float t=clamp((tone+2.2)/4.4*11.,0.,10.999);int j=int(t);
   float other=0.;for(int i=0;i<9;i++)other+=hue[i]*octave(p,i,k+1300+i*31);
   s.tint=mix(ramp[j],ramp[j+1],fract(t))*exp(axis*clamp(other,-1.5,1.5));
@@ -275,9 +277,14 @@ S surface(vec2 p){
 }
 void main(){
   vec2 p=vUV;float e=1./size;
-  S s=surface(p);
-  S sx=surface(p+vec2(e,0.)),sy=surface(p+vec2(0.,e));
-  vec2 tilt=-vec2(sx.h-s.h,sy.h-s.h)*s.relief*14.-vec2(sx.z-s.z,sy.z-s.z)*size;
+  // In a loop, because three calls make a shader three times as large. The first
+  // use of it held the graphics card for over a second.
+  S s;vec2 h,z;
+  for(int i=2;i>=0;i--){
+    s=surface(p+vec2(i==1?e:0.,i==2?e:0.));
+    if(i>0){h[i-1]=s.h;z[i-1]=s.z;}
+  }
+  vec2 tilt=-(h-s.h)*s.relief*14.-(z-s.z)*size;
   grain=vec4(clamp(layer<0.?sqrt(s.tint):s.tint*.5,0.,1.),clamp(s.h,0.,1.));
   finish=vec4(clamp(tilt/range*.5+.5,0.,1.),clamp(s.rough,0.02,1.),clamp(s.metal,0.,1.));
 }`
@@ -288,7 +295,9 @@ const wrapTexture = (scene: Scene, internal: InternalTexture, name: string) => {
   return t
 }
 const libraries = new WeakMap<Scene, ReturnType<typeof create>>()
-/** Generated on the graphics card in the first frames. No files to load. */
+/** Whether every library that something asked for is drawn. */
+export const substancesReady = (scene: Scene) => libraries.get(scene)?.ready ?? true
+/** Generated on the graphics card, a strip in each frame. No files to load. */
 export function substances(scene: Scene) {
   let library = libraries.get(scene)
   if (!library) libraries.set(scene, (library = create(scene, metresPerTile.map((_, i) => learned[i]))))
@@ -325,54 +334,66 @@ function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1
   const wrapper = new EffectWrapper({
     engine,
     name: 'Surfaces • generator',
+    // Only natural ground has them.
+    defines: ground ? ['#define FORMS'] : [],
     fragmentShader: shader,
     uniformNames: ['layer', 'size', 'range', 'seed', 'gain', 'skew', 'slope', 'ramp', 'rough', 'follow', 'hue', 'gloss', 'axis', 'cracks', 'pebbles', 'plates', 'blades'],
   })
   let ready = false
+  // All at once this takes the card longer than many frames. A recipe costs
+  // far more than a layer drawn by hand.
+  const strips = list.flatMap((recipe, layer) => {
+    const parts = recipe ? 16 : 2
+    return Array.from({ length: parts }, (_, k) => ({ layer, from: (size * k) / parts, rows: size / parts }))
+  })
   const draw = scene.onBeforeRenderObservable.add(() => {
     if (!wrapper.effect.isReady()) return
-    draw.remove()
+    const { layer: i, from, rows } = strips.shift()!
     const frame = gl.createFramebuffer()
     const handle = (t: BaseTexture) => t.getInternalTexture()!._hardwareTexture!.underlyingResource as WebGLTexture
     engine._bindUnboundFramebuffer(frame)
     gl.viewport(0, 0, size, size)
+    maps.forEach((t, k) =>
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + k, handle(t), 0, i),
+    )
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
     engine.setAlphaMode(Constants.ALPHA_DISABLE)
-    for (let i = 0; i < COUNT; i++) {
-      maps.forEach((t, k) =>
-        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + k, handle(t), 0, i),
-      )
-      quad.applyEffectWrapper(wrapper)
-      const recipe = list[i],
-        none = new Array<number>(9).fill(0)
-      wrapper.effect.setFloat('layer', ground ? -1 : i)
-      wrapper.effect.setFloat('range', ground ? 1 : slopeRange[i])
-      wrapper.effect.setFloat('seed', 100 + i * 977 + ground * 131)
-      wrapper.effect.setFloatArray('gain', recipe?.gain ?? none)
-      wrapper.effect.setFloatArray('skew', recipe?.skew ?? none)
-      wrapper.effect.setFloatArray('slope', recipe?.slope ?? none)
-      wrapper.effect.setFloatArray3('ramp', recipe?.ramp.flat() ?? new Array<number>(36).fill(0))
-      wrapper.effect.setFloat3('rough', ...((recipe?.rough ?? [0, 0, 0]) as [number, number, number]))
-      wrapper.effect.setFloat('follow', recipe?.follow ?? 0)
-      wrapper.effect.setFloatArray('hue', recipe?.hue ?? none)
-      wrapper.effect.setFloatArray('gloss', recipe?.gloss ?? none)
-      wrapper.effect.setFloat3('axis', ...((recipe?.axis ?? [0, 0, 0]) as [number, number, number]))
-      const form = (ground && forms[grounds[i]]) || {}
-      for (const kind of ['cracks', 'pebbles', 'plates', 'blades'] as const)
-        wrapper.effect.setFloat4(kind, ...(form[kind] ?? ([0, 0, 0, 0] as Four)))
-      wrapper.effect.setFloat('size', size)
-      engine.setDepthWrite(false)
-      quad.draw()
-    }
-    for (const t of maps) {
-      engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, t.getInternalTexture(), true)
-      gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
-      engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, null)
-    }
+    quad.applyEffectWrapper(wrapper)
+    const recipe = list[i],
+      none = new Array<number>(9).fill(0)
+    wrapper.effect.setFloat('layer', ground ? -1 : i)
+    wrapper.effect.setFloat('range', ground ? 1 : slopeRange[i])
+    wrapper.effect.setFloat('seed', 100 + i * 977 + ground * 131)
+    wrapper.effect.setFloatArray('gain', recipe?.gain ?? none)
+    wrapper.effect.setFloatArray('skew', recipe?.skew ?? none)
+    wrapper.effect.setFloatArray('slope', recipe?.slope ?? none)
+    wrapper.effect.setFloatArray3('ramp', recipe?.ramp.flat() ?? new Array<number>(36).fill(0))
+    wrapper.effect.setFloat3('rough', ...((recipe?.rough ?? [0, 0, 0]) as [number, number, number]))
+    wrapper.effect.setFloat('follow', recipe?.follow ?? 0)
+    wrapper.effect.setFloatArray('hue', recipe?.hue ?? none)
+    wrapper.effect.setFloatArray('gloss', recipe?.gloss ?? none)
+    wrapper.effect.setFloat3('axis', ...((recipe?.axis ?? [0, 0, 0]) as [number, number, number]))
+    const form = (ground && forms[grounds[i]]) || {}
+    for (const kind of ['cracks', 'pebbles', 'plates', 'blades'] as const)
+      wrapper.effect.setFloat4(kind, ...(form[kind] ?? ([0, 0, 0, 0] as Four)))
+    wrapper.effect.setFloat('size', size)
+    engine.setDepthWrite(false)
+    engine.enableScissor(0, from, size, rows)
+    quad.draw()
+    engine.disableScissor()
+    const last = !strips.length
+    if (last)
+      for (const t of maps) {
+        engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, t.getInternalTexture(), true)
+        gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
+        engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, null)
+      }
     engine._bindUnboundFramebuffer(null)
     gl.deleteFramebuffer(frame)
     engine.setDepthWrite(true)
     engine.wipeCaches(true)
+    if (!last) return
+    draw.remove()
     quad.dispose()
     wrapper.dispose()
     ready = true

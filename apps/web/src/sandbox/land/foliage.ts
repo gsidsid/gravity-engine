@@ -13,7 +13,9 @@ vec2 cellOffset(vec2 p){
   return vec2(128.)+sign(p)*offset;
 }
 uniform highp sampler2D heightfield;
-vec3 landPoint(vec3 p){
+// Height is looked up in chart coordinates, curvature in world coordinates.
+// A lawn plot already includes its own translation in the chart point.
+vec3 rooted(vec3 p,vec3 at){
 #ifdef WEBGL2
   // Match the CPU's two triangles exactly when a dense patch is installed.
   if(p.x>bounds.x&&p.z>bounds.y&&p.x<bounds.z&&p.z<bounds.w){
@@ -23,9 +25,12 @@ vec3 landPoint(vec3 p){
     vec2 f=uv-vec2(a);
     p.y=onTriangle(heightfield,a,f);
   }else p.y=drawnGround(p.xz,p.y);
-  p.y-=fall((world*vec4(p,1.)).xyz);
+  p.y-=fall(at);
 #endif
   return p;
+}
+vec3 landPoint(vec3 p){
+  return rooted(p,(world*vec4(p,1.)).xyz);
 }
 `
 
@@ -36,6 +41,8 @@ vec3 leafTint(float kind,float seed){
   vec3 larch=mix(vec3(.197,.207,.119),vec3(.377,.311,.171),tint);
   vec3 birch=mix(vec3(.152,.227,.118),vec3(.303,.294,.164),tint);
   vec3 scrub=mix(vec3(.161,.216,.102),vec3(.374,.352,.143),tint);
+  // What stands in dry country is felted grey, or last year's straw.
+  if(abs(kind-6.)<.5)scrub=mix(vec3(.25,.26,.19),vec3(.46,.39,.25),tint);
   vec3 leaves=kind<1.5?spruce:kind<2.5?larch:kind<3.5?birch:scrub;
 #ifdef BADLANDS
   leaves=mix(leaves,vec3(.456,.237,.119),.54*tint);
@@ -57,7 +64,7 @@ export const vertexSource =
   `
 attribute vec3 position;
 uniform sampler2D relief,cover;
-uniform float extent;
+uniform vec3 extent;
 attribute vec4 origin,detail;
 varying vec3 clump;
 varying vec3 coordinates;
@@ -124,7 +131,8 @@ void main(){
     } else {
       // Pitch the distant crown slightly when seen from directly above.
       p.xz-=horizontal*above*width*height*(vertical-.579)*.83;
-      height*=1.-smoothstep(4180.,5560.,range);
+      // Beyond this the ground itself carries the wood, see genesis/forest.ts.
+      height*=1.-smoothstep(2900.,3860.,range);
     }
     float strength=clamp(prevailing.w*.082,.0,1.9);
 #ifdef WOODLAND
@@ -155,7 +163,7 @@ void main(){
   illuminate(p,detail.xy);
 #ifdef WOODLAND
   if(layer>1.5 || kind>3.5){
-    vec2 shade=crownShade(p.xz,texture2D(cover,p.xz/extent+.5).rg);
+    vec2 shade=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
     illumination.r*=1.-.86*sat(shade.r+.37*shade.g);
     illumination.g*=1.-.42*shade.g;
   }

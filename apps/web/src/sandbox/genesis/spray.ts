@@ -1,5 +1,5 @@
 import { splice, spliced } from '../light/splice.ts'
-import { kindsGLSL } from './kinds.ts'
+import { bladesGLSL, kindsGLSL } from './kinds.ts'
 import { grown } from './natives.ts'
 
 // Needles and leaves of a twig from a formula. Position on the card and the
@@ -14,11 +14,13 @@ vec4 fate(uint a,uint b){
   uint k=h*0x9E3779B1u;k^=k>>14;
   return vec4(h&0xFFFFu,h>>16,k&0xFFFFu,k>>16)/65535.;
 }
+flat varying vec4 organCut;
 // Organs along a line of length L. a runs along it, c across.
 void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,inout vec4 best){
-  float len=1./N,lean=broad?.95:.78;
+  float len=1./N,lean=broad?.95:.78,slim=broad?clamp(organCut.x/.46,.22,1.25):1.;
   if(a<-.3*len||a>L+len||abs(c)>1.25*len)return;
-  float per=broad?1.25*N:8.*N,ac=abs(c);
+  // Narrow leaves stand closer together.
+  float per=broad?1.25*N*clamp(1./slim,1.,2.6):8.*N,ac=abs(c);
   float blur=smoothstep(.45,1.4,foot*per);
   if(blur<1.){
     float j0=floor((a-ac/tan(lean))*per);
@@ -37,8 +39,7 @@ void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,ino
         if(u<=0.||u>=1.)continue;
         // Base, tip and the two halves differ from leaf to leaf.
         float side=w>0.?r.w:fract(r.w*7.31);
-        float half_=(.4+.13*r.y+.07*(side-.5))*pow(u,.42+.3*r.z)*pow(1.-u,.62+.5*r.x)*1.75;
-        half_*=1.+.05*sin(u*(34.+14.*r.z)+6.*r.w)+.07*sin(u*9.+side*6.28);
+        float half_=bladeHalf(u,side,organCut,r);
         if(abs(w)>half_)continue;
         vec4 q=fate(key^0x51u,uint(int(j)*2+(c>0.?1:0)+4096));
         if(q.x>.88&&length(vec2(u-.25-.5*q.y,w-.3*(q.z-.5)*half_))<.06+.06*q.w)continue;
@@ -58,8 +59,18 @@ void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,ino
     // Full in the middle and ragged at the rim, so few pixels are in doubt.
     float rag=.16*sin(a*N*2.7+6.*r.y)+.1*sin(a*N*6.1+6.*r.z+c*N*2.);
     float in_=(1.-smoothstep(.7,.9,ac*N/(broad?.95:.72)+rag))*smoothstep(-.1*len,.1*len,a)*(1.-smoothstep(L+.2*len,L+.5*len,a));
+    float tone=.5+.24*(r.x-.5)+.5*rag;
+    if(broad){
+      // Leaves are gone but bunches of them still show, with gaps between the
+      // more the narrower they are. Without them a twig is a smooth sheet.
+      vec2 b=vec2(a*per*.4,c*N*2.2);
+      float seen=1.-smoothstep(.5,1.1,foot*max(per*.4,N*2.2));
+      vec4 q=fate(key^0x2Fu,uint(int(floor(b.x))*61+int(floor(b.y+.5*mod(floor(b.x),2.)))+9000));
+      in_*=mix(1.,step(q.x,mix(.62,.86,slim)),seen);
+      tone+=.22*(q.y-.5)*seen;
+    }
     float cover=in_*blur;
-    if(cover>best.a)best=vec4(.5+.24*(r.x-.5)+.5*rag,1.,0.,max(best.a*(1.-blur),cover));
+    if(cover>best.a)best=vec4(tone,1.,0.,max(best.a*(1.-blur),cover));
   }
 }
 varying float broadLeaved;
@@ -70,7 +81,16 @@ vec4 twigAt(vec2 uv,float species){
   vec4 r=fate(key,1u);
   vec2 p=vec2((uv.x-.5)*W,uv.y);
   p.x+=.035*sin(uv.y*(4.+3.*r.x)+6.28*r.y)*uv.y;
-  float foot=max(length(dFdx(uv*vec2(W,1.))),length(dFdy(uv*vec2(W,1.))));
+  vec2 dx=dFdx(uv*vec2(W,1.)),dy=dFdy(uv*vec2(W,1.));
+  float foot=max(length(dx),length(dy)),lean=1.;
+  if(broad){
+    // How far the card leans away from the eye: 1 seen flat, 0 along its plane.
+    // Leaves on a twig face all ways, but a card seen along its plane closes to
+    // a streak. So it goes, and one that leans much keeps its leaves apart.
+    float area=abs(dx.x*dy.y-dx.y*dy.x),sum=dot(dx,dx)+dot(dy,dy);
+    lean=2.*area/max(1e-12,sum+sqrt(max(0.,sum*sum-4.*area*area)));
+    foot=min(foot,1.6*sqrt(area));
+  }
   vec4 best=vec4(0.);
   float T=broad?5.+floor(3.*r.z):8.+floor(5.*r.z),phi=broad?.85:.92;
   leavesOn(p.y,p.x,.97,key,N,broad,foot,best);
@@ -90,6 +110,7 @@ vec4 twigAt(vec2 uv,float species){
     if(a>0.&&a<L&&abs(c)<max(.3*foot,.004*(1.-a/L)+.0012))best=vec4(.4,.2,0.,1.);
     leavesOn(a,c,L,key+uint(int(i)*2+s+1)*7919u,N,broad,foot,best);
   }
+  best.a*=smoothstep(.13,.22,lean);
   return best;
 }
 `
@@ -97,7 +118,7 @@ vec4 twigAt(vec2 uv,float species){
 // ribs, spines and flowers. Same rule: where the pixel is and the key of the
 // leaf go in, and a detail smaller than a pixel turns into the share it covers.
 export const cuts = String.raw`
-flat varying vec4 organCut;flat varying vec3 organMiddle,organSpine;varying vec3 organEye;flat varying float organKind;
+flat varying vec3 organMiddle,organSpine;varying vec3 organEye;flat varying float organKind;
 vec3 organN=vec3(0.,1.,0.);bool organFlesh=false;
 // Longest leaflets a third of the way out, as in the grown leaf.
 float leafletAt(float v){return clamp(v<.3?.5+1.36*v:pow(max(0.,1.02-v),.75)*1.17,0.,1.);}
@@ -126,7 +147,9 @@ vec4 frond(vec2 uv,uint key){
     cover-=gap*mix(1.,.8,blur);
   }
   float in_=1.-smoothstep(w-foot*N*.6,w+foot*N*.6+1e-4,abs(c));
-  cover*=mix(in_,min(1.,2.*w),blur);
+  // Too far off to tell leaflets apart, the frond is whole and darker. A share of
+  // light through every pixel would make it a veil.
+  cover*=mix(in_,smoothstep(.36,.6,2.*w),blur);
   leafHue=vec3(.9+.2*h.z);
   leafLean=vec3((h.y-.5)*.5+sign(c)*.18,.2*(h.x-.5),(h.z-.5)*.5);
   return vec4(.47+.12*shine*(1.-blur)+.08*h.z,1.,0.,cover);
@@ -226,7 +249,10 @@ vec4 organAt(vec2 uv,float species,vec3 n){
   if(organKind<5.5)return bristle(uv,key);
   if(organKind<6.5)return blossom(uv,key);
   organFlesh=true;
-  return vec4(.42+.2*fate(uint(uv.x*37.)*97u+uint(uv.y*61.),5u).x,1.,0.,1.);
+  // A single seed or cone is a card with round ends, an ear is a tube.
+  vec2 e=uv*2.-1.;
+  float whole=organ.z>0.?1.-smoothstep(.8,1.,dot(e,e)):1.;
+  return vec4(.42+.2*fate(uint(uv.x*37.)*97u+uint(uv.y*61.),5u).x,1.,0.,whole);
 }
 `
 /** Old skin of a stem, as in `bark.ts`: plates between cracks, or pores pulled
@@ -271,7 +297,7 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
     // Weather turns old plates grey. Where one has fallen it is still red.
     float open_=1.-plate_;
     hue=mix(vec3(1.),mix(mix(vec3(1.),vec3(dot(tint,vec3(.4,.4,.2)))/max(vec3(.004),tint),.6),vec3(1.14,.97,.84),fallen),deep*plate_)*(.8+.3*who.w+.2*(layer-.4))*(1.+.3*g.z);
-    tone=mix(1.-.4*organRind.x*deep,1.-open_*organRind.x*(.45+.4*deep),fine_);
+    tone=mix(1.-.3*organRind.x*deep,1.-open_*organRind.x*(.35+.3*deep),fine_);
     barkDepth=open_*organRind.x*fine_;
   }
   if(organRind.w>.02){
@@ -295,6 +321,8 @@ vec3 organTint(float code,float species,float seed){
   int k=kindAt(species);
   float show=organShow(code),age=code>254.5?0.:floor(code/32.);
   vec3 mean=kindFoliage(k)*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));
+  // Small plants have thinner, duller leaves than a crown in full light.
+  if(kindForm[k].w<.5)mean=.84*mix(vec3(dot(mean,vec3(.25,.6,.15))),mean,.82);
   if(show>4.5&&show<5.5)return kindSpine[k];
   if(show>5.5&&show<6.5)return kindPetal[k];
   if(show>6.5)return kindSeed[k];
@@ -328,12 +356,13 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       [
         'shown=species<3.5&&origin.w>=4.5?1.-smoothstep(38.,47.,d):grow;grow=shown>0.?species<3.5&&origin.w>=4.5?1.:grow:0.;',
         `bool tall=kindTree(species,origin.w);float near_=kindSeen(species,origin.w);
-  shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;`,
+  shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;
+  if(form.w>0.)grow=shown=1.;`,
       ],
       [
         'vec3 leaf=leafTint(species,seed)*lively(species,seed);',
         `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
-  organKind=organShow(code);organCut=kindCut[kindAt(species)];organRind=kindRind[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
+  organKind=organShow(code);organCut=organKind<.5?kindBlade[kindAt(species)]:kindCut[kindAt(species)];organRind=kindRind[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
   organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`,
       ],
       // A small plant stands in the shade of the trees with all of its height.
@@ -354,6 +383,19 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         '(genes?habit.x:reachOf(species))*fullness,genes?max(0.,habit.y):species<2.5?1.:0.):vec2(1.);if(genes&&habit.y<-.5)bough=vec2(1.,mix(1.,trait.y*1.604,.6));',
       ],
       ['float fullness=.665+.691*fract(72.347*seed);', 'float fullness=form.x;'],
+      // The foot lies on the ground under it, not on a plane through the stem.
+      // From further off a tree is drawn a little deeper, and it goes down there.
+      ['q.y-=.022;', 'float over=q.y*origin.w;q.y-=.022*smoothstep(18.,38.,d);'],
+      [
+        'p+=q*origin.w;',
+        // A broken tree tips over its foot, `form.yz` east and south by `form.w`.
+        `if(form.w>0.){float c_=cos(form.w),s_=sin(form.w),a_=dot(q.xz,form.yz),y_=q.y;
+    q.y=y_*c_-a_*s_;q.xz+=form.yz*(a_*c_+y_*s_-a_);
+    a_=dot(barkAxis.xz,form.yz);y_=barkAxis.y;barkAxis.y=y_*c_-a_*s_;barkAxis.xz+=form.yz*(a_*c_+y_*s_-a_);}
+  if(grow>.001){vec2 at_=p.xz+q.xz*origin.w;float rise=landPoint(vec3(at_.x,p.y,at_.y)).y-p.y,far_=1.2*length(q.xz)*origin.w+.05;
+    p.y+=clamp(rise,-far_,far_)*(1.-smoothstep(0.,kindTree(species,origin.w)?1.3:max(1.6,2.*origin.w),max(0.,over)));}
+  p+=q*origin.w;`,
+      ],
       ['q.xz*=mix(1.,fullness,smoothstep(.01,.069,radial));', ''],
       [
         'q.xz+=h*vec2(seed-.5,fract(23.21*seed)-.5)*.092+h*h*direction*bend;',
@@ -368,7 +410,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         `n=normalize(n+vec3(ridge-.5,speck-.5,curl-.5)*.25);
   ${skinned}`,
       ],
-      ['void main(){', organs + cuts + rind + 'void main(){'],
+      ['void main(){', bladesGLSL + organs + cuts + rind + 'void main(){'],
       [
         'vec4 twig=texture2D(shoots,vec2(scale.z,(scale.w+(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.))*.5));',
         'vec4 twig=scale.x>.5?organAt(scale.zw,scale.y,n):vec4(1.);',

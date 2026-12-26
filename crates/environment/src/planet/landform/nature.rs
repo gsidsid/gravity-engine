@@ -69,6 +69,8 @@ impl Shape {
             volcanoes: None,
             dunes: None,
             rivers: None,
+            drained: flow <= 0.,
+            shores: None,
         })
     }
 }

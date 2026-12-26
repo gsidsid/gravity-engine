@@ -1,6 +1,7 @@
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
+import type { Engine } from '@babylonjs/core/Engines/engine'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -12,12 +13,17 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { row, side, smallest, split, stride, top, type RubbleData, type RubbleKey } from './rubble'
 import { createFaces, type Faces, type Rocks } from './rockface'
 import type { Seen } from '../genesis/patches'
+import { fall } from './curve'
 import { rubbleShader, shadeShader } from './rubble.glsl'
+import { stones } from '../light/stones'
+import { pipelineOf } from '../light/pipeline'
 
 /** Tiles kept on the graphics card. */
 const keep = 260
 /** Triangles kept around the camera. About a quarter are in view. */
 const budget = 800_000
+/** How far stones sink at most when the camera is far from the ship. */
+const deepest = fall(16_000)
 
 type Node = RubbleKey & {
   name: string
@@ -39,7 +45,7 @@ export function createBoulders(
   root: TransformNode,
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
   aperture: Vector4,
-  coordinate: (v: number) => number,
+  coordinate: readonly [(v: number) => number, (v: number) => number],
   fine: (x: number, z: number) => boolean,
   ask: (key: RubbleKey) => void,
 ) {
@@ -52,7 +58,7 @@ export function createBoulders(
       uniforms: [...common.uniforms, 'origin', 'aperture', 'smallest', 'extent', 'faced'],
       samplers: [...common.samplers, 'stones', 'cover', 'grit', 'patches', 'rock_tone', 'rock_form'],
     }
-  const rock = new ShaderMaterial('Loose rock', scene, rubbleShader, options)
+  const rock = new ShaderMaterial('Loose rock', scene, pipelineOf(scene) ? stones(rubbleShader) : rubbleShader, options)
   const shade = new ShaderMaterial('Shade of loose rock', scene, shadeShader, {
     ...options,
     needAlphaBlending: true,
@@ -64,7 +70,8 @@ export function createBoulders(
   const materials = [rock, shade]
   let faces: Faces | undefined
   const seen: Seen[] = []
-  let drawn = 0
+  let drawn = 0,
+    change = 0
   const nodes = new Map<string, Node>()
   let frame = 0,
     waiting = 0,
@@ -132,8 +139,8 @@ export function createBoulders(
     if (!d.indices.length) return
     const count = d.stones.length / row
     for (let k = 0; k < count; k++) {
-      d.stones[k * row + 18] = coordinate(d.origin[0] + d.stones[k * row])
-      d.stones[k * row + 19] = coordinate(d.origin[2] + d.stones[k * row + 2])
+      d.stones[k * row + 18] = coordinate[0](d.origin[0] + d.stones[k * row])
+      d.stones[k * row + 19] = coordinate[1](d.origin[2] + d.stones[k * row + 2])
     }
     n.rows = RawTexture.CreateRGBATexture(
       d.stones,
@@ -166,7 +173,7 @@ export function createBoulders(
     part('paint', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
     shape.setIndices(d.indices)
     const bounds = new BoundingInfo(
-      new Vector3((n.x - 0.02) * n.size - 3, d.low, (n.z - 0.02) * n.size - 3),
+      new Vector3((n.x - 0.02) * n.size - 3, d.low - deepest, (n.z - 0.02) * n.size - 3),
       new Vector3((n.x + 1.02) * n.size + 3, d.high, (n.z + 1.02) * n.size + 3),
     )
     n.meshes = materials.map((material) => {
@@ -286,6 +293,7 @@ export function createBoulders(
       for (let x = from(eye.x); x <= to(eye.x); x++) visit(node(top, x, z), eye, out)
     const next = new Set(out)
     for (const n of shown) if (!next.has(n)) for (const mesh of n.meshes) mesh.setEnabled(false)
+    if (next.size !== shown.size || [...next].some((n) => !shown.has(n))) change++
     shown = next
     // Where stones lie thick, all of them are drawn a little coarser.
     if (!wanted.length && !waiting) {
@@ -323,7 +331,8 @@ export function createBoulders(
     receive,
     /** Once the rocks are known, near stones get their full surface. */
     setRocks(rocks: Rocks, seed: number) {
-      if (faces || engine.isWebGPU || engine.version < 2) return
+      // Lost graphics are followed by a new scene with its own rocks.
+      if (faces || engine.isWebGPU || engine.version < 2 || (engine as Engine)._gl.isContextLost()) return
       faces = createFaces(scene, rocks, seed)
       for (const n of nodes.values()) face(n)
     },
@@ -345,6 +354,24 @@ export function createBoulders(
         near: seen.length,
         drawn,
       }
+    },
+    /** Width over distance of the smallest stone that is drawn now. */
+    get smallest() {
+      return smallest(detail)
+    },
+    /** Counts up whenever other tiles are drawn. */
+    get change() {
+      return change
+    },
+    /** Stones of the drawn tiles within a square around a place. */
+    *around(east: number, south: number, reach: number) {
+      for (const n of shown)
+        if (
+          n.data &&
+          Math.abs((n.x + 0.5) * n.size - east) < reach + n.size / 2 + 5 &&
+          Math.abs((n.z + 0.5) * n.size - south) < reach + n.size / 2 + 5
+        )
+          yield n.data
     },
     get complete() {
       return !stale && !waiting

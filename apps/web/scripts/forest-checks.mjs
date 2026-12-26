@@ -180,13 +180,24 @@ test('the litter relief is reproducible with normals derived from its physical t
   assert.ok(high - low > 0.034 && high <= depthMetres && count > 5000)
 })
 
-test('flight clumps cover the gaps between colonies and persist under camera travel', () => {
+test('flight clumps crowd in patches with open ground between and persist under camera travel', () => {
   const data = slope()
   const fetch = (x) => records(understory(data, x, 0, 54)).filter((r) => r[7] >= 8)
   const a = fetch(0),
     b = fetch(19)
   const map = { east: data.axis, south: data.axis, vertices: data.vertices }
-  assert.ok(a.length > 1500 && a.length < 3800)
+  assert.ok(a.length > 900 && a.length < 2600)
+  // Thrown evenly, squares of 6 m would hold about as many as their variance.
+  const squares = new Map()
+  for (let i = -5; i < 5; i++) for (let j = -5; j < 5; j++) squares.set(i + ' ' + j, 0)
+  for (const [x, , z] of a) {
+    const key = Math.floor(x / 6) + ' ' + Math.floor(z / 6)
+    if (squares.has(key)) squares.set(key, squares.get(key) + 1)
+  }
+  const held = [...squares.values()],
+    mean = held.reduce((n, k) => n + k) / held.length,
+    spread = held.reduce((n, k) => n + (k - mean) ** 2, 0) / held.length
+  assert.ok(spread > 1.5 * mean, `${spread} around ${mean}`)
   let near = 0
   const old = new Map(a.map((s) => [s[0] + ' ' + s[2], s]))
   for (const s of b) {
@@ -196,7 +207,7 @@ test('flight clumps cover the gaps between colonies and persist under camera tra
       assert.deepEqual(s, old.get(s[0] + ' ' + s[2]))
     }
   }
-  assert.ok(near > 1100)
+  assert.ok(near > 600)
   data.biomes.fill(0)
   assert.equal(fetch(0).length, 0)
 })
@@ -291,7 +302,7 @@ test('young trees follow established groves without leaving their own surveyed f
   // Species 3 seeds itself among the others, so it says nothing about them.
   const tree = (t) => t[7] < 3 || (t[7] >= grown && natives[t[7]].tree)
   const adults = grove.filter((t) => (tree(t) || t[7] === 3) && t[3] > 9)
-  const young = grove.filter((t) => tree(t) && t[3] < 3.18)
+  const young = grove.filter((t) => tree(t) && t[3] < 4)
   assert.ok(adults.length > 170 && young.length > 7)
   const map = { east: axis, south: axis, vertices }
   for (const [x, h, z] of young) {

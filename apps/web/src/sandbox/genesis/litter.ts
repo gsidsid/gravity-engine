@@ -9,6 +9,7 @@ import {
   cross,
   dot,
   draw,
+  exp,
   fractal,
   mix,
   noise,
@@ -22,7 +23,7 @@ import {
 } from './exact.ts'
 import type { Genome } from './genome.ts'
 import { palette } from './grow.ts'
-import { blade, lay, type Mesh as Sheet } from './leaf.ts'
+import { blade, lay, outline, type Mesh as Sheet } from './leaf.ts'
 import type { Land, Leaf, Spot, Surface } from './sward.ts'
 import type { Tone } from './world.ts'
 
@@ -203,7 +204,14 @@ export function rests(b: Bed, x: number, z: number) {
   )
 }
 
-export type Piece = Sheet & { along: number[]; tones: number[]; kinds: number[] }
+export type Piece = Sheet & {
+  along: number[]
+  tones: number[]
+  kinds: number[]
+  /** Only from `leaves` with `plates`, three numbers a vertex: which shedder,
+   * place on the leaf (60 t × 4 + side) and what tells it from others, 0 to 255. */
+  cuts?: number[]
+}
 export const piece = (): Piece => ({
   positions: [],
   normals: [],
@@ -232,12 +240,20 @@ export function leaves(
   span: number,
   fine: (x: number, z: number) => number,
   cell = 0.004,
+  /** Lay plates for a shader that cuts the outline of each leaf. */
+  plates = false,
 ): { sheet: Piece; bed: Bed; count: number } {
   const k0 = child(key, 41)
   const long = reach(from),
     margin = Math.ceil(((layers + 1) * long) / cell) * cell
   const ground = bed(x0 - margin, z0 - margin, span + 2 * margin, cell, floor)
   const out = piece()
+  if (plates) out.cuts = []
+  // Large leaves cover the ground sooner.
+  const size =
+    from.reduce((s, f) => s + f.share * f.genome.leaf_m ** 2 * outline(f.genome)[0], 0) /
+    from.reduce((s, f) => s + f.share, 1e-9)
+  const fewer = plates ? clamp(0.0017 / Math.max(size, 1e-6), 0.2, 1.6) : 1
   // On a coarse bed a few points of a leaf touch every square below it.
   const coarse = cell >= 0.012
   const dyes = new Map(from.map((f) => [f, palette(f.genome, child(f.key, 12))]))
@@ -261,7 +277,7 @@ export function leaves(
           clamp(0.45 + 1.5 * fractal(child(key, 42), cx / 0.6, 0.1, cz / 0.6, 3)) *
           (1 - 0.7 * s.worn) *
           (1 - rise(s.slope, 0.6, 1.4))
-        const many = s.shed * 3 * mix(0.12, 1.2, drift)
+        const many = s.shed * 3 * mix(0.12, 1.2, drift) * fewer
         const n = Math.floor(many + draw(k, 0))
         for (let m = 0; m < n; m++) {
           const q = child(k, 20 + m)
@@ -319,7 +335,17 @@ export function leaves(
           // does not depend on the view, so neither does what lies on it.
           const foot0: P = [x, 0, z]
           const rough = piece()
-          lay(rough, { ...b, bite: 0, worn: 0 }, foot0, along, face, length, coarse ? 3 : 8, 1, coarse ? 1 : 2)
+          lay(
+            rough,
+            { ...b, bite: 0, worn: 0 },
+            foot0,
+            along,
+            face,
+            length,
+            coarse ? 3 : 8,
+            1,
+            coarse ? 1 : 2,
+          )
           const r0 = rough.positions
           const gaps: number[] = []
           for (let v = 0; v < r0.length; v += 3) gaps.push(rests(ground, r0[v], r0[v + 2]) - r0[v + 1])
@@ -338,13 +364,29 @@ export function leaves(
           if (!seen) continue
           if (rows < b.teeth * 3) b.bite = 0
           const one: Piece = piece()
-          lay(one, b, foot0, along, face, length, rows, 1, f0 < 0.0012 ? 3 : f0 < 0.004 ? 2 : 1)
+          // What lies on top still curls, what is below has been pressed flat.
+          const bends = plates ? (l < 2 ? 1 : crisp > 0.35 ? 3 : 2) : rows
+          if (plates) {
+            b.plate = 1.2 * outline(g)[0]
+            b.heart = 0
+          }
+          lay(one, b, foot0, along, face, length, bends, 1, f0 < 0.0012 ? 3 : f0 < 0.004 ? 2 : 1)
           const h = one.positions
           for (let v = 0; v < h.length; v += 3)
             h[v + 1] = Math.max(h[v + 1] + lift, rests(ground, h[v], h[v + 2]) + 0.0003)
           count++
           const inks = dyes.get(f)!
-          tint(one, dyeOf(inks.old, inks.leaf, old, over, q, s), out)
+          const dye = dyeOf(inks.old, inks.leaf, old, over, q, s)
+          if (!plates) tint(one, dye, out)
+          else {
+            // One tone for a leaf, darker below others. The shader adds veins.
+            const mean = dye(0.5, 0.45, x, z).map((v) => v * (0.73 + 0.11 * l)) as P
+            const who = from.indexOf(f),
+              own = Math.floor(256 * draw(q, 40))
+            for (let v = 0; v < h.length / 3; v++)
+              out.cuts!.push(who, 4 * Math.round((60 * Math.floor(v / 3)) / bends) + (v % 3), own)
+            tint(one, () => mean, out)
+          }
           // The stalk.
           if (f0 < 0.002 && draw(q, 14) < 0.7) {
             const r = 0.0007
@@ -753,6 +795,8 @@ export function clods(
   j1: number,
   fine: (x: number, z: number) => number,
   humus = 0,
+  /** How much of the soil a living carpet hides at a place, 0 to 1. */
+  hidden: (s: Spot, x: number, z: number) => number = () => 0,
 ): Piece {
   const out = piece()
   const k0 = child(key, 46)
@@ -764,15 +808,28 @@ export function clods(
       const k = at(k0, i, j)
       const f = fine(cx, cz)
       const broken = loose(key, s, cx, cz, humus)
-      const lumps = 170 * broken * broken * (1 - 0.97 * s.sand) * (1 - 0.6 * rise(s.shed, 0.2, 0.8)),
-        stones = 30 * s.stone
+      // Lumps are soil, so bare rock has none, and roots and moss hold them fast.
+      const earthy = rise(s.soil, 0.02, 0.25) * (1 - rise(s.stone, 0.35, 0.8)),
+        open = 1 - 0.95 * hidden(s, cx, cz)
+      const lumps =
+          170 *
+          broken *
+          broken *
+          (1 - 0.97 * s.sand) *
+          (1 - 0.6 * rise(s.shed, 0.2, 0.8)) *
+          earthy *
+          open,
+        stones = 30 * s.stone * open * (0.1 + 0.9 * earthy)
+      // Rain and frost take large lumps apart, unless feet and wheels make new ones.
+      const holds = mix(0.006, 0.03, Math.max(s.worn, s.fresh))
       const n = Math.floor(lumps + stones + draw(k, 0))
       for (let m = 0; m < n; m++) {
         const q = child(k, 1 + m)
         const isStone = draw(q, 0) * (lumps + stones) < stones
         // Numbers fall with the 2.4th power of size, as broken things do.
-        const r = Math.min(isStone ? 0.035 : 0.028, 0.002 * pow(1 - 0.9995 * draw(q, 1), -1 / 2.4))
-        if (r < f * 0.8) continue
+        const r = 0.002 * pow(1 - 0.9995 * draw(q, 1), -1 / 2.4)
+        if (r < f * 0.8 || r > 0.045) continue
+        if (!isStone && draw(q, 60) > exp(-r / holds)) continue
         const x = (i + draw(q, 2)) * clump,
           z = (j + draw(q, 3)) * clump
         const { at: points, faces } = ball(r > f * 16 ? 4 : r > f * 8 ? 3 : r > f * 3 ? 2 : 1)
@@ -822,10 +879,37 @@ export function clods(
         }
         const from = out.indices.length
         for (const v of faces) out.indices.push(first + v)
-        smoothNormals(out, first, from)
+        // Few triangles are the broken faces themselves, many are a worn surface.
+        if (r > f * 8) smoothNormals(out, first, from)
+        else facets(out, from)
       }
     }
   return out
+}
+/** Gives every triangle from index `from` on corners of its own, so that it is flat. */
+function facets(out: Piece, from: number) {
+  const first = Math.min(...out.indices.slice(from)),
+    corners = out.indices.splice(from)
+  const take = (list: number[], wide: number) => {
+    const had = list.splice(first * wide)
+    for (const v of corners) for (let e = 0; e < wide; e++) list.push(had[(v - first) * wide + e])
+  }
+  take(out.positions, 3)
+  take(out.tones, 3)
+  take(out.kinds, 1)
+  take(out.part, 4)
+  corners.forEach((_, i) => out.indices.push(first + i))
+  const p = out.positions
+  for (let v = first; v < first + corners.length; v += 3) {
+    const [a, b, c] = [v * 3, v * 3 + 3, v * 3 + 6]
+    const n = unit(
+      cross(
+        [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]],
+        [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]],
+      ),
+    )
+    out.normals.push(...n, ...n, ...n)
+  }
 }
 function smoothNormals(out: Piece, first: number, from: number) {
   const p = out.positions,

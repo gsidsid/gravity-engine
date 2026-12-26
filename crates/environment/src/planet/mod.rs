@@ -20,7 +20,7 @@ mod weather;
 use crate::{column::Column, medium::Medium};
 pub use ecology::Cover;
 pub use landform::{
-    Cold, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand, Scarps, Shape,
+    Cold, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand, Scarps, Shape, Shores,
     Volcanoes,
 };
 use landform::{HIGH_M, Land};
@@ -405,6 +405,11 @@ impl Planet {
         self.spec.landform.is_some() && self.spec.sea_fraction == 0.
     }
 
+    /// No liquid stands in the basins of this world.
+    fn drained(&self) -> bool {
+        self.dry() || self.spec.landform.is_some_and(|s| s.drained)
+    }
+
     /// Height of the plains, as a share of the relief, and how far inland a
     /// place lies.
     fn level(&self, n: Vec3) -> (f64, f64) {
@@ -440,7 +445,16 @@ impl Planet {
         } else {
             // Towards a coast the land sinks as it is, so the sea runs up the
             // valleys first and leaves the spurs as headlands and islands.
-            base - 0.35 * (1. - fade(shelf / 0.19)) - 1.5 * (-shelf).max(0.)
+            let shore = base - 0.35 * (1. - fade(shelf / 0.19)) - 1.5 * (-shelf).max(0.);
+            if !shape.drained {
+                return shore;
+            }
+            // Where no sea comes to lie, the land sinks only to the floor of a
+            // basin, which rolls like the plains around it. The two join over
+            // a hundredth of the relief.
+            let floor = base - 0.093 * shelf + 0.008;
+            let near = (1. - (shore - floor).abs() / 0.01).max(0.);
+            shore.max(floor) + 0.0025 * near * near
         }
     }
 
@@ -476,10 +490,20 @@ impl Planet {
         let share = ground + g.height.v / d.relief_m;
         let over = (share - 0.7).max(0.) / 0.3;
         let share = share.min(0.7) + 0.3 * over / (1. + over);
-        let height = d.relief_m * share.max(0.);
+        // Pits in a dry basin bend towards the lowest level in the same way.
+        const PIT: f64 = 0.008;
+        let share = if shape.drained && share < PIT {
+            PIT * PIT / (2. * PIT - share)
+        } else {
+            share.max(0.)
+        };
+        let height = d.relief_m * share;
+        let strand = shape.shores.map(|s| s.wear(d.seed, field, height));
+        let height = strand.map_or(height, |s| s.height_m);
         // Loose stone and soil cannot rest above their angle of repose. Spurs
         // are swept bare a little earlier, hollows fill first.
         let slope = if height > 0. { g.height.slope() } else { 0. };
+        let slope = strand.map_or(slope, |s| slope * s.slope);
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
         let relief = (base + g.uplift).clamp(0., 1.);
         // Water gathers in the beds, and lies where the bed is nearly level.
@@ -493,7 +517,11 @@ impl Planet {
         let bank = bank + (1. - bank) * (1. - fade(g.above_m / 7.));
         // The sea takes what glaciers and wind bring down to it.
         let (ice, till, sand) = if height > 0. {
-            (fade(g.ice / 4.), g.till.clamp(0., 1.), g.sand)
+            (
+                fade(g.ice / 4.),
+                g.till.clamp(0., 1.),
+                g.sand.max(strand.map_or(0., |s| s.sand)),
+            )
         } else {
             (0., 0., 0.)
         };
@@ -621,7 +649,7 @@ impl Planet {
             Biome::Glacier
         } else if d.air.layers.is_empty() {
             Biome::Basalt
-        } else if height == 0. && !self.dry() && (shelf <= 0. || d.landform.is_some()) {
+        } else if height == 0. && !self.drained() && (shelf <= 0. || d.landform.is_some()) {
             if temperature < 271. {
                 Biome::SeaIce
             } else {
@@ -635,7 +663,7 @@ impl Planet {
             Biome::Alpine
         } else if temperature < 279. {
             Biome::Tundra
-        } else if shelf < 0.04 {
+        } else if shelf < 0.04 && !d.landform.is_some_and(|s| s.drained) {
             Biome::Coast
         } else if moisture < 0.23 {
             Biome::Dune
@@ -662,6 +690,14 @@ impl Planet {
         };
         let cover = if sand > 0. {
             cover.under_sand(sand)
+        } else {
+            cover
+        };
+        // Little grows on deep fallen rock: rain runs through it and the
+        // stones keep moving. A thin layer has soil between them.
+        let heaped = 0.9 * fade((loose - 0.25) / 0.45);
+        let cover = if heaped > 0. {
+            cover.under(0., heaped)
         } else {
             cover
         };

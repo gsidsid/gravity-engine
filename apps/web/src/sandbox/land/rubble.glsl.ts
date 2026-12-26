@@ -1,8 +1,9 @@
 import { rock_patch_glsl } from '../genesis/rockcache.glsl.ts'
 import { lighting, air } from './atmosphere.ts'
 import { palette } from './palette.ts'
+import { curve } from './curve.ts'
 
-const stoneOf = `
+const stoneOf = `${curve}
 attribute vec3 position,normal;
 attribute float stone;
 uniform highp sampler2D stones;
@@ -10,7 +11,7 @@ uniform vec3 origin;
 uniform vec4 aperture;
 uniform float smallest;
 vec3 turned(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
-struct Stone{vec4 box,turn,name,rest,air;vec3 sides,up,foot;float size;};
+struct Stone{vec4 box,turn,name,rest,air;vec3 sides,up,foot,sunk;float size;};
 Stone read(){
   Stone s;
   int k=int(stone+.5);
@@ -27,8 +28,11 @@ Stone read(){
   float down=close?0.:s.rest.w;
   s.box.y-=down;
   s.foot=origin+vec3(s.box.x,s.rest.z-down,s.box.z);
+  // Far from the ship the ground is drawn lower, bent with the planet. A stone
+  // goes down with the ground at its foot. Its texture and light stay in place.
+  s.sunk=vec3(0.,fall((world*vec4(s.foot,1.)).xyz),0.);
   // Small stones sink into the ground before a coarser tile leaves them out.
-  float far=length(cameraPosition-(world*vec4(s.foot,1.)).xyz);
+  float far=length(cameraPosition-(world*vec4(s.foot-s.sunk,1.)).xyz);
   s.size=smoothstep(smallest,1.4*smallest,s.name.w/max(far,.01));
   return s;
 }
@@ -64,9 +68,9 @@ void main(){
   inBox=position;own=normal;turnOf=s.turn;sides=s.sides;face=chart;
   // Height over the ground in widths, snow around, the width, water around.
   rest=vec4(dot(p-s.foot,s.up)/s.name.w,s.air.x,s.name.w,s.air.y);
-  seenFrom=cameraPosition-(world*vec4(p,1.)).xyz;
+  seenFrom=cameraPosition-(world*vec4(p-s.sunk,1.)).xyz;
   illuminate(p,s.air.zw);
-  gl_Position=s.size<=0.?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p,1.);
+  gl_Position=s.size<=0.?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p-s.sunk,1.);
 }
 `,
   fragmentSource: `${air}${palette}
@@ -78,7 +82,7 @@ flat varying float face;
 varying vec3 inBox,own;
 ${rock_patch_glsl}
 vec3 turned(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
-uniform float extent;
+uniform vec3 extent;
 varying vec3 facing,local,seenFrom;
 varying vec4 skin;
 varying vec2 side;
@@ -103,26 +107,51 @@ void main(){
   tone=skin.rgb*(.62+.76*relief);rough=skin.a;
   }
 
+  // The faces of a wide stone are not plain: broken steps, stains and lichen.
+  float wide=smoothstep(.35,1.6,rest.z);
+  if(wide>0.){
+    vec4 step_=texture2D(grit,side.yx*.17+.6),stain=texture2D(grit,side*.047+.2);
+    n=normalize(n+wide*(along*((step_.r-.5)*1.1+(stain.r-.5)*1.2)+across*((step_.g-.5)*1.1+(stain.g-.5)*1.2)));
+    tone*=1.+wide*(.9*(step_.b-.5)+1.1*(stain.b-.5));
+    tone*=1.-.42*wide*smoothstep(.54,.66,.6*stain.b+.4*step_.b);
+    // Grain and small chips, which the stone's own picture is too coarse for.
+    vec4 grain=texture2D(grit,side*1.3),chip=texture2D(grit,side.yx*.47+.13);
+    n=normalize(n+wide*(along*((grain.r-.5)*1.1+(chip.r-.5)*1.3)+across*((grain.g-.5)*1.1+(chip.g-.5)*1.3)));
+    tone*=1.+wide*(.75*(grain.b-.5)+.8*(chip.b-.5));
+    relief=mix(relief,step_.b,.35*wide);
+  }
+  tone=belong(tone);
+  // Wet land bleaches the rust out of a stone and lets moss grow on its top.
+  float damp=smoothstep(.45,.85,rest.w);
+  tone=mix(tone,dot(tone,vec3(.3,.59,.11))*vec3(.98,1.,.86),.7*damp);
+  tone=mix(tone,vec3(.13,.17,.07)*(.6+.7*relief),.75*damp*smoothstep(.35,.9,n.y+.5*(relief-.5)));
+
   // Earth of the place: washed against the foot, dry dust on top and in pits.
   float dry=sat(1.3-1.6*rest.w);
   vec3 earth=mix(soilLow,soilHigh,sat(.8-.6*rest.w))*(.68+.24*relief);
-  float high=min(.16,.02+.2*rest.z)*(.35+1.1*relief);
-  float dust=.3*dry*smoothstep(.25,.95,n.y)*(1.3-relief)+.14*dry;
+  // In snow the foot is drifted in, higher around a wide stone.
+  float drift=smoothstep(.15,.5,rest.y);
+  earth=mix(earth,vec3(.86,.89,.92),drift);
+  float high=min(.16+.3*drift,.02+(.2+.14*drift)*rest.z)*(.35+1.1*relief);
+  float dust=(1.-drift)*(.5*dry*smoothstep(.25,.95,n.y)*(1.3-relief)+.2*dry);
   tone=mix(tone,earth,sat(max(dust,1.-smoothstep(0.,high,rest.x*rest.z))));
 
   float clear=smoothstep(-.02,.5,rest.x);
-  float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*smoothstep(.15,.5,rest.y)*smoothstep(.02,.2,rest.x);
+  float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*drift*smoothstep(.02,.2,rest.x);
   tone=mix(tone*(1.-.22*climateAir.y),vec3(.86,.89,.92),hold);
-  vec2 g=local.xz/extent+.5;
+  vec2 g=(local.xz-extent.xy)/extent.z+.5;
   vec2 trees=crownShade(local.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);
   float shaded=step(max(abs(g.x-.5),abs(g.y-.5)),.5)*sat(trees.g*.72+trees.r)*(1.-smoothstep(2370.,5390.,range));
   float beam=illumination.r*(1.-.91*shaded);
   float ao=illumination.g*(1.-.5*shaded)*mix(.4,1.,clear)*(.7+.6*relief)*(1.-.6*hollow);
   float direct=max(0.,dot(n,sun))*smoothstep(-.1,.12,dot(round,sun)+.1);
   vec3 ambient=vec3(.367,.429,.5)*ao*(.5+.5*n.y)+vec3(.17,.14,.09)*(.5-.5*n.y)*illumination.g*(1.+beam);
-  vec3 color=tone*(ambient+beamTint()*beam*1.36*direct);
+  // A low sun is drawn redder than it is, for the sake of level ground that it
+  // barely grazes. A stone meets it face on and would glow like an ember.
+  vec3 ray=mix(beamTint(),vec3(dot(beamTint(),vec3(.3,.59,.11))),.6);
+  vec3 color=tone*(ambient+ray*beam*1.2*direct);
   float gloss=max(1.-rough,.5*climateAir.y);
-  color+=beamTint()*beam*direct*.25*gloss*gloss*pow(sat(dot(n,normalize(sun+v))),mix(6.,160.,gloss*gloss));
+  color+=ray*beam*direct*.25*gloss*gloss*pow(sat(dot(n,normalize(sun+v))),mix(6.,160.,gloss*gloss));
   gl_FragColor=vec4(haze(color),1.);
 }
 `,
@@ -140,14 +169,20 @@ void main(){
   float low=dot(sun,s.up),h=dot(p-s.foot,s.up);
   p+=s.up*(.012+.02*s.name.w)-sun*(max(h,0.)/max(low,.08));
   illuminate(p,s.air.zw);
-  float far=length(cameraPosition-(world*vec4(p,1.)).xyz);
+  float far=length(cameraPosition-(world*vec4(p-s.sunk,1.)).xyz);
   depth=illumination.r*smoothstep(.05,.2,low)*transmission*smoothstep(1.6*smallest,2.6*smallest,s.name.w/max(far,.01));
-  gl_Position=s.size<=0.||depth<=.01?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p,1.);
+  gl_Position=s.size<=0.||depth<=.01?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p-s.sunk,1.);
 }
 `,
   fragmentSource: `
 precision highp float;
 varying float depth;
-void main(){gl_FragColor=vec4(0.,0.,0.,.72*depth);}
+uniform vec3 sun;
+// Shade takes away the sun and leaves the sky. A low sun gives level ground
+// little of its light, so its long shades are pale.
+void main(){
+  float beam=1.36*max(sun.y,0.);
+  gl_FragColor=vec4(0.,0.,0.,.92*beam/(beam+.25)*depth);
+}
 `,
 }

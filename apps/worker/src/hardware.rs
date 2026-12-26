@@ -6,7 +6,8 @@
 //! Descent owns the equivalent shell, ground contact and all consumables.
 //! This parallel estimate partitions the same input among four pieces of
 //! hardware. It never adds its temperatures to the shell or spends fuel or
-//! coating again. Each pair uses gravity-environment for radiation and
+//! coating again. The parts of the craft wear out on their own, see `harm`,
+//! and the reserve of each node follows from them. Each pair uses gravity-environment for radiation and
 //! conservative skin-to-core conduction. The two inner nodes represent the
 //! cabin wall and pod wall, not the air or the entire contents of the tanks.
 //!
@@ -21,10 +22,13 @@
 use gravity_environment::Thermal;
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 const COLD: f64 = 295.;
 const SIGMA: f64 = 5.670_374_419e-8;
+use crate::airframe::{PARTS_LIMIT, design};
 use crate::descent::{LIFT_EXHAUST, VENTRAL_N};
+use crate::harm::{Blow, Frame, Harm, Hit, Level, Load, Mark};
 
 use crate::sandbox::{Drive, EXHAUST};
 const LATENT: f64 = 12_000_000.;
@@ -40,7 +44,7 @@ struct Part {
     integrity: f64,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Hardware {
     nose: Part,
@@ -50,9 +54,20 @@ struct Hardware {
     thrust_fraction: f64,
     rcs_fraction: f64,
     failed: bool,
+    /// In the order of the parts of the airframe. Left out while the craft is as built.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    parts: Vec<Level>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    marks: Vec<Mark>,
+    /// Share of the dry mass that broke off.
+    #[serde(default, skip_serializing_if = "whole")]
+    shed: f64,
+}
+fn whole(shed: &f64) -> bool {
+    *shed == 0.
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
     #[serde(default)]
@@ -77,6 +92,19 @@ struct Input {
     #[serde(default)]
     impact_m_s: f64,
     up: Option<[f64; 3]>,
+    /// Height of the mass centre on its legs.
+    #[serde(default)]
+    support_m: f64,
+    /// What the hull ran into, in body axes, with the dry mass of the whole craft.
+    #[serde(default)]
+    hits: Vec<Hit>,
+    #[serde(default)]
+    dry_kg: f64,
+    /// Parts of the airframe, with the roof of the craft in the axes of its nose.
+    #[serde(default)]
+    parts: Option<Box<RawValue>>,
+    #[serde(default)]
+    roof: Option<[f64; 3]>,
 }
 
 impl Part {
@@ -91,21 +119,6 @@ impl Part {
 
     fn refresh(&mut self) {
         self.heat = ((self.temp_k - COLD) / (self.limit_k - COLD)).clamp(0., 1.);
-        if self.temp_k >= self.limit_k {
-            self.integrity = 0.;
-        }
-    }
-
-    // Cumulative overstress. At 90% temperature rise, material loses 1/20
-    // of its strength per second. At twice rated pressure it loses 1/2 per
-    // second. Reaching the absolute temperature limit breaks the component.
-    fn advance(&mut self, temp_k: f64, pressure_ratio: f64, dt: f64) {
-        let fatigue = |heat: f64| ((heat - 0.8).max(0.) * 5.).powi(2) / 5.;
-        let start = fatigue(self.heat);
-        self.temp_k = temp_k;
-        self.refresh();
-        let rate = (start + fatigue(self.heat)) * 0.5 + (pressure_ratio - 1.).max(0.).powi(2) * 0.5;
-        self.integrity = (self.integrity - dt * rate).max(0.);
     }
 }
 
@@ -119,17 +132,35 @@ impl Default for Hardware {
             thrust_fraction: 1.,
             rcs_fraction: 1.,
             failed: false,
+            parts: vec![],
+            marks: vec![],
+            shed: 0.,
         }
     }
 }
 
 impl Hardware {
-    fn parts(self) -> [Part; 4] {
+    fn nodes(&self) -> [Part; 4] {
         [self.nose, self.cabin, self.pod, self.drive]
     }
 
+    fn with(self, harm: Harm, frame: &Frame) -> Self {
+        let shed = harm.shed(frame);
+        let (parts, marks) = if harm.is_none() {
+            (vec![], vec![])
+        } else {
+            (harm.parts, harm.marks)
+        };
+        Self {
+            parts,
+            marks,
+            shed,
+            ..self
+        }
+    }
+
     fn check(&self) -> Result<(), String> {
-        for (part, reference) in self.parts().into_iter().zip(Self::default().parts()) {
+        for (part, reference) in self.nodes().into_iter().zip(Self::default().nodes()) {
             if part.limit_k != reference.limit_k
                 || !(1. ..=1e6).contains(&part.temp_k)
                 || !(0. ..=1.).contains(&part.integrity)
@@ -146,14 +177,22 @@ impl Hardware {
 
     // Regenerate all indicators from physical state, also on a zero-time
     // checkpoint read. A stale UI cache cannot repair a part or bypass a trip.
-    fn refresh(&mut self) {
-        for part in [
+    fn refresh(&mut self, reserve: [f64; 4]) {
+        for (part, left) in [
             &mut self.nose,
             &mut self.cabin,
             &mut self.pod,
             &mut self.drive,
-        ] {
+        ]
+        .into_iter()
+        .zip(reserve)
+        {
             part.refresh();
+            part.integrity = if part.temp_k >= part.limit_k {
+                0.
+            } else {
+                left
+            };
         }
         self.failed =
             self.nose.integrity == 0. || self.cabin.integrity == 0. || self.pod.integrity == 0.;
@@ -167,24 +206,6 @@ impl Hardware {
         } else {
             self.cabin.integrity
         };
-    }
-
-    fn shock(&mut self, specific_j_kg: f64, shares: [f64; 4]) {
-        // Contact energy per unit mass, apportioned by first-contact face.
-        // A 5 m/s impact carries 12.5 J/kg, a 50 m/s impact 1250 J/kg.
-        let strength_j_kg = [90., 150., 90., 70.];
-        for ((p, f), rated) in [
-            &mut self.nose,
-            &mut self.cabin,
-            &mut self.pod,
-            &mut self.drive,
-        ]
-        .into_iter()
-        .zip(shares)
-        .zip(strength_j_kg)
-        {
-            p.integrity = (p.integrity - specific_j_kg * f / rated).max(0.);
-        }
     }
 }
 
@@ -247,6 +268,12 @@ impl Input {
         let unit = |x| (Vec3::from(x).norm() - 1.).abs() < 1e-6;
         if !unit(self.nose)
             || self.up.is_some_and(|x| !unit(x))
+            || self.roof.is_some_and(|x| !unit(x))
+            || self.parts.is_some() != self.roof.is_some()
+            || self
+                .roof
+                .is_some_and(|x| Vec3::from(x).dot(&Vec3::from(self.nose)).abs() > 1e-6)
+            || !(0. ..=100.).contains(&self.support_m)
             || !(0. ..=1e6).contains(&Vec3::from(self.velocity_m_s).norm())
             || !(0. ..=120.).contains(&self.step_s)
             || !(0. ..=1e12).contains(&self.heat_w)
@@ -270,14 +297,21 @@ impl Input {
 
     fn advance(&self) -> Result<Hardware, String> {
         self.validate()?;
-        let mut state = self.prior.unwrap_or_default();
+        let known = self.parts.as_ref().map(|p| design(p.get())).transpose()?;
+        let plain = Frame::default();
+        let frame = known.as_ref().map_or(&plain, |d| &d.frame);
+        let mut state = self.prior.clone().unwrap_or_default();
         state.check()?;
-        state.refresh();
+        let reserve = state.nodes().map(|p| p.integrity);
+        let mut harm = Harm::new(frame, &state.parts, &state.marks, reserve)?;
+        state.refresh(harm.reserve(frame));
         if self.step_s == 0. || state.failed {
-            return Ok(state);
+            return Ok(state.with(harm, frame));
         }
 
         let axis = Vec3::from(self.nose);
+        let roof = Vec3::from(self.roof.unwrap_or_default());
+        let own = |v: Vec3| Vec3::new(v.dot(&axis), v.dot(&roof), v.dot(&axis.cross(&roof)));
         let air = Vec3::from(self.velocity_m_s)
             .try_normalize(1e-12)
             .unwrap_or(axis);
@@ -293,9 +327,15 @@ impl Input {
         // of the reference jet energy). Kestrel expels less mass per N·s.
         let twice_reference_energy = EXHAUST.powi(2) * (self.burned_kg - self.lift_burned_kg)
             + LIFT_EXHAUST.powi(2) * self.lift_burned_kg;
-        power[3] += 0.0023 * 0.5 * twice_reference_energy / self.step_s;
+        let fired = 0.0023 * 0.5 * twice_reference_energy / self.step_s;
+        let airborne = std::array::from_fn(|i| match i {
+            3 if fired > 0. => power[3] / (power[3] + fired),
+            _ => 1.,
+        });
+        power[3] += fired;
+        let on = frame.exposure(own(air));
         let loaded = net_w > 0. || self.burned_kg > 0. || self.dynamic_pressure_pa > 0.;
-        let transient = state.parts().iter().any(|p| p.temp_k != COLD);
+        let transient = state.nodes().iter().any(|p| p.temp_k != COLD);
         if loaded || transient {
             // Bound energy per slice to 5 MJ (~46 K at the lightest wall).
             // Extremely high fluxes trip structural failure before this work
@@ -338,11 +378,20 @@ impl Input {
                     power[3],
                     power[2],
                 )?;
-                state.nose.advance(forward.skin_k, pressure[0], dt);
-                state.cabin.advance(forward.core_k, pressure[1], dt);
-                state.pod.advance(aft.core_k, pressure[2], dt);
-                state.drive.advance(aft.skin_k, pressure[3], dt);
-                state.refresh();
+                let before = state.nodes().map(|p| p.heat);
+                state.nose.temp_k = forward.skin_k;
+                state.cabin.temp_k = forward.core_k;
+                state.pod.temp_k = aft.core_k;
+                state.drive.temp_k = aft.skin_k;
+                state.refresh([1.; 4]);
+                let load = Load {
+                    heat: [before, state.nodes().map(|p| p.heat)],
+                    airborne,
+                    pressure,
+                    dt,
+                };
+                harm.advance(frame, &on, &load);
+                state.refresh(harm.reserve(frame));
                 left -= dt;
                 if left <= 0. || state.failed {
                     break;
@@ -353,20 +402,32 @@ impl Input {
             }
         }
         if self.impact_m_s > 0. {
-            let incidence = self.up.map_or(0., |up| -axis.dot(&Vec3::from(up)));
-            state.shock(
-                0.5 * self.impact_m_s.powi(2),
-                Exposure::new(incidence).shares(),
-            );
-            state.refresh();
+            let up = self.up.map(Vec3::from);
+            let blow = Blow {
+                speed_m_s: self.impact_m_s,
+                up: up.map(own),
+                support_m: self.support_m,
+            };
+            harm.strike(frame, up.map_or(0., |up| axis.dot(&up)), &blow);
+            state.refresh(harm.reserve(frame));
+        }
+        if !self.hits.is_empty() {
+            if !(self.dry_kg.is_finite() && self.dry_kg > 0.) {
+                return Err("hits need the dry mass of the craft".into());
+            }
+            for hit in &self.hits {
+                hit.check(frame)?;
+                harm.hit(frame, hit, self.dry_kg);
+            }
+            state.refresh(harm.reserve(frame));
         }
         state.check()?;
-        Ok(state)
+        Ok(state.with(harm, frame))
     }
 }
 
 pub(super) fn run(input: &str) -> Result<String, String> {
-    if input.len() > 4096 {
+    if input.len() > 16_384 + PARTS_LIMIT {
         return Err("oversize hardware request".into());
     }
     let q: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
@@ -394,6 +455,11 @@ mod tests {
             ablated_kg: 0.,
             impact_m_s: 0.,
             up: None,
+            support_m: 0.,
+            hits: vec![],
+            dry_kg: 0.,
+            parts: None,
+            roof: None,
         }
     }
 
@@ -404,7 +470,7 @@ mod tests {
     #[test]
     fn balanced_coast_and_warning_from_available_temperature_rise() {
         let mut idle = request(120.).advance().unwrap();
-        for part in idle.parts() {
+        for part in idle.nodes() {
             assert_eq!((part.heat, part.temp_k, part.integrity), (0., 295., 1.));
         }
         idle.cabin.temp_k = (idle.cabin.limit_k + COLD) / 2.;
@@ -459,7 +525,7 @@ mod tests {
         q.ablated_kg = 6.;
         q.coating_kg = 494.;
         let sink = q.advance().unwrap();
-        for p in sink.parts() {
+        for p in sink.nodes() {
             close(p.temp_k, COLD, 1e-10);
         }
         // More upstream latent energy than the sampled input must not turn
@@ -498,7 +564,7 @@ mod tests {
         close(stressed.thrust_fraction, 0.5, 2e-14);
         assert!(stressed.rcs_fraction < 1. && stressed.rcs_fraction > 0.9);
         let coast = Input {
-            prior: Some(stressed),
+            prior: Some(stressed.clone()),
             ..request(120.)
         }
         .advance()
@@ -533,7 +599,7 @@ mod tests {
         assert!(fired.drive.heat > 0.5 && fired.drive.heat < 0.8);
         assert_eq!((fired.thrust_fraction, fired.nose.heat), (1., 0.));
         let coast = Input {
-            prior: Some(fired),
+            prior: Some(fired.clone()),
             ..request(120.)
         }
         .advance()
@@ -555,7 +621,7 @@ mod tests {
         assert!(front.failed && front.nose.integrity == 0.);
         assert!(front.drive.integrity > 0.);
         let freeze = Input {
-            prior: Some(front),
+            prior: Some(front.clone()),
             ..request(10.)
         }
         .advance()
@@ -584,7 +650,7 @@ mod tests {
                 restored = Some(
                     Input {
                         prior: Some(saved),
-                        ..q
+                        ..q.clone()
                     }
                     .advance()
                     .unwrap(),
@@ -596,7 +662,7 @@ mod tests {
             serde_json::to_string(&restored).unwrap(),
             serde_json::to_string(&q.prior).unwrap()
         );
-        for (a, b) in coarse.parts().into_iter().zip(q.prior.unwrap().parts()) {
+        for (a, b) in coarse.nodes().into_iter().zip(q.prior.unwrap().nodes()) {
             close(a.temp_k, b.temp_k, 0.01);
             close(a.integrity, b.integrity, 1e-11);
         }
@@ -624,6 +690,221 @@ mod tests {
         assert!(lifting.drive.temp_k > COLD);
         assert!(lifting.drive.temp_k < accelerating.drive.temp_k);
         assert!(combined.drive.temp_k > accelerating.drive.temp_k);
+    }
+
+    /// A blunt body in three sections with a wing on each side, tail first in the list.
+    fn winged(dt: f64) -> Input {
+        let block = |x: [f64; 2], y: f64, z: [f64; 2]| {
+            let mut points = vec![];
+            for x in x {
+                for y in [-y, y] {
+                    points.extend(z.map(|z| [x, y, z]));
+                }
+            }
+            points
+        };
+        let body = [[-10., -6.], [-6., 4.], [4., 8.], [8., 10.]];
+        let mut parts: Vec<Value> = body
+            .into_iter()
+            .map(|x| json!({"points_m": block(x, 1.5, [-1.5, 1.5])}))
+            .collect();
+        for z in [[-6., -1.5], [1.5, 6.]] {
+            parts.push(json!({"points_m": block([-4., 1.], 0.1, z), "lifting": true}));
+        }
+        let text = serde_json::to_string(&parts).unwrap();
+        Input {
+            parts: Some(RawValue::from_string(text).unwrap()),
+            roof: Some([0., 1., 0.]),
+            ..request(dt)
+        }
+    }
+
+    #[test]
+    fn every_part_keeps_its_own_damage_on_the_side_that_was_loaded() {
+        // Belly first into air that is too dense for the wings and the middle.
+        let mut q = winged(1.);
+        q.velocity_m_s = [100., -300., 0.];
+        q.dynamic_pressure_pa = 90_000.;
+        let out = q.advance().unwrap();
+        assert_eq!(out.parts.len(), 6);
+        assert!(out.parts[1].damage > 0.05 && out.parts[1].damage < 1.);
+        assert_eq!(out.pod.integrity, 1. - out.parts[1].damage);
+        assert!(out.parts[1].from.y < 0. && out.parts[1].from.x > 0.);
+        assert_eq!(out.parts[3], Level::default());
+        // Both wings alike, and nothing heals.
+        close(out.parts[4].damage, out.parts[5].damage, 1e-12);
+        let text = serde_json::to_string(&out).unwrap();
+        let coast = Input {
+            prior: Some(serde_json::from_str(&text).unwrap()),
+            ..winged(60.)
+        };
+        assert_eq!(coast.advance().unwrap().parts, out.parts);
+    }
+
+    #[test]
+    fn a_wing_tip_strike_stays_at_the_wing_and_a_harder_one_spreads() {
+        let mut q = winged(0.01);
+        // The right wing hangs low.
+        let (s, c) = 0.7_f64.sin_cos();
+        q.up = Some([0., c, -s]);
+        let mut last = 0.;
+        for (speed, broken) in [(4., 0), (12., 1), (25., 3)] {
+            q.impact_m_s = speed;
+            let out = q.advance().unwrap();
+            let [left, right] = [out.parts[4].damage, out.parts[5].damage];
+            assert!(right > left, "{speed}: {right} {left}");
+            let gone = out.parts.iter().filter(|p| p.damage == 1.).count();
+            assert!(gone >= broken, "{speed}: {:?}", out.parts);
+            let all: f64 = out.parts.iter().map(|p| p.damage).sum();
+            assert!(all > last);
+            last = all;
+            let mark = out.marks[0];
+            assert_eq!(mark.part, 5);
+            assert!(mark.at_m.z == 6. && mark.size_m >= 0.5);
+        }
+        q.impact_m_s = 4.;
+        let light = q.advance().unwrap();
+        assert!(!light.failed && light.nose.integrity == 1.);
+        // Long legs keep the hull off the ground, and it still takes the shock.
+        q.support_m = 20.;
+        let held = q.advance().unwrap();
+        assert!(held.marks.is_empty() && held.parts[5].damage > 0.);
+    }
+
+    /// Which parts are still on the craft.
+    fn held(h: &Hardware) -> Vec<usize> {
+        let parts = h.parts.iter().enumerate();
+        parts.filter(|(_, p)| p.away == 0).map(|p| p.0).collect()
+    }
+
+    #[test]
+    fn overloaded_wings_bend_and_then_snap_off_whole() {
+        let mut q = winged(0.05);
+        q.velocity_m_s = [100., -300., 0.];
+        q.dynamic_pressure_pa = 110_000.;
+        let mut bent = 0.;
+        let mut out = q.advance().unwrap();
+        for _ in 0..200 {
+            if out.parts[4].away > 0 {
+                break;
+            }
+            assert_eq!((out.shed, held(&out).len()), (0., 6));
+            // The wind comes from below and pushes the wings up.
+            assert!(out.parts[4].bend.y > bent, "{:?}", out.parts[4]);
+            bent = out.parts[4].bend.y;
+            q.prior = Some(out);
+            out = q.advance().unwrap();
+        }
+        assert!(bent > 0.3 && out.parts[4].damage < 1.);
+        // Each is a solid piece of its own.
+        let mut away = [out.parts[4].away, out.parts[5].away];
+        away.sort_unstable();
+        assert_eq!(away, [1, 2]);
+        assert!(!out.failed && out.shed > 0.1 && out.shed < 0.6);
+        assert_eq!(held(&out), [0, 1, 2, 3]);
+        // They take no more harm and come through a checkpoint.
+        let text = serde_json::to_string(&out).unwrap();
+        q.prior = Some(serde_json::from_str(&text).unwrap());
+        let later = q.advance().unwrap();
+        assert_eq!(later.parts[4], out.parts[4]);
+        assert!(later.parts[1].damage > out.parts[1].damage);
+    }
+
+    #[test]
+    fn a_tree_harms_the_wing_that_it_meets() {
+        let mut q = winged(0.01);
+        let trunk = |energy_j: f64| {
+            serde_json::json!([{
+                "part": 4, "at_m": [0.5, 0., -6.], "normal": [-1., 0., 0.],
+                "speed_m_s": 30., "energy_j": energy_j, "width_m": 0.6, "kind": "trunk",
+            }])
+        };
+        q.dry_kg = 20_000.;
+        q.hits = serde_json::from_value(trunk(2e4)).unwrap();
+        let brushed = q.advance().unwrap();
+        assert!(brushed.parts[4].damage > 0. && brushed.parts[4].damage < 0.2);
+        assert_eq!(brushed.parts[0].damage, 0.);
+        assert_eq!(held(&brushed).len(), 6);
+        q.hits = serde_json::from_value(trunk(1.5e6)).unwrap();
+        let torn = q.advance().unwrap();
+        assert!(torn.parts[4].away > 0 && torn.parts[5].away == 0);
+        assert_eq!((torn.marks.len(), torn.marks[0].part), (1, 4));
+        // The same tree does nothing to a wing that is gone.
+        q.prior = Some(torn.clone());
+        assert_eq!(q.advance().unwrap().parts[1].damage, torn.parts[1].damage);
+        q.dry_kg = 0.;
+        assert!(q.advance().is_err());
+    }
+
+    #[test]
+    fn a_craft_that_breaks_in_two_keeps_the_heavier_half() {
+        let mut q = winged(0.01);
+        let mut level = Level::default();
+        let mut worn = q.advance().unwrap();
+        worn.parts = vec![level; 6];
+        level.damage = 0.9999;
+        worn.parts[2] = level;
+        worn.cabin.integrity = 0.0001;
+        q.prior = Some(worn);
+        q.nose = [0., 1., 0.];
+        q.roof = Some([-1., 0., 0.]);
+        q.velocity_m_s = [100., 0., 0.];
+        q.dynamic_pressure_pa = 100_000.;
+        let out = q.advance().unwrap();
+        // The broken section is debris, the nose ahead of it a piece, the rest flies on.
+        assert_eq!(held(&out), [0, 1, 4, 5]);
+        assert_eq!((out.parts[2].away, out.parts[3].away), (u8::MAX, 1));
+        assert!(out.failed && out.nose.integrity == 0.);
+    }
+
+    #[test]
+    fn a_craft_without_a_sound_part_keeps_one() {
+        let mut q = winged(0.01);
+        q.up = Some([0., 1., 0.]);
+        q.impact_m_s = 300.;
+        let out = q.advance().unwrap();
+        assert!(out.parts.iter().all(|p| p.damage == 1.));
+        assert_eq!(held(&out).len(), 1);
+        // Marks with a number that no piece can have are refused.
+        let mut bad = out.clone();
+        bad.parts[0].away = 9;
+        q.prior = Some(bad);
+        assert!(q.advance().is_err());
+    }
+
+    #[test]
+    fn the_windward_side_chars_first_and_an_old_flight_keeps_its_wear() {
+        let mut q = winged(6.);
+        q.heat_w = 14e6;
+        let out = q.advance().unwrap();
+        assert!(out.parts[3].soot > 0.05 && out.parts[3].from.x > 0.);
+        assert_eq!(out.parts[1].soot, 0.);
+        let mut old = q.advance().unwrap();
+        old.parts.clear();
+        old.pod.integrity = 0.75;
+        let read = Input {
+            prior: Some(old),
+            ..winged(0.)
+        }
+        .advance()
+        .unwrap();
+        assert_eq!((read.pod.integrity, read.parts[1].damage), (0.75, 0.25));
+        assert_eq!(read.parts[4].damage, 0.);
+        let mut bad = read.clone();
+        bad.parts.pop();
+        let bad = Input {
+            prior: Some(bad),
+            ..winged(0.)
+        };
+        assert!(bad.advance().is_err());
+        assert!(
+            Input {
+                roof: None,
+                ..winged(0.)
+            }
+            .advance()
+            .is_err()
+        );
     }
 
     #[test]
@@ -657,7 +938,7 @@ mod tests {
         frame["prior"] = serde_json::from_str(&good).unwrap();
         frame["prior"]["pod"]["integrity"] = json!(2.);
         assert!(run(&frame.to_string()).is_err());
-        assert!(run(&" ".repeat(4097)).is_err());
+        assert!(run(&" ".repeat(49_153)).is_err());
         assert_eq!(run(&sample.to_string()).unwrap(), good);
     }
 }

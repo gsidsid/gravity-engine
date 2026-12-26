@@ -1,4 +1,4 @@
-import { child, clamp, fractal, mix, root, type Key } from './exact.ts'
+import { child, clamp, fractal, mix, rise, root, type Key } from './exact.ts'
 import { natives } from './natives.ts'
 import * as litter from './litter.ts'
 import * as sward from './sward.ts'
@@ -33,7 +33,7 @@ export const levels = [
 /** What lies on the ground is built once for a plot and drawn this near. Then
  * the smallest length that its leaves, wood, clods and herbs show. */
 export const litterReach = 7
-const smallest = { leaves: 0.018, wood: 0.03, clods: 0.03, herbs: 0.045 }
+const smallest = { leaves: 0.018, wood: 0.03, clods: 0.022, herbs: 0.045 }
 
 export type Order = {
   id: number
@@ -41,6 +41,8 @@ export type Order = {
   i: number
   j: number
   level: number
+  /** For what lies on it: kind and share of the trees around, in pairs. */
+  trees?: number[]
   /** (steps + 1)² samples of `channels` numbers. */
   ground: Float32Array
 }
@@ -110,19 +112,23 @@ export function field(key: Key, ground: Float32Array, x0: number, z0: number, si
     read(x, z)
     const sx = east / cell,
       sz = south / cell
+    const slope = Math.sqrt(sx * sx + sz * sz)
+    // The ground turns to rock and scree where `land/ground.ts` draws them.
+    const grade = 1 - 1 / Math.sqrt(1 + slope * slope)
+    const held = (1 - rise(grade, 0.13, 0.25)) * (1 - rise(grade, 0.075, 0.16) * rise(v[4], 0.1, 0.32))
     return {
       height: v[0],
-      slope: Math.sqrt(sx * sx + sz * sz),
+      slope,
       sx,
       sz,
       moist: v[1],
       light: v[2],
-      soil: v[3],
+      soil: v[3] * held,
       stone: v[4],
       // Litter ends in tongues and islands, not along the smooth survey.
       shed:
         v[5] > 0
-          ? clamp(v[5] + 3.2 * v[5] * (1 - v[5]) * fractal(edge, x / 2.6, 0.3, z / 2.6, 4))
+          ? held * clamp(v[5] + 3.2 * v[5] * (1 - v[5]) * fractal(edge, x / 2.6, 0.3, z / 2.6, 4))
           : 0,
       worn: v[6],
       frozen: v[7],
@@ -193,7 +199,12 @@ export function sow(o: Order): Plot {
 
 /** Fallen leaves, twigs, clods and low herbs of a plot. */
 export function strew(o: Omit<Order, 'level'>): Strewn {
-  const { key, turf, from } = flora(o.world)
+  const { key, turf, from: usual } = flora(o.world)
+  const kinds: number[] = []
+  for (let k = 0; k < (o.trees?.length ?? 0); k += 2) kinds.push(k)
+  const from = kinds.length
+    ? kinds.map((k) => ({ ...natives[o.trees![k]], share: o.trees![k + 1] }))
+    : usual
   const x0 = o.i * span,
     z0 = o.j * span
   const { land } = field(key, o.ground, x0, z0, span, steps)
@@ -207,8 +218,17 @@ export function strew(o: Omit<Order, 'level'>): Strewn {
     indices: number[]
     tones: number[]
     kinds: number[]
+    cuts?: number[]
   }[] = [
-    litter.clods(key, land, flat, ...grid(litter.clump), () => smallest.clods),
+    litter.clods(
+      key,
+      land,
+      flat,
+      ...grid(litter.clump),
+      () => smallest.clods,
+      0,
+      (s, x, z) => sward.hides(turf, s, x, z),
+    ),
     sward.herbs(turf, land, flat, ...grid(sward.plot), () => smallest.herbs),
   ]
   if (o.ground.some((v, k) => k % channels === 5 && v > 0.02)) {
@@ -222,6 +242,7 @@ export function strew(o: Omit<Order, 'level'>): Strewn {
       span,
       () => smallest.leaves,
       0.016,
+      true,
     )
     const low = (x: number, z: number) => litter.rests(bed, x, z)
     parts.push(
@@ -253,6 +274,12 @@ export function strew(o: Omit<Order, 'level'>): Strewn {
         u8[q + 12 + c] = ink(p.tones[i + c])
       }
       u8[q + 15] = p.kinds[i / 3] ? 255 : 0
+      if (p.cuts) {
+        // Its kind and one, place on the leaf, and what is its own.
+        i8[q + 11] = 1 + (kinds.length ? o.trees![2 * p.cuts[i]] : p.cuts[i])
+        u8[q + 6] = p.cuts[i + 1]
+        u8[q + 7] = p.cuts[i + 2]
+      }
     }
   }
   return { id: o.id, mesh, indices }
@@ -292,7 +319,7 @@ export function survey(o: Survey): { id: number; pixels: Uint8Array } {
         const s = land(x, z)
         const wet = mix(1, 0.62, clamp(s.moist))
         const soil = [s.tone[0] * wet, s.tone[1] * wet, s.tone[2] * wet] as const
-        const m = sward.canopy(turf, s, litter.carpet(key, s, from, soil, x, z), x, z)
+        const m = sward.canopy(turf, s, soil, x, z, (below) => litter.carpet(key, s, from, below, x, z))
         for (let c = 0; c < 3; c++) sum[c] += (m.tone[c] * Math.pow(m.shade[c], 0.55)) / looks
         hides += m.hides / looks
       }

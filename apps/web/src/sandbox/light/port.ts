@@ -147,6 +147,15 @@ const units = Object.entries(bays).reduceRight(
   'vec2(2.4,3.6)',
 )
 /** Ends the fragment. `kind` is the finish the port's plugin was made for. */
+// The same gravel as the ground beyond the pavement (land/palette.ts).
+const gravelled = String.raw`
+      #if PORT_STYLE==0
+      if(siteMargin>0.){
+        vec3 grit=pow(vec3(.27,.258,.238)*1.36*(.72+.34*siteNoise(at*.09)+.24*siteBand(at*1.7,1.7*px)),vec3(2.2));
+        albedo=mix(albedo,mix(vec3(dot(grit,vec3(.25,.6,.15)))*vec3(1.06,1.,.82),grit,.76),siteMargin);
+        rough=mix(rough,.95,siteMargin);ao=mix(ao,1.,siteMargin);
+      }
+      #endif`
 export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
 {
   vec3 N=normalize(vNormalW);
@@ -215,6 +224,18 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       vec3 tn=T/size.x,bn=B/size.y;
       bool pane=${paneIds.map((id) => 'id==' + id).join('||')};
       float line=length(fwidth(lumenP));
+      #ifdef PORT_FACE
+      // Safety and wayfinding plates, printed on satin sheet and lit from within.
+      float stock=floor(fitted.z+.5);
+      vec2 card=stock<80.?vec2(-4.):vec2(mod(stock,2.),floor((stock-80.)*.5))+
+        (sheet-.12)/.76*vec2(.987,.958)+vec2(.0065,.021);
+      vec4 legend=legendPaint(card*vec2(512.,128.),card/vec2(2.,8.));
+      if(stock>=80.){
+        albedo=legend.rgb/max(legend.a,.01);
+        glow=albedo*fitted.w*1.5;
+        worn=-.12;
+      }else
+      #endif
       if(pane){
         #ifdef PANES
         // Rebuilt in metres: storeys, bays, frames and rooms behind them.
@@ -356,6 +377,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       #endif
       albedo=aged.albedo;rough=clamp(aged.rough,.2,.96);ao=aged.ao;
       bump+=vec3(aged.slope.x,0.,aged.slope.y);
+      ${gravelled}
     }`
     }
   }

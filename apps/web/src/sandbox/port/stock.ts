@@ -28,11 +28,15 @@ export const finishedStock = String.raw`
       #ifdef SURVEYED_PARTS
         edgeTrace=relief(componentP,pixel);
       #endif
+      // Read ahead of the branch, which has no screen derivatives of its own.
+      // Other stock points outside the sheet, where the reader stops at once.
+      float graphic=max(0.,stock-80.);
+      vec2 local=(vDiffuseUV*vec2(4.,8.)-.12)/.76;
+      vec2 address=vec2(mod(graphic,2.),floor(graphic*.5)) + local*vec2(.987,.958)+vec2(.0065,.021);
+      if(stock<80.)address=vec2(-4.);
+      vec4 plate=legendPaint(address*vec2(512.,128.),address/vec2(2.,8.));
       if(stock>=80.){
-        float graphic=stock-80.;
-        vec2 local=(vDiffuseUV*vec2(4.,8.)-.12)/.76;
-        vec2 address=vec2(mod(graphic,2.),floor(graphic*.5)) + local*vec2(.987,.958)+vec2(.0065,.021);
-        vec3 ink=texture2D(portInk,address/vec2(2.,8.)).rgb;
+        vec3 ink=pow(plate.rgb/max(plate.a,.01),vec3(1./2.2));
         float light=fitted.w;
         float damage=macro*smoothstep(.29,.51,speck)*salt;
         color.rgb=ink*(light+max(.24,direct*.688)+.46*color.rgb);
