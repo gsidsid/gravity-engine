@@ -309,6 +309,8 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     last() {
       const at = scene.meshes.indexOf(canopy)
       if (at >= 0) scene.meshes.push(...scene.meshes.splice(at, 1))
+      // The sandbox draws in the order of material numbers.
+      if (canopy.material) canopy.material.uniqueId = scene.getUniqueId()
     },
     dispose() {
       worker.terminate()
