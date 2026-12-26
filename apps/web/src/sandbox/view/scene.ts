@@ -127,6 +127,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let sounding:Sounding|undefined
  const shadows=createShadows(scene,sun,vessel.root,port.root)
  const surfaces=createSurface(scene,camera,fault)
+ const anchor=new TransformNode('open ground',scene)
  if(lumen)lumen.frame.ship=vessel.root
  const glass=lumen?undefined:lensLight(scene,camera)
  const radiance=createRadiance(scene,port.root)
@@ -404,6 +405,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(lumen){
     const frame=lumen.frame
     frame.site=planetScene?.apron??(port.root.isEnabled()?port.root:undefined)
+    const past=flight?air?.environment?.offset_m:undefined
+    if(past)anchor.position.set(-past[0],-altitude-foot,-past[1])
+    frame.anchor=past&&anchor
     frame.sunward.copyFrom(sun.direction).scaleInPlace(-1).normalize()
     frame.sun.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleToRef(hangar?2.2:5.6,frame.sun)
     frame.sky=scene.metadata?.gravityRadiance

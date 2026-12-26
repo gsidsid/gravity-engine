@@ -46,6 +46,8 @@ export const qualities: Record<string, Quality> = {
 export type Veil = { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
 export type LightFrame = {
   site?: TransformNode
+  /** A point fixed to the ground or sea, for places without a site. */
+  anchor?: TransformNode
   ship: TransformNode
   sunward: Vector3
   sun: Color3
@@ -416,9 +418,10 @@ export class Pipeline {
     const site = frame.site?.isEnabled() ? frame.site.computeWorldMatrix(true) : Matrix.IdentityReadOnly
     const ship = frame.ship.computeWorldMatrix(true)
     const screen = view.multiply(straight)
-    const back = Matrix.Invert(site as Matrix)
-    this.toSite.copyFrom(back)
-    back.multiplyToRef(last.site, this.siteBefore)
+    // Open sea and wild country have no site, but they pass by just the same.
+    const ground = site === Matrix.IdentityReadOnly && frame.anchor ? frame.anchor.computeWorldMatrix(true) : site
+    this.toSite.copyFrom(Matrix.Invert(site as Matrix))
+    Matrix.Invert(ground as Matrix).multiplyToRef(last.site, this.siteBefore)
     this.siteBefore.multiplyToRef(last.screen, this.siteBefore)
     ship.invertToRef(this.toShip)
     this.toShip.multiplyToRef(last.ship, this.shipBefore)
@@ -427,10 +430,10 @@ export class Pipeline {
       for (let i = 0; i < 16; i++) if (Math.abs(a.m[i] - b.m[i]) > 1e-5 * Math.max(1, Math.abs(b.m[i]))) return false
       return true
     }
-    const still = !frame.running && same(screen, last.screen) && same(site as Matrix, last.site) && same(ship, last.ship)
+    const still = !frame.running && same(screen, last.screen) && same(ground as Matrix, last.site) && same(ship, last.ship)
     if (still !== !this.moving) this.moving = !still
     last.screen.copyFrom(screen)
-    last.site.copyFrom(site as Matrix)
+    last.site.copyFrom(ground as Matrix)
     last.ship.copyFrom(ship)
     // Shift the frustum by less than a pixel. In a right-handed projection
     // the depth is -z, so a positive entry moves the image the other way.
