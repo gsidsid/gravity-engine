@@ -105,26 +105,44 @@ float profile(float kind,float t,float own){
 void main(){
   vec2 foot=plotAt(place.xy),tile=(world[3].xyz-site).xz;
   float t=position.y,rows=position.z;
+  // The horizontal distance is a lower bound on range. Reject only ranks
+  // outside even the unfaded share, with room for rounding in pow().
+  vec2 flatEye=cameraPosition.xz-(tile+foot)-site.xz;
+  float flatSq=dot(flatEye,flatEye),rank=rest.x*sown;
+  if(flatSq*rank>${f(thinning.most * thinning.from ** 2 + 0.001)}||flatSq>${f(thinning.reach ** 2 + 1)}){
+    gl_Position=vec4(2.,2.,2.,1.);return;
+  }
   vec3 lie=groundAt(tile+foot,tile);
   vec3 base=vec3(tile.x+foot.x,lie.x,tile.y+foot.y);
   float range=length(cameraPosition-base-site);
   // Blades leave by rank and the others widen, as far as single ones show.
   float share=${f(thinning.most)}*min(1.,pow(${f(thinning.from)}/max(range,.001),2.));
   float stays=share*(1.-smoothstep(${f(thinning.reach * 0.6)},${f(thinning.reach)},range));
-  float here=sat((stays-rest.x*sown)/(.25*stays+1e-6));
+  float here=sat((stays-rank)/(.25*stays+1e-6));
   if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   float swell=min(12.,2.24*pow(${f(thinning.most)}/share,.75));
   float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here)*pow(swell,.16),wide=turn.y*turn.y*${f(widest)}*swell*here;
+  float way=6.2831853*turn.z;
+  vec2 ahead=vec2(cos(way),sin(way))*size;
+  float rise=groundAt(base.xz+ahead,tile).x-base.y;
+  // One bound for every vertex of a blade. Gusts turn equal-length steps,
+  // the ground can lift them by |rise| and the folded edge spans <2.5 widths.
+  // Use the actual pass matrix, including off-axis projections and jitter.
+  vec4 rootClip=worldViewProjection*vec4(base-vec3(tile.x,0.,tile.y),1.);
+  mat4 planes=transpose(worldViewProjection);
+  vec2 scale=vec2(length(planes[0].xyz),length(planes[1].xyz))+length(planes[3].xyz);
+  float radius=size+abs(rise)+2.5*wide+.02;
+  if(any(greaterThan(abs(rootClip.xy),rootClip.ww+radius*scale))){
+    gl_Position=vec4(2.,2.,2.,1.);return;
+  }
   // Bytes that hold two things, and a colour of 5, 6 and 5 bits.
   float two=floor(form.z*255.+.5),marks=floor(form.w*255.+.5),paint=floor(rest.z*255.+.5)+256.*floor(rest.w*255.+.5);
   float snap=floor(two/16.)/15.,drop=mod(two,16.)/15.*${f(ranges.drop[1])};
   float kind=step(128.,marks)*.5,own=mod(marks,128.)/127.;
   vec3 ink=vec3(floor(paint/2048.)/31.,mod(floor(paint/32.),64.)/63.,mod(paint,32.)/31.);
   ink*=ink;
-  float way=6.2831853*turn.z,lean=${spread(ranges.lean)}turn.w,bend=${spread(ranges.bend)}form.x,twist=${spread(ranges.twist)}form.y;
+  float lean=${spread(ranges.lean)}turn.w,bend=${spread(ranges.bend)}form.x,twist=${spread(ranges.twist)}form.y;
   float veer=1.6*(fract(own*7.31)-.5),fold=.25+.5*fract(own*3.7),age=rest.y;
-  vec2 ahead=vec2(cos(way),sin(way))*size;
-  float rise=groundAt(base.xz+ahead,tile).x-base.y;
   vec3 push=airBend(airAt(base+site+vec3(0.,.6*size,0.)).xyz,6.);
   // The same walk as trail() in sward.ts: equal steps, so nothing stretches.
   vec3 p=vec3(0.,lean>1.3?.005*own:-.002,0.),d=vec3(0.,1.,0.),e=d;
