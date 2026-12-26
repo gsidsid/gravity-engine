@@ -32,7 +32,7 @@ vec2 lumenOct(vec3 n){
   return n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);
 }
 // kind: 1 opaque, 2 glazing, 3 thin foliage, 4 under snow, 5 a liquid, whose
-// metal is its reflectance seen from straight above. frame: 0 the site, 1 the
+// metal is its reflectance seen from straight above, 6 froth. frame: 0 the site, 1 the
 // ship, 2 to 30 a moving body with a number from Pipeline.motion, 31 a body
 // that moves without saying how far.
 void lumenSurface(vec3 n,vec3 albedo,float rough,float metal,float sunlit,float ao,float kind,float frame){

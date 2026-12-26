@@ -395,7 +395,7 @@ void main(){
     slope+=wash*(.62*(vec2(value(q),value(q+43.))-.5)+.5*(vec2(value(r),value(r+43.))-.5));
   }
   slope-=(p-contactPoint)/max(.01,length(p-contactPoint))*.57*splash*sin(front(p,age)*1.38);
-  hidden+=.02*gale+.012*wash;
+  hidden+=.02*gale+.06*wash;
   if(rain>0.){
     float hit=saturate(rain/14.),close=1.-smoothstep(18.,55.,dist);
     if(close>0.)slope+=.3*close*rings(chart,t,.12+.8*hit);
@@ -432,7 +432,9 @@ void main(){
   foam=max(foam,wave.z*mix(.35+1.5*eddies,1.25,smoothstep(.7,1.2,wave.z)));
   float len=max(.01,dot(contactPoint,contactPoint)),h=clamp(dot(p,contactPoint)/len,0.,1.);
   float churn=impact.y*exp(-age*.32)*exp(-length(p-h*contactPoint)/(5.+2.4*age));
-  foam=max(foam,max(1.15*splash+.8*churn,max(1.05*marked.y*(1.-.45*smoothstep(.45,1.,wash)),.55*gale*gale)));
+  foam=max(foam,max(1.15*splash+.8*churn,max(1.05*marked.y*(1.-.12*smoothstep(.45,1.,wash)),.55*gale*gale)));
+  // Right under it the water is white with bubbles.
+  foam=max(foam,1.05*smoothstep(.12,.6,wash));
   // A line of froth marks the edge of the sheet on the sand.
   // It is a hand wide, and small waves leave gaps in it.
   float ashore=depth/slant,scraps=.6*value(chart*.43+t*.02)+.4*value(chart*2.3);
@@ -587,6 +589,6 @@ void main(){
   float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(seaState.y,64.),vec2(.06711056,.00583715))));
   if(shelfBox.w>0.&&max(film2,veil*step(.0,depth))<=dither)discard;
   bool froth=veil+.5*(dither-.5)>.36;
-  lumenSurface(n,mix(column,white,veil),mix(clamp(rough,.09,.62),.88,veil),froth?0.:facing,1.,mix(1.,.8+.2*thick,cover),froth?1.:5.,0.);
+  lumenSurface(n,mix(column,white,veil),mix(clamp(rough,.09,.62),.88,veil),froth?0.:facing,1.,mix(1.,.8+.2*thick,cover),froth?6.:5.,0.);
   gl_FragColor=vec4(pow(glow*(1.-veil),vec3(1./2.2)),0.);
 }`
