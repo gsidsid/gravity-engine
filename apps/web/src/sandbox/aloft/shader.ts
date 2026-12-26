@@ -237,6 +237,8 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
     // Light from the slopes around reaches into it.
     lit*=mix(1.,.08+.92*open,dry);
   }
+  // Land and sea under a cloud keep the light of the sky.
+  lit*=sunUnder(n,wide*planetKm);
   // Loose and leafy ground is rough: it stays bright towards the edge.
   float soft=max(0.,face)*(.82+.18*sqrt(slant));
   vec3 land=albedo*(beam*soft*lit+sky)*.318;
@@ -290,16 +292,12 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   float end=met?t:far;
   vec3 haze=airlight(d,near,end,b,passes);
   behind=met?passes*(1.-cover):passes;
+  closeBy=lowShare();
   if(met){
     vec3 n;
     light=groundLight(d,t*d-center,t,pixel,n)*cover;
   }
   if(c>0.){
-    closeBy=lowShare();
-    if(met){
-      float slant=max(.08,-dot(d,normalize(t*d-center))),seen=t*pixel*inversesqrt(slant)*planetKm;
-      light*=sunUnder(normalize(t*d-center),seen);
-    }
     float at;
     vec4 banks=banksAlong(d,b,c,met?t:-1.,pixel,at);
     float thick=1.-banks.a;
