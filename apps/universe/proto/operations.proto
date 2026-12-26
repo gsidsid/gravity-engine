@@ -54,6 +54,13 @@ message Measurement {
   int64 valid_until_us = 6;
   string frame = 7;
   double uncertainty_m = 8;
+  // How the ship is turned, from the frame of its design: x, y, z and w in millionths.
+  // Divide by the length of all four. Empty if this world does not know it.
+  repeated sint32 orientation_e6 = 9;
+  // Turns about the axes of `frame`, in 1/100000 rad/s. Empty if it does not turn.
+  repeated sint32 spin_e5 = 10;
+  // No part of the ship is farther than this from its position.
+  float radius_m = 11;
 }
 message ServiceLink {
   uint64 subject = 1;
@@ -77,6 +84,7 @@ message HitMark {
   uint32 part = 1;
   // 1 impact, 2 heat, 3 air load, 4 overload.
   uint32 cause = 2;
+  // Zero for a ship in another region, whose clock may run at another rate.
   int64 at_us = 3;
   // In the frame of the part, so that a mark moves with it.
   repeated float point_m = 4;
@@ -126,13 +134,14 @@ message WreckHull {
   // As in ShipDamage, for the parts of the piece. Empty if none was harmed.
   bytes levels = 2;
   repeated HitMark marks = 3;
+  // Zero for a wreck in another region, whose clock may run at another rate.
   int64 born_us = 4;
 }
 // Everything that left one ship or wreck at one instant. It is sent once and only
 // for show. The same seed gives every viewer the same fragments.
 message Debris {
   Piece piece = 1;
-  // At at_us.
+  // At at_us. In another region that is when the viewer first sees it.
   Drift drift = 2;
   int64 at_us = 3;
   // 1 broken, 2 an old wreck that made room, 3 fallen onto the planet.

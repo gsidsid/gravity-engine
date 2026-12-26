@@ -22,11 +22,12 @@ use gravity_transport::{
     wire::Payload,
 };
 use nalgebra::Quaternion;
-use orbit::v1::{Drift, Engineering, Measurement, OwnShip, Wreck};
+use orbit::v1::{Drift, Engineering, Measurement, OwnShip, ShipDamage, Wreck, WreckHull};
 use prost::Message;
 
 pub const FLIGHT: &str = "flight.v1";
 pub const ENGINEERING: &str = "engineering.v1";
+pub const DAMAGE: &str = "damage.v1";
 pub const WRECK: &str = "wreck.v1";
 pub const DEBRIS: &str = "debris.v1";
 const MAX_CUT: u64 = 1 << 20;
@@ -39,13 +40,20 @@ const NEAREST_M: f64 = 2.;
 const OWN_M: f64 = 1e-3;
 const OWN_M_S: f64 = 1e-2;
 const TURN: f64 = 1e-3;
+/// The smallest ship, for one that does not say its radius.
+const SMALLEST_M: f64 = 1.;
 const HEAT_K: f64 = 0.5;
 const WORK_MJ: f64 = 1e6;
-/// New ships are sent before new wrecks, and those before small corrections.
+/// Divided by the distance. Even the farthest new ship in sight is sent before the nearest
+/// new wreck, and any new wreck before small corrections.
 const NEW_SHIP: f64 = 1e12;
-const NEW_WRECK: f64 = 1e9;
+const NEW_WRECK: f64 = 1e6;
 /// A signal may be this share stronger or weaker.
 const SIGNAL: f64 = 0.05;
+/// A part of another ship may be shown this much too whole or too worn, out of 65535.
+const WORN: f64 = 655.;
+/// The same for how black it is, out of 255.
+const CHARRED: f64 = 2.55;
 
 pub fn vector(v: Vector) -> Vec3 {
     let [x, y, z] = v.into();
@@ -115,6 +123,10 @@ impl Orbit {
         m.velocity_m_s = Some(vector(v.into()));
         m.valid_until_us = now.checked_add(m.valid_until_us.checked_sub(m.observed_us)?)?;
         m.observed_us = now;
+        // Only what is there: a ship may have no known orientation.
+        if let (Some(q), Some(spin)) = (faced(&m.orientation_e6), turned(&m.spin_e5)) {
+            m.orientation_e6 = facing(&(Rotation::from_scaled_axis(spin * time_s) * q));
+        }
         Some(m)
     }
     fn hull(k: &Kept, now: i64) -> Option<Engineering> {
@@ -136,7 +148,7 @@ impl Orbit {
         d.position_m = Some(vector(r.into()));
         d.velocity_m_s = Some(vector(v.into()));
         let turn = triple(&d.spin_rad_s)? * time_s;
-        d.orientation_xyzw = compact(&(Rotation::from_scaled_axis(turn) * facing(d)?));
+        d.orientation_xyzw = compact(&(Rotation::from_scaled_axis(turn) * attitude_of(d)?));
         Some(w)
     }
 }
@@ -151,13 +163,37 @@ fn triple(v: &[f32]) -> Option<Vector> {
     let v = Vector::new(x.into(), y.into(), z.into());
     v.iter().all(|n| n.is_finite()).then_some(v)
 }
-fn facing(d: &Drift) -> Option<Rotation> {
+fn attitude_of(d: &Drift) -> Option<Rotation> {
     let [x, y, z, w] = d.orientation_xyzw[..] else {
         return None;
     };
     let q = Quaternion::<f64>::new(w.into(), x.into(), y.into(), z.into());
     let whole = (q.norm() - 1.).abs() < 1e-3;
     whole.then(|| Rotation::new_normalize(q))
+}
+/// An orientation in millionths. Its last part that is not 0 is positive.
+pub fn facing(q: &Rotation) -> Vec<i32> {
+    canonical(q).map(|n| (n * 1e6).round() as i32).into()
+}
+/// A rate of turn in 1/100000 rad/s, and nothing for none.
+pub fn turning(spin: Vector) -> Vec<i32> {
+    let list: [i32; 3] = spin.map(|n| (n * 1e5).round() as i32).into();
+    if list == [0; 3] { vec![] } else { list.into() }
+}
+fn faced(list: &[i32]) -> Option<Rotation> {
+    let [x, y, z, w] = *list else {
+        return None;
+    };
+    let q = Quaternion::<f64>::new(w.into(), x.into(), y.into(), z.into());
+    let whole = (q.norm() - 1e6).abs() < 1e3;
+    whole.then(|| Rotation::new_normalize(q))
+}
+fn turned(list: &[i32]) -> Option<Vector> {
+    match *list {
+        [] => Some(Vector::zeros()),
+        [x, y, z] => Some(Vector::new(x.into(), y.into(), z.into()) / 1e5),
+        _ => None,
+    }
 }
 fn attitude(e: &Engineering) -> Option<Rotation> {
     let [x, y, z, w] = e.orientation_xyzw[..] else {
@@ -207,14 +243,14 @@ impl Foresight for Orbit {
             hull_error(shown, new)
         } else if key.starts_with("contact.") {
             contact_error(shown, new, view)
+        } else if let Some(handle) = key.strip_prefix("damage.") {
+            damage_error(shown, new, view.get(&format!("contact.{handle}")), view)
         } else if key.starts_with("wreck.") {
             wreck_error(shown, new, view)
         } else if let Some(handle) = key.strip_prefix("hull.") {
-            // It is as urgent as its wreck is near.
-            view.get(&format!("wreck.{handle}"))
-                .and_then(|w| wreck_error(None, w, view))
+            wreck_hull_error(shown, new, view.get(&format!("wreck.{handle}")), view)
         } else if key.starts_with("debris.") {
-            debris_error(new, view)
+            debris_error(shown, new, view)
         } else {
             None
         };
@@ -251,17 +287,43 @@ fn wreck_error(shown: Option<&Payload>, new: &Payload, view: &Sections) -> Optio
     let d = a.drift.as_ref()?;
     let size = f64::from(b.radius_m);
     let moved = (read(&d.position_m)? - at).norm();
-    let turned = facing(d)?.angle_to(&facing(e)?) * size;
+    let turned = attitude_of(d)?.angle_to(&attitude_of(e)?) * size;
     // An error that would show within a tenth of a second counts now.
     let faster = (read(&d.velocity_m_s)? - read(&e.velocity_m_s)?).norm() * 0.1;
     let spun = (triple(&d.spin_rad_s)? - triple(&e.spin_rad_s)?).norm() * size * 0.1;
     let worst = moved.max(turned).max(faster).max(spun);
     (a.radius_m == b.radius_m).then_some(worst / (far * NOTICED))
 }
-fn debris_error(new: &Payload, view: &Sections) -> Option<f64> {
+/// Parts, damage and marks of a wreck. Many bytes that change little, so like the damage of
+/// ships they wait until everything is where it should be, the nearest first.
+fn wreck_hull_error(
+    shown: Option<&Payload>,
+    new: &Payload,
+    wreck: Option<&Payload>,
+    view: &Sections,
+) -> Option<f64> {
+    let b: WreckHull = message(new, WRECK)?;
+    let near = wreck_error(None, wreck?, view)? / NEW_WRECK;
+    let Some(shown) = shown else {
+        return Some(behind(2. + near));
+    };
+    // Its times are gone or new once it changes to another region.
+    let still = |mut h: WreckHull| {
+        h.born_us = 0;
+        h.marks.iter_mut().for_each(|m| m.at_us = 0);
+        h
+    };
+    let same = still(message(shown, WRECK)?) == still(b);
+    Some(if same { 0. } else { behind(1. + near) })
+}
+/// Told once. From then on the client moves it.
+fn debris_error(shown: Option<&Payload>, new: &Payload, view: &Sections) -> Option<f64> {
+    if shown.is_some() {
+        return Some(0.);
+    }
     let d: orbit::v1::Debris = message(new, DEBRIS)?;
     let far = (read(&d.drift?.position_m)? - eye(view)?).norm();
-    Some(NEW_WRECK / far.max(NEAREST_M))
+    Some(behind(2. + 1. / far.max(NEAREST_M)))
 }
 fn contact_error(shown: Option<&Payload>, new: &Payload, view: &Sections) -> Option<f64> {
     let b: Measurement = message(new, FLIGHT)?;
@@ -278,13 +340,70 @@ fn contact_error(shown: Option<&Payload>, new: &Payload, view: &Sections) -> Opt
     // An error that would show within a tenth of a second counts now.
     let faster = (read(&a.velocity_m_s)? - read(&b.velocity_m_s)?).norm() * 0.1 / allowed;
     let louder = (a.flux_w_m2 - b.flux_w_m2).abs() / (SIGNAL * b.flux_w_m2.abs()).max(1e-300);
+    // Its outline may move by as much as its center.
+    let size = f64::from(b.radius_m).max(SMALLEST_M);
+    let turn = match (faced(&a.orientation_e6), faced(&b.orientation_e6)) {
+        (Some(p), Some(q)) => {
+            let spin = turned(&a.spin_e5)? - turned(&b.spin_e5)?;
+            p.angle_to(&q).max(spin.norm() * 0.1) * size / allowed
+        }
+        (None, None) => 0.,
+        _ => return None,
+    };
     let rest = |mut m: Measurement| {
+        m.orientation_e6.clear();
+        m.spin_e5.clear();
         m.position_m = None;
         m.velocity_m_s = None;
         m.flux_w_m2 = 0.;
         m
     };
-    (rest(a) == rest(b)).then(|| moved.max(faster).max(louder))
+    (rest(a) == rest(b)).then(|| moved.max(faster).max(louder).max(turn))
+}
+/// Damage of another ship. In a large fight much of it changes at once, and it is many times
+/// larger than a position. So all of it waits until no ship is visibly out of place. The own
+/// ship's damage is always sent.
+fn damage_error(
+    shown: Option<&Payload>,
+    new: &Payload,
+    contact: Option<&Payload>,
+    view: &Sections,
+) -> Option<f64> {
+    let b: ShipDamage = message(new, DAMAGE)?;
+    let Some(shown) = shown else {
+        // Near ones first.
+        return Some(behind(2. + contact_error(None, contact?, view)? / NEW_SHIP));
+    };
+    let a: ShipDamage = message(shown, DAMAGE)?;
+    if a.lost != b.lost || a.away != b.away || a.levels.len() != b.levels.len() {
+        return Some(behind(3.));
+    }
+    let center = a.center_m == b.center_m;
+    // The same mark may come with another time once the ship changes to another region.
+    let places = |d: ShipDamage| {
+        let mut marks = d.marks;
+        marks.iter_mut().for_each(|m| m.at_us = 0);
+        marks
+    };
+    let level = |p: &[u8]| f64::from(u16::from_le_bytes([p[0], p[1]]));
+    let parts = a.levels.chunks_exact(4).zip(b.levels.chunks_exact(4));
+    let worn = parts.map(|(a, b)| {
+        let black = (f64::from(a[3]) - f64::from(b[3])).abs() / CHARRED;
+        black.max((level(a) - level(b)).abs() / WORN)
+    });
+    let worn = worn.fold(0., f64::max);
+    if places(a) != places(b) || !center {
+        return Some(behind(1.));
+    }
+    Some(if worn > 1. {
+        behind(1. - 1. / worn)
+    } else {
+        worn
+    })
+}
+/// Noticeable, but less urgent than any noticeable error in where something is.
+fn behind(urgency: f64) -> f64 {
+    1. + 1e-6 * urgency
 }
 fn hull_error(shown: Option<&Payload>, new: &Payload) -> Option<f64> {
     let (a, b): (Engineering, Engineering) =

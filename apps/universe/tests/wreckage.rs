@@ -1,13 +1,13 @@
 //! Every pilot in sight of a breakup receives its pieces, for few bytes, and nothing
 //! that tells more than can be seen.
 #![cfg(feature = "physical")]
-use gravity_authority::Domain;
+use gravity_authority::{Domain, Input, Model};
 use gravity_coupling::{Damaged, Physical};
 use gravity_fleet::Access;
 use gravity_flight::Vector;
 use gravity_foresight::{DEBRIS, WRECK};
 use gravity_transport::{
-    Adapter, Sections,
+    Adapter, Sections, Seen,
     foresight::Forward,
     replication::{Publisher, Replica},
     wire,
@@ -271,4 +271,126 @@ fn the_primary_and_distance_hide_a_wreck() {
     assert_eq!(far(eye + Vector::y() * 251_000.), None);
     // The primary has a radius of 100 km and lies on the way.
     assert_eq!(far(Vector::x() * -40_000.), None);
+}
+
+/// Pilot 3 watches from the sky while the fight has its own region at half the speed.
+#[test]
+fn pieces_in_another_region_are_seen_and_not_told_again() {
+    let app = Worn::new(Combined::new(false));
+    let rules = app.foresight();
+    let mut whole = crash(0.);
+    while whole.model.damage().wreckage().wrecks().is_empty() {
+        whole = whole.propose(&[]).unwrap().0;
+    }
+    whole.model.rigs.values_mut().for_each(|r| r.hold = false);
+    let ids = [1, 2];
+    let model = whole.model.region(whole.now, &ids).unwrap();
+    let near = Domain::new(whole.now, 60, model).unwrap();
+    let (passage, target) = ("p".to_string(), "t".to_string());
+    let leave = Input::Depart {
+        passage: passage.clone(),
+        target,
+        ids: ids.to_vec(),
+        guide: false,
+    };
+    let left = whole.compute(&[leave]).unwrap();
+    let cargo = left.cargo[0].clone();
+    let enter = Input::Arrive { passage, cargo };
+    let (mut sky, mut near) = (left.next, near.compute(&[enter]).unwrap().next);
+    let start = sky.now;
+    fn seen<'a>(
+        state: &'a Domain<Damaged>,
+        universe_us: i64,
+        rate: f64,
+        sky: bool,
+        only: Option<&'a [u64]>,
+    ) -> Seen<'a, Damaged> {
+        Seen {
+            state,
+            universe_us,
+            rate,
+            sky,
+            only,
+        }
+    }
+
+    let truth = app.survey(&whole.propose(&[]).unwrap().0, 3).unwrap();
+    // On their way, and once they are there.
+    let last = seen(&whole, whole.now, 1., true, Some(&ids[..]));
+    let there = seen(&near, start, 1., false, None);
+    for other in [last, there] {
+        let own = seen(&sky, start, 1., true, None);
+        let view = app.look(own, &[other], 3, true).unwrap();
+        assert!(!wrecks(&view).is_empty() && wrecks(&view).keys().eq(wrecks(&truth).keys()));
+        assert!(debris(&view).keys().eq(debris(&truth).keys()));
+        let same = |a: &Option<api::Drift>, b: &Option<api::Drift>| {
+            let at = |d: &Option<api::Drift>| point(&d.as_ref().unwrap().position_m);
+            assert!((at(a) - at(b)).norm() < 1e-3);
+        };
+        for (key, w) in wrecks(&view) {
+            same(&w.drift, &wrecks(&truth)[&key].drift);
+            let (hull, old) = (&hulls(&view)[&key], &hulls(&truth)[&key]);
+            assert!(hull.piece == old.piece && hull.levels == old.levels);
+            assert!(hull.born_us == 0 && hull.marks.iter().all(|m| m.at_us == 0));
+            // Nothing is sent again when they change regions.
+            let key = format!("hull.{key}");
+            assert_eq!(
+                rules.error(&key, Some(&truth[&key]), &view[&key], &view),
+                0.
+            );
+        }
+    }
+
+    // The sky goes on twice as fast. The client is told each debris once.
+    let mut told = BTreeMap::new();
+    for tick in 0..60 {
+        sky = sky.propose(&[]).unwrap().0;
+        if tick % 2 == 0 {
+            near = near.propose(&[]).unwrap().0;
+        }
+        let own = seen(&sky, sky.now, 1., true, None);
+        let other = seen(&near, sky.now, 0.5, false, None);
+        let view = app.look(own, &[other], 3, true).unwrap();
+        for (key, new) in view.iter().filter(|(k, _)| k.starts_with("debris.")) {
+            let error = rules.error(key, told.get(key), new, &view);
+            assert_eq!(error > 0., !told.contains_key(key));
+            told.entry(key.clone()).or_insert(new.clone());
+        }
+    }
+    assert!(!told.is_empty());
+}
+/// First where everything is, then what it looks like.
+#[test]
+fn pieces_wait_for_the_places_of_ships() {
+    let app = Worn::new(Combined::new(false));
+    let rules = app.foresight();
+    let mut world = crash(0.);
+    while world.model.damage().wreckage().wrecks().is_empty() {
+        world = world.propose(&[]).unwrap().0;
+    }
+    let mut view = app.survey(&world, 3).unwrap();
+    let contact = view.keys().find(|k| k.starts_with("contact.")).unwrap();
+    let mut m = api::Measurement::decode(&view[contact].data[..]).unwrap();
+    let mut far = |x_m: f64| {
+        let at = m.position_m.as_mut().unwrap();
+        at.x = at.x.map(|x| x + x_m);
+        gravity_transport::payload(gravity_universe::FEATURE, &m)
+    };
+    let (edge, moved) = (far(249_000.), far(130.));
+    view.insert("contact.far".into(), edge.clone());
+    let ship = rules.error("contact.far", None, &edge, &view);
+    let off = rules.error("contact.far", Some(&moved), &edge, &view);
+    assert!(off > 1. && off < 1.1);
+    let mut count = [0; 3];
+    for (key, new) in &view {
+        let error = rules.error(key, None, new, &view);
+        if key.starts_with("wreck.") {
+            count[0] += 1;
+            assert!(error < ship && error > off);
+        } else if key.starts_with("hull.") || key.starts_with("debris.") {
+            count[1 + usize::from(key.starts_with("debris."))] += 1;
+            assert!(error > 1. && error < off);
+        }
+    }
+    assert!(count.iter().all(|&n| n > 0), "{count:?}");
 }

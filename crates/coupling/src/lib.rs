@@ -4,6 +4,9 @@ pub mod breakup;
 pub mod damage;
 mod hull;
 mod manifest;
+pub mod outside;
+pub use manifest::Way;
+pub use outside::Region;
 pub mod rig;
 pub mod traffic;
 use damage::{BEAT_US, Blow, Damage, Wear};
@@ -120,6 +123,9 @@ impl Physical {
     /// The same world from now on with damage by degrees. No earlier hit was
     /// recorded, so every part starts sound. Lost ships stay lost.
     pub fn with_damage(self) -> Damaged {
+        self.wearing()
+    }
+    fn wearing<W: Wear>(self) -> Space<W> {
         Space {
             fleet: self.fleet,
             reference: self.reference,
@@ -135,7 +141,7 @@ impl Physical {
             hulls: self.hulls,
             incident: self.incident,
             failures: self.failures,
-            wear: Damage::default(),
+            wear: W::default(),
         }
     }
 }
@@ -183,6 +189,13 @@ impl<W: Wear> Space<W> {
             }
         }
         Ok(inside)
+    }
+    /// No part of this ship is farther from its center of mass. A restored world knows
+    /// it after its first tick.
+    pub fn radius_m(&self, id: u64) -> Option<f64> {
+        let design = self.compiled.get(&self.rigs.get(&id)?.hardware)?;
+        // A broken ship is only as large as the hull that is left.
+        Some(self.hulls.get(&id).unwrap_or(&design.hull).bound_m)
     }
     fn compile(&mut self) -> Result<(), String> {
         if !self.compiled.is_empty() {
@@ -817,6 +830,37 @@ impl<W: Wear> Model for Space<W> {
     }
     fn neutral(value: &Manual) -> bool {
         Fleet::neutral(value)
+    }
+    fn members(&self) -> Vec<u64> {
+        // Ships have the lower numbers, so these stay in order.
+        let wrecks = self.wear.damage().map(|d| d.wreckage.wrecks().keys());
+        let ships = self.rigs.keys();
+        ships.chain(wrecks.into_iter().flatten()).copied().collect()
+    }
+    fn region(&self, now: i64, ids: &[u64]) -> Result<Self, String> {
+        self.along(now, self.centre(ids)?)
+    }
+    fn depart(&mut self, ids: &[u64], guide: bool) -> Result<(Vec<u8>, Vec<Actor>), String> {
+        let company = self.company(ids)?;
+        let touching = self.touching(&company, guide)?;
+        let load = self.load(ids, &company, guide)?;
+        let mut body = bincode::serialize(&load).map_err(|e| e.to_string())?;
+        if let Some(touching) = touching {
+            self.incident
+                .retain(|pair| !pair.iter().any(|id| company.contains(id)));
+            bincode::serialize_into(&mut body, &touching).map_err(|e| e.to_string())?;
+        }
+        Ok((body, load.owners()))
+    }
+    fn admit(&mut self, mut body: &[u8], left: i64, now: i64) -> Result<(), String> {
+        self.compile()?;
+        let load = bincode::deserialize_from(&mut body).map_err(|e| e.to_string())?;
+        let touching = if body.is_empty() {
+            None
+        } else {
+            Some(bincode::deserialize(body).map_err(|e| e.to_string())?)
+        };
+        self.unload(load, touching, left, now)
     }
     fn resolve(&mut self, phase: Phase, out: &mut Emit) -> Result<(), String> {
         if phase == Phase::Invalidate {

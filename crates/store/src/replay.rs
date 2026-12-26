@@ -13,6 +13,8 @@ pub struct Audit {
     pub replayed: u64,
     pub actions: u64,
     pub events: u64,
+    /// Passages that left this domain and that entered it.
+    pub passages: [u64; 2],
     /// Where these rules took over from earlier ones, or 0 for a world's first rules.
     pub from_tick: i64,
     /// The rules that replaced these ones at `tick`, if any.
@@ -67,6 +69,7 @@ pub(super) async fn read<M: Model>(
         replayed: 0,
         actions: 0,
         events: 0,
+        passages: [0; 2],
         from_tick: origin.map_or(0, |p| p.tick),
         replaced_by: end.map(|p| p.to_rules.clone()),
     };
@@ -146,8 +149,11 @@ pub(super) async fn read<M: Model>(
             last_fence = step.fence;
             let sealed: Vec<Sealed<M>> =
                 decode(&step.inputs).with_context(|| format!("inputs at {tick}"))?;
-            let (next, effects) =
-                internal(current.propose(&sealed)).with_context(|| format!("advance at {tick}"))?;
+            let gravity_authority::Proposal {
+                next,
+                effects,
+                cargo,
+            } = internal(current.compute(&sealed)).with_context(|| format!("advance at {tick}"))?;
             ensure!(
                 next.now == step.to && encode(&effects)? == step.effects,
                 "effect mismatch at tick {tick}"
@@ -174,6 +180,20 @@ pub(super) async fn read<M: Model>(
                     "receipt mismatch at {tick}"
                 );
                 report.actions += 1;
+            }
+            for passage in Passage::list::<M>(&sealed, cargo)? {
+                let (side, id, cargo) = match &passage {
+                    Passage::Depart { id, cargo, .. } => (0, id, cargo),
+                    Passage::Arrive { id, cargo } => (1, id, cargo),
+                };
+                let found: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM passages WHERE universe=$1 AND id=$2 AND cargo=$3
+                     AND CASE WHEN $4 THEN source=$5 AND departed=$6 ELSE target=$5 AND entered=$6 END)",
+                )
+                .bind(&key.universe).bind(id).bind(cargo).bind(side == 0).bind(&key.domain).bind(tick)
+                .fetch_one(&mut *tx).await?;
+                ensure!(found, "passage mismatch at {tick}");
+                report.passages[side] += 1;
             }
             for event in &effects.events {
                 let stored:Option<Vec<u8>>=sqlx::query_scalar("SELECT event FROM mail WHERE universe=$1 AND domain=$2 AND tick=$3 AND actor=$4 AND seq=$5")
@@ -210,12 +230,14 @@ pub(super) async fn read<M: Model>(
         report.tick
     );
     if full {
-        let counts: (i64, i64, i64) = sqlx::query_as(
+        let counts: (i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
             (SELECT count(*) FROM outcomes WHERE universe=$1 AND domain=$2 AND tick>$3 AND tick<=$4),
             (SELECT count(*) FROM mail WHERE universe=$1 AND domain=$2 AND tick>$3 AND tick<=$4),
             (SELECT count(*) FROM deliveries d JOIN mail m USING(universe,domain,actor,seq)
-                WHERE d.universe=$1 AND d.domain=$2 AND d.event<>m.event)",
+                WHERE d.universe=$1 AND d.domain=$2 AND d.event<>m.event),
+            (SELECT count(*) FROM passages WHERE universe=$1 AND source=$2 AND departed>$3 AND departed<=$4),
+            (SELECT count(*) FROM passages WHERE universe=$1 AND target=$2 AND entered>$3 AND entered<=$4)",
         )
         .bind(&key.universe)
         .bind(&key.domain)
@@ -226,7 +248,14 @@ pub(super) async fn read<M: Model>(
         .fetch_one(&mut *tx)
         .await?;
         ensure!(
-            counts == (report.actions as i64, report.events as i64, 0),
+            counts
+                == (
+                    report.actions as i64,
+                    report.events as i64,
+                    0,
+                    report.passages[0] as i64,
+                    report.passages[1] as i64
+                ),
             "orphaned output or conflicting delivery"
         );
     }

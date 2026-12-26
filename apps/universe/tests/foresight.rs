@@ -2,10 +2,11 @@
 //! seen, for far fewer bytes, and must learn nothing from when a section arrives.
 #![cfg(feature = "physical")]
 use gravity_authority::{Domain, Model};
+use gravity_coupling::Physical;
 use gravity_fleet::{Access, Ship};
 use gravity_flight::{Burn, Plan, Power, Vector};
 use gravity_transport::{
-    Adapter, Sections,
+    Adapter, Sections, Seen as Region,
     foresight::{Foresight, Forward, Held, Kept},
     replication::{Publisher, Replica},
     wire,
@@ -23,6 +24,21 @@ fn point(v: &Option<Vec3>) -> Vector {
 }
 fn own(s: &Sections) -> api::OwnShip {
     api::OwnShip::decode(&s["ship"].data[..]).unwrap()
+}
+/// Between two orientations of a contact, in radians.
+fn angle(a: &[i32], b: &[i32]) -> f64 {
+    let unit = |q: &[i32]| {
+        let q: [f64; 4] = std::array::from_fn(|i| f64::from(q[i]));
+        let size = q.iter().map(|n| n * n).sum::<f64>().sqrt();
+        q.map(|n| n / size)
+    };
+    let (a, b) = (unit(a), unit(b));
+    // From the distance of the two, because the cosine of a small angle says little.
+    let apart = |sign: f64| {
+        let parts = a.iter().zip(&b).map(|(a, b)| (a - sign * b).powi(2));
+        parts.sum::<f64>().sqrt()
+    };
+    4. * (apart(1.).min(apart(-1.)) / 2.).asin()
 }
 /// Compare a client's view with the server's, with limits written out here and not taken
 /// from the code under test.
@@ -54,6 +70,11 @@ fn check(shown: &Sections, truth: &Sections) {
             (a.observed_us, a.valid_until_us),
             (b.observed_us, b.valid_until_us)
         );
+        assert_eq!(a.orientation_e6.len(), b.orientation_e6.len());
+        if !b.orientation_e6.is_empty() {
+            let edge = angle(&a.orientation_e6, &b.orientation_e6) * f64::from(b.radius_m);
+            assert!(edge <= far * 0.00051, "{key}: {edge} m at {far} m");
+        }
     }
     if let Some(new) = truth.get("systems") {
         let read = |p: &wire::Payload| api::Engineering::decode(&p.data[..]).unwrap();
@@ -149,6 +170,140 @@ fn a_quiet_crowd_costs_almost_nothing() {
         seen.bytes,
         seen.before
     );
+}
+/// Ships within `spread` metres of pilot 1 that turn at about `spin` rad/s.
+fn tumbling(count: u32, spread: f64, spin: f64) -> Domain<Physical> {
+    let mut w = Combined::Physical.model(count, Access::Isolated).unwrap();
+    let base = w.model;
+    let origin = base.reference.orbit;
+    let (mut fleet, mut rigs) = (base.fleet, base.rigs);
+    for (&id, ship) in fleet.ships.iter_mut() {
+        let turn = id as f64 * 2.4;
+        let away = Vector::new(turn.cos(), turn.sin(), 0.3) * (spread * (id - 1) as f64);
+        let at = origin.r_m + away / f64::from(count);
+        ship.vehicle.set_motion(at, origin.v_m_s).unwrap();
+        let rig = rigs.get_mut(&id).unwrap();
+        rig.hold = false;
+        rig.spin = Vector::new(turn.sin(), 0.4, turn.cos()) * spin;
+    }
+    w.model = Physical::new(fleet, base.reference, base.definitions, rigs).unwrap();
+    w
+}
+#[test]
+fn turning_ships_are_foreseen() {
+    let still = watch(
+        &Combined::Physical,
+        tumbling(32, 1_000., 0.),
+        1,
+        6,
+        |_, _| (),
+    );
+    let seen = watch(
+        &Combined::Physical,
+        tumbling(32, 1_000., 0.5),
+        1,
+        6,
+        |_, _| (),
+    );
+    println!("{} bytes at rest, {} turning", still.bytes, seen.bytes);
+    // Each contact is told once, with a few more for those that are close by.
+    assert!(seen.sent < still.sent + 32, "{} {}", seen.sent, still.sent);
+    // A turn that changes is told again.
+    let pushed = watch(
+        &Combined::Physical,
+        tumbling(32, 1_000., 0.5),
+        1,
+        6,
+        |t, w| {
+            if t == 90 {
+                w.model.rigs.get_mut(&2).unwrap().spin = Vector::x();
+            }
+        },
+    );
+    assert!((1..4).contains(&(pushed.sent - seen.sent)));
+}
+/// The first split of a crowd must not cost anyone the view of the others.
+#[test]
+fn ships_in_another_region_are_seen_turned() {
+    let app = Combined::Physical;
+    let whole = tumbling(6, 200., 0.5).propose(&[]).unwrap().0;
+    let gone = [2, 3, 5];
+    let mut near = whole.clone();
+    near.model = whole.model.region(whole.now, &gone).unwrap();
+    let mut sky = whole.clone();
+    let (cargo, _) = sky.model.depart(&gone, false).unwrap();
+    near.model.admit(&cargo, whole.now, near.now).unwrap();
+    let seen = |state, sky| Region {
+        state,
+        universe_us: whole.now,
+        rate: 1.,
+        sky,
+        only: None,
+    };
+    let contacts = |s: &Sections| {
+        s.iter()
+            .filter(|(k, _)| k.starts_with("contact."))
+            .map(|(k, p)| (k.clone(), api::Measurement::decode(&p.data[..]).unwrap()))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    // Pilot 1 stayed and pilot 2 left. Each sees all five others.
+    for actor in [1, 2] {
+        for ahead in [true, false] {
+            let (own, other) = match actor {
+                1 => (seen(&sky, true), seen(&near, false)),
+                _ => (seen(&near, false), seen(&sky, true)),
+            };
+            let view = contacts(&app.look(own, &[other], actor, ahead).unwrap());
+            let truth = contacts(&app.survey(&whole, actor).unwrap());
+            assert!(view.len() == 5 && view.keys().eq(truth.keys()));
+            for (key, m) in &view {
+                let old = &truth[key];
+                assert!(angle(&m.orientation_e6, &old.orientation_e6) < 1e-5);
+                assert!(m.radius_m == old.radius_m && m.radius_m > 0.);
+                let spin = m.spin_e5.iter().zip(&old.spin_e5);
+                assert!(spin.map(|(a, b)| (a - b).abs()).all(|e| e <= 1));
+            }
+        }
+    }
+}
+#[test]
+fn a_client_from_before_orientations_sees_the_same_motion() {
+    let app = Combined::Physical;
+    let rules = app.foresight();
+    let mut w = tumbling(8, 200., 0.5);
+    let (mut p, mut old) = (Forward::default(), Replica::foreseeing(0, rules));
+    // Its decoder drops the fields that it does not know.
+    let forget = |s: &mut wire::Payload| {
+        let mut m = api::Measurement::decode(&s.data[..]).unwrap();
+        assert!(!m.orientation_e6.is_empty() && m.radius_m > 0.);
+        m.orientation_e6.clear();
+        m.spin_e5.clear();
+        m.radius_m = 0.;
+        s.data = m.encode_to_vec();
+    };
+    for _ in 0..60 {
+        w = w.propose(&[]).unwrap().0;
+        let mut truth = app.survey(&w, 1).unwrap();
+        let frame = wire::Frame {
+            tick: w.tick,
+            at_us: w.now,
+            ..Default::default()
+        };
+        for mut f in p.prepare(frame, truth.clone(), rules, ROOM).unwrap().0 {
+            for s in f
+                .changed
+                .iter_mut()
+                .filter(|s| s.key.starts_with("contact."))
+            {
+                forget(s.value.as_mut().unwrap());
+            }
+            old.receive(f).unwrap();
+        }
+        for (_, s) in truth.iter_mut().filter(|(k, _)| k.starts_with("contact.")) {
+            forget(s);
+        }
+        check(&old.visible, &truth);
+    }
 }
 #[test]
 fn planned_and_cancelled_burns_are_foreseen_and_steering_is_followed() {

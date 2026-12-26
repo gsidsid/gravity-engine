@@ -81,6 +81,16 @@ pub struct Trace {
     pub fuel_mg: u64,
     pub records: Vec<Record>,
 }
+/// A craft in another region of the world, as it looks from here.
+#[derive(Clone, Debug)]
+pub struct Outside {
+    pub body: Body,
+    pub beacon_w: f64,
+    pub frame: String,
+    pub orientation: gravity_spatial::Rotation,
+    pub spin: Vector,
+    pub radius_m: f64,
+}
 impl Observation {
     /// Only disclosed state is copied. No command dispatch, reservations or live cursors.
     pub fn forecast(&self, edit: Option<Plan>, times: &[i64]) -> Result<Vec<Trace>, String> {
@@ -168,6 +178,17 @@ impl Fleet {
         subject: u64,
         cap: usize,
     ) -> Result<Observation, String> {
+        self.observe_among(actor, subject, cap, &BTreeMap::new())
+    }
+    /// Like [`Self::observe_up_to`], among craft that are not in this fleet too. Their
+    /// places and speeds must already fit its time.
+    pub fn observe_among(
+        &self,
+        actor: Actor,
+        subject: u64,
+        cap: usize,
+        others: &BTreeMap<u64, Outside>,
+    ) -> Result<Observation, String> {
         let s = self
             .ships
             .get(&subject)
@@ -188,17 +209,20 @@ impl Fleet {
         let mut sources = vec![];
         let mut velocities = BTreeMap::new();
         for (&id, &handle) in &sensor.scope {
-            let Some(other) = self.ships.get(&id.0) else {
+            let (state, watts, frame) = if let Some(own) = self.ships.get(&id.0) {
+                (own.vehicle.state()?, own.beacon_w, &own.vehicle.frame)
+            } else if let Some(other) = others.get(&id.0) {
+                (other.body, other.beacon_w, &other.frame)
+            } else {
                 continue;
             };
-            if id.0 == subject || s.vehicle.frame != other.vehicle.frame {
+            if id.0 == subject || s.vehicle.frame != *frame {
                 continue;
             }
-            let state = other.vehicle.state()?;
             sources.push(Signal {
                 entity: id,
                 position_m: state.r_m,
-                watts: other.beacon_w,
+                watts,
                 channel: 1,
             });
             velocities.insert(handle, state);
