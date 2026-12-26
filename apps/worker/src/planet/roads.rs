@@ -132,6 +132,30 @@ pub(super) struct Section {
     deck: Point,
 }
 impl Section {
+    pub const NUMBERS: usize = 9;
+    pub fn pack(&self) -> [f64; Self::NUMBERS] {
+        let Self {
+            a,
+            b,
+            half,
+            end_half,
+            offset,
+            deck,
+        } = *self;
+        [
+            a[0], a[1], b[0], b[1], half, end_half, offset, deck[0], deck[1],
+        ]
+    }
+    pub fn unpack(v: &[f64; Self::NUMBERS]) -> Self {
+        Self {
+            a: [v[0], v[1]],
+            b: [v[2], v[3]],
+            half: v[4],
+            end_half: v[5],
+            offset: v[6],
+            deck: [v[7], v[8]],
+        }
+    }
     fn length(&self) -> f64 {
         gap(self.a, self.b)
     }

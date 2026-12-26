@@ -44,6 +44,8 @@ pub(crate) struct World {
 
 thread_local! {
     static LAST: RefCell<Option<Rc<World>>> = const { RefCell::new(None) };
+    /// Roads that another thread planned for the next world to resolve.
+    static LAID: RefCell<Option<(WorldKey, Vec<roads::Section>)>> = const { RefCell::new(None) };
 }
 
 /// Contact cells. Every tile on screen takes its vertices from this lattice.
@@ -138,7 +140,9 @@ impl WorldKey {
             }
             let axis: Vec<_> = (-HALF..=HALF).map(|i| f64::from(i) * CELL_M).collect();
             let mut recipe = self.recipe();
-            let facilities = settlement::Site::design(self, &mut recipe, &axis)?;
+            let laid = LAID.take().filter(|(key, _)| *key == self);
+            let laid = laid.map(|(_, roads)| roads);
+            let facilities = settlement::Site::design(self, &mut recipe, &axis, laid)?;
             let planet = recipe.build()?;
             let sea = if let Some(mean_m) = self.sea_level_m() {
                 let sea = Sea {
@@ -434,6 +438,34 @@ fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8
 pub fn site_plan(input: &str) -> Result<String, String> {
     let w = read(input)?;
     serde_json::to_string(&w.facilities).map_err(|e| e.to_string())
+}
+
+/// The road plan of a port as numbers, for `lay_roads` in another thread.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn planned_roads(input: &str) -> Result<Vec<f64>, String> {
+    let w = read(input)?;
+    Ok(w.facilities
+        .roads()
+        .iter()
+        .flat_map(roads::Section::pack)
+        .collect())
+}
+
+/// Use what `planned_roads` gave for the same world instead of planning again,
+/// which takes about a second. Call it before anything else about the world.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn lay_roads(input: &str, plan: &[f64]) -> Result<(), String> {
+    if input.len() > 128 {
+        return Err("invalid planet request".into());
+    }
+    let key: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let (roads, rest) = plan.as_chunks::<{ roads::Section::NUMBERS }>();
+    if !rest.is_empty() || plan.iter().any(|v| !v.is_finite()) {
+        return Err("invalid road plan".into());
+    }
+    let roads = roads.iter().map(roads::Section::unpack).collect();
+    LAID.set(Some((key, roads)));
+    Ok(())
 }
 
 /// The roads of a port on land that the caller describes, for studies and
@@ -787,6 +819,26 @@ pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn a_road_plan_from_another_thread_gives_the_same_ground() {
+        let key = json!({"theme":"ice","seed":50,"port":true}).to_string();
+        let see = || (site_plan(&key).unwrap(), tile(&key, 3, 2, 1).unwrap());
+        let own = see();
+        let plan = planned_roads(&key).unwrap();
+        // A plan for another world is not used.
+        for other in [&key, &key.replace("50", "51")] {
+            LAST.set(None);
+            lay_roads(other, &plan).unwrap();
+            assert!(own == see());
+        }
+        // Without the last road the site differs, so the plan is what counts.
+        LAST.set(None);
+        lay_roads(&key, &plan[..plan.len() - roads::Section::NUMBERS]).unwrap();
+        assert!(own.0 != site_plan(&key).unwrap());
+        assert!(lay_roads(&key, &plan[1..]).is_err());
+        assert!(lay_roads(&key, &[f64::NAN; roads::Section::NUMBERS]).is_err());
+    }
 
     #[test]
     fn an_outlook_agrees_with_the_air_that_a_flight_meets() {
