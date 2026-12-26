@@ -472,7 +472,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const under=env?1-smooth(env.cloud_base_m,Math.max(env.cloud_top_m,env.cloud_base_m+1),altitude):0
     const direct=daylight*Math.exp(-under*(2.05*(env?.cloud??0)**2+2.4*clamp((env?.precipitation??0))))
     sunlight.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleInPlace(sun.intensity*direct)
-    cockpit.update(time,power,sunDir,lens.seat,intensity,daylight,sunlight)
+    cockpit.update(time,power,sunDir,lens.seat,intensity,daylight,sunlight,sample,lane?.inside?1:0,lens.panel)
     if(dirty){
       const steering=ctrl.align?guide(sample):undefined
       const mode=deckReference(sample)

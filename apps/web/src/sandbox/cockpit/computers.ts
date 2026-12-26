@@ -13,6 +13,8 @@ import { add, mul } from './fabrication'
 import { secondaryFace } from './face'
 import { contour } from './tooling'
 import { paintInstruments } from './instruments'
+import { pipelineOf } from '../light/pipeline'
+import { response } from '../light/glsl'
 import { glass, type PilotControls } from './regions'
 
 // One physical glass mesh for both computers. Precompensate for perspective
@@ -65,9 +67,10 @@ void main(){
   gl_Position=worldViewProjection*vec4(position,1.);
 }`
 
-const fragmentSource = `
+const fragmentSource = (modern: boolean) => `
 precision highp float;
 uniform sampler2D dataGlass;
+${modern ? response : ''}
 ${displayGlass}
 uniform float reveal,panel;
 varying vec3 field,point,n;
@@ -85,7 +88,7 @@ void main(){
   vec3 glazed=laminate(local,emitted,fringe+.70*bloom,point,normalize(n),1.);
   float threshold=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
   if(reveal<.985 && smoothstep(.015,.985,reveal)<=threshold)discard;
-  gl_FragColor=vec4(glazed,1.);
+  gl_FragColor=vec4(${modern ? 'adopt(glazed)' : 'glazed'},1.);
 }`
 
 /** Update after the host has redrawn the navball and positioned the seat.
@@ -103,7 +106,7 @@ export function createShipComputers(
   const material = new ShaderMaterial(
     'Flight computers · laminate',
     scene,
-    { vertexSource, fragmentSource },
+    { vertexSource, fragmentSource: fragmentSource(!!pipelineOf(scene)) },
     {
       attributes: ['position', 'normal', 'uv'],
       samplers: ['dataGlass'],

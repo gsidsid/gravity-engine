@@ -331,20 +331,19 @@ for (const flight of new Set(views.map((v) => v.flight))) {
       await aim()
       await page.waitForTimeout((v.wait ?? 2) * 1000)
       // Finer ground arrives after the camera, so its height is read once more.
-      if (v.above) {
-        await page
-          .waitForFunction(
-            () => {
-              const t = window.__tiles?.()
-              return !t || !(t.stale || t.waiting || t.wanted)
-            },
-            null,
-            { timeout: 25000 },
-          )
-          .catch(() => say(v.name, 'still waits for ground'))
-        await aim()
-        await page.waitForTimeout(2000)
-      }
+      // The light builds up over many frames, so no picture is taken before.
+      await page
+        .waitForFunction(
+          () => {
+            const t = window.__tiles?.()
+            return !t || !(t.stale || t.waiting || t.wanted)
+          },
+          null,
+          { timeout: 25000 },
+        )
+        .catch(() => say(v.name, 'still waits for ground'))
+      if (v.above) await aim()
+      await page.waitForTimeout(2000)
       const fault = await page.evaluate(() => document.body.innerText.match(/\w*Error: .*/)?.[0])
       if (fault) throw Error(fault)
       const [median, best] = await page.evaluate(pace)
