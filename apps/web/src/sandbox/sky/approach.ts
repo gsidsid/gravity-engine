@@ -16,7 +16,8 @@ vec4 bankAt(vec3 d,float shift){
   vec3 above=mix(vec3(.0034,.0048,.0085),mix(vec3(.21,.3,.43),vec3(.2,.215,.235),wet),day)+warm*.12;
   vec3 below=groundHaze*groundHaze*.13*day;
   float away;
-  return cloudLight(vec3(cloudOrigin.x,altitude,cloudOrigin.y)-advection,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),away);
+  vec3 still=vec3(cloudOrigin.x,altitude,cloudOrigin.y);
+  return allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),away);
 }
 // Gradient noise that steps by the golden ratio from frame to frame.
 float cloudShift(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);}
@@ -106,6 +107,17 @@ vec3 approach(vec3 d,float angle,float pixel){
     float thin=cloudHigh<0.?smoothstep(.48,.815,strands)*(.143+.46*cloud)*(1.-rain):smoothstep(.72-.34*cloudHigh,1.05-.32*cloudHigh,strands)*.62*sqrt(cloudHigh);
     veil=thin*smoothstep(.05,.21,e);
     sky=mix(sky,vec3(.724,.812,.929)*day+warm*.25,veil);
+  }
+  // An even sheet of ice needles whitens the sky, bends light into a ring around
+  // the sun at 22 degrees and leaves the sun a pale blot.
+  float ice=cloudKind.z*smoothstep(-.01,.12,e);
+  if(ice>.004){
+    float ring=angle*57.2958-21.8;
+    vec3 bow=exp(-pow(vec3(ring,ring-.35,ring-.8)/vec3(.55,.6,.9),vec3(2.)))+.35*exp(-max(0.,ring)*.22)*step(0.,ring);
+    float thick=ice*(.75+.5*fbm((cloudOrigin-advection.xz*1.37)*.03+d.xz/(e+.12)*.35))*mix(1.5,.8,smoothstep(0.,.5,e));
+    vec3 milk=(vec3(.62,.7,.8)+1.1*exp(-angle*3.2)+.2*bow*smoothstep(-.02,.1,sun.y))*day+warm*.4;
+    sky=mix(sky,milk,sat(.62*thick));
+    veil=1.-(1.-veil)*(1.-.72*sat(thick));
   }
   // Solar angular radius at 1 AU. The cone footprint only softens the edge.
   float edge=max(.00025,.55*pixel);
