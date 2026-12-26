@@ -8,9 +8,10 @@ export const stones = spliced(({ vertexSource, fragmentSource }) => ({
     before('uniform sampler2D cover,grit;', surface),
     [
       finish,
-      // The light stage knows no light from the ground, which fills the sides of
-      // a stone that face away from the sun.
-      'gN=n;gTone=mix(weathered(natural(tone)),natural(tone),hold)*(1.+.7*(1.-max(n.y,0.))*(1.-.6*beam*step(0.,dot(n,sun))));gRough=clamp(rough,.35,.97);gSun=beam;gAo=sat(ao);grow();gl_FragColor=vec4(0.);',
+      // The ground nearby sends some light into the sides of
+      // a stone that face away from the sun, and the lift for dark rock is halved,
+      // or loose stones look like the sand they lie on.
+      'gN=n;gTone=mix(mix(natural(tone),weathered(natural(tone)),.45),natural(tone),hold)*(1.+.2*(1.-max(n.y,0.))*(1.-.6*beam*step(0.,dot(n,sun))));gRough=clamp(rough,.35,.97);gSun=beam;gAo=sat(ao);grow();gl_FragColor=vec4(0.);',
     ],
   ]),
 }))

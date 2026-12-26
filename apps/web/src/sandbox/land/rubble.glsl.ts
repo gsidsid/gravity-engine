@@ -107,7 +107,8 @@ void main(){
   tone=skin.rgb*(.62+.76*relief);rough=skin.a;
   }
 
-  tone=belong(tone);
+  // Half way to the colours of the ground, so that kinds of rock stay apart.
+  tone=mix(tone,belong(tone),.5);
   // Wet land bleaches the rust out of a stone and lets moss grow on its top.
   float damp=smoothstep(.45,.85,rest.w);
   tone=mix(tone,dot(tone,vec3(.3,.59,.11))*vec3(.98,1.,.86),.7*damp);
@@ -169,7 +170,7 @@ uniform vec3 sun;
 // little of its light, so its long shades are pale.
 void main(){
   float beam=1.36*max(sun.y,0.);
-  gl_FragColor=vec4(0.,0.,0.,.92*beam/(beam+.42)*depth);
+  gl_FragColor=vec4(0.,0.,0.,.92*beam/(beam+.25)*depth);
 }
 `,
 }
