@@ -1639,6 +1639,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "bincode",
+ "gravity-assembly",
  "gravity-authority",
  "gravity-coupling",
  "gravity-dynamics",

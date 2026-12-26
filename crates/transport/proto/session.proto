@@ -101,6 +101,8 @@ message Frame {
   uint32 count = 12;
   uint64 probe = 13;
   uint64 omitted = 14;
+  // How fast the pilot's region runs, in percent of real time and rounded. 0 is normal.
+  uint32 speed = 15;
 }
 message Ack {
   uint64 frame = 1;
