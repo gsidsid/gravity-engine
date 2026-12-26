@@ -343,13 +343,34 @@ export const kept = (width: number, fine: number) =>
   clamp((width * 1.6) / Math.max(1e-9, fine), 0.012, 1) * (1 - rise(fine, 0.018, 0.045))
 
 export type Surface = (x: number, z: number) => number
+/** Share of a full growing season: 0 where a summer day stays at freezing. */
+const summer = (s: Spot) => rise(s.kelvin, 269, 288)
+/** Keeps a size below `most`, however far a line has drifted. */
+const lowly = (v: number, most: number) =>
+  v < most * 0.6 ? v : most * (1 - 0.4 * exp((0.6 - v / most) / 0.4))
+/** The longest blades that a summer has time for. */
+const tallest = (s: Spot) => mix(0.12, 1.4, pow(summer(s), 2))
+const broadest = (s: Spot) => mix(0.003, 0.008, summer(s))
+/** Plants of short summers are olive, and turn ochre and red as they wither. */
+const wan = (c: P, season: number, turn: number): P => [
+  c[0] * mix(1.9 + 1.3 * turn, 1, season),
+  c[1] * mix(0.95 - 0.12 * turn, 1, season),
+  c[2] * mix(0.5, 1, season),
+]
+const turning = (t: Turf, x: number, z: number) =>
+  rise(fractal(child(t.key, 13), x / 7.1, 0, z / 7.1, 4), -0.12, 0.3)
 /** How grass fares at a point: its growth, its thirst and its food. */
 function mood(t: Turf, s: Spot, x: number, z: number) {
   const wet = damp(t, x, z)
+  // Where a summer day stays cold, blades have weeks to grow and wither early.
+  const season = summer(s)
   return {
-    vigour: clamp(0.1 + 0.8 * rise(s.moist, 0.1, 0.7) + 1.15 * wet) * (1 - 0.6 * s.worn),
+    vigour:
+      clamp(0.1 + 0.8 * rise(s.moist, 0.1, 0.7) + 1.15 * wet) *
+      (1 - 0.6 * s.worn) *
+      mix(0.12, 1, season),
     thirst: clamp(
-      1.05 - 1.5 * s.moist - 0.7 * wet + 0.5 * fractal(child(t.key, 6), x / 1.7, 0, z / 1.7, 3),
+      1.05 - 1.5 * s.moist - 0.7 * wet + 0.75 * (1 - season) + 0.5 * fractal(child(t.key, 6), x / 1.7, 0, z / 1.7, 3),
     ),
     // Tussocks, hollows and humps: growth differs over metres as well.
     tall: clamp(1 + 1.3 * fractal(child(t.key, 11), x / 2.9, 0, z / 2.9, 3), 0.45, 1.6),
@@ -386,15 +407,15 @@ export function canopy(
   const lay = (c: readonly number[], share: number) => {
     for (let k = 0; k < 3; k++) tone[k] = mix(tone[k], c[k], share)
   }
+  const season = summer(s),
+    turn = turning(t, x, z)
   // Mean over the edge of a cushion, which `cushion` draws sharp.
   const moss = t.mosses.length ? rise(who.mossy * 1.25, 0.3, 0.72) : 0
   if (moss > 0)
     lay(
-      blend(t, t.mosses, who.moss, x, z, (h) => [
-        h.fresh[0] * 0.78,
-        h.fresh[1] * 0.72,
-        h.fresh[2] * 0.5,
-      ]),
+      blend(t, t.mosses, who.moss, x, z, (h) =>
+        wan([h.fresh[0] * 0.78, h.fresh[1] * 0.72, h.fresh[2] * 0.5], season, turn),
+      ),
       moss * 0.85,
     )
   if (strew) tone.splice(0, 3, ...strew(tone))
@@ -413,8 +434,8 @@ export function canopy(
       sum += w
       turned += w * g.turned
       stems += w * clamp(g.stems * (0.35 + 0.65 * vigour) * 0.95, 5, 34)
-      long += w * 0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour)
-      wide += w * clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, 0.008)
+      long += w * lowly(0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour), tallest(s))
+      wide += w * clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, broadest(s))
     })
     turned /= sum
     stems /= sum
@@ -434,7 +455,7 @@ export function canopy(
     lay([straw[0] * 0.55, straw[1] * 0.54, straw[2] * 0.52], flat)
     const leaves = 1 - exp(-who.grassy * stems * area * 0.85 * long * wide * 0.5)
     const dead = clamp(0.08 + 0.42 * dry) + 0.12 * dry
-    const live = blend(t, t.grasses, who.grass, x, z, (h) => greens(h, rich))
+    const live = blend(t, t.grasses, who.grass, x, z, (h) => wan(greens(h, rich), season, turn))
     lay(
       [0, 1, 2].map((k) => mix(live[k], straw[k] * 0.85, dead)),
       leaves,
@@ -445,7 +466,7 @@ export function canopy(
   }
   if (t.herbs.length)
     lay(
-      blend(t, t.herbs, who.herb, x, z, (h) => h.fresh),
+      blend(t, t.herbs, who.herb, x, z, (h) => wan(h.fresh, season, turn)),
       who.herby * 0.5 * 0.32,
     )
   // Blades shade each other and the soil. Traced patches give back this much
@@ -519,12 +540,14 @@ export function* grass(
       // Rich, moist ground grows long blades, wear and drought keep them short.
       const { vigour, thirst, rich, tall } = how
       const dry = thirst * (0.45 + 0.55 * g.turned)
-      const long = 0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour) * (0.8 + 0.4 * draw(k, 4))
-      const wide0 = clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, 0.008)
+      const long =
+        lowly(0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour), tallest(s)) *
+        (0.8 + 0.4 * draw(k, 4))
+      const wide0 = clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, broadest(s))
       const share = thin ? thin.share : kept(wide0, fine(x, z))
       const swell = thin ? 1 : Math.min(9, 1 / Math.max(share, 1e-3))
       const hue = 1 + 0.16 * bell(k, 5)
-      const fresh = greens(h, rich)
+      const fresh = wan(greens(h, rich), summer(s), turning(t, x, z))
       fresh[0] *= hue
       if (grows) {
         const many = Math.round(
@@ -685,10 +708,15 @@ export function herbs(
       const vigour =
         clamp(0.35 + 0.6 * s.moist + 0.5 * noise(child(t.key, 5), x / 0.8, 0, z / 0.8)) *
         (1 - 0.5 * s.worn)
-      const size = mix(0.4, 1.15, vigour * draw(k, 6)) / Math.sqrt(share)
+      const season = summer(s),
+        turn = turning(t, x, z)
+      const small = mix(0.2, 1, season)
+      const size = (small * mix(0.4, 1.15, vigour * draw(k, 6))) / Math.sqrt(share)
       const g = {
         ...h.g,
-        leaf_m: h.g.leaf_m * mix(0.6, 1.1, vigour) * (0.8 + 0.4 * draw(k, 7)),
+        height_m: lowly(h.g.height_m, 0.2),
+        leaf_m:
+          small * lowly(h.g.leaf_m, 0.18) * mix(0.6, 1.1, vigour) * (0.8 + 0.4 * draw(k, 7)),
         bloom: draw(k, 8) < h.g.bloom * vigour * 0.5 ? h.g.bloom : 0,
       }
       const p = grow(
@@ -711,6 +739,7 @@ export function herbs(
         bark: false,
       })
       const ink = palette(g, k)
+      ink.leaf = wan(ink.leaf, season, turn)
       const first = out.positions.length / 3
       const y = floor(x, z) - 0.001
       for (let v = 0; v < one.positions.length; v += 3) {
@@ -792,11 +821,11 @@ export function* mosses(
       const wet = rise(s.moist, 0.25, 0.6)
       const y = floor(x, z)
       const lit = 0.95 + 0.75 * rise(deep, 0.004, 0.02) + 0.2 * bell(k, 3)
-      const fresh: P = [
-        h.fresh[0] * lit * mix(1.5, 1.05, wet),
-        h.fresh[1] * lit,
-        h.fresh[2] * lit * 0.7,
-      ]
+      const fresh = wan(
+        [h.fresh[0] * lit * mix(1.5, 1.05, wet), h.fresh[1] * lit, h.fresh[2] * lit * 0.7],
+        summer(s),
+        turning(t, x, z),
+      )
       const star = 5 + Math.floor(3 * draw(k, 4))
       const turnBy = TAU * draw(k, 5)
       const tilt = 0.3 * bell(k, 6)
