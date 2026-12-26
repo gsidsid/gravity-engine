@@ -8,13 +8,14 @@
 mod ecology;
 mod landform;
 mod patch;
+mod storm;
 pub mod water;
 mod weather;
 
 use crate::column::Column;
 pub use ecology::Cover;
 use landform::Land;
-pub use landform::{Impacts, Memo, Nature, Scarps, Shape};
+pub use landform::{Impacts, Magma, Memo, Nature, Scarps, Shape, Volcanoes};
 
 /// Distance between samples of the accepted ground. Nothing on it is finer.
 const FINE_M: f64 = 8.;
@@ -22,7 +23,8 @@ use gravity_spatial::Vec3;
 use noise::{NoiseFn, Perlin};
 pub use patch::{Contact, Detail, Face, Patch, Relief, Tile, TileKey};
 use serde::{Deserialize, Serialize};
-pub use weather::{Climate, Weather};
+pub use storm::{Chance, Ground, Kind, Placed, Storm, Strike, Systems, downburst};
+pub use weather::{Climate, Cloud, Inclemency, Weather};
 
 pub const VERSION: u16 = 1;
 
@@ -64,9 +66,13 @@ pub struct Definition {
     /// for bit, so a stored world never moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landform: Option<Shape>,
+    /// Storms by biome. Without this the air has only the climate's own wind,
+    /// clouds and showers.
+    #[serde(default)]
+    pub weather: Option<Systems>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Biome {
     Ocean,
@@ -198,6 +204,9 @@ impl Definition {
         }
         self.air.validate()?;
         self.climate.validate()?;
+        if let Some(w) = &self.weather {
+            w.validate(self.radius_m)?;
+        }
         let mut ids = std::collections::BTreeSet::new();
         self.grades.sort_by_key(|g| (g.priority, g.id));
         let mut charts = Vec::with_capacity(self.grades.len());
@@ -367,6 +376,11 @@ impl Planet {
     /// Tree-free global field in XYZ. Neighboring tiles sample the exact same
     /// direction, including across cube edges, poles and the longitude seam.
     fn sample(&self, n: Vec3, spacing: f64, memo: &mut Memo) -> Surface {
+        self.classify(n, spacing, memo).0
+    }
+
+    /// The surface, and the biome that would be there without paving.
+    fn classify(&self, n: Vec3, spacing: f64, memo: &mut Memo) -> (Surface, Biome) {
         let d = &self.spec;
         let wet = &self.moisture;
         let land = &self.land;
@@ -436,9 +450,7 @@ impl Planet {
             + 3.5 * noise(wet, n * 9.7)
             + 2.1 * broken)
             .max(1.);
-        let biome = if site.is_some() {
-            Biome::Paved
-        } else if d.air.layers.is_empty() {
+        let natural = if d.air.layers.is_empty() {
             Biome::Basalt
         } else if height == 0. && !self.dry() && (shelf <= 0. || d.landform.is_some()) {
             if temperature < 271. {
@@ -471,7 +483,12 @@ impl Planet {
             stand,
             d.air.layers.is_empty(),
         );
-        Surface {
+        let biome = if site.is_some() {
+            Biome::Paved
+        } else {
+            natural
+        };
+        let surface = Surface {
             height_m: height,
             temperature_k: temperature,
             moisture,
@@ -483,6 +500,7 @@ impl Planet {
             cover,
             site,
             biome,
-        }
+        };
+        (surface, natural)
     }
 }

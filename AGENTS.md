@@ -4,7 +4,7 @@ The engine is a headless Rust workspace. The browser is one consumer. Keep time,
 
 ## First five minutes
 
-**Working alone, or in a fresh clone?** The task board starts empty, so `tasks next` has nothing to give you. Skip steps 1, 2, 5 and 6 and the section on coordinating writes. Start with [Extend Gravity Engine](docs/extension.md), or [generate a module](docs/new-module.md) if your idea needs its own package. Use the board when several agents share one checkout.
+**Working alone, or in a fresh clone?** The task board starts empty, so `tasks next` has nothing to give you. Skip steps 1, 2, 5 and 6 and the section on coordinating writes. Start with [Extend Gravity Engine](docs/extension.md), or [generate a module](docs/new-module.md) if your idea needs its own package. Use the board when several agents share one checkout. Agents in separate cloud machines follow [Work in the cloud](docs/cloud.md) instead.
 
 1. Read [the kickoff](SWARM.md). Use one unique name per worker and a single coordinator board across all worktrees. The live desk uses `./gravity desk` and [Tasks](http://127.0.0.1:8794/#tasks). The CLI works even when the desk is closed.
 2. Run `./gravity tasks list --available`. Use `./gravity tasks next --actor NAME` to claim the highest priority available job or `./gravity tasks claim ID --actor NAME` for a specific job. If already assigned, run `./gravity tasks show ID`. Check the current owner, scope, prerequisites, acceptance and recent notes. Use a different name from every other worker.

@@ -22,6 +22,7 @@ import {lensLight} from './lensLight'
 import {Pipeline} from '../light/pipeline'
 import {adaptation} from '../light/haze'
 import {guide} from '../simulation/guidance'
+import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
 import {createSurface,morning,surfaceLens} from './surface'
@@ -121,6 +122,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const lumen=modern&&engine.version>1?new Pipeline(scene,bay):undefined
  lumen?.setQuality(params.get('quality')??'balanced')
  if(lumen)lumen.view=Number(params.get('buffer')??0)
+ // Glow around lamps costs too much time per frame to be on for everyone yet.
+ if(lumen)lumen.haze.on=params.get('glow')==='on'
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
  const vessel=createVessel(scene),port=createStation(scene),floor=grid(scene)
  const thrusters=createThrusters(scene,vessel.root),heat=createHeat(scene,vessel.root)
@@ -420,7 +423,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const trial=import.meta.env.DEV?(window as {__weather?:Partial<typeof frame.weather>&{drift?:number}}).__weather:undefined
     // The frozen port keeps its snow. Everything else follows the air.
     const frozen=world?.theme==='ice'
-    climate(frame.weather,t,frozen?.09:0,air?.environment,undefined,[],clearance)
+    const coats=sample.skin?.frost
+    climate(frame.weather,t,frozen?.09:0,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
     frame.weather.yard=frozen?1:0
     if(trial){
       Object.assign(frame.weather,trial)

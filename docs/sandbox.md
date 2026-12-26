@@ -36,6 +36,8 @@ The other goals: raise **High transfer** to an apoapsis of 1,500 km with a peria
 
 Point at a flight's picture, or move keyboard focus to it, for a dice button that builds a new world from a random seed. The picture itself loads the standard world. These flights start paused. The landing limits of **Final descent** apply. Wind pushes you sideways, so cancel the drift before you touch down.
 
+Kestrel has wings, elevons and rudders on these worlds, sized from its hull in the shipyard. Above about 60 m/s it glides and the stick moves the surfaces. The jets take over as the air thins, when the ship slows down or when it falls tail first. With **T** off the surfaces follow the stick directly. Raise the nose too far and the wings stall. Storms bring gusts, rain, snow or dust, according to the biome.
+
 - **Forest clearing** — Start 19 m above the ground, drifting at 3 m/s. Settle between the trees. The ground is solid. Trees, plants and stones are scenery.
 - **Range 04** — Approach a spaceport in alpine country from 1.8 km west and 595 m up.
 - **Frost terminal** — Descend toward a polar port from 3.9 km out and 1,150 m up, already moving at about 147 m/s.
