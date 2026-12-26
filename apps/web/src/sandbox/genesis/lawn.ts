@@ -15,7 +15,7 @@ import { surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
-import { clearance, elevation, triangle, type LandData } from '../land/field'
+import { clearance, elevation, portSite, triangle, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
   across,
@@ -56,6 +56,7 @@ const ground = String.raw`
 uniform sampler2D cover;
 uniform float extent;
 uniform highp sampler2D table;
+varying vec3 lawnEye;
 // Height of the drawn ground, and where the site's light map is read there.
 // The table has the samples of each plot, and wraps round.
 vec3 groundAt(vec2 xz,vec2 tile){
@@ -65,11 +66,13 @@ vec3 groundAt(vec2 xz,vec2 tile){
   ivec2 c=first+ivec2(i);
   vec3 g=mix(mix(texelFetch(table,c,0).xyz,texelFetch(table,c+ivec2(1,0),0).xyz,q.x),
     mix(texelFetch(table,c+ivec2(0,1),0).xyz,texelFetch(table,c+1,0).xyz,q.x),q.y);
-  g.x=landPoint(vec3(xz.x,g.x,xz.y)).y;
+  vec3 point=vec3(xz.x,g.x,xz.y);
+  g.x=rooted(point,point+site).y;
   return g;
 }
 vec2 plotAt(vec2 e){return e*${f(span + 1)}-.5;}
 void lit(vec3 p,vec2 grid){
+  lawnEye=cameraPosition-p-site;
   illuminate(p,grid);
   vec2 stamp=crownShade(p.xz,texture2D(cover,p.xz/extent+.5).rg);
   illumination.r*=1.-.79*sat(stamp.r+.51*stamp.g);
@@ -166,17 +169,35 @@ void main(){
   gl_Position=worldViewProjection*vec4(local-vec3(tile.x,0.,tile.y),1.);
 }
 `.replace('attribute vec3 position;', 'attribute vec3 position;\n' + ground)
-const bladeFragment =
-  air +
-  surface +
-  String.raw`
+// The worker stores linear reflectance. Match the display-space pigments
+// of bracken and its two-sided sunlight, wet sheen and cooler sky fill.
+const forward = String.raw`
+varying vec3 lawnEye;
+vec4 grassLight(vec3 pigment,vec3 n,vec2 light,float leaf){
+  vec3 v=normalize(lawnEye);
+  float wet=climateAir.y;
+  vec3 color=.75*sqrt(max(pigment,vec3(0.)))*(1.-.17*wet);
+  float incidence=dot(n,sun);
+  float back=pow(sat(-dot(v,sun)),5.);
+  float diffuse=mix(.036+.94*max(0.,incidence),.36+.61*abs(incidence)+.319*back,leaf);
+  vec3 fill=vec3(.672,.742,.804)*(.81+.19*n.y)*light.y;
+  vec3 direct=beamTint()*light.x;
+  float sheen=pow(sat(dot(n,normalize(v+sun))),mix(39.,91.,wet));
+  float glancing=pow(1.-sat(abs(dot(n,v))),3.);
+  color=color*(fill+direct*diffuse)+(.052+.23*wet)*sheen*direct;
+  color+=vec3(.024,.042,.054)*glancing*wet*light.y;
+  return vec4(haze(color),1.);
+}
+`
+const bladeFragment = (traced: boolean) =>
+  air + (traced ? surface : forward) + String.raw`
 varying vec3 bladeN,bladeS,tone;
 varying vec3 bladeL;
 void main(){
-  gN=normalize(normalize(bladeN)+bladeS);
-  gN.y=abs(gN.y);
-  gTone=tone;gRough=.5;gKind=3.;gSun=bladeL.x;gAo=bladeL.y;
-  grow();gl_FragColor=vec4(0.);
+  vec3 n=normalize(normalize(bladeN)+bladeS);
+  n.y=abs(n.y);
+  ${traced ? `gN=n;gTone=tone;gRough=.5;gKind=3.;gSun=bladeL.x;gAo=bladeL.y;
+  grow();gl_FragColor=vec4(0.);` : 'gl_FragColor=grassLight(tone,n,bladeL.xy,1.);'}
 }
 `
 const stillVertex =
@@ -202,19 +223,19 @@ void main(){
   gl_Position=worldViewProjection*vec4(p-vec3(tile.x,0.,tile.y),1.);
 }
 `
-const stillFragment =
-  air +
-  surface +
-  String.raw`
+const stillFragment = (traced: boolean) =>
+  air + (traced ? surface : forward) + String.raw`
 uniform vec4 prevailing;
 varying vec3 normalAt,tone;
 varying vec4 state;
 void main(){
-  float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*floor(mod(prevailing.z*61.,64.)),vec2(.06711056,.00583715))));
+  // Only traced views accumulate time-varying coverage.
+  vec2 sampleAt=gl_FragCoord.xy${traced ? '+5.588238*floor(mod(prevailing.z*61.,64.))' : ''};
+  float grain=fract(52.9829189*fract(dot(sampleAt,vec2(.06711056,.00583715))));
   if(grain<smoothstep(${f(litterReach - 1)},${f(litterReach)},state.w))discard;
-  gN=normalize(normalAt);
+  ${traced ? `gN=normalize(normalAt);
   gTone=tone;gRough=mix(.92,.62,state.z);gKind=state.z>.5?3.:1.;gSun=state.x;gAo=state.y;
-  grow();gl_FragColor=vec4(0.);
+  grow();gl_FragColor=vec4(0.);` : 'gl_FragColor=grassLight(tone,normalize(normalAt),state.xy,state.z);'}
 }
 `
 
@@ -348,6 +369,8 @@ export function lawn(
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
   cover: RawTexture,
   extent: number,
+  terrain: RawTexture,
+  traced: boolean,
 ) {
   const scene = root.getScene(),
     engine = scene.getEngine()
@@ -395,23 +418,24 @@ export function lawn(
           'site',
           ...(air ? ['sown', ...airUniforms] : []),
         ],
-        samplers: [...common.samplers, 'heightfield', 'cover', 'table'],
+        samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'table'],
       },
     )
     m.backFaceCulling = false
-    m.setTexture('cover', cover).setTexture('table', table).setFloat('extent', extent)
+    m.setTexture('terrain', terrain).setTexture('cover', cover).setTexture('table', table).setFloat('extent', extent)
     return m
   }
+  const blades = bladeFragment(traced)
   const bladed = levels.map((l, k) =>
     make(
       'Lawn ' + k,
       bladeVertex,
-      bladeFragment,
+      blades,
       ['position', 'place', 'turn', 'form', 'rest'],
       true,
     ).setFloat('sown', shareAt(l.from)),
   )
-  const litter = make('Litter', stillVertex, stillFragment, ['place', 'facing', 'ink'], false)
+  const litter = make('Litter', stillVertex, stillFragment(traced), ['place', 'facing', 'ink'], false)
   const materials = [...bladed, litter]
   // One strip for each number of steps, which narrows to a point.
   const strips = levels.map(({ rows }) => {
@@ -440,7 +464,11 @@ export function lawn(
   const chartAt = new Vector4()
   const squares: (string | undefined)[] = new Array((across / block) ** 2 * texels.length)
 
-  const worker = new Worker(new URL('./pasture.worker.ts', import.meta.url), { type: 'module' })
+  // Skip only when the entire coarsest chart (including its last square)
+  // and every nearby plot are inside the uninterrupted apron.
+  const port = !traced && data.port ? portSite(data.theme) : undefined
+  const margin = Math.max(thinning.reach + 3 * span, Math.max(...texels) * (across / 2 + block))
+  let worker: Worker | undefined
   const waiting = new Map<number, (r: Answer) => void>()
   const stats = {
     sown: 0,
@@ -461,12 +489,14 @@ export function lawn(
     id: number,
     done: (r: Answer) => void,
   ) {
+    if (!worker) {
+      worker = new Worker(new URL('./pasture.worker.ts', import.meta.url), { type: 'module' })
+      worker.onmessage = complete
+    }
     waiting.set(id, done)
     worker.postMessage(task)
   }
-  worker.onmessage = ({
-    data,
-  }: MessageEvent<Answer & { ms: number }>) => {
+  function complete({ data }: MessageEvent<Answer & { ms: number }>) {
     if (gone) return
     stats.sown++
     stats.ms += data.ms
@@ -497,16 +527,27 @@ export function lawn(
   function settle(p: Held) {
     const slot = p.slot ?? new Float32Array(each * each * 4)
     let moved = !p.slot
+    let low = Infinity, high = -Infinity
     for (let k = 0; k < each * each; k++) {
       const x = (p.i + (k % each) / steps) * span,
         z = (p.j + Math.floor(k / each) / steps) * span,
         y = level(x, z)
+      low = Math.min(low, y)
+      high = Math.max(high, y)
       if (Math.abs(slot[4 * k] - y) > 0.001) moved = true
       slot[4 * k] = y
       if (!p.slot) {
         slot[4 * k + 1] = chartU(x)
         slot[4 * k + 2] = chartU(z)
       }
+    }
+    // A finer tile can change the height by metres. The frustum and LOD
+    // tests must follow the roots even for plots that are already sown.
+    if (low !== p.low || high !== p.high) {
+      p.low = low
+      p.high = high
+      if (p.blades) bound(p.blades.mesh, p)
+      if (p.still) bound(p.still.mesh, p)
     }
     p.slot = slot
     const texture = table.getInternalTexture()
@@ -643,16 +684,18 @@ export function lawn(
     forward = Vector3.Forward(true)
   /** `x`, `y`, `z`: the camera in site metres. */
   function update(x: number, y: number, z: number) {
-    const air = airflowOf(scene)
-    for (const m of materials) m.setVector3('site', root.position)
-    for (const m of bladed) air.bind(m)
+    const paved = port && Math.abs(x - port.apron[0]) + margin + port.corner < port.apron[2] &&
+      Math.abs(z - port.apron[1]) + margin + port.corner < port.apron[3]
     const above = y - level(x, z)
     eye.set(x, y, z)
     scene.activeCamera?.getDirectionToRef(forward, gaze)
     wanted = []
-    const reach = Math.abs(above) < ceiling ? thinning.reach : 0
+    const reach = !paved && Math.abs(above) < ceiling ? thinning.reach : 0
     stats.blades = stats.triangles = stats.draws = stats.bytes = 0
     if (reach) {
+      const air = airflowOf(scene)
+      for (const m of materials) m.setVector3('site', root.position)
+      for (const m of bladed) air.bind(m)
       const i0 = Math.floor((x - reach) / span),
         i1 = Math.floor((x + reach) / span),
         j0 = Math.floor((z - reach) / span),
@@ -694,10 +737,6 @@ export function lawn(
               go() {
                 held.asked = to
                 const ground = sample(i * span, j * span, span)
-                for (let k = 0; k < ground.length; k += channels) {
-                  held.low = Math.min(held.low, ground[k])
-                  held.high = Math.max(held.high, ground[k])
-                }
                 settle(held)
                 const id = turn++
                 ask(
@@ -746,8 +785,9 @@ export function lawn(
       }
     }
     // The chart follows in whole squares, and wraps round in its texture.
-    chartAt.set(x, z, above < 500 ? 1 : 0, above)
-    if (above < 500) {
+    const surveying = !paved && above < 500
+    chartAt.set(x, z, surveying ? 1 : 0, above)
+    if (surveying) {
       const wide = across / block
       texels.forEach((texel, scale) => {
         const side = texel * block
@@ -790,7 +830,7 @@ export function lawn(
     if (texture)
       (engine as Engine).updateTextureData(texture, square, u * block, v * block, block, block)
   }
-  if (import.meta.env.DEV)
+  if (import.meta.env?.DEV)
     Object.assign(globalThis, {
       __lawn: { stats, root, height: level, at },
     })
@@ -803,7 +843,7 @@ export function lawn(
     update,
     dispose() {
       gone = true
-      worker.terminate()
+      worker?.terminate()
       for (const p of plots.values()) clear(p)
       plots.clear()
       chart.dispose()
