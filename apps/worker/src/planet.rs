@@ -937,11 +937,18 @@ pub fn regional_scan(input: &str) -> Result<Vec<u8>, String> {
             t * (80000. + 456000. * t * t)
         })
         .collect();
+    // Each sample leaves out what the ones beside it are too far away to show.
+    let gap = |v: f64| {
+        let t = (v.abs() / 80000.).min(1.);
+        (80000. + 1368000. * t * t) / 96.
+    };
+    let mut memo = Memo::default();
     let mut samples = Vec::with_capacity(axis.len() * axis.len());
     for &south in &axis {
         for &east in &axis {
             let ray = Vec3::new(radius, east, -south).normalize();
-            samples.push(w.planet.surface(w.on_planet(ray))?);
+            let spacing = gap(east).max(gap(south));
+            samples.push(w.planet.view(w.on_planet(ray), spacing, &mut memo)?);
         }
     }
     Ok(encode(&w, &axis, &axis, &samples))
@@ -1134,7 +1141,8 @@ pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
     ];
     let water = w.key.sea_level_m().unwrap_or(0.);
     let pixel = TAU * w.planet.definition().radius_m / f64::from(width);
-    let mut memo = w.memo.borrow_mut();
+    // Not the memo of the ground, which would forget the land near the ship.
+    let mut memo = Memo::default();
     let lon: Vec<_> = (0..width)
         .map(|x| ((f64::from(x) + 0.5) * TAU / f64::from(width) - PI).sin_cos())
         .collect();

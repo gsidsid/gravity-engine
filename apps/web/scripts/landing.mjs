@@ -6,6 +6,7 @@ import { descent, ground_tile, initSync } from '../src/pkg/gravity.js'
 import { cell, decode, quads } from '../src/sandbox/land/tile.ts'
 import { add, cross, initialPose, scale, spin, unit } from '../src/sandbox/simulation/frames.ts'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
+import { goTo } from '../src/sandbox/simulation/body.ts'
 import { RADIUS, preset } from '../src/sandbox/simulation/schema.ts'
 import { attitudeOn, directionOn } from '../src/sandbox/simulation/stations.ts'
 import { siteFor } from '../src/sandbox/simulation/worlds.ts'
@@ -76,6 +77,7 @@ export function solve(world, state, step_s = 0, nose = unit(state.position_m), t
 }
 /** What is under a ship high above a place: height, water, buildings, slope. */
 export function contact(world, east, south) {
+  goTo(world)
   const { ground_m, tilt_deg, environment } = solve(world, state(east, south, 4900, 0, world.place))
   return { height: ground_m, tilt: tilt_deg, ...environment }
 }

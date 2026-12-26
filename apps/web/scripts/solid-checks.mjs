@@ -5,6 +5,7 @@ import { after, test } from 'node:test'
 import { contact, older, state, upright, worst } from './landing.mjs'
 import { spread } from '../src/sandbox/genesis/natives.ts'
 import { add, cross, initialPose, mag, scale, spin, surfaceVelocity, zero } from '../src/sandbox/simulation/frames.ts'
+import { inertia } from '../src/sandbox/simulation/airframe.ts'
 import { RADIUS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { stemsOf } from '../src/sandbox/simulation/solid.ts'
 import { directionOn, felledOn, sameChart, vectorOn } from '../src/sandbox/simulation/stations.ts'
@@ -41,14 +42,16 @@ async function put(east, south, height, sink = 0, [vx, vz] = [0, 0]) {
   return send({ kind: 'restore', save: { ...save, craft, air, pose: upright(east, south, height, world.place) } })
 }
 const step = (dt = 1 / 60) => send({ kind: 'pilot', dt, axes: zero, assist: false, throttle: 0, samples: false })
-const energy = (t) => 0.5 * mag(surfaceVelocity(t.craft.state)) ** 2 + 9.8 * t.craft.altitude_m
+/** Of the way, the height and the tumbling, for each kilogram. */
+const energy = (t) =>
+  0.5 * mag(surfaceVelocity(t.craft.state)) ** 2 + 9.8 * t.craft.altitude_m + 0.5 * inertia(1) * mag(t.pose.omega_rad_s) ** 2
 const damage = (t) => Math.max(...(t.hardware.parts ?? [{ damage: 0 }]).map((p) => p.damage))
 
 /** A place without rocks where no ground stands in the way of a ship that comes
  * from the west 11 m up. The land may change, so it is looked for. */
 async function clearing(key, x, z, height) {
-  for (let k = 0; k < 400; k++) {
-    const at = [x + 48 * (k % 20), z + 48 * Math.floor(k / 20)]
+  for (let k = 0; k < 2500; k++) {
+    const at = [x + 48 * (k % 50), z + 48 * Math.floor(k / 50)]
     if (solid_rocks(key, at[0] - 40, at[1] - 24, 48).length) continue
     const ground = await height(...at)
     let rise = 0
