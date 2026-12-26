@@ -1,0 +1,121 @@
+import type { reading } from './reading.ts'
+
+// Where frozen ground holds water, and where frost has pressed bare silt up,
+// for what grows there. `arctic.ts` draws the same shapes from the same numbers.
+
+const lot = [0, 0]
+function lots(i: number, j: number) {
+  let h = Math.imul(Math.imul(i, 1597334673) ^ Math.imul(j, 3812015801), 1597334673)
+  h ^= h >>> 15
+  h = Math.imul(h, 2246822519)
+  h ^= h >>> 13
+  lot[0] = (h & 65535) / 65535 - 0.5
+  lot[1] = (h >>> 16) / 65535 - 0.5
+  return lot
+}
+const wave = [0, 0]
+function swell(x: number, z: number) {
+  const i = Math.floor(x),
+    j = Math.floor(z),
+    f = x - i,
+    g = z - j
+  const u = f * f * f * (f * (f * 6 - 15) + 10),
+    v = g * g * g * (g * (g * 6 - 15) + 10)
+  wave[0] = wave[1] = 0
+  for (let k = 0; k < 4; k++) {
+    const share = (k & 1 ? u : 1 - u) * (k > 1 ? v : 1 - v)
+    const [a, b] = lots(i + (k & 1), j + (k >> 1))
+    wave[0] += share * a
+    wave[1] += share * b
+  }
+  return wave
+}
+const smooth = (a: number, b: number, v: number) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
+
+/** Distance to the nearest ice wedge in metres, and the number of the field. */
+export function wedges(x: number, z: number): [off: number, id: number] {
+  const [ax, az] = swell(x / 23 + 7.1, z / 23 + 7.1)
+  const [bx, bz] = swell(x / 4.7 + 2.9, z / 4.7 + 2.9)
+  const qx = (x + 2.6 * ax + 1.1 * bx) / 17,
+    qz = (z + 2.6 * az + 1.1 * bz) / 17
+  const i = Math.floor(qx),
+    j = Math.floor(qz)
+  const middle = (a: number, b: number) => {
+    const [u, v] = lots(a, b)
+    return [a + 0.5 + 0.84 * u - qx, b + 0.5 + 0.84 * v - qz]
+  }
+  let best = 9,
+    near = [0, 0],
+    home = [i, j]
+  for (let b = j - 1; b <= j + 1; b++)
+    for (let a = i - 1; a <= i + 1; a++) {
+      const r = middle(a, b),
+        d = r[0] * r[0] + r[1] * r[1]
+      if (d < best) {
+        best = d
+        near = r
+        home = [a, b]
+      }
+    }
+  let edge = 9
+  for (let b = home[1] - 2; b <= home[1] + 2; b++)
+    for (let a = home[0] - 2; a <= home[0] + 2; a++) {
+      const r = middle(a, b),
+        dx = r[0] - near[0],
+        dz = r[1] - near[1],
+        length = Math.hypot(dx, dz)
+      if (length < 0.004) continue
+      edge = Math.min(edge, (0.5 * ((near[0] + r[0]) * dx + (near[1] + r[1]) * dz)) / length)
+    }
+  return [edge * 17, lots(home[0] + 91, home[1] + 91)[0] + 0.5]
+}
+
+/** Metres inside the shore of a pond or lake, less than 0 on land. */
+export function shore(x: number, z: number, moist: number, grade: number) {
+  const low =
+    moist +
+    0.5 * swell(x / 170 + 3.3, z / 170 + 3.3)[0] +
+    0.3 * swell(x / 43 + 9.1, z / 43 + 9.1)[0] -
+    0.4 * smooth(0.002, 0.012, grade)
+  if (low < 0.5) return -9
+  const lake = 45 * (low - 0.83) + 2.4 * swell(x / 7.3 + 1.7, z / 7.3 + 1.7)[0]
+  const [off, id] = wedges(x, z)
+  const full = smooth(0, 0.3, low - 0.68 + 0.4 * (id - 0.5))
+  return Math.max(lake, off - (10 - 8.3 * full) - 1.8 * swell(x / 3.1 + 5.7, z / 3.1 + 5.7)[0])
+}
+
+/** Above 0 inside a bare patch of silt. */
+export function boils(x: number, z: number) {
+  const qx = x / 2.9,
+    qz = z / 2.9,
+    i = Math.floor(qx),
+    j = Math.floor(qz)
+  let inside = -9
+  for (let b = j - 1; b <= j + 1; b++)
+    for (let a = i - 1; a <= i + 1; a++) {
+      const [u, v] = lots(a, b)
+      const away = Math.hypot(a + 0.5 + 0.7 * u - qx, b + 0.5 + 0.7 * v - qz)
+      inside = Math.max(inside, 0.19 + 0.3 * lots(a + 31, b + 17)[0] - away)
+    }
+  const zone = swell(x / 61 + 8, z / 61 + 8)[0] + 0.4 * swell(x / 17, z / 17)[0]
+  return inside + 0.2 * swell(x / 0.83, z / 0.83)[0] - 0.6 * (1 - smooth(-0.02, 0.16, zone))
+}
+
+/** Share of a place that water or bare silt takes from plants. `ground` stands
+ * at the place already, `height` is that of the land in metres. */
+export function frosted(
+  ground: Pick<ReturnType<typeof reading>, 'yearly' | 'moist'>,
+  height: (x: number, z: number) => number,
+  x: number,
+  z: number,
+) {
+  const cold = 1 - smooth(270, 277, ground.yearly())
+  if (cold <= 0.01) return 0
+  const grade = 1 - 1 / Math.hypot(1, (height(x + 8, z) - height(x - 8, z)) / 16, (height(x, z + 8) - height(x, z - 8)) / 16)
+  const water = shore(x, z, ground.moist(), grade) - 12 * smooth(268, 271.5, ground.yearly())
+  const bare = smooth(-0.03, 0.05, boils(x, z)) * cold * (1 - smooth(0.02, 0.1, grade)) * (1 - smooth(-2.5, -1, water))
+  return Math.max(smooth(-0.3, 0.1, water), bare)
+}

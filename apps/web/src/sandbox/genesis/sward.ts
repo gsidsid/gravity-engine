@@ -346,10 +346,15 @@ export type Surface = (x: number, z: number) => number
 /** How grass fares at a point: its growth, its thirst and its food. */
 function mood(t: Turf, s: Spot, x: number, z: number) {
   const wet = damp(t, x, z)
+  // Where a summer day stays cold, blades have weeks to grow and wither early.
+  const season = rise(s.kelvin, 268, 286)
   return {
-    vigour: clamp(0.1 + 0.8 * rise(s.moist, 0.1, 0.7) + 1.15 * wet) * (1 - 0.6 * s.worn),
+    vigour:
+      clamp(0.1 + 0.8 * rise(s.moist, 0.1, 0.7) + 1.15 * wet) *
+      (1 - 0.6 * s.worn) *
+      mix(0.22, 1, season),
     thirst: clamp(
-      1.05 - 1.5 * s.moist - 0.7 * wet + 0.5 * fractal(child(t.key, 6), x / 1.7, 0, z / 1.7, 3),
+      1.05 - 1.5 * s.moist - 0.7 * wet + 0.75 * (1 - season) + 0.5 * fractal(child(t.key, 6), x / 1.7, 0, z / 1.7, 3),
     ),
     // Tussocks, hollows and humps: growth differs over metres as well.
     tall: clamp(1 + 1.3 * fractal(child(t.key, 11), x / 2.9, 0, z / 2.9, 3), 0.45, 1.6),

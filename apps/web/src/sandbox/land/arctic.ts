@@ -55,6 +55,29 @@ float wedged(float d,float wide,float dry){
   return -.42*wide*exp(-d*d/(wide*wide))+mix(.24*exp(-pow((d-2.1)/1.2,2.))-.1*smoothstep(2.5,5.,d),.1*smoothstep(0.,6.,d),dry);
 }
 
+// Frozen ground lets no water through, so it stands in fields with a rim and
+// in lakes that have thawed out many of them. Metres inside the shore, less than 0
+// on land. frost.ts has the same for plants.
+float lowland(vec2 p,float moist,float grade){
+  return moist+.5*swell(p/170.+3.3).x+.3*swell(p/43.+9.1).x-.4*smoothstep(.002,.012,grade);
+}
+float lake(vec2 p,float low){return 45.*(low-.83)+2.4*swell(p/7.3+1.7).x;}
+float pool(vec2 p,Wedge w,float off,float low){
+  return off-mix(10.,1.7,smoothstep(.0,.3,low-.68+.4*(w.id-.5)))-1.8*swell(p/3.1+5.7).x;
+}
+// Soil that froze from all sides was pressed up as bare round patches of silt.
+// Inside of a patch, in shares of 2.9 metres.
+float boils(vec2 p){
+  vec2 q=p/2.9,i=floor(q),f=q-i;ivec2 c=ivec2(i);
+  float inside=-9.;
+  for(int k=0;k<9;k++){
+    ivec2 o=ivec2(k%3-1,k/3-1);
+    vec2 r=vec2(o)+.5+.7*lots(c+o)-f;
+    inside=max(inside,.19+.3*lots(c+o+ivec2(31,17)).x-length(r));
+  }
+  return inside+.2*swell(p/.83).x-.6*(1.-smoothstep(-.02,.16,swell(p/61.+8.).x+.4*swell(p/17.).x));
+}
+
 // Straight breaks in a slab of ice, a few to each cell of the lattice, that cross
 // as they please: signed distance to the nearest, its own number, how far to its end.
 vec3 breaks(vec2 q){

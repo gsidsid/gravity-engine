@@ -214,6 +214,9 @@ void main(){
   form.cracked*=1.-.85*packed;
   if(form.cracked>0.)form.dry=smoothstep(-.12,.16,swell(p.xz/90.+1.).x+.6*(.5-biome.x)+.3*side.w);
   if(form.cracked>.01)form.crack=wedges(p.xz);
+  float marshy=form.cracked>.01||yearly()<272.?lowland(p.xz,biome.x,1.-side.y/length(side.xyz)):0.;
+  form.dry*=1.-smoothstep(-.1,.2,marshy-.68);
+  form.cracked*=1.-smoothstep(-.8,.8,lake(p.xz,marshy));
   float shaded=1.;
   if(form.snow+form.cracked>.01){
     form.full=1.-smoothstep(38.,75.,range);
@@ -435,8 +438,26 @@ void main(){
     ground*=1.-.45*trough-.2*middle;
     grad.xz-=heave*1.6;
   }
-  float cold=1.-smoothstep(270.,277.,yearly());
-  if(cold*living>.01)ground=mix(ground,1.7*sqrt(tundra(p.xz,biome.x+.5*trough,form.dry,footing))*.62,cold*sat(living*1.3)*.9);
+  float cold=1.-smoothstep(270.,277.,yearly()),pond=0.,shoal=0.,claimed=0.;
+  if(cold*living>.01){
+    float shore=-9.,most=1.-smoothstep(268.,271.5,yearly());
+    if(marshy>.5&&most>0.){
+      shore=lake(p.xz,marshy);
+      if(form.cracked>.01)shore=max(shore,pool(p.xz,form.crack,abs(form.crack.off+dot(p.xz-form.at,form.crack.inward)),marshy)-9.*(1.-sat(form.cracked*1.5)));
+      shore-=12.*(1.-most);
+    }
+    float soft=.05+.5*footing;
+    pond=smoothstep(-soft,soft,shore);shoal=smoothstep(.0,2.6,shore);
+    vec3 low_=tundra(p.xz,biome.x+.5*trough+.4*smoothstep(-2.5,-.1,shore),form.dry,footing);
+    // Peat moss along the water, green and wine red.
+    low_=mix(low_,mix(vec3(.105,.115,.03),vec3(.15,.045,.03),smoothstep(-.1,.2,fleck.x+.5*(fine.z-.5))),.7*smoothstep(-1.6,-.2,shore));
+    float bare=smoothstep(-.03,.05,boils(p.xz))*(1.-smoothstep(.5,2.,footing))*(1.-pond)*(1.-trough)*cold*(1.-smoothstep(.02,.1,1.-n.y))*(1.-smoothstep(-2.5,-1.,shore));
+    low_=mix(low_,vec3(.215,.19,.15)*(.8+.45*fine.z)*(1.-.25*biome.x),bare);
+    ground=mix(ground,1.054*sqrt(low_),cold*max(bare,sat(living*1.3)*.9));
+    ground=mix(ground,1.054*sqrt(mix(vec3(.05,.038,.02),vec3(.012,.015,.013),shoal)),pond);
+    claimed=max(pond,bare);living*=1.-max(pond,bare);
+    trough*=1.-pond;grad*=1.-pond;
+  }
 #ifdef SHORE
   float rise=p.y-SHORE;
   float sandy=smoothstep(.3,.62,dry.y+.5*(mid.w-.5)+.35*(fine.z-.5)+.25*fleck.x)*(1.-smoothstep(9.,14.,rise));
@@ -547,7 +568,7 @@ void main(){
     // between stones, and near its rim the high ones still stand out.
     float relief=mix(.5+.6*(fine.z-.5)*near+.7*(mid.z-.5),tone,bare);
     float over=edge+(.5-relief)*mix(.22,.5,bare);
-    snow=sheds*smoothstep(-soft,soft,over);
+    snow=sheds*smoothstep(-soft,soft,over)*(1.-pond*smoothstep(271.,274.,biome.z));
     lip=snow*(1.-smoothstep(0.,.3,over));
     // Rock beside it is wet and dark, unless it is too cold to melt.
     ground*=1.-.4*smoothstep(262.,273.,biome.z)*sheds*(1.-snow)*smoothstep(-.16,0.,over);

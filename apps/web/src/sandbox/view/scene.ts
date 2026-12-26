@@ -28,7 +28,7 @@ import {createEffects} from '../particles'
 import {createWreckage} from '../particles/wreckage'
 import {airColumn} from '../particles/airflow'
 import {lay,paved} from '../particles/ground'
-import {landingRange,soundingAt,type Sounding} from '../simulation/relief'
+import {landingRange,snowAt,soundingAt,type Sounding} from '../simulation/relief'
 import {lensLight} from './lensLight'
 import {Pipeline} from '../light/pipeline'
 import {adaptation,thicknessFor,thicknessOf} from '../light/haze'
@@ -568,11 +568,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     frame.running=running||hangar
     frame.cabin=seated?6:0
     const trial=import.meta.env.DEV?(window as {__weather?:Partial<typeof frame.weather>&{drift?:number}}).__weather:undefined
-    // The frozen port keeps its snow. Everything else follows the air.
-    const frozen=world?.theme==='ice'
+    // Where snow stays for good, a port has it too. Everything else follows the air.
+    const frozen=world?.theme==='ice',plain=planetScene?.sounding?.base
+    const kept=!frozen||!frame.site?0:world.globe?.22*Math.min(1,Math.max(0,2*(plain?snowAt(plain,0,0):0)-.5)):.22
     const coats=sample.skin?.frost
-    climate(frame.weather,time,frozen?.22:0,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
-    frame.weather.yard=frozen?1:0
+    climate(frame.weather,time,kept,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
+    frame.weather.yard=frozen&&frame.site?1:0
     if(world)frame.weather.blow=prevailing({theme:world.theme,wind:world.globe?planetScene?.sounding?.base.wind:undefined})
     if(trial){
       Object.assign(frame.weather,trial)
