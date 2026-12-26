@@ -1,4 +1,4 @@
-use super::{Chart, FINE_M, Kind, Planet, Zone, fade, noise, rotate};
+use super::{Chart, FINE_M, Kind, Planet, Zone, dust, fade, noise, rotate};
 use crate::{Air, Atmosphere, medium::Substance};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
@@ -268,11 +268,15 @@ impl Planet {
             } else {
                 [0.; 3]
             };
+            let fair = [wind[0], wind[2]];
             for (i, w) in wind.iter_mut().enumerate() {
                 let hold = if i == 1 { lift } else { slow };
                 steady[i] = (*w + m.wind[i]) * hold + m.burst[i];
                 *w = (*w + m.wind[i] + turbulence_m_s * shake[i]) * hold + m.burst[i];
             }
+            // The wind at ten metres sets sand in motion, wherever it is asked.
+            let ten = (10. / ROUGH_M).ln_1p() / (LAYER_M / ROUGH_M).ln_1p();
+            let blows = ten * (fair[0] + m.wind[0]).hypot(fair[1] + m.wind[2]);
             // Warm air holds more water.
             let supply = (0.065 * rain.steepness() * (calm_k - 288. * rain.scale()))
                 .exp()
@@ -282,7 +286,15 @@ impl Planet {
             // Cold cloud drops far less water than warm cloud.
             snow_mm_h = (0.2 * showers + m.snow_mm_h) * freezing;
             // Thin air cannot lift dust.
-            dust_kg_m3 = m.dust_kg_m3 * fade(a.density_kg_m3 / medium.dust_air_kg_m3);
+            // Rain washes the air clean and binds the ground.
+            let mut hangs = 0.;
+            if d.globe.is_some() && above < 8. * dust::depth_m(c.mixing_height_m) {
+                let [sand, clay] = self.loose_at(here)?;
+                hangs = dust::fair_kg_m3(sand, clay, 0., blows)
+                    * dust::left(above, c.mixing_height_m)
+                    * (1. - fade((rain_mm_h + snow_mm_h) / 2.));
+            }
+            dust_kg_m3 = (m.dust_kg_m3 + hangs) * fade(a.density_kg_m3 / medium.dust_air_kg_m3);
             precipitation = 1. - (-rain_mm_h / 12. - snow_mm_h / 2.).exp();
             chill = 8. * precipitation;
             humidity = 1. - (1. - humidity) * (1. - 0.9 * precipitation);
