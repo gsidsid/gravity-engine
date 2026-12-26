@@ -440,6 +440,7 @@ function* sheets(scene: Scene, site?: Site) {
   const albedo = new Uint8Array(c.getImageData(0, 0, n, n * 2).data.buffer)
   const map = RawTexture.CreateRGBATexture(albedo, n, n * 2, scene, true, false)
   map.name = 'Terminal • architectural sheet'
+  yield
   cellMean.fill(0)
   for (let z = 0; z < n * 2; z += 4)
     for (let x = 0; x < n; x += 4) {

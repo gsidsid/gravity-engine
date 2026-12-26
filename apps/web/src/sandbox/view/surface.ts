@@ -10,6 +10,7 @@ import {airTraffic} from './airTraffic'
 import {createCopper} from '../copper'
 import {createArctic} from '../port/arctic'
 import {createPort} from '../port'
+import {webOf} from '../light/web'
 import {createOcean} from '../ocean'
 import {seas,type Sea} from '../ocean/liquids'
 import type {Tick,Triple} from '../simulation/schema'
@@ -112,17 +113,20 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(!d.site)throw Error('Settlement survey missing')
    wings=new TransformNode('Settlement',scene)
    wings.parent=ground.root;wings.setEnabled(false)
+   const web=webOf(scene)
+   web?.hide(wings)
    const belt=yield* buildDistricts(scene,world,d.site.districts,ground.data,wings)
    const hub=yield* world.theme==='ice'?createArctic(scene,wings):world.theme==='badlands'?createCopper(scene,wings):createPort(scene,world.theme,wings)
    hub.root.position.y=d.site.base
    if(d.flights?.length)flights=yield* airTraffic(scene,hub.root,world.theme,d.flights,d.site.base)
+   if(web)yield* web.prepare()
    districts=belt;port=hub
  }
  /** Plants and the port take longer than the ground they stand on. */
  function furnish(){
    if(!data||!land||seated<seat.heights.length)return
    conceal=reveal(scene,()=>standing,()=>close,build(data,land),()=>{
-     land!.unveil();wings?.setEnabled(true);whole=true
+     land!.unveil();wings?.setEnabled(true);webOf(scene)?.show();whole=true
    },e=>onFailure(String(e)))
  }
  const workers=crew(world,receive,onFailure)
