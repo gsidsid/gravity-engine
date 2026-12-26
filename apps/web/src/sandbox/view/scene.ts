@@ -122,7 +122,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const lumen=modern&&engine.version>1?new Pipeline(scene,bay):undefined
  lumen?.setQuality(params.get('quality')??'balanced')
  if(lumen)lumen.view=Number(params.get('buffer')??0)
- // Glow around lamps costs too much time per frame to be on for everyone yet.
+ // `glow=off` in the address leaves out the light of lamps in the air.
  if(lumen)lumen.haze.on=params.get('glow')!=='off'
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
  const vessel=createVessel(scene),port=createStation(scene),floor=grid(scene)
