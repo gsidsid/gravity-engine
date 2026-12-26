@@ -49,10 +49,17 @@ pub struct Wreck {
     pub body: Body,
     pub orientation: Rotation,
     pub spin: Vec3,
+    /// The center of mass in the frame of the design.
+    pub center_m: Point,
+    /// It has no part farther than this from its center of mass.
+    pub radius_m: f64,
+    /// A number to show to others. Its own number would tell them how many wrecks
+    /// this world has had.
+    pub handle: u64,
     /// False while it waits for its contact shape. It coasts until then.
     pub solid: bool,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Why {
     /// Too small, too fast or too broken to stay solid.
@@ -64,7 +71,7 @@ pub enum Why {
 }
 /// Everything that left one ship or wreck at one instant, as a single body. Each
 /// part keeps the place it had in the design, seen from `center_m`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Debris {
     /// The ship or wreck it came from.
     pub from: u64,
@@ -154,7 +161,7 @@ impl Wreckage {
         self.shed.dry_kg += dry_kg;
         self.shed.fuel_mg += debris.fuel_mg;
         self.shed.cargo_mg += debris.cargo_mg;
-        debris.seed = mix(mix(debris.from) ^ debris.at_us as u64);
+        debris.seed = imprint(&debris.body, debris.spin, debris.at_us);
         self.debris.push(debris);
     }
     /// Take out the wrecks of this company, for a region that it enters. A wreck and its
@@ -241,6 +248,8 @@ impl Wreckage {
                     .iter()
                     .all(|m| w.parts.binary_search(&m.part).is_ok())
                 && w.body.mass_kg.is_finite()
+                && w.center_m.coords.norm().is_finite()
+                && w.radius_m.is_finite()
                 && w.body.r_m.norm().is_finite()
                 && w.body.v_m_s.norm().is_finite()
                 && w.spin.norm().is_finite()
@@ -266,6 +275,11 @@ fn mix(x: u64) -> u64 {
     let x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     let x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^ (x >> 31)
+}
+/// A number made only from what every viewer sees, so it gives nothing else away.
+fn imprint(body: &Body, spin: Vec3, at_us: i64) -> u64 {
+    let state = body.r_m.iter().chain(&body.v_m_s).chain(&spin);
+    state.fold(mix(at_us as u64), |h, x| mix(h ^ x.to_bits()))
 }
 
 impl Wreck {
@@ -498,6 +512,12 @@ impl<W: Wear> Space<W> {
         }
         Ok(())
     }
+    /// Where the center of mass of a ship is in the frame of its design, with its load.
+    /// A restored world knows it after its first tick.
+    pub fn center_of_mass(&self, id: u64) -> Option<Point> {
+        self.compiled.get(&self.rigs.get(&id)?.hardware)?;
+        self.whole(id).ok().map(|w| w.center_m)
+    }
     fn whole(&self, id: u64) -> Result<Whole, String> {
         let rig = &self.rigs[&id];
         let state = self.fleet.ships[&id].vehicle.state()?;
@@ -596,6 +616,9 @@ impl<W: Wear> Space<W> {
                     body,
                     orientation: whole.turn,
                     spin: whole.spin,
+                    center_m: hull.dry.local_com,
+                    radius_m: hull.bound_m,
+                    handle: imprint(&body, whole.spin, at_us),
                     solid: false,
                 },
             );
@@ -631,7 +654,7 @@ impl<W: Wear> Space<W> {
         let wreckage = &mut self.wear.damage_mut().ok_or("no wreckage")?.wreckage;
         let w = wreckage.wrecks.remove(&id).ok_or("unknown wreck")?;
         wreckage.waiting.retain(|&k| k != id);
-        let hull = self.hulls.remove(&id).ok_or("unprepared wreck")?;
+        self.hulls.remove(&id);
         if w.solid {
             self.island.remove(id)?;
         }
@@ -642,7 +665,7 @@ impl<W: Wear> Space<W> {
             at_us,
             parts: w.parts,
             body: w.body,
-            center_m: hull.dry.local_com,
+            center_m: w.center_m,
             orientation: w.orientation,
             spin: w.spin,
             fuel_mg: 0,

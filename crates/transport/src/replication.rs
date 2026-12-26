@@ -85,7 +85,7 @@ impl Publisher {
     }
 }
 pub(crate) fn admit(current: &Sections) -> Result<()> {
-    ensure!(current.len() <= 2048, "section count");
+    ensure!(current.len() <= SECTION_LIMIT, "section count");
     let valid = |(key, value): (&String, &wire::Payload)| valid_id(key) && valid_id(&value.feature);
     ensure!(current.iter().all(valid), "invalid projected key");
     Ok(())

@@ -6,7 +6,7 @@ pub mod breakup;
 pub mod damage;
 mod hull;
 mod manifest;
-mod outside;
+pub mod outside;
 pub use manifest::Way;
 pub use outside::{Outline, Region};
 pub mod rig;
@@ -201,6 +201,13 @@ impl<W: Wear> Space<W> {
             }
         }
         Ok(inside)
+    }
+    /// No part of this ship is farther from its center of mass. A restored world knows
+    /// it after its first tick.
+    pub fn radius_m(&self, id: u64) -> Option<f64> {
+        let design = self.compiled.get(&self.rigs.get(&id)?.hardware)?;
+        // A broken ship is only as large as the hull that is left.
+        Some(self.hulls.get(&id).unwrap_or(&design.hull).bound_m)
     }
     fn compile(&mut self) -> Result<(), String> {
         if !self.compiled.is_empty() {
