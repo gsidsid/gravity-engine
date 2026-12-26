@@ -23,6 +23,10 @@ test('the longest unused pieces go first, until a fifth is free', () => {
   assert.deepEqual(surplus(entries, 100), ['1', '2'])
 })
 test('weighs the arrays of a piece', () => {
-  const size = weigh({ kind: 'tile', data: { position: new Float32Array(1000), low: 1 }, waves: [[1, 2]] })
+  const size = weigh({
+    kind: 'tile',
+    data: { position: new Float32Array(1000), low: 1 },
+    waves: [[1, 2]],
+  })
   assert.ok(size >= 4000 && size < 4200)
 })

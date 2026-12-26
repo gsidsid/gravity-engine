@@ -379,9 +379,10 @@ export function createLand(
     setDetail,
     plant,
     unveil,
-    /** Choose tiles for a camera in site metres. `pixel` is the angle of one. */
-    follow(eye: Vector3, pixel = 0.001) {
-      tiles?.update(eye)
+    /** Choose tiles for a camera in site metres, and for where it will be soon.
+     * `pixel` is the angle of one. */
+    follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
+      tiles?.update(eye, velocity)
       boulders?.update(eye, pixel)
     },
     receive(key: TileKey, tile: TileData) {

@@ -5,7 +5,11 @@ import type { WorldKey } from './worlds.ts'
  * the same as a new one. */
 
 /** The one name of a piece: its world, what it is, and which one. */
-export function pieceName({ theme, seed, port, place }: WorldKey, kind: string, ...which: (number | undefined)[]) {
+export function pieceName(
+  { theme, seed, port, place }: WorldKey,
+  kind: string,
+  ...which: (number | undefined)[]
+) {
   const world = [theme, seed, port ? 'port' : 'wild', ...(place ?? [])].join(',')
   return [world, kind, ...which.map((v) => v ?? 0)].join('/')
 }
@@ -28,8 +32,12 @@ export function surplus(entries: Entry[], space: number) {
 /** Bytes of all arrays in a piece. */
 export function weigh(piece: unknown): number {
   if (ArrayBuffer.isView(piece)) return piece.byteLength
-  if (Array.isArray(piece)) return piece.length && typeof piece[0] !== 'object' ? 8 * piece.length : piece.reduce((n, v) => n + weigh(v), 16)
-  if (piece && typeof piece === 'object') return Object.values(piece).reduce((n: number, v) => n + weigh(v), 16)
+  if (Array.isArray(piece))
+    return piece.length && typeof piece[0] !== 'object'
+      ? 8 * piece.length
+      : piece.reduce((n, v) => n + weigh(v), 16)
+  if (piece && typeof piece === 'object')
+    return Object.values(piece).reduce((n: number, v) => n + weigh(v), 16)
   return 8
 }
 
@@ -93,7 +101,10 @@ export function pieces(shelf: string, version: string) {
     added = 0
     const quota = (await navigator.storage?.estimate?.().catch(() => undefined))?.quota ?? Infinity
     const count = s.db.transaction(['entries', 'pieces'], 'readwrite', { durability: 'relaxed' })
-    for (const name of surplus(await settled(count.objectStore('entries').getAll()), Math.min(room, quota / 4))) {
+    for (const name of surplus(
+      await settled(count.objectStore('entries').getAll()),
+      Math.min(room, quota / 4),
+    )) {
       count.objectStore('entries').delete(name)
       count.objectStore('pieces').delete(name)
     }
@@ -114,7 +125,10 @@ export function pieces(shelf: string, version: string) {
       const s = await store
       try {
         if (!s || s.closed()) return
-        s.db.transaction('pieces', 'readwrite', { durability: 'relaxed' }).objectStore('pieces').put(piece, name)
+        s.db
+          .transaction('pieces', 'readwrite', { durability: 'relaxed' })
+          .objectStore('pieces')
+          .put(piece, name)
         note(name, weigh(piece))
       } catch {}
     },

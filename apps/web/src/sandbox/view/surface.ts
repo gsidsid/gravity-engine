@@ -82,7 +82,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  const made=new Map<string,TileData>(),keep=360
  const nameOf=({level,x,z}:TileKey)=>`${level}:${x}:${z}`
  let current=0,rocks:Rocks|undefined,closeup:Region|undefined
- const observer=new Vector3()
+ const observer=new Vector3(),course=new Vector3()
  let fallout:ReturnType<typeof createFallout>|undefined
  let data:Region|undefined,land:ReturnType<typeof createLand>|undefined,
      port:Built<typeof createPort>|undefined,ocean:ReturnType<typeof createOcean>|undefined
@@ -299,13 +299,15 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       }
       land.root.position.set(-east,-craft.altitude_m-foot-lift,-south)
       observer.set(eye.x+east,eye.y+craft.altitude_m+foot+lift,eye.z+south)
+      const [x,y,z]=a.relative_air_m_s?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0]
+      course.set(x,y,z)
       for(const ground of [land,coming?.land]){
         if(!ground)continue
         ground.root.position.copyFrom(land.root.position)
-        ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight())
+        ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course)
         ground.update(time,weather,sun)
       }
-      if(clearance<roaming.height)advance(east,south,a.relative_air_m_s?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0])
+      if(clearance<roaming.height)advance(east,south,[x,y,z])
       if(!standing)close=world.port&&clearance<60
       standing=!!land.tiles?.shown
       if(port&&data?.site){
