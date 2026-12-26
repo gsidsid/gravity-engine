@@ -321,7 +321,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'shallowsBox',
         'shoreOrigin',
         'hullAxis',
-        ...(rays ? ['surf', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'ice', 'seaLevel'] : []),
+        ...(rays ? ['surf', 'roller', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'ice', 'seaLevel'] : []),
         ...airUniforms,
       ],
       samplers: [
@@ -432,8 +432,12 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       }
       const period = Math.sqrt((2 * Math.PI) / sea.gravity) * (energy ? flux / energy : 5)
       surf.set(period, Math.max(0.05, 2 * Math.sqrt(energy)), sea.gravity, sea.foams)
+      // Somewhere on a sea the wind always blows. What it raises grows as the
+      // pull of the planet falls, and does not get through ice.
+      const roller = 0.85 * Math.min(2.5, 9.81 / sea.gravity) * (1 - frozen.x)
+      water.setFloat('roller', roller)
       // Where there is land, the wash keeps its edge wet.
-      light!.frame.weather.tide = [root.getAbsolutePosition().y, ashore ? 0.12 + 1.1 * surf.y : 0]
+      light!.frame.weather.tide = [root.getAbsolutePosition().y, ashore ? 0.12 + 1.1 * Math.max(surf.y, 0.75 * roller) : 0]
       // The air at the ship tells how cold it is at the water, as long as the
       // ship flies low enough for one lapse rate.
       if (state.ice) frozen.set(...state.ice)
