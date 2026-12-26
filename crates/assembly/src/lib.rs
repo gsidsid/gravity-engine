@@ -11,6 +11,7 @@ pub type Pose = Isometry3<f64>;
 pub mod fairing;
 mod hardware;
 pub use hardware::{Form, Load, Reaction};
+pub mod wear;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Socket {
