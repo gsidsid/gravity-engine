@@ -490,7 +490,14 @@ impl Planet {
         let share = ground + g.height.v / d.relief_m;
         let over = (share - 0.7).max(0.) / 0.3;
         let share = share.min(0.7) + 0.3 * over / (1. + over);
-        let height = d.relief_m * share.max(0.);
+        // Pits in a dry basin bend towards the lowest level in the same way.
+        const PIT: f64 = 0.008;
+        let share = if shape.drained && share < PIT {
+            PIT * PIT / (2. * PIT - share)
+        } else {
+            share.max(0.)
+        };
+        let height = d.relief_m * share;
         // Loose stone and soil cannot rest above their angle of repose. Spurs
         // are swept bare a little earlier, hollows fill first.
         let slope = if height > 0. { g.height.slope() } else { 0. };

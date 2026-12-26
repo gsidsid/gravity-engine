@@ -1,12 +1,15 @@
+import {kestrelScan,type HullScan} from '../avionics/hullScan'
+import {chartPalette,type TerrainPalette} from '../avionics/terrainPalette'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import {maxRange} from '../maneuver/lens'
+import {maxRange,projector} from '../maneuver/lens'
+import {strokeRoute} from '../maneuver/trace'
 import {survey} from '../maneuver/scope'
 import {contours} from './contours'
-import {lowFlight} from '../simulation/lowFlight'
+import {defaultPlate,fitTrack,flightFootprint,plateScale} from '../avionics/footprint'
 import {landingRange,type Sounding} from '../simulation/relief'
 import {scanner} from './scan'
-import {compile} from '../maneuver/path'
-import {curve} from '../maneuver/spline'
+import {compile,destination} from '../maneuver/path'
+import {curve,trajectory} from '../maneuver/spline'
 import {onChart,type Chart,type Plot} from '../maneuver/chart'
 import { type Tick, type Triple, type Forecast, type Knot, rangeLabel } from '../simulation/schema'
 import { add, body, clamp, mag, scale, sub, surfaceVelocity, zero } from '../simulation/frames'
@@ -19,9 +22,11 @@ const ice='#88f6ff',warm='#ffcd7b',violet='#ffa1ce'
 
 // World-space range rings with vertical tethers. No geographic or orbital
 // projection is reused here. The two local trials live in one moving frame.
-export function localPlot(canvas:HTMLCanvasElement){
- const scan=scanner(),relief=contours(),full=survey(scan)
+export function localPlot(canvas:HTMLCanvasElement,profile=defaultPlate,palette:TerrainPalette=chartPalette,
+  hull:HullScan=kestrelScan){
+ const scan=scanner(hull,palette),relief=contours(palette),full=survey(scan,palette)
  let onGlass=false,geometryTool:Chart|undefined
+ let painted:unknown[]=[]
  let drawingPath=false
  let az=.32,el=.49,zoom=1
  let drag:{x:number,y:number,id:number,select:boolean}|undefined
@@ -72,14 +77,25 @@ export function localPlot(canvas:HTMLCanvasElement){
  canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move)
  canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up)
  canvas.addEventListener('wheel',wheel,{passive:false})
- function recenter(){full.recenter();start=true;az=.32;el=.49;zoom=1}
- function draw(t:Tick,f:Forecast|undefined,editing:boolean,large:boolean,shipRoot:TransformNode,stationRoot:TransformNode,surface?:Sounding,plot?:Plot){
+ function recenter(){full.recenter();painted=[];start=true;az=.32;el=.49;zoom=1}
+ function draw(t:Tick,f:Forecast|undefined,editing:boolean,large:boolean,shipRoot:TransformNode,stationRoot:TransformNode,surface?:Sounding,plot?:Plot,expansion=0){
    if(editing!==expanded){expanded=editing;if(!expanded){drag=undefined;full.up()}}
    if(large!==onGlass){onGlass=large;start=true}
    const panel=large?1:0
-   const {c,w,h}=fitCanvas(canvas,large?1.2:2)
+   // Flight samples are immutable. Leave a stationary plate on the GPU
+   // until the simulation, pending trial, survey or optics actually change.
+   const compact=large&&!editing
+   const input=compact?[t,f,plot?.path,plot?.active,plot?.current,surface,surface?.detail,surface?.regional,
+     canvas.clientWidth,canvas.clientHeight,devicePixelRatio,legible(13),expansion]:[]
+   if(compact&&input.every((v,i)=>v===painted[i]))return false
+   painted=input
+   const source=fitCanvas(canvas,large?profile.maxPixelRatio:2)
+   const {c}=source
+   if(!source.w||!source.h)return false
+   const unit=compact?plateScale(source.h,expansion,profile):1
+   const w=source.w/unit,h=source.h/unit
+   c.scale(unit,unit)
    c.globalAlpha=1;c.shadowBlur=0
-   if(!w||!h)return
    if(drawingPath!==!!plot){drawingPath=!!plot;start=true}
    const frame=relativeFrame(t,plot?.path.anchor),kind=frame.kind
    const course=plot&&(plot.active??compile(t,plot.path))
@@ -90,7 +106,7 @@ export function localPlot(canvas:HTMLCanvasElement){
    now=t.craft.state.time_s
    const current={time:now,p:ship,v:frame.velocity(t)}
    coast=[current,...(track?.coast.filter(row=>row.time>now+.0001)??[])]
-   const target=track?.target??(kind==='station'?zero:undefined)
+   const target=kind==='station'?zero:kind==='surface'?destination(t):track?.target
    const extended=large&&!!track
    const ref=coast.at(-1)?.p??ship
    const chart=kind==='surface'?(surface??(t.setup.mission==='landing'?landingRange():undefined)):undefined
@@ -108,48 +124,46 @@ export function localPlot(canvas:HTMLCanvasElement){
      canvas.dataset.motion=stage.chart.scope?.status().pan?'pan':'orbit'
      const clearance=ship[1]-(t.air?.ground_m??0)
      canvas.dataset.relief=chart&&Math.abs(clearance)<=maxRange?(stage.chart.span>22000&&chart.regional?'regional':'survey'):'none'
-     return
+     return true
    }
    const velocity=basis.project(surfaceVelocity(t.craft.state))
    const floor=t.air?.ground_m??0
-   const geometry=chart?lowFlight(ship,floor,velocity,coast,chart.port):undefined
+   const geometry=chart?flightFootprint(ship,floor,velocity,chart.port,profile):undefined
    const low=geometry&&geometry.strength>0?geometry:undefined
-   const bounds=[ship,...(target?[target]:[]),...(course?course.nodes.map(k=>k.p):coast.map(k=>k.p))]
-   if(low&&(start||!editing)){
-     origin=low.center;span=low.span
-     if(course&&large){
-       const last=course.nodes.at(-1)!.p
-       origin=scale(add(ship,last),.5)
-       span=Math.max(low.span*.62,...bounds.map(b=>mag(sub(origin,b))*1.05))
-     }
+   // Fit every arc and flare in the programmed course, including the
+   // intermediate knots of a circuit whose endpoints coincide.
+   const path=course?trajectory(course.nodes).map(k=>k.p):undefined
+   if(low){
+     const view=path&&large?fitTrack([ship,...path],low.span*.62,1.05):low
+     origin=view.center;span=view.span
      az=-.385;el=low.elevation;zoom=1
-     if(track||course)start=false
-   }else if(!low&&(start||!large)){
+     start=true
+   }else if(start||!large||path||kind==='station'){
      const minimum=kind==='station'?100:kind==='surface'?30:1000
-     const lo=ship.map((_,i)=>Math.min(...bounds.map(b=>b[i]))) as Triple
-     const hi=ship.map((_,i)=>Math.max(...bounds.map(b=>b[i]))) as Triple
-     if(!large&&target){
+     if(!large&&target&&!path){
        origin=scale(add(target,ship),.5);span=Math.max(minimum,mag(sub(ship,target))*.67)
      }else{
-       origin=scale(add(lo,hi),.5);span=Math.max(minimum,...bounds.map(v=>mag(sub(v,origin))))*1.18
+       const points=path??coast.map(k=>k.p)
+       const view=fitTrack([ship,...(target&&!path?[target]:[]),...points],minimum*1.18,1.18)
+       origin=view.center;span=view.span
      }
+     az=.32;el=.49
      if(track||course)start=false
    }
+   canvas.dataset.range=span.toFixed(2)
    const rect=canvas.getBoundingClientRect()
    center={x:rect.left,y:rect.top}
    const D=Math.min(w,h)
    const factor=low?Math.min(w*.39,h*(large?.345:.363)/Math.max(.57,Math.abs(Math.sin(el))))*zoom/span:
      large?Math.min(w*.415,h*(course?.386:.585))*zoom/span:Math.min(w*.43,h*.67)/span
    geometryTool=undefined
-   const ca=Math.cos(az),sa=Math.sin(az),ce=Math.cos(el),se=Math.sin(el)
+   const ca=Math.cos(az),sa=Math.sin(az),se=Math.sin(el)
    const x0=w*.5,y0=h*(low?.545-.043*Math.abs(se):.525-.046*panel)
    if(large){
      c.fillStyle='#081015';c.fillRect(0,0,w,h)
    }
-   const project=(p:Triple):Point=>{
-     const [x,y,z]=sub(p,origin),across=sa*x+ca*z
-     return {x:x0+factor*(ca*x-sa*z),y:y0+factor*(se*across-ce*y),z:0}
-   }
+   const metric={az,el,factor}
+   const project=projector(metric,origin,{x:x0,y:y0,w:0,h:0})
    function line(a:Point,b:Point,color:string,l=1){
      c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.strokeStyle=color;c.lineWidth=l;c.stroke()
    }
@@ -196,7 +210,7 @@ export function localPlot(canvas:HTMLCanvasElement){
      }
    }
    c.restore()
-   if(low&&chart)relief.draw(c,chart,project,ground,sheet,large,low.strength,now)
+   const terrain=low&&chart?relief.draw(c,chart,project,origin,metric,sheet,large,low.strength):undefined
    for(const r of large?[.25,.5,.75,1]:[.59,1]){
      c.beginPath();c.ellipse(foot.x,foot.y,R*r,R*r*rise,0,0,tau)
      c.strokeStyle=r===1?large?'#5ac3e699':'#67edffbe':'#65d0e253';c.lineWidth=r===1?1.1:.75;c.stroke()
@@ -236,19 +250,16 @@ export function localPlot(canvas:HTMLCanvasElement){
      c.setLineDash([1,7]);c.strokeStyle='#82cbec83';c.stroke();c.setLineDash([])
    }
    function route(path:Point[],color:string,planned=false){
-     if(path.length<2)return
-     c.beginPath();path.forEach((p,i)=>{if(i)c.lineTo(p.x,p.y);else c.moveTo(p.x,p.y)})
-     c.strokeStyle='#03131ab5';c.lineWidth=4;c.stroke()
-     c.strokeStyle=color;c.lineWidth=large?1.7:1.35;c.shadowColor=color;c.shadowBlur=4
-     if(planned)c.setLineDash(large?[6,5]:[2.4,2.1]);c.stroke();c.setLineDash([]);c.shadowBlur=0
+     strokeRoute(c,path,span,terrain,palette.pathHalo,4)
+     strokeRoute(c,path,span,terrain,color,large?1.7:1.35,planned?(large?[6,5]:[2.4,2.1]):[])
    }
    points=coast.map(k=>project(k.p))
    c.save()
    if(!large){c.beginPath();c.ellipse(x0,y0,w*.47,h*.49,0,0,tau);c.clip()}
-   route(points,course?'#9fc6d36e':ice)
+   route(points,course?palette.drift:palette.coast)
    if(course){
      const trace=curve(course.nodes).filter(k=>k.time>=now-.05)
-     route(trace.map(k=>project(k.p)),'#89fadd')
+     route(trace.map(k=>project(k.p)),palette.path)
    }
    if(extended&&!course){
      for(let i=5;i<coast.length;i+=6){tether(coast[i].p,'#aeefff44');cursor(points[i],2,ice,true)}
@@ -256,7 +267,8 @@ export function localPlot(canvas:HTMLCanvasElement){
    }
    if(track?.planned&&track.planned.length>1&&(!plot||plot.current)){
      const risky=!!f?.maneuver&&!f.maneuver.enough
-     route(track.planned.filter(k=>!plot||k.time>=now-.05).map(k=>project(k.p)),risky?'#ff8666':warm,true)
+     if(risky||!course||(f?.maneuver?.evaluation?.worstError??0)*factor>2.4)
+       route(track.planned.filter(k=>!plot||k.time>=now-.05).map(k=>project(k.p)),risky?palette.hazard:palette.trial,true)
      if(large&&!course)for(let i=9;i<track.planned.length;i+=6)tether(track.planned[i].p,'#ffd77a4d')
    }
    if(target&&track?.closest&&large){
@@ -323,7 +335,7 @@ export function localPlot(canvas:HTMLCanvasElement){
      }
      c.restore()
    }
-   const extent=clamp(12*factor,D*.056,D*.092)
+   const extent=clamp(scan.markerM*factor,D*.056,D*.092)
    if(large)scan.draw(c,shipRoot,ship,project,extent,now)
    if(low){
      const speed=mag(velocity)
@@ -359,12 +371,14 @@ export function localPlot(canvas:HTMLCanvasElement){
    c.beginPath();c.moveTo(1.14*v,0);c.lineTo(-v,.71*v);c.lineTo(-.57*v,0);c.lineTo(-v,-.71*v);c.closePath()
    c.fillStyle='#e5ffff';c.shadowColor='#73f3ff';c.shadowBlur=7;c.fill()
    c.restore()
-   if(course)onChart(c,project,course,now,base,large,editing?plot:undefined,center.x,center.y)
+   if(course)onChart(c,project,course,now,base,large,editing?plot:undefined,center.x,center.y,w,
+     {ground:chart?{ground:floor,chart,support:t.air?.support_m}:undefined,relief:terrain,palette})
    canvas.dataset.frame=kind
    canvas.dataset.relief=low?(low.cruise>.5?'pass':'descent'):'none'
    if(low)canvas.dataset.clearance=low.clearance.toFixed(2)
    else delete canvas.dataset.clearance
    canvas.dataset.samples=String(points.length)
+   return true
  }
  return {draw,zoom:full.zoom,chart:()=>geometryTool,recenter,dispose(){relief.dispose();full.dispose()
    canvas.removeEventListener('contextmenu',context)

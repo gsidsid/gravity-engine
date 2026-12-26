@@ -2,7 +2,7 @@
    alert independent of the physical LCD refresh and camera zoom. */
 .flight-readout,.flight-alerts {
   position:absolute;z-index:4;display:flex;align-items:center;
-  background:#06171fcc;box-shadow:0 4px 16px #0002;
+  background:var(--hud-glass,#06171fcc);box-shadow:0 4px 16px #0002;
   color:#bdd5d9;font:400 .715rem/1.35 var(--mono);white-space:nowrap;
   font-variant-numeric:tabular-nums;letter-spacing:.025em;
 }
@@ -18,12 +18,12 @@
 .flight-readout .fuel-main i span {display:block;height:100%;background:currentColor}
 .flight-readout [data-reserve=true],.flight-readout [data-reserve=true] b {color:var(--warm)}
 .flight-alerts {
-  top:calc(var(--cap) + 89px);left:50%;translate:-50% 0;color:#ffdb9b;
+  top:calc(var(--cap) + 89px);left:50%;translate:-50% 0;color:var(--warm);
   background:#271c11ed;border:1px solid #e2ad6377;max-width:96%;
   text-transform:uppercase;letter-spacing:.075em
 }
 .local .flight-alerts {top:calc(var(--cap) + 111px)}
-.flight-alerts[data-urgent=true] {color:#ffc1b1;background:#411910f5;border-color:#ff896e}
+.flight-alerts[data-urgent=true] {color:var(--hud-danger,#ffc1b1);background:#411910f5;border-color:#ff896e}
 .flight-alerts[data-muted=true] {color:#eebf8b;background:#231b17ce;border-color:#d59d713b}
 .flight-alerts>div,.flight-alerts button {display:flex;align-items:center;gap:9px}
 .flight-alerts>div {padding:4px 12px;flex-wrap:wrap}

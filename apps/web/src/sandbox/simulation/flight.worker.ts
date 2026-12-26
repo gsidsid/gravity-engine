@@ -1,11 +1,12 @@
 /// <reference lib="webworker" />
-import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,translationIsp,trimN,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
+import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
 import init,{sandbox,steer,descent,hardware,skin,outlook,planned_roads} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Skin,type Ground} from './schema.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
 import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
+import {engines,equipment,knownVehicle} from '../avionics/vehicle.ts'
 import {driveFor, liftExhaust, mainExhaust} from '../avionics/propellant.ts'
 import {burnTrial,type Step} from './burn.ts'
 import { slewTime } from '../orbital/slew.ts'
@@ -103,7 +104,7 @@ function groundOf(setup:Setup,craft:State):Ground|undefined{
  return below.ground
 }
 function make(setup:Setup):Tick {
- if(setup.vehicle!==undefined&&setup.vehicle!=='kestrel'&&setup.vehicle!=='lander')throw Error('Unknown vehicle')
+ if(setup.vehicle!==undefined&&!knownVehicle(setup.vehicle))throw Error('Unknown vehicle')
  if(!validWorld(setup)||setup.height!==undefined&&!(setup.height>=0&&setup.height<=20000)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
  setup.fuel<1||setup.fuel>PODS[setup.pod].fuel||!(setup.shield===undefined||setup.shield>=0&&setup.shield<=500))throw Error('Invalid vehicle')
  let craft=solve(setup)
@@ -129,7 +130,7 @@ function make(setup:Setup):Tick {
  const air=land||entry||world?atmosphere(setup,craft.state,body(pose).nose,0,0,undefined,undefined,kit):undefined
  return {...assemble(setup,craft,station,false,pose,air),...systems?{systems}:{}}
 }
-function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin):Tick{
+function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin,preview=false):Tick{
  const a=craft.state,b=station.state
  const range=mag(sub(a.position_m,b.position_m)),relativeSpeed=mag(sub(a.velocity_m_s,b.velocity_m_s))
  const objectives:Partial<Record<Setup['mission'],boolean>>={
@@ -139,7 +140,7 @@ function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:
  }
  const met=objectives[setup.mission]??!!air?.landed
  const hardware=parts??condition(setup,undefined,a,a,body(pose).nose,air,air)
- return {setup,craft,station,pose,air,hardware,skin:outside(setup,a,pose,hardware,prior),ground:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
+ return {setup,craft,station,pose,air,hardware,skin:preview?undefined:outside(setup,a,pose,hardware,prior),ground:preview?undefined:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
 }
 const boundary=120000
 const radial=(s:State)=>dot(s.velocity_m_s,unit(s.position_m))
@@ -183,8 +184,11 @@ function predict(t:Tick,spec:NodeSpec,revision:number):Reply {
  const at=spec.at??now+spec.delay
  const delay=Math.max(0,at-now)
  if(!Number.isFinite(at)||!Number.isFinite(delay)||!Number.isFinite(spec.delay)||spec.delay<0||delay>43200||!(throttle>=.01&&throttle<=1)||!(mag(dv)<=12000))throw Error('Outside maneuver limits')
- const advance:Step=(from,dt,power,nose)=>pilot(from,{kind:'pilot',dt,axes:zero,assist:spec.assist??true,throttle:power,samples:false},nose)
- if(spec.path)return flyPreview(t,spec,revision,pilot)
+ // The forecast never renders or returns exterior finish. Skip the
+ // independent frost / wetness simulation, keeping every force, actuator,
+ // thermal damage and contact step identical to the live pilot.
+ const advance:Step=(from,dt,power,nose)=>pilot(from,{kind:'pilot',dt,axes:zero,assist:spec.assist??true,throttle:power,samples:false},nose,true)
+ if(spec.path)return flyPreview(t,spec,revision,(from,command)=>pilot(from,command,undefined,true))
  if(spec.scope==='local')return neighborhood(t,spec,revision,advance)
  const {setup,craft}=t
  const {flight:f,entered}=coast(setup,craft,delay)
@@ -194,7 +198,7 @@ function predict(t:Tick,spec:NodeSpec,revision:number):Reply {
  const exhaust=mainExhaust(setup)
  const spent=-mass*Math.expm1(-mag(dv)/exhaust)
  const power=throttle*(t.hardware?.thrust_fraction??1)
- let duration=power>0?spent*exhaust/(200000*power):0
+ let duration=power>0?spent*exhaust/(engines(setup).mainN*power):0
  let future=solve(setup,point,Math.min(300,duration),power,{inertial:heading},200,coating)
  let reason:import('./schema.ts').Maneuver['reason']=at<now-1e-6?'late':power===0?'drive':f.impact||future.impact?'impact':
    entered||entersDuringBurn(setup,f,future,power,heading,coating)?'atmosphere':
@@ -230,7 +234,7 @@ function vacuumTime(setup:Setup,f:Flight,power:number){
  const room=f.altitude_m-boundary
  if(room<=0)return 0
  if(!power && f.periapsis_m>boundary)return Infinity
- const g=mu/(RADIUS+boundary)**2+200000*power/PODS[setup.pod].dry
+ const g=mu/(RADIUS+boundary)**2+engines(setup).mainN*power/PODS[setup.pod].dry
  const v=radial(f.state),root=Math.sqrt(v*v+2*g*room)
  return v<0?2*room/(root-v):(v+root)/g
 }
@@ -255,7 +259,7 @@ function vacuumReading(air:Air,f:Flight,pose:Pose):Air{
  return reading
 }
 
-function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
+function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
  const q={...command}
  if(command.instruments!==undefined&&!validInstrument(command.instruments))throw Error('Invalid flight controls')
  const instant=command.instruments??{}
@@ -263,6 +267,8 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
  let actuators:Nozzles|undefined
  let mainImpulse=0
  const {setup,craft,pose,station}=t
+ const fit=equipment(setup.vehicle)
+ const {mainN,liftN,trimN,trimExhaust}=fit.engines
  if(t.hardware?.failed||t.air?.landed||t.air?.crashed||t.air?.failed||craft.impact)return t
  if(!Number.isFinite(q.dt)||q.dt<0||q.dt>120||q.dt>0&&q.dt<1e-9||
    !Number.isFinite(q.throttle)||q.throttle<0||q.throttle>1||
@@ -283,7 +289,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
   const column=safe===0 || (safe<left && safe<=.25)
   const pressure=!column?0:air?.dynamic_pressure_pa??0
   const mass=PODS[setup.pod].dry+initial.fuel_kg
-  const tail=setup.vehicle==='lander'||!setup.vehicle&&(setup.mission==='landing'||!!setup.stand)
+  const tail=!!setup.vehicle&&!fit.airControl||!setup.vehicle&&(setup.mission==='landing'||!!setup.stand)
   // Fast entry keeps the drag of the blunt heat shield, and the jets hold the
   // nose. The parts are not stable nose first at those speeds, and the shield
   // only covers a ship that flies that way.
@@ -334,7 +340,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
   // Reserve pitch, roll and yaw authority first. Translation may use
   // only what remains after this piece's attitude burn.
   const requested=control?.trim??zero
-  const trim=dt&&mag(requested)>0?scale(requested,Math.min(1,turn.rcs_kg*translationIsp/(mag(requested)*dt))):zero
+  const trim=dt&&mag(requested)>0?scale(requested,Math.min(1,turn.rcs_kg*trimExhaust/(mag(requested)*dt))):zero
   const kit=setup.vehicle&&systems?support(setup.vehicle,middle,systems,trim,control?.vanes):undefined
   if(column){
    const before=next.state
@@ -373,18 +379,18 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
   let liftBurn=0
   if(kit&&control&&systems){
    const duration=Math.max(0,next.state.time_s-initial.time_s)
-   const gas=mag(trim)*duration/translationIsp
+   const gas=mag(trim)*duration/trimExhaust
    if(gas)turn={...turn,rcs_kg:Math.max(0,turn.rcs_kg-gas)}
-   observe(systems,initial,next.state,air?.vertical_m_s??0,wet,q.throttle,kit,control.track)
+   observe(systems,initial,next.state,air?.vertical_m_s??0,wet,q.throttle,kit,control.track,setup.vehicle)
    const basis=body(middle)
    const localTrim:Triple=[dot(trim,basis.nose)/trimN,dot(trim,basis.roof)/trimN,dot(trim,basis.right)/trimN]
-   actuators={main:next.thrust_n/200000,ventral:(air?.ventral_n??0)/260000,trim:localTrim,vanes:kit.vanes}
-   const liftFlow=kit.ventral*260000/liftExhaust(setup)
-   const flow=q.throttle*200000/mainExhaust(setup)+liftFlow
+   actuators={main:next.thrust_n/mainN,ventral:(air?.ventral_n??0)/liftN,trim:localTrim,vanes:kit.vanes}
+   const liftFlow=kit.ventral*liftN/liftExhaust(setup)
+   const flow=q.throttle*mainN/mainExhaust(setup)+liftFlow
    const used=Math.max(0,initial.fuel_kg-next.state.fuel_kg)
    if(flow>0&&used){
      liftBurn=used*(liftFlow/flow)
-     mainImpulse+=q.throttle*200000/flow*Math.log(wet/(wet-used))
+     mainImpulse+=q.throttle*mainN/flow*Math.log(wet/(wet-used))
    }
    if(air?.landed||air?.crashed||air?.failed||next.state.fuel_kg<=0)systems={...systems,lift:0}
   }
@@ -394,7 +400,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
  }while(left>0)
  const port=coast(setup,station,next.state.time_s-craft.state.time_s).flight
  const synced={...port,state:{...port.state,time_s:next.state.time_s}}
- const result=assemble(setup,next,synced,t.complete,turn,air,parts,t.skin)
+ const result=assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,preview)
  return systems?{...result,systems,actuators,mainImpulse}:result
 }
 // An avionics command is not a simulation step. In particular it cannot
@@ -409,7 +415,7 @@ function configure(t:Tick,command:Extract<Request,{kind:'systems'}>):Tick{
  }
  if(command.settings!==undefined){
    const s=command.settings
-   if(!setup.vehicle||!systems||!validSwitches(s)||setup.vehicle==='lander'&&s.down)throw Error('Invalid flight systems')
+   if(!setup.vehicle||!systems||!validSwitches(s)||!equipment(setup.vehicle).gear&&s.down)throw Error('Invalid flight systems')
    const clearance=t.craft.altitude_m-(t.air?.ground_m??0)-(t.air?.support_m??0)
    const down=systems.gear===1&&clearance<1.25?true:s.down
    const active=flightActive(s.mode,setup.vehicle,t.craft.altitude_m,t.air?.airspeed_m_s??Infinity,systems.active)

@@ -1,5 +1,6 @@
 import type { Scene } from '@babylonjs/core/scene'
 import { hardware } from './surface'
+import { Marking } from '../light/marks'
 import type { Coating } from './geometry'
 
 // Albedo, perceptual roughness and material response.
@@ -70,8 +71,13 @@ function markings() {
   const canvas = document.createElement('canvas')
   canvas.width = 1024
   canvas.height = 1024
-  const c = canvas.getContext('2d', { willReadFrequently: true })!
-  c.scale(1, 0.703125)
+  const bare = canvas.getContext('2d', { willReadFrequently: true })!
+  // Every label is kept as outlines. An eighth of the sheet's units is one of theirs.
+  bare.scale(8, 8)
+  const marking = new Marking(bare, [0, 0, 128, 128], ['#222523', '#d3ceb7', '#ba7a37'], 4, true)
+  marking.zone([0, 0, 128, 128])
+  bare.setTransform(1, 0, 0, 1, 0, 0)
+  const c = marking.ctx
   const dark = '#222523',
     white = '#d3ceb7',
     gold = '#ba7a37'
@@ -134,18 +140,13 @@ function markings() {
     }
     c.restore()
   }
-  // Lacquer wears away at the edges of the vinyl stencil.
-  let seed = 3867
-  const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
-  c.globalCompositeOperation = 'destination-out'
-  for (let i = 0; i < 1900; i++)
-    rect(random() * 1024, random() * 1024, 0.55 + 4.9 * random() ** 3, 0.66 + random() * 1.77, '#000a')
   const data = c.getImageData(0, 0, canvas.width, canvas.height).data
-  return new Uint8Array(data.buffer)
+  return { marking, pixels: new Uint8Array(data.buffer) }
 }
 
 export function finish(scene: Scene) {
-  const coat = hardware(scene, 'Kestrel • alloy and ceramic', markings())
+  const { marking, pixels } = markings()
+  const coat = hardware(scene, 'Kestrel • alloy and ceramic', pixels, false, marking)
   return {
     material: coat.material,
     update: coat.update,

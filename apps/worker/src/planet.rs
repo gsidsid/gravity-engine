@@ -987,6 +987,63 @@ mod tests {
     }
 
     #[test]
+    fn a_flight_can_start_anywhere_and_its_survey_can_move() {
+        let key = |place: [i32; 2]| {
+            json!({"theme":"badlands","seed":39,"port":false,"place":place}).to_string()
+        };
+        let r = 6_371_000.;
+        for place in [[-73_090_000, -91_280_000], [12_345_678, 179_999_000]] {
+            let key = key(place);
+            let w = read(&key).unwrap();
+            let [lat, lon] = place.map(|v| (f64::from(v) * 1e-6).to_radians());
+            let up = Vec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
+            let there = w.planet.view(up, CELL_M, &mut Memo::default()).unwrap();
+            // The ship stands on that ground, within the finest relief.
+            let ground = w.support(Vec3::x() * (r + 100.), 0.).unwrap();
+            assert!((ground.height - there.height_m).abs() < 1.);
+
+            // Two surveys see the same ground where they overlap.
+            let half = 8;
+            let around = |at| seat(&key, 16, half, 0, 2 * half + 1, at).unwrap();
+            let (here, moved) = (around([0.; 2]), around([512., -256.]));
+            let row = 2 * half as usize + 1;
+            for j in 0..row - 2 {
+                for i in 4..row {
+                    assert_eq!(here[j * row + i], moved[(j + 2) * row + i - 4]);
+                }
+            }
+            assert!(seat(&key, 16, half, 0, 1, [3., 0.]).is_err());
+            assert!(share(&key, 0, 3, [f64::NAN, 0.]).is_err());
+        }
+        assert!(read(&key([90_000_001, 0])).is_err());
+        assert!(read(&key([0, 0]).replace("false", "true")).is_err());
+    }
+
+    #[test]
+    fn no_land_is_a_flat_floor() {
+        for (theme, seed, sea) in [
+            ("ice", 50, false),
+            ("dune", 77, false),
+            ("meadow", 26, true),
+        ] {
+            let key = json!({"theme":theme,"seed":seed,"port":false}).to_string();
+            let w = read(&key).unwrap();
+            let mut floors = 0;
+            for i in 0..600 {
+                let z = 1. - (f64::from(i) + 0.5) / 300.;
+                let (s, c) = (f64::from(i) * 2.399_963).sin_cos();
+                let ring = (1. - z * z).sqrt();
+                let at = Vec3::new(ring * c, ring * s, z);
+                let found = w.planet.view(at, 64., &mut Memo::default()).unwrap();
+                floors += i32::from(found.height_m == 0.);
+            }
+            // Under a sea the bed may be level, on dry land it never is.
+            assert_eq!(floors > 0, sea, "{theme} has {floors}");
+            assert_eq!(w.key.sea_level_m().is_some(), sea);
+        }
+    }
+
+    #[test]
     fn an_outlook_agrees_with_the_air_that_a_flight_meets() {
         let key = json!({"theme":"meadow","seed":7,"port":false});
         let world = WorldKey {
