@@ -6,11 +6,27 @@ import { pack } from './pack.ts'
 
 const kind = (id) => natives.findIndex((n) => n.id === id)
 const plant = (id, x = 40, room = 32768) =>
-  pack({ id: 1, species: kind(id), x, z: 12, height: 13, fullness: 1, fine: room > 10000, slot: 0, quads: 6144, world: 7, leaves: room }).leaves
+  pack({
+    id: 1,
+    species: kind(id),
+    x,
+    z: 12,
+    height: 13,
+    fullness: 1,
+    fine: room > 10000,
+    slot: 0,
+    quads: 6144,
+    world: 7,
+    leaves: room,
+  }).leaves
 const at = (table, n) => {
   const [a, b] = [table[n * 4], table[n * 4 + 1]]
   const span = (v, low, high) => low + ((high - low) * v) / 65535
-  return [span(a & 65535, -box.side, box.side), span(b & 65535, box.low, box.high), span(a >>> 16, -box.side, box.side)]
+  return [
+    span(a & 65535, -box.side, box.side),
+    span(b & 65535, box.low, box.high),
+    span(a >>> 16, -box.side, box.side),
+  ]
 }
 const kinds = (l) => Array.from({ length: l.count }, (_, n) => (l.table[n * 4 + 3] >>> 14) & 3)
 
@@ -28,7 +44,11 @@ test('broad trees have leaves and twigs, conifers have shoots', () => {
 })
 
 test('each piece lies inside the ball that says if it is in view', () => {
-  for (const [id, room] of [['maple', 32768], ['spruce', 32768], ['oak', 8192]]) {
+  for (const [id, room] of [
+    ['maple', 32768],
+    ['spruce', 32768],
+    ['oak', 8192],
+  ]) {
     const l = plant(id, 40, room)
     assert.equal(l.bounds.length, 4 * Math.ceil(l.count / piece))
     for (let n = 0; n < l.count; n++) {
@@ -61,8 +81,13 @@ test('light falls off down through the crown, and ways survive the folding', () 
     // Leaves in deep shade have fallen, twigs are everywhere.
     if (((l.table[n * 4 + 3] >>> 14) & 3) !== entry.stick) continue
     const into = y < 0.6 ? under : y > 0.9 ? top : undefined
-    if (into) (into[0] += (l.table[n * 4 + 2] >>> 20) & 63), into[1]++
+    if (into) ((into[0] += (l.table[n * 4 + 2] >>> 20) & 63), into[1]++)
   }
   assert.ok(under[0] / under[1] < 0.9 * (top[0] / top[1]), `${under} ${top}`)
-  for (const [u, v] of [[0.2, 0.3], [0.9, 0.8], [-0.7, 0.6]]) assert.ok(Math.abs(Math.hypot(...unfold(u, v)) - 1) < 1e-9)
+  for (const [u, v] of [
+    [0.2, 0.3],
+    [0.9, 0.8],
+    [-0.7, 0.6],
+  ])
+    assert.ok(Math.abs(Math.hypot(...unfold(u, v)) - 1) < 1e-9)
 })
