@@ -565,6 +565,7 @@ export function* stands(
   }
   return {
     materials,
+    patches,
     turf,
     cover,
     shadows,

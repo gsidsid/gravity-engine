@@ -353,12 +353,12 @@ void main(){
   weave=clamp(weave,.35,1.4);
   ground=mix(ground*weave,brush.rgb,brush.a);
   // Bare ground keeps the stones that wind and rain couldn't carry off.
-  float bare=sat(1.-1.4*living)*(1.-lush)*(1.-sat(dry.y))*(1.-smoothstep(.2,.4,grade));
+  float stony=sat(1.-1.4*living)*(1.-lush)*(1.-sat(dry.y))*(1.-smoothstep(.2,.4,grade));
   ground*=1.+.75*crumbs.x*sat(1.-living);
   float lag=smoothstep(.3,.8,.5+1.6*(mid.w-.5)+.5*fleck.y-.8*crest);
-  for(int k=0;k<2&&bare>.01;k++){
+  for(int k=0;k<2&&stony>.01;k++){
     float size=k==0?.21:.062;
-    float s=bare*(1.-smoothstep(.1,.35,footing/size));
+    float s=stony*(1.-smoothstep(.1,.35,footing/size));
     if(s<=0.)break;
     vec4 t=clumps((k==0?p.xz:oblique*p.xz)/size,k==0?.02+.16*lag:.05+.5*lag,(k==0?.3:.2)*fine.zw-.12);
     s*=smoothstep(0.,.1,t.x);
