@@ -164,6 +164,8 @@ fn find(planet: &Planet, tries: usize) {
     });
     // Mean slope and covers around each region, and the best places of it.
     let mut found = BTreeMap::<Region, (f64, [f64; 9], Vec<(usize, String)>)>::new();
+    // Shores, best where land and sea share the ground around.
+    let mut shores = Vec::new();
     for (lat, lon, near) in &all {
         let mut count = BTreeMap::<Region, usize>::new();
         for s in near {
@@ -185,6 +187,10 @@ fn find(planet: &Planet, tries: usize) {
             "{lat:.4},{lon:.4} ({:.0} m, {:.0} K, {:.2} moist, slope {slope:.2})",
             s.height_m, s.temperature_k, s.moisture
         );
+        let sea = count.get(&Region::Sea).copied().unwrap_or(0);
+        if (0.5..30.).contains(&(s.height_m - SEA_M)) && sea > 5 {
+            shores.push((sea.abs_diff(24), sea, line.clone()));
+        }
         e.2.push((same, line));
     }
     println!(
@@ -208,5 +214,10 @@ fn find(planet: &Planet, tries: usize) {
         for (same, line) in list.iter().take(4) {
             println!("  {same}/49 {line}");
         }
+    }
+    shores.sort();
+    println!("Shore");
+    for (_, sea, line) in shores.iter().take(4) {
+        println!("  {sea}/49 {line}");
     }
 }

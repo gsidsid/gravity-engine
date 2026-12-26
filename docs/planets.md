@@ -30,6 +30,28 @@ A storm is computed from the seed, the place and the time in whole microseconds.
 
 The browser worker returns the last three together from `outlook`. Weather does not change the collision mesh.
 
+### Weather from the climate
+
+A definition with a `globe` has a climate for every place, and needs no table. A new kind of land or another planet then brings numbers, not code:
+
+1. `climate_at` gives the usual warmth, moisture and wind of a place.
+2. [`sky.rs`](../crates/environment/src/planet/sky.rs) adds the season and the passing highs and lows, which are 0.17 radii across. That gives the wind, humidity, cloud cover, rain or snow and fog of the day, and the odds of each kind of storm.
+3. [`dust.rs`](../crates/environment/src/planet/dust.rs) lifts dust where the ground is dry and loose.
+4. [`layers.rs`](../crates/environment/src/planet/layers.rs) says which clouds stand over the place, several at a time.
+
+Everything runs smoothly in place and time, and a drawing reads it only from `Weather`. Cloud has no list of types:
+
+| Field | Meaning |
+|---|---|
+| `cloud`, `cloud_base_m`, `cloud_top_m`, `cloud_kg_m3` | Low cloud: cover, heights, water |
+| `convection`, `cloud_cell_m`, `cloud_shear_m_s` | From a flat sheet at 0 to towers at 1, the size of its groups, its lean |
+| `rolls`, `anvil`, `wave` | Long rolls along the wind, the flat head of a storm, lenses behind mountains |
+| `middle` | Second layer at 3 to 4 km: `convection` 1 is a mackerel sky, 0 a grey sheet ahead of rain |
+| `veil`, `cirrus` | Even sheet of high ice with a halo, and wisps |
+| `fog`, `fog_top_m` | Thickness and depth of fog on low ground |
+
+`cargo run --release -p gravity-environment --example weather_map -- OUT.ppm` prints a year's weather for each kind of land.
+
 ## Another gas, another rain
 
 Set `Definition.medium` for a planet that is not like Earth. Without it the air is Earth's and water rains. The numbers are in [`medium`](../crates/environment/src/medium.rs).
