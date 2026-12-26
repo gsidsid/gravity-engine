@@ -609,9 +609,7 @@ pub(super) fn plan(
     for &k in &used {
         let j = next[k].expect("a used point leads on");
         let (a, b) = (nodes[&k], nodes[&j]);
-        // A branch has a four-lane formation and cable service margins, a
-        // shared trunk adds segregated transfer lanes for oversize freight.
-        let half = 9.84 + (f64::from(flow[k]).log2() * 3.44).min(7.72);
+        let half = half_width(flow[k]);
         let entry = if incoming[k] == 1 { mid(a, b) } else { a };
         if let Some(&gate) = mouths.get(&j) {
             // Ease the road into the gate.
@@ -649,9 +647,9 @@ pub(super) fn plan(
             direct.push(k);
         }
         if next[k].is_none() && !mouths.contains_key(&k) {
-            add(at(k), p, 9.84);
+            add(at(k), p, half_width(1));
         } else {
-            add(p, at(k), 9.84);
+            add(p, at(k), half_width(1));
         }
     }
     let mut served = vec![];
@@ -733,6 +731,13 @@ fn spread(
         }
     }
     (h.into_iter().map(|v| v * sign).collect(), back)
+}
+
+/// Half the width of a road that `parcels` share. One parcel has a gravel track
+/// with room to pass, two or three a country road with two lanes, and only the
+/// way that many share into a gate is a trunk road.
+fn half_width(parcels: u32) -> f64 {
+    4.6 + (f64::from(parcels).log2() * 2.1).min(8.4)
 }
 
 /// Chainage, widths and deck heights along the finished lines.
