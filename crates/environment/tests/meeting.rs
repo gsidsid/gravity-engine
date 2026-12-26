@@ -4,7 +4,7 @@ use gravity_environment::{
     column::{Column, Layer},
     planet::{
         Biome, Climate, Cold, Definition, Dunes, Glaciers, Ice, Magma, Memo, Nature, Planet, Sand,
-        Shape, Systems, VERSION, Volcanoes,
+        Scarps, Shape, Systems, VERSION, Volcanoes,
     },
 };
 use gravity_spatial::Vec3;
@@ -208,6 +208,22 @@ fn volcano(with: &Planet, without: &Planet) -> Vec3 {
     best.1
 }
 
+/// Closes in on the greater half of a rise between two places. Only a step
+/// keeps its height down to a millimetre. A rise below `least` is let go.
+fn rise(at: &mut impl FnMut(f64) -> f64, a: (f64, f64), b: (f64, f64), least: f64) -> f64 {
+    let (mut a, mut b) = (a, b);
+    while (a.1 - b.1).abs() > least && b.0 - a.0 > 1e-3 {
+        let x = 0.5 * (a.0 + b.0);
+        let m = (x, at(x));
+        if (m.1 - a.1).abs() > (m.1 - b.1).abs() {
+            b = m;
+        } else {
+            a = m;
+        }
+    }
+    (a.1 - b.1).abs()
+}
+
 /// Walks lines around a volcano on a world that has every landform.
 fn walk(world: &World, seeds: [u32; 2]) {
     let shape = world.shape();
@@ -246,20 +262,8 @@ fn walk(world: &World, seeds: [u32; 2]) {
                 if i % 3 == 0 {
                     slopes.push((at(x + 1.) - next.1).abs());
                 }
-                // Close in on the greater half of any rise. Only a step keeps
-                // its height down to a millimetre.
-                let (mut a, mut b) = (last, next);
-                while (a.1 - b.1).abs() > 0.1 && b.0 - a.0 > 1e-3 {
-                    let x = 0.5 * (a.0 + b.0);
-                    let m = (x, at(x));
-                    if (m.1 - a.1).abs() > (m.1 - b.1).abs() {
-                        b = m;
-                    } else {
-                        a = m;
-                    }
-                }
-                let gap = (a.1 - b.1).abs();
-                assert!(gap <= 0.1, "seed {seed}: {gap} m at {} {y}", a.0);
+                let gap = rise(&mut at, last, next, 0.1);
+                assert!(gap <= 0.1, "seed {seed}: {gap} m near {x} {y}");
                 last = next;
             }
         }
@@ -297,6 +301,56 @@ fn landforms_meet_without_steps_on_a_coast() {
 #[test]
 fn landforms_meet_without_steps_on_a_world_without_air() {
     walk(&BARE, [7919, 15_838]);
+}
+
+/// Sand once stood in walls of up to 190 m here. Large dunes lean on the slope
+/// of the land, and that had an edge where a crater's floor met its wall and
+/// along the top of a cliff.
+#[test]
+fn dunes_have_no_walls_at_crater_floors_and_cliffs() {
+    let low = World {
+        relief_m: 4000.,
+        ..MARS
+    };
+    let cliffs = Scarps {
+        height_m: 300.,
+        spacing_m: 12_000.,
+    };
+    for (seed, line, x, scarps) in [
+        (71_271, 10, 3879., None),
+        (71_271, 10, 24_079., None),
+        (23_757, 3, 14_894., Some(cliffs)),
+        (7919, 5, 3424., Some(cliffs)),
+    ] {
+        let shape = Shape {
+            ridged: true,
+            volcanoes: None,
+            glaciers: None,
+            scarps,
+            ..low.shape()
+        };
+        assert!(shape.dunes.is_some() && shape.impacts.is_some());
+        let p = low.build(seed, shape);
+        let i = f64::from(line * 37 + 11);
+        let (z, a) = (1. - 2. * (i + 0.5) / 997., 2.399_963_229_728_653 * i);
+        let r = (1. - z * z).sqrt();
+        let up = Vec3::new(r * a.cos(), r * a.sin(), z);
+        let east = up.cross(&Vec3::new(0.1, 0.2, 1.)).normalize();
+        let mut memo = Memo::default();
+        let mut at = |x: f64| {
+            let t = x / low.nature.radius_m;
+            let place = up * t.cos() + east * t.sin();
+            p.view(place, 8., &mut memo).unwrap().height_m
+        };
+        let mut last = (x - 1000., at(x - 1000.));
+        for i in 1..=400 {
+            let there = x - 1000. + 5. * f64::from(i);
+            let next = (there, at(there));
+            let gap = rise(&mut at, last, next, 0.1);
+            assert!(gap <= 0.4, "seed {seed}: {gap} m near {there}");
+            last = next;
+        }
+    }
 }
 
 /// Places all over a world.

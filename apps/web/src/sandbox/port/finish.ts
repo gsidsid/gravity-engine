@@ -5,7 +5,7 @@ import { beamBearing, beaconSites } from '../berths/operations'
 import airfields from '../berths/airfields.json' with { type:'json' }
 import { reliefs, transferShader } from './relief'
 import { lampUniforms, sockets, reflector, illuminate } from './practicals'
-import { plates } from './legends'
+import { legendGLSL, plates } from './legends'
 import { finishedStock } from './stock'
 import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
@@ -18,7 +18,7 @@ import { serviceFloor } from './workFloor'
 import type { Scene } from '@babylonjs/core/scene'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { finish as vehicleFinish, rotateDrive } from '../motorpool/finish'
-import { deposits, roofDeposit, infield, access, yardDeposit } from './weathering'
+import { siteNoise, deposits, roofDeposit, infield, access, yardDeposit } from './weathering'
 import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 import { lampField, lightField, movingSpill, type Flux } from './irradiance'
@@ -41,17 +41,7 @@ const functions = String.raw`
     return (.163+.837*max(0.,dot(delta,n)*inversesqrt(max(.03,r2))))/
       (1.+r2/(radius*radius));
   }
-  float siteHash(vec2 p) {
-    vec3 a=fract(p.xyx*.1031);
-    a+=dot(a,a.yzx+33.33);
-    return fract((a.x+a.y)*a.z);
-  }
-  float siteNoise(vec2 p) {
-    vec2 i=floor(p), u=fract(p);
-    u=u*u*(3.-2.*u);
-    return mix(mix(siteHash(i),siteHash(i+vec2(1.,0.)),u.x),
-              mix(siteHash(i+vec2(0.,1.)),siteHash(i+vec2(1.)),u.x),u.y);
-  }
+  ${siteNoise}
   float edgeFade(float v,float width) {
     return 1.-smoothstep(width*.74,width,v);
   }`
@@ -335,7 +325,7 @@ export class PortFinish extends MaterialPluginBase {
   }
   private readonly style: number
   private guide?: BaseTexture
-  private print?: BaseTexture
+  private print?: ReturnType<typeof plates>
   override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh) {
     if (mesh.isVerticesDataPresent('portFace')) attributes.push('portFace')
     if (mesh.isVerticesDataPresent('motorPhase')) attributes.push('motorPhase', 'motorDemand')
@@ -363,7 +353,7 @@ export class PortFinish extends MaterialPluginBase {
     })
   }
   override getSamplers(samplers: string[]) {
-    samplers.push('portFlux','portScene','portInk','portHeights')
+    samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
     if (this.surfaces) samplers.push('grainMap', 'finishMap')
     if (this.name !== 'PortMetal') samplers.push('guideways')
   }
@@ -371,6 +361,8 @@ export class PortFinish extends MaterialPluginBase {
     return {
       ubo: [
         ...['partSpan','apronEye','lockLens','lockAngle','lockBay',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
+        { name: 'legendGrid', type:'vec4',size:4 },
+        { name: 'legendPlace', type:'vec4',size:4 },
         { name: 'portFocus', type:'vec4',size:4 },
         { name: 'portStar', type:'vec4',size:4 },
         { name: 'portDust', type:'vec4',size:4 },
@@ -378,16 +370,19 @@ export class PortFinish extends MaterialPluginBase {
         { name: 'portClimate', type: 'float', size: 1 },
       ],
       vertex: 'uniform float portTime;',
-      fragment: 'uniform float portTime, portClimate; uniform vec4 portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, '+lampUniforms.join(', ')+';',
+      fragment: 'uniform float portTime, portClimate; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, '+lampUniforms.join(', ')+';',
     }
   }
   override bindForSubMesh(ubo: UniformBuffer, scene:Scene, engine:AbstractEngine, sub:SubMesh) {
     if(sub.getMesh().isVerticesDataPresent('portFace')){
       if(!this.print){
         this.print=plates(scene,this.field.site?.name??'RANGE')
-        this._material.onDisposeObservable.addOnce(()=>this.print?.dispose())
+        this._material.onDisposeObservable.addOnce(()=>{this.print?.map.dispose();this.print?.small.dispose()})
       }
-      ubo.setTexture('portInk',this.print)
+      ubo.setTexture('legendMap',this.print.map)
+      ubo.setTexture('legendFar',this.print.small)
+      ubo.updateFloat4('legendGrid',...this.print.grid)
+      ubo.updateFloat4('legendPlace',...this.print.place)
       const d=(scene.getLightByName('Sun') as DirectionalLight | null)?.direction
       const env=scene.metadata
       const focus=env?.gravityRadianceOrigin
@@ -524,7 +519,8 @@ export class PortFinish extends MaterialPluginBase {
           ? street + (site ? '' : access + yardDeposit)
           : ''
       return {
-        CUSTOM_FRAGMENT_DEFINITIONS: functions + deposits + serviceFloor + roadCode + portDefinitions,
+        CUSTOM_FRAGMENT_DEFINITIONS: functions + deposits + serviceFloor + roadCode + portDefinitions +
+          (regional ? '' : '\n#if defined(PORT_FACE) && defined(DIFFUSE)\nvarying vec4 fitted;\n' + legendGLSL + '\n#endif\n'),
         CUSTOM_FRAGMENT_BEFORE_FOG:
           (regional ? 'color.rgb=baseColor.rgb*.66;\n' : 'color.rgb=baseColor.rgb;\n') +
           marks +

@@ -2,13 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { chartPresentation, traced } from '../src/sandbox/presentation/index.ts'
 
-test('flight defaults to the forward renderer, retaining explicit tracing and debug views', () => {
-  for (const query of ['', '?flight=snowport&stand=F1', '?quality=native', '?light=classic&quality=high', '?light=classic&buffer=1']) {
+test('flight keeps the traced renderer unless forward lighting is asked for', () => {
+  for (const query of ['?light=classic', '?light=forward&stand=F1', '?light=classic&quality=high', '?light=classic&buffer=1'])
     assert.equal(traced(new URLSearchParams(query)), false)
-  }
-  for (const query of ['?light=traced', '?buffer=7', '?quality=high']) {
+  for (const query of ['', '?flight=snowport&stand=F1', '?quality=native', '?light=traced', '?buffer=7', '?quality=high'])
     assert.equal(traced(new URLSearchParams(query)), true)
-  }
 })
 
 test('the full-size chart requires a fresh, unobscured instrument and restores the 3D camera', () => {

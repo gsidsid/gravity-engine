@@ -3,6 +3,7 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { MirrorTexture } from '@babylonjs/core/Materials/Textures/mirrorTexture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { Color4 } from '@babylonjs/core/Maths/math.color'
 import { Plane } from '@babylonjs/core/Maths/math.plane'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
@@ -32,6 +33,7 @@ import { surveyCoast } from './coast'
 import { likeEarth, seas, type Sea } from './liquids'
 import type { Elevations } from '../simulation/relief'
 import { createSpindrift } from './spindrift'
+import type { Blast } from './wash'
 
 export type { OceanFrame } from './waves'
 
@@ -185,7 +187,7 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
   let land: Elevations | undefined, texture: RawTexture | undefined
   let mean = 0,
     from = NaN
-  water.setTexture('coast', blank)
+  water.setTexture('coast', blank).setTexture('terrain', blank)
   return {
     set(next: Elevations | undefined, level: number) {
       land = next?.east.length ? next : undefined
@@ -306,6 +308,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'seaState',
         'washOrigin',
         'washPhase',
+        'stir',
         'swells',
         rays ? 'gustOrigin' : 'drift',
         'airflow',
@@ -318,12 +321,13 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'shallowsBox',
         'shoreOrigin',
         'hullAxis',
-        ...(rays ? ['surf', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'ice'] : []),
+        ...(rays ? ['surf', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'ice', 'seaLevel'] : []),
         ...airUniforms,
       ],
       samplers: [
-        'washMap',
         ...(rays ? ['long_', 'middle_', 'fine_', 'pattern', 'coast'] : ['early', 'late', 'mirrorMap']),
+        'washMap',
+        ...(rays ? ['terrain'] : []),
         'shelf',
         'shallows',
       ],
@@ -332,7 +336,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   mesh.material = water
   water.backFaceCulling = false
   const spray = createSpray(scene, root)
-  const spindrift = createSpindrift(scene, root, water)
+  const spindrift = createSpindrift(scene, root, water, 3 * sea.foams)
   const coast = bathymetry(scene, water)
   const shoreOrigin = new Vector2()
   const bands = rays ? undefined : spectrumPair(scene, water)
@@ -364,6 +368,17 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       .setVector3('scatters', Vector3.FromArray(look.scatters))
       .setVector3('bed', Vector3.FromArray(look.bed))
   tint(sea)
+  // Exhaust that reaches the water, as the shared air field knows it.
+  function blasts(): Blast[] {
+    const { burning, density_kg_m3, thin } = airflowOf(scene)
+    if (thin) return []
+    return burning.flatMap(({ at, along, thrust_n }) => {
+      const height = (at[1] - root.position.y) / Math.max(0.01, -along[1])
+      if (along[1] > -0.17 || height > 150) return []
+      const push = Math.sqrt(thrust_n / density_kg_m3)
+      return [{ east: at[0] + along[0] * height, south: at[2] + along[2] * height, height: Math.max(2, height), push }]
+    })
+  }
   function update(state: OceanFrame) {
     if (import.meta.env.DEV) {
       // Weather for picture tests. The flight itself stays as simulated.
@@ -397,7 +412,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     }
     if (contact) point.set(contactAt.x - offset[0], contactAt.y - offset[1])
     else point.setAll(0)
-    const wash = spindrift.update(state, packed)
+    const wash = spindrift.update(state, packed, rays ? blasts() : undefined)
     wind.set(...state.wind)
     const strength = contact ? Math.min(1.68, 0.43 + Math.abs(contact.speed) * 0.084) : 0
     impact.set(age, strength, height, clearance)
@@ -454,8 +469,13 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     root,
     anchor,
     update,
+    /** Heights of the ground tiles that are drawn, from `land/footings.ts`. */
+    setGround(heights: BaseTexture) {
+      if (rays) water.setTexture('terrain', heights)
+    },
     setSeabed(base: Elevations | undefined, mean: number, detail = false) {
       coast.set(base, mean, detail)
+      if (rays) water.setFloat('seaLevel', mean)
       if (detail) return
       ashore = !!base?.east.length
       shore?.set(base, mean)

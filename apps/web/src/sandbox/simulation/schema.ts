@@ -49,8 +49,18 @@ export type Skin={
 }
 /** Water and snow on open ground: 1 is a closed film, over 1 mm stands in puddles. */
 export type Ground={wet:number,water_mm:number,snow_m:number}
+/** The nearest ground that holds a ship, in east and south of the landing
+ * chart, and the altitude to cross to it. */
+export type Haven={offset_m:[number,number],ground_m:number,water:boolean,gate_m?:number}
 export type Part={temp_k:number,limit_k:number,heat:number,integrity:number}
-export type Hardware={nose:Part,cabin:Part,pod:Part,drive:Part,thrust_fraction:number,rcs_fraction:number,failed:boolean}
+/** Lasting harm of one part of the airframe, 0 to 1, and the side it came from in body axes. */
+export type Level={damage:number,soot:number,from:Triple}
+/** Where the hull struck the ground, in body axes. `way` points into the hull. */
+export type Mark={part:number,at_m:Triple,way:Triple,size_m:number}
+/** The reserve of the four nodes follows from `parts`, which has the order of `partsOf`. Both
+ * lists are left out while the ship is as built. */
+export type Hardware={nose:Part,cabin:Part,pod:Part,drive:Part,thrust_fraction:number,rcs_fraction:number,failed:boolean,
+ parts?:Level[],marks?:Mark[]}
 export type Save=Setup&{version:1,systems?:FlightState,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin}
 export type Knot={time:number,p:Triple,v?:Triple}
 export type Track={
@@ -66,7 +76,8 @@ export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boole
  {kind:'reset',setup:Setup}|{kind:'restore',save:Save}|
  {kind:'preview',aim:Aim,throttle:number,dt:number}|{kind:'setup',setup:Setup}|
  {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}
-export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground}
+// haven is null if no ground in reach is level. It is absent in fast or high flight.
+export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground,haven?:Haven|null}
 export type Forecast={craft:Flight,range:number,maneuver?:Maneuver,revision?:number,track?:Track}
 export type Reply={kind:'tick',tick:Tick,roads?:RoadPlan}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}
 // The thermal reserve persists after a skip back out of the atmosphere.
@@ -111,6 +122,13 @@ export function validSave(data:unknown):data is Save{
    if(!h||typeof h.failed!=='boolean'||!fraction(h.thrust_fraction)||!fraction(h.rcs_fraction)||
     ![h.nose,h.cabin,h.pod,h.drive].every((part,i)=>part&&part.limit_k===[1350,460,475,1150][i]&&
       Number.isFinite(part.temp_k)&&part.temp_k>=1&&part.temp_k<=1e6&&fraction(part.heat)&&fraction(part.integrity)))return false
+   const place=(v:unknown,top:number)=>vector(v)&&Math.hypot(...v as Triple)<=top
+   const count=h.parts?.length??0
+   if(h.parts!==undefined&&(!Array.isArray(h.parts)||count<1||count>32||
+    !h.parts.every(l=>l&&fraction(l.damage)&&fraction(l.soot)&&place(l.from,2.001))))return false
+   if(h.marks!==undefined&&(!Array.isArray(h.marks)||h.marks.length>8||
+    !h.marks.every(m=>m&&Number.isInteger(m.part)&&m.part>=0&&m.part<count&&place(m.at_m,200)&&place(m.way,1.001)&&
+     Number.isFinite(m.size_m)&&m.size_m>=0&&m.size_m<=3)))return false
  }
  if(p!==undefined&&(!p||!vector(p.attitude_xyzw,4)||Math.abs(Math.hypot(...p.attitude_xyzw)-1)>1e-6||
  !vector(p.omega_rad_s)||p.omega_rad_s.some(v=>Math.abs(v)>25)||!vector(p.jets)||!Number.isFinite(p.rcs_kg)||p.rcs_kg<0||p.rcs_kg>100))return false

@@ -1,9 +1,10 @@
 import { surfaceOutputs } from '../light/glsl'
 import { curve } from '../land/curve'
 import { airflowGLSL } from '../particles/airflow'
+import { footing } from '../land/footing'
 import { bathymetrySource } from './bathymetry'
 import { heightRange, patches, slopeRange } from './cascades'
-import { washSource } from './material'
+import { span } from './wash'
 import { swellCount } from './waves'
 
 // The sea as the light pipeline sees it. This shader decides shape, colour and
@@ -13,8 +14,10 @@ const shared = `
 precision highp float;
 precision highp int;
 uniform vec4 swells[${swellCount}];
-uniform vec4 seaState;     // seconds, frame number, wind m/s, wake texture active
-${washSource}
+uniform vec4 seaState;     // seconds, frame number, wind m/s, 1 while exhaust has marked the water
+uniform vec3 washOrigin;   // of this place in the map of those marks, 1/metres
+uniform vec4 stir;         // exhaust on the water now: middle, radius, strength
+uniform sampler2D washMap; // pressure of the exhaust, foam it left
 uniform vec2 airflow;
 uniform vec4 impact;
 uniform vec2 contactPoint;
@@ -23,6 +26,18 @@ uniform vec4 patchAt[3];
 uniform sampler2D long_,middle_,fine_;
 uniform highp sampler2D coast;
 ${bathymetrySource}
+${footing}
+uniform float seaLevel;    // height of the still water on the site, metres
+// Depth to the ground as it is drawn. The survey behind it is coarser, and its
+// shore would lie metres away from the one that is seen.
+float shoreDepth(vec2 at){
+  float base=bedDepth(at);
+  if(base>30.)return base;
+  vec2 p=at+shoreOrigin;
+  // Close to the ship its contact mesh covers the tiles.
+  if(shallowsBox.w>0.&&edgeDistance(p,shallowsBox)>.045)return base;
+  return seaLevel-drawnGround(p,seaLevel-base);
+}
 varying vec3 location;
 varying vec3 worldPoint;
 varying vec4 blow;
@@ -77,7 +92,38 @@ vec2 groups(vec2 p){
 }
 // Its crests also bend, so that no two trains keep crossing at the same angle.
 float strayed(vec2 g,int i,float far){float a=float(i)*2.4+1.1;return 1.5*far*(g.x*cos(a)-g.y*sin(a));}
-float grouped(vec2 g,int i,float far){float a=float(i)*2.4;return 1.+.85*far*sin(1.6*(g.x*cos(a)+g.y*sin(a))+a);}
+// Far off most of them give way to the wind sea, which holds waves of every
+// length: a few long trains, seen at a flat angle, always end up as a weave.
+float grouped(vec2 g,int i,float far){float a=float(i)*2.4;return (1.-.72*far)*(1.+.85*far*sin(1.6*(g.x*cos(a)+g.y*sin(a))+a));}
+// Marks of exhaust. Their map has cells of a metre, so its outlines are bent and
+// frayed here by more than that, and no footprint stays a circle.
+vec2 marks(vec2 p){
+  float far=length(p);
+  if(seaState.w<=0.||far>${(span * 0.45).toFixed(1)})return vec2(0.);
+  vec2 c=p+shoreOrigin,q=c*.21+seaState.x*vec2(.05,-.04);
+  vec2 bend=5.*(vec2(value(q),value(q+31.))-.5)+2.6*(vec2(value(c*.83),value(c*.83+17.))-.5);
+  bend*=smoothstep(0.,6.,far);
+  // Old foam thins slowly at first, and is gone after about three lives.
+  return pow(texture2D(washMap,(washOrigin.xy+p+bend)*washOrigin.z+.5).rg,vec2(1.,.6))*(1.-smoothstep(${(span * 0.38).toFixed(1)},${(span * 0.45).toFixed(1)},far));
+}
+// Rings that run out from under the exhaust at the speed of real waves of their
+// length. Lumps in the water bend them and gaps break them. Height and slope.
+vec3 rings_(vec2 p){
+  vec2 d=p-stir.xy;
+  float r=length(d);
+  if(stir.w<.01||r>14.*stir.z+30.)return vec3(0.);
+  vec2 c=p+shoreOrigin;
+  float bend=2.4*(value(c*.17)-.5)+1.1*(value(c*.47+9.)-.5),out_=r+bend,t=seaState.x;
+  float near=smoothstep(.5*stir.z,1.6*stir.z,out_)*stir.w;
+  vec3 sum=vec3(0.);
+  for(int i=0;i<3;i++){
+    float k=i==0?.95:i==1?1.73:3.1;
+    float a=near*exp(-max(0.,out_-stir.z)*(.016+.013*k))*smoothstep(.12,.55,value(c*(.13+.09*float(i))+float(i)*19.-d/max(r,.1)*t*.35))*.42/k;
+    float w=k*out_-mod(sqrt(surf.z*k)*t,6.2831853)+2.2*float(i);
+    sum+=a*vec3(sin(w),k*cos(w)*d/max(r,.1));
+  }
+  return sum;
+}
 struct Shore{float seconds;vec2 toward;float fetch_;};
 Shore shoreAt(vec2 at){
   vec2 p=at+shoreOrigin;
@@ -117,6 +163,8 @@ vec4 breaker(vec2 at,Shore s,float depth){
   float w=(a<0.?exp(a*ahead):exp(-a*behind))*ends;
   float slope=(a<0.?ahead:-behind)*w/surf.x;
   float foam=broken*(a<0.?exp(a*70.):exp(-a*surf.x/surf.w))*strength;
+  // A wave of a hand's height only wets the shore, it does not turn white.
+  foam*=smoothstep(.12,.75,tall);
   float x=saturate(a*2.);
   float sheet=a<0.?0.:tall*1.5*4.*x*(1.-x)*sqrt(1.-x)*exp(-max(0.,depth)/max(.02,tall*.7));
   return vec4(high*w*zone,high*slope*zone,foam*zone,sheet);
@@ -149,7 +197,7 @@ void main(){
   // Keep the exact surface of the solver where the ship can touch it.
   float away=smoothstep(14.,70.,r);
   Shore s=shoreAt(plane);
-  float depth=bedDepth(plane);
+  float depth=shoreDepth(plane);
   float longest=grown(s.fetch_*(1.-.97*ice.x));
   vec2 e=vec2(gap,0.);
   if(away>0.){
@@ -163,7 +211,10 @@ void main(){
     vec4 b=breaker(plane,s,depth);
     y+=b.x*(1.-smoothstep(2.,9.,gap))+b.w;
   }
-  y+=washHeight(plane,r);
+  float wash=min(1.,1.5*marks(plane).x);
+  vec2 boil=plane+shoreOrigin;
+  y+=.34*wash*(value(boil*.9+t*vec2(1.7,-1.2))+.5*value(boil*1.9-t*vec2(1.9,2.3))-.75)*smoothstep(.0,4.,r);
+  y+=rings_(plane).x*(1.-smoothstep(.8,2.4,gap));
   y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
   location=vec3(plane.x,y,plane.y);
   // Sea and shore sink together with the planet.
@@ -269,7 +320,17 @@ void main(){
   pixel=max(.6*min(length(px),length(py)),pixel*.3);
 
   Shore s=shoreAt(p);
-  float still=bedDepth(p),depth=still+location.y;
+  float still=shoreDepth(p),across=px.x*py.y-px.y*py.x;
+  vec2 fall_=vec2(dFdx(still),dFdy(still));
+  // How steeply the ground goes down here, metres per metre.
+  float slant=clamp(length(vec2(fall_.x*py.y-fall_.y*px.y,fall_.y*px.x-fall_.x*py.x))/max(1e-9,abs(across)),.004,1.);
+  // The ground is drawn in flat faces of some metres. Its small hollows and
+  // humps are here, or the water would end along straight lines.
+  if(still<1.5){
+    float lumps=.5*value(chart*.31)+.3*value(chart*1.07+5.)+.2*value(chart*3.3+11.);
+    still-=min(.34,2.6*slant+.05)*lumps*(1.-smoothstep(.2,1.5,still));
+  }
+  float depth=still+location.y;
   float longest=grown(s.fetch_*(1.-.97*ice.x));
 
   // Gusts darken the water in cat's paws. Films gathered in rows along the
@@ -315,11 +376,16 @@ void main(){
   }
 
   // Exhaust, the wake of the ship and rain.
-  vec2 churned=washAt(p);
-  float wash=churned.x,age=impact.x,splash=wake(p,age)*impact.y;
+  vec2 marked=marks(p);
+  float wash=min(1.,1.5*marked.x),age=impact.x,splash=wake(p,age)*impact.y;
   float gale=blow.w*blow.w/(blow.w*blow.w+90.);
   slope+=w2.xy*(1.8*wash+1.6*gale)-blow.xz/max(1.,length(blow.xz))*.07*gale;
-  slope+=washSlope(p,wash);
+  if(pixel<1.5)slope+=rings_(p).yz;
+  if(wash>.004&&pixel<1.){
+    // The water boils under the exhaust: lumps of all sizes that never settle.
+    vec2 q=chart*1.3+t*vec2(1.9,-1.3),r=chart*3.7-t*vec2(2.6,3.1);
+    slope+=wash*(.62*(vec2(value(q),value(q+43.))-.5)+.5*(vec2(value(r),value(r+43.))-.5));
+  }
   slope-=(p-contactPoint)/max(.01,length(p-contactPoint))*.57*splash*sin(front(p,age)*1.38);
   hidden+=.02*gale+.012*wash;
   if(rain>0.){
@@ -356,37 +422,43 @@ void main(){
   foam=max(foam,wave.z*1.1);
   float len=max(.01,dot(contactPoint,contactPoint)),h=clamp(dot(p,contactPoint)/len,0.,1.);
   float churn=impact.y*exp(-age*.32)*exp(-length(p-h*contactPoint)/(5.+2.4*age));
-  // Jet pressure subsides first. Entrained bubbles then drift and break
-  // into the same wind rows as other foam. The immediate gust only ruffles it.
-  float downwash=saturate(.57*wash+1.12*churned.y)*(.405+.31*rows);
-  foam=max(foam,max(1.15*splash+.8*churn,max(downwash,.14*gale*gale)));
+  foam=max(foam,max(1.15*splash+.8*churn,max(1.05*marked.y*(1.-.45*smoothstep(.45,1.,wash)),.55*gale*gale)));
   // A line of froth marks the edge of the sheet on the sand.
-  foam=max(foam,.75*smoothstep(.0,.02,wave.w)*smoothstep(.07,.015,depth));
+  // It is a hand wide, and small waves leave gaps in it.
+  float ashore=depth/slant,scraps=.6*value(chart*.43+t*.02)+.4*value(chart*2.3);
+  foam=max(foam,.75*smoothstep(.0,.02,wave.w)*smoothstep(.7,.1,ashore)*smoothstep(.07,.015,depth)*smoothstep(.62-.5*smoothstep(.1,.8,surf.y),.75-.4*smoothstep(.1,.8,surf.y),scraps));
   if(surf.w<.1)foam*=.15;
   vec2 fp=chart+.35*slope;
   vec4 weave=mix(texture2D(pattern,fp*.23),texture2D(pattern,mat2(.8,.6,-.6,.8)*fp*.61),.38);
   vec4 wide=texture2D(pattern,mat2(.6,-.8,.8,.6)*chart*.047+.02*slope);
   // Froth: bubbles of all sizes, drawn out in streaks where exhaust drives it.
-  float grain=.5;
+  float grain=.5,open=0.;
   if(foam>.04&&pixel<.4){
     float streak=.5;
-    if(gale>.03){
+    float driven=max(gale,wash);
+    if(driven>.03){
       // Two sets of lumps slide outwards in turns, each smeared along its way.
-      vec2 along=blow.xz/max(.01,length(blow.xz));
+      vec2 along=blow.xz*.1+wash*(p-stir.xy)/max(.5,length(p-stir.xy));
+      along/=max(.01,length(along));
       streak=0.;
+      float strand=0.;
       for(int k=0;k<2;k++){
         float phase=fract(t*1.3+.5*float(k)),share_=1.-abs(2.*phase-1.);
         vec2 q=chart-along*phase*4.5+float(k)*37.;
         streak+=share_*(.24*(value(q*2.1)+value((q+along*.3)*2.1)+value((q+along*.6)*2.1))
           +.14*(value(q*9.)+value((q+along*.09)*9.)));
+        for(int j=0;j<4;j++)strand+=.25*share_*value((q+along*float(j)*.75)*1.9+61.);
       }
       streak=.5+(streak-.5)*1.5;
+      // Only right around the jet the froth closes. Further out it is torn into
+      // strands with dark water between them, wider the weaker the wind.
+      open=smoothstep(.05,.4,driven)*(1.-smoothstep(250.,1500.,blow.w*blow.w))*smoothstep(.7,.3,strand);
     }
     grain=.5*texture2D(pattern,fp*.83).a+.3*texture2D(pattern,mat2(.6,.8,-.8,.6)*fp*1.9).a+.2*texture2D(pattern,fp.yx*4.3).g;
-    grain=mix(grain,.45*grain+.65*streak,smoothstep(.15,.6,gale));
+    grain=mix(grain,.45*grain+.65*streak,smoothstep(.1,.6,driven));
     grain=mix(grain,.5,smoothstep(.1,.4,pixel));
   }
-  float need=.12+.9*mix(weave.r,wide.r,.35)+.55*(.5-grain);
+  float need=.12+.9*mix(weave.r,wide.r,.35)+.55*(.5-grain)+.62*open;
   float plain=smoothstep(.12,.9,pixel);
   // From afar a whitecap is a torn line along its crest, not a spot.
   float torn_=.5*value(row*vec2(.55,.15)+bent)+.5*value(row*vec2(.19,.05)+7.);
@@ -404,7 +476,7 @@ void main(){
   if(clear>.004&&still<60.){
     // The bed, where the bent ray meets it.
     vec2 at=p+ray.xz/down2*min(depth,12.);
-    float below=max(.0,bedDepth(at)+location.y);
+    float below=max(.0,shoreDepth(at)+location.y);
     below=mix(depth,below,step(.0,below));
     vec2 b=at+shoreOrigin;
     float grain=value(b*.9)*.45+value(b*3.7)*.33+value(b*17.)*.22*(1.-plain);

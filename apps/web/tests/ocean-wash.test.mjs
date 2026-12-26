@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cells, emitters, particles, span, Wash } from '../src/sandbox/ocean/wash.ts'
+import { seas } from '../src/sandbox/ocean/liquids.ts'
+import { cells, emitters, foamLife, particles, span, Wash } from '../src/sandbox/ocean/wash.ts'
 import {
   bands,
   ripples,
@@ -48,7 +49,7 @@ test('Throttle cut releases pressure first. Old drops, bubbles and world positio
   assert.equal(wake.emitted, false)
   assert.equal(wake.mist, true)
   close(measure(wake).mass / pressure, Math.exp(-0.5 / 0.49), 0.004)
-  close(measure(wake, 1).mass / bubbles, Math.exp(-0.5 / 1.56), 0.004)
+  close(measure(wake, 1).mass / bubbles, Math.exp(-0.5 / foamLife), 0.004)
   wake.update(frame(1.6, [16, -4]), [drive], [])
   assert.equal(wake.emitted, true)
   assert.deepEqual(wake.launch.slice(0, 16), first)
@@ -56,10 +57,10 @@ test('Throttle cut releases pressure first. Old drops, bubbles and world positio
   for (let i = 2; i <= 6; i++) wake.update(frame(i), [], [])
   assert.equal(wake.mist, false)
   assert.ok(measure(wake, 1).mass > 0)
-  for (let i = 7; i <= 10; i++) wake.update(frame(i), [], [])
+  for (let i = 7; i <= 100; i++) wake.update(frame(i), [], [])
   assert.equal(wake.active, false)
   assert.equal(measure(wake, 1).mass, 0)
-  wake.update(frame(10.1), [drive], [])
+  wake.update(frame(100.1), [drive], [])
   assert.ok(wake.mist)
   assert.equal(wake.impulse[200 * 16 + 1], 0, 'spent particles remain disabled')
 })
@@ -259,8 +260,9 @@ test('both water materials consume the spray history after lift cuts, including 
       const [map] = spray.material.getActiveTextures()
       assert.ok(water.getActiveTextures().includes(map))
       assert.ok(water.options.samplers.includes('washMap'))
-      assert.match(water.shaderPath.vertexSource, /washHeight\(plane,r\)/)
-      assert.match(water.shaderPath.fragmentSource, /washAt\(p\)/)
+      // Each surface has its own way to draw the marks, from the same map.
+      assert.match(water.shaderPath.vertexSource, traced ? /marks\(plane\)/ : /washHeight\(plane,r\)/)
+      assert.match(water.shaderPath.fragmentSource, traced ? /marks\(p\)/ : /washAt\(p\)/)
       let pixels
       const upload = map.update.bind(map)
       map.update = (bytes) => {
@@ -290,11 +292,31 @@ test('both water materials consume the spray history after lift cuts, including 
       assert.deepEqual(spray.getVerticesData('launch'), drops)
       const after = { pixels, east: 0, south: 0 }
       close(measure(after).mass / measure(before).mass, Math.exp(-0.5 / 0.49), 0.008)
-      close(measure(after, 1).mass / measure(before, 1).mass, Math.exp(-0.5 / 1.56), 0.008)
+      close(measure(after, 1).mass / measure(before, 1).mass, Math.exp(-0.5 / (3 * seas.ocean.foams)), 0.008)
     } finally {
       ocean.dispose()
       scene.dispose()
       engine.dispose()
     }
   }
+})
+
+test('Foam from exhaust stays graded, outlives the thrust and lies where the ship was.', () => {
+  const weak = run([{ ...drive, kind: 'jet', force: 0.02 }], 60)
+  const strong = run([drive], 60)
+  const most = (w) => w.pixels.reduce((m, v, i) => (i % 4 === 1 ? Math.max(m, v) : m), 0)
+  assert.ok(most(weak) > 60 && most(weak) < 0.75 * most(strong))
+  // A hover that lasts ten times as long whips up no more than its strength allows.
+  const long = new Wash()
+  for (let i = 0; i <= 600; i++) long.update(frame(i / 60), [{ ...drive, kind: 'jet', force: 0.02 }], [])
+  assert.ok(most(long) < 0.75 * most(strong))
+  const jet = [{ east: 0, south: 0, height: 14, push: 447 }]
+  const w = new Wash()
+  for (let i = 0; i <= 60; i++) w.update(frame(i / 30), [], [], jet)
+  const fresh = measure(w, 1)
+  assert.ok(w.stir[3] > 0.5)
+  for (let i = 1; i <= 200; i++) w.update(frame(2 + i / 20, [i * 0.2, 0]), [], [])
+  const left = measure(w, 1)
+  assert.ok(left.mass > 0.5 * fresh.mass && Math.abs(left.x) < 1.5)
+  assert.ok(w.stir[3] < 0.01)
 })

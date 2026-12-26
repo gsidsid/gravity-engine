@@ -2,8 +2,9 @@ import type {LandData} from '../../land/field'
 import type {SitePlan} from '../../simulation/sites'
 import {surveyConcourse} from '../concourse/survey'
 import {bearings,radius} from './bearings'
+import {rightsOfWay,type Alignment} from './alignments'
 import {reserves} from './reserves'
-import {deckHalf, intercityPlan, railHeight,type Ground,type Available,type Point,type IntercityPlan} from './survey'
+import {deckHalf,guideway,surveyed,railHeight,type Ground,type Available,type Point,type IntercityPlan} from './survey'
 
 const step=774
 const setback=121
@@ -122,7 +123,7 @@ function traverse(chart:Chart,reach:number,limit:number,offset:number) {
  return options.sort((a,b)=>a.rank-b.rank)
 }
 
-function floorHeights({points,stops}:Path,ground:Ground){
+function floorHeights({points,stops}:Alignment,ground:Ground){
  const headings=points.slice(1).map(([x,z],i)=> Math.atan2(z-points[i][1],x-points[i][0]))
  return stops.map(i=>{
   const a=headings[Math.max(0,i-1)],b=headings[Math.min(i,headings.length-1)]
@@ -131,19 +132,21 @@ function floorHeights({points,stops}:Path,ground:Ground){
   const p={x,z,turn,seed:0,y:railHeight}
   const large=surveyConcourse(p,'exchange',ground)
   const small=surveyConcourse(p,'arcade',ground)
-  return Math.max(-large.clearance,-small.clearance)+.55
+  return Math.max(-large.clearance,-small.clearance)+.85
  })
 }
 
 // Never return a provisional route. Recheck every chord of the curved
 // deck including the overrun buffers, and verify the entire support
 // range of both station designs after the maximum grade is imposed.
-function check(path:Path,seed:number,{ground,clear,landside,offRoad}:Chart){
+function check(path:Alignment,seed:number,{ground,clear,landside,offRoad}:Chart,index=0){
  const {points,stops}=path
+ for(const i of stops){
+   if(!clear(points[i][0],points[i][1],setback))return
+ }
  const floors=floorHeights(path,ground)
- const plan=intercityPlan([{seed,points,stops,floors}],ground,clear)
- for(const g of plan.guides){
-   let span=0
+ const g=guideway({seed,points,stops,floors},ground,index)
+ let span=0
    for(const p of g.nodes){
      if(!landside(p.x,p.z,deckHalf+5)||p.y-ground(p.x,p.z)>79)return
      // Short elevated crossings are admissible. No rail line may run
@@ -155,10 +158,9 @@ function check(path:Path,seed:number,{ground,clear,landside,offRoad}:Chart){
    for(const p of g.stations){
      if(!surveyConcourse(p,'exchange',ground).fit||!surveyConcourse(p,'arcade',ground).fit)return
    }
- }
- const feet=plan.guides.flatMap(g=>bearings(g,ground,clear))
+ const feet=bearings(g,ground,clear)
  for(let i=1;i<feet.length;i++)if(feet[i].distance-feet[i-1].distance>118)return
- return plan
+ return g
 }
 
 function result(plan:IntercityPlan,landside:Available):IntercityNetwork{
@@ -181,12 +183,21 @@ export function intercityNetwork(data:LandData,site:SitePlan,avoid?:Available):I
  const chart=reserves(data,site,avoid)
  const {ground,clear,landside}=chart
  const seed=Math.imul(data.seed^0x6381,0x9e3779b1)>>>0
+ const reserved=rightsOfWay(data.theme,data.seed)
+ if(reserved){
+  const guides=[]
+  for(const [i,path] of reserved.entries()){
+   const g=check(path,(seed+Math.imul(i,43019))>>>0,chart,guides.length)
+   if(g)guides.push(g)
+  }
+  if(guides.length)return result(surveyed(guides,ground,clear),landside)
+ }
  for(const [reach,limit,offset] of [[6900,23,0],[8800,26,.39],[11500,29,-.31]]){
   const options=traverse(chart,reach,limit,offset)
   for(const {line} of options.slice(0,12)){
-   const plan=check(line,seed,chart)
-   if(plan)return result(plan,landside)
+   const g=check(line,seed,chart)
+   if(g)return result(surveyed([g],ground,clear),landside)
   }
  }
- return result(intercityPlan([],ground,clear),landside)
+ return result(surveyed([],ground,clear),landside)
 }
