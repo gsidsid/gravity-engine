@@ -41,6 +41,8 @@ jobs:
 
   views:
     needs: engine
+    permissions:
+      contents: write
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -67,6 +69,16 @@ jobs:
           for style in calm fair bold towering; do
             node scripts/tour.mjs "artifacts/clouds/$style" --only sky-a,sky-b,sky-d --query "quality=high&clouds=$style" || true
           done
+      - name: Publish the pictures on their own branch
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd apps/web/artifacts/clouds
+          git init -q -b pictures
+          git add -A
+          git -c user.name=tour -c user.email=actions@users.noreply.github.com commit -qm "Views of $GITHUB_SHA"
+          git push -q "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/work/tour-$GITHUB_RUN_ID"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
