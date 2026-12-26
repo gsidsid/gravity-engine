@@ -12,15 +12,19 @@
 //!
 //! Only + - * /, square root and floor are used on numbers that reach a
 //! height, so a server and a browser get the same bits.
+#[cfg_attr(not(test), expect(dead_code, reason = "no world has dunes yet"))]
+mod dunes;
 mod impact;
 mod nature;
 mod scarp;
+mod volcano;
 pub use impact::Impacts;
 pub use nature::Nature;
 pub use scarp::Scarps;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+pub use volcano::{Magma, Volcanoes};
 
 type V = [f64; 3];
 
