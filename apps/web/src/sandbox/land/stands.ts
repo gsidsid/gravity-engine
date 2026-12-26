@@ -400,7 +400,7 @@ export function* stands(
     return plot
   }
   type Plot = ReturnType<typeof grove>
-  // At most 560,000 triangles when every slot is full: 340 for the leaves of
+  // At most 645,000 triangles when every slot is full: 340 for the leaves of
   // trees, about 110 for their wood, 67 and 44 for the plants below them.
   const slots = { trees: 8, herbs: 14 }
   const close20 = hire && own('Grown trees', slots.trees, 6144, true, [32768, 48000]),

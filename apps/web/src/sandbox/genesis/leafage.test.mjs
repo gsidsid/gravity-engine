@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { box, corners, entry, piece, unfold } from './leafage.ts'
 import { natives } from './natives.ts'
 import { pack } from './pack.ts'
+import { shows, stride } from './quads.ts'
 
 const kind = (id) => natives.findIndex((n) => n.id === id)
-const plant = (id, x = 40, room = 32768) =>
+const tree = (id, x = 40, room = 32768) =>
   pack({
     id: 1,
     species: kind(id),
@@ -18,7 +19,8 @@ const plant = (id, x = 40, room = 32768) =>
     quads: 6144,
     world: 7,
     leaves: room,
-  }).leaves
+  })
+const plant = (...o) => tree(...o).leaves
 const at = (table, n) => {
   const [a, b] = [table[n * 4], table[n * 4 + 1]]
   const span = (v, low, high) => low + ((high - low) * v) / 65535
@@ -90,4 +92,22 @@ test('light falls off down through the crown, and ways survive the folding', () 
     [-0.7, 0.6],
   ])
     assert.ok(Math.abs(Math.hypot(...unfold(u, v)) - 1) < 1e-9)
+})
+
+test('trees grown before it do not change a tree', () => {
+  // The worker learns from each how many leaves of the next it can use.
+  const first = plant('aspen', 40, 8192)
+  for (const x of [48, 56, 64]) plant('aspen', x, 8192)
+  assert.deepEqual(plant('aspen', 40, 8192), first)
+})
+
+test('climbers and ropes hang in trees of warm wet woods', () => {
+  for (const id of ['kapok', 'mangrove'])
+    for (const room of [32768, 8192]) {
+      const { data, quads } = tree(id, 40, room),
+        parts = new Uint8Array(data)
+      let fans = 0
+      for (let n = 0; n < quads; n++) if (parts[n * 4 * stride + 12] % 32 === shows.fan) fans++
+      assert.ok(fans > 10, `${id} ${room} ${fans}`)
+    }
 })
