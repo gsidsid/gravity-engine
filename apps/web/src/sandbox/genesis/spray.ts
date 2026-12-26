@@ -59,8 +59,18 @@ void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,ino
     // Full in the middle and ragged at the rim, so few pixels are in doubt.
     float rag=.16*sin(a*N*2.7+6.*r.y)+.1*sin(a*N*6.1+6.*r.z+c*N*2.);
     float in_=(1.-smoothstep(.7,.9,ac*N/(broad?.95:.72)+rag))*smoothstep(-.1*len,.1*len,a)*(1.-smoothstep(L+.2*len,L+.5*len,a));
+    float tone=.5+.24*(r.x-.5)+.5*rag;
+    if(broad){
+      // Leaves are gone but bunches of them still show, with gaps between the
+      // more the narrower they are. Without them a twig is a smooth sheet.
+      vec2 b=vec2(a*per*.4,c*N*2.2);
+      float seen=1.-smoothstep(.5,1.1,foot*max(per*.4,N*2.2));
+      vec4 q=fate(key^0x2Fu,uint(int(floor(b.x))*61+int(floor(b.y+.5*mod(floor(b.x),2.)))+9000));
+      in_*=mix(1.,step(q.x,mix(.62,.86,slim)),seen);
+      tone+=.22*(q.y-.5)*seen;
+    }
     float cover=in_*blur;
-    if(cover>best.a)best=vec4(.5+.24*(r.x-.5)+.5*rag,1.,0.,max(best.a*(1.-blur),cover));
+    if(cover>best.a)best=vec4(tone,1.,0.,max(best.a*(1.-blur),cover));
   }
 }
 varying float broadLeaved;
@@ -239,7 +249,10 @@ vec4 organAt(vec2 uv,float species,vec3 n){
   if(organKind<5.5)return bristle(uv,key);
   if(organKind<6.5)return blossom(uv,key);
   organFlesh=true;
-  return vec4(.42+.2*fate(uint(uv.x*37.)*97u+uint(uv.y*61.),5u).x,1.,0.,1.);
+  // A single seed or cone is a card with round ends, an ear is a tube.
+  vec2 e=uv*2.-1.;
+  float whole=organ.z>0.?1.-smoothstep(.8,1.,dot(e,e)):1.;
+  return vec4(.42+.2*fate(uint(uv.x*37.)*97u+uint(uv.y*61.),5u).x,1.,0.,whole);
 }
 `
 /** Old skin of a stem, as in `bark.ts`: plates between cracks, or pores pulled

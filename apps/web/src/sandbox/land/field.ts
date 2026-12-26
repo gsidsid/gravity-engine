@@ -102,7 +102,8 @@ export function alive({ vertices, biomes, theme }: LandData) {
   return false
 }
 /** Share of a place that is bare rock, as `ground.ts` draws it: steep faces,
- * and crests a little sooner. `stony` is the survey's own share of rock. */
+ * and crests a little sooner. Grass holds on
+ * between ledges for a while, so it comes slowly. `stony` is the survey's own share of rock. */
 export function barren(data: LandData, x: number, z: number, stony = 0) {
   const reach = 2.5
   const slope =
@@ -115,7 +116,7 @@ export function barren(data: LandData, x: number, z: number, stony = 0) {
   if (grade < 0.05) return 0
   const crest = 1 - smooth(hollow(data, x, z) / 0.2)
   return Math.max(
-    smooth((grade + 0.05 * crest - 0.14) / 0.1),
+    smooth((grade + 0.05 * crest - 0.17) / 0.16),
     smooth((stony - 0.4) / 0.4) * smooth((grade - 0.05) / 0.1),
   )
 }
