@@ -5,6 +5,7 @@
 //! that a smaller world keeps its light, warmth, air and gravity.
 mod air;
 mod generate;
+mod giant;
 mod ground;
 mod planet;
 mod scale;
