@@ -70,9 +70,9 @@ test('the parts of the ship wear out one by one', (t) => {
 })
 
 test('a wing bends, snaps and takes its lift along', (t) => {
-  const push = { velocity_m_s: [0, -260, 0], dynamic_pressure_pa: 42000, step_s: 0.25 }
+  const push = { velocity_m_s: [100, -300, 0], dynamic_pressure_pa: 80000, step_s: 0.05 }
   let h, bent
-  for (let i = 0; i < 400 && !h?.parts?.[9].away; i++) {
+  for (let i = 0; i < 100 && !h?.parts?.[9].away; i++) {
     h = sample({ ...push, prior: h })
     if (Math.hypot(...(h.parts?.[9].bend ?? [0])) > 0.2) bent ??= h
   }

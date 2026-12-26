@@ -61,7 +61,7 @@ function solve(setup:Setup,state?:State,step_s=0,throttle=0,aim:Aim|{inertial:Tr
 }
 type Rig={pose:Pose,stick:Triple,flaps_rad?:number[]}
 /** Parts that broke off, by their place in the airframe. */
-const lost=(parts?:Hardware)=>parts?.parts?.flatMap((p,i)=>p.away?[i]:[])??[]
+const gone=(parts?:Hardware)=>parts?.parts?.flatMap((p,i)=>p.away?[i]:[])??[]
 // Longest piece of flight that the assist answers at once, in seconds.
 const ASSIST=1/60
 /** Airspeed in m/s below which the wings carry the ship. */
@@ -69,7 +69,7 @@ const ENTRY=900
 function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,prior?:Air,rig?:Rig,kit?:Propulsion,worn?:Hardware){
  return JSON.parse(descent(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:dryOf(setup,worn),
   airframe:rig?{attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
-   lost:lost(worn),inertia_kg_m2:inertia(dryOf(setup,worn)+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
+   lost:gone(worn),inertia_kg_m2:inertia(dryOf(setup,worn)+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
   shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
 }
 const texts=new WeakMap<Airframe,string>()
@@ -169,7 +169,7 @@ function standing(list:Float32Array,felled?:Felled[]){
  return list.filter((_,i)=>!down(i-i%row))
 }
 let seeking:{key:string,at:Triple}|undefined
-let regrown=false,fault:unknown
+let regrown=false,lost:unknown
 /** Goes on with the search for up to `ms`. True once it has its answer. */
 function seek(ms:number){
  if(!seeking)return false
@@ -189,11 +189,11 @@ function aside(){
    // Only the page that plants trees shows the place while it is paused.
    if(trees)self.postMessage({kind:'landing'} satisfies Reply)
   }else if(seeking)setTimeout(aside)
- }catch(e){seeking=undefined;fault=e}
+ }catch(e){seeking=undefined;lost=e}
 }
 /** The place to land for a slow ship. A new flight has it at once. */
 function havenOf(t:Tick,fresh:boolean):Haven|null|undefined{
- if(fault){const e=fault;fault=undefined;throw e}
+ if(lost){const e=lost;lost=undefined;throw e}
  const world=worldFor(t.setup),at=world&&!t.air?.landed&&!t.air?.crashed?settling(t,relativeFrame(t)):undefined
  if(!at)return
  const key=JSON.stringify(world)
@@ -371,7 +371,7 @@ function strikes(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Po
  if(!world||!e||world.theme==='ocean')return
  const frame=airframeOf(setup.hull)
  return collide({world,over_m:mag(air.state.position_m)-RADIUS-(air.ground_m??0),reach_m:reachOf(frame),from,to:air.state,pose,turned,
-  mass_kg,inertia_kg_m2:inertia(mass_kg),lost:lost(parts),parts:partsText(setup.hull),trees,felled})
+  mass_kg,inertia_kg_m2:inertia(mass_kg),lost:gone(parts),parts:partsText(setup.hull),trees,felled})
 }
 const reaches=new WeakMap<Airframe,number>()
 /** From the middle of the ship to its furthest point. */
