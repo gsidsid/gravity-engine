@@ -8,7 +8,7 @@ import type {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import type {Tick} from '../simulation/schema'
 import {sceneOptics} from '../view/lensLight'
 import {clamp} from '../simulation/frames'
-import {laminate,waterMap} from './film'
+import {laminate,rimeMap,waterMap} from './film'
 import {glazing} from './weather'
 import {beadField} from './water'
 import fragment from './window.glsl?raw'
@@ -21,7 +21,7 @@ Effect.ShadersStore.gravityWindscreenFragmentShader=fragment
 export function windscreen(scene:Scene,camera:Camera){
   const engine=scene.getEngine(), canvas=engine.getRenderingCanvas()
   const model=glazing(),water=beadField(),incident=Vector3.Zero()
-  let coat:ReturnType<typeof laminate>|undefined,drops:ReturnType<typeof waterMap>|undefined
+  let coat:ReturnType<typeof laminate>|undefined,drops:ReturnType<typeof waterMap>|undefined,rime:ReturnType<typeof rimeMap>|undefined
   let pass:PostProcess|undefined,attached=false
   let current:ReturnType<typeof model.sample>|undefined
   let exposure=0,visibility=0,dx=0,dy=0,lastUpload=-1
@@ -30,11 +30,11 @@ export function windscreen(scene:Scene,camera:Camera){
     attached=false
   }
   function create(){
-    coat=laminate(scene); drops=waterMap(scene)
+    coat=laminate(scene); drops=waterMap(scene); rime=rimeMap(scene)
     const lens=new PostProcess('Pressure glass · forward refraction','gravityWindscreen',{
       engine,size:1,samplingMode:Texture.BILINEAR_SAMPLINGMODE,
       uniforms:['surfaceState','weather','slip','eyeSun','depth'],
-      samplers:['thickness','coating','rangeMap']
+      samplers:['thickness','coating','rime','rangeMap']
     })
     lens.autoClear=false
     lens.onApplyObservable.add(effect=>{
@@ -45,8 +45,9 @@ export function windscreen(scene:Scene,camera:Camera){
       const f=current!.frame
       effect.setTexture('thickness',drops!.texture)
       effect.setTexture('coating',coat!)
+      effect.setTexture('rime',rime!.texture)
       effect.setFloat4('surfaceState',f.wet,f.frost,f.fog,f.dust)
-      effect.setFloat2('weather',f.rain,visibility)
+      effect.setFloat3('weather',f.rain,visibility,f.thaw)
       effect.setFloat4('slip',f.slip,f.up,dx,dy)
       effect.setFloat4('eyeSun',incident.x,incident.y,-incident.z,exposure)
     })
@@ -62,8 +63,9 @@ export function windscreen(scene:Scene,camera:Camera){
       return
     }
     pass??=create()
+    rime!.grow()
     if(recent.start||lastUpload<0||f.time-lastUpload>=1/36){
-      water.advance(f,Math.max(0,f.time-lastUpload),recent.start||lastUpload<0)
+      water.advance(f,Math.max(0,f.time-lastUpload),recent.start||lastUpload<0,rime!.at)
       drops!.draw(water.beads,f.time)
       lastUpload=f.time
     }
@@ -87,7 +89,7 @@ export function windscreen(scene:Scene,camera:Camera){
     }
   }
   return {update,dispose(){
-    detach();pass?.dispose();coat?.dispose();drops?.texture.dispose()
+    detach();pass?.dispose();coat?.dispose();rime?.texture.dispose();drops?.texture.dispose()
     if(canvas){delete canvas.dataset.glass;delete canvas.dataset.moisture}
   }}
 }
