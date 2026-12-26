@@ -11,7 +11,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { surface } from '../light/splice'
+import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
@@ -80,10 +80,13 @@ void lit(vec3 p,vec2 grid){
   .replaceAll('STEPS', f(steps))
   .replaceAll('WRAP', String(wrap))
   .replaceAll('EACH', String(steps + 1))
-// The plot's own matrix carries its place, so the light finds a point by `site`.
-const shared = ('#define CLOSE_GROWTH\n' + lighting + planting)
-  .replace('uniform mat4 world,', 'uniform vec3 site;\nuniform mat4 world,')
-  .replace('vec3 p=(world*vec4(local,1.)).xyz;', 'vec3 p=local+site;')
+// The plot's own matrix carries its place, so the light and the bend of far
+// ground find a point by `site`.
+const shared = splice('#define CLOSE_GROWTH\n' + lighting + planting, [
+  ['uniform mat4 world,', 'uniform vec3 site;\nuniform mat4 world,'],
+  ['vec3 p=(world*vec4(local,1.)).xyz;', 'vec3 p=local+site;'],
+  ['fall((world*vec4(p,1.)).xyz)', 'fall(p+site)'],
+])
 
 const bladeVertex =
   shared +
@@ -395,7 +398,7 @@ export function lawn(
           'site',
           ...(air ? ['sown', ...airUniforms] : []),
         ],
-        samplers: [...common.samplers, 'heightfield', 'cover', 'table'],
+        samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'table'],
       },
     )
     m.backFaceCulling = false

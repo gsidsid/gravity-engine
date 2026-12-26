@@ -183,7 +183,10 @@ export function* stands(
     lawned(scene, data.theme)
       ? lawn(root, data, climate, common, cover, coverExtent)
       : undefined
-  if (turf) materials.push(...turf.materials)
+  if (turf) {
+    materials.push(...turf.materials)
+    for (const m of turf.materials) m.setTexture('terrain', terrain)
+  }
   const streams = new Set<Buffer>()
   let painted: { mesh: Mesh; mat: ShaderMaterial } | undefined
   function layer(name: string, index: number, species = 0) {
