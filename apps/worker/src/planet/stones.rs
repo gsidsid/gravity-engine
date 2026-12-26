@@ -89,8 +89,9 @@ impl Lie for Land<'_> {
                 ..none
             };
         }
-        // Frost and roots lift pieces out of bare rock. They stay where the
-        // ground is not too steep. Snow, sand and soil cover what is thin.
+        // Frost and roots lift pieces out of bare rock. A lone piece slides off
+        // at 35 degrees. Snow, sand and soil cover what is thin.
+        let lone = ((normal[1] - 0.82) / 0.1).clamp(0., 1.) * (1. - s.cover.snow);
         let rests = ((normal[1] - 0.72) / 0.12).clamp(0., 1.);
         // Broken rock heaps up a little steeper, to about 45 degrees. What falls
         // on a steeper face goes on to its foot.
@@ -102,7 +103,7 @@ impl Lie for Land<'_> {
             normal,
             crest: s.crest,
             face: s.face.max(s.loose),
-            loose: (s.loose * rests.max(heaps)).max(thin * rests) * snow,
+            loose: (s.loose * rests.max(heaps) * snow).max(thin * lone),
         }
     }
 }
