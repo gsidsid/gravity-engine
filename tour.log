@@ -1,0 +1,40 @@
+meadow ready after 30.3 s
+meadow has no light map
+show-meadow median 103.0 ms, best 72.8 ms, load 27
+tree-oak-bark median 81.2 ms, best 79.0 ms, load 30
+forest ready after 32.5 s
+forest has no light map
+show-forest median 119.6 ms, best 117.8 ms, load 48
+show-forest-floor median 142.4 ms, best 131.3 ms, load 41
+forest&at=-49.7959,-93.5714,300 ready after 27.8 s
+forest&at=-49.7959,-93.5714,300 has no light map
+tree-spruce-near median 102.0 ms, best 91.4 ms, load 29
+tree-spruce median 120.7 ms, best 109.5 ms, load 28
+tree-spruce-far median 129.8 ms, best 125.5 ms, load 26
+forest&at=45.7457,132.6398,300 ready after 20.9 s
+forest&at=45.7457,132.6398,300 has no light map
+tree-birch median 92.2 ms, best 84.9 ms, load 27
+tree-maple-near median 50.6 ms, best 44.1 ms, load 31
+tree-maple median 99.2 ms, best 90.3 ms, load 31
+tree-maple-far median 94.8 ms, best 90.7 ms, load 31
+tree-oak median 106.4 ms, best 99.8 ms, load 32
+marsh&at=5.8112,93.3696,300 ready after 27.5 s
+marsh&at=5.8112,93.3696,300 has no light map
+swamp-2-ground median 130.4 ms, best 122.5 ms, load 23
+swamp-2-air median 118.2 ms, best 115.9 ms, load 21
+meadow&at=5.2835,165.955,300 ready after 22.6 s
+meadow&at=5.2835,165.955,300 has no light map
+jungle-2-ground median 176.4 ms, best 171.7 ms, load 25
+jungle-2-air median 157.9 ms, best 151.2 ms, load 24
+meadow&at=0.9311,79.1615,300 ready after 16.8 s
+meadow&at=0.9311,79.1615,300 has no light map
+grassland-2-ground median 85.8 ms, best 80.7 ms, load 12
+grassland-2-air median 112.3 ms, best 102.2 ms, load 12
+alpine&at=-49.7959,-93.5714,300 ready after 20.5 s
+alpine&at=-49.7959,-93.5714,300 has no light map
+forest-1-ground median 202.8 ms, best 190.3 ms, load 8
+forest-1-air median 152.2 ms, best 145.1 ms, load 8
+alpine&at=45.7457,132.6398,300 ready after 22.2 s
+alpine&at=45.7457,132.6398,300 has no light map
+forest-2-ground median 91.8 ms, best 88.6 ms, load 12
+forest-2-air median 126.7 ms, best 119.1 ms, load 11
