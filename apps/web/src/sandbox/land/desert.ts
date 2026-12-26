@@ -97,9 +97,11 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   float sky=1.,lit=1.,top=1.; // top: not inside an older crack
   // Nothing shows of the clay under a thick crust.
   if(crust<.99)for(int k=0;k<5;k++){
-    // Cracks fade before they are too fine to see.
-    float fades=1.-smoothstep(.07,.15,footing/size);
-    if(fades<=0.)break;
+    // Cracks fade before they are too fine to see, all plates of an order
+    // together. Then the land is as much darker as they were.
+    float usual=k==0?16.:k==1?.62:k==2?.19:k==3?.06:.02,fades=1.-smoothstep(.06,.16,footing/usual);
+    shade*=1.-(k==1?.13+.05*worn:k==2?.05:0.)*(1.-fades);
+    if(fades<=0.){if(k==1)shade*=.95;break;}
     Cell c=cellAt((k==0?p+4.5*slow.xy+1.9*mid.xy+.7*bent.xy+.3*small.xy:q)/size,key,k==0?.8:.95);
     key=c.key;
     vec2 own=pairOf(mixed(key+9u)),next=pairOf(mixed(c.other+9u)),kind=pairOf(mixed(key+5u));
@@ -129,7 +131,7 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
       sky*=mix(1.,dark,within);
       lit*=mix(1.,to.y,within);
     }
-    float seen=1.-smoothstep(.06,.3,footing/size);
+    float seen=fades*(1.-smoothstep(.05,.2,footing/usual));
     if(seen>0.&&k>0&&k<4){
       float past=max(0.,edge-half_),open_=smoothstep(0.,.002,half_),flat_=1.-within;
       float round_=(k==1?.017+.05*worn:.006)*(.4+1.7*own.x);
