@@ -58,7 +58,11 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
    }
    show()
  }
+ const log=((window as unknown as {__parts?:unknown[][]}).__parts??=[]),born=Math.round(performance.now())
+ let looked=0,frames=0
+ const note=(...what:unknown[])=>log.push([born,parts.length-coming.length,Math.round(performance.now()),...what])
  const after=scene.onAfterRenderObservable.add(()=>{
+   frames++
    try{
      const seen=canvas?.dataset.state==='ready',stands=standing()
      // Let the loading screen lift first.
@@ -66,10 +70,11 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
      // Shaders and textures get their time once the ground is there.
      if(stands&&!stood){stood=true;rested=performance.now()}
      const part=coming[0]
-     if(!part){scene.onAfterRenderObservable.remove(after);return}
+     if(!part){note('end',frames);scene.onAfterRenderObservable.remove(after);return}
      if(!work){
        if(part.when&&!part.when())return
        work=part.work()
+       note('work',frames)
      }
      // Asking what is ready also starts the shaders of the newest pieces. Those
      // of the ground come first.
@@ -81,16 +86,22 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
        const drawing=performance.now()-rested
        built=advance(work,seen?Math.min(most,Math.max(spare,drawing)):stands?most:early)
        rested=performance.now()
+       if(built)note('built',frames)
        if(!built||part.show)return
      }
      if(part.show){
        // One that never comes must not hide the rest for good.
+       if(!ready&&performance.now()-looked>1500){
+         looked=performance.now()
+         note('waits',frames,stands,scene.isReady(),substancesReady(scene),scene.getWaitingItemsCount(),scene.meshes.filter(m=>m.isEnabled()&&m.subMeshes?.length&&!m.isReady(true)).slice(0,6).map(m=>m.name+' / '+m.material?.name),scene.meshes.length)
+       }
        if(!stands||!ready&&performance.now()-rested<1000*patience)return
        // Nobody sees a long frame behind the loading screen.
        if(seen&&part.trial){
          trying??=part.trial()
          if(!trying.next().done)return
        }
+       note('show',frames,ready)
        unveil(part.show,seen&&part.fades!==false)
      }
      coming.shift()
