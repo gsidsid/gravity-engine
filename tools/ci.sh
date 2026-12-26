@@ -56,6 +56,8 @@ sandbox_checks() {
 online_checks() {
   python3 tools/validation/suite.py --tier database --run --fresh
   python3 tools/validation/suite.py --tier long --run --fresh
+  # Some web tests fly the worker itself.
+  GRAVITY_WASM_PROFILE=release tools/wasm.sh
   python3 tools/validation/suite.py --tier client --run --fresh
   # Compile both profiles outside the world drill's process timeout.
   for feature in physical workshop; do
