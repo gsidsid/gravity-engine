@@ -142,17 +142,17 @@ mod tests {
             let ((s, c), (y, x)) = (lat.to_radians().sin_cos(), lon.to_radians().sin_cos());
             Vec3::new(c * x, c * y, s)
         };
-        let sand_sea = planet.loose_at(at(-23.188, 52.9814)).unwrap();
-        let clay_pan = planet.loose_at(at(25.8649, -104.7515)).unwrap();
-        let stony = planet.loose_at(at(26.2901, -124.8136)).unwrap();
+        let sand_sea = planet.loose_at(at(-24.761, 53.0436)).unwrap();
+        let clay_pan = planet.loose_at(at(27.0971, 90.1786)).unwrap();
+        let stony = planet.loose_at(at(26.6902, -177.1739)).unwrap();
         println!("{sand_sea:?} {clay_pan:?} {stony:?}");
         let hangs = |[sand, clay]: [f64; 2]| fair_kg_m3(sand, clay, 0., 12.);
-        let meadow = planet.loose_at(at(42.2281, -139.4487)).unwrap();
+        let meadow = planet.loose_at(at(38.1095, -1.0869)).unwrap();
         assert!(sand_sea[0] > 0.5 && clay_pan[1] > 0.1);
         assert!(hangs(sand_sea) > hangs(stony) && hangs(stony) > 1e-7);
         assert_eq!(hangs(meadow), 0.);
         // No step on the way into the desert, and the same again from memory.
-        let way = |i: i32| planet.loose_at(at(-23.188, 52.9814 + 5e-4 * f64::from(i)));
+        let way = |i: i32| planet.loose_at(at(-24.761, 53.0436 + 5e-4 * f64::from(i)));
         let first: Vec<_> = (0..800).map(|i| way(i).unwrap()).collect();
         for (i, pair) in first.windows(2).enumerate() {
             assert!((pair[1][0] - pair[0][0]).abs() < 0.03, "{i}: {pair:?}");
@@ -161,7 +161,7 @@ mod tests {
         assert_eq!(
             planet
                 .clone()
-                .loose_at(at(-23.188, 52.9814 + 5e-4 * 77.))
+                .loose_at(at(-24.761, 53.0436 + 5e-4 * 77.))
                 .unwrap(),
             first[77]
         );

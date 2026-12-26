@@ -15,6 +15,8 @@ export type Site = {
   shade: number
   /** Depth of still water, metres. Below 0 how far the ground is from it. */
   pool?: number
+  /** Share of the ground around that is marsh, 0 to 1. */
+  marsh?: number
 }
 /** `lead` is what `well` counts for when a place is settled. */
 type Rival = { species: number; well: number; lead: number }
@@ -71,7 +73,10 @@ export function rivals(at: Site, room: Room): Rival[] {
     const wades = tree && genome.wet > 0.92 ? 0.03 + 0.97 * rise(at.pool ?? -0.5, -0.35, 0) : 1
     // Leaves made for the dark scorch and dry out in the open.
     const burnt = tree ? 0 : 0.9 * rise(genome.shade, 0.7, 0.9) * (1 - rise(at.shade, 0.05, 0.5))
-    const well = ((1 - burnt) * wades * does * (1 - 0.98 * slow * drift)) / (1 + spare * spare * spare)
+    // Waterside plants of the open are overgrown too. Rain alone makes no marsh.
+    const waterside = tree ? 0 : rise(genome.wet, 0.8, 0.85) * (1 - rise(genome.shade, 0.55, 0.75))
+    const drowned = 1 - waterside * 0.97 * (1 - rise(at.marsh ?? 1, 0.15, 0.6))
+    const well = ((1 - burnt) * wades * drowned * does * (1 - 0.98 * slow * drift)) / (1 + spare * spare * spare)
     if (well <= least) continue
     best = Math.max(best, well)
     out.push({ species, well, lead: 0 })

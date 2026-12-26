@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import init,{landscape,landscape_share,atlas,site_plan,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
+import init,{landscape,landscape_share,site_plan,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
@@ -8,6 +8,7 @@ import {offSite,unpackRubble} from '../land/rubble.ts'
 import {releasedRoads,takeRoads} from '../simulation/releasedRoads.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
 import type {Theme} from '../simulation/worlds.ts'
+import {goTo} from '../simulation/body.ts'
 import {seating,unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 
 const ready=init()
@@ -28,7 +29,6 @@ function nameOf(q:SurveyRequest){
    case 'seat':return pieceName(world,'seat',q.from,q.end,...q.at??[0,0])
    case 'tile':case 'rubble':return pieceName(world,q.kind,q.tile.level,q.tile.x,q.tile.z)
    case 'gravel':return pieceName(world,'gravel',q.x,q.z)
-   case 'atlas':return pieceName(world,'atlas',q.width)
    case 'rocks':case 'region':case 'paint':return pieceName(world,q.kind)
  }
 }
@@ -78,6 +78,7 @@ async function pave(world:SurveyRequest['world'],plan?:Float64Array|null){
 }
 self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
  try{
+    goTo(q.world)
     if(q.kind==='roads'){await pave(q.world,q.plan);return}
     const name=nameOf(q),known=name?await kept.take<SurveyResult>(name):undefined
     if(known){
@@ -107,9 +108,6 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       const data=unpack(packed,parts>1?q:undefined)
       if(q.world.port&&!part)data.site=decodeSite(site_plan(key))
       await send({kind:q.kind,part,data},[packed.buffer],name)
-    }else if(q.kind==='atlas'){
-      const pixels=atlas(key,q.width)
-      await send({kind:q.kind,pixels,width:q.width},[pixels.buffer],name)
     }else if(q.kind==='seat'){
       const {heights,cover}=unseat(ground_seat(key,seating.step/8,seating.half,q.from,q.end,...(q.at??[0,0]) as [number,number]))
       await send({kind:q.kind,from:q.from,heights,cover},[heights.buffer as ArrayBuffer],name)

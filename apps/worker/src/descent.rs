@@ -27,13 +27,10 @@ use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 pub(crate) use support::{LIFT_EXHAUST, VENTRAL_N};
 
-const R: f64 = 6_371_000.;
-const MU: f64 = 3.986_004_418e14;
-const SPIN: f64 = 7.292_115e-5;
 const FULL: f64 = 200_000.;
-use crate::sandbox::Drive;
 #[cfg(test)]
 use crate::sandbox::EXHAUST;
+use crate::{pull::Pull, sandbox::Drive};
 
 impl Drive {
     pub(super) fn lift_exhaust(self) -> f64 {
@@ -130,7 +127,11 @@ struct Output {
 /// The landing range that apps/web/src/sandbox/terrain draws. This repeats
 /// height.ts there, operation for operation, so every vertex has the same bits.
 mod range {
-    use super::{R, SPIN, Vec3};
+    use super::Vec3;
+    use crate::pull::Pull;
+
+    /// Only flights without a world of their own land here.
+    const HOME: Pull = Pull::OLDER;
 
     const GRID: i32 = 225;
     /// Above every height `at` can return: 1220 + 134 + 57 - 21.
@@ -239,7 +240,7 @@ mod range {
         }
         /// East, up and south at the pad after `time` seconds of rotation.
         fn axes(&self, time: f64) -> [Vec3; 3] {
-            let (sin, cos) = (SPIN * time).sin_cos();
+            let (sin, cos) = (HOME.spin * time).sin_cos();
             let turn = |v: Vec3| Vec3::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos, v.z);
             let (east, up) = (turn(self.east), turn(self.up));
             [east, up, east.cross(&up)]
@@ -247,7 +248,7 @@ mod range {
         /// East and south offsets of the ground under `r`.
         pub fn offset(&self, r: Vec3, time: f64) -> Option<(f64, f64)> {
             let ([east, up, south], down) = (self.axes(time), r.normalize());
-            (down.dot(&up) > 0.).then(|| (R * down.dot(&east), R * down.dot(&south)))
+            (down.dot(&up) > 0.).then(|| (HOME.r * down.dot(&east), HOME.r * down.dot(&south)))
         }
         /// Height above the sphere and the outward normal under `r`.
         pub fn ground(&self, r: Vec3, time: f64) -> (f64, Vec3) {
@@ -295,10 +296,6 @@ pub(crate) fn atmosphere() -> Column {
     Column { layers }
 }
 
-fn relative(body: Body) -> Vec3 {
-    body.v_m_s - (Vec3::z() * SPIN).cross(&body.r_m)
-}
-
 #[derive(Clone, Copy)]
 struct Snapshot {
     body: Body,
@@ -317,6 +314,7 @@ impl Snapshot {
 }
 
 struct Descent<'a> {
+    pull: Pull,
     air: Stratified<'a>,
     nose: Vec3,
     dry: f64,
@@ -344,6 +342,10 @@ fn between([a, b]: &[Air; 2], share: f64) -> Air {
 }
 
 impl Descent<'_> {
+    /// Speed over the turning ground.
+    fn relative(&self, body: Body) -> Vec3 {
+        body.v_m_s - self.pull.turn().cross(&body.r_m)
+    }
     /// Contact height above the sphere and the outward normal under a point.
     fn surface(&self, r: Vec3, elapsed: f64) -> Result<(f64, Vec3), String> {
         if let Some(world) = &self.world {
@@ -352,17 +354,19 @@ impl Descent<'_> {
         }
         let (height, normal) = match &self.site {
             // Most of a flight is above every hill.
-            Some(site) if r.norm() < R + range::PEAK => site.ground(r, self.epoch + elapsed),
+            Some(site) if r.norm() < self.pull.r + range::PEAK => {
+                site.ground(r, self.epoch + elapsed)
+            }
             _ => (0., r.normalize()),
         };
         Ok((height + self.kit.height(r), normal))
     }
     fn ground(&self, s: Snapshot) -> Result<bool, String> {
         let r = s.body.r_m.norm();
-        if r > R + self.limits.0 + self.kit.bound() + SURFACE_EPS {
+        if r > self.pull.r + self.limits.0 + self.kit.bound() + SURFACE_EPS {
             return Ok(false);
         }
-        Ok(r <= R + self.surface(s.body.r_m, s.elapsed)?.0 + SURFACE_EPS)
+        Ok(r <= self.pull.r + self.surface(s.body.r_m, s.elapsed)?.0 + SURFACE_EPS)
     }
 
     fn launch(&self, q: &Input) -> Result<Snapshot, String> {
@@ -386,7 +390,7 @@ impl Descent<'_> {
             || !(0. ..=1e12).contains(&s.time_s)
             || !(0. ..=5.).contains(&q.step_s)
             || !(0. ..=1.).contains(&q.throttle)
-            || !(R - SURFACE_EPS..=R + 500_000.).contains(&body.r_m.norm())
+            || !(self.pull.r - SURFACE_EPS..=self.pull.r + 500_000.).contains(&body.r_m.norm())
             || !(0. ..=30_000.).contains(&body.v_m_s.norm())
             || q.step_s > 0. && (q.step_s < 1e-9 || s.time_s + q.step_s == s.time_s)
         {
@@ -395,7 +399,7 @@ impl Descent<'_> {
         // A moving support can extend past the shell during an integration
         // piece. Accept that first contact, but never a centre below terrain.
         if body.r_m.norm()
-            < R + self.surface(body.r_m, 0.)?.0 - self.kit.height(body.r_m) - SURFACE_EPS
+            < self.pull.r + self.surface(body.r_m, 0.)?.0 - self.kit.height(body.r_m) - SURFACE_EPS
             && !(q.step_s == 0.
                 && self
                     .world
@@ -502,7 +506,8 @@ impl Descent<'_> {
         };
         let from = self.push(f, s.body, s.elapsed)?;
         let mut end = s.body;
-        let change = PointMass(MU).acceleration(0., &end) + from.0 / end.mass_kg + jets(0.);
+        let change =
+            PointMass(self.pull.mu).acceleration(0., &end) + from.0 / end.mass_kg + jets(0.);
         end.r_m += (end.v_m_s + change * (0.5 * dt)) * dt;
         end.v_m_s += change * dt;
         Ok(Some([from, self.push(f, end, s.elapsed + dt)?]))
@@ -548,7 +553,7 @@ impl Descent<'_> {
         ];
         let invalid = Cell::new(false);
         let field = |t: f64, b: &Body| {
-            let gravity = PointMass(MU).acceleration(t, b);
+            let gravity = PointMass(self.pull.mu).acceleration(t, b);
             if let Some([from, to]) = &load {
                 return gravity + (from.0.lerp(&to.0, t / dt) + jets) / mass(t);
             }
@@ -602,8 +607,13 @@ impl Descent<'_> {
         let dt = b.elapsed - a.elapsed;
         let (p, q) = (a.body.r_m, b.body.r_m);
         let (v, w) = (a.body.v_m_s * dt, b.body.v_m_s * dt);
-        let travel = (relative(a.body).norm().max(relative(b.body).norm()) + self.limits.2) * dt;
-        if p.norm().min(q.norm()) > R + self.limits.0 + self.kit.bound() + travel {
+        let travel = (self
+            .relative(a.body)
+            .norm()
+            .max(self.relative(b.body).norm())
+            + self.limits.2)
+            * dt;
+        if p.norm().min(q.norm()) > self.pull.r + self.limits.0 + self.kit.bound() + travel {
             return Ok(None);
         }
         if let Some(world) = &self.world {
@@ -621,7 +631,7 @@ impl Descent<'_> {
             let (f2, f3) = (f * f, f * f * f);
             let bend = v * (f3 - 2. * f2 + f) + w * (f3 - f2);
             let r = p + (q - p) * (3. * f2 - 2. * f3) + bend;
-            Ok::<_, String>(r.norm() - R - self.surface(r, a.elapsed + dt * f)?.0)
+            Ok::<_, String>(r.norm() - self.pull.r - self.surface(r, a.elapsed + dt * f)?.0)
         };
         let count = travel.ceil().max(1.) as usize;
         if count > 8192 {
@@ -670,21 +680,22 @@ impl Descent<'_> {
         // frame. Bound airspeed by thrust and gravity, and radial curvature
         // by the largest projected area, drag coefficient and air density.
         let accel = force / self.dry;
-        let speed = relative(s.body).norm() + (12. + accel) * dt;
+        let speed = self.relative(s.body).norm() + (12. + accel) * dt;
         let push = match &self.frame {
             Some(f) => f.most_force_n(1.22, speed),
             None => 0.5 * 1.22 * 36. * 1.35 * speed.powi(2),
         };
-        let curvature = (speed + 510.).powi(2) / (R - 5000.) + accel + push / self.dry;
+        let curvature = (speed + 510.).powi(2) / (self.pull.r - 5000.) + accel + push / self.dry;
         let vertical = s.body.r_m.normalize().dot(&s.body.v_m_s);
         let mut next = self.trial(s, dt)?;
         // Search the earlier half before accepting an ambiguous grazing pass.
         while vertical + curvature * dt > 0.
             && s.body.r_m.norm().min(next.body.r_m.norm()) - curvature * dt * dt / 8.
-                <= R + self
-                    .kit
-                    .height(s.body.r_m)
-                    .max(self.kit.height(next.body.r_m))
+                <= self.pull.r
+                    + self
+                        .kit
+                        .height(s.body.r_m)
+                        .max(self.kit.height(next.body.r_m))
             && curvature * dt * dt / 8. > SURFACE_EPS * 0.01
         {
             dt *= 0.5;
@@ -749,12 +760,12 @@ impl Descent<'_> {
         } else {
             false
         };
-        if ground && !wall && (s.body.r_m.norm() - R - height).abs() > margin {
-            s.body.r_m = s.body.r_m.normalize() * (R + height);
+        if ground && !wall && (s.body.r_m.norm() - self.pull.r - height).abs() > margin {
+            s.body.r_m = s.body.r_m.normalize() * (self.pull.r + height);
         }
         // Read the ground again at the stored position, so a restore repeats it.
         let (ground_m, normal) = self.surface(s.body.r_m, s.elapsed)?;
-        let w = relative(s.body);
+        let w = self.relative(s.body);
         let up = s.body.r_m.normalize();
         let vertical_m_s = w.dot(&up);
         let (air, _) = self.exchange(s.body, s.elapsed)?;
@@ -891,7 +902,8 @@ pub(super) fn run(input: &str) -> Result<String, String> {
         .map(|f| Airframe::new(f, axis))
         .transpose()?;
     let column = atmosphere();
-    let air = column.bind(R, Vec3::z() * SPIN, i64::MIN, i64::MAX)?;
+    let pull = Pull::of(q.world.is_some_and(|w| w.globe));
+    let air = column.bind(pull.r, pull.turn(), i64::MIN, i64::MAX)?;
     if q.world.is_some() && q.pad.is_some() {
         return Err("choose either the reference range or a seeded world".into());
     }
@@ -905,6 +917,7 @@ pub(super) fn run(input: &str) -> Result<String, String> {
         return Err("slender drag coefficient outside limits".into());
     }
     Descent {
+        pull,
         frame,
         slender: q.slender_drag,
         world,
@@ -925,6 +938,8 @@ pub(super) fn run(input: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const R: f64 = Pull::OLDER.r;
+    const SPIN: f64 = Pull::OLDER.spin;
     use gravity_spatial::rotation;
     use serde_json::{Value, json};
 

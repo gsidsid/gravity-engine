@@ -33,7 +33,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       ],
       before(
         'float glint=',
-        `gN=n;gRough=mix(mix(mix(.95,.8,rock),.82,snow),.12,sat(slick*1.2));gRough=mix(gRough,iceRough,blue);
+        `gN=n;gRough=mix(mix(mix(coarse_,.8,rock),.82,snow),.12,sat(slick*1.2));gRough=mix(gRough,iceRough,blue);
   // Still water lies level. Thin ice covers it where the day stays below freezing.
   float still_=pond*(1.-snow),lid=1.-smoothstep(272.,274.,biome.z);
   gRough=mix(gRough,mix(.05,.2,lid),still_);
@@ -74,7 +74,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   if(low.a>0.&&biome.w>.01)cover_=fallen(cover_,p.xz,.9*sat(biome.w)*(.2+.8*smoothstep(.05,.5,shade))*(1.-.5*smoothstep(.5,.9,biome.x)),biome.x,min(coarse,1.6*sqrt(coarse*narrow)));
   gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
   gAo=mix(gAo,sat(illumination.g*(1.-.5*shade))*mattedLight.y,low.a);gCrease=mix(gCrease,1.,low.a);
-  gSun=mix(gSun,illumination.r*(1.-.91*shade)*mattedLight.x,low.a);
+  gSun=mix(gSun,illumination.r*(1.-.91*flecked)*mattedLight.x,low.a);
   gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));
 #endif
   // Crowns are not in the traced scene. They hide most of the sky from the soil,

@@ -220,15 +220,15 @@ void main(){
   // long side, where the picture is steadied over time.
   float footing=max(min(length(px),length(py)),.4*max(length(px),length(py)));
   // Packed snow and frozen ground have forms of their own, lower than a triangle.
-  Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.)));
+  Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.),0u));
   float oldIce=glacial(),clear=-1.;
   if(oldIce>.01)clear=swept(p.xz,dot(n.xz,lay)*3.,side.w)-.12-.5*(1.-oldIce)+.8*(1.-smoothstep(.2,.8,dry.z));
   float packed=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
   form.snow=packed;form.cracked*=1.-smoothstep(1.5,6.,footing);
   form.cracked*=1.-.85*packed;
   if(form.cracked>0.)form.dry=smoothstep(-.12,.16,swell(p.xz/90.+1.).x+.6*(.5-biome.x)+.3*side.w);
-  Home home=Home(p.xz,vec2(1.,0.),1e9,vec2(0.));
-  if(yearly()<277.)home=homeAt(p.xz);
+  Home home=Home(p.xz,vec2(1.,0.),1e9,vec2(0.),sown);
+  if(yearly()<277.||dry.y>.05)home=homeAt(p.xz);
   if(form.cracked>.01)form.crack=wedgeAt(home);
   float marshy=form.cracked>.01||yearly()<272.?lowland(p.xz,biome.x,1.-side.y/length(side.xyz)):0.;
   form.dry*=1.-smoothstep(-.1,.2,marshy-.68);
@@ -347,7 +347,7 @@ void main(){
   rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter+.3*face.high)*smoothstep(.05,.16,grade*loosened));
   float scree=smoothstep(.075,.16,grade*loosened+.07*jitter*loosened)*smoothstep(.12,.55,dry.w+.5*jitter-.5*crest);
   // Below a face the stones lie as steep as they can, and little grows there.
-  scree=max(scree,smoothstep(.12,.17,grade*loosened+.05*jitter)*smoothstep(.15,-.25,crest+.5*(broad.w-.5)+.3*jitter));
+  scree=max(scree,smoothstep(.12,.17,grade*loosened+.05*jitter)*(1.-smoothstep(-.25,.15,crest+.5*(broad.w-.5)+.3*jitter)));
   // Loose edges break up at every scale, so none is a blur.
   float torn=1.6*fleck.x+.9*ragged.y;
   rock=smoothstep(.3,.7,rock+torn*rock*(1.-rock)*(1.-wall));
@@ -446,6 +446,7 @@ void main(){
   // Clay that dried on level ground, and floors of stone where the wind took
   // the sand away.
   vec2 dryLight=vec2(1.);
+  float coarse_=.95,stones=0.;
   float parting=dry.y*(1.-sat(living));
 #ifdef GLOBE
   float ragged_=.5*fleck.x+.3*(mid.w-.5);
@@ -454,23 +455,34 @@ void main(){
 #else
   float pan=panned(parting,grade,crest,broad.z),blown=drifted(parting,pan,broad.w);
 #endif
+  // Laid out from the closest station, so it stays in place when a flight
+  // changes its chart.
+  uint chart_=sown;sown=home.key;
+  mat2 facing=mat2(home.turn,vec2(-home.turn.y,home.turn.x));
+  vec3 sunHome=vec3(sun.xz*facing,sun.y).xzy,vHome=vec3(v.xz*facing,v.y).xzy;
+  // The clay of two stations doesn't match. Sand has drifted over the seam.
+  pan*=smoothstep(0.,1.,(home.edge-1.5)/(7.+22.*broad.w)+.5*fleck.x+.7*(mid.w-.5));
   if(pan>.02){
-    Dried o=driedAt(p.xz,pan,footing,v,sun);
+    Bed o=driedAt(home.p,pan,footing,vHome,sunHome);
     ground=mix(ground,clayOf(soil)*o.tone,o.whole);
-    grad.xz=mix(grad.xz,2.*o.lean,o.whole);
+    grad.xz=mix(grad.xz,2.*(facing*o.lean),o.whole);
     dryLight=mix(dryLight,vec2(o.lit,o.open),o.whole);
+    coarse_=mix(coarse_,o.rough,o.whole);
     blown*=1.-o.whole;pan=o.whole;
   }else pan=0.;
   float floor_=smoothstep(.1,.6,parting)*(1.-pan)*(1.-blown)*(1.-smoothstep(.03,.12,grade));
 #ifdef GLOBE
   // Where the wind heaps up sand, a slope is a dune and buries every stone.
-  floor_*=smoothstep(.1,.6,gritty)*(1.-smoothstep(.02,.2,lasting.z)*smoothstep(.004,.02,grade));
+  floor_*=smoothstep(.1,.6,gritty)*(1.-heaped)*(1.-smoothstep(.02,.2,lasting.z)*smoothstep(.004,.02,grade));
 #endif
   if(floor_>.02){
-    Dried o=pavedAt(p.xz,floor_*(.75+1.1*(mid.w-.5)),footing);
-    ground=mix(ground,mix(rockLow,rockHigh,.5)*o.tone,o.whole);
-    grad.xz=mix(grad.xz,2.*o.lean,.9*o.whole);
-    dryLight.y*=o.open;
+    vec2 left_;
+    Bed o=pavedAt(home.p,floor_*1.15,footing,vHome,sunHome,left_);
+    ground=mix(ground,mix(rockLow,rockHigh,.62)*o.tone,o.whole);
+    grad.xz=mix(grad.xz,2.*(facing*o.lean),o.whole);
+    dryLight*=mix(left_,vec2(o.lit,o.open),o.whole);
+    stones=o.whole;
+    coarse_=mix(coarse_,o.rough,o.whole);
   }
   // Loose sand lies in ripples a hand wide, on ridges of a stride, on swells
   // of a few steps.
@@ -492,6 +504,15 @@ void main(){
     // Coarse pale grains gather on the crests.
     ground*=1.+s*.3*(t.x-.5);
   }
+  // For an eye that stands on it. Beyond that a pixel holds many grains.
+  float grains=max(sand,floor_)*(1.-smoothstep(.003,.0045,footing));
+  if(grains>.02){
+    Bed o=sandAt(home.p,footing,vHome,sunHome);
+    float w=grains*(1.-stones);
+    ground*=mix(vec3(1.),o.tone,w);grad.xz+=2.*(facing*o.lean)*w;
+    dryLight*=mix(vec2(1.),vec2(o.lit,o.open),w);
+  }
+  sown=chart_;
   // Fields with cracks of ice between them, and what grows on them.
   float trough=0.;
   vec2 heave=vec2(0.);
@@ -533,11 +554,12 @@ void main(){
     float bare=smoothstep(-.03,.05,boils(home.p)+(footing<.2?.16*swell(home.p/.29).x+.09*swell(home.p/.083).x:0.))*(1.-smoothstep(.5,2.,footing))*(1.-pond)*(1.-trough)*cold*(1.-smoothstep(.02,.1,1.-n.y))*(1.-smoothstep(-2.5,-1.,shore));
     low_=mix(low_,vec3(.215,.19,.15)*(.8+.45*fine.z)*(1.-.25*biome.x),bare);
     if(footing<.35){
+      sown=home.key;
       mat2 turn_=mat2(home.turn,vec2(-home.turn.y,home.turn.x));
       vec3 sun_=vec3(sun.xz*turn_,sun.y).xzy,v_=vec3(v.xz*turn_,v.y).xzy;
       float grown=cold*sat(living*1.3)*(1.-pond)*(1.-bare);
       if(grown>.02){
-        Dried o=heathAt(home.p,sat(biome.x+.7*sunk+.5*trough+.5*smoothstep(-2.5,-.1,shore)-.3*form.dry-.2),.85*(1.-smoothstep(272.,284.,biome.z)),footing,sun_);
+        Bed o=heathAt(home.p,sat(biome.x+.7*sunk+.5*trough+.5*smoothstep(-2.5,-.1,shore)-.3*form.dry-.2),.85*(1.-smoothstep(272.,284.,biome.z)),footing,sun_);
         matted=mix(vec3(1.),o.tone,grown);mattedLight=mix(vec2(1.),vec2(o.lit,o.open),grown);
         low_*=o.tone;
         grad.xz=mix(grad.xz,.3*grad.xz+2.*(turn_*o.lean),grown);
@@ -545,15 +567,18 @@ void main(){
       }
       if(bare>.02){
         float inside=boils(home.p);
-        Dried o=heavedAt(home.p,inside,biome.x,footing,v_,sun_);
+        Bed o=heavedAt(home.p,inside,biome.x,footing,v_,sun_);
         // Frost has pushed the stones out to the rim.
-        Dried w=pavedAt(home.p,.1+.75*exp(-pow((inside-.05)/.09,2.)),footing);
+        vec2 left_;
+        Bed w=pavedAt(home.p,.1+.75*exp(-pow((inside-.05)/.09,2.)),footing,v_,sun_,left_);
+        o.lit*=left_.x;o.open*=left_.y;
         o.lean=mix(o.lean,w.lean,w.whole);o.tone=mix(o.tone,w.tone*vec3(.86,.92,1.05),w.whole);
-        o.open=mix(o.open,1.,w.whole)*w.open;o.lit=mix(o.lit,1.,w.whole);
+        o.open=mix(o.open,w.open,w.whole);o.lit=mix(o.lit,w.lit,w.whole);
         low_*=mix(vec3(1.),o.tone,bare);
         grad.xz=mix(grad.xz,.3*grad.xz+2.*(turn_*o.lean),bare);
         dryLight*=mix(vec2(1.),vec2(o.lit,o.open),bare);
       }
+      sown=chart_;
     }
     ground=mix(ground,1.054*sqrt(low_),cold*max(bare,sat(living*1.3)*.9));
     ground=mix(ground,1.054*sqrt(mix(vec3(.05,.038,.02),vec3(.012,.015,.013),shoal)),pond);
@@ -614,8 +639,10 @@ void main(){
     float share=bed.a*(.3+.7*bed.a)*(.45+1.3*drift)+(.45+.5*bed.a)*chips.x*step(.004,bed.a);
     // Wind takes the sand from between the stones and leaves a thin pavement.
     share=max(share,.5*smoothstep(.2,.9,drift)*(.35+.65*sat(parched))*step(.002,bed.a));
+    // Level desert has its own stones, sand and clay.
+    float swept=max(heaped,smoothstep(.1,.5,parting)*(1.-smoothstep(.05,.16,grade)));
     // Turf grows over all but the thick heaps. Bare walls keep none.
-    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden)*(1.-.95*max(pan,dune));
+    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden)*(1.-max(max(pan,dune),max(floor_,swept)));
 #ifdef SHORE
     // Waves bury stones in the sand of a beach and leave a few patches of them.
     share*=1.-sandy*(1.-.6*smoothstep(.6,.85,drift));
@@ -683,7 +710,7 @@ void main(){
     vec2 ridge=vec2(sastrugi(p.xz+vec2(e,0.),footing)-h,sastrugi(p.xz+vec2(0.,e),footing)-h)/e;
     drift.xz=-lie*.7-ridge*mix(.5,1.6,packed);
     if(footing<.12&&snow>0.){
-      Dried o=crustAt(p.xz,footing,sun);
+      Bed o=crustAt(p.xz,footing,sun);
       drift.xz+=1.33*o.lean;
       // What is left of a field ends in a rounded rim, a few fingers high.
       vec2 step_=vec2(dFdx(over),dFdy(over));
@@ -791,7 +818,8 @@ void main(){
   shade=max(shade*(1.-.7*wood.cover),.86*wood.shade);
   vec2 roots=range<48.?texture2D(shadows,(p.xz-focus.xy)/focus.z+.5).rg*focus.w*(1.-smoothstep(27.,48.,range)):vec2(0.);
   float direct=max(0.,dot(n,sun));
-  float beam=illumination.r*shaded*(1.-.91*shade)*(1.-.92*roots.x)*soilLight.x;
+  float flecked=dapple(p,sun,shade);
+  float beam=illumination.r*shaded*(1.-.91*flecked)*(1.-.92*roots.x)*soilLight.x;
   float ao=illumination.g*(1.-.5*shade)*(1.-.58*roots.y)*soilLight.y*hollow*cavity;
   vec3 ambient=vec3(.367,.429,.5)*ao*(.45+.55*n.y)+vec3(.088,.077,.046)*(.5+.5*n.x)*ao;
   // The floor of a wet wood is dark.

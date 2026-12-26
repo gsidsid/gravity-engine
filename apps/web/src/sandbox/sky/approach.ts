@@ -44,8 +44,8 @@ vec3 clearAir(float e,float cosine,vec3 tint){
   const float g=.81;
   float mie=.0795775*(1.-g*g)*pow(1.+g*g-2.*g*c,-1.5);
   float forward=.000024*pow(.0023+1.905*(1.-c),-1.5);
-  vec3 air=rayleigh*opticalColumn.x*inversesqrt(e*e+8./6371.);
-  float mist=opticalColumn.y*inversesqrt(e*e+1.24/6371.);
+  vec3 air=rayleigh*opticalColumn.x*inversesqrt(e*e+8./planetKm);
+  float mist=opticalColumn.y*inversesqrt(e*e+1.24/planetKm);
   vec3 extinction=air+mist;
   vec3 direct=exp(-rayleigh*opticalColumn.z*.56-opticalColumn.w*.17);
   vec3 nearBeam=exp(-rayleigh*opticalColumn.z*.91-opticalColumn.w*.61);
@@ -64,7 +64,9 @@ vec3 approach(vec3 d,float angle,float pixel){
   float altitude=height*.001;
   float e=d.y;
   float bottom=cloudDeck.x;
-  if(e<=0.&&altitude<=bottom)return groundHaze;
+  // The sky reaches below eye level, down to where the planet curves away.
+  float dip=sqrt(2.*max(0.,altitude)/planetKm);
+  if(e<=-dip&&altitude<=bottom)return groundHaze;
   float day=smoothstep(-.14,.15,sun.y);
   float dusk=exp(-abs(sun.y+.031)*14.)*smoothstep(-.16,-.04,sun.y);
   float wet=sat(.67*cloud*cloud+.66*rain);
