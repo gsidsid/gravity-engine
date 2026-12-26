@@ -3,6 +3,7 @@ import {chartPresentation,traced} from '../presentation'
 import '../presentation/plot.css'
 import {delivered} from '../optics/nozzles'
 import type {Vibration} from '../transmission'
+import {drawable} from './reveal'
 import {access, dockTime, selectedStand} from '../berths/operations'
 import {Engine} from '@babylonjs/core/Engines/engine'
 import {climate} from '../light/climate'
@@ -573,7 +574,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   pane?.update(sample,seated?lens.seat*(1-smooth(.005,.22,lens.panel)):0,lane?.inside?1:0,sunDir,cockpit?.root)
   scene.render()
   if(seated&&lens.seat>=.99&&lens.panel<.025)faces?.draw()
-  if(!ready&&(!world||planetScene?.ready)&&scene.isReady()){
+  if(!ready&&(world?planetScene?.ready&&drawable(scene):scene.isReady())){
     canvas.dataset.state='ready'
     ready=true
   }

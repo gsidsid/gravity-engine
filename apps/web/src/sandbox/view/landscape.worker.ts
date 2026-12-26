@@ -23,7 +23,7 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
     if(q.kind==='roads')lay_roads(key,q.plan)
     else if(q.kind==='terrain'){
       const {part,parts}=q
-      const packed=parts>1?landscape_share(key,part,parts):landscape(key,false,0,0)
+      const packed=parts>1?landscape_share(key,part,parts,...(q.at??[0,0]) as [number,number]):landscape(key,false,0,0)
       const data=unpack(packed,parts>1?q:undefined)
       if(q.world.port&&!part)data.site=decodeSite(site_plan(key))
       send({kind:q.kind,part,data},[packed.buffer])
@@ -31,22 +31,22 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       const pixels=atlas(key,q.width)
       send({kind:q.kind,pixels,width:q.width},[pixels.buffer])
     }else if(q.kind==='seat'){
-      const heights=ground_seat(key,seating.step/8,seating.half,q.from,q.to)
+      const heights=ground_seat(key,seating.step/8,seating.half,q.from,q.end,...(q.at??[0,0]) as [number,number])
       send({kind:q.kind,from:q.from,heights},[heights.buffer])
     }else if(q.kind==='rocks'){
       send({kind:q.kind,rocks:JSON.parse(ground_rocks(key))})
     }else if(q.kind==='gravel'){
       const pixels=ground_gravel(key,q.x,q.z)
-      send({kind:q.kind,x:q.x,z:q.z,pixels},[pixels.buffer as ArrayBuffer])
+      send({kind:q.kind,x:q.x,z:q.z,pixels,to:q.to},[pixels.buffer as ArrayBuffer])
     }else if(q.kind==='rubble'){
       const {level,x,z}=q.tile
       if(q.world.port)clear??=offSite(plan(key,q.world))
       const data=unpackRubble(ground_stones(key,level,x,z),clear)
-      send({kind:q.kind,tile:q.tile,data},[data.stones,data.indices,data.ranges].map(a=>a.buffer as ArrayBuffer))
+      send({kind:q.kind,tile:q.tile,data,to:q.to},[data.stones,data.indices,data.ranges].map(a=>a.buffer as ArrayBuffer))
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
       const data=decode(ground_tile(key,level,x,z),q.tile,woods(key,q.world))
-      send({kind:q.kind,tile:q.tile,data},[data.position,data.normal,data.crest,data.climate,data.pasture,data.arid].map(a=>a.buffer as ArrayBuffer))
+      send({kind:q.kind,tile:q.tile,data,to:q.to},[data.position,data.normal,data.crest,data.climate,data.pasture,data.arid].map(a=>a.buffer as ArrayBuffer))
     }else{
       const packed=q.kind==='region'?regional_scan(key):landscape(key,true,q.east,q.south)
       send({kind:q.kind,data:unpack(packed)},[packed.buffer])

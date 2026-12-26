@@ -15,7 +15,7 @@ import { freighterGate } from './gate'
 import { liftComplex } from './lifters'
 import { barriers, transfer } from './industry'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { finish } from '../view/slices'
+import { finish, type Slices } from '../view/slices'
 import { weighStations } from '../dispatch/scales'
 import type { Scene } from '@babylonjs/core/scene'
 import { paving } from './paving'
@@ -117,7 +117,7 @@ function* planningPort() {
 /** Authored facility in the local east/up/south frame. Place the root at the
  * flat site's actual deck elevation. No terrain mesh or collision authority
  * is created here. Each pause leaves a part of it standing. Surface paint and flush lights leave the runway clear. */
-export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNode | null = null) {
+export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNode | null = null, survey?: Slices<void>) {
   const root = new TransformNode('Range 04 • planetary port', scene)
   root.parent = parent
   const flux: Flux = {
@@ -130,6 +130,7 @@ export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNod
   yield
   const { works, yard, vents, routes } = yield* planningPort()
   yield
+  if (survey) yield* survey
   const receiving = arrivals(scene,yard)
   const deliveries = yield* regionalTraffic(scene, yard, routes)
   const fleet = contact(scene, root, [...routes, ...deliveries])

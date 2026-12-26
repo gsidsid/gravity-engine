@@ -25,6 +25,7 @@ export function* mountPort(
   plan: () => Slices<PortPlan>,
   paving: SurfacePrint,
   parent: TransformNode | null = null,
+  survey?: Slices<void>,
 ) {
   const root = new TransformNode(label, scene)
   root.parent = parent
@@ -35,6 +36,7 @@ export function* mountPort(
   yield
   const { works, yard, routes, outlets } = yield* plan()
   yield
+  if (survey) yield* survey
   const receiving = arrivals(scene,yard)
   const deliveries = yield* regionalTraffic(scene, yard, routes)
   const feet = contact(scene, root, [...routes, ...deliveries])

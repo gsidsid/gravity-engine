@@ -3,7 +3,7 @@ import { buildSpurs } from './arcticSpurs'
 import { dockyard } from './arcticDockyard'
 import { buildWorks } from './arcticWorks'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { finish } from '../view/slices'
+import { finish, type Slices } from '../view/slices'
 import type { Scene } from '@babylonjs/core/scene'
 import { mountPort } from './mount'
 import { Yard } from './fabrication'
@@ -41,6 +41,6 @@ function* planningArctic() {
 
 /** The central complex is local to the common pressure datum. Its outer
  * district generator and physical support remain owned by the world. */
-export function createArctic(scene: Scene, parent?: TransformNode) {
-  return mountPort(scene, 'Frost • polar terminal', frostFinish, 1, planningArctic, iceSheet, parent)
+export function createArctic(scene: Scene, parent?: TransformNode, survey?: Slices<void>) {
+  return mountPort(scene, 'Frost • polar terminal', frostFinish, 1, planningArctic, iceSheet, parent, survey)
 }

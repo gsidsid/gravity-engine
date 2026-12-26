@@ -33,7 +33,7 @@ function* planningTerminal(): Slices<PortPlan> {
   for (const [x, z] of plates.dispatch) outlets.push([x - 21, 24, z + 32, 0.44])
   return { works, yard, routes, outlets }
 }
-export function createCopper(scene: Scene, parent?: TransformNode) {
+export function createCopper(scene: Scene, parent?: TransformNode, survey?: Slices<void>) {
   return mountPort(
     scene,
     'Copper • solar works',
@@ -42,5 +42,6 @@ export function createCopper(scene: Scene, parent?: TransformNode) {
     planningTerminal,
     copperSheet,
     parent,
+    survey,
   )
 }

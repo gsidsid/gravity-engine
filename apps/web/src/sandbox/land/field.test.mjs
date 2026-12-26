@@ -135,6 +135,28 @@ test('moving through grass reuses the overlap without changing plant order or po
   }
 })
 
+test('grass and colonies keep their world plots when a survey shifts along the shore', () => {
+  const east = 19520, south = -8640
+  const sample = (shift) => {
+    const data = terrain([-128, -64, 0, 64, 128], (x) => 120 + (x + shift) / 4)
+    data.at = [east + shift, south - shift]
+    data.sea = 124
+    data.south = data.axis.map((v) => v + data.at[1])
+    data.axis = data.axis.map((v) => v + data.at[0])
+    const roots = []
+    for (const block of understoryWindow(data)(east, south, 48))
+      for (let k = 0; k < block.length; k += 8) {
+        const x = block[k], z = block[k + 2], kind = block[k + 7]
+        if (kind < 8) assert.ok(block[k + 1] >= data.sea - 0.4)
+        assert.ok(Math.abs(block[k + 5] - ((z - data.south[0]) / 64 + 0.5) / 5) < 1e-12)
+        roots.push([x, z, kind])
+      }
+    assert.ok(roots.some(([, , kind]) => kind < 8) && roots.some(([, , kind]) => kind >= 8))
+    return roots
+  }
+  assert.deepEqual(sample(32), sample(-32))
+})
+
 test('moving sun casts the ridge into opposite valleys', () => {
   const data = terrain([-30, -10, 0, 10, 30], (x) => (x === 0 ? 18 : 0))
   const { illumination } = grid(data)
@@ -275,6 +297,7 @@ test('shoreline reeds span the waterline while woody stems occupy the dry bank',
     (x) => 120 + x * 0.19,
   )
   data.theme = 'marsh'
+  data.sea = 120
   const climate = grid(data).climate
   for (let k = 3; k < climate.length; k += 4) climate[k] = 1
   const { patches } = scatter(data, climate)
@@ -357,4 +380,35 @@ test('surveyed parcels clear vegetation and crowns across bin boundaries', () =>
       count++
     }
   assert.ok(count > 0)
+})
+
+test('a survey around another place finds the same plants', () => {
+  const land = (x, z) => 40 + 6 * Math.sin(x / 90) + 5 * Math.cos(z / 70)
+  const around = (at) => {
+    const line = (middle) => Float64Array.from({ length: 81 }, (_, i) => middle + (i - 40) * 16)
+    const [axis, south] = at.map(line)
+    const n = axis.length
+    const vertices = new Float32Array(4 * n * n)
+    const climate = new Float32Array(4 * n * n).fill(0.9)
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) vertices.set([land(axis[i], south[j]), 0.6, 0.05, 284], 4 * (j * n + i))
+    const found = new Map()
+    for (const p of scatter({ axis, south, vertices, seed: 7, theme: 'alpine', at }, climate).patches)
+      for (let k = 0; k < p.trees.length; k += 8) {
+        const [x, , z, height, , , shape, kind] = p.trees.subarray(k, k + 8)
+        found.set(x + ' ' + z, [height, shape, kind])
+      }
+    return found
+  }
+  const a = around([0, 0]),
+    b = around([384, -256])
+  let shared = 0
+  for (const [place, plant] of a) {
+    const [x, z] = place.split(' ').map(Number)
+    // Well inside both, where neither has thinned out yet.
+    if (x < -200 || x > 600 || z < -600 || z > 340) continue
+    assert.deepEqual(b.get(place), plant, place)
+    shared++
+  }
+  assert.ok(shared > 500)
 })
