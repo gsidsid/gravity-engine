@@ -214,10 +214,7 @@ export function createPieces(
     whole().isVisible = false
     const fresh = levels.flatMap((l, i) => (l.away && !old[i] ? [i] : []))
     // Pieces that left earlier in a restored flight are far behind.
-    if (!seen && !s.ended) {
-      for (const l of limbs()) l.mesh.setEnabled(held.has(l.part))
-      return
-    }
+    if (!seen && !s.ended) return
     const own = limbs()
     for (const n of new Set(fresh.map((i) => levels[i].away!))) {
       const group = fresh.filter((i) => levels[i].away === n)
@@ -296,11 +293,12 @@ export function createPieces(
         const more =
           !s?.restored && key.split(',').every((v, i) => !Number(v) || v === now.split(',')[i])
         if (!now || !more) forget()
-        for (const l of limbs()) l.mesh.setEnabled(true)
         if (now) {
           part(h!, more ? key : '', s!, seen ? shed : undefined)
           settling = !seen && s!.ended
         }
+        // What left and has no piece any more would show inside the ship.
+        for (const l of limbs()) l.mesh.setEnabled(l.mesh.parent !== root || !h?.parts?.[l.part].away)
         key = now
         changed = true
       }
@@ -346,7 +344,11 @@ export function createPieces(
         p.node.rotationQuaternion = new Quaternion(...p.body.turn)
         const lost = !s.ended && (p.age > 90 || p.node.position.length() > 6000)
         if (lost) {
-          for (const l of limbs()) if (l.mesh.parent === p.node) l.mesh.parent = null
+          for (const l of limbs()) {
+            if (l.mesh.parent !== p.node) continue
+            l.mesh.parent = root
+            l.mesh.setEnabled(false)
+          }
           p.mesh?.dispose()
           p.node.dispose()
         }

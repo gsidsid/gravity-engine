@@ -206,7 +206,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     const bay = list.findIndex((p) => Math.max(...p.points_m.map((v) => v[0])) > 0)
     return [
       ...surfaces.map(({ mesh }, i) => ({ part: first + i, mesh })),
-      ...[...modules.values()].map((mesh) => ({ part: bay, mesh })),
+      ...[...modules].flatMap(([id, mesh]) => (id === active ? [{ part: bay, mesh }] : [])),
     ]
   })
   pieces.place(partsOf(shape))
@@ -220,7 +220,10 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
       modules.set(pod, mesh)
       expose(mesh)
     }
-    for (const [id, mesh] of modules) mesh.setEnabled(id === pod)
+    for (const [id, mesh] of modules) {
+      if (id !== pod) mesh.parent = root
+      mesh.setEnabled(id === pod)
+    }
   }
 
   const fallbackHeat = driveHeat()
