@@ -305,7 +305,7 @@ impl Hull {
                 -sine.min(0.) * law::lee(sine) * p.area_m2
             };
             let base: f64 = faces.map(rear).sum();
-            l.wing.drag += weights(0.4, 0.)[law::LEE] * base / l.wing.area_m2;
+            l.wing.drag += weights(0.4, 0.)[law::LEE] * base / l.whole(|_| true).area_m2;
         }
         let mut span = [Vec3::repeat(f64::MAX), Vec3::repeat(f64::MIN)];
         for p in &patches {
@@ -325,8 +325,7 @@ impl Hull {
         let area: f64 = patches.iter().map(|p| p.area_m2).sum();
         let wings: f64 = pieces
             .iter()
-            .filter_map(|p| p.lift.as_ref())
-            .map(|l| l.most_m2())
+            .filter_map(|p| Some(p.lift.as_ref()?.most_m2(p.hinge.is_some())))
             .sum();
         let most_m2 =
             area * (0.5 * law::MOST_PRESSURE + law::MOST_SUCTION + law::MOST_FRICTION) + wings;
@@ -361,9 +360,9 @@ impl Hull {
     pub fn part_id(&self, part: usize) -> u32 {
         self.pieces[part].id
     }
-    /// Wing that stands for a lifting part below the speed of sound.
-    pub fn wing(&self, part: usize) -> Option<&Wing> {
-        self.pieces[part].lift.as_ref().map(|l| &l.wing)
+    /// Wing that stands for a lifting part and its flaps at low speed.
+    pub fn wing(&self, part: usize) -> Option<Wing> {
+        Some(self.pieces[part].lift.as_ref()?.whole(|_| true))
     }
 
     fn outside(&self, p: &Patch, lost: &BTreeSet<usize>) -> bool {
@@ -704,22 +703,18 @@ impl Hull {
                     .copied()
                     .unwrap_or(0.)
             };
-            // A flap turns the flow for the wing ahead of it. Any other hinged
-            // wing turns as a whole.
-            let flap = panel.flap.filter(|f| !lost.contains(f)).map_or(0., &angle);
-            let whole = p.hinge.map(|h| (h, angle(i)));
-            let place = |at: Vec3| whole.map_or(at, |(h, a)| h.moved(at, a));
-            let turn = whole.map_or(Rotation::identity(), |(h, a)| h.rotation(a));
-            let at = place(panel.wing.offset_m);
+            let at = panel.whole(|f| !lost.contains(&f)).offset_m;
             let air = local(at);
-            let v = turn.inverse_transform_vector(&moving(at, &air));
+            let v = moving(at, &air);
             let share = law::winged(v.norm() / air.sound_m_s);
             if share > 0. && air.density_kg_m3 > 0. {
-                let (mut r, back) = panel.read(&air, v, flap, share)?;
-                r.load.force_n = turn * r.load.force_n;
-                let back = turn * back;
-                r.load.torque_nm =
-                    (at - center).cross(&r.load.force_n) + (turn * panel.aft_m).cross(&back);
+                // A hinged part behind a wing is its flap. Any other hinged
+                // wing turns as a whole.
+                let whole = p.hinge.map(|h| (h, angle(i)));
+                let flap = |f: usize| (!lost.contains(&f)).then(|| angle(f));
+                let mut r = panel.read(&air, v, whole, flap, center)?;
+                r.load.force_n *= share;
+                r.load.torque_nm *= share;
                 take(r);
             }
         }

@@ -654,3 +654,110 @@ fn bad_hinges_are_refused() {
     };
     assert!(Hull::compile(vec![only]).is_err());
 }
+
+/// Force and moment that hinged parts add, over dynamic pressure.
+fn added(hull: &Hull, d: Vec3, mach: f64, about: Vec3, turns: &[f64]) -> [Vec3; 2] {
+    let [now, rest] = [turns, &[]].map(|turns_rad| {
+        let now = Condition {
+            loss: None,
+            turns_rad,
+        };
+        let v = d * mach * SOUND;
+        let r = hull.read([&air(0.5); 3], v, Vec3::zeros(), about, now);
+        let r = r.unwrap();
+        [
+            r.load.force_n / r.dynamic_pressure_pa,
+            r.load.torque_nm / r.dynamic_pressure_pa,
+        ]
+    });
+    [now[0] - rest[0], now[1] - rest[1]]
+}
+
+/// NASA TP-1779, figures 5 and 7: flight, tunnel and data book, per degree.
+#[test]
+fn elevons_are_near_the_measured_ones() {
+    let ship = steered();
+    let hull = compile(&ship);
+    let (area, chord, span) = (ship.area_m2, 12.06, 23.79);
+    // 65% of the body length behind the nose.
+    let about = Vec3::new(17. - 0.65 * ship.length_m, -0.5, 0.);
+    let angle = 5_f64.to_radians();
+    for mach in [0.4, 0.6] {
+        for tilt in [2., 6., 10.] {
+            let turned = |right: f64, left: f64| {
+                let [f, m] = added(&hull, flow(tilt), mach, about, &[right, left]);
+                (
+                    f.y / area / 5.,
+                    m.z / area / chord / 5.,
+                    m.x / area / span / 5.,
+                )
+            };
+            // Which way each elevon lifts.
+            let [a, b] = [turned(angle, 0.).0, turned(0., angle).0].map(f64::signum);
+            let (normal, pitch, _) = turned(a * angle, b * angle);
+            let roll = turned(a * angle, -b * angle).2.abs();
+            println!(
+                "elevon Mach {mach}, {tilt} degrees: normal {normal:.4}, pitch {pitch:.4}, roll {roll:.4}"
+            );
+            // Measured: 0.014 to 0.019, 0.0034 to 0.0041 and about -0.0088.
+            assert!((0.014..0.025).contains(&normal));
+            assert!((0.0034..0.0052).contains(&roll));
+            assert!((-0.0100..-0.0070).contains(&pitch));
+        }
+    }
+}
+
+#[test]
+fn a_flap_acts_at_its_own_place_along_the_span() {
+    let wing = |out: f64, flaps: &[(f64, f64)]| {
+        let mut blocks = vec![slab(1, [0.; 3], [8., 1., 1.], false)];
+        let middle = 0.5 * (1. + out);
+        blocks.push(slab(2, [0.5, 0., middle], [1.5, 0.1, middle - 1.], true));
+        for (i, (from, to)) in flaps.iter().enumerate() {
+            let hinge = Hinge {
+                pivot_m: Vec3::new(-1., 0., *from),
+                axis: Vec3::z(),
+                travel_rad: [-0.35, 0.35],
+                rate_rad_s: 1.,
+                mix: None,
+            };
+            let at = [-1.51, 0., 0.5 * (from + to)];
+            blocks.push(Block {
+                hinge: Some(hinge),
+                ..slab(3 + i as u32, at, [0.5, 0.05, 0.5 * (to - from)], true)
+            });
+        }
+        Hull::compile(blocks).unwrap()
+    };
+    let gain = |flaps: &[(f64, f64)]| {
+        let hull = wing(7., flaps);
+        let turns = vec![0.1; flaps.len()];
+        let [f, m] = added(&hull, Vec3::x(), 0.3, Vec3::zeros(), &turns);
+        println!("flaps {flaps:?}: lift {:.3}, {:.2} m out", f.y, -m.x / f.y);
+        (f.y, -m.x / f.y)
+    };
+    let (full, inner, outer) = (gain(&[(1., 7.)]), gain(&[(1., 4.)]), gain(&[(4., 7.)]));
+    let both = gain(&[(1., 4.), (4., 7.)]);
+    // The body takes a small part of the lift, at its own middle.
+    assert!((1.8..2.5).contains(&inner.1) && (4.4..5.5).contains(&outer.1));
+    assert!((inner.0 / full.0 - 0.5).abs() < 0.03 && (outer.0 / full.0 - 0.5).abs() < 0.03);
+    assert!((both.0 / full.0 - 1.).abs() < 0.03 && (both.1 - full.1).abs() < 0.05);
+
+    // Without its flap the wing is as large as one that never had any.
+    let hull = wing(7., &[(1., 7.)]);
+    let loss = hull.lose(&BTreeSet::from([3]));
+    let plain = wing(7., &[]);
+    let lift = |hull: &Hull, now| {
+        let v = flow(4.) * 0.3 * SOUND;
+        let r = hull.read([&air(0.5); 3], v, Vec3::zeros(), Vec3::zeros(), now);
+        r.unwrap().load
+    };
+    let (left, never) = (
+        lift(&hull, after(&loss)),
+        lift(&plain, Condition::default()),
+    );
+    assert!((left.force_n - never.force_n).norm() < 0.02 * never.force_n.norm());
+    assert!((left.torque_nm - never.torque_nm).norm() < 0.02 * never.torque_nm.norm());
+    let had = lift(&hull, Condition::default()).force_n.y;
+    assert!(had > 1.1 * never.force_n.y);
+}

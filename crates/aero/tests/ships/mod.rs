@@ -246,7 +246,7 @@ pub fn finned() -> Ship {
         .into_iter()
         .enumerate()
     {
-        let at = Vec3::x() * 1.5 + out * 2.95;
+        let at = Vec3::x() * 1.5 + out * 2.91;
         let thin = out.cross(&Vec3::x()).abs() * 0.05;
         let half = Vec3::x() * 0.8 + out.abs() * 1.05 + thin;
         blocks.push(Block {

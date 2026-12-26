@@ -108,9 +108,19 @@ Below about Mach 2 there is no such formula. There the Mach functions are fitted
 
 The targets of section 7 are met for the capsule's drag and missed for the glider in entry and for lift and drag at low speed. The reports were read as extracted text, not as page images. The entry fit is a textbook curve, not a measurement.
 
-**Hinged parts.** Each has a section and three tables of its own, at both ends of its travel and in between, in the frame that turns with it. Its shadow on other parts stays where it rests. A hinged lifting part behind a wing changes the lift of the whole strip by thin aerofoil theory. Between the stored angles the force is within 1.1% rms and 6.4% at worst of a craft built at that angle, for the glider with elevons, body flap and rudder, and 0.5% and 3.5% for a booster with four turning fins, at Mach 6 and 100 directions.
+**Hinged parts.** Each has a section and three tables of its own, at both ends of its travel and in between, in the frame that turns with it. Its shadow on other parts stays where it rests. A hinged lifting part behind a wing changes the lift of the strip of wing ahead of it by thin aerofoil theory, at the place of that strip. The body beside a turned surface adds less lift than it does when the whole craft tilts, and adds it at the body, so it gives no roll (slender-body theory, NACA Report 1307). When a flap breaks off, its area leaves the wing. Between the stored angles the force is within 1.1% rms and 6.3% at worst of a craft built at that angle, for the glider with elevons, body flap and rudder, and 0.5% and 3.1% for a booster with four turning fins, at Mach 6 and 100 directions.
 
-The stick turns the craft the right way about each axis from Mach 0.3 to 6 at the angles tested. Three limits follow from the rules. Elevons on a stalled wing answer weakly or the wrong way below the speed of sound. At Mach 6 only the side of a surface that faces the flow works, so roll also pulls the nose down. A rudder behind the body does nothing at 30 degrees. No published control forces were found to compare with, so their size is unchecked.
+The stick turns the craft the right way about each axis from Mach 0.3 to 6 at the angles tested. Three limits follow from the rules. Elevons on a stalled wing answer weakly or the wrong way below the speed of sound. At Mach 6 only the side of a surface that faces the flow works, so roll also pulls the nose down. A rudder behind the body does nothing at 30 degrees.
+
+Elevons of the glider against flight, tunnel and data-book values for the Shuttle orbiter (NASA TP-1779, figures 5 and 7, read from the page images), at Mach 0.4 to 0.6 and 2 to 10 degrees. All per degree of elevon, about 65% of the body length:
+
+| Coefficient | Published | Model |
+| --- | --- | --- |
+| Normal force | 0.014 to 0.019 | 0.023 to 0.024 |
+| Pitch | about -0.0088 | -0.0079 to -0.0084 |
+| Roll, half the difference of left and right | 0.0034 to 0.0041 | 0.0047 to 0.0050 |
+
+Lift is at least a fifth and roll about a fifth too strong. The glider's lift slope at this speed is too steep by about as much, which is probably the main cause. Pitch is 5 to 10% too weak, because the added lift acts too far forward. Nothing was tuned to these values.
 
 **Numerical error**
 
