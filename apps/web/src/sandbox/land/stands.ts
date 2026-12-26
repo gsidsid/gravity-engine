@@ -7,7 +7,7 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { castingCrowns, scattering, understory, coverExtent } from './scatter'
+import { castingCrowns, scattering, understoryWindow, coverExtent } from './scatter'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
 import { vertexSource, fragmentSource } from './foliage'
@@ -256,7 +256,7 @@ export function* stands(
     materials.push(mat)
     mesh.setEnabled(false)
     let stream: Buffer | undefined
-    return (items: (Float32Array | number[])[]) => {
+    return (items: (Float32Array | Float64Array | number[])[]) => {
       const count = items.reduce((n, list) => n + list.length, 0)
       if (stream) {
         streams.delete(stream)
@@ -471,9 +471,10 @@ export function* stands(
   const local = nursery(data)
   const light = Vector3.Up(),
     ahead = Vector3.Forward(true)
+  let bank: ReturnType<typeof understoryWindow> | undefined
   let close = '',
     previous = '',
-    below = false,
+    below = '',
     lightDirty = false
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
@@ -647,9 +648,14 @@ export function* stands(
       const lower = near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )
-      if (lower) grass([understory(data, i * 77, j * 77, 234)])
-      else if (below) grass([])
-      below = lower
+      const plot = lower ? i + ' ' + j : ''
+      if (plot !== below) {
+        if (lower) {
+          bank ??= understoryWindow(data)
+          grass(bank(i * 77, j * 77, 234))
+        } else grass([])
+        below = plot
+      }
     },
     dispose() {
       for (const buffer of streams) buffer.dispose()

@@ -242,80 +242,187 @@ export function* scattering(data: LandData, climate: Float32Array) {
   }
 }
 
-// Mid-distance clumps follow broad moisture streaks, with a short reach
-// downwind. Sample every off-centre stem on its own triangle. A cluster can
-// straddle a grid edge without the lattice outline showing through.
+/** The same sample used by the survey tools, without a persistent window. */
 export function understory(data: LandData, x: number, z: number, span: number) {
-  const { axis, theme, vertices } = data,
+  const result: number[] = []
+  for (const block of understoryWindow(data)(x, z, span)) for (const v of block) result.push(v)
+  return result
+}
+
+// A pan replaces just a strip of the grass. Keep one window of immutable,
+// independently seeded cells and rows. Preserve the order of the original
+// single draw, including the circular cut through the short grass. Use
+// doubles until upload, since a rounded position could cross that edge.
+export function understoryWindow(data: LandData) {
+  const { axis, vertices, theme, biomes } = data,
     n = axis.length
-  const list: number[] = [],
-    noise = lattice(data.seed + 539)
-  const dry = theme === 'dune' || theme === 'badlands'
-  const floor = theme === 'alpine' || theme === 'meadow'
-  if (floor) banks(data, x, z, span, list)
-  for (let j = 0; j < n - 1; j++) {
-    if (axis[j + 1] < z - span || axis[j] > z + span) continue
-    for (let i = 0; i < n - 1; i++) {
-      if (axis[i + 1] < x - span || axis[i] > x + span) continue
-      const k = j * n + i
-      const rand = random(data.seed ^ Math.imul(k + 11, 0xf3c0a5b))
-      const dx = axis[i + 1] - axis[i],
-        dz = axis[j + 1] - axis[j]
-      const density = (1 - clamp(vertices[k * 4 + 2])) * (dry ? 0.021 : 0.098)
-      const count = Math.min(100, Math.floor(rand() + dx * dz * density))
-      for (let q = 0; q < count; q++) {
-        const x0 = axis[i] + dx * rand(),
-          z0 = axis[j] + dz * rand()
-        const warp = noise(x0 * 0.031, z0 * 0.047) * 13
-        const patch =
-          0.48 * noise((x0 + warp) * 0.011, z0 * 0.022) +
-          0.32 * noise(z0 * 0.103, (x0 + z0) * 0.071) +
-          0.2 * rand()
-        const belt = smooth((patch - 0.362) / 0.32)
-        if (rand() > belt) continue
-        const drySeason = dry || (theme !== 'marsh' && rand() < 0.128)
-        const kind = drySeason ? 6 : rand() > 0.76 ? 7 : 5
-        const reach = 0.628 + rand() * 2.17
-        const population = 2 + Math.floor(rand() * ((floor ? 5 : 8) + (floor ? 9 : 14) * belt))
-        const rotation = rand() * 6.2832,
-          c = Math.cos(rotation),
-          s = Math.sin(rotation)
-        for (let p = 0; p < population; p++) {
-          const angle = rand() * 6.2832,
-            r = rand() * reach
-          const east = Math.cos(angle) * r,
-            south = Math.sin(angle) * r * 0.441
-          const a = x0 + east * c + south * s,
-            b = z0 + east * s - south * c
-          if (
-            clearance(data, a, b) <= 0 ||
-            a < axis[0] ||
-            b < axis[0] ||
-            a >= axis[n - 1] ||
-            b >= axis[n - 1]
-          )
-            continue
-          const col = locate(axis, a),
-            row = locate(axis, b)
-          const u = (a - axis[col]) / (axis[col + 1] - axis[col]),
-            v = (b - axis[row]) / (axis[row + 1] - axis[row])
-          const h = elevation(data, a, b)
-          if (h > 1720 || (theme === 'marsh' && h < 119.6)) continue
-          list.push(
-            a,
-            h,
-            b,
-            (0.124 + 0.562 * rand()) * (0.73 + 0.355 * belt),
-            (col + u + 0.5) / n,
-            (row + v + 0.5) / n,
-            rand(),
-            kind,
-          )
-        }
+  const dry = theme === 'dune' || theme === 'badlands',
+    floor = theme === 'alpine' || theme === 'meadow'
+  const pitch = 1.48,
+    width = 32
+  const noise = lattice(data.seed + 539),
+    field = floor ? lattice(data.seed ^ 0xa381) : undefined
+  let cells = new Map<number, Float64Array>(),
+    rows = new Map<number, Float64Array>()
+
+  function colony(i: number, j: number, k: number) {
+    const list: number[] = []
+    const rand = random(data.seed ^ Math.imul(k + 11, 0xf3c0a5b))
+    const dx = axis[i + 1] - axis[i],
+      dz = axis[j + 1] - axis[j]
+    const density = (1 - clamp(vertices[k * 4 + 2])) * (dry ? 0.021 : 0.098)
+    const count = Math.min(100, Math.floor(rand() + dx * dz * density))
+    for (let q = 0; q < count; q++) {
+      const x0 = axis[i] + dx * rand(),
+        z0 = axis[j] + dz * rand()
+      const warp = noise(x0 * 0.031, z0 * 0.047) * 13
+      const patch =
+        0.48 * noise((x0 + warp) * 0.011, z0 * 0.022) +
+        0.32 * noise(z0 * 0.103, (x0 + z0) * 0.071) +
+        0.2 * rand()
+      const belt = smooth((patch - 0.362) / 0.32)
+      if (rand() > belt) continue
+      const drySeason = dry || (theme !== 'marsh' && rand() < 0.128)
+      const kind = drySeason ? 6 : rand() > 0.76 ? 7 : 5
+      const reach = 0.628 + rand() * 2.17
+      const population = 2 + Math.floor(rand() * ((floor ? 5 : 8) + (floor ? 9 : 14) * belt))
+      const rotation = rand() * 6.2832,
+        c = Math.cos(rotation),
+        s = Math.sin(rotation)
+      for (let p = 0; p < population; p++) {
+        const angle = rand() * 6.2832,
+          r = rand() * reach
+        const east = Math.cos(angle) * r,
+          south = Math.sin(angle) * r * 0.441
+        const a = x0 + east * c + south * s,
+          b = z0 + east * s - south * c
+        if (
+          clearance(data, a, b) <= 0 ||
+          a < axis[0] ||
+          b < axis[0] ||
+          a >= axis[n - 1] ||
+          b >= axis[n - 1]
+        )
+          continue
+        const col = locate(axis, a),
+          row = locate(axis, b)
+        const u = (a - axis[col]) / (axis[col + 1] - axis[col]),
+          v = (b - axis[row]) / (axis[row + 1] - axis[row])
+        const h = elevation(data, a, b)
+        if (h > 1720 || (theme === 'marsh' && h < 119.6)) continue
+        list.push(
+          a,
+          h,
+          b,
+          (0.124 + 0.562 * rand()) * (0.73 + 0.355 * belt),
+          (col + u + 0.5) / n,
+          (row + v + 0.5) / n,
+          rand(),
+          kind,
+        )
       }
     }
+
+    return new Float64Array(list)
   }
-  return list
+
+  function bank(i0: number, j: number, field: ReturnType<typeof lattice>) {
+    const list: number[] = []
+    for (let i = i0; i < i0 + width; i++) {
+      const seed = random(data.seed ^ Math.imul(i, 0xc01adc71) ^ Math.imul(j, 0xa038b9ef))
+      const east = (i + seed()) * pitch,
+        south = (j + seed()) * pitch
+      if (
+        east < axis[0] ||
+        east >= axis[n - 1] ||
+        south < axis[0] ||
+        south >= axis[n - 1] ||
+        clearance(data, east, south) < 2.1
+      )
+        continue
+      const a = locate(axis, east),
+        b = locate(axis, south),
+        k = a + b * n
+      const u = (east - axis[a]) / (axis[a + 1] - axis[a]),
+        v = (south - axis[b]) / (axis[b + 1] - axis[b])
+      const h = elevation(data, east, south)
+      const rock = triangle(vertices, n, k, u, v, 2)
+      const green = biomes
+        ? triangle(biomes, n, k, u, v, 0, 8) +
+          triangle(biomes, n, k, u, v, 1, 8) +
+          0.72 * triangle(biomes, n, k, u, v, 2, 8)
+        : 1
+      const bend = field(east * 0.014, south * 0.021) * 6.83
+      const streak =
+        0.53 * field((east - south * 0.49) * 0.119, south * 0.061 + bend) +
+        0.37 * field(south * 0.037, east * 0.024) +
+        0.1 * seed()
+      const density = smooth((streak - 0.284) * 2.68)
+      const vitality = smooth(green * 2.47) * (1 - smooth((h - 1430) / 341)) * (1 - clamp(rock))
+      if (seed() > vitality * (0.584 + 0.72 * density)) continue
+      const height = (0.184 + 0.386 * density) * (0.72 + 0.588 * seed())
+      list.push(
+        east,
+        h,
+        south,
+        height,
+        (a + u + 0.5) / n,
+        (b + v + 0.5) / n,
+        seed(),
+        seed() < 0.34 ? 9 : 8,
+      )
+    }
+    return new Float64Array(list)
+  }
+
+  return (x: number, z: number, span: number) => {
+    const parts: (Float64Array | number[])[] = []
+    if (field) {
+      const next = new Map<number, Float64Array>()
+      const r = Math.min(231, span)
+      for (let j = Math.floor((z - r) / pitch); j <= (z + r) / pitch; j++) {
+        // Intersect each row's full extent with the circle, including
+        // the jitter inside each cell. Most blocks need no per-stem cut.
+        const dz = Math.max(0, j * pitch - z, z - (j + 1) * pitch)
+        const reach = Math.sqrt(Math.max(0, r * r - dz * dz))
+        for (
+          let b = Math.floor((x - reach) / (pitch * width));
+          b <= (x + reach) / (pitch * width);
+          b++
+        ) {
+          const key = j * 65536 + b,
+            start = b * width
+          const block = rows.get(key) ?? bank(start, j, field)
+          next.set(key, block)
+          if (!block.length) continue
+          const dx = Math.abs((start + 0.5 * width) * pitch - x) + 0.5 * width * pitch
+          const far = Math.abs((j + 0.5) * pitch - z) + 0.5 * pitch
+          if (dx * dx + far * far <= r * r) parts.push(block)
+          else {
+            const cut: number[] = []
+            for (let k = 0; k < block.length; k += 8)
+              if ((block[k] - x) ** 2 + (block[k + 2] - z) ** 2 <= r * r)
+                for (let q = k; q < k + 8; q++) cut.push(block[q])
+            if (cut.length) parts.push(cut)
+          }
+        }
+      }
+      rows = next
+    }
+    const next = new Map<number, Float64Array>()
+    for (let j = 0; j < n - 1; j++) {
+      if (axis[j + 1] < z - span || axis[j] > z + span) continue
+      for (let i = 0; i < n - 1; i++) {
+        if (axis[i + 1] < x - span || axis[i] > x + span) continue
+        const k = j * n + i,
+          block = cells.get(k) ?? colony(i, j, k)
+        next.set(k, block)
+        if (block.length) parts.push(block)
+      }
+    }
+    cells = next
+    return parts
+  }
 }
 
 // Project the trees from their actual root positions. Rasterize a continuous,
@@ -367,61 +474,4 @@ export function* castingCrowns(
         }
     }
   }
-}
-
-// Low grass between the taller colonies. Jittered, terrain-anchored clumps
-// share one instanced draw with the understory. Each world cell owns its
-// seed, separate from the survey grid and the camera's active window.
-function banks(data: LandData, x: number, z: number, span: number, list: number[]) {
-  const { axis, vertices, biomes } = data,
-    n = axis.length
-  const field = lattice(data.seed ^ 0xa381)
-  const pitch = 1.48,
-    limit = Math.min(231, span)
-  for (let j = Math.floor((z - limit) / pitch); j <= (z + limit) / pitch; j++)
-    for (let i = Math.floor((x - limit) / pitch); i <= (x + limit) / pitch; i++) {
-      const seed = random(data.seed ^ Math.imul(i, 0xc01adc71) ^ Math.imul(j, 0xa038b9ef))
-      const east = (i + seed()) * pitch,
-        south = (j + seed()) * pitch
-      if (
-        (east - x) ** 2 + (south - z) ** 2 > limit * limit ||
-        east < axis[0] ||
-        east >= axis[n - 1] ||
-        south < axis[0] ||
-        south >= axis[n - 1] ||
-        clearance(data, east, south) < 2.1
-      )
-        continue
-      const a = locate(axis, east),
-        b = locate(axis, south),
-        k = a + b * n
-      const u = (east - axis[a]) / (axis[a + 1] - axis[a]),
-        v = (south - axis[b]) / (axis[b + 1] - axis[b])
-      const h = elevation(data, east, south)
-      const rock = triangle(vertices, n, k, u, v, 2)
-      const green = biomes
-        ? triangle(biomes, n, k, u, v, 0, 8) +
-          triangle(biomes, n, k, u, v, 1, 8) +
-          0.72 * triangle(biomes, n, k, u, v, 2, 8)
-        : 1
-      const bend = field(east * 0.014, south * 0.021) * 6.83
-      const streak =
-        0.53 * field((east - south * 0.49) * 0.119, south * 0.061 + bend) +
-        0.37 * field(south * 0.037, east * 0.024) +
-        0.1 * seed()
-      const density = smooth((streak - 0.284) * 2.68)
-      const vitality = smooth(green * 2.47) * (1 - smooth((h - 1430) / 341)) * (1 - clamp(rock))
-      if (seed() > vitality * (0.584 + 0.72 * density)) continue
-      const height = (0.184 + 0.386 * density) * (0.72 + 0.588 * seed())
-      list.push(
-        east,
-        h,
-        south,
-        height,
-        (a + u + 0.5) / n,
-        (b + v + 0.5) / n,
-        seed(),
-        seed() < 0.34 ? 9 : 8,
-      )
-    }
 }

@@ -4,7 +4,7 @@ import test from 'node:test'
 import { clearance, castShadows, grid, triangle, portHalfExtents, portSite } from './field.ts'
 import { refine } from './detail.ts'
 import { nursery, contacts, maskSize } from './groundcover.ts'
-import { coverExtent, scatter } from './scatter.ts'
+import { coverExtent, scatter, understory, understoryWindow } from './scatter.ts'
 import { stoneShape } from './stone.ts'
 
 function terrain(coords, height = () => 120) {
@@ -116,6 +116,22 @@ test('lighting crosses the parent diagonal continuously and keeps the fine relie
         assert.ok(Math.abs(nz / ny + x / 16) < 1e-5)
       }
     assert.ok(patch.normal.every(Number.isFinite))
+  }
+})
+
+test('moving through grass reuses the overlap without changing plant order or positions', () => {
+  const data = terrain([-400, -70, -36, 4, 60, 83, 400], (x, z) => 110 + x * 0.17 + z * 0.03)
+  const move = understoryWindow(data)
+  let last = new Set()
+  for (const [x, z] of [[-10, 11], [18, -9], [0, 0], [-10, 11]]) {
+    const chunks = move(x, z, 62)
+    if (last.size) assert.ok(chunks.some((block) => last.has(block)))
+    const joined = chunks.flatMap((a) => Array.from(a))
+    assert.deepEqual(joined, understory(data, x, z, 62))
+    for (let i = 0; i < joined.length; i += 8) {
+      if (joined[i + 7] >= 8) assert.ok(Math.hypot(joined[i] - x, joined[i + 2] - z) <= 62)
+    }
+    last = new Set(chunks)
   }
 })
 
