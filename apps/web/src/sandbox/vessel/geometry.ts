@@ -12,6 +12,7 @@ export const X: V = [1, 0, 0],
   Y: V = [0, 1, 0],
   Z: V = [0, 0, 1]
 const basis: Axes = [X, Y, Z]
+const none: V = [0, 0, 0]
 export const pi = Math.PI,
   tau = pi * 2
 export function add(a: V, b: V): V {
@@ -62,10 +63,14 @@ export class Shell {
   private readonly tint: number[] = []
   private readonly finish: number[] = []
   private readonly uv: number[] = []
+  /** Length, height and number of the patch a vertex belongs to, for joints
+   * and fasteners in metres. Zero for trim. */
+  private readonly plate: number[] = []
+  private patches = 0
 
   /** A vertex for an indexed curved patch. Negative UVs select undecaled
    * material. Reusing indices inside a patch keeps the normal field smooth. */
-  vertex(p: V, n: V, paint: Coating, u = -1, v = -1) {
+  vertex(p: V, n: V, paint: Coating, u = -1, v = -1, plate: V = none) {
     const id = this.pos.length / 3
     const [rgb, rough, kind] = paint
     this.pos.push(...p)
@@ -73,7 +78,12 @@ export class Shell {
     this.tint.push(((rgb >> 16) & 255) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255, 1)
     this.finish.push(rough, kind)
     this.uv.push(u, v)
+    this.plate.push(...plate)
     return id
+  }
+  /** A new patch of this size. Vertices that share it share its joints. */
+  sheet(length: number, height: number): V {
+    return [length, height, 1 + (this.patches++ % 997)]
   }
 
   // Input faces can be mirrored. Outward hints resolve winding once per face,
@@ -92,6 +102,7 @@ export class Shell {
       p.length === 4 &&
       kind < 0.45 &&
       Math.min(Math.hypot(...sub(p[1], p[0])), Math.hypot(...sub(p[3], p[0]))) > 0.47
+    const plate = panel ? this.sheet(Math.hypot(...sub(p[1], p[0])), Math.hypot(...sub(p[3], p[0]))) : none
     for (let i = 0; i < p.length; i++) {
       this.vertex(
         p[i],
@@ -99,6 +110,7 @@ export class Shell {
         paint,
         panel ? (i === 1 || i === 2 ? -3 : -2) : decal < 0 ? -1 : i === 1 || i === 2 ? 0.995 : 0.005,
         panel ? (i < 2 ? 0 : 1) : decal < 0 ? -1 : (decal + (i < 2 ? 0.01 : 0.99)) / 8,
+        plate,
       )
       if (i >= 2) this.idx.push(base, base + (flip ? i : i - 1), base + (flip ? i - 1 : i))
     }
@@ -293,6 +305,7 @@ export class Shell {
     mesh.setVerticesData('color', new Float32Array(this.tint))
     mesh.setVerticesData('uv', new Float32Array(this.uv))
     mesh.setVerticesData('uv2', new Float32Array(this.finish))
+    if (hardware) mesh.setVerticesData('plate', new Float32Array(this.plate), false, 3)
     if (light) {
       mesh.setVerticesData('bent', light.bent, false, 3)
       mesh.setVerticesData('transfer', light.transfer, false, 3)

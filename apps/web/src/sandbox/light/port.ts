@@ -1,3 +1,5 @@
+import { apron } from './apron'
+import { fixings } from './fixings'
 import { surfaceOutputs, response } from './glsl'
 import './glass'
 import { bays, paneIds } from './rooms'
@@ -45,6 +47,8 @@ const list = (values: readonly number[]) => values.map((v) => v.toFixed(3)).join
 export const portDefinitions =
   surfaceOutputs +
   response +
+  apron +
+  fixings +
   String.raw`
 precision highp sampler2DArray;
 uniform sampler2DArray grainMap,finishMap;
@@ -145,7 +149,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   float rough=.6,metal=0.,sunlit=1.,ao=1.,kindOut=1.;
   bool plated=false;
   vec3 albedo=pow(max(baseColor.rgb,vec3(0.)),vec3(2.2)),bump=vec3(0.);
-  int layer=${L.enamel};float scale=1.;
+  int layer=${L.enamel};float scale=1.,worn=0.;
   #ifdef DIFFUSE
     vec2 duv=dFdx(vDiffuseUV),duw=dFdy(vDiffuseUV);
   ${
@@ -163,6 +167,11 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       else if(s==6){layer=${L.enamel};albedo=vec3(.02,.03,.035);rough=.06;kindOut=2.;}
       else{layer=${L.enamel};}
       plated=s==1||s==2||s>6;
+      if((s==0||plated)&&abs(normalize(siteN).y)<.4&&abs(n.y)<.6){
+        Face face=Face(albedo,rough,metal,1.,vec2(0.),0.);
+        fixBare(face,vec2(abs(n.x)>abs(n.z)?lumenP.z:lumenP.x,lumenP.y),s==0,wearNoise(siteP.xz*.031+siteP.y*.05),max(1e-4,.5*(length(dpx)+length(dpy))));
+        albedo=face.albedo;metal=face.metal;ao*=face.ao;worn=face.rough-rough;
+      }
     }else if(vDiffuseUV.y< -3.5&&vDiffuseUV.y> -23.08){
       float band=-vDiffuseUV.y-4.,coatId=floor(.5*band+.025);
       vec2 q=vec2((vDiffuseUV.x-.018)/.192,band-2.*coatId),e=min(q,1.-q);
@@ -233,6 +242,22 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
         if(id==5||id==16||id==17||id==1||id==4){layer=${L.enamel};}
         else if(id==28||id==29||id==9){layer=${L.steel};metal=.7;}
         else if(id==23||id==24||id==10){layer=${L.tread};scale=1.4;}
+        // Lettered boards are printed on matt sheet. As bright as their
+        // drawing says, low sun would turn the pale ones into blank panels.
+        if(id==13||id==6||id==7){
+          float ink=dot(albedo,vec3(.3,.6,.1));
+          albedo*=ink>.2?mix(1.,.44,smoothstep(.2,.65,ink)):.6;
+          worn=.22;
+        }
+        // Walls carry their screws, laps, boxes and rain marks.
+        bool clad=id==1||id==4||id==16,shell=clad||id==0||id==2||id==8||id==14||id==17||id==20;
+        if(shell&&abs(normalize(siteN).y)<.4&&min(size.x,size.y)>.9&&line<.6){
+          Face face=Face(albedo,.5,metal,1.,vec2(0.),0.);
+          float age=wearNoise(siteP.xz*.031+siteP.y*.05);
+          fixFace(face,c*size,size,id==1||id==4?pitchM:0.,clad&&size.y>3.3?.62:id==0||id==17?.3:0.,age,max(1e-4,.6*line));
+          albedo=face.albedo;metal=face.metal;ao*=face.ao;worn=face.rough-.5;
+          bump=bump*(1.-face.cover)+tn*face.slope.x+bn*face.slope.y;
+        }
         if(id==26||id==25||id==21||id==22)glow=albedo*step(.66,max(baseColor.r,baseColor.g))*.35;
       }
     }`
@@ -280,6 +305,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     rough=layer==${L.enamel}||layer==${L.steel}?clamp(skin.rough,.12,1.):skin.rough;
     // Weathered building paint is satin. Small kit keeps its gloss.
     if(layer==${L.enamel}&&scale>.99)rough=.36+.62*rough;
+    rough=clamp(rough+worn,.08,1.);
     if(plated)rough=clamp(rough+(layer==${L.steel}?.07:.16)*sheet+.2*seamCut,.08,1.);
     bump+=skin.bump*(1.-smoothstep(.02,.4,length(dpx)+length(dpy)));
     ao*=.72+.28*smoothstep(.1,.6,skin.height);
@@ -295,7 +321,21 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       // The brake light carries the vehicle's number in steps of two.
       fleetWear(floor(motorLights.y*.5+.25),lumenP,n,.5*(length(dpx)+length(dpy)),layer==${layers.enamel}&&metal<.5,albedo,rough,metal,ao);
     #endif`
-        : ''
+        : String.raw`
+    #if PORT_STYLE==0
+    if(siteN.y>.7){
+      vec2 at=siteP.xz,far=abs(at);
+      float px=max(1e-4,.5*(length(dFdx(at))+length(dFdy(at))));
+      Worn aged=Worn(albedo,rough,ao,vec2(0.));
+      // Stands and yards are busy, the strip in the middle is only crossed.
+      float busy=mix(.35,1.,smoothstep(40.,56.,far.x));
+      ${kind === 'deck' ? 'if(far.x<39.&&far.y>60.)apronRubber(aged,at,px);' : ''}
+      apronAge(aged,at,busy,px);
+      ${kind === 'deck' ? 'if(far.x<60.&&far.y<60.&&siteP.y<3.)apronScorch(aged,at,px);' : ''}
+      albedo=aged.albedo;rough=clamp(aged.rough,.2,.96);ao=aged.ao;
+      bump+=vec3(aged.slope.x,0.,aged.slope.y);
+    }
+    #endif`
     }
   }
   // Tilt the world normal with the object's own frame.
