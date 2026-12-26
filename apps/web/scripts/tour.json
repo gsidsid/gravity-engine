@@ -32,39 +32,5 @@
   ],
   "above": true,
   "wait": 4
- },
- {
-  "name": "time-meadow-low",
-  "flight": "meadow",
-  "on": "land",
-  "eye": [
-   -1700,
-   2,
-   60
-  ],
-  "at": [
-   -1692,
-   0,
-   64
-  ],
-  "above": true,
-  "wait": 6
- },
- {
-  "name": "time-meadow-over",
-  "flight": "meadow",
-  "on": "land",
-  "eye": [
-   -1700,
-   60,
-   60
-  ],
-  "at": [
-   -1580,
-   0,
-   120
-  ],
-  "above": true,
-  "wait": 4
  }
 ]
