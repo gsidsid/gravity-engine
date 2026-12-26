@@ -47,6 +47,7 @@ function readyBefore(scene:Scene,mark:number){
  * can be drawn it is shown, and the picture before it fades away on top. */
 export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts:Part[],fail:(e:unknown)=>void){
  const canvas=scene.getEngine().getRenderingCanvas()
+ const tell=(what:string,n:number)=>((globalThis as any).__parts??=[]).push([Math.round(performance.now()),parts.length-n,scene.getFrameId(),what])
  /** With `mark`, all of the part is built, from meshes numbered below that. */
  const coming=parts.map(part=>({part,work:undefined as Slices<void>|undefined,mark:0}))
  let still:HTMLCanvasElement|undefined,stopped=false,trying:Slices<void>|undefined,
@@ -81,10 +82,10 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
      // run, so it must not run ahead of those that still wait.
      const next=coming.find(c=>!c.mark)
      if(next&&(next===coming[0]||next.part.show)&&(next.work||!next.part.when||next.part.when())){
-       next.work??=next.part.work()
+       if(!next.work)tell('begin',coming.length-coming.indexOf(next));next.work??=next.part.work()
        const drawing=performance.now()-rested
        if(advance(next.work,seen?Math.min(most,Math.max(spare,drawing)):stands?most:early)){
-         next.mark=scene.getUniqueId()
+         next.mark=scene.getUniqueId();tell('built',coming.length-coming.indexOf(next))
          if(next===coming[0])waited=performance.now()
        }
      }
@@ -104,12 +105,12 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
        if(!mark||!ready&&performance.now()-waited<1000*patience)return
        // Nobody sees a long frame behind the loading screen.
        if(seen&&part.trial){
-         trying??=part.trial()
+         if(!trying)tell('ready',coming.length);trying??=part.trial()
          if(!trying.next().done)return
        }
        unveil(part.show,seen&&part.fades!==false)
      }else if(!mark)return
-     coming.shift()
+     tell('show',coming.length);coming.shift()
      trying=undefined
      ready=false
      warmed=0
