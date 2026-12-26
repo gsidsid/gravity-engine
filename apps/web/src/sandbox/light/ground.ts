@@ -32,8 +32,13 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   low.a*=smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
 #endif
   float coarse=max(length(px),length(py)),narrow=min(length(px),length(py));
-  float turfy=mix(tufts(p.xz,coarse),upright(p.xz,v,.17*rich*(1.-.6*biome.w),narrow),smoothstep(3.,9.,range)*rich);
-  vec3 cover_=fallen(low.rgb*weave*turfy,p.xz,.9*sat(biome.w),biome.x,coarse);
+  float stands=smoothstep(3.,9.,range)*rich,turfy=1.;
+  if(low.a>0.){
+    if(stands<1.)turfy=tufts(p.xz,coarse);
+    if(stands>0.)turfy=mix(turfy,upright(p.xz,v,.17*rich*(1.-.6*biome.w),narrow),stands);
+  }
+  vec3 cover_=low.rgb*weave*turfy;
+  if(low.a>0.&&biome.w>.01)cover_=fallen(cover_,p.xz,.9*sat(biome.w),biome.x,coarse);
   gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
   gAo=mix(gAo,sat(illumination.g*(1.-.5*shade)),low.a);
   gSun=mix(gSun,illumination.r*(1.-.91*shade),low.a);
