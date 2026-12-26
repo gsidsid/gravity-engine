@@ -25,6 +25,7 @@ uniform vec3 sun;
 const air = `
 uniform highp sampler3D bank;
 uniform highp sampler2D bottom;
+uniform vec2 surveyed; // the middle of the map of heights
 uniform vec3 positionLocal,weatherDrift,tint;
 uniform mat4 cameraWorld;
 uniform vec4 weather,projection,grid;
@@ -55,7 +56,7 @@ vec3 valley(vec3 background,vec3 ray,float range,float jitter){
     float t=middle+(jitter-.5)*.58*inv;
     float ds=lengthM*inv*(.4+1.2*middle);
     vec3 p=positionLocal+ray*lengthM*t*(.4+.6*t);
-    vec3 land=textureLod(bottom,p.xz/12288.+.5,0.).rgb;
+    vec3 land=textureLod(bottom,(p.xz-surveyed)/12288.+.5,0.).rgb;
     float ground=max(grid.w,dot(land.rg,vec2(4080.,15.9375)));
     float above=max(0.,p.y-ground);
     float h=above/weather.x;
@@ -133,6 +134,7 @@ export function installAtmosphere(
       'weather',
       'tint',
       'grid',
+      'surveyed',
       'shown',
       'altitudeMix',
       'inside',
