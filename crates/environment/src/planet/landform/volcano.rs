@@ -1327,10 +1327,8 @@ impl Volcanoes {
         let sector = fade((hue + 0.35 * furrow + 0.35 * hot - 0.12) / 0.3);
         crust.red = rust * (sector * fade((1. - t.v) / 0.5)).max(inside * fade(0.4 + 1.6 * hue));
         crust.age = (age + (0.15 + 0.4 * age) * (-1.9 * furrow + 0.6 * hue)).clamp(0., 1.);
-        // Deep furrows reach the layers below the loose cover.
-        let washed = 0.45 * age * fade((-furrow - 0.06) / 0.25);
         let bared = inside * (0.75 * rock).max(0.42 * fade((high - 0.35) / 0.3));
-        crust.ash = 1. - bared.max(washed);
+        crust.ash = 1. - bared;
         crust.bowl = inside;
         crust.heat = crust
             .heat
