@@ -7,6 +7,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Material } from '@babylonjs/core/Materials/material'
 import type { Scene } from '@babylonjs/core/scene'
+import type { Drawn, Footings } from './footings'
 import { cell, corners, quads, tileIndices, top, type TileData, type TileKey } from './tile'
 
 /** Tiles kept on the graphics card, about 45 MB. */
@@ -20,7 +21,7 @@ type Node = TileKey & {
   low: number
   high: number
   mesh?: Mesh
-  /** Heights at the contact vertices, for the finest level only. */
+  /** Heights at the vertices, row by row. */
   heights?: Float32Array
   asked: boolean
   used: number
@@ -34,6 +35,7 @@ export function createTiles(
   material: Material,
   exposure: (x: Float32Array) => Float32Array,
   ask: (key: TileKey) => void,
+  ledger?: Footings,
 ) {
   const engine = scene.getEngine()
   const index = engine.createIndexBuffer(tileIndices())
@@ -75,7 +77,8 @@ export function createTiles(
     )
   }
 
-  function receive(key: TileKey, d: TileData) {
+  /** Gives the contact heights when a tile of the finest level comes in. */
+  function receive(key: TileKey, d: TileData): ((x: number, z: number) => number) | undefined {
     waiting--
     stale = true
     const n = nodes.get(nameOf(key.level, key.x, key.z))
@@ -115,14 +118,16 @@ export function createTiles(
     )
     mesh.setEnabled(false)
     n.mesh = mesh
+    const heights = (n.heights = new Float32Array((quads + 1) ** 2))
+    for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
     if (n.level === 0) {
-      n.heights = new Float32Array((quads + 1) ** 2)
-      for (let k = 0; k < n.heights.length; k++) n.heights[k] = d.position[3 * k + 1]
+      return (x: number, z: number) => within(n, heights, x, z)
     }
   }
 
   function drop(n: Node) {
     n.mesh?.dispose()
+    ledger?.release(n)
     nodes.delete(n.name)
   }
 
@@ -163,6 +168,7 @@ export function createTiles(
     const next = new Set(out)
     for (const n of shown) if (!next.has(n)) n.mesh?.setEnabled(false)
     for (const n of next) if (!shown.has(n)) n.mesh?.setEnabled(true)
+    if (next.size !== shown.size || out.some((n) => !shown.has(n))) ledger?.show(out as Drawn[])
     shown = next
     // Coarse tiles first, so that the view is whole early.
     wanted.sort((a, b) => b.n.level - a.n.level || a.rank - b.rank)
@@ -180,21 +186,24 @@ export function createTiles(
     }
   }
 
-  /** Contact height from the finest tiles, or nothing where none is loaded. */
-  function height(x: number, z: number) {
+  function within(n: Node, h: Float32Array, x: number, z: number) {
     const u = x / cell,
-      v = z / cell
-    const n = nodes.get(nameOf(0, Math.floor(u / quads), Math.floor(v / quads)))
-    if (!n?.heights) return
-    const i = Math.floor(u),
+      v = z / cell,
+      i = Math.floor(u),
       j = Math.floor(v)
     const k = i - n.x * quads + (j - n.z * quads) * (quads + 1)
     const a = u - i,
-      b = v - j,
-      h = n.heights
+      b = v - j
     return a + b <= 1
       ? h[k] * (1 - a - b) + h[k + 1] * a + h[k + quads + 1] * b
       : h[k + quads + 2] * (a + b - 1) + h[k + 1] * (1 - b) + h[k + quads + 1] * (1 - a)
+  }
+  /** Contact height from the finest tiles, or nothing where none is loaded. */
+  function height(x: number, z: number) {
+    const size = quads * cell
+    const n = nodes.get(nameOf(0, Math.floor(x / size), Math.floor(z / size)))
+    if (!n?.heights) return
+    return within(n, n.heights, x, z)
   }
   return {
     update,

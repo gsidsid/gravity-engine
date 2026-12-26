@@ -13,7 +13,8 @@ import { castShadows, clamp, grid, portSite, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
-import type { TileData, TileKey } from './tile'
+import { footings } from './footings'
+import { cell, quads, type TileData, type TileKey } from './tile'
 import { stands } from './stands'
 import { coverExtent } from './scatter'
 import { relief, skin } from './relief'
@@ -169,7 +170,8 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     return { litter: load('Windfall', maps.surface), loam: load('Soil relief', maps.slope) }
   }
   const duff = forestFloor ? substrate() : undefined
-  const growth = stands(root, data, geometry.climate, tile, common)
+  const ledger = ask ? footings(scene) : undefined
+  const growth = stands(root, data, geometry.climate, tile, common, ledger?.texture)
   const aperture = new Vector4()
   function geology(name: string, tiled = false) {
     const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus']
@@ -239,6 +241,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
         return uv
       },
       ask,
+      ledger,
     )
   function setDetail(input?: LandDetail) {
     if (!input) {
@@ -309,7 +312,11 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     follow(eye: Vector3) {
       tiles?.update(eye)
     },
-    receive: (key: TileKey, tile: TileData) => tiles?.receive(key, tile),
+    receive(key: TileKey, tile: TileData) {
+      const height = tiles?.receive(key, tile)
+      const size = quads * cell
+      if (height) growth.settle(key.x * size, key.z * size, size, height)
+    },
     get tiles() {
       return tiles?.stats
     },
