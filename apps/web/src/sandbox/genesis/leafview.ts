@@ -61,20 +61,20 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
     return;
   }
   trait=vec4(1.,.6,side*.5+.5,t);
-  if(larger>(what==2?1.08:1.25)+.45*fract(key*.4142136)){
+  if(larger>1.06+.22*fract(key*.4142136)){
     // One plate for several of them, which bunch() draws one by one. It leans
     // towards the eye, so it hides more than a leaf would and can be smaller.
     bool shoot=what==2;
     vec3 face=normalize(cross(way,abs(way.y)>.9?vec3(1.,0.,0.):vec3(0.,1.,0.)));
     if(!shoot){float a=(turned-.5)*6.283185307;face=cos(a)*face+sin(a)*cross(way,face);}
     if(dot(face,toEye)<0.)face=-face;
-    vec3 flat_=normalize(mix(face,toEye,shoot?.85:.6)),along=normalize(way-flat_*dot(way,flat_)+vec3(1e-4,0.,0.)),across=cross(flat_,along);
+    vec3 flat_=normalize(mix(face,toEye,shoot?.85:.45)),along=normalize(way-flat_*dot(way,flat_)+vec3(1e-4,0.,0.)),across=cross(flat_,along);
     // Shoots in a bunch are all young ones, however long the twig is.
-    float one=(shoot?min(long_,kindNeedle[kind].x*6./height):long_)*max(1.,larger/3.2),wide_=max(.75,.41*larger*(shoot?sqrt(long_*one):long_)/one+.12);
+    float full=max(1.,larger/(shoot?4.:9.)),one=(shoot?min(1.4*long_,kindNeedle[kind].x*10./height):long_)*full,wide_=max(.75,mix(.41,.35,smoothstep(3.,8.,larger))*larger*(shoot?sqrt(long_*one):long_)/one+.12);
     vec2 uv=vec2(side,t*2.-1.)*wide_;
     position=foot+way*long_*.5+(across*uv.x+along*uv.y)*one*open;
     // Shoots keep their length to the thickness of their needles.
-    leafForm=vec4(3.,wide_,shoot?clamp(kindNeedle[kind].x*max(1.,larger/3.2)*1.05/(one*height),.06,.3):leafOwn.z>0.?-1.:kindBlade[kind].x*.95,shoot?1.:0.);
+    leafForm=vec4(3.,wide_,shoot?clamp(kindNeedle[kind].x*full*1.5/(one*height),.05,.3):leafOwn.z>0.?-1.:kindBlade[kind].x*.95,shoot?1.:0.);
     leafUv=uv;leafAcross=across;treeNormal=shoot?normalize(toEye+.6*face):face;
     return;
   }
@@ -113,7 +113,7 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
 
 /** Light through the crown, as its own leaves let it: a mean and a way. Leaves
  * that grew in the shade are darker and bluer than those at the rim. */
-export const lighted = 'if(leafForm.x>.5){bough=vec2(clamp(leafLight.x+dot(leafLight.yzw,sun),0.,1.),.14+.86*clamp(leafLight.x+.5*leafLight.z,0.,1.));tint*=mix(vec3(.6,.74,.8),vec3(1.16,1.08,.88),smoothstep(.06,.55,leafLight.x));}\n  '
+export const lighted = 'if(leafForm.x>.5){bough=vec2(clamp(leafLight.x+dot(leafLight.yzw,sun),0.,1.),.3+.7*clamp(leafLight.x+.5*leafLight.z,0.,1.));tint*=mix(vec3(.72,.84,.84),vec3(1.16,1.08,.88),smoothstep(.06,.55,leafLight.x));}\n  '
 
 /** For the leaves here and for the branches of `farview.ts`. */
 export const bunches = String.raw`
@@ -124,11 +124,16 @@ export const bunches = String.raw`
 vec4 bunch(vec3 n){
   uint key=uint(leafOwn.x);
   vec2 p=leafUv,dx=dFdx(p),dy=dFdy(p);
-  float foot=.5*(length(dx)+length(dy)),edge=leafForm.y-.45,half_=leafForm.z,shoot=leafForm.w;
+  float foot=.5*(length(dx)+length(dy)),edge=leafForm.y-.45,shoot=leafForm.w,
+    // Thinner than a pixel leaves can't be told apart, but they still hide what
+    // is behind them, so they are drawn as wide as that.
+    half_=leafForm.z<-.5?leafForm.z:max(leafForm.z,min(.3,.85*foot));
   vec3 across=normalize(leafAcross),along=normalize(cross(across,n)),eye=normalize(organEye);
   float open=1.,top=-1.,tone=.5,own_=.5;vec3 lean=n;vec4 r=fate(key,2u);
   vec2 cell=floor(p/.72-.5);
-  for(int i=0;i<4;i++){
+  // Leaves smaller than a pixel are not worked out one by one.
+  float haze=smoothstep(.35,.7,foot);
+  if(haze<1.)for(int i=0;i<4;i++){
     vec2 c=cell+vec2(float(i&1),float(i>>1));
     vec4 h=fate(key,uint(int(c.x)*127+int(c.y)*3301+70000));
     vec2 at=(c+.5+.7*(fract(h.xy*7.31)-.5))*.72;
@@ -147,6 +152,7 @@ vec4 bunch(vec3 n){
       float rim=mix(.2,.52-.05*abs(A),pow(1.-f,1.4))*step(abs(A),2.75)*(1.+.12*sin(A*17.));
       w=abs(off)+(rim-R)*.8;
     }
+    if(lobes<.5&&shoot<.5&&organCut.y>1.)w*=1.-organCut.z*pow(.5+.5*cos(6.283185*(t*organCut.y+.3*(h.z-.5))),1.4)*smoothstep(0.,.15,t)*(1.-smoothstep(.8,1.,t));
     if(w<=0.)continue;
     // Needles in rows, as far as they can be told apart.
     float comb=0.;
@@ -155,7 +161,7 @@ vec4 bunch(vec3 n){
       comb=(abs(fract(s)-.5)*2.-.45)*(1.-smoothstep(.25,.8,foot*3.6/half_));
       w*=1.+.55*min(0.,comb)*smoothstep(.2,1.,abs(off)/w)-.12;
     }
-    float in_=clamp((w-abs(off))/max(foot,1e-4)+.5,0.,1.)*min(1.,2.*w/foot);
+    float in_=clamp((w-abs(off))/max(foot,1e-4)+.5,0.,1.)*min(1.,2.6*w/foot);
     // The rim of a shoot is needles with light between them.
     if(shoot>.5)in_*=1.-.8*smoothstep(.3,1.,abs(off)/w+.35*(fate(key^uint(i),uint(int(t*31.)+(off>0.?64:128))).x-.5));
     open*=1.-in_;
@@ -164,6 +170,16 @@ vec4 bunch(vec3 n){
       tone=mix(.5+.16*h.z+.1*(1.-smoothstep(0.,.03+foot,abs(off))),(.33+.24*h.z)*(1.-.35*abs(off)/w)*(1.+.7*comb),shoot);
       lean=n+mix(1.5,.9,shoot)*((h.y-.5)*across+(h.z-.5)*along)+across*off/w*mix(-.25,.9,shoot);
     }
+  }
+  // The share of the bunch that such small leaves cover.
+  if(haze>0.){
+    float turn_=atan(p.y,p.x),rim=edge*(1.+.28*sin(turn_*2.+6.28*r.x)+.2*sin(turn_*5.+6.28*r.z))+.45;
+    // They sit in tufts with gaps between, and the rim frays.
+    vec2 q=p*.62+r.xy*7.;ivec2 tuft=ivec2(floor(q+.35*sin(q.yx*2.7)));
+    vec4 h=fate(key,uint(tuft.x*127+tuft.y*3301+90000));float full=h.x;
+    tone=mix(tone,mix(.52,.42,shoot)+.16*(h.y-.5),haze);own_=mix(own_,h.z,haze);
+    lean=mix(lean,n+1.1*((h.y-.5)*across+(h.w-.5)*along),haze);
+    open=mix(open,1.-mix(.12,.94,step(.34,full))*clamp((rim-length(p)-.5*full)/max(foot,.3)+.5,0.,1.),haze);
   }
   lean=normalize(lean);
   organN=shoot>.5?normalize(lean+vec3(0.,.25,0.)):dot(lean,eye)<0.?-lean:lean;

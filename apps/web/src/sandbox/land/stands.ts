@@ -393,8 +393,8 @@ export function* stands(
   // At most 560,000 triangles when every slot is full: 340 for the leaves of
   // trees, about 110 for their wood, 67 and 44 for the plants below them.
   const slots = { trees: 8, herbs: 14 }
-  const close20 = hire && own('Grown trees', slots.trees, 6144, true, [32768, 90000]),
-    close55 = hire && own('Grown trees further off', 100, 1200, false, [8192, 80000]),
+  const close20 = hire && own('Grown trees', slots.trees, 6144, true, [32768, 48000]),
+    close55 = hire && own('Grown trees further off', 100, 1200, false, [8192, 50000]),
     herb10 = hire && own('Grown plants', slots.herbs, 2400, true),
     herb40 = hire && own('Grown plants further off', 100, 220, false)
   // Every tree beyond them, from its own branches and then its own outline.

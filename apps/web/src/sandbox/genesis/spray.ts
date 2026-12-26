@@ -263,12 +263,14 @@ export const skinned = `if(organ.z>0.){leafHue=rind(scale.zw,floor(organ.z*1023.
 export const rind = String.raw`
 flat varying vec4 organRind;
 float barkDepth=0.;
+/** One draw, for where fate() would give four. */
+float lot(uint a,uint b){uint h=a*0x9E3779B1u^b*0x85EBCA77u;h^=h>>15;h*=0x2C1B3C6Du;h^=h>>13;return float(h>>16)/65535.;}
 /** Smooth noise around a stem, and its slope. */
 vec3 fibre(vec2 p,float around,uint key){
   vec2 c=floor(p),e=p-c,s=e*e*(3.-2.*e),d=6.*e*(1.-e);
   uint row=key^uint(int(c.y)*7919),up=key^uint(int(c.y+1.)*7919);
   uint l=uint(int(mod(c.x,around))),r=uint(int(mod(c.x+1.,around)));
-  float a=fate(row,l).x,b=fate(row,r).x,g=fate(up,l).x,h=fate(up,r).x;
+  float a=lot(row,l),b=lot(row,r),g=lot(up,l),h=lot(up,r);
   float low=mix(a,b,s.x),high=mix(g,h,s.x);
   return vec3(mix(low,high,s.y)-.5,mix(b-a,h-g,s.y)*d.x,(high-low)*d.y);
 }
@@ -294,11 +296,11 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       // lets go breaks into plates, and some of those still hang together.
       float loose_=smoothstep(.36,.54,sheds);
       vec3 bend=fibre(p*vec2(1.,.7),around,key+11u),rough=fibre(p*vec2(4.,2.3),around*4.,key+12u);
-      vec3 far_=fibre(p*vec2(1.,.13),around,key+16u)*vec3(1.,1.,.13)+rough*vec3(.24,.96,.55),mid_=fibre(p*vec2(3.,.42),around*3.,key+17u)*vec3(1.,3.,.42)+rough*vec3(.16,.64,.37);
+      // Old wood has wider ridges than there are plates, so they tell from afar.
+      float wide_=max(3.,floor(around*.62+.5))/around;
+      vec3 far_=fibre(p*vec2(wide_,.1),wide_*around,key+16u)*vec3(1.,wide_,.1)+rough*vec3(.24,.96,.55)*(1.-.6*loose_);
       vec2 across=far_.yz/max(.25,length(far_.yz));
-      float gap=far_.x/max(.25,length(far_.yz)),torn=1.-.1*loose_,half_=.12+(.09+.05*loose_)*deep;
-      float fine2=mid_.x/max(.75,length(mid_.yz));vec2 way2=mid_.yz/max(.75,length(mid_.yz));
-      float in2=smoothstep(.5,1.,abs(gap)/half_)*(1.-.6*loose_)*.12;
+      float gap=far_.x/max(.25,length(far_.yz)),torn=1.-.1*loose_,half_=.15+.13*deep;
       if(gap<0.){gap=-gap;across=-across;}
       across=-across;
       float tall=mix(.42,.62,loose_);
@@ -316,8 +318,9 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       float gap2=.5*(next-near)/max(.05,length(b-a)),held=mix(1.,step(.34,fract((who.z+other.z)*5.3)),loose_);
       float torn2=mix(.3,1.,held)*mix(.45+.4*abs(to2.x),.35+.35*abs(to2.x),loose_),half2=mix(.05,mix(.13,.1+.06*deep,loose_),held);
       if((1.-gap2/half2)*torn2>(1.-gap/half_)*torn){gap=gap2;across=to2*vec2(1.,tall);torn=torn2;half_=half2;}
-      // From here to the skin itself, in metres.
-      vec3 px=dFdx(pLocal),py=dFdy(pLocal),r1=cross(py,n),r2=cross(n,px);
+      // From here to the skin itself, in metres. Seen from the eye: a float
+      // cannot tell millimetres apart some kilometres from the origin.
+      vec3 px=-dFdx(organEye),py=-dFdy(organEye),r1=cross(py,n),r2=cross(n,px);
       float det=dot(px,r1);det=(det<0.?-1.:1.)*max(abs(det),1e-9);
       float size=1./max(1e-3,length((pdx.x*r1+pdy.x*r2)/det));
       float depth=min(organRind.x*(.004+.034*deep),.55*size)*torn;
@@ -330,11 +333,12 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       p+=step_*down;gap-=dot(step_*down,across);
       if(gap<0.)who=other;
       vec2 cut=furrow(gap,half_);
-      vec2 cut2=furrow(fine2,.16)*in2;
-      open_=min(1.,cut.x*mix(.5,1.,torn)+.8*cut2.x);plate_=1.-open_;
-      vec3 f1=fibre(p*vec2(5.,1.7),around*5.,key+13u),f2=fibre(p*vec2(13.,3.1),around*13.,key+14u);
-      vec3 f3=fibre(p*vec2(31.,9.),around*31.,key+15u);
+      open_=min(1.,cut.x*mix(.5,1.,torn));plate_=1.-open_;
+      vec3 f1=fibre(p*vec2(5.,1.7),around*5.,key+13u),f2=vec3(0.),f3=vec3(0.);
+      // Grain is worked out only where it can be seen.
       float near2=1.-smoothstep(.25,.8,13.*foot.x),near3=1.-smoothstep(.25,.8,31.*foot.x);
+      if(near2>0.)f2=fibre(p*vec2(13.,3.1),around*13.,key+14u);
+      if(near3>0.)f3=fibre(p*vec2(31.,9.),around*31.,key+15u);
       strand_=.6*f1.x+.7*f2.x*near2+.5*f3.x*near3;
       // The face of a plate is a stack of thin layers that broke off in turn.
       float s=2.6*(f1.x+.6*bend.x+who.x)+1.5*min(abs(gap),.45),e=fract(s);
@@ -342,7 +346,7 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       fallen=smoothstep(0.,.35,sheds*1.4-who.z);
       float edge=e<.3?6.*(e/.3)*(1.-e/.3)/.3*.33:0.;
       // Height is minus the depth, and the gap shrinks towards the next plate.
-      vec2 rise=cut.y*across*depth-cut2.y*way2*min(organRind.x*(.004+.034*deep),.55*size)*.6;
+      vec2 rise=cut.y*across*depth;
       vec2 grainy=(f1.yz*vec2(5.,1.7)*(.14+2.6*edge*.2)+f2.yz*vec2(13.,3.1)*.1*near2+f3.yz*vec2(31.,9.)*.06*near3)*min(organRind.x*(.004+.034*deep),.55*size)*(.35+.65*plate_);
       vec2 dh=rise+grainy;
       vec3 slope=(dot(dh,pdx)*r1+dot(dh,pdy)*r2)/det;
@@ -351,7 +355,7 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
     }
     // Weather turns old plates grey. Where one has fallen it is still red.
     hue=mix(vec3(1.),mix(mix(vec3(1.),vec3(dot(tint,vec3(.4,.4,.2)))/max(vec3(.004),tint),.38),vec3(1.08,.98,.9),fallen),deep*plate_)*(.86+.22*who.w+.2*(layer-.4))*(1.+.55*strand_);
-    tone=mix(1.-.3*organRind.x*deep,1.-open_*organRind.x*(.5+.35*deep),fine_);
+    tone=mix(1.-.3*organRind.x*deep,1.-open_*organRind.x*(.6+.36*deep),fine_);
     barkDepth=open_*organRind.x*fine_;
   }
   if(organRind.w>.02){
@@ -370,7 +374,7 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       float bare_=smoothstep(0.,.03,over)*torn,lip=(1.-smoothstep(0.,.045,abs(over)))*torn;
       hue=mix(hue,hue*vec3(1.08,.86,.7),bare_*.75);
       tone*=1.-.5*lip*step(0.,over);
-      vec3 px=dFdx(pLocal),py=dFdy(pLocal),r1=cross(py,n),r2=cross(n,px);
+      vec3 px=-dFdx(organEye),py=-dFdy(organEye),r1=cross(py,n),r2=cross(n,px);
       float det=dot(px,r1);det=(det<0.?-1.:1.)*max(abs(det),1e-9);
       vec2 dh=-sheet_.yz*vec2(.17,.55)*.03*lip+vec2(0.,.004*slot*sign(e.y+.5*(h.x-.5)));
       vec3 slope=(dot(dh,pdx)*r1+dot(dh,pdy)*r2)/det;
@@ -434,7 +438,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         'vec3 leaf=leafTint(species,seed)*lively(species,seed);',
         `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
   organKind=organShow(code);organCut=organKind<.5?kindBlade[kindAt(species)]:kindCut[kindAt(species)];organRind=kindRind[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
-  organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`,
+  organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=cameraPosition-(world*vec4(p,1.)).xyz;broadLeaved=kindBroad(species)?1.:0.;`,
       ],
       // A small plant stands in the shade of the trees with all of its height.
       [
@@ -488,7 +492,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       ],
       [
         'if(scale.x>.5&&twig.a<.412)discard;',
-        'if(scale.x>.5&&twig.a<=.04+.92*grainAt(gl_FragCoord.xy+vec2(37.,17.),prevailing.z))discard;\n // These colours are not weighted by their cover, which tree.ts would take out.\n if(scale.x>.5)twig.a=1.;',
+        'if(scale.x>.5&&twig.a<=.04+.92*fract(grainAt(gl_FragCoord.xy+vec2(37.,17.))+organ.x*397.))discard;\n // Each leaf has a pattern of its own, so that leaves behind a gap fill it.\n // These colours are not weighted by their cover, which tree.ts would take out.\n if(scale.x>.5)twig.a=1.;',
       ],
       [
         'gTone=natural(skin*mix(.9,1.22,leaf));',

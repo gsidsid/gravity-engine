@@ -42,13 +42,13 @@ Bark is `rind` in `spray.ts`: cracks that gape along the stem and are fine acros
 | Slots | Quads each | Triangles when full |
 | --- | --- | --- |
 | 8 trees within 22 m, wood | 6144 | 98,000 |
-| 8 trees within 22 m, leaves | 32,768 | 180,000 for all |
+| 8 trees within 22 m, leaves | 32,768 | 96,000 for all |
 | 100 trees to 47 m, wood | 1200 | 240,000 |
-| 100 trees to 47 m, leaves | 8192 | 160,000 for all |
+| 100 trees to 47 m, leaves | 8192 | 100,000 for all |
 | 14 smaller plants within 12 m | 2400 | 67,000 |
 | 100 smaller plants to 47 m, or as far as they can be seen | 220 | 44,000 |
 
-That is 790,000 triangles and 42 MB at most, in six draws. A wood of the kinds there are now fills about a third of the room for its trunks.
+That is 645,000 triangles and 42 MB at most, in six draws. A wood of the kinds there are now fills about a third of the room for its trunks.
 
 `feet.ts` draws the last metre of a trunk: ribs over five to eight main roots, which wander, fork and sink into the soil. Its heights are above the ground, and `spray.ts` moves each low corner of a near plant by the drawn ground under it, so roots and creeping stems follow a slope. `scatter.ts` sets small plants between the roots and leaves out ground that `ground.ts` draws as rock (`barren` in `field.ts`), low wood a little later than trees. `lawn.ts` piles up leaves around each trunk and lets less grass grow there.
 

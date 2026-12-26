@@ -140,7 +140,7 @@ export function feet(out: Sheet, f: Foot) {
       add(at, way, 0.6 * R),
       Math.atan2(way[2], way[0]),
       length,
-      0.58 * R * r.strong,
+      Math.min(0.58 * R * r.strong, 0.05 * length),
       R * r.strong,
       true,
     )
@@ -175,13 +175,14 @@ export function feet(out: Sheet, f: Foot) {
     }
     for (let i = 0; i <= steps; i++) {
       // Shorter steps by the trunk, where the root bends down.
-      const s = (i / steps) ** 1.35,
-        next = ((i + 1) / steps) ** 1.35
-      const half = wide * (1.12 - s) ** 0.45 * (1 + 0.3 * bump(20, s))
+      const s = (i / steps) ** 1.15,
+        next = ((i + 1) / steps) ** 1.15
       const crest =
         high * Math.exp(-6 * s) +
-        wide * (0.62 * (1 - s) - 1.3 * s * s + 0.3 * smooth(s * 6) * (1 - s) * bump(40, s)) +
+        wide * (0.62 * (1 - s) - 1.3 * s * s + 0.18 * smooth(s * 6) * (1 - s) * bump(40, s)) +
         litter * (1 - s)
+      // What shows of a root gets narrow where its back goes under.
+      const half = wide * (1.12 - s) ** 0.45 * (1 + 0.13 * bump(20, s)) * (0.2 + 0.8 * smooth((crest / wide + 0.1) * 2))
       const side: P = [-sin(heading), 0, cos(heading)],
         ahead: P = [cos(heading), 0, sin(heading)]
       const foot = -0.35 * wide - 0.01
@@ -195,7 +196,10 @@ export function feet(out: Sheet, f: Foot) {
       line.push({ p: now, t: s, wide: half / (1.3 * wide) })
       places.push({ p, heading, s, half })
       p = add(p, ahead, length * (next - s))
-      heading += (10 / steps) * (0.45 * bump(80, s) + 0.25 * (outward - heading))
+      // Thick wood can't bend as sharply as thin wood.
+      const turn = (10 / steps) * (0.45 * bump(80, s) + 0.25 * (outward - heading)),
+        most = (0.3 * length * (next - s)) / half
+      heading += clamp(turn, -most, most)
     }
     const lean = (i: number, k: number): P => {
       const n = cross(
