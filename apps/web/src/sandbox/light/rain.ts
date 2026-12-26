@@ -185,7 +185,7 @@ void main(){
   vec3 site=(toSite*vec4(P,1.)).xyz;
   mat3 turn=mat3(toSite);
   vec3 n=turn*N;
-  bool ship=code>7;
+  bool ship=code/8==1;
   vec3 albedo=outBase.rgb*outBase.rgb;
   float rough=outBase.a,metal=meta.r;
 

@@ -106,8 +106,11 @@ vec3 stream(vec3 p,float power,float seed){
   float fade=1.-gate(.18,1.,run);fade*=fade;
   // Shocks cross on the axis once per cell and heat the gas behind them.
   float k=fract(phase),cell=floor(phase);
-  float cone=abs(k-.58)*(k<.58?2.7:1.9)+s*1.2;
-  float hot=smoothstep(1.,.2,cone)*exp(-cell*.24)*gate(-.05,.25,phase);
+  float cone=abs(k-.58)*(k<.58?2.3:1.35)+s*1.45;
+  // The oblique shocks themselves, thin sheets that cross from cell to cell.
+  float slant=s-abs(k-.58)*1.75;
+  float sheet=exp(-slant*slant*130.)*smoothstep(1.05,.75,s)*exp(-cell*.3)*gate(-.05,.25,phase);
+  float hot=smoothstep(1.05,.05,cone)*exp(-cell*.24)*gate(-.05,.25,phase);
   // A strongly squeezed stream closes with a flat, blinding disc.
   float squeeze=gate(.8,.25,air.z);
   float disc=cell<.5?exp(-pow((k-.46-.05*s*s)/.05,2.))*smoothstep(.5,.05,s)*squeeze:0.;
@@ -116,23 +119,19 @@ vec3 stream(vec3 p,float power,float seed){
   vec3 c=mix(blue,pale,gate(.02,.35,run))*shell*(.34+1.5*exp(-x*.28))*threads;
   c+=mix(pale,rose,.55*gate(.2,.9,run))*body*(.03+.09*gate(.15,.6,run))*threads;
   c+=amber*shell*gate(.35,.8,run)*n.g*.24;
-  c+=mix(rose,white,hot)*hot*hot*4.2*(.5+line);
+  c+=mix(rose,white,hot)*hot*hot*3.4*(.35+1.3*line);
+  c+=mix(pale,rose,.4)*sheet*.5*(.4+line);
   c+=white*(disc*13.+after*5.);
   return c*fade*(.35+.65*power)*1.25;
 }
 // Gas that nothing holds back. It thins with the square of the distance.
-vec3 bell(vec3 p,float power,float seed){
+vec3 bell(vec3 p,float power,float streaks){
   float x=p.x+1.15,r=length(p.yz);
   float l2=x*x+r*r,angle=atan(r,x);
   float wide=max(.3,gas.z*1.12+.1);
   float lobe=pow(max(0.,cos(min(1.,angle/wide)*1.5708)),1.9);
   float thin=1.32/l2;
   float cut=smoothstep(-.02,.2,p.x+.35-.3*r);
-  vec2 way=p.yz/max(.001,r);
-  // Streaks start at the injector and stay almost still.
-  float s1=textureLod(eddies,vec3(way*.62+seed,angle*.35+air.x*.011),0.).r;
-  float s2=textureLod(eddies,vec3(way*1.9-seed,air.x*.05-sqrt(l2)*.01),0.).b;
-  float streaks=.55+.9*s1*mix(1.,s2*1.6,.55);
   float lip=exp(-pow((angle-wide*.62)/.1,2.))*.45;
   vec3 c=mix(vec3(.16,.33,1.),vec3(.62,.75,1.),gate(.1,.8,thin));
   // Only the gas near the nozzle is dense enough to glow. Fade out well
@@ -169,14 +168,44 @@ void main(){
   float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(air.y,64.),vec2(.06711056,.00583715))));
   float dt=(last-first)/float(steps);
   vec3 sum=vec3(0.);float mist=0.;
-  for(int i=0;i<steps;i++){
-    vec3 p=eye+d*(first+(float(i)+jitter)*dt);
-    vec3 c=vec3(0.);
-    if(gas.w<.995)c+=stream(p,power,seed)*(1.-gas.w)*smoothstep(-.5,.05,p.x);
-    if(gas.w>.005){vec3 v=bell(p,power,seed);c+=v*gas.w;}
-    sum+=c;
+  if(gas.w<.995){
+    for(int i=0;i<steps;i++){
+      vec3 p=eye+d*(first+(float(i)+jitter)*dt);
+      sum+=stream(p,power,seed)*smoothstep(-.5,.05,p.x);
+    }
+    sum*=dt*(1.-gas.w);
   }
-  sum*=dt*(small>.5?3.2:.62);
+  if(gas.w>.005){
+    // The bell glows with the inverse square of the distance to its source.
+    // Steps of equal angle seen from there put the samples where the light is,
+    // so a few do the work of many equal lengths.
+    vec3 q=eye+vec3(1.15,0.,0.);
+    float middle=-dot(q,d),aside=sqrt(max(.01,dot(q,q)-middle*middle));
+    // The glow ends on a sphere, well inside the corners of the box.
+    float chord=box.y*box.y-aside*aside;
+    if(chord>0.){
+      chord=sqrt(chord);
+      float from=max(first,middle-chord),to=min(last,middle+chord);
+      if(to>from){
+        // Streaks start at the injector and stay almost still. Most light comes
+        // from where the ray passes closest, so they are read there, once.
+        vec3 near=eye+d*clamp(middle,from,to);
+        float wide=length(near.yz);
+        vec2 way=near.yz/max(.001,wide);
+        float broad=textureLod(eddies,vec3(way*.62+seed,atan(wide,near.x+1.15)*.35+air.x*.011),0.).r;
+        float fine=textureLod(eddies,vec3(way*1.9-seed,air.x*.05-aside*.01),0.).b;
+        float streaks=.55+.9*broad*mix(1.,fine*1.6,.55);
+        float A0=atan((from-middle)/aside),A1=atan((to-middle)/aside),da=(A1-A0)/7.;
+        vec3 glow=vec3(0.);
+        for(int i=0;i<7;i++){
+          float g=tan(A0+(float(i)+jitter)*da);
+          glow+=bell(eye+d*(middle+aside*g),power,streaks)*(1.+g*g);
+        }
+        sum+=glow*aside*da*gas.w;
+      }
+    }
+  }
+  sum*=small>.5?3.2:.62;
   float cover=0.;
   if(small>.5){
     // Drops freezing in the expanding gas catch the sun.
