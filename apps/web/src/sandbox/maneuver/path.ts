@@ -376,7 +376,7 @@ export function settling(t: Tick, f: ReturnType<typeof relativeFrame>): Triple |
 
 /** A landing on the nearest level ground. A place to the side gets a gate
  * above it, so that the ship crosses clear of the land in between. */
-function settle(t: Tick, rest: Triple): Waypoint[] {
+function settle(t: Tick, p: Triple, rest: Triple): Waypoint[] {
   const { haven } = t,
     ground = t.air?.ground_m ?? 0
   // No level ground in reach. Climb for a look at more of it.
@@ -386,7 +386,10 @@ function settle(t: Tick, rest: Triple): Waypoint[] {
   const land: Waypoint = { p: [east, haven.ground_m, south], speed: 0, land: true }
   if (haven.gate_m === undefined) return [land]
   // Sink through the gate: a full stop there would ask for more precision.
-  return [{ p: [east, haven.gate_m, south], speed: 5, velocity: [0, -5, 0] }, land]
+  // Cross gently, so that a gust on the way is made good before it.
+  const over: Triple = [east, haven.gate_m, south]
+  const seconds = Math.max(3, Math.sqrt(3 * mag(sub(over, p))))
+  return [{ p: over, speed: 5, velocity: [0, -5, 0], seconds }, land]
 }
 
 // Starter control point in the current chart. A body passing a station
@@ -404,7 +407,7 @@ export function suggestion(t: Tick): Path {
     const rest = settling(t, f)
     if (pad && Math.hypot(p[0] - pad[0], p[2] - pad[2]) < 250 && p[1] - pad[1] < 600)
       goal = { p: pad, speed: 0, land: true }
-    else if (rest) return pathFrom(t, settle(t, rest))
+    else if (rest) return pathFrom(t, settle(t, p, rest))
     else {
       const speed = mag(velocity)
       // A trimmed lifting body can enter a constant ground-track pass in

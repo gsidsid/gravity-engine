@@ -135,9 +135,10 @@ impl World {
                 r += step;
             }
         }
+        // The waves move on before the ship arrives, so aim at their mean.
         below.water.then_some(Haven {
             offset_m: from,
-            ground_m: below.height,
+            ground_m: self.sea.as_ref().map_or(below.height, |s| s.mean_m),
             water: true,
             gate_m: None,
         })
