@@ -2,6 +2,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Works } from '../../port/kit'
+import { uploadWorks } from '../../port/upload'
 import { metal } from '../../port/metalwork'
 import { gauge, type Guide, type Sample } from './survey'
 import type { Bearing } from './bearings'
@@ -167,7 +168,7 @@ export function fittings(
         if (!mesh) {
           const g = new Works()
           build(g)
-          mesh = g.upload(material, root, 'Intercity • ' + name)
+          mesh = uploadWorks(g, material, root, 'Intercity • ' + name)
           mesh.metadata = { gravityMobile: true }
         }
         if (capacity < data.length) {

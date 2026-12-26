@@ -1,8 +1,8 @@
 import { coarsen, gather } from '../light/coarse'
 import type { Theme } from '../simulation/worlds'
-import { planTerminal } from '../copper/index'
-import { planArctic } from './arctic'
-import { planPort } from './index'
+import { planTerminal } from '../copper/planning'
+import { planArctic } from './arcticPlanning'
+import { planPort } from './planning'
 import { stand } from './fabrication'
 
 /** One simple shape and all the places where it stands, in metres around the

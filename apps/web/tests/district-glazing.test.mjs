@@ -160,6 +160,7 @@ if (process.env.GRAVITY_GLAZING_CHECK === '1')
           { Vector3, Matrix },
           { RawCubeTexture },
           { Shell },
+          { uploadShell },
           { createDistricts },
           { enamel, decalColumns, decalRows, decalWidth, decalHeight },
         ] = await Promise.all([
@@ -169,6 +170,7 @@ if (process.env.GRAVITY_GLAZING_CHECK === '1')
           import('/node_modules/@babylonjs/core/Maths/math.vector.js'),
           import('/node_modules/@babylonjs/core/Materials/Textures/rawCubeTexture.js'),
           import('/src/sandbox/vessel/geometry.ts'),
+          import('/src/sandbox/vessel/upload.ts'),
           import('/src/sandbox/districts/index.ts'),
           import('/src/sandbox/districts/materials/plates.ts'),
         ])
@@ -222,7 +224,7 @@ if (process.env.GRAVITY_GLAZING_CHECK === '1')
           [0x203039, 0.115, 20],
           [0, 0, -1],
         )
-        const mesh = shell.upload('bay', district.root, scene, material)
+        const mesh = uploadShell(shell, 'bay', district.root, scene, material)
         mesh.metadata = { skipRadiance: true }
         mesh.thinInstanceSetBuffer('matrix', new Float32Array(Matrix.Identity().m), 16, true)
         mesh.thinInstanceSetBuffer('stamp', new Float32Array([0, 0, 0.832, -4]), 4, true)
