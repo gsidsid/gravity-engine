@@ -228,7 +228,7 @@ varying vec3 normalAt,tone;
 varying vec4 state;
 void main(){
   float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*floor(mod(prevailing.z*61.,64.)),vec2(.06711056,.00583715))));
-  if(grain<smoothstep(${f(litterReach * 0.45)},${f(litterReach)},state.w))discard;
+  if(grain<smoothstep(${f(litterReach * 0.75)},${f(litterReach)},state.w))discard;
   gN=normalize(normalAt);
   gTone=tone;
   if(leafCut.x>0.){
