@@ -147,7 +147,8 @@ void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,ino
   }
   // A twig thinner than a pixel covers a part of it.
   float in_=clamp((edge+soft-ac)/(2.*soft),0.,1.)*min(1.,2.*edge/(edge+soft))*smoothstep(-.1*len-soft,.1*len+soft,a)*(1.-smoothstep(L+.2*len-soft,L+.5*len+soft,a));
-  if(in_>best.a)best=vec4(.5+.24*(r.x-.5)+.5*rag,1.,0.,in_);
+  // Leaves that lean each their own way are darker on the whole than flat ones.
+  if(in_>best.a)best=vec4((broad?.42:.34)+.24*(r.x-.5)+.5*rag,1.,0.,in_);
 }
 vec4 twigAt(vec2 uv,float species){
   uint key=uint(organ.x*65535.+.5);
@@ -179,7 +180,6 @@ vec4 twigAt(vec2 uv,float species){
     if(one.a>best.a)best=one;
   }
   best.a=max(best.a,min(1.,sum));
-  best.rgb*=best.a;
   return best;
 }
 `
@@ -345,7 +345,7 @@ void pose(){
   float shelf=clamp(.55*found.z+1.2*knot,-1.,1.),deep=clamp(1.-r/max(.01,found.x),0.,1.);
   gN=stem?lookAt:normalize(bulge+vec3(0.,.34+.5*shelf,0.)+.5*vec3(fract(grain*31.7)-.5,fract(grain*57.3)-.5,fract(grain*83.1)-.5));
   float tone=(.62+.36*out_)*(.98+.34*shelf)*(.72+.42*h)*.9;
-  gTone=stem?natural(wood*(.72+.42*h)*1.6):natural(hue*1.22*tone);
+  gTone=stem?natural(wood*(.72+.42*h)*1.6):natural(hue*(conifer?.98:1.04)*tone);
   gKind=stem?1.:3.;gRough=stem?.9:.55;
   vec2 body=crownLightAt(here/vec3(1.),sun,reachOf(crownForm.y)*crownForm.x,conifer?1.:0.);
   float shade=underneath*(1.-smoothstep(.08,.72,h));

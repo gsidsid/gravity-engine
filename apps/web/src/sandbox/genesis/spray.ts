@@ -110,7 +110,7 @@ export function sprays({ vertexSource, fragmentSource }: Source): Source {
     fragmentSource: splice(fragmentSource, [
       ['void main(){', organs + 'void main(){'],
       ['vec4 twig=texture2D(shoots,vec2(scale.z,(scale.w+(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.))*.5));', 'vec4 twig=scale.x>.5?twigAt(scale.zw,scale.y):vec4(1.);'],
-      ['if(scale.x>.5&&twig.a<.412)discard;', 'if(scale.x>.5&&twig.a<=.04+.92*grainAt(gl_FragCoord.xy+vec2(37.,17.),prevailing.z))discard;\n if(scale.x>.5)twig/=twig.a;'],
+      ['if(scale.x>.5&&twig.a<.412)discard;', 'if(scale.x>.5&&twig.a<=.04+.92*grainAt(gl_FragCoord.xy+vec2(37.,17.),prevailing.z))discard;\n // These colours are not weighted by their cover, which tree.ts would take out.\n if(scale.x>.5)twig.a=1.;'],
       ['gTone=natural(skin*mix(.9,1.22,leaf));', 'gN=normalize(gN+.62*leafLean*leaf);gTone=natural(skin*mix(.9,1.22,leaf))*mix(vec3(1.),leafHue,leaf);'],
     ]),
   }
