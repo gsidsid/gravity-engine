@@ -172,7 +172,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
  let cockpit:Built<typeof createCockpit>|undefined
  let computers:ReturnType<typeof createShipComputers>|undefined
- let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,screens=0,quiet:number|undefined
+ let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,screens=0,quiet:number|undefined,lastly=0
  const globeCanvas=document.createElement('canvas')
  const deckGlobe=instrument(globeCanvas,true)
  for(const [name,region] of Object.entries(pilotRegions)){
@@ -532,7 +532,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // Longitude below the ship.
   const meridian=phi-time*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
-  planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined)
+  planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
+   {from:craft.state.position_m,project:horizon.project})
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
   if(toGlass!==projected){
@@ -606,7 +607,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const kept=!frozen||!frame.site?0:world.globe?.22*Math.min(1,Math.max(0,2*(plain?snowAt(plain,0,0):0)-.5)):.22
     const coats=sample.skin?.frost
     climate(frame.weather,time,kept,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
-    frame.weather.yard=frozen&&frame.site?1:0
+    frame.weather.yard=!frame.site?-1:frozen?1:0
     if(world)frame.weather.blow=prevailing({theme:world.theme,wind:world.globe?planetScene?.sounding?.base.wind:undefined})
     if(trial){
       Object.assign(frame.weather,trial)
@@ -654,10 +655,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     ready=true
   }
   if(!rehearsed&&flight&&!seated&&ready&&(!world||planetScene?.whole)){
-    // Once all has been still for a second.
+    // Once all has been still for a moment. A third of the time, however long a
+    // frame takes, or a slow machine would need many seconds.
     quiet??=now
-    if(now-quiet>1000&&advance(rehearsal??=fitOut(),4))rehearsed=true
+    if(now-quiet>300&&advance(rehearsal??=fitOut(),clamp((now-lastly)/3,4,40)))rehearsed=true
   }else quiet=undefined
+  lastly=now
   const viewport=camera.viewport.toGlobal(w,h)
   const project=(p:Vector3)=>V.Project(p,axes,scene.getTransformMatrix(),viewport)
   const projectWorld=(p:Triple)=>project(from(horizon.project(sub(p,craft.state.position_m))).scale(factor))

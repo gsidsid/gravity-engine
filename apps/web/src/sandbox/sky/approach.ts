@@ -54,6 +54,27 @@ vec3 clearAir(float e,float cosine,vec3 tint){
   return (1.-exp(-extinction))*sky*18.6/max(vec3(.0001),extinction);
 }
 
+// The clouds of the low sky in one direction, and what passes them.
+vec4 lowClouds(vec3 d,float angle){
+  vec4 bank=vec4(0.,0.,0.,1.);
+#ifdef WEBGL2
+  vec4 there=cloudView*vec4(d,0.);
+  vec2 seat=there.xy/max(1e-5,there.w);
+  // The disc of the sun is far brighter than a cloud, so it wants the exact gap.
+  if(cloudDrawn>.5&&there.w>0.&&max(abs(seat.x),abs(seat.y))<1.&&angle>.0055){
+    // Four soft looks spread over the noise that the marching leaves in edges.
+    vec2 spot=seat*.5+.5,rim=.5/vec2(textureSize(cloudPicture,0));
+    bank=.25*(textureLod(cloudPicture,spot+rim,0.)+textureLod(cloudPicture,spot-rim,0.)
+      +textureLod(cloudPicture,spot+rim*vec2(1.,-1.),0.)+textureLod(cloudPicture,spot+rim*vec2(-1.,1.),0.));
+  }
+  else bank=bankAt(d,cloudShift());
+#endif
+  return bank;
+}
+// Above the weather they stay with the ship, and give way to the clouds of the
+// whole planet on the way up.
+float lowShare(){return theme>.5&&mode<.5&&cloudSteps>0.?1.-smoothstep(28.,44.,height*.001):0.;}
+
 vec3 approach(vec3 d,float angle,float pixel){
   bool arid=theme>1.5&&theme<2.5||theme>5.5&&theme<6.5;
   bool badlands=theme>5.5&&theme<6.5;
@@ -79,19 +100,7 @@ vec3 approach(vec3 d,float angle,float pixel){
   float skyward=max(.0,e);
   vec3 ambient=vec3(.066,.107,.179)+.24*haze;
 
-  vec4 bank=vec4(0.,0.,0.,1.);
-#ifdef WEBGL2
-  vec4 there=cloudView*vec4(d,0.);
-  vec2 seat=there.xy/max(1e-5,there.w);
-  // The disc of the sun is far brighter than a cloud, so it wants the exact gap.
-  if(cloudDrawn>.5&&there.w>0.&&max(abs(seat.x),abs(seat.y))<1.&&angle>.0055){
-    // Four soft looks spread over the noise that the marching leaves in edges.
-    vec2 spot=seat*.5+.5,rim=.5/vec2(textureSize(cloudPicture,0));
-    bank=.25*(textureLod(cloudPicture,spot+rim,0.)+textureLod(cloudPicture,spot-rim,0.)
-      +textureLod(cloudPicture,spot+rim*vec2(1.,-1.),0.)+textureLod(cloudPicture,spot+rim*vec2(-1.,1.),0.));
-  }
-  else bank=bankAt(d,cloudShift());
-#endif
+  vec4 bank=lowClouds(d,angle);
   vec3 sky=vec3(0.);
   if(day>0.){
     sky=mix(clearAir(skyward,mu,tint),ambient,.59*wet)*day;
@@ -102,6 +111,9 @@ vec3 approach(vec3 d,float angle,float pixel){
     sky+=(1.-day)*.47*stars*stars*smoothstep(.04,.21,e);
   }
   sky+=(1.-day)*vec3(.00033,.00081,.00265);
+  // By day the air in front outshines all but its brightest parts.
+  vec4 moonlit=e>-.02?moonLook(d,sun,pixel):vec4(0.);
+  sky=mix(sky,sky*(day+(1.-day)*(1.-moonlit.a))+moonlit.rgb*source*(1.-wet)*mix(1.,.42,day),step(.0001,moonlit.a));
   // A sheared cirrus layer softens both the solar disc and night stars.
   float veil=0.;
   if(e>.05&&rain<1.){

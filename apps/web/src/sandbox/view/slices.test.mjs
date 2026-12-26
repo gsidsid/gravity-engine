@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { advance, finish, patient, wait } from './slices.ts'
+import { advance, finish, patient, wait, inAdvance } from './slices.ts'
 import { bakeSlices, bakeVisibility } from '../vessel/occlusion.ts'
 
 function* count(to) {
@@ -82,4 +82,38 @@ test('sparse depth samples keep the full bake under a roof and beyond its edges'
   assert.deepEqual(rounded(light.bent.slice(15, 18)), [0.022228, 0.99933, -0.029077])
   assert.deepEqual(rounded(light.transfer.slice(15, 18)), [0.038805, 0.15522, 0.349246])
   assert.deepEqual(light.transfer.slice(21, 24), new Float32Array(3))
+})
+
+test('more is taken ahead while the first waits for another thread', () => {
+  const baked = new Set(),
+    taken = [],
+    got = []
+  let i = 0
+  const next = inAdvance(
+    () => (i < 9 ? (taken.push(i), i++) : undefined),
+    (item) => baked.has(item),
+    1,
+    4,
+  )
+  function* work() {
+    for (let item = yield* next(); item !== undefined; item = yield* next()) {
+      got.push(item)
+      yield
+    }
+  }
+  const line = work()
+  advance(line, 0)
+  advance(line, 0)
+  advance(line, 0)
+  // Two would do if the first were baked.
+  assert.deepEqual([taken.length, got.length], [3, 0])
+  for (let k = 0; k < 9; k++) baked.add(k)
+  while (!advance(line, 0));
+  assert.deepEqual(got, [0, 1, 2, 3, 4, 5, 6, 7, 8])
+  // Work that is wanted at once takes nothing ahead.
+  i = 0
+  got.length = taken.length = 0
+  const lone = inAdvance(() => (i < 3 ? (taken.push(i), i++) : undefined), () => false)
+  assert.equal(finish(lone()), 0)
+  assert.equal(taken.length, 1)
 })

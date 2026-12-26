@@ -15,6 +15,8 @@ mod landform;
 mod layers;
 pub mod mesh;
 mod patch;
+pub mod place;
+pub mod polar;
 mod road;
 pub mod rubble;
 pub mod skin;
@@ -28,8 +30,8 @@ pub use ecology::Cover;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
-    Cold, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand, Scarps, Shape, Shores,
-    Volcanoes,
+    Cold, Dunes, Faults, Glaciers, History, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand,
+    Scarps, Shape, Shores, Volcanoes,
 };
 use landform::{HIGH_M, Land};
 pub use layers::{Layers, Middle};
@@ -43,6 +45,7 @@ use gravity_spatial::Vec3;
 pub use kinds::{Blows, Cause, Kind, Need, StormKind};
 use noise::{NoiseFn, Perlin};
 pub use patch::{Contact, Detail, Face, Patch, Relief, Tile, TileKey};
+pub use place::{Place, Places};
 use road::Roadway;
 pub use road::{Network, Road};
 use serde::{Deserialize, Serialize};
@@ -106,6 +109,9 @@ pub struct Definition {
     /// planet has the climate and the age that the fields above give.
     #[serde(default)]
     pub globe: Option<Globe>,
+    /// What people decided for single places, see `place`.
+    #[serde(default)]
+    pub places: Vec<Place>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -219,6 +225,26 @@ struct Terrain {
     above: f64,
     lava: f64,
     pan: f64,
+    /// Of a world of craters, see `Ground`.
+    tint: Option<[f64; 3]>,
+}
+
+impl Terrain {
+    /// Keep this much of what lies on the land and of its small forms.
+    fn settle(&mut self, keep: f64) {
+        for v in [
+            &mut self.crest,
+            &mut self.ice,
+            &mut self.till,
+            &mut self.sand,
+            &mut self.face,
+            &mut self.loose,
+            &mut self.pan,
+        ] {
+            *v *= keep;
+        }
+        self.above = HIGH_M + (self.above - HIGH_M) * keep;
+    }
 }
 
 #[derive(Clone)]
@@ -236,6 +262,7 @@ pub struct Planet {
     odds: Known<[u64; 3], Option<storm::Odds>>,
     broad: Known<[i64; 3], f64>,
     roads: Option<Roadway>,
+    places: Places,
 }
 
 /// Memos of this planet between single queries, such as those for weather.
@@ -343,12 +370,14 @@ impl Definition {
                 Roadway::new(r, self.radius_m, self.relief_m)
             })
             .transpose()?;
+        let places = Places::new(&self.places, self.radius_m, self.relief_m)?;
         Ok(Planet {
             land: Perlin::new(self.seed),
             moisture: Perlin::new(self.seed ^ 0x3f01_4852),
             weather: Perlin::new(self.climate.seed),
             spec: self,
             charts,
+            places,
             kept: Kept::default(),
             loose: Known::default(),
             births: Known::default(),
@@ -362,6 +391,11 @@ impl Definition {
 impl Planet {
     pub fn definition(&self) -> &Definition {
         &self.spec
+    }
+
+    /// What people decided for single places.
+    pub fn places(&self) -> &Places {
+        &self.places
     }
 
     /// Query a continuous design field. Contact uses the accepted patch
@@ -437,6 +471,7 @@ impl Planet {
             above: HIGH_M,
             lava: 0.,
             pan: 0.,
+            tint: None,
         }
     }
 
@@ -493,8 +528,8 @@ impl Planet {
     fn footing(&self, base: f64, shelf: f64, shape: Shape) -> f64 {
         if self.dry() {
             // No sea to be the lowest place. Lift the plains, so that the
-            // deepest crater still has a floor.
-            let deepest = shape.impacts.map_or(0., |i| i.depth(i.largest_m));
+            // deepest crater or canyon still has a floor.
+            let deepest = shape.impacts.map_or(0., |i| i.deepest());
             base.max(0.03) + 1.3 * deepest / self.spec.relief_m
         } else {
             // Towards a coast the land sinks as it is, so the sea runs up the
@@ -519,19 +554,21 @@ impl Planet {
             Some(g) => g.cold(d.seed, d.radius_m, (n * d.radius_m).into()),
             None => n.z * n.z,
         };
-        c.equator_k + (c.pole_k - c.equator_k) * cold
+        self.places
+            .kelvin(n, c.equator_k + (c.pole_k - c.equator_k) * cold)
     }
 
     /// Water that falls here, before the shape of the land moves it.
     fn rain(&self, n: Vec3, shelf: f64, w: Vec3) -> f64 {
         let (d, wet) = (&self.spec, &self.moisture);
-        match d.globe {
+        let natural = match d.globe {
             Some(g) => {
                 g.moist(d.seed, d.radius_m, (n * d.radius_m).into(), shelf)
                     + 0.09 * noise(wet, w * 0.34)
             }
             None => d.climate.humidity + 0.29 * noise(wet, n * 4.79) + 0.21 * noise(wet, w * 0.34),
-        }
+        };
+        self.places.moist(n, natural)
     }
 
     /// The climate of a place, at the height of the plains around it.
@@ -544,10 +581,13 @@ impl Planet {
             kelvin,
             yearly_k: self.yearly_k(kelvin, kelvin),
             moist,
-            wind_m_s: match d.globe {
-                Some(g) => g.wind(d.seed, d.radius_m, (n * d.radius_m).into()),
-                None => [c.wind_east_m_s, c.wind_north_m_s],
-            },
+            wind_m_s: self.places.wind(
+                n,
+                match d.globe {
+                    Some(g) => g.wind(d.seed, d.radius_m, (n * d.radius_m).into()),
+                    None => [c.wind_east_m_s, c.wind_north_m_s],
+                },
+            ),
         })
     }
 
@@ -591,6 +631,7 @@ impl Planet {
         let to = |v: f64, end: f64, k: f64| v + (end - v) * k;
         let coarse = 0.36 + 0.34 * arid * (1. - warm * 0.2) + 0.3 * cover.stone;
         Soil {
+            sulfur: 0.,
             iron: to(to(iron, 0.35 * iron, pan), 0.08, fresh).clamp(0., 1.),
             pale: to(to(to(pale, 0.72, pan), 0.62, sand), 0.04, fresh).clamp(0., 1.),
             grain: to(to(coarse, 0.05, pan), 0.62, sand).clamp(0., 1.),
@@ -620,6 +661,7 @@ impl Planet {
             shape,
             radius_m: d.radius_m,
             globe: d.globe,
+            places: &self.places,
             // The plain at another place. Only rivers look away from here.
             plain: &|at| {
                 let n = Vec3::from(at) / d.radius_m;
@@ -651,18 +693,20 @@ impl Planet {
         let slope = strand.map_or(slope, |s| slope * s.slope);
         // Water brings fine clay to the lowest ground of a dry plain and leaves
         // it there, level, when it dries. The level hardly changes over a day's
-        // walk, so what lies below it is filled.
+        // walk, so what lies below it is filled. Dunes wander over the clay and
+        // stand on it. They keep their height.
         let dry = arid * fade((shelf - 0.05) / 0.1);
-        let (mut height, mut slope, mut pan) = (height, slope, 0.);
+        let (mut height, mut slope, mut pan, mut filled) = (height, slope, 0., 0.);
         if dry > 0. {
             let own = noise(&self.moisture, n * (d.radius_m / 47_000.));
             let full = d.relief_m * (0.022 + 0.093 * shelf + 0.004 * own) + PAN_M;
-            let gap = full - height;
+            let gap = full - (height - g.piled);
             let fill = 0.5 * (gap + (gap * gap + 0.09).sqrt());
-            height += dry * fill;
+            filled = dry * fill;
+            height += filled;
             // Clay lies in every small hollow. Samples far apart see the mean.
             let blur = 0.04 * (memo.seen_m() - 150.).max(0.);
-            pan = dry * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur));
+            pan = dry * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur)) * (1. - g.sand);
             slope *= 1. - pan;
         }
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
@@ -690,7 +734,10 @@ impl Planet {
             (
                 fade(g.ice / 4.),
                 g.till.clamp(0., 1.),
-                g.sand.max(strand.map_or(0., |s| s.sand)),
+                // Clay that lifts low land above the reach of the waves buries
+                // their sand.
+                g.sand
+                    .max(strand.map_or(0., |s| s.sand) * (1. - fade((filled - 0.5) / 2.5))),
             )
         } else {
             (0., 0., 0.)
@@ -709,6 +756,7 @@ impl Planet {
             above: g.above_m,
             lava: g.lava,
             pan,
+            tint: g.tint,
             // Ice hides fallen rock and carries its own.
             loose: if height > 0. {
                 (g.loose * (1. - ice)).max(till)
@@ -751,22 +799,7 @@ impl Planet {
         let climate = d.climate;
         let plain_k = self.plain_k(n);
         let rain = self.rain(n, shelf, w);
-        let Terrain {
-            relief,
-            bank,
-            outcrop,
-            mut height,
-            mut crest,
-            uplift,
-            mut ice,
-            mut till,
-            mut sand,
-            mut face,
-            mut loose,
-            mut above,
-            lava,
-            mut pan,
-        } = if let Some(shape) = d.landform {
+        let mut t = if let Some(shape) = d.landform {
             let open = if d.air.layers.is_empty() {
                 1.
             } else {
@@ -790,6 +823,8 @@ impl Planet {
         } else {
             self.ridged(w, base, shelf_gain, field, broken)
         };
+        let wobble = || noise(land, field / 2130. + Vec3::new(4.1, 0.7, -2.9));
+        self.places.shape(n, &mut t, d.relief_m, wobble);
         let mut site = None;
         // Distance to the closest level ground of a grade.
         let mut verge = f64::INFINITY;
@@ -804,37 +839,42 @@ impl Planet {
                 }
                 verge = verge.min(distance);
                 let blend = fade(distance / g.shoulder_m);
-                height = g.elevation_m + (height - g.elevation_m) * blend;
-                crest *= blend;
-                ice *= blend;
-                till *= blend;
-                sand *= blend;
-                face *= blend;
-                loose *= blend;
-                pan *= blend;
-                above = HIGH_M + (above - HIGH_M) * blend;
+                t.height = g.elevation_m + (t.height - g.elevation_m) * blend;
+                t.settle(blend);
                 if distance == 0. {
                     site = Some(g.id);
                 }
             }
         }
         if verge > 0.
-            && let Some(deck) = self.roads.as_ref().and_then(|r| r.build(n, height))
+            && let Some(deck) = self.roads.as_ref().and_then(|r| r.build(n, t.height))
         {
             let part = fade(verge / 16.);
-            height += (deck.height_m - height) * part;
-            let keep = 1. - deck.share * part;
-            crest *= keep;
-            ice *= keep;
-            till *= keep;
-            sand *= keep;
-            face *= keep;
-            loose *= keep;
-            pan *= keep;
+            t.height += (deck.height_m - t.height) * part;
+            let above = t.above;
+            t.settle(1. - deck.share * part);
+            t.above = above;
             if deck.level {
                 site = d.roads.as_ref().map(|r| r.id);
             }
         }
+        let Terrain {
+            relief,
+            bank,
+            outcrop,
+            height,
+            crest,
+            uplift,
+            ice,
+            till,
+            sand,
+            face,
+            mut loose,
+            above,
+            lava,
+            pan,
+            tint,
+        } = t;
         // Roots reach the water under a valley floor.
         let seep = 0.12 * (1. - fade(above / 35.));
         let rain = if self.barren() { -1. } else { rain };
@@ -928,6 +968,7 @@ impl Planet {
         } else {
             cover
         };
+        let cover = self.places.sow(n, cover, &mut loose);
         let biome = if site.is_some() {
             Biome::Paved
         } else {
@@ -944,14 +985,25 @@ impl Planet {
             loose,
             above_m: above,
             cover,
-            soil: self.soil(
-                field,
-                temperature,
-                plain_k,
-                [ice, sand, pan, lava],
-                cover,
-                moisture,
-            ),
+            soil: {
+                let soil = self.soil(
+                    field,
+                    temperature,
+                    plain_k,
+                    [ice, sand, pan, lava],
+                    cover,
+                    moisture,
+                );
+                match tint {
+                    Some([pale, iron, sulfur]) => Soil {
+                        pale,
+                        iron,
+                        sulfur,
+                        ..soil
+                    },
+                    None => soil,
+                }
+            },
             site,
             biome,
         };
@@ -990,6 +1042,7 @@ mod tests {
             .unwrap(),
             radius_m: 1e6,
             globe: None,
+            places: &Places::default(),
             plain: &|_| 0.,
         };
         // A long walk over new land fills a memo past its limit.

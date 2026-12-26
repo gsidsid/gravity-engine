@@ -325,6 +325,7 @@ export function createLand(
       'strewnFrame',
       'pebbledFrame',
       'smallest',
+      ...(tiled ? ['tileAt', 'eased'] : []),
       ...(charted ? ['chartAt'] : []),
     ]
     if (site) uniforms.push('apronBounds', 'apronCorner')
@@ -343,7 +344,10 @@ export function createLand(
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
-        attributes: ['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state'],
+        attributes: [
+          ...['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state'],
+          ...(tiled ? ['farNormal', 'farPasture', 'farArid', 'farState'] : []),
+        ],
         uniforms,
         samplers: [
           ...common.samplers,

@@ -368,19 +368,34 @@ function mood(t: Turf, s: Spot, x: number, z: number) {
   const wet = damp(t, x, z)
   // Where a summer day stays cold, blades have weeks to grow and wither early.
   const season = summer(s)
+  // A warm summer with little water leaves grass standing as straw. It shot up on
+  // the rain of spring before, except where even that is missing.
+  const parched = rise(s.kelvin, 285, 297) * (1 - rise(s.moist, 0.5, 0.82))
   return {
+    parched,
     vigour:
-      clamp(0.1 + 0.8 * rise(s.moist, 0.1, 0.7) + 1.15 * wet) *
+      clamp(
+        0.1 + 0.8 * rise(s.moist, 0.1, 0.7) + 1.15 * wet + 0.45 * parched * rise(s.moist, 0.24, 0.42),
+      ) *
       (1 - 0.6 * s.worn) *
       mix(0.12, 1, season),
     thirst: clamp(
-      1.05 - 1.5 * s.moist - 0.7 * wet + 0.75 * (1 - season) + 0.5 * fractal(child(t.key, 6), x / 1.7, 0, z / 1.7, 3),
+      1.05 -
+        1.5 * s.moist -
+        0.7 * wet +
+        0.75 * (1 - season) +
+        0.85 * parched +
+        0.5 * fractal(child(t.key, 6), x / 1.7, 0, z / 1.7, 3),
     ),
     // Tussocks, hollows and humps: growth differs over metres as well.
     tall: clamp(1 + 1.3 * fractal(child(t.key, 11), x / 2.9, 0, z / 2.9, 3), 0.45, 1.6),
     rich: 0.5 + 0.5 * noise(child(t.key, 7), x / 2.3, 0, z / 2.3),
   }
 }
+/** Share of a tuft that stands dead. Some kinds keep green for long, but not
+ * through a whole dry summer. */
+const withered = (how: { thirst: number; parched: number }, turned: number) =>
+  how.thirst * mix(0.45 + 0.55 * turned, 0.95, 0.75 * how.parched)
 const straw: P = [0.56, 0.44, 0.26]
 const greens = (h: Hold, rich: number): P => [
   h.fresh[0] * mix(1.08, 0.7, rich),
@@ -406,7 +421,8 @@ export function canopy(
   strew?: (below: Tone) => P,
 ): { tone: P; shade: P; hides: number; height: number; moss: number } {
   const who = stand(t, s, x, z)
-  const { vigour, thirst, rich, tall } = mood(t, s, x, z)
+  const how = mood(t, s, x, z),
+    { vigour, rich, tall } = how
   const tone: P = [soil[0], soil[1], soil[2]]
   const lay = (c: readonly number[], share: number) => {
     for (let k = 0; k < 3; k++) tone[k] = mix(tone[k], c[k], share)
@@ -445,7 +461,7 @@ export function canopy(
     stems /= sum
     long /= sum
     wide /= sum
-    const dry = thirst * (0.45 + 0.55 * turned)
+    const dry = withered(how, turned)
     const area = 1 / (tuft * tuft)
     const flat =
       1 -
@@ -542,8 +558,8 @@ export function* grass(
       const h = local(t, sp, x, z)
       const g = h.g
       // Rich, moist ground grows long blades, wear and drought keep them short.
-      const { vigour, thirst, rich, tall } = how
-      const dry = thirst * (0.45 + 0.55 * g.turned)
+      const { vigour, rich, tall } = how
+      const dry = withered(how, g.turned)
       const long =
         lowly(0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour), tallest(s)) *
         (0.8 + 0.4 * draw(k, 4))
@@ -720,8 +736,7 @@ export function herbs(
       const g = {
         ...h.g,
         height_m: lowly(h.g.height_m, 0.2),
-        leaf_m:
-          small * lowly(h.g.leaf_m, 0.18) * mix(0.6, 1.1, vigour) * (0.8 + 0.4 * draw(k, 7)),
+        leaf_m: small * lowly(h.g.leaf_m, 0.18) * mix(0.6, 1.1, vigour) * (0.8 + 0.4 * draw(k, 7)),
         bloom: draw(k, 8) < h.g.bloom * vigour * 0.5 ? h.g.bloom : 0,
       }
       const p = grow(

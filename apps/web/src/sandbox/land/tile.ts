@@ -70,6 +70,37 @@ export function tileIndices() {
   return out
 }
 
+/** How much of the next coarser tile a place shows, by its distance from the
+ * eye. A tile is split once it is closer than `detail` of its own widths. So the
+ * rim that it shares with a coarser one is never closer than that, and there both
+ * have the same covers. */
+export const detail = 1.9
+export const morphGLSL = `
+float coarser(float level,float away){
+  float ends=${(detail * quads * cell * 2).toFixed(1)}*exp2(level);
+  return smoothstep(.87,1.,away/ends);
+}`
+/** The corners of tiles, and whether one of `others` that is coarser touches them, as
+ * "level:x:z", counted in tiles of that level. While tiles load this happens far
+ * closer than the distance at which they fade. */
+export function besideCoarser(tiles: Iterable<TileKey>, others = tiles) {
+  const drawn = new Set<string>(),
+    seen = new Map<string, boolean>()
+  for (const t of others) drawn.add(`${t.level}:${t.x}:${t.z}`)
+  for (const t of tiles)
+    for (let k = 0; k < 4; k++) {
+      const x = t.x + (k & 1),
+        z = t.z + (k >> 1),
+        name = `${t.level}:${x}:${z}`
+      if (seen.has(name)) continue
+      let coarse = false
+      for (let q = 0; q < 4 && !coarse; q++)
+        for (let up = 1; t.level + up <= top && !coarse; up++)
+          coarse = drawn.has(`${t.level + up}:${(x - (q & 1)) >> up}:${(z - (q >> 1)) >> up}`)
+      seen.set(name, coarse)
+    }
+  return seen
+}
 /** Unpack the ground that the contact lattice sent for one tile. */
 export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>): TileData {
   const n = side * side
@@ -135,4 +166,43 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
     for (const channel of [normal, pasture, arid, climate, earth, state]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
   }
   return { position, normal, crest, shape, pasture, arid, climate, earth, state, low: low - drop, high }
+}
+
+export type Covers = Pick<TileData, 'normal' | 'pasture' | 'arid' | 'climate' | 'state'>
+/** What the next coarser tile has at the vertices of this one: normal and crest,
+ * eight covers, then its moisture, glacier ice and blown sand, and the level. Every
+ * second vertex is one of that tile, the others lie between two or four. */
+export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
+  const farNormal = new Int8Array(4 * corners),
+    farPasture = new Uint8Array(4 * corners),
+    farArid = new Uint8Array(4 * corners),
+    farState = new Uint8Array(4 * corners)
+  const east = (key.x & 1) * (quads / 2),
+    south = (key.z & 1) * (quads / 2)
+  const at = (j: number, i: number) => 4 * ((south + j) * side + east + i)
+  for (let j = 0; j < side; j++)
+    for (let i = 0; i < side; i++) {
+      const k = 4 * (j * side + i)
+      const a = at(j >> 1, i >> 1),
+        b = at(j >> 1, (i + 1) >> 1),
+        c = at((j + 1) >> 1, i >> 1),
+        d = at((j + 1) >> 1, (i + 1) >> 1)
+      const far = (kind: keyof Covers, n: number) =>
+        parent ? (parent[kind][a + n] + parent[kind][b + n] + parent[kind][c + n] + parent[kind][d + n] + 2) >> 2 : own[kind][k + n]
+      for (let n = 0; n < 4; n++) {
+        farNormal[k + n] = far('normal', n)
+        farPasture[k + n] = far('pasture', n)
+        farArid[k + n] = far('arid', n)
+      }
+      farState[k] = far('climate', 0)
+      farState[k + 1] = far('state', 1)
+      farState[k + 2] = far('state', 2)
+      farState[k + 3] = key.level
+    }
+  for (let k = 0; k < ring; k++) {
+    const a = 4 * rim(k),
+      b = 4 * (side * side + k)
+    for (const channel of [farNormal, farPasture, farArid, farState]) channel.copyWithin(b, a, a + 4)
+  }
+  return { farNormal, farPasture, farArid, farState }
 }

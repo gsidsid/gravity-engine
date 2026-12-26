@@ -81,7 +81,7 @@ void lit(vec3 p,vec2 grid){
   lawnEye=cameraPosition-p-site;
   illuminate(p,grid);
   vec2 stamp=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
-  illumination.r*=1.-.79*sat(stamp.r+.51*stamp.g);
+  illumination.r*=1.-.79*dapple(p,sun,sat(stamp.r+.51*stamp.g));
   illumination.g*=1.-.26*stamp.g;
 }
 `
@@ -573,7 +573,13 @@ export function habitat(
     // In a glade there is light, and little falls. Wet ground turns what fell
     // to soil within the year, so moss and grass come through.
     const roof = room <= 0 || !wood ? 0 : wood * (0.2 + 0.8 * crown(x, z))
-    const water = c((0.3 + 0.85 * c(wet) + 0.12 * share(2)) * (1 - 0.72 * dry))
+    // Halfway between desert and wood a summer lasts longer than the water, and
+    // grass turns gold. The small worlds were surveyed wetter.
+    const drunk = data.globe ? 0.02 + 1.1 * c(wet) : 0.3 + 0.85 * c(wet)
+    const water = c((drunk + 0.12 * share(2)) * (1 - 0.72 * dry))
+    // Needles sour the soil of cold woods, also between the trees. Moss and low
+    // heath bear that, grass hardly does.
+    const sour = data.globe ? eased((wood - 0.12) / 0.35) * eased((290 - kelvin) / 5) : 0
     const rots = 1 - 0.5 * eased((water - 0.5) / 0.4)
     const top = height(x, z)
     // Waves turn the sand of a beach over and take what falls on it.
@@ -583,7 +589,7 @@ export function habitat(
         top,
         water,
         // Under leaves that never fall it is too dark for grass.
-        (1 - (0.55 + 0.4 * lush(kelvin, wet)) * roof) * (1 - 0.45 * near),
+        (1 - (0.55 + 0.4 * Math.max(lush(kelvin, wet), sour)) * roof) * (1 - 0.45 * near),
         room <= 0
           ? 0
           : 0.7 *
@@ -593,11 +599,12 @@ export function habitat(
             sown(data, x, z, share(5), wet, ground.laid()) *
             (1 - buried) *
             (1 - 0.85 * rock) *
-            (1 - 0.6 * dry) *
+            (1 - (data.globe ? 0.85 : 0.6) * dry) *
             (1 - 0.5 * near) *
+            (1 - 0.82 * sour) *
             (verge ? 1 - 0.7 * worn : 1),
         c(0.03 + 0.55 * rock + 0.5 * share(7)),
-        room <= 0 ? 0 : settled * Math.max(0.85 * rots * roof, 0.95 * near),
+        room <= 0 ? 0 : settled * Math.max(0.85 * rots * roof, 0.95 * near, 0.35 * sour),
         worn,
         c(Math.max(snow * 1.4, frost(kelvin))),
         kelvin,
