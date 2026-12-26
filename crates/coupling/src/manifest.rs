@@ -38,7 +38,7 @@ impl<W: Wear> Space<W> {
         self.island.at_us()
     }
 
-    pub fn install(&mut self, id: u64, ship: Ship, rig: Rig) -> Result<(), String> {
+    pub fn install(&mut self, id: u64, mut ship: Ship, rig: Rig) -> Result<(), String> {
         if id == 0
             || self.wear.damage().is_some() && id >= breakup::FIRST_WRECK
             || self.fleet.ships.contains_key(&id)
@@ -69,6 +69,10 @@ impl<W: Wear> Space<W> {
         {
             return Err("incompatible field, time, controls or hardware".into());
         }
+        if self.wear.body().is_some() {
+            around::reanchor(&mut ship.vehicle)?;
+        }
+        let v = &ship.vehicle;
         let mut fleet = self.fleet.clone();
         fleet.fuel_endowment_mg = fleet
             .fuel_endowment_mg

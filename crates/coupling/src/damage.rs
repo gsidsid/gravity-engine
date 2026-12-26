@@ -9,6 +9,7 @@
 //! The rules depend on what a part does, never on the kind of ship.
 use crate::breakup::Wreckage;
 use crate::rig::{Hardware, Rig};
+use gravity_dynamics::irregular::Irregular;
 use gravity_spatial::{Point, Vec3};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -189,6 +190,10 @@ pub struct Damage {
 pub trait Wear: Clone + Serialize + DeserializeOwned + Send + Sync + 'static {
     fn damage(&self) -> Option<&Damage>;
     fn damage_mut(&mut self) -> Option<&mut Damage>;
+    /// The primary, if it is not round.
+    fn body(&self) -> Option<&Irregular> {
+        None
+    }
 }
 /// Takes no bytes in a save.
 impl Wear for () {
