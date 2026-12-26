@@ -84,6 +84,16 @@ impl Outline {
     }
 }
 
+impl Outline {
+    /// The same craft on their way to the region of `guide`, whose orbit carries them.
+    pub fn guided(self, guide: &Self) -> Self {
+        Self {
+            orbit: guide.orbit,
+            ..self
+        }
+    }
+}
+
 /// Where and when one region is.
 #[derive(Clone, Copy)]
 pub struct Region<'a> {
