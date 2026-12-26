@@ -487,6 +487,11 @@ void main(){
     float m=max(u.x,max(u.y,u.z));
     if(m>1.)history=mean+v/m;
     hold=min(hold,mix(14.,7.,clamp(speed*.1+.8*swaying,0.,1.)));
+  }else{
+    // A still picture gathers many frames. Where finer ground, a texture or
+    // light has arrived since, those frames show something that is gone.
+    vec3 u=abs(history-mean)/(3.*square+.02);
+    if(max(u.x,max(u.y,u.z))>1.)hold=min(hold,6.);
   }
   float weight=close/(close+hold);
   if(lost){weight=1.;hold=0.;}
