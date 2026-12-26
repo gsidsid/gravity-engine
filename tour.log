@@ -1,0 +1,18 @@
+meadow ready after 24.7 s
+meadow has no light map
+show-meadow median 99.7 ms, best 93.8 ms, load 28
+show-meadow-air median 78.2 ms, best 66.5 ms, load 29
+forest ready after 16.4 s
+forest has no light map
+show-forest median 82.9 ms, best 75.7 ms, load 29
+show-forest-floor median 132.3 ms, best 100.1 ms, load 48
+meadow&at=-22.563,-138.470 ready after 16.8 s
+meadow&at=-22.563,-138.470 has no light map
+plants-w1-n median 175.7 ms, best 112.0 ms, load 40
+plants-w1-e median 105.7 ms, best 97.5 ms, load 39
+plants-w1-s median 93.3 ms, best 85.6 ms, load 36
+meadow&at=-22.239,171.116 ready after 13.0 s
+meadow&at=-22.239,171.116 has no light map
+plants-w2-n median 76.9 ms, best 56.9 ms, load 31
+plants-w2-e median 56.3 ms, best 54.0 ms, load 29
+plants-w2-s median 83.7 ms, best 78.5 ms, load 27
