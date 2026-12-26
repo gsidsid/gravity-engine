@@ -9,7 +9,7 @@ use super::{RELIEF_M, SPACING_M, World, read};
 use gravity_environment::planet::{
     Patch, Shape,
     bedrock::{P, Rock, child, dot, unit},
-    mesh::{Block, EVEN, Grid, Mesh, Sample, UPRIGHT, mesh},
+    mesh::{Block, EVEN, Grid, Mesh, Sample, UPRIGHT, Vertex, mesh},
     rubble::{Ground, Lie, Nest, Rubble, Stone},
     skin::{self, Air, Make, Place, Weather, add, bare, blend, clamp, piece, rise},
 };
@@ -315,6 +315,69 @@ fn chart(corners: [P; 3]) -> usize {
     2 * axis + usize::from(n[axis] < 0.)
 }
 
+/// Triangles for the browser, 16 bytes a vertex. One piece is one stone or one
+/// block of a cliff, from any solid that the mesher took.
+#[derive(Default)]
+pub(super) struct Pieces {
+    count: u32,
+    vertices: Vec<u8>,
+    indices: Vec<u32>,
+}
+impl Pieces {
+    /// `place` gives a corner in the piece's frame, from the middle of its box.
+    /// Triangles that `keep` refuses are left out, and `paint` colours the
+    /// rest. Returns the half sides of the box.
+    fn add(
+        &mut self,
+        m: &Mesh,
+        row: u16,
+        place: impl Fn(&Vertex) -> P,
+        keep: impl Fn([P; 3]) -> bool,
+        paint: impl Fn(&Vertex, P) -> [u8; 4],
+    ) -> P {
+        let corners = |t: &[u32; 3]| t.map(|i| place(&m.vertices[i as usize]));
+        let seen: Vec<_> = m
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|t| keep(corners(t)))
+            .collect();
+        let mut sides = [1e-3_f64; 3];
+        for q in seen.iter().flat_map(|t| corners(t)) {
+            for (side, v) in sides.iter_mut().zip(q) {
+                *side = side.max(v.abs());
+            }
+        }
+        let mut new = vec![[u32::MAX; 6]; m.vertices.len()];
+        let mut colours = vec![None; m.vertices.len()];
+        for t in seen {
+            let chart = chart(corners(t));
+            for &i in t {
+                let slot = &mut new[i as usize][chart];
+                if *slot == u32::MAX {
+                    *slot = self.count;
+                    self.count += 1;
+                    let v = &m.vertices[i as usize];
+                    let q = place(v);
+                    for (v, side) in q.iter().zip(sides) {
+                        let short = (v / side * 32767.).round() as i16;
+                        self.vertices.extend(short.to_le_bytes());
+                    }
+                    self.vertices.extend(row.to_le_bytes());
+                    self.vertices
+                        .extend(v.normal.map(|v| (v * 127.).round() as i8 as u8));
+                    self.vertices.push(chart as u8);
+                    self.vertices
+                        .extend(*colours[i as usize].get_or_insert_with(|| paint(v, q)));
+                }
+                self.indices.push(*slot);
+            }
+        }
+        sides
+    }
+}
+
 /// Numbers for each stone, as f32.
 const ROW: usize = 24;
 /// Little endian: vertices, indices, stones (u32), lowest and highest point
@@ -364,8 +427,8 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
     found.sort_by(|a, b| b.half.total_cmp(&a.half).then(a.key.cmp(&b.key)));
     let base = [low[0], land.broad(low[0], low[1]).0, low[1]];
     let mut rows: Vec<f32> = Vec::with_capacity(found.len() * ROW);
-    let (mut vertices, mut indices) = (Vec::<u8>::new(), Vec::<u32>::new());
-    let (mut count, mut span) = (0_u32, [f64::INFINITY, f64::NEG_INFINITY]);
+    let mut out = Pieces::default();
+    let mut span = [f64::INFINITY, f64::NEG_INFINITY];
     let mut casting = 0;
     for stone in &found {
         let c = stone.centre;
@@ -377,49 +440,34 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
         let up: P = axes.map(|a| dot(a, ground.normal));
         let foot = (c[1] - ground.height) * ground.normal[1];
         let deep = -0.1 - 0.06 * stone.half;
-        let place = |i: u32| m.vertices[i as usize].position.map(|v| v - size);
+        let place = |v: &Vertex| v.position.map(|v| v - size);
         let over = |q: P| dot(q, up) + foot;
-        let seen: Vec<_> = m
-            .indices
-            .chunks_exact(3)
-            .filter(|t| t.iter().any(|&i| over(place(i)) > deep))
-            .collect();
-        let (mut sides, mut top) = ([1e-3_f64; 3], 0_f64);
-        for q in seen.iter().flat_map(|t| t.iter()).map(|&i| place(i)) {
-            for (side, v) in sides.iter_mut().zip(q) {
-                *side = side.max(v.abs());
-            }
-            top = top.max(over(q));
-        }
-        let (first, row) = (indices.len(), (rows.len() / ROW) as u16);
-        let mut new = vec![[u32::MAX; 6]; m.vertices.len()];
-        let mut paint = vec![None; m.vertices.len()];
-        for t in seen {
-            let chart = chart([place(t[0]), place(t[1]), place(t[2])]);
-            for &i in t {
-                let slot = &mut new[i as usize][chart];
-                if *slot == u32::MAX {
-                    *slot = count;
-                    count += 1;
-                    let (q, n) = (place(i), m.vertices[i as usize].normal);
-                    for (v, side) in q.iter().zip(sides) {
-                        vertices.extend(((v / side * 32767.).round() as i16).to_le_bytes());
-                    }
-                    vertices.extend(row.to_le_bytes());
-                    vertices.extend(n.map(|v| (v * 127.).round() as i8 as u8));
-                    vertices.push(chart as u8);
-                    vertices.extend(*paint[i as usize].get_or_insert_with(|| {
-                        let h = over(q);
-                        let rock = &paints[stone.rock];
-                        colour(rock, stone, (q, n), dot(n, up), (h, top - h), cell_m)
-                    }));
-                }
-                indices.push(*slot);
-            }
-        }
+        let top = m
+            .vertices
+            .iter()
+            .fold(0_f64, |top, v| top.max(over(place(v))));
+        let (first, row) = (out.indices.len(), (rows.len() / ROW) as u16);
+        let sides = out.add(
+            &m,
+            row,
+            place,
+            |t| t.iter().any(|&q| over(q) > deep),
+            |v, q| {
+                let h = over(q);
+                let rock = &paints[stone.rock];
+                colour(
+                    rock,
+                    stone,
+                    (q, v.normal),
+                    dot(v.normal, up),
+                    (h, top - h),
+                    cell_m,
+                )
+            },
+        );
         // Closer than the finest tile nothing is too small for a shade.
         if level == 0 || 2. * stone.half >= 1.6 * least {
-            casting = indices.len() as u32;
+            casting = out.indices.len() as u32;
         }
         span = [
             span[0].min(c[1] - stone.reach() - 1.),
@@ -451,7 +499,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
                 s[0],
                 s[1],
                 first as f64,
-                (indices.len() - first) as f64,
+                (out.indices.len() - first) as f64,
                 sides[0],
                 sides[1],
                 sides[2],
@@ -460,6 +508,11 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
             .map(|v| v as f32),
         );
     }
+    let Pieces {
+        count,
+        vertices,
+        indices,
+    } = out;
     let mut out = Vec::with_capacity(48 + rows.len() * 4 + vertices.len() + indices.len() * 4);
     for n in [count, indices.len() as u32, found.len() as u32] {
         out.extend(n.to_le_bytes());

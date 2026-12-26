@@ -1,6 +1,8 @@
 //! Any solid to triangles: closed, sharp, and the same in any order.
 use gravity_environment::planet::bedrock::{P, dot, noise, unit};
-use gravity_environment::planet::mesh::{Around, Block, EVEN, Grid, Mesh, Sample, UPRIGHT, mesh};
+use gravity_environment::planet::mesh::{
+    Around, Block, EVEN, Grid, Mesh, Sample, Solid, UPRIGHT, mesh,
+};
 use std::collections::HashMap;
 
 fn plain(distance: f64, p: P) -> Sample {
@@ -131,6 +133,47 @@ fn a_solid_may_claim_less_room_than_it_has() {
     assert!(asked < points * 2, "{asked} of {points}");
 }
 
+/// A solid that knows a cheap bound besides its slow, cautious distance.
+struct Bounded(bool);
+impl Solid for Bounded {
+    fn solid(&mut self, p: P, fine: f64) -> Sample {
+        slab(p, fine, 0.1)
+    }
+    fn rough(&mut self, p: P, fine: f64) -> f64 {
+        if self.0 {
+            slab(p, fine, 0.8).distance
+        } else {
+            0.
+        }
+    }
+}
+#[test]
+fn a_rough_bound_saves_questions_and_changes_nothing() {
+    let g = Grid {
+        origin: [-2.; 3],
+        cell_m: 0.125,
+        cells: [32; 3],
+    };
+    let one = Block {
+        level: 0,
+        at: [0; 3],
+    };
+    let slow = mesh(&mut Bounded(false), &g, one, &EVEN);
+    let fast = mesh(&mut Bounded(true), &g, one, &EVEN);
+    let bits = |m: &Mesh| -> Vec<_> {
+        m.vertices
+            .iter()
+            .map(|v| (v.position.map(f64::to_bits), v.normal.map(f64::to_bits)))
+            .collect()
+    };
+    assert!(bits(&slow) == bits(&fast) && slow.indices == fast.indices);
+    assert!(
+        fast.samples * 2 < slow.samples,
+        "{} of {}",
+        fast.samples,
+        slow.samples
+    );
+}
 #[test]
 fn edges_stay_sharp_and_faces_stay_flat() {
     let axes = [

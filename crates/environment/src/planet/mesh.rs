@@ -29,6 +29,11 @@ pub const UPRIGHT: [P; 3] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
 pub trait Solid {
     /// Details smaller than `fine` have faded out.
     fn solid(&mut self, p: P, fine: f64) -> Sample;
+    /// A cheap first question, to pass over empty or full space. No surface is
+    /// closer than its size, and below zero means inside. Zero says nothing.
+    fn rough(&mut self, _p: P, _fine: f64) -> f64 {
+        0.
+    }
 }
 impl<F: FnMut(P, f64) -> Sample> Solid for F {
     fn solid(&mut self, p: P, fine: f64) -> Sample {
@@ -112,14 +117,8 @@ struct Work<'a, S: Solid> {
 impl<S: Solid> Work<'_, S> {
     fn ask(&mut self, p: P, fine: f64) -> Sample {
         self.mesh.samples += 1;
-        self.solid.solid(
-            [
-                self.origin[0] + p[0],
-                self.origin[1] + p[1],
-                self.origin[2] + p[2],
-            ],
-            fine,
-        )
+        let p = std::array::from_fn(|a| self.origin[a] + p[a]);
+        self.solid.solid(p, fine)
     }
     fn slot(&self, i: I) -> usize {
         let w = |a: usize| (self.n[a] + 5) as usize;
@@ -174,11 +173,38 @@ impl<S: Solid> Work<'_, S> {
         }
         self.field[s]
     }
+    fn fill(&mut self, lo: I, hi: I, inside: bool) {
+        let far = if inside {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        };
+        for z in lo[2]..=hi[2] {
+            for y in lo[1]..=hi[1] {
+                for x in lo[0]..=hi[0] {
+                    let s = self.slot([x, y, z]);
+                    self.field[s] = far;
+                }
+            }
+        }
+    }
     /// Give every point its sign. Space that the solid says is free of surface
     /// is filled without asking again.
     fn scan(&mut self, lo: I, hi: I) {
         let wide = (0..3).map(|a| hi[a] - lo[a]).max().unwrap_or(0);
         if wide < 0 {
+            return;
+        }
+        let half: P = std::array::from_fn(|a| 0.5 * (hi[a] - lo[a]) as f64 * self.cell);
+        let mid: P = std::array::from_fn(|a| lo[a] as f64 * self.cell + half[a]);
+        // Shapes at the next `fine` differ by less than two of its sizes.
+        let reach = dot(half, half).sqrt() + 2. * self.cell;
+        let quick = {
+            let p = std::array::from_fn(|a| self.origin[a] + mid[a]);
+            self.solid.rough(p, self.cell)
+        };
+        if quick.abs() > reach {
+            self.fill(lo, hi, quick < 0.);
             return;
         }
         if wide <= 1 {
@@ -191,24 +217,9 @@ impl<S: Solid> Work<'_, S> {
             }
             return;
         }
-        let half: P = std::array::from_fn(|a| 0.5 * (hi[a] - lo[a]) as f64 * self.cell);
-        let mid: P = std::array::from_fn(|a| lo[a] as f64 * self.cell + half[a]);
         let here = self.ask(mid, self.cell);
-        // Shapes at the next `fine` differ by less than two of its sizes.
-        if here.distance.abs() > dot(half, half).sqrt() + 2. * self.cell {
-            let far = if here.field < 0. {
-                f64::NEG_INFINITY
-            } else {
-                f64::INFINITY
-            };
-            for z in lo[2]..=hi[2] {
-                for y in lo[1]..=hi[1] {
-                    for x in lo[0]..=hi[0] {
-                        let s = self.slot([x, y, z]);
-                        self.field[s] = far;
-                    }
-                }
-            }
+        if here.distance.abs() > reach {
+            self.fill(lo, hi, here.field < 0.);
             return;
         }
         for k in 0..8 {
@@ -283,7 +294,8 @@ impl<S: Solid> Work<'_, S> {
         });
         let mut normal = unit(slope);
         // In a crack thinner than the step the slope can say nothing.
-        if !(dot(normal, normal) > 0.5) {
+        let size = dot(normal, normal);
+        if size.is_nan() || size < 0.5 {
             normal = [0.; 3];
             normal[axis] = if inside { 1. } else { -1. }
         }

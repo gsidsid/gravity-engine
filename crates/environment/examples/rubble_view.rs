@@ -148,10 +148,13 @@ fn main() {
             if d < best.distance {
                 best = Hit {
                     distance: d,
+                    field: d,
                     kind: Kind::Stone,
                     key: s.key,
                     rock: s.rock,
                     inside: p,
+                    half: s.half,
+                    axes: s.axes(),
                 }
             }
         }
