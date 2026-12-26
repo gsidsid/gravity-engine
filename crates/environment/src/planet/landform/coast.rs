@@ -26,6 +26,8 @@ struct Coast {
     bay: f64,
     quiet: f64,
     creek_m: f64,
+    /// Bars of sand and the pools between them.
+    bar_m: f64,
     dunes_m: [f64; 2],
 }
 
@@ -57,6 +59,7 @@ impl Coast {
             skerry_m: 15. * cliff * ramp(rock, 0.17, 0.42),
             bay,
             quiet,
+            bar_m: quiet * (0.55 * of(0x0b8e_f217, 83.) + 0.4 * of(0x70d2_4a6b, 27.)),
             creek_m: 1.3 * quiet * ramp(bed, 0., 1.),
             dunes_m: [
                 dunes * ramp(row, -0.3, 0.3),
@@ -76,8 +79,9 @@ impl Coast {
         let flat = level(0.72 * self.bay, shores.reach_m, shores.depth_m) * (1. - self.quiet)
             + level(0.95, 20., shores.depth_m) * self.quiet;
         let mut h = above * (1. - flat);
-        if self.creek_m > 0. {
-            h -= self.creek_m * bump(h / 1.6);
+        if self.quiet > 0. {
+            let near = bump(h / 1.6);
+            h += (self.bar_m - self.creek_m) * near;
         }
         for (k, dune) in self.dunes_m.into_iter().enumerate() {
             h += dune * bump((h - 4.6 - 3.8 * k as f64) / 2.1);

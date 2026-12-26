@@ -57,6 +57,20 @@ export const seas = {
   },
 } satisfies Record<string, Sea>
 
+/** The same sea in the climate of its coast. Cold water is mixed to the surface
+ * and full of life, which takes the blue and sends back green. Warm water lies
+ * still in layers, has nothing to feed on, and is clear and blue. */
+export function inClimate(sea: Sea, kelvin: number): Sea {
+  const t = Math.min(1, Math.max(0, (299 - kelvin) / 16)),
+    rich = t * t * (3 - 2 * t)
+  const mix = (a: Rgb, b: Rgb): Rgb => [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * rich) as unknown as Rgb
+  return {
+    ...sea,
+    absorbs: mix(sea.absorbs, [0.47, 0.135, 0.2]),
+    scatters: mix(sea.scatters, [0.0042, 0.0092, 0.0078]),
+  }
+}
+
 /** Angular frequency of a deep wave of wave number k, capillary range included. */
 export const frequency = (s: Sea, k: number) =>
   Math.sqrt(s.gravity * k + (s.tension / s.density) * k ** 3)

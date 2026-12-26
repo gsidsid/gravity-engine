@@ -406,6 +406,14 @@ void main(){
   // It is a hand wide, and small waves leave gaps in it.
   float ashore=depth/slant,scraps=.6*value(chart*.43+t*.02)+.4*value(chart*2.3);
   foam=max(foam,.75*smoothstep(.0,.02,wave.w)*smoothstep(.7,.1,ashore)*smoothstep(.07,.015,depth)*smoothstep(.62-.5*smoothstep(.1,.8,surf.y),.75-.4*smoothstep(.1,.8,surf.y),scraps));
+  // A cliff leaves a wave no beach to run up. It strikes the rock, and the
+  // backwash churns the water white for some metres around, in turns.
+  float wall=smoothstep(.45,1.3,slant)*smoothstep(.12,.7,s.tall);
+  if(wall>.01){
+    float off_=max(0.,still)/slant,beat=t/surf.x+1.3*value(chart*.027)+.4*value(chart*.11);
+    float struck=.5+.5*sin(6.2831853*beat),lace=.5*value(chart*.37+t*.06)+.3*value(chart*1.3-t*.09)+.2*value(chart*4.1);
+    foam=max(foam,wall*exp(-off_/(1.2+(1.5+2.6*struck)*s.tall))*(.55+.6*struck)*(.35+1.3*lace));
+  }
   if(surf.w<.1)foam*=.15;
   vec2 fp=chart+.35*slope;
   vec4 weave=mix(texture2D(pattern,fp*.23),texture2D(pattern,mat2(.8,.6,-.6,.8)*fp*.61),.38);
