@@ -1,4 +1,4 @@
-# How fast places appear, in main and in work/fewer-shaders, on a real graphics card. Third try.
+# Why the badlands port takes over 45 s on this machine.
 name: Tour
 on:
   push:
@@ -16,8 +16,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: main, ref: main }
-          - { name: turns, ref: work/fewer-shaders }
+          - { name: watch, ref: work/badlands-watch }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
@@ -41,7 +40,7 @@ jobs:
           GRAVITY_WASM_PROFILE=release tools/wasm.sh
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-          cd apps/web && npx vite build --minify false --outDir dist --emptyOutDir --logLevel error
+          cd apps/web && npx vite build --outDir dist --emptyOutDir --logLevel error
       - uses: actions/upload-artifact@v7
         with:
           name: site-${{ matrix.name }}
@@ -71,7 +70,7 @@ jobs:
           sysctl -n machdep.cpu.brand_string
           cd apps/web
           dist() { d=../../sites/site-$1; [ -d $d ] || d=../../sites; dirname $(find $d -name sandbox.html); }
-          node scripts/arrive.mjs spaceport 1600x900 3 artifacts/arrive main=$(dist main) turns=$(dist turns)
+          GRAVITY_BROWSER=chromium node scripts/badlands.mjs $(dist watch) 5
       - if: always()
         uses: actions/upload-artifact@v7
         with:
