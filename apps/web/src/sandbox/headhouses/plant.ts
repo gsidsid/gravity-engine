@@ -12,8 +12,11 @@ const rail=metal.satin(0x9c9d90)
 const grille=metal.carbon(0x353e43)
 function impeller(g:Works,x:number,y:number,z:number,r:number,close:boolean){
   const t=g.g
-  t.turn(loom,[x,y,z],[[.082,0],[.082,r],[.512,r],[.512,r*.88],[.14,r*.83],[.14,0]],close?26:10,vertical)
-  if(!close)return
+  if(!close){
+    t.turn(loom,[x,y,z],[[.082,r],[.512,r],[.512,r*.88],[.21,0]],8,vertical)
+    return
+  }
+  t.turn(loom,[x,y,z],[[.082,0],[.082,r],[.512,r],[.512,r*.88],[.14,r*.83],[.14,0]],26,vertical)
   t.turn(zinc,[x,y,z],[[.5,r],[.57,r-.046],[.57,r-.069],[.49,r-.087]],28,vertical)
   t.turn(blade,[x,y,z],[[.13,.52],[.44,.52],[.485,.4],[.485,0]],16,vertical)
   for(let i=0;i<9;i++){

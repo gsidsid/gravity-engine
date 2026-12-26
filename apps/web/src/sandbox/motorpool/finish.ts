@@ -98,7 +98,7 @@ export const finish = String.raw`
       float indicator=step(8.5,coatId);
       vec2 response=vec2(0.);
       #ifdef MOTOR_TRACTION
-        response=motorLights;
+        response=vec2(motorLights.x,motorLights.y-2.*floor(motorLights.y*.5+.25));
       #endif
       vec3 lamp=mix(vec3(1.116,.512,.143),vec3(.486,.814,.927),blue);
       lamp=mix(lamp,vec3(1.079,.141,.051),rear);

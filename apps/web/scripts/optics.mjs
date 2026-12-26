@@ -85,6 +85,8 @@ async function sample({ms,service=false}){
   const p=q=>sorted[Math.ceil(q*sorted.length)-1]
   seconds.length=Math.floor((last-start)/1000)
   return {fps:+(1000*intervals.length/(last-start)).toFixed(2),p50:p(.5),p95:p(.95),p99:p(.99),max:p(1),
+    clockRatio:service?null:+((clock-begin)*1000/(last-start)).toFixed(3),
+    below40:seconds.filter(n=>n<40).length,over50ms:intervals.filter(ms=>ms>50).length,
     elapsed:Math.round(last-start),count:intervals.length,updates,begin,end:clock,clearance,
     finalClearance:Number(state.clearance),status:state.status,approach:state.approach,sizes,seconds,slow,intervals}
 }
@@ -228,7 +230,7 @@ async function run(build,flight,round,mode='flight'){
       const landing=mode==='landing'
       data.result=await page.evaluate(sample,{ms:landing?180000:duration})
       const r=data.result
-      console.log(id,r.fps+' FPS',r.p95+' ms p95',r.updates+'/'+r.count+' HUD clock changes',r.status,r.sizes)
+      console.log(id,r.fps+' FPS',r.p95+' ms p95',r.clockRatio+'× sim time',r.below40+'/'+r.seconds.length+' seconds below 40 FPS',r.status,r.sizes)
       assert.ok(r.end>r.begin&&r.updates>0,'simulation did not advance')
       assert.notEqual(r.status,'Paused','flight paused or autopilot disengaged during sample')
       assert.ok((r.end-r.begin)*1000>=.75*r.elapsed,'simulation clock lagged behind wall time')

@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import { withRoads } from './roads.mjs'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 
@@ -960,12 +961,29 @@ test('Range deliveries clear every building between the dock and the open road',
   }
   const visited = new Set()
   let count = 0
-  for (const seed of [7, 79, 170]) {
+  // Which gates have a road depends on the land. On level land with a parcel
+  // beyond every gate, all of them do.
+  const axis = Float64Array.from({ length: 257 }, (_, i) => (i - 128) * 80)
+  const level = withRoads({
+    theme: 'alpine',
+    seed: 0,
+    port: true,
+    axis,
+    vertices: new Float32Array(axis.length ** 2 * 4).fill(180),
+    districts: gates.map(([x, z, u, v], seed) => {
+      const [a, b] = [x + u * 910, z + v * 910]
+      const blocks = [[a, b, 30, 30, 28]]
+      return { x: a, z: b, halfX: 80, halfZ: 80, base: 180, blocks, kind: 'cargo', seed }
+    }),
+  })
+  const lands = [7, 79, 170].map((seed) => {
     const world = worldFor({ mission: 'spaceport', seed })
     const recipe = JSON.stringify(world)
     const { east: axis, vertices } = unpack(landscape(recipe, false, 0, 0))
-    const { districts } = decodeSite(site_plan(recipe))
-    const data = { theme: world.theme, seed: world.seed, port: true, districts, axis, vertices }
+    const { districts, roads } = decodeSite(site_plan(recipe))
+    return { theme: world.theme, seed: world.seed, port: true, districts, roads, axis, vertices }
+  })
+  for (const data of [level, ...lands]) {
     for (const { lane } of regionalTimetable(data, routes)) {
       const n = gates.indexOf(lane.gate)
       const [gx, gz, u, v] = lane.gate
@@ -988,7 +1006,7 @@ test('Range deliveries clear every building between the dock and the open road',
             (a - x) * k + (d - z) * c,
           ])
           if (strikes(local))
-            assert.fail(`${name} blocks gate ${n}, ${out.toFixed(1)} m out, seed ${world.seed}`)
+            assert.fail(`${name} blocks gate ${n}, ${out.toFixed(1)} m out, seed ${data.seed}`)
         }
       }
     }
@@ -1058,8 +1076,8 @@ test('reversible deliveries hold at surveyed stops, stay paved on bends and use 
         seed: 14,
       },
     ]
-    const data = { districts, axis, vertices, theme, seed: 617, port: true }
-    const { clearance } = roads(data, portSite(theme))
+    const data = withRoads({ districts, axis, vertices, theme, seed: 617, port: true })
+    const { clearance } = roads(data)
     const jobs = regionalTimetable(data, inner)
     assert.equal(jobs.length, 2, theme)
     for (const { at, slots, period, lane } of jobs) {
@@ -1128,7 +1146,7 @@ test('all configurable thresholds dispatch both ways and a saturated loop closes
         seed: i + 1,
       }
     })
-    const data = { theme, axis, vertices, port: true, seed: 17, districts }
+    const data = withRoads({ theme, axis, vertices, port: true, seed: 17, districts })
     const jobs = regionalTimetable(data, actors)
     assert.equal(jobs.length, 2 * gates.length)
     for (const gate of gates)

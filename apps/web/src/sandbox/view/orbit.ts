@@ -1,5 +1,6 @@
 import {RADIUS,clock, type Flight, type Forecast, type State, type Triple} from '../simulation/schema'
-import {add, clamp, dot, mag, scale, spin, triad, unit} from '../simulation/frames'
+import {add, clamp, dot, mag, scale, triad, unit} from '../simulation/frames'
+import {groundArc, groundPoint, landmark, markAt, type SurfaceMark} from '../avionics/waypoint'
 import {fitCanvas,gizmo,type Axis,type Point} from './gizmo'
 import {legible} from './reader'
 import {landmarks,latest,sameLap} from '../orbital/elements'
@@ -7,30 +8,31 @@ import {inFront,occulted,pick,projectArc,type Arc,type Project} from '../orbital
 import {place} from '../orbital/layout'
 
 export type OrbitalView='overview'|'node'|'pole'
-type Beacon={label:string,tag:string,p:Point}
+type Beacon={label:string,tag:string,p:Point,mark:SurfaceMark}
 const coast='#95ddfa',gold='#ffcf82',violet='#e3acfa',warn='#ff8c76'
 const distance=(a:Axis,b:Axis)=>Math.hypot(b.x-a.x,b.y-a.y)
 const tau=2*Math.PI
 
 // The facilities are body-fixed. The first port is also the physical origin
 // of the landing range, which lies at +X at the start of a flight.
-const ports=[
+const ports=([
  ['Range 04','port',0,0],['Cairn','port',34,29],['Nacre','relay',51,-4],
  ['Arcadia','port',14,78],['Sundown','port',26,-84],['Longreach','site',-19,125],
  ['Atoll','relay',-36,26],['Vega','site',11,-62],['Orison','site',59,127],
  ['Helix','port',40,-123],['Isthmus','site',64,-44],['Adrift','relay',-6,158],
  ['Borealis','relay',73,76],['Drake','site',-59,-67],['Calliope','port',-37,-97]
-] as const
+] as const).map(([label,tag,lat,lon])=>({label,tag,mark:landmark(label,lat,lon)}))
 
 export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:(a:number,b:number)=>void){
  const marker=gizmo(anchor),context=canvas.getContext('2d')!
  let arcs:Arc=[],source:Flight|undefined,ignition:State|undefined
- let beacons:Beacon[]=[],selected='',pointer={x:-1e4,y:-1e4}
+ let beacons:Beacon[]=[],pointer={x:-1e4,y:-1e4}
+ let eye:Triple=[0,0,0]
  let nodePoint:Point|undefined,far=false
  let last:unknown[]=[]
  function reset(){
    context.clearRect(0,0,canvas.width,canvas.height)
-   last=[];marker.hide();selected='';source=ignition=nodePoint=undefined;arcs=[];beacons=[]
+   last=[];marker.hide();source=ignition=nodePoint=undefined;arcs=[];beacons=[]
    pointer={x:-1e4,y:-1e4}
  }
  function look(which:OrbitalView){
@@ -39,7 +41,10 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
    if(!at)return
    // dolly() maps the inertial z-axis to camera up. The node preset looks
    // down the ignition radial so even small inclination changes read clearly.
-   const [x,y,z]=which==='pole'?triad(at).normal:unit(at.position_m)
+   center(which==='pole'?triad(at).normal:at.position_m)
+ }
+ function center(world:Triple){
+   const [x,y,z]=unit(world)
    orient?.(Math.atan2(x,y),Math.acos(clamp(z,-.99968,.99968)))
  }
  function delayAt(x:number,y:number,anywhere=false){
@@ -61,31 +66,35 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
      return lead
    }
  }
- const closest=(x:number,y:number)=>beacons.find(b=>distance(b.p,{x,y})<12)
- function select(x:number,y:number){
-    const mark=closest(x,y)
-    if(mark&&delayAt(x,y)!==undefined)return false
-    selected=mark&&selected!==mark.label?mark.label:''
-    return !!mark
+ function closest(x:number,y:number){
+    let nearest:Beacon|undefined,range=10
+    for(const beacon of beacons){
+      const d=distance(beacon.p,{x,y})
+      if(d<range){nearest=beacon;range=d}
+    }
+    return nearest
  }
- function draw(actual:Flight,port:Flight,forecast:Forecast|undefined,project:Project,scaledEye:Triple){
+ function select(x:number,y:number,ray:Triple){
+    return closest(x,y)?.mark??(source&&markAt(source.state,eye,ray))
+ }
+ function draw(actual:Flight,port:Flight,forecast:Forecast|undefined,project:Project,scaledEye:Triple,surface:boolean,pin?:SurfaceMark){
   const w=canvas.clientWidth,h=canvas.clientHeight
   if(!w||!h)return
-  const panels=Array.from(anchor.parentElement?.querySelectorAll<HTMLElement>('.orbital-editor,.orbital-effects,.map-view-controls,.dock,.instruments')??[],
+  const panels=Array.from(anchor.parentElement?.querySelectorAll<HTMLElement>('.orbital-editor,.orbital-effects,.map-view-controls,.dock,.instruments,.flight-readout,.flight-alerts,.waypoint')??[],
     el=>el.getBoundingClientRect()).filter(b=>b.width>0)
   // Paused planning often leaves the exact same inertial camera and
   // ephemerides on screen. Keep the finished plot across those frames.
   const stamp=[actual.state,actual.path_m,port.state,forecast,...scaledEye,w,h,devicePixelRatio,legible(12),
-    selected,pointer,anchor.dataset.pulling,...panels.flatMap(r=>[r.left,r.top,r.width,r.height])]
+    surface,pin,pointer,anchor.dataset.pulling,...panels.flatMap(r=>[r.left,r.top,r.width,r.height])]
   if(stamp.length===last.length&&stamp.every((value,i)=>value===last[i]))return
   last=stamp
   const {c}=fitCanvas(canvas)
-  const eye=scale(scaledEye,RADIUS/8)
-  const m=forecast?.maneuver
+  eye=scale(scaledEye,RADIUS/8)
+  const m=surface?undefined:forecast?.maneuver
   const after=m&&mag(m.dv)>0?forecast?.craft:undefined
   const predicted=m?.enough?gold:warn
   source=actual;ignition=m?.point
-  arcs=projectArc(actual.path_m,project,eye)
+  arcs=surface?[]:projectArc(actual.path_m,project,eye)
   const ship=project(actual.state.position_m),target=project(port.state.position_m)
   const visible=(p:Point,world:Triple)=>inFront(p)&&p.x>=0&&p.x<=w&&p.y>=0&&p.y<=h&&!occulted(eye,world)
   const avoid=panels.map(b=>({left:b.left,right:b.right,top:b.top,bottom:b.bottom}))
@@ -120,21 +129,25 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
     c.strokeStyle='#05111baf';c.lineWidth=width+2.3;c.stroke()
     c.strokeStyle=color;c.lineWidth=width;c.stroke();c.setLineDash([])
   }
+  const destination=pin&&groundPoint(pin,actual.state.time_s)
+  if(destination){
+    const route=groundArc(actual.state.position_m,destination)
+    line(projectArc(route,project,eye),gold,1.5,[3,5])
+  }
   beacons=[]
-  for(const [label,tag,lat,lon] of ports){
-    const a=lat*Math.PI/180,b=lon*Math.PI/180+spin*actual.state.time_s
-    const n:Triple=[Math.cos(b)*Math.cos(a),Math.sin(b)*Math.cos(a),Math.sin(a)]
-    if(dot(eye,n)<=RADIUS*1.01)continue
-    const base=project(scale(n,RADIUS))
+  for(const site of ports){
+    const world=groundPoint(site.mark,actual.state.time_s)
+    if(dot(eye,world)<=RADIUS*RADIUS)continue
+    const base=project(world)
     if(!inFront(base)||base.x<0||base.x>w||base.y<0||base.y>h)continue
-    beacons.push({label,tag,p:base})
+    beacons.push({...site,p:base})
   }
   const sites=beacons.map(k=>k.label).join(',')
   if(canvas.dataset.visible!==sites)canvas.dataset.visible=sites
   const hot=closest(pointer.x,pointer.y)
   for(const b of beacons){
     const {p,label,tag}=b
-    const lit=label===selected||b===hot
+    const lit=label===pin?.name||b===hot
     c.save();c.translate(p.x,p.y)
     c.lineWidth=lit?1.7:1.1;c.strokeStyle=lit?gold:tag==='port'?'#dbf7fa':tag==='site'?'#b2debf':'#ffdaa0'
     c.fillStyle='#092030b9';c.globalAlpha=lit?1:.72
@@ -152,7 +165,7 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
   line(arcs,coast,1.75)
   if(after)line(projectArc(after.path_m,project,eye),predicted,2,[7,5])
   const shown=visible(ship,actual.state.position_m)
-  if(visible(target,port.state.position_m)&&distance(ship,target)>32)ring(target,4,'#ff91d4')
+  if(!surface&&visible(target,port.state.position_m)&&distance(ship,target)>32)ring(target,4,'#ff91d4')
 
   nodePoint=m?project(m.point.position_m):undefined
   if(m&&nodePoint){
@@ -186,12 +199,28 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
     reserve(ship,6)
     type(ship,'KESTREL',coast)
   }
+  if(destination){
+    const p=project(destination)
+    if(visible(p,destination)){
+      c.save()
+      c.translate(p.x,p.y)
+      c.strokeStyle=gold;c.lineWidth=1.8;c.shadowColor='#091522';c.shadowBlur=3
+      c.beginPath()
+      c.moveTo(0,-14);c.lineTo(12,0);c.lineTo(0,14);c.lineTo(-12,0)
+      c.closePath();c.stroke()
+      c.restore()
+      if(!pin?.name&&(!shown||distance(p,ship)>9))ring(p,2.5,gold)
+      reserve(p,10)
+      type({x:p.x,y:p.y-14},pin?.name?.toUpperCase()??'WAYPOINT',gold)
+    }
+  }
   const hint=pick(arcs,actual,pointer.x,pointer.y)
   if(hint&&!anchor.dataset.pulling){
     ring(hint,4,coast)
     type(hint,hint.delay<=latest?'T− '+clock(hint.delay):'Over 12 h',coast)
-  }else for(const b of beacons)if(b===hot||b.label===selected)type(b.p,b.label.toUpperCase(),gold)
+  }else if(hot&&hot.label!==pin?.name)type(hot.p,hot.label.toUpperCase(),gold)
 
+  if(surface)return
   const ellipse=after??actual
   for(const {code,point} of landmarks(ellipse)){
     const p=project(point)
@@ -206,5 +235,5 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
     type(p,axis?code:code+' '+Math.round((mag(point)-RADIUS)/1000)+' km',color)
   }
  }
- return {draw,reset,look,delayAt,beginTime,axis:marker.axis,select,hover:(x:number,y:number)=>{pointer={x,y}}}
+ return {draw,reset,look,center,delayAt,beginTime,axis:marker.axis,select,hover:(x:number,y:number)=>{pointer={x,y}}}
 }

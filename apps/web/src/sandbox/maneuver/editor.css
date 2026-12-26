@@ -854,3 +854,26 @@
   .scope-contact span+span{display:none}
   .local:has(.scope-contact) .scope-key{display:none}
 }
+
+.orbit-course {
+  grid-row:3;grid-column:1;display:flex;align-items:center;
+  padding:5px var(--pad) 8px;gap:8px;color:var(--chart-muted);font-size:.72rem;
+}
+.orbit-course input {font:inherit;color:var(--chart-text);width:7ch;text-align:right;background:#00131d99;padding:5px}
+.orbit-course em {font-style:normal}
+.orbit-course button {border:1px solid var(--chart-rule);padding:5px 9px}
+.orbit-course button[aria-pressed=true],.orbit-course button:hover {color:var(--chart-accent);background:#6dd6c015}
+.path-sequence[data-detailed=false]:has(.orbit-course) footer {grid-row:1/4}
+@media(max-width:480px){
+  .path-quick {gap:1px}
+  .path-quick label {gap:2px;padding-left:3px}
+  .path-quick button {padding-inline:4px}
+  .path-quick button svg {display:none}
+}
+
+.path-report .fuel-after {color:var(--chart-muted);font-size:.68rem}
+.path-report .landing-ok {color:var(--chart-accent)}
+.path-report .landing-ok::before {content:'✓';display:inline-block}
+@media(max-width:1000px) {
+  .path-report .fuel-after,.path-report .landing-ok {display:none}
+}

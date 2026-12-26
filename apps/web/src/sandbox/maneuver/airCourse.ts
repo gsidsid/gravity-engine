@@ -107,7 +107,8 @@ export function hover(
   const across = sub(acceleration, scale(roof, demand))
   const throttle = limit > 0 ? clamp(dot(across, nose) / limit) : 0
   const lateral = sub(across, scale(nose, throttle * limit))
-  const trim = scale(unit(lateral), Math.min(mag(lateral), trimN / mass))
+  // dispatch shares this request between the lift vanes and the trim tank.
+  const trim = scale(unit(lateral), Math.min(mag(lateral), 0.334 * ventral * lift + trimN / mass))
   const instruments: Instruments = { inhibit: true, ventral, trim }
   const direction = unit(sub(nose, scale(basis.up, dot(nose, basis.up))), basis.east)
   const turn = target ? turnTo(t, basis, target, direction, timeLeft) : { direction, axes }

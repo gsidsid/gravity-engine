@@ -2,7 +2,7 @@ import type { Fronts } from '../../districts'
 import type { District } from '../../simulation/sites'
 import { courtyard, standApproach } from '../../districts/courtyard'
 import { routes } from '../../districts/routes'
-import { portSite, type LandData } from '../../land/field'
+import type { LandData } from '../../land/field'
 import { elevation } from '../../simulation/relief'
 import { mount, type Spot } from '../placement'
 
@@ -31,7 +31,7 @@ export function project(axis: Axis, x: number, z: number): Point {
 
 export function grade(data: LandData) {
   const surface = { east: data.axis, south: data.axis, vertices: data.vertices }
-  const roads = routes(data, portSite(data.theme))
+  const roads = routes(data)
   // The centreline API excludes marked pedestrian links at the pad.
   // Include their true swept radius so no raised curb crosses the lane.
   const aisles = (data.districts ?? []).flatMap((site) => {

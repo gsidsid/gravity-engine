@@ -8,6 +8,9 @@ export type View = { x: number; y: number; w: number; h: number; right?: number;
 export const maxRange = 512_000
 export const minRange = 12
 const vertical = Math.PI / 2
+// A linear depth keeps interpolated chart strokes in the same 0..1 range
+// as camera traces. The origin is at 0.5, with smaller values nearer us.
+export const depthScale = 16 * maxRange
 
 /** The chart, input hit test and stroke guides all use this one basis. */
 export function projector({ az, el, factor }: Metric, origin: Triple, rect: View) {
@@ -24,7 +27,7 @@ export function projector({ az, el, factor }: Metric, origin: Triple, rect: View
     return {
       x: x0 + factor * (c * x - s * z),
       y: y0 + factor * (rise * (s * x + c * z) - down * y),
-      z: 0,
+      z: 0.5 - (rise * y + down * (s * x + c * z)) / depthScale,
     }
   }
 }
@@ -109,7 +112,7 @@ export function lens() {
   let sheet = 0, factor = 1, grid = 1
   let max = 200, min = -200, measured = false
   let home: Triple = [0, 0, 0], offset: Triple = [0, 0, 0]
-  let floor = 0
+  let floor = 0, surface = false
   let fitNext = true, lockRange = false, priorRatio = 0, priorDock=0, focusNext = false
   const metric = () => ({ az, el, factor })
   function status(): Readout {
@@ -118,7 +121,9 @@ export function lens() {
   }
   function angle(a: number, e: number) {
     az = a
-    el = clamp(e, -vertical, vertical)
+    // Free look stays above the surface and on the horizontal drag
+    // plane. The two explicit elevation views show a cut through the ship.
+    el = clamp(e, surface ? 0.265 : -vertical, vertical)
     mode = 'free'
   }
   function move(delta: Triple) {
@@ -167,8 +172,11 @@ export function lens() {
   function frame(
     rect: View, kind: Track['kind'], ship: Triple, ground: number,
     terrain: boolean, points: Triple[], target?: Triple, manipulating = false,
+    floorAt?: (p: Triple) => number,
   ) {
     home = ship
+    surface = kind === 'surface'
+    if (surface && mode === 'free') el = Math.max(0.265, el)
     measured = terrain && Math.abs(ground - ship[1]) <= maxRange
     floor = measured ? ground : kind === 'station' ? 0 : ship[1]
     const ratio = rect.w / rect.h
@@ -205,12 +213,16 @@ export function lens() {
       } else if (need > range) range = Math.min(need, Math.max(range * 1.08, need * .85))
     }
     const depth = clamp(Math.max(50, range), minRange, maxRange)
-    min = Math.max(ship[1] - maxRange, Math.min(ship[1], floor) - depth)
+    const origin = add(ship, offset)
+    const localFloor = surface && terrain && offset.some(Boolean) ? floorAt?.(origin) ?? floor : floor
+    if (surface && terrain) origin[1] = Math.max(localFloor, origin[1])
+    min = surface && measured
+      ? Math.max(ship[1] - maxRange, localFloor)
+      : Math.max(ship[1] - maxRange, Math.min(ship[1], floor) - depth)
     max = Math.min(ship[1] + maxRange, Math.max(ship[1], floor) + depth)
     sheet = clamp(slice === 'manual' ? sheet : slice === 'ship' ? ship[1] : floor, min, max)
     factor = (0.411 * extent) / range
     grid = divisions(100 / factor)
-    const origin = add(ship, offset)
     const project = projector(metric(), origin, rect)
     return { ...metric(), project, origin, grid, level: sheet, span: range, plane: planeOf(metric()) }
   }

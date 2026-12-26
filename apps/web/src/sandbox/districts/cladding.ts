@@ -1,3 +1,4 @@
+import { curve } from '../land/curve'
 import { railFinish } from './railworks/finish'
 import { freightFinish } from './materials/freight.ts'
 import { streets } from './streets'
@@ -26,6 +27,7 @@ uniform vec3 sun,mist;
 
 export const vertex =
   varyings +
+  curve +
   `
 attribute vec3 position,normal;
 attribute vec4 color,stamp;
@@ -44,6 +46,8 @@ void main(){
  // before adding the small part, then rotate the camera-relative vector.
  vec3 offset=f*vertex;
  eye=(cameraPosition-finalWorld[3].xyz)-offset;
+ // Far buildings sink with the ground they stand on.
+ eye.y+=fall(finalWorld[3].xyz+offset);
  gl_Position=viewProjection*vec4(-eye,0.)+projection[3];
  vec3 span=vec3(length(f[0]),length(f[1]),length(f[2]));
  mat3 cofactors=mat3(cross(f[1],f[2]),cross(f[2],f[0]),cross(f[0],f[1]));

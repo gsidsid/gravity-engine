@@ -5,6 +5,7 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tau } from '../vessel/geometry'
+import { pipelineOf } from '../light/pipeline'
 
 // No particle history is carried across a seek. Per-fragment ballistic
 // paths are parameterized by source position, phase and incoming flow.
@@ -58,7 +59,10 @@ const fragmentSource = `
     gl_FragColor=vec4(color*fade,1.);
   }`
 
-export function debris(scene: Scene, parent: TransformNode) {
+type Debris = { update(t: number, failed: boolean, v: Vector3): void; dispose(): void }
+export function debris(scene: Scene, parent: TransformNode): Debris {
+  // With the light pipeline, particles/ sheds the fragments.
+  if (pipelineOf(scene)) return { update() {}, dispose() {} }
   const mesh = new Mesh('Kestrel • entry fragments', scene)
   const m = new ShaderMaterial(
     'Kestrel • ablation trails',

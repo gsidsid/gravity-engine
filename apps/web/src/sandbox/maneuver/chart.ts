@@ -83,7 +83,7 @@ export function onChart(
   for (let i = 0; i < course.points.length; i++) {
     const node = course.nodes[i + 1],
       from = course.nodes[i],
-      p = project(node.p)
+      p = project(course.points[i].orbit ? course.points[i].p : node.p)
     const tip = course.points[i]
     const selected = focus === i
     const split = leg(from, node, (node.time + from.time) / 2),
@@ -99,12 +99,12 @@ export function onChart(
       place('point', p.x, p.y)
       if (selected) place('height', p.x, p.y - 48)
       const a = project(from.p)
-      const crowded = Math.min(Math.hypot(p.x - b.x, p.y - b.y), Math.hypot(b.x - a.x, b.y - a.y)) < 29
+      const crowded = !!tip.orbit || Math.min(Math.hypot(p.x - b.x, p.y - b.y), Math.hypot(b.x - a.x, b.y - a.y)) < 29
       place('insert', b.x, b.y, crowded)
     }
     if (!editing && node.time < now - 0.15) continue
     const r = large ? (selected ? 11 : 7) : 2.8
-    const foot = project([node.p[0], base, node.p[2]])
+    const foot = project([tip.p[0], base, tip.p[2]])
     c.strokeStyle = selected ? '#a5eddf9c' : '#a5eddf44'
     c.lineWidth = 1
     c.setLineDash([2.5, 5])
@@ -158,7 +158,7 @@ export function onChart(
       }
       if (selected || Math.abs(p.x - b.x) > 105 || Math.abs(p.y - b.y) > 61) {
         const speed = tip.speed === 0 ? '0.0' : pretty(tip.speed, 1)
-        const label = (course.points.length>1?String(i + 1).padStart(2, '0')+'  ':'')+(tip.land?'TOUCHDOWN':tip.speed===0?course.anchor.kind==='station'?'MATCH':'STOP':speed+' m/s')
+        const label = (course.points.length>1?String(i + 1).padStart(2, '0')+'  ':'')+(tip.orbit?'ORBIT · '+rangeLabel(tip.orbit.radius):tip.land?'TOUCHDOWN':tip.speed===0?course.anchor.kind==='station'?'MATCH':'STOP':speed+' m/s')
         const distance =
           '+' + pretty(Math.max(0, node.time - now), 1) + ' s   ' + rangeLabel(mag(sub(node.p, from.p)))
         const gap = legible(16)

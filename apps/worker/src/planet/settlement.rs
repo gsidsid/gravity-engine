@@ -1,8 +1,11 @@
 //! An authored apron surrounded by seeded industries. Parcel boundaries
 //! follow actual mesh edges. The survey, renderer and collision solver share
 //! the resulting building prisms. All coordinates are in local metres.
-use super::{APRON_M, Theme, WorldKey};
-use gravity_environment::planet::{Definition, Grade, Planet};
+use super::{
+    APRON_M, CELL_M, Theme, WorldKey,
+    roads::{self, Parcel, Section},
+};
+use gravity_environment::planet::{Definition, Grade, Memo, Network, Planet};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -46,7 +49,11 @@ pub(super) struct Site {
     #[serde(skip)]
     extent: [f64; 2],
     districts: Vec<District>,
+    roads: Vec<Section>,
 }
+
+/// What contact reports on a road. Parcels count up from 2.
+const ROADS: u32 = 1000;
 
 struct Stream(u32);
 impl Stream {
@@ -429,6 +436,7 @@ struct Airfield {
     pads: Vec<[f64; 2]>,
     piers: Vec<[f64; 6]>,
     areas: Vec<[f64; 4]>,
+    carrier: Option<[f64; 4]>,
 }
 #[derive(Deserialize)]
 struct Airfields {
@@ -489,6 +497,24 @@ fn service_kit(theme: Theme) -> Result<Vec<[f64; 8]>, String> {
 }
 
 impl Airfield {
+    /// What no road may cross, with room for a truck: piers, terraces, stands
+    /// and docks. Kept equal to `berths/reserve.ts`.
+    fn reserved(&self) -> Vec<[f64; 4]> {
+        let piers = self.piers.iter().map(|&[x, z, u, v, ..]| [x, z, u, v]);
+        let terraces = self.terraces.iter().map(|&[x, z, u, v, ..]| [x, z, u, v]);
+        let bays = self.bays.iter().map(|&[x, z]| [x, z, 108., 103.]);
+        let pads = self.pads.iter().map(|&[x, z]| [x, z, 80., 80.]);
+        let dock = self.capital.iter().map(|d| [d.x, d.z, d.wing, d.end]);
+        let carrier = self.carrier.iter().map(|&[x, z, r, _]| [x, z, r, r]);
+        piers
+            .chain(terraces)
+            .chain(bays)
+            .chain(pads)
+            .chain(dock)
+            .chain(carrier)
+            .map(|[x, z, u, v]| [x, z, u + 14., v + 14.])
+            .collect()
+    }
     fn grade(&self, recipe: &mut Definition, axis: &[f64], solids: &mut Vec<Block>) {
         // Extend to the next sample on either side of each plaza. This
         // keeps the full perimeter level even on the coarsest contact mesh.
@@ -596,21 +622,6 @@ fn apron(theme: Theme) -> (f64, f64, f64, f64, &'static str) {
         ),
     }
 }
-/// Pin the last interior row on each apron. Prevent the exterior slope
-/// and its sub-metre detail from leaking through the pavement at coarse LOD.
-pub(super) fn pin_edges(theme: Theme, axis: &mut [f64]) {
-    let (x, z, w, d, _) = apron(theme);
-    for edge in [x - w + 2., x + w - 2., z - d + 2., z + d - 2.] {
-        let i = axis.partition_point(|&p| p < edge);
-        let nearest = if edge - axis[i - 1] < axis[i] - edge {
-            i - 1
-        } else {
-            i
-        };
-        axis[nearest] = edge;
-    }
-}
-
 pub(super) fn hub(theme: Theme) -> Grade {
     let (x, z, w, d, _) = apron(theme);
     Grade {
@@ -625,9 +636,15 @@ pub(super) fn hub(theme: Theme) -> Grade {
 }
 
 impl Site {
-    pub fn design(key: WorldKey, recipe: &mut Definition, axis: &[f64]) -> Result<Self, String> {
+    /// `laid` are the roads of this very site, if another thread planned them.
+    pub fn design(
+        key: WorldKey,
+        recipe: &mut Definition,
+        axis: &[f64],
+        laid: Option<Vec<Section>>,
+    ) -> Result<Self, String> {
         let mut site = Self {
-            version: 1,
+            version: 2,
             base: APRON_M,
             central: vec![],
             services: vec![],
@@ -635,6 +652,7 @@ impl Site {
             terraces: vec![],
             extent: [0.; 2],
             districts: vec![],
+            roads: vec![],
         };
         if !key.port {
             return Ok(site);
@@ -681,6 +699,9 @@ impl Site {
             [u.max(b[0].abs() + b[2]), v.max(b[1].abs() + b[3])]
         });
         let source = recipe.clone().build()?;
+        // Lots lie close together. What one probe works out saves time for the
+        // next and never changes a height.
+        let mut memo = Memo::default();
         let (salt, count, sky, kinds) = match key.theme {
             Theme::Ice => (
                 0xdb1e_09e3,
@@ -739,9 +760,14 @@ impl Site {
             {
                 continue;
             }
-            let Some(base) = datum(&source, x, z, half_x, half_z)? else {
+            let Some(mut base) = datum(&source, &mut memo, x, z, half_x, half_z)? else {
                 continue;
             };
+            // The level ground lies 3 m below the slab. Keep it out of the
+            // water, and dry when waves run up the bank.
+            if let Some(sea) = key.sea_level_m() {
+                base = base.max(sea + 8.);
+            }
             let d = District {
                 x,
                 z,
@@ -840,9 +866,12 @@ impl Site {
             {
                 continue;
             }
-            let Some(base) = datum(&source, x, z, u, v)? else {
+            let Some(mut base) = datum(&source, &mut memo, x, z, u, v)? else {
                 continue;
             };
+            if let Some(sea) = key.sea_level_m() {
+                base = base.max(sea + 8.);
+            }
             let half_x = u.min(outer.range(73., 186. - 37. * remote as f64));
             let half_z = v.min(outer.range(71., 154. - 35. * remote as f64));
             let kind = match (key.theme, outer.word() % 6) {
@@ -885,7 +914,74 @@ impl Site {
             });
             site.districts.push(d);
         }
+        site.roads = match laid {
+            Some(roads) => roads,
+            None => site.connect(key, recipe, &field, [cx, cz, cw, cd])?,
+        };
+        recipe.roads = Some(Network {
+            id: ROADS,
+            direction: [1., 0., 0.],
+            roads: site.roads.iter().map(Section::built).collect(),
+        });
         Ok(site)
+    }
+
+    /// Plan the roads on the land with all parcels level.
+    fn connect(
+        &self,
+        key: WorldKey,
+        recipe: &Definition,
+        field: &Airfield,
+        [cx, cz, cw, cd]: [f64; 4],
+    ) -> Result<Vec<Section>, String> {
+        let graded = recipe.clone().build()?;
+        let mut memo = Memo::default();
+        // Level ground: the plazas of the port, then the parcels.
+        let plaza = |&[x, z, u, v]: &[f64; 4]| Parcel {
+            x,
+            z,
+            half: [u, v],
+            stop: None,
+        };
+        let mut parcels: Vec<_> = field.areas.iter().map(plaza).collect();
+        let mut blocked = field.reserved();
+        for d in &self.districts {
+            parcels.push(Parcel {
+                x: d.x,
+                z: d.z,
+                half: [d.half_x + 10., d.half_z + 10.],
+                stop: (!d.outpost).then(|| d.stop.unwrap_or(d.hub)),
+            });
+            let halls = d.blocks.iter().map(|&[x, z, u, v, _]| [x, z, u, v]);
+            let pad = d.pad.map(|r| [d.hub[0], d.hub[1], r, r]);
+            blocked.extend(
+                halls
+                    .chain(pad)
+                    .map(|[x, z, u, v]| [x, z, u + 10., v + 10.]),
+            );
+        }
+        let hub = Some(Parcel {
+            x: cx,
+            z: cz,
+            half: [cw, cd],
+            stop: None,
+        });
+        Ok(roads::plan(
+            key.theme,
+            &parcels,
+            &blocked,
+            hub,
+            key.sea_level_m(),
+            |x, z, detail_m| {
+                let n = Vec3::new(recipe.radius_m, x, -z).normalize();
+                graded
+                    .view(n, detail_m.max(super::CELL_M), &mut memo)
+                    .map_or(f64::NAN, |s| s.height_m)
+            },
+        ))
+    }
+    pub fn roads(&self) -> &[Section] {
+        &self.roads
     }
 
     // The outer guard band catches lateral strikes. Only the broad
@@ -995,7 +1091,14 @@ fn parcel(axis: &[f64], center: f64, half: f64) -> (f64, f64) {
     let (a, b) = (axis[i], axis[j]);
     ((a + b) / 2., (b - a) / 2. - 6.)
 }
-fn datum(planet: &Planet, x: f64, z: f64, w: f64, d: f64) -> Result<Option<f64>, String> {
+fn datum(
+    planet: &Planet,
+    memo: &mut Memo,
+    x: f64,
+    z: f64,
+    w: f64,
+    d: f64,
+) -> Result<Option<f64>, String> {
     let r = planet.definition().radius_m;
     let mut lo = f64::INFINITY;
     let mut hi = 0_f64;
@@ -1007,7 +1110,9 @@ fn datum(planet: &Planet, x: f64, z: f64, w: f64, d: f64) -> Result<Option<f64>,
         (x + w, z + d),
         (x - w, z + d),
     ] {
-        let h = planet.surface(Vec3::new(r, u, -v).normalize())?.height_m;
+        let h = planet
+            .view(Vec3::new(r, u, -v).normalize(), CELL_M, memo)?
+            .height_m;
         lo = lo.min(h);
         hi = hi.max(h);
         mean += h * 0.2;

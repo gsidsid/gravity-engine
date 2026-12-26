@@ -1,3 +1,7 @@
+import type { Rejection } from '../avionics/rejection.ts'
+import { landingGeometry } from '../undercarriage/layout.ts'
+import { shapeOrbit } from '../avionics/orbit.ts'
+import { shapeApproach } from '../avionics/approach.ts'
 import type { Instruments } from '../flightdeck/regulation.ts'
 import { cruise, cruiseFlow, hover, inertial } from './airCourse.ts'
 import { propulsion } from './impulses.ts'
@@ -56,6 +60,7 @@ export type Firing = {
 }
 export const poseTolerance = 1
 export type Evaluation = {
+  rejection?: Rejection
   gate?: GateMiss
   arrivals: (Arrival | undefined)[]
   firings: Firing[]
@@ -98,10 +103,19 @@ export function compile(t: Tick, path: Path): Course {
   }
   // The selected coordinate is the surface. The spline guides the ship's
   // centre and the live contact controller follows the actual feet.
+  const fitted = frame.kind === 'surface' && t.setup.vehicle === 'kestrel'
+  const support = fitted ? landingGeometry.deployed : t.air?.support_m ?? 0
   const gates = points.map((point) =>
-    point.land && t.air?.support_m ? { ...point, p: add(point.p, [0, t.air.support_m, 0]) } : point,
+    point.land ? { ...point, p: add(point.p, [0, support, 0]) } : point,
   )
-  return { ...path, departure, nodes: vertices(start, gates, frame.kind === 'station' ? 0.67 : 2.85) }
+  const nodes = vertices(start, gates, frame.kind === 'station' ? 0.67 : 2.85)
+  const last = points.at(-1)!
+  if (last.orbit) {
+    if (frame.kind === 'inertial') throw RangeError('Choose a station or terrain centre')
+    shapeOrbit(nodes.at(-2)!, nodes.at(-1)!, last, frame.kind === 'station')
+  } else if (fitted)
+    shapeApproach(nodes.at(-2)!, nodes.at(-1)!, points.at(-1)!, t.systems?.gear ?? 0)
+  return { ...path, departure, nodes }
 }
 export const until = (course: Course) => course.nodes.at(-1)!.time
 export const touchdown = (course: Course) => !!course.points.at(-1)?.land
@@ -174,7 +188,9 @@ export function deviation(t: Tick, course: Course) {
     t.air?.ground_m !== undefined
   ) {
     const blend = clamp(1 - Math.max(0, remaining) / 4)
-    const height = t.air.ground_m + (t.air.support_m ?? 0)
+    const support = t.setup.vehicle === 'kestrel' && t.systems?.gear !== 1
+      ? landingGeometry.deployed : t.air.support_m ?? 0
+    const height = t.air.ground_m + support
     const lift = height - end.p[1]
     desired.p = add(desired.p, [0, blend * lift, 0])
     desired.v = add(desired.v, [0, (sea?.wave_speed_m_s ?? 0) * blend, 0])
@@ -276,7 +292,7 @@ export function readArrival(t: Tick, course: Course, index: number): Arrival {
     velocity: frame.velocity(t),
     pose: anglesFor(shipAxes(t, basis)),
     angle: poseError(t, basis, goal.pose),
-    error: goal.land ? residual(t, course).error : mag(sub(frame.position(t), goal.p)),
+    error: goal.land || goal.orbit ? residual(t, course).error : mag(sub(frame.position(t), goal.p)),
   }
 }
 

@@ -1,6 +1,7 @@
 // node --test --test-concurrency=1 apps/web/tests/undercarriage.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
@@ -21,9 +22,18 @@ const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !name.endsWith('.ts')) name += '.ts'
+      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
     }
     return next(name, context)
+  },
+  load(url, context, next) {
+    if (url.includes('/src/sandbox/') && url.endsWith('.json'))
+      return {
+        format: 'module',
+        shortCircuit: true,
+        source: 'export default ' + readFileSync(new URL(url), 'utf8'),
+      }
+    return next(url, context)
   },
 })
 const { createUndercarriage } = await import('../src/sandbox/undercarriage/index.ts')

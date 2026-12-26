@@ -1,13 +1,17 @@
 import {Fronts} from './fenestration'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
+import { coarsen, gather, lump } from '../light/coarse'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
+import { finish } from '../view/slices'
 import { writeDrive, powered } from '../motorpool/traction'
-import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { earthContact, type Imprint } from './contact'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { type V, add, mul, sub, along } from '../vessel/geometry'
-import { Works, coat, tile, carbon, steel, aluminium, safety, blue } from './kit'
+import { webOf } from '../light/web'
+import { pipelineOf } from '../light/pipeline'
+import { Works, portPaint, coat, tile, carbon, steel, aluminium, safety, blue } from './kit'
 import { districts, type Footprint } from './layout'
 
 export type Motion = (seconds: number) => Pose
@@ -60,6 +64,8 @@ export class Yard {
   private planes?: Plane[]
   private culling = false
   private unitScale = 1
+  /** Pixels per metre at one metre, and whether small things may be left out. */
+  private focal = 0
   // Retain recently seen large close-ups only. A player flying around an
   // entire port should not pin every high-resolution tractor in the fleet.
   // Visible models always win, even when a dense yard needs more than eight.
@@ -118,6 +124,9 @@ export class Yard {
         Math.hypot(world[8], world[9], world[10]),
       )
       this.culling = true
+      this.focal = pipelineOf(scene)
+        ? camera.getProjectionMatrix().m[5] * scene.getEngine().getRenderHeight() * 0.5
+        : 0
     }
     for (const refresh of this.timers) refresh(seconds)
     if (this.resident.size > 8) {
@@ -145,11 +154,15 @@ export class Yard {
       yield { name, g, poses, tracks: this.paths.get(name), detail: this.levels.get(name) }
     }
   }
-  build(
+  build(...input: Parameters<Yard['raise']>) {
+    finish(this.raise(...input))
+  }
+  /** The same, with a pause between parts. */
+  *raise(
     root: TransformNode,
     materials: { material: StandardMaterial; apron: StandardMaterial; street: StandardMaterial },
   ) {
-    if (this.levels.size || this.paths.size) this.detailRoot = root
+    if (this.levels.size || this.paths.size || pipelineOf(root.getScene())) this.detailRoot = root
     const facade=new Fronts()
     facade.collect(this.lights.faces)
     for (const { name, g, poses, tracks, detail } of this.parts()) {
@@ -157,11 +170,13 @@ export class Yard {
       const road =
         name === 'District streets' || name === 'Quay • stands' || name === 'Surface • service lanes'
       const surface = pavement ? materials.apron : road ? materials.street : materials.material
-      const mesh = g.upload(surface, root, name, pavement || road)
+      yield
+      const mesh = yield* g.build(surface, root, name, pavement || road)
       // The source bound is still local here, before the first array of
       // transforms expands it to cover every placement across the site.
       const sphere = mesh.getBoundingInfo().boundingSphere
       const modelRange = sphere.center.length() + sphere.radius + 1
+      const girth = sphere.radius
       const buffer = new Float32Array(poses.length * 16)
       const drive = tracks?.some(powered) ? new Float32Array(poses.length * 4) : undefined
       const demand = drive ? new Float32Array(drive.length) : undefined
@@ -223,10 +238,19 @@ export class Yard {
       }
       arrange(0, true)
       if(!tracks&&!pavement&&!road)facade.collect(g.faces,buffer)
-      mesh.thinInstanceSetBuffer('matrix', buffer, 16, !tracks && !detail)
+      // Rays need every placement, including those the lens crops below.
+      const web = webOf(root.getScene())
+      let everywhere: Float32Array | undefined
+      if (web && tracks) {
+        everywhere = buffer.slice()
+        const n = poses.length
+        mesh.onDisposeObservable.addOnce(web.follow(mesh, everywhere, () => n, portPaint(mesh)))
+      } else if (web) web.fix(mesh, buffer, portPaint(mesh))
+      mesh.thinInstanceSetBuffer('matrix', buffer, 16, !tracks && !detail && !(web && poses.length > 3))
       if (drive) mesh.thinInstanceSetBuffer('motorPhase', drive, 4, false)
       if (demand) mesh.thinInstanceSetBuffer('motorDemand', demand, 4, false)
-      if (tracks || detail) {
+      const crowd = !!web && poses.length > 3
+      if (tracks || detail || crowd) {
         // Dynamic bounds cannot be inferred from the first frame alone.
         mesh.alwaysSelectAsActiveMesh = true
         // A static building with finer fittings still casts a permanent
@@ -248,6 +272,9 @@ export class Yard {
         const close = detail ? new Float32Array(buffer.length) : undefined
         const closeDrive = drive && detail ? new Float32Array(drive.length) : undefined
         const closeDemand = demand && detail ? new Float32Array(demand.length) : undefined
+        // Seen from afar a tractor covers a few pixels, so a few hundred
+        // triangles stand in for its several thousand, and then a few dozen.
+        const steps = crowd ? yield* ladder(mesh, girth, buffer.length, !!drive) : []
         let hero: typeof mesh | undefined
         let active = false, compiled = false
         const release = () => {
@@ -258,12 +285,16 @@ export class Yard {
         }
         this.timers.push((seconds) => {
           if (fixed) buffer.set(fixed)
-          else arrange(seconds, false)
+          else {
+            arrange(seconds, false)
+            everywhere?.set(buffer)
+          }
           if (scene.activeCamera) {
             const p = scene.activeCamera.globalPosition
             const world = root.getWorldMatrix().m
             let near = 0,
               far = 0
+            for (const step of steps) step.used = 0
             const crop = this.culling ? this.planes : undefined
             instances: for (let i = 0; i < buffer.length; i += 16) {
               const x = buffer[i + 12],
@@ -285,8 +316,7 @@ export class Yard {
                   const xx = dx + p.x,
                     yy = dy + p.y,
                     zz = dz + p.z
-                  const radius =
-                    modelRange *
+                  const stretch =
                     this.unitScale *
                     Math.sqrt(
                       Math.max(
@@ -295,6 +325,7 @@ export class Yard {
                         buffer[i + 8] ** 2 + buffer[i + 9] ** 2 + buffer[i + 10] ** 2,
                       ),
                     )
+                  const radius = modelRange * stretch
                   // Nearby objects can reflect in the hull even when
                   // the observer is following a vehicle elsewhere.
                   const keep = Math.max(160, 24 * radius)
@@ -302,6 +333,23 @@ export class Yard {
                     for (const plane of crop) {
                       const n = plane.normal
                       if (n.x * xx + n.y * yy + n.z * zz + plane.d < -radius - 8) continue instances
+                    }
+                  }
+                  if (this.focal) {
+                    const lens = this.focal / Math.sqrt(distance2)
+                    if (radius * lens < 0.8) continue instances
+                    const pixels = girth * stretch * lens
+                    const step = steps.find((s) => pixels < s.below)
+                    if (step) {
+                      const at = step.used
+                      if (drive && demand && step.phase && step.demand)
+                        for (let j = 0; j < 4; j++) {
+                          step.phase[at / 4 + j] = drive[i / 4 + j]
+                          step.demand[at / 4 + j] = demand[i / 4 + j]
+                        }
+                      for (let k = 0; k < 16; k++) step.matrix[at + k] = buffer[i + k]
+                      step.used += 16
+                      continue instances
                     }
                   }
                 }
@@ -315,6 +363,14 @@ export class Yard {
             }
             mesh.isVisible = far > 0
             mesh.thinInstanceCount = far / 16
+            for (const { mesh: simple, used, phase, demand } of steps) {
+              simple.isVisible = used > 0
+              simple.thinInstanceCount = used / 16
+              if (!used) continue
+              simple.thinInstanceBufferUpdated('matrix')
+              if (phase) simple.thinInstanceBufferUpdated('motorPhase')
+              if (demand) simple.thinInstanceBufferUpdated('motorDemand')
+            }
             if (near && !hero && detail && close) {
               const high = new Works()
               detail.create(high)
@@ -359,6 +415,7 @@ export class Yard {
           if (mesh.isVisible && demand) mesh.thinInstanceBufferUpdated('motorDemand')
         })
       }
+      yield
     }
     const dress=facade.build(root,materials.material)
     if(dress)this.timers.push(dress)
@@ -379,6 +436,69 @@ export class Yard {
     this.paths.clear()
     this.orders.clear()
   }
+}
+
+/** Simpler copies of a crowded mesh, the coarsest first. `below` is the radius
+ * in pixels under which a copy may stand in: its cells then span about 2.5. */
+function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean) {
+  let least = mesh.getTotalIndices()
+  const steps = []
+  for (const [below, cells, loose] of [
+    [30, 11, false],
+    [13, 5, true],
+    [5, 2, true],
+  ] as const) {
+    if (least < 120) break
+    yield
+    const simple = standIn(mesh, girth / cells, least * 0.67, loose)
+    if (!simple) continue
+    least = simple.getTotalIndices()
+    const step = {
+      mesh: simple,
+      below,
+      used: 0,
+      matrix: new Float32Array(room),
+      phase: driven ? new Float32Array(room / 4) : undefined,
+      demand: driven ? new Float32Array(room / 4) : undefined,
+    }
+    simple.thinInstanceSetBuffer('matrix', step.matrix, 16, false)
+    if (step.phase) simple.thinInstanceSetBuffer('motorPhase', step.phase, 4, false)
+    if (step.demand) simple.thinInstanceSetBuffer('motorDemand', step.demand, 4, false)
+    steps.unshift(step)
+  }
+  return steps
+}
+
+function standIn(mesh: Mesh, cell: number, most: number, loose: boolean) {
+  const position = mesh.getVerticesData('position')!,
+    normal = mesh.getVerticesData('normal')!,
+    uv = mesh.getVerticesData('uv')
+  const lumped = loose ? lump(position, normal, mesh.getIndices()!, cell) : undefined
+  const { index, source } =
+    lumped ??
+    coarsen(position, normal, mesh.getIndices()!, cell, (i) =>
+      uv ? Math.round(uv[i * 2] * 8) * 4096 + Math.round(uv[i * 2 + 1] * 8) : 0,
+    )
+  if (!index.length || index.length > most) return
+  const far = new Mesh(mesh.name + ' • far', mesh.getScene())
+  for (const [kind, size] of [
+    ['position', 3],
+    ['normal', 3],
+    ['uv', 2],
+    ['uv2', 2],
+    ['color', 4],
+  ] as const) {
+    const data = mesh.getVerticesData(kind)
+    if (data) far.setVerticesData(kind, gather(data, size, (kind === 'position' && lumped?.place) || source))
+  }
+  far.setIndices(index)
+  far.parent = mesh.parent
+  far.material = mesh.material
+  far.isPickable = false
+  far.alwaysSelectAsActiveMesh = true
+  far.metadata = { gravityMobile: true }
+  far.onBeforeBindObservable.add(() => (far.receiveShadows = mesh.receiveShadows))
+  return far
 }
 
 // Horizontal octagonal terrace profiles. The offset of the centre changes
