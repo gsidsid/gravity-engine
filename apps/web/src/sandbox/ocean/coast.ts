@@ -8,17 +8,23 @@ import type { Elevations } from '../simulation/relief.ts'
 
 export type Coast = {
   rows: number
-  /** Seconds to shore, its slope east and south, fetch in metres. */
+  /** Seconds to shore, its slope east and south, and two numbers in one: whole
+   * metres of fetch, and as the fraction how open the place is to far swell. */
   cells: Float32Array
+  /** How open each point is to far swell. No wind changes it. */
+  open: Float32Array
 }
 /** Longest fetch that still matters to waves of this size. */
 export const openWater = 40000
+/** Open water that lets the whole of a far swell in. */
+const swellRoom = 9000
 
 export function surveyCoast(
   { east, south, vertices }: Elevations,
   mean: number,
   gravity: number,
   wind: readonly [number, number],
+  known?: Float32Array,
 ): Coast {
   const n = east.length
   const depth = new Float32Array(n * n),
@@ -135,6 +141,32 @@ export function surveyCoast(
       }
       fetch[k] = sum / 3
     }
+  // Swell from storms far away needs no wind here. It comes from every side
+  // that has deep open water, and dies on a long shoal.
+  const open = known ?? new Float32Array(n * n)
+  for (let j = known ? n : 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i
+      if (depth[k] <= 0) continue
+      let sum = 0
+      for (let turn = 0; turn < 8; turn++) {
+        const dx = Math.cos((turn * Math.PI) / 4),
+          dz = Math.sin((turn * Math.PI) / 4)
+        let far = 25
+        for (; far < swellRoom; far *= 1.5) {
+          const a = column(east[i] + dx * far),
+            b = row(south[j] + dz * far)
+          if (a < 0 || b < 0) {
+            far = swellRoom
+            break
+          }
+          if (depth[b * n + a] <= (far > 250 ? 1.5 : 0)) break
+        }
+        sum += Math.min(1, far / swellRoom)
+      }
+      // A straight coast is open on one half, and that is all swell needs.
+      open[k] = Math.min(1, sum / 3.5)
+    }
   const cells = new Float32Array(4 * n * n)
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
@@ -147,10 +179,11 @@ export function surveyCoast(
       cells[4 * k + 1] = (smooth[j * n + e] - smooth[j * n + w]) / (east[e] - east[w])
       cells[4 * k + 2] = (smooth[b * n + i] - smooth[t * n + i]) / (south[b] - south[t])
       let f = 0,
+        o = 0,
         c = 0
       for (let y = t; y <= b; y++)
-        for (let x = w; x <= e; x++) if (depth[y * n + x] > 0) ((f += fetch[y * n + x]), c++)
-      cells[4 * k + 3] = c ? f / c : 0
+        for (let x = w; x <= e; x++) if (depth[y * n + x] > 0) ((f += fetch[y * n + x]), (o += open[y * n + x]), c++)
+      cells[4 * k + 3] = c ? Math.floor(f / c) + (0.99 * o) / c : 0
     }
-  return { rows: n, cells }
+  return { rows: n, cells, open }
 }

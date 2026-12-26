@@ -25,6 +25,8 @@ export type Weather = {
   /** Snow lying on the ship, metres, and water on it, 0 to 1. */
   shipSnow: number
   shipWet: number
+  /** Where the wind blows to that lays the snow, a unit vector east and south. */
+  blow: [number, number]
   /** Lanes are ploughed as in the frozen port (1) or the others (0). */
   yard: number
   /** What settles and what rains on this world. */
@@ -45,6 +47,7 @@ export const calmWeather = (): Weather => ({
   hoar: 0,
   shipSnow: 0,
   shipWet: 0,
+  blow: [0.917, 0.399],
   yard: 0,
   deposit: deposits.snow,
   liquid: liquids.water,
@@ -224,7 +227,8 @@ void main(){
   outMeta=meta;
   int code=int(meta.a*255.+.5),kind=code&7;
   // A liquid brings its own ripples, foam and ice.
-  if(kind==0||kind>4)return;
+  // Deep snow has done all this for itself.
+  if(kind==0||kind>3)return;
   float depth=metres(texelFetch(depthMap,p,0).r);
   if(depth>9000.)return;
   float px=depth*lens.y*2./full.y;
@@ -436,6 +440,28 @@ void main(){
       if(foot<at.y+.2&&over>-.2){
         o.cover=smoothstep(-.012-px,.012+px,over);o.deep=max(0.,over);
         o.n=normalize(vec3(g.xz*.75,1.).xzy);o.ao=.8;
+      }
+    }
+    if(g.y<=.3&&g.y>-.2&&sheet>2&&o.cover<=0.&&!rides){
+      // Snow on a roof grows out over its rim and hangs down in a thick lip.
+      vec2 out_=normalize(g.xz+1e-5);
+      float t_=sheet==3?${sheets.near.texel}:${sheets.wide.texel.toFixed(1)},wide_=sheet==3?NEAR:WIDE;
+      vec2 in_=at.xz-out_*max(.22,1.6*t_);
+      ivec2 c=ivec2(floor(in_/t_));
+      float top=sheet==3?texelFetch(nearHeights,c&${sheets.near.size - 1},0).r:texelFetch(wideHeights,c&${sheets.wide.size - 1},0).r;
+      float down=top-at.y;
+      if(down>-.05&&down<1.2&&top>1.2){
+        float s=sheet==3?textureLod(nearBed,in_/wide_,0.).r:textureLod(wideBed,in_/wide_,0.).r;
+        float side=dot(at.xz,vec2(-out_.y,out_.x));
+        float hang=min(.8,s*1.5)*(.35+.9*smoothed(vec2(side*.7,top))+.5*smoothed(vec2(side*2.9,top+7.)));
+        vec4 grit=grainAt(vec2(side,at.y),px);
+        float over=hang-down+.03*(grit.b-.5);
+        o.cover=smoothstep(-.01-px,.01+px,over)*smoothstep(.02,.06,s);
+        o.deep=max(0.,over);o.at=vec2(side,at.y);
+        // Round from the top to the underside, which sees no sky.
+        float u=clamp(down/max(hang,.02),0.,1.);
+        o.n=normalize(vec3(out_.x,.9-1.5*u,out_.y)+vec3(grit.r,0.,grit.g)*.2);
+        o.ao=o.cover>.5?1.-.45*u*u:mix(1.,.55,smoothstep(-.3,.0,over)*smoothstep(.05,.2,s));
       }
     }
   }
