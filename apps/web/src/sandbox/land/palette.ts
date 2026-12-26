@@ -24,17 +24,22 @@ const float kin=.65;
 #ifndef COAT
 #define COAT vec3(1.)
 #endif
+// The forward materials mix their albedos in display space. Granite, slate
+// and scree are authored as linear reflectances, unlike sand and red clay.
+// Use the same conversion on both sides of the loose stone / cliff boundary.
+vec3 stoneColor(vec3 tone){
+#if defined(FORWARD_DAYLIGHT) && !defined(BADLANDS) && !defined(DESERT)
+  return sqrt(max(tone,vec3(0.)));
+#else
+  return tone;
+#endif
+}
 // Loose rock came off the rock of the place. It keeps its light and dark and
 // a part of its own hue, or it looks strewn over a land that isn't its own.
 // Wind carries sand far, so on sand the stones may be of another rock.
 vec3 belong(vec3 tone){
   float light=dot(tone,vec3(.3,.59,.11));
   vec3 here=mix(rockLow,rockHigh,.2+.8*smoothstep(.08,.5,light));
-#if defined(FORWARD_DAYLIGHT) && !defined(BADLANDS) && !defined(DESERT)
-  // The stone worker has already encoded tone for display. Only the
-  // local palette is still linear, just as on the adjacent rock wall.
-  here=sqrt(here);
-#endif
-  return mix(tone,here,kin)*COAT;
+  return mix(tone,stoneColor(here),kin)*COAT;
 }
 `

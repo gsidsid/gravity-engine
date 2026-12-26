@@ -348,6 +348,8 @@ void main(){
   float runs=scree>0.?runsAt(p,n,dx,dy):.5;
   // Between the stones that are drawn one by one lies broken rock.
   vec3 gravel=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3)+.5*face.tone+.35*face.high);
+  stone=stoneColor(stone);
+  gravel=stoneColor(gravel);
   // Dry crowns and spurs, moist hollows. Every scale has a say in the border
   // between them, so it stays ragged from any height.
   float parched=.5+.9*(broad.w-.5)+.7*(.5-biome.x)+.8*crest+mix(.22,1.2,uneven)*(1.5*(mid.w-.5)-.55*cut.x+mix(.45,.15,wide)*mix(.45,1.,smoothstep(.18,.46,biome.x))*fleck.y);
@@ -420,7 +422,7 @@ void main(){
     if(s<=0.)break;
     vec4 t=clumps((k==0?p.xz:oblique*p.xz)/size,k==0?.02+.16*lag:.05+.5*lag,(k==0?.3:.2)*fine.zw-.12);
     s*=smoothstep(0.,.1,t.x);
-    ground=mix(ground,mix(rockLow,rockHigh,t.w)*(.6+.9*t.x),.9*s);
+    ground=mix(ground,stoneColor(mix(rockLow,rockHigh,t.w)*(.6+.9*t.x)),.9*s);
     grad.xz-=t.yz*.5*s;
   }
   // Loose sand lies in ripples a hand wide, on ridges of a stride, on swells
