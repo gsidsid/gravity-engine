@@ -11,6 +11,7 @@ import {
   lattice,
   random,
   smooth,
+  sown,
   elevation,
   hollow,
   thirst,
@@ -194,7 +195,6 @@ export function* scattering(data: LandData, climate: Float32Array) {
         const damp =
           0.18 * read.cover(4) +
           0.55 * read.cover(2) +
-          0.45 * read.cover(5) +
           0.1 * read.cover(3) +
           0.55 * read.cover(1) * smooth((moist - 0.55) / 0.25)
         /** What a root finds here. */
@@ -251,13 +251,21 @@ export function* scattering(data: LandData, climate: Float32Array) {
           alive *
           (1 - smooth((d - 980) / 2260)) *
           read.cover(1) *
-          (0.1 + smooth(stand / 0.25)) *
+          (0.04 + smooth(stand / 0.25)) *
           (1 - 0.85 * smooth((stand - 0.3) / 0.4)) *
           (0.3 + cohorts)
         const short = thirst(moist)
+        const life = sown(data, x, z, read.cover(5), moist)
+        // In grass a few trees got away from fire and grazing. Most of them stand
+        // in loose groups, far apart, and more of them where the ground is moist.
+        const grass = read.cover(0) + 1.6 * read.cover(2) + 0.55 * read.cover(3) + 0.35 * read.cover(4)
+        const group = smooth((noise(X / 71 + 40.3, Z / 71 + 9.7) - 0.79) / 0.09)
+        const lone = grass * (1 - stand) * alive * sparse * smooth((moist - 0.2) / 0.3) * (0.0012 + 0.055 * group)
         const scrub =
-          bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp) + 0.42 * margin
-        const density = stand * stand * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + 0.07 * margin
+          life * (bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp) + 0.42 * margin)
+        const density =
+          life *
+          (0.66 * stand * stand * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + 0.07 * margin + lone)
         let tall: ReturnType<typeof rivals> | undefined, low: typeof tall, shrub: typeof tall
         // Shrubs and trees each come in a fixed order, and the density says how
         // many of them there are. So a change of it never moves the others.
@@ -376,7 +384,8 @@ export function understory(data: LandData, x: number, z: number, span: number, d
     for (let i = Math.floor((x - span) / side); i <= (x + span) / side; i++) {
       if (!read.go((i + 0.5) * side, (j + 0.5) * side)) continue
       const rand = lot(seed + 11, i, j, 0)
-      const density = (1 - clamp(read.rock())) * (1 - read.cover(6)) * (dry ? 0.021 : 0.098)
+      const life = sown(data, (i + 0.5) * side, (j + 0.5) * side, read.cover(5), read.moist())
+      const density = life * (1 - clamp(read.rock())) * (1 - read.cover(6)) * (dry ? 0.021 : 0.098)
       const count = Math.min(100, Math.floor(rand() + side * side * density))
       for (let q = 0; q < count; q++) {
         const x0 = (i + rand()) * side,

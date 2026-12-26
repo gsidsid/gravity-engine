@@ -96,7 +96,10 @@ test('what grows asks the even grid, not a far vertex of the survey', () => {
   assert.deepEqual([read.cover(1), read.cover(7)], [1, 0])
   assert.ok(read.go(60, 0))
   assert.deepEqual([read.rock(), read.cover(1), read.cover(7)], [1, 0, 1])
+  // Beyond the survey its rim is read, not the place that was asked before.
+  read.go(5, -9)
   assert.ok(!read.go(120, 0))
+  assert.deepEqual([read.rock(), read.cover(7)], [1, 1])
 })
 
 test('a port world keeps trees off its roads', () => {
