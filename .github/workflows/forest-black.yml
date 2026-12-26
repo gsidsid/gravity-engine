@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: ["35619974ef711a3cd9309bbd24155409b403811d", "32153f26ad53d1f53e5a91c7e4e41ec696d1b4a4"]
+        commit: ["bdc483aa59d410c2207596795089285dc72cb8b6"]
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
@@ -49,7 +49,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: ["35619974ef711a3cd9309bbd24155409b403811d", "32153f26ad53d1f53e5a91c7e4e41ec696d1b4a4"]
+        commit: ["bdc483aa59d410c2207596795089285dc72cb8b6"]
+        part: [1, 2, 3]
     env:
       GRAVITY_BROWSER: chromium
     steps:
@@ -76,4 +77,4 @@ jobs:
           npm ci --prefix engine/apps/host
           npm ci --prefix engine/apps/web
           engine/apps/web/node_modules/.bin/playwright install chromium
-      - run: node engine/apps/web/scripts/black.mjs forest 10
+      - run: node engine/apps/web/scripts/black.mjs forest 12

@@ -1,8 +1,8 @@
 // Loads one flight many times, each in a new browser, and tells how often the
 // browser loses its graphics context, when, and what its graphics process says.
 //   node scripts/black.mjs FLIGHT TIMES
-// Every second load runs without the watchdog that kills a stalled graphics
-// process. If only the others lose their context, a stall is the cause.
+// Three kinds of load take turns: as it is, without the watchdog that kills a
+// stalled graphics process, and without getting the cockpit ready in advance.
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { execSync } from 'node:child_process'
@@ -73,6 +73,13 @@ const server = await createServer({
     name: 'start', enforce: 'pre',
     transform(code, id) {
       const head = /export function approachFor\([^)]*\)\s*\{/
+      if (/view\/scene\.ts/.test(id)) {
+        const get = 'rehearsal??=fitOut(),clamp((now-lastly)/3,4,40)))rehearsed=true'
+        if (!code.includes(get) || !code.includes('rehearsed=false,screens=0')) throw Error('The cockpit is made ready elsewhere now')
+        return code
+          .replace(get, 'rehearsal??=(window.__fit=performance.now(),fitOut()),clamp((now-lastly)/3,4,40))){rehearsed=true;window.__fitted=performance.now()}')
+          .replace('rehearsed=false,screens=0', "rehearsed=location.search.includes('bare'),screens=0")
+      }
       if (/simulation\/worlds\.ts/.test(id)) return code.replace(head, (f) => f + `return ${JSON.stringify(start)} as never;`)
     },
   }],
@@ -80,11 +87,12 @@ const server = await createServer({
 await server.listen()
 const sh = (c) => { try { return execSync(c, { encoding: 'utf8' }).trim() } catch { return '?' } }
 console.log('machine', sh('sysctl -n machdep.cpu.brand_string hw.memsize').replace('\n', ' '))
-let lost = 0, lostFree = 0, ran = 0
+const lost = {}
+let ran = 0
 for (let i = 0; i < +times; i++) {
   const said = new Map()
   const note = (m) => { m = m.replace(/^.*?\] ?/, '').slice(0, 220); if (/gpu|metal|context|watchdog|memory|angle|lost/i.test(m)) said.set(m, (said.get(m) ?? 0) + 1) }
-  const free = i % 2 === 1
+  const kind = ['as it is', 'no watchdog', 'no cockpit'][i % 3], free = kind === 'no watchdog'
   const browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER, args: ['--mute-audio', '--enable-logging=stderr', ...(free ? ['--disable-gpu-watchdog'] : [])],
     logger: { isEnabled: (n) => n === 'browser', log: (_, __, m) => String(m).split('\n').forEach(note) },
@@ -100,7 +108,7 @@ for (let i = 0; i < +times; i++) {
     await page.addInitScript(() => {
       window.addEventListener('webglcontextlost', () => (window.__dark ??= performance.now() / 1000), true)
     })
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/sandbox.html?flight=${flight}`)
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/sandbox.html?flight=${flight}${kind === 'no cockpit' ? '&bare' : ''}`)
     await page.waitForFunction(() => window.__dark || document.querySelector('#space[data-state=ready]'))
     ready = at()
     await page.waitForFunction(() => window.__dark || !(document.querySelector('[data-scenery]')?.dataset.scenery ?? 'whole').replace('whole', ''), null, { timeout: 60000 }).catch(() => (state = 'ok, scenery unfinished'))
@@ -120,17 +128,17 @@ for (let i = 0; i < +times; i++) {
       const l = window.__log, MB = (x) => Math.round(x / 1048576), end = (window.__dark ?? performance.now() / 1000) * 1000
       const top = (a, k) => [...a].sort((x, y) => y[k] - x[k])
       return {
-        asked_mb: MB(l.peak), at_s: Math.round((l.at ?? 0) / 1000), links: l.links.length, open_links: l.left(),
+        asked_mb: MB(l.peak), at_s: Math.round((l.at ?? 0) / 1000), links: l.links.length, open_links: l.left(), cockpit_s: [window.__fit, window.__fitted].map((x) => x && Math.round(x / 1000)),
         long_frames: top(l.frames, 1).slice(0, 5), slow_links: top(l.links, 0).slice(0, 5), slow_calls: top(l.slow, 2).slice(0, 6),
         last_links: l.links.filter((x) => x[1] + x[0] > end - 25000).slice(-5), last_slow: l.slow.filter((x) => x[1] > end - 25000).slice(-6), last_frames: l.frames.filter((x) => x[1] > 400 && x[0] > end - 25000).slice(-6),
       }
     })
     if (facts.dark) state = 'LOST at ' + facts.dark.toFixed(0) + ' s'
     const gpu = sh("ps -axo rss,command | grep 'type=gpu-process' | grep -v grep | sort -rn | head -1 | awk '{print int($1/1024)}'")
-    console.log(`load ${i + 1}: ${state} | watchdog ${free ? 'off' : 'on'} | ready ${ready} s, scenery ${scenery} s | ${JSON.stringify(facts)} | gpu process ${gpu} MB | ${sh('sysctl -n vm.swapusage')}`)
+    console.log(`load ${i + 1}: ${state} | ${kind} | ready ${ready} s, scenery ${scenery} s | ${JSON.stringify(facts)} | gpu process ${gpu} MB | ${sh('sysctl -n vm.swapusage')}`)
     console.log('   run ' + JSON.stringify(run))
     if (facts.dark) {
-      free ? lostFree++ : lost++
+      lost[kind] = (lost[kind] ?? 0) + 1
       console.log(sh(`log show --last 90s --style compact --predicate 'eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "memorystatus" OR eventMessage CONTAINS "IOGPU" OR eventMessage CONTAINS[c] "gpu restart" OR (process CONTAINS "Chrom" AND (eventMessage CONTAINS[c] "gpu" OR eventMessage CONTAINS[c] "metal"))' | tail -25 | cut -c1-260`).replace(/^/gm, '   system '))
       console.log(sh('f=$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1); echo "$f"; grep -E "termination|exception|asi|reason" "$f" | head -6 | cut -c1-300').replace(/^/gm, '   report '))
     }
@@ -141,6 +149,6 @@ for (let i = 0; i < +times; i++) {
   for (const [m, n] of [...said].slice(0, 14)) console.log(`   ${n}x ${m}`)
   await browser.close().catch(() => {})
 }
-console.log(`RESULT lost ${lost} of ${Math.ceil(ran / 2)} with the watchdog, ${lostFree} of ${Math.floor(ran / 2)} without`)
+console.log(`RESULT lost ${JSON.stringify(lost)} in ${ran / 3} loads of each kind`)
 await server.close()
 process.exit(0)
