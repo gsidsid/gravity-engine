@@ -60,6 +60,7 @@ vec3 weathered(vec3 c){
 void grow(){
   gTone*=1.-.3*climateAir.y;
   gRough=mix(gRough,gRough*.62,climateAir.y);
-  lumenSurface(normalize(mat3(world)*gN),gTone,gRough,0.,clamp(gSun,0.,1.),clamp(gAo,0.,1.),gKind,0.);
+  // What hides the sky is land and leaves, and they send some light back.
+  lumenSurface(normalize(mat3(world)*gN),gTone,gRough,0.,clamp(gSun,0.,1.),.25+.75*clamp(gAo,0.,1.),gKind,0.);
 }
 `

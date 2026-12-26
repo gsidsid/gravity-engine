@@ -383,8 +383,42 @@ void main(){
     ground*=1.+s*.3*(t.x-.5);
   }
 #ifdef SHORE
-  float strand=1.-smoothstep(-.1,1.8,p.y-SHORE+1.1*(fine.z-.5)+.7*(mid.z-.5));
+  float rise=p.y-SHORE;
+  float sandy=smoothstep(.3,.62,dry.y+.5*(mid.w-.5)+.35*(fine.z-.5)+.25*fleck.x)*(1.-smoothstep(9.,14.,rise));
+  float strand=(1.-smoothstep(-.1,1.8,rise+1.1*(fine.z-.5)+.7*(mid.z-.5)))*(1.-sandy);
   ground=mix(ground,vec3(.17,.14,.1),.8*strand);
+  float soaked=0.;
+  if(sandy>.001){
+    // Grains sorted by the waves: pale and dry above their reach, coarser and
+    // darker in bands where the last ones let it fall.
+    float reach=rise+.22*(mid.z-.5)+.1*(fine.z-.5)+.3*(broad.w-.5);
+    // How far the last waves ran. The light stage darkens what is wet.
+    soaked=1.-smoothstep(.18,.52,reach);
+    // Hollows as wide as a step down to single grains, for an eye that stands
+    // on it. The scanned grain is of soil with roots in it and won't do.
+    vec4 dent=vec4(0.),speck=vec4(0.);
+    float size=.62,share=1.;
+    vec2 q=p.xz+.3*bend;
+    for(int k=0;k<6;k++){
+      float seen=1.-smoothstep(.2,.6,footing/size);
+      if(seen<=0.)break;
+      vec4 one=swell(q/size+float(k)*9.7);
+      if(k<3)dent+=seen*share*one;else speck+=seen*one;
+      q=oblique*q;size*=.37;share*=.7;
+    }
+    vec3 grains=mix(vec3(.42,.37,.305),vec3(.5,.448,.372),sat(.5+.8*(mid.z-.5)+.5*(broad.w-.5)));
+    grains*=(1.+.12*dent.x)*(1.+.2*speck.x);
+    // Broken shell and grit in patches, dark weed along the last high water.
+    float loose=.5+.4*dent.y+.4*(fine.w-.5)+.16*speck.y;
+    float grit=smoothstep(.62,.8,.5+.5*speck.y+.5*(loose-.5)+.3*(mid.w-.5)-.1*abs(reach-.7));
+    grains=mix(grains,mix(vec3(.3,.275,.25),vec3(.56,.53,.47),sat(.5+speck.x)),.6*grit);
+    float wrack=exp(-pow((reach-.82)*7.,2.))+.6*exp(-pow((reach-1.35-.3*(mid.w-.5))*6.,2.));
+    grains=mix(grains,vec3(.15,.115,.075),.75*sat(wrack)*smoothstep(.55,.68,loose+.35*(mid.z-.5)));
+    ground=mix(ground,grains,sandy);living*=1.-sandy;
+    scree*=1.-sandy;rock*=1.-.9*sandy;
+    // Sand lies smooth where waves pass over it. Wind and feet dent the rest.
+    grad.xz=mix(grad.xz,grad.xz*.08-dent.zw*mix(.16,.02,soaked)-speck.zw*.07,sandy);
+  }
 #endif
   ground=mix(ground,gravel,sat(scree));
   ground=mix(ground,mix(gravel,soil,.4*smoothstep(.45,.7,mid.w)*smoothstep(.2,.9,1.-trodden)),trodden);
@@ -404,6 +438,10 @@ void main(){
     share=max(share,.5*smoothstep(.2,.9,drift)*(.35+.65*sat(parched))*step(.002,bed.a));
     // Turf grows over all but the thick heaps. Bare walls keep none.
     share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden);
+#ifdef SHORE
+    // Waves bury stones in the sand of a beach and leave a few patches of them.
+    share*=1.-sandy*(1.-.6*smoothstep(.6,.85,drift));
+#endif
     if(share>.01){
       Gravel g=gravelAt(p.xz,px,py,min(share,.95),range,sun);
       // Pieces of one rock differ in light and in rust.
@@ -466,6 +504,9 @@ void main(){
   float wet=climateAir.y;
 #ifdef FOREST_FLOOR
   float duff=clamp(.29+.54*living+.3*biome.w,0.,1.)*(1.-rock)*(1.-snow)*(1.-scree)*smoothstep(.415,.88,n.y);
+#ifdef SHORE
+  duff*=1.-sandy;
+#endif
   if(range<77.)forestLight(p.xz,v,n,range,duff,snow,bend*.4,ground,grad,soilLight);
 #endif
 #ifdef FORWARD_CHART
@@ -505,7 +546,7 @@ void main(){
   vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));
   float slick=smoothstep(.22,.72,wet)*smoothstep(.76,.965,n.y)*smoothstep(.14,.53,biome.x);
 #ifdef SHORE
-  slick=max(slick,strand);
+  slick=max(slick*(1.-sandy),max(strand,.75*sandy*soaked));
 #endif
   slick=max(slick,.6*soilLight.z);
   float glint=pow(sat(dot(n,normalize(sun+v))),mix(31.,118.,wet));
