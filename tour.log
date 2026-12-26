@@ -1,0 +1,87 @@
+marsh&globe=1&at=1.552,91.5606,300 ready after 26.1 s
+marsh&globe=1&at=1.552,91.5606,300 has no light map
+swamp-1-ground median 101.4 ms, best 81.6 ms, load 33
+swamp-1-air median 75.3 ms, best 66.1 ms, load 32
+marsh&globe=1&at=46.6424,145.0388,300 ready after 16.2 s
+marsh&globe=1&at=46.6424,145.0388,300 has no light map
+swamp-2-ground median 65.0 ms, best 59.5 ms, load 36
+swamp-2-air median 80.3 ms, best 67.5 ms, load 33
+badlands&globe=1&at=29.5325,-95.2795,300 ready after 15.2 s
+badlands&globe=1&at=29.5325,-95.2795,300 has no light map
+desert-1-ground median 93.0 ms, best 63.3 ms, load 40
+desert-1-air median 74.3 ms, best 59.2 ms, load 40
+badlands&globe=1&at=25.8649,-104.7515,300 ready after 15.5 s
+badlands&globe=1&at=25.8649,-104.7515,300 has no light map
+desert-2-ground median 46.9 ms, best 44.5 ms, load 37
+desert-2-air median 100.4 ms, best 47.5 ms, load 33
+badlands&globe=1&at=-22.1016,45.3184,300 ready after 12.3 s
+badlands&globe=1&at=-22.1016,45.3184,300 has no light map
+desert-3-ground median 75.1 ms, best 64.4 ms, load 31
+desert-3-air median 62.9 ms, best 54.1 ms, load 31
+dune&globe=1&at=35.4212,3.9131,300 ready after 16.2 s
+dune&globe=1&at=35.4212,3.9131,300 has no light map
+dunes-1-ground median 62.4 ms, best 51.6 ms, load 30
+dunes-1-air median 51.9 ms, best 47.4 ms, load 36
+dune&globe=1&at=-23.8128,-96.9254,300 ready after 13.1 s
+dune&globe=1&at=-23.8128,-96.9254,300 has no light map
+dunes-2-ground median 60.4 ms, best 55.8 ms, load 30
+dunes-2-air median 50.7 ms, best 45.4 ms, load 27
+meadow&globe=1&at=2.7943,116.3587,300 ready after 16.7 s
+meadow&globe=1&at=2.7943,116.3587,300 has no light map
+jungle-1-ground median 106.4 ms, best 101.0 ms, load 28
+jungle-1-air median 100.1 ms, best 92.8 ms, load 28
+meadow&globe=1&at=5.8112,93.3696,300 ready after 15.4 s
+meadow&globe=1&at=5.8112,93.3696,300 has no light map
+jungle-2-ground median 106.5 ms, best 93.0 ms, load 25
+jungle-2-air median 105.2 ms, best 99.9 ms, load 27
+ice&globe=1&at=58.1664,91.3975,300 ready after 13.2 s
+ice&globe=1&at=58.1664,91.3975,300 has no light map
+tundra-1-ground median 85.7 ms, best 65.1 ms, load 41
+tundra-1-air median 100.6 ms, best 75.2 ms, load 41
+ice&globe=1&at=57.6273,-163.5559,300 ready after 17.3 s
+ice&globe=1&at=57.6273,-163.5559,300 has no light map
+tundra-2-ground median 55.6 ms, best 50.9 ms, load 32
+tundra-2-air median 66.2 ms, best 60.3 ms, load 28
+ice&globe=1&at=61.9962,-8.913,300 ready after 14.9 s
+ice&globe=1&at=61.9962,-8.913,300 has no light map
+arctic-1-ground median 120.5 ms, best 75.9 ms, load 21
+arctic-1-air median 111.3 ms, best 79.0 ms, load 22
+ice&globe=1&at=63.2421,140.9938,300 ready after 16.7 s
+ice&globe=1&at=63.2421,140.9938,300 has no light map
+arctic-2-ground median 84.7 ms, best 79.9 ms, load 24
+arctic-2-air median 71.5 ms, best 64.0 ms, load 22
+meadow&globe=1&at=42.2281,-139.4487,300 ready after 16.1 s
+meadow&globe=1&at=42.2281,-139.4487,300 has no light map
+grassland-1-ground median 62.9 ms, best 49.4 ms, load 25
+grassland-1-air median 73.9 ms, best 62.9 ms, load 23
+meadow&globe=1&at=-2.8421,142.2749,300 ready after 16.4 s
+meadow&globe=1&at=-2.8421,142.2749,300 has no light map
+grassland-2-ground median 62.1 ms, best 54.7 ms, load 21
+grassland-2-air median 111.8 ms, best 80.4 ms, load 20
+alpine&globe=1&at=51.1463,-100.4425,300 ready after 28.8 s
+alpine&globe=1&at=51.1463,-100.4425,300 has no light map
+forest-1-ground median 112.9 ms, best 90.7 ms, load 27
+forest-1-air median 82.1 ms, best 77.0 ms, load 26
+alpine&globe=1&at=42.2926,83.0435,300 ready after 20.2 s
+alpine&globe=1&at=42.2926,83.0435,300 has no light map
+forest-2-ground median 263.9 ms, best 159.5 ms, load 30
+forest-2-air median 86.0 ms, best 76.5 ms, load 31
+alpine&globe=1&at=43.2028,-42.0652,300 ready after 26.7 s
+alpine&globe=1&at=43.2028,-42.0652,300 has no light map
+mountains-1-ground median 110.8 ms, best 84.1 ms, load 24
+mountains-1-air median 83.3 ms, best 65.8 ms, load 23
+alpine&globe=1&at=-2.0774,102.1507,300 ready after 21.2 s
+alpine&globe=1&at=-2.0774,102.1507,300 has no light map
+mountains-2-ground median 111.2 ms, best 86.0 ms, load 33
+mountains-2-air median 93.1 ms, best 68.5 ms, load 34
+meadow&globe=1&at=7.776,138.2073,300 ready after 19.2 s
+meadow&globe=1&at=7.776,138.2073,300 has no light map
+meadow&globe=1&at=7.776,138.2073,300 FAILED RuntimeError: unreachable
+meadow&globe=1&at=46.4082,-123.459,300 ready after 17.3 s
+meadow&globe=1&at=46.4082,-123.459,300 has no light map
+coast-2-ground median 125.8 ms, best 79.4 ms, load 29
+coast-2-air median 71.0 ms, best 66.8 ms, load 26
+meadow&globe=1&at=-25.3755,35.9888,300 ready after 16.8 s
+meadow&globe=1&at=-25.3755,35.9888,300 has no light map
+coast-3-ground median 73.3 ms, best 66.0 ms, load 27
+coast-3-air median 64.3 ms, best 59.7 ms, load 18
