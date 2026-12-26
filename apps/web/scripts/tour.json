@@ -27,5 +27,11 @@
   { "name": "forest-ground", "flight": "forest", "on": "land", "eye": [-1722, 1.8, 150], "at": [-1690, 3, 60], "above": true, "wait": 5 },
   { "name": "ocean-hover", "flight": "ocean", "on": "ship", "steps": [["key", "p"], ["hover", 10]], "eye": [56, 2, 46], "at": [0, -6, 0] },
   { "name": "dust-landing", "flight": "dustport", "on": "ship", "steps": [["key", "p"], ["hover", 13]], "eye": [60, 0, 50], "at": [0, -7, 0] },
-  { "name": "dust-launch", "flight": "dustport", "on": "ship", "steps": [["climb"], ["wait", 2200]], "eye": [70, -6, 60], "at": [0, -4, 0] }
+  { "name": "dust-launch", "flight": "dustport", "on": "ship", "steps": [["climb"], ["wait", 2200]], "eye": [70, -6, 60], "at": [0, -4, 0] },
+  { "name": "damage-built", "flight": "forest", "on": "ship", "steps": [["wounds", null]], "eye": [13, 5, 21], "at": [1, 0, 0], "fov": 0.75, "wait": 3 },
+  { "name": "damage-half", "flight": "forest", "on": "ship", "steps": [["wounds", {"rest": [0.5, 0.3]}]], "eye": [13, 5, 21], "at": [1, 0, 0], "fov": 0.75, "wait": 3 },
+  { "name": "damage-parts", "flight": "forest", "on": "ship", "steps": [["wounds", {"parts": {"0": [0.1, 0.6], "1": [0.2, 0.25], "4": [0.45, 0], "5": [0.62, 0.3, [0.5, -0.3, 0.8]], "7": [0.1, 0.55, [1, 0, 0]], "8": [0.1, 0.8, [1, 0, 0]], "10": [0.72, 0.1, [0.4, 0, 0.9]], "12": [0.5, 0.2, [1, 0, 0]], "14": [0.85, 0]}, "marks": [[2.4, 0.5, 3.0, 0.9]]}]], "eye": [13, 5, 21], "at": [1, 0, 0], "fov": 0.75, "wait": 3 },
+  { "name": "damage-parts-close", "flight": "forest", "on": "ship", "eye": [7.5, 2.4, 8.5], "at": [3.5, 0.4, 2], "fov": 0.75, "wait": 3 },
+  { "name": "damage-crash", "flight": "forest", "on": "ship", "steps": [["wounds", null], ["key", "p"], ["fall"]], "eye": [17, 4, 24], "at": [0, -1, 0], "fov": 0.8, "wait": 1 },
+  { "name": "damage-crash-later", "flight": "forest", "on": "ship", "eye": [22, 5, -20], "at": [0, -1, 0], "fov": 0.8, "wait": 12 }
 ]

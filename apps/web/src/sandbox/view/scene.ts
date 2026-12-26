@@ -12,16 +12,18 @@ import {Color3,Color4} from '@babylonjs/core/Maths/math.color'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import {Vector3,Quaternion,Matrix} from '@babylonjs/core/Maths/math.vector'
 import '@babylonjs/core/Culling/ray'
+import type {Wounds} from '../vessel'
 import {kestrelAssembly,type Assembly} from '../avionics/assembly'
 import {createStation} from '../station'
 import {captureHorizon} from '../vessel/environment'
 import {createEffects} from '../particles'
+import {createWreckage} from '../particles/wreckage'
 import {airColumn} from '../particles/airflow'
 import {lay,paved} from '../particles/ground'
 import {landingRange,soundingAt,type Sounding} from '../simulation/relief'
 import {lensLight} from './lensLight'
 import {Pipeline} from '../light/pipeline'
-import {adaptation} from '../light/haze'
+import {adaptation,thicknessFor,thicknessOf} from '../light/haze'
 import {windscreen} from '../canopy'
 import {guide} from '../simulation/guidance'
 import {skinNames} from '../simulation/airframe'
@@ -134,6 +136,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const thrusters=ship.thrusters(scene,vessel.root),heat=ship.heat(scene,vessel.root)
  // Dust, spray, smoke and sparks, and the air that moves all loose things.
  const effects=lumen?createEffects(scene,vessel.root):undefined
+ const wreckage=effects&&createWreckage(effects,vessel.root)
  let sounding:Sounding|undefined
  const gear=ship.undercarriage(scene,vessel.root,ship.wheels)
  const shadows=createShadows(scene,sun,vessel.root,port.root)
@@ -387,6 +390,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
         sea:map?.sea!==undefined&&!(soundingAt(map,e,s)>map.sea+.05)}),
     })
   }
+  const wounds=!flight?undefined:(import.meta.env.DEV?(window as {__wounds?:Wounds}).__wounds:undefined)??sample
+  if(air?.environment)wreckage?.update(dt,wounds?.hardware?.marks,air.environment.speed_m_s)
   thrusters.update(elapsed,flight&&running?sample.pose.jets.map(v=>Math.abs(v)<.0001?0:v) as Triple:zero)
   heat.update(t,flight?(import.meta.env.DEV?(window as {__air?:{shock?:number}}).__air?.shock:undefined)??intensity:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,flight&&!!air?.failed,from(horizon.project(unit(air?.environment?.relative_air_m_s??surfaceVelocity(craft.state)))),flight?lens.seat:0,!lumen)
   if(lab){
@@ -423,7 +428,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     sun.diffuse.set(.38,.51,.76);sun.intensity=.042
     rim.intensity=.105;fill.intensity=.131
   }
-  vessel.update(elapsed,flight?power:0,flight?sample.air?.airframe?.flaps_rad:undefined)
+  vessel.update(elapsed,flight?power:0,flight?sample.air?.airframe?.flaps_rad:undefined,wounds,dt)
   port.update(t)
   scene.fogMode=low?Scene.FOGMODE_EXP2:Scene.FOGMODE_NONE
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)
@@ -512,6 +517,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     }
     const open=planetScene?.ground,seen=planetScene?.weather
     frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,Math.max(frame.weather.snowfall?.1:.35,Math.min(seen.visibility_m*.001,frame.weather.snowfall?.9/frame.weather.snowfall:99,frame.weather.rain?10.7*frame.weather.rain**-.63:99)),(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
+    thicknessOf(scene).value=thicknessFor(frame.haze,scene.fogColor)
     // Lamps shine through the same air. Drops and flakes throw light ahead,
     // fine dust and thin haze more to the sides.
     const falls=Math.min(1,Math.max(seen?.precipitation??0,frame.weather.rain/22,frame.weather.snowfall/7))
