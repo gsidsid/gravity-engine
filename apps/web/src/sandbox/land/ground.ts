@@ -3,6 +3,7 @@ import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
+import { gravelShader } from './gravel'
 import { siteNoise, yardOutline } from '../port/weathering'
 
 /** Material of the ground tiles. Where rock, scree, snow and soil lie comes
@@ -43,6 +44,7 @@ export const fragmentSource =
   traceDuff +
   streets +
   palette +
+  gravelShader +
   `
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
@@ -346,6 +348,26 @@ void main(){
   ground=mix(ground,gravel,sat(scree));
   ground=mix(ground,mix(gravel,soil,.4*smoothstep(.45,.7,mid.w)*smoothstep(.2,.9,1.-trodden)),trodden);
   ground=mix(ground,stone,rock);
+  // Stones too small for triangles, thicker around the large ones.
+  float joint=0.,pebbles=0.;
+  if(range<290.&&pebbledFrame.w>0.){
+    vec4 bed=pebbledAt(p.xz);
+    vec2 chips=strewnAt(p.xz);
+    joint=chips.y;
+    // Wind and water sort it into drifts, with sand or soil between.
+    float drift=smoothstep(.28,.74,.45*mid.w+.3*broad.w+.25*fine.w);
+    float share=bed.a*(.1+.5*bed.a)*(.35+1.3*drift)+(.4+.5*bed.a)*chips.x*step(.004,bed.a);
+    // Turf grows over all but the thick heaps. Bare walls keep none.
+    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden);
+    if(share>.01){
+      Gravel g=gravelAt(p.xz,px,py,min(share,.95),range,sun);
+      vec3 chip=belong(bed.rgb)*(.5+1.*g.tone);
+      pebbles=g.cover;
+      ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.5*g.shade);
+      grad*=1.-.7*pebbles;
+      grad.xz+=g.lean*1.2;
+    }
+  }
 
   // Snow keeps to what is nearly level or hollow. Wind sweeps the crests.
   float hold=smoothstep(.36,.16,grade+.1*jitter+.14*crest);
@@ -383,6 +405,7 @@ void main(){
 #endif
   n=normalize(n+(grad-dot(n,grad)*n)*strength);
   float hollow=1.-.32*sat(-crest*1.6)*(1.-.5*snow);
+  hollow*=1.-.5*joint;
   float cavity=mix(1.,.66+.68*mix(mid.z,.5*(crag.z+chip.z),wall),mix(.55,.95,rock)*(1.-.7*snow));
 
   vec2 g=(p.xz-extent.xy)/extent.z+.5;
