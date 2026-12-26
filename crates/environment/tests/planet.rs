@@ -560,9 +560,10 @@ fn scarps_stand_as_broken_beds_on_level_land() {
     .build()
     .unwrap();
     let m = p.lattice(Vec3::x(), 8., 9000).unwrap();
-    let (n, cell) = (400_usize, 40_i32);
-    let h = window(&m, [-200, -200], n as i32, cell);
-    let steps = |k: usize| (h[k + 1] - h[k]) / f64::from(cell);
+    // Samples 40 m apart, five contact cells, over 16 km.
+    let n = 400_usize;
+    let h = window(&m, [-1000, -1000], n as i32, 5);
+    let steps = |k: usize| (h[k + 1] - h[k]) / 40.;
     let (mut faces, mut broken) = (0, 0);
     for row in 0..n {
         let line = &h[row * n..(row + 1) * n];
