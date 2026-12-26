@@ -1,11 +1,27 @@
 [
  {
-  "name": "long-clear",
-  "save": "dune10",
+  "name": "sand-calm",
+  "save": "gsand10",
+  "flight": "dune",
+  "eye": [
+   -50,
+   16,
+   -40
+  ],
+  "at": [
+   120,
+   6,
+   90
+  ],
+  "query": "&globe=1&at=-23.188,52.9814"
+ },
+ {
+  "name": "sand-breeze",
+  "save": "gsand10",
   "flight": "dune",
   "eye": [
    50,
-   24,
+   16,
    -60
   ],
   "at": [
@@ -15,17 +31,169 @@
   ],
   "air": {
    "wind_m_s": [
-    2.7600000000000002,
+    9.200000000000001,
     0,
-    1.17
+    3.9000000000000004
    ],
    "steady_m_s": [
-    2.7600000000000002,
+    9.200000000000001,
     0,
-    1.17
+    3.9000000000000004
    ],
    "precipitation": 0,
    "temperature_k": 308,
+   "cloud": 0.15,
+   "visibility_m": 30000,
+   "dust_kg_m3": 6e-07,
+   "rain_mm_h": 0,
+   "snow_mm_h": 0,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   }
+  },
+  "query": "&globe=1&at=-23.188,52.9814"
+ },
+ {
+  "name": "sand-storm",
+  "save": "gsand10",
+  "flight": "dune",
+  "eye": [
+   50,
+   16,
+   -60
+  ],
+  "at": [
+   -200,
+   10,
+   280
+  ],
+  "air": {
+   "wind_m_s": [
+    22.080000000000002,
+    0,
+    9.36
+   ],
+   "steady_m_s": [
+    22.080000000000002,
+    0,
+    9.36
+   ],
+   "precipitation": 0,
+   "temperature_k": 308,
+   "cloud": 0.35,
+   "visibility_m": 3000,
+   "dust_kg_m3": 1.5e-05,
+   "rain_mm_h": 0,
+   "snow_mm_h": 0,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   }
+  },
+  "query": "&globe=1&at=-23.188,52.9814"
+ },
+ {
+  "name": "pan-calm",
+  "save": "gpan10",
+  "flight": "dune",
+  "eye": [
+   -50,
+   16,
+   -40
+  ],
+  "at": [
+   120,
+   6,
+   90
+  ],
+  "query": "&globe=1&at=25.8649,-104.7515"
+ },
+ {
+  "name": "pan-wind",
+  "save": "gpan10",
+  "flight": "dune",
+  "eye": [
+   50,
+   16,
+   -60
+  ],
+  "at": [
+   -200,
+   10,
+   280
+  ],
+  "air": {
+   "wind_m_s": [
+    12.88,
+    0,
+    5.46
+   ],
+   "steady_m_s": [
+    12.88,
+    0,
+    5.46
+   ],
+   "precipitation": 0,
+   "temperature_k": 308,
+   "cloud": 0.15,
+   "visibility_m": 30000,
+   "dust_kg_m3": 2.6e-06,
+   "rain_mm_h": 0,
+   "snow_mm_h": 0,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   }
+  },
+  "query": "&globe=1&at=25.8649,-104.7515"
+ },
+ {
+  "name": "stone",
+  "save": "gstone10",
+  "flight": "dune",
+  "eye": [
+   50,
+   16,
+   -60
+  ],
+  "at": [
+   -200,
+   10,
+   280
+  ],
+  "query": "&globe=1&at=26.2901,-124.8136"
+ },
+ {
+  "name": "meadow",
+  "save": "gmeadow10",
+  "flight": "dune",
+  "eye": [
+   50,
+   16,
+   -60
+  ],
+  "at": [
+   -200,
+   10,
+   280
+  ],
+  "air": {
+   "wind_m_s": [
+    4.6000000000000005,
+    0,
+    1.9500000000000002
+   ],
+   "steady_m_s": [
+    4.6000000000000005,
+    0,
+    1.9500000000000002
+   ],
+   "precipitation": 0,
+   "temperature_k": 288,
    "cloud": 0.15,
    "visibility_m": 30000,
    "dust_kg_m3": 0,
@@ -36,287 +204,7 @@
     "water_mm": 0,
     "snow_m": 0
    }
-  }
- },
- {
-  "name": "long-calm",
-  "save": "dune10",
-  "flight": "dune",
-  "eye": [
-   50,
-   24,
-   -60
-  ],
-  "at": [
-   -200,
-   10,
-   280
-  ],
-  "air": {
-   "wind_m_s": [
-    3.68,
-    0,
-    1.56
-   ],
-   "steady_m_s": [
-    3.68,
-    0,
-    1.56
-   ],
-   "precipitation": 0,
-   "temperature_k": 308,
-   "cloud": 0.15,
-   "visibility_m": 30000,
-   "dust_kg_m3": 6.6e-08,
-   "rain_mm_h": 0,
-   "snow_mm_h": 0,
-   "ground": {
-    "wet": 0,
-    "water_mm": 0,
-    "snow_m": 0
-   }
-  }
- },
- {
-  "name": "long-breeze",
-  "save": "dune10",
-  "flight": "dune",
-  "eye": [
-   50,
-   24,
-   -60
-  ],
-  "at": [
-   -200,
-   10,
-   280
-  ],
-  "air": {
-   "wind_m_s": [
-    9.200000000000001,
-    0,
-    3.9000000000000004
-   ],
-   "steady_m_s": [
-    9.200000000000001,
-    0,
-    3.9000000000000004
-   ],
-   "precipitation": 0,
-   "temperature_k": 308,
-   "cloud": 0.15,
-   "visibility_m": 30000,
-   "dust_kg_m3": 7e-07,
-   "rain_mm_h": 0,
-   "snow_mm_h": 0,
-   "ground": {
-    "wet": 0,
-    "water_mm": 0,
-    "snow_m": 0
-   }
   },
-  "cost": [
-   0,
-   6.6e-08,
-   7e-07,
-   1.5e-05
-  ]
- },
- {
-  "name": "long-strong",
-  "save": "dune10",
-  "flight": "dune",
-  "eye": [
-   50,
-   24,
-   -60
-  ],
-  "at": [
-   -200,
-   10,
-   280
-  ],
-  "air": {
-   "wind_m_s": [
-    14.72,
-    0,
-    6.24
-   ],
-   "steady_m_s": [
-    14.72,
-    0,
-    6.24
-   ],
-   "precipitation": 0,
-   "temperature_k": 308,
-   "cloud": 0.15,
-   "visibility_m": 30000,
-   "dust_kg_m3": 2.9e-06,
-   "rain_mm_h": 0,
-   "snow_mm_h": 0,
-   "ground": {
-    "wet": 0,
-    "water_mm": 0,
-    "snow_m": 0
-   }
-  }
- },
- {
-  "name": "long-storm",
-  "save": "dune10",
-  "flight": "dune",
-  "eye": [
-   50,
-   24,
-   -60
-  ],
-  "at": [
-   -200,
-   10,
-   280
-  ],
-  "air": {
-   "wind_m_s": [
-    22.080000000000002,
-    0,
-    9.36
-   ],
-   "steady_m_s": [
-    22.080000000000002,
-    0,
-    9.36
-   ],
-   "precipitation": 0,
-   "temperature_k": 308,
-   "cloud": 0.35,
-   "visibility_m": 3000,
-   "dust_kg_m3": 1.5e-05,
-   "rain_mm_h": 0,
-   "snow_mm_h": 0,
-   "ground": {
-    "wet": 0,
-    "water_mm": 0,
-    "snow_m": 0
-   }
-  }
- },
- {
-  "name": "whirl0",
-  "save": "dune10",
-  "flight": "dune",
-  "eye": [
-   -60,
-   16,
-   40
-  ],
-  "at": [
-   60,
-   0,
-   -40
-  ],
-  "air": {
-   "wind_m_s": [
-    3.68,
-    0,
-    1.56
-   ],
-   "steady_m_s": [
-    3.68,
-    0,
-    1.56
-   ],
-   "precipitation": 0,
-   "temperature_k": 308,
-   "cloud": 0.15,
-   "visibility_m": 30000,
-   "dust_kg_m3": 6.6e-08,
-   "rain_mm_h": 0,
-   "snow_mm_h": 0,
-   "ground": {
-    "wet": 0,
-    "water_mm": 0,
-    "snow_m": 0
-   }
-  },
-  "toWhirl": 0
- },
- {
-  "name": "whirl1",
-  "save": "dune10",
-  "flight": "dune",
-  "eye": [
-   -60,
-   16,
-   40
-  ],
-  "at": [
-   60,
-   0,
-   -40
-  ],
-  "air": {
-   "wind_m_s": [
-    3.68,
-    0,
-    1.56
-   ],
-   "steady_m_s": [
-    3.68,
-    0,
-    1.56
-   ],
-   "precipitation": 0,
-   "temperature_k": 308,
-   "cloud": 0.15,
-   "visibility_m": 30000,
-   "dust_kg_m3": 6.6e-08,
-   "rain_mm_h": 0,
-   "snow_mm_h": 0,
-   "ground": {
-    "wet": 0,
-    "water_mm": 0,
-    "snow_m": 0
-   }
-  },
-  "toWhirl": 1
- },
- {
-  "name": "storm",
-  "save": "dune10",
-  "flight": "dune",
-  "eye": [
-   -60,
-   16,
-   40
-  ],
-  "at": [
-   60,
-   0,
-   -40
-  ],
-  "air": {
-   "wind_m_s": [
-    22.080000000000002,
-    0,
-    9.36
-   ],
-   "steady_m_s": [
-    22.080000000000002,
-    0,
-    9.36
-   ],
-   "precipitation": 0,
-   "temperature_k": 308,
-   "cloud": 0.35,
-   "visibility_m": 3000,
-   "dust_kg_m3": 1.5e-05,
-   "rain_mm_h": 0,
-   "snow_mm_h": 0,
-   "ground": {
-    "wet": 0,
-    "water_mm": 0,
-    "snow_m": 0
-   }
-  }
+  "query": "&globe=1&at=42.2281,-139.4487"
  }
 ]

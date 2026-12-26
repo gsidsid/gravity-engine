@@ -24,7 +24,7 @@ for(const save of new Set(list.map(j=>j.save??'start'))){
   window.__slow=ms=>{window.__step=ms;fake=ms?(fake??real()):undefined}
   const tick=()=>{window.__frames++;if(fake!==undefined)fake+=window.__step;raf(tick)};raf(tick)
  },saves[save]?JSON.stringify(saves[save].save):null)
- await p.goto(`http://127.0.0.1:${port}/sandbox.html?flight=${flight}&${query}`,{waitUntil:'commit'})
+ await p.goto(`http://127.0.0.1:${port}/sandbox.html?flight=${flight}&${query}${list.find(j=>(j.save??'start')===save)?.query??''}`,{waitUntil:'commit'})
  await p.waitForSelector('#space[data-state=ready]')
  await p.waitForFunction(()=>document.querySelector('#space').dataset.scenery==='whole',null,{polling:500}).catch(()=>say('not whole'))
  say(save,'loaded')
