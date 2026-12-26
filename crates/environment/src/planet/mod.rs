@@ -925,10 +925,25 @@ impl Planet {
                 ash: 1.,
                 ..Crust::default()
             };
-            crust = crust.under(fallen, ash * level);
+            crust = crust.under(fallen, ash * (1. - 0.6 * fire.runny) * level);
+            // And others were flooded by lava from long cracks.
+            let flood = fade((fire.share - 0.35 * at - 0.3) / 0.3) * fade((-at - 0.1) / 0.1);
+            if flood > 0. {
+                let kind = globe::wave(d.seed, 29, field.into(), 2900.).v
+                    + 0.3 * globe::wave(d.seed, 30, field.into(), 610.).v;
+                let runs = Crust {
+                    lava: 1.,
+                    age: (fire.age + 0.5 * globe::wave(d.seed, 31, field.into(), 6100.).v)
+                        .clamp(0., 1.),
+                    rough: 0.1 + 0.8 * fade((kind + 0.12) / 0.16),
+                    ..Crust::default()
+                };
+                crust = crust.under(runs, flood * level * (1. - crust.lava));
+            }
             pan *= 1. - ash;
             // Steam finds its way out in single places.
-            crust.heat *= fade((broken + 0.2 * stand - 0.12) / 0.25);
+            let patch = globe::wave(d.seed, 32, field.into(), 640.).v;
+            crust.heat *= fade((broken + 0.7 * patch - 0.32) / 0.25);
         }
         // New rock has no soil. Rain and roots make some, sooner where it is
         // warm and wet, and in the cracks and hollows first.
