@@ -1,4 +1,4 @@
-import { before, finish, position, splice, surface, type Source } from './splice'
+import { before, finish, position, splice, spliced, surface } from './splice'
 import { crownReach, portrait } from './trees'
 
 /** Foliage between a point in a crown and the sun or sky. Lengths are in
@@ -79,7 +79,7 @@ void pose(){
 `
 
 /** Distant crowns, boughs and tussocks. */
-export function cards({ vertexSource, fragmentSource }: Source): Source {
+export const cards = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource:
       splice(vertexSource, [
@@ -140,10 +140,10 @@ export function cards({ vertexSource, fragmentSource }: Source): Source {
       [finish, 'grow();gl_FragColor=vec4(0.);'],
     ]),
   }
-}
+})
 
 /** Grass blades, flowers and reeds. */
-export function blades({ vertexSource, fragmentSource }: Source): Source {
+export const blades = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
       before('void main(){', 'varying vec3 bladeN;varying vec2 bladeL;\n'),
@@ -165,10 +165,10 @@ export function blades({ vertexSource, fragmentSource }: Source): Source {
       ],
     ]),
   }
-}
+})
 
 /** The woodland floor: litter, roots, fallen timber, heath. */
-export function undergrowth({ vertexSource, fragmentSource }: Source): Source {
+export const undergrowth = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource,
     fragmentSource: splice(fragmentSource, [
@@ -183,10 +183,10 @@ export function undergrowth({ vertexSource, fragmentSource }: Source): Source {
       [finish, 'grow();gl_FragColor=vec4(0.);'],
     ]),
   }
-}
+})
 
 /** Trees near the camera, with real limbs and sprays. */
-export function boughs({ vertexSource, fragmentSource }: Source): Source {
+export const boughs = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
       before('void main(){', crown + 'varying vec2 bough;varying vec3 bulge;varying float shown;\n'),
@@ -216,4 +216,4 @@ export function boughs({ vertexSource, fragmentSource }: Source): Source {
       [finish, 'grow();gl_FragColor=vec4(0.);'],
     ]),
   }
-}
+})
