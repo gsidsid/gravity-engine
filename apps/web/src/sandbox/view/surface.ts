@@ -94,6 +94,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(reply.kind==='failure'){onFailure(reply.message);return}
    if(reply.kind==='tile'){land?.receive(reply.tile,reply.data);return}
    if(reply.kind==='rocks'){land?.receiveRocks(reply.rocks);return}
+   if(reply.kind==='gravel'){land?.receiveGravel(reply.x,reply.z,reply.pixels);return}
    if(reply.kind==='rubble'){land?.receiveRubble(reply.tile,reply.data);return}
    if(reply.kind==='seat'){
      seat.heights.set(reply.heights,reply.from*seating.rows);seated+=reply.heights.length
@@ -118,7 +119,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       const data={theme:world.theme,seed:world.seed,port:world.port,
        axis:d.east,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,roads:d.site?.roads}
       const dug=world.port&&d.site?.districts.some(b=>b.openGround)?foundations(portTheme(world.theme)):undefined
-      land=createLand(scene,data,tile=>send({world,kind:'tile',tile}),tile=>send({world,kind:'rubble',tile}),dug)
+      land=createLand(scene,data,tile=>send({world,kind:'tile',tile}),tile=>send({world,kind:'rubble',tile}),dug,
+        (x,z)=>send({world,kind:'gravel',x,z}))
       send({world,kind:'rocks'})
       if(dug)excavate=excavation(land.root,portTheme(world.theme))
    }
