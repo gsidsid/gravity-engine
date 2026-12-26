@@ -49,6 +49,7 @@ import {trajectory,type Cue} from './trajectory'
 import {orbitalPlot} from './orbit'
 import type {SurfaceMark} from '../avionics/waypoint'
 import {reference} from '../simulation/neighborhood'
+import {downed} from '../simulation/burn'
 import type {Plot} from '../maneuver/chart'
 import {localPlot} from './radar'
 import {equipment} from './hardware'
@@ -270,7 +271,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(loaded!==pod){vessel.fit(pod);loaded=pod}
   const t=craft.state.time_s,skin=air?.thermal.skin_k??295
   // The flight ends at touchdown, but wind, snow, sea and traffic go on.
-  if(t!==touched){touched=t;rested=0}else if(air?.landed||air?.crashed)rested+=dt
+  if(t!==touched){touched=t;rested=0}else if(air?.landed||downed(sample))rested+=dt
   if(running||hangar&&!still.matches)elapsed+=dt
   const site=sample.setup.mission==='landing'
   const surface=surfaces.set(sample),world=surface?.world
@@ -420,7 +421,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const [gx,,gz]=site?horizon.project(sub([RADIUS*Math.cos(spin*t),RADIUS*Math.sin(spin*t),0],craft.state.position_m)):[-toEast,0,-toSouth]
   // The wind of a picture test moves the air as well, not only the flakes.
   const breeze=import.meta.env.DEV?(window as {__weather?:{wind?:Triple}}).__weather?.wind:undefined
-  const down=!!air?.crashed,lostShip=!down&&!air?.landed&&!!(air?.failed||sample.hardware?.failed)
+  const down=downed(sample),lostShip=!down&&!air?.landed&&!!(air?.failed||sample.hardware?.failed)
   const around={
     origin_m:[-gx,altitude+foot,-gz] as Triple,wind_m_s:breeze??env?.wind_m_s??zero,density_kg_m3:column.density_kg_m3,
     velocity_m_s:horizon.project(surfaceVelocity(craft.state)),gravity_m_s2:9.81,
@@ -433,7 +434,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(effects){
     const deep=lumen!.frame.weather.snowDepth,wet=lumen!.frame.weather.wet
     effects.feed({
-      time_s:t,dt_s:dt,ended:!!(air?.landed||air?.crashed),origin_m:around.origin_m,
+      time_s:t,dt_s:dt,ended:!!air?.landed||down,origin_m:around.origin_m,
       wind_m_s:around.wind_m_s,...column,temperature_k:env?.temperature_k??288,
       velocity_m_s:around.velocity_m_s,
       throttle:flight?power:0,thrust_n:power*200000,weight_n:240000,

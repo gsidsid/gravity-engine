@@ -199,16 +199,19 @@ test('every approach saves in flight and on the ground and restores to the same 
           ])
           const save = { ...saveFrame(flown), craft: { position_m, velocity_m_s, time_s, fuel_kg } }
           flown = await send({ kind: 'restore', save })
-          for (let k = 0; k < 40 && !flown.air.landed && !flown.air.crashed; k++)
-            flown = await fly(0.25)
-          assert.ok(flown.air.landed || flown.air.crashed, mission)
+          // Some places have a large rock, which breaks the ship above the ground.
+          const over = () => flown.air.landed || flown.air.crashed || flown.hardware.failed
+          for (let k = 0; k < 40 && !over(); k++) flown = await fly(0.25)
+          assert.ok(over(), mission)
         }
-        const save = JSON.parse(JSON.stringify(saveFrame(flown)))
+        // As a file holds it, which has no negative zero.
+        const kept = (tick) => JSON.parse(JSON.stringify(saveFrame(tick)))
+        const save = kept(flown)
         assert.ok(validSave(save), mission)
-        const next = saveFrame(await fly(0.5))
-        const restored = saveFrame(await send({ kind: 'restore', save }))
-        assert.deepEqual(JSON.parse(JSON.stringify(restored)), save, `${mission} ${until}`)
-        assert.deepEqual(saveFrame(await fly(0.5)), next, `${mission} ${until}`)
+        const next = kept(await fly(0.5))
+        const restored = kept(await send({ kind: 'restore', save }))
+        assert.deepEqual(restored, save, `${mission} ${until}`)
+        assert.deepEqual(kept(await fly(0.5)), next, `${mission} ${until}`)
         flown = await send({ kind: 'restore', save })
       }
     }
