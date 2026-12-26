@@ -299,7 +299,9 @@ fn weather_is_the_same_for_a_new_planet_and_for_many_askers() {
         let ground = p.surface(up).unwrap();
         let at = up * (MOON.nature.radius_m + ground.height_m + 30.);
         let t = 5_000_000_000 + i64::from(i) * 250_000;
-        let wet = i.is_multiple_of(8).then(|| p.ground_weather(up, t, 300.).unwrap());
+        let wet = i
+            .is_multiple_of(8)
+            .then(|| p.ground_weather(up, t, 300.).unwrap());
         // Debug text has every digit of a number.
         format!("{ground:?} {:?} {wet:?}", p.observe(at, t).unwrap())
     };
