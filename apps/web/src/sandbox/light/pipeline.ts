@@ -1,3 +1,4 @@
+import { RADIUS } from '../simulation/body'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.multiRender'
 import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
@@ -649,7 +650,7 @@ export class Pipeline {
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('plan', ...plan)
     effect.setFloat4('fall', wet, rain, snowDepth, time % 3600)
-    effect.setFloat2('tide', ...tide)
+    effect.setFloat3('tide', ...tide, 0.5 / RADIUS)
     effect._bindTexture('roof', this.roof!.texture!)
   }
   private rain() {

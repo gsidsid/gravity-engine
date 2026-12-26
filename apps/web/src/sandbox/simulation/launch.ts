@@ -1,19 +1,22 @@
 import {MISSIONS,preset,type Mission,type Setup} from './schema.ts'
 import {selectedStand,type LandingSetup} from '../berths/operations.ts'
-import {globeSeed,worldFor,validWorld,type Place} from './worlds.ts'
+import {siteFor,worldFor,validWorld,type Place} from './worlds.ts'
 
 export function launchParameters(query:string,vehicle?:Setup['vehicle']){
  const url=new URLSearchParams(query)
  const id=url.get('flight')
  const setup:LandingSetup=preset(id&&Object.hasOwn(MISSIONS,id)?id as Mission:'station')
  if(vehicle)setup.vehicle=vehicle
- const value=url.get('seed')
- if(value&&/^\d{1,10}$/.test(value)&&validWorld({...setup,seed:Number(value)}))setup.seed=Number(value)
- // `globe=1` lands on the one planet with every climate.
- if(url.get('globe')==='1'&&validWorld({...setup,globe:true})){
-  setup.globe=true
-  if(!url.has('seed'))setup.seed=globeSeed
+ const value=url.get('seed'),counted=!!value&&/^\d{1,10}$/.test(value)
+ // Wild flights land on the one planet with every climate. `globe=0`, or an old
+ // address with a seed, lands on the small world that a flight had before.
+ const older=url.get('globe')==='0'||counted&&url.get('globe')!=='1'
+ if(setup.globe&&older){
+  delete setup.globe
+  delete setup.place
+  setup.seed=worldFor({mission:setup.mission})!.seed
  }
+ if(counted&&validWorld({...setup,seed:Number(value)}))setup.seed=Number(value)
  // `at=LATITUDE,LONGITUDE` in degrees lands anywhere on the planet. A third
  // number is the height in metres to start from, straight above the site.
  const at=url.get('at')?.split(',').map(Number)
@@ -35,7 +38,10 @@ export function nextSetup(previous:Setup,mission:Mission,seed?:number):Setup{
  const setup=preset(mission)
  if(previous.vehicle)setup.vehicle=previous.vehicle
  if(previous.hull)setup.hull=previous.hull
- if(seed!==undefined&&validWorld({mission,seed}))setup.seed=seed
+ // On the globe another number means another place, not another planet.
+ const site=seed===undefined?undefined:siteFor(mission,seed)
+ if(site)Object.assign(setup,site)
+ else if(seed!==undefined&&validWorld({mission,seed}))setup.seed=seed
  return setup
 }
 
@@ -55,6 +61,7 @@ export function flightAddress(address:string,setup:LandingSetup){
  if(setup.seed===undefined)url.searchParams.delete('seed')
  else url.searchParams.set('seed',String(setup.seed))
  if(setup.globe)url.searchParams.set('globe','1')
+ else if(siteFor(setup.mission))url.searchParams.set('globe','0')
  else url.searchParams.delete('globe')
  if(setup.place)url.searchParams.set('at',[...setup.place.map(v=>v/1e6),...setup.height===undefined?[]:[setup.height]].join(','))
  else url.searchParams.delete('at')
