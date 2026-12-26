@@ -1,0 +1,282 @@
+import {Constants} from '@babylonjs/core/Engines/constants'
+import type {Engine} from '@babylonjs/core/Engines/engine'
+import {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
+import {RawTexture2DArray} from '@babylonjs/core/Materials/Textures/rawTexture2DArray'
+import type {BaseTexture} from '@babylonjs/core/Materials/Textures/baseTexture'
+import type {ShaderMaterial} from '@babylonjs/core/Materials/shaderMaterial'
+import type {Scene} from '@babylonjs/core/scene'
+import {Vector3} from '@babylonjs/core/Maths/math.vector'
+import {RADIUS} from '../simulation/body.ts'
+import type {Triple} from '../simulation/schema.ts'
+import {globeSeed,type WorldKey} from '../simulation/worlds.ts'
+import type {AloftRequest,AloftResult} from './requests.ts'
+import {cellOf,corners,faceOf,faces,grain,layers,levelFor,onFace,side,span,stepOf,wanted,windowAt,type Tile} from './tiles.ts'
+
+/** Widths of the chart of the whole planet, one after the other. */
+const widths=[256,1024,2048]
+const swath=32
+const weatherWidth=512
+/** Seconds of the flight after which the weather is looked up again. */
+const spell=1500
+/** Below this height in metres the low sky and the ground fill the picture. It is
+ * the same on a planet of any size. */
+const under=3600
+
+export const globeUniforms=['globeAxes','faceAxes','charts']
+export const globeSamplers=['tileColour','tileRelief','tileShare','baseColour','baseRelief','skyMap']
+
+/** Colour with ice, and height with slopes and rock, of a run of samples. */
+function split(bytes:Uint8Array){
+ const n=bytes.length/grain,words=new Uint32Array(bytes.buffer,bytes.byteOffset,3*n)
+ const colour=new Uint32Array(n),relief=new Uint32Array(2*n)
+ for(let i=0;i<n;i++){
+  colour[i]=words[3*i];relief[2*i]=words[3*i+1];relief[2*i+1]=words[3*i+2]
+ }
+ return {colour:new Uint8Array(colour.buffer),relief:new Uint16Array(relief.buffer)}
+}
+/** The planet as one world, wherever a flight has its chart. */
+function whole(world?:WorldKey):WorldKey{
+ if(!world)return {theme:'meadow',seed:globeSeed,port:false,globe:true}
+ const {theme,seed,globe}=world
+ // The theme says nothing about the land of a globe.
+ return globe?{theme:'meadow',seed,port:false,globe}:{theme,seed,port:false}
+}
+
+type Held=Tile&{since:number}
+/** Keeps the maps of the planet from above, and makes them finer around the
+ * place below the eye. They come from a few workers and are drawn as they come. */
+export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:BaseTexture,sky:BaseTexture)=>void){
+ // A flight goes on without a finer map, so none of this may stop it.
+ const report=(s:string)=>console.error(s)
+ const engine=scene.getEngine() as Engine,gl=engine._gl as WebGL2RenderingContext
+ const {TEXTUREFORMAT_RGBA:rgba,TEXTUREFORMAT_R:red,TEXTURETYPE_HALF_FLOAT:half,TEXTURETYPE_UNSIGNED_BYTE:byte}=Constants
+ const wide=side*span
+ const array=(name:string,size:number,format:number,type:number)=>{
+  const t=new RawTexture2DArray(null,size,size,layers,format,scene,false,false,Constants.TEXTURE_BILINEAR_SAMPLINGMODE,type)
+  t.name='Planet • '+name;t.wrapU=t.wrapV=Constants.TEXTURE_WRAP_ADDRESSMODE
+  return t
+ }
+ const colour=array('colour',wide,rgba,byte),relief=array('relief',wide,rgba,half)
+ const share=array('share',span,red,byte),shares=new Uint8Array(layers*span*span)
+ share.update(shares)
+ shader.setTexture('tileColour',colour).setTexture('tileRelief',relief).setTexture('tileShare',share)
+ const chart=(data:ArrayBufferView,width:number,type:number,mips:boolean)=>{
+  const t=new RawTexture(data,width,width/2,rgba,scene,mips,false,mips?Constants.TEXTURE_TRILINEAR_SAMPLINGMODE:Constants.TEXTURE_BILINEAR_SAMPLINGMODE,type)
+  t.wrapU=Constants.TEXTURE_WRAP_ADDRESSMODE;t.wrapV=Constants.TEXTURE_CLAMP_ADDRESSMODE
+  return t
+ }
+ // Open sea under a clear sky until something is known.
+ const plain=(...v:number[])=>new Uint8Array(32).map((_,i)=>v[i%4])
+ let base=chart(plain(20,45,70,0),4,byte,false),heights=chart(new Uint16Array(32).map((_,i)=>i%4?0:0xc000),4,half,false)
+ let mirror=chart(plain(20,45,70,255),4,byte,false)
+ let sky=chart(plain(0,0,0,0),4,byte,false)
+ const show=()=>{
+  shader.setTexture('baseColour',base).setTexture('baseRelief',heights).setTexture('skyMap',sky)
+  reflected(mirror,sky)
+ }
+ show()
+
+ let world:WorldKey|undefined,name='',turn=0
+ let face=-1,top:number|undefined
+ let held:(Held|undefined)[][]=Array.from({length:layers},()=>Array(span*span))
+ const levels:(number|undefined)[]=Array(layers)
+ /** What the workers are at, by name, and what waits for a place on the card. */
+ const asked=new Set<string>(),arrived:Extract<AloftResult,{pixels:Uint8Array}>[]=[]
+ let stage=0,rows:Uint8Array|undefined,left=0
+ let weather:{next:Uint8Array,left:number,seconds:number}|undefined
+ let shown:Uint8Array|undefined,from:Uint8Array|undefined,to:Uint8Array|undefined,mixed=1,fresh=NaN
+ let queue:AloftRequest[]=[],checked=-1,faulty=0,closed=false,resting=true
+ const hands:{worker:Worker,busy:number}[]=[]
+ const nameOf=(q:AloftRequest)=>q.kind==='tile'?[turn,q.face,q.level,q.x,q.y].join():''
+
+ function hire(){
+  // The land around the ship has workers of its own, and the flight one more.
+  const count=Math.max(1,Math.min(3,(navigator.hardwareConcurrency||4)-2))
+  while(hands.length<count){
+   const h={worker:new Worker(new URL('./aloft.worker.ts',import.meta.url),{type:'module'}),busy:0}
+   h.worker.onmessage=({data}:MessageEvent<AloftResult>)=>{h.busy--;if(!closed){receive(data);hand()}}
+   h.worker.onerror=e=>{if(!closed)report(e.message||'The planet could not be mapped')}
+   hands.push(h)
+  }
+ }
+ function hand(){
+  if(resting)return
+  for(const deep of [0,1])for(const h of hands)if(h.busy===deep){
+   const q=queue.shift()
+   if(!q)return
+   h.busy++
+   if(q.kind==='tile')asked.add(nameOf(q))
+   h.worker.postMessage(q)
+  }
+ }
+ function start(next:WorldKey,key:string){
+  world=next;name=key;turn++
+  face=-1;top=undefined;levels.fill(undefined);held=held.map(()=>Array(span*span))
+  arrived.length=0;asked.clear();weather=undefined;fresh=NaN;faulty=0
+  stage=0;queue=[];survey()
+ }
+ /** The whole planet in bands, at the next width. */
+ function survey(){
+  const width=widths[stage]
+  if(!width||!world)return
+  rows=new Uint8Array(width*width/2*grain);left=width/2
+  const bands:AloftRequest[]=[]
+  for(let y=0;y<width/2;y+=swath)bands.push({world,kind:'whole',width,from:y,end:Math.min(width/2,y+swath)})
+  // Most of what is looked at lies in the middle.
+  if(stage)queue.push(...bands);else queue.unshift(...bands)
+ }
+ function receive(reply:AloftResult){
+  const {ask}=reply
+  if(JSON.stringify(ask.world)!==name)return
+  if('fault' in reply){
+   // One bad piece leaves the coarser one below it on screen.
+   if(!faulty++)report('A part of the planet could not be mapped: '+reply.fault)
+   // The next weather comes in time. Waiting for this one would never end.
+   if(ask.kind==='sky'){weather=undefined;queue=queue.filter(q=>q.kind!=='sky')}
+   return
+  }
+  const {pixels}=reply
+  if(ask.kind==='tile')arrived.push(reply)
+  else if(ask.kind==='whole'){
+   if(!rows||ask.width!==widths[stage])return
+   rows.set(pixels,ask.from*ask.width*grain)
+   left-=ask.end-ask.from
+   if(!left)spread(ask.width)
+  }else if(weather&&ask.seconds===weather.seconds){
+   weather.next.set(pixels,ask.from*ask.width*4)
+   weather.left-=ask.end-ask.from
+   if(!weather.left){
+    from=shown??weather.next;to=weather.next;mixed=shown?0:1
+    weather=undefined
+    overcast()
+   }
+  }
+ }
+ function spread(width:number){
+  const parts=split(rows!)
+  if(!stage)reflect(parts.colour,parts.relief,width)
+  base.dispose();heights.dispose()
+  base=chart(parts.colour,width,byte,true);heights=chart(parts.relief,width,half,true)
+  rows=undefined;stage++
+  show();survey()
+ }
+ /** What a polished hull shows. Its map has the sea in place of the sea floor. */
+ function reflect(land:Uint8Array,relief:Uint16Array,width:number){
+  const pixels=land.slice()
+  for(let i=0;i<pixels.length;i+=4){
+   const wet=relief[i]&0x8000?1-land[i+3]/255:0
+   for(let k=0;k<3;k++)pixels[i+k]+=(([20,45,70])[k]-pixels[i+k])*wet
+   pixels[i+3]=255
+  }
+  mirror.dispose();mirror=chart(pixels,width,byte,true)
+ }
+ function overcast(){
+  if(!from||!to)return
+  const k=mixed*mixed*(3-2*mixed),a=from,b=to
+  shown=mixed<1?a.map((v,i)=>Math.round(v+(b[i]-v)*k)):b
+  if(sky.getSize().width===weatherWidth)sky.update(shown)
+  else{sky.dispose();sky=chart(shown,weatherWidth,byte,true);show()}
+ }
+ function upload(level:number,cell:number,pixels:Uint8Array){
+  const parts=split(pixels),x=cell%span*side,y=Math.floor(cell/span)*side
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,4)
+  for(const [t,type,data] of [[colour,gl.UNSIGNED_BYTE,parts.colour],[relief,gl.HALF_FLOAT,parts.relief]] as const){
+   engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY,t.getInternalTexture(),true)
+   engine._unpackFlipY(false)
+   gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,x,y,level%layers,side,side,1,gl.RGBA,type,data)
+   engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY,null)
+  }
+ }
+ const inside=({x,y}:Tile,[a,b]:readonly [number,number])=>x>=a&&x<a+span&&y>=b&&y<b+span
+
+ const turned=Array.from({length:3},()=>new Vector3()),lying=Array.from({length:3},()=>new Vector3())
+ const forms=new Float32Array(4*layers)
+ return {
+  /** Call it in every frame. `east`, `up` and `south` are the axes of the picture in
+   * those of the planet, and `below` is the place under the eye. */
+  update({flight,frame:[east,up,south],below,height,pixel,seconds,now}:{flight?:WorldKey,frame:readonly [Triple,Triple,Triple],
+    below:Triple,height:number,pixel:number,seconds:number,now:number}){
+   const next=whole(flight),key=JSON.stringify(next)
+   // Close to the ground nothing of this shows, and its workers need the time.
+   const idle=resting=height*RADIUS<under
+   if(!idle){
+    if(!hands.length)hire()
+    if(key!==name)start(next,key)
+   }
+   const eye={below,height,pixel}
+   const nextFace=faceOf(below,face<0?undefined:face)
+   if(nextFace!==face){face=nextFace;for(const l of held)l.fill(undefined);checked=-1;turn++;asked.clear()}
+   const level=levelFor(eye,top)
+   if(level!==top){top=level;checked=-1}
+   const at=onFace(below,face)
+   // Give up what the window has left behind.
+   for(let l=Math.max(0,level-layers+1);l<=level;l++){
+    const i=l%layers,window=windowAt(at,l)
+    if(levels[i]!==l){levels[i]=l;held[i].fill(undefined)}
+    else held[i].forEach((t,k)=>{if(t&&!inside(t,window))held[i][k]=undefined})
+   }
+   for(let i=0;i<layers;i++)if(levels[i]!==undefined&&(levels[i]!>level||levels[i]!<=level-layers)){levels[i]=undefined;held[i].fill(undefined)}
+   // A few pieces a frame, so that none of them takes long.
+   for(let n=0;n<3&&arrived.length;){
+    const {ask,pixels}=arrived.shift()!
+    if(ask.kind!=='tile')continue
+    asked.delete(nameOf(ask))
+    const i=ask.level%layers
+    if(ask.face!==face||levels[i]!==ask.level||!inside(ask,windowAt(at,ask.level)))continue
+    upload(ask.level,cellOf(ask),pixels);n++
+    held[i][cellOf(ask)]={level:ask.level,x:ask.x,y:ask.y,since:now}
+   }
+   if(!idle&&(checked<0||now-checked>.25)){
+    checked=now
+    const tiles=wanted(eye,face,level).filter(t=>{
+     const h=held[t.level%layers][cellOf(t)]
+     return !(h&&h.x===t.x&&h.y===t.y)&&!asked.has([turn,face,t.level,t.x,t.y].join())
+    }).map(({level,x,y}):AloftRequest=>({world:world!,kind:'tile',face,level,x,y}))
+    const others=queue.filter(q=>q.kind!=='tile')
+    // First a rough planet and its weather, then what is close, then the rest.
+    const first=others.filter(q=>q.kind==='sky'||q.kind==='whole'&&q.width<widths[2])
+    queue=[...first,...tiles,...others.filter(q=>!first.includes(q))]
+    if(!weather&&stage&&!(Math.abs(seconds-fresh)<spell)){
+     fresh=seconds
+     weather={next:new Uint8Array(weatherWidth**2*2),left:weatherWidth/2,seconds:Math.max(0,seconds)}
+     for(let y=0;y<weatherWidth/2;y+=16)queue.unshift({world:world!,kind:'sky',width:weatherWidth,from:y,end:y+16,seconds:weather.seconds})
+    }
+    hand()
+   }
+   if(mixed<1){mixed=Math.min(1,mixed+.05);overcast()}
+   // How much of each piece shows.
+   let changed=false
+   for(let i=0;i<layers;i++){
+    const l=levels[i],part=new Uint8Array(span*span)
+    if(l!==undefined)corners(windowAt(at,l),(x,y)=>{
+     const t=held[i][cellOf({x,y})]
+     return t&&t.x===x&&t.y===y?Math.min(1,(now-t.since)/.5):0
+    },part)
+    const offset=i*span*span
+    for(let k=0;k<part.length;k++)if(shares[offset+k]!==part[k]){shares[offset+k]=part[k];changed=true}
+   }
+   if(changed)share.update(shares)
+   // The finest first. The window moves by whole tiles.
+   forms.fill(0)
+   for(let k=0;k<layers&&level-k>=0;k++){
+    const l=level-k,wide=side*stepOf(l),[a,b]=windowAt(at,l)
+    forms.set([stepOf(l),(a+span/2)*wide,(b+span/2)*wide,l%layers],4*k)
+   }
+   const turn3=(v:Triple,out:Vector3)=>out.set(v[0]*east[0]+v[1]*east[1]+v[2]*east[2],v[0]*up[0]+v[1]*up[1]+v[2]*up[2],v[0]*south[0]+v[1]*south[1]+v[2]*south[2])
+   ;([[1,0,0],[0,1,0],[0,0,1]] as Triple[]).forEach((v,i)=>turn3(v,turned[i]))
+   const f=faces[face]
+   ;[f.up,f.east,f.south].forEach((v,i)=>turn3(v,lying[i]))
+   shader.setArray3('globeAxes',turned.flatMap(v=>v.asArray())).setArray3('faceAxes',lying.flatMap(v=>v.asArray())).setArray4('charts',Array.from(forms))
+  },
+  /** For tests and pictures: whether all that is wanted now is on screen. */
+  get settled(){
+   return resting||stage>=2&&!!shown&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size
+  },
+  get level(){return top??0},
+  dispose(){
+   closed=true
+   for(const h of hands)h.worker.terminate()
+   for(const t of [colour,relief,share,base,heights,mirror,sky])t.dispose()
+  },
+ }
+}
