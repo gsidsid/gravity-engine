@@ -1,0 +1,14 @@
+spaceport ready after 67.4 s
+show-survey median 121.2 ms, best 98.8 ms, load 71
+show-edge median 140.6 ms, best 98.3 ms, load 72
+port-survey median 112.9 ms, best 102.9 ms, load 74
+alpine ready after 13.5 s
+alpine has no light map
+show-scree median 103.7 ms, best 65.4 ms, load 60
+mountain-far median 86.0 ms, best 78.6 ms, load 59
+mountain-near median 78.8 ms, best 65.1 ms, load 57
+forest ready after 13.4 s
+forest has no light map
+show-forest median 93.2 ms, best 80.8 ms, load 44
+show-forest-floor median 130.4 ms, best 103.0 ms, load 44
+show-scree-foot median 75.4 ms, best 50.0 ms, load 42
