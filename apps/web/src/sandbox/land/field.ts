@@ -23,6 +23,12 @@ export type LandData = {
   vertices: Float32Array
   /** Optional 8-channel meadow, forest, riparian, steppe, scrub, desert, snow, stone weights. */
   biomes?: Float32Array
+  /** Bytes of `earth` and `state`, as in a tile. */
+  soils?: Uint8Array
+  /** Wind that shapes sand and snow here, east and south, m/s. */
+  wind?: [number, number]
+  /** On the globe the theme is only a look, and says nothing about the land. */
+  globe?: true
   /** Mean level of open water, where some of it lies in this survey. */
   sea?: number
   /** Station of the chart that all of this is measured on. */
@@ -39,7 +45,7 @@ const strandTop = 9
  * sand of a beach above it. A survey with wide cells sees little of a narrow
  * beach, so a small share of desert already counts. */
 export function beach(data: LandData, h: number, desert: number) {
-  if (data.sea === undefined || data.theme === 'marsh') return 0
+  if (data.sea === undefined || (data.theme === 'marsh' && !data.globe)) return 0
   const above = h - data.sea
   return Math.max(
     1 - smooth((above - 0.9) / 0.9),
@@ -272,7 +278,7 @@ export const wooded = (cover: (channel: number) => number) =>
   clamp(0.186 * cover(0) + 1.23 * cover(1) + 0.72 * cover(2) + 0.067 * cover(4))
 
 export function grid(data: LandData) {
-  const { axis, south = axis, vertices, theme, biomes } = data
+  const { axis, south = axis, vertices, theme, biomes, soils } = data
   const n = axis.length
   if (n < 2 || n > 1024 || vertices.length !== 4 * n * n || (biomes && biomes.length !== 8 * n * n))
     throw new RangeError('Invalid surface grid dimensions')
@@ -287,6 +293,8 @@ export function grid(data: LandData) {
   const indices = new Uint32Array(6 * (n - 1) * (n - 1))
   const grass = new Float32Array(4 * n * n),
     mineral = new Float32Array(4 * n * n)
+  const earth = new Float32Array(4 * n * n),
+    state = new Float32Array(4 * n * n)
   const illumination = new Uint8Array(4 * n * n)
   const share = woodland(data)
   let head = 0
@@ -373,6 +381,11 @@ export function grid(data: LandData) {
           mineral[k * 4 + c] = biomes[k * 8 + c + 4]
         }
       }
+      if (soils)
+        for (let c = 0; c < 4; c++) {
+          earth[k * 4 + c] = soils[k * 8 + c] / 255
+          state[k * 4 + c] = soils[k * 8 + c + 4] / 255
+        }
       if (!Number.isFinite(h + wet + rock + kelvin)) throw new RangeError('Invalid surface vertex')
       if (theme !== 'ice' || biomes) {
         const woods = biomes
@@ -391,7 +404,7 @@ export function grid(data: LandData) {
       illumination[4 * k + 2] = 255 * woodland
       illumination[4 * k + 3] = 255
     }
-  return { position, normal, uv, climate, grass, mineral, indices, illumination }
+  return { position, normal, uv, climate, grass, mineral, earth, state, indices, illumination }
 }
 
 // March a height envelope from the sunward edge in O(n²). The minor-axis

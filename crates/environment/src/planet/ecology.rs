@@ -58,7 +58,7 @@ impl Cover {
     }
 
     /// How well plants grow at a temperature.
-    fn growing(k: f64) -> f64 {
+    pub(super) fn growing(k: f64) -> f64 {
         fade((k - 260.) / 17.) * (1. - fade((k - 314.) / 24.))
     }
 

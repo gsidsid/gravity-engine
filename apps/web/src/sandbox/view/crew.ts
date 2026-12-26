@@ -1,5 +1,5 @@
 import {planAirTraffic} from '../simulation/aviation.ts'
-import {emptySeat,seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {emptySeat,grain,seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import type {Groundwork} from '../land/groundwork.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
 import {sameChart} from '../simulation/stations.ts'
@@ -69,12 +69,13 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    const {data,part}=reply
    if(!region){
      const n=data.east.length
-     region=bands===1?data:{...data,vertices:new Float32Array(4*n*n),biomes:new Float32Array(8*n*n)}
+     region=bands===1?data:{...data,vertices:new Float32Array(4*n*n),biomes:new Float32Array(8*n*n),soils:new Uint8Array(8*n*n)}
    }
    if(bands>1){
      const row=Math.floor(data.east.length*part/bands)*data.east.length
      region.vertices.set(data.vertices,4*row)
      region.biomes.set(data.biomes,8*row)
+     region.soils.set(data.soils,8*row)
    }
    if(data.site)region.site=data.site
    if(--missing)return
@@ -96,7 +97,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    else if(reply.kind==='paint'){paint=reply.paint;pass()}
    else if(reply.kind==='seat'){
      seat.heights.set(reply.heights,reply.from*seating.rows)
-     seat.cover.set(reply.cover,12*reply.from*seating.rows)
+     seat.cover.set(reply.cover,grain*reply.from*seating.rows)
      unseated-=reply.heights.length
      if(unseated)return
      receive({kind:'seat',from:0,...seat})

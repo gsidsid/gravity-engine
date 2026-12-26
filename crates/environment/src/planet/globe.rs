@@ -1,0 +1,471 @@
+//! One recipe for a whole globe.
+//!
+//! A small planet can have one climate and one age. A globe has all of them:
+//! mountain belts next to plains, rain at the equator and drought at the
+//! tropics. Everything here is a smooth field of place, so there is no border
+//! between two biomes that could show as a line. A biome is only a name for a
+//! part of these values, for reports and for choosing storms. Nothing is drawn
+//! or planted by its name.
+//!
+//! What reaches a height uses only + - * /, square root and floor.
+use super::landform::{Grad, noise};
+use super::{
+    Climate, Cold, Cover, Definition, Dunes, Glaciers, Ice, Magma, Nature, Sand, Shape, Shores,
+    Systems, VERSION, Volcanoes, fade,
+};
+use crate::column::Column;
+use serde::{Deserialize, Serialize};
+
+type V = [f64; 3];
+
+/// Shares of the land, 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Globe {
+    /// How far mountain belts reach.
+    pub ranges: f64,
+    /// How much dry land can gather sand.
+    pub sand: f64,
+    /// How much land has young volcanoes.
+    pub fire: f64,
+}
+
+impl Default for Globe {
+    fn default() -> Self {
+        Self {
+            ranges: 0.28,
+            sand: 0.38,
+            fire: 0.3,
+        }
+    }
+}
+
+/// The climate of a place at the height of the plains.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Zone {
+    /// Mean of a summer day.
+    pub kelvin: f64,
+    /// Mean of the year.
+    pub yearly_k: f64,
+    /// Water that roots can reach over a year, 0 to 1.
+    pub moist: f64,
+    /// Prevailing wind, east and north.
+    pub wind_m_s: [f64; 2],
+}
+
+/// What the ground is made of, 0 to 1 each.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Soil {
+    /// Grey to rust red.
+    pub iron: f64,
+    /// Dark basalt or peat to white salt, lime or quartz.
+    pub pale: f64,
+    /// Clay, silt, sand, gravel.
+    pub grain: f64,
+    /// Bare ground to a metre of soil or peat.
+    pub depth: f64,
+    /// Dried clay where water gathers, stands and dries away.
+    pub pan: f64,
+    /// Glacier ice. It is part of the snow in `Cover`.
+    pub ice: f64,
+    /// Blown sand.
+    pub sand: f64,
+    /// Mean temperature of the year, in kelvin.
+    pub yearly_k: f64,
+}
+
+impl Soil {
+    pub(super) fn mix(all: [Self; 3], part: impl Fn(f64, f64, f64) -> f64) -> Self {
+        let [a, b, c] = all;
+        let of = |f: fn(&Self) -> f64| part(f(&a), f(&b), f(&c));
+        Self {
+            iron: of(|s| s.iron),
+            pale: of(|s| s.pale),
+            grain: of(|s| s.grain),
+            depth: of(|s| s.depth),
+            pan: of(|s| s.pan),
+            ice: of(|s| s.ice),
+            sand: of(|s| s.sand),
+            yearly_k: of(|s| s.yearly_k),
+        }
+    }
+}
+
+/// Names for reports. See docs/design/biomes.md for what each one means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Region {
+    Sea,
+    SeaIce,
+    Beach,
+    Glacier,
+    SnowField,
+    PolarDesert,
+    DryTundra,
+    WetTundra,
+    Bog,
+    BorealForest,
+    AlpineMeadow,
+    Rock,
+    Scree,
+    ConiferRainforest,
+    BroadleafForest,
+    Prairie,
+    ForestSteppe,
+    Steppe,
+    ColdDesert,
+    Shrubland,
+    Savanna,
+    DryWoodland,
+    TropicalForest,
+    Swamp,
+    SemiDesert,
+    StonyDesert,
+    SandSea,
+    ClayPan,
+    RedBeds,
+    LavaField,
+}
+
+fn scale(p: V, k: f64) -> V {
+    [p[0] * k, p[1] * k, p[2] * k]
+}
+/// Noise with waves of about `length` metres.
+fn wave(seed: u32, salt: u32, field: V, length: f64) -> Grad {
+    let k = 1. / length;
+    let q = noise(seed ^ salt.wrapping_mul(0x9e37_79b1), scale(field, k));
+    Grad {
+        v: q.v,
+        g: scale(q.g, k),
+    }
+}
+fn level(v: f64) -> Grad {
+    Grad { v, g: [0.; 3] }
+}
+
+impl Globe {
+    pub(super) fn validate(self) -> bool {
+        [self.ranges, self.sand, self.fire]
+            .iter()
+            .all(|v| (0. ..=1.).contains(v))
+    }
+
+    /// How high the mountains of a place stand, as a share of the tallest.
+    pub(super) fn gain(self, seed: u32, radius_m: f64, field: V) -> Grad {
+        let belt = wave(seed, 1, field, 0.31 * radius_m)
+            .plus(wave(seed, 2, field, 0.1 * radius_m).scale(0.3))
+            .soft_abs(0.02)
+            .fade(0.12 + 0.3 * self.ranges, 0.02);
+        // A belt has high groups and low gaps.
+        let group = wave(seed, 3, field, 95_000.).fade(-0.45, 0.25);
+        let hills = wave(seed, 4, field, 260_000.)
+            .plus(wave(seed, 5, field, 38_000.).scale(0.35))
+            .fade(0.05, 0.6);
+        belt.times(group.scale(0.65).plus(level(0.35)))
+            .scale(0.93)
+            .plus(hills.scale(0.14))
+            .plus(level(0.03))
+    }
+
+    /// From the warmest to the coldest plain, 0 to 1.
+    pub(super) fn cold(self, seed: u32, radius_m: f64, field: V) -> f64 {
+        let z = field[2] / radius_m;
+        let p = z * z;
+        let own = wave(seed, 6, field, 0.42 * radius_m).v * 0.07
+            + wave(seed, 7, field, 0.09 * radius_m).v * 0.03;
+        (0.14 * p + 0.86 * p * p * p + own * (1. - p)).clamp(0., 1.)
+    }
+
+    /// Water that falls and stays, before the shape of the land moves it.
+    pub(super) fn moist(self, seed: u32, radius_m: f64, field: V, shelf: f64) -> f64 {
+        let s = (field[2] / radius_m).abs();
+        // Air rises and rains at the equator, sinks dry at the tropics, and
+        // rains again where it meets the cold.
+        let belt = 0.88 - 0.62 * fade(s / 0.42) + 0.4 * fade((s - 0.45) / 0.33)
+            - 0.4 * fade((s - 0.84) / 0.13);
+        let own = 0.42 * wave(seed, 8, field, 0.33 * radius_m).v
+            + 0.24 * wave(seed, 9, field, 0.075 * radius_m).v
+            + 0.13 * wave(seed, 10, field, 120_000.).v
+            + 0.07 * wave(seed, 11, field, 24_000.).v;
+        belt + own - 0.28 * fade((shelf - 0.05) / 0.3)
+    }
+
+    /// Prevailing wind, east and north: trade winds, westerlies, polar easterlies.
+    pub(super) fn wind(self, seed: u32, radius_m: f64, field: V) -> [f64; 2] {
+        let s = field[2] / radius_m;
+        let a = s.abs();
+        let east = -8. + 17. * fade((a - 0.4) / 0.2) - 14. * fade((a - 0.8) / 0.1);
+        let north = if s < 0. { 4. } else { -4. } * (1. - 2. * fade((a - 0.4) / 0.2));
+        // Continuous at the equator, where the two trade winds meet.
+        let north = north * fade(a / 0.1);
+        [
+            east + 5. * wave(seed, 12, field, 0.2 * radius_m).v,
+            north + 5. * wave(seed, 13, field, 0.2 * radius_m).v,
+        ]
+    }
+
+    /// How much sand a dry place could gather.
+    pub(super) fn sandy(self, seed: u32, radius_m: f64, field: V) -> f64 {
+        let at = wave(seed, 14, field, 0.07 * radius_m).v + 0.4 * wave(seed, 15, field, 90_000.).v;
+        fade((at + 1.4 * self.sand - 0.55) / 0.3)
+    }
+
+    /// How much young lava there is.
+    pub(super) fn fiery(self, seed: u32, radius_m: f64, field: V) -> f64 {
+        let at = wave(seed, 16, field, 0.12 * radius_m).v + 0.3 * wave(seed, 17, field, 150_000.).v;
+        fade((at + self.fire - 0.72) / 0.18)
+    }
+
+    /// How much of the rock lies in soft red beds.
+    pub(super) fn bedded(self, seed: u32, radius_m: f64, field: V, moist: f64) -> f64 {
+        let at = wave(seed, 18, field, 0.08 * radius_m).v + 0.4 * wave(seed, 19, field, 130_000.).v;
+        fade((at + 0.12) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
+    }
+
+    /// How much iron the rock holds.
+    pub(super) fn iron(self, seed: u32, radius_m: f64, field: V) -> f64 {
+        fade(
+            0.42 + 0.9 * wave(seed, 20, field, 0.09 * radius_m).v
+                + 0.3 * wave(seed, 21, field, 60_000.).v,
+        )
+    }
+
+    /// Where level ground is wet, 0 to 1: along streams, and all over a basin
+    /// where more rain falls than the air takes back.
+    pub(super) fn soaked(self, seed: u32, field: V, spare: f64) -> f64 {
+        let line = wave(seed, 24, field, 5200.).v + 0.2 * wave(seed, 25, field, 900.).v;
+        let stream = 1. - fade(line.abs() / 0.045);
+        let bog = if spare > 0. {
+            self.basin(seed, field)
+        } else {
+            0.
+        };
+        stream.max(bog * fade(spare / 0.12))
+    }
+
+    /// Basins of some kilometres without a way out, 0 to 1.
+    pub(super) fn basin(self, seed: u32, field: V) -> f64 {
+        let at = wave(seed, 22, field, 21_000.).v + 0.35 * wave(seed, 23, field, 5300.).v;
+        fade((at - 0.12) / 0.22)
+    }
+
+    /// Moisture at which half of the fertile land is under trees. Warm air
+    /// takes more water back.
+    pub fn need(kelvin: f64) -> f64 {
+        (0.45 + 0.0115 * (kelvin - 287.)).clamp(0.3, 0.68)
+    }
+
+    /// Ground cover by climate. `stand` breaks woods and open land into groves.
+    pub(super) fn cover(k: f64, moist: f64, outcrop: f64, bank: f64, stand: f64) -> Cover {
+        let need = Self::need(k);
+        let stone = fade((outcrop - 0.36) / 0.53);
+        let snow = (1. - stone) * fade((276.5 - k) / 8.) * (0.08 + 0.92 * fade(moist / 0.42));
+        let soil = 1. - stone - snow;
+        let growing = Cover::growing(k);
+        // Bare first, then single shrubs, short grass, tall grass and woods.
+        let start = (need - 0.38).max(0.1);
+        let desert = soil * (1. - fade((moist - start) / 0.17));
+        let usable = soil - desert;
+        let riparian = usable * bank * fade((moist - start - 0.12) / 0.3) * growing;
+        let lowland = usable - riparian;
+        let grassy = fade((moist - need + 0.27) / 0.2);
+        let fertile = lowland * grassy * growing;
+        let forest = fertile
+            * fade((k - 277.) / 5.)
+            * fade((moist + 0.3 * (stand - 0.5) - need + 0.05) / 0.16);
+        let dry = lowland - fertile;
+        // Shrubs have the edge where summers are hot, and grass where they are not.
+        let scrub = dry * fade((k - 284.) / 14.) * (0.35 + 0.5 * stand);
+        Cover {
+            meadow: fertile - forest,
+            forest,
+            riparian,
+            steppe: dry - scrub,
+            scrub,
+            desert,
+            snow,
+            stone,
+        }
+    }
+}
+
+impl super::Surface {
+    /// The name of a place, for reports, maps and tests.
+    pub fn region(&self, sea_m: Option<f64>) -> Region {
+        use Region::*;
+        let (c, k, m, s) = (self.cover, self.temperature_k, self.moisture, self.soil);
+        if let Some(sea) = sea_m {
+            if self.height_m < sea {
+                return if k < 271. { SeaIce } else { Sea };
+            }
+            if self.height_m < sea + 6. && s.sand > 0.4 {
+                return Beach;
+            }
+        }
+        let need = Globe::need(k);
+        let most = |v: f64| v > 0.5;
+        if most(s.ice) {
+            Glacier
+        } else if most(c.snow) {
+            SnowField
+        } else if most(s.sand) {
+            SandSea
+        } else if most(s.pan) {
+            ClayPan
+        } else if most(c.stone) {
+            if s.pale < 0.12 {
+                LavaField
+            } else if s.iron > 0.6 && m < 0.35 {
+                RedBeds
+            } else if most(self.loose) {
+                Scree
+            } else {
+                Rock
+            }
+        } else if k < 279. {
+            if self.uplift > 0.2 {
+                AlpineMeadow
+            } else if m < 0.2 {
+                PolarDesert
+            } else if m < 0.45 {
+                DryTundra
+            } else {
+                WetTundra
+            }
+        } else if most(c.desert) {
+            if k < 290. {
+                ColdDesert
+            } else if s.iron > 0.6 && self.rock > 0.2 {
+                RedBeds
+            } else {
+                StonyDesert
+            }
+        } else if most(c.riparian) {
+            if k < 286. { Bog } else { Swamp }
+        } else if c.forest > 0.45 {
+            if k < 286.5 {
+                if m > need + 0.4 { Bog } else { BorealForest }
+            } else if k < 297. {
+                if m > 0.82 {
+                    ConiferRainforest
+                } else {
+                    BroadleafForest
+                }
+            } else if m > 0.72 {
+                TropicalForest
+            } else {
+                DryWoodland
+            }
+        } else if c.desert > 0.2 {
+            SemiDesert
+        } else if c.forest > 0.12 {
+            if k < 297. { ForestSteppe } else { Savanna }
+        } else if c.scrub > 0.3 {
+            Shrubland
+        } else if c.meadow > 0.4 {
+            if k < 299. { Prairie } else { Savanna }
+        } else {
+            Steppe
+        }
+    }
+}
+
+/// Radius of the Earth.
+const RADIUS_M: f64 = 6_371_000.;
+/// Mean level of its sea above the zero of heights.
+pub const SEA_M: f64 = 12.;
+
+/// A globe of the size, gravity and warmth of the Earth.
+pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
+    let relief_m = 3900.;
+    let gravity_m_s2 = 9.81;
+    let climate = Climate {
+        seed: seed ^ 0x3f01_8f92,
+        equator_k: 303.5,
+        pole_k: 236.,
+        lapse_k_per_km: 6.3,
+        humidity: 0.5,
+        wind_east_m_s: 6.,
+        wind_north_m_s: 2.,
+        gust_m_s: 5.,
+        cell_m: 4500.,
+        mixing_height_m: 11_500.,
+    };
+    let volcanoes = Volcanoes::of(
+        Nature {
+            radius_m: RADIUS_M,
+            gravity_m_s2,
+            air_kg_m3: 1.22,
+            liquid: 0.5,
+            age: 0.3,
+        },
+        Magma {
+            viscosity_pa_s: 400_000.,
+            supply: 0.68,
+        },
+    )?
+    .map(|v| Volcanoes {
+        largest_m: v.largest_m.min(22_500.),
+        height_m: v.height_m.min(0.5 * relief_m),
+        ..v
+    });
+    Ok(Definition {
+        version: VERSION,
+        seed,
+        radius_m: RADIUS_M,
+        spin_rad_s: 7.292115e-5,
+        relief_m,
+        range_m: 7100.,
+        sea_fraction: 0.44,
+        climate,
+        air,
+        grades: vec![],
+        landform: Some(Shape {
+            wear: 0.3,
+            erosion: 0.8,
+            gully_m: 1300.,
+            strata_m: 110.,
+            ridged: true,
+            impacts: None,
+            scarps: None,
+            glaciers: Glaciers::of(
+                Cold {
+                    ice: Ice::WATER,
+                    gravity_m_s2,
+                    equator_k: climate.equator_k,
+                    pole_k: climate.pole_k,
+                    lapse_k_per_km: climate.lapse_k_per_km,
+                    snow_m: 0.5,
+                    colder_k: 10.,
+                },
+                relief_m,
+            )?,
+            volcanoes,
+            dunes: Dunes::of(
+                Sand {
+                    gravity_m_s2,
+                    air_kg_m3: 1.22,
+                    grain_m: 0.18e-3,
+                    grain_kg_m3: 2650.,
+                    wind_m_s: 14.6,
+                    stirred_m: 1100.,
+                    amount: 0.86,
+                    turning: 0.27,
+                },
+                RADIUS_M,
+            ),
+            rivers: None,
+            drained: false,
+            shores: Some(Shores {
+                level_m: SEA_M,
+                reach_m: 24.,
+                depth_m: 14.,
+                beach: 0.62,
+            }),
+        }),
+        roads: None,
+        weather: Some(Systems::temperate(40_000.)),
+        medium: None,
+        globe: Some(Globe::default()),
+    })
+}

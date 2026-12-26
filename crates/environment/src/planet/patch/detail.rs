@@ -1,7 +1,7 @@
 //! A sparse, fixed physical lattice on top of a patch. Both collision and
 //! streamed meshes evaluate the same vertices. Crossing an origin snap can
 //! never reseed a stone or change the accepted height under a stationary skid.
-use super::super::{Cover, noise};
+use super::super::{Cover, Soil, noise};
 use super::{Contact, Patch, Surface};
 use gravity_spatial::Vec3;
 
@@ -130,6 +130,7 @@ impl Relief<'_> {
             moisture: interpolate(|s| s.moisture),
             temperature_k: interpolate(|s| s.temperature_k),
             cover,
+            soil: Soil::mix([a.soil, b.soil, c.soil], mix),
             site,
             biome: dominant.biome,
         })
