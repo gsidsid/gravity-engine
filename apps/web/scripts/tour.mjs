@@ -336,21 +336,27 @@ for (const flight of new Set(views.map((v) => v.flight))) {
           window.__weather = v.weather
           window.__lens = v.eye && { ...v, lift: [y(v.eye), y(v.at)] }
           window.__light?.cut()
+          window.__calm = 0
         }, v)
       await aim()
       await page.waitForTimeout((v.wait ?? 2) * 1000)
       // Finer ground arrives after the camera, so its height is read once more.
+      // Loose stones and grass come last.
       // The light builds up over many frames, so no picture is taken before.
       await page
         .waitForFunction(
           () => {
-            const t = window.__tiles?.()
-            return !t || !(t.stale || t.waiting || t.wanted)
+            const t = window.__tiles?.(),
+              r = window.__stones?.(),
+              l = window.__lawn?.stats
+            const busy = t?.stale || t?.waiting || t?.wanted || r?.waiting || r?.wanted || (l && !l.whole)
+            window.__calm = busy ? 0 : (window.__calm ?? 0) + 1
+            return window.__calm > 3
           },
           null,
-          { timeout: 25000 },
+          { timeout: 60000, polling: 400 },
         )
-        .catch(() => say(v.name, 'still waits for ground'))
+        .catch(() => say(v.name, 'still waits for ground, stones or grass'))
       if (v.above) await aim()
       await page.waitForTimeout(2000)
       const fault = await page.evaluate(() => document.body.innerText.match(/\w*Error: .*/)?.[0])
