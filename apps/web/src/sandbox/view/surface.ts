@@ -350,7 +350,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  /** Ask for the ground ahead once the ship is far from the middle of this one. */
  function advance({setup,craft}:Tick,east:number,south:number,velocity:Triple){
-   if(!whole||coming)return
+   if(!whole||coming||/ground/.test(new URLSearchParams(location.search).get('skip')??''))return
    let next=chart
    if(!sameChart(setup.place,chart.place)){
      next=sameChart(setup.place,world.place)?world:worldFor(setup)!;

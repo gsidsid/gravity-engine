@@ -172,7 +172,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
  let cockpit:Built<typeof createCockpit>|undefined
  let computers:ReturnType<typeof createShipComputers>|undefined
- let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,screens=0,quiet:number|undefined,lastly=0
+ let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=/cockpit/.test(new URLSearchParams(location.search).get('skip')??''),screens=0,quiet:number|undefined,lastly=0
  const globeCanvas=document.createElement('canvas')
  const deckGlobe=instrument(globeCanvas,true)
  for(const [name,region] of Object.entries(pilotRegions)){
