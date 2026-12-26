@@ -2,148 +2,29 @@
 #![cfg(feature = "physical")]
 use anyhow::{Context, Result, ensure};
 use gravity_authority::*;
-use gravity_coupling::{Physical, fixture};
-use gravity_fleet::{Access, Action, Manual, flight_slot};
+use gravity_coupling::fixture;
+use gravity_fleet::{Access, flight_slot};
 use gravity_flight::Vector;
-use gravity_runtime::Phase;
 use gravity_store::{Journal, Key};
 use gravity_transport::{
-    Adapter, REGIONS, Sections, Seen,
+    REGIONS,
     client::Client,
     server::{self, Control, Settings},
-    wire,
 };
-use gravity_universe::{
-    DOMAIN, EPOCH, FEATURE, orbit,
-    physical::{Combined, ENGINEERING},
-    pilot,
-};
+use gravity_universe::{DOMAIN, EPOCH, orbit, physical::Combined, pilot};
 use prost::Message;
-use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 use tokio::{net::TcpListener, task::JoinHandle, time::Instant};
 
-const RULES: &str = "gravity.tests.heavy.1";
-/// A replay should not wait like the server did.
-static WAIT: AtomicBool = AtomicBool::new(true);
-/// The tests share that switch.
+#[path = "support/heavy.rs"]
+mod heavy;
+use heavy::{CONTENT, Heavy, RULES, WAIT_MS, Wrapped};
+
+/// The tests share the wait.
 static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Three ticks of real time, for one tick of a region.
-const WORK: Duration = Duration::from_millis(50);
-
-/// The real physical world, where a region besides the sky has too much to do.
-#[derive(Clone, Serialize, Deserialize)]
-struct Heavy {
-    world: Physical,
-    heavy: bool,
-}
-type Checked<T> = std::result::Result<T, String>;
-impl Model for Heavy {
-    type Action = Action;
-    type Control = Manual;
-    fn validate(&self, at: i64) -> Checked<()> {
-        self.world.validate(at)
-    }
-    fn permit(&self, actor: Actor, slot: Slot, op: &Op<Action>) -> Option<Permit> {
-        self.world.permit(actor, slot, op)
-    }
-    fn phase(a: &Action) -> Phase {
-        Physical::phase(a)
-    }
-    fn next(&self, from: i64, limit: i64) -> Checked<i64> {
-        self.world.next(from, limit)
-    }
-    fn arrive(&mut self, from: i64, out: &mut Emit) -> Checked<()> {
-        if self.heavy && WAIT.load(Relaxed) {
-            std::thread::sleep(WORK);
-        }
-        self.world.arrive(from, out)
-    }
-    fn apply(&mut self, c: Call<Action>, a: &Action, out: &mut Emit) -> Checked<&'static str> {
-        self.world.apply(c, a, out)
-    }
-    fn neutral(value: &Manual) -> bool {
-        Physical::neutral(value)
-    }
-    fn control(&mut self, s: Slot, v: Option<&Manual>, out: &mut Emit) -> Checked<bool> {
-        self.world.control(s, v, out)
-    }
-    fn resolve(&mut self, phase: Phase, out: &mut Emit) -> Checked<()> {
-        self.world.resolve(phase, out)
-    }
-    fn members(&self) -> Vec<u64> {
-        self.world.members()
-    }
-    fn region(&self, now: i64, ids: &[u64]) -> Checked<Self> {
-        let world = self.world.region(now, ids)?;
-        Ok(Self { world, heavy: true })
-    }
-    fn depart(&mut self, ids: &[u64], guide: bool) -> Checked<(Vec<u8>, Vec<Actor>)> {
-        self.world.depart(ids, guide)
-    }
-    fn admit(&mut self, body: &[u8], left: i64, now: i64) -> Checked<()> {
-        self.world.admit(body, left, now)
-    }
-}
-#[derive(Clone)]
-struct Wrapped;
-fn plain(d: &Domain<Heavy>) -> Domain<Physical> {
-    Domain {
-        epoch_us: d.epoch_us,
-        hz: d.hz,
-        tick: d.tick,
-        now: d.now,
-        model: d.model.world.clone(),
-        leases: d.leases.clone(),
-        cursors: d.cursors.clone(),
-    }
-}
-impl Adapter for Wrapped {
-    type Simulation = Heavy;
-    fn features(&self) -> &[&str] {
-        &[FEATURE, ENGINEERING]
-    }
-    fn rules(&self) -> &str {
-        RULES
-    }
-    fn content(&self) -> &str {
-        "heavy.1"
-    }
-    fn action(&self, p: &wire::Payload) -> Result<Action> {
-        Combined::Physical.action(p)
-    }
-    fn control(&self, p: &wire::Payload) -> Result<Manual> {
-        Combined::Physical.control(p)
-    }
-    fn project(&self, d: &Domain<Heavy>, actor: Actor) -> Result<Sections> {
-        Combined::Physical.project(&plain(d), actor)
-    }
-    fn home(&self, d: &Domain<Heavy>, actor: Actor) -> bool {
-        d.model.world.fleet.subject(actor).is_some()
-    }
-    fn look(
-        &self,
-        own: Seen<Heavy>,
-        all: &[Seen<Heavy>],
-        actor: Actor,
-        ahead: bool,
-    ) -> Result<Sections> {
-        fn other<'a>(s: &Seen<'a, Heavy>, state: &'a Domain<Physical>) -> Seen<'a, Physical> {
-            Seen {
-                state,
-                universe_us: s.universe_us,
-                rate: s.rate,
-                sky: s.sky,
-                only: s.only,
-            }
-        }
-        let states: Vec<_> = all.iter().map(|s| plain(s.state)).collect();
-        let others: Vec<_> = all.iter().zip(&states).map(|(s, d)| other(s, d)).collect();
-        let state = plain(own.state);
-        Combined::Physical.look(other(&own, &state), &others, actor, ahead)
-    }
-}
+const WORK_MS: u64 = 50;
 
 /// Six craft. The first three fly close together.
 fn world() -> Result<Domain<Heavy>> {
@@ -189,7 +70,7 @@ async fn enter(port: u16, universe: &str, actor: u32, follows: bool) -> Result<C
     let grant = tokio::task::spawn_blocking(move || pilot::local_grant(port, actor)).await??;
     let mut hello = Combined::Physical.hello(grant, 0);
     hello.rules = RULES.into();
-    hello.content = "heavy.1".into();
+    hello.content = CONTENT.into();
     if follows {
         hello.features.push(REGIONS.into());
     }
@@ -258,7 +139,7 @@ fn nearest(
 async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     const NAME: &str = "regions";
     let _one = ONE.lock().await;
-    WAIT.store(true, Relaxed);
+    WAIT_MS.store(WORK_MS, Relaxed);
     let server = open(NAME).await?;
     let mut inside = enter(server.port, NAME, 1, true).await?;
     let mut old = enter(server.port, NAME, 2, false).await?;
@@ -312,7 +193,7 @@ async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     server.run.abort();
     let _ = server.run.await;
     let held = clocks(NAME, &region).await?;
-    WAIT.store(false, Relaxed);
+    WAIT_MS.store(0, Relaxed);
     let server = open(NAME).await?;
     let mut inside = enter(server.port, NAME, 1, true).await?;
     // The sky doesn't wait for the region. A pilot who comes before it opens looks on from
@@ -321,7 +202,7 @@ async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
         inside.update().await?;
     }
     let moves = inside.moves;
-    WAIT.store(true, Relaxed);
+    WAIT_MS.store(WORK_MS, Relaxed);
     let mut outside = enter(server.port, NAME, 4, true).await?;
     ensure!(inside.replica.at_us >= held.1 && outside.replica.at_us >= held.0);
     let lag = |a: &Client, b: &Client| b.replica.at_us - a.replica.at_us;
@@ -347,7 +228,7 @@ async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     let _ = server.run.await;
 
     // Each region computed exactly the saved ticks, and no craft is lost or doubled.
-    WAIT.store(false, Relaxed);
+    WAIT_MS.store(0, Relaxed);
     let pool = gravity_store::connect().await?;
     ensure!(gravity_store::regions(&pool, NAME).await?.is_empty());
     let audit = async |domain: &str| {
@@ -378,7 +259,7 @@ async fn leases(pool: &gravity_store::Pool, key: &Key) -> Result<usize> {
 async fn a_restart_finishes_every_crossing() -> Result<()> {
     const NAME: &str = "crossing";
     let _one = ONE.lock().await;
-    WAIT.store(false, Relaxed);
+    WAIT_MS.store(0, Relaxed);
     let pool = gravity_store::connect().await?;
     let sky = Key::new(NAME, DOMAIN)?;
     let depart = |passage: &str, target: &str, ids: &[u64], guide| Input::Depart {

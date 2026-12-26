@@ -35,7 +35,8 @@ export const shell = 0,
   signal = 4,
   diode = 5,
   brake = 6,
-  scan = 7
+  scan = 7,
+  saloonGlass = 10
 
 function round(p: V[], cut: number) {
   if (cut <= 0) return p
@@ -186,8 +187,12 @@ export class Rig {
         q[1] = (q[1] - y) / Math.max(1e-9, b - y)
       }
     }
+    // Glass in an occupied cabin uses the laminate band with reversed U.
+    // This leaves the wheel and frontage UV bands untouched.
+    const reverse = k === saloonGlass
     for (let i = 0; i < p.length; i++) {
-      g.vertex(p[i], normal, coat(m), 0.018 + 0.192 * uv[i][0], -4 - 2 * k - uv[i][1])
+      const u = 0.018 + 0.192 * uv[i][0]
+      g.vertex(p[i], normal, coat(m), reverse ? -u : u, -4 - 2 * (reverse ? glass : k) - uv[i][1])
       if (i > 1) g.idx.push(start, start + (rev ? i : i - 1), start + (rev ? i - 1 : i))
     }
   }

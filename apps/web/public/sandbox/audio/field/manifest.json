@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "clips": {
+    "air": {
+      "file": "air.mp3",
+      "start": 0.12,
+      "duration": 7.2,
+      "loop": true,
+      "gain": 1
+    },
+    "buffet": {
+      "file": "buffet.mp3",
+      "start": 0.12,
+      "duration": 6.66,
+      "loop": true,
+      "gain": 1
+    },
+    "reentry": {
+      "file": "reentry.mp3",
+      "start": 0.12,
+      "duration": 7.38,
+      "loop": true,
+      "gain": 1
+    },
+    "rattle": {
+      "file": "rattle.mp3",
+      "start": 0.12,
+      "duration": 5.76,
+      "loop": true,
+      "gain": 1
+    },
+    "wind": {
+      "file": "wind.mp3",
+      "start": 0.12,
+      "duration": 8.1,
+      "loop": true,
+      "gain": 1
+    },
+    "rain": {
+      "file": "rain.mp3",
+      "start": 0.12,
+      "duration": 6.3,
+      "loop": true,
+      "gain": 1
+    },
+    "sleet": {
+      "file": "sleet.mp3",
+      "start": 0.12,
+      "duration": 5.58,
+      "loop": true,
+      "gain": 1
+    },
+    "grit": {
+      "file": "grit.mp3",
+      "start": 0.12,
+      "duration": 5.94,
+      "loop": true,
+      "gain": 1
+    },
+    "water": {
+      "file": "water.mp3",
+      "start": 0.12,
+      "duration": 7.02,
+      "loop": true,
+      "gain": 1
+    },
+    "port": {
+      "file": "port.mp3",
+      "start": 0.12,
+      "duration": 8.82,
+      "loop": true,
+      "gain": 1
+    },
+    "machinery": {
+      "file": "machinery.mp3",
+      "start": 0.12,
+      "duration": 6.12,
+      "loop": true,
+      "gain": 1
+    },
+    "hydraulics": {
+      "file": "hydraulics.mp3",
+      "start": 0.12,
+      "duration": 5.4,
+      "loop": true,
+      "gain": 1
+    },
+    "touchdown": {
+      "file": "ground.mp3",
+      "start": 0.12,
+      "duration": 1.071,
+      "loop": false,
+      "gain": 1
+    },
+    "skid": {
+      "file": "ground.mp3",
+      "start": 1.431,
+      "duration": 1.178,
+      "loop": false,
+      "gain": 1
+    },
+    "crash": {
+      "file": "ground.mp3",
+      "start": 2.849,
+      "duration": 4.028,
+      "loop": false,
+      "gain": 1
+    },
+    "splash": {
+      "file": "splash.mp3",
+      "start": 0.12,
+      "duration": 5.437,
+      "loop": false,
+      "gain": 1
+    },
+    "bay": {
+      "file": "bay.mp3",
+      "start": 0.12,
+      "duration": 4.424,
+      "loop": false,
+      "gain": 1
+    },
+    "thunder": {
+      "file": "thunder.mp3",
+      "start": 0.12,
+      "duration": 5.518,
+      "loop": false,
+      "gain": 1
+    },
+    "clank": {
+      "file": "fittings.mp3",
+      "start": 0.12,
+      "duration": 1.126,
+      "loop": false,
+      "gain": 1
+    },
+    "creak": {
+      "file": "fittings.mp3",
+      "start": 1.486,
+      "duration": 1.59675,
+      "loop": false,
+      "gain": 1
+    },
+    "latch": {
+      "file": "fittings.mp3",
+      "start": 3.32275,
+      "duration": 0.4869167,
+      "loop": false,
+      "gain": 1
+    },
+    "suspension": {
+      "file": "fittings.mp3",
+      "start": 4.0496667,
+      "duration": 1.567,
+      "loop": false,
+      "gain": 1
+    },
+    "thermal": {
+      "file": "fittings.mp3",
+      "start": 5.8566667,
+      "duration": 1.2088333,
+      "loop": false,
+      "gain": 1
+    },
+    "chain": {
+      "file": "fittings.mp3",
+      "start": 7.3055,
+      "duration": 2.0896667,
+      "loop": false,
+      "gain": 1
+    }
+  }
+}

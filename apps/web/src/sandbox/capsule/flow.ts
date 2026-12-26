@@ -16,6 +16,7 @@ const vertexSource = `
   uniform mat4 world,worldViewProjection;
   varying vec4 stream;
   varying vec3 n,view;
+  varying vec2 parcel;
   void main(){
     vec3 p=position;
     stream=color;
@@ -39,16 +40,31 @@ const vertexSource = `
       float ripple=(.006+.011*min(d,2.))*smoothstep(.29,1.67,d);
       p.yz+=wave*ripple*heat*vec2(cos(a),sin(a));
     }
-    n=mat3(world)*normal;
+    parcel=p.yz;
+    // Inverse transpose for the stretched bow. The flow axes are orthogonal.
+    mat3 pose=mat3(world);
+    n=pose*(normal/vec3(dot(pose[0],pose[0]),dot(pose[1],pose[1]),dot(pose[2],pose[2])));
     view=cameraPosition-(world*vec4(p,1.)).xyz;
     gl_Position=worldViewProjection*vec4(p,1.);
   }`
 
 const fragmentSource = `
   precision highp float;
-  uniform float t,heat,failed;
+  uniform float t,heat,failed,inside;
   varying vec4 stream;
   varying vec3 n,view;
+  varying vec2 parcel;
+  float randomCell(vec2 i){
+    vec3 h=fract(i.xyx*vec3(.11369,.13787,.1087));
+    h+=dot(h,h.zxy+19.73);
+    return fract((h.x+h.y)*h.z);
+  }
+  float eddy(vec2 st){
+    vec2 i=floor(st),f=fract(st);
+    f=f*f*(3.-2.*f);
+    return mix(mix(randomCell(i),randomCell(i+vec2(1.,0.)),f.x),
+               mix(randomCell(i+vec2(0.,1.)),randomCell(i+1.),f.x),f.y);
+  }
   void main(){
     if(stream.w>.5){
       float age=stream.y;
@@ -58,21 +74,38 @@ const fragmentSource = `
       return;
     }
     float layer=stream.x,a=stream.y,d=stream.z;
-    float look=clamp(dot(normalize(n),normalize(view)),0.,1.);
-    float edge=pow(1.-look*.77,2.);
-    float bow=exp(-d*1.64);
+    // From within a luminous shell the exit surface emits toward
+    // the observer too. Do not draw both crossings from outside.
+    float facing=dot(normalize(n),normalize(view));
+    float look=inside>.5?abs(facing):max(facing,0.);
+    float edge=pow(1.-look*.76,2.);
+    float bow=exp(-d*1.47);
     float fade=1.-smoothstep(.54+1.1*heat,2.14+4.56*heat,d);
+    // Evaluate in metres along the moving shell, including its pole.
+    // Advect across the nose into the shearing layer over the shoulder.
+    // The two periodic terms share a phase on both sides of the mesh seam.
+    vec2 at=parcel/(.92+.26*layer);
+    float age=1.97*d+dot(at,at)*.42;
+    vec2 wave=vec2(cos(3.*t-3.2*age),sin(4.*t-2.7*age));
+    vec2 slow=at*4.6+.54*wave;
+    float fold=eddy(slow)+.44*eddy(2.45*slow+wave);
+    vec2 ribs=at*vec2(21.,16.)+vec2(fold*4.5,fold*2.)+wave;
+    float wake=eddy(ribs)+.48*eddy(ribs*vec2(2.7,3.5)+2.*wave);
+    float intensity=.68*fold+.35*wake;
+    float tail=smoothstep(.13,.91,d);
     float shift=sin(6.*a+3.*d-t*6.)*.9+.78*cos(11.*a-d*4.+t*8.);
     float u=a+(.012+.018*min(2.,d))*shift;
-    float ridge=.5+.5*sin(17.*u+layer*2.+.63*sin(9.*a-d*11.+t*18.));
-    float fine=.5+.5*sin(43.*u+.97*cos(4.*a+d*6.-t*15.));
+    float ridge=.5+.5*sin(17.*u+layer*2.+.63*sin(9.*a-d*11.+t*18.)+1.45*wake);
+    float fine=.5+.5*sin(43.*u+.97*cos(4.*a+d*6.-t*15.)+1.9*fold);
     float vein=pow(ridge,4.)*(.42+.58*fine)+.35*pow(fine,6.);
-    float dense=smoothstep(.16,1.22,d);
-    float hot=.42*bow+(.061+.72*edge)*(.95+.31*shift)
-      +dense*(.129+.56*edge)*vein;
-    float opacity=exp(-d*.47)*fade*heat*(1.-layer*.69)*smoothstep(0.,.20,look);
-    vec3 amber=mix(vec3(1.,.103,.018),vec3(1.,.435,.052),bow*.74+vein*.44);
-    vec3 light=amber*hot+vec3(.36,.42,.33)*hot*hot*(1.-layer)*heat;
+    float silk=pow(1.-smoothstep(.012,.26,abs(.85-intensity)),2.);
+    float sheets=.28+1.23*smoothstep(.46,1.18,intensity)+.47*silk;
+    float hot=(.22*bow+.052+.76*edge)*sheets+
+      tail*((.15+.54*edge)*vein+.1*shift)+.052;
+    float opacity=exp(-d*.43)*fade*heat*(1.-layer*.74)*smoothstep(0.,.16,look);
+    vec3 gas=mix(vec3(.62,.052,.051),vec3(1.4,.368,.07),smoothstep(.52,.87,intensity));
+    vec3 amber=mix(gas,vec3(1.32,.58,.16),.21*bow+tail*.48*vein);
+    vec3 light=amber*hot+vec3(.46,.51,.44)*hot*hot*(1.-layer)*heat;
     gl_FragColor=vec4(max(vec3(0.),light)*opacity,1.);
   }`
 
@@ -84,7 +117,7 @@ export function flow(scene: Scene, root: TransformNode) {
     { vertexSource, fragmentSource },
     {
       attributes: ['position', 'normal', 'color'],
-      uniforms: ['world', 'worldViewProjection', 'cameraPosition', 't', 'heat', 'failed'],
+      uniforms: ['world', 'worldViewProjection', 'cameraPosition', 't', 'heat', 'failed', 'inside'],
       needAlphaBlending: true,
     },
   )
@@ -142,7 +175,9 @@ export function flow(scene: Scene, root: TransformNode) {
   mesh.material = m
   mesh.isPickable = false
   return {
-    update(t: number, heat: number, failed: boolean) {
+    update(t: number, heat: number, failed: boolean, inside = false) {
+      m.backFaceCulling = !inside
+      m.setFloat('inside', Number(inside))
       mesh.setEnabled(heat > 0.0001)
       m.setFloat('t', t).setFloat('heat', heat).setFloat('failed', Number(failed))
     },

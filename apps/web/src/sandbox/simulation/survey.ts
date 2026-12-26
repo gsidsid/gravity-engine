@@ -8,9 +8,9 @@ export type Region={
  sea:number,waves:Wave[],site?:SitePlan,flights?:AirLane[]
 }
 export type SurveyRequest={world:WorldKey}&(
- {kind:'terrain'}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}
+ {kind:'terrain'|'region'}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}
 )
-export type SurveyResult={kind:'terrain'|'detail',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'failure',message:string}
+export type SurveyResult={kind:'terrain'|'detail'|'region',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'failure',message:string}
 
 // The worker returns typed views over a single transferred allocation. The
 // lengths and alignment are checked here before we allocate any GPU resources.

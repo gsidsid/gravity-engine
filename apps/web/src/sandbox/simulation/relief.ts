@@ -30,7 +30,7 @@ export function elevation(data:Elevations,x:number,z:number){
  return q[k+4*n+4]*(f+g-1)+(1-g)*b+(1-f)*c
 }
 
-export type Sounding={base:Elevations,detail?:Elevations,sea?:number,port:boolean,site?:SitePlan,range?:boolean}
+export type Sounding={base:Elevations,regional?:Elevations,detail?:Elevations,sea?:number,port:boolean,site?:SitePlan,range?:boolean}
 
 let legacy:Sounding|undefined
 // Reuse the original flight range's rendered height samples and deck datum.

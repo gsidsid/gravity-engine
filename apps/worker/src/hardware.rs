@@ -24,6 +24,8 @@ use serde::{Deserialize, Serialize};
 
 const COLD: f64 = 295.;
 const SIGMA: f64 = 5.670_374_419e-8;
+use crate::descent::{LIFT_EXHAUST, VENTRAL_N};
+
 // Keep in sync with descent.rs. The engine's rated force is 200 kN.
 const EXHAUST: f64 = 460. * 9.80665;
 const LATENT: f64 = 12_000_000.;
@@ -63,6 +65,10 @@ struct Input {
     // Remaining at END of interval, plus actual losses during this interval.
     fuel_kg: f64,
     burned_kg: f64,
+    // Subset of the measured tank loss attributable to the lift jets.
+    // A legacy request represents a main-only burn.
+    #[serde(default)]
+    lift_burned_kg: f64,
     coating_kg: f64,
     ablated_kg: f64,
     // Supply speed relative to terrain only on the leading edge of a crash.
@@ -247,7 +253,9 @@ impl Input {
             || !(0. ..=1e8).contains(&self.fuel_kg)
             || !(0. ..=500.).contains(&self.coating_kg)
             || !(0. ..=500.000_001 - self.coating_kg).contains(&self.ablated_kg)
-            || !(0. ..=self.step_s * 200_000. / EXHAUST + 1e-6).contains(&self.burned_kg)
+            || !(0. ..=self.burned_kg).contains(&self.lift_burned_kg)
+            || self.lift_burned_kg > self.step_s * VENTRAL_N / LIFT_EXHAUST + 1e-6
+            || self.burned_kg - self.lift_burned_kg > self.step_s * 200_000. / EXHAUST + 1e-6
             || !(0. ..=1e6).contains(&self.impact_m_s)
             || (self.step_s == 0.
                 && (self.burned_kg > 0. || self.ablated_kg > 0. || self.impact_m_s > 0.))
@@ -280,7 +288,9 @@ impl Input {
         let mut power = face.shares().map(|fraction| fraction * net_w);
         // Illustrative residual after regenerative cooling, 0.23% of jet
         // kinetic power. Measured fuel use naturally cuts off at exhaustion.
-        power[3] += 0.0023 * 0.5 * EXHAUST.powi(2) * self.burned_kg / self.step_s;
+        let twice_jet_energy = EXHAUST.powi(2) * (self.burned_kg - self.lift_burned_kg)
+            + LIFT_EXHAUST.powi(2) * self.lift_burned_kg;
+        power[3] += 0.0023 * 0.5 * twice_jet_energy / self.step_s;
         let loaded = net_w > 0. || self.burned_kg > 0. || self.dynamic_pressure_pa > 0.;
         let transient = state.parts().iter().any(|p| p.temp_k != COLD);
         if loaded || transient {
@@ -375,6 +385,7 @@ mod tests {
             dynamic_pressure_pa: 0.,
             fuel_kg: 2500.,
             burned_kg: 0.,
+            lift_burned_kg: 0.,
             coating_kg: 0.,
             ablated_kg: 0.,
             impact_m_s: 0.,
@@ -585,6 +596,30 @@ mod tests {
             close(a.temp_k, b.temp_k, 0.01);
             close(a.integrity, b.integrity, 1e-11);
         }
+    }
+
+    #[test]
+    fn simultaneous_jets_have_independent_flow_limits_and_measured_heat() {
+        let mut q = request(0.25);
+        let ventral = q.step_s * VENTRAL_N / LIFT_EXHAUST;
+        let main = q.step_s * 200_000. / EXHAUST;
+        q.lift_burned_kg = ventral;
+        q.burned_kg = main + ventral;
+        let combined = q.advance().unwrap();
+        q.burned_kg += 0.01;
+        assert!(q.advance().is_err());
+        q.burned_kg = ventral + 0.01;
+        q.lift_burned_kg = q.burned_kg;
+        assert!(q.advance().is_err());
+        q.burned_kg = main;
+        assert!(q.advance().is_err());
+        q.lift_burned_kg = main;
+        let lifting = q.advance().unwrap();
+        q.lift_burned_kg = 0.;
+        let accelerating = q.advance().unwrap();
+        assert!(lifting.drive.temp_k > COLD);
+        assert!(lifting.drive.temp_k < accelerating.drive.temp_k);
+        assert!(combined.drive.temp_k > accelerating.drive.temp_k);
     }
 
     #[test]
