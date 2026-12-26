@@ -653,6 +653,8 @@ void main(){
     +textureLod(cloudAway,spot+side,0.).r+textureLod(cloudAway,spot-side,0.).r)/body;
   // A slope that rises into a cloud sinks into it softly.
   float before=smoothstep(.8,1.1,length(ray)*.001/max(.001,away));
+  // Inside a cloud the ship stays in sight of a lens that follows it.
+  before*=smoothstep(.08,.6,length(ray)*.001);
   if(before<=0.)discard;
   outColor=vec4(adopt(sqrt(max(bank.rgb,vec3(0.))/body)),body*before);
 }`
