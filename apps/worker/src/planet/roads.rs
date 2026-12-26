@@ -21,6 +21,8 @@ const SPACING_M: f64 = 68.;
 /// so the finished deck may be as steep as `GRADE`.
 const CLIMB: f64 = 0.12;
 const GRADE: f64 = 0.13;
+/// Largest change of grade at one point of a road.
+const KINK: f64 = 0.2;
 /// Deepest cutting and highest bank at a survey point.
 const DIG_M: f64 = 40.;
 /// How close the deck must come to the level ground of a parcel.
@@ -845,7 +847,35 @@ fn finish<F: FnMut(f64, f64, f64) -> f64>(sections: &mut [Section], survey: &mut
     // Halfway between the highest and the lowest road of that grade.
     let above = spread(&links, level.clone(), 1.).0;
     let below = spread(&links, level, -1.).0;
+    let mut deck: Vec<f64> = above
+        .iter()
+        .zip(&below)
+        .map(|(a, b)| 0.5 * (a + b))
+        .collect();
+    // The ground is a grid, which cuts the corner of a sharp dip or crest.
+    // Moving such a point towards its neighbours makes both pieces flatter. At
+    // level ground the point must stay, so its neighbours move towards it.
+    let mut beside = vec![vec![]; points.len()];
+    for &[a, b] in &ends {
+        beside[a].push(b);
+        beside[b].push(a);
+    }
+    for _ in 0..8 {
+        for i in 0..points.len() {
+            let [a, b] = beside[i][..] else { continue };
+            let [u, v] = [a, b].map(|j| 1. / gap(points[i], points[j]).max(1.));
+            let bend = (deck[a] - deck[i]) * u + (deck[b] - deck[i]) * v;
+            let step = (bend - bend.clamp(-KINK, KINK)) / (u + v);
+            if !fixed[i] {
+                deck[i] += step;
+                continue;
+            }
+            for j in [a, b].into_iter().filter(|&j| !fixed[j]) {
+                deck[j] -= step;
+            }
+        }
+    }
     for (s, e) in sections.iter_mut().zip(&ends) {
-        s.deck = e.map(|i| 0.5 * (above[i] + below[i]));
+        s.deck = e.map(|i| deck[i]);
     }
 }
