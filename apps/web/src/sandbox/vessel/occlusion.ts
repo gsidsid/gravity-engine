@@ -1,8 +1,14 @@
+import { finish } from '../view/slices.ts'
+
 // Project a few evenly spaced sky directions onto small software depth
 // buffers once at assembly time. Visibility rides in the existing colour
 // channel, so joints and recesses keep their depth when the vessel rotates.
 // No per-frame render target, screen-space history or scene-wide postprocess.
-export function bakeVisibility(
+export function bakeVisibility(...input: Parameters<typeof bakeSlices>) {
+  return finish(bakeSlices(...input))
+}
+/** The same work, with a pause after each direction. */
+export function* bakeSlices(
   pos: number[],
   tri: number[],
   norm: number[],
@@ -82,6 +88,7 @@ export function bakeVisibility(
         }
       }
     }
+    yield
     for (let j = 0; j < n; j++) {
       const i = j * 3
       const u = norm[i],
@@ -110,6 +117,7 @@ export function bakeVisibility(
         }
       }
     }
+    yield
   }
   for (let i = 0; i < n; i++) {
     const ratio = blocked[i] / Math.max(0.001, weighted[i])
