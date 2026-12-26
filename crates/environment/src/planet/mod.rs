@@ -1042,7 +1042,9 @@ impl Planet {
         };
         // Waves grind lava to black sand, also where plants hide the rest of it.
         dark = dark.max(crust.lava * (1. - 0.5 * crust.age));
-        let beach = dark * fade((SEA_M + 15. - height) / 6.) * (1. - crust.bowl);
+        let beach = dark
+            * fade((SEA_M + 7. + 14. * (stand - 0.5) + 5. * broken - height) / 7.)
+            * (1. - crust.bowl);
         // The water of a crater lake rises and falls and leaves its salts.
         let stained = crust.bowl * fade((SEA_M + 9. + 14. * (stand - 0.5) - height) / 5.);
         let cover = if raw > 0. {
