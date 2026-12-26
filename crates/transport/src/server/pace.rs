@@ -12,6 +12,14 @@ const STEPS: Duration = Duration::from_millis(50);
 /// So many passes are measured together.
 const PASSES: usize = 8;
 
+/// What the last passes of a writer took, for those who plan the regions.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Work {
+    pub load: Duration,
+    pub slowest: Duration,
+    /// Nothing more should enter.
+    pub full: bool,
+}
 pub(super) struct Pace {
     /// How much of the lateness comes from pauses.
     pause: Duration,
@@ -48,6 +56,14 @@ impl Pace {
     /// Another arrival could take a pass near the time after which pilots are dropped.
     pub fn is_full(&self) -> bool {
         self.load() * 2. > super::TIMEOUT.as_secs_f64()
+    }
+    pub fn work(&self) -> Work {
+        let slowest = self.recent.iter().copied().fold(0., f64::max);
+        Work {
+            load: Duration::from_secs_f64(self.load().max(0.)),
+            slowest: Duration::from_secs_f64(slowest),
+            full: self.is_full(),
+        }
     }
     /// The time that a pass of the loop needs now. One odd pass is no load.
     fn load(&self) -> f64 {
