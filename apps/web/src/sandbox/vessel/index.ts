@@ -15,6 +15,7 @@ import { Shell, tau } from './geometry'
 import { finish } from './finish'
 import { chassis } from './hull'
 import { exhaust } from './plume'
+import { driveHeat, drivePower, registerDrive } from './driveHeat.ts'
 import { type Pod, moduleShell } from './pods'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { hingeLines } from './foils'
@@ -64,7 +65,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
       () => (mesh.isEnabled() ? 1 : 0),
       (t, index, out) => {
         const a = index[t * 3],
-          kind = finishes[a * 2 + 1]
+          kind = Math.abs(finishes[a * 2 + 1])
         out.r = color[a * 4]
         out.g = color[a * 4 + 1]
         out.b = color[a * 4 + 2]
@@ -120,21 +121,42 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     for (const [id, mesh] of modules) mesh.setEnabled(id === pod)
   }
 
+  const fallbackHeat = driveHeat()
   let elapsed = 0,
-    thrust = 0
-  function update(seconds: number, throttle: number, angles?: readonly number[]) {
+    thrust = 0,
+    retained = 0
+  function update(seconds: number, throttle: number, angles?: readonly number[], heat?: number) {
     const dt = seconds - elapsed
     steer(dt > 0 && dt < 1 ? dt : 1, angles)
     elapsed = seconds
-    thrust = throttle
-    const power = Number.isFinite(throttle) ? Math.max(0, Math.min(1, throttle)) : 0
-    // Both shaders use integer multiples of this phase. Wrap in double
+    const power = drivePower(throttle)
+    thrust = power
+    retained =
+      heat === undefined
+        ? fallbackHeat(seconds, power)
+        : Number.isFinite(heat)
+          ? Math.min(1, Math.max(0, heat))
+          : 0
+    // The classic shaders use integer multiples of this phase. Wrap in double
     // precision before the GPU loses sub-frame steps at large time values.
     const t = Number.isFinite(seconds) ? seconds % tau : 0
     const flash = signal(seconds)
-    coat.update(t, power, flash)
-    plume.update(t, power, flash)
+    coat.update(t, power, flash, retained)
+    plume.update(t, power, flash, seconds)
   }
+
+  registerDrive(root, (seconds, power, heat) => {
+    if (heat !== retained) {
+      retained = heat
+      coat.material.setFloat('linerHeat', heat)
+    }
+    // Most frames are cold coast. Touch the volume only if firing or
+    // cutting out, keeping the controller's beacon on its original clock.
+    if (power === thrust && (!power || seconds === elapsed)) return
+    thrust = power
+    coat.material.setFloat('power', power)
+    plume.update(seconds % tau, power, signal(elapsed), seconds)
+  })
 
   fit('freight')
   update(0, 0)
@@ -155,7 +177,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
       fit(active)
       plume.dispose()
       plume = exhaust(scene, root, shape)
-      update(elapsed, thrust)
+      update(elapsed, thrust, undefined, retained)
     },
     update,
     dispose() {
