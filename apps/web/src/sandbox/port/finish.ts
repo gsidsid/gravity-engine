@@ -5,7 +5,7 @@ import { beamBearing, beaconSites } from '../berths/operations'
 import airfields from '../berths/airfields.json' with { type:'json' }
 import { reliefs, transferShader } from './relief'
 import { lampUniforms, sockets, reflector, illuminate } from './practicals'
-import { legendGLSL, plates } from './legends'
+import { legendGLSL, plates } from './plates'
 import { finishedStock } from './stock'
 import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'

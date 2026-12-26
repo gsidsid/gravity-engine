@@ -4,6 +4,7 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Shell } from '../vessel/geometry'
+import { uploadShell } from '../vessel/upload'
 import { vesselCoating } from '../vessel/environment'
 import { visibility } from '../vessel/reveal'
 import { lamps, motors, wells } from './fittings'
@@ -36,7 +37,7 @@ export function createUndercarriage(scene: Scene, root: TransformNode, profile =
   const parts = new Map<AbstractMesh, LandingPart>()
   const batches: { mesh: AbstractMesh; coarse: number; fine: number; closed: number }[] = []
   function upload(shell: Shell, part: LandingPart, name: string, coarse: number, closed = 0) {
-    const mesh = shell.upload('Kestrel • ' + name, root, scene, coating, true)
+    const mesh = uploadShell(shell, 'Kestrel • ' + name, root, scene, coating, true)
     parts.set(mesh, part)
     mount(root, mesh)
     batches.push({ mesh, coarse, closed, fine: shell.idx.length })

@@ -4,10 +4,13 @@ import { regionalTraffic } from './feeder'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Yard, Motion } from './fabrication'
-import { lighting } from './guidance'
+import { lighting } from './optics'
 import { bakingSite, type Flux, type Site } from './irradiance'
-import { fitting, type Works } from './kit'
-import { contact } from './traffic'
+import type { Works } from './kit'
+import { fitting } from './sheets'
+import { raise } from './raise'
+import { worksMesh } from './upload'
+import { contact } from './beams'
 import type { Slices } from '../view/slices'
 import type { Outlet } from './vapour'
 
@@ -40,14 +43,14 @@ export function* mountPort(
   const receiving = arrivals(scene,yard)
   const deliveries = yield* regionalTraffic(scene, yard, routes)
   const feet = contact(scene, root, [...routes, ...deliveries])
-  yield* yard.raise(root, hardware)
+  const standing = yield* raise(yard, root, hardware)
   const lights = lighting(scene, root, works, [], yard.movingLights, outlets)
   yield
   const irradiance = yield* bakingSite(scene, works.lamps, site)
   const nearby=practicals(flux,root,works.lamps,yard.movingLights.lamps)
   flux.texture = irradiance
   yield
-  if (works.g.pos.length) yield* works.build(hardware.material, root, label + ' • utility equipment')
+  if (works.g.pos.length) yield* worksMesh(works, hardware.material, root, label + ' • utility equipment')
   feet.update(0)
   lights.update(0, 0, 0)
   let last = 0
@@ -63,7 +66,7 @@ export function* mountPort(
         feet.update(t)
       }
       flux.lock=receiving?.signal
-      yard.update(t, true)
+      standing.update(t, true)
       nearby()
       lights.update(...args)
     },
