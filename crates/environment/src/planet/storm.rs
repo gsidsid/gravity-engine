@@ -121,6 +121,14 @@ pub(super) struct Mix {
     pub kind: Option<Kind>,
 }
 
+/// A birthplace never changes, so what the land there allows is worked out once.
+fn spot(origin: Vec3) -> [u64; 3] {
+    [origin.x, origin.y, origin.z].map(f64::to_bits)
+}
+
+/// The kinds of storm that a climate allows at one place and time.
+pub(super) type Odds = [Chance; 4];
+
 struct Traits {
     wind: f64,
     turbulence: f64,
@@ -347,7 +355,7 @@ impl Planet {
                 away,
             );
         }
-        if w.biomes.is_empty() {
+        if w.biomes.is_empty() && d.globe.is_none() {
             return;
         }
         let life = (w.lifetime_s * 1e6) as i64;
@@ -395,9 +403,22 @@ impl Planet {
                     let origin = self.settle(center, born);
                     let mut pick = draw(id, 4);
                     // A biome needs no gullies, only the large form.
-                    let biome = self.kept.lend(|memo| self.classify(origin, rough, memo)).1;
-                    let list = w.biomes.get(&biome);
-                    let chosen = list.into_iter().flatten().find(|c| {
+                    let own;
+                    let list = if d.globe.is_some() {
+                        // On a globe the climate decides, without a table.
+                        let odds = || self.chances(origin, born).ok();
+                        let Some(born) = self.odds.at(spot(origin), odds) else {
+                            continue;
+                        };
+                        own = born;
+                        &own[..]
+                    } else {
+                        let biome = self.births.at(spot(origin), || {
+                            self.kept.lend(|memo| self.classify(origin, rough, memo)).1
+                        });
+                        w.biomes.get(&biome).map_or(&[][..], |v| v)
+                    };
+                    let chosen = list.iter().find(|c| {
                         pick -= c.odds;
                         pick < 0.
                     });
@@ -612,7 +633,14 @@ impl Planet {
         };
         let ease = Substance::WATER.fusion_j_kg / rain.fusion_j_kg;
         let heavy = rain.liquid_kg_m3 / Substance::WATER.liquid_kg_m3;
-        let ground = self.kept.lend(|memo| self.sample(chart.up, FINE_M, memo));
+        // The exact height matters little here, and it is dear at a new place.
+        let spacing = if self.spec.globe.is_some() {
+            250.
+        } else {
+            FINE_M
+        };
+        let ground = self.kept.lend(|memo| self.sample(chart.up, spacing, memo));
+        let given = self.spec.globe.map(|_| ground.height_m);
         let position = chart.up * (self.spec.radius_m + ground.height_m + 2.);
         // The newest sample covers seconds and the oldest many minutes.
         let edge = |k: i64| w.lifetime_s * 2. * (k as f64 / SAMPLES as f64).powi(2);
@@ -627,7 +655,7 @@ impl Planet {
             let hours = (old - new) / 3600.;
             let weight = (4. * (1. - (k as f64 + 0.5) / SAMPLES as f64)).min(1.) * hours;
             let inertial = rotate(position, seconds(at) * self.spec.spin_rad_s);
-            let (air, now) = self.observe(inertial, at)?;
+            let (air, now) = self.observe_over(inertial, at, given)?;
             if air.density_kg_m3 == 0. {
                 return Ok(Ground::default());
             }
