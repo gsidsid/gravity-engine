@@ -77,7 +77,7 @@ vec3 blueIce(vec2 p,vec3 v,float px,out float rough,out vec2 lean){
   vec2 w=downwind(p),in_=v.xz/max(.35,sqrt(max(0.,1.77-dot(v.xz,v.xz))));
   vec4 wide=swell(p/37.+2.3),mid_=swell(p/8.3+wide.xy),small=swell(oblique*p/2.1+mid_.xy);
   float pale=sat(.4+.8*wide.x+.55*mid_.x+.35*small.x);
-  vec3 tone=mix(vec3(.045,.15,.24),vec3(.2,.39,.48),pale);
+  vec3 tone=mix(vec3(.115,.225,.33),vec3(.33,.46,.555),pale);
   float white=0.;
   for(int k=0;k<3;k++){
     float size=k==0?23.:k==1?6.1:1.9,seen=1.-smoothstep(.015,.06,px/size);
@@ -100,7 +100,7 @@ vec3 blueIce(vec2 p,vec3 v,float px,out float rough,out vec2 lean){
   }
   // Rime and blown grains lie in the shallow cups that summer left.
   float dust=smoothstep(.1,.5,small.x+.6*mid_.y+.3*wide.y);
-  tone=mix(tone,vec3(.60,.70,.75),sat(white)*.85);
+  tone=mix(tone,vec3(.62,.71,.76),sat(white)*.85);
   tone=mix(tone,vec3(.52,.61,.66),.45*dust);
   vec4 cups=swell(p/.62),long_=swell(w*vec2(.3,.9));
   float dent=1.-smoothstep(.08,.3,px);

@@ -547,8 +547,8 @@ void main(){
     float over=edge+(.5-relief)*mix(.22,.5,bare);
     snow=sheds*smoothstep(-soft,soft,over);
     lip=snow*(1.-smoothstep(0.,.3,over));
-    // Rock beside it is wet and dark.
-    ground*=1.-.4*sheds*(1.-snow)*smoothstep(-.16,0.,over);
+    // Rock beside it is wet and dark, unless it is too cold to melt.
+    ground*=1.-.4*smoothstep(262.,273.,biome.z)*sheds*(1.-snow)*smoothstep(-.16,0.,over);
     // Deep snow hides the rock and has a form of its own: swells, and on them
     // the ridges that the wind has cut.
     float e=max(.03,footing),h=sastrugi(p.xz,footing);
