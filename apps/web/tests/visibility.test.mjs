@@ -720,7 +720,7 @@ test('jittered, rolled and rebased views retain every understory card that can r
   }
 })
 
-async function terminal(t, poses, first = 0, alternatives) {
+async function terminal(t, poses, first = 0, triangles = poses ? 840 : 9000, alternatives) {
   const { StandardMaterial } = await import('@babylonjs/core/Materials/standardMaterial.js')
   const { scene, camera, engine, calls, begin, end, bindings, released } = captureEngine()
   Object.defineProperty(engine, 'version', { value: 2 })
@@ -742,7 +742,7 @@ async function terminal(t, poses, first = 0, alternatives) {
   p.set([0, 0, 0, 1, 0, 0, 0, 1, 0], first * 3)
   mesh.setVerticesData('position', p)
   mesh.setVerticesData('uv', new Float32Array((first + 3) * 2))
-  const indices = new Uint32Array(3 * (poses ? 840 : 9000))
+  const indices = new Uint32Array(3 * triangles)
   for (let k = 0; k < indices.length; k += 6)
     indices.set([first, first + 1, first + 2, first, first + 2, first + 1], k)
   mesh.setIndices(indices)
@@ -840,6 +840,76 @@ test('fixed shell stages a 32-bit camera index list and immediately falls back a
   assert.equal(freed.length, 1)
 })
 
+test('a Range-sized shell stays filtered across repeated eye-box crossings on approach', async (t) => {
+  const triangles = 86718
+  const { mesh, draw, changes } = await terminal(t, null, 0, triangles)
+  const full = [3 * triangles, 1],
+    half = [(3 * triangles) / 2, 1]
+  mesh.position.z = -780
+  mesh.computeWorldMatrix(true)
+  // The shared limit of 8192 triangles leaves the first ten frames unfiltered.
+  for (let k = 0; k < 10; k++) assert.deepEqual(draw(), full)
+  assert.deepEqual(draw(), half)
+  for (let frame = 1; frame <= 120; frame++) {
+    mesh.position.z = -780 + 3.2 * frame
+    mesh.computeWorldMatrix(true)
+    assert.deepEqual(draw(), half, 'frame ' + frame)
+    if (frame % 20 === 0) assert.deepEqual(draw(false), full)
+  }
+  // At most one extra GPU upload per 72 m of straight flight.
+  assert.ok(changes.length > 1 && changes.length <= 6)
+  for (const data of changes) assert.deepEqual([...data.slice(0, 3)], [0, 2, 1])
+})
+
+test('crossing the plane of a shell replaces the previous subset with both windings', async (t) => {
+  const { mesh, draw, changes } = await terminal(t, null)
+  const full = [27000, 1],
+    half = [13500, 1]
+  function at(z) {
+    mesh.position.z = z
+    mesh.computeWorldMatrix(true)
+    return draw()
+  }
+  assert.deepEqual(at(-100), full)
+  assert.deepEqual(at(-100), half)
+  assert.deepEqual(at(-50), half)
+  assert.deepEqual(at(-45), half)
+  assert.deepEqual(at(-20), full)
+  assert.deepEqual(at(10), full)
+  assert.deepEqual(at(70), full)
+  assert.deepEqual(at(110), half)
+  assert.deepEqual([...changes.at(-1).slice(0, 3)], [0, 1, 2])
+})
+
+test('a prepared camera index list never survives a teleport or a lost context', async (t) => {
+  const { mesh, engine, draw, changes } = await terminal(t, null)
+  const full = [27000, 1],
+    half = [13500, 1]
+  function move(z) {
+    mesh.position.z = z
+    mesh.computeWorldMatrix(true)
+  }
+  assert.deepEqual(draw(), full)
+  assert.deepEqual(draw(), half)
+  move(-271)
+  assert.deepEqual(draw(), half)
+  assert.deepEqual(draw(), half)
+  assert.equal(changes.length, 1)
+  // Cross both boxes in one tick. Only the opposite winding survives now.
+  move(320)
+  assert.deepEqual(draw(), full)
+  assert.deepEqual(draw(), half)
+  assert.deepEqual([...changes.at(-1).slice(0, 3)], [0, 1, 2])
+  move(271)
+  assert.deepEqual(draw(), half)
+  assert.deepEqual(draw(), half)
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  move(240)
+  assert.deepEqual(draw(), full)
+  assert.deepEqual(draw(), half)
+  assert.deepEqual([...changes.at(-1).slice(0, 3)], [0, 1, 2])
+})
+
 test('fixed terminal placements share an index list across compact and complete instance draws', async (t) => {
   const poses = new Float32Array(64)
   for (let i = 0; i < 4; i++)
@@ -894,7 +964,7 @@ test('a repacked close batch keeps every face needed by any of its fixed placeme
   const { fixedAlternatives } = await import('../src/sandbox/visibility/facing.ts')
   const live = new Float32Array(64)
   for (let i=0;i<4;i++) Matrix.Translation(i*8,0,-300).copyToArray(live,16*i)
-  const {mesh,draw} = await terminal(t,live,0,live.slice())
+  const {mesh,draw} = await terminal(t,live,0,840,live.slice())
   assert.deepEqual(draw(),[1260,4])
   assert.deepEqual(draw(false),[2520,4])
   fixedAlternatives.delete(mesh)
@@ -903,6 +973,6 @@ test('a repacked close batch keeps every face needed by any of its fixed placeme
   Matrix.RotationY(Math.PI).multiply(Matrix.Translation(3,0,-300)).copyToArray(mixed,48)
   // The filtering decision includes the opposite-facing placement even
   // when that placement currently belongs to the other detail level.
-  const other = await terminal(t,live.slice(),0,mixed)
+  const other = await terminal(t,live.slice(),0,840,mixed)
   assert.deepEqual(other.draw(),[2520,4])
 })

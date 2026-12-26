@@ -154,9 +154,19 @@ export function facing(mesh: Mesh, budget: Budget) {
 
   const box = new Float64Array(6)
   const count = src.length
+  // Stagger the work. The large terminal takes eleven slices by itself.
+  // Short batches can start later and leave the first slices to it.
+  const refresh = count > 4 * perFrame ? 12 : 48
+  // The GPU list remains valid around (x,y,z) while we reuse the CPU
+  // scratch array to assemble the next list around (nextX,nextY,nextZ).
   let x = 0,
     y = 0,
     z = 0,
+    ready = false,
+    visible = 0,
+    nextX = 0,
+    nextY = 0,
+    nextZ = 0,
     processed = 0,
     kept = 0,
     bound = false
@@ -168,6 +178,7 @@ export function facing(mesh: Mesh, budget: Budget) {
   const lost = engine.onContextRestoredObservable.add(() => {
     restore()
     index = undefined
+    ready = false
     processed = 0
   })
   return {
@@ -235,31 +246,52 @@ export function facing(mesh: Mesh, budget: Budget) {
         return
       local.invert()
       const m = local.m
-      const movement = Math.max(Math.abs(m[12] - x), Math.abs(m[13] - y), Math.abs(m[14] - z))
+      const dx = m[12] - x,
+        dy = m[13] - y,
+        dz = m[14] - z
+      const movement = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz))
       if (!Number.isFinite(movement)) return
-      if (movement > travel) processed = 0
-      if (processed !== src.length) {
-        if (!budget.left) return
+      const valid = ready && movement <= travel
+      // A rebase or reversal can leave either box independently.
+      if (
+        processed &&
+        Math.max(Math.abs(m[12] - nextX), Math.abs(m[13] - nextY), Math.abs(m[14] - nextZ)) > travel
+      )
+        processed = 0
+      if (budget.left && processed < count && (!valid || movement >= refresh)) {
         if (!processed) {
-          x = m[12]
-          y = m[13]
-          z = m[14]
-          if (!envelope(box, fixed ?? poses, local, x, y, z)) return
+          // Leave 4 m behind the eye for small reversals near the
+          // threshold. On first use or a jump, centre the box on the eye.
+          const lead = valid ? (travel + refresh - 4) / movement - 1 : 0
+          nextX = m[12] + dx * lead
+          nextY = m[13] + dy * lead
+          nextZ = m[14] + dz * lead
+          if (!envelope(box, fixed ?? poses, local, nextX, nextY, nextZ)) return
           kept = 0
         }
         out ??= p.length / 3 > 65535 ? new Uint32Array(src.length) : new Uint16Array(src.length)
-        const stop = Math.min(processed + budget.left, src.length)
+        const stop = Math.min(processed + budget.left, count)
         kept = append(p, src, box, out, processed, stop, kept)
         budget.left -= stop - processed
         processed = stop
-        if (processed === src.length && kept > 0 && kept < src.length) {
+      }
+      if (!valid) {
+        // Until all indices are certified for this eye, use the full mesh.
+        if (processed !== count || !out) return
+        if (kept > 0 && kept < count) {
           const data = out.subarray(0, kept)
           if (index) engine.updateDynamicIndexBuffer(index, data)
           else index = engine.createIndexBuffer(data, true)
         }
+        x = nextX
+        y = nextY
+        z = nextZ
+        visible = kept
+        ready = true
+        processed = 0
       }
-      if (processed !== src.length || !kept || kept === src.length || !index) return
-      sub.indexCount = kept
+      if (!visible || visible === count || !index) return
+      sub.indexCount = visible
       bound = true
       return index
     },
