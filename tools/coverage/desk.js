@@ -38,7 +38,7 @@ const groups = [
   ['Physics', 'spatial contact assembly mechanisms environment aero'],
   ['Systems', 'networks conversion coupling processes berthing content workshop'],
   ['World', 'regions cosmos travel effects interception'],
-  ['Persistence', 'authority store transport custody exchange'],
+  ['Persistence', 'authority store transport foresight custody exchange'],
   ['Applications', 'fleet worker web host universe'],
 ]
 const gates = ['Baseline', 'Runtime', 'Motion', 'Engineering', 'Multiplayer', 'World', 'Release']

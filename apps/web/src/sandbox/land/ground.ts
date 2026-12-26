@@ -1,5 +1,6 @@
 import { streets } from '../districts/streets'
 import { traceDuff } from './duff'
+import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 
 /** Material of the ground tiles. Where rock, scree, snow and soil lie comes
@@ -8,6 +9,7 @@ import { lighting, air } from './atmosphere'
  * eighteen lookups of one small texture. */
 export const vertexSource =
   lighting +
+  curve +
   `
 attribute vec3 position;
 attribute vec4 normal;
@@ -17,7 +19,10 @@ varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 void main(){
   illuminate(position,uv);
-  gl_Position=worldViewProjection*vec4(position,1.);
+  // Far ground sinks with the planet. Its texture and light stay in place.
+  vec3 sunk=position;
+  sunk.y-=fall((world*vec4(position,1.)).xyz);
+  gl_Position=worldViewProjection*vec4(sunk,1.);
   landPoint=position;
 #ifdef TILED
   side=normal;
@@ -27,7 +32,7 @@ void main(){
   biome=climate;
 #endif
   green=pasture;dry=arid;
-  eye=cameraPosition-(world*vec4(position,1.)).xyz;
+  eye=cameraPosition-(world*vec4(sunk,1.)).xyz;
 }
 `
 

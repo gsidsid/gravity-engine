@@ -106,6 +106,7 @@ EXTRAS = {
     "guidance": ["examples/exploration"],
     "avionics": ["examples/avionics"],
     "interception": ["examples/interception"],
+    "foresight": ["apps/universe/proto", "examples/orbital/contracts"],
     "exchange": ["examples/markets"],
     "experiment": [
         "examples/experiment",

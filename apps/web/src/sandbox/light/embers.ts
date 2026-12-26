@@ -23,7 +23,10 @@ type Patch = { x: number; y: number; z: number; nx: number; ny: number; nz: numb
 /** Gathers glowing triangles into a few sources per face. */
 export class Kindling {
   private readonly cells = new Map<string, Patch>()
-  constructor(private readonly pitch = 9) {}
+  private readonly pitch: number
+  constructor(pitch = 9) {
+    this.pitch = pitch
+  }
 
   /** Corners in metres, colour in display values, luminance in cd/m². */
   add(p: ArrayLike<number>, a: number, b: number, c: number, color: readonly [number, number, number], luminance: number) {

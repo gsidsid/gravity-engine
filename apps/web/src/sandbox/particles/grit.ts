@@ -96,6 +96,8 @@ export function createGrit(scene: Scene) {
   mesh.setVerticesBuffer(buffer.createVertexBuffer('tone', 8, 4))
   mesh.material = material
   mesh.isPickable = false
+  // After every shadow, halo and pane that lies in it.
+  mesh.alphaIndex = Infinity
   mesh.alwaysSelectAsActiveMesh = true
   mesh.setEnabled(false)
   const live: Grain[] = [], pixel = new Vector2(), sky = new Vector3()

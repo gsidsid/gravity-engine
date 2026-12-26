@@ -4,6 +4,7 @@ import { shelter } from './rain'
 import { sunLookup } from './sunmap'
 import { hotSkin } from './shroud'
 import { lampsGLSL } from './lamps'
+import { bodyLimit } from './motion'
 
 const head = `
 precision highp float;
@@ -14,6 +15,8 @@ export const buffers = String.raw`
 uniform highp sampler2D depthMap;
 uniform sampler2D emission,surfaceNormal,surfaceBase,surfaceMeta;
 uniform vec2 full;       // main target in pixels
+// The surface belongs to the ship. Higher numbers are other moving bodies.
+bool aboard(int code){return code/8==1;}
 `
 
 /** One stochastic path for a quarter of the pixels: sun, bounce, reflection. */
@@ -122,7 +125,7 @@ void main(){
     float r=sqrt(u.x)*sunSpread,t=6.2831853*u.y;
     vec3 l=normalize(basis(sunward)*vec3(r*cos(t),r*sin(t),1.));
     sun=sunFromMap(from,kind==3?sunToward:N*turn_(),false);
-    bool shaded=grounded>.5&&code<8&&kind!=3&&nearby(P+N*lift,l,clamp(.12*depth,1.5,60.),clamp(.05*depth,.4,8.),14,stratum(gl_FragCoord.xy,5.).x);
+    bool shaded=grounded>.5&&!aboard(code)&&kind!=3&&nearby(P+N*lift,l,clamp(.12*depth,1.5,60.),clamp(.05*depth,.4,8.),14,stratum(gl_FragCoord.xy,5.).x);
     if(shaded)sun=0.;
     else if(sun<0.)sun=blocked(from,l*turn_(),6000.)?0.:1.;
     else if(sun>0.&&blockedByMovers(from,l*turn_(),1500.))sun=0.;
@@ -132,11 +135,11 @@ void main(){
   // rests for a frame. A negative length says so.
   bool rest=false;
   if(sparing>.5&&((p.x+p.y+int(mod(frame,4096.))/4)&1)==0){
-    vec4 c=before(P,code>7);
+    vec4 c=before(P,aboard(code));
     ivec2 size=textureSize(guidePast,0),t=ivec2(floor((c.xy/c.w*.5+.5)*vec2(size)));
     if(c.w>0.&&t.x>0&&t.y>0&&t.x<size.x-1&&t.y<size.y-1){
       vec4 old=texelFetch(guidePast,t,0);
-      rest=old.z!=0.&&(old.z<0.)==(code>7)&&abs(abs(old.z)-c.w)<.015*c.w+.03&&dot(octDecode(old.xy),N)>.93&&texelFetch(bouncePast,t,0).a>15.;
+      rest=old.z!=0.&&(old.z<0.)==aboard(code)&&abs(abs(old.z)-c.w)<.015*c.w+.03&&dot(octDecode(old.xy),N)>.93&&texelFetch(bouncePast,t,0).a>15.;
     }
   }
   vec3 light=vec3(0.);
@@ -145,18 +148,18 @@ void main(){
   vec3 d=cosineLobe(N,stratum(gl_FragCoord.xy,2.));
   light=sample_(from,d,40.,skyMips*.62,skyGain,true,far);
   // What stands close by hides the sky and gives back a little of its own.
-  if(grounded>.5&&code<8&&nearby(P+N*lift,d,clamp(.09*depth,1.5,14.),clamp(.05*depth,.4,7.),8,stratum(gl_FragCoord.xy,6.).x))light*=.12;
+  if(grounded>.5&&!aboard(code)&&nearby(P+N*lift,d,clamp(.09*depth,1.5,14.),clamp(.05*depth,.4,7.),8,stratum(gl_FragCoord.xy,6.).x))light*=.12;
   light*=min(1.,6./max(.001,luminance(light)));
   bounce=vec4(light,far);
   }
-  if(rough<.45||kind==2){
+  if(rough<.45||kind==2||kind==5){
     vec3 r=glossLobe(V,N,rough,stratum(gl_FragCoord.xy,3.));
     if(dot(r,N)<=0.)r=reflect(-V,N);
     vec3 seen=sample_(from,r,rough<.2?1600.:160.,rough*skyMips*.8,1.25,false,far);
     seen*=min(1.,14./max(.001,luminance(seen)));
     mirror=vec4(seen,min(far,3000.));
   }else mirror=rest?vec4(0.,0.,0.,-1.):vec4(light,60.);
-  guide=vec4(octEncode(N),(code>7?-1.:1.)*depth,sun);
+  guide=vec4(octEncode(N),(aboard(code)?-1.:1.)*depth,sun);
 }`.replaceAll('turn_()', 'turn')
 
 /** Blend this frame's paths into those of the same surface last frame. */
@@ -371,7 +374,7 @@ void main(){
   }
   if(w>1e-4){b/=w;m/=w;}else{b=nb;m=nm;}
   float nv=max(.02,dot(N,V)),nl=max(0.,dot(N,sunward));
-  vec3 f0=mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
+  vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
   float sun=b.a*meta.g;
   vec3 H=normalize(V+sunward);
   float nh=max(0.,dot(N,H)),vh=max(0.,dot(V,H)),a=rough*rough,a2=max(1e-5,a*a);
@@ -396,7 +399,7 @@ void main(){
   }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
   light+=body*b.rgb*ao;
-  if(code>7&&max(max(skinK.x,skinK.y),max(skinK.z,skinK.w))>620.){
+  if(aboard(code)&&max(max(skinK.x,skinK.y),max(skinK.z,skinK.w))>620.){
     vec3 lp=(toShip*vec4(P,1.)).xyz,ln=normalize(mat3(toShip)*N);
     float grain=fract(sin(dot(floor(lp*vec3(2.6,3.1,3.1)),vec3(12.99,78.23,37.72)))*43758.5);
     // Seams and wells shed heat slowly and see hot neighbours.
@@ -422,7 +425,8 @@ export const resolveShader =
 uniform sampler2D lit,past,surfaceMeta;
 uniform highp sampler2D depthMap;
 uniform vec2 full,target,jitter;
-uniform float reset,moving,shipDepth,gale;
+uniform float reset,moving,shipDepth,gale,bodies;
+uniform mat4 bodyBefore[${bodyLimit}];
 vec3 toY(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
 vec3 fromY(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
 vec3 calm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
@@ -459,10 +463,11 @@ void main(){
   mean/=9.;square=sqrt(max(vec3(0.),square/9.-mean*mean));
   float depth=metres(min(nearest,.9999999));
   int code=int(texelFetch(surfaceMeta,front,0).a*255.+.5);
-  bool ship=code>7||depth<shipDepth;
+  bool ship=code/8==1||depth<shipDepth;
+  int body=code/8-2;
   vec2 uv=vUV;
   vec3 P=worldAt((vec2(front)+.5)/full,depth);
-  vec4 c=before(P,ship);
+  vec4 c=body>=0&&body<int(bodies)&&!ship?bodyBefore[body]*vec4(P,1.):before(P,ship);
   // Displacement of the nearest surface, applied to this output pixel.
   vec2 shift=c.xy/c.w*.5+.5-(vec2(front)+.5-jitter)/full;
   uv+=shift;

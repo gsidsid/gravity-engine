@@ -33,8 +33,8 @@
       {
         "name": "edge",
         "on": "shuttle",
-        "eye": [-9, 22.5, 38],
-        "at": [0, 18.5, 27],
+        "eye": [2, 24, 44],
+        "at": [0, 17.5, 30],
         "wait": 2
       }
     ]
@@ -189,6 +189,50 @@
         "weather": {
           "drift": 0.8,
           "wind": [13, 0, 5]
+        }
+      }
+    ]
+  },
+  "dry": {
+    "query": "flight=snowport",
+    "views": [
+      {
+        "eye": [-222, 7, -1166],
+        "at": [-203, 1, -1152],
+        "wait": 3,
+        "name": "wet",
+        "weather": {
+          "rain": 0,
+          "wet": 0.75,
+          "snowDepth": 0,
+          "hoar": 0,
+          "shipWet": 0.75
+        }
+      },
+      {
+        "eye": [-222, 7, -1166],
+        "at": [-203, 1, -1152],
+        "wait": 3,
+        "name": "damp",
+        "weather": {
+          "rain": 0,
+          "wet": 0.4,
+          "snowDepth": 0,
+          "hoar": 0,
+          "shipWet": 0.4
+        }
+      },
+      {
+        "eye": [-222, 7, -1166],
+        "at": [-203, 1, -1152],
+        "wait": 3,
+        "name": "last",
+        "weather": {
+          "rain": 0,
+          "wet": 0.15,
+          "snowDepth": 0,
+          "hoar": 0,
+          "shipWet": 0.15
         }
       }
     ]

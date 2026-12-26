@@ -63,6 +63,12 @@ async function hooks(route) {
     '(window.__sun ? from(window.__sun) : from(morning[world.theme])).normalize()',
     'the sun',
   )
+  if (!body.includes('__scene'))
+    swap(
+      /const scene\s*=\s*new Scene\(engine\)/,
+      (line) => `${line}; window.__scene = scene`,
+      'the scene',
+    )
   if (!body.includes('__lens'))
     swap(
       /const lens\s*=\s*dolly\([^\n]*\n/,
@@ -77,6 +83,13 @@ async function hooks(route) {
 `,
       'the camera',
     )
+  // The ground is placed after the camera and moves with the ship, so the
+  // camera takes its place again once the ground has moved.
+  swap(
+    /\bscene\.render\(\)/,
+    '(window.__lens && camera.seat && (camera.seat.eye.copyFrom(from(window.__lens.eye)), camera.getViewMatrix(true)), scene.render())',
+    'the late camera',
+  )
   await route.fulfill({ response, body })
 }
 
@@ -245,6 +258,10 @@ for (const flight of new Set(views.map((v) => v.flight))) {
     const start = Date.now()
     await page.goto(`http://127.0.0.1:${o.port}/sandbox.html?flight=${flight}&${o.query}`)
     await page.waitForSelector('#space[data-state=ready]', { timeout: 120000 })
+    // Newer versions open before everything is drawn and say when they are done.
+    await page
+      .waitForFunction(() => !(document.querySelector('[data-scenery]')?.dataset.scenery ?? 'whole').replace('whole', ''), null, { timeout: 120000 })
+      .catch(() => say(flight, 'did not finish its scenery'))
     say(flight, 'ready after', ((Date.now() - start) / 1000).toFixed(1), 's')
     await page.evaluate(install)
     await page.evaluate(survey, flight)

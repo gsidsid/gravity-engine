@@ -21,6 +21,7 @@ import {landingRange,soundingAt,type Sounding} from '../simulation/relief'
 import {lensLight} from './lensLight'
 import {Pipeline} from '../light/pipeline'
 import {guide} from '../simulation/guidance'
+import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
 import {createSurface,morning,surfaceLens} from './surface'
@@ -120,6 +121,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const lumen=modern&&engine.version>1?new Pipeline(scene,bay):undefined
  lumen?.setQuality(params.get('quality')??'balanced')
  if(lumen)lumen.view=Number(params.get('buffer')??0)
+ // Glow around lamps costs too much time per frame to be on for everyone yet.
+ if(lumen)lumen.haze.on=params.get('glow')==='on'
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
  const vessel=createVessel(scene),port=createStation(scene),floor=grid(scene)
  const thrusters=createThrusters(scene,vessel.root),heat=createHeat(scene,vessel.root)
@@ -359,11 +362,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   sounding=planetScene?.sounding
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
+    canvas.dataset.scenery=planetScene?.whole?'whole':'loading'
     canvas.dataset.detail=String(planetScene?.detail)
     canvas.dataset.atlas=String(planetScene?.chart??0)
     if(world.theme==='ice')sun.diffuse.set(1,.965,.912)
     if(world.theme==='badlands'||world.theme==='dune')sun.diffuse.set(1,.759,.481)
-  }else if(canvas.dataset.surface){delete canvas.dataset.surface;delete canvas.dataset.detail;delete canvas.dataset.atlas}
+  }else if(canvas.dataset.surface){delete canvas.dataset.surface;delete canvas.dataset.scenery;delete canvas.dataset.detail;delete canvas.dataset.atlas}
   const meridian=(world&&inFlight?.5:.487)+(phi-time*spin)/tau
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
   planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,inFlight?planetScene?.weather:undefined)
@@ -405,6 +409,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(lumen){
     const frame=lumen.frame
     frame.site=planetScene?.apron??(port.root.isEnabled()?port.root:undefined)
+    frame.ground=planetScene?.fixed
     frame.sunward.copyFrom(sun.direction).scaleInPlace(-1).normalize()
     frame.sun.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleToRef(hangar?2.2:5.6,frame.sun)
     frame.sky=scene.metadata?.gravityRadiance
@@ -413,7 +418,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const trial=import.meta.env.DEV?(window as {__weather?:Partial<typeof frame.weather>&{drift?:number}}).__weather:undefined
     // The frozen port keeps its snow. Everything else follows the air.
     const frozen=world?.theme==='ice'
-    climate(frame.weather,t,frozen?.09:0,air?.environment,undefined,[],clearance)
+    const coats=sample.skin?.frost
+    climate(frame.weather,t,frozen?.09:0,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
     frame.weather.yard=frozen?1:0
     if(trial){
       Object.assign(frame.weather,trial)

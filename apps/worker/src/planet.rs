@@ -4,7 +4,7 @@
 mod settlement;
 mod sweep;
 use gravity_environment::planet::{
-    Climate, Definition, Memo, Patch, Planet, Shape, VERSION,
+    Climate, Definition, Memo, Patch, Planet, Shape, Storm, Systems, VERSION,
     water::{Sea, Wave},
 };
 use gravity_spatial::Vec3;
@@ -114,6 +114,7 @@ impl WorldKey {
                 vec![settlement::hub(self.theme)]
             },
             landform: self.shape(),
+            weather: Some(Systems::temperate(40_000.)),
         }
     }
 
@@ -547,6 +548,40 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Some rows of the coarse survey, behind the header and axes of all of it.
+fn band(w: &World, land: &Patch, rows: std::ops::Range<usize>) -> Result<Vec<u8>, String> {
+    let steps = overview();
+    let axis: Vec<_> = steps.iter().map(|&i| f64::from(i) * CELL_M).collect();
+    let mut samples = Vec::with_capacity(steps.len() * rows.len());
+    let mut memo = w.memo.borrow_mut();
+    // The widest gap to a neighbour tells what this place can show.
+    let gap = |k: usize| {
+        let to = |a: usize, b: usize| steps[b] - steps[a];
+        to(k.saturating_sub(1), k).max(to(k, (k + 1).min(steps.len() - 1)))
+    };
+    for b in rows {
+        for (a, &i) in steps.iter().enumerate() {
+            let gap = gap(a).max(gap(b)) as u32;
+            let s = land.vertex(&mut memo, i, steps[b], gap);
+            samples.push(s.ok_or("no even lattice")?);
+        }
+    }
+    Ok(encode(w, &axis, &axis, &samples))
+}
+
+/// Share `part` of `parts` of the coarse survey, so that several workers can
+/// make it together. Together the shares hold what `landscape` sends.
+pub fn share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
+    if !(1..=64).contains(&parts) || part >= parts {
+        return Err("invalid survey share".into());
+    }
+    let w = read(input)?;
+    let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
+    let rows = overview().len();
+    let edge = |k: u32| rows * k as usize / parts as usize;
+    band(&w, land, edge(part)..edge(part + 1))
+}
+
 pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec<u8>, String> {
     if !east.is_finite() || !south.is_finite() {
         return Err("invalid surface origin".into());
@@ -560,28 +595,94 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
             )?;
             Ok(encode(&w, &grid.east_m, &grid.south_m, &grid.samples))
         } else {
-            let steps = overview();
-            let axis: Vec<_> = steps.iter().map(|&i| f64::from(i) * CELL_M).collect();
-            let mut samples = Vec::with_capacity(steps.len() * steps.len());
-            let mut memo = w.memo.borrow_mut();
-            // The widest gap to a neighbour tells what this place can show.
-            let gap = |k: usize| {
-                let to = |a: usize, b: usize| steps[b] - steps[a];
-                to(k.saturating_sub(1), k).max(to(k, (k + 1).min(steps.len() - 1)))
-            };
-            for (b, &j) in steps.iter().enumerate() {
-                for (a, &i) in steps.iter().enumerate() {
-                    let gap = gap(a).max(gap(b)) as u32;
-                    samples.push(land.vertex(&mut memo, i, j, gap).ok_or("no even lattice")?);
-                }
-            }
-            Ok(encode(&w, &axis, &axis, &samples))
+            band(&w, land, 0..overview().len())
         }
     } else if detail {
         Err("no ground mesh at sea".into())
     } else {
         Ok(encode(&w, &[], &[], &[]))
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Outlook {
+    world: WorldKey,
+    /// Inertial position, as in a flight state.
+    position_m: [f64; 3],
+    time_s: f64,
+    reach_m: f64,
+    /// Lightning is listed from `time_s` for this long, up to a minute.
+    #[serde(default)]
+    span_s: f64,
+    /// Clear sunlight on level ground. It dries wet ground.
+    #[serde(default)]
+    sun_w_m2: f64,
+}
+
+#[derive(Serialize)]
+struct Nearby {
+    #[serde(flatten)]
+    storm: Storm,
+    /// Centre in the landing chart, east and south, as `offset_m` of a flight.
+    center_m: [f64; 2],
+}
+
+#[derive(Serialize)]
+struct Flash {
+    /// Seconds after `time_s`.
+    after_s: f64,
+    center_m: [f64; 2],
+    base_m: f64,
+    strength: f64,
+}
+
+/// Storms around a craft, the next lightning, and what the weather has left on
+/// the ground below. For drawing and forecasts. Flight does not read it.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn outlook(input: &str) -> Result<String, String> {
+    if input.len() > 1024 {
+        return Err("oversize outlook request".into());
+    }
+    let q: Outlook = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    if !(0. ..=1e12).contains(&q.time_s) || !(0. ..=60.).contains(&q.span_s) {
+        return Err("outlook time outside limits".into());
+    }
+    let w = q.world.resolve()?;
+    let d = w.planet.definition();
+    let body = rotate(q.position_m.into(), -q.time_s * d.spin_rad_s)
+        .try_normalize(1.)
+        .ok_or("invalid outlook position")?;
+    let t = (q.time_s * 1e6).round() as i64;
+    // The landing chart touches the sphere at +X, with east along +Y.
+    let center_m = |v: [f64; 3]| [v[1], -v[2]].map(|n| n * d.radius_m / v[0].max(1e-3));
+    let storms: Vec<_> = w
+        .planet
+        .storms(body, q.reach_m, t)?
+        .into_iter()
+        .map(|storm| Nearby {
+            center_m: center_m(storm.direction),
+            storm,
+        })
+        .collect();
+    let lightning: Vec<_> = w
+        .planet
+        .lightning(body, q.reach_m, t, t + (q.span_s * 1e6) as i64)?
+        .into_iter()
+        .map(|s| Flash {
+            after_s: (s.at_us - t) as f64 * 1e-6,
+            center_m: center_m(s.direction),
+            base_m: s.base_m,
+            strength: s.strength,
+        })
+        .collect();
+    let ground = w.planet.ground_weather(body, t, q.sun_w_m2)?;
+    serde_json::to_string(&serde_json::json!({
+        "storms": storms,
+        "lightning": lightning,
+        "ground": ground,
+    }))
+    .map_err(|e| e.to_string())
 }
 
 /// South-first equirectangular albedo in sRGB. The surface materials blend
@@ -632,4 +733,46 @@ pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn an_outlook_agrees_with_the_air_that_a_flight_meets() {
+        let key = json!({"theme":"meadow","seed":7,"port":false});
+        let world = WorldKey {
+            theme: Theme::Meadow,
+            seed: 7,
+            port: false,
+        };
+        let w = world.resolve().unwrap();
+        let r = Vec3::x() * 6_373_000.;
+        let (mut stormy, mut flashes) = (0, 0);
+        for hour in 0..200 {
+            let time_s = f64::from(hour) * 1800.;
+            let at = rotate(r, time_s * w.planet.definition().spin_rad_s);
+            let ask = json!({"world":key,"position_m":<[f64; 3]>::from(at),"time_s":time_s,
+                "reach_m":60000.,"span_s":2.});
+            let out: Value = serde_json::from_str(&outlook(&ask.to_string()).unwrap()).unwrap();
+            let storms = out["storms"].as_array().unwrap();
+            let here = w.sensors(at, Vec3::zeros(), time_s).unwrap().weather;
+            // A storm at this point is in the list and covers the point.
+            if here.storm.is_some() {
+                stormy += 1;
+                assert!(storms.iter().any(|s| {
+                    let [e, z]: [f64; 2] = serde_json::from_value(s["center_m"].clone()).unwrap();
+                    s["kind"] == json!(here.storm)
+                        && e.hypot(z) <= s["radius_m"].as_f64().unwrap() * 1.01
+                }));
+            }
+            assert!(storms.iter().all(|s| s["id"].as_u64().unwrap() < 1 << 53));
+            flashes += out["lightning"].as_array().unwrap().len();
+        }
+        println!("{stormy} of 200 samples in a storm, {flashes} flashes");
+        assert!((4..120).contains(&stormy), "{stormy}");
+        assert!(outlook("{}").is_err());
+    }
 }
