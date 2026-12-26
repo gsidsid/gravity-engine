@@ -1,7 +1,7 @@
 //! Air loads on a craft that is given as convex parts. The parts are compiled
 //! once and kept by their text, so a caller can send them with every request.
-use crate::harm::Frame;
-use gravity_aero::hull::{Block, Condition, HINGES, Hinge, Hull, Reading};
+use crate::harm::{Frame, Shape};
+use gravity_aero::hull::{Block, Condition, HINGES, Hinge, Hull, Loss, Reading};
 use gravity_assembly::{Form, Pose};
 use gravity_environment::Air;
 use gravity_spatial::{Point, Rotation, Vec3, rotation};
@@ -24,6 +24,9 @@ struct Part {
     lifting: bool,
     #[serde(default)]
     hinge: Option<Line>,
+    /// The part before this one that it hangs on. Otherwise it is joined where it touches.
+    #[serde(default)]
+    on: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +60,8 @@ pub(crate) struct Design {
     /// Points at the tail, middle and nose, and at both sides.
     probes: [Vec3; 5],
     summary: Summary,
+    /// The parts that were last seen missing, and what the air finds without them.
+    bare: RefCell<Option<(Vec<usize>, Rc<Loss>)>>,
 }
 
 thread_local! {
@@ -127,7 +132,14 @@ impl Design {
         if !(1..=32).contains(&parts.len()) {
             return Err("an airframe needs 1 to 32 parts".into());
         }
-        let shapes = parts.iter().map(|p| (p.points_m.clone(), p.lifting));
+        if (parts.iter().enumerate()).any(|(i, p)| p.on.is_some_and(|on| on >= i)) {
+            return Err("a part must hang on one before it".into());
+        }
+        let shapes = parts.iter().map(|p| Shape {
+            points_m: p.points_m.clone(),
+            foil: p.lifting,
+            on: p.on,
+        });
         let shapes = shapes.collect();
         let blocks: Vec<Block> = parts
             .into_iter()
@@ -156,6 +168,7 @@ impl Design {
                 slope_m2: [0.; 2],
                 rest_m2: 0.,
             },
+            bare: RefCell::default(),
         };
         made.summary = made.measure()?;
         Ok(made)
@@ -172,7 +185,7 @@ impl Design {
         };
         let read = |flow: Vec3, stick: Vec3| {
             let turns: Vec<f64> = self.hinges.iter().map(|h| h.target(stick)).collect();
-            let r = self.read([still; 5], flow * 100., Vec3::zeros(), &turns)?;
+            let r = self.read([still; 5], flow * 100., Vec3::zeros(), &turns, None)?;
             let q = r.dynamic_pressure_pa;
             Ok::<_, String>((r.load.force_n / q, r.load.torque_nm / q))
         };
@@ -220,6 +233,26 @@ impl Design {
         })
     }
 
+    /// What the air finds without these parts.
+    fn without(&self, lost: Vec<usize>) -> Result<Option<Rc<Loss>>, String> {
+        if lost.is_empty() {
+            return Ok(None);
+        }
+        if lost.iter().any(|&i| i >= self.frame.count()) {
+            return Err("unknown part broke off".into());
+        }
+        let mut bare = self.bare.borrow_mut();
+        if let Some((_, loss)) = bare.as_ref().filter(|(known, _)| *known == lost) {
+            return Ok(Some(loss.clone()));
+        }
+        let loss = Rc::new(
+            self.hull
+                .lose(&lost.iter().map(|&i| i as u32 + 1).collect()),
+        );
+        *bare = Some((lost, loss.clone()));
+        Ok(Some(loss))
+    }
+
     /// Force and torque in body axes, for air at the probes in the same axes.
     fn read(
         &self,
@@ -227,16 +260,14 @@ impl Design {
         velocity: Vec3,
         spin: Vec3,
         turns_rad: &[f64],
+        loss: Option<&Loss>,
     ) -> Result<Reading, String> {
         let [rear, middle, front, left, right] = air;
         // Air that rises on one side and sinks on the other rolls the craft
         // like a spin the other way.
         let width = (self.probes[4].z - self.probes[3].z).max(1e-3);
         let curl = (right.velocity_m_s.y - left.velocity_m_s.y) / width;
-        let now = Condition {
-            loss: None,
-            turns_rad,
-        };
+        let now = Condition { loss, turns_rad };
         self.hull.read(
             [&rear, &middle, &front],
             velocity,
@@ -261,6 +292,9 @@ pub(crate) struct Input {
     /// it they start where the stick asks them to be.
     #[serde(default)]
     flaps_rad: Option<Vec<f64>>,
+    /// Parts that broke off, by their place in `parts`.
+    #[serde(default)]
+    lost: Vec<usize>,
 }
 
 #[derive(Serialize)]
@@ -282,6 +316,7 @@ pub(crate) struct Airframe {
     stick: Vec3,
     inertia: f64,
     flaps_rad: Vec<f64>,
+    loss: Option<Rc<Loss>>,
 }
 
 impl Airframe {
@@ -312,6 +347,7 @@ impl Airframe {
             stick,
             inertia: q.inertia_kg_m2,
             flaps_rad,
+            loss: design.without(q.lost)?,
             design,
         })
     }
@@ -352,7 +388,9 @@ impl Airframe {
         });
         let velocity = turn.inverse_transform_vector(&velocity);
         let flaps = self.flaps(elapsed);
-        let r = self.design.read(air, velocity, self.omega, &flaps)?;
+        let r = self
+            .design
+            .read(air, velocity, self.omega, &flaps, self.loss.as_deref())?;
         let (force, torque) = (turn * r.load.force_n, r.load.torque_nm);
         if !force.norm().is_finite() || !torque.norm().is_finite() {
             return Err("airframe load overflow".into());

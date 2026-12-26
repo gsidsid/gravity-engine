@@ -1,8 +1,10 @@
 import { finish } from '../view/slices.ts'
 import { grown, natives, spread } from '../genesis/natives.ts'
 import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
+import { plots, type Plot } from '../simulation/stations.ts'
 import { locate } from './detail.ts'
 import {
+  beach,
   clearance,
   clamp,
   lattice,
@@ -99,10 +101,21 @@ export function* scattering(data: LandData, climate: Float32Array) {
       elevation(data, x + 1.5, z) - elevation(data, x - 1.5, z),
       elevation(data, x, z + 1.5) - elevation(data, x, z - 1.5),
     ) / 3
-  function emit(x: number, z: number, height: number, species: number, shape: number, wading = false) {
+  // Plants are drawn by lot in the metres of the station that owns the land,
+  // and stand where those lie on this chart.
+  let owner: Plot
+  function emit(
+    east: number,
+    south: number,
+    height: number,
+    species: number,
+    shape: number,
+    wading = false,
+  ) {
+    const [x, z] = owner.to(east, south)
     if (clearance(data, x, z) <= 0 || !read.go(x, z)) return
     const h = elevation(data, x, z)
-    if (h < sea - 0.6) return
+    if (h < sea - 0.6 || seeded(seed ^ 0x3b1, east, south) < beach(data, h, read.cover(5))) return
     // A sloping cell can span the entire flooded margin. Use the individual
     // root height for this test: sedges emerge through the surface, whereas
     // mature conifers need enough elevation to clear ordinary wave crests.
@@ -113,7 +126,8 @@ export function* scattering(data: LandData, climate: Float32Array) {
     if (data.port && shape > smooth(clearance(data, x, z) / 48)) return
     // Soil slides off steep ground. Low wood holds on where trees no longer do.
     const hardy = species >= grown ? !natives[species].tree : species > 3
-    if (seeded(seed ^ 0x51ab, x, z) < smooth((steepness(x, z) - (hardy ? 0.85 : 0.7)) / 0.65)) return
+    if (seeded(seed ^ 0x51ab, east, south) < smooth((steepness(x, z) - (hardy ? 0.85 : 0.7)) / 0.65))
+      return
     const a = Math.floor(x / 384),
       b = Math.floor(z / 384)
     const key = a + b * 1000
@@ -129,159 +143,196 @@ export function* scattering(data: LandData, climate: Float32Array) {
     stamp(
       x,
       z,
-      species === 7 ? 0.741 : low ? height * Math.max(0.4, spread[species]) : Math.max(1.73, height * 0.31),
+      species === 7
+        ? 0.741
+        : low
+          ? height * Math.max(0.4, spread[species])
+          : Math.max(1.73, height * 0.31),
       1,
     )
   }
   const dry = theme === 'dune' || theme === 'badlands'
   const far = Math.min(reach, 6700)
-  const plots = (axis: Float64Array, middle: number) => [
-    Math.floor(Math.max(axis[0], middle - far) / plotSide),
-    Math.floor(Math.min(axis[n - 1], middle + far) / plotSide),
-  ]
-  const [west, east] = plots(axis, midX),
-    [north, end] = plots(south, midZ)
   // A plot on the rim of a small survey is read at that rim.
   const within = (axis: Float64Array, v: number) => Math.min(axis[n - 1] - 1e-6, Math.max(axis[0], v))
   const heightAt = (x: number, z: number) => elevation(data, within(axis, x), within(south, z))
-  for (let j = north; j <= end; j++) {
-    yield
-    for (let i = west; i <= east; i++) {
-      if (theme === 'ice') continue
-      const x = (i + 0.5) * plotSide,
-        z = (j + 0.5) * plotSide
-      const d = Math.hypot(x - midX, z - midZ),
-        e = plotSide / 2
-      // Beyond the seats only the coarse survey is known, and it lies tens of
-      // metres off the drawn ground.
-      if (d > 6700 || Math.max(Math.abs(x - midX), Math.abs(z - midZ)) + e > reach) continue
-      if (!read.go(within(axis, x), within(south, z))) continue
-      const area = plotSide * plotSide
-      const [a, b, c, f] = [
-        heightAt(x - e, z - e),
-        heightAt(x + e, z - e),
-        heightAt(x - e, z + e),
-        heightAt(x + e, z + e),
-      ]
-      const slope = Math.hypot(b + f - a - c, c + f - a - b) / (2 * plotSide)
-      const stand = read.of(climate, 3),
-        damp = 0.18 * read.cover(4) + 0.154 * read.cover(2)
-      const kelvin = read.ground(3),
-        moist = read.ground(1),
-        rock = read.ground(2)
-      /** What a root finds here. */
-      const site = (shade = 0) => ({ kelvin, moist, rock, slope, shade })
-      const sparse = 1 - smooth((d - 1840) / 4150)
-      if (kelvin > 270 && d < 3120 && Math.min(a, b, c, f) < sea + 2.1 && Math.max(a, b, c, f) > sea - 0.6) {
-        // Emergent sedges follow the actual water contour. Reed beds continue
-        // beyond the close-view window and let the ground-height solver define
-        // where the flooded edge cuts across every individual triangle.
-        let wet: ReturnType<typeof rivals> | undefined
-        const frond = lot(seed + 31, i, j, 0)
-        const density = smooth((noise(x * 0.031 + z * 0.041, z * 0.021) - 0.168) / 0.531)
-        // Farther out a stem more or less does not show.
-        const kept = Math.min(1, (420 / Math.max(1, d)) ** 1.5)
-        const count = Math.floor(area * 1.627 * density * kept)
-        for (let r = 0; r < count; r++) {
-          const xx = (i + frond()) * plotSide,
-            zz = (j + frond()) * plotSide
-          const tall = frond(),
-            shape = frond()
-          if (!read.go(xx, zz)) continue
-          const h = elevation(data, xx, zz)
-          if (h < sea - 0.59 || h > sea + 2.1) continue
-          const patch = 0.63 * noise(xx * 0.123, zz * 0.218) + 0.37 * noise(xx * 0.61, zz * 0.377)
-          if (patch < 0.39 + 0.091 * Math.abs(h - sea - 0.36)) continue
-          const height = 0.81 + 0.92 * tall + 0.52 * patch
-          // Taller reeds and floating leaves stand in the beds of sedge.
-          const own =
-            h < sea + 0.7 && seeded(seed, xx, zz) < 0.045
-              ? settle((wet ??= rivals(site(), 'wet')), seed, xx, zz)
-              : -1
-          if (own < 0) emit(xx, zz, height, 7, shape)
-          else emit(xx, zz, heightOf(own, height / 2.3, seed, xx, zz), own, shape, true)
-        }
-      }
-      const grove = noise((x - z * 0.33) / 192, (x + z * 0.74) / 291)
-      const ridge =
-        0.53 * noise(x * 0.017 + z * 0.011, z * 0.031) +
-        0.29 * noise(x * 0.071, z * 0.048) +
-        0.18 * noise((x - z) * 0.008, z * 0.009)
-      const cohorts = smooth((ridge - 0.317) / 0.381)
-      // Nothing woody lives where the ground hardly ever thaws.
-      const alive = smooth((kelvin - 258) / 12)
-      const bush = alive * (1 - smooth((d - 980) / 2260)) * 2.3 * smooth((ridge - 0.471) / 0.226)
-      const scrub = bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp)
-      const density = stand * stand * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse
-      let tall: ReturnType<typeof rivals> | undefined, low: typeof tall
-      // Shrubs and trees each come in a fixed order, and the density says how
-      // many of them there are. So a change of it never moves the others.
-      const start = lot(seed + 47, i, j, 0),
-        shrubs = Math.min(400, Math.floor(start() + (area * scrub) / 87)),
-        trees = Math.min(400, Math.floor(start() + (area * density) / 87))
-      for (let t = 0; t < shrubs; t++) {
-        const rand = lot(seed + 59, i, j, t)
-        const xx = (i + rand()) * plotSide,
-          zz = (j + rand()) * plotSide
-        const height = 0.46 + rand() * 1.79
-        const own = settle((low ??= rivals(site(stand), 'low')), seed, xx, zz)
-        // Shrubs of the shared shapes stay where nothing else does better.
-        if (own < 0 || (!dry && seeded(seed, xx, zz) < 0.3)) emit(xx, zz, height, dry ? 6 : 4, rand())
-        else emit(xx, zz, heightOf(own, height / 2.25, seed, xx, zz), own, rand())
-      }
-      for (let t = 0; t < trees; t++) {
-        const rand = lot(seed + 73, i, j, t)
-        const u = rand(),
-          v = rand(),
-          xx = (i + u) * plotSide,
-          zz = (j + v) * plotSide
-        // Species shift together in windward groves. Isolated survivors
-        // appear between the warmer broadleaf belts and dark conifer stands.
-        const species =
-          0.41 * grove + 0.59 * noise((x + u * 15) / 42, (z + v * 19) / 37) + 0.347 * (rand() - 0.5)
-        const was = species < 0.238 ? 2 : species > 0.704 ? 3 : species > 0.43 ? 0 : 1
-        const won = settle((tall ??= rivals(site(), 'tall')), seed, xx, zz, was)
-        const kind = won < 0 ? was : won
-        const large = 3.2 + 11.8 * rand() + 3.8 * cohorts + 3.1 * stand
-        const height =
-          kind < 4 ? large * (kind === 3 ? 0.789 : 1) : heightOf(kind, large / 20, seed, xx, zz)
-        emit(xx, zz, height, kind, rand())
-        if (height > 5 && d < 2600) {
-          // Seeds lodge between roots, where nothing grazes or washes them away.
-          const own = lot(seed + 101, Math.round(xx * 8), Math.round(zz * 8), 0)
-          const around = Math.floor(own() * own() * 4.4 * (1 - 0.55 * stand))
-          low ??= rivals(site(stand), 'low')
-          const woody = low.filter((r) => !natives[r.species].tree)
-          for (let q = 0; q < around; q++) {
-            const way = 6.283185 * own(),
-              off = 0.35 + 0.035 * height * (0.6 + 1.1 * own()),
-              grow = 0.25 + 0.6 * own(),
-              shape = own()
-            const a = xx + Math.cos(way) * off,
-              b = zz + Math.sin(way) * off
-            const kind = settle(woody, seed, a, b)
-            if (kind >= 0) emit(a, b, heightOf(kind, grow, seed, a, b), kind, shape)
+  for (owner of theme === 'ice' ? [] : plots(data.place, [midX, midZ], far)) {
+    const [ownX, ownZ] = owner.from(midX, midZ),
+      row = Math.floor((ownZ - far) / plotSide),
+      column = Math.floor((ownX - far) / plotSide),
+      count = Math.ceil((2 * far) / plotSide) + 1
+    /** 0 where the owner has none of the 512 m block around a plot, 2 for all. */
+    const blocks = new Map<number, number>()
+    const share = (i: number, j: number, side: number) => {
+      let corners = 0
+      for (const [a, b] of [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+        [0.5, 0.5],
+      ])
+        if (owner.owns((i + a) * side, (j + b) * side)) corners++
+      return corners === 5 ? 2 : corners ? 1 : 0
+    }
+    for (let j = row; j <= row + count; j++) {
+      yield
+      for (let i = column; i <= column + count; i++) {
+        const X = (i + 0.5) * plotSide,
+          Z = (j + 0.5) * plotSide
+        const [x, z] = owner.to(X, Z)
+        const d = Math.hypot(x - midX, z - midZ),
+          e = plotSide / 2
+        // Beyond the seats only the coarse survey is known, and it lies tens of
+        // metres off the drawn ground.
+        if (d > 6700 || Math.max(Math.abs(x - midX), Math.abs(z - midZ)) + e > reach) continue
+        const block = Math.floor(i / 16) * 4096 + Math.floor(j / 16)
+        let part = blocks.get(block)
+        if (part === undefined)
+          blocks.set(block, (part = share(Math.floor(i / 16), Math.floor(j / 16), 16 * plotSide)))
+        if (part < 2) part = share(i, j, plotSide)
+        if (!part) continue
+        /** Along a border each owner sows only its own side. */
+        const mine = (x: number, z: number) => part === 2 || owner.owns(x, z)
+        if (!read.go(within(axis, x), within(south, z))) continue
+        const area = plotSide * plotSide
+        const [a, b, c, f] = [
+          heightAt(x - e, z - e),
+          heightAt(x + e, z - e),
+          heightAt(x - e, z + e),
+          heightAt(x + e, z + e),
+        ]
+        const slope = Math.hypot(b + f - a - c, c + f - a - b) / (2 * plotSide)
+        const stand = read.of(climate, 3),
+          damp = 0.18 * read.cover(4) + 0.154 * read.cover(2)
+        const kelvin = read.ground(3),
+          moist = read.ground(1),
+          rock = read.ground(2)
+        /** What a root finds here. */
+        const site = (shade = 0) => ({ kelvin, moist, rock, slope, shade })
+        const sparse = 1 - smooth((d - 1840) / 4150)
+        if (
+          kelvin > 270 &&
+          d < 3120 &&
+          Math.min(a, b, c, f) < sea + 2.1 &&
+          Math.max(a, b, c, f) > sea - 0.6
+        ) {
+          // Emergent sedges follow the actual water contour. Reed beds continue
+          // beyond the close-view window and let the ground-height solver define
+          // where the flooded edge cuts across every individual triangle.
+          let wet: ReturnType<typeof rivals> | undefined
+          const frond = lot(seed + 31, i, j, 0)
+          const density = smooth((noise(X * 0.031 + Z * 0.041, Z * 0.021) - 0.168) / 0.531)
+          // Farther out a stem more or less does not show.
+          const kept = Math.min(1, (420 / Math.max(1, d)) ** 1.5)
+          const count = Math.floor(area * 1.627 * density * kept)
+          for (let r = 0; r < count; r++) {
+            const xx = (i + frond()) * plotSide,
+              zz = (j + frond()) * plotSide
+            const tall = frond(),
+              shape = frond()
+            if (!mine(xx, zz)) continue
+            const [here, down] = owner.to(xx, zz)
+            if (!read.go(here, down)) continue
+            const h = elevation(data, here, down)
+            if (h < sea - 0.59 || h > sea + 2.1) continue
+            const patch = 0.63 * noise(xx * 0.123, zz * 0.218) + 0.37 * noise(xx * 0.61, zz * 0.377)
+            if (patch < 0.39 + 0.091 * Math.abs(h - sea - 0.36)) continue
+            const height = 0.81 + 0.92 * tall + 0.52 * patch
+            // Taller reeds and floating leaves stand in the beds of sedge.
+            const own =
+              h < sea + 0.7 && seeded(seed, xx, zz) < 0.045
+                ? settle((wet ??= rivals(site(), 'wet')), seed, xx, zz)
+                : -1
+            if (own < 0) emit(xx, zz, height, 7, shape)
+            else emit(xx, zz, heightOf(own, height / 2.3, seed, xx, zz), own, shape, true)
           }
         }
-        if ((theme !== 'alpine' && theme !== 'meadow') || height <= 9 || stand <= 0.22 || d >= 4200) continue
-        // Seed a small cohort in the lee of established trees.
-        if (rand() > (0.116 + 0.23 * cohorts) * sparse) continue
-        const azimuth = rand() * Math.PI * 2
-        const apart = 1.6 + 0.224 * height * rand()
-        const birth = rand()
-        const cohort = 1 + Math.floor(rand() * 4.71)
-        for (let q = 0; q < cohort; q++) {
-          const bearing = azimuth + 1.33 * (rand() - 0.5)
-          const away = apart * (0.58 + rand() * 1.61)
-          const childX = xx + Math.cos(bearing) * away,
-            childZ = zz + Math.sin(bearing) * away
-          const young = rand() < 0.32 + 0.36 * birth
-          const specimen = young ? (rand() < 0.22 ? 3 : kind) : 4
-          const age = young ? 0.194 + 0.152 * birth + 0.166 * rand() : 0.082 + 0.059 * rand()
-          const shape = rand()
-          if (clearance(data, childX, childZ) < 3 || !read.go(childX, childZ)) continue
-          if (read.of(climate, 3) < 0.14) continue
-          emit(childX, childZ, Math.min(age * height, young ? 8.4 : 2.2), specimen, shape)
+        const grove = noise((X - Z * 0.33) / 192, (X + Z * 0.74) / 291)
+        const ridge =
+          0.53 * noise(X * 0.017 + Z * 0.011, Z * 0.031) +
+          0.29 * noise(X * 0.071, Z * 0.048) +
+          0.18 * noise((X - Z) * 0.008, Z * 0.009)
+        const cohorts = smooth((ridge - 0.317) / 0.381)
+        // Nothing woody lives where the ground hardly ever thaws.
+        const alive = smooth((kelvin - 258) / 12)
+        const bush = alive * (1 - smooth((d - 980) / 2260)) * 2.3 * smooth((ridge - 0.471) / 0.226)
+        const scrub = bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp)
+        const density = stand * stand * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse
+        let tall: ReturnType<typeof rivals> | undefined, low: typeof tall
+        // Shrubs and trees each come in a fixed order, and the density says how
+        // many of them there are. So a change of it never moves the others.
+        const start = lot(seed + 47, i, j, 0),
+          shrubs = Math.min(400, Math.floor(start() + (area * scrub) / 87)),
+          trees = Math.min(400, Math.floor(start() + (area * density) / 87))
+        for (let t = 0; t < shrubs; t++) {
+          const rand = lot(seed + 59, i, j, t)
+          const xx = (i + rand()) * plotSide,
+            zz = (j + rand()) * plotSide
+          if (!mine(xx, zz)) continue
+          const height = 0.46 + rand() * 1.79
+          const own = settle((low ??= rivals(site(stand), 'low')), seed, xx, zz)
+          // Shrubs of the shared shapes stay where nothing else does better.
+          if (own < 0 || (!dry && seeded(seed, xx, zz) < 0.3)) emit(xx, zz, height, dry ? 6 : 4, rand())
+          else emit(xx, zz, heightOf(own, height / 2.25, seed, xx, zz), own, rand())
+        }
+        for (let t = 0; t < trees; t++) {
+          const rand = lot(seed + 73, i, j, t)
+          const u = rand(),
+            v = rand(),
+            xx = (i + u) * plotSide,
+            zz = (j + v) * plotSide
+          if (!mine(xx, zz)) continue
+          // Species shift together in windward groves. Isolated survivors
+          // appear between the warmer broadleaf belts and dark conifer stands.
+          const species =
+            0.41 * grove + 0.59 * noise((X + u * 15) / 42, (Z + v * 19) / 37) + 0.347 * (rand() - 0.5)
+          const was = species < 0.238 ? 2 : species > 0.704 ? 3 : species > 0.43 ? 0 : 1
+          const won = settle((tall ??= rivals(site(), 'tall')), seed, xx, zz, was)
+          const kind = won < 0 ? was : won
+          const large = 3.2 + 11.8 * rand() + 3.8 * cohorts + 3.1 * stand
+          const height =
+            kind < 4 ? large * (kind === 3 ? 0.789 : 1) : heightOf(kind, large / 20, seed, xx, zz)
+          emit(xx, zz, height, kind, rand())
+          if (height > 5 && d < 2600) {
+            // Seeds lodge between roots, where nothing grazes or washes them away.
+            const own = lot(seed + 101, Math.round(xx * 8), Math.round(zz * 8), 0)
+            const around = Math.floor(own() * own() * 4.4 * (1 - 0.55 * stand))
+            low ??= rivals(site(stand), 'low')
+            const woody = low.filter((r) => !natives[r.species].tree)
+            for (let q = 0; q < around; q++) {
+              const way = 6.283185 * own(),
+                off = 0.35 + 0.035 * height * (0.6 + 1.1 * own()),
+                grow = 0.25 + 0.6 * own(),
+                shape = own()
+              const a = xx + Math.cos(way) * off,
+                b = zz + Math.sin(way) * off
+              const kind = settle(woody, seed, a, b)
+              if (kind >= 0) emit(a, b, heightOf(kind, grow, seed, a, b), kind, shape)
+            }
+          }
+          if ((theme !== 'alpine' && theme !== 'meadow') || height <= 9 || stand <= 0.22 || d >= 4200)
+            continue
+          // Seed a small cohort in the lee of established trees.
+          if (rand() > (0.116 + 0.23 * cohorts) * sparse) continue
+          const azimuth = rand() * Math.PI * 2
+          const apart = 1.6 + 0.224 * height * rand()
+          const birth = rand()
+          const cohort = 1 + Math.floor(rand() * 4.71)
+          for (let q = 0; q < cohort; q++) {
+            const bearing = azimuth + 1.33 * (rand() - 0.5)
+            const away = apart * (0.58 + rand() * 1.61)
+            const childX = xx + Math.cos(bearing) * away,
+              childZ = zz + Math.sin(bearing) * away
+            const young = rand() < 0.32 + 0.36 * birth
+            const specimen = young ? (rand() < 0.22 ? 3 : kind) : 4
+            const age = young ? 0.194 + 0.152 * birth + 0.166 * rand() : 0.082 + 0.059 * rand()
+            const shape = rand()
+            const [here, down] = owner.to(childX, childZ)
+            if (clearance(data, here, down) < 3 || !read.go(here, down)) continue
+            if (read.of(climate, 3) < 0.14) continue
+            emit(childX, childZ, Math.min(age * height, young ? 8.4 : 2.2), specimen, shape)
+          }
         }
       }
     }
@@ -340,7 +391,7 @@ export function understory(data: LandData, x: number, z: number, span: number) {
             b = z0 + east * s - south * c
           if (clearance(data, a, b) <= 0 || !read.go(a, b)) continue
           const h = elevation(data, a, b)
-          if (h > 1720 || h < sea - 0.4) continue
+          if (h > 1720 || h < sea - 0.4 || seeded(seed ^ 0x3b1, a, b) < beach(data, h, read.cover(5))) continue
           const height = (0.124 + 0.562 * rand()) * (0.73 + 0.355 * belt)
           list.push(a, h, b, height, read.at.s, read.at.t, rand(), kind)
         }
@@ -379,7 +430,16 @@ export function* castingCrowns(
         vz = dz * h
       const inv = 1 / (vx * vx + vz * vz + 0.00001)
       const shape = trees[k + 7]
-      const r = 0.59 + h * (shape >= grown ? Math.min(1, 0.9 * spread[shape]) : shape === 3 ? 0.294 : shape === 4 ? 0.68 : 0.224)
+      const r =
+        0.59 +
+        h *
+          (shape >= grown
+            ? Math.min(1, 0.9 * spread[shape])
+            : shape === 3
+              ? 0.294
+              : shape === 4
+                ? 0.68
+                : 0.224)
       const opacity = Math.min(1, h / 0.98)
       const x0 = Math.max(0, Math.ceil(Math.min(a, a + vx) - r)),
         x1 = Math.min(size - 1, Math.floor(Math.max(a, a + vx) + r))
@@ -421,6 +481,7 @@ function banks(data: LandData, x: number, z: number, span: number, list: number[
       )
         continue
       const h = elevation(data, east, south)
+      if (seed() < beach(data, h, read.cover(5))) continue
       const rock = read.ground(2)
       const green = data.biomes ? read.cover(0) + read.cover(1) + 0.72 * read.cover(2) : 1
       const bend = field(east * 0.014, south * 0.021) * 6.83
@@ -432,15 +493,6 @@ function banks(data: LandData, x: number, z: number, span: number, list: number[
       const vitality = smooth(green * 2.47) * (1 - smooth((h - 1430) / 341)) * (1 - clamp(rock))
       if (seed() > vitality * (0.584 + 0.72 * density)) continue
       const height = (0.184 + 0.386 * density) * (0.72 + 0.588 * seed())
-      list.push(
-        east,
-        h,
-        south,
-        height,
-        read.at.s,
-        read.at.t,
-        seed(),
-        seed() < 0.34 ? 9 : 8,
-      )
+      list.push(east, h, south, height, read.at.s, read.at.t, seed(), seed() < 0.34 ? 9 : 8)
     }
 }

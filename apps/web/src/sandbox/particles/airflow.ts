@@ -184,7 +184,9 @@ export class Airflow {
     // not move them all at once.
     const step = s.time_s - this.last,
       jump = !(step >= 0 && step < 1)
-    if (jump) this.marks.clear()
+    // The ground was laid out again around another point, so old marks are elsewhere.
+    const moved = Math.hypot(s.origin_m[0] - this.origin[0], s.origin_m[2] - this.origin[2]) > 2000
+    if (jump || moved) this.marks.clear()
     for (let i = 0; i < 3; i++)
       this.drift[i] = jump ? s.wind_m_s[i] * s.time_s : this.drift[i] + s.wind_m_s[i] * step
     this.last = s.time_s

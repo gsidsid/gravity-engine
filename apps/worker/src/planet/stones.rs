@@ -654,7 +654,7 @@ mod tests {
     fn a_tile_is_the_same_in_any_order() {
         let of = |x, z| stones(WORLD, 3, x, z).unwrap();
         let one = of(4, 3);
-        super::super::LAST.with(|l| l.replace(None));
+        super::super::LAST.take();
         of(-5, 6);
         of(3, 3);
         assert!(one == of(4, 3));

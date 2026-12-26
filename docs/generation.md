@@ -41,6 +41,10 @@ That is 450,000 triangles and 25 MB at most, in four draws.
 
 `feet.ts` draws the last metre of a trunk: ribs over five to eight main roots, which wander, fork and sink into the soil. Its heights are above the ground, and `spray.ts` moves each low corner of a near plant by the drawn ground under it, so roots and creeping stems follow a slope. `scatter.ts` sets small plants between the roots and thins plants out on steep ground, trees between 35° and 53° and low wood a little later. `lawn.ts` piles up leaves around each trunk and lets less grass grow there.
 
+Flowers, ferns, reeds and low bushes between the grass stand by the hundred. `stock.ts` holds up to 84 grown plants, seven of each kind, in one texture, and every place takes one of them, turns it and gives its leaves a pattern of its own: 90 near ones and 420 up to 34 m, 90,000 triangles at most in two draws. `land/company.ts` asks `settle.ts` which kind grows at a place. Reeds stand only at a shore or where the ground is soaked.
+
+The shape of a leaf is four numbers of its genome (`outline` in `leaf.ts`). `bladeHalf` in `kinds.ts` turns them into an edge, for the leaves of near trees and for those on the ground. A fallen leaf is a curled plate of a few triangles, which the shader of `lawn.ts` cuts out, and it comes from the trees that stand within a tree's height of it.
+
 `settle.ts` picks the kind for each place that `scatter.ts` plants. `thrives` in `genome.ts` weighs warmth, water, soil, slope and light. What saves water grows slowly and loses where water is plenty. Every kind has its own wide patches, so neighbours tend to be alike. There is no list per biome.
 
 ## Distant trees
