@@ -280,7 +280,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     float folds=mix(mix(.8,.38,cloudLook.x),mix(1.15,1.4,cloudLook.x),smoothstep(.22,.66,crease));
     // Water between here and the sun, in steps that double.
     float wet=0.,far=.07,before=0.;
-    for(int j=0;j<5;j++){
+    // What lies behind much cloud adds little, and a flat sheet is even inside.
+    int rays=trans>.6?5:trans>.25?4:3;
+    if(cloudBody.w>.6)rays=3;
+    float grow=rays>4?2.3:rays>3?3.04:5.29;
+    for(int j=0;j<rays;j++){
       vec3 s=q+toSun*(before+far)*.5;
       float hs=(s.y-bottom)/deep,edge;
       if(hs>1.)break;
@@ -288,7 +292,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       // The first steps stay under the same part of the cloud.
       float w=bodyAt(s,hs,j<2?g:ground(s.xz),lod+.5+.4*float(j),edge);
       wet+=clamp(w*2.6,0.,1.)*(far-before);
-      before=far;far*=2.3;
+      before=far;far*=grow;
     }
     wet*=cloudStyle.w*mix(.3,1.1,cloudLook.w);
     float sigma=rho*cloudStyle.w*mix(.55,1.,rho);
@@ -309,7 +313,8 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     sum+=share*seen*light;
     mean+=share*t;
     trans*=pass;
-    t+=walk;
+    // Thin cloud never turns solid and would take every step there is.
+    t+=walk*(1.+1.4*smoothstep(.35,.05,rho*cloudStyle.w*walk*6.));
   }
   float solid=1.-trans;
   if(solid<.002)return vec4(0.,0.,0.,1.);

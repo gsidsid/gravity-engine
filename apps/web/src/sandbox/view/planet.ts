@@ -769,9 +769,11 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       const [base, thickness, ...dimmed] = cloudLayer(base_m * 0.001, top_m * 0.001, visibility_m * 0.001, sun.y)
       const top = base + thickness
       shader.setVector4('cloudDeck', deck.set(base, thickness, ...dimmed))
-      const storm = weather.kind === 'storm' ? 1 : Math.min(1, Math.max(0, (precipitation - 0.25) * 2))
+      const { convection, anvil: spread } = weather.clouds ?? {}
+      // The climate gives amounts that change smoothly. Older worlds only name a kind.
+      const storm = Math.max(spread ?? Number(weather.kind === 'storm'), Math.min(1, Math.max(0, (precipitation - 0.25) * 2)))
       // A sheet of cloud closes more of its gaps than single heaps do.
-      const cover = Math.min(1, cloud * (weather.kind === 'stratus' ? 1.3 : 1.18))
+      const cover = Math.min(1, cloud * (1.3 - 0.12 * (convection ?? Number(weather.kind !== 'stratus'))))
       const form = cloudForm(weather.clouds ?? {}, storm, top - base, cloudStyle)
       shader.setVector4('cloudBody', body.set(base, top, cloud > 0.01 ? cover : 0, form.even))
       shader.setVector4('cloudStyle', style.set(cloudSize.tall, form.span, form.bite, form.water))

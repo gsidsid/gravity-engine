@@ -391,8 +391,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    // Picture tests must set precipitation before the terrain, particles
    // and atmospheric scattering consume the same conditions.
    let temperature=a?.temperature_k??293
-   const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number}}).__weather:undefined
+   const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number,sky?:Partial<PlanetWeather>}}).__weather:undefined
    if(staged){
+     Object.assign(weather,staged.sky)
      const rain=clamp((staged.rain??0)/22), snow=clamp((staged.snowfall??0)/7)
      const falls=rain+snow
      if(falls>0){
