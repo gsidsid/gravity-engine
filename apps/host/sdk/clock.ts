@@ -93,6 +93,12 @@ export class WorldClock {
     this.frames = 0
     this.settled = false
   }
+  /** Begin again with the clock of another region, which can be behind. */
+  restart() {
+    this.reset()
+    this.origin = undefined
+    this.newest = 0
+  }
   /** Start a sample. Returns its nonce, or undefined while too many wait for an answer. */
   ask(now: number): bigint | undefined {
     for (const [nonce, { at }] of this.asked) if (now - at > WINDOW_MS) this.asked.delete(nonce)

@@ -182,14 +182,24 @@ fn old_damage_in_a_slow_region_is_not_new_again() {
         if tick % 2 == 0 {
             slow = slow.propose(&[]).unwrap().0;
         }
-        let seen = |state, rate, sky_here| Seen {
-            state,
+        let own = Seen {
+            state: &sky,
             universe_us: sky.now,
-            rate,
-            sky: sky_here,
+            rate: 1.,
+            sky: true,
+            ahead_us: 200_000,
             only: None,
         };
-        let (own, other) = (seen(&sky, 1., true), seen(&slow, 0.5, false));
+        // It may come from another machine.
+        let outline = bincode::serialize(&app.outline(&slow).unwrap()).unwrap();
+        let other = Seen {
+            state: &bincode::deserialize(&outline).unwrap(),
+            universe_us: sky.now,
+            rate: 0.5,
+            sky: false,
+            ahead_us: 200_000,
+            only: None,
+        };
         let shown = damages(&app.look(own, &[other], 3, true).unwrap());
         assert_eq!(shown.len(), 2);
         for (key, d) in &shown {

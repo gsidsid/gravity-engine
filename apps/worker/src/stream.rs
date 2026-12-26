@@ -44,6 +44,11 @@ impl Receiver {
             self.replica = Replica::foreseeing(self.replica.last_event, *rules);
         }
     }
+    /// Call this with each later Welcome. The pilot is in another region, whose first frame
+    /// is complete and whose clock may be behind.
+    pub fn restart(&mut self) {
+        self.replica.restart();
+    }
     /// Return an encoded Ack only on the last chunk, including on missing
     /// baseline. take() then returns the full replacement projection, if any.
     pub fn receive(&mut self, chunk: &[u8]) -> Result<Option<Vec<u8>>, String> {
@@ -78,6 +83,7 @@ impl Receiver {
                     last_event: r.last_event,
                     history_gap: delivery.gap,
                     omitted,
+                    speed: r.speed,
                     count: 1,
                     ..Default::default()
                 }
@@ -131,5 +137,44 @@ mod tests {
         let ack = r.receive(&next.encode_to_vec()).unwrap().unwrap();
         assert!(wire::Ack::decode(ack.as_slice()).unwrap().missing_base);
         assert!(r.take().is_none())
+    }
+    #[test]
+    fn another_region_starts_anew_with_an_older_clock() {
+        for rules in [vec![], Receiver::foresees()] {
+            let mut r = Receiver::new(0);
+            r.welcome(rules);
+            let section = |key: &str| wire::Section {
+                key: key.into(),
+                value: Some(wire::Payload {
+                    feature: "fixture".into(),
+                    data: vec![7],
+                }),
+            };
+            let frame = |id, tick, base, key| wire::Frame {
+                id,
+                tick,
+                at_us: tick as i64 * 16_667,
+                base,
+                count: 1,
+                speed: 35,
+                changed: vec![section(key)],
+                ..Default::default()
+            };
+            r.receive(&frame(1, 900, 0, "sky").encode_to_vec()).unwrap();
+            r.take().unwrap();
+            // Without a new Welcome, time can't go back.
+            let older = frame(2, 600, 0, "region").encode_to_vec();
+            assert!(r.receive(&older).is_err());
+            // Half a frame from the region that the pilot left is dropped.
+            let mut half = frame(2, 903, 1, "lost");
+            half.count = 2;
+            assert!(r.receive(&half.encode_to_vec()).unwrap().is_none());
+            r.restart();
+            let ack = r.receive(&frame(3, 600, 0, "region").encode_to_vec());
+            assert!(ack.unwrap().is_some());
+            let view = wire::Frame::decode(r.take().unwrap().as_slice()).unwrap();
+            assert_eq!((view.tick, view.speed, view.changed.len()), (600, 35, 1));
+            assert_eq!(view.changed[0].key, "region");
+        }
     }
 }
