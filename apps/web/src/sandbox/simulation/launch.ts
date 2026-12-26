@@ -27,6 +27,10 @@ export function launchParameters(query:string,vehicle?:Setup['vehicle']){
    if(at[2]>=0&&at[2]<=20000)setup.height=at[2]
   }
  }
+ // `day=548` starts that many turns of the planet after midsummer in the north.
+ // A year has 1,096 of them.
+ const day=url.get('day')
+ if(day&&/^\d{1,6}$/.test(day)&&Number(day)&&validWorld({...setup,day:Number(day)}))setup.day=Number(day)
  const stand=url.get('stand')
  if(stand&&selectedStand({...setup,stand}))setup.stand=stand
  const camera=url.get('camera')
@@ -38,6 +42,7 @@ export function nextSetup(previous:Setup,mission:Mission,seed?:number):Setup{
  const setup=preset(mission)
  if(previous.vehicle)setup.vehicle=previous.vehicle
  if(previous.hull)setup.hull=previous.hull
+ if(previous.day&&setup.globe)setup.day=previous.day
  // On the globe another number means another place, not another planet.
  const site=seed===undefined?undefined:siteFor(mission,seed)
  if(site)Object.assign(setup,site)
@@ -65,6 +70,8 @@ export function flightAddress(address:string,setup:LandingSetup){
  else url.searchParams.delete('globe')
  if(setup.place)url.searchParams.set('at',[...setup.place.map(v=>v/1e6),...setup.height===undefined?[]:[setup.height]].join(','))
  else url.searchParams.delete('at')
+ if(setup.day)url.searchParams.set('day',String(setup.day))
+ else url.searchParams.delete('day')
  return url
 }
 

@@ -11,7 +11,10 @@ const BEFORE_NOON = 0.62
  * everywhere, so summer has a high sun, the far north a low one, and the
  * polar winter none. The older worlds have one fixed sun each. */
 export function sunOver(world: WorldKey, time_s = 0): Sun {
-  if (world.globe && world.place) return sunAt((world.place[0] / 1e6) * DEG, time_s)
+  if (world.globe && world.place) {
+    const day_s = (2 * Math.PI) / globe.spin_rad_s
+    return sunAt((world.place[0] / 1e6) * DEG, (world.day ?? 0) * day_s + time_s)
+  }
   const [e, u, s] = morning[world.theme]
   const long = Math.hypot(e, u, s)
   return [e / long, u / long, s / long]

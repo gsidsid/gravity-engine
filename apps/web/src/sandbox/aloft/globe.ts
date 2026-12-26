@@ -38,9 +38,9 @@ function split(bytes:Uint8Array){
 /** The planet as one world, wherever a flight has its chart. */
 function whole(world?:WorldKey):WorldKey{
  if(!world)return {theme:'meadow',seed:homeSeed,port:false,globe:true}
- const {theme,seed,globe}=world
+ const {theme,seed,globe,day}=world
  // The theme says nothing about the land of a globe.
- return globe?{theme:'meadow',seed,port:false,globe}:{theme,seed,port:false}
+ return globe?{theme:'meadow',seed,port:false,globe,...day?{day}:{}}:{theme,seed,port:false}
 }
 
 type Held=Tile&{since:number}
