@@ -127,10 +127,24 @@ Each entry has a score, the height, the slope and what is in reach: water, ice, 
 cargo run --release -p gravity-cosmos --example interests -- examples/systems/sol.json Mars
 ```
 
+## Ice
+
+`planet/polar.rs` in `gravity-environment` turns warmth into ice: `pack` on the sea and `sheet` on land. The factory, the maps and the sea all ask these two, and none of them knows a latitude. The warmth comes from `Body::equator_k`, `pole_k` and `Seasons::warmth`, and those from star, distance, tilt and air. Closer to its star the Earth has less ice. A planet on its side has it around the equator.
+
+## The Moon in the game
+
+`worlds/moon.json` holds the size, the orbit and the ground of the Moon, as the factory makes them. The page draws it in the sky from that file: `aloft/orbit.ts` says where it is, `aloft/moon.ts` maps and lights it. After a change to the factory, write the file again:
+
+```sh
+cargo run --release -p gravity-cosmos --example planet -- examples/systems/sol.json Moon > worlds/moon.json
+```
+
+A ship cannot fly there yet, and the Moon does not pull on it.
+
 ## Limits of this version
 
 - `Made::definition` puts the bodies on circles, because [`System`](cosmos.md) has no ellipses yet. Eccentricity only drives tides.
 - `System` ends at 1e12 m from the star. With `Scale::TRUE` that is 6.7 au, so only the inner planets export at true size.
-- One star. No pairs of stars, no moons of moons, no drawing yet.
+- One star. No pairs of stars, no moons of moons. Only the Moon is drawn in the game.
 - Dead stars get a border where gravity is 10,000 g instead of their real surface.
 - Tests: `cargo test --release -p gravity-cosmos --test factory --test ground`.
