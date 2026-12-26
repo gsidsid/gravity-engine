@@ -513,15 +513,15 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
     canvas.dataset.scenery=planetScene?.whole?'whole':'loading'
     canvas.dataset.detail=String(planetScene?.detail)
-    canvas.dataset.atlas=String(planetScene?.chart??0)
     const local=world.globe?planetScene?.weather?.colours:undefined
     if(local)sun.diffuse.set(...local.sun)
     else if(world.theme==='ice')sun.diffuse.set(1,.965,.912)
     else if(world.theme==='badlands'||world.theme==='dune')sun.diffuse.set(1,.759,.481)
-  }else if(canvas.dataset.surface){delete canvas.dataset.surface;delete canvas.dataset.scenery;delete canvas.dataset.detail;delete canvas.dataset.atlas}
-  const meridian=(world&&inFlight?.5:.487)+(phi-time*spin)/tau
+  }else if(canvas.dataset.surface){delete canvas.dataset.surface;delete canvas.dataset.scenery;delete canvas.dataset.detail}
+  // Longitude below the ship.
+  const meridian=phi-time*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
-  planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,inFlight?planetScene?.weather:undefined)
+  planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined)
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
   if(toGlass!==projected){
@@ -576,7 +576,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     planetScene?.ground??(terrain?.root.isEnabled()?terrain.root:undefined),
     following?eye.add(lens.view.nose.scale(lens.range)):
     planetScene?.ground&&eye.lengthSquared()>94*94?eye:undefined)
-  captureHorizon(scene,center,sunDir,meridian,time,sky,latitude)
+  captureHorizon(scene,center,sunDir,meridian,sky,latitude)
   const portSpan=world?.theme==='ice'?7750:world?.theme==='badlands'?6930:6490
   if(lumen){
     const frame=lumen.frame

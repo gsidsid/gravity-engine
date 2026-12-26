@@ -1125,7 +1125,7 @@ pub fn planet_tile(world: &str, face: u32, level: u32, x: i32, y: i32) -> Result
     aloft::tile(world, [face, level], [x, y])
 }
 /// Weather of the whole planet at a time, for rows of a chart: four bytes a
-/// sample, how much is under cloud, how heaped it is, high ice, and dust.
+/// sample, how much is under cloud, how heaped it is, high ice, and a full one.
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn planet_sky(
     world: &str,

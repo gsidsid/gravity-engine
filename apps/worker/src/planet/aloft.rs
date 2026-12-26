@@ -256,22 +256,13 @@ pub(super) fn sky(
         return Err("invalid weather time".into());
     }
     let (_, planet) = planet(input)?;
-    let d = planet.definition();
     let view = View::Whole { width };
-    let turn = seconds * d.spin_rad_s;
-    let (s, c) = turn.sin_cos();
-    // Over most ground, and under all clouds.
-    let r = d.radius_m + 60.;
     let mut out = Vec::with_capacity(((end - from) * width * 4) as usize);
     for y in from..end {
         for x in 0..width {
             let (n, _) = view.sample(x.into(), y.into());
-            let turned = Vec3::new(c * n.x - s * n.y, s * n.x + c * n.y, n.z);
-            let (_, w) = planet.observe(turned * r, (seconds * 1e6) as i64)?;
-            out.extend(
-                [w.cloud, w.convection, w.cirrus, w.dust_kg_m3 / 2e-3]
-                    .map(|v| (v.clamp(0., 1.) * 255.).round() as u8),
-            );
+            let [cloud, heaped, ice] = planet.overcast(n, (seconds * 1e6) as i64)?;
+            out.extend([cloud, heaped, ice, 1.].map(|v| (v.clamp(0., 1.) * 255.).round() as u8));
         }
     }
     Ok(out)
@@ -417,6 +408,21 @@ mod tests {
             View::tile([2, 1], [4, -2]).unwrap(),
         );
         assert!((a.sample(128, 5).0 - b.sample(0, 5).0).norm() < 1e-12);
+    }
+
+    #[test]
+    fn the_sky_is_that_of_the_weather() {
+        let bytes = sky(GLOBE, 32, [0, 16], 5e4).unwrap();
+        assert_eq!(bytes.len(), 32 * 16 * 4);
+        let p = planet(GLOBE).unwrap().1;
+        let (n, _) = View::Whole { width: 32 }.sample(20, 9);
+        let [cloud, ..] = p.overcast(n, 50_000_000_000).unwrap();
+        assert!((f64::from(bytes[(9 * 32 + 20) * 4]) / 255. - cloud).abs() < 0.003);
+        // Some places are clear and others are not.
+        let cover = || bytes.iter().step_by(4);
+        assert!(cover().any(|&v| v < 40) && cover().any(|&v| v > 200));
+        assert!(sky(GLOBE, 32, [0, 17], 0.).is_err());
+        assert!(sky(GLOBE, 32, [0, 1], f64::NAN).is_err());
     }
 
     #[test]

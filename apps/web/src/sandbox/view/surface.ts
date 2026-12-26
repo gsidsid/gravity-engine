@@ -5,8 +5,6 @@ import {createStreetscape} from '../streetscape'
 import {extraction} from '../extraction'
 import {portTheme} from '../berths/reserve'
 import {access,dockTime} from '../berths/operations'
-import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
-import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import {valleyAir} from './weather'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
@@ -120,16 +118,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let approach:ReturnType<typeof approachLights>|undefined
  let warning:ReturnType<typeof signalOptics>|undefined
  let scrub:ReturnType<typeof extraction>|undefined
- let atlas:RawTexture|undefined,airlight:ReturnType<typeof valleyAir>
- let requested=0,working=false
+ let airlight:ReturnType<typeof valleyAir>
+ let working=false
  let regionalRequested=false
  let focus:[number,number]|undefined
- function texture(width:number,pixels:Uint8Array){
-    const t=RawTexture.CreateRGBATexture(pixels,width,width/2,scene,true,false,Texture.TRILINEAR_SAMPLINGMODE)
-    t.name='Planetary reflectance'
-    t.wrapU=Texture.WRAP_ADDRESSMODE;t.wrapV=Texture.CLAMP_ADDRESSMODE;t.anisotropicFilteringLevel=4
-    const old=atlas;atlas=t;old?.dispose()
- }
  function receive(reply:SurveyResult){
    if(reply.kind==='failure'){onFailure(reply.message);return}
    if(reply.kind==='tile'){
@@ -156,7 +148,6 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      seat.cover.set(reply.cover,grain*reply.from*seating.rows);seated+=reply.heights.length
      return
    }
-   if(reply.kind==='atlas'){texture(reply.width,reply.pixels);return}
    // The crew keeps these for itself.
    if(reply.kind==='paint'||reply.kind==='ground')return
    const d=reply.data
@@ -386,7 +377,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const sheltered=nearBay?.inside ?clamp((180+(nearBay.bay.capital?.roof??100)-craft.altitude_m)/19):0
    const weather:PlanetWeather={
      theme:world.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
-     visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas,
+     visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),
      ...world.globe&&a?localAir(a):{}
    }
    state=craft.state
@@ -424,10 +415,6 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        if(sounding)sounding.detail=undefined
        ocean?.setSeabed(undefined,data.sea,true)
      }
-   }
-   const desired=distance>=150000?1024:distance>=12500?512:256
-   if(data&&requested<desired&&!working){
-      requested=desired;send({world,kind:'atlas',width:desired})
    }
    if(land&&active){
       const lift=docked&&port?.receiving?.update(east,south,craft.altitude_m-180,dockTime(sample))||0
@@ -507,7 +494,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(!active||ocean&&!land)standing=!!data
    return {weather,sounding,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
-     ready:standing&&(ported||!close||!!sketch?.stands),whole,detail:!!focus,chart:atlas?.getSize().width??0}
+     ready:standing&&(ported||!close||!!sketch?.stands),whole,detail:!!focus}
  }
  return {world,update,
   /** Whether this ground still serves a flight, or can bring the next one. */
@@ -527,7 +514,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
     streetscape?.dispose();warning?.dispose();approach?.dispose();scrub?.dispose()
     sketch?.dispose()
     if(!port){hub?.dispose();wings?.dispose(false,true)}
-    airlight?.dispose();fallout?.dispose();flights?.dispose();port?.dispose();districts?.dispose();land?.dispose();ocean?.dispose();atlas?.dispose()
+    airlight?.dispose();fallout?.dispose();flights?.dispose();port?.dispose();districts?.dispose();land?.dispose();ocean?.dispose()
  }}
 }
 export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void){
