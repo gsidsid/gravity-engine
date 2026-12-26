@@ -282,7 +282,10 @@ export function intercityPlan(
   ground: Ground,
   clear: Available = () => true,
 ) {
-  const guides = lines.map((line, i) => guideway(line, ground, i))
+  return surveyed(lines.map((line, i) => guideway(line, ground, i)), ground, clear)
+}
+
+export function surveyed(guides:Guide[],ground:Ground,clear:Available){
   const stations = guides.flatMap((g) => g.stations)
   const clearance = footprint(guides)
   return { guides, stations, clearance, ground, clear }
