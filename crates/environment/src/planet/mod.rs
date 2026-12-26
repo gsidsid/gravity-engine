@@ -8,7 +8,7 @@
 pub mod bedrock;
 pub mod dust;
 mod ecology;
-mod globe;
+pub mod globe;
 mod kinds;
 mod known;
 mod landform;

@@ -159,7 +159,7 @@ impl Planet {
         // Still wet air cools at the ground until it gives up its water, here
         // more than there. Over warm land that hardly happens.
         let calm = 1. - fade((wind_m_s[0].hypot(wind_m_s[1]) - 4.) / 9.);
-        let fog = fade((0.75 * damp + 0.25 * calm - 0.66 + 0.7 * patch) / 0.22)
+        let fog = fade((0.75 * damp + 0.25 * calm - 0.62 + 0.7 * patch) / 0.3)
             * calm
             * (1. - 0.75 * warm)
             * (1. - fade(falls_mm_h / 1.5));

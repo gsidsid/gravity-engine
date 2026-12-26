@@ -8,6 +8,7 @@ import {offSite,unpackRubble} from '../land/rubble.ts'
 import {releasedRoads,takeRoads} from '../simulation/releasedRoads.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
 import type {Theme} from '../simulation/worlds.ts'
+import {goTo} from '../simulation/body.ts'
 import {seating,unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 
 const ready=init()
@@ -78,6 +79,7 @@ async function pave(world:SurveyRequest['world'],plan?:Float64Array|null){
 }
 self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
  try{
+    goTo(q.world)
     if(q.kind==='roads'){await pave(q.world,q.plan);return}
     const name=nameOf(q),known=name?await kept.take<SurveyResult>(name):undefined
     if(known){

@@ -127,6 +127,7 @@ export const cloudUniforms = [
   'cloudBend',
   'cloudSteps',
   'tick',
+  'planetKm',
 ]
 export const cloudSamplers = ['cloudBase', 'cloudFine', 'cloudMap']
 

@@ -7,7 +7,7 @@ import { add, initialPose, mag, scale, sub, surfaceVelocity } from '../src/sandb
 import { RADIUS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { attitudeOn, between, directionOn, nearestStation, offsetOn, plots, shares, vectorOn } from '../src/sandbox/simulation/stations.ts'
 import { worldFor } from '../src/sandbox/simulation/worlds.ts'
-import { solve } from './landing.mjs'
+import { older, solve } from './landing.mjs'
 
 const replies = []
 const old = globalThis.self
@@ -40,7 +40,7 @@ for (const [mission, place] of [
   ['dune', [-71000000, 179990000]],
 ])
   test(`${mission} ${place ?? 'home'}: a fast ship changes charts and feels nothing`, async (t) => {
-    const setup = { ...preset(mission), ...(place ? { place } : {}) }
+    const setup = { ...older(mission), ...(place ? { place } : {}) }
     let last = await launch(setup, [0, 0], 30000, [1500, -200, 700])
     const charts = new Set()
     let [jump, turn] = [0, 0]
@@ -86,7 +86,7 @@ test('a ship leaves its port and finds it again', async () => {
 })
 
 test('a ship close to the ground keeps the ground under it', async () => {
-  const setup = preset('meadow')
+  const setup = older('meadow')
   const ground = solve(worldFor(setup), (await launch(setup, [9000, 1000], 9000, [0, 0, 0])).craft.state).ground_m
   // The setup of a save is kept until a command moves the ship.
   const save = saveFrame(await send({ kind: 'reset', setup }))
@@ -99,7 +99,7 @@ test('a ship close to the ground keeps the ground under it', async () => {
 
 test('a flight that begins anywhere is the same flight', async () => {
   const at = (place) =>
-    send({ kind: 'reset', setup: { ...preset('meadow'), ...(place ? { place } : {}) } })
+    send({ kind: 'reset', setup: { ...older('meadow'), ...(place ? { place } : {}) } })
   const [a, b] = [await at(), await at([39732488, -161760629])]
   const east = (t) => {
     const v = surfaceVelocity(t.craft.state)
