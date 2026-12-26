@@ -599,7 +599,8 @@ impl Glaciers {
         let mut way = mul(g, -1. / slope);
         let mut out = Vec::with_capacity(STEPS);
         // The floor of the bowl is level and lies deep in the slope.
-        let mut floor = high - 0.5 * deep * size;
+        let bowl = if land.shape.ridged { 0.9 } else { 0.5 };
+        let mut floor = high - bowl * deep * size;
         let mut last = high;
         for i in 0..STEPS {
             let grown = i as f64 / (STEPS - 1) as f64;
@@ -818,7 +819,13 @@ impl Glaciers {
         let mut rest = ONE;
         let (mut sum, mut total) = (Grad::default(), Grad::default());
         for t in out.troughs.iter().filter(|t| !t.main) {
-            let w = t.sunk.times(free);
+            let mut w = t.sunk.times(free);
+            if land.shape.ridged {
+                // A bowl eats into the crest above it but does not plane it off.
+                let tall = less(cut, t.floor).fade(0.2 * deep, 1.3 * deep);
+                let beside = t.off.fade(0.6 * t.half, 1.6 * t.half);
+                w = w.times(less(ONE, tall.times(beside)));
+            }
             rest = rest.times(less(ONE, w));
             sum = sum.plus(w.times(t.floor));
             total = total.plus(w);
