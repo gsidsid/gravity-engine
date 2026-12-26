@@ -59,7 +59,8 @@ fn color(r: Region) -> [u8; 3] {
         SandSea => [240, 200, 120],
         ClayPan => [235, 225, 205],
         RedBeds => [185, 90, 60],
-        LavaField => [55, 45, 50],
+        LavaField => [30, 22, 28],
+        AshField => [95, 60, 75],
     }
 }
 
