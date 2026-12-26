@@ -29,7 +29,7 @@ import type {Tick,Triple} from '../simulation/schema'
 import type {Sounding} from '../simulation/relief'
 import {seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
-import {crew} from './crew'
+import {summon} from './crew'
 import {rehearse} from './rehearse'
 import {reveal,type Part} from './reveal'
 import {fall} from '../land/curve'
@@ -288,7 +288,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  const parts=scenery()
  const conceal=reveal(scene,()=>standing,()=>close&&!ported&&!sketch?.stands,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
- const workers=crew(world,receive,onFailure)
+ const workers=summon(world,receive,onFailure)
  const send=(q:SurveyRequest)=>workers.ask(q)
  function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number){
    const {air,craft}=sample

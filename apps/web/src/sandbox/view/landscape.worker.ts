@@ -5,6 +5,7 @@ import {decode,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
 import {grid} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
+import {releasedRoads,takeRoads} from '../simulation/releasedRoads.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
 import type {Theme} from '../simulation/worlds.ts'
 import {seating,unpack,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
@@ -40,9 +41,25 @@ function plan(key:string,world:SurveyRequest['world']){
  return {theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,
    districts:site?.districts,roads:site?.roads}
 }
+/** Open while the road plan of a port may still come. */
+let laid:Promise<void>|undefined,settle=()=>{},paved=false
+/** Without a plan in the message, look for one that came with the release or
+ * was kept. The flight worker sends its own if there is none, and `null` means
+ * that nobody has one, so it is planned here. */
+async function pave(world:SurveyRequest['world'],plan?:Float64Array|null){
+ const key=JSON.stringify(world)
+ laid??=new Promise<void>(done=>{settle=done})
+ if(plan===undefined)plan=await releasedRoads(key,ready)??await takeRoads(world)
+ await ready
+ if(paved||plan===undefined)return
+ paved=true
+ if(plan)lay_roads(key,plan)
+ settle()
+}
 const woods=(key:string,world:SurveyRequest['world'])=>wood??=woodland(plan(key,world))
 self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
  try{
+    if(q.kind==='roads'){await pave(q.world,q.plan);return}
     const name=nameOf(q),known=name?await kept.take<SurveyResult>(name):undefined
     if(known){
       // It was kept with the ground that asked for it then.
@@ -62,9 +79,9 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       return
     }
     await ready
+    await laid
     const key=JSON.stringify(q.world)
-    if(q.kind==='roads')lay_roads(key,q.plan)
-    else if(q.kind==='terrain'){
+    if(q.kind==='terrain'){
       const {part,parts}=q
       const packed=parts>1?landscape_share(key,part,parts,...(q.at??[0,0]) as [number,number]):landscape(key,false,0,0)
       const data=unpack(packed,parts>1?q:undefined)
