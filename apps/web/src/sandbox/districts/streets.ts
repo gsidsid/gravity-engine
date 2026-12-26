@@ -308,6 +308,40 @@ vec3 pave(vec3 surface,vec4 road,float coverage,float aa,vec2 gravel,float wet,f
     float rim=smoothstep(.1,1.6,edge+.9*(gravel.r-.5)+.5*(gravel.g-.5));
     return mix(surface,lit,coverage*(1.-rim));
   }
+  // Narrow roads belong to the country: worn asphalt where a few parcels share
+  // one, and a gravel track with grass between the wheels where one uses it.
+  vec3 country=vec3(0.);
+  float rural=1.-smoothstep(8.2,9.,road.z+.9*(gravel.g-.5));
+  if(rural>0.){
+    float loose=1.-smoothstep(4.7,5.6,road.z+.8*(gravel.r-.5));
+    float rough=edge+1.5*(gravel.r-.5)+.9*(gravel.g-.5);
+    float bed=1.-smoothstep(-.35,.35+aa,rough*mix(.6,1.,loose));
+    float wheel=marking(u-mix(.58*road.z,1.25,loose),mix(1.35,.42,loose),max(aa,.3));
+    vec3 tar=vec3(.215,.219,.215),stones=vec3(.36,.335,.285);
+#ifdef GLACIAL
+    tar=mix(tar,vec3(.6,.67,.73),smoothstep(.35,.7,gravel.g-.35*wheel));
+    stones=mix(vec3(.3,.33,.36),vec3(.68,.74,.79),smoothstep(.3,.7,gravel.g-.3*wheel));
+#elif defined(BADLANDS)
+    tar=vec3(.262,.213,.186);
+    stones=vec3(.43,.292,.202);
+#endif
+    // Old patches and long repairs are darker, wheels polish it paler.
+    tar*=.8+.3*gravel.r+.16*gravel.g+.1*wheel;
+    tar*=1.-.2*smoothstep(.62,.7,gravel.r);
+    float worn=.75-.6*gravel.g;
+    float lines=max(marking(edge+.42,.075,aa),marking(u,.075,aa)*marking(fract(s*.0833)*12.-6.,1.5,aa));
+    tar=mix(tar,vec3(.66,.66,.62),lines*worn);
+    stones*=.72+.42*gravel.g+.2*gravel.r+.16*wheel;
+    vec3 day=vec3(.478,.523,.574)*sky+vec3(1.141,.958,.788)*daylight;
+    country=mix(tar,stones,loose)*day*(1.-.266*wet);
+    // Grit that wheels throw off lies along the edge and thins out.
+    float shoulder=1.-smoothstep(.1,2.6+aa,rough);
+    country=mix(mix(surface,stones*day*(1.-.266*wet),.75*shoulder),country,bed);
+    float grown=loose*(1.-smoothstep(.3,.75,u+.5*(gravel.r-.5)))*smoothstep(.25,.6,gravel.g+.2);
+    country=mix(country,surface,.8*grown);
+    country=mix(surface,country,coverage);
+    if(rural>=1.)return country;
+  }
   // The road survey carries the paved half-width. Wider dual roads have
   // a protected third lane and an arctic trench for service equipment.
   float trunk=smoothstep(10.,14.,road.z);
@@ -379,7 +413,7 @@ vec3 pave(vec3 surface,vec4 road,float coverage,float aa,vec2 gravel,float wet,f
   color+=vec3(.812,1.27,1.43)*handoff*apron*(.263+1.71*travel);
   float mulch=smoothstep(-1.71,2.94,edge)*(.437+.22*gravel.r);
   color=mix(color,surface,.094+mulch);
-  return mix(surface,color,coverage);
+  return mix(mix(surface,color,coverage),country,rural);
 }
 ${terrainReceiver}
 #endif
