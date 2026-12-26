@@ -85,6 +85,15 @@ test('a burst that has recovered before the decision keeps the current detail',(
   assert.ok(budget.size.width<initial)
 })
 
+test('automatic sampling retains terrain detail even after sustained load at 1080p',()=>{
+  const auto=frameBudget('auto'), fast=frameBudget('performance')
+  for(let i=0;i<120;i++)auto.update(1920,1080,0,true)
+  assert.ok(auto.size.width>=1600)
+  for(let i=0;i<500;i++)for(const b of [auto,fast])b.update(1920,1080,58,true)
+  assert.ok(auto.size.width>=1280&&auto.size.height>=720)
+  assert.ok(fast.size.width<auto.size.width)
+})
+
 test('stable viewports use a bounded pool and do not change the presentation dimensions',()=>{
   for(const [width,height] of [[1,1],[390,844],[1440,900],[2560,1304],[2819,1187]]){
     const b=frameBudget('auto')

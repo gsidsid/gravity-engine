@@ -17,7 +17,7 @@ export function frameBudget(quality: Quality) {
   const quarter = { width: 1, height: 1 }
   const eighth = { width: 1, height: 1 }
   const window: number[] = []
-  let level = quality === 'performance' ? 1 : 3
+  let level = quality === 'performance' ? 1 : 5
   let stable = 0
   let last = 0
   let previous = 0
@@ -78,7 +78,12 @@ export function frameBudget(quality: Quality) {
   function update(w: number, h: number, ms: number, dynamic: boolean) {
     const width = Math.max(1, Math.floor(w)), height = Math.max(1, Math.floor(h))
     const area = width * height
-    const min = levels.findIndex((n) => n >= area * .20)
+    // Keep at least two thirds of each dimension on ordinary displays.
+    // On very dense panels cap that extra guarantee at 1.27 MP, while
+    // retaining the existing proportional floor. The lower levels remain
+    // available on explicit performance settings.
+    const floor = quality === 'auto' ? Math.min(area * 4/9, 1270000) : 0
+    const min = levels.findIndex((n) => n >= Math.max(area * .20, floor))
     const max = Math.max(min, levels.findIndex((n) =>
       n >= Math.min(area, quality === 'performance' ? 760000 : Infinity)))
     const demand = dynamic && quality !== 'native'

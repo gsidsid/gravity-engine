@@ -207,7 +207,10 @@ export function lensLight(scene:Scene,camera:Camera) {
       const surface=next!==basic&&next.every(p=>p.isReady())
       // Full output resizes reset the history inside begin(). Changes in
       // internal sampling density retain the same normalized viewport.
-      const changed=budget.update(w,h,engine.getDeltaTime(),surface)
+      // Survey assembly, shader linking and the first GPU uploads do not
+      // predict the cost of a flight. Drop those intervals from feedback.
+      const loading=canvas?.dataset.scenery==='loading'||canvas?.dataset.state==='loading'
+      const changed=budget.update(w,h,loading?0:engine.getDeltaTime(),surface)
       const {width,height}=budget.size
       view.history=surface?advanced?.history:undefined
       view.transfer=!!(view.history && extractor && quality!=='native')
