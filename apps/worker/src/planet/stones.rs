@@ -10,7 +10,7 @@ use gravity_environment::planet::{
     Patch, Shape,
     bedrock::{P, Rock, child, dot, unit},
     mesh::{Block, EVEN, Grid, Mesh, Sample, UPRIGHT, Vertex, mesh},
-    rubble::{Ground, Lie, Nest, Rubble, Stone},
+    rubble::{Ground, Lie, Nest, Rest, Rubble, Stone},
     skin::{self, Air, Make, Place, Weather, add, bare, blend, clamp, piece, rise},
 };
 
@@ -27,6 +27,8 @@ pub(super) struct Field {
     nest: Nest,
     /// Constants of the surface, for each of the three rocks.
     paints: [(u32, Make, Weather); 3],
+    /// Mean colour of small stones of each rock, as the screen shows it.
+    tones: [[f64; 3]; 3],
 }
 
 /// The land as something to lie on.
@@ -193,14 +195,40 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
             .map_or(skin::PLAIN, |m| m.0);
         (skin::sub(seed, i as u32), make, skin::weather(sky, &make))
     };
+    let paints = [0, 1, 2].map(paint);
+    let key = child(u64::from(seed), 0x7374);
+    let tones = [0, 1, 2].map(|i: usize| {
+        let mut sum = [0.; 3];
+        for t in 0..48 {
+            let k = child(key, 900 + t);
+            let rest = Rest {
+                foot: [0.; 3],
+                flat: [0., 1., 0.],
+                sunk: 0.2,
+                travel: 0.2,
+            };
+            let stone = Stone::new(k, i, &beds[i].1, 0.03, rest);
+            let d = |n| skin::draw(k as u32, n) - 0.5;
+            let n = unit([d(1), 0.7, d(2)]);
+            let c = colour(
+                &paints[i],
+                &stone,
+                (n.map(|v| 0.02 * v), n),
+                n[1],
+                (0.04, 0.),
+                0.01,
+            );
+            for (s, v) in sum.iter_mut().zip(c) {
+                *s += f64::from(v) / 48.;
+            }
+        }
+        sum
+    });
     Ok(Field {
-        rubble: Rubble::new(
-            child(u64::from(seed), 0x7374),
-            &beds.map(|b| b.1),
-            LARGEST_M,
-        ),
+        rubble: Rubble::new(key, &beds.map(|b| b.1), LARGEST_M),
         nest: Nest::default(),
-        paints: [0, 1, 2].map(paint),
+        paints,
+        tones,
     })
 }
 
@@ -388,6 +416,43 @@ impl Pieces {
     }
 }
 
+/// Texels along the side of a map of gravel, and metres from one to the next.
+/// The browser's `gravel.ts` must use the same.
+const MAP: i32 = 192;
+const MAP_M: f64 = 3.;
+/// Stones too small to be triangles, for the picture of the ground around a
+/// place: the colour of the rock here (3 x u8, as the screen shows it) and the
+/// share of the ground that they cover (u8). `x` and `z` count texels.
+pub fn gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    let w = read(input)?;
+    let patch = w.land.as_ref().ok_or("no ground mesh at sea")?;
+    if x.abs().max(z.abs()) > 6400 {
+        return Err("invalid place for gravel".into());
+    }
+    let land = Land {
+        patch,
+        buried: (w.planet.definition().climate.humidity / 0.3).clamp(0.25, 1.),
+    };
+    let mut nest = w.nest.borrow_mut();
+    if nest.is_none() {
+        *nest = Some(field(&w, patch)?);
+    }
+    let Some(Field { rubble, tones, .. }) = nest.as_ref() else {
+        return Err("no loose rock".into());
+    };
+    let mut out = Vec::with_capacity((4 * MAP * MAP) as usize);
+    for j in 0..MAP {
+        for i in 0..MAP {
+            let at = |c: i32, k: i32| (f64::from(c + k - MAP / 2) + 0.5) * MAP_M;
+            let (px, pz) = (at(x, i), at(z, j));
+            let (share, _) = rubble.hidden(&land, px, pz, LEAST_M / 3.);
+            out.extend(tones[rubble.rock(px, pz)].map(|v| v.round() as u8));
+            out.push((clamp(share) * 255.).round() as u8);
+        }
+    }
+    Ok(out)
+}
+
 /// Numbers for each stone, as f32.
 const ROW: usize = 24;
 /// Little endian: vertices, indices, stones (u32), lowest and highest point
@@ -421,6 +486,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
         rubble,
         nest,
         paints,
+        ..
     }) = nest.as_mut()
     else {
         return Err("no loose rock".into());

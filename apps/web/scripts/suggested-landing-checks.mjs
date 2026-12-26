@@ -89,10 +89,11 @@ for (const mission of Object.keys(approaches).filter((name) => name !== 'forest'
 function growth(world) {
   const key = JSON.stringify(world)
   const survey = unpack(landscape(key, false, 0, 0))
-  const heights = ground_seat(key, seating.step / 8, seating.half, 0, seating.rows)
+  const heights = ground_seat(key, seating.step / 8, seating.half, 0, seating.rows, 0, 0)
   const data = {
     ...world,
     axis: survey.east,
+    south: survey.south,
     vertices: survey.vertices,
     biomes: survey.biomes,
     sea: survey.waves.length ? survey.sea : undefined,

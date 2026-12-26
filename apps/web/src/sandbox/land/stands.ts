@@ -176,12 +176,13 @@ export function* stands(
   let elevation = heights(new Float32Array(1), 1)
   const terrain = drawn ?? heights(new Float32Array(1), 1)
   const bounds = new Vector4()
+  const sheet = new Vector3(...(data.at ?? [0, 0]), coverExtent)
   const materials: ShaderMaterial[] = []
   /** Undergrowth that bends with the shared airflow. */
   const windy: ShaderMaterial[] = []
   const turf =
     lawned(scene, data.theme)
-      ? lawn(root, data, climate, common, cover, coverExtent, terrain, patches)
+      ? lawn(root, data, climate, common, cover, sheet, terrain, patches)
       : undefined
   if (turf) materials.push(...turf.materials)
   const streams = new Set<Buffer>()
@@ -225,7 +226,7 @@ export function* stands(
     if (own) painted = { mesh, mat }
     if (airy) windy.push(mat)
     if (index >= 9) mat.setTexture('shadows', shadows).setVector4('focus', focus)
-    mat.setTexture('shoots', shoots).setTexture('cover', cover).setFloat('extent', coverExtent)
+    mat.setTexture('shoots', shoots).setTexture('cover', cover).setVector3('extent', sheet)
     mat
       .setFloat('layer', index === 7 || index === 8 ? 3 : index)
       .setTexture('atlas', atlas)
@@ -333,7 +334,7 @@ export function* stands(
       uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...canopyUniforms, ...airUniforms],
       samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
     })
-    mat.setTexture('cover', cover).setFloat('extent', coverExtent).setFloat('layer', 6)
+    mat.setTexture('cover', cover).setVector3('extent', sheet).setFloat('layer', 6)
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false
     materials.push(mat)
@@ -578,7 +579,7 @@ export function* stands(
     *shading(x: number, y: number, z: number) {
       light.set(x, y, z)
       lightDirty = true
-      yield* castingCrowns(patches, shade, size, x, y, z)
+      yield* castingCrowns(patches, shade, size, x, y, z, data.at)
       yield
       cover.update(shade)
     },

@@ -279,6 +279,7 @@ mod tests {
                 theme,
                 seed,
                 port: true,
+                place: None,
             }
             .resolve()
             .unwrap();
@@ -322,6 +323,7 @@ mod tests {
             theme: Theme::Alpine,
             seed: 7,
             port: true,
+            place: None,
         }
         .resolve()
         .unwrap();
@@ -366,6 +368,7 @@ mod tests {
             theme,
             seed,
             port: false,
+            place: None,
         };
         let sea = key(Theme::Ocean, 1).resolve().unwrap();
         let haven = sea

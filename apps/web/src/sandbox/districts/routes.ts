@@ -31,6 +31,8 @@ function bin(v: number) {
 }
 function build(data: LandData) {
   const apron = reserve(data.theme, data.districts)
+  // The plots of the outer halls are mostly open ground, the halls are not.
+  const hall = reserve(data.theme, data.districts, true)
   const sections = data.roads ?? none
   const cells = new Map<number, Strip[]>()
   let entries = 0
@@ -78,7 +80,8 @@ function build(data: LandData) {
     }
     return near
   }
-  const clearance = (x: number, z: number) => Math.min(apron(x, z), roadClearance(x, z))
+  const clearance = (x: number, z: number, low = false) =>
+    Math.min((low ? hall : apron)(x, z), roadClearance(x, z))
   /** Height of the road at a place on it. Where roads meet, the closest one
    * decides, as it does in the contact ground. */
   function deck(x: number, z: number) {
