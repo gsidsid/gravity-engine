@@ -1,5 +1,5 @@
 import { splice, spliced } from '../light/splice.ts'
-import { kindsGLSL } from './kinds.ts'
+import { bladesGLSL, kindsGLSL } from './kinds.ts'
 import { grown } from './natives.ts'
 
 // Needles and leaves of a twig from a formula. Position on the card and the
@@ -14,11 +14,13 @@ vec4 fate(uint a,uint b){
   uint k=h*0x9E3779B1u;k^=k>>14;
   return vec4(h&0xFFFFu,h>>16,k&0xFFFFu,k>>16)/65535.;
 }
+flat varying vec4 organCut;
 // Organs along a line of length L. a runs along it, c across.
 void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,inout vec4 best){
-  float len=1./N,lean=broad?.95:.78;
+  float len=1./N,lean=broad?.95:.78,slim=broad?clamp(organCut.x/.46,.22,1.25):1.;
   if(a<-.3*len||a>L+len||abs(c)>1.25*len)return;
-  float per=broad?1.25*N:8.*N,ac=abs(c);
+  // Narrow leaves stand closer together.
+  float per=broad?1.25*N*clamp(1./slim,1.,2.6):8.*N,ac=abs(c);
   float blur=smoothstep(.45,1.4,foot*per);
   if(blur<1.){
     float j0=floor((a-ac/tan(lean))*per);
@@ -37,8 +39,7 @@ void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,ino
         if(u<=0.||u>=1.)continue;
         // Base, tip and the two halves differ from leaf to leaf.
         float side=w>0.?r.w:fract(r.w*7.31);
-        float half_=(.4+.13*r.y+.07*(side-.5))*pow(u,.42+.3*r.z)*pow(1.-u,.62+.5*r.x)*1.75;
-        half_*=1.+.05*sin(u*(34.+14.*r.z)+6.*r.w)+.07*sin(u*9.+side*6.28);
+        float half_=bladeHalf(u,side,organCut,r);
         if(abs(w)>half_)continue;
         vec4 q=fate(key^0x51u,uint(int(j)*2+(c>0.?1:0)+4096));
         if(q.x>.88&&length(vec2(u-.25-.5*q.y,w-.3*(q.z-.5)*half_))<.06+.06*q.w)continue;
@@ -97,7 +98,7 @@ vec4 twigAt(vec2 uv,float species){
 // ribs, spines and flowers. Same rule: where the pixel is and the key of the
 // leaf go in, and a detail smaller than a pixel turns into the share it covers.
 export const cuts = String.raw`
-flat varying vec4 organCut;flat varying vec3 organMiddle,organSpine;varying vec3 organEye;flat varying float organKind;
+flat varying vec3 organMiddle,organSpine;varying vec3 organEye;flat varying float organKind;
 vec3 organN=vec3(0.,1.,0.);bool organFlesh=false;
 // Longest leaflets a third of the way out, as in the grown leaf.
 float leafletAt(float v){return clamp(v<.3?.5+1.36*v:pow(max(0.,1.02-v),.75)*1.17,0.,1.);}
@@ -271,7 +272,7 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
     // Weather turns old plates grey. Where one has fallen it is still red.
     float open_=1.-plate_;
     hue=mix(vec3(1.),mix(mix(vec3(1.),vec3(dot(tint,vec3(.4,.4,.2)))/max(vec3(.004),tint),.6),vec3(1.14,.97,.84),fallen),deep*plate_)*(.8+.3*who.w+.2*(layer-.4))*(1.+.3*g.z);
-    tone=mix(1.-.4*organRind.x*deep,1.-open_*organRind.x*(.45+.4*deep),fine_);
+    tone=mix(1.-.3*organRind.x*deep,1.-open_*organRind.x*(.35+.3*deep),fine_);
     barkDepth=open_*organRind.x*fine_;
   }
   if(organRind.w>.02){
@@ -295,6 +296,8 @@ vec3 organTint(float code,float species,float seed){
   int k=kindAt(species);
   float show=organShow(code),age=code>254.5?0.:floor(code/32.);
   vec3 mean=kindFoliage(k)*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));
+  // Small plants have thinner, duller leaves than a crown in full light.
+  if(kindForm[k].w<.5)mean=.84*mix(vec3(dot(mean,vec3(.25,.6,.15))),mean,.82);
   if(show>4.5&&show<5.5)return kindSpine[k];
   if(show>5.5&&show<6.5)return kindPetal[k];
   if(show>6.5)return kindSeed[k];
@@ -333,7 +336,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       [
         'vec3 leaf=leafTint(species,seed)*lively(species,seed);',
         `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
-  organKind=organShow(code);organCut=kindCut[kindAt(species)];organRind=kindRind[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
+  organKind=organShow(code);organCut=organKind<.5?kindBlade[kindAt(species)]:kindCut[kindAt(species)];organRind=kindRind[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
   organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`,
       ],
       // A small plant stands in the shade of the trees with all of its height.
@@ -377,7 +380,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         `n=normalize(n+vec3(ridge-.5,speck-.5,curl-.5)*.25);
   ${skinned}`,
       ],
-      ['void main(){', organs + cuts + rind + 'void main(){'],
+      ['void main(){', bladesGLSL + organs + cuts + rind + 'void main(){'],
       [
         'vec4 twig=texture2D(shoots,vec2(scale.z,(scale.w+(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.))*.5));',
         'vec4 twig=scale.x>.5?organAt(scale.zw,scale.y,n):vec4(1.);',
