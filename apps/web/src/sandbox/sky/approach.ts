@@ -64,7 +64,9 @@ vec3 approach(vec3 d,float angle,float pixel){
   float altitude=height*.001;
   float e=d.y;
   float bottom=cloudDeck.x;
-  if(e<=0.&&altitude<=bottom)return groundHaze;
+  // The sky reaches below eye level, down to where the planet curves away.
+  float dip=sqrt(2.*max(0.,altitude)/planetKm);
+  if(e<=-dip&&altitude<=bottom)return groundHaze;
   float day=smoothstep(-.14,.15,sun.y);
   float dusk=exp(-abs(sun.y+.031)*14.)*smoothstep(-.16,-.04,sun.y);
   float wet=sat(.67*cloud*cloud+.66*rain);
