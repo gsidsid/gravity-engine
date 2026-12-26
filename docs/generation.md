@@ -11,7 +11,7 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | Plants | `genome.ts`, `founders.ts`, `natives.ts`, `grow.ts`, `leaf.ts` | families as data, inherited by genus, species, valley and individual |
 | Bark and dead wood | `bark.ts`, `decay.ts` | skin that cracks as the stem outgrows it, and rot by years, warmth and wet |
 | Quick draws | `swift.ts` | the draws of `exact.ts` without arrays, equal to the last bit |
-| Plants in the engine | `pack.ts`, `dress.ts`, `quads.ts`, `gardener.worker.ts`, `grove.ts`, `spray.ts`, `kinds.ts` | each near plant grown in a worker into a slot of one buffer, see below |
+| Plants in the engine | `pack.ts`, `dress.ts`, `feet.ts`, `quads.ts`, `gardener.worker.ts`, `grove.ts`, `spray.ts`, `kinds.ts` | each near plant grown in a worker into a slot of one buffer, see below |
 | Who grows where | `settle.ts` | every kind is asked how well it does at a place, and the best takes it |
 | Distant trees | `far.ts`, `far.worker.ts`, `farview.ts`, `order.ts`, `woods.ts` | the same trees from 38 m to the horizon, see below |
 | Stones | `rocks.ts`, `stone.ts`, `blocks.ts` | blocks between beds and cracks |
@@ -37,6 +37,8 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | 100 smaller plants to 47 m, or as far as they can be seen | 220 | 44,000 |
 
 That is 450,000 triangles and 25 MB at most, in four draws.
+
+`feet.ts` draws the last metre of a trunk: ribs over five to eight main roots, which wander, fork and sink into the soil. Its heights are above the ground, and `spray.ts` moves each low corner of a near plant by the drawn ground under it, so roots and creeping stems follow a slope. `scatter.ts` sets small plants between the roots and thins plants out on steep ground, trees between 35° and 53° and low wood a little later. `lawn.ts` piles up leaves around each trunk and lets less grass grow there.
 
 `settle.ts` picks the kind for each place that `scatter.ts` plants. `thrives` in `genome.ts` weighs warmth, water, soil, slope and light. What saves water grows slowly and loses where water is plenty. Every kind has its own wide patches, so neighbours tend to be alike. There is no list per biome.
 

@@ -16,11 +16,23 @@ const trunk = (many) =>
   })
 function grown(k, fine) {
   const out = sheet(3000, 1, 0)
-  const f = { key: child(root(7), k), genome, at: [0, 0, 0], radius: R, ring: trunk(fine ? 12 : 6), own: 1, tone: 1, fine, around: 9, rows: 4 }
+  const f = {
+    key: child(root(7), k),
+    genome,
+    at: [0, 0, 0],
+    radius: R,
+    ring: trunk(fine ? 12 : 6),
+    own: 1,
+    tone: 1,
+    fine,
+    around: 9,
+    rows: 4,
+  }
   feet(out, f)
   const at = new Float32Array(out.data),
     points = []
-  for (let v = 0; v < out.quads() * 4; v++) points.push([...at.subarray((v * stride) / 4, (v * stride) / 4 + 3)])
+  for (let v = 0; v < out.quads() * 4; v++)
+    points.push([...at.subarray((v * stride) / 4, (v * stride) / 4 + 3)])
   return { points, bytes: new Uint8Array(out.data, 0, out.quads() * 4 * stride) }
 }
 
@@ -33,7 +45,11 @@ test('a trunk widens into roots that end in the ground', () => {
       // It hangs on the ring that the trunk ends in, and closes below the ground.
       assert.ok(points.some((p) => Math.abs(p[1] - top) < 1e-6))
       assert.ok(points.every((p) => p[1] <= top + 1e-6))
-      const wide = (low, high) => Math.max(0, ...points.filter((p) => p[1] >= low && p[1] < high).map((p) => Math.hypot(p[0], p[2])))
+      const wide = (low, high) =>
+        Math.max(
+          0,
+          ...points.filter((p) => p[1] >= low && p[1] < high).map((p) => Math.hypot(p[0], p[2])),
+        )
       assert.ok(wide(-1, 0.2) > 2.5 * R, 'roots reach out')
       assert.ok(wide(0.9, top + 1) < 1.6 * R, 'and leave the trunk alone')
       // Whatever ends far out does so under the soil.

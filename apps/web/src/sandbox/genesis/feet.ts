@@ -98,18 +98,54 @@ export function feet(out: Sheet, f: Foot) {
       const v = (q: number) => clamp((grid[q][k][1] - at[1] + 0.5 * R) / long)
       put(grid[m][k], normals[m][k], shows.bark, tone, k / sides, v(m), own, f.around, marks / 32)
       put(grid[m][e], normals[m][e], shows.bark, tone, (k + 1) / sides, v(m), own, f.around, marks / 32)
-      put(grid[m - 1][e], normals[m - 1][e], shows.bark, tone, (k + 1) / sides, v(m - 1), own, f.around, marks / 32)
-      put(grid[m - 1][k], normals[m - 1][k], shows.bark, tone, k / sides, v(m - 1), own, f.around, marks / 32)
+      put(
+        grid[m - 1][e],
+        normals[m - 1][e],
+        shows.bark,
+        tone,
+        (k + 1) / sides,
+        v(m - 1),
+        own,
+        f.around,
+        marks / 32,
+      )
+      put(
+        grid[m - 1][k],
+        normals[m - 1][k],
+        shows.bark,
+        tone,
+        k / sides,
+        v(m - 1),
+        own,
+        f.around,
+        marks / 32,
+      )
     }
   roots.forEach((r, j) => {
     const own = child(key, 340 + j),
       way = ways[r.corner]
     const length = Math.min(3.2, R * (5 + 6 * draw(own, 0)) * (0.5 + 0.6 * r.strong))
-    root(own, add(at, way, 0.8 * R), Math.atan2(way[2], way[0]), length, 0.58 * R * r.strong, R * r.strong, true)
+    root(
+      own,
+      add(at, way, 0.8 * R),
+      Math.atan2(way[2], way[0]),
+      length,
+      0.58 * R * r.strong,
+      R * r.strong,
+      true,
+    )
   })
   /** An arch over the ground that sinks into it. `high` is its height at the
    * trunk, `wide` half its width there. */
-  function root(key: Key, from: P, heading: number, length: number, wide: number, high: number, forks: boolean) {
+  function root(
+    key: Key,
+    from: P,
+    heading: number,
+    length: number,
+    wide: number,
+    high: number,
+    forks: boolean,
+  ) {
     const outward = heading
     const steps = fine ? (forks ? 10 : 6) : 3,
       across = fine ? 4 : 2
@@ -123,7 +159,10 @@ export function feet(out: Sheet, f: Foot) {
       const s = (i / steps) ** 1.35,
         next = ((i + 1) / steps) ** 1.35
       const half = wide * (1.12 - s) ** 0.8 * (1 + 0.16 * bell(key, 20 + i))
-      const crest = high * Math.exp(-6 * s) + wide * (0.62 * (1 - s) - 0.42 * s * s + (s > 0.15 ? 0.16 * bell(key, 40 + i) : 0)) + litter * (1 - s)
+      const crest =
+        high * Math.exp(-6 * s) +
+        wide * (0.62 * (1 - s) - 0.42 * s * s + (s > 0.15 ? 0.16 * bell(key, 40 + i) : 0)) +
+        litter * (1 - s)
       const side: P = [-sin(heading), 0, cos(heading)],
         ahead: P = [cos(heading), 0, sin(heading)]
       const foot = -0.35 * wide - 0.01
@@ -141,8 +180,28 @@ export function feet(out: Sheet, f: Foot) {
         for (let k = 0; k < across && out.left() > 0; k++) {
           const t0 = ((i - 1) / steps) ** 1.35
           put(last[k].p, last[k].n, shows.bark, tone, k / across, t0, own, around / 2, rows / 32)
-          put(last[k + 1].p, last[k + 1].n, shows.bark, tone, (k + 1) / across, t0, own, around / 2, rows / 32)
-          put(now[k + 1].p, now[k + 1].n, shows.bark, tone, (k + 1) / across, s, own, around / 2, rows / 32)
+          put(
+            last[k + 1].p,
+            last[k + 1].n,
+            shows.bark,
+            tone,
+            (k + 1) / across,
+            t0,
+            own,
+            around / 2,
+            rows / 32,
+          )
+          put(
+            now[k + 1].p,
+            now[k + 1].n,
+            shows.bark,
+            tone,
+            (k + 1) / across,
+            s,
+            own,
+            around / 2,
+            rows / 32,
+          )
           put(now[k].p, now[k].n, shows.bark, tone, k / across, s, own, around / 2, rows / 32)
         }
       last = now
