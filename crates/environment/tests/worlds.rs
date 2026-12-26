@@ -104,6 +104,8 @@ impl World {
             },
             air,
             grades: vec![],
+            landform: None,
+            roads: None,
             weather: Some(Systems {
                 biomes: BTreeMap::new(),
                 placed: vec![Placed {

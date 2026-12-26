@@ -1,3 +1,4 @@
+import { rejectionText } from '../avionics/rejection'
 import {
   useRef,
   useState, useEffect,
@@ -14,7 +15,8 @@ import {
   ChevronUp, Target, ArrowRight, Undo2, CircleStop,
   LocateFixed,
   Flame,
-  Move3D,
+  Orbit,
+  RotateCcw,
   Navigation2,
   Plus,
   Trash2,
@@ -30,6 +32,7 @@ import {
   type NodeSpec,
   type Triple,
 } from '../simulation/schema'
+import { orbitPoint } from '../avionics/orbit'
 import { compile, poseTolerance, type Path } from './path'
 import { Field } from './field'
 import { anglesFor, shipAxes } from './attitude'
@@ -105,12 +108,8 @@ export function Editor({
   const report = shown?.evaluation
   const gate = report?.gate
   const warning =
-    reason &&
-    {
-      impact:
-        points[last].land && tick.setup.vehicle === 'kestrel' && !tick.systems?.switches.down
-          ? 'Lower gear'
-          : 'Contact',
+    report?.rejection ? rejectionText(report.rejection) : reason && {
+      impact: 'Terrain contact',
       duration: 'Horizon',
       fuel: 'Fuel',
       drive: 'Drive',
@@ -143,9 +142,22 @@ export function Editor({
       : error.speedError > Math.max(0.18, error.error)
         ? pretty(error.speedError, 1) + ' m/s'
         : rangeLabel(error.error))
+  function orbit() {
+    if (point.orbit) return
+    checkpoint()
+    replace(index, orbitPoint(path.anchor.kind, course.nodes[index].p, point))
+    chart()?.scope?.command('fit')
+  }
+  function orbitSetting(patch: Partial<NonNullable<Waypoint['orbit']>>) {
+    if (!point.orbit) return
+    checkpoint()
+    replace(index, {...point, orbit: {...point.orbit, ...patch}})
+    chart()?.scope?.command('fit')
+  }
   function speed(v: number) {
     if (!Number.isFinite(v)) return
-    const next = clamp(v, 0, maxSpeed)
+    const next = clamp(v, point.orbit ? 0.5 : 0, maxSpeed)
+    if (point.land && next > 0) return transit(next)
     const fixed =
       point.velocity && mag(point.velocity) > 1e-8 ? scale(unit(point.velocity), next) : undefined
     replace(index, { ...point, velocity: fixed, speed: next, land: point.land && next === 0 })
@@ -164,7 +176,7 @@ export function Editor({
     const outside = velocity.reduce((sum, v, i) => sum + (i === j ? 0 : v * v), 0)
     const bound = Math.sqrt(Math.max(0, maxSpeed * maxSpeed - outside))
     velocity[j] = clamp(n, -bound, bound)
-    replace(index, { ...point, velocity, speed: Math.min(maxSpeed, mag(velocity)), land: false })
+    replace(index, { ...point, orbit:undefined, velocity, speed: Math.min(maxSpeed, mag(velocity)), land: false })
   }
   function step(dir: number) {
     select(clamp(index + dir, 0, last))
@@ -213,13 +225,26 @@ export function Editor({
     update(pathNode({ ...path, points: next }))
     return next
   }
+  function transit(speed: number, keep=false) {
+    if (keep && !point.orbit && !point.land && !!point.speed === !!speed) return
+    checkpoint()
+    const p: Triple = [...point.p]
+    // A landing point names the surface. Stops and passes name the
+    // vehicle centre, so restore an airborne altitude when changing mode.
+    if (point.land) p[1] = Math.max(p[1] + 20, course.nodes[index].p[1])
+    replace(index, { p, speed, pose: point.pose })
+  }
   function land() {
     const q = chart()
     if (!q) return
-    const p: Triple = [...points[last].p]
-    if (!points[last].land) p[1] = height(q, p)
-    replace(last, { ...points[last], p, speed: 0, velocity: undefined, land: !points[last].land })
     select(last)
+    if (points[last].land) return
+    checkpoint()
+    const p: Triple = [...points[last].p]
+    p[1] = height(q, p)
+    // Starter passes have a fixed transit time and signed derivative.
+    // Neither constrains the new, zero-velocity landing.
+    replace(last, { p, speed: 0, land: true, pose: points[last].pose })
   }
   const root=useRef<HTMLDivElement>(null)
   const onPick=useRef<(x:number,y:number)=>void>(()=>{})
@@ -250,7 +275,7 @@ export function Editor({
   onPick.current=(x,y)=>{
     const q=chart()
     if(!q?.screen||engaged||checking)return
-    if(target&&path.anchor.kind===target.kind){
+    if(!point.orbit&&target&&path.anchor.kind===target.kind){
       const mark=q.screen(target.mark)
       if(Math.hypot(mark.x-x,mark.y-y)<26){acquire();return}
     }
@@ -374,7 +399,7 @@ export function Editor({
           >
             {grip(i)}
             {i === index && grip(i, true)}
-            {points.length < maxPoints && (
+            {points.length < maxPoints && !tip.orbit && (
               <button
                 type="button"
                 className="insert-grip"
@@ -421,7 +446,7 @@ export function Editor({
           <span className="space" />
           <Key
             label="Append waypoint"
-            disabled={points.length >= maxPoints}
+            disabled={points.length >= maxPoints || !!points[last].orbit}
             onClick={() => {checkpoint();insert(points.length)}}
           >
             <Plus />
@@ -439,19 +464,34 @@ export function Editor({
           </Key>
         </header>
         {!details&&<div className="path-quick" role="group" aria-label="Arrival">
-          <button type="button" aria-pressed={!point.speed&&!point.land} onClick={()=>{checkpoint();replace(index,{...point,land:false,velocity:undefined,speed:0,seconds:undefined})}}>
+          <button type="button" aria-pressed={!point.speed&&!point.land} onClick={()=>transit(0,true)}>
             <CircleStop/>{station?'Match':'Stop'}
           </button>
-          <button type="button" aria-pressed={point.speed>0} onClick={()=>{checkpoint();replace(index,{...point,speed:passSpeed(tick,path,index),land:false,seconds:undefined,velocity:undefined})}}>
+          <button type="button" aria-pressed={point.speed>0 && !point.orbit} onClick={()=>transit(passSpeed(tick,path,index),true)}>
             <ArrowRight/>Pass
           </button>
-          {path.anchor.kind==='surface'&&index===last&&<button type="button" aria-pressed={!!point.land} onClick={()=>{checkpoint();land()}}><ArrowDownToLine/>Land</button>}
+          {path.anchor.kind==='surface'&&index===last&&<button type="button" title="Descend to the surface and automatically lower gear" aria-pressed={!!point.land} onClick={land}><ArrowDownToLine/>Land</button>}
+          {path.anchor.kind!=='inertial' && index===last && (
+            <button type="button" aria-label="Orbit target" aria-pressed={!!point.orbit}
+              title={station?'Circle Meridian':'Circle this point at altitude'} onClick={orbit}>
+              <Orbit/>Orbit
+            </button>
+          )}
           <label title="Arrival speed">
             <input type="range" aria-label="Arrival speed" className="slider" value={Math.cbrt(point.speed)} min={0} max={Math.cbrt(maxSpeed)} step=".002"
               style={{'--v':100*Math.cbrt(point.speed/maxSpeed)+'%'} as CSSProperties}
               onPointerDown={checkpoint} onChange={e=>speed(Math.round(e.target.valueAsNumber**3*10)/10)}/>
             <span>{pretty(point.speed,1)} m/s</span>
           </label>
+        </div>}
+        {point.orbit && <div className="orbit-course" role="group" aria-label="Powered orbit">
+          <span>Radius</span>
+          <Field label="Orbit radius" value={point.orbit.radius} min={25} max={10000} digits={0}
+            save={radius=>orbitSetting({radius})}/><em>m</em>
+          <button type="button" onClick={()=>orbitSetting({clockwise:!point.orbit!.clockwise})}
+            aria-label="Reverse orbit direction">{point.orbit.clockwise?'CW':'CCW'}</button>
+          <button type="button" aria-pressed={point.orbit.repeat} onClick={()=>orbitSetting({repeat:!point.orbit!.repeat})}
+            title="Repeat while reserves allow">Repeat</button>
         </div>}
         {details&&<div className="path-data scrolls" key={index}>
           <div className="path-coordinates">
@@ -490,7 +530,7 @@ export function Editor({
           </div>
           <div className="path-mode">
             <span>
-              {point.land
+              {point.orbit ? 'Orbit centre' : point.land
                 ? 'Touchdown'
                 : point.velocity
                   ? 'Fixed vector'
@@ -509,7 +549,7 @@ export function Editor({
             <Key
               label={station ? 'Match station velocity' : 'Stop relative to frame'}
               active={point.speed === 0}
-              onClick={() => speed(0)}
+              onClick={() => transit(0)}
             >
               <CirclePause />
             </Key>
@@ -536,7 +576,7 @@ export function Editor({
             <Field label="Exact speed" min={0} max={maxSpeed} value={point.speed} save={speed} />
             <em>m/s</em>
           </div>
-          <div className="leg-time">
+          {!point.orbit && <><div className="leg-time">
             <span>Leg time</span>
             <button
               type="button"
@@ -592,6 +632,7 @@ export function Editor({
           {predicted?.heading === '—' && (
             <div className="arrival-note">Vertical · bank relative to north</div>
           )}
+          </>}
           <div
             className="arrival-measured"
             title="Forecast velocity at this waypoint, east, north and up"
@@ -674,21 +715,23 @@ export function Editor({
             {checking?<strong>Checking departure…</strong>:warning ? (
               <strong>
                 {warning}
-                {reason === 'precision' ? ' ' + (gate ? 'WP ' + gate.index + ' · ' : '') + miss : ''}
+                {reason === 'precision' && !report?.rejection ? ' ' + (gate ? 'WP ' + gate.index + ' · ' : '') + miss : ''}
               </strong>
             ) : report ? (
               <span>
                 <Flame />
                 {!current?'≈':''}{pretty(report.fuel, 1)} kg
+                {forecast && <small className="fuel-after">{pretty(forecast.craft.state.fuel_kg)} left</small>}
               </span>
             ) : (
               <span>Solving…</span>
             )}
-            <span>ETA {pretty(Math.max(0, shownEnd), 1)} s</span>
+            {report?.landed && !reason && <span className="landing-ok">Touchdown</span>}
+            <span>{points[last].orbit?'1 lap':'ETA'} {pretty(Math.max(0, shownEnd), 1)} s</span>
           </div>
           <div className="route-actions">
-            <Key label="Single impulse" onClick={reset}>
-              <Move3D />
+            <Key label="Reset route" onClick={()=>{checkpoint();reset()}}>
+              <RotateCcw />
             </Key>
             <button
               type="button"

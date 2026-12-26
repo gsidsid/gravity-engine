@@ -1,0 +1,69 @@
+/* Shared across the canopy and the maneuver instrument. Keep the
+   alert independent of the physical LCD refresh and camera zoom. */
+.flight-readout,.flight-alerts {
+  position:absolute;z-index:4;display:flex;align-items:center;
+  background:#06171fcc;box-shadow:0 4px 16px #0002;
+  color:#bdd5d9;font:400 .715rem/1.35 var(--mono);white-space:nowrap;
+  font-variant-numeric:tabular-nums;letter-spacing:.025em;
+}
+.flight-readout {
+  gap:12px;right:var(--edge);top:calc(var(--cap) + 85px);
+  height:29px;padding:0 10px;border-block:1px solid #b2e6eb35
+}
+:is(.local,.map) .flight-readout {right:auto;left:50%;translate:-50%;top:calc(var(--cap) + 3px)}
+.flight-readout>span {display:inline-flex;align-items:center;gap:6px}
+.flight-readout>span+span {border-left:1px solid #a2e0e33d;padding-left:12px}
+.flight-readout b {font-weight:400;color:var(--ice)}
+.flight-readout .fuel-main i {display:block;width:34px;height:4px;background:#96dddd32}
+.flight-readout .fuel-main i span {display:block;height:100%;background:currentColor}
+.flight-readout [data-reserve=true],.flight-readout [data-reserve=true] b {color:var(--warm)}
+.flight-alerts {
+  top:calc(var(--cap) + 89px);left:50%;translate:-50% 0;color:#ffdb9b;
+  background:#271c11ed;border:1px solid #e2ad6377;max-width:96%;
+  text-transform:uppercase;letter-spacing:.075em
+}
+.local .flight-alerts {top:calc(var(--cap) + 111px)}
+.flight-alerts[data-urgent=true] {color:#ffc1b1;background:#411910f5;border-color:#ff896e}
+.flight-alerts[data-muted=true] {color:#eebf8b;background:#231b17ce;border-color:#d59d713b}
+.flight-alerts>div,.flight-alerts button {display:flex;align-items:center;gap:9px}
+.flight-alerts>div {padding:4px 12px;flex-wrap:wrap}
+.flight-alerts>div span+span {border-left:1px solid #ffffff42;padding-left:9px}
+.flight-alerts button {
+  min-height:30px;padding:5px 10px;border-left:1px solid #ffffff38;
+  color:#f3e8da;letter-spacing:0;align-self:stretch;
+}
+.flight-alerts button:hover {background:#ffffff22}
+@media(max-width:70em) {
+  :is(.map,.local) .flight-readout {left:auto;right:calc(var(--edge) + 135px);translate:none}
+  .flight-readout {gap:6px}
+  .flight-readout>span+span {padding-left:6px}
+}
+@media(max-width:56em) {
+  .flight-readout {font-size:.65rem}
+  .flight-readout .fuel-main i {display:none}
+  .flight-alerts {font-size:.66rem}
+  .flight-alerts button span {display:none}
+  .flight:not(.local) .flight-alerts {top:calc(var(--cap) + 140px)}
+  :is(.map,.local) .flight-readout {right:var(--edge);top:calc(var(--cap) + 39px);height:23px}
+  .sandbox.local {--chart-top:calc(var(--cap) + 69px)}
+}
+@media(max-width:48em) {
+  .flight:not(.local) .flight-readout {top:calc(var(--cap) + 124px)}
+  .flight:not(.local) .flight-alerts {top:calc(var(--cap) + 161px)}
+  .flight-alerts>div {gap:6px;padding:4px 8px}
+}
+@media(max-width:36em) {
+  .flight:not(.local) .flight-readout {top:calc(var(--cap) + 108px);left:50%;translate:-50%;right:auto}
+  .flight:not(.local) .flight-alerts {top:calc(var(--cap) + 143px)}
+  :is(.map,.local) .flight-readout {right:auto;left:var(--edge);padding-inline:3px}
+  :is(.map,.local) .flight-readout>span {gap:3px}
+  .local .flight-alerts {top:calc(var(--cap) + 156px)}
+  .map .flight-alerts {top:calc(var(--cap) + 74px)}
+}
+@media(max-width:26em) {
+  :is(.map,.local) .flight-readout>span:last-child {display:none}
+  .flight-alerts>div span:nth-of-type(n+3) {display:none}
+}
+@media(prefers-contrast:more) {
+  .flight-readout,.flight-alerts {background:#04121b;color:white}
+}

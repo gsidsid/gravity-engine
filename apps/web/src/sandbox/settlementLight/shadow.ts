@@ -111,6 +111,6 @@ vec3 receiveCivic(vec3 surface,vec4 road,float cover,float aa,vec2 gravel,
   }
   return pave(surface,road,cover,aa,gravel,wet,sky,direct,seconds);
 }
-#define pave(M,R,C,A,G,W,S,D,T) receiveCivic(M,R,C,A,G,W,S,D,T,landPoint,normalize(side))
+#define pave(M,R,C,A,G,W,S,D,T) receiveCivic(M,R,C,A,G,W,S,D,T,landPoint,normalize(vec3(side)))
 #endif
 `

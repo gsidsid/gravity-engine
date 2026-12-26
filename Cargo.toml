@@ -21,6 +21,10 @@ debug = 0
 [profile.test]
 debug = 0
 
+# Its tests walk millions of places on the ground.
+[profile.dev.package.gravity-environment]
+opt-level = 2
+
 # Field and orbit integration is far too slow unoptimized. Results are the same.
 [profile.dev.package.gravity-dynamics]
 opt-level = 2

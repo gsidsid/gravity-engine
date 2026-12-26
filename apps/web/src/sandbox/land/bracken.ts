@@ -1,6 +1,7 @@
 import { random } from './field.ts'
 import { lighting, air } from './atmosphere.ts'
 import { planting } from './foliage.ts'
+import { airflowGLSL } from '../particles/airflow.ts'
 
 type Point = [number, number, number]
 
@@ -378,6 +379,7 @@ export function floorShape(layer: number) {
 export const floorVertex =
   '#define CLOSE_GROWTH\n' +
   lighting +
+  airflowGLSL +
   planting +
   `
 attribute vec3 position,treeNormal;
@@ -424,10 +426,11 @@ void main(){
   part.y*=h*fade;
   float green=1.-step(1.5,kind);
   float tension=fract(72.13*seed);
-  float force=clamp(.093*prevailing.w,.0,1.27);
+  // The shared airflow, so a landing ship presses fronds down and outwards.
+  vec3 push=green>.5?airBend(airAt((world*vec4(p+vec3(0.,.6*h*fade,0.),1.)).xyz).xyz,8.):vec3(0.);
   float gust=sin(gustPhase(p.xz,prevailing.xy))+.56*sin(p.x*.43+p.z*1.16-prevailing.z*4.27);
-  float swing=green*max(.0,part.y)*force*(.116+.142*gust+.091*tension);
-  part.xz+=direction*swing;
+  part.xz+=push.xz*max(.0,part.y)*(.42+.13*gust+.2*tension);
+  part.y*=1.-.5*dot(push,push);
   if(layer==11.){
     part.y+=.067*h*fade*sin(6.45*part.x+3.41*part.z+seed*21.2);
     part.xz*=.71+.52*fract(seed*6.7);

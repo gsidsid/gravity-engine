@@ -5,10 +5,14 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type {Camera} from '@babylonjs/core/Cameras/camera'
 import type {Region} from '../simulation/survey'
+import type {Tick} from '../simulation/schema'
 import type {Theme} from '../simulation/worlds'
 import type {PlanetWeather} from './planet'
 import {clamp} from '../simulation/frames'
-import {shadeGround} from '../optics/geology'
+import { pipelineOf } from '../light/pipeline'
+import { litValley } from '../light/valley'
+import {createDust} from '../entrainment/index.ts'
+import {observedAt} from '../transmission/observation.ts'
 import {smooth} from './navigation'
 
 // Height and suspended aerosol are in metres. The RGB triplet is the forward
@@ -79,6 +83,8 @@ function poolMap(scene:Scene,region:Region,sun:Vector3){
 export type Medium = {
   amount: number
   time: number
+  dust: boolean
+  followsJets: boolean
   anchor: Vector3
   origin: Vector3
   sun: Vector3
@@ -91,8 +97,14 @@ export const airFor = (scene: Scene) => fields.get(scene)
 export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme, sun:Vector3){
  const volume=scene.getMaterialByName('Horizon')?.getActiveTextures().find(t=>t.is3D)
  if(scene.getEngine().version<2||!volume)return
- shadeGround(scene)
  const floor=poolMap(scene,region,sun)
+ const light=pipelineOf(scene)
+ if(light)return litValley(light,camera,floor,volume,phases[theme],theme==='marsh',sun)
+ // The direct WebGL fallback has no depth-resolved aerosol pass.
+ // Skip simulating and uploading a surface atlas it cannot consume.
+ const caps=scene.getEngine().getCaps()
+ const dust=theme!=='ocean' && caps.depthTextureExtension && caps.textureHalfFloatRender &&
+   caps.textureHalfFloatLinearFiltering ? createDust(scene,theme,region) : undefined
  const [height,density,r,g,b]=phases[theme]
  const port=region.site && scene.getTextureByName('Terminal • work lights and structural proximity')
  const basin=region.site && scene.getTransformNodeByName('Basin • '+theme)
@@ -102,8 +114,14 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
  const base=(region.site?.base??0)-(theme==='alpine'?0:5*step)
  const field:Medium={
    origin: new Vector3(), anchor:new Vector3(), sun:sun.clone(),
-   port:!!port,amount:0,time:0,
+   port:!!port,amount:0,time:0,dust:false,followsJets:false,
    bind(effect){
+     if(field.dust) dust!.bind(effect)
+     else {
+       // Keep a valid 2D sampler bound even before the first burst.
+       effect.setTexture('dustMap',floor)
+       effect.setFloat4('dustSite',0,0,0,0)
+     }
      effect.setTexture('bottom',floor)
      effect.setTexture('bank',volume)
      effect.setTexture('portFlux',port||volume)
@@ -121,8 +139,12 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
  }
  let state:PlanetWeather
  return {
-   update(active:boolean,weather:PlanetWeather,eye:Vector3,light:Vector3,east:number,altitude:number,south:number){
+   update(active:boolean,weather:PlanetWeather,eye:Vector3,light:Vector3,east:number,altitude:number,south:number,tick?:Tick,power=0){
      state=weather
+     tick??=observedAt(weather.wind_m_s,weather.seconds)
+     if(tick) dust?.update(tick,power,weather.seconds)
+     field.followsJets=!!(tick && dust)
+     field.dust=!!(tick && dust?.active && (active || basin?.isEnabled()))
      // During service the table lifts the ship after the flight clock
      // stops. The port walls and the survey keep moving under the camera.
      const level=basin?.isEnabled()?-basin.position.y:altitude
@@ -136,6 +158,7 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
    },
    dispose(){
      if(fields.get(scene)===field)fields.delete(scene)
+     dust?.dispose()
      floor.dispose()
    }
  }

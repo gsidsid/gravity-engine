@@ -27,19 +27,17 @@ function readAt(world, x, z, alt, vertical = 0, step_s = 0, east = 0, south = 0)
   ])
   const state = { position_m, velocity_m_s, time_s: 0, fuel_kg: 1350 }
   return JSON.parse(
-    descent(
-      JSON.stringify({ world, state, dry_kg: 8900, shield_kg: 0, throttle: 0, nose, step_s }),
-    ),
+    descent(JSON.stringify({ world, state, dry_kg: 8900, shield_kg: 0, throttle: 0, nose, step_s })),
   )
 }
 test('the terrain grid and its finer windows agree with physical contact across a recenter', () => {
   const key = world('alpine'),
     base = scan(key)
-  assert.equal(base.east.length, 289)
-  assert.equal(base.east[144], 0)
-  near(base.south[288], 20550)
-  assert.ok(Number.isNaN(coordinateIndex(base.east, 20551)))
-  near(coordinateIndex(base.east, 20550), 288)
+  assert.equal(base.east.length, 353)
+  assert.equal(base.east[176], 0)
+  near(base.south[352], 20544)
+  assert.ok(Number.isNaN(coordinateIndex(base.east, 20545)))
+  near(coordinateIndex(base.east, 20544), 352)
   for (let i = 0; i < base.biomes.length; i += 8 * 157) {
     const weights = base.biomes.subarray(i, i + 8)
     assert.ok(weights.every((v) => v >= 0 && v <= 1))
@@ -182,37 +180,42 @@ test('a sweep catches corners and sub-cell ridge grazes between clear endpoints'
   // Small sideways change moves the entire path clear of the corner.
   const clear = readAt(key, -132.45, 54.1, 197, 0, 0.05, -50, 50)
   assert.ok(!clear.crashed && !clear.environment.obstruction)
+  // Ridges of the finest grain, found on the ground itself. A level step of
+  // 0.24 m starts and ends above it and meets the ridge between.
   const bare = world('badlands')
-  for (const dt of [0.05, 0.0078125]) {
-    const x = 89.93467558827251,
-      z = -369.2836150228977
-    const nose = unit([RADIUS, x, -z]),
-      position_m = scale(nose, RADIUS + 884.3062035310339)
-    const state = {
-      position_m,
-      velocity_m_s: add(
-        cross([0, 0, spin], position_m),
-        [4.992330522310477, 8.351604556675484, 2.0660724631686738],
-      ),
-      time_s: 0,
-      fuel_kg: 1350,
+  const ground = (x, z) => readAt(bare, x, z, 5000).ground_m
+  const span = 0.24,
+    speed = 9,
+    whole = span / speed
+  let ridges = 0
+  for (let n = 0; n < 6000 && ridges < 4; n++) {
+    const x = 80 + ((n * 37) % 480) * 0.25,
+      z = -300 - ((n * 91) % 800) * 0.25
+    const turn = n * 2.399963,
+      c = Math.cos(turn),
+      s = Math.sin(turn)
+    const from = [x - (c * span) / 2, z - (s * span) / 2]
+    const low = ground(...from),
+      high = ground(x + (c * span) / 2, z + (s * span) / 2)
+    const over = ground(x, z) - (low + high) / 2
+    if (over < 0.02) continue
+    const gap = 0.4 * over
+    const climb = (high - low) / whole + 0.5 * 9.8 * whole
+    const fly = (dt) => readAt(bare, ...from, low + gap, climb, dt, c * speed, s * speed)
+    // Other ground may stand in the way before the ridge.
+    const early = fly(whole * 0.2)
+    if (early.crashed || early.landed) continue
+    ridges++
+    const hits = [fly(whole), fly(0.05)]
+    for (const hit of hits) {
+      assert.ok(hit.crashed || hit.landed)
+      assert.ok(hit.state.time_s > whole * 0.2 && hit.state.time_s < whole)
+      near(hit.state.time_s, hits[0].state.time_s, 2e-6)
+      // It stops on the ground, not above or inside it.
+      near(Math.hypot(...hit.state.position_m) - RADIUS, hit.ground_m, 0.001)
     }
-    const hit = JSON.parse(
-      descent(
-        JSON.stringify({
-          world: bare,
-          state,
-          dry_kg: 8900,
-          shield_kg: 0,
-          throttle: 0,
-          nose,
-          step_s: dt,
-        }),
-      ),
-    )
-    assert.ok(hit.crashed || hit.landed)
-    near(hit.state.time_s, 0.006732965, 2e-6)
   }
+  assert.equal(ridges, 4)
 })
 
 test('distinct aprons and seeded districts agree with the flight and map surveys', () => {
@@ -237,8 +240,13 @@ test('distinct aprons and seeded districts agree with the flight and map surveys
     if (depth) near(elevation(grid, dockX, dockZ), floor, 0.001)
     let footings = 0
     for (const [x, z, w, d, h] of site.central) {
-      const heights = [-w, w].flatMap((dx) => [-d, d].map((dz) => elevation(grid, x + dx, z + dz)))
-      if (heights.every((v) => Math.abs(v - site.base) <= 0.001)) continue
+      const corners = [-w, w].flatMap((dx) => [-d, d].map((dz) => [x + dx, z + dz]))
+      const level = (at) => Math.abs(at - site.base) <= 0.001
+      // The coarse survey misses the edge of the dock by up to a cell. Read the
+      // ground itself wherever the survey isn't level.
+      if (corners.every((at) => level(elevation(grid, ...at)))) continue
+      const heights = corners.map((at) => elevation(scan(key, ...at), ...at))
+      if (heights.every(level)) continue
       footings++
       assert.ok(Math.abs(x - dockX) < 850 && Math.abs(z - dockZ) < 950 && h > 0, name + ' ' + [x, z, w, d])
       for (const v of heights) assert.ok(v >= floor - 0.001 && v <= site.base + 0.001, name + ' ' + v)
@@ -250,12 +258,16 @@ test('distinct aprons and seeded districts agree with the flight and map surveys
     assert.ok(touchdown.landed && touchdown.on_pad && !touchdown.crashed)
     const towers = [...structures(site)]
     assert.ok(towers.length > 320)
-    for (const d of site.districts) {
+    for (const [k, d] of site.districts.entries()) {
       assert.ok(Math.abs(d.x) - d.halfX > 300)
       assert.ok(d.blocks.length > 0)
+      // The map draws the level that the ground really has. A fine window is
+      // slow, so only some districts get one.
+      const [u, v] = d.blocks[0]
+      if (k % 10 === 0) near(elevation(scan(key, u, v), u, v), d.base - 3, 0.001)
       for (const [x, z, hx, hz, h] of d.blocks) {
         assert.ok(Math.abs(x - d.x) + hx <= d.halfX && Math.abs(z - d.z) + hz <= d.halfZ && h > 1)
-        near(elevation(grid, x, z), d.base - 3, 0.001)
+        near(soundingAt({ base: grid, site, port: true }, x, z), d.base - 3, 0.001)
       }
     }
     for (let k = 0; k < towers.length; k += 13) {

@@ -1,6 +1,6 @@
 //! Earliest contact of the descent integrator's cubic with a chart. A row
 //! of fixed-distance probes can fit either side of a wall or a ridge tip.
-use super::{SPACING_M, World};
+use super::{RELIEF_M, SPACING_M, World};
 use gravity_spatial::Vec3;
 
 #[derive(Clone, Copy)]
@@ -51,7 +51,23 @@ impl Trace<'_> {
         } else {
             dx.hypot(dz)
         };
-        let land_error = self.slope * (e + gap);
+        let slope = match &self.world.land {
+            None => self.slope,
+            // The steepest facet around this piece of the path. A piece too
+            // long to look up is split.
+            Some(land) => {
+                let edge = |f: fn(f64, f64) -> f64, k: f64| [f(a.x, b.x) + k, f(a.z, b.z) + k];
+                let near = land
+                    .relief(SPACING_M, RELIEF_M)
+                    .ok()
+                    .and_then(|r| r.slope_near(edge(f64::min, -e), edge(f64::max, e)));
+                match near {
+                    Some(steep) => steep.max(self.slope),
+                    None => return false,
+                }
+            }
+        };
+        let land_error = slope * (e + gap);
         let error = self.height_error * dt2 + land_error.max(self.water_error * dt2);
         a.clearance.min(b.clearance) > error + self.tolerance
     }

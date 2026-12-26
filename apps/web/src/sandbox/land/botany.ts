@@ -1,5 +1,6 @@
 import { random } from './field.ts'
 import { planting } from './foliage.ts'
+import { airflowGLSL } from '../particles/airflow.ts'
 import { lighting, air } from './atmosphere.ts'
 
 // Tapered ribbons, branching leaves and actual cupped petal fans. The
@@ -181,6 +182,7 @@ export function plantShape(layer: number) {
 export const plantVertex =
   '#define CLOSE_GROWTH\n' +
   lighting +
+  airflowGLSL +
   planting +
   `
 attribute vec3 position;
@@ -244,7 +246,6 @@ void main(){
   front=gustPhase(p.xz,prevailing.xy);
 #endif
   float gust=sin(front+seed*.54)+.35*sin(phase*2.03-prevailing.z*5.38);
-  float force=sat(prevailing.w*.09);
   // Anchor each blade rather than flattening a whole tussock onto its centre.
   // Leaves, seed heads and petals inherit their parent stem's contact triangle.
   mat2 turn=mat2(r.x,r.y,-r.y,r.x);
@@ -252,7 +253,11 @@ void main(){
   vec2 foot=p.xz+turn*trait.zw*(width*height);
   p.y=landPoint(vec3(foot.x,p.y,foot.y)).y;
   part.xz=turn*part.xz*width;
-  part.xz+=part.y*part.y*direction*force*(.17+.14*gust);
+  // The shared airflow, so a landing ship presses them down and outwards.
+  vec3 push=airBend(airAt((world*vec4(p+vec3(0.,.6*height,0.),1.)).xyz).xyz,8.);
+  float flutter=.55+.12*gust;
+  part.xz+=part.y*part.y*push.xz*flutter;
+  part.y*=1.-.55*dot(push,push);
   part.xz+=part.y*(seed-.5)*.34*r;
   p+=part*height;
   illuminate(p,detail.xy);

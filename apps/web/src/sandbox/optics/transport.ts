@@ -1,3 +1,5 @@
+import { dustShader } from '../entrainment/index.ts'
+
 // Integrate transmittance and in-scattered light at low resolution. Store
 // the additive term in linear RGB and *remaining* radiance in A. Keeping
 // the original full scene separate avoids blurring silhouettes or labels.
@@ -26,6 +28,7 @@ uniform float altitudeMix,sequence;
 uniform highp sampler2DShadow portSun;
 uniform mat4 solar;
 #endif
+${dustShader}
 float noise(vec2 p){
   return fract(52.982*fract(dot(p,vec2(.06711056,.00583715)))+sequence);
 }
@@ -144,6 +147,11 @@ void main(){
     indirect=indirect*flow.a*flow.a+visible*flux;
     visible*=flow.a*flow.a;
   }
+  // Downwash lies in front of the deck and its lighting, including
+  // under a sealed roof where no atmospheric column is visible.
+  vec4 dust=liftDust(ray,range,jitter);
+  indirect=dust.rgb+indirect*dust.a;
+  visible*=dust.a;
   if(altitudeMix<=0.){gl_FragColor=vec4(indirect,visible);return;}
   float lengthM=min(6150.,range);
   float day=smoothstep(-.175,.11,sun.y);

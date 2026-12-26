@@ -1,11 +1,12 @@
 /// <reference lib="webworker" />
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,translationIsp,trimN,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
-import init,{sandbox,steer,descent,hardware,skin} from '../../pkg/gravity.js'
-import {MISSIONS,PODS,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Skin} from './schema.ts'
+import init,{sandbox,steer,descent,hardware,skin,outlook,planned_roads} from '../../pkg/gravity.js'
+import {MISSIONS,PODS,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Skin,type Ground} from './schema.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
-import {add,cross,spin,angle,body,direction,dot,exhaust,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
+import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
+import {driveFor, liftExhaust, mainExhaust} from '../avionics/propellant.ts'
 import {burnTrial,type Step} from './burn.ts'
 import { slewTime } from '../orbital/slew.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
@@ -17,7 +18,7 @@ const ready=init()
 let now:Tick|undefined
 function solve(setup:Setup,state?:State,step_s=0,throttle=0,aim:Aim|{inertial:Triple}='prograde',samples=160,coating=setup.shield??0){
  const m=MISSIONS[setup.mission]
- return JSON.parse(sandbox(JSON.stringify({state,step_s,throttle,aim,samples,altitude_m:m.alt,
+ return JSON.parse(sandbox(JSON.stringify({drive:driveFor(setup),state,step_s,throttle,aim,samples,altitude_m:m.alt,
   eccentricity:m.e,dry_kg:PODS[setup.pod].dry+coating,fuel_kg:setup.fuel}))) as Flight
 }
 type Rig={pose:Pose,stick:Triple,flaps_rad?:number[]}
@@ -26,7 +27,7 @@ const ASSIST=1/60
 /** Airspeed in m/s below which the wings carry the ship. */
 const ENTRY=900
 function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,prior?:Air,rig?:Rig,kit?:Propulsion){
- return JSON.parse(descent(JSON.stringify({state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:PODS[setup.pod].dry,
+ return JSON.parse(descent(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:PODS[setup.pod].dry,
   airframe:rig?{attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
    inertia_kg_m2:inertia(PODS[setup.pod].dry+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
   shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
@@ -39,11 +40,42 @@ function condition(setup:Setup,prior:Hardware|undefined,start:State,end:State,no
  const coating_kg=last?.thermal.coating_kg??setup.shield??0
  const velocity_m_s=last?.environment?.relative_air_m_s??surfaceVelocity(end)
  const mean=(key:'heat_w'|'dynamic_pressure_pa')=>((first?.[key]??0)+(last?.[key]??0))*.5
- return JSON.parse(hardware(JSON.stringify({prior,step_s,nose,velocity_m_s,up:unit(end.position_m),
+ return JSON.parse(hardware(JSON.stringify({drive:driveFor(setup),prior,step_s,nose,velocity_m_s,up:unit(end.position_m),
    heat_w:mean('heat_w'),dynamic_pressure_pa:mean('dynamic_pressure_pa'),coating_kg,
    ablated_kg:step_s?Math.max(0,(first?.thermal.coating_kg??setup.shield??0)-coating_kg):0,
    fuel_kg:end.fuel_kg,lift_burned_kg,burned_kg:step_s?Math.max(0,start.fuel_kg-end.fuel_kg):0,
    impact_m_s:step_s&&last?.crashed&&!first?.crashed?last.environment?.speed_m_s??mag(velocity_m_s):0}))) as Hardware
+}
+// A save names its world by kind and seed, so a new version of the generator
+// can raise or lower the land under it. Such a save shows another height for
+// the ground than the world has now. Stand a landed ship on the closest ground
+// that holds it, and lift a flying one clear of the hills. All other saves,
+// and everything but position and velocity, stay as they are.
+function settle(setup:Setup,craft:State,pose:Pose,air?:Air):State{
+ if(!worldFor(setup)||!air?.environment||air.ground_m===undefined||mag(craft.position_m)-RADIUS>boundary)return craft
+ const nose=body(pose).nose,start=unit(craft.position_m)
+ const ground=(up:Triple)=>atmosphere(setup,{...craft,position_m:scale(up,RADIUS+4900)},nose,0,0).ground_m??0
+ const height=ground(start)
+ if(Math.abs(height-air.ground_m)<.01)return craft
+ const place=(up:Triple,altitude:number):State=>({...craft,position_m:scale(up,RADIUS+altitude),
+   velocity_m_s:cross([0,0,spin],scale(up,RADIUS+altitude))})
+ if(!air.landed&&!air.crashed){
+   const before=mag(craft.position_m)-RADIUS
+   const altitude=Math.max(before,height+Math.min(300,before-air.ground_m))
+   if(altitude===before)return craft
+   return {...craft,position_m:scale(start,RADIUS+altitude)}
+ }
+ if(air.landed){
+   const east=unit(cross([0,0,1],start)),north=cross(start,east)
+   for(let ring=0;ring<=60;ring++)for(let k=0;k<(ring?8:1);k++){
+     const angle=(k+ring%2/2)*Math.PI/4,r=ring*16
+     const up=unit(add(scale(start,RADIUS),add(scale(east,r*Math.cos(angle)),scale(north,r*Math.sin(angle)))))
+     const stand=place(up,ground(up))
+     const reading=atmosphere(setup,stand,nose,0,0)
+     if(reading.landed&&!!reading.environment?.water===air.environment.water)return stand
+   }
+ }
+ return place(start,height)
 }
 // Heat, ice, snow and water on the outside, at most ten times a second of
 // flight. The state steps by simulated time, so a replay gives the same frames.
@@ -57,6 +89,18 @@ function outside(setup:Setup,craft:State,pose:Pose,parts:Hardware,prior?:Skin):S
   sun_w_m2:scale(unit(morning[world.theme]),SUNLIGHT),step_s:Math.min(60,step_s),patches:skinOf(setup.hull),
   inner_k:skinParts.map(k=>parts[k].temp_k),backing_w_m2_k:5,frost:prior?.frost})))
  return {...reply,time_s:craft.time_s} as Skin
+}
+// What the weather of the last hours has left on the ground below. It depends on
+// place and time alone, so it is asked for now and then and never saved.
+// One answer costs as much as a few steps of flight, and puddles are slow.
+let below:{key:string,ground:Ground}|undefined
+function groundOf(setup:Setup,craft:State):Ground|undefined{
+ const world=worldFor(setup)
+ if(!world||mag(craft.position_m)>RADIUS+30000)return
+ const time_s=10*Math.floor(Math.max(0,craft.time_s)/10),key=JSON.stringify([world,time_s])
+ if(below?.key!==key)below={key,ground:JSON.parse(outlook(JSON.stringify({world,position_m:craft.position_m,time_s,
+  reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,unit(morning[world.theme])[1])}))).ground}
+ return below.ground
 }
 function make(setup:Setup):Tick {
  if(setup.vehicle!==undefined&&setup.vehicle!=='kestrel'&&setup.vehicle!=='lander')throw Error('Unknown vehicle')
@@ -95,7 +139,7 @@ function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:
  }
  const met=objectives[setup.mission]??!!air?.landed
  const hardware=parts??condition(setup,undefined,a,a,body(pose).nose,air,air)
- return {setup,craft,station,pose,air,hardware,skin:outside(setup,a,pose,hardware,prior),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
+ return {setup,craft,station,pose,air,hardware,skin:outside(setup,a,pose,hardware,prior),ground:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
 }
 const boundary=120000
 const radial=(s:State)=>dot(s.velocity_m_s,unit(s.position_m))
@@ -147,6 +191,7 @@ function predict(t:Tick,spec:NodeSpec,revision:number):Reply {
  const point=f.state,heading=direction(point,dv)
  const coating=t.air?.thermal.coating_kg??setup.shield??0
  const mass=PODS[setup.pod].dry+coating+point.fuel_kg
+ const exhaust=mainExhaust(setup)
  const spent=-mass*Math.expm1(-mag(dv)/exhaust)
  const power=throttle*(t.hardware?.thrust_fraction??1)
  let duration=power>0?spent*exhaust/(200000*power):0
@@ -334,8 +379,8 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
    const basis=body(middle)
    const localTrim:Triple=[dot(trim,basis.nose)/trimN,dot(trim,basis.roof)/trimN,dot(trim,basis.right)/trimN]
    actuators={main:next.thrust_n/200000,ventral:(air?.ventral_n??0)/260000,trim:localTrim,vanes:kit.vanes}
-   const liftFlow=kit.ventral*260000/(345*9.80665)
-   const flow=q.throttle*200000/exhaust+liftFlow
+   const liftFlow=kit.ventral*260000/liftExhaust(setup)
+   const flow=q.throttle*200000/mainExhaust(setup)+liftFlow
    const used=Math.max(0,initial.fuel_kg-next.state.fuel_kg)
    if(flow>0&&used){
      liftBurn=used*(liftFlow/flow)
@@ -375,6 +420,14 @@ function configure(t:Tick,command:Extract<Request,{kind:'systems'}>):Tick{
  return {...t,setup,...systems?{systems}:{}}
 }
 
+let paved=''
+/** The road plan of a port, once when its world is new here. */
+function newRoads(setup:Setup){
+ const world=worldFor(setup),key=world?.port?JSON.stringify(world):''
+ if(key===paved)return
+ paved=key
+ return world&&key?{world,numbers:planned_roads(key)}:undefined
+}
 function apply(q:Request):Reply {
  if(q.kind==='plan'&&q.snapshot)return predict(q.snapshot,q.spec,q.revision)
  if(q.kind==='setup'){
@@ -384,9 +437,10 @@ function apply(q:Request):Reply {
  if(q.kind==='reset')now=make(q.setup)
  else if(q.kind==='restore'){
    if(!validSave(q.save))throw Error('Invalid flight checkpoint')
-   const {pod,fuel,mission,shield,craft,station,complete,air}=q.save
+   const {pod,fuel,mission,shield,station,complete,air}=q.save
    const setup={pod,fuel,mission,...q.save.vehicle?{vehicle:q.save.vehicle}:{},...selectedStand(q.save)?{stand:q.save.stand}:{},...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...shield!==undefined?{shield}:{}}
-   const pose=q.save.pose??initialPose(craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
+   const pose=q.save.pose??initialPose(q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
+   const craft=settle(setup,q.save.craft,pose,air)
    const restored=solve(setup,craft,0,0,'prograde',192,air?.thermal.coating_kg)
    // A checkpoint can include a stale reading from before a skip to space.
    // Re-evaluate the sensors without advancing either clock or debiting fuel.
@@ -415,7 +469,7 @@ function apply(q:Request):Reply {
      now=future
    }
  }
- return {kind:'tick',tick:now}
+ return {kind:'tick',tick:now,roads:newRoads(now.setup)}
 }
 self.onmessage=async({data:q}:MessageEvent<Request>)=>{
  try{await ready;self.postMessage(apply(q))}

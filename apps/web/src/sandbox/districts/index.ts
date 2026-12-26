@@ -24,6 +24,10 @@ import { catalog, radius, shape, region } from './works'
 import { routeMapName } from './streets'
 import { chartedPad } from './routes'
 import { vertex, fragment } from './cladding'
+import { pipelineOf } from '../light/pipeline'
+import { settlements } from '../light/settlements'
+import { finish, type Slices } from '../view/slices'
+import { wallsOf } from '../light/facades'
 
 type Position = [east: number, altitude: number, south: number]
 /** Installed fan throat in the land chart, before camera rebasing.
@@ -116,14 +120,14 @@ const treatments: Partial<Record<Unit, Treatment>> = {
 // All copies of a manufactured part share a mesh, visibility bake and
 // material. Repack the fittings only when a building crosses the LOD limit.
 // Freezing the full batch bounds also avoids a spatial scan per moving part.
-function assemble(
+function* assemble(
   root: TransformNode,
   material: ShaderMaterial,
   side: number,
   batch: Batch,
   world: WorldKey,
   collect: ReturnType<typeof castBuildings>['collect'],
-): Refresh | undefined {
+): Slices<Refresh | undefined> {
   const { family, alt, stage, lots } = batch
   const mobile = stage === 'motion'
   const close = stage === 'services'
@@ -146,12 +150,18 @@ function assemble(
       : family === 'apron' || mobile || close
         ? ''
         : ' • ' + catalog(world)[family][alt].name
-  const mesh = shape(family, alt, stage, world).upload(
+  const shell = shape(family, alt, stage, world)
+  const mesh = yield* shell.build(
     'District ' + family + ' ' + alt + ' ' + stage + title,
     root,
     root.getScene(),
     material,
   )
+  if (pipelineOf(root.getScene())) {
+    const walls = wallsOf(shell, radius / 10)
+    mesh.setVerticesData('wallSpan', walls.span, false, 3)
+    mesh.setVerticesData('wallAt', walls.at, false, 2)
+  }
   if (treatment?.edges || family === 'yards') markReturns(mesh)
   mesh.isPickable = false
   mesh.metadata = { skipRadiance: true }
@@ -265,11 +275,22 @@ function assemble(
 
 /** Everything remains in the chart's local metres. The land parent owns
  * camera rebasing. Position selects visual detail only. */
-export function createDistricts(scene: Scene, world: WorldKey, plan: District[], data?: LandData) {
+export function createDistricts(...input: Parameters<typeof buildDistricts>) {
+  return finish(buildDistricts(...input))
+}
+/** The same in pieces. */
+export function* buildDistricts(
+  scene: Scene,
+  world: WorldKey,
+  plan: District[],
+  data?: LandData,
+  parent: TransformNode | null = null,
+) {
   const batches = orders(world, plan)
   const outlets: Outlet[] = []
   const fronts: Fronts = { platform: [], lobby: [], service: [] }
   const root = new TransformNode('Industrial belt', scene)
+  root.parent = parent
   if (!plan.length)
     return {
       root,
@@ -293,6 +314,7 @@ export function createDistricts(scene: Scene, world: WorldKey, plan: District[],
   const side = Math.ceil(Math.sqrt(plan.length)),
     legacy = plan.some((d) => !d.openGround),
     width = legacy ? tileSize * side : 1
+  yield
   // Joined structures stand directly on the ground. They share the
   // receiver used by the terrain, with no separate shadow surface.
   const neutral = new Uint8Array([255, 255])
@@ -316,10 +338,20 @@ export function createDistricts(scene: Scene, world: WorldKey, plan: District[],
   const material = new ShaderMaterial(
     'Industrial finishes',
     scene,
-    { vertexSource: vertex, fragmentSource: fragment },
+    pipelineOf(scene)
+      ? settlements({ vertexSource: vertex, fragmentSource: fragment })
+      : { vertexSource: vertex, fragmentSource: fragment },
     {
       defines: ['#define PROTOTYPE_RADIUS ' + radius.toFixed(4), ...(guide ? ['#define STREETS'] : [])],
-      attributes: ['position', 'normal', 'color', 'uv', 'uv2', 'stamp'],
+      attributes: [
+        'position',
+        'normal',
+        'color',
+        'uv',
+        'uv2',
+        'stamp',
+        ...(pipelineOf(scene) ? ['wallSpan', 'wallAt'] : []),
+      ],
       uniforms: [
         'world',
         'viewProjection',
@@ -381,7 +413,8 @@ export function createDistricts(scene: Scene, world: WorldKey, plan: District[],
     }
     if (rails?.collect(batch)) continue
     vents(batch, outlets)
-    const update = assemble(root, material, side, batch, world, collect)
+    const update = yield* assemble(root, material, side, batch, world, collect)
+    yield
     if (update) refresh.push(update)
   }
   rails?.install()

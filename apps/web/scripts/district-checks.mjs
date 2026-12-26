@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { entrances, westBend } from '../src/sandbox/districts/entrances.ts'
+import { withRoads } from './roads.mjs'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
@@ -232,11 +233,11 @@ test('terrain following service corridors connect each lot to a terminal, share 
       vertices[4 * (j * axis.length + i)] = 180 + 1200 * ridge
     }
   const districts = plan.map((p, i) => ({ ...p, x: 5830 + i * 331, z: i * 541 - 1300, blocks: [] }))
-  const land = { ...world, axis, vertices, districts }
+  const land = withRoads({ ...world, axis, vertices, districts })
   const site = portSite(land.theme)
-  const map = routes(land, site)
-  assert.equal(routes(land, site), map)
-  assert.deepEqual(routes(structuredClone(land), site).sections, map.sections)
+  const map = routes(land)
+  assert.equal(routes(land), map)
+  assert.deepEqual(withRoads(structuredClone(land)).roads, map.sections)
   const incoming = new Map(map.sections.map((s) => [s.a.join(), s]))
   const { pixels, rows } = map.packing()
   assert.ok(rows > bins && pixels.length === bins * rows * 4)
@@ -317,8 +318,8 @@ test('an inaccessible plateau can serve its own yards without climbing a cliff',
     base: i === 0 ? 180 : 1024,
     blocks: [],
   }))
-  const data = { ...world, axis, vertices, districts }
-  const map = routes(data, portSite(world.theme))
+  const data = withRoads({ ...world, axis, vertices, districts })
+  const map = routes(data)
   const hasStreet = (x) => map.sections.some((line) => Math.abs(line.a[0] - x) < 50)
   assert.ok(hasStreet(2380) && hasStreet(4538) && hasStreet(5691))
   for (const { a, b } of map.sections) {
@@ -355,8 +356,8 @@ test('all three transfer networks terminate squarely at surveyed facilities', (c
       base: 180,
       blocks: [],
     }))
-    const data = { ...world, theme, axis, vertices, districts }
-    const table = routes(data, portSite(theme))
+    const data = withRoads({ ...world, theme, axis, vertices, districts })
+    const table = routes(data)
     const onward = new Map(table.sections.map((s) => [s.a.join(), s]))
     for (const segment of table.sections) {
       const next = onward.get(segment.b.join())

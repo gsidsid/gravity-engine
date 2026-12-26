@@ -6,6 +6,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import type { Lamp } from './site'
 import { noise } from './height'
+import { pipelineOf } from '../light/pipeline'
 import { tau, type V } from '../vessel/geometry'
 
 const vertexSource = `
@@ -87,7 +88,8 @@ export function effects(scene: Scene, root: TransformNode, lamps: Lamp[]) {
     idx.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
   for (const [at, kind, id] of lamps) card(at, kind, id)
-  for (let i = 0; i < 86; i++) card([0, 0, 0], 3, noise(i, 602))
+  // With the light pipeline, particles/ raises the dust.
+  if (!pipelineOf(scene)) for (let i = 0; i < 86; i++) card([0, 0, 0], 3, noise(i, 602))
   const mesh = new Mesh('Range • approach cues', scene)
   mesh.setVerticesData('position', new Float32Array(pos))
   mesh.setVerticesData('uv', new Float32Array(uv))
@@ -104,7 +106,7 @@ export function effects(scene: Scene, root: TransformNode, lamps: Lamp[]) {
     root.computeWorldMatrix(true).invertToRef(inverse)
     const { x, z } = Vector3.TransformCoordinatesToRef(craft, inverse, local)
     const blast = Math.max(0, Math.min(1, (64 - height) / 56)) * Math.max(0, Math.min(1, throttle))
-    mesh.setEnabled(height < 1700)
+    mesh.setEnabled(idx.length > 0 && height < 1700)
     m.setFloat('phase', t % tau)
       .setFloat('blast', Math.hypot(x, z) < 210 ? blast : 0)
       .setVector2('contact', contact.set(x, z))

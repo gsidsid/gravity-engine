@@ -26,17 +26,37 @@ export type District = {
 }
 export type Terrace = [east:number,south:number,halfX:number,halfZ:number,bevel:number,rise:number,radius:number]
 type Equipment = [east:number, south:number, u:number, v:number, deck:number, height:number, cos:number, sin:number]
-export type SitePlan = { services?:Equipment[]; terraces?:Terrace[]; version: 1; base: number; central: Envelope[]; pads?: [number,number,number][]; districts: District[] }
+/** A straight piece of road that leads to the port. `offset` is 0 at the end of
+ * the whole road, `deck` the height of the road at `a` and `b`. */
+export type Road = {
+  a: [number, number]
+  b: [number, number]
+  half: number
+  endHalf: number
+  offset: number
+  deck: [number, number]
+}
+export type SitePlan = {
+  version: 2
+  base: number
+  central: Envelope[]
+  districts: District[]
+  roads: Road[]
+  services?: Equipment[]
+  terraces?: Terrace[]
+  pads?: [number, number, number][]
+}
 export function decodeSite(data: string): SitePlan {
   const plan: SitePlan = JSON.parse(data)
   if (
-    plan.version !== 1 ||
+    plan.version !== 2 ||
     !Number.isFinite(plan.base) ||
     !Array.isArray(plan.central) ||
     (plan.services !== undefined && (!Array.isArray(plan.services) || plan.services.length>4096 ||
       plan.services.some(row=>!Array.isArray(row)||row.length!==8||!row.every(Number.isFinite)))) ||
     !Array.isArray(plan.districts) ||
-    plan.districts.length > 128
+    plan.districts.length > 128 ||
+    !Array.isArray(plan.roads)
   )
     throw Error('Unsupported settlement chart')
   return plan
