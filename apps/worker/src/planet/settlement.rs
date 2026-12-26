@@ -143,7 +143,13 @@ pub(super) fn hub(theme: Theme) -> Grade {
 }
 
 impl Site {
-    pub fn design(key: WorldKey, recipe: &mut Definition, axis: &[f64]) -> Result<Self, String> {
+    /// `laid` are the roads of this very site, if another thread planned them.
+    pub fn design(
+        key: WorldKey,
+        recipe: &mut Definition,
+        axis: &[f64],
+        laid: Option<Vec<Section>>,
+    ) -> Result<Self, String> {
         let mut site = Self {
             version: 2,
             base: APRON_M,
@@ -248,9 +254,28 @@ impl Site {
                 break;
             }
         }
+        site.roads = match laid {
+            Some(roads) => roads,
+            None => site.connect(key, recipe, [cx, cz, cw, cd])?,
+        };
+        recipe.roads = Some(Network {
+            id: ROADS,
+            direction: [1., 0., 0.],
+            roads: site.roads.iter().map(Section::built).collect(),
+        });
+        Ok(site)
+    }
+
+    /// Plan the roads on the land with all parcels level.
+    fn connect(
+        &self,
+        key: WorldKey,
+        recipe: &Definition,
+        [cx, cz, cw, cd]: [f64; 4],
+    ) -> Result<Vec<Section>, String> {
         let graded = recipe.clone().build()?;
         let mut memo = Memo::default();
-        let parcels: Vec<_> = site
+        let parcels: Vec<_> = self
             .districts
             .iter()
             .map(|d| Parcel {
@@ -264,7 +289,7 @@ impl Site {
             z: cz,
             half: [cw, cd],
         });
-        site.roads = roads::plan(
+        Ok(roads::plan(
             key.theme,
             &parcels,
             hub,
@@ -275,13 +300,10 @@ impl Site {
                     .view(n, detail_m.max(super::CELL_M), &mut memo)
                     .map_or(f64::NAN, |s| s.height_m)
             },
-        );
-        recipe.roads = Some(Network {
-            id: ROADS,
-            direction: [1., 0., 0.],
-            roads: site.roads.iter().map(Section::built).collect(),
-        });
-        Ok(site)
+        ))
+    }
+    pub fn roads(&self) -> &[Section] {
+        &self.roads
     }
 
     pub fn peak(&self) -> f64 {

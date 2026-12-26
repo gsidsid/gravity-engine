@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { setTimeout as pause } from 'node:timers/promises'
 import test from 'node:test'
 import { ground_seat, initSync, landscape, landscape_share } from '../../pkg/gravity.js'
+import { keepRoads } from '../simulation/roadPlan.ts'
 import { seating, unpack } from '../simulation/survey.ts'
 import { crew } from './crew.ts'
 
@@ -22,6 +23,7 @@ class Hand {
   }
   postMessage(q) {
     this.asked.push(q)
+    if (q.kind === 'roads') return
     setTimeout(() => this.onmessage?.({ data: this.answer(q) }), Math.random() * 4)
   }
   answer(q) {
@@ -48,6 +50,8 @@ for (const world of [
   test(`${world.theme}: shared ground is the same bit for bit`, async () => {
     globalThis.Worker = Hand
     Hand.all = []
+    const plan = Float64Array.of(1)
+    keepRoads({ world: { ...world, port: true }, numbers: plan })
     const got = []
     const team = crew(
       world,
@@ -75,6 +79,11 @@ for (const world of [
     team.ask({ world, kind: 'tile', tile })
     while (of('tile').length < 4) await pause(5)
 
+    // Every worker of a port gets the road plan before any other work.
+    for (const { asked } of Hand.all) {
+      assert.equal(asked[0].plan, world.port ? plan : undefined)
+      assert.ok(asked.slice(1).every((q) => q.kind !== 'roads'))
+    }
     assert.ok(Hand.all.filter((h) => !h.gone).length <= 3)
     team.dispose()
     assert.ok(Hand.all.every((h) => h.gone))

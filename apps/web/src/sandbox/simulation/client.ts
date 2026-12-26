@@ -1,4 +1,5 @@
 import type { Reply, Request } from './schema'
+import { keepRoads } from './roadPlan'
 
 // Single-flight steps make resets and restores atomic at the last displayed
 // boundary. Only the most recent preview matters while dragging a control.
@@ -25,6 +26,7 @@ export function simulator(accept:(reply:Reply)=>void) {
   }
   worker.onmessage=({data}:MessageEvent<Reply>)=>{
     busy=false
+    if(data.kind==='tick'&&data.roads)keepRoads(data.roads)
     if(!superseded && !(data.kind==='forecast' && preview))accept(data)
     superseded=false
     if(pending){const q=pending;pending=undefined;send(q)}
