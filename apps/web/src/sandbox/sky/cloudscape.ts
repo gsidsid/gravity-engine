@@ -223,6 +223,13 @@ float crossing(float y,float e,float H,float a){
 }
 // What the clouds alone let through, without the air that veils far ones.
 float cloudGap=1.;
+// The film turns plain white soon above 1. Bright cloud nears that slowly and
+// shade falls off faster, so that the shapes stay visible. Night stays as it is.
+vec3 settled(vec3 light,vec3 skyC){
+  light/=1.+.26*dot(light,vec3(.3333));
+  float most=max(light.r,max(light.g,light.b));
+  return light*mix(1.,.97*(1.-exp(-pow(most/.95,1.45)))/max(most,1e-4),smoothstep(.02,.2,skyC.g));
+}
 // Light that the clouds send to the lens, already dimmed, and the share of what
 // lies behind that still comes through. \`away\` is their mean distance.
 vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float rain,float sight,out float away){
@@ -304,8 +311,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     float icy=g.z*smoothstep(.55,.75,h);
     vec3 dome=mix(skyC,vec3(1.35*dot(skyC,vec3(.3,.5,.2))),icy);
     vec3 light=3.1*cloudLook.z*folds*sunC*direct*(1.-.7*rain)+mix(2.6,.8,cloudLook.w)*folds*dome*(.42+.58*h)/(1.+1.5*cloudLook.w*over*mix(1.,1.8,rain))+1.5*folds*floorC*(1.-.8*h);
-    // The brightest heads keep their shapes instead of going plain white.
-    light/=1.+.26*dot(light,vec3(.3333));
+    light=settled(light,skyC);
     float pass=exp(-sigma*walk);
     float seen=exp(-t*fade);
     // Far clouds dissolve into the air that lies in front of them.
@@ -340,8 +346,9 @@ float middleAt(vec2 q,float lod){
   float gap=clamp(1.-cover,.004,.996);
   float c=smoothstep(-.16,.2,place-(.5+.24*(pow(gap,.14)-pow(1.-gap,.14))));
   vec2 bent=q+.35*vec2(fold.g,wide.r);
-  // Waves in the wind set the heaps in rows, more here than there.
-  float row=.5+.5*sin(dot(bent,vec2(.83,.5578))*6.2832/(2.1*cloudCell)+5.*fold.g);
+  // Waves in the wind set the heaps in rows, more here than there. Their distance
+  // stays about a kilometre: if it followed the weather, far rows would slide.
+  float row=.5+.5*sin(dot(bent,vec2(.83,.5578))*5.984+5.*fold.g);
   float grain=heaps(bent,cloudCell,lod)+.16*(row-.5)*smoothstep(.35,.6,wide.g);
   float mackerel=smoothstep(.30,.62,grain-.28*(1.-c))*c;
   float sheet=c*(.62+.5*fold.g+.25*(grain-.4));
@@ -363,7 +370,7 @@ vec4 sheetLight(float water,float sunside,float thick,float heapy,float cosine,v
   // through, so it turns grey as it thickens.
   float wide=1.-heapy;
   vec3 light=cloudLook.z*sunC*(.62*forward*exp(-wet*.9)+mix(1.25,.55,wide)*exp(-wet*.24)+mix(.5,.16,wide)/(1.+.4*wet))+mix(1.25,.95,wide)*skyC+.35*floorC;
-  light/=1.+.26*dot(light,vec3(.3333));
+  light=settled(light,skyC);
   float pass=exp(-depth),seen=exp(-t*fade);
   return vec4((1.-pass)*seen*light,1.-(1.-pass)*seen);
 }

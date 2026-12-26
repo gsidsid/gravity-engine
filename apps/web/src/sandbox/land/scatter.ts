@@ -2,7 +2,7 @@ import { finish } from '../view/slices.ts'
 import { grown, natives, spread } from '../genesis/natives.ts'
 import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { plots, type Plot } from '../simulation/stations.ts'
-import { frosted } from './frost.ts'
+import { frost } from './frost.ts'
 import { reading } from './reading.ts'
 import {
   barren,
@@ -59,6 +59,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
   const [midX, midZ] = data.at ?? [0, 0]
   const noise = lattice(seed + 61),
     read = reading(data),
+    frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const patches = new Map<number, Patch>()
   const reach = seat ? (seat.step * (Math.sqrt(seat.heights.length) - 1)) / 2 : Infinity
@@ -385,6 +386,7 @@ export function understory(data: LandData, x: number, z: number, span: number, d
   const list: number[] = [],
     noise = lattice(seed + 539),
     read = reading(data),
+    frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const dry = theme === 'dune' || theme === 'badlands'
   const floor = theme === 'alpine' || theme === 'meadow'
@@ -510,6 +512,7 @@ export function* castingCrowns(
 // seed, separate from the survey grid and the camera's active window.
 function banks(data: LandData, x: number, z: number, span: number, list: number[]) {
   const read = reading(data)
+  const frosted = frost(data)
   const land = (x: number, z: number) => elevation(data, x, z)
   const field = lattice(data.seed ^ 0xa381)
   const pitch = 1.48,

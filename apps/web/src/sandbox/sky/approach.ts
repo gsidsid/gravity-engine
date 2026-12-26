@@ -82,7 +82,12 @@ vec3 approach(vec3 d,float angle,float pixel){
   vec4 there=cloudView*vec4(d,0.);
   vec2 seat=there.xy/max(1e-5,there.w);
   // The disc of the sun is far brighter than a cloud, so it wants the exact gap.
-  if(cloudDrawn>.5&&there.w>0.&&max(abs(seat.x),abs(seat.y))<1.&&angle>.0055)bank=textureLod(cloudPicture,seat*.5+.5,0.);
+  if(cloudDrawn>.5&&there.w>0.&&max(abs(seat.x),abs(seat.y))<1.&&angle>.0055){
+    // Four soft looks spread over the noise that the marching leaves in edges.
+    vec2 spot=seat*.5+.5,rim=.5/vec2(textureSize(cloudPicture,0));
+    bank=.25*(textureLod(cloudPicture,spot+rim,0.)+textureLod(cloudPicture,spot-rim,0.)
+      +textureLod(cloudPicture,spot+rim*vec2(1.,-1.),0.)+textureLod(cloudPicture,spot+rim*vec2(-1.,1.),0.));
+  }
   else bank=bankAt(d,cloudShift());
 #endif
   vec3 sky=vec3(0.);
@@ -115,7 +120,7 @@ vec3 approach(vec3 d,float angle,float pixel){
     float ring=angle*57.2958-21.8;
     vec3 bow=exp(-pow(vec3(ring,ring-.35,ring-.8)/vec3(.55,.6,.9),vec3(2.)))+.35*exp(-max(0.,ring)*.22)*step(0.,ring);
     float thick=ice*(.75+.5*fbm((cloudOrigin-advection.xz*1.37)*.03+d.xz/(e+.12)*.35))*mix(1.5,.8,smoothstep(0.,.5,e));
-    vec3 milk=(vec3(.62,.7,.8)+1.1*exp(-angle*3.2)+.2*bow*smoothstep(-.02,.1,sun.y))*day+warm*.4;
+    vec3 milk=(vec3(.62,.7,.8)+1.1*exp(-angle*7.)+.22*exp(-angle*2.)+.2*bow*smoothstep(-.02,.1,sun.y))*day+warm*.4;
     sky=mix(sky,milk,sat(.62*thick));
     veil=1.-(1.-veil)*(1.-.72*sat(thick));
   }
