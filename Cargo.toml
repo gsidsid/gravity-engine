@@ -20,3 +20,7 @@ debug = 0
 
 [profile.test]
 debug = 0
+
+# Its hull tests take 18 minutes without optimization, and 16 seconds with it.
+[profile.dev.package.gravity-aero]
+opt-level = 2
