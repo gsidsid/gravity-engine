@@ -15,7 +15,7 @@ import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { createBoulders } from './boulders'
-import { bedTexels, gravelBed, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
+import { bedTexels, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
 import type { RubbleData, RubbleKey } from './rubble'
 import type { Rocks } from './rockface'
 import type { Cut } from '../berths/foundations'
@@ -197,7 +197,7 @@ export function createLand(
   const nowhere = new Vector4(0, 0, maskExtent, 0)
   const sheet = new Vector3(...(data.at ?? [0, 0]), coverExtent)
   const gravel = RawTexture.CreateRGBATexture(
-    gravelBed(data.seed),
+    paint.gravel,
     bedTexels,
     bedTexels,
     scene,

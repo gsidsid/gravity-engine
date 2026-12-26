@@ -3,6 +3,7 @@ import type { WorldKey } from '../simulation/worlds'
 import { grid, type LandData } from './field.ts'
 import { relief, skin } from './relief.ts'
 import { woodlandSoil } from './duff.ts'
+import { gravelBed } from './gravel.ts'
 
 /** Pixels along one side of the rock relief. */
 export const reliefSize = 512
@@ -15,7 +16,12 @@ export type Groundwork = { geometry: ReturnType<typeof grid>; paint: ReturnType<
 /** Pictures of rock and soil. A world has the same everywhere. */
 export function mix(theme: LandData['theme'], seed: number) {
   const veins = relief(seed, reliefSize)
-  return { veins, skin: skin(veins, reliefSize), soil: wooded(theme) ? woodlandSoil(seed) : undefined }
+  return {
+    veins,
+    skin: skin(veins, reliefSize),
+    gravel: gravelBed(seed),
+    soil: wooded(theme) ? woodlandSoil(seed) : undefined,
+  }
 }
 export function groundOf(world: WorldKey, d: Region, at?: Spot): LandData {
   return {
