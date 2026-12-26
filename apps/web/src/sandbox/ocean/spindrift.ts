@@ -5,7 +5,7 @@ import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { cells, emitters, particles, span, Wash } from './wash.ts'
+import { cells, emitters, particles, span, Wash, type Blast } from './wash.ts'
 import type { OceanFrame } from './waves.ts'
 
 // A drop falls ballistically. A much smaller suspended droplet loses its
@@ -68,15 +68,15 @@ void main(){
   float mask=max(.0,1.-dot(local,local));
   float alpha=opacity*mask*mask;
   if(mist>.5){
-    vec2 gust=texture2D(washMap,base+.019*local).ba;
-    float rip=texture2D(washMap,base+.053*local+.012*gust).b;
+    vec2 gust=texture2D(washMap,base+.0095*local).ba;
+    float rip=texture2D(washMap,base+.0265*local+.006*gust).b;
     alpha*=.318+.82*gust.x+.47*rip;
   }
   gl_FragColor=vec4(light,alpha);
 }`
 
-export function createSpindrift(scene: Scene, root: TransformNode, water: ShaderMaterial) {
-  const wake = new Wash()
+export function createSpindrift(scene: Scene, root: TransformNode, water: ShaderMaterial, life?: number) {
+  const wake = new Wash(life)
   const mesh = new Mesh('Entrained water', scene)
   const seed = new Float32Array(particles * 12)
   const uv = new Float32Array(particles * 8)
@@ -134,12 +134,13 @@ export function createSpindrift(scene: Scene, root: TransformNode, water: Shader
   const origin = new Vector3(),
     place = new Vector3(),
     air = new Vector2(),
-    phase = new Vector4()
+    phase = new Vector4(),
+    stir = new Vector4()
   let last = NaN,
     lastX = NaN,
     lastZ = NaN
   return {
-    update(frame: OceanFrame, waves: readonly number[]) {
+    update(frame: OceanFrame, waves: readonly number[], blasts: readonly Blast[] = []) {
       const {
         offset: [x, z],
         time,
@@ -149,7 +150,7 @@ export function createSpindrift(scene: Scene, root: TransformNode, water: Shader
         last = time
         lastX = x
         lastZ = z
-        wake.update(frame, emitters(frame), waves)
+        wake.update(frame, emitters(frame), waves, blasts)
         if (wake.active) map.update(wake.pixels)
         if (wake.emitted) {
           mesh.updateVerticesData('launch', wake.launch)
@@ -177,6 +178,7 @@ export function createSpindrift(scene: Scene, root: TransformNode, water: Shader
           ),
         )
       }
+      water.setVector4('stir', stir.set(...(wake.stir as [number, number, number, number])))
       water.setVector3('washOrigin', place.set(x - wake.east, z - wake.south, 1 / span))
       return wake.active ? 1 : 0
     },
