@@ -239,6 +239,7 @@ export const fragmentSource =
   `
 uniform vec3 cameraPosition,sun;
 uniform vec3 absorbs,scatters,bed;
+uniform vec2 gustOrigin;
 uniform vec4 body;         // slope variance of the three patches, relative index into the liquid
 uniform float rain;
 uniform sampler2D pattern;
@@ -335,7 +336,7 @@ void main(){
   // Gusts darken the water in cat's paws. Films gathered in rows along the
   // wind calm it. Both reach the horizon, where single waves no longer show.
   vec2 down=wind>.2?airflow/wind:vec2(.8,.6);
-  vec2 moving=chart-airflow*t*.7;
+  vec2 moving=p+gustOrigin;
   float gust=value(moving*.0017)*.5+value(moving*.0061+3.)*.32+value(moving*.021+9.)*.18;
   vec2 row=vec2(dot(chart,down),dot(chart,vec2(-down.y,down.x)));
   float bent=value(chart*.0043)*3.+value(chart*.017)*.8;

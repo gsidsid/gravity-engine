@@ -1,0 +1,41 @@
+import type { WorldKey } from './worlds.ts'
+
+/** Trees as they stand around the ship, from the page that planted them: east,
+ * south, crown radius and height of the top, in fours. The flight worker looks
+ * for a place to land between them. */
+export type Trees = { world: WorldKey; list: Float32Array }
+
+/** Lower plants give way under a ship. */
+const least = 2
+
+/** Reads the records of `scatter`: east, height, south, height of the plant,
+ * two places in pictures, shape and species, for each plant. */
+export function treesOf(patches: readonly { trees: Float32Array }[], spread: readonly number[]) {
+  const out: number[] = []
+  for (const { trees: t } of patches)
+    for (let k = 0; k < t.length; k += 8)
+      if (t[k + 3] >= least) out.push(t[k], t[k + 2], t[k + 3] * spread[t[k + 7]], t[k + 1] + t[k + 3])
+  return new Float32Array(out)
+}
+
+/** Those within `reach` metres of a place. */
+export function treesNear(list: Float32Array, x: number, z: number, reach: number) {
+  const out: number[] = []
+  for (let k = 0; k < list.length; k += 4)
+    if (Math.abs(list[k] - x) < reach && Math.abs(list[k + 1] - z) < reach)
+      out.push(list[k], list[k + 1], list[k + 2], list[k + 3])
+  return new Float32Array(out)
+}
+
+let latest: Trees | undefined
+const listeners = new Set<(trees: Trees) => void>()
+export function keepTrees(trees: Trees) {
+  latest = trees
+  for (const tell of listeners) tell(trees)
+}
+/** Calls `tell` with the trees that stand now, and with all later ones. */
+export function watchTrees(tell: (trees: Trees) => void) {
+  listeners.add(tell)
+  if (latest) tell(latest)
+  return () => void listeners.delete(tell)
+}

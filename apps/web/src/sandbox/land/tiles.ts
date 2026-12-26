@@ -105,10 +105,11 @@ export function createTiles(
 
   /** Gives the contact heights when a tile of the finest level comes in. */
   function receive(key: TileKey, d: TileData): ((x: number, z: number) => number) | undefined {
+    const n = nodes.get(nameOf(key.level, key.x, key.z))
+    if (!n?.asked || n.mesh) return
+    n.asked = false
     waiting--
     stale = true
-    const n = nodes.get(nameOf(key.level, key.x, key.z))
-    if (!n) return
     n.low = d.low
     n.high = d.high
     const mesh = new Mesh('Ground ' + n.name, scene)
@@ -170,25 +171,30 @@ export function createTiles(
   }
 
   const wanted: { n: Node; rank: number }[] = []
-  function want(n: Node, eye: Vector3) {
-    if (!n.asked) wanted.push({ n, rank: distance(n, eye) / n.size })
+  // A finer child cannot show until its three siblings arrive. Give
+  // the four the same priority. Finish the chain under the camera before
+  // refining distant ridges, including after a rapid camera change.
+  function want(n: Node, rank: number) {
+    if (!n.asked) wanted.push({ n, rank })
   }
   /** Collect what to draw below a node. False if part of it is missing. */
-  function visit(n: Node, eye: Vector3, out: Node[]): boolean {
-    if (n.level > 0 && distance(n, eye) < detail * n.size) {
+  function visit(n: Node, eye: Vector3, out: Node[], rank = -1): boolean {
+    const range = distance(n, eye) / n.size
+    if (n.level > 0 && range < detail) {
       const at = out.length
       let whole = true
       for (let k = 0; k < 4; k++) {
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
-        if (!child.mesh) want(child, eye)
-        whole = visit(child, eye, out) && whole
+        // Each missing node enters the queue just once, in its own
+        // visit. Two requests left a stale mesh drawn under its successor.
+        whole = visit(child, eye, out, range) && whole
       }
       if (whole) return true
       // Until all four quarters are here the coarse tile stays.
       out.length = at
     }
     if (!n.mesh) {
-      want(n, eye)
+      want(n, rank)
       return false
     }
     out.push(n)
@@ -208,10 +214,11 @@ export function createTiles(
     for (const n of next) if (!shown.has(n)) n.mesh?.setEnabled(true)
     if (next.size !== shown.size || out.some((n) => !shown.has(n))) ledger?.show(out as Drawn[])
     shown = next
-    // Coarse tiles first, so that the view is whole early.
-    wanted.sort((a, b) => b.n.level - a.n.level || a.rank - b.rank)
+    // First cover the planet, then descend into the nearest blocks.
+    wanted.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)
     for (const { n } of wanted) {
       if (waiting >= flying) break
+      if (n.asked || n.mesh) continue
       n.asked = true
       waiting++
       ask({ level: n.level, x: n.x, z: n.z })
@@ -225,8 +232,9 @@ export function createTiles(
   }
 
   function within(n: Node, h: Float32Array, x: number, z: number) {
-    const u = x / cell,
-      v = z / cell,
+    const step = cell * 2 ** n.level
+    const u = x / step,
+      v = z / step,
       i = Math.floor(u),
       j = Math.floor(v)
     const k = i - n.x * quads + (j - n.z * quads) * (quads + 1)
@@ -264,6 +272,15 @@ export function createTiles(
     settled,
     height,
     fine,
+    // The displayed node can still be a coarse ancestor while one of
+    // four finer siblings loads. Reuse the exact active contact lattice.
+    displayedHeight(x: number, z: number) {
+      for (let level = 0; level <= top; level++) {
+        const size = quads * cell * 2 ** level
+        const n = nodes.get(nameOf(level, Math.floor(x / size), Math.floor(z / size)))
+        if (n?.heights && shown.has(n)) return within(n, n.heights, x, z)
+      }
+    },
     get stats() {
       return { shown: shown.size, kept: nodes.size, waiting, wanted: wanted.length, stale }
     },

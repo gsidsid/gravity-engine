@@ -12,7 +12,7 @@ import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
 import { climates, roof, roofSize, tints } from '../genesis/forest'
-import { castShadows, clamp, grid, portSite, type LandData } from './field'
+import { castShadows, clamp, grid, portSite, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
@@ -268,7 +268,7 @@ export function createLand(
   const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
   const aperture = new Vector4()
-  const charted = lawned(scene, data.theme)
+  const charted = lawned(scene, geometry.climate, data.theme)
   function geology(name: string, tiled = false) {
     const uniforms = [
       ...common.uniforms,
@@ -292,7 +292,7 @@ export function createLand(
         defines: [
           ...defines,
           ...(tiled ? ['#define TILED'] : []),
-          ...(charted ? ['#define CHARTED'] : []),
+          ...(charted ? [rays ? '#define CHARTED' : '#define FORWARD_CHART'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
@@ -413,6 +413,20 @@ export function createLand(
   light(slopes)
   light(contact)
   boulders?.materials.forEach(light)
+  // Refined patches feather into the resident triangles along their
+  // boundary. Sample the blended mesh here, leaving radar and contact
+  // tied to the simulation's raw survey.
+  function displayedHeight(x: number, z: number) {
+    if (fine && x >= aperture.x && x <= aperture.z && z >= aperture.y && z <= aperture.w) {
+      const { east, south, heights } = fine
+      const i = locate(east, x), j = locate(south, z)
+      const u = (x - east[i]) / (east[i + 1] - east[i])
+      const v = (z - south[j]) / (south[j + 1] - south[j])
+      return triangle(heights, east.length, j * east.length + i, u, v, 0, 1)
+    }
+    return tiles?.displayedHeight(x, z)
+  }
+
   /** Build the plants out of sight, piece by piece. The heights under them join the survey. */
   function* plant(seat: LandData['seat']) {
     data.seat = seat
@@ -420,7 +434,7 @@ export function createLand(
     const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture)
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
     growth = grown
-    if (growth.turf && tiles) growth.turf.drawn.height = tiles.height
+    if (growth.turf) growth.turf.drawn.height = displayedHeight
     tiles?.settled(grown.settle)
     growth.materials.forEach(light)
     growth.place(fine)
@@ -519,6 +533,7 @@ export function createLand(
     data,
     update,
     setDetail,
+    displayedHeight,
     plant,
     unveil,
     /** Choose tiles for a camera in site metres. `pixel` is the angle of one. */
@@ -535,6 +550,10 @@ export function createLand(
     },
     receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
     receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
+    /** Records of the plants that stand here, once they are planted. */
+    get plants() {
+      return growth?.patches ?? []
+    },
     receiveGravel,
     get rubbleDone() {
       return boulders?.complete

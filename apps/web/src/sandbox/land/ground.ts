@@ -1,4 +1,5 @@
 import { streets } from '../districts/streets'
+import { chartGLSL } from '../genesis/lawn'
 import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
@@ -51,6 +52,9 @@ export const fragmentSource =
   gravelShader +
   crag +
   `
+#ifdef FORWARD_CHART
+${chartGLSL}
+#endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
@@ -80,6 +84,7 @@ float lot(ivec2 c){
 void copy(vec2 uv,vec2 dx,vec2 dy,ivec2 corner,float weight,inout vec4 sum,inout float all){
   weight*=weight;weight*=weight;
   if(weight<.004)return;
+  weight*=smoothstep(.004,.012,weight);
   float h=lot(corner),c=cos(h*6.2831853),s=sin(h*6.2831853);
   mat2 turn=mat2(c,-s,s,c);
   vec4 t=layer(turn*uv+fract(h*vec2(37.,91.)),turn*dx,turn*dy);
@@ -142,7 +147,7 @@ vec4 clumps(vec2 q,float rich,vec2 ragged){
     vec2 h=lots(c+o);
     float lives=fract(h.x*61.7+h.y*17.3);
     if(lives>rich)continue;
-    float r=.3+.36*fract(h.x*7.9);
+    float r=fract(h.x*7.9);r=.2+.5*r*r;
     vec2 d=(f-vec2(o)-.5-h*.9)/r+ragged;
     float rise=1.-dot(d,d);
     if(rise<=0.)continue;
@@ -150,6 +155,18 @@ vec4 clumps(vec2 q,float rich,vec2 ragged){
     if(rise>top.x)top=vec4(rise,-d/max(.35,rise/r),fract(h.y*13.7));
   }
   return top;
+}
+
+// Wind combs loose sand into ridges, gentle on the side it comes from and
+// steep behind. They wander, fork and die out: height, then its slope.
+vec3 ripples(vec2 p,float wave){
+  const vec2 wind=vec2(.83,.558);
+  vec4 a=swell(p/(wave*31.)+3.1),b=swell(oblique*p/(wave*6.)+9.7);
+  float f=fract(dot(p,wind)/wave+8.*a.x+1.7*b.x);
+  float s=f<.7?f/.7:(1.-f)/.3;
+  vec2 along=wind+(8./31.)*a.zw+(1.7/6.)*b.zw*oblique;
+  float tall=.075*sat(.75+1.3*a.y+.9*b.y);
+  return vec3(s*s*(3.-2.*s),tall*6.*s*(1.-s)*(f<.7?1./.7:-1./.3)*along);
 }
 
 // Bands that run down a slope, seen from the sides it looks to.
@@ -179,6 +196,8 @@ void main(){
   vec2 lie=vec2(0.),bulk=vec2(0.),grain=vec2(0.),fleck=vec2(0.),ragged=vec2(0.);
   // Lumps with sharp dark seams, as grass that grows in tufts has.
   float tufted=0.;
+  // Crumbs and grains, a hand wide and less.
+  vec2 crumbs=vec2(0.);
   vec2 q=p.xz;
   // How patchy the cover is, and how wide its patches are, belongs to the land:
   // even swards on gentle dry ground, wide drifts in moist hollows, a fine
@@ -201,6 +220,7 @@ void main(){
       }
       float part=k<4?mix(.25,1.7,wide):k<6?mix(1.05,.22,wide):1.;
       grain+=seen*share*part*s.xy;share*=.8;if(k>4&&k<9)ragged+=seen*s.xy;if(k>3){fleck+=seen*s.xy;tufted+=seen*(k==4?.35:k==5?.7:k<9?1.25:.6)*(5.2*abs(s.x)-.8);}}
+    if(k>7)crumbs+=seen*s.xy;
     lie+=seen*back*(k<2?.1:.2);
     q=oblique*q;turned=oblique*turned;cell*=.36;
   }
@@ -279,10 +299,15 @@ void main(){
   vec3 gravel=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3));
   // Dry crowns and spurs, moist hollows. Every scale has a say in the border
   // between them, so it stays ragged from any height.
-  float parched=.5+.9*(broad.w-.5)+.7*(.5-biome.x)+.8*crest+mix(.22,1.2,uneven)*(1.5*(mid.w-.5)-.55*cut.x+mix(.45,.15,wide)*fleck.y);
+  float parched=.5+.9*(broad.w-.5)+.7*(.5-biome.x)+.8*crest+mix(.22,1.2,uneven)*(1.5*(mid.w-.5)-.55*cut.x+mix(.45,.15,wide)*mix(.45,1.,smoothstep(.18,.46,biome.x))*fleck.y);
   parched=mix(sat(parched),smoothstep(.3,.7,parched),.3);
-  vec3 soil=mix(soilLow,soilHigh,sat(parched+.5*(fine.z-.5)));
-  vec3 turf=mix(turfLow,turfHigh*vec3(.9,.88,.86),parched);
+  // Wind sorts loose sand until one grain looks much like the next.
+  float dryness=sat(parched+.5*(fine.z-.5));
+  vec3 soil=mix(soilLow,soilHigh,mix(dryness,.62+.3*dryness,sat(1.4*dry.y)));
+  // Dry country is tan only where water is short.
+  float watered=smoothstep(.3,.62,biome.x);
+  vec3 turfDark=mix(turfLow,vec3(.105,.165,.07),watered),turfPale=mix(turfHigh,vec3(.36,.36,.17),watered);
+  vec3 turf=mix(turfDark,turfPale*vec3(.9,.88,.86),parched);
   float living=sat(green.x+green.y+green.z+.6*green.w+.35*dry.x);
   // Wheels and feet keep the ground bare at the edge of a paved yard. Grass
   // wins it back in patches.
@@ -297,19 +322,30 @@ void main(){
     living*=1.-trodden;
   }
 #endif
-  turf=mix(turf,vec3(.07,.115,.062),sat(.5*biome.w+.25*green.y));
+  // Under trees lie drifts of leaves and cushions of moss, and in wet hollows
+  // sedge stands in pale beds.
+  vec3 floored=mix(vec3(.225,.19,.115),vec3(.15,.195,.09),sat(.5+.9*(mid.z-.5)+.8*(broad.w-.5)+.3*fleck.y+.35*(biome.x-.6)));
+  turf=mix(turf,floored,sat(.75*biome.w+.3*green.y));
+  turf=mix(turf,vec3(.3,.31,.14),.6*sat(green.z)*(1.-.7*biome.w)*smoothstep(.5,.66,.5+1.3*(mid.w-.5)+.3*fleck.x));
   vec3 ground=mix(soil,turf,sat(living*1.35+.3*(mid.w-.5)+.2*fleck.x));
   ground*=.86+.28*mid.z+.2*(fine.z-.5);
   // Tussocks and low shrubs, too many to stand as plants of their own. Where
   // real ones are drawn, theirs make way. The cover's chart takes the same.
   float rich=sat(living*1.2)*(1.-smoothstep(.2,.4,grade));
-  float weave=1.+.3*(fine.z-.5)+rich*mix(.14,.32,uneven)*tufted;
+  // Where water is short they stand apart, on bare soil.
+  float lush=smoothstep(.18,.46,biome.x);
+  float weave=1.+.3*(fine.z-.5)+rich*lush*mix(.14,.32,uneven)*tufted;
   vec4 brush=vec4(0.);
   float seen=(1.-smoothstep(.12,.4,footing/1.4))*rich*smoothstep(12.,50.,range);
   if(seen>0.){
-    vec4 t=clumps(p.xz/1.4,.9,ragged*.8);
-    weave*=mix(1.,(.66+.8*t.x)*(.88+.24*t.w),seen);
-    ground=mix(ground,ground*vec3(1.12,1.04,.8),seen*smoothstep(.62,.95,t.w)*step(.001,t.x));
+    vec4 t=clumps(p.xz/1.4,mix(.06+.8*biome.x*smoothstep(.3,.7,mid.w),mix(.35,.95,smoothstep(.36,.6,mid.z+.25*fleck.x)),lush),ragged*.8);
+    // On even ground they are much alike, on broken ground each is its own.
+    float apart=mix(.4,1.,uneven);
+    weave*=mix(1.,(.66+.8*t.x)*(.88+.24*t.w),seen*lush*apart);
+    float tuft_=seen*(1.-lush)*smoothstep(0.,.1,t.x);
+    ground*=1.+apart*tuft_*(.3*t.w+.5*t.x-.3);
+    ground=mix(ground,mix(turfDark,turfPale,.25+.45*t.w)*(.62+.8*t.x),.8*tuft_*(1.-sat(living)));
+    ground=mix(ground,ground*vec3(1.12,1.04,.8),apart*seen*smoothstep(.62,.95,t.w)*step(.001,t.x));
     grad.xz-=t.yz*.22*seen;
   }
   seen=(1.-smoothstep(.12,.4,footing/7.3))*rich*smoothstep(50.,150.,range);
@@ -321,6 +357,31 @@ void main(){
   }
   weave=clamp(weave,.35,1.4);
   ground=mix(ground*weave,brush.rgb,brush.a);
+  // Bare ground keeps the stones that wind and rain couldn't carry off.
+  float stony=sat(1.-1.4*living)*(1.-lush)*(1.-sat(dry.y))*(1.-smoothstep(.2,.4,grade));
+  ground*=1.+.75*crumbs.x*sat(1.-living);
+  float lag=smoothstep(.3,.8,.5+1.6*(mid.w-.5)+.5*fleck.y-.8*crest);
+  for(int k=0;k<2&&stony>.01;k++){
+    float size=k==0?.21:.062;
+    float s=stony*(1.-smoothstep(.1,.35,footing/size));
+    if(s<=0.)break;
+    vec4 t=clumps((k==0?p.xz:oblique*p.xz)/size,k==0?.02+.16*lag:.05+.5*lag,(k==0?.3:.2)*fine.zw-.12);
+    s*=smoothstep(0.,.1,t.x);
+    ground=mix(ground,mix(rockLow,rockHigh,t.w)*(.6+.9*t.x),.9*s);
+    grad.xz-=t.yz*.5*s;
+  }
+  // Loose sand lies in ripples a hand wide, on ridges of a stride, on swells
+  // of a few steps.
+  float sand=smoothstep(.08,.45,dry.y)*(1.-.6*sat(living))*(1.-smoothstep(.16,.32,grade));
+  for(int k=0;k<3&&sand>.01;k++){
+    float wave=k==0?.14:k==1?1.3:11.;
+    float s=sand*(1.-smoothstep(.12,.45,footing/wave))*(k==0?1.:k==1?smoothstep(.3,.6,mid.w+.3*fleck.x):.8);
+    if(s<=0.)continue;
+    vec3 t=ripples(p.xz,wave);
+    grad.xz-=t.yz*s*3.2;
+    // Coarse pale grains gather on the crests.
+    ground*=1.+s*.3*(t.x-.5);
+  }
 #ifdef SHORE
   float rise=p.y-SHORE;
   float sandy=smoothstep(.3,.62,dry.y+.5*(mid.w-.5)+.35*(fine.z-.5)+.25*fleck.x)*(1.-smoothstep(9.,14.,rise));
@@ -370,21 +431,27 @@ void main(){
     joint=chips.y;
     // Wind and water sort it into drifts, with sand or soil between.
     float drift=smoothstep(.28,.74,.45*mid.w+.3*broad.w+.25*fine.w);
-    float share=bed.a*(.1+.5*bed.a)*(.35+1.3*drift)+(.4+.5*bed.a)*chips.x*step(.004,bed.a);
+    // Hollows gather it and crests lose it.
+    drift=sat(drift-.45*crest+.35*(.5-mid.z));
+    float share=bed.a*(.3+.7*bed.a)*(.45+1.3*drift)+(.45+.5*bed.a)*chips.x*step(.004,bed.a);
+    // Wind takes the sand from between the stones and leaves a thin pavement.
+    share=max(share,.5*smoothstep(.2,.9,drift)*(.35+.65*sat(parched))*step(.002,bed.a));
     // Turf grows over all but the thick heaps. Bare walls keep none.
     share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden);
     if(share>.01){
       Gravel g=gravelAt(p.xz,px,py,min(share,.95),range,sun);
-      vec3 chip=belong(bed.rgb)*(.5+1.*g.tone);
+      // Pieces of one rock differ in light and in rust.
+      vec3 chip=belong(bed.rgb)*(.22+1.35*g.tone);
+      chip=mix(chip,chip.r*vec3(.98,.96,.95),.55*smoothstep(.45,.75,fract(g.tone*7.3)));
       pebbles=g.cover;
       ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.5*g.shade);
       grad*=1.-.7*pebbles;
-      grad.xz+=g.lean*1.2;
+      grad.xz+=g.lean*1.5;
     }
   }
 
   // Snow keeps to what is nearly level or hollow. Wind sweeps the crests.
-  float hold=smoothstep(.33,.17,ledge+.06*jitter+.14*crest);
+  float hold=1.-smoothstep(.17,.33,ledge+.06*jitter+.14*crest);
   float snow=hold*smoothstep(.12,.42,dry.z+.34*(mid.w-.5)+.18*(broad.w-.5)-.12*crest);
   snow=smoothstep(.2,.8,snow+torn*snow*(1.-snow));
 #ifdef GLACIAL
@@ -437,6 +504,19 @@ void main(){
   duff*=1.-sandy;
 #endif
   if(range<77.)forestLight(p.xz,v,n,range,duff,snow,bend*.4,ground,grad,soilLight);
+#endif
+#ifdef FORWARD_CHART
+  // Draw the same plants at subpixel scales. The chart stores linear
+  // albedo. This forward path lights display colours, as for the blades.
+  if(chartAt.z>0. && rock<1. && snow<1. && scree<1.){
+    vec4 low=chartOf(p.xz);
+    float coverWeight=low.a*(1.-rock)*(1.-snow)*(1.-scree);
+    if(coverWeight>0.){
+      float clumps=(.62+.3*mid.z+.46*fine.z)*tufts(p.xz,max(length(px),length(py)));
+      ground=mix(ground,.75*sqrt(max(vec3(0.),low.rgb*clumps)),coverWeight);
+      strength*=1.-.6*coverWeight;
+    }
+  }
 #endif
   // Gravel covers the ledges under it.
   grad=grad*strength+face.lean*mix(mix(.2,1.1,rock),.15,snow)*(1.-.7*pebbles);

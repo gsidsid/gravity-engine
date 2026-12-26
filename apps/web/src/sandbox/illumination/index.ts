@@ -7,9 +7,11 @@ import { placements, apron } from './placements.ts'
 import { cacheHull } from './hull.ts'
 import { cacheSun } from './shadow.ts'
 import { capture } from './probe.ts'
+import { tiles } from './tiles.ts'
 
 export function installIllumination(scene: Scene, camera: Camera) {
   const prefix = placements(scene)
+  const streamed = tiles(scene, camera)
   let cube: RenderTargetTexture | undefined
   let release: (() => void) | undefined
   // Babylon also visits the render lists during a readiness check.
@@ -70,7 +72,7 @@ export function installIllumination(scene: Scene, camera: Camera) {
       !cube.getCustomRenderList &&
       !cube.skipInitialClear &&
       !cube.onClearObservable.hasObservers()
-        ? capture(scene, cube, isDrawing, prefix)
+        ? capture(scene, cube, isDrawing, prefix, streamed)
         : undefined
   })
   return {
@@ -81,6 +83,7 @@ export function installIllumination(scene: Scene, camera: Camera) {
       hull.dispose()
       near.dispose()
       release?.()
+      streamed?.dispose()
       prefix.dispose()
     },
   }
