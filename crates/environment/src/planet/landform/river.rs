@@ -808,6 +808,7 @@ mod tests {
             impacts: None,
             scarps: None,
             drained: false,
+            shores: None,
             glaciers: None,
             volcanoes: None,
             dunes: None,

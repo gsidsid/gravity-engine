@@ -16,7 +16,7 @@ import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
-import { clearance, elevation, portSite, triangle, type LandData } from '../land/field'
+import { beach, clearance, elevation, portSite, triangle, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
   across,
@@ -491,16 +491,19 @@ export function habitat(
     const worn = c(1 - room / (verge ? 25 : 9))
     // Bark, twigs and leaves pile up at a trunk, in shade and among roots.
     const near = room <= 0 ? 0 : foot(x, z)
+    const top = height(x, z)
+    // Waves turn the sand of a beach over and take what falls on it.
+    const settled = 1 - beach(data, top, share(5))
     out.set(
       [
-        height(x, z),
+        top,
         c((0.3 + 0.85 * c(wet) + 0.12 * share(2)) * (1 - 0.72 * dry)),
         (1 - 0.55 * wood) * (1 - 0.45 * near),
         room <= 0
           ? 0
-          : 0.7 * living * (1 - buried) * (1 - 0.85 * rock) * (1 - 0.6 * dry) * (1 - 0.5 * near) * (verge ? 1 - 0.7 * worn : 1),
+          : 0.7 * settled * living * (1 - buried) * (1 - 0.85 * rock) * (1 - 0.6 * dry) * (1 - 0.5 * near) * (verge ? 1 - 0.7 * worn : 1),
         c(0.03 + 0.55 * rock + 0.5 * share(7)),
-        room <= 0 ? 0 : Math.max(0.85 * wood, 0.95 * near),
+        room <= 0 ? 0 : settled * Math.max(0.85 * wood, 0.95 * near),
         worn,
         c(Math.max(snow * 1.4, frost(read(2)))),
         read(2),

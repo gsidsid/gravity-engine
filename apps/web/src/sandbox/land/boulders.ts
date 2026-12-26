@@ -1,6 +1,7 @@
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
+import type { Engine } from '@babylonjs/core/Engines/engine'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -373,7 +374,8 @@ export function createBoulders(
     receive,
     /** Once the rocks are known, near stones get their full surface. */
     setRocks(rocks: Rocks, seed: number) {
-      if (faces || engine.isWebGPU || engine.version < 2) return
+      // Lost graphics are followed by a new scene with its own rocks.
+      if (faces || engine.isWebGPU || engine.version < 2 || (engine as Engine)._gl.isContextLost()) return
       faces = createFaces(scene, rocks, seed)
       for (const n of nodes.values()) face(n)
     },

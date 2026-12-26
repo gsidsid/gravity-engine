@@ -1,12 +1,27 @@
 import { chartGLSL } from '../genesis/lawn'
 import { before, finish, splice, spliced, surface } from './splice'
 
+// The light stage takes the light of everything far away from one small picture
+// of the surroundings. The ground has to be lit in there: half of what falls on
+// a steep slope comes from the land below it.
+const glimpsed = `
+// Sunlight on a white surface, and light of the sky. Zero outside that picture.
+uniform vec4 glimpse;
+vec4 seenAround(){
+  vec3 n=normalize(mat3(world)*gN);
+  vec3 light=gTone*(glimpse.rgb*max(0.,dot(n,sun))*gSun+glimpse.a*(.6+.4*n.y)*gAo);
+  // Stored as the film would show it, like the sky beside it.
+  light=light*(2.51*light+.03)/(light*(2.43*light+.59)+.14);
+  return vec4(haze(pow(light,vec3(1./2.2))),1.);
+}
+`
+
 /** Hands the ground of land/ground.ts to the light stage as a surface. */
 export const ground = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource,
     fragmentSource: splice(fragmentSource, [
-      before('varying vec3 landPoint,eye;', surface + '#ifdef CHARTED\n' + chartGLSL + '#endif\n'),
+      before('varying vec3 landPoint,eye;', surface + glimpsed + '#ifdef CHARTED\n' + chartGLSL + '#endif\n'),
       ['vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));', 'vec3 color=ground;'],
       before(
         'float glint=',
@@ -24,17 +39,19 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       [
         finish,
         `gTone=natural(open);
+  gTone=mix(gTone,weathered(gTone),max(max(rock,scree),pebbles)*(1.-snow)*open_);
   gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));
 #ifdef CHARTED
   vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);
   low.a*=(1.-trodden)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
 #ifdef SHORE
-  low.a*=smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
+  low.a*=(1.-sandy)*smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
 #endif
   float coarse=max(length(px),length(py)),narrow=min(length(px),length(py));
   float stands=smoothstep(3.,9.,range)*rich,turfy=1.;
   if(low.a>0.){
-    if(stands<1.)turfy=tufts(p.xz,coarse);
+    // Bare soil and sand have no tufts.
+    if(stands<1.&&rich>0.)turfy=mix(1.,tufts(p.xz,coarse),rich);
     if(stands>0.)turfy=mix(turfy,upright(p.xz,v,.17*rich*(1.-.6*biome.w),narrow),stands);
   }
   vec3 cover_=low.rgb*weave*turfy;
@@ -44,7 +61,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   gSun=mix(gSun,illumination.r*(1.-.91*shade),low.a);
   gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));
 #endif
-  gAo*=1.-landing.a;grow();gl_FragColor=vec4(landing.rgb,0.);`,
+  gAo*=1.-landing.a;grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(landing.rgb,0.);`,
       ],
     ]),
   }

@@ -1,3 +1,4 @@
+import { mount } from '../vessel/fittings'
 import type { Scene } from '@babylonjs/core/scene'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -37,6 +38,7 @@ export function createUndercarriage(scene: Scene, root: TransformNode, profile =
   function upload(shell: Shell, part: LandingPart, name: string, coarse: number, closed = 0) {
     const mesh = shell.upload('Kestrel • ' + name, root, scene, coating, true)
     parts.set(mesh, part)
+    mount(root, mesh)
     batches.push({ mesh, coarse, closed, fine: shell.idx.length })
     return mesh
   }

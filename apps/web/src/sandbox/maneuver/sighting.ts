@@ -1,5 +1,5 @@
 import {add, clamp, dot, mag, scale, sub, unit, zero} from '../simulation/frames.ts'
-import {relativeFrame} from '../simulation/neighborhood.ts'
+import {anchorFor,relativeFrame} from '../simulation/neighborhood.ts'
 import {destination, pathFrom, type Path} from './path.ts'
 import {maxRange} from './lens.ts'
 import {maxSpeed, type Waypoint} from './spline.ts'
@@ -14,7 +14,7 @@ export function contact(t:Tick){
   const mark=station?zero:destination(t)
   if(!mark)return
   const kind=station?'station':'surface'
-  const frame=relativeFrame(t,{kind,state:t.craft.state})
+  const frame=relativeFrame(t,anchorFor(t,kind))
   const p=frame.position(t),v=frame.velocity(t),d=sub(mark,p)
   const range=mag(d)
   if(range>maxRange)return

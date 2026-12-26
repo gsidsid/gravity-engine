@@ -1,5 +1,5 @@
 import { body, dot, mag, surfaceVelocity } from '../simulation/frames.ts'
-import { airAt, PODS, type Tick, type Triple } from '../simulation/schema.ts'
+import { airAt, dryOf, type Tick, type Triple } from '../simulation/schema.ts'
 import { observeAirframe } from './observation.ts'
 
 /** Camera-local metres and radians. Sound and optics consume this same
@@ -39,7 +39,7 @@ function loads(t: Flight) {
   const stop = !!(air?.landed || air?.crashed || craft.impact)
   const failed = !!(hardware?.failed || air?.failed)
   const mass =
-    PODS[setup.pod].dry +
+    dryOf(setup, hardware) +
     bound(craft.state.fuel_kg, 0, 1e6) +
     bound(air?.thermal?.coating_kg ?? setup.shield ?? 0, 0, 500)
   const compliance = 1 - bound(Math.min(hardware?.drive.integrity ?? 1, hardware?.cabin.integrity ?? 1))
