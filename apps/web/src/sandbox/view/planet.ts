@@ -703,8 +703,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         deck.set(...cloudLayer(weather.theme, cloud, precipitation, visibility_m * 0.001, sun.y)),
       )
       const storm = weather.kind === 'storm' ? 1 : Math.min(1, Math.max(0, (precipitation - 0.25) * 2))
-      // High enough to show their lit sides, and clear of most peaks.
-      const base = deck.x, top = base + 1.25 * deck.y
+      // Height, like amount and kind, comes from the weather of the place.
+      const base = weather.base_m === undefined ? deck.x : weather.base_m * 0.001
+      const top = Math.max(base + 0.3, Math.min(base + 8, weather.top_m === undefined ? deck.x + deck.y : weather.top_m * 0.001))
       // A sheet of cloud closes more of its gaps than single heaps do.
       const cover = Math.min(1, cloud * (weather.kind === 'stratus' ? 1.3 : 1.18))
       shader.setVector4('cloudBody', body.set(base, top, cloud > 0.01 ? cover : 0, storm))
