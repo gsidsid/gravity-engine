@@ -80,6 +80,8 @@ export function adaptation(air: Air) {
     shown,
     /** Scene light per cd/m². */
     lamp: lamp / 17900,
+    /** How much a lamp dazzles the lens: fully by day, no more after dark. */
+    glare: Math.min(1, 1 / lamp),
     /** For windows and lamp light drawn to be seen by day, where they are
      * stronger than true. */
     kindled: Math.pow(lamp, 0.6),
@@ -279,10 +281,14 @@ void main(){
 }`.replaceAll('COARSE', String(COARSE))
 
 /** The lamps themselves. One that is smaller than a pixel is drawn as large as
- * a pixel, with the light it has. */
+ * a pixel, with the light it has. By day a point that small would go unseen, so
+ * marker lamps also dazzle the lens a little, with the same angle at any
+ * distance. After dark their halos and the bloom take over. */
 const coreVertex = vertexHead + camera + sources + seen + String.raw`
+uniform float glare;
 out vec2 vAcross;
-flat out vec3 vCore;
+flat out vec3 vCore,vGlare;
+flat out float vWide;    // size of the drawn square against the lamp
 void main(){
   Ember e=emberAt(gl_InstanceID);
   vec3 to=e.at-observer[3].xyz,v=to*mat3(observer);
@@ -306,17 +312,24 @@ void main(){
   if(shows<=0.)return;
   vAcross=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
   vCore=e.color*min(light,400.)*shows;
-  gl_Position=vec4(c+vAcross*2.4*wide/lens.xy,0.,1.);
+  // Panels and windows shine to one side, marker lamps all around.
+  float dazzle=glare*(1.-smoothstep(.02,.2,share))*min(1.6,pow(.25*e.power/(beam.z*2200.),.35))*exp(-beam.x*d);
+  vGlare=e.color*dazzle*shows;
+  float span=max(2.4*wide,dazzle>.01?.0085+min(.03,.7/d):0.);
+  vWide=span/(2.4*wide);
+  gl_Position=vec4(c+vAcross*span/lens.xy,0.,1.);
 }`
 const coreFragment = String.raw`
 precision highp float;
 in vec2 vAcross;
-flat in vec3 vCore;
+flat in vec3 vCore,vGlare;
+flat in float vWide;
 layout(location=0) out vec4 outColor;
 void main(){
   // A soft point with the light of an even disc of the lamp's own size.
-  float d=dot(vAcross,vAcross)*5.76;
-  outColor=vec4(vCore*max(0.,exp(-d)-.00315),1.);
+  float r=dot(vAcross,vAcross),d=r*vWide*vWide*5.76;
+  vec3 dazzle=vGlare*max(0.,.13*exp(-4.8*r)+.75*exp(-34.*r)-.00108);
+  outColor=vec4(vCore*max(0.,exp(-d)-.00315)+dazzle,1.);
 }`
 
 /** Adds both to the shaded frame. */
@@ -392,7 +405,7 @@ export class Haze {
         engine,
       )
     const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock']
-    this.effects = { halo: make(haloVertex, haloFragment, shared), core: make(coreVertex, coreFragment, shared), pool: make(poolVertex, poolFragment, shared) }
+    this.effects = { halo: make(haloVertex, haloFragment, shared), core: make(coreVertex, coreFragment, [...shared, 'glare']), pool: make(poolVertex, poolFragment, shared) }
     this.vao = (engine._gl as WebGL2RenderingContext).createVertexArray()!
     this.sums = new RawTexture(sums(), 256, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
     this.sums.name = 'Light • scattering'
@@ -543,9 +556,10 @@ export class Haze {
     effect._bindTexture('depthMap', depth)
     effect.setFloat2('full', full[0], full[1])
     effect.setMatrix('siteToWorld', this.site)
-    const { lamp, ground } = adaptation(now)
+    const { lamp, ground, glare } = adaptation(now)
     effect.setFloat4('beam', 3.912 / Math.max(5, now.sight_m), now.forward, kind === 'pool' ? lamp * ground : lamp, this.threshold)
     effect.setFloat('clock', time % (2 * Math.PI))
+    if (kind === 'core') effect.setFloat('glare', glare)
     if (kind === 'halo') effect._bindTexture('phaseSums', this.sums.getInternalTexture())
     engine.applyStates()
     engine.bindVertexArrayObject(this.vao, null as never)
