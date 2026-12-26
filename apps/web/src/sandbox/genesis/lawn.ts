@@ -289,7 +289,7 @@ void main(){
 
 /** For the ground's own shader: colour of the cover that is too small to draw,
  * with its weight. */
-export const chartGLSL = String.raw`
+export const chartGLSL = bladesGLSL + String.raw`
 uniform highp sampler2D chart;
 uniform vec4 chartAt;
 // Where single blades are drawn they bring their own light, and the ground
@@ -348,16 +348,53 @@ float upright(vec2 p,vec3 v,float tall,float footprint){
   }
   return mix(1.,seen,large*sat(tall/.06));
 }
-// Fallen leaves past the reach of the drawn ones: single ones while a pixel
-// can show them, their mean beyond.
+// What fell from the trees and lies about, each leaf cut as its kind is. Three
+// layers lie over each other. Where a pixel holds several leaves, their mean.
+const int shedKinds[5]=int[5](${['aspen', 'maple', 'oak', 'birch', 'willow'].map((id) => natives.findIndex((s) => s.id === id)).join()});
 vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint){
   vec2 q=mat2(.8,.6,-.6,.8)*p;
   float cover=sat(shed*(.62+.9*tuftNoise(p/.6)+.5*tuftNoise(q/2.3)));
-  float seen=1.-smoothstep(.02,.07,footprint);
-  float leaf=tuftNoise(p/.047+5.)+.7*tuftNoise(q/.031);
-  float on=mix(cover,smoothstep(-.06,.06,leaf+1.1*(cover-.5)),seen);
-  vec3 dye=mix(vec3(.06,.036,.022),vec3(.27,.165,.1),sat(.5+seen*(1.3*tuftNoise(q/.06+11.)+.5*tuftNoise(p/.02))));
-  return mix(below,dye*mix(1.,.5,smoothstep(.3,.85,moist)),on);
+  float wet=mix(1.,.5,smoothstep(.3,.85,moist));
+  float seen=1.-smoothstep(.02,.05,footprint);
+  vec3 low=vec3(.075,.045,.028)*wet,high=vec3(.36,.225,.13)*wet;
+  vec3 far=mix(below,mix(low,high,.35),cover);
+  if(seen<=0.||cover<=0.)return far;
+  // From the top down, until something hides what lies below.
+  vec3 near=vec3(0.);
+  float open=1.;
+  // One kind of tree stands over a patch, with a few strays from others.
+  int own=int(3.99*sat(.5+1.5*tuftNoise(q/9.)));
+  if(moist>.6+.4*tuftNoise(p/13.))own=4;
+  for(int l=2;l>=0&&open>.02;l--){
+    float size=l==0?.075:l==1?.1:.085;
+    vec2 u=(l==1?q:p)/size+31.*float(l),base=floor(u-.5);
+    for(int k=3;k>=0&&open>.02;k--){
+      vec2 cell=base+vec2(k&1,k>>1);
+      ivec2 c=ivec2(cell)*4;
+      if(tuftHash(c+ivec2(0,1))>1.15*cover)continue;
+      vec4 r=vec4(tuftHash(c),tuftHash(c+ivec2(1,0)),0.,0.);
+      vec2 d=u-cell-r.xy;
+      if(dot(d,d)>.27)continue;
+      r.zw=vec2(tuftHash(c+ivec2(2,0)),tuftHash(c+ivec2(3,0)));
+      vec2 t=vec2(tuftHash(c+ivec2(1,1)),tuftHash(c+ivec2(2,1)));
+      float turn=6.2832*r.z,len=.72+.28*r.w;
+      vec2 way=vec2(cos(turn),sin(turn));
+      float a=dot(d,way)/len+.5,w=(d.y*way.x-d.x*way.y)/len;
+      if(a<=0.||a>=1.)continue;
+      vec4 cut=kindBlade[shedKinds[t.x>.8?int(19.99*(t.x-.8)):own]];
+      float side=w>0.?1.:-1.,b=(a-.14)/.86;
+      w=abs(w);
+      float fine=footprint/(size*len)+.01,half_=max(bladeHalf(b,side,cut,r),.014);
+      float on=sat(.5+(half_-w)/fine);
+      if(on<=0.)continue;
+      float shows=1.-smoothstep(.03,.14,fine);
+      vec3 dye=mix(low,high,t.y*t.y+.12)*(.7+.15*float(l));
+      dye*=1.+shows*(.35*(1.-smoothstep(.008,.03,w))+.12*cos((b-w*.75)*44.)-.25*smoothstep(.6,1.,w/half_));
+      near+=open*on*dye;
+      open*=1.-on;
+    }
+  }
+  return mix(far,near+open*mix(below,low,.6*cover),seen);
 }
 vec4 chartOf(vec2 p){
   vec4 sum=vec4(0.);
