@@ -220,7 +220,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    ocean.setSeabed(d,d.sea)
    if(land?.heights)ocean.setGround(land.heights)
  }
- const tellTrees=()=>{if(land)keepTrees({world,list:treesOf(land.plants,spread)})}
+ const tellTrees=()=>{if(land)keepTrees({world:chart,list:treesOf(land.plants,spread)})}
  let shore:ReturnType<typeof shoreline>|undefined,surveyed:Region|undefined
  const ahead=new Vector3()
  function seesWater(d:Region,east:number,south:number,altitude:number,eye:Vector3,visibility:number){
