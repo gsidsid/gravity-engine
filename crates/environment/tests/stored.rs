@@ -71,6 +71,7 @@ fn world(seed: u32) -> Definition {
             elevation_m: d.next(0., 900.),
         }],
         weather: None,
+        medium: None,
     }
 }
 

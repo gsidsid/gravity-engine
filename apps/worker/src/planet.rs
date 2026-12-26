@@ -134,6 +134,7 @@ impl WorldKey {
             landform: self.shape(),
             roads: None,
             weather: Some(Systems::temperate(40_000.)),
+            medium: None,
         }
     }
 
