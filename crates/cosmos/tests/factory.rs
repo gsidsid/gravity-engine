@@ -240,7 +240,11 @@ fn every_seed_makes_a_system_that_ships_can_fly_in() {
                 assert!(air.pressure_pa <= b.limits.air_max_pa);
                 assert!(air.density_kg_m3 <= 100.);
             }
-            assert!(b.mean_k.is_finite() && b.pole_k <= b.equator_k && b.swing_k >= 0.);
+            assert!(
+                b.mean_k.is_finite()
+                    && (b.pole_k <= b.equator_k || b.seasons.tilt_deg.to_radians().sin() > 0.75)
+                    && b.swing_k >= 0.
+            );
             assert!((0. ..=1.).contains(&b.sea) && (0. ..=1.).contains(&b.ice));
             assert!(b.place.zone != Zone::Hot || b.liquid != Some(Liquid::Water));
         }
@@ -266,4 +270,35 @@ fn an_edit_stays_where_it_is() {
     let (a, b) = (set.make().unwrap(), other.make().unwrap());
     let changed = a.bodies.iter().zip(&b.bodies).filter(|(a, b)| a != b);
     assert!(changed.into_iter().all(|(a, _)| a.id / 100 == 2));
+}
+
+#[test]
+fn tilt_and_orbit_make_the_seasons() {
+    let made = sol().make().unwrap();
+    let earth = body(&made, "Earth").seasons;
+    // North pole at midsummer, equator over the year (Hartmann, 2016).
+    assert!((earth.light(90., 0.) * 340. - 524.).abs() < 12.);
+    assert_eq!(earth.light(80., 0.5), 0.);
+    assert!((earth.yearly(0.) * 340. - 417.).abs() < 6.);
+    assert!((earth.yearly(90.) * 340. - 173.).abs() < 6.);
+    // The whole ground gets the mean.
+    let all: f64 = (0..90)
+        .map(|i| (f64::from(i) + 0.5) / 45. - 1.)
+        .map(|z| earth.yearly(z.asin().to_degrees()))
+        .sum();
+    assert!((all / 90. - 1.).abs() < 0.01, "{}", all / 90.);
+    // Mars is near the Sun in the south's summer, which is hotter and shorter.
+    let mars = body(&made, "Mars").seasons;
+    let south = mars.light(-60., 0.5) / mars.light(60., 0.);
+    assert!((1.3..1.5).contains(&south), "{south}");
+    // Titan has the seasons of Saturn. The Moon follows the orbit of the Earth.
+    let titan = body(&made, "Titan").seasons;
+    assert!(titan.tilt_deg > 25. && titan.year_s > 29. * 365. * 86_400.);
+    assert!(body(&made, "Moon").seasons.tilt_deg < 1.);
+    // On its side, the poles of Uranus get more than the equator.
+    let uranus = body(&made, "Uranus");
+    assert!(uranus.seasons.yearly(90.) > uranus.seasons.yearly(0.));
+    assert!(uranus.pole_k > uranus.equator_k);
+    let moon = body(&made, "Moon");
+    assert!(moon.pole_k < 0.75 * moon.equator_k);
 }
