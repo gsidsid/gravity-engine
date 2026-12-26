@@ -30,7 +30,6 @@ import { maskExtent } from './groundcover'
 import { bedSize } from './duff'
 import { prepare, reliefSize, wooded } from './groundwork'
 import * as groundSource from './ground'
-import { crag } from './outcrop'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
 
@@ -111,7 +110,7 @@ export function createLand(
   skinMap.anisotropicFilteringLevel = 4
   // Broken rock and its beds share one sampler, of which the ground has few.
   const crags = new RawTexture2DArray(
-    crag(data.seed, size),
+    paint.crags,
     size,
     size,
     2,

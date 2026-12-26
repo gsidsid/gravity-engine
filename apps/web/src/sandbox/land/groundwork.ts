@@ -3,6 +3,7 @@ import type { WorldKey } from '../simulation/worlds'
 import { grid, type LandData } from './field.ts'
 import { relief, skin } from './relief.ts'
 import { woodlandSoil } from './duff.ts'
+import { crag } from './outcrop.ts'
 import { gravelBed } from './gravel.ts'
 import { climates, roof } from '../genesis/forest.ts'
 
@@ -22,6 +23,7 @@ export function mix(theme: LandData['theme'], seed: number) {
     skin: skin(veins, reliefSize),
     gravel: gravelBed(seed),
     soil: wooded(theme) ? woodlandSoil(seed) : undefined,
+    crags: crag(seed, reliefSize),
     roof: roof(seed),
     climates: climates(),
   }
