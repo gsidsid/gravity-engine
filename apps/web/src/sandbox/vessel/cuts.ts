@@ -9,7 +9,16 @@ import { add, type Coating, mul, Shell, type V } from './geometry'
 // and the frames, spars and cables that show once its neighbour is gone. To break the
 // ship is then only a choice of triangles, however many parts go at once.
 
-const kinds = { position: 3, normal: 3, color: 4, uv: 2, uv2: 2, plate: 3, bent: 3, transfer: 3 } as const
+const kinds = {
+  position: 3,
+  normal: 3,
+  color: 4,
+  uv: 2,
+  uv2: 2,
+  plate: 3,
+  bent: 3,
+  transfer: 3,
+} as const
 export type Kind = keyof typeof kinds
 export const sizes: Record<Kind, number> = kinds
 const names = Object.keys(kinds) as Kind[]
@@ -65,7 +74,9 @@ function noise(x: number, y: number, z: number) {
 }
 /** Sheets tear in long runs with short teeth. */
 const ragged: Field = (x, y, z) =>
-  0.55 * noise(x * 1.1, y * 1.1, z * 1.1) + 0.3 * noise(x * 4.3, y * 4.3, z * 4.3) + 0.14 * noise(x * 13, y * 13, z * 13)
+  0.55 * noise(x * 1.1, y * 1.1, z * 1.1) +
+  0.3 * noise(x * 4.3, y * 4.3, z * 4.3) +
+  0.14 * noise(x * 13, y * 13, z * 13)
 
 /** Where the parts meet: which part a place belongs to, without the torn edges. */
 export function partAt(parts: readonly Part[]) {
@@ -112,7 +123,13 @@ class Mesh {
     return id
   }
   /** Triangles below and above zero of the field, whose edge is torn by `rough` metres. */
-  *split(index: readonly number[], field: Field, seam: number, rough: number, fine = 0.2): Slices<[number[], number[]]> {
+  *split(
+    index: readonly number[],
+    field: Field,
+    seam: number,
+    rough: number,
+    fine = 0.2,
+  ): Slices<[number[], number[]]> {
     const below: number[] = [],
       above: number[] = []
     const at = this.data.position
@@ -177,7 +194,8 @@ class Mesh {
 type Flat = [number, number]
 function outline(points: Flat[]): Flat[] {
   const list = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1])
-  const turn = (o: Flat, a: Flat, b: Flat) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+  const turn = (o: Flat, a: Flat, b: Flat) =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
   const half = (from: Flat[]) => {
     const out: Flat[] = []
     for (const p of from) {
@@ -188,7 +206,9 @@ function outline(points: Flat[]): Flat[] {
   }
   const ring = [...half(list), ...half(list.reverse())]
   // A frame needs no more corners than the eye can tell apart.
-  const gap = ring.reduce((s, p, i) => s + Math.hypot(p[0] - ring.at(i - 1)![0], p[1] - ring.at(i - 1)![1]), 0) / 26
+  const gap =
+    ring.reduce((s, p, i) => s + Math.hypot(p[0] - ring.at(i - 1)![0], p[1] - ring.at(i - 1)![1]), 0) /
+    26
   const out: Flat[] = []
   for (const p of ring) {
     const last = out.at(-1)
@@ -209,7 +229,9 @@ function dice(seed: number) {
 function dress(g: Shell, ring: Flat[], level: number, k: number, way: number, seed: number) {
   const roll = dice(seed)
   const [u, v] = [(k + 1) % 3, (k + 2) % 3]
-  const middle = ring.reduce((s, p) => [s[0] + p[0] / ring.length, s[1] + p[1] / ring.length], [0, 0] as Flat)
+  const middle = ring.reduce((s, p) => [s[0] + p[0] / ring.length, s[1] + p[1] / ring.length], [
+    0, 0,
+  ] as Flat)
   const spread = ring.map((p) => Math.hypot(p[0] - middle[0], p[1] - middle[1]))
   const wide = Math.max(...spread)
   if (wide < 0.12) return
@@ -219,7 +241,10 @@ function dress(g: Shell, ring: Flat[], level: number, k: number, way: number, se
     const q = ring[(i + 1) % ring.length]
     const e = Math.hypot(q[0] - p[0], q[1] - p[1])
     if (e > 0.02)
-      thin = Math.min(thin, Math.abs((q[0] - p[0]) * (middle[1] - p[1]) - (q[1] - p[1]) * (middle[0] - p[0])) / e)
+      thin = Math.min(
+        thin,
+        Math.abs((q[0] - p[0]) * (middle[1] - p[1]) - (q[1] - p[1]) * (middle[0] - p[0])) / e,
+      )
   })
   const depth = Math.min(0.55, 0.4 * wide)
   const at = ([a, b]: Flat, out: number, size = 1): V => {
@@ -232,7 +257,11 @@ function dress(g: Shell, ring: Flat[], level: number, k: number, way: number, se
   const ahead: V = [0, 0, 0]
   ahead[k] = way
   const inner = 1 - Math.min(0.25, 0.05 / Math.max(thin, 0.05))
-  g.face(ring.map((p) => at(p, -depth, inner)), wall, ahead)
+  g.face(
+    ring.map((p) => at(p, -depth, inner)),
+    wall,
+    ahead,
+  )
   const side = (i: number, t: number): Flat => {
     const p = ring[i % ring.length],
       q = ring[(i + 1) % ring.length]
@@ -252,17 +281,37 @@ function dress(g: Shell, ring: Flat[], level: number, k: number, way: number, se
   const flat = thin < 0.35 * wide
   // Frames: a web with a flange, one at the wall and one that the break bent.
   const bar = Math.min(0.055, 0.3 * thin)
-  for (const [out, warp] of flat ? [[0.04 - depth, 0]] : [[0.04 - depth, 0], [-0.14, 0.05]]) {
+  for (const [out, warp] of flat
+    ? [[0.04 - depth, 0]]
+    : [
+        [0.04 - depth, 0],
+        [-0.14, 0.05],
+      ]) {
     const give = ring.map(() => roll(-warp, warp))
     ring.forEach((_, i) => {
       const a = at(ring[i], out + give[i], inner),
         b = at(ring[(i + 1) % ring.length], out + give[(i + 1) % ring.length], inner)
       if (lengths[i] < 0.03 || (warp && roll() < 0.18)) return
       g.beam(primer, a, b, bar * 1.8, bar * 0.5)
-      if (!flat) g.beam(primer, at(ring[i], out, inner * 0.965), at(ring[(i + 1) % ring.length], out, inner * 0.965), bar * 0.35, bar * 1.5)
+      if (!flat)
+        g.beam(
+          primer,
+          at(ring[i], out, inner * 0.965),
+          at(ring[(i + 1) % ring.length], out, inner * 0.965),
+          bar * 0.35,
+          bar * 1.5,
+        )
     })
   }
-  const wire = (m: Coating, from: Flat, reach: number, thick: number, give: number, sag: number, sides: number) => {
+  const wire = (
+    m: Coating,
+    from: Flat,
+    reach: number,
+    thick: number,
+    give: number,
+    sag: number,
+    sides: number,
+  ) => {
     const root = at(from, -depth - 0.02)
     const sway: V = [0, 0, 0],
       late: V = [0, 0, 0]
@@ -275,7 +324,10 @@ function dress(g: Shell, ring: Flat[], level: number, k: number, way: number, se
       g,
       m,
       (t) => {
-        const p = add(add(root, mul(ahead, t * reach)), add(mul(sway, t * t), mul(late, Math.sin(3 * t) * t)))
+        const p = add(
+          add(root, mul(ahead, t * reach)),
+          add(mul(sway, t * t), mul(late, Math.sin(3 * t) * t)),
+        )
         if (k !== 1) p[1] -= sag * t * t
         return p
       },
@@ -307,13 +359,20 @@ function dress(g: Shell, ring: Flat[], level: number, k: number, way: number, se
       const next = rim((i + 0.5 + roll(0.3, 0.8)) / posts)
       const curl = roll(0.94, 1.1),
         far = roll(0.05, 0.3)
-      const strip = [at(from, -0.1, 1), at(next, -0.1, 1), at(next, far * 0.6, 1 + (curl - 1) * 0.6), at(from, far, curl)]
+      const strip = [
+        at(from, -0.1, 1),
+        at(next, -0.1, 1),
+        at(next, far * 0.6, 1 + (curl - 1) * 0.6),
+        at(from, far, curl),
+      ]
       const face = add(strip[0], mul(at(middle, -0.1), -1))
       g.face(strip, paint.tungsten, face)
       g.face(strip, wall, mul(face, -1))
     }
   }
-  const span = [0, 1].map((n) => Math.max(...ring.map((p) => p[n])) - Math.min(...ring.map((p) => p[n])))
+  const span = [0, 1].map(
+    (n) => Math.max(...ring.map((p) => p[n])) - Math.min(...ring.map((p) => p[n])),
+  )
   const far = span[0] > span[1] ? 0 : 1
   const beside = (): Flat => {
     const p: Flat = [...middle]
@@ -342,8 +401,13 @@ function dress(g: Shell, ring: Flat[], level: number, k: number, way: number, se
     }
     ring.forEach((p, i) => {
       const q = ring[(i + 1) % ring.length]
-      for (const [size, m] of [[hub, primer], [hub * 0.8, paint.tungsten], [0.68, primer]] as const)
-        if (lengths[i] > 0.03) g.beam(m, at(p, 0.05 - depth, size), at(q, 0.05 - depth, size), 0.06, 0.03)
+      for (const [size, m] of [
+        [hub, primer],
+        [hub * 0.8, paint.tungsten],
+        [0.68, primer],
+      ] as const)
+        if (lengths[i] > 0.03)
+          g.beam(m, at(p, 0.05 - depth, size), at(q, 0.05 - depth, size), 0.06, 0.03)
     })
     // Boxes of equipment sit on it.
     for (let i = 0; i < 3 + 2 * wide; i++) {
@@ -351,13 +415,26 @@ function dress(g: Shell, ring: Flat[], level: number, k: number, way: number, se
       size[k] = roll(0.08, 0.24)
       size[u] = roll(0.12, 0.42)
       size[v] = roll(0.12, 0.42)
-      g.box([paint.carbon, paint.tungsten, paint.graphite, paint.steel][i % 4], at(inside(0.6), size[k] / 2 - depth), size, 0.015)
+      g.box(
+        [paint.carbon, paint.tungsten, paint.graphite, paint.steel][i % 4],
+        at(inside(0.6), size[k] / 2 - depth),
+        size,
+        0.015,
+      )
     }
   }
   const lines = flat ? 3 : Math.round(4 + 3 * wide)
   for (let i = 0; i < lines; i++) {
     const thick = Math.min(roll(0.016, 0.05), thin * 0.35)
-    wire([paint.steel, paint.copper, paint.carbon, paint.tungsten][i % 4], flat ? beside() : inside(), depth + roll(-0.3, 0.3), thick, 0.12, 0, 7)
+    wire(
+      [paint.steel, paint.copper, paint.carbon, paint.tungsten][i % 4],
+      flat ? beside() : inside(),
+      depth + roll(-0.3, 0.3),
+      thick,
+      0.12,
+      0,
+      7,
+    )
   }
   // Cables hang out in loose bundles.
   for (let i = 0; i < (flat ? 3 : 4 + wide); i++) {
@@ -456,12 +533,18 @@ export function* cutHull(soup: Soup, parts: readonly Part[]): Slices<Cuts> {
       const out: number[] = []
       for (let i = 0; i < index.length; i += 3) {
         const v = [index[i], index[i + 1], index[i + 2]]
-        if (!v.every((a) => data.plate[a * 3] > 0 && data.uv[a * 2] < 0 && data.uv2[a * 2 + 1] < 2)) continue
+        if (
+          !v.every(
+            (a) => data.plate[a * 3] > 0 && data.uv[a * 2] < 0 && Math.abs(data.uv2[a * 2 + 1]) < 2,
+          )
+        )
+          continue
         const w = v.map(line)
         out.push(w[0], w[2], w[1])
         for (let n = 0; n < 3; n++) {
           const m = (n + 1) % 3
-          if (seam[v[n]] && seam[v[n]] === seam[v[m]]) out.push(v[n], w[n], w[m], v[n], w[m], v[m], v[n], w[m], w[n], v[n], v[m], w[m])
+          if (seam[v[n]] && seam[v[n]] === seam[v[m]])
+            out.push(v[n], w[n], w[m], v[n], w[m], v[m], v[n], w[m], w[n], v[n], v[m], w[m])
         }
       }
       return out
@@ -483,7 +566,12 @@ export function* cutHull(soup: Soup, parts: readonly Part[]): Slices<Cuts> {
   }
   for (const [j, { axis, sides }] of joints.entries()) {
     const foil = parts[sides[0]].lifting ? sides[0] : sides[1]
-    const level = axis === 0 ? boxes[sides[0]][0][1] : axis === 1 ? finStump : Math.sign(boxes[foil][2][0] + boxes[foil][2][1]) * wingStump
+    const level =
+      axis === 0
+        ? boxes[sides[0]][0][1]
+        : axis === 1
+          ? finStump
+          : Math.sign(boxes[foil][2][0] + boxes[foil][2][1]) * wingStump
     for (const [n, part] of sides.entries()) {
       const g = new Shell(true)
       openings[j].forEach((points, lobe) => {

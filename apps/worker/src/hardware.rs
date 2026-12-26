@@ -28,7 +28,7 @@ const COLD: f64 = 295.;
 const SIGMA: f64 = 5.670_374_419e-8;
 use crate::airframe::{PARTS_LIMIT, design};
 use crate::descent::{LIFT_EXHAUST, VENTRAL_N};
-use crate::harm::{Blow, Frame, Harm, Level, Load, Mark};
+use crate::harm::{Blow, Frame, Harm, Hit, Level, Load, Mark};
 
 use crate::sandbox::{Drive, EXHAUST};
 const LATENT: f64 = 12_000_000.;
@@ -95,6 +95,11 @@ struct Input {
     /// Height of the mass centre on its legs.
     #[serde(default)]
     support_m: f64,
+    /// What the hull ran into, in body axes, with the dry mass of the whole craft.
+    #[serde(default)]
+    hits: Vec<Hit>,
+    #[serde(default)]
+    dry_kg: f64,
     /// Parts of the airframe, with the roof of the craft in the axes of its nose.
     #[serde(default)]
     parts: Option<Box<RawValue>>,
@@ -406,6 +411,16 @@ impl Input {
             harm.strike(frame, up.map_or(0., |up| axis.dot(&up)), &blow);
             state.refresh(harm.reserve(frame));
         }
+        if !self.hits.is_empty() {
+            if !(self.dry_kg.is_finite() && self.dry_kg > 0.) {
+                return Err("hits need the dry mass of the craft".into());
+            }
+            for hit in &self.hits {
+                hit.check(frame)?;
+                harm.hit(frame, hit, self.dry_kg);
+            }
+            state.refresh(harm.reserve(frame));
+        }
         state.check()?;
         Ok(state.with(harm, frame))
     }
@@ -441,6 +456,8 @@ mod tests {
             impact_m_s: 0.,
             up: None,
             support_m: 0.,
+            hits: vec![],
+            dry_kg: 0.,
             parts: None,
             roof: None,
         }
@@ -791,6 +808,32 @@ mod tests {
         let later = q.advance().unwrap();
         assert_eq!(later.parts[4], out.parts[4]);
         assert!(later.parts[1].damage > out.parts[1].damage);
+    }
+
+    #[test]
+    fn a_tree_harms_the_wing_that_it_meets() {
+        let mut q = winged(0.01);
+        let trunk = |energy_j: f64| {
+            serde_json::json!([{
+                "part": 4, "at_m": [0.5, 0., -6.], "normal": [-1., 0., 0.],
+                "speed_m_s": 30., "energy_j": energy_j, "width_m": 0.6, "kind": "trunk",
+            }])
+        };
+        q.dry_kg = 20_000.;
+        q.hits = serde_json::from_value(trunk(2e4)).unwrap();
+        let brushed = q.advance().unwrap();
+        assert!(brushed.parts[4].damage > 0. && brushed.parts[4].damage < 0.2);
+        assert_eq!(brushed.parts[0].damage, 0.);
+        assert_eq!(held(&brushed).len(), 6);
+        q.hits = serde_json::from_value(trunk(1.5e6)).unwrap();
+        let torn = q.advance().unwrap();
+        assert!(torn.parts[4].away > 0 && torn.parts[5].away == 0);
+        assert_eq!((torn.marks.len(), torn.marks[0].part), (1, 4));
+        // The same tree does nothing to a wing that is gone.
+        q.prior = Some(torn.clone());
+        assert_eq!(q.advance().unwrap().parts[1].damage, torn.parts[1].damage);
+        q.dry_kg = 0.;
+        assert!(q.advance().is_err());
     }
 
     #[test]

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createCascade, patches, slopeRange } from './cascades.ts'
 import { frequency, likeEarth, seas, whitecaps } from './liquids.ts'
 import { surveyCoast, openWater } from './coast.ts'
+import { inverseTransform, tileSize } from './waves.ts'
 
 const slopes = (c) => {
   let sum = 0
@@ -70,4 +71,43 @@ test('waves turn to a straight beach, and land shelters its lee', () => {
   assert.ok(cell(off, 24)[3] < 100 && cell(off, 60)[3] > 250)
   assert.equal(cell(on, 60)[3], openWater)
   assert.equal(cell(on, 10)[0], 0)
+})
+
+test('dropping every other frame keeps the same foam, wave height and slopes as continuous play', () => {
+  for (let i = 0; i < patches.length; i++) {
+    const steady = createCascade(seas.ocean, i)
+    const slow = createCascade(seas.ocean, i)
+    for (let tick = 0; tick <= 8; tick++) {
+      const time = 45 + tick / 16
+      steady.step(time, 15, -4)
+      if (tick % 2 === 0) {
+        slow.step(time, 15, -4)
+        assert.deepEqual(slow.pixels, steady.pixels)
+      }
+    }
+    slow.step(70, 15, -4)
+    slow.step(45, 15, -4)
+    const reset = createCascade(seas.ocean, i)
+    reset.step(45, 15, -4)
+    assert.deepEqual(slow.pixels, reset.pixels)
+  }
+})
+
+test('skipping empty Fourier rows preserves both signs and both fields exactly', () => {
+  const n = tileSize
+  for (const limit of [0, ...patches.map(({ to, metres }) => Math.floor((to * metres) / (2 * Math.PI)))]) {
+    const re = new Float32Array(n * n)
+    const im = re.slice()
+    for (let z = -limit; z <= limit; z++)
+      for (let x = 0; x < n; x++) {
+        const index = ((n + z) % n) * n + x
+        re[index] = Math.cos(index)
+        im[index] = Math.sin(index * 0.73)
+      }
+    const full = [re.slice(), im.slice()]
+    inverseTransform()(...full)
+    inverseTransform(limit)(re, im)
+    assert.deepEqual(re, full[0])
+    assert.deepEqual(im, full[1])
+  }
 })

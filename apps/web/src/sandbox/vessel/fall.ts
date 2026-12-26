@@ -95,7 +95,12 @@ function step(b: Loose, dt: number, g: Ground) {
       [x, y, z] = b.spin.map((v) => v * s),
       w = Math.cos((rate * dt) / 2),
       [a, c, d, e] = b.turn
-    const next = [w * a + x * e + y * d - z * c, w * c - x * d + y * e + z * a, w * d + x * c - y * a + z * e, w * e - x * a - y * c - z * d]
+    const next = [
+      w * a + x * e + y * d - z * c,
+      w * c - x * d + y * e + z * a,
+      w * d + x * c - y * a + z * e,
+      w * e - x * a - y * c - z * d,
+    ]
     const size = Math.hypot(...next)
     b.turn = next.map((v) => v / size) as Quat
   }
@@ -103,9 +108,10 @@ function step(b: Loose, dt: number, g: Ground) {
   let deep = 0
   if (Number.isFinite(h)) {
     const reach = 0.8
-    const slope = [g.heightAt(middle[0] + reach, middle[2]) - h, g.heightAt(middle[0], middle[2] + reach) - h].map((v) =>
-      Number.isFinite(v) ? Math.max(-1, Math.min(1, v / reach)) : 0,
-    )
+    const slope = [
+      g.heightAt(middle[0] + reach, middle[2]) - h,
+      g.heightAt(middle[0], middle[2] + reach) - h,
+    ].map((v) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v / reach)) : 0))
     const size = Math.hypot(slope[0], 1, slope[1])
     const up: Triple = [-slope[0] / size, 1 / size, -slope[1] / size]
     const hits: Triple[] = []

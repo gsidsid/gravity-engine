@@ -25,12 +25,20 @@ export function nearestSegment(points:Point[],x:number,y:number,force=false){
 }
 
 export function fitCanvas(canvas:HTMLCanvasElement,limit=2){
- const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(limit,devicePixelRatio)
- if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
-   canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)
- }
+ const w=canvas.clientWidth,h=canvas.clientHeight
+ // The projected plate has an upload budget. At full focus the pilot sees
+ // this canvas directly, at the same pixel budget as the flight camera.
+ const focused=canvas.dataset.focus!==undefined
+ const ceiling=focused?Math.min(2,Math.sqrt(3340000/Math.max(1,w*h))):limit
+ const d=Math.min(devicePixelRatio||1,ceiling)
+ const round=focused?Math.floor:Math.round
+ const width=round(w*d),height=round(h*d)
+ if(canvas.width!==width)canvas.width=width
+ if(canvas.height!==height)canvas.height=height
  const c=canvas.getContext('2d')!
- c.setTransform(d,0,0,d,0,0)
+ // Include the final fractional row and column in the same logical
+ // coordinates used for course picking, including fractional zoom levels.
+ c.setTransform(w?width/w:1,0,0,h?height/h:1,0,0)
  c.clearRect(0,0,w,h)
  return {c,w,h}
 }

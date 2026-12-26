@@ -55,7 +55,7 @@ const n = tileSize
 const size = n * n
 
 /** Unnormalized separable inverse transform. Each pass runs in-place. */
-export function inverseTransform() {
+export function inverseTransform(rowLimit = n / 2) {
   const reversal = new Uint16Array(n)
   const cosine = new Float32Array(n / 2)
   const sine = new Float32Array(n / 2)
@@ -68,6 +68,9 @@ export function inverseTransform() {
   }
   function pass(re: Float32Array, im: Float32Array, step: number) {
     for (let line = 0; line < n; line++) {
+      // A band-limited input has empty rows between positive and negative
+      // frequencies. Skip their horizontal transforms. Every column is live.
+      if (step === 1 && line > rowLimit && line < n - rowLimit) continue
       const start = step === 1 ? line * n : line
       for (let j = 0; j < n; j++) {
         if (reversal[j] <= j) continue

@@ -15,6 +15,7 @@ import { Shell, tau } from './geometry'
 import { finish } from './finish'
 import { chassis } from './hull'
 import { exhaust } from './plume'
+import { driveHeat, drivePower, registerDrive } from './driveHeat.ts'
 import { type Pod, moduleShell } from './pods'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Node } from '@babylonjs/core/node'
@@ -69,7 +70,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   function shine(color: ArrayLike<number>, places: ArrayLike<number>, finishes: ArrayLike<number>): Painter {
     return (t, index, out) => {
       const a = index[t * 3],
-        kind = finishes[a * 2 + 1]
+        kind = Math.abs(finishes[a * 2 + 1])
       out.r = color[a * 4]
       out.g = color[a * 4 + 1]
       out.b = color[a * 4 + 2]
@@ -222,15 +223,19 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     for (const [id, mesh] of modules) mesh.setEnabled(id === pod)
   }
 
+  const fallbackHeat = driveHeat()
   let elapsed = 0,
     flex = 0,
-    thrust = 0
+    thrust = 0,
+    retained = 0,
+    adrift = false
   function update(
     seconds: number,
     throttle: number,
     angles?: readonly number[],
     wounds?: Wounds,
     frame = 0,
+    heat?: number,
     around?: Surroundings & { flex: number },
     shed?: Shed,
   ) {
@@ -239,7 +244,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     scars.update(frame, wounds)
     flex += ((around?.flex ?? 0) - flex) * Math.min(1, 6 * frame)
     const moved = folds.update((i) => hardware?.parts?.[i]?.bend, Math.abs(flex) < 1e-4 ? 0 : flex)
-    if (around) pieces.prepare()
+    if (around) pieces.prepare(frame)
     const broke = pieces.update(hardware, around, shed)
     if (broke) for (const s of surfaces) s.at = undefined
     if (moved || broke) {
@@ -252,16 +257,37 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     sort(hardware)
     steer(dt > 0 && dt < 1 ? dt : 1, angles)
     elapsed = seconds
-    thrust = throttle
     // The drives sit in the first part, at the stern. Without it nothing burns.
-    const power = Number.isFinite(throttle) && !hardware?.parts?.[0]?.away ? Math.max(0, Math.min(1, throttle)) : 0
-    // Both shaders use integer multiples of this phase. Wrap in double
+    adrift = !!hardware?.parts?.[0]?.away
+    const power = drivePower(adrift ? 0 : throttle)
+    thrust = power
+    retained =
+      heat === undefined
+        ? fallbackHeat(seconds, power)
+        : Number.isFinite(heat)
+          ? Math.min(1, Math.max(0, heat))
+          : 0
+    // The classic shaders use integer multiples of this phase. Wrap in double
     // precision before the GPU loses sub-frame steps at large time values.
     const t = Number.isFinite(seconds) ? seconds % tau : 0
     const flash = signal(seconds)
-    coat.update(t, power, flash)
-    plume.update(t, power, flash)
+    coat.update(t, power, flash, retained)
+    plume.update(t, power, flash, seconds)
   }
+
+  registerDrive(root, (seconds, power, heat) => {
+    if (adrift) return
+    if (heat !== retained) {
+      retained = heat
+      coat.material.setFloat('linerHeat', heat)
+    }
+    // Most frames are cold coast. Touch the volume only if firing or
+    // cutting out, keeping the controller's beacon on its original clock.
+    if (power === thrust && (!power || seconds === elapsed)) return
+    thrust = power
+    coat.material.setFloat('power', power)
+    plume.update(seconds % tau, power, signal(elapsed), seconds)
+  })
 
   fit('freight')
   update(0, 0)
@@ -288,7 +314,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
       pieces.place(list)
       plume.dispose()
       plume = exhaust(scene, root, shape)
-      update(elapsed, thrust)
+      update(elapsed, thrust, undefined, undefined, 0, retained)
     },
     update,
     /** Node that carries a part, on the ship or away from it. */
