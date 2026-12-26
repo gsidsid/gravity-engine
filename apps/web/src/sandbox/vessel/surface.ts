@@ -3,6 +3,9 @@ import { response, surfaceOutputs } from '../light/glsl'
 import { plating } from '../light/plating'
 import { coverageGLSL } from './reveal'
 import { cladding } from './cladding'
+import { inkGLSL } from '../light/ink'
+import { inkTextures, type Marking } from '../light/marks'
+import { Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -92,6 +95,10 @@ uniform sampler2D marks;
 #ifndef STATION
 varying vec3 sheet;
 ${coverageGLSL}
+uniform highp sampler2D inkMap;
+uniform sampler2D inkFar;
+uniform vec4 inkGrid,inkPlace;
+${inkGLSL}
 #endif
 #ifdef HARDWARE_RADIANCE
   uniform samplerCube gravityRadiance;
@@ -245,12 +252,13 @@ void main(){
   testHullCoverage();
   // Evaluate the gradients before branching. Derivatives within divergent
   // fragments are undefined on the narrow, grazing edges of decal quads.
-  vec2 labelUV=detail.xy*vec2(1.,.703125);
-  vec2 labelX=dFdx(labelUV),labelY=dFdy(labelUV);
   if(detail.x>=0.){
-    vec4 d=textureGrad(marks,labelUV,labelX,labelY);
+    // Outlines of the label, scuffed along the way the air runs.
+    vec4 d=inkPaint(detail.xy*128.,detail.xy);
+    vec2 scuffed=vec2(local.x*2.1,local.y*5.3+local.z*3.7);
+    d*=inkWear(scuffed,.5*(length(dFdx(scuffed))+length(dFdy(scuffed))));
     if(d.a<.42)discard;
-    base=d.rgb;
+    base=pow(d.rgb/d.a,vec3(1./2.2));
     metal=.08;rough=.56;
   }
   if(kind>3.5){
@@ -559,15 +567,30 @@ void main(){
   gl_FragColor=vec4(pow(c,vec3(.455)),1.);
 }`
 
-export function hardware(scene: Scene, name: string, pixels: Uint8Array, station = false) {
+export function hardware(
+  scene: Scene,
+  name: string,
+  pixels: Uint8Array,
+  station = false,
+  labels?: Marking,
+) {
   const m = new ShaderMaterial(
     name,
     scene,
     { vertexSource, fragmentSource },
     {
-      attributes: ['position', 'normal', 'uv', 'uv2', 'color', 'bent', 'transfer', ...(station ? [] : ['plate'])],
-      uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal'],
-      samplers: ['marks'],
+      attributes: [
+        'position',
+        'normal',
+        'uv',
+        'uv2',
+        'color',
+        'bent',
+        'transfer',
+        ...(station ? [] : ['plate']),
+      ],
+      uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal', 'inkGrid', 'inkPlace'],
+      samplers: ['marks', ...(labels ? ['inkMap', 'inkFar'] : [])],
       defines: [...(station ? ['STATION'] : []), ...(pipelineOf(scene) ? ['LUMEN'] : [])],
     },
   )
@@ -582,6 +605,12 @@ export function hardware(scene: Scene, name: string, pixels: Uint8Array, station
   marks.name = station ? 'station.surface' : 'Kestrel • hull transfer sheet'
   marks.anisotropicFilteringLevel = 8
   m.setTexture('marks', marks).setFloat('hullReveal', 1)
+  const ink = labels && inkTextures(scene, labels)
+  if (ink)
+    m.setTexture('inkMap', ink.map)
+      .setTexture('inkFar', ink.small)
+      .setVector4('inkGrid', Vector4.FromArray(ink.grid))
+      .setVector4('inkPlace', Vector4.FromArray(ink.place))
   const light = environment(scene, m, station)
   function update(time: number, power: number, beacon: number) {
     light(time)
@@ -593,6 +622,8 @@ export function hardware(scene: Scene, name: string, pixels: Uint8Array, station
     dispose() {
       m.dispose()
       marks.dispose()
+      ink?.map.dispose()
+      ink?.small.dispose()
     },
   }
 }

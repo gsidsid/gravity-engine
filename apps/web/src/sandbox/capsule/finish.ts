@@ -1,11 +1,12 @@
 import { ablator } from '../light/ablator'
 import { response, surfaceOutputs } from '../light/glsl'
+import { inkGLSL } from '../light/ink'
+import { inkTextures, Marking } from '../light/marks'
 import { hotSkin } from '../light/shroud'
 import { pipelineOf } from '../light/pipeline'
 import { coverageGLSL } from '../vessel/reveal'
 import type { Scene } from '@babylonjs/core/scene'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
@@ -48,7 +49,10 @@ const fragmentSource = `
     return embers(hot);
   }
 #endif
-  uniform sampler2D stencil;
+  uniform highp sampler2D inkMap;
+  uniform sampler2D inkFar;
+  uniform vec4 inkGrid,inkPlace;
+  ${inkGLSL}
   ${coverageGLSL}
   varying vec3 point,local,n;
   varying vec4 finish,paint;
@@ -81,9 +85,10 @@ const fragmentSource = `
     float kind=finish.w,rough=finish.z;
     vec3 base=paint.rgb;
     if(finish.x>=0.){
-      vec4 print=texture2D(stencil,vec2(finish.x,finish.y*8.));
+      vec2 at=vec2(finish.x,finish.y*8.);
+      vec4 print=inkPaint(at*vec2(384.,80.),at);
       if(print.a<.36)discard;
-      base=print.rgb;rough=.51;
+      base=pow(print.rgb/print.a,vec3(1./2.2));rough=.51;
     }
 #ifdef LUMEN
     // Only what the skin is made of. The light stage adds sun, sky, weather,
@@ -191,19 +196,19 @@ export function finish(scene: Scene) {
   const canvas = document.createElement('canvas')
   canvas.width = 384
   canvas.height = 80
-  const c = canvas.getContext('2d', { willReadFrequently: true })!
+  const marking = new Marking(
+    canvas.getContext('2d', { willReadFrequently: true })!,
+    [0, 0, 384, 80],
+    ['#121d29'],
+    4,
+    true,
+  )
+  const c = marking.ctx
   c.fillStyle = '#121d29'
   c.font = '900 74px Arial, sans-serif'
   c.fillText('RV 04', 3, 66)
   for (let j = 0; j < 15; j++) c.fillRect(240 + j * 9, 15, j % 3 === 0 ? 6 : 3, 52)
-  const decal = RawTexture.CreateRGBATexture(
-    new Uint8Array(c.getImageData(0, 0, 384, 80).data.buffer),
-    384,
-    80,
-    scene,
-    true,
-    false,
-  )
+  const decal = inkTextures(scene, marking)
   const m = new ShaderMaterial(
     'Return article • thermal skin',
     scene,
@@ -226,12 +231,18 @@ export function finish(scene: Scene) {
         'hullReveal',
         'stream',
         'skinK',
+        'inkGrid',
+        'inkPlace',
       ],
-      samplers: ['stencil'],
+      samplers: ['inkMap', 'inkFar'],
       defines: pipelineOf(scene) ? ['LUMEN'] : [],
     },
   )
-  m.setTexture('stencil', decal).setFloat('hullReveal', 1)
+  m.setTexture('inkMap', decal.map)
+    .setTexture('inkFar', decal.small)
+    .setVector4('inkGrid', Vector4.FromArray(decal.grid))
+    .setVector4('inkPlace', Vector4.FromArray(decal.place))
+    .setFloat('hullReveal', 1)
   const key = new Vector3(),
     rim = new Vector3()
   const ahead = new Vector4(1, 0, 0, 0),
@@ -279,7 +290,8 @@ export function finish(scene: Scene) {
     update,
     dispose() {
       m.dispose()
-      decal.dispose()
+      decal.map.dispose()
+      decal.small.dispose()
     },
   }
 }

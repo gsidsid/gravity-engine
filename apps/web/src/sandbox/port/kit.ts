@@ -1,7 +1,8 @@
 import { substanceOf } from '../light/port'
 import { pipelineOf } from '../light/pipeline'
-import {transfer,type Relief} from './relief'
-import {surveyFace,type Elevation} from './fenestration'
+import { InkPaint, Marking } from '../light/marks'
+import { transfer, type Relief } from './relief'
+import { surveyFace, type Elevation } from './fenestration'
 import type { Flux, Site } from './irradiance'
 import '@babylonjs/core/Meshes/thinInstanceMesh'
 import { PortFinish } from './finish'
@@ -78,7 +79,13 @@ function* sheets(scene: Scene, site?: Site) {
   const n = 1024
   canvas.width = n
   canvas.height = n * 2
-  const c = canvas.getContext('2d', { willReadFrequently: true })!
+  // Lettering is kept as outlines, eight texels of the sheet to the unit.
+  const bare = canvas.getContext('2d', { willReadFrequently: true })!
+  const marking = new Marking(bare, [0, 0, n / 8, n / 4], [], 4, true)
+  bare.scale(8, 8)
+  marking.zone([0, 0, n / 8, n / 4])
+  bare.setTransform(1, 0, 0, 1, 0, 0)
+  const c = marking.ctx
   const rng = random(483)
   function rect(x: number, y: number, w: number, h: number, color: string) {
     c.fillStyle = color
@@ -130,20 +137,20 @@ function* sheets(scene: Scene, site?: Site) {
     rect(0, 242, 256, 11, '#1e2426')
   }
   paint(tile.metal, () => {
-    rect(0,0,256,256,'#cccac2')
-    for(const y of [11,238])rect(0,y,256,2,'#b3b2a9')
+    rect(0, 0, 256, 256, '#cccac2')
+    for (const y of [11, 238]) rect(0, y, 256, 2, '#b3b2a9')
   })
   paint(tile.door, () => {
-    rect(0,0,256,256,'#a7a8a4')
-    rect(0,222,256,34,'#878884')
-    rect(0,0,256,34,'#999992')
-    for(let j=0;j<7;j++){
-      const x=21+j*31
-      rect(x,59,27,5,'#4b5251')
-      rect(x+1,60,25,3,'#2f393b')
-      rect(x,64,27,.53,'#dfddd3')
+    rect(0, 0, 256, 256, '#a7a8a4')
+    rect(0, 222, 256, 34, '#878884')
+    rect(0, 0, 256, 34, '#999992')
+    for (let j = 0; j < 7; j++) {
+      const x = 21 + j * 31
+      rect(x, 59, 27, 5, '#4b5251')
+      rect(x + 1, 60, 25, 3, '#2f393b')
+      rect(x, 64, 27, 0.53, '#dfddd3')
     }
-    rect(0,246,256,8,'#5d6060')
+    rect(0, 246, 256, 8, '#5d6060')
   })
   paint(tile.glazing, glazing)
   paint(tile.rib, () => {
@@ -151,11 +158,11 @@ function* sheets(scene: Scene, site?: Site) {
     for (const y of [16, 213]) rect(0, y, 256, 7, '#5e6466')
   })
   paint(tile.roof, () => {
-    rect(0,0,256,256,'#bbbcb5')
-    for (const x of [9,239]) {
-      rect(x,0,7,256,'#8d8d89')
-      rect(x+1,0,3,256,'#b2b0a6')
-      rect(x+6,0,1,256,'#d1cfc5')
+    rect(0, 0, 256, 256, '#bbbcb5')
+    for (const x of [9, 239]) {
+      rect(x, 0, 7, 256, '#8d8d89')
+      rect(x + 1, 0, 3, 256, '#b2b0a6')
+      rect(x + 6, 0, 1, 256, '#d1cfc5')
     }
   })
   paint(tile.number, () => {
@@ -244,12 +251,12 @@ function* sheets(scene: Scene, site?: Site) {
         for (const b of [y + 6, y + h - 9]) rect(a, b, 2.37, 1.83, '#292827')
   }
   paint(tile.cladding, () => {
-    rect(0,0,256,256,'#c6c3b9')
-    rect(0,202,256,54,'#bab9b0')
-    rect(0,205,256,1,'#aaa99f')
-    rect(0,206,256,1,'#d1cfc4')
-    rect(18,174,9,9,'#867564')
-    for (let k=0;k<4;k++)rect(31,174+k*2.24,k===1?11:17,.93,'#85857e')
+    rect(0, 0, 256, 256, '#c6c3b9')
+    rect(0, 202, 256, 54, '#bab9b0')
+    rect(0, 205, 256, 1, '#aaa99f')
+    rect(0, 206, 256, 1, '#d1cfc4')
+    rect(18, 174, 9, 9, '#867564')
+    for (let k = 0; k < 4; k++) rect(31, 174 + k * 2.24, k === 1 ? 11 : 17, 0.93, '#85857e')
   })
   paint(tile.armour, () => {
     rect(0, 0, 256, 256, '#262c2d')
@@ -334,14 +341,14 @@ function* sheets(scene: Scene, site?: Site) {
       }
   })
   paint(tile.deck, () => {
-    rect(0,0,256,256,'#898b86')
-    for (const x of [19,236]) {
-      rect(x,0,1.36,256,'#c29e5a')
-      for(let i=0;i<5;i++)rect(x-1.5,24+i*51,4.4,.83,'#dfd7bd')
+    rect(0, 0, 256, 256, '#898b86')
+    for (const x of [19, 236]) {
+      rect(x, 0, 1.36, 256, '#c29e5a')
+      for (let i = 0; i < 5; i++) rect(x - 1.5, 24 + i * 51, 4.4, 0.83, '#dfd7bd')
     }
   })
   paint(tile.platform, () => {
-    rect(0,0,256,256,'#6d706c')
+    rect(0, 0, 256, 256, '#6d706c')
     for (const j of [7, 245]) {
       rect(j, 5, 3, 246, '#dca350')
       rect(5, j, 246, 3, '#dca350')
@@ -426,9 +433,19 @@ function* sheets(scene: Scene, site?: Site) {
       })
   }
   yield
-  const albedo = new Uint8Array(c.getImageData(0, 0, n, n * 2).data.buffer)
-  const map = RawTexture.CreateRGBATexture(albedo, n, n * 2, scene, true, false)
+  const map = RawTexture.CreateRGBATexture(
+    new Uint8Array(bare.getImageData(0, 0, n, n * 2).data.buffer),
+    n,
+    n * 2,
+    scene,
+    true,
+    false,
+  )
   map.name = 'Terminal • architectural sheet'
+  // What glows or shines is worked out from the finished sheet, letters and all.
+  bare.setTransform(1, 0, 0, 1, 0, 0)
+  bare.drawImage(marking.far.canvas, 0, 0, n, n * 2)
+  const albedo = new Uint8Array(bare.getImageData(0, 0, n, n * 2).data.buffer)
   yield
   cellMean.fill(0)
   for (let z = 0; z < n * 2; z += 4)
@@ -438,7 +455,8 @@ function* sheets(scene: Scene, site?: Site) {
       for (let i = 0; i < 3; i++) cellMean[cell + i] += (albedo[k + i] / 255) ** 2 / 4096
     }
   for (const lit of [tile.light, tile.orange, tile.ice]) cellMean[lit * 4 + 3] = 5
-  for (const lit of [tile.windows, tile.offices, tile.ribbon, tile.transit]) cellMean[lit * 4 + 3] = 0.25
+  for (const lit of [tile.windows, tile.offices, tile.ribbon, tile.transit])
+    cellMean[lit * 4 + 3] = 0.25
   yield
   const emission = new Uint8Array((n * n) / 2),
     specular = new Uint8Array(emission.length)
@@ -487,7 +505,7 @@ function* sheets(scene: Scene, site?: Site) {
     t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE
     t.anisotropicFilteringLevel = 4
   }
-  return { map, lights, finish }
+  return { map, lights, finish, marking }
 }
 
 // World-sized rolled-zinc and weathering detail. Frequency varies by axis:
@@ -604,13 +622,13 @@ export class Works {
   /** Mark unlabelled equipment faces for the close-range patina and keep
    * heated machinery free of roof-scale drifts. Preserve atlas decals. */
   smallEquipment = false
-  relief?:Relief
+  relief?: Relief
   private geometry = new Fabric(true)
   get g() {
     return this.geometry
   }
   readonly lamps: Lamp[] = []
-  readonly faces:Elevation[]=[]
+  readonly faces: Elevation[] = []
   private readonly uniforms: [number, number, number, number][] = []
   /** Use the blank part of atlas cell zero for a small local vertex mask.
    * The mask only touches the newly built member and does not require an
@@ -640,7 +658,7 @@ export class Works {
     const m = coat(color)
     const n = reverse ? normal : mul(normal, -1)
     const i = g.pos.length / 3
-    if(row===undefined && surveyFace(id,p,n))this.faces.push({at:i,id,p,normal:n})
+    if (row === undefined && surveyFace(id, p, n)) this.faces.push({ at: i, id, p, normal: n })
     const top = row === undefined ? 0.025 : row * 0.25 + 0.018
     const bottom = row === undefined ? 0.975 : row * 0.25 + 0.232
     for (let j = 0; j < 4; j++)
@@ -705,7 +723,7 @@ export class Works {
       lo[j] = Math.min(lo[j], p[i])
       hi[j] = Math.max(hi[j], p[i])
     }
-    const divisor = Math.max(this.relief?.04:1, Math.hypot(...sub(hi, lo)) / 29.1)
+    const divisor = Math.max(this.relief ? 0.04 : 1, Math.hypot(...sub(hi, lo)) / 29.1)
     const center: V = mul([hi[0] + lo[0], hi[1] + lo[1], hi[2] + lo[2]], 0.5)
     // Fit this batch to the visibility baker, then restore metric positions
     // before instancing. Broad towers and fine equipment retain their own AO.
@@ -720,7 +738,7 @@ export class Works {
     const local = mesh.getVerticesData('position')!
     for (let i = 0; i < p.length; i++) local[i] = p[i] * divisor + center[i % 3]
     mesh.setVerticesData('position', local)
-    if(this.relief)transfer(mesh,this.relief)
+    if (this.relief) transfer(mesh, this.relief)
     if (this.uniforms.length || this.smallEquipment) {
       const tags = mesh.getVerticesData('uv')!
       if (this.smallEquipment)
@@ -740,8 +758,8 @@ export class Works {
     }
     const paint = mesh.getVerticesData('color')!
     const secondary = mesh.getVerticesData('uv2')!
-    let panel:Float32Array|undefined
-    let optical=0
+    let panel: Float32Array | undefined
+    let optical = 0
     for (let i = 0; i < paint.length; i += 4) {
       const q = (i / 4) * 3
       const x = local[q],
@@ -751,36 +769,40 @@ export class Works {
         (0.56 + 0.44 * paint[i + 3]) * (pavement ? 1 : 0.78 + 0.22 * Math.min(1, Math.max(0, y / 4.77)))
       for (let j = 0; j < 3; j++) paint[i + j] *= light
       paint[i + 3] = 1
-      const stock=secondary[i/2+1]
-      if(stock===75){optical++;paint[i+3]=.32}
-      if(stock>=64){
-        panel??=new Float32Array(paint.length)
-        panel[i+2]=stock
-        panel[i+3]=secondary[i/2]
+      const stock = secondary[i / 2 + 1]
+      if (stock === 75) {
+        optical++
+        paint[i + 3] = 0.32
+      }
+      if (stock >= 64) {
+        panel ??= new Float32Array(paint.length)
+        panel[i + 2] = stock
+        panel[i + 3] = secondary[i / 2]
       }
       const horizontal = Math.abs(this.g.norm[q + 1]) > 0.61
       secondary[i / 2] = (horizontal ? x : x * 0.849 + z * 0.749) / 17.3
       secondary[i / 2 + 1] = (horizontal ? z : y) / 18.41
     }
-    if(this.faces.length&&!pavement) {
-      panel??=new Float32Array(paint.length)
-      for(const {at,id,p,normal} of this.faces){
-        const side = dot(cross(sub(p[1],p[0]),sub(p[0],p[3])),normal)<0?-1:1
-        const w=Math.hypot(...sub(p[1],p[0])),h=Math.hypot(...sub(p[0],p[3]))
-        for(let j=0;j<4;j++){
-          const i=4*(at+j)
-          panel[i]=w
-          panel[i+1]=h
-          panel[i+2]=id
-          panel[i+3]=side*(1+at%613)
+    if (this.faces.length && !pavement) {
+      panel ??= new Float32Array(paint.length)
+      for (const { at, id, p, normal } of this.faces) {
+        const side = dot(cross(sub(p[1], p[0]), sub(p[0], p[3])), normal) < 0 ? -1 : 1
+        const w = Math.hypot(...sub(p[1], p[0])),
+          h = Math.hypot(...sub(p[0], p[3]))
+        for (let j = 0; j < 4; j++) {
+          const i = 4 * (at + j)
+          panel[i] = w
+          panel[i + 1] = h
+          panel[i + 2] = id
+          panel[i + 3] = side * (1 + (at % 613))
         }
       }
     }
-    if(optical) {
-      if(optical*4!==paint.length)throw Error('Glazing must have its own draw order')
+    if (optical) {
+      if (optical * 4 !== paint.length) throw Error('Glazing must have its own draw order')
       mesh.hasVertexAlpha = true
     }
-    if(panel)mesh.setVerticesData('portFace',panel,false,4)
+    if (panel) mesh.setVerticesData('portFace', panel, false, 4)
     mesh.setVerticesData('uv2', secondary)
     mesh.setVerticesData('color', paint)
     mesh.isPickable = false
@@ -796,12 +818,13 @@ export function architecture(scene: Scene, flux: Flux) {
 }
 /** The same, piece by piece. */
 export function* fitting(scene: Scene, flux: Flux) {
-  const { map, lights, finish } = yield* sheets(scene, flux.site)
+  const { map, lights, finish, marking } = yield* sheets(scene, flux.site)
   const relief = yield* rolledSteel(scene)
   const create = (name: string, layer = 0) => {
     const m = new StandardMaterial(name, scene)
     new PortFinish(m, layer ? 'street' : 'metal', flux)
     m.diffuseTexture = map
+    new InkPaint(m, scene, marking, 1, [marking.ink.bounds[2], marking.ink.bounds[3]])
     m.emissiveTexture = lights
     m.specularTexture = finish
     m.useGlossinessFromSpecularMapAlpha = true
