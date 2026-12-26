@@ -73,9 +73,9 @@ void strewPieces(vec2 p,Pieces b,uint key,float footing,vec3 v,vec3 sun,inout Be
       float to=peak,from=-2.*bb/aa-peak;
       vec3 face=vec3(0.);
       // Smaller than some ten pixels, nobody can tell it from the oval.
-      if(px<.16)for(int j=0;j<7;j++){
+      if(px<.16)for(int j=0;j<5;j++){
         vec2 g=fract(a*(3.+5.17*float(j))+e.yx*(7.+2.39*float(j)));
-        float turn_=6.2832*(float(j)*.1667+.15*g.x+a.x),rise=j==0?.93+.07*g.x:.62*g.y*g.y-.05;
+        float turn_=6.2832*(float(j)*.25+.17*g.x+a.x),rise=j==0?.93+.07*g.x:.62*g.y*g.y-.05;
         vec3 n=vec3(sqrt(1.-rise*rise)*vec2(cos(turn_),sin(turn_)),rise).xzy;
         float deep=mix(1.,j==0?.42+.4*g.y:.56+.32*g.x,b.sharp),toward=dot(n,ray),meets=(deep-dot(n,m))/toward;
         if(toward>0.){if(meets<to){to=meets;face=n;}}else from=max(from,meets);
