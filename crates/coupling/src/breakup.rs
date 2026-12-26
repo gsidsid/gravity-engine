@@ -103,12 +103,12 @@ pub struct Wreckage {
     pub(crate) wrecks: BTreeMap<u64, Wreck>,
     /// Ships and wrecks that wait for a contact shape, first come first served.
     waiting: VecDeque<u64>,
-    /// The number of the next wreck. Each group of craft that leaves the first region
-    /// takes a new block of numbers along, so no two regions ever give out the same.
-    /// 0 is a region that waits for its first group.
+    /// The number of the next wreck. A group of craft takes unused numbers along when it
+    /// leaves, so no two regions ever give out the same. 0 is a region without any.
     next: u64,
-    /// How many blocks this region has given away.
-    blocks: u64,
+    /// In the first region, where the numbers begin that no group has got yet. In any
+    /// other, where its own numbers end.
+    limit: u64,
     shed: Shed,
     #[serde(skip)]
     debris: Vec<Debris>,
@@ -124,7 +124,7 @@ impl Default for Wreckage {
             wrecks: BTreeMap::new(),
             waiting: VecDeque::new(),
             next: FIRST_WRECK,
-            blocks: 0,
+            limit: FIRST_WRECK + BLOCK,
             shed: Shed::default(),
             debris: vec![],
         }
@@ -136,7 +136,7 @@ impl PartialEq for Wreckage {
         self.wrecks == other.wrecks
             && self.waiting == other.waiting
             && self.next == other.next
-            && self.blocks == other.blocks
+            && self.limit == other.limit
             && self.shed == other.shed
     }
 }
@@ -169,10 +169,7 @@ impl Wreckage {
     pub(crate) fn part(&mut self, company: &BTreeSet<u64>, all: bool) -> Self {
         let first = self.is_first();
         let mut gone = Self::elsewhere();
-        if first {
-            self.blocks += 1;
-            gone.next = FIRST_WRECK + self.blocks * BLOCK;
-        }
+        (gone.next, gone.limit) = self.give(all);
         for id in std::mem::take(&mut self.waiting) {
             let goes = company.contains(&id);
             let list = if goes { &mut gone } else { &mut *self };
@@ -201,28 +198,60 @@ impl Wreckage {
     pub(crate) fn elsewhere() -> Self {
         Self {
             next: 0,
+            limit: 0,
             ..Self::default()
         }
     }
     fn is_first(&self) -> bool {
         self.next != 0 && block(self.next) == 0
     }
+    /// The numbers that this region may still use itself.
+    fn own(&self) -> std::ops::Range<u64> {
+        let end = if self.is_first() {
+            FIRST_WRECK + BLOCK
+        } else {
+            self.limit
+        };
+        self.next..end
+    }
+    /// Unused numbers for a group that leaves. The first region has a block for each. Any
+    /// other one gives half of its own, or all if no ship stays.
+    fn give(&mut self, all: bool) -> (u64, u64) {
+        if self.is_first() {
+            let Some(end) = self.limit.checked_add(BLOCK) else {
+                return (0, 0);
+            };
+            return (std::mem::replace(&mut self.limit, end), end);
+        }
+        let end = self.limit;
+        if all {
+            return (
+                std::mem::take(&mut self.next),
+                std::mem::take(&mut self.limit),
+            );
+        }
+        self.limit = self.next + (end - self.next) / 2;
+        (self.limit, end)
+    }
     /// What comes along with an arrival besides the wrecks.
     pub(crate) fn join(&mut self, load: &Self) {
-        if load.next != 0 && !self.is_first() {
-            self.next = load.next;
+        let left = |w: &Self| w.limit.saturating_sub(w.next);
+        if !self.is_first() && left(load) > left(self) {
+            (self.next, self.limit) = (load.next, load.limit);
         }
         self.shed.parts += load.shed.parts;
         self.shed.dry_kg += load.shed.dry_kg;
         self.shed.fuel_mg += load.shed.fuel_mg;
         self.shed.cargo_mg += load.shed.cargo_mg;
     }
-    fn number(&mut self) -> Result<u64, String> {
-        if self.next == 0 {
-            return Err("a wreck in an empty region".into());
+    /// The last number stays unused, so `next` never leaves the block.
+    fn number(&mut self) -> Option<u64> {
+        let own = self.own();
+        if own.end - own.start < 2 {
+            return None;
         }
         self.next += 1;
-        Ok(self.next - 1)
+        Some(own.start)
     }
     pub(crate) fn wait(&mut self, id: u64) {
         if !self.waiting.contains(&id) {
@@ -237,7 +266,7 @@ impl Wreckage {
     ) -> Result<(), String> {
         let sound = |(&id, w): (&u64, &Wreck)| {
             id >= FIRST_WRECK
-                && (self.next == 0 || block(id) != block(self.next) || id < self.next)
+                && !self.own().contains(&id)
                 && w.solid == active(id)
                 && w.solid != self.waiting.contains(&id)
                 && !w.parts.is_empty()
@@ -255,7 +284,8 @@ impl Wreckage {
                 && w.spin.norm().is_finite()
                 && (w.orientation.quaternion().norm() - 1.).abs() < 1e-9
         };
-        if (1..FIRST_WRECK).contains(&self.next)
+        let numbered = self.next >= FIRST_WRECK && self.next <= self.limit;
+        if !(numbered || (self.next, self.limit) == (0, 0))
             || self.wrecks.len() > WRECKS
             || !self.wrecks.iter().all(sound)
             || self.waiting.len() > WRECKS + 128
@@ -594,9 +624,12 @@ impl<W: Wear> Space<W> {
             if (body.v_m_s - ship_m_s).norm() > LEAVE_M_S {
                 continue;
             }
+            // Without a number it is debris, like a piece that finds no room.
+            let Some(wreck) = wreckage.number() else {
+                break;
+            };
             room -= 1;
             rest.retain(|i| parts.binary_search(i).is_err());
-            let wreck = wreckage.number()?;
             wreckage.wait(wreck);
             self.hulls.insert(wreck, hull);
             wreckage.wrecks.insert(
@@ -901,6 +934,34 @@ mod tests {
         let count = world.model.rigs[&1].cells.len();
         let record = world.model.wear.open(1, count, 3_000.);
         parts.iter().for_each(|&i| record.burn_through(i));
+    }
+
+    /// However craft split up and meet again, no two regions give out one number.
+    #[test]
+    fn no_two_regions_share_a_number() {
+        let mut all = vec![Wreckage::default()];
+        let mut used = BTreeSet::new();
+        for turn in 0..400_usize {
+            let from = turn * 7 % all.len();
+            let last = turn % 5 == 0;
+            let load = all[from].part(&BTreeSet::new(), last);
+            if turn % 3 == 0 {
+                let to = turn * 11 % all.len();
+                all[to].join(&load);
+            } else {
+                let mut new = Wreckage::elsewhere();
+                new.join(&load);
+                all.push(new);
+            }
+            for region in &mut all {
+                used.extend(region.number().inspect(|n| assert!(!used.contains(n))));
+                region.validate(|_| None, |_| false, |_| false).unwrap();
+            }
+        }
+        assert!(used.len() > 10_000);
+        let mut end = Wreckage::elsewhere();
+        (end.next, end.limit) = (FIRST_WRECK + BLOCK, FIRST_WRECK + BLOCK + 2);
+        assert!(end.number().is_some() && end.number().is_none());
     }
 
     /// The first region keeps its wrecks and its limit, whatever comes back to it.
