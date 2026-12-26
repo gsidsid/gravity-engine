@@ -172,7 +172,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
  let cockpit:Built<typeof createCockpit>|undefined
  let computers:ReturnType<typeof createShipComputers>|undefined
- let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,screens=0,quiet:number|undefined
+ let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,screens=0,quiet:number|undefined,rested=0
  const globeCanvas=document.createElement('canvas')
  const deckGlobe=instrument(globeCanvas,true)
  for(const [name,region] of Object.entries(pilotRegions)){
@@ -654,10 +654,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     ready=true
   }
   if(!rehearsed&&flight&&!seated&&ready&&(!world||planetScene?.whole)){
-    // Once all has been still for a second.
+    // Once all has been still for a moment. A third of the time, however long a
+    // frame takes, or a slow machine would need many seconds.
     quiet??=now
-    if(now-quiet>1000&&advance(rehearsal??=fitOut(),4))rehearsed=true
+    if(now-quiet>300&&advance(rehearsal??=fitOut(),clamp((now-rested)/3,4,40)))rehearsed=true
   }else quiet=undefined
+  rested=now
   const viewport=camera.viewport.toGlobal(w,h)
   const project=(p:Vector3)=>V.Project(p,axes,scene.getTransformMatrix(),viewport)
   const projectWorld=(p:Triple)=>project(from(horizon.project(sub(p,craft.state.position_m))).scale(factor))
