@@ -1,5 +1,6 @@
 import { streets } from '../districts/streets'
 import { chartGLSL } from '../genesis/lawn'
+import { landingGLSL } from '../optics/landing'
 import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
@@ -46,7 +47,9 @@ export const fragmentSource =
   streets +
   palette +
   gravelShader +
+  landingGLSL +
   `
+uniform vec3 cameraPosition;
 #ifdef FORWARD_CHART
 ${chartGLSL}
 #endif
@@ -480,6 +483,14 @@ void main(){
   color=pave(color,guide,paved,footprint,fine.zw,wet,illumination.g,
           beam*sat(dot(sun,normalize(side.xyz))),prevailing.z);
 #endif
+  // The site is translated around the ship. Project straight onto the
+  // fragment so a pool cannot end abruptly where a plane cuts a hill.
+  vec4 landing=vec4(0.);
+  vec3 receiver=cameraPosition-eye;
+  if(hullReveal>0.&&dot(receiver.xz,receiver.xz)<49.*49.){
+    landing=landingWash((vehicle*vec4(receiver,1.)).xyz,mat3(vehicle)*n,receiver.xz);
+    color=color*(1.-landing.a)+landing.rgb;
+  }
   gl_FragColor=vec4(haze(color),1.);
 }
 `

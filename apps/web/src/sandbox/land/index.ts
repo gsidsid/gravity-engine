@@ -30,6 +30,7 @@ import { bedSize, woodlandSoil } from './duff'
 import * as groundSource from './ground'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
+import { landingUniforms, type LandingProjector } from '../optics/landing'
 
 export type { LandDetail } from './detail'
 export type { LandData } from './field'
@@ -240,6 +241,7 @@ export function createLand(
   function geology(name: string, tiled = false) {
     const uniforms = [
       ...common.uniforms,
+      ...landingUniforms,
       'extent',
       'aperture',
       'focus',
@@ -464,7 +466,14 @@ export function createLand(
       __tiles: () => tiles?.stats,
       __stones: () => boulders && { ...boulders.stats, gravel: pebbledFrame.w },
     })
-  function update(time: number, weather: PlanetWeather, sun: Vector3, viewDistanceMetres = 20000) {
+  function update(time: number, weather: PlanetWeather, sun: Vector3, viewDistanceMetres = 20000, landing?: LandingProjector) {
+    if (landing) {
+      landing(slopes)
+      landing(contact)
+    } else {
+      slopes.setFloat('hullReveal', 0)
+      contact.setFloat('hullReveal', 0)
+    }
     if (Vector3.DistanceSquared(last, sun) > 0.00004) {
       castShadows(data, geometry.illumination, sun.x, sun.y, sun.z)
       exp.update(geometry.illumination)

@@ -192,6 +192,22 @@ test('only physical parts pick, active lights clear their housings and detail re
       for (const m of hard) assert.ok(!ray.intersectsMesh(m, true).hit, m.name + ' obstructs ' + lens)
     }
   }
+  // The same gear must never light a sloped receiver and a flat quad
+  // together. Carry pose, lamp switches and lift through the transition.
+  const project = rig.update(39, { gear: 1, lift: 0.25, lights: true, ground: 21, terrain: true })
+  assert.ok(!deck.isEnabled())
+  assert.equal(typeof project, 'function')
+  const uniforms = new Map()
+  const set = function(name, value) { uniforms.set(name, value); return this }
+  project({ setMatrix: set, setVector2: set, setVector3: set, setVector4: set, setFloat: set })
+  assert.deepEqual(uniforms.get('searchOrigin').asArray(), floods[0].lens)
+  assert.equal(uniforms.get('lights'), 1)
+  assert.equal(uniforms.get('power'), 0.25)
+  assert.equal(uniforms.get('feet'), 1)
+  assert.equal(rig.update(39, { gear: 0, lift: 0, lights: false, ground: 21, terrain: true }), undefined)
+  assert.ok(!deck.isEnabled())
+  update(1, { ground: 4.1, lights: true })
+  assert.ok(deck.isEnabled())
   update(0.6, { lift: 0.25, distance: 200 })
   assert.ok(gas.isEnabled() && !deck.isEnabled())
   assert.ok(hard.every((m, i) => m.subMeshes[0].indexCount < high[i]))

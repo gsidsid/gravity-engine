@@ -22,6 +22,8 @@ export type LandingState = {
   /** Optical distance and centre to receiving plane, in metres. */
   distance?: number
   ground?: number
+  /** Let the terrain material receive the lights instead of a horizontal deck. */
+  terrain?: boolean
 }
 
 /** Register before the ship shadow pass, then update after every pose
@@ -74,7 +76,7 @@ export function createUndercarriage(scene: Scene, root: TransformNode, profile =
     if (active) move(stroke)
     const ground = active ? (state.ground ?? Infinity) : Infinity
     jets.update(seconds, lights, lift, ground, state.vanes)
-    deck.update(stroke, lights, lift, ground, state.vanes)
+    return deck.update(stroke, lights, lift, ground, state.vanes, state.terrain)
   }
   update(0, { gear: 0, lift: 0, lights: false })
   return {

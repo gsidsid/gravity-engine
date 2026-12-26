@@ -1,4 +1,5 @@
 import {approachLights} from '../approachLights'
+import type {LandingProjector} from '../optics/landing'
 import {signalOptics} from '../berths/signal'
 import {excavation,foundations} from '../berths/foundations'
 import {createStreetscape} from '../streetscape'
@@ -165,7 +166,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  const workers=crew(world,receive,onFailure)
  const send=(q:SurveyRequest)=>workers.ask(q)
- function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false){
+ function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false,landing?:LandingProjector){
    const {air,craft}=sample
    if(panel>.3&&sounding&&!regionalRequested&&world.theme!=='ocean'){
      send({world,kind:'region'});regionalRequested=true
@@ -225,7 +226,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       land.root.position.set(-east,-craft.altitude_m-foot-lift,-south)
       observer.set(eye.x+east,eye.y+craft.altitude_m+foot+lift,eye.z+south)
       land.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight())
-      land.update(time,weather,sun)
+      land.update(time,weather,sun,undefined,landing)
       if(!standing)close=world.port&&clearance<60
       standing=!!land.tiles?.shown
       if(port&&data?.site){

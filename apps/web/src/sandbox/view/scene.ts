@@ -369,12 +369,14 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   vessel.root.setEnabled(hangar||near&&lens.reveal>0)
   vessel.reveal(hangar?1:lens.reveal)
   const gearStroke=hangar?0:sample.systems?.gear??0
-  gear.update(elapsed,{
+  const landing=gear.update(elapsed,{
     gear:gearStroke, distance:hangar?camera.radius:lens.range,
     lift:flight&&!air?.landed&&!air?.crashed?sample.actuators?.ventral??0:0,
     lights:flight&&!!sample.systems?.switches.lights,
     vanes:sample.actuators?.vanes,
     ground:flight&&air?clearance+foot:Infinity,
+    terrain:!!world&&!world.port&&world.theme!=='ocean'&&
+      (survey?.sea===undefined||(air?.ground_m??0)>survey.sea+.05),
   })
   port.root.position.copyFrom(offset).scaleInPlace(factor)
   port.root.scaling.setAll(factor)
@@ -444,7 +446,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   port.update(t)
   scene.fogMode=low?Scene.FOGMODE_EXP2:Scene.FOGMODE_NONE
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)
-  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated)
+  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated,landing)
   sounding=planetScene?.sounding
   if(night)scene.fogColor.set(.045,.079,.118)
   if(world&&inFlight){
