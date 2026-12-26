@@ -116,7 +116,18 @@ export function createCloudscape(scene: Scene): Cloudscape {
   return made
 }
 
-export const cloudUniforms = ['cloudBody', 'cloudStyle', 'cloudLook', 'cloudLean', 'cloudSteps', 'tick']
+export const cloudUniforms = [
+  'cloudBody',
+  'cloudStyle',
+  'cloudLook',
+  'cloudLean',
+  'cloudKind',
+  'cloudMiddle',
+  'cloudCell',
+  'cloudBend',
+  'cloudSteps',
+  'tick',
+]
 export const cloudSamplers = ['cloudBase', 'cloudFine', 'cloudMap']
 
 /** What the drawn sky tells the light below it. */
@@ -124,6 +135,7 @@ export type CloudCover = {
   map: BaseTexture
   /** Base and top in km, share of the sky, evenness. */ body: Vector4
   /** Tall, span, bite, water. */ style: Vector4
+  /** Rolls, anvil, veil, standing waves. */ kind: Vector4
   /** The lens in the chart that the wind moves, and its height, km. */ lens: Vector3
 }
 const covers = new WeakMap<Scene, CloudCover>()
@@ -137,7 +149,9 @@ uniform highp sampler3D cloudBase,cloudFine;
 uniform float cloudSteps,tick;
 uniform vec4 cloudLook;    // firm, shear, glow, shade
 uniform vec2 cloudLean;    // how far the wind has pushed the tops, km
-const float bend=1./12742.;
+uniform float cloudBend;    // half the curvature of the planet, per km
+uniform vec4 cloudMiddle;  // base and top in km, cover, heaps
+uniform float cloudCell;   // size of those heaps, km
 // High on the round of a head, low in the folds between them.
 float crease=.5;
 // Wind that is faster higher up leans a cloud over and draws its shapes out.
@@ -148,10 +162,19 @@ vec3 drawn(vec3 q,float h,float much){
   return q;
 }
 // Share of full water at a point; h is its height in the layer.
-float bodyAt(vec3 q,float h,vec2 g,float lod,out float edge){
+float bodyAt(vec3 q,float h,vec3 g,float lod,out float edge){
   float k=h/max(.05,g.y);
-  float profile=1.28*smoothstep(0.,.8,g.x)-k*sqrt(k)-1.3*smoothstep(.62,1.,h);
+  float profile=1.28*smoothstep(0.,.8,g.x)-k*sqrt(k)-1.3*smoothstep(.62,1.,h)*(1.-smoothstep(.6,1.,g.z));
   edge=0.;
+  // Where a storm meets the lid of the weather it runs out flat to all sides,
+  // thinner and more torn the further it gets.
+  if(g.z>0.&&h>.6&&h<1.){
+    float under=mix(.9,.62,g.z*g.z),plate=smoothstep(under,under+.1,h)*(1.-smoothstep(.92,1.,h));
+    vec4 f=textureLod(cloudBase,q*vec3(.045,.1,.045),lod),e=textureLod(cloudBase,q*vec3(.17,.2,.17)+.4,lod);
+    float ice=smoothstep(.0,.75,1.25*sqrt(g.z)*plate-.62*(1.-f.g)-.38*(1.-e.r));
+    // An edge above one says that nothing is carved from it.
+    if(ice>.8*max(0.,profile)){crease=.25+.3*f.g+.3*e.r;edge=2.;return .5*ice;}
+  }
   if(profile<=0.||h<=0.||k>=1.2)return 0.;
   // Water condenses at one height, so the lowest part goes straight down to a
   // level base instead of closing to a ball.
@@ -160,6 +183,10 @@ float bodyAt(vec3 q,float h,vec2 g,float lod,out float edge){
   q.y+=low*low*mix(1.7,.5,heavy)*g.y*(cloudBody.y-cloudBody.x);
   q=drawn(q,h,1.3);
   vec4 n=textureLod(cloudBase,q*vec3(.137,.173,.137),lod);
+  // Small clouds have small heads, and those of a storm are kilometres wide.
+  float small=1.-smoothstep(.3,.85,cloudStyle.y);
+  if(small>.05)n=mix(n,textureLod(cloudBase,q*vec3(.31,.36,.31)+.6,lod+1.),.7*small);
+  if(g.z>.05)n=mix(n,textureLod(cloudBase,q*vec3(.055,.065,.055)+.2,lod),.65*g.z);
   float shape=1.35*(.44*n.r+.33*n.g+.23*n.b)-.16;
   crease=.55*n.g+.45*n.b;
   // A level base, hanging a little lower here and there.
@@ -169,10 +196,11 @@ float bodyAt(vec3 q,float h,vec2 g,float lod,out float edge){
   edge=d;
   return d;
 }
-float densityAt(vec3 q,float h,vec2 g,float lod,float t){
+float densityAt(vec3 q,float h,vec3 g,float lod,float t){
   float edge;
   float d=bodyAt(q,h,g,lod,edge);
   if(d<=0.)return 0.;
+  if(edge>1.)return d*.2;
   if(d<.75){
     float f=max(0.,lod-1.);
     q=drawn(q,h,4.)*.913;
@@ -180,8 +208,8 @@ float densityAt(vec3 q,float h,vec2 g,float lod,float t){
     // Heads above, shreds below.
     float carve=mix(n.g,1.-n.r,smoothstep(.04,.24,h));
     if(t<20.)carve=mix(carve,mix(1.-textureLod(cloudFine,q*5.3,f+1.).r,carve,.62),1.-smoothstep(8.,20.,t));
-    crease-=.5*(carve-.5)*smoothstep(24.,6.,t);
-    d-=cloudStyle.z*(1.-smoothstep(.0,.75,d))*carve*mix(.9,2.1,smoothstep(24.,5.,t));
+    crease-=.5*(1.-.6*g.z)*(carve-.5)*smoothstep(24.,6.,t);
+    d-=cloudStyle.z*(1.-.5*g.z)*(1.-smoothstep(.0,.75,d))*carve*mix(.9,2.1,smoothstep(24.,5.,t));
   }
   return clamp(d*mix(5.5,3.2,smoothstep(1.,12.,t))*mix(.2,1.5,cloudLook.x),0.,1.);
 }
@@ -195,11 +223,19 @@ float crossing(float y,float e,float H,float a){
 }
 // What the clouds alone let through, without the air that veils far ones.
 float cloudGap=1.;
+// The film turns plain white soon above 1. Bright cloud nears that slowly and
+// shade falls off faster, so that the shapes stay visible. Night stays as it is.
+vec3 settled(vec3 light,vec3 skyC){
+  light/=1.+.26*dot(light,vec3(.3333));
+  float most=max(light.r,max(light.g,light.b));
+  return light*mix(1.,.97*(1.-exp(-pow(most/.95,1.45)))/max(most,1e-4),smoothstep(.02,.2,skyC.g));
+}
 // Light that the clouds send to the lens, already dimmed, and the share of what
 // lies behind that still comes through. \`away\` is their mean distance.
 vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float rain,float sight,out float away){
   away=limit;
-  float bottom=cloudBody.x,top=cloudBody.y,deep=top-bottom,y=origin.y,e=d.y,a=(1.-e*e)*bend;
+  float bottom=cloudBody.x,top=cloudBody.y,deep=top-bottom,y=origin.y,e=d.y,a=(1.-e*e)*cloudBend;
+  cloudGap=1.;
   if(cloudBody.z<=.01||cloudSteps<1.)return vec4(0.,0.,0.,1.);
   float start=0.,finish;
   float down=crossing(y,e,bottom,a);
@@ -213,7 +249,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   finish=min(min(finish,limit),min(start+55.,95.));
   if(start<0.||finish<=start)return vec4(0.,0.,0.,1.);
   // Drops scatter every colour alike, and light from all around evens them out.
-  sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.5);
+  sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),mix(.5,1.,cloudBody.w*cloudBody.z));
   float cosine=dot(d,toSun);
   // Once scattered, a few times, and so often that it has no direction left.
   vec3 lobes=vec3(min(2.6,.62*lobeOf(cosine,.72)+.38*lobeOf(cosine,-.22)),min(1.8,.75*lobeOf(cosine,.42)+.3),1.)*vec3(.36,.34,.36);
@@ -223,21 +259,23 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   int slow=0;
   t+=(.05+.014*t)*shift*1.6;
   int most=int(cloudSteps);
+  float stride=1.+.6*smoothstep(3.,8.,deep);
   for(int i=0;i<most;i++){
     if(t>finish||trans<.02)break;
     vec3 q=origin+d*t;
     float height=y+e*t+a*t*t;
     float h=(height-bottom)/deep;
-    float walk=.036+.0135*t;
+    // A storm is so deep that a ray needs longer strides to leave it.
+    float walk=(.036+.0135*t)*stride;
     if(slow>0)walk*=mix(1.,.5,smoothstep(.25,.8,trans));
     q.xz-=cloudLean*h;
-    vec2 g=ground(q.xz);
+    vec3 g=ground(q.xz);
     q.y=height;
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
     float rho=0.;
-    if(g.x>0.)rho=densityAt(q,h,g,lod,t);
+    if(g.x>0.||g.z>0.)rho=densityAt(q,h,g,lod,t);
     if(rho<=0.){
-      t+=walk*(slow>0?1.:g.x<=0.?3.2:1.6);
+      t+=walk*(slow>0?1.:g.x<=0.&&(g.z<=0.||h<.66)?3.2:1.6);
       slow--;
       continue;
     }
@@ -249,7 +287,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     float folds=mix(mix(.8,.38,cloudLook.x),mix(1.15,1.4,cloudLook.x),smoothstep(.22,.66,crease));
     // Water between here and the sun, in steps that double.
     float wet=0.,far=.07,before=0.;
-    for(int j=0;j<5;j++){
+    // What lies behind much cloud adds little, and a flat sheet is even inside.
+    int rays=trans>.6?5:trans>.25?4:3;
+    if(cloudBody.w>.6)rays=3;
+    float grow=rays>4?2.3:rays>3?3.04:5.29;
+    for(int j=0;j<rays;j++){
       vec3 s=q+toSun*(before+far)*.5;
       float hs=(s.y-bottom)/deep,edge;
       if(hs>1.)break;
@@ -257,7 +299,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       // The first steps stay under the same part of the cloud.
       float w=bodyAt(s,hs,j<2?g:ground(s.xz),lod+.5+.4*float(j),edge);
       wet+=clamp(w*2.6,0.,1.)*(far-before);
-      before=far;far*=2.3;
+      before=far;far*=grow;
     }
     wet*=cloudStyle.w*mix(.3,1.1,cloudLook.w);
     float sigma=rho*cloudStyle.w*mix(.55,1.,rho);
@@ -265,9 +307,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     // The thinnest edge has too little water to send much light aside.
     float direct=dot(lobes,deepness);
     float over=clamp(1.-h/max(.1,g.y),0.,1.)*g.x;
-    vec3 light=3.1*cloudLook.z*folds*sunC*direct*(1.-.7*rain)+mix(2.6,.8,cloudLook.w)*folds*skyC*(.42+.58*h)/(1.+1.5*cloudLook.w*over*mix(1.,1.8,rain))+1.5*folds*floorC*(1.-.8*h);
-    // The brightest heads keep their shapes instead of going plain white.
-    light/=1.+.26*dot(light,vec3(.3333));
+    // Ice at the top is white in every light.
+    float icy=g.z*smoothstep(.55,.75,h);
+    vec3 dome=mix(skyC,vec3(1.35*dot(skyC,vec3(.3,.5,.2))),icy);
+    vec3 light=3.1*cloudLook.z*folds*sunC*direct*(1.-.7*rain)+mix(2.6,.8,cloudLook.w)*folds*dome*(.42+.58*h)/(1.+1.5*cloudLook.w*over*mix(1.,1.8,rain))+1.5*folds*floorC*(1.-.8*h);
+    light=settled(light,skyC);
     float pass=exp(-sigma*walk);
     float seen=exp(-t*fade);
     // Far clouds dissolve into the air that lies in front of them.
@@ -275,7 +319,8 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     sum+=share*seen*light;
     mean+=share*t;
     trans*=pass;
-    t+=walk;
+    // Thin cloud never turns solid and would take every step there is.
+    t+=walk*(1.+1.4*smoothstep(.35,.05,rho*cloudStyle.w*walk*6.));
   }
   float solid=1.-trans;
   if(solid<.002)return vec4(0.,0.,0.,1.);
@@ -283,6 +328,83 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   trans=clamp((trans-.035)/.965,0.,1.);
   cloudGap=trans;
   return vec4(sum,1.-(1.-trans)*exp(-away*fade));
+}
+
+// One height of heaps or folds, size in km. They change size as the low clouds
+// do, by one pattern fading into another.
+float heaps(vec2 q,float size,float lod){
+  float octave=log2(size/.45),whole=floor(octave+.001),part=smoothstep(.1,.9,octave-whole);
+  // The map holds five heads across, so this many km are one whole map.
+  q/=.45*exp2(whole)*9.;
+  float a=textureLod(cloudMap,q,lod).r;
+  return part>.004?mix(a,textureLod(cloudMap,q*.5,lod).r,part):a;
+}
+// Water above a point in the middle layer, 0 to about 1.
+float middleAt(vec2 q,float lod){
+  vec4 wide=textureLod(cloudMap,q*.0061+.17,2.),fold=textureLod(cloudMap,mat2(.6,.8,-.8,.6)*q*.021,2.);
+  float place=.62*wide.g+.38*fold.g,cover=cloudMiddle.z;
+  float gap=clamp(1.-cover,.004,.996);
+  float c=smoothstep(-.16,.2,place-(.5+.24*(pow(gap,.14)-pow(1.-gap,.14))));
+  vec2 bent=q+.35*vec2(fold.g,wide.r);
+  // Waves in the wind set the heaps in rows, more here than there. Their distance
+  // stays about a kilometre: if it followed the weather, far rows would slide.
+  float row=.5+.5*sin(dot(bent,vec2(.83,.5578))*5.984+5.*fold.g);
+  float grain=heaps(bent,cloudCell,lod)+.16*(row-.5)*smoothstep(.35,.6,wide.g);
+  float mackerel=smoothstep(.30,.62,grain-.28*(1.-c))*c;
+  float sheet=c*(.62+.5*fold.g+.25*(grain-.4));
+  return mix(sheet,mackerel,smoothstep(.12,.6,cloudMiddle.w));
+}
+// Lens clouds do not drift, so they stand in the chart of the ground.
+float lensAt(vec2 q){
+  vec2 w=vec2(dot(q,lee),dot(q,vec2(-lee.y,lee.x)));
+  vec4 a=textureLod(cloudMap,w*vec2(.019,.0085)+.43,3.);
+  return smoothstep(.72-.3*cloudKind.w,1.02-.3*cloudKind.w,a.b+.25*(a.g-.5));
+}
+// A thin sheet at one height: its light, and what it lets through. Water above
+// and towards the sun is compared, which is enough to round a small heap.
+vec4 sheetLight(float water,float sunside,float thick,float heapy,float cosine,vec3 sunC,vec3 skyC,vec3 floorC,float t,float fade){
+  if(water<=.002)return vec4(0.,0.,0.,1.);
+  float depth=water*thick,wet=mix(water,sunside,.7)*thick;
+  float forward=min(2.4,.6*lobeOf(cosine,.72)+.4*lobeOf(cosine,-.2));
+  // A small heap is lit from all sides. A wide sheet only passes on what comes
+  // through, so it turns grey as it thickens.
+  float wide=1.-heapy;
+  vec3 light=cloudLook.z*sunC*(.62*forward*exp(-wet*.9)+mix(1.25,.55,wide)*exp(-wet*.24)+mix(.5,.16,wide)/(1.+.4*wet))+mix(1.25,.95,wide)*skyC+.35*floorC;
+  light=settled(light,skyC);
+  float pass=exp(-depth),seen=exp(-t*fade);
+  return vec4((1.-pass)*seen*light,1.-(1.-pass)*seen);
+}
+// Every layer in one direction, nearest first. \`still\` is the lens in the chart
+// of the ground, \`origin\` in the one that the wind moves.
+vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float rain,float sight,out float away){
+  vec4 low=cloudLight(origin,d,limit,shift,sunC,skyC,floorC,toSun,rain,sight,away);
+  bool middling=cloudMiddle.z>.01,standing=cloudKind.w>.01;
+  if(!middling&&!standing)return low;
+  float a=(1.-d.y*d.y)*cloudBend,fade=.012+.2/sight,cosine=dot(d,toSun);
+  float H=mix(cloudMiddle.x,cloudMiddle.y,.4),t=crossing(origin.y,d.y,H,a);
+  if(t<0.||t>min(limit,240.))return low;
+  sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.4);
+  vec2 q=origin.xz+d.xz*t,way=toSun.xz/max(.18,toSun.y);
+  float lod=clamp(log2(t*.0022/max(.1,cloudCell)*56.),0.,7.);
+  vec4 mid=vec4(0.,0.,0.,1.);
+  if(middling&&(low.a>.004||origin.y>H)){
+    float deep=max(.06,.35*(cloudMiddle.y-cloudMiddle.x));
+    float w=middleAt(q,lod);
+    // Seen flat, the far heaps hide the gaps between them.
+    w=mix(w,max(w,middleAt(q+d.xz*deep*.5/max(.12,abs(d.y)),lod)),.5);
+    float s=middleAt(q+way*max(deep,.22*cloudCell),lod);
+    mid=sheetLight(w,s,mix(5.5,2.2,smoothstep(.12,.6,cloudMiddle.w)),smoothstep(.12,.6,cloudMiddle.w),cosine,sunC,skyC,floorC,t,fade);
+  }
+  if(standing){
+    vec2 p=still.xz+d.xz*t;
+    float w=lensAt(p),s=lensAt(p+way*1.1);
+    // Moist and dry layers of air show as plates one above the other.
+    w*=.86+.14*sin(26.*w+2.);
+    vec4 lens=sheetLight(w,s,5.,.6,cosine,sunC,skyC,floorC,t,fade);
+    mid=vec4(lens.rgb+lens.a*mid.rgb,lens.a*mid.a);
+  }
+  cloudGap*=mid.a;
+  return origin.y>H&&d.y<0.?vec4(mid.rgb+mid.a*low.rgb,mid.a*low.a):vec4(low.rgb+low.a*mid.rgb,low.a*mid.a);
 }
 `
 
