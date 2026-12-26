@@ -1,7 +1,8 @@
 import { add, at as address, bell, child, clamp, cos, cross, dot, draw, mix, root, sin, size, turn, unit, beside, type P } from './exact.ts'
+import { plates } from './bark.ts'
 import { individual } from './genome.ts'
 import { grow, type Axis } from './grow.ts'
-import { dress } from './dress.ts'
+import { dress, needle, sunk } from './dress.ts'
 import { grown, natives, spread } from './natives.ts'
 import { sheet, stride } from './quads.ts'
 
@@ -32,25 +33,28 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
     const pick = x.points.map((_, i) => i).filter((i) => i % every === 0 || i === x.points.length - 1)
     let a = beside(unit(add(x.points[1], x.points[0], -1)))
     let last: { p: P; n: P }[] | undefined
+    const own = Math.floor(draw(x.key, 80) * 65535),
+      [around, rows] = plates(g, x.radii[0], size(add(x.points[x.points.length - 1], x.points[0], -1)))
     pick.forEach((i, m) => {
       const along = unit(add(x.points[Math.min(x.points.length - 1, i + 1)], x.points[Math.max(0, i - 1)], -1))
       a = unit(add(a, along, -dot(a, along)))
       const b = cross(along, a)
       const flare = x.order === 0 && i < 3 ? 1 + 0.5 * (1 - i / 3) : 1
       const now: { p: P; n: P }[] = []
+      const foot = x.order === 0 && i === 0 ? add(x.points[0], along, -sunk * x.radii[0]) : x.points[i]
       for (let k = 0; k <= sides; k++) {
         const t = ((k % sides) * 6.283185307179586) / sides
         const n: P = [a[0] * cos(t) + b[0] * sin(t), a[1] * cos(t) + b[1] * sin(t), a[2] * cos(t) + b[2] * sin(t)]
-        now.push({ p: add(x.points[i], n, x.radii[i] * flare * (1 + 0.12 * bell(x.key, k % sides))), n })
+        now.push({ p: add(foot, n, x.radii[i] * flare * (1 + (i || x.order ? 0.12 : 0.3) * bell(x.key, k % sides))), n })
       }
       if (last)
         for (let k = 0; k < sides && room(); k++) {
           const t0 = (m - 1) / pick.length,
             t1 = m / pick.length
-          put(last[k].p, last[k].n, 0, tone, k / sides, t0, 0, 0, 0)
-          put(last[k + 1].p, last[k + 1].n, 0, tone, (k + 1) / sides, t0, 0, 0, 0)
-          put(now[k + 1].p, now[k + 1].n, 0, tone, (k + 1) / sides, t1, 0, 0, 0)
-          put(now[k].p, now[k].n, 0, tone, k / sides, t1, 0, 0, 0)
+          put(last[k].p, last[k].n, 0, tone, k / sides, t0, own, around, rows / 32)
+          put(last[k + 1].p, last[k + 1].n, 0, tone, (k + 1) / sides, t0, own, around, rows / 32)
+          put(now[k + 1].p, now[k + 1].n, 0, tone, (k + 1) / sides, t1, own, around, rows / 32)
+          put(now[k].p, now[k].n, 0, tone, k / sides, t1, own, around, rows / 32)
           quads++
         }
       last = now
@@ -103,7 +107,7 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
       // From further off one branch is one or two cards of the same twigs.
       if (o.fine) spray(x, 0.4 * bell(x.key, 71), 0.3, 2, g.leaf_m, 0)
       else {
-        const organ = leafy ? g.leaf_m * 2 : Math.max(g.leaf_m * 2.6, long * 0.055)
+        const organ = leafy ? g.leaf_m * 2 : needle(g.leaf_m, long)
         spray(x, 0.35 * bell(x.key, 72), leafy ? 0.95 : 0.72, 3, organ, 1)
         spray(x, 1.35 + 0.3 * bell(x.key, 73), leafy ? 0.85 : 0.42, 2, organ, 2)
       }

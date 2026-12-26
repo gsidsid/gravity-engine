@@ -24,7 +24,7 @@ const list: Row[] = [
   row('spruce', { ...c, leaf_m: 0.02, reach: 0.165, orders: 2, up: 0.1, weep: 0.42 }, 'boughs', 'conifer'),
   row('fir', { ...c, leaf_m: 0.026, reach: 0.145, orders: 2, fork: 1.5, units: 34, weep: 0.2, up: 0.2, flat: 0.85 }, 'boughs', 'conifer'),
   row('larch', { ...c, leaf_m: 0.03, reach: 0.185, orders: 2, units: 25, whorl: 3.6, crowd: 1.4, bare: 0.12, weep: 0.6, kink: 0.12 }, 'boughs', 'conifer'),
-  row('aspen', { ...b, leaf_m: 0.06, reach: 0.27, orders: 2, units: 19, whorl: 1.8, bare: 0.32, slim: 0.46, crowd: 2.3, fork: 0.95, kink: 0.24 }, 'boughs', 'broadleaf'),
+  row('aspen', { ...b, yields: 0.9, leaf_m: 0.06, reach: 0.27, orders: 2, units: 19, whorl: 1.8, bare: 0.32, slim: 0.46, crowd: 2.3, fork: 0.95, kink: 0.24 }, 'boughs', 'broadleaf'),
   // Planted before there were genomes, and still drawn by their own shapes.
   row('juniper', { ...f.shrub, orders: 2 }, 'stems', 'shrub'),
   row('sagebrush', { ...f.shrub, orders: 2 }, 'stems', 'shrub'),
@@ -83,8 +83,16 @@ export const natives = list.map((r, i) => ({
   leaf: organ(r) as number,
   /** Tall enough to be seen as a tree from afar. */
   tree: r.genome.height_m >= 4.5,
-  /** Snow, dust and wind: 0 stiff as stone, 1 as a tree. */
-  give: r.genome.swell > 0.5 ? 0 : 1,
+  /** How far it gives way to wind: 0 stiff as stone, 1 as a tree. */
+  give: r.genome.swell > 0.5 ? 0 : r.genome.thick > 0.3 ? 0.1 : 1,
 }))
 /** Radius of an average crown as a share of its height. */
 export const spread: readonly number[] = natives.map((s, i) => [0.165, 0.145, 0.185, 0.25][i] ?? crown(s.genome, s.form))
+/** The shared shape that stands in for a kind: 0 to 3 a tree, 5 a shrub. */
+export const like = (species: number) =>
+  species < grown ? Math.min(5, species) : natives[species].tree ? (natives[species].leaf === organs.needles ? 0 : 3) : 5
+/** Kinds with a body of their own, near by and as a tree from afar. */
+export const wooded = (species: number, height: number) => (species < grown ? species < 4 && height >= 4.5 : natives[species].tree)
+/** How far off a plant is still drawn from its own shape. */
+export const seen = (species: number, height: number) =>
+  wooded(species, height) ? 47 : clamp(45 * height * Math.max(1, 2 * spread[species]), 16, 47)

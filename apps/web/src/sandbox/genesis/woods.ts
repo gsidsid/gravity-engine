@@ -11,7 +11,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { fullness, levels, most, sides, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, handover, share, tile } from './farview'
-import { natives } from './natives'
+import { natives, wooded } from './natives'
 import type { Ask } from './order.worker'
 
 // Keeps the forest around the camera in memory: a body for each of the nearest
@@ -24,7 +24,7 @@ const slots = (n: number): Slots => ({ of: new Map(), id: new Int32Array(n).fill
 /** Trees made of branches held at once, and requests under way. */
 const limbRoom = 1536,
   batch = 24
-export const forest = (species: number, height: number) => !!natives[species]?.tree && height >= 4.5
+export const forest = (species: number, height: number) => wooded(species, height)
 
 export type Woods = ReturnType<typeof woods>
 export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number) {

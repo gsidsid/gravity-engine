@@ -18,7 +18,7 @@ vec4 fate(uint a,uint b){
 void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,inout vec4 best){
   float len=1./N,lean=broad?.95:.78;
   if(a<-.3*len||a>L+len||abs(c)>1.25*len)return;
-  float per=broad?1.25*N:5.5*N,ac=abs(c);
+  float per=broad?1.25*N:8.*N,ac=abs(c);
   float blur=smoothstep(.45,1.4,foot*per);
   if(blur<1.){
     float j0=floor((a-ac/tan(lean))*per);
@@ -46,7 +46,7 @@ void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,ino
         best=vec4(.44+.24*q.y+.13*rib+.05*vein*(1.-foot*N*6.),1.,0.,1.);
         leafHue=mix(vec3(1.),vec3(1.32,1.08,.62),smoothstep(.62,1.,q.z)*.8)*(.86+.28*q.w);
         leafLean=vec3(q.y-.5,.35*(q.w-.5)+.5*sign(w)*.25,q.z-.5);
-      }else if(u>0.&&u<1.&&abs(w)<.052*(1.12-u)){
+      }else if(u>0.&&u<1.&&abs(w)<.036*(1.12-u)){
         best=vec4(.38+.34*r.w+.2*u,1.,0.,1.);
         leafLean=.7*vec3(r.y-.5,r.z-.5,r.w-.5);
       }
@@ -175,7 +175,7 @@ vec4 bristle(vec2 uv,uint key){
   float off=abs(s-i-.5-(h.y-.5)*.6)/n*3.14159*R,long_=.45+.55*h.x;
   float wide_=.022*(1.05-R/long_),seen=max(wide_,.5*foot);
   if(R>long_)return vec4(0.);
-  return vec4(.5+.2*h.z,1.,0.,clamp((seen-off)/max(1e-4,.5*foot)+.5,0.,1.)*min(1.,wide_/seen+.25));
+  return vec4(.5+.2*h.z,1.,0.,clamp((seen-off)/max(1e-4,.5*foot)+.5,0.,1.)*min(1.,wide_/seen+.06));
 }
 /** Skin of a stem that stays alive: ribs, cushions of spines, or nodes. */
 vec4 flesh(vec2 uv,vec3 n,uint key){
@@ -184,7 +184,7 @@ vec4 flesh(vec2 uv,vec3 n,uint key){
   vec3 round_=normalize(cross(abs(n.y)>.95?vec3(1.,0.,0.):vec3(0.,1.,0.),n));
   float footX=fwidth(uv.x*max(1.,ribs)),footY=fwidth(uv.y*max(1.,marks));
   if(ribs>.5){
-    float a=uv.x*ribs*6.28318,show_=1.-smoothstep(.3,.8,min(footX,1.-0.*footX));
+    float a=uv.x*ribs*6.28318,show_=1.-smoothstep(.3,.8,footX);
     organN=normalize(n-round_*sin(a)*.75*show_);
     tone*=mix(.8,.66+.42*(.5+.5*cos(a)),show_);
   }
@@ -204,32 +204,101 @@ vec4 flesh(vec2 uv,vec3 n,uint key){
   }
   return vec4(tone,1.,0.,1.);
 }
+/** A long whole leaf: hollow above, with fibres along it and a dry tip. */
+vec4 strap(vec2 uv,uint key){
+  float x=uv.x*2.-1.,fine_=1.-smoothstep(.015,.07,fwidth(uv.x));
+  vec4 r=fate(key,3u);
+  float fibre=sin(uv.x*(37.+20.*r.x)+6.*r.y)*.6+sin(uv.x*91.+9.*r.z)*.4;
+  organFlesh=organCut.w<-.5;
+  leafLean=vec3(-x*.55,0.,.25*(r.w-.5));
+  float dry=smoothstep(.93,.985,uv.y+.03*r.z*fibre);
+  leafHue=mix(vec3(.9+.2*uv.y),vec3(.75,.42,.28),dry);
+  return vec4(.44+.05*fibre*fine_+.07*smoothstep(.75,1.,abs(x))+.12*r.x*(1.-uv.y),1.,0.,1.);
+}
 vec4 organAt(vec2 uv,float species,vec3 n){
   if(organKind<.5)return twigAt(uv,species);
   uint key=uint(organ.x*65535.+.5);
   organN=n*(dot(n,organEye)<0.?-1.:1.);
   if(organKind<1.5)return frond(uv,key);
   if(organKind<2.5)return lobed(uv,key);
-  if(organKind<3.5)return vec4(.47+.1*(1.-abs(uv.x*2.-1.))+.05*sin(uv.x*41.)*(1.-smoothstep(.02,.08,fwidth(uv.x))),1.,0.,1.);
+  if(organKind<3.5)return strap(uv,key);
   if(organKind<4.5){organN=n;return flesh(uv,n,key);}
   if(organKind<5.5)return bristle(uv,key);
   if(organKind<6.5)return blossom(uv,key);
+  organFlesh=true;
   return vec4(.42+.2*fate(uint(uv.x*37.)*97u+uint(uv.y*61.),5u).x,1.,0.,1.);
+}
+`
+/** Old skin of a stem, as in `bark.ts`: plates between cracks, or pores pulled
+ * into bands. Around and along the stem in, tone and slope out. */
+/** Where the fragment shader asks for it. */
+export const skinned = `if(organ.z>0.){leafHue=rind(scale.zw,floor(organ.z*1023.98+.5),organ.w*256.,uint(organ.x*65535.+.5),vec3(curl,ridge,speck),n);variation=.76+.26*plate+.18*speck;}`
+export const rind = String.raw`
+flat varying vec4 organRind;
+float barkDepth=0.;
+/** Grain is noise in long fibres from coarse to fine, each around a half. */
+vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
+  vec2 p=vec2(uv.x*around,uv.y*rows);
+  vec2 foot=fwidth(p);
+  float fine_=1.-smoothstep(.3,.9,max(foot.x,foot.y));
+  vec3 g=grain-.5,hue=vec3(1.);
+  float tone=1.;
+  if(organRind.x>.02){
+    // Cracks wander, and rows of plates do not line up.
+    p.y+=.8*g.x+.5*fract(floor(p.x)*.618);p.x+=.55*g.x+.12*sin(p.y*2.3+organ.x*40.);
+    vec2 c=floor(p),a=vec2(9.),b=vec2(9.);
+    float near=99.,next=99.;vec4 who=vec4(.5);
+    for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+      vec2 e=c+vec2(float(i),float(j));
+      vec4 h=fate(key,uint(int(mod(e.x,around))*521+int(e.y)+1300));
+      vec2 d=e+vec2(.15+.7*h.x,.1+.8*h.y)-p;
+      float l=dot(d,d);
+      if(l<near){next=near;b=a;near=l;a=d;who=h;}else if(l<next){next=l;b=d;}
+    }
+    // Distance to the crack. Its edge is torn along the fibres.
+    float gap=.5*(next-near)/max(.05,length(b-a))+.24*g.y+.12*g.z,deep=organRind.y;
+    float plate_=smoothstep(-.03,.1+.14*deep,gap);
+    // The face of a plate is a stack of thin layers that broke off in turn.
+    float s=2.4*(grain.y*.6+grain.x*.4+.5*who.x)+1.3*min(gap,.4),layer=(floor(s)+smoothstep(.0,.22,fract(s)))*.33;
+    float fallen=smoothstep(0.,.35,organRind.z*1.4-who.z);
+    float lift=(plate_*(1.+.5*(who.w-.5))+.34*layer-.4*fallen)*organRind.x*(.004+.018*deep);
+    vec3 px=dFdx(pLocal),py=dFdy(pLocal),r1=cross(py,n),r2=cross(n,px);
+    float det=dot(px,r1);
+    vec3 slope=(det<0.?-1.:1.)*(dFdx(lift)*r1+dFdy(lift)*r2);
+    // A step narrower than a pixel must not turn the surface right over.
+    slope*=min(1.,.95*abs(det)/max(1e-9,length(slope)));
+    n=normalize(abs(det)*n-slope*fine_);
+    // Weather turns old plates grey. Where one has fallen it is still red.
+    float open_=1.-plate_;
+    hue=mix(vec3(1.),mix(mix(vec3(1.),vec3(dot(tint,vec3(.4,.4,.2)))/max(vec3(.004),tint),.6),vec3(1.14,.97,.84),fallen),deep*plate_)*(.8+.3*who.w+.2*(layer-.4))*(1.+.3*g.z);
+    tone=mix(1.-.4*organRind.x*deep,1.-open_*organRind.x*(.45+.4*deep),fine_);
+    barkDepth=open_*organRind.x*fine_;
+  }
+  if(organRind.w>.02){
+    // Pores are drawn out sideways as the stem grows round.
+    vec2 q=vec2(uv.x*around*.35,uv.y*rows*1.3),c=floor(q),e=fract(q)-.5;
+    vec4 h=fate(key,uint(int(c.x)*389+int(c.y)+7000));
+    float blur=1.-smoothstep(.2,.7,max(foot.x*.35,foot.y*1.3));
+    float slot=(1.-smoothstep(.05,.13,abs(e.y+.5*(h.x-.5))))*(1.-smoothstep(.2,.5,abs(e.x)+.3*h.y))*step(.35,h.z);
+    float scar=step(.965,h.w)*(1.-smoothstep(.2,.45,length(e*vec2(1.,.7))));
+    tone*=1.-organRind.w*mix(.08,max(.6*slot,.75*scar),blur);
+  }
+  return hue*tone;
 }
 `
 /** Colour, wind and outline of a kind, in the vertex shader. */
 const dressing = String.raw`
-flat varying vec4 organCut;flat varying vec3 organMiddle,organSpine;varying vec3 organEye;flat varying float organKind;varying float broadLeaved;
+flat varying vec4 organCut,organRind;flat varying vec3 organMiddle,organSpine;varying vec3 organEye;flat varying float organKind;varying float broadLeaved;
 float organShow(float code){return code>254.5?0.:mod(code,32.);}
 // Every plant differs a little from the mean of its kind, and some have turned.
 vec3 organTint(float code,float species,float seed){
   int k=kindAt(species);
   float show=organShow(code),age=code>254.5?0.:floor(code/32.);
-  vec3 mean=kindLeaf[k]*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));
+  vec3 mean=kindFoliage(k)*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));
   if(show>4.5&&show<5.5)return kindSpine[k];
   if(show>5.5&&show<6.5)return kindPetal[k];
   if(show>6.5)return kindSeed[k];
-  return age>2.5?vec3(.2,.13,.065):mix(mean,kindOld[k],age*.33);
+  return age>2.5?vec3(.2,.13,.065):mix(mean,kindOld[k]*.75,age*.33);
 }
 `
 export type Source = { vertexSource: string; fragmentSource: string }
@@ -237,40 +306,86 @@ export type Source = { vertexSource: string; fragmentSource: string }
 export function sprays({ vertexSource, fragmentSource }: Source): Source {
   return {
     vertexSource: splice(vertexSource, [
-      ['attribute vec4 origin,detail;', 'attribute vec4 own;uniform sampler2D roots;vec4 origin,detail,form;varying vec4 organ;'],
-      ['vec3 p=landPoint(origin.xyz);', `int slot=int(own.y*65535.+.5);
+      [
+        'attribute vec4 origin,detail;',
+        'attribute vec4 own;uniform sampler2D roots;vec4 origin,detail,form;varying vec4 organ;',
+      ],
+      [
+        'vec3 p=landPoint(origin.xyz);',
+        `int slot=int(own.y*65535.+.5);
   origin=texelFetch(roots,ivec2(slot,0),0);detail=texelFetch(roots,ivec2(slot,1),0);form=texelFetch(roots,ivec2(slot,2),0);
   organ=own;
-  vec3 p=landPoint(origin.xyz);`],
+  vec3 p=landPoint(origin.xyz);`,
+      ],
       ['void main(){', kindsGLSL + dressing + 'void main(){'],
       ['float angle=6.283185*seed;', 'float angle=0.;'],
-      ['float bend=sat(prevailing.w*.091)', 'float code=floor(trait.x*255.+.5),leafy=code>.5?1.:0.;bool genes=kindGrown(species);vec4 habit=kindForm[kindAt(species)];float bend=habit.z*sat(prevailing.w*.091)'],
+      [
+        'float bend=sat(prevailing.w*.091)',
+        'float code=floor(trait.x*255.+.5),leafy=code>.5?1.:0.;bool genes=kindGrown(species);vec4 habit=kindForm[kindAt(species)];float bend=habit.z*sat(prevailing.w*.091)',
+      ],
       ['q.y+=trait.x*.008*', 'q.y+=leafy*.008*'],
       // Small plants need not be seen as far as trees.
-      ['shown=species<3.5&&origin.w>=4.5?1.-smoothstep(38.,47.,d):grow;grow=shown>0.?species<3.5&&origin.w>=4.5?1.:grow:0.;', `bool tall=habit.w>.5&&origin.w>=4.5;float near_=clamp(70.*origin.w,14.,47.);
-  shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;`],
-      ['vec3 leaf=leafTint(species,seed)*lively(species,seed);', `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
-  organKind=organShow(code);organCut=kindCut[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
-  organSpine=organKind>3.5&&habit.z<.5?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`],
-      ['vec3 wood=barkTint(species);', 'vec3 wood=genes?kindBark[kindAt(species)]*1.25:barkTint(species);'],
+      [
+        'shown=species<3.5&&origin.w>=4.5?1.-smoothstep(38.,47.,d):grow;grow=shown>0.?species<3.5&&origin.w>=4.5?1.:grow:0.;',
+        `bool tall=kindTree(species,origin.w);float near_=kindSeen(species,origin.w);
+  shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;`,
+      ],
+      [
+        'vec3 leaf=leafTint(species,seed)*lively(species,seed);',
+        `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
+  organKind=organShow(code);organCut=kindCut[kindAt(species)];organRind=kindRind[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
+  organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`,
+      ],
+      // A small plant stands in the shade of the trees with all of its height.
+      [
+        'illumination.r*=1.-.57*groundShade;',
+        `if(genes&&!tall){illumination.r*=1.-.86*sat(canopyMask.r+.37*canopyMask.g);illumination.g*=1.-.42*canopyMask.g;groundShade=0.;}
+  illumination.r*=1.-.57*groundShade;`,
+      ],
+      [
+        'vec3 wood=barkTint(species);',
+        'vec3 wood=genes?kindBark[kindAt(species)]*1.15:barkTint(species);',
+      ],
       ['mix(wood,leaf,trait.x)', 'mix(wood,leaf,leafy)'],
       ['scale=vec4(trait.x,species,trait.zw);', 'scale=vec4(leafy,species,trait.zw);'],
       ['sun)),5.)*trait.x;', 'sun)),5.)*leafy;'],
-      ['reachOf(species)*fullness,species<2.5?1.:0.):vec2(1.);', '(genes?habit.x:reachOf(species))*fullness,genes?max(0.,habit.y):species<2.5?1.:0.):vec2(1.);if(genes&&habit.y<-.5)bough=vec2(1.,mix(1.,trait.y*1.604,.6));'],
+      [
+        'reachOf(species)*fullness,species<2.5?1.:0.):vec2(1.);',
+        '(genes?habit.x:reachOf(species))*fullness,genes?max(0.,habit.y):species<2.5?1.:0.):vec2(1.);if(genes&&habit.y<-.5)bough=vec2(1.,mix(1.,trait.y*1.604,.6));',
+      ],
       ['float fullness=.665+.691*fract(72.347*seed);', 'float fullness=form.x;'],
       ['q.xz*=mix(1.,fullness,smoothstep(.01,.069,radial));', ''],
-      ['q.xz+=h*vec2(seed-.5,fract(23.21*seed)-.5)*.092+h*h*direction*bend;', 'q.xz+=h*h*direction*bend;'],
+      [
+        'q.xz+=h*vec2(seed-.5,fract(23.21*seed)-.5)*.092+h*h*direction*bend;',
+        'q.xz+=h*h*direction*bend;',
+      ],
       ['q.y+=radial*.213*sin(14.*h+seed*6.);', ''],
       ['*trait.y*(.72+.42*h);', '*trait.y*1.604*(.72+.42*h);'],
     ]),
     fragmentSource: splice(fragmentSource, [
-      ['void main(){', organs + cuts + 'void main(){'],
-      ['vec4 twig=texture2D(shoots,vec2(scale.z,(scale.w+(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.))*.5));', 'vec4 twig=scale.x>.5?organAt(scale.zw,scale.y,n):vec4(1.);'],
-      ['if(scale.x>.5&&twig.a<.412)discard;', 'if(scale.x>.5&&twig.a<=.04+.92*grainAt(gl_FragCoord.xy+vec2(37.,17.),prevailing.z))discard;\n // These colours are not weighted by their cover, which tree.ts would take out.\n if(scale.x>.5)twig.a=1.;'],
-      ['gTone=natural(skin*mix(.9,1.22,leaf));', `if(organKind>.5)gN=organN;gN=normalize(gN+.62*leafLean*leaf);
+      [
+        'n=normalize(n+vec3(ridge-.5,speck-.5,curl-.5)*.4);',
+        `n=normalize(n+vec3(ridge-.5,speck-.5,curl-.5)*.25);
+  ${skinned}`,
+      ],
+      ['void main(){', organs + cuts + rind + 'void main(){'],
+      [
+        'vec4 twig=texture2D(shoots,vec2(scale.z,(scale.w+(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.))*.5));',
+        'vec4 twig=scale.x>.5?organAt(scale.zw,scale.y,n):vec4(1.);',
+      ],
+      [
+        'if(scale.x>.5&&twig.a<.412)discard;',
+        'if(scale.x>.5&&twig.a<=.04+.92*grainAt(gl_FragCoord.xy+vec2(37.,17.),prevailing.z))discard;\n // These colours are not weighted by their cover, which tree.ts would take out.\n if(scale.x>.5)twig.a=1.;',
+      ],
+      [
+        'gTone=natural(skin*mix(.9,1.22,leaf));',
+        `if(organKind>.5)gN=organN;gN=normalize(gN+.62*leafLean*leaf);
  // Genes give measured colours, the older kinds display colours.
- gTone=(scale.y>${grown - 0.5}?skin*mix(1.,1.2,leaf):natural(skin*mix(.9,1.22,leaf)))*mix(vec3(1.),leafHue,leaf);`],
+ gTone=(scale.y>${grown - 0.5}?skin*mix(1.,1.2,leaf):natural(skin*mix(.9,1.22,leaf)))*leafHue;`,
+      ],
       ['gKind=scale.x>.5?3.:1.;', 'gKind=scale.x>.5&&!organFlesh?3.:1.;'],
+      // Little of the sky reaches the bottom of a crack.
+      ['gAo=illumination.g*bough.y', 'gAo=(1.-.5*barkDepth)*illumination.g*bough.y'],
     ]),
   }
 }

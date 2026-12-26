@@ -4,7 +4,7 @@ import { airflowGLSL } from '../particles/airflow.ts'
 import { bent, highest, levels, loose, sides, tallest, widest } from './far.ts'
 import { kindsGLSL } from './kinds.ts'
 import { natives, organs } from './natives.ts'
-import { cuts } from './spray.ts'
+import { cuts, skinned } from './spray.ts'
 
 // How distant trees are drawn. `limbs` changes the shader of the grown near
 // trees so that it draws sprays from the table of branches: same wind, light
@@ -51,7 +51,7 @@ export function burden({ vertexSource, fragmentSource }: Source): Source {
   return {
     vertexSource: splice(vertexSource, [
       before('void main(){', pushed + 'varying vec3 ladenAt,ladenEye;\n'),
-      ['h*h*direction*bend;', 'h*h*(direction*bend+airPush((world*vec4(p,1.)).xyz,origin.w,seed));'],
+      ['h*h*direction*bend;', 'h*h*(direction*bend+habit.z*airPush((world*vec4(p,1.)).xyz,origin.w,seed));'],
       ['  pLocal=p;', '  pLocal=p;ladenAt=(world*vec4(p,1.)).xyz;ladenEye=eye;'],
     ]),
     fragmentSource: splice(fragmentSource, [
@@ -268,7 +268,9 @@ export function limbs({ vertexSource, fragmentSource }: Source): Source {
       ['organTint(code,species,seed)', 'organTint(code>7.5&&code<8.5?0.:code,species,seed)'],
       ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `turns=vec2(1.-smoothstep(${range(handover.near)},d),tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(${range(handover.far)},d));grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
     ]),
-    fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + cuts.replace('vec4 organAt(', bunch + 'vec4 organAt(').replace('if(organKind<.5)', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)') + fragmentSource.slice(to), [
+    fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + cuts.replace('vec4 organAt(', bunch + 'vec4 organAt(').replace('if(organKind<.5)', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
+      // Plates of bark are smaller than a pixel here: their mean, as in `rind`.
+      [skinned, 'variation*=1.-.4*organRind.x*organRind.y;'],
       // Bunches stand for the leaves of spray.ts that are too small and many.
       // The other side of the same grain as in the grown tree and in the body,
       // so that each pixel shows exactly one of them.
@@ -449,16 +451,21 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
   int pick_=int(pick+.5);ivec2 at_=ivec2(pick_%${across},pick_/${across});
   origin=texelFetch(records,ivec2(at_.x*2,at_.y),0);detail=texelFetch(records,ivec2(at_.x*2+1,at_.y),0);plot=vec2(texelFetch(plots,at_,0).rg);
   crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;ladenAt=vec3(0.);`],
-      ['bool bankGrass=kind>7.5;', `vec4 habit=kindForm[kindAt(kind)];bool genes=kindGrown(kind),tree_=habit.w>.5&&origin.w>=4.5,bankGrass=kind>7.5&&!tree_;`],
+      ['bool bankGrass=kind>7.5;', `vec4 habit=kindForm[kindAt(kind)];bool genes=kindGrown(kind),tree_=kindTree(kind,origin.w),bankGrass=false;`],
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
       ['if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){', `if(layer>-.5&&layer<1.5&&tree_){
     float full_=.665+.691*fract(72.347*seed),reach_=genes?habit.x:reachOf(kind);
-    crownKind=vec4(kindBroad(kind)?0.:1.,genes?habit.y:kind<2.5?1.:0.,reach_,genes?habit.z<.5?2.:1.:0.);
+    crownKind=vec4(kindBroad(kind)?0.:1.,genes?habit.y:kind<2.5?1.:0.,reach_,genes?habit.z<.05?2.:1.:0.);
     if(genes){
       // As in organTint, for leaves of middle age.
-      hue=kindLeaf[kindAt(kind)]*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));
+      hue=kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));
       wood=kindBark[kindAt(kind)]*.78;
     }`],
+      // Shrubs get a card, and smaller plants are not seen from this far.
+      ['float breadth=kind<2.5?.647:kind<3.5?.784:1.63;', 'if(genes&&!tree_){float to=kindSeen(kind,origin.w);height*=origin.w<.6?0.:smoothstep(.75*to,to,range);}float breadth=genes?2.*habit.x:kind<2.5?.647:kind<3.5?.784:1.63;'],
+      ['hue=leafTint(kind,seed);', 'hue=genes?kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7)):leafTint(kind,seed);'],
+      ['wood=barkTint(kind);', 'wood=genes?kindBark[kindAt(kind)]:barkTint(kind);'],
+      ['vec2(kind,floor(4.*variety))', 'vec2(genes?4.:kind,floor(4.*variety))'],
       ['float H=layer<.5&&range>32.?origin.w:0.;', `float H=layer<.5&&range>(plot.y>.5?(crownKind.y<-.5?${handover.open[0].toFixed(1)}:${handover.far[0].toFixed(1)}):32.)?origin.w:0.;`],
       [
         'p=middle+H*(right*position.x*0.60*full+up*(position.y-.5)*1.20);',
@@ -468,7 +475,7 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
     // The same bend as the near trees have at this moment.
     float rhythm=gustPhase(p.xz,prevailing.xy)-.32,h_=.6;
     float wind_=sin(rhythm)+.31*sin(1.26*prevailing.z+h_*9.+seed*13.);
-    vec2 bend_=direction*sat(prevailing.w*.091)*(.01+.012*wind_)+airPush((world*vec4(landPoint(origin.xyz),1.)).xyz,origin.w,seed);
+    vec2 bend_=(genes?habit.z:1.)*(direction*sat(prevailing.w*.091)*(.01+.012*wind_)+airPush((world*vec4(landPoint(origin.xyz),1.)).xyz,origin.w,seed));
     float top_=texelFetch(habits,ivec2(kindAt(kind),0),0).a;
     if(plot.x>.5){int slot_=int(plot.x)-1;top_=texelFetch(bodies,ivec2((slot_%${tile.across})*${tile.wide}+2,(slot_/${tile.across})*${tile.high}+${levels}),0).g;}
     crownSpan=genes?vec3(${tallest}+${(highest - tallest).toFixed(3)}*top_,0.,${natives.map((k, i) => (k.form === 'fronds' ? `kindAt(kind)==${i}` : '')).filter(Boolean).join('||')}?6.+floor(4.*seed):0.):vec3(${tallest},.5,0.);
