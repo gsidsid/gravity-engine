@@ -1,16 +1,17 @@
+import { serviceLanes } from '../berths/connections.ts'
 import { occupied, courtyard, receiving, standApproach } from './courtyard.ts'
 import { entrances, type Entrance } from './entrances.ts'
 import type { District } from '../simulation/sites'
 import type { LandData } from '../land/field.ts'
 import { settlementAtlas } from '../settlementLight/atlas.ts'
-import { elevation } from '../simulation/relief.ts'
+import { elevation, smooth } from '../land/field.ts'
 import { aprons, reserve } from '../berths/reserve.ts'
 
 // A single field feeds the clearance query and both resolutions of the
 // ground shader. No separate floating road meshes, artificial heights or
 // crossings through a reserved runway.
 type Point = [number, number]
-type Segment = { a: Point; b: Point; half: number; endHalf: number; offset: number }
+type Segment = { a: Point; b: Point; half: number; endHalf: number; offset: number; deck?:[number,number]; service?: number }
 type Terminal = { apron: readonly [number, number, number, number] }
 export const bins = 256
 const metres = 80
@@ -25,7 +26,6 @@ export function chartedPad(d: District) {
 function connections(data: LandData, terminal: Terminal) {
   const apron = reserve(data.theme, data.districts, true)
   const obstruction = occupied(data.districts)
-  const survey = { east: data.axis, south: data.axis, vertices: data.vertices }
   const [cx, cz, hx, hz] = terminal.apron
   const n = 289,
     spacing = 68
@@ -57,7 +57,7 @@ function connections(data: LandData, terminal: Terminal) {
   // vehicle drivability are outside this surface treatment.
   for (let k = 0; k < n * n; k++) {
     const p = point(k)
-    heights[k] = elevation(survey, ...p)
+    heights[k] = elevation(data, ...p)
   }
   // Check short chords along each candidate. A small net height change
   // cannot justify passing through a cliff between sample points.
@@ -75,16 +75,16 @@ function connections(data: LandData, terminal: Terminal) {
     // a crossfall greater than one metre from the centre to either side.
     const du = (-dz / length) * 8,
       dv = (dx / length) * 8
-    let prev = elevation(survey, ...a)
+    let prev = elevation(data, ...a)
     for (let i = 1; i <= n; i++) {
       const u = a[0] + (dx * i) / n,
         v = a[1] + (dz * i) / n
       if (apron(u, v) < 0 || obstruction(u, v)) return false
-      const h = elevation(survey, u, v)
+      const h = elevation(data, u, v)
       if (!Number.isFinite(h) || Math.abs(h - prev) * n > 0.14 * length) return false
       if (i % 3 === 1 || i === n) {
-        const left = elevation(survey, u - du, v - dv),
-          right = elevation(survey, u + du, v + dv)
+        const left = elevation(data, u - du, v - dv),
+          right = elevation(data, u + du, v + dv)
         if (!Number.isFinite(left + right) || Math.max(Math.abs(left - h), Math.abs(right - h)) > 1)
           return false
       }
@@ -341,7 +341,9 @@ function bin(v: number) {
 }
 function build(data: LandData, terminal: Terminal) {
   const apron = reserve(data.theme, data.districts)
-  const sections = connections(data, terminal)
+  // Version two surveys carry the exact roadbed used by terrain and wheel contact.
+  // Keep the local planner for hand-authored parcels and pre-road recordings.
+  const sections:readonly Segment[] = data.roads ?? connections(data, terminal)
   const cells = new Map<number, Segment[]>()
   let entries = 0
   const courts = data.districts?.flatMap((d) => courtyard(d).paths) ?? []
@@ -351,7 +353,7 @@ function build(data: LandData, terminal: Terminal) {
   for (const d of data.districts ?? [])
     if (chartedPad(d) && d.pad && d.hub)
       pads.push({ a: d.hub, b: standApproach(d) ?? d.hub, half: d.pad, endHalf: -d.pad, offset: 0 })
-  for (const line of [...sections, ...courts, ...pads]) {
+  for (const line of [...sections, ...courts, ...pads, ...serviceLanes(data)]) {
     const { a, b } = line
     const margin = line.endHalf < 0 ? line.half + 12 : 46
     const left = Math.max(0, bin(Math.min(a[0], b[0]) - margin)),
@@ -389,6 +391,32 @@ function build(data: LandData, terminal: Terminal) {
     return near
   }
   const clearance = (x: number, z: number) => Math.min(apron(x, z), roadClearance(x, z))
+  /** Height of the road at a place on it. Where roads meet, the closest one
+   * decides, as it does in the contact ground. */
+  function deck(x: number, z: number) {
+    const lines = cells.get(bin(x) + bin(z) * bins)
+    if (!lines) return
+    let close = Infinity,
+      sum = 0,
+      total = 0
+    const near: [away: number, deck: number][] = []
+    for (const { a, b, half, endHalf, deck } of lines) {
+      if(!deck || endHalf < 0) continue
+      const dx = b[0] - a[0],
+        dz = b[1] - a[1]
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz)))
+      const away = Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz)
+      if (away > half + t * (endHalf - half)) continue
+      near.push([away, deck[0] + t * (deck[1] - deck[0])])
+      close = Math.min(close, away)
+    }
+    for (const [away, height] of near) {
+      const weight = 1 - smooth((away - close) / (2 + Math.max(0, close - 6)))
+      sum += weight * height
+      total += weight
+    }
+    return total ? sum / total : undefined
+  }
   function packing() {
     // Sparse variable length lookup per 80 m cell. Endpoint data stays in
     // metres so new contact patches can resolve sub-pixel lane paint.
@@ -399,15 +427,15 @@ function build(data: LandData, terminal: Terminal) {
     for (const [key, lines] of cells) {
       pixels[key * 4] = at
       pixels[key * 4 + 1] = lines.length
-      for (const { a, b, half, offset, endHalf } of lines) {
-        pixels.set([a[0], a[1], b[0], b[1], half, offset, endHalf, 0], at * 4)
+      for (const { a, b, half, offset, endHalf, service = 0 } of lines) {
+        pixels.set([a[0], a[1], b[0], b[1], half, offset, endHalf, service], at * 4)
         at += 2
       }
     }
     light.write(pixels, at)
     return { pixels, rows }
   }
-  return { clearance, roadClearance, packing, sections, courts }
+  return { clearance, roadClearance, packing, sections, courts, deck }
 }
 
 export function routes(data: LandData, terminal: Terminal) {

@@ -3,11 +3,16 @@ import { directionalLight } from './optics'
 import type { Lamp } from './fabrication'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Constants } from '@babylonjs/core/Engines/constants'
+import { RawCubeTexture } from '@babylonjs/core/Materials/Textures/rawCubeTexture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { Vector3, Quaternion } from '@babylonjs/core/Maths/math.vector'
+import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Coating } from '../vessel/geometry'
+import { pipelineOf } from '../light/pipeline'
+import type { Tick } from '../simulation/schema'
+import { pressureGlass } from './pressure'
+import { cabinFunctions, cabinLamp, cabinOutputs, cabinSurface, canopyInputs, canopySurface } from './lumen'
 
 // RGB, perceptual roughness, metal fraction. Larger third values select
 // emitters, optical glass, the upholstery and instrument faces.
@@ -96,8 +101,8 @@ float lamp(float kind){
 }
 `
 
-const solidFragment =
-  shared +
+const solidFragment = (modern: boolean) =>
+  shared + (modern ? cabinOutputs : '') +
   `
 varying vec3 p,n,stock,openSky,scatter;
 varying vec4 coat;
@@ -122,6 +127,7 @@ vec3 direct(vec3 l,vec3 v,vec3 diffuse,vec3 f0,vec2 alpha){
 }
 
 ${directionalLight}
+${modern ? cabinFunctions : ''}
 ${reflectedInstruments}
 
 // Solar shadow of a round-ended rail or housing. Analytical intersections
@@ -229,6 +235,7 @@ void main(){
   albedo+=touch*vec3(.024,.020,.014)*grainCut*satin;
   if(masked())discard;
   if(kind>=1.99&&kind<5.1){
+    ${modern ? cabinLamp : ''}
     float level=lamp(kind);
     float fresnelEdge=1.-sq(nv);
     float diffusion=.87+.1*line+.06*pigment;
@@ -239,6 +246,7 @@ void main(){
     float nap=.5*(sin(2618.*q.y+8.*wear)+sin(2128.*(q.x+.3*q.y)));
     albedo*=1.+.18*polish+.21*grit+.06*nap;
   }
+  ${modern ? cabinSurface : ''}
   float ao=.088+.912*pow(coat.a,1.18);
   vec3 f0=mix(vec3(.036),albedo,metallic);
   vec3 diffuse=albedo*(1.-.86*metallic);
@@ -305,8 +313,8 @@ void main(){
   coords=uv;
 }`
 
-const paneFragment =
-  shared +
+const paneFragment = (modern: boolean) =>
+  shared + (modern ? canopyInputs : '') +
   `
 varying vec3 p,n;
 varying vec2 coords;
@@ -347,6 +355,7 @@ vec3 reflectedDeck(vec3 origin,vec3 direction){
   }
   return colour;
 }
+` + (modern ? canopySurface : `
 void main(){
   vec3 ray=normalize(p-eye),N=normalize(n);
   if(dot(N,ray)>0.)N=-N;
@@ -381,9 +390,10 @@ void main(){
   sheen+=vec3(.022,.054,.058)*seal*(.58+.42*dust);
 
   gl_FragColor=vec4(sheen*reveal,1.);
-}`
+}`)
 
 export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
+  const pipeline = pipelineOf(scene)
   function make(
     name: string,
     vertexSource: string,
@@ -397,7 +407,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
       { vertexSource, fragmentSource },
       {
         attributes,
-        samplers: ['instrumentsLight', 'maneuverLight', 'outside'],
+        samplers: ['instrumentsLight', 'maneuverLight', 'outside', ...(pipeline && additive ? ['surfaceGuide', 'canopyFilm', 'thickness'] : [])],
         uniforms: [
           'worldViewProjection',
           'stretch',
@@ -410,6 +420,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
           'reveal',
           'lights',
           'tones',
+          ...(pipeline ? ['sunLight', 'drops', 'surfaceState'] : []),
         ],
         needAlphaBlending: additive,
       },
@@ -417,11 +428,11 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
     if (additive) {
       material.backFaceCulling = false
       material.disableDepthWrite = true
-      material.alphaMode = Constants.ALPHA_ADD
+      material.alphaMode = pipeline ? Constants.ALPHA_PREMULTIPLIED : Constants.ALPHA_ADD
     }
     return material
   }
-  const shell = make('anodized alloys', solidVertex, solidFragment, [
+  const shell = make('anodized alloys', solidVertex, solidFragment(!!pipeline), [
     'position',
     'normal',
     'color',
@@ -430,14 +441,39 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
     'bent',
     'transfer',
   ])
-  const pane = make('laminated glass', paneVertex, paneFragment, ['position', 'normal', 'uv'], true)
+  const pane = make('laminated glass', paneVertex, paneFragment(!!pipeline), ['position', 'normal', 'uv'], true)
   const surfaces = [shell, pane]
+  const harden = pipeline?.soften(pane)
   const disconnect = connectDeck(root, scene, surfaces)
   const up = Vector3.Up(),
     sky = new Vector3(),
     key = new Vector3(),
     eye = new Vector3()
   const inverse = new Quaternion()
+  const beam = new Vector3()
+  const film = pipeline && pressureGlass(scene, pane, pipeline)
+  // Stands in until the view outside has been captured.
+  const overcast = pipeline
+    ? new RawCubeTexture(
+        scene,
+        Array.from({ length: 6 }, () => new Uint8Array([112, 128, 142, 255])),
+        1,
+        Constants.TEXTUREFORMAT_RGBA,
+        Constants.TEXTURETYPE_UNSIGNED_BYTE,
+        false,
+      )
+    : undefined
+  // The sun, the sky and the rain of the light stage.
+  function outside(solar: Vector3, sample?: Tick, shelter = 0, panel = 0) {
+    if (!pipeline) return
+    const { sky: cube } = pipeline.frame
+    // Use the same cloud extinction, horizon and bay shutter as the hull.
+    beam.copyFrom(solar).scaleInPlace(5.6 / 2.65)
+    shell.setVector3('sunLight', beam)
+    pane.setVector3('sunLight', beam)
+    film?.update(sample, shelter, panel)
+    pane.setTexture('outside', cube?.isReady() ? cube : overcast!)
+  }
   function illuminate(lamps: Lamp[]) {
     const xyz = new Array<number>(8).fill(0),
       tones = new Array<number>(8).fill(0)
@@ -448,7 +484,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
     shell.setArray4('lights', xyz).setArray4('tones', tones)
   }
   let captured = false
-  function update(throttle: number, sun: Vector3, stretch: Vector3, reveal: number, entry: number, daylight: number, solar: Vector3) {
+  function update(throttle: number, sun: Vector3, stretch: Vector3, reveal: number, entry: number, daylight: number, solar: Vector3, sample?: Tick, shelter = 0, panel = 0) {
     const field = scene.metadata?.gravityRadiance
     if(field?.isCube && field.isReady() && scene.metadata?.gravityRadianceTarget==='vessel'){
       if(!captured) shell.setDefine('CABIN_CAPTURE', true)
@@ -472,6 +508,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
     eye.rotateByQuaternionToRef(inverse, eye)
     sky.rotateByQuaternionToRef(inverse, sky).normalize()
     key.rotateByQuaternionToRef(inverse, key).normalize()
+    outside(solar, sample, shelter, panel)
     for (const m of surfaces) {
       m.setVector3('sky', sky)
         .setVector3('sun', key)
@@ -481,7 +518,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
         .setFloat('entry', entry)
         .setFloat('power', throttle)
         .setFloat('beam', 0.526 * stretch.x)
-        .setFloat('reveal', reveal)
+        .setFloat('reveal', m === pane ? reveal * (1 - panel) : reveal)
     }
   }
   return {
@@ -491,6 +528,9 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
     illuminate,
     dispose() {
       disconnect()
+      harden?.()
+      film?.dispose()
+      overcast?.dispose()
       for (const m of surfaces) m.dispose()
     },
   }

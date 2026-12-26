@@ -1,8 +1,11 @@
 //! An authored apron surrounded by seeded industries. Parcel boundaries
 //! follow actual mesh edges. The survey, renderer and collision solver share
 //! the resulting building prisms. All coordinates are in local metres.
-use super::{Theme, WorldKey, APRON_M};
-use gravity_environment::planet::{Definition, Grade, Planet};
+use super::{
+    APRON_M, CELL_M, Theme, WorldKey,
+    roads::{self, Parcel, Section},
+};
+use gravity_environment::planet::{Definition, Grade, Memo, Network, Planet};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -46,7 +49,11 @@ pub(super) struct Site {
     #[serde(skip)]
     extent: [f64; 2],
     districts: Vec<District>,
+    roads: Vec<Section>,
 }
+
+/// What contact reports on a road. Parcels count up from 2.
+const ROADS: u32 = 1000;
 
 struct Stream(u32);
 impl Stream {
@@ -423,6 +430,7 @@ struct GravingDock {
 
 #[derive(Deserialize)]
 struct Airfield {
+    carrier: Option<[f64; 4]>,
     capital: Option<GravingDock>,
     bays: Vec<[f64; 2]>,
     terraces: Vec<[f64; 7]>,
@@ -453,7 +461,17 @@ fn airfield(theme: Theme) -> Result<Airfield, String> {
 // when this simulation is already at rest. The traffic chart and flight
 // collision both see the equipment at the receiving stop.
 fn service_kit(theme: Theme) -> Result<Vec<[f64; 8]>, String> {
-    type Row = (f64, f64, f64, f64, f64, f64, serde::de::IgnoredAny, serde::de::IgnoredAny, f64);
+    type Row = (
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        serde::de::IgnoredAny,
+        serde::de::IgnoredAny,
+        f64,
+    );
     #[derive(Deserialize)]
     struct Survey {
         ice: Vec<Row>,
@@ -462,16 +480,20 @@ fn service_kit(theme: Theme) -> Result<Vec<[f64; 8]>, String> {
     }
     let chart: Survey = serde_json::from_str(include_str!(
         "../../../web/src/sandbox/servicing/footprints.json"
-    )).map_err(|e| e.to_string())?;
+    ))
+    .map_err(|e| e.to_string())?;
     let entries = match theme {
         Theme::Ice => chart.ice,
         Theme::Badlands => chart.badlands,
         _ => chart.alpine,
     };
-    Ok(entries.into_iter().map(|(x,z,u,v,y,h,_,_,turn)| {
-        let (s,c) = (turn * std::f64::consts::FRAC_PI_2).sin_cos();
-        [x,z,u,v,y,h,c,s]
-    }).collect())
+    Ok(entries
+        .into_iter()
+        .map(|(x, z, u, v, y, h, _, _, turn)| {
+            let (s, c) = (turn * std::f64::consts::FRAC_PI_2).sin_cos();
+            [x, z, u, v, y, h, c, s]
+        })
+        .collect())
 }
 
 impl Airfield {
@@ -582,21 +604,6 @@ fn apron(theme: Theme) -> (f64, f64, f64, f64, &'static str) {
         ),
     }
 }
-/// Pin the last interior row on each apron. Prevent the exterior slope
-/// and its sub-metre detail from leaking through the pavement at coarse LOD.
-pub(super) fn pin_edges(theme: Theme, axis: &mut [f64]) {
-    let (x, z, w, d, _) = apron(theme);
-    for edge in [x - w + 2., x + w - 2., z - d + 2., z + d - 2.] {
-        let i = axis.partition_point(|&p| p < edge);
-        let nearest = if edge - axis[i - 1] < axis[i] - edge {
-            i - 1
-        } else {
-            i
-        };
-        axis[nearest] = edge;
-    }
-}
-
 pub(super) fn hub(theme: Theme) -> Grade {
     let (x, z, w, d, _) = apron(theme);
     Grade {
@@ -613,7 +620,7 @@ pub(super) fn hub(theme: Theme) -> Grade {
 impl Site {
     pub fn design(key: WorldKey, recipe: &mut Definition, axis: &[f64]) -> Result<Self, String> {
         let mut site = Self {
-            version: 1,
+            version: 2,
             base: APRON_M,
             central: vec![],
             services: vec![],
@@ -621,6 +628,7 @@ impl Site {
             terraces: vec![],
             extent: [0.; 2],
             districts: vec![],
+            roads: vec![],
         };
         if !key.port {
             return Ok(site);
@@ -667,6 +675,9 @@ impl Site {
             [u.max(b[0].abs() + b[2]), v.max(b[1].abs() + b[3])]
         });
         let source = recipe.clone().build()?;
+        // Lots lie close together. What one probe works out saves time for the
+        // next and never changes a height.
+        let mut memo = Memo::default();
         let (salt, count, sky, kinds) = match key.theme {
             Theme::Ice => (
                 0xdb1e_09e3,
@@ -725,9 +736,14 @@ impl Site {
             {
                 continue;
             }
-            let Some(base) = datum(&source, x, z, half_x, half_z)? else {
+            let Some(mut base) = datum(&source, &mut memo, x, z, half_x, half_z)? else {
                 continue;
             };
+            // The level ground lies 3 m below the slab. Keep it out of the
+            // water, and dry when waves run up the bank.
+            if let Some(sea) = key.sea_level_m() {
+                base = base.max(sea + 8.);
+            }
             let d = District {
                 x,
                 z,
@@ -826,7 +842,7 @@ impl Site {
             {
                 continue;
             }
-            let Some(base) = datum(&source, x, z, u, v)? else {
+            let Some(base) = datum(&source, &mut memo, x, z, u, v)? else {
                 continue;
             };
             let half_x = u.min(outer.range(73., 186. - 37. * remote as f64));
@@ -871,6 +887,71 @@ impl Site {
             });
             site.districts.push(d);
         }
+        // The public door and loading court replace the parcel centre.
+        // Outposts beyond the trunk survey are supplied by air.
+        let settled = site.districts.iter().filter(|d| !d.outpost);
+        let mut barriers = vec![];
+        let mut block = |x, z, u, v| barriers.push(Parcel { x, z, half: [u, v] });
+        for d in settled.clone() {
+            for &[x, z, u, v, _] in &d.blocks {
+                block(x, z, u, v);
+            }
+            if let Some(r) = d.pad {
+                block(d.hub[0], d.hub[1], r, r);
+            }
+        }
+        for &[x, z, u, v, ..] in &field.piers {
+            block(x, z, u, v);
+        }
+        for &[x, z, u, v, ..] in &field.terraces {
+            block(x, z, u, v);
+        }
+        for &[x, z] in &field.pads {
+            block(x, z, 80., 80.);
+        }
+        for &[x, z] in &field.bays {
+            block(x, z, 108., 103.);
+        }
+        if let Some(ref dock) = field.capital {
+            block(dock.x, dock.z, dock.wing, dock.end);
+        }
+        if let Some([x, z, r, s]) = field.carrier {
+            block(x, z, r, s);
+        }
+        let graded = recipe.clone().build()?;
+        let mut memo = Memo::default();
+        let parcels: Vec<_> = settled
+            .clone()
+            .map(|d| Parcel {
+                x: d.x,
+                z: d.z,
+                half: [d.half_x + 10., d.half_z + 10.],
+            })
+            .collect();
+        let hub = Some(Parcel {
+            x: cx,
+            z: cz,
+            half: [cw, cd],
+        });
+        let stops: Vec<_> = settled.map(|d| d.stop.unwrap_or(d.hub)).collect();
+        site.roads = roads::plan(
+            key.theme,
+            &parcels,
+            hub,
+            key.sea_level_m(),
+            Some((&stops, &barriers)),
+            |x, z, detail_m| {
+                let n = Vec3::new(recipe.radius_m, x, -z).normalize();
+                graded
+                    .view(n, detail_m.max(super::CELL_M), &mut memo)
+                    .map_or(f64::NAN, |s| s.height_m)
+            },
+        );
+        recipe.roads = Some(Network {
+            id: ROADS,
+            direction: [1., 0., 0.],
+            roads: site.roads.iter().map(Section::built).collect(),
+        });
         Ok(site)
     }
 
@@ -913,15 +994,17 @@ impl Site {
         // Test the two axes of the swept chart box followed by the
         // two axes of the part. An axis-aligned approximation alone
         // would make invisible corners on the diagonal service roads.
-        for &[a,b,w,d,y,h,c,s] in &self.services {
-            if self.base + y + h <= top || (a-x).abs() > w+d+dx || (b-z).abs() > w+d+dz {
+        for &[a, b, w, d, y, h, c, s] in &self.services {
+            if self.base + y + h <= top || (a - x).abs() > w + d + dx || (b - z).abs() > w + d + dz
+            {
                 continue;
             }
-            let (m,n) = (c.abs(), s.abs());
-            let (p,q) = (x-a, z-b);
-            if overlaps(a,b,m*w+n*d,n*w+m*d)
-                && (c*p-s*q).abs() <= w+m*dx+n*dz
-                && (s*p+c*q).abs() <= d+n*dx+m*dz {
+            let (m, n) = (c.abs(), s.abs());
+            let (p, q) = (x - a, z - b);
+            if overlaps(a, b, m * w + n * d, n * w + m * d)
+                && (c * p - s * q).abs() <= w + m * dx + n * dz
+                && (s * p + c * q).abs() <= d + n * dx + m * dz
+            {
                 top = self.base + y + h;
             }
         }
@@ -945,9 +1028,17 @@ impl Site {
                 if let (true, Some(r), Some([tx, tz])) = (d.open_ground, d.pad, d.stop) {
                     let [a, b] = d.hub;
                     let (s, c) = ((tx - a) / (r + 20.), (tz - b) / (r + 20.));
-                    let (u, v) = if s.abs() > 0.5 { (0.98, 1.98) } else { (1.98, 0.98) };
-                    if overlaps(a + c * 5.71 + s * (r + 1.648),
-                                b - s * 5.71 + c * (r + 1.648), u, v) {
+                    let (u, v) = if s.abs() > 0.5 {
+                        (0.98, 1.98)
+                    } else {
+                        (1.98, 0.98)
+                    };
+                    if overlaps(
+                        a + c * 5.71 + s * (r + 1.648),
+                        b - s * 5.71 + c * (r + 1.648),
+                        u,
+                        v,
+                    ) {
                         top = top.max(d.base - 3. + 1.772);
                     }
                 }
@@ -971,7 +1062,14 @@ fn parcel(axis: &[f64], center: f64, half: f64) -> (f64, f64) {
     let (a, b) = (axis[i], axis[j]);
     ((a + b) / 2., (b - a) / 2. - 6.)
 }
-fn datum(planet: &Planet, x: f64, z: f64, w: f64, d: f64) -> Result<Option<f64>, String> {
+fn datum(
+    planet: &Planet,
+    memo: &mut Memo,
+    x: f64,
+    z: f64,
+    w: f64,
+    d: f64,
+) -> Result<Option<f64>, String> {
     let r = planet.definition().radius_m;
     let mut lo = f64::INFINITY;
     let mut hi = 0_f64;
@@ -983,7 +1081,9 @@ fn datum(planet: &Planet, x: f64, z: f64, w: f64, d: f64) -> Result<Option<f64>,
         (x + w, z + d),
         (x - w, z + d),
     ] {
-        let h = planet.surface(Vec3::new(r, u, -v).normalize())?.height_m;
+        let h = planet
+            .view(Vec3::new(r, u, -v).normalize(), CELL_M, memo)?
+            .height_m;
         lo = lo.min(h);
         hi = hi.max(h);
         mean += h * 0.2;

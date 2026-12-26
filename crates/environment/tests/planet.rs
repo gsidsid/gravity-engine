@@ -2,11 +2,14 @@ use gravity_environment::{
     Atmosphere,
     column::{Column, Layer},
     planet::{
-        Climate, Definition, Face, Grade, TileKey, VERSION,
+        Biome, Climate, Definition, Face, Grade, Impacts, Memo, Nature, Network, Patch, Planet,
+        Road, Scarps, Shape, TileKey, VERSION,
         water::{Sea, Wave},
     },
 };
 use gravity_spatial::Vec3;
+
+const RECORDED: u64 = 13_542_526_620_704_884_957;
 
 fn recipe() -> Definition {
     let knot = |height_m, density_kg_m3| Layer {
@@ -40,6 +43,8 @@ fn recipe() -> Definition {
             layers: vec![knot(0., 1.2), knot(60_000., 0.001), knot(100_000., 0.)],
         },
         grades: vec![],
+        landform: None,
+        roads: None,
         weather: None,
     }
 }
@@ -301,4 +306,429 @@ fn bad_definitions_and_unbounded_queries_fail_closed() {
     assert!(patch.ceiling([-10., 0.], [30., 0.]).is_err());
     assert!(patch.relief(0., 0.).is_err());
     assert!(patch.relief(1., f64::INFINITY).is_err());
+}
+
+fn worn(seed: u32, shape: Shape) -> Planet {
+    Definition {
+        seed,
+        relief_m: 3100.,
+        range_m: 7100.,
+        landform: Some(shape),
+        ..recipe()
+    }
+    .build()
+    .unwrap()
+}
+const ALPINE: Shape = Shape {
+    wear: 0.15,
+    erosion: 0.85,
+    gully_m: 2400.,
+    strata_m: 0.,
+    impacts: None,
+    scarps: None,
+    glaciers: None,
+    volcanoes: None,
+    dunes: None,
+};
+
+#[test]
+fn a_definition_without_a_landform_keeps_its_heights() {
+    // Bits recorded with the generator of version 0.1.0.
+    let p = recipe().build().unwrap();
+    let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+    for i in 0..4000 {
+        let t = f64::from(i);
+        let n = Vec3::new(
+            4. - 0.0011 * t,
+            (t * 0.37) % 5. - 2.5,
+            (t * 0.73) % 3. - 1.5,
+        );
+        let s = p.surface(n.normalize()).unwrap();
+        for v in [s.height_m, s.temperature_k, s.moisture, s.rock] {
+            digest = (digest ^ v.to_bits()).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    assert_eq!(digest, RECORDED);
+}
+
+#[test]
+fn a_lattice_answers_alike_in_any_order_and_bounds_its_facets() {
+    let p = worn(7, ALPINE);
+    let a = p.lattice(Vec3::x(), 8., 2000).unwrap();
+    let b = p.lattice(Vec3::x(), 8., 2000).unwrap();
+    let spot = |i: i32| {
+        let t = f64::from(i);
+        [
+            (t * 611.3) % 15_000. - 7500.,
+            (t * 1283.9) % 15_000. - 7500.,
+        ]
+    };
+    // More places than the cache holds, forwards and backwards.
+    let read = |m: &Patch, i: i32| {
+        let [x, z] = spot(i);
+        let at = m.direction(x, z).unwrap();
+        m.relief(0.25, 0.94).unwrap().contact(at).unwrap().height_m
+    };
+    let there: Vec<_> = (0..300).map(|i| read(&a, i)).collect();
+    let mut back: Vec<_> = (0..300).rev().map(|i| read(&b, i)).collect();
+    back.reverse();
+    assert_eq!(there, back);
+    for i in 0..300 {
+        let [x, z] = spot(i);
+        let (low, high) = ([x - 12., z - 12.], [x + 12., z + 12.]);
+        let steep = a.slope_near(low, high).unwrap();
+        let top = a.ceiling(low, high).unwrap();
+        let here = a.contact(a.direction(x, z).unwrap()).unwrap().height_m;
+        let there = a
+            .contact(a.direction(x + 9., z - 7.).unwrap())
+            .unwrap()
+            .height_m;
+        assert!((here - there).abs() <= steep * 9_f64.hypot(7.) + 1e-9);
+        assert!(here <= top);
+        // The drawn vertices are the vertices of contact.
+        let (i, j) = ((x / 8.).floor() as i32, (z / 8.).floor() as i32);
+        let s = a.vertex(&mut Memo::default(), i, j, 1).unwrap().height_m;
+        let at = a.direction(f64::from(i) * 8., f64::from(j) * 8.).unwrap();
+        assert!((a.contact(at).unwrap().height_m - s).abs() < 1e-6);
+    }
+    assert_eq!(a.slope_near([-900., 0.], [900., 5.]), None);
+    assert!(
+        a.contact(a.direction(0., 0.).unwrap() - Vec3::x() * 2.)
+            .is_err()
+    );
+    assert!(a.direction(16_001., 0.).is_err());
+    assert!(p.lattice(Vec3::x(), 8., 0).is_err());
+    assert!(p.lattice(Vec3::x(), f64::NAN, 9).is_err());
+}
+
+#[test]
+fn worn_land_has_wide_valleys_and_no_needles_for_any_seed() {
+    for seed in [1, 7, 39, 1234, 77_777, 4_000_000_000] {
+        let m = worn(seed, ALPINE).lattice(Vec3::x(), 8., 2000).unwrap();
+        let (mut top, mut worst, mut flat, mut count) = (0.0_f64, 0.0_f64, 0, 0);
+        let mut memo = Memo::default();
+        // Whole windows, because a spike is one vertex wide.
+        const ROW: usize = 160;
+        for corner in [[-1900, -1300], [-700, 900], [300, -400], [1400, 1200]] {
+            let mut h = Vec::with_capacity(ROW * ROW);
+            for j in 0..ROW as i32 {
+                for i in 0..ROW as i32 {
+                    let s = m.vertex(&mut memo, corner[0] + i, corner[1] + j, 1);
+                    h.push(s.unwrap().height_m);
+                }
+            }
+            for k in (1..ROW - 1).flat_map(|j| (1..ROW - 1).map(move |i| j * ROW + i)) {
+                let (e, w, s, n) = (h[k + 1], h[k - 1], h[k + ROW], h[k - ROW]);
+                worst = worst.max(h[k] - e.max(w).max(s).max(n));
+                flat += i32::from((e - w).hypot(s - n) / 16. < 0.36);
+                count += 1;
+            }
+        }
+        // The highest ground of the whole patch, from a coarse grid.
+        for j in (-1900..1900).step_by(50) {
+            for i in (-1900..1900).step_by(50) {
+                top = top.max(m.vertex(&mut memo, i, j, 50).unwrap().height_m);
+            }
+        }
+        assert!((1100. ..=3100.).contains(&top), "{seed} {top}");
+        assert!(worst < 8., "seed {seed} has a spike of {worst} m");
+        assert!(flat * 10 > count, "{seed} {flat} of {count}");
+    }
+    for bad in [
+        Shape {
+            wear: 1.1,
+            ..ALPINE
+        },
+        Shape {
+            erosion: f64::NAN,
+            ..ALPINE
+        },
+        Shape {
+            gully_m: 0.,
+            ..ALPINE
+        },
+        Shape {
+            strata_m: 2.,
+            ..ALPINE
+        },
+    ] {
+        let d = Definition {
+            landform: Some(bad),
+            ..recipe()
+        };
+        assert!(d.build().is_err());
+    }
+}
+
+/// Heights in rows of `n`, `step` contact cells apart, around a corner.
+fn window(m: &Patch, corner: [i32; 2], n: i32, step: i32) -> Vec<f64> {
+    let mut memo = Memo::default();
+    (0..n * n)
+        .map(|k| {
+            let (i, j) = (corner[0] + k % n * step, corner[1] + k / n * step);
+            m.vertex(&mut memo, i, j, step as u32).unwrap().height_m
+        })
+        .collect()
+}
+/// The steepest and the middle slope of such a window, in degrees.
+fn slopes(h: &[f64], n: usize, gap: f64) -> [f64; 2] {
+    let mut all: Vec<_> = (1..n - 1)
+        .flat_map(|j| (1..n - 1).map(move |i| j * n + i))
+        .map(|k| (h[k + 1] - h[k]).hypot(h[k + n] - h[k]) / gap)
+        .collect();
+    all.sort_by(f64::total_cmp);
+    [all[all.len() - 1], all[all.len() / 2]].map(|s| s.atan().to_degrees())
+}
+
+#[test]
+fn an_airless_world_has_craters_and_no_sea_at_any_gravity() {
+    for (radius_m, gravity_m_s2) in [(1_737_000., 1.62), (250_000., 0.25), (12_000_000., 25.)] {
+        let shape = Shape::of(Nature {
+            radius_m,
+            gravity_m_s2,
+            air_kg_m3: 0.,
+            liquid: 1.,
+            age: 0.9,
+        })
+        .unwrap();
+        // Liquid cannot last without air.
+        assert_eq!(shape.erosion, 0.);
+        let impacts = shape.impacts.unwrap();
+        let p = Definition {
+            radius_m,
+            relief_m: (radius_m * 0.1).min(14_000.),
+            range_m: 40_000.,
+            sea_fraction: 0.,
+            air: Column { layers: vec![] },
+            landform: Some(shape),
+            ..recipe()
+        }
+        .build()
+        .unwrap();
+        let mut memo = Memo::default();
+        for i in 0..4000 {
+            let t = f64::from(i);
+            let n = Vec3::new(
+                (t * 0.91) % 2. - 1.,
+                (t * 0.37) % 2. - 0.9,
+                (t * 0.73) % 2. - 1.1,
+            );
+            let s = p.view(n.normalize(), 8., &mut memo).unwrap();
+            assert!(s.height_m > 0. && s.biome == Biome::Basalt, "{s:?}");
+            // The same place alone, without what the walk remembered.
+            if i % 40 == 0 {
+                assert_eq!(s, p.surface(n.normalize()).unwrap());
+            }
+        }
+        let m = p.lattice(Vec3::x(), 8., 2000).unwrap();
+        let h = window(&m, [-600, -600], 200, 6);
+        let [steepest, middle] = slopes(&h, 200, 48.);
+        assert!(
+            steepest < 60. && middle > 1.,
+            "{gravity_m_s2} {steepest} {middle}"
+        );
+        // Low gravity lets a wide crater stay a deep bowl.
+        assert!(impacts.depth(9000.) > 0.);
+    }
+    let moon = Impacts {
+        share: 1.,
+        largest_m: 9000.,
+        smallest_m: 30.,
+        simple_m: 15_000.,
+    };
+    let heavy = Impacts {
+        simple_m: 1000.,
+        ..moon
+    };
+    assert!(moon.depth(9000.) > 2. * heavy.depth(9000.));
+}
+
+#[test]
+fn scarps_stand_as_broken_beds_on_level_land() {
+    let shape = Shape {
+        wear: 1.,
+        erosion: 0.,
+        scarps: Some(Scarps {
+            height_m: 1200.,
+            spacing_m: 9000.,
+        }),
+        ..ALPINE
+    };
+    let p = Definition {
+        relief_m: 9000.,
+        range_m: 200_000.,
+        sea_fraction: 0.,
+        landform: Some(shape),
+        ..recipe()
+    }
+    .build()
+    .unwrap();
+    let m = p.lattice(Vec3::x(), 8., 9000).unwrap();
+    // Samples 40 m apart, five contact cells, over 16 km.
+    let n = 400_usize;
+    let h = window(&m, [-1000, -1000], n as i32, 5);
+    let steps = |k: usize| (h[k + 1] - h[k]) / 40.;
+    let (mut faces, mut broken) = (0, 0);
+    for row in 0..n {
+        let line = &h[row * n..(row + 1) * n];
+        // The greatest rise within 1600 m, and how it is made up.
+        let Some((from, rise)) = (0..n - 40)
+            .map(|i| (i, line[i + 40] - line[i]))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+        else {
+            continue;
+        };
+        if rise < 600. {
+            continue;
+        }
+        faces += 1;
+        let inside = (from..from + 40).filter(|i| {
+            let part = (line[*i] - line[from]) / rise;
+            (0.15..0.85).contains(&part) && steps(row * n + i).abs() < 0.5
+        });
+        broken += usize::from(inside.count() > 0);
+    }
+    assert!(faces > 40, "{faces}");
+    // A wall pulled up from its foot has no ledge on the way.
+    assert!(broken * 10 > faces * 8, "{broken} of {faces}");
+    let level = (0..n * n - 1).filter(|k| steps(*k).abs() < 0.2).count();
+    assert!(level * 2 > n * n, "{level}");
+    let near = Scarps {
+        spacing_m: 3000.,
+        ..shape.scarps.unwrap()
+    };
+    let bad = Shape {
+        scarps: Some(near),
+        ..shape
+    };
+    assert!(
+        Definition {
+            landform: Some(bad),
+            ..recipe()
+        }
+        .build()
+        .is_err()
+    );
+}
+
+#[test]
+fn the_sea_runs_up_the_valleys_of_an_eroded_coast() {
+    let p = worn(7, ALPINE);
+    let mut memo = Memo::default();
+    // Follow meridians until one crosses a coast, then walk along it.
+    let (mut coasts, mut changes) = (0, 0);
+    for line in 0..60 {
+        let turn = f64::from(line) * 0.1047;
+        let at = |tilt: f64| Vec3::new(turn.cos(), turn.sin(), tilt).normalize();
+        let mut wet = None;
+        for step in 0..400 {
+            let s = p
+                .view(at(-1. + f64::from(step) * 0.005), 500., &mut memo)
+                .unwrap();
+            let sea = s.height_m == 0.;
+            if sea {
+                assert!(matches!(s.biome, Biome::Ocean | Biome::SeaIce), "{s:?}");
+            }
+            coasts += i32::from(wet.is_some_and(|w| w != sea));
+            wet = Some(sea);
+        }
+        // Fine steps over one stretch: the land never jumps at the shore.
+        let mut last = p.view(at(0.2), 8., &mut memo).unwrap().height_m;
+        for step in 1..400 {
+            let h = p
+                .view(at(0.2 + f64::from(step) * 1e-6), 8., &mut memo)
+                .unwrap()
+                .height_m;
+            assert!((h - last).abs() < 60., "{h} {last}");
+            changes += i32::from(h != last);
+            last = h;
+        }
+    }
+    assert!(coasts > 20 && changes > 0, "{coasts} {changes}");
+}
+
+#[test]
+fn roads_are_built_into_the_land_and_leave_the_rest_of_it() {
+    let spec = Definition {
+        grades: vec![apron(1, 0, 900.)],
+        ..recipe()
+    };
+    let wild = spec.clone().build().unwrap();
+    let at = |x: f64, z: f64| Vec3::new(6_371_000., x, -z).normalize();
+    let height = |p: &Planet, x: f64, z: f64| p.surface(at(x, z)).unwrap();
+    // A bend that climbs from the natural ground, and a branch that joins it.
+    let land = |x: f64, z: f64| height(&wild, x, z).height_m;
+    let road = |from, to| Road {
+        from,
+        to,
+        half_m: [15., 15.],
+    };
+    let network = |roads| Network {
+        id: 50,
+        direction: [1., 0., 0.],
+        roads,
+    };
+    let bend = [400., 0., land(400., 0.) + 6.];
+    let roads = vec![
+        road([200., 0., land(200., 0.) - 10.], bend),
+        road(bend, [500., 160., land(500., 160.) + 3.]),
+        road([560., -40., land(560., -40.) - 4.], bend),
+    ];
+    let built = Definition {
+        roads: Some(network(roads.clone())),
+        ..spec.clone()
+    };
+    let p = built.build().unwrap();
+    // The deck is level from side to side and as high as planned.
+    let deck = 0.5 * (roads[0].from[2] + bend[2]);
+    for (x, z) in [(300., 0.), (300., 14.), (300., -14.)] {
+        let s = height(&p, x, z);
+        assert!((s.height_m - deck).abs() < 1e-3, "{}", s.height_m);
+        assert_eq!(s.site, Some(50));
+    }
+    // Far from every road, and on the level part of a grade, nothing moves.
+    for (x, z) in [(300., 90.), (0., 0.), (31., 17.), (-900., 40.)] {
+        assert_eq!(height(&p, x, z), height(&wild, x, z));
+    }
+    // No walls: neither where roads meet, nor where their banks end.
+    let mut memo = Memo::default();
+    let mut steepest = 0.0_f64;
+    for z in (-140..=260).step_by(2) {
+        let mut last = None;
+        for x in 160..=660 {
+            let h = p.view(at(f64::from(x), f64::from(z)), 8., &mut memo);
+            let h = h.unwrap().height_m;
+            if let Some(last) = last.replace(h) {
+                steepest = steepest.max((h - last).abs());
+            }
+        }
+    }
+    assert!((0.1..1.5).contains(&steepest), "{steepest}");
+    // Bad roads are refused before anything is built.
+    let bad = |f: fn(&mut Road)| {
+        let mut r = roads[0];
+        f(&mut r);
+        network(vec![r])
+    };
+    for broken in [
+        bad(|r| r.half_m[0] = 0.),
+        bad(|r| r.half_m[1] = f64::NAN),
+        bad(|r| r.to[2] = -1.),
+        bad(|r| r.to[0] = 1e9),
+        bad(|r| r.from[1] = f64::INFINITY),
+        Network {
+            id: 1,
+            ..network(vec![])
+        },
+        Network {
+            id: 0,
+            ..network(vec![])
+        },
+    ] {
+        let spec = Definition {
+            roads: Some(broken),
+            ..spec.clone()
+        };
+        assert!(spec.build().is_err());
+    }
 }

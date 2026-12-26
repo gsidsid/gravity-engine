@@ -1,0 +1,603 @@
+import { Constants } from '@babylonjs/core/Engines/constants'
+import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
+import type { Effect } from '@babylonjs/core/Materials/effect'
+import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
+import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
+import type { Engine } from '@babylonjs/core/Engines/engine'
+import { bankLimit, Ledger, sheets, slotOf, type Piece, type Sheet } from './ledger'
+import { depositGLSL, packDeposit, type Deposit } from './matter'
+import { traversal } from './trace'
+
+// Settled snow has a thickness, worked out once per piece of ground and kept.
+// Rays from above find what lies under the sky. From those heights follows
+// where snow holds, where it slides off, how it rounds off at an edge and
+// where it banks up against a wall. The frame then only reads the result.
+//
+// The site has two such sheets around the camera, a fine and a wide one, that
+// wrap around like a treadmill. Things that move carry a sheet of their own in
+// their own axes, so the snow turns with them.
+
+const head = `
+precision highp float;
+precision highp int;
+in vec2 vUV;
+layout(location=0) out vec4 outColor;
+uniform vec4 piece;      // metres at the low corner, texel at the low corner
+uniform float texel;
+`
+/** Height of the first solid under the sky. */
+export const skylineShader =
+  head +
+  traversal +
+  String.raw`
+void main(){
+  vec2 at=piece.xy+(gl_FragCoord.xy-piece.zw)*texel;
+  Hit h=castRay(vec3(at.x,900.,at.y),vec3(.0002,-1.,.0003),1000.);
+  outColor=vec4(h.solid<0?-200.:900.-h.t,0.,0.,1.);
+}`
+/** The same for one solid alone, in its own axes. roots holds up to two. */
+export const outlineShader =
+  head +
+  traversal.replace('int solid=-1;', 'int solid=0;') +
+  String.raw`
+void main(){
+  vec2 at=piece.xy+(gl_FragCoord.xy-piece.zw)*texel;
+  float y=-200.;
+  for(int i=0;i<2;i++){
+    int root=int(i==0?roots.x:roots.y);
+    if(root<=0)continue;
+    Hit h=Hit(400.,-1,-1,vec2(0.));
+    if(walk(root,vec3(at.x,200.,at.y),vec3(.0002,-1.,.0003),false,h))y=max(y,200.-h.t);
+  }
+  outColor=vec4(y,0.,0.,1.);
+}`
+
+export const snowNoise = String.raw`
+// Names a piece of the world in one number that a half float holds exactly.
+float pieceCode(vec2 piece){vec2 m=mod(piece,32.);return 1.+m.x*32.+m.y;}
+float hash(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+float value(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+// Gradient noise about .5. Its shapes do not show the lattice, so it draws edges.
+vec2 tilt_(vec2 i){float a=6.2831853*hash(i);return vec2(cos(a),sin(a));}
+float smoothed(vec2 p){vec2 i=floor(p),f=p-i,u=f*f*f*(f*(f*6.-15.)+10.);
+  float a=dot(tilt_(i),f),b=dot(tilt_(i+vec2(1,0)),f-vec2(1,0)),c=dot(tilt_(i+vec2(0,1)),f-vec2(0,1)),d=dot(tilt_(i+vec2(1,1)),f-vec2(1,1));
+  return .5+.78*mix(mix(a,b,u.x),mix(c,d,u.x),u.y);}
+`
+/** Ground that is ploughed. yard 1 is the frozen port, 0 the others. Same
+ * lanes as painted by port/arcticIce and port/weathering. */
+export const cleared = String.raw`
+float swept(vec2 p,float yard){
+  vec2 a=abs(p);
+  if(yard>.5){
+    float crossing=abs(fract((p.y+207.)/414.)-.5)*414.,centre=abs(a.x-116.);
+    float taxi=(1.-smoothstep(8.5,31.,crossing))*(1.-smoothstep(312.,716.,a.x));
+    float strip=(1.-smoothstep(39.6,49.,a.x))*(1.-smoothstep(1470.,1528.,a.y));
+    float traffic=(1.-smoothstep(5.,7.4,abs(centre-20.)))*(1.-smoothstep(1451.,1480.,a.y));
+    return max(max(taxi,1.-smoothstep(45.,51.,length(p))),max(strip,traffic));
+  }
+  float cross_=abs(a.y-927.),side=abs(a.x-95.);
+  float spine=(1.-smoothstep(38.6,44.1,a.x))*(1.-smoothstep(771.,801.,a.y));
+  float taxi=min(min(abs(a.y-218.),abs(a.y-105.)),a.y);
+  float links=(1.-smoothstep(9.,13.,taxi))*(1.-smoothstep(121.,157.,a.x));
+  float bridge=1.-smoothstep(13.,17.3,cross_);
+  float loop=(1.-smoothstep(9.5,12.6,side))*(1.-smoothstep(1047.,1050.,a.y));
+  return max(max(spine,1.-smoothstep(40.,47.,length(p))),max(links,max(bridge,loop)));
+}
+`
+
+/** Steepest slope that keeps a deposit, needs `value` and `deposit`. */
+const holds = `
+// Steepest slope that holds snow. It lets go in slabs, so the limit wanders.
+float limit(vec2 w){return deposit[2].x+deposit[2].y*2.*(.34*smoothed(w*.09+9.)+.34*smoothed(w*.37+3.)+.32*smoothed(w*1.1)-.5);}
+// Lanes with a ragged edge: how far cleared, and how much lies pushed beside.
+vec2 lanes(vec2 at,float yard){
+  float lane=swept(at,yard);
+  float ragged=lane+(.44*(smoothed(at*.23)-.5)+.24*(smoothed(at*.9+5.)-.5)+.14*(smoothed(at*3.9)-.5))*smoothstep(.0,.2,lane);
+  return vec2(smoothstep(.42,.58,ragged),smoothstep(.12,.36,ragged)*(1.-smoothstep(.36,.5,ragged)));
+}
+`
+
+/** On the site: thickness on top (r), how trodden (g), which piece of the world
+ * this is (b), and thickness at ground level (a), also below roofs, so that a
+ * floor stays whole where something hangs above it. On an object: thickness,
+ * trodden, and the slope of its form (ba). */
+export const settleShader =
+  head +
+  traversal +
+  depositGLSL +
+  snowNoise +
+  cleared +
+  holds +
+  String.raw`
+uniform highp sampler2D heights;
+uniform vec4 bed;        // open depth m, yard, object (1) or site (0), wetness of the snow
+uniform vec2 tag;
+uniform vec4 scars[6];   // where wash or wheels removed snow: x, z, radius, share
+const vec2 WIND=vec2(.917,.399);
+ivec2 mask;
+float H(ivec2 t){
+  if(bed.z>.5)t=clamp(t,ivec2(0),mask);else t&=mask;
+  float h=texelFetch(heights,t,0).r;
+  // Open ground beside the solids is the apron, level with the origin.
+  return h<-150.&&bed.z<.5?0.:h;
+}
+float least(float a,float b){return abs(a)<abs(b)?a:b;}
+// Slope of the surface under a texel, blind to steps beside it.
+vec2 lean(ivec2 t,float h){
+  return vec2(least(H(t+ivec2(1,0))-h,h-H(t-ivec2(1,0))),least(H(t+ivec2(0,1))-h,h-H(t-ivec2(0,1))))/texel;
+}
+// Long low swells, and on them plates that the wind has cut, with a clear edge
+// on one side and a slow fall on the other.
+float waves(vec2 p){
+  vec2 w=vec2(dot(p,WIND),dot(p,vec2(-WIND.y,WIND.x)));
+  vec2 warp=vec2(value(w*.21+11.),value(w*.21+29.))-.5;
+  float swell=value(w*vec2(.045,.12)+warp)*.7+value(w*vec2(.17,.38)+warp*2.+40.)*.3;
+  float patchy=smoothstep(.45,.75,value(w*.085+51.));
+  vec2 q=w*vec2(.33,1.15)+warp*2.6+.35*(value(w*1.9)-.5);
+  float n=value(q),ahead=value(q+vec2(.22,0.));
+  float plate=smoothstep(.40,.50,n)*(.45+.55*smoothstep(-.05,.2,n-ahead));
+  float fine=value(w*vec2(1.1,3.6)+warp*5.)-.5;
+  // Heaps a stride across, most where the wind drops its load.
+  float heap=smoothed(p*.9+63.)*.6+smoothed(p*2.7+5.)*.4;
+  heap=max(0.,heap-.42)*(.8+1.8*smoothstep(.4,.7,smoothed(w*.11+77.)));
+  return mix(1.,.12+1.15*swell+1.3*heap+.42*(smoothed(w*vec2(.55,1.3)+warp*3.)-.5)+patchy*(1.3*plate+.5*fine),deposit[2].w);
+}
+// What ploughs, wheels and engines did to snow at ground level.
+float worked(float s,vec2 at,float level,inout float crust){
+  vec2 way=lanes(at,bed.y)*level;
+  float gone=way.x,edge=way.y;
+  // The plough leaves its load beside the lane, in lumps.
+  float clods=smoothed(at*1.7)*.5+smoothed(at*4.3)*.3+smoothed(at*7.7)*.2;
+  float bank=edge*min(.55,bed.x*4.)*(.35+1.1*clods);
+  // What stays on the lane is pressed thin along the traffic.
+  float film=bed.x*.22*smoothstep(.52,.86,smoothed(at*vec2(.7,.11)+31.)*.62+smoothed(at*vec2(2.3,.9))*.28+smoothed(at*5.3)*.1);
+  s=mix(s+bank,film,gone);
+  crust=max(gone,edge*.12);
+  for(int i=0;i<6;i++){
+    vec4 c=scars[i];
+    if(c.w<=0.)continue;
+    float r=length(at-c.xy)/c.z,torn=r+.3*(value(at*.8+9.)-.5)+.12*(value(at*3.1)-.5);
+    float blown=(1.-smoothstep(.72,1.,torn))*c.w;
+    s=s*(1.-blown)+bed.x*.9*c.w*smoothstep(.8,1.02,torn)*(1.-smoothstep(1.02,1.3,torn));
+    crust=max(crust,blown*.6);
+  }
+  return max(0.,s);
+}
+void main(){
+  mask=textureSize(heights,0)-1;
+  ivec2 t=ivec2(gl_FragCoord.xy);
+  vec2 at=piece.xy+(gl_FragCoord.xy-piece.zw)*texel;
+  float h=H(t);
+  vec2 g=lean(t,h);
+  bool object=bed.z>.5;
+  if(object&&h<-150.){outColor=vec4(0.,0.,tag);return;}
+  // The frame decides the exact edge from the true slope of each pixel.
+  float hold=texel>.2?1.:1.-smoothstep(.2,.45,length(g)-limit(at));
+  // Snow on a solid came down in gusts, sagged and slid, so it lies in mounds.
+  float mound=smoothed(at*.23+7.)*.5+smoothed(at*.8)*.3+smoothed(at*2.3+4.)*.2;
+  float open_=bed.x*(object?max(.12,.1+3.2*(mound-.22)):waves(at));
+  // Ring by ring: how near is an edge to round off, how near a wall.
+  float bare=9.,wall=9.,rise=0.,lee=0.;vec2 toWall=vec2(0.);
+  float reach=min(1.6,max(.35,bed.x*5.));
+  int rings=min(10,int(ceil(reach/texel)));
+  for(int r=1;r<=rings;r++)for(int k=0;k<10;k++){
+    float a=.6283185*float(k)+.31*float(r);
+    vec2 d=vec2(cos(a),sin(a))*float(r);
+    ivec2 o=ivec2(round(d));
+    float there=H(t+o);
+    float off=there-h-dot(g,vec2(o))*texel,far=length(vec2(o))*texel;
+    if(off<-max(.14,.55*far)||(object&&there<-150.))bare=min(bare,far);
+    else if(off>max(.12,.5*far)){
+      if(far<wall){wall=far;rise=off;lee=dot(d,-WIND)/float(r);toWall=d/float(r);}
+    }
+  }
+  // It has broken away from a rim here and there.
+  if(object)bare-=1.6*max(0.,smoothed(at*.45+13.)*.6+smoothed(at*1.7)*.4-.5);
+  float s=open_*hold;
+  // A lip as round as the snow is deep.
+  // On a solid at least two texels wide, or its rim shows their steps.
+  float radius=max(object?2.2*texel:.02,open_*deposit[3].x);
+  if(texel<.2){float e=1.-clamp((bare-.5*texel)/radius,0.,1.);s*=sqrt(max(0.,1.-e*e));}
+  float crust=0.;
+  // Seen from above, a wing or a roof looks like a wall. Feel for it.
+  if(!object&&wall<9.&&rise>.6&&!blocked(vec3(at.x,h+.35,at.y),normalize(vec3(toWall.x,.001,toWall.y)),wall+2.*texel))wall=9.;
+  // Against a wall: a bank in its lee, a scoop first on the windward side.
+  if(wall<9.){
+    float width=(bed.x*mix(3.,7.,.5+.5*lee)+.05)*(.45+1.1*smoothed(at*.6+21.)),u=clamp(1.-wall/width,0.,1.);
+    float lumpy=.25+.9*smoothed(at*.7+17.)+.6*smoothed(at*2.6);
+    float high=min(rise*.8,bed.x*mix(.35,1.9,.5+.5*lee)*lumpy);
+    float scoop=object?0.:max(0.,-lee)*(1.-smoothstep(.0,.5,wall))*bed.x*.8;
+    s=max(0.,s+(high*u*u*hold-scoop)*deposit[2].w);
+  }
+  float ground=0.;
+  if(!object){
+    float level=1.-smoothstep(1.,2.2,h);
+    s=worked(s,at,level,crust);
+    ground=s;
+    if(h>1.2)ground=worked(open_,at,1.,crust);
+  }
+  // A solid keeps its broad slope here. Its painted relief must not show in snow.
+  vec2 form=g*2.;float sum=2.;
+  if(object)for(int k=0;k<8;k++){
+    ivec2 o=ivec2(round(vec2(cos(.7853982*float(k)),sin(.7853982*float(k)))*(k%2==0?1.6:2.9)));
+    float there=H(t+o);vec2 q=lean(t+o,there);
+    float w=there<-150.?0.:1.-smoothstep(.25,.6,length(q-g));
+    form+=q*w;sum+=w;
+  }
+  outColor=object?vec4(max(0.,s),crust,form/sum):vec4(s,crust,pieceCode(tag),ground);
+}`
+
+/** A small tile of snow grain: slope (rg), height (b), facets (a). Read at two
+ * unrelated scales and angles, so that it never lines up with itself. */
+export const grainShader =
+  `
+precision highp float;
+precision highp int;
+in vec2 vUV;
+layout(location=0) out vec4 outColor;
+` +
+  String.raw`
+float h2(ivec2 p,int n,int seed){
+  p=((p%n)+n)%n;
+  uvec2 v=uvec2(p)*uvec2(1597334677u,3812015801u);uint q=(v.x^v.y^uint(seed)*2654435769u)*1597334677u;
+  return float(q>>8)*(1./16777216.);
+}
+vec2 dir(ivec2 c,int n,int seed){float a=6.2831853*h2(c,n,seed);return vec2(cos(a),sin(a));}
+float val(vec2 u,int n,int seed){
+  vec2 p=u*float(n),i=floor(p),f=p-i,w=f*f*f*(f*(f*6.-15.)+10.);ivec2 c=ivec2(i);
+  float a=dot(dir(c,n,seed),f),b=dot(dir(c+ivec2(1,0),n,seed),f-vec2(1,0));
+  float d=dot(dir(c+ivec2(0,1),n,seed),f-vec2(0,1)),e=dot(dir(c+ivec2(1),n,seed),f-vec2(1));
+  return .5+.78*mix(mix(a,b,w.x),mix(d,e,w.x),w.y);
+}
+// Weights per octave as measured on the scan of fresh snow in recipes.ts.
+float height(vec2 u){
+  return val(u,4,1)*.14+val(u,8,2)*.15+val(u,16,3)*.17+val(u,32,4)*.16+val(u,64,5)*.15+val(u,128,6)*.13+val(u,256,7)*.10;
+}
+void main(){
+  vec2 e=vec2(1./512.,0.);
+  float c=height(vUV);
+  vec2 g=vec2(height(vUV+e.xy)-height(vUV-e.xy),height(vUV+e.yx)-height(vUV-e.yx))*7.;
+  outColor=vec4(clamp(g*.5+.5,0.,1.),clamp((c-.5)*1.9+.5,0.,1.),h2(ivec2(gl_FragCoord.xy)/2,256,9));
+}`
+
+/** A tile of frost as it grows on cold paint: feathers that start at specks,
+ * bend as they run, and stop where they meet. Slope (rg), height (b), and how
+ * soon the frost got there, 1 first (a). */
+export const frostShader =
+  `
+precision highp float;
+precision highp int;
+in vec2 vUV;
+layout(location=0) out vec4 outColor;
+` +
+  String.raw`
+vec4 h4(ivec2 p,int n,int seed){
+  p=((p%n)+n)%n;
+  uvec4 v=uvec4(uint(p.x)+uint(p.y)*uint(n)+uint(seed)*7919u)*uvec4(1597334677u,3812015801u,2798796415u,1979697957u);
+  v^=v>>15;v*=2246822519u;v^=v>>13;v*=3266489917u;v^=v>>16;
+  return vec4(v>>8)*(1./16777216.);
+}
+// Crystals of one size, n by n stars of three needles per tile. Every needle has
+// its own time to appear, so that frost thickens instead of being laid on.
+void needles(vec2 u,int n,int seed,float late,inout float first,inout float high){
+  vec2 p=u*float(n);ivec2 c=ivec2(floor(p));
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+    ivec2 cell=c+ivec2(i,j);
+    vec4 r=h4(cell,n,seed),e=h4(cell,n,seed+1);
+    vec2 d=p-vec2(cell)-r.xy;
+    for(int k=0;k<3;k++){
+      float a=6.2831853*(r.z+float(k)*(.23+.2*e.x)),len=.35+.65*fract(e.y+float(k)*.38);
+      float x=d.x*cos(a)+d.y*sin(a),side=abs(d.y*cos(a)-d.x*sin(a));
+      float wide=(.085+.05*e.w)*(1.-.75*x/len);
+      if(x<0.||x>len||side>wide)continue;
+      float h=(.45+.55*e.z)*(1.-.55*side/wide)*(.7+.3*x/len);
+      if(h>high){high=h;first=min(first,late+.9*r.w+.35*x);}
+    }
+  }
+}
+vec2 frost(vec2 u){
+  float first=9.,high=0.;
+  needles(u,38,11,.35,first,high);
+  needles(u,57,23,.2,first,high);
+  needles(u,96,41,0.,first,high);
+  needles(u,150,59,0.,first,high);
+  return vec2(high,first);
+}
+void main(){
+  vec2 e=vec2(1./1024.,0.);
+  vec2 f=frost(vUV);
+  vec2 g=vec2(frost(vUV+e.xy).x-f.x,frost(vUV+e.yx).x-f.x)*1.2;
+  outColor=vec4(clamp(g*.5+.5,0.,1.),f.x,clamp(1.-f.y/2.4,0.,1.));
+}`
+
+/** Reading the sheets. `layer` finds the snow a view ray meets first. */
+export const snowRead =
+  depositGLSL +
+  cleared +
+  holds +
+  String.raw`
+uniform highp sampler2D wideHeights,nearHeights,shipHeights,coatHeights;
+uniform highp sampler2D nearBed,wideBed,shipBed,coatBed;
+uniform sampler2D snowGrain,frostFern;
+// A round lip: 0 where it lets go, 1 where it holds in full.
+float tear(float x){float u=clamp(x/.13+.25,0.,1.);return sqrt(u*(2.-u));}
+struct Snow{float cover;float deep;float crust;vec3 n;float sun;float ao;vec2 at;};
+vec4 grainAt(vec2 p,float px){
+  // The sampler cannot know the size of a pixel here.
+  float a=log2(max(1.,px*512./.61)),b=log2(max(1.,px*512./2.27));
+  vec4 one=textureLod(snowGrain,p/.61,a);
+  vec2 q=vec2(.819*p.x+.574*p.y,.819*p.y-.574*p.x);
+  vec4 two=textureLod(snowGrain,q/2.27+.37,b);
+  vec2 g=(two.rg*2.-1.);
+  return vec4((one.rg*2.-1.)*.62+vec2(.819*g.x-.574*g.y,.574*g.x+.819*g.y),one.b*.45+two.b*.55,one.a);
+}
+// Clods from a fist to a boulder, without the finest grain, so that an edge
+// breaks in lumps and not in flakes.
+float clodAt(vec2 p,float px){
+  vec2 q=vec2(.819*p.x+.574*p.y,.819*p.y-.574*p.x);
+  return textureLod(snowGrain,p/3.81,max(2.6,log2(max(1.,px*134.)))).b*.45+textureLod(snowGrain,q/14.2+.37,max(1.2,log2(max(1.,px*36.)))).b*.55;
+}
+// p, g, v, l: place, normal, way to the lens and to the sun, in the sheet's
+// axes. from, span: its low corner and width in metres. px: metres per pixel.
+// pick: which thickness of the sheet, on top or at ground level.
+// hang: how much a clod shifts the edge, in units of slope, and how steep the
+// surface is over some metres. On a broad roof the slope hardly changes, so there
+// a little has to be enough. The facets of a mesh must not draw the edge.
+void layer(highp sampler2D bed_,vec4 pick,vec2 hang,float share,vec2 from,float span,vec3 p,vec3 g,vec3 v,vec3 l,float px,float most,inout Snow o){
+  vec2 slope=g.xz/max(g.y,.25);
+  // Where the ground gets too steep it tears off, and single clods stay behind
+  // further down. How much more it could hold here, in units of slope:
+  float ragged=hang.x,spare=limit(p.xz)-hang.y;
+  if(spare<-.52*ragged-.04)return;
+  float step_=span/float(textureSize(bed_,0).x);
+  // A shift within a texel, or a rim across the grid would show its steps.
+  vec2 stray=grainAt(p.xz*.23,px*.23).rg*step_*1.6;
+  // Close by the tear is part of the relief: it has a wall, a shadow and hides
+  // what is behind it. From afar one value per pixel does.
+  float fine=1.-smoothstep(.014,.03,px),still=clodAt(p.xz,px);
+  #define CLOD(q) (fine>0.?mix(still,clodAt(q,px),fine):still)
+  #define BED(q) (share*dot(textureLod(bed_,((q)+stray-from)/span,0.),pick))
+  #define SHAPE(b) (tear(spare+ragged*((b)-.5))*max(.2,1.+1.5*((b)-.5)))
+  #define THICK(q) (BED(q)*SHAPE(CLOD(q)))
+  vec2 q=p.xz;
+  float up=0.,s=THICK(q),show=1.-smoothstep(.25*most,1.2*most,px);
+  if(show>0.){
+    float rise=max(.06,v.y+dot(slope,v.xz));
+    float far=min(most/rise,2.4),before=far,hit=-1.;
+    for(int i=1;i<=9;i++){
+      float t=far*(1.-float(i)/9.);t*=.4+.6*t/far;
+      if(THICK(p.xz+v.xz*t)>rise*t+.0015){hit=t;break;}
+      before=t;
+    }
+    if(hit>=0.){
+      for(int i=0;i<4;i++){float m=.5*(hit+before);if(THICK(p.xz+v.xz*m)>rise*m+.0015)hit=m;else before=m;}
+      q=p.xz+v.xz*hit;up=rise*hit;s=max(up,THICK(q));
+    }
+  }
+  // The sheet gives the broad shape, the clods the lip and the lumps.
+  float e=max(step_*.75,px*.6),here=CLOD(q),deep=BED(q);
+  float sx=BED(q+vec2(e,0.)),sX=BED(q-vec2(e,0.)),sz=BED(q+vec2(0.,e)),sZ=BED(q-vec2(0.,e));
+  float k=SHAPE(here);
+  vec2 dip=vec2(sx-sX,sz-sZ)/(2.*e)*k;
+  float f=max(.012,px*1.2);
+  float kx=SHAPE(clodAt(q+vec2(f,0.),px)),kX=SHAPE(clodAt(q-vec2(f,0.),px)),kz=SHAPE(clodAt(q+vec2(0.,f),px)),kZ=SHAPE(clodAt(q-vec2(0.,f),px));
+  float lumps=1.-smoothstep(.03,.25,px);
+  vec2 lump=vec2(kx-kX,kz-kZ)/(2.*f)*deep*lumps;
+  lump*=1./max(1.,length(lump)/1.8);
+  vec4 grit=grainAt(q,px);
+  o.crust=textureLod(bed_,(q-from)/span,0.).g;
+  // Grain eats into thin snow first, so an edge ends in crumbs, not a blur.
+  float thin=s-.009*(1.-grit.b)-.0015,soft=.0016+.10*min(px,.05)+.006*o.crust;
+  o.cover=smoothstep(-soft,soft,thin);
+  o.deep=s;o.at=q;
+  float rough=(1.-smoothstep(.012,.09,px))*deposit[2].z;
+  o.n=normalize(vec3(slope-dip*(.35+.65*show)-lump-grit.rg*rough,1.).xzy);
+  // Hollows and the foot of a torn edge see less sky.
+  float dent=clamp((.25*(sx+sX+sz+sZ)-deep)/(e*1.2),0.,1.)*show;
+  float foot=clamp((.25*(kx+kX+kz+kZ)-k)*deep/(f*1.1),0.,1.)*lumps;
+  o.ao=(1.-.55*dent)*(1.-.5*foot)*mix(1.,clamp(.55+.9*here,.6,1.),lumps*o.cover);
+  // Its own shadow, also on the bare surface beside it.
+  if(show>0.&&l.y>.02){
+    float rise=max(.03,l.y+dot(slope,l.xz)),far=min((most-up)/rise,1.6),dark=0.;
+    for(int i=1;i<=6;i++){
+      float t=far*float(i*i)/36.;
+      dark=max(dark,(THICK(q+l.xz*t)-up-rise*t-.002)/(.012+.05*t));
+    }
+    // A coarse sheet would throw steps instead of a shadow on what lies beside.
+    o.sun=1.-clamp(dark,0.,1.)*show*max(o.cover,1.-smoothstep(.065,.08,step_));
+  }
+}
+`
+
+/** One solid that carries its own snow. */
+export type Coat = { roots: [number, number]; low: [number, number]; span: number }
+export type Placed = { coat: Coat; id: string }
+
+const CLAMP = false,
+  REPEAT = true
+export class SnowSheets {
+  private readonly engine: Engine
+  private readonly pairs: Record<'near' | 'wide', { h: RenderTargetWrapper; bed: RenderTargetWrapper; ledger: Ledger }>
+  private readonly coats = new Map<string, { h: RenderTargetWrapper; bed: RenderTargetWrapper; coat: Coat; bedKey: number }>()
+  private grain?: RenderTargetWrapper
+  private fern?: RenderTargetWrapper
+  private root = -1
+  private bed = 0
+  private depth = 0
+  private scarred = ''
+  private matter?: Deposit
+  readonly scars: number[] = new Array(24).fill(0)
+  constructor(engine: Engine) {
+    this.engine = engine
+    const pair = (s: Sheet) => ({
+      h: this.target(s.size, Constants.TEXTURETYPE_FLOAT, Constants.TEXTUREFORMAT_R, 1, REPEAT, 'skyline'),
+      bed: this.target(s.size, Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTUREFORMAT_RGBA, 2, REPEAT, 'snow bed'),
+      ledger: new Ledger(s),
+    })
+    this.pairs = { near: pair(sheets.near), wide: pair(sheets.wide) }
+  }
+  private target(size: number, type: number, format: number, samplingMode: number, repeat: boolean, label: string, mips = false) {
+    const t = this.engine.createRenderTargetTexture(
+      { width: size, height: size },
+      { label, type, format, samplingMode, generateDepthBuffer: false, generateMipMaps: mips },
+    )
+    const wrap = repeat ? Constants.TEXTURE_WRAP_ADDRESSMODE : Constants.TEXTURE_CLAMP_ADDRESSMODE
+    this.engine.updateTextureWrappingMode(t.texture!, wrap, wrap)
+    return t
+  }
+  /** Do a little of the outstanding work. `stage` starts a full-screen pass. */
+  advance(
+    stage: (name: 'grain' | 'fern' | 'skyline' | 'outline' | 'settle', target: RenderTargetWrapper) => Effect,
+    draw: () => void,
+    web: { root: number; texture: InternalTexture },
+    eye: { x: number; y: number; z: number },
+    depth: number,
+    yard: number,
+    matter: Deposit,
+    ship: Coat | undefined,
+    parked: Placed | undefined,
+  ) {
+    const { engine } = this
+    if (!this.grain) {
+      this.grain = this.target(512, Constants.TEXTURETYPE_UNSIGNED_BYTE, Constants.TEXTUREFORMAT_RGBA, 3, REPEAT, 'snow grain', true)
+      this.fern = this.target(1024, Constants.TEXTURETYPE_UNSIGNED_BYTE, Constants.TEXTUREFORMAT_RGBA, 3, REPEAT, 'frost feathers', true)
+      const gl = engine._gl as WebGL2RenderingContext
+      for (const [name, tile] of [['grain', this.grain], ['fern', this.fern]] as const) {
+        stage(name, tile)
+        draw()
+        engine._bindTextureDirectly(gl.TEXTURE_2D, tile.texture!, true)
+        gl.generateMipmap(gl.TEXTURE_2D)
+        engine._bindTextureDirectly(gl.TEXTURE_2D, null)
+      }
+    }
+    if (this.root !== web.root) {
+      this.root = web.root
+      this.pairs.near.ledger.clear()
+      this.pairs.wide.ledger.clear()
+      this.coats.forEach((c) => (c.h.dispose(), c.bed.dispose()))
+      this.coats.clear()
+    }
+    // A new depth makes new beds, but not for every flake.
+    const scarred = this.scars.map((v) => v.toFixed(1)).join()
+    if (Math.abs(depth - this.depth) > 0.12 * this.depth + 0.001 || scarred !== this.scarred || matter !== this.matter) {
+      this.matter = matter
+      this.depth = depth
+      this.scarred = scarred
+      this.bed++
+    }
+    const settle = (from: RenderTargetWrapper, to: RenderTargetWrapper, box: number[], texel: number, object: number, tag: [number, number]) => {
+      const effect = stage('settle', to)
+      effect.setFloat4('piece', box[0], box[1], box[2], box[3])
+      effect.setFloat('texel', texel)
+      effect._bindTexture('heights', from.texture!)
+      effect.setFloat4('bed', this.depth, yard, object, 0)
+      effect.setFloat2('tag', ...tag)
+      effect.setFloat4('roots', web.root, 0, 0, 1)
+      effect._bindTexture('web', web.texture)
+      effect.setFloatArray4('deposit', packDeposit(matter))
+      effect.setFloatArray4('scars', object ? new Array(24).fill(0) : this.scars)
+    }
+    for (const name of ['near', 'wide'] as const) {
+      const { h, bed, ledger } = this.pairs[name],
+        { texel, piece } = ledger.sheet
+      if (name === 'near' && eye.y > 260) continue
+      // After a jump the ground around the lens comes first.
+      const rush = ledger.beds.size < 30 || !ledger.settled({ x: Math.floor(eye.x / (piece * texel)), z: Math.floor(eye.z / (piece * texel)) }, this.bed) ? 6 : name === 'near' ? 2 : 1
+      const work = ledger.next(eye.x, eye.z, this.bed, rush, rush)
+      const place = (p: Piece) => {
+        const { i, j } = slotOf(ledger.sheet, p)
+        engine.enableScissor(i * piece, j * piece, piece, piece)
+        return [p.x * piece * texel, p.z * piece * texel, i * piece, j * piece]
+      }
+      for (const p of work.trace) {
+        const effect = stage('skyline', h)
+        const box = place(p)
+        effect.setFloat4('piece', box[0], box[1], box[2], box[3])
+        effect.setFloat('texel', texel)
+        // Movers do not shelter anything for long.
+        effect.setFloat4('roots', web.root, 0, 0, 1)
+        effect._bindTexture('web', web.texture)
+        draw()
+        engine.disableScissor()
+      }
+      for (const p of work.settle) {
+        const box = place(p)
+        settle(h, bed, box, texel, 0, [p.x, p.z])
+        draw()
+        engine.disableScissor()
+      }
+    }
+    const own = (id: string, coat: Coat) => {
+      let c = this.coats.get(id)
+      if (c && (c.coat.roots[0] !== coat.roots[0] || c.coat.roots[1] !== coat.roots[1] || c.coat.span !== coat.span)) {
+        c.h.dispose()
+        c.bed.dispose()
+        this.coats.delete(id)
+        c = undefined
+      }
+      const size = coat.span > 70 ? 2048 : 1024,
+        texel = coat.span / size
+      if (!c) {
+        c = {
+          h: this.target(size, Constants.TEXTURETYPE_FLOAT, Constants.TEXTUREFORMAT_R, 1, CLAMP, 'outline'),
+          bed: this.target(size, Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTUREFORMAT_RGBA, 2, CLAMP, 'coat bed'),
+          coat,
+          bedKey: -1,
+        }
+        this.coats.set(id, c)
+        const effect = stage('outline', c.h)
+        effect.setFloat4('piece', coat.low[0], coat.low[1], 0, 0)
+        effect.setFloat('texel', texel)
+        effect.setFloat4('roots', coat.roots[0], coat.roots[1], 0, 1)
+        effect._bindTexture('web', web.texture)
+        draw()
+        return
+      }
+      if (c.bedKey === this.bed) return
+      c.bedKey = this.bed
+      settle(c.h, c.bed, [...coat.low, 0, 0], texel, 1, [0, 0])
+      draw()
+    }
+    if (ship) own('ship', ship)
+    if (parked) own(parked.id, parked.coat)
+    // Keep the coats of the ship and of the last few parked things.
+    for (const id of this.coats.keys()) {
+      if (this.coats.size <= 4) break
+      if (id === 'ship' || id === parked?.id) continue
+      this.coats.get(id)!.h.dispose()
+      this.coats.get(id)!.bed.dispose()
+      this.coats.delete(id)
+    }
+  }
+  bind(effect: Effect, parked: Placed | undefined) {
+    const none = this.engine.emptyTexture
+    const ship = this.coats.get('ship'),
+      coat = parked && this.coats.get(parked.id)
+    effect._bindTexture('nearHeights', this.pairs.near.h.texture!)
+    effect._bindTexture('nearBed', this.pairs.near.bed.texture!)
+    effect._bindTexture('wideHeights', this.pairs.wide.h.texture!)
+    effect._bindTexture('wideBed', this.pairs.wide.bed.texture!)
+    effect._bindTexture('shipHeights', ship?.h.texture ?? none)
+    effect._bindTexture('shipBed', ship?.bed.texture ?? none)
+    effect._bindTexture('coatHeights', coat?.h.texture ?? none)
+    effect._bindTexture('coatBed', coat?.bed.texture ?? none)
+    effect._bindTexture('snowGrain', this.grain?.texture ?? none)
+    effect._bindTexture('frostFern', this.fern?.texture ?? none)
+    const box = (c?: { coat: Coat; bedKey: number }): [number, number, number, number] =>
+      c && c.bedKey >= 0 ? [c.coat.low[0], c.coat.low[1], c.coat.span, 1] : [0, 0, 1, 0]
+    effect.setFloat4('shipSheet', ...box(ship))
+    effect.setFloat4('coatSheet', ...box(coat))
+    if (this.matter) effect.setFloatArray4('deposit', packDeposit(this.matter))
+    effect.setFloat('most', Math.min(0.7, Math.max(0.05, this.depth * bankLimit)))
+  }
+  dispose() {
+    for (const p of Object.values(this.pairs)) {
+      p.h.dispose()
+      p.bed.dispose()
+    }
+    this.coats.forEach((c) => (c.h.dispose(), c.bed.dispose()))
+    this.grain?.dispose()
+    this.fern?.dispose()
+  }
+}

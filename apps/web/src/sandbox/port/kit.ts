@@ -1,3 +1,5 @@
+import { substanceOf } from '../light/port'
+import { pipelineOf } from '../light/pipeline'
 import {transfer,type Relief} from './relief'
 import {surveyFace,type Elevation} from './fenestration'
 import type { Flux, Site } from './irradiance'
@@ -7,6 +9,8 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { Painter } from '../light/web'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import {
   type V,
@@ -419,6 +423,15 @@ function sheets(scene: Scene, site?: Site) {
   const albedo = new Uint8Array(c.getImageData(0, 0, n, n * 2).data.buffer)
   const map = RawTexture.CreateRGBATexture(albedo, n, n * 2, scene, true, false)
   map.name = 'Terminal • architectural sheet'
+  cellMean.fill(0)
+  for (let z = 0; z < n * 2; z += 4)
+    for (let x = 0; x < n; x += 4) {
+      const cell = ((x >> 8) + 4 * (z >> 8)) * 4,
+        k = (z * n + x) * 4
+      for (let i = 0; i < 3; i++) cellMean[cell + i] += (albedo[k + i] / 255) ** 2 / 4096
+    }
+  for (const lit of [tile.light, tile.orange, tile.ice]) cellMean[lit * 4 + 3] = 5
+  for (const lit of [tile.windows, tile.offices, tile.ribbon, tile.transit]) cellMean[lit * 4 + 3] = 0.25
   const emission = new Uint8Array((n * n) / 2),
     specular = new Uint8Array(emission.length)
   for (let z = 0; z < n / 2; z++)
@@ -517,12 +530,68 @@ function rolledSteel(scene: Scene) {
 }
 
 export const coat = (rgb: number): Coating => [rgb, 0.66, 0.8]
+/** Average colour and light of each sheet cell, for rays that meet it. */
+export const cellMean = new Float32Array(32 * 4)
+/** What rays see of a port mesh: its construction colour or the mean of its
+ * sheet cell, with the light it gives off. */
+export function portPaint(mesh: Mesh): Painter {
+  const color = mesh.getVerticesData('color'),
+    uv = mesh.getVerticesData('uv')!
+  const metals = [0, 0, 0.75, 0.95, 0, 0, 0, 0]
+  const rough = [0.85, 0.42, 0.45, 0.35, 0.9, 0.7, 0.06, 0.45]
+  return (t, index, out) => {
+    const a = index[t * 3]
+    let r = 1,
+      g = 1,
+      b = 1
+    if (color) {
+      r = g = b = 0
+      for (let j = 0; j < 3; j++) {
+        const k = index[t * 3 + j] * 4
+        r += color[k] / 3
+        g += color[k + 1] / 3
+        b += color[k + 2] / 3
+      }
+    }
+    const u = uv[a * 2],
+      v = uv[a * 2 + 1]
+    if (u < -0.5) {
+      const s = Math.min(7, Math.floor(-u - 0.5))
+      out.metal = metals[s]
+      out.rough = rough[s]
+    } else if (u >= 0 && v >= 0) {
+      const cell = (Math.min(3, Math.floor(u * 4)) + 4 * Math.min(7, Math.floor(v * 8))) * 4
+      r *= Math.sqrt(cellMean[cell])
+      g *= Math.sqrt(cellMean[cell + 1])
+      b *= Math.sqrt(cellMean[cell + 2])
+      out.glow = cellMean[cell + 3]
+      const id = cell / 4
+      if (id === 3 || id === 11 || id === 18 || id === 19 || id === 27) out.rough = 0.05
+    } else if (v < -3.5 && v > -23.08) {
+      const kind = Math.floor(0.5 * (-v - 4) + 0.025)
+      if (kind === 3 || kind === 8) {
+        r = g = b = 0.12
+        out.rough = 0.05
+      } else if (kind > 3) out.glow = 3
+      else out.metal = kind === 1 ? 0.9 : 0
+    }
+    out.r = r
+    out.g = g
+    out.b = b
+  }
+}
+// Unlabelled faces say what they are made of: u is -1 minus the substance.
+class Fabric extends Shell {
+  override vertex(p: V, n: V, paint: Coating, u = -1, v = -1) {
+    return super.vertex(p, n, paint, u === -1 ? -1 - substanceOf(paint[0]) : u, v)
+  }
+}
 export class Works {
   /** Mark unlabelled equipment faces for the close-range patina and keep
    * heated machinery free of roof-scale drifts. Preserve atlas decals. */
   smallEquipment = false
   relief?:Relief
-  private geometry = new Shell(true)
+  private geometry = new Fabric(true)
   get g() {
     return this.geometry
   }
@@ -699,7 +768,7 @@ export class Works {
     mesh.isPickable = false
     // Mesh buffers now own the coordinates, indices and finish data. Keep
     // the lamp list for the optical pass without pinning authoring arrays.
-    this.geometry = new Shell(true)
+    this.geometry = new Fabric(true)
     return mesh
   }
 }
@@ -716,7 +785,7 @@ export function architecture(scene: Scene, flux: Flux) {
     m.useGlossinessFromSpecularMapAlpha = true
     m.specularPower = 102
     m.detailMap.texture = relief
-    m.detailMap.isEnabled = true
+    m.detailMap.isEnabled = !pipelineOf(scene)
     m.detailMap.diffuseBlendLevel = layer ? 0.72 : 0.34
     m.detailMap.bumpLevel = layer ? 0.45 : 0.24
     if (layer) {

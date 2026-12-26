@@ -26,11 +26,24 @@ export type District = {
 }
 export type Terrace = [east:number,south:number,halfX:number,halfZ:number,bevel:number,rise:number,radius:number]
 type Equipment = [east:number, south:number, u:number, v:number, deck:number, height:number, cos:number, sin:number]
-export type SitePlan = { services?:Equipment[]; terraces?:Terrace[]; version: 1; base: number; central: Envelope[]; pads?: [number,number,number][]; districts: District[] }
+/** A straight piece of road that leads to the port. `offset` is 0 at the end of
+ * the whole road, `deck` the height of the road at `a` and `b`. */
+export type Road = {
+  a: [number, number]
+  b: [number, number]
+  half: number
+  endHalf: number
+  offset: number
+  deck: [number, number]
+}
+export type SitePlan = { services?:Equipment[]; terraces?:Terrace[]; version: 1|2; roads?: Road[]; base: number; central: Envelope[]; pads?: [number,number,number][]; districts: District[] }
 export function decodeSite(data: string): SitePlan {
   const plan: SitePlan = JSON.parse(data)
   if (
-    plan.version !== 1 ||
+    (plan.version !== 1 && plan.version !== 2) ||
+    (plan.version === 2 && (!Array.isArray(plan.roads) || plan.roads.length>65536 ||
+      plan.roads.some(r=>!r||![r.a,r.b,r.deck].every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))||
+        ![r.offset,r.half,r.endHalf].every(Number.isFinite)||r.half<=0||r.endHalf<=0))) ||
     !Number.isFinite(plan.base) ||
     !Array.isArray(plan.central) ||
     (plan.services !== undefined && (!Array.isArray(plan.services) || plan.services.length>4096 ||

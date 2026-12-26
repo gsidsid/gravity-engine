@@ -53,7 +53,7 @@ const output=resolve(process.argv[2]??'artifacts/glass')
 const cases=process.argv.length>3?process.argv.slice(3):['entry','station','spaceport','snowport']
 await mkdir(output,{recursive:true})
 const server=await createServer({root:resolve(import.meta.dirname,'..'),cacheDir:resolve(output,'vite'),
-  server:{host:'127.0.0.1',port:0,watch:null,hmr:false},logLevel:'error'})
+  server:{fs:{allow:[resolve('.'),resolve(import.meta.dirname,'..')]},host:'127.0.0.1',port:0,watch:null,hmr:false},logLevel:'error'})
 let browser,page
 try{
  await server.listen()

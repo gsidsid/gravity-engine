@@ -1,6 +1,8 @@
 import { ReflectionProbe } from '@babylonjs/core/Probes/reflectionProbe'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import { pipelineOf } from '../light/pipeline'
 import type { Scene } from '@babylonjs/core/scene'
 
 // Local radiance includes the actual sky, terrain and port. It has no ship,
@@ -45,13 +47,14 @@ export function createRadiance(scene:Scene,station:TransformNode){
    // Throttle cube capture independently from direct and specular lighting.
    // A time jump, payload or camera change invalidates the previous capture.
    if(!warmed||moved||Math.abs(time-last)>(ground?.25:.8)||!scene.metadata.gravityRadiance){
+     const lumen=!!pipelineOf(scene)
      // The sample origin is the last capture, not the live eye. Updating
      // it every frame would lose cumulative movement while time is paused.
      if(focus)probe.position.copyFrom(focus)
      else probe.position.setAll(0)
      const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
      // A mesh that reads the capture must never draw into it.
-     probe.renderList=[sky,...meshes.filter(m=>!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
+     probe.renderList=[sky,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
      rtt.resetRefreshCounter()
      last=time
    }

@@ -1,6 +1,7 @@
 // Copper's airside piers handle the separated stages on their way out
 // to the heavy-lift stand. The upper transfer drive runs between two
 // splays. The lower openings are for road vehicles and are much smaller.
+import { conditioning } from './conditioning'
 import type { Pier } from './plan'
 import { type Works, tile } from '../port/kit'
 import { type V } from '../vessel/geometry'
@@ -93,6 +94,25 @@ function launchColumn(g:Works,p:Pier,deck:number,close:boolean){
     ])
     t.box(seam,[u,deck+rise*.561,seamZ-6.23],[2.43,rise*.79,.55])
     t.box(sodium,[u,deck+rise*.561,seamZ-6.54],[.619,rise*.79,.141])
+    // The external riser and louvred hot-side walk interrupt the broad
+    // wall at each bearing, with the truss gallery tied to both ends.
+    const slope=s*(span+radius)
+    const length=depth*.78
+    const level=(shoulder+crown)*.5
+    const reach=Math.min(7.31,(crown-shoulder)*.24)
+    t.box(loom,[slope+s*1.1,level,z],[3.61,reach*2,length*2])
+    g.face(tile.vent,slope+s*2.942,level,z,length*1.95,reach*1.88,s)
+    for(const n of limbs){
+      const run=z+n*length
+      const toe=slope+s*4.83
+      t.beam(oxide,[toe,shoulder-.17,run],[slope,crown+.42,run],3.823,4.911)
+      t.beam(ceramic,[toe+s*2.19,shoulder-.17,run],[slope+s*2.19,crown+.42,run],1.17,2.481)
+      t.box(white,[slope+s*.891,level+n*reach,z],[5.17,.816,2*length+1.37])
+      if(close){
+        t.pipe(alloy,[toe+s*3.14,shoulder+.37,run],[slope+s*3.14,crown-.42,run],.61,14)
+        t.box(loom,[toe+s*.729,shoulder+.46,run],[6.78,1.68,6.97],.342)
+      }
+    }
     const plantD=Math.min(19.18,depth*.462)
     airhouse(g,x,top,z-plantD*.456,Math.min(radius*.61,12.14),plantD,white,close)
     if(s>0)obstruction(g,x,z+depth*.66,height,7.68,close)
@@ -118,16 +138,34 @@ function launchColumn(g:Works,p:Pier,deck:number,close:boolean){
     }
   }
   const width=span-radius+1.84
-  const rear=z+depth*.857
+  const rear=z+depth+.308
   // One weather shutter behind the erection gantry. No gap in this
   // collision volume invites a flight through an apparent open portal.
   const H=deck+rise*.843
   core(g,0,z+depth*.191,[
     [deck-.21,width,depth*.704,3.42,loom],
-    [H-3.68,width,depth*.704,3.42,windows(tile.hangar,tile.vent,tile.cladding)],
+    [H-3.68,width,depth*.704,3.42,windows(0,tile.vent,tile.cladding)],
     [H-2.79,width,depth*.704,3.42,dark],
     [H,width-1.78,depth*.679,2.18,white],
   ])
+  const door=z-depth*.513,doorH=H-deck-3.86
+  const widthGate=width-3.41
+  for(const s of limbs){
+    const x=widthGate*s*.5
+    panel(g,tile.shutter,x,deck+.5*doorH,door-.281,widthGate-.51,doorH)
+    t.beam(loom,[widthGate*s,deck,door-.51],[widthGate*s,deck+doorH,door-.51],1.622,1.462)
+    const n=Math.max(2,Math.round(doorH/11.89))
+    const pitch=doorH/n
+    for(let j=0;j<n;j++){
+      const y=deck+(j+.5)*pitch
+      t.box(carbide,[x,y,door-.71],[widthGate-.244,.78,1.27])
+      t.box(brass,[x+s*widthGate*.226,y,door-1.39],[widthGate*.262,.441,.21])
+      if(close){
+        t.beam(loom,[s*1.41,y-pitch*.29,door-.71],[s*(widthGate-2.41),y+pitch*.29,door-.71],.231,.421,.06)
+        t.box(warm,[s*(widthGate-.62),y,door-1.42],[.461,.541,.11])
+      }
+    }
+  }
   bridge(g,span+2,seamZ-2.03,deck+rise*.679,rise,close)
   if(rise>71)bridge(g,span+1.7,rear,deck+rise*.482,rise,close)
   // Internal service lift is suspended off the head rails. Cable drops
@@ -172,5 +210,6 @@ export function copper(g:Works,p:Pier,close:boolean){
     legend(t,label.warning,[x,3.14,f-17.46],4.5,1.111,.24,[-1,0,0])
     g.lamp([x,5.14,f-17.28],0xfca147,1.98,-1)
   }
-  launchColumn(g,p,deck,close)
+  if(p.kind===3)launchColumn(g,p,deck,close)
+  else conditioning(g,p,deck,close)
 }

@@ -54,6 +54,8 @@ export function createHeat(scene: Scene, root: TransformNode) {
     shield: number,
     failed: boolean,
     velocity: Vector3,
+    /** False when the light pipeline draws the hot air itself. */
+    air = true,
     cockpit = 0,
   ) {
     const power = fraction(heat),
@@ -81,7 +83,14 @@ export function createHeat(scene: Scene, root: TransformNode) {
     }
     const visible = visibility(root)
     const coverage = cockpit > 0 ? 1 : visible
-    plasma.update(phase, power * coverage, failed && coverage > 0, cockpit > 0)
+    // The exterior volume is traced only while the hull is visible. Once
+    // the pilot hides it, keep the separate shock shell in the same wind
+    // frame, looking out through the inside surface of the gas.
+    const shell = air || (cockpit > 0 && !root.isEnabled())
+    // The light-stage film compresses a sum of hot layers differently
+    // from the display-referred blend used by the classic lens.
+    const emission = air ? power : power * .73
+    plasma.update(phase, shell ? emission * coverage : 0, failed && coverage > 0, cockpit > 0)
     fragments.update(phase, failed && visible > 0, wind)
   }
   update(0, 0, 288, 0, false, xAxis)

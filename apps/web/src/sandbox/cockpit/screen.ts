@@ -6,9 +6,12 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { Matrix, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Matrix, Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { centerFace, plot } from './face'
+import { pipelineOf } from '../light/pipeline'
+import { response } from '../light/glsl'
+import { before, splice } from '../light/splice'
 
 export { centerFace }
 
@@ -20,13 +23,18 @@ precision highp float;
 attribute vec3 position;
 attribute vec2 uv;
 uniform vec4 anchor,across,down;
-uniform mat4 eyeTransform;
+uniform mat4 eyeTransform,projection;
+uniform vec2 steady;
 varying vec2 coords;
 varying vec3 surface;
 void main(){
   coords=uv;
   surface=(eyeTransform*vec4(position,1.)).xyz;
   gl_Position=anchor+uv.x*across+uv.y*down;
+  // The geometry was projected for input before the light stage shifted
+  // the lens. Shift the image by that same fraction of a pixel, or the
+  // angled backplate intermittently covers the bonded map at its far edge.
+  gl_Position.xy+=(steady-projection[2].xy)*gl_Position.w;
 }`
 
 const fragmentSource = `
@@ -94,6 +102,21 @@ void main(){
   gl_FragColor=vec4(outputLight+sheen,coverage);
 }`
 
+// Blended over the finished light, the plot must undo the film to keep its
+// own colours.
+const adopted = () =>
+  splice(fragmentSource, [
+    before('float luminance(vec3 c)', response.replace(/float luminance.*\n/, '')),
+    [
+      'gl_FragColor=vec4(outputLight+sheen,coverage);',
+      // Between the traces the cover stays black, so that they stand out. The
+      // full view keeps the colours of the plot.
+      `float trace=max(outputLight.r,max(outputLight.g,outputLight.b));
+  outputLight*=mix(1.,.3+.7*smoothstep(.06,.2,trace),seated);
+  gl_FragColor=vec4(adopt(outputLight+sheen),coverage);`,
+    ],
+  ])
+
 const clamp = (x: number) => Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0))
 
 /**
@@ -111,13 +134,15 @@ export function createManeuverScreen(
   const material = new ShaderMaterial(
     'Maneuver · bonded display',
     scene,
-    { vertexSource, fragmentSource },
+    { vertexSource, fragmentSource: pipelineOf(scene) ? adopted() : fragmentSource },
     {
       attributes: ['position', 'uv'],
       samplers: ['chart'],
       needAlphaBlending: true,
       uniforms: [
         'eyeTransform',
+        'projection',
+        'steady',
         'anchor',
         'across',
         'down',
@@ -147,6 +172,7 @@ export function createManeuverScreen(
   mesh.setIndices([0, 1, 2, 1, 3, 2])
   mesh.material = material
 
+  const steady = new Vector2()
   const anchor = new Vector4(-1, 1, 0, 1),
     across = new Vector4(2, 0, 0, 0),
     down = new Vector4(0, -2, 0, 0)
@@ -206,7 +232,9 @@ export function createManeuverScreen(
     refresh()
     const view = camera.getViewMatrix()
     root.computeWorldMatrix(true).multiplyToRef(view, eyeTransform)
-    eyeTransform.multiplyToRef(camera.getProjectionMatrix(), projection)
+    const unshifted = camera.getProjectionMatrix()
+    steady.set(unshifted.m[8], unshifted.m[9])
+    eyeTransform.multiplyToRef(unshifted, projection)
     Vector3.TransformNormalToRef(sun, view, light).normalize()
     Vector3.TransformNormalToRef(up, view, sky).normalize()
     Vector3.TransformNormalToRef(normal, eyeTransform, facing).normalize()
@@ -230,11 +258,12 @@ export function createManeuverScreen(
     anchor.w += lift
     material
       .setMatrix('eyeTransform', eyeTransform)
+      .setVector2('steady', steady)
       .setVector4('anchor', anchor)
       .setVector4('across', across)
       .setVector4('down', down)
       .setVector3('light', light)
-      .setFloat('ambientLight',daylight).setVector3('sky', sky)
+      .setFloat('ambientLight',daylight * (pipelineOf(scene) ? .35 : 1)).setVector3('sky', sky)
       .setVector3('normal', facing)
       .setFloat('expansion', amount)
       .setFloat('reveal', coverage)

@@ -114,7 +114,11 @@ vec4 routeRecord(int i){
   return texelFetch(guideways,ivec2(i%256,i/256),0);
 }
 ${settlementGLSL}
+// A local formation carries its junction flags in the spare survey
+// channel. Retain the winning span's flag and distance to the stop bar.
+float serviceJunction;
 vec4 roadAt(vec2 p){
+  serviceJunction=-1.;
   ivec2 cell=ivec2(floor(p/80.+128.));
   vec4 result=vec4(99999.,0.,0.,0.);
   ivec2 head=ivec2(0);
@@ -123,7 +127,7 @@ vec4 roadAt(vec2 p){
   for(int i=0;i<head.y;i++){
      int k=head.x+i*2;
      vec4 line=routeRecord(k);
-     vec3 attr=routeRecord(k+1).xyz;
+     vec4 attr=routeRecord(k+1);
      if(attr.z<0.){
        vec2 q=p-line.xy;
        vec2 route=line.zw-line.xy;
@@ -132,11 +136,11 @@ vec4 roadAt(vec2 p){
        vec2 pLocal=vec2(dot(q,vec2(axis.y,-axis.x)),dot(q,axis));
        float curb=max(abs(pLocal.x-5.71)-2.52,abs(pLocal.y-attr.x-1.204)-1.997);
        float gap=min(apronDistance(pLocal,attr.x),reach>.001?curb:9999.);
-       if(gap<result.x)result=vec4(gap,pLocal.x,attr.z,pLocal.y);
+       if(gap<result.x){result=vec4(gap,pLocal.x,attr.z,pLocal.y);serviceJunction=-1.;}
        if(gap>0.&&reach>attr.x+3.){
          float along=clamp(dot(axis,q),attr.x+2.78,reach);
          float edge=length(q-along*axis)-2.78;
-         if(edge<result.x)result=vec4(edge,along-attr.x,-2.78,dot(q,vec2(-axis.y,axis.x)));
+         if(edge<result.x){result=vec4(edge,along-attr.x,-2.78,dot(q,vec2(-axis.y,axis.x)));serviceJunction=-1.;}
        }
        continue;
      }
@@ -147,7 +151,12 @@ vec4 roadAt(vec2 p){
      float travel=clamp(dot(axis,eye),0.,len);
      float dist=length(eye-travel*axis);
      float width=mix(attr.x,attr.z,travel/len);
-     if(dist-width<result.x)result=vec4(dist-width,travel+attr.y,width,dist*sign(dot(eye,vec2(-axis.y,axis.x))));
+     if(dist-width<result.x){
+       result=vec4(dist-width,travel+attr.y,width,dist*sign(dot(eye,vec2(-axis.y,axis.x))));
+       float start=attr.w==2.||attr.w==4.?travel:9999.;
+       float end=attr.w>=3.?len-travel:9999.;
+       serviceJunction=attr.w>0.?min(start,end):-1.;
+     }
   }
   return result;
 }
@@ -183,6 +192,45 @@ vec3 pave(vec3 surface,vec4 road,float coverage,float aa,vec2 gravel,float wet,f
   }
   float edge=road.x,u=abs(road.w),s=road.y;
   float seal=1.-smoothstep(-aa,aa,edge);
+  // Service links carry one lane in each direction. Both the tyre
+  // separation and the 128 mm double stripe meet the fabricated sill.
+  // Keep the aggregate and wear in metres through every rounded bend.
+  if(serviceJunction>=0.){
+    float run=smoothstep(6.17-aa,7.7+aa,serviceJunction);
+    float stop=marking(serviceJunction-9.8,.212,aa)*smoothstep(.24,.61,u)
+              *(1.-smoothstep(-.87-aa,-.66+aa,edge));
+    float lip=marking(edge+.24,.074,aa);
+    float center=marking(u-.14,.064,aa);
+    float throat=smoothstep(8.,15.,road.z);
+    float passing=throat*marking(u-.514*road.z,.139,aa)*marking(fract(s*.056)-.5,.182,.056*aa);
+    float track=abs(u-.47*road.z);
+    float wear=marking(track-1.13,.35,aa)*(.53+.41*gravel.r);
+    float braking=(1.-smoothstep(0.,37.,serviceJunction))*marking(track-1.13,.616,aa)*gravel.g;
+    float drain=marking(edge+.71,.162,aa);
+    float dirt=.067+.091*gravel.r+.094*gravel.g;
+    float fade=clamp(.918-.316*gravel.g-.32*braking,.21,.873);
+    vec3 asphalt=vec3(.234,.246,.254);
+    vec3 stone=vec3(.372,.357,.308);
+#ifdef GLACIAL
+    float crust=smoothstep(.48,.792,.391*gravel.r+.543*gravel.g+.191*smoothstep(-3.1,0.,edge));
+    asphalt=mix(vec3(.22,.276,.309),vec3(.599,.672,.719),crust*.736);
+    stone=mix(vec3(.436,.486,.537),vec3(.717,.778,.811),crust);
+    fade*=1.-.63*crust;
+#elif defined(BADLANDS)
+    asphalt=vec3(.287,.224,.197);
+    stone=vec3(.454,.327,.212);
+#endif
+    vec3 bed=mix(stone,asphalt*(1.-.154*wear-.234*braking-.313*drain*run),seal)*(.851+dirt);
+    bed=mix(bed,vec3(.839,.783,.626),fade*max(stop,run*max(lip,passing)));
+    bed=mix(bed,vec3(.939,.544,.154),run*fade*center);
+    vec3 lit=bed*(vec3(.422,.486,.548)*sky+vec3(1.033,.941,.813)*daylight)*(1.-wet*.292);
+    float at=fract((s+6.09)/22.68)*22.68-11.34;
+    float beacon=run*marking(edge+.74,.116,aa)*marking(at,.377,aa);
+    float scatter=exp(-.81*(edge+.74)*(edge+.74)-.71*at*at)*(.49+.263*wet);
+    lit+=vec3(1.,.61,.247)*(1.29*beacon+run*scatter*(1.-daylight*.67));
+    float shoulder=smoothstep(.18,3.06,edge+.98*(gravel.r-.5)+.58*(gravel.g-.5));
+    return mix(surface,lit,coverage*(1.-shoulder));
+  }
   // The road survey carries the paved half-width. Wider dual roads have
   // a protected third lane and an arctic trench for service equipment.
   float trunk=smoothstep(10.,14.,road.z);

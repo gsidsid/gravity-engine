@@ -1,4 +1,13 @@
-import { clearance, clamp, lattice, random, smooth, triangle, type LandData } from './field.ts'
+import {
+  clearance,
+  clamp,
+  lattice,
+  random,
+  smooth,
+  elevation,
+  triangle,
+  type LandData,
+} from './field.ts'
 import { locate } from './detail.ts'
 
 // Each seed belongs to one persistent world cell. Regenerating a nearby
@@ -15,8 +24,7 @@ export function nursery(data: LandData) {
   function sow(col: number, row: number) {
     const grasses: number[] = [],
       flowers: number[] = [],
-      reeds: number[] = [],
-      stones: number[] = []
+      reeds: number[] = []
     for (let j = 4 * row; j < 4 * row + 4; j++)
       for (let i = 4 * col; i < 4 * col + 4; i++) {
         const rand = random(Math.imul(i, 0x48174813) ^ Math.imul(j, 0x37787ddb) ^ data.seed)
@@ -30,22 +38,17 @@ export function nursery(data: LandData) {
           dv = (b - axis[v]) / (axis[v + 1] - axis[v])
         const weight = (channel: number, fallback: number) =>
           biomes ? triangle(biomes, n, k, du, dv, channel, 8) : fallback
-        const h = triangle(vertices, n, k, du, dv, 0)
+        const h = elevation(data, a, b)
         const rock = triangle(vertices, n, k, du, dv, 2)
         const meadow = weight(0, dry || ice ? 0 : 0.72)
         const woods = weight(1, dry || ice ? 0 : 0.23)
         const wet = weight(2, theme === 'marsh' ? 0.9 : 0)
         const steppe = weight(3, dry ? 0.18 : 0.09),
           scrub = weight(4, dry ? 0.32 : 0)
-        const mineral = weight(7, rock)
         const shore = theme === 'marsh' ? 1 - smooth((Math.abs(h - 120.3) - 0.44) / 2.5) : 0
         const thicket =
-          0.63 * soil((a + 0.73 * b) * 0.078, (b - a * 0.4) * 0.183) +
-          0.37 * soil(a * 0.388, b * 0.239)
-        const scatter = 0.76 * soil(a * 0.096, b * 0.055) + 0.24 * rand()
-        const fertility = clamp(
-          meadow * 1.9 + woods * 0.9 + wet * 0.64 + steppe * 0.72 + scrub * 0.48,
-        )
+          0.63 * soil((a + 0.73 * b) * 0.078, (b - a * 0.4) * 0.183) + 0.37 * soil(a * 0.388, b * 0.239)
+        const fertility = clamp(meadow * 1.9 + woods * 0.9 + wet * 0.64 + steppe * 0.72 + scrub * 0.48)
         const blossom = smooth((0.49 * soil(a * 0.058, b * 0.081) + 0.51 * thicket - 0.332) / 0.393)
         const density = (0.09 + 1.22 * smooth((thicket - 0.207) / 0.533)) * (1 - 0.59 * rock)
         const hue = soil((a + 0.29 * b) * 0.24, b * 0.197)
@@ -65,18 +68,9 @@ export function nursery(data: LandData) {
             row = locate(axis, south)
           const s = (east - axis[col]) / (axis[col + 1] - axis[col]),
             t = (south - axis[row]) / (axis[row + 1] - axis[row])
-          const y = triangle(vertices, n, row * n + col, s, t, 0)
+          const y = elevation(data, east, south)
           if (theme === 'marsh' && y + height < 119.48) return
           items.push(east, y, south, height, (col + s + 0.5) / n, (row + t + 0.5) / n, rand(), kind)
-        }
-        const debris = Math.floor(
-          rand() +
-            (0.32 + mineral * 3.14 + rock * 0.92 + (dry ? 0.67 : 0)) * scatter * scatter * 3.48,
-        )
-        for (let l = 0; l < debris; l++) {
-          const r = rand(),
-            size = 0.037 + 0.52 * r * r * r * r * (0.39 + mineral)
-          plant(stones, a + (rand() - 0.5) * 3.17, b + (rand() - 0.5) * 3.17, size, -2)
         }
         if (ice) continue
         const seedlings = clamp(shore + 0.979 * wet + scrub * 1.53 + (dry ? 0.066 : 0))
@@ -92,9 +86,7 @@ export function nursery(data: LandData) {
           )
         }
 
-        const shoots = Math.floor(
-          rand() + density * fertility * (dry ? 21 : 36) * (1 - 0.77 * shore),
-        )
+        const shoots = Math.floor(rand() + density * fertility * (dry ? 21 : 36) * (1 - 0.77 * shore))
         for (let l = 0; l < shoots; l++) {
           const high = (0.19 + 0.358 * rand()) * (0.78 + 0.68 * thicket) * (dry ? 0.84 : 1)
           const local = 0.91 + thicket * 2.42 + rand() * 1.12
@@ -129,7 +121,6 @@ export function nursery(data: LandData) {
       grasses: Float32Array.from(grasses),
       flowers: Float32Array.from(flowers),
       reeds: Float32Array.from(reeds),
-      stones: Float32Array.from(stones),
     }
   }
   // Cache small world-anchored blocks. A flight updates only the entering
@@ -138,8 +129,7 @@ export function nursery(data: LandData) {
   return (x: number, z: number, east = 0, south = 0) => {
     const grasses: Float32Array[] = [],
       flowers: Float32Array[] = [],
-      reeds: Float32Array[] = [],
-      stones: Float32Array[] = []
+      reeds: Float32Array[] = []
     const next = new Map<string, ReturnType<typeof sow>>()
     const centerX = Math.floor(x / span),
       centerZ = Math.floor(z / span)
@@ -148,7 +138,7 @@ export function nursery(data: LandData) {
         const dx = (col + 0.5) * span - x,
           dz = (row + 0.5) * span - z
         const d = Math.sqrt(dx * dx + dz * dz)
-        if (d > 78) continue
+        if (d > 69) continue
         const key = col + ' ' + row
         const seen = cache.get(key)
         // Keep an extra block of margin behind and to each side. At steep
@@ -159,15 +149,14 @@ export function nursery(data: LandData) {
         }
         const plants = seen ?? sow(col, row)
         next.set(key, plants)
-        stones.push(plants.stones)
-        if (d < 69) reeds.push(plants.reeds)
+        reeds.push(plants.reeds)
         if (d < 51) {
           grasses.push(plants.grasses)
           flowers.push(plants.flowers)
         }
       }
     cache = next
-    return { grasses, flowers, reeds, stones }
+    return { grasses, flowers, reeds }
   }
 }
 export type Groundcover = ReturnType<ReturnType<typeof nursery>>
@@ -218,7 +207,6 @@ export function contacts(
           }
       }
   }
-  stamp(plants.stones, 1.16, 1)
   stamp(plants.grasses, 0.48, 0.61)
   stamp(plants.flowers, 0.15, 0.42)
   stamp(plants.reeds, 0.32, 0.86)

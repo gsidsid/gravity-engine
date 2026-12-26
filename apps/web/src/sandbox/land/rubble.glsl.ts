@@ -1,0 +1,145 @@
+import { rock_patch_glsl } from '../genesis/rockcache.glsl.ts'
+import { lighting, air } from './atmosphere.ts'
+
+const stoneOf = `
+attribute vec3 position,normal;
+attribute float stone;
+uniform highp sampler2D stones;
+uniform vec3 origin;
+uniform vec4 aperture;
+uniform float smallest;
+vec3 turned(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
+struct Stone{vec4 box,turn,name,rest,air;vec3 sides,up,foot;float size;};
+Stone read(){
+  Stone s;
+  int k=int(stone+.5);
+  s.box=texelFetch(stones,ivec2(0,k),0);
+  s.turn=texelFetch(stones,ivec2(1,k),0);
+  s.name=texelFetch(stones,ivec2(2,k),0);
+  s.rest=texelFetch(stones,ivec2(3,k),0);
+  s.air=texelFetch(stones,ivec2(4,k),0);
+  s.sides=texelFetch(stones,ivec2(5,k),0).xyz;
+  s.up=vec3(s.rest.x,sqrt(max(0.,1.-dot(s.rest.xy,s.rest.xy))),s.rest.y);
+  // Ships touch a finer ground than the one drawn away from them.
+  vec2 at=origin.xz+s.box.xz;
+  bool close=at.x>aperture.x&&at.x<aperture.z&&at.y>aperture.y&&at.y<aperture.w;
+  float down=close?0.:s.rest.w;
+  s.box.y-=down;
+  s.foot=origin+vec3(s.box.x,s.rest.z-down,s.box.z);
+  // Small stones sink into the ground before a coarser tile leaves them out.
+  float far=length(cameraPosition-(world*vec4(s.foot,1.)).xyz);
+  s.size=smoothstep(smallest,1.4*smallest,s.name.w/max(far,.01));
+  return s;
+}
+`
+/** Every stone in one draw a tile. Its colour is in its corners. */
+export const rubbleShader = {
+  vertexSource: `${lighting}${stoneOf}
+attribute vec4 paint;
+attribute float chart;
+uniform highp sampler2D patches;
+uniform float faced;
+flat varying vec4 sheet,turnOf;
+flat varying vec3 sides;
+flat varying float face;
+varying vec3 inBox,own;
+varying vec3 facing,local,seenFrom;
+varying vec4 skin;
+varying vec2 side;
+flat varying vec3 along,across;
+varying vec2 rest;
+void main(){
+  Stone s=read();
+  vec3 inside=position*s.sides,p=s.foot+(origin+s.box.xyz+turned(s.turn,inside)-s.foot)*s.size;
+  facing=turned(s.turn,normal);
+  local=p;skin=paint;
+  // The flat picture of the side that this triangle belongs to.
+  int axis=int(chart+.5)>>1,u=(axis+1)%3,v=(axis+2)%3;
+  vec3 a=vec3(0.),b=vec3(0.);a[u]=1.;b[v]=1.;
+  along=turned(s.turn,a);across=turned(s.turn,b);
+  side=vec2(inside[u],inside[v])+fract(s.name.xy*vec2(.7548777,.5698403)+chart*.381966)*7.;
+  // The stone's own picture in the shared texture, if it has one.
+  sheet=faced>.5?texelFetch(patches,ivec2(0,int(stone+.5)),0):vec4(0.);
+  inBox=position;own=normal;turnOf=s.turn;sides=s.sides;face=chart;
+  // Height over the ground in widths, and snow on the land around.
+  rest=vec2(dot(p-s.foot,s.up)/s.name.w,s.air.x);
+  seenFrom=cameraPosition-(world*vec4(p,1.)).xyz;
+  illuminate(p,s.air.zw);
+  gl_Position=s.size<=0.?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p,1.);
+}
+`,
+  fragmentSource: `${air}
+uniform sampler2D cover,grit;
+uniform highp sampler2D rock_tone,rock_form;
+flat varying vec4 sheet,turnOf;
+flat varying vec3 sides;
+flat varying float face;
+varying vec3 inBox,own;
+${rock_patch_glsl}
+vec3 turned(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
+uniform float extent;
+varying vec3 facing,local,seenFrom;
+varying vec4 skin;
+varying vec2 side;
+flat varying vec3 along,across;
+varying vec2 rest;
+void main(){
+  float range=length(seenFrom);
+  vec3 v=seenFrom/max(range,.01),round=normalize(facing),n=round;
+  vec3 tone;float relief,rough,hollow=0.;
+  if(rock_has(sheet,int(face+.5))){
+    RockPatch r=rock_patch(rock_tone,rock_form,inBox,normalize(own),int(face+.5),sides,sheet);
+    // The land is painted in display values, rock in linear ones.
+    tone=.86*pow(max(r.tone,vec3(0.)),vec3(.75));
+    rough=r.rough;hollow=r.pit;relief=clamp(.5+12.*r.height,0.,1.);
+    n=normalize(turned(turnOf,r.normal));
+  }else{
+  // Grit between the corners. It is flat where a pixel holds all of it.
+  vec4 fine=texture2D(grit,side*.83),coarse=texture2D(grit,side.yx*.21+.37);
+  vec2 lean=(fine.rg-.5)*.9+(coarse.rg-.5)*1.1;
+  n=normalize(n+along*lean.x+across*lean.y);
+  relief=.55*fine.b+.45*coarse.b;
+  tone=skin.rgb*(.62+.76*relief);rough=skin.a;
+  }
+
+  float clear=smoothstep(-.02,.5,rest.x);
+  float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*smoothstep(.15,.5,rest.y)*smoothstep(.02,.2,rest.x);
+  tone=mix(tone*(1.-.22*climateAir.y),vec3(.86,.89,.92),hold);
+  vec2 g=local.xz/extent+.5;
+  vec2 trees=crownShade(local.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);
+  float shaded=step(max(abs(g.x-.5),abs(g.y-.5)),.5)*sat(trees.g*.72+trees.r)*(1.-smoothstep(2370.,5390.,range));
+  float beam=illumination.r*(1.-.91*shaded);
+  float ao=illumination.g*(1.-.5*shaded)*mix(.4,1.,clear)*(.7+.6*relief)*(1.-.6*hollow);
+  float direct=max(0.,dot(n,sun))*smoothstep(-.1,.12,dot(round,sun)+.1);
+  vec3 ambient=vec3(.367,.429,.5)*ao*(.5+.5*n.y)+vec3(.17,.14,.09)*(.5-.5*n.y)*illumination.g*(1.+beam);
+  vec3 color=tone*(ambient+beamTint()*beam*1.36*direct);
+  float gloss=max(1.-rough,.5*climateAir.y);
+  color+=beamTint()*beam*direct*.25*gloss*gloss*pow(sat(dot(n,normalize(sun+v))),mix(6.,160.,gloss*gloss));
+  gl_FragColor=vec4(haze(color),1.);
+}
+`,
+}
+
+/** The shade of a stone on the slope it lies on: its triangles that face the
+ * sun, laid flat along the light. Each place is then covered once. */
+export const shadeShader = {
+  vertexSource: `${lighting}${stoneOf}
+varying float depth;
+void main(){
+  Stone s=read();
+  vec3 p=s.foot+(origin+s.box.xyz+turned(s.turn,position*s.sides)-s.foot)*s.size;
+  vec3 n=turned(s.turn,normal);
+  float low=dot(sun,s.up),h=dot(p-s.foot,s.up);
+  p+=s.up*(.012+.02*s.name.w)-sun*(max(h,0.)/max(low,.08));
+  illuminate(p,s.air.zw);
+  float far=length(cameraPosition-(world*vec4(p,1.)).xyz);
+  depth=illumination.r*smoothstep(.05,.2,low)*transmission*smoothstep(1.6*smallest,2.6*smallest,s.name.w/max(far,.01));
+  gl_Position=s.size<=0.||depth<=.01?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p,1.);
+}
+`,
+  fragmentSource: `
+precision highp float;
+varying float depth;
+void main(){gl_FragColor=vec4(0.,0.,0.,.72*depth);}
+`,
+}

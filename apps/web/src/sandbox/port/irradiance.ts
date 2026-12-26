@@ -99,9 +99,21 @@ export function bakeSite(scene: Scene, lamps: readonly Lamp[], site?: Site) {
   return volume
 }
 
-export function lightField(site?: Site) {
-  const { base, step, west, north } = grid(site)
-  return String.raw`
+/** Irradiance of the work lights alone, for surfaces shaded by the light stage. */
+export const lampField = (site?: Site) =>
+  place(
+    String.raw`
+  vec3 lumenLamps;
+  {
+    vec3 fieldUV=(siteP-vec3($west,$base,$north)+$half)/vec3($sx,$sy,$sz);
+    vec4 field=texture(portFlux,fieldUV);
+    lumenLamps=(vec3(1.,.52,.2)*field.r+vec3(.42,.72,1.)*field.g)*.55;
+  }`,
+    site,
+  )
+export const lightField = (site?: Site) =>
+  place(
+    String.raw`
   vec3 fieldUV=(siteP-vec3($west,$base,$north)+$half)/vec3($sx,$sy,$sz);
   vec4 field=texture(portFlux,fieldUV);
   float shelter=field.b*.38+field.a*.213;
@@ -109,7 +121,12 @@ export function lightField(site?: Site) {
   vec3 sodium=vec3(1.,.488,.168),xenon=vec3(.378,.697,1.);
   vec3 bounce=sodium*field.r+xenon*field.g;
   color.rgb+=bounce*(baseColor.rgb*.599+vec3(.093));
-`
+`,
+    site,
+  )
+function place(code: string, site?: Site) {
+  const { base, step, west, north } = grid(site)
+  return code
     .replace('$half', (step * 0.5).toFixed(1))
     .replace('$base', base + '.')
     .replace('$west', west + '.')

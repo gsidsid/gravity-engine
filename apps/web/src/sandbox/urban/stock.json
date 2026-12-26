@@ -1,0 +1,11 @@
+[
+  {"name":"maisonettes","half":[15,10],"heights":[11.6,15.2,18.8],"court":15},
+  {"name":"wintergarden","half":[21,13],"heights":[16.2,23.4,30.6],"court":18},
+  {"name":"arcade","half":[24,15],"heights":[23.4,34.2,45],"court":20},
+  {"name":"foundry","half":[24,18],"heights":[16,22,28],"court":24},
+  {"name":"depot","half":[18,14],"heights":[10.8,14.4,18],"court":22},
+  {"name":"exchange","half":[21,19],"heights":[64,96,144],"court":20},
+  {"name":"splitTower","half":[27,20],"heights":[100,164,228],"court":22},
+  {"name":"institute","half":[20,14],"heights":[17.8,25.8,33.8],"court":18},
+  {"name":"gallery","half":[18,12],"heights":[12.2,15.8,19.4],"court":16}
+]

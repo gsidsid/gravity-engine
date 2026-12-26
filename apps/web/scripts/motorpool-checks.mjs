@@ -29,7 +29,7 @@ const hooks = registerHooks({
 const { motor, roles, fleet } = await import('../src/sandbox/motorpool/index.ts')
 const { dutyOf, relativeTime } = await import('../src/sandbox/dispatch/duties.ts')
 const { frames, steerLock } = await import('../src/sandbox/motorpool/chassis.ts')
-const { phases, writeDrive } = await import('../src/sandbox/motorpool/traction.ts')
+const { phases, writeDrive, unpackBrake } = await import('../src/sandbox/motorpool/traction.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
 const { Yard } = await import('../src/sandbox/port/fabrication.ts')
 const { traffic, contact, timetable, assignVehicle, assignedRole } =
@@ -650,8 +650,25 @@ function driveAt(track, t) {
   const pose = [...p]
   writeDrive(track, t, p, phase, 0, demand)
   assert.deepEqual(p, pose)
-  return { pose, phase, demand }
+  // The brake shares its channel with the number of the vehicle.
+  const [brake, lot] = unpackBrake(demand[3])
+  assert.ok(brake >= 0 && brake <= 1 && Number.isInteger(lot) && lot > 0)
+  demand[3] = brake
+  return { pose, phase, demand, lot }
 }
+
+test('vehicles of one batch keep a number of their own through time and brakes', () => {
+  const clock = timetable({ x: 19, z: -18, width: 92, depth: 165, radius: 22, y: 0.08 }, 14)
+  const numbers = Array.from({ length: 12 }, (_, i) => {
+    const at = (i * clock.period) / 12
+    const track = (t) => clock.at(t + at)
+    assignVehicle(track, 'cargo', clock.wheels(1, at))
+    const { lot } = driveAt(track, 0)
+    for (let t = -3; t < clock.period; t += 1.7) assert.equal(driveAt(track, t).lot, lot)
+    return lot
+  })
+  assert.ok(new Set(numbers).size > 7, numbers.join())
+})
 
 test('front and rear kingpins follow measured velocities in opposite lanes, through braking and seeks', (t) => {
   const road = { x: 19, z: -18, width: 92, depth: 165, radius: 22, y: 0.08 }

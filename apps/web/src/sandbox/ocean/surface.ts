@@ -1,0 +1,497 @@
+import { surfaceOutputs } from '../light/glsl'
+import { airflowGLSL } from '../particles/airflow'
+import { bathymetrySource } from './bathymetry'
+import { heightRange, patches, slopeRange } from './cascades'
+import { swellCount } from './waves'
+
+// The sea as the light pipeline sees it. This shader decides shape, colour and
+// foam, and hands them over. It never lights itself.
+
+const shared = `
+precision highp float;
+precision highp int;
+uniform vec4 swells[${swellCount}];
+uniform vec4 seaState;     // seconds, frame number, wind m/s, wash of the engine
+uniform vec2 airflow;
+uniform vec4 impact;
+uniform vec2 contactPoint;
+uniform vec4 surf;         // period s, height m, gravity, seconds foam lasts
+uniform vec4 patchAt[3];
+uniform sampler2D long_,middle_,fine_;
+uniform highp sampler2D coast;
+${bathymetrySource}
+varying vec3 location;
+varying vec3 worldPoint;
+varying vec4 blow;
+uniform vec2 ice;          // share of the surface under ice, thickness in metres
+float saturate(float x){return clamp(x,0.,1.);}
+float hash(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+float value(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}
+float front(vec2 p,float age){
+  vec2 d=p-contactPoint-airflow*(.054*age);
+  float radius=length(d);
+  float bend=sin(dot(d,vec2(.21,.37))+.13*age)+.48*sin(dot(d,vec2(.57,-.28))-.39*age);
+  return radius-3.1-6.7*age+bend*(.43+.137*age);
+}
+float wake(vec2 p,float age){
+  return exp(-abs(front(p,age))*.35)*smoothstep(0.,.21,age)*exp(-age*.39);
+}
+// Turned and shifted copies on a triangular lattice, so a patch never repeats.
+vec4 copyOf(sampler2D map,vec2 d,vec2 cell,vec2 dx,vec2 dy){
+  vec3 h=fract(mod(cell.xyx,4093.)*vec3(.1031,.1939,.1271));
+  h+=dot(h,h.yzx+27.87);
+  vec3 r=fract((h.xxy+h.yxx)*h.zyx);
+  vec2 t=normalize(vec2(1.,(r.z-.5)*.7));
+  mat2 turn=mat2(t.x,t.y,-t.y,t.x);
+  vec2 uv=turn*vec2(d.x+.5*d.y,.8660254*d.y)+r.xy;
+  vec4 s=textureGrad(map,uv,turn*dx,turn*dy);
+  s.rgb-=.5019607843;
+  s.rg=s.rg*turn;
+  return s;
+}
+// Slope east and south, height in metres, foam.
+vec4 patchwork(sampler2D map,int i,float metres,vec2 p,vec2 dx,vec2 dy){
+  // The jitter of the temporal filter averages what this keeps too sharp.
+  vec2 uv=p/metres;dx*=.55/metres;dy*=.55/metres;
+  vec2 skew=vec2(uv.x-.577350269*uv.y,1.154700538*uv.y)+patchAt[i].xy;
+  vec2 f=fract(skew),cell=floor(skew)+patchAt[i].zw;
+  float top=step(1.,f.x+f.y);
+  vec3 w=vec3(abs(1.-f.x-f.y),mix(f,1.-f.yx,top));
+  w*=w;
+  vec4 a=copyOf(map,f-top,cell+top,dx,dy),
+    b=copyOf(map,f-vec2(1.,0.),cell+vec2(1.,0.),dx,dy),
+    c=copyOf(map,f-vec2(0.,1.),cell+vec2(0.,1.),dx,dy);
+  vec3 sum=(w.x*a.rgb+w.y*b.rgb+w.z*c.rgb)*inversesqrt(dot(w,w));
+  float foam=(w.x*a.a+w.y*b.a+w.z*c.a)/(w.x+w.y+w.z);
+  return vec4(sum.rg*${(slopeRange * 255) / 127},sum.b*metres*${(heightRange * 255) / 127},foam);
+}
+// Swell travels in groups. Beyond the reach of the ship each wave swells and
+// fades over some hundred metres, so the fixed set never shows its pattern.
+vec2 groups(vec2 p){
+  vec2 q=(p+shoreOrigin)*.0037;
+  return 6.2831853*vec2(value(q)+.5*value(q*2.3+7.),value(q+31.)+.5*value(q*2.3+53.));
+}
+// Its crests also bend, so that no two trains keep crossing at the same angle.
+float strayed(vec2 g,int i,float far){float a=float(i)*2.4+1.1;return 1.5*far*(g.x*cos(a)-g.y*sin(a));}
+float grouped(vec2 g,int i,float far){float a=float(i)*2.4;return 1.+.85*far*sin(1.6*(g.x*cos(a)+g.y*sin(a))+a);}
+struct Shore{float seconds;vec2 toward;float fetch_;};
+Shore shoreAt(vec2 at){
+  vec2 p=at+shoreOrigin;
+  if(shelfBox.w==0.||edgeDistance(p,shelfBox)<=0.)return Shore(1e4,vec2(0.),1e6);
+  float n=shelfBox.w;
+  vec2 a=clamp((p-shelfBox.xy)*shelfBox.z,0.,.999999)*4096.;
+  vec2 x=fetchBed(shelf,axisCell(floor(a.x),n),n).xy,z=fetchBed(shelf,axisCell(floor(a.y),n),n).zw;
+  vec2 g=min(vec2(n-1.0001),mix(vec2(x.x,z.x),vec2(x.y,z.y),fract(a)));
+  ivec2 i=ivec2(floor(g));vec2 f=fract(g);
+  vec4 c=mix(mix(texelFetch(coast,i,0),texelFetch(coast,i+ivec2(1,0),0),f.x),
+    mix(texelFetch(coast,i+ivec2(0,1),0),texelFetch(coast,i+ivec2(1),0),f.x),f.y);
+  return Shore(c.x,c.yz,c.w);
+}
+// Length of the longest wave this wind has raised over this fetch
+// (JONSWAP, Hasselmann et al. 1973).
+float grown(float fetch_){
+  float wind=max(1.,seaState.z);
+  float w=22.*pow(surf.z*surf.z/(wind*max(8.,fetch_)),.333333);
+  w=max(w,.87*surf.z/wind);
+  return 6.2831853*surf.z/(w*w);
+}
+// Waves running up a beach. x: height, y: its change per second of travel,
+// z: foam, w: sheet of water sliding up and down the sand.
+vec4 breaker(vec2 at,Shore s,float depth){
+  vec2 p=at+shoreOrigin;
+  float beat=(seaState.x+s.seconds)/surf.x+.9*value(p*.013)+.35*value(p*.041);
+  float n=floor(beat),a=beat-n-.5;
+  float strength=.3+.7*value(p*.019+n*vec2(17.3,9.1));
+  float open=min(1.,.18+sqrt(s.fetch_/9000.));
+  float tall=surf.y*open*strength;
+  float high=min(tall*clamp(pow(2.*surf.y/max(.02,depth),.25),1.,1.5),.78*max(0.,depth));
+  float broken=smoothstep(.55,.95,tall*1.25/max(.02,depth));
+  // Fades into the open sea, where the other waves take over.
+  float zone=1.-smoothstep(5.,14.,depth/max(.05,surf.y));
+  float ahead=mix(10.,46.,smoothstep(.2,.8,tall/max(.02,depth))),behind=mix(9.,6.,broken);
+  float ends=smoothstep(.5,.3,abs(a));
+  float w=(a<0.?exp(a*ahead):exp(-a*behind))*ends;
+  float slope=(a<0.?ahead:-behind)*w/surf.x;
+  float foam=broken*(a<0.?exp(a*70.):exp(-a*surf.x/surf.w))*strength;
+  float x=saturate(a*2.);
+  float sheet=a<0.?0.:tall*1.5*4.*x*(1.-x)*sqrt(1.-x)*exp(-max(0.,depth)/max(.02,tall*.7));
+  return vec4(high*w*zone,high*slope*zone,foam*zone,sheet);
+}
+`
+
+export const vertexSource =
+  shared +
+  airflowGLSL +
+  `
+attribute vec3 position;
+uniform mat4 worldViewProjection,world;
+void main(){
+  vec2 plane=position.xz;
+  float t=seaState.x,r=length(plane),gap=r*.031+.22;
+  float y=0.;
+  vec2 curl=vec2(0.);
+  float far=smoothstep(60.,420.,r);
+  vec2 set=groups(plane);
+  for(int i=0;i<${swellCount};i++){
+    vec4 w=swells[i];
+    w.z*=grouped(set,i,far);
+    float k=length(w.xy);
+    float fade=1.-smoothstep(1.7,3.14,k*gap);
+    float angle=dot(w.xy,plane)+w.w+strayed(set,i,far);
+    y+=fade*w.z*sin(angle);
+    curl+=w.xy*w.z*fade*cos(angle);
+  }
+  // Keep the exact surface of the solver where the ship can touch it.
+  float away=smoothstep(14.,70.,r);
+  Shore s=shoreAt(plane);
+  float depth=bedDepth(plane);
+  float longest=grown(s.fetch_*(1.-.97*ice.x));
+  vec2 e=vec2(gap,0.);
+  if(away>0.){
+    y+=away*patchwork(long_,0,${patches[0].metres}.,plane,e,e.yx).z*smoothstep(8.,60.,longest)*(1.-smoothstep(9.,30.,gap));
+    y+=away*patchwork(middle_,1,${patches[1].metres},plane,e,e.yx).z*smoothstep(1.,7.,longest)*1.4*(1.-smoothstep(.8,2.6,gap));
+  }
+  float chop=smoothstep(4.,12.,r)*(1.-smoothstep(25.,86.,r));
+  plane+=chop*.59*curl;
+  if(depth<14.*surf.y+1.){
+    y*=smoothstep(-.1,1.2,depth/max(.1,surf.y));
+    vec4 b=breaker(plane,s,depth);
+    y+=b.x*(1.-smoothstep(2.,9.,gap))+b.w;
+  }
+  float wash=seaState.w*exp(-r*.044);
+  float deflect=sin(dot(plane,vec2(.29,.117))-t)+.71*sin(dot(plane,vec2(-.11,.51))+1.15*t);
+  y+=.113*wash*sin(1.64*r+deflect-11.*t)*smoothstep(.0,4.,r);
+  y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
+  location=vec3(plane.x,y,plane.y);
+  worldPoint=(world*vec4(location,1.)).xyz;
+  // Only what ships do to the air. Its own gusts are drawn in every pixel.
+  vec3 above=worldPoint+vec3(0.,.5,0.);
+  blow=vec4(airAt(above).xyz-airWind.xyz-airPlace.w*airGust(above),0.);
+  blow.w=length(blow.xyz);
+  gl_Position=worldViewProjection*vec4(location,1.);
+}`
+
+const share = (i: number) => {
+  const { from, to } = patches[i]
+  return `resolved(pixel,${from.toFixed(3)},${Math.log2(to / from).toFixed(4)})`
+}
+
+export const fragmentSource =
+  shared +
+  surfaceOutputs +
+  `
+uniform vec3 cameraPosition,sun;
+uniform vec3 absorbs,scatters,bed;
+uniform vec4 body;         // slope variance of the three patches, relative index into the liquid
+uniform float rain;
+uniform sampler2D pattern;
+float swell(vec2 p,out vec2 slope,out float crowd,out float before){
+  float height=0.;slope=vec2(0.);crowd=0.;before=0.;
+  float far=smoothstep(60.,420.,length(p));
+  vec2 set=groups(p);
+  for(int i=0;i<${swellCount};i++){
+    vec4 w=swells[i];
+    w.z*=grouped(set,i,far);
+    float angle=dot(w.xy,p)+w.w+strayed(set,i,far),k=length(w.xy);
+    float footprint=fwidth(angle),fade=exp(-.35*footprint*footprint);
+    float y=w.z*sin(angle)*fade;
+    height+=y;slope+=w.z*cos(angle)*w.xy*fade;crowd+=y*k;
+    // The same place 1.8 seconds ago: foam stays when its crest moves on.
+    before+=w.z*k*fade*sin(angle+1.8*sqrt(surf.z*k));
+  }
+  return height;
+}
+// Floes: signed distance inside the nearest edge in metres, a number per floe.
+vec2 floes(vec2 p,float size,float gap){
+  vec2 q=p/size,c=floor(q),f=q-c,near=vec2(0.),home=vec2(0.);
+  float best=9.,edge=9.;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    vec2 g=vec2(x,y),h=vec2(hash(c+g),hash(c+g+71.7)),r=g+.12+.76*h-f;
+    float d=dot(r,r);
+    if(d<best){best=d;near=r;home=g;}
+  }
+  for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
+    vec2 g=home+vec2(x,y),r=g+.12+.76*vec2(hash(c+g),hash(c+g+71.7))-f,d=r-near;
+    if(dot(d,d)>1e-5)edge=min(edge,dot(.5*(near+r),normalize(d)));
+  }
+  return vec2(edge*size-gap,hash(c+home+13.1));
+}
+// Ice at a place: depth inside a floe (below 0 is open water), its number.
+vec2 iceAt(vec2 p){
+  float dense=saturate(ice.x+.5*(value(p*.0031)-.5)*(1.-ice.x)*4.*ice.x);
+  vec2 bent=p+vec2(value(p*.09),value(p*.09+31.))*7.+vec2(value(p*.7),value(p*.7+31.))*.9
+    +vec2(value(p*3.1),value(p*3.1+31.))*.22;
+  float gap=mix(16.,.35,sqrt(dense));
+  // Some plates are whole, others have broken up into pieces of any size.
+  vec2 a=floes(bent+14.*vec2(value(p*.021),value(p*.021+57.)),190.,gap*1.6);
+  if(a.y>.42){
+    vec2 b=floes(bent,a.y>.75?27.:58.,a.y>.75?gap*.7:gap);
+    a=vec2(min(a.x,b.x),b.y);
+  }
+  // Broken pieces crowd the leads between the large floes.
+  if(a.x<0.&&dense>.08){
+    vec2 b=floes(bent*mat2(.8,.6,-.6,.8),6.5,mix(2.2,.12,dense));
+    if(b.y>dense)b.x=-1.;
+    a=vec2(b.x,b.y+2.);
+  }
+  return a;
+}
+// Share of a patch's slope that pixels of this size can still show.
+float resolved(float pixel,float from,float octaves){return saturate(log2(2.2/(pixel*from))/octaves);}
+vec2 rings(vec2 p,float t,float amount){
+  vec2 sum=vec2(0.);
+  for(int k=0;k<3;k++){
+    vec2 q=p*(2.3+float(k)*1.3)+float(k)*7.7,c=floor(q);
+    float h=hash(c+.5),beat=t*(1.2+.5*h)+h*9.;
+    if(hash(c+floor(beat)*3.1)>amount)continue;
+    vec2 centre=.3+.4*vec2(hash(c+floor(beat)*1.7),hash(c+floor(beat)*2.3+4.));
+    vec2 d=fract(q)-centre;float r=length(d),age=fract(beat);
+    sum+=d/max(r,.02)*sin(clamp((r-age*.4)*50.,-9.42,3.1416))*(1.-age)*(1.-age)*smoothstep(.5,.3,max(abs(fract(q.x)-.5),abs(fract(q.y)-.5)));
+  }
+  return sum;
+}
+void main(){
+  vec3 toEye=cameraPosition-worldPoint;
+  float dist=max(length(toEye),.001);
+  vec3 v=toEye/dist;
+  vec2 p=location.xz,chart=p+shoreOrigin;
+  float t=seaState.x,wind=seaState.z,radius=length(p);
+  vec2 px=dFdx(p),py=dFdy(p);
+  float pixel=max(length(px),length(py));
+  // Trilinear filtering with four taps along the longer side of the pixel.
+  pixel=max(.6*min(length(px),length(py)),pixel*.3);
+
+  Shore s=shoreAt(p);
+  float still=bedDepth(p),depth=still+location.y;
+  float longest=grown(s.fetch_*(1.-.97*ice.x));
+
+  // Gusts darken the water in cat's paws. Films gathered in rows along the
+  // wind calm it. Both reach the horizon, where single waves no longer show.
+  vec2 down=wind>.2?airflow/wind:vec2(.8,.6);
+  vec2 moving=chart-airflow*t*.7;
+  float gust=value(moving*.0017)*.5+value(moving*.0061+3.)*.32+value(moving*.021+9.)*.18;
+  vec2 row=vec2(dot(chart,down),dot(chart,vec2(-down.y,down.x)));
+  float bent=value(chart*.0043)*3.+value(chart*.017)*.8;
+  float film=value(vec2(row.x*.0031,row.y*.019+bent))*.6+value(vec2(row.x*.011,row.y*.061+bent*2.))*.4;
+  film+=.2*(value(chart*.11)-.5)+.12*(value(chart*.47)-.5);
+  film=smoothstep(.44,.92,film)*smoothstep(1.5,3.,wind)*(1.-smoothstep(11.,17.,wind));
+  float rough_=mix(.55,1.5,smoothstep(.25,.75,gust));
+  // Air dragged along by a ship that passes low is a gust of its own: ripples
+  // rise under it within a second and break up the films.
+  float puff=smoothstep(.4,5.,blow.w);
+  float ruffle=rough_*(1.-.72*film*(1.-puff))*(1.+1.5*puff);
+
+  vec2 slope;float crowd,before;
+  float level=swell(p,slope,crowd,before);
+  float a0=smoothstep(8.,60.,longest),a1=1.65*smoothstep(1.,7.,longest)*mix(1.,rough_,.45),a2=1.45*smoothstep(.02,.6,longest)*ruffle;
+  vec4 w0=vec4(0.),w1=vec4(0.),w2=vec4(0.);
+  if(pixel<40.)w0=patchwork(long_,0,${patches[0].metres}.,p,px,py)*vec4(a0,a0,a0,1.);
+  // Bent and uneven, or a small water shows one ripple all over.
+  vec2 stray=4.6*vec2(value(chart*.037),value(chart*.037+17.))+1.5*vec2(value(chart*.13),value(chart*.13+17.));
+  float lively=mix(.6,1.45,smoothstep(.15,.85,.4*value(row*vec2(.02,.05)+bent)+.35*value(moving*.09+5.)+.25*value(moving*.27+9.)));
+  a1*=mix(lively,1.,smoothstep(6.,30.,longest));a2*=mix(lively,1.,smoothstep(6.,30.,longest));
+  if(pixel<6.)w1=patchwork(middle_,1,${patches[1].metres},p+.6*w0.xy+stray,px,py)*vec4(a1,a1,a1,1.);
+  if(pixel<.7)w2=patchwork(fine_,2,${patches[2].metres},p+.1*w1.xy,px,py)*vec4(a2,a2,a2,1.);
+  // Short ripples ride on the crests and are stretched thin in the troughs.
+  w2.xy*=1.+clamp(1.6*(crowd+w0.z*.08+w1.z*.6),-.5,.7);
+  slope+=w0.xy+w1.xy+w2.xy;
+  // What a pixel cannot show, it spreads.
+  float hidden=body.x*a0*a0*(1.-${share(0)})+body.y*a1*a1*(1.-${share(1)})+body.z*a2*a2*(1.-${share(2)});
+
+  float damp=smoothstep(-.1,1.2,still/max(.1,surf.y));
+  // Ice takes the short waves out of the water between the floes.
+  slope*=mix(.25,1.,damp)*(1.-.65*ice.x);
+  vec4 wave=vec4(0.);
+  if(still<14.*surf.y+1.){
+    wave=breaker(p,s,still);
+    slope+=wave.y*s.toward;
+  }
+
+  // Exhaust, the wake of the ship and rain.
+  vec2 radial=p/max(.01,radius);
+  float wash=seaState.w*exp(-radius*.04),age=impact.x,splash=wake(p,age)*impact.y;
+  float gale=blow.w*blow.w/(blow.w*blow.w+90.);
+  slope+=w2.xy*(1.8*wash+1.6*gale)-blow.xz/max(1.,length(blow.xz))*.07*gale;
+  float swirl=sin(dot(p,vec2(.29,.117))-t)+.71*sin(dot(p,vec2(-.11,.51))+1.15*t);
+  slope+=radial*.171*wash*cos(radius*1.64+swirl-11.*t);
+  slope-=(p-contactPoint)/max(.01,length(p-contactPoint))*.57*splash*sin(front(p,age)*1.38);
+  hidden+=.02*gale+.012*wash;
+  if(rain>0.){
+    float hit=saturate(rain/14.),close=1.-smoothstep(18.,55.,dist);
+    if(close>0.)slope+=.3*close*rings(chart,t,.12+.8*hit);
+    hidden+=.006*sqrt(hit)*(1.-close);
+  }
+
+  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
+  bool under=v.y<0.&&dot(n,v)<0.;
+  if(under){
+    // From below, light arrives only through the window overhead.
+    vec3 out_=refract(-v,-n,1./body.w);
+    vec3 deep=.33*scatters/(absorbs+scatters);
+    lumenSurface(-n,deep+.25*step(.5,dot(out_,out_))*exp(-absorbs*dist),.4,0.,.6,1.,1.,0.);
+    gl_FragColor=vec4(0.);
+    return;
+  }
+  // Lean a face that a filtered slope turned away just far enough to be seen.
+  n=normalize(n+v*max(0.,.02-dot(n,v)));
+
+  // Foam: crests of the wind sea, of the swell now and shortly ago, surf,
+  // the engine and the splash.
+  float force=smoothstep(4.,16.,wind);
+  float ridge=max(smoothstep(.2,.42,crowd+.5*w0.z*.1),.75*smoothstep(.2,.42,before));
+  float torn=.7*w0.a+1.05*w1.a+.35*w2.a*smoothstep(.02,.3,w1.a+.6*w0.a);
+  // Only a tall crest makes foam without holes.
+  torn=min(torn,.19+.13*ridge+.6*w0.a);
+  float foam=torn*mix(.62,1.4,ridge)*smoothstep(4.,40.,longest)+.45*ridge*force*(.3+w1.a+.3*gust);
+  // In a gale the wind draws old foam out into rows.
+  float rows=value(vec2(row.x*.017+bent,row.y*.23+bent*7.))*.6+value(vec2(row.x*.09,row.y*.9+bent*9.))*.4;
+  foam=1.35*foam+.36*smoothstep(13.,24.,wind)*smoothstep(.52,.8,rows)*(.5+gust);
+  foam=min(foam,.44+.22*ridge);
+  foam=max(foam,wave.z*1.1);
+  float len=max(.01,dot(contactPoint,contactPoint)),h=clamp(dot(p,contactPoint)/len,0.,1.);
+  float churn=impact.y*exp(-age*.32)*exp(-length(p-h*contactPoint)/(5.+2.4*age));
+  foam=max(foam,max(1.15*splash+.8*churn,max(1.3*wash*smoothstep(.1,.7,wash),1.1*gale*gale)));
+  // A line of froth marks the edge of the sheet on the sand.
+  foam=max(foam,.75*smoothstep(.0,.02,wave.w)*smoothstep(.07,.015,depth));
+  if(surf.w<.1)foam*=.15;
+  vec2 fp=chart+.35*slope;
+  vec4 weave=mix(texture2D(pattern,fp*.23),texture2D(pattern,mat2(.8,.6,-.6,.8)*fp*.61),.38);
+  vec4 wide=texture2D(pattern,mat2(.6,-.8,.8,.6)*chart*.047+.02*slope);
+  // Froth: bubbles of all sizes, drawn out in streaks where exhaust drives it.
+  float grain=.5;
+  if(foam>.04&&pixel<.4){
+    float streak=.5;
+    if(gale>.03){
+      // Two sets of lumps slide outwards in turns, each smeared along its way.
+      vec2 along=blow.xz/max(.01,length(blow.xz));
+      streak=0.;
+      for(int k=0;k<2;k++){
+        float phase=fract(t*1.3+.5*float(k)),share_=1.-abs(2.*phase-1.);
+        vec2 q=chart-along*phase*4.5+float(k)*37.;
+        streak+=share_*(.24*(value(q*2.1)+value((q+along*.3)*2.1)+value((q+along*.6)*2.1))
+          +.14*(value(q*9.)+value((q+along*.09)*9.)));
+      }
+      streak=.5+(streak-.5)*1.5;
+    }
+    grain=.5*texture2D(pattern,fp*.83).a+.3*texture2D(pattern,mat2(.6,.8,-.8,.6)*fp*1.9).a+.2*texture2D(pattern,fp.yx*4.3).g;
+    grain=mix(grain,.45*grain+.65*streak,smoothstep(.15,.6,gale));
+    grain=mix(grain,.5,smoothstep(.1,.4,pixel));
+  }
+  float need=.12+.9*mix(weave.r,wide.r,.35)+.55*(.5-grain);
+  float plain=smoothstep(.12,.9,pixel);
+  // From afar a whitecap is a torn line along its crest, not a spot.
+  float torn_=.5*value(row*vec2(.55,.15)+bent)+.5*value(row*vec2(.19,.05)+7.);
+  float afar=saturate(foam*mix(.05,1.9,smoothstep(.4,.72,torn_))-.1);
+  float cover=mix(smoothstep(need-.1,need+.12,foam),mix(afar,saturate(foam*.95-.06),saturate(2.*foam-1.2)),plain);
+  float thick=cover*mix(.45+.55*weave.a,1.,saturate(foam-.7));
+
+  // Colour from below. Bubbles under old foam turn the water milky.
+  vec3 back=scatters+vec3(.05,.062,.06)*foam*foam*(1.-exp(-depth));
+  vec3 fade=absorbs+back,deep=.33*back/(absorbs+back);
+  vec3 ray=refract(-v,n,1./body.w);
+  float down2=max(.3,-ray.y);
+  vec3 column=deep;
+  float clear=exp(-min(80.,depth*(1./down2+1.15)*min(fade.r,min(fade.g,fade.b))));
+  if(clear>.004&&still<60.){
+    // The bed, where the bent ray meets it.
+    vec2 at=p+ray.xz/down2*min(depth,12.);
+    float below=max(.0,bedDepth(at)+location.y);
+    below=mix(depth,below,step(.0,below));
+    vec2 b=at+shoreOrigin;
+    float grain=value(b*.9)*.45+value(b*3.7)*.33+value(b*17.)*.22*(1.-plain);
+    // Ripple marks lie across the way the waves come in.
+    vec2 toward=s.toward/max(1e-4,length(s.toward));
+    float ridges=.5+.5*sin(dot(b,toward)*27.+19.*value(b*.33)+9.*value(b*1.3)+3.*value(b*4.1));
+    vec3 ground=bed*(.62+.6*grain)*mix(1.,.9+.16*ridges*smoothstep(.35,.65,value(b*.21+5.)),(1.-smoothstep(.02,.2,pixel))*smoothstep(.1,.4,depth));
+    ground*=mix(1.,.55,smoothstep(.55,.8,value(b*.11)*.7+value(b*.53)*.3));
+    // Ripples gather sunlight into a moving net. It is sharp near its focus,
+    // blurs and fades below, and is bright only where the ripples suit it.
+    float blurred=log2(1.5+abs(below-.6)*2.2);
+    vec2 cp=b*1.05+.09*vec2(value(b*.7),value(b*.7+9.))+sun.xz*below*.25;
+    float one=texture2D(pattern,cp+t*vec2(.036,.022),blurred).b,two=texture2D(pattern,cp.yx*1.27-t*vec2(.029,.041),blurred).b;
+    float net=min(one,two);net*=sqrt(net);
+    float uneven=smoothstep(.2,.8,.55*value(b*.31+t*.11)+.45*value(b*1.1-t*.17));
+    float light=1.+(net*24./(1.+net*4.)-.9)*.3*(.08+.92*uneven*uneven)*smoothstep(.03,.4,below)*exp(-.3*below)*(1.-plain);
+    vec3 through=exp(-min(vec3(60.),fade*below*(1./down2+1.15)));
+    column=deep*(1.-through)+ground*light*through;
+  }
+  // Thin crests let the sun through towards the eye.
+  float toward_=pow(saturate(dot(-v.xz,sun.xz)/max(.05,length(sun.xz))),3.);
+  float crest=saturate(.28*level+.5*w0.z*.3+w1.z*.9+.5*wave.x/max(.1,surf.y));
+  vec3 glow=exp(-absorbs*7.)*(scatters/(scatters.r+scatters.g+scatters.b))*crest*toward_*(.35+2.*max(0.,dot(n.xz,v.xz)))*.13*max(0.,sun.y+.15);
+
+  float facing=(body.w-1.)/(body.w+1.);
+  facing*=facing;
+  float rough=pow(2.*(hidden+.00012+.0004*ruffle),.25);
+  // Grains of froth shade each other and round off the waves below them.
+  if(cover>.02&&pixel<.4){
+    vec2 e=vec2(max(.012,.3*pixel),0.);
+    // Thick froth has no windows, only lumps and hollows.
+    thick=mix(thick,cover*(.62+.5*grain),saturate(1.6*foam-.7));
+    float c=texture2D(pattern,fp*.23).a+.4*texture2D(pattern,fp*.83).a;
+    vec2 relief=vec2(texture2D(pattern,(fp+e)*.23).a+.4*texture2D(pattern,(fp+e)*.83).a-c,
+      texture2D(pattern,(fp+e.yx)*.23).a+.4*texture2D(pattern,(fp+e.yx)*.83).a-c);
+    // It fills the ripples it lies on, and light seeps from lump to lump: only
+    // steep slopes turn from a low sun, and softly.
+    vec2 tilt=n.xz/n.y;
+    tilt*=mix(1.,1./(1.+length(tilt)*7.),cover*saturate(1.6*foam-.4));
+    n=normalize(vec3(tilt.x-relief.x*(.012/e.x)*cover,1.,tilt.y-relief.y*(.012/e.x)*cover));
+  }
+  vec3 white=vec3(.76,.79,.79)*mix(.62,1.,thick)*mix(1.,.3+1.1*smoothstep(.12,.8,grain),smoothstep(.02,.3,cover));
+  float film2=smoothstep(0.,.06,depth);
+  float veil=saturate(thick*1.15);
+  if(ice.x>0.){
+    // Floes stand out of the water by about a tenth of their thickness. The
+    // eye meets the top first, then the wall below it.
+    float board=ice.y*.13,lean=board/max(.12,v.y);
+    vec2 at=chart+v.xz*lean;
+    vec2 floe=iceAt(at),foot=iceAt(chart);
+    float soft=max(.02,.7*pixel),on=smoothstep(-soft,soft,floe.x),wall=smoothstep(-soft,soft,foot.x)*(1.-on);
+    if(max(on,wall)>.5){
+      bool small=floe.y>1.5;
+      vec2 e=vec2(max(.12,pixel),0.);
+      float bank=value(at*.35)*.55+value(at*1.7)*.2+value(at*7.)*.05*(1.-plain);
+      // The wind carves the snow into low ribs along its way.
+      float ribs=value(vec2(dot(at,down)*.55,dot(at,vec2(-down.y,down.x))*3.1)+2.*value(at*.4));
+      float ridge=pow(1.-abs(2.*value(at*.05+floe.y*9.)-1.),9.);
+      vec2 tilt=vec2(value((at+e)*.35)-value(at*.35),value((at+e.yx)*.35)-value(at*.35))*.16/e.x
+        +vec2(value((at+e)*1.7)-value(at*1.7),value((at+e.yx)*1.7)-value(at*1.7))*.05/e.x;
+      tilt*=1.+5.*ridge;
+      tilt+=vec2(-down.y,down.x)*(ribs-.5)*.34*(1.-smoothstep(.05,.3,pixel));
+      // Snow lies on the old ice; the wind sweeps some of it bare. Rims are wet.
+      float snow=smoothstep(.22,.42,bank+.2*ridge+.25*floe.y*(small?0.:1.))*smoothstep(.05,.9,floe.x);
+      vec3 bare=mix(vec3(.22,.42,.47),vec3(.5,.63,.66),saturate(ice.y*.5+.4*value(at*.9)));
+      // Old snow is grey and packed in places, and rubble piles up along ridges.
+      float worn=.55*value(at*.043+floe.y*31.)+.3*value(at*.19)+.15*value(at*.83);
+      float rubble=smoothstep(.25,.8,ridge)*(1.-smoothstep(.1,.6,pixel));
+      vec3 cap=mix(bare,mix(vec3(.56,.62,.66),vec3(.82,.84,.85),smoothstep(.25,.62,worn)),snow);
+      vec2 lump=vec2(value(at*2.3+floe.y),value(at*2.3+floe.y+41.))-.5;
+      tilt+=lump*1.5*rubble;
+      // Crusts and grains, for an eye that stands on it.
+      float close=1.-smoothstep(.012,.06,pixel);
+      if(close>0.){
+        vec2 crust=vec2(value(at*6.+3.),value(at*6.+77.))+.6*vec2(value(at*23.),value(at*23.+51.))-.8;
+        tilt+=.22*close*crust;cap*=1.-.16*close*value(at*vec2(13.,17.));
+      }
+      cap=mix(cap,bare*1.15,.55*rubble*smoothstep(.45,.7,value(at*1.4+3.)));
+      vec3 flat_=normalize(vec3(-tilt.x*snow,1.,-tilt.y*snow));
+      if(on<=.5){
+        // The wall: clear blue ice, dark where the water wets it.
+        flat_=normalize(vec3(v.x,.35,v.z));cap=bare*vec3(.62,.86,.95);snow=0.;
+      }
+      lumenSurface(flat_,cap,mix(.22,.86,snow),0.,1.,on>.5?1.:.75,1.,0.);
+      gl_FragColor=vec4(0.);
+      return;
+    }
+    // Under the rim the ice goes on and shines through; brash calms the lead.
+    float under_=saturate(1.+foot.x/(1.2*ice.y+.2));
+    column=mix(column,vec3(.05,.17,.19),.7*under_*under_);
+  }
+  // The last centimetres dissolve, so the real ground shows through.
+  float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(seaState.y,64.),vec2(.06711056,.00583715))));
+  if(shelfBox.w>0.&&max(film2,veil*step(.0,depth))<=dither)discard;
+  bool froth=veil+.5*(dither-.5)>.36;
+  lumenSurface(n,mix(column,white,veil),mix(clamp(rough,.09,.62),.88,veil),froth?0.:facing,1.,mix(1.,.8+.2*thick,cover),froth?1.:5.,0.);
+  gl_FragColor=vec4(pow(glow*(1.-veil),vec3(1./2.2)),0.);
+}`
