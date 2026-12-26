@@ -14,6 +14,8 @@ pub fn probe() -> Result<String, String> {
 #[cfg(feature = "contact")]
 mod contact;
 #[cfg(feature = "trajectory")]
+mod pull;
+#[cfg(feature = "trajectory")]
 mod sandbox;
 #[cfg(feature = "surface")]
 mod surface;

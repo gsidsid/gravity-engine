@@ -7,7 +7,7 @@
 //! an authoritative query.
 pub mod bedrock;
 mod ecology;
-mod globe;
+pub mod globe;
 mod landform;
 pub mod mesh;
 mod patch;

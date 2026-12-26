@@ -6,8 +6,9 @@ import { descent, ground_tile, initSync } from '../src/pkg/gravity.js'
 import { cell, decode, quads } from '../src/sandbox/land/tile.ts'
 import { add, cross, initialPose, scale, spin, unit } from '../src/sandbox/simulation/frames.ts'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
-import { RADIUS } from '../src/sandbox/simulation/schema.ts'
+import { RADIUS, preset } from '../src/sandbox/simulation/schema.ts'
 import { attitudeOn, directionOn } from '../src/sandbox/simulation/stations.ts'
+import { siteFor } from '../src/sandbox/simulation/worlds.ts'
 
 initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
 
@@ -48,6 +49,13 @@ export function worst() {
 /** A wild flight on the small world that it had before the globe, for checks that
  * need ground they know. */
 export const older = (mission) => launchParameters(`?flight=${mission}&globe=0`).setup
+
+/** The usual flight of a mission, and one that nobody has tuned the land for: another
+ * place on the globe, or another seed where a world has only one place. */
+export const flights = (mission) => {
+  const setup = preset(mission)
+  return [setup, { ...setup, ...(siteFor(mission, 1) ?? { seed: 1234 }) }]
+}
 
 /** The state of a ship over a place of the chart at `site`, at rest on the turning
  * planet except for `vertical`. */

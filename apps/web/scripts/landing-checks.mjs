@@ -190,9 +190,8 @@ test('every approach saves in flight and on the ground and restores to the same 
   const fly = (dt) =>
     send({ kind: 'pilot', dt, axes: [0, 0, 0], assist: true, throttle: 0, samples: false })
   for (const mission of Object.keys(approaches))
-    for (const seed of [undefined, 1234]) {
-      const setup = preset(mission)
-      await send({ kind: 'reset', setup: seed === undefined ? setup : { ...setup, seed } })
+    for (const setup of flights(mission)) {
+      await send({ kind: 'reset', setup })
       let flown = await fly(1.5)
       for (const until of ['in flight', 'on the ground']) {
         if (until === 'on the ground') {

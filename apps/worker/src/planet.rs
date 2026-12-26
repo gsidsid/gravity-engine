@@ -101,7 +101,7 @@ thread_local! {
     static LAID: RefCell<Option<(WorldKey, Vec<roads::Section>)>> = const { RefCell::new(None) };
 }
 
-const RADIUS_M: f64 = 6_371_000.;
+const RADIUS_M: f64 = crate::pull::Pull::OLDER.r;
 /// Contact cells. Every tile on screen takes its vertices from this lattice.
 const CELL_M: f64 = 8.;
 /// Cells from the site to the edge of the landing patch, 20.544 km.
@@ -244,7 +244,7 @@ impl WorldKey {
             version: VERSION,
             seed: self.seed,
             radius_m: RADIUS_M,
-            spin_rad_s: 7.292115e-5,
+            spin_rad_s: crate::pull::Pull::OLDER.spin,
             relief_m,
             range_m,
             sea_fraction: if sea { 1. } else { 0.23 },
