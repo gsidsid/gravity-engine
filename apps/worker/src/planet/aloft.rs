@@ -108,7 +108,7 @@ thread_local! {
 }
 
 fn planet(input: &str) -> Result<(WorldKey, Rc<Planet>), String> {
-    if input.len() > 128 {
+    if input.len() > 160 {
         return Err("invalid planet request".into());
     }
     let asked: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
@@ -302,13 +302,14 @@ pub(super) fn sky(
     if !(0. ..=1e12).contains(&seconds) {
         return Err("invalid weather time".into());
     }
-    let (_, planet) = planet(input)?;
+    let (key, planet) = planet(input)?;
+    let t = (seconds * 1e6) as i64 + key.start_us();
     let view = View::Whole { width };
     let mut out = Vec::with_capacity(((end - from) * width * 4) as usize);
     for y in from..end {
         for x in 0..width {
             let (n, _) = view.sample(x.into(), y.into());
-            let [cloud, heaped, ice] = planet.overcast(n, (seconds * 1e6) as i64)?;
+            let [cloud, heaped, ice] = planet.overcast(n, t)?;
             out.extend([cloud, heaped, ice, 1.].map(|v| (v.clamp(0., 1.) * 255.).round() as u8));
         }
     }

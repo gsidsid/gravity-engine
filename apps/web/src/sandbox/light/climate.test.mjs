@@ -40,3 +40,12 @@ test('high above a warm site the cold air there does not freeze the ground', () 
   const w = show(0, { ...mild, temperature_k: 228, precipitation: 0.5 }, undefined, [], 9000)
   assert.ok(w.hoar === 0 && w.snowfall === 0 && w.rain > 5)
 })
+
+test('snow of the cold season is given in heights of the scene', () => {
+  const pack = { depth_m: 0.4, from_m: 300, full_m: 900 }
+  const w = {}
+  climate(w, 0, 0, undefined, { wet: 0, water_mm: 0, snow_m: 0, pack }, [], 0, -1200)
+  assert.deepEqual(w.pack, [0.4, -900, -300])
+  assert.equal(w.snowDepth, 0)
+  assert.equal(show(0).pack[0], 0)
+})

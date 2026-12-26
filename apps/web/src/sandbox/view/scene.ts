@@ -613,7 +613,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const frozen=world?.theme==='ice',plain=planetScene?.sounding?.base
     const kept=!frozen||!frame.site?0:world.globe?.22*Math.min(1,Math.max(0,2*(plain?snowAt(plain,0,0):0)-.5)):.22
     const coats=sample.skin?.frost
-    climate(frame.weather,time,kept,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
+    climate(frame.weather,time,kept,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance,-altitude-foot)
     frame.weather.yard=!frame.site?-1:frozen?1:0
     if(world)frame.weather.blow=prevailing({theme:world.theme,wind:world.globe?planetScene?.sounding?.base.wind:undefined})
     if(trial){

@@ -13,6 +13,9 @@ export type Weather = {
   rain: number
   /** Settled snow, metres, and falling snow, mm per hour of water. */
   snowDepth: number
+  /** Snow that lies deeper on higher land: its depth, and the heights in the scene
+   * at which it begins and at which all of it lies, metres. */
+  pack: [number, number, number]
   snowfall: number
   /** Wind over the site, metres per second, in site axes. */
   wind: [number, number, number]
@@ -39,6 +42,7 @@ export const calmWeather = (): Weather => ({
   wet: 0,
   rain: 0,
   snowDepth: 0,
+  pack: [0, 0, 1],
   snowfall: 0,
   wind: [0, 0, 0],
   time: 0,
@@ -52,6 +56,10 @@ export const calmWeather = (): Weather => ({
   liquid: liquids.water,
   tide: [0, 0],
 })
+
+/** The deepest snow in view. Land that high above the craft is rare. */
+export const deepest = ({ snowDepth, pack }: Pick<Weather, 'snowDepth' | 'pack'>) =>
+  Math.max(snowDepth, pack[1] < 2000 ? pack[0] : 0)
 
 const head = `
 precision highp float;
@@ -123,6 +131,7 @@ uniform sampler2D surfaceNormal,surfaceBase,surfaceMeta;
 uniform vec2 full;
 uniform mat4 toSite,toShip,toCoat;
 uniform vec4 fall;       // wet, rain mm/h, open snow depth m, seconds
+uniform vec4 pile;       // shares of that depth: everywhere, high up, and the heights between
 uniform vec4 chill;      // hoar frost on the site, snow on the ship in m, wet ship
 uniform vec3 tide;       // sea level, reach of the wash above it, bend of the planet
 // How far the drawn ground has sunk with the planet.
@@ -458,7 +467,7 @@ void main(){
   }
 
   Snow o;o.cover=0.;o.sun=1.;o.ao=1.;o.deep=0.;o.crust=0.;o.n=g;o.at=at.xz;
-  float share=ship?chill.y/max(fall.z,.001):1.;
+  float share=ship?chill.y/max(fall.z,.001):max(pile.x,pile.y*smoothstep(pile.z,pile.w,P.y+fallen(P)));
   share*=shade;
   if(settled&&share>.02){
     vec3 v=axes*V,l=axes*sunward;

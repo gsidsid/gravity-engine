@@ -424,6 +424,7 @@ mod tests {
         town: false,
         place: None,
         globe: false,
+        day: 0,
     };
     /// A place of the chart in flight axes at time zero.
     fn flight([east, south]: [f64; 2], height: f64) -> Vec3 {

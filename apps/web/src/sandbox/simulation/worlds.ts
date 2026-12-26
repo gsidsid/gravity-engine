@@ -12,7 +12,9 @@ export type Place=[number,number]
  * for it, but its buildings are solid only on its own chart. */
 export type WorldKey={theme:Theme,seed:number,port:boolean,town?:true,place?:Place,
  /** One planet with every climate. The theme is only a look there. */
- globe?:true}
+ globe?:true
+ /** Turns of the globe from midsummer in the north to the start of the flight. */
+ day?:number}
 /** Where wild flights land on that globe, latitude and longitude in degrees. The
  * first is the usual one, the others are for whoever asks for a new place. They
  * come from `globe_map ... find`, see docs/design/biomes.md, and are moved by some
@@ -121,14 +123,16 @@ export function portSeen(world:WorldKey):WorldKey|undefined{
  const port=portNear(world.place!)!
  return {theme:port.layout,seed:world.seed,port:true,place:port.place,globe:true}
 }
-type Site={mission:string,seed?:number,place?:Place,globe?:true}
-export function worldFor({mission,seed,place,globe}:Site):WorldKey|undefined{
+type Site={mission:string,seed?:number,place?:Place,globe?:true,day?:number}
+/** The engine takes no later start than this. */
+export const mostDays=100_000
+export function worldFor({mission,seed,place,globe,day}:Site):WorldKey|undefined{
   if(!Object.hasOwn(approaches,mission))return
   const {theme,port}=approaches[mission as keyof typeof approaches]
   if(globe){
    const own=!!place&&String(portOf(mission)?.place)===String(place)
    const town=!own&&!!place&&!!portNear(place)
-   return {theme,seed:seed??homeSeed,port:own,...town?{town}:{},...place?{place}:{},globe}
+   return {theme,seed:seed??homeSeed,port:own,...town?{town}:{},...place?{place}:{},globe,...day?{day}:{}}
   }
   // A spaceport stands at one site. Anywhere else the land is wild.
   const town=port&&place&&Math.hypot(...place)<sight
@@ -138,11 +142,12 @@ const hasGlobe=(mission:string)=>{
  const {theme}=approaches[mission as keyof typeof approaches]
  return theme!=='ocean'
 }
-export function validWorld({mission,seed,place,globe}:Site){
+export function validWorld({mission,seed,place,globe,day}:Site){
  const known=Object.hasOwn(approaches,mission)
  // The old open sea stays a world of its own.
  if(globe!==undefined&&!(globe===true&&known&&hasGlobe(mission)))return false
  if(place!==undefined&&!(known&&Array.isArray(place)&&place.length===2&&
    place.every((v,i)=>Number.isInteger(v)&&Math.abs(v)<=[90e6,180e6][i])))return false
+ if(day!==undefined&&!(globe&&Number.isInteger(day)&&day>=0&&day<=mostDays))return false
  return seed===undefined||known&&(seed>>>0)===seed
 }

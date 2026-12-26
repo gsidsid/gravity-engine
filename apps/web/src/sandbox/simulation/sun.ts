@@ -6,12 +6,31 @@ const DEG = Math.PI / 180
 /** How much of the time from noon back to sunrise is left. */
 const BEFORE_NOON = 0.62
 
+/** Seconds since midsummer in the north, `time_s` into a flight. */
+const sinceMidsummer = (world: WorldKey, time_s: number) => ((world.day ?? 0) * 2 * Math.PI) / globe.spin_rad_s + time_s
+/** Sine of the latitude over which the sun stands. */
+const leanAt = (time_s: number) =>
+  Math.sin(globe.tilt_deg * DEG) * Math.cos((2 * Math.PI * time_s) / globe.year_s)
+
+/** How far into its summer a place is: 1 in the middle of it, -1 in the middle
+ * of winter, about 0 at the equator. Leaves and grass that change with the year
+ * read this. The weather of the engine follows the same number. */
+export function summerOver(world: WorldKey, time_s = 0): number {
+  if (!world.globe || !world.place) return 1
+  const north = Math.sin((world.place[0] / 1e6) * DEG)
+  const share = Math.min(1, Math.max(0, (north / 0.3 + 1) / 2))
+  const side = 2 * share * share * (3 - 2 * share) - 1
+  return (side * leanAt(sinceMidsummer(world, time_s))) / Math.sin(globe.tilt_deg * DEG)
+}
+
 /** Direction of the sun over a landing site, of length 1. On the globe it follows
  * from the latitude and the season: the same share of the day has passed
  * everywhere, so summer has a high sun, the far north a low one, and the
  * polar winter none. The older worlds have one fixed sun each. */
 export function sunOver(world: WorldKey, time_s = 0): Sun {
-  if (world.globe && world.place) return sunAt((world.place[0] / 1e6) * DEG, time_s)
+  if (world.globe && world.place) {
+    return sunAt((world.place[0] / 1e6) * DEG, sinceMidsummer(world, time_s))
+  }
   const [e, u, s] = morning[world.theme]
   const long = Math.hypot(e, u, s)
   return [e / long, u / long, s / long]
@@ -19,7 +38,7 @@ export function sunOver(world: WorldKey, time_s = 0): Sun {
 
 /** The same for any latitude in radians. The north has its midsummer at time zero. */
 export function sunAt(latitude: number, time_s = 0): Sun {
-  const lean = Math.sin(globe.tilt_deg * DEG) * Math.cos((2 * Math.PI * time_s) / globe.year_s)
+  const lean = leanAt(time_s)
   const level = Math.sqrt(1 - lean * lean)
   const [sin, cos] = [Math.sin(latitude), Math.cos(latitude)]
   // Sunrise, as an angle before noon: 0 in the polar night, half a turn in its summer.

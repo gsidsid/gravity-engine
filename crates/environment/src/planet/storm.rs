@@ -733,6 +733,10 @@ impl Planet {
         left.wet = (left.water_mm / 0.5).min(1.);
         // Fresh snow is ten times as deep as its water.
         left.snow_m = snow_mm * 0.01;
+        if self.spec.globe.is_some() {
+            left.pack = self.pack(chart.up, &self.climate_at(chart.up)?, t);
+            left.snow_m = left.snow_m.max(left.pack.at(ground.height_m));
+        }
         Ok(left)
     }
 }
@@ -745,6 +749,27 @@ pub struct Ground {
     /// More than about 1 mm stands in puddles.
     pub water_mm: f64,
     pub snow_m: f64,
+    /// Snow of the cold season on the land around, which `snow_m` includes.
+    pub pack: Pack,
+}
+
+/// Snow that lies deeper the higher the land is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Pack {
+    /// Where all of it lies.
+    pub depth_m: f64,
+    /// Heights above the sea at which it begins and at which all of it lies.
+    pub from_m: f64,
+    pub full_m: f64,
+}
+
+impl Pack {
+    pub fn at(&self, height_m: f64) -> f64 {
+        if self.depth_m == 0. {
+            return 0.;
+        }
+        self.depth_m * fade((height_m - self.from_m) / (self.full_m - self.from_m))
+    }
 }
 
 /// Liquid that moving air takes from a wet surface at air temperature, in
