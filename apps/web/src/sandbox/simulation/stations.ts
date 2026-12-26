@@ -11,7 +11,7 @@ import {approaches,worldFor,type Place} from './worlds.ts'
 const rows=1000
 /** Metres from a station at which a ship looks for a closer one. The furthest
  * place from every station is 7.1 km away. A port keeps its own for longer. */
-const reach=8000,harbour=14000
+const reach=8000,harbour=18000
 /** A chart ends 20.5 km from its station. */
 const edge=19000
 /** Above this height the ground is only read from afar. */
