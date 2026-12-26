@@ -69,7 +69,7 @@ jobs:
           apps/web/node_modules/.bin/playwright install chromium
           sysctl -n machdep.cpu.brand_string
           cd apps/web
-          dist() { dirname $(find ../../sites/site-$1 -name sandbox.html); }
+          dist() { d=../../sites/site-$1; [ -d $d ] || d=../../sites; dirname $(find $d -name sandbox.html); }
           COUNT=1 node scripts/arrive.mjs spaceport 1600x900 1 artifacts/count main=$(dist main)
           PROFILE=1 node scripts/arrive.mjs spaceport 1600x900 1 artifacts/arrive main=$(dist main)
           node scripts/profile.mjs artifacts/arrive/*.cpuprofile
