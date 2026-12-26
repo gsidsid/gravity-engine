@@ -470,7 +470,8 @@ function App(){
    const paint=instrument(ball.current!)
    const frameLoads=airframe()
    sound.current=cabin()
-   const freeze=()=>{abandonCheck();pause(true);release();sound.current?.reset()}
+   const letGo=()=>{abandonCheck();release();sound.current?.reset()}
+   const freeze=()=>{pause(true);letGo()}
    const hidden=()=>{if(document.hidden)freeze()}
    const onFull=()=>full(!!document.fullscreenElement)
    document.addEventListener('visibilitychange',hidden)
@@ -631,13 +632,14 @@ function App(){
     },()=>setCam(k=>k==='station'?'track':'station'),retime,changeBand,deck.assembly)
     // Lost graphics take painted textures and ground tiles with them, and most
     // of those are not kept elsewhere. So the scene is built again, while the
-    // flight waits. This listener comes before the engine's own.
+    // flight waits. It then goes on by itself, unless the pilot had paused it.
+    // This listener comes before the engine's own.
     const screen=canvas.current!
     let losses=0
     const lost=(e:Event)=>{
      // Without this the browser would not give the graphics back.
      e.preventDefault()
-     freeze();loaded.current=false;show(false)
+     letGo();loaded.current=false;show(false)
      // Ground and plants keep arriving, and nothing can be made of them now.
      const last=ui.current;ui.current=null
      try{last?.dispose()}catch(e){fail(String(e))}

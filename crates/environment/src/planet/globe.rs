@@ -11,7 +11,7 @@
 use super::landform::{Grad, noise};
 use super::{
     Climate, Cold, Cover, Definition, Dunes, Glaciers, Ice, Magma, Nature, Sand, Shape, Shores,
-    Systems, VERSION, Volcanoes, fade,
+    Systems, VERSION, Volcanoes, fade, season::Season,
 };
 use crate::column::Column;
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,9 @@ pub struct Globe {
     pub sand: f64,
     /// How much land has young volcanoes.
     pub fire: f64,
+    /// Its lean and its year.
+    #[serde(default)]
+    pub season: Season,
 }
 
 impl Default for Globe {
@@ -36,6 +39,7 @@ impl Default for Globe {
             ranges: 0.28,
             sand: 0.38,
             fire: 0.3,
+            season: Season::default(),
         }
     }
 }
@@ -169,6 +173,7 @@ impl Globe {
         [self.ranges, self.sand, self.fire]
             .iter()
             .all(|v| (0. ..=1.).contains(v))
+            && self.season.validate()
     }
 
     /// How high the mountains of a place stand, as a share of the tallest.

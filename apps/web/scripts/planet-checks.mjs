@@ -37,6 +37,10 @@ test('the page and the engine have the same globe', () => {
   assert.equal(globe.radius_m, read('RADIUS_M'))
   assert.equal(globe.mu, read('GRAVITY_M_S2') * globe.radius_m ** 2)
   assert.equal(globe.spin_rad_s, (2 * Math.PI) / read('SPIN_RAD_S'))
+  // Its season is the default one.
+  const season = readFileSync(new URL('../../../crates/environment/src/planet/season.rs', import.meta.url), 'utf8')
+  assert.equal(globe.tilt_deg, Number(season.match(/EARTH_DEG: f64 = ([\d.]+);/)[1]))
+  assert.ok(season.includes('year_s: 365.25 * 86_400.') && globe.year_s === 365.25 * 86400)
 })
 test('maps of the whole planet and of its surroundings fit into memory', () => {
   // A coast, whose wide map once filled the memory.

@@ -5,6 +5,7 @@ import {RawTexture2DArray} from '@babylonjs/core/Materials/Textures/rawTexture2D
 import type {BaseTexture} from '@babylonjs/core/Materials/Textures/baseTexture'
 import type {ShaderMaterial} from '@babylonjs/core/Materials/shaderMaterial'
 import type {Scene} from '@babylonjs/core/scene'
+import type {Effect} from '@babylonjs/core/Materials/effect'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS} from '../simulation/body.ts'
 import type {Triple} from '../simulation/schema.ts'
@@ -23,10 +24,10 @@ const spell=1500
  * the same on a planet of any size. */
 const under=3600
 
-export const globeUniforms=['globeAxes','faceAxes','charts']
-export const globeSamplers=['tileColour','tileRelief','tileShare','baseColour','baseRelief','skyMap']
+export const globeUniforms=['globeAxes','faceAxes','charts','bankView','banksDrawn']
+export const globeSamplers=['tileColour','tileRelief','tileShare','baseColour','baseRelief','bankLight','bankPlace']
 
-/** Colour with ice, and height with slopes and rock, of a run of samples. */
+/** Colour with ice, and height with slopes and the share of land, of a run of samples. */
 function split(bytes:Uint8Array){
  const n=bytes.length/grain,words=new Uint32Array(bytes.buffer,bytes.byteOffset,3*n)
  const colour=new Uint32Array(n),relief=new Uint32Array(2*n)
@@ -72,7 +73,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  let mirror=chart(plain(20,45,70,255),4,byte,false)
  let sky=chart(plain(0,0,0,0),4,byte,false)
  const show=()=>{
-  shader.setTexture('baseColour',base).setTexture('baseRelief',heights).setTexture('skyMap',sky)
+  shader.setTexture('baseColour',base).setTexture('baseRelief',heights)
   reflected(mirror,sky)
  }
  show()
@@ -83,6 +84,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  const levels:(number|undefined)[]=Array(layers)
  /** What the workers are at, by name, and what waits for a place on the card. */
  const asked=new Set<string>(),arrived:Extract<AloftResult,{pixels:Uint8Array}>[]=[]
+ let axes={globe:Array<number>(9).fill(0),face:Array<number>(9).fill(0),charts:Array<number>(4*layers).fill(0)}
  let stage=0,rows:Uint8Array|undefined,left=0
  let weather:{next:Uint8Array,left:number,seconds:number}|undefined
  let shown:Uint8Array|undefined,from:Uint8Array|undefined,to:Uint8Array|undefined,mixed=1,fresh=NaN
@@ -92,7 +94,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
 
  function hire(){
   // The land around the ship has workers of its own, and the flight one more.
-  const count=Math.max(1,Math.min(3,(navigator.hardwareConcurrency||4)-2))
+  // This high up those of the land rest, so a computer with many cores lends more.
+  const cores=navigator.hardwareConcurrency||4
+  const count=Math.max(1,Math.min(5,cores-(cores>6?3:2)))
   while(hands.length<count){
    const h={worker:new Worker(new URL('./aloft.worker.ts',import.meta.url),{type:'module'}),busy:0}
    h.worker.onmessage=({data}:MessageEvent<AloftResult>)=>{h.busy--;if(!closed){receive(data);hand()}}
@@ -165,8 +169,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  function reflect(land:Uint8Array,relief:Uint16Array,width:number){
   const pixels=land.slice()
   for(let i=0;i<pixels.length;i+=4){
-   const wet=relief[i]&0x8000?1-land[i+3]/255:0
-   for(let k=0;k<3;k++)pixels[i+k]+=(([20,45,70])[k]-pixels[i+k])*wet
+   // The share of land, a number of 16 bits between 0 and 1. The colour holds it already.
+   const v=relief[i+3],share=v<0x400?0:(1+(v&1023)/1024)*2**((v>>10)-15),ice=land[i+3]/255
+   for(let k=0;k<3;k++)pixels[i+k]+=(1-share)*(([20,45,70])[k]*(1-ice)+([222,230,236])[k]*ice)
    pixels[i+3]=255
   }
   mirror.dispose();mirror=chart(pixels,width,byte,true)
@@ -195,8 +200,8 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  return {
   /** Call it in every frame. `east`, `up` and `south` are the axes of the picture in
    * those of the planet, and `below` is the place under the eye. */
-  update({flight,frame:[east,up,south],below,height,pixel,seconds,now}:{flight?:WorldKey,frame:readonly [Triple,Triple,Triple],
-    below:Triple,height:number,pixel:number,seconds:number,now:number}){
+  update({flight,frame:[east,up,south],below,height,pixel,look,cone,seconds,now}:{flight?:WorldKey,frame:readonly [Triple,Triple,Triple],
+    below:Triple,height:number,pixel:number,look?:Triple,cone?:number,seconds:number,now:number}){
    const next=whole(flight),key=JSON.stringify(next)
    // Close to the ground nothing of this shows, and its workers need the time.
    const idle=resting=height*RADIUS<under
@@ -204,7 +209,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     if(!hands.length)hire()
     if(key!==name)start(next,key)
    }
-   const eye={below,height,pixel}
+   const eye={below,height,pixel,look,cone}
    const nextFace=faceOf(below,face<0?undefined:face)
    if(nextFace!==face){face=nextFace;for(const l of held)l.fill(undefined);checked=-1;turn++;asked.clear()}
    const level=levelFor(eye,top)
@@ -267,13 +272,21 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    ;([[1,0,0],[0,1,0],[0,0,1]] as Triple[]).forEach((v,i)=>turn3(v,turned[i]))
    const f=faces[face]
    ;[f.up,f.east,f.south].forEach((v,i)=>turn3(v,lying[i]))
-   shader.setArray3('globeAxes',turned.flatMap(v=>v.asArray())).setArray3('faceAxes',lying.flatMap(v=>v.asArray())).setArray4('charts',Array.from(forms))
+   axes={globe:turned.flatMap(v=>v.asArray()),face:lying.flatMap(v=>v.asArray()),charts:Array.from(forms)}
+   shader.setArray3('globeAxes',axes.globe).setArray3('faceAxes',axes.face).setArray4('charts',axes.charts)
+  },
+  /** The heights that are on screen, for another shader. */
+  lend(effect:Effect){
+   effect.setTexture('tileRelief',relief);effect.setTexture('tileShare',share);effect.setTexture('baseRelief',heights)
+   effect.setArray3('globeAxes',axes.globe).setArray3('faceAxes',axes.face).setArray4('charts',axes.charts)
   },
   /** For tests and pictures: whether all that is wanted now is on screen. */
   get settled(){
    return resting||stage>=2&&!!shown&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size
   },
   get level(){return top??0},
+  /** For the clouds, which have a pass of their own. */
+  get weather(){return {axes:turned.flatMap(v=>v.asArray()),sky}},
   dispose(){
    closed=true
    for(const h of hands)h.worker.terminate()
