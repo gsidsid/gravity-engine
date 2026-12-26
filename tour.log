@@ -1,0 +1,51 @@
+meadow&at=-0.7735,-116.3974,300 ready after 42.1 s
+meadow&at=-0.7735,-116.3974,300 has no light map
+swamp-1-stand median 192.0 ms, best 187.0 ms, load 26
+swamp-1-air median 148.2 ms, best 139.8 ms, load 25
+meadow&at=-43.3800,89.2858,300 ready after 29.5 s
+meadow&at=-43.3800,89.2858,300 has no light map
+swamp-2-stand median 157.9 ms, best 148.2 ms, load 18
+swamp-2-low median 156.4 ms, best 147.5 ms, load 16
+swamp-2-air median 168.7 ms, best 159.2 ms, load 14
+meadow&at=39.7545,145.8929,300 ready after 26.8 s
+meadow&at=39.7545,145.8929,300 has no light map
+swamp-3-stand median 135.9 ms, best 131.1 ms, load 23
+swamp-3-air median 149.7 ms, best 142.0 ms, load 21
+meadow&at=49.9218,145.4659,300 ready after 28.8 s
+meadow&at=49.9218,145.4659,300 has no light map
+bog-stand median 129.6 ms, best 126.0 ms, load 22
+bog-air median 134.7 ms, best 131.1 ms, load 21
+meadow&at=48.0095,129.1701,300 ready after 16.2 s
+meadow&at=48.0095,129.1701,300 has no light map
+cliff-1-sea median 150.9 ms, best 149.6 ms, load 18
+cliff-1-air median 130.9 ms, best 126.0 ms, load 18
+meadow&at=52.9071,-130.9844,300 ready after 16.7 s
+meadow&at=52.9071,-130.9844,300 has no light map
+cliff-2-sea median 196.7 ms, best 185.3 ms, load 9
+cliff-2-along median 151.0 ms, best 143.9 ms, load 8
+cliff-2-air median 199.3 ms, best 165.4 ms, load 10
+meadow&at=19.4671,143.2290,300 ready after 13.5 s
+meadow&at=19.4671,143.2290,300 has no light map
+cliff-3-sea median 147.5 ms, best 144.3 ms, load 8
+meadow&at=36.8021,176.4414,300 ready after 14.4 s
+meadow&at=36.8021,176.4414,300 has no light map
+dune-1-stand median 118.4 ms, best 116.7 ms, load 7
+dune-1-high median 160.9 ms, best 153.1 ms, load 5
+meadow&at=22.2537,-10.6879,300 ready after 14.2 s
+meadow&at=22.2537,-10.6879,300 has no light map
+dune-2-stand median 98.1 ms, best 93.9 ms, load 5
+dune-2-air median 119.8 ms, best 114.3 ms, load 5
+meadow&at=-4.0545,28.5141,300 ready after 15.1 s
+meadow&at=-4.0545,28.5141,300 has no light map
+flat-1-back median 134.4 ms, best 119.5 ms, load 5
+flat-1-air median 122.9 ms, best 112.9 ms, load 5
+meadow&at=18.0604,-5.9438,300 ready after 15.6 s
+meadow&at=18.0604,-5.9438,300 has no light map
+flat-2-back median 123.9 ms, best 119.8 ms, load 4
+meadow&at=-40.4214,-83.4075,300 ready after 12.7 s
+meadow&at=-40.4214,-83.4075,300 has no light map
+beach-1-along median 123.3 ms, best 120.3 ms, load 4
+beach-1-high median 106.4 ms, best 104.5 ms, load 4
+meadow&at=14.6714,32.7111,300 ready after 12.2 s
+meadow&at=14.6714,32.7111,300 has no light map
+beach-2-high median 112.8 ms, best 97.8 ms, load 4
