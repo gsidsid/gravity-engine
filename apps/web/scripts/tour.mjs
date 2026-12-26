@@ -263,6 +263,10 @@ async function pace() {
 let failed = 0
 for (const flight of new Set(views.map((v) => v.flight))) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
+  await page.addInitScript(() => {
+    for (const kind of ['webglcontextlost', 'webglcontextrestored'])
+      addEventListener(kind, () => console.error(`${kind} after ${(performance.now() / 1000).toFixed(1)} s`), true)
+  })
   const seen = new Set()
   await page.addInitScript(() => {
     for (const kind of ['webglcontextlost', 'webglcontextrestored'])
