@@ -2,7 +2,7 @@
 //! the transfer ticket, epochs, sensor aliases, and spatial admission policy.
 //! Call inside a proposed transaction. These functions cannot evict a contact.
 use super::*;
-use crate::breakup::{Wreck, Wreckage};
+use crate::breakup::Wreckage;
 use crate::damage::Record;
 use gravity_fleet::Ship;
 use gravity_flight::Vehicle;
@@ -19,16 +19,16 @@ impl Physical {
         {
             return Err("ACTIVE_CONTROL".into());
         }
+        if self.is_active(id) || self.incident.iter().any(|pair| pair.contains(&id)) {
+            return Err("CONTACT_CUSTODY".into());
+        }
         self.lift(id)
     }
 }
 impl<W: Wear> Space<W> {
     /// Take a craft out, with the pilot's hand still on the controls.
     fn lift(&mut self, id: u64) -> Result<(Ship, Rig), String> {
-        if self.is_active(id)
-            || self.incident.iter().any(|pair| pair.contains(&id))
-            || self.failures.contains_key(&id)
-        {
+        if self.failures.contains_key(&id) {
             return Err("CONTACT_CUSTODY".into());
         }
         let ship = self.fleet.ships.get(&id).ok_or("unknown vehicle")?;
@@ -39,6 +39,9 @@ impl<W: Wear> Space<W> {
             .and_then(|f| f.checked_sub(ship.vehicle.spent_mg()))
             .ok_or("fuel endowment underflow")?;
         self.fleet.fuel_endowment_mg = endowment;
+        if self.is_active(id) {
+            self.island.remove(id)?;
+        }
         Ok((
             self.fleet.ships.remove(&id).unwrap(),
             self.rigs.remove(&id).unwrap(),
@@ -162,13 +165,83 @@ impl<W: Wear> Space<W> {
         sum.v_m_s /= sum.mass_kg;
         Ok(sum)
     }
-    pub(super) fn load(&mut self, ids: &[u64], guide: bool) -> Result<Load<W>, String> {
+    /// These craft with the wrecks that go along. What touches stays together. Any other
+    /// wreck follows the ship nearest to it, so the last ships to leave take all of them.
+    pub(super) fn company(&self, ids: &[u64]) -> Result<BTreeSet<u64>, String> {
+        let mut goes = BTreeMap::new();
+        let mut places = vec![];
+        for (&id, ship) in &self.fleet.ships {
+            places.push((id, ship.vehicle.state()?.r_m));
+            goes.insert(id, false);
+        }
+        goes.extend(ids.iter().map(|&id| (id, true)));
+        let spread = |goes: &mut BTreeMap<u64, bool>| {
+            let next = |goes: &BTreeMap<u64, bool>| {
+                let pairs = self.incident.iter();
+                let mut ways = pairs.flat_map(|&[a, b]| [(a, b), (b, a)]);
+                ways.find_map(|(a, b)| match goes.get(&b) {
+                    None => Some((b, *goes.get(&a)?)),
+                    Some(_) => None,
+                })
+            };
+            while let Some((id, with)) = next(goes) {
+                goes.insert(id, with);
+            }
+        };
+        spread(&mut goes);
+        let wrecks = self.wear.damage().map(|d| d.wreckage.wrecks());
+        for (&id, w) in wrecks.into_iter().flatten() {
+            if goes.contains_key(&id) {
+                continue;
+            }
+            let far = places.iter().map(|(id, r)| ((r - w.body.r_m).norm(), id));
+            let nearest = far.min_by(|a, b| a.0.total_cmp(&b.0));
+            goes.insert(id, nearest.is_some_and(|(_, id)| goes[id]));
+            spread(&mut goes);
+        }
+        goes.retain(|_, with| *with);
+        Ok(goes.into_keys().collect())
+    }
+    /// The contact between these craft, for the region that they are about to enter.
+    /// There is none if they touch nobody. A pair that touches can't be parted.
+    pub(super) fn touching(
+        &self,
+        ids: &BTreeSet<u64>,
+        guide: bool,
+    ) -> Result<Option<Touching>, String> {
+        let inside = |id: &u64| ids.contains(id);
+        let part = |pair: &&[u64; 2]| pair.iter().any(inside);
+        let incident: BTreeSet<_> = self.incident.iter().filter(part).copied().collect();
+        if incident.is_empty() {
+            return Ok(None);
+        }
+        // With their own orbit as guide they go back to the others, where a solver already
+        // runs. Two can't be joined.
+        if guide || !incident.iter().flatten().all(inside) {
+            return Err("CONTACT_CUSTODY".into());
+        }
+        let mut island = self.island.clone();
+        for id in self.island.ids().filter(|id| !inside(id)) {
+            island.remove(id)?;
+        }
+        Ok(Some(Touching {
+            reference: self.reference,
+            island,
+            incident,
+        }))
+    }
+    pub(super) fn load(
+        &mut self,
+        ids: &[u64],
+        company: &BTreeSet<u64>,
+        guide: bool,
+    ) -> Result<Load<W>, String> {
         let mut load = Load {
             guide: guide.then_some(self.reference),
             craft: Vec::with_capacity(ids.len()),
             definitions: BTreeMap::new(),
             scopes: BTreeMap::new(),
-            wear: self.wear_of(ids)?,
+            wear: self.wear_of(company)?,
         };
         for w in load
             .wear
@@ -180,7 +253,8 @@ impl<W: Wear> Space<W> {
             load.definitions.insert(w.hardware, hardware.clone());
         }
         for &id in ids {
-            if load.takes(id) {
+            let aboard = load.wear.damage();
+            if aboard.is_some_and(|d| d.wreckage.wrecks().contains_key(&id)) {
                 continue;
             }
             let (ship, rig) = self.lift(id)?;
@@ -196,50 +270,34 @@ impl<W: Wear> Space<W> {
         }
         Ok(load)
     }
-    /// Take out the damage of these craft, and the wrecks that go with them. A wreck
-    /// follows the craft nearest to it, so the last craft to leave take all of them.
-    fn wear_of(&mut self, ids: &[u64]) -> Result<W, String> {
+    /// Take out the damage of these craft, and the wrecks among them.
+    fn wear_of(&mut self, company: &BTreeSet<u64>) -> Result<W, String> {
         let mut wear = W::default();
         let (Some(all), Some(load)) = (self.wear.damage_mut(), wear.damage_mut()) else {
             return Ok(wear);
         };
-        let mut places = vec![];
-        for (&id, ship) in &self.fleet.ships {
-            places.push((id, ship.vehicle.state()?.r_m));
-        }
-        let goes = |w: &Wreck| {
-            let far = places.iter().map(|(id, r)| ((r - w.body.r_m).norm(), id));
-            let nearest = far.min_by(|a, b| a.0.total_cmp(&b.0));
-            nearest.is_some_and(|(_, id)| ids.contains(id))
-        };
-        let going = all.wreckage.wrecks().iter();
-        let going = going
-            .filter(|(id, w)| ids.contains(id) || goes(w))
-            .map(|(&id, _)| id);
-        let going = going.collect::<BTreeSet<_>>();
-        // What touches stays together.
-        let torn = |[a, b]: &[u64; 2]| going.contains(a) != going.contains(b);
-        if self.incident.iter().any(torn) {
-            return Err("CONTACT_CUSTODY".into());
-        }
-        for id in ids {
+        for id in company {
             if let Some(record) = all.ships.remove(id) {
                 load.ships.insert(*id, record);
             }
             self.hulls.remove(id);
-        }
-        for id in &going {
-            self.hulls.remove(id);
-            if self.island.ids().any(|k| k == *id) {
+            if all.wreckage.wrecks().get(id).is_some_and(|w| w.solid) {
                 self.island.remove(*id)?;
             }
         }
-        self.incident.retain(|[a, _]| !going.contains(a));
-        let all_go = places.iter().all(|(id, _)| ids.contains(id));
-        load.wreckage = all.wreckage.part(&going, ids, all_go);
+        let all_go = self.fleet.ships.keys().all(|id| company.contains(id));
+        load.wreckage = all.wreckage.part(company, all_go);
         Ok(wear)
     }
-    pub(super) fn unload(&mut self, load: Load<W>, left: i64, now: i64) -> Result<(), String> {
+    pub(super) fn unload(
+        &mut self,
+        load: Load<W>,
+        touching: Option<Touching>,
+        left: i64,
+        now: i64,
+    ) -> Result<(), String> {
+        // A region that ever held a craft still has its definition.
+        let new = self.definitions.is_empty();
         let bytes = |h: &Hardware| bincode::serialize(h).map_err(|e| e.to_string());
         for (id, hardware) in load.definitions {
             match self.definitions.get(&id) {
@@ -271,11 +329,27 @@ impl<W: Wear> Space<W> {
             }
             self.enter(id, ship, rig, record)?;
         }
+        // At another time the axes are turned, which a solver can't follow, and a region
+        // with a history has its own. Then the contact begins anew from the same motion,
+        // so nobody is ever lost between two regions.
+        if let Some(touching) = touching
+            && new
+            && left == now
+        {
+            let (from, to) = (touching.reference.at(now)?, self.reference.at(now)?);
+            self.island = touching.island;
+            self.island
+                .shift(from.r_m - to.r_m, from.v_m_s - to.v_m_s)?;
+            self.incident = touching.incident;
+        }
         if let (Some(load), Some(all)) = (wear.damage(), self.wear.damage_mut()) {
             all.wreckage.join(&load.wreckage);
         }
-        let wrecks = wear.damage_mut().map(|d| d.wreckage.unpack());
-        for (id, mut w) in wrecks.into_iter().flatten() {
+        let (wrecks, waiting) = match wear.damage_mut() {
+            Some(load) => load.wreckage.unpack(),
+            None => Default::default(),
+        };
+        for (id, mut w) in wrecks {
             if left != now {
                 w.body = way.body(&w.body);
                 (w.orientation, w.spin) = way.turned(w.orientation, w.spin);
@@ -283,6 +357,13 @@ impl<W: Wear> Space<W> {
                 w.marks.iter_mut().for_each(|m| m.at_us = later(m.at_us));
             }
             self.enter_wreck(id, w)?;
+        }
+        for id in waiting {
+            // A ship out of contact gets its shape when it comes into contact.
+            let waits = self.is_active(id) || !self.rigs.contains_key(&id);
+            if let (true, Some(all)) = (waits, self.wear.damage_mut()) {
+                all.wreckage.wait(id);
+            }
         }
         self.make_room(now)
     }
@@ -302,11 +383,16 @@ pub(super) struct Load<W> {
     wear: W,
 }
 
-impl<W: Wear> Load<W> {
-    fn takes(&self, wreck: u64) -> bool {
-        let wrecks = self.wear.damage().map(|d| d.wreckage.wrecks());
-        wrecks.is_some_and(|w| w.contains_key(&wreck))
-    }
+/// The solver of craft that leave while they touch, as it was where they come from. It
+/// follows the [`Load`] in the cargo. Without a contact nothing follows.
+#[derive(Serialize, Deserialize)]
+pub(super) struct Touching {
+    reference: Reference,
+    island: Island,
+    incident: BTreeSet<[u64; 2]>,
+}
+
+impl<W> Load<W> {
     pub(super) fn owners(&self) -> Vec<Actor> {
         self.craft.iter().map(|(_, ship, _)| ship.owner).collect()
     }

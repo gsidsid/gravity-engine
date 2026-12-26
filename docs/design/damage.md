@@ -97,7 +97,7 @@ A busy region may run slower than the rest of the universe. It computes the same
 1. The rate is never an input to the model. It decides when a tick runs, not what is in it.
 2. Marks, debris and the age of wrecks carry the region's time. Clients draw debris by that clock.
 3. Whatever can touch shares one clock. A ship and its pieces, or the pieces of one wreck, are never split between regions.
-4. When ships leave for another region, each wreck goes with the ship nearest to it, so the last ships to leave take all of them and the region can close. A wreck keeps its number, its marks and its age. Every group that leaves the first region takes a block of 2^32 unused numbers along, so two regions never give out the same one. If a region gets more than 64 wrecks this way, the oldest become debris; an arrival is never refused for that.
+4. When ships leave for another region, each wreck goes with the ship it touches, or else with the nearest one, so the last ships to leave take all of them and the region can close. A wreck keeps its number, its marks and its age. Every group that leaves the first region takes a block of 2^32 unused numbers along, so two regions never give out the same one. If a region gets more than 64 wrecks this way, the oldest become debris; an arrival is never refused for that.
 5. A region gives an estimate of its cost before each tick, as a relative number from its bodies, wreck pieces and waiting shape work. No single tick should take more than about 50 ms, because one long tick is a freeze at any clock rate.
 
 ### Three sizes of update

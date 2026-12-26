@@ -54,7 +54,7 @@ fn until_broken(mut world: World, old: &BTreeSet<u64>) -> World {
 /// Send these to the other world as soon as nothing holds them.
 fn send(mut from: World, ids: impl Fn(&World) -> Vec<u64>, to: &World, back: bool) -> [World; 2] {
     let mut waited = 0;
-    while from.may_depart(&ids(&from)).is_err() {
+    while from.may_depart(&ids(&from), back).is_err() {
         from = run(from, 1);
         waited += 1;
         assert!(waited < 4_000);
@@ -142,6 +142,10 @@ fn there_and_back(ticks: [u64; 2]) {
     assert!(near.model.damage().ship(1).unwrap().broken());
     balanced(books(&[&sky, &near]), all);
 
+    while near.model.active_count() > 0 {
+        near = run(near, 1);
+        assert!(near.tick < 4_000, "they never part");
+    }
     meet_again(&mut near);
     let near = run(until_broken(near, &kept), ticks[1]);
     let sky = run(until_broken(sky, &BTreeSet::new()), ticks[0]);
@@ -177,11 +181,13 @@ fn a_new_region_with_damage_computes_what_the_whole_world_would_have() {
     let mut whole = two_fights(100.);
     whole = until_broken(whole, &BTreeSet::new());
     // Both clocks have a whole number of microseconds at every third tick.
-    while !whole.tick.is_multiple_of(3) || whole.may_depart(&[1, 2]).is_err() {
+    while !whole.tick.is_multiple_of(3) || whole.may_depart(&[1, 2], false).is_err() {
         whole = run(whole, 1);
         assert!(whole.tick < 4_000);
     }
     let [_, near] = send(whole.clone(), |_| vec![1, 2], &two_fights(0.), false);
+    assert!(whole.model.is_active(1), "no contact");
+    assert_eq!(near.model.promotions, 0, "the solver began anew");
     let (whole, near) = (run(whole, 63), run(near, 62));
     assert_eq!(whole.now, near.now);
     let (a, b) = (whole.model.damage(), near.model.damage());
@@ -189,11 +195,11 @@ fn a_new_region_with_damage_computes_what_the_whole_world_would_have() {
     for id in [1, 2] {
         let s = |w: &World| w.model.fleet.ships[&id].vehicle.state().unwrap();
         let (p, q) = (s(&whole), s(&near));
-        assert_eq!((p.r_m, p.v_m_s), (q.r_m, q.v_m_s));
+        // Contact moves around the centre of each region, which rounds differently.
+        assert!((p.r_m - q.r_m).norm() < 1e-6 && (p.v_m_s - q.v_m_s).norm() < 1e-6);
     }
     for (id, w) in a.wreckage().wrecks() {
         let other = &b.wreckage().wrecks()[id];
-        // Contact moves around the centre of each region, which rounds differently.
         assert!((w.body.r_m - other.body.r_m).norm() < 1e-6);
         assert!(w.orientation.angle_to(&other.orientation) < 1e-7);
         assert_eq!((&w.levels, &w.marks), (&other.levels, &other.marks));

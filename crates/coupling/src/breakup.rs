@@ -156,30 +156,25 @@ impl Wreckage {
         debris.seed = mix(mix(debris.from) ^ debris.at_us as u64);
         self.debris.push(debris);
     }
-    /// Take out these wrecks, for a region that these ships enter. A wreck and its ship
-    /// that part no longer count as pieces of one ship. `all` means that no ship stays.
-    pub(crate) fn part(&mut self, wrecks: &BTreeSet<u64>, ships: &[u64], all: bool) -> Self {
+    /// Take out the wrecks of this company, for a region that it enters. A wreck and its
+    /// ship that part no longer count as pieces of one ship. `all` means that no ship stays.
+    pub(crate) fn part(&mut self, company: &BTreeSet<u64>, all: bool) -> Self {
         let first = self.is_first();
         let mut gone = Self::elsewhere();
         if first {
             self.blocks += 1;
             gone.next = FIRST_WRECK + self.blocks * BLOCK;
         }
-        // Those that had a shape get one there before those that still wait for it.
-        let solid = wrecks.iter().filter(|id| self.wrecks[id].solid);
-        let still = self.waiting.iter().filter(|id| wrecks.contains(id));
-        gone.waiting = solid.chain(still).copied().collect();
-        self.waiting
-            .retain(|id| !wrecks.contains(id) && !ships.contains(id));
+        for id in std::mem::take(&mut self.waiting) {
+            let goes = company.contains(&id);
+            let list = if goes { &mut gone } else { &mut *self };
+            list.waiting.push_back(id);
+        }
         for (id, mut w) in std::mem::take(&mut self.wrecks) {
-            let goes = wrecks.contains(&id);
-            w.ship = w.ship.filter(|ship| ships.contains(ship) == goes);
-            let list = if goes {
-                &mut gone.wrecks
-            } else {
-                &mut self.wrecks
-            };
-            list.insert(id, w);
+            let goes = company.contains(&id);
+            w.ship = w.ship.filter(|ship| company.contains(ship) == goes);
+            let list = if goes { &mut gone } else { &mut *self };
+            list.wrecks.insert(id, w);
         }
         if !first && all && self.wrecks.is_empty() {
             // Nobody may be left to ask this region what was lost in it.
@@ -187,11 +182,12 @@ impl Wreckage {
         }
         gone
     }
-    /// The wrecks of a load, in the order in which they get their shapes.
-    pub(crate) fn unpack(&mut self) -> Vec<(u64, Wreck)> {
-        let order = std::mem::take(&mut self.waiting);
-        let next = |id| Some((id, self.wrecks.remove(&id)?));
-        order.into_iter().filter_map(next).collect()
+    /// The wrecks of a load, and who still waited for a shape there, in their order.
+    pub(crate) fn unpack(&mut self) -> (BTreeMap<u64, Wreck>, VecDeque<u64>) {
+        (
+            std::mem::take(&mut self.wrecks),
+            std::mem::take(&mut self.waiting),
+        )
     }
     /// For a region beside the first one.
     pub(crate) fn elsewhere() -> Self {
@@ -220,7 +216,7 @@ impl Wreckage {
         self.next += 1;
         Ok(self.next - 1)
     }
-    fn wait(&mut self, id: u64) {
+    pub(crate) fn wait(&mut self, id: u64) {
         if !self.waiting.contains(&id) {
             self.waiting.push_back(id);
         }
@@ -655,12 +651,16 @@ impl<W: Wear> Space<W> {
         wreckage.throw(debris, w.body.mass_kg);
         Ok(())
     }
-    /// A wreck from another region waits for its shape here, after those before it.
+    /// A wreck from another region. If its contact came along it keeps its shape. If not
+    /// it waits for a new one, after those before it.
     pub(crate) fn enter_wreck(&mut self, id: u64, mut w: Wreck) -> Result<(), String> {
         let hull = self.compiled[&w.hardware].hull(&w.parts)?;
+        let stays = w.solid && self.is_active(id);
         let wreckage = &mut self.wear.damage_mut().ok_or("no wreckage")?.wreckage;
-        wreckage.wait(id);
-        w.solid = false;
+        if w.solid && !stays {
+            wreckage.wait(id);
+        }
+        w.solid = stays;
         if wreckage.wrecks.insert(id, w).is_some() {
             return Err("two wrecks with one number".into());
         }
@@ -806,7 +806,7 @@ impl Damaged {
 mod tests {
     use super::*;
     use crate::{Physical, fixture, rig::beam};
-    use gravity_authority::Domain;
+    use gravity_authority::{Domain, Model};
     use gravity_fleet::Access;
     use nalgebra::Matrix3;
 
@@ -905,8 +905,8 @@ mod tests {
         };
         // Older pieces for the sky, once the ship took the first one along.
         let spare = sky.clone();
-        let load = sky.load(&[1], false).unwrap();
-        near.unload(load, now, now).unwrap();
+        let load = sky.depart(&[1], false).unwrap().0;
+        near.admit(&load, now, now).unwrap();
         crowd(&mut near, 40, now);
         let theirs = near.wear.wreckage.wrecks.keys().copied();
         let theirs = theirs.collect::<Vec<_>>();
@@ -923,8 +923,8 @@ mod tests {
         crowd(&mut sky, 40, now - 5);
         let before = kg(&sky) + kg(&near);
 
-        let load = near.load(&[1], false).unwrap();
-        sky.unload(load, now, now).unwrap();
+        let load = near.depart(&[1], false).unwrap().0;
+        sky.admit(&load, now, now).unwrap();
         let all = &sky.wear.wreckage;
         assert_eq!(all.wrecks.len(), WRECKS);
         // The oldest made room.
@@ -932,7 +932,7 @@ mod tests {
         let crowded = all.debris(now - 1).filter(|d| d.why == Why::Crowded);
         assert_eq!(crowded.count(), 80 - WRECKS);
         assert!((kg(&sky) - before).abs() < 1e-6);
-        gravity_authority::Model::validate(&sky, now).unwrap();
+        sky.validate(now).unwrap();
     }
 
     #[test]

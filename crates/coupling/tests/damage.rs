@@ -201,7 +201,7 @@ fn damage_goes_with_a_ship_into_another_region() {
     // The fixture keeps them ready for contact. A ship leaves only after two calm seconds.
     sky.model.rigs.values_mut().for_each(|r| r.hold = false);
     for _ in 0..1200 {
-        if sky.may_depart(&[1]).is_ok() {
+        if sky.may_depart(&[1], false).is_ok() {
             break;
         }
         step(&mut sky);
