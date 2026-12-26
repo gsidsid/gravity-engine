@@ -50,13 +50,20 @@ float landAt(vec3 n,float wide){
   }
   return h+open*textureLod(baseRelief,wholeAt(n),baseLod(wide)).r;
 }
+// Which side of the shore a height is on, from -1 to 1. A low beach counts as
+// much as the deep sea beside it, or the line between two samples would follow
+// their squares.
+float sided(float h){return h/(abs(h)+.03);}
+float between(vec4 h,vec2 f){
+  return mix(mix(sided(h.x),sided(h.y),f.x),mix(sided(h.z),sided(h.w),f.x),f.y);
+}
 // Colour as light, with ice, and in \`lie\` height in km with bare rock. \`lean\`
 // is the slope as a vector along the ground.
-vec4 landOf(vec3 n,float wide,out vec2 lie,out vec3 lean,out float grain){
+vec4 landOf(vec3 n,float wide,out vec2 lie,out vec3 lean,out float grain,out float shore){
   vec2 q=faceAt(n);
   float open=1.;
   vec4 colour=vec4(0.);
-  lie=vec2(0.);lean=vec3(0.);grain=0.;
+  lie=vec2(0.);lean=vec3(0.);grain=0.;shore=0.;
   vec3 east=normalize(faceAxes[1]-n*dot(n,faceAxes[1])),south=normalize(faceAxes[2]-n*dot(n,faceAxes[2]));
   for(int i=0;i<${layers};i++){
     float w=open*shareOf(q,charts[i],wide);
@@ -64,6 +71,15 @@ vec4 landOf(vec3 n,float wide,out vec2 lie,out vec3 lean,out float grain){
     vec3 at=vec3(q/(charts[i].x*${span*128}.),charts[i].w);
     vec4 c=textureLod(tileColour,at,0.),r=textureLod(tileRelief,at,0.);
     colour+=w*vec4(c.rgb*c.rgb,c.a);
+    float side=sided(r.x);
+    if(abs(r.x)<.8){
+      vec2 on=q/charts[i].x-.5,f=fract(on);
+      ivec2 a=ivec2(floor(on))&${span*128-1},b=(a+1)&${span*128-1};
+      int k=int(charts[i].w);
+      side=between(vec4(texelFetch(tileRelief,ivec3(a,k),0).r,texelFetch(tileRelief,ivec3(b.x,a.y,k),0).r,
+        texelFetch(tileRelief,ivec3(a.x,b.y,k),0).r,texelFetch(tileRelief,ivec3(b,k),0).r),f);
+    }
+    shore+=w*side;
     lie+=w*r.xw;lean+=w*(r.y*east+r.z*south);grain+=w*charts[i].x;
     open-=w;
     if(open<.01)break;
@@ -74,6 +90,17 @@ vec4 landOf(vec3 n,float wide,out vec2 lie,out vec3 lean,out float grain){
     vec4 c=textureLod(baseColour,at,lod),r=textureLod(baseRelief,at,lod);
     vec3 e=normalize(cross(globeAxes[2],n)+1e-5*globeAxes[0]);
     colour+=open*vec4(c.rgb*c.rgb,c.a);
+    float side=sided(r.x);
+    if(lod<1.&&abs(r.x)<.8){
+      ivec2 size=textureSize(baseRelief,0);
+      vec2 on=at*vec2(size)-.5,f=fract(on);
+      ivec2 a=ivec2(floor(on)),b=a+1;
+      a.x=(a.x+size.x)%size.x;b.x=b.x%size.x;
+      a.y=max(a.y,0);b.y=min(b.y,size.y-1);
+      side=between(vec4(texelFetch(baseRelief,a,0).r,texelFetch(baseRelief,ivec2(b.x,a.y),0).r,
+        texelFetch(baseRelief,ivec2(a.x,b.y),0).r,texelFetch(baseRelief,b,0).r),f);
+    }
+    shore+=open*side;
     lie+=open*r.xw;lean+=open*(r.y*e+r.z*cross(n,e));
     grain+=open*6.2831853/float(textureSize(baseRelief,0).x);
   }
@@ -191,16 +218,17 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   n=normalize(p);
   float slant=max(.08,-dot(d,n));
   float wide=t*pixel*inversesqrt(slant);
-  vec2 lie;vec3 lean;float grain;
-  vec4 look=landOf(n,wide,lie,lean,grain);
+  vec2 lie;vec3 lean;float grain,shore;
+  vec4 look=landOf(n,wide,lie,lean,grain,shore);
   vec3 g=onGlobe(n);
   // Between the samples of the finest map the shore and the soil go on.
   float close=1.-smoothstep(.35,1.4,wide/grain);
   float km=grain*planetKm;
   float crumb=close>0.?around(g,2.2*km,wide*planetKm)*.6+around(g.yzx,.8*km,wide*planetKm)*.4-.49:0.;
   float h=lie.x+crumb*close*(length(lean)*km*1.6+.004*smoothstep(.06,.0,abs(lie.x)));
-  float rim=max(.0012,length(lean)*wide*planetKm*.6);
-  float dry=smoothstep(-rim,rim,h);
+  float side=shore+crumb*close*min(1.1,length(lean)*km*50.+.13);
+  float rim=clamp(length(lean)*wide*planetKm*20.,.04,.04+.7*wide/grain);
+  float dry=smoothstep(-rim,rim,side);
   // Sea ice breaks into floes, with open leads between them and a ragged edge.
   float ice=0.;
   if(dry<1.&&look.a>.02){
@@ -235,7 +263,7 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   // Loose and leafy ground is rough: it stays bright towards the edge.
   float soft=max(0.,face)*(.82+.18*sqrt(slant));
   vec3 land=albedo*(beam*soft*lit+sky)*.318;
-  vec3 water=seaLight(n,d,max(0.,-h)+.02*wide*planetKm,vec3(.42,.37,.25),beam*lit,sky,wide);
+  vec3 water=seaLight(n,d,max(0.,max(-h,-.02*side))+.02*wide*planetKm,vec3(.42,.37,.25),beam*lit,sky,wide);
   vec3 floe=vec3(.62,.69,.74)*(.9+.35*crumb*close+.3*around(g.yzx,19.,wide*planetKm))*(beam*max(0.,up)*lit+sky)*.318;
   return mix(mix(water,floe,ice),land,dry);
 }

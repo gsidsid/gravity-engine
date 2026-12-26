@@ -124,9 +124,10 @@ export const cloudUniforms = [
   'cloudKind',
   'cloudMiddle',
   'cloudCell',
-  'planetKm',
+  'cloudBend',
   'cloudSteps',
   'tick',
+  'planetKm',
 ]
 export const cloudSamplers = ['cloudBase', 'cloudFine', 'cloudMap']
 
@@ -149,6 +150,7 @@ uniform highp sampler3D cloudBase,cloudFine;
 uniform float cloudSteps,tick;
 uniform vec4 cloudLook;    // firm, shear, glow, shade
 uniform vec2 cloudLean;    // how far the wind has pushed the tops, km
+uniform float cloudBend;    // half the curvature of the planet, per km
 uniform vec4 cloudMiddle;  // base and top in km, cover, heaps
 uniform float cloudCell;   // size of those heaps, km
 // High on the round of a head, low in the folds between them.
@@ -233,7 +235,7 @@ vec3 settled(vec3 light,vec3 skyC){
 // lies behind that still comes through. \`away\` is their mean distance.
 vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float rain,float sight,out float away){
   away=limit;
-  float bottom=cloudBody.x,top=cloudBody.y,deep=top-bottom,y=origin.y,e=d.y,a=(1.-e*e)*.5/planetKm;
+  float bottom=cloudBody.x,top=cloudBody.y,deep=top-bottom,y=origin.y,e=d.y,a=(1.-e*e)*cloudBend;
   cloudGap=1.;
   if(cloudBody.z<=.01||cloudSteps<1.)return vec4(0.,0.,0.,1.);
   float start=0.,finish;
@@ -379,7 +381,7 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   vec4 low=cloudLight(origin,d,limit,shift,sunC,skyC,floorC,toSun,rain,sight,away);
   bool middling=cloudMiddle.z>.01,standing=cloudKind.w>.01;
   if(!middling&&!standing)return low;
-  float a=(1.-d.y*d.y)*.5/planetKm,fade=.012+.2/sight,cosine=dot(d,toSun);
+  float a=(1.-d.y*d.y)*cloudBend,fade=.012+.2/sight,cosine=dot(d,toSun);
   float H=mix(cloudMiddle.x,cloudMiddle.y,.4),t=crossing(origin.y,d.y,H,a);
   if(t<0.||t>min(limit,240.))return low;
   sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.4);

@@ -12,8 +12,8 @@ import {
   createCloudscape,
   setCloudCover,
 } from '../sky/cloudscape'
-import { RADIUS } from '../simulation/schema'
 import { cloudForm, cloudSize, cloudStyle, type CloudAir } from '../sky/form'
+import { RADIUS } from '../simulation/body'
 import { cloudLayer, cloudOrigin, opticalColumn } from '../sky/column'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -351,8 +351,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         effect.setVector2('cloudOrigin', origin).setColor3('groundHaze', scene.fogColor)
         effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudLook', look)
         effect.setVector2('cloudLean', lean).setVector4('cloudKind', kind).setVector4('cloudMiddle', middle)
-        effect.setFloat('cloudCell', cell).setFloat('planetKm', RADIUS / 1000)
-        effect.setFloat('cloudSteps', steps).setFloat('tick', count)
+        effect.setFloat('cloudCell', cell).setFloat('cloudBend', 500 / RADIUS)
+        effect.setFloat('planetKm', RADIUS / 1000).setFloat('cloudSteps', steps).setFloat('tick', count)
         effect.setTexture('cloudBase', scape.base)
         effect.setTexture('cloudFine', scape.fine)
         effect.setTexture('cloudMap', scape.map)
@@ -455,6 +455,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       const { cover: share = 0, base_m: from = 3200, top_m: to = from + 250, cell_m = 500, convection: lively = 0 } = second ?? {}
       shader.setVector4('cloudMiddle', middle.set(from * 0.001, to * 0.001, share, lively))
       shader.setFloat('cloudCell', (cell = Math.min(8, Math.max(0.3, cell_m * 0.001))))
+      shader.setFloat('cloudBend', 500 / RADIUS)
       shader.setFloat('cloudHigh', weather.clouds?.cirrus ?? -1)
       shader.setFloat('cloudSteps', scape?.ready ? steps : 0)
       shader.setFloat('tick', (count = (count + 1) % 1024))
