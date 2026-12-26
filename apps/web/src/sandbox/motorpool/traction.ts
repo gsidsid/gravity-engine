@@ -1,6 +1,7 @@
 import type { Motion, Pose } from '../port/fabrication'
 import { frames, belted, idlerRadius, offset as rollingOffset } from './chassis'
 import type { MotorRole, Terminal } from './index'
+import { lotOf } from '../light/vehicles'
 
 // Arc length and continuously unwrapped yaw at any simulation time.
 // Data is reconstructed on seek, without integrating render frames.
@@ -13,11 +14,16 @@ const tau = 2 * Math.PI
 export const belts: MotorRole[] = ['tug', 'cargo', 'carrier', 'plow']
 export const beltU = (role: MotorRole) => (belts.indexOf(role) + 1) / 20
 
+/** Vehicles whose body or load is not made with the cab. */
+const hauls: MotorRole[] = ['cargo', 'carrier', 'tanker', 'service']
+
 type Motor = {
   role: MotorRole
   travel: Odometer
   trackOffset: number
   tracked: boolean
+  /** Tells vehicles of one batch apart, for their paint and wear. */
+  lot: number
   time: number
   input: Float32Array
 }
@@ -48,6 +54,7 @@ export function traction(
     travel: at,
     trackOffset: rollingOffset(role, site),
     tracked: belted(role, site),
+    lot: 0,
     time: NaN,
     input: new Float32Array(4),
   })
@@ -57,6 +64,12 @@ export function powered(track: Motion) {
 }
 export function phases(track: Motion, seconds: number, pose: Pose, out: Float32Array, offset: number) {
   writeDrive(track, seconds, pose, out, offset)
+}
+
+/** The brake command and the vehicle's number that share one channel. */
+export function unpackBrake(channel: number): [brake: number, lot: number] {
+  const lot = Math.floor(channel / 2 + 0.25)
+  return [channel - 2 * lot, lot]
 }
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v))
@@ -133,5 +146,11 @@ export function writeDrive(
   if (demand) {
     command(motor, track, seconds, distance, turn, left, right)
     demand.set(motor.input, offset)
+    if (!motor.lot) {
+      const [x, , z] = track(0)
+      motor.lot = lotOf(x, z, axles.length + role.length, hauls.includes(role))
+    }
+    // The brake command needs 0 to 1. Whole steps of two above it are free.
+    demand[offset + 3] += 2 * motor.lot
   }
 }
