@@ -1,7 +1,7 @@
 import { skin } from './bark.ts'
 import { child, smooth, type P } from './exact.ts'
 import { palette } from './grow.ts'
-import { edgeOf, leafletOf, outline } from './leaf.ts'
+import { edgeOf, leafletOf, outline, wilts } from './leaf.ts'
 import { grown, natives, organs, spread } from './natives.ts'
 
 // The table of kinds for shaders: colours and shapes from the genes, by the
@@ -113,12 +113,23 @@ export const kindsGLSL =
     'kindEdge',
     natives.map((s) => [...edgeOf(s.genome), 0.3 * s.genome.gloss]),
   ) +
+  // How far its leaves turn to straw in a dry season.
+  array(
+    'float',
+    'kindWilts',
+    natives.map((s) => [s.tree ? 0 : wilts(s.genome)]),
+  ) +
   bladesGLSL +
   `int kindAt(float species){return clamp(int(species+.5),0,${natives.length - 1});}
 bool kindGrown(float species){return species>${grown - 0.5};}
 /** Mean colour of a mass of leaves, which shade each other and turn their
  * edges to the light. A stem that is green itself keeps the colour of its skin. */
 vec3 kindFoliage(int k){vec3 c=kindLeaf[k];return kindForm[k].z<.05?c*.9:mix(vec3(dot(c,vec3(.25,.6,.15))),c,.86)*(kindForm[k].w>.5?.8:.6);}
+/** How far a small plant has dried, 0 to 1. The fraction of its kind says how
+ * dry the place is, see land/company.ts. Neighbours do not turn at once. */
+float kindDry(float species,float seed){float s=2.5*fract(species);return s>0.?clamp(1.7*s-.35-.4*fract(seed*29.3),0.,1.)*kindWilts[kindAt(species)]:0.;}
+/** Its leaves, brown to pale straw. */
+vec3 kindSere(vec3 hue,float species,float seed){float dry=kindDry(species,seed);return mix(hue,mix(vec3(.24,.165,.08),vec3(.45,.33,.17),fract(seed*7.7)),.88*dry);}
 /** Drawn as a tree, with a crown of its own. */
 bool kindTree(float species,float height){return kindGrown(species)?kindForm[kindAt(species)].w>.5:species<3.5&&height>=4.5;}
 /** How far off a smaller plant is drawn from its own shape. */

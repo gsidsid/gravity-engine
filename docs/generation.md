@@ -43,6 +43,8 @@ That is 450,000 triangles and 25 MB at most, in four draws.
 
 Flowers, ferns, reeds and low bushes between the grass stand by the hundred. `stock.ts` holds up to 84 grown plants, seven of each kind, in one texture, and every place takes one of them, turns it and gives its leaves a pattern of its own: 90 near ones and 420 up to 34 m, 90,000 triangles at most in two draws. `land/company.ts` asks `settle.ts` which kind grows at a place. Reeds stand only at a shore or where the ground is soaked.
 
+They dry out where the grass does. `drought()` in `land/company.ts` adds up to 0.4 to the kind of each small plant, from `sere()`, and the shaders read that fraction in `kindDry()`. `wilts()` in `leaf.ts` says how far a kind follows: soft herbs that love water turn to straw, woody ones keep part of their green, and flesh does not change.
+
 Reeds, cattails and other waterside plants need marsh around them (`marsh` in `settle.ts`): much rain alone makes no marsh. Wide soft leaves need rain in every season, so they stay out of savanna. Under crowns `dapple()` in `crownLight.ts` turns the share of sun that the crown map lets through into soft spots of full light, about a tenth of the ground in a closed wood.
 
 Where it is warm and wet a gap in the wood closes fast. There about one tree in six is of the tallest kinds and stands anywhere, so their crowns make a roof over nine tenths of the wood. The others are chosen for the shade below it (`roof` in `land/scatter.ts`).
