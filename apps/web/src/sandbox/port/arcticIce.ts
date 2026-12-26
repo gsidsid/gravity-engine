@@ -1,5 +1,6 @@
 import { polarFloor } from './workFloor'
 import { webOf } from '../light/web'
+import { InkPaint, Marking } from '../light/marks'
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import { brine, rime } from './arcticSnow'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -236,7 +237,12 @@ const signal = '#c97746',
 function markings() {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 2048
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  const marking = new Marking(
+    canvas.getContext('2d', { willReadFrequently: true })!,
+    [-162, -1550, 324, 3100],
+    [white, signal, '#d3a05d', '#deac53', '#dc8c54'],
+  )
+  const { ctx } = marking
   const rng = random(7783)
   const rect = (x: number, z: number, w: number, h: number, paint: string) => {
     ctx.fillStyle = paint
@@ -356,6 +362,7 @@ function markings() {
     ctx.translate(u, 0)
     ctx.scale(w / 324, (u ? 2048 : 1120) / h)
     ctx.translate(162, -z)
+    marking.zone([-162, z, 324, h])
     ctx.beginPath()
     ctx.rect(-162, z, 324, h)
     ctx.clip()
@@ -433,16 +440,21 @@ function markings() {
     chips(z, h)
     ctx.restore()
   }
-  return new Uint8Array(ctx.getImageData(0, 0, 2048, 2048).data.buffer)
+  return {
+    marking,
+    pixels: new Uint8Array(ctx.getImageData(0, 0, 2048, 2048).data.buffer),
+  }
 }
 
 export function iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
   const mat = new StandardMaterial('Frost • brine-cured landing field', scene)
-  const image = RawTexture.CreateRGBATexture(markings(), 2048, 2048, scene, true, false)
+  const { marking, pixels } = markings()
+  const image = RawTexture.CreateRGBATexture(pixels, 2048, 2048, scene, true, false)
   image.name = 'Frost • independent thresholds and pad 72'
   image.wrapU = image.wrapV = Texture.CLAMP_ADDRESSMODE
   image.anisotropicFilteringLevel = 8
   mat.diffuseTexture = image
+  new InkPaint(mat, scene, marking, 0.29)
   mat.specularPower = 43
   mat.specularColor.set(0.051, 0.063, 0.071)
   const relief = brine(scene)

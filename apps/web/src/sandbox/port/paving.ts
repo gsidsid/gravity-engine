@@ -64,7 +64,19 @@ function paint() {
   const marking = new Marking(
     c.getContext('2d', { willReadFrequently: true })!,
     [-core, north, 2 * core, south - north],
-    [ivory, ochre, coal, stop, '#f6d187', '#d2cabe', '#bd9d5d', '#a4a191', '#96907b', '#a36b43', '#756347'],
+    [
+      ivory,
+      ochre,
+      coal,
+      stop,
+      '#f6d187',
+      '#d2cabe',
+      '#bd9d5d',
+      '#a4a191',
+      '#96907b',
+      '#a36b43',
+      '#756347',
+    ],
   )
   const { ctx } = marking
   const rng = random(727)

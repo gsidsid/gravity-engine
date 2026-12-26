@@ -3,6 +3,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import { InkPaint, Marking } from '../light/marks'
 import { PortFinish } from '../port/finish'
 import type { SurfacePrint } from '../port/mount'
 import { type Site } from '../port/irradiance'
@@ -233,15 +234,58 @@ const edge = [
   [-halfX, halfZ - chamfer],
 ]
 const pixels = 3072
+// Colours that are laid on as paint. Everything else is the ground itself.
+const paints = [
+  '#9a7547',
+  '#be875a',
+  '#b19b82',
+  '#dfc7a1',
+  '#c2975e',
+  '#bdac91',
+  '#ba805e',
+  '#f9e1b5',
+  '#c69058',
+  '#7cacaf',
+  '#c3854f',
+  '#d1c5a6',
+  '#a69d8a',
+  '#cabcab',
+  '#d6ac72',
+  '#99836e',
+  '#d7c8aa',
+  '#efce9e',
+  '#b4a78d',
+  '#967448',
+  '#bfa074',
+  '#bab2a1',
+  '#e2dfce',
+  '#b69873',
+  '#d4cdb6',
+  '#c3beac',
+  '#dbd6c8',
+  '#beb49b',
+  '#d4cbb5',
+  '#d7bc79',
+  '#c5bfae',
+  '#a78254',
+  '#928677',
+  '#d7d0af',
+]
 function pavement() {
   const rng = random(713239)
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = pixels
-  const c = canvas.getContext('2d', { willReadFrequently: true })!
+  const marking = new Marking(
+    canvas.getContext('2d', { willReadFrequently: true })!,
+    [-halfX, -halfZ, 2 * halfX, 2 * halfZ],
+    paints,
+  )
+  const c = marking.ctx
   c.fillStyle = '#645751'
   c.fillRect(0, 0, pixels, pixels)
   c.translate(pixels / 2, pixels / 2)
   c.scale(pixels / (2 * halfX), pixels / (2 * halfZ))
+  marking.zone([-halfX, -halfZ, 2 * halfX, 2 * halfZ])
   function round(
     x: number,
     z: number,
@@ -415,16 +459,18 @@ function pavement() {
   }
   letter('17', 0, 6, 18)
   receiverShadows(c)
-  return new Uint8Array(c.getImageData(0, 0, pixels, pixels).data.buffer)
+  return { marking, bitmap: new Uint8Array(c.getImageData(0, 0, pixels, pixels).data.buffer) }
 }
 export const copperSheet: SurfacePrint = (scene, root, flux) => {
-  const diffuse = RawTexture.CreateRGBATexture(pavement(), pixels, pixels, scene, true, false)
+  const { marking, bitmap } = pavement()
+  const diffuse = RawTexture.CreateRGBATexture(bitmap, pixels, pixels, scene, true, false)
   diffuse.name = 'Copper • blast paint and lane markings'
   diffuse.wrapU = diffuse.wrapV = Texture.CLAMP_ADDRESSMODE
   diffuse.anisotropicFilteringLevel = 12
   const stone = new StandardMaterial('Copper • pressure tiles', scene)
   new PortFinish(stone, 'deck', flux)
   stone.diffuseTexture = diffuse
+  new InkPaint(stone, scene, marking, 0.3)
   stone.specularPower = 49
   stone.specularColor = new Color3(0.112, 0.093, 0.072)
   stone.zOffset = -1.26
