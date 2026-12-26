@@ -1,6 +1,9 @@
 import { pipelineOf } from '../light/pipeline'
 import { response, surfaceOutputs } from '../light/glsl'
 import { plating } from '../light/plating'
+import { wear } from '../light/wear'
+import { foldUniforms, foldVertex } from './folds'
+import { scarFragment, scarUniforms } from './scars'
 import { coverageGLSL } from './reveal'
 import { cladding } from './cladding'
 import { inkGLSL } from '../light/ink'
@@ -63,15 +66,18 @@ varying vec3 n,p,local,skyFill,indirectTint;
 varying vec4 surface,detail;
 #ifndef STATION
 varying vec3 sheet;
+${foldVertex}
 #endif
 void main(){
+  vec3 place=position,facing=normal;
 #ifndef STATION
   sheet=plate;
+  fold(place,facing);
 #endif
-  gl_Position=worldViewProjection*vec4(position,1.);
+  gl_Position=worldViewProjection*vec4(place,1.);
   local=position;
-  n=mat3(world)*normal;
-  p=(world*vec4(position,1.)).xyz;
+  n=mat3(world)*facing;
+  p=(world*vec4(place,1.)).xyz;
   surface=color;detail=vec4(uv,uv2);
   vec3 b=normalize(mat3(world)*bent);
   skyFill=skyIrradiance[0]+skyIrradiance[1]*b.y+skyIrradiance[2]*b.z+skyIrradiance[3]*b.x+
@@ -94,12 +100,19 @@ varying vec4 surface,detail;
 uniform sampler2D marks;
 #ifndef STATION
 varying vec3 sheet;
+#ifndef LUMEN
+${wear}
+#endif
+${scarFragment}
+#ifdef LUMEN
+Harm harmAt(vec3 at,vec3 face){Scar s=scarOf(at,face);return Harm(s.damage,s.hit,s.soot);}
+#endif
 ${coverageGLSL}
+#endif
 uniform highp sampler2D inkMap;
 uniform sampler2D inkFar;
 uniform vec4 inkGrid,inkPlace;
 ${inkGLSL}
-#endif
 #ifdef HARDWARE_RADIANCE
   uniform samplerCube gravityRadiance;
   uniform float maxRadianceMip;
@@ -120,7 +133,7 @@ vec4 repair(vec2 q){
 }
 #endif
 uniform vec3 cameraPosition,key,rim,keyTint,rimTint;
-uniform float fill,time,power,beacon;
+uniform float fill,time,power,beacon,linerHeat;
 uniform vec3 earthCenter,daylight;
 uniform vec4 earthFrame;
 uniform float studio;
@@ -227,16 +240,40 @@ float lamp(vec3 pos,vec3 origin,float width){
   return 1./sq(1.+dot(r,r));
 }
 
+#ifndef STATION
+// Gas light reaches the throat immediately. The incandescent liner is a
+// separate, much dimmer source that persists in the absence of gas.
+// Only marked metal within the three main bells can enter this function.
+vec3 boreRadiance(){
+  if(detail.w>=0.||(power<=0.&&linerHeat<=0.))return vec3(0.);
+  vec3 side=vec3(local.xy,abs(local.z));
+  vec3 q=side.z>2.4?(side-vec3(-12.,0.,4.55))/1.11:(side-vec3(-10.15,0.,0.))/.68;
+  float r2=dot(q.yz,q.yz);
+  float depth=smoothstep(.02,.83,q.x);
+  float core=1.-smoothstep(.025,.69,r2);
+  float heat=linerHeat*linerHeat;
+  vec3 ember=vec3(.28,.047+.024*heat,.008)*heat*linerHeat*(.15+.85*depth);
+  vec3 gas=mix(vec3(.026,.16,.60),vec3(.69,.84,1.),core);
+  float energy=power*(.33+1.15*depth+3.35*core);
+  return ember+gas*energy;
+}
+#endif
 void main(){
   vec3 N=normalize(n),V=normalize(cameraPosition-p);
-  float kind=detail.w,rough=detail.z;
+  float kind=abs(detail.w),rough=detail.z;
   bool tile=kind>1.&&kind<1.5;
   float metal=tile?.111:min(kind,.96);
   vec3 base=surface.rgb;
   float ao=surface.a;
 #ifdef STATION
   vec3 atlas=texture2D(marks,detail.xy).rgb;
-  base*=atlas*atlas;
+  vec2 at=detail.xy*1024.;
+  // The name board has its paint below the sheet, in its own proportions.
+  if(all(equal(floor(detail.xy*4.),vec2(2.))))at=vec2((at.x-512.)*3.359,at.y+512.);
+  vec4 print=inkPaint(at,at/vec2(1024.,1280.));
+  vec2 worn=vec2(local.x+.6*local.z,local.y-.4*local.z)*1.7;
+  print*=mix(1.,inkWear(worn,.5*(length(dFdx(worn))+length(dFdy(worn)))),.3);
+  base*=atlas*atlas*(1.-print.a)+print.rgb;
   if(kind>3.5){
     float signal=kind>5.5?.24+beacon*1.35:1.;
     #ifdef LUMEN
@@ -258,7 +295,9 @@ void main(){
   if(detail.x>=0.){
     // Outlines of the label, scuffed along the way the air runs.
     d*=inkWear(scuffed,scuffWidth);
-    if(d.a<.42)discard;
+    // Paint goes with the skin that carried it.
+    Scar lost=scarOf(local,normalize(n*mat3(world)));
+    if(d.a<.42||max(lost.damage,lost.hit)+.5*(wearNoise(local*2.3)*.7+wearNoise(local*17.)*.3)>.78)discard;
     base=pow(d.rgb/d.a,vec3(1./2.2));
     metal=.08;rough=.56;
   }
@@ -277,6 +316,7 @@ void main(){
 #ifdef LUMEN
   {
     vec3 body=normalize(N*mat3(world)),bump=vec3(0.),glow=vec3(0.);
+    Scar harmed=scarOf(local,body);
     vec3 dpx=dFdx(local),dpy=dFdy(local);
     float px=max(1e-5,.5*(length(dpx)+length(dpy))),solid=1.;
     vec2 q=vec2(-detail.x-(detail.x< -4.?5.:2.),detail.y),qx=dFdx(q),qy=dFdy(q);
@@ -302,15 +342,19 @@ void main(){
       float jet=0.;
       for(int i=0;i<5;i++)jet=max(jet,lamp(side,mouths[i]+vec3(-.22,0.,0.),.62));
       jet=max(jet,lamp(side,vec3(9.2,2.3,1.04),.55));
-      Harm harm=Harm(0.,0.,0.);
-      Plate s=platingAt(local,body,q,along,down,size,tile,base,rough,metal,ao,fire,jet,harm,px);
+      Harm harm=Harm(harmed.damage,harmed.hit,harmed.soot);
+      Plate s=platingAt(local,body,q,along,down,size,tile,base,rough,metal,ao,fire,jet,harm,normalize(V*mat3(world)),px);
       base=s.albedo;rough=s.rough;metal=s.metal;ao=s.ao;bump=s.bump;
+      glow+=scarGlow(scarHot*harmed.hit*(.2+.8*s.torn));
+    }
+    if(kind<2.5){
+      bump+=harmed.bump;
+      if(kind>1.5)base*=1.-.85*harmed.soot;
     }
     N=normalize(N+mat3(world)*bump);
     // Working lamps on the hull and the drives' own light on their cowls.
     vec3 side=vec3(local.xy,abs(local.z));
-    float plume=lamp(side,vec3(-12.,0.,4.55),1.76)+.44*lamp(side,vec3(-10.15,0.,0.),1.16);
-    glow+=vec3(.024,.217,.77)*plume*(.053+.69*power)*.5;
+    glow+=boreRadiance();
     vec3 nav=local.z>0.?vec3(.028,.85,.62):vec3(1.,.043,.01);
     glow+=nav*(.023+.36*beacon)*lamp(side,vec3(-9.65,4.381,6.34),.363)*base;
     glow+=vec3(1.,.55,.21)*base*(.55*lamp(side,vec3(-8.238,2.753,5.65),.55)+.2*lamp(side,vec3(-8.098,2.327,1.448),.45));
@@ -430,6 +474,17 @@ void main(){
     bump+=vec3(fine.a,fine.b,wear)*joint*.084;
   }
 #endif
+#ifndef STATION
+  // The plain look has no sheets to tear. It shows bare metal, dents and soot.
+  Scar harmed=scarOf(local,normalize(N*mat3(world)));
+  if(kind<2.5&&scarCount>.5){
+    float worn=max(harmed.damage,harmed.hit),grain=wearNoise(local*3.1)*.6+wearNoise(local*11.)*.4;
+    base=mix(base,vec3(.34,.33,.32),.8*smoothstep(1.02-worn*.8,1.1-worn*.8,grain+.12*worn)*step(.02,worn));
+    base=mix(base,vec3(.022,.02,.018),harmed.soot*(.5+.5*grain));
+    rough=mix(rough,.85,harmed.soot);
+    bump+=harmed.bump+worn*.5*(vec3(wearNoise(local*2.7),wearNoise(local*2.7+9.),wearNoise(local*2.7+23.))-.5);
+  }
+#endif
   if(kind<2.5)N=normalize(N+mat3(world)*bump);
   float nv=sat(dot(N,V));
   vec3 R=reflect(-V,N);
@@ -491,6 +546,9 @@ void main(){
   }
   float microShadow=sat(dot(N,normalize(key))+.18+ao);
   vec3 c=indirect*ao+bounce+direct*(.51+.32*ao)*(.69+.31*microShadow)+specular*mix(.217,1.,ao);
+#ifndef STATION
+  if(kind<2.5)c+=scarGlow(scarHot*harmed.hit);
+#endif
 #ifdef LUMEN
   // The light stage supplies sun, sky and reflections. Keep the lamps.
   c=vec3(0.);
@@ -522,7 +580,7 @@ void main(){
   float plume=lamp(side,vec3(-12.,0.,4.55),1.76)+.44*lamp(side,vec3(-10.15,0.,0.),1.16);
   float trace=lamp(side,vec3(-9.65,4.381,6.34),.363);
   vec3 nav=local.z>0.?vec3(.028,.85,.62):vec3(1.,.043,.01);
-  c+=vec3(.024,.217,.77)*plume*(.053+.69*power);
+  c+=boreRadiance()+vec3(.024,.217,.77)*plume*.69*power;
   c+=nav*(.023+.36*beacon)*trace;
   c+=vec3(.361,.174,.034)*lamp(side,vec3(7.79,1.158,2.41),.47)*.33;
   // A warm, shielded work light grazes the enamel rather than tinting the
@@ -542,7 +600,7 @@ void main(){
   c+=vec3(.335,.572,.69)*.039/(1.+dot(cargoEdge,cargoEdge)*9.);
   // Reflected arc scatter just ahead of the nozzle lip.
   float burner=lamp(side,vec3(-11.45,.43,4.49),2.14);
-  c+=vec3(.029,.136,.314)*(.019+.211*power)*burner;
+  c+=vec3(.029,.136,.314)*.211*power*burner;
   if(kind>1.5&&kind<2.5)c=mix(c,vec3(1.39,.695,.142)*dot(c,vec3(.49,.425,.085)),.47);
 
 #endif
@@ -590,7 +648,7 @@ export function hardware(
         'transfer',
         ...(station ? [] : ['plate']),
       ],
-      uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal', 'inkGrid', 'inkPlace'],
+      uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal', 'linerHeat', 'inkGrid', 'inkPlace', ...(station ? [] : [...scarUniforms, ...foldUniforms])],
       samplers: ['marks', ...(labels ? ['inkMap', 'inkFar'] : [])],
       defines: [...(station ? ['STATION'] : []), ...(pipelineOf(scene) ? ['LUMEN'] : [])],
     },
@@ -613,9 +671,9 @@ export function hardware(
       .setVector4('inkGrid', Vector4.FromArray(ink.grid))
       .setVector4('inkPlace', Vector4.FromArray(ink.place))
   const light = environment(scene, m, station)
-  function update(time: number, power: number, beacon: number) {
+  function update(time: number, power: number, beacon: number, heat = 0) {
     light(time)
-    m.setFloat('power', power).setFloat('beacon', beacon)
+    m.setFloat('power', power).setFloat('beacon', beacon).setFloat('linerHeat', heat)
   }
   return {
     material: m,

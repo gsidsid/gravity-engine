@@ -1,25 +1,34 @@
+import { soaked, type Company } from './company.ts'
 import {
+  beach,
   clearance,
   clamp,
   lattice,
   random,
   smooth,
   elevation,
-  triangle,
+  barren,
+  hollow,
+  thirst,
   type LandData,
 } from './field.ts'
 import { locate } from './detail.ts'
+import { reading } from './reading.ts'
 
 // Each seed belongs to one persistent world cell. Regenerating a nearby
 // window retains the same flowers, shape, height and wind phase in the overlap.
-export function nursery(data: LandData) {
-  const { axis, vertices, theme, biomes } = data
+/** With `company`, records name a kind to grow. Without, they hold a colour for the shared shapes. */
+export function nursery(data: LandData, company?: Company) {
+  const { axis, south: down = axis, theme, biomes } = data
   const n = axis.length
-  const soil = lattice(data.seed + 11041)
+  const soil = lattice(data.seed + 11041),
+    ground = reading(data)
+  const sea = data.sea ?? -Infinity
   const ice = theme === 'ice',
     dry = theme === 'dune' || theme === 'badlands'
   const space = 2.75
-  const limit = axis[n - 1]
+  const limit = axis[n - 1],
+    end = down[n - 1]
   const span = space * 4
   function sow(col: number, row: number) {
     const grasses: number[] = [],
@@ -30,22 +39,18 @@ export function nursery(data: LandData) {
         const rand = random(Math.imul(i, 0x48174813) ^ Math.imul(j, 0x37787ddb) ^ data.seed)
         const a = (i + rand()) * space,
           b = (j + rand()) * space
-        if (a < axis[0] || b < axis[0] || a >= limit || b >= limit) continue
-        const u = locate(axis, a),
-          v = locate(axis, b)
-        const k = v * n + u,
-          du = (a - axis[u]) / (axis[u + 1] - axis[u]),
-          dv = (b - axis[v]) / (axis[v + 1] - axis[v])
-        const weight = (channel: number, fallback: number) =>
-          biomes ? triangle(biomes, n, k, du, dv, channel, 8) : fallback
+        if (a < axis[0] || b < down[0] || a >= limit || b >= end) continue
+        ground.go(a, b)
+        const weight = (channel: number, fallback: number) => (biomes ? ground.cover(channel) : fallback)
         const h = elevation(data, a, b)
-        const rock = triangle(vertices, n, k, du, dv, 2)
+        if (rand() < beach(data, h, weight(5, 0))) continue
+        const rock = ground.rock()
         const meadow = weight(0, dry || ice ? 0 : 0.72)
         const woods = weight(1, dry || ice ? 0 : 0.23)
         const wet = weight(2, theme === 'marsh' ? 0.9 : 0)
         const steppe = weight(3, dry ? 0.18 : 0.09),
           scrub = weight(4, dry ? 0.32 : 0)
-        const shore = theme === 'marsh' ? 1 - smooth((Math.abs(h - 120.3) - 0.44) / 2.5) : 0
+        const shore = 1 - smooth((Math.abs(h - sea - 0.3) - 0.44) / 2.5)
         const thicket =
           0.63 * soil((a + 0.73 * b) * 0.078, (b - a * 0.4) * 0.183) + 0.37 * soil(a * 0.388, b * 0.239)
         const fertility = clamp(meadow * 1.9 + woods * 0.9 + wet * 0.64 + steppe * 0.72 + scrub * 0.48)
@@ -60,23 +65,33 @@ export function nursery(data: LandData) {
             clearance(data, east, south) <= 0 ||
             east < axis[0] ||
             east >= limit ||
-            south < axis[0] ||
-            south >= limit
+            south < down[0] ||
+            south >= end
           )
             return
           const col = locate(axis, east),
-            row = locate(axis, south)
+            row = locate(down, south)
           const s = (east - axis[col]) / (axis[col + 1] - axis[col]),
-            t = (south - axis[row]) / (axis[row + 1] - axis[row])
+            t = (south - down[row]) / (down[row + 1] - down[row])
           const y = elevation(data, east, south)
-          if (theme === 'marsh' && y + height < 119.48) return
+          if (y + height < sea - 0.52) return
+          if (company && items !== grasses && rand() < barren(data, east, south)) return
           items.push(east, y, south, height, (col + s + 0.5) / n, (row + t + 0.5) / n, rand(), kind)
         }
-        if (ice) continue
         const seedlings = clamp(shore + 0.979 * wet + scrub * 1.53 + (dry ? 0.066 : 0))
         const shrubs = Math.floor(rand() + seedlings * 8.3 * smooth((thicket - 0.351) / 0.418))
         for (let l = 0; l < shrubs; l++) {
           const marsh = shore > 0.1 || wet > 0.225
+          if (company) {
+            const east = a + (rand() - 0.5) * 2.26,
+              south = b + (rand() - 0.5) * 1.79
+            const flooded = shore > 0.1 || rand() < soaked(company.read(east, south).moist)
+            // Few low bushes, and reeds only where the ground is soaked.
+            if (!flooded && (marsh || rand() > 0.12)) continue
+            const kind = company.kind(flooded ? 'wet' : 'low', east, south)
+            if (kind >= 0) plant(reeds, east, south, company.height(kind, rand(), east, south), kind)
+            continue
+          }
           plant(
             reeds,
             a + (rand() - 0.5) * 2.26,
@@ -84,6 +99,23 @@ export function nursery(data: LandData) {
             (marsh ? 0.76 + rand() * 1.18 : 0.29 + rand() * 0.72) * (0.78 + 0.38 * thicket),
             marsh ? 1 : 0,
           )
+        }
+
+        if (company) {
+          // Grass leaves cold and dry ground open. What is low and slow lives
+          // there: mats where it freezes, tussocks in hollows where it is dry.
+          const { moist } = company.read(a, b)
+          const open = 1 - clamp(1.6 * fertility),
+            short = thirst(moist)
+          const many =
+            open * (1 - 0.6 * rock) * (1 - weight(6, ice ? 1 : 0)) * (1 - 0.85 * weight(7, 0)) * (0.25 + 2.6 * smooth((thicket - 0.3) / 0.4)) *
+            (1 - short + short * (0.03 + 0.6 * hollow(data, a, b) ** 2))
+          for (let l = Math.floor(rand() + many); l > 0; l--) {
+            const east = a + (rand() - 0.5) * 2.6,
+              south = b + (rand() - 0.5) * 2.6
+            const kind = company.kind('low', east, south)
+            if (kind >= 0) plant(reeds, east, south, company.height(kind, rand(), east, south), kind)
+          }
         }
 
         const shoots = Math.floor(rand() + density * fertility * (dry ? 21 : 36) * (1 - 0.77 * shore))
@@ -99,15 +131,23 @@ export function nursery(data: LandData) {
           )
         }
         const richness =
-          (theme === 'meadow' ? 1 : dry ? 0.16 : 0.41) *
-          clamp(2.8 * meadow + 0.47 * woods + 0.62 * steppe)
-        const clusters = Math.floor(rand() + richness * 5.93 * blossom * density)
+          (theme === 'meadow' || company ? 1 : dry ? 0.16 : 0.41) *
+          clamp(2.8 * meadow + 0.47 * woods + 0.62 * steppe + (company ? 0.9 * wet : 0))
+        const clusters = Math.floor(rand() + richness * (company ? 2.8 : 5.93) * blossom * density)
         for (let l = 0; l < clusters; l++) {
           const east = a + (rand() - 0.5) * 2.5,
             south = b + (rand() - 0.5) * 3.1
           const palette = clamp(0.74 * color + 0.26 * rand())
           const count = 1 + Math.floor(rand() * 4)
-          for (let s = 0; s < count; s++)
+          const kind = company ? company.kind('bloom', east, south) : -1
+          if (company && kind < 0) continue
+          for (let s = 0; s < count; s++) {
+            if (company) {
+              const x = east + (rand() - 0.5) * 1.5,
+                z = south + (rand() - 0.5) * 1.5
+              plant(flowers, x, z, company.height(kind, rand(), x, z), kind)
+              continue
+            }
             plant(
               flowers,
               east + (rand() - 0.5) * 0.86,
@@ -115,6 +155,7 @@ export function nursery(data: LandData) {
               0.27 + 0.29 * rand() + 0.21 * blossom,
               palette,
             )
+          }
         }
       }
     return {

@@ -7,9 +7,21 @@ use tracing::{debug, warn};
 /// The time between the starts of two plans, if the orders of the first take less.
 const EVERY: Duration = Duration::from_millis(250);
 
-/// Plans until this is dropped.
+/// Plans until this is stopped or dropped.
 pub(super) struct Planning {
-    _exit: oneshot::Sender<()>,
+    exit: oneshot::Sender<()>,
+    thread: std::thread::JoinHandle<()>,
+}
+impl Planning {
+    /// Waits for a plan in progress. The thread uses timers of the server's runtime, so
+    /// it has to end before the runtime does.
+    pub async fn stop(self) {
+        drop(self.exit);
+        let ended = tokio::task::spawn_blocking(|| self.thread.join()).await;
+        if !matches!(ended, Ok(Ok(()))) {
+            warn!("the planner of the regions had failed");
+        }
+    }
 }
 pub(super) fn spawn<M: Model + Send + Sync>(
     planner: Box<dyn Planner<M>>,
@@ -19,7 +31,7 @@ pub(super) fn spawn<M: Model + Send + Sync>(
 ) -> Result<Planning> {
     let rt = tokio::runtime::Handle::current();
     let (exit, exits) = oneshot::channel();
-    std::thread::Builder::new()
+    let thread = std::thread::Builder::new()
         .name("gravity-planner".into())
         .spawn(move || {
             rt.block_on(async {
@@ -29,7 +41,7 @@ pub(super) fn spawn<M: Model + Send + Sync>(
                 }
             })
         })?;
-    Ok(Planning { _exit: exit })
+    Ok(Planning { exit, thread })
 }
 async fn run<M: Model>(
     mut planner: Box<dyn Planner<M>>,
@@ -76,5 +88,64 @@ async fn run<M: Model>(
         }
         sleep_until(start + EVERY).await;
         took = start.elapsed();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gravity_authority::{Call, Emit, Op, Permit, Slot};
+    use std::sync::mpsc;
+
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
+    struct Empty;
+    impl Model for Empty {
+        type Action = u8;
+        type Control = u8;
+        fn validate(&self, _: i64) -> Result<(), String> {
+            Ok(())
+        }
+        fn permit(&self, _: Actor, _: Slot, _: &Op<u8>) -> Option<Permit> {
+            None
+        }
+        fn arrive(&mut self, _: i64, _: &mut Emit) -> Result<(), String> {
+            Ok(())
+        }
+        fn apply(&mut self, _: Call<u8>, _: &u8, _: &mut Emit) -> Result<&'static str, String> {
+            Ok("DONE")
+        }
+        fn neutral(_: &u8) -> bool {
+            true
+        }
+        fn control(&mut self, _: Slot, _: Option<&u8>, _: &mut Emit) -> Result<bool, String> {
+            Ok(true)
+        }
+    }
+    /// Says when a plan starts and when it is done.
+    struct Slow(mpsc::Sender<&'static str>);
+    impl Planner<Empty> for Slow {
+        fn plan(&mut self, _: &[Place<Empty>], _: Duration) -> Result<Vec<crate::Move>> {
+            self.0.send("start")?;
+            std::thread::sleep(Duration::from_millis(100));
+            self.0.send("done")?;
+            Ok(vec![])
+        }
+    }
+
+    #[test]
+    fn the_planner_ends_before_the_server_does() {
+        let (tx, rx) = mpsc::channel();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (_open, regions) = watch::channel(Open::<Empty>::default());
+            let (control, _orders) = control();
+            let planner = Box::new(Slow(tx));
+            let planning = spawn(planner, regions, control, Arc::default()).unwrap();
+            // In the middle of a plan, which nothing can interrupt.
+            assert_eq!(rx.recv(), Ok("start"));
+            planning.stop().await;
+        });
+        assert_eq!(rx.try_recv(), Ok("done"));
+        assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));
     }
 }

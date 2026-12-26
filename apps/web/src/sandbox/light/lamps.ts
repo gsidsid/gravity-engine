@@ -52,7 +52,8 @@ vec3 lampsAt(vec3 P,vec3 N,vec3 V,vec3 body,vec3 f0,float rough,bool leaf){
     float wide=clamp(a+radius/(2.*sd),0.,1.),a2=max(1e-5,a*a),spread=a/max(a,wide);
     float dd=nh*nh*(a2-1.)+1.;
     float lobe=a2/(3.14159*dd*dd)*spread*.5/max(1e-4,sl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(sl*sl*(1.-a2)+a2));
-    sum+=light*sl*min(lobe,40.)*(f0+(1.-f0)*pow(1.-vh,5.));
+    // The leaves of a spray point every way, so they glitter and never flash.
+    sum+=(leaf?.08:1.)*light*sl*min(lobe,40.)*(f0+(1.-f0)*pow(1.-vh,5.));
   }
   return sum;
 }

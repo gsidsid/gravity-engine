@@ -41,10 +41,12 @@ jobs:
 
   views:
     needs: engine
-    permissions:
-      contents: write
     runs-on: macos-15
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        style: [now, soft, billowing, windswept, dramatic]
     env:
       GRAVITY_BROWSER: chromium
     steps:
@@ -65,36 +67,47 @@ jobs:
           npm ci --prefix apps/web
           apps/web/node_modules/.bin/playwright install chromium
       - name: Take the pictures
+        env:
+          STYLE: ${{ matrix.style }}
         run: |
-          cd apps/web
-          for style in calm fair bold towering; do
-            node scripts/tour.mjs "artifacts/clouds/$style" --only sky-a,sky-d,show-survey --query "quality=high&clouds=$style" || true
-          done
-      - name: Time the sky in main and here
-        run: |
-          git fetch -q --depth 1 origin main
-          git worktree add -q --detach old FETCH_HEAD
-          cp -r apps/web/src/pkg old/apps/web/src/pkg
-          npm ci --prefix old/apps/host
-          npm ci --prefix old/apps/web
           cd apps/web
           export SKYTIME=1
-          node scripts/tour.mjs artifacts/clouds/time-main --tree ../../old --port 5422 --only sky-d --query quality=high || true
-          node scripts/tour.mjs artifacts/clouds/time-bold --only sky-d --query "quality=high&clouds=bold" || true
-          node scripts/tour.mjs artifacts/clouds/time-calm --only sky-d --query "quality=high&clouds=calm" || true
+          if [ "$STYLE" = now ]; then
+            git fetch -q --depth 1 origin main
+            git worktree add -q --detach ../../old FETCH_HEAD
+            cp -r src/pkg ../../old/apps/web/src/pkg
+            npm ci --prefix ../../old/apps/host
+            npm ci --prefix ../../old/apps/web
+            node scripts/tour.mjs artifacts/clouds/now --tree ../../old --port 5422 --only sky-a,sky-b,sky-c,sky-d --query quality=high
+          else
+            node scripts/tour.mjs "artifacts/clouds/$STYLE" --only sky-a,sky-b,sky-c,sky-d --query "quality=high&clouds=$STYLE"
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: clouds-${{ matrix.style }}
+          path: apps/web/artifacts/clouds
+          retention-days: 7
+
+  publish:
+    needs: views
+    if: always()
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: clouds-*
+          path: clouds
+          merge-multiple: true
       - name: Publish the pictures on their own branch
-        if: always()
         env:
           TOKEN: ${{ github.token }}
         run: |
-          cd apps/web/artifacts/clouds
+          cd clouds
           git init -q -b pictures
           git add -A
           git -c user.name=tour -c user.email=actions@users.noreply.github.com commit -qm "Views of $GITHUB_SHA"
           git push -q "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/work/tour-$GITHUB_RUN_ID"
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: clouds
-          path: apps/web/artifacts/clouds
-          retention-days: 7

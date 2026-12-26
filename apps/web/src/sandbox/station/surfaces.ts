@@ -1,5 +1,6 @@
 import { hardware } from '../vessel/surface'
 import type { Scene } from '@babylonjs/core/scene'
+import { Marking } from '../light/marks'
 import { Batch } from './geometry'
 
 export const panel = 1,
@@ -28,10 +29,23 @@ export const warm = 0xffdaa2,
 
 // Tile 0 is plain white. Other tiles multiply the vertex paint. The padded
 // seams and hardware read at approach range and fade into mipmaps at a distance.
+// Lettering and stripes are kept as outlines in the marking, a unit a texel.
 function atlas() {
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 1024
+  canvas.width = 1024
+  canvas.height = 1280
   const c = canvas.getContext('2d', { willReadFrequently: true })!
+  const marking = new Marking(
+    c,
+    [0, 0, 1024, 1280],
+    ['#101a24', '#df7415', '#151b23', '#28303c', '#263244', '#233142', '#da721b', '#314354', '#161e27'],
+    4,
+    true,
+  )
+  const sign = (x: number, y: number, w: number, h: number, color: string) => {
+    marking.ctx.fillStyle = color
+    marking.ctx.fillRect(x, y, w, h)
+  }
   let seed = 10973
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
   const rect = (x: number, y: number, w: number, h: number, color: string) => {
@@ -39,14 +53,23 @@ function atlas() {
     c.fillRect(x, y, w, h)
   }
   rect(0, 0, 1024, 1024, '#fff')
+  // Slanted stripes run past the sides of their tile. White takes them away
+  // again next door, before anything else is drawn there.
+  marking.ctx.save()
+  marking.ctx.transform(1, 0, -0.5, 1, 256 + 128, 256)
+  for (let x = -128; x < 292; x += 64) sign(x, 0, 32, 256, '#161e27')
+  marking.ctx.restore()
+  sign(0, 256, 256, 256, '#ffffff')
+  sign(512, 256, 256, 256, '#ffffff')
   function cell(id: number, draw: () => void) {
-    c.save()
-    c.translate((id % 4) * 256, Math.floor(id / 4) * 256)
-    c.beginPath()
-    c.rect(0, 0, 256, 256)
-    c.clip()
+    const g = marking.ctx
+    g.save()
+    g.translate((id % 4) * 256, Math.floor(id / 4) * 256)
+    g.beginPath()
+    g.rect(0, 0, 256, 256)
+    g.clip()
     draw()
-    c.restore()
+    g.restore()
   }
   function plate(x: number, y: number, w: number, h: number, base: string) {
     rect(x, y, w, h, '#717885')
@@ -113,17 +136,16 @@ function atlas() {
   })
   cell(hazard, () => {
     rect(0, 0, 256, 256, '#ffb534')
-    c.transform(1, 0, -0.5, 1, 0, 0)
-    for (let x = 0; x < 420; x += 64) rect(x, 0, 32, 256, '#161e27')
   })
   cell(designation, () => {
     plate(0, 0, 256, 256, '#fafafa')
-    c.fillStyle = '#263244'
-    c.font = '900 150px Arial, sans-serif'
-    c.fillText('08', 39, 172)
-    rect(36, 30, 180, 6, '#233142')
-    rect(37, 193, 54, 21, '#da721b')
-    for (let x = 99; x < 218; x += 6) rect(x, 193, 3, 21, '#314354')
+    const g = marking.ctx
+    g.fillStyle = '#263244'
+    g.font = '900 150px Arial, sans-serif'
+    g.fillText('08', 39, 172)
+    sign(36, 30, 180, 6, '#233142')
+    sign(37, 193, 54, 21, '#da721b')
+    for (let x = 99; x < 218; x += 6) sign(x, 193, 3, 21, '#314354')
   })
   cell(cargo, () => {
     plate(0, 0, 256, 256, '#dadddf')
@@ -147,18 +169,25 @@ function atlas() {
     rect(0, 193, 256, 8, '#ced3da')
     rect(0, 208, 256, 25, '#454b4f')
   })
+  // The board of the name is far wider than its tile. Its paint lies below the
+  // sheet in the proportions of the board, or the letters would be stretched.
+  {
+    const wide = 860,
+      g = marking.ctx
+    g.save()
+    g.translate(0, 1024)
+    sign(0, 0, wide, 11, '#101a24')
+    sign(0, 237, wide, 19, '#101a24')
+    for (const x of [0, wide - 11]) sign(x, 0, 11, 256, '#101a24')
+    sign(36, 27, wide - 72, 14, '#df7415')
+    g.fillStyle = '#151b23'
+    g.font = '900 160px Arial, sans-serif'
+    g.fillText('MERIDIAN', 40, 172, 780)
+    for (let i = 0; i < 38; i++) sign(43 + i * 20.5, 196, 9, 17, '#28303c')
+    g.restore()
+  }
   cell(placard, () => {
-    rect(0, 0, 256, 256, '#101a24')
-    rect(6, 11, 244, 226, '#f5f1eb')
-    rect(12, 25, 232, 16, '#df7415')
-    c.save()
-    c.translate(13, 172)
-    c.scale(1, 3.8)
-    c.fillStyle = '#151b23'
-    c.font = '900 42px Arial, sans-serif'
-    c.fillText('MERIDIAN', 0, 0, 230)
-    c.restore()
-    for (let i = 0; i < 38; i++) rect(13 + i * 6, 194, 3, 19, '#28303c')
+    rect(0, 0, 256, 256, '#f5f1eb')
   })
   cell(machinery, () => {
     rect(0, 0, 256, 256, '#293546')
@@ -210,11 +239,12 @@ function atlas() {
         c.fillRect(0, 0, 256, 256)
       }
     })
-  return new Uint8Array(c.getImageData(0, 0, 1024, 1024).data.buffer)
+  return { marking, pixels: new Uint8Array(c.getImageData(0, 0, 1024, 1024).data.buffer) }
 }
 
 export function surfaces(scene: Scene) {
-  return hardware(scene, 'station.porcelain', atlas(), true)
+  const { marking, pixels } = atlas()
+  return hardware(scene, 'station.porcelain', pixels, true, marking)
 }
 
 export function batches() {

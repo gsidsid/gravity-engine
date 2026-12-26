@@ -5,7 +5,8 @@ import type { Lamp } from '../light/lamps'
 import { pipelineOf } from '../light/pipeline'
 import { airflowOf, type Jet, type Triple } from './airflow'
 import { createGrit } from './grit'
-import type { Ground } from './ground'
+import { water, type Ground } from './ground'
+import { liftNozzles, liftRadius } from './nozzles'
 import { expand, mainEngine } from './nozzle'
 import { createPuffs } from './puffs'
 
@@ -33,6 +34,9 @@ export type Surroundings = {
   velocity_m_s: Triple
   throttle: number
   thrust_n: number
+  /** The engines under the hull: their whole thrust, the speed of their gas,
+   * and how far their vanes turn it aft and to the left. */
+  lift?: { thrust_n: number; speed_m_s: number; vanes?: readonly [number, number] }
   weight_n: number
   /** The hull is breaking up in the air stream. */
   failed: boolean
@@ -63,7 +67,7 @@ function build(scene: Scene, ship: TransformNode) {
   const air = airflowOf(scene), pipeline = pipelineOf(scene)
   const puffs = createPuffs(scene), grit = createGrit(scene)
   let seed = 20431, last = NaN, clock = 0, dt = 0
-  let now: Surroundings | undefined
+  let now: Surroundings | undefined, main: Jet | undefined
   const mean: [number, number, number] = [0, 0, 0]
   let unrest = 0
   const owed = { wash: 0, grains: 0, steam: 0, wake: 0, smoke: 0, chips: 0 }
@@ -108,26 +112,31 @@ function build(scene: Scene, ship: TransformNode) {
     along.normalize()
     const [ox, oy, oz] = s.origin_m
     // Follow the gas down to the surface, so a slope is met where it is.
-    let ground = -1e6
-    if (s.near && along.y < -0.17) {
-      ground = s.heightAt(ox, oz) - oy
-      for (let i = 0; i < 2; i++) {
-        const far = Math.max(0, (exit.y - ground) / -along.y)
-        const h = s.heightAt(ox + exit.x + along.x * far, oz + exit.z + along.z * far) - oy
-        if (Number.isFinite(h)) ground = h
+    const jet = (from: Vector3, way: Vector3, thrust_n: number, speed_m_s: number, radius_m: number): Jet => {
+      let ground = -1e6
+      if (s.near && way.y < -0.17) {
+        ground = s.heightAt(ox, oz) - oy
+        for (let i = 0; i < 2; i++) {
+          const far = Math.max(0, (from.y - ground) / -way.y)
+          const h = s.heightAt(ox + from.x + way.x * far, oz + from.z + way.z * far) - oy
+          if (Number.isFinite(h)) ground = h
+        }
+        if (!Number.isFinite(ground)) ground = -1e6
       }
-      if (!Number.isFinite(ground)) ground = -1e6
+      return { at: [from.x, from.y, from.z], along: [way.x, way.y, way.z], thrust_n, speed_m_s, radius_m, ground_m: ground }
     }
-    const jets: Jet[] = s.throttle > 0.001 && s.thrust_n > 0
-      ? [{
-          at: [exit.x, exit.y, exit.z],
-          along: [along.x, along.y, along.z],
-          thrust_n: s.thrust_n,
-          speed_m_s: 4511,
-          radius_m: exits.radius,
-          ground_m: ground,
-        }]
-      : []
+    const jets: Jet[] = []
+    main = s.throttle > 0.001 && s.thrust_n > 0 ? jet(exit, along, s.thrust_n, 4511, exits.radius) : undefined
+    if (main) jets.push(main)
+    if (s.lift && s.lift.thrust_n > 0) {
+      const body = ship.getWorldMatrix()
+      for (const { at, along: way, share } of liftNozzles(s.lift.vanes))
+        jets.push(jet(
+          Vector3.TransformCoordinates(Vector3.FromArray(at), body),
+          Vector3.TransformNormal(Vector3.FromArray(way), body).normalize(),
+          s.lift.thrust_n * share, s.lift.speed_m_s, liftRadius,
+        ))
+    }
     const v: Triple = [s.velocity_m_s[0] - s.wind_m_s[0], s.velocity_m_s[1], s.velocity_m_s[2] - s.wind_m_s[2]]
     const q = 0.5 * s.density_kg_m3 * (v[0] ** 2 + v[2] ** 2)
     air.update({
@@ -151,10 +160,10 @@ function build(scene: Scene, ship: TransformNode) {
     }
     const g = expand(mainEngine, s.throttle, s.pressure_pa)
     const flicker = 1 + 0.05 * Math.sin(clock * 61) + 0.04 * Math.sin(clock * 97 + 1)
-    const k = (0.25 + 0.75 * s.throttle) * flicker
+    const k = s.throttle * flicker
     const thick = 1 - g.free
     flame.from.copyFrom(exit).addInPlace(along.scale(1.8))
-    const hit = air.jets[9] > 0 ? air.jets[9] : 1e6
+    const hit = main && along.y < -0.17 ? Math.max(0.5, (exit.y - main.ground_m) / -along.y) : 1e6
     along.scaleToRef(Math.min(4 + 12 * s.throttle, Math.max(0.8, hit - 0.4)), flame.to).addInPlace(exit)
     flame.color[0] = k * (8 + 168 * thick)
     flame.color[1] = k * (11 + 117 * thick)
@@ -169,8 +178,8 @@ function build(scene: Scene, ship: TransformNode) {
 
   /** Without air, exhaust drives dust out along the ground as a thin, fast
    * sheet, one to three degrees up. It never billows and stops with the burn. */
-  function sheet(s: Surroundings, below: Ground) {
-    const swept = air.presses(air.burning[0], 4)
+  function sheet(s: Surroundings, jet: Jet, below: Ground, share: number) {
+    const swept = air.presses(jet, 4)
     if (!swept || below.wet || !(below.dust > 0)) return
     const [ox, , oz] = s.origin_m, [cx, , cz] = swept.center
     const reach = Math.min(swept.radius_m, 45), force = Math.min(1, Math.log10(swept.most_pa / 4) / 2.5)
@@ -179,7 +188,7 @@ function build(scene: Scene, ship: TransformNode) {
       const x = ox + cx + Math.cos(a) * r, z = oz + cz + Math.sin(a) * r
       return { x, z, y: s.heightAt(x, z), c: Math.cos(a), n: Math.sin(a), up }
     }
-    for (let n = due('wash', 170 * force); n > 0; n--) {
+    for (let n = due('wash', 170 * force * share); n > 0; n--) {
       const { x, y, z, c, n: q, up } = throwOut()
       if (!Number.isFinite(y)) continue
       const v = between(24, 115) * (0.5 + 0.5 * force), size = between(2.6, 5.5)
@@ -189,7 +198,7 @@ function build(scene: Scene, ship: TransformNode) {
         matter: between(1, 1.9) * size * size * force * below.thick, tone: shaded(below.tone), lift: 0, seed: rand(), floor: y - 1,
       })
     }
-    for (let n = due('grains', 420 * force); n > 0; n--) {
+    for (let n = due('grains', 420 * force * share); n > 0; n--) {
       const { x, y, z, c, n: q, up } = throwOut(), v = between(25, 170)
       if (!Number.isFinite(y)) continue
       grit.add({
@@ -201,21 +210,29 @@ function build(scene: Scene, ship: TransformNode) {
   }
 
   function blown(s: Surroundings) {
-    const jet = air.burning[0]
-    if (!jet || jet.ground_m < -1e5) return
+    // Several jets share the bodies of dust that one would raise.
+    const all = air.burning.reduce((sum, j) => sum + j.thrust_n, 0)
+    air.burning.forEach((jet, i) => blow(s, jet, i, jet.thrust_n / all))
+  }
+  function blow(s: Surroundings, jet: Jet, index: number, share: number) {
+    if (jet.ground_m < -1e5) return
+    const force = air.jets[index * 12 + 3], h = air.jets[index * 12 + 9]
     const [ox, oy, oz] = s.origin_m
     const below = s.groundAt(ox + jet.at[0], oz + jet.at[2])
-    if (air.thin) return sheet(s, below)
+    // The ocean already scatters the full set of nozzle impacts and
+    // retains their foam and spray as the motor winds down.
+    if (below === water) return
+    if (air.thin) return sheet(s, jet, below, share)
     const wash = air.scours(jet, below.lifts_m_s)
     if (wash && below.dust > 0) {
       const [cx, , cz] = wash.center
       const reach = Math.min(wash.radius_m, 62)
       // Fastest wind on the ground against the wind that lifts this bed.
-      const vigour = Math.min(1, ((3.76 * air.jets[3]) / air.jets[9] / below.lifts_m_s - 1) / 4)
+      const vigour = Math.min(1, ((3.76 * force) / h / below.lifts_m_s - 1) / 4)
       // A moving jet meets fresh ground all the time, so it throws up more, and
       // leaves it behind sooner.
       const moving = Math.min(1, Math.hypot(s.velocity_m_s[0], s.velocity_m_s[2]) / 50)
-      for (let n = due('wash', (5 + 85 * vigour) * (1 + 0.8 * moving)); n > 0; n--) {
+      for (let n = due('wash', (5 + 85 * vigour) * (1 + 0.8 * moving) * share); n > 0; n--) {
         // Most is torn loose where the wash is fastest, a little further out.
         const r = reach * (0.08 + 0.72 * rand() ** 1.3), a = wrap(rand())
         const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r
@@ -233,7 +250,7 @@ function build(scene: Scene, ship: TransformNode) {
           tone: shaded(g.tone), lift: between(0, 1.6), seed: rand(), floor: y,
         })
       }
-      for (let n = due('grains', 190 * vigour); n > 0; n--) {
+      for (let n = due('grains', 190 * vigour * share); n > 0; n--) {
         const r = reach * (0.05 + 0.5 * rand()), a = wrap(rand())
         const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r
         const g = s.groundAt(ox + x, oz + z), y = s.heightAt(ox + x, oz + z)
@@ -248,16 +265,16 @@ function build(scene: Scene, ship: TransformNode) {
       }
     }
     // The exhaust is water vapour. Near cold ground it turns to white steam.
-    const h = air.jets[9]
-    const cold = Math.min(1, Math.max(0, (291 - s.temperature_k) / 26)) + (below.wet ? 0.5 : 0)
+    const power = jet === main ? s.throttle : Math.min(1, jet.thrust_n / 130000)
+    const cold = Math.min(1, Math.max(0, (284 - s.temperature_k) / 20)) + (below.wet ? 0.5 : 0)
     if (h < 55 && !air.thin) {
-      for (let n = due('steam', 15 * Math.min(1.2, cold) * s.throttle * (1 - h / 60)); n > 0; n--) {
+      for (let n = due('steam', 15 * Math.min(1.2, cold) * power * share * (1 - h / 60)); n > 0; n--) {
         const a = wrap(rand()), r = between(5, 11) + h * 0.35
         const x = jet.at[0] + jet.along[0] * h + Math.cos(a) * r, z = jet.at[2] + jet.along[2] * h + Math.sin(a) * r
         const [u, , w] = air.at([x, jet.ground_m + 1, z]), y = jet.ground_m + oy
         puffs.add({
           x: ox + x, y: y + 1, z: oz + z, vx: u * 0.6, vy: 1.5, vz: w * 0.6,
-          age: 0, life: between(2.6, 5), size: between(2, 3.4), spread: between(0.9, 1.6), matter: between(6, 13),
+          age: 0, life: between(2.6, 5), size: between(2, 3.4), spread: between(0.9, 1.6), matter: between(6, 13) * Math.min(1, 0.25 + cold),
           tone: [0.86, 0.88, 0.9], lift: between(2.5, 5.5), seed: rand(), floor: y,
         })
       }

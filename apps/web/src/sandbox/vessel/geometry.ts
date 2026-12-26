@@ -1,5 +1,6 @@
 import { finish } from '../view/slices'
 import { bakeSlices } from './occlusion'
+import { collect, order, type Ticket } from './bakery'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -52,6 +53,8 @@ export function along(a: V, b: V): Axes {
 type Section = [number, number, number, number, number?, number?]
 type Rim = [number, number]
 const signs = [-1, 1]
+/** Coordinates from which a bake is worth a frame of waiting. */
+const large = 9000
 export class Shell {
   private readonly indexedRings: boolean
   constructor(indexedRings = false) {
@@ -61,6 +64,10 @@ export class Shell {
   readonly idx: number[] = []
   readonly norm: number[] = []
   private readonly tint: number[] = []
+  /** Red, green, blue and light from the sky, for each vertex. */
+  get shades(): readonly number[] {
+    return this.tint
+  }
   private readonly finish: number[] = []
   private readonly uv: number[] = []
   /** Length, height and number of the patch a vertex belongs to, for joints
@@ -317,18 +324,25 @@ export class Shell {
     const p = (x: number, y: number) => add(at, add(mul(right, x * 0.5), mul(up, y * 0.5)))
     this.face([p(-1, 1), p(1, 1), p(1, -1), p(-1, -1)], m, cross(right, up), undefined, row)
   }
+  /** Raw vertices, for a caller that puts them into a mesh of its own. */
+  content() {
+    return { pos: this.pos, norm: this.norm, tint: this.tint, finish: this.finish }
+  }
   upload(name: string, parent: TransformNode, scene: Scene, mat: Material, hardware = false) {
     return finish(this.build(name, parent, scene, mat, hardware))
   }
+  private baking?: Ticket
+  /** Start baking on another thread, once every vertex is in place. */
+  bake(hardware = false) {
+    this.baking ??= order(this.pos, this.idx, this.norm, this.tint, 30, hardware ? 'srgb' : undefined)
+  }
   *build(name: string, parent: TransformNode, scene: Scene, mat: Material, hardware = false) {
-    const light = yield* bakeSlices(
-      this.pos,
-      this.idx,
-      this.norm,
-      this.tint,
-      30,
-      hardware ? 'srgb' : undefined,
-    )
+    if (this.pos.length > large) this.bake(hardware)
+    const baked = this.baking && (yield* collect(this.baking, this.tint))
+    this.baking = undefined
+    const light = baked
+      ? baked.light
+      : yield* bakeSlices(this.pos, this.idx, this.norm, this.tint, 30, hardware ? 'srgb' : undefined)
     const mesh = new Mesh(name, scene)
     mesh.parent = parent
     mesh.setVerticesData('position', new Float32Array(this.pos))

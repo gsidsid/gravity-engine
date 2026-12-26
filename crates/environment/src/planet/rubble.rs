@@ -541,6 +541,19 @@ struct Near {
     n: usize,
 }
 
+/// Height and slope for a stone that reaches `r` to all sides of a place with
+/// height `y`. It sinks where the ground bulges less than it does under its
+/// middle, so that no side stands in the air.
+fn bedded(lie: &impl Lie, x: f64, z: f64, r: f64, y: f64) -> (f64, P) {
+    let h = |dx: f64, dz: f64| lie.height(x + dx, z + dz);
+    let (east, west, south, north) = (h(r, 0.), h(-r, 0.), h(0., r), h(0., -r));
+    let low = y.min(0.5 * (east + west)).min(0.5 * (south + north));
+    (
+        low.max(y - 0.7 * r),
+        unit([west - east, 2. * r, north - south]),
+    )
+}
+
 /// A field of loose rock over one `Lie`.
 pub struct Rubble {
     key: Key,
@@ -690,14 +703,22 @@ impl Rubble {
         }
         (y, n, on, by)
     }
-    fn pick(&self, key: Key, x: f64, z: f64, width: f64) -> Option<usize> {
-        // Only rock with cracks far enough apart yields a stone this wide.
-        // One fall comes from one bed, so most neighbours are of one kind.
+    /// Which rock most stones here are of, as a share of the list.
+    fn bed(&self, x: f64, z: f64) -> f64 {
         let from = 0.5
             + 0.9 * noise(child(self.key, 3), [x / 61., 0., z / 61.])
             + 0.08 * noise(child(self.key, 4), [x / 5., 0., z / 5.]);
+        from.clamp(0., 0.9999)
+    }
+    /// The rock that most stones here are of.
+    pub fn rock(&self, x: f64, z: f64) -> usize {
+        (self.bed(x, z) * self.rocks.len() as f64) as usize
+    }
+    fn pick(&self, key: Key, x: f64, z: f64, width: f64) -> Option<usize> {
+        // Only rock with cracks far enough apart yields a stone this wide.
+        // One fall comes from one bed, so most neighbours are of one kind.
         let from = if draw(key, 29) < 0.92 {
-            from.clamp(0., 0.9999)
+            self.bed(x, z)
         } else {
             draw(key, 30)
         };
@@ -760,7 +781,10 @@ impl Rubble {
         let Some(rock) = self.pick(key, x, z, 2. * half) else {
             return out;
         };
-        let (y, n, on, by) = self.support(nest, lie, class, x, z, &g);
+        let (mut y, mut n, on, by) = self.support(nest, lie, class, x, z, &g);
+        if !on && half > 0.3 {
+            (y, n) = bedded(lie, x, z, 0.8 * half, y);
+        }
         // Chips lie around the block they broke from, and few lie elsewhere.
         if lot > share * lerp(0.6, NEAR, by) {
             return out;

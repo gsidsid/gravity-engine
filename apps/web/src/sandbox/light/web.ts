@@ -6,7 +6,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Kindling, luminanceOf } from './embers'
-import { finish, type Slices } from '../view/slices'
+import type { Slices } from '../view/slices'
 import { buildTree, growTree, transformBounds, triangleBounds, type Tree } from './bvh'
 
 const WIDTH = 2048
@@ -17,7 +17,16 @@ const LIVE_ROWS = (MOVERS * 8) / WIDTH
 
 /** What a ray sees of one triangle. Colour in display values, light as a
  * multiple of the colour it passes through. */
-export type Paint = { r: number; g: number; b: number; rough: number; metal: number; glow: number }
+/** `clear` leaves the triangle out, such as the carrier of a label that is mostly air. */
+export type Paint = {
+  r: number
+  g: number
+  b: number
+  rough: number
+  metal: number
+  glow: number
+  clear?: boolean
+}
 export type Painter = (triangle: number, index: ArrayLike<number>, out: Paint) => void
 type Shape = {
   tree: Tree
@@ -27,7 +36,11 @@ type Shape = {
   root: number
   /** Lamps and lit windows of the shape, for the light they leave in the air. */
   embers: Float32Array
+  /** Marks triangles that rays pass, by their place in the index. */
+  gone?: (triangle: number) => boolean
 }
+/** Triangles that a ray meets in place of those of a mesh. */
+export type Solid = { position: ArrayLike<number>; index: ArrayLike<number> }
 type Placement = { shape: number; matrices: ArrayLike<number>; count: () => number; mesh?: AbstractMesh }
 
 /** All solid geometry a ray can meet, in the site's own metres. */
@@ -36,7 +49,9 @@ export class Web {
   private readonly shapes: Shape[] = []
   private readonly still: Placement[] = []
   private readonly movers = new Set<Placement>()
-  private readonly waiting: (() => void)[] = []
+  private readonly waiting: Slices<() => void>[] = []
+  private readonly late: Slices<() => void>[] = []
+  private readonly arrived: (() => void)[] = []
   private hidden?: TransformNode
   private readonly backstage: (() => Slices<() => void>)[] = []
   private readonly entrances: (() => void)[] = []
@@ -70,13 +85,13 @@ export class Web {
   /** Let rays meet all that was hidden, in one step. */
   show() {
     this.hidden = undefined
-    for (const build of this.backstage.splice(0)) this.waiting.push(() => finish(build())())
+    for (const build of this.backstage.splice(0)) this.waiting.push(build())
     for (const enter of this.entrances.splice(0)) enter()
   }
 
-  private shape(mesh: AbstractMesh, paint: Painter, done: (id: number) => void) {
-    const position = mesh.getVerticesData('position'),
-      index = mesh.getIndices()
+  private shape(mesh: AbstractMesh, paint: Painter, done: (id: number) => void, solid?: Solid) {
+    const position = solid?.position ?? mesh.getVerticesData('position'),
+      index = solid?.index ?? mesh.getIndices()
     if (!position || !index?.length) return
     const build = function* (this: Web): Slices<() => void> {
       const boxes = triangleBounds(position, index)
@@ -97,11 +112,12 @@ export class Web {
           c = index[t * 3 + 2] * 3
         p.glow = p.metal = 0
         p.rough = 0.6
+        p.clear = false
         paint(t, index, p)
         for (let j = 0; j < 3; j++) {
           triangles[k + j] = position[a + j]
-          triangles[k + 4 + j] = position[b + j] - position[a + j]
-          triangles[k + 8 + j] = position[c + j] - position[a + j]
+          triangles[k + 4 + j] = p.clear ? 0 : position[b + j] - position[a + j]
+          triangles[k + 8 + j] = p.clear ? 0 : position[c + j] - position[a + j]
           low[j] = Math.min(low[j], boxes[t * 6 + j])
           high[j] = Math.max(high[j], boxes[t * 6 + 3 + j])
         }
@@ -118,8 +134,9 @@ export class Web {
         this.stale = true
       }
     }.bind(this)
-    if (this.hidden && mesh.isDescendantOf(this.hidden)) this.backstage.push(build)
-    else this.waiting.push(() => finish(build())())
+    if (solid) this.late.push(build())
+    else if (this.hidden && mesh.isDescendantOf(this.hidden)) this.backstage.push(build)
+    else this.waiting.push(build())
   }
 
   /** Fixed shapes that give light, with their places on the site. */
@@ -147,19 +164,55 @@ export class Web {
       this.still.push(entry)
     })
   }
-  /** Copies that move. The caller keeps `matrices` current. */
-  follow(mesh: AbstractMesh, matrices: Float32Array, count: () => number, paint: Painter) {
+  /** Copies that move. The caller keeps `matrices` current. A `solid` of its own is
+   * built over the next frames, and rays go on without it until then. */
+  follow(mesh: AbstractMesh, matrices: Float32Array, count: () => number, paint: Painter, solid?: Solid) {
     let entry: Placement | undefined,
       gone = false
     this.shape(mesh, paint, (shape) => {
       if (gone) return
       entry = { shape, matrices, count, mesh }
       this.movers.add(entry)
-    })
+    }, solid)
     return () => {
       gone = true
       if (entry) this.movers.delete(entry)
     }
+  }
+
+  /** Let rays pass some triangles of a mesh that is followed, without a new tree. */
+  thin(mesh: AbstractMesh, gone?: (triangle: number) => boolean) {
+    for (const { mesh: own, shape } of this.movers) {
+      if (own !== mesh) continue
+      const s = this.shapes[shape]
+      s.gone = gone
+      if (!this.texture || this.stale || !s.root) continue
+      const at = s.root + s.tree.count * 4
+      Web.fill(s, this.data, at)
+      this.send(at, s.triangles.length / 4)
+    }
+  }
+  private static fill({ triangles, tree, gone }: Shape, data: Float32Array, at: number) {
+    data.set(triangles, at * 4)
+    if (gone)
+      for (let i = 0; i < tree.order.length; i++) {
+        if (!gone(tree.order[i])) continue
+        const k = at * 4 + i * 12
+        data.fill(0, k + 4, k + 7)
+        data.fill(0, k + 8, k + 11)
+      }
+  }
+  private send(from: number, texels: number) {
+    const first = Math.floor(from / WIDTH),
+      rows = Math.ceil((from + texels) / WIDTH) - first
+    ;(this.scene.getEngine() as Engine).updateTextureData(
+      this.texture!.getInternalTexture()!,
+      this.data.subarray(first * WIDTH * 4, (first + rows) * WIDTH * 4),
+      0,
+      first,
+      WIDTH,
+      rows,
+    )
   }
 
   /** Trees of the solids that belong to a node, for rays in its own axes. */
@@ -275,7 +328,7 @@ export class Web {
       const at = shapeAt[i],
         tri = at + s.tree.count * 4
       Web.link(s.tree, data, at, tri, 3)
-      data.set(s.triangles, tri * 4)
+      Web.fill(s, data, tri)
     })
     top.order.forEach((id, i) => data.set(raw.subarray(id * 16, id * 16 + 16), (items + i * 4) * 4))
     Web.link(top, data, this.stillRoot, items, 4)
@@ -301,8 +354,21 @@ export class Web {
   /** Advance construction by a few milliseconds, then refresh the movers. */
   update(budget = 6) {
     const start = performance.now()
-    while (this.waiting.length && performance.now() - start < budget) this.waiting.shift()!()
+    while (this.waiting.length && performance.now() - start < budget) {
+      const piece = this.waiting[0].next()
+      if (!piece.done) continue
+      this.waiting.shift()
+      piece.value()
+    }
     if (this.waiting.length || !this.shapes.length) return false
+    // They enter together, so that the texture is made anew only once.
+    while (this.late.length && performance.now() - start < 4) {
+      const step = this.late[0].next()
+      if (!step.done) continue
+      this.arrived.push(step.value)
+      this.late.shift()
+    }
+    if (!this.late.length) for (const enter of this.arrived.splice(0)) enter()
     if (this.stale) this.pack()
     let n = 0
     for (const p of this.movers) {
@@ -318,28 +384,14 @@ export class Web {
         this.data.set(this.liveRaw.subarray(id * 16, id * 16 + 16), (items + i * 4) * 4),
       )
       Web.link(top, this.data, 0, items, 4)
-      const texture = this.texture.getInternalTexture()!
-      const engine = this.scene.getEngine() as Engine
-      const send = (from: number, texels: number) => {
-        const first = Math.floor(from / WIDTH),
-          rows = Math.ceil((from + texels) / WIDTH) - first
-        engine.updateTextureData(
-          texture,
-          this.data.subarray(first * WIDTH * 4, (first + rows) * WIDTH * 4),
-          0,
-          first,
-          WIDTH,
-          rows,
-        )
-      }
-      send(0, top.count * 4)
-      send(items, n * 4)
+      this.send(0, top.count * 4)
+      this.send(items, n * 4)
     }
     return true
   }
   dispose() {
     this.texture?.dispose()
-    this.waiting.length = this.backstage.length = this.entrances.length = 0
+    this.late.length = this.arrived.length = this.waiting.length = this.backstage.length = this.entrances.length = 0
     this.movers.clear()
     this.still.length = 0
     this.shapes.length = 0

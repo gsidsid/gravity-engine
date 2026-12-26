@@ -12,21 +12,29 @@ import {valleyAir} from './weather'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import {createLand,portHalfExtents} from '../land'
+import {groundOf as groundData,type Groundwork} from '../land/groundwork'
+import type {Rocks} from '../land/rockface'
+import type {TileData,TileKey} from '../land/tile'
 import {buildDistricts} from '../districts'
 import {airTraffic} from './airTraffic'
 import {createCopper} from '../copper'
 import {createArctic} from '../port/arctic'
 import {createPort} from '../port'
+import {distantPort} from '../port/distant'
 import {webOf} from '../light/web'
 import {createOcean} from '../ocean'
 import {seas,type Sea} from '../ocean/liquids'
-import type {Tick,Triple} from '../simulation/schema'
+import {shoreline} from '../ocean/inView'
+import type {Felled,Tick,Triple} from '../simulation/schema'
 import type {Sounding} from '../simulation/relief'
-import {seating,type Region,type SurveyRequest,type SurveyResult} from '../simulation/survey'
-import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
-import {crew} from './crew'
+import {emptySeat,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
+import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
+import {felledOn,offsetOn,sameChart,directionOn} from '../simulation/stations'
+import {summon} from './crew'
+import {spread} from '../genesis/natives'
+import {keepTrees,treesOf} from '../simulation/trees'
 import {rehearse} from './rehearse'
-import {reveal} from './reveal'
+import {reveal,type Part} from './reveal'
 import {fall} from '../land/curve'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import type {Built} from './slices'
@@ -51,6 +59,13 @@ export const morning:Record<Theme,Triple>={
 const liquid:Partial<Record<Theme,Sea>>={marsh:seas.estuary}
 /** Development only: `?sea=methane` fills a world with another liquid. */
 const trialSea=():Sea|undefined=>import.meta.env.DEV?seas[new URLSearchParams(location.search).get('sea') as keyof typeof seas]:undefined
+/** When the survey follows the ship: metres from its middle, height above the
+ * ground, speed in m/s, seconds to look ahead, and the grid its middles lie on. */
+const roaming={away:1500,height:6000,speed:450,lead:8,step:128}
+/** Metres from the middle of its chart at which a ground is out of sight for
+ * good, and height below which a ship needs one. */
+const gone=30000,needed=9000
+const unbroken:readonly never[]=[]
 const mist:Record<Theme,Triple>={
  alpine:[.63,.687,.698],dune:[.806,.606,.432],ice:[.729,.814,.865],
  meadow:[.71,.746,.713],badlands:[.66,.48,.365],marsh:[.511,.607,.539],ocean:[.578,.711,.764]
@@ -59,16 +74,31 @@ const mist:Record<Theme,Triple>={
 // The renderer receives one immutable planet description per flight. Terminate
 // the old producer before accepting a different seed. A late reply from that
 // worker can never replace the new planet or invalidate a checkpoint.
+// A flight changes its chart every 10 km or so. Then only the ground is new.
 function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>void){
- // Ground stands as soon as its survey is here. Plants and the port follow.
- let whole=world.theme==='ocean',standing=false,conceal=()=>{}
- // A port's deck is solid from the start. A ship close above it must see it.
+ // Ground stands as soon as its survey is here. The port and plants follow.
+ let whole=world.theme==='ocean',standing=false,ported=false
+ // A port's deck is solid from the start. A ship close above it must see it,
+ // at least in its simple version.
  let close=false
- let wings:TransformNode|undefined
+ let wings:TransformNode|undefined,hub:Built<typeof createPort>|undefined
+ // What stands in for the port until it is built.
+ let sketch:ReturnType<typeof distantPort>|undefined
  // The survey and the ground under plants arrive in any order.
  let seated=0
- const seat={step:seating.step,heights:new Float32Array(world.theme==='ocean'?0:seating.rows**2)}
- const observer=new Vector3()
+ const seat={step:seating.step,...emptySeat(world.theme==='ocean'?0:seating.rows**2)}
+ // Plants stand around the middle of a survey. When the ship has come some way
+ // from there, a second ground around the ship is made out of sight, with the
+ // same plants wherever the two overlap, and takes the place of the first.
+ let middle:Spot=[0,0],grounds=0
+ let coming:{at:Spot,id:number,world:WorldKey,data?:Region,land?:ReturnType<typeof createLand>,seat?:Seat,stop?:()=>void}|undefined
+ /** The world on the chart that the ground lies on, and how often that changed. */
+ let chart=world,turns=0
+ /** Tiles made lately. A new ground asks for the same ones as the last. */
+ const made=new Map<string,TileData>(),keep=360
+ const nameOf=({place}:WorldKey,{level,x,z}:TileKey)=>`${place}:${level}:${x}:${z}`
+ let current=0,rocks:Rocks|undefined,closeup:Region|undefined
+ const observer=new Vector3(),course=new Vector3()
  let fallout:ReturnType<typeof createFallout>|undefined
  let data:Region|undefined,land:ReturnType<typeof createLand>|undefined,
      port:Built<typeof createPort>|undefined,ocean:ReturnType<typeof createOcean>|undefined
@@ -81,7 +111,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let warning:ReturnType<typeof signalOptics>|undefined
  let scrub:ReturnType<typeof extraction>|undefined
  let atlas:RawTexture|undefined,airlight:ReturnType<typeof valleyAir>
- let requested=0,working=false,ended=0
+ let requested=0,working=false
  let regionalRequested=false
  let focus:[number,number]|undefined
  function texture(width:number,pixels:Uint8Array){
@@ -92,91 +122,285 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  function receive(reply:SurveyResult){
    if(reply.kind==='failure'){onFailure(reply.message);return}
-   if(reply.kind==='tile'){land?.receive(reply.tile,reply.data);return}
-   if(reply.kind==='rocks'){land?.receiveRocks(reply.rocks);return}
-   if(reply.kind==='rubble'){land?.receiveRubble(reply.tile,reply.data);return}
+   if(reply.kind==='tile'){
+     const from=(reply.to??0)===current?chart:coming&&reply.to===coming.id?coming.world:undefined
+     if(!from)return
+     const name=nameOf(from,reply.tile)
+     // The oldest goes first, so the map holds about what one ground keeps.
+     made.delete(name);made.set(name,reply.data)
+     if(made.size>keep)made.delete(made.keys().next().value!)
+     groundOf(reply.to)?.receive(reply.tile,reply.data);return
+   }
+   if(reply.kind==='rocks'){
+     rocks=reply.rocks
+     // The first ground is drawn before anything is built for its rocks.
+     if(standing)land?.receiveRocks(rocks)
+     coming?.land?.receiveRocks(rocks)
+     return
+   }
+   if(reply.kind==='rubble'){groundOf(reply.to)?.receiveRubble(reply.tile,reply.data);return}
+   if(reply.kind==='gravel'){groundOf(reply.to)?.receiveGravel(reply.x,reply.z,reply.pixels);return}
    if(reply.kind==='seat'){
-     seat.heights.set(reply.heights,reply.from*seating.rows);seated+=reply.heights.length
-     furnish()
+     if(coming){coming.seat=reply;replace();return}
+     seat.heights.set(reply.heights,reply.from*seating.rows)
+     seat.cover.set(reply.cover,12*reply.from*seating.rows);seated+=reply.heights.length
      return
    }
    if(reply.kind==='atlas'){texture(reply.width,reply.pixels);return}
+   // The crew keeps these for itself.
+   if(reply.kind==='paint'||reply.kind==='ground')return
    const d=reply.data
+   // Closer looks at a chart that the flight has left.
+   if((reply.kind==='region'||reply.kind==='detail')&&reply.to!==turns)return
    if(reply.kind==='region'){if(sounding)sounding.regional=d;return}
    if(reply.kind==='detail'){
      const i=d.east.length>>1
      focus=[d.east[i],d.south[i]]
+     closeup=d
      if(sounding)sounding.detail=d
      ocean?.setSeabed(d,d.sea,true)
      land?.setDetail(d);excavate?.();working=false
      return
    }
-   raise(d)
+   if(coming&&world.theme==='ocean'){
+     change(coming,d)
+     ocean?.setSeabed(undefined,d.sea,true);ocean?.setSeabed(d,d.sea)
+   }else if(coming){
+     coming.data=d;coming.land=lay(d,coming.at,coming.id,reply.kind==='terrain'?reply.made:undefined)
+     coming.land.root.setEnabled(false)
+     if(rocks)coming.land.receiveRocks(rocks)
+     replace()
+   }else raise(d,reply.kind==='terrain'?reply.made:undefined)
  }
- function raise(d:Region){
-   if(world.theme!=='ocean'){
-      const data={theme:world.theme,seed:world.seed,port:world.port,
-       axis:d.east,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,roads:d.site?.roads}
-      const dug=world.port&&d.site?.districts.some(b=>b.openGround)?foundations(portTheme(world.theme)):undefined
-      land=createLand(scene,data,tile=>send({world,kind:'tile',tile}),tile=>send({world,kind:'rubble',tile}),dug)
-      send({world,kind:'rocks'})
-      if(dug)excavate=excavation(land.root,portTheme(world.theme))
+ /** The ground that asked for a tile, if it is still there. */
+ const groundOf=(id=0)=>id===current?land:id===coming?.id?coming.land:undefined
+ const sound=(d:Region):Sounding=>({base:d,site:d.site,sea:d.waves.length?d.sea:undefined,port:chart.port,place:chart.place})
+ /** Mist and cloud shade are laid out from the middle of the drawn chart. This is
+  * how far to shift them, so that a new chart doesn't change those over the ship. */
+ const slip:[number,number]=[0,0]
+ let state:Tick['craft']['state']|undefined
+ /** Where the port stands on the drawn chart, in metres east and south. */
+ let seen:[number,number]=[0,0]
+ function settle(){
+   for(const node of [wings,sketch?.root])if(node){node.position.x=seen[0];node.position.z=seen[1]}
+   const near=chart.port||!!chart.town
+   wings?.setEnabled(ported&&near)
+   sketch?.root.setEnabled(near)
+ }
+ /** From now on the flight is over the ground that was coming. */
+ function change(next:NonNullable<typeof coming>,d:Region){
+   data=d;middle=next.at;current=next.id;coming=undefined
+   if(next.world===chart){if(sounding)sounding.base=d;return}
+   if(state){
+     const from=offsetOn(chart.place,state),to=offsetOn(next.world.place,state)
+     slip[0]+=to[0]-from[0];slip[1]+=to[1]-from[1]
    }
-   if(d.waves.length){ocean=createOcean(scene,trialSea()??liquid[world.theme]);ocean.setSeabed(d,d.sea)}
-   sounding={base:d,site:d.site,sea:d.waves.length?d.sea:undefined,port:world.port}
+   chart=next.world;turns++
+   // Near a port the axes of all charts are parallel within a few centimetres
+   // across its buildings, so it only has to move.
+   seen=chart.town?offsetOn(chart.place,{position_m:directionOn(undefined,0,0),time_s:0}):[0,0]
+   focus=closeup=undefined;working=regionalRequested=false
+   sounding=sound(d)
+ }
+ const digs=(d:Region)=>chart.port&&!!d.site?.districts.some(b=>b.openGround)
+ /** One plan of the site serves every survey, and what is built from it stays. */
+ let town:Region['site']
+ function lay(d:Region,at:Spot,to:number,work?:Groundwork){
+   const world=coming?.world??chart
+   if(world.port)town??=d.site
+   const theme=world.theme as Exclude<Theme,'ocean'>
+   const data=groundData(world,{...d,site:world.port?town:d.site},at,
+     world.town&&town?{theme,seed:world.seed,port:true,districts:town.districts,roads:town.roads}:undefined)
+   const ask=(tile:TileKey)=>{
+     const known=made.get(nameOf(world,tile))
+     // Asked from inside a frame, so answer after it, as a worker would.
+     if(known)queueMicrotask(()=>groundOf(to)?.receive(tile,known))
+     else send({world,kind:'tile',tile,to})
+   }
+   return createLand(scene,data,ask,tile=>send({world,kind:'rubble',tile,to}),
+     digs(d)?foundations(portTheme(theme)):undefined,(x,z)=>send({world,kind:'gravel',x,z,to}),work)
+ }
+ function raise(d:Region,made?:Groundwork){
+   if(world.theme!=='ocean'){
+      land=lay(d,middle,current,made)
+      send({world,kind:'rocks'})
+      if(digs(d))excavate=excavation(land.root,portTheme(world.theme))
+   }
+   else flood(d)
+   sounding=sound(d)
    data=d
-   furnish()
+   if(world.port&&!d.site)throw Error('Settlement survey missing')
+   if(land&&wings)wings.parent=land.root
+   if(land&&sketch){sketch.root.parent=land.root;sketch.root.setEnabled(true)}
  }
- function* build(d:Region,ground:ReturnType<typeof createLand>){
-   yield* ground.plant(seat)
-   if(!world.port)return
-   if(!d.site)throw Error('Settlement survey missing')
-   wings=new TransformNode('Settlement',scene)
-   wings.parent=ground.root;wings.setEnabled(false)
-   const web=webOf(scene)
-   web?.hide(wings)
-   const belt=yield* buildDistricts(scene,world,d.site.districts,ground.data,wings)
-   const hub=yield* world.theme==='ice'?createArctic(scene,wings):world.theme==='badlands'?createCopper(scene,wings):createPort(scene,world.theme,wings)
-   hub.root.position.y=d.site.base
-   yield
-   streetscape=createStreetscape(scene,wings,world,d.site.districts,belt)
-   yield
-   const theme=portTheme(world.theme)
-   if(world.theme!=='alpine')warning=signalOptics(scene,hub.root)
-   scrub=extraction(scene,hub.root,theme)
-   approach=approachLights(scene,hub.root,theme,hub.receiving)
-   if(d.flights?.length)flights=yield* airTraffic(scene,hub.root,world.theme,d.flights,d.site.base)
-   if(web)yield* web.prepare()
-   districts=belt;port=hub
+ /** The sea of land comes after its ground, and only once it can be seen. */
+ function flood(d:Region){
+   ocean=createOcean(scene,trialSea()??liquid[world.theme])
+   if(closeup&&focus)ocean.setSeabed(closeup,d.sea,true)
+   ocean.setSeabed(d,d.sea)
+   if(land?.heights)ocean.setGround(land.heights)
  }
- /** Plants and the port take longer than the ground they stand on. */
- function furnish(){
-   if(!data||!land||seated<seat.heights.length)return
-   conceal=reveal(scene,()=>standing,()=>close,build(data,land),function*(){if(wings)yield* rehearse(wings)},()=>{
-     land!.unveil();wings?.setEnabled(true);webOf(scene)?.show();whole=true
-   },e=>onFailure(String(e)))
+ let moved:{list:readonly Felled[],from?:Place,to?:Place,on:readonly Felled[]}|undefined
+ /** The trees that the ship broke, on the drawn chart. */
+ function brokenTrees({felled,setup}:Tick):readonly Felled[]{
+   const {place}=chart
+   if(!felled||sameChart(setup.place,place))return felled??unbroken
+   if(moved?.list!==felled||!sameChart(moved.from,setup.place)||!sameChart(moved.to,place))
+     moved={list:felled,from:setup.place,to:place,on:felledOn(setup.place,place,felled)}
+   return moved.on
  }
- const workers=crew(world,receive,onFailure)
+ const tellTrees=()=>{if(land)keepTrees({world:chart,list:treesOf(land.plants,spread)})}
+ let shore:ReturnType<typeof shoreline>|undefined,surveyed:Region|undefined
+ const ahead=new Vector3()
+ function seesWater(d:Region,east:number,south:number,altitude:number,eye:Vector3,visibility:number){
+   if(world.theme==='ocean')return true
+   if(!d.waves.length||!standing)return false
+   if(surveyed!==d){surveyed=d;shore=shoreline(d,d.sea)}
+   const half=Math.tan(camera.fov*.5),aspect=scene.getEngine().getAspectRatio(camera)
+   camera.getDirectionToRef(Vector3.Forward(scene.useRightHandedSystem),ahead)
+   observer.set(eye.x+east,eye.y+altitude,eye.z+south)
+   return shore!(observer,ahead,1/Math.hypot(1,half*aspect),visibility*1.3)
+ }
+ /** The port comes first, then the plants, then what flies above. */
+ function scenery():Part[]{
+   if(world.theme==='ocean')return []
+   const plants:Part={
+     when:()=>!!land&&seated>=seat.heights.length,
+     work:()=>land!.plant(seat),
+     show(){land!.unveil();tellTrees()},
+   }
+   if(!world.port)return [plants]
+   const web=webOf(scene),theme=portTheme(world.theme)
+   const site=wings=new TransformNode('Settlement',scene)
+   site.setEnabled(false)
+   web?.hide(site)
+   sketch=distantPort(scene,world)
+   sketch.root.setEnabled(false)
+   let skies:TransformNode
+   let belt:Built<typeof buildDistricts>
+   // The order matters. A port finds the roads of its surroundings in the scene
+   // and builds what stands along them, so the districts come first. Those roads
+   // lie on the finer ground under plants.
+   return [{
+     when:()=>!!land,
+     *work(){belt=yield* buildDistricts(scene,world,town!.districts,land!.data,site)},
+   },{
+     when:()=>seated>=seat.heights.length,
+     *work(){
+       land!.data.seat=seat
+       hub=yield* world.theme==='ice'?createArctic(scene,site):world.theme==='badlands'?createCopper(scene,site):createPort(scene,world.theme,site)
+       const plan=town!
+       hub.root.position.y=plan.base
+       yield
+       streetscape=createStreetscape(scene,site,world,plan.districts,belt)
+       yield
+       if(world.theme!=='alpine')warning=signalOptics(scene,hub!.root)
+       scrub=extraction(scene,hub!.root,theme)
+       approach=approachLights(scene,hub!.root,theme,hub!.receiving)
+       districts=belt;port=hub!
+     },
+     trial:()=>rehearse(site),
+     show(){ported=true;sketch?.dispose();sketch=undefined;settle()},
+   },{
+     *work(){if(web)yield* web.prepare()},
+     show(){web?.show()},
+   },plants,{
+     *work(){
+       skies=new TransformNode('Air traffic',scene)
+       skies.parent=hub!.root;skies.setEnabled(false)
+       web?.hide(skies)
+       const plan=data!
+       if(plan.flights?.length)flights=yield* airTraffic(scene,skies,world.theme,plan.flights,plan.site!.base)
+       if(web)yield* web.prepare()
+     },
+     trial:()=>rehearse(skies),
+     show(){skies.setEnabled(true);web?.show()},
+   }]
+ }
+ /** Plant the ground that is coming, then let it take over between two frames. */
+ function replace(){
+   const next=coming
+   if(!next?.land||!next.seat||next.stop)return
+   const fresh=next.land,{heights,cover}=next.seat
+   // It must be about as fine as the ground on screen.
+   const settled=()=>(fresh.tiles?.shown??0)>.9*(land?.tiles?.shown??0)
+   next.stop=reveal(scene,settled,()=>false,[{work:()=>fresh.plant({step:seating.step,heights,cover}),
+     // Stones and blades of grass are not the same on another chart.
+     ...next.world===chart?{fades:false}:{},show(){
+     const old=land!
+     const data=next.data!
+     land=fresh;change(next,data)
+     if(focus&&closeup)land.setDetail(closeup)
+     if(digs(data))(excavate=excavation(land.root,portTheme(world.theme)))()
+     if(wings){wings.parent=land.root;settle()}
+     if(sketch)sketch.root.parent=land.root
+     ocean?.setSeabed(focus?closeup:undefined,data.sea,true);ocean?.setSeabed(data,data.sea)
+     if(land.heights)ocean?.setGround(land.heights)
+     airlight?.dispose();airlight=undefined
+     land.root.position.copyFrom(old.root.position);land.root.setEnabled(old.root.isEnabled())
+     land.unveil();tellTrees();old.dispose()
+   }}],e=>onFailure(String(e)))
+ }
+ /** Ask for the ground ahead once the ship is far from the middle of this one. */
+ function advance({setup,craft}:Tick,east:number,south:number,velocity:Triple){
+   if(!whole||coming)return
+   let next=chart
+   if(!sameChart(setup.place,chart.place)){
+     next=sameChart(setup.place,world.place)?world:worldFor(setup)!;
+     [east,south]=offsetOn(next.place,craft.state)
+   }
+   const speed=Math.hypot(velocity[0],velocity[2])
+   if(speed>roaming.speed||next===chart&&(!land||Math.hypot(east-middle[0],south-middle[1])<roaming.away))return
+   // A few seconds pass before it is there.
+   const place=(v:number,rate:number)=>roaming.step*Math.round(clamp((v+rate*roaming.lead)/20480,-1,1)*20480/roaming.step)
+   const at=[place(east,velocity[0]),place(south,velocity[2])] as const
+   coming={at,id:++grounds,world:next}
+   workers.move(at,next)
+ }
+ const parts=scenery()
+ const conceal=reveal(scene,()=>standing,()=>close&&!ported&&!sketch?.stands,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
+ const workers=summon(world,receive,onFailure)
  const send=(q:SurveyRequest)=>workers.ask(q)
- function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number){
+ function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false){
    const {air,craft}=sample
    if(panel>.3&&sounding&&!regionalRequested&&world.theme!=='ocean'){
-     send({world,kind:'region'});regionalRequested=true
+     send({world:chart,kind:'region',to:turns});regionalRequested=true
    }
    const a=air?.environment
-   const [east,south]=a?.offset_m??[0,0]
+   const same=sameChart(sample.setup.place,chart.place)
+   const [east,south]=same?a?.offset_m??[0,0]:offsetOn(chart.place,craft.state)
+   // Where the ship is among the buildings only counts on their own chart.
+   const docked=chart.port&&same
    const clearance=craft.altitude_m-(air?.ground_m??0)
-   const nearBay=world.port?access(sample,dockTime(sample)):undefined
+   const nearBay=docked?access(sample,dockTime(sample)):undefined
    const sheltered=nearBay?.inside ?clamp((180+(nearBay.bay.capital?.roof??100)-craft.altitude_m)/19):0
    const weather:PlanetWeather={
      theme:world.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
      visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas,
      base_m:a?.cloud_base_m,top_m:a?.cloud_top_m,kind:a?.cloud_kind
    }
-   weather.transport_m=transport(world.theme,time,weather.wind_m_s)
-   const active=low&&!!a
+   state=craft.state
+   // Picture tests must set precipitation before the terrain, particles
+   // and atmospheric scattering consume the same conditions.
+   let temperature=a?.temperature_k??293
+   const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number}}).__weather:undefined
+   if(staged){
+     const rain=clamp((staged.rain??0)/22), snow=clamp((staged.snowfall??0)/7)
+     const falls=rain+snow
+     if(falls>0){
+       weather.precipitation=clamp(falls)*(1-sheltered)
+       weather.cloud=Math.max(weather.cloud,clamp(3*falls))
+       temperature=275.15-4*snow/falls
+     }
+   }
+   const [x,y,z]=weather.aloft_m=transport(world.theme,time,weather.wind_m_s)
+   weather.transport_m=[x+slip[0],y,z+slip[1]]
+   const active=low&&!!a&&Math.hypot(east,south)<gone
    if(land)land.root.setEnabled(active)
-   if(ocean)ocean.root.setEnabled(active)
+   if(active)land?.fell(brokenTrees(sample),craft.state.time_s)
+   const wet=active&&!!data&&seesWater(data,east,south,craft.altitude_m+foot,eye,weather.visibility_m)
+   if(wet&&!ocean)flood(data!)
+   if(ocean)ocean.root.setEnabled(wet)
    // A higher-detail contact mesh is requested on demand, with one request
    // in flight. A moving window changes resolution, never collision authority.
    if(data&&a&&land&&!working){
@@ -184,7 +408,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const delta=focus?Math.max(Math.abs(focus[0]-east),Math.abs(focus[1]-south)):Infinity
      const threshold=clearance<22?6:clearance<70?21:43
      if(near&&delta>threshold&&Math.max(Math.abs(east),Math.abs(south))<20419){
-       working=true;send({world,kind:'detail',east,south})
+       working=true;send({world:chart,kind:'detail',east,south,to:turns})
      }else if(focus&&(!near&&clearance>224||delta>=120)){
        focus=undefined;land.setDetail()
        if(sounding)sounding.detail=undefined
@@ -196,8 +420,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       requested=desired;send({world,kind:'atlas',width:desired})
    }
    if(land&&active){
-      const lift=port?.receiving?.update(east,south,craft.altitude_m-180,dockTime(sample))??0
-      if(port?.receiving){
+      const lift=docked&&port?.receiving?.update(east,south,craft.altitude_m-180,dockTime(sample))||0
+      if(docked&&port?.receiving){
         const metadata=port.root.metadata??={}
         port.receiving.signal=nearBay
         warning?.update(nearBay)
@@ -205,29 +429,38 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       }
       land.root.position.set(-east,-craft.altitude_m-foot-lift,-south)
       observer.set(eye.x+east,eye.y+craft.altitude_m+foot+lift,eye.z+south)
-      land.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight())
-      land.update(time,weather,sun)
-      if(!standing)close=world.port&&clearance<60
+      const [x,y,z]=a.relative_air_m_s?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0]
+      course.set(x,y,z)
+      for(const ground of [land,coming?.land]){
+        if(!ground)continue
+        ground.root.position.copyFrom(land.root.position)
+        ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course)
+        ground.update(time,weather,sun)
+      }
+      if(clearance<roaming.height)advance(sample,east,south,[x,y,z])
+      if(!standing)close=docked&&clearance<60
+      if(!standing&&land.tiles?.shown&&rocks)land.receiveRocks(rocks)
       standing=!!land.tiles?.shown
-      if(port&&data?.site){
+      const built=port?.root??sketch?.root
+      if(built&&(chart.port||chart.town)&&town){
         // Far ground sinks with the planet. The port sinks as a whole, never
         // further than the ground under its nearest edge.
-        const away=Math.hypot(land.root.position.x,land.root.position.z)-Math.hypot(...portHalfExtents(world.theme))
-        port.root.position.y=data.site.base-fall(Math.max(0,away))
+        const away=Math.hypot(land.root.position.x+seen[0],land.root.position.z+seen[1])-Math.hypot(...portHalfExtents(world.theme))
+        built.position.y=town.base-fall(Math.max(0,away))
       }
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
-      approach?.update(sample,time,sun.y,panel)
+      if(docked)approach?.update(sample,time,sun.y,panel)
       flights?.update(time,sun,mist[world.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
    }
-   if(ocean&&data&&a&&active){
+   if(ocean&&data&&a&&wet){
+     if(!land&&!same&&clearance<roaming.height)advance(sample,east,south,[0,0,0])
      // Contact stops the physical clock. Continue just the spray and outgoing
      // ripple long enough to show the energy of the recorded impact.
      const strike=a.water&&(air?.landed||air?.crashed)
-     ended=strike?Math.min(8,ended+dt):0
      ocean.root.position.set(0,data.sea-craft.altitude_m-foot,0)
-     ocean.update({time:time+ended,offset:a.offset_m,
+     ocean.update({time,offset:[east,south],
        clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,air_k:a.temperature_k,sun,waves:data.waves,
-       contact:strike?{time,speed:a.speed_m_s}:undefined})
+       contact:strike?{time:craft.state.time_s,speed:a.speed_m_s}:undefined})
    }
    if(data&&active)airlight??=valleyAir(scene,camera,data,world.theme,sun)
    if(data&&active&&a)fallout??=createFallout(scene,world.seed)
@@ -235,10 +468,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
      const speed=a?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0]
      const amount=active&&distance<9000?clamp(1-panel*1.7)*clamp((5500-observer.y)/1950):0
-     fallout.update(weather,a?.temperature_k??293,observer,speed,sun,amount*(1-sheltered))
+     fallout.update(weather,temperature,observer,speed,sun,amount*(1-sheltered),seatedView)
    }
    airlight?.update(active&&panel<.97&&sheltered<1,weather,eye,sun,east,craft.altitude_m+foot,south)
-   scrub?.update(sample,power)
+   if(docked)scrub?.update(sample,power)
    if(active){
      scene.fogColor.set(...mist[world.theme])
      scene.fogDensity=clamp(2.1/weather.visibility_m,.000047,.00085)
@@ -250,29 +483,41 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        f.g+=(.216-f.g)*sheltered
        f.b+=(.262-f.b)*sheltered
      }
-     const observerPosition:Triple=[east+eye.x,craft.altitude_m+foot+eye.y,south+eye.z]
+     const observerPosition:Triple=[east-seen[0]+eye.x,craft.altitude_m+foot+eye.y,south-seen[1]+eye.z]
      districts?.update(time,observerPosition)
      streetscape?.update(time,observerPosition,sun,weather.wind_m_s)
    }
    if(!active||ocean&&!land)standing=!!data
-   return {weather,sounding,ground:active?land?.root:undefined,apron:active?port?.root??wings:undefined,
+   return {weather,sounding,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
-     ready:standing&&(whole||!close),whole,detail:!!focus,chart:atlas?.getSize().width??0}
+     ready:standing&&(ported||!close||!!sketch?.stands),whole,detail:!!focus,chart:atlas?.getSize().width??0}
  }
- return {world,update,get sounding(){return sounding},get fleet(){
-    return port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
+ return {world,update,
+  /** Whether this ground still serves a flight, or can bring the next one. */
+  serves(t:Tick){
+    const next=worldFor(t.setup)
+    if(!next||next.theme!==world.theme||next.seed!==world.seed||next.port&&!world.port)return false
+    // Some flights begin over the same land without its port.
+    if(!next.place&&next.port!==world.port)return false
+    if(sameChart(next.place,chart.place)||t.craft.altitude_m>needed)return true
+    const [east,south]=offsetOn(chart.place,t.craft.state)
+    return whole&&Math.hypot(east,south)<gone
+  },
+  get sounding(){return sounding},get displayedHeight(){return land?.displayedHeight},get fleet(){
+    return port&&chart.port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){
-    conceal();workers.dispose()
+    conceal();coming?.stop?.();coming?.land?.dispose();workers.dispose()
     streetscape?.dispose();warning?.dispose();approach?.dispose();scrub?.dispose()
-    if(!whole)wings?.dispose(false,true)
+    sketch?.dispose()
+    if(!port){hub?.dispose();wings?.dispose(false,true)}
     airlight?.dispose();fallout?.dispose();flights?.dispose();port?.dispose();districts?.dispose();land?.dispose();ocean?.dispose();atlas?.dispose()
  }}
 }
 export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void){
  let current:ReturnType<typeof region>|undefined
  const set=(t:Tick)=>{
-   const world=worldFor(t.setup)
-   if(world?.seed!==current?.world.seed||world?.port!==current?.world.port||world?.theme!==current?.world.theme){
+   if(!current?.serves(t)){
+     const world=worldFor(t.setup)
      current?.dispose();current=world?region(scene,camera,world,report):undefined
    }
    return current

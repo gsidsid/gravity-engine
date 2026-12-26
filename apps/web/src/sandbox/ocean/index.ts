@@ -3,6 +3,7 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { MirrorTexture } from '@babylonjs/core/Materials/Textures/mirrorTexture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { Color4 } from '@babylonjs/core/Maths/math.color'
 import { Plane } from '@babylonjs/core/Maths/math.plane'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
@@ -183,14 +184,15 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
     Texture.NEAREST_SAMPLINGMODE,
     Constants.TEXTURETYPE_FLOAT,
   )
-  let land: Elevations | undefined, texture: RawTexture | undefined
+  let land: Elevations | undefined, texture: RawTexture | undefined, known: Float32Array | undefined
   let mean = 0,
     from = NaN
-  water.setTexture('coast', blank)
+  water.setTexture('coast', blank).setTexture('terrain', blank)
   return {
     set(next: Elevations | undefined, level: number) {
       land = next?.east.length ? next : undefined
       mean = level
+      known = undefined
       from = NaN
     },
     update(wind: OceanFrame['wind']) {
@@ -198,7 +200,8 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
       const angle = Math.atan2(wind[2], wind[0])
       if (Math.cos(angle - from) > 0.8) return
       from = angle
-      const { rows, cells } = surveyCoast(land, mean, sea.gravity, [wind[0], wind[2]])
+      const { rows, cells, open } = surveyCoast(land, mean, sea.gravity, [wind[0], wind[2]], known)
+      known = open
       texture?.dispose()
       texture = RawTexture.CreateRGBATexture(
         cells,
@@ -309,7 +312,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'washPhase',
         'stir',
         'swells',
-        'drift',
+        rays ? 'gustOrigin' : 'drift',
         'airflow',
         'impact',
         'contactPoint',
@@ -320,12 +323,13 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'shallowsBox',
         'shoreOrigin',
         'hullAxis',
-        ...(rays ? ['surf', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'ice'] : []),
+        ...(rays ? ['surf', 'roller', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'ice', 'seaLevel'] : []),
         ...airUniforms,
       ],
       samplers: [
         ...(rays ? ['long_', 'middle_', 'fine_', 'pattern', 'coast'] : ['early', 'late', 'mirrorMap']),
         'washMap',
+        ...(rays ? ['terrain'] : []),
         'shelf',
         'shallows',
       ],
@@ -341,7 +345,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const winds = rays ? windSea(scene, water, sea) : undefined
   const shore = rays ? shores(scene, water, sea) : undefined
   const surf = new Vector4()
-  const seaNow = new Vector4()
+  const gustOrigin = new Vector2()
   const frozen = new Vector2()
   let beat = 0,
     ashore = false
@@ -414,10 +418,11 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     wind.set(...state.wind)
     const strength = contact ? Math.min(1.68, 0.43 + Math.abs(contact.speed) * 0.084) : 0
     impact.set(age, strength, height, clearance)
-    packBands(drift, state, current(state))
+    const travel = current(state)
     const speed = Math.hypot(wind.x, wind.z)
-    params.set(time, blend, Math.min(1, speed / 16), wash)
     if (winds) {
+      // Integrate the wind so a gust does not shift a whole flight of history.
+      water.setVector2('gustOrigin', gustOrigin.set(offset[0] - 0.7 * travel[0], offset[1] - 0.7 * travel[2]))
       winds.update(time, state.wind, offset)
       shore?.update(state.wind)
       // Surf comes in with the period and height of the whole swell.
@@ -427,10 +432,19 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         energy += a * a
         flux += a * a * Math.sqrt(l)
       }
-      const period = Math.sqrt((2 * Math.PI) / sea.gravity) * (energy ? flux / energy : 5)
-      surf.set(period, Math.max(0.05, 2 * Math.sqrt(energy)), sea.gravity, sea.foams)
+      const near = Math.sqrt((2 * Math.PI) / sea.gravity) * (energy ? flux / energy : 5)
+      const height = Math.max(0.05, 2 * Math.sqrt(energy))
+      // Somewhere on a sea the wind always blows. It raises the more the thicker
+      // the air and the weaker the pull are. Its swell is long and does not get
+      // through ice.
+      const swell = 0.85 * Math.min(2.5, likeEarth(sea, 1) ** 2),
+        roller = swell * (1 - frozen.x)
+      const long = Math.max(near, 8 * Math.sqrt(9.81 / sea.gravity)),
+        far = swell ** 2 / (swell ** 2 + height ** 2)
+      surf.set(near + (long - near) * far, height, sea.gravity, sea.foams)
+      water.setFloat('roller', roller)
       // Where there is land, the wash keeps its edge wet.
-      light!.frame.weather.tide = [root.getAbsolutePosition().y, ashore ? 0.12 + 1.1 * surf.y : 0]
+      light!.frame.weather.tide = [root.getAbsolutePosition().y, ashore ? 0.12 + 1.1 * Math.max(surf.y, 0.75 * roller) : 0]
       // The air at the ship tells how cold it is at the water, as long as the
       // ship flies low enough for one lapse rate.
       if (state.ice) frozen.set(...state.ice)
@@ -441,19 +455,21 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       }
       water.setVector2('ice', frozen)
       water.setVector4('surf', surf).setFloat('rain', light!.frame.weather.rain)
-      // The spray keeps reading the shared vector, so the sea gets its own.
-      seaNow.set(time, beat++ % 4096, likeEarth(sea, speed), wash)
+      params.set(time, beat++ % 4096, likeEarth(sea, speed), wash)
+    } else {
+      packBands(drift, state, travel)
+      water.setArray4('drift', drift)
+      params.set(time, blend, Math.min(1, speed / 16), wash)
     }
     anchor.position.set(-offset[0], root.position.y, -offset[1])
     water
       .setVector2('shoreOrigin', shoreOrigin.set(...offset))
       .setArray4('swells', packed)
-      .setVector4('seaState', winds ? seaNow : params)
+      .setVector4('seaState', params)
       .setVector4('impact', impact)
       .setVector2('contactPoint', point)
       .setVector3('sun', state.sun)
       .setVector3('skyFog', fog)
-      .setArray4('drift', drift)
       .setVector2('airflow', flow.set(wind.x, wind.z))
       .setVector2('viewport', viewport.set(engine.getRenderWidth(), engine.getRenderHeight()))
     airflowOf(scene).bind(water)
@@ -464,8 +480,13 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     root,
     anchor,
     update,
+    /** Heights of the ground tiles that are drawn, from `land/footings.ts`. */
+    setGround(heights: BaseTexture) {
+      if (rays) water.setTexture('terrain', heights)
+    },
     setSeabed(base: Elevations | undefined, mean: number, detail = false) {
       coast.set(base, mean, detail)
+      if (rays) water.setFloat('seaLevel', mean)
       if (detail) return
       ashore = !!base?.east.length
       shore?.set(base, mean)

@@ -40,7 +40,9 @@ export const surface =
   String.raw`
 uniform mat4 world;
 vec3 gN=vec3(0.,1.,0.),gTone=vec3(.1);
-float gRough=.9,gSun=1.,gAo=1.,gKind=1.;
+// gAo is how much of the sky the land around leaves open, gCrease what the
+// joints and hollows of the surface itself take away.
+float gRough=.9,gSun=1.,gAo=1.,gCrease=1.,gKind=1.;
 // These sources mix display colours. Measured leaves and soils reflect a
 // little more than such a colour does once it is linear.
 vec3 natural(vec3 c){
@@ -48,11 +50,25 @@ vec3 natural(vec3 c){
   // Living greens are duller than paint: chlorophyll still returns some red
   // and blue, and dry stalks grey the yellow.
   float g=dot(c,vec3(.25,.6,.15));
-  return mix(vec3(g)*vec3(1.06,1.,.82),c,.76);
+  c=mix(vec3(g)*vec3(1.06,1.,.82),c,.76);
+  // Nothing returns more light than it gets. Pale tones level off together, or
+  // red is cut short and shaded sand turns the colour of the sky. Snow is the
+  // whitest; what has a hue has it because it keeps light back.
+  float m=max(c.r,max(c.g,c.b)),low=min(c.r,min(c.g,c.b));
+  float most=mix(.95,.56,smoothstep(.12,.55,1.-low/max(m,1e-3))),knee=.5*most;
+  return m>knee?c*(most-(most-knee)*exp((knee-m)/(most-knee)))/m:c;
+}
+// The palette of the rocks was mixed for a sky that lit them by itself, and in
+// linear light its greys are as dark as coal. Bare rock returns a tenth to a
+// third of the light; pale sandstone stays as it is.
+vec3 weathered(vec3 c){
+  float g=max(dot(c,vec3(.25,.6,.15)),1e-3);
+  return c*max(1.,(2.*g+.025)/((1.+1.6*g)*g));
 }
 void grow(){
   gTone*=1.-.3*climateAir.y;
   gRough=mix(gRough,gRough*.62,climateAir.y);
-  lumenSurface(normalize(mat3(world)*gN),gTone,gRough,0.,clamp(gSun,0.,1.),clamp(gAo,0.,1.),gKind,0.);
+  // What hides the sky is land and leaves, and they send some light back.
+  lumenSurface(normalize(mat3(world)*gN),gTone,gRough,0.,clamp(gSun,0.,1.),(.25+.75*clamp(gAo,0.,1.))*clamp(gCrease,0.,1.),gKind,0.);
 }
 `

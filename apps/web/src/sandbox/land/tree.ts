@@ -94,7 +94,8 @@ export const treeVertex =
   `
 attribute vec3 position,treeNormal;
 uniform sampler2D cover;
-uniform float extent,layer;
+uniform float layer;
+uniform vec3 extent;
 attribute vec4 origin,detail;
 attribute vec4 trait;
 uniform vec2 direction;
@@ -140,7 +141,7 @@ void main(){
   scale=vec4(trait.x,species,trait.zw);
   sparkle=pow(sat(-dot(eye/max(.001,length(eye)),sun)),5.)*trait.x;
   illuminate(p,detail.xy);
-  vec2 canopyMask=crownShade(p.xz,texture2D(cover,p.xz/extent+.5).rg);
+  vec2 canopyMask=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
   float groundShade=sat(canopyMask.r+.27*canopyMask.g)*(1.-smoothstep(.08,.72,h));
   illumination.r*=1.-.57*groundShade;
   illumination.g*=1.-.18*groundShade;
