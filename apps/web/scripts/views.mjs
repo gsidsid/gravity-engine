@@ -69,23 +69,26 @@ try {
         __light.cut()
       }, view)
       await page.evaluate(async (jet) => {
-        window.__jet?.remove()
+        window.__jet?.()
+        window.__jet = undefined
         if (!jet) return
         const { airflowOf } = await import('/src/sandbox/particles/airflow.ts')
         const air = airflowOf(__scene)
         const { frame } = __light
         const Vector = frame.sunward.constructor
-        window.__jet = __scene.onBeforeRenderObservable.add(() => {
+        // It joins the engines that the scene reports itself.
+        const own = air.update
+        window.__jet = () => (air.update = own)
+        air.update = (state) => {
+          // The flight stands still here, but the ground has to feel the wash go on.
+          window.__weather.time = (window.__weather.time ?? state.time_s) + 0.2
           const site = frame.site.getWorldMatrix()
           const place = (y) => Vector.TransformCoordinates(new Vector(jet.at[0], y, jet.at[2]), site)
-          air.update({
-            time_s: frame.weather.time,
-            origin_m: [0, 0, 0],
-            wind_m_s: frame.weather.wind,
-            gust_m_s: 0.5,
+          own.call(air, {
+            ...state,
             density_kg_m3: 1.2,
-            movers: [],
             jets: [
+              ...state.jets,
               {
                 at: place(jet.at[1]).asArray(),
                 along: [0, -1, 0],
@@ -96,7 +99,7 @@ try {
               },
             ],
           })
-        })
+        }
       }, view.jet)
       // Light gathers over frames, and a hosted machine draws few per second.
       await page.waitForTimeout((view.wait ?? 1.5) * 1000)
