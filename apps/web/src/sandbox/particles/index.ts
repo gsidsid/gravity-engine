@@ -250,7 +250,7 @@ function build(scene: Scene, ship: TransformNode) {
     if (below === water) return
     if (air.thin) return sheet(s, jet, below, share)
     const wash = air.scours(jet, below.lifts_m_s)
-    if (wash && below.dust > 0) {
+    if (wash) {
       const [cx, , cz] = wash.center
       const reach = Math.min(wash.radius_m, 62)
       // Fastest wind on the ground against the wind that lifts this bed.
