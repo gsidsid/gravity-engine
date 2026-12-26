@@ -9,7 +9,10 @@ import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWr
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Material } from '@babylonjs/core/Materials/material'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
+import { RenderingGroup } from '@babylonjs/core/Rendering/renderingGroup'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -106,6 +109,8 @@ export class Pipeline {
   tracing = true
   /** Plants and stones darken what they stand on. */
   grounded = true
+  /** Draw what hides other things first and the sky last. */
+  ordered = true
   /** Trace bounce light less often where it has settled. */
   sparing = true
   /** Read sunlight from the map where it is certain. */
@@ -160,6 +165,8 @@ export class Pipeline {
   }
   private moving = true
   private readonly writers = new WeakMap<Effect, boolean>()
+  private readonly turns = new WeakMap<Effect, number>()
+  private readonly backdrops = new WeakSet<AbstractMesh>()
   private readonly release: (() => void)[] = []
 
   constructor(scene: Scene, ship: TransformNode) {
@@ -292,6 +299,39 @@ export class Pipeline {
     this.reset = true
   }
 
+  /** Place of a solid in the frame. The graphics chip skips what a finished
+   * solid hides, but not behind a surface that may still discard a pixel. Each
+   * change between old and new materials also costs a store of all targets. */
+  private turn(part: SubMesh) {
+    const material = part.getMaterial(),
+      effect = part.effect
+    if (!material || !effect) return 2
+    if (material.disableDepthWrite) {
+      const mesh = part.getMesh() as Mesh
+      if (!this.backdrops.has(mesh)) {
+        this.backdrops.add(mesh)
+        // The sky is a small sphere around the lens. Push it behind everything.
+        const gl = this.engine._gl as WebGL2RenderingContext
+        const before = mesh.onBeforeRenderObservable.add(() => {
+          if (this.drawing && this.ordered) gl.depthRange(1, 1)
+        })
+        const after = mesh.onAfterRenderObservable.add(() => gl.depthRange(0, 1))
+        this.release.push(() => {
+          before?.remove()
+          after?.remove()
+        })
+      }
+      return 3
+    }
+    let turn = this.turns.get(effect)
+    if (turn === undefined) {
+      const source = effect.fragmentSourceCode
+      turn = !source.includes(surfaceMark) ? 2 : /\bdiscard\b/.test(source) ? 1 : 0
+      if (effect.isReady()) this.turns.set(effect, turn)
+    }
+    return turn
+  }
+
   private hook() {
     const { scene, engine } = this
     const gl = engine._gl as WebGL2RenderingContext
@@ -315,6 +355,9 @@ export class Pipeline {
       }
     }
     this.release.push(() => (engine.enableEffect = enable))
+    const painter = RenderingGroup.PainterSortCompare
+    scene.setRenderingOrder(0, (a, b) => (this.ordered ? this.turn(a) - this.turn(b) || painter(a, b) : painter(a, b)))
+    this.release.push(() => scene.setRenderingOrder(0, null))
     const camera = () => scene.activeCamera!
     const begin = scene.onBeforeDrawPhaseObservable.add(() => {
       if (!this.ready()) return
