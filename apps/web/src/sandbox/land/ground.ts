@@ -268,7 +268,7 @@ void main(){
   vec3 stone=mix(rockLow,rockHigh,tone);
   // Iron and lichen tint whole beds and belts, never a single stone.
   float rust=.75*smoothstep(.52,.85,broad.z+.35*(face.hard-.5)+.2*face.tone);
-  stone*=mix(vec3(.94,.98,1.04),vec3(1.12,.98,.82),rust);
+  stone*=mix(vec3(.94,.98,1.04),vec3(1.06,.99,.9),rust);
   stone*=.86+.28*broad.w;
 
   // Loose stones run down the slope in bands, coarse beside fine.

@@ -62,7 +62,7 @@ Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec4 patchy){
   // Beds run through the whole mountain, tilted and gently folded. Joints
   // shift them, and here and there the rock has none.
   vec3 tilt=vec3(.11,1.,-.07);
-  float bed=dot(p,tilt)+150.*(broad.w-.5)+50.*(broad.z-.5);
+  float bed=dot(p,tilt)+45.*(broad.w-.5);
   float dx=dot(px,tilt),dy=dot(py,tilt);
   float s=.5*pow(5.,-size);
   vec4 c=textureGrad(strata,vec2(bed*s+.03*high.z,.5),vec2(dx*s,0.),vec2(dy*s,0.));s*=.2;
@@ -70,7 +70,7 @@ Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec4 patchy){
   vec4 a=textureGrad(strata,vec2(bed*s+.03*low.z,.5),vec2(dx*s,0.),vec2(dy*s,0.));
   float layered=mix(bedded*.35,min(1.,bedded*1.5),smoothstep(.3,.7,broad.z+.5*(patchy.w-.5)));
   o.lean.y+=dot(vec3(a.x,b.x,c.x)*2.-1.,share)*.8*layered;
-  o.tone+=dot(vec3(a.z,b.z,c.z)-.5,share*vec3(.5,.5,.35))*layered;
+  o.tone+=dot(vec3(a.z,b.z,c.z)-.5,share*vec3(.3,.3,.2))*layered;
   o.high+=dot(vec3(a.y,b.y,c.y)-.3,share*vec3(.3,.3,.25))*layered;
   o.hard=mix(.5,b.w,layered);
   return o;
