@@ -1,0 +1,80 @@
+import { Constants } from '@babylonjs/core/Engines/constants'
+import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { Scene } from '@babylonjs/core/scene'
+import type { District } from '../../simulation/sites'
+import { frontage, type Position } from './frontage.ts'
+import { decalHeight, decalWidth, enamel, makeSwatch, swatchSize } from './plates.ts'
+
+let finishData: Uint8Array | undefined
+let inkData: Uint8Array | undefined
+
+/** District meshes are excluded from the flight probe. The probe owns
+ * the sky and landscape, including their lifetime across scene changes. */
+export function districtFinish(scene: Scene, material: ShaderMaterial, plan: District[]) {
+  const neighbours = frontage(plan)
+  const relief = new RawTexture(
+    (finishData ??= makeSwatch()),
+    swatchSize,
+    swatchSize,
+    Constants.TEXTUREFORMAT_RGBA,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  relief.name = 'Alloy relief and runoff'
+  relief.wrapU = relief.wrapV = Texture.WRAP_ADDRESSMODE
+  relief.anisotropicFilteringLevel = 4
+  inkData ??= enamel()
+  const mask = new RawTexture(
+    inkData ?? new Uint8Array(1),
+    inkData ? decalWidth : 1,
+    inkData ? decalHeight : 1,
+    Constants.TEXTUREFORMAT_RED,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  mask.name = 'District enamel masks'
+  mask.wrapU = mask.wrapV = Texture.CLAMP_ADDRESSMODE
+  mask.anisotropicFilteringLevel = 4
+  material
+    .setTexture('alloy', relief)
+    .setTexture('enamel', mask)
+    .setArray4('frontMin', neighbours.lower)
+    .setArray4('frontMax', neighbours.upper)
+    .setFloat('frontCount', 0)
+  let bound: BaseTexture | undefined
+  return {
+    update(eye: Position) {
+      if (neighbours.update(eye)) {
+        material
+          .setArray4('frontMin', neighbours.lower)
+          .setArray4('frontMax', neighbours.upper)
+          .setFloat('frontCount', neighbours.count)
+      }
+      const state = scene.metadata
+      const cube: BaseTexture | undefined =
+        state?.gravityRadianceTarget === 'vessel' ? state.gravityRadiance : undefined
+      const source = cube?.isCube && cube.isReady() ? cube : undefined
+      if (bound !== source) {
+        if (source) {
+          material.setTexture('districtRadiance', source)
+          material.setFloat('districtMip', Math.log2(Math.max(1, source.getSize().width)))
+        } else material.removeTexture('districtRadiance')
+        material.setDefine('DISTRICT_RADIANCE', !!source)
+        bound = source
+      }
+    },
+    dispose() {
+      if (bound) material.removeTexture('districtRadiance')
+      relief.dispose()
+      mask.dispose()
+    },
+  }
+}
+export { markReturns } from './returns.ts'

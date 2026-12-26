@@ -1,4 +1,6 @@
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import {maxRange} from '../maneuver/lens'
+import {survey} from '../maneuver/scope'
 import {contours} from './contours'
 import {lowFlight} from '../simulation/lowFlight'
 import {landingRange,type Sounding} from '../simulation/relief'
@@ -18,11 +20,11 @@ const ice='#88f6ff',warm='#ffcd7b',violet='#ffa1ce'
 // World-space range rings with vertical tethers. No geographic or orbital
 // projection is reused here. The two local trials live in one moving frame.
 export function localPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,onPick:(s:number)=>void){
- const marker=gizmo(anchor),scan=scanner(),relief=contours()
+ const marker=gizmo(anchor),scan=scanner(),relief=contours(),full=survey(scan)
  let onGlass=false,geometryTool:Chart|undefined
  let drawingPath=false
  let az=.32,el=.49,zoom=1
- let drag:{x:number,y:number,id:number,az:number,el:number}|undefined
+ let drag:{x:number,y:number,id:number,select:boolean}|undefined
  let coast:Knot[]=[],points:Point[]=[],now=0,expanded=false
  let origin:Triple=zero,span=1,lastKind='',start=true
  let center={x:0,y:0}
@@ -33,34 +35,54 @@ export function localPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,onPick:(s:
    return Math.max(0,coast[i].time+(coast[i+1].time-coast[i].time)*u-now)
  }
  function down(e:PointerEvent){
-   if(!expanded||e.button!==0)return
+   if(!expanded||drag||e.button>2)return
    e.preventDefault();canvas.setPointerCapture(e.pointerId)
-   drag={x:e.clientX,y:e.clientY,id:e.pointerId,az,el}
+   drag={x:e.clientX,y:e.clientY,id:e.pointerId,select:e.button===0&&!e.shiftKey}
+   full.down(e)
  }
  function move(e:PointerEvent){
    if(!drag||drag.id!==e.pointerId)return
-   az=drag.az+(e.clientX-drag.x)*.006
-   el=clamp(drag.el+(e.clientY-drag.y)*.006,-1.38,1.38)
+   full.move(e)
  }
  function up(e:PointerEvent){
    if(!drag||drag.id!==e.pointerId)return
-   if(!drawingPath&&e.type==='pointerup'&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4){
+   if(drag.select&&drawingPath&&e.type==='pointerup'&&!geometryTool?.scope?.status().pan&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4){
+     document.getElementById('maneuver-path')?.dispatchEvent(new CustomEvent('aimpoint',{detail:[e.clientX,e.clientY]}))
+   }
+   if(drag.select&&!drawingPath&&e.type==='pointerup'&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4){
      const delay=delayAt(e.clientX,e.clientY)
      if(delay!==undefined)onPick(delay)
    }
-   drag=undefined
+   drag=undefined;full.up()
  }
  function wheel(e:WheelEvent){
-   if(!expanded||!e.altKey)return
-   e.preventDefault()
-   zoom=clamp(zoom*Math.exp(-clamp(e.deltaY,-150,150)*.0025),.1,8)
+   if(!expanded||e.metaKey)return
+   e.preventDefault();e.stopPropagation()
+   full.zoom(e.deltaY*(e.ctrlKey?5:1)*(e.deltaMode===1?16:e.deltaMode===2?480:1))
  }
+ let pinch=0
+ function touch(e:TouchEvent){
+   if(!expanded)return
+   e.stopPropagation()
+   if(e.touches.length!==2){pinch=0;return}
+   if(e.cancelable)e.preventDefault()
+   const [a,b]=Array.from(e.touches)
+   const next=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)
+   drag=undefined;full.up()
+   if(pinch>2&&next>2)full.zoom(-Math.log(next/pinch)/.0026)
+   pinch=next
+ }
+ const gestures=['touchstart','touchmove','touchend','touchcancel'] as const
+ for(const name of gestures)canvas.addEventListener(name,touch,{passive:false})
+ const context=(e:MouseEvent)=>{if(expanded)e.preventDefault()}
+ canvas.addEventListener('contextmenu',context)
+ canvas.addEventListener('lostpointercapture',up)
  canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move)
  canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up)
  canvas.addEventListener('wheel',wheel,{passive:false})
- function recenter(){start=true;az=.32;el=.49;zoom=1}
+ function recenter(){full.recenter();start=true;az=.32;el=.49;zoom=1}
  function draw(t:Tick,f:Forecast|undefined,editing:boolean,large:boolean,shipRoot:TransformNode,stationRoot:TransformNode,surface?:Sounding,plot?:Plot){
-   if(editing!==expanded){expanded=editing;if(!expanded)marker.hide()}
+   if(editing!==expanded){expanded=editing;if(!expanded){marker.hide();drag=undefined;full.up()}}
    if(large!==onGlass){onGlass=large;start=true}
    const panel=large?1:0
    const {c,w,h}=fitCanvas(canvas,large?1.2:2)
@@ -74,13 +96,30 @@ export function localPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,onPick:(s:
    const basis=frame.basis(t)
    const ship=frame.position(t)
    now=t.craft.state.time_s
-   const current={time:now,p:ship}
+   const current={time:now,p:ship,v:frame.velocity(t)}
    coast=[current,...(track?.coast.filter(row=>row.time>now+.0001)??[])]
    const target=track?.target??(kind==='station'?zero:undefined)
-   const aim=track?.node??ship
    const extended=large&&!!track
    const ref=coast.at(-1)?.p??ship
    const chart=kind==='surface'?(surface??(t.setup.mission==='landing'?landingRange():undefined)):undefined
+   if(editing){
+     const rect=canvas.getBoundingClientRect()
+     center={x:rect.left,y:rect.top}
+     const stage=full.draw(c,w,h,t,f,shipRoot,stationRoot,chart,plot,coast,center.x,center.y)
+     points=stage.points
+     geometryTool=stage.chart
+     if(!plot&&stage.tips&&f?.maneuver)marker.draw(stage.aim,stage.tips,w,h,center)
+     else marker.hide()
+     canvas.dataset.frame=kind
+     canvas.dataset.samples=String(points.length)
+     canvas.dataset.range=stage.chart.span.toFixed(2)
+     canvas.dataset.level=stage.chart.scope?.status().level.toFixed(2)
+     canvas.dataset.plane=stage.chart.plane
+     canvas.dataset.motion=stage.chart.scope?.status().pan?'pan':'orbit'
+     const clearance=ship[1]-(t.air?.ground_m??0)
+     canvas.dataset.relief=chart&&Math.abs(clearance)<=maxRange?(stage.chart.span>22000&&chart.regional?'regional':'survey'):'none'
+     return
+   }
    const velocity=basis.project(surfaceVelocity(t.craft.state))
    const floor=t.air?.ground_m??0
    const geometry=chart?lowFlight(ship,floor,velocity,coast,chart.port):undefined
@@ -111,7 +150,7 @@ export function localPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,onPick:(s:
    const D=Math.min(w,h)
    const factor=low?Math.min(w*.39,h*(large?.345:.363)/Math.max(.57,Math.abs(Math.sin(el))))*zoom/span:
      large?Math.min(w*.415,h*(course?.386:.585))*zoom/span:Math.min(w*.43,h*.67)/span
-   geometryTool=editing?{az,el,factor,span,chart,ground:floor}:undefined
+   geometryTool=undefined
    const ca=Math.cos(az),sa=Math.sin(az),ce=Math.cos(el),se=Math.sin(el)
    const x0=w*.5,y0=h*(low?.545-.043*Math.abs(se):.525-.046*panel)
    if(large){
@@ -266,7 +305,7 @@ export function localPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,onPick:(s:
        cursor({x:0,y:0,z:0},s*.19, '#fff3e2',true)
      }else{
        if(!low)c.scale(1,rise);cursor({x:0,y:0,z:0},large?13:6,violet)
-       c.fillStyle=violet;c.font='12px "IBM Plex Mono",monospace';c.textAlign='center';c.fillText('H',0,3)
+       c.fillStyle=violet;c.font='12px "IBM Plex Mono",monospace';c.textAlign='center';c.fillText('⌃',0,4)
      }
      c.restore()
      }
@@ -331,21 +370,18 @@ export function localPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,onPick:(s:
    c.fillStyle='#e5ffff';c.shadowColor='#73f3ff';c.shadowBlur=7;c.fill()
    c.restore()
    if(course)onChart(c,project,course,now,base,large,editing?plot:undefined,center.x,center.y)
-   if(editing){
-     if(!course&&track&&f?.maneuver){
-       const tips=track.axes.map(u=>project(add(aim,scale(u,span*.14))))
-       marker.draw(project(aim),tips,w,h,center)
-     }else marker.hide()
-   }
    canvas.dataset.frame=kind
    canvas.dataset.relief=low?(low.cruise>.5?'pass':'descent'):'none'
    if(low)canvas.dataset.clearance=low.clearance.toFixed(2)
    else delete canvas.dataset.clearance
    canvas.dataset.samples=String(points.length)
  }
- return {draw,chart:()=>geometryTool,delayAt,axis:marker.axis,recenter,dispose(){relief.dispose()
+ return {draw,zoom:full.zoom,chart:()=>geometryTool,delayAt,axis:marker.axis,recenter,dispose(){relief.dispose();full.dispose()
+   canvas.removeEventListener('contextmenu',context)
+   canvas.removeEventListener('lostpointercapture',up)
    canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move)
    canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',up)
+   for(const name of gestures)canvas.removeEventListener(name,touch)
    canvas.removeEventListener('wheel',wheel)
  }}
 }

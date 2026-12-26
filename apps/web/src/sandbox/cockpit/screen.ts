@@ -122,7 +122,7 @@ export function createManeuverScreen(
         'across',
         'down',
         'light',
-        'sky',
+        'ambientLight', 'sky',
         'normal',
         'expansion',
         'reveal',
@@ -196,7 +196,7 @@ export function createManeuverScreen(
     }
   }
 
-  function update(expansion: number, reveal: number, sun: Vector3, dirty = true) {
+  function update(expansion: number, reveal: number, sun: Vector3, dirty = true, daylight = 1) {
     if (disposed) return
     stale = stale || dirty
     const amount = clamp(expansion),
@@ -234,7 +234,7 @@ export function createManeuverScreen(
       .setVector4('across', across)
       .setVector4('down', down)
       .setVector3('light', light)
-      .setVector3('sky', sky)
+      .setFloat('ambientLight',daylight).setVector3('sky', sky)
       .setVector3('normal', facing)
       .setFloat('expansion', amount)
       .setFloat('reveal', coverage)
