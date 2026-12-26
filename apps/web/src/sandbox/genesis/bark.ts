@@ -32,7 +32,8 @@ export function skin(g: Genome, radius: number) {
 }
 /** Plates around a stem and along it, for a shader. */
 export function plates(g: Genome, radius: number, long: number): [number, number] {
-  const wide = 2 * (0.006 + 1.7 * skin(g, radius).cork)
+  // Skin that falls breaks into larger plates.
+  const wide = 2 * (0.006 + (0.75 + 1.2 * smooth((g.sheds - 0.36) / 0.18)) * skin(g, radius).cork)
   return [
     Math.max(5, Math.min(120, Math.round((6.283185 * radius) / wide))),
     Math.max(1, Math.min(250, long / (wide * Math.max(1.4, g.strand)))),

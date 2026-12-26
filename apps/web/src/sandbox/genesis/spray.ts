@@ -289,27 +289,38 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
   if(organRind.x>.02){
     float deep=organRind.y,sheds=organRind.z,plate_=1.,open_=0.,layer=.4,fallen=0.,strand_=g.z;vec4 who=vec4(.5);
     if(fine_>.01){
-      vec3 bend=fibre(p*vec2(1.,.7),around,key+11u),wide_=fibre(p*vec2(2.,.31)+vec2(0.,5.),around*2.,key+12u);
-      p.x+=.8*bend.x+.45*wide_.x;p.y+=.9*wide_.x;
-      vec2 c=floor(p),a=vec2(9.),b=vec2(9.);
+      // Skin that holds on tears into fissures. They run along the stem, split
+      // and meet again: the lines where a slow noise turns its sign. Skin that
+      // lets go breaks into plates, and some of those still hang together.
+      float loose_=smoothstep(.36,.54,sheds);
+      vec3 bend=fibre(p*vec2(1.,.7),around,key+11u),rough=fibre(p*vec2(4.,2.3),around*4.,key+12u);
+      vec3 far_=fibre(p*vec2(1.,.13),around,key+16u)*vec3(1.,1.,.13)+rough*vec3(.24,.96,.55),mid_=fibre(p*vec2(3.,.42),around*3.,key+17u)*vec3(1.,3.,.42)+rough*vec3(.16,.64,.37);
+      vec2 across=far_.yz/max(.25,length(far_.yz));
+      float gap=far_.x/max(.25,length(far_.yz)),torn=1.-.1*loose_,half_=.12+(.09+.05*loose_)*deep;
+      float fine2=mid_.x/max(.75,length(mid_.yz));vec2 way2=mid_.yz/max(.75,length(mid_.yz));
+      float in2=smoothstep(.5,1.,abs(gap)/half_)*(1.-.6*loose_)*.12;
+      if(gap<0.){gap=-gap;across=-across;}
+      across=-across;
+      float tall=mix(.42,.62,loose_);
+      p.x+=.45*bend.x+mix(.1,.2,loose_)*rough.x;p.y+=.06*bend.y+(.035+.02*loose_)*rough.y;
+      vec2 p2=p*vec2(1.,tall),c=floor(p2),a=vec2(9.),b=vec2(9.);
       float near=99.,next=99.;vec4 other=vec4(.5);
       for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
         vec2 e=c+vec2(float(i),float(j));
         vec4 h=fate(key,uint(int(mod(e.x,around))*521+int(e.y)+1300));
-        vec2 d=e+vec2(.1+.8*h.x,.05+.9*h.y)-p;
+        vec2 d=e+vec2(.02+.96*h.x,.02+.96*h.y)-p2;
         float l=dot(d,d);
         if(l<near){next=near;b=a;other=who;near=l;a=d;who=h;}else if(l<next){next=l;b=d;other=h;}
       }
-      vec2 across=(b-a)/max(.05,length(b-a));
-      float gap=.5*(next-near)/max(.05,length(b-a));
+      vec2 to2=(b-a)/max(.05,length(b-a));
+      float gap2=.5*(next-near)/max(.05,length(b-a)),held=mix(1.,step(.34,fract((who.z+other.z)*5.3)),loose_);
+      float torn2=mix(.3,1.,held)*mix(.45+.4*abs(to2.x),.35+.35*abs(to2.x),loose_),half2=mix(.05,mix(.13,.1+.06*deep,loose_),held);
+      if((1.-gap2/half2)*torn2>(1.-gap/half_)*torn){gap=gap2;across=to2*vec2(1.,tall);torn=torn2;half_=half2;}
       // From here to the skin itself, in metres.
       vec3 px=dFdx(pLocal),py=dFdy(pLocal),r1=cross(py,n),r2=cross(n,px);
       float det=dot(px,r1);det=(det<0.?-1.:1.)*max(abs(det),1e-9);
       float size=1./max(1e-3,length((pdx.x*r1+pdy.x*r2)/det));
-      // Growth tears the skin around the stem, so cracks along it gape and
-      // those across it are fine. Plates that fall are cracked all round.
-      float torn=mix(abs(across.x),1.,.25+.6*sheds);
-      float depth=min(organRind.x*(.004+.03*deep),.42*size)*torn*torn,half_=(.17+.24*deep)*(.5+.5*torn);
+      float depth=min(organRind.x*(.004+.034*deep),.55*size)*torn;
       // Look down into the crack until the eye meets its wall.
       vec3 to=normalize(organEye);float facing=max(.25,dot(to,n));
       vec3 slide=-(to-n*dot(to,n))/facing;
@@ -319,7 +330,8 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       p+=step_*down;gap-=dot(step_*down,across);
       if(gap<0.)who=other;
       vec2 cut=furrow(gap,half_);
-      open_=cut.x;plate_=1.-open_;
+      vec2 cut2=furrow(fine2,.16)*in2;
+      open_=min(1.,cut.x*mix(.5,1.,torn)+.8*cut2.x);plate_=1.-open_;
       vec3 f1=fibre(p*vec2(5.,1.7),around*5.,key+13u),f2=fibre(p*vec2(13.,3.1),around*13.,key+14u);
       vec3 f3=fibre(p*vec2(31.,9.),around*31.,key+15u);
       float near2=1.-smoothstep(.25,.8,13.*foot.x),near3=1.-smoothstep(.25,.8,31.*foot.x);
@@ -330,15 +342,15 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       fallen=smoothstep(0.,.35,sheds*1.4-who.z);
       float edge=e<.3?6.*(e/.3)*(1.-e/.3)/.3*.33:0.;
       // Height is minus the depth, and the gap shrinks towards the next plate.
-      vec2 rise=cut.y*across*depth;
-      vec2 grainy=(f1.yz*vec2(5.,1.7)*(.22+2.6*edge*.2)+f2.yz*vec2(13.,3.1)*.15*near2+f3.yz*vec2(31.,9.)*.06*near3)*depth*(.35+.65*plate_)/max(.2,torn*torn);
+      vec2 rise=cut.y*across*depth-cut2.y*way2*min(organRind.x*(.004+.034*deep),.55*size)*.6;
+      vec2 grainy=(f1.yz*vec2(5.,1.7)*(.14+2.6*edge*.2)+f2.yz*vec2(13.,3.1)*.1*near2+f3.yz*vec2(31.,9.)*.06*near3)*min(organRind.x*(.004+.034*deep),.55*size)*(.35+.65*plate_);
       vec2 dh=rise+grainy;
       vec3 slope=(dot(dh,pdx)*r1+dot(dh,pdy)*r2)/det;
       slope*=min(1.,2.2/max(1e-6,length(slope)));
       n=normalize(n-slope*fine_);
     }
     // Weather turns old plates grey. Where one has fallen it is still red.
-    hue=mix(vec3(1.),mix(mix(vec3(1.),vec3(dot(tint,vec3(.4,.4,.2)))/max(vec3(.004),tint),.6),vec3(1.14,.97,.84),fallen),deep*plate_)*(.86+.22*who.w+.2*(layer-.4))*(1.+.55*strand_);
+    hue=mix(vec3(1.),mix(mix(vec3(1.),vec3(dot(tint,vec3(.4,.4,.2)))/max(vec3(.004),tint),.38),vec3(1.08,.98,.9),fallen),deep*plate_)*(.86+.22*who.w+.2*(layer-.4))*(1.+.55*strand_);
     tone=mix(1.-.3*organRind.x*deep,1.-open_*organRind.x*(.5+.35*deep),fine_);
     barkDepth=open_*organRind.x*fine_;
   }
@@ -350,6 +362,20 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
     float slot=(1.-smoothstep(.05,.13,abs(e.y+.5*(h.x-.5))))*(1.-smoothstep(.2,.5,abs(e.x)+.3*h.y))*step(.35,h.z);
     float scar=step(.965,h.w)*(1.-smoothstep(.2,.45,length(e*vec2(1.,.7))));
     tone*=1.-organRind.w*mix(.08,max(.6*slot,.75*scar),blur);
+    if(blur>.01){
+      // The skin lets go in thin sheets, torn around the stem. Their edges
+      // stand up, and what lies under them is fresh.
+      vec3 sheet_=fibre(p*vec2(.17,.55),max(1.,floor(around*.17+.5)),key+21u)+.4*fibre(p*vec2(.6,2.1),max(1.,floor(around*.6+.5)),key+22u)*vec3(1.,3.5,3.8);
+      float torn=organRind.w*smoothstep(.15,.45,organRind.z)*blur,over=sheet_.x-.17;
+      float bare_=smoothstep(0.,.03,over)*torn,lip=(1.-smoothstep(0.,.045,abs(over)))*torn;
+      hue=mix(hue,hue*vec3(1.08,.86,.7),bare_*.75);
+      tone*=1.-.5*lip*step(0.,over);
+      vec3 px=dFdx(pLocal),py=dFdy(pLocal),r1=cross(py,n),r2=cross(n,px);
+      float det=dot(px,r1);det=(det<0.?-1.:1.)*max(abs(det),1e-9);
+      vec2 dh=-sheet_.yz*vec2(.17,.55)*.03*lip+vec2(0.,.004*slot*sign(e.y+.5*(h.x-.5)));
+      vec3 slope=(dot(dh,pdx)*r1+dot(dh,pdy)*r2)/det;
+      n=normalize(n-slope*min(1.,1.2/max(1e-6,length(slope))));
+    }
   }
   return hue*tone;
 }
@@ -372,6 +398,8 @@ vec3 organTint(float code,float species,float seed){
 }
 `
 export type Source = { vertexSource: string; fragmentSource: string }
+/** The last bits of the place on a stem ride above the slot, see `quads.ts`. */
+export const finer = 'vec2 finer=vec2(ivec2(slot>>8,slot>>12)&15)/4080.;slot&=255;'
 /** Turns the shader of the shared near trees into one for grown trees. */
 export const sprays = spliced(({ vertexSource, fragmentSource }) => {
   return {
@@ -383,6 +411,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       [
         'vec3 p=landPoint(origin.xyz);',
         `int slot=int(own.y*65535.+.5);
+  ${finer}
   origin=texelFetch(roots,ivec2(slot,0),0);detail=texelFetch(roots,ivec2(slot,1),0);form=texelFetch(roots,ivec2(slot,2),0);
   organ=own;
   vec3 p=landPoint(origin.xyz);`,
@@ -418,7 +447,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         'vec3 wood=genes?kindBark[kindAt(species)]*1.15:barkTint(species);',
       ],
       ['mix(wood,leaf,trait.x)', 'mix(wood,leaf,leafy)'],
-      ['scale=vec4(trait.x,species,trait.zw);', 'scale=vec4(leafy,species,trait.zw);'],
+      ['scale=vec4(trait.x,species,trait.zw);', 'scale=vec4(leafy,species,trait.zw+finer);'],
       ['sun)),5.)*trait.x;', 'sun)),5.)*leafy;'],
       [
         'reachOf(species)*fullness,species<2.5?1.:0.):vec2(1.);',
