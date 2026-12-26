@@ -69,13 +69,6 @@ async function hooks(route) {
       (line) => `${line}; window.__scene = scene`,
       'the scene',
     )
-  // The ground is placed after the camera and moves with the ship, so the
-  // camera takes its place again once the ground has moved.
-  swap(
-    /\bscene\.render\(\)/,
-    '(window.__lens && camera.seat && camera.seat.eye.copyFrom(from(window.__lens.eye)), scene.render())',
-    'the late camera',
-  )
   if (!body.includes('__lens'))
     swap(
       /const lens\s*=\s*dolly\([^\n]*\n/,
@@ -90,6 +83,13 @@ async function hooks(route) {
 `,
       'the camera',
     )
+  // The ground is placed after the camera and moves with the ship, so the
+  // camera takes its place again once the ground has moved.
+  swap(
+    /\bscene\.render\(\)/,
+    '(window.__lens && camera.seat && camera.seat.eye.copyFrom(from(window.__lens.eye)), scene.render())',
+    'the late camera',
+  )
   await route.fulfill({ response, body })
 }
 
