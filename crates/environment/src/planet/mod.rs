@@ -12,6 +12,7 @@ pub mod fire;
 pub mod globe;
 mod known;
 mod landform;
+mod layers;
 pub mod mesh;
 mod patch;
 mod road;
@@ -32,6 +33,7 @@ pub use landform::{
     Shores, Volcanoes,
 };
 use landform::{HIGH_M, Land};
+pub use layers::{Layers, Middle};
 
 /// How high a hot spot lifts the floor of the sea, as a share of the relief.
 const RISE: f64 = -0.02;

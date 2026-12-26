@@ -105,9 +105,9 @@ export function reading(data: LandData) {
     rough: () => soil(9),
     ash: () => soil(10),
     heat: () => soil(11),
-    /** Share where nothing can root: sand that the wind moves, and clay that
+    /** Share where nothing can root: ice, new lava, sand that the wind moves, and clay that
      * salt and drying seal. */
-    laid: () => Math.max(smooth(soil(4) / 0.3), 0.9 * smooth((soil(6) - 0.3) / 0.4)),
+    laid: () => Math.max(soil(5), 0.95 * soil(8), smooth(soil(4) / 0.3), 0.9 * smooth((soil(6) - 0.3) / 0.4)),
     /** Mean of the whole year in kelvin. `kelvin` is that of a summer day. */
     yearly: () => 200 + 127.5 * soil(7),
     /** Share under trees, for which `climate` of `grid` is asked beyond the even grid. */

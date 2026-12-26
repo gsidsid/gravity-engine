@@ -117,9 +117,18 @@ pub(super) struct Mix {
     pub cloud: f64,
     pub turbulence: f64,
     pub severity: f64,
+    /// Strength of the tallest thunderstorm.
+    pub tower: f64,
     pub cloud_top_m: f64,
+    /// How far the clouds of a storm have closed over a place, and their top.
+    /// They come nearer over most of an hour and never step.
+    pub shroud: f64,
+    pub shroud_top_m: f64,
     pub kind: Option<Kind>,
 }
+
+/// How far around a storm on a globe its clouds thin out.
+const RING_M: f64 = 14_000.;
 
 /// A birthplace never changes, so what the land there allows is worked out once.
 fn spot(origin: Vec3) -> [u64; 3] {
@@ -550,12 +559,30 @@ impl Planet {
         t: i64,
     ) -> Mix {
         let mut m = Mix::default();
-        let (mut clear, mut shake, mut worst) = (1., 0., 0.);
-        self.each_storm(body.up, 0., t, |s, away| {
+        let (mut clear, mut shake, mut worst, mut parts) = (1., 0., 0., 0.);
+        let ring = if self.spec.globe.is_some() {
+            RING_M
+        } else {
+            0.
+        };
+        self.each_storm(body.up, ring, t, |s, away| {
+            // A storm shows long before it arrives and stays in sight after it.
+            let depth = 1. - fade(altitude / s.top_m);
+            if ring > 0. {
+                let inner = 0.4 * s.radius_m;
+                let near = 1. - fade((away - inner) / (s.radius_m + ring - inner));
+                let shroud = near * s.strength * depth * fade(4. * s.severity);
+                m.cloud = m.cloud.max(s.kind.traits().cloud * shroud);
+                if matches!(s.kind, Kind::Rain | Kind::Snow | Kind::Thunder) {
+                    m.shroud = m.shroud.max(shroud);
+                    let part = shroud.powi(4);
+                    parts += part;
+                    m.shroud_top_m += part * s.top_m;
+                }
+            }
             let x = away / s.radius_m;
             let bump = (1. - x * x).max(0.).powi(2);
             let k = s.kind.traits();
-            let depth = 1. - fade(altitude / s.top_m);
             let force = s.severity * s.strength;
             let level = force * bump * depth;
             if level <= 0. {
@@ -577,6 +604,8 @@ impl Planet {
                     m.wind[2] += k.wind * level * south;
                 }
                 Kind::Thunder => {
+                    // Its ice spreads wider than its rain.
+                    m.tower = m.tower.max(force * depth * fade(bump * 6.));
                     let core = (0.3 * s.radius_m).min(2500.);
                     let [out, up] = downburst(e.hypot(z), height, core, k.wind * force);
                     let r = e.hypot(z).max(1e-6);
@@ -591,7 +620,9 @@ impl Planet {
             m.dust_kg_m3 += k.dust * level * level;
             shake += (k.turbulence * level).powi(2);
             // Cloud covers the sky before the wind arrives.
-            m.cloud = m.cloud.max(k.cloud * fade(force * bump * 4.));
+            if ring == 0. {
+                m.cloud = m.cloud.max(k.cloud * fade(force * bump * 4.));
+            }
             clear *= 1. - level;
             if level > worst {
                 worst = level;
@@ -599,6 +630,9 @@ impl Planet {
                 m.cloud_top_m = s.top_m;
             }
         });
+        if parts > 0. {
+            m.shroud_top_m /= parts;
+        }
         m.turbulence = shake.sqrt();
         m.severity = 1. - clear;
         m
