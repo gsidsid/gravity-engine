@@ -1,5 +1,6 @@
 import { streets } from '../districts/streets'
 import { traceDuff } from './duff'
+import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 
 /** Material of the ground tiles. Where rock, scree, snow and soil lie comes
@@ -8,6 +9,7 @@ import { lighting, air } from './atmosphere'
  * eighteen lookups of one small texture. */
 export const vertexSource =
   lighting +
+  curve +
   `
 attribute vec3 position;
 attribute vec4 normal;
@@ -17,7 +19,10 @@ varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 void main(){
   illuminate(position,uv);
-  gl_Position=worldViewProjection*vec4(position,1.);
+  // Far ground sinks with the planet. Its texture and light stay in place.
+  vec3 sunk=position;
+  sunk.y-=fall((world*vec4(position,1.)).xyz);
+  gl_Position=worldViewProjection*vec4(sunk,1.);
   landPoint=position;
 #ifdef TILED
   side=normal;
@@ -27,7 +32,7 @@ void main(){
   biome=climate;
 #endif
   green=pasture;dry=arid;
-  eye=cameraPosition-(world*vec4(position,1.)).xyz;
+  eye=cameraPosition-(world*vec4(sunk,1.)).xyz;
 }
 `
 
@@ -75,6 +80,30 @@ vec4 varied(vec2 uv,vec2 dx,vec2 dy,float k){
 }
 const mat2 oblique=mat2(.8,.6,-.6,.8);
 
+struct Wall{vec4 crag;vec4 chip;vec2 steep;};
+// Rock from one side: f runs along the wall and up it. Buttresses, joints and
+// chips are stretched differently, since joints run across the beds.
+Wall wallOf(vec2 f,vec2 fx,vec2 fy,vec2 bend,vec4 broad,vec4 mid,float close){
+  Wall o;
+  vec2 s=vec2(.0067,.0053);
+  o.crag=varied(f*s+bend*.31,fx*s,fy*s,broad.w+mid.z);
+  s=vec2(.041,.033);
+  o.chip=varied(f*s+o.crag.zw*.17,fx*s,fy*s,o.crag.w+broad.z);
+  // Sound slabs lie beside broken belts, never one roughness all over.
+  float broken=.55+.9*smoothstep(.3,.7,.6*o.crag.w+.4*broad.z);
+  o.steep=(o.crag.xy*2.-1.)*1.35+(o.chip.xy*2.-1.)*1.3*broken;
+  if(close>0.){
+    s=vec2(.23,.21);
+    vec4 grit=varied(oblique*f*s+o.chip.zw*.2,oblique*fx*s,oblique*fy*s,o.chip.w+o.crag.z);
+    o.steep+=((grit.xy*2.-1.)*oblique)*1.15*broken*close;
+    s=vec2(1.31,1.17);
+    vec4 grain=layer(f*s+grit.zw*.3,fx*s,fy*s);
+    o.steep+=(grain.xy*2.-1.)*.75*close*close;
+    o.chip.zw=mix(o.chip.zw,.7*grit.zw+.3*grain.zw,.5*close);
+  }
+  return o;
+}
+
 void main(){
   vec3 p=landPoint;
   if(p.x>aperture.x&&p.x<aperture.z&&p.z>aperture.y&&p.z<aperture.w)discard;
@@ -105,27 +134,20 @@ void main(){
     }
   }
 
-  // The face of a wall, along its strike and down its fall line. Rock joints
-  // run across the beds, so the two scales are stretched differently.
-  float face=abs(n.x)>abs(n.z)?1.:0.;
-  vec2 f=face>.5?vec2(p.z,p.y):vec2(p.x,p.y);
-  vec2 fx=dFdx(p.yy),fy=dFdy(p.yy);
-  fx.x=face>.5?px.y:px.x;fy.x=face>.5?py.y:py.x;
+  // A wall is seen from the sides it faces. Between two sides both are drawn
+  // and the rougher grain wins, so that no straight edge shows.
   vec4 crag=vec4(.5),chip=vec4(.5);
   if(wall>0.){
-    vec2 s=vec2(.0067,.0043);
-    crag=varied(f*s+bend*.31,fx*s,fy*s,broad.w+mid.z);
-    s=vec2(.041,.031);
-    chip=varied(f*s+crag.zw*.17,fx*s,fy*s,crag.w+broad.z);
-    vec2 steep=(crag.xy*2.-1.)*1.25+(chip.xy*2.-1.)*.95;
-    if(close>0.){
-      s=vec2(.29,.27);
-      vec4 grit=layer(f*s,fx*s,fy*s);
-      steep+=(grit.xy*2.-1.)*.7*close;
-      chip.zw=mix(chip.zw,grit.zw,.35*close);
-    }
-    vec3 out3=face>.5?vec3(0.,steep.y,steep.x):vec3(steep.x,steep.y,0.);
-    grad+=out3*wall;
+    vec2 turn2=n.xz*n.xz;turn2*=turn2;
+    float east=smoothstep(.12,.88,turn2.x/max(1e-6,turn2.x+turn2.y)+.7*(mid.z-.5));
+    float dx=dFdx(p.y),dy=dFdy(p.y);
+    Wall a=Wall(vec4(.5),vec4(.5),vec2(0.)),b=a;
+    if(east>.01)a=wallOf(vec2(p.z,p.y),vec2(px.y,dx),vec2(py.y,dy),bend,broad,mid,close);
+    if(east<.99)b=wallOf(vec2(p.x+371.,p.y),vec2(px.x,dx),vec2(py.x,dy),bend,broad,mid,close);
+    crag=mix(b.crag,a.crag,east);
+    chip=mix(b.chip,a.chip,east);
+    vec2 u=a.steep*east,w=b.steep*(1.-east);
+    grad+=vec3(w.x,u.y+w.y,u.x)*wall;
   }
   grad.xz+=level*(1.-wall)*.62;
 

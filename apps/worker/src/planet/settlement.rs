@@ -1,8 +1,8 @@
 //! An authored apron surrounded by seeded industries. Parcel boundaries
 //! follow actual mesh edges. The survey, renderer and collision solver share
 //! the resulting building prisms. All coordinates are in local metres.
-use super::{APRON_M, Theme, WorldKey};
-use gravity_environment::planet::{Definition, Grade, Planet};
+use super::{APRON_M, CELL_M, Theme, WorldKey};
+use gravity_environment::planet::{Definition, Grade, Memo, Planet};
 use gravity_spatial::Vec3;
 use serde::Serialize;
 
@@ -122,21 +122,6 @@ fn apron(theme: Theme) -> (f64, f64, f64, f64, &'static str) {
         ),
     }
 }
-/// Pin the last interior row on each apron. Prevent the exterior slope
-/// and its sub-metre detail from leaking through the pavement at coarse LOD.
-pub(super) fn pin_edges(theme: Theme, axis: &mut [f64]) {
-    let (x, z, w, d, _) = apron(theme);
-    for edge in [x - w + 2., x + w - 2., z - d + 2., z + d - 2.] {
-        let i = axis.partition_point(|&p| p < edge);
-        let nearest = if edge - axis[i - 1] < axis[i] - edge {
-            i - 1
-        } else {
-            i
-        };
-        axis[nearest] = edge;
-    }
-}
-
 pub(super) fn hub(theme: Theme) -> Grade {
     let (x, z, w, d, _) = apron(theme);
     Grade {
@@ -164,6 +149,9 @@ impl Site {
         let (cx, cz, cw, cd, json) = apron(key.theme);
         site.central = serde_json::from_str(json).map_err(|e| e.to_string())?;
         let source = recipe.clone().build()?;
+        // Lots lie close together. What one probe works out saves time for the
+        // next and never changes a height.
+        let mut memo = Memo::default();
         let (salt, count, sky, kinds) = match key.theme {
             Theme::Ice => (
                 0xdb1e_09e3,
@@ -219,7 +207,7 @@ impl Site {
             {
                 continue;
             }
-            let Some(base) = datum(&source, x, z, half_x, half_z)? else {
+            let Some(base) = datum(&source, &mut memo, x, z, half_x, half_z)? else {
                 continue;
             };
             let mut d = District {
@@ -300,7 +288,14 @@ fn parcel(axis: &[f64], center: f64, half: f64) -> (f64, f64) {
     let (a, b) = (axis[i], axis[j]);
     ((a + b) / 2., (b - a) / 2. - 6.)
 }
-fn datum(planet: &Planet, x: f64, z: f64, w: f64, d: f64) -> Result<Option<f64>, String> {
+fn datum(
+    planet: &Planet,
+    memo: &mut Memo,
+    x: f64,
+    z: f64,
+    w: f64,
+    d: f64,
+) -> Result<Option<f64>, String> {
     let r = planet.definition().radius_m;
     let mut lo = f64::INFINITY;
     let mut hi = 0_f64;
@@ -312,7 +307,9 @@ fn datum(planet: &Planet, x: f64, z: f64, w: f64, d: f64) -> Result<Option<f64>,
         (x + w, z + d),
         (x - w, z + d),
     ] {
-        let h = planet.surface(Vec3::new(r, u, -v).normalize())?.height_m;
+        let h = planet
+            .view(Vec3::new(r, u, -v).normalize(), CELL_M, memo)?
+            .height_m;
         lo = lo.min(h);
         hi = hi.max(h);
         mean += h * 0.2;

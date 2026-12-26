@@ -1,4 +1,5 @@
 import {Engine} from '@babylonjs/core/Engines/engine'
+import {climate} from '../light/climate'
 import {Scene} from '@babylonjs/core/scene'
 import {ArcRotateCamera} from '@babylonjs/core/Cameras/arcRotateCamera'
 import {DirectionalLight} from '@babylonjs/core/Lights/directionalLight'
@@ -20,6 +21,7 @@ import {landingRange,soundingAt,type Sounding} from '../simulation/relief'
 import {lensLight} from './lensLight'
 import {Pipeline} from '../light/pipeline'
 import {guide} from '../simulation/guidance'
+import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
 import {createSurface,morning,surfaceLens} from './surface'
@@ -119,6 +121,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const lumen=modern&&engine.version>1?new Pipeline(scene,bay):undefined
  lumen?.setQuality(params.get('quality')??'balanced')
  if(lumen)lumen.view=Number(params.get('buffer')??0)
+ // Glow around lamps costs too much time per frame to be on for everyone yet.
+ if(lumen)lumen.haze.on=params.get('glow')==='on'
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
  const vessel=createVessel(scene),port=createStation(scene),floor=grid(scene)
  const thrusters=createThrusters(scene,vessel.root),heat=createHeat(scene,vessel.root)
@@ -358,11 +362,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   sounding=planetScene?.sounding
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
+    canvas.dataset.scenery=planetScene?.whole?'whole':'loading'
     canvas.dataset.detail=String(planetScene?.detail)
     canvas.dataset.atlas=String(planetScene?.chart??0)
     if(world.theme==='ice')sun.diffuse.set(1,.965,.912)
     if(world.theme==='badlands'||world.theme==='dune')sun.diffuse.set(1,.759,.481)
-  }else if(canvas.dataset.surface){delete canvas.dataset.surface;delete canvas.dataset.detail;delete canvas.dataset.atlas}
+  }else if(canvas.dataset.surface){delete canvas.dataset.surface;delete canvas.dataset.scenery;delete canvas.dataset.detail;delete canvas.dataset.atlas}
   const meridian=(world&&inFlight?.5:.487)+(phi-time*spin)/tau
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
   planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,inFlight?planetScene?.weather:undefined)
@@ -410,13 +415,24 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     frame.sky=scene.metadata?.gravityRadiance
     frame.running=running||hangar
     frame.cabin=seated?6:0
-    const trial=import.meta.env.DEV?(window as {__weather?:Partial<typeof frame.weather>}).__weather:undefined
-    frame.weather.time=t
-    // Stand-in until the simulation reports the snow on the ground.
-    frame.weather.snowDepth=world?.theme==='ice'?.06:0
-    if(trial)Object.assign(frame.weather,trial)
+    const trial=import.meta.env.DEV?(window as {__weather?:Partial<typeof frame.weather>&{drift?:number}}).__weather:undefined
+    // The frozen port keeps its snow. Everything else follows the air.
+    const frozen=world?.theme==='ice'
+    const coats=sample.skin?.frost
+    climate(frame.weather,t,frozen?.09:0,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
+    frame.weather.yard=frozen?1:0
+    if(trial){
+      Object.assign(frame.weather,trial)
+      const {rain,snowfall}=frame.weather,sky=frame.airborne
+      if(rain||snowfall||trial.drift)Object.assign(sky,{rain:Math.min(1,rain/22),snow:Math.min(1,snowfall/7),drift:trial.drift??(snowfall?Math.min(.6,Math.max(0,Math.hypot(...frame.weather.wind)-8)/12):0),amount:1,seconds:t,past:frame.weather.wind,run:frame.weather.wind.map(v=>v*t)})
+    }
     const open=planetScene?.ground,seen=planetScene?.weather
-    frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,Math.max(.35,seen.visibility_m*.001),(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
+    frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,Math.max(frame.weather.snowfall?.1:.35,Math.min(seen.visibility_m*.001,frame.weather.snowfall?.9/frame.weather.snowfall:99,frame.weather.rain?10.7*frame.weather.rain**-.63:99)),(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
+    // Lamps shine through the same air. Drops and flakes throw light ahead,
+    // fine dust and thin haze more to the sides.
+    const falls=Math.min(1,Math.max(seen?.precipitation??0,frame.weather.rain/22,frame.weather.snowfall/7))
+    frame.air={sight_m:frame.haze[2]*1000,cloud:Math.max(seen?.cloud??0,Math.min(1,3*falls)),precipitation:falls,
+      sunHeight:frame.sunward.y,sunshine:1,forward:.55+.35*Math.min(1,2*falls)}
     const h=flight?sample.hardware:undefined
     const run=air?.environment?.relative_air_m_s??surfaceVelocity(craft.state),speed=mag(run)
     const damp=Math.min(1,.25*(air?.environment?.cloud??0)+2*(air?.environment?.precipitation??0))

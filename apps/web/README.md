@@ -26,6 +26,8 @@ npm run build
 npm run dev
 ```
 
+Build it again after you pull or switch branches. `src/pkg` is not in git, so an older build stays behind and the page or the type check then reports that `../../pkg/gravity.js` has no export such as `skin`. The frame rate is only meaningful with `GRAVITY_WASM_PROFILE=release tools/wasm.sh`.
+
 The asset pack, local module tests and compatibility scene work independently of a Rust build. The Playwright scripts use the installed Google Chrome channel. No browser binaries ship with this app.
 
 | Command in apps/web | Evidence |

@@ -36,12 +36,41 @@ pub fn steer(input: &str) -> Result<String, String> {
 mod descent;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod planet;
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+pub use planet::outlook;
 
 /// Versioned little-endian contact mesh, material layers and common wave phases.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 #[wasm_bindgen]
 pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec<u8>, String> {
     planet::landscape(input, detail, east, south)
+}
+
+/// Some rows of the contact survey, for workers that share it.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn landscape_share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
+    planet::share(input, part, parts)
+}
+
+/// Heights on an even grid, for whatever stands on the ground.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_seat(
+    input: &str,
+    stride: u32,
+    half: u32,
+    from: u32,
+    to: u32,
+) -> Result<Vec<f32>, String> {
+    planet::seat(input, stride, half, from, to)
+}
+
+/// One tile of the ground to draw, on the vertices that contact uses.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    planet::tile(input, level, x, z)
 }
 
 /// A body-fixed equirectangular map generated from the surface recipe.
@@ -59,6 +88,16 @@ mod hardware;
 #[wasm_bindgen]
 pub fn hardware(input: &str) -> Result<String, String> {
     hardware::run(input)
+}
+
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+mod skin;
+
+/// Outer temperature, ice, snow and water on each patch of a ship's surface.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn skin(input: &str) -> Result<String, String> {
+    skin::run(input)
 }
 
 /// Apply the live attitude and engine controls to an atmospheric interval.

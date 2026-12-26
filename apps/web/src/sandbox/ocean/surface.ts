@@ -1,4 +1,5 @@
 import { surfaceOutputs } from '../light/glsl'
+import { curve } from '../land/curve'
 import { airflowGLSL } from '../particles/airflow'
 import { bathymetrySource } from './bathymetry'
 import { heightRange, patches, slopeRange } from './cascades'
@@ -123,6 +124,7 @@ vec4 breaker(vec2 at,Shore s,float depth){
 export const vertexSource =
   shared +
   airflowGLSL +
+  curve +
   `
 attribute vec3 position;
 uniform mat4 worldViewProjection,world;
@@ -164,12 +166,15 @@ void main(){
   y+=.113*wash*sin(1.64*r+deflect-11.*t)*smoothstep(.0,4.,r);
   y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
   location=vec3(plane.x,y,plane.y);
-  worldPoint=(world*vec4(location,1.)).xyz;
+  // Sea and shore sink together with the planet.
+  vec3 sunk=location;
+  sunk.y-=fall((world*vec4(location,1.)).xyz);
+  worldPoint=(world*vec4(sunk,1.)).xyz;
   // Only what ships do to the air. Its own gusts are drawn in every pixel.
   vec3 above=worldPoint+vec3(0.,.5,0.);
   blow=vec4(airAt(above).xyz-airWind.xyz-airPlace.w*airGust(above),0.);
   blow.w=length(blow.xyz);
-  gl_Position=worldViewProjection*vec4(location,1.);
+  gl_Position=worldViewProjection*vec4(sunk,1.);
 }`
 
 const share = (i: number) => {

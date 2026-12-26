@@ -41,6 +41,10 @@ vec2 crownLightAt(vec3 q,vec3 toSun,float reach,float conifer){
 
 const portraitAt = `
 uniform sampler2D crownTone,crownShape;
+float wander(float x){
+  float i=floor(x),f=x-i;f*=f*(3.-2.*f);
+  return mix(fract(sin(i*12.9898)*43758.55),fract(sin((i+1.)*12.9898)*43758.55),f)*2.-1.;
+}
 void pose(){
   float grain=grainAt(gl_FragCoord.xy,prevailing.z),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
   if(grain>smoothstep(38.,47.,crownAt.z))discard;
@@ -50,7 +54,12 @@ void pose(){
   side=mod(floor(side+other),${portrait.sides}.);tilt=floor(tilt+.999*third);
   float index=floor(crownForm.y+.5)*${portrait.sides * portrait.tilts.length}.+tilt*${portrait.sides}.+side;
   vec2 grid=vec2(${portrait.across}.,${portrait.down}.),cell=vec2(mod(index,grid.x),floor(index/grid.x));
-  vec2 uv=clamp(crownAt.xy,-.98,.98)*.5+.5,dx=dFdx(crownAt.xy)*.5/grid,dy=dFdy(crownAt.xy)*.5/grid;
+  // Every tree far off has its own outline: tiers longer or shorter on each
+  // side, a crooked stem, whorls at other heights.
+  float own=crownForm.w*15.915,left=crownAt.x<0.?17.3:0.,yy=crownAt.y*.5+.5;
+  float tier=wander(yy*4.1+own*3.1+left)*.34+wander(yy*11.7+own*7.7+left)*.24;
+  vec2 bent=vec2((crownAt.x+.07*wander(yy*2.3+own*5.3))/(1.+tier*smoothstep(.02,.2,yy)),crownAt.y+.055*wander(yy*3.7+own*9.1)*(1.-crownAt.y*crownAt.y));
+  vec2 uv=clamp(bent,-.98,.98)*.5+.5,dx=dFdx(crownAt.xy)*.5/grid,dy=dFdy(crownAt.xy)*.5/grid;
   // Beyond the fifth level neighbouring portraits run into each other.
   float pixels=max(length(dx),length(dy))*${portrait.across * portrait.width}.,cap=min(1.,14./max(pixels,1e-4));
   vec4 a=textureGrad(crownTone,(cell+uv)/grid,dx*cap,dy*cap);

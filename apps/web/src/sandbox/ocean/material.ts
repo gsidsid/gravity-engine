@@ -1,4 +1,5 @@
 import { airflowGLSL } from '../particles/airflow'
+import { curve } from '../land/curve'
 import { bathymetrySource } from './bathymetry'
 import { bands, swellCount, tileMetres } from './waves'
 
@@ -30,6 +31,7 @@ float wake(vec2 p,float age) {
 export const vertexSource =
   shared +
   airflowGLSL +
+  curve +
   `
 attribute vec3 position;
 uniform mat4 worldViewProjection, world;
@@ -57,10 +59,13 @@ void main(){
   y+=.113*wash*sin(1.64*r+deflect-11.*t)*smoothstep(.0,4.,r);
   y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
   location=vec3(plane.x,y,plane.y);
-  worldPoint=(world*vec4(location,1.)).xyz;
+  // Sea and shore sink together.
+  vec3 sunk=location;
+  sunk.y-=fall((world*vec4(location,1.)).xyz);
+  worldPoint=(world*vec4(sunk,1.)).xyz;
   blow=vec4(airAt(worldPoint+vec3(0.,.5,0.)).xyz-airWind.xyz,0.);
   blow.w=max(0.,length(blow.xyz)-1.5*airPlace.w);
-  gl_Position=worldViewProjection*vec4(location,1.);
+  gl_Position=worldViewProjection*vec4(sunk,1.);
 }`
 
 export const fragmentSource =
@@ -268,7 +273,10 @@ void main(){
   float h=clamp(dot(p,contactPoint)/len,0.,1.);
   float wakeWidth=3.1+2.37*age+breakup*6.4;
   float churn=wet*exp(-length(p-h*contactPoint)/wakeWidth);
-  float lace=smoothstep(.05,.84,splash*(.715+.51*breakup+middle.b*.67)+turbulence+1.25*gale*gale*smoothstep(.3,.85,breakup)+churn*.66+.42*(breakup-.5));
+  // Torn foam gathers in uneven rafts between longer waves, never evenly.
+  float raft=saturate(.52+1.5*middle.a+1.1*reach.b+.9*broad.b);
+  float torn=1.25*gale*gale*smoothstep(.62-.42*raft,1.08-.3*raft,breakup);
+  float lace=smoothstep(.05,.84,splash*(.715+.51*breakup+middle.b*.67)+turbulence+torn+churn*.66+.42*(breakup-.5));
   // Spent wavelets wash up in patches on shallow shelves. Use measured
   // depth, shoal refraction, and a phase in shore coordinates so that
   // moving the camera doesn't drag a painted line along the water.

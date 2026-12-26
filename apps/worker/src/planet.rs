@@ -4,7 +4,7 @@
 mod settlement;
 mod sweep;
 use gravity_environment::planet::{
-    Climate, Definition, Patch, Planet, VERSION,
+    Climate, Definition, Memo, Patch, Planet, Shape, Storm, Systems, VERSION,
     water::{Sea, Wave},
 };
 use gravity_spatial::Vec3;
@@ -37,17 +37,44 @@ pub(crate) struct World {
     pub land: Option<Patch>,
     pub sea: Option<Sea>,
     facilities: settlement::Site,
+    /// What earlier tiles worked out. It saves time and never changes a height.
+    memo: RefCell<Memo>,
 }
 
 thread_local! {
     static LAST: RefCell<Option<Rc<World>>> = const { RefCell::new(None) };
 }
 
+/// Contact cells. Every tile on screen takes its vertices from this lattice.
+const CELL_M: f64 = 8.;
+/// Cells from the site to the edge of the landing patch, 20.544 km.
+const HALF: i32 = 2568;
+
 impl WorldKey {
+    /// How age, water and rock have shaped each kind of land.
+    fn shape(self) -> Option<Shape> {
+        let (wear, erosion, gully_m, strata_m) = match self.theme {
+            Theme::Alpine => (0.15, 0.85, 2400., 0.),
+            Theme::Dune => (0.9, 0.35, 900., 0.),
+            Theme::Ice => (0.45, 0.7, 2200., 0.),
+            Theme::Meadow => (0.8, 0.55, 1500., 0.),
+            Theme::Badlands => (0.3, 0.85, 1300., 110.),
+            Theme::Marsh => (0.9, 0.5, 1500., 0.),
+            Theme::Ocean => return None,
+        };
+        Some(Shape {
+            wear,
+            erosion,
+            gully_m,
+            strata_m,
+            impacts: None,
+            scarps: None,
+        })
+    }
     fn recipe(self) -> Definition {
         let (equator_k, pole_k, humidity, east, north, gust_m_s, relief_m, range_m) =
             match self.theme {
-                Theme::Alpine => (286., 244., 0.6, 6., 3., 5.3, 2880., 7100.),
+                Theme::Alpine => (286., 244., 0.6, 6., 3., 5.3, 3100., 7100.),
                 Theme::Dune => (311., 263., 0.12, 14., -4., 8., 1330., 5100.),
                 Theme::Ice => (268., 213., 0.82, -9., 4., 6., 2260., 8200.),
                 Theme::Meadow => (294., 253., 0.52, 5., 4., 2.8, 1230., 5800.),
@@ -86,6 +113,8 @@ impl WorldKey {
             } else {
                 vec![settlement::hub(self.theme)]
             },
+            landform: self.shape(),
+            weather: Some(Systems::temperate(40_000.)),
         }
     }
 
@@ -97,15 +126,7 @@ impl WorldKey {
             if self.port && self.theme == Theme::Ocean {
                 return Err("open sea has no graded spaceport".into());
             }
-            let mut axis: Vec<_> = (-144..=144)
-                .map(|i| {
-                    let v = f64::from(i) / 144.;
-                    v * (1550. + 19000. * v.powi(4))
-                })
-                .collect();
-            if self.port {
-                settlement::pin_edges(self.theme, &mut axis);
-            }
+            let axis: Vec<_> = (-HALF..=HALF).map(|i| f64::from(i) * CELL_M).collect();
             let mut recipe = self.recipe();
             let facilities = settlement::Site::design(self, &mut recipe, &axis)?;
             let planet = recipe.build()?;
@@ -159,9 +180,10 @@ impl WorldKey {
             let land = if self.theme == Theme::Ocean {
                 None
             } else {
-                Some(planet.patch(Vec3::x(), &axis)?)
+                Some(planet.lattice(Vec3::x(), CELL_M, HALF as u32)?)
             };
             let result = Rc::new(World {
+                memo: RefCell::default(),
                 facilities,
                 key: self,
                 planet,
@@ -236,7 +258,8 @@ impl World {
         if let Some(p) = &self.land {
             let d = p.relief(SPACING_M, RELIEF_M)?;
             peak = self.facilities.peak().max(d.height_bounds_m()[1]);
-            slope = d.slope_bound();
+            // Known only near a place. The sweep asks for it there.
+            slope = 0.;
         }
         if let Some(sea) = &self.sea {
             peak = peak.max(sea.height_bounds_m()?[1]);
@@ -265,10 +288,15 @@ impl World {
         }
         let [x, z] = [p.y * d.radius_m / p.x, -p.z * d.radius_m / p.x];
         let span = guard * (d.radius_m + x.abs().max(z.abs())) / (p.x - guard) + SPACING_M + 0.001;
+        // High above any possible ground there is no need to look at it.
+        let low = start.norm() - reach - d.radius_m;
+        let highest = mesh.height_bounds_m()[1] + RELIEF_M;
+        if low > highest.max(self.facilities.peak()) && self.sea.is_none() {
+            return true;
+        }
         let Ok(peak) = mesh.ceiling([x - span, z - span], [x + span, z + span]) else {
             return false;
         };
-        let low = start.norm() - reach - d.radius_m;
         if low <= peak + RELIEF_M
             || self
                 .sea
@@ -289,7 +317,7 @@ impl World {
         let [east, south] = offset;
         // Approaches use the fixed site at +X. A low-altitude trajectory
         // cannot be silently extrapolated over missing terrain triangles.
-        if local.x <= 0. || east.abs().max(south.abs()) > 20548. {
+        if local.x <= 0. || east.abs().max(south.abs()) > CELL_M * f64::from(HALF) {
             if r.norm() < d.radius_m + d.relief_m + 25. {
                 return Err("exit from active landing patch below safe handoff altitude".into());
             }
@@ -402,6 +430,158 @@ pub fn site_plan(input: &str) -> Result<String, String> {
     serde_json::to_string(&w.facilities).map_err(|e| e.to_string())
 }
 
+/// Heights of every `stride`-th lattice vertex, `half` strides to each side of
+/// the site, as f32 in rows `from..to`. Plants and rocks stand on it.
+pub fn seat(input: &str, stride: u32, half: u32, from: u32, to: u32) -> Result<Vec<f32>, String> {
+    if !(1..=16).contains(&stride) || !(1..=320).contains(&half) || from >= to || to > 2 * half + 1
+    {
+        return Err("invalid ground grid".into());
+    }
+    let w = read(input)?;
+    let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
+    let (half, step) = (half as i32, stride as i32);
+    let mut memo = w.memo.borrow_mut();
+    let mut out = Vec::with_capacity((2 * half as usize + 1) * (to - from) as usize);
+    for j in from as i32 - half..to as i32 - half {
+        for i in -half..=half {
+            let s = land.vertex(&mut memo, i * step, j * step, stride);
+            out.push(s.ok_or("no even lattice")?.height_m as f32);
+        }
+    }
+    Ok(out)
+}
+
+/// Lattice addresses of the coarse survey of the whole patch: every vertex
+/// near the site, then ever fewer.
+fn overview() -> Vec<i32> {
+    const REACH: i32 = 176;
+    const EVEN: i32 = 40;
+    let grow = f64::from(HALF - REACH) / f64::from(REACH - EVEN).powi(3);
+    (-REACH..=REACH)
+        .map(|i| {
+            let far = f64::from((i.abs() - EVEN).max(0));
+            i + i.signum() * (grow * far * far * far).round() as i32
+        })
+        .collect()
+}
+
+/// Quads along one side of a drawn tile.
+const TILE: i32 = 64;
+/// Level whose tiles are 32.768 km wide. Four of them cover the view.
+const TOP: u8 = 6;
+/// One drawn tile: the lattice vertices at a stride of 2^level, with normals
+/// from the same vertices and one ring around them. Little endian: vertex
+/// count, lowest and highest ground, then per channel for all vertices height
+/// (f32), normal x and z with crest and skylight (4 x i8), eight covers
+/// (8 x u8), moisture, bare rock, temperature above 200 K, site (4 x u8), and
+/// share of the range's height, scarp face, fallen rock, zero (4 x u8).
+pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    if level > TOP {
+        return Err("invalid ground tile".into());
+    }
+    let stride = 1_i32 << level;
+    let edge = 1_i32 << (TOP - level);
+    let side = -edge..edge;
+    if !side.contains(&x) || !side.contains(&z) {
+        return Err("invalid ground tile".into());
+    }
+    let w = read(input)?;
+    let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
+    let row = (TILE + 3) as usize;
+    let mut samples = Vec::with_capacity(row * row);
+    let mut memo = w.memo.borrow_mut();
+    for j in -1..=TILE + 1 {
+        for i in -1..=TILE + 1 {
+            let at = |tile: i32, i: i32| (tile * TILE + i) * stride;
+            samples.push(
+                land.vertex(&mut memo, at(x, i), at(z, j), stride as u32)
+                    .ok_or("no even lattice")?,
+            );
+        }
+    }
+    let count = ((TILE + 1) * (TILE + 1)) as usize;
+    let mut out = Vec::with_capacity(12 + count * 24);
+    let inner =
+        || (1..=TILE as usize + 1).flat_map(|j| (1..=TILE as usize + 1).map(move |i| j * row + i));
+    let (mut low, mut high) = (f64::INFINITY, 0.0_f64);
+    for k in inner() {
+        low = low.min(samples[k].height_m);
+        high = high.max(samples[k].height_m);
+    }
+    out.extend((count as u32).to_le_bytes());
+    out.extend((low as f32).to_le_bytes());
+    out.extend((high as f32).to_le_bytes());
+    for k in inner() {
+        out.extend((samples[k].height_m as f32).to_le_bytes());
+    }
+    let span = CELL_M * f64::from(stride);
+    let signed = |v: f64| ((v * 127.).round().clamp(-127., 127.) as i8).to_le_bytes();
+    let unit = |v: f64| (v * 255.).round().clamp(0., 255.) as u8;
+    for k in inner() {
+        let h = |k: usize| samples[k].height_m;
+        let gx = (h(k + 1) - h(k - 1)) / (2. * span);
+        let gz = (h(k + row) - h(k - row)) / (2. * span);
+        let bend = (h(k + 1) + h(k - 1) + h(k + row) + h(k - row) - 4. * h(k)) / span;
+        let up = 1. / (1. + gx * gx + gz * gz).sqrt();
+        out.extend(
+            [-gx * up, -gz * up, -bend, samples[k].crest]
+                .into_iter()
+                .flat_map(signed),
+        );
+    }
+    for k in inner() {
+        out.extend(samples[k].cover.layers().map(unit));
+    }
+    for k in inner() {
+        let s = &samples[k];
+        out.extend([
+            unit(s.moisture),
+            unit(s.rock),
+            unit((s.temperature_k - 200.) / 127.5),
+            u8::from(s.site.is_some()) * 255,
+        ]);
+    }
+    for k in inner() {
+        let s = &samples[k];
+        out.extend([unit(s.uplift), unit(s.face), unit(s.loose), 0]);
+    }
+    Ok(out)
+}
+
+/// Some rows of the coarse survey, behind the header and axes of all of it.
+fn band(w: &World, land: &Patch, rows: std::ops::Range<usize>) -> Result<Vec<u8>, String> {
+    let steps = overview();
+    let axis: Vec<_> = steps.iter().map(|&i| f64::from(i) * CELL_M).collect();
+    let mut samples = Vec::with_capacity(steps.len() * rows.len());
+    let mut memo = w.memo.borrow_mut();
+    // The widest gap to a neighbour tells what this place can show.
+    let gap = |k: usize| {
+        let to = |a: usize, b: usize| steps[b] - steps[a];
+        to(k.saturating_sub(1), k).max(to(k, (k + 1).min(steps.len() - 1)))
+    };
+    for b in rows {
+        for (a, &i) in steps.iter().enumerate() {
+            let gap = gap(a).max(gap(b)) as u32;
+            let s = land.vertex(&mut memo, i, steps[b], gap);
+            samples.push(s.ok_or("no even lattice")?);
+        }
+    }
+    Ok(encode(w, &axis, &axis, &samples))
+}
+
+/// Share `part` of `parts` of the coarse survey, so that several workers can
+/// make it together. Together the shares hold what `landscape` sends.
+pub fn share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
+    if !(1..=64).contains(&parts) || part >= parts {
+        return Err("invalid survey share".into());
+    }
+    let w = read(input)?;
+    let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
+    let rows = overview().len();
+    let edge = |k: u32| rows * k as usize / parts as usize;
+    band(&w, land, edge(part)..edge(part + 1))
+}
+
 pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec<u8>, String> {
     if !east.is_finite() || !south.is_finite() {
         return Err("invalid surface origin".into());
@@ -415,13 +595,94 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
             )?;
             Ok(encode(&w, &grid.east_m, &grid.south_m, &grid.samples))
         } else {
-            Ok(encode(&w, land.axis_m(), land.axis_m(), land.vertices()))
+            band(&w, land, 0..overview().len())
         }
     } else if detail {
         Err("no ground mesh at sea".into())
     } else {
         Ok(encode(&w, &[], &[], &[]))
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Outlook {
+    world: WorldKey,
+    /// Inertial position, as in a flight state.
+    position_m: [f64; 3],
+    time_s: f64,
+    reach_m: f64,
+    /// Lightning is listed from `time_s` for this long, up to a minute.
+    #[serde(default)]
+    span_s: f64,
+    /// Clear sunlight on level ground. It dries wet ground.
+    #[serde(default)]
+    sun_w_m2: f64,
+}
+
+#[derive(Serialize)]
+struct Nearby {
+    #[serde(flatten)]
+    storm: Storm,
+    /// Centre in the landing chart, east and south, as `offset_m` of a flight.
+    center_m: [f64; 2],
+}
+
+#[derive(Serialize)]
+struct Flash {
+    /// Seconds after `time_s`.
+    after_s: f64,
+    center_m: [f64; 2],
+    base_m: f64,
+    strength: f64,
+}
+
+/// Storms around a craft, the next lightning, and what the weather has left on
+/// the ground below. For drawing and forecasts. Flight does not read it.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn outlook(input: &str) -> Result<String, String> {
+    if input.len() > 1024 {
+        return Err("oversize outlook request".into());
+    }
+    let q: Outlook = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    if !(0. ..=1e12).contains(&q.time_s) || !(0. ..=60.).contains(&q.span_s) {
+        return Err("outlook time outside limits".into());
+    }
+    let w = q.world.resolve()?;
+    let d = w.planet.definition();
+    let body = rotate(q.position_m.into(), -q.time_s * d.spin_rad_s)
+        .try_normalize(1.)
+        .ok_or("invalid outlook position")?;
+    let t = (q.time_s * 1e6).round() as i64;
+    // The landing chart touches the sphere at +X, with east along +Y.
+    let center_m = |v: [f64; 3]| [v[1], -v[2]].map(|n| n * d.radius_m / v[0].max(1e-3));
+    let storms: Vec<_> = w
+        .planet
+        .storms(body, q.reach_m, t)?
+        .into_iter()
+        .map(|storm| Nearby {
+            center_m: center_m(storm.direction),
+            storm,
+        })
+        .collect();
+    let lightning: Vec<_> = w
+        .planet
+        .lightning(body, q.reach_m, t, t + (q.span_s * 1e6) as i64)?
+        .into_iter()
+        .map(|s| Flash {
+            after_s: (s.at_us - t) as f64 * 1e-6,
+            center_m: center_m(s.direction),
+            base_m: s.base_m,
+            strength: s.strength,
+        })
+        .collect();
+    let ground = w.planet.ground_weather(body, t, q.sun_w_m2)?;
+    serde_json::to_string(&serde_json::json!({
+        "storms": storms,
+        "lightning": lightning,
+        "ground": ground,
+    }))
+    .map_err(|e| e.to_string())
 }
 
 /// South-first equirectangular albedo in sRGB. The surface materials blend
@@ -444,13 +705,17 @@ pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
         [114., 106., 101.],
     ];
     let water = w.sea.as_ref().map_or(0., |s| s.mean_m);
+    let pixel = TAU * w.planet.definition().radius_m / f64::from(width);
+    let mut memo = w.memo.borrow_mut();
     let lon: Vec<_> = (0..width)
         .map(|x| ((f64::from(x) + 0.5) * TAU / f64::from(width) - PI).sin_cos())
         .collect();
     for y in 0..width / 2 {
         let (z, r) = ((f64::from(y) + 0.5) * TAU / f64::from(width) - PI / 2.).sin_cos();
         for &(s, c) in &lon {
-            let p = w.planet.surface(Vec3::new(r * c, r * s, z))?;
+            let p = w
+                .planet
+                .view(Vec3::new(r * c, r * s, z), pixel, &mut memo)?;
             let submerged = p.height_m <= water;
             let mut color = [0.; 3];
             let deep = p.moisture * 0.4 + p.rock * 0.2;
@@ -468,4 +733,46 @@ pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn an_outlook_agrees_with_the_air_that_a_flight_meets() {
+        let key = json!({"theme":"meadow","seed":7,"port":false});
+        let world = WorldKey {
+            theme: Theme::Meadow,
+            seed: 7,
+            port: false,
+        };
+        let w = world.resolve().unwrap();
+        let r = Vec3::x() * 6_373_000.;
+        let (mut stormy, mut flashes) = (0, 0);
+        for hour in 0..200 {
+            let time_s = f64::from(hour) * 1800.;
+            let at = rotate(r, time_s * w.planet.definition().spin_rad_s);
+            let ask = json!({"world":key,"position_m":<[f64; 3]>::from(at),"time_s":time_s,
+                "reach_m":60000.,"span_s":2.});
+            let out: Value = serde_json::from_str(&outlook(&ask.to_string()).unwrap()).unwrap();
+            let storms = out["storms"].as_array().unwrap();
+            let here = w.sensors(at, Vec3::zeros(), time_s).unwrap().weather;
+            // A storm at this point is in the list and covers the point.
+            if here.storm.is_some() {
+                stormy += 1;
+                assert!(storms.iter().any(|s| {
+                    let [e, z]: [f64; 2] = serde_json::from_value(s["center_m"].clone()).unwrap();
+                    s["kind"] == json!(here.storm)
+                        && e.hypot(z) <= s["radius_m"].as_f64().unwrap() * 1.01
+                }));
+            }
+            assert!(storms.iter().all(|s| s["id"].as_u64().unwrap() < 1 << 53));
+            flashes += out["lightning"].as_array().unwrap().len();
+        }
+        println!("{stormy} of 200 samples in a storm, {flashes} flashes");
+        assert!((4..120).contains(&stormy), "{stormy}");
+        assert!(outlook("{}").is_err());
+    }
 }

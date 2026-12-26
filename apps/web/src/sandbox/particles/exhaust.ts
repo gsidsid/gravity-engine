@@ -96,10 +96,11 @@ vec3 stream(vec3 p,float power,float seed){
   vec4 n=textureLod(eddies,vec3(x*.037-t*3.1,p.yz/R*.27+seed),0.);
   vec4 f=textureLod(eddies,vec3(x*.11-t*8.3,p.yz/R*.8-seed),0.);
   float line=textureLod(eddies,vec3(x*.011-t*1.7,way*.55+seed),0.).r*.6+textureLod(eddies,vec3(x*.02-t*2.9,way*1.6-seed),0.).b*.5;
-  float rough=.03+.75*gate(.12,1.,run)*gate(.1,.7,run);
+  float rough=.03+.95*gate(.08,.75,run)*gate(.06,.5,run);
   float edge=s+(n.r-.5)*rough*1.3+(f.b-.5)*rough*.9;
   float skin=.1+.42*gate(0.,.85,run);
-  float shell=exp(-pow((edge-.9)/skin,2.));
+  // The bright rim breaks up as the stream mixes with the air.
+  float shell=exp(-pow((edge-.9)/skin,2.))*(1.-.6*gate(.15,.6,run));
   float body=1.-smoothstep(.55,1.15,edge);
   float threads=mix(.25+1.5*line,.2+2.2*n.g*f.r+.4*n.a,gate(.15,.6,run));
   threads*=threads;
@@ -284,6 +285,8 @@ export function createExhaust(
   mesh.parent = parent
   mesh.material = material
   mesh.isPickable = false
+  // After every shadow, halo and pane that lies in it.
+  mesh.alphaIndex = Infinity
   // The vertices are placed by the shader.
   mesh.alwaysSelectAsActiveMesh = true
   mesh.setEnabled(false)

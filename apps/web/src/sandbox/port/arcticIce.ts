@@ -1,4 +1,6 @@
 import { polarFloor } from './workFloor'
+import { webOf } from '../light/web'
+import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import { brine, rime } from './arcticSnow'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -231,7 +233,7 @@ const signal = '#c97746',
 /** The deicing apron needs higher texel density than the surrounding
  * flight line. Give each threshold a separate print, with tyre paths and
  * service markings tied to the actual traffic channels. */
-function markings() {
+function* markings() {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 2048
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
@@ -264,7 +266,7 @@ function markings() {
     ctx.fillStyle = shade
     ctx.fillRect(x - r, z - r, 2 * r, 2 * r)
   }
-  function pave(start: number, end: number) {
+  function* pave(start: number, end: number) {
     rect(-162, start, 324, end - start, '#484f51')
     for (let z = start; z < end; z += 9.37) {
       for (let x = -162; x < 162; x += 10.8) {
@@ -280,6 +282,7 @@ function markings() {
         if (rng() < 0.62) rect(x + 0.159, z + 0.119, 10.34, 0.072, '#818188')
       }
     }
+    yield
     for (const s of sides) {
       rect(40 * s, start, 32 * s, end - start, '#535756')
       rect(39.4 * s, start, 0.54 * s, end - start, white)
@@ -332,8 +335,9 @@ function markings() {
     for (let i = 0; i < (end - start) * 0.53; i++)
       stain((rng() - 0.5) * 276, start + rng() * (end - start), 1.17 + rng() * 13.71)
   }
-  function chips(z: number, h: number) {
+  function* chips(z: number, h: number) {
     for (let i = 0; i < h * 43; i++) {
+      if (i % 8192 === 0) yield
       const x = (rng() - 0.5) * 322
       rect(
         x,
@@ -357,7 +361,7 @@ function markings() {
     ctx.beginPath()
     ctx.rect(-162, z, 324, h)
     ctx.clip()
-    pave(z, z + h)
+    yield* pave(z, z + h)
     if (!u) {
       arc(0, 87, black)
       for (let j = 0; j < 8; j++) {
@@ -428,22 +432,26 @@ function markings() {
       rect(-39, 1481, 78, 2.67, white)
       ctx.restore()
     }
-    chips(z, h)
+    yield* chips(z, h)
     ctx.restore()
   }
+  yield
   return new Uint8Array(ctx.getImageData(0, 0, 2048, 2048).data.buffer)
 }
 
-export function iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
+export function* iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
   const mat = new StandardMaterial('Frost • brine-cured landing field', scene)
-  const image = RawTexture.CreateRGBATexture(markings(), 2048, 2048, scene, true, false)
+  const pixels = yield* markings()
+  yield
+  const image = RawTexture.CreateRGBATexture(pixels, 2048, 2048, scene, true, false)
   image.name = 'Frost • independent thresholds and pad 72'
   image.wrapU = image.wrapV = Texture.CLAMP_ADDRESSMODE
   image.anisotropicFilteringLevel = 8
   mat.diffuseTexture = image
   mat.specularPower = 43
   mat.specularColor.set(0.051, 0.063, 0.071)
-  const relief = brine(scene)
+  yield
+  const relief = yield* brine(scene)
   mat.detailMap.texture = relief
   mat.detailMap.isEnabled = true
   mat.detailMap.diffuseBlendLevel = 0.679
@@ -487,6 +495,10 @@ export function iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
   mesh.material = mat
   mesh.isPickable = false
   mesh.parent = root
+  webOf(scene)?.fix(mesh, new Float32Array(Matrix.Identity().m), (_t, _index, out) => {
+    out.r = out.g = out.b = 0.32
+    out.rough = 0.8
+  })
   return () => {
     mat.dispose()
     image.dispose()

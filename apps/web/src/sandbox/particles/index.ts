@@ -70,8 +70,8 @@ function build(scene: Scene, ship: TransformNode) {
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const between = (a: number, b: number) => a + (b - a) * rand()
   const flame: Lamp = { from: new Vector3(), to: new Vector3(), color: [0, 0, 0], radius: 1.2, reach: 130 }
-  const glow = { at: new Vector3(), light: new Vector3() }
   const exit = new Vector3(), along = new Vector3()
+  const glow = { at: new Vector3(), light: new Vector3(), from: exit, along, length: 0 }
 
   /** Whole events due now, at `rate` per second. */
   function due(kind: keyof typeof owed, rate: number) {
@@ -161,7 +161,10 @@ function build(scene: Scene, ship: TransformNode) {
     flame.color[2] = k * (17 + 211 * thick)
     pipeline?.lamps.add(flame)
     Vector3.LerpToRef(flame.from, flame.to, 0.6, glow.at)
-    glow.light.set(flame.color[0], flame.color[1], flame.color[2])
+    // Dust scatters the light many times over, and the hot core is nearly white.
+    const [red, green, blue] = flame.color, even = 0.3 * red + 0.59 * green + 0.11 * blue
+    glow.light.set(even + 0.12 * (red - even), even + 0.12 * (green - even), even + 0.12 * (blue - even))
+    glow.length = Math.min(38, hit)
   }
 
   /** Without air, exhaust drives dust out along the ground as a thin, fast
@@ -183,7 +186,7 @@ function build(scene: Scene, ship: TransformNode) {
       puffs.add({
         x, y: y + 0.25, z, vx: c * v, vy: v * up, vz: q * v,
         age: 0, life: between(0.8, 1.8), size, spread: between(1.5, 3.5),
-        matter: between(0.35, 0.75) * size * size * force * below.thick, tone: shaded(below.tone), lift: 0, seed: rand(), floor: y - 1,
+        matter: between(1, 1.9) * size * size * force * below.thick, tone: shaded(below.tone), lift: 0, seed: rand(), floor: y - 1,
       })
     }
     for (let n = due('grains', 420 * force); n > 0; n--) {

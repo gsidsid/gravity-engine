@@ -6,18 +6,22 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { castCrowns, scatter, understory, coverExtent } from './scatter'
+import { castingCrowns, scattering, understory, coverExtent } from './scatter'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
 import { vertexSource, fragmentSource } from './foliage'
 import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
+import { gardener, grove, type Near } from '../genesis/grove'
+import { sprays } from '../genesis/spray'
+import { blocks } from '../genesis/blocks'
 
 import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
-import { locate, type refine } from './detail'
-import { triangle, smooth, type LandData } from './field'
+import { finish } from '../view/slices'
+import type { refine } from './detail'
+import { elevation as heightOf, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
 import { stoneShape } from './stone'
 import { floorShape, floorVertex, floorFragment } from './bracken'
@@ -52,7 +56,7 @@ function shape(
 let sprayPixels: Uint8Array | undefined
 let crownPixels: Uint8Array | undefined
 let projected: Uint8Array | undefined
-export function stands(
+export function* stands(
   root: TransformNode,
   data: LandData,
   climate: Float32Array,
@@ -60,7 +64,8 @@ export function stands(
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
 ) {
   const scene = root.getScene()
-  const { patches, shade, size } = scatter(data, climate)
+  const { patches, shade, size } = yield* scattering(data, climate)
+  yield
   const cover = new RawTexture(
     shade,
     size,
@@ -90,7 +95,7 @@ export function stands(
   const atlasSize = data.theme === 'ice' ? 1 : 1536
   const phyllo = atlasSize > 1 ? 512 : 1
   const shoots = RawTexture.CreateRGBATexture(
-    phyllo > 1 ? (sprayPixels ??= shootMap(phyllo)) : new Uint8Array(8),
+    phyllo > 1 ? (sprayPixels ??= yield* shootMap(phyllo)) : new Uint8Array(8),
     phyllo,
     phyllo * 2,
     scene,
@@ -98,11 +103,12 @@ export function stands(
     false,
     Texture.TRILINEAR_SAMPLINGMODE,
   )
+  yield
   shoots.name = 'Basin • needle and leaf sprays'
   shoots.wrapU = shoots.wrapV = Texture.CLAMP_ADDRESSMODE
   const album = pipelineOf(scene) && atlasSize > 1 ? portraits(scene, shoots) : undefined
   const atlas = RawTexture.CreateRGBATexture(
-    atlasSize > 1 ? (crownPixels ??= canopy(atlasSize)) : new Uint8Array(4),
+    atlasSize > 1 ? (crownPixels ??= yield* canopy(atlasSize)) : new Uint8Array(4),
     atlasSize,
     atlasSize,
     scene,
@@ -110,6 +116,7 @@ export function stands(
     false,
     Texture.TRILINEAR_SAMPLINGMODE,
   )
+  yield
   atlas.name = 'Basin • foliage'
   atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
   const shadowFrame = new Vector4()
@@ -133,6 +140,7 @@ export function stands(
         Texture.TRILINEAR_SAMPLINGMODE,
       )
     : undefined
+  yield
   if (fastLight) {
     fastLight.name = 'Woodland • projected crowns'
     fastLight.wrapU = fastLight.wrapV = Texture.CLAMP_ADDRESSMODE
@@ -151,6 +159,8 @@ export function stands(
   }
   let elevation = heights(new Float32Array(1), 1)
   const bounds = new Vector4()
+  // `?shared` keeps the shared shapes, to compare pictures and frame times.
+  const hire = album && !new URLSearchParams(location.search).has('shared') ? gardener() : undefined
   const materials: ShaderMaterial[] = []
   const streams = new Set<Buffer>()
   function layer(name: string, index: number, species = 0) {
@@ -163,6 +173,7 @@ export function stands(
     mesh.isPickable = false
     mesh.parent = root
     mesh.alwaysSelectAsActiveMesh = true
+    mesh.isVisible = false
     mesh.metadata = { skipRadiance: true }
     const [drawn, lit] =
       index >= 9
@@ -172,7 +183,8 @@ export function stands(
           : traits
             ? ([{ vertexSource: plantVertex, fragmentSource: plantFragment }, growth.blades] as const)
             : ([{ vertexSource, fragmentSource }, growth.cards] as const)
-    const shader = pipelineOf(scene) ? lit(drawn) : drawn
+    const plain = pipelineOf(scene) ? lit(drawn) : drawn
+    const shader = index < 0 && hire ? blocks(plain) : plain
     const mat = new ShaderMaterial(name, scene, shader, {
       ...common,
       attributes: [
@@ -226,6 +238,7 @@ export function stands(
     layer('Bedrock', -3),
     layer('Eroded outcrop', -4),
   ]
+  yield
   function stoneLevels(x: number, y: number, z: number, debris: Float32Array[]) {
     const levels: number[][] = [[], [], [], []]
     const collect = (list: Float32Array) => {
@@ -244,6 +257,7 @@ export function stands(
     for (const list of debris) collect(list)
     for (let level = 0; level < 4; level++) rocks[level]([levels[level]])
   }
+  yield
   const forest = data.theme !== 'ice'
   if (forest) layer('Canopy', 0)(patches.map((p) => p.trees))
   const branches = forest ? layer('Branch layers', 1) : undefined
@@ -254,12 +268,20 @@ export function stands(
   const flowers = forest ? layer('Wildflower colonies', 4) : undefined
   const reeds = forest ? layer('Sedge and sage', 5) : undefined
   const species = ['Spruce', 'Fir', 'Larch', 'Aspen', 'Juniper', 'Sagebrush']
-  const timber = forest ? species.map((name, i) => layer(name, 6, i === 5 ? 6 : i)) : []
+  const timber: ReturnType<typeof layer>[] = []
+  if (forest)
+    for (const [i, name] of species.entries()) {
+      yield
+      timber.push(layer(name, 6, i === 5 ? 6 : i))
+    }
 
   // Portraits take over where the near trees end.
-  const mediumTrees = cascade && !album
-    ? species.slice(0, 4).map((name, i) => layer(name + ' boughs', 6.5, i))
-    : []
+  const mediumTrees: typeof timber = []
+  if (cascade && !album)
+    for (const [i, name] of species.slice(0, 4).entries()) {
+      yield
+      mediumTrees.push(layer(name + ' boughs', 6.5, i))
+    }
   let canopyKey = ''
   function approaches(x: number, y: number, z: number) {
     if (!mediumTrees.length) return
@@ -288,12 +310,50 @@ export function stands(
     }
     for (const [i, draw] of mediumTrees.entries()) draw([timber[i]])
   }
+  // Near trees with a body of their own. The shared shapes above stand in
+  // for a tree that has not been grown yet.
+  function own(name: string, slots: number, room: number, fine: boolean) {
+    const mesh = new Mesh(name, scene)
+    mesh.isPickable = false
+    mesh.parent = root
+    mesh.alwaysSelectAsActiveMesh = true
+    mesh.metadata = { skipRadiance: true }
+    const mat = new ShaderMaterial(name, scene, sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })), {
+      ...common,
+      attributes: ['position', 'own', 'trait', 'treeNormal'],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus'],
+      samplers: [...common.samplers, 'heightfield', 'cover', 'roots'],
+    })
+    mat.setTexture('cover', cover).setFloat('extent', coverExtent).setFloat('layer', 6)
+    mat.setTexture('heightfield', elevation).setVector4('bounds', bounds)
+    mat.backFaceCulling = false
+    const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!)
+    mesh.material = mat
+    materials.push(mat)
+    return plot
+  }
+  const close20 = hire && own('Grown trees', 14, 6144, true),
+    close55 = hire && own('Grown trees further off', 110, 1200, false)
+  const last: [number, number, number, number | null] = [0, 0, 0, null]
+  if (hire) (window as unknown as { __grove: unknown }).__grove = hire.stats
+  // Trees that arrive together are taken up together.
+  let due = 0
+  if (hire)
+    hire.onArrival = () => {
+      if (due) return
+      due = window.setTimeout(() => {
+        due = 0
+        if (close) groves(...last)
+      }, 60)
+    }
   function groves(x: number, y: number, z: number, angle: number | null) {
     if (!timber.length) return
+    last.splice(0, 4, x, y, z, angle)
+    const near: Near[] = []
     const trees: number[][] = timber.map(() => [])
     const east = angle === null ? 0 : Math.cos(angle * 0.25),
       south = angle === null ? 0 : Math.sin(angle * 0.25)
-    for (const p of patches) {
+    for (const [patch, p] of patches.entries()) {
       if (Math.abs(p.x - x) > 272 || Math.abs(p.z - z) > 272) continue
       for (let i = 0; i < p.trees.length; i += 8) {
         if (p.trees[i + 7] === 7) continue
@@ -301,12 +361,28 @@ export function stands(
           dy = p.trees[i + 1] - y,
           dz = p.trees[i + 2] - z
         if (dx * dx + dy * dy + dz * dz > 55 * 55 || east * dx + south * dz < -12) continue
+        if (hire && p.trees[i + 7] < 4 && p.trees[i + 3] >= 4.5) {
+          near.push({ id: patch * 65536 + i / 8, record: p.trees, at: i, far: dx * dx + dy * dy + dz * dz })
+          continue
+        }
         const bucket = trees[Math.min(5, p.trees[i + 7])]
         for (let k = i; k < i + 8; k++) bucket.push(p.trees[k])
       }
     }
+    if (close20 && close55) {
+      near.sort((a, b) => a.far - b.far)
+      const first = near.filter((n) => n.far < 22 * 22).slice(0, 14)
+      close20.want(first)
+      close55.want(near)
+      const fine = new Set(first.filter((n) => close20.has(n.id)).map((n) => n.id))
+      close20.show([...fine])
+      close55.show(near.filter((n) => !fine.has(n.id)).map((n) => n.id))
+      for (const n of near)
+        if (!fine.has(n.id) && !close55.has(n.id)) for (let k = 0; k < 8; k++) trees[n.record[n.at + 7]].push(n.record[n.at + k])
+    }
     timber.forEach((draw, i) => draw([trees[i]]))
   }
+  yield
   const groundLayer =
     data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches) : undefined
   const brush = groundLayer
@@ -320,6 +396,7 @@ export function stands(
         'Bilberry shoots',
       ].map((name, i) => layer(name, i + 9))
     : []
+  yield
   const local = nursery(data)
   const light = Vector3.Up(),
     ahead = Vector3.Forward(true)
@@ -329,17 +406,7 @@ export function stands(
     far = '',
     lightDirty = false
   function ground(x: number, y: number, z: number) {
-    const { axis, vertices } = data
-    const i = locate(axis, x),
-      j = locate(axis, z)
-    const h = triangle(
-      vertices,
-      axis.length,
-      j * axis.length + i,
-      (x - axis[i]) / (axis[i + 1] - axis[i]),
-      (z - axis[j]) / (axis[j + 1] - axis[j]),
-      0,
-    )
+    const h = heightOf(data, x, z)
     if (Math.abs(y - h) > 87) {
       if (close) {
         blades?.([])
@@ -348,6 +415,8 @@ export function stands(
         flowers?.([])
         reeds?.([])
         for (const draw of timber) draw([])
+        close20?.show([])
+        close55?.show([])
         for (const draw of brush) draw([])
         close = ''
         focus.w = 0
@@ -447,9 +516,13 @@ export function stands(
           .setFloat('nested', surface?.nested ? 1 : 0)
     },
     shade(x: number, y: number, z: number) {
+      finish(this.shading(x, y, z))
+    },
+    *shading(x: number, y: number, z: number) {
       light.set(x, y, z)
       lightDirty = true
-      castCrowns(patches, shade, size, x, y, z)
+      yield* castingCrowns(patches, shade, size, x, y, z)
+      yield
       cover.update(shade)
     },
     update() {
@@ -461,9 +534,7 @@ export function stands(
       if (cascade && fastLight) {
         const cx = x - 0.52 * camera.x,
           cz = z - 0.52 * camera.z
-        const i = locate(data.axis, cx),
-          j = locate(data.axis, cz)
-        const local = y - data.vertices[(i + j * data.axis.length) * 4]
+        const local = y - heightOf(data, cx, cz)
         if (cascade.update(cx, cz, light, local < 515)) fastLight.update(cascade.map)
         const p = cascade.origin
         const strength = smooth((515 - local) / 227)
@@ -491,6 +562,10 @@ export function stands(
     },
     dispose() {
       for (const buffer of streams) buffer.dispose()
+      clearTimeout(due)
+      hire?.dispose()
+      close20?.dispose()
+      close55?.dispose()
       elevation.dispose()
       atlas.dispose()
       album?.dispose()
