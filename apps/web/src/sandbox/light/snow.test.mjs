@@ -44,3 +44,23 @@ test('snow settles only where all neighbours have heights, and work ends', () =>
   const moved = l.next(3 + 16, 4, 2, 99, 99)
   assert.equal(moved.trace.length, 8)
 })
+
+const { across, gridCells, ringPlaces, rings } = await import('./rings.ts')
+
+test('nested grids of snow meet in shared points and leave no gap', () => {
+  for (const [x, y, z] of [[0, 2, 0], [-203.37, 1.7, -1152.91], [811.2, 140, 33.3]]) {
+    const p = ringPlaces(x, y, z)
+    for (let r = 1; r < rings; r++) {
+      const [ax, az, cell, half] = p.slice(4 * r - 4, 4 * r),
+        [bx, bz, wide, reach] = p.slice(4 * r, 4 * r + 4)
+      assert.equal(wide, 2 * cell)
+      // The rim of a grid lies on corners of the next one, and inside it.
+      for (const d of [ax - half - bx, az - half - bz]) assert.equal(Math.abs(d % wide), 0)
+      assert.ok(Math.abs(ax - bx) + half < reach && Math.abs(az - bz) + half < reach)
+      // The hole in the middle never reaches past the finer grid.
+      assert.ok((across / 4 - 3) * wide + Math.max(Math.abs(ax - bx), Math.abs(az - bz)) <= half)
+    }
+  }
+  const { positions, indices } = gridCells()
+  assert.ok(indices.every((i) => i < positions.length / 3))
+})
