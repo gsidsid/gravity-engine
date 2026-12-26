@@ -10,6 +10,13 @@ precision highp float;
 varying vec2 vUV;
 uniform highp sampler2D textureSampler,sceneDepth;
 uniform vec2 clipRange;
+// A half-size pass lands exactly between source texels. Slight raster
+// interpolation errors used to choose opposite sides in alternating rows.
+// Reconstruct the ray through the centre of the texel we actually read.
+vec2 depthCenter(vec2 uv){
+  vec2 size=vec2(textureSize(sceneDepth,0));
+  return (clamp(floor(uv*size+.001),vec2(0.),size-1.)+.5)/size;
+}
 float linearDepth(vec2 uv){
   float z=textureLod(sceneDepth,uv,0.).r;
   return clipRange.x/(1.-z+z*(clipRange.x/clipRange.y));
@@ -49,9 +56,9 @@ float border(vec2 uv){
 // Opposite horizons cancel the inclination of a plane. Take two steps
 // along each half-slice. A bounded view-space thickness and a quadratic
 // falloff keep foreground antennas from darkening a distant building.
-float horizon(vec3 p,vec3 toward,vec2 dir,float radius,inout vec3 bounce){
+float horizon(vec3 p,vec3 toward,vec2 center,vec2 dir,float radius,inout vec3 bounce){
   vec2 d=projection.xy*dir*radius/max(.01,-p.z);
-  vec2 uv=vUV+d*.26;
+  vec2 uv=depthCenter(center+d*.26);
   float z=linearDepth(uv);
   vec3 a=vec3((uv-projection.zw)/projection.xy,-1.)*z-p;
   float a2=max(.000001,dot(a,a));
@@ -60,14 +67,14 @@ float horizon(vec3 p,vec3 toward,vec2 dir,float radius,inout vec3 bounce){
   float nearAngle=rise*close;
   vec3 flux=min(textureLod(unlit,uv,0.).rgb,vec3(2.4));
   bounce+=flux*flux*(max(.0,nearAngle-.14)*close);
-  uv=vUV+d*.79;
+  uv=depthCenter(center+d*.79);
   z=linearDepth(uv);
   vec3 b=vec3((uv-projection.zw)/projection.xy,-1.)*z-p;
   float b2=max(.000001,dot(b,b));
   float farAngle=dot(b,toward)*inversesqrt(b2);
   return mix(nearAngle,max(nearAngle,farAngle),1.-smoothstep(.65,2.5,b2/(radius*radius)));
 }
-float ambient(vec3 p,vec3 ray,float range,float jitter,out vec3 bounce){
+float ambient(vec3 p,vec3 ray,vec2 center,float range,float jitter,out vec3 bounce){
   bounce=vec3(0.);
   if(range<.55||range>2400.)return 1.;
   float meter=-p.z*pitch.y/projection.y;
@@ -76,8 +83,8 @@ float ambient(vec3 p,vec3 ray,float range,float jitter,out vec3 bounce){
   vec2 dir=vec2(cos(angle),sin(angle));
   float occ=0.;
   for(int j=0;j<2;j++){
-    float left=horizon(p,-ray,dir,radius,bounce);
-    float right=horizon(p,-ray,-dir,radius,bounce);
+    float left=horizon(p,-ray,center,dir,radius,bounce);
+    float right=horizon(p,-ray,center,-dir,radius,bounce);
     occ+=max(0.,left+right-.115);
     dir=vec2(-dir.y,dir.x);
   }
@@ -132,15 +139,16 @@ vec3 reflection(vec3 start,vec3 ray,float range,float jitter){
 }
 
 void main(){
-  float z=linearDepth(vUV);
-  vec3 viewPoint=vec3((vUV-projection.zw)/projection.xy,-1.)*z;
+  vec2 center=depthCenter(vUV);
+  float z=linearDepth(center);
+  vec3 viewPoint=vec3((center-projection.zw)/projection.xy,-1.)*z;
   vec3 normal=cross(dFdx(viewPoint),dFdy(viewPoint));
   float range=length(viewPoint);
   vec3 viewRay=viewPoint/max(.001,range);
   vec3 ray=mat3(cameraWorld)*viewRay;
   float jitter=noise(gl_FragCoord.xy);
   vec3 indirect;
-  float occlusion=ambient(viewPoint,viewRay,range,jitter,indirect);
+  float occlusion=ambient(viewPoint,viewRay,center,range,jitter,indirect);
   float shade=altitudeMix>0.?contact(viewPoint,sun*mat3(cameraWorld),range,jitter):1.;
   float visible=occlusion*shade;
   vec3 n=mat3(cameraWorld)*normal;
@@ -149,9 +157,9 @@ void main(){
     vec2 bend=exhaustBend(ray,range);
     vec3 P=cameraWorld[3].xyz+range*ray;
     if(dot(P,P)<62.*62. || dot(bend,bend)>0.){
-      vec3 base=textureLod(unlit,vUV,0.).rgb;
+      vec3 base=textureLod(unlit,center,0.).rgb;
       if(dot(bend,bend)>0.){
-        vec3 bent=textureLod(unlit,vUV+bend,0.).rgb;
+        vec3 bent=textureLod(unlit,center+bend,0.).rgb;
         indirect+=visible*(bent*bent-base*base);
       }
       if(dot(P,P)<62.*62. && dot(n,n)>1.e-14){
@@ -169,7 +177,7 @@ void main(){
     // (T*C+L)^2 into a multiplier for C^2 and a local additive term so
     // the original fine detail survives both low-resolution integrals.
     vec4 flow=textureLod(textureSampler,vUV,0.);
-    vec3 base=max(vec3(0.),textureLod(unlit,vUV,0.).rgb);
+    vec3 base=max(vec3(0.),textureLod(unlit,center,0.).rgb);
     vec3 flux=flow.rgb*(flow.rgb+2.*flow.a*base);
     indirect=indirect*flow.a*flow.a+visible*flux;
     visible*=flow.a*flow.a;
@@ -277,7 +285,7 @@ export const gather = depth + `
 uniform highp sampler2D plate;
 uniform vec2 fieldSize;
 void accumulate(vec2 uv,float z,float w,inout vec4 sum,inout float amount){
-  float delta=(linearDepth(uv)-z)/(.069+.028*z);
+  float delta=(linearDepth(depthCenter(uv))-z)/(.069+.028*z);
   float k=w/(1.+delta*delta);
   sum+=textureLod(textureSampler,uv,0.)*k;
   amount+=k;
@@ -285,8 +293,12 @@ void accumulate(vec2 uv,float z,float w,inout vec4 sum,inout float amount){
 void main(){
   float z=linearDepth(vUV);
   vec3 base=max(vec3(0.),texture2D(plate,vUV).rgb);
-  vec2 f=fract(vUV*fieldSize-.5);
-  vec2 start=vUV-f/fieldSize;
+  vec2 size=vec2(textureSize(sceneDepth,0));
+  // At exactly 2:1 the higher of the two pixels is our representative.
+  // Account for that half-pixel when gathering the four light samples.
+  vec2 aligned=vUV-.5*step(abs(2.*fieldSize-size),vec2(.25))/size;
+  vec2 f=fract(aligned*fieldSize-.5);
+  vec2 start=aligned-f/fieldSize;
   vec2 halfPixel=1./fieldSize;
   float w=0.;
   vec4 color=vec4(0.);
