@@ -511,7 +511,7 @@ export function undergrowth(data: LandData, dead = true) {
         if (seeded(seed, a, b) < Math.max(barren(data, a, b, read.cover(7)), frosted(read, land, a, b))) continue
         if (seeded(seed ^ 0x3b1, a, b) < beach(data, h, read.cover(5))) continue
         const height = (0.124 + 0.562 * rand()) * (0.73 + 0.355 * belt)
-        list.push(a, h, b, height, read.at.s, read.at.t, rand(), kind)
+        list.push(a, h, b, height, read.at.s, read.at.t, rand(), kind + 0.4 * straw)
       }
     }
     return list
