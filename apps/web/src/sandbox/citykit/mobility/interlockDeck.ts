@@ -17,14 +17,29 @@ export function courses(arm:Arm):Course[] {
       ({fraction,width,reach})).concat([{fraction:1,width:shoulder,reach:sill}])
 }
 
+// Continue the ring's plane through the edge. Project the measured
+// longitudinal grade of the kerb onto A1's X axis, interpolating the
+// two station gradients where the turn straddles a chord break.
+function across({edge}:Arm,z:number){
+  let i=1
+  while(i+1<edge.length&&edge[i][2]<z)i++
+  function slope(j:number){
+    const l=edge[Math.max(0,j-1)],r=edge[Math.min(edge.length-1,j+1)]
+    const x=r[0]-l[0],v=r[2]-l[2]
+    return (r[1]-l[1])*x/(x*x+v*v)
+  }
+  const t=(z-edge[i-1][2])/(edge[i][2]-edge[i-1][2])
+  return (1-t)*slope(i-1)+t*slope(i)
+}
+
 export function coursePoint(a:Arm,row:Course,q:number,up=0,edge=0):V{
   const {fraction:f,width,reach}=row
   const side=Math.sign(q)
   const z=Math.abs(q)<=toe?q:side*(toe+(Math.abs(q)-toe)*(width-toe)/(shoulder-toe))
   const [x,y]=joint(a,z)
-  const root=Math.max(0,1-f/.36)
-  return [x+(a.s*reach-x)*f+a.s*edge*root,
-    y*(1-f)*(1-f)*(1+2*f)+up,z+side*edge*(1-.74*root)]
+  const root=Math.max(0,1-f/.36),run=a.s*reach-x
+  return [x+run*f+a.s*edge*root,
+    (1-f)*(1-f)*(y*(1+2*f)+across(a,z)*run*f)+up,z+side*edge*(1-.74*root)]
 }
 
 // Include every transverse splice in the asphalt mesh, even if it falls
@@ -32,6 +47,18 @@ export function coursePoint(a:Arm,row:Course,q:number,up=0,edge=0):V{
 export function seamCuts(arm:Arm){
   return arm.edge.slice(1,-1).map(([, ,z])=>Math.abs(z)<=toe?z:
     Math.sign(z)*(toe+(Math.abs(z)-toe)*(shoulder-toe)/(entrance-toe)))
+}
+
+// Carry the transverse joints through the full flare even on a distant
+// span. Otherwise a long deck triangle shortcuts the outside wheel path.
+export function trafficCuts(a:Arm,tracks:boolean){
+  const half=[0,.079,.246,7.116,7.284,toe,12.54,12.74,13,13.24,13.52,shoulder]
+  for(const c of [4.5,9.9])for(const v of [-.867,.867]){
+    if(tracks)half.push(c+v-.237,c+v+.237)
+    else half.push(c+v)
+  }
+  const all=half.flatMap(p=>[-p,p]).concat(seamCuts(a)).sort((l,r)=>l-r)
+  return all.filter((x,i)=>!i||x-all[i-1]>1e-6)
 }
 
 function shape(gate:Gate,x:number,z:number,u:number,v:number,low:number,high:number,

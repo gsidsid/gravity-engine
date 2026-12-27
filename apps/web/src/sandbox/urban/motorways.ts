@@ -21,6 +21,8 @@ import { expressLoops } from '../citykit/orbits/install'
 import { paving } from '../citykit/orbits/alignment'
 import { circulate } from '../citykit/orbits/traffic'
 import { interchange } from '../citykit/orbits/interchange'
+import { ramps } from './fleet/ramp'
+import { rampSignals } from '../citykit/mobility/rampSignals'
 
 type Model = (g: Works, theme: PortTheme, lod: number) => void
 
@@ -250,6 +252,7 @@ export function* motorways(
   }
   const {draw,chunks} = structures(paths, city, theme, streets)
   const links = interchange(paths,chunks,registration)
+  const turns = ramps(city,chunks,links)
   const g = new Works()
   leaf(g, theme)
   // Upload yields before the thin instances are installed. Keep the
@@ -272,6 +275,7 @@ export function* motorways(
   cradle.isPickable = false
   const decks = new Float32Array(16*4*paths.length)
   cradle.thinInstanceSetBuffer('matrix',decks,16,false)
+  const signals=turns?yield* rampSignals(root,shop,hardware,turns):undefined
   shop.dispose()
   mesh.alwaysSelectAsActiveMesh = true
   mesh.doNotSyncBoundingInfo = true
@@ -289,7 +293,9 @@ export function* motorways(
     update(time: number, eye: Eye) {
       count = platforms = 0
       const cars = moving(time, eye)
-      circulate(chunks,streets,time,eye,cars,links)
+      circulate(turns?.through??chunks,streets,time,eye,cars,links)
+      turns?.update(time,eye,streets,cars)
+      signals?.update(time,eye)
       cradle.isVisible = platforms > 0
       cradle.thinInstanceCount = platforms
       if (platforms) cradle.thinInstanceBufferUpdated('matrix')
@@ -299,6 +305,7 @@ export function* motorways(
       return cars
     },
     dispose() {
+      signals?.dispose()
       mesh.dispose(false, false)
       cradle.dispose(false, false)
     },
