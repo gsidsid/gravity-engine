@@ -433,6 +433,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       const ready = all.draw(camera, placeOf(axes), (effect) => {
         effect.setVector3('center', middleOf).setVector3('sun', toSun)
         effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000)
+        // A tenth is left, so that nothing comes into view undrawn on the way up.
+        effect.setFloat('covered', ground === undefined ? 0 : (0.9 * reachOf(ground)[0] * 1000) / RADIUS)
         globe.lend(effect, true)
         effect.setTexture('skyMap', chart)
         effect.setFloat('wayDrawn', way ? 1 : 0).setTexture('wayMap', way?.texture ?? noise)
