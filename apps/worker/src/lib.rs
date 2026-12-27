@@ -136,11 +136,18 @@ pub fn ground_stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, 
     planet::stones(input, level, x, z)
 }
 
+/// Plain blocks for the loose rock of one size class on a wide square.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_far_stones(input: &str, class: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    planet::far_stones(input, class, x, z)
+}
+
 /// Colour and share of the gravel around a place.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 #[wasm_bindgen]
-pub fn ground_gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
-    planet::gravel(input, x, z)
+pub fn ground_gravel(input: &str, x: i32, z: i32, wide: bool) -> Result<Vec<u8>, String> {
+    planet::gravel(input, x, z, wide)
 }
 
 /// The rocks that those stones are made of, as names joined by commas.

@@ -1,9 +1,10 @@
 /// <reference lib="webworker" />
-import init,{landscape,landscape_share,site_plan,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
+import init,{landscape,landscape_share,site_plan,lay_roads,ground_seat,ground_tile,ground_far_stones,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
 import {grid,type LandData} from '../land/field.ts'
+import {unpackBlocks} from '../land/blocks.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
 import {releasedRoads,takeRoads} from '../simulation/releasedRoads.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
@@ -27,8 +28,8 @@ function nameOf(q:SurveyRequest){
  switch(q.kind){
    case 'terrain':return pieceName(world,'terrain',q.parts,q.part,...q.at??[0,0])
    case 'seat':return pieceName(world,'seat',q.from,q.end,...q.at??[0,0])
-   case 'tile':case 'rubble':return pieceName(world,q.kind,q.tile.level,q.tile.x,q.tile.z)
-   case 'gravel':return pieceName(world,'gravel',q.x,q.z)
+   case 'tile':case 'rubble':case 'blocks':return pieceName(world,q.kind,q.tile.level,q.tile.x,q.tile.z)
+   case 'gravel':return pieceName(world,'gravel',q.wide?1:0,q.x,q.z)
    case 'rocks':case 'region':case 'paint':return pieceName(world,q.kind)
  }
 }
@@ -89,7 +90,7 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
     const known=name?await kept.take<SurveyResult>(name):undefined
     if(known){
       // It was kept with the ground that asked for it then.
-      if(known.kind==='tile'||known.kind==='rubble'||known.kind==='gravel'||known.kind==='region')known.to='to' in q?q.to:undefined
+      if(known.kind==='tile'||known.kind==='rubble'||known.kind==='blocks'||known.kind==='gravel'||known.kind==='region')known.to='to' in q?q.to:undefined
       self.postMessage(known,{transfer:[...new Set(arrays(known))]})
       return
     }
@@ -129,12 +130,16 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
     }else if(q.kind==='rocks'){
       await send({kind:q.kind,rocks:JSON.parse(ground_rocks(key))},[],name)
     }else if(q.kind==='gravel'){
-      const pixels=ground_gravel(key,q.x,q.z)
-      await send({kind:q.kind,x:q.x,z:q.z,pixels,to:q.to},[pixels.buffer as ArrayBuffer],name)
+      const pixels=ground_gravel(key,q.x,q.z,q.wide)
+      await send({kind:q.kind,x:q.x,z:q.z,wide:q.wide,pixels,to:q.to},[pixels.buffer as ArrayBuffer],name)
     }else if(q.kind==='rubble'){
       const {level,x,z}=q.tile
       const data=unpackRubble(ground_stones(key,level,x,z),siteOf(key,q.world).clear)
       await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.stones,data.indices,data.ranges].map(a=>a.buffer as ArrayBuffer),name)
+    }else if(q.kind==='blocks'){
+      const {level,x,z}=q.tile
+      const data=unpackBlocks(ground_far_stones(key,level,x,z),siteOf(key,q.world).clear)
+      await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.stones.buffer as ArrayBuffer],name)
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
       const data=decode(ground_tile(key,level,x,z),q.tile,siteOf(key,q.world).wood)

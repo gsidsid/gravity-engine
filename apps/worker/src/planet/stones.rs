@@ -11,7 +11,7 @@ use super::{
 };
 use gravity_contact::strike::{Isometry, Obstacle, SharedShape};
 use gravity_environment::planet::{
-    Patch, SEA_M, Shape, Soil,
+    Patch, Reader, SEA_M, Shape, Soil,
     bedrock::{Key, P, Rock, child, dot, unit},
     mesh::{Block, EVEN, Grid, Mesh, Sample, UPRIGHT, Vertex, mesh},
     rubble::{Ground, Lie, Nest, Rest, Rubble, Stone},
@@ -52,32 +52,30 @@ fn made_of(rock: usize, soil: &Soil, key: u32) -> usize {
 
 /// The land as something to lie on.
 struct Land<'a> {
-    patch: &'a Patch,
+    at: Reader<'a>,
     /// Hot, dry and windy land is under sand, wet land under soil.
     buried: f64,
     /// Below this a glacier ends in the sea.
     sea_m: f64,
 }
 impl<'a> Land<'a> {
-    fn new(w: &World, patch: &'a Patch) -> Self {
-        Self {
-            patch,
+    /// `side`: how many corners of the ground to keep along a square.
+    fn new(w: &World, patch: &'a Patch, side: usize) -> Result<Self, String> {
+        Ok(Self {
+            at: patch.relief(SPACING_M, RELIEF_M)?.reader(side),
             buried: (w.planet.definition().climate.humidity / 0.3).clamp(0.25, 1.),
             sea_m: w.planet.definition().globe.map_or(0., |_| SEA_M + 15.),
-        }
+        })
     }
     /// Share of glacier ice, 0 to 1.
     fn ice(&self, x: f64, z: f64) -> f64 {
-        self.patch
-            .relief(SPACING_M, RELIEF_M)
-            .and_then(|r| r.stand(x, z))
-            .map_or(0., |s| {
-                // From a cliff at the sea, blocks fall into the water.
-                if s.site.is_some() || s.height_m <= self.sea_m {
-                    return 0.;
-                }
-                s.soil.ice
-            })
+        self.at.stand(x, z).map_or(0., |s| {
+            // From a cliff at the sea, blocks fall into the water.
+            if s.site.is_some() || s.height_m <= self.sea_m {
+                return 0.;
+            }
+            s.soil.ice
+        })
     }
     /// Loose stones and ice towers with their middle in a rectangle.
     fn lying(&self, f: &mut Field, low: [f64; 2], high: [f64; 2], least: f64) -> Vec<Stone> {
@@ -88,25 +86,17 @@ impl<'a> Land<'a> {
     }
     /// Height of the drawn 8 m triangles and the way they face.
     fn broad(&self, x: f64, z: f64) -> (f64, P) {
-        let h = |x: f64, z: f64| {
-            self.patch
-                .direction(x, z)
-                .and_then(|d| self.patch.contact(d))
-                .map_or(0., |c| c.height_m)
-        };
+        (self.at.broad(x, z).unwrap_or(0.), self.facing(x, z))
+    }
+    fn facing(&self, x: f64, z: f64) -> P {
+        let h = |x: f64, z: f64| self.at.broad(x, z).unwrap_or(0.);
         let e = 1.5;
-        (
-            h(x, z),
-            unit([h(x - e, z) - h(x + e, z), 2. * e, h(x, z - e) - h(x, z + e)]),
-        )
+        unit([h(x - e, z) - h(x + e, z), 2. * e, h(x, z - e) - h(x, z + e)])
     }
 }
 impl Lie for Land<'_> {
     fn height(&self, x: f64, z: f64) -> f64 {
-        self.patch
-            .relief(SPACING_M, RELIEF_M)
-            .and_then(|r| r.stand(x, z))
-            .map_or(0., |s| s.height_m)
+        self.at.height(x, z).unwrap_or(0.)
     }
     fn ground(&self, x: f64, z: f64) -> Ground {
         let none = Ground {
@@ -116,14 +106,10 @@ impl Lie for Land<'_> {
             face: 0.,
             loose: 0.,
         };
-        let Ok(s) = self
-            .patch
-            .relief(SPACING_M, RELIEF_M)
-            .and_then(|r| r.stand(x, z))
-        else {
+        let Ok(s) = self.at.stand(x, z) else {
             return none;
         };
-        let normal = self.broad(x, z).1;
+        let normal = self.facing(x, z);
         if s.site.is_some() || s.height_m <= 0. {
             return Ground {
                 height: s.height_m,
@@ -487,16 +473,19 @@ impl Pieces {
 /// The browser's `gravel.ts` must use the same.
 const MAP: i32 = 192;
 const MAP_M: f64 = 3.;
+/// The same for the wide map, out to where the ground is far off.
+const WIDE_M: f64 = 24.;
 /// Stones too small to be triangles, for the picture of the ground around a
 /// place: the colour of the rock here (3 x u8, as the screen shows it) and the
 /// share of the ground that they cover (u8). `x` and `z` count texels.
-pub fn gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
+pub fn gravel(input: &str, x: i32, z: i32, wide: bool) -> Result<Vec<u8>, String> {
     let w = read(input)?;
     let patch = w.land.as_ref().ok_or("no ground mesh at sea")?;
-    if x.abs().max(z.abs()) > 6400 {
+    let step = if wide { WIDE_M } else { MAP_M };
+    if f64::from(x).abs().max(f64::from(z).abs()) * step > 19_200. {
         return Err("invalid place for gravel".into());
     }
-    let land = Land::new(&w, patch);
+    let land = Land::new(&w, patch, 64)?;
     let mut nest = w.nest.borrow_mut();
     if nest.is_none() {
         *nest = Some(field(&w, patch)?);
@@ -508,12 +497,12 @@ pub fn gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity((4 * MAP * MAP) as usize);
     for j in 0..MAP {
         for i in 0..MAP {
-            let at = |c: i32, k: i32| (f64::from(c + k - MAP / 2) + 0.5) * MAP_M;
+            let at = |c: i32, k: i32| (f64::from(c + k - MAP / 2) + 0.5) * step;
             let (px, pz) = (at(x, i), at(z, j));
             let (share, _) = rubble.hidden(&land, px, pz, LEAST_M / 3.);
             // Lava has no edge finer than this, and the ground is dear to ask.
             if i % 8 == 0 {
-                soil = patch.relief(SPACING_M, RELIEF_M)?.stand(px + 12., pz)?.soil;
+                soil = land.at.stand(px + 4. * step, pz)?.soil;
             }
             let rock = made_of(rubble.rock(px, pz), &soil, (j * MAP + i) as u32);
             out.extend(tones[rock].map(|v| v.round() as u8));
@@ -547,7 +536,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
     }
     let w = read(input)?;
     let patch = w.land.as_ref().ok_or("no ground mesh at sea")?;
-    let land = Land::new(&w, patch);
+    let land = Land::new(&w, patch, 64)?;
     let mut nest = w.nest.borrow_mut();
     if nest.is_none() {
         *nest = Some(field(&w, patch)?);
@@ -597,7 +586,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
             .iter()
             .fold(0_f64, |top, v| top.max(over(place(v))));
         let (first, row) = (out.indices.len(), (rows.len() / ROW) as u16);
-        let s = patch.relief(SPACING_M, RELIEF_M)?.stand(c[0], c[2]);
+        let s = land.at.stand(c[0], c[2]);
         let made = s.as_ref().map_or(stone.rock, |s| {
             made_of(stone.rock, &s.soil, stone.key as u32)
         });
@@ -680,6 +669,140 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
     Ok(out)
 }
 
+/// Size classes of stones that are drawn from afar, the widest first. The
+/// narrowest holds stones of 12 to 22 cm.
+pub const CLASSES: u8 = 7;
+/// Cells along the side of a square of far stones.
+const CELLS: i64 = 64;
+/// Corners of a far stone, in half sides of its box. The browser joins them to
+/// 20 triangles. The underside is left out: it lies in the ground.
+const CORNERS: [P; 13] = [
+    [0., 1., 0.],
+    [-1., 0.8, -1.],
+    [1., 0.8, -1.],
+    [1., 0.8, 1.],
+    [-1., 0.8, 1.],
+    [0., 0., -1.],
+    [1., 0., 0.],
+    [0., 0., 1.],
+    [-1., 0., 0.],
+    [-1., -0.8, -1.],
+    [1., -0.8, -1.],
+    [1., -0.8, 1.],
+    [-1., -0.8, 1.],
+];
+/// Bytes per far stone.
+const FAR: usize = 64;
+/// The stones of one size class in a square, for the distance: the same stones
+/// as in `stones`, each as 13 corners of its plain block and one colour.
+///
+/// Little endian: count (u32), lowest and highest point (f32), side of the
+/// square (f32), then the origin east, up and south (f64). Each stone: centre
+/// from the origin, width, height of the ground, and how far the ground that
+/// ships touch lies above the broad triangles (f32); two f32 that are free for
+/// the renderer; rotation (4 x i8); ground normal east and south (2 x i8), snow
+/// and moisture (2 x u8); colour and roughness (4 x u8); half sides of the box
+/// in widths (3 x u8) and rock (u8); how far each corner reaches (13 x u8), key
+/// (2 x u8) and zero.
+pub fn far_stones(input: &str, class: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    let w = read(input)?;
+    let patch = w.land.as_ref().ok_or("no ground mesh at sea")?;
+    let land = Land::new(&w, patch, 64)?;
+    let mut nest = w.nest.borrow_mut();
+    if nest.is_none() {
+        *nest = Some(field(&w, patch)?);
+    }
+    let Some(field) = nest.as_mut() else {
+        return Err("no loose rock".into());
+    };
+    let side = field.rubble.pitch(class.into()) * CELLS as f64;
+    let low = [x, z].map(|v| f64::from(v) * side);
+    if class >= CLASSES || low.iter().any(|v| !(-19_900. ..19_900. - side).contains(v)) {
+        return Err("invalid square of far stones".into());
+    }
+    let cells = [x, z].map(|v| i64::from(v) * CELLS);
+    let (rubble, nest) = (&field.rubble, &mut field.nest);
+    let mut found = rubble.of_class(nest, &land, class.into(), cells, CELLS);
+    found.retain(|s| 2. * s.half >= LEAST_M);
+    let base = [low[0], land.broad(low[0], low[1]).0, low[1]];
+    let mut span = [f64::INFINITY, f64::NEG_INFINITY];
+    let mut out = Vec::with_capacity(40 + FAR * found.len());
+    out.extend([0; 40]);
+    let unit8 = |v: f64| (clamp(v) * 255.).round() as u8;
+    let turn8 = |v: f64| (v.clamp(-1., 1.) * 127.).round() as i8 as u8;
+    for stone in &found {
+        let (c, wide) = (stone.centre, 2. * stone.half);
+        let ground = land.ground(c[0], c[2]);
+        let s = land.at.stand(c[0], c[2])?;
+        let made = made_of(stone.rock, &s.soil, stone.key as u32);
+        let axes = stone.axes();
+        let up: P = axes.map(|a| dot(a, ground.normal));
+        let foot = (c[1] - ground.height) * ground.normal[1];
+        let reach = |way: P| stone.ray(way);
+        let sides = [0, 1, 2].map(|a| {
+            let along = |sign: f64| {
+                let mut way = [0.; 3];
+                way[a] = sign;
+                reach(way).0
+            };
+            along(1.).max(along(-1.))
+        });
+        let corners = CORNERS.map(|c| {
+            let way = [0, 1, 2].map(|a| c[a] * sides[a]);
+            let (far, n) = reach(way);
+            (way, far.min(1.), n)
+        });
+        let top = corners.iter().fold(0_f64, |top, (way, far, _)| {
+            top.max(dot(way.map(|v| v * far), up) + foot)
+        });
+        // One colour for all of it: half from the top, half from the sides.
+        let mut tone = [0.; 4];
+        for (k, share) in [(0, 0.5), (5, 0.125), (6, 0.125), (7, 0.125), (8, 0.125)] {
+            let (way, far, n) = corners[k];
+            let q = way.map(|v| v * far);
+            let h = dot(q, up) + foot;
+            let seen = (h.max(0.05 * wide), (top - h).max(0.));
+            let rock = field.paints.get(made).ok_or("ice is no loose rock")?;
+            let part = colour(rock, stone, (q, n), dot(n, up), seen, 0.25 * wide);
+            for (sum, v) in tone.iter_mut().zip(part) {
+                *sum += share * f64::from(v) / 255.;
+            }
+        }
+        span = [
+            span[0].min(c[1] - stone.reach() - 1.),
+            span[1].max(c[1] + stone.reach()),
+        ];
+        let rest = [
+            c[0] - base[0],
+            c[1] - base[1],
+            c[2] - base[2],
+            wide,
+            ground.height - base[1],
+            ground.height - land.broad(c[0], c[2]).0,
+            0.,
+            0.,
+        ];
+        out.extend(rest.iter().flat_map(|v| (*v as f32).to_le_bytes()));
+        out.extend(turn(&axes).map(turn8));
+        out.extend([ground.normal[0], ground.normal[2]].map(turn8));
+        out.extend([s.cover.snow, s.moisture].map(unit8));
+        out.extend(tone.map(unit8));
+        out.extend(sides.map(|v| unit8(v / wide)));
+        out.push(made as u8);
+        out.extend(corners.map(|(_, far, _)| unit8(far)));
+        out.extend([stone.key as u8, (stone.key >> 8) as u8, 0]);
+    }
+    let head = [span[0] as f32, span[1] as f32, side as f32];
+    out[..4].copy_from_slice(&(found.len() as u32).to_le_bytes());
+    for (k, v) in head.iter().enumerate() {
+        out[4 + 4 * k..8 + 4 * k].copy_from_slice(&v.to_le_bytes());
+    }
+    for (k, v) in base.iter().enumerate() {
+        out[16 + 8 * k..24 + 8 * k].copy_from_slice(&v.to_le_bytes());
+    }
+    Ok(out)
+}
+
 /// A loose rock with the shape that the finest tile draws.
 pub(super) struct Lump(Stone);
 impl Lump {
@@ -736,7 +859,7 @@ fn around(w: &World, low: [f64; 2], high: [f64; 2], least: f64) -> Result<Vec<St
     let Some(patch) = w.land.as_ref() else {
         return Ok(vec![]);
     };
-    let land = Land::new(w, patch);
+    let land = Land::new(w, patch, 16)?;
     let mut nest = w.nest.borrow_mut();
     if nest.is_none() {
         *nest = Some(field(w, patch)?);
@@ -764,6 +887,48 @@ mod tests {
         }
         assert!(count > 30, "{count}");
         assert!(triangles < 60 * count, "{triangles} for {count}");
+    }
+    #[test]
+    fn far_stones_are_the_near_ones() {
+        let f = |b: &[u8]| f64::from(f32::from_le_bytes(b.try_into().unwrap()));
+        let deep = |b: &[u8]| f64::from_le_bytes(b.try_into().unwrap());
+        // Young lava, where many stones lie. Every one that is wide enough, by
+        // its place.
+        const LAVA: &str = r#"{"theme":"meadow","seed":2026,"port":false,"place":[-47272000,133656900],"globe":true}"#;
+        const LEAST: f64 = 0.5;
+        let (mut near, mut same) = (vec![], 0);
+        for k in 0..4 {
+            let out = stones(LAVA, 2, k % 2 - 1, k / 2 - 1).unwrap();
+            let n = u32::from_le_bytes(out[8..12].try_into().unwrap()) as usize;
+            let at = |a: usize| deep(&out[24 + 8 * a..32 + 8 * a]);
+            for row in out[48..48 + n * ROW * 4].chunks(ROW * 4) {
+                let v = |k: usize| f(&row[4 * k..4 * k + 4]);
+                near.push([at(0) + v(0), at(1) + v(1), at(2) + v(2), v(11)]);
+            }
+        }
+        // Stones on the edge may round to either side of it.
+        let counts = |q: &[f64; 4]| {
+            q[3] >= LEAST && (q[3] - LEAST).abs() > 1e-4 && q[0].abs().max(q[2].abs()) < 31.9
+        };
+        for class in 0..CLASSES {
+            for k in 0..4 {
+                let out = far_stones(LAVA, class, k % 2 - 1, k / 2 - 1).unwrap();
+                let at = |a: usize| deep(&out[16 + 8 * a..24 + 8 * a]);
+                for row in out[40..].chunks(FAR) {
+                    let v = |k: usize| f(&row[4 * k..4 * k + 4]);
+                    let p = [at(0) + v(0), at(1) + v(1), at(2) + v(2), v(3)];
+                    if counts(&p) {
+                        let close = |q: &[f64; 4]| (0..4).all(|k| (p[k] - q[k]).abs() < 1e-3);
+                        assert!(near.iter().any(close), "{p:?}");
+                        same += 1;
+                    }
+                }
+            }
+        }
+        assert!(same > 8, "{same}");
+        assert_eq!(same, near.iter().filter(|q| counts(q)).count());
+        assert!(far_stones(WORLD, CLASSES, 0, 0).is_err());
+        assert!(far_stones(WORLD, 0, 1 << 20, 0).is_err());
     }
     #[test]
     fn a_tile_is_the_same_in_any_order() {
@@ -880,7 +1045,7 @@ mod tests {
         let all = towers([-2650., 150.], 300., 4.);
         assert!(all.len() > 150, "{}", all.len());
         let w = read(GLACIER).unwrap();
-        let land = Land::new(&w, w.land.as_ref().unwrap());
+        let land = Land::new(&w, w.land.as_ref().unwrap(), 64).unwrap();
         let mut high = 0_f64;
         for s in &all {
             let ground = land.height(s.centre[0], s.centre[2]);

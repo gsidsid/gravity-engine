@@ -100,13 +100,16 @@ export function gravelBed(seed: number, size = bedTexels) {
  * the ground under stones that are too small for triangles. */
 export const mapTexels = 192
 export const mapMetres = 3
+/** A second map of as many texels goes on from there. Both share a picture,
+ * the near one in its first half. */
+export const wideMetres = 24
 
 /** For the ground. Stones that shrink out of the triangles go on here, so the
  * picture gets wider with the distance, in steps of two that fade over, until a
  * pixel holds many stones. */
 export const gravelShader = `
 uniform sampler2D gravel,strewn,pebbled;
-uniform vec4 strewnFrame,pebbledFrame;
+uniform vec4 strewnFrame,pebbledFrame,pebbledWide,pebbledMean;
 uniform float smallest;
 struct Gravel{float cover,tone,shade;vec2 lean;};
 vec4 bedAt(vec2 at,vec2 dx,vec2 dy,float step,float share,vec2 toSun,out float shade){
@@ -158,12 +161,14 @@ vec2 strewnAt(vec2 at){
   float edge=1.-smoothstep(.4,.5,max(abs(q.x),abs(q.y)));
   return texture2D(strewn,q+.5).rg*edge*strewnFrame.w;
 }
-/** Colour of the small stones here and their share of the ground. */
+/** Colour of the small stones here and their share of the ground. The wide map
+ * goes on where the near one ends, and its mean where that ends too. */
 vec4 pebbledAt(vec2 at){
-  vec2 q=(at-pebbledFrame.xy)/pebbledFrame.z;
-  vec4 s=texture2D(pebbled,q+.5);
-  s.a*=(1.-smoothstep(.42,.5,max(abs(q.x),abs(q.y))))*pebbledFrame.w;
-  return s;
+  vec2 q=(at-pebbledFrame.xy)/pebbledFrame.z,w=(at-pebbledWide.xy)/pebbledWide.z;
+  float here=(1.-smoothstep(.3,.49,max(abs(q.x),abs(q.y))))*pebbledFrame.w;
+  float there=(1.-smoothstep(.3,.49,max(abs(w.x),abs(w.y))))*pebbledWide.w;
+  vec4 far=mix(pebbledMean,there>0.?textureLod(pebbled,vec2(w.x+.5,.5*w.y+.75),0.):vec4(0.),there);
+  return mix(far,here>0.?textureLod(pebbled,vec2(q.x+.5,.5*q.y+.25),0.):vec4(0.),here);
 }
 `
 

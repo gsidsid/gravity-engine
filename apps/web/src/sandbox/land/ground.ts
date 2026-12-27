@@ -106,6 +106,7 @@ ${chartGLSL}
 #endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry,soil,lasting,fired;
+// Depth of still water, and the share of the ground under fallen rock.
 varying float pooled;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
@@ -943,7 +944,7 @@ void main(){
   ground=mix(ground,mix(gravel,soil,.4*smoothstep(.45,.7,mid.w)*smoothstep(.2,.9,1.-trodden)),trodden);
   ground=mix(ground,stone,rock);
   // Stones too small for triangles, thicker around the large ones.
-  if(range<290.&&pebbledFrame.w>0.){
+  if(pebbledFrame.w+pebbledWide.w>0.){
     vec4 bed=pebbledAt(p.xz);
     vec2 chips=strewnAt(p.xz);
     joint=chips.y;
@@ -957,7 +958,7 @@ void main(){
     // Level desert has its own stones, sand and clay.
     float swept=max(heaped,smoothstep(.1,.5,parting)*(1.-smoothstep(.05,.16,grade)));
     // Turf grows over all but the thick heaps. Bare walls keep none.
-    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden)*(1.-max(max(pan,dune),max(floor_,swept)));
+    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-trodden)*(1.-max(max(pan,dune),max(floor_,swept)));
 #ifdef SHORE
     // Waves bury stones in the sand of a beach and leave a few patches of them.
     share*=1.-sandy*(1.-.6*smoothstep(.6,.85,drift));

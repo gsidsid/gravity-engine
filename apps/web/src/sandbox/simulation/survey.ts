@@ -2,6 +2,7 @@ import type {AirLane} from './aviation.ts'
 import type {SitePlan} from './sites.ts'
 import type {WorldKey} from './worlds.ts'
 import type {TileData,TileKey} from '../land/tile.ts'
+import type {BlocksData,BlocksKey} from '../land/blocks.ts'
 import type {RubbleData,RubbleKey} from '../land/rubble.ts'
 import type {Rocks} from '../land/rockface.ts'
 import type {Groundwork} from '../land/groundwork.ts'
@@ -41,9 +42,9 @@ export type Spot=readonly [number,number]
  * grounds asked, and for closer looks how often the chart had changed. */
 export type SurveyRequest={world:WorldKey}&(
  {kind:'roads',plan?:Float64Array|null}|{kind:'paint'}|{kind:'ground',data:Region,at?:Spot}|
- {kind:'terrain',part:number,parts:number,at?:Spot}|{kind:'region',to?:number}|{kind:'detail',east:number,south:number,to?:number}|{kind:'tile',tile:TileKey,to?:number}|{kind:'seat',from:number,end:number,at?:Spot}|{kind:'rocks'}|{kind:'gravel',x:number,z:number,to?:number}|{kind:'rubble',tile:RubbleKey,to?:number}
+ {kind:'terrain',part:number,parts:number,at?:Spot}|{kind:'region',to?:number}|{kind:'detail',east:number,south:number,to?:number}|{kind:'tile',tile:TileKey,to?:number}|{kind:'seat',from:number,end:number,at?:Spot}|{kind:'rocks'}|{kind:'gravel',x:number,z:number,wide:boolean,to?:number}|{kind:'rubble',tile:RubbleKey,to?:number}|{kind:'blocks',tile:BlocksKey,to?:number}
 )
-export type SurveyResult={kind:'terrain',part:number,data:Region,made?:Groundwork}|{kind:'paint',paint:Groundwork['paint']}|{kind:'ground',geometry:Groundwork['geometry']}|{kind:'detail'|'region',data:Region,to?:number}|{kind:'tile',tile:TileKey,data:TileData,to?:number}|({kind:'seat',from:number}&Seat)|{kind:'rocks',rocks:Rocks}|{kind:'gravel',x:number,z:number,pixels:Uint8Array,to?:number}|{kind:'rubble',tile:RubbleKey,data:RubbleData,to?:number}|{kind:'failure',message:string}
+export type SurveyResult={kind:'terrain',part:number,data:Region,made?:Groundwork}|{kind:'paint',paint:Groundwork['paint']}|{kind:'ground',geometry:Groundwork['geometry']}|{kind:'detail'|'region',data:Region,to?:number}|{kind:'tile',tile:TileKey,data:TileData,to?:number}|({kind:'seat',from:number}&Seat)|{kind:'rocks',rocks:Rocks}|{kind:'gravel',x:number,z:number,wide:boolean,pixels:Uint8Array,to?:number}|{kind:'rubble',tile:RubbleKey,data:RubbleData,to?:number}|{kind:'blocks',tile:BlocksKey,data:BlocksData,to?:number}|{kind:'failure',message:string}
 
 // The worker returns typed views over a single transferred allocation. The
 // lengths and alignment are checked here before we allocate any GPU resources.

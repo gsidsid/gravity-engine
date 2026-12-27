@@ -814,3 +814,27 @@ fn low_hills_have_ribs_and_gullies_of_their_own_size() {
     let middle = bends[bends.len() / 2];
     assert!(middle > 9., "{middle}");
 }
+
+#[test]
+fn a_reader_answers_with_the_same_bits() {
+    let p = worn(7, ALPINE);
+    let patch = p.lattice(Vec3::x(), 8., 1000).unwrap();
+    let relief = patch.relief(0.25, 0.94).unwrap();
+    let reader = relief.reader(8);
+    for k in 0..3000 {
+        // Close together, far apart, and on the corners themselves.
+        let (t, wide) = (f64::from(k), [3., 200., 9000.][k as usize % 3]);
+        let mut at = [t * 611.3, t * 1283.9].map(|v| v % 1. * wide - 0.5 * wide);
+        if k % 7 == 0 {
+            at = at.map(|v| (v * 4.).round() / 4.);
+        }
+        let [x, z] = at;
+        let broad = patch.contact(patch.direction(x, z).unwrap()).unwrap();
+        assert_eq!(reader.stand(x, z), relief.stand(x, z));
+        assert_eq!(
+            reader.broad(x, z).unwrap().to_bits(),
+            broad.height_m.to_bits()
+        );
+    }
+    assert!(reader.stand(9000., 0.).is_err() && reader.broad(0., -9000.).is_err());
+}

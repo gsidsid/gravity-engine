@@ -3,9 +3,11 @@
 use super::{Chart, FINE_M, Memo, Planet, Surface};
 mod detail;
 mod lattice;
+mod reader;
 pub use detail::{Detail, Relief};
 use gravity_spatial::Vec3;
 use lattice::Lattice;
+pub use reader::Reader;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Hash)]
@@ -214,6 +216,17 @@ impl Planet {
     }
 }
 
+/// Height on a square of two triangles, split from the second corner to the third.
+fn facet(at: [f64; 2], low: [f64; 2], size: [f64; 2], [a, b, c, d]: [f64; 4]) -> f64 {
+    let [u, v] = [0, 1].map(|k| ((at[k] - low[k]) / size[k]).clamp(0., 1.));
+    let (a, u, v) = if u + v <= 1. {
+        (a, u, v)
+    } else {
+        (d, 1. - v, 1. - u)
+    };
+    a + u * (b - a) + v * (c - a)
+}
+
 impl Patch {
     /// The stored axis. An even lattice has none.
     pub fn axis_m(&self) -> &[f64] {
@@ -361,13 +374,9 @@ impl Patch {
         [dx, dz]: [f64; 2],
         [a, b, c, d]: [Surface; 4],
     ) -> Contact {
+        let height_m = facet([x, z], [x0, z0], [dx, dz], [a, b, c, d].map(|s| s.height_m));
         let (u, v) = (((x - x0) / dx).clamp(0., 1.), ((z - z0) / dz).clamp(0., 1.));
-        let (a, sgn, u, v) = if u + v <= 1. {
-            (a, 1., u, v)
-        } else {
-            (d, -1., 1. - v, 1. - u)
-        };
-        let height_m = a.height_m + u * (b.height_m - a.height_m) + v * (c.height_m - a.height_m);
+        let (a, sgn) = if u + v <= 1. { (a, 1.) } else { (d, -1.) };
         let site = if a.site == b.site && a.site == c.site {
             a.site
         } else {

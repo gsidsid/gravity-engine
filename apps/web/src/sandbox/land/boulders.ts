@@ -10,11 +10,12 @@ import { Geometry } from '@babylonjs/core/Meshes/geometry'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { row, side, smallest, split, stride, top, type RubbleData, type RubbleKey } from './rubble'
+import { row, side, smallest, split, splitFor, stride, top, type RubbleData, type RubbleKey } from './rubble'
 import { createFaces, type Faces, type Rocks } from './rockface'
 import type { Seen } from '../genesis/patches'
 import { fall } from './curve'
 import { rubbleShader, shadeShader } from './rubble.glsl'
+import { dot, forms } from './blocks'
 import { stones } from '../light/stones'
 import { pipelineOf } from '../light/pipeline'
 
@@ -22,6 +23,9 @@ import { pipelineOf } from '../light/pipeline'
 const keep = 260
 /** Triangles kept around the camera. About a quarter are in view. */
 const budget = 800_000
+/** How finely a place without many stones is drawn: down to the size at which
+ * a plain block takes over. */
+const finest = () => splitFor(forms.forms[0].until * dot())
 /** Width of the widest piece, an ice tower. seracs.rs must use the same. */
 const widest = 36
 /** How far stones sink at most when the camera is far from the ship. */
@@ -93,7 +97,8 @@ export function createBoulders(
     waiting = 0,
     shown = new Set<Node>(),
     stale = true,
-    detail: number = split[0]
+    detail: number = finest(),
+    focus = detail
   const last = new Vector3(Infinity, 0, 0)
 
   for (const material of materials)
@@ -296,7 +301,9 @@ export function createBoulders(
     sharpen(eye, pixel)
   }
   function choose(eye: Vector3) {
-    if (!stale && Vector3.DistanceSquared(eye, last) < 1) return
+    const lens = finest()
+    if (!stale && Vector3.DistanceSquared(eye, last) < 1 && Math.abs(lens / focus - 1) < 0.02) return
+    focus = lens
     last.copyFrom(eye)
     frame++
     wanted.length = 0
@@ -317,7 +324,8 @@ export function createBoulders(
       for (const n of shown) sum += n.triangles
       const before = detail
       if (sum > budget) detail = Math.max(split[1], detail * Math.max(0.8, Math.sqrt(budget / sum)))
-      else if (sum < 0.6 * budget) detail = Math.min(split[0], detail * 1.08)
+      else if (sum < 0.6 * budget) detail = Math.min(finest(), detail * 1.08)
+      detail = Math.min(detail, finest())
       if (detail !== before) {
         stale = true
         for (const material of materials) material.setFloat('smallest', smallest(detail))
