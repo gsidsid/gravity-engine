@@ -1,6 +1,7 @@
 import type { Address } from '../../urban/stacks/frame'
 import { type Axes, type Coating, type V, Y, sub } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
+import { exposure } from '../exposure.ts'
 
 export type Point = (x: number, y: number, z: number) => V
 export const seal = metal.elastic(0x1d2324)
@@ -10,11 +11,28 @@ export const bronze = metal.turned(0x916643)
 export const lens = metal.optic(0xe26346)
 export const sides = [-1, 1]
 
+// Measure runoff from this roof, not the distant ground plane. Pass the
+// original positions and UVs to the building mapper, tint only the metal.
+function weathered(site: Address, floor: number) {
+  const source = site.g.g
+  if (!site.lod) return source
+  const sample = exposure(site.theme, site.plan.name)
+  const local: V = [0,0,0]
+  const t: typeof source = Object.create(source)
+  t.vertex = function(p,n,paint,u,v) {
+    local[0] = p[0]
+    local[1] = p[1] - floor
+    local[2] = p[2]
+    return source.vertex(p,n,sample(paint,local,n),u,v)
+  }
+  return t
+}
+
 // Heights are measured from this terrace's membrane. The long axis can
 // follow either wall. Fold cuts always remove equal lengths on both legs.
 export function workshop(site: Address, at: Point) {
   const { g, p, lod, fine, ice, copper } = site
-  const t = g.g, origin = at(0,0,0)
+  const origin = at(0,0,0), t = weathered(site,origin[1])
   const u = sub(at(1,0,0),origin), v = sub(at(0,0,1),origin)
   const axes: Axes = [u,Y,v], upright: Axes = [Y,v,u]
   const jacket = ice ? metal.ceramic(0xb4c0c3) : copper ? metal.grit(0x936249) : metal.enamel(0x566c67)

@@ -6,7 +6,7 @@ import { worksMesh } from '../port/upload'
 import { place, type Streets, type Prototype } from './batches'
 import type { Capital } from './chart'
 import { fall, footing, spring } from './motorways/section'
-import { route, departures, type Route } from './motorways/timetable'
+import { route, departures, registration, type Route } from './motorways/timetable'
 import { cap, fork, intake, pier, tower } from './motorways/bearings'
 import { deck } from './motorways/deck'
 import { gantry, gate, leaf } from './motorways/gates'
@@ -18,6 +18,7 @@ import { roadLighting } from '../citykit/roadlights/install'
 import { expressLoops } from '../citykit/orbits/install'
 import { paving } from '../citykit/orbits/alignment'
 import { circulate } from '../citykit/orbits/traffic'
+import { interchange } from '../citykit/orbits/interchange'
 
 type Model = (g: Works, theme: PortTheme, lod: number) => void
 
@@ -226,6 +227,7 @@ export function* motorways(
     if ((paths.length & 31) === 0) yield
   }
   const {draw,chunks} = structures(paths, city, theme, streets)
+  const links = interchange(paths,chunks,registration)
   const g = new Works()
   leaf(g, theme)
   // Upload yields before the thin instances are installed. Keep the
@@ -259,13 +261,13 @@ export function* motorways(
     place(matrices, 16 * count++, x, y + 4.195 * k, z, c, s)
   }, (x,z,c,s,y)=>{
     place(decks,16*platforms++,x,y,z,c,s)
-  })
+  }, links)
   return {
     draw,
     update(time: number, eye: Eye) {
       count = platforms = 0
       const cars = moving(time, eye)
-      circulate(chunks,streets,time,eye,cars)
+      circulate(chunks,streets,time,eye,cars,links)
       cradle.isVisible = platforms > 0
       cradle.thinInstanceCount = platforms
       if (platforms) cradle.thinInstanceBufferUpdated('matrix')
