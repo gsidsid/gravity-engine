@@ -7,7 +7,9 @@ use std::cell::RefCell;
 type Pads = Vec<[f64; 3]>;
 type Decks = Vec<Vec<Point>>;
 type Archive = (u8, WorldKey, Pads, Decks, Town);
-const FORMAT: u8 = 1;
+// Regional transfers and the expanded berth reservations change the
+// street indices, clearances and arrival points in a cached survey.
+const FORMAT: u8 = 2;
 const ROW: usize = 7 * 8;
 
 struct Ready {
