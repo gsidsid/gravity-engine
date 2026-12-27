@@ -61,7 +61,7 @@ const drowns = (species: number) =>
   natives[species].tree ? (natives[species].genome.wet > 0.92 ? 0.12 : -0.3) : -0.2
 /** Of the trees that could live here, those that also stand in the water there is. */
 const standing = (list: ReturnType<typeof rivals>, pool: number) =>
-  pool > -0.15 ? list.filter((r) => r.species >= grown && drowns(r.species) > pool) : list
+  pool > -0.3 ? list.filter((r) => r.species >= grown && drowns(r.species) > pool) : list
 /** Side of a square of undergrowth. */
 export const bedSide = plotSide / 2
 const lot = (seed: number, i: number, j: number, k: number) =>

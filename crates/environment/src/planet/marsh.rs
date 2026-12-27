@@ -60,6 +60,32 @@ fn banks(seed: u32, field: [f64; 3], uneven: f64, spacing: f64) -> f64 {
     mean + shown * (bank * (high + CREEK_M) - CREEK_M - mean)
 }
 
+/// Hummocks of roots and peat, as wide as a few trees. Gone in open water
+/// and on the dry land. A mesh too wide for them leaves them out.
+fn hummocks(seed: u32, field: [f64; 3], spacing: f64) -> f64 {
+    let wave = |salt: u32, metres: f64| {
+        let shown = 1. - fade((spacing / metres - 0.45) / 0.4);
+        if shown <= 0. {
+            return 0.;
+        }
+        shown * noise(seed ^ salt, field.map(|v| v / metres)).v
+    };
+    0.42 * wave(0x2f61_90ab, 23.) + 0.5 * wave(0x6b1c_44d7, 61.)
+}
+
+/// Height that a swamp filled with mud up to its water has at `field` from its
+/// hummocks, creeks and banks. Between two places close together the depth of
+/// any swamp differs by little else.
+pub(super) fn relief(seed: u32, field: [f64; 3], spacing: f64) -> f64 {
+    let raised = hummocks(seed, field, spacing);
+    let share = grove(seed, field);
+    if share > 0. {
+        raised + share * (banks(seed, field, raised, spacing) - raised)
+    } else {
+        raised
+    }
+}
+
 /// The land at `field` that stood at `height_m`, with water up to `level_m`.
 pub(super) fn flood(seed: u32, field: [f64; 3], height_m: f64, level_m: f64, spacing: f64) -> Wet {
     let above = height_m - level_m;
@@ -70,16 +96,7 @@ pub(super) fn flood(seed: u32, field: [f64; 3], height_m: f64, level_m: f64, spa
             pool_m: DRY_M,
         };
     }
-    // Hummocks of roots and peat, as wide as a few trees. Gone in open water
-    // and on the dry land. A mesh too wide for them leaves them out.
-    let wave = |salt: u32, metres: f64| {
-        let shown = 1. - fade((spacing / metres - 0.45) / 0.4);
-        if shown <= 0. {
-            return 0.;
-        }
-        shown * noise(seed ^ salt, field.map(|v| v / metres)).v
-    };
-    let raised = 0.42 * wave(0x2f61_90ab, 23.) + 0.5 * wave(0x6b1c_44d7, 61.);
+    let raised = hummocks(seed, field, spacing);
     if above > 0. {
         let part = above / MARGIN_M;
         let open = 1. - part * part;

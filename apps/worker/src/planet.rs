@@ -804,7 +804,10 @@ fn earth(s: &Soil) -> [u8; 12] {
 
 /// Still water from half a metre below the ground, 0, to 1.5 m above it, 255.
 fn pool(s: &Surface) -> u8 {
-    unit((s.pool_m + 0.5) / 2.)
+    depth(s.pool_m)
+}
+fn depth(metres: f64) -> u8 {
+    unit((metres + 0.5) / 2.)
 }
 
 /// What plants ask of the ground.
@@ -854,12 +857,15 @@ pub fn seat(
             ground.extend(growth(&s));
             let own = pool(&s);
             let mut between = [own; 3];
-            // Dry land has no creeks, and only swamps take the time to look.
+            // Dry land has no creeks. In a swamp the depth beside a vertex differs
+            // by its own relief alone, and that is quick to work out.
             if own > 0 && step % 2 == 0 {
                 let half = step / 2;
+                let (x, z) = (x + i * step, z + j * step);
+                let mire = |a, b, stride| land.mire(x + a, z + b, stride).ok_or("no even lattice");
+                let level = s.pool_m + mire(0, 0, stride)?;
                 for (to, [a, b]) in between.iter_mut().zip([[half, 0], [0, half], [half, half]]) {
-                    let s = land.vertex(&mut memo, x + i * step + a, z + j * step + b, stride / 2);
-                    *to = pool(&s.ok_or("no even lattice")?);
+                    *to = depth(level - mire(a, b, stride / 2)?);
                 }
             }
             ground.extend(between);
@@ -1302,6 +1308,43 @@ mod tests {
         assert!(own.0 != site_plan(&key).unwrap());
         assert!(lay_roads(&key, &plan[1..]).is_err());
         assert!(lay_roads(&key, &[f64::NAN; roads::Section::NUMBERS]).is_err());
+    }
+
+    #[test]
+    fn plants_know_the_creeks_between_the_points_of_their_grid() {
+        let key = json!({"theme":"marsh","seed":2026,"port":false,"globe":true,
+            "place":[39_265_600,-156_583_800]})
+        .to_string();
+        let (half, at) = (40_i32, [128., 1536.]);
+        let row = 2 * half as usize + 1;
+        let bytes = seat(&key, 2, half as u32, 0, row as u32, at).unwrap();
+        let w = read(&key).unwrap();
+        let land = w.land.as_ref().unwrap();
+        let [x, z] = middle(at).unwrap();
+        let mut memo = Memo::default();
+        // On a bank or in the water: what a tree has to know.
+        let (mut all, mut wrong, mut missed) = (0, 0, 0);
+        for k in 0..row * row {
+            let record = &bytes[4 * row * row + 27 * k..][..27];
+            if record[3] == 0 {
+                continue;
+            }
+            let (i, j) = ((k % row) as i32 - half, (k / row) as i32 - half);
+            for (n, [a, b]) in [[1, 0], [0, 1], [1, 1]].into_iter().enumerate() {
+                let s = land.vertex(&mut memo, x + 2 * i + a, z + 2 * j + b, 1);
+                let wet = |byte: u8| f64::from(byte) / 127.5 - 0.5 > -0.1;
+                let is = wet(pool(&s.unwrap()));
+                all += 1;
+                wrong += i32::from(is != wet(record[24 + n]));
+                missed += i32::from(is != wet(record[3]));
+            }
+        }
+        println!("{wrong} of {all} wrong, {missed} without the creeks");
+        assert!(all > 10_000 && missed > 1000, "{all} {missed}");
+        assert!(
+            wrong * 25 < all && wrong * 5 < missed,
+            "{wrong} of {all}, {missed}"
+        );
     }
 
     #[test]
