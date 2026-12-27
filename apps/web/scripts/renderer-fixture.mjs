@@ -115,4 +115,3 @@ const fixture = {
 }
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)
-

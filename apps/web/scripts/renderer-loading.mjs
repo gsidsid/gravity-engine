@@ -7,13 +7,13 @@ import { parseArgs } from 'node:util'
 import { writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 const s={type:'string'}
-const {values,positionals}=parseArgs({allowPositionals:true,options:{dist:s,out:s,width:s,height:s,timeout:s}})
+const {values,positionals}=parseArgs({allowPositionals:true,options:{dist:s,out:s,width:s,height:s,timeout:s,stalls:{type:'boolean'}}})
 const width=+(values.width||1280),height=+(values.height||720),timeout=+(values.timeout||180000)
 for(const n of [width,height,timeout])assert(Number.isSafeInteger(n)&&n>0)
 assert(values.dist&&values.out&&positionals.length)
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(values.dist)},preview:{host:'127.0.0.1',port:0}})
 const run={width,height,source:values.dist,results:[]}
-function observe(){
+function observe(stalls){
   const p=window.times={events:[],frames:[],marks:{},stages:[]}
   window.__buildStep=e=>{
     p.events.push(e)
@@ -26,6 +26,47 @@ function observe(){
       stage.steps++
     }
   }
+  // Optional instrumentation for an already instrumented build. Keep
+  // actual nested costs so a blocking WebGL upload can be distinguished
+  // from a builder or the entire frame it held up.
+  function track(scene, lumen) {
+    const e = scene.getEngine()
+    p.stalls=[]
+    p.geometry={allocations:0,wholeBytes:0,patches:0,patchBytes:0}
+    for(const [tag, target, methods] of [
+      ['scene',scene,['render','_evaluateActiveMeshes','_renderForCamera','_renderTargets']],
+      ['rays',lumen.web,['update','install','pack','send','refreshMovers']],
+      ['light',lumen,['prepare','render','update','prepass','compose','finish','bind']],
+      ['engine',e,['createEffect','createShaderProgram','createRawTexture','updateRawTexture',
+        'createVertexBuffer','createIndexBuffer','updateDynamicVertexBuffer','_compileRawShader','_finalizePipelineContext']],
+      ['gl',e._gl,['clientWaitSync','getShaderParameter','getProgramParameter','readPixels',
+        'texImage2D','texStorage2D','texSubImage2D','bufferData','fenceSync','finish','flush']],
+    ]){
+      for(const name of methods){
+        const run=target?.[name]
+        if(typeof run!=='function') continue
+        target[name]=function(...args){
+          const start=performance.now()
+          const original=tag==='rays'&&name==='pack'?this.texture:null
+          if(tag==='rays'&&name==='send'){
+            const [offset,length]=args, width=this.texture.getSize().width
+            const rows=Math.ceil((offset+length)/width)-Math.floor(offset/width)
+            p.geometry.patches++
+            p.geometry.patchBytes+=16*(rows===1?length:width*rows)
+          }
+          try{return run.apply(this,args)}
+          finally{
+            const t=performance.now(),elapsed=t-start
+            if(tag==='rays'&&name==='pack'&&original!==this.texture){
+              p.geometry.allocations++
+              p.geometry.wholeBytes+=this.data.byteLength
+            }
+            if(elapsed>=5)p.stalls.push({t,elapsed,source:tag+'.'+name,at:p.frames.length})
+          }
+        }
+      }
+    }
+  }
   let previous,begin,prior=0,good=0
   window.__beforeFlightFrame=()=>{begin=performance.now()}
   window.__afterFlightFrame=({canvas,lumen,planetScene,scene,describe})=>{
@@ -33,6 +74,7 @@ function observe(){
     const f={t,dt:previous?t-previous:0,cpu:t-begin,draws:scene.getEngine()._drawCalls.current-prior,meshes:scene.meshes.length,active:scene.getActiveMeshes().length,triangles:lumen.web.triangles}
     prior+=f.draws
     previous=t
+    if(stalls&&!p.stalls)track(scene,lumen)
     p.frames.push(f)
     const mark=(k,v)=>{if(v)p.marks[k]??=Math.round(t);return v}
     mark('covered',g?.covered)
@@ -60,7 +102,7 @@ try{
     page.on('pageerror',e=>errors.push(String(e)))
     page.on('console',m=>{if(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop/i.test(m.text()))errors.push(m.text().slice(0,340))})
     try{
-      await page.addInitScript(observe)
+      await page.addInitScript(observe,!!values.stalls)
       await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+flight,{waitUntil:'domcontentloaded'})
       await page.waitForFunction(()=>window.times?.fullyDrawn||document.querySelector('.fault'),null,{timeout})
     }catch(e){
