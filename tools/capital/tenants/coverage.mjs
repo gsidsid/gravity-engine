@@ -7,12 +7,12 @@ import {library,root} from '../terrace/load.mjs'
 
 export async function readCity(mission){
   const {initSync,site_plan}=await import(new URL('../pkg/gravity.js',root))
-  const {worldFor}=await library('../simulation/worlds.ts')
+  const {worldFor,siteFor}=await library('../simulation/worlds.ts')
   const {streetPlan}=await library('projectors/plan.ts')
   initSync({module:readFileSync(new URL('../pkg/gravity_bg.wasm',root))})
   const theme=({snowport:'ice',spaceport:'alpine',dustport:'badlands'})[mission]
   if(!theme)throw Error('Expected spaceport, snowport or dustport')
-  const site=JSON.parse(site_plan(JSON.stringify(worldFor({mission}))))
+  const site=JSON.parse(site_plan(JSON.stringify(worldFor({mission,...siteFor(mission)}))))
   return {city:streetPlan(site.capital),original:site.capital,site,theme}
 }
 

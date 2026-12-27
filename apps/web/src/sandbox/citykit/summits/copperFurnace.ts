@@ -1,6 +1,6 @@
 import type { Yard } from '../../urban/admiralty/works'
 import { type V, Y, cross, sub } from '../../vessel/geometry'
-import { basalt, coat, nickel, pier, seal, seat, trench } from './section'
+import { basalt, nickel, pier, seal, seat, trench } from './section'
 import { hood, screen, runner } from './duct'
 import { alloy, binder, bloom, brick, casting, ember, feed, fired, oil, refractory, slag, warning } from './copperCast'
 
@@ -60,7 +60,7 @@ function battery(d:Yard,x:number,s:number) {
   })
   pier(d,oil,[Math.min(b,c),Math.max(b,c),346,513.79,-96.81,46.11],8.61,2,{
     [s<0?'west':'east']:[[359,381,'return',7],[428,441,'view',9],[445,453,'office',9]],
-    rear:[[389.13,433.64,'return',9],[478.71,488.55,'view',8]],
+    rear:[[389.13,433.64,'return',9],[494.63,505.14,'view',8]],
   })
   const p=x+s*74.7
   casting(d,basalt,p,157.46,340.91,56.67,54.11,68.26,8.72,2.32)

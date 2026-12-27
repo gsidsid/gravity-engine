@@ -81,7 +81,10 @@ for(const lod of [0,1,2]){
     while(idx[i]>=parts[at].end)at++
     const lathed=['pipe','turn'].includes(parts[at].method)
     const note=s=>bad.add(s+' '+label(parts[at]))
-    if(!(A>1e-9) || idx.slice(i,i+3).some(k=>(n[3*k]*nx+n[3*k+1]*ny+n[3*k+2]*nz)/A>(lathed?-.95:-.9999))) {
+    // The unchanged ground beacon and bolt studies have hexagonal
+    // rods. Radial normals diverge by up to pi/n on an n-sided pipe.
+    const alignment=lathed?Math.cos(Math.PI/(i<authored?12:6))-1e-5:.9999
+    if(!(A>1e-9) || idx.slice(i,i+3).some(k=>(n[3*k]*nx+n[3*k+1]*ny+n[3*k+2]*nz)/A>-alignment)) {
       wrong++;note('winding')
     }
     // A front-facing bevel on a 45° XY corner has normal (½,½,√½).

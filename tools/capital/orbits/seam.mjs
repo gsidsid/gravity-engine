@@ -13,7 +13,9 @@ const {paving}=await library('orbits/alignment.ts')
 const {deck}=await library('../urban/motorways/deck.ts')
 const {loops}=orbits(city),chunks=sections(loops)
 const theme={spaceport:'alpine',snowport:'ice',dustport:'badlands'}[name]
-const levels=process.argv[4]??'012'
+// Snapshot flags such as "saved globe" are independent of the LOD
+// selection. Never coerce a flag into an invalid geometric detail.
+const levels=process.argv.slice(3).find(s=>/^[012]+$/.test(s))??'012'
 assert.equal(loops.length,2)
 const check=(g,parts,id)=>{
  let bad=0
@@ -55,6 +57,7 @@ function inspect(g,project){
 }
 for(const ch of levels) {
  const level=+ch
+ assert(Number.isInteger(level)&&level>=0&&level<=2)
  const lamp=new Works(),end=capture(lamp)
  shoulder(lamp,theme,level)
  flood(lamp,theme,level)
