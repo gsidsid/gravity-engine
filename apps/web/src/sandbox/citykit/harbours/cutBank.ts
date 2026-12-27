@@ -80,15 +80,73 @@ function vent(d:Yard,x:number,w:number,panels:number,high:boolean){
   }
 }
 
-// An exposed low return main continues through the inset course below
-// the spill gates. Sleeves pass through the restrained pipe at each
-// support, and the wide shoes key into the lower wall at z=-1731.
+// A single pressure shell between the two buried sockets. Sweep both
+// returns on a 9.6 m centreline radius. The only end caps are behind
+// the lower wall, including the chamfer beside the outermost sockets.
+function returnPipe({t,mid,fine}:Yard,l:number,r:number,y:number,z:number){
+  const n=fine?20:mid?16:12,steps=fine?8:mid?5:3,bend=9.6
+  const left=l+1.91,right=r-1.91
+  const circle=Array.from({length:n},(_,i)=>{
+    const a=2*Math.PI*i/n
+    return [Math.cos(a),Math.sin(a)]
+  })
+  const section=(x:number,a:number,seat=false)=>{
+    const s=Math.sin(a),c=-Math.cos(a)
+    return circle.map(([u,v])=>{
+      const radius=bend+5.433*u
+      const p:V=[x+radius*s,y+5.433*v,seat?-1721.89:z+bend+radius*c]
+      const normal:V=[s*u,v,c*u]
+      return {p,normal}
+    })
+  }
+  const turn=Math.PI*.5
+  const path=[section(left,-turn,true)]
+  for(let i=-steps;i<=0;i++)path.push(section(left,turn*i/steps))
+  for(let i=0;i<=steps;i++)path.push(section(right,turn*i/steps))
+  path.push(section(right,turn,true))
+  for(const end of [path[0],path.at(-1)!])t.face(end.map(v=>v.p),cast,Z)
+  for(let j=1;j<path.length;j++)for(let i=0;i<n;i++){
+    const k=(i+1)%n
+    const patch=[path[j-1][i],path[j-1][k],path[j][k],path[j][i]]
+    t.face(patch.map(v=>v.p),cast,patch[0].normal,patch.map(v=>v.normal))
+  }
+  for(const x of [left-bend,right+bend]){
+    t.pipe(rib,[x,y,-1736.63],[x,y,-1725.77],7.613,n)
+    if(mid)t.pipe(nickel,[x,y,-1738.19],[x,y,-1736.11],6.552,n)
+  }
+}
+
+// Flanged isolation gate with an overhead actuator. The ochre lock
+// dog on the inspection side remains legible from the service road.
+function lockValve({t,box,fine,mid,feature}:Yard,x:number,y:number,z:number){
+  const n=fine?20:mid?16:12
+  box(marine,x,y,z-.614,11.719,15.844,13.244,2.019)
+  for(const s of sides){
+    t.pipe(weld,[x+s*5.514,y,z],[x+s*7.573,y,z],7.139,n)
+    if(mid)t.pipe(zinc,[x+s*7.369,y,z],[x+s*8.283,y,z],6.233,n)
+  }
+  t.pipe(rib,[x,y+7.411,z],[x,y+11.731,z],3.118,n,2.16)
+  box(weld,x+1.32,y+11.734,z,8.021,3.982,5.714,.823)
+  t.pipe(ink,[x,y,z-6.927],[x,y,z-9.438],5.011,n,4.583)
+  t.beam(feature,[x-2.136,y-2.136,z-9.849],[x+2.136,y+2.136,z-9.849],1.782,1.673,.317)
+  if(!mid)return
+  t.pipe(zinc,[x,y,z-10.216],[x,y,z-11.124],1.13,6)
+  box(rescue,x+4.389,y+11.814,z-2.962,1.113,2.197,.672,.21)
+  if(fine)for(const s of sides)for(const k of sides){
+    const a=x+4.415*s,b=y+5.436*k
+    t.pipe(nickel,[a,b,z-6.926],[a,b,z-7.94],.529,6)
+  }
+}
+
+// Sleeves pass through the restrained pipe at each support. Set the
+// lock in a free bay between shoes, clear of the elbows at either end.
 function drain(d:Yard,l:number,r:number,axis:number,count:number) {
   const {t,box,mid,fine}=d
-  const z=-1749.68
-  t.pipe(cast,[l,axis,z],[r,axis,z],5.433,fine?20:mid?14:10)
+  const z=-1749.68,pitch=(r-l-13.766)/(count-1)
+  returnPipe(d,l,r,axis,z)
+  lockValve(d,l+6.883+pitch*(count===5?2.5:.5),axis,z)
   for(let i=0;i<count;i++){
-    const x=l+6.883+(r-l-13.766)*i/(count-1)
+    const x=l+6.883+pitch*i
     box(rib,x,axis,-1738.81,10.332,16.419,22.493,2.433)
     t.pipe(i===0?rescue:weld,[x-2.816,axis,z],[x+2.816,axis,z],6.861,mid?14:10)
     if(mid)for(const s of sides){
