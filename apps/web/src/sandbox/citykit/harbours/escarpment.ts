@@ -32,11 +32,12 @@ function noise(i:number,j:number,k:number){
 // A bed follows its own geological strike. The low courses bear directly
 // on terrain. Further up the exposed rock rotates into the deep caisson.
 // Use common section boundaries in every drawing and in the flight book.
-function outcrop({seed,rows,scree}:Bed,solid:Volume[]){
+function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
   const width=Math.max(...rows.map(([,l,r,b,f])=>r-l+f-b))
   const fan=scree&&rows.every(([,l,r,b,f],j)=>!j||(
     l>=rows[j-1][1]&&r<=rows[j-1][2]&&b>=rows[j-1][3]&&f<=rows[j-1][4]))
-  const n=fan?Math.min(68,Math.max(26,Math.ceil(width/14)))
+  const n=ridge?Math.min(49,Math.max(23,Math.ceil(width/19)))
+    :fan?Math.min(68,Math.max(26,Math.ceil(width/14)))
     :scree?Math.min(54,Math.max(24,Math.ceil(width/26))):18+seed%7
   const rays=Array.from({length:n},(_,i)=>{
     const a=(i+.24*noise(i,1,seed))*Math.PI*2/n+seed*.139
@@ -64,7 +65,9 @@ function outcrop({seed,rows,scree}:Bed,solid:Volume[]){
       const drift=.041*Math.sin(.027*y+6*c+seed)+.028*Math.cos(.051*y+12*s)
       const radius=scree?.853+.046*vein+seam+.451*drift+.016*offset:.829+.074*vein+drift+.026*offset
       if(fan){
-        const face=.918+.021*vein+.48*seam
+        // Wider fields of fluted stone behind the summit. The same
+        // radial fissure appears at each height, including the toe.
+        const face=ridge?.901+.058*vein+.87*seam:.918+.021*vein+.48*seam
         const rubble=Math.min(1,Math.max(0,(-y-382)/212))
         const edge=1/Math.max(.024,.5*Math.hypot(s*(r-l),c*(f-b)))
         const cleave=Math.max(0,Math.min(1,.184+.77*Math.sin(4*s-6*c+layer)+.27*vein))
@@ -84,7 +87,7 @@ function outcrop({seed,rows,scree}:Bed,solid:Volume[]){
   rings[0].forEach((p,i)=>{p[1]+=8.6+4.4*noise(i,37,seed)})
   for(let j=1;j<rows.length;j++){
     const a=rows[j-1],b=rows[j]
-    const pitch=fan?(a[0]<-520?18:25):32
+    const pitch=ridge?(a[0]<-520?24:29):fan?(a[0]<-520?18:25):32
     const count=Math.max(2,Math.round((b[0]-a[0])/pitch))
     let low=Infinity,high=-Infinity,back=Infinity,front=-Infinity
     const first=rings.length-1
