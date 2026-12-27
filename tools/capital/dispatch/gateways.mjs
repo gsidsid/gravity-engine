@@ -29,10 +29,10 @@ for(const [i,road]of (c.motorways??[]).entries()){
 }
 console.log(JSON.stringify(approaches))
 const boxes=Array.from({length:150},(_,i)=>({min:0,top:0,hits:0}))
-for(const {box:[x,z,u,v,h,d,c,s]} of capitalBoxes(c)){
+for(const {box:[x,z,u,v,h,d,cos,s]} of capitalBoxes(c)){
  const [a,b,l]=shift([x,h,z])
  if(Math.abs(l)>u+v+80||a+u+v<1||a-u-v>14500)continue
- const dx=Math.abs(c*p.dx-s*p.dz),dz=Math.abs(s*p.dx+c*p.dz)
+ const dx=Math.abs(cos*p.dx-s*p.dz),dz=Math.abs(s*p.dx+cos*p.dz)
  const half=u*dx+v*dz
  if(Math.abs(l)>u*dz+v*dx+26)continue
  for(let i=Math.max(0,Math.floor((a-half)*.01));i<Math.min(boxes.length,(a+half)/100);i++){

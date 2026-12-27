@@ -3,11 +3,12 @@
 // negative clock times and both bridge approach headings.
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { library } from '../terrace/load.mjs'
+import { Works, library } from '../terrace/load.mjs'
 const { timetable, portService, orient, pickup, saloon, cab, platen, streetMouth, noseStop, truck } =
   await library('../urban/fleet/servicePath.ts')
 const { lines } = await library('mobility/lines.ts')
 const { portRail } = await library('mobility/portway.ts')
+const { railStock } = await library('../urban/fleet/serviceStock.ts')
 const { liftX } = await library('interline/bayframe.ts')
 const { axles,spec } = await library('../urban/fleet/schedule.ts')
 const { campAxles,campSpec } = await library('../urban/fleet/bodyworkCampFrame.ts')
@@ -16,6 +17,51 @@ const near=(a,b,t=1e-6)=>Math.abs(a-b)<=t
 const fmt=a=>a.map(x=>+x.toFixed(6)).join(',')
 let tested=0,roads=0,trains=0,observed=0,maxGap=0,maxRail=0,maxDeck=0,bad=0,ordinal=0
 let p1=0,p1samples=0,realPlans=0
+// Test the assembled runtime body, not only the public +X workshop
+// drawing. Its glass has to resolve a long horizontal train interior
+// while the instanced carriage sill still faces the actual platform.
+function stockCheck() {
+  let bodies=0,panes=0
+  const line={x:172,z:-61,dx:.8,dz:-.6,length:384}
+  for(const theme of ['alpine','badlands','ice'])for(const detail of [0,1,2])
+    for(const model of [cab,saloon,truck]) {
+      const w=new Works()
+      railStock(w,theme,detail,model)
+      const {pos,norm,uv}=w.g
+      const failures=new Set()
+      const facing=model===cab ? -1 : 1
+      orient(matrix,0,line,{x:-112,z:8,y:-416,facing,slope:0,model})
+      let end=-Infinity,start=Infinity,top=-Infinity,base=Infinity,half=0
+      let windows=0,inside=Infinity,outside=-Infinity
+      for(let i=0;i<pos.length;i+=3){
+        const a=pos[i],b=pos[i+1],c=pos[i+2]
+        const x=matrix[0]*a+matrix[8]*c,z=matrix[2]*a+matrix[10]*c
+        const run=(x*line.dx+z*line.dz)*facing
+        const side=(z*line.dx-x*line.dz)*facing
+        if(!near(run,model===truck?a:c,1e-5)||!near(side,model===truck?c:-a,1e-5))
+          failures.add('body basis')
+        start=Math.min(start,run);end=Math.max(end,run)
+        top=Math.max(top,b);base=Math.min(base,b)
+        half=Math.max(half,Math.abs(side))
+        const j=2*i/3
+        if(uv[j]<0&&uv[j]>-.25&&uv[j+1]<=-10&&uv[j+1]>=-11){
+          if(Math.abs(a)<2.1||Math.abs(norm[i])<.99999)failures.add('glass axes')
+          inside=Math.min(inside,c)
+          outside=Math.max(outside,c)
+          windows++
+        }
+      }
+      if(model!==truck) {
+        if(!near(start,-11,1e-5)||!near(end,11,1e-5))failures.add('couplers')
+        if(windows<16||outside-inside<10)failures.add('glazing width')
+      } else if(!near(base,0,.001))failures.add('bogie contact')
+      if(half>2.75||base<-.001||top>5.7)failures.add('clearance')
+      if(failures.size)console.log('stock',theme,detail,model,fmt([start,end,base,top,half,inside,outside]),[...failures])
+      bad+=failures.size; bodies++;panes+=windows
+    }
+  console.log('runtime stock assemblies',bodies,'signed glass vertices',panes)
+}
+stockCheck()
 function portCheck(line,name) {
   const {trains,lanes}=portService(line),errors=new Set()
   const test=(ok,reason)=>{if(!ok)errors.add(reason)}
@@ -94,7 +140,7 @@ function check(line,name) {
     const dot=(a,b)=>matrix[a]*matrix[b]+matrix[a+1]*matrix[b+1]+matrix[a+2]*matrix[b+2]
     for(const axis of [0,4,8]) for(const other of [0,4,8])
       test(near(dot(axis,other),+(axis===other),2e-6),'scale or skew')
-    const k=p.model<saloon ? 8 : 0
+    const k=p.model<platen ? 8 : 0
     test((matrix[k]*line.dx+matrix[k+2]*line.dz)*p.facing>.98,'facing')
     observed++
   }
