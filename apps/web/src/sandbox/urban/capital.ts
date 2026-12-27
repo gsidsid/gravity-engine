@@ -42,14 +42,14 @@ import {beacons} from './beacons'
 /** The upper streets have one shared survey for all levels of detail.
  * Contract a district into its silhouette at distance. Only addresses
  * within walking range request the full ground-floor shop and trim. */
-export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hardware:Facilities,roadsBelow:readonly Road[]=[],dock?:TransformNode){
+export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hardware:Facilities,roadsBelow:readonly Road[]=[],dock?:TransformNode,entry?:{share:number}){
   const profiles:Profile[]=[]
   const templates=new Uint16Array(city.houses.length+(city.frontage?.length??0))
   const select=commissionsForStreet()
   const archived=elevations(theme)
   const sky=daylight(root,city,profiles,templates,archived?.paper)
   const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0)
-  const streets=new Streets(root,hardware,sky)
+  const streets=new Streets(root,hardware,sky,entry)
   const plazas=plazaPlan(city)
   yield
   const worksites=constructionPlan(city)

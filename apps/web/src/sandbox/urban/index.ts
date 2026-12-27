@@ -1,5 +1,6 @@
 import type {Vector3} from '@babylonjs/core/Maths/math.vector'
 import { raise } from '../port/raise'
+import { alongside } from '../view/alongside'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PortTheme } from '../berths/reserve'
@@ -37,7 +38,7 @@ function premises(yard:Yard, lot:UrbanLot, theme:PortTheme){
 
 /** One survey for buildings, planted courtyards, rail transfers, public
  * decks and satellite stands. All coordinates are metres above sea level. */
-export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,theme:PortTheme,hardware:Facilities,port?:TransformNode){
+export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,theme:PortTheme,hardware:Facilities,port?:TransformNode,entry?:{share:number}){
   const root=new TransformNode('City streets',scene)
   root.parent=parent
   const works=new Works()
@@ -66,9 +67,11 @@ export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,t
     overlook(yard,x,y,z,heading(c,s),theme,depth,road,grade,site.roads)
   arcades(yard,site.halls??[],theme,site.roads)
   if(site.capital)quays(yard,site.capital.quays,theme)
-  const standing = yield* raise(yard, root,hardware)
   const dock=port&&site.districts.some(d=>d.openGround)?port:undefined
-  const city=site.capital?yield* metropolis(root,site.capital,theme,hardware,site.roads,dock):undefined
+  const buildings=raise(yard,root,hardware)
+  const [city,standing]=site.capital?
+    yield* alongside(metropolis(root,site.capital,theme,hardware,site.roads,dock,entry),buildings,value=>value.dispose()):
+    [undefined,yield* buildings]
   const lights=signals(scene,root,works)
   return {
     update(time:number,eye:Eye,sun:Vector3,wind:readonly number[]){

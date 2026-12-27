@@ -10,6 +10,9 @@ import { RADIUS } from '../simulation/body'
 import type { SitePlan } from '../simulation/sites'
 import type { WorldKey } from '../simulation/worlds'
 import { outline, passengerOutline } from '../view/outline'
+import { cityOutline } from '../view/cityOutline'
+import { revealWeight } from '../view/handover'
+import { wait, type Slices } from '../view/slices'
 import type { neighborOf } from '../view/neighbor'
 import { portHalfExtents } from '../land/field'
 import { fall } from '../land/curve'
@@ -172,6 +175,11 @@ export function distantPort(scene: Scene, world: WorldKey) {
   let upper: TransformNode | undefined, gate: Block | undefined
   let proxy: Mesh | undefined, authored: Mesh | undefined
   let fieldDone = false
+  const entry = { share: 0 }
+  const first = revealWeight(.48), last = revealWeight(.62)
+  let skyline: ReturnType<typeof cityOutline> | undefined, drawn = false
+  let cityPaint: ReturnType<typeof finish> | undefined
+  const rows: Mesh[] = []
   function acceptGate() {
     if (!upper || !gate || !terminalPaint) return
     authored = upload(gate, upper, terminalPaint)
@@ -190,12 +198,42 @@ export function distantPort(scene: Scene, world: WorldKey) {
   const rough: Mesh[] = [],
     waiting: Mesh[] = []
   const follow = scene.onBeforeRenderObservable.add(() => {
+    if (cityPaint instanceof ShaderMaterial) {
+      cityPaint.setFloat('restore', base - root.position.y)
+      if (drawn) cityPaint.setFloat('upper', first(scene.getEngine().getDeltaTime()/1000, true))
+    }
     if (district instanceof ShaderMaterial) district.setFloat('restore', base - root.position.y)
     if (terminalPaint instanceof ShaderMaterial) terminalPaint.setFloat('restore', base - root.position.y)
     if (proxy && authored?.isReady(true)) {
       authored.setEnabled(true)
       proxy.dispose()
       proxy = undefined
+    }
+  })
+  const neighborhoods = scene.onAfterRenderObservable.add(() => {
+    if (!gone && skyline && cityPaint) {
+      const until = performance.now() + 1
+      do {
+        const step = skyline.next()
+        if (step.done) {
+          if (rows.every(m => m.isReady(true))) {
+            skyline = undefined
+            drawn = true
+            scene.onAfterRenderObservable.remove(neighborhoods)
+          }
+          break
+        }
+        if (step.value) {
+          const mesh = upload(step.value, root, cityPaint)
+          if (mesh) {
+            // A parcel never moves within the batch. Only its parent
+            // recentres. Transform the aggregate bounds once per draw.
+            mesh.doNotSyncBoundingInfo = true
+            mesh.onAfterWorldMatrixUpdateObservable.add(() => mesh._updateBoundingInfo())
+            rows.push(mesh)
+          }
+        }
+      } while (performance.now() < until)
     }
   })
   const after = scene.onAfterRenderObservable.add(() => {
@@ -262,10 +300,16 @@ export function distantPort(scene: Scene, world: WorldKey) {
   }
   return {
     root,
+    entry,
     survey(plan: SitePlan) {
       if (gone || surveyed) return
       surveyed = true
       root.position.y = base = plan.base
+      if (plan.capital?.wards?.length && lit) {
+        skyline = cityOutline(plan.capital, base, world.theme)
+        cityPaint = finish(scene, true, true)
+        if (cityPaint instanceof ShaderMaterial) cityPaint.setFloat('upper', 0)
+      } else scene.onAfterRenderObservable.remove(neighborhoods)
       const { terminal, arrivals, districts } = outline(plan, world.theme)
       if (!replaced)
         for (const block of terminal) {
@@ -307,8 +351,37 @@ export function distantPort(scene: Scene, world: WorldKey) {
     get stands() {
       return stands
     },
+    *releaseCity(): Slices<void> {
+      // The first update installs the visible placements and starts their
+      // material variants. Keep both passenger and street outlines until then.
+      yield wait
+      let pending = scene.meshes.filter(m => m.metadata?.cityEntry === entry && m.isVisible && m.isEnabled())
+      while (!gone && lit && root.isEnabled() && pending.length) {
+        const missing: typeof pending = []
+        for (const mesh of pending) {
+          if (!mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible && !mesh.isReady(true)) {
+            for (const sub of mesh.subMeshes ?? []) {
+              const effect = sub.effect ?? mesh.material?.getEffect()
+              if (effect?.allFallbacksProcessed() && effect.getCompilationError())
+                throw Error(mesh.name + ': ' + effect.getCompilationError())
+            }
+            missing.push(mesh)
+          }
+          yield
+        }
+        pending = missing
+        if (pending.length) yield wait
+      }
+      while (!gone && lit && root.isEnabled() && entry.share < 1) {
+        entry.share = last(scene.getEngine().getDeltaTime()/1000, true)
+        for (const paint of [terminalPaint, cityPaint])
+          if (paint instanceof ShaderMaterial) paint.setFloat('lower', entry.share)
+        if (entry.share < 1) yield wait
+      }
+      entry.share = 1
+    },
     retireField() {
-      if (gone || !upper) return false
+      if (gone || (!upper && !cityPaint)) return false
       if (!fieldDone) {
         fieldDone = true
         clearTimeout(stop)
@@ -327,8 +400,12 @@ export function distantPort(scene: Scene, world: WorldKey) {
       worker?.terminate()
       pending = undefined
       scene.onAfterRenderObservable.remove(after)
+      scene.onAfterRenderObservable.remove(neighborhoods)
       scene.onBeforeRenderObservable.remove(follow)
       root.dispose()
+      skyline = undefined
+      rows.length = 0
+      cityPaint?.dispose()
       terminalPaint?.dispose()
       district?.dispose()
       extra?.dispose()

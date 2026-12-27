@@ -302,7 +302,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    let city:typeof import('./city')|undefined
    const failed=(e:unknown)=>{if(!retired)onFailure(String(e))}
    import('./terminal').then(m=>{terminal=m},failed)
-   import('./city').then(m=>{city=m},failed)
+   import('./city').then(m=>{if(!retired){city=m;m.primeElevations(theme)}},failed)
    const location={...world,seed:designSeed(world)}
    const web=webOf(scene),theme=portTheme(world.theme)
    const site=wings=new TransformNode('Settlement',scene)
@@ -368,7 +368,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
          transit=yield* city!.regionalTransit(scene,site,{...land!.data,seat,seed:location.seed},plan,hub!.hardware)
          yield
        }
-       boroughs=yield* city!.neighbourhoods(scene,site,plan,theme,hub!.hardware,hub!.receiving?hub!.root:undefined)
+       boroughs=yield* city!.neighbourhoods(scene,site,plan,theme,hub!.hardware,hub!.receiving?hub!.root:undefined,sketch?.entry)
+       if(sketch)yield* sketch.releaseCity()
        sketch?.dispose();sketch=undefined
      },
    }]

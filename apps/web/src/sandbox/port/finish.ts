@@ -452,7 +452,7 @@ export class PortFinish extends MaterialPluginBase {
     }
     ubo.updateFloat('portTime', this.field.time)
     ubo.updateFloat('portClimate', this.field.climate)
-    ubo.updateFloat('portShare', pipelineOf(scene)?.portShare ?? 1)
+    ubo.updateFloat('portShare', Math.min(pipelineOf(scene)?.portShare ?? 1, sub.getMesh().metadata?.cityEntry?.share ?? 1))
   }
   override getCustomCode(stage: string): Record<string, string> {
     const deck = this.name === 'PortDeck'

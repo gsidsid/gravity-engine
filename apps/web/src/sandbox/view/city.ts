@@ -4,6 +4,7 @@ import { portTheme } from '../berths/reserve'
 import { regionalTransit as transit } from '../metropolis'
 import { neighbourhoods as streets } from '../urban'
 import { primeElevations } from './elevations'
+export { primeElevations }
 
 export function regionalTransit(...input: Parameters<typeof transit>) {
   primeElevations(portTheme(input[2].theme))

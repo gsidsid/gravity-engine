@@ -104,7 +104,9 @@ export class Streets {
   private readonly kit:Facilities
   private readonly placeOne=new Float32Array(16)
   private readonly daylight?:Daylight
-  constructor(root:TransformNode,kit:Facilities,sky?:Daylight){
+  private readonly entry?:{share:number}
+  constructor(root:TransformNode,kit:Facilities,sky?:Daylight,entry?:{share:number}){
+    this.entry=entry
     this.daylight=sky
     this.root=root
     root.onDisposeObservable.addOnce(()=>this.terminal.dispose())
@@ -145,7 +147,7 @@ export class Streets {
       mesh=yield* worksMesh(works,this.kit.material,this.workshop,name)
       model.sources=this.lights?sources(mesh,works.lamps):undefined
     }
-    mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,daylight:this.daylight}
+    mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,daylight:this.daylight,cityEntry:this.entry}
     mesh.alwaysSelectAsActiveMesh=true
     mesh.doNotSyncBoundingInfo=true
     mesh.isVisible=false
