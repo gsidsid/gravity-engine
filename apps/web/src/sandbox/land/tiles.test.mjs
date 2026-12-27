@@ -386,12 +386,12 @@ test('a low departure can turn across the second 2 m family during an interrupte
   }
 })
 
-test('a cold forest departure can bank out of view with only one slow family in flight', t => {
+function forestDeparture(t, grain, initial) {
   let now = 1000
   t.mock.method(performance, 'now', () => now)
   const survey = { axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36) }
   const { eye, tiles, root, engine, answer, queue } =
-    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00181)
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => grain)
   const canvas = { dataset: { launch: 'preparing' } }
   t.mock.method(engine, 'getRenderingCanvas', () => canvas)
   const gaze = new Vector3(-.63, -.33, .71).normalize()
@@ -402,21 +402,35 @@ test('a cold forest departure can bank out of view with only one slow family in 
   }
   eye.set(-604, 215, -2480)
   const idle = new Vector3(3, -.6, 0)
-  for (let paid = 0; paid < 244;) {
+  for (let paid = 0; paid < initial;) {
     now += 16
     draw(idle)
     assert.ok(queue.length)
-    for (let i = 0; i < 8 && paid < 244 && queue.length; i++, paid++) answer(queue[0])
+    for (let i = 0; i < 8 && paid < initial && queue.length; i++, paid++) answer(queue[0])
   }
   delete canvas.dataset.launch
   draw(idle)
   assert.ok(tiles.stats.lensReady)
+  const start = now
+  return ([ms,x,height,z,count,vx,vy,vz]) => {
+    now = start + ms
+    for (let i = 0; i < count; i++) answer(queue[0])
+    eye.set(x, 180 + height, z)
+    draw(new Vector3(vx, vy, vz))
+    assert.equal(tiles.stats.metres, 2, 'missed the 2 m grid at ' + ms)
+    assert.ok(tiles.stats.lensReady && tiles.stats.covered)
+    assert.equal(queue.length, 8, 'every worker can refill once the pilot moves')
+    return tiles
+  }
+}
+
+test('a cold forest departure can bank out of view with only one slow family in flight', t => {
   // Rounded eye, height above ground, packet quotas and flight velocity
   // from a 535 m/s forest climb. The camera looks across the course.
   // Its incremental displacement is different from the ship velocity
   // used by the terrain predictor, particularly during the first bank.
-  const start = now
-  for (const [ms, x, height, z, count, vx, vy, vz] of [
+  const draw = forestDeparture(t, .00181, 244)
+  for (const pose of [
     [43,-606,43,-2491,2,-62,313,-430], [133,-609,60,-2514,3,-64,313,-429],
     [202,-615,88,-2553,1,-67,313,-429], [280,-620,108,-2580,0,-68,313,-429],
     [339,-625,131,-2612,1,-71,313,-428], [423,-630,152,-2645,0,-86,173,-499],
@@ -435,13 +449,7 @@ test('a cold forest departure can bank out of view with only one slow family in 
     [1710,-790,236,-3315,1,-154,175,-482], [1758,-797,243,-3335,1,-156,174,-481],
     [1813,-806,253,-3362,1,-160,171,-481],
   ]) {
-    now = start + ms
-    for (let i = 0; i < count; i++) answer(queue[0])
-    eye.set(x, 180 + height, z)
-    draw(new Vector3(vx, vy, vz))
-    assert.equal(tiles.stats.metres, 2, 'missed the 2 m grid at ' + ms)
-    assert.ok(tiles.stats.lensReady && tiles.stats.covered)
-    assert.equal(queue.length, 8, 'every worker can refill once the pilot moves')
+    const tiles = draw(pose), ms = pose[0]
     // This point sits just to the side of the reticle, 450–500 m
     // from the eye. The ship is travelling away from it. Check the
     // mesh actually being drawn, including through the 2 m handoffs.
@@ -451,6 +459,23 @@ test('a cold forest departure can bank out of view with only one slow family in 
       assert.ok(flank && flank.level <= -1, 'coarse forest flank at ' + ms)
     }
   }
+})
+
+test('a cold turn across the third forest grid needs all four siblings by the crossing frame', t => {
+  // 535 m/s departure with only 17 replies before crossing z = -3072.
+  // The eighteenth arrives 78 ms later. Test every pose around the crossing.
+  const draw = forestDeparture(t, .00121, 241)
+  for (const pose of [
+    [33,-605,39,-2485,2,-62,313,-430], [99,-607,51,-2502,1,-63,313,-430],
+    [179,-613,78,-2539,1,-64,313,-429], [277,-620,112,-2586,1,-66,313,-429],
+    [420,-630,154,-2649,1,-80,168,-502], [469,-635,156,-2679,1,-86,2,-528],
+    [632,-649,156,-2764,1,-91,4,-527], [656,-652,156,-2780,1,-91,3,-527],
+    [770,-662,156,-2836,1,-94,3,-527], [832,-669,156,-2875,1,-96,3,-526],
+    [976,-682,156,-2947,1,-100,3,-526], [1022,-687,156,-2972,1,-102,2,-525],
+    [1038,-689,156,-2984,1,-102,2,-525], [1156,-700,156,-3041,1,-105,2,-525],
+    [1183,-704,156,-3059,1,-106,2,-524], [1245,-710,156,-3089,1,-107,2,-524],
+    [1278,-712,156,-3100,0,-108,2,-524], [1323,-719,156,-3130,1,-110,2,-524],
+  ]) draw(pose)
 })
 
 test('a climb facing back over a valley loads the visible 16 m slopes during a contact backlog', t => {

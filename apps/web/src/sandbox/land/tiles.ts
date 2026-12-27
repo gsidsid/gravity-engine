@@ -510,7 +510,12 @@ export function createTiles(
       // out of the old view and cross a whole family before eight stale
       // packets return. At zero velocity viewRank is inactive, so the
       // regular background survey can still take the full batch.
-      if (poised && waiting >= flying - 4 && (!next || next.rank > -.15)) {
+      // A stationary chase camera can still carry a small launch velocity.
+      // Once its lens is ready, one speculative packet per ordinary worker
+      // keeps all three busy. Keep the remaining slots open for the pilot's
+      // first measured bearing, which may be behind the launch camera.
+      const idle = lensReady && !survey?.port && horizon === 1 ? 3 : flying - 4
+      if (poised && waiting >= idle && (!next || next.rank > -.15)) {
         if (stale && lensReady) return
         if (!survey?.port && next && (next.n.level < 0 || lensReady && horizon === 1)) return
       }
