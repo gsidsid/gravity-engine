@@ -8,6 +8,7 @@ import { COARSE } from './haze'
 import { creepGLSL } from './creep'
 import { whirlCount } from './dust'
 import { lampsGLSL } from './lamps'
+import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
 
@@ -312,6 +313,7 @@ export const shadeShader = (
   response +
   hotSkin +
   lampsGLSL +
+  leafGLSL +
   snowNoise +
   cloudGround +
   String.raw`
@@ -548,16 +550,12 @@ void main(){
   vec3 F=f0+max(vec3(0.),vec3(edge)-f0)*pow(1.-vh,5.);
   // Hardly anything shines through what lies on a lamp or a window.
   vec3 light=unpack(drawn.rgb)*(kind==4?.04:kindled);
-  // The leaves of one spray share a normal here but point every way in truth:
-  // a crown glitters a little and never flashes as one mirror.
-  if(kind==3)D=.3183;
-  light+=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F*(kind==3?.35:1.));
-  if(kind==3){
-    float through=max(0.,-dot(N,sunward));
-    light+=sunLight*sun*through*body*vec3(.9,1.1,.45)*.22;
+  if(kind!=3)light+=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F);
+  else{
+    light+=sunLight*sun*leafSun(N,V,sunward,body,rough);
     // The sky shines through as well. Seen from below, a leaf is lit by what
     // falls on its other face.
-    if(skyMips>0.)light+=body*b.rgb*ao*vec3(.9,1.1,.45)*.4*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
+    if(skyMips>0.)light+=body*b.rgb*ao*leafThin*.6*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
   }
   if(pooled>.5){
     // Buildings have the light of their own lamps baked in, natural ground and

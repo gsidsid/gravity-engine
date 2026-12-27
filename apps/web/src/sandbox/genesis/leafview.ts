@@ -89,6 +89,9 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
     position=foot+way*long_*.5+(across*uv.x+along*uv.y)*one*open;
     leafForm=vec4(3.,wide_,kindField[kind].x,shoot?1.:0.);
     leafUv=uv;leafAcross=across;treeNormal=shoot?normalize(toEye+.6*face):face;
+    // Leaves turn to the light, so they lean out of the crown they grew in and
+    // not towards whoever looks. This shades the crown as one round body.
+    treeNormal=normalize(treeNormal*.55+leafLight.yzw/max(.12,length(leafLight.yzw))+vec3(0.,.25,0.));
     return;
   }
   if(what==2){
