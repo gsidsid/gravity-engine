@@ -78,16 +78,76 @@ if (process.argv.includes('--gpu'))
             if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL draw failed')
             return Array.from(pixels).filter((_, i) => i % 4 === 0 || i % 4 === 2)
           }
-          return [draw(0), draw(-0.006), draw(-0.094), draw(-0.094, false)]
+          const distances = [draw(0), draw(-0.006), draw(-0.094), draw(-0.094, false)]
+          // Look straight down through the last 44% of an overcast deck.
+          gl.uniformMatrix4fv(
+            at('fromScreen'),
+            false,
+            [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+          )
+          gl.uniformMatrix4fv(at('before'), false, [1, 0, 0, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0, 0, 0, 1])
+          gl.uniform1f(at('veiled'), 1)
+          const clear = [
+            [0, 0, 0, 255],
+            [0, 0, 0, 0],
+          ]
+          const bank = [
+            [48, 42, 36, 143],
+            [9, 0, 1, 112],
+          ]
+          function cross(previous, current, metres) {
+            gl.uniform3f(at('went'), 0, metres / 1000, 0)
+            const inputs = [current[0], previous[0], current[1], previous[1]]
+            inputs.forEach((data, i) => {
+              gl.activeTexture(gl.TEXTURE0 + i)
+              gl.texSubImage2D(
+                gl.TEXTURE_2D,
+                0,
+                0,
+                0,
+                1,
+                1,
+                gl.RGBA,
+                gl.UNSIGNED_BYTE,
+                new Uint8Array(data),
+              )
+            })
+            gl.drawArrays(gl.TRIANGLES, 0, 3)
+            return [0, 1].map((i) => {
+              const rgba = new Uint8Array(4)
+              gl.readBuffer(gl.COLOR_ATTACHMENT0 + i)
+              gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+              if (gl.getError() !== gl.NO_ERROR) throw Error('Cloud crossing failed')
+              return Array.from(rgba)
+            })
+          }
+          const falling = cross(bank, clear, -81)
+          return {
+            distances,
+            falling,
+            after: cross(falling, clear, -81),
+            rising: cross(clear, bank, 81),
+            slow: cross(bank, clear, -6),
+            jump: cross(bank, clear, -350),
+            far: cross([bank[0], [48, 0, 28, 112]], clear, -81),
+          }
         },
         { shader: keepShader, side: cloudBlock },
       )
-      const [still, slow, fast, globe] = rows
+      const [still, slow, fast, globe] = rows.distances
       for (const [i, v] of fast.entries()) {
         assert.equal(v, i % 2 ? 12 : 18)
         assert.ok(v < slow[i] && slow[i] < still[i])
         if (!(i % 2)) assert.equal(globe[i], still[i])
       }
+      for (const [light] of [rows.falling, rows.rising]) {
+        assert.ok(Math.abs(light[3] - 199) <= 1, JSON.stringify(light))
+        assert.ok(Math.abs(light[0] - 24) <= 1)
+      }
+      assert.equal(rows.falling[1][3], 0)
+      assert.equal(rows.rising[1][3], 112)
+      for (const [light] of [rows.after, rows.slow, rows.jump, rows.far])
+        assert.deepEqual(light, [0, 0, 0, 255])
     } finally {
       await browser.close()
     }

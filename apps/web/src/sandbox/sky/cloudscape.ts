@@ -710,7 +710,7 @@ vec4 oldAt(vec2 seat){
     +textureLod(oldLight,vec2(d.x,b.y),0.)*w3.x*w.y+textureLod(oldLight,vec2(b.x,d.y),0.)*w.x*w3.y;
   return s/(w.x*w.y+w.x*(w0.y+w3.y)+w.y*(w0.x+w3.x));
 }
-void main(){
+void reconstruct(){
   ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(newLight,0),s=clamp(p/${cloudBlock},ivec2(0),size-1);
   bool fresh=p-${cloudBlock}*s==turn;
   vec2 at=(vec2(p-turn)/${cloudBlock}.+.5)/vec2(size);
@@ -777,6 +777,36 @@ void main(){
   far_*=max(0.,1.-light.a-veiled*beside.g);
   beside.r=far_.x;
   if(veiled>.5)beside.b=far_.y;
+}
+void main(){
+  reconstruct();
+  if(veiled<.5)return;
+  // A fast descent can cross the translucent underside of a sheet in
+  // a frame or two. Expose the part right at the lens over that interval.
+  // Keep its unexposed opacity in the spare channel: a clear frame must
+  // never contribute the previous cloud again on the next frame.
+  float body=max(0.,1.-light.a-beside.g);
+  beside.a=body;
+  if(known<1.||abs(went.y)<=.025||length(went)>=.24||beside.g>.001||beside.b>.06*body)return;
+  vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec3 d=normalize(p.xyz/p.w);
+  vec4 prior=before*vec4(turned*d,0.);
+  if(abs(d.y)<=.4||prior.w<=0.)return;
+  // Avoid dragging streaks through a turn, an ice layer or a distant bank.
+  float swing=length(.5*prior.xy/prior.w+.5-vUV);
+  if(swing>=.025)return;
+  vec4 there=textureLod(oldBeside,vUV,0.);
+  float change=abs(body-there.a);
+  if(there.g>.001||change<=.03)return;
+  vec4 old=textureLod(oldLight,vUV,0.);
+  float was=max(.001,1.-old.a-there.g);
+  float front=max(beside.b/max(.001,body),there.b/was);
+  float exposure=.5*smoothstep(.03,.16,change)*(1.-smoothstep(.015,.06,front))
+    *smoothstep(.025,.07,abs(went.y))*(1.-smoothstep(.18,.24,length(went)))
+    *smoothstep(.4,.6,abs(d.y))*(1.-smoothstep(.008,.025,swing));
+  float scale=there.a/was;
+  light=mix(light,vec4(scale*old.rgb,1.-there.a),exposure);
+  beside.rgb=mix(beside.rgb,scale*there.rgb,exposure);
 }`
 
 /** Draws the clouds of one view, for the sky to look up. `second`
