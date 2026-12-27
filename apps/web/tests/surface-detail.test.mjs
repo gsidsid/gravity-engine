@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import { Scene } from '@babylonjs/core/scene.js'
+import { inSight, sight } from '../src/sandbox/land/footprint.ts'
+import { gravelBed, litterTexels, strew } from '../src/sandbox/land/gravel.ts'
+import {
+  coarsest,
+  largest,
+  least,
+  row,
+  side,
+  smallest,
+  splitFor,
+  stonePrefix,
+  stride,
+  top,
+} from '../src/sandbox/land/rubble.ts'
+import {
+  bladeBytes,
+  bladeRange,
+  bladeShare,
+  channels,
+  lawnReach,
+  levels,
+  shareAt,
+  sow,
+  span,
+  steps,
+  stretchFor,
+  thinning,
+} from '../src/sandbox/genesis/pasture.ts'
+
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
+    }
+    return next(name, context)
+  },
+})
+const { createBoulders } = await import('../src/sandbox/land/boulders.ts')
+hooks.deregister()
+
+// Pilot lens at the flight seat in view/dolly.ts.
+const fov = 1.08
+const pixel = (2 * Math.tan(fov / 2)) / 1080
+
+test('the first useful width comes from the same pitch and cutoff as the flight worker', () => {
+  const rust = readFileSync(new URL('../../worker/src/planet/stones.rs', import.meta.url), 'utf8')
+  const rubble = readFileSync(
+    new URL('../../../crates/environment/src/planet/rubble.rs', import.meta.url),
+    'utf8',
+  )
+  const pitch = Number(rust.match(/const LARGEST_M: f64 = ([\d.]+);/)[1])
+  const fraction = Number(rubble.match(/if pitch \* ([\d.]+) < least_m/)[1])
+  assert.equal(pitch * fraction, largest)
+  assert.ok(coarsest < top)
+  assert.ok(least * 2 ** coarsest <= largest)
+  assert.ok(least * 2 ** (coarsest + 1) > largest)
+  const min = smallest(splitFor(pixel))
+  assert.ok(Math.abs(min / pixel - 8) < 1e-6)
+  assert.ok(0.5 / 50 > min && 0.5 / 50 < smallest(1))
+  assert.equal(splitFor(0.004), 1)
+  assert.equal(splitFor(0), 1)
+  assert.ok(splitFor(1e-6) <= 2)
+})
+
+test('a lens retains the corners of a plot, even across its guard on turns', () => {
+  for (const aspect of [0.6, 1.75, 2.5]) {
+    const cone = sight(fov, aspect)
+    const x = Math.tan(fov / 2) * aspect,
+      y = Math.tan(fov / 2)
+    assert.ok(inSight(cone, 1, 1 + x * x + y * y, 0))
+    assert.ok(inSight(cone, 1, 1 + (x + 1) ** 2 + y * y, 1))
+    assert.ok(!inSight(cone, -5, 25, 1))
+    assert.ok(inSight(cone, -1, 1, 3))
+  }
+})
+
+test('GPU index prefixes and the ground mask both skip gaps left by paved areas', () => {
+  const stones = new Float32Array(4 * row)
+  ;[1.5, 0.8, 0.18, 0.12].forEach((width, i) => {
+    stones[i * row + 11] = width
+    stones[i * row] = i * 8
+  })
+  const tile = { origin: [0, 0, 0], stones, ranges: Uint32Array.of(0, 12, 0, 0, 12, 6, 18, 6) }
+  assert.equal(stonePrefix(tile, 2), 0)
+  assert.equal(stonePrefix(tile, 0.7), 12)
+  assert.equal(stonePrefix(tile, 0.16), 18)
+  assert.equal(stonePrefix(tile, 0), 24)
+  const chips = new Uint8Array(2 * litterTexels * litterTexels)
+  strew(chips, [tile], 0, 0)
+  const at = (x) =>
+    chips[
+      2 * ((litterTexels / 2) * litterTexels + litterTexels / 2 + Math.floor((x * litterTexels) / 96)) +
+        1
+    ]
+  assert.ok(at(0) > 0)
+  assert.equal(at(8), 0)
+  assert.ok(at(16) > 0)
+  assert.equal(at(24), 0)
+})
+
+test('empty coarse packets respect altitude and a lone valley rock never hides a high ridge', (t) => {
+  const engine = new NullEngine({ renderWidth: 1920, renderHeight: 1080 })
+  const scene = new Scene(engine)
+  const root = new TransformNode('Surface', scene)
+  const eye = new Vector3(-1800, 2046 + 1000, 160)
+  const lens = (scene.activeCamera = new FreeCamera('Cockpit', eye, scene))
+  lens.fov = fov
+  lens.setTarget(eye.add(new Vector3(1, -0.4, 0)))
+  const pending = [],
+    seen = new Set()
+  const rocks = createBoulders(
+    root,
+    { defines: [], samplers: [], uniforms: [] },
+    new Vector4(),
+    [(v) => v, (v) => v],
+    () => true,
+    (k) => pending.push(k),
+    () => 2046,
+  )
+  t.after(() => {
+    rocks.dispose()
+    scene.dispose()
+    engine.dispose()
+  })
+  rocks.update(eye, pixel)
+  assert.equal(pending.length, 0, 'an empty world need not be traversed from 1 km up')
+  eye.y = 2049
+  engine.getDeltaTime = () => 16
+  const update = () => {
+    lens.getViewMatrix(true)
+    rocks.update(eye, pixel)
+    assert.ok(pending.length <= 3, 'flight work stays bounded')
+  }
+  const settle = () => {
+    update()
+    let frames = 0
+    while (!rocks.complete && ++frames <= 150) {
+      for (const key of pending.splice(0)) {
+        const { level, x, z } = key
+        assert.ok(level <= coarsest)
+        const size = side * 2 ** level
+        const under = x === Math.floor(eye.x / size) && z === Math.floor(eye.z / size)
+        const empty = !under || (level > 0 && level < coarsest)
+        const stones = new Float32Array(empty ? 0 : row)
+        const y = level === coarsest ? 1666 : 2046
+        if (stones.length) stones[11] = least * 2 ** level
+        rocks.receive(key, {
+          origin: [x * size, y, z * size],
+          low: y - 1,
+          high: y + 1,
+          stones,
+          vertices: new Uint8Array(empty ? 0 : 3 * stride),
+          indices: empty ? new Uint32Array() : Uint32Array.of(0, 1, 2),
+          ranges: empty ? new Uint32Array() : Uint32Array.of(0, 3),
+          casting: empty ? 0 : 3,
+        })
+        if (under) seen.add(level)
+      }
+      update()
+    }
+    assert.ok(rocks.complete)
+    assert.equal(rocks.busy, false)
+  }
+  settle()
+  assert.equal(seen.size, coarsest + 1)
+  const fine = scene.meshes.find((m) => m.isEnabled() && m.metadata.node.level === 0)
+  assert.ok(fine, 'nearest real rock is present below the ship')
+  assert.ok(rocks.stats.kept < 450)
+  for (let i = 0; i < 16; i++) update()
+  assert.equal(fine.metadata.node.growth, 1)
+  // A resolution change without a camera move must retune the hierarchy.
+  const old = rocks.smallest
+  for (let i = 0; i < 16; i++) rocks.update(eye, 0.003)
+  assert.ok(rocks.smallest > old)
+})
+
+test('gravel packs repeatable concave slopes in the gaps of the existing texture', () => {
+  const bed = gravelBed(39)
+  assert.deepEqual(bed, gravelBed(39))
+  let hills = 0,
+    hollows = 0
+  for (let k = 0; k < bed.length; k += 4) {
+    if (bed[k + 2] > 0) hills++
+    else if (bed[k + 3] < 95 && (bed[k] !== 128 || bed[k + 1] !== 128)) hollows++
+  }
+  assert.ok(hills > 1000 && hollows > 100)
+})
+
+test('the site keeps the same near blades but carries actual meadow grass down from the air', () => {
+  const stretch = stretchFor(pixel)
+  for (const d of [0, 2, 5, 8]) assert.equal(bladeRange(d, stretch), d)
+  const far = lawnReach(stretch)
+  assert.ok(far > 40 && far <= 44)
+  assert.ok(lawnReach(stretchFor(1e-6)) + 3 * span < (32 * span) / 2)
+  assert.ok(bladeShare(bladeRange(35, stretch)) > 0)
+  assert.ok(bladeShare(bladeRange(far, stretch)) < 1e-12)
+  assert.equal(bladeShare(bladeRange(far + 1, stretch)), 0)
+  const ground = [0, 0.6, 1, 0.7, 0.05, 0, 0, 0, 288, 0.2, 0.35, 0.13, 0.09, 0.055, 0]
+  const level = 3
+  const plot = sow({
+    id: 0,
+    world: 26,
+    level,
+    i: 3,
+    j: -2,
+    ground: Float32Array.from({ length: (steps + 1) ** 2 * channels }, (_, k) => ground[k % channels]),
+  })
+  const packed = new Uint8Array(plot.blades)
+  const sown = shareAt(levels[level].from)
+  let last = plot.count
+  for (let d = 11; d <= far + 1; d += 0.05) {
+    const share = bladeShare(bladeRange(d, stretch))
+    assert.ok(share <= thinning.most)
+    const submitted = plot.ranks[Math.ceil(Math.min(1, share / sown) * 32)]
+    assert.ok(submitted <= last)
+    if (submitted < plot.count) assert.ok((packed[submitted * bladeBytes + 12] / 255) * sown >= share)
+    last = submitted
+  }
+  assert.equal(last, 0)
+})

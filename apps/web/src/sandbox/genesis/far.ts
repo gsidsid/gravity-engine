@@ -1,7 +1,7 @@
 import { add, at as address, bell, beside, child, clamp, cos, cross, dot, draw, mix, noise, pow, root, sin, size, smooth, turn, unit, type Key, type P } from './exact.ts'
 import { individual, type Genome, type Species } from './genome.ts'
 import { grow, type Setting } from './grow.ts'
-import { grown, natives, organs } from './natives.ts'
+import { grown, natives, organs, spread } from './natives.ts'
 
 // Trees too far off to grow in full. Each is still the tree that stands there:
 // its trunk and every branch come from the same keys as in `grow.ts`, but the
@@ -406,6 +406,35 @@ function body(list: (Bough & Partial<Piece>)[], trunk: P[], radius: number, heig
   return out
 }
 const mixed = (a: P, b: P, t: number): P => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)]
+
+/** A crown from the same genes while the worker measures the species.
+ * A zero-filled texture would draw a bare trunk on the first approach. */
+export function firstHabits() {
+  const out = new Uint8Array(natives.length * levels * 4)
+  natives.forEach(({ tree, form, genome: g }, i) => {
+    if (!tree) return
+    const width = spread[i], palm = form === 'fronds'
+    const spire = form === 'boughs' && g.middle < 0.1
+    // The top of a palm is a leaf length above the stem. On a spreading
+    // tree the highest twigs are carried up by the outer boughs instead.
+    const rise = palm ? 0.16 + g.leaf_m / g.height_m : Math.max(0, width - 0.26) * 1.5
+    const top = Math.min(highest, tallest + rise)
+    const base = palm ? 1 - 2.2 * width : g.bare - 0.4 * width
+    const peak = palm ? 1 : base + (1 - base) * (spire ? 0.15 : 0.69)
+    const end = Math.min(top, 1.06 + rise * 0.62)
+    for (let l = 0; l < levels; l++) {
+      const y = ((l + 0.5) * top) / levels
+      const h = clamp(y < peak ? (y - base) / (peak - base) : (end - y) / (end - peak))
+      const shape = spire ? h : Math.sqrt(h * (2 - h))
+      const c = (l * natives.length + i) * 4
+      out[c] = store(width * shape * (palm ? 1.15 : spire ? 0.85 : 0.58), 0, widest, 8)
+      out[c + 1] = 64
+      out[c + 2] = store(form === 'boughs' ? 6 * h : shape * shape, 0, 1, 8)
+      out[c + 3] = store(top, tallest, highest, 8)
+    }
+  })
+  return out
+}
 
 /** Mean reach by height of every species at a fullness of 1, and how much it
  * varies from side to side. This is what a species has in common, measured on

@@ -19,14 +19,14 @@ const tops=[[-1,-1],[0,-1],[-1,0],[0,0]]
 /** Several landscape workers behind the face of one. It asks for the survey by
  * itself, shares it out in bands, and sends each result on when it is whole.
  * The bands meet at the contact vertices, so who made which never shows. */
-export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void,blind=false){
+export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void,start?:Spot,blind=false){
  const land=first.theme!=='ocean'
  // The chart of the survey. Another one comes with `move`.
  let world=first,newest=0
  const size=land?Math.max(3,Math.min(6,(navigator.hardwareConcurrency||4)-2)):1
  const bands=land?2*size:1
  const queue:SurveyRequest[]=[]
- const hands:{worker:Worker,busy:number,paints?:boolean}[]=[]
+ const hands:{worker:Worker,busy:number,paints?:boolean,seating?:boolean}[]=[]
  // The first tiles are the same for every camera, so they are asked for early.
  const early=new Map<string,Extract<SurveyResult,{kind:'tile'}>|'asked'>()
  const nameOf=({level,x,z}:{level:number,x:number,z:number})=>`${level}:${x}:${z}`
@@ -35,19 +35,24 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  let seat=emptySeat(land?seating.rows**2:0)
  let unseated=seat.heights.length,moved=false,closed=false,bare=tops.length,covered=false
 
+ let stones=0
  function hand(){
    for(let deep=0;deep<(blind?ahead:1);deep++)hands.forEach((h,i)=>{
      // Nothing waits behind the pictures, which take seconds.
      if(h.busy>deep||h.busy&&h.paints)return
      // One worker keeps the ground around the ship, so that a new window near
      // the last one is quick.
-     // Another prefers the seats, or tiles would hold up the plants for long.
-     // Once all the ground is there, coarse, both others do.
-     // A ground that is to take over must catch up with the one on screen, so
-     // its tiles come before more detail of the old one.
-     const rank=(q:SurveyRequest)=>i&&(i===1||covered)&&q.kind==='seat'?1.5:urgency[q.kind]-(q.kind==='tile'&&q.to===newest?.2:0)
+     // Once four roots cover the view, make progress on the forest
+     // and nearby stones even if forward motion fills the tile queue.
+     const rank=(q:SurveyRequest)=>{
+       if(i&&(i===1||covered)&&q.kind==='seat')return 1.5
+       if(covered&&i===2&&stones<3&&(q.kind==='rocks'||q.kind==='rubble'||q.kind==='gravel'))return 1.75
+       return urgency[q.kind]-(q.kind==='tile'&&q.to===newest ? .2 : 0)
+     }
      let best=-1
      queue.forEach((q,k)=>{
+       // Don't queue a second planting strip behind a potentially slow first one.
+       if(h.seating&&q.kind==='seat')return
        if(i&&q.kind==='detail')return
        // The first worker never makes a new tile of ground wait for rock.
        if(!i&&(q.kind==='rubble'||q.kind==='gravel'))return
@@ -55,6 +60,8 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      })
      if(best<0)return
      const [job]=queue.splice(best,1)
+     if(i===2)stones=job.kind==='rubble'||job.kind==='rocks'||job.kind==='gravel'?stones+1:0
+     if(job.kind==='seat')h.seating=true
      h.busy++;h.paints=job.kind==='paint'
      h.worker.postMessage(job)
    })
@@ -93,7 +100,10 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  function settle(reply:SurveyResult){
    if(reply.kind==='tile'&&reply.tile.level===6&&!--bare)covered=true
    if(reply.kind==='terrain')gather(reply)
-   else if(reply.kind==='ground'){geometry=reply.geometry;pass()}
+   else if(reply.kind==='ground'){
+     if(region&&reply.nearby)region.nearby=reply.nearby
+     geometry=reply.geometry;pass()
+   }
    else if(reply.kind==='paint'){paint=reply.paint;pass()}
    else if(reply.kind==='seat'){
      seat.heights.set(reply.heights,reply.from*seating.rows)
@@ -109,7 +119,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  function retire(){
    for(const h of hands.splice(3)){
      if(h.busy)leaving.add(h.worker)
-     else h.worker.terminate()
+     else h.worker.postMessage({kind:'retire'})
    }
  }
  const leaving=new Set<Worker>()
@@ -121,7 +131,8 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    worker.onmessage=({data}:MessageEvent<SurveyResult>)=>{
      if(closed)return
      h.busy--
-     if(!h.busy&&leaving.delete(worker))worker.terminate()
+     if(data.kind==='seat')h.seating=false
+     if(!h.busy&&leaving.delete(worker))worker.postMessage({kind:'retire'})
      try{settle(data)}catch(error){fail(String(error))}
      hand()
    }
@@ -134,7 +145,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    if(land)for(let from=0;from<seating.rows;from+=swath)
      queue.push({world,kind:'seat',from,end:Math.min(seating.rows,from+swath),at})
  }
- survey()
+ survey(start)
  if(land){prepare();queue.push({world,kind:'paint'})}
  hand()
  return {
@@ -145,7 +156,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     blind=false
     if(world.port&&!roads){
       const plan=roadsOf(world)??null
-      for(const h of hands)h.worker.postMessage({world,kind:'roads',plan} satisfies SurveyRequest)
+      // A retiring worker may still be waiting for the road plan of a cache miss.
+      for(const worker of [...hands.map(h=>h.worker),...leaving])
+        worker.postMessage({world,kind:'roads',plan} satisfies SurveyRequest)
     }
   },
   /** Another survey, around a new place, maybe on another chart of the same
@@ -179,17 +192,17 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  }
 }
 
-let waiting:{key:string,team:ReturnType<typeof crew>,meet(receive:(reply:SurveyResult)=>void,fail:(message:string)=>void):void}|undefined
+let waiting:{key:string,start:Spot,team:ReturnType<typeof crew>,meet(receive:(reply:SurveyResult)=>void,fail:(message:string)=>void):void}|undefined
 /** Start on a world as soon as its name is known, long before there is a scene
  * to put it in. The results wait for `summon`. Without a world, what waits is let go. */
-export function foresee(world?:WorldKey){
+export function foresee(world?:WorldKey,start?:Spot){
  waiting?.team.dispose()
  waiting=undefined
  if(!world)return
  const held:SurveyResult[]=[],faults:string[]=[]
  let receive=(reply:SurveyResult)=>{held.push(reply)},fail=(message:string)=>{faults.push(message)}
- const team=crew(world,reply=>receive(reply),message=>fail(message),true)
- waiting={key:JSON.stringify(world),team,meet(to,report){
+ const team=crew(world,reply=>receive(reply),message=>fail(message),start,true)
+ waiting={key:JSON.stringify(world),start:start??[0,0],team,meet(to,report){
    // Whoever asks for the crew has yet to be told of it.
    queueMicrotask(()=>{
      receive=to;fail=report
@@ -203,10 +216,13 @@ export function spare(world?:WorldKey){
  if(waiting&&waiting.key===JSON.stringify(world))foresee()
 }
 /** The crew that is already at work on this world, or a new one. */
-export function summon(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void){
+export function summon(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void,start?:Spot){
  const known=waiting
  waiting=undefined
- if(known?.key!==JSON.stringify(world)){known?.team.dispose();return crew(world,receive,fail)}
+ if(!known||known.key!==JSON.stringify(world)||known.start[0]!== (start?.[0]??0)||known.start[1]!== (start?.[1]??0)){
+   known?.team.dispose()
+   return crew(world,receive,fail,start)
+ }
  known.meet(receive,fail)
  return known.team
 }

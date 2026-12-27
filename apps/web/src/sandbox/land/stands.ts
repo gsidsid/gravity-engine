@@ -358,8 +358,8 @@ export function* stands(
     }
     for (const [i, draw] of mediumTrees.entries()) draw([timber[i]])
   }
-  // Near trees with a body of their own. The shared shapes above stand in
-  // for a tree that has not been grown yet.
+  // Near trees with a body of their own. Until they arrive the tree's own
+  // branches or crown remain visible, including open species such as palms.
   const laden: ShaderMaterial[] = []
   function grown(name: string, attributes: string[], table: string[], change = (s: Source) => s) {
     const source = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
@@ -514,16 +514,19 @@ export function* stands(
         list.sort((a, b) => a.far - b.far)
         const first = list.filter((n) => n.far < to * to).slice(0, slots)
         fine.want(first)
-        coarse.want(list)
         const full = new Set(first.filter((n) => fine.has(n.id)).map((n) => n.id))
+        const other = list.filter((n) => !full.has(n.id))
+        coarse.want(other)
+        const live = other.filter((n) => coarse.has(n.id)).map((n) => n.id)
         fine.show([...full])
-        coarse.show(list.filter((n) => !full.has(n.id)).map((n) => n.id))
-        return list.filter((n) => !full.has(n.id) && !coarse.has(n.id))
+        coarse.show(live)
+        return new Set([...full, ...live])
       }
-      // The shared shapes stand in for trees that are still growing. They are
-      // upright, so not for a felled one.
-      for (const n of share(near, close20, close55, 22, slots.trees))
-        if (!down.has(n.id) && (n.record[n.at + 7] < genes || natives[n.record[n.at + 7]].form === 'boughs')) for (let k = 0; k < 8; k++) trees[like(n.record[n.at + 7])].push(n.record[n.at + k])
+      const grown = share(near, close20, close55, 22, slots.trees)
+      if (wild) wild.close(grown)
+      else for (const n of near)
+        if (!grown.has(n.id) && !down.has(n.id) && natives[n.record[n.at + 7]].form === 'boughs')
+          for (let k = 0; k < 8; k++) trees[like(n.record[n.at + 7])].push(n.record[n.at + k])
       if (herb10 && herb40) share(herbs, herb10, herb40, 12, slots.herbs)
     }
     timber.forEach((draw, i) => draw([trees[i]]))
@@ -566,6 +569,7 @@ export function* stands(
         for (const draw of timber) draw([])
         close20?.show([])
         close55?.show([])
+        wild?.close([])
         herb10?.show([])
         herb40?.show([])
         shelf?.show([], x, y, z, () => 0)
@@ -726,7 +730,6 @@ export function* stands(
       }
       const lens = scene.activeCamera!
       const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
-      wild?.update(x, y, z, lens.getDirection(ahead), cone)
       const low = () => {
         if (!below) return
         // More time after a jump, when hundreds of squares are missing.
@@ -742,8 +745,9 @@ export function* stands(
       }
       approaches(x, y, z)
       ground(x, y, z)
+      wild?.update(x, y, z, lens.getDirection(ahead), cone)
       if (close) gather(x, y, z)
-      turf?.update(x, y, z)
+      turf?.update(x, y, z, (2 * Math.tan(lens.fov / 2)) / scene.getEngine().getRenderHeight())
       if (!branches || !grass) return
       const i = Math.round(x / 77),
         j = Math.round(z / 77),

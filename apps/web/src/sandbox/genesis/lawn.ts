@@ -15,6 +15,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
+import { inSight, sight } from '../land/footprint'
 import { locate } from '../land/detail'
 import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
@@ -25,7 +26,11 @@ import {
   across,
   block,
   bladeBytes,
+  bladeRange,
+  bladeShare,
   channels,
+  full,
+  lawnReach,
   levels,
   litterReach,
   longest,
@@ -33,6 +38,7 @@ import {
   shareAt,
   span,
   steps,
+  stretchFor,
   texels,
   thinning,
   vertexBytes,
@@ -49,8 +55,6 @@ import type { Task } from './pasture.worker'
 // each, so what is behind the camera is not drawn. Blades of a plot are sorted
 // by rank: from further off only the first of them are drawn, and wider.
 
-/** Metres around the camera and above the ground where blades are drawn. */
-const ceiling = 26
 const flying = 6
 /** Plots whose heights are looked at again each frame. */
 const settling = 6
@@ -63,6 +67,7 @@ const ground = String.raw`
 uniform sampler2D cover;
 uniform vec3 extent;
 uniform highp sampler2D table;
+uniform float plotScale;
 varying vec3 lawnEye;
 // Height of the drawn ground, and where the site's light map is read there.
 // The table has the samples of each plot, and wraps round.
@@ -119,13 +124,14 @@ void main(){
   // The horizontal distance is a lower bound on range. Reject only ranks
   // outside even the unfaded share, with room for rounding in pow().
   vec2 flatEye=cameraPosition.xz-(tile+foot)-site.xz;
-  float flatSq=dot(flatEye,flatEye),rank=rest.x*sown;
+  float flatSq=dot(flatEye,flatEye)*plotScale*plotScale,rank=rest.x*sown;
   if(flatSq*rank>${f(thinning.most * thinning.from ** 2 + 0.001)}||flatSq>${f(thinning.reach ** 2 + 1)}){
     gl_Position=vec4(2.,2.,2.,1.);return;
   }
   vec3 lie=groundAt(tile+foot,tile);
   vec3 base=vec3(tile.x+foot.x,lie.x,tile.y+foot.y);
   float range=length(cameraPosition-base-site);
+  range-=max(0.,range-${f(full)})*(1.-plotScale);
   // Blades leave by rank and the others widen, as far as single ones show.
   float share=${f(thinning.most)}*min(1.,pow(${f(thinning.from)}/max(range,.001),2.));
   float stays=share*(1.-smoothstep(${f(thinning.reach * 0.6)},${f(thinning.reach)},range));
@@ -270,7 +276,7 @@ void main(){
   float spot=floor(trim.x*255.+.5),row=floor(spot*.25);
   leafAt=vec3(row/60.,(spot-4.*row-1.)*1.2*leafCut.x,trim.y);
   float open=smoothstep(-.02,.1,up);
-  state=vec4(illumination.r*mix(.75,1.,open),illumination.g*mix(.55,1.,open),ink.a*(1.-snowy),length(cameraPosition-p-site));
+  state=vec4(illumination.r*mix(.75,1.,open),illumination.g*mix(.55,1.,open),ink.a*(1.-snowy),plotScale*length(cameraPosition-p-site));
   gl_Position=worldViewProjection*vec4(p-vec3(tile.x,0.,tile.y),1.);
 }
 `
@@ -632,6 +638,9 @@ type Held = {
   sunk?: Float32Array
   near: number
   ranks?: Uint32Array
+  /** Share already present before the current sowing and its progress. */
+  previous?: number
+  arrived?: number
   low: number
   high: number
   blades?: Part
@@ -700,6 +709,7 @@ export function lawn(
           'nested',
           'extent',
           'site',
+          'plotScale',
           ...canopyUniforms,
           ...(air ? ['sown', ...airUniforms] : []),
         ],
@@ -761,7 +771,7 @@ export function lawn(
   // Skip only when the entire coarsest chart (including its last square)
   // and every nearby plot are inside the uninterrupted apron.
   const port = !traced && data.port ? portSite(data.theme) : undefined
-  const margin = Math.max(thinning.reach + 3 * span, Math.max(...texels) * (across / 2 + block))
+  const margin = Math.max(lawnReach(1.5) + 3 * span, Math.max(...texels) * (across / 2 + block))
   let worker: Worker | undefined
   const waiting = new Map<number, (r: Answer) => void>()
   const stats = {
@@ -881,6 +891,8 @@ export function lawn(
     )
   }
   function receive(p: Held, plot: Plot) {
+    p.previous = p.blades ? shareAt(levels[p.level].from) : 0
+    p.arrived = 0
     drop(p.blades)
     p.blades = undefined
     p.level = plot.level
@@ -981,34 +993,45 @@ export function lawn(
     gaze = new Vector3(),
     forward = Vector3.Forward(true)
   /** `x`, `y`, `z`: the camera in site metres. */
-  function update(x: number, y: number, z: number) {
+  function update(x: number, y: number, z: number, pixel = 0) {
     const paved =
       port &&
       Math.abs(x - port.apron[0]) + margin + port.corner < port.apron[2] &&
       Math.abs(z - port.apron[1]) + margin + port.corner < port.apron[3]
     const above = y - level(x, z)
     eye.set(x, y, z)
-    scene.activeCamera?.getDirectionToRef(forward, gaze)
+    const lens = scene.activeCamera
+    lens?.getDirectionToRef(forward, gaze)
+    const cone = lens ? sight(lens.fov, engine.getAspectRatio(lens)) : undefined
     wanted = []
-    const reach = !paved && Math.abs(above) < ceiling ? thinning.reach : 0
+    const stretch = stretchFor(pixel),
+      far = lawnReach(stretch)
+    // Start sowing before any blade can be seen on approach. In particular
+    // the altitude ceiling must not cut a whole field during its fade.
+    const reach = !paved && Math.abs(above) < far + 2 * span ? far : 0
+    const litterRange = litterReach * stretch
     stats.blades = stats.triangles = stats.draws = stats.bytes = 0
     if (reach) {
       const air = airflowOf(scene)
       const snow = canopyOf(scene)
       for (const m of materials) {
-        m.setVector3('site', root.position)
+        m.setVector3('site', root.position).setFloat('plotScale', 1 / stretch)
         snow.bind(m)
       }
       for (const m of bladed) air.bind(m)
-      const i0 = Math.floor((x - reach) / span),
-        i1 = Math.floor((x + reach) / span),
-        j0 = Math.floor((z - reach) / span),
-        j1 = Math.floor((z + reach) / span)
+      const apron = reach + span
+      const i0 = Math.floor((x - apron) / span),
+        i1 = Math.floor((x + apron) / span),
+        j0 = Math.floor((z - apron) / span),
+        j1 = Math.floor((z + apron) / span)
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
-          const dx = Math.max(i * span - x, x - (i + 1) * span, 0),
-            dz = Math.max(j * span - z, z - (j + 1) * span, 0)
-          if (dx * dx + dz * dz > reach * reach) continue
+          const u = (i + 0.5) * span - x,
+            v = (j + 0.5) * span - z
+          // Roots can extend half a metre beyond their plot in both axes.
+          const dx = Math.max(Math.abs(u) - span / 2 - 0.5, 0),
+            dz = Math.max(Math.abs(v) - span / 2 - 0.5, 0)
+          if (dx * dx + dz * dz > apron * apron) continue
           const key = i + ' ' + j
           let p = plots.get(key)
           if (!p) {
@@ -1016,12 +1039,22 @@ export function lawn(
             plots.set(key, (p = { i, j, level: 99, asked: 99, strewn: false, near: 0, low, high: low }))
           }
           p.near = Math.hypot(dx, dz, Math.max(y - p.high - 0.3, p.low - y, 0))
+          if (p.near > apron) continue
+          const h = (p.low + p.high) / 2 - y
+          const ahead = u * gaze.x + h * gaze.y + v * gaze.z
+          // Keep the close ring ready for a reversal. Outside that ring,
+          // sow the visible swath plus a guard around the lens.
+          if (
+            p.near > 4 * span &&
+            !inSight(cone, ahead, u * u + v * v + h * h, 5 + (p.high - p.low) / 2)
+          )
+            continue
+          const d = bladeRange(p.near, stretch)
           let to = levels.length - 1
-          while (to && levels[to].from > p.near) to--
-          const held = p,
-            ahead = ((i + 0.5) * span - x) * gaze.x + ((j + 0.5) * span - z) * gaze.z
+          while (to && levels[to].from > d) to--
+          const held = p
           // Grass first, then what lies between it.
-          if (!p.strewn && p.near < litterReach)
+          if (!p.strewn && p.near < litterRange + 0.5)
             wanted.push({
               rank: p.near + 5 + (ahead < -span ? 8 : 0),
               go() {
@@ -1064,15 +1097,16 @@ export function lawn(
     }
     next = (next + settling) % Math.max(1, plots.size)
     let order = 0
+    const advance = Math.min(50, Math.max(1, engine.getDeltaTime())) / 180
     for (const [key, p] of plots) {
       const off = Math.hypot((p.i + 0.5) * span - x, (p.j + 0.5) * span - z)
-      if (!reach || off > thinning.reach + 3 * span) {
+      if (!reach || off > reach + 3 * span) {
         clear(p)
         plots.delete(key)
         continue
       }
       if (p.slot && (order++ - next + plots.size) % plots.size < settling) settle(p)
-      if (p.still && p.near > litterReach + span) {
+      if (p.still && p.near > litterRange + span) {
         drop(p.still)
         p.still = undefined
         p.strewn = false
@@ -1084,13 +1118,19 @@ export function lawn(
       const distant = off > reach + span
       if (p.blades && p.ranks) {
         // Only blades that some part of the plot is near enough to show.
-        const fade = p.near < 0.6 * reach ? 1 : 1 - (p.near / reach - 0.6) / 0.4
-        const part = Math.max(0, Math.min(1, (shareAt(p.near) * fade) / shareAt(levels[p.level].from)))
+        let share = bladeShare(bladeRange(p.near, stretch))
+        // Late answers add widely scattered ranks over several frames. A
+        // denser plot never withdraws the blades of its predecessor.
+        if (p.arrived !== undefined && p.arrived < 1) {
+          p.arrived = Math.min(1, p.arrived + advance)
+          share -= Math.max(0, share - (p.previous ?? 0)) * (1 - eased(p.arrived))
+        }
+        const part = Math.min(1, share / shareAt(levels[p.level].from))
         const count = distant ? 0 : p.ranks[Math.ceil(part * 32)]
         p.blades.mesh.setEnabled(count > 0)
         if (count) p.blades.mesh.forcedInstanceCount = count
       }
-      p.still?.mesh.setEnabled(!distant && p.near < litterReach)
+      p.still?.mesh.setEnabled(!distant && p.near < litterRange + 0.5)
       if (p.blades?.mesh.isEnabled() && scene.activeCamera?.isInFrustum(p.blades.mesh)) {
         stats.draws++
         stats.blades += p.blades.mesh.forcedInstanceCount

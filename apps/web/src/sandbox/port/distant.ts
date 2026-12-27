@@ -10,6 +10,9 @@ import { RADIUS } from '../simulation/body'
 import type { SitePlan } from '../simulation/sites'
 import type { WorldKey } from '../simulation/worlds'
 import { outline } from '../view/outline'
+import type { neighborOf } from '../view/neighbor'
+import { portHalfExtents } from '../land/field'
+import { fall } from '../land/curve'
 import { pipelineOf } from '../light/pipeline'
 import { surfaceOutputs } from '../light/glsl'
 import type { Block } from './skyline'
@@ -58,19 +61,81 @@ void main(){
   gl_FragColor=vec4(0.);
 }`
 
-function finish(scene: Scene,lit:boolean, curved=false) {
+function finish(scene: Scene, lit: boolean, curved = false) {
   const name = 'Port • skyline'
-  if(!lit){
+  if (!lit) {
     const paint = new StandardMaterial(name, scene)
     paint.specularColor.setAll(0.04)
     return paint
   }
-  const paint = new ShaderMaterial(name,scene,{vertexSource,fragmentSource},{
-    attributes:['position','normal','color'],
-    uniforms:['world','viewProjection','lower','upper','curve','restore'],
+  const paint = new ShaderMaterial(
+    name,
+    scene,
+    { vertexSource, fragmentSource },
+    {
+      attributes: ['position', 'normal', 'color'],
+      uniforms: ['world', 'viewProjection', 'lower', 'upper', 'curve', 'restore'],
+    },
+  )
+  return paint
+    .setFloat('lower', 0)
+    .setFloat('upper', 1)
+    .setFloat('curve', curved ? 0.5 / RADIUS : 0)
+    .setFloat('restore', 0)
+}
+
+function upload(
+  { position, normal, color, index, matrix }: Block,
+  parent: TransformNode,
+  paint: ReturnType<typeof finish>,
+) {
+  if (!index.length || !matrix.length) return
+  const mesh = new Mesh('Port • skyline block', parent.getScene())
+  mesh.parent = parent
+  mesh.material = paint
+  mesh.isPickable = false
+  mesh.metadata = { skipRadiance: true }
+  mesh.setVerticesData('position', position)
+  mesh.setVerticesData('normal', normal)
+  mesh.setVerticesData('color', color)
+  mesh.setIndices(index)
+  mesh.thinInstanceSetBuffer('matrix', matrix, 16, true)
+  return mesh
+}
+
+/** The land of an adjacent chart already has the footprint of this settlement.
+ * Attach the outline to that land so both arrive and leave together. Do not
+ * start another full port planner or register a second arrival surface. */
+export function nearbyPort(
+  ground: TransformNode,
+  site: NonNullable<ReturnType<typeof neighborOf>>,
+  plan: SitePlan,
+) {
+  const scene = ground.getScene()
+  const root = new TransformNode('Port • neighboring skyline', scene)
+  root.parent = ground
+  root.position.set(site.x, plan.base, site.z)
+  root.rotation.y = -Math.atan2(site.sin, site.cos)
+  const lit = !!pipelineOf(scene)
+  const main = finish(scene, lit),
+    district = finish(scene, lit, true)
+  const blocks = outline(plan, site.world.theme)
+  for (const block of blocks.terminal) upload(block, root, main)
+  for (const block of blocks.arrivals) upload(block, root, main)
+  for (const block of blocks.districts) upload(block, root, district)
+  const radius = Math.hypot(...portHalfExtents(site.world.theme))
+  const follow = scene.onBeforeRenderObservable.add(() => {
+    const away = Math.hypot(ground.position.x + site.x, ground.position.z + site.z) - radius
+    const drop = fall(Math.max(0, away))
+    root.position.y = plan.base - drop
+    if (district instanceof ShaderMaterial) district.setFloat('restore', drop)
   })
-  return paint.setFloat('lower',0).setFloat('upper',1)
-    .setFloat('curve',curved?.5/RADIUS:0).setFloat('restore',0)
+  root.onDisposeObservable.addOnce(() => {
+    scene.onBeforeRenderObservable.remove(follow)
+    main.dispose()
+    district.dispose()
+  })
+  return root
 }
 
 /** The first meshes need only the settlement survey. Upload the worker's
@@ -78,103 +143,114 @@ function finish(scene: Scene,lit:boolean, curved=false) {
 export function distantPort(scene: Scene, world: WorldKey) {
   const root = new TransformNode('Port • skyline', scene)
   const core = new TransformNode('Port • terminal preview', scene)
-  core.parent=root
+  core.parent = root
   core.setEnabled(false)
-  const lit=!!pipelineOf(scene)
-  const shown=finish(scene,lit), detail=finish(scene,lit)
-  let district:ReturnType<typeof finish>|undefined, extra:ReturnType<typeof finish>|undefined
-  const worker = new Worker(new URL('./skyline.worker.ts', import.meta.url), { type: 'module' })
-  let gone=false,stands=false,replaced=false,surveyed=false,base=0
-  let pending:Block[]|undefined, next=0, fade=0, uploaded=0
-  const rough:Mesh[]=[],waiting:Mesh[]=[]
-  function upload({position,normal,color,index,matrix}:Block, parent:TransformNode, paint:ReturnType<typeof finish>) {
-    if(!index.length||!matrix.length)return
-    const mesh = new Mesh('Port • skyline block', scene)
-    mesh.parent = parent
-    mesh.material = paint
-    mesh.isPickable = false
-    mesh.metadata = { skipRadiance: true }
-    mesh.setVerticesData('position', position)
-    mesh.setVerticesData('normal', normal)
-    mesh.setVerticesData('color', color)
-    mesh.setIndices(index)
-    mesh.thinInstanceSetBuffer('matrix', matrix, 16, true)
-    return mesh
-  }
-  const follow=scene.onBeforeRenderObservable.add(()=>{
-    if(district instanceof ShaderMaterial)district.setFloat('restore',base-root.position.y)
+  const lit = !!pipelineOf(scene)
+  const shown = finish(scene, lit),
+    detail = finish(scene, lit)
+  let district: ReturnType<typeof finish> | undefined, extra: ReturnType<typeof finish> | undefined
+  let gone = false,
+    stands = false,
+    replaced = false,
+    surveyed = false,
+    base = 0
+  let pending: Block[] | undefined,
+    next = 0,
+    fade = 0,
+    uploaded = 0
+  const rough: Mesh[] = [],
+    waiting: Mesh[] = []
+  const follow = scene.onBeforeRenderObservable.add(() => {
+    if (district instanceof ShaderMaterial) district.setFloat('restore', base - root.position.y)
   })
-  const after=scene.onAfterRenderObservable.add(()=>{
-    if(gone||!pending)return
-    const until=performance.now()+1.25
+  const after = scene.onAfterRenderObservable.add(() => {
+    if (gone || !pending) return
+    const until = performance.now() + 1.25
     // Cap the number as well as the wall time, even when a driver only queues
     // the uploads. Never replace a complete silhouette with a partial one.
-    for(let count=0;next<pending.length&&count<16;count++){
-      const mesh=upload(pending[next++],core,detail)
-      if(mesh){waiting.push(mesh);uploaded++}
-      if(performance.now()>=until)return
+    for (let count = 0; next < pending.length && count < 16; count++) {
+      const mesh = upload(pending[next++], core, detail)
+      if (mesh) {
+        waiting.push(mesh)
+        uploaded++
+      }
+      if (performance.now() >= until) return
     }
-    if(next<pending.length)return
-    while(waiting.length){
-      if(!waiting[waiting.length-1].isReady(true))return
+    if (next < pending.length) return
+    while (waiting.length) {
+      if (!waiting[waiting.length - 1].isReady(true)) return
       waiting.pop()
-      if(performance.now()>=until)return
+      if (performance.now() >= until) return
     }
-    if(!uploaded){pending=undefined;return}
-    if(rough.length&&shown instanceof ShaderMaterial&&detail instanceof ShaderMaterial){
-      fade=Math.min(1,fade+Math.min(50,Math.max(1,scene.getEngine().getDeltaTime()))/260)
-      shown.setFloat('lower',fade)
-      detail.setFloat('upper',fade)
-    } else fade=1
+    if (!uploaded) {
+      pending = undefined
+      return
+    }
+    if (rough.length && shown instanceof ShaderMaterial && detail instanceof ShaderMaterial) {
+      fade = Math.min(1, fade + Math.min(50, Math.max(1, scene.getEngine().getDeltaTime())) / 260)
+      shown.setFloat('lower', fade)
+      detail.setFloat('upper', fade)
+    } else fade = 1
     core.setEnabled(true)
-    stands=true
-    if(fade<1)return
-    for(const mesh of rough)mesh.dispose()
-    rough.length=0
-    replaced=true
-    pending=undefined
+    stands = true
+    if (fade < 1) return
+    for (const mesh of rough) mesh.dispose()
+    rough.length = 0
+    replaced = true
+    pending = undefined
     scene.onAfterRenderObservable.remove(after)
   })
-  let stop:ReturnType<typeof setTimeout>|undefined
-  worker.onmessage=({data}:MessageEvent<Block[]>)=>{
-    if(gone)return
-    pending=data
-    // Allow the worker's low-priority storage transaction to finish.
-    stop=setTimeout(()=>worker.terminate(),5000)
+  let stop: ReturnType<typeof setTimeout> | undefined
+  let worker: Worker | undefined
+  try {
+    const job = (worker = new Worker(new URL('./skyline.worker.ts', import.meta.url), {
+      type: 'module',
+    }))
+    job.onmessage = ({ data }: MessageEvent<Block[]>) => {
+      if (gone) return
+      pending = data
+      // Allow the worker's low-priority storage transaction to finish.
+      stop = setTimeout(() => job.terminate(), 5000)
+    }
+    job.onerror = () => job.terminate()
+    job.postMessage(world)
+  } catch (error) {
+    // This worker refines an already complete survey. A denied worker must
+    // never prevent that survey or the final port from being drawn.
+    worker?.terminate()
+    if (!(error instanceof DOMException && error.name === 'SecurityError')) throw error
   }
-  // A denied or failed worker leaves the surveyed outlines in place.
-  worker.onerror=()=>worker.terminate()
-  worker.postMessage(world)
   return {
     root,
-    survey(plan:SitePlan) {
-      if(gone||surveyed)return
-      surveyed=true
-      root.position.y=base=plan.base
-      const {terminal,arrivals,districts}=outline(plan,world.theme)
-      if(!replaced)for(const block of terminal){
-        const mesh=upload(block,root,shown)
-        if(mesh)rough.push(mesh)
+    survey(plan: SitePlan) {
+      if (gone || surveyed) return
+      surveyed = true
+      root.position.y = base = plan.base
+      const { terminal, arrivals, districts } = outline(plan, world.theme)
+      if (!replaced)
+        for (const block of terminal) {
+          const mesh = upload(block, root, shown)
+          if (mesh) rough.push(mesh)
+        }
+      if (arrivals.length) {
+        extra = finish(scene, lit)
+        for (const block of arrivals) upload(block, root, extra)
       }
-      if(arrivals.length){
-        extra=finish(scene,lit)
-        for(const block of arrivals)upload(block,root,extra)
+      if (districts.length) {
+        district = finish(scene, lit, true)
+        for (const block of districts) upload(block, root, district)
       }
-      if(districts.length){
-        district=finish(scene,lit,true)
-        for(const block of districts)upload(block,root,district)
-      }
-      stands ||= !!(rough.length||arrivals.length||districts.length)
+      stands ||= !!(rough.length || arrivals.length || districts.length)
     },
     get stands() {
       return stands
     },
     dispose() {
-      if(gone)return
-      gone=true
+      if (gone) return
+      gone = true
       clearTimeout(stop)
-      worker.terminate()
-      pending=undefined
+      worker?.terminate()
+      pending = undefined
       scene.onAfterRenderObservable.remove(after)
       scene.onBeforeRenderObservable.remove(follow)
       root.dispose()

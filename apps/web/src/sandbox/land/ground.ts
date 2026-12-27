@@ -6,7 +6,9 @@ import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
-import { morphGLSL } from './tile'
+import { morphGLSL, quads, skirt } from './tile'
+import { footing } from './footing'
+import { rimWidth } from './morph'
 import { crag } from './crag'
 import { desertGLSL } from './desert'
 import { volcanicGLSL } from './volcanic'
@@ -33,6 +35,11 @@ attribute vec4 climate,pasture,arid,earth,state,burnt;
 #ifdef TILED
 attribute vec4 farNormal,farPasture,farArid,farState;
 uniform vec3 tileAt;uniform vec4 eased;
+uniform highp sampler2D terrain;
+uniform vec2 surfaceAt;
+#elif defined(CONTACT_GROUND)
+${footing}
+uniform vec4 contactBounds;
 #endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
@@ -41,21 +48,37 @@ varying vec4 soil,lasting;
 // Young lava, how blocky it is, loose cinders, warm ground.
 varying vec4 fired;
 void main(){
-  illuminate(position,uv);
+  vec3 vertex=position;
+#ifdef TILED
+  // Reuse the exact elevations already sent for plants. The regular grid
+  // needs no second position upload. Excavated vertices use the CPU path.
+  if(surfaceAt.x>=0.){
+    vec2 q=round((position.xz-tileAt.xy)*(${quads}.0/tileAt.z));
+    vertex.y=texelFetch(terrain,ivec2(surfaceAt+q),0).r;
+    if(gl_VertexID>=${(quads + 1) ** 2})vertex.y-=tileAt.z*${skirt / quads};
+  }
+#elif defined(CONTACT_GROUND)
+  // Keep the 25 cm landing footprint untouched, even when the outer edge
+  // follows a base tile that is still moving towards its survey.
+  vec2 rim=min(position.xz-contactBounds.xy,contactBounds.zw-position.xz)/(contactBounds.zw-contactBounds.xy);
+  float share=smoothstep(0.,${rimWidth},min(rim.x,rim.y));
+  if(share<1.)vertex.y=mix(drawnGround(position.xz,position.y),position.y,share);
+#endif
+  illuminate(vertex,uv);
   // Far ground sinks with the planet. Its texture and light stay in place.
-  vec3 sunk=position;
-  sunk.y-=fall((world*vec4(position,1.)).xyz);
+  vec3 sunk=vertex;
+  sunk.y-=fall((world*vec4(vertex,1.)).xyz);
 #ifdef SHORE
   // Many kilometres away the depth buffer can't tell the bed of a shallow sea
   // from its surface. There the bed moves off along the line of sight, which
   // changes nothing in the picture but what lies in front.
   vec3 sight=(world*vec4(sunk,1.)).xyz-cameraPosition;
-  vec3 set=sunk+sight*smoothstep(0.,1.5,SHORE-position.y)*max(0.,length(sight)-1500.)*6e-6;
+  vec3 set=sunk+sight*smoothstep(0.,1.5,SHORE-vertex.y)*max(0.,length(sight)-1500.)*6e-6;
   gl_Position=worldViewProjection*vec4(set,1.);
 #else
   gl_Position=worldViewProjection*vec4(sunk,1.);
 #endif
-  landPoint=position;
+  landPoint=vertex;
 #ifdef TILED
   side=normal;
   biome=vec4(climate.xy,200.+127.5*climate.z,climate.w);
@@ -68,7 +91,7 @@ void main(){
 #ifdef TILED
   // Coarse ground knows no small hollows, so it is drier and holds less snow.
   // A tile takes on the covers and slopes of the coarser one before they meet.
-  float far_=coarser(255.*farState.w,length(cameraPosition-(world*vec4(position,1.)).xyz));
+  float far_=coarser(255.*farState.w,length(cameraPosition-(world*vec4(vertex,1.)).xyz));
   // It does the same for a moment when it is new, and beside one that still loads.
   vec2 across=clamp((position.xz-tileAt.xy)/max(1.,tileAt.z),0.,1.);
   far_=max(far_,mix(mix(eased.x,eased.y,across.x),mix(eased.z,eased.w,across.x),across.y));

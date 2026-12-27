@@ -143,6 +143,59 @@ export function besideCoarser(tiles: Iterable<TileKey>, others = tiles) {
     }
   return seen
 }
+/** A tile can inherit material channels from just its immediate parent.
+ * During loading, collapse a complete branch when it would otherwise meet
+ * a tile two or more levels coarser. Keep the finer cover if the parent
+ * has not arrived. Revisit neighbours when a collapse exposes a new edge.
+ */
+export function stepped<T extends TileKey>(
+  tiles: T[],
+  loaded: (level:number,x:number,z:number)=>T | undefined,
+): T[] {
+  if (!tiles.length) return tiles
+  const half=(1<<top)+1,width=2*half
+  const grid=new Array<T|undefined>(width*width)
+  const first=(t:T)=>(half+(t.z<<t.level))*width+half+(t.x<<t.level)
+  const draw=(t:T)=>{
+    const n=1<<t.level
+    let k=first(t)
+    for(let j=0;j<n;j++,k+=width)grid.fill(t,k,k+n)
+  }
+  for(const t of tiles)draw(t)
+  // Dyadic alignment means that a coarser neighbour on a side also
+  // reaches its first corner. Include the four diagonals explicitly.
+  function steep(t:T){
+    const n=1<<t.level,k=first(t),last=k+n*width
+    const threshold=t.level+2
+    return (grid[k-width-1]?.level??0)>=threshold||
+      (grid[k-width]?.level??0)>=threshold||
+      (grid[k-width+n]?.level??0)>=threshold||
+      (grid[k-1]?.level??0)>=threshold||
+      (grid[k+n]?.level??0)>=threshold||
+      (grid[last-1]?.level??0)>=threshold||
+      (grid[last]?.level??0)>=threshold||
+      (grid[last+n]?.level??0)>=threshold
+  }
+  let drawn:Set<T>|undefined,again=true
+  while(again){
+    again=false
+    for(const t of drawn??tiles){
+      if(t.level>=top-1||grid[first(t)]!==t||!steep(t))continue
+      const parent=loaded(t.level+1,t.x>>1,t.z>>1)
+      if(!parent)continue
+      drawn??=new Set(tiles)
+      const n=1<<parent.level
+      let k=first(parent)
+      for(let j=0;j<n;j++,k+=width)
+        for(let i=k;i<k+n;i++)if(grid[i])drawn.delete(grid[i]!)
+      drawn.add(parent)
+      draw(parent)
+      again=true
+    }
+  }
+  return drawn?[...drawn]:tiles
+}
+
 /** Unpack the ground that the contact lattice sent for one tile. */
 export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>): TileData {
   const n = side * side

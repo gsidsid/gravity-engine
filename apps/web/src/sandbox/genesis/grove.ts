@@ -37,6 +37,7 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
   const held: Slot[] = Array.from({ length: slots }, () => ({ id: -1, quads: 0, used: 0 }))
   const where = new Map<number, number>()
   const asked = new Map<number, number>()
+  const arrivals: Grown[] = []
   /** Trees that fall or lie: the way, east and south, and the angle. */
   const leaning = new Map<number, readonly [number, number, number]>()
   const tip = (slot: number, id: number) => table.set(leaning.get(id) ?? [0, 0, 0], (2 * slots + slot) * 4 + 1)
@@ -69,6 +70,31 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
     want(list: Near[]) {
       clock++
       const keep = list.slice(0, slots)
+      // Only recycle slots together with the index list in show(). Installing
+      // a worker reply into a still-drawn slot would use the previous tree's
+      // index count and roots until the next batch of trees is presented.
+      if (arrivals.length) {
+        const wanted = new Map(keep.map((n) => [n.id, n]))
+        let changed = false
+        for (const g of arrivals) {
+          asked.delete(g.id)
+          const next = wanted.get(g.id)
+          if (!next) continue
+          const { record: r, at: k } = next
+          const old = held[g.slot]
+          if (old.id >= 0) where.delete(old.id)
+          held[g.slot] = { id: g.id, quads: g.quads, used: clock }
+          where.set(g.id, g.slot)
+          for (let q = 0; q < 8; q++) table[(q >> 2) * slots * 4 + g.slot * 4 + (q & 3)] = r[k + q]
+          table[2 * slots * 4 + g.slot * 4] = g.reach / spread[r[k + 7]]
+          tip(g.slot, g.id)
+          buffer.updateDirectly(new Uint8Array(g.data) as unknown as Float32Array, g.slot * room * 4 * stride, undefined, true)
+          changed = true
+        }
+        arrivals.length = 0
+        if (changed) roots.update(table)
+      }
+      const reserved = new Set(asked.values())
       for (const n of keep) {
         const s = where.get(n.id)
         if (s !== undefined) held[s].used = clock
@@ -77,26 +103,16 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
         if (where.has(n.id) || asked.has(n.id) || asked.size >= 12) continue
         let oldest = -1
         held.forEach((s, i) => {
-          if (s.used < clock && ![...asked.values()].includes(i) && (oldest < 0 || s.used < held[oldest].used)) oldest = i
+          if (s.used < clock && !reserved.has(i) && (oldest < 0 || s.used < held[oldest].used)) oldest = i
         })
         if (oldest < 0) break
         const r = n.record,
           k = n.at
         asked.set(n.id, oldest)
+        reserved.add(oldest)
         const seed = r[k + 6]
         const whole = 72.347 * seed
-        hire.ask({ id: n.id, species: r[k + 7], x: r[k], z: r[k + 2], height: r[k + 3], fullness: 0.665 + 0.691 * (whole - Math.floor(whole)), fine, slot: oldest, quads: room, world }, (g) => {
-          asked.delete(n.id)
-          const old = held[g.slot]
-          if (old.id >= 0) where.delete(old.id)
-          held[g.slot] = { id: g.id, quads: g.quads, used: clock }
-          where.set(g.id, g.slot)
-          for (let q = 0; q < 8; q++) table[(q >> 2) * slots * 4 + g.slot * 4 + (q & 3)] = r[k + q]
-          table[2 * slots * 4 + g.slot * 4] = g.reach / spread[r[k + 7]]
-          tip(g.slot, g.id)
-          roots.update(table)
-          buffer.updateDirectly(new Uint8Array(g.data) as unknown as Float32Array, g.slot * room * 4 * stride, undefined, true)
-        })
+        hire.ask({ id: n.id, species: r[k + 7], x: r[k], z: r[k + 2], height: r[k + 3], fullness: 0.665 + 0.691 * (whole - Math.floor(whole)), fine, slot: oldest, quads: room, world }, (g) => arrivals.push(g))
       }
     },
     /** Tips trees over, and stands all others up again. */

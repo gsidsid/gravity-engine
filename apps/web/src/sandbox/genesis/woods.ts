@@ -8,11 +8,13 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
-import { fullness, levels, most, sides, type Far, type Tree } from './far'
+import { firstHabits, fullness, levels, most, sides, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, handover, share, tile } from './farview'
 import { natives, wooded } from './natives'
 import type { Ask } from './order.worker'
+import { glance, type Eye } from './order'
+import { inSight } from '../land/footprint'
 
 // Keeps the forest around the camera in memory: a body for each of the nearest
 // few thousand trees, and the branches of those nearer still. What is missing
@@ -37,7 +39,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const W = tile.wide * tile.across,
     bodies = picture(new Uint8Array(W * tile.high * tile.down * 2), W, tile.high * tile.down, Constants.TEXTUREFORMAT_RG, Texture.BILINEAR_SAMPLINGMODE)
   bodies.name = 'Woods • bodies'
-  const common = picture(new Uint8Array(natives.length * levels * 4), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
+  const common = picture(firstHabits(), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
   common.name = 'Woods • habits'
   painted.setTexture('bodies', bodies).setTexture('habits', common)
   const limbs = new RawTexture(new Uint32Array(most * limbRoom * 4), most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
@@ -67,38 +69,64 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const plots = new RawTexture(plot, across, rows, Constants.TEXTUREFORMAT_RG_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_SHORT)
   plots.name = 'Woods • slots'
   painted.setTexture('records', records).setTexture('plots', plots)
-  const list = new Float32Array(Math.max(1, total)).map((_, i) => i)
+  const list = new Float32Array(Math.max(1, total))
   const listed = new Buffer(engine, list, true, 1, false, true)
   canopy.setVerticesBuffer(new VertexBuffer(engine, listed, 'pick', true, false, 1, true, 0, 1, VertexBuffer.FLOAT, false, false))
-  canopy.forcedInstanceCount = total
+  // One is enough to prepare the shader. The first view brings the others.
+  canopy.forcedInstanceCount = Math.min(1, total)
   canopy.setEnabled(total > 0)
   const sorter = new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
   // The cards shrink to nothing at 3860 m, where the roof of forest.ts has taken over.
-  sorter.postMessage({ trees: places, far: 3900 } satisfies Ask, [places.buffer])
-  const seen = { x: Infinity, y: 0, z: 0, gx: 0, gy: 0, gz: 0, cone: 0 }
-  let sorting = false
+  const far = 3900
+  sorter.postMessage({ trees: places, far } satisfies Ask, [places.buffer])
+  const latest: Eye = { x: 0, y: 0, z: 0, gaze: { x: 0, y: 0, z: 0 }, cone: 0 }
+  let sorting: Eye | undefined, ordered: Eye | undefined, preview: Eye | undefined
   const margin = 0.35
-  sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer>>) => {
-    sorting = stats.sorting = false
-    listed.updateDirectly(data, 0, undefined, true)
+  function covers(from: Eye, distance: number, turn: number) {
+    const g = latest.gaze
+    const room = turn - Math.max(0, latest.cone - from.cone)
+    return room > 0 && g.x * from.gaze.x + g.y * from.gaze.y + g.z * from.gaze.z > Math.cos(room) &&
+      (from.x - latest.x) ** 2 + (from.y - latest.y) ** 2 + (from.z - latest.z) ** 2 < distance ** 2
+  }
+  const snapshot = (): Eye => ({ ...latest, gaze: { ...latest.gaze } })
+  const withMargin = (eye: Eye) => ({ ...eye, cone: eye.cone + margin })
+  function draw(data: Float32Array) {
+    if (data.length) listed.updateDirectly(data, 0, undefined, true)
     canopy.forcedInstanceCount = stats.drawn = data.length
     canopy.setEnabled(data.length > 0)
   }
-  function sort(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
-    if (sorting || !total) return
-    const turned = Math.acos(Math.min(1, gaze.x * seen.gx + gaze.y * seen.gy + gaze.z * seen.gz)) + Math.max(0, cone - seen.cone)
-    if (Math.hypot(seen.x - x, seen.y - y, seen.z - z) < 12 && turned < 0.12) return
-    Object.assign(seen, { x, y, z, gx: gaze.x, gy: gaze.y, gz: gaze.z, cone })
-    // After a cut to another view the list is of no use: draw all for a moment.
-    if (turned > margin) {
-      listed.updateDirectly(list, 0, undefined, true)
-      canopy.forcedInstanceCount = total
-      canopy.setEnabled(true)
+  function sort() {
+    if (!total) return
+    // A late reply for the previous heading must never hide the new view.
+    // Whole stands cover a cut without submitting the entire forest.
+    if (ordered && !covers(ordered, 24, margin)) ordered = undefined
+    if (!ordered && (!preview || !covers(preview, 24, margin))) {
+      preview = snapshot()
+      const n = glance(stands, first, withMargin(preview), far, list)
+      draw(list.subarray(0, n))
     }
-    sorting = stats.sorting = true
-    sorter.postMessage({ eye: { x, y, z, gaze: { x: gaze.x, y: gaze.y, z: gaze.z }, cone: cone + margin } } satisfies Ask)
+    if (sorting || (ordered && covers(ordered, 12, 0.12))) return
+    sorting = snapshot()
+    stats.sorting = true
+    sorter.postMessage({ eye: withMargin(sorting) } satisfies Ask)
+  }
+  sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer>>) => {
+    if (sorting && covers(sorting, 24, margin)) {
+      ordered = sorting
+      preview = undefined
+      draw(data)
+    }
+    sorting = undefined
+    stats.sorting = false
+    sort()
   }
   const touched = new Set<number>()
+  const low = new Uint16Array(rows).fill(across), high = new Uint16Array(rows)
+  // The first slot names the tree's own outline. The second describes
+  // its actual replacement in this view, regardless of cached geometry.
+  let grown = new Set<number>(), branches = new Set<number>()
+  let rootMin = limbRoom, rootMax = 0
+  const lengths = new Uint16Array(limbRoom)
 
   // Near, middle and far share one table and differ in how many sprays and
   // bends they can show.
@@ -110,7 +138,10 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       doubled = Math.ceil(most * share(from, true)) + 1
     const corner: number[] = [],
       index: number[] = []
-    for (let b = 0; b < branches; b++)
+    // Plant records have variable branch counts. Each branch
+    // owns a contiguous prefix so the largest active record bounds a draw.
+    const ends = new Uint16Array(branches + 1)
+    for (let b = 0; b < branches; b++) {
       for (const card of b && b < doubled ? [0, 1] : [0]) {
         const rows = b === 0 ? 4 : i === 0 ? (card ? 1 : 2) : 1
         for (let r = 0; r <= rows; r++) {
@@ -119,6 +150,8 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
           if (r) index.push(v - 2, v - 1, v + 1, v - 2, v + 1, v)
         }
       }
+      ends[b + 1] = index.length
+    }
     mesh.setVerticesData('position', new Float32Array((corner.length / 4) * 3))
     mesh.setVerticesData('corner', corner, false, 4)
     mesh.setIndices(index)
@@ -129,7 +162,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     const stream = new Buffer(engine, list, true, 2, false, true, true)
     mesh.setVerticesBuffer(new VertexBuffer(engine, stream, 'plot', true, false, 2, true, 0, 1, VertexBuffer.UNSIGNED_SHORT, false, true))
     mesh.setEnabled(false)
-    return { mesh, list, stream, triangles: index.length / 3, shown: 0 }
+    return { mesh, list, stream, ends, longest: 0, dirty: false, previous: 0, shown: 0 }
   })
   const material = make(rings[0].mesh)
   for (const r of rings) r.mesh.material = material
@@ -139,8 +172,9 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     all = slots(bodyRoom)
   const asked = new Map<number, true>()
   const worker = new Worker(new URL('./far.worker.ts', import.meta.url), { type: 'module' })
-  const stats = { drawn: 0, sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0 }
+  const stats = { drawn: Math.min(1, total), sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0 }
   let clock = 1,
+    cursor = 0,
     wanted: { id: number; d: number; branches: boolean }[] = [],
     changed = false
   const read = (id: number): { r: Float32Array; k: number } => ({ r: stands[Math.floor(id / 65536)].trees, k: (id % 65536) * 8 })
@@ -149,9 +183,13 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     return { species: r[k + 7], x: r[k], z: r[k + 2], height: r[k + 3], seed: r[k + 6] }
   }
   const mark = (id: number, at: 0 | 1, value: number) => {
-    const s = Math.floor(id / 65536)
-    plot[(first[s] + (id % 65536)) * 2 + at] = value
-    touched.add(Math.floor((first[s] + (id % 65536)) / across))
+    const i = first[Math.floor(id / 65536)] + (id % 65536)
+    if (plot[i * 2 + at] === value) return
+    plot[i * 2 + at] = value
+    const row = Math.floor(i / across), u = i % across
+    low[row] = Math.min(low[row], u)
+    high[row] = Math.max(high[row], u + 1)
+    touched.add(row)
   }
   /** A free slot, or the one unused for longest. */
   const take = (s: Slots, id: number, at: 0 | 1) => {
@@ -167,7 +205,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
         }
       if (slot < 0) return -1
       s.of.delete(s.id[slot])
-      mark(s.id[slot], at, 0)
+      if (at === 0) mark(s.id[slot], 0, 0)
     }
     s.id[slot] = id
     s.used[slot] = clock
@@ -195,7 +233,10 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
         for (let q = 0; q < 8; q++) table[((q >> 2) * limbRoom + slot) * 4 + (q & 3)] = r[k + q]
         table[(2 * limbRoom + slot) * 4] = fullness(r[k + 6])
         table[(2 * limbRoom + slot) * 4 + 1] = g.leaf
-        mark(id, 1, 1)
+        lengths[slot] = g.table[3] & 65535
+        rootMin = Math.min(rootMin, slot)
+        rootMax = Math.max(rootMax, slot + 1)
+        changed = true
       }
     }
   }
@@ -205,8 +246,8 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   function ask() {
     while (asked.size < batch * 2) {
       const trees: Request['trees'] = []
-      for (const w of wanted) {
-        if (trees.length >= batch) break
+      while (cursor < wanted.length && trees.length < batch) {
+        const w = wanted[cursor++]
         if (asked.has(w.id) || (all.of.has(w.id) && (!w.branches || near.of.has(w.id)))) continue
         asked.set(w.id, true)
         trees.push({ id: w.id, tree: treeOf(w.id) })
@@ -226,7 +267,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       asked.delete(id)
       keep(id, data.grown[i], branching.has(id))
     })
-    changed = true
+    stats.bodies = all.of.size
     ask()
   }
   /** The nearest trees that are drawn as branches, as many as fit. */
@@ -241,12 +282,15 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       const t = s.trees
       for (let k = 0; k < t.length; k += 8) {
         if (!forest(t[k + 7], t[k + 3])) continue
-        const d = Math.sqrt((t[k] - x) ** 2 + (t[k + 1] + 0.5 * t[k + 3] - y) ** 2 + (t[k + 2] - z) ** 2)
+        // The two vertex shaders measure from the foot. Mid-crown
+        // distance is useful for culling but can differ by 16 m here.
+        const d = Math.sqrt((t[k] - x) ** 2 + (t[k + 1] - y) ** 2 + (t[k + 2] - z) ** 2)
         if (d < span) found.push({ id: i * 65536 + k / 8, d, branches: false })
       }
     })
     found.sort((a, b) => a.d - b.d)
     wanted = found.slice(0, bodyRoom - 200)
+    cursor = 0
     branching.clear()
     for (const w of wanted) {
       const { r, k } = read(w.id)
@@ -264,33 +308,48 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const hidden = new Set<number>()
   let view = ''
   function show(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
-    for (const r of rings) r.shown = 0
+    const visible = new Set<number>()
+    const view = { sin: Math.sin(cone), cos: Math.cos(cone) }
+    for (const r of rings) {
+      r.shown = r.longest = 0
+      r.dirty = false
+    }
     for (const w of wanted) {
       if (w.d > limit) break
       const slot = near.of.get(w.id)
       if (slot === undefined || hidden.has(w.id)) continue
       const { r, k } = read(w.id)
       if (w.d > reachOf(r[k + 7])) continue
-      const dx = r[k] - x,
-        dy = r[k + 1] + 0.5 * r[k + 3] - y,
-        dz = r[k + 2] - z,
-        d = Math.sqrt(dx * dx + dy * dy + dz * dz)
-      if (d < handover.near[0] - 14) continue
-      const along = dx * gaze.x + dy * gaze.y + dz * gaze.z
-      // Outside the picture, allowing for the height of the tree.
-      if (along < d * Math.cos(Math.min(3.1, cone + Math.atan2(0.7 * r[k + 3], d)))) continue
+      const dx = r[k] - x, dy = r[k + 1] - y, dz = r[k + 2] - z
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz)
+      const close = grown.has(w.id)
+      if (close && d < handover.near[0] - 14) continue
+      const h = r[k + 3], mid = dy + 0.5 * h
+      const along = dx * gaze.x + mid * gaze.y + dz * gaze.z
+      if (!inSight(view, along, dx * dx + mid * mid + dz * dz, 0.75 * h)) continue
       const ring = rings[d < reaches[0] + 7 ? 0 : d < reaches[1] + 7 ? 1 : 2]
-      ring.list[ring.shown++] = slot
+      // Bit 15 tells the shader a nearer form is actually being drawn.
+      const entry = slot | (close ? 32768 : 0)
+      if (ring.list[ring.shown] !== entry) ring.dirty = true
+      ring.list[ring.shown++] = entry
+      ring.longest = Math.max(ring.longest, lengths[slot])
+      visible.add(w.id)
+      if (!branches.has(w.id)) mark(w.id, 1, 1)
     }
+    for (const id of branches) if (!visible.has(id)) mark(id, 1, grown.has(id) ? 2 : 0)
+    branches = visible
     stats.branches = stats.triangles = 0
     for (const r of rings) {
       r.mesh.setEnabled(r.shown > 0)
       r.mesh.forcedInstanceCount = r.shown
-      if (r.shown) r.stream.updateDirectly(r.list, 0, undefined, true)
+      if (r.shown && (r.dirty || r.previous !== r.shown))
+        r.stream.updateDirectly(r.list.subarray(0, r.shown), 0, undefined, true)
+      r.previous = r.shown
+      const count = r.ends[Math.min(r.ends.length - 1, r.longest)]
+      if (r.shown) r.mesh.subMeshes[0].indexCount = count
       stats.branches += r.shown
-      stats.triangles += r.shown * r.triangles
+      stats.triangles += r.shown * count / 3
     }
-    stats.bodies = all.of.size
   }
   return {
     material,
@@ -303,17 +362,47 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
         survey(x, y, z)
         changed = true
       }
-      sort(x, y, z, gaze, cone)
+      Object.assign(latest, { x, y, z, cone })
+      // Babylon vectors have component accessors on their prototype.
+      latest.gaze.x = gaze.x
+      latest.gaze.y = gaze.y
+      latest.gaze.z = gaze.z
+      sort()
       const now = [x / 5, y / 5, z / 5, gaze.x * 9, gaze.y * 9, gaze.z * 9, cone * 9].map(Math.round).join()
-      if (now === view && !changed) return
-      view = now
-      if (changed) {
-        roots.update(table)
-        for (const row of touched) engine.updateTextureData(plots.getInternalTexture()!, plot.subarray(row * across * 2, (row + 1) * across * 2), 0, row, across, 1)
-        touched.clear()
+      if (now === view && !changed && !touched.size) return
+      if (now !== view || changed) {
+        view = now
+        show(x, y, z, gaze, cone + 0.16)
       }
+      if (rootMax > rootMin) {
+        for (let row = 0; row < 3; row++) {
+          const start = (row * limbRoom + rootMin) * 4, wide = rootMax - rootMin
+          engine.updateTextureData(roots.getInternalTexture()!, table.subarray(start, start + 4 * wide), rootMin, row, wide, 1)
+        }
+        rootMin = limbRoom
+        rootMax = 0
+      }
+      for (const row of touched) {
+        const start = (row * across + low[row]) * 2, wide = high[row] - low[row]
+        engine.updateTextureData(plots.getInternalTexture()!, plot.subarray(start, start + 2 * wide), low[row], row, wide, 1)
+        low[row] = across
+        high[row] = 0
+      }
+      touched.clear()
       changed = false
-      show(x, y, z, gaze, cone + 0.16)
+    },
+    /** Close meshes that are live, not merely wanted or being grown. */
+    close(ids: Iterable<number>) {
+      const next = new Set(ids)
+      for (const id of grown) if (!next.has(id)) {
+        if (!branches.has(id)) mark(id, 1, 0)
+        changed = true
+      }
+      for (const id of next) if (!grown.has(id)) {
+        if (!branches.has(id)) mark(id, 1, 2)
+        changed = true
+      }
+      grown = next
     },
     /** Leaves these trees out, and shows all others again. */
     hide(ids: Iterable<number>) {

@@ -257,16 +257,17 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
       ['attribute vec3 position,treeNormal;', 'attribute vec4 corner;' + table],
       ['attribute vec4 trait;', ''],
       ['attribute vec4 own;', ''],
-      ['int slot=int(own.y*65535.+.5);', 'int slot=int(plot+.5);'],
+      ['int slot=int(own.y*65535.+.5);', 'int slot=int(plot+.5)&32767;'],
       [
         'organ=own;',
         `vec3 stood=cameraPosition-(world*vec4(landPoint(origin.xyz),1.)).xyz;
-  limb(slot,origin.w,normalize(stood),length(stood),form.y,kindBroad(detail.w),kindForm[kindAt(detail.w)].y,kindForm[kindAt(detail.w)].z,kindFar[kindAt(detail.w)]);organSlim=kindFar[kindAt(detail.w)].z;
+  float standing=max(.001,length(stood));
+  limb(slot,origin.w,stood/standing,standing,form.y,kindBroad(detail.w),kindForm[kindAt(detail.w)].y,kindForm[kindAt(detail.w)].z,kindFar[kindAt(detail.w)]);organSlim=kindFar[kindAt(detail.w)].z;
   organ=own;`,
       ],
       ['void main(){', kindFar + 'flat varying float organSlim;void main(){'],
       ['organTint(code,species,seed)', 'organTint(code>7.5&&code<8.5?0.:code,species,seed)'],
-      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `turns=vec2(1.-smoothstep(${range(handover.near)},d),tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(${range(handover.far)},d));grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
+      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `turns=vec2(plot>32767.?1.-smoothstep(${range(handover.near)},d):0.,tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(${range(handover.far)},d));grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
     ]),
     fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + 'flat varying vec4 organCut;\n' + cuts.replace('vec4 organAt(', bunch + 'vec4 organAt(').replace('if(organKind<.5)', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
       // Plates of bark are smaller than a pixel here: their mean, as in `rind`.
@@ -382,12 +383,14 @@ float sprays(vec3 p){
 vec3 crownSpot(vec3 q,vec3 dir,float t){vec3 p=q+dir*t;p.xz-=axisAt(p.y);return p;}
 void pose(){
   float grain=grainAt(gl_FragCoord.xy,prevailing.z),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
-  // A tree made of branches stands here nearer by.
-  if(grain<1.-(crownOwn.y>.5?(crownKind.y<-.5?smoothstep(${range(handover.open)},crownAt.z):smoothstep(${range(handover.far)},crownAt.z)):smoothstep(${range(handover.near)},crownAt.z)))discard;
+  // Only yield a pixel to a form that is actually drawn in this view.
+  float visible_=crownOwn.y<.5?1.:crownOwn.y>1.5?smoothstep(${range(handover.near)},crownAt.z):
+    crownKind.y<-.5?smoothstep(${range(handover.open)},crownAt.z):smoothstep(${range(handover.far)},crownAt.z);
+  if(grain<1.-visible_)discard;
   vec3 right=normalize(vec3(lookAt.z,0.,-lookAt.x)+vec3(1e-5,0.,0.)),up=cross(lookAt,right),dir=-lookAt;
   vec3 q=vec3(0.,crownSpan.y,0.)+right*crownAt.x+up*crownAt.y;
   crownKey=uint(crownForm.w+.5)*40503u;
-  crownFoot=max(length(dFdx(crownAt.xy)),length(dFdy(crownAt.xy)));
+  crownFoot=max(1e-6,max(length(dFdx(crownAt.xy)),length(dFdy(crownAt.xy))));
   crownFine=1.-smoothstep(.012,.04,crownFoot);
   bool conifer=crownKind.x>.5,cone=crownKind.y>.5,told=crownKind.y<-.5,genes=crownKind.w>.5;
   crownMass=conifer||cone||told||crownSpan.z>.5?0.:1.-smoothstep(.02,.05,crownFoot);
@@ -492,7 +495,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
       ['void main(){', `void main(){
   int pick_=int(pick+.5);ivec2 at_=ivec2(pick_%${across},pick_/${across});
   origin=texelFetch(records,ivec2(at_.x*2,at_.y),0);detail=texelFetch(records,ivec2(at_.x*2+1,at_.y),0);plot=vec2(texelFetch(plots,at_,0).rg);
-  crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;ladenAt=vec3(0.);`],
+  crownTree=0.;crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;ladenAt=vec3(0.);`],
       ['bool bankGrass=kind>7.5;', `vec4 habit=kindForm[kindAt(kind)];bool genes=kindGrown(kind),tree_=kindTree(kind,origin.w),bankGrass=false;`],
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
       ['if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){', `if(layer>-.5&&layer<1.5&&tree_){
@@ -508,7 +511,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
       ['hue=leafTint(kind,seed);', 'hue=genes?kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7)):leafTint(kind,seed);'],
       ['wood=barkTint(kind);', 'wood=genes?kindBark[kindAt(kind)]:barkTint(kind);'],
       ['vec2(kind,floor(4.*variety))', 'vec2(genes?4.:kind,floor(4.*variety))'],
-      ['float H=layer<.5&&range>32.?origin.w:0.;', `float H=layer<.5&&range>(plot.y>.5?(crownKind.y<-.5?${handover.open[0].toFixed(1)}:${handover.far[0].toFixed(1)}):32.)?origin.w:0.;`],
+      ['float H=layer<.5&&range>32.?origin.w:0.;', `float H=layer<.5&&range>(plot.y<.5?0.:plot.y>1.5?${handover.near[0].toFixed(1)}:crownKind.y<-.5?${handover.open[0].toFixed(1)}:${handover.far[0].toFixed(1)})?height:0.;`],
       [
         'p=middle+H*(right*position.x*0.60*full+up*(position.y-.5)*1.20);',
         `float reach=min(${(widest * 1.08).toFixed(3)},reach_*full_*1.62+(genes?.1:.03));
@@ -523,7 +526,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     crownSpan=genes?vec3(${tallest}+${(highest - tallest).toFixed(3)}*top_,0.,${natives.map((k, i) => (k.form === 'fronds' ? `kindAt(kind)==${i}` : '')).filter(Boolean).join('||')}?6.+floor(4.*seed):0.):vec3(${tallest},.5,0.);
     if(genes)crownSpan.y=.5*crownSpan.x;
     float tall=crownSpan.y*length(d.xz)+reach*abs(d.y)+(crownKind.y>.5?.03:.11),broad_=reach+length(bend_);
-    middle.y=landPoint(origin.xyz).y+(crownSpan.y-.022)*origin.w;
+    middle.y=landPoint(origin.xyz).y+(crownSpan.y-.022)*H;
     crownOwn=vec4(plot,bend_);ladenAt=(world*vec4(landPoint(origin.xyz),1.)).xyz;crownTall=origin.w;
     if(plot.x>.5){
       int slot_=int(plot.x)-1;

@@ -13,7 +13,10 @@ export type Region={
  soils:Uint8Array,
  /** Wind of the chart, east and south, m/s. */
  wind:[number,number],
- sea:number,waves:Wave[],site?:SitePlan,flights?:AirLane[]
+ sea:number,waves:Wave[],site?:SitePlan,flights?:AirLane[],
+ /** A settlement visible from this chart. It has its own axes and is never
+  * a collision, approach or flight-management site on this chart. */
+ nearby?:SitePlan
 }
 /** Plants and rocks reach 4.55 km from the middle of a survey. Their ground is a grid of
  * 16 m, every second contact vertex, `rows` to a side. */
@@ -40,7 +43,7 @@ export type SurveyRequest={world:WorldKey}&(
  {kind:'roads',plan?:Float64Array|null}|{kind:'paint'}|{kind:'ground',data:Region,at?:Spot}|
  {kind:'terrain',part:number,parts:number,at?:Spot}|{kind:'region',to?:number}|{kind:'detail',east:number,south:number,to?:number}|{kind:'tile',tile:TileKey,to?:number}|{kind:'seat',from:number,end:number,at?:Spot}|{kind:'rocks'}|{kind:'gravel',x:number,z:number,to?:number}|{kind:'rubble',tile:RubbleKey,to?:number}
 )
-export type SurveyResult={kind:'terrain',part:number,data:Region,made?:Groundwork}|{kind:'paint',paint:Groundwork['paint']}|{kind:'ground',geometry:Groundwork['geometry']}|{kind:'detail'|'region',data:Region,to?:number}|{kind:'tile',tile:TileKey,data:TileData,to?:number}|({kind:'seat',from:number}&Seat)|{kind:'rocks',rocks:Rocks}|{kind:'gravel',x:number,z:number,pixels:Uint8Array,to?:number}|{kind:'rubble',tile:RubbleKey,data:RubbleData,to?:number}|{kind:'failure',message:string}
+export type SurveyResult={kind:'terrain',part:number,data:Region,made?:Groundwork}|{kind:'paint',paint:Groundwork['paint']}|{kind:'ground',geometry:Groundwork['geometry'],nearby?:SitePlan}|{kind:'detail'|'region',data:Region,to?:number}|{kind:'tile',tile:TileKey,data:TileData,to?:number}|({kind:'seat',from:number}&Seat)|{kind:'rocks',rocks:Rocks}|{kind:'gravel',x:number,z:number,pixels:Uint8Array,to?:number}|{kind:'rubble',tile:RubbleKey,data:RubbleData,to?:number}|{kind:'failure',message:string}
 
 // The worker returns typed views over a single transferred allocation. The
 // lengths and alignment are checked here before we allocate any GPU resources.

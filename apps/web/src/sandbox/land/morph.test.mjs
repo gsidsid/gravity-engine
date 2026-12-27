@@ -1,113 +1,231 @@
-import {test} from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {fall} from './curve.ts'
-import {cell,quads,decode} from './tile.ts'
-import {project,transitions,writeHeights} from './morph.ts'
+import { fall } from './curve.ts'
+import { cell, quads, decode } from './tile.ts'
+import { patchHeight, project, transitions, writeHeights } from './morph.ts'
 
-const side=quads+1
-const tile=(level,x,z,terrain=(u,v)=>180+32*Math.sin(Math.PI*u/16)*Math.cos(Math.PI*v/16))=>{
-  const step=cell*2**level
-  const heights=Float32Array.from({length:side*side},(_,k)=>terrain((x*quads+k%side)*step,(z*quads+Math.floor(k/side))*step))
-  return {level,x,z,heights}
+const side = quads + 1
+const tile = (
+  level,
+  x,
+  z,
+  terrain = (u, v) => 180 + 32 * Math.sin((Math.PI * u) / 16) * Math.cos((Math.PI * v) / 16),
+) => {
+  const step = cell * 2 ** level
+  const heights = Float32Array.from({ length: side * side }, (_, k) =>
+    terrain((x * quads + (k % side)) * step, (z * quads + Math.floor(k / side)) * step),
+  )
+  return { level, x, z, heights }
 }
-const split=(t,f)=>[0,1,2,3].map(k=>tile(t.level-1,t.x*2+(k&1),t.z*2+(k>>1),f))
-const close=(a,b,eps=.0004)=>assert.ok(Math.abs(a-b)<=eps,`${a} differs from ${b}`)
+const split = (t, f) =>
+  [0, 1, 2, 3].map((k) => tile(t.level - 1, t.x * 2 + (k & 1), t.z * 2 + (k >> 1), f))
+const close = (a, b, eps = 0.0004) => assert.ok(Math.abs(a - b) <= eps, `${a} differs from ${b}`)
 
-test('projected vertices follow the exact previously rasterized diagonal, including curvature',()=>{
- const source=tile(5,-1,0,(x,z)=>100+30*Math.sin(.0031*x)+21*Math.cos(.002*z+.001*x))
- const x0=347,z0=267
- for(const t of [tile(4,-2,0),tile(4,-1,1),tile(0,-32,0),tile(0,-1,31)]){
-  const h=project(t,source,source.heights)
-  const drop=(x,z)=>fall(Math.hypot(x-x0,z-z0))
-  const step=cell*2**source.level
-  const raw=(i,j)=>source.heights[j*side+i]-drop((source.x*quads+i)*step,(source.z*quads+j)*step)
-  for(let j=0;j<=quads;j++)for(let i=0;i<=quads;i++){
-    const x=(t.x*quads+i)*cell*2**t.level,z=(t.z*quads+j)*cell*2**t.level
-    const u=x/step-source.x*quads,v=z/step-source.z*quads
-    const a=Math.min(quads-1,Math.floor(u)),b=Math.min(quads-1,Math.floor(v))
-    const f=u-a,g=v-b
-    const y=f+g<=1?(1-f-g)*raw(a,b)+f*raw(a+1,b)+g*raw(a,b+1)
-      :(f+g-1)*raw(a+1,b+1)+(1-g)*raw(a+1,b)+(1-f)*raw(a,b+1)
-    close(h[j*side+i]-drop(x,z),y)
+test('projected vertices follow the exact previously rasterized diagonal, including curvature', () => {
+  const source = tile(
+    5,
+    -1,
+    0,
+    (x, z) => 100 + 30 * Math.sin(0.0031 * x) + 21 * Math.cos(0.002 * z + 0.001 * x),
+  )
+  const x0 = 347,
+    z0 = 267
+  for (const t of [tile(4, -2, 0), tile(4, -1, 1), tile(0, -32, 0), tile(0, -1, 31)]) {
+    const h = project(t, source, source.heights)
+    const drop = (x, z) => fall(Math.hypot(x - x0, z - z0))
+    const step = cell * 2 ** source.level
+    const raw = (i, j) =>
+      source.heights[j * side + i] - drop((source.x * quads + i) * step, (source.z * quads + j) * step)
+    for (let j = 0; j <= quads; j++)
+      for (let i = 0; i <= quads; i++) {
+        const x = (t.x * quads + i) * cell * 2 ** t.level,
+          z = (t.z * quads + j) * cell * 2 ** t.level
+        const u = x / step - source.x * quads,
+          v = z / step - source.z * quads
+        const a = Math.min(quads - 1, Math.floor(u)),
+          b = Math.min(quads - 1, Math.floor(v))
+        const f = u - a,
+          g = v - b
+        const y =
+          f + g <= 1
+            ? (1 - f - g) * raw(a, b) + f * raw(a + 1, b) + g * raw(a, b + 1)
+            : (f + g - 1) * raw(a + 1, b + 1) + (1 - g) * raw(a + 1, b) + (1 - f) * raw(a, b + 1)
+        close(h[j * side + i] - drop(x, z), y)
+      }
   }
- }
 })
 
-test('refine, reverse a retreat and finally merge without an instantaneous height change',t=>{
- const root=tile(1,0,0),kids=split(root),tracker=transitions()
- const key=9+10*side,crest=kids[0].heights[key]
- const coarse=project(kids[0],root,root.heights)[key]
- const live=()=>tracker.shown.get(kids[0])?.heights[key]??coarse
- const set=tiles=>{
-   const before=live()
-   tracker.choose(tiles)
-   close(live(),before)
- }
- let peak=0
- function move(n,tiles){
-   for(let k=0;k<n;k++){
-     const y=live()
-     tracker.advance(1/60)
-     tracker.choose(tiles)
-     peak=Math.max(peak,Math.abs(live()-y))
-     if(tracker.shown.has(kids[0]))for(let i=0;i<side;i++){
-       const value=(q,k)=>tracker.shown.get(kids[q]).heights[k]
-       close(value(0,i*side+quads),value(1,i*side))
-       close(value(0,side*quads+i),value(2,i))
-     }
-   }
- }
- tracker.choose([root])
- set(kids)
- close(live(),coarse)
- move(60,kids)
- close(live(),crest)
- set([root])
- move(6,[root])
- assert.equal(tracker.shown.size,4)
- set(kids)
- move(60,kids)
- close(live(),crest)
- set([root])
- move(60,[root])
- assert.equal(tracker.shown.size,1)
- close(live(),coarse)
- const instant=Math.abs(crest-coarse)
- assert.ok(instant>31&&peak<instant*.13)
- t.diagnostic(`60 Hz crest, immediate ${instant.toFixed(3)} m, largest eased step ${peak.toFixed(3)} m`)
+test('refine, reverse a retreat and finally merge without an instantaneous height change', (t) => {
+  const root = tile(1, 0, 0),
+    kids = split(root),
+    tracker = transitions()
+  const key = 9 + 10 * side,
+    crest = kids[0].heights[key]
+  const coarse = project(kids[0], root, root.heights)[key]
+  const live = () => tracker.shown.get(kids[0])?.heights[key] ?? coarse
+  const set = (tiles) => {
+    const before = live()
+    tracker.choose(tiles)
+    close(live(), before)
+  }
+  let peak = 0
+  function move(n, tiles) {
+    for (let k = 0; k < n; k++) {
+      const y = live()
+      tracker.advance(1 / 60)
+      tracker.choose(tiles)
+      peak = Math.max(peak, Math.abs(live() - y))
+      if (tracker.shown.has(kids[0]))
+        for (let i = 0; i < side; i++) {
+          const value = (q, k) => tracker.shown.get(kids[q]).heights[k]
+          close(value(0, i * side + quads), value(1, i * side))
+          close(value(0, side * quads + i), value(2, i))
+        }
+    }
+  }
+  tracker.choose([root])
+  set(kids)
+  close(live(), coarse)
+  move(60, kids)
+  close(live(), crest)
+  set([root])
+  move(6, [root])
+  assert.equal(tracker.shown.size, 4)
+  set(kids)
+  move(60, kids)
+  close(live(), crest)
+  set([root])
+  move(60, [root])
+  assert.equal(tracker.shown.size, 1)
+  close(live(), coarse)
+  const instant = Math.abs(crest - coarse)
+  assert.ok(instant > 31 && peak < instant * 0.13)
+  t.diagnostic(
+    `60 Hz crest, immediate ${instant.toFixed(3)} m, largest eased step ${peak.toFixed(3)} m`,
+  )
 })
 
-test('a stronger neighbour holds each finer edge even if it arrives two levels later',()=>{
- const f=(x,z)=>110+23*Math.sin(z*.11)+13*Math.cos(.04*x+.051*z)
- const left=tile(2,-1,0,f),right=tile(2,0,0,f),east=split(right,f).flatMap(n=>split(n,f)),west=split(left,f)
- const track=transitions()
- track.choose([left,right])
- const edge=(tiles)=>{
-   for(const n of east.filter(t=>t.x===0)){
-     const neighbour=tiles.find(t=>t.x===-1&&n.z>>t.level===t.z)
-     const height=track.shown.get(neighbour).heights
-     const projected=project({...n,x:-1},neighbour,height)
-     for(let k=0;k<side;k++)close(track.shown.get(n).heights[k*side],projected[k*side+quads])
-   }
- }
- for(let frame=0;frame<105;frame++){
-   const side=frame<10||frame>=38?[left]:west
-   track.choose([...side,...east])
-   track.advance(1/60)
-   edge(track.shown.has(left)?[left]:west)
- }
+test('a stronger neighbour holds each finer edge even if it arrives two levels later', () => {
+  const f = (x, z) => 110 + 23 * Math.sin(z * 0.11) + 13 * Math.cos(0.04 * x + 0.051 * z)
+  const left = tile(2, -1, 0, f),
+    right = tile(2, 0, 0, f),
+    east = split(right, f).flatMap((n) => split(n, f)),
+    west = split(left, f)
+  const track = transitions()
+  track.choose([left, right])
+  const edge = (tiles) => {
+    for (const n of east.filter((t) => t.x === 0)) {
+      const neighbour = tiles.find((t) => t.x === -1 && n.z >> t.level === t.z)
+      const height = track.shown.get(neighbour).heights
+      const projected = project({ ...n, x: -1 }, neighbour, height)
+      for (let k = 0; k < side; k++)
+        close(track.shown.get(n).heights[k * side], projected[k * side + quads])
+    }
+  }
+  for (let frame = 0; frame < 105; frame++) {
+    const side = frame < 10 || frame >= 38 ? [left] : west
+    track.choose([...side, ...east])
+    track.advance(1 / 60)
+    edge(track.shown.has(left) ? [left] : west)
+  }
 })
 
-test('newly clipped vertices and the skirting ring move with their triangles',()=>{
- const n=side*side,data=new Uint8Array(12+36*n)
- new DataView(data.buffer).setUint32(0,n,true)
- const t=tile(0,0,0, (x,z)=>10+x+2*z)
- const source=decode(data,t,()=>0).position
- const positions=new Float32Array(source.length+6)
- positions.set(source)
- positions.set([3,1000,4,11,1000,14],source.length)
- writeHeights(t,positions,t.heights)
- assert.equal(positions[source.length+1],21)
- assert.equal(positions[source.length+4],49)
- for(let i=n*3;i<source.length;i+=3)close(positions[i+1]-source[i+1],10+source[i]+2*source[i+2])
+test('newly clipped vertices and the skirting ring move with their triangles', () => {
+  const n = side * side,
+    data = new Uint8Array(12 + 36 * n)
+  new DataView(data.buffer).setUint32(0, n, true)
+  const t = tile(0, 0, 0, (x, z) => 10 + x + 2 * z)
+  const source = decode(data, t, () => 0).position
+  const positions = new Float32Array(source.length + 6)
+  positions.set(source)
+  positions.set([3, 1000, 4, 11, 1000, 14], source.length)
+  writeHeights(t, positions, t.heights)
+  assert.equal(positions[source.length + 1], 21)
+  assert.equal(positions[source.length + 4], 49)
+  for (let i = n * 3; i < source.length; i += 3)
+    close(positions[i + 1] - source[i + 1], 10 + source[i] + 2 * source[i + 2])
+})
+
+test('Badlands-style blade ridges cannot leave a vertical wall between delayed patches', (t) => {
+  // A sharp ridge crosses x = 0 halfway between two coarse samples. A
+  // curtain many storeys high used to be exposed at a loaded neighbour.
+  const ridge = (x, z) =>
+    450 +
+    177 * Math.exp(-(((z - 640 - 0.07 * x) / 85) ** 2)) +
+    17 * Math.cos(x * 0.006 + z * 0.013) +
+    13 * Math.sin(z * 0.029)
+  const west = tile(5, -1, 0, ridge),
+    east = tile(5, 0, 0, ridge)
+  const left = split(west, ridge),
+    right = split(east, ridge).flatMap((n) => split(n, ridge))
+  const along = right.filter((n) => n.x === 0),
+    track = transitions()
+  const before = project({ ...along[0], x: -1 }, west, west.heights)
+  const old = Math.abs(before[10 * side + quads] - along[0].heights[10 * side])
+  assert.ok(old > 120)
+  track.choose([west, east])
+  let gap = 0,
+    shoulder = 0
+  for (let frame = 0; frame < 160; frame++) {
+    // A delayed western group catches up while the eye banks, retreats,
+    // then arrives again. Inspect every rendered boundary through the turn.
+    const western = frame < 35 || (frame >= 48 && frame < 85) ? [west] : left
+    const desired = [...western, ...right]
+    track.choose(desired)
+    track.advance(frame % 3 === 0 ? 1 / 15 : 1 / 60)
+    const visible = track.shown.has(west) ? [west] : left
+    for (const p of along) {
+      const n = visible.find((t) => t.x === -1 && p.z >> (t.level - p.level) === t.z)
+      const edge = project({ ...p, x: -1 }, n, track.shown.get(n).heights)
+      const h = track.shown.get(p).heights
+      if (frame === 34 && p === along[0]) shoulder = Math.abs(h[10 * side] - h[10 * side + 1])
+      for (let z = 0; z <= quads; z++)
+        gap = Math.max(gap, Math.abs(h[z * side] - edge[z * side + quads]))
+    }
+  }
+  assert.equal(track.moving, 0)
+  assert.ok(gap < 0.001, 'edge separated by ' + gap + ' m')
+  assert.ok(shoulder < old * 0.18, 'the nearest row must not turn into a cliff')
+  t.diagnostic(
+    'first row ' +
+      shoulder.toFixed(2) +
+      ' m, exposed boundary, old ' +
+      old.toFixed(2) +
+      ' m, largest during movement ' +
+      gap.toFixed(6) +
+      ' m',
+  )
+})
+
+test('large frame times never skip from the displayed terrain straight to its replacement', () => {
+  for (const hz of [10, 20, 30, 60, 120]) {
+    const base = tile(1, 0, 0),
+      fine = split(base),
+      track = transitions()
+    track.choose([base])
+    track.choose(fine)
+    const k = 9 + 10 * side,
+      h = () => track.shown.get(fine[0]).heights[k]
+    const full = Math.abs(h() - fine[0].heights[k])
+    let peak = 0
+    for (let frame = 0; frame < 2 * hz; frame++) {
+      const y = h()
+      track.advance(1 / hz)
+      peak = Math.max(peak, Math.abs(h() - y))
+    }
+    assert.equal(track.moving, 0)
+    assert.ok(peak < full * 0.35, 'largest ' + hz + ' Hz update ' + peak)
+  }
+})
+
+test('the landing patch follows the moving terrain only in its outer ring', () => {
+  const bounds = [-128, 256, 128, 512]
+  for (const current of [120, 165, 194, 153]) {
+    const outside = () => current
+    close(patchHeight(180, outside, -128, 400, bounds), current)
+    close(patchHeight(180, outside, 0, 512, bounds), current)
+    close(patchHeight(180, outside, 0, 256 + 256 * 0.045, bounds), (current + 180) / 2)
+    close(patchHeight(180, outside, 90, 294, bounds), 180)
+    close(patchHeight(180, outside, 0, 384, bounds), 180)
+  }
 })

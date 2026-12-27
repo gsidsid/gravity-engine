@@ -10,7 +10,21 @@ import { Geometry } from '@babylonjs/core/Meshes/geometry'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { row, side, smallest, split, stride, top, type RubbleData, type RubbleKey } from './rubble'
+import {
+  coarsest,
+  largest,
+  least,
+  row,
+  side,
+  smallest,
+  split,
+  splitFor,
+  stonePrefix,
+  stride,
+  type RubbleData,
+  type RubbleKey,
+} from './rubble'
+import { inSight, sight } from './footprint'
 import { createFaces, type Faces, type Rocks } from './rockface'
 import type { Seen } from '../genesis/patches'
 import { fall } from './curve'
@@ -30,6 +44,12 @@ type Node = RubbleKey & {
   size: number
   low: number
   high: number
+  // When cover passes from a coarser family, only the new widths grow in.
+  from: number
+  growth: number
+  on: boolean
+  selected: number
+  submitted: number
   meshes: Mesh[]
   rows?: RawTexture
   data?: RubbleData
@@ -48,6 +68,7 @@ export function createBoulders(
   coordinate: readonly [(v: number) => number, (v: number) => number],
   fine: (x: number, z: number) => boolean,
   ask: (key: RubbleKey) => void,
+  height?: (x: number, z: number) => number,
 ) {
   const scene = root.getScene(),
     engine = scene.getEngine()
@@ -62,6 +83,7 @@ export function createBoulders(
         'origin',
         'aperture',
         'smallest',
+        'entering',
         'extent',
         'faced',
       ],
@@ -93,7 +115,9 @@ export function createBoulders(
     disposed = false,
     shown = new Set<Node>(),
     stale = true,
-    detail: number = split[0]
+    detail = 1,
+    limit: number = split[0],
+    cone: ReturnType<typeof sight> | undefined
   const last = new Vector3(Infinity, 0, 0)
   const forward = Vector3.Forward(scene.useRightHandedSystem)
   const gaze = new Vector3(),
@@ -105,26 +129,52 @@ export function createBoulders(
       const effect = material.getEffect()
       effect.setTexture('stones', n.rows)
       effect.setVector3('origin', n.origin)
+      const tile = (mesh.metadata as { node: Node }).node
+      effect.setFloat2('entering', tile.from, tile.growth)
       if (material === shade) return
-      const face = (mesh.metadata as { node: Node }).node.face
+      const face = tile.face
       effect.setFloat('faced', face ? 1 : 0)
       effect.setTexture('patches', face?.texture ?? n.rows)
       effect.setTexture('rock_tone', faces?.tone ?? n.rows)
       effect.setTexture('rock_form', faces?.form ?? n.rows)
     })
 
-  function node(level: number, x: number, z: number, parent?: Node) {
+  function node(level: number, x: number, z: number) {
     const name = `${level}:${x}:${z}`
     let n = nodes.get(name)
     if (!n) {
+      // Coarse packets measure only their few largest stones. Those may
+      // all be down in a valley, hundreds of metres below a ridge in the
+      // same square. Start each child from its own ground, empty ones too.
+      const size = side * 2 ** level
+      let low = 0,
+        high = 4000
+      if (height) {
+        const u = x * size,
+          v = z * size
+        const middle = height(u + size / 2, v + size / 2)
+        low = high = middle
+        for (let corner = 0; corner < 4; corner++) {
+          const y = height(u + (corner & 1) * size, v + (corner >> 1) * size)
+          low = Math.min(low, y)
+          high = Math.max(high, y)
+        }
+        low -= 2 + size * 0.12
+        high += 2 + size * 0.12
+      }
       n = {
         level,
         x,
         z,
         name,
-        size: side * 2 ** level,
-        low: parent?.low ?? 0,
-        high: parent?.high ?? 4000,
+        size,
+        low,
+        high,
+        from: 0,
+        growth: 1,
+        on: false,
+        selected: 0,
+        submitted: 0,
         meshes: [],
         triangles: 0,
         asked: false,
@@ -132,10 +182,6 @@ export function createBoulders(
         used: frame,
       }
       nodes.set(name, n)
-    }
-    if (!n.ready && parent) {
-      n.low = parent.low
-      n.high = parent.high
     }
     n.used = frame
     return n
@@ -161,9 +207,13 @@ export function createBoulders(
       return
     }
     n.ready = true
+    if (!height) {
+      n.low = d.origin[1] - n.size
+      n.high = d.origin[1] + n.size
+    }
     if (!d.stones.length) return
-    n.low = d.low
-    n.high = d.high
+    n.low = Math.min(n.low, d.low)
+    n.high = Math.max(n.high, d.high)
     n.triangles = d.indices.length / 3
     if (!d.indices.length) return
     const count = d.stones.length / row
@@ -263,15 +313,40 @@ export function createBoulders(
     if (first + n.size <= -20_000 || Math.max(n.x, n.z) * n.size >= 19_900) return true
     const partial = first < -20_000
     const d = distance(n, eye)
-    const reach = 9 / smallest(detail)
+    // Hold a ring for quick reversals. Spend the extra reach where the
+    // lens can see it, including ground directly below a descending ship.
+    let range = detail
+    if (cone && detail > 1 && d >= 0.7 * n.size) {
+      const x = (n.x + 0.5) * n.size - eye.x,
+        y = (n.low + n.high) * 0.5 - eye.y,
+        z = (n.z + 0.5) * n.size - eye.z
+      const along = x * gaze.x + y * gaze.y + z * gaze.z
+      if (
+        !inSight(
+          cone,
+          along,
+          x * x + y * y + z * z,
+          Math.hypot(n.size * Math.SQRT1_2, (n.high - n.low) / 2),
+        )
+      )
+        range = 0.7
+    }
+    const reach = largest / smallest(range)
     if (d > reach) return true
-    // Cover the whole view first. Finer siblings share one rank because
-    // none can replace the parent until the entire group has arrived.
-    const rank = group ?? d / reach - 2
-    // A parent's measured heights can put the entire branch out of reach.
-    // Wait for those before requesting children, but use cached ones now.
+    // Let the family under the ship refine before the farthest roots.
+    // Finer siblings share one rank because none can replace the parent
+    // until the entire group has arrived.
+    const rank = group ?? (2 * d) / reach - 1
+    // Request the parent first but keep using its cached children. Do not
+    // sample a whole missing branch of terrain just to queue the root.
     if (measured && !partial && !n.ready && !n.asked) wanted.push({ n, rank })
-    if (n.level > 0 && (partial || d < detail * n.size)) {
+    if (n.level > 0 && (partial || d < range * n.size)) {
+      if (!partial && !n.ready) {
+        let cached = false
+        for (let k = 0; k < 4 && !cached; k++)
+          cached = nodes.has(`${n.level - 1}:${2 * n.x + (k & 1)}:${2 * n.z + (k >> 1)}`)
+        if (!cached) return false
+      }
       const at = out.length
       // Favour the nearest group and the view ahead by up to half a diagonal.
       const x = (n.x + 0.5) * n.size - eye.x,
@@ -281,7 +356,7 @@ export function createBoulders(
       const priority = Math.max(rank, d / n.size - Math.SQRT1_2 * facing)
       let whole = true
       for (let k = 0; k < 4; k++) {
-        const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
+        const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1))
         whole = visit(child, eye, out, priority, measured && (n.ready || partial)) && whole
       }
       if (whole) return true
@@ -297,9 +372,34 @@ export function createBoulders(
   /** Stones stand on the finest ground. Coarse ground, there while a place
    * loads, cuts the corners of a mountain and would leave them in the air. */
   function stand() {
+    const advance = Math.min(50, Math.max(1, engine.getDeltaTime())) / 180
     for (const n of shown) {
+      if (!n.data) continue
       const on = fine((n.x + 0.5) * n.size, (n.z + 0.5) * n.size)
-      for (const mesh of n.meshes) if (mesh.isEnabled(false) !== on) mesh.setEnabled(on)
+      if (on && !n.on && !n.from) {
+        n.from = largest + 1
+        n.growth = 0
+      }
+      if (on && n.growth < 1) n.growth = Math.min(1, n.growth + advance)
+      // The selected eye stays within one metre until the next traversal.
+      // A stationary scene only has to notice the ground becoming ready.
+      if (n.selected === frame && on === n.on) continue
+      n.on = on
+      n.selected = frame
+      // Horizontal distance is a lower bound even as the ground morphs
+      // under the feet of stones, and even on the curved planet.
+      const dx = Math.max(0, Math.abs(last.x - (n.x + 0.5) * n.size) - n.size / 2),
+        dz = Math.max(0, Math.abs(last.z - (n.z + 0.5) * n.size) - n.size / 2)
+      const width = smallest(detail) * Math.max(0, Math.hypot(dx, dz) - 1)
+      n.submitted = on ? stonePrefix(n.data, width) : 0
+      for (let i = 0; i < n.meshes.length; i++) {
+        const mesh = n.meshes[i]
+        const count =
+          i && n.submitted ? Math.min(n.data.casting, stonePrefix(n.data, 1.6 * width)) : n.submitted
+        if (count && mesh.subMeshes[0]) mesh.subMeshes[0].indexCount = count
+        const enabled = count > 0
+        if (mesh.isEnabled(false) !== enabled) mesh.setEnabled(enabled)
+      }
     }
   }
   /** Sharpen the rock that the camera sees, a little each frame. */
@@ -308,7 +408,7 @@ export function createBoulders(
     seen.length = 0
     const planes = scene.frustumPlanes
     for (const n of shown) {
-      if (!n.face || !n.data) continue
+      if (!n.face || !n.data || !n.submitted) continue
       const gap = distance(n, eye)
       if (9 < 40 * pixel * gap || (planes && !n.meshes[0].isInFrustum(planes))) continue
       const [x, y, z] = n.data.origin
@@ -336,46 +436,74 @@ export function createBoulders(
   /** `eye` in site metres, `pixel` the angle of one pixel. */
   function update(eye: Vector3, pixel: number) {
     if (disposed) return
-    choose(eye)
+    const target = scene.activeCamera ? splitFor(pixel) : 1
+    const goal = Math.min(limit, target)
+    if (!frame || Math.abs(goal - detail) > 0.015) {
+      // A zoom or a crowded slope should change the apparent cutoff
+      // gradually. Settle the initial view immediately.
+      detail = frame ? detail + Math.max(-0.08, Math.min(0.08, goal - detail)) : goal
+      stale = true
+      for (const m of materials) m.setFloat('smallest', smallest(detail))
+    }
+    choose(eye, target)
     stand()
     sharpen(eye, pixel)
   }
-  function choose(eye: Vector3) {
+  function choose(eye: Vector3, target: number) {
     const still = !stale && Vector3.DistanceSquared(eye, last) < 1
-    if (still && !wanted.length) return
-    scene.activeCamera?.getDirectionToRef(forward, gaze)
-    if (still && Vector3.DistanceSquared(gaze, lastGaze) < 0.03) return
+    const lens = scene.activeCamera
+    lens?.getDirectionToRef(forward, gaze)
+    const view = lens ? sight(lens.fov, engine.getAspectRatio(lens)) : undefined
+    if (
+      still &&
+      Math.abs((view?.cos ?? 0) - (cone?.cos ?? 0)) < 0.025 &&
+      Vector3.DistanceSquared(gaze, lastGaze) < 0.01
+    )
+      return
+    cone = view
     lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
     frame++
     issued = waiting
     wanted.length = 0
     const out: Node[] = [],
-      size = side * 2 ** top,
-      reach = 9 / smallest(detail)
+      size = side * 2 ** coarsest,
+      reach = largest / smallest(detail)
     const from = (v: number) => Math.floor((v - reach) / size),
       to = (v: number) => Math.floor((v + reach) / size)
     for (let z = from(eye.z); z <= to(eye.z); z++)
-      for (let x = from(eye.x); x <= to(eye.x); x++) visit(node(top, x, z), eye, out)
+      for (let x = from(eye.x); x <= to(eye.x); x++) visit(node(coarsest, x, z), eye, out)
     const next = new Set(out)
+    for (const n of out) {
+      if (!n.data || shown.has(n)) continue
+      let u = n.x,
+        v = n.z
+      for (let level = n.level + 1; level <= coarsest; level++) {
+        u = Math.floor(u / 2)
+        v = Math.floor(v / 2)
+        const above = nodes.get(level + ':' + u + ':' + v)
+        if (!above || !shown.has(above)) continue
+        n.from = above.growth < 1 ? above.from : least * 2 ** level
+        n.growth = above.growth < 1 ? above.growth : 0
+        break
+      }
+    }
     for (const n of shown) if (!next.has(n)) for (const mesh of n.meshes) mesh.setEnabled(false)
     if (next.size !== shown.size || [...next].some((n) => !shown.has(n))) change++
     shown = next
     // Where stones lie thick, all of them are drawn a little coarser.
     if (!wanted.length && !waiting) {
-      let sum = 0
+      let sum = 0,
+        active = 0
       for (const n of shown) sum += n.triangles
-      const before = detail
-      if (sum > budget) detail = Math.max(split[1], detail * Math.max(0.8, Math.sqrt(budget / sum)))
-      else if (sum < 0.6 * budget) detail = Math.min(split[0], detail * 1.08)
-      if (detail !== before) {
-        stale = true
-        for (const material of materials) material.setFloat('smallest', smallest(detail))
-        return
-      }
+      for (const n of nodes.values()) if (n.used === frame && n.data) active++
+      const pressure = Math.max(sum / budget, active / keep)
+      if (pressure > 1)
+        limit = Math.max(split[1], Math.min(limit, detail * Math.max(0.8, Math.sqrt(0.95 / pressure))))
+      else if (pressure < 0.6) limit = Math.min(split[0], limit * 1.08)
     }
     wanted.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)
-    stale = false
+    stale = Math.abs(Math.min(limit, target) - detail) > 0.015
     dispatch()
     if (nodes.size > keep) {
       // Empty placeholders from zooming over a new area have no GPU cost.
@@ -412,9 +540,9 @@ export function createBoulders(
       let triangles = 0,
         draws = 0
       for (const n of shown)
-        if (n.meshes.length) {
+        if (n.submitted) {
           draws++
-          triangles += n.triangles
+          triangles += n.submitted / 3
         }
       return {
         tiles: draws,
@@ -444,6 +572,9 @@ export function createBoulders(
           Math.abs((n.z + 0.5) * n.size - south) < reach + n.size / 2 + 5
         )
           yield n.data
+    },
+    get busy() {
+      return waiting !== 0
     },
     get complete() {
       return !stale && !waiting && !wanted.length

@@ -100,7 +100,7 @@ test('lawn and litter use the drawn tile in site coordinates in both renderers',
   }
 })
 
-test('classic lawn is limited to vegetated sites and available sampler slots', (t) => {
+test('grass follows climate and sampler support, ignoring the old mode switch', (t) => {
   globalThis.location = { search: '' }
   globalThis.Worker = class {}
   t.after(() => {
@@ -120,7 +120,7 @@ test('classic lawn is limited to vegetated sites and available sampler slots', (
   assert.ok(!lawned(scene, frozen, 'ice'))
   for (const biome of ['badlands', 'dune']) assert.ok(!lawned(scene, warm, biome))
   globalThis.location.search = '?lawn=old'
-  assert.ok(!lawned(scene, warm, 'meadow'))
+  assert.ok(lawned(scene, warm, 'meadow'))
   globalThis.location.search = ''
   caps.maxVertexTextureImageUnits--
   assert.ok(!lawned(scene, warm, 'meadow'))

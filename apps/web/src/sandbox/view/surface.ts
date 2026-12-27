@@ -19,7 +19,8 @@ import {airTraffic} from './airTraffic'
 import {createCopper} from '../copper'
 import {createArctic} from '../port/arctic'
 import {createPort} from '../port'
-import {distantPort} from '../port/distant'
+import {distantPort,nearbyPort} from '../port/distant'
+import {neighborOf} from './neighbor'
 import {webOf} from '../light/web'
 import {createOcean} from '../ocean'
 import {seas,type Sea} from '../ocean/liquids'
@@ -31,9 +32,10 @@ import {highest_m,liftsSand,liftsSnow} from '../light/creep'
 import {stir,toneOf,type Soils} from '../light/dust'
 import {reading} from '../land/reading'
 import {emptySeat,grain,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
-import {portSeen,worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
-import {felledOn,offsetOn,sameChart,between} from '../simulation/stations'
+import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
+import {felledOn,offsetOn,sameChart} from '../simulation/stations'
 import {spare,summon} from './crew'
+import {initialSurvey} from '../simulation/launch'
 import {spread} from '../genesis/natives'
 import {keepTrees,treesOf} from '../simulation/trees'
 import {rehearse} from './rehearse'
@@ -74,7 +76,7 @@ const mist:Record<Theme,Triple>={
 // the old producer before accepting a different seed. A late reply from that
 // worker can never replace the new planet or invalidate a checkpoint.
 // A flight changes its chart every 10 km or so. Then only the ground is new.
-function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>void){
+function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>void,start:Spot){
  // Ground stands as soon as its survey is here. The port and plants follow.
  let whole=world.theme==='ocean',standing=false,ported=false
  // A port's deck is solid from the start. A ship close above it must see it,
@@ -89,7 +91,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  // Plants stand around the middle of a survey. When the ship has come some way
  // from there, a second ground around the ship is made out of sight, with the
  // same plants wherever the two overlap, and takes the place of the first.
- let middle:Spot=[0,0],grounds=0
+ let middle=start,grounds=0
  let coming:{at:Spot,id:number,world:WorldKey,data?:Region,land?:ReturnType<typeof createLand>,seat?:Seat,stop?:()=>void}|undefined
  /** The world on the chart that the ground lies on, and how often that changed. */
  let chart=world,turns=0
@@ -182,7 +184,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let seen:{x:number,z:number,cos:number,sin:number}|undefined
  function settle(){
    for(const node of [wings,sketch?.root])if(node){node.position.x=seen?.x??0;node.position.z=seen?.z??0;node.rotation.y=seen?-Math.atan2(seen.sin,seen.cos):0}
-   const near=chart.port||!!chart.town
+   const near=chart.port||!!seen
    wings?.setEnabled(ported&&near)
    sketch?.root.setEnabled(near)
  }
@@ -195,13 +197,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      slip[0]+=to[0]-from[0];slip[1]+=to[1]-from[1]
    }
    chart=next.world;turns++
-   seen=undefined
-   const port=portSeen(chart)
-   if(port){
-     // Two charts are turned against each other, the more the closer to a pole.
-     const to=between(port.place,chart.place),[x,z]=to(0,0),[u,v]=to(1000,0),long=Math.hypot(u-x,v-z)
-     seen={x,z,cos:(u-x)/long,sin:(v-z)/long}
-   }
+   const neighbor=neighborOf(chart,world)
+   seen=neighbor?.home?neighbor:undefined
    focus=closeup=undefined;working=regionalRequested=false
    sounding=sound(d)
  }
@@ -209,19 +206,21 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  /** One plan of the site serves every survey, and what is built from it stays. */
  let town:Region['site']
  function lay(d:Region,at:Spot,to:number,work?:Groundwork){
-   const world=coming?.world??chart
-   if(world.port)town??=d.site
-   const theme=world.theme as Exclude<Theme,'ocean'>
-   const data=groundData(world,{...d,site:world.port?town:d.site},at,
-     world.town&&town?{theme,seed:world.seed,port:true,place:portSeen(world)?.place,districts:town.districts,roads:town.roads}:undefined)
+   const target=coming?.world??chart
+   const neighbor=neighborOf(target,world),plan=neighbor?.home?town:d.nearby
+   if(target.port)town??=d.site
+   const theme=target.theme as Exclude<Theme,'ocean'>
+   const data=groundData(target,{...d,site:target.port?town:d.site},at,neighbor&&plan?neighbor.land(plan):undefined)
    const ask=(tile:TileKey)=>{
-     const known=made.get(nameOf(world,tile))
+     const known=made.get(nameOf(target,tile))
      // Asked from inside a frame, so answer after it, as a worker would.
      if(known)queueMicrotask(()=>groundOf(to)?.receive(tile,known))
-     else send({world,kind:'tile',tile,to})
+     else send({world:target,kind:'tile',tile,to})
    }
-   return createLand(scene,data,ask,tile=>send({world,kind:'rubble',tile,to}),
-     digs(d)?foundations(portTheme(theme)):undefined,(x,z)=>send({world,kind:'gravel',x,z,to}),work)
+   const fresh=createLand(scene,data,ask,tile=>send({world:target,kind:'rubble',tile,to}),
+     digs(d)?foundations(portTheme(theme)):undefined,(x,z)=>send({world:target,kind:'gravel',x,z,to}),work)
+   if(neighbor&&!neighbor.home&&plan)nearbyPort(fresh.root,neighbor,plan)
+   return fresh
  }
  function raise(d:Region,made?:Groundwork){
    if(world.theme!=='ocean'){
@@ -365,7 +364,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  const parts=scenery()
  const conceal=reveal(scene,()=>standing,()=>close&&!ported&&!sketch?.stands,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
- const workers=summon(world,receive,onFailure)
+ const workers=summon(world,receive,onFailure,start)
  const send=(q:SurveyRequest)=>workers.ask(q)
  function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false){
    const {air,craft}=sample
@@ -466,7 +465,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       if(!standing)close=docked&&clearance<60
       if(!standing&&land.tiles?.covered&&rocks)land.receiveRocks(rocks)
       standing=!!land.tiles?.covered
-      if((port||sketch)&&(chart.port||chart.town)&&town){
+      if((port||sketch)&&(chart.port||seen)&&town){
         // Far ground sinks with the planet. The port sinks as a whole, never
         // further than the ground under its nearest edge.
         const away=Math.hypot(land.root.position.x+(seen?.x??0),land.root.position.z+(seen?.z??0))-Math.hypot(...portHalfExtents(world.theme))
@@ -575,7 +574,7 @@ export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void)
  const set=(t:Tick)=>{
    if(!current?.serves(t)){
      const world=worldFor(t.setup)
-     current?.dispose();current=world?region(scene,camera,world,report):undefined
+     current?.dispose();current=world?region(scene,camera,world,report,initialSurvey(t.setup)):undefined
    }else spare(worldFor(t.setup))
    return current
  }

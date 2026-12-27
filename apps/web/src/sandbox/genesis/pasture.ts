@@ -21,6 +21,22 @@ export const channels = 15
 export const thinning = { most: 0.26, from: 2.7, reach: 32 }
 export const shareAt = (d: number) =>
   thinning.most * Math.min(1, Math.pow(thinning.from / Math.max(d, 1e-3), 2))
+/** Retain the close blade count. Beyond the first two plots the same
+ * projected 18 cm blade still spans four pixels at 40 m on the 1080p
+ * cockpit lens. At most 44 m, leaving room in the wrapping height table. */
+export const full = 2 * span
+export const stretchFor = (pixel: number) =>
+  pixel > 0 ? Math.max(1, Math.min(1.5, 0.0015 / pixel)) : 1
+export const lawnReach = (stretch: number) => full + (thinning.reach - full) * stretch
+export const bladeRange = (distance: number, stretch: number) =>
+  distance <= full ? distance : full + (distance - full) / stretch
+
+/** Use the same smoothstep as the shader. A linear ramp throws away
+ * visible blades in the inner half and submits dead ones in the outer. */
+export function bladeShare(d: number) {
+  const t = clamp((d / thinning.reach - 0.6) / 0.4)
+  return shareAt(d) * (1 - t * t * (3 - 2 * t))
+}
 /** Nearest distance a level serves, and its steps along a blade. */
 export const levels = [
   { from: 0, rows: 3 },
@@ -192,7 +208,9 @@ export function sow(o: Order): Plot {
     const c = dead ? b.old : b.fresh
     const five = (v: number, top: number) => Math.round(Math.sqrt(clamp(v)) * top)
     u16[q / 2 + 7] = five(c[0], 31) * 2048 + five(c[1], 63) * 32 + five(c[2], 31)
-    ranks[Math.min(32, Math.floor((b.rank / share) * 32) + 1)]++
+    // Bin the exact byte read by the GPU. A value just above a bucket
+    // boundary can round down, and still be visible at that boundary.
+    ranks[Math.min(32, Math.floor((u8[q + 12] / 255) * 32) + 1)]++
   })
   for (let k = 1; k <= 32; k++) ranks[k] += ranks[k - 1]
   return { id: o.id, level: o.level, blades, count: list.length, ranks }

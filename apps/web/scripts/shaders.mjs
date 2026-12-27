@@ -9,6 +9,7 @@ const server = await createServer({ configFile: false, root: process.cwd(), serv
 const L = '/src/sandbox/light/'
 const drifts = await server.ssrLoadModule(L + 'drifts.ts'), snow = await server.ssrLoadModule(L + 'snow.ts'), rain = await server.ssrLoadModule(L + 'rain.ts')
 const passes = await server.ssrLoadModule(L + 'passes.ts')
+const { bend } = await server.ssrLoadModule('/src/sandbox/land/curve.ts')
 const lawn = await server.ssrLoadModule('/src/sandbox/genesis/lawn.ts')
 const low = []
 {
@@ -26,14 +27,20 @@ const low = []
   }
 }
 const lit = (await server.ssrLoadModule(L + 'ground.ts')).ground(await server.ssrLoadModule('/src/sandbox/land/ground.ts'))
+const { rubbleShader, shadeShader } = await server.ssrLoadModule('/src/sandbox/land/rubble.glsl.ts')
+const rock = (await server.ssrLoadModule(L + 'stones.ts')).stones(rubbleShader)
 // What the renderer does to a material before it compiles it.
 const modern = (s, defines) =>
   v3(defines.map((d) => `#define ${d}\n`).join('') + 'precision highp float;\nprecision highp int;\nprecision highp sampler3D;\nlayout(location=0) out vec4 glFragColor;\n' + s.replace(/\bvarying\b/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace(/texture2D/g, 'texture'))
-const planted = (s) => modern(s.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out'), ['TILED']).replace('layout(location=0) out vec4 glFragColor;\n', '')
+const planted = (s, variant = 'TILED') => modern(s.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out'), [variant, bend().replace('#define ', '')]).replace('layout(location=0) out vec4 glFragColor;\n', '')
 const v3 = (s) => '#version 300 es\n' + s
 const jobs = [
   ['drifts vertex', 0, v3(drifts.vertexSource.replace(/attribute/g, 'in').replace(/varying/g, 'out'))],
   ['drifts fragment', 1, v3(drifts.fragmentSource.replace(/varying/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace('precision highp int;', 'precision highp int;\nlayout(location=0) out vec4 glFragColor;'))],
+  ['tiled terrain vertex', 0, planted(lit.vertexSource)],
+  ['contact terrain vertex', 0, planted(lit.vertexSource, 'CONTACT_GROUND')],
+  ['grounded stone vertex', 0, planted(rock.vertexSource, 'DRAWN_GROUND')],
+  ['grounded stone shade vertex', 0, planted(shadeShader.vertexSource, 'DRAWN_GROUND')],
   ['ground of mountains', 1, modern(lit.fragmentSource, ['TILED', 'WOODLAND'])],
   ['ground of ice', 1, modern(lit.fragmentSource, ['TILED', 'GLACIAL', 'GRADED_SITE'])],
   ...low.flatMap(([name, s]) => [[name + ' vertex', 0, planted(s.vertexSource)], [name + ' fragment', 1, modern(s.fragmentSource, ['TILED'])]]),

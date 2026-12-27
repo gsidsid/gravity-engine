@@ -2,14 +2,19 @@ import { rock_patch_glsl } from '../genesis/rockcache.glsl.ts'
 import { lighting, air } from './atmosphere.ts'
 import { palette } from './palette.ts'
 import { curve } from './curve.ts'
+import { footing } from './footing.ts'
 
 const stoneOf = `${curve}
+#ifdef DRAWN_GROUND
+${footing}
+#endif
 attribute vec3 position,normal;
 attribute float stone;
 uniform highp sampler2D stones;
 uniform vec3 origin;
 uniform vec4 aperture;
 uniform float smallest;
+uniform vec2 entering;
 vec3 turned(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 struct Stone{vec4 box,turn,name,rest,air;vec3 sides,up,foot,sunk;float size;};
 Stone read(){
@@ -26,6 +31,14 @@ Stone read(){
   vec2 at=origin.xz+s.box.xz;
   bool close=at.x>aperture.x&&at.x<aperture.z&&at.y>aperture.y&&at.y<aperture.w;
   float down=close?0.:s.rest.w;
+#ifdef DRAWN_GROUND
+  // Until the contact patch takes over, the stone and its cast shadow
+  // have the same footing as a plant on this exact moving triangle.
+  if(!close){
+    float rest=origin.y+s.rest.z;
+    down=rest-drawnGround(at,rest-down);
+  }
+#endif
   s.box.y-=down;
   s.foot=origin+vec3(s.box.x,s.rest.z-down,s.box.z);
   // Far from the ship the ground is drawn lower, bent with the planet. A stone
@@ -34,6 +47,8 @@ Stone read(){
   // Small stones sink into the ground before a coarser tile leaves them out.
   float far=length(cameraPosition-(world*vec4(s.foot-s.sunk,1.)).xyz);
   s.size=smoothstep(smallest,1.4*smallest,s.name.w/max(far,.01));
+  // Keep inherited stones still while late arrivals emerge at their feet.
+  s.size*=max(step(entering.x,s.name.w),smoothstep(0.,1.,entering.y));
   return s;
 }
 `

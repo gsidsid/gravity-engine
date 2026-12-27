@@ -286,13 +286,13 @@ test('slow workers and repeated changes of course cannot grow a trail of empty n
 })
 
 test('keep the old chart while the eye lacks its last sibling, then predict without moving the eye', (t) => {
-  let now=1000
-  t.mock.method(performance,'now',()=>now)
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
   const { tiles, queue, requested, eye, answer, scene, coverage } = replay(t)
   const east = new Vector3(1, 0, 0)
   let held
   for (let frame = 0; frame < 180; frame++) {
-    now+=40
+    now += 40
     tiles.update(eye, undefined, east)
     held ??= queue.find((k) => id(k) === '0:1:1')
     const due = queue.filter((k) => k !== held)
@@ -304,15 +304,25 @@ test('keep the old chart while the eye lacks its last sibling, then predict with
   assert.equal(tiles.stats.covered, true)
   assert.equal(tiles.stats.focused, false)
   assert.equal(tiles.fine(eye.x, eye.z), false)
-  for(let k=0;k<25;k++){now+=40;tiles.update(eye)}
+  for (let k = 0; k < 25; k++) {
+    now += 40
+    tiles.update(eye)
+  }
   assert.equal(tiles.displayedHeight(eye.x, eye.z), 188)
   coverage()
   answer(held)
   tiles.update(eye)
   assert.equal(tiles.stats.focused, true)
-  assert.equal(tiles.height(eye.x,eye.z),180,'contact remains on the true surface')
-  assert.equal(tiles.displayedHeight(eye.x,eye.z),188,'the first refined frame matches the live parent')
-  for(let k=0;k<25;k++){now+=40;tiles.update(eye)}
+  assert.equal(tiles.height(eye.x, eye.z), 180, 'contact remains on the true surface')
+  assert.equal(
+    tiles.displayedHeight(eye.x, eye.z),
+    188,
+    'the first refined frame matches the live parent',
+  )
+  for (let k = 0; k < 25; k++) {
+    now += 40
+    tiles.update(eye)
+  }
   assert.equal(tiles.displayedHeight(eye.x, eye.z), 180)
   assert.ok(tiles.complete)
   const front = requested.findIndex((k) => id(k) === '0:2:0')
@@ -394,9 +404,9 @@ test('workers refill off-frame without letting an immediate cache exhaust the en
 test('late parent replaces the fade buffers and disposal explicitly releases every vertex buffer', (t) => {
   const { tiles, eye, queue, answer, engine } = replay(t)
   const allocated = new Set()
-  const dynamic=engine.createDynamicVertexBuffer.bind(engine)
-  engine.createDynamicVertexBuffer=(...args)=>{
-    const buffer=dynamic(...args)
+  const dynamic = engine.createDynamicVertexBuffer.bind(engine)
+  engine.createDynamicVertexBuffer = (...args) => {
+    const buffer = dynamic(...args)
     allocated.add(buffer)
     return buffer
   }
@@ -424,6 +434,8 @@ test('late parent replaces the fade buffers and disposal explicitly releases eve
 test('1,200 m/s approach, steep descent and reversal keep full coverage within the residency target', (t) => {
   // A flat site isolates scheduling from procedural generation. Give the
   // workers twelve completions per 100 ms view update, including refills.
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
   const { eye, tiles, queue, answer, requested, root, coverage } = replay(t, [], undefined, (k) =>
     decode(packed[0], k, () => 0),
   )
@@ -433,6 +445,7 @@ test('1,200 m/s approach, steep descent and reversal keep full coverage within t
   const velocity = new Vector3(),
     gaze = new Vector3()
   for (let frame = 0; frame <= 180; frame++) {
+    now += 100
     const time = frame * 0.1
     eye.set(
       time <= 12 ? -11000 + time * 1200 : 3400 - (time - 12) * 1200,
@@ -456,8 +469,70 @@ test('1,200 m/s approach, steep descent and reversal keep full coverage within t
   }
   assert.ok(near > 100)
   assert.ok(predictedDuringLoad > 0)
-  assert.ok(peakBytes <= 160 * 1024 * 1024, 'retained terrain bytes '+peakBytes)
+  assert.ok(peakBytes <= 160 * 1024 * 1024, 'retained terrain bytes ' + peakBytes)
   t.diagnostic(
     `${requested.length} requests, ${near} close frames, ${peakBytes} peak terrain buffer bytes`,
   )
+})
+
+test('moving grids use the same elevations as plants without reuploading vertex buffers', (t) => {
+  const slots = new Map(),
+    values = new Map()
+  const ledger = {
+    texture: {},
+    show(tiles) {
+      for (const d of tiles) {
+        if (!slots.has(d)) slots.set(d, [65 * slots.size, 0])
+        d.source = slots.get(d)
+        this.refresh(d)
+      }
+    },
+    refresh(d) {
+      if (d.source) values.set(d.source[0], d.heights.slice())
+    },
+    release(d) {
+      slots.delete(d)
+    },
+  }
+  const { eye, tiles, queue, scene, engine, answer } = replay(t, [], ledger)
+  let now = 5000,
+    uploads = 0
+  t.mock.method(performance, 'now', () => now)
+  t.mock.method(engine, 'updateDynamicVertexBuffer', () => uploads++)
+  tiles.update(eye)
+  queue.filter((k) => k.level === top).forEach(answer)
+  tiles.update(eye)
+  const family = queue.filter((k) => parent(k) === parent(queue[0]))
+  family.forEach(answer)
+  tiles.update(eye)
+  const child = family[0],
+    mesh = scene.getMeshByName('Ground ' + id(child))
+  const material = mesh.material
+  let address
+  const effect = {
+    setFloat3() {},
+    setFloat4() {},
+    setFloat2(name, x) {
+      if (name === 'surfaceAt') address = x
+    },
+  }
+  t.mock.method(material, 'getEffect', () => effect)
+  const sample = () => {
+    material.onBindObservable.notifyObservers(mesh)
+    assert.ok(address >= 0)
+    const k = 24 * (quads + 1) + 24,
+      step = cell * 2 ** child.level
+    const x = (child.x * quads + 24) * step,
+      z = (child.z * quads + 24) * step
+    const height = values.get(address)[k]
+    assert.equal(height, tiles.displayedHeight(x, z))
+    assert.ok(height <= mesh.getBoundingInfo().boundingBox.maximum.y)
+    return height
+  }
+  const a = sample()
+  now += 50
+  tiles.update(eye)
+  const b = sample()
+  assert.ok(a > b && b > 180 + child.level * 8)
+  assert.equal(uploads, 0)
 })

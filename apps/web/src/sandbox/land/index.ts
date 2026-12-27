@@ -15,10 +15,11 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
 import { prevailing } from '../simulation/weather'
 import { roofSize, tints } from '../genesis/forest'
-import { castShadows, clamp, portSite, triangle, type LandData } from './field'
+import { castShadows, clamp, elevation, portSite, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
+import { patchHeight, rimWidth } from './morph'
 import { bend } from './curve'
 import { createBoulders } from './boulders'
 import { bedTexels, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
@@ -86,7 +87,16 @@ export function createLand(
   patch.setEnabled(false)
   type Shape = Pick<
     typeof geometry,
-    'position' | 'normal' | 'uv' | 'grass' | 'mineral' | 'earth' | 'state' | 'burnt' | 'climate' | 'indices'
+    | 'position'
+    | 'normal'
+    | 'uv'
+    | 'grass'
+    | 'mineral'
+    | 'earth'
+    | 'state'
+    | 'burnt'
+    | 'climate'
+    | 'indices'
   >
   function bind(mesh: Mesh, source: Shape) {
     mesh.setVerticesData('position', source.position)
@@ -305,6 +315,7 @@ export function createLand(
   /** Centre, width in metres, and one once the map is there. */
   const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
+  let limits: number[] = []
   const aperture = new Vector4()
   const charted = lawned(scene, geometry.climate, data.theme)
   const around = homes(data.place, data.at ?? [0, 0])
@@ -326,7 +337,7 @@ export function createLand(
       'strewnFrame',
       'pebbledFrame',
       'smallest',
-      ...(tiled ? ['tileAt', 'eased'] : []),
+      ...(tiled ? ['tileAt', 'eased', 'surfaceAt'] : ledger ? ['contactBounds'] : []),
       ...(charted ? ['chartAt'] : []),
     ]
     if (site) uniforms.push('apronBounds', 'apronCorner')
@@ -340,7 +351,7 @@ export function createLand(
         ...common,
         defines: [
           ...defines,
-          ...(tiled ? ['#define TILED'] : []),
+          ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
           ...(charted ? [rays ? '#define CHARTED' : '#define FORWARD_CHART'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
@@ -352,6 +363,7 @@ export function createLand(
         uniforms,
         samplers: [
           ...common.samplers,
+          ...(ledger ? ['terrain'] : []),
           'skin',
           'crags',
           ...(charted ? ['chart'] : []),
@@ -375,6 +387,7 @@ export function createLand(
     }
     if (guide) slopes.setTexture('guideways', guide)
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
+    if (ledger) slopes.setTexture('terrain', ledger.texture)
     slopes.backFaceCulling = false
     slopes.setVector2('lay', new Vector2(...prevailing(data)))
     slopes.setArray4('homes', stations).setArray4('numbers', numbers)
@@ -412,21 +425,30 @@ export function createLand(
   const coordinate = [along(data.axis), along(data.south ?? data.axis)] as const
   const tiles =
     ask &&
-    createTiles(
-      scene,
-      root,
-      slopes,
-      (position) => tileUV(position, coordinate),
-      ask,
-      dug,
-      ledger,
-    )
+    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger)
+  const stoneOptions = ledger
+    ? {
+        ...common,
+        defines: [...common.defines, '#define DRAWN_GROUND'],
+        samplers: [...common.samplers, 'terrain'],
+      }
+    : common
   const boulders =
-    loose && createBoulders(root, common, aperture, coordinate, (x, z) => !!tiles?.fine(x, z), loose)
+    loose &&
+    createBoulders(
+      root,
+      stoneOptions,
+      aperture,
+      coordinate,
+      (x, z) => !!tiles?.fine(x, z),
+      loose,
+      (x, z) => tiles?.height(x, z) ?? elevation(data, x, z),
+    )
   // Loose rock came off the rock around: what the middle of the chart is made of.
   const loam = typical(geometry.earth, geometry.position, 4),
     parched = typical(geometry.mineral, geometry.position, 4)
   for (const material of boulders?.materials ?? []) {
+    if (ledger) material.setTexture('terrain', ledger.texture)
     material.setVector4('soil', Vector4.FromArray(loam)).setFloat('arid', parched[1])
     material.setTexture('cover', open).setTexture('grit', skinMap).setVector3('extent', sheet)
   }
@@ -439,10 +461,17 @@ export function createLand(
       return
     }
     const high = (fine = refine(data, geometry, input, tiles?.height))
-    bind(patch, high)
-    growth?.place(high)
     const { east, south } = input
     const end = east.length - 1
+    if (ledger) {
+      // Keep the precomputed normals, plant heights and collision records.
+      // The vertex shader combines raw Y with the currently visible base.
+      limits = [east[0], south[0], east[end], south[end]]
+      contact.setVector4('contactBounds', Vector4.FromArray(limits))
+      for (let k = 0; k < high.heights.length; k++) high.position[3 * k + 1] = input.vertices[4 * k]
+    }
+    bind(patch, high)
+    growth?.place(high)
     // Retain only a narrow overlap at the shared, undisplaced edge.
     const overlap = Math.min(0.19, (east[1] - east[0]) * 0.5)
     slopes.setVector4(
@@ -481,6 +510,32 @@ export function createLand(
         j = locate(south, z)
       const u = (x - east[i]) / (east[i + 1] - east[i])
       const v = (z - south[j]) / (south[j + 1] - south[j])
+      if (tiles && ledger) {
+        const [west, north, right, bottom] = limits
+        const a = rimWidth * (right - west),
+          b = rimWidth * (bottom - north)
+        if (
+          east[i] < west + a ||
+          east[i + 1] > right - a ||
+          south[j] < north + b ||
+          south[j + 1] > bottom - b
+        ) {
+          const positions = fine.position
+          const at = (i: number, j: number) =>
+            patchHeight(
+              positions[3 * (j * east.length + i) + 1],
+              tiles.displayedHeight,
+              east[i],
+              south[j],
+              limits,
+            )
+          const e = at(i + 1, j),
+            s = at(i, j + 1)
+          return u + v <= 1
+            ? at(i, j) * (1 - u - v) + e * u + s * v
+            : at(i + 1, j + 1) * (u + v - 1) + e * (1 - v) + s * (1 - u)
+        }
+      }
       return triangle(heights, east.length, j * east.length + i, u, v, 0, 1)
     }
     return tiles?.displayedHeight(x, z)
@@ -540,12 +595,18 @@ export function createLand(
     pebbled.update(pixels)
     pebbledFrame.set(x * mapMetres, z * mapMetres, mapTexels * mapMetres, 1)
   }
-  let litterOf = -1
+  let litterOf = -1,
+    litterAt = -Infinity
   /** Redraw the litter when the camera has moved on or other stones show. */
   function litter(eye: Vector3) {
-    if (!boulders || boulders.stats.waiting) return
+    if (!boulders) return
     const moved = Math.max(Math.abs(eye.x - strewnFrame.x), Math.abs(eye.z - strewnFrame.y))
     if (moved < 12 && litterOf === boulders.change) return
+    // Complete the contact shadow under a moving ship even while the
+    // outer ring of boulders keeps asking for later packets.
+    const now = performance.now()
+    if (boulders.busy && now - litterAt < 180 && moved < 24) return
+    litterAt = now
     litterOf = boulders.change
     strewnFrame.set(8 * Math.round(eye.x / 8), 8 * Math.round(eye.z / 8), litterMetres, 1)
     strew(

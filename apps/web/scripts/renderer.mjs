@@ -11,7 +11,7 @@ import sharp from 'sharp'
 
 const s = { type: 'string' }, flag = { type: 'boolean' }
 const { values: opt, positionals } = parseArgs({ allowPositionals: true, options: {
-  dist:s, out:s, compare:s, width:s, height:s, rounds:s, ms:s, warm:s, capture:flag, inspect:flag, reload:flag,
+  dist:s, out:s, compare:s, width:s, height:s, frames:s, rounds:s, ms:s, warm:s, capture:flag, inspect:flag, reload:flag,
 } })
 const width = Number(opt.width ?? 1920), height = Number(opt.height ?? 1080)
 const rounds = Number(opt.rounds ?? 1), duration = Number(opt.ms ?? 5000), warm = Number(opt.warm ?? 2100)
@@ -102,7 +102,7 @@ async function inspect(buffer) {
 let browser
 async function run(build, flight, round) {
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1})
-  page.setDefaultTimeout(150000)
+  page.setDefaultTimeout(480000)
   const errors=[]
   const key=[build.label,flight.replace(/[^\w-]+/g,'_'),round].join('-')
   const result={key,flight,round,build:build.label,errors,load:loadavg(),pictures:{}}
@@ -142,6 +142,10 @@ async function run(build, flight, round) {
       await until(ready)
       result.reload=await page.evaluate(()=>window.loading.times)
     }
+    if(opt.frames)await page.evaluate(n=>new Promise(done=>{
+      const tick=()=>{if(--n<=0)done();else requestAnimationFrame(tick)}
+      requestAnimationFrame(tick)
+    }),Number(opt.frames))
     await page.waitForTimeout(warm)
     result.steady=await page.evaluate(()=>window.loading.times)
     result.start=await page.evaluate(()=>{

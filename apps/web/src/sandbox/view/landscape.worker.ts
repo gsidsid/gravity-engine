@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import init,{landscape,landscape_share,site_plan,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
-import {decodeSite} from '../simulation/sites.ts'
+import {decodeSite,type SitePlan} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
 import {grid,type LandData} from '../land/field.ts'
@@ -14,7 +14,7 @@ import {seating,unpack,unseat,type SurveyRequest,type SurveyResult} from '../sim
 const ready=init()
 // Both the engine and this file make the pieces, and both have the hash of what
 // is in them in their names. A development server has no such names.
-const kept=pieces('land',import.meta.env?.PROD?self.location.pathname+new URL('../../pkg/gravity_bg.wasm',import.meta.url).pathname:'')
+const kept=pieces('land',import.meta.env?.PROD?self.location.pathname+new URL('../../pkg/gravity_bg.wasm',import.meta.url).pathname:'',true)
 /** Send a piece away, and keep it for the next visit. */
 async function send(message:SurveyResult,transfer:Transferable[]=[],name?:string){
  if(name)await kept.keep(name,message)
@@ -37,7 +37,7 @@ const arrays=(v:unknown):ArrayBuffer[]=>ArrayBuffer.isView(v)?[v.buffer as Array
 // and trees on the chart. A flight uses two charts for a while.
 type Site={wood:ReturnType<typeof woodland>,clear:ReturnType<typeof offSite>}
 const sites=new Map<string,Site>()
-const towns=new Map<string,LandData['town']>()
+const towns=new Map<string,NonNullable<LandData['town']>&{survey:SitePlan}>()
 /** The port that this land was levelled for, if it shows from here. */
 function townOf(world:SurveyRequest['world']){
  const port=portSeen(world)
@@ -45,8 +45,8 @@ function townOf(world:SurveyRequest['world']){
  const key=JSON.stringify(port),{theme,seed,place}=port
  let data=towns.get(key)
  if(!data){
-  const {districts,roads}=decodeSite(site_plan(key))
-  towns.set(key,data={theme:theme as LandData['theme'],seed,port:true,place,districts,roads})
+  const survey=decodeSite(site_plan(key))
+  towns.set(key,data={theme:theme as LandData['theme'],seed,port:true,place,districts:survey.districts,roads:survey.roads,survey})
  }
  return data
 }
@@ -74,14 +74,14 @@ async function pave(world:SurveyRequest['world'],plan?:Float64Array|null){
  await ready
  if(paved||plan===undefined)return
  paved=true
- if(plan)lay_roads(key,plan)
- settle()
+ try{if(plan)lay_roads(key,plan)}finally{settle()}
 }
 /** What is made here, one piece after another. Several jobs wait in this worker,
  * and each pauses to be kept. Without this line the next one would start in that
  * pause, and all of them would be sent only when the last is done. */
 let line=Promise.resolve()
-self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
+self.onmessage=async({data:q}:MessageEvent<SurveyRequest|{kind:'retire'}>)=>{
+ if(q.kind==='retire'){kept.retire(()=>self.close());return}
  let name:string|undefined
  try{
     if(q.kind==='roads'){goTo(q.world);await pave(q.world,q.plan);return}
@@ -108,8 +108,11 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
     if(q.kind==='ground'){
       if(q.world.town)await ready
       goTo(q.world)
-      const geometry=grid(groundOf(q.world,q.data,q.at,townOf(q.world)))
-      await send({kind:q.kind,geometry},arrays(geometry))
+      // Send the same survey used to clear the ground. Only this job carries
+      // the neighboring settlement, never every band of terrain.
+      const town=townOf(q.world)
+      const geometry=grid(groundOf(q.world,q.data,q.at,town))
+      await send({kind:q.kind,geometry,nearby:town?.survey},arrays(geometry))
       return
     }
     await ready

@@ -93,6 +93,33 @@ export function gravelBed(seed: number, size = bedTexels) {
       }
     }
   }
+  // A chip torn out of loose ground leaves a shallow scoop. Use the
+  // unused texels between stones, which have rank zero. Their alpha
+  // records the depth and their normals point in towards the hollow.
+  // Keep this after stone placement so every existing chip keeps its seed.
+  for (let i = 0; i < 95; i++) {
+    const x = draw() * size,
+      z = draw() * size
+    const radius = (0.026 + 0.08 * draw()) / cell
+    const thin = 0.58 + 0.42 * draw(),
+      angle = 6.2832 * draw()
+    const c = Math.cos(angle),
+      s = Math.sin(angle)
+    const slope = 0.18 + 0.21 * draw()
+    for (let j = Math.ceil(z - radius); j <= z + radius; j++)
+      for (let k = Math.ceil(x - radius); k <= x + radius; k++) {
+        const u = ((k - x) * c + (j - z) * s) / radius
+        const v = ((j - z) * c - (k - x) * s) / (radius * thin)
+        const depth = 1 - u * u - v * v
+        if (depth <= 0) continue
+        const at = 4 * ((((j % size) + size) % size) * size + (((k % size) + size) % size))
+        if (out[at + 2] || out[at + 3] < 110 - 95 * depth) continue
+        const lean = 127 * 2 * depth * slope
+        out[at] = 128 - lean * (u * c - (v * s) / thin)
+        out[at + 1] = 128 - lean * (u * s + (v * c) / thin)
+        out[at + 3] = 110 - 95 * depth
+      }
+  }
   return out
 }
 
@@ -116,27 +143,34 @@ vec4 bedAt(vec2 at,vec2 dx,vec2 dy,float step,float share,vec2 toSun,out float s
   mat2 turn=mat2(cos(a),sin(a),-sin(a),cos(a));
   vec2 q=turn*at*k+.37*step,x=turn*dx*k,y=turn*dy*k;
   vec4 s=textureGrad(gravel,q,x,y);
-  float blur=clamp(log2(sqrt(length(x)*length(y))*${bedTexels.toFixed(1)})*.5-.75,0.,1.);
+  float blur=clamp(log2(max(.001,sqrt(length(x)*length(y))*${bedTexels.toFixed(1)}))*.5-.75,0.,1.);
   float least=1.-share;
-  float shown=smoothstep(least-.12,least+.02,s.b);
-  shade=smoothstep(least-.12,least+.02,textureGrad(gravel,q+turn*toSun*k*exp2(step),x,y).b)*(1.-shown);
+  float gap=1.-smoothstep(.004,.035,s.b);
+  float dent=gap*(1.-smoothstep(.1,.43,s.a))*smoothstep(0.,.25,share);
+  float shown=smoothstep(least-.12,least+.02,s.b)*(1.-gap);
+  // toSun already follows the physical size of this octave. Multiplying
+  // again here used to detach shadows from the wide pieces seen in flight.
+  float upstream=textureGrad(gravel,q+turn*toSun*k,x,y).b;
+  shade=max(.33*dent,smoothstep(.004,.035,upstream)*smoothstep(least-.12,least+.02,upstream)*(1.-shown));
   // From afar each pixel holds many stones and shows their share.
   shown=mix(shown,.7*share,blur);
   shade*=1.-blur;
-  return vec4(((s.xy*2.-1.)*turn)*(1.-blur),mix(s.a,.5,blur),shown);
+  return vec4(((s.xy*2.-1.)*turn)*(1.-blur)*(shown+dent),mix(s.a,.5,blur),shown);
 }
 /** share: how much of the ground is under gravel. sun: where its light comes from. */
 Gravel gravelAt(vec2 at,vec2 dx,vec2 dy,float share,float range,vec3 sun){
   // It stops at pieces of 40 cm: wider ones are rare, and a slope
   // full of them would look like slabs from the air.
-  float o=min(1.8,max(0.,log2(max(smallest*range,.12)/.12))),i=floor(o),f=o-i;
+  float pixel=sqrt(length(dx)*length(dy));
+  float o=clamp(log2(max(1.,max(smallest*range/.12,pixel*${(bedTexels / (3 * bedMetres)).toFixed(5)}))),0.,1.8);
+  float i=floor(o),f=o-i;
   float thick=min(share*1.9,.97);
   vec2 way=sun.xz/max(sun.y,.25)*.008;
   float near=0.,wide=0.;
   vec4 a=bedAt(at,dx,dy,i,thick*(1.-f),way*exp2(i),near),b=vec4(0.);
   if(f>.02)b=bedAt(at,dx,dy,i+1.,thick*f,way*exp2(i+1.),wide);
   // Close to the camera grit of a few millimetres fills the gaps.
-  float close=1.-smoothstep(9.,22.,range);
+  float close=(1.-smoothstep(.007,.019,pixel))*(1.-smoothstep(28.,36.,range));
   if(close>0.){
     float low=0.;
     vec4 c=bedAt(at,dx,dy,-2.,min(.9,.12+1.25*share)*close,way*.25,low);
@@ -146,8 +180,10 @@ Gravel gravelAt(vec2 at,vec2 dx,vec2 dy,float share,float range,vec3 sun){
   }
   Gravel g;
   g.cover=max(a.w,b.w);
-  vec3 top=mix(a.xyz,b.xyz,step(a.w,b.w));
-  g.lean=top.xy*g.cover;
+  // Blend overlapping edges instead of flipping the normal at a tie.
+  float pick=smoothstep(-.18,.18,b.w-a.w);
+  vec3 top=mix(a.xyz,b.xyz,pick);
+  g.lean=top.xy+(1.-g.cover)*mix(b.xy,a.xy,pick);
   g.tone=top.z;
   g.shade=max(near,wide)*(1.-g.cover);
   return g;
@@ -167,16 +203,18 @@ vec4 pebbledAt(vec2 at){
 }
 `
 
-type Tile = { origin: [number, number, number]; stones: Float32Array }
+type Tile = { origin: [number, number, number]; stones: Float32Array; ranges?: Uint32Array }
 /** Draw the litter of the stones in some tiles around a point. */
 export function strew(out: Uint8Array, tiles: Iterable<Tile>, east: number, south: number) {
   out.fill(0)
   const scale = litterTexels / litterMetres
-  for (const { origin, stones } of tiles) {
+  for (const { origin, stones, ranges } of tiles) {
     for (let k = 0; k < stones.length; k += row) {
       const width = stones[k + 11]
       // Rows are sorted, so all that follow are smaller.
-      if (width < 0.22) break
+      if (width < 0.16) break
+      // A road or a graded site can remove the triangles of a whole stone.
+      if (ranges && !ranges[2 * (k / row) + 1]) continue
       const x = (origin[0] + stones[k] - east) * scale + litterTexels / 2 - 0.5,
         z = (origin[2] + stones[k + 2] - south) * scale + litterTexels / 2 - 0.5
       const foot = 0.5 * width * scale,

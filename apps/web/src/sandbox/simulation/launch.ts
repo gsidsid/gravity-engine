@@ -1,6 +1,17 @@
 import {MISSIONS,preset,type Mission,type Setup} from './schema.ts'
-import {selectedStand,type LandingSetup} from '../berths/operations.ts'
-import {siteFor,worldFor,validWorld,type Place} from './worlds.ts'
+import {standApproach,selectedStand,type LandingSetup} from '../berths/operations.ts'
+import {approachFor,siteFor,worldFor,validWorld,type Place} from './worlds.ts'
+
+// Match the streaming grid at first contact. Starting at the chart
+// origin can cause an immediate second survey while the first still loads.
+export function initialSurvey(setup: LandingSetup): [number,number] {
+ const start=standApproach(setup)??approachFor(setup.mission,setup.height)
+ if(Math.hypot(start.east,start.south)<1500)return [0,0]
+ const [x,,z]=start.velocity
+ const lead=Math.min(8,1300/Math.max(1,Math.hypot(x,z)))
+ const place=(n:number,v:number)=>128*Math.round(Math.max(-160,Math.min(160,(n+v*lead)/128)))
+ return [place(start.east,x),place(start.south,z)]
+}
 
 export function launchParameters(query:string,vehicle?:Setup['vehicle']){
  const url=new URLSearchParams(query)

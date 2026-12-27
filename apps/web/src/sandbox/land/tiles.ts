@@ -19,6 +19,7 @@ import {
   corners,
   detail,
   quads,
+  stepped,
   tileIndices,
   top,
   type Covers,
@@ -37,6 +38,10 @@ const deepest = () => fall(75_000)
 /** Jobs on their way at any moment, and starts across one render interval. */
 const flying = 8,
   batch = 16
+// At very high time acceleration, wall time alone would keep an entire
+// flight's discarded detail in the atlas. Finish a retreat over at most
+// 2.4 km of travel, still limiting the change in any one render step.
+const traversal = 3000
 /** Seconds in which new ground goes over from the coarser tile that it replaces. */
 const settle = 0.7
 type Corner = { now: number; aim: number }
@@ -56,12 +61,15 @@ type Node = TileKey & {
   heights?: Float32Array
   drawn?: Drawn
   position?: Float32Array
+  shownLow?: number
+  shownHigh?: number
   /** For the four finer tiles, which fade into it. */
   covers?: Covers
   /** Waits for the coarser tile that this one fades into. */
   join?: (parent: Covers) => void
   asked: boolean
   ahead?: boolean
+  visited?: number
   used: number
 }
 
@@ -78,8 +86,8 @@ export function createTiles(
 ) {
   const engine = scene.getEngine()
   const indices = tileIndices()
-  const keep = Math.floor((budget - indices.byteLength) / (vertexBytes * corners))
-  let gpuBytes = indices.byteLength
+  const tileBytes = vertexBytes * corners
+  let gpuBytes = indices.byteLength, resident = 0
   let index = engine.createIndexBuffer(indices)
   const nodes = new Map<string, Node>()
   const morph = transitions<Node>()
@@ -91,7 +99,7 @@ export function createTiles(
     disposed = false,
     shown = new Set<Node>(),
     stale = true
-  const last = new Vector3(Infinity, 0, 0)
+  const last = new Vector3(Infinity, 0, 0), previousEye = new Vector3(Infinity,0,0)
   const course = new Vector3(),
     zero = new Vector3()
   const forward = Vector3.Forward(scene.useRightHandedSystem)
@@ -102,9 +110,11 @@ export function createTiles(
   const eases = new Map<string, Corner>()
   let easing = false,
     clock = 0
-  function ease() {
+  function ease(eye: Vector3) {
+    const travel = Number.isFinite(previousEye.x) ? Vector3.Distance(eye, previousEye) : 0
+    previousEye.copyFrom(eye)
     const t = performance.now(),
-      step = Math.min(0.1, (t - clock) / 1000) / settle
+      step = Math.min(0.1, Math.max((t - clock) / 1000, travel / traversal)) / settle
     clock = t
     morph.advance(step * settle)
     if (!easing) return
@@ -140,6 +150,8 @@ export function createTiles(
     const effect = material.getEffect(),
       n = byMesh.get(mesh)
     if (!effect) return
+    const source = n && !n.position && n.drawn?.heights !== n.heights ? n.drawn?.source : undefined
+    effect.setFloat2?.('surfaceAt', source?.[0] ?? -1, source?.[1] ?? -1)
     if (!n?.border) return void effect.setFloat4('eased', 0, 0, 0, 0)
     const [a, b, c, d] = n.border
     effect.setFloat3('tileAt', n.x * n.size, n.z * n.size, n.size)
@@ -222,13 +234,30 @@ export function createTiles(
     }
     n.low = d.low
     n.high = d.high
+    const hole = open(n, d)
+    const count = hole?.columns.position ? hole.columns.position.length / 3 : corners
+    const cost = hole && !hole.indices.length ? 0 : count * vertexBytes + (hole?.indices.byteLength ?? 0)
+    // Responses can arrive between frames. Reserve their actual cost
+    // (including clipped triangles) before allocating any graphics buffers.
+    if (gpuBytes + cost > budget) {
+      const spare = [...nodes.values()].filter(old => old.mesh && old.visited !== frame && !shown.has(old))
+      spare.sort((a,b)=>a.used-b.used)
+      for (const old of spare) {
+        drop(old)
+        if (gpuBytes + cost <= budget) break
+      }
+      if (gpuBytes + cost > budget) {
+        // The packet remains in the CPU cache. Keep the live cover and
+        // retry once a retreat has completed.
+        dispatch()
+        return
+      }
+    }
     const mesh = new Mesh('Ground ' + n.name, scene)
     mesh.parent = root
     mesh.isPickable = false
     mesh.material = material
     const shape = new Geometry('Ground ' + n.name, scene)
-    const hole = open(n, d)
-    const count = hole?.columns.position ? hole.columns.position.length / 3 : corners
     const cut = <T extends Uint8Array | Int8Array>(kind: string, data: T): T => {
       const column = hole?.columns[kind]
       return column
@@ -254,8 +283,13 @@ export function createTiles(
       )
     // A successor chart may reuse the exact same worker packet. The
     // renderer alone owns the mutable copy used for geometry transitions.
-    n.position = position.slice()
-    shape.setVerticesBuffer(new VertexBuffer(engine, n.position, 'position', { updatable: true }), count)
+    // An ordinary grid renders straight from the shared height texture.
+    // A cut through a foundation has extra, non-lattice vertices.
+    if (hole || !ledger?.texture) n.position = position.slice()
+    shape.setVerticesBuffer(
+      new VertexBuffer(engine, n.position ?? position, 'position', { updatable: !!n.position }),
+      count,
+    )
     shape.setVerticesBuffer(
       new VertexBuffer(engine, exposure(position), 'uv', { updatable: false }),
       count,
@@ -313,12 +347,13 @@ export function createTiles(
     mesh.setEnabled(false)
     n.mesh = mesh
     byMesh.set(mesh, n)
-    n.bytes = mesh.geometry ? count * vertexBytes + (hole?.indices.byteLength ?? 0) : 0
+    n.bytes = cost
     gpuBytes += n.bytes
+    resident++
     dispatch()
     const heights = (n.heights = new Float32Array((quads + 1) ** 2))
     for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
-    n.drawn = { level:n.level, x:n.x, z:n.z, heights }
+    n.drawn = { level: n.level, x: n.x, z: n.z, heights }
     if (n.level === 0) {
       return (x: number, z: number) => within(n, heights, x, z)
     }
@@ -326,6 +361,7 @@ export function createTiles(
 
   function drop(n: Node) {
     gpuBytes -= n.bytes ?? 0
+    if (n.mesh) resident--
     byMesh.delete(n.mesh)
     n.mesh?.dispose()
     if (n.drawn) ledger?.release(n.drawn)
@@ -379,6 +415,7 @@ export function createTiles(
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[], rank = -1): boolean {
     active++
+    n.visited = frame
     if (n.ahead) {
       n.ahead = false
       prefetch--
@@ -388,9 +425,14 @@ export function createTiles(
       const at = out.length
       // The child and all three siblings must arrive together. Keep the
       // coarser chain ahead of them and protect a ship behind the camera.
-      const ship =
-        Math.floor(-root.position.x / n.size) === n.x && Math.floor(-root.position.z / n.size) === n.z
-      const group = Math.max(rank, ship ? range : priority(n, eye, range, lastGaze))
+      const contains = (x: number, z: number) =>
+        Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z
+      // A high camera can otherwise rank a distant coarse family ahead
+      // of the last contact siblings directly below it for many seconds.
+      // Reserve the first places after the roots for both complete chains.
+      const group = contains(eye.x, eye.z) || contains(-root.position.x, -root.position.z)
+        ? -0.5
+        : Math.min(crossing(n), Math.max(rank, priority(n, eye, range, lastGaze)))
       let whole = true
       for (let k = 0; k < 4; k++) {
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
@@ -409,16 +451,45 @@ export function createTiles(
     return true
   }
 
-  function flush(){
-    for(const n of morph.changed){
-      const p=morph.shown.get(n)
-      if(!p||!n.drawn||!n.position)continue
+  // Complete the siblings on a fast craft's course before more distant
+  // scenery. Use the swept line: a single look-ahead point can jump past a
+  // family, notably during a bank or just before a worker stalls.
+  let horizon = 0
+  function crossing(n: Node) {
+    // Refining a family requires the coarser families meeting it,
+    // then those meeting them. Their widths sum to size - 1024 m.
+    const pad = n.size-2*quads*cell
+    const x=n.x*n.size-pad-last.x,z=n.z*n.size-pad-last.z
+    const u=x+n.size+2*pad,v=z+n.size+2*pad
+    if(x<=0&&u>0&&z<=0&&v>0)return -.45
+    if (!horizon || (!course.x && (x > 0 || u <= 0)) || (!course.z && (z > 0 || v <= 0))) return Infinity
+    const start = Math.max(0, course.x ? (course.x<0?u:x)/course.x : 0, course.z ? (course.z<0?v:z)/course.z : 0)
+    const end = Math.min(horizon, course.x ? (course.x<0?x:u)/course.x : horizon, course.z ? (course.z<0?z:v)/course.z : horizon)
+    return start <= end ? -.4 + .2*start : Infinity
+  }
+
+  function flush() {
+    for (const n of morph.changed) {
+      const p = morph.shown.get(n)
+      if (!p || !n.drawn) continue
       const unchanged = p.heights === n.heights && n.drawn.heights === n.heights
-      n.drawn.heights=p.heights
-      if(unchanged)continue
-      if(n.mesh?.geometry){
-        writeHeights(n,n.position,p.heights)
-        n.mesh.geometry.updateVerticesData('position',n.position)
+      n.drawn.heights = p.heights
+      if (unchanged) continue
+      const low = Math.min(n.low, p.low),
+        high = Math.max(n.high, p.high)
+      if (n.mesh && (low !== (n.shownLow ?? n.low) || high !== (n.shownHigh ?? n.high))) {
+        n.shownLow = low
+        n.shownHigh = high
+        n.mesh.setBoundingInfo(
+          new BoundingInfo(
+            new Vector3(n.x * n.size, low - deepest(), n.z * n.size),
+            new Vector3((n.x + 1) * n.size, high, (n.z + 1) * n.size),
+          ),
+        )
+      }
+      if (n.position && n.mesh?.geometry) {
+        writeHeights(n, n.position, p.heights)
+        n.mesh.geometry.updateVerticesData('position', n.position)
       }
       ledger?.refresh?.(n.drawn)
     }
@@ -428,7 +499,7 @@ export function createTiles(
   /** `eye` in site metres, `velocity` in site metres per second. */
   function update(eye: Vector3, velocity = zero, gaze?: Vector3) {
     if (disposed) return
-    ease()
+    ease(eye)
     if (!gaze) {
       scene.activeCamera?.getDirectionToRef(forward, direction)
       gaze = direction
@@ -444,17 +515,22 @@ export function createTiles(
     lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
     course.copyFrom(velocity)
+    const speed = Math.hypot(course.x,course.z)
+    horizon = speed>1 ? Math.min(1, 1536/speed) : 0
     frame++
     issued = waiting
     demand = active = 0
     wanted.length = plan.length = later.length = 0
     predict = approach(eye, velocity, ground(eye.x, eye.z))
-    const out: Node[] = []
+    const found: Node[] = []
     covered = true
     for (let z = -1; z < 1; z++)
-      for (let x = -1; x < 1; x++) covered = visit(node(top, x, z), eye, out) && covered
+      for (let x = -1; x < 1; x++) covered = visit(node(top, x, z), eye, found) && covered
     // The orbital backdrop must never be replaced by a partial world.
-    if (!covered) out.length = 0
+    const out = covered ? stepped(found, (level,x,z)=>{
+      const n=nodes.get(nameOf(level,x,z))
+      return n?.mesh?n:undefined
+    }) : []
     focused = out.some(
       (n) =>
         Math.floor(eye.x / n.size) === n.x &&
@@ -466,17 +542,18 @@ export function createTiles(
     const next = new Set(morph.shown.keys())
     // A retreat retains the old fine mesh until its last vertex lies on
     // the coarser triangle. Reserve those slots before looking ahead.
-    for(const n of next)if(n.used!==frame)active++
+    for (const n of next) if (n.used !== frame) active++
     for (const n of shown) if (!next.has(n)) n.mesh?.setEnabled(false)
     for (const n of next) if (!shown.has(n)) n.mesh?.setEnabled(true)
     const same = next.size === shown.size && [...next].every((n) => shown.has(n))
-    if (!same) ledger?.show([...next].map(n=>n.drawn!))
+    if (!same) ledger?.show([...next].map((n) => n.drawn!))
     const before = shown
     shown = next
     if (!same) border(before)
 
     wanted.sort(order)
     plan.sort(order)
+    const keep = resident + Math.floor((budget - gpuBytes) / tileBytes)
     const limit = Math.min(plan.length, Math.floor(Math.min(reserve, keep - active - waiting) / 4))
     for (let i = 0; i < limit; i++) {
       const { n } = plan[i]
@@ -552,7 +629,7 @@ export function createTiles(
     const lost = index
     index = engine.createIndexBuffer(indices)
     for (const n of nodes.values()) {
-      if(n.drawn)ledger?.release(n.drawn)
+      if (n.drawn) ledger?.release(n.drawn)
       const shape = n.mesh?.geometry
       if (!shape || shape.getIndices()?.length) continue
       const placeholder = shape.getIndexBuffer()
@@ -560,7 +637,7 @@ export function createTiles(
       index.references++
       shape.setIndexBuffer(index, corners, indices.length, false)
     }
-    ledger?.show([...shown].map(n=>n.drawn!))
+    ledger?.show([...shown].map((n) => n.drawn!))
   })
   return {
     update,

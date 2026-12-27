@@ -11,10 +11,19 @@ export const top = 6
 export const least = 0.12
 /** A tile gives way to four finer ones closer than this many of its sides:
  * the most, and the least that a slope full of stones is drawn with. */
-export const split = [1, 0.4] as const
+export const split = [1.8, 0.4] as const
+// In crates/environment/src/planet/rubble.rs the largest width is 0.8
+// times the first pitch. A 512 m tile excludes even that width, so the
+// first useful requests are for its 256 m children.
+export const largest = 9 * 0.8
+export const coarsest = Math.min(top, Math.floor(Math.log2(largest / least)))
 /** A stone sinks away when it looks smaller than this, width over distance.
  * The tile that leaves it out is never closer, so no stone ever pops. */
 export const smallest = (split: number) => least / (side * split)
+/** Keep an eight-pixel silhouette. Limit extremely narrow lenses, and
+ * preserve the original one-tile coverage on small canvases. */
+export const splitFor = (pixel: number) =>
+  pixel > 0 ? Math.max(1, Math.min(split[0], smallest(1) / (8 * pixel))) : 1
 /** Numbers per stone. */
 export const row = 24
 /** Bytes per vertex. */
@@ -96,3 +105,18 @@ export const offSite = (data: Pick<LandData, 'theme' | 'seed'> & Partial<LandDat
   data.port || data.town
     ? (x: number, z: number, width: number) => clearance(data as LandData, x, z) > width
     : undefined
+
+/** The Rust packet is sorted by width. Omit whole invisible tails before
+ * submitting vertices, including gaps where roads removed a stone. */
+export function stonePrefix(data: RubbleData, width: number) {
+  const { stones, ranges } = data
+  let lo = 0,
+    hi = stones.length / row
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (stones[row * mid + 11] < width) hi = mid
+    else lo = mid + 1
+  }
+  for (let i = 2 * lo - 2; i >= 0; i -= 2) if (ranges[i + 1]) return ranges[i] + ranges[i + 1]
+  return 0
+}
