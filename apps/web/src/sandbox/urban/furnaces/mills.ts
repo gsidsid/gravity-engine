@@ -1,6 +1,6 @@
 import { tile } from '../../port/kit'
 import { type V, Y } from '../../vessel/geometry'
-import { type Site, hall, both, ribbon } from '../valley/frame'
+import { type Site, hall, both, ribbon, serviceBay } from '../valley/frame'
 import { intake } from '../valley/inlets'
 import { cast, feed, girder, lookout, stage } from './casting'
 import { receiving } from './door'
@@ -197,7 +197,7 @@ export function melt(b: Site) {
   office(b, 'ASSAY', -20.5, 14, 37)
   manifold(b, -85, -25, 1.56, 37)
   chiller(b, 72, 37)
-  ribbon(b, tile.workshop, [81, 1.44, 37], [94, 1.44, 37], 5.31, 1.46)
+  serviceBay(b, 'assay', [81, 1.44, 37], [94, 1.44, 37], 5.31, 1.46)
   manifold(b, 66, 94, 8.57, 37)
   const count = b.dry ? 7 : 5
   for (let j = 0; j < count; j++) {
