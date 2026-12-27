@@ -292,6 +292,8 @@ class Raised {
             const crop = this.culling ? this.planes : undefined
             const lensOnly = shell && this.focal > 0
             const bend = lensOnly ? fall(1) : 0
+            const approach = !hero && detail?.approach
+            let nearest = Infinity
             instances: for (let i = 0; i < buffer.length; i += 16) {
               const x = buffer[i + 12],
                 y = buffer[i + 13],
@@ -300,6 +302,7 @@ class Raised {
               const dy = world[1] * x + world[5] * y + world[9] * z + world[13] - p.y
               const dz = world[2] * x + world[6] * y + world[10] * z + world[14] - p.z
               const distance2 = dx * dx + dy * dy + dz * dz
+              if (approach && distance2 < nearest) nearest = distance2
               if (detail && close && distance2 < detail.radius ** 2) {
                 if (drive && closeDrive && demand && closeDemand)
                   for (let j = 0; j < 4; j++) {
@@ -367,10 +370,14 @@ class Raised {
               simple.thinInstanceCount = used / 16
               if (used) upload()
             }
+            const ready = approach && approach(nearest, near > 0)
             if (near && !hero && detail && close) {
-              const high = new Works()
-              detail.create(high)
-              hero = uploadWorks(high, surface, root, name + ' • close', pavement || road)
+              if (ready) hero = installWorks(ready, surface, root, name + ' • close')
+              else {
+                const high = new Works()
+                detail.create(high)
+                hero = uploadWorks(high, surface, root, name + ' • close', pavement || road)
+              }
               hero.metadata = { gravityMobile:true, movingRoof:mesh.metadata.movingRoof }
               hero.alwaysSelectAsActiveMesh = true
               uploadClose = placements(hero, close, closeDrive, closeDemand)

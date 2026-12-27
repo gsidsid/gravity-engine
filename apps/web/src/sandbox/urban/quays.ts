@@ -1,8 +1,10 @@
 import type { PortTheme } from '../berths/reserve'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { QuayFittings } from './quays/fittings'
 import { tractor } from './quays/tractor'
 import type { Yard, Pose } from '../port/fabrication'
 import type { Works } from '../port/kit'
-import { terminal } from './terminal'
+import { fittedTerminal, terminal } from './terminal'
 import { apron } from './quays/apron'
 import { courier } from './quays/courier'
 import { gate, service } from './quays/transfer'
@@ -12,7 +14,9 @@ import { link } from './quays/link'
 // x, z, deck ASL, depth to bedrock, cosine, sine, role, group and ordinal.
 // Repeated modules share their entire shell and fitted near prototype.
 // Only an inclined connector depends on a specific pair of surveys.
-export function quays(yard: Yard, rows: readonly number[][], theme: PortTheme) {
+export function quays(yard: Yard, rows: readonly number[][], theme: PortTheme, root?: TransformNode) {
+  const fittings = root && new QuayFittings(theme)
+  if (fittings) root.onDisposeObservable.addOnce(() => fittings.dispose())
   const prefix = 'Quays • ' + theme + ' '
   const index = new Map(rows.map((row) => [row[7] + '/' + row[8], row]))
   for (const row of rows) {
@@ -33,15 +37,10 @@ export function quays(yard: Yard, rows: readonly number[][], theme: PortTheme) {
       yard.order(prefix + key, (g) => make(g, false), ...places)
       yard.detail(prefix + key, (g) => make(g, true), radius)
     }
-    fit(
-      'terminal ' + role,
-      (g, fine) => {
-        terminal(g, theme, role as 0 | 1 | 2, false)
-        if (fine) terminal(g, theme, role as 0 | 1 | 2, true)
-      },
-      600,
-      pose(),
-    )
+    const type = role as 0 | 1 | 2, name = prefix + 'terminal ' + role
+    yard.order(name, g => terminal(g, theme, type, false), pose())
+    yard.detail(name, g => fittedTerminal(g, theme, type), 600,
+      fittings && ((d2, required) => fittings.approach(type, d2, required)))
     fit('apron', (g, fine) => apron(g, theme, fine), 510, pose())
     fit(
       'gallery',
