@@ -49,6 +49,13 @@ test('the most needed tiles come first, fit their window and are never behind th
   }
 })
 
+test('what the picture shows comes before what lies behind the eye', () => {
+  const eye = { below: [1, 0, 0], height: 0.1, pixel, look: unit([-0.5, 1, 0]), cone: 0.6 }
+  const top = levelFor(eye), tiles = wanted(eye, 0, top)
+  assert.equal(tiles.length, wanted({ ...eye, look: undefined }, 0, top).length)
+  assert.ok(tiles.slice(0, 50).every((t) => t.x >= 0))
+})
+
 test('a missing tile shows at none of its corners', () => {
   const out = new Uint8Array(span * span)
   corners([-4, -4], (x, y) => (x === 1 && y === 1 ? 0 : 1), out)

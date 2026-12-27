@@ -42,6 +42,14 @@ export function createRadiance(scene:Scene,station:TransformNode){
     scene.metadata.gravityRadiance=rtt
  })
  probe.refreshRate=0
+ // All six sides together draw the whole ground six times. In one frame that
+ // took a slow graphics card several seconds, so a new picture is drawn one side
+ // per frame. Only the first comes whole, because there is none to show before it.
+ const sides=6
+ let side=sides,whole=true
+ const target=rtt as unknown as {_renderToTarget(face:number,...rest:unknown[]):void}
+ const drawSide=target._renderToTarget.bind(rtt)
+ target._renderToTarget=(face,...rest)=>{if(whole||face===side)drawSide(face,...rest)}
  let warmed=false,last=-Infinity,lastView='',root:TransformNode|undefined
  const off=()=>{const i=scene.customRenderTargets.indexOf(rtt);if(i!==-1)scene.customRenderTargets.splice(i,1)}
  function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3){
@@ -59,17 +67,23 @@ export function createRadiance(scene:Scene,station:TransformNode){
    const moved=focus?Vector3.DistanceSquared(probe.position,focus)>(lumen?50*50:8*8):probe.position.lengthSquared()>0
    // Throttle cube capture independently from direct and specular lighting.
    // A time jump, payload or camera change invalidates the previous capture.
-   if(!warmed||moved||Math.abs(time-last)>(ground?.25:.8)||!scene.metadata.gravityRadiance){
+   // A picture that has begun is finished first, or a sun that moves fast would
+   // leave its last sides undrawn.
+   if(side<sides-1)side++
+   else if(!warmed||moved||Math.abs(time-last)>(ground?.25:.8)||!scene.metadata.gravityRadiance){
      // The sample origin is the last capture, not the live eye. Updating
      // it every frame would lose cumulative movement while time is paused.
      if(focus)probe.position.copyFrom(focus)
      else probe.position.setAll(0)
-     const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
-     // A mesh that reads the capture must never draw into it.
-     probe.renderList=[sky,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
-     rtt.resetRefreshCounter()
+     whole=!scene.metadata.gravityRadiance
+     side=whole?sides:0
      last=time
-   }
+   }else return
+   // Tiles come and go between two sides, so each has its own list.
+   const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
+   // A mesh that reads the capture must never draw into it.
+   probe.renderList=[sky,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
+   rtt.resetRefreshCounter()
  }
  return {update,dispose(){off();delete scene.metadata.gravityRadiance;delete scene.metadata.gravityRadianceOrigin;delete scene.metadata.portCapture;delete scene.metadata.gravityRadianceTarget;probe.dispose()}}
 }

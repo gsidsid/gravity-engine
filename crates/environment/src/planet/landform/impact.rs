@@ -2,7 +2,10 @@
 //!
 //! Each size has a lattice. A cell holds one crater or none, so a place only
 //! asks the cells around it and needs no list of impacts.
-use super::{Faults, Grad, Mixer, V, add, dot, hash, mix, mul, noise, ramp, shown, spread, turn};
+use super::{
+    Faults, Grad, Lanes, Mixer, Stain, V, add, dot, hash, mix, mul, noise, ramp, shown, spread,
+    turn,
+};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, hash::BuildHasherDefault, sync::Arc};
 
@@ -31,7 +34,8 @@ pub struct History {
     /// Only later impacts mark it.
     pub flood: f64,
     pub flood_m: f64,
-    /// How dark that lava is against the older land, 0 to 1. Dust hides it.
+    /// How dark that lava is against the older land, 0 to 1. Dust hides it. Below
+    /// zero, down to -1, it is bright ice instead.
     pub dark: f64,
     /// Share of the places for a young crater with bright rays that have one.
     pub rays: f64,
@@ -42,9 +46,11 @@ pub struct History {
     pub iron: f64,
     /// How much regions differ in brightness, 0 to 1.
     pub patchy: f64,
-    /// Share of the places for a lake of lava that have one. Such a world is
-    /// covered in sulfur.
+    /// Share of the places for a lake of lava that have one.
     pub vents: f64,
+    /// How much sulfur such lakes have thrown over the land, 0 to 1.
+    #[serde(default = "all")]
+    pub sulfur: f64,
     /// Sine of the latitude where ice around the poles begins, 1 for none.
     pub cap: f64,
     /// How far winds have cut that ice into spirals, 0 to 1. It takes air and dust.
@@ -53,28 +59,56 @@ pub struct History {
     /// Width of dimples between a net of ridges, as on Triton, 0 for none.
     #[serde(default)]
     pub dimple_m: f64,
+    /// Width of one giant crater, 0 for none. It is part of the oldest land.
+    #[serde(default)]
+    pub giant_m: f64,
+    /// How bright the plain ground is, 0 to 1.
+    #[serde(default = "middle")]
+    pub pale: f64,
+    /// How much brighter than the rest all fresh craters are, 0 to 1.
+    #[serde(default)]
+    pub splash: f64,
+    /// Dust and tar on the ground, the lowest first.
+    #[serde(default)]
+    pub stains: [Option<Stain>; 2],
+    /// Lanes of younger ice.
+    #[serde(default)]
+    pub lanes: Option<Lanes>,
     /// Lines where the crust broke, the oldest first.
     pub faults: [Option<Faults>; 3],
+}
+
+fn all() -> f64 {
+    1.
+}
+fn middle() -> f64 {
+    0.5
 }
 
 impl History {
     fn validate(&self) -> bool {
         self.flood_m.abs() <= 1e6
+            && (0. ..=1e7).contains(&self.giant_m)
             && (self.dimple_m == 0. || (10. ..=1e6).contains(&self.dimple_m))
             && [
                 self.flood,
-                self.dark,
+                self.dark.abs(),
+                self.pale,
+                self.splash,
                 self.rays,
                 self.swell,
                 self.iron,
                 self.patchy,
                 self.vents,
+                self.sulfur,
                 self.cap,
                 self.cut,
             ]
             .iter()
             .all(|v| (0. ..=1.).contains(v))
             && self.faults.iter().flatten().all(Faults::validate)
+            && self.stains.iter().flatten().all(Stain::validate)
+            && self.lanes.is_none_or(|l| l.validate())
     }
 }
 
@@ -243,7 +277,7 @@ impl Impacts {
     }
 
     /// All sizes of crater, the largest first.
-    fn layers(&self, history: &History) -> ([Layer; 18], usize) {
+    fn layers(&self, history: &History) -> ([Layer; 20], usize) {
         let none = Layer {
             size: 0.,
             cell: 1.,
@@ -251,7 +285,7 @@ impl Impacts {
             share: 0.,
             rayed: false,
         };
-        let (mut all, mut n) = ([none; 18], 0);
+        let (mut all, mut n) = ([none; 20], 0);
         let mut add = |layer: Layer| {
             if layer.size >= self.smallest_m && layer.share > 0. {
                 all[n] = layer;
@@ -260,7 +294,7 @@ impl Impacts {
         };
         for octave in 0..SIZES {
             let size = self.largest_m / f64::from(1_u32 << octave);
-            if (2..6).contains(&octave) {
+            if (2..8).contains(&octave) {
                 add(Layer {
                     size,
                     cell: size / SPARSE,
@@ -312,6 +346,22 @@ impl Impacts {
         })
     }
 
+    /// The one giant crater of a world.
+    fn giant(&self, seed: u32, radius_m: f64) -> Option<Scar> {
+        let width = self.history?.giant_m;
+        let seed = mix(seed ^ 0x61a7);
+        let on = spread(seed);
+        let far = dot(on, on).sqrt().max(1e-9);
+        (width > 0.).then(|| Scar {
+            seed,
+            on: mul(on, radius_m / far),
+            width,
+            age: 0.3,
+            late: false,
+            rayed: false,
+        })
+    }
+
     /// The crater of a cell. Larger ones keep their surroundings clear, so rims
     /// never cross. Only small ones may lie on the floor of a large one.
     fn find(
@@ -344,6 +394,7 @@ impl Impacts {
                 })
             });
             let clear = !same
+                && !self.giant(seed, radius_m).as_ref().is_some_and(crossed)
                 && (0..at).all(|up| {
                     let c = cell_of(scar.on, layers[up].cell);
                     let near = self.near(layers, up, seed, radius_m, c, known);
@@ -418,6 +469,17 @@ impl Impacts {
                 };
                 *sum = sum.plus(by.scale(seen));
                 *rims += rim * seen;
+            }
+        }
+        if let Some(scar) = self.giant(seed, radius_m) {
+            let r = 0.5 * scar.width;
+            let d = add(field, mul(scar.on, -1.));
+            if dot(d, d) < BLANKET * BLANKET * r * r {
+                let (by, rim) = self.scar(scar, d);
+                // Ice this wide sinks back, and the relief has to hold it.
+                let deep = (0.04 * radius_m / self.depth(scar.width)).min(1.);
+                out.old = out.old.plus(by.scale(deep));
+                out.rims[0] += rim;
             }
         }
         out.rims = out.rims.map(|r| r.clamp(-1., 1.));
@@ -596,9 +658,15 @@ mod tests {
             iron: 0.1,
             patchy: 0.4,
             vents: 0.,
+            sulfur: 1.,
             cap: 1.,
             cut: 0.,
             dimple_m: 0.,
+            giant_m: 0.,
+            pale: 0.5,
+            splash: 0.,
+            stains: [None; 2],
+            lanes: None,
             faults: [None; 3],
         };
         let impacts = Impacts {
@@ -659,5 +727,6 @@ mod tests {
             "iron":0.1,"patchy":0.4,"vents":0.0,"cap":1.0,"faults":[null,null,null]}"#;
         let history: History = serde_json::from_str(old).unwrap();
         assert!(history.validate() && history.cut == 0. && history.dimple_m == 0.);
+        assert!(history.pale == 0.5 && history.splash == 0. && history.lanes.is_none());
     }
 }

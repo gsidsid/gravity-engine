@@ -13,7 +13,7 @@ There is no other way to make an exception. Code that asks for the name of a por
   "id": "range-04",
   "kind": "spaceport",
   "name": "Range 04",
-  "at": [47.3657, 78.1223],
+  "at": [45.3095, 118.4629],
   "area": { "round_m": 9000, "edge_m": 9000 },
   "climate": { "kelvin": 289, "moist": 0.55 },
   "light": { "strength": 1, "colour": [1, 0.82, 0.6], "width_m": 9000 },
@@ -30,7 +30,7 @@ There is no other way to make an exception. Code that asks for the name of a por
 | `order` | Where two entries overlap, the higher one is applied last. The default is 0. |
 | `ground` | One of the shapes below. Without it the land stays as it is. |
 | `climate` | `kelvin` (mean of a summer day at the height of the plains), `moist` (0 to 1) and `wind_m_s` (east, north). Snow, plants, storms and the name of the biome follow from them, so a biome is fixed by its climate. |
-| `weather` | Factors on what the climate gives, 0 to 10: `clouds` and `storms` by name, `fog`, `dust`. 1 or nothing is no change. |
+| `weather` | Factors on what the climate gives, 0 to 10: `clouds` (`low` with its steady rain, `middle`, `veil`), `storms` by the name of their kind, `fog`, `dust`. 1 or nothing is no change. A storm counts where it is born and then drifts with the wind for some kilometres, so storms need a wide area. |
 | `sown` | How much of the generated `trees`, `grass` and `rocks` stays, 0 to 1. Without trees there is grass, without grass bare soil. |
 | `light` | How its lights look at night from far away. |
 | `data` | For the code of the kind only. |
@@ -79,6 +79,5 @@ The wall of mountains east of Range 04 and its northern foothills are entries, a
 
 ## Not yet
 
-- The weather does not read `weather_at` yet.
 - Buildings of a port are drawn only on flights that go to it.
 - The height of a port is fixed at 180 m, because its page code still uses that number.

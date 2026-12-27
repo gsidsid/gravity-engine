@@ -149,7 +149,9 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
      if(state.transport_m)effect.setFloat3(drift,...state.transport_m)
      else effect.setFloat3(drift,wind[0]*seconds,wind[1]*seconds,wind[2]*seconds)
      effect.setFloat3('tint',r,g,b)
-     effect.setFloat4('weather',height,density*(.72+.31*state.cloud+.52*state.precipitation+clamp(6600/state.visibility_m)*.45),
+     // What the climate gives is whole. The older worlds thicken it here.
+     const thick=state.colours?1:.72+.31*state.cloud+.52*state.precipitation+clamp(6600/state.visibility_m)*.45
+     effect.setFloat4('weather',height,density*thick,
        theme==='marsh'&&!state.colours?.73+.27*state.precipitation:state.precipitation,state.cloud)
    }
  }

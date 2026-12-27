@@ -31,7 +31,7 @@ import {
   smoothShader,
   traceShader,
 } from './passes'
-import { calmWeather, roofShader, soakShader, type Weather } from './rain'
+import { calmWeather, deepest, roofShader, soakShader, type Weather } from './rain'
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
@@ -227,7 +227,7 @@ export class Pipeline {
       })
     const eye = ['lens', 'clip', 'observer'],
       main = ['depthMap', 'emission', 'surfaceNormal', 'surfaceBase', 'surfaceMeta']
-    const above = ['toSite', 'plan', 'fall'],
+    const above = ['toSite', 'plan', 'fall', 'pile'],
       sunny = ['sunAcross', 'sunUp', 'sunToward', 'sunBox']
     this.stages = {
       shroud: stage(
@@ -237,7 +237,7 @@ export class Pipeline {
         ['depthMap', 'hull'],
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
-      cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView'], ['depthMap', 'cloudLight', 'cloudAway']),
+      cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView', 'sunward'], ['depthMap', 'cloudLight', 'cloudAway']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
       roof: stage('roofs', roofShader, ['roots', 'plan'], ['web']),
@@ -279,8 +279,8 @@ export class Pipeline {
       resolve: stage(
         'supersampling',
         resolveShader,
-        [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'reset', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore'],
-        ['lit', 'past', 'surfaceMeta', 'depthMap'],
+        [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'reset', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
+        ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'],
       ),
       shrink: stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
       grow: stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
@@ -658,16 +658,20 @@ export class Pipeline {
     return (this.soaked && t.soak!.textures![i - 1]) || t.main.textures![i]
   }
   private weather(effect: Effect) {
-    const { wet, rain, snowDepth, time, tide } = this.frame.weather
+    const { wet, rain, snowDepth, pack, time, tide } = this.frame.weather
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('plan', ...plan)
-    effect.setFloat4('fall', wet, rain, snowDepth, time % 3600)
+    const most = deepest(this.frame.weather),
+      [high, from, full] = pack
+    effect.setFloat4('fall', wet, rain, most, time % 3600)
+    effect.setFloat4('pile', most ? snowDepth / most : 0, most ? Math.min(1, high / most) : 0, from, full)
     effect.setFloat3('tide', ...tide, 0.5 / RADIUS)
     effect._bindTexture('roof', this.roof!.texture!)
   }
   private rain() {
     const { engine, web } = this
-    const { wet, snowDepth, tide } = this.frame.weather
+    const { wet, tide } = this.frame.weather,
+      snowDepth = deepest(this.frame.weather)
     this.soaked = false
     this.canopy()
     const { ice } = this.frame
@@ -1020,6 +1024,7 @@ export class Pipeline {
       effect.setTexture('cloudLight', cover!.view!.light)
       effect.setTexture('cloudAway', cover!.view!.away)
       effect.setMatrix('cloudView', cover!.view!.toScreen)
+      effect.setVector3('sunward', frame.sunward)
       engine.setAlphaMode(Constants.ALPHA_COMBINE)
       this.draw()
       engine.setAlphaMode(Constants.ALPHA_DISABLE)
@@ -1099,6 +1104,14 @@ export class Pipeline {
     effect.setFloat('gale', Math.hypot(...frame.weather.wind))
     effect.setFloat('bodies', this.motion.used)
     if (this.motion.used) effect.setMatrices('bodyBefore', this.bodiesBefore)
+    const aloft = this.view ? undefined : cloudCoverOf(this.scene),
+      clouds = aloft?.view?.camera === this.scene.activeCamera ? aloft?.view : undefined
+    if (aloft?.planet) effect.setVector4('planet', aloft.planet)
+    else effect.setFloat4('planet', 0, 0, 0, 0)
+    effect.setFloat('cloudy', clouds ? 1 : 0)
+    effect.setTexture('cloudLight', clouds?.light ?? null)
+    effect.setTexture('cloudAway', clouds?.away ?? null)
+    if (clouds) effect.setMatrix('cloudView', clouds.toScreen)
     this.draw()
 
     let source = t.image[now]
