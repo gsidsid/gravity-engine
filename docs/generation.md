@@ -94,9 +94,11 @@ No picture of a species stands in for a tree. Each form is made from the same ke
 | --- | --- | --- |
 | to 47 m | grown in full | `grove.ts` |
 | 38 to 118 m | every branch from a table, with bunches of leaves or shoots among its side twigs, drawn as in the grown tree. Fewer and wider ones further off | 3 KB, 250 to 1000 triangles |
-| 38 to 330 m, form `fronds` or `stems` | the same table holds long leaves, bunches of small ones and stems, measured on the grown plant | 3 KB, 350 to 1150 triangles |
+| 38 to 330 m, form `fronds` or `stems` | the same table holds long leaves, bunches of small ones and stems, measured on the grown plant | 3 KB, 140 to 700 triangles |
 | from 92 m | one quad. The shader looks up the crown where the line of sight lies deepest in it, in a small body: reach and cover for 16 sides and 24 heights | 900 bytes, 2 triangles |
 | beyond the 4536 nearest | the same quad. The body is the habit of the species with noise from the seed | 4 bytes, 2 triangles |
+
+Trees made from the table are drawn in seven rings of distance, and in each ring in six shapes with room for more or fewer branches (`woods.ts`). A corner with nothing to show still costs its time, so a tree goes to the smallest shape that holds all it has.
 
 On broad crowns the leaves of each bough form a rounded heap that leans, shades itself and leaves a dark gap before the next (`heaps()`). A crown with few boughs that reach far is open to look through (`thin()`, `sprays()`). Both fade out as a pixel nears their size.
 

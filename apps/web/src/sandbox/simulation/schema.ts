@@ -41,7 +41,7 @@ export type Pose={attitude_xyzw:Quat,omega_rad_s:Triple,rcs_kg:number,jets:Tripl
 export type Thermal={skin_k:number,core_k:number,coating_kg:number}
 export type Air={state:State,thermal:Thermal,heat_w:number,dynamic_pressure_pa:number,airspeed_m_s:number,
  vertical_m_s:number,horizontal_m_s:number,thrust_n:number,failed:boolean,landed:boolean,crashed:boolean,ground_m?:number,support_m?:number,ventral_n?:number,tilt_deg?:number,on_pad?:boolean,environment?:Environment,airframe?:Loads}
-export type Setup={mission:Mission,vehicle?:Vehicle,stand?:string,hull?:HullShape,seed?:number,place?:Place,globe?:true,height?:number,pod:Pod,fuel:number,shield?:number}
+export type Setup={mission:Mission,vehicle?:Vehicle,stand?:string,hull?:HullShape,seed?:number,place?:Place,globe?:true,day?:number,height?:number,pod:Pod,fuel:number,shield?:number}
 /** Outside of the ship, one entry for each name in `skinNames`. */
 export type Skin={
  time_s:number,stagnation_w_m2:number,recovery_k:number,
@@ -50,7 +50,9 @@ export type Skin={
  skin:{temp_k:number,heat_w_m2:number,pressure_ratio:number,share:number}[],frost:Frost[]
 }
 /** Water and snow on open ground: 1 is a closed film, over 1 mm stands in puddles. */
-export type Ground={wet:number,water_mm:number,snow_m:number}
+export type Ground={wet:number,water_mm:number,snow_m:number,
+ /** Snow of the cold season on the land around, with heights above the sea. */
+ pack?:{depth_m:number,from_m:number,full_m:number}}
 /** The nearest ground that holds a ship, in east and south of the landing
  * chart, and the altitude to cross to it. */
 export type Haven={offset_m:[number,number],ground_m:number,water:boolean,gate_m?:number}
@@ -114,8 +116,8 @@ export function saveFrame(t:Tick):Save{
  return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{},...t.felled?{felled:t.felled}:{}}
 }
 /** The flight that a save belongs to, without its state. */
-export function setupOf({mission,vehicle,stand,hull,seed,place,globe,height,pod,fuel,shield}:Save):Setup{
- const all:Setup={mission,vehicle,stand,hull,seed,place,globe,height,pod,fuel,shield}
+export function setupOf({mission,vehicle,stand,hull,seed,place,globe,day,height,pod,fuel,shield}:Save):Setup{
+ const all:Setup={mission,vehicle,stand,hull,seed,place,globe,day,height,pod,fuel,shield}
  return Object.fromEntries(Object.entries(all).filter(([,v])=>v!==undefined)) as Setup
 }
 export function clock(t:number) {

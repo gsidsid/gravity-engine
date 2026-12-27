@@ -145,8 +145,7 @@
           "mass_earth": 0.008034893,
           "kind": "rock",
           "radius_km": 1560.8,
-          "water": 0.08,
-          "albedo": 0.6
+          "water": 0.08
         },
         {
           "name": "Ganymede",
@@ -201,7 +200,6 @@
           },
           "mass_earth": 6.281e-06,
           "kind": "ice",
-          "activity": 0.05,
           "radius_km": 198.2
         },
         {
@@ -213,8 +211,7 @@
           },
           "mass_earth": 1.8089e-05,
           "kind": "ice",
-          "radius_km": 252.1,
-          "albedo": 0.81
+          "radius_km": 252.1
         },
         {
           "name": "Tethys",
@@ -404,7 +401,6 @@
       "radius_km": 1188.3,
       "spin_h": -153.29,
       "tilt_deg": 57.5,
-      "albedo": 0.6,
       "moons": [
         {
           "name": "Charon",

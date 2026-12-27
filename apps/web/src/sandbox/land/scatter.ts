@@ -5,6 +5,7 @@ import { plots, type Plot } from '../simulation/stations.ts'
 import { overtopping } from './crownLight.ts'
 import { frost } from './frost.ts'
 import { reading } from './reading.ts'
+import { drying } from './sere.ts'
 import {
   barren,
   beach,
@@ -411,6 +412,7 @@ export function undergrowth(data: LandData, dead = true) {
   const { theme, seed, sea = -Infinity } = data
   const noise = lattice(seed + 539),
     read = reading(data),
+    strawy = drying(data),
     frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const floor = floored(data)
@@ -430,6 +432,7 @@ export function undergrowth(data: LandData, dead = true) {
     )
     const dry = parched(data, read.moist())
     if (dry && !dead) return list
+    const straw = strawy(read)
     const density = life * (1 - clamp(read.rock())) * (1 - read.cover(6)) * (dry ? 0.021 : 0.098)
     const count = Math.min(100, Math.floor(rand() + bedSide * bedSide * density))
     for (let q = 0; q < count; q++) {
@@ -444,7 +447,7 @@ export function undergrowth(data: LandData, dead = true) {
       if (rand() > belt) continue
       const short = thirst(read.moist())
       if (short > 0 && rand() > 1 - short * (1 - 0.6 * hollow(data, x0, z0))) continue
-      const drySeason = dry || ((data.globe || theme !== 'marsh') && rand() < 0.128)
+      const drySeason = dry || ((data.globe || theme !== 'marsh') && rand() < Math.max(0.128, 0.9 * straw))
       const kind = drySeason ? 6 : rand() > 0.76 ? 7 : 5
       const reach = 0.628 + rand() * 2.17
       const population = 2 + Math.floor(rand() * ((floor ? 5 : 8) + (floor ? 9 : 14) * belt))
@@ -540,6 +543,7 @@ export function* castingCrowns(
 // seed, separate from the survey grid and the camera's active window.
 function banks(data: LandData) {
   const read = reading(data)
+  const strawy = drying(data)
   const frosted = frost(data)
   const land = (x: number, z: number) => elevation(data, x, z)
   const field = lattice(data.seed ^ 0xa381)
@@ -568,7 +572,9 @@ function banks(data: LandData) {
         if (seed() > 1.4 * vitality * density * density) continue
         if (seeded(data.seed, east, south) < Math.max(barren(data, east, south, read.cover(7)), frosted(read, land, east, south))) continue
         const height = (0.184 + 0.386 * density) * (0.72 + 0.588 * seed())
-        list.push(east, h, south, height, read.at.s, read.at.t, seed(), seed() < 0.34 ? 9 : 8)
+        // The shader reads how dry it stands from the fraction of its kind.
+        const straw = 0.4 * strawy(read)
+        list.push(east, h, south, height, read.at.s, read.at.t, seed(), (seed() < 0.34 ? 9 : 8) + straw)
       }
   }
 }

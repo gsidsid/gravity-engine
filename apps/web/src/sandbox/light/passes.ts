@@ -11,6 +11,7 @@ import { lampsGLSL } from './lamps'
 import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
+import { iceLight } from '../sky/approach'
 
 const head = `
 precision highp float;
@@ -81,11 +82,15 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   vec3 outgoing=body*(sunLight*facing*lit*.3183+around);
   if(m.metal>.2||m.rough<.3){
     vec3 r=reflect(d,n);
-    float f=.04+.96*pow(1.-max(0.,-dot(d,n)),5.);
+    // Rounding can put a head-on hit above one, and a power of less than nothing
+    // has no value. The smoothing would spread that into a dark square.
+    float f=.04+.96*pow(1.-clamp(-dot(d,n),0.,1.),5.);
     outgoing+=skyward(r,mix(1.,skyMips-1.,m.rough))*mix(vec3(f),m.albedo,m.metal)*.6;
   }
   return outgoing+m.glow*kindled;
 }
+// Read from the bits, because a compiler may assume that every number is valid.
+bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
 uniform float grounded;
 // Plants, stones and other small things are not in the ray geometry. A short
 // walk through the drawn depth finds them, at the height they are drawn at.
@@ -161,16 +166,21 @@ void main(){
   // Light that enters foam and water in the open spreads below the surface and
   // comes out again in the shade of a ship.
   if(kind>4)light=mix(light,skyward(N,skyMips-1.)*skyGain,kind==6?.5:.35);
-  light*=min(1.,6./max(.001,luminance(light)));
+  // Below zero, the smoothing would divide by nothing.
+  light=max(light,vec3(0.));light*=min(1.,6./max(.001,luminance(light)));
   bounce=vec4(light,far);
   }
   if(rough<.45||kind==2||kind==5){
     vec3 r=glossLobe(V,N,rough,stratum(gl_FragCoord.xy,3.));
     if(dot(r,N)<=0.)r=reflect(-V,N);
     vec3 seen=sample_(from,r,rough<.2?1600.:160.,rough*skyMips*.8,1.25,false,far);
-    seen*=min(1.,14./max(.001,luminance(seen)));
+    seen=max(seen,vec3(0.));seen*=min(1.,14./max(.001,luminance(seen)));
     mirror=vec4(seen,min(far,3000.));
   }else mirror=rest?vec4(0.,0.,0.,-1.):vec4(light,60.);
+  // One path without a value would blot out a whole square once it is smoothed.
+  // It counts as resting instead, and the past or the neighbours stand in.
+  if(broken(bounce))bounce=vec4(0.,0.,0.,-1.);
+  if(broken(mirror))mirror=vec4(0.,0.,0.,-1.);
   guide=vec4(octEncode(N),(aboard(code)?-1.:1.)*depth,sun);
 }`.replaceAll('turn_()', 'turn')
 
@@ -370,6 +380,10 @@ vec3 throughAir(vec3 light,vec3 P,vec3 eye){
   float toward=max(0.,dot(ray/max(.001,km*1000.),sunward));
   // Clouds that rain or snow hide the sun and with it the bright air around it.
   vec3 glow=fogLight(ray)+sunLight*(.012+(1.-.95*min(1.,2.*airMass.y))*(.05*pow(toward,6.)+.07*pow(toward,40.)));
+  // Someone high up looks through the air against dark ground and dark sky, not
+  // against the bright horizon: it glows about half as much.
+  float over=smoothstep(1200.,7000.,eye.y-airMass.w)*smoothstep(.02,.4,-ray.y/max(.001,km*1000.));
+  glow*=1.-.55*over;
   return light*left+glow*(1.-left);
 }
 uniform mat4 toSite;
@@ -452,7 +466,6 @@ vec3 throughWhirls(vec3 light,vec3 P,vec3 eye){
   }
   return light;
 }
-uniform vec3 cleared;    // where exhaust strikes the site, and how far it reaches
 ` +
   creepGLSL +
   String.raw`
@@ -533,12 +546,12 @@ void main(){
   }
   // Leaves of a crown, a fern or a tuft point every way, so no view of them
   // is a glancing one.
-  float nv=max(kind==3?.5:.02,dot(N,V)),nl=max(0.,dot(N,sunward));
+  float nv=clamp(dot(N,V),kind==3?.5:.02,1.),nl=max(0.,dot(N,sunward));
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
   float sun=b.a*meta.g;
   if(sun>0.)sun*=cloudShade(cloudLens+(P-eye)*.001,sunward);
   vec3 H=normalize(V+sunward);
-  float nh=max(0.,dot(N,H)),vh=max(0.,dot(V,H)),a=rough*rough,a2=max(1e-5,a*a);
+  float nh=max(0.,dot(N,H)),vh=clamp(dot(V,H),0.,1.),a=rough*rough,a2=max(1e-5,a*a);
   // Specular antialiasing by the normal's screen-space spread is done by the
   // surface; here the lobe only has the sun's own width added.
   a2=max(a2,2.2e-5);
@@ -550,9 +563,11 @@ void main(){
   vec3 F=f0+max(vec3(0.),vec3(edge)-f0)*pow(1.-vh,5.);
   // Hardly anything shines through what lies on a lamp or a window.
   vec3 light=unpack(drawn.rgb)*(kind==4?.04:kindled);
-  if(kind!=3)light+=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F);
-  else{
-    light+=sunLight*sun*leafSun(N,V,sunward,body,rough);
+  // The leaves of one spray share a normal here but point every way in truth:
+  // leafSun spreads their shine, so a crown never flashes as one mirror.
+  vec3 solar=sunLight*sun*(kind==3?leafSun(N,V,sunward,body,rough):nl*(body*(1.-F)*.3183+min(D*G,60.)*F));
+  light+=solar;
+  if(kind==3){
     // The sky shines through as well. Seen from below, a leaf is lit by what
     // falls on its other face.
     if(skyMips>0.)light+=body*b.rgb*ao*ao*leafThin*.5*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
@@ -572,6 +587,8 @@ void main(){
     light=max(light,sum/w*body*.3183*mix(1.,ao,.5));
   }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
+  // What lamps send here, as a white surface would show it.
+  vec3 lamplit=min(max(vec3(0.),light-solar)/max(body,vec3(.12)),vec3(30.));
   light+=body*b.rgb*ao;
   if(aboard(code)&&max(max(skinK.x,skinK.y),max(skinK.z,skinK.w))>620.){
     vec3 lp=(toShip*vec4(P,1.)).xyz,ln=normalize(mat3(toShip)*N);
@@ -593,12 +610,8 @@ void main(){
     vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);
     outColor=vec4(view>1.5&&view<2.5||view>4.5&&view<6.5?v:pack(v),1.);return;
   }
-  vec4 low=creepOver(P,N,eye,code<8&&(kind==1||kind==4),mix(1.,b.a,.7));
-  if(low.a<1.){
-    // Exhaust drives off whatever creeps along the ground.
-    low=mix(vec4(0.,0.,0.,1.),low,cleared.z>0.?smoothstep(.55*cleared.z,1.5*cleared.z,distance((toSite*vec4(P,1.)).xz,cleared.xy)):1.);
-    light=light*low.a+low.rgb;seen=pack(light);
-  }
+  vec4 low=creepOver(P,N,eye,code<8&&(kind==1||kind==4),mix(1.,b.a,.7),lamplit);
+  if(low.a<1.){light=light*low.a+low.rgb;seen=pack(light);}
   if(airMass.x>0.&&dust.x+fogBank.x>0.)light=throughWhirls(throughDust(light,P,eye,false),P,eye);
   outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),low.a);
 }`
@@ -615,6 +628,8 @@ layout(location=0) out vec4 outColor;
 uniform highp sampler2D depthMap;
 uniform sampler2D cloudLight,cloudAway;
 uniform mat4 cloudView;
+uniform vec3 sunward;
+${iceLight}
 void main(){
   float z=texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).r;
   if(z>=1.)discard;
@@ -625,10 +640,13 @@ void main(){
   vec2 spot=there.xy/there.w*.5+.5,rim=.5/vec2(textureSize(cloudLight,0)),side=rim*vec2(1.,-1.);
   vec4 bank=.25*(textureLod(cloudLight,spot+rim,0.)+textureLod(cloudLight,spot-rim,0.)
     +textureLod(cloudLight,spot+side,0.)+textureLod(cloudLight,spot-side,0.));
+  vec2 far=.25*(textureLod(cloudAway,spot+rim,0.).rg+textureLod(cloudAway,spot-rim,0.).rg
+    +textureLod(cloudAway,spot+side,0.).rg+textureLod(cloudAway,spot-side,0.).rg);
+  // The ice high above stands behind every mountain.
+  bank=vec4(bank.rgb-far.g*iceLight(sunward.y),bank.a+far.g);
   float body=1.-bank.a;
   if(body<.004)discard;
-  float away=.25*(textureLod(cloudAway,spot+rim,0.).r+textureLod(cloudAway,spot-rim,0.).r
-    +textureLod(cloudAway,spot+side,0.).r+textureLod(cloudAway,spot-side,0.).r)/body;
+  float away=far.r/body;
   // A slope that rises into a cloud sinks into it softly.
   float before=smoothstep(.8,1.1,length(ray)*.001/max(.001,away));
   // Inside a cloud the ship stays in sight of a lens that follows it.
@@ -647,12 +665,32 @@ export const resolveShader =
 uniform sampler2D lit,past,surfaceMeta;
 uniform highp sampler2D depthMap;
 uniform vec2 full,target,jitter;
-uniform float reset,moving,shipDepth,gale,bodies;
+uniform float reset,moving,shipDepth,gale,bodies,cloudy;
+uniform sampler2D cloudLight,cloudAway;
+uniform mat4 cloudView;
+uniform vec4 planet;
 uniform mat4 bodyBefore[${bodyLimit}];
 vec3 toY(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
 vec3 fromY(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
 vec3 calm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
 vec3 wake(vec3 c){return c/max(.001,1.-max(c.r,max(c.g,c.b)));}
+// What the sky shows is not all infinitely far away: the ground of the planet from
+// high above, and clouds. In metres.
+float skyDepth(vec3 ray){
+  float away=1e9;
+  if(planet.w>0.){
+    float b=dot(ray,planet.xyz),r=length(planet.xyz)-planet.w,c=planet.w*(2.*r+planet.w),disc=b*b-c;
+    if(b>0.&&disc>0.)away=c/(b+sqrt(disc));
+  }
+  vec4 there=cloudView*vec4(ray,0.);
+  vec2 spot=there.xy/max(1e-6,there.w)*.5+.5;
+  if(cloudy>.5&&there.w>0.&&all(lessThan(abs(spot-.5),vec2(.5)))){
+    vec2 far=textureLod(cloudAway,spot,0.).rg;
+    float body=1.-textureLod(cloudLight,spot,0.).a-far.g;
+    if(body>.12)away=min(away,1000.*far.r/body);
+  }
+  return away;
+}
 vec4 pastAt(vec2 uv){
   // Catmull-Rom through bilinear fetches.
   vec2 p=uv*target,c=floor(p-.5)+.5,f=p-c;
@@ -690,6 +728,14 @@ void main(){
   int body=code/8-2;
   vec2 uv=vUV;
   vec3 P=worldAt((vec2(front)+.5)/full,depth);
+  // Clouds lie over the ground too, but not over a ship close by.
+  float solid=distance(P,observer[3].xyz);
+  bool open=nearest>=.9999995;
+  if(open||cloudy>.5&&solid>600.){
+    vec3 ray=(P-observer[3].xyz)/solid;
+    float away=skyDepth(ray);
+    if(open||away<.8*solid)P=observer[3].xyz+ray*away;
+  }
   vec4 c=body>=0&&body<int(bodies)&&!ship?bodyBefore[body]*vec4(P,1.):before(P,ship);
   // Displacement of the nearest surface, applied to this output pixel.
   vec2 shift=c.xy/c.w*.5+.5-(vec2(front)+.5-jitter)/full;

@@ -56,8 +56,9 @@ export function airColours({temperature_k,humidity=.5,dust_kg_m3=0,fog=0}:{tempe
   return {
     mist,
     sun:mix(mix([1,.87,.7],[1,.965,.912],cold),[1,.759,.481],.9*dusty),
-    /** Height of the air that hangs in valleys, how dense it is, and its tint. */
-    valley:[90+90*Math.max(cold,dusty),1.05+.45*wet+1.1*dusty+1.6*fog,
+    /** Height of the air that hangs in valleys, how dense it is, and its tint.
+     * Rain, fog and dust have their own veils, so these are only the wisps in them. */
+    valley:[90+90*Math.max(cold,dusty),.08+.42*wet*wet+.25*dusty+.4*fog,
       Math.min(1,1.17*mist[0]),Math.min(1,1.17*mist[1]),Math.min(1,1.17*mist[2])] as [number,number,number,number,number],
   }
 }
