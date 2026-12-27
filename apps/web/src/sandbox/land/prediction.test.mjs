@@ -3,7 +3,7 @@ import test from 'node:test'
 import { goTo, RADIUS, spin } from '../simulation/body.ts'
 import { add, cross, scale } from '../simulation/frames.ts'
 import { directionOn, offsetOn, vectorOn } from '../simulation/stations.ts'
-import { approach, canReplace, chartVelocity, nextSurvey, priority, surveyMotion } from './prediction.ts'
+import { approach, canReplace, chartVelocity, nextSurvey, priority, surveyMotion, surveyTurn } from './prediction.ts'
 
 test('both the current chart and its successor follow ground travel, including at the pole', () => {
   try {
@@ -169,6 +169,45 @@ test('an early fast pass gets its full lead on the first moving sample and on re
     assert.equal(forecast(0, speed, 0), false)
     assert.ok(forecast(speed / 60, speed, 1 / 60)[0] >= 2944)
     assert.ok(forecast(0, -speed, 2 / 60)[0] <= -2944)
+  }
+})
+
+test('high speed curves steer the existing survey lead without changing launch or landing rules', () => {
+  const at = (speed, rate, changing = false) =>
+    nextSurvey([0, 0], 0, 0, [speed, 0, 0], changing, 300, 20480, rate)
+  for (const speed of [94, 535, 999.999]) assert.deepEqual(at(speed, 0.4), at(speed, 0))
+  for (const invalid of [1, -1, Infinity, NaN]) assert.deepEqual(at(2140, invalid), at(2140, 0))
+  assert.deepEqual(at(2140, 0.4, true), at(2140, 0))
+  assert.deepEqual(at(1000, 0.9), [2304, 1920]) // 0.7 radian bound
+  assert.deepEqual(at(1000, -0.9), [2304, -1920])
+  assert.deepEqual(at(2140, 0.4), [2944, 768])
+  const near = [1000, -500, 0]
+  assert.equal(nextSurvey([0, 0], 0, 0, near, false, 120, 20480, 0.6), undefined)
+  assert.deepEqual(nextSurvey([0, 0], 2100, 0, near, false, 120, 20480, 0.6), [2432, 0])
+  assert.deepEqual(nextSurvey([0, 0], 20000, 20000, [2140, 0, 0], false, 180, 20480, 0.5), [20480, 20480])
+  assert.equal(nextSurvey([2944, 0], 2000, 0, [2140, 0, 0], false, 180, 20480, 0.5), undefined)
+})
+
+test('turn history uses simulation seconds and resets across chart, speed, clock and heading jumps', () => {
+  const velocity = (a, speed = 2140) => [speed * Math.cos(a), -400, speed * Math.sin(a)]
+  const turn = surveyTurn()
+  for (let i = 0; i <= 200; i++) {
+    const t = i / 200, rate = turn(velocity(3 + 0.4 * t), t)
+    if (i < 16) assert.equal(rate, 0)
+    else assert.ok(Math.abs(rate - 0.4) < 1e-9)
+  }
+  assert.equal(turn(velocity(3.39), 1.025), 0)
+  assert.ok(turn(velocity(3.35), 1.125) < 0)
+  assert.equal(turn(velocity(3.35), 1.15), 0)
+  for (const interruption of [
+    [velocity(0.1), 0.2, true], [velocity(0.1), 0.1], [velocity(0.1), 0.05],
+    [velocity(0.1), 0.7], [velocity(0.1), NaN], [velocity(Math.PI), 0.2],
+    [velocity(0.1, 535), 0.2], [[Infinity, 0, 0], 0.2],
+  ]) {
+    const observe = surveyTurn()
+    assert.equal(observe(velocity(0), 0), 0)
+    assert.ok(observe(velocity(0.04), 0.1) > 0)
+    assert.equal(observe(...interruption), 0)
   }
 })
 
