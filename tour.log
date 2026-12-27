@@ -1,0 +1,21 @@
+meadow&at=5.2835,165.955,300 ERROR webglcontextlost after 33.4 s
+meadow&at=5.2835,165.955,300 ERROR webglcontextrestored after 35.1 s
+meadow&at=5.2835,165.955,300 ready after 65.3 s
+meadow&at=5.2835,165.955,300 has no light map
+jungle-2-air median 198.6 ms, best 181.7 ms, load 30
+meadow&at=47.3424,-150.0388,300 ERROR webglcontextlost after 16.0 s
+meadow&at=47.3424,-150.0388,300 did not finish its scenery
+meadow&at=47.3424,-150.0388,300 ready after 250.9 s
+meadow&at=47.3424,-150.0388,300 has no light map
+grassland-1-air still waits for ground, stones or grass
+grassland-1-air median 76.5 ms, best 2.5 ms, load 3
+meadow&at=0.9311,79.1615,300 ready after 19.5 s
+meadow&at=0.9311,79.1615,300 has no light map
+grassland-2-ground median 78.7 ms, best 69.1 ms, load 4
+grassland-2-air median 121.1 ms, best 111.7 ms, load 5
+alpine&at=-49.7959,-93.5714,300 ready after 28.6 s
+alpine&at=-49.7959,-93.5714,300 has no light map
+forest-1-air median 168.0 ms, best 164.5 ms, load 6
+alpine&at=45.7457,132.6398,300 ready after 21.6 s
+alpine&at=45.7457,132.6398,300 has no light map
+forest-2-air median 122.2 ms, best 114.8 ms, load 6
