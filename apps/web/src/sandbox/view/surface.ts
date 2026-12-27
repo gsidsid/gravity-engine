@@ -259,12 +259,17 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      sketch.root.setEnabled(true)
    }
  }
- /** The sea of land comes after its ground, and only once it can be seen. */
- function flood(d:Region){
+ // The first visible coast sets the water colour. A rehearsal over dry
+ // ground may be several surveys away from that coast.
+ let tintAtCoast=false
+ function seaAt(d:Region){
    const own=trialSea()??liquid[world.theme]??seas.ocean
    // Vertices hold height, moisture, rock and warmth. The middle one stands for the coast.
    const {east,south,vertices}=d,middle_=4*(Math.floor(south.length/2)*east.length+Math.floor(east.length/2))
-   ocean=createOcean(scene,world.globe&&own===seas.ocean?inClimate(own,vertices[middle_+3]):own)
+   return world.globe&&own===seas.ocean?inClimate(own,vertices[middle_+3]):own
+ }
+ function flood(d:Region){
+   ocean=createOcean(scene,seaAt(d))
    if(closeup&&focus)ocean.setSeabed(closeup,d.sea,true)
    ocean.setSeabed(d,d.sea,false,chart.place)
    if(land?.heights)ocean.setGround(land.heights,land.above)
@@ -517,8 +522,14 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    }
    if(active)land?.fell(brokenTrees(sample),craft.state.time_s)
    const wet=active&&!!data&&seesWater(data,east,south,craft.altitude_m+foot,eye,weather.visibility_m)
-   if(wet&&!ocean)flood(data!)
-   if(ocean)ocean.root.setEnabled(wet)
+   // Prime the water mesh and driver pipeline behind the launch panel
+   // even on a dry departure. Use the ordinary flight targets, once.
+   // A body without waves never incurs the cost.
+   const trial=!wet&&active&&standing&&!!data?.waves.length&&!ocean?.drawn&&
+     scene.getEngine().getRenderingCanvas()?.dataset.launch==='preparing'
+   if((wet||trial)&&!ocean){flood(data!);tintAtCoast=trial}
+   if(wet&&ocean&&tintAtCoast){ocean.tint(seaAt(data!));tintAtCoast=false}
+   if(ocean)ocean.root.setEnabled(wet||trial)
    // A higher-detail contact mesh is requested on demand, with one request
    // in flight. A moving window changes resolution, never collision authority.
    if(data&&a&&land){
@@ -599,7 +610,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
       flights?.update(time,sun,weather.colours?.mist??mist[world.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
    }
-   if(ocean&&data&&a&&wet){
+   if(ocean&&data&&a&&(wet||trial)){
      if(!land&&!same&&clearance<roamingHeight)advance(sample,east,south,[0,0,0])
      // Contact stops the physical clock. Continue just the spray and outgoing
      // ripple long enough to show the energy of the recorded impact.
@@ -681,7 +692,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      apronLevel:active&&chart.port?sketch?.root.position.y??port?.root.position.y??town?.base:undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
      terrain:active?land?.tiles:undefined,
-     ready:standing&&(ported||!close||!!sketch?.stands),whole,detail:!!focus}
+     ready:standing&&!trial&&(ported||!close||!!sketch?.stands),whole,detail:!!focus}
  }
  return {world,update,
   /** Whether this ground still serves a flight, or can bring the next one. */

@@ -427,6 +427,10 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       ],
     },
   )
+  // A linked shader can still compile its first Metal pipeline on draw.
+  // Track the sheet itself, so worker progress cannot complete the trial.
+  let drawn = false
+  mesh.onAfterRenderObservable.addOnce(() => { drawn = true })
   mesh.material = water
   water.backFaceCulling = false
   const spray = createSpray(scene, root)
@@ -594,6 +598,8 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   return {
     root,
     anchor,
+    get drawn() { return drawn },
+    tint,
     update,
     /** Heights of the ground tiles that are drawn, from `land/footings.ts`. */
     setGround(heights: BaseTexture, higher?: typeof above) {
