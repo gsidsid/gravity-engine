@@ -84,6 +84,52 @@ type Node = TileKey & {
   used: number
 }
 
+/** The shader bends a translated grid towards the planet and lowers at
+ * most another 40 m inside the contact patch. A chart-wide worst drop
+ * makes a near tile appear kilometres deep. Cull against the actual
+ * farthest corner, retaining the original bounds for non-frustum users. */
+export class GroundBounds extends BoundingInfo {
+  private floor: number
+  private scene: Scene
+
+  constructor(scene: Scene, n: Node, low: number, high: number) {
+    super(
+      new Vector3(n.x * n.size, low - deepest(), n.z * n.size),
+      new Vector3((n.x + 1) * n.size, high, (n.z + 1) * n.size),
+    )
+    this.scene = scene
+    this.floor = low
+  }
+
+  /** Lowest possible world y, shared by whole-tile and diagonal clipping. */
+  get terrainFloor() {
+    const { minimumWorld: a, maximumWorld: b } = this.boundingBox
+    const x = Math.max(-a.x, b.x), z = Math.max(-a.z, b.z)
+    return this.floor + this.boundingBox.getWorldMatrix().m[13] - 40 - fall(1) * (x * x + z * z)
+  }
+
+  override isInFrustum(planes: Parameters<BoundingInfo['isInFrustum']>[0], strategy?: number) {
+    const box = this.boundingBox, m = box.getWorldMatrix().m
+    const eye = this.scene.activeCamera?.globalPosition
+    // Terrain uses translation only. Keep Babylon's general path for
+    // unusual transforms, detached meshes or alternate culling tests.
+    if (!eye || m[0] !== 1 || m[5] !== 1 || m[10] !== 1 ||
+        m[1] || m[2] || m[4] || m[6] || m[8] || m[9]) return super.isInFrustum(planes, strategy)
+    const a = box.minimumWorld, b = box.maximumWorld
+    const low = this.terrainFloor
+    for (let i = 0; i < planes.length; i++) {
+      const { normal: p, d } = planes[i]
+      const upper = d + p.x * (p.x > 0 ? b.x : a.x) +
+        p.y * (p.y > 0 ? b.y : low) + p.z * (p.z > 0 ? b.z : a.z)
+      // The shore pass can push a vertex along the ray away from the
+      // eye. Reject only if this cannot move it back inside the plane.
+      // Retain half a metre for shader and matrix roundoff.
+      if (upper < -0.5 && upper <= d + p.x * eye.x + p.y * eye.y + p.z * eye.z) return false
+    }
+    return true
+  }
+}
+
 /** Ground in square tiles around the camera. Every level takes its vertices
  * from the contact lattice. The finest level is the contact mesh itself. */
 export function createTiles(
@@ -285,12 +331,15 @@ export function createTiles(
     const shape = new Geometry('Ground ' + n.name, scene)
     const cut = <T extends Uint8Array | Int8Array>(kind: string, data: T): T => {
       const column = hole?.columns[kind]
-      return column
-        ? (data.constructor as unknown as { from(a: Float32Array, f: (v: number) => number): T }).from(
-            column,
-            Math.round,
-          )
-        : data
+      if (!column) return data
+      // excavate() preserves the source grid verbatim and appends its
+      // intersections. Copy the packed prefix in bulk. Only the new
+      // fractional values need to be rounded back into signed/unsigned bytes.
+      const Column = data.constructor as { new (length: number): T }
+      const bytes = new Column(column.length)
+      bytes.set(data)
+      for (let i = data.length; i < column.length; i++) bytes[i] = Math.round(column[i])
+      return bytes
     }
     const position = hole?.columns.position ?? d.position
     const bytes = (data: Uint8Array | Int8Array, kind: string, type: number) =>
@@ -366,12 +415,7 @@ export function createTiles(
     // A tile that lies wholly inside the works has nothing left to draw.
     if (!hole || hole.indices.length) shape.applyToMesh(mesh)
     else shape.dispose()
-    mesh.setBoundingInfo(
-      new BoundingInfo(
-        new Vector3(n.x * n.size, d.low - deepest(), n.z * n.size),
-        new Vector3((n.x + 1) * n.size, d.high, (n.z + 1) * n.size),
-      ),
-    )
+    mesh.setBoundingInfo(new GroundBounds(scene, n, d.low, d.high))
     mesh.setEnabled(false)
     n.mesh = mesh
     byMesh.set(mesh, n)
@@ -575,12 +619,7 @@ export function createTiles(
       if (n.mesh && (low !== (n.shownLow ?? n.low) || high !== (n.shownHigh ?? n.high))) {
         n.shownLow = low
         n.shownHigh = high
-        n.mesh.setBoundingInfo(
-          new BoundingInfo(
-            new Vector3(n.x * n.size, low - deepest(), n.z * n.size),
-            new Vector3((n.x + 1) * n.size, high, (n.z + 1) * n.size),
-          ),
-        )
+        n.mesh.setBoundingInfo(new GroundBounds(scene, n, low, high))
       }
       if (n.position && n.mesh?.geometry) {
         writeHeights(n, n.position, p.heights)

@@ -7,7 +7,11 @@ import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { soilBytes } from '../simulation/survey.ts'
-import { bed } from '../berths/foundations.ts'
+import { bed, excavate } from '../berths/foundations.ts'
+import { tileIndices } from './tile.ts'
+import { coverage as reach } from '../visibility/tiles.ts'
+import { Plane } from '@babylonjs/core/Maths/math.plane.js'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { row, side, stride } from './rubble.ts'
 import { cell, corners, decode, detail, quads, top, surveyLevel } from './tile.ts'
 
@@ -699,3 +703,66 @@ function reentry(t, cadence) {
 }
 test('4× re-entry lands on the finest grid even with just one completion per frame', (t) => reentry(t, 1))
 test('4× re-entry lands on the finest grid with one completion every other frame', (t) => reentry(t, 2))
+
+test('excavated packed channels preserve every signed and unsigned byte', (t) => {
+  const cuts = [bed(433.75, 611.25, 187.5, 297.75, 19.5)]
+  const channels = ['normal', 'climate', 'pasture', 'arid', 'earth', 'state', 'shape', 'burnt']
+  const terrain = (k) => {
+    const d = sample(k)
+    for (const [index, name] of channels.entries())
+      for (let i = 0; i < d[name].length; i++) d[name][i] = i * 131 + 81 * index
+    return d
+  }
+  const { eye, tiles, queue, answer, scene } = replay(t, cuts, 'atlas', terrain)
+  tiles.update(eye)
+  const key = queue.find(k => k.level === top && k.x === 0 && k.z === 0)
+  answer(key)
+  const mesh = scene.getMeshByName('Ground ' + id(key))
+  const data = terrain(key)
+  const vertices = { position: { data: data.position, width: 3 } }
+  for (const kind of channels) vertices[kind] = { data: data[kind], width: 4 }
+  const { columns } = excavate({ vertices, indices: tileIndices() }, cuts)
+  for (const kind of channels) {
+    const reference = data[kind].constructor.from(columns[kind], Math.round)
+    assert.ok(reference.length > data[kind].length)
+    assert.deepEqual(mesh.getVertexBuffer(kind).getData(), reference)
+  }
+})
+
+test('the physical terrain box governs frustum and diagonal clipping of a shared lattice', (t) => {
+  const { eye, tiles, queue, answer, root, scene } = replay(t, [], 'atlas')
+  const camera = new FreeCamera('chase', Vector3.Zero(), scene)
+  camera.getViewMatrix(true)
+  tiles.update(eye)
+  queue.filter(k => k.level === top).forEach(answer)
+  tiles.update(eye)
+  const target = scene.getMeshByName('Ground ' + top + ':0:0')
+  const size = cell * quads * 2 ** top
+  const corner = { x: false, z: false }
+  const clip = (a, b, c, d) => Array.from({ length: 6 }, () => new Plane(a, b, c, d))
+  const move = (x, y, z) => {
+    root.position.set(x, y, z)
+    target.computeWorldMatrix(true)
+  }
+  move(-size / 2, -390, -size / 2)
+  // The far positive corner is visible. The normalized 64-cell lattice
+  // and its origin are entirely outside the same side plane.
+  const right = clip(1, 0, 1, -size * 0.8)
+  assert.ok(target.isInFrustum(right))
+  assert.ok(reach(target, right, corner) > .2 && reach(target, right, corner) < .201)
+  assert.deepEqual(corner, { x: true, z: true })
+  move(-size * 1.2, -390, -size * 1.2)
+  assert.ok(!target.isInFrustum(right))
+  assert.equal(reach(target, right, corner), -1)
+  move(0, 0, 0)
+  const bottom = target.getBoundingInfo().terrainFloor
+  assert.ok(bottom > target.getBoundingInfo().boundingBox.minimumWorld.y + 1000)
+  move(0, 5 - bottom, 0)
+  const below = clip(0, -1, 0, 0)
+  assert.ok(!target.isInFrustum(below))
+  assert.equal(reach(target, below, corner), -1)
+  // A displaced shore vertex can move further from the eye. It must
+  // remain a candidate even if the undisturbed surface misses this plane.
+  const outward = clip(1, 0, 0, -size - 10)
+  assert.ok(target.isInFrustum(outward))
+})

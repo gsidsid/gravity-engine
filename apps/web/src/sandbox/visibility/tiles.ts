@@ -1,24 +1,20 @@
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { fall } from '../land/curve.ts'
+import type { GroundBounds } from '../land/tiles.ts'
 
 // Return the fraction of a tile side reachable from the most restrictive
 // corner, measured along X plus Z. Two spans the whole diagonal, negative
 // excludes the tile. Only translation-only ground is eligible.
 export function coverage(mesh: Mesh, planes: readonly Plane[], corner: { x: boolean; z: boolean }) {
-  // Geometry extents include the actual skirt and any cuts. The scene's
-  // broad box reserves the deepest curvature for the entire 75 km site.
-  const { minimum: min, maximum: max } = mesh.geometry!.extend
-  const m = mesh.getWorldMatrix().m
-  const west = min.x + m[12],
-    east = max.x + m[12]
-  const north = min.z + m[14],
-    south = max.z + m[14]
-  const size = max.x - min.x
-  const dx = Math.max(-west, east),
-    dz = Math.max(-north, south)
-  const low = min.y + m[13] - fall(Math.sqrt(dx * dx + dz * dz))
-  const high = max.y + m[13]
+  // The shared position buffer measures cells (0..64), not world metres.
+  // Use the same physical extents as the whole-mesh frustum test, including
+  // morph and skirt heights, planetary curvature and the contact aperture.
+  const info = mesh.getBoundingInfo()
+  if (!('terrainFloor' in info)) return 2
+  const { minimumWorld: min, maximumWorld: max } = info.boundingBox
+  const west = min.x, east = max.x, north = min.z, south = max.z, size = east - west
+  const low = (info as GroundBounds).terrainFloor
+  const high = max.y
   let reach = 2
   // Side planes of the final scene projection, including the sample offset.
   // Keep one metre for floating point error. Leave near/far clipping to GL.
