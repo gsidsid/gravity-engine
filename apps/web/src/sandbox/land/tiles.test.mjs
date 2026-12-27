@@ -14,7 +14,7 @@ import { Plane } from '@babylonjs/core/Maths/math.plane.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { surveyAxis } from './footing.ts'
 import { packedFields } from './tileFields.ts'
-import { firstView } from './departure.ts'
+import { firstView, skyline } from './departure.ts'
 import { supported } from './nearby.ts'
 import { row, side, stride } from './rubble.ts'
 import { cell, corners, decode, detail, quads, top, surveyLevel } from './tile.ts'
@@ -495,6 +495,16 @@ test('a wilderness launch reserves only visible ground inside the survey', () =>
   assert.equal(plan(forward, 105, () => 10000).length, 0)
   for (const n of plan(forward, 105, () => 180, {...eye, z:-32700}))
     assert.ok(supported(n.level, n.x, n.z, false))
+  // A 35 m high chase that banks away from the initial view. The
+  // contact ring cannot reach the hillside on the left by itself.
+  const forest = {x:-604, y:215, z:-2480}
+  const gaze = new Vector3(-.63, -.33, .71).normalize()
+  const low = plan(gaze, 35, () => 180, forest)
+  const before = low.filter(n => n.level === 0).length
+  skyline(low, forest, gaze, 35, 512)
+  assert.ok(low.some(n => n.level === 0 && n.x === -3 && n.z === -7))
+  assert.ok(low.filter(n => n.level === 0).length <= before + 2)
+  assert.equal(new Set(low.map(id)).size, low.length)
 })
 
 test('a cold marsh departure holds the first two close bands through the bank', t => {

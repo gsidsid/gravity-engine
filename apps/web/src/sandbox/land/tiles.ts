@@ -490,7 +490,7 @@ export function createTiles(
       runway = survey.port
         ? departureFamilies(eye,gaze,clearance,fine)
         : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0)
-      if (!survey.port && horizon) skyline(runway, eye, gaze, clearance < fine / 2)
+      if (!survey.port && horizon) skyline(runway, eye, gaze, clearance, fine)
     }
     // Leave room for a bank across the course. Cover one family width
     // around a high eye, or half the diagonal at landing height where

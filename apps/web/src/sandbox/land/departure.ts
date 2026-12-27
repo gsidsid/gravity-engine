@@ -113,14 +113,24 @@ export function skyline(
   plan: ReturnType<typeof departureFamilies>,
   eye: Direction,
   gaze: Direction & { y: number },
-  low: boolean,
+  clearance: number,
+  fine: number,
 ) {
   const length = Math.hypot(gaze.x, gaze.z)
   if (!plan.length || length < .05 || gaze.y <= -.65) return
   const dx = gaze.x / length, dz = gaze.z / length
+  // At treetop height the first roll can put ground that started beside
+  // the camera directly under it. One 4 m family on either side covers
+  // that turn without requesting a complete ring of landing detail.
+  if (clearance < fine / 8) for (const side of [-1, 1]) {
+    const x = Math.floor((eye.x + side * dz * 2 * fine) / (cell * quads))
+    const z = Math.floor((eye.z - side * dx * 2 * fine) / (cell * quads))
+    if (supported(0, x, z, false) && !plan.some(p => p.level === 0 && p.x === x && p.z === z))
+      plan.push({level: 0, x, z, rank: 2 * fine})
+  }
   for (const turn of [-.7, .7, 0]) {
     // At low altitude the central ground is already prioritised.
-    for (let level = low && !turn ? 5 : 3; level <= 5; level++) {
+    for (let level = clearance < fine / 2 && !turn ? 5 : 3; level <= 5; level++) {
       const size = cell * quads * 2 ** level, span = .87 * detail * size
       const r = span / Math.hypot(1, turn)
       const x = Math.floor((eye.x + (dx + turn * dz) * r) / size)
