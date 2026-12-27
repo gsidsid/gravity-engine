@@ -25,7 +25,6 @@ varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry,soil,lasting,fired;
 uniform mat4 world;
 uniform sampler2D cover;
-uniform vec4 aperture;
 uniform vec3 extent;
 vec3 gN,gTone;
 float gSun,gAo;
@@ -35,7 +34,6 @@ float gSun,gAo;
     `
 void main(){
   vec3 p=landPoint;
-  if(p.x>aperture.x&&p.x<aperture.z&&p.z>aperture.y&&p.z<aperture.w)discard;
 #ifdef GLOBE
   settle(soil,sat(dry.y));
   float heaped=smoothstep(.12,.45,lasting.z);

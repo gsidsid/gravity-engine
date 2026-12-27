@@ -426,8 +426,8 @@ export function createLand(
   slopes.setVector4('aperture', aperture)
   contact.setVector4('aperture', new Vector4())
   const plains = [slopes, contact].flatMap((m) => (m.metadata?.afar as ShaderMaterial | undefined) ?? [])
-  plains[0]?.setVector4('aperture', aperture)
-  plains[1]?.setVector4('aperture', new Vector4())
+  // In that picture the tiles may lie right under the finer piece.
+  for (const m of plains) m.setVector4('aperture', new Vector4())
   surface.material = slopes
   patch.material = contact
   /** Where the survey's own pictures hold a coordinate of one of its axes. */
