@@ -189,6 +189,42 @@ export function* growTree(boxes: Bounds, leaf = LEAF_SIZE, portion = 60000): Sli
   return { nodes: nodes.subarray(0, count * 16), order, count }
 }
 
+/** Refit the unlinked, one-item-leaf tree used by the moving placements.
+ * Children are always allocated after their parents. Walking backwards
+ * therefore produces exactly the new union at every node, even after a
+ * teleport. A high sum of surface areas signals an inefficient partition. */
+export function refitInstances({ nodes, order, count }: Tree, boxes: Bounds): number {
+  if (order.length * 6 !== boxes.length) throw new RangeError('Instance count changed')
+  let cost = 0
+  for (let i = count - 1; i >= 0; --i) {
+    const k = i * 16
+    for (let side = 0; side < 2; ++side) {
+      const slot = k + side * 8, ref = nodes[k + 3 + side * 4]
+      if (ref < 0) {
+        const leaf = -ref - 1
+        if (!(leaf & 7)) continue // empty root or second side of a single item
+        if ((leaf & 7) !== 1) throw new RangeError('Expected a single placement')
+        const from = 6 * order[leaf >> 3]
+        for (let j = 0; j < 3; ++j) {
+          nodes[slot + j] = boxes[from + j]
+          nodes[slot + j + 4] = boxes[from + j + 3]
+        }
+      } else {
+        const from = ref * 16
+        for (let j = 0; j < 3; ++j) {
+          nodes[slot + j] = Math.min(nodes[from + j], nodes[from + j + 8])
+          nodes[slot + j + 4] = Math.max(nodes[from + j + 4], nodes[from + j + 12])
+        }
+      }
+      const x = nodes[slot + 4] - nodes[slot],
+        y = nodes[slot + 5] - nodes[slot + 1],
+        z = nodes[slot + 6] - nodes[slot + 2]
+      cost += x * y + y * z + z * x
+    }
+  }
+  return cost
+}
+
 /** Relocate a tree into the shared geometry texture. Each node's two spare
  * alpha channels hold the upper words of its references. A single Float32
  * cannot preserve the low count bits past texel 2^21 (32 MiB of geometry).

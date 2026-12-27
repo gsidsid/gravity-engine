@@ -7,7 +7,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Kindling, luminanceOf } from './embers'
 import type { Slices } from '../view/slices'
-import { buildTree, growTree, linkTree, transformBounds, triangleBounds, type Tree } from './bvh'
+import { buildTree, growTree, linkTree, refitInstances, transformBounds, triangleBounds, type Tree } from './bvh'
 
 const WIDTH = 2048
 // The first rows change with the actors. Vehicles, cranes, shuttles and
@@ -464,6 +464,8 @@ export class Web {
   private readonly liveBox = new Float32Array(MOVERS * 6)
   private readonly liveRaw = new Float32Array(MOVERS * 16)
   private readonly poses = new Float32Array(MOVERS * 16)
+  private actors?: Tree
+  private builtCost = 0
   private refreshMovers(packing: boolean) {
     let n = 0,
       changed = packing
@@ -491,12 +493,24 @@ export class Web {
     }
     if (!changed && n === this.moving) return
     this.moving = n
-    if (!n) return
-    const top = buildTree(this.liveBox.subarray(0, n * 6), 1)
+    if (!n) {
+      this.actors = undefined
+      return
+    }
+    // Nearby traffic generally stays together. Reuse the partition, never
+    // yesterday's bounds or poses. Rebuild if its cost rises or the fleet
+    // changes size. A shrinking fleet also sets a tighter cost baseline.
+    const boxes = this.liveBox.subarray(0, n * 6)
+    let top = this.actors
+    if (!top || top.order.length !== n || refitInstances(top, boxes) > 1.18 * this.builtCost) {
+      this.actors = top = buildTree(boxes, 1)
+      this.builtCost = refitInstances(top, boxes)
+    }
     const items = MOVERS * 4
-    top.order.forEach((id, i) =>
-      this.data.set(this.liveRaw.subarray(id * 16, id * 16 + 16), (items + i * 4) * 4),
-    )
+    for (let i = 0; i < n; ++i) {
+      const from = top.order[i] * 16, out = items * 4 + i * 16
+      for (let k = 0; k < 16; ++k) this.data[out + k] = this.liveRaw[from + k]
+    }
     linkTree(top, this.data, 0, items, 4)
     if (!packing) {
       this.send(0, top.count * 4)
@@ -549,6 +563,7 @@ export class Web {
     this.texture = undefined
     this.data = new Float32Array(0)
     this.stillRoot = this.moving = 0
+    this.actors = undefined
     this.revision++
     if (this.changedRoof) this.staticRevision++
     this.changedRoof = false

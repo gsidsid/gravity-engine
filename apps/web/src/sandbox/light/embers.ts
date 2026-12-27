@@ -145,20 +145,51 @@ export class Hearth {
     return { ember: e, reach: Math.hypot(...span) * 0.5, kids }
   }
 
+  // The halo and lamp tables have different capacities. A changing eye
+  // usually needs the same grouping level as the preceding update.
+  private readonly levels = new WeakMap<Float32Array, number>()
+  private readonly stack: Node[] = []
+
   /** Write the sources to draw from `eye` to `out`, at most `limit`. `fine` is
    * the angle in radians below which a group counts as one source. */
   pick(eye: readonly [number, number, number], fine: number, out: Float32Array, limit: number): number {
-    if (!this.root) return 0
-    for (let angle = fine; ; angle *= 1.6) {
-      let n = 0
-      const stack = [this.root]
-      while (stack.length && n < limit) {
-        const node = stack.pop()!, e = node.ember
-        const d = Math.hypot(e[0] - eye[0], e[1] - eye[1], e[2] - eye[2])
-        if (node.kids && node.reach > angle * Math.max(1, d - node.reach)) stack.push(...node.kids)
-        else out.set(e, n++ * EMBER)
+    const root = this.root
+    if (!root || limit < 1) return 0
+    const stack = this.stack
+    // Every split adds exactly one source to the minimum possible count.
+    // Count first when searching so failed levels never rewrite the table.
+    const select = (angle: number, write: boolean) => {
+      let pending = 1, n = 0
+      stack[0] = root
+      while (pending) {
+        const node = stack[--pending], e = node.ember
+        if (node.kids && node.reach > angle) {
+          const x = e[0] - eye[0], y = e[1] - eye[1], z = e[2] - eye[2]
+          if (node.reach > angle * Math.max(1, Math.sqrt(x*x + y*y + z*z) - node.reach)) {
+            if (n + pending + 2 > limit) return -1
+            stack[pending++] = node.kids[0]
+            stack[pending++] = node.kids[1]
+            continue
+          }
+        }
+        if (write) out.set(e, n * EMBER)
+        ++n
       }
-      if (!stack.length) return n
+      return n
+    }
+    let level = this.levels.get(out) ?? 0
+    const angles = [fine]
+    while (angles.length <= level) angles.push(angles[angles.length - 1] * 1.6)
+    // Counts are monotone. Always check finer levels after a retreat.
+    while (level > 0 && select(angles[level - 1], false) >= 0) level--
+    for (;;) {
+      const n = select(angles[level], true)
+      if (n >= 0) {
+        this.levels.set(out, level)
+        return n
+      }
+      angles[level + 1] = angles[level] * 1.6
+      ++level
     }
   }
 }

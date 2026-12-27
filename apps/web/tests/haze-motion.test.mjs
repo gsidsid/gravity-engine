@@ -18,7 +18,7 @@ const loader = registerHooks({
   },
 })
 const { Haze } = await import('../src/sandbox/light/haze.ts')
-const { EMBER } = await import('../src/sandbox/light/embers.ts')
+const { EMBER, Hearth } = await import('../src/sandbox/light/embers.ts')
 loader.deregister()
 
 function rig(t) {
@@ -101,4 +101,35 @@ test('changing ports stops the previous survey immediately and preserves approac
   assert(!haze.active)
   finish(origin)
   assert.deepEqual(markers(haze.still.core), [[10, 2, 7]])
+})
+
+
+test('light selection keeps the finest fitting groups, order and energy across fast turns', () => {
+  const list = []
+  for (let i = 0; i < 1247; ++i)
+    list.push(i % 19 * 12, i % 43 * 4, i % 79 * 6, i + 1, .8, .5, .4, 1, 1, 0, 0, i % 4)
+  const survey = Hearth.from(list)
+  let next
+  do { next = survey.next() } while (!next.done)
+  const hearth = next.value
+  const out = new Float32Array(1247 * EMBER)
+  const reference = (eye, fine, limit) => {
+    for (let angle = fine; ; angle *= 1.6) {
+      const stack = [hearth.root], selected = []
+      while (stack.length) {
+        const { kids, ember:e, reach } = stack.pop()
+        const distance = Math.hypot(e[0]-eye[0],e[1]-eye[1],e[2]-eye[2])
+        if (kids && reach > angle * Math.max(1, distance - reach)) stack.push(...kids)
+        else selected.push(...e)
+      }
+      if (selected.length <= limit * EMBER) return new Float32Array(selected)
+    }
+  }
+  for (const fine of [.0015, .03])
+    for (const limit of [409, 17, 1, 1247, 33])
+      for (const eye of [[0,0,0],[100,150,10],[46000,2000,-2000],[230,27,6],[0,0,0]]) {
+        const count = hearth.pick(eye, fine, out, limit)
+        assert.deepEqual(out.slice(0,count*EMBER),reference(eye,fine,limit))
+      }
+  assert.equal(hearth.pick([0,0,0], .03, out, 0), 0)
 })

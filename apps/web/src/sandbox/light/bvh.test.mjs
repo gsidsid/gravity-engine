@@ -1,7 +1,7 @@
 // node --test src/sandbox/light/bvh.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildTree, linkTree, traceTree, transformBounds, triangleBounds } from './bvh.ts'
+import { buildTree, linkTree, refitInstances, traceTree, transformBounds, triangleBounds } from './bvh.ts'
 
 function random(seed) {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647
@@ -113,4 +113,51 @@ test('GPU nodes retain leaf counts beyond 32 MiB and across row boundaries', () 
   tree.nodes[3] = 17001
   linkTree(tree, texels, 4, 0, 3)
   assert.equal(texels[19] + 65536 * texels[27], 4 + 4 * 17001)
+})
+
+
+test('a refitted moving tree encloses precisely the current fleet after a turn or teleport', () => {
+  const rand = random(605)
+  for (const n of [0,1,2,19,257,2048]) {
+    const boxes = new Float32Array(n * 6)
+    const tree = buildTree(boxes, 1)
+    const before = tree.order.slice()
+    for (let frame = 0; frame < 4; frame++) {
+      for (let i = 0; i < n; ++i)
+        for (let axis = 0; axis < 3; ++axis) {
+          const k = 6 * i + axis
+          boxes[k] = (rand() - .5) * (frame === 2 ? 147000 : 700)
+          boxes[k + 3] = boxes[k] + rand() * 20
+        }
+      const cost = refitInstances(tree, boxes)
+      assert(cost >= 0 && Number.isFinite(cost))
+      assert.deepEqual(tree.order, before)
+      const seen = new Set()
+      const check = id => {
+        const k = id * 16
+        const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
+        for (let side = 0; side < 2; ++side) {
+          const ref = tree.nodes[k + 3 + side * 4], slot = k + 8 * side
+          if (ref === -1) continue
+          let bounds
+          if (ref < 0) {
+            const item = tree.order[(-ref - 1) >> 3]
+            assert(!seen.has(item))
+            seen.add(item)
+            bounds = boxes.subarray(6 * item, 6 * item + 6)
+          } else bounds = check(ref)
+          for (let a = 0; a < 3; ++a) {
+            assert.equal(tree.nodes[slot + a], bounds[a])
+            assert.equal(tree.nodes[slot + 4 + a], bounds[a + 3])
+            low[a] = Math.min(low[a], bounds[a])
+            high[a] = Math.max(high[a], bounds[a+3])
+          }
+        }
+        return [...low,...high]
+      }
+      check(0)
+      assert.equal(seen.size, n)
+    }
+    assert.throws(()=>refitInstances(tree,new Float32Array(6 * (n + 1))), RangeError)
+  }
 })
