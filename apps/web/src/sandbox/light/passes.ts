@@ -8,6 +8,7 @@ import { COARSE } from './haze'
 import { creepGLSL } from './creep'
 import { whirlCount } from './dust'
 import { lampsGLSL } from './lamps'
+import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
 import { iceLight } from '../sky/approach'
@@ -362,6 +363,7 @@ export const shadeShader = (
   response +
   hotSkin +
   lampsGLSL +
+  leafGLSL +
   snowNoise +
   cloudGround +
   String.raw`
@@ -605,18 +607,13 @@ void main(){
   // Hardly anything shines through what lies on a lamp or a window.
   vec3 light=unpack(drawn.rgb)*(kind==4?.04:kindled);
   // The leaves of one spray share a normal here but point every way in truth:
-  // a crown glitters a little and never flashes as one mirror.
-  if(kind==3)D=.3183;
-  vec3 solar=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F*(kind==3?.35:1.));
+  // leafSun spreads their shine, so a crown never flashes as one mirror.
+  vec3 solar=sunLight*sun*(kind==3?leafSun(N,V,sunward,body,rough):nl*(body*(1.-F)*.3183+min(D*G,60.)*F));
   light+=solar;
   if(kind==3){
-    float through=max(0.,-dot(N,sunward));
-    // Green leaves pass yellow green. Straw and dead leaves pass less, and brown.
-    vec3 passed=mix(vec3(.62,.55,.42),vec3(.9,1.1,.45),smoothstep(.85,1.15,body.g/max(body.r,1e-4)));
-    light+=sunLight*sun*through*body*passed*.22;
     // The sky shines through as well. Seen from below, a leaf is lit by what
     // falls on its other face.
-    if(skyMips>0.)light+=body*b.rgb*ao*passed*.4*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
+    if(skyMips>0.)light+=body*b.rgb*ao*ao*leafThin(body)*.5*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
   }
   if(pooled>.5){
     // Buildings have the light of their own lamps baked in, natural ground and
@@ -656,7 +653,7 @@ void main(){
     float slope=.7071*rough*rough;
     mirrored=f0+(1.-f0)*pow(1.-nv,5.*exp(-2.69*slope))/(1.+22.7*pow(slope,1.5));
   }
-  light+=m.rgb*mirrored*mix(1.,occluded,kind==5?.2:.8)*(kind==3?.45:1.);
+  light+=m.rgb*mirrored*mix(1.,occluded,kind==5?.2:.8)*(kind==3?.45*ao:1.);
   vec3 seen=pack(light);
   if(view>.5){
     vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);
