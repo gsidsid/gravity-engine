@@ -312,8 +312,11 @@ void main(){
   float uneven=0.,wide=.5;
   mat2 turned=mat2(1.);
   float cell=540.,share=1.;
+  // On a steep face the pattern passes faster than on the map below it, see aside.
+  vec2 pass=vec2(length(vec3(px,.95*ddx.y)),length(vec3(py,.95*ddy.y)));
+  float tread=max(min(pass.x,pass.y),.4*max(pass.x,pass.y));
   for(int k=0;k<12;k++){
-    float seen=1.-smoothstep(.3,.75,footing/cell);
+    float seen=1.-smoothstep(.3,.75,tread/cell);
     if(seen<=0.)break;
     // A steep slope would draw every patch out downhill, seen from above. Height
     // pushes each size of patch another way, so no direction is long in all.
@@ -964,7 +967,7 @@ void main(){
     vec3 even=normalize(side.xyz);
     wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),biome.xz);
     // Woods of dry country are open and pale.
-    vec3 crowns=1.35*wood.hue*(1.+.8*sere_)*(.5+.65*smoothstep(.08,.85,wood.depth));
+    vec3 crowns=wood.hue*(1.+.8*sere_)*(.3+.85*smoothstep(.08,.85,wood.depth));
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
     // Litter and shrubs under the trees.
     ground=mix(ground,ground*vec3(.85,.95,.7),sat(1.3*woods)*(1.-snow));
