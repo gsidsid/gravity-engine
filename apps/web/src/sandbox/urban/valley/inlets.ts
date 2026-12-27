@@ -20,6 +20,9 @@ export function intake(b: Site, x: number, y: number, z: number, w: number, h: n
     [x, y + h * 0.5, z],
     [Z, X, Y],
   )
+  // The screen clips into the duct on two continuous return flanges.
+  for (const u of [l + 0.48, r - 0.48])
+    t.box(b.zinc, [u, y + h * 0.5, z + 0.936], [0.17, h - 0.76, 0.123])
   g.sheet(
     tile.vent,
     0xc7c9c7,
