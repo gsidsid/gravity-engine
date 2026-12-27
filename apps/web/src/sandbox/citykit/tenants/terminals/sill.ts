@@ -46,7 +46,7 @@ function lock(d:Station,x:number,z:number,span:number,index:number){
     const hinge=span*.685
     for (const s of sides) {
       const a=x+s*hinge
-      const u=a-s*span*.367
+      const u=a-s*span*.271
       const v=x+s*(span-2.463)
       // The leaves sit behind the thick jamb, with an inspection
       // strip, sill and a separate lock housing on each moving half.
@@ -54,7 +54,7 @@ function lock(d:Station,x:number,z:number,span:number,index:number){
       rail(f,[[a,1.388],[a,11.751]],.877,z+1.982,z+2.429,dark,leg)
       rail(f,[[a,8.441],[a,11.298]],.488,z+2.118,z+2.73,glow,seal)
       if (!mid) continue
-      const w=span*.249
+      const w=span*.174
       pocket(d,f,u-w,u+w,7.454,12.652,z+.398,index%3===0?tile.vent:tile.ribbon,1.426,fine?4:2)
       rail(f,[[u-w,2.181],[u+w,2.181]],.519,z+.313,z+.759,steel,seal)
       for(let j=0;j<(fine?5:2);j++) {
@@ -80,7 +80,7 @@ function lock(d:Station,x:number,z:number,span:number,index:number){
       const b=1.014+j*1.624
       rail(f,[[q-.439,b],[q+.389,b+.828]],.41,z+5.733,z+5.949,j===2?glow:stripe,seal)
     }
-    const a=centre+s*span*.291
+    const a=ice ? x+s*span*.192 : centre+s*span*.291
     rail(f,[[a,.38],[a,top-.561]],.208,z+.207,z+.537,seal,dark)
   }
   if(fine)y.g.lamp([x,h-2.369,z+4.343],glow[0],3.2,-1)
