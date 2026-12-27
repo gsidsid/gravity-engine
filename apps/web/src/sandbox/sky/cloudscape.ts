@@ -565,7 +565,7 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
     // Moist and dry layers of air show as plates one above the other.
     w*=.86+.14*sin(26.*w+2.);
     // They are few, and small beside the land that a lens high above them sees.
-    w*=(1.-smoothstep(18.,40.,t))*(1.-smoothstep(.5,4.,origin.y-H));
+    w*=(1.-smoothstep(18.,40.,t))*(1.-smoothstep(.1,1.4,origin.y-H));
     vec4 lens=sheetLight(w,s,5.,.6,cosine,sunC,skyC,floorC,t,fade);
     mid=vec4(lens.rgb+lens.a*mid.rgb,lens.a*mid.a);
   }
