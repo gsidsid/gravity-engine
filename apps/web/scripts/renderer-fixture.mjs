@@ -107,7 +107,7 @@ const fixture = {
         code=replace(code,'    get contactShare()', '    get auditContact(){return fine?aperture.asArray():undefined},\n    get contactShare()')
         break
       case 'view/surface.ts':
-        code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditContact:land?.auditContact,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,')
+        code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditContact:land?.auditContact,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditCentre:typeof middle!=="undefined"?middle:undefined,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,')
         break
       case 'view/scene.ts':
         if(values.sharpness){

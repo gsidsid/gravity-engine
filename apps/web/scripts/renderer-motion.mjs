@@ -18,7 +18,7 @@ import { portOf } from '../src/sandbox/simulation/worlds.ts'
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
   depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},
-  gpu:{type:'boolean'},dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
+  gpu:{type:'boolean'},handoffs:{type:'boolean'},dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
 const dpr=+(o.dpr??1),timeGPU=!!o.gpu
@@ -48,9 +48,13 @@ assert(!realtime||!warm,'Live probes begin with the first flight frame')
 const plates=o.plates===undefined?[]:o.plates.split(',').map(s=>/^\d+$/.test(s)?Number(s):NaN)
 assert(!plates.length||(!realtime&&pixels&&plates.length<=32&&plates.every(i=>Number.isInteger(i)&&i>=0&&i<=steps)),
   'Use at most 32 comma-separated waypoint indices in a fixed-step picture run')
+// Optional diagnostic. Replay the same waypoint once after a survey
+// replacement. Never use the held poses or synchronous PNGs for timing.
+const handoffs=!!o.handoffs
+assert(!handoffs||(!realtime&&depth&&!buffered),'Use --handoffs only with fixed picture runs and depth')
 const cameraMode=o.camera??'default'
 assert(['default','chase'].includes(cameraMode),'Use --camera default or --camera chase')
-const settings={cameraMode,dpr,timeGPU,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+const settings={cameraMode,handoffs,dpr,timeGPU,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -61,8 +65,9 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
 const W=256,H=144
 
-function record({edgeCheck,timer,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
+function record({edgeCheck,timer,handoffs,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
+  let inspect
   let gpuTime,preflight,frameBeganMs,clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
   const image=document.createElement('canvas')
   image.width=W;image.height=H
@@ -158,7 +163,7 @@ function record({edgeCheck,timer,cameraMode,measureGrid,path,plates,warm,W,H,con
     }
     const elapsed=(performance.now()-clock)/1000
     const next=realtime?advance(path,elapsed,at):undefined
-    at=next?.at??at+1
+    if(!inspect)at=next?.at??at+1
     leg=next?.leg??Math.max(1,at)
     const p=next?.point??path[at]
     const a=path[leg-1],b=path[leg]
@@ -211,9 +216,25 @@ function record({edgeCheck,timer,cameraMode,measureGrid,path,plates,warm,W,H,con
       if(!warm||quiet>=warm){started=true;clock=performance.now()}
     }
     const now=performance.now()
-    if(plates.includes(at))telemetry.plates.push({at,frame:frames.length,png:canvas.toDataURL('image/png')})
+    if(!inspect&&plates.includes(at))telemetry.plates.push({at,frame:frames.length,png:canvas.toDataURL('image/png')})
     if(!terrain)throw Error('Use a renderer fixture with pre-render terrain capture')
     const {probes,anchors,ground,survey}=terrain
+    // The new survey commits after drawing. The canvas still contains
+    // the exact last view from the retiring ground. Capture it now, then
+    // repeat only this pose with the new chart on the next animation turn.
+    if(handoffs&&at>=0&&at<path.length-1){
+      const pairs=telemetry.handoffs??=[]
+      const switching=scene?.ground?.isDisposed()
+      if(inspect||switching&&pairs.length<4){
+        const side=inspect?'after':'before'
+        const pair=inspect??{at,id:pairs.length+1}
+        pair[side]={frame:frames.length,survey,png:canvas.toDataURL('image/png')}
+        r.handoff=side
+        if(inspect){pairs.push(pair);inspect=undefined}
+        else inspect=pair
+      }
+    }
+    if(handoffs)r.surveyOrigin=scene?.auditCentre
     const clearance=contactGap(elev,ground[0])
     const {height,required}=measureGrid(terrain.observer,terrain.below,f.viewHeight,ground[0],
       f.detailGrain||6*Math.tan(camera.fov*.5)/canvas.height,tiles?.metres)
@@ -374,7 +395,7 @@ function record({edgeCheck,timer,cameraMode,measureGrid,path,plates,warm,W,H,con
 async function flight(site,n){
   const params={...settings,seed:settings.seed+n}
   const path=course(params)
-  const key=[site.replace(/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(timeGPU?'-gpu':'')
+  const key=[site.replace(/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')
   const out=join(root,key)
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
@@ -388,7 +409,7 @@ async function flight(site,n){
   page.on('console',m=>{if(errors.length<12&&(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer/i.test(m.text())))errors.push(m.text().slice(0,500))})
   try{
     const port=!!portOf(site.split('&')[0])
-    const args=JSON.stringify({cameraMode,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
+    const args=JSON.stringify({cameraMode,handoffs,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(depth?',edgeCheck:'+contactEdge.toString()+',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
       (buffered?',capture:'+flightCapture.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
@@ -409,8 +430,23 @@ async function flight(site,n){
       delete plate.png
       plate.name=name
     }
+    if(handoffs){
+      if(!report.handoffs?.length)errors.push('No survey replacements recorded')
+      for(const pair of report.handoffs??[]){
+        for(const side of ['before','after']){
+          const shot=pair[side]
+          shot.name='change-'+pair.id+'-'+side+'.png'
+          writeFileSync(join(out,shot.name),Buffer.from(shot.png.split(',')[1],'base64'))
+          delete shot.png
+        }
+        const a=frames[pair.before.frame],b=frames[pair.after.frame]
+        pair.matched=a.survey!==b.survey&&a.sim===b.sim&&a.at===b.at&&a.fov===b.fov&&
+          ['view','projection','eye','sun'].every(key=>a[key].every((v,i)=>Math.abs(b[key][i]-v)<1e-5))
+        if(!pair.matched)errors.push('Unmatched survey pose at '+pair.at)
+      }
+    }
     if(report.plates.length!==new Set(plates).size)errors.push('Missing requested waypoints')
-    if (frames.at(-1)?.at !== path.length-1 || (!realtime && frames.filter(f=>f.at>=0).length !== path.length))
+    if (frames.at(-1)?.at !== path.length-1 || (!realtime && frames.filter(f=>f.at>=0&&f.handoff!=='after').length !== path.length))
       errors.push('Flight ended before covering the complete route')
     const stats=delivery(frames,{pixels,port,budget:1000/target,buffered,depth,realtime,errors})
     const gpu=frames.map(f=>f.gpuMs).filter(Number.isFinite).sort((a,b)=>a-b)
