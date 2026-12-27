@@ -4,6 +4,7 @@ import { airflowGLSL } from '../particles/airflow'
 import { footing } from '../land/footing'
 import { bathymetrySource } from './bathymetry'
 import { iceGLSL, iceLook } from './ice'
+import { lakeCount, lakeEdge } from './lake'
 import { heightRange, patches, slopeRange } from './cascades'
 import { span } from './wash'
 import { swellCount } from './waves'
@@ -127,6 +128,18 @@ vec3 rings_(vec2 p){
   }
   return sum;
 }
+uniform vec4 lake[${lakeCount}];    // crater lakes: middle and radius on the chart, 1 if there is one
+float inLake(vec2 chart,int i){
+  if(lake[i].w==0.)return 0.;
+  return 1.-smoothstep(lake[i].z-${lakeEdge.toFixed(1)},lake[i].z,distance(chart,lake[i].xy));
+}
+// Share of the swell that is here. None gets into a crater, but around the ship
+// the water stays where the solver has it.
+float swayed(vec2 p){
+  float w=0.;
+  for(int i=0;i<${lakeCount};i++)w=max(w,inLake(p+shoreOrigin,i));
+  return 1.-.94*w*smoothstep(14.,70.,length(p));
+}
 struct Shore{float seconds;vec2 toward;float fetch_,tall;};
 vec4 opened(ivec2 i){vec4 c=texelFetch(coast,i,0);return vec4(c.xyz,floor(c.w));}
 float openTo(ivec2 i){return fract(texelFetch(coast,i,0).w);}
@@ -141,7 +154,7 @@ Shore shoreAt(vec2 at){
   vec4 c=mix(mix(opened(i),opened(i+ivec2(1,0)),f.x),mix(opened(i+ivec2(0,1)),opened(i+ivec2(1)),f.x),f.y);
   float open=mix(mix(openTo(i),openTo(i+ivec2(1,0)),f.x),mix(openTo(i+ivec2(0,1)),openTo(i+ivec2(1)),f.x),f.y);
   // Waves of the wind here and swell from far away arrive as one surf.
-  return Shore(c.x,c.yz,c.w,length(vec2(surf.y*min(1.,.18+sqrt(c.w/9000.)),roller*open)));
+  return Shore(c.x,c.yz,c.w,swayed(at)*length(vec2(surf.y*min(1.,.18+sqrt(c.w/9000.)),roller*open)));
 }
 // Length of the longest wave this wind has raised over this fetch
 // (JONSWAP, Hasselmann et al. 1973).
@@ -193,11 +206,11 @@ void main(){
   float t=seaState.x,r=length(plane),gap=r*.031+.22;
   float y=0.;
   vec2 curl=vec2(0.);
-  float far=smoothstep(60.,420.,r);
+  float far=smoothstep(60.,420.,r),sway=swayed(plane);
   vec2 set=groups(plane);
   for(int i=0;i<${swellCount};i++){
     vec4 w=swells[i];
-    w.z*=grouped(set,i,far);
+    w.z*=sway*grouped(set,i,far);
     float k=length(w.xy);
     float fade=1.-smoothstep(1.7,3.14,k*gap);
     float angle=dot(w.xy,plane)+w.w+strayed(set,i,far);
@@ -249,17 +262,18 @@ export const fragmentSource =
   `
 uniform vec3 cameraPosition,sun;
 uniform vec3 absorbs,scatters,bed;
+uniform vec3 lakeAbsorbs[${lakeCount}],lakeScatters[${lakeCount}],lakeBed[${lakeCount}];
 uniform vec2 gustOrigin;
 uniform vec4 body;         // slope variance of the three patches, relative index into the liquid
 uniform float rain;
 uniform sampler2D pattern;
 float swell(vec2 p,out vec2 slope,out float crowd,out float before){
   float height=0.;slope=vec2(0.);crowd=0.;before=0.;
-  float far=smoothstep(60.,420.,length(p));
+  float far=smoothstep(60.,420.,length(p)),sway=swayed(p);
   vec2 set=groups(p);
   for(int i=0;i<${swellCount};i++){
     vec4 w=swells[i];
-    w.z*=grouped(set,i,far);
+    w.z*=sway*grouped(set,i,far);
     float angle=dot(w.xy,p)+w.w+strayed(set,i,far),k=length(w.xy);
     float footprint=fwidth(angle),fade=exp(-.35*footprint*footprint);
     float y=w.z*sin(angle)*fade;
@@ -290,6 +304,15 @@ void main(){
   vec3 v=toEye/dist;
   vec2 p=location.xz,chart=p+shoreOrigin;
   float t=seaState.x,wind=seaState.z;
+  // What the water here takes from light and sends back. The sea keeps its own.
+  vec3 takes=absorbs,sends=scatters,floor_=bed;
+  float mineral=0.;
+  for(int i=0;i<${lakeCount};i++){
+    float w=inLake(chart,i);
+    if(w==0.)continue;
+    takes=mix(takes,lakeAbsorbs[i],w);sends=mix(sends,lakeScatters[i],w);floor_=mix(floor_,lakeBed[i],w);
+    mineral=max(mineral,w);
+  }
   vec2 px=dFdx(p),py=dFdy(p);
   float pixel=max(length(px),length(py));
   // Trilinear filtering with four taps along the longer side of the pixel.
@@ -384,8 +407,8 @@ void main(){
   if(under){
     // From below, light arrives only through the window overhead.
     vec3 out_=refract(-v,-n,1./body.w);
-    vec3 deep=.33*scatters/(absorbs+scatters);
-    lumenSurface(-n,deep+.25*step(.5,dot(out_,out_))*exp(-absorbs*dist),.4,0.,.6,1.,1.,0.);
+    vec3 deep=.33*sends/(takes+sends);
+    lumenSurface(-n,deep+.25*step(.5,dot(out_,out_))*exp(-takes*dist),.4,0.,.6,1.,1.,0.);
     gl_FragColor=vec4(0.);
     return;
   }
@@ -466,8 +489,8 @@ void main(){
   float thick=cover*mix(.45+.55*weave.a,1.,saturate(foam-.7));
 
   // Colour from below. Bubbles under old foam turn the water milky.
-  vec3 back=scatters+vec3(.05,.062,.06)*foam*foam*(1.-exp(-depth));
-  vec3 fade=absorbs+back,deep=.33*back/(absorbs+back);
+  vec3 back=sends+vec3(.05,.062,.06)*foam*foam*(1.-exp(-depth));
+  vec3 fade=takes+back,deep=.33*back/(takes+back);
   vec3 ray=refract(-v,n,1./body.w);
   float down2=max(.3,-ray.y);
   vec3 column=deep;
@@ -482,16 +505,16 @@ void main(){
     // Ripple marks lie across the way the waves come in.
     vec2 toward=s.toward/max(1e-4,length(s.toward));
     float ridges=.5+.5*sin(dot(b,toward)*27.+19.*value(b*.33)+9.*value(b*1.3)+3.*value(b*4.1));
-    vec3 ground=bed*(.62+.6*grain)*mix(1.,.9+.16*ridges*smoothstep(.35,.65,value(b*.21+5.)),(1.-smoothstep(.02,.2,pixel))*smoothstep(.1,.4,depth));
+    vec3 ground=floor_*(.62+.6*grain)*mix(1.,.9+.16*ridges*smoothstep(.35,.65,value(b*.21+5.)),(1.-smoothstep(.02,.2,pixel))*smoothstep(.1,.4,depth));
     // Weed grows in beds of all sizes, on some shores and not on others.
     vec2 weedy=b*.035+1.7*vec2(value(b*.019),value(b*.019+7.));
     float weed=.5*value(weedy)+.3*value(b*.13+3.*weedy)+.2*value(b*.61)+.35*(value(b*.0061+3.)-.5);
-    ground*=mix(1.,.5,smoothstep(.5,.72,weed)*smoothstep(.3,1.6,below));
+    ground*=mix(1.,.5,smoothstep(.5,.72,weed)*smoothstep(.3,1.6,below)*(1.-mineral));
     // What goes down steeply is rock.
     ground=mix(ground,vec3(.42,.4,.36)*dot(ground,vec3(.33)),smoothstep(.35,.8,slant));
     // At the edge it is the wet sand of the beach. Deeper, light that the water
     // scatters back fills the gaps between the grains.
-    ground*=mix(1.,.6,smoothstep(.1,.22,bed.g)*(1.-smoothstep(.0,.8,below)));
+    ground*=mix(1.,.6,smoothstep(.1,.22,floor_.g)*(1.-smoothstep(.0,.8,below)));
     // Ripples gather sunlight into a moving net. It is sharp near its focus,
     // blurs and fades below, and is bright only where the ripples suit it.
     float blurred=log2(1.5+abs(below-.6)*2.2);
@@ -506,7 +529,7 @@ void main(){
   // Thin crests let the sun through towards the eye.
   float toward_=pow(saturate(dot(-v.xz,sun.xz)/max(.05,length(sun.xz))),3.);
   float crest=saturate(.28*level+.5*w0.z*.3+w1.z*.9+.5*wave.x/max(.1,s.tall));
-  vec3 glow=exp(-absorbs*7.)*(scatters/(scatters.r+scatters.g+scatters.b))*crest*toward_*(.35+2.*max(0.,dot(n.xz,v.xz)))*.13*max(0.,sun.y+.15);
+  vec3 glow=exp(-takes*7.)*(sends/(sends.r+sends.g+sends.b))*crest*toward_*(.35+2.*max(0.,dot(n.xz,v.xz)))*.13*max(0.,sun.y+.15);
 
   float facing=(body.w-1.)/(body.w+1.);
   facing*=facing;

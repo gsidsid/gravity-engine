@@ -25,8 +25,22 @@ mod surface;
 /// Pieces of the rings to draw from a place in space, as rows of 16 numbers.
 #[cfg(feature = "surface")]
 #[wasm_bindgen]
-pub fn ring_pieces(x: f64, y: f64, z: f64, sight: f64, time_s: f64) -> Result<Vec<f32>, String> {
-    rings::pieces([x, y, z], sight, time_s)
+pub fn ring_pieces(
+    x: f64,
+    y: f64,
+    z: f64,
+    sight: f64,
+    time_s: f64,
+    loosened: Option<String>,
+) -> Result<Vec<f32>, String> {
+    rings::pieces([x, y, z], sight, time_s, loosened.as_deref())
+}
+
+/// What a ship hits in a step of flight through the rings, and what comes loose.
+#[cfg(feature = "surface")]
+#[wasm_bindgen]
+pub fn ring_bump(input: &str) -> Result<Option<String>, String> {
+    rings::bump(input)
 }
 
 /// One outline of a piece as corners and normals of its triangles.
