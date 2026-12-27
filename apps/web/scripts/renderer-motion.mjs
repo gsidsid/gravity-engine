@@ -255,7 +255,11 @@ function record({edgeCheck,timer,handoffs,track,cameraMode,measureGrid,path,plat
         else inspect=pair
       }
     }
-    if(handoffs)r.surveyOrigin=scene?.auditCentre
+    r.surveyOrigin=scene?.auditCentre
+    r.surveyNext=scene?.auditNext
+    r.surveyStage=scene?.auditStage
+    if(terrain.observer&&r.surveyOrigin)r.surveyOffset=Math.max(
+      Math.abs(terrain.observer[0]-r.surveyOrigin[0]),Math.abs(terrain.observer[2]-r.surveyOrigin[1]))
     if(holding)r.hold=true
     const clearance=contactGap(elev,ground[0])
     const {height,required}=measureGrid(terrain.observer,terrain.below,f.viewHeight,ground[0],

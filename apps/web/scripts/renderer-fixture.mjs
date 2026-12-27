@@ -113,7 +113,7 @@ const fixture = {
           code=replace(code,'const at=nextSurvey(', 'const at=globalThis.__surveyTrack?globalThis.__surveyTrack[current]?.slice(1):nextSurvey(')
           code=replace(code,'const settled=()=>{', 'const settled=()=>{ if(globalThis.__surveyTrack && globalThis.__surveyAt < globalThis.__surveyTrack[current]?.[0])return false;')
         }
-        code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditContact:land?.auditContact,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditCentre:typeof middle!=="undefined"?middle:undefined,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,')
+        code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditContact:land?.auditContact,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditCentre:typeof middle!=="undefined"?middle:undefined,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,auditNext:coming?.at,auditStage:coming?(coming.stop?3:coming.land?2:1):0,')
         break
       case 'view/scene.ts':
         if(values.sharpness){
