@@ -1,4 +1,4 @@
-name: Capital insulate study
+name: Capital spur study
 on:
   workflow_dispatch:
 permissions:
@@ -38,6 +38,13 @@ jobs:
           run-id: 52095399892
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load ledger
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52095997414
+          name: ledger-${{ matrix.mission }}
+          path: ledger
       - name: Shape
         if: success() || failure()
         shell: bash
@@ -84,10 +91,20 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = snowport ];then node tools/capital/harbours/plating.mjs |tee plating.txt;fi
+      - name: Clear
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then node tools/capital/harbours/siting.mjs snowport ledger/surveys ledger/regional|tee sits.txt;fi
+      - name: Bearings
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then node tools/capital/orbits/seated.mjs ledger/surveys ledger/regional |tee seated.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: insulate-${{ matrix.mission }}
+          name: spur-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

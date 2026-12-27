@@ -106,11 +106,24 @@ function slice(a:Section,b:Section,t:number,lane?:Lane):Slice {
   const far=Math.max(spring+25,high-69-39*field(x/112,7.44))
   const front:V[]=[],back:V[]=[]
   const heel=-1740+13*scale+9*rake
+  // Only the pilot-facing cut has a straight spring line. Inland the
+  // weathered shoulder recedes from the caisson towards each hall's
+  // actual rear wall, breaking at its own height. Keep a solid web
+  // behind the excavated wall, even where two section strips meet.
+  const side=x===-1940||x===-252
+  const hall=lanes.find(g=>x>=g.left&&x<=g.right)
+  const limit=(hall?.rear??-1516)-18
+  const turn=mix(heel,limit,.66+.19*field(x/129,1.56)+.12*field(x/63,2.98))
+  const seam=side?spring:spring-34+28*field(x/138,-1.53)+17*field(x/47,1.97)
   for(const [p,d] of foot) {
     const v=p+.21*rake*p*(1-p),y=mix(slab,spring,v)
     const s=lane||t===0||t===1?0:Math.sin(t*Math.PI)*(d+14*field(x/54,y/32))
     front.push([x,y,z+s])
-    back.push([x,y,heel+10.71*field(x/42,y/71)])
+    const by=mix(slab,seam,v)
+    const basal=heel+10.71*field(x/42,by/71)
+    const shear=field((x+.32*by)/64,by/65)+.34*field(x/37,by/31)
+    const run=mix(basal,turn,v)+4*v*(1-v)*27*shear
+    back.push([x,by,Math.max(-1774.3,Math.min(limit,run))])
   }
   const px=Math.round(x*10)
   for(let j=0;j<=steps;j++){
@@ -122,14 +135,14 @@ function slice(a:Section,b:Section,t:number,lane?:Lane):Slice {
       else if(j<=q.hi)y=mix(q.base,q.top,(j-q.lo)/(q.hi-q.lo))
       else y=mix(q.top,near,(j-q.hi)/(steps-q.hi))
     }
-    const by=x===-1940||x===-252 ? y : mix(spring,far,s)
+    const by=side ? y : mix(seam,far,s)
     const across=x+.24*y
     const spur=field(across*.0091,y*.0077)
     const joints=field((x-.48*y)/45,y/76)+.46*field(across/21,y/23)
     const heave=1-4*(v-.5)*(v-.5)
     const relief=(73*spur+27*joints-77*fault(x,y))*(.48+.52*heave)
     const tip=mix(z,at(4),v-.37*v*(1-v))
-    const rear=mix(heel,at(5),s)+Math.min(1,s*7)*(43*field((x-by*.23)/83,by/89)+16*field(x/34,by/61))
+    const rear=mix(turn,at(5),s)+Math.min(1,s*7)*(43*field((x-by*.23)/83,by/89)+16*field(x/34,by/61))
     const bz=Math.max(-1774.3,Math.min(-1414,rear))
     const fz=tip+Math.min(1,v*6)*relief
     const cutFace=recess&&j>=q.lo&&j<=q.hi
