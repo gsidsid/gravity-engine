@@ -766,3 +766,29 @@ test('the physical terrain box governs frustum and diagonal clipping of a shared
   const outward = clip(1, 0, 0, -size - 10)
   assert.ok(target.isInFrustum(outward))
 })
+
+test('a stationary translated parent keeps world bounds when a terrain morph finishes', (t) => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const { tiles, queue, answer, root, scene, eye } = replay(t, [], 'atlas')
+  root.position.copyFrom(eye).scaleInPlace(-1)
+  const seen = new Map()
+  let replacements = 0
+  for (let i = 0; i < 50; i++) {
+    now += 40
+    tiles.update(eye)
+    scene.incrementRenderId()
+    for (const n of tiles.handoff.shown.keys()) {
+      n.mesh.computeWorldMatrix()
+      const info = n.mesh.getBoundingInfo()
+      if (seen.has(n) && seen.get(n) !== info) replacements++
+      seen.set(n, info)
+      const box = info.boundingBox
+      assert.equal(box.minimumWorld.x, n.x * n.size + root.position.x)
+      assert.equal(box.maximumWorld.z, (n.z + 1) * n.size + root.position.z)
+    }
+    if (!i) queue.filter(k => k.level === top).forEach(answer)
+    if (i > 0 && i < 9) queue.slice().forEach(answer)
+  }
+  assert.ok(replacements >= 4)
+})

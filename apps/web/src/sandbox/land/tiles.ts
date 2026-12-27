@@ -92,12 +92,15 @@ export class GroundBounds extends BoundingInfo {
   private floor: number
   private scene: Scene
 
-  constructor(scene: Scene, n: Node, low: number, high: number) {
+  constructor(mesh: Mesh, n: Node, low: number, high: number) {
     super(
       new Vector3(n.x * n.size, low - deepest(), n.z * n.size),
       new Vector3((n.x + 1) * n.size, high, (n.z + 1) * n.size),
+      // A paused parent may keep its cached world matrix across a height
+      // change. Babylon will not automatically transform a new box then.
+      mesh.getWorldMatrix(),
     )
-    this.scene = scene
+    this.scene = mesh.getScene()
     this.floor = low
   }
 
@@ -415,7 +418,7 @@ export function createTiles(
     // A tile that lies wholly inside the works has nothing left to draw.
     if (!hole || hole.indices.length) shape.applyToMesh(mesh)
     else shape.dispose()
-    mesh.setBoundingInfo(new GroundBounds(scene, n, d.low, d.high))
+    mesh.setBoundingInfo(new GroundBounds(mesh, n, d.low, d.high))
     mesh.setEnabled(false)
     n.mesh = mesh
     byMesh.set(mesh, n)
@@ -619,7 +622,7 @@ export function createTiles(
       if (n.mesh && (low !== (n.shownLow ?? n.low) || high !== (n.shownHigh ?? n.high))) {
         n.shownLow = low
         n.shownHigh = high
-        n.mesh.setBoundingInfo(new GroundBounds(scene, n, low, high))
+        n.mesh.setBoundingInfo(new GroundBounds(n.mesh, n, low, high))
       }
       if (n.position && n.mesh?.geometry) {
         writeHeights(n, n.position, p.heights)
