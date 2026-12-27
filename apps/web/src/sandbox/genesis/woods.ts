@@ -14,7 +14,7 @@ import { across, bodyRoom, bundles, grownBit, handover, quadsFrom, tile } from '
 import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
-import { ahead, glance, inFrame, passage, shrubSpan, turn, type Eye } from './order'
+import { ahead, glance, inFrame, misses, passage, shrubSpan, turn, type Eye } from './order'
 import { cameraEdges } from './sight'
 import { grain } from '../view/detail'
 import { inSight } from '../land/footprint'
@@ -27,8 +27,11 @@ import { finish } from '../view/slices'
 // is asked for, nearest first, and shows as the formula of its seed until then.
 
 type Stand = { x: number; z: number; yMin: number; yMax: number; trees: Float32Array }
-type Slots = { of: Map<number, number>; id: Int32Array; used: Int32Array }
-const slots = (n: number): Slots => ({ of: new Map(), id: new Int32Array(n).fill(-1), used: new Int32Array(n) })
+const slots = (n: number) => ({
+  of: new Map<number, number>(), id: new Int32Array(n).fill(-1), used: new Int32Array(n),
+  spare: new Uint16Array(n), count: 0, checked: 0,
+})
+type Slots = ReturnType<typeof slots>
 /** Trees made of branches held at once, and requests under way. */
 const limbRoom = 1536,
   batch = 24
@@ -306,13 +309,25 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     if (s.of.size < s.id.length) {
       slot = s.of.size
     } else {
-      let oldest = clock
-      for (let i = 0; i < s.used.length; i++)
-        if (s.used[i] < oldest) {
-          oldest = s.used[i]
-          slot = i
+      // A whole batch usually has the same age. Collect its slots in
+      // reverse so ties still take the lowest index. A new survey can
+      // protect any of them, so never retain this list across a turn.
+      if (s.checked !== clock || !s.count) {
+        s.checked = clock
+        s.count = 0
+        let oldest = clock
+        for (let i = s.used.length - 1; i >= 0; i--) {
+          const age = s.used[i]
+          if (age >= clock || age > oldest) continue
+          if (age < oldest) {
+            s.count = 0
+            oldest = age
+          }
+          s.spare[s.count++] = i
         }
-      if (slot < 0) return -1
+      }
+      if (!s.count) return -1
+      slot = s.spare[--s.count]
       s.of.delete(s.id[slot])
       if (at === 0) mark(s.id[slot], 0, 0)
     }
@@ -322,13 +337,20 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     return slot
   }
   const padded = new Uint8Array(tile.wide * tile.high * 2)
+  const pairs = new Uint16Array(padded.buffer)
   function keep(id: number, g: Far, close: boolean) {
     if (!all.of.has(id)) {
       const slot = take(all, id, 0)
       if (slot >= 0) {
-        for (let l = 0; l < levels; l++)
-          for (let a = 0; a < tile.wide; a++)
-            for (let c = 0; c < 2; c++) padded[(l * tile.wide + a) * 2 + c] = g.body[(l * sides + ((a + sides - 1) % sides)) * 2 + c]
+        // The two bytes of reach and cover move together, including
+        // the repeated first and last sides for bilinear filtering.
+        const source = new Uint16Array(g.body.buffer, g.body.byteOffset, levels * sides)
+        for (let l = 0; l < levels; l++) {
+          const from = l * sides, to = l * tile.wide
+          pairs[to] = source[from + sides - 1]
+          for (let a = 0; a < sides; a++) pairs[to + 1 + a] = source[from + a]
+          pairs[to + sides + 1] = source[from]
+        }
         padded.set(g.body.subarray(levels * sides * 2), levels * tile.wide * 2)
         engine.updateTextureData(bodies.getInternalTexture()!, padded, (slot % tile.across) * tile.wide, Math.floor(slot / tile.across) * tile.high, tile.wide, tile.high)
         mark(id, 0, slot + 1)
@@ -398,7 +420,10 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   }
   const hidden = new Set<number>()
   let view = ''
+  const frame: Pick<Eye, 'edges'> = {}
   function show(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
+    if (latest.edges) (frame.edges ??= new Float64Array(12)).set(latest.edges)
+    else frame.edges = undefined
     const visible = new Set<number>()
     const pixel = grain()
     const view = { sin: Math.sin(cone), cos: Math.cos(cone) }
@@ -418,6 +443,11 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       const mid = dy + 0.5 * h
       const along = dx * gaze.x + mid * gaze.y + dz * gaze.z
       if (!inSight(view, along, dx * dx + mid * mid + dz * dz, 0.75 * h)) continue
+      // The diagonal cone includes land far below a shallow flight.
+      // Keep a whole tree on either side of the midpoint, plus its
+      // bend, ground error and the motion allowed between list rebuilds.
+      if (boughs && frame.edges && d2 > handover.far[1] ** 2 &&
+        misses(frame.edges, dx, mid, dz, 2 * h + 24 + 0.03 * Math.sqrt(d2))) continue
       const id = near.id[slot], d = Math.sqrt(d2)
       if (hidden.has(id)) continue
       const close = grown.has(id)
@@ -466,6 +496,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       sort()
       const now = [x / 5, y / 5, z / 5, gaze.x * 9, gaze.y * 9, gaze.z * 9, cone * 9].map(Math.round).join()
       if (sparse && now !== view) survey(sparse(latest))
+      if (!inFrame(frame, latest, 0.025)) changed = true
       if (now === view && !changed && !touched.size) return
       if (now !== view || changed) {
         view = now
