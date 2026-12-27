@@ -25,7 +25,7 @@ import {
 } from "./tile.ts";
 import { fall } from "./curve.ts";
 import { grid as surveyed } from "./field.ts";
-import { below, width } from "./footing.ts";
+import { across, below, chart, width } from "./footing.ts";
 
 const loader = registerHooks({
   resolve(name, context, next) {
@@ -97,6 +97,53 @@ function visible(t, x, z) {
   return height - fall(step) * (a * (1 - a) + b * (1 - b));
 }
 
+test("terrain atlas updates only changed rows and rebuilds all rows after context loss", (t) => {
+  const engine = new NullEngine(), scene = new Scene(engine);
+  const level = surveyLevel(true), span = 2 << level;
+  const map = new Float32Array(span * span), writes = [];
+  engine.updateTextureData = (_, data, x, y, w, h) => {
+    if (y < below) return;
+    assert.equal(x, 0);
+    assert.equal(w, span);
+    assert.equal(data.length, w * h);
+    map.set(data, (y - below) * span);
+    writes.push(h);
+  };
+  const atlas = footings(scene, true);
+  t.after(() => { atlas.texture.dispose(); scene.dispose(); engine.dispose() });
+  const heights = new Float32Array(count);
+  const roots = Array.from({ length: 4 }, (_, i) => ({
+    level, x: (i & 1) - 1, z: (i >> 1) - 1, heights,
+  }));
+  const show = (tiles, rows) => {
+    writes.length = 0;
+    atlas.show(tiles);
+    assert.deepEqual(writes, rows);
+    const full = chart(tiles.map(({level, x, z, source: [u, v]}) => ({
+      level, x, z, slot: (u + v * across) / side,
+    })), new Float32Array(map.length));
+    assert.deepEqual(map, full);
+  };
+  let tiles = roots.slice();
+  show(tiles, [span]);
+  show(tiles, []);
+  for (let i = level; i > 0; i--) {
+    const parent = tiles[0], children = Array.from({ length: 4 }, (_, k) => ({
+      level: i - 1, x: 2 * parent.x + (k & 1), z: 2 * parent.z + (k >> 1), heights,
+    }));
+    tiles = [...children, ...tiles.slice(1)];
+    show(tiles, [1 << i]);
+    atlas.release(parent);
+    show(tiles, []);
+  }
+  for (const t of tiles) atlas.release(t);
+  map.fill(-1);
+  show(tiles, [span]);
+  show([], [span]);
+  show(roots.slice(1), [span]);
+  show(roots, [span]);
+});
+
 function replay(t, packets, samples, survey, cold = false) {
   const half = 1 << surveyLevel(survey?.port), span = half * 2;
   const engine = new NullEngine(),
@@ -143,7 +190,13 @@ function replay(t, packets, samples, survey, cold = false) {
   // Observe the real height atlas writes and per-draw shader address,
   // instead of accepting a "covered" flag or a quadtree key as a draw.
   engine.updateTextureData = (_, data, x, y, w, h) => {
-    if (y === below) grid = data.slice();
+    if (y >= below) {
+      grid ??= new Float32Array(span * span);
+      assert.equal(x, 0);
+      assert.equal(w, span);
+      assert.equal(data.length, w * h);
+      grid.set(data, (y - below) * span);
+    }
     else {
       assert.equal(w, side);
       assert.equal(h, side);

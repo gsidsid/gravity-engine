@@ -22,9 +22,9 @@ export type Shown = { level: number; x: number; z: number; slot: number }
 
 /** What the shader finds for each cell: nothing, or one more than the slot
  * with the level from bit 10 upwards. */
-export function chart(tiles: Iterable<Shown>, out = new Float32Array(span * span)) {
+export function chart(tiles: Iterable<Shown>, out = new Float32Array(span * span), clear = true) {
   const span = Math.sqrt(out.length)
-  out.fill(0)
+  if (clear) out.fill(0)
   for (const t of tiles) {
     if (t.slot < 0) continue
     const n = 2 ** t.level,

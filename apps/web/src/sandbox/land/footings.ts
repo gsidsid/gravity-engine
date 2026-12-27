@@ -5,7 +5,7 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
-import { below, chart, corner, slotting, width } from './footing'
+import { below, chart, corner, slotting, width, type Shown } from './footing'
 import { quads, surveyLevel, type TileKey } from './tile'
 
 /** A tile with its heights, row by row. */
@@ -29,12 +29,19 @@ export function footings(scene: Scene, port = false) {
   const held = slotting<Drawn>()
   const side = quads + 1
   const map = new Float32Array(span * span)
-  const write = (data: Float32Array, x: number, y: number, n: number) =>
-    engine.updateTextureData(texture.getInternalTexture()!, data, x, y, n, n)
+  let complete = false
+  const write = (data: Float32Array, x: number, y: number, w: number, h = w) =>
+    engine.updateTextureData(texture.getInternalTexture()!, data, x, y, w, h)
   write(map, 0, below, span)
   return {
     texture,
     release(tile: Drawn) {
+      if (tile.source) {
+        const x = (tile.x << tile.level) + span / 2, z = (tile.z << tile.level) + span / 2
+        // Releasing a live slot (including context loss) requires a full
+        // rewrite even if the new allocator returns exactly the same codes.
+        if (map[z * span + x] === 1 + (held.of.get(tile) ?? -1) + tile.level * 1024) complete = false
+      }
       held.release(tile)
       tile.source = undefined
     },
@@ -49,12 +56,33 @@ export function footings(scene: Scene, port = false) {
         t.source = corner(held.of.get(t)!)
         write(t.heights, ...t.source, side)
       }
-      const shown = tiles.map((t) => {
-        const slot = held.of.get(t) ?? -1
-        if (slot < 0) t.source = undefined
-        return { level: t.level, x: t.x, z: t.z, slot }
-      })
-      write(chart(shown, map), 0, below, span)
+      // A complete dyadic cover assigns one level and slot to every cell.
+      // The first cell identifies its entire aligned square. Only changed
+      // squares need relabelling. Upload their enclosing rows directly
+      // from the retained map, without copying a 1 MiB port chart.
+      const changed: Shown[] = []
+      let first = span, end = 0, area = 0
+      for (const t of tiles) {
+        const slot = held.of.get(t)
+        if (slot === undefined) {
+          t.source = undefined
+          continue
+        }
+        const size = 1 << t.level, x = t.x * size + span / 2, z = t.z * size + span / 2
+        area += size * size
+        if (!complete || map[z * span + x] === 1 + slot + t.level * 1024) continue
+        changed.push({ level: t.level, x: t.x, z: t.z, slot })
+        first = Math.min(first, z)
+        end = Math.max(end, z + size)
+      }
+      if (!complete || area !== map.length) {
+        const shown = tiles.map(t => ({ level: t.level, x: t.x, z: t.z, slot: held.of.get(t) ?? -1 }))
+        write(chart(shown, map), 0, below, span)
+        complete = area === map.length
+      } else if (changed.length) {
+        chart(changed, map, false)
+        write(map.subarray(first * span, end * span), 0, below + first, span, end - first)
+      }
     },
   }
 }
