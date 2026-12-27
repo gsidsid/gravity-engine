@@ -14,18 +14,16 @@ const down: V=[0,-1,0]
  * into the head, with the top clip locked against the pressure pane.
  * Following the cap stations exactly keeps the weather bar seated even
  * on short, shallow galleries. No daylight gap under the raised seam. */
-export function snowBreak(f: Elevation,x: number,y: number,h: number,e: number,
+export function snowBreak(f: Elevation,x: number,head: number,cut: number,e: number,
   depth: number,repair: boolean) {
   const {site,n,point}=f
   const {g,near,p}=site
-  const z0=depth-.106,z1=-e*.774
+  const z0=depth-.106,z1=-e+cut
   const nose=Math.min(.063,.103*e)
-  const t=(z0-z1)/(depth+.023-z1)
-  const back=y+h*(.851+.149*t),head=y+h*.851
   const w=repair?.132:.088
   const at=(u: number)=>[
-    point(u,back-.021,z0),
-    point(u,back+.079,z0),
+    point(u,head-.021,z0),
+    point(u,head+.079,z0),
     point(u,head+.092,z1-nose),
     point(u,head-.051,z1-nose),
   ]
@@ -37,7 +35,7 @@ export function snowBreak(f: Elevation,x: number,y: number,h: number,e: number,
   face.face(l,site.back,[-n[2],0,n[0]])
   face.face(r,p.flank,[n[2],0,-n[0]])
   // A separate, darker strip at the heel carries the heated lip.
-  const toe=point(x,y+.617*h,-e-.016)
+  const toe=point(x,head-cut-.037,-e-.016)
   face.beam(repair?site.style.rail:p.frame,point(x,head+.036,z1-.016),toe,.131,w*1.64)
   if (near && repair) {
     const a=point(x-.172,head+.047,z1-.033)
