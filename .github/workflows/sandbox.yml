@@ -1,4 +1,4 @@
-name: Capital hoists study
+name: Capital spars views
 on:
   workflow_dispatch:
 permissions:
@@ -9,15 +9,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
+  photographs:
     strategy:
       fail-fast: false
       matrix:
-        mission: [spaceport, snowport, dustport]
+        mission: ["spaceport", "snowport", "dustport"]
+    runs-on: macos-15
+    timeout-minutes: 28
     env:
+      GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
+      W: 1616
+      H: 909
+      VIEWS: grand,apron-high,hangar-high,onward,carrier,counter,hangar,railhead,liftshop,arrivals,arrest,manifest,truss,mail,quayside,court,gully,pump,quarry,vaults,threshold,stave,glacier,engines,bulkhead,assembly,trench,bridge,spreader,diagonal,west-bank
+      FRAMES: 39
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,55 +35,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52092710958
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Shape
-        if: success() || failure()
-        shell: bash
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52092710958
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
-          case "$MISSION" in
-          spaceport) SITE=alpine;;
-          snowport) SITE=ice;;
-          dustport) SITE=badlands;;
-          esac
-          node tools/capital/harbours/smith.mjs assemblies "$SITE" |tee smith.txt
-      - name: Interlock
-        if: success() || failure()
-        shell: bash
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          case "$MISSION" in
-          spaceport) SITE=alpine;;
-          snowport) SITE=ice;;
-          dustport) SITE=badlands;;
-          esac
-          node --max-old-space-size=6500 tools/capital/harbours/junctions.mjs "$SITE" |tee joins.txt
-      - name: Registry
-        if: success() || failure()
+          cd tools/capital
+          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then node apps/web/src/sandbox/citykit/harbours/survey.mjs --write; fi
-      - name: Glacier
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in
-          snowport) node tools/capital/summits/glacier.mjs |tee glacier.txt;;
-          dustport) apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;;
-          esac
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: hoists-${{ matrix.mission }}
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
-            apps/web/src/sandbox/urban/admiralty/anchorages.json
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2
