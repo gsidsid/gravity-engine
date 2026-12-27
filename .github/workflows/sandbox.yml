@@ -1,4 +1,4 @@
-name: Capital field study
+name: Capital valleys study
 on:
   workflow_dispatch:
 permissions:
@@ -52,6 +52,13 @@ jobs:
           retention-days: 2
 
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
+    needs: worker
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -67,74 +74,41 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: City geometry
-        run: |
-          node apps/web/scripts/terminal-clearance.mjs --check
-          node tools/capital/light-meter.mjs
-      - name: Client interfaces
-        if: always()
-        run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web > city-types.txt || true
-          head -60 city-types.txt
-          if grep 'error TS' city-types.txt | grep -v 'sdk/channel.ts'; then exit 1; fi
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: city-types
-          path: city-types.txt
-          retention-days: 2
-
-  photographs:
-    needs: worker
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    runs-on: macos-15
-    timeout-minutes: 28
-    env:
-      GRAVITY_BROWSER: chromium
-      MISSION: ${{ matrix.mission }}
-      W: 1440
-      H: 810
-      VIEWS: district,apron,command,below,viaduct,car-lifts
-      FRAMES: 26
-      TOUR: add
-      PLAZAS: add
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/download-artifact@v8
+      - name: Download the paired worker
+        uses: actions/download-artifact@v8
         with:
           name: capital-worker
           path: apps/web/src/pkg
-      - uses: actions/download-artifact@v8
-        with:
-          name: flight-plans
-          path: tools/capital/plans
-      - name: Prepare flight client
+      - name: Map the live flight
+        if: success() || failure()
         run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-      - name: Visit the capital
+          node tools/capital/orbits/network.mjs "$MISSION" live globe json | tee network.txt
+      - name: Live wards and repeating facades
+        if: success() || failure()
         run: |
-          cd tools/capital
-          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
-        shell: bash
-      - name: Keep flight plates
-        uses: actions/upload-artifact@v7
+          node tools/capital/orbits/extent.mjs live.json | tee extent.txt
+          node tools/capital/stackskin/rhythm.mjs live.json | tee rhythm.txt
+      - name: Support and tire contact
+        if: success() || failure()
+        run: |
+          node tools/capital/orbits/supports.mjs "$MISSION" saved globe | tee supports.txt
+          node tools/capital/orbits/contact.mjs "$MISSION" saved globe | tee contact.txt
+      - name: Exchange motion
+        if: success() || failure()
+        run: |
+          node tools/capital/orbits/interchange.mjs live.json | tee motions.txt
+          node tools/capital/orbits/horizon.mjs
+          node tools/capital/orbits/seam.mjs "$MISSION" saved globe | tee seam.txt
+      - name: Earlier regional plan
+        if: success() || failure()
+        run: |
+          node tools/capital/orbits/network.mjs "$MISSION" live json | tee previous.txt
+          node tools/capital/orbits/extent.mjs atlas.json | tee region.txt
+          node tools/capital/stackskin/rhythm.mjs atlas.json | tee outlines.txt
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ matrix.mission }}
-          path: |
-            tools/capital/${{ matrix.mission }}
-            tools/capital/${{ matrix.mission }}.log
-          if-no-files-found: warn
+          name: valleys-${{ matrix.mission }}
           retention-days: 2
+          path: |
+            *.txt

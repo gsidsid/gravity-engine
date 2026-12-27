@@ -1,4 +1,4 @@
-import { cityAir } from '../citykit/glazing/air'
+import { activeColumn } from '../citykit/glazing/air'
 import { RADIUS } from '../simulation/body'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.multiRender'
@@ -277,7 +277,7 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'cityLayer', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: stage(
@@ -1014,8 +1014,12 @@ export class Pipeline {
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
     // Keep the street layer low. Rain, dust storms and the flight
     // instruments still use the physical weather at this position.
-    const city = frame.haze[0] && !this.view ? cityAir(this.scene) : 0
+    const column = frame.haze[0] && !this.view ? activeColumn(this.scene) : undefined
+    const city = column?.amount ?? 0
     const clear = city * (1 - .75 * Math.min(1, frame.haze[1]))
+    const alpine = column?.theme === 'alpine' ? clear : 0
+    const ice = column?.theme === 'ice' ? city : 0
+    effect.setFloat4('cityLayer', alpine, ice, column?.base ?? 0, frame.weather.time % 65536)
     effect.setFloat4('airMass', frame.haze[0] * (1 - .087 * clear), frame.haze[1], frame.haze[2], frame.haze[3])
     effect.setMatrix('toSite', this.toSite)
     this.creeping(effect)
@@ -1057,7 +1061,7 @@ export class Pipeline {
       effect.setTexture('cloudLight', cover!.view!.light)
       effect.setTexture('cloudAway', cover!.view!.away)
       effect.setMatrix('cloudView', cover!.view!.toScreen)
-      effect.setFloat('aboveCity', clear)
+      effect.setFloat2('aboveCity', clear, ice)
       effect.setVector3('sunward', frame.sunward)
       effect.setFloat('aloft', cover!.lens.y)
       engine.setAlphaMode(Constants.ALPHA_COMBINE)

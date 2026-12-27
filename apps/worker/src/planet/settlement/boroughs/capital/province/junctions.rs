@@ -231,17 +231,27 @@ fn clear(sky: &Grid, sweep: Rect, a: Rect, b: Rect) -> bool {
     true
 }
 
+// Delay the walk, its physical contact and the associated street leases
+// until the entire component has an actual route into the old city.
+// An abandoned bid must leave neither a floating span nor a collision.
+struct Contract {
+    street: usize,
+    walk: [f64; 8],
+    deck: Rect,
+}
+
 struct Junctions<'a> {
     plots: Vec<Bench>,
     routes: Network,
     roads: Network,
     reserved: Grid,
+    contracts: Vec<Contract>,
     sky: &'a Grid,
     street: &'a Grid,
 }
 
 impl Junctions<'_> {
-    fn reserve(&mut self, town: &mut Town, span: OptionSpan, mode: Mode, local: bool) {
+    fn reserve(&mut self, span: OptionSpan, mode: Mode, local: bool) {
         let (i, j) = (span.a / 4, span.b / 4);
         let (a, b) = (self.plots[i], self.plots[j]);
         let (sa, sb) = (1 << (span.a % 4), 1 << (span.b % 4));
@@ -293,10 +303,11 @@ impl Junctions<'_> {
             Mode::Lift => GALLERY,
             _ => 4.5,
         };
-        town.capital
-            .walks
-            .push([x, y, z, u, h, v, half, mode as u8 as f64]);
-        town.add(rect, y.max(h) + if drive { 1.4 } else { 6.4 });
+        self.contracts.push(Contract {
+            street: i,
+            walk: [x, y, z, u, h, v, half, mode as u8 as f64],
+            deck: rect,
+        });
     }
 }
 
@@ -305,7 +316,7 @@ fn key([x, z]: Point) -> (i32, i32) {
 }
 
 pub(super) fn link(
-    blocks: &[Block],
+    blocks: &mut Vec<Block>,
     town: &mut Town,
     sky: &Grid,
     street: &Grid,
@@ -411,6 +422,7 @@ pub(super) fn link(
         routes,
         roads,
         reserved: Grid::default(),
+        contracts: Vec::with_capacity(n),
         sky,
         street,
     };
@@ -418,7 +430,7 @@ pub(super) fn link(
     // take a narrower pedestrian gallery once all road claims are in.
     for &span in &choices {
         if span.mode == Mode::Highway {
-            links.reserve(town, span, span.mode, false)
+            links.reserve(span, span.mode, false)
         }
     }
     for &span in &choices {
@@ -427,7 +439,7 @@ pub(super) fn link(
         } else {
             span.mode
         };
-        links.reserve(town, span, mode, false);
+        links.reserve(span, mode, false);
     }
     // A deep shaft or splayed walk must join two different districts.
     // Once the street spines are in, buy missing connections to the core
@@ -458,10 +470,10 @@ pub(super) fn link(
     }
     gaps.sort_unstable_by(|(p, a), (q, b)| q.cmp(p).then_with(|| order(a, b)));
     for (_, span) in gaps {
-        links.reserve(town, span, span.mode, false);
+        links.reserve(span, span.mode, false);
     }
     drop(core);
-    cable::connect(&mut links, prior, town, land)?;
+    cable::connect(&mut links, prior, land)?;
     // Keep all previous through services. The tallest lifts only fill
     // missing connections between otherwise unreachable districts.
     //
@@ -499,7 +511,7 @@ pub(super) fn link(
         if a == b || served[a] && served[b] {
             continue;
         }
-        links.reserve(town, span, span.mode, false);
+        links.reserve(span, span.mode, false);
         let root = links.routes.component(a);
         if root == links.routes.component(b) {
             served[root] = served[a] || served[b];
@@ -517,8 +529,33 @@ pub(super) fn link(
             } else {
                 span.mode
             };
-            links.reserve(town, span, mode, true);
+            links.reserve(span, mode, true);
         }
+    }
+    // Preserve purchase order: motorways rely on coherent adjacent
+    // leases. The deployment index is local to this pass. No address or
+    // obstruction is allocated before the connectivity decision.
+    served.fill(false);
+    for i in 0..prior {
+        served[links.routes.component(i)] = true;
+    }
+    let mut id = prior;
+    blocks.retain(|_| {
+        let keep = served[links.routes.component(id)];
+        id += 1;
+        keep
+    });
+    for entry in links.contracts {
+        if !served[links.routes.component(entry.street)] {
+            continue;
+        }
+        let [_, low, _, _, high, _, _, mode] = entry.walk;
+        if mode == 4. {
+            cable::contacts(town, entry.deck, entry.walk);
+        } else {
+            town.add(entry.deck, low.max(high) + if mode == 0. { 1.4 } else { 6.4 });
+        }
+        town.capital.walks.push(entry.walk);
     }
     Ok(())
 }

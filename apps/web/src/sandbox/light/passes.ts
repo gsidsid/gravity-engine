@@ -11,6 +11,7 @@ import { lampsGLSL } from './lamps'
 import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
+import { inversion } from '../citykit/glazing/inversion'
 import { iceLight } from '../sky/approach'
 import { film } from '../aloft/shader'
 import { cloudFace, cloudOnto } from '../sky/cloudscape'
@@ -431,6 +432,7 @@ uniform vec4 dustTone;   // colour, and the height of the ground near the ship
 uniform vec2 fogBank;    // fog: loss per km at the ground, one over the height over which it thins
 uniform vec4 whirls[WHIRLS];   // dust devils: foot, height
 uniform vec4 whirlTurn[WHIRLS];// lean, strength, turn
+${inversion}
 // Light that dust sends to the lens. Its grains are larger than the waves of
 // light: they throw most of it ahead, so the air blazes around the sun and is
 // dull with the sun behind the lens.
@@ -539,6 +541,7 @@ void main(){
       light=pack(mix(fogLight(P-eye)+sunLight*.012,unpack(light),exp(-lost)));
     }
     if(airMass.x>0.&&dust.x+fogBank.x>0.)light=pack(throughWhirls(throughDust(unpack(light),P,eye,open),P,eye));
+    if(cityLayer.x>0.)light=pack(throughCity(unpack(light),P,eye,open));
     outColor=vec4(light,1.);return;
   }
   vec3 N=normalOf(texelFetch(surfaceNormal,q,0));
@@ -664,6 +667,7 @@ void main(){
   vec4 low=creepOver(P,N,eye,code<8&&(kind==1||kind==4),mix(1.,b.a,.7),lamplit);
   if(low.a<1.){light=light*low.a+low.rgb;seen=pack(light);}
   if(airMass.x>0.&&dust.x+fogBank.x>0.)light=throughWhirls(throughDust(light,P,eye,false),P,eye);
+  if(cityLayer.x>0.)light=throughCity(light,P,eye,false);
   outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),low.a);
 }`
 ).replaceAll('COARSE', String(COARSE)).replaceAll('WHIRLS', String(whirlCount))
@@ -680,7 +684,7 @@ uniform highp sampler2D depthMap;
 uniform sampler2D cloudLight,cloudAway;
 uniform mat4 cloudView;
 uniform vec3 sunward;
-uniform float aboveCity;
+uniform vec2 aboveCity;
 uniform float aloft;
 ${iceLight}
 ${cloudOnto}
@@ -700,9 +704,16 @@ void main(){
   vec4 seen=cloudOnto(bank,far,iceLight(sunward.y),ray.y,aboveIce(aloft),length(ray)*.001);
   float body=1.-seen.a;
   if(body<.004)discard;
-  // High cloud and distant weather retain their measured coverage.
-  float veil=1.-.177*aboveCity*(1.-smoothstep(.65,3.8,length(ray)*.001));
-  outColor=vec4(adopt(sqrt(max(seen.rgb,vec3(0.))/body)),body*veil);
+  // Below the cirrus, light returned by snow fills the underside of
+  // the low bank. Keep the sunset on the upper rim and off the streets.
+  float km=length(ray)*.001;
+  float frost=aboveCity.y*(1.-smoothstep(13.,29.,km));
+  float low=frost*(1.-smoothstep(2.,14.,km));
+  float veil=(1.-.177*aboveCity.x*(1.-smoothstep(.65,3.8,km)))*(1.-.73*low);
+  vec3 cloud=max(seen.rgb,vec3(0.))/body;
+  float value=dot(cloud,vec3(.2126,.7152,.0722));
+  cloud=mix(cloud,value*vec3(.78,.96,1.15),.9*frost);
+  outColor=vec4(adopt(sqrt(cloud)),body*veil);
 }`
 
 /** The planet over the drawn ground, where that gives way to it. Ships and other

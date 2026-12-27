@@ -1,5 +1,6 @@
 import { roofPlan } from '../roofs'
 import { plant } from '../../citykit/stackskin/plant'
+import { auxiliary } from '../../citykit/stackskin/works'
 import { type V, Y } from '../../vessel/geometry'
 import { type Block, bounds } from './frame'
 import { terrace } from './deckhouses'
@@ -88,6 +89,7 @@ export function roof(b: Block) {
   }
   if (drawing) {
     terrace(framing(b, drawing))
+    auxiliary(b)
     return
   }
   const rise = crown ? b.free : Math.min(3.217, height - head - 0.563)

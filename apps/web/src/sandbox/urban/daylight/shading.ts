@@ -1,5 +1,6 @@
 import { spillDefinitions } from '../media/spill'
 import { deckDefinitions } from '../admiralty/apron/flood'
+import { shelter } from './shelter'
 
 export const cityDefinitions=spillDefinitions+String.raw`
 #ifdef CITY_COVER
@@ -7,6 +8,7 @@ uniform sampler2D citySurvey;
 uniform sampler2D cityRoofs;
 uniform sampler2D cityPosters;
 uniform highp sampler2D cityDepth;
+${shelter}
 ${deckDefinitions}
 
 #ifdef DIFFUSE
@@ -250,6 +252,7 @@ vec2 streetLight(vec3 point,vec3 normal) {
 }
 void cityLight(vec3 point,vec3 normal) {
   vec2 local=streetLight(point,normal);
+  lumenMeta.b*=1.-nearbyCover(point,normal);
   float shadow=local.x*local.y;
   vec4 page=canopyNear;
   float row=0., edge=cityEdge(page,point.xz);

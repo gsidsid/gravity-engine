@@ -20,7 +20,7 @@ const colours = {
 }
 const shadow = metal.carbon(0x272b2b), sill = metal.satin(0x737470)
 const down: V = [0, -1, 0]
-type Program = 'hotel' | 'housing' | 'office'
+type Program = 'hotel' | 'housing' | 'office' | 'flats' | 'mill' | 'court'
 
 // Rectangular courses only, top pair first. e is the local run direction,
 // even where a mirrored elevation was drafted from right to left.
@@ -42,26 +42,33 @@ export function bays(g: Works, theme: PortTheme, level: number, style: number, k
   const face = (a: number, c: number, y: number, top: number, depth = 0) =>
     [at(a, top, depth), at(c, top, depth), at(c, y, depth), at(a, y, depth)]
   const t = g.g, palette = colours[theme], cold = theme === 'ice', dry = theme === 'badlands'
-  const home = kind !== 'office'
+  const flats = kind === 'flats', works = kind === 'mill', court = kind === 'court'
+  const home = flats || kind === 'housing' || kind === 'hotel'
   const phase = (style * 3 + (n[0] ? 2 : n[2] < 0 ? 1 : 0)) % 4
   const shell = palette[phase], fascia = palette[(phase + 1) % 4]
   const body = home ? shell : palette[(phase + 3) % 4]
-  const bay = kind === 'hotel' ? 10.7 : home ? (cold ? 14.8 : dry ? 17.3 : 12.51) : 24.39
+  // Stacked apartments have short window runs separated by insulated
+  // chases. Leave a much wider fire wall between industrial clerestories.
+  const bay = kind === 'hotel' ? 10.7 : home ? (cold ? 14.8 : dry ? 17.3 : 12.51)
+    : works ? 21.43 : court ? 17.68 : 24.39
   const count = Math.max(1, Math.min(level ? 5 : 3, Math.round(span / bay)))
   const width = span / count
-  const ratio = home ? (cold ? 0.514 : dry ? 0.548 : 0.594) : (cold ? 0.684 : dry ? 0.702 : 0.766)
+  const ratio = flats ? (cold ? .414 : dry ? .437 : .481)
+    : works ? (cold ? .376 : dry ? .351 : .429)
+    : court ? (cold ? .539 : dry ? .566 : .609)
+    : home ? (cold ? 0.514 : dry ? 0.548 : 0.594) : (cold ? 0.684 : dry ? 0.702 : 0.766)
   const pier = width * (1 - ratio)
   const depth = level ? Math.min(cold ? 0.497 : dry ? 0.668 : 0.334, pier * 0.387) : 0
   const solid = (a: number, c: number, y: number, top: number, m: Coating) =>
     t.face(face(a, c, y, top), m, n)
   // Maintain a common floor pitch on both sides of each service course.
   // An open transfer or an existing gallery above or below is independent.
-  const floors = Math.max(1, Math.round(h / (id === tile.offices ? 3.5 : 3.6)))
+  const floors = Math.max(1, Math.round(h / (works ? 3.3 : id === tile.offices ? 3.5 : 3.6)))
   const pitch = h / floors
-  const runs = Math.min(level ? 4 : 2, Math.max(1, Math.round(floors / (home ? 8 : 11))))
+  const runs = Math.min(level ? 4 : 2, Math.max(1, Math.round(floors / (flats ? 5 : home ? 8 : 11))))
   // The first and last return are on their own supports. Do not lay a
   // second upward face on a host deck or a second soffit under its cap.
-  const lip = level ? Math.min(0.236, h * 0.021) : 0
+  const lip = level ? (flats ? Math.min(.524,h*.047) : Math.min(0.236, h * 0.021)) : 0
   let bottom = lip
   if (lip) {
     solid(0, span, 0, lip, fascia)
@@ -125,7 +132,8 @@ export function bays(g: Works, theme: PortTheme, level: number, style: number, k
 export function occupied(g: Works, theme: PortTheme, level: number, style: number, kind: Program): Works {
   const view: Works = Object.create(g)
   view.sheet = (id, tint, p, n, row) => {
-    if (row === undefined && (id === tile.glazing || id === tile.offices || id === tile.windows)) {
+    if (row === undefined && (id === tile.glazing || id === tile.offices || id === tile.windows ||
+        (kind === 'mill' && id === tile.ribbon))) {
       bays(g, theme, level, style, id === tile.windows && kind === 'office' ? 'housing' : kind, id, tint, p, n)
     } else g.sheet(id, tint, p, n, row)
   }
