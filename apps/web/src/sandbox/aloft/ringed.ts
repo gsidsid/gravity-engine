@@ -5,9 +5,10 @@ import {ShaderMaterial} from '@babylonjs/core/Materials/shaderMaterial'
 import type {BaseTexture} from '@babylonjs/core/Materials/Textures/baseTexture'
 import {Vector2,Vector3,Vector4} from '@babylonjs/core/Maths/math.vector'
 import {Mesh} from '@babylonjs/core/Meshes/mesh'
+import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import type {Scene} from '@babylonjs/core/scene'
 import rings from '../../../../../worlds/rings.json' with {type:'json'}
-import type {Triple} from '../simulation/schema.ts'
+import type {Loosened,Triple} from '../simulation/schema.ts'
 import {along,levels,outlines,row,sorted} from './drift.ts'
 import {starrySky} from './stars.ts'
 
@@ -16,7 +17,7 @@ import {starrySky} from './stars.ts'
 // All of it is one recipe, `gravity_cosmos::debris`, so the sheet has the bands and
 // gaps that the pieces have.
 
-export type RingAsk={kind:'pieces',from:Triple,sight:number,time_s:number}|
+export type RingAsk={kind:'pieces',from:Triple,sight:number,time_s:number,loosened?:string}|
  {kind:'shape',outline:number,level:number}|{kind:'cover',count:number}|{kind:'planet',width:number}
 export type RingAnswer={ask:RingAsk,rows:Float32Array}|{ask:RingAsk,corners:Float32Array}|
  {ask:RingAsk,pixels:Uint8Array}|{ask:RingAsk,fault:string}
@@ -200,13 +201,13 @@ void main(){
   vec3 middle=shown(place.xyz+motion.xyz*since)+shift;
   // Each size ends at its own distance. There the sheet has taken over.
   float size=${largest_m.toFixed(3)}*exp2(ceil(log2(place.w/${largest_m.toFixed(3)})-.001));
-  float grown=1.-smoothstep(.8,.98,length(middle)/(${sight.toFixed(1)}*size));
+  float grown=kind.w>1.5?1.:1.-smoothstep(.8,.98,length(middle)/(${sight.toFixed(1)}*size));
   vNormal=shown(turned(normal,turning.xyz,a));
   vAt=middle+shown(turned(position,turning.xyz,a))*place.w*grown;
   vOwn=position*place.w;vOwnNormal=normal;
   // Those above keep the light from those below.
   vOpen=mix(.3,1.,smoothstep(-14.,12.,dot(vAt,axis)+deep));
-  vKind=vec4(kind.y,motion.w,kind.w,place.w);
+  vKind=vec4(kind.y,motion.w,kind.w>1.5?kind.w-2.:kind.w,place.w);
   gl_Position=viewProjection*vec4(vAt,1.);
 }`
 const pieceFragment=`
@@ -251,6 +252,8 @@ void main(){
   gl_FragColor=vec4(film(tone*(lit*1.15+soft+around+back)+glint),1.);
 }`
 
+/** Name of the node that goes round with the pieces near the ship. */
+export const atRest='Ring at rest'
 export function createRinged(scene:Scene,noise:BaseTexture){
  const engine=scene.getEngine()
  const material=new ShaderMaterial('Rings',scene,{vertexSource:skyVertex,fragmentSource:skyFragment},{
@@ -279,7 +282,7 @@ export function createRinged(scene:Scene,noise:BaseTexture){
  })
  const worker=new Worker(new URL('./rings.worker.ts',import.meta.url),{type:'module'})
  const lists=new Worker(new URL('./rings.worker.ts',import.meta.url),{type:'module'})
- let waiting=false,shapes=0,asked:{from:Triple,time_s:number}|undefined,shown:typeof asked
+ let waiting=false,shapes=0,drawn=-1,asked:{from:Triple,time_s:number}|undefined,shown:typeof asked
  const accept=({data}:MessageEvent<RingAnswer>)=>{
   const {ask}=data
   if('fault' in data){console.error('The rings could not be made: '+data.fault);return}
@@ -315,13 +318,15 @@ export function createRinged(scene:Scene,noise:BaseTexture){
  scene.onDisposeObservable.addOnce(close)
  const v=()=>new Vector3(),[eye,axis,prime,east,north,shift,way,own]=[v(),v(),v(),v(),v(),v(),v(),v()]
  const sheet=new Vector4(),below=new Vector2()
+ // Stays with the pieces while the ship moves, so that the picture can follow them from frame to frame.
+ const rest=new TransformNode(atRest,scene);let before:{from:Triple,time_s:number}|undefined
  scene.onBeforeCameraRenderObservable.add(camera=>solid.setVector3('eyeAt',own.copyFrom(camera.globalPosition)))
  return {
   material,
   /** The ship at `from`, in metres from the planet on axes that do not turn, and the
    * middle of the planet as the eye sees it, in radii on the axes of the picture.
    * `project` gives east, up and south of the picture. */
-  update(from:Triple,center:Vector3,time_s:number,project:(v:Triple)=>Triple,sun:Vector3,cameraAxis:Vector3){
+  update(from:Triple,center:Vector3,time_s:number,project:(v:Triple)=>Triple,sun:Vector3,cameraAxis:Vector3,loosened?:Loosened){
    const shot=import.meta.env.DEV&&(window as unknown as {__from?:Triple}).__from
    if(shot)from=shot
    axis.set(...project([0,0,1]))
@@ -332,17 +337,25 @@ export function createRinged(scene:Scene,noise:BaseTexture){
     .setVector3('prime',prime.set(...project([Math.cos(spin),Math.sin(spin),0]))).setVector3('sun',sun).setVector3('cameraAxis',cameraAxis)
    // The grain drifts with the rings, or it would stream past at the speed of the orbit.
    const far0=Math.hypot(from[0],from[1]),tile=3.5*4096,wrap=(v:number)=>modulo(v,tile)
-   // Less than half a turn, or a step outwards would move the grain along by far more.
+   // A whole number of tiles for a whole turn, so that nothing jumps where the angle wraps.
    const ahead=Math.PI-modulo(Math.PI-Math.atan2(from[1],from[0])+time_s*Math.sqrt(rings.mu_m3_s2/rings.start_m**3),2*Math.PI)
-   const gone=wrap(far0*ahead)
+   const gone=wrap(ahead/(2*Math.PI)*Math.round(2*Math.PI*rings.start_m/tile)*tile)
    material.setVector2('below',below.set(gone,wrap(far0))).setVector3('along',way.set(...project([-from[1]/far0,from[0]/far0,0])))
    material.setVector4('sheet',sheet.set(inner_m/R,outer_m/R,.5*thick_m/R,Vector3.Dot(eye,axis)))
-   // A new list before the ship has gone a fifth of the way that the smallest are seen.
+   // A new list when a piece was hit, and before the ship has gone a fifth of the way
+   // that the smallest are seen.
    const moved=asked?Math.hypot(...along(asked.from,time_s-asked.time_s).at.map((v,i)=>v-from[i])):Infinity
-   if(!waiting&&shapes===outlines*levels&&(moved>3||Math.abs(time_s-asked!.time_s)>4)){
-    waiting=true;asked={from:[...from],time_s}
-    ask({kind:'pieces',from,sight,time_s},lists)
+   if(!waiting&&shapes===outlines*levels&&(moved>3||Math.abs(time_s-asked!.time_s)>4||drawn!==(loosened?.turn??-1))){
+    waiting=true;drawn=loosened?.turn??-1;asked={from:[...from],time_s}
+    ask({kind:'pieces',from,sight,time_s,loosened:loosened?.text},lists)
    }
+   if(before){
+    const {at}=along(before.from,time_s-before.time_s),[x,y,z]=project([at[0]-from[0],at[1]-from[1],at[2]-from[2]])
+    rest.position.addInPlaceFromFloats(x,y,z)
+    // Far from zero its place would be rough.
+    if(rest.position.length()>2000)rest.position.setAll(0)
+   }
+   before={from:[...from],time_s};rest.setEnabled(true)
    if(!shown)return
    const since=time_s-shown.time_s,{turn,at}=along(shown.from,since),[s,c]=[Math.sin(turn),Math.cos(turn)]
    const far=Math.hypot(...from),behind=from[0]*ringSun[0]+from[1]*ringSun[1]+from[2]*ringSun[2]
@@ -352,6 +365,6 @@ export function createRinged(scene:Scene,noise:BaseTexture){
     .setFloat('day',behind>0?1:Math.min(1,Math.max(0,(aside-.997)/.007)))
     .setVector3('planetWay',way.set(...project(from)).scaleInPlace(-1/far)).setFloat('planetLight',.16*Math.max(0,.5+.5*behind/far))
   },
-  hide(){for(const {mesh} of meshes)mesh.setEnabled(false);asked=shown=undefined;waiting=false},
+  hide(){rest.setEnabled(false);rest.position.setAll(0);before=undefined;for(const {mesh} of meshes)mesh.setEnabled(false);asked=shown=undefined;waiting=false},
  }
 }

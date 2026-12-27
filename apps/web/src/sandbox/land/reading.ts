@@ -7,6 +7,9 @@ import { smooth, triangle, wooded, woodland, type LandData } from './field.ts'
 // one vertex on a crest calls a whole meadow bare. The even grid under plants
 // sees what is drawn, and is asked wherever it reaches.
 
+/** Where a seat keeps the still water of a vertex and of the places beside it. */
+const between = [3, 24, 25, 26]
+
 /** Tree cover at the vertices of an even grid, made when first asked for. */
 const stands = new WeakMap<object, Float32Array>()
 
@@ -26,6 +29,20 @@ export function reading(data: LandData) {
   const fine = { on: false, k: 0, u: 0, v: 0 }
   const byte = (channel: number) =>
     triangle(seat!.cover!, side, fine.k, fine.u, fine.v, channel, grain) / 255
+  /** Still water is known at every half step, as the ground is drawn. */
+  function still() {
+    const u = 2 * fine.u,
+      v = 2 * fine.v,
+      i = Math.min(1, Math.floor(u)),
+      j = Math.min(1, Math.floor(v)),
+      x = u - i,
+      z = v - j
+    const at = (a: number, b: number) =>
+      seat!.cover![grain * (fine.k + (a >> 1) + side * (b >> 1)) + between[(a & 1) + 2 * (b & 1)]]
+    return x + z <= 1
+      ? at(i, j) * (1 - x - z) + at(i + 1, j) * x + at(i, j + 1) * z
+      : at(i + 1, j + 1) * (x + z - 1) + at(i, j + 1) * (1 - x) + at(i + 1, j) * (1 - z)
+  }
   function treesAt(k: number) {
     const held = trees![k]
     if (held >= 0) return held
@@ -102,7 +119,7 @@ export function reading(data: LandData) {
     ice: () => soil(5),
     sand: () => soil(6),
     /** Depth of still water in metres, -0.5 where none is near. */
-    pool: () => (fine.on && !ebbed() ? 2 * byte(3) - 0.5 : -0.5),
+    pool: () => (fine.on && !ebbed() ? (2 * still()) / 255 - 0.5 : -0.5),
     /** Whether the tide comes here: what stands on its flats is salt water. */
     ebbed,
     /** Lava and cinders without soil, and warm ground with steam. */
