@@ -14,6 +14,7 @@ import { mereGLSL } from './mere'
 import { desertGLSL } from './desert'
 import { volcanicGLSL } from './volcanic'
 import { heathGLSL } from './heath'
+import { coldSeasonGLSL } from '../genesis/fall'
 import { sereGLSL } from './sere'
 import { forestGLSL } from '../genesis/forest'
 import { gravelShader } from './gravel'
@@ -206,6 +207,7 @@ vec4 swell(vec2 q){
 ` +
   desertGLSL +
   sereGLSL +
+  coldSeasonGLSL +
   volcanicGLSL +
   `
 // Water cuts lines down a slope. Each cell of the lattice has furrows of its
@@ -1100,7 +1102,7 @@ void main(){
     // As mild() in genesis/settle.ts, which chose the single trees.
     float mild_=biome.z-.5*max(0.,biome.z-max(200.+127.5*lasting.w,lasting.w<.004?biome.z:0.)-8.);
     vec3 even=normalize(side.xyz);
-    wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),vec2(biome.x,mild_));
+    wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),vec2(biome.x,mild_),lasting.w<.004?0.:coldSeason(biome.z,200.+127.5*lasting.w,season.y));
     // Woods of dry country are open and pale.
     vec3 crowns=wood.hue*(1.+.8*sere_)*(.3+.85*smoothstep(.08,.85,wood.depth));
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));

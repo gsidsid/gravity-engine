@@ -16,9 +16,10 @@ import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
 import { stock, stocked } from '../genesis/stock'
-import { company, drought } from './company'
+import { company, drought, shading } from './company'
 import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
-import { sprays } from '../genesis/spray'
+import { leaves as foliage } from '../genesis/leafview'
+import { barkless, sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
 import { frost, lawn } from '../genesis/lawn'
 import { burden, crowns, limbs, type Source } from '../genesis/farview'
@@ -101,6 +102,7 @@ export function* stands(
 ) {
   const scene = root.getScene()
   const { patches, shade, size } = yield* scattering(data, climate)
+  const held = shading(data)
   yield
   // A warm station can still have no woody plants. Its grass, flowers,
   // and litter use their own shapes, never the tree cards or their shadows.
@@ -171,6 +173,7 @@ export function* stands(
           data,
           patches,
           (projected ??= opacity({ pixels: crownPixels, size: atlasSize })),
+          held,
         )
       : undefined
   const fastLight = cascade
@@ -388,24 +391,33 @@ export function* stands(
     laden.push(mat)
     return mat
   }
-  function own(name: string, slots: number, room: number, fine: boolean) {
-    const mesh = new Mesh(name, scene)
-    mesh.isPickable = false
-    mesh.parent = root
-    mesh.alwaysSelectAsActiveMesh = true
-    mesh.metadata = { skipRadiance: true }
-    const mat = grown(name, ['position', 'own', 'trait', 'treeNormal'], [])
-    const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, dry)
+  /** `leaves`: how many a tree holds, and how many are drawn in all. */
+  function own(name: string, slots: number, room: number, fine: boolean, leaves?: readonly [room: number, most: number]) {
+    const blank = (name: string) => {
+      const mesh = new Mesh(name, scene)
+      mesh.isPickable = false
+      mesh.parent = root
+      mesh.alwaysSelectAsActiveMesh = true
+      mesh.metadata = { skipRadiance: true }
+      return mesh
+    }
+    const mesh = blank(name),
+      crown = leaves && blank(name + ' • leaves')
+    const shown = crown && { mesh: crown, material: grown(crown.name, ['sheaf'], ['leafage', 'sprigs'], foliage(leaves[0])), room: leaves[0], most: leaves[1] }
+    const mat = grown(name, ['position', 'own', 'trait', 'treeNormal'], [], leaves ? undefined : barkless)
+    const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, dry, shown)
     mesh.material = mat
+    if (shown) shown.mesh.material = shown.material
     return plot
   }
   type Plot = ReturnType<typeof grove>
-  // At most 450,000 triangles when every slot is full: 98, 240, 67 and 44.
+  // At most 595,000 triangles when every slot is full: 290 for the leaves of
+  // trees, about 110 for their wood, 67 and 44 for the plants below them.
   const slots = { trees: 8, herbs: 14 }
   yield
-  const close20 = trees && hire ? own('Grown trees', slots.trees, 6144, true) : undefined
+  const close20 = trees && hire ? own('Grown trees', slots.trees, 6144, true, [32768, 48000]) : undefined
   if (close20) yield
-  const close55 = trees && hire ? own('Grown trees further off', 100, 1200, false) : undefined
+  const close55 = trees && hire ? own('Grown trees further off', 100, 1200, false, [8192, 25000]) : undefined
   if (close55) yield
   const herb10 = trees && hire ? own('Grown plants', slots.herbs, 2400, true) : undefined
   if (herb10) yield
@@ -416,7 +428,7 @@ export function* stands(
   const friends = hire && company(data)
   const shelf = hire && stock(scene, (mesh) => {
     mesh.parent = root
-    return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], stocked)
+    return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], (s) => stocked(barkless(s)))
   }, 4101, hire, dry)
   yield
   const crowd = { plants: [] as (Float32Array | number[])[], x: Infinity, y: 0, z: 0 }
@@ -425,7 +437,7 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
   }
-  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101, dry) : undefined
+  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry) : undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root
@@ -725,7 +737,7 @@ export function* stands(
       light.set(x, y, z)
       lightDirty = true
       if (!woodland) return
-      yield* castingCrowns(patches, shade, size, x, y, z, data.at)
+      yield* castingCrowns(patches, shade, size, x, y, z, data.at, held)
       yield
       cover.update(shade)
     },

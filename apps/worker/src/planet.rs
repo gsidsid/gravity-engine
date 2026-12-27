@@ -8,7 +8,7 @@ mod home;
 mod roads;
 mod seracs;
 mod settlement;
-mod solid;
+pub(crate) mod solid;
 mod stones;
 mod sweep;
 use gravity_environment::planet::{
@@ -716,18 +716,39 @@ impl World {
         let thick = near.iter().fold(thick, |m, v| m.max(v[1]));
         [share, grows(s.east), -grows(s.north), thick]
     }
+
+    /// Volcanoes around the middle of the chart: how crowded they are, their
+    /// age there, how much that grows per metre east and south, and how runny
+    /// their lava is. Not a number where the land has none.
+    fn volcanoes(&self) -> [f64; 5] {
+        const REACH_M: f64 = 4_000.;
+        let fire = |way: Vec3| self.planet.fire_at(way).ok().filter(|f| f.share > 0.05);
+        let Some((s, here)) = self.seat.and_then(|s| Some((s, fire(s.up)?))) else {
+            return [f64::NAN; 5];
+        };
+        let turn = REACH_M / self.planet.definition().radius_m;
+        let age = |way: Vec3| fire((s.up + way * turn).normalize()).map_or(here.age, |f| f.age);
+        let grows = |way: Vec3| (age(way) - age(-way)) / (2. * REACH_M);
+        [
+            here.share,
+            here.age,
+            grows(s.east),
+            -grows(s.north),
+            here.runny,
+        ]
+    }
 }
 
 fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8> {
     // LE header: revision, rows, wave count, cover channels, mean water level,
-    // the wind, east and south, and the ice on the sea. The aligned double
-    // arrays precede the two packed float textures, and twelve bytes of soil for
+    // the wind, east and south, the ice on the sea, and the volcanoes. The
+    // aligned double arrays precede the two packed float textures, and twelve bytes of soil for
     // each vertex come last.
     let sea = w.sea.as_ref();
     let count = sea.map_or(0, |s| s.waves.len());
-    let mut out = Vec::with_capacity(72 + 40 * count + 16 * east.len() + 60 * surface.len());
+    let mut out = Vec::with_capacity(112 + 40 * count + 16 * east.len() + 60 * surface.len());
     out.extend(
-        [4, east.len() as u32, count as u32, 8]
+        [5, east.len() as u32, count as u32, 8]
             .into_iter()
             .flat_map(u32::to_le_bytes),
     );
@@ -736,6 +757,7 @@ fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8
     let [e, n] = w.planet.climate_at(up).map_or([1., 0.], |z| z.wind_m_s);
     out.extend([e, -n].into_iter().flat_map(f64::to_le_bytes));
     out.extend(w.pack_ice().into_iter().flat_map(f64::to_le_bytes));
+    out.extend(w.volcanoes().into_iter().flat_map(f64::to_le_bytes));
     if let Some(sea) = sea {
         for v in &sea.waves {
             out.extend(
@@ -929,7 +951,10 @@ fn earth(s: &Soil) -> [u8; 12] {
 
 /// Still water from half a metre below the ground, 0, to 1.5 m above it, 255.
 fn pool(s: &Surface) -> u8 {
-    unit((s.pool_m + 0.5) / 2.)
+    depth(s.pool_m)
+}
+fn depth(metres: f64) -> u8 {
+    unit((metres + 0.5) / 2.)
 }
 
 /// What plants ask of the ground.
@@ -946,9 +971,11 @@ fn growth(s: &Surface) -> [u8; 24] {
 
 /// Heights of every `stride`-th lattice vertex, `half` strides to each side of
 /// a place `at` metres east and south of the site, in rows `from..to`. Plants and
-/// rocks stand on it. Behind the heights (f32) come 24 bytes for each vertex:
+/// rocks stand on it. Behind the heights (f32) come 27 bytes for each vertex:
 /// moisture, bare rock, temperature above 200 K, still water, eight covers and twelve of
-/// `earth`, as in a tile. The coarse survey is too wide away from the site to say what grows.
+/// `earth`, as in a tile, then the still water half a stride to the east, to the south and
+/// to both, since a creek is narrower than a stride. The coarse survey is too wide away from
+/// the site to say what grows.
 pub fn seat(
     input: &str,
     stride: u32,
@@ -967,14 +994,28 @@ pub fn seat(
     let (half, step) = (half as i32, stride as i32);
     let mut memo = w.memo.borrow_mut();
     let count = (2 * half as usize + 1) * (to - from) as usize;
-    let mut out = Vec::with_capacity(28 * count);
-    let mut ground = Vec::with_capacity(24 * count);
+    let mut out = Vec::with_capacity(31 * count);
+    let mut ground = Vec::with_capacity(27 * count);
     for j in from as i32 - half..to as i32 - half {
         for i in -half..=half {
             let s = land.vertex(&mut memo, x + i * step, z + j * step, stride);
             let s = s.ok_or("no even lattice")?;
             out.extend((s.height_m as f32).to_le_bytes());
             ground.extend(growth(&s));
+            let own = pool(&s);
+            let mut between = [own; 3];
+            // Dry land has no creeks. In a swamp the depth beside a vertex differs
+            // by its own relief alone, and that is quick to work out.
+            if own > 0 && step % 2 == 0 {
+                let half = step / 2;
+                let (x, z) = (x + i * step, z + j * step);
+                let mire = |a, b, stride| land.mire(x + a, z + b, stride).ok_or("no even lattice");
+                let level = s.pool_m + mire(0, 0, stride)?;
+                for (to, [a, b]) in between.iter_mut().zip([[half, 0], [0, half], [half, half]]) {
+                    *to = depth(level - mire(a, b, stride / 2)?);
+                }
+            }
+            ground.extend(between);
         }
     }
     out.extend(ground);
@@ -1613,6 +1654,43 @@ mod tests {
     }
 
     #[test]
+    fn plants_know_the_creeks_between_the_points_of_their_grid() {
+        let key = json!({"theme":"marsh","seed":2026,"port":false,"globe":true,
+            "place":[39_265_600,-156_583_800]})
+        .to_string();
+        let (half, at) = (40_i32, [128., 1536.]);
+        let row = 2 * half as usize + 1;
+        let bytes = seat(&key, 2, half as u32, 0, row as u32, at).unwrap();
+        let w = read(&key).unwrap();
+        let land = w.land.as_ref().unwrap();
+        let [x, z] = middle(at).unwrap();
+        let mut memo = Memo::default();
+        // On a bank or in the water: what a tree has to know.
+        let (mut all, mut wrong, mut missed) = (0, 0, 0);
+        for k in 0..row * row {
+            let record = &bytes[4 * row * row + 27 * k..][..27];
+            if record[3] == 0 {
+                continue;
+            }
+            let (i, j) = ((k % row) as i32 - half, (k / row) as i32 - half);
+            for (n, [a, b]) in [[1, 0], [0, 1], [1, 1]].into_iter().enumerate() {
+                let s = land.vertex(&mut memo, x + 2 * i + a, z + 2 * j + b, 1);
+                let wet = |byte: u8| f64::from(byte) / 127.5 - 0.5 > -0.1;
+                let is = wet(pool(&s.unwrap()));
+                all += 1;
+                wrong += i32::from(is != wet(record[24 + n]));
+                missed += i32::from(is != wet(record[3]));
+            }
+        }
+        println!("{wrong} of {all} wrong, {missed} without the creeks");
+        assert!(all > 10_000 && missed > 1000, "{all} {missed}");
+        assert!(
+            wrong * 25 < all && wrong * 5 < missed,
+            "{wrong} of {all}, {missed}"
+        );
+    }
+
+    #[test]
     fn a_flight_can_start_anywhere_and_its_survey_can_move() {
         let key = |place: [i32; 2]| {
             json!({"theme":"badlands","seed":39,"port":false,"place":place}).to_string()
@@ -1637,8 +1715,8 @@ mod tests {
                 for i in 4..row {
                     let (a, b) = (j * row + i, (j + 2) * row + i - 4);
                     assert_eq!(here[4 * a..4 * a + 4], moved[4 * b..4 * b + 4]);
-                    let (a, b) = (4 * row * row + 24 * a, 4 * row * row + 24 * b);
-                    assert_eq!(here[a..a + 24], moved[b..b + 24]);
+                    let (a, b) = (4 * row * row + 27 * a, 4 * row * row + 27 * b);
+                    assert_eq!(here[a..a + 27], moved[b..b + 27]);
                 }
             }
             assert!(seat(&key, 16, half, 0, 1, [3., 0.]).is_err());

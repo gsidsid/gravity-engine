@@ -4,6 +4,7 @@
 //! cells towards the rim. A lattice has the same small cell everywhere. It
 //! keeps only the blocks around recent queries, and a block always holds the
 //! same values, so the order of queries never shows.
+use super::super::marsh;
 use super::{Chart, Memo, Planet, Surface};
 use std::{
     collections::HashMap,
@@ -67,6 +68,14 @@ impl Lattice {
         let n = self.direction(i, j);
         self.planet
             .sample_height(n, self.cell * f64::from(stride), memo)
+    }
+
+    /// Relief that a swamp would have at a vertex, over its water.
+    pub fn mire(&self, i: i32, j: i32, stride: u32) -> f64 {
+        let n = self.direction(i, j);
+        let d = self.planet.definition();
+        let field = (n * d.radius_m).into();
+        marsh::relief(d.seed, field, self.cell * f64::from(stride))
     }
 
     fn block(&self, key: [i32; 2]) -> Arc<Block> {

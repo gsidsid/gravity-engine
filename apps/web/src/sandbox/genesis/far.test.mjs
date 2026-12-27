@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { boughs, habits, levels, most, pack, person, pieces, sides } from './far.ts'
+import { boughs, habits, held, levels, most, pack, person, pieces, sides } from './far.ts'
 import { grow } from './grow.ts'
 import { natives } from './natives.ts'
 import { glance, order } from './order.ts'
@@ -112,4 +112,19 @@ test('a first glance holds every tree in the picture, and few others', () => {
   assert.ok(shown.length < trees.length / 4 / 2)
   const away = (i) => Math.hypot(trees[4 * i] - eye.x, trees[4 * i + 2] - eye.z)
   assert.ok(away(shown[0]) < away(shown.at(-1)))
+})
+
+test('a distant tree has room for every bend of its trunk and its branches', () => {
+  for (const species of [0, 3, 8, 9, 10, 11, 12])
+    for (let i = 0; i < 12; i++) {
+      const height = natives[species].genome.height_m,
+        { trunk, list } = boughs({ species, x: 13 * i, z: 5, height, seed: 0.37 }, 7)
+      const most = (points, limit, what) => {
+        const far = Math.max(...points.flat().map(Math.abs)) / height
+        assert.ok(far <= limit, `${natives[species].id}: ${what} ${far.toFixed(3)}`)
+      }
+      most(trunk.map((p) => [p[0], p[2]]), held.off, 'trunk')
+      most(list.map((b) => [b.foot[0], b.foot[2]]), held.off, 'foot of a branch')
+      most(list.map((b) => [0, 1, 2].map((k) => b.middle[k] - 0.5 * (b.foot[k] + b.tip[k]))), held.bow, 'bow')
+    }
 })

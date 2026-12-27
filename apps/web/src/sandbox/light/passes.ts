@@ -13,7 +13,7 @@ import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
 import { iceLight } from '../sky/approach'
-import { cloudFace } from '../sky/cloudscape'
+import { cloudFace, cloudOnto } from '../sky/cloudscape'
 
 const head = `
 precision highp float;
@@ -698,10 +698,10 @@ uniform highp sampler2D depthMap;
 uniform sampler2D surfaceMeta,landLight,cloudLight,cloudAway;
 uniform mat4 landView,cloudView;
 uniform vec3 landReach,sunward;
-uniform float cloudy;
+uniform float cloudy,aloft,planetKm;
 ${film}
 ${iceLight}
-${cloudFace}
+${cloudOnto}
 void main(){
   ivec2 q=ivec2(gl_FragCoord.xy);
   float z=texelFetch(depthMap,q,0).r;
@@ -712,11 +712,14 @@ void main(){
   // Ships and other moving objects never become part of the planet.
   float share=0.;
   vec3 planet=vec3(0.);
+  float land=0.;
   if(landReach.z>0.&&km>landReach.x&&int(texelFetch(surfaceMeta,q,0).a*255.+.5)<8){
     vec4 there=landView*vec4(ray,0.);
     if(there.w>0.&&all(lessThanEqual(abs(there.xy),vec2(there.w)))){
       share=landReach.z*smoothstep(landReach.x,landReach.y,km);
-      planet=film(textureLod(landLight,there.xy/there.w*.5+.5,0.).rgb);
+      vec4 lit=textureLod(landLight,there.xy/there.w*.5+.5,0.);
+      planet=adopt(film(lit.rgb));
+      land=planetKm/max(1e-5,lit.a);
     }
   }
   vec3 colour=vec3(0.);
@@ -728,21 +731,30 @@ void main(){
       vec2 spot=there.xy/there.w*.5+.5,rim=.5/vec2(textureSize(cloudLight,0)),side=rim*vec2(1.,-1.);
       vec4 bank=.25*(textureLod(cloudLight,spot+rim,0.)+textureLod(cloudLight,spot-rim,0.)
         +textureLod(cloudLight,spot+side,0.)+textureLod(cloudLight,spot-side,0.));
-      if(share>0.)planet=sqrt(max(vec3(0.),bank.rgb+planet*planet*bank.a));
-      if(share<1.&&bank.a<.996){
+      if(bank.a<.996){
         vec3 far=.25*(textureLod(cloudAway,spot+rim,0.).rgb+textureLod(cloudAway,spot-rim,0.).rgb
           +textureLod(cloudAway,spot+side,0.).rgb+textureLod(cloudAway,spot-side,0.).rgb);
-        // High ice stays behind local mountains. A slope that rises into
-        // a cloud sinks into it softly, and a nearby ship stays in sight.
-        float body=1.-bank.a-far.g;
-        if(body>=.004){
-          alpha=(1.-share)*body*cloudBefore(far,body,km)*smoothstep(.08,.6,km);
-          colour=alpha*adopt(sqrt(max(bank.rgb-far.g*iceLight(sunward.y),vec3(0.))/body));
+        // Both depths see the same cloud and high ice as the sky. Blend
+        // in the light units of the target before the final film response.
+        vec3 ice=iceLight(sunward.y);
+        float above=aboveIce(aloft);
+        if(share>0.){
+          vec4 seen=cloudOnto(bank,far,ice,ray.y,above,land);
+          float body=1.-seen.a;
+          if(body>=.004)planet=mix(planet,adopt(sqrt(max(seen.rgb,vec3(0.))/body)),body);
+        }
+        if(share<1.){
+          vec4 seen=cloudOnto(bank,far,ice,ray.y,above,km);
+          float body=1.-seen.a;
+          if(body>=.004){
+            alpha=(1.-share)*body;
+            colour=alpha*adopt(sqrt(max(seen.rgb,vec3(0.))/body));
+          }
         }
       }
     }
   }
-  if(share>0.)colour+=share*adopt(planet);
+  colour+=share*planet;
   alpha+=share;
   if(alpha<=0.)discard;
   // ALPHA_COMBINE applies alpha once, to the sum of both contributions.
@@ -771,6 +783,7 @@ vec3 wake(vec3 c){return c/max(.001,1.-max(c.r,max(c.g,c.b)));}
 ${cloudFace}
 // What the sky shows is not all infinitely far away: the ground of the planet from
 // high above, and clouds. In metres.
+float veil=0.; // share that clouds cover
 float skyDepth(vec3 ray){
   float away=1e9;
   if(planet.w>0.){
@@ -782,9 +795,15 @@ float skyDepth(vec3 ray){
   if(cloudy>.5&&there.w>0.&&all(lessThan(abs(spot-.5),vec2(.5)))){
     vec3 far=textureLod(cloudAway,spot,0.).rgb;
     float body=1.-textureLod(cloudLight,spot,0.).a-far.g;
-    if(body>.12)away=min(away,1000.*cloudFace(far,body));
+    if(body>.12){away=min(away,1000.*cloudFace(far,body));veil=body;}
   }
   return away;
+}
+// How far two things on one ray moved apart since the last frame, in points.
+float drift(vec3 p,vec3 q){
+  vec4 a=before(p,false),b=before(q,false);
+  if(a.w<=1e-5||b.w<=1e-5)return 8.;
+  return length((a.xy/a.w-b.xy/b.w)*.5*target);
 }
 vec4 pastAt(vec2 uv){
   // Catmull-Rom through bilinear fetches.
@@ -828,18 +847,22 @@ void main(){
   int code=int(texelFetch(surfaceMeta,front,0).a*255.+.5);
   bool sky=nearest>=.9999995,ship=!sky&&(code/8==1||depth<shipDepth);
   int body=code/8-2;
-  // Project cloud banks at their own distance. Lens rotation alone is
-  // enough for an empty sky. Alpha tags hull, ground and sky separately.
+  // Resolve ground through thin clouds and follow the nearer bank only
+  // when it contributes most. Empty sky only rotates.
   vec2 centreUV=(vec2(front)+.5)/full;
   vec3 P=worldAt(centreUV,depth);
   bool distant=sky;
+  float apart=0.;
   if(sky||(!ship&&cloudy>.5&&depth>600.)){
     vec3 ray=normalize(mat3(observer)*viewRay(centreUV));
     float away=skyDepth(ray);
-    if(away>0.&&away<1e8&&(sky||away<distance(P,observer[3].xyz))){
-      P=observer[3].xyz+ray*away;
-      distant=false;
-      sky=true;
+    if(away>0.&&away<1e8){
+      vec3 there=observer[3].xyz+ray*away;
+      if(sky){P=there;distant=false;}
+      else if(veil>0.&&away<distance(P,observer[3].xyz)){
+        apart=drift(P,there);
+        if(veil>.5){P=there;sky=true;}
+      }
     }
   }
   float tag=sky?0.:(ship?-1.:1.)*min(depth,65000.);
@@ -866,12 +889,12 @@ void main(){
   float swaying=code/8==${restless}?1.:(code&7)==3?smoothstep(1.,14.,gale):0.;
   // So does ground under blowing snow or sand.
   swaying=max(swaying,smoothstep(.02,.3,blown));
-  if(moving>.5||sky||swaying>0.){
+  if(moving>.5||sky||apart>0.||swaying>0.){
     float reach=mix(1.6,1.,clamp(speed*.2+.5*swaying,0.,1.));
     vec3 v=history-mean,u=abs(v/max(square*reach,vec3(.0018)));
     float m=max(u.x,max(u.y,u.z));
     if(m>1.)history=mean+v/m;
-    hold=min(hold,mix(9.,3.,clamp(speed*.075+.75*swaying,0.,1.)));
+    hold=min(hold,mix(mix(9.,3.,clamp(speed*.075+.75*swaying,0.,1.)),1.5,smoothstep(1.,8.,apart)));
     hold*=1.-.8*smoothstep(1.5,5.,m);
   }else{
     // A still picture gathers many frames. Where finer ground, a texture or

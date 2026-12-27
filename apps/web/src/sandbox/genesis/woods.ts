@@ -10,11 +10,12 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
 import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
-import { across, bodyRoom, bunches, handover, share, tile } from './farview'
+import { across, bodyRoom, bundles, handover, quadsFrom, standIn, tile } from './farview'
 import { natives, organs, wooded } from './natives'
 import type { Ask } from './order.worker'
 import { glance, type Eye } from './order'
 import { inSight } from '../land/footprint'
+import { sprigmap } from './sprigmap'
 import type { Dryness } from './grove'
 
 // Keeps the forest around the camera in memory: a body for each of the nearest
@@ -130,49 +131,43 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   let rootMin = limbRoom, rootMax = 0
   const lengths = new Uint16Array(limbRoom)
 
-  // Near, middle and far share one table and differ in how many sprays and
-  // bends they can show. A tree fern has 30 branches and a spruce 170, so each
-  // comes in several sizes: a corner costs time where it has nothing to show too.
-  const reaches = [58, 84, 130, 200, handover.open[1]]
-  type Rows = (from: number, second?: boolean) => number
-  const shapes: Rows[] = [
-    () => 36,
-    () => 66,
-    () => few,
+  // All distances share one table and differ in how many quads they have,
+  // because quads that show nothing still cost time. Trees have fewer leaves
+  // further off. Plants told in pieces come in several sizes: a tree fern has
+  // 30 pieces and a bamboo 120.
+  const reaches = [52, 64, 80, 100, 130, 200, handover.open[1]]
+  type Pieces = (from: number) => { pieces: number; cards: number }
+  const shapes: Pieces[] = [
+    () => ({ pieces: 35, cards: 2 }),
+    () => ({ pieces: 65, cards: 2 }),
+    () => ({ pieces: few - 1, cards: 2 }),
     // As many fans, which have no second card.
-    (_, second) => (second ? 0 : few),
+    () => ({ pieces: few - 1, cards: 1 }),
     // Stems and small leaves in bunches, as on bamboo.
-    (d, second) => (second && !bunches(d, true) ? 0 : stalks + 1 + Math.ceil((few - stalks) * bunches(d, second))),
-    (d, second) => Math.min(most, Math.ceil(most * share(d, second)) + 1),
+    (d) => ({ pieces: stalks + Math.ceil((few - stalks) * bundles(d)), cards: bundles(d, true) ? 2 : 1 }),
   ]
   const shapeOf = (species: number, count: number, stems: number) => {
     const { form, leaf } = natives[species]
+    if (form === 'boughs') return shapes.length
     if (count <= 66) return count <= 36 ? 0 : 1
-    if (form === 'boughs') return 5
     if (leaf === organs.fan || leaf === organs.none) return 3
     // Bunches thin out behind the stems, so there must be room for all of those.
     return leaf === organs.frond || stems > stalks ? 2 : 4
   }
-  const rings = reaches.flatMap((_, i) => shapes.map((shape, of) => {
+  const sizes = shapes.length + 1
+  const rings = reaches.flatMap((_, i) => Array.from({ length: sizes }, (_, of) => {
     const mesh = new Mesh('Woods ' + i + ' ' + of, scene)
     const from = i ? reaches[i - 1] : handover.near[0]
-    const branches = shape(from),
-      doubled = shape(from, true)
+    const told = shapes[of]?.(from),
+      bends = i ? 1 : 2,
+      quads = told ? 4 + told.pieces * told.cards * bends : quadsFrom(from - 7),
+      way = bends + 4 * (told?.cards ?? 1)
     const corner: number[] = [],
       index: number[] = []
-    // Plant records have variable branch counts. Each branch
-    // owns a contiguous prefix so the largest active record bounds a draw.
-    const ends = new Uint16Array(branches + 1)
-    for (let b = 0; b < branches; b++) {
-      for (const card of b && b < doubled ? [0, 1] : [0]) {
-        const rows = b === 0 ? 4 : i === 0 ? (card ? 1 : 2) : 1
-        for (let r = 0; r <= rows; r++) {
-          const v = corner.length / 4
-          corner.push(b, card, r / rows, -1, b, card, r / rows, 1)
-          if (r) index.push(v - 2, v - 1, v + 1, v - 2, v + 1, v)
-        }
-      }
-      ends[b + 1] = index.length
+    for (let q = 0; q < quads; q++) {
+      const v = q * 4
+      corner.push(q, way, 0, -1, q, way, 0, 1, q, way, 1, 1, q, way, 1, -1)
+      index.push(v, v + 1, v + 2, v, v + 2, v + 3)
     }
     mesh.setVerticesData('position', new Float32Array((corner.length / 4) * 3))
     mesh.setVerticesData('corner', corner, false, 4)
@@ -184,12 +179,12 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     const stream = new Buffer(engine, list, true, 2, false, true, true)
     mesh.setVerticesBuffer(new VertexBuffer(engine, stream, 'plot', true, false, 2, true, 0, 1, VertexBuffer.UNSIGNED_SHORT, false, true))
     mesh.setEnabled(false)
-    return { mesh, list, stream, ends, longest: 0, dirty: false, previous: 0, shown: 0 }
+    return { mesh, list, stream, quads, per: told ? told.cards * bends : 0, longest: 0, dirty: false, previous: 0, shown: 0 }
   }))
   const shaped = new Uint8Array(limbRoom)
   const material = make(rings[0].mesh)
   for (const r of rings) r.mesh.material = material
-  material.setTexture('limbs', limbs).setTexture('roots', roots)
+  material.setTexture('limbs', limbs).setTexture('sprigs', sprigmap(scene)).setTexture('roots', roots)
 
   const near = slots(limbRoom),
     all = slots(bodyRoom)
@@ -254,6 +249,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
         const { r, k } = read(id)
         engine.updateTextureData(limbs.getInternalTexture()!, g.table, 0, slot, most, 1)
         for (let q = 0; q < 8; q++) table[((q >> 2) * limbRoom + slot) * 4 + (q & 3)] = r[k + q]
+        table[(limbRoom + slot) * 4 + 3] += dry(r[k + 7], r[k], r[k + 2])
         table[(2 * limbRoom + slot) * 4] = fullness(r[k + 6])
         table[(2 * limbRoom + slot) * 4 + 1] = g.leaf
         shaped[slot] = shapeOf(r[k + 7], g.count, g.table[3] >>> 16)
@@ -352,9 +348,9 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       const along = dx * gaze.x + mid * gaze.y + dz * gaze.z
       if (!inSight(view, along, dx * dx + mid * mid + dz * dz, 0.75 * h)) continue
       const at = reaches.findIndex((to) => d < to + 7)
-      const ring = rings[(at < 0 ? reaches.length - 1 : at) * shapes.length + shaped[slot]]
-      // Bit 15 tells the shader a nearer form is actually being drawn.
-      const entry = slot | (close ? 32768 : 0)
+      const ring = rings[(at < 0 ? reaches.length - 1 : at) * sizes + shaped[slot]]
+      // Keep all branches until a nearer form is actually being drawn.
+      const entry = slot | (close ? 0 : standIn)
       if (ring.list[ring.shown] !== entry) ring.dirty = true
       ring.list[ring.shown++] = entry
       ring.longest = Math.max(ring.longest, lengths[slot])
@@ -370,7 +366,9 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       if (r.shown && (r.dirty || r.previous !== r.shown))
         r.stream.updateDirectly(r.list.subarray(0, r.shown), 0, undefined, true)
       r.previous = r.shown
-      const count = r.ends[Math.min(r.ends.length - 1, r.longest)]
+      // A plant told in pieces has one prefix of quads. Trees with leaf
+      // bunches repeat limbs to fill the whole distance-dependent ring.
+      const count = 6 * (r.per ? Math.min(r.quads, 4 + r.per * Math.max(0, r.longest - 1)) : r.quads)
       if (r.shown) r.mesh.subMeshes[0].indexCount = count
       stats.branches += r.shown
       stats.triangles += r.shown * count / 3
