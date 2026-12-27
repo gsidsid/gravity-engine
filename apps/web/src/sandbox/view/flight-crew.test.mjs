@@ -4,9 +4,9 @@ import {emptySeat,seating} from '../simulation/survey.ts'
 import {keepRoads} from '../simulation/roadPlan.ts'
 import {crew} from './crew.ts'
 
-function flight(t,cores,seed=701,preparing=false) {
+function flight(t,cores,seed=701,preparing=false,port=true) {
   const before=globalThis.Worker, workers=[], jobs=[], replies=[]
-  const world={theme:'ice',seed,port:true}
+  const world={theme:'ice',seed,port}
   let now=0,peak=0
   t.mock.timers.enable({apis:['setTimeout']})
   t.mock.method(performance,'now',()=>now)
@@ -29,7 +29,7 @@ function flight(t,cores,seed=701,preparing=false) {
     delete navigator.hardwareConcurrency
   })
   const plan=Float64Array.of(104)
-  keepRoads({world,numbers:plan})
+  if(port)keepRoads({world,numbers:plan})
   team.meet()
   team.departure(preparing)
   function finish(){
@@ -51,6 +51,27 @@ function flight(t,cores,seed=701,preparing=false) {
     tick(ms){now+=ms;t.mock.timers.tick(ms)},
   }
 }
+
+test('a brief gap between opening tile families keeps the non-port crew until continuous idle',t=>{
+  const f=flight(t,8,708,false,false)
+  const opening=f.active()
+  assert.equal(opening.length,6)
+  f.tick(80)
+  for(let i=0;i<8;i++)f.ask(i)
+  assert.equal(f.queued().filter(Boolean).length,6)
+  f.tick(220)
+  assert.deepEqual(f.active(),opening)
+  f.finish()
+  f.tick(100)
+  for(let i=8;i<16;i++)f.ask(i)
+  f.finish()
+  f.tick(100)
+  assert.deepEqual(f.active(),opening)
+  assert.equal(f.replies.filter(r=>r.kind==='tile'&&r.to===1).length,16)
+  f.tick(80)
+  assert.equal(f.active().length,3)
+  assert.equal(f.peak(),6)
+})
 
 test('a returning flight can reclaim the opening crew with the same roads and no duplicate jobs', t=>{
   const f=flight(t,12)

@@ -71,8 +71,10 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  // Two late 80 ms render frames. A stop or a trip above the contact
  // surface releases both preferences even if travel stops being called.
  const recent=160
+ let idle:ReturnType<typeof setTimeout>|undefined
  function hand(){
    if(!queue.length)return
+   if(idle!==undefined){clearTimeout(idle);idle=undefined}
    // A worker can finish a close tile during a single scene upload.
    // First use every free hand, then let each take ONE more requested
    // tile from the same eight already in flight. Keep the contact hand
@@ -246,6 +248,21 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      else h.worker.postMessage({kind:'retire'})
    }
  }
+ function rest(afterPause=false){
+   if(closed||unseated||hands.length<=3)return
+   if(opening){
+     if(queue.length||hands.some(h=>h.busy))return
+     // Shared samples can finish a whole family between scene frames.
+     // Let the next visible children arrive before dismissing the
+     // launch crew. A full footprint still releases them immediately.
+     if(!afterPause&&!first.port&&!passing&&!moved&&!blind){
+       idle??=setTimeout(()=>{idle=undefined;rest(true)},recent)
+       return
+     }
+     opening=0
+   }
+   if(timer===undefined&&!departing)retire()
+ }
  let until=0,lastStart=-Infinity,timer:ReturnType<typeof setTimeout>|undefined
  const coast=2000
  function slow(){
@@ -309,10 +326,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      if(data.kind==='seat')h.seating=false
      if(!h.busy&&leaving.delete(worker))worker.postMessage({kind:'retire'})
      try{settle(data)}catch(error){fail(String(error))}
-     if(!unseated&&hands.length>3&&(!opening||(!queue.length&&hands.every(h=>!h.busy)))){
-       opening=0
-       if(timer===undefined&&!departing)retire()
-     }
+     rest()
      hand()
    }
    worker.onerror=e=>{if(!closed)fail(e.message||'Terrain worker unavailable')}
@@ -444,6 +458,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
   },
   dispose(){
     closed=true
+    clearTimeout(idle)
     clearTimeout(timer)
     pending.clear()
     for(const w of [...hands.map(h=>h.worker),...leaving])w.terminate()
