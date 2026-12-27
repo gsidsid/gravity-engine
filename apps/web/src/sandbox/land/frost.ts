@@ -212,16 +212,27 @@ const steep = (height: (x: number, z: number) => number, x: number, z: number) =
       (height(x, z + 8) - height(x, z - 8)) / 16,
     )
 
-/** Share of a place that frost, water or bare silt takes from plants. `ground` stands
- * at the place already, `height` is that of the land in metres. */
-export function frost(data: { place?: Place; at?: readonly [number, number] }) {
+type Position = { place?: Place; at?: readonly [number, number] }
+type Ground = Pick<ReturnType<typeof reading>, 'yearly' | 'moist' | 'kelvin'>
+type Height = (x: number, z: number) => number
+
+/** Share of a place that frost, water or bare silt takes from plants. */
+export function frost(data: Position): (ground: Ground, height: Height, x: number, z: number) => number {
+  return exposure(data)
+}
+
+/** Planting only needs the result of comparing this fraction with one
+ * particular roll. Keep the full-valued function for the other callers. */
+export function frostTest(data: Position) {
+  const evaluate = exposure(data)
+  return (ground: Ground, height: Height, x: number, z: number, roll: number) =>
+    roll < evaluate(ground, height, x, z, roll)
+}
+
+function exposure(data: Position) {
   const stations = homes(data.place, data.at ?? [0, 0])
-  return (
-    ground: Pick<ReturnType<typeof reading>, 'yearly' | 'moist' | 'kelvin'>,
-    height: (x: number, z: number) => number,
-    x: number,
-    z: number,
-  ) => {
+  let col = NaN, row = NaN, local = stations
+  return (ground: Ground, height: Height, x: number, z: number, roll = -1) => {
     // A survey without a yearly mean reads as 200 K.
     const year = ground.yearly()
     if (year <= 200) return 0
@@ -229,18 +240,35 @@ export function frost(data: { place?: Place; at?: readonly [number, number] }) {
     if (cold <= 0.01) return 0
     // Nothing with roots lives where no summer day comes near to melting.
     const dead = 1 - smooth(263, 270, ground.kelvin())
-    if (dead >= 1) return 1
-    const grade = steep(height, x, z)
-    const { at, edge, gathers } = homeward(stations, x, z)
+    if (dead >= 1 || (roll >= 0 && dead > roll)) return dead
+    // Neighbouring plants usually occupy the same block. A station's
+    // distance advantage can change by at most one block diagonal from
+    // its centre to a corner. Beyond 1200 m its blend weight is zero and
+    // its boundary is farther than any ice field can extend.
+    const side = 160
+    const i = Math.floor(x / side), j = Math.floor(z / side)
+    if (i !== col || j !== row) {
+      col = i
+      row = j
+      const u = (i + .5) * side, v = (j + .5) * side
+      const away = stations.map(([a, b]) => Math.hypot(u - a, v - b))
+      const within = Math.min(...away) + 1200 + side * Math.SQRT2 + .001
+      local = stations.filter((_, k) => away[k] <= within)
+    }
+    const { at, edge, gathers } = homeward(local, x, z)
     const drop = 12 * smooth(268, 271.5, year)
-    const water = waterline(...at, ground.moist(), grade, gathers, edge, drop - 2.501) - drop
-    const wet = Math.max(dead, smooth(-0.3, 0.1, water))
+    const moist = ground.moist()
+    const siltCover = roll < 0 ? undefined : cold <= roll ? 0 : smooth(-0.03, 0.05, silt(...at, -0.03)) * cold
+    // Tilting the land can only decrease both water terms. If even
+    // flat ground is dry and uncovered, avoid four fine height samples.
+    if (siltCover !== undefined && siltCover <= roll &&
+      waterline(...at, moist, 0, gathers, edge, drop - .301) - drop <= -.3) return dead
+    const grade = steep(height, x, z)
+    const water = waterline(...at, moist, grade, gathers, edge, drop - 2.501) - drop
+    const wet = Math.max(dead, smooth(-.3, .1, water))
     if (water >= -1 || grade >= .1 || wet >= cold) return wet
-    const bare =
-      smooth(-0.03, 0.05, silt(...at, -0.03)) *
-      cold *
-      (1 - smooth(0.02, 0.1, grade)) *
-      (1 - smooth(-2.5, -1, water))
+    const cover = siltCover ?? smooth(-.03, .05, silt(...at, -.03)) * cold
+    const bare = cover * (1 - smooth(.02, .1, grade)) * (1 - smooth(-2.5, -1, water))
     return Math.max(wet, bare)
   }
 }

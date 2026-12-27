@@ -4,7 +4,7 @@ import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { plots, type Plot } from '../simulation/stations.ts'
 import type { Shading } from './company.ts'
 import { overtopping } from './crownLight.ts'
-import { frost } from './frost.ts'
+import { frost, frostTest } from './frost.ts'
 import { reading } from './reading.ts'
 import { retained, type Ranks, type Standing } from './standing.ts'
 import { drying } from './sere.ts'
@@ -85,7 +85,7 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
   const [midX, midZ] = data.at ?? [0, 0]
   const noise = lattice(seed + 61),
     read = reading(data),
-    frosted = frost(data),
+    frosted = frostTest(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const patches = new Map<number, Growing>()
   // The seed belongs to the plot. Workers can take alternate bands of rows
@@ -222,7 +222,7 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
     if ((data.port || data.town) && shape > smooth(clearance(data, x, z) / 48)) return
     // Bare rock has no soil for a tree. Low wood holds on longer, in its cracks.
     const hardy = species >= grown ? !natives[species].tree : species > 3
-    if (seeded(seed ^ 0x2f05, east, south) < frosted(read, land, x, z)) return
+    if (frosted(read, land, x, z, seeded(seed ^ 0x2f05, east, south))) return
     const bare = barren(data, x, z, read.cover(7))
     if (bare && seeded(seed ^ 0x51ab, east, south) < (hardy ? 1.02 * bare * bare : 1.15 * bare)) return
     const key = a + b * 1000

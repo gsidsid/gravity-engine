@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { boils, frost, homeward, shore } from '../src/sandbox/land/frost.ts'
+import { boils, frost, frostTest, homeward, shore } from '../src/sandbox/land/frost.ts'
 import { homes } from '../src/sandbox/simulation/stations.ts'
 
 const smooth = (a, b, x) => {
@@ -15,7 +15,7 @@ test('bounded frost placement matches the complete water and silt expressions ac
   for (const at of [[1408, 1408], [-2944, 2432], [-7552, -3968]]) {
     const data = { place: [52068900, -17662900], at }
     const seats = homes(data.place, at)
-    const tested = frost(data)
+    const tested = frost(data), rejected = frostTest(data)
     for (let i = 0; i < 4500; i++) {
       const x = at[0] + (sample() - .5) * 9216, z = at[1] + (sample() - .5) * 9216
       const year = 260 + 16 * sample(), summer = 264 + 22 * sample(), moist = sample()
@@ -30,6 +30,9 @@ test('bounded frost placement matches the complete water and silt expressions ac
         (1 - smooth(-2.5, -1, water))
       const expected = Math.max(1 - smooth(263, 270, summer), smooth(-.3, .1, water), bare)
       assert.equal(tested(ground, height, x, z), expected)
+      for (const roll of [sample(), expected, Math.max(0, expected - 1e-12), Math.min(1, expected + 1e-12)]) {
+        assert.equal(rejected(ground, height, x, z, roll), roll < expected)
+      }
       if (expected === 1) wet++
       else if (expected === 0) dry++
       else mottled++
