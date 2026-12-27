@@ -555,7 +555,8 @@ void main(){
   // The leaves of one spray share a normal here but point every way in truth:
   // a crown glitters a little and never flashes as one mirror.
   if(kind==3)D=.3183;
-  light+=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F*(kind==3?.35:1.));
+  vec3 solar=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F*(kind==3?.35:1.));
+  light+=solar;
   if(kind==3){
     float through=max(0.,-dot(N,sunward));
     light+=sunLight*sun*through*body*vec3(.9,1.1,.45)*.22;
@@ -578,6 +579,8 @@ void main(){
     light=max(light,sum/w*body*.3183*mix(1.,ao,.5));
   }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
+  // What lamps send here, as a white surface would show it.
+  vec3 lamplit=min(max(vec3(0.),light-solar)/max(body,vec3(.12)),vec3(30.));
   light+=body*b.rgb*ao;
   if(aboard(code)&&max(max(skinK.x,skinK.y),max(skinK.z,skinK.w))>620.){
     vec3 lp=(toShip*vec4(P,1.)).xyz,ln=normalize(mat3(toShip)*N);
@@ -599,7 +602,7 @@ void main(){
     vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);
     outColor=vec4(view>1.5&&view<2.5||view>4.5&&view<6.5?v:pack(v),1.);return;
   }
-  vec4 low=creepOver(P,N,eye,code<8&&(kind==1||kind==4),mix(1.,b.a,.7));
+  vec4 low=creepOver(P,N,eye,code<8&&(kind==1||kind==4),mix(1.,b.a,.7),lamplit);
   if(low.a<1.){light=light*low.a+low.rgb;seen=pack(light);}
   if(airMass.x>0.&&dust.x+fogBank.x>0.)light=throughWhirls(throughDust(light,P,eye,false),P,eye);
   outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),low.a);

@@ -216,8 +216,9 @@ float creepRule(vec2 wash){float j=dot(wash,wash);return smoothstep(.2,.8,j/(j+c
 float creepWeave(vec2 q,float px,float rule){
   return (rule<1.?creepWeave(q,px)*(1.-rule):0.)+(rule>0.?creepRays(q,px)*rule:0.);
 }
-// Returns light behind the sheet in alpha and that of the sheet itself.
-vec4 creepOver(vec3 P,vec3 N,vec3 eye,bool solid,float sunny){
+// Returns light behind the sheet in alpha and that of the sheet itself. Lamps
+// light it as they light the ground, or it would lie on bright snow as a stain.
+vec4 creepOver(vec3 P,vec3 N,vec3 eye,bool solid,float sunny,vec3 lamplit){
   if(creepAt.w<=0.)return vec4(0.,0.,0.,1.);
   vec2 g=(P.xz-creepAt.xy)*${(1 / cell_m).toFixed(6)},i=floor(g),f=g-i;
   float rim=min(min(g.x,g.y),float(${cells - 1})-max(g.x,g.y));
@@ -277,16 +278,16 @@ vec4 creepOver(vec3 P,vec3 N,vec3 eye,bool solid,float sunny){
   float lost=1.-exp(-path*sum*gain);
   vec3 ray=-V;float toward=max(0.,dot(ray,sunward));
   // So low the dust is thick enough to throw light back at the sun as well.
-  vec3 glow=dustGlow(ray)+dustTone.rgb*sunLight*sunny*.11;
+  vec3 glow=dustGlow(ray)+dustTone.rgb*(sunLight*sunny*.11+lamplit);
   // Snow is white and throws much of the light ahead.
   vec3 around=min(unpack(adopt(textureLod(sky,vec3(ray.x,.35,-ray.z),max(0.,skyMips-1.)).rgb)),vec3(6.));
-  vec3 snow=vec3(.84,.88,.93)*((skyMips>0.?around:unpack(adopt(fogTint)))*1.1+sunLight*sunny*(.17+.1*toward*toward+.4*pow(toward,9.)));
+  vec3 snow=vec3(.84,.88,.93)*((skyMips>0.?around:unpack(adopt(fogTint)))*1.1+sunLight*sunny*(.17+.1*toward*toward+.4*pow(toward,9.))+lamplit);
   // Only the light of the sun itself is cast into shade, so none under cloud.
   // Grains of snow hand nearly all of it on to the ground, sand less.
   float shade=0.;
   if(sunward.y>.02){
     float dense=smoothstep(low,low+.3,creepWeave(q+sunward.xz/max(.12,sunward.y)*.6*tall,px,rule));
-    vec3 sun=sunLight*sunny*sunward.y*.3183,rest=skyMips>0.?around:unpack(adopt(fogTint));
+    vec3 sun=sunLight*sunny*sunward.y*.3183,rest=lamplit+(skyMips>0.?around:unpack(adopt(fogTint)));
     shade=mix(.2,.07,stock.x/(stock.x+stock.y))*sun.g/(sun.g+rest.g+1e-4)*smoothstep(.02,.2,sunward.y)
       *(1.-exp(-(tall/max(.12,sunward.y))*(dense*dense+veil)*gain))*exp(-over/tall);
   }
