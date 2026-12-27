@@ -534,7 +534,7 @@ test('the contact disk is ready for an immediate turn away from the opening 4 m 
   }
 })
 
-function coldCorner(t, start, bearing, velocity, budget) {
+function coldCorner(t, start, bearing, velocity, budget, spare = 0) {
   let now = 1000, paid = 0
   t.mock.method(performance, 'now', () => now)
   const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
@@ -560,6 +560,12 @@ function coldCorner(t, start, bearing, velocity, budget) {
   }
   assert.ok(tiles.stats.lensReady && !tiles.stats.departureMissing)
   assert.ok(paid <= budget, 'unbounded departure ' + paid)
+  for (let i = 0; i < spare; i++) {
+    assert.ok(queue.length && queue.length <= 2)
+    answer(queue[0])
+    draw(velocity, 16)
+    assert.ok(tiles.stats.lensReady && !tiles.stats.departureMissing)
+  }
   const check = (x, z, step) => {
     const patch = [...tiles.handoff.shown.keys()].find(n =>
       Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z)
@@ -598,6 +604,16 @@ test('from a standstill under trees, both sides of the first corner and the skyl
   check(-3200,-200,16)
   check(-6000,200,32)
   check(-12500,400,64)
+})
+
+test('four spare replies after a stationary launch fill the 4 m shoulder before the first turn', t => {
+  const {eye, draw, check} =
+    coldCorner(t, [36,196,-40], [-.629,-.326,.706], Vector3.Zero(), 280, 4)
+  for (let i = 1; i <= 18; ++i) {
+    eye.set(36 - i * 6, 196 + i * 8, -40 - i * 32)
+    draw(new Vector3(-98,0,-526), 61)
+  }
+  check(-530,-560,4)
 })
 
 test('a stationary release leaves room for the first bearing across a 1 km corner', t => {

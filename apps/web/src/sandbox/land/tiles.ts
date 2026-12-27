@@ -559,13 +559,24 @@ export function createTiles(
         }
       }
     }
-    // While the other launch stages finish, send the two spare workers
-    // past the last low bank. After a long first frame a fast craft can
-    // already be crossing the sixth 4 m family. Follow its 16 m support
-    // as well. These requests never delay handover or enlarge the gate.
-    if (!survey.port && !horizon && course.y < 0 && !departureMissing && runway.length) {
+    // While other launch stages finish, keep the two spare workers busy.
+    // These requests never delay handover or enlarge the gate.
+    if (!survey.port && !horizon && course.y <= 0 && !departureMissing && runway.length) {
       const length = Math.hypot(gaze.x, gaze.z)
       if (length < .05) return
+      if (!course.y) {
+        // At rest, fill the gap between the two rear diagonal forecasts
+        // and the flanks of the launch view. Keep siblings together.
+        if (clearance < fine / 8) for (const side of [-1, 1]) {
+          const span = side * 2 * fine / length
+          const x = Math.floor((eye.x + span * gaze.z) / (cell * quads))
+          const z = Math.floor((eye.z - span * gaze.x) / (cell * quads))
+          if (supported(0, x, z, false)) requestFamily(node(0, x, z), -.6)
+        }
+        return
+      }
+      // After a long first frame a fast craft can already be crossing
+      // the sixth 4 m family. Follow its 16 m support as well.
       for (const level of [0, 2]) {
         const advance = (level ? 2.5 : 5.5) / (length * Math.hypot(1, .46))
         const size = cell * quads << level
