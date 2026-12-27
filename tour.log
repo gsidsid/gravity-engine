@@ -1,0 +1,12 @@
+forest&at=-49.7959,-93.5714,300 ready after 43.9 s
+forest&at=-49.7959,-93.5714,300 has no light map
+tree-spruce-far median 153.2 ms, best 132.6 ms, load 31
+forest&at=45.7457,132.6398,300 ready after 21.9 s
+forest&at=45.7457,132.6398,300 has no light map
+tree-maple-near median 85.0 ms, best 79.4 ms, load 27
+tree-maple median 103.0 ms, best 92.2 ms, load 28
+tree-maple-far median 103.3 ms, best 89.1 ms, load 30
+meadow&at=0.9311,79.1615,300 ready after 19.7 s
+meadow&at=0.9311,79.1615,300 has no light map
+grassland-2-ground median 84.9 ms, best 83.5 ms, load 35
+alpine&at=45.7457,132.6398,300 ready after 19.9 s
