@@ -165,6 +165,9 @@ float snowHeap(vec3 world){
   float px=max(length(dFdx(world)),length(dFdy(world)));
   return snowHeapAt(world+ladenPlace.xyz)*(1.-smoothstep(.12,.4,px));
 }
+// How much of the shape of what is drawn is smaller than a pixel. The edge of
+// the snow is then as wide as the shape was deep, so the mean stays the same.
+float snowBlur=0.;
 float snowPlant(vec3 world,vec3 normal,float share,float hold,float shelter,inout vec3 tone,inout float rough,inout vec3 n){
   vec3 site=world+ladenPlace.xyz;
   float px=max(length(dFdx(world)),length(dFdy(world)));
@@ -175,7 +178,7 @@ float snowPlant(vec3 world,vec3 normal,float share,float hold,float shelter,inou
   float cover=0.;
   float load=snowLoad(world,hold,shelter)*mix(.8,1.1,share);
   if(load>.002){
-    float limit=mix(1.08,-.12,min(1.,load)),soft=.10+.25*smoothstep(.01,.1,px);
+    float limit=mix(1.08,-.12,min(1.,load)),soft=.10+.25*smoothstep(.01,.1,px)+snowBlur;
     cover=smoothstep(limit-soft,limit+soft,normal.y+.5*(clump-.5)+.22*(crumb-.5));
     tone=mix(tone,ladenTone.rgb*(.9+.1*clump),cover);
     rough=mix(rough,ladenTone.a,cover);

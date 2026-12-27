@@ -329,6 +329,8 @@ uniform sampler2D bodies,habits;
 varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;varying vec3 ladenAt;
 // Share of its leaves that lie on the ground.
 flat varying float crownBare;
+// How far the wind takes the boughs along, as a share of their length.
+flat varying vec2 crownLee;
 // Needles or leaves; a cone, a ball or neither; reach; 0 old kind, 1 grown, 2 with a green stem.
 varying vec4 crownKind;
 // Height of the highest leaf, of the middle of the card, and fronds around the top.
@@ -377,6 +379,8 @@ vec2 crownAtSide(float turn_,float h){
     float off=abs(fract(turn_*crownSpan.z+1.1*h+.3*lumps(vec2(turn_*5.,h*7.),5,crownKey+3u))*2.-1.);
     r.x*=mix(1.,.45,off*sqrt(off));
   }
+  // In the wind the boughs stream to lee, as `sway` moves those of near trees.
+  if(dot(crownLee,crownLee)>0.)r.x*=1.+dot(crownLee,vec2(cos(turn_*6.2831853),sin(turn_*6.2831853)));
   return vec2(r.x*smoothstep(.0,.05,h)*(1.-smoothstep(crownSpan.x-.09,crownSpan.x,h)),r.y);
 }
 // Boughs lie over each other as shelves: each reaches furthest at its lower
@@ -520,7 +524,10 @@ void pose(){
   gKind=stem||twig_?1.:3.;gRough=stem||twig_?.9:.55;
   vec2 body=told?vec2(.8+.2*out_,.6+.4*out_):mix(crownLightAt(here/vec3(1.),sun,crownKind.z*crownForm.x,cone?1.:0.),vec2(1.),.65*crownBare);
   float shade=underneath*(1.-smoothstep(.08,.72,h));
-  if(laden.x+laden.y>.002&&snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:-.1)+.62*shelf+.5*max(0.,lookAt.y)+.45*snowHeap(ladenAt+here*crownTall),bulge.z)),stem?0.:.7,stem?.3:told?.85:conifer?.62:.5,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
+  // The same rule as for the leaves of near trees, so a tree keeps its snow as
+  // it goes further off. Shelves and heaps that are too small to see count too.
+  if(!stem)snowBlur=.28*smoothstep(.12,.4,crownFoot*crownTall)+.2*(1.-crownFine);
+  if(laden.x+laden.y>.002&&snowPlant(ladenAt+here*crownTall,stem?gN:vec3(bulge.x*.3,clamp((conifer?.22:.08)+.25*bulge.y+.3*shelf+.4*max(0.,lookAt.y)+.62*snowHeap(ladenAt+here*crownTall),-1.,1.),bulge.z*.3),stem?0.:.7,stem?.3:told?.85:conifer?.8:.6,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
   gSun=illumination.r*body.x*(1.-.57*shade)*mix(mix(neighbours.x,neighbours.y,sat((h-.25)/.3)),neighbours.z,sat((h-.55)/.3))*(1.+.8*shelf)*(1.+crownMass*.22-.62*gap);gAo=illumination.g*body.y*(1.-.18*shade)*(1.-.45*deep)*(1.+.45*shelf)*(1.+crownMass*.2-.5*gap);
 }
 `
@@ -532,13 +539,13 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
   if (from < 0 || to < 0) throw Error('Shader of the distant cards changed')
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', kindsGLSL + swayGLSL + 'uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;flat varying float crownBare;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;\n'),
+      before('void main(){', kindsGLSL + swayGLSL + 'uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;flat varying float crownBare;flat varying vec2 crownLee;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;\n'),
       // Which tree this is comes in, so that the order can change every few steps.
       ['attribute vec4 origin,detail;', 'attribute float pick;uniform highp sampler2D records;uniform highp usampler2D plots;vec4 origin,detail;vec2 plot;'],
       ['void main(){', `void main(){
   int pick_=int(pick+.5);ivec2 at_=ivec2(pick_%${across},pick_/${across});
   origin=texelFetch(records,ivec2(at_.x*2,at_.y),0);detail=texelFetch(records,ivec2(at_.x*2+1,at_.y),0);plot=vec2(texelFetch(plots,at_,0).rg);
-  crownBare=0.;crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;neighbours=vec3(1.);ladenAt=vec3(0.);`],
+  crownBare=0.;crownLee=vec2(0.);crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;neighbours=vec3(1.);ladenAt=vec3(0.);`],
       ['bool bankGrass=kind>7.5;', `vec4 habit=kindForm[kindAt(kind)];bool genes=kindGrown(kind),tree_=kindTree(kind,origin.w),bankGrass=false;`],
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
       ['if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){', `if(layer>-.5&&layer<1.5&&tree_){
@@ -561,7 +568,9 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     // Half the width of the card at the foot and at the top.
     vec2 wide_=crownKind.y>.5?vec2(reach,.4*reach):vec2(reach);
     // The same bend as the near trees have at this moment.
-    vec2 bend_=(genes?habit.z:1.)*stemLean((world*vec4(landPoint(origin.xyz),1.)).xyz,origin.w,seed);
+    vec3 foot_=(world*vec4(landPoint(origin.xyz),1.)).xyz;
+    vec2 gust_=gustAt(foot_,origin.w),bend_=(genes?habit.z:1.)*stemLean(gust_,foot_,origin.w,seed);
+    crownLee=(genes?habit.z:1.)*boughLee(gust_);
     float top_=texelFetch(habits,ivec2(kindAt(kind),0),0).a;
     if(plot.x>.5){int slot_=int(plot.x)-1;top_=texelFetch(bodies,ivec2((slot_%${tile.across})*${tile.wide}+2,(slot_/${tile.across})*${tile.high}+${levels}),0).g;}
     crownSpan=genes?vec3(${tallest}+${(highest - tallest).toFixed(3)}*top_,0.,${natives.map((k, i) => (k.form === 'fronds' ? `kindAt(kind)==${i}` : '')).filter(Boolean).join('||')}?6.+floor(4.*seed):0.):vec3(${tallest},.5,0.);

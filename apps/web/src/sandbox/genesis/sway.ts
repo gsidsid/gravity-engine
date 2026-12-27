@@ -71,6 +71,8 @@ vec2 stemLean(vec2 v,vec3 foot,float tall,float seed){
   return lean*(1.+.34*sin(beat)+.12*sin(2.7*beat+1.3))+vec2(-lean.y,lean.x)*.24*sin(.91*beat+2.)+airPush(foot,tall,seed);
 }
 vec2 stemLean(vec3 foot,float tall,float seed){return stemLean(gustAt(foot,tall),foot,tall,seed);}
+// How far the boughs stream to lee, as a share of their length.
+vec2 boughLee(vec2 v){return airWay(v)*airPress(v,${f(bough.half)})*${f(bough.most)};}
 void sway(inout vec3 q,vec3 foot,float tall,float seed,float give){
   float h=q.y,off=length(q.xz),r=max(0.,off-.015)*smoothstep(.02,.16,h);
   if(give>0.){
