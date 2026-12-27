@@ -26,14 +26,15 @@ for(const site of ['badlands','ice']){
   const loose=contacts.map(v=>[v.length,name(v[0])])
   // Take the actual outermost extremity and lowest elevation of
   // each moving leaf including its near casing at full extension.
-  let nose=0,soffit=Infinity
-  for(let i=0;i<c.leaves;i++){
+  let nose=0,soffit=Infinity,clearance=Infinity,leafPeak=-Infinity
+  for(let i=0;i<c.leaves;i++)for(const near of [false,true]){
     const a=new Works()
-    carriage(a,c,p,i,true)
+    carriage(a,c,p,i,near)
     const b=a.g.pos
     for(let j=0;j<b.length;j+=3){
       nose=Math.max(nose,Math.abs(b[j+2])-c.v)
       soffit=Math.min(soffit,track(c,i)+b[j+1])
+      leafPeak=Math.max(leafPeak,track(c,i)+b[j+1])
     }
   }
   const point=i=>pos.slice(i*3,i*3+3)
@@ -56,8 +57,10 @@ for(const site of ['badlands','ice']){
     if(!(area>1e-8)||t.some(j=>(norm[3*j]*h+norm[3*j+1]*k+norm[3*j+2]*l)/area<.805)){
       winding++;conflicts.add('winding '+name(parts[op]))
     }
-    if(Math.min(a[2],b[2],d[2])<=nose&&Math.max(a[1],b[1],d[1])>=soffit){
-      sweep++;conflicts.add('leaf '+name(parts[op]))
+    if(Math.max(a[1],b[1],d[1])>=soffit){
+      const gap=Math.min(a[2],b[2],d[2])-nose
+      clearance=Math.min(clearance,gap)
+      if(gap<=0){sweep++;conflicts.add('leaf '+name(parts[op]))}
     }
     for(const [j,[x,z]] of sockets.entries()){
       const left=Math.min(a[0],b[0],d[0]),right=Math.max(a[0],b[0],d[0])
@@ -69,16 +72,25 @@ for(const site of ['badlands','ice']){
       if(inside(a,b)&&inside(b,d)&&inside(d,a))seats[j]=true
     }
   }
-  const poses=[],dock=new Works()
+  const poses=[],dock=new Works(),end=capture(dock)
   caisson({order(name,draw,...placements){if(name==='end bearings'){draw(dock);poses.push(...placements)}},detail(){}},'',c,p)
   assert.deepEqual(poses,[[c.x,0,c.z+c.v],[c.x,0,c.z-c.v,2]])
   assert.ok(dock.g.idx.length>idx.length,'missing shaft detail')
   assert.deepEqual(dock.g.pos.slice(0,pos.length),pos,'headwall should be first in crosshead')
+  const built=end().map(t=>({...t,method:(3*t.start<pos.length?'wall.':'lining.')+t.method}))
+  const joins=skins(dock.g,built).filter(s=>s.includes('wall.')&&s.includes('lining.'))
+  const rail=built.filter(t=>t.method.startsWith('lining.')).reduce((a,b)=>a.high[1]>b.high[1]?a:b)
+  const metres=n=>n.toFixed(3)
+  console.log(site,'guide top',metres(rail.high[1]),'roof +',metres(rail.high[1]-c.roof),
+    'end allowance',metres(c.roof+17),'guide half-width',metres(rail.high[0]),
+    'z from shaft',metres(rail.low[2]),'..',metres(rail.high[2]),'moving roof peak',metres(leafPeak))
   const lean=w.faces.filter(f=>Math.abs(f.normal[1])>.001).length
-  console.log(site,{triangles:idx.length/3,parts:parts.length,low,high,nose,soffit,seats,
-    winding,sweep,projection,regulation,bad,lean,overlap:hits.length,loose:loose.length,poses})
+  assert.equal(w.faces.length,4,'inspection and receiving sill count')
+  console.log(site,{triangles:idx.length/3,parts:parts.length,low,high,nose,soffit,clearance,seats,
+    winding,sweep,projection,regulation,bad,lean,overlap:hits.length,joins:joins.length,loose:loose.length,poses})
   if(conflicts.size)console.log([...conflicts].slice(0,32))
   if(hits.length)console.log(hits.slice(0,48))
+  if(joins.length)console.log(joins.slice(0,48))
   if(loose.length)console.log(loose.slice(0,48))
-  if(winding+sweep+projection+regulation+bad+lean+hits.length+loose.length||!seats.every(Boolean))process.exitCode=1
+  if(winding+sweep+projection+regulation+bad+lean+hits.length+loose.length+joins.length||!seats.every(Boolean))process.exitCode=1
 }

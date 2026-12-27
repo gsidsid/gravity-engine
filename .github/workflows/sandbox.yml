@@ -1,4 +1,4 @@
-name: Capital northface study
+name: Capital breakwall study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -29,28 +35,28 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52099357513
+          run-id: 52100631477
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Headwall
+      - name: Airfield
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/harbours/headwall.mjs |tee headwall.txt
-      - name: Entry hall
+          if [ "$MISSION" = spaceport ];then node tools/capital/harbours/headwall.mjs |tee headwall.txt;fi
+      - name: Tier survey
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/arrivals.mjs |tee entry.txt
+          node tools/capital/orbits/sills.mjs "$MISSION" live |tee town.txt
       - name: Types
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web |tee types.txt
+          if [ "$MISSION" = dustport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web |tee types.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: northface
+          name: breakwall-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

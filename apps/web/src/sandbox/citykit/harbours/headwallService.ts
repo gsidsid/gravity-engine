@@ -71,12 +71,12 @@ export function circuit(d:Yard,c:Capital,x:number,s:number) {
     for(let i=0;i<n;i++){
       const p=x+(i-(n-1)*.5)*(2*u-38)/n
       if(d.ice){
-        const a=p+9.71
+        const a=p+11.54
         ram(d,a,51.31,top-13,true)
         const b=p-16.6
         casting(d,jacket,b,45,top-11,17.42,back-.72,244.3,4.41,1.73)
         coat(d,d.light,[b-3.76,b+3.76,58,top-34,243.8,245.1],1.21)
-      }else for(const k of [-1,1])ram(d,p+k*17.63,47.11,top-13,i===1)
+      }else for(const k of [-1,1])ram(d,p+k*19.31,47.11,top-13,i===1)
     }
     for(const b of [34.1,top-11.54]){
       casting(d,d.hull,x,b,b+18.44,u*2-16,191.64,244.72,6.87,1.63)

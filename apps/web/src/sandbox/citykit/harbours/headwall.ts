@@ -17,7 +17,7 @@ export function headwall(g:Works,c:Capital) {
   seat(d,d.spine,[-u+6,u-6,-depth-2,7,1.11,z-3],38)
   seat(d,d.service,[-u+11,u-11,6.34,16.3,7.73,z-5.2],31.33)
   seat(d,d.lip,[-u+32,u-32,15.81,18.1,45,z-9.5],19.77)
-  seat(d,d.spine,[-u+24,u-24,6.72,y-75,12.83,158.41],33.63)
+  seat(d,d.spine,[-u+27.36,u-27.36,6.72,y-75,12.83,158.41],33.63)
   seat(d,d.service,[-u+46,u-46,y-77,y-34,18.74,152.43],28.74)
   seat(d,d.lip,[-u+71,u-71,y-36.1,y-11,22.13,148.73],22.19)
   seat(d,d.hull,[-u+89,u-89,y-13.73,y+15,27.1,147.41],24.13)
