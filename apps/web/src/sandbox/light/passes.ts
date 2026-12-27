@@ -89,6 +89,7 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   }
   return outgoing+m.glow*kindled;
 }
+#define STILL 26
 // Read from the bits, because a compiler may assume that every number is valid.
 bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
 uniform float grounded;
@@ -112,6 +113,37 @@ bool nearby(vec3 P,vec3 d,float reach,float thick,int steps,float shift){
     }
   }
   return false;
+}
+// What still water mirrors: banks, trunks and crowns. The ray geometry has only
+// land and buildings, so the drawn picture is asked as well, and what is found
+// there is lit from its own colour, light and shade. Alpha is 0 where nothing is.
+vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
+  mat3 back=transpose(mat3(observer));
+  vec3 a=back*(P-observer[3].xyz),b=back*d;
+  float last=0.,t=0.;
+  for(int i=0;i<STILL;i++){
+    last=t;
+    float u=(float(i)+shift)/float(STILL);
+    t=reach*u*u*u+.05;
+    vec3 v=a+b*t;
+    if(v.z>-clip.x*1.5)return vec4(0.);
+    vec2 at=(v.xy/(-v.z)/lens.xy-lens.zw)*.5+.5;
+    if(any(lessThan(at,vec2(0.)))||any(greaterThanEqual(at,vec2(1.))))return vec4(0.);
+    ivec2 c=ivec2(at*full);
+    float seen=metres(texelFetch(depthMap,c,0).r),gap=-v.z-seen;
+    if(gap>.003*seen+.02&&gap<.5+1.6*(t-last)){
+      vec4 meta=texelFetch(surfaceMeta,c,0);
+      int kind=int(meta.a*255.+.5)&7;
+      if(kind==0||kind==5||texelFetch(emission,c,0).a>.5)continue;
+      vec3 n=normalOf(texelFetch(surfaceNormal,c,0)),tone=texelFetch(surfaceBase,c,0).rgb;
+      vec3 around=skyGain*skyward(normalize(n+vec3(0.,.35,0.)),skyMips-1.)*(.42+.3*max(0.,n.y))*meta.b;
+      float facing=kind==3?.35+.35*max(0.,dot(n,sunward)):max(0.,dot(n,sunward));
+      // It fades where the walk ends, by its length or by the edge of the picture.
+      vec2 rim=min(at,1.-at);
+      return vec4(tone*tone*(sunLight*facing*meta.g*.3183+around),(1.-smoothstep(.5,1.,t/reach))*smoothstep(0.,.08,min(rim.x,rim.y)));
+    }
+  }
+  return vec4(0.);
 }
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
@@ -173,7 +205,14 @@ void main(){
   if(rough<.45||kind==2||kind==5){
     vec3 r=glossLobe(V,N,rough,stratum(gl_FragCoord.xy,3.));
     if(dot(r,N)<=0.)r=reflect(-V,N);
-    vec3 seen=sample_(from,r,rough<.2?1600.:160.,rough*skyMips*.8,1.25,false,far);
+    // The sea mirrors hills from far away however rough it is. A shorter ray
+    // would end in the sky and draw a line on the water where it does.
+    vec3 seen=sample_(from,r,rough<.2||kind==5?1600.:160.,rough*skyMips*.8,1.25,false,far);
+    if(kind==5&&grounded>.5){
+      vec4 near_=mirrored_(P+N*lift,r,min(140.,20.+4.*depth),stratum(gl_FragCoord.xy,7.).x);
+      // Where the walk leaves the picture, what hides the sky over the water still hides it.
+      seen=mix(seen*smoothstep(.2,.8,meta.b),near_.rgb,near_.a);
+    }
     seen=max(seen,vec3(0.));seen*=min(1.,14./max(.001,luminance(seen)));
     mirror=vec4(seen,min(far,3000.));
   }else mirror=rest?vec4(0.,0.,0.,-1.):vec4(light,60.);
@@ -329,7 +368,7 @@ export const shadeShader = (
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
 uniform samplerCube sky;
-uniform sampler2D pools;
+uniform sampler2D pools,poolWays;
 uniform float pooled;           // whether lamps light the surfaces around them
 uniform float kindled;          // brightness of windows and lamp light
 uniform float skyMips,shown;    // brightness of things painted for daylight
@@ -475,6 +514,7 @@ vec3 lobe(vec3 f0,float rough,float nv){
   vec2 k=vec2(-1.04,1.04)*a+r.zw;
   return f0*k.x+k.y;
 }
+int kindAt(ivec2 t){return int(texelFetch(surfaceMeta,min(t,ivec2(full)-1),0).a*255.+.5)&7;}
 void main(){
   ivec2 q=ivec2(gl_FragCoord.xy);
   vec4 drawn=texelFetch(emission,q,0);
@@ -517,6 +557,8 @@ void main(){
     float gap=abs(abs(g.z)-depth)/depth+.4*(1.-max(0.,dot(octDecode(g.xy),N)));
     vec4 bb=texelFetch(bounceMap,t,0),mm=texelFetch(mirrorMap,t,0);
     float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.02)*exp(-gap*60.);
+    // What the mud beside water mirrors would shine as a pale rim around it.
+    if(kind==5&&(kindAt(t*2)!=5||kindAt(t*2+1)!=5)){k*=.01;gap+=1.;}
     b+=bb*k;m+=mm*k;w+=k;
     if(gap<least){least=gap;nb=bb;nm=mm;}
   }
@@ -579,14 +621,20 @@ void main(){
     // snow do not. The brighter of the two is the whole of it.
     ivec2 size=textureSize(pools,0);
     vec2 at=(vec2(q)+.5)/float(COARSE)-.5,f=fract(at);
-    vec3 sum=vec3(0.);float w=1e-5;
+    vec3 sum=vec3(0.);vec4 ways=vec4(0.);float w=1e-5;
     for(int j=0;j<4;j++){
       ivec2 s=ivec2(j&1,j>>1),t=clamp(ivec2(floor(at))+s,ivec2(0),size-1);
       float there=metres(texelFetch(depthMap,min(t*COARSE+COARSE/2,ivec2(full)-1),0).r);
       float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.01)*exp(-24.*abs(there-depth)/depth);
-      sum+=texelFetch(pools,t,0).rgb*k;w+=k;
+      sum+=texelFetch(pools,t,0).rgb*k;ways+=texelFetch(poolWays,t,0)*k;w+=k;
     }
-    light=max(light,sum/w*body*.3183*mix(1.,ao,.5));
+    // The mean of all directions gives the mean slope towards the lamps. Where
+    // they stand on several sides, those behind take nothing away from it.
+    vec3 way=ways.xyz/max(ways.w,1e-6);
+    float facing=max(0.,(dot(N,way)+.1)/1.1)+.12*max(0.,1.-length(way));
+    // The eye gets used to the colour of lamps, so snow under them still looks white.
+    sum=mix(vec3(dot(sum,vec3(.2126,.7152,.0722))),sum,.3);
+    light=max(light,sum/w*facing*body*.3183*mix(1.,ao,.5));
   }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
   // What lamps send here, as a white surface would show it.
@@ -606,7 +654,7 @@ void main(){
     float slope=.7071*rough*rough;
     mirrored=f0+(1.-f0)*pow(1.-nv,5.*exp(-2.69*slope))/(1.+22.7*pow(slope,1.5));
   }
-  light+=m.rgb*mirrored*mix(1.,occluded,.8)*(kind==3?.45:1.);
+  light+=m.rgb*mirrored*mix(1.,occluded,kind==5?.2:.8)*(kind==3?.45:1.);
   vec3 seen=pack(light);
   if(view>.5){
     vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);

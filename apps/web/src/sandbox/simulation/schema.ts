@@ -8,6 +8,7 @@ import {approaches,siteFor,validWorld,worldFor,type Environment,type Place} from
 import type {RoadPlan} from './roadPlan.ts'
 import type {Trees} from './trees.ts'
 import {bodyOf} from './body.ts'
+import rings from '../../../../../worlds/rings.json' with {type:'json'}
 export type Triple=[number,number,number]
 export type Quat=[number,number,number,number]
 export {RADIUS} from './body.ts'
@@ -29,6 +30,7 @@ export const MISSIONS={
  raise:{title:'High transfer',pod:'tanker',alt:380000,e:.025,rate:1,aim:'prograde'},
  rescue:{title:'Last periapsis',pod:'survey',alt:380000,e:0,rate:1,aim:'prograde'},
  escape:{title:'Breakaway',pod:'tanker',alt:550000,e:.38,rate:1,aim:'prograde'},
+ rings:{title:'Rings of '+rings.name,pod:'survey',alt:rings.start_m-rings.radius_m,e:0,rate:1,aim:'prograde'},
  ...approaches,
 } as const
 export type Mission=keyof typeof MISSIONS
