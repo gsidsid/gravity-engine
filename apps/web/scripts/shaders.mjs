@@ -44,6 +44,7 @@ const low = []
 }
 const lit = (await server.ssrLoadModule(L + 'ground.ts')).ground(await server.ssrLoadModule('/src/sandbox/land/ground.ts'))
 const { rubbleShader, shadeShader } = await server.ssrLoadModule('/src/sandbox/land/rubble.glsl.ts')
+const water = await server.ssrLoadModule('/src/sandbox/ocean/surface.ts')
 const rock = (await server.ssrLoadModule(L + 'stones.ts')).stones(rubbleShader)
 // What the renderer does to a material before it compiles it.
 const modern = (s, defines) =>
@@ -51,6 +52,7 @@ const modern = (s, defines) =>
 const planted = (s, variant = 'TILED') => modern(s.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out'), [variant, bend().replace('#define ', '')]).replace('layout(location=0) out vec4 glFragColor;\n', '')
 const v3 = (s) => '#version 300 es\n' + s
 const jobs = [
+  ['rain on water', 1, modern(water.fragmentSource, [])],
   ['drifts vertex', 0, v3(drifts.vertexSource.replace(/attribute/g, 'in').replace(/varying/g, 'out'))],
   ['drifts fragment', 1, v3(drifts.fragmentSource.replace(/varying/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace('precision highp int;', 'precision highp int;\nlayout(location=0) out vec4 glFragColor;'))],
   ['tiled terrain vertex', 0, planted(lit.vertexSource)],

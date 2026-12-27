@@ -10,6 +10,7 @@ import { Matrix, Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.ve
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
+import { grain } from '../view/detail.ts'
 import { observedAt } from '../transmission/observation.ts'
 import { bathymetry } from './bathymetry'
 import { dryShelf, seaReach } from './inView'
@@ -406,7 +407,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'shallowsBox',
         'shoreOrigin',
         'hullAxis',
-        ...(rays ? ['surf', 'roller', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'ice', 'seaLevel', 'lake', 'lakeAbsorbs', 'lakeScatters', 'lakeBed'] : []),
+        ...(rays ? ['surf', 'roller', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'detailGrain', 'ice', 'seaLevel', 'lake', 'lakeAbsorbs', 'lakeScatters', 'lakeBed'] : []),
         ...airUniforms,
       ],
       samplers: [
@@ -557,7 +558,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         frozen.set(0.97 * cover * cover * (3 - 2 * cover), 0, 0, 0.15 + 0.05 * Math.max(0, cold))
       }
       water.setVector4('ice', frozen)
-      water.setVector4('surf', surf).setFloat('rain', light!.frame.weather.rain)
+      water.setVector4('surf', surf).setFloat('rain', light!.frame.weather.rain).setFloat('detailGrain', grain())
       params.set(time, beat++ % 4096, likeEarth(sea, speed), wash)
     } else {
       packBands(drift, state, travel)

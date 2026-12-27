@@ -260,6 +260,10 @@ test('both water materials consume the spray history after lift cuts, including 
       const [map] = spray.material.getActiveTextures()
       assert.ok(water.getActiveTextures().includes(map))
       assert.ok(water.options.samplers.includes('washMap'))
+      if(traced){
+        assert.ok(water.options.uniforms.includes('detailGrain'))
+        assert.match(water.shaderPath.fragmentSource,/stays\(\.8\/2\.3,dist\)/)
+      }
       // Each surface has its own way to draw the marks, from the same map.
       assert.match(water.shaderPath.vertexSource, traced ? /marks\(plane\)/ : /washHeight\(plane,r\)/)
       assert.match(water.shaderPath.fragmentSource, traced ? /marks\(p\)/ : /washAt\(p\)/)

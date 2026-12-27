@@ -174,9 +174,10 @@ vec3 windRelief(vec2 p,float distanceM){
   return drift+vec3(axes*dip,large*(swell.z-.5)*.59+small*(crest.z-.5)*.41);
 }
 // Rings from drops that landed in a cell at different times.
-vec2 rings(vec2 p,float t,float amount){
+vec2 rings(vec2 p,float t,float amount,vec3 weights){
   vec2 sum=vec2(0.);
   for(int k=0;k<3;k++){
+    if(weights[k]<=0.)break;
     vec2 q=p*(2.6+float(k)*1.1)+float(k)*7.7,c=floor(q);
     float h=hash(c+.5),beat=t*(1.1+.5*h)+h*9.;
     vec2 centre=.25+.5*vec2(hash(c+floor(beat)*1.7),hash(c+floor(beat)*2.3+4.));
@@ -184,7 +185,7 @@ vec2 rings(vec2 p,float t,float amount){
     vec2 d=fract(q)-centre;float r=length(d),age=fract(beat);
     float edge=min(1.,4.*(.5-max(abs(fract(q.x)-.5),abs(fract(q.y)-.5))));
     float w=sin(clamp((r-age*.52)*46.,-6.283,3.1416))*(1.-age)*(1.-age)*edge;
-    sum+=d/max(r,.02)*w;
+    sum+=weights[k]*d/max(r,.02)*w;
   }
   return sum;
 }
@@ -566,12 +567,20 @@ void main(){
         vec2 w=at.xz*3.1+fall.w*vec2(.9,.5);
         float near=1.-smoothstep(.02,.12,px);
         vec3 flat_=normalize(vec3((smoothed(w)-.5)*.05*near,1.,(smoothed(w+37.)-.5)*.05*near));
-        if(depth<70.&&fall.y>0.){
-          vec2 r=rings(site.xz,fall.w,clamp(fall.y/14.,.08,1.))*(1.-smoothstep(25.,70.,depth));
-          flat_=normalize(flat_+vec3(-r.x*.16,0.,-r.y*.16));
+        float film=.05;
+        if(fall.y>0.){
+          // The widest splash has a radius of .52 cells. Fine impacts
+          // leave first, keeping their share of specular roughness.
+          float hit=clamp(fall.y/14.,.08,1.);
+          vec3 drops=vec3(stays(1.04/2.6,distanceM),stays(1.04/3.7,distanceM),stays(1.04/4.8,distanceM));
+          if(drops.x>0.){
+            vec2 r=rings(site.xz,fall.w,hit,drops);
+            flat_=normalize(flat_+vec3(-r.x*.16,0.,-r.y*.16));
+          }
+          film+=.016*sqrt(hit)*max(0.,1.-dot(drops,drops)/3.);
         }
         N=normalize(normalize(mix(n,flat_,pool))*turn);
-        rough=mix(rough,.05,pool);
+        rough=mix(rough,film,pool);
         albedo*=mix(1.,.62,pool);
       }
     }

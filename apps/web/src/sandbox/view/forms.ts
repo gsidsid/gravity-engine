@@ -37,5 +37,6 @@ export const forms = {
   leaves: single('Forest litter', 'mean leaf colour and roughness'),
   foot: single('Trunk contact', 'filtered crown and floor shade'),
   rock: single('Rock relief', 'slope and mineral occlusion'),
+  ripple: single('Rain impacts', 'the unresolved slope variance of the water film'),
   vents: single('Steam and dust', 'diffuse colour of the air'),
 } as const

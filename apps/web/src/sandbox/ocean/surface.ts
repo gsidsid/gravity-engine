@@ -1,3 +1,4 @@
+import { detailGLSL } from '../view/detail.ts'
 import { surfaceOutputs } from '../light/glsl'
 import { curve } from '../land/curve'
 import { airflowGLSL } from '../particles/airflow'
@@ -259,6 +260,7 @@ const share = (i: number) => {
 export const fragmentSource =
   shared +
   surfaceOutputs +
+  detailGLSL +
   `
 uniform vec3 cameraPosition,sun;
 uniform vec3 absorbs,scatters,bed;
@@ -286,15 +288,16 @@ float swell(vec2 p,out vec2 slope,out float crowd,out float before){
 ${iceGLSL}${iceLook}
 // Share of a patch's slope that pixels of this size can still show.
 float resolved(float pixel,float from,float octaves){return saturate(log2(2.2/(pixel*from))/octaves);}
-vec2 rings(vec2 p,float t,float amount){
+vec2 rings(vec2 p,float t,float amount,vec3 weights){
   vec2 sum=vec2(0.);
   for(int k=0;k<3;k++){
+    if(weights[k]<=0.)break;
     vec2 q=p*(2.3+float(k)*1.3)+float(k)*7.7,c=floor(q);
     float h=hash(c+.5),beat=t*(1.2+.5*h)+h*9.;
     if(hash(c+floor(beat)*3.1)>amount)continue;
     vec2 centre=.3+.4*vec2(hash(c+floor(beat)*1.7),hash(c+floor(beat)*2.3+4.));
     vec2 d=fract(q)-centre;float r=length(d),age=fract(beat);
-    sum+=d/max(r,.02)*sin(clamp((r-age*.4)*50.,-9.42,3.1416))*(1.-age)*(1.-age)*smoothstep(.5,.3,max(abs(fract(q.x)-.5),abs(fract(q.y)-.5)));
+    sum+=weights[k]*d/max(r,.02)*sin(clamp((r-age*.4)*50.,-9.42,3.1416))*(1.-age)*(1.-age)*(1.-smoothstep(.3,.5,max(abs(fract(q.x)-.5),abs(fract(q.y)-.5))));
   }
   return sum;
 }
@@ -397,9 +400,12 @@ void main(){
   slope-=(p-contactPoint)/max(.01,length(p-contactPoint))*.57*splash*sin(front(p,age)*1.38);
   hidden+=.02*gale+.06*wash;
   if(rain>0.){
-    float hit=saturate(rain/14.),close=1.-smoothstep(18.,55.,dist);
-    if(close>0.)slope+=.3*close*rings(chart,t,.12+.8*hit);
-    hidden+=.006*sqrt(hit)*(1.-close);
+    // A ring reaches .4 cells in radius. Move its unresolved slope
+    // variance into the reflection as each of the three pitches fades.
+    float hit=saturate(rain/14.);
+    vec3 drops=vec3(stays(.8/2.3,dist),stays(.8/3.6,dist),stays(.8/4.9,dist));
+    if(drops.x>0.)slope+=.3*rings(chart,t,.12+.8*hit,drops);
+    hidden+=.006*sqrt(hit)*max(0.,1.-dot(drops,drops)/3.);
   }
 
   vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
