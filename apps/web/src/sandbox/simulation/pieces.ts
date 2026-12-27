@@ -10,7 +10,10 @@ export function pieceName(
   kind: string,
   ...which: (number | undefined)[]
 ) {
-  const world = [theme, seed, port ? 'port' : town ? 'town' : 'wild', globe ? 'sphere' : 'local', day ?? 0, ...(place ?? [])].join(',')
+  // The survey, contact vertices and street layout are fixed. Orbital
+  // textures bake seasonal colour. Live weather never goes on this shelf.
+  const season = kind === 'whole' || kind === 'above' ? day ?? 0 : 0
+  const world = [theme, seed, port ? 'port' : town ? 'town' : 'wild', globe ? 'sphere' : 'local', season, ...(place ?? [])].join(',')
   return [world, kind, ...which.map((v) => v ?? 0)].join('/')
 }
 

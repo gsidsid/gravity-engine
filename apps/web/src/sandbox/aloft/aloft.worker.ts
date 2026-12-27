@@ -9,8 +9,8 @@ const kept=pieces('aloft',import.meta.env?.PROD?self.location.pathname+new URL('
 /** The weather passes, so it isn't worth keeping. Grass has the colour of the day. */
 const nameOf=(q:AloftRequest)=>
  q.kind==='body'?pieceName({theme:'meadow',seed:0,port:false},'body-'+q.name,q.width,q.from,q.end):
- q.kind==='whole'?pieceName(q.world,'whole',q.width,q.from,q.end,q.world.day):
- q.kind==='tile'?pieceName(q.world,'above',q.face,q.level,q.x,q.y,q.world.day):undefined
+ q.kind==='whole'?pieceName(q.world,'whole',q.width,q.from,q.end):
+ q.kind==='tile'?pieceName(q.world,'above',q.face,q.level,q.x,q.y):undefined
 self.onmessage=async({data:ask}:MessageEvent<AloftRequest>)=>{
  let result:AloftResult
  try{
