@@ -55,8 +55,11 @@ export function screen(d:Yard,x:number,y:number,w:number,h:number,back:number,fr
     const j=x+s*(span-t*.816)
     coat(d,basalt,[j-.674,j+.674,y-height+t*.53,y+height-t*.53,z-.15,front-.32],.31)
     if(!d.fine)continue
-    for(const a of [y-height*.61,y-1,y+height*.53]){
-      coat(d,nickel,[j-.542,j+.542,a-1.07,a+1.07,front-.378,front-.127],.155)
+    // The smallest damper has less than eight metres between the two
+    // seals. Keep the three cleats distinct even on that short rail.
+    const half=Math.min(1.07,height*.237)
+    for(const a of [y-height*.61,y,y+height*.53]){
+      coat(d,nickel,[j-.542,j+.542,a-half,a+half,front-.378,front-.127],.155)
     }
   }
 }

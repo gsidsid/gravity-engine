@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
+import { portals } from '../src/sandbox/urban/admiralty/portals.ts'
 import foundations from '../src/sandbox/urban/admiralty/foundations.json' with { type: 'json' }
 import apron from '../src/sandbox/urban/admiralty/apron/clearance.json' with { type: 'json' }
 import { apronDatum, flightStands } from '../src/sandbox/berths/operations.ts'
@@ -74,7 +75,7 @@ function raster([x, z, u, v, base, rise]) {
     Math.max(back, Z + j * pitch),
     Math.min(front, Z + (j + h) * pitch),
   ]
-  function add({ pos: p, idx }, slab = false, checkPassage = false) {
+  function add({ pos: p, idx }, slab = false, portal = null) {
     const dx = slab ? 0 : x,
       dy = slab ? -base : 0,
       dz = slab ? 0 : z
@@ -108,15 +109,19 @@ function raster([x, z, u, v, base, rise]) {
       const i1 = Math.min(width - 1, Math.max(i0, Math.ceil((r - X) / pitch) - 1))
       const j1 = Math.min(depth - 1, Math.max(j0, Math.ceil((t - Z) / pitch) - 1))
       const point = (n) => [p[n] + dx, p[n + 1] + dy, p[n + 2] + dz]
-      // Range has a through opening. Verify the whole face, including
-      // sloping inner returns whose corners lie outside the opening.
-      if (checkPassage && peak >= 312 && r >= -74 && l <= 74) {
-        let section = [point(a), point(b), point(c)]
-        section = clip(section, 1, 312, 1)
-        section = clip(section, 1, 568, -1)
-        section = clip(section, 0, -74, 1)
-        section = clip(section, 0, 74, -1)
-        assert.equal(section.length, 0, 'Geometry in the Range tower opening at ' + section[0])
+      // Prove the entire open rectangle in elevation, not just its
+      // corners. The model must also clear a two metre horizontal and
+      // three metre vertical margin around each playable opening.
+      if (portal && peak >= portal.slots[0][0] - 3 &&
+          r >= portal.x - portal.half - 2 && l <= portal.x + portal.half + 2) {
+        for (const [low, high] of portal.slots) {
+          let section = [point(a), point(b), point(c)]
+          section = clip(section, 1, low - 3, 1)
+          section = clip(section, 1, high + 3, -1)
+          section = clip(section, 0, portal.x - portal.half - 2, 1)
+          section = clip(section, 0, portal.x + portal.half + 2, -1)
+          assert.equal(section.length, 0, 'Geometry in a tower opening at ' + section[0])
+        }
       }
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
@@ -252,7 +257,7 @@ function bake(theme) {
       if (!i) admiralty(g, theme, lod)
       else wing(g, theme, Math.sign(parts[i][0]), lod)
       count += g.g.idx.length / 3
-      field.add(g.g, false, theme === 'alpine' && i === 0)
+      field.add(g.g, false, i === 0 ? portals[theme] : null)
       field.add(foot.g, true)
     }
   }
@@ -378,33 +383,44 @@ if (mode !== '--preview') {
           y + floor === h &&
           y + top === h + t,
       )
+    const { x: axis, half, slots } = portals[theme]
+    assert.ok(half > 0 && Math.abs(axis) + half < seam)
+    for (const [i, [lo, hi]] of slots.entries()) {
+      assert.ok(lo < hi && lo > (i ? slots[i - 1][1] : 0))
+    }
     for (const [x, z, u, v, top] of table[theme]) {
       const level = wings.find(([a, , w]) => Math.abs(x - a) <= w)?.[4] ?? 0
       const check = (row) => assert.ok(has(row), theme + ' missing survey projection at ' + row)
-      const l = x - u, r = x + u
-      if (theme !== 'alpine' || top <= 315 || r <= -72 || l >= 72) {
+      if (top <= slots[0][0]) {
         check([x, z, u, v, level, top])
         continue
       }
-      // A single height-map column can straddle a pier and the opening.
-      // Independently verify every resulting interval in the rotated chart.
-      const edges = [l, ...[-72, 72].filter((q) => q > l && q < r), r]
+      // Independently partition this projection at the two jambs and
+      // all sills and lintels. Each solid cell must have an exact match.
+      const l = x - u, r = x + u
+      const edges = [l, ...[axis - half, axis + half].filter((q) => q > l && q < r), r]
       for (let i = 1; i < edges.length; i++) {
-        const a = (edges[i] + edges[i - 1]) / 2, half = (edges[i] - edges[i - 1]) / 2
-        if (Math.abs(a) >= 72) check([a, z, half, v, level, top])
-        else {
-          check([a, z, half, v, level, 315])
-          if (top > 565) check([a, z, half, v, 565, top])
+        const a = (edges[i] + edges[i - 1]) / 2, width = (edges[i] - edges[i - 1]) / 2
+        if (Math.abs(a - axis) >= half) {
+          check([a, z, width, v, level, top])
+          continue
+        }
+        const levels = [level, ...slots.flat().filter((q) => q > level && q < top), top]
+        for (let j = 1; j < levels.length; j++) {
+          const h = (levels[j - 1] + levels[j]) / 2
+          if (!slots.some(([lo, hi]) => h > lo && h < hi))
+            check([a, z, width, v, levels[j - 1], levels[j]])
         }
       }
     }
-    if (theme === 'alpine') {
+    for (const [lo, hi] of slots) {
       for (const [a, b, u, v, h, t] of all) {
-        if (h >= y + 565 || h + t <= y + 315) continue
+        if (h >= y + hi || h + t <= y + lo) continue
         const x = (a - cx) * c - (b - cz) * s
         const z = (a - cx) * s + (b - cz) * c
-        assert.ok(Math.abs(x) >= u + 72 || Math.abs(z) >= v + 160, 'Range aperture blocked')
+        assert.ok(Math.abs(x - axis) >= u + half || Math.abs(z) >= v + 160, theme + ' aperture blocked')
       }
+      console.log(theme, 'clear opening', 2 * half, 'x', hi - lo, 'm, X', axis, 'Y', lo, 'to', hi)
     }
     for (const [x, z, u, v, level] of wings)
       assert.ok(has([x, z, u, v, -148, level]), theme + ' missing wing slab at ' + [x, z])
