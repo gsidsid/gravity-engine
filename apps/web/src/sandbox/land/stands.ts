@@ -268,7 +268,7 @@ export function* stands(
         ...(traits ? ['trait'] : []),
         ...(normals ? ['treeNormal'] : []),
       ],
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own || index >= 9 ? ['detailGrain'] : []), ...(own ? ['plantFrame', ...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own || index >= 9 ? ['detailGrain'] : []), ...(own ? ['plantFrame', 'treeDensity', ...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
       samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots'] : lively ? ['crownTone', 'crownShape'] : [])],
     })
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
@@ -394,7 +394,7 @@ export function* stands(
     const mat = new ShaderMaterial(name, scene, change(source), {
       ...common,
       attributes,
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', 'meadowLayer', ...canopyUniforms, ...airUniforms],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', 'treeDensity', 'meadowLayer', ...canopyUniforms, ...airUniforms],
       samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
     })
     mat.setTexture('cover', cover).setVector3('extent', sheet).setFloat('layer', 6)
@@ -793,12 +793,13 @@ export function* stands(
         const list = clumps.show(x, y, z, lens.getDirection(ahead), cone)
         if (list) grass?.([list])
       }
-      for (const mat of windy) airflowOf(scene).bind(mat)
+      const flow = airflowOf(scene)
+      for (const mat of windy) flow.bind(mat)
       for (const mat of dusted) canopyOf(scene).bind(mat)
       for (const mat of laden) {
-        mat.setFloat('detailGrain', grain()).setFloat('plantFrame', scene.getFrameId())
+        mat.setFloat('detailGrain', grain()).setFloat('plantFrame', scene.getFrameId()).setFloat('treeDensity', flow.density_kg_m3)
         canopyOf(scene).bind(mat)
-        airflowOf(scene).bind(mat)
+        flow.bind(mat)
       }
       approaches(x, y, z)
       ground(x, y, z)

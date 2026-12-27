@@ -25,6 +25,22 @@ const low = []
     if (made.vertexSource === plain.vertexSource) throw Error('No snow on ' + name)
     low.push([name, made])
   }
+  // Verify the actual grown forms. A missed shader edit can still return
+  // a valid fallback shader with no sway, leaves or snow.
+  const [far, spray, leaf, meadow] = await Promise.all(['farview', 'spray', 'leafview', 'stock'].map((n) => server.ssrLoadModule(`/src/sandbox/genesis/${n}.ts`)))
+  const wood = far.burden(spray.sprays(growth.boughs({ vertexSource: trees.treeVertex, fragmentSource: trees.treeFragment })))
+  const forest = [
+    ['near wood', wood, 'sway(q,'],
+    ['near leaves', leaf.leaves(8192)(wood), 'leafShake(key)'],
+    ['branches', far.limbs(wood), 'limb(slot,'],
+    ['near plants', spray.barkless(wood), 'plantArrival('],
+    ['meadow plants', meadow.stocked(spray.barkless(wood)), 'meadowLayer'],
+    ['crowns', far.crowns(growth.cards({ vertexSource: cards.vertexSource, fragmentSource: cards.fragmentSource })), 'stemLean('],
+  ]
+  for (const [name, made, entry] of forest) {
+    if (!made.vertexSource.includes(entry) || !made.fragmentSource.includes('snowPlant(ladenAt')) throw Error('Missing growth in ' + name)
+    low.push([name, made])
+  }
 }
 const lit = (await server.ssrLoadModule(L + 'ground.ts')).ground(await server.ssrLoadModule('/src/sandbox/land/ground.ts'))
 const { rubbleShader, shadeShader } = await server.ssrLoadModule('/src/sandbox/land/rubble.glsl.ts')
@@ -65,8 +81,12 @@ const found = await page.evaluate((jobs) => {
     const lines = source.split('\n')
     return [name, ok, log, [...log.matchAll(/ERROR: 0:(\d+)/g)].slice(0, 5).map((m) => m[1] + ': ' + lines[m[1] - 1])]
   })
-  const p = gl.createProgram(); gl.attachShader(p, made['drifts vertex']); gl.attachShader(p, made['drifts fragment']); gl.linkProgram(p)
-  r.push(['drifts link', gl.getProgramParameter(p, gl.LINK_STATUS), gl.getProgramInfoLog(p), []])
+  for (const key of Object.keys(made).filter((name) => name.endsWith(' vertex'))) {
+    const name = key.slice(0, -7)
+    if (!made[name + ' fragment']) continue
+    const p = gl.createProgram(); gl.attachShader(p, made[key]); gl.attachShader(p, made[name + ' fragment']); gl.linkProgram(p)
+    r.push([name + ' link', gl.getProgramParameter(p, gl.LINK_STATUS), gl.getProgramInfoLog(p), []])
+  }
   return r
 }, jobs)
 for (const [name, ok, log, lines] of found) console.log(ok ? 'ok   ' + name : 'FAIL ' + name + '\n' + log + '\n' + lines.join('\n'))

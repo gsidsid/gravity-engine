@@ -10,7 +10,10 @@ import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture'
 import { corners, piece, wide } from './leafage'
 import { sprigmap } from './sprigmap'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
-import { spread } from './natives'
+import { natives, spread } from './natives'
+import { leeway, sag } from './sway'
+import { airflowOf } from '../particles/airflow'
+import { canopyOf } from '../light/canopy'
 import { bareness, falls } from './fall'
 import { stride, type Grown, type Order } from './pack'
 
@@ -21,7 +24,7 @@ import { stride, type Grown, type Order } from './pack'
 export type Near = { id: number; record: ArrayLike<number>; at: number; far: number }
 /** A fraction for the kind of a plant: how dry it stands, see `company.ts`. */
 export type Dryness = (species: number, x: number, z: number) => number
-type Slot = { id: number; quads: number; used: number; leaves?: { count: number; total: number; size: number; bounds: Float32Array }; at?: readonly [number, number, number, number] }
+type Slot = { id: number; quads: number; used: number; leaves?: { count: number; total: number; size: number; bounds: Float32Array }; at?: readonly [x: number, y: number, z: number, height: number, give: number] }
 /** Where the leaves of these trees are drawn. `room`: leaves that a slot holds,
  * `most`: how many are drawn in all, whatever stands around. */
 export type Foliage = { mesh: Mesh; material: ShaderMaterial; room: number; most: number }
@@ -110,7 +113,7 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
           const { record: r, at: k } = next
           const old = held[g.slot]
           if (old.id >= 0) where.delete(old.id)
-          held[g.slot] = { id: g.id, quads: g.quads, used: clock, leaves: g.leaves, at: [r[k], r[k + 1] + 0.55 * r[k + 3], r[k + 2], r[k + 3]] }
+          held[g.slot] = { id: g.id, quads: g.quads, used: clock, leaves: g.leaves, at: [r[k], r[k + 1] + 0.55 * r[k + 3], r[k + 2], r[k + 3], natives[r[k + 7]]?.give ?? 1] }
           if (g.leaves && crown) crown.put(g.slot, g.leaves.table)
           where.set(g.id, g.slot)
           for (let q = 0; q < 8; q++) table[(q >> 2) * slots * 4 + g.slot * 4 + (q & 3)] = r[k + q]
@@ -208,6 +211,9 @@ function crowns(scene: Scene, { mesh, material, room, most }: Foliage, slots: nu
     share = 1
   const back = new Matrix(),
     eye = new Vector3(),
+    at = new Vector3(),
+    air = airflowOf(scene),
+    snow = canopyOf(scene),
     many = corners(room)
   /** Leaves drawn of a tree this far off. */
   const need = (t: Tree, d: number) => Math.min(t.count, t.total * Math.min(1, ((t.near * share) / d) ** 2))
@@ -226,13 +232,19 @@ function crowns(scene: Scene, { mesh, material, room, most }: Foliage, slots: nu
       x * m[12] + y * m[13] + z * m[14] + d,
     ])
     const seen = trees.map((t) => {
-      const [x, y, z, height] = t.at,
+      const [x, y, z, height, give] = t.at,
         parts: number[] = []
+      const { x: east, y: up, z: south } = Vector3.TransformCoordinatesFromFloatsToRef(x, y - 0.55 * height, z, world, at),
+        { top, side } = leeway(air, [east, up, south], height)
       for (let p = 0; p * piece < t.count; p++) {
         const q = p * 4,
           b = t.bounds,
-          // Wind, the size of a leaf, and ground that is drawn a little off.
-          r = -(b[q + 3] * height + 0.06 * height + 1)
+          // The size of a leaf, ground that is drawn a little off, and how
+          // far wind and snow take this piece from its place.
+          high = Math.max(0, b[q + 1] + b[q + 3]),
+          off = Math.hypot(b[q], b[q + 2]) + b[q + 3],
+          strays = give * (top * high * high + side * off + sag.most * snow.laden.x),
+          r = -((b[q + 3] + 0.06 + strays) * height + 1)
         const [u, v, w] = [x + b[q] * height, y + (b[q + 1] - 0.55) * height, z + b[q + 2] * height]
         if (t.leans || planes.every((n) => n[0] * u + n[1] * v + n[2] * w + n[3] > r)) parts.push(p)
       }
