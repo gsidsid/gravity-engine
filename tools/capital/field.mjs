@@ -31,6 +31,123 @@ function motorway(r){
 }
 const pick=site.motorways.filter(a=>a[0][4]===2&&a[0][1]-site.wards[a[0][3]-1][4]>54).sort((a,b)=>Math.hypot(a[0][0],a[0][2])-Math.hypot(b[0][0],b[0][2]))[0]
 const plans=[
+ ...(tag==='badlands'?[
+   {...point('c4-north',[-3990,475,-1040],[-3550,298,44],.872),metric:true},
+   {...point('c4-front',[-3810,539,-567],[-3630,315,9],.866),metric:true},
+   {...point('c4-south',[-3170,545,3010],[-3550,303,1954],.893),metric:true},
+   {...point('crane-return',[-4237.39638284,568,-745.4774595],[-4132.933116,467.76,-553.9558963],.898),metric:true}
+ ]:tag==='ice'?[
+   {...point('f4-north',[2780,609,-4500],[3020,341,-3510],.944),metric:true},
+   {...point('f4-lift',[3197,498,-3815],[3056,341,-3534],.817),metric:true},
+ ]:[]),
+ gate('face',[-24,34,251],[-3,29,145],.742),
+ gate('desk',[-46,26,202],[11,35,132],.733),
+ gate('cold-start',[-49,3.4,175],[-60,3,155],.86),
+ gate('cases',[-92.3,1.71,153.7],[-98.78,1.37,144.4],.805),
+ gate('departure',[4.82,1.82,159.2],[-3.25,1.41,148.04],.837),
+ gate('route',[101.4,1.71,154.49],[93.2,1.81,144.4],.83),
+ gate('departure-wide',[-5.7,3.8,184],[0,4.3,151],.718),
+ gate('lobby',[-86,4.1,184],[-100,4.2,145],.676),
+ gate('check-in',[123,4.8,172],[93,4.4,147],.711),
+ gate('counterline',[86,2.67,169],[56,2.4,150],.828),
+ gate('reclaim',[-49,3.4,175],[-60,3,155],.86),
+ gate('concourse',[84,16,218],[64,22,148],.78),
+ gate('express',[72,3.1,172],[64,3.3,154],.86),
+ gate('circuits',[37,25.5,275],[0,23,141],.82),
+ gate('pads',[0,572,589],[0,0,349],.776),
+ gate('port-pad',[-201,202,403],[-196,0,353],.863),
+ gate('heel',[1042,67,292],[1001,-17,-71],.83),
+ gate('west-heel',[-868,102,385],[-984,-2,-63],.78),
+ gate('onward',[-264,215,751],[54,14,248],.944),
+ gate('hangar-high',[1149,1181,-1136],[80,222,-105],.885),
+ gate('apron-high',[27,499,524],[23,0,334],.78),
+ gate('end-berth',[4,13,481],[-199,8,232],.984),
+ gate('soffit',[-24,-198,645],[52,-127,302],.84),
+ gate('grand',[-1412,1037,3556],[21,74,-472],.688),
+ gate('panorama',[1926,754,2282],[52,137,-529],.811),
+ ...(tag==='ice'?[
+    gate('vaults',[-1460,170,77],[-1030,72,-1130],1),
+    gate('glacier',[-1007,-111,-1150],[-1090,-44,-1589],1),
+    gate('stave',[-850,102,-718],[-798,70,-999],1),
+    gate('threshold',[-1750,-98,-837],[-1593,-72,-1404],1),
+    gate('express-ice',[-1660,-734,-513],[-1650,-677,-794],.94),
+    gate('turn-ice',[-1338,-730,-940],[-1644,-688,-796],.789),
+    gate('fault',[-25,-519,-1148],[-213,-488,-1546],.938),
+    gate('rim',[-95,264,-2496],[-923,19,-1519],.907),
+    gate('far-bank',[-1318,381,-2695],[-1213,-146,-1840],.949),
+    gate('shale',[-1978,-756,-1212],[-2088,-727,-1138],.993),
+    gate('cutting',[-1926,-711,-1211],[-2158,-548,-1225],1.014),
+    gate('heel-ice',[-1926,-611,-541],[-1759,-605,-708],.9),
+    gate('backcut',[-1612,-490,-2520],[-1518,-453,-1970],.998),
+    gate('moraine',[-2662,-460,-806],[-1861,-400,-1254],.919),
+    gate('tooth',[-1593,-520,99],[-1677,-511,-648],.796),
+    gate('brine',[-2007,-287,-182],[-1824,-267,-514],.799),
+    gate('condensers',[-985,-452,64],[-1170,-311,-518],.83),
+    gate('circulation',[-246,-359,-222],[-477,-305,-619],.779),
+    gate('supply',[-639,-157,-1146],[-683,-169,-1256],.811),
+    gate('ramp',[-1703,-137,-591],[-1656,-124,-1449],.836),
+    gate('near',[-1087,-106,-756],[-1048,-78,-1442],.909),
+    gate('quarry',[-2477,-385,-22],[-1266,-211,-1187],.95),
+    gate('gully',[-1424,623,-2798],[-1294,160,-972],.847),
+    gate('pump',[-960,504,-794],[-1097,477,-1293],.791),
+    gate('court',[-1322,169,1090],[-807,71,-1067],.73)
+  ]:tag==='alpine'?[
+    gate('liftshop',[-1035,162,-526],[-1178,176,-832],.73),
+    gate('arrivals',[-935,161,-578],[-789,174,-818],.78),
+    gate('arrest',[-987,165,-653],[-988,215,-1058],.84),
+    gate('railhead',[2434,319,-512],[1973,251,-694],.714),
+    gate('manifest',[1082,434,308],[1091,432,-44],.893),
+    gate('mail',[1702,264,-237],[1583,241,-692],.755),
+    gate('hangar',[-1505,370,216],[-972,262,-864],.86),
+    gate('carrier',[-970,213,-180],[-998,229,-1081],.84),
+    gate('terminal-rear',[-746,319,-2071],[-440,208,-864],.869),
+    gate('turbines',[-85,243,-1433],[-20,217,-977],.785),
+    gate('incoming',[2100,716,-1527],[1481,285,-616],.891),
+    gate('freight-sill',[-765,262,-1595],[-976,151,-1226],.79),
+    gate('crew-platform',[1443,196,-690],[1392,195,-665],.84),
+    gate('recovery',[1749,224,-646],[1603,223,-626],.79),
+    gate('consist',[1578,202,-685],[1682,200,-743],.91),
+    gate('crew-stop',[1472,211,-708],[1410,200,-660],.79),
+    gate('baggage',[1338,197,-684],[1245,201,-693],.822),
+    gate('belt',[1903,199,-698],[1994,199,-689],.839),
+    gate('ferry',[733,393,-1410],[362,165,-861],.819),
+    gate('embankment',[1292,521,-1197],[930,316,-700],.899),
+    gate('crewcar',[1624,253,-672],[1428,217,-631],.912),
+    gate('counter',[1500,505,631],[1210,349,-218],.858),
+    gate('truss',[2391,457,-11],[1534,237,-849],.776),
+    gate('reciprocal',[-354,809,-766],[0,623,-99],.69),
+    gate('radome',[128,734,-289],[41,710,-66],.777),
+    gate('horizon',[-89,715,-181],[-18,687,-71],.834),
+    gate('inland',[-321,338,-677],[0,287,-75],.854),
+    gate('quayside',[2165,741,-1955],[460,136,-481],.87),
+    gate('forecourt',[-1737,862,937],[-305,174,-599],.956)
+  ]:[
+    gate('winch',[-993,73,-249],[-1015,25,-351],.857),
+    gate('repairs',[-1717,67,343],[-1766,20,218],.899),
+    gate('drums',[-1174,79,329],[-1125,25,225],.834),
+    gate('freight-lift',[-1321,-193,369],[-1168,-137,139],.928),
+    gate('ballast',[-1358,-87,91],[-1727,-141,49],.81),
+    gate('manifold',[-1640,-146,126],[-1714,-175,-59],.951),
+    gate('mouth',[-1583,-136,1025],[-1430,-197,212],.808),
+    gate('return',[-2394,-86,479],[-1905,-165,58],.84),
+    gate('line',[-1318,-210,470],[-1291,-304,168],.854),
+    gate('liner',[-1293,-295,353],[-1335,-307,269],.88),
+    gate('certification',[-1278,-271,-75],[-1355,-303,-203],.81),
+    gate('engines',[-1386,-90,562],[-1516,-222,188],.893),
+    gate('bulkhead',[-1484,-92,-458],[-1506,-226,-255],.975),
+    gate('assembly',[-1243,86,103],[-1522,-242,-53],1.06),
+    gate('bridge',[-1420,235,572],[-1460,197,-135],.74),
+    gate('trench',[-1645,18,971],[-1452,-103,-246],.859),
+    gate('spreader',[-1390,106,27],[-1574,104,-134],.916),
+    gate('compressor',[1124,184,337],[1263,117,-12],.904),
+    gate('mill',[737,441,146],[1339,199,-308],.978),
+    gate('diagonal',[-1931,638,980],[-870,38,-138],.956)
+  ]),
+ gate('platform',[-1813,963,2210],[-754,98,-650],.85),
+ gate('tender',[-1531,-125,-37],[-1613,-146,-743],.811),
+ gate('flue',[126,478,291],[143,506,-21],.816),
+ gate('foreman',[-461,434,788],[48,414,-14],.84),
+ gate('exhaust',[-322,680,198],[-141,514,-20],.807),
  gate('envelope',[2401,1374,3920],[0,98,-493],.662),
  gate('slip',[-1163,391,1537],[46,303,-45],.705),
  gate('dayroom',[22,530,853],[-5,654,-6],.723),
@@ -72,6 +189,54 @@ try {
    return "import {stop as reviewStop} from '../citykit/lifts/ride.ts'\n"+src.replace(marker,marker+
      '\n globalThis.__liftLens=(cam,time)=>('+liftLens.toString()+')(cam,time,paths,links,chunks,reviewStop)\n'
    ).replace('const cars = moving(time, eye)','globalThis.__liftTime=time;const cars = moving(time, eye)')
+ }
+ if(process.env.CITYLIFE&&id.endsWith('/sandbox/urban/fittings.ts')){
+   const line='  function yards(i: number) {'
+   if(!src.includes(line))throw Error('Furnishing survey changed')
+   return src.replace(line,`  globalThis.__placemarks=()=>{
+     const rows=[]
+     const wards=city.wards.map((w,i)=>[Math.hypot(w[0],w[1]),i]).sort((a,b)=>a[0]-b[0])
+     for (const [,i]of wards.slice(0,120)){
+       const [x,z,u,v,y,,c,s,start,count]=city.wards[i],all=plan(i)
+       const buildings=[]
+       for(let k=start;k<start+count;k++)buildings.push(address(city,k))
+       for(const {x:a,z:b,y:e,piece:p,turn}of all){
+         if(!/^(orchard |marquee |pavilion|garden-|daily-life-|shopfront-|construction-|kiosk-|micro-transit-|rooftop-plant-|shelter|market|street-furniture-)/.test(p.id))continue
+         const ca=c*cos[turn]-s*sin[turn],sa=s*cos[turn]+c*sin[turn]
+         const loc=[x+a*c+b*s,z-a*s+b*c,p.width/2,p.depth/2,y+e,p.height,ca,sa]
+         let clear=30
+         function occlude(x,z,width,depth,angle,lo,hi) {
+           if (lo>e+4.2||hi<e+1.32)return
+           const dx=x-a,dz=z-b,q=dx*sin[turn]+dz*cos[turn],w=Math.abs(dx*cos[turn]-dz*sin[turn])
+           const [u,v]=(angle+turn)%2?[depth,width]:[width,depth]
+           if(q+v<=p.depth*.5||w>2.63+u)return
+           clear=Math.min(clear,q-v)
+         }
+         for(const seat of all){
+           if(p===seat.piece&&a===seat.x&&b===seat.z)continue
+           occlude(seat.x,seat.z,.5*seat.piece.width,.5*seat.piece.depth,seat.turn,seat.y,seat.y+seat.piece.height)
+         }
+         for(const [x,z,w,d,h,,,angle] of buildings)occlude(x,z,w,d,angle,0,h)
+         rows.push({id:p.id,loc,clear,count:all.length,ward:i})
+       }
+     }
+     const pick=(id,re,high=false)=>{
+       const opts=rows.filter(r=>re.test(r.id)&&r.loc[5]>.7&&r.loc[5]<35)
+       const score=({loc:[x,z,u,v,y,h],clear:n,count})=>Math.min(n-v,u*1.49+7)*4+Math.min(u,9)*4+Math.min(180,count)*.17+Math.min(h,12)*4+(high?y*.06:0)
+       const original=({alpine:586,ice:493,badlands:625})[theme]
+       const old=id==='repair'&&opts.find(r=>r.ward===original&&r.id==='shopfront-relay-service')
+       const top=old||opts.sort((a,b)=>score(b)-score(a))[0]
+       return top&&{...top,name:id}
+     }
+     return [pick('retail',/^shopfront-/),pick('repair',/^shopfront-.*(service|relay|repair|pump|spare)/),
+       pick('platform-stop',/^shelter /),pick('kiosk',/^kiosk-(night-post|cell-carousel|dew-still)/),pick('steps',/^pavilion/),
+       pick('bread',/^shopfront-ember-flatbread/),pick('bar',/^shopfront-(malt|brine)-window/),pick('till',/^shopfront-(stitch|dye|sole|survey)/),
+       pick('marquee',/^marquee /),pick('bicycle',/^micro-transit-foldbike/),pick('walk',/^orchard /),pick('station',/^shelter 2/),
+       pick('counter',/^shopfront-(chronometer|wire-bench|shard-kiln|lamp-works)/),pick('waste',/^street-furniture-(glass-hoppers|.*recycl|ash-trap)/),
+       pick('garden',/^garden-/),pick('service',/^construction-/),pick('roof',/^rooftop-plant/,true),
+       pick('courtyard',/^(daily-life-|street-furniture-)/)].filter(Boolean)
+   }
+`+line)
  }
  if(id.endsWith('/sandbox/urban/media.ts'))return src.replace('const plazas=city?projectors(city,theme):[]',`const plazas=city?projectors(city,theme):[]
  globalThis.__reviewPrints=sites.flatMap(({lot})=>(posters[lot[8]]??[]).map(slot=>({lot,slot})))
@@ -170,7 +335,8 @@ try {
    let lifts
    try{lifts=globalThis.__liftLens?.(null,globalThis.__liftTime??0)}catch(e){console.error('LIFT PROBE',e.message)}
    return {gate:c.gate,wards:c.wards.length,r,w,plazas:globalThis.__actualPlazas,
-     lifts,
+     lifts,notes:globalThis.__placemarks?.(),
+     stacks:[52,61,55,60,64,67].map(i=>globalThis.__modelAt(i)[0]).filter(Boolean),
      halls:globalThis.__actualHalls,works:globalThis.__worksAt(),prints}
  })
  if(anchors) {
@@ -179,6 +345,11 @@ try {
   if(liftViews&&anchors.lifts){
     if(process.env.LIFTS==='only')list=[]
     list.push(...liftViews(anchors))
+  }
+  if(process.env.CITYLIFE){
+    if(process.env.CITYLIFE==='only')list=[]
+    if(!anchors.notes?.length)throw Error('No issued CityKit placements')
+    list.push(...tour({...anchors,life:true}))
   }
   if(process.env.TOUR){
     if(process.env.TOUR==='only')list=[]
@@ -201,6 +372,8 @@ try {
  }
  if((process.env.PLAZAS||process.env.TOUR||liftViews)&&!anchors)throw Error('The game did not return a live city survey')
  writeFileSync(folder+'/itinerary.json',JSON.stringify({mission,W,H,list},null,2))
+ const pending=[]
+ const frameSummary=[]
  for (const cam of list){
    const n=await page.evaluate(v=>{globalThis.__cityReview=v;return globalThis.__cityN},cam)
    const time=Date.now()
@@ -217,8 +390,33 @@ try {
      log(cam.name,JSON.stringify(proof))
      writeFileSync(folder+'/'+cam.name+'.json',JSON.stringify(proof,null,2))
    }
-   log(cam.name,'want',cam.from,'actual',await page.evaluate(()=>globalThis.__currentCam),'drawn',JSON.stringify(await summary()))
+   pending.push({name:cam.name,src:out})
+   const actual=await page.evaluate(()=>globalThis.__currentCam)
+   const taken=await summary()
+   frameSummary.push({name:cam.name,actual,taken})
+   log(cam.name,'want',cam.from,'actual',actual,'drawn',JSON.stringify(taken))
  }
  if(compilation||failed)throw Error(compilation||failed)
+ writeFileSync(folder+'/frames.json',JSON.stringify(frameSummary,null,2))
+ const proofs=await browser.newPage()
+ for(let i=0;i<pending.length;i+=12){
+   const mosaic=await proofs.evaluate(async rows=>{
+    const canvas=document.createElement('canvas')
+    canvas.width=1080
+    canvas.height=Math.ceil(rows.length/3)*222
+    const ctx=canvas.getContext('2d')
+    ctx.fillStyle='#10161a'
+    ctx.fillRect(0,0,canvas.width,canvas.height)
+    for(const [j,r]of rows.entries()){
+      const sheet=new Image();sheet.src=r.src;await sheet.decode()
+      const x=j%3*360,y=Math.floor(j/3)*222
+      ctx.drawImage(sheet,x+2,y+2,356,200)
+      ctx.fillStyle='#dde2df';ctx.font='12px system-ui';ctx.fillText(r.name,x+9,y+216)
+    }
+    return canvas.toDataURL('image/jpeg',.923)
+   },pending.slice(i,i+12))
+   writeFileSync(folder+'/sheet-'+(1+i/12)+'.jpg',Buffer.from(mosaic.split(',')[1],'base64'))
+ }
+ await proofs.close()
  if (liftViews&&!anchors?.lifts)throw Error('No lift camera available')
 } finally {await browser?.close();await server?.close()}

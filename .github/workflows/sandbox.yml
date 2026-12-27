@@ -1,4 +1,4 @@
-name: Capital kerb study
+name: Capital arcade views
 on:
   workflow_dispatch:
 permissions:
@@ -9,9 +9,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
+  photographs:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: ["spaceport", "snowport", "dustport"]
+    runs-on: macos-15
+    timeout-minutes: 28
+    env:
+      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1656
+      H: 932
+      VIEWS: grand
+      FRAMES: 45
+      CITYLIFE: "only"
+      STREETS: "1"
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,37 +37,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52108677803
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Counter
-        if: success() || failure()
-        shell: bash
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52108677803
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
-          node tools/capital/orbits/counters.mjs|tee counter.txt
-      - name: Types
-        if: success() || failure()
-        shell: bash
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
-      - name: Platform
-        if: success() || failure()
+          cd tools/capital
+          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          node tools/capital/harbours/smith.mjs assemblies alpine |tee smith.txt
-          node tools/capital/harbours/junctions.mjs alpine primary|tee joins.txt
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerb
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2
