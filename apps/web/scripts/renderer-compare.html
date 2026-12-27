@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gravity · Light comparison</title>
+<style>
+*{box-sizing:border-box}html{background:#101316;color:#f2f4f6;font:15px/1.48 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color-scheme:dark}
+body{margin:0}main{max-width:1840px;margin:auto;padding:24px clamp(16px,3.5vw,52px) 48px}
+a{color:#a1decd;text-underline-offset:.2em}main>a{font-weight:600;font-size:14px;text-decoration:none}h1{font-weight:580;font-size:clamp(26px,3.6vw,43px);line-height:1.08;letter-spacing:-.04em;margin:18px 0 12px}
+p{color:#abb5bd;max-width:92ch;margin:0 0 1em}nav,header,footer,.modes,.download{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+nav{padding:8px 0 20px;border-bottom:1px solid #333a43}header,footer{justify-content:space-between;padding:15px 0}h2{font-size:19px;margin:0;font-weight:550}
+button{cursor:pointer;font:inherit;color:#c2ccd5;background:#1b2026;padding:6px 13px;border:1px solid #333a43;border-radius:6px}
+button:focus-visible,a:focus-visible{outline:3px solid #b0cafa}button:hover{background:#28343e}button[aria-pressed=true]{background:#deefe9;color:#112925;border-color:#deefe9}
+section{display:grid;grid-template-columns:1fr 1fr;gap:6px;position:relative;border-radius:7px;overflow:hidden;background:black}
+figure{position:relative;margin:0;isolation:isolate}img{display:block;width:100%;height:auto}
+figcaption{position:absolute;bottom:10px;left:10px;background:#101417eb;color:white;padding:4px 9px;border-radius:5px;font-size:13px}
+.split,.diff,.a,.b{display:block;margin:auto;max-width:1280px}
+.split figure:last-of-type,.diff figure:last-of-type{position:absolute;inset:0;clip-path:inset(0 0 0 var(--x))}
+.split figure:last-of-type figcaption{left:auto;right:10px}
+.split:before{content:"";position:absolute;left:var(--x);width:2px;background:white;box-shadow:0 0 1px #000;top:0;bottom:0;z-index:2}
+section input{display:none}.split input{display:block;position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:ew-resize;z-index:3}
+.diff figure:last-of-type{mix-blend-mode:difference;clip-path:none}.diff{filter:brightness(6)}.diff figcaption,.a figure:last-of-type,.b figure:first-of-type{display:none}
+.download{gap:20px}#numbers{font-variant-numeric:tabular-nums;margin:0;font-size:14px}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border-top:1px solid #333a43;margin:8px 0 22px;gap:18px}
+dt{font-size:13px;color:#abb5bd;margin:12px 0 4px}dd{font-size:17px;margin:0;font-variant-numeric:tabular-nums}
+@media(max-width:790px){main{padding-top:12px}.pair{grid-template-columns:1fr}.modes button,nav button{font-size:13px;padding:5px 9px}nav{padding-bottom:12px}dl{grid-template-columns:1fr 1fr}}
+</style>
+<main><a href="../">Gravity &nbsp; / &nbsp; Renderer review</a>
+<h1>Light on the same frame</h1>
+<p id="context"></p>
+<nav id="sites" aria-label="Location"></nav>
+<header><h2></h2><div class="modes" aria-label="Image view"></div></header>
+<section class="pair" style="--x:50%">
+<figure><img id="left"><figcaption></figcaption></figure>
+<figure><img id="right"><figcaption></figcaption></figure>
+<input aria-label="Reveal the left image" type="range" min="0" max="100" step=".1" value="50">
+</section>
+<footer><p id="numbers"></p><div class="download"><a id="rawA">Left PNG</a><a id="rawB">Right PNG</a><a href="review.json">Frame data</a></div></footer>
+<dl></dl>
+<p id="notes">Each pair uses the same world seed, position, clock, camera, projection, ship pose, sun, weather, internal resolution and sampling offset. History lengths may differ. The difference view amplifies the absolute RGB difference six times. A zero difference appears black.</p>
+<p id="issues"></p>
+</main><script>
+const review=__REVIEW__
+const get=q=>document.querySelector(q)
+const labels={'snowport&stand=F1&day=78':'Polar F1 · sun','snowport&stand=F1':'Polar F1 · low light','dustport&stand=C4':'Dust C4','forest':'Forest','meadow':'Meadow','badlands':'Badlands','marsh':'Marsh','ice':'Ice','ocean':'Ocean'}
+const accepted=review.comparisons.filter(p=>p.accepted)
+const named=p=>labels[p.site]||p.site
+const titles=review.titles||{}
+const buttons=(host,items,callback)=>items.map((item,i)=>{
+ const b=document.createElement('button')
+ b.textContent=item;b.onclick=()=>callback(i);host.append(b)
+ return b
+})
+function active(btn,i){btn.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))}
+get('#context').textContent=review.intro||'Matched frames compare lighting and surface detail. The camera is held still for these images. Use a live flight to judge whether details arrive in time.'
+const mode=buttons(get('.modes'),['Pair','Drag divider','Left','Right','Difference ×6'],i=>{
+ get('section').className=['pair','split','a','b','diff'][i]
+ active(mode,i)
+})
+get('input').oninput=e=>get('section').style.setProperty('--x',e.target.value+'%')
+const nav=buttons(get('nav'),accepted.map(p=>named(p)+(new Set(accepted.map(q=>q.candidate)).size>1?' · '+p.candidate:'')),i=>{location.hash='view-'+(i+1)})
+const missed=review.comparisons.filter(p=>!p.accepted)
+if(missed.length)get('#issues').textContent='Unmatched scenes omitted from the comparison. See frame data for '+missed.map(p=>p.site+' ('+(p.changed.join(', ')||'incomplete capture')+')').join(', ')+'.'
+function show(){
+ if(!accepted.length){get('section').hidden=true;get('h2').textContent='No matched frames';return}
+ let index=Math.max(0,Math.min(accepted.length-1,Number(location.hash.slice(6))-1||0))
+ const p=accepted[index],a=review.runs.find(r=>r.name===p.reference&&r.flight===p.site),b=review.runs.find(r=>r.name===p.candidate&&r.flight===p.site)
+ active(nav,index)
+ get('h2').textContent=named(p)
+ for(const [image,link,row] of [['left','rawA',a],['right','rawB',b]]){
+   const i=get('#'+image),name=titles[row.name]||row.name
+   i.alt=named(p)+' · '+name
+   i.nextElementSibling.textContent=name
+   i.src=row.png
+   get('#'+link).textContent=name+' PNG'
+   get('#'+link).href=row.png
+ }
+ get('#numbers').textContent='Mean absolute RGB difference '+p.image.meanAbsolute.toFixed(2)+' / 255'
+ const dl=get('dl');dl.replaceChildren()
+ for(const [title,v] of [
+   ['Sun direction',a.sun.map(v=>v.toFixed(3)).join('  ')],['Vertical lens',(a.fov*180/Math.PI).toFixed(2)+'°'],
+   ['Internal image',a.render.join(' × ')],['Output',[review.width,review.height].join(' × ')],
+   ['Renderer frames · left / right',a.count+' / '+b.count],['World seed',a.seed]
+ ]){
+  const row=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd')
+  dt.textContent=title;dd.textContent=v;row.append(dt,dd);dl.append(row)
+ }
+}
+mode[0].click()
+onhashchange=show
+show()
+</script></html>

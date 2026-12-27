@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { resolve, join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 
@@ -19,7 +19,13 @@ mkdirSync(out,{recursive:true})
 const sites=positionals.length?positionals:['dustport&stand=C4','snowport&stand=F1','forest','badlands','ice','ocean']
 const builds=[],runs=[],comparisons=[]
 const inputs=['mission','world','seed','place','stand','position','ship','t','time','eye','view','projection','fov','output','render','jitter','sun','radiance','weather','air','haze','shown','renderer']
-const write=()=>writeFileSync(join(out,'review.json'),JSON.stringify({width,height,frames,browser:browser.version(),runs,comparisons},null,2)+'\n')
+const comparePage=readFileSync(new URL('./renderer-compare.html',import.meta.url),'utf8')
+const write=()=>{
+  const report={width,height,frames,browser:browser.version(),runs,comparisons}
+  writeFileSync(join(out,'review.json'),JSON.stringify(report,null,2)+'\n')
+  const page=JSON.stringify(report).replaceAll('<','\\u003c')
+  writeFileSync(join(out,'index.html'),comparePage.replace('__REVIEW__',()=>page))
+}
 function collect({frames,timeout}) {
   let stable=0, start=0, lastStage, since=0
   const stages={}
