@@ -5,6 +5,7 @@ import '../presentation/plot.css'
 import {delivered} from '../optics/nozzles'
 import type {Vibration} from '../transmission'
 import {drawable} from './reveal'
+import {look,sharpen} from './detail'
 import {access, dockTime, selectedStand} from '../berths/operations'
 import {Engine} from '@babylonjs/core/Engines/engine'
 import {climate} from '../light/climate'
@@ -157,6 +158,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // need the existing direct presentation fallback.
  const lumen=supportsLighting(engine.version,engine.getCaps())?new Pipeline(scene,bay):undefined
  canvas.dataset.lighting=lumen?'hybrid':'compatibility'
+ // The display and every surface worker use one projected-size rule.
+ sharpen(1)
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
  const vessel=ship.vessel(scene),port=createStation(scene),floor=grid(scene)
  const thrusters=ship.thrusters(scene,vessel.root),heat=ship.heat(scene,vessel.root)
@@ -433,6 +436,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    camera.targetScreenOffset.set((hangar?-Math.min(w*.095,115):0)*measure,lab?.07*h*measure:0)
    camera.minZ=.1
   }
+  look(camera.fov,h)
   vessel.root.position.setAll(0)
   vessel.root.rotationQuaternion=hangar?Quaternion.Identity():pose
   vessel.root.setEnabled(hangar||near&&lens.reveal>0)
