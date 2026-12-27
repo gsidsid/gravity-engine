@@ -294,7 +294,7 @@ pub(super) fn connect(
         core[links.routes.component(i)] = core[a] || core[b];
         links.reserved.add(bed, 1.);
         links.contracts.push(Contract {
-            street: i,
+            streets: [i, j],
             walk: [x, y, z, bx, by, bz, GALLERY, 4.],
             deck: bed,
         });

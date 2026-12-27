@@ -6,6 +6,9 @@ import { serviceLayers, layerSeats, roofCircuit } from '../citykit/layers'
 import { frontage, receiving } from './promenade/access'
 import { neighbors, porches } from './promenade/porches'
 import { equipment } from './promenade/equipment'
+import { innYards } from './promenade/inn/index'
+import { outworks } from './promenade/outworks/index'
+import { backyards, type Approach } from './promenade/returns'
 import { setback } from './pavement/survey'
 import { reservePiers } from './motorways/section'
 import { way, across } from './pavement/surface'
@@ -41,7 +44,7 @@ export type Piece = {
   radius: number
   far?: (g: Works) => void
 }
-export type Seat = { x: number; z: number; y: number; turn: number; piece: Piece }
+export type Seat = { x: number; z: number; y: number; turn: number; piece: Piece; approach?: Approach }
 type Bounds = { x: number; z: number; u: number; v: number }
 type Drawer = ReturnType<typeof inventory>
 const sides = [-1, 1]
@@ -202,8 +205,11 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
   const porchesByUse = porches(theme, entries)
   const courts = population(theme, entries)
   const layers = serviceLayers(theme, entries)
+  const yards = [...innYards(theme), ...outworks(theme)]
+  for (const yard of yards) entries.set(yard.id, yard)
   return {
     theme,
+    yards,
     layers,
     courts,
     roofs,
@@ -443,6 +449,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
   siteMarket(w, kit.market, lots, shoulder, cross, clear, vacant, seats)
   if (!plaza) {
     neighbors(w, c, kit.theme, kit.porches, shoulder, cross, ground)
+    backyards(c, w, kit.yards, seats, clear, ground, vacant)
     for (const side of sides) {
       for (const dir of sides) {
         const scenes = kitPlan.scenes[program]
@@ -571,7 +578,7 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
       streets.part('street outline ' + key, (g) => silhouette(g, theme, key)),
     )
   }
-  function visit(i: number, eye: Eye) {
+  function plan(i: number) {
     const ward = city.wards[i]
     let seats = catalogue.get(i)
     if (!seats) {
@@ -579,7 +586,19 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
       catalogue.set(i, seats)
       if (catalogue.size > 176) catalogue.delete(catalogue.keys().next().value!)
     }
-    const [x, z, , , y, , c, s] = ward
+    return seats
+  }
+  function yards(i: number) {
+    const w = city.wards[i]
+    for (let j = w[8]; j < w[8] + w[9]; ++j) {
+      const f = address(city,j)[5]
+      if (f < 5 || f === 7 || f === 8) return plan(i).flatMap((p) => p.approach ? [p.approach] : [])
+    }
+    return []
+  }
+  function visit(i: number, eye: Eye) {
+    const seats = plan(i)
+    const [x, z, , , y, , c, s] = city.wards[i]
     for (const seat of seats) {
       const p = seat.piece
       const a = x + seat.x * c + seat.z * s,
@@ -645,6 +664,7 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
       available.length = 0
     },
     visit,
+    yards,
     draw,
   }
 }

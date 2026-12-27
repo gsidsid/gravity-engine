@@ -4,9 +4,11 @@ import type { Streets, Prototype } from '../../urban/batches'
 import type { Line } from '../../urban/galleries/program'
 import { cityKit } from '../index.ts'
 import { mix } from './roofs'
+import { benchHeight, serviceShelf } from './shelf'
 
 type Trade = Line['trade']
 const assets=new Map(cityKit.map(a=>[a.id,a]))
+const tools=new Set(['daily-life-tool-cell-cradle','daily-life-extension-line','life-foundry-lockout-kit'])
 
 // Clear sections of the negative-Z walks, measured between the drain
 // line and the inside face of the guard. Do not scale the equipment
@@ -18,10 +20,11 @@ const lanes={
   ]},
   exchange: {x:[3.4,-7.12,3.4],back:-7.14,edge:-5.25,room:2.43,stock:[
     'street-furniture-boot-scraper','street-furniture-umbrella-dryer',
-    'daily-life-laundry-sling','daily-life-boot-scraper',
+    'daily-life-extension-line','daily-life-boot-scraper','daily-life-tool-cell-cradle','life-foundry-lockout-kit',
   ]},
   conduit: {x:[-4,12,4],back:-7.66,edge:-3.67,room:2.3,stock:[
-    'street-furniture-boot-scraper','daily-life-boot-scraper','street-furniture-umbrella-dryer',
+    'street-furniture-boot-scraper','daily-life-extension-line','daily-life-boot-scraper',
+    'daily-life-tool-cell-cradle','life-foundry-lockout-kit',
   ]},
 }
 
@@ -38,10 +41,14 @@ export function lowerSeat(
     const a=assets.get(lane.stock[(i+first)%n])
     if(!a||!a.themes.includes(theme)||a.placement.mount!=='floor')continue
     const [side,back,front,above]=a.placement.clearance
-    if(a.width*.5+side>1.84*sx||a.height+above>lane.room)continue
-    const z=lane.back*sz+back+a.depth*.5
-    if(z+a.depth*.5+Math.max(front,1.6)>lane.edge*sz)continue
-    return {asset:a,x:lane.x[role]*sx,z,y:-4.8}
+    const bench=tools.has(a.id)
+    const width=bench?Math.max(.776,a.width+.125):a.width
+    const depth=bench?a.depth+.064:a.depth
+    const height=bench?a.height+benchHeight:a.height
+    if(width*.5+side>1.84*sx||height+above>lane.room)continue
+    const z=lane.back*sz+back+depth*.5
+    if(z+depth*.5+Math.max(front,1.6)>lane.edge*sz)continue
+    return {asset:a,x:lane.x[role]*sx,z,y:-4.8,width,depth,height,bench}
   }
 }
 
@@ -55,13 +62,16 @@ export function lowerServices(streets:Streets,theme:PortTheme){
     if(!q)return
     const {asset:a}=q
     const x=wx+c*q.x+s*q.z,y=level+q.y,z=wz-s*q.x+c*q.z
-    const d=Math.hypot(x-eye.x,y+a.height*.5-eye.y,z-eye.z)
-    if(d>58 || !streets.visible(x,y+a.height*.5,z,2))return
+    const d=Math.hypot(x-eye.x,y+q.height*.5-eye.y,z-eye.z)
+    if(d>58 || !streets.visible(x,y+q.height*.5,z,2))return
     let model=bodies.get(a.id)
     if(!model){
-      // Reuse the exact same prototype as street level. The shared
-      // request budget can defer this prop while the gallery arrives.
-      model=streets.part('fixture '+a.id,g=>a.draw(g,theme,false),true)
+      // Street fixtures share a prototype. Only the three bench tools
+      // need a dedicated drawing, under the same request budget.
+      const {width,depth}=q
+      model=q.bench?
+        streets.part('outlet '+a.id,g=>serviceShelf(g,theme,a,width,depth),true):
+        streets.part('fixture '+a.id,g=>a.draw(g,theme,false),true)
       bodies.set(a.id,model)
     }
     if(streets.request(model,d+8))streets.stand(model,x,y,z,c,s)

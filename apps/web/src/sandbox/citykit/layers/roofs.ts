@@ -33,11 +33,13 @@ function circuit(plant:Run[],theme:PortTheme){
     const a=items.get('rooftop-plant-'+left),b=items.get('rooftop-plant-'+right)
     if(!a||!b||a.seats.length!==1||b.seats.length!==1)continue
     const l=a.seats[0],r=b.seats[0]
-    // 194 mm of exposed joint between the two service clearances.
+    // The repeater and battery already reserve 1.677 m for access
+    // between them. Use a 104 mm joint there to stay inside an 8 m pad.
+    const joint=left==='band-repeater'?.052:.097
     runs.push({
-      id:left+' / '+right,u:a.u+b.u+.097,v:Math.max(a.v,b.v),
+      id:left+' / '+right,u:a.u+b.u+joint,v:Math.max(a.v,b.v),
       height:Math.max(a.height,b.height),
-      seats:[{...l,x:l.x-b.u-.097},{...r,x:r.x+a.u+.097}],
+      seats:[{...l,x:l.x-b.u-joint},{...r,x:r.x+a.u+joint}],
     })
   }
   const weather=theme==='ice'?/heat-recovery|smoke-hatch|reserve-stack|strike-interceptor|fire-riser/:

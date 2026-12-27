@@ -131,7 +131,8 @@ fn alignment(
             let mut half = |side: usize| -> Result<f64, String> {
                 let width = f64::from(from[side]) * (1. - t) + f64::from(to[side]) * t;
                 let wave = phase + side as f64 * 2.851 + p[0] / 3500. + p[1] / 4100.;
-                let extent = width * 1000. * (1. + 0.139 * wave.sin() + 0.087 * (wave * 2.71).cos());
+                let bank = if plan.theme == Theme::Alpine { 1180. } else { 1000. };
+                let extent = width * bank * (1. + 0.139 * wave.sin() + 0.087 * (wave * 2.71).cos());
                 // Stop the outer grid at a continuous ridge or inlet.
                 // Short depressions can still take a pair of bridgeheads.
                 let sign = if side == 2 { -1. } else { 1. };

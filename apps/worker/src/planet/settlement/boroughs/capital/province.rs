@@ -84,6 +84,22 @@ impl Survey<'_, '_> {
         let base = self.reading(i, j + 1)? * (1. - a) + self.reading(i + 1, j + 1)? * a;
         Ok(top * (1. - b) + base * b)
     }
+
+    // Complete the existing survey over the ring corridor, including
+    // ridges where no ward could be purchased. Each grid reading is
+    // shared by all links. No terrain or parcel is modified by a road.
+    fn corridor(&mut self) -> Result<Vec<i16>, String> {
+        self.prefetch((-41..41).flat_map(|z| {
+            (-41..41).map(move |x| [f64::from(x) * CONTOUR, f64::from(z) * CONTOUR])
+        }))?;
+        let mut samples = Vec::with_capacity(83 * 83);
+        for z in -41..=41 {
+            for x in -41..=41 {
+                samples.push(self.reading(x, z)?.ceil() as i16);
+            }
+        }
+        Ok(samples)
+    }
     fn bench(&mut self, q: Rect, reach: f64) -> Result<Option<SiteFit>, String> {
         let mid = self.contour([q.x, q.z])?;
         let rim = ramp(14500., self.fringe, reach);
@@ -210,10 +226,11 @@ pub(super) fn build(
     };
     let plans = regions::reaches(plan, &mut survey)?;
     let mut blocks = rows::purchase(&plans, &mut survey, grid, street)?;
+    site.town.capital.contours = survey.corridor()?;
     drop(survey);
     let town = &mut site.town;
     grading::agree(&mut blocks);
-    junctions::link(&mut blocks, town, grid, street, land)?;
+    junctions::link(&mut blocks, town, grid, street, land, plan.theme)?;
     let first = town.capital.wards.len();
     let book = frontage::library(lib);
     for b in blocks {

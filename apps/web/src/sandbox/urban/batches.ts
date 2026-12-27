@@ -63,6 +63,8 @@ export class Streets {
   private xz=0
   private zx=0
   private zz=1
+  private zoom=1
+  get magnification(){return this.zoom}
   private turn=new Float64Array(16)
   private last={x:Infinity,y:Infinity,z:Infinity}
   private tick=0
@@ -148,7 +150,10 @@ export class Streets {
     this.xx=world[0];this.xz=world[2]
     this.zx=world[8];this.zz=world[10]
     camera.getViewMatrix()
-    camera.getProjectionMatrix()
+    const projection=camera.getProjectionMatrix()
+    // Focal length relative to a normal cockpit view. The normal near
+    // field stays intact even with the widest exterior chase lens.
+    this.zoom=Math.min(8,Math.max(1,Math.abs(projection.m[5])*.438))
     const clip=camera.getTransformationMatrix()
     const m=clip.m
     let change=rotated||Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)>6
@@ -184,6 +189,25 @@ export class Streets {
     for(const plane of this.planes){
       const n=plane.normal
       if(n.x*a+n.y*b+n.z*c+plane.d < -margin)return false
+    }
+    return true
+  }
+  /** Test a registered house against the extent of the actual lens.
+   * The bounding sphere of a broad deck admitted the entire street
+   * even when just one house was magnified. Keep the camera-motion
+   * allowance, and include the slope of the planet at this address. */
+  inView(x:number,y:number,z:number,u:number,h:number,v:number,c:number,s:number,d:number){
+    if(!this.planes)return true
+    const a=x*this.xx+z*this.zx+this.ox,b=x*this.xz+z*this.zz+this.oz
+    const r=Math.hypot(a,b),drop=fall(r)
+    const mid=y+h*.5+this.oy-drop
+    const ac=c*this.xx-s*this.zx,as=c*this.xz-s*this.zz
+    const bc=s*this.xx+c*this.zx,bs=s*this.xz+c*this.zz
+    const pad=10+.026*d+fall(r+u+v)-drop
+    for(const plane of this.planes){
+      const n=plane.normal
+      const w=u*Math.abs(n.x*ac+n.z*as)+v*Math.abs(n.x*bc+n.z*bs)+.5*h*Math.abs(n.y)
+      if(n.x*a+n.y*mid+n.z*b+plane.d < -w-pad)return false
     }
     return true
   }

@@ -236,9 +236,9 @@ function elevation(land:District,nodes:Node[],grade:number){
   return {marks:p,length}
 }
 
-export function alignment(city:Capital,land:District,outer:boolean,shared?:ReadonlySet<number>):Loop|undefined {
+export function alignment(city:Capital,land:District,outer:boolean,shared?:ReadonlySet<number>,shift=0):Loop|undefined {
   const region=city.gate?.[6]??1
-  const target=outer?[16400,17400,17700][region]:[12200,12600,12800][region]
+  const target=(outer?[16400,17400,17700][region]:[12200,12600,12800][region])+shift
   let best:Loop|undefined
   // A steep cirque can mask every exit on one face. Move the control
   // line to the next shelf and test the other side of the carriageway

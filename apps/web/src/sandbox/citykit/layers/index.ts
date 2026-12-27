@@ -59,12 +59,31 @@ export function serviceLayers(theme: PortTheme, entries: Map<string, Piece>) {
   return {
     seed: theme === 'ice' ? 0x548d : theme === 'alpine' ? 0x3481 : 0x53e9,
     programs: programs.map(list => list.flatMap(stock)),
+    lookout: entries.get('pavilion OVERLOOK'),
     roof: roofSurvey(theme),
   }
 }
 
 export function roofCircuit(layers: Layers, ...args: Parameters<Layers['roof']>) {
   return layers.roof(...args)
+}
+
+// A covered walk spans the service alley rather than the main road.
+// The balcony is the -X end of the assembly, stairs +X. Always place
+// the balcony at the rim looking out, stairs down towards the shops.
+function overlook(p:Piece, key:number, u:number, v:number, xmin:number, zmin:number, rim:number, ground:Ground){
+  const span=p.width*.5+p.clear[0],depth=p.depth*.5+Math.max(p.clear[1],p.clear[2])
+  for(let i=0;i<8;i++){
+    const side=(i+(key>>>9))&7
+    const sx=side&1?1:-1,sz=side&2?1:-1,across=!!(side&4)
+    const end=(across?v:u)-rim-span-.21
+    const lo=(across?xmin:zmin)+depth+.67,hi=(across?u:v)-rim-depth-.23
+    if(end-span<(across?zmin:xmin)||lo>hi)continue
+    const t=across?(sz>0?1:3):(sx>0?2:0)
+    for(const h of [hi,lo,(lo+hi)*.5]){
+      if(ground(p,sx*(across?h:end),sz*(across?end:h),t))return
+    }
+  }
 }
 
 // Survey from each lease back towards the perimeter. Preserve both
@@ -79,7 +98,8 @@ export function layerSeats(
   const role=use-4, tasks=layers.programs[role]
   if(!tasks?.length || !lots.length || u<32 || v<32) return
   const key=mix((packed>>>2)^layers.seed)
-  if ((key&15) >= (role>=2 ? 10 : role===1 ? 4 : 3)) return
+  const publicDeck=(key&15)===12 && (role===1 || role===2)
+  if (!publicDeck && (key&15) >= (role>=2 ? 10 : role===1 ? 4 : 3)) return
   const xmin=Math.max(16,cross+1.88),zmin=Math.max(16,shoulder+1.88),rim=6.48
   if (u-rim<xmin+3 || v-rim<zmin+3) return
   const prior=new Set<string>()
@@ -88,6 +108,11 @@ export function layerSeats(
     if(piece.stock)for(const id of piece.stock)prior.add(id)
   }
   const used=(p:Piece)=>prior.has(p.id)||p.stock?.some(id=>prior.has(id))
+  if(publicDeck){
+    const p=layers.lookout
+    if(p?.floor&&!used(p))overlook(p,key,u,v,xmin,zmin,rim,ground)
+    return
+  }
   const first=(key>>>8)%tasks.length, start=(key>>>16)%lots.length
   let attempts=0
   for(let i=0;i<Math.min(3,tasks.length);i++){

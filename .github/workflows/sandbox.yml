@@ -1,4 +1,4 @@
-name: Capital flights views
+name: Capital ridges study
 on:
   workflow_dispatch:
 permissions:
@@ -9,24 +9,58 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  photographs:
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.90.0
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/cache@v6
+        id: built
+        with:
+          path: apps/web/src/pkg
+          key: capital-2026-12-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.*', 'tools/wasm.sh', 'apps/web/src/sandbox/**/*.json', 'worlds/**/*') }}
+      - name: Prepare the matching flight worker
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl -fsSL --retry 3 "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          GRAVITY_WASM_PROFILE=release tools/wasm.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: capital-worker
+          path: apps/web/src/pkg
+          if-no-files-found: error
+          retention-days: 2
+      - name: Survey current flight plans
+        run: node tools/capital/survey.mjs spaceport snowport dustport
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flight-plans
+          path: tools/capital/plans
+          if-no-files-found: error
+          retention-days: 2
+
+  study:
     strategy:
       fail-fast: false
       matrix:
-        mission: ["spaceport", "snowport", "dustport"]
-    runs-on: macos-15
-    timeout-minutes: 28
+        mission: [spaceport, snowport, dustport]
     env:
-      GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
-      W: 1440
-      H: 810
-      VIEWS: district,apron,lowline,estuary
-      FRAMES: 21
-      LIFTS: "add"
-      QUERY: ""
-      TOUR: ""
-      PLAZAS: ""
+    needs: worker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,35 +70,55 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52081148826
-          name: capital-worker
-          path: apps/web/src/pkg
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52081148826
-          name: flight-plans
-          path: tools/capital/plans
-      - name: Prepare flight client
+      - name: Prepare geometry and types
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-      - name: Visit the capital
-        run: |
-          cd tools/capital
-          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
+      - name: Download the paired worker
+        uses: actions/download-artifact@v8
+        with:
+          name: capital-worker
+          path: apps/web/src/pkg
+      - name: Map the live flight
+        if: success() || failure()
         shell: bash
-      - name: Keep flight plates
-        uses: actions/upload-artifact@v7
+        run: |
+          node tools/capital/orbits/network.mjs "$MISSION" live globe json | tee network.txt
+      - name: Live wards and repeating facades
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/orbits/extent.mjs live.json | tee extent.txt
+          node tools/capital/stackskin/rhythm.mjs live.json | tee rhythm.txt
+      - name: Support and tire contact
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/orbits/supports.mjs "$MISSION" saved globe | tee supports.txt
+          node tools/capital/orbits/contact.mjs "$MISSION" saved globe | tee contact.txt
+      - name: Exchange motion
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/orbits/interchange.mjs live.json | tee motions.txt
+          node tools/capital/orbits/horizon.mjs
+          node tools/capital/orbits/seam.mjs "$MISSION" saved globe | tee seam.txt
+      - name: Earlier regional plan
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/orbits/network.mjs "$MISSION" live json | tee previous.txt
+          node tools/capital/orbits/extent.mjs atlas.json | tee region.txt
+          node tools/capital/stackskin/rhythm.mjs atlas.json | tee outlines.txt
+      - name: Check interfaces
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = "spaceport" ]; then apps/web/node_modules/.bin/tsc --noEmit -p apps/web | tee types.txt; fi
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ matrix.mission }}
-          path: |
-            tools/capital/${{ matrix.mission }}
-            tools/capital/${{ matrix.mission }}.log
-          if-no-files-found: warn
+          name: ridges-${{ matrix.mission }}
           retention-days: 2
+          path: |
+            *.txt

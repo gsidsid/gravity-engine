@@ -57,6 +57,31 @@ function structure(path:Loop,land:District) {
   return {...path,posts,spans,lamps}
 }
 
+function surveyBelt(city:Capital,land:District,outer:boolean,trunks?:ReadonlySet<number>){
+  let chosen:Orbit|undefined,score=Infinity
+  // A long flight across an empty support aisle can often be avoided
+  // by taking the adjacent bench. Retain the existing cuts, slope and
+  // airfield checks on each proposal. Stop at the first well-supported
+  // line with the common arterial whenever one is available.
+  for(const shift of [0,-640,765]){
+    const course=alignment(city,land,outer,trunks,shift)
+    if(!course)continue
+    const route=structure(course,land)
+    if(!route.posts.length)continue
+    let longest=0
+    for(const [i,p] of route.posts.entries()){
+      const next=route.posts[i+1]?.station??route.posts[0].station+route.length
+      longest=Math.max(longest,next-p.station)
+    }
+    const common=!outer||route.joints.some(g=>trunks?.has(g.road))
+    const cost=Math.max(0,longest-1090)/125+(common?0:2)+
+      Math.max(0,3-route.joints.length)*2-.12*Math.min(10,route.joints.length)
+    if(cost<score){score=cost;chosen=route}
+    if(longest<=1090&&common&&route.joints.length>=3)break
+  }
+  return chosen
+}
+
 /** The two belts use opposite hands of the existing arterial roads.
  * A fresh capital has a different terrain profile, street grid, set of
  * supports and lane openings. No road indices survive a new drawing. */
@@ -68,9 +93,8 @@ export function orbits(city:Capital): Plan {
   const result:Plan={loops:[],joins:new Map()}
   for(const outer of [false,true]){
     const trunks=outer?new Set(result.loops[0]?.joints.map(q=>q.road)):undefined
-    const course=alignment(city,land,outer,trunks)
-    if(!course)continue
-    const loop=structure(course,land)
+    const loop=surveyBelt(city,land,outer,trunks)
+    if(!loop)continue
     result.loops.push(loop)
     for(const p of loop.joints){
       const line=city.motorways[p.road]

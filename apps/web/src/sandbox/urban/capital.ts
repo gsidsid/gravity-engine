@@ -130,7 +130,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const lower=yield* galleries(streets,sectors,city,theme,freight,heat.offer)
   const aerial=yield* cableways(root,city,outward,theme,hardware,streets)
   const streetLife=furnishings(streets,frontage,theme)
-  const upper=levels(streets,city,theme,blocks,masks,roadsBelow)
+  const upper=levels(streets,city,theme,blocks,masks,roadsBelow,streetLife.yards)
   // These are the occupied street elevations, used in hundreds of
   // different streets. Preload the shared middle distance drawing so
   // arrival never shows an unarticulated aerial plan next to the craft.

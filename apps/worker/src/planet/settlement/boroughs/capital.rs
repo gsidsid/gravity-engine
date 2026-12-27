@@ -46,6 +46,10 @@ pub(super) struct Capital {
     // street index plus one (zero at plain joints), and station type.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     motorways: Vec<Vec<[f64; 5]>>,
+    // Ring corridor relief in ASL metres. Row-major 512 m survey
+    // lattice over the central 42 km, [-41, 41] in each direction.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    contours: Vec<i16>,
     walks: Vec<[f64; 8]>,
     quays: Vec<[f64; 9]>,
 }
