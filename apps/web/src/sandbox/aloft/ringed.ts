@@ -25,6 +25,7 @@ export type RingAnswer={ask:RingAsk,rows:Float32Array}|{ask:RingAsk,corners:Floa
 export const ringSun:Triple=[.3,.78,.42].map((v,_,a)=>v/Math.hypot(...a)) as Triple
 /** Pieces are listed as far as this many times the largest radius of their size. */
 const sight=150
+const modulo=(v:number,by:number)=>v-by*Math.floor(v/by)
 const {largest_m,thick_m,inner_m,outer_m}=rings.look,R=rings.radius_m
 
 // Sunlight on ice and rock, shared by the sheet and the pieces.
@@ -87,37 +88,61 @@ vec4 globeLook(vec3 d,float pixel,out float far){
   float glow=.012*smoothstep(.3,-.2,day)*(1.-.6*abs(q.z));
   return vec4(tone*(lit*(.35+.65*pow(rim,.35))+glow),1.)*on;
 }
-// Single pieces in front of the dark between them, 0 on average.
-float speck(vec2 q){return .55*(smoothstep(.5,.8,noise(q))+smoothstep(.55,.8,noise(q*1.7+5.))-.5);}
+// Single pieces, one in most cells of a grid, as round points with a hard edge. q counts
+// cells, which repeat after round_. fore is the way of sight in the sheet, low how
+// flat it is seen, and dot_ the size of a pixel in cells. 0 on average.
+float specks(vec2 q,float round_,vec2 fore,float low,float dot_){
+  vec2 cell=floor(q),in_=q-cell;
+  float most=0.;
+  for(float y=-1.;y<=1.;y++)for(float x=-1.;x<=1.;x++){
+    vec2 id=mod(cell+vec2(x,y),round_);
+    float size=hash(id+7.7);
+    vec2 off=vec2(x,y)+vec2(hash(id+.5),hash(id+31.3))-in_;
+    float deep=dot(off,fore),far=length(vec2(deep*low,dot(off,vec2(-fore.y,fore.x))));
+    // Few are large, as with the pieces themselves.
+    float wide=.05+.17*size*size*size;
+    most=max(most,(.45+.55*hash(id+3.1))*(1.-smoothstep(wide-.5*dot_,wide+.5*dot_,far)));
+  }
+  return most-.07;
+}
 // The sheet beyond the pieces. A slab, because the eye may be inside it.
 vec4 sheetLook(vec3 d,float until,float pixel){
   float dn=dot(d,axis),half_=sheet.z,h=sheet.w;
   float a=(-half_-h)/dn,b=(half_-h)/dn;
   if(abs(dn)<1e-8){a=abs(h)<half_?-1e9:1e9;b=1e9;}
   float near=max(0.,min(a,b)),end=min(max(a,b),until);
-  end=min(end,3.*sheet.y);
+  // The steps are the same beside the planet and in front of it, or its edge would show.
+  // They lie between the places where the way of sight enters and leaves the outer edge.
+  vec3 from_=eye-axis*h,way_=d-axis*dn;
+  float vv=max(1e-9,dot(way_,way_)),ov=dot(from_,way_)/vv,in2=ov*ov-(dot(from_,from_)-sheet.y*sheet.y)/vv;
+  if(in2<=0.)return vec4(0.);
+  near=max(near,-ov-sqrt(in2));
+  float last=min(max(a,b),-ov+sqrt(in2));
+  end=min(end,last);
   if(end<=near)return vec4(0.);
   float unit=${(1/R).toExponential(6)};
   float first=max(near,8.*unit);
   if(end<=first)return vec4(0.);
   vec3 sum=vec3(0.);
-  // Countless pieces, as specks a few pixels wide that melt away with distance. They
-  // are taken once, in the middle of the slab: at every step they would draw ripples.
+  // Countless pieces, as points that melt away with distance. They are taken once, in the
+  // middle of the slab: at every step they would draw ripples.
   vec3 outward=cross(along,axis);
-  float deep=clamp(-h/dn,first,end);
-  vec2 q=(below+vec2(dot(d,along),dot(d,outward))*deep/unit)/3.5;
-  float wide=deep/unit*pixel/(3.5*max(.05,abs(dn)));
-  float level=clamp(log2(max(wide*2.4,.06)),-4.,2.99),low=exp2(-floor(level));
-  float grain=mix(speck(q*low),speck(q*low*.5+17.),fract(level))*(1.-smoothstep(1.5,7.,wide));
-  float clear=1.,from=first,steps=end/first>1.02?14.:1.,grow=pow(end/first,1./steps);
+  float deep=clamp(-h/dn,first,end),low=max(.03,abs(dn));
+  vec2 flat_=vec2(dot(d,along),dot(d,outward)),q=(below+flat_*deep/unit)/3.5;
+  float wide=deep/unit*pixel/3.5,level=clamp(log2(max(wide*9.,.06)),-4.,3.99),step_=exp2(-floor(level));
+  vec2 fore=normalize(flat_+1e-6);
+  float grain=mix(specks(q*step_,4096.*step_,fore,low,wide*step_),specks(q*step_*.5,2048.*step_,fore,low,wide*step_*.5),fract(level));
+  // A way that never crosses the middle has none.
+  grain*=smoothstep(8.*unit,16.*unit,-h/dn)*smoothstep(.03,.12,abs(dn))*(1.-smoothstep(1.,2.,wide));
+  float clear=1.,from=first,steps=last/first>1.02?14.:1.,grow=pow(last/first,1./steps);
   for(float i=0.;i<14.;i++){
-    if(i>=steps||clear<.004)break;
-    float to=from*grow,t=sqrt(from*to);
+    if(i>=steps||clear<.004||from>=end)break;
+    float to=min(from*grow,end),t=sqrt(from*to);
     vec3 p=eye+d*t;
     float r=length(p-axis*dot(p,axis)),cover=coverAt(r);
     if(cover>0.){
       // Close by, only the sizes that are no longer drawn one by one.
-      float left=clamp(1.-log2(${(sight*largest_m).toFixed(1)}*unit/t)/6.,0.,1.);
+      float left=clamp(1.-log2(${(sight*largest_m).toFixed(1)}*unit/t)/8.,0.,1.);
       float thick=-log(1.-min(.996,cover))*left*(to-from)/(2.*half_);
       float stops=1.-exp(-thick);
       // Seen from the dark side, only what comes through.
@@ -127,7 +152,7 @@ vec4 sheetLook(vec3 d,float until,float pixel){
       // Pieces near the lit face shade those below. From afar only the top is seen.
       float up=(h+dn*t)/half_*sign(dot(sun,axis));
       through*=mix(1.,mix(.2,1.,smoothstep(-.8,.9,up)),exp(-t/(60.*half_)));
-      through*=max(0.,1.+1.5*grain);
+      through*=max(0.,1.+2.4*grain);
       float back=max(0.,dot(d,-sun));
       float bright=(.3+.35*pow(back,8.)+.3*pow(max(0.,-dot(d,-sun)),6.))*through;
       vec3 tone=mix(ice*vec3(.8,.66,.5),ice,smoothstep(.15,.95,cover))*(.75+.5*texture2D(noiseMap,vec2(r*90.,.37)).r);
@@ -144,7 +169,8 @@ void main(){
   vec3 d=normalize(sight);
   float pixel=max(.000001,length(dFdy(d))),angular=length(d-sun),far;
   vec4 globe=globeLook(d,pixel,far),ring=sheetLook(d,far,pixel);
-  vec3 lit=ring.rgb+globe.rgb*(1.-ring.a);
+  // Its light is scattered on the way through the ring, and shows no edge.
+  vec3 lit=ring.rgb+globe.rgb*pow(1.-ring.a,2.5);
   float open=(1.-ring.a)*(1.-globe.a);
   vec3 color=film(lit)+cosmos(d,pixel)*open*.55;
   float streak=abs(dot(d-sun,cameraAxis));
@@ -305,8 +331,10 @@ export function createRinged(scene:Scene,noise:BaseTexture){
    material.setVector3('eye',eye).setVector3('axis',axis)
     .setVector3('prime',prime.set(...project([Math.cos(spin),Math.sin(spin),0]))).setVector3('sun',sun).setVector3('cameraAxis',cameraAxis)
    // The grain drifts with the rings, or it would stream past at the speed of the orbit.
-   const far0=Math.hypot(from[0],from[1]),tile=3.5*4096,wrap=(v:number)=>v-tile*Math.floor(v/tile)
-   const gone=wrap(far0*(Math.atan2(from[1],from[0])-time_s*Math.sqrt(rings.mu_m3_s2/rings.start_m**3)))
+   const far0=Math.hypot(from[0],from[1]),tile=3.5*4096,wrap=(v:number)=>modulo(v,tile)
+   // Less than half a turn, or a step outwards would move the grain along by far more.
+   const ahead=Math.PI-modulo(Math.PI-Math.atan2(from[1],from[0])+time_s*Math.sqrt(rings.mu_m3_s2/rings.start_m**3),2*Math.PI)
+   const gone=wrap(far0*ahead)
    material.setVector2('below',below.set(gone,wrap(far0))).setVector3('along',way.set(...project([-from[1]/far0,from[0]/far0,0])))
    material.setVector4('sheet',sheet.set(inner_m/R,outer_m/R,.5*thick_m/R,Vector3.Dot(eye,axis)))
    // A new list before the ship has gone a fifth of the way that the smallest are seen.
