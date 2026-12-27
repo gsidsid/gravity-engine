@@ -1,6 +1,8 @@
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { substancesReady } from '../light/substance'
+import { drawsCopies, readyAsCopies } from './rehearse'
 import { advance, wait, type Slices } from './slices'
 
 /** Milliseconds of main-thread work after a frame. A slow draw must never
@@ -38,8 +40,14 @@ export function drawable(scene: Scene) {
   return all
 }
 
-const variant = (mesh: AbstractMesh) => mesh.material?.uniqueId + ' ' + mesh.hasThinInstances
-const ready = (mesh: AbstractMesh) => mesh.isDisposed() || !mesh.subMeshes?.length || mesh.isReady(true)
+const variant = (mesh: AbstractMesh) => mesh.material?.uniqueId + ' ' + drawsCopies(mesh)
+function ready(mesh: AbstractMesh) {
+  if (mesh.isDisposed() || !mesh.subMeshes?.length) return true
+  // A builder and its first sweep can share a turn. Babylon's new-mesh
+  // observer has not necessarily attached askForCopies yet.
+  return !mesh.hasThinInstances && drawsCopies(mesh)
+    ? readyAsCopies(mesh as Mesh, true) : mesh.isReady(true)
+}
 
 /** Start every shader, then poll only those still compiling. A successful
  * sweep must cover the entire finished part, never an in-progress build. */
@@ -177,10 +185,10 @@ export function reveal(
       // A row of buildings often shares one material. Start its shader on
       // one representative this frame. The final check still asks every mesh.
       const flags = prepared.get(mesh.material) ?? 0
-      const kind = mesh.hasThinInstances ? 2 : 1
+      const kind = drawsCopies(mesh) ? 2 : 1
       if (flags & kind) continue
       prepared.set(mesh.material, flags | kind)
-      if (!mesh.isReady(true)) shaders.add(variant(mesh))
+      if (!ready(mesh)) shaders.add(variant(mesh))
     }
   }
 

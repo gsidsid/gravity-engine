@@ -128,6 +128,41 @@ test('the first picture asks all visible shaders together and ignores hidden sta
   assert.equal(drawable(scene), false)
 })
 
+test('a speculative and a finished sweep both request the future street and district instance layouts', t => {
+  const { mesh, run, frame, idle } = view(t)
+  const copies = [], calls = []
+  let shown = false
+  run([{
+    *work() {
+      for (const kind of ['street', 'district']) {
+        const panel = mesh()
+        copies.push(panel)
+        panel.forcedInstanceCount = 0
+        panel.doNotSyncBoundingInfo = false
+        Object.defineProperty(panel, 'hasThinInstances', { get: () => !!panel.forcedInstanceCount })
+        if (kind === 'street') panel.metadata = { streetInstances: true }
+        else panel._thinInstanceDataStorage = { matrixBuffer: {} }
+        panel.isReady = (whole, instances) => {
+          assert(whole && instances && panel.hasThinInstances)
+          calls.push(kind)
+          return true
+        }
+      }
+      yield wait
+    },
+    show() { shown = true },
+  }])
+  frame()
+  frame()
+  assert.deepEqual(calls, ['street', 'district'])
+  assert(!shown)
+  frame()
+  assert.deepEqual(calls, ['street', 'district', 'street', 'district'])
+  assert(shown)
+  for (const panel of copies) assert(!panel.hasThinInstances && !panel.doNotSyncBoundingInfo)
+  idle()
+})
+
 test('warm during worker waits, then require the finished snapshot even after a long pause', (t) => {
   const { mesh, run, frame, idle, scene } = view(t)
   const unrelated = mesh(false)

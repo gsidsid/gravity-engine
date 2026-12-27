@@ -11,6 +11,12 @@ const speck = 1e-6
 /** Whether a mesh is drawn as copies, and none of them is in sight. */
 const idle = (mesh: Mesh) => !!mesh._thinInstanceDataStorage?.matrixBuffer && !mesh.hasThinInstances
 
+/** A street mesh always draws copies, even before its first placement.
+ * A district can also have an allocated matrix buffer with zero visible
+ * addresses. Both must request only the shader they will actually use. */
+export const drawsCopies = (mesh: AbstractMesh) =>
+  mesh.hasThinInstances || !!mesh.metadata?.streetInstances || !!(mesh as Mesh)._thinInstanceDataStorage?.matrixBuffer
+
 /** Gives such a mesh one copy, until the result is called. */
 function bringOne(mesh: Mesh) {
   const still = mesh.doNotSyncBoundingInfo
@@ -43,8 +49,7 @@ export function askForCopies(mesh: Mesh) {
     // Ask for the instanced program even before the first address arrives.
     // This exception is only for readiness. A rehearsal must still require
     // a real matrix buffer before it can issue a draw.
-    if (!idle(mesh) && !(mesh.metadata?.streetInstances && !mesh.hasThinInstances))
-      return ask.call(mesh, whole, copies)
+    if (mesh.hasThinInstances || !drawsCopies(mesh)) return ask.call(mesh, whole, copies)
     return readyAsCopies(mesh, whole, ask)
   }
 }
