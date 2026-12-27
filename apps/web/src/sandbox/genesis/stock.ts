@@ -14,7 +14,8 @@ import { stride } from './quads'
 import { plantFrames } from './kinds'
 import { natives } from './natives'
 import { profiles, sproutQuads, tuft, tuftQuads } from './tuft'
-import { frameEdges, inFrame, misses, turn } from './order'
+import { inFrame, misses, turn } from './order'
+import { cameraEdges } from './sight'
 import { forms } from '../view/forms'
 import { fading, grain, reach } from '../view/detail'
 import type { Groundcover } from '../land/groundcover'
@@ -192,7 +193,7 @@ export function stock(
   const births = new WeakMap<Float32Array, number>()
   let edges: Float64Array | undefined, lens = grain()
   const current = new Float64Array(12)
-  const view = () => scene.activeCamera ? frameEdges(scene.activeCamera.getTransformationMatrix().m, current) : undefined
+  const view = () => cameraEdges(scene.activeCamera, current)
   type Layer = (typeof layers)[number]
   /** The slot of a plant, if it has grown. Asks for it if not. */
   function find(l: Layer, species: number, n: number, height: number) {

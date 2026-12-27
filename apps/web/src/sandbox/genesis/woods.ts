@@ -13,7 +13,8 @@ import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, bundles, grownBit, handover, quadsFrom, tile } from './farview'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
-import { ahead, frameEdges, glance, inFrame, shrubSpan, turn, type Eye } from './order'
+import { ahead, glance, inFrame, shrubSpan, turn, type Eye } from './order'
+import { cameraEdges } from './sight'
 import { grain } from '../view/detail'
 import { inSight } from '../land/footprint'
 import { sprigmap } from './sprigmap'
@@ -425,13 +426,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
         changed = true
       }
       Object.assign(latest, { x, y, z, cone, pixel: grain() })
-      const camera = scene.activeCamera
-      if (camera?.mode === Constants.PERSPECTIVE_CAMERA) {
-        // getTransformationMatrix uses the cached projection. Refresh it
-        // for the current zoom before taking the four clip edges.
-        camera.getProjectionMatrix()
-        latest.edges = frameEdges(camera.getTransformationMatrix().m, edges)
-      } else latest.edges = undefined
+      latest.edges = cameraEdges(scene.activeCamera, edges)
       // Babylon vectors have component accessors on their prototype.
       latest.gaze.x = gaze.x
       latest.gaze.y = gaze.y

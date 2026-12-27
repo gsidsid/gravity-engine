@@ -5,7 +5,9 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { air, lighting } from './atmosphere.ts'
-import { curve } from './curve.ts'
+import { curve, fall } from './curve.ts'
+import { inFrame, misses } from '../genesis/order.ts'
+import { cameraEdges } from '../genesis/sight.ts'
 import { random, type LandData } from './field.ts'
 import { beds, harvest, row, variants, wetSurvey, type Bed, type Harvest } from './driftwood.ts'
 import { detailGLSL, detailMask, grain, seen } from '../view/detail.ts'
@@ -283,7 +285,9 @@ const lit = spliced(({ vertexSource, fragmentSource }) => ({
   ]),
 }))
 
-const step = 18, margin = 24, farMargin = 96
+const step = 18, margin = 24
+// Room for a change in any edge normal while reusing an instance list.
+const swing = 0.13
 type Form = { size: number; sticks: Stick[]; trunks: number }
 
 /** Reuse the instance list and the GPU allocation through a moving flight.
@@ -406,17 +410,29 @@ export function* createDeadwood(
   flat.setVerticesData('uv', new Float32Array(8))
   flat.setIndices([0, 1, 2, 2, 3, 0])
   const far = build(flat)
-  const maximum = 1.35 * Math.max(...formsAt.map(({ size }) => size))
-  const grow = harvest(data), available: { bed: Bed; plants: Float32Array; first: number }[] = []
+  const grow = harvest(data)
+  type Block = { bed: Bed; plants: Float32Array; first: number; y: number; radius: number; size: number }
+  const available: Block[] = []
+  const planes = new Float64Array(12)
+  let edges: Float64Array | undefined
+  let siteX = root.position.x, siteZ = root.position.z
   const drawn = new Uint8Array(areas.length)
   let worker: Worker | undefined, closed = false, cursor = 0, changed = false
   let atX = Infinity, atZ = Infinity, atY = Infinity, lens = Infinity
-  let farX = Infinity, farZ = Infinity, farY = Infinity, presented = 0
+  let presented = 0
   const receive = (i: number, plants: Float32Array, first: number) => {
     if (drawn[i]) return
     drawn[i] = 1
     if (!plants.length) return
-    available.push({ bed: areas[i], plants, first })
+    const bed = areas[i]
+    let low = Infinity, high = -Infinity, size = 0
+    for (let j = 0; j < plants.length; j += row) {
+      low = Math.min(low, plants[j + 1])
+      high = Math.max(high, plants[j + 1])
+      size = Math.max(size, plants[j + 4] * formsAt[plants[j + 8]].size)
+    }
+    const radius = Math.hypot(1.42 * bed.half, (high - low) / 2)
+    available.push({ bed, plants, first, y: (low + high) / 2, radius, size })
     changed = true
   }
   const stop = () => {
@@ -424,25 +440,37 @@ export function* createDeadwood(
     worker = undefined
   }
   function start(x: number, z: number) {
-    const d = (b: Bed) => (b.x - x) ** 2 + (b.z - z) ** 2
-    areas.sort((a, b) => d(a) - d(b))
     const packet = transfer
     transfer = undefined
-    if (!packet || !data.seat || areas.length < 16) return
+    if (!packet || !data.seat || areas.length < 16) {
+      const d = (b: Bed) => (b.x - x) ** 2 + (b.z - z) ** 2
+      areas.sort((a, b) => d(a) - d(b))
+      return
+    }
     try {
       const lane = new Worker(new URL('./driftwood.worker.ts', import.meta.url), { type: 'module' })
       worker = lane
+      let received = 0
       lane.onmessage = ({ data: batch }: MessageEvent<Harvest[]>) => {
         if (closed || worker !== lane) return
         const frame = scene.getFrameId()
         for (const { i, plants } of batch) receive(i, plants, frame)
-        if (batch.at(-1)?.i === areas.length - 1) stop()
+        received += batch.length
+        if (received === areas.length) stop()
       }
       lane.onerror = stop
       lane.onmessageerror = stop
       const habitat = wetSurvey(data)
       habitat.seat = { ...packet, step: data.seat.step }
-      lane.postMessage({ data: habitat, beds: areas }, [packet.cover.buffer, packet.heights.buffer])
+      // Ship one flat buffer. Thousands of individual beds are expensive to
+      // clone on the first frame, and the worker can sort them itself.
+      const beds = new Float64Array(3 * areas.length)
+      for (let i = 0; i < areas.length; i++) {
+        beds[i * 3] = areas[i].x
+        beds[i * 3 + 1] = areas[i].z
+        beds[i * 3 + 2] = areas[i].half
+      }
+      lane.postMessage({ data: habitat, beds, x, z }, [beds.buffer, packet.cover.buffer, packet.heights.buffer])
     } catch { stop() }
   }
   function update(eye: { x: number; y?: number; z: number }) {
@@ -450,12 +478,17 @@ export function* createDeadwood(
     const { x, z, y = 0 } = eye, frame = scene.getFrameId()
     material.setFloat('detailGrain', grain()).setFloat('woodPixel', seen().pixel).setFloat('woodFrame', frame)
     if (!Number.isFinite(atX)) start(x, z)
-    const moved = Math.hypot(x - atX, y - atY, z - atZ) >= margin || grain() !== lens
-    if (cursor < areas.length && moved) {
+    const travelling = Math.hypot(x - atX, y - atY, z - atZ) >= margin || grain() !== lens
+    if (cursor < areas.length && travelling) {
       // A fast craft never waits for the survey worker under its feet.
+      // Above the beds, leave them to that worker until they're in reach.
       for (let i = 0; i < areas.length; i++) {
         const bed = areas[i]
-        if (drawn[i] || (bed.x - x) ** 2 + (bed.z - z) ** 2 > (96 + bed.half * 1.42) ** 2) continue
+        if (drawn[i]) continue
+        const dy = Math.max(0, bed.bottom - y - 0.1, y - bed.top)
+        const dx = Math.max(0, Math.abs(bed.x - x) - bed.half)
+        const dz = Math.max(0, Math.abs(bed.z - z) - bed.half)
+        if (dx * dx + dy * dy + dz * dz > 96 * 96) continue
         receive(i, grow(bed), -12)
       }
     }
@@ -466,43 +499,49 @@ export function* createDeadwood(
         cursor++
       }
     }
-    const shifted = Math.hypot(x - farX, y - farY, z - farZ) >= farMargin || grain() !== lens
-    if (!moved && !shifted && !changed) return
+    const now = cameraEdges(scene.activeCamera, planes)
+    const moved = travelling || !inFrame({ edges }, { edges: now }, swing) ||
+      Math.hypot(root.position.x - siteX, root.position.z - siteZ) > margin
+    if (!moved && !changed) return
     changed = false
     if (moved) {
+      edges = now?.slice()
+      siteX = root.position.x
+      siteZ = root.position.z
       atX = x
       atY = y
       atZ = z
       for (const draw of near) draw.reset()
-    }
-    if (shifted) {
-      farX = x
-      farY = y
-      farZ = z
       far.reset()
     }
     lens = grain()
     const full = forms.wood.span(0, 1)[1], end = forms.wood.span(1, 1)[1]
-    for (let b = moved || shifted ? 0 : presented; b < available.length; b++) {
-      const { bed, plants, first } = available[b]
+    for (let b = moved ? 0 : presented; b < available.length; b++) {
+      const { bed, plants, first, radius, size: maximum, y: center } = available[b]
       // A stationary camera appends each arriving block exactly once.
-      const close = (moved || b >= presented) &&
-        (bed.x - atX) ** 2 + (bed.z - atZ) ** 2 <= (maximum * full + margin + bed.half * 1.42) ** 2
-      const distant = (shifted || b >= presented) &&
-        (bed.x - farX) ** 2 + (bed.z - farZ) ** 2 <= (maximum * end + farMargin + bed.half * 1.42) ** 2
-      if (!close && !distant) continue
+      const dx = bed.x - atX, dy = center - atY, dz = bed.z - atZ
+      const distance = dx * dx + dy * dy + dz * dz
+      if (distance > (maximum * end + margin + radius) ** 2) continue
+      // Include movement, site curvature and the expanded cap of an
+      // end-on trunk. Four spans leave room for the body diagonal and
+      // the shader's widest end cap at a sharpness of four. For an edge
+      // that turns, its distance to a root changes by at most |Δn| * d.
+      const pad = radius + 4 * maximum + margin
+      const bend = fall(Math.hypot(bed.x + siteX, bed.z + siteZ) + pad)
+      if (edges && misses(edges, dx, dy, dz, pad + bend + swing * Math.sqrt(distance))) continue
+      const close = distance <= (maximum * full + margin + radius) ** 2
       for (let i = 0; i < plants.length; i += row) {
         const variant = plants[i + 8], { size, sticks, trunks } = formsAt[variant]
         const scale = plants[i + 4], extent = size * scale
-        if (close && (plants[i] - atX) ** 2 + (plants[i + 1] - atY) ** 2 + (plants[i + 2] - atZ) ** 2 <= (full * extent + margin) ** 2)
-          near[variant].add(plants, i, size, first)
-        if (!distant) continue
-        const d2 = (plants[i] - farX) ** 2 + (plants[i + 1] - farY) ** 2 + (plants[i + 2] - farZ) ** 2
-        if (d2 > (end * extent + farMargin) ** 2) continue
+        const u = plants[i] - atX, v = plants[i + 1] - atY, w = plants[i + 2] - atZ
+        const d2 = u * u + v * v + w * w
+        if (d2 > (end * extent + margin) ** 2) continue
+        if (edges && misses(edges, u, v, w, 4 * extent + bend + margin + swing * Math.sqrt(d2))) continue
+        if (close && d2 <= (full * extent + margin) ** 2) near[variant].add(plants, i, size, first)
         for (let j = 0; j < sticks.length; j++) {
           const line = sticks[j]
           if (j < trunks) far.add(plants, i, size, first, line)
-          else if (d2 <= (line.length * scale * end + farMargin) ** 2) far.add(plants, i, -size, first, line)
+          else if (d2 <= (line.length * scale * end + margin) ** 2) far.add(plants, i, -size, first, line)
         }
       }
     }

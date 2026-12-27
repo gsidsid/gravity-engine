@@ -6,9 +6,9 @@ import { grain } from '../simulation/survey.ts'
 export const variants = 4
 export const row = 9
 const cell = 7
-export type Bed = { x: number; z: number; half: number }
+export type Bed = { x: number; z: number; half: number; bottom: number; top: number }
 export type Harvest = { i: number; plants: Float32Array }
-export type Order = { data: LandData; beds: Bed[] }
+export type Order = { data: LandData; beds: Float64Array; x: number; z: number }
 
 /** The still water of a survey is known at vertices and half steps. Reject
  * only blocks in which no interpolation can produce warm shallow water.
@@ -24,16 +24,20 @@ export function* beds(data: LandData, copy?: (start: number, stop: number) => vo
     const before = result.length
     for (let i = 0; i < end; i += step) {
       let high = 0, low = 255, warm = 0, leaves = 0
+      let bottom = Infinity, top = -Infinity
       for (let r = j; r <= Math.min(end, j + step); r++)
         for (let c = i; c <= Math.min(end, i + step); c++) {
           const k = (r * side + c) * grain
+          const h = seat.heights[r * side + c]
+          bottom = Math.min(bottom, h)
+          top = Math.max(top, h)
           high = Math.max(high, cover[k + 3], cover[k + 24], cover[k + 25], cover[k + 26])
           low = Math.min(low, cover[k + 3], cover[k + 24], cover[k + 25], cover[k + 26])
           warm = Math.max(warm, cover[k + 2])
           leaves |= cover[k + 5] | cover[k + 6]
         }
       if (high < 26 || low > 184 || warm <= 152 || !leaves) continue
-      result.push({ x: east + (i - end / 2) * seat.step + half, z: down + (j - end / 2) * seat.step + half, half })
+      result.push({ x: east + (i - end / 2) * seat.step + half, z: down + (j - end / 2) * seat.step + half, half, bottom, top })
     }
     // Include the last row of each wet strip for interpolation.
     if (result.length > before) copy?.(j * side, Math.min(side, j + step + 1) * side)
@@ -53,7 +57,7 @@ export function wetSurvey(data: LandData): LandData {
  * contact patch, in disjoint blocks. A rebased camera can reuse every row. */
 export function harvest(data: LandData) {
   const read = reading(data)
-  return ({ x: a, z: b, half }: Bed) => {
+  return ({ x: a, z: b, half }: Pick<Bed, 'x' | 'z' | 'half'>) => {
     const list: number[] = []
     for (const plot of plots(data.place, [a, b], half + cell)) {
       const [X, Z] = plot.from(a, b)
@@ -70,9 +74,10 @@ export function harvest(data: LandData) {
           if (x < a - half || x >= a + half || z < b - half || z >= b + half || !read.go(x, z)) continue
           const pool = read.pool()
           if (pool < -0.3 || pool > 0.95 || !plot.owns(east, south)) continue
-          const wood = Math.min(1, read.cover(1) + 0.3 * read.cover(2)) * smooth((read.kelvin() - 276) / 6)
-          const warm = smooth((read.kelvin() - 284) / 6)
-          const odds = [0.34 * warm * read.cover(1), 0.1 * wood, 0.075 * wood, 0.1 * wood]
+          const forest = read.cover(1), kelvin = read.kelvin()
+          const wood = Math.min(1, forest + 0.3 * read.cover(2)) * smooth((kelvin - 276) / 6)
+          const warm = smooth((kelvin - 284) / 6)
+          const odds = [0.34 * warm * forest, 0.1 * wood, 0.075 * wood, 0.1 * wood]
           let kind = 0, sum = 0
           while (kind < 4 && pick >= (sum += odds[kind])) kind++
           if (kind === 4 || clearance(data, x, z) <= 2) continue

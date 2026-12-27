@@ -5,9 +5,11 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { beds, harvest, row, wetSurvey } from './driftwood.ts'
 import { emptySeat, grain } from '../simulation/survey.ts'
-import { adopt, look, seen } from '../view/detail.ts'
+import { adopt, look, seen, sharpen } from '../view/detail.ts'
 import { finish } from '../view/slices.ts'
 
 const hooks = registerHooks({
@@ -121,6 +123,12 @@ test('a failed worker yields to bounded local work and its late packets cannot r
   })
   const data = marsh(6, 49, 16), { wood, far } = fixture(t, data)
   const eye = { x: 0, y: 2, z: 0 }
+  wood.update({ ...eye, y: 420 })
+  assert.ok(!far.isEnabled(), 'a high flyover must leave distant generation to the worker')
+  const areas = finish(beds(data))
+  assert.deepEqual(lane.message.beds, Float64Array.from(areas.flatMap((b) => [b.x, b.z, b.half])))
+  lane.onmessage({ data: [{ i: areas.length - 1, plants: new Float32Array() }] })
+  assert.equal(stops, 0, 'the last bed in survey order may be the first reply')
   wood.update(eye)
   assert.ok(far.isEnabled())
   const first = far.forcedInstanceCount
@@ -135,4 +143,54 @@ test('a failed worker yields to bounded local work and its late packets cannot r
   wood.dispose()
   stale()
   assert.equal(stops, 1)
+})
+
+test('a rolling camera keeps every in-frame trunk through turns and travel inside the reuse margin', (t) => {
+  const saved = seen()
+  t.after(() => adopt(saved))
+  look(0.8, 1080)
+  sharpen(2 / 3)
+  const { engine, scene, wood, far } = fixture(t, marsh(17, 33, 16))
+  const arrays = new Map(), create = engine.createDynamicVertexBuffer.bind(engine)
+  engine.createDynamicVertexBuffer = (data, ...args) => {
+    const buffer = create(data, ...args)
+    arrays.set(buffer, data.slice())
+    return buffer
+  }
+  engine.updateDynamicVertexBuffer = (buffer, data, offset = 0) => arrays.get(buffer).set(data, offset / 4)
+  const roots = () => {
+    const list = arrays.get(far.getVertexBuffer('stand').getBuffer())
+    const rows = new Map()
+    for (let i = 0; i < far.forcedInstanceCount * 18; i += 18) {
+      if (list[i + 8] < 0) continue
+      rows.set(list[i] + ' ' + list[i + 2], Vector3.FromArray(list, i))
+    }
+    return rows
+  }
+  // First ask without a view. These roots include every heading.
+  const start = new Vector3(0, 20, 0)
+  for (let i = 0; i < 100; i++) wood.update(start)
+  const all = roots()
+  assert.ok(all.size > 1000)
+  const camera = new FreeCamera('pilot', start.clone(), scene)
+  camera.fov = 0.8
+  let comparisons = 0, least = all.size
+  for (let i = 0; i < 30; i++) {
+    const phi = i * 0.063 + (i >= 15 ? Math.PI : 0)
+    camera.position.set(Math.sin(i / 5) * 19, 20, 3 * Math.cos(i / 3))
+    camera.setTarget(new Vector3(100 * Math.sin(phi), 0, 100 * Math.cos(phi)))
+    camera.rotation.z = Math.sin(phi) * 0.6
+    wood.update(camera.position)
+    const matrix = camera.getTransformationMatrix()
+    const active = roots()
+    least = Math.min(least, active.size)
+    for (const [key, foot] of all) {
+      const q = Vector3.TransformCoordinates(foot, matrix)
+      if (q.z < 0 || q.z > 1 || Math.max(Math.abs(q.x), Math.abs(q.y)) >= 1) continue
+      assert.ok(active.has(key), 'missing visible root on draw ' + i + ': ' + key)
+      comparisons++
+    }
+  }
+  assert.ok(comparisons > 5000)
+  assert.ok(least < all.size * 0.55)
 })
