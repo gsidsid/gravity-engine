@@ -16,7 +16,7 @@ export function freightBoxes(x:number) {
   return [
     interval(x-25,x+2,z-407,z+406,-342,-9),
     ...cabs.flatMap(([u,h])=>[
-      interval(x-43,x-21,z+u-66,z+u+66,-341.9,-21),
+      interval(x-43,x-21,z+u-69.5,z+u+69.5,-341.9,-21),
       interval(x-53,x-39,z+u-51,z+u+51,h-11,h+24)
     ])
   ]

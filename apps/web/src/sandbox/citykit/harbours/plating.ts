@@ -86,11 +86,10 @@ function guidance(j:Jig){
   index(j)
 }
 
-// The beacon survey is shared with the former stand. Preserve each
-// prism's exact optical centre, timing and direction of travel. Bolt
-// the individual cartridges into the straight rails, without a race.
+// The guide batch records only LOD 0, then runs over all three stands.
+// Keep each cartridge, its centre and chase phase invariant with range.
 function prisms({x,z,p,d,bar,first}:Jig){
-  const n=d.ice?(d.mid?48:32):d.dry?24:32
+  const n=d.ice?48:d.dry?24:32
   const r=112/Math.cos(Math.PI/n)+.675
   for(let i=0;i<n;i++){
     const q=i%(n/4),end=q===n/4-1,key=q===0||end

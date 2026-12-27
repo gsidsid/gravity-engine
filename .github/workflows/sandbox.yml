@@ -1,4 +1,4 @@
-name: Capital starboard study
+name: Capital traverse study
 on:
   workflow_dispatch:
 permissions:
@@ -84,10 +84,16 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = snowport ];then node tools/capital/harbours/plating.mjs |tee plating.txt;fi
+      - name: Bearings
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/orbits/sills.mjs "$MISSION" live globe |tee geography.txt
+          node tools/capital/orbits/sills.mjs "$MISSION" live |tee ordinary.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: starboard-${{ matrix.mission }}
+          name: traverse-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
