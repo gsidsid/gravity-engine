@@ -255,7 +255,7 @@ function* assemble(
     [dimensions?.[0] ?? block[2], (block[4] + (embedded ? 3.42 : 0)) / 2, dimensions?.[1] ?? block[3]].map(
       (v) => v / radius,
     ),
-    size / 3,
+    size / 2.4,
   )
   far.thinInstanceSetBuffer('matrix', matrices.slice(), 16, false)
   far.thinInstanceSetBuffer('stamp', marks.slice(), 4, false)
