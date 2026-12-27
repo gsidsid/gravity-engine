@@ -23,6 +23,7 @@ const hooks = registerHooks({
   },
 })
 const { Streets } = await import('../src/sandbox/urban/batches.ts')
+const { exchangers } = await import('../src/sandbox/urban/exchangers.ts')
 const { Workshop } = await import('../src/sandbox/urban/admiralty/workshop.ts')
 const { drawSection } = await import('../src/sandbox/urban/admiralty/drawing.ts')
 const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
@@ -306,6 +307,38 @@ test('a changing field of view uploads newly visible instances and reuses unchan
   assert.equal(streets.begin({ x, y: 0, z: 0 }), false)
   assert.equal(streets.begin({ x, y: 0, z: 0 }, true), true)
   assert.equal(streets.begin({ x, y: 0, z: 0 }, false), true)
+})
+
+test('returning district heat outlets upload matching positions and valve phases in the same frame', t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const root = new TransformNode('heating', scene)
+  const streets = new Streets(root, { material: new StandardMaterial('port', scene) })
+  const steam = exchangers(root, streets, 'ice')
+  t.after(() => { steam.dispose(); scene.dispose(); engine.dispose() })
+  const frame = (...outlets) => {
+    steam.begin(Vector3.Zero())
+    for (const x of outlets) steam.offer(x, 0, 5, 1)
+    steam.publish()
+  }
+  frame(5)
+  const mesh = root.getChildMeshes().find(m => m.name === 'City • district heat')
+  assert.equal(mesh.thinInstanceCount, 1)
+  const publish = mesh.thinInstanceBufferUpdated.bind(mesh), writes = []
+  t.mock.method(mesh, 'thinInstanceBufferUpdated', kind => {
+    writes.push([kind, mesh.thinInstanceCount])
+    publish(kind)
+  })
+  frame()
+  assert(!mesh.isEnabled())
+  frame(5, 12, 19)
+  assert(mesh.isEnabled())
+  assert.deepEqual(writes, [['matrix', 3], ['duty', 3]])
+  assert.equal(mesh._thinInstanceDataStorage.matrixData[44], 19)
+  const phases = mesh._userThinInstanceBuffersStorage.data.duty
+  const phase = phases[8]
+  assert(phase > 0 && phases[4] !== phase)
+  frame(19)
+  assert.equal(phases[0], phase)
 })
 
 test('a near street waits for worker lighting and never exposes a partial model', t => {
