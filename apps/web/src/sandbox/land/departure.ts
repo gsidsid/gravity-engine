@@ -1,4 +1,5 @@
 import { cell, quads, detail, surveyReach } from './tile.ts'
+import { supported } from './nearby.ts'
 
 // Resident sibling groups in front of a stationary ship. Use only the
 // visible heading, never a route known to an instrumented flight. A
@@ -37,4 +38,39 @@ export function departureFamilies(eye:Direction, gaze:Direction, clearance:numbe
     }
   }
   return plans.sort((a,b)=>a.rank-b.rank||b.level-a.level)
+}
+
+/** A wilderness departure has no runway. Look across the ground the
+ * camera can see, including the edges of the picture, once the eye has
+ * its real contact height. Reserve at most ten complete families. */
+export function firstView(
+  eye: Direction & { y: number },
+  gaze: Direction & { y: number },
+  clearance: number,
+  fine: number,
+  ground: (x: number, z: number) => number,
+) {
+  const plan: ReturnType<typeof departureFamilies> = []
+  const length = Math.hypot(gaze.x, gaze.z)
+  if (length < .05 || !(clearance < fine)) return plan
+  const dx = gaze.x / length, dz = gaze.z / length
+  // Low passes need the first crossing beyond the 2 m and 4 m limits.
+  // On the wider bands sample just inside the next split instead.
+  const close = clearance < fine / 2 || gaze.y < -.45
+  for (let level = close ? -1 : 1; level <= 2; level++) {
+    const size = cell * quads * 2 ** level
+    const span = level > 0 ? .8 * detail * size : level === 0 ? 1.3 * fine : .55 * fine
+    for (const turn of [0, -2/3, 2/3, -1/3, 1/3]) {
+      const r = span / Math.hypot(1, turn)
+      const u = (dx + turn * dz) * r, v = (dz - turn * dx) * r
+      const east = eye.x + u, south = eye.z + v
+      const x = Math.floor(east / size), z = Math.floor(south / size)
+      if (!supported(level, x, z, false) || plan.some(p => p.level === level && p.x === x && p.z === z)) continue
+      const h = ground(east, south) - eye.y
+      if (u * gaze.x + v * gaze.z + h * gaze.y < .72 * Math.hypot(u, v, h)) continue
+      plan.push({ level, x, z, rank: span })
+      if (plan.length === 10) return plan
+    }
+  }
+  return plan
 }

@@ -1,6 +1,6 @@
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
-import { departureFamilies } from './departure.ts'
+import { departureFamilies, firstView } from './departure.ts'
 import { packedFields } from './tileFields.ts'
 import { GroundBounds } from './bounds.ts'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -466,18 +466,19 @@ export function createTiles(
   // While the single launch panel is opaque, reserve flight slots
   // for entire departure families. They are ordinary resident tiles,
   // so playback needs neither a cache copy nor an extra GPU upload.
-  function prime(eye:Vector3,gaze:Vector3,clearance:number,fine:number) {
+  function prime(eye:Vector3,gaze:Vector3,clearance:number,fine:number,preparing:boolean) {
     departureMissing=0
-    // Request the corridor as soon as the chart covers the eye. The
-    // -0.5 contact chain still wins and full lens readiness is required
-    // to expose the frame. Waiting for that chain here serializes two
-    // independent sets of terrain packets.
-    if(!survey?.port || !covered || !stationary ||
-        engine.getRenderingCanvas()?.dataset?.launch!=='preparing') {
+    // Start port work as soon as the chart covers the eye. Wilderness
+    // samples need the actual ground under the lens before choosing the
+    // visible near band. Never hold a moving chart for a new departure.
+    if(!preparing || !survey || !covered ||
+        (survey.port ? !stationary : !lensReady || Math.hypot(course.x,course.z) >= cell*quads/2)) {
       runway=undefined
       return
     }
-    runway??=departureFamilies(eye,gaze,clearance,fine)
+    runway??=survey.port
+      ? departureFamilies(eye,gaze,clearance,fine)
+      : firstView(eye,gaze,clearance,fine,ground)
     // Leave room for a bank across the course. Cover one family width
     // around a high eye, or half the diagonal at landing height where
     // 4 m siblings also need slots. Keep the rest of the ring for later.
@@ -486,7 +487,9 @@ export function createTiles(
     for(const p of runway) {
       if(extra+4>reserve)break
       const parent=nodes.get(nameOf(p.level,p.x,p.z))
-      const rank=Math.min(flank,-.345+.000011*Math.max(0,p.rank))
+      // Leave the near contact ring (-.149 to -.147) ahead of the
+      // projected view if the pilot can still bank in any direction.
+      const rank = !survey.port && poised ? -.146 : Math.min(flank,-.345+.000011*Math.max(0,p.rank))
       for(let k=0;k<4;k++){
         const n=node(p.level-1,2*p.x+(k&1),2*p.z+(k>>1),parent)
         if(n.visited!==frame) {
@@ -509,6 +512,11 @@ export function createTiles(
   function dispatch() {
     while (waiting < flying && issued < 2 * batch) {
       const next = wanted[0]
+      // The panel may have cleared between two replies. The next pose
+      // supplies the pilot's real heading. Don't refill its slots from
+      // the now obsolete opening view before that first update.
+      if (poised && stale && !survey?.port && runway?.length && !departureMissing &&
+          engine.getRenderingCanvas()?.dataset?.launch !== 'preparing') return
       // A parked pilot can set off in any direction. Even before the
       // final contact reply, leave one family free when the next job
       // is speculative 2/4 m ground. A low launch can point straight
@@ -749,8 +757,11 @@ export function createTiles(
       const here = contains(eye.x, eye.z) || contains(-root.position.x, -root.position.z)
       const stand = departure && n.level <= 3 ? departureRank(n) : Infinity
       const front = viewRank(n, range / detail, detail * n.size)
+      // A bank can cross both axes just after the finest grid arrives.
+      // Give its larger 8 m support family an extra packet turnaround.
+      const path = n.level === 1 && !nearLens && closeHorizon > horizon ? 1.4 : horizon
       const group = early ? -0.51 : here ? -0.5 :
-        Math.min(stand, front, crossing(n), Math.max(rank, priority(n, eye, range, lastGaze)))
+        Math.min(stand, front, crossing(n, support(n), path), Math.max(rank, priority(n, eye, range, lastGaze)))
       let whole = true
       for (let k = 0; k < 4; k++) {
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
@@ -933,7 +944,13 @@ export function createTiles(
     // launch. A level 4 split supports the 1,024 m family at the eye,
     // level 5 the 2,048 m family, and so on. A full one-level ring
     // eventually fills in, but need not delay those first families.
-    if (sprint || horizon > 1) return n.level < 4 ? 0 : n.size / 8
+    // 2 m and 4 m tiles also need the 16 m and 32 m neighbours split.
+    // Otherwise stepped() can reject a whole resident contact family at
+    // a diagonal corner. The fast orbital corridor keeps its wider lead.
+    if (sprint || horizon > 1) {
+      const start = resolution && horizon === 1 ? 2 : 4
+      return n.level < start ? 0 : n.size / 8
+    }
     return n.size - shoulder
   }
   function crossing(n: Node, pad = support(n), seconds = horizon) {
@@ -1162,7 +1179,7 @@ export function createTiles(
         previous = n
       }
     }
-    prime(eye,gaze,clearance,reach?.four??0)
+    prime(eye,gaze,clearance,reach?.four??0,preparing)
     wanted.sort(order)
     plan.sort((a,b) => b.priority - a.priority || order(a,b))
     const keep = resident + Math.floor((budget - gpuBytes) / tileBytes)

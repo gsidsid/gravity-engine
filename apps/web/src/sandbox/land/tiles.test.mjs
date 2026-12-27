@@ -14,6 +14,8 @@ import { Plane } from '@babylonjs/core/Maths/math.plane.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { surveyAxis } from './footing.ts'
 import { packedFields } from './tileFields.ts'
+import { firstView } from './departure.ts'
+import { supported } from './nearby.ts'
 import { row, side, stride } from './rubble.ts'
 import { cell, corners, decode, detail, quads, top, surveyLevel } from './tile.ts'
 
@@ -476,6 +478,79 @@ test('a cold turn across the third forest grid needs all four siblings by the cr
     [1183,-704,156,-3059,1,-106,2,-524], [1245,-710,156,-3089,1,-107,2,-524],
     [1278,-712,156,-3100,0,-108,2,-524], [1323,-719,156,-3130,1,-110,2,-524],
   ]) draw(pose)
+})
+
+test('a wilderness launch reserves only visible ground inside the survey', () => {
+  const eye = {x: 905, y: 285, z: 1518}
+  const plan = (gaze, height = 105, sample = () => 180, at = eye) =>
+    firstView(at, gaze, height, 512, sample)
+  const forward = new Vector3(.237, -.382, -.893).normalize()
+  const groups = plan(forward)
+  assert.ok(groups.length > 0 && groups.length <= 10)
+  assert.equal(new Set(groups.map(id)).size, groups.length)
+  assert.ok(groups.some(p => p.level === -1) && groups.some(p => p.level === 0))
+  assert.equal(plan(forward, 550).length, 0)
+  assert.equal(plan(new Vector3(0, 1, 0)).length, 0)
+  assert.equal(plan(new Vector3(.2, .98, 0)).length, 0)
+  assert.equal(plan(forward, 105, () => 10000).length, 0)
+  for (const n of plan(forward, 105, () => 180, {...eye, z:-32700}))
+    assert.ok(supported(n.level, n.x, n.z, false))
+})
+
+test('a cold marsh departure holds the first two close bands through the bank', t => {
+  let now = 1000, paid = 0, gated = false
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
+  const {eye, tiles, root, engine, answer, queue} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00112)
+  const canvas = {dataset:{launch:'preparing'}}
+  t.mock.method(engine, 'getRenderingCanvas', () => canvas)
+  const gaze = new Vector3(.237, -.382, -.893).normalize()
+  const draw = v => {
+    root.position.set(-eye.x - 11, 16 - eye.y, 41 - eye.z)
+    tiles.update(eye, v, gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  eye.set(905, 285, 1518)
+  for (let i = 0; i < 90; i++) {
+    now += 16
+    draw(new Vector3(56, -3.5, -4))
+    assert.ok(tiles.stats.departureMissing <= 40)
+    if (tiles.stats.lensReady) {
+      if (!tiles.stats.departureMissing) break
+      gated = true
+    }
+    for (const k of queue.slice()) {
+      answer(k)
+      paid++
+    }
+  }
+  assert.ok(gated && tiles.stats.lensReady && !tiles.stats.departureMissing)
+  assert.ok(paid <= 264, 'too much launch work: ' + paid)
+  delete canvas.dataset.launch
+  const start = now
+  // Measured eye, ground clearance and packet counts during a 535 m/s
+  // departure. The fourth 2 m sibling must be drawn before the bank.
+  for (const [ms,x,h,z,count,vx,vy,vz] of [
+    [150,897,144,1464,3,-66,294,-442], [378,882,156,1361,1,-84,-4,-528],
+    [512,869,156,1285,1,-88,-1,-528], [543,865,156,1260,1,-89,0,-528],
+    [644,855,156,1205,1,-91,-5,-527], [797,842,156,1129,1,-96,-1,-526],
+    [1026,820,159,1012,2,-100,104,-515], [1098,814,166,979,0,-101,110,-514],
+    [1171,803,177,927,2,-104,119,-511], [1331,787,197,849,1,-108,133,-507],
+    [1348,784,200,836,1,-108,135,-506], [1444,775,212,793,0,-110,140,-504],
+    [1495,769,220,765,1,-112,145,-503], [1520,766,224,753,1,-113,147,-502],
+    [1572,760,231,728,1,-113,149,-501], [1623,754,239,701,1,-115,153,-500],
+    [1738,741,257,643,2,-118,158,-497], [1798,733,268,610,0,-119,162,-496],
+    [1833,729,274,593,0,-120,163,-495], [1944,715,293,537,2,-124,169,-492],
+    [2006,707,303,508,2,-126,171,-491],
+  ]) {
+    now = start + ms
+    for (let i = 0; i < count; i++) answer(queue[0])
+    eye.set(x, 180 + h, z)
+    draw(new Vector3(vx, vy, vz))
+    assert.ok(tiles.stats.covered && tiles.stats.lensReady && tiles.stats.metres <= (h <= 256 ? 2 : 4),
+      'coarse camera at ' + ms + ': ' + tiles.stats.metres)
+  }
 })
 
 test('a climb facing back over a valley loads the visible 16 m slopes during a contact backlog', t => {
