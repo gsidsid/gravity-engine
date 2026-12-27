@@ -386,6 +386,65 @@ test('a low departure can turn across the second 2 m family during an interrupte
   }
 })
 
+test('a cold forest departure can bank out of view with only one slow family in flight', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = { axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36) }
+  const { eye, tiles, root, engine, answer, queue } =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00181)
+  const canvas = { dataset: { launch: 'preparing' } }
+  t.mock.method(engine, 'getRenderingCanvas', () => canvas)
+  const gaze = new Vector3(-.63, -.33, .71).normalize()
+  const draw = velocity => {
+    root.position.set(36 - eye.x, 16 - eye.y, -40 - eye.z)
+    tiles.update(eye, velocity, gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  eye.set(-604, 215, -2480)
+  const idle = new Vector3(3, -.6, 0)
+  for (let paid = 0; paid < 244;) {
+    now += 16
+    draw(idle)
+    assert.ok(queue.length)
+    for (let i = 0; i < 8 && paid < 244 && queue.length; i++, paid++) answer(queue[0])
+  }
+  delete canvas.dataset.launch
+  draw(idle)
+  assert.ok(tiles.stats.lensReady)
+  // Rounded eye, height above ground, packet quotas and flight velocity
+  // from a 535 m/s forest climb. The camera looks across the course.
+  // Its incremental displacement is different from the ship velocity
+  // used by the terrain predictor, particularly during the first bank.
+  const start = now
+  for (const [ms, x, height, z, count, vx, vy, vz] of [
+    [43,-606,43,-2491,2,-62,313,-430], [133,-609,60,-2514,3,-64,313,-429],
+    [202,-615,88,-2553,1,-67,313,-429], [280,-620,108,-2580,0,-68,313,-429],
+    [339,-625,131,-2612,1,-71,313,-428], [423,-630,152,-2645,0,-86,173,-499],
+    [474,-636,156,-2680,0,-93,2,-527], [514,-641,156,-2707,1,-95,3,-526],
+    [586,-645,156,-2730,0,-98,4,-526], [636,-652,156,-2766,1,-101,4,-525],
+    [689,-659,156,-2798,1,-105,3,-525], [753,-663,156,-2821,0,-106,3,-524],
+    [798,-670,156,-2853,1,-110,3,-524], [835,-675,156,-2876,1,-111,3,-523],
+    [892,-679,156,-2896,0,-113,3,-523], [943,-686,156,-2927,1,-116,3,-522],
+    [1002,-693,156,-2960,1,-120,3,-521], [1050,-699,156,-2984,1,-123,3,-521],
+    [1105,-704,156,-3006,0,-125,2,-520], [1148,-712,156,-3037,1,-129,2,-519],
+    [1189,-717,156,-3058,1,-131,2,-519], [1245,-724,156,-3087,1,-134,2,-518],
+    [1318,-731,162,-3112,0,-131,175,-488], [1367,-740,174,-3145,1,-134,177,-487],
+    [1418,-747,183,-3170,1,-136,178,-486], [1484,-754,192,-3195,0,-140,179,-485],
+    [1541,-765,205,-3232,1,-143,179,-483], [1580,-771,213,-3253,1,-145,178,-483],
+    [1627,-777,220,-3273,1,-150,177,-482], [1670,-783,228,-3293,1,-152,176,-482],
+    [1710,-790,236,-3315,1,-154,175,-482], [1758,-797,243,-3335,1,-156,174,-481],
+    [1813,-806,253,-3362,1,-160,171,-481],
+  ]) {
+    now = start + ms
+    for (let i = 0; i < count; i++) answer(queue[0])
+    eye.set(x, 180 + height, z)
+    draw(new Vector3(vx, vy, vz))
+    assert.equal(tiles.stats.metres, 2, 'missed the 2 m grid at ' + ms)
+    assert.ok(tiles.stats.lensReady && tiles.stats.covered)
+    assert.equal(queue.length, 8, 'every worker can refill once the pilot moves')
+  }
+})
+
 test('a port launch retains the actual 4 m and 8 m grids through an interrupted 2,140 m/s climb', t => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)
