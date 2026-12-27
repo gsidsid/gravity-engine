@@ -63,7 +63,7 @@ function doors(d: Yard, x: number, m: number) {
   if (!mid) return
   for (const side of sides) {
     const a = x + side * (width * 0.5 - 0.149)
-    box(alum,a,5.234,z+1.039,1.481,10.469,1.693,.128)
+    box(alum,a,5.266,z+1.039,1.481,10.469,1.693,.128)
     t.beam(d.service,[a,8.151,z+1.276],[a,10.661,z+3.786],1.086,1.063)
     box(spine, a, 0.413, z + 0.319, 2.21, 0.826, 3.041)
     box(ink, a, 1.081, z + 1.446, 1.881, 0.692, 0.337)

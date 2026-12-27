@@ -48,14 +48,14 @@ function range(d:Yard){
       box(d.lip,x,y,145.39,.613,h+.3,5.52)
       if(mid){
         box(i%3?bronze:zinc,x,y+.26,148.2,.417,h-1.12,.273)
-        if(fine)for(const s of sides)screw(d,x,y+s*(h*.5-.634),148.36,.089)
+        if(fine)for(const s of sides)screw(d,x,y+s*(h*.5-1.037)+.26,148.331,.089)
       }
     }
   }
   slab(d,[0,31.65,83.4,12.73,[2.51,2.51,.61,.61]],141.55,149.82,green,.53,d.lip)
   jamb(d,[0,31.68,82.47,11.78,[2.46,2.46,.59,.59]],149.49,.83,.53,bronze)
-  sign(d,'RANGE',-.16,32.53,149.82,43.67,6.94,bone,true)
-  sign(d,'FLIGHT OPERATIONS',0,27.83,149.82,31.16,1.51,jade)
+  sign(d,'RANGE',-.16,32.57,149.82,43.67,6.21,bone,true)
+  sign(d,'FLIGHT OPERATIONS',0,27.912,149.823,31.16,1.412,jade)
   for(const s of sides) {
     // Paired reliefs side by side give the sign its silhouette at dusk.
     for(let i=0;i<3;i++){
@@ -101,7 +101,7 @@ function frost(d:Yard){
       for(let i=0;i<4;i++){
         const y=17.43+i*9.801
         box(cast,u,y,144.49,1.59,1.101,5.39)
-        if(mid)t.pipe(zinc,[u,y-.352,146.11],[u,y+.354,146.11],.894,12)
+        if(mid)t.pipe(zinc,[u,y-.352,146.11],[u,y+.354,146.11],.788,12)
       }
     }
   }
@@ -140,11 +140,11 @@ function copper(d:Yard){
     for(let i=0;i<6;i++){
       const x=-45.492+i*17.494
       t.pipe(i%3?d.lip:d.feature,[x-.327,y,144.943],[x+.328,y,144.943],r+.32,mid?14:7)
-      box(rib,x,y+.043,142.517,1.561,3.24,3.68)
+      box(rib,x,y+.043,142.517,1.561,3.139,3.68)
     }
   }
   // A caged stair and linked isolate switches anchor the right-hand end.
-  slab(d,[45.86,31.746,14.712,33.627,[1.91,1.91,3.82,3.82]],141.22,154.92,oxide,.46,d.lip)
+  slab(d,[45.86,31.746,14.712,33.627,[1.91,1.91,3.82,3.82]],141.31,154.92,oxide,.46,d.lip)
   slab(d,[46.181,31.64,9.337,29.064,[.89,.89,2.72,2.72]],154.64,155.32,recess,.234)
   for(const s of sides)box(bronze,46.162+s*2.578,31.81,155.881,.387,26.98,1.515)
   for(let i=0;i<13;i++){

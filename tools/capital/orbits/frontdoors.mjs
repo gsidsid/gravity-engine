@@ -35,6 +35,7 @@ for(const theme of ['alpine','ice','badlands'])for(const lod of [0,1,2]){
  const contact=islands(g,bodies).filter(group=>group.some(add))
  const marks=skins(g,bodies)
  const overlap=marks.filter(s=>s.includes('new-'))
+ if(lod===1)console.log('prior',marks.filter(s=>!s.includes('new-')).slice(0,24))
  const bad=[]
  for(let i=0;i<idx.length;i+=3){
     const a=3*idx[i],b=3*idx[i+1],c=3*idx[i+2]
