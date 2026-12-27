@@ -270,7 +270,8 @@ export function pack(t: Tree, world: number, into?: Uint32Array): Far {
   table[1] = (bz | (cx << 9) | (cz << 18) | ((rise >> 5) << 27)) >>> 0
   table[2] = (store(radius * H, 0, loose.radius, 14) | (dx << 14) | (dz << 23)) >>> 0
   const order = list.map((_, i) => i).sort((a, b) => mirrored(a) - mirrored(b)).slice(0, most - 1)
-  table[3] = order.length
+  // The shader's count includes the trunk in slot zero, as for stems.
+  table[3] = order.length + 1
   order.forEach((from, i) => {
     const b = list[from],
       q = (i + 1) * 4

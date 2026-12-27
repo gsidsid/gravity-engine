@@ -39,6 +39,7 @@ test('no two trees share an outline, and none is empty', () => {
   const all = []
   for (let i = 0; i < 40 * trees.length; i++) {
     const t = tree(trees[i % trees.length], i), p = pack(t, world)
+    assert.equal(p.table[3] & 0xffff, p.count, 'the shader sees every limb, including the last one')
     assert.ok(p.count > (natives[t.species].form === 'boughs' ? 8 : 1) && p.count <= most, `${natives[t.species].id}: ${p.count} branches`)
     const form = Array.from({ length: sides * levels }, (_, k) => p.body[k * 2] / 255)
     assert.ok(Math.max(...form) < 1, `${natives[t.species].id}: a crown is cut off`)

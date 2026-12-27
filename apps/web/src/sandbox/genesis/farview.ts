@@ -32,9 +32,8 @@ export const bunchesAt = (d: number) => kept.most * Math.min(1, (kept.from / Mat
 /** Quads for the trunk, and for a tree from `d` metres on. */
 export const quadsFrom = (d: number) => 4 + 40 + Math.ceil(bunchesAt(d))
 
-/** Added to the slot of a tree that is drawn from its branches at any distance,
- * because its grown form is not there yet. */
-export const standIn = 32768
+/** Set on a branch slot only when the grown form is in this draw list. */
+export const grownBit = 32768
 
 /** Bunches of small leaves on plants told in pieces, as on bamboo, get fewer
  * and wider too. Beyond 100 m each turns to the eye, and one card does. */
@@ -101,11 +100,11 @@ attribute float plot;varying vec2 turns;
 vec3 position,treeNormal;vec4 trait,own;
 varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;
 vec4 leafLight=vec4(1.,0.,0.,0.);float leafAway=0.;
-// corner: quad, bends and four times the cards of a piece that is told, share
+// corner: quad, bends and four times the quads of a piece that is told, share
 // along the quad, side.
 float off(uint w,int at){return part(w,at,9,-${held.off.toFixed(2)},${held.off.toFixed(2)});}
 void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float form_,float give_,vec4 of,float field,float width_){
-  int c=int(corner.x)-4,bends=int(corner.y)&3,per=bends*(int(corner.y)>>2);
+  int c=int(corner.x)-4,bends=int(corner.y)&3,per=int(corner.y)>>2;
   uvec4 first=texelFetch(limbs,ivec2(0,row),0);
   int count=int(first.w&0xFFFFu),stems=int(first.w>>16u);
   // Told in pieces, with wider ranges and a use for each piece.
@@ -133,7 +132,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
   }
   int i=1+c/per,sub=c%per,nth=0;
   bool other=sub>=bends,bare=false;
-  float t=(float(sub%bends)+corner.z)/float(bends),open=1.,many_=1.,grown=1.;
+  float t=other?corner.z:(float(sub)+corner.z)/float(bends),open=1.,many_=1.,grown=1.;
   if(!told){
     // The branches themselves show between broad leaves, then their leaves.
     int wood=broad||leafAway>.3?min(40,count-1):0;
@@ -309,7 +308,7 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
       ['attribute vec4 trait;', ''],
       ['attribute vec4 own;', ''],
       [finer, 'vec2 finer=vec2(0.);'],
-      ['int slot=int(own.y*65535.+.5);', 'int slot=int(plot+.5)&' + (standIn - 1) + ';'],
+      ['int slot=int(own.y*65535.+.5);', 'int slot=int(plot+.5)&' + (grownBit - 1) + ';'],
       [
         'organ=own;',
         `vec3 stood=cameraPosition-(world*vec4(landPoint(origin.xyz),1.)).xyz;
@@ -321,7 +320,7 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
       ['void main(){', kindFar + fields + 'flat varying float organSlim;void main(){'],
       before('bulge=normalize(', lighted),
       ['organTint(code,species,seed)', 'organTint(code>7.5&&code<8.5?0.:code,species,seed)'],
-      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `turns=vec2(plot>${standIn - 0.5}?0.:1.-smoothstep(${range(handover.near)},d),tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(${range(handover.far)},d));grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
+      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `turns=vec2(plot>${grownBit - 1}.?1.-smoothstep(${range(handover.near)},d):0.,tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(${range(handover.far)},d));grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
     ]),
     fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + 'flat varying vec4 organCut;\n' + cuts.replace('vec4 organAt(', 'uniform highp sampler2DArray sprigs;varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;' + bunches + bunch + 'vec4 organAt(').replace('if(organKind<.5)return twigAt(uv,species);', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)return bunch(n);') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
       // Plates of bark are smaller than a pixel here: their mean, as in `rind`.

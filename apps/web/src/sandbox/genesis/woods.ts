@@ -10,7 +10,7 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
 import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
-import { across, bodyRoom, bundles, handover, quadsFrom, standIn, tile } from './farview'
+import { across, bodyRoom, bundles, grownBit, handover, quadsFrom, tile } from './farview'
 import { natives, organs, wooded } from './natives'
 import type { Ask } from './order.worker'
 import { glance, type Eye } from './order'
@@ -160,12 +160,20 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     const from = i ? reaches[i - 1] : handover.near[0]
     const told = shapes[of]?.(from),
       bends = i ? 1 : 2,
-      quads = told ? 4 + told.pieces * told.cards * bends : quadsFrom(from - 7),
-      way = bends + 4 * (told?.cards ?? 1)
+      per = told ? bends + told.cards - 1 : 1,
+      quads = told ? 4 + told.pieces * per : quadsFrom(from - 7),
+      way = bends + 4 * per
     const corner: number[] = [],
       index: number[] = []
     for (let q = 0; q < quads; q++) {
       const v = q * 4
+      if (per === 3 && q >= 4 && (q - 4) % per === 2) {
+        // A bent frond's crossing card tapers to the same endpoints.
+        // Its two triangles meet at the full bend of the primary strip.
+        corner.push(q, way, 0, 0, q, way, 0.5, 1, q, way, 1, 0, q, way, 0.5, -1)
+        index.push(v, v + 1, v + 3, v + 1, v + 2, v + 3)
+        continue
+      }
       corner.push(q, way, 0, -1, q, way, 0, 1, q, way, 1, 1, q, way, 1, -1)
       index.push(v, v + 1, v + 2, v, v + 2, v + 3)
     }
@@ -179,7 +187,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     const stream = new Buffer(engine, list, true, 2, false, true, true)
     mesh.setVerticesBuffer(new VertexBuffer(engine, stream, 'plot', true, false, 2, true, 0, 1, VertexBuffer.UNSIGNED_SHORT, false, true))
     mesh.setEnabled(false)
-    return { mesh, list, stream, quads, per: told ? told.cards * bends : 0, longest: 0, dirty: false, previous: 0, shown: 0 }
+    return { mesh, list, stream, quads, per: told ? per : 0, longest: 0, dirty: false, previous: 0, shown: 0 }
   }))
   const shaped = new Uint8Array(limbRoom)
   const material = make(rings[0].mesh)
@@ -350,7 +358,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       const at = reaches.findIndex((to) => d < to + 7)
       const ring = rings[(at < 0 ? reaches.length - 1 : at) * sizes + shaped[slot]]
       // Keep all branches until a nearer form is actually being drawn.
-      const entry = slot | (close ? 0 : standIn)
+      const entry = slot | (close ? grownBit : 0)
       if (ring.list[ring.shown] !== entry) ring.dirty = true
       ring.list[ring.shown++] = entry
       ring.longest = Math.max(ring.longest, lengths[slot])

@@ -8,6 +8,7 @@ import { firstHabits, habits, levels, most, pack } from '../src/sandbox/genesis/
 import { across, burden, crowns, limbs } from '../src/sandbox/genesis/farview.ts'
 import { natives } from '../src/sandbox/genesis/natives.ts'
 import { order } from '../src/sandbox/genesis/order.ts'
+import { depth, side } from '../src/sandbox/genesis/sprigs.ts'
 import { sprays } from '../src/sandbox/genesis/spray.ts'
 import { vertexSource, fragmentSource } from '../src/sandbox/land/foliage.ts'
 import { treeVertex, treeFragment } from '../src/sandbox/land/tree.ts'
@@ -62,6 +63,14 @@ test('each shader yields pixels only to a live replacement and keeps the outer f
 
 function chart(t) {
   const engine = new NullEngine(), scene = new Scene(engine)
+  // NullEngine has ordinary textures but its array constructor calls WebGL.
+  // Keep the real map, dimensions and worker while emulating array storage.
+  engine.createRawTexture2DArray = (data, w, h, layers, ...options) => {
+    const texture = engine.createRawTexture(data, w, h, ...options)
+    texture.is2DArray = true
+    texture.baseDepth = texture.depth = layers
+    return texture
+  }
   const mesh = new Mesh('Canopy', scene)
   const texture = new Map()
   const material = {
@@ -107,6 +116,10 @@ test('cuts reject late lists and never load the whole forest while waiting for s
   }
   const sorter = workers.get('order.worker.ts')
   const prepare = workers.get('far.worker.ts')
+  const sprigs = texture.get('sprigs').getInternalTexture()
+  assert.ok(sprigs.is2DArray)
+  assert.deepEqual([sprigs.width, sprigs.height, sprigs.depth], [side, side, depth])
+  assert.deepEqual(workers.get('sprigs.worker.ts').sent, [0])
   const { trees: places, far } = sorter.sent.shift()
   const sort = () => sorter.onmessage({ data: order(places, sorter.sent.shift().eye, far) })
   const face = (x) => trees.update(0, 6, 0, { x, y: 0, z: 0 }, 0.8)
@@ -141,6 +154,13 @@ test('cuts reject late lists and never load the whole forest while waiting for s
   const count = g.table[3] & 65535
   assert.ok(count > 1 && count < most)
   assert.equal(trees.stats.triangles, 8 + 6 * (count - 1))
+  const drawn = trees.meshes.filter(m => m.isEnabled())
+  assert.equal(drawn.length, 1)
+  assert.equal(drawn[0].subMeshes[0].indexCount, trees.stats.triangles * 3)
+  const corners = drawn[0].getVerticesData('corner')
+  const cross = Array.from(corners.slice(6 * 16, 7 * 16))
+  assert.deepEqual(cross.filter((_, i) => i % 4 === 2), [0, 0.5, 1, 0.5])
+  assert.deepEqual(cross.filter((_, i) => i % 4 === 3), [0, 1, 0, -1])
   const before = streams.length
   face(1)
   assert.equal(streams.length, before, 'a still view reuses its submitted prefix')
