@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { portals } from '../src/sandbox/urban/admiralty/portals.ts'
 import foundations from '../src/sandbox/urban/admiralty/foundations.json' with { type: 'json' }
+import anchorages from '../src/sandbox/urban/admiralty/anchorages.json' with { type: 'json' }
 import apron from '../src/sandbox/urban/admiralty/apron/clearance.json' with { type: 'json' }
 import { apronDatum, flightStands } from '../src/sandbox/berths/operations.ts'
 
@@ -339,9 +340,16 @@ if (mode !== '--preview') {
     )
     // Probe the assembled chart. A second, overly high slab can hide
     // a mathematically correct set of detailed roof boxes.
-    const roof = (x, z, margin = 0) => {
+    // A carrier or a gantry can now cross above an older roof. Prove
+    // every added solid is present, then check both the original terminal
+    // on its own and the full obstruction height at the same grid cells.
+    const additions = new Set(anchorages[theme].map(([a,b,u,v,low,high])=>
+      JSON.stringify([cx+a*c+b*s,cz-a*s+b*c,u,v,y+low,high-low,c,s])))
+    const baseOnly = all.filter(box=>!additions.has(JSON.stringify(box)))
+    assert.equal(all.length-baseOnly.length,anchorages[theme].length,theme+' unmatched extension')
+    const roof = (x, z, margin = 0, chart = all) => {
       let top = -Infinity
-      for (const [a, b, u, v, h, t, p, q] of all)
+      for (const [a, b, u, v, h, t, p, q] of chart)
         if (
           Math.abs((x - a) * p - (z - b) * q) <= u + margin &&
           Math.abs((x - a) * q + (z - b) * p) <= v + margin
@@ -358,7 +366,14 @@ if (mode !== '--preview') {
             x = (l + r) / 2,
             z = (b + f) / 2
           const top = tops[j * width + i]
-          const error = roof(cx + x * c + z * s, cz - x * s + z * c) - y - base - top
+          const px = cx + x * c + z * s, pz = cz - x * s + z * c
+          const oldRoof = roof(px,pz,0,baseOnly)
+          const error = oldRoof - y - base - top
+          let addition = -Infinity
+          for (const [a,b,u,v,,hi] of anchorages[theme])
+            if (Math.abs(x-a)<=u && Math.abs(z-b)<=v) addition=Math.max(addition,y+hi)
+          assert.ok(Math.abs(roof(px,pz)-Math.max(oldRoof,addition))<=eps,
+            theme+' wrong assembled roof at '+[x,z])
           assert.ok(
             error >= -eps && error <= (top > eps ? tolerance : 0) + eps,
             theme + ' false roof at ' + [x, z],
