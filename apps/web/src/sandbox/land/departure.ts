@@ -61,25 +61,55 @@ export function firstView(
   // bounded instead of filling a 4 km sector with 2 m terrain.
   if (vertical && gaze.y <= 0) {
     // Length in parent widths at 4, 8, 16 and 32 m, respectively.
-    const widths = [5.5, 5, 4.5, 1.5]
+    const widths = [14, 5, 4.5, 1.5]
+    const crests: typeof plan = [], immediate: typeof plan = []
     for (let level = 2; level >= -1; level--) {
       const size = cell * quads * 2 ** level
       const reach = level > 0 ? detail * size : level === 0 ? fine : fine / 2
       for (let i = 1; i <= widths[level + 1]; i += level === 0 ? 1 : .5) {
         const span = i * size
-        for (const turn of [-.45, .45]) {
+        // The eye rises along an 8 km pull-up. Beyond the first 1.66 km
+        // only prepare 2 m terrain where a ridge actually interrupts that
+        // arc. Cover the inside edge of a turn as well as the centre line.
+        const crest = level < 0 && i > 6.5
+        const height = eye.y + span * span / (32 * cell * quads)
+        for (const turn of crest ? [-.46, -.415, .46, .415] : [-.46, .46]) {
           const r = span / Math.hypot(1, turn)
           const east = eye.x + (dx + turn * dz) * r, south = eye.z + (dz - turn * dx) * r
           const x = Math.floor(east / size), z = Math.floor(south / size)
-          if (!supported(level, x, z, false) || plan.some(p => p.level === level && p.x === x && p.z === z)) continue
-          // Estimate the rise along an 8 km pull-up, retaining a small
-          // margin for rough ground. Skip close meshes over low plains.
-          if (eye.y + span * span / (32 * cell * quads) - ground(east, south) > reach + 4 * cell) continue
-          plan.push({level, x, z, rank: 0})
+          if (!supported(level, x, z, false) || plan.some(p => p.level === level && p.x === x && p.z === z)
+            || crests.some(p => p.x === x && p.z === z)) continue
+          const surface = ground(east, south)
+          if (crest) {
+            if (surface >= height + 4 * cell)
+              crests.push({level, x, z, rank: eye.y - surface + (Math.abs(turn) < .46 ? .75 * size : 0)})
+          } else if (height - surface <= reach + 4 * cell) {
+            const group = {level, x, z, rank: 0}
+            plan.push(group)
+            if (level < 0 && i <= 2) immediate.push(group)
+          }
         }
       }
     }
-    return plan
+    if (!crests.length) return plan
+    // The highest obstructions take precedence after the departure
+    // itself. A 2 m family cannot draw through an absent 4 m parent.
+    // Charge both against the same launch reserve as the normal path.
+    const result = immediate
+    let remaining = 12 - result.length
+    for (const p of crests.sort((a, b) => a.rank - b.rank)) {
+      if (!remaining) break
+      const x = p.x >> 1, z = p.z >> 1
+      if (!result.some(n => !n.level && n.x === x && n.z === z))
+        result.push({level: 0, x, z, rank: 0})
+      result.push(p)
+      remaining--
+    }
+    for (const p of plan) {
+      if (result.some(n => n.level === p.level && n.x === p.x && n.z === p.z)) continue
+      if (p.level >= 0 || remaining-- > 0) result.push(p)
+    }
+    return result
   }
   // Low passes need the first crossing beyond the 2 m and 4 m limits.
   // On the wider bands sample just inside the next split instead.

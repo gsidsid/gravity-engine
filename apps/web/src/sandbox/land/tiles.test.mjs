@@ -588,6 +588,23 @@ test('a cold marsh departure holds the first two close bands through the bank', 
   }
 })
 
+test('a relief crossing in a climb brings its complete contact chain before the first bank', () => {
+  const eye = {x:-11, y:243, z:41}, gaze = {x:.237, y:-.382, z:-.893}
+  const over = height => firstView(eye, gaze, 120, 512,
+    (x,z) => x < 0 && z < -2200 ? height : 123, true)
+  const ridge = over(1200), valley = over(500)
+  assert.ok(!valley.some(n => n.level < 0 && n.z < -8))
+  assert.ok(ridge.some(n => n.level < 0 && n.x === -3 && n.z === -14))
+  assert.ok(ridge.some(n => n.level < 0 && n.x === -2 && n.z === -13))
+  assert.ok(ridge.some(n => n.level < 0 && n.x === -1 && n.z === -1))
+  for (const n of ridge.filter(n => n.level < 0 && n.z < -8)) {
+    const parent = ridge.find(p => p.level === 0 && p.x === n.x >> 1 && p.z === n.z >> 1)
+    assert.ok(parent && ridge.indexOf(parent) < ridge.indexOf(n))
+  }
+  assert.ok(ridge.filter(n => n.level < 0).length <= 12)
+  assert.equal(new Set(ridge.map(id)).size, ridge.length)
+})
+
 test('a vertical departure covers a fast first bank without a measured heading', t => {
   let now = 1000, paid = 0
   t.mock.method(performance, 'now', () => now)
