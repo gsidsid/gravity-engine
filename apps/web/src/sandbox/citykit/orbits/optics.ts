@@ -1,16 +1,13 @@
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { Color3 } from '@babylonjs/core/Maths/math.color'
 import '@babylonjs/core/Shaders/ShadersInclude/instancesDeclaration'
 import '@babylonjs/core/Shaders/ShadersInclude/instancesVertex'
 import { bend, curve } from '../../land/curve'
-import { withoutDust } from '../../light/dust'
 import { heatedFloorKind, portCoverage, response, surfaceOutputs } from '../../light/glsl'
 import { pipelineOf } from '../../light/pipeline'
 import type { Prototype } from '../../urban/batches'
 import { deckDepth, pierWidth } from './steel'
 
-// The support of a one-pixel box filter extends half a pixel beyond
-// either edge. Only enlarge the projected cross-section. The two ends
+// Only enlarge the projected cross-section. The two ends
 // of a chord continue to meet on their common cut, and depth stays at
 // the actual steel even in a steep view along a row of columns.
 const vertex=()=>String.raw`
@@ -55,8 +52,11 @@ void main(){
     vec4 centre=viewProjection*vec4(a,1.);
     vec2 arm=clip.xy-centre.xy*(clip.w/max(centre.w,1.));
     float filterWeight=1.-smoothstep(1.35,2.25,physical);
-    float width=max(physical,deck?1.15:.90);
-    float scale=(width+filterWeight)/max(physical,1.e-5);
+    // The depth target is opaque. Limit the guard around the real
+    // edge to a fraction of a pixel so a near-vertical row of thin
+    // piers cannot take out several columns of the city behind it.
+    float width=max(physical,deck?1.04:.81);
+    float scale=(width+.255*filterWeight)/max(physical,1.e-5);
     clip.xy+=arm*(scale-1.);
     // Carry the pixel radius times w so perspective interpolation is
     // undone before taking screen-space derivatives in the fragment.
@@ -72,8 +72,6 @@ varying vec2 radius;
 varying vec3 profile,face;
 varying vec4 coat;
 varying vec2 stock;
-uniform vec3 airTint;
-uniform float airExposure;
 ${portCoverage}
 ${surfaceOutputs}
 ${response}
@@ -91,16 +89,16 @@ void main(){
   float coverage=mix(1.,area*profile.x/width,profile.z);
   if(coverage<=0.||!commissioned(gl_FragCoord.xy))discard;
 
-  // Keep integrated contrast proportional to the physical section.
-  // The opaque light pass still supplies sun, weather, dust and haze.
-  // Approximate the uncovered fraction with its current clear-air tint,
-  // compensating the light pass's exposure on the painted target.
-  vec3 air=unpack(adopt(airTint))*airExposure;
-  gl_FragColor=vec4(pack(air*(1.-coverage)),0.);
+  // A long valley crossing is usually silhouetted against a hillside.
+  // Keep steel opaque and non-luminous. Use weathered concrete at the
+  // unresolved edge. Both receive the same sun, haze and shadow as
+  // their surroundings, including the crossing at night.
+  vec3 body=mix(vec3(.162,.181,.19),unpack(coat.rgb),coverage);
+  gl_FragColor=vec4(0.);
   float rough=mix(coat.a,1.,profile.z);
   float metal=stock.y==65.||stock.y==66.?1.-profile.z:0.;
   float kind=stock.x<-.5?${heatedFloorKind}.:1.;
-  lumenSurface(normalize(face),unpack(coat.rgb)*coverage,rough,metal,1.,1.,kind,0.);
+  lumenSurface(normalize(face),body,rough,metal,1.,1.,kind,0.);
 }`
 
 /** One opaque material on the already installed, permanent ring models.
@@ -111,20 +109,17 @@ export function horizonSteel(decks:Prototype[],column:Prototype){
   if(!shaft||!root||root.isDisposed())return
   const scene=shaft.getScene(),pipeline=pipelineOf(scene)
   if(!pipeline)return
-  const engine=scene.getEngine(),air=new Color3()
+  const engine=scene.getEngine()
   const material=new ShaderMaterial('Urban • orbital distance',scene,
     {vertexSource:vertex(),fragmentSource},{
       attributes:['position','normal','color','portFace'],
-      uniforms:['world','viewProjection','projection','pixels','airTint','airExposure','portShare'],
+      uniforms:['world','viewProjection','projection','pixels','portShare'],
     })
   material.onBindObservable.add(mesh=>{
     const effect=material.getEffect()
     if(!effect)return
-    const {shown,kindled}=pipeline.frame
     effect.setFloat2('pixels',engine.getRenderWidth(),engine.getRenderHeight())
     effect.setFloat('portShare',Math.min(pipeline.portShare,mesh?.metadata?.cityEntry?.share??1))
-    effect.setColor3('airTint',withoutDust(scene.fogColor,air))
-    effect.setFloat('airExposure',shown/Math.max(1.e-5,kindled))
   })
   root.onDisposeObservable.addOnce(()=>material.dispose())
   for(const {mesh} of [...decks,column]){
