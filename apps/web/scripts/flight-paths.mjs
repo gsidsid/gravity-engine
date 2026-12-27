@@ -355,6 +355,34 @@ export function onCourse(path, seconds, hint = 0) {
   return { at: time >= path.at(-1).seconds ? path.length - 1 : i, leg: i + 1, point }
 }
 
+// Compare full-size, RGB-only captures of a single pose on opposite sides
+// of a survey handover. A small visible grove can occupy less than a percent
+// of the picture. Inspect local blocks too. Map the strongest one into the
+// same 256 x 144 preview space as the signed depth and contact probes.
+export function surveyDifference(a,b,width,height) {
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<32||height<18||
+      a.length!==3*width*height||a.length!==b.length)throw Error('Expected equally sized RGB survey pictures')
+  let count=0,error=0,peak=0,cell
+  for(let row=0;row<18;row++)for(let col=0;col<32;col++){
+    const l=Math.floor(col*width/32),r=Math.floor((col+1)*width/32)
+    const top=Math.floor(row*height/18),bottom=Math.floor((row+1)*height/18)
+    let hard=0
+    for(let y=top;y<bottom;y++)for(let i=3*(y*width+l),end=3*(y*width+r);i<end;i+=3){
+      const shift=Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])
+      if(shift>=3*32)hard++
+      error+=shift
+    }
+    count+=hard
+    const fraction=hard/((bottom-top)*(r-l))
+    if(fraction>peak){peak=fraction;cell=[col*8,row*8]}
+  }
+  // Review triggers only. On a stationary marsh pass, a same-origin
+  // replacement changed 0.16–0.55% overall and up to 13% locally.
+  // The two reported pops changed 1.74–2.35%, with 25–40% peaks.
+  const ratio=count/(width*height)
+  return {count,ratio,mean:error/(width*height*3),peak,cell,suspect:ratio>=.01||peak>=.20}
+}
+
 // Conservative checks on what the renderer actually submitted, not on the
 // number of jobs still in queues. These are necessary, never sufficient:
 // an on-time frame can still contain a visual flaw outside our probes.
@@ -382,6 +410,7 @@ export function issues(f, port, pixels) {
     if (f.grid?.unavailable) faults.push('missing terrain depth')
     if (f.grid?.short) faults.push('visible coarse terrain')
     if (f.blacks) faults.push('black block')
+    if (f.surveyChange?.suspect) faults.push('survey discontinuity')
     if (f.contactEdge?.suspect) faults.push('possible contact seam')
     if (f.spots?.count >= 4) faults.push('isolated dark pixels')
     if (f.flash) faults.push('flash')

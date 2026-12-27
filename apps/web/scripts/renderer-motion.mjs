@@ -11,7 +11,7 @@ import {replayIndex} from './renderer-report.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { flightCapture } from './flight-capture.mjs'
 import { compareDepth, depthReader, depthSummary } from './flight-depth.mjs'
-import { contactEdge, flightTimer, lensGrid, surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
+import { surveyDifference, contactEdge, flightTimer, lensGrid, surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
 import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
@@ -56,7 +56,7 @@ assert(!handoffs||(!realtime&&depth&&!buffered),'Use --handoffs only with fixed 
 // recording. Drawing the old ground while waiting for workers is diagnostic
 // only. This path cannot run as a speed test or force unready data on screen.
 const track=o['survey-track']&&JSON.parse(o['survey-track'])
-if(track)assert(handoffs&&Array.isArray(track)&&track.length>0&&track.length<=4&&
+if(o['survey-track']!==undefined)assert(handoffs&&Array.isArray(track)&&track.length>0&&track.length<=4&&
   track.every((r,i)=>Array.isArray(r)&&r.length===3&&r.every(Number.isSafeInteger)&&
     r[0]>(track[i-1]?.[0]??0)&&r[0]<steps&&r.slice(1).every(v=>Math.abs(v)<=20480&&!(v%128))),
   'Use --handoffs and 1 to 4 [waypoint,east,south] triples on the 128 m grid')
@@ -75,7 +75,7 @@ const W=256,H=144
 
 function record({edgeCheck,timer,handoffs,track,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
-  let inspect,holding=false
+  let inspect,holding=false,waited=0
   if(track){
     window.__surveyTrack=track
     window.__surveyAt=-1
@@ -176,6 +176,13 @@ function record({edgeCheck,timer,handoffs,track,cameraMode,measureGrid,path,plat
     const elapsed=(performance.now()-clock)/1000
     const next=realtime?advance(path,elapsed,at):undefined
     holding=!!track&&at===track[telemetry.handoffs?.length??0]?.[0]
+    if(!holding)waited=0
+    else if(!inspect&&++waited>240){
+      telemetry.captureError='No survey replacement at waypoint '+at+' after 240 additional draws'
+      window.__holdFlight=true
+      telemetry.done=true
+      return origin.sample
+    }
     if(!inspect&&!holding)at=next?.at??at+1
     if(track)window.__surveyAt=at
     leg=next?.leg??Math.max(1,at)
@@ -462,7 +469,15 @@ async function flight(site,n){
           const [at,x,z]=track[pair.id-1]
           if(at!==pair.at||b.surveyOrigin?.[0]!==x||b.surveyOrigin?.[1]!==z)errors.push('Survey track diverged at '+at)
         }
-        if(!pair.matched)errors.push('Unmatched survey pose at '+pair.at)
+        if(!pair.matched){
+          errors.push('Unmatched survey pose at '+pair.at)
+          continue
+        }
+        const [prev,next]=await Promise.all([pair.before,pair.after].map(shot=>
+          sharp(join(out,shot.name)).removeAlpha().raw().toBuffer({resolveWithObject:true})))
+        const {width:w,height:h}=prev.info
+        assert(w===next.info.width&&h===next.info.height,'Survey pictures have different resolutions')
+        b.surveyChange=pair.difference=surveyDifference(prev.data,next.data,w,h)
       }
     }
     if(report.plates.length!==new Set(plates).size)errors.push('Missing requested waypoints')

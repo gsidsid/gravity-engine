@@ -35,6 +35,7 @@ small .dot{margin-left:9px}#facts{padding-top:15px;border-top:1px solid #2d3843}
 #legs button{flex:1 0 145px;line-height:1.55;text-align:left;padding:10px 13px}
 #legs span{display:block;font-size:12px;color:#a9bbcd}
 #legs .flag{color:#fbc08a}#legs strong{font-variant-numeric:tabular-nums;font-size:17px}
+#survey[hidden]{display:none}
 #startup{margin-bottom:0;font-size:14px;color:#bed2e4}
 </style>
 <header><div><div class="eyebrow">Gravity &nbsp; / &nbsp; Renderer diagnostics</div><h1>Flight replay</h1></div><select id="run" aria-label="Select flight"></select></header>
@@ -46,7 +47,7 @@ small .dot{margin-left:9px}#facts{padding-top:15px;border-top:1px solid #2d3843}
 <input id="scrub" aria-label="Frame" type="range" min="0" value="0" step="1">
 <div class="line"><small> <i class="dot" style="background:#75d7ca"></i>Altitude <i class="dot" style="background:#f6b273"></i>Image change <i class="dot" style="background:#bd9bf7"></i>Ground movement</small><small id="seq"></small></div>
 <div class="tools"><button id="prev" title="Left arrow">← Frame</button><button id="play">Play</button><button id="next" title="Right arrow">Frame →</button><select id="pace" aria-label="Playback rate"><option value="0" selected>Recorded timing</option><option value="3">3 fps</option><option value="10">10 fps</option><option value="30">30 fps</option></select><button id="start">Flight start</button><button id="worst">Largest change</button></div>
-<p id="quality"></p><div id="metrics"></div>
+<p id="quality"></p><div class="line" id="survey" hidden></div><div id="metrics"></div>
 <p id="startup"></p><div id="legs"></div>
 <div class="line"><h2>One frame on either side</h2><label id="region" hidden><input id="mark" type="checkbox" checked> Mark suspect area</label></div>
 <canvas width="768" height="144" id="triples" aria-label="Previous, selected, and following frames"></canvas>
@@ -101,6 +102,7 @@ async function go(i){
  const at=step,f=r.frames[step]
  const scale=r.devicePixelRatio??r.params.dpr
  label($('source'),[r.caption,r.viewport.join(' × ')+' CSS px',scale?'DPR '+scale:'',
+    f.survey!=null?'Survey '+f.survey:'',
     f.outputWidth?f.outputWidth+' × '+f.output+' output':'',
     f.internalHeight?f.width+' × '+f.internalHeight+' scene':'',
     Number.isFinite(f.gpuMs)?'GPU commands '+fmt(f.gpuMs,2)+' ms':''].filter(Boolean).join(' · '))
@@ -116,6 +118,20 @@ async function go(i){
  if(r.params.realtime&&f.fenceByMs-(f.frameBeganMs??f.ms)>r.summary.delivery?.budget&&!flags.includes('GPU completion unconfirmed at deadline'))flags.push('GPU completion unconfirmed at deadline')
  if(f.assessment&&!flags.includes(f.assessment))flags.push('depth check · '+f.assessment)
  label($('quality'),flags.join(' · ')||(f.issues?'No issue flagged by the active probes':''))
+ const photos=$('survey')
+ photos.replaceChildren()
+ const pair=r.handoffs?.find(v=>v.before.frame===step||v.after.frame===step)
+ photos.hidden=!pair
+ if(pair){
+   const q=pair.difference
+   add(photos,'span',!pair.matched?'Camera mismatch':!q?'Matched camera':
+     'Matched camera · '+fmt(q.ratio*100,2)+'% changed · '+fmt(q.peak*100,1)+'% in the most affected block')
+   for(const [shot,name] of [[pair.before,'Before'],[pair.after,'After']]){
+     if(!/^change-[1-4]-(before|after)\.png$/.test(shot.name))continue
+     const link=add(photos,'a',name+' · full size')
+     link.href=r.folder+'/'+shot.name
+   }
+ }
  $('region').hidden=!f.mark
  $('metrics').replaceChildren()
  for(const [name,value] of [['Altitude',fmt(f.alt)+' m'],['Clearance',Number.isFinite(f.clearance)?fmt(f.clearance)+' m':'—'],['Image change',fmt(100*(f.hard||0),2)+'%'],['Ground movement',Number.isFinite(f.rise)?fmt(f.rise,2)+' m':'—'],['Simulated flight',f.at<0?'Preparing':fmt(f.sim,2)+' s'],['GPU signaled by',Number.isFinite(f.fenceByMs)?fmt(f.fenceByMs-(f.frameBeganMs??f.ms),1)+' ms':'—'],['Since load',fmt(f.ms/1000,2)+' s'],['Local ground',f.active?(f.tiles?.metres?f.tiles.metres+' m grid':f.tiles?.focused?'Focused':f.tiles?.covered?'Covered':'Pending'):'Off'],['Coarse ground samples',f.grid?.tested?f.grid.short+' of '+f.grid.tested:'—'],['Largest grid miss',f.grid?.worst?f.grid.worst.step+' m vs '+f.grid.worst.required+' m':'—'],['Planet blend',Number.isFinite(f.share)?fmt(f.share*100)+'%':'—']]){
@@ -173,7 +189,7 @@ function choose(index,i){
  $('run').value=n
  $('scrub').max=r.frames.length-1
  $('raw').href=r.folder+'/frames.json'
- label($('subtitle'),title(r));label($('summary'),(r.params.realtime?'Wall clock':'One waypoint per frame')+' · Seed '+r.params.seed+' · '+r.frames.length+' frames')
+ label($('subtitle'),title(r));label($('summary'),(r.params.realtime?'Wall clock':r.params.handoffs?'Held survey poses · timing excluded':'One waypoint per frame')+' · Seed '+r.params.seed+' · '+r.frames.length+' frames')
 
  label($('counts'),[r.summary.travel+' in flight',r.summary.underGround+' below terrain',(r.summary.events['black block']||0)+' black block alerts',r.summary.errors.length+' browser errors'].join(' · '))
  const delivery=r.summary.delivery

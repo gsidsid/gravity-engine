@@ -18,6 +18,8 @@ export function reviewIndex(frames, faults, realtime, budget) {
   const marks = []
   for(let i=0;i<frames.length;i++){
     const f = frames[i]
+    if (i && f.survey!=null && frames[i-1].survey!=null && f.survey!==frames[i-1].survey)
+      add(f.frame,'survey replacement')
     const held = (frames[i+1]?.ms ?? f.ms)-f.ms
     if (realtime && f.fenceByMs-(f.frameBeganMs??f.ms)>budget)
       add(f.frame,'GPU completion unconfirmed at deadline')
@@ -28,6 +30,10 @@ export function reviewIndex(frames, faults, realtime, budget) {
       marks[i]={cell:f.contactEdge.best.cell,offset:0}
     }
     if(f.grid?.worst)marks[i]={cell:f.grid.worst.cell,offset:0}
+    if(f.surveyChange?.suspect){
+      add(f.frame,'survey discontinuity')
+      if(f.surveyChange.cell)marks[i]={cell:f.surveyChange.cell,offset:0}
+    }
     const fault = depthFault(f.depth)
     if (!fault) continue
     add(f.frame,fault)
@@ -36,7 +42,7 @@ export function reviewIndex(frames, faults, realtime, budget) {
     const key = fault==='geometry discrepancy'?'gap':'stain'
     const {forward,backward}=f.depth
     const side=forward[key]>backward[key]?forward:backward
-    if (side[key+'At']) marks[i]={cell:side[key+'At'],offset:side===forward?-1:0}
+    if (!f.surveyChange?.suspect && side[key+'At']) marks[i]={cell:side[key+'At'],offset:side===forward?-1:0}
   }
   const counts={}
   const alerts=Array.from(events,([frame,set])=>{
@@ -54,7 +60,7 @@ export function replayIndex(dir,caption='Synthetic flight using the production r
     const folder=x.name
     const src=join(dir,folder,'frames.json')
     if(!existsSync(src))continue
-    const {site,params,frames,summary,viewport,devicePixelRatio,faults,sheets}=JSON.parse(readFileSync(src,'utf8'))
+    const {site,params,frames,summary,viewport,devicePixelRatio,faults,sheets,handoffs}=JSON.parse(readFileSync(src,'utf8'))
     if(!frames?.length||!sheets?.total)continue
     if(sheets.total!==Math.ceil(frames.length/64))throw Error('Incomplete recording in '+folder)
     for(let i=0;i<sheets.total;i++)if(!existsSync(join(dir,folder,'frames-'+i+'.jpg')))throw Error('Missing sheet '+i)
@@ -66,9 +72,9 @@ export function replayIndex(dir,caption='Synthetic flight using the production r
       d.audit=audit?.summary ?? null
       d.phases=flightIntervals(frames,start,d.budget,audit)
     }
-    flights.push({caption,folder,site,params,viewport,devicePixelRatio,faults:alerts,counts,summary,
-      frames:frames.map(({frame,at,ms,frameBeganMs,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth,grid,gpuMs,width,internalHeight,output,outputWidth},i)=>({
-        mark:marks[i],gpuMs,width,internalHeight,output,outputWidth,assessment:depth?.assessment,
+    flights.push({caption,folder,site,params,viewport,devicePixelRatio,handoffs,faults:alerts,counts,summary,
+      frames:frames.map(({survey,frame,at,ms,frameBeganMs,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth,grid,gpuMs,width,internalHeight,output,outputWidth},i)=>({
+        survey,mark:marks[i],gpuMs,width,internalHeight,output,outputWidth,assessment:depth?.assessment,
         grid:grid&&{tested:grid.tested,short:grid.short,worst:grid.worst},
         frame,at,ms,frameBeganMs,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,
         tiles:tiles&&{covered:tiles.covered,metres:tiles.metres,focused:tiles.focused}
