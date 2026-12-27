@@ -14,7 +14,7 @@ const loader = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
       // Supply the two destination sets without starting a GPU pipeline.
-      if (name === '../light/pipeline' && context.parentURL.endsWith('/urban/illuminance.ts'))
+      if (name === '../light/pipeline' && /\/(urban\/illuminance|port\/raise)\.ts$/.test(context.parentURL))
         return { shortCircuit: true, url: 'data:text/javascript,export const pipelineOf=s=>s.avenue' }
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
       if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
@@ -25,6 +25,10 @@ const loader = registerHooks({
   },
 })
 const { Streets, place } = await import('../src/sandbox/urban/batches.ts')
+const { openWeb } = await import('../src/sandbox/light/web.ts')
+const { Works } = await import('../src/sandbox/port/kit.ts')
+const { Yard } = await import('../src/sandbox/port/fabrication.ts')
+const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
 const { fall } = await import('../src/sandbox/land/curve.ts')
 loader.deregister()
 
@@ -73,6 +77,59 @@ test('turning past a lit building drops geometry only and keeps lamp order throu
   scene.activeCameras = [camera]
   assert.deepEqual(visible(), [-210, 240, 600])
   assert.deepEqual(light.data, lamps)
+})
+
+test('port bodies leave the pilot draw while shadows, rays, doors, lifts and lamps stay live', t => {
+  const { scene, camera, root } = district(t)
+  const web = openWeb(scene)
+  const material = new StandardMaterial('Terminal • shell and glazing', scene)
+  const yard = new Yard(new Works())
+  const body = g => {
+    g.box(0x364253, [0, 10, 0], [36, 20, 34])
+    g.lamp([0, 12, 0], 0xff5030, 5)
+  }
+  const poses = [[0,0,265], [0,0,-75], [0,0,-255], [22,0,-318,1,1.4,2,1,.04,.15], [0,0,-400]]
+  yard.order('Main', body, ...poses)
+  yard.motion('Approach • nested shutters', body, t => [0, t * 2, -355])
+  yard.motion('Apron lift', body, t => [0, t * 3, -285])
+  web.hide(root)
+  const yardDraw = raiseAtOnce(yard, root, { material, apron: material, street: material })
+  finish(web.prepare(root))
+  web.show(root)
+  const name = prefix => scene.meshes.find(m => m.name.startsWith(prefix))
+  const solid = scene.meshes.find(m => m.name.startsWith('Main') && !m.metadata?.shadowOnly)
+  const outline = scene.meshes.find(m => m.metadata?.shadowOnly)
+  const doors = name('Approach'), lift = name('Apron lift')
+  const matrices = m => m._thinInstanceDataStorage.matrixData
+  const offsets = () => Array.from({ length: solid.thinInstanceCount }, (_, i) => matrices(solid)[i*16+14])
+  const snapshots = matrices(outline).slice()
+  const rays = [...web.still].find(p => p.count() === poses.length)
+  const lights = yard.lights.lamps.map(l => [...l.at])
+  const frame = (time, single = true) => {
+    yardDraw.update(time, single)
+    assert(doors.metadata.movingRoof && doors.isVisible && lift.isVisible)
+    assert.equal(matrices(doors)[13], time * 2)
+    assert.equal(matrices(lift)[13], time * 3)
+    assert.deepEqual([...web.movers].map(p => p.matrices[13]).sort(), [time * 2, time * 3].sort())
+    assert.deepEqual(yard.movingLights.lamps.map(l => l.at[1]).sort(), [12 + time * 2, 12 + time * 3].sort())
+    assert.deepEqual(yard.lights.lamps.map(l => l.at), lights)
+    assert.deepEqual(rays.matrices, snapshots)
+    assert.deepEqual(matrices(outline), snapshots)
+    assert.equal(outline.thinInstanceCount, poses.length)
+    assert.equal(outline.layerMask, 0)
+    return offsets()
+  }
+  assert.deepEqual(frame(1), [265, -75])
+  camera.rotation.y = Math.PI
+  assert.deepEqual(frame(2), [-75, -255, -318, -400])
+  solid.getVertexBuffer('world0')._rebuild()
+  assert.deepEqual(frame(2), [-75, -255, -318, -400])
+  assert.deepEqual(frame(3, false), poses.map(p => p[2]))
+  scene.activeCameras = [camera]
+  assert.deepEqual(frame(4), poses.map(p => p[2]))
+  scene.activeCameras = null
+  scene.avenue = undefined
+  assert.deepEqual(frame(5), poses.map(p => p[2]))
 })
 
 test('yawed charts keep overhangs visible through the largest turn between surveys', t => {

@@ -5,6 +5,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { coarsen, gather, lump } from '../light/coarse'
 import { pipelineOf } from '../light/pipeline'
+import { fall } from '../land/curve'
 import { webOf } from '../light/web'
 import { writeDrive, powered } from '../motorpool/traction'
 import { finish, inAdvance, patient } from '../view/slices'
@@ -252,6 +253,11 @@ class Raised {
         }
         const scene = root.getScene()
         const fixed = tracks ? undefined : buffer.slice()
+        // The lit terminal never draws these static shells into the
+        // reflection cube. Rays have their own immutable placements and
+        // tall casters have a separate outline. Keep moving machinery,
+        // shutters and the apron on the wider capture bounds.
+        const shell = !!web && !!fixed && !pavement && !road && !mesh.metadata.movingRoof
         const close = detail ? new Float32Array(buffer.length) : undefined
         const closeDrive = drive && detail ? new Float32Array(drive.length) : undefined
         const closeDemand = demand && detail ? new Float32Array(demand.length) : undefined
@@ -281,6 +287,8 @@ class Raised {
               far = 0
             for (const step of steps) step.used = 0
             const crop = this.culling ? this.planes : undefined
+            const lensOnly = shell && this.focal > 0
+            const bend = lensOnly ? fall(1) : 0
             instances: for (let i = 0; i < buffer.length; i += 16) {
               const x = buffer[i + 12],
                 y = buffer[i + 13],
@@ -311,13 +319,16 @@ class Raised {
                       ),
                     )
                   const radius = modelRange * stretch
-                  // Nearby objects can reflect in the hull even when
-                  // the observer is following a vehicle elsewhere.
-                  const keep = Math.max(160, 24 * radius)
+                  const keep = lensOnly ? 160 : Math.max(160, 24 * radius)
                   if (xx * xx + yy * yy + zz * zz > keep * keep) {
+                    // The shell shader bends with its planet. Cover the
+                    // full change in height at either edge of this sphere.
+                    const across = xx * xx + zz * zz
+                    const height = yy - bend * across
+                    const margin = radius + 8 + (bend ? bend * radius * (2 * Math.sqrt(across) + radius) : 0)
                     for (const plane of crop) {
                       const n = plane.normal
-                      if (n.x * xx + n.y * yy + n.z * zz + plane.d < -radius - 8) continue instances
+                      if (n.x * xx + n.y * height + n.z * zz + plane.d < -margin) continue instances
                     }
                   }
                   if (this.focal) {
