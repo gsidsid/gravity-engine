@@ -32,11 +32,13 @@ export function installShell(
   parent: TransformNode,
   scene: Scene,
   mat: Material,
+  secondary = true,
 ) {
   const mesh = new Mesh(name, scene)
   mesh.parent = parent
-  for (const kind of ['position', 'normal', 'color', 'uv', 'uv2'] as const)
+  for (const kind of ['position', 'normal', 'color', 'uv'] as const)
     mesh.setVerticesData(kind, data[kind])
+  if (secondary) mesh.setVerticesData('uv2', data.uv2)
   if (data.plate) mesh.setVerticesData('plate', data.plate, false, 3)
   if (data.light) {
     mesh.setVerticesData('bent', data.light.bent, false, 3)

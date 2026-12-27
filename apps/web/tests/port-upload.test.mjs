@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
+import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
@@ -29,7 +30,9 @@ const hooks = registerHooks({
   },
 })
 const { Works, tile } = await import('../src/sandbox/port/kit.ts')
-const { uploadWorks, worksMesh } = await import('../src/sandbox/port/upload.ts')
+const { installWorks, uploadWorks, worksMesh } = await import('../src/sandbox/port/upload.ts')
+const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
+const { finish } = await import('../src/sandbox/view/slices.ts')
 const { uploadShell } = await import('../src/sandbox/vessel/upload.ts')
 const { reliefs } = await import('../src/sandbox/port/relief.ts')
 const { Yard } = await import('../src/sandbox/port/fabrication.ts')
@@ -127,6 +130,47 @@ test('a terminal publishes metric bounds, fitted glass and equipment tags togeth
   )
   assert.equal(uploads.length, channels.length)
   assert.equal(premature, 0)
+})
+
+test('only the lit shell can omit detail UVs, including after restoring its buffers', (t) => {
+  const { scene, root, uploads } = setup(t)
+  const metal = new StandardMaterial('Terminal • shell and glazing', scene)
+  new MaterialPluginBase(metal, 'PortMetal', 131, {}, true, true)
+  metal.disableLighting = true
+  metal.detailMap.isEnabled = false
+  const w = fixture()
+  w.relief = { width: 2, height: 2, top: 1, bottom: -1 }
+  const part = finish(prepareWorks(w))
+  const mesh = installWorks(part, metal, root, 'lit')
+  const expected = ['position', 'normal', 'color', 'uv', 'portFace']
+  const verify = () => {
+    assert.deepEqual(mesh.getVerticesDataKinds().sort(), [...expected].sort())
+    for (const kind of expected)
+      assert.deepEqual(mesh.getVerticesData(kind), kind === 'portFace' ? part.panel : part.data[kind])
+    assert.deepEqual(reliefs.get(mesh).bounds, part.relief)
+    assert.equal(uploads.length, expected.length)
+  }
+  verify()
+  uploads.length = 0
+  mesh.geometry._rebuild()
+  reliefs.get(mesh).texture.getInternalTexture()._rebuild()
+  scene.getEngine().onContextRestoredObservable.notifyObservers(scene.getEngine())
+  verify()
+  const compare = (m, survey = false) => {
+    const other = installWorks(part, m, root, 'kept', survey)
+    assert.deepEqual(other.getVerticesData('uv2'), part.data.uv2)
+    for (const kind of expected)
+      assert.deepEqual(other.getVerticesData(kind), mesh.getVerticesData(kind))
+  }
+  compare(metal, true)
+  metal.detailMap.isEnabled = true
+  compare(metal)
+  metal.detailMap.isEnabled = false
+  metal.disableLighting = false
+  compare(metal)
+  const other = new StandardMaterial(metal.name, scene)
+  other.disableLighting = true
+  compare(other)
 })
 
 test('hardware, transfer texture and optical glass keep their own channels', (t) => {

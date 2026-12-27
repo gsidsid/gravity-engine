@@ -36,14 +36,22 @@ export function installWorks(
   m: StandardMaterial,
   root: TransformNode,
   name: string,
+  surveyed = false,
 ) {
   const scene = root.getScene()
+  // The lit shell reads its material from uv + portFace. prepareWorks has
+  // already copied the stock IDs out of uv2 and replaced them with detail
+  // coordinates. Only skip that buffer on this exact material, preserving
+  // the skyline vertex atlas and the ordinary detail-map path.
+  const secondary = surveyed || !m?.disableLighting || m.detailMap?.isEnabled !== false ||
+    !m.pluginManager?.getPlugin('PortMetal')
   const mesh = installShell(
     data,
     name + (pavement ? ' • pavement' : ' • launch facilities'),
     root,
     scene,
     m,
+    secondary,
   )
   if (relief) transfer(mesh, relief)
   if (optical) mesh.hasVertexAlpha = true

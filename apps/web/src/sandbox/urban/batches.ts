@@ -152,13 +152,14 @@ export class Streets {
     if(this.root.isDisposed())return
     const name='Urban • '+model.key
     const part=built??(yield* prepareWorks(prepared??(yield* this.shape(model))))
+    const surveyed=!!model.combine
     const absorbed=model.combine?.(part)
     model.combine=undefined
     if(absorbed){
       this.models.delete(model.key)
       return
     }
-    const mesh=installWorks(part,this.kit.material,this.workshop,name)
+    const mesh=installWorks(part,this.kit.material,this.workshop,name,surveyed)
     model.sources=this.lights?sources(mesh,part.lamps):undefined
     mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,streetInstances:true,daylight:this.daylight,cityEntry:this.entry}
     mesh.alwaysSelectAsActiveMesh=true
