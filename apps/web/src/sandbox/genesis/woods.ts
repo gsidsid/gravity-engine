@@ -575,6 +575,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     ask()
   }
   if (source) source.handoff = inherit
+  let disposed = false
   const result = {
     material,
     meshes: rings.map((r) => r.mesh),
@@ -661,6 +662,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       if (canopy.material) canopy.material.uniqueId = scene.getUniqueId()
     },
     dispose() {
+      if (disposed) return
+      disposed = true
       study.stop()
       sorter.onmessage = null
       sorter.terminate()
@@ -680,5 +683,9 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       for (const t of [common, roots, records, plots]) t.dispose()
     },
   }
+  // A cancelled replacement can lose its root while deadwood is being
+  // prepared, before the land has taken ownership of this assembly.
+  // Release the pending claim even when growth.dispose never runs.
+  canopy.onDisposeObservable.addOnce(() => result.dispose())
   return result
 }

@@ -204,9 +204,10 @@ test('a handoff retains actual body texels and live boughs after a cancelled tur
   function create(list, from) {
     const textures = {}
     const mat = { setTexture(name, t) { textures[name] = t.getInternalTexture(); return this } }
-    const view = woods(scene, list, new Mesh('Canopy', scene), mat, () => mat, 4101, undefined, undefined, from)
+    const canopy = new Mesh('Canopy', scene)
+    const view = woods(scene, list, canopy, mat, () => mat, 4101, undefined, undefined, from)
     view.update(0, 0, 0, { x: 0, y: 0, z: 1 }, .8)
-    return { view, textures, grow: workers.get('far.worker.ts') }
+    return { view, textures, canopy, grow: workers.get('far.worker.ts') }
   }
   const trees = Float32Array.of(2, 0, 251, .9, .2, .3, .6, 7, 0, 0, 270, 16, .2, .3, .37, 1)
   const old = [{ x: 0, z: 192, yMin: 0, yMax: 16, trees }]
@@ -220,8 +221,9 @@ test('a handoff retains actual body texels and live boughs after a cancelled tur
   const next = [{ ...old[0], trees: restored }]
   const abort = create(next, old)
   assert.equal(abort.grow.jobs.length, 0)
-  abort.view.dispose()
+  abort.canopy.dispose()
   const b = create(next, old)
+  abort.view.dispose()
   assert.equal(b.grow.jobs.length, 0)
   assert.equal(b.textures.bodies, a.textures.bodies)
   assert.equal(b.textures.limbs, a.textures.limbs)
