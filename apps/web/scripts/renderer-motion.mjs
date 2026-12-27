@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import {replayIndex} from './renderer-report.mjs'
+import { visibleGrids } from './flight-grid.mjs'
 import { flightCapture } from './flight-capture.mjs'
 import { compareDepth, depthReader, depthSummary } from './flight-depth.mjs'
 import { course, onCourse, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
@@ -56,7 +57,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
 const W=256,H=144
 
-function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture}){
+function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
   let clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
   const image=document.createElement('canvas')
@@ -140,7 +141,7 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     return {...base,craft,air}
   }
   let terrain,read,submitted,recorder,finished=false
-  window.__probeLand=({focus,low,active,chart,survey,sampleLand})=>{
+  window.__probeLand=({focus,low,active,chart,survey,sampleLand,patches,aperture,radius,grain})=>{
     const on=low&&active&&focus.every(Number.isFinite)
     const probes=on&&String(submitted?.r.chart)===String(chart)
       ? (submitted?.anchors??[]).map(([x,z])=>sampleLand(x,z)[0]) : []
@@ -149,7 +150,8 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
       const x=focus[0]+(i%3-1)*128,z=focus[1]+(Math.floor(i/3)-1)*128
       anchors.push([x,z,sampleLand(x,z)[0]])
     }
-    terrain={probes,anchors,survey,ground:on?sampleLand(...focus):[]}
+    const sampleGrid=on&&depth&&patches?grid(patches,aperture,radius,grain):undefined
+    terrain={probes,anchors,survey,sampleGrid,ground:on?sampleLand(...focus):[]}
   }
   window.__afterFlightFrame=f=>{
     if(telemetry.done||finished)return
@@ -189,7 +191,7 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
       r.obstacleRoof=roof
       r.obstacleClearance=origin.altitude+Math.min(path[leg-1].up,path[leg].up)-roof
     }
-    const item=submitted={r,anchors,probes}
+    const item=submitted={r,anchors,probes,sampleGrid:terrain.sampleGrid}
     if(pixels)r.imageMissing=true
     frames.push(r)
     if(frames.length===1)telemetry.start=f.describe()
@@ -225,7 +227,7 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
       else end(frames.length)
     }
   }
-  function processFrame({r,anchors,probes},data,heights,readMs=0){
+  function processFrame({r,anchors,probes,sampleGrid},data,heights,readMs=0){
     const at=r.at
     if(data)screen.putImageData(new ImageData(data,W,H),0,0)
     if(film){
@@ -290,6 +292,7 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     if(depth){
       const begin=performance.now()
       snap.depth=heights
+      if(sampleGrid)r.grid=sampleGrid(r,heights,W,H)
       const evidence=prev?compare({frame:last.r,gray:prev.gray,depth:prev.depth},
         {frame:r,gray,depth:snap.depth},W,H):{unavailable:'first frame'}
       r.depth={...evidence,ms:performance.now()-begin+readMs}
@@ -330,7 +333,7 @@ async function flight(site,n){
   try{
     const port=!!portOf(site.split('&')[0])
     const args=JSON.stringify({path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
-    const hooks=(depth?',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString():'')+
+    const hooks=(depth?',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
       (buffered?',capture:'+flightCapture.toString():'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site,{waitUntil:'domcontentloaded'})

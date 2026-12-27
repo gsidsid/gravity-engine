@@ -21,6 +21,7 @@ export function reviewIndex(frames, faults, realtime) {
     const held = (frames[i+1]?.ms ?? f.ms)-f.ms
     if (realtime && held>=100) add(f.frame,'hold over 100 ms')
     for(const reason of f.issues??[]) add(f.frame,reason)
+    if(f.grid?.worst)marks[i]={cell:f.grid.worst.cell,offset:0}
     const fault = depthFault(f.depth)
     if (!fault) continue
     add(f.frame,fault)
@@ -57,8 +58,9 @@ export function replayIndex(dir,caption='Synthetic flight using the production r
     if(params.realtime&&d&&frames.slice(start).every(f=>Array.isArray(f.issues)))
       d.phases=flightIntervals(frames,start,d.budget)
     flights.push({caption,folder,site,params,viewport,faults:alerts,counts,summary,
-      frames:frames.map(({frame,at,ms,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth},i)=>({
+      frames:frames.map(({frame,at,ms,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth,grid},i)=>({
         mark:marks[i],assessment:depth?.assessment,
+        grid:grid&&{tested:grid.tested,short:grid.short,worst:grid.worst},
         frame,at,ms,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,
         tiles:tiles&&{covered:tiles.covered,metres:tiles.metres,focused:tiles.focused}
       }))})

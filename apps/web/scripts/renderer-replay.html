@@ -112,7 +112,7 @@ async function go(i){
  label($('quality'),flags.join(' · ')||(f.issues?'No issue flagged by the active probes':''))
  $('region').hidden=!f.mark
  $('metrics').replaceChildren()
- for(const [name,value] of [['Altitude',fmt(f.alt)+' m'],['Clearance',Number.isFinite(f.clearance)?fmt(f.clearance)+' m':'—'],['Image change',fmt(100*(f.hard||0),2)+'%'],['Ground movement',Number.isFinite(f.rise)?fmt(f.rise,2)+' m':'—'],['Simulated flight',f.at<0?'Preparing':fmt(f.sim,2)+' s'],['Since load',fmt(f.ms/1000,2)+' s'],['Local ground',f.active?(f.tiles?.metres?f.tiles.metres+' m grid':f.tiles?.focused?'Focused':f.tiles?.covered?'Covered':'Pending'):'Off'],['Planet blend',Number.isFinite(f.share)?fmt(f.share*100)+'%':'—']]){
+ for(const [name,value] of [['Altitude',fmt(f.alt)+' m'],['Clearance',Number.isFinite(f.clearance)?fmt(f.clearance)+' m':'—'],['Image change',fmt(100*(f.hard||0),2)+'%'],['Ground movement',Number.isFinite(f.rise)?fmt(f.rise,2)+' m':'—'],['Simulated flight',f.at<0?'Preparing':fmt(f.sim,2)+' s'],['Since load',fmt(f.ms/1000,2)+' s'],['Local ground',f.active?(f.tiles?.metres?f.tiles.metres+' m grid':f.tiles?.focused?'Focused':f.tiles?.covered?'Covered':'Pending'):'Off'],['Coarse ground samples',f.grid?.tested?f.grid.short+' of '+f.grid.tested:'—'],['Largest grid miss',f.grid?.worst?f.grid.worst.step+' m vs '+f.grid.worst.required+' m':'—'],['Planet blend',Number.isFinite(f.share)?fmt(f.share*100)+'%':'—']]){
   const div=add($('metrics'),'div','');add(div,'span',name);add(div,'b',value)
  }
  timeLine()

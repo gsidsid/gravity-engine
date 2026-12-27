@@ -1,0 +1,55 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {visibleGrids} from '../scripts/flight-grid.mjs'
+import {delivery} from '../scripts/flight-paths.mjs'
+
+// Look down. Positive screen X covers the coarser eastern patch.
+// Camera-space depth equals altitude, even at the outside of the lens.
+const gaze={
+  view:[1,0,0,0,0,0,1,0,0,-1,0,0,0,0,0,1],
+  projection:[2,0,0,0,0,2,0,0,0,0,0,0,0,0,0,1],
+  eye:[0,0,0],depthEye:[0,120,70],output:1080,
+}
+const depths=()=>new Float32Array(16*8).fill(120)
+function patch(x,level=-2,height=0){
+  return [{level,x,z:0},{heights:new Float32Array(65*65).fill(height)}]
+}
+const scan=(layers,rect,grain=.001)=>visibleGrids(layers,rect,1e6,grain)
+test('the far side of the picture can miss a level at a healthy camera grid and high throughput',()=>{
+  const east=patch(0,-1),west=patch(-1)
+  east[1].start=east[1].heights.slice()
+  const measure=scan([east,west])
+  east[1].heights.fill(500) // morph advances before the fence
+  const grid=measure(gaze,depths(),16,8)
+  assert.equal(grid.tested,2)
+  assert.equal(grid.short,1)
+  assert.equal(grid.worst.step,4)
+  assert.equal(grid.worst.required,2)
+  assert.deepEqual(grid.worst.cell,[8,0])
+  const frames=[0,10,20,30].map((ms,i)=>({
+    frame:i,ms,at:i-1,grid,active:true,whole:true,lighting:true,tiles:{covered:true,focused:true,metres:2},
+  }))
+  const score=delivery(frames,{pixels:true})
+  assert.equal(score.rawFps,100)
+  assert.equal(score.problems['visible coarse terrain'].ms,30)
+  assert.equal(score.unflaggedOnTime,0)
+})
+test('do not grade a skyline, hull, occluding building or replacement contact mesh as a bad tile',()=>{
+  const layers=[patch(-1,-1),patch(0,-1)]
+  const measure=scan(layers)
+  for(const value of [0,-120,28,Infinity,NaN]){
+    const d=depths().fill(value)
+    assert.equal(measure(gaze,d,16,8).tested,0)
+  }
+  assert.equal(scan(layers,[-100,0,100,128])(gaze,depths(),16,8).contacts,2)
+  assert.ok(measure(gaze,null,16,8).unavailable)
+  assert.equal(measure(gaze,depths(),16,8).short,2)
+  assert.equal(scan(layers,null,.008)(gaze,depths(),16,8).short,0)
+})
+test('a correctly pitched provisional grid is still a placeholder',()=>{
+  const east=patch(0)
+  east[0].provisional=true
+  const grid=scan([east,patch(-1)])(gaze,depths(),16,8)
+  assert.equal(grid.preview,1)
+  assert.equal(grid.short,1)
+})

@@ -102,8 +102,12 @@ const fixture = {
         if (focused) opening = false`)
         code=replace(code,'        lensReady,','        lensReady, shortage,')
         break
+      case 'land/index.ts':
+        if(!code.includes('    get contactShare()'))return
+        code=replace(code,'    get contactShare()', '    get auditContact(){return fine?aperture.asArray():undefined},\n    get contactShare()')
+        break
       case 'view/surface.ts':
-        code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,')
+        code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditContact:land?.auditContact,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,')
         break
       case 'view/scene.ts':
         if(values.sharpness){
@@ -124,6 +128,7 @@ const fixture = {
           // by the time the canvas is read. Record heights submitted now.
           globalThis.__probeLand?.({
             focus:[chartE,chartS], low, chart:planetScene?.auditChart,
+            patches:planetScene?.auditGrid, aperture:planetScene?.auditContact, radius:RADIUS, grain:auditGrain(),
             active:planetScene?.auditActive, survey:planetScene?.auditSurvey,
             sampleLand:(x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)]
           })

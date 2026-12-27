@@ -367,6 +367,8 @@ export function issues(f, port, pixels) {
   if (!f.lighting) faults.push('incomplete lighting')
   if (pixels) {
     if (f.imageMissing) faults.push('missing picture')
+    if (f.grid?.unavailable) faults.push('missing terrain depth')
+    if (f.grid?.short) faults.push('visible coarse terrain')
     if (f.blacks) faults.push('black block')
     if (f.spots?.count >= 4) faults.push('isolated dark pixels')
     if (f.flash) faults.push('flash')
