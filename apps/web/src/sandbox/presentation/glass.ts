@@ -1,3 +1,4 @@
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import { Constants } from '@babylonjs/core/Engines/constants.js'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
@@ -14,7 +15,16 @@ export function nativeGlass(scene: Scene, camera: Camera) {
 
   function paint(mesh: AbstractMesh | null) {
     if (!mesh?.isVisible || !mesh.isEnabled() || !mesh.material || mesh.visibility !== 1) return
-    for (const part of mesh.subMeshes) part.render(false)
+    // The last draw goes straight to the display. Undoing the film here
+    // would dim the type a second time. Leave normal scene and reflection
+    // passes in the light pipeline's colour space.
+    const material = mesh.material as ShaderMaterial
+    material.setFloat('atDisplay', 1)
+    try {
+      for (const part of mesh.subMeshes) part.render(false)
+    } finally {
+      material.setFloat('atDisplay', 0)
+    }
   }
 
   return {

@@ -194,7 +194,8 @@ async function run(build, flight, round) {
 try{
   if(opt.compare)await serve('base',opt.compare)
   await serve('current',opt.dist??'dist')
-  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome'})
+  const args=process.platform==='darwin'?['--enable-gpu','--ignore-gpu-blocklist','--use-angle=metal']:[]
+  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args})
   report.browser=browser.version()
   for(let i=1;i<=rounds;i++)for(const flight of flights)
     for(const build of i%2?builds:builds.toReversed())await run(build,flight,i)

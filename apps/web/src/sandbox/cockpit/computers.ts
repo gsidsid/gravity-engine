@@ -72,9 +72,9 @@ precision highp float;
 uniform sampler2D dataGlass;
 ${modern ? response : ''}
 ${displayGlass}
-uniform float reveal,panel;
+uniform float reveal,panel,atDisplay;
 varying vec3 field,point,n;
-vec3 sampleGlass(vec2 uv){return texture2D(dataGlass,uv,.055).rgb;}
+vec3 sampleGlass(vec2 uv){return texture2D(dataGlass,uv,.055-.62*atDisplay).rgb;}
 void main(){
   // The projected contour already includes the physical toe-in. Keep
   // every scanline registered to its glazing instead of shearing twice.
@@ -88,7 +88,7 @@ void main(){
   vec3 glazed=laminate(local,emitted,fringe+.70*bloom,point,normalize(n),1.);
   float threshold=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
   if(reveal<.985 && smoothstep(.015,.985,reveal)<=threshold)discard;
-  gl_FragColor=vec4(${modern ? 'adopt(glazed)' : 'glazed'},1.);
+  gl_FragColor=vec4(${modern ? 'atDisplay>.5?glazed:adopt(glazed)' : 'glazed'},1.);
 }`
 
 /** Update after the host has redrawn the navball and positioned the seat.
@@ -110,7 +110,7 @@ export function createShipComputers(
     {
       attributes: ['position', 'normal', 'uv'],
       samplers: ['dataGlass'],
-      uniforms: ['worldViewProjection', 'eyeTransform', 'stretch', 'light', 'ambientLight', 'sky', 'reveal', 'panel'],
+      uniforms: ['worldViewProjection', 'eyeTransform', 'stretch', 'light', 'ambientLight', 'sky', 'reveal', 'panel', 'atDisplay'],
     },
   )
   material.backFaceCulling = false

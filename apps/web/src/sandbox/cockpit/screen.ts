@@ -42,12 +42,12 @@ precision highp float;
 uniform sampler2D chart;
 ${displayGlass}
 uniform vec3 normal;
-uniform float expansion,reveal;
+uniform float expansion,reveal,atDisplay;
 varying vec2 coords;
 varying vec3 surface;
 float luminance(vec3 c){return dot(c,vec3(.213,.715,.072));}
 vec3 samplePlot(vec2 t){
-  vec4 v=texture2D(chart,t,.13*(1.-expansion));
+  vec4 v=texture2D(chart,t,.13*(1.-expansion)-.56*atDisplay);
   return mix(vec3(.012,.028,.044),v.rgb,v.a);
 }
 void main(){
@@ -114,7 +114,7 @@ const adopted = spliced(({ vertexSource, fragmentSource }) => ({
       // full view keeps the colours of the plot.
       `float trace=max(outputLight.r,max(outputLight.g,outputLight.b));
   outputLight*=mix(1.,.3+.7*smoothstep(.06,.2,trace),seated);
-  gl_FragColor=vec4(adopt(outputLight+sheen),coverage);`,
+  gl_FragColor=vec4(atDisplay>.5?outputLight+sheen:adopt(outputLight+sheen),coverage);`,
     ],
   ]),
 }))
@@ -145,6 +145,7 @@ export function createManeuverScreen(
         'eyeTransform',
         'projection',
         'steady',
+        'atDisplay',
         'anchor',
         'across',
         'down',
