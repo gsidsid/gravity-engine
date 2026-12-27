@@ -21,15 +21,53 @@ const copper=metal.enamel(0x7c4a37)
 const sides=[-1,1]
 const down:V=[0,-1,0]
 
+// In metres, from the bottom chord to the top of the crash rail,
+// and across the short side of the continuous concrete shaft.
+export const deckDepth=9.5+1.276,pierWidth=5.58
+
+/** The distant drawing shares the surveyed positions and the stock
+ * buffer. Store the vector from the neutral axis in the unused sheet
+ * height of raw stock. Three bytes fit exactly in a Float32. The
+ * wider horizontal range includes the paint in an interchange throat.
+ * A zero is reserved for the vertical, instanced pier profile. */
+function sections(g:Works,spans:Span[],origin:V,starts:number[]){
+  const byte=(n:number)=>Math.min(255,Math.max(0,128+Math.round(n)))
+  const previous=g.chartStock
+  starts.push(g.g.pos.length/3)
+  g.chartStock=(p,stock)=>{
+    previous?.(p,stock)
+    for(let i=0;i<spans.length;i++){
+      const {a,b}=spans[i]
+      const ax=a.x-origin[0],ay=a.y-origin[1]-9.5+deckDepth*.5,az=a.z-origin[2]
+      const bx=b.x-origin[0],bz=b.z-origin[2]
+      const ac=Math.cos(a.tangent),as=Math.sin(a.tangent)
+      const bc=Math.cos(b.tangent),bs=Math.sin(b.tangent)
+      for(let v=starts[i];v<starts[i+1];v++){
+        const x=p[3*v],y=p[3*v+1],z=p[3*v+2]
+        // Distances from the two shared transverse planes give the
+        // same centre on both sides of a joint, even on a graded turn.
+        const left=Math.max(0,(x-ax)*ac+(z-az)*as)
+        const right=Math.max(0,(bx-x)*bc+(bz-z)*bs)
+        const t=left/Math.max(1e-6,left+right)
+        const u=byte(8*(x-ax-(bx-ax)*t)),h=byte(16*(y-ay-(b.y-a.y)*t))
+        const w=byte(8*(z-az-(bz-az)*t))
+        stock[4*v+1]=u+256*h+65536*w
+      }
+    }
+  }
+}
+
 /** Both adjoining chords use the same transverse cut, including the
  * first shoulder after a merge. Positions stay local to a short batch
  * so the deck retains millimetre detail tens of kilometres from port. */
 export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number) {
   const b=g.g,t=stock[theme],fine=lod===2
+  const starts:number[]|undefined=lod===0?[]:undefined
   const cut=(p:Mark,w:number,h:number):V=>[
     p.x-origin[0]-Math.sin(p.tangent)*w,p.y-origin[1]+h,p.z-origin[2]+Math.cos(p.tangent)*w,
   ]
   for(const span of spans) {
+    starts?.push(b.pos.length/3)
     const {a,b:end}=span
     const width:V=[-a.dz,0,a.dx]
     const road=grade(a,end)
@@ -172,6 +210,7 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
       }
     }
   }
+  if(starts)sections(g,spans,origin,starts)
 }
 
 /** +Z faces into the curve. The foot wraps the outer crash rail. The
@@ -201,7 +240,7 @@ export function shoulder(g:Works,theme:PortTheme,lod:number) {
 // unscaled bearing box. Both ducts terminate inside those castings.
 export function upright(g:Works,theme:PortTheme,lod:number) {
   const t=stock[theme],b=g.g
-  b.box(stone,[0,50,0],[5.58,100,5.97],.52)
+  b.box(stone,[0,50,0],[pierWidth,100,5.97],.52)
   for(const s of sides) {
     b.box(t.frame,[0,49.94,s*2.985],[3.41,99.66,.76])
     b.box(t.dark,[s*2.799,49.95,0],[.417,99.27,3.79])

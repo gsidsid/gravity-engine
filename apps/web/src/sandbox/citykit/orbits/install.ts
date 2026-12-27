@@ -18,11 +18,13 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
   const {loops,joins}=orbits(city)
   const chunks=sections(loops)
   const sight=visibility(city,loops,chunks)
+  const horizon:Prototype[]=[]
   const floor=chunks.map((batch,i)=>{
     const datum:V=[batch.x,batch.y,batch.z]
     const model=(level:number)=>streets.part('Orbital '+i+'/'+level,
       g=>wearing(g,theme,batch.spans,datum,level),level!==0)
     const distant=model(0)
+    horizon.push(distant)
     return (eye:Eye,d:number)=>{
       if(d>=1180)return distant
       // A flight along a batch's side can be over a kilometre from
@@ -47,12 +49,21 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
     }
   })
   const stem=stock('orbital pier',upright)
+  const column=stem(Infinity)
+  let waiting=true
   const cap=stock('orbital saddle',bearing)
   const knee=stock('orbital offset',crank)
   const seat=stock('orbital transfer shoe',shoe)
   const cross=stock('orbital diaphragm',diaphragm)
   const mast=stock('orbital shoulder',shoulder)
   function draw(eye:Eye) {
+    // Streets has finished installing the permanent drawings by the
+    // first survey. Keep the optical pass out of the chart/worker path.
+    // The original stock material remains usable while it loads.
+    if(waiting&&column.mesh){
+      waiting=false
+      void import('./optics').then(({horizonSteel})=>horizonSteel(horizon,column))
+    }
     sight.begin()
     for(let i=0;i<chunks.length;i++){
       const {x,y,z,radius}=chunks[i]
