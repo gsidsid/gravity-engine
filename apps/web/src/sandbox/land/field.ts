@@ -163,6 +163,11 @@ export const sowing = ({ seed, place }: Pick<LandData, 'seed' | 'place'>) =>
 export const lush = (kelvin: number, moist: number) =>
   smooth((kelvin - 290) / 8) * smooth((moist - 0.55) / 0.3)
 
+/** The same for woods on the banks of a swamp, which never dry out, so they are
+ * as thick in any warm summer. `pool` is the depth of water, below 0 on a bank. */
+export const crowded = (kelvin: number, moist: number, pool: number) =>
+  Math.max(lush(kelvin, moist), 0.85 * smooth((kelvin - 280) / 7) * smooth((pool + 0.5) / 0.03))
+
 /** Share of what could grow here that does. A desert is bare, but for a rare
  * plant that lives on dew, and for places where the little rain runs together.
  * `laid` is the share of ground that no root holds on to, as `reading.ts` tells it. */

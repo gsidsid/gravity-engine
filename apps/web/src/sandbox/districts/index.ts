@@ -14,6 +14,7 @@ import '@babylonjs/core/Shaders/ShadersInclude/instancesVertex'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
@@ -30,6 +31,8 @@ import { bend } from '../land/curve'
 import { settlements } from '../light/settlements'
 import { finish, inAdvance, type Slices } from '../view/slices'
 import { wallsOf } from '../light/facades'
+import { chain, fading, grain, reach, stays } from '../view/detail'
+import { distant } from './distant'
 
 type Position = [east: number, altitude: number, south: number]
 /** Installed fan throat in the land chart, before camera rebasing.
@@ -84,40 +87,72 @@ type Refresh = (time: number, eye: Position) => void
 
 // The signed piece ID belongs to the material. A parked tender also
 // affects the reflections in the lock and the shadows on its pavement.
-// Distances are measured to the physical centre in metres.
-type Treatment = { reach?: number; piece?: number; occupied?: number; edges?: true }
+// Size is what the eye would miss, in metres: the height of a whole object, or
+// for fittings of something that stays, the width of what stands out on it. A
+// whole object shrinks away at the end instead of vanishing.
+type Treatment = {
+  size?: number
+  whole?: Chain
+  /** Its own form in the chain. The one after it is made from its mesh. */
+  form?: number
+  piece?: number
+  occupied?: number
+  edges?: true
+}
+type Chain = ReturnType<typeof chain>
+const nothing = 'nothing, it has shrunk away'
+const tenders = chain(
+  'Tender',
+  [
+    { name: 'mechanisms and trim', until: 16 },
+    { name: 'bodywork', until: 6 },
+    { name: 'boxes', until: 2 },
+  ],
+  nothing,
+)
+const hall = chain(
+  'Entrance',
+  [
+    { name: 'frame', until: 6 },
+    { name: 'boxes', until: 2 },
+  ],
+  nothing,
+)
+const single = chain('Small object', [{ name: 'itself', until: 2 }], nothing)
 const transfer: Treatment = { piece: -5, occupied: -9, edges: true }
 const stand: Treatment = { piece: -7, occupied: -8, edges: true }
-const tender: Treatment = { piece: -6, edges: true }
-const change = 65
+const tender: Treatment = { piece: -6, edges: true, size: 2.5, whole: tenders }
 const treatments: Partial<Record<Unit, Treatment>> = {
   service: transfer,
-  locks: { ...transfer, reach: 67 },
-  ID: { reach: 67, edges: true },
-  freight: { piece: -14, reach: 518, edges: true },
+  locks: { ...transfer, size: 0.31 },
+  ID: { size: 0.32, edges: true },
+  freight: { piece: -14, size: 6.7, whole: hall, edges: true },
   stall: stand,
-  approach: { ...stand, reach: 50 },
-  van: { ...tender, reach: change },
-  distantVan: { ...tender, reach: 176 },
+  approach: { ...stand, size: 0.23 },
+  van: { ...tender, form: 0 },
+  distantVan: { ...tender, form: 1 },
   roof: { edges: true },
-  filters: { reach: 168, edges: true },
-  racking: { reach: 329 },
-  wiring: { reach: 39, piece: -15, edges: true },
-  controls: { reach: 143, piece: -16, edges: true },
-  lobby: { reach: 481, piece: -17, edges: true },
-  concierge: { reach: 89, piece: -17, edges: true },
-  platform: { reach: 481, piece: -18, edges: true },
-  dispatch: { reach: 89, piece: -18, edges: true },
-  fan: { reach: 1740 },
-  grating: { reach: 155, edges: true },
-  climb: { reach: 155, edges: true },
-  rung: { reach: 155, edges: true },
-  aerial: { reach: 155, edges: true },
-  powerCart: { piece: -19, reach: 365, edges: true },
-  powerDetail: { piece: -19, reach: 86, edges: true },
-  guideLight: { piece: -20, reach: 220, edges: true },
-  guideDetail: { piece: -20, reach: 45, edges: true },
+  filters: { size: 0.79, edges: true },
+  racking: { size: 1.54 },
+  wiring: { size: 0.18, piece: -15, edges: true },
+  controls: { size: 0.67, piece: -16, edges: true },
+  lobby: { size: 5.4, whole: hall, piece: -17, edges: true },
+  concierge: { size: 0.42, piece: -17, edges: true },
+  platform: { size: 5.4, whole: hall, piece: -18, edges: true },
+  dispatch: { size: 0.42, piece: -18, edges: true },
+  fan: { size: 8.2 },
+  grating: { size: 0.73, edges: true },
+  climb: { size: 1, whole: single, edges: true },
+  rung: { size: 0.8, whole: single, edges: true },
+  aerial: { size: 0.73, edges: true },
+  powerCart: { piece: -19, size: 1.8, whole: hall, edges: true },
+  powerDetail: { piece: -19, size: 0.4, edges: true },
+  guideLight: { piece: -20, size: 1.1, whole: single, edges: true },
+  guideDetail: { piece: -20, size: 0.21, edges: true },
 }
+/** Reach of the fittings of whole buildings was judged by eye, through a lens
+ * that showed one metre two pixels wide from here. */
+const judged = 213
 
 // All copies of a manufactured part share a mesh, visibility bake and
 // material. Repack the fittings only when a building crosses the LOD limit.
@@ -170,14 +205,14 @@ function* assemble(
   mesh.metadata = { skipRadiance: true }
   const matrices = new Float32Array(lots.length * 16),
     marks = new Float32Array(lots.length * 4)
-  function stamp(i: number, slot: number) {
+  function stamp(i: number, slot: number, into = marks) {
     const lot = lots[i]
-    marks[slot * 4] = ((lot.tile % side) + 0.5) / side
-    marks[slot * 4 + 1] = (Math.floor(lot.tile / side) + 0.5) / side
+    into[slot * 4] = ((lot.tile % side) + 0.5) / side
+    into[slot * 4 + 1] = (Math.floor(lot.tile / side) + 0.5) / side
     // The extra integer identifies isolated sites without another
     // instance buffer. The fractional part still selects the finish.
-    marks[slot * 4 + 2] = lot.tint + (lot.outpost ? 2 : 0)
-    marks[slot * 4 + 3] = lot.parked ? (treatment?.occupied ?? piece) : piece
+    into[slot * 4 + 2] = lot.tint + (lot.outpost ? 2 : 0)
+    into[slot * 4 + 3] = lot.parked ? (treatment?.occupied ?? piece) : piece
   }
   for (let i = 0; i < lots.length; i++) {
     place(matrices, i * 16, lots[i], mobile ? family : undefined, 0)
@@ -197,81 +232,133 @@ function* assemble(
     }
   }
   if (!fine) return
-  const visible = new Uint8Array(lots.length)
-  // Mid- and short-range vehicle meshes meet at exactly one distance.
-  // The outer mesh supplies the sun caster even below this transition.
-  const inner = unit === 'distantVan' ? change * change : 0
-  // Only the silhouette, folded roof and glazed mezzanine matter once
-  // a loading aperture occupies a few pixels. A cart remains full scale.
-  const fixed = treatment?.reach ?? ((family === 'cargo' || family === 'yards') && fine ? 641 : undefined)
-  const bounds = new Float64Array(lots.length * 4)
-  for (let i = 0; i < lots.length; i++) {
-    const {
-      block: [x, z, u, v, h],
-      base,
-    } = lots[i]
-    const range =
-      fixed ||
-      (close
-        ? 427 + Math.min(667, Math.max(u, v) * 4.18)
-        : 1080 + Math.min(2140, Math.max(u, v, h) * 5.91))
-    bounds.set([x, base + h * 0.5, z, range * range], 4 * i)
-  }
-  // Never submit all detailed vehicles before the first camera update.
-  mesh.setEnabled(false)
-  mesh.thinInstanceCount = 0
-  // Only currently visible rotors require new transforms. Restore
-  // their phase from absolute time, even after a long orbit or pause.
-  const moving = mobile ? new Uint32Array(lots.length) : undefined
-  let lastTime = 0
-  function advance(time: number) {
-    if (!moving || time === lastTime) return
-    const n = mesh.thinInstanceCount
-    if (!n) return
-    lastTime = time
-    for (let i = 0; i < n; i++) place(matrices, i * 16, lots[moving[i]], family, time)
-    mesh.thinInstanceBufferUpdated('matrix')
-  }
-  let lastX = 0,
-    lastY = 0,
-    lastZ = 0,
-    clearance = 0
+  const size = treatment?.size,
+    whole = treatment?.whole,
+    form = treatment?.form ?? 0
+  const show = fit(mesh, lots, whole && size, (lot) => {
+    if (whole && size) return whole.span(form, size)
+    if (size) return [0, reach(size)]
+    if ((family === 'cargo' || family === 'yards') && !close) return [0, 641 * (reach(1) / judged)]
+    // Only the silhouette, folded roof and glazed mezzanine matter once
+    // a loading aperture occupies a few pixels.
+    const [, , u, v, h] = lot.block
+    const range = close
+      ? 427 + Math.min(667, Math.max(u, v) * 4.18)
+      : 1080 + Math.min(2140, Math.max(u, v, h) * 5.91)
+    return [0, range * (reach(1) / judged)]
+  })
+  if (!whole || !size || form !== whole.forms.length - 2) return show
+  // The last form of a whole object: a few boxes in place of its parts.
+  const [{ block, dimensions, embedded }] = lots
+  const far = yield* distant(
+    mesh,
+    [
+      dimensions?.[0] ?? block[2],
+      (block[4] + (embedded ? 3.42 : 0)) / 2,
+      dimensions?.[1] ?? block[3],
+    ].map((v) => v / radius),
+    size / 8,
+  )
+  far.thinInstanceSetBuffer('matrix', matrices.slice(), 16, false)
+  far.thinInstanceSetBuffer('stamp', marks.slice(), 4, false)
+  const beyond = fit(far, lots, size, () => whole.span(form + 1, size))
   return (time, eye) => {
-    if ((lastX - eye[0]) ** 2 + (lastY - eye[1]) ** 2 + (lastZ - eye[2]) ** 2 < clearance)
-      return advance(time)
-    lastX = eye[0]
-    lastY = eye[1]
-    lastZ = eye[2]
-    let changed = false,
-      margin = Infinity
-    for (let i = 0; i < lots.length; i++) {
-      const j = i * 4
-      const sq = (bounds[j] - lastX) ** 2 + (bounds[j + 1] - lastY) ** 2 + (bounds[j + 2] - lastZ) ** 2
-      const active = Number(sq < bounds[j + 3] && sq >= inner)
-      const delta = Math.abs(Math.sqrt(sq) - Math.sqrt(bounds[j + 3]))
-      margin = Math.min(margin, delta)
-      if (inner) margin = Math.min(margin, Math.abs(Math.sqrt(sq) - change))
-      if (visible[i] !== active) {
-        visible[i] = active
-        changed = true
-      }
-    }
-    // No camera closer than this margin can change a single assignment.
-    clearance = margin * margin
-    if (!changed) return advance(time)
-    lastTime = time
-    let j = 0
-    for (let i = 0; i < lots.length; i++)
-      if (visible[i]) {
-        if (moving) moving[j] = i
-        place(matrices, j * 16, lots[i], moving ? family : undefined, time)
-        stamp(i, j++)
-      }
-    mesh.setEnabled(j > 0)
-    mesh.thinInstanceCount = j
-    if (j) {
+    show(time, eye)
+    beyond(time, eye)
+  }
+
+  /** Draw a mesh for the lots within a span of distances from the eye. With a
+   * size, each shrinks onto its footing before it is too small to see. */
+  function fit(
+    mesh: Mesh,
+    lots: Lot[],
+    size: number | undefined,
+    span: (lot: Lot) => [from: number, to: number],
+  ): Refresh {
+    const matrices = mesh._thinInstanceDataStorage.matrixData as Float32Array,
+      visible = new Float32Array(lots.length),
+      from = new Float64Array(lots.length),
+      to = new Float64Array(lots.length)
+    // Never submit all detailed vehicles before the first camera update.
+    mesh.setEnabled(false)
+    mesh.thinInstanceCount = 0
+    // Only currently visible rotors require new transforms. Restore
+    // their phase from absolute time, even after a long orbit or pause.
+    const moving = mobile ? new Uint32Array(lots.length) : undefined
+    let lastTime = 0
+    function advance(time: number) {
+      if (!moving || time === lastTime) return
+      const n = mesh.thinInstanceCount
+      if (!n) return
+      lastTime = time
+      for (let i = 0; i < n; i++) place(matrices, i * 16, lots[moving[i]], family, time)
       mesh.thinInstanceBufferUpdated('matrix')
-      mesh.thinInstanceBufferUpdated('stamp')
+    }
+    let lastX = 0,
+      lastY = 0,
+      lastZ = 0,
+      clearance = 0,
+      lens = 0
+    return (time, eye) => {
+      // Distances follow the lens and the setting for detail.
+      if (Math.abs(grain() / lens - 1) > 0.02 || !lens) {
+        lens = grain()
+        clearance = 0
+        for (let i = 0; i < lots.length; i++) [from[i], to[i]] = span(lots[i])
+      }
+      if ((lastX - eye[0]) ** 2 + (lastY - eye[1]) ** 2 + (lastZ - eye[2]) ** 2 < clearance)
+        return advance(time)
+      lastX = eye[0]
+      lastY = eye[1]
+      lastZ = eye[2]
+      let changed = false,
+        margin = Infinity
+      for (let i = 0; i < lots.length; i++) {
+        const {
+          block: [x, z, , , h],
+          base,
+        } = lots[i]
+        const distance = Math.hypot(x - lastX, base + h * 0.5 - lastY, z - lastZ)
+        const share =
+          distance >= from[i] && distance < to[i]
+            ? size
+              ? Math.max(0.01, stays(size, distance))
+              : 1
+            : 0
+        margin = Math.min(margin, Math.abs(distance - to[i]))
+        if (from[i]) margin = Math.min(margin, Math.abs(distance - from[i]))
+        // While it shrinks, a step of a hundredth of the way is not seen.
+        if (size && share && share < 1) margin = Math.min(margin, 0.01 * distance)
+        else if (size && share) margin = Math.min(margin, reach(size, fading.from) - distance)
+        if (visible[i] !== share) {
+          visible[i] = share
+          changed = true
+        }
+      }
+      // No camera closer than this margin can change a single assignment.
+      clearance = Math.max(0, margin) ** 2
+      if (!changed) return advance(time)
+      lastTime = time
+      let j = 0
+      for (let i = 0; i < lots.length; i++)
+        if (visible[i]) {
+          if (moving) moving[j] = i
+          const k = j * 16
+          place(matrices, k, lots[i], moving ? family : undefined, time)
+          if (visible[i] < 1) {
+            for (let a = 0; a < 11; a++) matrices[k + a] *= visible[i]
+            matrices[k + 13] = lots[i].base + (matrices[k + 13] - lots[i].base) * visible[i]
+          }
+          stamp(i, j++, mesh._userThinInstanceBuffersStorage.data.stamp as Float32Array<ArrayBuffer>)
+        }
+      mesh.setEnabled(j > 0)
+      mesh.thinInstanceCount = j
+      if (j) {
+        mesh.thinInstanceBufferUpdated('matrix')
+        mesh.thinInstanceBufferUpdated('stamp')
+        // Or the new places are left out as outside the view, until the root moves.
+        mesh.thinInstanceRefreshBoundingInfo()
+      }
     }
   }
 }
@@ -345,7 +432,11 @@ export function* buildDistricts(
       ? settlements({ vertexSource: vertex, fragmentSource: fragment })
       : { vertexSource: vertex, fragmentSource: fragment },
     {
-      defines: [bend(), '#define PROTOTYPE_RADIUS ' + radius.toFixed(4), ...(guide ? ['#define STREETS'] : [])],
+      defines: [
+        bend(),
+        '#define PROTOTYPE_RADIUS ' + radius.toFixed(4),
+        ...(guide ? ['#define STREETS'] : []),
+      ],
       attributes: [
         'position',
         'normal',

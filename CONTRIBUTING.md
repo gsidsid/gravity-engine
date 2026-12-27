@@ -44,4 +44,6 @@ The online checks create disposable clusters and need port 5173. Run them withou
 
 ## Handoff
 
+Contributors with write access can push directly to `main`. Pull requests and status checks are optional. Keep [GitHub Actions](docs/cloud.md#occasional-github-actions-runs) manual and use them only when a hosted run is needed. Routine pushes, pull requests and schedules should never launch jobs.
+
 Review `git status --short` and `git diff --check`. Commit sources, fixtures, migrations, generated TypeScript protocol bindings and lockfiles together. A clean working tree can produce a source ZIP with `python3 tools/package.py`. This uses the local commit. Publishing and hosting are separate steps.

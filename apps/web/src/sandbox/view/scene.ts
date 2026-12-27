@@ -49,7 +49,7 @@ import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
 import {createShadows} from './shadows'
 import {createPlanet} from './planet'
-import {ringSun} from '../aloft/ringed'
+import {atRest,ringSun} from '../aloft/ringed'
 import {createRadiance} from './radiance'
 import {calm} from './reader'
 import {bindNavigation,navigation,smooth,type Band} from './navigation'
@@ -558,7 +558,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const meridian=phi-time*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
   mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
-   {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings'},low&&!stationView?land.share:undefined)
+   {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings',loosened:sample.loosened},low&&!stationView?land.share:undefined)
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
   if(toGlass!==projected){
@@ -620,7 +620,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(lumen){
     const frame=lumen.frame
     frame.site=planetScene?.apron??(port.root.isEnabled()?port.root:undefined)
-    frame.ground=planetScene?.fixed
+    frame.ground=planetScene?.fixed??(inFlight&&sample.setup.mission==='rings'?scene.getTransformNodeByName(atRest)??undefined:undefined)
     frame.sunward.copyFrom(sun.direction).scaleInPlace(-1).normalize()
     frame.sun.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleToRef(hangar?2.2:5.6,frame.sun)
     frame.sky=scene.metadata?.gravityRadiance

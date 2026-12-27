@@ -19,6 +19,7 @@ const hooks = registerHooks({
 const { orders, place } = await import('../src/sandbox/districts/survey.ts')
 const { shape, radius, catalog } = await import('../src/sandbox/districts/works.ts')
 const { createDistricts } = await import('../src/sandbox/districts/index.ts')
+const { covers, reach } = await import('../src/sandbox/view/detail.ts')
 const { parts, fittings } = await import('../src/sandbox/districts/hardware.ts')
 const { thermalRun, step } = await import('../src/sandbox/districts/rooftops.ts')
 const { routes } = await import('../src/sandbox/districts/routes.ts')
@@ -447,11 +448,31 @@ test('equipment LOD swaps exactly once, fan outlets remain attached in chart coo
     // Keep a view of the original instance array through all LOD transitions.
     const matrices = rotor.getVertexBuffer('world0').getData()
     const active = (part) => meshes.find((m) => m.name.endsWith(part.name))?.thinInstanceCount ?? 0
-    for (const distance of [6000, 25, 64.999, 65, 65.001, 176, 6000, 3]) {
+    // The tender's height decides where each form takes over. At the end it is
+    // a rough cast, which shrinks onto the ground and never vanishes while large.
+    const [detailed, plain, boxes] = [16, 6, 2].map((pixels) => reach(2.5, pixels))
+    const last = meshes.find((m) => m.name.endsWith(fittings.distantVan.name + ' • far'))
+    assert.ok(last.getTotalIndices() / 3 < 900)
+    const tall = last.getVertexBuffer('world0').getData()
+    let height = Infinity
+    for (const distance of [plain + 1, reach(2.5, 4) + 1, reach(2.5, 3), reach(2.5, 2.2), boxes - 0.5]) {
       const [x, z, , , h] = tender.block
       city.update(17, [x + distance, tender.base + h * 0.5, z])
-      assert.equal(active(fittings.van), Number(distance < 65))
-      assert.equal(active(fittings.distantVan), Number(distance >= 65 && distance < 176))
+      assert.equal(last.thinInstanceCount, 1)
+      assert.ok(tall[5] > 0 && tall[5] <= height + eps)
+      const foot = tall[13] - tall[5] * radius
+      assert.ok(Math.abs(foot - tender.base) < 0.02, 'it stands on the ground while it shrinks')
+      height = tall[5]
+      const { minimumWorld: low, maximumWorld: high } = last.getBoundingInfo().boundingBox
+      assert.ok(low.x < x && x < high.x && low.z < z && z < high.z, 'the camera looks for it where it stands')
+    }
+    assert.ok(covers(height * 2 * radius, boxes) < 0.1)
+    for (const distance of [6000, 25, detailed - 0.01, detailed + 0.01, plain, boxes + 1, 6000, 3]) {
+      const [x, z, , , h] = tender.block
+      city.update(17, [x + distance, tender.base + h * 0.5, z])
+      assert.equal(active(fittings.van), Number(distance < detailed))
+      assert.equal(active(fittings.distantVan), Number(distance >= detailed && distance < plain))
+      assert.equal(last.thinInstanceCount, Number(distance >= plain && distance < boxes))
       if (distance >= 6000) {
         for (const part of [
           fittings.filters,

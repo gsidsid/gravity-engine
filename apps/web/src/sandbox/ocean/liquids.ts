@@ -1,7 +1,7 @@
 // Seas as properties. Waves, colour, depth of view and foam all follow from
 // these numbers, so another world needs a new entry and no new shader.
 
-type Rgb = readonly [number, number, number]
+export type Rgb = readonly [number, number, number]
 export type Sea = {
   /** Surface gravity, m/s2. Sets how fast a wave of a given length travels. */
   gravity: number

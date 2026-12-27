@@ -86,7 +86,7 @@ The vertex attributes are `earth`, `state` and `burnt`. The surveys carry the sa
 
 ## Still water
 
-Where more rain falls than the air takes back, water stands in low ground all year (`planet/marsh.rs`). The ground is level at the height of that water and `pool` says how deep it is, so a swamp needs no second surface: the ground shader draws the water, its mirror image and what floats on it (`land/mere.ts`). `pool()` in `land/reading.ts` is -0.5 on dry ground, 0 at the edge and up to 1.5. Plants, dead wood and mist read it.
+Where more rain falls than the air takes back, water stands in low ground all year (`planet/marsh.rs`). The ground is level at the height of that water and `pool` says how deep it is, so a swamp needs no second surface: the ground shader draws the water, its mirror image and what floats on it (`land/mere.ts`). `pool()` in `land/reading.ts` is -0.5 on dry ground, 0 at the edge and up to 1.5. Plants, dead wood and mist read it. Under trees the water keeps to winding creeks between banks just under half a metre high (`banks`), and trees stand on the banks. Only kinds that breathe through their foot stand at the edge.
 
 ## Coasts
 
