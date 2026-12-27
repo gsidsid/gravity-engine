@@ -424,7 +424,7 @@ export function createLand(
       stoneOptions,
       aperture,
       coordinate,
-      (x, z, towers) => !!tiles?.fine(x, z) || (!!ledger && towers && tiles?.displayedHeight(x, z) !== undefined),
+      (x, z, allowCoarse) => !!tiles?.fine(x, z) || (!!ledger && allowCoarse && tiles?.displayedHeight(x, z) !== undefined),
       loose,
       (x, z) => tiles?.height(x, z) ?? elevation(data, x, z),
       data,

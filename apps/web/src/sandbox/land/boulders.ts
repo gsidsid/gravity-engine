@@ -20,7 +20,7 @@ import {
   smallest,
   split,
   splitFor,
-  stonePrefix,
+  stoneSpan,
   stride,
   top,
   widest,
@@ -28,13 +28,14 @@ import {
   type RubbleKey,
 } from './rubble'
 import type { LandData } from './field'
-import { inSight, sight } from './footprint'
 import { createFaces, type Faces, type Rocks } from './rockface'
 import type { Seen } from '../genesis/patches'
 import { fall } from './curve'
 import { rubbleShader, shadeShader } from './rubble.glsl'
 import { stones } from '../light/stones'
 import { pipelineOf } from '../light/pipeline'
+import { follow, grain } from '../view/detail'
+import { forms } from '../view/forms'
 
 /** Tiles kept on the graphics card. */
 const keep = 260
@@ -70,7 +71,7 @@ export function createBoulders(
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
   aperture: Vector4,
   coordinate: readonly [(v: number) => number, (v: number) => number],
-  fine: (x: number, z: number, towers: boolean) => boolean,
+  fine: (x: number, z: number, allowCoarse: boolean) => boolean,
   ask: (key: RubbleKey) => void,
   height?: (x: number, z: number) => number,
   data?: LandData,
@@ -89,6 +90,8 @@ export function createBoulders(
         'origin',
         'aperture',
         'smallest',
+        'detailGrain',
+        'twoForms',
         'entering',
         'extent',
         'faced',
@@ -109,7 +112,7 @@ export function createBoulders(
   rock.sideOrientation = shade.sideOrientation = Constants.MATERIAL_CounterClockWiseSideOrientation
   shade.zOffsetUnits = -4
   shade.disableDepthWrite = true
-  const materials = [rock, shade]
+  const materials = [follow(rock), follow(shade)]
   let faces: Faces | undefined
   const seen: Seen[] = []
   let drawn = 0,
@@ -122,12 +125,20 @@ export function createBoulders(
     shown = new Set<Node>(),
     stale = true,
     detail = 1,
+    step = 0,
     limit: number = split[0],
-    cone: ReturnType<typeof sight> | undefined
+    width = 0,
+    heightOfView = 0
   const last = new Vector3(Infinity, 0, 0)
   const forward = Vector3.Forward(scene.useRightHandedSystem)
   const gaze = new Vector3(),
-    lastGaze = new Vector3()
+    lastGaze = new Vector3(),
+    right = Vector3.Right(),
+    up = Vector3.Up(),
+    across = new Vector3(),
+    vertical = new Vector3(),
+    lastUp = new Vector3()
+  const planes = Array.from({ length: 4 }, () => new Vector3())
 
   for (const material of materials)
     material.onBindObservable.add((mesh) => {
@@ -136,6 +147,7 @@ export function createBoulders(
       effect.setTexture('stones', n.rows)
       effect.setVector3('origin', n.origin)
       const tile = (mesh.metadata as { node: Node }).node
+      effect.setFloat('twoForms', tile.data?.far ? 1 : 0)
       effect.setFloat2('entering', tile.from, tile.growth)
       if (material === shade) return
       const face = tile.face
@@ -326,20 +338,21 @@ export function createBoulders(
     // Hold a ring for quick reversals. Spend the extra reach where the
     // lens can see it, including ground directly below a descending ship.
     let range = detail
-    if (cone && detail > 1 && d >= 0.7 * n.size) {
+    if (width && detail > 1 && d >= 0.7 * n.size) {
       const x = (n.x + 0.5) * n.size - eye.x,
         y = (n.low + n.high) * 0.5 - eye.y,
         z = (n.z + 0.5) * n.size - eye.z
-      const along = x * gaze.x + y * gaze.y + z * gaze.z
-      if (
-        !inSight(
-          cone,
-          along,
-          x * x + y * y + z * z,
-          Math.hypot(n.size * Math.SQRT1_2, (n.high - n.low) / 2),
-        )
-      )
-        range = 0.7
+      // A cone around the diagonal can include a broad strip of ground
+      // above the top edge, especially with the ship aimed downwards.
+      // Keep the real four sides, with a guard for turning and overhang.
+      for (const p of planes) {
+        const edge = (Math.abs(p.x) + Math.abs(p.z)) * (n.size / 2 + limitWidth) +
+          Math.abs(p.y) * ((n.high - n.low) / 2 + limitWidth)
+        if (p.x * x + p.y * y + p.z * z < -edge) {
+          range = 0.7
+          break
+        }
+      }
     }
     const reach = limitWidth / smallest(range)
     if (d > reach) return true
@@ -379,13 +392,13 @@ export function createBoulders(
     return true
   }
 
-  /** Small stones wait for fine ground. Ice towers reach further and use
-   * the same drawn triangle as the shader when a coarser tile is visible. */
+  /** Both forms follow the same drawn triangle. A tile with no height
+   * atlas still needs its fine ground before the rocks can appear. */
   function stand() {
     const advance = Math.min(50, Math.max(1, engine.getDeltaTime())) / 180
     for (const n of shown) {
       if (!n.data) continue
-      const on = fine((n.x + 0.5) * n.size, (n.z + 0.5) * n.size, n.data.stones[11] > largest)
+      const on = fine((n.x + 0.5) * n.size, (n.z + 0.5) * n.size, !!n.data.far || n.data.stones[11] > largest)
       if (on && !n.on && !n.from) {
         n.from = widest + 1
         n.growth = 0
@@ -400,14 +413,23 @@ export function createBoulders(
       // under the feet of stones, and even on the curved planet.
       const dx = Math.max(0, Math.abs(last.x - (n.x + 0.5) * n.size) - n.size / 2),
         dz = Math.max(0, Math.abs(last.z - (n.z + 0.5) * n.size) - n.size / 2)
-      const width = smallest(detail) * Math.max(0, Math.hypot(dx, dz) - 1)
-      n.submitted = on ? stonePrefix(n.data, width) : 0
+      const gap = Math.max(0, Math.hypot(dx, dz) - 1)
+      const width = smallest(detail) * gap
+      const near = forms.stone.forms[0].until * step * gap
+      n.submitted = 0
       for (let i = 0; i < n.meshes.length; i++) {
         const mesh = n.meshes[i]
-        const count =
-          i && n.submitted ? Math.min(n.data.casting, stonePrefix(n.data, 1.6 * width)) : n.submitted
-        if (count && mesh.subMeshes[0]) mesh.subMeshes[0].indexCount = count
-        const enabled = count > 0
+        const sub = mesh.subMeshes[0]
+        let enabled = false
+        if (on && sub && (!i || n.submitted)) {
+          const span = stoneSpan(n.data, i ? 1.6 * width : width, near, !!i)
+          if (!i) n.submitted = span.count
+          if (span.count) {
+            sub.indexStart = span.first
+            sub.indexCount = span.count
+            enabled = true
+          }
+        }
         if (mesh.isEnabled(false) !== enabled) mesh.setEnabled(enabled)
       }
     }
@@ -419,6 +441,9 @@ export function createBoulders(
     const planes = scene.frustumPlanes
     for (const n of shown) {
       if (!n.face || !n.data || !n.submitted) continue
+      // A range ending in the far prefix never samples the face atlas.
+      const { far } = n.data
+      if (far && n.meshes[0].subMeshes[0].indexStart + n.submitted <= far[far.length - 1]) continue
       const gap = distance(n, eye)
       if (widest < 40 * pixel * gap || (planes && !n.meshes[0].isInFrustum(planes))) continue
       const [x, y, z] = n.data.origin
@@ -446,7 +471,11 @@ export function createBoulders(
   /** `eye` in site metres, `pixel` the angle of one pixel. */
   function update(eye: Vector3, pixel: number) {
     if (disposed) return
-    const target = scene.activeCamera ? splitFor(pixel) : 1
+    const target = scene.activeCamera ? splitFor() : 1
+    if (grain() !== step) {
+      step = grain()
+      stale = true
+    }
     const goal = Math.min(limit, target)
     if (!frame || Math.abs(goal - detail) > 0.015) {
       // A zoom or a crowded slope should change the apparent cutoff
@@ -463,14 +492,28 @@ export function createBoulders(
     const still = !stale && Vector3.DistanceSquared(eye, last) < 1
     const lens = scene.activeCamera
     lens?.getDirectionToRef(forward, gaze)
-    const view = lens ? sight(lens.fov, engine.getAspectRatio(lens)) : undefined
+    lens?.getDirectionToRef(up, vertical)
+    const height = lens ? Math.tan(lens.fov / 2) : 0
+    const span = lens ? height * engine.getAspectRatio(lens) : 0
     if (
       still &&
-      Math.abs((view?.cos ?? 0) - (cone?.cos ?? 0)) < 0.025 &&
-      Vector3.DistanceSquared(gaze, lastGaze) < 0.01
+      Math.abs(span - width) < 0.02 && Math.abs(height - heightOfView) < 0.02 &&
+      Vector3.DistanceSquared(vertical, lastUp) < 0.0016 &&
+      Vector3.DistanceSquared(gaze, lastGaze) < 0.0016
     )
       return
-    cone = view
+    width = span
+    heightOfView = height
+    if (lens) {
+      lens.getDirectionToRef(right, across)
+      // Keep enough room for the turn and lens changes allowed above.
+      const guard = (slope: number) => Math.tan(Math.min(1.56, Math.atan(slope) + 0.07))
+      gaze.scaleToRef(guard(span), planes[0]).addToRef(across, planes[0])
+      gaze.scaleToRef(guard(span), planes[1]).subtractToRef(across, planes[1])
+      gaze.scaleToRef(guard(height), planes[2]).addToRef(vertical, planes[2])
+      gaze.scaleToRef(guard(height), planes[3]).subtractToRef(vertical, planes[3])
+    }
+    lastUp.copyFrom(vertical)
     lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
     frame++
@@ -512,8 +555,10 @@ export function createBoulders(
     for (const n of shown) if (!next.has(n)) for (const mesh of n.meshes) mesh.setEnabled(false)
     if (next.size !== shown.size || [...next].some((n) => !shown.has(n))) change++
     shown = next
-    // Where stones lie thick, all of them are drawn a little coarser.
-    if (!wanted.length && !waiting) {
+    // React as soon as the resident tiles exceed the budget. Waiting for
+    // the entire zoom to load first can cost hundreds of discarded jobs.
+    // Finish one retreat before asking for another. Grow only at rest.
+    if (detail <= limit + 0.015) {
       let sum = 0,
         active = 0
       for (const n of shown) sum += n.triangles
@@ -521,7 +566,8 @@ export function createBoulders(
       const pressure = Math.max(sum / budget, active / keep)
       if (pressure > 1)
         limit = Math.max(split[1], Math.min(limit, detail * Math.max(0.8, Math.sqrt(0.95 / pressure))))
-      else if (pressure < 0.6) limit = Math.min(split[0], limit * 1.08)
+      else if (!wanted.length && !waiting && pressure < 0.6)
+        limit = Math.min(split[0], limit * 1.08)
     }
     wanted.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)
     stale = Math.abs(Math.min(limit, target) - detail) > 0.015

@@ -8,6 +8,7 @@ import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { grain } from '../src/sandbox/simulation/survey.ts'
+import { fading, flightSharpness, look, reach } from '../src/sandbox/view/detail.ts'
 import { inSight, sight } from '../src/sandbox/land/footprint.ts'
 import { gravelBed, litterTexels, strew } from '../src/sandbox/land/gravel.ts'
 import {
@@ -67,12 +68,11 @@ test('the first useful width comes from the same pitch and cutoff as the flight 
   assert.ok(coarsest < top)
   assert.ok(least * 2 ** coarsest <= largest)
   assert.ok(least * 2 ** (coarsest + 1) > largest)
-  const min = smallest(splitFor(pixel))
-  assert.ok(Math.abs(min / pixel - 8) < 1e-6)
+  look(fov, 1080)
+  const min = smallest(splitFor())
+  assert.ok(Math.abs(min / pixel - fading.to / flightSharpness) < 1e-6)
   assert.ok(0.5 / 50 > min && 0.5 / 50 < smallest(1))
-  assert.equal(splitFor(0.004), 1)
-  assert.equal(splitFor(0), 1)
-  assert.ok(splitFor(1e-6) <= 2)
+  assert.ok(Math.abs(reach(least) - side * splitFor()) < 1e-6)
 })
 
 test('only a glacier needs 512 m roots, including ice on a non-polar chart', () => {
@@ -182,7 +182,8 @@ test('empty coarse packets respect altitude and a lone valley rock never hides a
   const engine = new NullEngine({ renderWidth: 1920, renderHeight: 1080 })
   const scene = new Scene(engine)
   const root = new TransformNode('Surface', scene)
-  const eye = new Vector3(-1800, 2046 + 1000, 160)
+  look(fov, 1080)
+  const eye = new Vector3(-1800, 2046 + reach(largest) + 100, 160)
   const lens = (scene.activeCamera = new FreeCamera('Cockpit', eye, scene))
   lens.fov = fov
   lens.setTarget(eye.add(new Vector3(1, -0.4, 0)))
@@ -203,7 +204,7 @@ test('empty coarse packets respect altitude and a lone valley rock never hides a
     engine.dispose()
   })
   rocks.update(eye, pixel)
-  assert.equal(pending.length, 0, 'an empty world need not be traversed from 1 km up')
+  assert.equal(pending.length, 0, 'no requests beyond the widest rock at this lens')
   eye.y = 2049
   engine.getDeltaTime = () => 16
   const update = () => {
@@ -248,9 +249,12 @@ test('empty coarse packets respect altitude and a lone valley rock never hides a
   assert.ok(rocks.stats.kept < 450)
   for (let i = 0; i < 16; i++) update()
   assert.equal(fine.metadata.node.growth, 1)
-  // A resolution change without a camera move must retune the hierarchy.
+  // An internal resolution change alone must leave the output lens alone.
   const old = rocks.smallest
-  for (let i = 0; i < 16; i++) rocks.update(eye, 0.003)
+  rocks.update(eye, 0.003)
+  assert.equal(rocks.smallest, old)
+  look(fov, 400)
+  for (let i = 0; i < 16; i++) update()
   assert.ok(rocks.smallest > old)
 })
 

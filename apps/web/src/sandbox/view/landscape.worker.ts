@@ -5,6 +5,7 @@ import {decode,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
 import {grid,type LandData} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
+import {farStones} from '../land/farStones.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
 import {portSeen,type Theme} from '../simulation/worlds.ts'
 import {goTo} from '../simulation/body.ts'
@@ -161,7 +162,7 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
       await send({kind:q.kind,x:q.x,z:q.z,pixels,to:q.to},[pixels.buffer as ArrayBuffer],name)
     }else if(q.kind==='rubble'){
       const {level,x,z}=q.tile
-      const data=unpackRubble(ground_stones(key,level,x,z),siteOf(key,q.world).clear)
+      const data=farStones(unpackRubble(ground_stones(key,level,x,z),siteOf(key,q.world).clear))
       await send({kind:q.kind,tile:q.tile,data,to:q.to},[...new Set(arrays(data))],name)
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile

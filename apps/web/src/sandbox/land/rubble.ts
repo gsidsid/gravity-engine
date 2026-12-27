@@ -1,4 +1,5 @@
 import { grain, soilBytes } from '../simulation/survey.ts'
+import { fading, reach } from '../view/detail.ts'
 import { clearance, type LandData } from './field.ts'
 
 // Loose rock comes in square tiles, as triangles that Rust made from the same
@@ -12,7 +13,7 @@ export const top = 6
 export const least = 0.12
 /** A tile gives way to four finer ones closer than this many of its sides:
  * the most, and the least that a slope full of stones is drawn with. */
-export const split = [1.8, 0.4] as const
+export const split = [8, 0.4] as const
 // A 512 m tile excludes ordinary rock (0.8 times the first pitch).
 // Only glaciers have larger pieces, the towers in planet/seracs.rs.
 export const largest = 9 * 0.8
@@ -53,10 +54,9 @@ export function iceFields(data: LandData) {
 /** A stone sinks away when it looks smaller than this, width over distance.
  * The tile that leaves it out is never closer, so no stone ever pops. */
 export const smallest = (split: number) => least / (side * split)
-/** Keep an eight-pixel silhouette. Limit extremely narrow lenses, and
- * preserve the original one-tile coverage on small canvases. */
-export const splitFor = (pixel: number) =>
-  pixel > 0 ? Math.max(1, Math.min(split[0], smallest(1) / (8 * pixel))) : 1
+/** A parent hands over just before its missing stones can cover a pixel
+ * pair. Bound the work of a sudden zoom until the resident budget catches up. */
+export const splitFor = () => Math.max(split[1], Math.min(split[0], reach(least, fading.to) / side))
 /** Numbers per stone. */
 export const row = 24
 /** Bytes per vertex. */
@@ -80,6 +80,10 @@ export type RubbleData = {
   ranges: Uint32Array
   /** The first of the indices belong to stones wide enough to cast a shade. */
   casting: number
+  /** Prefix lengths of the distant forms, in reverse before the close meshes. */
+  far?: Uint32Array
+  /** Number of rows, including filtered ones, that can cast a shade. */
+  casters?: number
 }
 
 /** Unpack a tile and leave out the stones that `clear` refuses. */
@@ -141,8 +145,7 @@ export const offSite = (data: Pick<LandData, 'theme' | 'seed'> & Partial<LandDat
 
 /** The Rust packet is sorted by width. Omit whole invisible tails before
  * submitting vertices, including gaps where roads removed a stone. */
-export function stonePrefix(data: RubbleData, width: number) {
-  const { stones, ranges } = data
+function byWidth({ stones }: RubbleData, width: number) {
   let lo = 0,
     hi = stones.length / row
   while (lo < hi) {
@@ -150,6 +153,24 @@ export function stonePrefix(data: RubbleData, width: number) {
     if (stones[row * mid + 11] < width) hi = mid
     else lo = mid + 1
   }
-  for (let i = 2 * lo - 2; i >= 0; i -= 2) if (ranges[i + 1]) return ranges[i] + ranges[i + 1]
+  return lo
+}
+
+export function stonePrefix(data: RubbleData, width: number) {
+  const { ranges, far } = data
+  for (let i = 2 * byWidth(data, width) - 2; i >= 0; i -= 2)
+    if (ranges[i + 1]) return ranges[i] + ranges[i + 1] - (far?.[far.length - 1] ?? 0)
   return 0
+}
+
+/** One index window per tile. Small-to-large distant forms precede the
+ * large-to-small weathered meshes. Both can hand over in a single draw. */
+export function stoneSpan(data: RubbleData, width: number, near: number, shade = false) {
+  const { far } = data
+  const full = stonePrefix(data, far ? Math.max(width, near) : width)
+  const count = shade ? Math.min(full, data.casting) : full
+  if (!far) return { first: 0, count }
+  let rows = byWidth(data, width)
+  if (shade) rows = Math.min(rows, data.casters ?? 0)
+  return { first: far[far.length - 1] - far[rows], count: count + far[rows] }
 }

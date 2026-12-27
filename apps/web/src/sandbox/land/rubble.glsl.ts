@@ -3,13 +3,17 @@ import { lighting, air } from './atmosphere.ts'
 import { palette } from './palette.ts'
 import { curve } from './curve.ts'
 import { footing } from './footing.ts'
+import { detailGLSL, detailMask, fading } from '../view/detail.ts'
+import { forms } from '../view/forms.ts'
 
-const stoneOf = `${curve}
+const stoneOf = `${curve}${detailGLSL}
 #ifdef DRAWN_GROUND
 ${footing}
 #endif
 attribute vec3 position,normal;
-attribute float stone;
+attribute float stone,chart;
+uniform float twoForms;
+flat varying vec2 stoneShare;
 uniform highp sampler2D stones;
 uniform vec3 origin;
 uniform vec4 aperture;
@@ -44,19 +48,29 @@ Stone read(){
   // Far from the ship the ground is drawn lower, bent with the planet. A stone
   // goes down with the ground at its foot. Its texture and light stay in place.
   s.sunk=vec3(0.,fall((world*vec4(s.foot,1.)).xyz),0.);
-  // Small stones sink into the ground before a coarser tile leaves them out.
+  // Both forms measure the same diameter from the same moving foot.
   float far=length(cameraPosition-(world*vec4(s.foot-s.sunk,1.)).xyz);
-  s.size=smoothstep(smallest,1.4*smallest,s.name.w/max(far,.01));
+  float show=stays(s.name.w,far);
+  if(smallest>detailGrain*${fading.to.toFixed(1)}*1.001)
+    show=min(show,smoothstep(smallest,1.4*smallest,s.name.w/max(far,.01)));
+  float full=twoForms>.5?holds(s.name.w,far,${forms.stone.forms[0].until.toFixed(1)}):1.;
+  stoneShare=chart>127.?vec2(full,show):vec2(0.,min(full,show));
   // Keep inherited stones still while late arrivals emerge at their feet.
-  s.size*=max(step(entering.x,s.name.w),smoothstep(0.,1.,entering.y));
+  s.size=stoneShare.y>stoneShare.x?max(step(entering.x,s.name.w),smoothstep(0.,1.,entering.y)):0.;
   return s;
+}
+`
+const mask = `${detailMask}
+flat varying vec2 stoneShare;
+void retainStone(){
+  float q=detailThreshold(gl_FragCoord.xy);
+  if(q<stoneShare.x||q>=stoneShare.y)discard;
 }
 `
 /** Every stone in one draw a tile. Its colour is in its corners. */
 export const rubbleShader = {
   vertexSource: `${lighting}${stoneOf}
 attribute vec4 paint;
-attribute float chart;
 uniform highp sampler2D patches;
 uniform float faced;
 flat varying vec4 sheet,turnOf;
@@ -75,12 +89,13 @@ void main(){
   facing=turned(s.turn,normal);
   local=p;skin=paint;frozen=step(3.5,s.name.z);lava=step(2.5,s.name.z)-frozen;
   // The flat picture of the side that this triangle belongs to.
-  int axis=int(chart+.5)>>1,u=(axis+1)%3,v=(axis+2)%3;
+  int axis=(int(chart+.5)&127)>>1,u=(axis+1)%3,v=(axis+2)%3;
   vec3 a=vec3(0.),b=vec3(0.);a[u]=1.;b[v]=1.;
   along=turned(s.turn,a);across=turned(s.turn,b);
   side=vec2(inside[u],inside[v])+fract(s.name.xy*vec2(.7548777,.5698403)+chart*.381966)*7.;
   // The stone's own picture in the shared texture, if it has one.
-  sheet=faced>.5?texelFetch(patches,ivec2(0,int(stone+.5)),0):vec4(0.);
+  if(chart>127.)side=p.xz+p.y*vec2(.49,-.37);
+  sheet=faced>.5&&chart<128.?texelFetch(patches,ivec2(0,int(stone+.5)),0):vec4(0.);
   inBox=position;own=normal;turnOf=s.turn;sides=s.sides;face=chart;
   // Height over the ground in widths, snow around, the width, water around.
   rest=vec4(dot(p-s.foot,s.up)/s.name.w,s.air.x,s.name.w,s.air.y);
@@ -91,7 +106,7 @@ void main(){
   gl_Position=s.size<=0.?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p-s.sunk,1.);
 }
 `,
-  fragmentSource: `${air}${palette}
+  fragmentSource: `${air}${palette}${mask}
 uniform sampler2D cover,grit;
 #ifdef GLOBE
 uniform vec4 soil;
@@ -124,13 +139,19 @@ flat varying vec3 along,across;
 varying vec4 rest;
 flat varying float lava,frozen;
 void main(){
+  retainStone();
 #ifdef GLOBE
   settle(soil,arid);
 #endif
   float range=length(seenFrom);
   vec3 v=seenFrom/max(range,.01),round=normalize(facing),n=round;
   vec3 tone;float relief,rough,hollow=0.;
-  if(rock_has(sheet,int(face+.5))){
+  if(face>127.){
+    // The same painted corners carry the stone's mineral colour and
+    // roughness. One filtered layer replaces the close face cache.
+    relief=texture2D(grit,side*.21+.37).b;
+    tone=skin.rgb*(.68+.64*relief);rough=skin.a;
+  }else if(rock_has(sheet,int(face+.5))){
     RockPatch r=rock_patch(rock_tone,rock_form,inBox,normalize(own),int(face+.5),sides,sheet);
     // The land is painted in display values, rock in linear ones.
     tone=.86*pow(max(r.tone,vec3(0.)),vec3(.75));
@@ -146,7 +167,7 @@ void main(){
   }
 
   // The faces of a wide stone are not plain: broken steps, stains and lichen.
-  float wide=smoothstep(.35,1.6,rest.z);
+  float wide=face>127.?0.:smoothstep(.35,1.6,rest.z);
   if(wide>0.){
     vec4 step_=texture2D(grit,side.yx*.17+.6),stain=texture2D(grit,side*.047+.2);
     n=normalize(n+wide*(along*((step_.r-.5)*1.1+(stain.r-.5)*1.2)+across*((step_.g-.5)*1.1+(stain.g-.5)*1.2)));
@@ -251,11 +272,13 @@ void main(){
 `,
   fragmentSource: `
 precision highp float;
+${mask}
 varying float depth;
 uniform vec3 sun;
 // Shade takes away the sun and leaves the sky. A low sun gives level ground
 // little of its light, so its long shades are pale.
 void main(){
+  retainStone();
   float beam=1.36*max(sun.y,0.);
   // The picture below holds light with a 2.2 power.
   gl_FragColor=vec4(0.,0.,0.,1.-pow(1.-.92*beam/(beam+.25)*depth,1./2.2));
