@@ -44,7 +44,7 @@ jobs:
         if: matrix.tree == 'old'
         run: |
           cp apps/web/scripts/tour.json /tmp/tour.json
-          git checkout -q origin/main -- apps/web/src
+          git checkout -q origin/main -- apps/web/src worlds crates
           cp /tmp/tour.json apps/web/scripts/tour.json
       - name: Prepare tools
         run: |
@@ -65,8 +65,7 @@ jobs:
       - name: Take the views
         run: |
           cd apps/web
-          node scripts/tour.mjs artifacts/tour --only "${ONLY:-forest-1-air,forest-2-air,jungle-2-air}" --query quality=high
-          node scripts/tour.mjs artifacts/tour --views biomes.json --only forest-1-air,forest-2-air,jungle-2-air,grassland-2-air,grassland-1-air,grassland-2-ground --query quality=high || true
+          node scripts/tour.mjs artifacts/tour --views biomes.json --only jungle-2-air,forest-1-air,forest-2-air --query quality=high || true
       - name: Publish the pictures on their own branch
         if: always()
         env:
