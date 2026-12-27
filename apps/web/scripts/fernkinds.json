@@ -1,0 +1,49 @@
+{
+ "a-as-it-is": [],
+ "b-round-normal": [
+  [
+   "gN=organN;gN=normalize(gN+.62*leafLean*leaf);",
+   "gN=normalize(gN);"
+  ]
+ ],
+ "c-dull": [
+  [
+   "gRough=mix(.9,.55-organGloss,leaf);",
+   "gRough=.7;"
+  ]
+ ],
+ "d-plain-hue": [
+  [
+   "natural(skin*mix(.9,1.22,leaf)))*leafHue;",
+   "natural(skin*mix(.9,1.22,leaf)));"
+  ]
+ ],
+ "e-no-bark": [
+  [
+   "`if(organ.z>0.){leafHue=rind(",
+   "`if(false&&organ.z>0.){leafHue=rind("
+  ]
+ ],
+ "f-invalid": [
+  [
+   "gRough=mix(.9,.55-organGloss,leaf);",
+   "gRough=mix(.9,.55-organGloss,leaf);{vec3 c=vec3(.25);if(gTone.r<0.||gTone.g<0.||gTone.b<0.)c=vec3(1.,1.,0.);if(gTone.r>2.||gTone.g>2.||gTone.b>2.)c=vec3(0.,1.,1.);if(wrong3(gTone))c=vec3(1.,0.,0.);if(wrong3(gN))c=vec3(1.,0.,1.);if(gRough<0.||wrong(gRough))c=vec3(1.,.4,0.);gTone=c;gN=vec3(0.,1.,0.);gRough=.9;}"
+  ],
+  [
+   "export const rind = String.raw`",
+   "export const rind = String.raw`bool wrong(float x){return (floatBitsToUint(x)&0x7f800000u)==0x7f800000u;}bool wrong3(vec3 v){return wrong(v.x)||wrong(v.y)||wrong(v.z);}\n"
+  ]
+ ],
+ "g-kinds": [
+  [
+   "gRough=mix(.9,.55-organGloss,leaf);",
+   "gTone=organKind<.5?vec3(.3):organKind<1.5?vec3(1.,0.,0.):organKind<2.5?vec3(0.,1.,0.):organKind<3.5?vec3(0.,0.,1.):organKind<4.5?vec3(1.,1.,0.):organKind<6.5?vec3(1.,0.,1.):vec3(0.,1.,1.);gN=vec3(0.,1.,0.);gRough=.9;"
+  ]
+ ],
+ "h-plain": [
+  [
+   "gRough=mix(.9,.55-organGloss,leaf);",
+   "gTone=vec3(.1,.2,.05);gN=vec3(0.,1.,0.);gRough=.7;"
+  ]
+ ]
+}
