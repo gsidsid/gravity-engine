@@ -4,7 +4,8 @@
 // The weather is changed where the flight worker reports it. Plants, sea, dust,
 // snow, light and sky then react by themselves, just as to the simulated
 // weather. Only the push of the staged wind on the ship is missing.
-// A group names the flight, where it starts, and its films. `eye` and `at` are
+// A group names the flight, as in the address of the sandbox (`forest&globe=0` is
+// the old small world), where it starts, and its films. `eye` and `at` are
 // metres in the axes of the site, the land (heights above the ground) or the
 // ship. `stage` holds values over the seconds in `times`. `hover` is the height
 // to hold, as [second, height] steps. A height below zero lands.
@@ -80,6 +81,8 @@ function clock() {
       this.addEventListener('message', () => owed--)
     }
   }
+  // A canvas whose graphics card gave up stays black without any other error.
+  window.addEventListener('webglcontextlost', () => (window.__dark = true), true)
   window.__hold = () => {
     now = real()
     held = true
@@ -102,11 +105,12 @@ function clock() {
 }
 
 /** Runs in the page: cameras, exact ground heights, and a pilot that holds a height. */
-async function crew(flight) {
-  const { siteFor, worldFor } = await import('/src/sandbox/simulation/worlds.ts')
+async function crew() {
+  const { worldFor } = await import('/src/sandbox/simulation/worlds.ts')
+  const { launchParameters } = await import('/src/sandbox/simulation/launch.ts')
   const engine = await import('/src/pkg/gravity.js')
   await engine.default()
-  const world = JSON.stringify(worldFor({ mission: flight, ...siteFor(flight) }))
+  const world = JSON.stringify(worldFor(launchParameters(location.search).setup))
   const ground = (x, z) => {
     const [tx, tz] = [Math.floor(x / 512), Math.floor(z / 512)]
     const bytes = engine.ground_tile(world, 0, tx, tz)
@@ -181,10 +185,12 @@ async function crew(flight) {
   })
 }
 
+const lost = 'The browser lost its graphics context'
 let browser
 let failed = 0
-try {
-  await server.listen()
+/** One flight in a new browser, with all the films of the group. */
+async function fly() {
+  failed = 0
   browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', args: ['--mute-audio'] })
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })
   page.setDefaultTimeout(240000)
@@ -196,12 +202,13 @@ try {
   })
   await page.addInitScript(clock)
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/sandbox.html?flight=${group.flight}`)
-  await page.waitForSelector('#space[data-state=ready]')
+  await page.waitForFunction(() => window.__dark || document.querySelector('#space[data-state=ready]'))
   await page
-    .waitForFunction(() => !(document.querySelector('[data-scenery]')?.dataset.scenery ?? 'whole').replace('whole', ''), null, { timeout: 120000 })
+    .waitForFunction(() => window.__dark || !(document.querySelector('[data-scenery]')?.dataset.scenery ?? 'whole').replace('whole', ''), null, { timeout: 120000 })
     .catch(() => console.log('did not finish its scenery'))
   await page.waitForFunction(() => !window.__light || __light.mapped, null, { timeout: 30000 }).catch(() => console.log('no light map'))
-  await page.evaluate(crew, group.flight)
+  if (await page.evaluate(() => window.__dark)) throw Error(lost)
+  await page.evaluate(crew)
   await page.keyboard.press('h')
   await page.evaluate(() => __hold())
   await page.keyboard.press('p')
@@ -225,6 +232,9 @@ try {
       )
       if (i >= 0) writeFileSync(`${out}/${String(i).padStart(4, '0')}.jpg`, Buffer.from(picture, 'base64'))
       if (i % 48 === 0) {
+        // Without a flight or a picture the rest of the film would be black too.
+        const dark = await page.evaluate((lost) => (window.__dark ? lost : __fly.h === undefined ? 'The flight never reported a height' : ''), lost)
+        if (dark && i >= 48) throw Error(`${film.name} at ${t.toFixed(1)} s: ${dark}`)
         const s = await page.evaluate(() => {
           const { weather: w, airborne: a } = __light.frame
           const r = (x) => +(+x).toFixed(2)
@@ -234,6 +244,21 @@ try {
       }
     }
     console.log(film.name, count, 'frames in', ((Date.now() - began) / 1000).toFixed(0), 's')
+  }
+}
+try {
+  await server.listen()
+  // Graphics cards of hosted computers give up now and then. That says nothing
+  // about the film, so it starts again.
+  for (let left = 4; ; left--) {
+    try {
+      await fly()
+      break
+    } catch (e) {
+      if (!left || !e.message.includes(lost)) throw e
+      console.log(e.message + '. Starting again, ' + left + ' left')
+      await browser?.close()
+    }
   }
 } finally {
   await browser?.close()
