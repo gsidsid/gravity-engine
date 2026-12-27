@@ -1,6 +1,7 @@
 import type { Yard } from '../../urban/admiralty/works'
+import { type V, type Coating, sub, cross } from '../../vessel/geometry'
 import { basalt, chalk, coat, cold, marine, nickel, pier, rescue, seal, seat, trench, web } from './section'
-import { hood, screen } from './duct'
+import { hood, screen, throat } from './duct'
 
 /** The clear hole has 45° snipes only where the shear enters the two
  * floorplates. The front and rear stiffeners are independent weldments.
@@ -20,6 +21,142 @@ function knees(d:Yard) {
       const a=s*x
       seat(d,seal,[a-2.44,a+2.44,480.73,484.81,-53.44,53.72],.86)
     }
+  }
+}
+
+// Fold the snow hood back into the upper gallery wall. The throat stays
+// open all the way to the original glazing. Each successive 45° return
+// shortens the eight arrises by the true normal offset. Keep z < 60 on
+// this face and y > 547.5 over the full width of the pressure relief cut.
+function visor(d:Yard) {
+  const rim=(z:number,e:number):V[]=>{
+    const l=-81.93+e,r=62.11-e,a=548.004+e,b=570.004-e
+    const k=6.11-(2-Math.SQRT2)*e
+    return [[l+k,a,z],[r-k,a,z],[r,a+k,z],[r,b-k,z],[r-k,b,z],[l+k,b,z],[l,b-k,z],[l,a+k,z]]
+  }
+  let row=rim(42.93,0)
+  function fold(z:number,inset:number,skin:Coating,soffit=skin) {
+    const next=rim(z,inset)
+    for(let j=0;j<8;j++){
+      const k=(j+1)%8
+      const n=cross(sub(row[k],row[j]),sub(next[j],row[j]))
+      d.t.face([row[j],row[k],next[k],next[j]],j===4?soffit:skin,n)
+    }
+    row=next
+  }
+  fold(58.162,0,basalt,d.hull)
+  fold(59.036,.874,nickel)
+  fold(59.036,3.738,chalk)
+  fold(57.724,5.05,d.lip,marine)
+  fold(55.23,5.05,d.spine,trench)
+  fold(42.93,5.05,nickel,d.service)
+  fold(42.93,0,seal)
+
+  // Recessed warm inspection lamps sit inside the soffit. The raised
+  // clamps straddle expansion joints, well above the visible glass.
+  for(const x of [-53.689,-10.5,32.689]){
+    hood(d,x,564.283,54.26,x===-10.5?15.78:11.67)
+    if(!d.mid)continue
+    coat(d,marine,[x-2.48,x+2.48,565.87,569.718,58.646,59.581],.629)
+    coat(d,nickel,[x-1.791,x+1.791,566.543,569.274,59.466,59.733],.41)
+    if(d.fine)for(const q of [-1,1]){
+      const p=x+q*1.058
+      coat(d,seal,[p-.097,p+.097,566.871,568.63,59.67,59.797])
+    }
+  }
+}
+
+// The lower gallery is close to the surveyed face. The primary girder
+// has a porcelain drip edge and two shallower swept sills. Three narrow
+// ties follow the actual mullions in each bank of pressure glass.
+function ribbons(d:Yard) {
+  seat(d,d.hull,[-77.13,57.587,534.66,539.613,55.824,59.293],1.284)
+  seat(d,d.spine,[-77.49,57.861,520.181,523.478,55.717,58.625],1.113)
+  seat(d,basalt,[-77.37,57.49,500.601,504.831,55.913,59.339],1.141)
+  coat(d,nickel,[-75.384,55.322,502.682,504.194,59.107,59.692],.618)
+  for(const i of [-3,0,3]){
+    const p=-11.07+14.372*i,q=-11.07+14.455776*i
+    coat(d,d.lip,[p-.207,p+.207,504.616,520.743,55.71,58.121])
+    coat(d,nickel,[q-.21,q+.21,523.123,535.21,55.651,58.404])
+    if(!d.mid)continue
+    coat(d,trench,[p-2.157,p+2.157,520.311,523.319,58.362,59.26],.673)
+    coat(d,rescue,[p-1.486,p+1.486,521.239,522.79,59.11,59.461],.263)
+    coat(d,d.service,[q-3.114,q+3.114,534.901,539.107,59.172,59.533],1.056)
+    if(!d.fine)continue
+    for(const s of [-1,1]){
+      const x=q+s*1.624
+      coat(d,d.lip,[x-.409,x+.409,535.92,538.523,59.422,59.694])
+    }
+  }
+}
+
+// Each end of the crossing lands on a deep shear key. A welded enamel
+// sleeve goes through both floorplates. Ahead of it a white insulated
+// return encloses the exposed ram, offset heat trace and two gland packs.
+function anchor(d:Yard,s:number) {
+  const x=s<0?-84.81:65.19
+  coat(d,marine,[x-8.64,x+8.64,487.47,570.29,37.14,67.927],4.32)
+  const bed=throat(d,x,528.92,16.73,81.573,67.52,74.86,4.274,2.566,chalk,seal)
+  const ram=x+s*.971,returnLine=x-s*4.183
+  coat(d,nickel,[ram-2.848,ram+2.848,502.128,553.82,bed-.137,72.694],1.076)
+  coat(d,rescue,[returnLine-.677,returnLine+.677,501.17,554.93,bed-.111,71.208],.35)
+  coat(d,d.spine,[x-5.38,x+5.38,491.17,506.86,bed-.164,73.73],2.696)
+  coat(d,basalt,[x-5.494,x+5.494,548.18,566.49,bed-.194,73.267],2.748)
+  coat(d,d.service,[x-5.176,x+5.176,521.46,530.34,bed-.086,74.124],1.187)
+  coat(d,rescue,[x-4.14,x+4.14,523.122,526.271,73.824,74.514],.788)
+  if(!d.mid)return
+  coat(d,seal,[x-4.16,x+4.16,550.43,564.548,72.962,73.783],1.922)
+  coat(d,marine,[x-3.239,x+3.239,551.263,563.817,73.462,74.156],1.555)
+  hood(d,x,561.926,74.156,5.047)
+  for(const y of [505.79,529.17,549.75]){
+    coat(d,trench,[ram-3.412,ram+3.412,y-.921,y+.924,72.117,74.346],.593)
+    if(d.fine)coat(d,nickel,[ram-2.953,ram+2.953,y-.28,y+.38,74.123,74.634])
+  }
+  if(!d.fine)return
+  for(const q of [-1,1]){
+    const u=x+q*2.888
+    coat(d,trench,[u-.574,u+.574,493.887,503.816,73.544,74.238],.462)
+    for(const y of [495.237,501.834])
+      coat(d,nickel,[u-.365,u+.365,y-.393,y+.393,74.156,74.416],.171)
+  }
+  for(const y of [554.18,556.14,558.1])
+    coat(d,d.lip,[x-2.226,x+2.226,y-.207,y+.25,74.031,74.429])
+}
+
+// Land the shoulders on opaque parts of each sleeve. The west lock has
+// room for a long return. On the east, take the upper key down beside
+// the desalination intake, leaving the high watch windows uncovered.
+function shoulders(d:Yard) {
+  web(d,d.hull,[[-140.26,500.82],[-91.21,500.82],[-91.21,515.68],[-129.24,515.68],[-140.26,504.66]],65.85,72.63)
+  web(d,nickel,[[-120.84,565.77],[-111.05,555.98],[-91.273,555.98],[-91.273,570.918],[-120.84,570.918]],65.378,71.467)
+  web(d,d.hull,[[71.98,498.37],[130.2,498.37],[130.2,501.44],[124.083,507.557],[71.98,507.557]],61.581,72.135)
+  web(d,d.spine,[[71.931,526.82],[80.412,526.82],[84.367,530.775],[84.367,553.11],[71.931,553.11]],62.193,72.036)
+  if(!d.mid)return
+  coat(d,trench,[-125.31,-94.74,503.18,512.664,72.418,73.239],2.143)
+  coat(d,marine,[-123.144,-95.887,504.136,511.989,73.14,73.892],1.262)
+  hood(d,-111,509.938,73.892,17.91)
+  coat(d,marine,[75.731,121.147,500.337,505.716,71.852,72.624],1.61)
+  coat(d,basalt,[74.622,82.528,530.773,550.167,71.943,72.693],2.642)
+  if(!d.fine)return
+  for(const x of [81.56,86.683,114.126])
+    coat(d,nickel,[x-.587,x+.587,500.905,505.066,72.445,72.918])
+  for(const x of [-121.748,-98.16])
+    coat(d,d.lip,[x-.287,x+.287,505.488,510.603,73.774,74.376])
+}
+
+// A rear wind apron above the offices and a narrower sill below. Both
+// return into the vertical bearings before the walls turn to the towers.
+function windward(d:Yard) {
+  seat(d,d.hull,[-82.84,60.16,531.104,539.804,-57.61,-47.895],3.434)
+  seat(d,d.service,[-82.71,60.24,500.602,507.72,-54.477,-47.873],2.786)
+  coat(d,basalt,[-88.144,-78.164,502.2,539.867,-59.128,-43.788],3.527)
+  coat(d,nickel,[56.06,66.85,501.28,539.741,-58.524,-43.733],3.883)
+  coat(d,marine,[-82.626,60.787,550.197,567.681,-39.227,-36.892],4.359)
+  if(!d.mid)return
+  coat(d,d.spine,[-79,57.417,554.87,563.642,-39.483,-39.08],2.33)
+  for(const x of [-71,-20,41]){
+    coat(d,nickel,[x-2.768,x+2.768,551.61,565.49,-39.857,-39.162],.986)
+    coat(d,basalt,[x-4.68,x+4.68,531.47,539.42,-58.414,-57.46],1.693)
   }
 }
 
@@ -59,16 +196,11 @@ export function passage(d:Yard) {
     coat(d,trench,[x-3.88,x+3.88,486.71,498.26,67.84,69.48],1.47)
     if(d.mid)coat(d,cold,[x-1.86,x+1.86,495.41,496.37,69.26,69.63],.25)
   }
-  // The cladding at each piston knuckle follows its line of load into
-  // the haunches. Keep the centre of the observation ribbon clear.
-  for(const x of [-84.81,65.19]){
-    coat(d,chalk,[x-8.64,x+8.64,487.47,570.29,37.14,68.34],4.32)
-    coat(d,d.service,[x-3.84,x+3.84,504.71,565.76,68.19,69.11],1.6)
-    if(!d.mid)continue
-    for(const y of [514.21,550.72,554.8,558.88]){
-      coat(d,nickel,[x-2.66,x+2.66,y-.661,y+.661,68.96,69.83],.354)
-    }
-  }
+  visor(d)
+  ribbons(d)
+  for(const s of [-1,1])anchor(d,s)
+  shoulders(d)
+  windward(d)
   // Exposed hot-water main and its two offset maintenance tracks.
   for(const z of [-19,14]) {
     seat(d,basalt,[-88.42,65.31,570.17,575.74,z-6.11,z+6.11],2.1)
