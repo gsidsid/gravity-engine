@@ -122,14 +122,31 @@ export function skyline(
   const length = Math.hypot(gaze.x, gaze.z)
   if (!plan.length || length < .05 || gaze.y <= -.65) return
   const dx = gaze.x / length, dz = gaze.z / length
+  function include(level: number, x: number, z: number, rank: number) {
+    const size = cell * quads * 2 ** level
+    if (level <= 1 && !supported(level, x, z, false)) return
+    if (Math.max(-x, x + 1, -z, z + 1) * size > (cell * quads << top)) return
+    if (!plan.some(p => p.level === level && p.x === x && p.z === z))
+      plan.push({ level, x, z, rank })
+  }
   function add(level: number, ahead: number, side: number) {
     const size = cell * quads * 2 ** level
     const x = Math.floor((eye.x + dx * ahead + dz * side) / size)
     const z = Math.floor((eye.z + dz * ahead - dx * side) / size)
-    if (level <= 1 && !supported(level, x, z, false)) return
-    if (Math.max(-x, x + 1, -z, z + 1) * size > (cell * quads << top)) return
-    if (!plan.some(p => p.level === level && p.x === x && p.z === z))
-      plan.push({ level, x, z, rank: Math.hypot(ahead, side) })
+    include(level, x, z, Math.hypot(ahead, side))
+  }
+  // Just above the 2 m band, firstView starts at the 8 m split. A bank
+  // away from that heading can cross a 4 m boundary in a single frame.
+  // Complete only the families intersecting the current contact disk.
+  if (clearance >= fine / 2 && clearance < fine) {
+    const size = cell * quads, rim = Math.sqrt(fine * fine - clearance * clearance)
+    for (let x = Math.floor((eye.x - rim) / size); x <= Math.floor((eye.x + rim) / size); x++) {
+      for (let z = Math.floor((eye.z - rim) / size); z <= Math.floor((eye.z + rim) / size); z++) {
+        const gap = Math.hypot(Math.max(0, x * size - eye.x, eye.x - (x + 1) * size),
+          Math.max(0, z * size - eye.z, eye.z - (z + 1) * size))
+        if (gap < rim) include(0, x, z, gap)
+      }
+    }
   }
   // A low bank can put the ground alongside the ship under the lens.
   // Keep a short strip on either side instead of another complete ring.

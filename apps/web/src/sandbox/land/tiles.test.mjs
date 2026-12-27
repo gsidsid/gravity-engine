@@ -509,6 +509,16 @@ test('a wilderness launch reserves only visible ground inside the survey', () =>
   assert.equal(new Set(low.map(id)).size, low.length)
 })
 
+test('the contact disk is ready for an immediate turn away from the opening 4 m view', () => {
+  const eye = {x:-1799, y:641, z:100}
+  for (const gaze of [new Vector3(-.017, -.217, .976), new Vector3(.892, -.194, .408)]) {
+    const plan = firstView(eye, gaze, 461, 512, () => 180)
+    skyline(plan, eye, gaze, 461, 512)
+    const near = plan.filter(n => n.level === 0)
+    assert.deepEqual(near.map(n => [n.x, n.z]).sort(), [[-4,-1],[-4,0]])
+  }
+})
+
 test('a cold marsh departure holds the first two close bands through the bank', t => {
   let now = 1000, paid = 0, gated = false
   t.mock.method(performance, 'now', () => now)
