@@ -6,9 +6,9 @@ mod body;
 mod haven;
 mod home;
 mod roads;
+mod seracs;
 mod settlement;
 mod solid;
-mod seracs;
 mod stones;
 mod sweep;
 use gravity_environment::planet::{
