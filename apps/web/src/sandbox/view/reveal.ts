@@ -93,6 +93,7 @@ export function reveal(
   const engine = scene.getEngine(),
     canvas = engine.getRenderingCanvas()
   const shaders = new Set<string>()
+  const prepared = new Map<NonNullable<AbstractMesh['material']>, number>()
   const coming: Stage[] = parts.map((part) => ({ part }))
   let stopped = false,
     tried = false,
@@ -150,10 +151,18 @@ export function reveal(
    * working. Removals can reorder this list, so these hints never decide when
    * to show anything. Only the finished snapshot above gets that vote. */
   function prepare(until: number) {
+    prepared.clear()
     warm = Math.min(warm, scene.meshes.length)
     while (warm < scene.meshes.length && shaders.size < simultaneous && performance.now() < until) {
       const mesh = scene.meshes[warm++]
-      if (mesh.material && !ready(mesh)) shaders.add(variant(mesh))
+      if (!mesh.material || !mesh.subMeshes?.length || mesh.isDisposed()) continue
+      // A row of buildings often shares one material. Start its shader on
+      // one representative this frame. The final check still asks every mesh.
+      const flags = prepared.get(mesh.material) ?? 0
+      const kind = mesh.hasThinInstances ? 2 : 1
+      if (flags & kind) continue
+      prepared.set(mesh.material, flags | kind)
+      if (!mesh.isReady(true)) shaders.add(variant(mesh))
     }
   }
 
@@ -200,7 +209,13 @@ export function reveal(
       const lifting = !seen && stands && !veiled()
       const budget = seen ? visible : lifting ? firstPicture : loading
       const startFrame = performance.now()
-      if (stands && !lifting) present(seen, startFrame + budget / 2)
+      if (stands && !lifting) {
+        // Building gets half the turn when it can make progress. Once it
+        // reaches a marker or runs out of work, give continued validation
+        // the remainder. A new subtree walk still gets the shorter turn.
+        const finishing = checking && !coming.find((stage) => !stage.snapshot)?.part.show
+        present(seen, startFrame + (finishing ? budget : budget / 2))
+      }
       else reset()
       if (!stopped && coming.length) {
         prepare(startFrame + budget / 2)

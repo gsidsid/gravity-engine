@@ -417,6 +417,91 @@ test('readiness and later building share one budget, and every shader gets a cha
   stop()
 })
 
+test('a material warms once per instancing variant, but an unready sibling blocks the handoff', (t) => {
+  const { run, frame, mesh, idle } = view(t)
+  const material = { uniqueId: 3, getEffect: () => null }
+  const pieces = []
+  let shown = false
+  run([
+    {
+      *work() {
+        for (let i = 0; i < 40; i++) {
+          const part = mesh(i !== 37)
+          part.material = material
+          part.hasThinInstances = !!(i % 2)
+          pieces.push(part)
+        }
+        yield wait
+      },
+      show() {
+        shown = true
+      },
+    },
+  ])
+  frame()
+  frame()
+  assert.deepEqual(pieces.map((m) => m.asks), [1, 1, ...Array(38).fill(0)])
+  frame()
+  assert.ok(pieces.every((m) => m.asks > 0))
+  assert.equal(shown, false)
+  pieces[37].ready = true
+  frame()
+  assert.equal(shown, true)
+  idle()
+})
+
+test('validation can use the remaining turn while a completion marker is blocked', (t) => {
+  const { run, frame, mesh, idle } = view(t)
+  const parts = Array.from({ length: 40 }, () => mesh(true, 0.5))
+  const log = []
+  run([
+    { *work() {}, meshes: () => parts, show: () => log.push('shown') },
+    { *work() { log.push('complete') } },
+  ])
+  assert.equal(frame(), 0)
+  assert.equal(frame(), 4)
+  assert.equal(frame(3000), 8)
+  assert.equal(frame(), 8)
+  assert.deepEqual(log, [])
+  assert.equal(frame(), 0)
+  assert.deepEqual(log, ['shown', 'complete'])
+  assert.ok(parts.every((m) => m.asks === 1))
+  idle()
+})
+
+test('a large settlement gets two complete readiness checks within the visible budget', (t) => {
+  const { run, frame, mesh, spend, idle } = view(t)
+  const materials = Array.from({ length: 6 }, (_, uniqueId) => ({ uniqueId, getEffect: () => null }))
+  const buildings = []
+  let turns = 0, shown = false
+  run([
+    {
+      *work() {
+        for (let i = 0; i < 2500; i++) {
+          spend(0.02)
+          const building = mesh(true, 0.024)
+          building.material = materials[i % materials.length]
+          buildings.push(building)
+          yield
+        }
+      },
+      *trial() {
+        for (let i = 0; i < 5; i++) yield
+      },
+      show() {
+        shown = true
+      },
+    },
+  ])
+  // The previous sweep of every speculative mesh took 46 turns. Allow
+  // one final indivisible readiness probe on top of the 8 ms budget.
+  while (!shown && ++turns <= 30) assert.ok(frame(100) <= 8.025)
+  assert.ok(shown)
+  assert.equal(buildings.length, 2500)
+  assert.ok(buildings.every((m) => m.asks >= 2))
+  idle()
+})
+
 for (const cause of ['stop', 'dispose', 'failure']) {
   test(cause + ' restores a live trial, closes outstanding work and prevents stale reveals', (t) => {
     const { run, frame, dispose, idle } = view(t)
