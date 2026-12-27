@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 import type { Plugin } from 'vite'
+import { cityPackages } from './prepareCities.ts'
 
 const checksum = (data: Buffer) => createHash('sha256').update(data).digest('base64')
 const themes = ['ice', 'badlands', 'alpine'] as const
@@ -32,6 +33,16 @@ function existing(root: string) {
   }
 }
 
+const draw = (root: string, signal?: AbortSignal) =>
+  promisify(execFile)(process.execPath, ['scripts/city-atlases.mjs'], { cwd: root, signal })
+
+/** Dev can draw skyline profiles alongside the first port survey. A late
+ * or missing book leaves the normal live silhouette calculation intact. */
+export async function prepareElevations(root: string, signal: AbortSignal) {
+  if (existsSync(resolve(root, 'scripts/city-atlases.mjs')) && !existing(root))
+    await draw(root, signal)
+}
+
 /** One colour and relief atlas for each climate. The main page never
  * imports these URLs. Only the active port requests its own asset. */
 export function releaseElevations(): Plugin {
@@ -42,15 +53,13 @@ export function releaseElevations(): Plugin {
     configResolved(config) {
       root = config.root
       build = config.command === 'build'
-      const release = process.env.npm_lifecycle_event === 'build' && !process.env.CI
-      bake = build && config.mode === 'production' && !config.build.watch &&
-        (process.env.GRAVITY_PACKAGE_ROADS ?? (release ? '1' : '0')) === '1'
+      bake = build && config.mode === 'production' && !config.build.watch && cityPackages()
     },
     async load(id) {
       if (!id.endsWith('/sandbox/view/atlasPlans.ts')) return
       let files = existing(root)
       if (!files && bake) {
-        await promisify(execFile)(process.execPath, ['scripts/city-atlases.mjs'], { cwd: root })
+        await draw(root)
         files = existing(root)
         if (!files) throw Error('City elevation package did not match its survey sources.')
       }

@@ -1,4 +1,4 @@
-import plans from './releasePlans.ts'
+import plans, { type Preparation, type Release } from './releasePlans.ts'
 import {unpackRoads} from './roadEncoding.ts'
 import {pieceName,pieces} from './pieces.ts'
 import type {WorldKey} from './worlds.ts'
@@ -12,13 +12,35 @@ function transfer(cancel?:AbortSignal){
  return controller
 }
 
+/** Only an unbaked local dev flight has this extra request. The release URLs
+ * belong to the worker module. The server supplies only their matching hashes. */
+export async function prepareRelease(entry: Preparation, signal: AbortSignal): Promise<Release | undefined> {
+  if (!globalThis.crypto?.subtle || typeof DecompressionStream === 'undefined') return
+  // A cold survey may take tens of seconds. Losing the dev server during
+  // that work must still leave the procedural planner able to start.
+  const controller = transfer(signal)
+  const timer = setTimeout(() => controller.abort(), 120_000)
+  try {
+    const response = await fetch(entry.prepare, { redirect: 'error', signal: controller.signal })
+    if (!response.ok) return
+    const { revision, roads, city } = await response.json()
+    const checksum = (s: unknown) => typeof s === 'string' && /^[a-z0-9+/]{43}=$/i.test(s)
+    if (!controller.signal.aborted && revision === entry.revision && checksum(roads) && checksum(city)) {
+      return { url: entry.url, digest: roads, city: { url: entry.city.url, digest: city } }
+    }
+  } catch {
+    // An unavailable cache leaves this worker's own planner in charge.
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Reads the road plan that came with this release, if the port has one. It
  * waits only briefly once `ready` is through, as planning takes a second.
  * Contact uses this plan, so the decoded doubles are checked against the exact
  * output of the release's own planner. */
-export async function releasedRoads(key:string,ready:Promise<unknown>,cancel?:AbortSignal){
- const entry=plans?.[key]
- if(!entry||!globalThis.crypto?.subtle||typeof DecompressionStream==='undefined')return
+export async function releasedRoads(key:string,ready:Promise<unknown>,cancel?:AbortSignal,entry=plans?.[key]){
+ if(!entry||'prepare' in entry||!globalThis.crypto?.subtle||typeof DecompressionStream==='undefined')return
  const controller=transfer(cancel)
  const pending=fetch(entry.url,{redirect:'error',signal:controller.signal})
    .then(r=>r.ok?r.arrayBuffer():undefined).catch(()=>undefined)
@@ -41,8 +63,9 @@ export async function releasedRoads(key:string,ready:Promise<unknown>,cancel?:Ab
  * release data in parallel with WASM and roads. If it is unavailable or has
  * changed, the flight worker can reconstruct the same city procedurally.
  */
-export async function releasedCity(key: string, ready: Promise<unknown>, cancel?: AbortSignal) {
-  const entry = plans?.[key]?.city
+export async function releasedCity(key: string, ready: Promise<unknown>, cancel?: AbortSignal, plan = plans?.[key]) {
+  if (!plan || 'prepare' in plan) return
+  const entry = plan.city
   if (!entry || !globalThis.crypto?.subtle || typeof DecompressionStream === 'undefined') return
   const controller = transfer(cancel)
   const pending = fetch(entry.url, { redirect: 'error', signal: controller.signal })

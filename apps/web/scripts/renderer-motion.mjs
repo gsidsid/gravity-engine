@@ -11,7 +11,7 @@ import {replayIndex} from './renderer-report.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { flightCapture } from './flight-capture.mjs'
 import { compareDepth, depthReader, depthSummary } from './flight-depth.mjs'
-import { course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
+import { surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
 import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
@@ -57,7 +57,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
 const W=256,H=144
 
-function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
+function record({path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
   let preflight,frameBeganMs,clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
   const image=document.createElement('canvas')
@@ -202,14 +202,14 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     if(plates.includes(at))telemetry.plates.push({at,frame:frames.length,png:canvas.toDataURL('image/png')})
     if(!terrain)throw Error('Use a renderer fixture with pre-render terrain capture')
     const {probes,anchors,ground,survey}=terrain
-    const clearance=Number.isFinite(ground[0])?elev-ground[0]:null
+    const clearance=contactGap(elev,ground[0])
     // Use the actual projection, never the temporal render target.
     // Older fixtures use the engineering default for the close grid.
     const height=f.viewHeight-(ground[0]??0)
     const limit=Math.min(512,8/(6*(f.detailGrain||6*Math.tan(camera.fov*.5)/canvas.height)))
     const required=tiles?.metres!==undefined&&ground.length&&Number.isFinite(ground[0])
       ?height<limit/2?2:height<limit?4:height<1.9*1024?8:0:0
-    const r={frame:frames.length,at,ms:now,frameBeganMs,t:f.t,sim:pose?.seconds??null,alt:elev,low,focus,ground,clearance,
+    const r={frame:frames.length,at,ms:now,frameBeganMs,t:f.t,sim:pose?.seconds??null,alt:elev,low,focus,ground,clearance,rawClearance:clearance===null?null:elev-ground[0],
       metresTravelled:travelled,lighting:!!lumen.web.usable&&canvas.dataset.shadows==='ready',
       lightComplete:lumen.web.complete,lightReady:lumen.web.ready,
       revision:lumen.web.revision,staticRevision:lumen.web.staticRevision,
@@ -378,7 +378,7 @@ async function flight(site,n){
     const args=JSON.stringify({path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(depth?',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
       (buffered?',capture:'+flightCapture.toString():'')
-    await page.addInitScript({content:'('+record.toString()+')({...'+args+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
+    await page.addInitScript({content:'('+record.toString()+')({...'+args+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
     const report=await page.evaluate(()=>window.__telemetry)

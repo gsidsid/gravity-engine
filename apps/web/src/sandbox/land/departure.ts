@@ -248,7 +248,8 @@ export function skyline(
       const across = side * Math.sqrt(1 - cosine * cosine)
       // From a standstill the first crossing can be just half a
       // family away in any direction. A moving chase needs more lead.
-      for (let i = stopped ? .5 : 1; i <= (stopped ? 1 : 2); i += .5)
+      const last = !stopped ? 2 : cosine === .5 ? 1 : .5
+      for (let i = stopped ? .5 : 1; i <= last; i += .5)
         add(-1, -i * fine * cosine, i * fine * across)
     }
     if (stopped) {
@@ -257,9 +258,16 @@ export function skyline(
       add(-1, 0, side * .5 * fine)
       const width = cell * quads
       add(2, 5 * width, side * 6 * width)
+      // A turn behind the stationary camera crosses the diagonal
+      // shoulder before the workers can return a second batch. Sweep
+      // the shoulder back, including its 8 m support across the corner.
+      add(-1, -fine / 3, side * 1.4 * fine)
+      add(1, -1.5 * fine, side * 2.5 * fine)
+      add(0, -.75 * fine, side * 2.75 * fine)
+    } else {
+      add(-1, 0, side * fine)
+      add(0, 0, side * 2 * fine)
     }
-    add(-1, 0, side * fine)
-    add(0, 0, side * 2 * fine)
     add(1, fine, side * 3.25 * fine)
     add(1, stopped ? 0 : 1.75 * fine, side * 3.25 * fine)
   }

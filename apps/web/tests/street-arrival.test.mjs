@@ -8,7 +8,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { advance, finish } from '../src/sandbox/view/slices.ts'
 
-const hooks = registerHooks({
+const modules = {
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
@@ -18,7 +18,8 @@ const hooks = registerHooks({
     }
     return next(name, context)
   },
-})
+}
+const hooks = registerHooks(modules)
 const { Streets } = await import('../src/sandbox/urban/batches.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
 const { Yard } = await import('../src/sandbox/port/fabrication.ts')
@@ -75,6 +76,79 @@ test('small hosts skip both speculative queues', t => {
   primeStreets('ice')
   assert.equal(primePaths(root, { capital: {} }, 'ice'), undefined)
   assert.equal(workers.length, 0)
+})
+
+test('a six-core city can pass a delayed drawing and skip the next local streets before baking', t => {
+  const { root, workers } = setup(t, 6)
+  const job = primePaths(root, { capital: {}, roads: [] }, 'ice')
+  const yard = new Yard(new Works())
+  for (const name of ['first', 'second', 'third', 'last']) {
+    yard.order(name, name === 'second' || name === 'third' ? () => assert.fail('redrew ' + name) : draw, [0, 0, 0])
+  }
+  const local = new Set()
+  const source = yard.parts(local)
+  const worker = workers[0]
+  assert.equal(source.next().value.name, 'first')
+  for (const name of ['first', 'second', 'third']) assert.equal(job.take(name), undefined)
+  assert.equal(worker.sent.length, 1, 'one request in flight')
+  worker.sent[0].reply([block('first')])
+  assert.deepEqual(worker.sent[1].request, ['first', 'second', 'third'])
+  for (const name of worker.sent[1].request) local.add(name)
+  assert.equal(source.next().value.name, 'last')
+  assert(source.next().done)
+  const final = block('last')
+  worker.sent[1].reply([final])
+  assert.equal(worker.sent[2].request, null, 'names are sent once')
+  assert.equal(job.take('last'), final)
+  assert.equal(job.take('first'), undefined, 'ignore superseded reply')
+  job.close()
+  assert(worker.closed)
+})
+
+test('the fixed catalogue runs across a stalled event loop and keeps finished orders at the byte limit', t => {
+  const { workers } = setup(t, 6)
+  primeStreets('ice')
+  const worker = workers[0], { part } = block('first')
+  assert(worker.sent.length > 54, 'the terminal, basins and street walls are queued before any reply')
+  for (const [i, { request }] of worker.sent.entries()) {
+    assert.equal(request.id, i)
+    assert.equal(request.limit, 96 * 1024 * 1024)
+  }
+  const [first, full, late] = worker.sent
+  first.reply({ id: 0, part })
+  full.reply({ id: 1 })
+  assert(worker.closed)
+  late.reply({ id: 2, part })
+  const take = takeWalls()
+  assert.equal(take(first.request.design), part)
+  assert.equal(take(full.request.design), undefined)
+  assert.equal(take(late.request.design), undefined)
+})
+
+test('the worker counts all buffers before sending, and only limits the startup library', async t => {
+  const previous = globalThis.self, replies = []
+  const worker = globalThis.self = {
+    postMessage(data, options) { replies.push({ data, buffers: options?.transfer ?? [] }) },
+  }
+  t.after(() => {
+    if (previous === undefined) delete globalThis.self
+    else globalThis.self = previous
+  })
+  const hooks = registerHooks(modules)
+  try { await import('../src/sandbox/view/streetModels.worker.ts') } finally { hooks.deregister() }
+  const design = { theme: 'ice', family: 16, variant: 0, level: 1 }
+  const ask = (id, limit) => worker.onmessage({ data: { id, design, limit } })
+  ask(0)
+  const limit = replies[0].buffers.reduce((n, a) => n + a.byteLength, 0)
+  assert(limit > 0)
+  ask(1, limit)
+  ask(2, limit)
+  ask(3, limit)
+  ask(4)
+  assert.deepEqual(replies.map(({ data }) => data.id), [0, 1, 2, 4])
+  assert.deepEqual(replies[1].data.part, replies[0].data.part)
+  assert.deepEqual(replies[2], { data: { id: 2 }, buffers: [] })
+  assert.deepEqual(replies[3].data.part, replies[0].data.part)
 })
 
 test('early terminal keeps guide lamps and heated surfaces in the ordinary order', t => {

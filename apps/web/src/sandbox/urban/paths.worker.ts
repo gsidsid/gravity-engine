@@ -11,12 +11,18 @@ function plan({ theme, urban = [], stationLots = [], terraces_out = [], halls = 
   const yard = new Yard(new Works())
   finish(approaches(yard, [...urban, ...stationLots], terraces_out, theme, urban.length))
   arcades(yard, halls, theme, roads)
-  return yard.parts()
+  return yard.parts(local)
 }
 
+const local = new Set<string>()
 let source: ReturnType<typeof plan>
-self.onmessage = ({ data }: MessageEvent<Plan | null>) => {
-  if (data) source = plan(data)
+self.onmessage = ({ data }: MessageEvent<Plan | string[] | null>) => {
+  if (Array.isArray(data)) {
+    for (const name of data) local.add(name)
+  } else if (data) {
+    local.clear()
+    source = plan(data)
+  }
   const blocks: Block[] = [], transfer: ArrayBuffer[] = []
   let size = 0
   while (size < 1024 * 1024) {

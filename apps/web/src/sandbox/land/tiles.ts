@@ -495,6 +495,7 @@ export function createTiles(
   let opening = true, sprint = false, previewedAhead = false
   let poised = false, departure = 0, approachView = false
   const openingRank = -.146
+  let handover = false
   let departureMissing=0
   let runway:ReturnType<typeof departureFamilies> | undefined
   const ringRank = (distance: number) => -.32 + .05 * distance
@@ -503,6 +504,10 @@ export function createTiles(
   // for entire departure families. They are ordinary resident tiles,
   // so playback needs neither a cache copy nor an extra GPU upload.
   function prime(eye:Vector3,gaze:Vector3,clearance:number,fine:number,preparing:boolean) {
+    // The panel can clear one frame before the first velocity sample.
+    // Preserve the spare slots for that frame, even after dropping the
+    // launch plan. A parked view resumes ordinary dispatch on the next update.
+    handover = !preparing && !!runway?.length && !departureMissing
     departureMissing=0
     // Start port work as soon as the chart covers the eye. Wilderness
     // samples need the actual ground under the lens before choosing the
@@ -554,6 +559,35 @@ export function createTiles(
         }
       }
     }
+    // While other launch stages finish, keep the two spare workers busy.
+    // These requests never delay handover or enlarge the gate.
+    if (!survey.port && !horizon && course.y <= 0 && !departureMissing && runway.length) {
+      const length = Math.hypot(gaze.x, gaze.z)
+      if (length < .05) return
+      if (!course.y) {
+        // At rest, fill the gap between the two rear diagonal forecasts
+        // and the flanks of the launch view. Keep siblings together.
+        if (clearance < fine / 8) for (const side of [-1, 1]) {
+          const span = side * 2 * fine / length
+          const x = Math.floor((eye.x + span * gaze.z) / (cell * quads))
+          const z = Math.floor((eye.z - span * gaze.x) / (cell * quads))
+          if (supported(0, x, z, false)) requestFamily(node(0, x, z), -.6)
+        }
+        return
+      }
+      // After a long first frame a fast craft can already be crossing
+      // the sixth 4 m family. Follow its 16 m support as well.
+      for (const level of [0, 2]) {
+        const advance = (level ? 2.5 : 5.5) / (length * Math.hypot(1, .46))
+        const size = cell * quads << level
+        for (const turn of [.46, -.46]) {
+          const x = Math.floor(eye.x / size + advance * (gaze.x + turn * gaze.z))
+          const z = Math.floor(eye.z / size + advance * (gaze.z - turn * gaze.x))
+          if (supported(level, x, z, false))
+            requestFamily(node(level, x, z), -.6 + level * .01)
+        }
+      }
+    }
   }
 
   // Refill between frames. Bound even a chain of immediate cache hits so
@@ -577,7 +611,7 @@ export function createTiles(
       // keeps all three busy. Keep the remaining slots open for the pilot's
       // first measured bearing, which may be behind the launch camera.
       const idle = lensReady && !survey?.port && horizon === 1 ? 3 : flying - 4
-      if (!survey?.port && !horizon && runway?.length && !departureMissing && waiting >= 2) return
+      if (!survey?.port && !horizon && (handover || runway?.length && !departureMissing) && waiting >= 2) return
       // The last visible siblings are already in flight. Leave the
       // spare workers available for the first live turn.
       if (poised && !survey?.port && runway?.length && departureMissing && (!next || next.rank > openingRank)) return
@@ -786,6 +820,15 @@ export function createTiles(
       const pivot = course.x * course.x + course.z * course.z < cell * cell
       if (pivot && (!n.level || n.level === 1 && relative <= .55) || inView(n, .82, .5)) return -.43
     }
+    // Crossing a bank can repeatedly reorder a busy queue between
+    // siblings. Completing the last one unlocks the whole 4 m or 8 m
+    // surface. The first corner is submitted first within each family.
+    if (lowPass && lensReady && n.level >= 0 && n.level <= 1 && relative <= 1.6 && inView(n, .62, 1)) {
+      const first = nodes.get(nameOf(n.level - 1, 2 * n.x, 2 * n.z))
+      if (first?.mesh || first?.asked) return (n.level ? -.29 : -.28) + .016 * relative
+      if (!n.level) return -.18 + .015 * relative
+      if (relative < .92 && inView(n, .8, .45)) return -.21 + .015 * relative
+    }
     if (!resolution || horizon < 1 || relative > 1.5 ||
         (fast ? n.level < 2 || n.level > 4 : n.level > 3)) return Infinity
     // At rest the next bearing is unknown. Support turns on both sides
@@ -835,9 +878,13 @@ export function createTiles(
       const here = contains(eye.x, eye.z) || contains(-root.position.x, -root.position.z)
       const stand = departure && n.level <= 3 ? departureRank(n) : Infinity
       const front = Math.min(viewRank(n, range / detail, detail * n.size), sightline(n))
-      // A bank can cross both axes just after the finest grid arrives.
-      // Give its larger 8 m support family an extra packet turnaround.
-      const path = n.level === 1 && !nearLens && closeHorizon > horizon ? 1.4 : horizon
+      // Include the 8 m parent for the full sweep of the finer contact
+      // meshes. Otherwise they can arrive before it and remain hidden.
+      let path = horizon
+      if (n.level === 1 && closeHorizon > horizon) {
+        if (lowPass) path = Math.max(1.4, closeHorizon)
+        else if (!nearLens) path = 1.4
+      }
       const group = early ? -0.51 : here ? -0.5 :
         Math.min(stand, front, crossing(n, support(n), path), Math.max(rank, priority(n, eye, range, lastGaze)))
       let whole = true
@@ -1022,6 +1069,7 @@ export function createTiles(
   // Complete the siblings on a fast craft's course before more distant
   // scenery. Use the swept line: a single look-ahead point can jump past a
   // family, notably during a bank or just before a worker stalls.
+  let lowPass = false
   let horizon = 0, closeHorizon=0, nearLens=false, sightX=0, sightZ=0, shoulder=2*cell*quads, stationary=false
   const arc = flightArc()
   let turning = false
@@ -1127,6 +1175,11 @@ export function createTiles(
     // would otherwise displace the live contact chain.
     const sweep = !nearLens && speed > 2 * cell * quads ? 2 : 1
     horizon = speed > 1 ? sweep * Math.min(1, 4 * cell * quads / speed) : 0
+    // Reserve the uncertain first heading for direct contact. Give the
+    // visible sides a turn once motion is established and the 4 m band
+    // extends well beyond the footprint of the aircraft.
+    lowPass = !!reach && !survey?.port && !poised && horizon === 1 &&
+      speed > cell * quads / 2 && clearance < .75 * reach.four
     const margin = horizon > 1 && course.y <= 0 ? 1.5 : 1
     closeHorizon = reach && speed > cell * quads / 2 && clearance < margin * reach.four
       ? Math.min(nearLens ? 2 : 1.25, (nearLens ? 2 : 3) * cell * quads / speed) : 0

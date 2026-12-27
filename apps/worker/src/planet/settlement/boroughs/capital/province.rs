@@ -43,7 +43,7 @@ fn morton(i: i32, j: i32) -> u32 {
 impl Survey<'_, '_> {
     // Each point uses four corners of the contour grid. Morton order
     // keeps adjacent corners in the same drainage and ice catchment long
-    // enough to reuse the planet’s bounded caches. No terrain is rounded,
+    // enough to reuse the planet's bounded caches. No terrain is rounded,
     // and the sequence of purchases and grade decisions stays unchanged.
     fn prefetch(&mut self, points: impl Iterator<Item = Point>) -> Result<(), String> {
         let mut needed = HashSet::new();
@@ -242,4 +242,47 @@ pub(super) fn build(
     }
     super::galleries::infill(town, first, grid, street);
     Ok(())
+}
+
+#[test]
+fn adjacent_contours_keep_the_exact_height_of_each_street_in_purchase_order() {
+    let key = crate::planet::WorldKey {
+        theme: Theme::Ice,
+        seed: 2026,
+        port: true,
+        globe: true,
+        town: false,
+        day: 0,
+        place: Some([-71158700, -144331400]),
+    };
+    let planet = key.recipe().unwrap().build().unwrap();
+    let streets = [
+        [92053.25, -633.125],
+        [-0.25, -512.],
+        [-89580., 10240.],
+        [92053.25, -633.125],
+        [0., -0.25],
+        [6000., 2000.],
+    ];
+    let measure = |ahead: &[Point]| {
+        let mut land = Land {
+            planet: &planet,
+            plan: crate::planet::settlement::Plan::of(key).unwrap(),
+            memo: Default::default(),
+            dry: 0.,
+        };
+        let mut survey = Survey {
+            land: &mut land,
+            limit: 0.,
+            samples: HashMap::new(),
+        };
+        survey.prefetch(ahead.iter().rev().copied()).unwrap();
+        let count = survey.samples.len();
+        let heights = streets.map(|p| survey.contour(p).unwrap().to_bits());
+        (count, heights)
+    };
+    // The last parcel moves when its neighbour is sold, leaving one miss.
+    let (count, prepared) = measure(&streets[..5]);
+    assert_eq!(count, 14);
+    assert_eq!(prepared, measure(&[]).1);
 }

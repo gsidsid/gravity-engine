@@ -16,6 +16,7 @@ import type { Material } from '@babylonjs/core/Materials/material'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
+import { drawOrder } from '../renderer/order'
 import { RenderingGroup } from '@babylonjs/core/Rendering/renderingGroup'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
@@ -408,16 +409,15 @@ export class Pipeline {
       }
     }
     this.release.push(() => (engine.enableEffect = enable))
-    const painter = RenderingGroup.PainterSortCompare
+    const order = drawOrder<SubMesh>(p => this.turn(p), RenderingGroup.PainterSortCompare, p => this.near(p))
     // Pieces of one material, such as the tiles of the ground, start with the
     // nearest. Hills behind hills then cost next to nothing.
-    scene.setRenderingOrder(0, (a, b) =>
-      this.turn(a) - this.turn(b) || painter(a, b) || this.near(a) - this.near(b),
-    )
+    scene.setRenderingOrder(0, order.compare)
     this.release.push(() => scene.setRenderingOrder(0, null))
     const camera = () => scene.activeCamera!
     const open = portOpening(scene, engine)
     const begin = scene.onBeforeDrawPhaseObservable.add(() => {
+      order.begin()
       if (!this.ready()) return
       const status = engine.getRenderingCanvas()?.dataset
       const launching = status?.launch === 'preparing'

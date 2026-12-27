@@ -53,25 +53,24 @@ export function primeWalls(theme: PortTheme) {
   }
   const expire = setTimeout(close, 45_000)
   pending = { theme, ready, close }
-  const plans = library(theme)
-  let bytes = 0, id = 0
-  const next = () => {
-    const { value: design, done } = plans.next()
-    if (done) { worker.terminate(); return }
-    const ticket = id++
-    worker.onmessage = ({ data }: MessageEvent<{ id: number, part: Prepared }>) => {
-      if (pending?.ready !== ready || data.id !== ticket) return
-      const part = data.part
-      for (const a of [...Object.values(part.data), ...Object.values(part.data.light ?? {}), part.panel])
-        if (ArrayBuffer.isView(a)) bytes += a.byteLength
-      if (bytes > 96 * 1024 * 1024) { worker.terminate(); return }
-      ready.set(key(design), part)
-      next()
+  // The fixed orders are small. Send them together so compilation or a
+  // GPU upload on this thread cannot idle the worker between two walls.
+  // The worker enforces the byte limit before each transfer, including
+  // replies that the scene hasn't had a chance to receive yet.
+  const plans = [...library(theme)]
+  let next = 0
+  worker.onmessage = ({ data }: MessageEvent<{ id: number, part?: Prepared }>) => {
+    if (pending?.ready !== ready || data.id !== next || next >= plans.length) return
+    if (data.part) ready.set(key(plans[next++]), data.part)
+    if (!data.part || next === plans.length) {
+      next = plans.length
+      worker.terminate()
     }
-    try { worker.postMessage({ id: ticket, design }) } catch { close() }
   }
   worker.onerror = worker.onmessageerror = close
-  next()
+  try {
+    for (const [id, design] of plans.entries()) worker.postMessage({ id, design, limit: 96 * 1024 * 1024 })
+  } catch { close() }
 }
 
 export function takeWalls() {

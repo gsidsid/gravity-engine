@@ -534,7 +534,7 @@ test('the contact disk is ready for an immediate turn away from the opening 4 m 
   }
 })
 
-function coldCorner(t, start, bearing, velocity, budget) {
+function coldCorner(t, start, bearing, velocity, budget, spare = 0) {
   let now = 1000, paid = 0
   t.mock.method(performance, 'now', () => now)
   const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
@@ -560,6 +560,12 @@ function coldCorner(t, start, bearing, velocity, budget) {
   }
   assert.ok(tiles.stats.lensReady && !tiles.stats.departureMissing)
   assert.ok(paid <= budget, 'unbounded departure ' + paid)
+  for (let i = 0; i < spare; i++) {
+    assert.ok(queue.length && queue.length <= 2)
+    answer(queue[0])
+    draw(velocity, 16)
+    assert.ok(tiles.stats.lensReady && !tiles.stats.departureMissing)
+  }
   const check = (x, z, step) => {
     const patch = [...tiles.handoff.shown.keys()].find(n =>
       Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z)
@@ -598,6 +604,45 @@ test('from a standstill under trees, both sides of the first corner and the skyl
   check(-3200,-200,16)
   check(-6000,200,32)
   check(-12500,400,64)
+})
+
+test('four spare replies after a stationary launch fill the 4 m shoulder before the first turn', t => {
+  const {eye, draw, check} =
+    coldCorner(t, [36,196,-40], [-.629,-.326,.706], Vector3.Zero(), 280, 4)
+  for (let i = 1; i <= 18; ++i) {
+    eye.set(36 - i * 6, 196 + i * 8, -40 - i * 32)
+    draw(new Vector3(-98,0,-526), 61)
+  }
+  check(-530,-560,4)
+})
+
+test('a stationary release leaves room for the first bearing across a 1 km corner', t => {
+  const {eye, queue, answer, draw, check} =
+    coldCorner(t, [36,196,-40], [-.629,-.326,.706], Vector3.Zero(), 280)
+  draw(Vector3.Zero(), 16)
+  assert.ok(queue.length <= 2, 'release consumed the slots for the first measured heading')
+  // At 535 m/s the first bank reaches the next 8 m parent with only
+  // 19 worker replies. Reproduce the available packets and the climb
+  // above a flat survey, keeping the original lens clearance.
+  let last = 0
+  for (const [ms, x, y, z, replies, vx, vy, vz] of [
+    [12,35,200,-45,0,-62,313,-430], [171,25,249,-114,2,-65,313,-429],
+    [411,9,323,-216,1,-70,313,-428], [479,3,336,-248,0,-87,17,-528],
+    [556,-3,336,-289,1,-90,1,-527], [658,-13,336,-343,1,-93,6,-527],
+    [767,-23,336,-400,1,-96,3,-526], [823,-28,336,-430,1,-98,-1,-526],
+    [1017,-48,336,-531,1,-104,2,-525], [1118,-59,336,-584,1,-108,6,-524],
+    [1202,-68,336,-629,1,-110,0,-524], [1276,-76,336,-667,1,-113,3,-523],
+    [1406,-91,336,-735,1,-117,3,-522], [1460,-97,336,-764,1,-119,3,-522],
+    [1606,-115,336,-839,1,-124,3,-520], [1648,-120,339,-861,1,-123,111,-509],
+    [1848,-145,371,-959,2,-126,171,-491], [1894,-151,379,-982,1,-128,173,-490],
+    [2015,-166,399,-1041,1,-131,176,-488],
+  ]) {
+    for (let i = 0; i < replies; ++i) answer(queue[0])
+    eye.set(x,y,z)
+    draw(new Vector3(vx,vy,vz), ms - last)
+    check(x,z,2)
+    last = ms
+  }
 })
 
 test('a cold marsh departure holds the first two close bands through the bank', t => {
@@ -671,6 +716,40 @@ test('a cold marsh departure holds the first two close bands through the bank', 
     if (ms <= 1500) checkHorizon()
     assert.ok(tiles.stats.covered && tiles.stats.lensReady && tiles.stats.metres <= (h <= 256 ? 2 : 4),
       'coarse camera at ' + ms + ': ' + tiles.stats.metres)
+  }
+})
+
+test('the 4 m mesh on the side of a 535 m/s marsh turn is ready before it fills the lens', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
+  const {eye, tiles, root, queue, answer} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00112)
+  const gaze = new Vector3(.237,-.382,-.893).normalize()
+  const draw = seconds => {
+    // The chase looks across a turn of radius 2.4 km. One reply per
+    // frame has to cover both the curved route and the other bank.
+    const arc = seconds * 535 / 2400
+    eye.set(-2465 - 2400*Math.sin(arc), 336 + Math.max(0,seconds-1.8)*135, -2678 + 2400*(1-Math.cos(arc)))
+    root.position.set(-eye.x - 11, 16 - eye.y, 41 - eye.z)
+    tiles.update(eye, new Vector3(-535*Math.cos(arc), seconds > 1.8 ? 135 : 0, 535*Math.sin(arc)), gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  for (let i = 0; i < 32; ++i) {
+    now += 16
+    draw(0)
+    for (const k of queue.slice()) answer(k)
+  }
+  for (let i = 1; i <= 85; ++i) {
+    now += 1000 / 30
+    if (queue.length) answer(queue[0])
+    draw(i / 30)
+    assert.ok(tiles.stats.focused && tiles.stats.lensReady)
+    if (i >= 56 && i <= 78) {
+      const bank = [...tiles.handoff.shown.keys()].find(n =>
+        Math.floor(-3660 / n.size) === n.x && Math.floor(-2840 / n.size) === n.z)
+      assert.ok(bank && bank.level <= -1, 'coarse marsh bank at frame ' + i)
+    }
   }
 })
 
@@ -748,6 +827,61 @@ test('a vertical departure covers a fast first bank without a measured heading',
     draw(new Vector3(-310 - 80*time, 440*time, -2100))
     assert.ok(tiles.stats.covered && tiles.stats.focused && tiles.stats.metres <= 8,
       'coarse shore at ' + time + ': ' + tiles.stats.metres)
+  }
+})
+
+test('a vertical start uses spare replies to cover a long first frame without delaying control', t => {
+  let now = 1000, paid = 0
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices:new Float32Array(36)}
+  const {eye, tiles, root, engine, answer, queue} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00112)
+  const canvas = {dataset:{launch:'preparing'}}
+  t.mock.method(engine, 'getRenderingCanvas', () => canvas)
+  const gaze = new Vector3(.237, -.382, -.893).normalize()
+  const draw = velocity => {
+    root.position.set(-eye.x - 11, 16 - eye.y, 41 - eye.z)
+    tiles.update(eye, velocity, gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  eye.set(-11, 298, 41)
+  for (let i = 0; i < 64; ++i) {
+    now += 16
+    draw(new Vector3(0,-9,0))
+    if (tiles.stats.lensReady && !tiles.stats.departureMissing) break
+    for (const k of queue.slice()) {
+      answer(k)
+      paid++
+    }
+  }
+  assert.ok(paid <= 280 && tiles.stats.lensReady && !tiles.stats.departureMissing)
+  // Twelve replies were available after this gate, while the other
+  // scene work was finishing. Never add them to the launch condition.
+  for (let i = 0; i < 6; i++) {
+    assert.equal(queue.length, 2)
+    for (const k of queue.slice()) answer(k)
+    now += 16
+    draw(new Vector3(0,-9,0))
+    assert.equal(tiles.stats.departureMissing, 0)
+  }
+  delete canvas.dataset.launch
+  const start = now
+  // A 2,140 m/s climb from the coast. One frame crosses 1.8 km and
+  // only six more replies arrive before the sixth 4 m family.
+  for (const [ms,x,h,z,count,vx,vy,vz] of [
+    [15,-15,132,13,0,-270,1012,-1866], [41,-22,156,-36,0,-309,3,-2118],
+    [89,-37,156,-138,1,-312,-10,-2117], [122,-47,156,-208,0,-315,-4,-2117],
+    [990,-352,349,-2024,1,-385,467,-2053], [1068,-382,387,-2185,1,-390,498,-2045],
+    [1091,-391,399,-2231,0,-392,513,-2040], [1123,-404,416,-2296,1,-394,529,-2036],
+    [1141,-411,425,-2332,0,-397,544,-2031], [1184,-428,449,-2420,1,-399,559,-2027],
+    [1200,-435,458,-2453,0,-399,559,-2027], [1211,-439,464,-2475,0,-401,575,-2022],
+    [1264,-460,495,-2583,1,-404,590,-2017], [1277,-466,503,-2609,0,-406,605,-2012],
+  ]) {
+    now = start + ms
+    if (count) answer(queue[0])
+    eye.set(x, 180+h, z)
+    draw(new Vector3(vx,vy,vz))
+    assert.ok(tiles.stats.focused && tiles.stats.metres <= (h <= 256 ? 2 : 4), 'coarse coast at ' + ms)
   }
 })
 

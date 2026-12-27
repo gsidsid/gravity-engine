@@ -324,6 +324,10 @@ export function createLand(
     if (pipeline) slopes.onBindObservable.add(() => slopes.getEffect()?.setFloat4('mantle', ...pipeline.mantle))
     // A cube texel spans many display pixels. The relief search must
     // follow the lens drawing this surface without moving any live LOD.
+    // Each grid program owns its full set of attributes and defines.
+    // Cache readiness per submesh and render pass. Babylon still binds
+    // the survey texture, tile address, exposure and changing uniforms.
+    if (tiled) slopes.freeze()
     return follow(slopes, () => scene.metadata?.reflectionGrain || grain())
   }
   const slopes = geology('Mountain ecology', !!ask, !ask)

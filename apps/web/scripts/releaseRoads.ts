@@ -8,7 +8,9 @@ import { approaches, siteFor, worldFor } from '../src/sandbox/simulation/worlds.
 import { packRoads } from '../src/sandbox/simulation/roadEncoding.ts'
 import { packageKey } from '../src/sandbox/simulation/roadPlan.ts'
 import { ports } from '../src/sandbox/simulation/home.ts'
-import { districtMip, districtPixels } from './cityFootprint.ts'
+import { districtImage, districtResponse, districtRoute, districtVersion, liveDistricts, saveDistrict } from './prepareDistricts.ts'
+import { cityLanes, cityPackages, cityQueue } from './prepareCities.ts'
+import { prepareElevations } from './releaseElevations.ts'
 
 type Planner = typeof import('../src/pkg/gravity.js')
 type Checks = { revision: string; raw: string; roads: string; city: string }
@@ -43,6 +45,11 @@ function inputs(id: string) {
 }
 
 type Site = NonNullable<ReturnType<typeof inputs>>['sites'][number]
+const planner = (root: string) => resolve(root, 'src/sandbox/simulation/releasePlans.ts')
+function ordered(sites: Site[]) {
+  const result = ports.map(port => sites.find(site => site.theme === port.layout))
+  if (result.length && result.every((s): s is Site => !!s)) return result
+}
 
 /** The two files can survive changes to the visual renderer. Never reuse a
  * package from another planner, encoding, city seed, layout or location. */
@@ -81,6 +88,24 @@ function bake({ key, revision, dir }: Site, api: Planner) {
   return { ...record, roads, city }
 }
 
+/** The job receives only a revision, never a recipe from a browser. Read the
+ * same locked inputs as the release and publish the same verified bytes. */
+export async function preparePort(root: string, revision: string, coverage?: string) {
+  const input = inputs(planner(root))
+  const site = input?.sites.find(s => s.revision === revision)
+  if (!input || !site) throw Error('The flight worker changed during port preparation')
+  if (coverage) {
+    const sites = ordered(input.sites), data = cached(site)
+    if (!data || !sites || districtVersion(root, sites) !== coverage) throw Error('The district survey changed')
+    return saveDistrict(root, site, coverage, data)
+  }
+  if (cached(site)) return
+  const api = await import(input.url.href) as Planner
+  api.initSync({ module: input.module })
+  bake(site, api)
+  if (!cached(site)) throw Error('Could not verify the prepared ' + site.theme + ' port')
+}
+
 /** Bake the three landing sites with the WASM that ships in this release.
  * The flight worker requests only the active port. Its terrain workers share
  * the same signed-off cuts and need neither the full city nor its contacts. */
@@ -89,9 +114,7 @@ export function releaseRoads(): Plugin {
     name: 'flight:release-roads',
     enforce: 'pre',
     apply: (config, env) => {
-      const release = process.env.npm_lifecycle_event === 'build' && !process.env.CI
-      const bake = process.env.GRAVITY_PACKAGE_ROADS ?? (release ? '1' : '0')
-      return bake === '1' && env.command === 'build' && env.mode === 'production' && !config.build?.watch
+      return cityPackages() && env.command === 'build' && env.mode === 'production' && !config.build?.watch
     },
     async load(id) {
       const input = inputs(id)
@@ -120,23 +143,94 @@ export function releaseRoads(): Plugin {
   }
 }
 
-/** A dev server uses an existing bake, but starting it must never trigger a
- * multi-minute build. A missing package falls back to the live planner. */
+/** Start development immediately. Visiting a port without a current bake
+ * prepares only that port in the background. Meadow flights pay nothing. */
 export function developmentRoads(): Plugin {
+  let queue: ReturnType<typeof cityQueue> | undefined
+  const route = '/__gravity__/prepare-port/'
   return {
     name: 'flight:development-roads',
     apply: 'serve',
     enforce: 'pre',
+    configureServer(server) {
+      if (!cityPackages()) return
+      const { root, logger } = server.config
+      if (!existsSync(resolve(root, 'src/pkg/gravity.js')) || !existsSync(resolve(root, 'src/pkg/gravity_bg.wasm'))) {
+        logger.warn('Missing flight worker. Run ./gravity sandbox --dev from the repository root to build it and start the flight sandbox.')
+        return
+      }
+      const lanes = cityLanes()
+      const work = queue = cityQueue(root, line => logger.info(line), Math.max(1, lanes - 1))
+      let roofs: Promise<void> | undefined
+      const stop = new AbortController()
+      server.httpServer?.once('close', () => {
+        stop.abort()
+        work.close()
+      })
+      function prepare(site: Site) {
+        if (lanes > 1) roofs ??= prepareElevations(root, stop.signal).catch(error => {
+          if (!stop.signal.aborted) logger.warn('Using live city elevations. ' + String(error))
+        })
+        return work.prepare(site)
+      }
+      server.middlewares.use(async (req, res, next) => {
+        if (req.url?.startsWith(districtRoute)) {
+          res.setHeader('Cache-Control', 'no-store')
+          try {
+            const sites = req.method === 'GET' && ordered(inputs(planner(root))?.sites ?? [])
+            const bytes = sites && await districtResponse(root, sites, req.url.slice(districtRoute.length), async (site, version) => {
+              if (!cached(site)) await prepare(site)
+              await work.prepare(site, version)
+            })
+            if (!bytes) res.writeHead(404).end()
+            else {
+              res.setHeader('Content-Type', 'application/octet-stream')
+              res.end(bytes)
+            }
+          } catch (error) {
+            if (!stop.signal.aborted) logger.warn('Could not prepare the orbital survey. ' + String(error))
+            res.writeHead(503).end()
+          }
+          return
+        }
+        if (!req.url?.startsWith(route)) return next()
+        const revision = req.url.slice(route.length)
+        res.setHeader('Cache-Control', 'no-store')
+        try {
+          const site = req.method === 'GET' && /^[0-9a-f]{64}$/.test(revision)
+            ? inputs(planner(root))?.sites.find(s => s.revision === revision)
+            : undefined
+          if (!site) {
+            res.writeHead(404).end()
+            return
+          }
+          let data = cached(site)
+          if (!data) {
+            await prepare(site)
+            data = cached(site)
+          }
+          if (!data) throw Error('Missing port package')
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ revision, roads: data.raw, city: digest(data.city) }))
+        } catch (error) {
+          logger.warn('Using the live flight planner. ' + String(error))
+          res.writeHead(503).end()
+        }
+      })
+    },
     load(id) {
       const input = inputs(id)
       if (!input) return
       const plans = Object.fromEntries(input.sites.flatMap(site => {
         const data = cached(site)
-        if (!data) return []
+        if (!data && !queue) return []
         const file = (name: string) => '/' + site.path + '/' + name + '.bin?v=' + site.revision
-        return [[site.key, {
+        return [[site.key, data ? {
           url: file('roads'), digest: data.raw,
           city: { url: file('districts'), digest: digest(data.city) },
+        } : {
+          prepare: route + site.revision, revision: site.revision,
+          url: file('roads'), city: { url: file('districts') },
         }]]
       }))
       return 'export default ' + JSON.stringify(plans)
@@ -153,27 +247,26 @@ export function releaseDistricts(): Plugin {
   return {
     name: 'flight:district-coverage',
     enforce: 'pre',
-    configResolved(config) {
+    async configResolved(config) {
       root = config.root
       build = config.command === 'build'
-      const release = process.env.npm_lifecycle_event === 'build' && !process.env.CI
-      bakeSites = build && config.mode === 'production' && !config.build.watch &&
-        (process.env.GRAVITY_PACKAGE_ROADS ?? (release ? '1' : '0')) === '1'
+      bakeSites = build && config.mode === 'production' && !config.build.watch && cityPackages()
+      if (!bakeSites || config.isWorker) return
+      const missing = inputs(planner(root))?.sites.filter(site => !cached(site))
+      if (!missing?.length) return
+      const queue = cityQueue(root, line => config.logger.info(line))
+      // Read-only checkouts can still bake into the release in memory.
+      await Promise.all(missing.map(site => queue.prepare(site).catch(error => config.logger.warn(String(error)))))
     },
     async transform(source, id) {
       if (!id.endsWith('/sandbox/aloft/districtPlans.ts')) return
-      const input = inputs(resolve(root, 'src/sandbox/simulation/releasePlans.ts'))
-      if (!input || !ports.length) return
-      const sites = ports.map(port => input.sites.find(site => site.theme === port.layout))
-      if (!sites.every((s):s is Site => !!s)) return
+      const input = inputs(planner(root))
+      if (!input) return
+      const sites = ordered(input.sites)
+      if (!sites) return
       const dir = resolve(root, 'artifacts/port-packages')
       const names = ['district-overview.bin',...sites.map(s=>'district-cover-'+s.theme+'.bin')]
-      const version = createHash('sha256')
-        .update(sites.map(s => s.revision).join(','))
-        .update(source)
-        .update(readFileSync(resolve(root, 'scripts/cityFootprint.ts')))
-        .update(readFileSync(resolve(root, 'src/sandbox/urban/chart.ts')))
-        .digest('hex')
+      const version = districtVersion(root, sites, source)
       const cache = resolve(dir, 'district-cover.json')
       let files:Buffer[] | undefined
       try {
@@ -183,6 +276,10 @@ export function releaseDistricts(): Plugin {
           if (known.every((file,i)=>digest(file)===entry.signatures[i])) files=known
         }
       } catch { /* No complete set yet. */ }
+      if (!files && !build && cityPackages()) {
+        return source.replace('districts: Plan | undefined = undefined',
+          'districts: Plan | undefined = ' + JSON.stringify(liveDistricts(root, sites)))
+      }
       if (!files) {
         const overview:Uint8Array[]=[], detail:Buffer[]=[]
         let api: Planner | undefined
@@ -196,9 +293,9 @@ export function releaseDistricts(): Plugin {
             }
             data = cached(site) ?? bake(site,api)
           }
-          const layer = districtPixels(data.city,data.roads)
-          overview.push(districtMip(layer))
-          detail.push(gzipSync(layer,{level:6}))
+          const image = districtImage(data)
+          overview.push(image.overview)
+          detail.push(image.detail)
         }
         files=[gzipSync(Buffer.concat(overview),{level:6}),...detail]
         const commit = (path:string, data:string|Buffer) => {

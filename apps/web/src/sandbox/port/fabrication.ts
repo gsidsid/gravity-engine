@@ -121,9 +121,9 @@ export class Yard {
     }
     batch.poses.push(...poses)
   }
-  *parts() {
+  *parts(skip?: ReadonlySet<string>) {
     for (const [name, { create, poses }] of this.orders) {
-      if (!poses.length) continue
+      if (!poses.length || skip?.has(name)) continue
       const g = new Works()
       const ready = this.ready?.(name)
       if (ready) {
