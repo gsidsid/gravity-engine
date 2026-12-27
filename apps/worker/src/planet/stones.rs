@@ -56,6 +56,8 @@ struct Land<'a> {
     /// Hot, dry and windy land is under sand, wet land under soil.
     buried: f64,
 }
+/// Side of the triangles that the ground is drawn with.
+const DRAWN_M: f64 = 8.;
 impl<'a> Land<'a> {
     fn new(w: &World, patch: &'a Patch) -> Self {
         Self {
@@ -84,13 +86,17 @@ impl<'a> Land<'a> {
     }
     /// Height of the drawn 8 m triangles and the way they face.
     fn broad(&self, x: f64, z: f64) -> (f64, P) {
+        self.facing(x, z, 1.5)
+    }
+    /// The same, with the way the ground faces within `e` metres. Over the
+    /// width of a triangle it changes without a step.
+    fn facing(&self, x: f64, z: f64, e: f64) -> (f64, P) {
         let h = |x: f64, z: f64| {
             self.patch
                 .direction(x, z)
                 .and_then(|d| self.patch.contact(d))
                 .map_or(0., |c| c.height_m)
         };
-        let e = 1.5;
         (
             h(x, z),
             unit([h(x - e, z) - h(x + e, z), 2. * e, h(x, z - e) - h(x, z + e)]),
@@ -120,6 +126,9 @@ impl Lie for Land<'_> {
             return none;
         };
         let normal = self.broad(x, z).1;
+        // One triangle can be steep and the next one not. Stones that went by
+        // that would end in a line along its edge.
+        let even = self.facing(x, z, DRAWN_M).1[1];
         if s.site.is_some() || s.height_m <= 0. {
             return Ground {
                 height: s.height_m,
@@ -129,16 +138,16 @@ impl Lie for Land<'_> {
         }
         // Frost and roots lift pieces out of bare rock. A lone piece slides off
         // at 35 degrees. Snow, sand and soil cover what is thin.
-        let lone = ((normal[1] - 0.82) / 0.1).clamp(0., 1.) * (1. - s.cover.snow);
-        let rests = ((normal[1] - 0.72) / 0.12).clamp(0., 1.);
+        let lone = ((even - 0.82) / 0.1).clamp(0., 1.) * (1. - s.cover.snow);
+        let rests = ((even - 0.72) / 0.12).clamp(0., 1.);
         // Broken rock heaps up a little steeper, to about 45 degrees. What falls
         // on a steeper face goes on to its foot.
-        let heaps = 0.3 * ((normal[1] - 0.69) / 0.05).clamp(0., 1.);
+        let heaps = 0.3 * ((even - 0.69) / 0.05).clamp(0., 1.);
         // Where it is warm and wet and the land is gentle, soil has grown deep over
         // what ice and water once left, and few stones still show.
         let soil = ((s.moisture - 0.3) / 0.25).clamp(0., 1.)
             * ((s.temperature_k - 275.) / 8.).clamp(0., 1.)
-            * ((normal[1] - 0.92) / 0.05).clamp(0., 1.);
+            * ((even - 0.92) / 0.05).clamp(0., 1.);
         let thin = (0.05 * (1. - 0.88 * soil) + 0.3 * s.cover.stone + 0.1 * s.rock) * self.buried;
         let snow = 1. - 0.75 * s.cover.snow;
         // Lava that moved on under its own crust tore it to blocks. Smooth lava
@@ -751,6 +760,19 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     const WORLD: &str = r#"{"theme":"alpine","seed":7,"port":false}"#;
+
+    #[test]
+    fn stones_do_not_end_along_a_triangle() {
+        let w = read(WORLD).unwrap();
+        let land = Land::new(&w, w.land.as_ref().unwrap());
+        // The largest jump of the slope within 4 cm, on a line of 800 m.
+        let jump = |e: f64| {
+            let at = |i: i32| land.facing(f64::from(i) * 0.04, 3., e).1[1];
+            (0..20_000).fold(0_f64, |most, i| most.max((at(i + 1) - at(i)).abs()))
+        };
+        let (one, wide) = (jump(0.05), jump(DRAWN_M));
+        assert!(wide < 0.01 && one > 5. * wide, "{one} {wide}");
+    }
 
     #[test]
     fn loose_rock_stays_cheap() {

@@ -367,7 +367,7 @@ export const shadeShader = (
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
 uniform samplerCube sky;
-uniform sampler2D pools;
+uniform sampler2D pools,poolWays;
 uniform float pooled;           // whether lamps light the surfaces around them
 uniform float kindled;          // brightness of windows and lamp light
 uniform float skyMips,shown;    // brightness of things painted for daylight
@@ -503,7 +503,6 @@ vec3 throughWhirls(vec3 light,vec3 P,vec3 eye){
   }
   return light;
 }
-uniform vec3 cleared;    // where exhaust strikes the site, and how far it reaches
 ` +
   creepGLSL +
   String.raw`
@@ -607,7 +606,8 @@ void main(){
   // The leaves of one spray share a normal here but point every way in truth:
   // a crown glitters a little and never flashes as one mirror.
   if(kind==3)D=.3183;
-  light+=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F*(kind==3?.35:1.));
+  vec3 solar=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F*(kind==3?.35:1.));
+  light+=solar;
   if(kind==3){
     float through=max(0.,-dot(N,sunward));
     light+=sunLight*sun*through*body*vec3(.9,1.1,.45)*.22;
@@ -620,16 +620,24 @@ void main(){
     // snow do not. The brighter of the two is the whole of it.
     ivec2 size=textureSize(pools,0);
     vec2 at=(vec2(q)+.5)/float(COARSE)-.5,f=fract(at);
-    vec3 sum=vec3(0.);float w=1e-5;
+    vec3 sum=vec3(0.);vec4 ways=vec4(0.);float w=1e-5;
     for(int j=0;j<4;j++){
       ivec2 s=ivec2(j&1,j>>1),t=clamp(ivec2(floor(at))+s,ivec2(0),size-1);
       float there=metres(texelFetch(depthMap,min(t*COARSE+COARSE/2,ivec2(full)-1),0).r);
       float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.01)*exp(-24.*abs(there-depth)/depth);
-      sum+=texelFetch(pools,t,0).rgb*k;w+=k;
+      sum+=texelFetch(pools,t,0).rgb*k;ways+=texelFetch(poolWays,t,0)*k;w+=k;
     }
-    light=max(light,sum/w*body*.3183*mix(1.,ao,.5));
+    // The mean of all directions gives the mean slope towards the lamps. Where
+    // they stand on several sides, those behind take nothing away from it.
+    vec3 way=ways.xyz/max(ways.w,1e-6);
+    float facing=max(0.,(dot(N,way)+.1)/1.1)+.12*max(0.,1.-length(way));
+    // The eye gets used to the colour of lamps, so snow under them still looks white.
+    sum=mix(vec3(dot(sum,vec3(.2126,.7152,.0722))),sum,.3);
+    light=max(light,sum/w*facing*body*.3183*mix(1.,ao,.5));
   }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
+  // What lamps send here, as a white surface would show it.
+  vec3 lamplit=min(max(vec3(0.),light-solar)/max(body,vec3(.12)),vec3(30.));
   light+=body*b.rgb*ao;
   if(aboard(code)&&max(max(skinK.x,skinK.y),max(skinK.z,skinK.w))>620.){
     vec3 lp=(toShip*vec4(P,1.)).xyz,ln=normalize(mat3(toShip)*N);
@@ -651,12 +659,8 @@ void main(){
     vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);
     outColor=vec4(view>1.5&&view<2.5||view>4.5&&view<6.5?v:pack(v),1.);return;
   }
-  vec4 low=creepOver(P,N,eye,code<8&&(kind==1||kind==4),mix(1.,b.a,.7));
-  if(low.a<1.){
-    // Exhaust drives off whatever creeps along the ground.
-    low=mix(vec4(0.,0.,0.,1.),low,cleared.z>0.?smoothstep(.55*cleared.z,1.5*cleared.z,distance((toSite*vec4(P,1.)).xz,cleared.xy)):1.);
-    light=light*low.a+low.rgb;seen=pack(light);
-  }
+  vec4 low=creepOver(P,N,eye,code<8&&(kind==1||kind==4),mix(1.,b.a,.7),lamplit);
+  if(low.a<1.){light=light*low.a+low.rgb;seen=pack(light);}
   if(airMass.x>0.&&dust.x+fogBank.x>0.)light=throughWhirls(throughDust(light,P,eye,false),P,eye);
   outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),low.a);
 }`
