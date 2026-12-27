@@ -1,4 +1,4 @@
-name: Capital wintergardens views
+name: Capital backview views
 on:
   workflow_dispatch:
 permissions:
@@ -13,17 +13,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mission: ["spaceport", "snowport", "dustport"]
+        mission: ["snowport", "dustport"]
     runs-on: macos-15
     timeout-minutes: 28
     env:
       GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
-      W: 1392
-      H: 783
+      W: 1280
+      H: 720
       VIEWS: district
-      FRAMES: 33
+      FRAMES: 24
       ESTATES: "only"
+      PICK: "lock-bay,lock-bay-close,trefoil,trefoil-spring,trefoil-foot,trefoil-above,trefoil-side,trefoil-court,fold-reveal,fold-exit,fold-low,fold-returns"
+      SCOUT_NEAR: "1"
       QUERY: ""
       TOUR: ""
       PLAZAS: ""
