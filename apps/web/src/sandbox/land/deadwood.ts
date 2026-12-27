@@ -215,7 +215,8 @@ void main(){
   float moss=smoothstep(.35,.8,facing.y+.9*(spot.b-.5))*(1.-soaked)*(1.-smoothstep(1.2,3.,high));
   tone=mix(tone,mix(vec3(.17,.22,.07),vec3(.3,.36,.12),fibre.b),.85*moss);
   tone*=1.-.55*soaked;
-  float rough=mix(mix(.86,.95,moss),.3,soaked);
+  // Soaked fibres are dark and only a little smoother: no mirror.
+  float rough=mix(mix(.86,.95,moss),.68,soaked);
   float beam=illumination.r,ao=illumination.g*(1.-.55*crack)*mix(.55,1.,smoothstep(-.1,.5,body.y));
   vec3 color=tone*(vec3(.367,.429,.5)*ao*(.55+.45*n.y)+beamTint()*beam*1.36*max(0.,dot(n,sun)));
   gl_FragColor=vec4(haze(color),1.);

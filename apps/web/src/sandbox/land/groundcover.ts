@@ -98,7 +98,7 @@ export function nursery(data: LandData, company?: Company) {
         }
         const seedlings =
           clamp(shore + 0.979 * wet + scrub * 1.53 + (dry ? 0.066 : 0)) *
-          (drowned ? (1 - smooth((pool - 0.25) / 0.45)) * smooth((soil(a * 0.041 + 7.3, b * 0.037) - 0.42) / 0.16) : 1)
+          (drowned ? (1 - smooth((pool - 0.08) / 0.3)) * smooth((soil(a * 0.041 + 7.3, b * 0.037) - 0.42) / 0.16) : 1)
         const shrubs = Math.floor(rand() + seedlings * 8.3 * smooth((thicket - 0.351) / 0.418))
         for (let l = 0; l < shrubs; l++) {
           const marsh = shore > 0.1 || wet > 0.225
