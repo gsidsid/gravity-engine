@@ -797,14 +797,24 @@ vec4 inkSample(vec2 p,vec2 dx,vec2 dy){
 }
 // Long pixels near the horizon take several samples along their length. The
 // small picture takes over once a pixel is wider than most lines.
-vec4 inkPaint(vec2 p,vec2 uv){
+vec4 inkFor(vec2 p,vec2 uv,bool painted){
   vec2 dx=dFdx(p),dy=dFdy(p);
+  #ifdef CITY_COVER
+    // A street draw mixes glazing, explicit stock and printed artwork.
+    // Keep the footprint in uniform flow, including the far mip gradient.
+    vec2 ux=dFdx(uv),uy=dFdy(uv);
+    if(!painted)return vec4(0.);
+  #endif
   float lx=length(dx),ly=length(dy),longer=max(lx,ly),area=abs(dx.x*dy.y-dx.y*dy.x);
   float slim=area/max(longer,1e-5);
   float away=max(smoothstep(.7,1.4,slim),smoothstep(24.,32.,longer));
   vec4 near=vec4(0.),far=vec4(0.);
   if(away>0.){
-    far=texture2D(inkFar,uv);
+    #ifdef CITY_COVER
+      far=textureGrad(inkFar,uv,ux,uy);
+    #else
+      far=texture2D(inkFar,uv);
+    #endif
     far.rgb=far.a*pow(far.rgb/max(far.a,.004),vec3(2.2));
   }
   if(away<1.){
@@ -816,6 +826,7 @@ vec4 inkPaint(vec2 p,vec2 uv){
   }
   return mix(near,far,away);
 }
+vec4 inkPaint(vec2 p,vec2 uv){return inkFor(p,uv,true);}
 // Traffic and frost take flakes out of a coat, with hard edges.
 float inkWear(vec2 p,float px){
   float broad=inkNoise(p*.21+3.7),fine=.6*inkNoise(p*9.3)+.4*inkNoise(p*29.);

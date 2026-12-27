@@ -27,6 +27,11 @@ varying vec3 lumenP,lumenN;
 const float tileMetres[8]=float[8](${list(metresPerTile)});
 const float slopeRange[8]=float[8](${list(slopeRange)});
 struct Skin{vec3 tint;float height;vec3 bump;float rough;float metal;};
+bool portPane(vec2 uv){
+  vec2 sheet=uv*vec2(4.,8.);
+  int id=int(floor(sheet.x))+4*int(floor(sheet.y));
+  return uv.y>=0.&&(${paneIds.map((id) => 'id==' + id).join('||')});
+}
 float lumenHash(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 // Two reads of the tile at places picked by a slow noise, blended where the
 // pick changes, so that no patch ever comes back in rows (after I. Quilez).
@@ -184,18 +189,13 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       vec2 sheet=vDiffuseUV*vec2(4.,8.);
       int id=int(floor(sheet.x))+4*int(floor(sheet.y));
       vec2 c=clamp((fract(sheet)-.02)/.96,0.,1.);
-      vec3 T,B;lumenFrame(dpx,dpy,duv*vec2(4.,8.)/.96,duw*vec2(4.,8.)/.96,T,B);
-      vec2 size=clamp(vec2(length(T),length(B)),.05,900.);
-      vec3 tn=T/size.x,bn=B/size.y;
-      bool pane=${paneIds.map((id) => 'id==' + id).join('||')};
-      float line=length(fwidth(lumenP));
-      if(pane){
+      if(portPane(vDiffuseUV)){
         #ifdef PANES
         // Rebuilt in metres: storeys, bays, frames and rooms behind them.
         // Pane widths come from the two measured edges. Keep the two
         // screen footprints separate at grazing incidence. v runs from
         // .025 to .975 in a full Works sheet (u runs from .02 to .98).
-        size=max(paneFace.yz,vec2(.16));
+        vec2 size=max(paneFace.yz,vec2(.16));
         vec2 unitPixel=vec2(length(vec2(duv.x,duw.x))*4./.96,
                            length(vec2(duv.y,duw.y))*8./.95);
         vec2 footprint=unitPixel*size;
@@ -220,6 +220,10 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
         glow=unpack(adopt(baseColor.rgb))*5.;albedo=vec3(.3);
       }else{
         // Painted sheets keep their drawing and gain a profile.
+        vec3 T,B;lumenFrame(dpx,dpy,duv*vec2(4.,8.)/.96,duw*vec2(4.,8.)/.96,T,B);
+        vec2 size=clamp(vec2(length(T),length(B)),.05,900.);
+        vec3 tn=T/size.x,bn=B/size.y;
+        float line=length(abs(dpx)+abs(dpy));
         vec2 m=c*size;
         float wave=0.,pitchM=0.;
         if(id==1||id==4||id==14){pitchM=.28;}
@@ -284,10 +288,10 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     }`
   }
   #endif
-  Skin skin=lumenSkin(layer,${kind === 'metal' ? 'lumenP' : 'siteP'},${kind === 'metal' ? 'n' : 'vec3(0.,1.,0.)'},${
+  if(kindOut<1.5){
+    Skin skin=lumenSkin(layer,${kind === 'metal' ? 'lumenP' : 'siteP'},${kind === 'metal' ? 'n' : 'vec3(0.,1.,0.)'},${
     kind === 'metal' ? 'dpx,dpy' : 'dFdx(siteP),dFdy(siteP)'
   },scale);
-  if(kindOut<1.5){
     albedo*=mix(vec3(1.),skin.tint,finishMix);
     float substrate=metal;
     metal=clamp(metal*mix(1.,skin.metal,.6)+(1.-metal)*skin.metal*.6*step(float(layer),1.5),0.,1.);

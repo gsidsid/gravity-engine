@@ -19,7 +19,7 @@ export const readStock = String.raw`
   // derivatives. Non-sign vertices use the early outside-sheet return.
   vec2 card=stock<80?vec2(-4.):vec2(mod(float(stock),2.),floor(float(stock-80)*.5))+
     (vDiffuseUV*vec2(4.,8.)-.12)/.76*vec2(.987,.958)+vec2(.0065,.021);
-  vec4 lettering=legendPaint(card*vec2(512.,128.),card/vec2(2.,8.));
+  vec4 lettering=legendFor(card*vec2(512.,128.),card/vec2(2.,8.),stock>=80);
   if(stock>=64){
     albedo=pow(paint,vec3(2.2));
     scale=.44;
