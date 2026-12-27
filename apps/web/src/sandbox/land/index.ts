@@ -319,7 +319,9 @@ export function createLand(
     // No cover is charted until the plants are there.
     if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
     if (pipeline) slopes.onBindObservable.add(() => slopes.getEffect()?.setFloat4('mantle', ...pipeline.mantle))
-    return follow(slopes)
+    // A cube texel spans many display pixels. The relief search must
+    // follow the lens drawing this surface without moving any live LOD.
+    return follow(slopes, () => scene.metadata?.reflectionGrain || grain())
   }
   const slopes = geology('Mountain ecology', !!ask, !ask)
   const contact = geology('Contact ecology')

@@ -142,3 +142,23 @@ test('shaders get the same number', () => {
   near(told.detailGrain, grain())
   assert.match(detailGLSL, /smoothstep\(2\.0,4\.0,covers/)
 })
+
+test('the cube uses its own pixel scale and leaves the next flight draw on the display lens', () => {
+  let draw, value, reflection = 0
+  const material = {
+    onBindObservable: { add(f) { draw = f } },
+    getEffect: () => ({ setFloat(key, v) { assert.equal(key,'detailGrain'); value = v } }),
+  }
+  const displayed = seen()
+  follow(material, () => reflection || grain())
+  draw()
+  near(value,grain())
+  reflection = 1 / 128
+  draw()
+  near(value,reflection)
+  assert.deepEqual(seen(),displayed)
+  reflection = 0
+  look(.43,1600)
+  draw()
+  near(value,2*Math.tan(.43/2)/1600)
+})

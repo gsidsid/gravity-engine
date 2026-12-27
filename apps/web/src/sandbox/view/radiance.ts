@@ -43,6 +43,9 @@ export function createRadiance(scene:Scene,station:TransformNode){
        light(glimpse.set(frame.sun.r*sun,frame.sun.g*sun,frame.sun.b*sun,.25*frame.shown))
      }
      scene.metadata.portCapture=true
+     // A 90 degree face spans 2 / size at its centre. Allow twice that
+     // sampling density near the diagonals and on polished surfaces.
+     scene.metadata.reflectionGrain=1/size
      original.copyFrom(sky.position)
      sky.position.copyFrom(probe.position)
      sky.computeWorldMatrix(true)
@@ -50,6 +53,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
    rtt.onAfterUnbindObservable.add(()=>{
      light(none)
      scene.metadata.portCapture=false
+     scene.metadata.reflectionGrain=0
      sky.position.copyFrom(original)
      sky.computeWorldMatrix(true)
      // Babylon also binds and unbinds for a readiness check. No pixels
@@ -118,6 +122,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
    delete scene.metadata.gravityRadiance
    delete scene.metadata.gravityRadianceOrigin
    delete scene.metadata.portCapture
+   delete scene.metadata.reflectionGrain
    delete scene.metadata.gravityRadianceTarget
    a.probe.dispose()
    b.probe.dispose()

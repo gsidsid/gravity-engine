@@ -80,8 +80,8 @@ type Drawn = {
   getEffect(): { setFloat(name: string, value: number): unknown } | null | undefined
 }
 /** Keep `detailGrain` of a material up to date. Its uniforms must name it. */
-export function follow<M extends Drawn>(material: M) {
-  material.onBindObservable.add(() => material.getEffect()?.setFloat('detailGrain', grain()))
+export function follow<M extends Drawn>(material: M, measure: () => number = grain) {
+  material.onBindObservable.add(() => material.getEffect()?.setFloat('detailGrain', measure()))
   return material
 }
 
