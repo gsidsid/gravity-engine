@@ -32,7 +32,11 @@ import { createCascade, packPatches, patches } from './cascades'
 import { createPattern, patternSize } from './pattern'
 import type { CoastRequest, CoastResult } from './coast.worker'
 import { likeEarth, seas, type Sea } from './liquids'
+import { lakeCount, mineralsAt, type Lake } from './lake'
 import type { Elevations } from '../simulation/relief'
+import type { Fire } from '../simulation/survey'
+import { between } from '../simulation/stations'
+import type { Place } from '../simulation/worlds'
 import { createSpindrift } from './spindrift'
 import type { Blast } from './wash'
 
@@ -173,8 +177,47 @@ function windSea(scene: Scene, water: ShaderMaterial, sea: Sea) {
   }
 }
 
+// Crater lakes, each a circle on dry land with water of its own inside.
+function craterLakes(water: ShaderMaterial) {
+  const lake = Array<number>(4 * lakeCount).fill(0),
+    colours = { lakeAbsorbs: Array<number>(3 * lakeCount).fill(0), lakeScatters: Array<number>(3 * lakeCount).fill(0), lakeBed: Array<number>(3 * lakeCount).fill(0) }
+  let place: Place | undefined, fire: Fire | undefined
+  const send = () => {
+    water.setArray4('lake', lake)
+    for (const [name, values] of Object.entries(colours)) water.setArray3(name, values)
+  }
+  send()
+  return {
+    /** The lakes stay where they are on the planet until the new chart is surveyed. */
+    move(to: Place | undefined, next: Fire | undefined) {
+      const shift = between(place, to)
+      for (let i = 0; i < lake.length; i += 4) {
+        if (!lake[i + 3]) continue
+        const [x, z] = shift(lake[i], lake[i + 1])
+        if (place && to && Number.isFinite(x + z)) ((lake[i] = x), (lake[i + 1] = z))
+        else lake[i + 3] = 0
+      }
+      place = to
+      fire = next
+      send()
+    },
+    show(found: Lake[]) {
+      lake.fill(0)
+      if (fire)
+        for (const [i, one] of found.entries()) {
+          const { absorbs, scatters, bed } = mineralsAt(fire, one)
+          lake.splice(4 * i, 4, ...one, 1)
+          colours.lakeAbsorbs.splice(3 * i, 3, ...absorbs)
+          colours.lakeScatters.splice(3 * i, 3, ...scatters)
+          colours.lakeBed.splice(3 * i, 3, ...bed)
+        }
+      send()
+    },
+  }
+}
+
 // How the land bends and shelters the waves, once per survey and wind.
-function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
+function shores(scene: Scene, water: ShaderMaterial, sea: Sea, found: (lakes: Lake[]) => void) {
   const blank = RawTexture.CreateRGBATexture(
     new Float32Array(4),
     1,
@@ -210,7 +253,9 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
   const hire = () => {
     worker = new Worker(new URL('./coast.worker.ts', import.meta.url), { type: 'module' })
     worker.onmessage = ({ data }: MessageEvent<CoastResult>) => {
-      if (data.id === asked) show(data.rows, data.cells)
+      if (data.id !== asked) return
+      show(data.rows, data.cells)
+      found(data.lakes)
     }
     worker.onerror = (e) => console.error(e.message || 'The coast could not be surveyed')
     return worker
@@ -358,7 +403,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'shallowsBox',
         'shoreOrigin',
         'hullAxis',
-        ...(rays ? ['surf', 'roller', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'ice', 'seaLevel'] : []),
+        ...(rays ? ['surf', 'roller', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'ice', 'seaLevel', 'lake', 'lakeAbsorbs', 'lakeScatters', 'lakeBed'] : []),
         ...airUniforms,
       ],
       samplers: [
@@ -378,7 +423,8 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const shoreOrigin = new Vector2()
   const bands = rays ? undefined : spectrumPair(scene, water)
   const winds = rays ? windSea(scene, water, sea) : undefined
-  const shore = rays ? shores(scene, water, sea) : undefined
+  const lakes = rays ? craterLakes(water) : undefined
+  const shore = rays ? shores(scene, water, sea, lakes!.show) : undefined
   const surf = new Vector4()
   const gustOrigin = new Vector2()
   const frozen = new Vector4()
@@ -519,11 +565,12 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     setGround(heights: BaseTexture) {
       if (rays) water.setTexture('terrain', heights)
     },
-    setSeabed(base: Elevations | undefined, mean: number, detail = false) {
+    setSeabed(base: (Elevations & { fire?: Fire }) | undefined, mean: number, detail = false, place?: Place) {
       coast.set(base, mean, detail)
       if (rays) water.setFloat('seaLevel', mean)
       if (detail) return
       ashore = !!base?.east.length
+      lakes?.move(place, base?.fire)
       shore?.set(base, mean)
     },
     dispose() {
