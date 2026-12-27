@@ -80,6 +80,28 @@ const fixture = {
         code=replace(code,'head.part.show!()', "head.part.show!()\n    report(head.part,'show',0)")
         code=replace(code,'checking ??= check(scene, head.snapshot, shaders)',"if(!checking)report(head.part,'check',0)\n    checking ??= check(scene, head.snapshot, shaders)")
         break
+      case 'land/tiles.ts':
+        if(!values.stages||!code.includes('    if (focused) opening = false'))return
+        // Distinguish a missing packet from a ready mesh temporarily
+        // held behind a neighbour by the stitched-edge constraints.
+        code=replace(code,'  let prioritizeView = false','  let shortage\n  let prioritizeView = false')
+        code=replace(code,'    if (focused) opening = false',`
+        shortage=undefined
+        if(under&&!focused){
+          const part=found.find(n=>Math.floor(eye.x/n.size)===n.x&&Math.floor(eye.z/n.size)===n.z)
+          const missing=[]
+          for(let k=0;k<4;k++){
+            const name=nameOf(under.level-1, 2*under.x+(k&1),2*under.z+(k>>1))
+            const piece=nodes.get(name)
+            if(!piece?.mesh)missing.push([name,piece?.asked?'waiting':'unqueued'])
+          }
+          shortage={target:under.name,source:part?.name,missing,top:under.high,
+            distance:distance(under,eye),height:eye.y,position:[eye.x,eye.z],
+            phase:[horizon,sprint,arriving,turning]}
+        }
+        if (focused) opening = false`)
+        code=replace(code,'        lensReady,','        lensReady, shortage,')
+        break
       case 'view/surface.ts':
         code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,')
         break
