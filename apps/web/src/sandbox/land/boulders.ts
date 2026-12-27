@@ -41,11 +41,14 @@ import { forms } from '../view/forms'
 const keep = 260
 /** Triangles kept around the camera. About a quarter are in view. */
 const budget = 800_000
+// A chart extends at most 16,384 fine tiles either way. Use a separate
+// signed 16-bit slot for each horizontal address, including the apron.
+const address = (level: number, x: number, z: number) => (level * 65536 + x) * 65536 + z
 /** How far stones sink at most when the camera is far from the ship. */
 const deepest = () => fall(16_000)
 
 type Node = RubbleKey & {
-  name: string
+  id: number
   size: number
   low: number
   high: number
@@ -53,6 +56,7 @@ type Node = RubbleKey & {
   from: number
   growth: number
   on: boolean
+  refined?: number
   selected: number
   submitted: number
   meshes: Mesh[]
@@ -60,6 +64,7 @@ type Node = RubbleKey & {
   data?: RubbleData
   face?: ReturnType<Faces['add']>
   triangles: number
+  widest?: number
   asked: boolean
   ready: boolean
   used: number
@@ -117,7 +122,7 @@ export function createBoulders(
   const seen: Seen[] = []
   let drawn = 0,
     change = 0
-  const nodes = new Map<string, Node>()
+  const nodes = new Map<number, Node>()
   let frame = 0,
     waiting = 0,
     issued = 0,
@@ -139,6 +144,18 @@ export function createBoulders(
     vertical = new Vector3(),
     lastUp = new Vector3()
   const planes = Array.from({ length: 4 }, () => new Vector3())
+  // Siblings share corners on a 4 m lattice. Cache the sampled terrain,
+  // not hundreds of rejected nodes and their lifecycle state.
+  const sampledAt = new Vector3(Infinity, 0, 0)
+  const elevations = new Map<number, number>()
+  function elevation(x: number, z: number) {
+    const k = x + z * 524288
+    const old = elevations.get(k)
+    if (old !== undefined) return old
+    const y = height!(x, z)
+    if (elevations.size < 4096) elevations.set(k, y)
+    return y
+  }
 
   for (const material of materials)
     material.onBindObservable.add((mesh) => {
@@ -158,8 +175,8 @@ export function createBoulders(
     })
 
   function node(level: number, x: number, z: number) {
-    const name = `${level}:${x}:${z}`
-    let n = nodes.get(name)
+    const id = address(level, x, z)
+    let n = nodes.get(id)
     if (!n) {
       // Coarse packets measure only their few largest stones. Those may
       // all be down in a valley, hundreds of metres below a ridge in the
@@ -170,10 +187,10 @@ export function createBoulders(
       if (height) {
         const u = x * size,
           v = z * size
-        const middle = height(u + size / 2, v + size / 2)
+        const middle = elevation(u + size / 2, v + size / 2)
         low = high = middle
         for (let corner = 0; corner < 4; corner++) {
-          const y = height(u + (corner & 1) * size, v + (corner >> 1) * size)
+          const y = elevation(u + (corner & 1) * size, v + (corner >> 1) * size)
           low = Math.min(low, y)
           high = Math.max(high, y)
         }
@@ -184,7 +201,7 @@ export function createBoulders(
         level,
         x,
         z,
-        name,
+        id,
         size,
         low,
         high,
@@ -199,9 +216,7 @@ export function createBoulders(
         ready: false,
         used: frame,
       }
-      nodes.set(name, n)
     }
-    n.used = frame
     return n
   }
   function distance(n: Node, eye: Vector3) {
@@ -214,17 +229,18 @@ export function createBoulders(
   }
 
   function receive(key: RubbleKey, d: RubbleData) {
-    const n = nodes.get(`${key.level}:${key.x}:${key.z}`)
+    const n = nodes.get(address(key.level, key.x, key.z))
     if (!n?.asked || n.ready) return
     n.asked = false
     waiting--
     stale = true
     dispatch()
     if (n.used < frame) {
-      nodes.delete(n.name)
+      nodes.delete(n.id)
       return
     }
     n.ready = true
+    n.widest = d.stones[11] ?? 0
     if (!height) {
       n.low = d.origin[1] - n.size
       n.high = d.origin[1] + n.size
@@ -249,7 +265,8 @@ export function createBoulders(
       Constants.TEXTURE_NEAREST_SAMPLINGMODE,
       Constants.TEXTURETYPE_FLOAT,
     )
-    const shape = new Geometry('Stones ' + n.name, scene)
+    const name = `${n.level}:${n.x}:${n.z}`
+    const shape = new Geometry('Stones ' + name, scene)
     const buffer = new Buffer(engine, d.vertices, false, stride, false, false, true)
     const part = (kind: string, offset: number, size: number, type: number, normalized: boolean) =>
       shape.setVerticesBuffer(
@@ -277,7 +294,7 @@ export function createBoulders(
       new Vector3((n.x + 1) * n.size + pad, d.high, (n.z + 1) * n.size + pad),
     )
     n.meshes = materials.map((material) => {
-      const mesh = new Mesh(material.name + ' ' + n.name, scene)
+      const mesh = new Mesh(material.name + ' ' + name, scene)
       mesh.parent = root
       mesh.isPickable = false
       mesh.material = material
@@ -311,20 +328,41 @@ export function createBoulders(
     n.face?.drop()
     for (const mesh of n.meshes) mesh.dispose()
     n.rows?.dispose()
-    nodes.delete(n.name)
+    nodes.delete(n.id)
   }
 
   const wanted: { n: Node; rank: number }[] = []
+  let pending = 0
+  // Only six jobs can start between two poses. Retain that prefix in
+  // stable priority order and count the rest for readiness and telemetry.
+  function request(n: Node, rank: number) {
+    pending++
+    let i = wanted.length
+    while (i > 0) {
+      const prior = wanted[i - 1]
+      if (prior.rank < rank || (prior.rank === rank && prior.n.level >= n.level)) break
+      i--
+    }
+    if (i >= 6) return
+    wanted.splice(i, 0, { n, rank })
+    if (wanted.length > 6) wanted.pop()
+  }
   // Refill between frames. A camera move replaces only the unsent work.
   function dispatch() {
     while (waiting < 3 && issued < 6 && wanted.length) {
       const { n } = wanted.shift()!
+      nodes.set(n.id, n)
+      pending--
       n.asked = true
       waiting++
       issued++
       ask({ level: n.level, x: n.x, z: n.z })
     }
   }
+  // A missing intermediate packet can be bypassed when the eye already
+  // needs the children. Remember these branches across a quick retreat
+  // until the replacement parent is actually resident.
+  let branches = new Set<number>(), nextBranches = new Set<number>()
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[], limitWidth: number, group?: number, measured = true): boolean {
     // The chart grows around a port. Retain children of a western or
@@ -337,8 +375,10 @@ export function createBoulders(
     const d = distance(n, eye)
     // Hold a ring for quick reversals. Spend the extra reach where the
     // lens can see it, including ground directly below a descending ship.
-    let range = detail
-    if (width && detail > 1 && d >= 0.7 * n.size) {
+    const reach = limitWidth / smallest(detail)
+    if (d > reach) return true
+    const under = Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z
+    if (width && detail > 1 && d > 0 && !under) {
       const x = (n.x + 0.5) * n.size - eye.x,
         y = (n.low + n.high) * 0.5 - eye.y,
         z = (n.z + 0.5) * n.size - eye.z
@@ -346,43 +386,67 @@ export function createBoulders(
       // above the top edge, especially with the ship aimed downwards.
       // Keep the real four sides, with a guard for turning and overhang.
       for (const p of planes) {
-        const edge = (Math.abs(p.x) + Math.abs(p.z)) * (n.size / 2 + limitWidth) +
-          Math.abs(p.y) * ((n.high - n.low) / 2 + limitWidth)
-        if (p.x * x + p.y * y + p.z * z < -edge) {
-          range = 0.7
-          break
-        }
+        const edge = (Math.abs(p.x) + Math.abs(p.z)) * n.size / 2 +
+          Math.abs(p.y) * (n.high - n.low) / 2 + limitWidth
+        if (p.x * x + p.y * y + p.z * z < -edge) return true
       }
     }
-    const reach = limitWidth / smallest(range)
-    if (d > reach) return true
+    n.used = frame
     // Let the family under the ship refine before the farthest roots.
     // Finer siblings share one rank because none can replace the parent
     // until the entire group has arrived.
     const rank = group ?? (2 * d) / reach - 1
-    // Request the parent first but keep using its cached children. Do not
-    // sample a whole missing branch of terrain just to queue the root.
-    if (measured && !partial && !n.ready && !n.asked) wanted.push({ n, rank })
-    if (n.level > 0 && (partial || d < range * n.size)) {
-      if (!partial && !n.ready) {
+    // The child contains all inherited widths as well as the new ones.
+    // Skip the redundant packet well inside a split, keeping the direct
+    // column and glacier towers for immediate ground contact.
+    const direct = width > 0 && detail > 1 && n.level > 0 && n.level < top &&
+      !under && !n.ready && !n.asked && d < (detail - .5) * n.size
+    if (measured && !partial && !direct && !n.ready && !n.asked) {
+      request(n, under ? -1 : rank)
+    }
+    const holding = !n.ready && branches.has(n.id)
+    if (n.level > 0 && (partial || holding || d < detail * n.size)) {
+      if (!partial && !direct && !holding && !n.ready) {
         let cached = false
         for (let k = 0; k < 4 && !cached; k++)
-          cached = nodes.has(`${n.level - 1}:${2 * n.x + (k & 1)}:${2 * n.z + (k >> 1)}`)
+          cached = nodes.has(address(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))
         if (!cached) return false
       }
       const at = out.length
       // Favour the nearest group and the view ahead by up to half a diagonal.
       const x = (n.x + 0.5) * n.size - eye.x,
         z = (n.z + 0.5) * n.size - eye.z
-      const under = Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z
       const facing = under ? 1 : (x * gaze.x + z * gaze.z) / Math.max(1, Math.hypot(x, z))
       const priority = Math.max(rank, d / n.size - Math.SQRT1_2 * facing)
       let whole = true
+      // Rows are sorted by diameter. Even an empty parent only excludes
+      // stones at least as wide as its own cutoff. Finer stones and their
+      // terrain heights are independent of those measured above.
+      const childWidth = n.ready
+        ? Math.min(limitWidth, Math.max(n.widest ?? 0, least * 2 ** n.level))
+        : limitWidth
       for (let k = 0; k < 4; k++) {
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1))
-        whole = visit(child, eye, out, limitWidth, priority, measured && (n.ready || partial)) && whole
+        whole = visit(child, eye, out, childWidth, priority, measured && (n.ready || partial || direct)) && whole
       }
-      if (whole) return true
+      if (!n.ready && (direct || holding)) {
+        if (out.length > at) nextBranches.add(n.id)
+        return whole
+      }
+      if (whole || (n.ready && !n.data)) {
+        if (n.data) n.refined = frame
+        return true
+      }
+      // A pull-up can uncover an unsent sibling. Retain the previously
+      // refined family through that refill. Otherwise an entire slope can
+      // blink back to just its largest rock for a single missing quarter.
+      if (n.ready && (n.refined === frame - 1 || branches.has(n.id))) {
+        for (let i = at; i < out.length; i++) {
+          if (!out[i].data) continue
+          n.refined = frame
+          return true
+        }
+      }
       // Until all four quarters are here the coarse tile stays.
       out.length = at
     }
@@ -497,9 +561,9 @@ export function createBoulders(
     const span = lens ? height * engine.getAspectRatio(lens) : 0
     if (
       still &&
-      Math.abs(span - width) < 0.02 && Math.abs(height - heightOfView) < 0.02 &&
-      Vector3.DistanceSquared(vertical, lastUp) < 0.0016 &&
-      Vector3.DistanceSquared(gaze, lastGaze) < 0.0016
+      Math.abs(span - width) < 0.005 && Math.abs(height - heightOfView) < 0.005 &&
+      Vector3.DistanceSquared(vertical, lastUp) < 0.0001 &&
+      Vector3.DistanceSquared(gaze, lastGaze) < 0.0001
     )
       return
     width = span
@@ -507,18 +571,25 @@ export function createBoulders(
     if (lens) {
       lens.getDirectionToRef(right, across)
       // Keep enough room for the turn and lens changes allowed above.
-      const guard = (slope: number) => Math.tan(Math.min(1.56, Math.atan(slope) + 0.07))
+      const turning = Vector3.DistanceSquared(gaze, lastGaze) > 0.0016
+      const guard = (slope: number) => Math.tan(Math.min(1.56, Math.atan(slope) + (turning ? .07 : .02)))
       gaze.scaleToRef(guard(span), planes[0]).addToRef(across, planes[0])
       gaze.scaleToRef(guard(span), planes[1]).subtractToRef(across, planes[1])
       gaze.scaleToRef(guard(height), planes[2]).addToRef(vertical, planes[2])
       gaze.scaleToRef(guard(height), planes[3]).subtractToRef(vertical, planes[3])
+      for (const p of planes) p.normalize()
     }
     lastUp.copyFrom(vertical)
     lastGaze.copyFrom(gaze)
+    if (elevations.size >= 4096 || Vector3.DistanceSquared(eye, sampledAt) > (side * 2 ** top) ** 2) {
+      elevations.clear()
+      sampledAt.copyFrom(eye)
+    }
     last.copyFrom(eye)
     frame++
     issued = waiting
-    wanted.length = 0
+    pending = wanted.length = 0
+    nextBranches.clear()
     const out: Node[] = []
     // Ordinary roots start one level lower. Never request or draw both
     // a glacier root and its rock-only children as independent families.
@@ -537,6 +608,9 @@ export function createBoulders(
     }
     roots(coarsest, largest)
     if (icy) roots(top, widest)
+    const previous = branches
+    branches = nextBranches
+    nextBranches = previous
     const next = new Set(out)
     for (const n of out) {
       if (!n.data || shown.has(n)) continue
@@ -545,7 +619,7 @@ export function createBoulders(
       for (let level = n.level + 1; level <= top; level++) {
         u = Math.floor(u / 2)
         v = Math.floor(v / 2)
-        const above = nodes.get(level + ':' + u + ':' + v)
+        const above = nodes.get(address(level, u, v))
         if (!above || !shown.has(above)) continue
         n.from = above.growth < 1 ? above.from : least * 2 ** level
         n.growth = above.growth < 1 ? above.growth : 0
@@ -566,22 +640,19 @@ export function createBoulders(
       const pressure = Math.max(sum / budget, active / keep)
       if (pressure > 1)
         limit = Math.max(split[1], Math.min(limit, detail * Math.max(0.8, Math.sqrt(0.95 / pressure))))
-      else if (!wanted.length && !waiting && pressure < 0.6)
+      else if (!pending && !waiting && pressure < 0.6)
         limit = Math.min(split[0], limit * 1.08)
     }
-    wanted.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)
     stale = Math.abs(Math.min(limit, target) - detail) > 0.015
     dispatch()
     if (nodes.size > keep) {
-      // Empty placeholders from zooming over a new area have no GPU cost.
-      // Discard abandoned ones before evicting any completed tiles.
+      // Only dispatched jobs and completed tiles enter the resident map.
       const old: Node[] = []
       let resident = 0
       for (const n of nodes.values()) {
         if (n.ready) resident++
         if (n.used === frame || n.asked) continue
         if (n.ready) old.push(n)
-        else nodes.delete(n.name)
       }
       if (resident > keep) {
         old.sort((a, b) => a.used - b.used)
@@ -616,7 +687,7 @@ export function createBoulders(
         triangles,
         kept: nodes.size,
         waiting,
-        wanted: wanted.length,
+        wanted: pending,
         detail,
         near: seen.length,
         drawn,
@@ -644,13 +715,16 @@ export function createBoulders(
       return waiting !== 0
     },
     get complete() {
-      return !stale && !waiting && !wanted.length
+      return !stale && !waiting && !pending
     },
     dispose() {
       if (disposed) return
       disposed = true
       shown.clear()
-      seen.length = wanted.length = waiting = 0
+      branches.clear()
+      nextBranches.clear()
+      elevations.clear()
+      seen.length = wanted.length = pending = waiting = 0
       for (const n of [...nodes.values()]) drop(n)
       faces?.dispose()
       for (const material of materials) material.dispose()
