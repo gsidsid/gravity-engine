@@ -1,3 +1,4 @@
+import { reserves } from '../citykit/mobility/survey'
 import { forecourt } from '../citykit/layers/forecourt'
 import { shopSign } from '../citykit/tenants/streets'
 import { profile, silhouette } from './promenade/profiles'
@@ -265,6 +266,8 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
   const vacant: Bounds[] = []
   const doors: Bounds[] = []
   reservePiers(c, w, vacant)
+  const rail = reserves(c,w)
+  if (rail) vacant.push(...rail)
   for (let j = start; j < start + count; j++) {
     const lot = address(c, j)
     frontage(lots, doors, lot)

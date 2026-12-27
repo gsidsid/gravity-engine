@@ -1,5 +1,6 @@
 import {gateBoxes,type Gate} from './admiralty/survey.ts'
 import {motorwayBoxes,type Station} from './motorways/section.ts'
+import { regionalBoxes } from '../citykit/mobility/survey.ts'
 import { orbitBoxes } from '../citykit/orbits/survey.ts'
 import { section } from './galleries/section.ts'
 import { connectorBoxes } from '../citykit/connectors/survey.ts'
@@ -199,6 +200,7 @@ export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=
   if(!perimeter){
     // Each range filter here only removes boxes. An empty result in the
     // larger window proves every contained query empty, too.
+    if(city.trunks?.length)yield* regionalBoxes(city,range)
     if(window)window.motorway??=!motorwayBoxes(city,window.area).next().done
     if(window?.motorway!==false)yield* motorwayBoxes(city,range)
     if(window)window.orbit??=!orbitBoxes(city,window.area).next().done
