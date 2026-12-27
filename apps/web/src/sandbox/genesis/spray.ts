@@ -165,7 +165,7 @@ vec4 frond(vec2 uv,vec3 n,uint key){
   float roof=clamp(c/max(.05,w),-1.,1.);
   vec3 top=normalize(n+ahead*(.55*roof+.9*(h.y-.5))*(1.-.7*blur)+aside*side*(.12+.5*t*t+.5*(h.z-.5)+fold_));
   organN=dot(n,organEye)<0.?-top:top;
-  organGloss=organCut.w*(1.-blur);
+  organGloss=organMiddle.z*(1.-blur);
   return vec4(.47+.12*shine*(1.-blur)+.08*h.z,1.,0.,cover);
 }
 /** A branch of a loose seed head: threads that sweep forward, each with a row of
@@ -282,7 +282,7 @@ vec4 blade(vec2 at,vec3 n,vec4 r,uint key){
   float x=min(1.,y/max(.02,here));
   // Leaves that tear easily have many thin veins that run straight out.
   float many=mix(11.,34.,split)+5.*r.x,v=(at.y-.16*y*(1.+y)*(1.-split))*many+side*.19+.12*sin(9.*at.y+6.*r.y);
-  float nth=floor(v),c=v-nth-.5,foot=fwidth(v),seen=1.-smoothstep(.12,.45,foot),wide_=fwidth(at.x)/max(.05,here);
+  float nth=floor(v),c=v-nth-.5,foot=fwidth(v),seen=1.-smoothstep(.12,.45,foot),wide_=fwidth(at.x)/max(.05,here),fine_=fwidth(at.y);
   vec4 h=fate(key,uint(int(nth)*2+int(side)+900));
   float cover=1.,rim=0.;
   // Tears end at some depth and gape towards the edge.
@@ -296,13 +296,15 @@ vec4 blade(vec2 at,vec3 n,vec4 r,uint key){
   float bite=(x-1.+.3*max(0.,sin(at.y*(9.+8.*r.z)+20.*r.x+side)-.62)*step(.55,r.w)+.03*sin(at.y*71.+side))*3.;
   cover*=1.-clamp(bite/max(.02,3.*wide_)+.5,0.,1.)*step(.55,r.w);
   vec2 p=vec2(at.x*organ.w*4.,at.y);
-  for(int i=0;i<4;i++){
+  // Holes fade out before they are smaller than a pixel.
+  float near_=1.-smoothstep(.01,.025,fine_);
+  if(near_>0.)for(int i=0;i<4;i++){
     vec4 q=fate(key,uint(700+i));
     if(q.w<.5)continue;
     vec2 d=p-vec2((q.x*1.5-.75)*organ.w*4.,.16+.68*q.y);
     float turn_=atan(d.y,d.x),size=(.008+.026*q.z*q.z)*(1.+.22*sin(turn_*2.+9.*q.x)+.16*sin(turn_*3.+17.*q.y)+.1*sin(turn_*7.+31.*q.y)),in_=size-length(d);
-    cover*=1.-clamp(in_/max(.002,fwidth(at.y))+.5,0.,1.);
-    rim=max(rim,smoothstep(-.012,0.,in_));
+    cover*=1.-near_*clamp(in_/max(.002,fine_)+.5,0.,1.);
+    rim=max(rim,near_*smoothstep(-.012,0.,in_));
   }
   float rib=1.-smoothstep(.012,.035+fwidth(at.x),y),vein=seen*smoothstep(.38,.5,abs(c));
   // Cross veins join two side veins like the rungs of a ladder.
@@ -312,7 +314,7 @@ vec4 blade(vec2 at,vec3 n,vec4 r,uint key){
   vec3 top=normalize(n+on*(.85*c*seen+.1*sin(at.y*13.+7.*x+6.*r.x))+out_*(.2*e*(1.-4.*e*e)*2.6*net-.45*(1.-smoothstep(.0,.13,y))+.12*sin(7.*y+5.*at.y+6.*r.y)));
   bool back=dot(n,organEye)<0.;
   organN=back?-top:top;
-  organGloss=back?0.:organCut.w*(1.-.6*rim);
+  organGloss=back?0.:organMiddle.z*(1.-.6*rim);
   // Algae and dust lie in soft spots on old leaves.
   float spot=smoothstep(.72,1.,sin(p.x*61.+9.*r.x+2.*sin(p.y*23.))*sin(p.y*47.+7.*r.y+2.*sin(p.x*37.))+.35*r.z);
   float worn_=max(rim,smoothstep(.9,1.,x)*smoothstep(.45,.8,r.w));
@@ -330,7 +332,8 @@ vec4 strap(vec2 uv,vec3 n,uint key){
   if(organCut.y>.105&&organCut.y<.99){
     float half_=floor(organ.z*1023.98+.5);
     if(half_>.5)x=half_<1.5?uv.x-1.:uv.x;
-    return blade(vec2(x,uv.y),n,r,key);
+    // Thick flesh has no veins to see and does not tear.
+    if(organCut.w>-.5)return blade(vec2(x,uv.y),n,r,key);
   }
   float fibre=sin(uv.x*(37.+20.*r.x)+6.*r.y)*.6+sin(uv.x*91.+9.*r.z)*.4;
   organFlesh=organCut.w<-.5;
@@ -464,7 +467,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       [
         'vec3 leaf=leafTint(species,seed)*lively(species,seed);',
         `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
-  organKind=organShow(code);organCut=organKind<.5?kindBlade[kindAt(species)]:kindCut[kindAt(species)];organRind=kindRind[kindAt(species)];organMiddle=organKind>2.5&&organKind<3.5?vec3(kindEdge[kindAt(species)],0.):kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
+  organKind=organShow(code);organCut=organKind<.5?kindBlade[kindAt(species)]:kindCut[kindAt(species)];organRind=kindRind[kindAt(species)];organMiddle=organKind<1.5||organKind>2.5&&organKind<3.5?kindEdge[kindAt(species)]:kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
   organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`,
       ],
       // A small plant stands in the shade of the trees with all of its height.

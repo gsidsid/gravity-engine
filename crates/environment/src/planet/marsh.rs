@@ -22,6 +22,12 @@ pub(super) struct Wet {
     pub pool_m: f64,
 }
 
+/// Height of the water over land of which a `share` is wet enough, where the
+/// wettest has it at `full_m`. It touches no ground where the share is 0.
+pub(super) fn level(full_m: f64, share: f64) -> f64 {
+    (full_m + MARGIN_M) * fade(share / 0.9) - MARGIN_M
+}
+
 /// The land at `field` that stood at `height_m`, with water up to `level_m`.
 pub(super) fn flood(seed: u32, field: [f64; 3], height_m: f64, level_m: f64, spacing: f64) -> Wet {
     let above = height_m - level_m;
@@ -58,7 +64,7 @@ pub(super) fn flood(seed: u32, field: [f64; 3], height_m: f64, level_m: f64, spa
     // Mud and peat have filled most basins almost up to the water. Those are
     // the swamps. Deep ones, and the middle of some others, are open lakes.
     let mud = fade((0.42 - noise(seed ^ 0x11d3_7e05, field.map(|v| v / 2300.)).v) / 0.2)
-        * (1. - fade((below - 90.) / 50.));
+        * (1. - fade((below - 125.) / 60.));
     let lake = below * (1. - mud);
     let depth = 2.2 * lake / (lake + 4.) + 0.1 * mud * fade(below / 2.);
     let floor = raised * (1. - fade((lake - 3.) / 9.)) - depth;
@@ -101,7 +107,7 @@ mod tests {
         }
         assert!(pools > 1000 && mud > 300, "{pools} {mud}");
         assert_eq!(at(0, 106.).height_m, 106.);
-        // A basin of 160 m is too deep to have filled up.
-        assert!(at(0, -60.).pool_m > 1.);
+        // A basin of 200 m is too deep to have filled up.
+        assert!(at(0, -100.).pool_m > 1.);
     }
 }

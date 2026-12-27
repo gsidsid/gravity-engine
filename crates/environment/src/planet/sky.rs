@@ -9,8 +9,8 @@ use super::{
     Chart, Planet, Zone, fade,
     kinds::Causes,
     noise, rotate,
-    season::{EARTH_DEG, Season},
-    storm::Odds,
+    season::Season,
+    storm::{Odds, Pack},
     weather::rotate_x,
 };
 use crate::medium::Substance;
@@ -29,6 +29,8 @@ const REACH: f64 = 0.082;
 const BROAD_M: f64 = 15_000.;
 /// The land is read for this as a view with samples this far apart.
 const LAND_M: f64 = 1000.;
+/// Corners of a tetrahedron, which stand evenly around a place.
+const SPREAD: [[f64; 3]; 4] = [[1., 1., 1.], [1., -1., -1.], [-1., 1., -1.], [-1., -1., 1.]];
 
 /// What the climate, the date and the passing weather make of a place, before
 /// any storm. All of it is smooth in place and time.
@@ -87,15 +89,23 @@ impl Regime {
 
 impl Planet {
     fn season(&self) -> Season {
-        self.spec.globe.map(|g| g.season).unwrap_or_default()
+        self.spec.seasons.unwrap_or_default()
     }
 
     /// How far into its summer a place is: 1 in the middle of it, -1 in the
-    /// middle of winter, both as on the Earth. A planet that leans more goes
-    /// further. The north has its summer at time zero.
+    /// middle of winter. The north has its summer at time zero.
     fn summer(&self, body: Vec3, t: i64) -> f64 {
-        let lean = self.season().sun(t as f64 * 1e-6) / EARTH_DEG.to_radians().sin();
-        lean * (2. * fade((body.z / 0.3 + 1.) / 2.) - 1.)
+        let turn = self.season().turn(t as f64 * 1e-6);
+        turn * (2. * fade((body.z / 0.3 + 1.) / 2.) - 1.)
+    }
+
+    /// Moisture that the time of the year adds to the mean of a wet place, and
+    /// how far into its summer the place is, from 1 to -1.
+    pub fn season_at(&self, body: Vec3, t: i64) -> [f64; 2] {
+        let (summer, z) = (self.summer(body, t), body.z.abs());
+        // The rains of the tropics follow the sun.
+        let belt = fade((z - 0.05) / 0.12) * (1. - fade((z - 0.3) / 0.15));
+        [0.14 * summer * belt, summer]
     }
 
     /// Pressure as a number from -1 in a high to 1 in a low. `air` drifts with
@@ -139,13 +149,38 @@ impl Planet {
             let key = [point.x, point.y, point.z].map(|v| v as i64);
             let away = at - point;
             let land = self.broad.at(key, || {
-                let up = point.normalize();
-                let ground = self.kept.lend(|memo| self.sample(up, LAND_M, memo));
-                ground.height_m.max(0.)
+                // One place could be a peak or the floor of a valley.
+                let mean = |memo: &mut super::Memo| {
+                    let near = SPREAD.map(|by| (point + Vec3::from(by) * 0.33).normalize());
+                    near.map(|up| self.sample(up, LAND_M, memo).height_m.max(0.))
+                };
+                self.kept.lend(mean).iter().sum::<f64>() / SPREAD.len() as f64
             });
             sum += weight(away.x) * weight(away.y) * weight(away.z) * land;
         }
         sum
+    }
+
+    /// Usual warmth of a place on a day of the year, at the height of the plains.
+    fn usual_k(&self, body: Vec3, zone: &Zone, t: i64) -> f64 {
+        // Land and sea store half of what a nearer star would warm them by.
+        let near = self.season().nearness(t as f64 * 1e-6).powf(0.25) - 1.;
+        zone.yearly_k * (1. + 0.5 * near) + (zone.kelvin - zone.yearly_k) * self.summer(body, t)
+    }
+
+    /// Snow that the cold season has laid on the land around a place. It comes and
+    /// goes a month of the Earth's year after the warmth, and dry land has little.
+    pub(super) fn pack(&self, body: Vec3, zone: &Zone, t: i64) -> Pack {
+        let d = &self.spec;
+        let rain = d.medium().condensate.unwrap_or(Substance::WATER);
+        let past = t.saturating_sub((self.season().year_s / 12. * 1e6) as i64);
+        let lapse = d.climate.lapse_k_per_km.max(0.1) * 1e-3;
+        let from_m = (self.usual_k(body, zone, past) - rain.melt_k) / lapse;
+        Pack {
+            depth_m: 0.45 * fade((zone.moist - 0.05) / 0.45),
+            from_m,
+            full_m: from_m + 5. * rain.scale() / lapse,
+        }
     }
 
     /// Weather of a place from its climate, at the height of the plains.
@@ -155,18 +190,14 @@ impl Planet {
         // Kelvins count from the melting point, and shrink with it.
         let above = |k: f64| (k - rain.melt_k) / rain.scale();
         let z = body.z.abs();
-        let summer = self.summer(body, t);
-        // Land and sea store half of what a nearer star would warm them by.
-        let near = self.season().nearness(t as f64 * 1e-6).powf(0.25) - 1.;
-        let kelvin = zone.yearly_k * (1. + 0.5 * near) + (zone.kelvin - zone.yearly_k) * summer;
+        let [rains, summer] = self.season_at(body, t);
+        let kelvin = self.usual_k(body, zone, t);
         // Lows are deep between the trade winds and the pole, and weak elsewhere.
         let track = 0.35 + 0.65 * fade((z - 0.4) / 0.2) * (1. - 0.4 * fade((z - 0.85) / 0.1));
         let air = self.air(body, t);
         let here = self.low(air, t);
         let low = track * here;
-        // The rains of the tropics follow the sun.
-        let belt = fade((z - 0.05) / 0.12) * (1. - fade((z - 0.3) / 0.15));
-        let moist = (zone.moist + 0.14 * summer * belt * fade(zone.moist / 0.3)).clamp(0., 1.);
+        let moist = (zone.moist + rains * fade(zone.moist / 0.3)).clamp(0., 1.);
         let km = d.radius_m / 60_000.;
         let patch = noise(
             &self.weather,
@@ -208,16 +239,19 @@ impl Planet {
             * calm
             * (1. - 0.75 * warm)
             * (1. - fade(falls_mm_h / 1.5));
+        // What people decided for this place comes last.
+        let own = self.places.weather_at(body);
         Ok(Regime {
             kelvin: kelvin - 3.5 * low * rain.scale(),
             wind_m_s,
             humidity,
             low,
-            cloud,
+            cloud: (cloud * own.cloud("low")).min(1.),
             convection,
-            cirrus,
-            falls_mm_h,
-            fog,
+            cirrus: (cirrus * own.cloud("veil")).min(1.),
+            // Without cloud there is no rain, and more cloud alone brings none.
+            falls_mm_h: falls_mm_h * own.cloud("low").min(1.),
+            fog: (fog * own.fog).min(1.),
             track,
             warm,
         })
@@ -252,6 +286,10 @@ impl Planet {
         ];
         let kinds = self.spec.weather.iter().flat_map(|w| &w.kinds);
         let mut all: Vec<_> = kinds.map(|k| k.chance(&causes)).collect();
+        let own = self.places.weather_at(origin);
+        for c in &mut all {
+            c.odds *= own.storm(c.kind.name());
+        }
         // There is room for one storm at a time.
         let sum: f64 = all.iter().map(|c| c.odds).sum();
         for c in &mut all {
@@ -379,7 +417,8 @@ mod tests {
                     assert!((x - y).abs() < most, "{name}: {x} {y}");
                 };
                 near(w[0].cloud, w[2].cloud, 0.5, "cover");
-                near(w[0].cloud_top_m, w[2].cloud_top_m, 2800., "top");
+                // Real towers climb at 5 m/s, and those of warm summers get high.
+                near(w[0].cloud_top_m, w[2].cloud_top_m, 3000., "top");
                 near(w[0].cloud_cell_m, w[2].cloud_cell_m, 9000., "cell");
             }
             showers += all
@@ -513,13 +552,13 @@ mod tests {
     fn bare_land_is_windier_than_forest_and_the_poles_have_wind() {
         let p = sized(1_000_000.);
         let (mut bare, mut grown, mut polar) = (vec![], vec![], vec![]);
-        for i in 0..600 {
-            let z = 1. - (2. * f64::from(i) + 1.) / 600.;
+        for i in 0..1800 {
+            let z = 1. - (2. * f64::from(i) + 1.) / 1800.;
             let (s, c) = (f64::from(i) * 2.399963).sin_cos();
             let r = (1. - z * z).sqrt();
             let up = Vec3::new(r * c, r * s, z);
             let ground = p.surface(up).unwrap().height_m;
-            if ground < 40. || ground > 1500. {
+            if !(40. ..=1500.).contains(&ground) {
                 continue;
             }
             let w = over(&p, up, ground + 10., 3 * DAY);
@@ -531,7 +570,9 @@ mod tests {
             // It is the wind that someone standing there would measure.
             assert!((east - w.steady_m_s[0]).abs() < 0.6 && (south - w.steady_m_s[2]).abs() < 0.6);
             let zone = p.climate_at(up).unwrap();
-            let speed = east.hypot(south) / zone.wind_m_s[0].hypot(zone.wind_m_s[1]).max(3.);
+            // Against the wind high above, lows and all, only the ground counts.
+            let [e, n] = p.regime(up, &zone, 3 * DAY).unwrap().wind_m_s;
+            let speed = east.hypot(south) / e.hypot(n).max(3.);
             if zone.moist < 0.15 {
                 bare.push(speed);
             } else if zone.moist > 0.6 && zone.kelvin > 288. {
@@ -545,9 +586,11 @@ mod tests {
         assert!(bare.len() > 5 && grown.len() > 5 && polar.len() > 5);
         assert!(
             mean(&bare) > 1.15 * mean(&grown),
-            "{} {}",
+            "{} of {}, {} of {}",
             mean(&bare),
-            mean(&grown)
+            bare.len(),
+            mean(&grown),
+            grown.len()
         );
         assert!(mean(&polar) > 3., "{}", mean(&polar));
     }
@@ -574,23 +617,46 @@ mod tests {
     }
 
     #[test]
+    fn winter_brings_the_snow_line_down() {
+        let p = globe();
+        let (mut fell, mut wet) = (0, 0);
+        for lon in (0..360).step_by(10) {
+            let up = place(50., f64::from(lon));
+            let zone = p.climate_at(up).unwrap();
+            let [summer, winter] = [4, 30].map(|day| p.pack(up, &zone, day * DAY));
+            assert_eq!(summer.depth_m, winter.depth_m);
+            assert!(winter.from_m < summer.from_m - 1000.);
+            fell += i32::from(winter.at(0.) > 0.);
+            wet += i32::from(summer.at(0.) == 0.);
+            assert!(winter.at(6000.) >= winter.at(3000.) && winter.at(1e5) == winter.depth_m);
+        }
+        assert!(fell > 9 && wet > 27, "{fell} {wet}");
+        let ground = |day: i64| p.ground_weather(place(50., 20.), day * DAY, 300.).unwrap();
+        assert!(ground(30).snow_m >= ground(30).pack.at(0.));
+        // The line lies far above the land of the tropics.
+        let up = place(5., 20.);
+        assert!(p.pack(up, &p.climate_at(up).unwrap(), 0).from_m > 2500.);
+    }
+
+    #[test]
     fn the_lean_and_the_orbit_make_the_seasons() {
         let made = |tilt_deg: f64, eccentricity: f64| {
             let mut spec = globe().definition().clone();
-            let season = &mut spec.globe.as_mut().unwrap().season;
+            let season = spec.seasons.as_mut().unwrap();
             (season.tilt_deg, season.eccentricity) = (tilt_deg, eccentricity);
             spec.build().unwrap()
         };
+        let half = (0.5 * globe().definition().seasons.unwrap().year_s * 1e6) as i64;
         let swing = |p: &Planet, latitude: f64| {
             let up = place(latitude, 20.);
             let zone = p.climate_at(up).unwrap();
-            let of = |days: i64| {
-                let r = p.regime(up, &zone, days * DAY).unwrap();
+            let of = |t: i64| {
+                let r = p.regime(up, &zone, t).unwrap();
                 r.kelvin + 3.5 * r.low
             };
-            of(0) - of(183)
+            of(0) - of(half)
         };
-        let earth = made(23.44, 0.);
+        let earth = made(23.44, Season::EARTH.eccentricity);
         assert_eq!(swing(&earth, 55.), swing(&globe(), 55.));
         assert!(swing(&earth, 55.) > 15. && swing(&earth, -55.) < -15.);
         // Without a lean the year is even, and a strong one makes it harsh.
@@ -604,14 +670,15 @@ mod tests {
     #[test]
     fn summer_changes_sides_after_half_a_year() {
         let p = globe();
-        let kelvin = |lat: f64, day: i64| {
+        let year_us = p.definition().seasons.unwrap().year_s * 1e6;
+        let kelvin = |lat: f64, part: f64| {
             let up = place(lat, 30.);
             let zone = p.climate_at(up).unwrap();
-            p.regime(up, &zone, day * DAY).unwrap().kelvin
+            p.regime(up, &zone, (part * year_us) as i64).unwrap().kelvin
         };
-        assert!(kelvin(55., 0) > kelvin(55., 183) + 12.);
-        assert!(kelvin(-55., 0) < kelvin(-55., 183) - 12.);
-        assert!((kelvin(1., 0) - kelvin(1., 183)).abs() < 6.);
+        assert!(kelvin(55., 0.) > kelvin(55., 0.5) + 12.);
+        assert!(kelvin(-55., 0.) < kelvin(-55., 0.5) - 12.);
+        assert!((kelvin(1., 0.) - kelvin(1., 0.5)).abs() < 6.);
     }
 
     #[test]

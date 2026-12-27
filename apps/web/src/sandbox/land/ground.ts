@@ -12,6 +12,7 @@ import { mereGLSL } from './mere'
 import { desertGLSL } from './desert'
 import { volcanicGLSL } from './volcanic'
 import { heathGLSL } from './heath'
+import { sereGLSL } from './sere'
 import { forestGLSL } from '../genesis/forest'
 import { gravelShader } from './gravel'
 import { siteNoise, yardOutline } from '../port/weathering'
@@ -47,7 +48,16 @@ void main(){
   // Far ground sinks with the planet. Its texture and light stay in place.
   vec3 sunk=position;
   sunk.y-=fall((world*vec4(position,1.)).xyz);
+#ifdef SHORE
+  // Many kilometres away the depth buffer can't tell the bed of a shallow sea
+  // from its surface. There the bed moves off along the line of sight, which
+  // changes nothing in the picture but what lies in front.
+  vec3 sight=(world*vec4(sunk,1.)).xyz-cameraPosition;
+  vec3 set=sunk+sight*smoothstep(0.,1.5,SHORE-position.y)*max(0.,length(sight)-1500.)*6e-6;
+  gl_Position=worldViewProjection*vec4(set,1.);
+#else
   gl_Position=worldViewProjection*vec4(sunk,1.);
+#endif
   landPoint=position;
 #ifdef TILED
   side=normal;
@@ -164,6 +174,7 @@ vec4 swell(vec2 q){
 }
 ` +
   desertGLSL +
+  sereGLSL +
   volcanicGLSL +
   `
 // Water cuts lines down a slope. Each cell of the lattice has furrows of its
@@ -200,6 +211,20 @@ vec4 clumps(vec2 q,float rich,vec2 ragged){
     if(rise>top.x)top=vec4(rise,-d/max(.35,rise/r),fract(h.y*13.7));
   }
   return top;
+}
+
+// How hard the bed of rock at p is, and the one above it, both 0 to 1. Beds are
+// tilted a little and a few metres thick, and die out where they are too thin
+// to see. fold: metres by which they bend.
+float bedAt(float q,float soft){
+  float i=floor(q),f=q-i;
+  return .5+mix(lots(ivec2(i,7)).x,lots(ivec2(i+1.,7)).x,smoothstep(.5-soft,.5+soft,f));
+}
+vec2 bedsAt(vec3 p,vec3 dx,vec3 dy,float fold){
+  const vec3 tilt=vec3(.11,1.,-.07);
+  const float thick=9.;
+  float q=(dot(p,tilt)+fold)/thick,wide=length(vec2(dot(dx,tilt),dot(dy,tilt)))/thick,soft=clamp(wide,.12,.5);
+  return mix(vec2(bedAt(q,soft),bedAt(q+.9,soft)),vec2(.5),smoothstep(.5,2.,wide));
 }
 
 // Wind combs loose sand into ridges, gentle on the side it comes from and
@@ -378,33 +403,65 @@ void main(){
   // The grade of the ledge or step itself, not of the whole mountain side.
   vec3 stepped=normalize(n+(face.lean-dot(n,face.lean)*n)*.8);
   float ledge=mix(grade,1.-stepped.y,.6*bare);
+#ifdef GLOBE
+  // On a slope of soil the hard beds come through as ledges, side by side, and
+  // what broke off them lies below. Whole blocks decide on cliffs only.
+  vec2 beds=vec2(.5);
+  float gentle=1.-smoothstep(.26,.4,grade);
+  if(bare>0.&&gentle>0.){
+    beds=bedsAt(p,ddx,ddy,18.*(broad.w-.5)+5.*(mid.w-.5));
+    ledge=mix(ledge,mix(grade,ledge,.35),gentle);
+  }
+  float block=mix(.1,.03,gentle),strata=gentle*(.5*(beds.x-.7)+.07*(mid.w-.5)+.05*fleck.y);
+#else
+  const float block=.1,strata=0.;
+#endif
   // Rock stands where nothing loose can rest. Below it, in the hollows and
   // near the angle of repose, lies what fell off.
   // Rain makes deep soil in a wet wood, and its roots hold it on steep slopes.
   // A real cliff stays bare.
   float loosened=1.-.55*sat(1.4*biome.w)*smoothstep(.5,.85,climateAir.y)*(1.-smoothstep(.3,.42,grade));
-  float rock=smoothstep(.17,.27,mix(ledge,grade,.35)*loosened+.06*jitter+.16*crest+.1*face.high+.09*(dry.w-.45));
+  float rock=smoothstep(.17,.27,mix(ledge,grade,.35)*loosened+.06*jitter+.16*crest+block*face.high+strata+.09*(dry.w-.45));
   rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter+.3*face.high)*smoothstep(.05,.16,grade*loosened));
   float scree=smoothstep(.075,.16,grade*loosened+.07*jitter*loosened)*smoothstep(.12,.55,dry.w+.5*jitter-.5*crest);
   // Below a face the stones lie as steep as they can, and little grows there.
   scree=max(scree,smoothstep(.12,.17,grade*loosened+.05*jitter)*(1.-smoothstep(-.25,.15,crest+.5*(broad.w-.5)+.3*jitter)));
+#ifdef GLOBE
+  // Rubble lies below a ledge and all around the edge of bare rock.
+  scree=max(scree,bare*gentle*max(3.2*rock*(1.-rock),.8*smoothstep(.6,.8,beds.y)*smoothstep(.05,.12,grade))*smoothstep(.3,.7,mid.z+.5*fleck.x+.4*ragged.x));
+#endif
   // Loose edges break up at every scale, so none is a blur.
   float torn=1.6*fleck.x+.9*ragged.y;
   rock=smoothstep(.3,.7,rock+torn*rock*(1.-rock)*(1.-wall));
   scree=smoothstep(.25,.75,scree+torn*scree*(1.-scree))*(1.-rock);
   rock*=1.-heaped;scree*=1.-heaped;
 
+  // Grass that a dry season turned to straw, first on crowns and thin soil.
+  float depth_=soil.w;
+#ifdef GLOBE
+  float sere_=sereAt(biome.z,biome.x,depth_,200.+127.5*lasting.w,.25*(broad.w-.5)+.4*(mid.w-.5)+.12*crest+.1*fleck.y);
+#else
+  const float sere_=0.;
+#endif
   float tone=sat(.53+.85*face.tone+.55*face.high+.25*(mid.z-.5)*(1.-bare));
   vec3 stone=mix(rockLow,rockHigh,tone);
   // Iron and lichen tint whole beds and belts, never a single stone.
   float rust=.75*smoothstep(.52,.85,broad.z+.35*(face.hard-.5)+.2*face.tone);
   stone*=mix(vec3(.94,.98,1.04),vec3(1.06,.99,.9),rust);
   stone*=.86+.28*broad.w;
+#ifdef GLOBE
+  // Ledges in a slope are low and old: sun and lichen have bleached them.
+  stone=mix(stone,mix(rockHigh,vec3(.6,.58,.53),.45)*(.62+.6*tone),.75*max(gentle,sere_)*(1.-.6*sat(1.4*biome.w)));
+#endif
 
   // Loose stones run down the slope in bands, coarse beside fine.
   float runs=scree>0.?runsAt(p,n,ddx,ddy):.5;
   // Between the stones that are drawn one by one lies broken rock.
   vec3 gravel=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3)+.5*face.tone+.35*face.high);
+#ifdef GLOBE
+  // What broke off a ledge has its colour, with earth and dead grass between.
+  gravel=mix(gravel,mix(stone,mix(soilLow,soilHigh,.4),.3+.4*mid.z)*(.6+.5*fine.z),.8*max(gentle,sere_));
+#endif
   // Dry crowns and spurs, moist hollows. Every scale has a say in the border
   // between them, so it stays ragged from any height.
   float parched=.5+.9*(broad.w-.5)+.7*(.5-biome.x)+.8*crest+mix(.22,1.2,uneven)*(1.5*(mid.w-.5)-.55*cut.x+mix(.45,.15,wide)*mix(.45,1.,smoothstep(.18,.46,biome.x))*fleck.y);
@@ -412,14 +469,29 @@ void main(){
   // Wind sorts loose sand until one grain looks much like the next.
   float dryness=sat(parched+.5*(fine.z-.5));
   vec3 soil=mix(soilLow,soilHigh,mix(dryness,.62+.3*dryness,sat(1.4*dry.y)));
+  // Roots and litter darken it wherever grass stands.
+  soil*=1.-.3*sere_;
   // Dry country is tan only where water is short.
   float watered=smoothstep(.3,.62,biome.x);
   vec3 turfDark=mix(turfLow,vec3(.105,.165,.07),watered),turfPale=mix(turfHigh,vec3(.36,.36,.17),watered);
+  turfDark=mix(turfDark,vec3(.4,.33,.2),sere_);turfPale=mix(turfPale,vec3(.56,.49,.31),sere_);
   vec3 turf=mix(turfDark,turfPale*vec3(.9,.88,.86),parched);
+#ifdef GLOBE
+  // Dry grass grows in tussocks: straw on top, last year's brown between them,
+  // and here and there one that is still green.
+  if(sere_>.03&&footing<1.2){
+    vec4 drifts=swell(p.xz*.31),tussock=swell(oblique*p.xz*1.7+2.6*drifts.xy);
+    float w=sere_*(1.-smoothstep(.2,1.1,footing)),thick=sat(.6+2.*drifts.x);
+    turf*=1.+w*(.7*tussock.x*thick+.6*drifts.x);
+    turf=mix(turf,vec3(.42,.41,.23),w*.6*smoothstep(-.05,.25,drifts.y+.3*tussock.y+.4*(mid.z-.5)));
+    grad.xz+=w*thick*.16*tussock.zw;
+  }
+#endif
   float living=sat(green.x+green.y+green.z+.6*green.w+.35*dry.x);
-  // At the rim of a desert there is water for a part of the ground only. Plants
-  // stand in patches there, with bare soil between them.
-  living*=mix(1.,smoothstep(-.25,.35,living-.55+1.5*(mid.w-.5)+.45*fleck.x),smoothstep(.08,.35,dry.y));
+  // At the rim of a desert there is water for a part of the ground only, and on
+  // thin soil for as much as its cracks hold. Plants stand in patches there,
+  // with bare soil and stones between them.
+  living*=mix(1.,smoothstep(-.25,.35,living-.35+1.5*(mid.w-.5)+.45*fleck.x),max(smoothstep(.08,.35,dry.y),.9*smoothstep(.1,.6,sere_)*(1.-smoothstep(.3,.62,depth_))));
   // Wheels and feet keep the ground bare at the edge of a paved yard. Grass
   // wins it back in patches.
   float trodden=0.;
@@ -489,7 +561,7 @@ void main(){
   // Lava and cinders that no soil covers yet. A flow ends in a front, so the
   // border is sharp, however smoothly the numbers of its corners change.
 #ifdef GLOBE
-  float raw=fired.x>.02?smoothstep(.36,.64,fired.x+(.42*fleck.x+.3*(mid.w-.5))*4.*fired.x*(1.-fired.x)):0.;
+  float raw=fired.x>.02?smoothstep(.36,.64,fired.x+(.42*(1.-.6*fired.z)*fleck.x+.3*(mid.w-.5))*4.*fired.x*(1.-fired.x)):0.;
 #else
   const float raw=0.;
 #endif
@@ -572,7 +644,8 @@ void main(){
     float ashy=smoothstep(.3,.7,fired.z+.5*(mid.w-.5)*step(.01,fired.z)),block=smoothstep(.38,.6,fired.y+.25*(broad.w-.5)+.2*fleck.x);
     vec3 skin_=mix(vec3(.026,.0265,.029),vec3(.058,.054,.049),old);
     vec3 clinker=mix(vec3(.037,.031,.028),vec3(.082,.066,.053),old);
-    vec3 cinder=mix(vec3(.034,.033,.034),vec3(.075,.064,.055),old);
+    // Glass in old cinders turns to yellow and brown clay, more in some places.
+    vec3 cinder=mix(vec3(.025,.0245,.026),mix(vec3(.082,.07,.058),vec3(.15,.1,.052),sat(.25+7.*(soil.y-.11)+.25*fleck.y+.5*(broad.z-.5)+.5*(mid.y-.5)+.6*(fine.y-.5))),old);
     Bed o=level();o.whole=1.;vec3 tone_=vec3(0.);
     if(ashy<.99){
       Bed a=level(),b=level();
@@ -584,9 +657,21 @@ void main(){
       Bed c=cinderAt(home.p,.5+.6*(broad.w-.5)+.5*(mid.w-.5),footing,vHome,sunHome);
       c.tone*=cinder;c.whole=ashy;o=laid(o,c);
     }
-    tone_=o.tone;
+    // Washed furrows and the backs between them keep their own shade.
+    tone_=o.tone*mix(1.,mix(1.3,.72,smoothstep(.05,.2,soil.y)),ashy*old);
+    // Where cinders lie thin on a slope, the layers of the pile show.
+    float beds_=smoothstep(.02,.12,fired.z)*(1.-smoothstep(.86,.97,fired.z+.14*(mid.w-.5)))*smoothstep(.1,.24,grade);
+    // Fans of loose cinders bury them in places.
+    beds_*=.25+.75*smoothstep(-.12,.16,fleck.y+.5*(mid.w-.5)+1.2*(grade-.3));
+    vec4 beds=vec4(0.);
+    if(beds_>.01){
+      beds=bedsAt(p,footing,rusty);
+      tone_=mix(tone_,beds.rgb*(.2+1.1*dot(o.tone,vec3(.33))/max(.02,dot(mix(clinker,cinder,ashy),vec3(.33)))),beds_);
+      o.open*=1.+.45*beds_*min(0.,beds.w);
+    }
     float bright=dot(tone_,vec3(.33));
-    tone_=mix(tone_,bright*vec3(3.4,1.12,.62)*1.25,rusty*(.55+.45*ashy));
+    tone_=mix(tone_,bright*vec3(3.4,1.12,.62)*1.25,rusty*(.55+.45*ashy)*(1.-.6*beds_));
+    tone_=mix(tone_,vec3(.19,.165,.125)*(.4+1.1*fine.z),.7*smoothstep(.26,.5,soil.y+.2*(mid.z-.5)));
     // Lichen takes the first hold, in pale crusts on the high parts.
     float crust_=0.;
     if(old>0.){
@@ -612,13 +697,15 @@ void main(){
     coarse_=mix(coarse_,o.rough,raw);
     // It is the rock itself, so nothing else lies on it but at the foot of walls.
     scree*=1.-raw;
-    float steep_=smoothstep(.16,.3,grade)*(1.-ashy);
+    // Rock that cinders welded into has layers and no columns.
+    float steep_=smoothstep(.16,.3,grade)*(1.-ashy),welded=smoothstep(.02,.12,fired.z);
     rock*=1.-raw*(1.-steep_);
     if(raw*steep_>.01){
       Wall w=columnsAt(p,max(length(ddx),length(ddy)),v);
-      float on=raw*steep_*w.whole;
+      float on=raw*steep_*w.whole*(1.-welded);
       face.lean*=1.-.85*on;face.lean.xz+=w.lean*on;
-      stone=mix(stone,1.054*sqrt(mix(vec3(.05,.047,.045),vec3(.1,.09,.078),old))*(.75+.5*tone)*w.tone,raw);
+      stone=mix(stone,1.054*sqrt(mix(vec3(.05,.047,.045),vec3(.1,.09,.078),old))*(.75+.5*tone)*mix(w.tone,1.,welded),raw);
+      stone=mix(stone,1.054*sqrt(max(vec3(0.),beds.rgb))*(.7+.6*tone),raw*welded*beds_);
       dryLight.y*=mix(1.,w.open,on);
     }
   }
@@ -870,7 +957,7 @@ void main(){
   }
   ground=mix(ground,1.3*sqrt(rift.tone),rift.share);
   snow*=1.-rift.share;rock*=1.-rift.share;living*=1.-rift.share;
-  dryLight=mix(dryLight,vec2(rift.lit,rift.open),rift.share);
+  dryLight=mix(dryLight,vec2(rift.lit,1.),rift.share);dryLight.y*=rift.open;
   float strength=mix(.5,.75,snow);
   grad=mix(grad,drift+grad*.2*(1.+2.*lip),snow);
   grad=mix(grad,vec3(iceLean.x,0.,iceLean.y),blue);
@@ -883,7 +970,8 @@ void main(){
   if(woods>.015){
     vec3 even=normalize(side.xyz);
     wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),biome.xz);
-    vec3 crowns=wood.hue*(.3+.85*smoothstep(.08,.85,wood.depth));
+    // Woods of dry country are open and pale.
+    vec3 crowns=wood.hue*(1.+.8*sere_)*(.3+.85*smoothstep(.08,.85,wood.depth));
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
     // Litter and shrubs under the trees.
     ground=mix(ground,ground*vec3(.6,.7,.52),sat(1.3*woods)*(1.-snow));

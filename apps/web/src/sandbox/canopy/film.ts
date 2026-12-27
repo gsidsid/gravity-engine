@@ -59,9 +59,11 @@ export function rimeMap(scene:Scene){
     grown:()=>Math.min(1,Math.max(0,(performance.now()-since)/900)),
     dispose(){worker.terminate();texture.dispose()}}
   worker.onmessage=({data}:MessageEvent<Uint8Array>)=>{
+    worker.terminate()
+    // The answer can come after lost graphics have taken the scene down.
+    if(scene.isDisposed)return
     texture.update(data);since=performance.now()
     map.at=(x,y)=>moment(data,x,y)
-    worker.terminate()
   }
   return map
 }

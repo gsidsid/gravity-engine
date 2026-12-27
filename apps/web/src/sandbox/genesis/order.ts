@@ -31,3 +31,26 @@ export function order(trees: Float32Array, eye: Eye, far: number) {
   for (let i = 0; i < n; i++) if (slot[i]) out[size[slot[i]]++] = i
   return out
 }
+
+/** A quick list for the first picture from a new place, before `order` has
+ * answered: whole stands of trees that reach into the picture, nearest first.
+ * `first` is the number of a stand's first tree. Returns how many are in `out`. */
+export function glance(stands: readonly { x: number; z: number; yMin: number; yMax: number; trees: ArrayLike<number> }[], first: readonly number[], eye: Eye, far: number, out: Float32Array) {
+  const { gaze } = eye
+  const near: { i: number; d: number }[] = []
+  stands.forEach((s, i) => {
+    const x = s.x - eye.x,
+      y = (s.yMin + s.yMax) / 2 - eye.y,
+      z = s.z - eye.z
+    const d = Math.hypot(x, y, z),
+      // Half the diagonal of a square of 384 m, and the height of its trees.
+      reach = Math.hypot(272, (s.yMax - s.yMin) / 2 + 60)
+    if (d - reach > far) return
+    if (d > reach && Math.acos(Math.max(-1, Math.min(1, (x * gaze.x + y * gaze.y + z * gaze.z) / d))) > eye.cone + Math.asin(reach / d)) return
+    near.push({ i, d })
+  })
+  near.sort((a, b) => a.d - b.d)
+  let n = 0
+  for (const { i } of near) for (let k = 0; k < stands[i].trees.length / 8; k++) out[n++] = first[i] + k
+  return n
+}
