@@ -414,18 +414,21 @@ export function armature(w: Works, theme: PortTheme, close: boolean) {
   const n = close ? 18 : 8
   anchor(w, stripe, close)
   g.pipe(stem, [0, 0.18, 0], [0, 4.59, 0], 0.162, n, 0.109)
-  formedTube(
-    g,
-    stem,
-    [
-      [0, 4.521, 0],
-      [0, 6.07, 0],
-      [0, 6.07, -5.104],
-    ],
-    0.106,
-    ice ? 0.35 : dust ? 0.521 : 0.786,
-    n,
-  )
+  // Two swaged joints carry an exact 45 degree knee. Keep the
+  // electrical lead flexible behind it. All three beam lengths share
+  // the original mast and optical datums.
+  const leg = ice ? .316 : dust ? .452 : .586
+  const spring = 6.07-leg
+  g.pipe(stem, [0,4.521,0], [0,spring-.036,0], .106,n)
+  g.pipe(stem, [0,spring+.033,-.033], [0,6.037,-leg+.033], .102,n)
+  g.pipe(stem, [0,6.07,-leg-.036], [0,6.07,-5.104], .106,n)
+  for (const [y,z] of [[spring,0],[6.07,-leg]]) {
+    g.box(brace,[0,y,z],[.254,.264,.268],close?.041:0)
+    if(close){
+      g.pipe(stripe,[-.137,y,z],[.137,y,z],.083,12)
+      g.pipe(bolt,[-.146,y,z],[.146,y,z],.049,6)
+    }
+  }
   g.pipe(brace, [0, 6.07, -5.193], [0, 6.07, -5.048], 0.123, n)
   for (const z of [-4.96, -3.98]) {
     g.box(brace, [0, 5.914, z], [0.142, 0.362, 0.083], close ? 0.015 : 0)

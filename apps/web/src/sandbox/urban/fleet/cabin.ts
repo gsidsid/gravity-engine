@@ -1,4 +1,5 @@
 import { type V, add, sub, mul, Y, Z, X } from '../../vessel/geometry'
+import { hardpoints } from './bodyworkCab'
 import { glass, saloonGlass } from '../../motorpool/shop'
 import { type Car, sides, alloy, iron, steel, seal, leather, fibre, rear } from './schedule'
 
@@ -127,7 +128,8 @@ function interior(b: Car, c: Cab) {
 }
 
 // Glass, roof seals and pillars meet along the same raked intersections.
-export function cabin(b: Car, c: Cab) {
+export function cabin(b: Car) {
+  const c = hardpoints(b)
   const { t, fine, id } = b
   const { offset: x, base: y, half: w, top: h, rail: r, posts } = c
   const crown = h - 0.103
@@ -153,6 +155,20 @@ export function cabin(b: Car, c: Cab) {
   }
   const z0 = posts[0][1],
     z1 = posts.at(-1)![1]
+  if (!b.mid) {
+    t.loft(
+      b.ink,
+      [
+        [z0 - 0.061, r - 0.054, 0.033, 0],
+        [z0 + 0.09, r + 0.024, 0.062, 0],
+        [z1 - 0.09, r + 0.024, 0.062, 0],
+        [z1 + 0.057, r - 0.046, 0.032, 0],
+      ],
+      [x, h - 0.062, 0],
+      [Z, X, Y],
+    )
+    return
+  }
   t.loft(
     b.ink,
     [

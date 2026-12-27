@@ -186,6 +186,18 @@ export function optics(g: Works, close: boolean, stripe: Coating, reach: number)
     t.box(seal, [0, bell, -0.319], [0.363, 0.415, 0.038])
   }
   for (let i = 0; i < lenses.length; i++) head(g, i, close, reach)
+  // The low repeater is on the same side of the pole as the main
+  // head so a driver stopped under the arm sees the current aspect.
+  t.box(casting,[-.148,3.371,0],[.178,.449,.221],close?.029:0)
+  t.box(seal,[-.237,3.371,0],[.051,.416,.198],close?.016:0)
+  for(let i=0;i<3;i++){
+    const y=3.371+(1-i)*.124
+    t.pipe(metal.glass(filter[i]),[-.26,y,0],[-.272,y,0],.051,close?16:8)
+  }
+  if(close) {
+    t.box(mask,[-.266,3.591,0],[.112,.027,.225],.007)
+    for(const u of [-1,1])t.pipe(trim,[-.262,3.371,u*.079],[-.276,3.371,u*.079],.011,6)
+  }
   // Hood is cropped above the crossing indication's entire sight cone.
   t.loft(
     mask,
@@ -260,6 +272,9 @@ export function indication(source: Works, state: number) {
     ],
     20,
   )
+  const y=3.371+(1-i)*.124
+  t.pipe(disk,[-.27,y,0],[-.279,y,0],.043,12)
+  t.pipe(hot,[-.278,y,0],[-.281,y,0],.026,12)
   const ink = metal.optic(walk ? 0x53ffd4 : 0xff4729)
   if (walk) {
     chevron(g, ink, 0.067)

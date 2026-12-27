@@ -9,13 +9,26 @@ function wheel(b: Car, s: number, z: number) {
   const x = s * track
   const at: V = [x, r, z],
     axis: Axes = [[s, 0, 0], Y, [0, 0, s]]
-  const n = fine ? 28 : 8
+  const n = fine ? 36 : b.mid ? 16 : 12
+  if (!b.mid) {
+    // Keep a true tread, metal wheel face and authored steering centre
+    // on flyovers. The former side decals sat inside the rocker panel.
+    g.articulated(
+      -32 - z,
+      () => {
+        t.turn(tyre, at, [[-d, 0], [-d, r], [0.74 * d, r], [d, r * 0.61]], n, axis)
+        t.turn(steel, at, [[d, r * 0.61], [d, 0]], n, axis)
+      },
+      r * 0.25,
+    )
+    return
+  }
   t.pipe(
     iron,
     [x - s * (d + 0.53 * r + 0.04), r, z],
     [x - s * (d - 0.026), r, z],
     r * 0.372,
-    fine ? 10 : 4,
+    fine ? 12 : 8,
   )
   g.articulated(
     -32 - z,
@@ -162,9 +175,9 @@ function opening(b: Car, s: number) {
   const depth = (z: number) =>
     half - 0.017 - 0.098 * Math.max(0, (Math.abs(z) - end + 0.32) / 0.32) ** 2
   const arch = r + [0.045, 0.053, 0.069, 0.061][b.id]
-  const n = fine ? 16 : 5
+  const n = fine ? 20 : b.mid ? 8 : 4
   const rows: [number, number][] = [[-end, sill]]
-  const returnSteps = fine ? 6 : 2
+  const returnSteps = fine ? 6 : b.mid ? 2 : 1
   for (let j = 1; j <= returnSteps; j++) rows.push([-end + (0.32 * j) / returnSteps, sill])
   for (const z of axles) {
     rows.push([z - arch, sill])

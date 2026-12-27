@@ -1,29 +1,20 @@
-import { label, legend } from '../../port/legends'
+import { label } from '../../port/legends'
 import { formedTube, metal } from '../../port/metalwork'
 import { type V, X, Y, Z } from '../../vessel/geometry'
 import { scan } from '../../motorpool/shop'
 import { type Car, sides, iron, alloy, steel, seal } from './schedule'
 import { cabin } from './cabin'
+import { plate, press } from './bodyworkShell'
 
 // Cab-over sweeper with demountable refuse cassette. Both brooms are
 // between the wheels, inside the outer edge of the wheel envelope.
 // The near side is open to the operator for checking the suction shoe.
 export function sweeper(b: Car) {
-  const { t, rig, belt: y, fine } = b
-  cabin(b, {
-    base: y - 0.05,
-    half: 0.894,
-    rail: 0.792,
-    offset: 0,
-    top: 2.239,
-    posts: [
-      [0.053, 0.172],
-      [0.542, 0.551],
-      [1.928, 1.61],
-    ],
-  })
-  rig.pod(
-    b.ink[0],
+  const { t, rig, fine } = b
+  cabin(b)
+  press(
+    b,
+    b.ink,
     [
       [-1.968, 0, 1.335, 0.723, 0.321],
       [-1.873, 0, 1.39, 0.844, 0.457],
@@ -34,7 +25,7 @@ export function sweeper(b: Car) {
     0.54,
   )
   t.box(iron, [0, 2.225, 0.922], [0.938, 0.161, 0.251])
-  rig.strip([-0.415, 2.331, 0.93], [0.415, 2.331, 0.93], Z, 0.098, scan)
+  rig.strip([-0.415, 2.331, 0.9229], [0.415, 2.331, 0.9229], Z, 0.098, scan)
   t.box(metal.amber(), [0, 2.3, 0.848], [0.877, 0.16, 0.15], fine ? 0.031 : 0)
   for (const s of sides) {
     const x = s * 0.824
@@ -48,10 +39,10 @@ export function sweeper(b: Car) {
         [0.202, 0.173],
         [0.202, 0],
       ],
-      fine ? 24 : 8,
+      fine ? 32 : b.mid ? 16 : 8,
       [Y, Z, X],
     )
-    t.pipe(b.accent, [x, 0.162, 0], [x, 0.266, 0], 0.196, fine ? 20 : 8)
+    t.pipe(b.accent, [x, 0.162, 0], [x, 0.266, 0], 0.196, fine ? 24 : b.mid ? 16 : 8)
     t.pipe(alloy, [x, 0.259, 0], [x, 0.407, 0], 0.087, fine ? 12 : 6)
     t.box(iron, [s * 0.902, 1.48, -0.711], [0.088, 0.655, 1.109])
     if (!fine) continue
@@ -89,7 +80,7 @@ export function sweeper(b: Car) {
   if (!fine) return
   t.box(iron, [0, 1.311, -1.955], [1.239, 0.438, 0.142], 0.056)
   t.box(b.livery, [0, 1.299, -2.014], [0.926, 0.27, 0.081], 0.019)
-  legend(t, label.warning, [0, 1.298, -2.06], 0.847, 0.214, 0.32, [-1, 0, 0], Y)
+  plate(b, label.warning, [0, 1.298, -2.06], 0.847, 0.214, 0.32, [-1, 0, 0])
   t.box(steel, [0, 0.26, 1.978], [1.81, 0.121, 0.174], 0.042)
 }
 
@@ -98,18 +89,7 @@ export function sweeper(b: Car) {
 // the rear. The exposed pressure lines feed a pair of quick couplings.
 export function tractor(b: Car) {
   const { t, belt: y, fine } = b
-  cabin(b, {
-    base: y - 0.031,
-    half: 0.731,
-    rail: 0.606,
-    offset: -0.284,
-    top: 2.12,
-    posts: [
-      [0.373, 0.535],
-      [1.627, 1.503],
-      [2.975, 2.331],
-    ],
-  })
+  cabin(b)
   t.loft(
     b.accent,
     [
@@ -127,7 +107,7 @@ export function tractor(b: Car) {
     t.box(steel, [s * 0.327, 1.24, -1.552], [0.277, 0.193, 1.83])
   }
   const up = [Y, Z, X] as [V, V, V]
-  const n = fine ? 32 : 10
+  const n = fine ? 40 : b.mid ? 20 : 10
   t.turn(
     steel,
     [0, 0, -1.466],
