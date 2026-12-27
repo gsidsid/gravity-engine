@@ -10,14 +10,15 @@ import { preview } from 'vite'
 const option = { type: 'string' }
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { dist: option, out: option, width: option, height: option, timeout: option, early: { type: 'boolean' } },
+  options: { dist: option, out: option, width: option, height: option, timeout: option, progress: option, early: { type: 'boolean' } },
 })
 const dist = resolve(values.dist ?? 'dist')
 const out = resolve(values.out ?? 'artifacts/port-stream')
 const width = Number(values.width ?? 1024)
 const height = Number(values.height ?? 640)
+const interval = Number(values.progress ?? 60000)
 const timeout = Number(values.timeout ?? 1_800_000)
-for (const n of [width, height, timeout]) assert(Number.isSafeInteger(n) && n > 0)
+for (const n of [width, height, timeout, interval]) assert(Number.isSafeInteger(n) && n > 0)
 mkdirSync(out, { recursive: true })
 const flights = {
   station: ['station'],
@@ -38,7 +39,18 @@ function observe() {
   const shaders = new WeakMap()
   const programs = new WeakMap()
   const active = new WeakMap()
-  const draws = (window.portDraws = { ports: 0, daylight: 0 })
+  const draws = (window.portDraws = { ports: 0, daylight: 0, linked: 0, issued: 0, frames: 0, jobs: {} })
+  const next = () => {
+    draws.frames++
+    requestAnimationFrame(next)
+  }
+  requestAnimationFrame(next)
+  const post = Worker.prototype.postMessage
+  Worker.prototype.postMessage = function (...args) {
+    const kind = args[0]?.kind
+    if (typeof kind === 'string') draws.jobs[kind] = (draws.jobs[kind] ?? 0) + 1
+    return post.apply(this, args)
+  }
   function hook(name, f) {
     const original = gl[name]
     gl[name] = function (...args) {
@@ -48,17 +60,23 @@ function observe() {
     }
   }
   hook('shaderSource', (_, shader, code) => {
-    if (/^#define PORT_FACE\b/m.test(code))
+    if (/^\s*#define\s+PORT_FACE\b/m.test(code))
       shaders.set(shader, /^#define CITY_COVER\b/m.test(code) ? 'daylight' : 'ports')
   })
   hook('attachShader', (_, program, shader) => {
-    if (shaders.has(shader)) programs.set(program, shaders.get(shader))
+    if (shaders.has(shader)) {
+      programs.set(program, shaders.get(shader))
+      draws.linked++
+    }
   })
   hook('useProgram', (ctx, p) => active.set(ctx, programs.get(p)))
   for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced'])
     hook(name, (ctx) => {
       const kind = active.get(ctx)
-      if (kind && ctx.canvas.id === 'space') draws[kind]++
+      if (ctx.canvas.id === 'space') {
+        draws.issued++
+        if (kind) draws[kind]++
+      }
     })
 }
 
@@ -102,7 +120,7 @@ try {
         save()
       }
     })
-    async function capture(phase) {
+    async function capture(phase, screenshot = true) {
       const state = await page.evaluate(() => ({
         ...document.querySelector('#space')?.dataset,
         elapsed: Math.round(performance.now()),
@@ -113,7 +131,7 @@ try {
       console.log(name, phase, JSON.stringify(state))
       save()
       assert(!state.fault, state.fault)
-      await page.screenshot({ path: join(out, name + '-' + phase + '.png') })
+      if (screenshot) await page.screenshot({ path: join(out, name + '-' + phase + '.png'), timeout: 60000 })
     }
     try {
       await page.addInitScript(observe)
@@ -121,7 +139,21 @@ try {
       await page.waitForSelector('#space[data-state=ready], .fault')
       await capture('ready')
       if (theme && !values.early) {
-        await page.waitForSelector('#space[data-scenery=whole], .fault')
+        const deadline = Date.now() + timeout
+        for (;;) {
+          try {
+            await page.waitForSelector('#space[data-scenery=whole], .fault', {
+              timeout: Math.max(1, Math.min(interval, deadline - Date.now())),
+            })
+            break
+          } catch (e) {
+            if (e.name !== 'TimeoutError') throw e
+            const expired = Date.now() >= deadline
+            await capture(expired ? 'timeout' : 'progress', expired)
+            if (expired) throw e
+          }
+        }
+        await capture('scenery', false)
         await page.waitForFunction(() =>
           document.querySelector('.fault') ||
           (document.querySelector('#space')?.dataset.scenery === 'whole' && window.portDraws.ports > 0),
