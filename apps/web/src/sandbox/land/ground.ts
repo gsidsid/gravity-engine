@@ -42,6 +42,7 @@ uniform vec2 surfaceAt;
 #elif defined(CONTACT_GROUND)
 ${footing}
 uniform vec4 contactBounds;
+uniform float contactShare;
 #endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
@@ -64,7 +65,7 @@ void main(){
   // Keep the 25 cm landing footprint untouched, even when the outer edge
   // follows a base tile that is still moving towards its survey.
   vec2 rim=min(position.xz-contactBounds.xy,contactBounds.zw-position.xz)/(contactBounds.zw-contactBounds.xy);
-  float share=smoothstep(0.,${rimWidth},min(rim.x,rim.y));
+  float share=contactShare*smoothstep(0.,${rimWidth},min(rim.x,rim.y));
   if(share<1.)vertex.y=mix(drawnGround(position.xz,position.y),position.y,share);
 #endif
   illuminate(vertex,uv);

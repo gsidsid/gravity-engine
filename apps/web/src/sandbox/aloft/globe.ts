@@ -9,7 +9,7 @@ import type {Effect} from '@babylonjs/core/Materials/effect'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS} from '../simulation/body.ts'
 import {arrival} from '../sky/handoff.ts'
-import {chartBuffer,chartWorkers} from '../sky/charts.ts'
+import {chartBuffer,chartWorkers,firstCorners} from '../sky/charts.ts'
 import type {Triple} from '../simulation/schema.ts'
 import {homeSeed} from '../simulation/home.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
@@ -25,6 +25,8 @@ const spell=1500
 /** Below this height in metres the low sky and the ground fill the picture. It is
  * the same on a planet of any size. */
 const under=3600
+/** Three complete corners can show while the detailed chart is built. */
+const earlyTiles=12
 
 export const globeUniforms=['globeAxes','faceAxes','charts','bankView','banksDrawn']
 export const globeSamplers=['tileColour','tileRelief','tileShare','baseColour','baseRelief','bankLight','bankPlace']
@@ -71,7 +73,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  }
  show()
 
- let world:WorldKey|undefined,name='',turn=0
+ let world:WorldKey|undefined,name='',turn=0,issued=0,current=false
  let face=-1,top:number|undefined
  let held:(Held|undefined)[][]=Array.from({length:layers},()=>Array(span*span))
  const levels:(number|undefined)[]=Array(layers)
@@ -107,11 +109,16 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   for(const deep of [0,1])for(const h of hands)if(h.busy===deep){
    // Cached tiles can arrive much faster than the frame can accept them.
    // Leave surplus jobs queued so a turn can still reprioritize them.
-   if(arrived.length>=16&&queue[0]?.kind==='tile')return
-   const q=queue.shift()
+   if(queue[0]?.kind==='tile'&&(arrived.length>=16||!stage&&asked.size>=4))return
+   // A 2048-wide band costs more than a near tile. Starting one on a
+   // worker still reading that tile from disk can bury the cache hit
+   // behind several seconds of calculation.
+   if(asked.size&&queue[0]?.kind==='whole'&&queue[0].width===widths[2])return
+   const first=stage===1&&issued<earlyTiles&&queue[0]?.kind==='whole'?queue.findIndex(t=>t.kind==='tile'):-1
+   const q=first>0?queue.splice(first,1)[0]:queue.shift()
    if(!q)return
    h.busy++
-   if(q.kind==='tile')asked.add(nameOf(q))
+   if(q.kind==='tile'){asked.add(nameOf(q));issued++}
    h.worker.postMessage(q)
   }
  }
@@ -121,7 +128,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   arrived.length=0;asked.clear();weather=undefined;fresh=NaN;faulty=0
   // Charts from the previous world must not authorize an early handover.
   shown=from=to=undefined;mixed=1;bankFade=firstChart(false,0)
-  stage=0;queue=[];survey()
+  stage=issued=0;queue=[];survey()
  }
  /** The whole planet in bands, at the next width. */
  function survey(){
@@ -144,6 +151,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   if('fault' in reply){
    // One bad piece leaves the coarser one below it on screen.
    if(!faulty++)report('A part of the planet could not be mapped: '+reply.fault)
+   if(ask.kind==='tile')asked.delete(nameOf(ask))
    // The next weather comes in time. Waiting for this one would never end.
    if(ask.kind==='sky'){weather=undefined;queue=queue.filter(q=>q.kind!=='sky')}
    return
@@ -218,6 +226,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     if(!hands.length)hire()
     if(key!==name)start(next,key)
    }
+   current=key===name
    const eye={below,height,pixel,look,cone}
    const nextFace=faceOf(below,face<0?undefined:face)
    if(nextFace!==face){face=nextFace;for(const l of held)l.fill(undefined);checked=-1;turn++;asked.clear()}
@@ -245,7 +254,8 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    }
    if(!idle&&(checked<0||now-checked>.25)){
     checked=now
-    const tiles=wanted(eye,face,level).filter(t=>{
+    const order=wanted(eye,face,level)
+    const tiles=(issued<earlyTiles?firstCorners(order,at,earlyTiles):order).filter(t=>{
      const h=held[t.level%layers][cellOf(t)]
      return !(h&&h.x===t.x&&h.y===t.y)&&!asked.has([turn,face,t.level,t.x,t.y].join())
     }).map(({level,x,y}):AloftRequest=>({world:world!,kind:'tile',face,level,x,y}))
@@ -260,7 +270,8 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
      // wait on an unrelated tile or a second view check to dispatch them.
      const sky:AloftRequest[]=[]
      for(let y=0;y<weatherWidth/2;y+=16)sky.push({world:world!,kind:'sky',width:weatherWidth,from:y,end:y+16,seconds:weather.seconds})
-     queue.splice(stage?0:first.length,0,...sky)
+     // Keep two slots for the nearest tiles, including on a cache hit.
+     queue.splice(stage?0:first.length+2,0,...sky)
     }
    }
    if(queue.length)hand()
@@ -299,6 +310,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    effect.setTexture('tileRelief',relief);effect.setTexture('tileShare',share);effect.setTexture('baseRelief',heights)
    effect.setArray3('globeAxes',axes.globe).setArray3('faceAxes',axes.face).setArray4('charts',axes.charts)
   },
+  /** The complete first map can take over from local terrain while its
+   * finer levels, weather and off-screen neighbours are still arriving. */
+  get available(){return current&&stage>0&&base.isReady()&&heights.isReady()},
   /** For tests and pictures: whether all that is wanted now is on screen. */
   get settled(){
    return resting||stage>=2&&bankFade>=1&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size

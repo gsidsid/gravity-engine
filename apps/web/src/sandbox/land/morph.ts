@@ -302,11 +302,50 @@ export function transitions<T extends Block>() {
     moving = active
     goals = base
   }
-  function advance(seconds: number) {
+  // A common clock keeps shared vertices identical through reversals. On
+  // steep ridges the ordinary spring step after a long frame can move the
+  // ground by many metres. Limit that step from the actual vertex motion in
+  // the craft's footprint, without slowing detail changes on the horizon.
+  function stride(dt: number, x: number, z: number) {
+    let peak = 0
+    const radius = 160, metresPerFrame = 1.7
+    for (const p of moving) {
+      const { tile, heights, end, velocity: v } = p
+      const step = cell << tile.level
+      const left = x / step - tile.x * quads,
+        north = z / step - tile.z * quads,
+        pad = radius / step
+      if (left < -pad || left > quads + pad || north < -pad || north > quads + pad) continue
+      const i0 = Math.max(0, Math.floor(left - pad)),
+        i1 = Math.min(quads, Math.ceil(left + pad)),
+        j0 = Math.max(0, Math.floor(north - pad)),
+        j1 = Math.min(quads, Math.ceil(north + pad))
+      const t = p.age + dt,
+        decay = Math.exp(-t * frequency),
+        a = (1 + t * frequency) * decay,
+        b = t * decay
+      const start = p.start!
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+          const k = j * side + i
+          const y = end[k] + a * (start[k] - end[k]) + (v ? b * v[k] : 0)
+          peak = Math.max(peak, Math.abs(y - heights[k]))
+        }
+    }
+    return peak > metresPerFrame ? dt * Math.max(0.03, metresPerFrame / peak) : dt
+  }
+  function advance(seconds: number, x?: number, z?: number) {
     if (!(seconds > 0) || !moving.size) return
     // Exact critically damped step. A reversal carries velocity along with
     // position. The same linear filter on both sides preserves a shared edge.
-    const dt = Math.min(seconds, 0.05)
+    const raw = Math.min(seconds, 0.05)
+    let dt = raw
+    if (x !== undefined && z !== undefined) {
+      dt = stride(raw, x, z)
+      // A spring may already be decelerating. The shorter step can still
+      // exceed the estimate from the full interval. Correct that once.
+      if (dt < raw) dt = stride(dt, x, z)
+    }
     for (const p of moving) {
       const h = p.heights,
         start = p.start!,
@@ -364,6 +403,7 @@ export function patchHeight(
   x: number,
   z: number,
   [west, north, east, south]: readonly number[],
+  share = 1,
 ) {
   const distance = Math.min(
     (x - west) / (east - west),
@@ -371,10 +411,10 @@ export function patchHeight(
     (z - north) / (south - north),
     (south - z) / (south - north),
   )
-  if (distance >= rimWidth) return raw
-  const t = Math.max(0, distance / rimWidth)
+  if (distance >= rimWidth && share === 1) return raw
+  const t = Math.max(0, Math.min(1, distance / rimWidth))
   const base = around(x, z) ?? raw
-  return base + (raw - base) * t * t * (3 - 2 * t)
+  return base + (raw - base) * share * t * t * (3 - 2 * t)
 }
 
 /** Update just the visible vertices. The extra clipped ones lie on the

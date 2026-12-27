@@ -15,7 +15,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
 import { prevailing } from '../simulation/weather'
 import { roofSize, tints } from '../genesis/forest'
-import { castShadows, clamp, elevation, portSite, triangle, type LandData } from './field'
+import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
@@ -320,6 +320,7 @@ export function createLand(
   const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
   let limits: number[] = []
+  let contactShare = 0
   const aperture = new Vector4()
   const charted = lawned(scene, geometry.climate, data.theme)
   const around = homes(data.place, data.at ?? [0, 0])
@@ -343,7 +344,7 @@ export function createLand(
       'strewnFrame',
       'pebbledFrame',
       'smallest',
-      ...(tiled ? ['tileAt', 'eased', 'surfaceAt'] : ledger ? ['contactBounds'] : []),
+      ...(tiled ? ['tileAt', 'eased', 'surfaceAt'] : ledger ? ['contactBounds', 'contactShare'] : []),
       ...(charted ? ['chartAt'] : []),
     ]
     if (site) uniforms.push('apronBounds', 'apronCorner')
@@ -464,6 +465,7 @@ export function createLand(
   function setDetail(input?: LandDetail) {
     if (!input) {
       fine = undefined
+      contactShare = 0
       growth?.place()
       patch.setEnabled(false)
       slopes.setVector4('aperture', aperture.setAll(0))
@@ -509,6 +511,19 @@ export function createLand(
   light(slopes)
   light(contact)
   boulders?.materials.forEach(light)
+  // The moving contact window first arrives high above the ground. Bring
+  // its relief up from the same drawn triangles, with full survey heights
+  // by landing distance, even on a late packet. Keep the same share when
+  // the window advances so an overlapping patch never starts from zero.
+  function followDetail() {
+    if (!ledger || !tiles || !fine) return
+    const x = -root.position.x, z = -root.position.z
+    const ground = tiles.height(x, z) ?? elevation(data, x, z)
+    const clearance = -root.position.y - ground
+    const weight = 1 - smooth((clearance - 22) / (185 - 22))
+    contactShare = Math.min(weight, Math.max(contactShare + 0.1, 1 - smooth((clearance - 22) / 48)))
+    contact.setFloat('contactShare', contactShare)
+  }
   // Refined patches feather into the resident triangles along their
   // boundary. Sample the blended mesh here, leaving radar and contact
   // tied to the simulation's raw survey.
@@ -524,6 +539,7 @@ export function createLand(
         const a = rimWidth * (right - west),
           b = rimWidth * (bottom - north)
         if (
+          contactShare < 1 ||
           east[i] < west + a ||
           east[i + 1] > right - a ||
           south[j] < north + b ||
@@ -537,6 +553,7 @@ export function createLand(
               east[i],
               south[j],
               limits,
+              contactShare,
             )
           const e = at(i + 1, j),
             s = at(i, j + 1)
@@ -677,6 +694,7 @@ export function createLand(
      * `pixel` is the angle of one. */
     follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
       tiles?.update(eye, velocity)
+      followDetail()
       boulders?.update(eye, pixel)
       litter(eye)
       pebble(eye)

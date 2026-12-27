@@ -365,7 +365,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      [east,south]=offsetOn(next.place,craft.state)
      velocity=chartVelocity(next.place,craft.state)
    }
-   const at=nextSurvey(middle,east,south,velocity,next!==chart,air?craft.altitude_m-air.ground_m:undefined)
+   const at=nextSurvey(middle,east,south,velocity,next!==chart,air?.ground_m!==undefined?craft.altitude_m-air.ground_m:undefined)
    if(!at)return
    coming={at,id:++grounds,world:next}
    workers.move(at,next)

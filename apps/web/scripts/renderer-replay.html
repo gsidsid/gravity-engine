@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flight replay · Gravity</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;background:#0d1218;color:#e8edf5;font:15px/1.45 'Helvetica Neue',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0 auto;max-width:1370px;padding:28px clamp(14px,3.5vw,52px) 75px}header,.line,.tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #2a3540;padding:0 0 18px;margin-bottom:21px}a{color:#86e0d0;text-decoration-thickness:1px;text-underline-offset:4px}
+k,label,.eyebrow{font:600 11px/1.25 system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#8cb0bf}
+h1{font-size:clamp(25px,3.6vw,42px);font-weight:530;letter-spacing:-.045em;margin:0}h2{font-size:17px;margin:0 0 13px}
+p,small{color:#abbac7}p{max-width:82ch;margin:10px 0 18px}small{font-size:13px}select,button{border:1px solid #405260;border-radius:6px;color:inherit;background:#18242e;padding:10px;font:inherit;cursor:pointer}select{max-width:100%;text-overflow:ellipsis}button:hover,select:hover{border-color:#80daca}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #9ae7e2}
+button{padding:7px 13px}button:disabled{opacity:.4;cursor:default}
+#run{width:min(100%,490px)}.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(275px,.42fr);gap:24px;margin-top:18px}
+.visual{position:relative;background:black}#film{width:100%;display:block;aspect-ratio:16/9}#pending{position:absolute;inset:0;display:grid;place-items:center;background:#0d121866}
+#pending:empty{display:none}
+#timeline{display:block;width:100%;height:68px;background:#121d27;cursor:pointer;margin-top:8px}
+input[type=range]{width:100%;margin:4px 0;cursor:pointer;accent-color:#81ddce}
+#play{color:#071613;background:#8cdfcd;min-width:70px;font-weight:bold}
+.tools{gap:6px;margin-top:9px}#pace{padding:6px}#seq{font-weight:600}
+#events{height:clamp(240px,35vw,485px);overflow:auto;border-block:1px solid #2e3944;margin-top:12px}
+.event{width:100%;border:0;background:none;border-radius:0;display:grid;grid-template-columns:46px 1fr;gap:9px;text-align:left;font-size:14px;padding:11px 5px;border-bottom:1px solid #24303b}
+.event.active{background:#253443;box-shadow:inset 3px 0 #86e0d0}.event:hover{background:#1a252f}.event span:first-child{font:13px monospace;text-align:right;color:#8cdacb}
+.event.warning span:first-child{color:#ffbd7d}
+#metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin:20px 0}
+#metrics span{display:block;color:#adc1cd;font-size:12px;margin-bottom:5px}#metrics b{font-size:clamp(16px,1.55vw,23px);font-weight:500}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+small .dot{margin-left:9px}#facts{padding-top:15px;border-top:1px solid #2d3843}#facts p{margin:6px 0;max-width:96ch;font-size:14px}
+#triples{width:100%;display:block}.frames{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;font-size:12px;color:#9fb3c6;padding:8px 0}
+#finding{color:#ffcc91}#subtitle{word-break:break-word}.side{min-width:0}
+@media(max-width:830px){.grid{grid-template-columns:auto}#events{height:230px}#metrics{grid-template-columns:repeat(2,1fr)}.side{padding-top:12px}.tools button{font-size:14px}.line label{flex:1}}
+</style>
+<header><div><div class="eyebrow">Gravity &nbsp; / &nbsp; Renderer diagnostics</div><h1>Flight replay</h1></div><select id="run" aria-label="Select flight"></select></header>
+<div class="line"><div><b id="subtitle"></b> &nbsp; <small id="summary"></small></div><a id="raw">Raw frame data</a></div>
+<div class="grid">
+<section>
+<div class="visual"><canvas width="256" height="144" id="film" aria-label="Rendered frame"></canvas><div id="pending" role="status"></div></div>
+<canvas width="1200" height="68" id="timeline" aria-label="Flight altitude and frame changes"></canvas>
+<input id="scrub" aria-label="Frame" type="range" min="0" value="0" step="1">
+<div class="line"><small> <i class="dot" style="background:#75d7ca"></i>Altitude <i class="dot" style="background:#f6b273"></i>Image change <i class="dot" style="background:#bd9bf7"></i>Ground movement</small><small id="seq"></small></div>
+<div class="tools"><button id="prev" title="Left arrow">← Frame</button><button id="play">Play</button><button id="next" title="Right arrow">Frame →</button><select id="pace" aria-label="Playback rate"><option value="3">3 fps</option><option value="10" selected>10 fps</option><option value="30">30 fps</option></select><button id="start">Flight start</button><button id="worst">Largest change</button></div>
+<div id="metrics"></div>
+<h2>One frame on either side</h2>
+<canvas width="768" height="144" id="triples" aria-label="Previous, selected, and following frames"></canvas>
+<div class="frames" id="labels"></div>
+</section>
+<aside class="side"><div class="line"><b>Events</b><select id="filter" aria-label="Event types"></select></div><div id="events"></div>
+<p id="finding"></p><small id="counts"></small>
+</aside></div>
+<section id="facts"><h2>How to read this flight</h2><p id="source"></p>
+<p>Each frame is a 256 × 144 sample of the game canvas. Use it for timing and continuity. Use full-size captures for sharpness. The slider and arrow keys step through all recorded frames, including loading. Playback speed only controls this viewer.</p>
+<p>Orange measures the percentage of image blocks that still changed substantially after a local search for the same detail in the preceding frame. Purple marks the largest shift in ground height at the same world coordinates. A scene change is a lead for inspection. Fast motion and passing through cloud can also produce large changes.</p>
+<p>The course moves the real renderer along a simulated flight with fixed attitude and weather. The pilot follows elevations from the starting survey. An intersection with finer terrain is recorded separately. Diagnostic readback makes these timings unsuitable for a gameplay FPS comparison.</p></section>
+<script src="flights.js"></script>
+<script>
+const $=id=>document.getElementById(id)
+const flights=window.flights
+const names={dustport:'Dust berth · C4',snowport:'Polar berth · F1',forest:'Forest',ice:'Ice field',badlands:'Badlands',spaceport:'Spaceport',ocean:'Ocean',meadow:'High meadow'}
+const title=r=>(r.site.includes('at=')?'Globe · '+r.site.split('at=')[1].split('&')[0].split(',').slice(0,2).map(x=>(+x).toFixed(2)+'°').join(' / '):(names[r.site.split('&')[0]]||r.site))+' · '+r.params.profile+' · '+r.params.speed.toLocaleString('en')+' m/s'
+const label=(node,t)=>node.textContent=t
+const fmt=(x,d=0)=>Number.isFinite(x)?x.toLocaleString('en',{maximumFractionDigits:d,minimumFractionDigits:d}):'—'
+let r,n=0,step=0,playing=false,drawID=0,clock,cache=new Map()
+const css=(node,name)=>node.className=name
+const warning=s=>/jump|block|flash|discontinuity|lost|displacement|intersection|dark pixels/.test(s)
+const image=(i)=>{
+ const page=Math.floor(i/64)
+ if(cache.has(page))return cache.get(page)
+ const img=new Image()
+ img.src=r.folder+'/frames-'+page+'.jpg'
+ const decoded=img.decode().then(()=>img)
+ cache.set(page,decoded)
+ if(cache.size>5)cache.delete(cache.keys().next().value)
+ return decoded
+}
+const add=(node,tag,s)=>{const child=document.createElement(tag);label(child,s);node.appendChild(child);return child}
+function timeLine(){
+ const c=$('timeline'),g=c.getContext('2d'),N=r.frames.length,m=Math.max(1,...r.frames.map(f=>f.alt)),dx=c.width/(N-1)
+ g.clearRect(0,0,c.width,c.height)
+ for(const [f,ink] of [[v=>Math.min(1,Math.log1p(v.rise||0)/Math.log(25)),'#bf97ed'],[v=>Math.min(1,(v.hard||0)*3),'#f3b26e']]){
+ g.fillStyle=ink
+ r.frames.forEach((q,j)=>g.fillRect(j*dx,c.height,Math.max(dx,1.5),-f(q)*60))
+ }
+ g.lineWidth=1.8;g.strokeStyle='#82dacb';g.beginPath()
+ r.frames.forEach((q,i)=>g.lineTo(i*dx,63-58*Math.max(0,q.alt)/m));g.stroke()
+ g.fillStyle='white';g.fillRect(step*dx,0,2,68)
+}
+async function go(i){
+ const id=++drawID
+ const max=r.frames.length-1
+ step=Math.min(max,Math.max(0,i))
+ const at=step,f=r.frames[step]
+ $('scrub').value=step;label($('seq'),'Frame '+step+' / '+max)
+ label($('finding'),r.faults.filter(x=>x.frame===step).flatMap(x=>x.reasons).join(' · ')||'No alert on this frame')
+ for(const node of $('events').children)node.classList.toggle('active',Number(node.dataset.i)===step)
+ $('metrics').replaceChildren()
+ for(const [name,value] of [['Altitude',fmt(f.alt)+' m'],['Clearance',Number.isFinite(f.clearance)?fmt(f.clearance)+' m':'—'],['Image change',fmt(100*(f.hard||0),2)+'%'],['Ground movement',Number.isFinite(f.rise)?fmt(f.rise,2)+' m':'—'],['Simulated flight',f.at<0?'Preparing':fmt(f.sim,2)+' s'],['Since load',fmt(f.ms/1000,2)+' s'],['Local ground',f.active?(f.tiles?.settled?'Settled':f.tiles?.focused?'Focused':f.tiles?.covered?'Covered':'Pending'):'Off'],['Planet blend',Number.isFinite(f.share)?fmt(f.share*100)+'%':'—']]){
+  const div=add($('metrics'),'div','');add(div,'span',name);add(div,'b',value)
+ }
+ timeLine()
+ const cells=[Math.max(0,step-1),step,Math.min(max,step+1)]
+ $('labels').replaceChildren()
+ cells.forEach(i=>add($('labels'),'span','Frame '+i))
+ try{
+   const imgs=await Promise.all(cells.map(image))
+   if(id!==drawID)return
+   label($('pending'),'')
+   cells.forEach((frame,j)=>{
+     const k=frame%64
+     const draw=(slot,x)=>$(slot).getContext('2d').drawImage(imgs[j],k%8*256,Math.floor(k/8)*144,256,144,x,0,256,144)
+     if(j===1)draw('film',0)
+     draw('triples',256*j)
+   })
+   if(at%64>50&&at+14<=max)image(at+14).catch(()=>{})
+ }catch(e){if(id===drawID)label($('pending'),'Frame file unavailable')}
+}
+function stop(){playing=false;clearTimeout(clock);label($('play'),'Play')}
+function seek(i){stop();go(i);history.replaceState(null,'','#'+n+'-'+step)}
+async function tick(){
+ if(!playing)return
+ if(step===r.frames.length-1){stop();return}
+ await go(step+1)
+ if(playing)clock=setTimeout(tick,1000/Number($('pace').value))
+}
+function list(){
+ const node=$('events');node.replaceChildren()
+ const sel=$('filter').value
+ for(const x of r.faults){
+  if(sel&&!x.reasons.includes(sel))continue
+  const b=add(node,'button','')
+  css(b,'event'+(x.reasons.some(warning)?' warning':'')+(x.frame===step?' active':''))
+  b.dataset.i=x.frame;add(b,'span',x.frame);add(b,'span',x.reasons.join(' · '));b.onclick=()=>seek(x.frame)
+ }
+ if(!node.children.length)add(node,'p','No events in this selection.')
+}
+function choose(index,i){
+ n=Math.max(0,Math.min(flights.length-1,index||0));r=flights[n];cache.clear()
+ $('run').value=n
+ $('scrub').max=r.frames.length-1
+ $('raw').href=r.folder+'/frames.json'
+ label($('subtitle'),title(r));label($('summary'),'Seed '+r.params.seed+' · '+r.frames.length+' frames')
+ label($('source'),r.caption+'  '+r.viewport.join(' × ')+' source pixels.')
+ label($('counts'),[r.summary.travel+' in flight',r.summary.underGround+' below terrain',(r.summary.events['black block']||0)+' black block alerts',r.summary.errors.length+' browser errors'].join(' · '))
+ $('filter').replaceChildren(new Option('All events',''))
+ for(const [name,count] of Object.entries(r.summary.events))$('filter').add(new Option(name+' ('+count+')',name))
+ list()
+ label($('pending'),'Loading sequence…')
+ seek(i??0)
+}
+flights.forEach((x,i)=>$('run').add(new Option(title(x),i)))
+$('run').onchange=()=>choose(+$('run').value)
+$('filter').onchange=list
+$('scrub').oninput=e=>seek(+e.target.value)
+$('prev').onclick=()=>seek(step-1)
+$('next').onclick=()=>seek(step+1)
+$('start').onclick=()=>seek(r.frames.findIndex(f=>f.at===0))
+$('worst').onclick=()=>seek(r.frames.reduce((a,b)=>(a.hard||0)>(b.hard||0)?a:b).frame)
+$('play').onclick=()=>{if(playing){stop();return}if(step===r.frames.length-1)step=-1;playing=true;label($('play'),'Pause');tick()}
+$('timeline').onclick=e=>seek(Math.round(e.offsetX/e.currentTarget.clientWidth*(r.frames.length-1)))
+window.addEventListener('keydown',e=>{
+ if(e.target.matches('select,input'))return
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();seek(step+(e.key==='ArrowLeft'?-1:1))}
+})
+const initial=location.hash.slice(1).match(/^(\d+)-(\d+)$/)
+choose(initial?+initial[1]:0,initial?+initial[2]:0)
+</script></html>
