@@ -1,4 +1,4 @@
-name: Capital ledger study
+name: Capital rig study
 on:
   workflow_dispatch:
 permissions:
@@ -38,64 +38,41 @@ jobs:
           run-id: 52095399892
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Shape
+      - name: Carrier
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in
-          spaceport) SITE=alpine;;
-          snowport) SITE=ice;;
-          dustport) SITE=badlands;;
-          esac
-          node tools/capital/harbours/smith.mjs assemblies "$SITE" |tee smith.txt
+          if [ "$MISSION" = spaceport ];then 
+          node tools/capital/harbours/smith.mjs assemblies alpine |tee smith.txt 
+          fi
       - name: Interlock
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in
-          spaceport) SITE=alpine;;
-          snowport) SITE=ice;;
-          dustport) SITE=badlands;;
-          esac
-          node --max-old-space-size=6500 tools/capital/harbours/junctions.mjs "$SITE" primary |tee joins.txt
+          if [ "$MISSION" = spaceport ]; then node --max-old-space-size=5100 tools/capital/harbours/junctions.mjs alpine primary |tee joins.txt; fi
       - name: Registry
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ]; then node apps/web/src/sandbox/citykit/harbours/survey.mjs --write && node apps/web/src/sandbox/citykit/harbours/survey.mjs; fi
-      - name: Glacier
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in
-          snowport) node tools/capital/summits/glacier.mjs |tee glacier.txt;;
-          dustport) apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;;
-          esac
-      - name: Frontage
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then
-            node tools/capital/tenants/terminals.mjs alpine 012 E |tee planted.txt
-            node tools/capital/orbits/anneal.mjs |tee optics.txt
-          fi
-      - name: Metric
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then node tools/capital/harbours/plating.mjs |tee plating.txt;fi
-      - name: Siting survey
+      - name: Cliff
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = snowport ];then 
-            node tools/capital/contours.mjs "$MISSION" |tee chart.txt
-            node tools/capital/contours.mjs "$MISSION" regional |tee other.txt
+            node tools/capital/contours.mjs "$MISSION" > chart.txt
+            node tools/capital/contours.mjs "$MISSION" regional > other.txt
+            node tools/capital/orbits/talus.mjs |tee talus.txt
           fi
+      - name: Types
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = dustport ]; then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ledger-${{ matrix.mission }}
+          name: rig-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

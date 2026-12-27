@@ -6,6 +6,7 @@ import { stack, pilaster, lining } from './tracery'
 import { deck, paint, track, prow } from './sill'
 import { type Book, interval } from './plan'
 import { supports } from './piles'
+import { carrierBack, intakeHouse } from './windward'
 import { carrier } from './carrier'
 import { spur } from './spur'
 
@@ -115,7 +116,8 @@ function trunk(d:Yard) {
   }
   // Narrow stepped concourse facing the relief. Offices sit in a
   // sheltered clerestory. Sides terminate in deep reprovisioning vents.
-  pad(d,-13,-954,904,152,133,296,33,iron,2.16)
+  pad(d,-13,-944.5,904,133,133,296,33,iron,2.16)
+  intakeHouse(d)
   pad(d,-12,-952,894,157,295,317,32,d.spine,1.64)
   for(let i=0;i<5;i++){
     const x=-349+i*168
@@ -209,7 +211,7 @@ function hangar(d:Yard){
   const {box,mid,fine}=d
   for(const s of sides){
     const x=s<0?-1330:-655
-    pad(d,x,-911,183,606,133.42,385,33,d.spine,1.99)
+    pad(d,x,-900.5,183,585,133.42,385,33,d.spine,1.99)
     pilaster(d,x,-609,148,368,98,10,quartz)
     const edge=s<0?-1240:-745
     for(let i=0;i<5;i++){
@@ -228,7 +230,8 @@ function hangar(d:Yard){
       }
     }
   }
-  pad(d,-989.5,-1150.5,819,132,133.51,414,31,iron)
+  pad(d,-989.5,-1138.75,819,108.5,133.51,414,31,iron)
+  carrierBack(d)
   // Interrupted locking seam on the rear shutter. Nothing runs across
   // the free carrier floor above the approach marks.
   slab(d,[-988,244,467,218,[8,8,38,38]],-1087,-1073,ink,2.62,weld)

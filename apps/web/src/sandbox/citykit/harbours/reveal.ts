@@ -6,8 +6,16 @@ import type { V } from '../../vessel/geometry'
 // as the front of the building. Rotate exactly one quarter turn. Transform
 // whole faces before the exposure chart so a return has metric panel UVs.
 export function returnWall(d:Yard, x:number, z:number, side:1|-1=1):Yard {
-  const point=([u,y,q]:V):V=>[x+q*side,y,z-u*side]
-  const vector=([u,y,q]:V):V=>[q*side,y,-u*side]
+  return orient(d,x,z,0,side)
+}
+
+export function inland(d:Yard,x:number,z:number):Yard {
+  return orient(d,x,z,-1,0)
+}
+
+function orient(d:Yard,x:number,z:number,c:number,s:number):Yard {
+  const point=([u,y,q]:V):V=>[x+u*c+q*s,y,z-u*s+q*c]
+  const vector=([u,y,q]:V):V=>[u*c+q*s,y,-u*s+q*c]
   const t:typeof d.t=Object.create(d.t)
   t.face=(p,m,n,ns,tag)=>d.t.face(p.map(point),m,vector(n),ns?.map(vector),tag)
   // Pipes with indexed rings and the raw ends of swept sections use

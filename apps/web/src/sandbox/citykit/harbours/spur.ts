@@ -1,3 +1,5 @@
+import { skyline } from './skyline'
+import { exchangeReturn, inspectionBack } from './windward'
 import { baggage, headshunt } from './headshunt'
 import { inspection } from './inspection'
 import type { Yard } from '../../urban/admiralty/works'
@@ -24,11 +26,13 @@ export function spur(book:Book){
     interval(530,2074,-911,-457,107,191.37),
     interval(567,1472,-876,-468,-5,112),
     interval(624,1246,-810,-505,-94,0),
-    interval(540,1260,-902,-679,190,351),
+    interval(538,1260,-902,-679,190,351),
     interval(589,845,-868,-696,348,410),
     interval(1226,2060,-887,-799,188,352),
     interval(1226,2060,-585,-487,188,352),
-    interval(1229,2050,-867,-498,343,381),
+    interval(1229,2050,-867,-498,343,363),
+    interval(1409,1547,-838,-530,362,381),
+    interval(1729,1867,-838,-530,362,381),
     interval(1975,2050,-822,-511,188,350),
     interval(1256,1976,-780,-604,190,205),
     interval(1379,1645,-650,-602,201,248),
@@ -45,6 +49,7 @@ export function spur(book:Book){
     interval(980,1182,-359,-112.25,574,653),
     interval(1220,1364,-366,-100,315,380)
   ],customs)
+  skyline(book)
   supports(book,-646,'east caisson',[
     [964,-630,60,-93],[830,-625,61,-93],
     [994,-193,60,-86],[1290,-333,69,-86],[1465,-134,59,-86],
@@ -103,7 +108,7 @@ function walk(d:Yard){
     }
   }
   pad(d,1639.5,-682.5,821,369,343,363,31,vanadium,1.71)
-  for(let i=0;i<5;i++){
+  for(const i of [1,3]){
     const x=1318+i*160
     pad(d,x,-684,137,307,362,373.4,16,i%3?d.spine:pewter,1.27)
     pad(d,x,-684,114,281,373.18,374.7,14,ink)
@@ -114,11 +119,12 @@ function walk(d:Yard){
         for(let k=-3;k<=3;k++)box(zinc,x+j*20,375.56,-684+k*33,19.56,.71,1.42)
       }
     }
-    if(i===4)for(const s of sides)beacon(d,x,373.2,-684+s*137,1.58,1.31)
+    if(i===3)for(const s of sides)beacon(d,x,373.2,-684+s*137,1.58,1.31)
   }
   // The western anchoring structure houses baggage conveyors and the
   // escape bridge. The vertical end joints are left as shadow slots.
-  pad(d,900,-795,720,211,190,329,36,d.spine,1.94)
+  pad(d,900,-783.75,720,188.5,190,329,36,d.spine,1.94)
+  exchangeReturn(d)
   pad(d,900,-800,705,200,327,350.7,31,pewter,1.91)
   for(let i=0;i<5;i++){
     const x=631+i*134.5
@@ -176,6 +182,7 @@ function customs(d:Yard){
     for(let j=-1;j<=1;j++)box(stress,1291+j*30,377,z,21,1.84,34)
   }
   inspection(d)
+  inspectionBack(d)
 }
 const stress=metal.satin(0x75817a)
 
