@@ -7,6 +7,7 @@ import { scrubbers } from './scrubbers'
 import { coupling } from './coupling'
 import { hull } from './hull'
 import { slipwayStores } from './slipwayStores'
+import { breastwork } from './slipwayStoresWall'
 import { railhead, railheadBoxes } from './railhead'
 import { returnWall } from './reveal'
 import { freightBoxes, stevedore } from './stevedore'
@@ -106,7 +107,7 @@ function bowl(d:Yard){
 }
 
 function abutment(d:Yard,x:number,s:number){
-  pad(d,x,-126.5,176,983,-342,-18,25,d.spine,3.24)
+  breastwork(d,x,s)
   pad(d,x,-109,171,1013,-21,12,22,mud,1.7)
   dockmouth(d,x,s)
   if(s<0)ballast(returnWall(d,x+88,-74,1))

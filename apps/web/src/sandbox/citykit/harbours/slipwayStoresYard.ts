@@ -11,7 +11,7 @@ export function testCell(d:Yard,x:number,y:number,z:number) {
   const {t,box,mid,fine}=d
   const n=fine?24:mid?16:10,a=x-8.65
   pad(d,x,z,63.18,108.49,y,y+2.21,5.13,raw,.47)
-  pad(d,a,z,41.66,101.83,y+1.87,y+5.68,5.12,ash,.89)
+  pad(d,a,z,41.66,101.83,y+1.74,y+5.68,5.12,ash,.89)
   const q=y+45.5
   // Different indexing depths expose one extended piston and one closed
   // in its shoe. A full-height tie and return attach both to the bedplate.

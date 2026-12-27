@@ -3,12 +3,14 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {library,Works} from '../terrace/load.mjs'
-import {islands} from '../infrastructure/contact.mjs'
+import {contact,islands} from '../infrastructure/contact.mjs'
 const {commandYard}=await library('fabric/command.ts')
 const {buttresses}=await library('harbours/escarpmentPlan.ts')
 const {escarpment}=await library('harbours/escarpment.ts')
 const {quarry}=await library('harbours/quarry.ts')
 const {lanes,slab}=await library('summits/glacierPlan.ts')
+const {frost,arcticBounds}=await library('../port/arcticPlan.ts')
+const {additionalBounds}=await library('../port/arcticLinks.ts')
 const plans=process.argv.slice(2).map(directory=>[directory,JSON.parse(readFileSync(directory+'/snowport.json'))])
 assert.ok(plans.length,'Pass legacy or surveys regional')
 const w=new Works(), d=commandYard(w,'ice',0),g=w.g, parts=[]
@@ -114,13 +116,52 @@ function expand(bounds,x,z){
     bounds[i]=Math.max(bounds[i],x*u+z*v)
   }
 }
-const west=name=>name.startsWith('west spur ')||name==='subglacial teeth 95'
+const west=name=>name.startsWith('west spur ')||/^subglacial teeth 9[56]$/.test(name)
 for(const {name,beds} of buttresses)for(const bed of beds){
   if(!west(name+' '+bed.seed))continue
   for(let i=1;i<bed.rows.length;i++){
     const [y,l,r,b,f]=bed.rows[i],[h,L,R,B,F]=bed.rows[i-1]
     assert.ok(y>h&&l>=L&&r<=R&&b>=B&&f<=F,'unsupported west course '+bed.seed+' '+i)
   }
+}
+// The express is part of Frost, independent of the local street plan.
+// Test the real straight lines, eight curved envelopes and station court
+// in the same coordinates as the active worker and signed collision book.
+const rail=frost.railway
+const track=arcticBounds.filter(([x,z,u,v,h])=>h===80&&x<=0&&z>=0)
+const court=additionalBounds.filter(([x,z,u,v])=>x+u< -900&&z+v>=rail.z)
+assert.equal(track.length,10)
+assert.equal(court.length,1)
+const banks=bodies.filter(p=>west(p.name))
+const slip=parts.find(p=>p.name==='slip 1')
+for(const id of [95,96]){
+  const bank=banks.find(p=>p.name==='subglacial teeth '+id)
+  assert.ok(bank.tris.some(t=>t.high[1]>=slip.low[1]&&slip.tris.some(v=>contact(t,v))),
+    'No direct contact between slip 1 and bank '+id)
+}
+function express(key,[a,b,,depth,c,s],mass){
+  const local=(x,z)=>[(x-a)*c-(z-b)*s,(x-a)*s+(z-b)*c]
+  function gap(x,z,u,v){
+    let clear=Infinity
+    for(const p of banks)for(const [i,j,w,h] of p.courses){
+      clear=Math.min(clear,Math.max(Math.abs(i-x)-u-w,Math.abs(j-z)-v-h))
+    }
+    return clear
+  }
+  function sweep([x,z,u,v,h]){
+    const row=[...local(x,z),Math.abs(c)*u+Math.abs(s)*v,Math.abs(c)*v+Math.abs(s)*u,-depth,h-depth]
+    assert.ok(mass.some(m=>m.every((value,i)=>Math.abs(value-row[i])<.007)),key+' missing express '+row)
+    return gap(...row)
+  }
+  const clearance=Math.min(...track.map(sweep)),platform=sweep(court[0])
+  let bend=Infinity
+  for(let i=0;i<=256;i++){
+    const theta=i*Math.PI/512
+    const [x,z]=local(-rail.x+rail.r*(1-Math.cos(theta)),rail.z-rail.r*(1-Math.sin(theta)))
+    bend=Math.min(bend,gap(x,z,12,12))
+  }
+  console.log(key,'Frost rail',{clearance,platform,bend})
+  assert.ok(clearance>=10&&platform>=20&&bend>=10,key+' rail clearances')
 }
 // Extend only through consecutive courses under this exact x/z. An
 // adjacent outcrop, a break in the stack or an overhang cannot qualify.
@@ -131,7 +172,8 @@ function through(courses,x,z,heel){
       ceiling=Math.max(ceiling,hi)
   return ceiling
 }
-for(const [key,{profile}] of plans){
+for(const [key,{profile,gate,mass}] of plans){
+  express(key,gate,mass)
   const floor=(x,z)=>profile[Math.round((z+4200)/24)][Math.round((x+3960)/24)]
   // Continuous terrain between the supplied 24 m survey samples.
   function terrain(x,z){
