@@ -848,7 +848,10 @@ export function createTiles(
     // The lens may already have settled before the pilot takes control.
     // Re-enter the stitched shoulder on departure (or after a long pause)
     // until the ordinary support rings have caught up to the flight.
-    sprint ||= !dive && speed > quads * cell && (opening || starting || !focused)
+    // A stop or a repeated end pose can erase the forecast in one frame.
+    // Keep the current shoulder until its ordinary neighbours catch up.
+    const braking = !starting && speed <= 1
+    sprint ||= braking || !dive && speed > quads * cell && (opening || starting || !focused)
     touch = dive ? Math.min(22, Math.max(0, eye.y - altitude) / -course.y) : 0
     follow = speed > 1 ? Math.min(11, 2 * cell * quads / speed) : 0
     const look=Math.min(1400,Math.max(0,eye.y-altitude)/Math.max(.15,-gaze.y))

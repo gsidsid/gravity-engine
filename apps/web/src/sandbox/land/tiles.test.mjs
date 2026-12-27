@@ -839,6 +839,44 @@ test('a stationary port view finishes without requesting the same full-budget pa
   }
 })
 
+test('a fast port return preserves its landing strip and warm contact history through a stop', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = { port: true, axis: Float64Array.of(-131072, 131072), vertices: new Float32Array(16) }
+  const floor = key => decode(packed[0], key, () => 0)
+  const { tiles, eye, root, queue, answer } = replay(t, [], 'atlas', floor, survey, () => .002)
+  const gaze = new Vector3(-.04, -.99, -.1).normalize()
+  const velocity = Vector3.Zero()
+  const update = quota => {
+    now += 50
+    for (let i = 0; i < quota && queue.length; i++) answer(queue[0])
+    root.position.copyFrom(eye).scaleInPlace(-1)
+    tiles.update(eye, velocity, gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  // A shallow arc onto F1 at 20 Hz. The last three seconds can leave
+  // hundreds of unsent jobs in the queue around the live landing grid.
+  const at = s => new Vector3(845 - 310*s - 18*s*s, 586 + 159*s*s, -2098 - 2110*s + 10*s*s*s)
+  eye.copyFrom(at(6))
+  for (let i = 0; i < 100; i++) update(8)
+  for (let i = 119; i >= 0; i--) {
+    const s = i / 20
+    eye.copyFrom(at(s))
+    velocity.set(310 + 36*s, -318*s, 2110 - 30*s*s)
+    update(2)
+    if (i <= 12) assert.equal(tiles.stats.metres, 4)
+  }
+  assert.ok(tiles.stats.wanted > 80)
+  velocity.setAll(0)
+  update(0)
+  assert.equal(tiles.stats.metres, 4)
+  assert.ok(tiles.stats.lensReady)
+  for (let i = 0; i < 60; i++) {
+    const { x, z } = at(i / 20)
+    assert.ok(Math.abs(tiles.height(x, z) - 180) < 1e-6, 'discarded the return track at ' + [x, z])
+  }
+})
+
 function reentry(t, cadence) {
   let now = 1000
   t.mock.method(performance, 'now', () => now)
