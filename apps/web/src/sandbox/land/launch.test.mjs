@@ -4,6 +4,7 @@ import { crew, launchTiles } from '../view/crew.ts'
 import { emptySeat, seating } from '../simulation/survey.ts'
 
 test('claimed opening jobs compete on chart zero before unrelated queued scenery', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const Worker = globalThis.Worker
   const descriptor = Object.getOwnPropertyDescriptor(navigator, 'hardwareConcurrency')
   Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 12 })
@@ -65,6 +66,11 @@ test('claimed opening jobs compete on chart zero before unrelated queued scenery
   )
   assert.deepEqual(tileOrder.slice(0, launch.length), launch)
   assert.equal(tileOrder.length, launch.length + 48)
+  // One empty frame can still be followed by a new family. The launch
+  // pool retires only after two late frames of uninterrupted idle.
+  t.mock.timers.tick(159)
+  assert.equal(workers.filter((w) => !w.closed).length, 7)
+  t.mock.timers.tick(1)
   assert.equal(workers.filter((w) => !w.closed).length, 3)
   team.dispose()
 })
