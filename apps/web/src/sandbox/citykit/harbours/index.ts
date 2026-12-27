@@ -1,6 +1,9 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Book, Contract } from './plan'
 import { cantilever } from './cantilever'
+import { rangeSpan } from './rangespan/index'
+import { dryward } from './dryward/index'
+import { iceward } from './iceward/index'
 import { basin } from './basin'
 import { escarpment } from './escarpment'
 import { quarry } from './quarry'
@@ -13,7 +16,13 @@ export function harbours(theme:PortTheme){
   if(theme==='ice'){
     quarry(book)
     escarpment(book)
-  } else if(theme==='badlands')basin(book)
-  else cantilever(book)
+    iceward(book)
+  } else if(theme==='badlands'){
+    basin(book)
+    dryward(book)
+  } else {
+    cantilever(book)
+    rangeSpan(book)
+  }
   return rows
 }
