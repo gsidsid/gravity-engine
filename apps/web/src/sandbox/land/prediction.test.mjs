@@ -171,3 +171,13 @@ test('an early fast pass gets its full lead on the first moving sample and on re
     assert.ok(forecast(0, -speed, 2 / 60)[0] <= -2944)
   }
 })
+
+test('a 4× powered descent acquires the landing footprint while the eye is still in orbit', () => {
+  const eye = { x: 130, y: 46200, z: -4940 }
+  const under = { x: 0, z: 0, size: 1024, low: 180, high: 200 }
+  const inbound = approach(eye, { x: 0, y: -2120, z: 240 }, 200)
+  const arrival = inbound(under, 1.9 * under.size)
+  assert.ok(arrival > 20 && arrival < 21)
+  assert.equal(inbound({ ...under, z: -12 }, 1.9 * under.size), Infinity)
+  assert.equal(approach(eye, { x: 0, y: 2120, z: -240 }, 200)(under, 1950), Infinity)
+})

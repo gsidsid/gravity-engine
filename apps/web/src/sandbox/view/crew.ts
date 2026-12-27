@@ -48,6 +48,12 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  // The first tiles are the same for every camera, so they are asked for early.
  const early=new Map<string,Extract<SurveyResult,{kind:'tile'}>|'asked'>()
  const nameOf=({level,x,z}:{level:number,x:number,z:number})=>`${level}:${x}:${z}`
+ // A moving survey overlaps the one still on screen. The flight's tile
+ // address is independent of the survey centre. Share the pending worker
+ // packet too, just as surface.ts shares packets that have already arrived.
+ type TileJob=Extract<SurveyRequest,{kind:'tile'}>
+ const pending=new Map<TileJob,Set<number|undefined>>()
+ const sameTile=(a:TileKey,b:TileKey)=>a.level===b.level&&a.x===b.x&&a.z===b.z
  let region:Region|undefined,missing=bands,centre:Spot|undefined
  let paint:Groundwork['paint']|undefined,geometry:Groundwork['geometry']|undefined
  let seat=emptySeat(land?seating.rows**2:0)
@@ -71,11 +77,15 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
        if(q.kind==='seat'&&i&&(i===1||covered&&(!opening||i===3||i===4)))return 1.5
        if(covered&&i===2&&stones<3&&(q.kind==='rocks'||q.kind==='rubble'||q.kind==='gravel'))return 1.75
        if(q.kind==='tile'){
+         // During a move, one worker can keep the visible grid current
+         // while the others build the next survey. A lone worker still
+         // completes the survey first, and a close contact always wins.
+         if(moved&&!i&&hands.length>1)return .75
          if(q.tile.level===surveyLevel(q.world.port))return 1.25
          if(!q.to&&early.has(nameOf(q.tile)))return 2.4
          // The opening jobs were issued before the first chart id (0)
          // existed. Once claimed they must compete as current work.
-         return (q.to??0)===newest?1.8:2
+         return (q.to??0)===newest||pending.get(q)?.has(newest)?1.8:2
        }
        return urgency[q.kind]
      }
@@ -146,8 +156,16 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      unseated-=reply.heights.length
      if(unseated)return
      receive({kind:'seat',from:0,...seat})
-   }else if(reply.kind==='tile'&&early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
-   else receive(reply)
+   }else if(reply.kind==='tile'){
+     for(const [job,targets] of pending){
+       if(job.to!==reply.to||!sameTile(job.tile,reply.tile))continue
+       pending.delete(job)
+       for(const to of targets)receive(to===reply.to?reply:{...reply,to})
+       return
+     }
+     if(early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
+     else receive(reply)
+   }else receive(reply)
  }
  /** Three workers follow the camera. More only help while a world loads. */
  function retire(){
@@ -240,10 +258,21 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
         return
       }
     }
+    if(q.kind==='tile'){
+      for(const [job,targets] of pending){
+        // Only share on the same world instance. Adjacent charts can use
+        // identical tile numbers for entirely different terrain.
+        if(job.world!==q.world||!sameTile(job.tile,q.tile))continue
+        targets.add(q.to)
+        return
+      }
+      pending.set(q,new Set([q.to]))
+    }
     queue.push(q);hand()
   },
   dispose(){
     closed=true
+    pending.clear()
     for(const w of [...hands.map(h=>h.worker),...leaving])w.terminate()
   },
  }

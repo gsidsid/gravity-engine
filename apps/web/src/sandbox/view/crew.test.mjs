@@ -254,3 +254,60 @@ test('early contact requests four siblings per level at the actual launch point'
     }
   }
 })
+
+test('a same-chart handoff shares an outstanding tile across the old and new windows', (t) => {
+  const old = globalThis.Worker, pending = [], jobs = [], seen = []
+  t.after(() => { globalThis.Worker = old })
+  globalThis.Worker = class {
+    postMessage(q) { if (q.kind !== 'retire') pending.push([this,q]) }
+    terminate() {}
+  }
+  const world = { theme:'alpine', port:false, seed:7 }
+  const team = crew(world, reply => { if (reply.kind === 'tile') seen.push(reply) }, assert.fail)
+  t.after(() => team.dispose())
+  while (pending.length) answer(...pending.shift())
+  const tile = { level:1, x:7, z:-3 }
+  team.ask({world,kind:'tile',tile,to:0})
+  team.move([6592,-3136])
+  team.ask({world,kind:'tile',tile,to:1})
+  while (pending.length) {
+    const [worker,q] = pending.shift()
+    if (q.kind === 'tile') {
+      jobs.push(q)
+      worker.onmessage({data:{kind:'tile', tile:q.tile, to:q.to, data:{}}})
+    } else answer(worker,q)
+  }
+  assert.equal(jobs.length, 1)
+  assert.deepEqual(seen.map(r => r.to), [0,1])
+  assert.equal(seen[0].data, seen[1].data)
+})
+
+test('a survey move leaves a worker serving tile arrivals and never aliases another chart', (t) => {
+  const old = globalThis.Worker, work = [], jobs = [], results = []
+  t.after(() => { globalThis.Worker = old })
+  globalThis.Worker = class {
+    postMessage(q) { if (q.kind !== 'retire') work.push([this,q]) }
+    terminate() {}
+  }
+  const world = { theme:'meadow', port:false, seed:7, place:[3300000,5000000] }
+  const other = { ...world, place:[3300000,5600000] }
+  const team = crew(world, reply => { if (reply.kind === 'tile') results.push(reply) }, assert.fail)
+  t.after(() => team.dispose())
+  while (work.length) answer(...work.shift())
+  team.move([0,0], other)
+  const tile = { level:1, x:3, z:0 }
+  team.ask({world,kind:'tile',tile,to:0})
+  team.ask({world:other,kind:'tile',tile,to:1})
+  answer(...work.shift())
+  // One worker resumes the tile stream before the remaining survey bands.
+  assert.equal(work.at(-1)[1].kind, 'tile')
+  while (work.length) {
+    const [worker,q] = work.shift()
+    if (q.kind === 'tile') {
+      jobs.push(q)
+      worker.onmessage({data:{kind:'tile', tile:q.tile, to:q.to, data:{}}})
+    } else answer(worker,q)
+  }
+  assert.equal(jobs.length, 2)
+  assert.notEqual(results[0].data, results[1].data)
+})

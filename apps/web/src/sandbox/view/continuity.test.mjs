@@ -21,6 +21,7 @@ test('entry, reversal and zoom interpolate well before any draw is retired', () 
     }
     assert.equal(states.at(-1), 0)
     assert.equal(states[0], 1)
+    assert.ok(needGround(47000, -max))
     assert.ok(needGround(39000, -max))
     assert.ok(!needGround(39000, max))
     assert.ok(needGround(15000, 0))
@@ -36,4 +37,25 @@ test('a missing upload and a stall cannot skip the reveal', () => {
   assert.equal(show(10, false), first)
   for(let i=0;i<38;i++) show(1/60, true)
   assert.equal(show(1/60, true), 1)
+})
+
+test('a late planet map cannot cut away visible terrain at the altitude limit', () => {
+  const blend = createHandover()
+  const take = (height, mapped, seconds = 1/30) => blend({ height, range: 61, standing: true, mapped, seconds })
+  for (let i = 0; i < 100; i++) take(690, false)
+  let last = take(11435, false)
+  assert.equal(last.share, 0)
+  for (let height = 11650; height < 21000; height += 225) {
+    const picture = take(height, true, height === 16150 ? 0.9 : 1/30)
+    assert.ok(picture.share >= last.share && picture.share - last.share < 0.046)
+    assert.ok(picture.ground || picture.share === 1)
+    last = picture
+  }
+  assert.equal(last.share, 1)
+  assert.equal(last.ground, false)
+  // A still colder map reaches the old hard cutoff while ground is visible.
+  for (let i = 0; i < 100; i++) take(500, true)
+  assert.equal(take(16450, false).share, 0)
+  const late = take(16650, true)
+  assert.ok(late.ground && late.share > 0 && late.share < .046)
 })

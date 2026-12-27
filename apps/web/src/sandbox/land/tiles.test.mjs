@@ -650,3 +650,49 @@ test('a stationary port view finishes without requesting the same full-budget pa
     t.diagnostic(JSON.stringify({ x, z, count, ...tiles.stats }))
   }
 })
+
+test('4× re-entry lands on the finest grid even with just one completion per frame', (t) => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  for (const port of [false, true]) {
+    const survey = { port, axis: Float64Array.of(-131072, 131072), vertices: new Float32Array(16) }
+    const { tiles, eye, root, queue, answer, coverage } = replay(t, [], 'atlas', k => decode(packed[0], k, () => 0), survey)
+    // Leave the old view at the ascent point. Return about 20 km away.
+    eye.set(-2500, 16180, -3420)
+    root.position.copyFrom(eye).scaleInPlace(-1)
+    for (let f = 0; f < 100; f++) {
+      now += 33
+      tiles.update(eye)
+      if (tiles.stats.settled && !tiles.stats.moving) break
+      for (const k of queue.slice()) answer(k)
+    }
+    const velocity = new Vector3()
+    let misses = 0, low = 0, ready = 0
+    for (let i = -116; i <= 108; i++) {
+      now += 33
+      const progress = Math.min(1, i / 84)
+      const altitude = i < 0 ? 11800 - 270 * i : 11800 - 11200 * progress * (1.5 - 0.5 * progress)
+      const lowRun = Math.max(0, i - 84) * 84
+      eye.set((port ? -19000 : -21650) + (44000 - altitude) * .012 + lowRun * .23,
+        altitude, (port ? -5568 : -3250) + (44000 - altitude) * .11 + lowRun)
+      if (i >= 0) root.position.copyFrom(eye).scaleInPlace(-1)
+      velocity.set(...(i < 84 ? [25, -2127, 234] : [477, 0, 2086]))
+      tiles.update(eye, velocity)
+      const state = tiles.stats
+      assert.ok(state.covered)
+      assert.ok(state.gpuBytes <= 160 * 1024 * 1024)
+      if (i % 16 === 0) coverage()
+      if (i >= 0 && !state.focused) misses++
+      if (altitude < 2000) {
+        low++
+        const level = [...tiles.handoff.shown.keys()].find(n =>
+          Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z)?.level
+        if (level === 0) ready++
+      }
+      if (queue.length) answer(queue[0])
+    }
+    t.diagnostic(JSON.stringify({ port, misses, low, ready }))
+    assert.equal(misses, 0)
+    assert.equal(ready, low)
+  }
+})

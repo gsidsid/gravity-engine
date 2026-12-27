@@ -42,6 +42,8 @@ export function priority(tile: Square, eye: Point, range: number, gaze?: Point) 
 
 /** Seconds and metres of the flight worth considering at most. */
 const lead = 18,
+  // A 4× dive crosses the entire 48 km warm-up region in 22 seconds.
+  descent = 22,
   reach = 12_000
 
 /** First time a moving eye could enter the refinement radius of a block.
@@ -56,7 +58,10 @@ export function approach(eye: Point, velocity?: Point, ground = 0) {
   // Allow a small margin for incomplete heights on a descent. Stop predicting
   // past touchdown, especially on a long, steep final approach.
   const landing = y < 0 ? (Math.max(0, eye.y - ground) + 30) / -y : Infinity
-  const seconds = Math.min(lead, reach / speed, landing)
+  // The horizon limits horizontal travel. Spending it on vertical speed
+  // left a 4× re-entry blind until only five seconds from touchdown.
+  const horizontal = Math.hypot(x, z)
+  const seconds = Math.min(-y > horizontal ? descent : lead, reach / horizontal, landing)
   const gap = (v: number, low: number, high: number) => v - Math.max(low, Math.min(high, v))
   return (tile: Bounds, radius: number) => {
     const west = tile.x * tile.size,

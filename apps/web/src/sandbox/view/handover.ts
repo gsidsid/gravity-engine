@@ -1,7 +1,7 @@
 import {clamp} from '../simulation/frames.ts'
 
 /** Height and distance in metres between which the drawn ground gives way to the
- * planet, or the other way round, and where the ground ends in any case. */
+ * planet, or the other way round, and where a late fade must finish. */
 // Leave over three seconds even at 4 times the Kestrel air-control limit.
 // Finish before the distant dolly starts scaling the ship at 14.5 km.
 const low=4500,high=11900,close=7400,far=13000,ceiling=16500,gone=14500
@@ -14,14 +14,20 @@ export type Handover={ground:boolean,share:number}
  * the closer that comes, until at a share of 1 it has all of it. The ground stays
  * until the planet has its maps, and leaves only as much as it can fill. */
 export function createHandover(){
- let share=1
+ let share=1,previous=0
  return ({height,range,standing,mapped,seconds}:{height:number,range:number,standing:boolean,mapped:boolean,seconds:number}):Handover=>{
   const wanted=clamp(Math.max((height-low)/(high-low),(range-close)/(far-close)))
-  const step=Math.min(.045,Math.max(0,pace*seconds))
-  if(height>=ceiling||range>=gone||!standing)share=1
-  else if(wanted>share){if(mapped)share=Math.min(wanted,share+step)}
+  // On a fast climb the maps can arrive near the top of the overlap.
+  // Spread the remaining change over the remaining metres. Never let a
+  // late map or a single missed frame retire still-visible ground at once.
+  const climb=Math.max(0,height-previous)
+  const catchup=(1-share)*climb/Math.max(1,ceiling-previous)
+  const step=Math.min(.045,Math.max(0,pace*seconds,catchup))
+  previous=height
+  if(range>=gone||!standing)share=1
+  else if(wanted>share){if(mapped||height>=ceiling)share=Math.min(wanted,share+step)}
   else share=Math.max(wanted,share-step)
-  return {ground:height<ceiling&&range<gone&&Math.min(wanted,share)<1,share}
+  return {ground:range<gone&&Math.min(wanted,share)<1,share}
  }
 }
 
@@ -35,7 +41,9 @@ export function reachOf(share:number):[number,number]{
 /** Allow a cold survey to finish even during a powered re-entry. Look ahead
  * in the vertical direction independently of the current zoom level. */
 export function needGround(clearance: number, climb: number) {
-  return clearance + Math.min(0, Math.max(-2600, climb)) * 12 < ceiling + 1500
+  // At 4× start near 48 km, leaving approximately 14 seconds before
+  // the overlap even as the launch chart is being replaced.
+  return clearance + Math.min(0, Math.max(-2600, climb)) * 14 < ceiling + 1500
 }
 
 /** Time since a worker completed is not time on screen. A stalled upload

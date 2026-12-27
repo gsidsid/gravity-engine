@@ -390,10 +390,11 @@ export function createTiles(
 
   type Request = { n: Node; rank: number }
   const wanted: Request[] = []
-  const plan: Request[] = []
+  const plan: (Request & { intercept: boolean })[] = []
   const later: Node[] = []
   const order = (a: Request, b: Request) => a.rank - b.rank || b.n.level - a.n.level
-  let issued = 0,
+  let priorityCount = 0,
+    issued = 0,
     demand = 0,
     active = 0,
     predict: ReturnType<typeof approach>
@@ -405,7 +406,9 @@ export function createTiles(
       const next = wanted[0]
       // Keep one slot looking ahead while only distant scenery is missing.
       // Idle workers may take a whole family, leaving room for a reversal.
-      const ahead = later.length && (next ? !prefetch && focused && next.rank > 1 : prefetch < 4)
+      const descent = priorityCount > 0 && prefetch < 4 && (!next || next.rank > -0.15)
+      const ahead = later.length && (descent || (next ? !prefetch && focused && next.rank > 1 : prefetch < 4))
+      if (ahead && priorityCount) priorityCount--
       const n = ahead ? later.shift() : wanted.shift()?.n
       if (!n) return
       if (n.asked || n.mesh) continue
@@ -425,7 +428,15 @@ export function createTiles(
     const at = predict(n, n.size * detail)
     if (!Number.isFinite(at)) return
     const rank = Math.max(at, parentTime)
-    plan.push({ n, rank })
+    // Reserve siblings needed for the actual descent before a wide ring
+    // around it. Include the neighbours required by stepped() to draw the
+    // family when the eye crosses the refinement threshold, plus one
+    // finest cell of tiles to either side for levelling off into flight.
+    const x = last.x + rank * course.x, z = last.z + rank * course.z
+    const pad = n.size - quads * cell
+    const intercept = course.y < -1 && x >= n.x * n.size - pad && z >= n.z * n.size - pad &&
+      x < (n.x + 1) * n.size + pad && z < (n.z + 1) * n.size + pad
+    plan.push({ n, rank, intercept })
     for (let k = 0; k < 4; k++) {
       const child = nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))
       if (child?.mesh) foresee(child, rank)
@@ -540,11 +551,12 @@ export function createTiles(
     last.copyFrom(eye)
     course.copyFrom(velocity)
     const speed = Math.hypot(course.x,course.z)
-    horizon = speed>1 ? Math.min(1, 1536/speed) : 0
+    // At 4× speed one second spans two complete finest sibling groups.
+    horizon = speed > 1 ? Math.min(1, 4 * quads * cell / speed) : 0
     frame++
     issued = waiting
     demand = active = 0
-    wanted.length = plan.length = later.length = 0
+    priorityCount = wanted.length = plan.length = later.length = 0
     const altitude=ground(eye.x,eye.z)
     predict = approach(eye, velocity, altitude)
     const look=Math.min(1400,Math.max(0,eye.y-altitude)/Math.max(.15,-gaze.y))
@@ -588,14 +600,17 @@ export function createTiles(
     if (!same) border(before)
 
     wanted.sort(order)
-    plan.sort(order)
+    plan.sort((a,b) => Number(b.intercept) - Number(a.intercept) || order(a,b))
     const keep = resident + Math.floor((budget - gpuBytes) / tileBytes)
     const limit = Math.min(plan.length, Math.floor(Math.min(reserve, keep - active - waiting) / 4))
     for (let i = 0; i < limit; i++) {
       const { n } = plan[i]
       for (let k = 0; k < 4; k++) {
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
-        if (!child.mesh && !child.asked) later.push(child)
+        if (!child.mesh && !child.asked) {
+          later.push(child)
+          if (plan[i].intercept) priorityCount++
+        }
       }
     }
     stale = false
