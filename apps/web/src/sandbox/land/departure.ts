@@ -13,7 +13,7 @@ export function departureFamilies(eye:Direction, gaze:Direction, clearance:numbe
   // support grids for the neighbouring edges. Split the closest grid
   // only while the additional sampling is visible from the eye.
   const lead=3*2140
-  for (let level=0;level<=2;level++) {
+  for (let level=0;level<=3;level++) {
     const size=(cell*quads)<<level
     if(clearance>(level?detail*size:fine)*1.1)continue
     const span=level===0?Math.min(lead,4*size):lead+size*.5
