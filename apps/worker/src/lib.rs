@@ -15,10 +15,40 @@ pub fn probe() -> Result<String, String> {
 mod contact;
 #[cfg(feature = "trajectory")]
 mod pull;
+#[cfg(feature = "surface")]
+mod rings;
 #[cfg(feature = "trajectory")]
 mod sandbox;
 #[cfg(feature = "surface")]
 mod surface;
+
+/// Pieces of the rings to draw from a place in space, as rows of 16 numbers.
+#[cfg(feature = "surface")]
+#[wasm_bindgen]
+pub fn ring_pieces(x: f64, y: f64, z: f64, sight: f64, time_s: f64) -> Result<Vec<f32>, String> {
+    rings::pieces([x, y, z], sight, time_s)
+}
+
+/// One outline of a piece as corners and normals of its triangles.
+#[cfg(feature = "surface")]
+#[wasm_bindgen]
+pub fn ring_shape(kind: u32, level: u32) -> Result<Vec<f32>, String> {
+    rings::shape(kind, level)
+}
+
+/// How much light the rings stop, from the inner to the outer edge.
+#[cfg(feature = "surface")]
+#[wasm_bindgen]
+pub fn ring_cover(count: u32) -> Result<Vec<u8>, String> {
+    rings::cover(count)
+}
+
+/// The planet inside the rings as a chart of its clouds.
+#[cfg(feature = "surface")]
+#[wasm_bindgen]
+pub fn ring_planet(width: u32) -> Result<Vec<u8>, String> {
+    rings::planet(width)
+}
 
 /// Evaluate a bounded atmospheric or surface scenario using the native model.
 #[cfg(feature = "surface")]

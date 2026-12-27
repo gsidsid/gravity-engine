@@ -33,6 +33,10 @@ let events = fray.step(&drift, elapsed_s + 0.02, &guests)?;          // knocks a
 - **Breaking.** A hit breaks a piece when its energy per kilogram nears the strength of rock or ice at that size, from Benz and Asphaug (1999). The largest rest follows from the same law. Mass and momentum are kept, in the parts and in the dust.
 - **Limits.** A break leaves at most 8 solid parts. Parts of parts break too, three times at most. Parts under 0.25 m are dust, and above 256 loose pieces the smallest turn to dust. These are rules, not measurements of speed, so a replay gives the same result.
 
+## In the game
+
+The flight "Rings of Saturn" (`/sandbox.html?flight=rings`) begins 65 m over a dense band. `worlds/rings.json` holds the settings, written by the example `rings`. In `apps/web/src/sandbox/aloft`, `ringed.ts` draws every piece near the ship from `Drift::seen`, and further out one sheet with the cover of the same bands (`Drift::cover`). A piece ends at 150 times the largest radius of its size, where it is about a hundredth as wide as it is far, and the sheet takes over size by size. Up on the screen is out of the rings.
+
 ## Cost
 
 One core of a cloud machine, at the busiest places of our solar system:
@@ -44,7 +48,7 @@ One core of a cloud machine, at the busiest places of our solar system:
 
 ## Not yet
 
-- Nothing draws them, and no ship meets them outside the tests. A ship is a ball here. The host gets `Knock` with place and push, and has to apply it to the real ship.
+- A ship in the sandbox does not touch the pieces yet, it passes through them. A ship is a ball here. The host gets `Knock` with place and push, and has to apply it to the real ship.
 - Pieces collide as balls and do not rub, so hits do not change their spin.
 - Loose pieces fly straight, seen from a point that falls with the belt. That is good for a few kilometres and minutes.
 - Two things that cross their two radii together within one step can pass through each other. Use shorter steps for fast ships.
