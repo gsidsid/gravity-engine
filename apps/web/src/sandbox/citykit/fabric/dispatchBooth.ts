@@ -57,6 +57,56 @@ function casework(b:Bench,x:number,z:number,base:number,hard:boolean) {
   }
 }
 
+// A specimen carrier has a continuous black pressure seam, two recessed
+// latches and a thermal witness on the front. The feet sit on the belt.
+function cooler(b:Bench,x:number,z:number,base:number) {
+  const {pan,box,lod,fine}=b
+  pan(lead,x,base+.093,z,.689,.204,.48,.064)
+  pan(ice,x,base+.318,z,.711,.384,.493,.074)
+  box(rubber,x,base+.502,z,.674,.079,.507)
+  pan(ice,x,base+.582,z,.766,.131,.526,.059)
+  if(!lod)return
+  for(const q of sides){
+    const a=x+q*.262
+    box(weld,a,base+.455,z+.253,.098,.248,.069)
+    box(heat,a,base+.39,z+.286,.059,.088,.042)
+    box(lead,x+q*.134,base+.667,z,.051,.097,.093)
+  }
+  box(black,x,base+.716,z,.297,.056,.089)
+  box(lead,x,base+.298,z+.247,.274,.153,.054)
+  box(aqua,x-.053,base+.3,z+.277,.097,.038,.025)
+  if(fine) {
+    box(parchment,x+.059,base+.301,z+.281,.085,.111,.032)
+    box(ink,x+.053,base+.321,z+.297,.055,.032,.017)
+  }
+}
+
+// Shallow two-tine tow pallet. A horizontal filter cartridge can travel
+// in its own cradle. The empty return shows the two rubber saddles.
+function pallet(b:Bench,x:number,z:number,base:number,loaded:boolean) {
+  const {box,pan,at,t,lod,fine}=b
+  pan(bronze,x,base+.074,z,1.274,.166,.671,.061)
+  box(mesh,x,base+.15,z,1.166,.062,.533)
+  for(const q of sides){
+    const a=x+q*.408
+    box(rubber,a,base+.184,z,.131,.107,.617)
+    box(black,a,base+.076,z+.33,.256,.074,.047)
+    if(lod)for(const p of sides)pan(oxide,a,base+.262,z+p*.264,.166,.232,.137,.049)
+  }
+  if(!loaded)return
+  const y=base+.456
+  t.pipe(weld,at(x-.567,y,z),at(x+.593,y,z),.224,fine?14:8)
+  for(const q of sides){
+    const a=x+q*.408
+    t.pipe(black,at(a-.047,y,z),at(a+.047,y,z),.242,fine?14:8)
+    if(lod)box(heat,a,y-.039,z+.239,.129,.102,.045)
+  }
+  if(fine) {
+    box(parchment,x-.042,y,z+.221,.239,.084,.025)
+    box(ink,x-.031,y,z+.231,.129,.026,.011)
+  }
+}
+
 // Left luggage has individual lockable wells, the lower one with a
 // pull-out cradle. The other three bays have deeply inset delivery belts.
 function lockers(d:Yard,b:Bench) {
@@ -76,7 +126,9 @@ function lockers(d:Yard,b:Bench) {
   pan(d.spine,0,2.513,3.984,1.668,.988,.218,.076)
   pan(rib,0,.741,4.299,1.673,.294,.813,.093)
   box(weld,0,.88,4.336,1.534,.083,.662)
-  casework(b,0,4.243,.9215,true)
+  if(d.ice)cooler(b,-.122,4.341,.9215)
+  else if(d.dry)pallet(b,.053,4.289,.9215,false)
+  else casework(b,0,4.243,.9215,true)
   if(lod) {
     box(d.light,0,2.038,4.107,1.418,.063,.095)
     box(ink,0,2.342,4.096,.556,.093,.129)
@@ -182,13 +234,23 @@ function belt(d:Yard,b:Bench,route:Route) {
     if(fine)box(zinc,x,top-.036,4.828,.072,.053,.021)
   }
   if(returned) {
-    casework(b,-.992,4.17,top+.017,false)
-    casework(b,.86,3.421,top+.017,true)
+    if(d.ice) {
+      cooler(b,-.276,4.213,top+.017)
+      pallet(b,1.058,3.601,top+.017,false)
+    } else if(d.dry) {
+      pallet(b,-.481,3.897,top+.017,true)
+      casework(b,1.23,4.201,top+.017,false)
+    } else {
+      casework(b,-.992,4.17,top+.017,false)
+      casework(b,.86,3.421,top+.017,true)
+    }
   } else if(load) {
     // The through-load position employs a sliding overhead shutter.
     pan(d.service,0,2.829,3.292,3.269,.711,1.194,.169)
     box(d.lip,0,2.479,3.894,2.928,.149,.179)
-    casework(b,-.091,3.831,top+.017,true)
+    if(d.ice)casework(b,.427,4.002,top+.017,false)
+    else if(d.dry)pallet(b,-.288,4.123,top+.017,false)
+    else casework(b,-.091,3.831,top+.017,true)
     if(lod)for(const q of sides) {
       box(ink,q*1.389,1.891,3.945,.172,1.886,.211)
       box(d.dim,q*1.39,1.963,4.057,.044,.732,.049)
@@ -197,7 +259,9 @@ function belt(d:Yard,b:Bench,route:Route) {
     // A separate scale deck across the mouth of the dispatch tunnel.
     box(zinc,0,top+.023,4.183,3.284,.046,.873)
     box(mesh,0,top+.046,4.172,3.145,.015,.765)
-    casework(b,-.437,4.123,top+.0535,false)
+    if(d.ice)cooler(b,.517,4.196,top+.0535)
+    else if(d.dry)casework(b,.091,4.117,top+.0535,true)
+    else casework(b,-.437,4.123,top+.0535,false)
   }
   if(!load)gantry(d,b,returned,width,top)
   if(!lod)return
@@ -429,7 +493,9 @@ function scale(d:Yard,b:Bench) {
   const sign=d.dry?4.7185:4.5965
   pan(ink,x,2.868,sign,2.079,.559,.171,.125)
   stamp('BAGGAGE',ivory,x,2.869,sign+.0855,.213)
-  casework(b,x-.122,4.356,.8695,true)
+  if(d.ice)cooler(b,x+.296,4.307,.8695)
+  else if(d.dry)pallet(b,x-.135,4.184,.8695,false)
+  else casework(b,x-.122,4.356,.8695,true)
   if(!lod)return
   box(ink,x,2.441,4.286,1.67,.105,.396)
   box(ochre,x,2.389,4.311,1.32,.047,.302)
@@ -510,6 +576,206 @@ function passport(d:Yard,b:Bench) {
   }
 }
 
+// A long equipment trunk sits across the live rollers. The two latch
+// bridges cross the lid seam. A paper waybill is caught under the clip.
+function trunk(b:Bench,x:number) {
+  const {pan,box,lod,fine}=b
+  pan(lead,x,1.413,4.203,1.492,.589,.697,.097)
+  pan(weld,x,1.731,4.194,1.519,.173,.731,.054)
+  box(rubber,x,1.661,4.549,1.369,.038,.066)
+  if(!lod)return
+  for(const q of sides){
+    const u=x+q*.544
+    box(cast,u,1.473,4.197,.113,.707,.773)
+    box(zinc,u,1.661,4.586,.132,.18,.059)
+    if(fine){
+      box(black,u,1.627,4.616,.078,.081,.031)
+      pan(bronze,x+q*.641,1.239,4.542,.147,.125,.081,.042)
+    }
+  }
+  pan(black,x+.183,1.448,4.556,.414,.159,.081,.044)
+  box(weld,x+.182,1.473,4.606,.292,.036,.057)
+  box(parchment,x-.249,1.43,4.559,.267,.239,.041)
+  box(ink,x-.249,1.535,4.573,.156,.067,.072)
+  if(fine)for(let j=0;j<4;j++)
+    box(black,x-.337+j*.042,1.411,4.58,j===2?.027:.014,.102,.011)
+}
+
+// Clear aperture 1800 by 1200 mm. The running surface is y=1.128,
+// the soft edge below the lifting gauge y=2.328. Guide centres are
+// 2.076 m apart, with 138 mm of steel each side of the datum.
+function gauge(d:Yard,b:Bench) {
+  const {pan,box,t,at,lod,fine,stamp}=b
+  const x=1.155,skin=d.ice?ice:d.dry?oxide:green
+  pan(d.spine,x,.657,3.952,2.458,.899,1.726,.155)
+  pan(black,x,.953,4.296,2.082,.267,1.686,.091)
+  pan(rubber,x,2.061,3.601,2.651,2.32,.281,.28)
+  pan(mesh,x,1.972,3.728,1.925,1.611,.183,.239)
+  for(const q of sides) {
+    const a=x+1.038*q
+    pan(weld,a,2.068,4.192,.276,2.318,.973,.079)
+    pan(skin,x+1.275*q,2.066,4.042,.259,2.393,d.ice?1.313:1.028,.12)
+    box(rubber,a,2.087,4.678,.182,1.862,.119)
+    box(d.lip,a,1.117,4.823,.208,.16,.714)
+    if(lod) {
+      box(zinc,a,1.824,4.738,.038,1.172,.059)
+      box(black,a,2.541,4.755,.195,.437,.19)
+      box(ochre,a,2.466,4.848,.106,.064,.057)
+      if(fine)for(let j=0;j<=5;j++)box(j%2?weld:ivory,a+q*.039,1.304+j*.18,4.769,
+        j%2?.064:.099,.019,.032)
+    }
+  }
+  pan(skin,x,2.948,4.069,2.571,.654,1.255,d.ice?.249:.143)
+  pan(ink,x,2.999,4.699,2.08,.398,.148,.105)
+  stamp('OVERSIZE',ivory,x,3.008,4.773,.208)
+  pan(d.lip,x,2.554,4.357,1.966,.404,.586,.084)
+  box(rubber,x,2.36,4.446,1.798,.064,.361)
+  const n=fine?10:lod?5:0
+  for(let j=0;j<n;j++){
+    const z=3.81+j*1.254/(n-1)
+    t.pipe(weld,at(x-.958,1.098,z),at(x+.958,1.098,z),.03,8)
+  }
+  if(!lod)box(weld,x,1.096,4.383,1.921,.064,1.316)
+  if(d.ice){
+    cooler(b,x-.415,4.122,1.128)
+    cooler(b,x+.419,4.343,1.128)
+  }else if(d.dry)pallet(b,x+.142,4.297,1.128,true)
+  else trunk(b,x-.037)
+  if(!lod)return
+  box(black,x,2.526,4.644,1.666,.165,.116)
+  box(aqua,x,2.516,4.704,1.413,.043,.044)
+  box(weld,x,.668,4.819,1.694,.237,.169)
+  box(ink,x,.674,4.901,.955,.143,.068)
+  stamp('SCALE',d.light,x,.677,4.935,.092)
+  if(d.ice) {
+    for(const q of sides)pan(ice,x+q*.536,2.171,3.931,.765,.297,.314,.135)
+    box(heat,x,2.051,4.062,1.603,.073,.151)
+  }else if(d.dry) {
+    for(let j=0;j<3;j++)box(bronze,x,2.317-.127*j,3.838,1.72,.078,.192)
+  }else {
+    box(bronze,x,2.231,3.811,1.672,.113,.171)
+    for(const q of sides)box(d.lip,x+q*.669,2.074,3.853,.14,.358,.167)
+  }
+}
+
+// A separate load diagram and tag printer let the customer size a crate
+// without reaching through the gate. The drawing follows the 3:2 opening.
+function manifest(d:Yard,b:Bench) {
+  const {pan,box,stamp,lod,fine}=b
+  const x=-1.529
+  pan(d.service,-1.192,.712,3.9,1.941,1.006,1.393,.159)
+  pan(d.alum,-1.196,1.101,4.146,1.873,.208,1.871,.082)
+  pan(d.dry?bronze:d.ice?d.alum:d.lip,x,2.257,3.628,2.138,1.899,.391,d.ice?.314:.136)
+  pan(ink,x,2.265,3.852,1.981,1.726,.142,.124)
+  stamp('180 X 120 CM',ivory,x,2.875,3.923,.152)
+  pan(black,x,2.098,3.942,1.263,.87,.086,.087)
+  box(aqua,x,2.563,3.947,1.344,.042,.086)
+  for(const q of sides)box(aqua,x+q*.636,2.115,3.968,.049,.883,.092)
+  if(!lod)return
+  pan(d.service,x,2.041,3.997,.991,.59,.081,.046)
+  box(weld,x,2.186,4.039,1.025,.045,.041)
+  for(const q of sides)box(ochre,x+q*.331,2.058,4.053,.057,.603,.066)
+  reader(d,b,-1.021)
+  box(black,-1.221,1.561,4.858,.428,.133,.057)
+  stamp('TAG',aqua,-1.224,1.563,4.8865,.091)
+  if(fine)for(let j=0;j<5;j++) {
+    const a=x+.768
+    box(zinc,a,1.777+j*.175,3.929,j%2?.069:.12,.024,.031)
+  }
+}
+
+// Locker A is open for collection. The short tray runs out on two tracks.
+// The recovered piece carries its own tag or temperature witness.
+function releases(d:Yard,b:Bench) {
+  const {pan,box,lod,fine,stamp}=b
+  const coat=d.ice?ice:d.dry?bronze:green
+  pan(d.spine,1.443,2.123,3.634,2.519,2.176,.392,.243)
+  pan(rubber,1.44,2.166,3.861,2.249,1.821,.162,.153)
+  for(const q of sides) {
+    const x=1.465+q*1.155
+    pan(coat,x,2.125,4.115,.211,1.959,.776,.096)
+    if(fine)for(const y of [1.559,2.704])
+      box(weld,x,y,4.506,.123,.106,.072)
+  }
+  pan(coat,1.461,2.952,4.132,2.398,.471,.947,d.ice?.211:.117)
+  box(cast,1.459,2.956,4.605,2.093,.273,.121)
+  const a=.927,bay=1.991
+  stamp('A',ochre,a,2.958,4.6655,.173)
+  stamp('B',ivory,bay,2.958,4.6655,.173)
+  pan(weld,1.46,1.976,4.103,.122,1.724,.743,.052)
+  pan(d.alum,bay,1.984,4.224,.933,1.478,.693,.111)
+  pan(black,bay,2.157,4.578,.603,.692,.097,.096)
+  box(weld,bay,2.062,4.638,.371,.092,.151)
+  box(d.dim,bay,2.33,4.635,.214,.079,.057)
+  pan(d.service,a,1.341,4.467,.988,.224,1.187,.079)
+  box(mesh,a,1.443,4.485,.854,.072,1.031)
+  box(ochre,a,2.707,4.289,.771,.069,.373)
+  if(d.ice)cooler(b,a-.041,4.576,1.479)
+  else if(d.dry)casework(b,a+.018,4.339,1.479,true)
+  else pan(cloth,a,1.727,4.436,.766,.523,.48,.121)
+  if(!lod)return
+  for(const q of sides){
+    box(zinc,a+q*.467,1.358,4.68,.068,.126,.834)
+    box(cast,bay+q*.314,1.533,4.567,.107,.244,.087)
+  }
+  if(!d.ice&&!d.dry){
+    for(const q of sides)box(rubber,a+q*.13,2.028,4.432,.047,.156,.063)
+    box(ink,a,2.093,4.4315,.286,.046,.076)
+    pan(bronze,a,1.665,4.682,.427,.229,.079,.038)
+    box(black,a,1.72,4.726,.352,.053,.047)
+    box(parchment,a-.188,1.892,4.672,.127,.214,.047)
+    if(fine)box(black,a-.193,1.874,4.701,.078,.05,.023)
+  }
+  if(!fine)return
+  for(let j=0;j<4;j++)box(j===1?ivory:zinc,bay-.155+.103*j,1.909,4.629,.061,.047,.041)
+  if(d.dry)for(let j=0;j<3;j++)box(oxide,a,2.579-.111*j,4.07,.877,.08,.362)
+  else if(d.ice)box(heat,a,2.476,3.982,.766,.149,.174)
+  else box(d.lip,a,2.392,3.97,.638,.083,.193)
+}
+
+function claims(d:Yard,b:Bench) {
+  const {box,pan,lod,fine,stamp}=b
+  pan(d.spine,.724,.657,3.921,5.252,.939,1.37,.232)
+  pan(d.alum,.475,1.105,4.103,5.187,.186,1.954,.077)
+  box(black,.563,.827,4.597,4.631,.199,.158)
+  // The deep upper shelf keeps the forms dry. The two stainless pockets
+  // take different formats, with the folded edges visible above the lips.
+  const x=-1.307
+  pan(d.ice?lead:d.dry?bronze:green,x,2.263,3.643,2.621,1.967,.423,.236)
+  pan(rib,x,2.199,3.858,2.338,1.619,.197,.16)
+  pan(d.hull,x,2.976,4.12,2.776,.551,d.dry?1.137:.874,d.ice?.227:.121)
+  const face=d.dry?4.6885:4.557
+  pan(ink,x,2.979,face,2.387,.417,.151,.112)
+  stamp('CLAIMS',ivory,x,2.985,face+.0755,.239)
+  pan(black,-.629,2.191,4.047,.818,.963,.266,.125)
+  stamp('FORM',d.light,-.635,2.467,4.18,.119)
+  box(ink,-.616,2.097,4.186,.571,.143,.118)
+  box(parchment,-.633,2.078,4.298,.416,.044,.221)
+  for(let j=0;j<2;j++){
+    const a=-2.024+.627*j,y=2.19-j*.079
+    pan(weld,a,y,4.041,.559,.643,.254,.075)
+    box(parchment,a,y+.137,4.153,.442,.488,.123)
+    pan(d.service,a,y-.116,4.238,.529,.371,.203,.073)
+    if(!lod)continue
+    box(j?ochre:aqua,a,y-.101,4.337,.289,.044,.034)
+    if(fine)for(let k=0;k<3;k++)box(ink,a,y+.313-.047*k,4.215,k===0?.241:.312,.017,.018)
+  }
+  releases(d,b)
+  // Slotted register and hinged writing pad on the passenger's side.
+  pan(cast,-.542,1.378,4.712,1.052,.428,.623,.096)
+  pan(d.sheen,-.542,1.429,5.018,.846,.246,.107,.061)
+  stamp('RELEASE',aqua,-.539,1.438,5.0715,.101)
+  if(!lod)return
+  box(rubber,-1.611,1.199,4.582,.869,.07,.683)
+  box(parchment,-1.663,1.241,4.581,.566,.029,.523)
+  box(weld,-1.643,1.261,4.369,.356,.047,.085)
+  box(zinc,-.555,1.272,5.059,.542,.07,.109)
+  if(fine){
+    box(ink,-1.229,1.236,4.584,.063,.049,.396)
+    for(let i=0;i<4;i++)box(d.lip,-1.702,1.255,4.465+.078*i,.342,.016,.022)
+  }
+}
+
 function counter(d:Yard,b:Bench,s:number,route:Route) {
   const {box,pan,stamp,at,t,lod,fine}=b
   // Real setback between the edge of the hood and the glazing. The
@@ -521,7 +787,6 @@ function counter(d:Yard,b:Bench,s:number,route:Route) {
     pan(d.hull,x,2.218,3.611,.924,3.882,1.319,.246)
     box(d.service,x,2.537,4.271,.521,1.981,.174)
     if(lod){
-      if(s<0)box(d.lip,q*1.397,2.391,3.491,.112,2.34,.106)
       box(weld,x,2.518,4.356,.111,1.732,.083)
       if(fine)box(d.light,x,3.147,4.395,.052,.316,.021)
     }
@@ -534,12 +799,10 @@ function counter(d:Yard,b:Bench,s:number,route:Route) {
   else if(route==='LOCKERS') {
     scale(d,b)
     passport(d,b)
-  }else{
-    pan(d.spine,.796,.676,3.901,5.339,.989,1.356,.158)
-    pan(d.alum,.796,1.089,4.102,5.853,.232,1.951,.086)
-    box(ink,.796,.759,4.585,4.892,.316,.137)
-    if(lod)box(weld,.796,1.016,5.069,5.425,.067,.068)
-  }
+  }else if(route==='DISPATCH'){
+    gauge(d,b)
+    manifest(d,b)
+  }else claims(d,b)
   // 931 mm accessible worktop. Only the back spine and the outboard
   // stile support this end. The clear knee pocket opens to the apron.
   pan(d.service,2.763*s,.532,4.008,1.429,.738,.542,.113)
@@ -551,18 +814,6 @@ function counter(d:Yard,b:Bench,s:number,route:Route) {
   box(ink,3.115*s,1.302,4.282,.539,.719,.247)
   box(d.sheen,3.113*s,1.361,4.403,.437,.401,.046)
   box(d.dim,3.119*s,1.08,4.405,.296,.044,.074)
-  if(s<0) {
-    reader(d,b,-.557)
-    // Short weighing bed at the two bag desks, fed across the
-    // counter between rubber cheeks. The lowered desk stays clear.
-    box(rubber,1.862,1.216,4.173,1.678,.067,1.591)
-    for(const q of sides)box(weld,1.862+q*.878,1.241,4.166,.127,.168,1.652)
-    if(route==='DISPATCH')casework(b,1.857,4.111,1.2495,false)
-    if(fine)for(let i=0;i<6;i++){
-      const z=4.534+i*.073
-      t.pipe(zinc,at(1.021,1.243,z),at(2.706,1.243,z),.029,8)
-    }
-  }
   if(!fine)return
   // Keep the two original queue stops and optical caps at their
   // surveyed station. These are material inserts, with no point lamps.
