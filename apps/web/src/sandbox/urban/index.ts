@@ -68,7 +68,7 @@ export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,t
   for(const [x,z,y,c,s,depth,road,grade] of site.overlooks??[])
     overlook(yard,x,y,z,heading(c,s),theme,depth,road,grade,site.roads)
   arcades(yard,site.halls??[],theme,site.roads)
-  if(site.capital)quays(yard,site.capital.quays,theme)
+  if(site.capital)quays(yard,site.capital.quays,theme,root)
   const dock=port&&site.districts.some(d=>d.openGround)?port:undefined
   const buildings=raise(yard,root,hardware)
   const [city,standing]=site.capital?

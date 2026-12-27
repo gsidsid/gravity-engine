@@ -90,21 +90,21 @@ export function streetLighting(root:TransformNode){
  const members:number[]=[],ranks:number[]=[],order:number[]=[]
  function survey(models:Iterable<Prototype>,eye:Point){
     members.length=0;order.length=0
+    const within={eye,radius2:327*327}
     for(const {sources:emit,data,count,lightPlacements:lamps} of models){
       if(!emit)continue
       if(lamps){
-        for(const i of lamps.offsets)placeEmbers(emit,lamps.stakes,i,members)
+        for(const i of lamps.offsets)placeEmbers(emit,lamps.stakes,i,members,within)
         continue
       }
       for(let i=0;i<count;i+=16){
         if(!nearLights(data[i+12],data[i+14],eye))continue
-        placeEmbers(emit,data,i,members)
+        placeEmbers(emit,data,i,members,within)
       }
     }
     for(let i=0;i<members.length;i+=EMBER){
       const x=members[i]-eye.x,y=members[i+1]-eye.y,z=members[i+2]-eye.z
       const d=x*x+y*y+z*z
-      if(d>327*327)continue
       const toward=members[i+8]*x+members[i+9]*y+members[i+10]*z
       const weight=toward>1?.18:1
       const score=members[i+3]*weight/(d+28)

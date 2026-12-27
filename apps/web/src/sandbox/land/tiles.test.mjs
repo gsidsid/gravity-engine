@@ -606,6 +606,18 @@ test('from a standstill under trees, both sides of the first corner and the skyl
   check(-12500,400,64)
 })
 
+test('the low chase view resolves the 4 m shoulder before banking across the departure course', t => {
+  const {eye, draw, check} =
+    coldCorner(t, [-689,211,-2440], [.963,-.271,0], new Vector3(3,-.6,0), 324)
+  // A 535 m/s turn into the adjoining strip while replies are delayed.
+  // Check the actual ground to the side of the reticle.
+  for (let i = 1; i <= 25; ++i) {
+    eye.set(-689 - 4 * i, 211 + Math.min(125, 16 * i), -2440 - 25 * i)
+    draw(new Vector3(-101,0,-525), 49)
+    if (i >= 20) check(-420,-3110,4)
+  }
+})
+
 test('four spare replies after a stationary launch fill the 4 m shoulder before the first turn', t => {
   const {eye, draw, check} =
     coldCorner(t, [36,196,-40], [-.629,-.326,.706], Vector3.Zero(), 280, 4)

@@ -66,7 +66,7 @@ small .dot{margin-left:9px}#facts{padding-top:15px;border-top:1px solid #2d3843}
 const $=id=>document.getElementById(id)
 const flights=window.flights
 const names={dustport:'Dust berth · C4',snowport:'Polar berth · F1',forest:'Forest',ice:'Ice field',badlands:'Badlands',spaceport:'Spaceport',ocean:'Ocean',meadow:'High meadow'}
-const title=r=>(r.site.includes('at=')?'Globe · '+r.site.split('at=')[1].split('&')[0].split(',').slice(0,2).map(x=>(+x).toFixed(2)+'°').join(' / '):(names[r.site.split('&')[0]]||r.site))+' · '+r.params.profile+' · '+r.params.speed.toLocaleString('en')+' m/s'
+const title=r=>(r.params.cameraMode==='chase'?'Chase · ':'')+(r.site.includes('at=')?'Globe · '+r.site.split('at=')[1].split('&')[0].split(',').slice(0,2).map(x=>(+x).toFixed(2)+'°').join(' / '):(names[r.site.split('&')[0]]||r.site))+' · '+r.params.profile+' · '+r.params.speed.toLocaleString('en')+' m/s'
 const label=(node,t)=>node.textContent=t
 const fmt=(x,d=0)=>Number.isFinite(x)?x.toLocaleString('en',{maximumFractionDigits:d,minimumFractionDigits:d}):'—'
 let r,n=0,step=0,playing=false,drawID=0,clock,cache=new Map()

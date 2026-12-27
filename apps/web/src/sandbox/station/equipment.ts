@@ -16,7 +16,7 @@ import {
   panel,
   rib,
   warm,
-} from './surfaces'
+} from './palette'
 
 // Six shielded lifeboat berths alternate with the fixed spokes on the ring.
 // They rotate with the habitat. Nothing crosses the fixed array plane at z=-27.

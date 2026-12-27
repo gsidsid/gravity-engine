@@ -160,6 +160,7 @@ export function skyline(
   fine: number,
   vertical = false,
   stopped = false,
+  course?: Direction,
 ) {
   const length = Math.hypot(gaze.x, gaze.z)
   if (!plan.length || length < .05 || gaze.y <= -.65) return
@@ -241,6 +242,7 @@ export function skyline(
   }
   // A low bank can put the ground alongside the ship under the lens.
   // Keep a short strip on either side instead of another complete ring.
+  const following = course && dx * course.x + dz * course.z > .5 * Math.hypot(course.x, course.z)
   if (clearance < fine / 8) for (const side of [-1, 1]) {
     // At treetop height the chase camera may face back across the
     // heading. Follow the near shoulder around both rear corners.
@@ -266,7 +268,10 @@ export function skyline(
       add(0, -.75 * fine, side * 2.75 * fine)
     } else {
       add(-1, 0, side * fine)
-      add(0, 0, side * 2 * fine)
+      // The chase camera sits behind the craft. When it looks along
+      // the course, the first visible bank starts one shoulder forward.
+      if (following) add(0, .75 * fine, side * 1.75 * fine)
+      else add(0, 0, side * 2 * fine)
     }
     add(1, fine, side * 3.25 * fine)
     add(1, stopped ? 0 : 1.75 * fine, side * 3.25 * fine)

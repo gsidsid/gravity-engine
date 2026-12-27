@@ -24,7 +24,7 @@ import {
   rib,
   solar,
   warm,
-} from './surfaces'
+} from './palette'
 
 // The rotating collar ends below z=12. The docking gear, freight booms,
 // antenna feeds and photovoltaic yokes all stay on the nonrotating spine.

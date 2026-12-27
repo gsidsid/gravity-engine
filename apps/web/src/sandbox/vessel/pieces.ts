@@ -21,6 +21,7 @@ import { fall, type Ground, type Loose, loose } from './fall'
 const MOST = 24
 /** What a ship that is already down shows at once, in seconds of falling. */
 const SETTLED_S = 16
+const kinds = Object.keys(sizes) as Kind[]
 
 type Hardware = Pick<Condition, 'parts'>
 
@@ -75,23 +76,63 @@ export function createPieces(
 ) {
   let parts: readonly Part[] = []
   let work: ReturnType<typeof cutHull> | undefined
+  let worker: Worker | undefined, deadline: ReturnType<typeof setTimeout> | undefined
   let cuts: Cuts | undefined
   let buffers: Partial<Record<Kind, Buffer>> = {}
+  let sent = 0
   let key = '',
     seen = false,
     settling = false
   let main: Mesh | undefined, rest: Loose | undefined
   let pieces: Piece[] = []
 
-  function start() {
+  function stop() {
+    clearTimeout(deadline)
+    worker?.terminate()
+    worker = undefined
+  }
+  const disposal = root.onDisposeObservable.addOnce(stop)
+  function start(background = false) {
     const mesh = whole()
     const data = Object.fromEntries(
-      (Object.keys(sizes) as Kind[]).map((k) => [k, mesh.getVerticesData(k)!]),
-    )
-    work = cutHull({ data: data as Record<Kind, Float32Array>, index: mesh.getIndices()! }, parts)
+      kinds.map((k) => [k, mesh.getVerticesData(k)!]),
+    ) as Record<Kind, Float32Array>
+    const index = mesh.getIndices()!
+    // Keep the lazy generator available if a saved flight is already damaged,
+    // a break precedes the reply, or the host cannot start another thread.
+    work = cutHull({ data, index }, parts)
+    if (!background || typeof Worker === 'undefined' || (globalThis.navigator?.hardwareConcurrency ?? 4) < 4) return
+    try {
+      // Only transfer owned snapshots. The live chassis must remain available
+      // to drawing, reflections and the immediate damage path.
+      const copy = {} as Record<Kind, Float32Array>
+      for (const kind of kinds) {
+        if (!(data[kind] instanceof Float32Array)) return
+        copy[kind] = data[kind].slice()
+      }
+      const triangles = new Uint32Array(index)
+      const task = worker = new Worker(new URL('./cuts.worker.ts', import.meta.url), { type: 'module' })
+      const abandon = () => { if (task === worker) stop() }
+      task.onmessage = ({ data }: MessageEvent<Cuts>) => {
+        if (task !== worker) return
+        stop()
+        cuts = data
+        work = undefined
+      }
+      task.onmessageerror = abandon
+      task.onerror = event => { event.preventDefault(); abandon() }
+      // Shader compilation can delay delivery on a cold driver. A missing
+      // reply never delays damage, which calls ready() synchronously.
+      deadline = setTimeout(abandon, 60_000)
+      task.postMessage([{ data: copy, index: triangles }, parts], [triangles.buffer,
+        ...kinds.map(k => copy[k].buffer as ArrayBuffer)])
+    } catch {
+      stop()
+    }
   }
   function ready() {
     if (!cuts) {
+      stop()
       if (!work) start()
       cuts = finish(work!)
       work = undefined
@@ -101,9 +142,11 @@ export function createPieces(
   }
   /** Hand one more kind of data to the graphics card. False when it has them all. */
   function send(from: Cuts) {
-    const k = (Object.keys(sizes) as Kind[]).find((k) => !buffers[k])
-    if (k) buffers[k] = new Buffer(scene.getEngine(), from.data[k], false, sizes[k])
-    return !!k
+    if (sent === kinds.length) return false
+    const k = kinds[sent]
+    buffers[k] = new Buffer(scene.getEngine(), from.data[k], false, sizes[k])
+    sent++
+    return true
   }
   function draw(name: string, parent: TransformNode, wreck: Wreck) {
     const index = pick(ready(), wreck)
@@ -122,7 +165,7 @@ export function createPieces(
     geometry.useBoundingInfoFromGeometry = true
     geometry._boundingInfo = new BoundingInfo(low, high)
     geometry.applyToMesh(mesh)
-    for (const k of Object.keys(sizes) as Kind[])
+    for (const k of kinds)
       geometry.setVerticesBuffer(new VertexBuffer(engine, buffers[k]!, k, false, false, sizes[k]))
     mesh.setIndices(Uint32Array.from(index))
     mesh.material = material
@@ -251,17 +294,21 @@ export function createPieces(
   return {
     /** The hull was drawn anew. */
     place(list: readonly Part[]) {
+      stop()
       forget()
       parts = list
       cuts = work = undefined
       for (const b of Object.values(buffers)) b.dispose()
       buffers = {}
+      sent = 0
       key = ''
     },
     /** Cut the hull while nothing happens, for a small share of each frame. */
-    prepare(frame_s: number) {
+    prepare(frame_s: number, hardware?: Hardware) {
       if (cuts) return void send(cuts)
-      if (!work) return start()
+      if (worker) return
+      // A restored break needs the pieces in this very update.
+      if (!work) return start(!hardware?.parts?.some(part => part.away))
       const until = performance.now() + Math.min(60, Math.max(3, 150 * frame_s))
       while (!cuts && performance.now() < until) {
         const step = work.next()
@@ -361,8 +408,12 @@ export function createPieces(
       return changed
     },
     dispose() {
+      disposal.remove()
+      stop()
       forget()
+      cuts = work = undefined
       for (const b of Object.values(buffers)) b.dispose()
+      buffers = {}
     },
   }
 }

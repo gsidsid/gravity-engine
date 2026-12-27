@@ -74,8 +74,10 @@ export class Kindling {
   }
 }
 
-/** Copies of `from` under a column-major placement, added to `to`. */
-export function placeEmbers(from: Float32Array, m: ArrayLike<number>, o: number, to: number[]) {
+/** Copies of `from` under a column-major placement, added to `to`.
+ * Local surveys can limit the result to a sphere in destination space. */
+export function placeEmbers(from: Float32Array, m: ArrayLike<number>, o: number, to: number[],
+  within?: { eye: { x: number, y: number, z: number }, radius2: number }) {
   // Panels grow with the placement, so their light does too.
   const grow = Math.cbrt(Math.abs(
     m[o] * (m[o + 5] * m[o + 10] - m[o + 6] * m[o + 9]) -
@@ -83,16 +85,24 @@ export function placeEmbers(from: Float32Array, m: ArrayLike<number>, o: number,
     m[o + 8] * (m[o + 1] * m[o + 6] - m[o + 2] * m[o + 5])))
   if (!(grow > 1e-6)) return
   for (let i = 0; i < from.length; i += EMBER) {
-    const x = from[i], y = from[i + 1], z = from[i + 2], a = from[i + 8], b = from[i + 9], c = from[i + 10]
+    const x = from[i], y = from[i + 1], z = from[i + 2]
+    const px = m[o] * x + m[o + 4] * y + m[o + 8] * z + m[o + 12]
+    const py = m[o + 1] * x + m[o + 5] * y + m[o + 9] * z + m[o + 13]
+    const pz = m[o + 2] * x + m[o + 6] * y + m[o + 10] * z + m[o + 14]
+    // Most nearby street footprints lie well below a flying observer.
+    // Reject each actual fitting before normalising its beam or packing it.
+    if (within) {
+      const dx = px - within.eye.x, dy = py - within.eye.y, dz = pz - within.eye.z
+      if (dx * dx + dy * dy + dz * dz > within.radius2) continue
+    }
+    const a = from[i + 8], b = from[i + 9], c = from[i + 10]
     let nx = m[o] * a + m[o + 4] * b + m[o + 8] * c,
       ny = m[o + 1] * a + m[o + 5] * b + m[o + 9] * c,
       nz = m[o + 2] * a + m[o + 6] * b + m[o + 10] * c
     const share = Math.hypot(a, b, c), long = Math.hypot(nx, ny, nz) || 1
     nx *= share / long; ny *= share / long; nz *= share / long
     to.push(
-      m[o] * x + m[o + 4] * y + m[o + 8] * z + m[o + 12],
-      m[o + 1] * x + m[o + 5] * y + m[o + 9] * z + m[o + 13],
-      m[o + 2] * x + m[o + 6] * y + m[o + 10] * z + m[o + 14],
+      px, py, pz,
       from[i + 3] * grow * grow, from[i + 4], from[i + 5], from[i + 6], from[i + 7] * grow, nx, ny, nz, from[i + 11],
     )
   }

@@ -11,14 +11,14 @@ import {replayIndex} from './renderer-report.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { flightCapture } from './flight-capture.mjs'
 import { compareDepth, depthReader, depthSummary } from './flight-depth.mjs'
-import { surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
+import { lensGrid, surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
 import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
   depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},
-  plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
+  camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
 const root=resolve(o.out||'artifacts/motion')
@@ -46,7 +46,9 @@ assert(!realtime||!warm,'Live probes begin with the first flight frame')
 const plates=o.plates===undefined?[]:o.plates.split(',').map(s=>/^\d+$/.test(s)?Number(s):NaN)
 assert(!plates.length||(!realtime&&pixels&&plates.length<=32&&plates.every(i=>Number.isInteger(i)&&i>=0&&i<=steps)),
   'Use at most 32 comma-separated waypoint indices in a fixed-step picture run')
-const settings={warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+const cameraMode=o.camera??'default'
+assert(['default','chase'].includes(cameraMode),'Use --camera default or --camera chase')
+const settings={cameraMode,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -57,7 +59,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
 const W=256,H=144
 
-function record({path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
+function record({cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
   let preflight,frameBeganMs,clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
   const image=document.createElement('canvas')
@@ -98,10 +100,11 @@ function record({path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realt
     small.putImageData(new ImageData(item.rgb,W,H),0,0)
     return previous.toDataURL('image/jpeg',.96)
   }
-  window.__beforeFlightFrame=(sample,{radius,spin,directionOn,vectorOn,offsetOn,sounding,soundingAt,readers})=>{
+  window.__beforeFlightFrame=(sample,{ctrl,radius,spin,directionOn,vectorOn,offsetOn,sounding,soundingAt,readers})=>{
     // Include the CPU work that built this exact picture. A short queue
     // delay alone cannot certify a long-running frame.
     frameBeganMs=performance.now()
+    if(cameraMode==='chase')ctrl.camera='chase'
     // A city has hundreds of thousands of possible obstacles. Run the
     // diagnostic envelope scan once behind the initial cover. Its elapsed
     // time stays in startup. Never give its results to the game scheduler.
@@ -177,7 +180,7 @@ function record({path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realt
     return {...base,craft,air}
   }
   let terrain,read,submitted,recorder,finished=false
-  window.__probeLand=({focus,low,active,chart,survey,sampleLand,patches,aperture,radius,grain})=>{
+  window.__probeLand=({focus,observer,low,active,chart,survey,sampleLand,patches,aperture,radius,grain})=>{
     const on=low&&active&&focus.every(Number.isFinite)
     const probes=on&&String(submitted?.r.chart)===String(chart)
       ? (submitted?.anchors??[]).map(([x,z])=>sampleLand(x,z)[0]) : []
@@ -187,7 +190,10 @@ function record({path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realt
       anchors.push([x,z,sampleLand(x,z)[0]])
     }
     const sampleGrid=on&&depth&&patches?grid(patches,aperture,radius,grain):undefined
-    terrain={probes,anchors,survey,sampleGrid,ground:on?sampleLand(...focus):[]}
+    // Match the camera position passed to the live tile scheduler. The
+    // active chart may have changed since positioning the ship.
+    const below=on&&observer?sampleLand(observer[0],observer[2])[0]:undefined
+    terrain={probes,anchors,survey,sampleGrid,observer,below,ground:on?sampleLand(...focus):[]}
   }
   window.__afterFlightFrame=f=>{
     if(telemetry.done||finished)return
@@ -203,17 +209,13 @@ function record({path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realt
     if(!terrain)throw Error('Use a renderer fixture with pre-render terrain capture')
     const {probes,anchors,ground,survey}=terrain
     const clearance=contactGap(elev,ground[0])
-    // Use the actual projection, never the temporal render target.
-    // Older fixtures use the engineering default for the close grid.
-    const height=f.viewHeight-(ground[0]??0)
-    const limit=Math.min(512,8/(6*(f.detailGrain||6*Math.tan(camera.fov*.5)/canvas.height)))
-    const required=tiles?.metres!==undefined&&ground.length&&Number.isFinite(ground[0])
-      ?height<limit/2?2:height<limit?4:height<1.9*1024?8:0:0
+    const {height,required}=measureGrid(terrain.observer,terrain.below,f.viewHeight,ground[0],
+      f.detailGrain||6*Math.tan(camera.fov*.5)/canvas.height,tiles?.metres)
     const r={frame:frames.length,at,ms:now,frameBeganMs,t:f.t,sim:pose?.seconds??null,alt:elev,low,focus,ground,clearance,rawClearance:clearance===null?null:elev-ground[0],
       metresTravelled:travelled,lighting:!!lumen.web.usable&&canvas.dataset.shadows==='ready',
       lightComplete:lumen.web.complete,lightReady:lumen.web.ready,
       revision:lumen.web.revision,staticRevision:lumen.web.staticRevision,
-      cameraHeight:f.viewHeight-(ground[0]??0),fov:camera.fov,output:canvas.height,
+      cameraHeight:height,cameraGround:terrain.below,fov:camera.fov,output:canvas.height,
       sun:lumen.frame.sunward.asArray(),sunTiles:lumen.sunTile,site:!!lumen.frame.site,preparingSite:!!lumen.frame.incoming,
       requiredMetres:required,
       height:f.viewHeight,share:f.share,mapped:f.mapped,portShare:f.portShare,
@@ -361,7 +363,7 @@ function record({path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realt
 async function flight(site,n){
   const params={...settings,seed:settings.seed+n}
   const path=course(params)
-  const key=[site.replace(/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(o.obstacles==='report'?'-survey':'')
+  const key=[site.replace(/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')
   const out=join(root,key)
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1})
@@ -375,10 +377,10 @@ async function flight(site,n){
   page.on('console',m=>{if(errors.length<12&&(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer/i.test(m.text())))errors.push(m.text().slice(0,500))})
   try{
     const port=!!portOf(site.split('&')[0])
-    const args=JSON.stringify({path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
+    const args=JSON.stringify({cameraMode,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(depth?',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
       (buffered?',capture:'+flightCapture.toString():'')
-    await page.addInitScript({content:'('+record.toString()+')({...'+args+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
+    await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
     const report=await page.evaluate(()=>window.__telemetry)

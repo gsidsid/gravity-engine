@@ -1,6 +1,13 @@
 import type { Prepared } from '../../port/prepared'
 import { patient, wait, type Slices } from '../../view/slices'
+import type { StreetModel } from '../../view/streetModels'
+import type { Works } from '../../port/kit'
+import type { paving } from '../pavement/courts'
 import type { Drawing } from './drawing'
+
+// A bespoke court needs its local leases only, never the whole city.
+export type Court = Parameters<typeof paving> extends [Works, ...infer T] ? T : never
+export type Order = Drawing | StreetModel | { paving: Court }
 
 /** One close-up at a time. The current draw remains authoritative until
  * its complete replacement is installed. No latent GPU work on disposal. */
@@ -8,6 +15,7 @@ export class Workshop {
   private worker?: Worker
   private idle?: ReturnType<typeof setTimeout>
   private disabled = false
+  get active() { return !!this.worker?.onmessage }
 
   private close() {
     clearTimeout(this.idle)
@@ -24,16 +32,17 @@ export class Workshop {
     this.close()
   }
 
-  *build(drawing: Drawing): Slices<Prepared | undefined> {
+  *build(drawing: Order): Slices<Prepared | undefined> {
     if (this.disabled || !patient() || typeof Worker === 'undefined') return
     clearTimeout(this.idle)
     try {
-      const worker = this.worker ??= new Worker(new URL('./assembly.worker.ts', import.meta.url), { type: 'module' })
+      const worker = this.worker ??= new Worker(new URL('../../view/streetModels.worker.ts', import.meta.url), { type: 'module' })
       let result: Prepared | undefined
       worker.onmessage = (event: MessageEvent<Prepared>) => { result = event.data }
       worker.onerror = worker.onmessageerror = () => this.dispose()
       worker.postMessage(drawing)
       const limit = performance.now() + 12_000
+      this.idle = setTimeout(() => this.dispose(), 12_000)
       while (this.worker === worker && !result) {
         if (!patient() || performance.now() >= limit) {
           this.dispose()
@@ -43,6 +52,7 @@ export class Workshop {
       }
       if (this.worker !== worker) return
       worker.onmessage = null
+      clearTimeout(this.idle)
       this.idle = setTimeout(() => this.close(), 5_000)
       return result
     } catch {
