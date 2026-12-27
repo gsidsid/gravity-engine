@@ -27,6 +27,16 @@ pub struct Impacts {
 }
 
 /// What billions of years do to a world of craters.
+/// The liquid of a sea.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Brine {
+    /// Share of the light that deep liquid sends back, as linear red, green and
+    /// blue.
+    pub hue: [f64; 3],
+    pub freezes_k: f64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct History {
@@ -74,6 +84,9 @@ pub struct History {
     /// The materials of the ground. Without them it is grey, rust and sulfur.
     #[serde(default)]
     pub hues: Option<Hues>,
+    /// What its seas are made of. Without it they are water.
+    #[serde(default)]
+    pub sea: Option<Brine>,
     /// The widest impacts of all, from before everything else.
     #[serde(default)]
     pub basins: Option<Basins>,
@@ -105,6 +118,10 @@ fn middle() -> f64 {
 impl History {
     fn validate(&self, radius_m: f64) -> bool {
         self.basins.is_none_or(|b| b.validate(radius_m))
+            && self.sea.is_none_or(|s| {
+                s.hue.iter().all(|c| (0.001..=1.).contains(c))
+                    && (1. ..=5000.).contains(&s.freezes_k)
+            })
             && self.renewed.is_none_or(|r| r.validate(radius_m))
             && self.flood_m.abs() <= 1e6
             && (0. ..=1e7).contains(&self.giant_m)
@@ -728,6 +745,7 @@ mod tests {
             settled: 0.,
             varied: 0.,
             hues: None,
+            sea: None,
             lanes: None,
             faults: [None; 3],
         };
