@@ -325,3 +325,99 @@ export function summarise(frames){
     slowestFrameMs:Math.max(0,...frames.slice(1).map((f,i)=>f.ms-frames[i].ms)),
   }
 }
+
+// Use the display clock, including render stalls. A slow frame must advance
+// the craft just as far as it would travel in live flight. Never extrapolate
+// beyond the end of the surveyed corridor. This body is also used in-page.
+export function onCourse(path, seconds, hint = 0) {
+  const time = Math.min(path.at(-1).seconds, Math.max(0, seconds))
+  let i = Math.max(0, Math.min(path.length - 2, hint))
+  while (i && path[i].seconds > time) i--
+  while (i + 2 < path.length && path[i + 1].seconds <= time) i++
+  const a = path[i], b = path[i + 1], dt = b.seconds - a.seconds
+  const u = (time - a.seconds) / dt
+  const point = { seconds: time }
+  for (const k of ['east','south','up','ground']) point[k] = a[k] + (b[k] - a[k]) * u
+  return { at: time >= path.at(-1).seconds ? path.length - 1 : i, leg: i + 1, point }
+}
+
+// Conservative checks on what the renderer actually submitted, not on the
+// number of jobs still in queues. These are necessary, never sufficient:
+// an on-time frame can still contain a visual flaw outside our probes.
+export function issues(f, port, pixels) {
+  const faults = []
+  if (f.active) {
+    if (!f.tiles?.covered) faults.push('terrain coverage')
+    else if (!f.tiles.focused) faults.push('coarse terrain')
+    if (f.requiredMetres && !(f.tiles?.metres > 0 && f.tiles.metres <= f.requiredMetres))
+      faults.push('under-resolution')
+    if (f.clearance < 0) faults.push('below terrain')
+    if (f.rise > 2) faults.push('moving ground')
+    // All surveyed berth districts, including C4 3.69 km from datum.
+    if (port && f.focus && Math.hypot(...f.focus) < 8000) {
+      if (!f.port || f.portShare < 1) faults.push('incomplete port')
+      if (!f.port && !f.sketch) faults.push('missing port')
+    }
+    if (!f.whole) faults.push('unfinished scenery')
+  } else if (f.low && f.height < 4500) faults.push('missing local surface')
+  if (!f.mapped && (!f.active || f.share > .01)) faults.push('unmapped planet')
+  if (!f.lighting) faults.push('incomplete lighting')
+  if (pixels) {
+    if (f.blacks) faults.push('black block')
+    if (f.spots?.count >= 4) faults.push('isolated dark pixels')
+    if (f.flash) faults.push('flash')
+    if (f.jump) faults.push('unexplained change')
+  }
+  return faults
+}
+
+// Budget by wall time. A frozen display cannot improve this score by
+// contributing one sample instead of all the pictures it failed to show.
+export function delivery(frames, {port=false, pixels=false, budget=1000/30}={}) {
+  const problems = {}, times = []
+  let lost = 0, missed = 0, longestGap = 0, gap = 0, farthest = 0, delivered = 0
+  let longestStall = 0, longestStallFrame = null, incomplete = 0, late = 0
+  const first = frames.findIndex(f => f.at >= 0)
+  if (first < 0) return null
+  // Include the very first exposed picture. Only intentionally warm
+  // diagnostic runs may skip frames, and those carry a separate label.
+  const start = Math.max(0, first - 1)
+  const begin = frames[start].ms
+  const span = frames.at(-1).ms - begin
+  for (let i = start; i < frames.length; i++) {
+    const f = frames[i]
+    const duration = (frames[i+1]?.ms ?? f.ms) - f.ms
+    f.issues = issues(f,port,pixels)
+    if (f.issues.length) {
+      incomplete++
+      lost += duration
+      gap += duration
+      longestGap = Math.max(longestGap,gap)
+    } else gap = 0
+    for (const k of f.issues) {
+      const p = problems[k] ??= { frames: 0, ms: 0, first: f.frame }
+      p.frames++
+      p.ms += duration
+    }
+    if (i === start) continue
+    const previous = frames[i-1]
+    const dt = f.ms - previous.ms
+    times.push(dt)
+    if (dt > longestStall) { longestStall = dt; longestStallFrame = f.frame }
+    if (dt > budget + 0.5) late++
+    const distance = (f.metresTravelled ?? 0) - (previous.metresTravelled ?? 0)
+    farthest = Math.max(farthest,distance)
+    // Cap credit at one budget for every presented picture, and deduct
+    // time showing an incomplete image. No double counting on a stall.
+    if (previous.issues.length) missed += dt
+    else missed += Math.max(0, dt - budget)
+    if (!f.issues.length && dt <= budget + .5) delivered++
+  }
+  times.sort((a,b)=>a-b)
+  const q = p => times[Math.max(0,Math.ceil(p*times.length)-1)] ?? null
+  return { budget, pixels, frames: times.length + 1, startMs: begin, elapsedMs: span,
+    p50Ms: q(.5), p95Ms: q(.95), p99Ms: q(.99), longestStall, longestStallFrame,
+    farthest, late, incomplete, incompleteMs: lost, longestIncompleteMs: longestGap, problems,
+    rawFps: span > 0 ? 1000 * times.length/span : null, delivered,
+    flaggedOrLateMs: missed, observedOnBudget: span > 0 ? 1 - missed/span : null }
+}

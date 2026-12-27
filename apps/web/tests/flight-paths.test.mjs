@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { analyse, course, droppedPixels, followSurvey, locations, routeObstacles } from '../scripts/flight-paths.mjs'
+import { analyse, course, delivery, onCourse, droppedPixels, followSurvey, locations, routeObstacles } from '../scripts/flight-paths.mjs'
 
 import { structures, urbanStructures, obstacleAt } from '../src/sandbox/simulation/sites.ts'
 import { address, building } from '../src/sandbox/urban/chart.ts'
@@ -193,4 +193,50 @@ test('rotated station hardware between samples is swept even when both endpoints
   const safe = followSurvey(path, () => 180, 200, 535, 12, roofs)
   close(safe[1].up, 56.6026)
   close(safe[2].up, 56.6026)
+})
+
+
+test('a stalled display does not slow a live trajectory or step outside the route', () => {
+  const path = [
+    {east:0,south:0,up:0,ground:1,seconds:0},
+    {east:535,south:0,up:0,ground:2,seconds:1},
+    {east:535,south:1070,up:0,ground:4,seconds:3},
+    {east:535,south:1070,up:535,ground:3,seconds:4},
+  ]
+  close(onCourse(path,0).point.east, 0)
+  close(onCourse(path,.016).point.east, .016 * 535)
+  close(onCourse(path,1).point.east, 535)
+  close(onCourse(path,2).point.south, 535)
+  close(onCourse(path,2).point.ground, 3)
+  assert.equal(onCourse(path,3.8,0).at, 2)
+  assert.equal(onCourse(path,50).at, 3)
+  assert.deepEqual(onCourse(path,9).point, path.at(-1))
+})
+
+test('no cadence credit for incomplete imagery or frozen frames, even at high average rates', () => {
+  const samples = [0, 16, 32, 2032, 2058].map((ms,i)=>({
+    ms, frame:i, at:i-1, active:true, whole:true, lighting:true, focus:[-3550,1000],
+    port:true, portShare:1, share:0, mapped:true, requiredMetres:4,
+    tiles:{covered:true,focused:true,metres:4},metresTravelled:ms/1000*535,
+  }))
+  samples[0].port=false
+  samples[1].lighting=false
+  samples[2].tiles.metres=8
+  samples[3].blacks=1
+  const report=delivery(samples, {port:true,pixels:true,budget:34})
+  assert.equal(report.incompleteMs,2058)
+  assert.equal(report.longestIncompleteMs,2058)
+  assert.equal(report.observedOnBudget,0)
+  assert.equal(report.longestStall,2000)
+  assert.equal(report.problems['incomplete port'].ms,16)
+  assert.equal(report.problems['under-resolution'].ms,2000)
+  assert.equal(report.problems['black block'].ms,26)
+  close(report.farthest,1070)
+  assert.equal(delivery([]),null)
+  samples[0].port=samples[1].lighting=true
+  samples[2].tiles.metres=2
+  const timed=delivery(samples,{port:true,budget:34})
+  assert.equal(timed.incomplete,0)
+  assert.equal(timed.flaggedOrLateMs,1966)
+  assert.equal(timed.delivered,3)
 })

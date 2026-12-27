@@ -16,9 +16,9 @@ export function replayIndex(dir,caption='Synthetic flight using the production r
     if(sheets.total!==Math.ceil(frames.length/64))throw Error('Incomplete recording in '+folder)
     for(let i=0;i<sheets.total;i++)if(!existsSync(join(dir,folder,'frames-'+i+'.jpg')))throw Error('Missing sheet '+i)
     flights.push({caption,folder,site,params,viewport,faults,summary,
-      frames:frames.map(({frame,at,ms,sim,alt,clearance,rise,hard,active,share,tiles})=>({
-        frame,at,ms,sim,alt,clearance,rise,hard,active,share,
-        tiles:tiles&&{covered:tiles.covered,settled:tiles.settled,focused:tiles.focused}
+      frames:frames.map(({frame,at,ms,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles})=>({
+        frame,at,ms,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,
+        tiles:tiles&&{covered:tiles.covered,metres:tiles.metres,focused:tiles.focused}
       }))})
   }
   if(!flights.length)return

@@ -8,13 +8,13 @@ import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import {replayIndex} from './renderer-report.mjs'
-import { course, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
+import { course, onCourse, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
 import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,options:{
-  seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"}
+  seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
 const root=resolve(o.out||'artifacts/motion')
@@ -27,7 +27,10 @@ const margin=+(o.margin??(profile==='hold'?0:150))
 const obstacles=o.obstacles??(margin?'avoid':'report')
 assert(obstacles==='report'||(obstacles==='avoid'&&margin>0),'Use --obstacles avoid with a positive margin, or --obstacles report for historical paths')
 const repeat=+(o.repeat??1)
-const settings={seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+const warm=+(o.warm??0),realtime=!!o.realtime,pixels=!o.telemetry,target=+(o.target??30)
+assert(target>0&&target<=240&&Number.isInteger(warm)&&warm>=0)
+assert(!realtime||!warm,'Live probes begin with the first flight frame')
+const settings={warm,realtime,pixels,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -38,9 +41,9 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
 const W=256,H=144
 
-function record({path,warm,W,H,score,dropped,fit,speed,margin,film,forecast,obstacles,port}){
+function record({path,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port}){
   const frames=[],stills=[],faults=[]
-  let prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
+  let clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
   const image=document.createElement('canvas')
   image.width=W;image.height=H
   const screen=image.getContext('2d',{willReadFrequently:true,alpha:false})
@@ -87,9 +90,16 @@ function record({path,warm,W,H,score,dropped,fit,speed,margin,film,forecast,obst
       }
       telemetry.path=path
     }
-    at++
-    const p=path[at],q=path[at-1]||path[1]
-    const dt=p.seconds-q.seconds
+    const elapsed=(performance.now()-clock)/1000
+    const next=realtime?advance(path,elapsed,at):undefined
+    at=next?.at??at+1
+    leg=next?.leg??Math.max(1,at)
+    const p=next?.point??path[at]
+    const a=path[leg-1],b=path[leg]
+    const dt=b.seconds-a.seconds
+    const previousPoint=pose??path[0]
+    travelled+=Math.hypot(p.east-previousPoint.east,p.south-previousPoint.south,p.up-previousPoint.up)
+    pose=p
     const base=origin.sample
     const east=p.east+origin.offset[0],south=p.south+origin.offset[1]
     const altitude=origin.altitude+p.up,time_s=origin.time+p.seconds
@@ -97,7 +107,7 @@ function record({path,warm,W,H,score,dropped,fit,speed,margin,film,forecast,obst
     const c=Math.cos(time_s*spin),s=Math.sin(time_s*spin)
     const rotate=([x,y,z])=>[x*c-y*s,x*s+y*c,z]
     const position_m=rotate(direction.map(v=>v*(radius+altitude)))
-    const airspeed=rotate(vectorOn(origin.place,[(p.east-q.east)/dt,(p.up-q.up)/dt,(p.south-q.south)/dt]))
+    const airspeed=rotate(vectorOn(origin.place,[(b.east-a.east)/dt,(b.up-a.up)/dt,(b.south-a.south)/dt]))
     const velocity_m_s=[airspeed[0]-spin*position_m[1],airspeed[1]+spin*position_m[0],airspeed[2]]
     const state={...base.craft.state,time_s,position_m,velocity_m_s}
     const craft={...base.craft,state,altitude_m:altitude}
@@ -125,37 +135,49 @@ function record({path,warm,W,H,score,dropped,fit,speed,margin,film,forecast,obst
     const tiles=scene?.auditTiles
     if(!started){
       quiet=scene?.whole&&(!tiles||tiles.settled)&&lumen.web.ready?quiet+1:0
-      if(!warm||quiet>=warm)started=true
+      if(!warm||quiet>=warm){started=true;clock=performance.now()}
     }
     const now=performance.now()
-    screen.drawImage(canvas,0,0,W,H)
+    if(pixels)screen.drawImage(canvas,0,0,W,H)
     if(film){
       const i=frames.length%64
       contact.drawImage(image,i%8*W,Math.floor(i/8)*H)
       if(i===63)saveSheet()
     }
-    const data=screen.getImageData(0,0,W,H).data
-    const gray=new Uint8Array(W*H)
-    for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=(data[j]*54+data[j+1]*183+data[j+2]*19)>>8
+    const gray=pixels?new Uint8Array(W*H):null
+    if(pixels){
+      const data=screen.getImageData(0,0,W,H).data
+      for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=(data[j]*54+data[j+1]*183+data[j+2]*19)>>8
+    }
     if(!terrain)throw Error('Use a renderer fixture with pre-render terrain capture')
     const {probes,anchors,ground,survey}=terrain
     const clearance=Number.isFinite(ground[0])?elev-ground[0]:null
-    const r={frame:frames.length,at,ms:now,t:f.t,sim:path[at]?.seconds??null,alt:elev,low,focus,ground,clearance,
+    // Use the actual projection, never the temporal render target.
+    // Older fixtures use the engineering default for the close grid.
+    const height=f.viewHeight-(ground[0]??0)
+    const limit=Math.min(512,8/(6*(f.detailGrain||6*Math.tan(camera.fov*.5)/canvas.height)))
+    const required=tiles?.metres!==undefined&&ground.length&&Number.isFinite(ground[0])
+      ?height<limit/2?2:height<limit?4:height<1.9*1024?8:0:0
+    const r={frame:frames.length,at,ms:now,t:f.t,sim:pose?.seconds??null,alt:elev,low,focus,ground,clearance,
+      metresTravelled:travelled,lighting:!!lumen.web.usable&&canvas.dataset.shadows==='ready',
+      revision:lumen.web.revision,staticRevision:lumen.web.staticRevision,
+      cameraHeight:f.viewHeight-(ground[0]??0),fov:camera.fov,output:canvas.height,
+      requiredMetres:required,
       height:f.viewHeight,share:f.share,mapped:f.mapped,portShare:f.portShare,
       detail:canvas.dataset.detail,whole:!!scene?.whole,
       survey,active:scene?.auditActive,port:scene?.auditPort,sketch:scene?.auditSketch,chart:scene?.auditChart,coming:scene?.auditComing,
       width:lumen.targets?.w,tiles,mesh:f.scene.meshes.length,draws:f.scene.getEngine()._drawCalls?.current,
       rays:lumen.web.triangles,shadow:lumen.mapped,cloud:scene?.weather?.cloud,eye:camera.globalPosition.asArray(),
       view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m)}
-    if(at===0&&corridor)r.obstacleForecastMs=telemetry.obstacles.forecastMs
-    const roof=corridor?.segments[at]
+    if(at>=0&&(last?.r.at??-1)<0&&corridor)r.obstacleForecastMs=telemetry.obstacles.forecastMs
+    const roof=corridor?.segments[leg]
     if(Number.isFinite(roof)){
       r.obstacleRoof=roof
-      r.obstacleClearance=origin.altitude+Math.min(path[at-1].up,path[at].up)-roof
+      r.obstacleClearance=origin.altitude+Math.min(path[leg-1].up,path[leg].up)-roof
     }
-    if(prev)Object.assign(r,score(prev.gray,gray,W,H,last.r,r))
+    if(pixels&&prev)Object.assign(r,score(prev.gray,gray,W,H,last.r,r))
     const reasons=[]
-    if(prev2){
+    if(pixels&&prev2){
       const dot=dropped(prev2.gray,prev.gray,gray,W,H)
       if(dot.count){
         last.r.spots=dot
@@ -185,17 +207,20 @@ function record({path,warm,W,H,score,dropped,fit,speed,margin,film,forecast,obst
       if(Number.isFinite(r.share)&&Math.abs(r.share-last.r.share)>.06)reasons.push('planet blend discontinuity')
       if(r.whole&&!last.r.whole)reasons.push('scenery built')
       if(last.r.active&&r.active&&last.r.tiles?.focused&&!r.tiles?.focused)reasons.push('focus lost')
-      if(r.hard>.035||Math.abs(r.mean-last.r.mean)>12)reasons.push(r.motion?.likely?'likely camera motion':'frame jump')
+      if(r.hard>.035||Math.abs(r.mean-last.r.mean)>12){
+        r.jump=!r.motion?.likely
+        reasons.push(r.jump?'frame jump':'likely camera motion')
+      }
       if(last.r.active===r.active&&r.active&&last.r.tiles?.covered&&!r.tiles?.covered)reasons.push('coverage lost')
       if(r.active!==last.r.active)reasons.push('surface handoff')
       if(last.r.port!==r.port||last.r.sketch!==r.sketch)reasons.push('port handoff')
       if(r.width!==last.r.width)reasons.push('resolution')
-      if(prev2&&r.hard>.01&&Math.abs(r.mean-prev2.mean)<2&&Math.abs(r.mean-last.r.mean)>6)reasons.push('one-frame flash')
+      if(prev2&&r.hard>.01&&Math.abs(r.mean-prev2.mean)<2&&Math.abs(r.mean-last.r.mean)>6){last.r.flash=true;reasons.push('one-frame flash')}
     }
     const rank=(r.blacks??0)*30+(r.hard??0)*150+(r.changed??0)*30+Math.min(80,r.rise??0)+(reasons.length?4:0)
     const snap={frame:r.frame,mean:r.mean,gray}
     if(reasons.length)faults.push({frame:r.frame,at,reasons,rank})
-    if(prev){
+    if(pixels&&prev){
       for(const a of stills)if(a.frame===r.frame-1)a.after=image.toDataURL('image/jpeg',.96)
       if(stills.length<10||rank>stills[stills.length-1].rank){
         // Retain temporal context even when many candidate jumps cluster.
@@ -208,10 +233,10 @@ function record({path,warm,W,H,score,dropped,fit,speed,margin,film,forecast,obst
         }
       }
     }
-    snap.png=image.toDataURL('image/jpeg',.96)
+    if(pixels)snap.png=image.toDataURL('image/jpeg',.96)
     prev2=prev;prev=snap;last={probes:anchors,r};frames.push(r)
     if(frames.length===1)telemetry.start=f.describe()
-    if(at===path.length-1||frames.length>=path.length+1800){
+    if(at===path.length-1||(!realtime&&frames.length>=path.length+1800)){
       if(film&&frames.length%64)saveSheet()
       telemetry.end=f.describe();telemetry.done=true;window.__holdFlight=true
     }
@@ -228,16 +253,18 @@ async function flight(site,n){
   page.on('pageerror',e=>{if(errors.length<12)errors.push(String(e).slice(0,500))})
   page.on('console',m=>{if(errors.length<12&&(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer/i.test(m.text())))errors.push(m.text().slice(0,500))})
   try{
-    const args=JSON.stringify({path,warm:+(o.warm??12),W,H,speed,margin,obstacles,port:!!portOf(site.split('&')[0]),film:!o.noFilm})
-    await page.addInitScript({content:'('+record.toString()+')({...'+args+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+'})'})
+    const port=!!portOf(site.split('&')[0])
+    const args=JSON.stringify({path,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels})
+    await page.addInitScript({content:'('+record.toString()+')({...'+args+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+'})'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site,{waitUntil:'domcontentloaded'})
-    await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:300000}).catch(e=>{errors.push(String(e))})
+    await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
     const report=await page.evaluate(()=>window.__telemetry)
     assert(report)
     const {frames,stills,faults,sheets}=report
     for(const [i,jpeg] of sheets.entries())writeFileSync(join(out,'frames-'+i+'.jpg'),Buffer.from(jpeg.split(',')[1],'base64'))
     report.sheets={total:sheets.length,width:W,height:H,columns:8,rows:8}
-    const summary={key,obstacles:report.obstacles,...summarise(frames),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
+    const stats=delivery(frames,{pixels,port,budget:1000/target})
+    const summary={key,delivery:stats,obstacles:report.obstacles,...summarise(frames),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
       events:faults.reduce((m,f)=>{for(const kind of f.reasons)m[kind]=(m[kind]||0)+1;return m},{}),
       worstDisplacement:Math.max(0,...frames.map(f=>f.rise??0)),errors}
     console.log(JSON.stringify(summary))
@@ -250,7 +277,7 @@ async function flight(site,n){
     const failures=['coverage lost','black block','one-frame flash','terrain intersection','terrain displacement','isolated dark pixels']
     const audit=summary.obstacles
     const unsafe=obstacles==='avoid'&&(audit?.shortfall||audit?.status?.startsWith('missing'))
-    if(unsafe||errors.length||summary.travel!==path.length||failures.some(name=>summary.events[name]))process.exitCode=1
+    if(unsafe||errors.length||frames.at(-1)?.at!==path.length-1||(!realtime&&summary.travel!==path.length)||failures.some(name=>summary.events[name]))process.exitCode=1
   }finally{await page.close()}
 }
 try{
@@ -262,5 +289,5 @@ try{
 }finally{
   await browser.close()
   await server.close()
-  if(!o.noFilm)replayIndex(root)
+  if(!o.noFilm&&pixels)replayIndex(root)
 }

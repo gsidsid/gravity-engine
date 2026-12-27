@@ -63,6 +63,7 @@ test('seasonal cover starts before traced geometry without drawing port sheets i
   }
   const web = {
     ready: false,
+    get usable() { return this.ready },
     root: 11,
     hasStatic: false,
     texture: {
@@ -106,11 +107,13 @@ test('seasonal cover starts before traced geometry without drawing port sheets i
   assert.equal(calls.length, 3)
   assert.deepEqual(calls[0].slice(0, 2), [0, 1])
   assert.deepEqual(calls[0], calls[2])
-  // A roofed site must wait for the actual shelter geometry.
-  state.frame.site = {}
+  // Weather continues on the exposed survey while the closed berth
+  // and its shelter map are loading. It must not invent a roof here.
+  state.frame.site = { isEnabled: () => false }
   web.ready = false
-  assert.deepEqual(render(), [])
-  assert.equal(state.soaked, false)
+  assert.deepEqual(render(), ['soak'])
+  assert.equal(state.soaked, true)
+  assert.equal(state.roof, undefined)
   state.snow.dispose()
 })
 
@@ -198,7 +201,8 @@ test(
         gl.uniform4f(loc('plan'), -10, -10, 20, 20)
         gl.uniform2f(loc('full'), size, size)
         gl.uniform4f(loc('pile'), 1, 1, -5, 5)
-        function pixel(depth, yard, roof, snow) {
+        function pixel(depth, yard, roof, snow, portShare = 1) {
+          gl.uniform1f(loc('portShare'), portShare)
           input('roof', 4, [roof, 0, 0, 1], true)
           const camera = [...identity]
           camera[14] = depth
@@ -216,6 +220,7 @@ test(
         return {
           open: pixel(50, 0, -50, 0.2),
           deck: pixel(50, 0, 20, 0.2),
+          preview: pixel(50, 0, 20, 0.2, 0),
           bare: pixel(50, -1, -50, 0),
           ridge: pixel(8999, -1, -50, 0.2),
           high: pixel(9001, -1, -50, 0.2),
@@ -226,6 +231,7 @@ test(
     )
     t.diagnostic(JSON.stringify(pixels))
     assert.deepEqual(pixels.deck, pixels.bare)
+    assert.deepEqual(pixels.preview, pixels.open)
     assert.ok(pixels.open[0] > pixels.deck[0] + 100)
     assert.ok(pixels.distant[0] > 180)
     assert.ok(Math.abs(pixels.ridge[0] - pixels.high[0]) < 10)

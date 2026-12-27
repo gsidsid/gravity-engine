@@ -26,6 +26,7 @@ const sceneHook = raw`
     const actual = camera.getProjectionMatrix()
     globalThis.__afterFlightFrame({
       canvas, scene, sample, lens, camera, lumen, surface, planetScene, t, dt, low,
+      detailGrain:auditGrain(),
       sampleLand: (x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)],
       elev: altitude, viewHeight:lens.height, portShare:planetScene?.portShare,
       share:typeof land!=='undefined'?land?.share:undefined, mapped:typeof mapped!=='undefined'?mapped:undefined,
@@ -89,6 +90,7 @@ const fixture = {
           code=replace(code,' sharpen(flightSharpness)',' sharpen('+scale+')')
         }
         code=replace(code,'const render=()=>{', 'const render=()=>{ if(globalThis.__holdFlight) return;')
+        code=(existsSync(resolve(root,'src/sandbox/view/detail.ts'))?"import {grain as auditGrain} from './detail'\n":"const auditGrain=()=>undefined\n")+code
         code="import {directionOn as auditUp,vectorOn as auditVector} from '../simulation/stations'\n"+code
         if(plans)code="import * as auditSites from '../simulation/sites'\nimport * as auditCity from '../urban/chart'\n"+code
         code=replace(code,'  const {craft,air}=sample,',

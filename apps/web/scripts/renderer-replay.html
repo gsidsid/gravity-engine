@@ -14,6 +14,8 @@ button{padding:7px 13px}button:disabled{opacity:.4;cursor:default}
 #run{width:min(100%,490px)}.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(275px,.42fr);gap:24px;margin-top:18px}
 .visual{position:relative;background:black}#film{width:100%;display:block;aspect-ratio:16/9}#pending{position:absolute;inset:0;display:grid;place-items:center;background:#0d121866}
 #pending:empty{display:none}
+#elapsed{position:absolute;right:10px;top:10px;padding:5px 10px;background:#071019df;color:white;border-radius:4px;font-size:14px}
+#quality{color:#ffc18c;min-height:1.45em}
 #timeline{display:block;width:100%;height:68px;background:#121d27;cursor:pointer;margin-top:8px}
 input[type=range]{width:100%;margin:4px 0;cursor:pointer;accent-color:#81ddce}
 #play{color:#071613;background:#8cdfcd;min-width:70px;font-weight:bold}
@@ -34,12 +36,12 @@ small .dot{margin-left:9px}#facts{padding-top:15px;border-top:1px solid #2d3843}
 <div class="line"><div><b id="subtitle"></b> &nbsp; <small id="summary"></small></div><a id="raw">Raw frame data</a></div>
 <div class="grid">
 <section>
-<div class="visual"><canvas width="256" height="144" id="film" aria-label="Rendered frame"></canvas><div id="pending" role="status"></div></div>
+<div class="visual"><canvas width="256" height="144" id="film" aria-label="Rendered frame"></canvas><b id="elapsed"></b><div id="pending" role="status"></div></div>
 <canvas width="1200" height="68" id="timeline" aria-label="Flight altitude and frame changes"></canvas>
 <input id="scrub" aria-label="Frame" type="range" min="0" value="0" step="1">
 <div class="line"><small> <i class="dot" style="background:#75d7ca"></i>Altitude <i class="dot" style="background:#f6b273"></i>Image change <i class="dot" style="background:#bd9bf7"></i>Ground movement</small><small id="seq"></small></div>
-<div class="tools"><button id="prev" title="Left arrow">← Frame</button><button id="play">Play</button><button id="next" title="Right arrow">Frame →</button><select id="pace" aria-label="Playback rate"><option value="3">3 fps</option><option value="10" selected>10 fps</option><option value="30">30 fps</option></select><button id="start">Flight start</button><button id="worst">Largest change</button></div>
-<div id="metrics"></div>
+<div class="tools"><button id="prev" title="Left arrow">← Frame</button><button id="play">Play</button><button id="next" title="Right arrow">Frame →</button><select id="pace" aria-label="Playback rate"><option value="0" selected>Recorded timing</option><option value="3">3 fps</option><option value="10">10 fps</option><option value="30">30 fps</option></select><button id="start">Flight start</button><button id="worst">Largest change</button></div>
+<p id="quality"></p><div id="metrics"></div>
 <h2>One frame on either side</h2>
 <canvas width="768" height="144" id="triples" aria-label="Previous, selected, and following frames"></canvas>
 <div class="frames" id="labels"></div>
@@ -48,7 +50,7 @@ small .dot{margin-left:9px}#facts{padding-top:15px;border-top:1px solid #2d3843}
 <p id="finding"></p><small id="counts"></small>
 </aside></div>
 <section id="facts"><h2>How to read this flight</h2><p id="source"></p>
-<p>Each frame is a 256 × 144 sample of the game canvas. Use it for timing and continuity. Use full-size captures for sharpness. The slider and arrow keys step through all recorded frames, including loading. Playback speed only controls this viewer.</p>
+<p>Each frame is a 256 × 144 sample of the game canvas. Use it for timing and continuity. Use full-size captures for sharpness. The slider and arrow keys step through all recorded frames, including loading. Recorded timing includes stalls between frames. Fixed-rate playback steps through frames for inspection.</p>
 <p>Orange measures the percentage of image blocks that still changed substantially after a local search for the same detail in the preceding frame. Purple marks the largest shift in ground height at the same world coordinates. A scene change is a lead for inspection. Fast motion and passing through cloud can also produce large changes.</p>
 <p>The course moves the real renderer along a simulated flight with fixed attitude and weather. The pilot follows elevations from the starting survey. An intersection with finer terrain is recorded separately. Diagnostic readback makes these timings unsuitable for a gameplay FPS comparison.</p></section>
 <script src="flights.js"></script>
@@ -92,8 +94,11 @@ async function go(i){
  $('scrub').value=step;label($('seq'),'Frame '+step+' / '+max)
  label($('finding'),r.faults.filter(x=>x.frame===step).flatMap(x=>x.reasons).join(' · ')||'No alert on this frame')
  for(const node of $('events').children)node.classList.toggle('active',Number(node.dataset.i)===step)
+ const delta=step>0?f.ms-r.frames[step-1].ms:0
+ label($('elapsed'),fmt(f.ms/1000,2)+' s from launch  ·  '+fmt(delta,0)+' ms')
+ label($('quality'),f.issues?.length?f.issues.join(' · '):f.issues?'No issue flagged by the active probes':'')
  $('metrics').replaceChildren()
- for(const [name,value] of [['Altitude',fmt(f.alt)+' m'],['Clearance',Number.isFinite(f.clearance)?fmt(f.clearance)+' m':'—'],['Image change',fmt(100*(f.hard||0),2)+'%'],['Ground movement',Number.isFinite(f.rise)?fmt(f.rise,2)+' m':'—'],['Simulated flight',f.at<0?'Preparing':fmt(f.sim,2)+' s'],['Since load',fmt(f.ms/1000,2)+' s'],['Local ground',f.active?(f.tiles?.settled?'Settled':f.tiles?.focused?'Focused':f.tiles?.covered?'Covered':'Pending'):'Off'],['Planet blend',Number.isFinite(f.share)?fmt(f.share*100)+'%':'—']]){
+ for(const [name,value] of [['Altitude',fmt(f.alt)+' m'],['Clearance',Number.isFinite(f.clearance)?fmt(f.clearance)+' m':'—'],['Image change',fmt(100*(f.hard||0),2)+'%'],['Ground movement',Number.isFinite(f.rise)?fmt(f.rise,2)+' m':'—'],['Simulated flight',f.at<0?'Preparing':fmt(f.sim,2)+' s'],['Since load',fmt(f.ms/1000,2)+' s'],['Local ground',f.active?(f.tiles?.metres?f.tiles.metres+' m grid':f.tiles?.focused?'Focused':f.tiles?.covered?'Covered':'Pending'):'Off'],['Planet blend',Number.isFinite(f.share)?fmt(f.share*100)+'%':'—']]){
   const div=add($('metrics'),'div','');add(div,'span',name);add(div,'b',value)
  }
  timeLine()
@@ -119,7 +124,13 @@ async function tick(){
  if(!playing)return
  if(step===r.frames.length-1){stop();return}
  await go(step+1)
- if(playing)clock=setTimeout(tick,1000/Number($('pace').value))
+ if(playing)plan()
+}
+function plan(){
+ const rate=Number($('pace').value)
+ const next=r.frames[step+1]
+ const delay=rate?1000/rate:next?next.ms-r.frames[step].ms:0
+ clock=setTimeout(tick,Math.max(0,delay))
 }
 function list(){
  const node=$('events');node.replaceChildren()
@@ -137,7 +148,7 @@ function choose(index,i){
  $('run').value=n
  $('scrub').max=r.frames.length-1
  $('raw').href=r.folder+'/frames.json'
- label($('subtitle'),title(r));label($('summary'),'Seed '+r.params.seed+' · '+r.frames.length+' frames')
+ label($('subtitle'),title(r));label($('summary'),(r.params.realtime?'Wall clock':'One waypoint per frame')+' · Seed '+r.params.seed+' · '+r.frames.length+' frames')
  label($('source'),r.caption+'  '+r.viewport.join(' × ')+' source pixels.')
  label($('counts'),[r.summary.travel+' in flight',r.summary.underGround+' below terrain',(r.summary.events['black block']||0)+' black block alerts',r.summary.errors.length+' browser errors'].join(' · '))
  $('filter').replaceChildren(new Option('All events',''))
