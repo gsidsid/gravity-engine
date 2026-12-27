@@ -114,8 +114,9 @@ function fold(d: P): [number, number] {
     : [(1 - Math.abs(y)) * (x >= 0 ? 1 : -1), (1 - Math.abs(x)) * (y >= 0 ? 1 : -1)]
 }
 
-/** `needles`: the leaves are needles of this length, drawn by the shoot. */
-export function leafage(plant: Plant, height: number, room: number, needles: number): Leafage {
+/** `needles`: the leaves are needles of this length, drawn by the shoot.
+ * `bare`: share of the leaves that has fallen for the winter. */
+export function leafage(plant: Plant, height: number, room: number, needles: number, bare = 0): Leafage {
   const H = 1 / height,
     g = plant.genome
   type One = {
@@ -131,20 +132,24 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
     age: number
   }
   const all: One[] = []
+  const gone = (key: number) => bare > 0 && (key * 0.5698403) % 1 < bare
   const stick = (x: Axis, i: number, j: number, kind: number, n: number, more = 1) => {
     const a = x.points[i],
       way = add(x.points[j], a, -1),
       length = size(way),
       long = length * more
     if (long < 1e-4) return
-    const key = child(x.key, 60 + n)
+    const key = child(x.key, 60 + n),
+      own = Math.floor(draw(key, 1) * 16384)
+    // What a larch drops leaves its twig behind.
+    if (kind === entry.shoot && gone(own)) kind = entry.stick
     all.push({
       kind,
       at: a,
       along: [way[0] / length, way[1] / length, way[2] / length],
       long,
       thick: Math.max(0.0012, 0.5 * (x.radii[i] + x.radii[j])),
-      key: Math.floor(draw(key, 1) * 16384),
+      key: own,
       rank: draw(key, 2),
       area: kind === entry.shoot ? long * needles * 1.5 : 0,
       age: 0,
@@ -158,6 +163,9 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
       const every = Math.max(1, Math.ceil((end - from) / (x.order === 3 ? 1 : 3)))
       for (let i = from; i < end; i += every)
         stick(x, i, Math.min(end, i + every), entry.shoot, i, x.order === 3 ? 1.5 : 1.1)
+    } else if (bare > 0 && x.order === 2) {
+      // The twigs that carry these show once the leaves are gone.
+      for (let i = 0; i < end; i += 2) stick(x, i, Math.min(end, i + 2), entry.stick, i)
     } else if (x.order === 3) {
       const mid = end >> 1
       stick(x, 0, mid, entry.stick, 0)
@@ -168,11 +176,11 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
   const sticks = all.length,
     leaves = needles ? [] : plant.leaves,
     first_ = Float64Array.from(leaves, (l, i) =>
-      l.kind === 'leaf' ? Math.floor(rankOf(l.key) * 1048576) * 1048576 + i : Infinity,
+      l.kind === 'leaf' && !(bare > 0 && gone(Math.floor(draw(l.key, 91) * 16384))) ? Math.floor(rankOf(l.key) * 1048576) * 1048576 + i : Infinity,
     ).sort()
   let listed = first_.length
   while (listed && first_[listed - 1] === Infinity) listed--
-  const grown = listed + (needles ? 0 : plant.skipped)
+  const grown = listed + (needles ? 0 : plant.skipped * (1 - bare))
   const total = sticks + grown,
     part = Math.min(1, room / Math.max(1, total)),
     kept = Math.min(listed, Math.ceil(grown * part))

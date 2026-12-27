@@ -16,7 +16,7 @@ import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
 import { stock, stocked } from '../genesis/stock'
-import { company, drought } from './company'
+import { company, drought, shading } from './company'
 import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
 import { leaves as foliage } from '../genesis/leafview'
 import { barkless, sprays } from '../genesis/spray'
@@ -104,6 +104,7 @@ export function* stands(
 ) {
   const scene = root.getScene()
   const { patches, shade, size } = yield* scattering(data, climate)
+  const held = shading(data)
   yield
   const cover = new RawTexture(
     shade,
@@ -169,6 +170,7 @@ export function* stands(
           data,
           patches,
           (projected ??= opacity({ pixels: crownPixels, size: atlasSize })),
+          held,
         )
       : undefined
   const fastLight = cascade
@@ -718,7 +720,7 @@ export function* stands(
     *shading(x: number, y: number, z: number) {
       light.set(x, y, z)
       lightDirty = true
-      yield* castingCrowns(patches, shade, size, x, y, z, data.at)
+      yield* castingCrowns(patches, shade, size, x, y, z, data.at, held)
       yield
       cover.update(shade)
     },
