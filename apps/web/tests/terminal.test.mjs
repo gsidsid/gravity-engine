@@ -14,7 +14,7 @@ import { finish } from '../src/sandbox/view/slices.ts'
 const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
-      if (name === '../light/pipeline' && context.parentURL.endsWith('/urban/illuminance.ts'))
+      if (name === '../light/pipeline' && /\/(urban\/illuminance|port\/finish)\.ts$/.test(context.parentURL))
         return { shortCircuit: true, url: 'data:text/javascript,export const pipelineOf=s=>s.pipe' }
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
       if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
@@ -25,6 +25,8 @@ const hooks = registerHooks({
   },
 })
 const { Streets, place } = await import('../src/sandbox/urban/batches.ts')
+const { PortFinish } = await import('../src/sandbox/port/finish.ts')
+const { reliefs } = await import('../src/sandbox/port/relief.ts')
 hooks.deregister()
 
 function district(t) {
@@ -116,4 +118,57 @@ test('unseen utility lights retain their near placements through dusk and contex
   assert.equal([...scene.pipe.haze.local][0].count, 1)
   scene.activeCameras = [camera]
   assert.deepEqual(submit(), [-64, -900, 460])
+})
+
+test('the material pass keeps survey and weather inputs, while the forward draw owns its own lamps and probe', () => {
+  const bound = new Map()
+  const write = (name, ...values) => bound.set(name, values)
+  const ubo = { updateFloat4: write, updateFloat: write, setTexture: write }
+  const mesh = {
+    isVerticesDataPresent: name => name === 'portFace',
+    metadata: { daylight: { bind: () => write('citySurvey', 'page') }, cityEntry: { share: .375 } },
+  }
+  const sub = { getMesh: () => mesh, effect: { setTexture: write, _bindTexture: write } }
+  const engine = { emptyCubeTexture: 'empty cube', emptyTexture3D: 'empty flux' }
+  const cube = { isCube: true, isReady: () => true }
+  const scene = {
+    pipe: { portShare: .625 },
+    getLightByName: () => ({ direction: { x: .25, y: -.75, z: .5 } }),
+    metadata: { gravityRadianceTarget: 'vessel', gravityRadianceOrigin: { x: 3, y: 5, z: 7 }, gravityRadiance: cube },
+  }
+  const finish = Object.assign(Object.create(PortFinish.prototype), {
+    field: { time: 45, climate: 2, site: { name: 'COPPER' },
+      local: { lights: [{ lamp: { at: [1, 2, 3], color: 0x448844, size: 1 }, strength: .6 }] } },
+    print: { map: 'plates', small: 'mips', grid: [1,2,3,4], place: [5,6,7,8] },
+    surfaces: { grain: 'grain', finish: 'finish' },
+  })
+  reliefs.set(mesh, { texture: 'relief', bounds: { width: 9, height: 8, bottom: 1, top: 2 } })
+  const bind = () => {
+    bound.clear()
+    finish.bindForSubMesh(ubo, scene, engine, sub)
+  }
+  bind()
+  assert.deepEqual(bound.get('portFlux'), ['empty flux'])
+  assert.deepEqual(bound.get('citySurvey'), ['page'])
+  assert.deepEqual(bound.get('citySun'), [-.25, .75, -.5, 1])
+  assert.deepEqual(bound.get('portShare'), [.375])
+  assert.deepEqual(bound.get('legendMap'), ['plates'])
+  assert.deepEqual(bound.get('portDust'), [.663, .436, .237, .317])
+  assert.deepEqual(bound.get('grainMap'), ['grain'])
+  assert.deepEqual(bound.get('finishMap'), ['finish'])
+  for (const key of ['portScene', 'portFocus', 'lampBase0', 'lampPower0', 'apronEye', 'lockAngle', 'portHeights'])
+    assert(!bound.has(key), key)
+  finish.field.texture = 'irradiance'
+  bind()
+  assert.deepEqual(bound.get('portFlux'), ['irradiance'])
+  finish.surfaces = undefined
+  bind()
+  assert.deepEqual(bound.get('portScene'), [cube])
+  assert.deepEqual(bound.get('portFocus'), [3, 5, 7, 1])
+  assert.deepEqual(bound.get('lampBase0'), [1, 2, 3, 1.29])
+  assert.deepEqual(bound.get('portHeights'), ['relief'])
+  assert.deepEqual(bound.get('partSpan'), [9, 8, 1, 2])
+  scene.metadata.portCapture = true
+  bind()
+  assert.deepEqual(bound.get('portScene'), ['empty cube'])
 })

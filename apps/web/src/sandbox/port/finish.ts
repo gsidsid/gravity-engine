@@ -384,21 +384,15 @@ export class PortFinish extends MaterialPluginBase {
       fragment: 'uniform float portTime, portClimate, portShare; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, citySun, terminalOrigin, canopyNear, canopyMid, canopyFar, projectionA, projectionB, projectionC, '+lampUniforms.join(', ')+';',
     }
   }
-  override bindForSubMesh(ubo: UniformBuffer, scene:Scene, engine:AbstractEngine, sub:SubMesh) {
-    if(sub.getMesh().isVerticesDataPresent('portFace')){
-      if(!this.print){
-        this.print=plates(scene,this.field.site?.name??'RANGE')
-        this._material.onDisposeObservable.addOnce(()=>{this.print?.map.dispose();this.print?.small.dispose()})
-      }
-      ubo.setTexture('legendMap',this.print.map)
-      ubo.setTexture('legendFar',this.print.small)
-      ubo.updateFloat4('legendGrid',...this.print.grid)
-      ubo.updateFloat4('legendPlace',...this.print.place)
+  // The forward material shades its own lamps, relief and reflections.
+  // The deferred material only records surfaces and reads the irradiance
+  // volume. Its light stage already owns those lighting inputs.
+  private bindForward(ubo:UniformBuffer,scene:Scene,engine:AbstractEngine,sub:SubMesh,face:boolean) {
+    if(face){
       const d=(scene.getLightByName('Sun') as DirectionalLight | null)?.direction
       const env=scene.metadata
       const focus=env?.gravityRadianceOrigin
       const cube=env?.gravityRadiance
-      const site=this.field.site?.name
       if(!env?.portCapture && env?.gravityRadianceTarget==='vessel'&&focus&&cube?.isCube&&cube.isReady()){
         sub.effect?.setTexture('portScene',cube)
         ubo.updateFloat4('portFocus',focus.x,focus.y,focus.z,1)
@@ -407,9 +401,6 @@ export class PortFinish extends MaterialPluginBase {
         ubo.updateFloat4('portFocus',0,0,0,0)
       }
       ubo.updateFloat4('portStar',-(d?.x??0),-(d?.y??-1),-(d?.z??0),1)
-      if(site==='FROST')ubo.updateFloat4('portDust',.79,.86,.95,.62)
-      else if(site==='COPPER')ubo.updateFloat4('portDust',.663,.436,.237,.317)
-      else ubo.updateFloat4('portDust',.618,.602,.521,.196)
     }
     const survey=reliefs.get(sub.getMesh())
     if(survey){
@@ -440,17 +431,35 @@ export class PortFinish extends MaterialPluginBase {
         ubo.updateFloat4(lampUniforms[j*2],0,0,0,0)
       }
     }
+  }
+  override bindForSubMesh(ubo: UniformBuffer, scene:Scene, engine:AbstractEngine, sub:SubMesh) {
+    const mesh=sub.getMesh(),face=mesh.isVerticesDataPresent('portFace')
+    if(face){
+      const site=this.field.site?.name
+      if(!this.print){
+        this.print=plates(scene,site??'RANGE')
+        this._material.onDisposeObservable.addOnce(()=>{this.print?.map.dispose();this.print?.small.dispose()})
+      }
+      ubo.setTexture('legendMap',this.print.map)
+      ubo.setTexture('legendFar',this.print.small)
+      ubo.updateFloat4('legendGrid',...this.print.grid)
+      ubo.updateFloat4('legendPlace',...this.print.place)
+      if(site==='FROST')ubo.updateFloat4('portDust',.79,.86,.95,.62)
+      else if(site==='COPPER')ubo.updateFloat4('portDust',.663,.436,.237,.317)
+      else ubo.updateFloat4('portDust',.618,.602,.521,.196)
+    }
+    if(!this.surfaces)this.bindForward(ubo,scene,engine,sub,face)
     if (this.guide) ubo.setTexture('guideways', this.guide)
     if (this.field.texture) ubo.setTexture('portFlux', this.field.texture)
     // A hidden first use may precede the irradiance bake. Until it
     // arrives the 3D sampler still needs its own unit, separate from ink.
     else sub.effect?._bindTexture('portFlux', engine.emptyTexture3D)
     if (this.surfaces) {
-      const light=sub.getMesh().metadata?.daylight as Daylight|undefined
+      const light=mesh.metadata?.daylight as Daylight|undefined
       if(light){
         const d=(scene.getLightByName('Sun') as DirectionalLight|null)?.direction
         light.bind(ubo)
-        const shapes=sub.getMesh().metadata?.cityShapes
+        const shapes=mesh.metadata?.cityShapes
         if(shapes)ubo.setTexture('cityShapes',shapes)
         ubo.updateFloat4('citySun',-(d?.x??0),-(d?.y??-1),-(d?.z??0),1)
       }
@@ -459,7 +468,7 @@ export class PortFinish extends MaterialPluginBase {
     }
     ubo.updateFloat('portTime', this.field.time)
     ubo.updateFloat('portClimate', this.field.climate)
-    ubo.updateFloat('portShare', Math.min(pipelineOf(scene)?.portShare ?? 1, sub.getMesh().metadata?.cityEntry?.share ?? 1))
+    ubo.updateFloat('portShare', Math.min(pipelineOf(scene)?.portShare ?? 1, mesh.metadata?.cityEntry?.share ?? 1))
   }
   override getCustomCode(stage: string): Record<string, string> {
     const deck = this.name === 'PortDeck'
