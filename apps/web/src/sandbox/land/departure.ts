@@ -42,18 +42,45 @@ export function departureFamilies(eye:Direction, gaze:Direction, clearance:numbe
 
 /** A wilderness departure has no runway. Look across the ground the
  * camera can see, including the edges of the picture, once the eye has
- * its real contact height. Reserve at most ten complete families. */
+ * its real contact height. With an initial course, at most ten visible
+ * families supplement the regular moving forecast. */
 export function firstView(
   eye: Direction & { y: number },
   gaze: Direction & { y: number },
   clearance: number,
   fine: number,
   ground: (x: number, z: number) => number,
+  vertical = false,
 ) {
   const plan: ReturnType<typeof departureFamilies> = []
   const length = Math.hypot(gaze.x, gaze.z)
   if (length < .05 || !(clearance < fine)) return plan
   const dx = gaze.x / length, dz = gaze.z / length
+  // A vertical approach supplies no horizontal forecast. Cover a bank
+  // to either side of the view. The two narrow paths keep the startup
+  // bounded instead of filling a 4 km sector with 2 m terrain.
+  if (vertical && gaze.y <= 0) {
+    // Length in parent widths at 4, 8, 16 and 32 m, respectively.
+    const widths = [5.5, 5, 4.5, 1.5]
+    for (let level = 2; level >= -1; level--) {
+      const size = cell * quads * 2 ** level
+      const reach = level > 0 ? detail * size : level === 0 ? fine : fine / 2
+      for (let i = 1; i <= widths[level + 1]; i += level === 0 ? 1 : .5) {
+        const span = i * size
+        for (const turn of [-.45, .45]) {
+          const r = span / Math.hypot(1, turn)
+          const east = eye.x + (dx + turn * dz) * r, south = eye.z + (dz - turn * dx) * r
+          const x = Math.floor(east / size), z = Math.floor(south / size)
+          if (!supported(level, x, z, false) || plan.some(p => p.level === level && p.x === x && p.z === z)) continue
+          // Estimate the rise along an 8 km pull-up, retaining a small
+          // margin for rough ground. Skip close meshes over low plains.
+          if (eye.y + span * span / (32 * cell * quads) - ground(east, south) > reach + 4 * cell) continue
+          plan.push({level, x, z, rank: 0})
+        }
+      }
+    }
+    return plan
+  }
   // Low passes need the first crossing beyond the 2 m and 4 m limits.
   // On the wider bands sample just inside the next split instead.
   const close = clearance < fine / 2 || gaze.y < -.45

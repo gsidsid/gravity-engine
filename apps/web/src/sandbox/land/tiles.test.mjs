@@ -553,6 +553,50 @@ test('a cold marsh departure holds the first two close bands through the bank', 
   }
 })
 
+test('a vertical departure covers a fast first bank without a measured heading', t => {
+  let now = 1000, paid = 0
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices:new Float32Array(36)}
+  const {eye, tiles, root, engine, answer, queue} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00112)
+  const canvas = {dataset:{launch:'preparing'}}
+  t.mock.method(engine, 'getRenderingCanvas', () => canvas)
+  const gaze = new Vector3(.237, -.382, -.893).normalize()
+  const draw = v => {
+    root.position.set(-eye.x - 11, 16 - eye.y, 41 - eye.z)
+    tiles.update(eye, v, gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  eye.set(-11, 298, 41)
+  const onPlain = firstView(eye, gaze, 118, 512, () => 0, true)
+  const onRidge = firstView(eye, gaze, 118, 512, () => 180, true)
+  assert.ok(onRidge.length > onPlain.length)
+  assert.ok(onRidge.some(n => n.x < 0 && n.level < 0) && onRidge.some(n => n.x > 0 && n.level < 0))
+  for (let i = 0; i < 90; i++) {
+    now += 16
+    draw(new Vector3(0,-9,0))
+    if (tiles.stats.lensReady && !tiles.stats.departureMissing) break
+    for (const k of queue.slice()) {
+      answer(k)
+      paid++
+    }
+  }
+  assert.ok(tiles.stats.lensReady && !tiles.stats.departureMissing)
+  assert.ok(paid <= 280, 'excessive launch work: ' + paid)
+  delete canvas.dataset.launch
+  // The first 2.5 km of the coastal climb at 2,140 m/s. Preserve the
+  // 8 m focus, even through the dry intervals between worker results.
+  for (let i=1; i<=60; i++) {
+    const time = i / 50
+    now += 20
+    if (i % 4 === 0 && queue.length) answer(queue[0])
+    eye.set(-11 - 310*time - 40*time*time, 298 + 220*time*time, 41 - 2100*time)
+    draw(new Vector3(-310 - 80*time, 440*time, -2100))
+    assert.ok(tiles.stats.covered && tiles.stats.focused && tiles.stats.metres <= 8,
+      'coarse shore at ' + time + ': ' + tiles.stats.metres)
+  }
+})
+
 test('a climb facing back over a valley loads the visible 16 m slopes during a contact backlog', t => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)

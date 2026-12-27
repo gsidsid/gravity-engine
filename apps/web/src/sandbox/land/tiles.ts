@@ -488,7 +488,7 @@ export function createTiles(
     }
     runway??=survey.port
       ? departureFamilies(eye,gaze,clearance,fine)
-      : firstView(eye,gaze,clearance,fine,ground)
+      : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0)
     // Leave room for a bank across the course. Cover one family width
     // around a high eye, or half the diagonal at landing height where
     // 4 m siblings also need slots. Keep the rest of the ring for later.
@@ -499,7 +499,7 @@ export function createTiles(
       const parent=nodes.get(nameOf(p.level,p.x,p.z))
       // Leave the near contact ring (-.149 to -.147) ahead of the
       // projected view if the pilot can still bank in any direction.
-      const rank = !survey.port && poised ? -.146 : Math.min(flank,-.345+.000011*Math.max(0,p.rank))
+      const rank = !survey.port && poised && horizon ? -.146 : Math.min(flank,-.345+.000011*Math.max(0,p.rank))
       for(let k=0;k<4;k++){
         const n=node(p.level-1,2*p.x+(k&1),2*p.z+(k>>1),parent)
         if(n.visited!==frame) {
@@ -525,7 +525,7 @@ export function createTiles(
       // The panel may have cleared between two replies. The next pose
       // supplies the pilot's real heading. Don't refill its slots from
       // the now obsolete opening view before that first update.
-      if (poised && stale && !survey?.port && runway?.length && !departureMissing &&
+      if ((poised || !horizon) && stale && !survey?.port && runway?.length && !departureMissing &&
           engine.getRenderingCanvas()?.dataset?.launch !== 'preparing') return
       // A parked pilot can set off in any direction. Even before the
       // final contact reply, leave one family free when the next job
@@ -538,6 +538,7 @@ export function createTiles(
       // keeps all three busy. Keep the remaining slots open for the pilot's
       // first measured bearing, which may be behind the launch camera.
       const idle = lensReady && !survey?.port && horizon === 1 ? 3 : flying - 4
+      if (!survey?.port && !horizon && runway?.length && !departureMissing && waiting >= 2) return
       if (poised && waiting >= idle && (!next || next.rank > -.15)) {
         if (stale && lensReady) return
         if (!survey?.port && next && (next.n.level < 0 || lensReady && horizon === 1)) return
