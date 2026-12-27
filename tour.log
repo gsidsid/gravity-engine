@@ -1,0 +1,21 @@
+The hook for the sun found no place
+meadow ready after 34.8 s
+meadow world {"theme":"meadow","seed":2026,"port":false,"place":[-10588300,-99859700],"globe":true}
+meadow has no light map
+leaf-wood trees within 30 m 86 in view 25 within 55 m 191 mean height 16.5 at -425 -1295
+leaf-wood plants near [[1.28,41,0.16],[1.44,27,0.11],[1.93,41,0.16],[1.95,32,0.39],[1.98,41,0.17],[2.43,41,0.2],[2.47,41,0.18],[2.7,41,0.18],[2.83,41,0.17],[2.88,41,0.11],[2.89,41,0.24],[2.89,27,0.09]]
+leaf-wood trees 64643 in all, cards drawn 31105 in all, cards drawn  in all, cards drawn 2
+leaf-wood median 117.0 ms, best 102.7 ms, load 41
+The hook for the sun found no place
+meadow&globe=1&at=35.0711,120.1691 ready after 23.6 s
+meadow&globe=1&at=35.0711,120.1691 world {"theme":"meadow","seed":2026,"port":false,"place":[35071100,120169100],"globe":true}
+meadow&globe=1&at=35.0711,120.1691 has no light map
+leaf-birch tree {"t":[-76.26207733154297,1430.9752197265625,12.366973876953125],"free":28.40772882206718}
+leaf-birch trees 263639 in all, cards drawn 39379 in all, cards drawn  in all, cards drawn 2
+leaf-birch median 100.2 ms, best 89.9 ms, load 36
+leaf-birch-wood trees within 30 m 89 in view 25 within 55 m 235 mean height 17.2 at -1815 845
+leaf-birch-wood plants near [[3.81,27,0.11],[3.9,41,0.15],[3.95,41,0.18]]
+leaf-birch-wood trees 263639 in all, cards drawn 56522 in all, cards drawn  in all, cards drawn 2
+leaf-birch-wood median 104.7 ms, best 98.6 ms, load 33
+leaf-birch-low trees 263639 in all, cards drawn 46231 in all, cards drawn  in all, cards drawn 2
+leaf-birch-low median 132.8 ms, best 119.9 ms, load 31
