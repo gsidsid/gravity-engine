@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Gravity — Ports and city life</title>
+<style>
+*{box-sizing:border-box}html{background:#0b0f12;color:#e7ecee;font-family:-apple-system,system-ui,sans-serif}body{margin:0}
+main{width:min(100%,1692px);margin:auto;padding:22px clamp(14px,4vw,58px) 64px}
+header,.rail,.bar,.views,.modes{display:flex;align-items:center;gap:12px}.rail{justify-content:space-between;flex-wrap:wrap;border-top:1px solid #48525b;padding:13px 0}
+header{justify-content:space-between;border-bottom:1px solid #323d46;padding-bottom:15px}h1{font-size:clamp(26px,3vw,55px);letter-spacing:-.052em;font-weight:490;margin:18px 0 12px;line-height:1.02}
+p{margin:0;color:#adb9c0;max-width:80ch;line-height:1.48}header b,small,kbd,.n{font:12px ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase}
+header b{font-weight:600}.n{color:#f0bc77}small{font-size:11px;color:#9cafba}a{color:#c6e7eb;text-underline-offset:4px}
+a:hover{color:#fff}button{padding:11px 15px;background:transparent;border:1px solid #44535e;color:#cee1e8;font:inherit;font-size:14px;cursor:pointer}
+button[aria-pressed=true]{background:#dfe8e9;color:#182124}button:hover,button:focus-visible{outline:1px solid #effbff;outline-offset:2px}
+article{display:flex;gap:26px;justify-content:space-between;align-items:end;padding-bottom:22px}article p{max-width:64ch;font-size:15px}.views{gap:3px;flex-wrap:wrap}
+figure{position:relative;overflow:hidden;background:#12191e;margin:0;aspect-ratio:16/9}
+figure img{width:100%;height:100%;position:absolute;object-fit:contain;inset:0;user-select:none}
+#old{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#handle{position:absolute;left:var(--cut);top:0;bottom:0;border-left:1px solid white;pointer-events:none}
+#handle::before{content:'‹   ›';padding:6px 9px;position:absolute;top:49%;left:-17px;background:white;color:#121719;font-family:monospace;white-space:pre}
+#slide{position:absolute;appearance:none;background:transparent;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}
+#handle span{position:absolute;top:15px;left:13px;font-size:12px;white-space:nowrap;background:#0b1013db;padding:6px 8px}#handle span:first-child{left:auto;right:13px}
+#thumbs{display:grid;gap:14px 9px;grid-template-columns:repeat(auto-fill,minmax(min(193px,45%),1fr));margin:17px 0 36px}
+#thumbs button{display:block;text-align:left;padding:0;font-size:13px;border:0;color:#afc1cb}#thumbs button img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+#thumbs button span{display:block;padding:9px 7px}#thumbs button[aria-pressed=true]{color:#10191d}
+.bar{gap:22px;justify-content:space-between;padding:14px 0}.bar span{color:#b9c6cc;font-size:14px}
+#links,.references{display:flex;gap:7px 22px;flex-wrap:wrap;font-size:14px;margin:16px 0 25px}
+#title{font-weight:510;font-size:20px}.muted{color:#a7b4bd}
+.modes{gap:5px}.modes a{white-space:nowrap;font-size:13px;margin-right:12px}
+footer{border-top:1px solid #34424b;padding:26px 0 5px;font-size:14px}
+@media(max-width:800px){main{padding-top:16px}article{display:block}button{padding:10px}small{font-size:9px}.bar{display:block}.bar span{display:block;margin-top:5px}article p{font-size:14px}header small{display:none}}
+#chapters{flex-wrap:wrap;gap:4px 20px;border-top:1px solid #33434d;padding:7px 0}
+#chapters button{border:0;font-size:14px;padding:9px 1px 7px;color:#acc0c8;border-bottom:2px solid transparent}
+#chapters button[aria-pressed=true]{background:transparent;color:#f5c480;border-color:currentColor}
+#frame:focus-within{outline:2px solid #f5c480;outline-offset:2px}
+@media(min-width:1000px){figure{max-height:74vh;width:auto;margin:auto;max-width:100%}}
+@media(max-width:560px){.modes{width:100%}#compare{margin-right:auto}.modes button{min-height:44px}.bar a{font-size:14px;display:inline-block;margin-top:9px}#chapters{gap:1px 15px}#chapters button{font-size:13px}header a{font-size:13px}#themes{width:100%}#themes button{flex-grow:1}}
+[hidden]{display:none!important}
+#triptych{display:block;font-size:14px;border:1px solid #7c7863;color:#ffdb9c}
+#triptych[aria-pressed=true]{background:#e3c393;color:#1a1d1b}
+#sets{border-top:1px solid #435053;margin:0 0 30px}
+#sets h2{font-size:22px;letter-spacing:-.02em;font-weight:440;margin:24px 0 6px}
+#sets p{font-size:14px;margin:0 0 15px;max-width:92ch}
+#sets .group{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border-bottom:1px solid #354044;padding-bottom:22px}
+#sets a{display:block;text-decoration:none;background:#131a1c;padding:0}
+#sets a:hover,#sets a:focus-visible{outline:1px solid #efc77e}
+#sets img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain}
+#sets span{display:block;padding:10px 12px;font-size:13px;font-weight:460;color:#cfd7dd}
+#sets span b{color:#eac98e;font-weight:500}
+#sets nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:14px 0 7px}
+#sets nav a{font-size:13px;background:none;text-decoration:underline;text-underline-offset:3px;color:#b3d4d6}
+#sets nav a:hover{outline:none;color:white}#sets section{scroll-margin:16px}
+@media(max-width:840px){#sets .group{grid-template-columns:1fr;gap:12px}#sets .group a{max-width:100%}#sets h2{font-size:19px}}
+@media(max-width:560px){.modes{flex-wrap:wrap}.modes button{font-size:13px;padding:10px 9px}#compare{flex:1 1 96px}#triptych{width:100%}}
+</style>
+</head>
+<body><main>
+<header><b>Gravity &nbsp; / &nbsp; Homeworld</b><small>Architecture &nbsp; / &nbsp; Flight camera studies</small><a href="../terrace/catalog.html">CityKit catalog ↗</a></header>
+<article><div><h1 id="station"></h1><small id="detail"></small></div><p id="brief"></p></article>
+<nav id="chapters" class="views" aria-label="View group"></nav>
+<div class="rail"><nav id="themes" class="views" aria-label="Climate"></nav><div class="modes">
+<button id="triptych" aria-controls="sets" aria-pressed="false">Compare cities</button><button id="compare" aria-pressed="false">Compare approaches</button><button id="prev" aria-label="Previous frame">←</button><button id="next" aria-label="Next frame">→</button></div></div>
+<section id="sets" aria-label="Three cities side by side" hidden></section>
+<figure id="frame" style="--cut:48%"><img id="photo" alt=""><img id="old" alt="Earlier design on the same approach" hidden>
+<div id="handle" hidden><span>Earlier</span><span>Current</span></div><input id="slide" type="range" aria-label="Reveal earlier approach" min="0" max="100" value="48" hidden></figure>
+<div class="bar" id="caption" aria-live="polite"><div><b id="title"></b> &nbsp; <span id="credit"></span></div><a target="_blank" id="original">Open image at full resolution ↗</a></div>
+<div id="thumbs" aria-label="Views"></div>
+<footer>
+<p>These are captures of the running flight client on GitHub-hosted runners. The inspection camera omits the pedestrian layer. Select a frame or use the arrow keys. Use Compare this view on matching shots, or Compare approaches to see the earlier terminal from the same flight path. Weather, traffic and the city plan can change between passes. The gallery spans several development builds. Frames marked “Earlier lighting” show updated structures with an earlier renderer and terrain. Close-ups and city overviews can show different stages of the work.</p>
+<div id="links"><a href="portworks.jpg">Port architecture</a><a href="transfers.jpg">Transfer desks</a><a href="platforms.jpg">Passenger halls</a><a href="lightwell.jpg">Light and snow</a><a href="ports.jpg">Port contact sheet</a><a href="shifts.jpg">Construction contact sheet</a></div>
+<div class="references"><a href="https://starcitizen.tools/New_Babbage_Interstellar_Spaceport">New Babbage</a>
+<a href="https://starcitizen.tools/Levski">Levski</a><a href="https://starcitizen.tools/Orison">Orison</a>
+<a href="https://starcitizen.tools/Seraphim_Station">Seraphim Station</a>
+<a href="https://starcitizen.tools/Lorville">Lorville</a><a href="https://www.halopedia.org/Forge_World">Forge World</a></div>
+<p>Visual references informed the depth of the openings, how heavy roofs meet their supports, and the contrast between weathered material and sheltered, illuminated rooms. The ports and their machinery use original geometry.</p>
+</footer></main>
+<script>
+const $=id=>document.getElementById(id)
+const cities=[
+ ['Alpine','spaceport','Range','Cantilever terminal','On the freight side, a ship enters beneath the carrier roof. On the passenger side, the train crosses an open truss, high above the streets. The tall split pier between them houses flight control.',[
+ ['forecourt','The cantilever',26,7],['grand','Valley skyline',26,7],['upper-bridge','Observation floor',29,26],['nameplate','Cast letters',29],['approach-control','Facing the tower',32,29],['mist-trap','Rain separator',32],['lineup','Over the west stand',32,29],['landing-control','Weather hood',26],['control-incline','Below the gallery',32,29],['crown','Carrier roof',26,23],['grilles','Intake gratings',26],['purge','Extraction fan',26],['extraction','Fan motor',26],['rooflights','Light wells',26],['cables','Power and inspection rails',26],['transfer-yard','Dispatch platform',26],['traverser','Freight transfer table',26,23],['lift-leaves','Loading positions',26],['table','Lateral rails',26],['fork-edge','Cantilever bearing',26],['fork-main','Under the fork',26],['carrier','Entering berth 04',32,7],['liftshop','Freight dispatch',11,8],['arrivals','Passenger gallery',11,8],['arrest','Floor stops',11,8],['counter','Customs terraces',11,7],['manifest','Inspection hall',11,8],['truss','Hanging gallery',11,7],['railhead','Baggage terminal',17,8],['quayside','From the high country',13,7],['incoming','Upper chord',13],['reciprocal','Inland approach',26,13],['radome','Flight control',26,13],['horizon','Observation windows',26,13],['inland','Open pier',26,13],['turbines','Air extraction',14],['terminal-rear','Leeward elevation',14],['freight-sill','West freight shutters',14],['east-bank','High Gardens',9]]],
+ ['Ice','snowport','Frost','Cliff hangars','Three lanes dive into the mountain below the landing deck. One feeds the freight locks, one clears the full height of a ship, and one delivers cold freight through a pair of insulated doors. Heat recovery plant opens onto the inland face.',[
+ ['vaults','Three hangar mouths',32,26],['pressure','Pressurized crossing',32],['seal','Bridge bearing and seal',32],['relief','Windbreak at the crossing',32],['pressure-back','Inland side of the bridge',32],['survey-flight','Along the approach',32],['signal-box','Flight register',32],['lifting-shoes','Freight gate shoes',32],['trap','Cold trap',32],['grand','City and cliff',22,7],['court','Receiving beds',32,7],['west-gate','Entering freight',32,26],['pallet','Split freight locks',19],['ramp','Dock approach',19,15],['flight-gate','Flight opening',32,26],['flight-lock','Pressure gate',19],['near','From the threshold',19,15],['stave','Windward face',19,8],['cryo','Cold freight',19],['cold-gate','Cold freight register',32,26],['cold-stop','Insulated doors',19],['supply','Ground services',19,7],['brine','Brine return',19],['circulation','Pump gallery',15],['condensers','Condensers',15],['west-heel','Transfer apron',19],['gully','Inland face',22,19],['catch','Western retaining wall',32],['snow-bridge','Drift fence',32],['heat-gallery','Air return',33,32],['pump','Recovery station',33,32],['reservoir','Lower heat return',33],['side-return','Weather shield',33],['cutwater','The three slopes',33,32],['quarry','Ground connection',19,7],['moraine','West spur',22,19],['far-bank','Cut through the rock',22],['backcut','In the lee of the ice',22],['outfall','Return line',19,17],['fan','Wall intake',19,17],['rim','Inland vents',22,19],['tooth','Between piers',19],['east-bank','Airlock and transfer',9]]],
+ ['Badlands','dustport','Copper','Industrial drydock','A plate crane spans a ship under construction. The twin engines face the open end of the dock. Parallel runs of coolant pipe lead past the unfinished ribs to the reclamation works. Ore lifts and the tall heat exchanger flank the passenger stands.',[
+ ['diagonal','The shipyard',32,7],['trench','Graving dock',13,8],['grand','Drydock and city',25,7],['bridge','Plate crane',13,8],['assembly','Ship under construction',32,8],['engines','Cold engines',32,8],['line','Rebuild line',13],['liner','Spare cylinder',13],['certification','Propulsion cradle',13],['bulkhead','Open frame',13,8],['spreader','Suspended rigging',11,7],['drums','Cable depot',13],['repairs','Tracks and stores',11],['manifold','Manifold',11],['freight-lift','Freight lift',13],['mouth','Mouth of the dock',13],['return','Foundry wall',13],['settling-lip','Settling bed',32],['wash-screen','Dewatering screens',32],['wash-returns','Service landings',32],['wash-return','Pipe chase',32],['jack-chase','Return pipes',32],['mill','Reclamation works',7],['compressor','Pipework',7],['ore-lift','Ore transfer',20],['hoist','Skip and counterweight',20],['quench','Cooling tower',32,20],['furnace','Heat exchanger',20],['landing-crane','The ore lock',20],['shuttle','Shuttle deck',20]]]
+]
+const flight=[
+ ['district','Final approach',20,1],['panorama','Elevated district',11,7],['onward','Apron approach',14,8],['apron-high','Landing geometry',11,8],['pads','Both stands',20],['roofwalk','Boarding canopy',26],['arcade-left','West roof edge',26],['overwalk','Looking out from the hall',26],['utility-apron','Equipment bank',26],['utility-high','Above the service channel',26],['utility-low','Along the channel',26],['port-pad','Touchdown plate',9],['apron','Landing level',20,1],['command','Operations deck',20,1],['circuits','Above arrivals',20,12],['face','Flight operations',20,14],['desk','Dispatch windows',14],['foreman','Control tower',9],['end-berth','Taxiway',9],['soffit','Under the deck',20,7],['lowline','Street skyline',10]
+]
+const terminal=[
+ ['return-belt','Baggage return',33,32],['document-check','Passenger transfer',33,32],['drop-hatch','Baggage intake',33,32],['transfer-desk','Check-in',33,32],['wayfinding','Local destinations',33],['bag-scale','Document and scale',33],['carousel','Belt 03',33],['scan','Tag reader',33],['pier-near','Toward the baggage belt',32,29],['first-light','Cooling and ventilation',32,29],
+ ['ticketing','The central walk',29,26],['ceiling-aisle','From the passenger aisle',29],['vault-line','Inner roof span',29],['outer-hall','The outer arcade',29,26],['recesses','Facing the columns',29],['nave','Looking back toward the gate',29],['glancing','Along the passenger façade',26],['concourse','Passenger lift',20,12],['lobby','Arrivals lobby',20,14],['departure-wide','Departures',20,17],['check-in','Transfer gates',20,14],['express','Express doors',20,12],['reclaim','Baggage reclaim',14],['row-west','West counter',20],['walk-in','Under the canopy',20],['row-east','East counter',20]
+]
+const streets=[
+ ['nine-yards','Residential frontage',12],['sluice','Apartment returns',12],['residential-55','Over the street',24,12],['residential-60','Window bays',24,12],['residential-64','Tower corners',24,12],['residential-67','Tower spacing',24,12],
+ ['casting-foot','Under the foundry',24],['public-step','Civic square',24],['portico','Civic gallery',24],['high-bank','High Bank',24],['watercourt','Water court',24],
+ ['build-110','Concrete works',26,12],['lift-form','Climbing formwork',26],['assembly-110','Twin service cores',26],['build-105','Curtain wall installation',26,12],['assembly-105','Glazing cradle',26],['build-103','Crane over the core',26,12],['assembly-103','Delivery of the steel',26]
+]
+const market=[
+ ['street-repair','Relay workshop',18],['threshold','Service threshold',18,16],['instrument','Test bench',18,16],['trade','The workshop street',18],['street-kiosk','Pavement kiosk',18],['news','Collection point',18],['street-bread','Flatbread oven',18],['countertop','Service counter',18],['street-till','Market stall',18],['street-bar','Drinks stand',18],['street-bicycle','Cycle rack',18],['street-courtyard','Street furniture',18],['street-steps','Maintenance platform',18],['street-waste','Waste collection',18]
+]
+const transfer=[
+ ['lift-across','Vehicle elevator',10],['lift-pallet','Loaded carrier',10],['lift-level','On the guides',10],['lift-shaft','Lift structure',10],['lift-hoist','Looking down the shaft',10],['lift-merge','Highway merge',10],
+ ['platform-west','Street tram',18],['platform-east','Inside the shelter',18],['platform-back','From the roadway',18],['map','Route board',18],['crossing','Along the curb',18]
+]
+const halls=[
+ ['pelagos-terrace','Pelagos terrace',10],['pelagos-gallery','Pelagos flight hall',10],['long-arc-gallery','Long Arc exhibition',10],['solstice-gallery','Solstice demonstration',10],
+ ['serevin','Marlowe • Long after',28,10],['serevin-obelisk','Marlowe porcelain fins',28],['serevin-windows','Tube replacement hatch',28],['serevin-shaft','Marlowe shaft',28],['serevin-rise','Light from the aperture',28],['serevin-ring','The Marlowe roundabout',28],['vaulsh','Orsini • AX7',28,10],['vaulsh-obelisk','Orsini armored housing',28],['vaulsh-windows','Optics shutters',28],['vaulsh-shaft','Orsini lamp floor',28],['vaulsh-rise','The inspection slit',28],['vaulsh-ring','Orsini roundabout',28],['tenrib','Kern • Orbital refit',28,10],['tenrib-windows','Equipment bay',28],['tenrib-shaft','The hoist frame',28],['tenrib-rise','Looking up the Kern tower',28],['tenrib-ring','Kern roundabout',28],['display-1','Wall campaign',10],['publicity','Street campaign',18]
+]
+const extra=[
+ [[],[],[['equipment','Clinic',20],['drain-shoe','Cistern on the pier',29],['sand-bleed','Looking across the lantern',29]],[],[['street-garden','Garden frame',18],['street-roof','Rooftop receiver',18]], [['consist','Airport train',17,14],['crew-stop','Crew station',17],['crew-platform','Inside the station',17],['crewcar','Crew train',17],['recovery','Rear of the carriage',17],['baggage','Baggage lift',17],['belt','Dock doors',14]], [['tenrib-obelisk','Kern lifting tower',28]]],
+ [[],[],[['thermal','Warm air curtains',29],['drain-shoe','Insulated pier jacket',29],['parcels-aisle','Cold weather gear',22],['hot-meal','Broth counter',22],['care','Medical supplies',22]],[],[['street-retail','Equipment return',18],['street-garden','Covered path',18],['street-roof','Rooftop plant',18],['street-service','Maintenance equipment',18]], [['f4-north','F4 cargo district',12],['f4-lift','Pressure lift doors',12],['turn-ice','Mountain highway',19],['express-ice','Under the crag',19]], [['long-arc-terrace','Long Arc frontage',10],['solstice-terrace','Solstice frontage',10],['display-2','Vertical campaign',10]]],
+ [[],[],[['sand-bleed','Main vacuum line',29],['dry-riser','Dust removal',29],['knock-out','Filter bypass',29],['drain-shoe','Return housing',29],['parcels-aisle','Bonded freight counter',22],['hot-meal','Water concession',22],['care','Medical supplies',22],['cases','Arrivals lanes',17],['route','Transfer lanes',17],['departure','Departures lobby',17],['parcels','Bonded storage',20],['provisions','Water station',20],['forecast','Radio desk',20],['equipment','First aid',20]],[],[['street-counter','Surface treatments',18],['street-service','Maintenance equipment',18]], [['crane-return','C4 freight wall',13,10,'construction-103'],['c4-front','Launch yard',13],['c4-north','C4 north',22,12],['c4-south','C4 south',22,12],['c4-skin','Two moving roof gates',22],['c4-baffle','Inspection covers',25],['c4-lids','Slide track',25]], [['display-2','Marlowe in the city',10],['tenrib-obelisk','Kern lifting tower',28]]]
+]
+const chapters=[
+ ['Port architecture','',''],
+ ['Landings','Apron and arrivals','Two upper stands share a flight marking system. The deck joints, ground equipment and operations towers belong to each port.'],
+ ['Concourse','Below flight control','Follow arriving baggage past the express doors to the local counters beneath the boarding canopy.'],
+ ['Buildings','The occupied skyline','Cranes, unfinished cores and support structures rise above towers with recessed windows and occupied rooms.'],
+ ['Street life','Working at street level','These repair benches, stalls and services use real placements from the same city plan as the towers.'],
+ ['Transport','Freight and road links','A vehicle elevator moves between highway levels. Look through the stationary guides to see the vehicle resting on its carrier.'],
+ ['Showrooms & ads','Trade above the city','Three exploration firms exhibit spacecraft in glass halls. At street level, Marlowe, Orsini and Kern have their own advertising campaigns.']
+]
+let focus=0,chapter=0,index=0,compare=false,views=[],wide=false
+const parallels=[
+ ['Skyline','grand','The relationship of the port to its city is clearest on a long approach.'],
+ ['Mass and structure',['carrier','vaults','diagonal'],'A carrier shed on an open span, a freight cut in a mountain and a drydock over the foundry district.'],
+ ['Landing decks','apron','A common pair of stands sits below three different control buildings.'],
+ ['Operations','command','Range uses a split concrete pier. Frost carries its bridge over pressure doors. Copper has two ore lifts and a heat exchanger.'],
+ ['Roof and plant',['crown','pump','quench'],'See how each building deals with rain, accumulated snow and process heat.'],
+ ['Boarding roofs','roofwalk','Alpine catches rain in stone troughs. Ice carries snow on three insulated trays. Badlands filters sand behind steel louvers.'],
+ ['Beneath the roofs','vault-line','Look up past the illuminated walk to the glazed lantern, thermal return and vacuum main.'],
+ ['Support piers','drain-shoe','Rainwater cisterns, insulated casings and pump housings wrap the load-bearing columns.'],
+ ['Deck services','utility-apron','Service banks run beside the outer stands and turn away from the clear landing surfaces.'],
+ ['Street canyons','residential-60','Deep reveals throw the civic space into shadow. The street and its elevated rooms share the same structural bays.'],
+ ['The civic gallery','portico','Ceramic piers, an insulated vestibule and oxide screens shelter three variations of the hall.'],
+ ['High Bank','high-bank','An elevated water court interrupts the stack of offices.'],
+ ['Work in progress','build-105','Window installation takes place from a suspended platform under a working crane.'],
+ ['Construction sequence',['assembly-103','lift-form','assembly-105'],'The three working floors are set up for steel erection, concrete forming and installation of the outer glass.'],
+ ['Vehicle lifts','lift-across','Each carrier connects a lower loading bay with an elevated motorway.'],
+ ['Transit shelters','platform-west','The passenger waiting area faces the street.'],
+ ['Repair shops','street-repair','Tools, stock and unfinished repairs give scale to the buildings.'],
+ ['Flight galleries','pelagos-gallery','An enclosed exhibition room at the top of the occupied city.'],
+ ['Monumental advertising',['serevin','tenrib','vaulsh'],'Marlowe, Kern and Orsini advertise from large illuminated structures, away from the landing route.'],
+ ['A street under the projection',['serevin-ring','vaulsh-ring','tenrib-ring'],'The traffic lanes meet the pedestrian terrace below each projection. Reflected light softens on snow.'],
+ ['The projector buildings',['serevin-obelisk','vaulsh-obelisk','tenrib-obelisk'],'Marlowe encloses a porcelain light well. Orsini shields the lamps behind heavy shutters. Kern lifts new parts between four steel piers.'],
+ ['Working edges',['mist-trap','lifting-shoes','wash-screen'],'Rainwater, icing and ore slurry demand different equipment. Follow each detail from its mounting back to the structure.'],
+ ['Under the tower',['approach-control','pressure','settling-lip'],'Daylight passes through a cut in the tower, a pressure bridge and an elevated reclamation plant.'],
+ ['Transfers','document-check','Compare the transfer desks with the previous pass to see how the maps and controls fit under the hood.'],
+ ['Check-in','transfer-desk','Each counter has a seated position and a bag scale.'],
+ ['Baggage return','return-belt','The return belt opens towards the arriving passenger.'],
+ ['Route diagrams','wayfinding','The River, North and Port lines take different routes. The destinations also appear on the local tram boards.']
+]
+function series(){
+ if($('sets').children.length)return
+ const menu=document.createElement('nav')
+ menu.setAttribute('aria-label','Jump to subject')
+ $('sets').append(menu)
+ for(const [j,[subject,key,text]] of parallels.entries()){
+   const section=document.createElement('section')
+   section.id='subject-'+j
+   const jump=document.createElement('a')
+   jump.href='#cities/'+j
+   jump.textContent=subject
+   jump.onclick=e=>{e.preventDefault();overview(j)}
+   menu.append(jump)
+   const title=document.createElement('h2'),group=document.createElement('div'),brief=document.createElement('p')
+   title.textContent=subject
+   brief.textContent=text
+   group.className='group'
+   for(const [i,[city,folder,name]] of cities.entries()){
+     const id=Array.isArray(key)?key[i]:key
+     const [,caption,n]=chapters.flatMap((_,k)=>shots(i,k)).find(v=>v[0]===id)
+     const link=document.createElement('a'),image=new Image(),label=document.createElement('span'),site=document.createElement('b')
+     link.href='#'+city.toLowerCase()+'/'+id
+     link.onclick=e=>{
+       if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return
+       e.preventDefault()
+       openSite(i,id,chapters.findIndex((_,k)=>shots(i,k).some(v=>v[0]===id)))
+     }
+     image.loading=j<2?'eager':'lazy'
+     image.alt=city+' / '+caption
+     image.src='flight'+String(n).padStart(2,'0')+'/'+folder+'/'+folder+'/'+id+'.jpg'
+     site.textContent=city+' / '+name
+     label.append(site,'   ·   '+caption+(early(n)?'   ·   Earlier lighting':''))
+     link.append(image,label)
+     group.append(link)
+   }
+   section.append(title,brief,group)
+   $('sets').append(section)
+ }
+ const back=document.createElement('button')
+ back.textContent='Back to first row ↑'
+ back.onclick=()=>overview()
+ $('sets').append(back)
+}
+function mode(all){
+ wide=all
+ $('triptych').textContent=all?'Single view':'Compare cities'
+ $('triptych').setAttribute('aria-pressed',String(all))
+ for(const k of ['compare','prev','next','frame','caption','thumbs'])$(k).hidden=all
+ $('sets').hidden=!all
+}
+function overview(j){
+ series()
+ mode(true)
+ $('station').textContent='Three cities'
+ $('detail').textContent='Architectural comparison'
+ $('brief').textContent='Select any photo to open the full view. Each row follows one subject from Alpine through Ice to Badlands.'
+ for(const nav of ['themes','chapters'])for(const el of $(nav).children)el.setAttribute('aria-pressed','false')
+ const anchor=j==null?'':'/'+j
+ try{history.replaceState(null,'','#cities'+anchor)}catch{}
+ if(j==null)window.scrollTo(0,0)
+ else $('subject-'+j)?.scrollIntoView({block:'start'})
+}
+$('triptych').onclick=()=>wide?openSite(focus,views[index]?.[0]):overview()
+const file=(name,pass)=>'flight'+String(pass).padStart(2,'0')+'/'+cities[focus][1]+'/'+cities[focus][1]+'/'+name+'.jpg'
+// Shared camera names have different final exposures at each site.
+const editions={
+ ...Object.fromEntries('district pads apron soffit face roofwalk overwalk arcade-left utility-apron utility-high utility-low lobby departure-wide check-in glancing concourse'.split(' ').map(k=>[k,[26,26,25]])),
+ ...Object.fromEntries('district grand apron command roofwalk ticketing ceiling-aisle nave outer-hall'.split(' ').map(k=>[k,[32,32,32]]))
+}
+const early=n=>[26,28,29,30,32,33].includes(n)
+const frostExposure=new Set('serevin serevin-ring serevin-obelisk tenrib tenrib-rise tenrib-ring vaulsh vaulsh-ring vaulsh-rise vaulsh-obelisk vaulsh-windows'.split(' '))
+function shots(i,j){
+ const rows=[cities[i][5],flight,terminal,streets,market,transfer,halls][j].concat(extra[i][j])
+ return rows.map(([key,title,pass,prev,original])=>{
+   if(i===1&&frostExposure.has(key))return [key,title,30,28]
+   return [key,title,editions[key]?.[i]??pass,prev,original]
+ })
+}
+function show(i,sliding=false){
+ index=(i+views.length)%views.length
+ const [key,title,pass,older,prior=key]=views[index]
+ compare=sliding&&!!older
+ $('photo').src=file(key,pass)
+ $('photo').alt=cities[focus][0]+' / '+title
+ $('title').textContent=title
+ $('original').href=file(key,pass)
+ $('credit').textContent=compare?'Pass '+older+'  /  Pass '+pass+'':chapters[chapter][0]+'   ·   '+(index+1)+' / '+views.length+'   ·   Pass '+pass
+ if(early(pass))$('credit').textContent+='   ·   Earlier lighting'
+ $('compare').setAttribute('aria-pressed',String(compare))
+ $('compare').textContent=compare?'Close comparison':older?'Compare this view':'Compare approaches'
+ $('compare').onclick=()=>older?show(index,!compare):openSite(focus,'district',1,true)
+ for(const id of ['handle','old','slide'])$(id).hidden=!compare
+ if(compare)$('old').src=file(prior,older)
+ Array.from($('thumbs').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(j===index)))
+ const next='#'+cities[focus][0].toLowerCase()+'/'+key
+ if(next!==location.hash)try{history.replaceState(null,'',next)}catch{}
+}
+function openSite(i,key,section=chapter,sliding=false){
+ if(wide){mode(false);window.scrollTo(0,0)}
+ focus=i
+ const [name,,station,detail,brief]=cities[i]
+ chapter=section
+ views=shots(i,section)
+ $('station').textContent=name+' / '+station
+ $('detail').textContent=chapters[section][1]||detail
+ $('brief').textContent=chapters[section][2]||brief
+ Array.from($('themes').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(j===focus)))
+ Array.from($('chapters').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(j===section)))
+ $('thumbs').replaceChildren(...views.map(([id,t,n],j)=>{
+   const b=document.createElement('button'),pic=new Image(),caption=document.createElement('span')
+   pic.loading='lazy';pic.src=file(id,n);pic.alt='';caption.textContent=t
+   b.append(pic,caption);b.onclick=()=>{show(j);$('frame').scrollIntoView({block:'nearest'})}
+   return b
+ }))
+ show(Math.max(0,views.findIndex(([id])=>key===id)),sliding)
+}
+function nav(container,rows,pick){
+ rows.forEach(([label],i)=>{
+   const b=document.createElement('button')
+   b.textContent=label;b.onclick=()=>pick(i);$(container).append(b)
+ })
+}
+nav('themes',cities,i=>openSite(i,views[index]?.[0]))
+nav('chapters',chapters,j=>openSite(focus,'',j))
+$('slide').oninput=e=>$('frame').style.setProperty('--cut',e.target.value+'%')
+$('prev').onclick=()=>show(index-1)
+$('next').onclick=()=>show(index+1)
+document.addEventListener('keydown',e=>{
+ if(wide||e.target.tagName==='INPUT'||e.metaKey||e.ctrlKey||e.altKey)return
+ if(e.key==='ArrowLeft')show(index-1)
+ if(e.key==='ArrowRight')show(index+1)
+})
+function locate(){
+ const [city,key]=location.hash.slice(1).split('/')
+ if(city==='cities')return overview(key&&Number.isInteger(+key)&&parallels[+key]?+key:undefined)
+ const i=Math.max(0,cities.findIndex(c=>c[0].toLowerCase()===city))
+ const j=chapters.findIndex((_,j)=>shots(i,j).some(([id])=>id===key))
+ openSite(i,key,Math.max(0,j))
+}
+window.addEventListener('hashchange',locate)
+locate()
+</script>
+</body></html>
