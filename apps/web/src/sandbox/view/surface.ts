@@ -521,7 +521,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         // on the new chart can put the detailed tiles 10 km off target.
         const other=coming?.land===ground&&coming.world!==chart?coming.world:undefined
         const [x,z]=other?offsetOn(other.place,craft.state):[east,south]
-        ground.root.position.set(-x,-altitude,-z)
+        // Avoid waking the entire city on a paused frame. Terrain changes
+        // update their own bounds with the current world matrix.
+        const origin=ground.root.position
+        if(origin.x!==-x||origin.y!==-altitude||origin.z!==-z)origin.set(-x,-altitude,-z)
         observer.set(eye.x+x,eye.y+altitude,eye.z+z)
         course.set(...(other?chartVelocity(other.place,craft.state):velocity))
         ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course)

@@ -1,6 +1,6 @@
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import type { GroundBounds } from '../land/tiles.ts'
+import type { GroundBounds } from '../land/bounds.ts'
 
 // Return the fraction of a tile side reachable from the most restrictive
 // corner, measured along X plus Z. Two spans the whole diagonal, negative

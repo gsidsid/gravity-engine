@@ -7,7 +7,8 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Observable } from '@babylonjs/core/Misc/observable.js'
-import { tileIndices, decode, quads, corners } from '../src/sandbox/land/tile.ts'
+import { GroundBounds } from '../src/sandbox/land/bounds.ts'
+import { cell, tileIndices, decode, quads, corners } from '../src/sandbox/land/tile.ts'
 import { fall } from '../src/sandbox/land/curve.ts'
 import { capture } from '../src/sandbox/illumination/probe.ts'
 import { tiles } from '../src/sandbox/illumination/tiles.ts'
@@ -23,7 +24,7 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
   const n = (quads + 1) ** 2
   const bytes = new Uint8Array(12 + 36 * n)
   new DataView(bytes.buffer).setUint32(0, n, true)
-  const { position } = decode(bytes, { level: 0, x: 0, z: 0 }, () => 0)
+  const { position, low, high } = decode(bytes, { level: 0, x: 0, z: 0 }, () => 0)
   const mesh = new Mesh('Ground 0:0:0', scene)
   mesh.isPickable = false
   mesh.material = new StandardMaterial('Mountain ecology', scene)
@@ -149,6 +150,10 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
       verify()
     }
     scene.getActiveMeshes().push(mesh)
+    // No physical survey bounds means the mesh must stay intact, even
+    // when the shared geometry happens to have plausible local extents.
+    assert.equal(cameraDraw(200, -660), source.length)
+    mesh.setBoundingInfo(new GroundBounds(mesh, { x: 0, z: 0, size: quads * cell }, low, high))
     assert.equal(cameraDraw(200, -660, {}), source.length)
     for (const [x, z] of [
       [200, -660],
