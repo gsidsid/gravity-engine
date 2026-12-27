@@ -4,6 +4,7 @@ import { coat, seat, pier } from '../summits/section'
 import { hood } from '../summits/duct'
 import { casting, warning } from '../summits/copperCast'
 import { way } from './derrickBridge'
+import { lift, lower, upper } from './derrickLift'
 import { amber, armour, blue, brass, carbon, enamel, hoist as x, machined, oxide,
   side, soot, steps, studs, walk, wear, webSteel, wheel, z0 as z } from './derrickStock'
 
@@ -11,9 +12,9 @@ const sheaves=[x-55,x+55],falls=[z-18.8,z+18.8]
 export function loadBoxes() {
   const out:Volume[]=[
     interval(x-106,x+106,z-32,z+32,58,84),
-    interval(x-78,x+78,z-74,z+74,324,364),
-    interval(x+22,x+72,z+66,z+84,244,348),
-    interval(x+17,x+75,z+55,z+101,214,252),
+    interval(x-78,x+78,z-74,z+74,upper+324,upper+364),
+    interval(x+22,x+72,z+66,z+84,lower+244,upper+348),
+    interval(x+17,x+75,z+55,z+101,lower+214,lower+252),
   ]
   for(const u of sheaves)for(const v of falls){
     // Include the two short ferrules just above each lower block.
@@ -22,25 +23,25 @@ export function loadBoxes() {
     // widely spaced blocks, including at the corners of the plate.
     for(const s of [-1,1]){
       const a=u+s*5.46
-      out.push(interval(a-.72,a+.72,v-.72,v+.72,88,346))
+      out.push(interval(a-.72,a+.72,v-.72,v+.72,88,upper+346))
     }
   }
   return out
 }
 
-function blocks(d:Yard,u:number,v:number) {
+function blocks(d:Yard,top:Yard,u:number,v:number) {
   wheel(d,u,88.82,v,5.48,false,wear)
-  wheel(d,u,344.72,v,5.48,false,machined)
+  wheel(top,u,344.72,v,5.48,false,machined)
   for(const t of [-1,1]){
     const a=u+t*5.46,b=v+t*4.42
     // Bundled rope is kept at its drawn diameter at every range.
-    d.t.pipe(soot,[a,88.27,v],[a,345.28,v],.687,12)
+    d.t.pipe(soot,[a,88.27,v],[a,upper+345.28,v],.687,12)
     coat(d,oxide,[u-8.3,u+8.3,78.77,94.63,b-.76,b+.76],3.51)
-    coat(d,webSteel,[u-8.47,u+8.47,335.61,351.44,b-.79,b+.79],3.8)
+    coat(top,webSteel,[u-8.47,u+8.47,335.61,351.44,b-.79,b+.79],3.8)
     if(!d.mid)continue
-    for(const y of [88.82,344.72])
+    for(const y of [88.82,upper+344.72])
       d.t.pipe(armour,[u,y,b+t*.61],[u,y,b+t*1.67],3.39,steps(d))
-    if(d.fine)for(const y of [99.4,333.7])
+    if(d.fine)for(const y of [99.4,upper+333.7])
       d.t.pipe(machined,[a,y-1.22,v],[a,y+1.22,v],.911,12)
   }
 }
@@ -131,18 +132,18 @@ function trolley(d:Yard) {
 
 // The control cabin hangs on the near face. Its window returns run
 // around the end of the cabin, with a continuous footway beneath them.
-function cab(d:Yard) {
+function cab(deck:Yard,d:Yard,top:Yard) {
   const t=x+46.86
   for(const s of [-1,1]){
     const u=t+s*14.27
-    seat(d,carbon,[u-3.14,u+3.14,242.21,346.16,z+69.54,z+77.31],1.31)
-    seat(d,oxide,[u-3.69,u+3.69,338.29,346.1,z+56.16,z+72.37],1.52)
+    seat(deck,carbon,[u-3.14,u+3.14,lower+242.21,upper+346.16,z+69.54,z+77.31],1.31)
+    seat(top,oxide,[u-3.69,u+3.69,338.29,346.1,z+56.16,z+72.37],1.52)
     const points:[number,number][]=[[z+69.7,315.67],[z+76.64,322.61],
       [z+76.64,342.38],[z+69.7,342.38]]
-    side(d,blue,u,7.34,points)
+    side(top,blue,u,7.34,points)
     if(d.mid){
-      coat(d,wear,[u-1.87,u+1.87,257.71,309.82,z+77.19,z+78.36],1.43)
-      if(d.fine)studs(d,u,287.14,z+78.36,2.7,38.69)
+      coat(deck,wear,[u-1.87,u+1.87,lower+257.71,upper+309.82,z+77.19,z+78.36],1.43)
+      studs(deck,u,lower+315.14,z+78.36,2.7,102.69)
     }
   }
   pier(d,armour,[t-21.72,t+21.72,216.86,246.93,z+58.71,z+95.82],4.2,1.26,{
@@ -156,8 +157,9 @@ function cab(d:Yard) {
 }
 
 export function load(d:Yard) {
+  const top=lift(d,upper)
   spreader(d)
-  trolley(d)
-  cab(d)
-  for(const u of sheaves)for(const v of falls)blocks(d,u,v)
+  trolley(top)
+  cab(d,lift(d,lower),top)
+  for(const u of sheaves)for(const v of falls)blocks(d,top,u,v)
 }
