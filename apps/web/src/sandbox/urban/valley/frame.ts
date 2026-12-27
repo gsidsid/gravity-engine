@@ -1,4 +1,4 @@
-import { daylight, skylight } from './daylight'
+import { daylight } from './daylight'
 import type { PortTheme } from '../../berths/reserve'
 import { tile, type Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
@@ -37,43 +37,11 @@ type Strip = [V, V, V, V]
 type Finish = [roof: Coating, wall: Coating, verge?: Coating]
 export const mix = (a: V, b: V, k: number) => add(a, mul(sub(b, a), k))
 
-// Shape-preserving cubic tangents. Peaks and flats stay on their survey
-// marks at every distance. The depth breaks are hard folds in plan.
-function bend(row: Cut[], steps: number) {
-  function slope(i: number, k: number) {
-    const a = row[i - 1],
-      c = row[i + 1],
-      p = row[i]
-    if (!a || !c) return 0
-    const l = (p[k] - a[k]) / (p[0] - a[0]),
-      r = (c[k] - p[k]) / (c[0] - p[0])
-    return l * r > 0 ? (2 * l * r) / (l + r) : 0
-  }
-  const dense: Cut[] = [row[0]]
-  for (let i = 1; i < row.length; i++) {
-    const a = row[i - 1],
-      c = row[i],
-      dx = c[0] - a[0]
-    if (a[1] !== c[1] || a[2] !== c[2])
-      for (let j = 1; j < steps; j++) {
-        const r = j / steps,
-          u = 1 - r
-        const h = (k: number) =>
-          a[k] * u * u * (1 + 2 * r) +
-          c[k] * r * r * (1 + 2 * u) +
-          dx * u * r * (slope(i - 1, k) * u - slope(i, k) * r)
-        dense.push([a[0] + dx * r, h(1), h(2), a[3] * u + c[3] * r, a[4] * u + c[4] * r])
-      }
-    dense.push(c)
-  }
-  return dense
-}
-
 // Cross cuts are shared by the weather roof, deep folded fascia and
 // clerestory. Below an opening the full soffit is present on the shell.
-export function hall(b: Site, mat: Finish, row: Cut[], curved = false, lip = 0) {
-  const { t, p, fine, mid } = b
-  const stations = curved && mid ? bend(row, fine ? 6 : 3) : row
+export function hall(b: Site, mat: Finish, row: Cut[], monitors = false, lip = 0) {
+  const { t, p, mid } = b
+  const stations = row
   const ring = ([x, y, h, a, c]: Cut): Strip => [
     [x, h, c],
     [x, h, a],
@@ -84,7 +52,7 @@ export function hall(b: Site, mat: Finish, row: Cut[], curved = false, lip = 0) 
   t.face([a, d, e, f], mat[1], left)
   for (let i = 1; i < stations.length; i++) {
     const [A, D, E, F] = ring(stations[i])
-    daylight(b, [d, D, A, a], mat[0], curved)
+    daylight(b, [d, D, A, a], mat[0], monitors)
     t.face([d, D, E, e], mat[1], back)
     if (f[1] || F[1]) t.face([e, E, F, f], p.dark, down)
     if (mid && lip && Math.min(a[1] - f[1], A[1] - F[1]) > lip * 1.1) {
@@ -100,33 +68,6 @@ export function hall(b: Site, mat: Finish, row: Cut[], curved = false, lip = 0) 
   }
   t.face([a, d, e, f], mat[1], X)
   return stations
-}
-
-// Full height changes of section, e.g. intake hoppers, kilns and
-// buttresses. Each face is planar even where both offsets change.
-export function battered(
-  b: Site,
-  m: Coating[],
-  row: [y: number, l: number, r: number, a: number, c: number][],
-) {
-  const ring = ([y, l, r, a, c]: number[]): Strip => [
-    [l, y, c],
-    [r, y, c],
-    [r, y, a],
-    [l, y, a],
-  ]
-  const outward = [Z, X, back, left]
-  let lower = ring(row[0])
-  if (row[0][0] > 0) b.t.face(lower, b.p.dark, down)
-  for (let i = 1; i < row.length; i++) {
-    const head = ring(row[i])
-    for (let j = 0; j < 4; j++) {
-      const q = (j + 1) % 4
-      b.t.face([head[j], head[q], lower[q], lower[j]], m[(i - 1) % m.length], outward[j])
-    }
-    lower = head
-  }
-  skylight(b, [lower[3], lower[2], lower[1], lower[0]], m[m.length - 1])
 }
 
 // Recessed unitised curtain walls attached on any vertical face. Width
