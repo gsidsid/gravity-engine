@@ -16,7 +16,7 @@ import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
 import { stock, stocked } from '../genesis/stock'
-import { company } from './company'
+import { company, drought } from './company'
 import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
 import { sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
@@ -361,6 +361,7 @@ export function* stands(
   // Near trees with a body of their own. Until they arrive the tree's own
   // branches or crown remain visible, including open species such as palms.
   const laden: ShaderMaterial[] = []
+  const dry = drought(data)
   function grown(name: string, attributes: string[], table: string[], change = (s: Source) => s) {
     const source = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
     const mat = new ShaderMaterial(name, scene, change(source), {
@@ -383,7 +384,7 @@ export function* stands(
     mesh.alwaysSelectAsActiveMesh = true
     mesh.metadata = { skipRadiance: true }
     const mat = grown(name, ['position', 'own', 'trait', 'treeNormal'], [])
-    const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!)
+    const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, dry)
     mesh.material = mat
     return plot
   }
@@ -400,14 +401,14 @@ export function* stands(
   const shelf = hire && stock(scene, (mesh) => {
     mesh.parent = root
     return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], stocked)
-  }, 4101, hire)
+  }, 4101, hire, dry)
   const crowd = { plants: [] as (Float32Array | number[])[], x: Infinity, y: 0, z: 0 }
   function gather(x: number, y: number, z: number, fresh = false) {
     if (!shelf || (!fresh && Math.hypot(x - crowd.x, y - crowd.y, z - crowd.z) < 1.5)) return
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
   }
-  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101) : undefined
+  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101, dry) : undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root

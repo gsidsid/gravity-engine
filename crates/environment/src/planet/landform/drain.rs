@@ -564,6 +564,7 @@ mod tests {
             shape: SHAPE,
             radius_m,
             plain: &|_| 0.,
+            dry: 0.,
         }
     }
     fn spot(land: &Land, x: f64, y: f64) -> V {

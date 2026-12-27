@@ -1321,7 +1321,9 @@ impl Volcanoes {
 
         // Colours follow what the water sorted: washed furrows are pale, and the
         // hot heart of the pile rusted. A gas that rose last stained the bottom.
-        let hue = noise(seed ^ 0x6d, [1.4 * way[0].v, 1.4 * way[1].v, 1.7 * t.v]).v;
+        // In the middle all directions meet.
+        let round = 1.4 * fade(t.v / 0.4);
+        let hue = noise(seed ^ 0x6d, [round * way[0].v, round * way[1].v, 1.7 * t.v]).v;
         let hot = part(seed, 70);
         let rust = fade((hot - 0.15) / 0.4);
         let sector = fade((hue + 0.35 * furrow + 0.35 * hot - 0.12) / 0.3);

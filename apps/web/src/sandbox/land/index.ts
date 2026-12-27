@@ -328,7 +328,8 @@ export function createLand(
     (_, i) => around[i]?.slice(0, 4) ?? [1e9, 1e9, 1, 0],
   ).flat()
   const numbers = Array.from({ length: 8 }, (_, i) => around[i]?.[4] ?? 0)
-  function geology(name: string, tiled = false) {
+  /** `cut`: leaves a hole for the finer piece around the craft. Tiles sink there. */
+  function geology(name: string, tiled = false, cut = false) {
     const uniforms = [
       ...common.uniforms,
       'extent',
@@ -357,6 +358,7 @@ export function createLand(
         defines: [
           ...defines,
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
+          ...(cut ? ['#define CUT'] : []),
           ...(charted ? [rays ? '#define CHARTED' : '#define FORWARD_CHART'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
@@ -414,7 +416,7 @@ export function createLand(
     if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
     return slopes
   }
-  const slopes = geology('Mountain ecology', !!ask)
+  const slopes = geology('Mountain ecology', !!ask, !ask)
   const contact = geology('Contact ecology')
   // Prefer the fine surface at coplanar overlap without displacing any
   // sampled height. This keeps the outer 4m cells free of depth stripes.

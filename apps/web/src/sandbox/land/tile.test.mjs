@@ -192,7 +192,8 @@ test('trees keep off steep ground, high ground and graded sites', () => {
 
 test('woods close over their share of the land and leave the rest open', () => {
   const woods = woodland({ theme: 'meadow', seed: 7 })
-  for (const share of [0.1, 0.3, 0.6]) {
+  // Fire and grazing keep land open that has water for few trees.
+  for (const [share, left] of [[0.1, 0.02], [0.3, 0.3], [0.6, 0.6]]) {
     let dense = 0,
       thin = 0
     for (let j = 0; j < 100; j++)
@@ -201,7 +202,7 @@ test('woods close over their share of the land and leave the rest open', () => {
         if (w > 0.8) dense++
         else if (w > 0.2) thin++
       }
-    assert.ok(Math.abs((dense + thin / 2) / 1e4 - share) < 0.07, `${dense} and ${thin} for ${share}`)
+    assert.ok(Math.abs((dense + thin / 2) / 1e4 - left) < 0.07, `${dense} and ${thin} for ${share}`)
     assert.ok(thin < 1.1 * dense + 300, `${thin} thin places by ${dense} dense ones`)
   }
   assert.equal(woods(97, 97, 300, 1, 0.5, 0, 0.02), 0)

@@ -627,10 +627,12 @@ void main(){
   light+=solar;
   if(kind==3){
     float through=max(0.,-dot(N,sunward));
-    light+=sunLight*sun*through*body*vec3(.9,1.1,.45)*.22;
+    // Green leaves pass yellow green. Straw and dead leaves pass less, and brown.
+    vec3 passed=mix(vec3(.62,.55,.42),vec3(.9,1.1,.45),smoothstep(.85,1.15,body.g/max(body.r,1e-4)));
+    light+=sunLight*sun*through*body*passed*.22;
     // The sky shines through as well. Seen from below, a leaf is lit by what
     // falls on its other face.
-    if(skyMips>0.)light+=body*b.rgb*ao*vec3(.9,1.1,.45)*.4*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
+    if(skyMips>0.)light+=body*b.rgb*ao*passed*.4*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
   }
   if(pooled>.5){
     // Buildings have the light of their own lamps baked in, natural ground and
