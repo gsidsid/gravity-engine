@@ -186,6 +186,7 @@ impl World {
             globe: None,
             places: vec![],
             seasons: None,
+            veil: None,
         }
         .build()
         .unwrap()
