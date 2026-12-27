@@ -7,7 +7,7 @@ self.onmessage=async({data:ask}:MessageEvent<RingAsk>)=>{
  let reply:RingAnswer
  try{
   await ready
-  reply=ask.kind==='pieces'?{ask,rows:ring_pieces(...ask.from,ask.sight,ask.time_s)}:
+  reply=ask.kind==='pieces'?{ask,rows:ring_pieces(...ask.from,ask.sight,ask.time_s,ask.loosened)}:
    ask.kind==='shape'?{ask,corners:ring_shape(ask.outline,[1,2,4][ask.level])}:
    ask.kind==='cover'?{ask,pixels:ring_cover(ask.count)}:{ask,pixels:ring_planet(ask.width)}
  }catch(error){reply={ask,fault:String(error)}}
