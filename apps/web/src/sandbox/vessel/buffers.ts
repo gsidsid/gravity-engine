@@ -37,7 +37,9 @@ export function* shellBuffers(shell: Shell, hardware = false, position?: Float32
     color: new Float32Array(tint),
     uv: new Float32Array(uv),
     uv2: new Float32Array(finish),
-    plate: hardware ? new Float32Array(plate) : undefined,
+    // A port fitting can also be inspected with the vessel material.
+    // Only that use needs a full zero-filled plate attribute.
+    plate: !hardware ? undefined : plate.length ? new Float32Array(plate) : new Float32Array(pos.length),
     indices: shell.idx,
     light,
   }

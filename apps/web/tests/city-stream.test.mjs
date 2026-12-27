@@ -9,7 +9,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { advance, finish } from '../src/sandbox/view/slices.ts'
-import { bakeVisibility } from '../src/sandbox/vessel/occlusion.ts'
+import { bakeOrder } from '../src/sandbox/vessel/occlusion.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -360,8 +360,7 @@ test('a near street waits for worker lighting and never exposes a partial model'
   globalThis.Worker = class {
     postMessage(q) {
       jobs.push(() => {
-        const light = bakeVisibility(q.pos, q.tri, q.norm, q.rgba, q.span, q.encoding)
-        const sky = Float64Array.from({ length: q.rgba.length / 4 }, (_, i) => q.rgba[4 * i + 3])
+        const { light, sky } = bakeOrder(q)
         this.onmessage({ data: { id: q.id, sky, light } })
       })
     }

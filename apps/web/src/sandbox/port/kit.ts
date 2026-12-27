@@ -64,7 +64,7 @@ export const coat = (rgb: number): Coating => [rgb, 0.66, 0.8]
 // Unlabelled faces say what they are made of: u is -1 minus the substance.
 class Fabric extends Shell {
   override vertex(p: V, n: V, paint: Coating, u = -1, v = -1) {
-    return super.vertex(p, n, paint, u === -1 ? -1 - substanceOf(paint[0]) : u, v)
+    return super.paintedVertex(p, n, paint, u === -1 ? -1 - substanceOf(paint[0]) : u, v)
   }
 }
 /** Only shapes and lamps, for any thread. ./upload.ts puts them into meshes. */

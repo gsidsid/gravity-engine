@@ -1,4 +1,5 @@
 import { finish } from '../view/slices.ts'
+import type { Bake, Baked } from './bakery.ts'
 
 /** Lists here, typed arrays on another thread. */
 type Numbers = { readonly length: number; [i: number]: number }
@@ -10,15 +11,26 @@ type Numbers = { readonly length: number; [i: number]: number }
 export function bakeVisibility(...input: Parameters<typeof bakeSlices>) {
   return finish(bakeSlices(...input))
 }
+
+/** A worker owns only its output channel on a plain sky bake. */
+export function bakeOrder({ id, pos, tri, norm, rgba, span, encoding }: Bake): Baked {
+  const sky = new Float64Array(pos.length / 3)
+  const light = bakeVisibility(pos, tri, norm, rgba, span, encoding, sky)
+  return { id, sky, light }
+}
+
 /** The same work, with a pause after each direction. */
 export function* bakeSlices(
   pos: Numbers,
   tri: Numbers,
   norm: Numbers,
-  rgba: Numbers,
+  rgba: Numbers | undefined,
   span = 30,
   encoding?: 'linear' | 'srgb',
+  sky?: Float64Array,
 ) {
+  const output = sky ?? rgba
+  if (!output || (encoding && !rgba)) throw Error('Missing bake colours')
   const n = pos.length / 3,
     count = 12
   const width = 320,
@@ -157,7 +169,7 @@ export function* bakeSlices(
       const loss = delta > 0.114 ? d / (1 + delta * 0.13) : 0
       blocked[j] += loss
       weighted[j] += d
-      if (light && blocker) {
+      if (light && blocker && rgba) {
         const open = d - loss
         light.bent[i] += x * open
         light.bent[i + 1] += y * open
@@ -175,7 +187,7 @@ export function* bakeSlices(
   }
   for (let i = 0; i < n; i++) {
     const ratio = blocked[i] / Math.max(0.001, weighted[i])
-    rgba[i * 4 + 3] = Math.pow(1 - ratio * 0.85, 1.75)
+    output[sky ? i : i * 4 + 3] = Math.pow(1 - ratio * 0.85, 1.75)
     if (light) {
       // The geometric normal is a stabilising prior for narrow recesses.
       const a = i * 3,

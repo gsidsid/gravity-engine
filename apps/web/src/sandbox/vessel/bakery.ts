@@ -9,7 +9,7 @@ export type Bake = {
   pos: Float64Array
   tri: Uint32Array
   norm: Float64Array
-  rgba: Float64Array
+  rgba?: Float64Array
   span: number
   encoding?: Encoding
 }
@@ -77,14 +77,15 @@ export function order(
     pos: new Float64Array(pos),
     tri: new Uint32Array(tri),
     norm: new Float64Array(norm),
-    rgba: new Float64Array(rgba),
+    // Only the coloured bounce needs albedo. The sky is returned in
+    // its own channel and merged into the original paint by collect().
+    rgba: encoding ? new Float64Array(rgba) : undefined,
     span,
     encoding,
   }
-  threads[turn++ % threads.length].postMessage(
-    bake,
-    [bake.pos, bake.tri, bake.norm, bake.rgba].map((a) => a.buffer),
-  )
+  const transfer = [bake.pos.buffer, bake.tri.buffer, bake.norm.buffer]
+  if (bake.rgba) transfer.push(bake.rgba.buffer)
+  threads[turn++ % threads.length].postMessage(bake, transfer)
   return ticket
 }
 

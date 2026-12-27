@@ -78,6 +78,12 @@ export class Shell {
   /** A vertex for an indexed curved patch. Negative UVs select undecaled
    * material. Reusing indices inside a patch keeps the normal field smooth. */
   vertex(p: V, n: V, paint: Coating, u = -1, v = -1, plate: V = none) {
+    const id = this.paintedVertex(p, n, paint, u, v)
+    this.plate.push(plate[0], plate[1], plate[2])
+    return id
+  }
+  /** Port shapes carry their own face and seam records instead of hull plates. */
+  protected paintedVertex(p: V, n: V, paint: Coating, u: number, v: number) {
     const id = this.pos.length / 3
     const [rgb, rough, kind] = paint
     this.pos.push(p[0], p[1], p[2])
@@ -85,7 +91,6 @@ export class Shell {
     this.tint.push(((rgb >> 16) & 255) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255, 1)
     this.finish.push(rough, kind)
     this.uv.push(u, v)
-    this.plate.push(plate[0], plate[1], plate[2])
     return id
   }
   /** A new patch of this size. Vertices that share it share its joints. */

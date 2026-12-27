@@ -6,7 +6,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
-import { bakeVisibility } from '../vessel/occlusion.ts'
+import { bakeOrder } from '../vessel/occlusion.ts'
 import { advance, finish } from './slices.ts'
 
 const hooks = registerHooks({
@@ -34,8 +34,7 @@ test('city workers bake ahead, upload in order and keep the exact heated geometr
     postMessage(q) {
       crash = () => this.onerror()
       pending.push(() => {
-        const light = bakeVisibility(q.pos, q.tri, q.norm, q.rgba, q.span, q.encoding)
-        const sky = Float64Array.from({ length: q.rgba.length / 4 }, (_, i) => q.rgba[4 * i + 3])
+        const { light, sky } = bakeOrder(q)
         this.onmessage({ data: { id: q.id, sky, light } })
       })
     }
