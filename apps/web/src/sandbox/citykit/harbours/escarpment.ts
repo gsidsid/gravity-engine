@@ -4,6 +4,7 @@ import { basalt } from '../summits/section'
 import { capstone, fracture, weather } from '../summits/glacierRock'
 import { type Book, type Volume, interval } from './plan'
 import { type Bed, type Shelf, buttresses } from './escarpmentPlan'
+import { leeBank } from './escarpmentLee'
 
 // Preserve the actual vacancy at street level. A single diagonal around
 // a rock shelf can register across a road that is clear of the whole
@@ -32,7 +33,7 @@ function noise(i:number,j:number,k:number){
 // A bed follows its own geological strike. The low courses bear directly
 // on terrain. Further up the exposed rock rotates into the deep caisson.
 // Use common section boundaries in every drawing and in the flight book.
-function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
+function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[],lee:boolean){
   const base=rows[0],last=rows.at(-1)!,spring=rows.at(-2)!,rise=last[0]-spring[0]
   const length=last[2]-last[1],breadth=last[4]-last[3]
   const relief=Math.min(rise*.71,98,12+.245*(length+breadth))
@@ -41,6 +42,7 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
   const width=Math.max(...rows.map(([,l,r,b,f])=>r-l+f-b))
   const fan=scree&&rows.every(([,l,r,b,f],j)=>!j||(
     l>=rows[j-1][1]&&r<=rows[j-1][2]&&b>=rows[j-1][3]&&f<=rows[j-1][4]))
+  const centres=lee&&fan?new Map<V,[number,number]>():undefined
   // On the narrow diagonal watershed the long axis of the snow line
   // follows the street cut. It falls away from bed 65 on both sides.
   const spur=base[4]<-1212&&base[1]<-1850
@@ -106,6 +108,7 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
         const section=Math.max(.714,Math.min(.989,face+edge*relief))
         const dx=s*section*(r-l)*.5,dz=c*section*(f-b)*.5
         const point:V=[(l+r)*.5+dx,y+(top?(fall-shoulder)*p:0),(b+f)*.5+dz]
+        centres?.set(point,[(l+r)*.5,(b+f)*.5])
         if(y> -645){
           // Rake broad gullies across the old flutes. Their strike
           // traverses several ribs, and fades before the street toe.
@@ -125,6 +128,7 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
     })
   }
   const rings=[section(base,base,0,1,false)]
+  let upper=0
   // Keep the buried heel at the survey datum. An inclined fracture
   // climbs from it to each point on the toe. Interlocking beds then
   // share bedrock without laying two flat caps on the same plane.
@@ -135,6 +139,7 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
     const count=Math.max(2,Math.round((b[0]-a[0])/pitch))
     let low=Infinity,high=-Infinity,back=Infinity,front=-Infinity
     const first=rings.length-1
+    if(b===last)upper=first
     for(let i=1;i<=count;i++){
       const split=fan&&i<count&&b!==last&&a[0]<-369&&noise(i,j+273,seed)<(a[0]<-614?-.25:-.64)
       if(split)rings.push(section(a,b,i,count,false,1))
@@ -164,7 +169,7 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
   // the caisson and the full run of the adjacent rail corridor clear.
   // Each intervening sample is strictly inside its own rim, including
   // the recesses of the irregular polygon.
-  const rim=rings.at(-1)!
+  const lipIndex=rings.length-1,rim=rings[lipIndex]
   const steps=Math.max(3,Math.min(9,Math.ceil(Math.max(length,breadth)/33)))
   const shoulder=rim.map((p,i)=>{
     const height=(j:number)=>rim[(i+n+j)%n][1]
@@ -184,6 +189,7 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
       return [u,summit[1]-t*t*((1.63-.63*t)*fall+fold),v]
     }))
   }
+  if(centres)leeBank(rings,centres,bearings,upper,lipIndex,last,relief)
   weather(rays.map((_,i)=>rings.map(ring=>ring[i])),true)
   return (d:Yard)=>{
     const first=rings[0],top=rings.at(-1)!
@@ -205,7 +211,7 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
 export function escarpment(book:Book){
   for(const {name,beds} of buttresses){
     const solid:Volume[]=[]
-    const draw=beds.map(bed=>outcrop(bed,solid))
+    const draw=beds.map(bed=>outcrop(bed,solid,name==='lee moraine'))
     book(name,solid,d=>{ for(const body of draw)body(d) })
   }
 }
