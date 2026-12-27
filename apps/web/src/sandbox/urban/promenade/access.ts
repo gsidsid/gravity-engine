@@ -6,6 +6,7 @@ import { plans } from '../stacks/plans'
 import { programmes } from '../strata/station'
 import { concourseBays, flankBays, freight, jambOffset, stackBays } from './openings'
 import { across, way } from '../pavement/surface'
+import { access, reserve } from '../pavement/loading'
 
 const cos = [1, 0, -1, 0]
 const sin = [0, 1, 0, -1]
@@ -97,8 +98,9 @@ export function receiving(
 export function frontage(
   homes: Footprint[],
   doors: Footprint[],
-  [x, z, a, b, , family, , turn]: Address,
+  lot: Address,
 ) {
+  const [x, z, a, b, , family, , turn] = lot
   const aisle = turn % 2 !== 0
   homes.push({ x, z, u: aisle ? b : a, v: aisle ? a : b })
   const door = (t: number) =>
@@ -109,5 +111,7 @@ export function frontage(
       v: aisle ? 3.68 : 2.4,
     })
   door(turn)
+  const loading = access(lot)
+  if (loading) reserve(doors, loading, homes)
   if (family >= 90 && family < 102) door((turn + 2) % 4)
 }

@@ -3,8 +3,9 @@ import { formedTube, metal } from '../../../../port/metalwork'
 import { tile } from '../../../../port/kit'
 import { left, X, oak, zinc, bronze, signs, seal, down } from '../../../commons/district'
 import type { Terrace } from '../lot'
-import { herbs, landing, task, kelp, pond, coal, vertical } from './joinery'
-import { grove, leaf, olive, pine, cuttings, mix, stem, twig, shade as mass } from './foliage'
+import { herbs, landing, task, pond, coal, vertical } from './joinery'
+import { climate, grove, leaf, pine, cuttings, mix, stem, twig, shade as mass } from './foliage'
+import { branchlet, limb } from './limbs'
 
 const shade = metal.enamel(0x427658)
 const jade = metal.glass(0x3b7371)
@@ -143,12 +144,7 @@ export function garden(s: Terrace) {
       e = point(l, i)
     t.face([a, b, c, e], i === 1 ? d.trellis : i === 2 && dry ? d.clay : glass, Y)
     t.face(
-      [
-        point(l, i - 1, -0.093),
-        point(end, i - 1, -0.093),
-        point(end, i, -0.093),
-        point(l, i, -0.093),
-      ],
+      [point(l, i - 1, -0.093), point(end, i - 1, -0.093), point(end, i, -0.093), point(l, i, -0.093)],
       i === 1 ? d.iron : p.glass,
       down,
     )
@@ -205,7 +201,7 @@ export function garden(s: Terrace) {
         )
         t.pipe(coal, [q, 1.682, back + 0.379], [q, 1.697, back + 0.379], 0.169, 7)
         const root: V = [q, 1.692, back + 0.376]
-        cuttings(d,root,(j+k*.291)*2.391,.298+.051*Math.cos(j+k),2)
+        cuttings(d, root, (j + k * 0.291) * 2.391, 0.298 + 0.051 * Math.cos(j + k), 2)
       }
     }
   }
@@ -262,6 +258,8 @@ function espalier(s: Terrace, l: number, r: number, z: number) {
   const { box, t, p, fine, ice } = d
   const w = r - l,
     x = (r + l) * 0.5
+  const theme = climate(d)
+  const heights = [1.374, 2.147]
   const pane = (h: number): V[] => [
     [l, 2.684 + h, z - 0.629],
     [r, 2.684 + h, z - 0.629],
@@ -284,21 +282,21 @@ function espalier(s: Terrace, l: number, r: number, z: number) {
         Z,
       )
     }
-    t.face(
-      [
-        [l, 0.914, z],
-        [r, 0.914, z],
-        [r, 2.4, z],
-        [l, 2.4, z],
-      ],
-      pine,
-      Z,
-    )
+    for (const h of heights)
+      t.face(
+        [
+          [l, h - 0.071, z],
+          [r, h - 0.088, z],
+          [r, h + 0.368, z],
+          [l, h + 0.287, z],
+        ],
+        pine,
+        Z,
+      )
     return
   }
   box(d.concrete, x, 0.247, z, w, 0.512, 0.853, fine ? 0.06 : 0)
   box(coal, x, 0.512, z, w - 0.161, 0.059, 0.682)
-  const heights = [1.374, 2.147]
   t.face(pane(-0.064), d.iron, down)
   box(p.trim, x, 2.927, z + 0.668, w + 0.035, 0.146, 0.118)
   box(d.trellis, x, 2.659, z - 0.602, w + 0.034, 0.087, 0.109)
@@ -317,63 +315,130 @@ function espalier(s: Terrace, l: number, r: number, z: number) {
   const count = Math.floor((w - 0.426) / 1.455)
   for (let i = 0; i < count; i++) {
     const u = l + 0.213 + ((i + 0.5) * (w - 0.426)) / count
+    const key = 2.394 * i + 0.374 * d.role
     if (!fine) {
-      t.beam(cork, [u, 0.51, z], [u, 2.167, z], 0.065)
-      for (const h of heights) for(const k of signs){
-        leaf(d,[u,h,z], k>0?.163:Math.PI-.163,.794,.103,.286,.193,i%2 ? olive : kelp)
-        leaf(d,[u,h,z], k>0?-.295:Math.PI+.295,.611,-.214,.216,.067,mass(d,i+k+5),0)
-      }
+      t.beam(cork, [u, 0.51, z], [u, 2.167, z], 0.092)
+      for (const h of heights)
+        for (const k of signs) {
+          const heel: V = [u, h, z],
+            end: V = [u + k * 0.681, h, z]
+          twig(d, cork, heel, end, 0.034)
+          for (let j = 0; j < 3; j++) {
+            const a = key + k * 1.13 + j * 2.391
+            const bud = mix(heel, end, 0.149 + 0.338 * j)
+            const tip: V = [
+              bud[0] + k * (0.167 + 0.081 * Math.cos(a)),
+              h + 0.321 + 0.054 * Math.sin(a),
+              z + (j === 1 ? -0.178 : 0.142),
+            ]
+            branchlet(
+              d.g,
+              theme,
+              bud,
+              tip,
+              0.169,
+              0.65 * k + 0.31 * Math.sin(a * 2.17),
+              1 + ((i + j) % 4),
+              0,
+            )
+          }
+        }
       continue
     }
 
     // Espalier. Two bends in the leader, then the trained cordons fan
     // out onto the wires. Each wire tie lands on a real length of branch.
-    const key=2.394*i+.374*d.role
-    const heel:V=[u-.071*Math.sin(key),.529,z+.047]
-    const low:V=[u+.084*Math.cos(key),heights[0]-.247,z+.019]
-    const high:V=[u+.053*Math.sin(key*2.21),heights[1]-.217,z+.014]
-    const bud:V=[u+.064*Math.cos(key+.536),2.422,z-.013]
-    stem(d,cork,[heel,low,high,bud],[.051,.036,.023,0],6)
-    const young=metal.grit(ice?0x736a4a:0x77753e)
-    for(const [branch,h] of heights.entries()){
-      const trunk=branch ? high:low
-      for(const k of signs){
-        const phase=key+branch*2.118+k*1.265
-        const elbow:V=[u+k*.235,h-.014,z+.032]
-        const tip:V=[u+k*(.69+.044*Math.cos(phase)),h+.031*Math.cos(phase*2.371),z+.007]
-        stem(d,cork,[trunk,elbow,tip],[.023,.019,0],4)
-        const clip=mix(elbow,tip,.569)
-        twig(d,bronze,[clip[0],h,z-.065],clip,.013)
+    const heel: V = [u - 0.071 * Math.sin(key), 0.529, z + 0.047]
+    const low: V = [u + 0.084 * Math.cos(key), heights[0] - 0.247, z + 0.019]
+    const high: V = [u + 0.053 * Math.sin(key * 2.21), heights[1] - 0.217, z + 0.014]
+    const bud: V = [u + 0.064 * Math.cos(key + 0.536), 2.422, z - 0.013]
+    limb(d.g, theme, [heel, low, high, bud], [0.058, 0.039, 0.024, 0.007], 5, key)
+    branchlet(d.g, theme, bud, [bud[0] + 0.097, 2.531, z + 0.017], 0.064, 0.31, 4, 0.026)
+    const young = metal.grit(ice ? 0x736a4a : 0x77753e)
+    for (const [branch, h] of heights.entries()) {
+      const trunk = branch ? high : low
+      for (const k of signs) {
+        const phase = key + branch * 2.118 + k * 1.265
+        const elbow: V = [u + k * 0.235, h - 0.014, z + 0.032]
+        const tip: V = [
+          u + k * (0.69 + 0.044 * Math.cos(phase)),
+          h + 0.031 * Math.cos(phase * 2.371),
+          z + 0.007,
+        ]
+        stem(d, cork, [trunk, elbow, tip], [0.023, 0.019, 0], 4)
+        const clip = mix(elbow, tip, 0.569)
+        twig(d, bronze, [clip[0], h, z - 0.065], clip, 0.013)
 
         // Fruit spurs point alternately through and out of the trellis.
         // Changes in light alter habit and growth, not the wire spacing.
-        for(let j=0;j<3;j++){
-          const a=phase+j*2.317
-          const root=j===0 ? mix(trunk,elbow,.754) : mix(elbow,tip,j===1?.294:.785)
-          const spur:V=[
-            root[0]+k*(.079+.055*Math.cos(a)),
-            root[1]+.184+.103*Math.sin(a*1.731),
-            root[2]+(j===1?-.104:.101)+.031*Math.cos(1.86*a),
+        for (let j = 0; j < 3; j++) {
+          const a = phase + j * 2.317
+          const root = j === 0 ? mix(trunk, elbow, 0.754) : mix(elbow, tip, j === 1 ? 0.294 : 0.785)
+          const spur: V = [
+            root[0] + k * (0.079 + 0.055 * Math.cos(a)),
+            root[1] + 0.148 + 0.071 * Math.sin(a * 1.731),
+            root[2] + (j === 1 ? -0.104 : 0.101) + 0.031 * Math.cos(1.86 * a),
           ]
-          twig(d,young,root,spur,.013)
-          for(let n=0;n<5;n++){
-            const v=mix(root,spur,.119+.216*n)
-            const theta=a+n*2.413
-            const length=(ice?.119:.167)+.024*Math.cos(theta)
-            const width=length*(ice?.247:d.dry?.199:.372)
-            leaf(d,v,theta,length,.067+.101*Math.sin(theta*1.61),width,.04,mass(d,4*i+j+n+branch),n===1||n===4?1:0)
-          }
+          twig(d, young, root, spur, 0.013)
+          // Upright extension, side growth and a single rolled leaf. The
+          // outward fork stops short of the winter screen at z + 0.4.
+          const cap: V = [
+            spur[0] + k * 0.121,
+            spur[1] + 0.121 + 0.037 * Math.cos(a),
+            spur[2] + 0.079 * Math.sin(a),
+          ]
+          const side: V = [spur[0] - k * 0.112, spur[1] + 0.031, spur[2] + (j === 1 ? -0.104 : 0.078)]
+          branchlet(d.g, theme, spur, cap, 0.094, 0.816 * Math.cos(1.21 * a), 2 + branch + j, 0.037)
+          branchlet(d.g, theme, mix(root, spur, 0.564), side, 0.081, -0.729 * k, 1 + branch, 0.028)
+          leaf(
+            d,
+            mix(root, spur, 0.311),
+            a,
+            ice ? 0.082 : 0.127,
+            -0.033,
+            0.025,
+            0.043,
+            mass(d, 4 * i + j + branch),
+            0,
+          )
         }
-        if ((i+k+branch)%3===0)continue
-        const stalk=mix(elbow,tip,.341+.187*Math.cos(phase))
-        const fruit:V=[stalk[0]+.053*Math.cos(phase),stalk[1]-.178,stalk[2]+.092]
-        twig(d,young,stalk,fruit,.007)
-        const blush=ice?metal.grit(0xc35e48):d.dry?bloom:i%2?metal.grit(0xe8b853):metal.grit(0xc45d3e)
-        t.turn(blush,fruit,[[-.058,0],[-.041,.051],[.009,.064],[.048,.052],[.062,.024],[.049,0]],7,vertical)
+        if ((i + k + branch) % 3 === 0) continue
+        const stalk = mix(elbow, tip, 0.341 + 0.187 * Math.cos(phase))
+        const fruit: V = [stalk[0] + 0.053 * Math.cos(phase), stalk[1] - 0.178, stalk[2] + 0.092]
+        twig(d, young, stalk, fruit, 0.007)
+        const blush = ice
+          ? metal.grit(0xc35e48)
+          : d.dry
+            ? bloom
+            : i % 2
+              ? metal.grit(0xe8b853)
+              : metal.grit(0xc45d3e)
+        t.turn(
+          blush,
+          fruit,
+          [
+            [-0.058, 0],
+            [-0.041, 0.051],
+            [0.009, 0.064],
+            [0.048, 0.052],
+            [0.062, 0.024],
+            [0.049, 0],
+          ],
+          7,
+          vertical,
+        )
       }
     }
     // Low companion planting softens the edge of the long watering bed.
-    const root:V=[u+.279,.535,z+.165]
-    for(let j=0;j<5;j++)leaf(d,root,key+2.391*j,.163,.073+.062*Math.sin(key+j),.036,.094,mass(d,j+i),0)
+    const root: V = [u + 0.279, 0.535, z + 0.124]
+    for (const k of signs) {
+      const end: V = [
+        root[0] + k * 0.193,
+        0.603 + 0.042 * Math.sin(key + k),
+        root[2] + 0.097 * Math.cos(k + key),
+      ]
+      branchlet(d.g, theme, root, end, 0.082, 0.44 * k, 1 + (i % 3), 0.072)
+    }
+    leaf(d, root, key, 0.163, 0.073, 0.036, 0.094, mass(d, i), 0)
   }
 }

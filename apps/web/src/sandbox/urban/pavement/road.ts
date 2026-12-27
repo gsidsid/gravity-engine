@@ -7,6 +7,8 @@ import { way, across, hands, mix, stop, type Paint } from './surface'
 import { pocket } from './sections'
 import { course, lay } from './finish'
 import { crossing, detector, turn } from './crossing'
+import { mouths, spans, type Gap } from './loading'
+import type { Footprint } from './survey'
 
 // Draw one approach from the crosswalk toward its actual end. The other
 // half of the road is rotated 180 degrees, including its queue lane.
@@ -49,7 +51,15 @@ function transfer(d: Inlay, p: Paint, u: number, link: number) {
   }
 }
 
-function approach(g: Works, p: Paint, dir: number, u: number, link: number, main: boolean) {
+function approach(
+  g: Works,
+  p: Paint,
+  dir: number,
+  u: number,
+  link: number,
+  main: boolean,
+  lots: readonly Footprint[],
+) {
   const d = new Inlay(
     [
       [stop, -way],
@@ -64,11 +74,13 @@ function approach(g: Works, p: Paint, dir: number, u: number, link: number, main
   const end = u - pocket(link)
   const length = through ? u - 14.36 : end
   const edge = through ? u : length
+  const queue = mouths(lots, dir, dir)
   // Stop distance is measured to the vehicle pivot. Leave room for
   // the nose of the longest tug before the give-way line.
   for (const s of hands) {
     d.stroke([stop, s * 5.92], [length, s * 5.92], 0.3, p.seam, finish.drainage)
-    d.stroke([stop, s * 5.57], [length, s * 5.57], 0.169, p.paint)
+    const gaps = s > 0 ? queue : mouths(lots, dir, -dir)
+    spans(stop, length, gaps, (a, b) => d.stroke([a, s * 5.57], [b, s * 5.57], 0.169, p.paint))
     d.stroke([14.08, s * 0.133], [edge, s * 0.133], 0.134, p.trim)
     // Used asphalt has a compacted wheelpath and a darker crown.
     for (const offset of [-0.849, 0.849]) {
@@ -80,10 +92,11 @@ function approach(g: Works, p: Paint, dir: number, u: number, link: number, main
       // lane opens to four lanes, meeting the matching bridge stripes.
       d.stroke([length, s * 0.766], [u, s * 4.225], 0.115, p.paint)
       // Continuation on the flanking corner begins exactly at z=way.
-      mouth(d, p, u, s)
+      mouth(d, p, u, s, gaps)
     }
     for (let x = s < 0 ? 22.9 : 34.4; x < length - 2.2; x += main ? 27.8 : 38.9)
-      d.stroke([x, s * 5.92], [x + 1.438, s * 5.92], 0.131, x < 32 ? p.caution : p.lamp, finish.guide)
+      if (!gaps.some(([a, b]) => x < b && x + 1.438 > a))
+        d.stroke([x, s * 5.92], [x + 1.438, s * 5.92], 0.131, x < 32 ? p.caution : p.lamp, finish.guide)
   }
   detector(d, p)
   if (length > 27) turn(d, p, 22.38, -1)
@@ -99,12 +112,8 @@ function approach(g: Works, p: Paint, dir: number, u: number, link: number, main
       d.stroke([x, 0.58], [x, 1.59], 0.173, p.trim)
       d.stroke([x, 3.17], [x, 4.18], 0.173, p.trim)
       d.stroke([x, 4.18], [x - 2.32, 4.18], 0.173, p.trim)
-      d.stroke(
-        [x, 5.92],
-        [x - 1.46, 5.92],
-        0.127,
-        i ? p.trim : p.caution,
-        i ? finish.paint : finish.signal,
+      spans(x - 1.46, x, queue, (a, b) =>
+        d.stroke([a, 5.92], [b, 5.92], 0.127, i ? p.trim : p.caution, i ? finish.paint : finish.signal),
       )
     }
     if (count > 0) d.stroke([end - 0.57, 0.29], [end - 0.57, 4.96], 0.28, p.paint)
@@ -114,7 +123,7 @@ function approach(g: Works, p: Paint, dir: number, u: number, link: number, main
 
 // The shared oblique marking gets cut by each adjoining pavement
 // polygon. No offset decal is carried across their joint.
-export function mouth(d: Inlay, p: Paint, u: number, side: number) {
+export function mouth(d: Inlay, p: Paint, u: number, side: number, gaps: Gap[] = []) {
   d.cut(
     [
       [u - 14.36, side * 5.72],
@@ -125,7 +134,8 @@ export function mouth(d: Inlay, p: Paint, u: number, side: number) {
     p.seam,
     finish.drainage,
   )
-  d.stroke([u - 14.36, 5.57 * side], [u, 8.33 * side], 0.161, p.paint)
+  const line = (x: number) => (8.33 + ((x - u) * (8.33 - 5.57)) / 14.36) * side
+  spans(u - 14.36, u, gaps, (a, b) => d.stroke([a, line(a)], [b, line(b)], 0.161, p.paint))
 }
 
 export function roads(
@@ -136,12 +146,13 @@ export function roads(
   mask: number,
   main: boolean,
   street: number,
+  lots: readonly Footprint[] = [],
 ) {
   g.heatedFloor(() => {
     crossing(g, p)
     for (const dir of hands) {
       const link = (mask >> (dir < 0 ? 2 : 0)) & 3
-      approach(g, p, dir, u, link, main)
+      approach(g, p, dir, u, link, main, lots)
       const path = (mask >> (dir < 0 ? 6 : 4)) & 3
       const box: Plan[] = [
         [-across, way],

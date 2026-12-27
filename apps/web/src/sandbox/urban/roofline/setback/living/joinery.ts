@@ -1,16 +1,7 @@
 import { metal } from '../../../../port/metalwork'
 import { type Axes, type Coating, type V, X, Y, Z } from '../../../../vessel/geometry'
-import {
-  type District,
-  down,
-  left,
-  level,
-  seal,
-  signs,
-  zinc,
-  bronze,
-} from '../../../commons/district'
-import { leaf, cuttings, shade } from './foliage'
+import { type District, down, left, level, seal, signs, zinc, bronze } from '../../../commons/district'
+import { cuttings } from './foliage'
 
 export const teak = metal.grit(0x906143)
 export const kelp = metal.grit(0x2a5248)
@@ -79,11 +70,7 @@ export function landing(
   for (let i = 0; i < top.length; i++) {
     const p = top[i],
       q = top[(i + 1) % top.length]
-    d.t.face([p, q, [q[0], -0.006, q[2]], [p[0], -0.006, p[2]]], d.iron, [
-      q[2] - p[2],
-      0,
-      p[0] - q[0],
-    ])
+    d.t.face([p, q, [q[0], -0.006, q[2]], [p[0], -0.006, p[2]]], d.iron, [q[2] - p[2], 0, p[0] - q[0]])
   }
 }
 
@@ -132,12 +119,38 @@ export function shoe(d: District, x: number, z: number) {
     )
 }
 
-// Narrow herb box. Alternating crowns grow from a single irrigation
-// trough, leaves opening in the sun and folding behind ice glass.
+// The fired trough swells just below the rim. The inside return slopes
+// down to the bedding line rather than exposing the sides of the soil.
 export function herbs(d: District, x: number, z: number, width: number, rise = 0.53) {
   const { t, box, fine, ice } = d
-  box(d.clay, x, rise * 0.5, z, width, rise, 0.71, fine ? 0.043 : 0)
-  box(coal, x, rise + 0.008, z, width - 0.115, 0.052, 0.572)
+  const a = width * 0.5
+  function ring(y: number, u: number, v: number, k: number): V[] {
+    if (!fine) return level(x - u, x + u, y, z - v, z + v)
+    return [
+      [x - u + k, y, z - v],
+      [x + u - k, y, z - v],
+      [x + u, y, z - v + k],
+      [x + u, y, z + v - k],
+      [x + u - k, y, z + v],
+      [x - u + k, y, z + v],
+      [x - u, y, z + v - k],
+      [x - u, y, z - v + k],
+    ]
+  }
+  let low = ring(0, a - 0.053, 0.291, 0.061)
+  function rim(row: V[], top: boolean) {
+    for (let i = 0; i < row.length; i++) {
+      const j = (i + 1) % row.length
+      const out: V = [low[i][0] + low[j][0] - 2 * x, 0, low[i][2] + low[j][2] - 2 * z]
+      t.face([low[i], low[j], row[j], row[i]], d.clay, top ? Y : out)
+    }
+    low = row
+  }
+  if (fine) rim(ring(rise - 0.069, a, 0.355, 0.082), false)
+  rim(ring(rise + 0.068, a - 0.007, 0.344, 0.071), false)
+  if (fine) rim(ring(rise + 0.077, a - 0.043, 0.309, 0.056), true)
+  rim(ring(rise + 0.034, a - 0.061, 0.284, 0.042), true)
+  t.face(low, coal, Y)
   if (fine) {
     for (const s of signs) {
       box(d.trellis, x, rise - 0.096, z + s * 0.338, width + 0.018, 0.111, 0.088)
@@ -155,12 +168,10 @@ export function herbs(d: District, x: number, z: number, width: number, rise = 0
   for (let i = 0; i < count; i++) {
     const u = x + (width - 0.595) * (i / (count - 1) - 0.5)
     const v = z + 0.041 * Math.sin(i * 4.23)
-    const root:V=[u,rise+.024,v]
-    const phase=i*2.374+0.913*d.role
-    const h=(ice?.294:d.dry?.414:.322)+.085*Math.cos(i*1.72)
-    if(fine) cuttings(d,root,phase,h,3)
-    else for(let k=0;k<2;k++)
-      leaf(d,root,phase+2.84*k,.247,h*(1+.137*k),.147,.104,shade(d,i+3*k),0)
+    const root: V = [u, rise + 0.024, v]
+    const phase = i * 2.374 + 0.913 * d.role
+    const h = (ice ? 0.294 : d.dry ? 0.414 : 0.322) + 0.085 * Math.cos(i * 1.72)
+    cuttings(d, root, phase, h, fine ? 3 : 2)
   }
 }
 
