@@ -10,7 +10,9 @@ import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture'
 import { corners, piece, wide } from './leafage'
 import { sprigmap } from './sprigmap'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
-import { spread } from './natives'
+import { natives, spread } from './natives'
+import { leeway, sag } from './sway'
+import { airflowOf } from '../particles/airflow'
 import { bareness, falls } from './fall'
 import { stride, type Grown, type Order } from './pack'
 
@@ -28,6 +30,7 @@ export type Foliage = { mesh: Mesh; material: ShaderMaterial; room: number; most
 /** Size of a leaf on the picture, in radians, below which a tree draws fewer
  * and larger ones. */
 const least = 0.011
+const gives = Math.max(...natives.map((s) => s.give))
 
 export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots: number, room: number, fine: boolean, world: number, hire: Gardener, dry: Dryness = () => 0, foliage?: Foliage) {
   const engine = scene.getEngine()
@@ -184,14 +187,21 @@ function crowns(scene: Scene, { mesh, material, room, most }: Foliage, slots: nu
       x * m[8] + y * m[9] + z * m[10],
       x * m[12] + y * m[13] + z * m[14] + d,
     ])
+    const air = airflowOf(scene)
     const seen = trees.map((t) => {
       const [x, y, z, height] = t.at,
         parts: number[] = []
+      const { x: east, y: up, z: south } = Vector3.TransformCoordinates(new Vector3(x, y - 0.55 * height, z), world),
+        { top, side } = leeway(air, [east, up, south], height)
       for (let p = 0; p * piece < t.count; p++) {
         const q = p * 4,
           b = t.bounds,
-          // Wind, the size of a leaf, and ground that is drawn a little off.
-          r = -(b[q + 3] * height + 0.06 * height + 1)
+          // The size of a leaf, ground that is drawn a little off, and how
+          // far wind and snow take this piece from its place.
+          high = Math.max(0, b[q + 1] + b[q + 3]),
+          off = Math.hypot(b[q], b[q + 2]) + b[q + 3],
+          strays = gives * (top * high * high + side * off + sag.most),
+          r = -((b[q + 3] + 0.06 + strays) * height + 1)
         const [u, v, w] = [x + b[q] * height, y + (b[q + 1] - 0.55) * height, z + b[q + 2] * height]
         if (t.leans || planes.every((n) => n[0] * u + n[1] * v + n[2] * w + n[3] > r)) parts.push(p)
       }

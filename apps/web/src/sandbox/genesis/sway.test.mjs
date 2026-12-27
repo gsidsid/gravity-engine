@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bough, leafHalf, pace, pushed, stem } from './sway.ts'
+import { bough, leafHalf, leeway, pace, pushed, sag, sags, stem } from './sway.ts'
+import { Airflow } from '../particles/airflow.ts'
 
 const air = 1.2
 test('leaves move first, then boughs, then the stem', () => {
@@ -22,4 +23,21 @@ test('a tall tree swings in seconds and a sapling faster', () => {
   const seconds = (h) => (2 * Math.PI) / pace(h)
   assert.ok(seconds(25) > 3 && seconds(25) < 6)
   assert.ok(seconds(2) < 1.5)
+})
+test('snow bends long boughs of a tree, and does not press wide small plants flat', () => {
+  assert.ok(sags(0.35) > 0.05 && sags(0.1) < 0.01)
+  assert.ok(sags(1.2) <= sag.most)
+})
+test('leaves that are left out of the picture are out of reach of the wind too', () => {
+  const air = new Airflow(),
+    state = { time_s: 1, origin_m: [0, 0, 0], gust_m_s: 0, density_kg_m3: 1.2, jets: [], movers: [] }
+  air.update({ ...state, wind_m_s: [0, 0, 0] })
+  assert.deepEqual(leeway(air, [0, 0, 0], 25), { top: 0, side: 0 })
+  air.update({ ...state, wind_m_s: [27, 0, 0], gust_m_s: 5 })
+  const { top, side } = leeway(air, [0, 0, 0], 25)
+  // Observed at the top of a tall tree in such a gale, and at the end of a bough.
+  assert.ok(top * 25 > 3.9 && side * 0.4 * 25 > 2.6)
+  const jet = { at: [0, 30, 0], along: [0, -1, 0], thrust_n: 4e5, speed_m_s: 2000, radius_m: 0.5, ground_m: 0 }
+  air.update({ ...state, wind_m_s: [27, 0, 0], gust_m_s: 5, jets: [jet] })
+  assert.ok(leeway(air, [25, 0, 0], 25).top > top)
 })
