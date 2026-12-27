@@ -8,6 +8,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { pipelineOf } from './pipeline'
 import { facesOf, gatherLights, glassGLSL, roomLights, type Face, type WindowLight } from './rooms'
+import { paneInputs, paneVertex, paneFragment, verticalPanes } from '../renderer/profile'
 
 const known = new WeakMap<object, Face[]>()
 /** The walls of windows of a mesh, tagged for the shader on the first call. */
@@ -22,8 +23,14 @@ export function glaze(mesh: AbstractMesh) {
   faces = found.faces
   known.set(key, faces)
   if (found.edges && found.rises) {
-    ;(mesh as Mesh).setVerticesData('pane', found.edges, false, 4)
-    ;(mesh as Mesh).setVerticesData('paneRise', found.rises, false, 3)
+    const shell = mesh as Mesh
+    if (mesh.metadata?.streetInstances && mesh.name.startsWith('Urban • profile ') &&
+        !mesh.isVerticesDataPresent('motorPhase') && verticalPanes(uv, faces, found.edges, found.rises)) {
+      shell.setVerticesData('profilePane', found.edges, false, 4)
+    } else {
+      shell.setVerticesData('pane', found.edges, false, 4)
+      shell.setVerticesData('paneRise', found.rises, false, 3)
+    }
   }
   return faces
 }
@@ -73,13 +80,15 @@ const glazed = 'Terminal • shell and glazing'
 /** Gives a port material the sun, the weather and the size of its windows. */
 class Glazing extends MaterialPluginBase {
   constructor(material: Material) {
-    super(material, 'Glazing', 130, { PANES: false }, true, true)
+    super(material, 'Glazing', 130, { PANES: false, PROFILE_PANES: false }, true, true)
   }
   override prepareDefinesBeforeAttributes(defines: MaterialDefines, _scene: Scene, mesh: AbstractMesh) {
     defines.PANES = glaze(mesh).length > 0
+    defines.PROFILE_PANES = mesh.isVerticesDataPresent('profilePane')
   }
   override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh) {
     if (mesh.isVerticesDataPresent('pane')) attributes.push('pane', 'paneRise')
+    if (mesh.isVerticesDataPresent('profilePane')) attributes.push('profilePane')
   }
   override getUniforms() {
     return {
@@ -101,29 +110,13 @@ class Glazing extends MaterialPluginBase {
   override getCustomCode(stage: string): Record<string, string> {
     if (stage === 'vertex')
       return {
-        CUSTOM_VERTEX_DEFINITIONS: `
-          #ifdef PANES
-          attribute vec4 pane;
-          attribute vec3 paneRise;
-          flat varying vec3 paneFace,paneAcross,paneUp;
-          #endif`,
-        CUSTOM_VERTEX_MAIN_END: `
-          #ifdef PANES
-          paneFace=vec3(pane.w,length(pane.xyz),length(paneRise));
-          // A helper lane beside a wall can sample the neighbouring atlas
-          // sheet. Never feed normalize(0) into the roughness derivatives.
-          paneAcross=pane.w>0.?normalize(mat3(finalWorld)*pane.xyz):vec3(0.);
-          paneUp=pane.w>0.?normalize(mat3(finalWorld)*paneRise):vec3(0.,1.,0.);
-          #ifdef THIN_INSTANCES
-          paneFace.yz=vec2(length(mat3(world0.xyz,world1.xyz,world2.xyz)*pane.xyz),length(mat3(world0.xyz,world1.xyz,world2.xyz)*paneRise));
-          paneFace.x+=mod(mod(floor(world3.x+.5),211.)*13.+mod(floor(world3.y+world3.z+.5),199.)*29.,401.);
-          #endif
-          #endif`,
+        CUSTOM_VERTEX_DEFINITIONS: paneInputs,
+        CUSTOM_VERTEX_MAIN_END: paneVertex,
       }
     return {
       CUSTOM_FRAGMENT_DEFINITIONS: `
         #ifdef PANES
-        flat varying vec3 paneFace,paneAcross,paneUp;
+        ${paneFragment}
         ${glassGLSL}
         #endif`,
     }

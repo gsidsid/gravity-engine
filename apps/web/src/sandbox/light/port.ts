@@ -87,7 +87,7 @@ export const portVertex = {
   definitions: `varying vec3 lumenP,lumenN;`,
   end: String.raw`
   {
-    #ifdef THIN_INSTANCES
+    #if defined(THIN_INSTANCES) && !defined(PROFILE_PANES)
       vec3 lumenScale=vec3(length(world0.xyz),length(world1.xyz),length(world2.xyz));
     #else
       vec3 lumenScale=vec3(1.);

@@ -36,7 +36,12 @@ import { halls, storage } from './layout'
 // scene in agreement. The site still uses Babylon's light loop, sun PCF,
 // fog, relief normal and standard texture pipeline.
 const functions = String.raw`
-  varying vec3 siteP, siteN, componentP;
+  varying vec3 siteP, siteN;
+  #ifdef PROFILE_PANES
+    #define componentP lumenP
+  #else
+    varying vec3 componentP;
+  #endif
   #ifdef MOTOR_TRACTION
     varying vec2 motorLights;
   #endif
@@ -485,7 +490,10 @@ export class PortFinish extends MaterialPluginBase {
         // PortDeck and PortStreet inject the chart curvature into a
         // StandardMaterial. Supply the same coefficient as the terrain.
         CUSTOM_VERTEX_DEFINITIONS: '\n#ifndef BEND\n' + bend() + '\n#endif\n' + curve + (this.surfaces ? portVertex.definitions : '') + String.raw`
-          varying vec3 siteP,siteN,componentP;
+          varying vec3 siteP,siteN;
+          #ifndef PROFILE_PANES
+            varying vec3 componentP;
+          #endif
           #ifdef CITY_SHAPES
             attribute float cityDrawing;
             uniform highp sampler2D cityShapes;
@@ -509,7 +517,7 @@ export class PortFinish extends MaterialPluginBase {
           #if defined(CITY_SHAPES) && defined(THIN_INSTANCES)
           ${wallVertex}
           #endif
-          #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL)
+          #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL) && !defined(PROFILE_PANES)
           if(uv.y < -1.87 && uv.y > -3.45){
             float phase=world3.x*.751+world3.z*.523;
             float scan=sin(phase+.987*portTime);
@@ -536,10 +544,12 @@ export class PortFinish extends MaterialPluginBase {
         // The picture of a distant street bends with its own ground vertex.
         CUSTOM_VERTEX_UPDATE_WORLDPOS: 'worldPos.y-=fall(worldPos.xyz);',
         CUSTOM_VERTEX_MAIN_END: String.raw`
-      #ifdef CITY_SHAPES
-        componentP=positionUpdated;
-      #else
-        componentP=position;
+      #ifndef PROFILE_PANES
+        #ifdef CITY_SHAPES
+          componentP=positionUpdated;
+        #else
+          componentP=position;
+        #endif
       #endif
       #ifdef PORT_FACE
         fitted=portFace;
