@@ -20,6 +20,12 @@ export function capture(
   prefix: Placements,
   streamed: ReturnType<typeof tiles>,
 ) {
+  // The flight probe writes the back cube while the front one remains
+  // in use. A lone target still supports the original initialization and
+  // teleport safeguards, including callers without a flight observer.
+  const flight = target.metadata?.observation as {
+    origin: Vector3; instant: boolean; pending: boolean
+  } | undefined
   const buckets = Array.from({ length: 6 }, (): AbstractMesh[] => [])
   const anchor = Vector3.Zero(),
     request = Vector3.Zero(),
@@ -45,6 +51,7 @@ export function capture(
   }
   const invalidate = () => {
     previous = null
+    if (flight) flight.instant = true
     target.resetRefreshCounter()
   }
   let pending: { remove(): void } | undefined
@@ -64,7 +71,7 @@ export function capture(
   // splitting nearby, stationary silhouettes across two viewpoints at seams.
   const begin = target.onBeforeBindObservable.add(
     () => {
-      const origin = scene.metadata?.gravityRadianceOrigin as Vector3 | undefined
+      const origin = flight?.origin ?? scene.metadata?.gravityRadianceOrigin as Vector3 | undefined
       const list = target.renderList
       if (!origin || !list || !drawing()) return
       const ground = scene.getMeshByName('Geological surface')
@@ -74,10 +81,9 @@ export function capture(
       request.copyFrom(origin)
       origin.subtractToRef(delta, delta)
       if (
-        !previous ||
         list.length < 36 ||
-        ground !== lastGround ||
-        Vector3.DistanceSquared(delta, anchor) > 64 ** 2
+        (flight ? flight.instant :
+          !previous || ground !== lastGround || Vector3.DistanceSquared(delta, anchor) > 64 ** 2)
       ) {
         bits = all
         left = 0
@@ -96,6 +102,7 @@ export function capture(
         bits = pairs[3 - left]
         --left
       }
+      if (flight) flight.pending = left > 0
       if (ground !== lastGround) dropTerrain()
       // A short list can still contain the whole terrain. Let the first
       // capture of each basin run before preparing its per-face ranges.
@@ -112,7 +119,7 @@ export function capture(
     while (banks.length) banks.pop()!.endReflection()
   }
   const select: NonNullable<typeof target.getCustomRenderList> = (face, list, count) => {
-    const origin = scene.metadata?.gravityRadianceOrigin
+    const origin = flight?.origin ?? scene.metadata?.gravityRadianceOrigin
     if (!origin || !list || !drawing()) return null
     if (face === 0) {
       endBanks()
@@ -158,6 +165,7 @@ export function capture(
   return () => {
     endBanks()
     restoreOrigin()
+    if (flight) flight.pending = false
     streamed?.restore()
     prefix.restore()
     removed.remove()

@@ -637,3 +637,41 @@ test('terrain face streams retain every potentially visible triangle, share guar
     engine.dispose()
   }
 })
+
+test('the inactive cube finishes one anchored view through fast continuous travel before publication', () => {
+  const { start, end, scene, cube, control } = fixture()
+  const eye = scene.metadata.gravityRadianceOrigin
+  const field = {origin:Vector3.Zero(),instant:true,pending:false}
+  cube.metadata = {observation:field}
+  let x=0
+  const ground={parent:{getWorldMatrix:()=>translation(-x)}}
+  scene.getMeshByName=()=>ground
+  const list=Array.from({length:48},()=>block(null,0,100))
+  function draw(travel){
+    x=travel
+    start()
+    cube.renderList=list
+    cube.onBeforeBindObservable.notifyObservers(cube)
+    const anchor=field.origin.x+x
+    let mask=0
+    for(let i=0;i<6;i++){
+      cube.getCustomRenderList(i,list,list.length)
+      if(!cube.skipInitialClear)mask|=1<<i
+      cube.onAfterRenderObservable.notifyObservers(i)
+    }
+    cube.onAfterUnbindObservable.notifyObservers(cube)
+    end()
+    assert.equal(eye.x,0)
+    assert.equal(field.origin.x,0)
+    return [mask,field.pending,anchor]
+  }
+  assert.deepEqual(draw(0),[63,false,0])
+  field.instant=false
+  assert.deepEqual(draw(138),[3,true,138])
+  assert.deepEqual(draw(165),[48,true,138])
+  assert.deepEqual(draw(199),[12,false,138])
+  assert.deepEqual(draw(301),[3,true,301])
+  field.instant=true
+  assert.deepEqual(draw(1600),[63,false,1600])
+  control.dispose()
+})

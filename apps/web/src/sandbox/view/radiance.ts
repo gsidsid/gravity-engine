@@ -14,62 +14,112 @@ export function createRadiance(scene:Scene,station:TransformNode){
  const engine=scene.getEngine()
  if(engine.version<2)return
  const size=engine.getRenderWidth()>1100?128:64
- const probe=new ReflectionProbe('Forward observation',size,scene,true,false,false)
  const sky=scene.getMeshByName('sky')!
- const rtt=probe.cubeTexture,position=new Vector3()
+ const seen=Vector3.Zero(),previous=Vector3.Zero(),now=Vector3.Zero(),original=Vector3.Zero()
+ const focusAt=Vector3.Zero()
  scene.metadata??={}
  scene.metadata.gravityRadianceTarget='vessel'
- scene.metadata.gravityRadianceOrigin=probe.position
- // The visible skydome follows the camera. It must instead be centred on
- // the vehicle during all six faces or the horizon would swim in the glass.
+ scene.metadata.gravityRadianceOrigin=seen
  const glimpse=new Vector4(),none=new Vector4()
- // The ground hands itself to the light stage unlit, but this picture needs it lit.
- const light=(v:Vector4)=>{for(const m of rtt.renderList??[])if(m.material instanceof ShaderMaterial)m.material.setVector4('glimpse',v)}
- rtt.onBeforeBindObservable.add(()=>{
-    const frame=pipelineOf(scene)?.frame
-    if(frame){
-     const sun=.3183/2.9 // the light stage multiplies this picture by its skyGain
-     light(glimpse.set(frame.sun.r*sun,frame.sun.g*sun,frame.sun.b*sun,.25*frame.shown))
-    }
-    scene.metadata.portCapture=true
-    position.copyFrom(sky.position)
-    sky.position.copyFrom(probe.position);sky.computeWorldMatrix(true)
+ // Publish only after all six faces have the same viewpoint. Otherwise a
+ // half-complete cube reaches even matte surfaces through the mip chain.
+ function observation(){
+   const probe=new ReflectionProbe('Forward observation',size,scene,true,false,false)
+   const rtt=probe.cubeTexture
+   const field={origin:probe.position,pending:false,instant:true}
+   rtt.metadata={...rtt.metadata,observation:field}
+   const light=(v:Vector4)=>{
+     let prior
+     for(const m of rtt.renderList??[]){
+       const material=m.material
+       if(material!==prior&&material instanceof ShaderMaterial)material.setVector4('glimpse',v)
+       prior=material
+     }
+   }
+   rtt.onBeforeBindObservable.add(()=>{
+     const frame=pipelineOf(scene)?.frame
+     if(frame){
+       const sun=.3183/2.9
+       light(glimpse.set(frame.sun.r*sun,frame.sun.g*sun,frame.sun.b*sun,.25*frame.shown))
+     }
+     scene.metadata.portCapture=true
+     original.copyFrom(sky.position)
+     sky.position.copyFrom(probe.position)
+     sky.computeWorldMatrix(true)
+   })
+   rtt.onAfterUnbindObservable.add(()=>{
+     light(none)
+     scene.metadata.portCapture=false
+     sky.position.copyFrom(original)
+     sky.computeWorldMatrix(true)
+     // Babylon also binds and unbinds for a readiness check. No pixels
+     // were rendered then, even though the same callbacks run.
+     if(!field.pending&&!scene._viewHistoryIsReadOnly){
+       scene.metadata.gravityRadiance=rtt
+       seen.copyFrom(probe.position)
+       const frame=pipelineOf(scene)?.frame
+       if(frame)frame.sky=rtt
+     }
+   })
+   probe.refreshRate=0
+   return {probe,rtt,field}
+ }
+ const a=observation(),b=observation()
+ let write=a,warmed=false,last=-Infinity,lastView='',root:TransformNode|undefined
+ const off=()=>{
+   const i=scene.customRenderTargets.indexOf(write.rtt)
+   if(i!==-1)scene.customRenderTargets.splice(i,1)
+ }
+ const restored=engine.onContextRestoredObservable.add(()=>{
+   delete scene.metadata.gravityRadiance
+   lastView=''
+   last=-Infinity
  })
- rtt.onAfterUnbindObservable.add(()=>{
-    light(none)
-    scene.metadata.portCapture=false
-    sky.position.copyFrom(position);sky.computeWorldMatrix(true)
-    scene.metadata.gravityRadiance=rtt
- })
- probe.refreshRate=0
- let warmed=false,last=-Infinity,lastView='',root:TransformNode|undefined
- const off=()=>{const i=scene.customRenderTargets.indexOf(rtt);if(i!==-1)scene.customRenderTargets.splice(i,1)}
  function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3){
    scene.metadata.gravityRadianceTarget=active?'vessel':'none'
-   if(!active){off();lastView='';return}
-   if(!warmed&&sky.isReady(true)){warmed=true;last=-Infinity}
-   if(lastView!==view||root!==ground){
-     root=ground;lastView=view;last=-Infinity
-     if(!scene.customRenderTargets.includes(rtt))scene.customRenderTargets.push(rtt)
-   }
-   // The light stage reads the sky from it alone, so a coarser step is enough.
+   if(!active){off();lastView='';last=-Infinity;return}
+   if(!warmed&&sky.isReady(true)){warmed=true;last=-Infinity;lastView=''}
+   if(focus)now.copyFrom(focus)
+   else now.setAll(0)
+   if(ground)now.subtractInPlace(ground.position)
+   // At 535 m/s a quarter-second between scheduled captures is 134 m.
+   // Detect jumps between consecutive frames in terrain space. Comparing
+   // two captures instead forced all six faces on every ordinary flight.
+   const instant=!warmed||!scene.metadata.gravityRadiance||lastView!==view||root!==ground||
+     Vector3.DistanceSquared(previous,now)>64**2
+   previous.copyFrom(now)
+   root=ground
+   lastView=view
+   // Keep the requested frame moving with the translated chart. The
+   // capture adapter anchors subsequent pairs to the first pair's eye.
+   if(!instant&&write.field.pending)return
    const lumen=!!pipelineOf(scene)
-   // The same probe can ride the observer target. Following an apron or
-   // airborne vehicle no longer reflects a sky several kilometres away.
-   const moved=focus?Vector3.DistanceSquared(probe.position,focus)>(lumen?50*50:8*8):probe.position.lengthSquared()>0
-   // Throttle cube capture independently from direct and specular lighting.
-   // A time jump, payload or camera change invalidates the previous capture.
-   if(!warmed||moved||Math.abs(time-last)>(ground?.25:.8)||!scene.metadata.gravityRadiance){
-     // The sample origin is the last capture, not the live eye. Updating
-     // it every frame would lose cumulative movement while time is paused.
-     if(focus)probe.position.copyFrom(focus)
-     else probe.position.setAll(0)
-     const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
-     // A mesh that reads the capture must never draw into it.
-     probe.renderList=[sky,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
-     rtt.resetRefreshCounter()
-     last=time
+   const moved=focus?Vector3.DistanceSquared(focusAt,focus)>(lumen?50*50:8*8):focusAt.lengthSquared()>0
+   if(!instant&&!moved&&Math.abs(time-last)<=(ground?.25:.8))return
+   if(scene.metadata.gravityRadiance===write.rtt){
+     off()
+     write=write===a?b:a
    }
+   if(!scene.customRenderTargets.includes(write.rtt))scene.customRenderTargets.push(write.rtt)
+   if(focus)focusAt.copyFrom(focus)
+   else focusAt.setAll(0)
+   write.probe.position.copyFrom(focusAt)
+   write.field.instant=instant
+   write.field.pending=false
+   const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
+   // A mesh that reads the capture must never draw into it.
+   write.probe.renderList=[sky,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
+   write.rtt.resetRefreshCounter()
+   last=time
  }
- return {update,dispose(){off();delete scene.metadata.gravityRadiance;delete scene.metadata.gravityRadianceOrigin;delete scene.metadata.portCapture;delete scene.metadata.gravityRadianceTarget;probe.dispose()}}
+ return {update,dispose(){
+   off()
+   restored.remove()
+   delete scene.metadata.gravityRadiance
+   delete scene.metadata.gravityRadianceOrigin
+   delete scene.metadata.portCapture
+   delete scene.metadata.gravityRadianceTarget
+   a.probe.dispose()
+   b.probe.dispose()
+ }}
 }
