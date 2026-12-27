@@ -132,6 +132,8 @@ ${wandererView}
 ${cloudBank}
 ${highIce}
 ${approach}
+// Reflections do without the snow of the season.
+float snowFrom(vec3 g){return 99.;}
 ${planetView}
 // Most frames find it all in a picture that was drawn before.
 uniform float planetDrawn;
@@ -450,7 +452,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       scene,
       planetOnly,
       planetOnlyUniforms,
-      [...globeSamplers, 'wayMap', 'cloudVolume'],
+      [...globeSamplers, 'wayMap', 'cloudVolume', 'skyMap'],
       Constants.TEXTUREFORMAT_RGBA,
       false,
       { name: 'planet picture', keep: planetKept, fine: 1 },
@@ -459,11 +461,12 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     drawWhole = (camera, way) => {
       // Lower down the ground itself hides all of it but its edge.
       if (!above || aloft < edge) return
-      const { axes } = globe.weather
+      const { axes, sky: chart } = globe.weather
       const ready = all.draw(camera, placeOf(axes), (effect) => {
         effect.setVector3('center', middleOf).setVector3('sun', toSun)
         effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000)
         globe.lend(effect, true)
+        effect.setTexture('skyMap', chart)
         effect.setFloat('wayDrawn', way ? 1 : 0).setTexture('wayMap', way?.texture ?? noise)
         if (way) effect.setMatrix('wayView', way.toScreen)
         effect.setFloat('banksDrawn', 1).setMatrix('bankView', banks.toScreen)
