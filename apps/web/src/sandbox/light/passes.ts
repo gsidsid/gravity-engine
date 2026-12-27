@@ -11,6 +11,7 @@ import { lampsGLSL } from './lamps'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
 import { iceLight } from '../sky/approach'
+import { cloudFace } from '../sky/cloudscape'
 
 const head = `
 precision highp float;
@@ -679,6 +680,7 @@ uniform sampler2D cloudLight,cloudAway;
 uniform mat4 cloudView;
 uniform vec3 sunward;
 ${iceLight}
+${cloudFace}
 void main(){
   float z=texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).r;
   if(z>=1.)discard;
@@ -689,15 +691,14 @@ void main(){
   vec2 spot=there.xy/there.w*.5+.5,rim=.5/vec2(textureSize(cloudLight,0)),side=rim*vec2(1.,-1.);
   vec4 bank=.25*(textureLod(cloudLight,spot+rim,0.)+textureLod(cloudLight,spot-rim,0.)
     +textureLod(cloudLight,spot+side,0.)+textureLod(cloudLight,spot-side,0.));
-  vec2 far=.25*(textureLod(cloudAway,spot+rim,0.).rg+textureLod(cloudAway,spot-rim,0.).rg
-    +textureLod(cloudAway,spot+side,0.).rg+textureLod(cloudAway,spot-side,0.).rg);
+  vec3 far=.25*(textureLod(cloudAway,spot+rim,0.).rgb+textureLod(cloudAway,spot-rim,0.).rgb
+    +textureLod(cloudAway,spot+side,0.).rgb+textureLod(cloudAway,spot-side,0.).rgb);
   // The ice high above stands behind every mountain.
   bank=vec4(bank.rgb-far.g*iceLight(sunward.y),bank.a+far.g);
   float body=1.-bank.a;
   if(body<.004)discard;
-  float away=far.r/body;
   // A slope that rises into a cloud sinks into it softly.
-  float before=smoothstep(.8,1.1,length(ray)*.001/max(.001,away));
+  float before=cloudBefore(far,body,length(ray)*.001);
   // Inside a cloud the ship stays in sight of a lens that follows it.
   before*=smoothstep(.08,.6,length(ray)*.001);
   if(before<=0.)discard;
@@ -723,6 +724,7 @@ vec3 toY(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(
 vec3 fromY(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
 vec3 calm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
 vec3 wake(vec3 c){return c/max(.001,1.-max(c.r,max(c.g,c.b)));}
+${cloudFace}
 // What the sky shows is not all infinitely far away: the ground of the planet from
 // high above, and clouds. In metres.
 float skyDepth(vec3 ray){
@@ -734,9 +736,9 @@ float skyDepth(vec3 ray){
   vec4 there=cloudView*vec4(ray,0.);
   vec2 spot=there.xy/max(1e-6,there.w)*.5+.5;
   if(cloudy>.5&&there.w>0.&&all(lessThan(abs(spot-.5),vec2(.5)))){
-    vec2 far=textureLod(cloudAway,spot,0.).rg;
+    vec3 far=textureLod(cloudAway,spot,0.).rgb;
     float body=1.-textureLod(cloudLight,spot,0.).a-far.g;
-    if(body>.12)away=min(away,1000.*far.r/body);
+    if(body>.12)away=min(away,1000.*cloudFace(far,body));
   }
   return away;
 }
@@ -779,11 +781,12 @@ void main(){
   vec3 P=worldAt((vec2(front)+.5)/full,depth);
   // Clouds lie over the ground too, but not over a ship close by.
   float solid=distance(P,observer[3].xyz);
-  bool open=nearest>=.9999995;
+  bool open=nearest>=.9999995,veiled=false;
   if(open||cloudy>.5&&solid>600.){
     vec3 ray=(P-observer[3].xyz)/solid;
     float away=skyDepth(ray);
-    if(open||away<.8*solid)P=observer[3].xyz+ray*away;
+    veiled=!open&&away<solid;
+    if(open||veiled)P=observer[3].xyz+ray*away;
   }
   vec4 c=body>=0&&body<int(bodies)&&!ship?bodyBefore[body]*vec4(P,1.):before(P,ship);
   // Displacement of the nearest surface, applied to this output pixel.
@@ -799,7 +802,7 @@ void main(){
   float swaying=code/8==${restless}?1.:(code&7)==3?smoothstep(1.,14.,gale):0.;
   // So does ground under blowing snow or sand.
   swaying=max(swaying,smoothstep(.02,.3,blown));
-  if(moving>.5||nearest>=.9999995||swaying>0.){
+  if(moving>.5||open||veiled||swaying>0.){
     float reach=mix(1.6,1.,clamp(speed*.2+.5*swaying,0.,1.));
     vec3 lo=mean-square*reach,hi=mean+square*reach;
     lo=min(lo,now);hi=max(hi,now);
