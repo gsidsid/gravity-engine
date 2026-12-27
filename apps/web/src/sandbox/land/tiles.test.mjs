@@ -257,6 +257,38 @@ test('a delayed first turn retains both 2 m families at the approaching diagonal
   }
 })
 
+test('a low departure can turn across the second 2 m family during an interrupted survey', (t) => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const floor = k => decode(packed[0], k, () => 0)
+  const { tiles, eye, root, queue, answer } = replay(t, [], 'atlas', floor, undefined, () => .002)
+  const draw = velocity => {
+    root.position.set(36 - eye.x, 16 - eye.y, -40 - eye.z)
+    tiles.update(eye, velocity, new Vector3(-.6, -.2, .75))
+  }
+  eye.set(-604, 215, -2480)
+  for (let i = 0; i < 30; i++) {
+    now += 16
+    draw(new Vector3(3, -.6, 0))
+    for (let n = 0; n < 8 && queue.length; n++) answer(queue[0])
+  }
+  assert.ok(tiles.stats.lensReady)
+  // Reserve releases on the first input. Pause replies for a third of a
+  // second while the new survey starts, then take 24 packets per second.
+  const course = new Vector3(-80, 0, -529)
+  for (let frame = 1; frame <= 40; frame++) {
+    now += 1000 / 24
+    for (let n = 0; n < (frame === 1 ? 7 : frame <= 8 ? 0 : 1) && queue.length; n++) answer(queue[0])
+    eye.x += course.x/24
+    eye.z += course.z/24
+    eye.y = Math.min(336, eye.y + 14)
+    draw(course)
+    assert.equal(tiles.stats.metres, 2, 'coarse camera grid at ' + frame)
+    assert.ok(tiles.stats.covered && tiles.stats.lensReady)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+})
+
 test('water needs a complete height atlas and a dry footprint on the surface in use', (t) => {
   const { eye, tiles, queue, answer } = replay(t, [], 'atlas')
   tiles.update(eye)
