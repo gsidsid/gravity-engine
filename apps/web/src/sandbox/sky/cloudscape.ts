@@ -459,14 +459,23 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
   float whole=finish-start,grow=pow((finish+.25)/(start+.25),1./count);
   float thick=mix(5.5,2.6,heapy)*1.9/deep,cosine=dot(d,toSun),wide=1.-heapy;
   float forward=min(2.4,.6*lobeOf(cosine,.72)+.4*lobeOf(cosine,-.2));
-  vec3 middle=origin+d*(start+.35*whole);
-  Middle place=placeAt(middle.xz);
+  // What changes slowly is looked up now and then, and evenly between.
+  float ahead=(start+.25)*grow*grow*grow-.25;
+  Middle place,here=placeAt(origin.xz+d.xz*start),next=placeAt(origin.xz+d.xz*ahead);
   float trans=1.,mean=0.,from=start;
   cloudFront=1e3;
   vec3 sum=vec3(0.);
-  if(place.c>.002)for(int i=0;i<18;i++){
+  for(int i=0;i<18;i++){
+    int part=i%3;
+    if(part==0&&i>0){
+      ahead=(from+.25)*grow*grow*grow-.25;
+      here=next;next=placeAt(origin.xz+d.xz*ahead);
+    }
     float to=(from+.25)*grow-.25,walk=to-from,t=from+walk*mix(shift,.5,.8*smoothstep(4.,14.,from));
     from=to;
+    if(max(here.c,next.c)<=.002)continue;
+    float m=(float(part)+.5)/3.;
+    place=Middle(mix(here.c,next.c,m),mix(here.wide,next.wide,m),mix(here.fold,next.fold,m));
     vec3 q=origin+d*t;
     q.y=y+e*t+a*t*t;
     float h=(q.y-bottom)/deep,lod=clamp(log2(max(t*.0022,.2*walk)/max(.1,cloudCell)*56.),0.,7.);
@@ -650,6 +659,10 @@ void main(){
   }
   vec4 room=.12*(high-low)+.002,old=oldAt(seat),kept=clamp(old,low-room,high+room);
   float agree=1.-smoothstep(.02,.2,abs(old.a-kept.a)),share=fresh?.5:1.;
+  // What something else covered until now starts soft and sharpens. Held to the
+  // new points around it, it would stand there in blocks.
+  vec4 apart=abs(old-kept)/vec4(.1+high.rgb,1.);
+  kept=mix(kept,light,smoothstep(.02,.2,max(max(apart.r,apart.g),max(apart.b,apart.a))));
   vec4 there=textureLod(oldBeside,seat,0.);
   // Distances are told apart from the cover before they are mixed.
   float gone=1.-old.a-veiled*there.g;
