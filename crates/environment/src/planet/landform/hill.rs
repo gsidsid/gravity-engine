@@ -30,7 +30,8 @@ struct Hill {
 /// The hill of a cell, if the ground passes through it and holds one.
 /// `groups` tells how many a place has, 0 to 1.
 fn hill(seed: u32, radius_m: f64, c: [i64; 3], groups: &dyn Fn(V) -> f64) -> Option<Hill> {
-    let own = hash(seed ^ mix(0x6b1f), c[0], c[1], c[2]);
+    // `hash` alone gives a cell and its mirror image the same number.
+    let own = hash(seed ^ mix(0x6b1f ^ c[1] as u32), c[0], c[1], c[2]);
     let by = spread(own);
     let at: V = std::array::from_fn(|a| (c[a] as f64 + 0.5 + 0.45 * by[a]) * CELL_M);
     let long = dot(at, at).sqrt();
@@ -152,5 +153,58 @@ pub(super) fn hills(
     Grad {
         v: all.v,
         g: super::tangent(n, all.g),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const R: f64 = 1e6;
+    fn spot(x: f64, y: f64) -> V {
+        let at = [R, x, y];
+        mul(at, R / dot(at, at).sqrt())
+    }
+
+    #[test]
+    fn hills_are_rare_and_each_has_its_own_outline() {
+        let mut all = vec![];
+        for j in -40..40 {
+            for k in -40..40 {
+                for i in 141..144 {
+                    all.extend(hill(7, R, [i, j, k], &|_| 0.2));
+                }
+            }
+        }
+        // One in more than a hundred square kilometres.
+        assert!((150..700).contains(&all.len()), "{}", all.len());
+        let outlines: std::collections::HashSet<_> = all.iter().map(|h| h.own).collect();
+        assert_eq!(outlines.len(), all.len());
+        let peaks = all.iter().filter(|h| h.peak > 0.5).count();
+        assert!(peaks > all.len() / 3 && peaks < all.len());
+    }
+
+    #[test]
+    fn slopes_are_exact_and_no_foot_ends_in_a_step() {
+        let high = |x: f64| hills(7, R, spot(x, 0.7 * x), 0., &|_| 1.);
+        let (mut most, mut before) = (0_f64, high(0.).v);
+        for i in 1..40_000 {
+            let x = f64::from(i);
+            let here = high(x);
+            assert!((here.v - before).abs() < 4., "{} m at {i}", here.v - before);
+            before = here.v;
+            most = most.max(here.v);
+            if i % 50 == 0 && here.v > 0. {
+                let at = spot(x, 0.7 * x);
+                let go = |by: f64| hills(7, R, add(at, [0., by, 0.]), 0., &|_| 1.).v;
+                let found = (go(0.01) - go(-0.01)) / 0.02;
+                assert!(
+                    (found - here.g[1]).abs() < 0.01,
+                    "{found} {} at {i}",
+                    here.g[1]
+                );
+            }
+        }
+        assert!(most > 100., "{most}");
     }
 }
