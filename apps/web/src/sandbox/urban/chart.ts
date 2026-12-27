@@ -93,6 +93,40 @@ export function building(ward:Ward, address:Address):UrbanLot {
 export type Range={x:number,z:number,radius:number,exact?:boolean}
 const beyond=(p:Range,x:number,z:number,r:number)=>Math.abs(p.x-x)>p.radius+r||Math.abs(p.z-z)>p.radius+r
 
+// Keep the original rows and their draw order. The navigator can turn or
+// change range inside this larger square without walking the whole capital.
+// Each row still passes its original range and 5 km skyline tests below.
+type RadarWindow = Pick<Capital,'wards'|'galleries'|'walks'> & {
+  area:Range
+  motorway?:boolean
+  orbit?:boolean
+}
+const windows=new WeakMap<Capital,RadarWindow>()
+function outsideWalk(range:Range,row:Capital['walks'][number]){
+  return row[7]===4?beyond(range,(row[0]+row[3])*.5,(row[2]+row[5])*.5,812):beyond(range,row[0],row[2],340)
+}
+function nearby(city:Capital,range:Range){
+  const known=windows.get(city)
+  if(known){
+    const {x,z,radius}=known.area
+    if(Math.max(Math.abs(x-range.x),Math.abs(z-range.z))+range.radius<radius-1)return known
+  }
+  // Three 512 m terrain tiles of headroom. Only the current window
+  // is retained and a metre of slack guards the floating point bounds.
+  const area={x:range.x,z:range.z,radius:range.radius+1536}
+  const rows:RadarWindow={
+    area,
+    wards:city.wards.filter(w=>!beyond(area,w[0],w[1],w[2]+w[3])),
+    galleries:city.galleries?.filter(pair=>{
+      const w=city.wards[pair[0]]
+      return !beyond(area,w[0],w[1],450)
+    }),
+    walks:city.walks.filter(row=>!outsideWalk(area,row)),
+  }
+  windows.set(city,rows)
+  return rows
+}
+
 /** The aircraft survey consumes full obstruction boxes. Plants only need
  * the perimeter. The radar can request a smaller chart around the pilot. */
 export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=false):Generator<{box:StationBox|UrbanLot,ward?:Ward,polygon?:number[][]}>{
@@ -113,7 +147,11 @@ export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=
     for(const [i,j,w,l,h] of wings)yield {box:point(i,j,w,l,y,h)}
   }
   const plazas=perimeter?undefined:plazaPlan(city)
-  for(const w of city.wards){
+  // Large overview charts, full obstruction tests and grouped surveys
+  // already visit most rows. Do not retain a copy of their address list.
+  const window=range&&!perimeter&&!grouped&&!range.exact&&range.radius<=16000?nearby(city,range):undefined
+  const rows=window??city
+  for(const w of rows.wards){
     const [x,z,u,v,y,embed,c,s,first,count]=w
     if(range&&beyond(range,x,z,u+v))continue
     // The grouped sampler expands the original addresses itself. Expand
@@ -152,23 +190,28 @@ export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=
     }
   }
   if(city.gate)yield* gateBoxes(city.gate,range)
-  if(!perimeter)yield* motorwayBoxes(city,range)
-  if(!perimeter)yield* orbitBoxes(city,range)
-  for(const [i,j] of city.galleries??[]){
+  if(!perimeter){
+    // Each range filter here only removes boxes. An empty result in the
+    // larger window proves every contained query empty, too.
+    if(window)window.motorway??=!motorwayBoxes(city,window.area).next().done
+    if(window?.motorway!==false)yield* motorwayBoxes(city,range)
+    if(window)window.orbit??=!orbitBoxes(city,window.area).next().done
+    if(window?.orbit!==false)yield* orbitBoxes(city,range)
+  }
+  for(const [i,j] of rows.galleries??[]){
     const a=city.wards[i]
     if(range&&beyond(range,a[0],a[1],450))continue
     const {x,z,u,v,bottom,level,c,s}=section(a,city.wards[j])!
     yield {box:[x,z,u,v,bottom,level-bottom,c,s]}
   }
   if(!perimeter)yield* connectorBoxes(city,range)
-  for(const row of city.walks){
+  for(const row of rows.walks){
+    if(range&&outsideWalk(range,row))continue
     const [x,y,z,bx,by,bz,u,kind]=row
     if(kind===4){
-      if(range&&beyond(range,(x+bx)*.5,(z+bz)*.5,812))continue
       for(const box of cableBoxes(line(row)))yield {box}
       continue
     }
-    if(range&&beyond(range,x,z,340))continue
     const d=Math.hypot(bx-x,bz-z)
     yield {box:[(x+bx)/2,(z+bz)/2,u,d/2,Math.min(y,by)-4,Math.abs(y-by)+(kind===0?5.4:10.4),(bz-z)/d,(bx-x)/d]}
   }
