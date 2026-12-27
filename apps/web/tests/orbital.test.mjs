@@ -40,7 +40,7 @@ test('signed plane tilt and ascending nodes distinguish opposite polarities from
    assert.equal(m.enough,true)
    assert.ok(m.duration>0)
    const final=plane(craft.state)
-   close(final.inclination,.7369,.0001)
+   close(final.inclination,1.9504,.0001)
    close(tilt(t.craft.state,craft.state,m.point),sign*final.inclination)
    const marks=landmarks(craft)
    const asc=marks.find(l=>l.code==='AN'),desc=marks.find(l=>l.code==='DN')

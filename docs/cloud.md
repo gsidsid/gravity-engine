@@ -1,6 +1,6 @@
 # Work in the cloud
 
-For agents that each have their own machine and clone. GitHub is what you share: branches and pull requests. A coordinator hands out the tasks.
+For agents that each have their own machine and clone. Coordinate through GitHub branches and optional pull requests. A coordinator hands out the tasks.
 
 ## Start
 
@@ -26,25 +26,31 @@ cargo fetch --locked
 ```
 
 - **Protocol and transport:** `apt-get install protobuf-compiler`.
-- **Database tests:** `apt-get install postgresql-16`, and put `/usr/lib/postgresql/16/bin` on `PATH`. PostgreSQL does not start as root. If you are root, leave these tests to GitHub.
+- **Database tests:** `apt-get install postgresql-16`, and put `/usr/lib/postgresql/16/bin` on `PATH`. PostgreSQL does not start as root. Use a non-root account for database tests.
 - **Browser:** Node 24, `npm ci --prefix apps/host`, `npm ci --prefix apps/web` and `cargo install wasm-bindgen-cli --locked --version 0.2.105`. Set `GRAVITY_BROWSER=chromium` to use Playwright's Chromium.
 
 ## Check your work
 
 1. While you work, test only what you changed: `cargo test --locked -p PACKAGE`. `./gravity check --affected PATH` lists what depends on it.
-2. Before each push, run `tools/ci.sh changed`. It checks format, lints and tests of the packages that differ from `main`, and the types and unit tests of the web app if you changed it. It also runs the tests of `tools/`, and compiles everything if the root `Cargo.toml` or `Cargo.lock` changed. It does not test `examples/`, databases, the browser, or packages that depend on yours. Name another branch to compare with that one: `tools/ci.sh changed origin/work/graphics`.
+2. Choose the smallest checks that cover your change and its consumers. For broader changes, `tools/ci.sh changed` compares your branch with `origin/main`. To compare against a different branch, run `tools/ci.sh changed origin/work/graphics`.
 3. Before you merge a branch that joins several parts, run `npm run smoke` in `apps/web`. It flies the sandbox in a browser: into the cockpit and out, a climb, lost graphics and the start of an automatic landing. It does not wait for the touchdown: `node --test tests/port-operations.test.mjs` flies those to the ground in the flight worker. It fails on any page or shader error. It needs the web app's built engine package and takes about three minutes without a graphics card. `GRAVITY_CHROME` can name a Chromium to use.
-4. Push and open a pull request. No checks run on it and none block it, so your own test of what you changed is the only one before the merge. The full checks run on `main` afterwards.
+4. Record what ran, the results, and what you could not check. A push or pull request does not start a GitHub Actions run.
 
 A new package or profile also needs a place in the coverage map and in `tools/validation/suite.py`. `python3 tools/repository.py` names what is missing. After a change to dependencies, run `python3 -m tools.notices --write`.
 
-Many branches share GitHub's machines. Group your commits before you push. A newer run of a branch stops the older one. The checks on `main` always finish, and the newest commit waits behind them.
+### Occasional GitHub Actions runs
 
-If your machine cannot run steps 2 and 3, let GitHub do both, and name the branch that yours goes into. Leave out `-f` to compare with `main`:
+All repository workflows start by manual dispatch only. Keep automatic triggers off, including pushes, pull requests, branch patterns and schedules. Bring older branches up to date before pushing them, since GitHub reads push triggers from the branch being pushed.
+
+Use your development machine or sandbox for routine checks. When you need a GitHub runner, choose the smallest relevant workflow. Check `gh run list --branch work/TASK` first. Another run on the same branch can interrupt a teammate. Keep one run per task and cancel only your own.
+
+Manual dispatch requires a workflow file on the default branch. You can select a branch with `--ref`. A short check defaults to comparing with `main`. This example compares with `work/graphics`.
 
 ```sh
 gh workflow run short.yml --ref work/TASK -f base=work/graphics
 ```
+
+The full checks in `ci.yml` take about an hour. Reserve them for an occasional explicit request. Do not start them on a daily cadence or after every merge.
 
 ### Pictures
 
@@ -56,13 +62,22 @@ gh run list --workflow sandbox.yml --branch work/TASK
 gh run download RUN_ID --name browser-sandbox
 ```
 
-Workflows that take pictures use the same few Macs. Start them by hand, or on pushes to branches made for that kind of picture, such as `work/snow-*`. Never let them start on every push.
-
-Run this for every change that players can see, and look at the pictures yourself. Nobody else does it for you. Never quote speed from these machines.
+Mac runners are shared and billable. Start picture workflows only for a specific review. Inspect the pictures yourself and measure performance on representative hardware.
 
 ## Get it into main
 
-`main` changes through pull requests. Nobody pushes to it directly or rewrites its history.
+Contributors with write access may push directly to `main` without a pull request or required status checks. GitHub blocks force pushes and deletion of `main`.
+
+```sh
+git fetch origin main
+git log --oneline origin/main..HEAD
+git diff --stat origin/main...HEAD
+git push origin HEAD:main
+```
+
+If another change landed first, integrate it and recheck the affected work before retrying the fast-forward push. Never overwrite somebody else's commits.
+
+When a pull request is useful for review or coordination, use the following process.
 
 1. Say in the pull request what changed, how you checked it, and what is missing or untested.
 2. A different agent reads the change, runs its main test and comments with the result. All agents may share one GitHub account, so GitHub cannot tell them apart: sign the comment with the word **Reviewed**, the commit, the command and what you saw. Never use `gh pr comment --edit-last`. It overwrites the newest comment of the account, which may be another agent's. Edit your own by its id: `gh api -X PATCH repos/OWNER/REPO/issues/comments/ID -f body='…'`.
@@ -72,7 +87,7 @@ If you push again after the review, ask for another look. If `main` moved and yo
 
 If you change what a saved state holds, raise its version, such as `CUT_VERSION` in [`gravity-aero`](../crates/aero/src/lib.rs). Take a number that neither `main` nor another open pull request uses. Otherwise two different layouts share one number, and a program could misread an old state instead of refusing it.
 
-If the checks on `main` fail after your merge, fix that before you start something new. A red `main` does not stop other merges, but it hides the next fault.
+If you discover a regression after landing a change, fix it before starting something new.
 
 ## Keep out of the repository
 
@@ -82,7 +97,7 @@ It is public. Do not commit keys, private addresses, names or paths of someone's
 
 When you finish, stop or get stuck, send the coordinator:
 
-- branch, commit and pull request
+- branch, commit and optional pull request
 - what works now, in one or two sentences
 - the commands you ran and their results, including failures
 - limits, and what the next agent should do first
