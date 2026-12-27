@@ -1,6 +1,6 @@
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
-import { departureFamilies, firstView } from './departure.ts'
+import { departureFamilies, firstView, skyline } from './departure.ts'
 import { packedFields } from './tileFields.ts'
 import { GroundBounds } from './bounds.ts'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -486,9 +486,12 @@ export function createTiles(
       runway=undefined
       return
     }
-    runway??=survey.port
-      ? departureFamilies(eye,gaze,clearance,fine)
-      : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0)
+    if (!runway) {
+      runway = survey.port
+        ? departureFamilies(eye,gaze,clearance,fine)
+        : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0)
+      if (!survey.port && horizon) skyline(runway, eye, gaze, clearance < fine / 2)
+    }
     // Leave room for a bank across the course. Cover one family width
     // around a high eye, or half the diagonal at landing height where
     // 4 m siblings also need slots. Keep the rest of the ring for later.
@@ -1075,6 +1078,9 @@ export function createTiles(
       for (let x = -1; x < 1; x++) covered = visit(node(top, x, z), eye, found) && covered
     if (arriving && !dive && !demand) arriving = false
     if (!demand) sprint = false
+    // Draw the complete wings before release with the same stitched
+    // edges as the first moving frame, even if a rear neighbour lags.
+    else if (!survey?.port && runway?.length && lensReady && !departureMissing) sprint = true
     // A craft pitching over a ridge loses horizontal speed, but crosses
     // the detail boundary just as fast. Keep the stitched 2 m shoulder.
     const fast = Math.hypot(speed, course.y) > cell * quads

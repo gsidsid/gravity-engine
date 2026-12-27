@@ -528,6 +528,15 @@ test('a cold marsh departure holds the first two close bands through the bank', 
   assert.ok(gated && tiles.stats.lensReady && !tiles.stats.departureMissing)
   assert.ok(paid <= 264, 'too much launch work: ' + paid)
   delete canvas.dataset.launch
+  // Three points from the upper left of the chase view. The farthest
+  // lies outside the contact lattice, still inside the visible chart.
+  const checkHorizon = () => {
+    for (const [x,z,step] of [[-1295,-6052,32],[-4060,-13981,64],[-3889,-23387,128]]) {
+      const mesh = [...tiles.handoff.shown.keys()].find(n =>
+        Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z)
+      assert.ok(mesh && cell * 2 ** mesh.level <= step, 'coarse skyline at ' + [x,z])
+    }
+  }
   const start = now
   // Measured eye, ground clearance and packet counts during a 535 m/s
   // departure. The fourth 2 m sibling must be drawn before the bank.
@@ -548,6 +557,7 @@ test('a cold marsh departure holds the first two close bands through the bank', 
     for (let i = 0; i < count; i++) answer(queue[0])
     eye.set(x, 180 + h, z)
     draw(new Vector3(vx, vy, vz))
+    if (ms <= 1500) checkHorizon()
     assert.ok(tiles.stats.covered && tiles.stats.lensReady && tiles.stats.metres <= (h <= 256 ? 2 : 4),
       'coarse camera at ' + ms + ': ' + tiles.stats.metres)
   }

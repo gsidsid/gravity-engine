@@ -1,4 +1,4 @@
-import { cell, quads, detail, surveyReach } from './tile.ts'
+import { cell, quads, detail, surveyReach, top } from './tile.ts'
 import { supported } from './nearby.ts'
 
 // Resident sibling groups in front of a stationary ship. Use only the
@@ -86,8 +86,11 @@ export function firstView(
   const close = clearance < fine / 2 || gaze.y < -.45
   for (let level = close ? -1 : 1; level <= 2; level++) {
     const size = cell * quads * 2 ** level
-    const span = level > 0 ? .8 * detail * size : level === 0 ? 1.3 * fine : .55 * fine
-    for (const turn of [0, -2/3, 2/3, -1/3, 1/3]) {
+    // The next band begins fading at 87% of its split distance. Three
+    // bearings cover the larger 8 m crossing without reserving its
+    // outer flanks twice during a sharp bank.
+    const span = level > 0 ? .87 * detail * size : level === 0 ? 1.3 * fine : .5 * fine
+    for (const turn of level === 1 ? [0, -.5, .5] : [0, -2/3, 2/3, -1/3, 1/3]) {
       const r = span / Math.hypot(1, turn)
       const u = (dx + turn * dz) * r, v = (dz - turn * dx) * r
       const east = eye.x + u, south = eye.z + v
@@ -100,4 +103,31 @@ export function firstView(
     }
   }
   return plan
+}
+
+/** A shallow launch can expose both sides of the distant terrain before
+ * the first turn is measured. Sample the 32, 64 and 128 m bands that
+ * the close projection does not touch. Ground beyond the contact lattice
+ * still lies inside the outer wilderness chart. */
+export function skyline(
+  plan: ReturnType<typeof departureFamilies>,
+  eye: Direction,
+  gaze: Direction & { y: number },
+  low: boolean,
+) {
+  const length = Math.hypot(gaze.x, gaze.z)
+  if (!plan.length || length < .05 || gaze.y <= -.65) return
+  const dx = gaze.x / length, dz = gaze.z / length
+  for (const turn of [-.7, .7, 0]) {
+    // At low altitude the central ground is already prioritised.
+    for (let level = low && !turn ? 5 : 3; level <= 5; level++) {
+      const size = cell * quads * 2 ** level, span = .87 * detail * size
+      const r = span / Math.hypot(1, turn)
+      const x = Math.floor((eye.x + (dx + turn * dz) * r) / size)
+      const z = Math.floor((eye.z + (dz - turn * dx) * r) / size)
+      if (Math.max(-x, x + 1, -z, z + 1) * size > (cell * quads << top)) continue
+      if (!plan.some(p => p.level === level && p.x === x && p.z === z))
+        plan.push({ level, x, z, rank: span })
+    }
+  }
 }
