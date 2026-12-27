@@ -500,10 +500,13 @@ export function createTiles(
   function dispatch() {
     while (waiting < flying && issued < 2 * batch) {
       const next = wanted[0]
-      // A parked pilot can set off in any direction. After the actual
-      // landing grid is ready, refill just one group between pictures.
-      // Each new pose can still issue the full batch, including at rest.
-      if (stale && poised && waiting >= flying - 4 && (!next || next.rank > -.15)) return
+      // A parked pilot can set off in any direction. Even before the
+      // final contact reply, leave one family free when the only next
+      // job is speculative 2/4 m ground. A low launch can point straight
+      // out of the old view and cross a whole family before eight stale
+      // packets return. A moving eye still gets every slot immediately.
+      if (poised && waiting >= flying - 4 && (!next || next.rank > -.15) &&
+          (stale && lensReady || !survey?.port && next && next.n.level < 0)) return
       // A late frame can exhaust a full batch while the workers are
       // still receiving results. Allow one more only on the swept path
       // of a low pass. A burst of cache hits stays at the ordinary cap.
@@ -1100,7 +1103,7 @@ export function createTiles(
         }
       }
     }
-    poised = !moved && lensReady && !!reach && clearance < reach.two && speed < cell*quads/2
+    poised = !moved && !!reach && clearance < reach.two && speed < cell*quads/2
     stale = false
     dispatch()
     // Old empty requests must never evict a finished tile.
