@@ -84,18 +84,19 @@ const building = String.raw`
      }
    }else if(type==9){
      facGround(s,glow,pane,sunlit,p,size,e,l,px,seed+side,look,kindOf,paint,day);
+   }else if((type==1&&(ring||min(size.x,size.y)>1.9))||
+            (!ring&&type==2&&kindOf<1.5&&size.x>5.&&size.y>7.)){
+     // One call site keeps the compiler from inlining the room tracer
+     // separately for cylindrical, flat and lift-shaft windows.
+     float baySeed=ring?seed:seed+side*3.;
+     if(type==2){baySeed+=1.;look.x=.3;}
+     facWindows(s,glow,pane,sunlit,p,size,e,l,px,baySeed,look,paint,day);
    }else if(ring){
-     if(type==1)facWindows(s,glow,pane,sunlit,p,size,e,l,px,seed,look,paint,day);
-     else if(size.y>2.4&&wall.x>2.)facTank(s,p,size,px,seed+floor(wall.x*7.),look.w);
+     if(size.y>2.4&&wall.x>2.)facTank(s,p,size,px,seed+floor(wall.x*7.),look.w);
      else s.albedo*=1.-.3*facRuns(p,size.y-p.y,seed,wide);
-   }else if(type==1&&min(size.x,size.y)>1.9){
-     facWindows(s,glow,pane,sunlit,p,size,e,l,px,seed+side*3.,look,paint,day);
    }else if(type==1){
      s.albedo=vec3(.11,.12,.125);s.metal=.9;s.rough=.08;pane=1.;
      glow+=day*.06;
-   }else if(type==2&&kindOf<1.5&&size.x>5.&&size.y>7.){
-     // Stairs and lifts sit behind the solid part of a tower.
-     facWindows(s,glow,pane,sunlit,p,size,e,l,px,seed+side*3.+1.,vec4(.3,look.yzw),paint,day);
    }else if(type==3&&size.x>4.&&size.y>3.){
      float pitch=.32,k=1.-smoothstep(.06,.2,px.x),wave=fract(p.x/pitch);
      s.slope.x+=(step(.1,wave)*step(wave,.25)-step(.55,wave)*step(wave,.7))*.8*k;
