@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tree: [new]
+        tree: [old, new]
     runs-on: macos-15
     timeout-minutes: 60
     env:
@@ -40,11 +40,11 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Use the engine of main
+      - name: Use the trees without the light model
         if: matrix.tree == 'old'
         run: |
           cp apps/web/scripts/tour.json /tmp/tour.json
-          git checkout -q origin/main -- apps/web/src
+          git checkout -q origin/work/real-trees -- apps/web/src
           cp /tmp/tour.json apps/web/scripts/tour.json
       - name: Prepare tools
         run: |
@@ -65,7 +65,7 @@ jobs:
       - name: Take the views
         run: |
           cd apps/web
-          node scripts/tour.mjs artifacts/tour --only "${ONLY:-tree-spruce,tree-birch}" --query quality=high
+          node scripts/tour.mjs artifacts/tour --only "${ONLY:-tree-maple,tree-oak,tree-spruce,tree-birch}" --query quality=high
       - name: Publish the pictures on their own branch
         if: always()
         env:
