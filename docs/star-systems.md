@@ -77,7 +77,17 @@ The Earth comes out half under water clouds, Venus closed under acid from 56 km 
 
 ## Seas
 
-`Body::sea` is the share of the ground under the liquid that is stable there. The ground step sinks the land until that much of it lies under zero height. `History::sea` holds the colour of the liquid and where it freezes.
+`Body::sea` is the share of the ground under the liquid that is stable there. The ground step sinks the land until that much of it lies under zero height. `History::sea` holds the colour of the liquid and where it freezes. Its floor shows through where it is shallow, and its ice is pale with broken edges.
+
+`History::lands` says how land and sea are spread, so that no two worlds share their kind of coast:
+
+| Field | Low | High | Follows from |
+| --- | --- | --- | --- |
+| `many` | One great land | Thousands of islands | Plates gather land. A still crust has only swells |
+| `ragged` | Round shores | Bays within bays | Plates |
+| `chains` | -1: straits between lands | 1: arcs of islands | Plates grow arcs. Rain eats ice along cracks |
+| `bent` | Straight | Winding | Plates |
+| `lean` | Land everywhere | Land on one side | Chance. Where little liquid is, it gathers at one pole, as on Titan |
 
 ## Set something by hand
 
@@ -168,7 +178,7 @@ Not yet: drawing them in the game, clouds that drift, flight into the air.
 - Heights count from `radius_m` up. On the smallest moons the mean ground lies up to 7% of the radius above it, and the pull there is that much weaker.
 - Tides can make a small cold moon too active, since the rule takes every body to be soft inside. `sol.json` sets Mimas by hand.
 - Beside seas of water, heat from below makes plates fold up mountain chains. Rain cuts valleys. Snow lies where the year stays under 262 K. Life colours the land by the light of its star: green under a yellow one, nearly black under a red one.
-- Not there yet: river valleys, beds of rock, coasts that differ from world to world.
+- Not there yet: river valleys, beds of rock.
 
 ```sh
 cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.json Mars mars.ppm
