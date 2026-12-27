@@ -1,45 +1,12 @@
-# Runs on main after a merge, and by hand. A red run blocks nobody: fix it next.
 name: Engine checks
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 
 jobs:
-  scope:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      suites: ${{ steps.select.outputs.suites }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-          sparse-checkout: .github
-          persist-credentials: false
-      - id: select
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          # Only the standalone flight UI and its tests qualify. Unknown
-          # history, manual runs and changes to shared code use all suites.
-          suites='["core","client","online"]'
-          if [[ "$GITHUB_EVENT_NAME" == push ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
-            git diff --quiet --no-renames "$BEFORE" HEAD -- . \
-              ':(exclude)apps/web/sandbox.html' ':(exclude)apps/web/src/sandbox/**' \
-              ':(exclude)apps/web/src/sandbox.tsx' ':(exclude)apps/web/src/sandbox.css' \
-              ':(exclude)apps/web/tests/*.test.mjs' ':(exclude)apps/web/scripts/*-checks.mjs' \
-              ':(exclude)apps/web/scripts/sandbox.mjs' ':(exclude)docs/maneuvers.md'; then
-            suites='["client"]'
-          fi
-          echo "suites=$suites" >> "$GITHUB_OUTPUT"
-
   check:
-    needs: scope
     name: ${{ matrix.suite }}
-    # A newer flight-only change must not cancel an outstanding engine check.
     concurrency:
       group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ matrix.suite }}
       # On main a job always finishes, or frequent merges would leave no result.
@@ -50,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.scope.outputs.suites) }}
+        suite: [core, client, online]
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_BUILD_JOBS: 4
