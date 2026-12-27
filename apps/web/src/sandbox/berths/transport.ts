@@ -108,7 +108,7 @@ function elevator(g:Works,c:Capital,p:Paint){
 }
 
 export function transport(yard:Yard,name:string,c:Capital,p:Paint,lift:Motion) {
-  yard.motion(name+'recovery table',g=>elevator(g,c,p),lift)
+  yard.motion(name+'recovery table',g=>g.heatedFloor(()=>elevator(g,c,p)),lift)
   const spots:Motion[]=[],runners:Motion[]=[]
   for(const s of sides) {
     for(let k=-9;k<=9;k++) {
@@ -120,9 +120,9 @@ export function transport(yard:Yard,name:string,c:Capital,p:Paint,lift:Motion) {
   for(const amber of [false,true]) {
     const id=name+(amber?'utility':'lead-in')
     yard.motion(id,g=>{
-      socket(g,amber,false)
+      g.heatedFloor(()=>socket(g,amber,false))
       g.lamp([0,.051,0],amber?0xff9845:ice,amber?.61:.74)
     },...(amber?runners:spots))
-    yard.detail(id,g=>socket(g,amber,true),97)
+    yard.detail(id,g=>g.heatedFloor(()=>socket(g,amber,true)),97)
   }
 }

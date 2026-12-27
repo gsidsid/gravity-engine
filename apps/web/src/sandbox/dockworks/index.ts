@@ -48,7 +48,7 @@ export function station(b: Stand, wall: number, u = 0, y = 0, d = 0, turn = 0): 
 
 function belt(w: Works, p: Stock, fine: boolean, high: boolean) {
   if (high) sill(w, p, fine)
-  else floorFoot(w, p, fine)
+  else w.heatedFloor(() => floorFoot(w, p, fine))
   arch(w.g, p, fine, high)
   header(w, p, high, fine)
   const g = w.g
@@ -273,7 +273,7 @@ export function galleries(yard: Yard, theme: PortTheme, state: ReturnType<typeof
       repeated(wall, true, b)
       yard.motion(
         'Dockworks • loading bridge',
-        (w) => bridgePlate(w, p),
+        (w) => w.heatedFloor(() => bridgePlate(w, p)),
         (time) => station(b, wall, 0, rise + 0.08, reach(state, b, time)),
       )
     }

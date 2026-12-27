@@ -69,3 +69,13 @@ export function surveyConcourse(stop:Stop,design:Design,ground:Ground,links?:Int
  const site:Interchange={x,z,base,turn,seed,design,embed,links}
  return {site,clearance,drop,fit:clearance>=0&&drop+.5<=embed}
 }
+
+// At the regional gateway the tall exchange signals freight and connections.
+// Most way stations keep the lower daylight canopy. Harsh, exposed corridors
+// favor the overlapping blade roof with fewer glazed openings.
+export function stationDesign(data:{theme:string,seed:number},station:{line:number,stop:number,seed:number}):Design {
+ const industrial=data.theme==='badlands'||data.theme==='ice'
+ const departure=(data.seed+station.line)%3
+ const position=(station.stop+departure)%3
+ return (industrial?position!==1:position===0)?'exchange':'arcade'
+}

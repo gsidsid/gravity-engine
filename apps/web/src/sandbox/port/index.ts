@@ -47,6 +47,7 @@ export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNod
   let time = 0
   return {
     root,
+    hardware: facilities,
     receiving,
     routes,
     update(...args: Parameters<typeof guidance.update>) {

@@ -71,6 +71,7 @@ export function createBoulders(
   fine: (x: number, z: number) => boolean,
   ask: (key: RubbleKey) => void,
   height?: (x: number, z: number) => number,
+  port=false,
 ) {
   const scene = root.getScene(),
     engine = scene.getEngine()
@@ -309,11 +310,12 @@ export function createBoulders(
   }
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[], group?: number, measured = true): boolean {
-    // planet/stones.rs accepts origins in [-20000, 19900) on both axes.
-    // A western or northern parent can start outside yet have valid children.
+    // The chart grows around a port. Retain children of a western or
+    // northern parent whose own origin lies outside the contact bounds.
+    const low = port ? -131_072 : -20_000, high = port ? 131_072 : 19_900
     const first = Math.min(n.x, n.z) * n.size
-    if (first + n.size <= -20_000 || Math.max(n.x, n.z) * n.size >= 19_900) return true
-    const partial = first < -20_000
+    if (first + n.size <= low || Math.max(n.x, n.z) * n.size >= high) return true
+    const partial = first < low
     const d = distance(n, eye)
     // Hold a ring for quick reversals. Spend the extra reach where the
     // lens can see it, including ground directly below a descending ship.

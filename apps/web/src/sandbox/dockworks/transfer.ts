@@ -48,24 +48,26 @@ export function stair(w: Works, p: Stock, fine: boolean) {
       for (let i = 0; i < steps; i++) {
         const a = x - run * (i + 0.5),
           b = y + risePerStep * (i + 1)
-        g.box(tread, [a, b - 0.037, z], [run + 0.014, 0.074, depth], 0.012)
-        g.box(
-          i % steps === 0 || i === steps - 1 ? p.safety : steel,
-          [a + run * 0.49, b - 0.03, z],
-          [0.03, 0.059, depth - 0.14],
-        )
-        for (let q = 0; q < 3; q++)
-          g.box(iron, [a + run * 0.18 - 0.029 * q, b + 0.002, z], [0.013, 0.005, depth - 0.161])
+        w.heatedFloor(() => {
+          g.box(tread, [a, b - 0.037, z], [run + 0.014, 0.074, depth], 0.012)
+          g.box(
+            i % steps === 0 || i === steps - 1 ? p.safety : steel,
+            [a + run * 0.49, b - 0.03, z],
+            [0.03, 0.059, depth - 0.14],
+          )
+          for (let q = 0; q < 3; q++)
+            g.box(iron, [a + run * 0.18 - 0.029 * q, b + 0.002, z], [0.013, 0.005, depth - 0.161])
+        })
         if (i % 4 === 0) {
           g.box(metal.optic(p.wash), [a, b + 0.045, z1 + 0.096], [0.114, 0.035, 0.022])
           g.box(black, [a, b + 0.057, z1 + 0.097], [0.12, 0.022, 0.024])
         }
       }
-    else g.beam(tread, [x, y, z], [x - flight, y + climb, z], 0.21, depth)
+    else w.heatedFloor(() => g.beam(tread, [x, y, z], [x - flight, y + climb, z], 0.21, depth))
   }
   const mid = first - flight - gap * 0.5
   g.box(iron, [mid, climb - 0.173, z], [gap, 0.339, depth + 0.17])
-  g.box(tread, [mid, climb - 0.027, z], [gap, 0.054, depth])
+  w.heatedFloor(() => g.box(tread, [mid, climb - 0.027, z], [gap, 0.054, depth]))
   for (const side of [z0, z1])
     rail(
       g,
@@ -81,7 +83,9 @@ export function stair(w: Works, p: Stock, fine: boolean) {
   const left = -44.11
   const span = last - left
   g.box(black, [(last + left) * 0.5, landing - 0.244, 1.797], [span, 0.487, 3.691])
-  g.box(tread, [(last + left) * 0.5, landing - 0.048, 1.779], [span, 0.096, 3.641])
+  w.heatedFloor(() =>
+    g.box(tread, [(last + left) * 0.5, landing - 0.048, 1.779], [span, 0.096, 3.641]),
+  )
   g.box(steel, [(last + left) * 0.5, landing - 0.125, 3.65], [span, 0.16, 0.048])
   rail(g, [left + 0.12, landing, 3.44], [last - 0.11, landing, 3.44], fine, p.safety)
   rail(g, [left + 0.12, landing, 0.47], [left + 0.12, landing, 3.44], fine, p.safety)

@@ -14,7 +14,9 @@ import type { Flux, Site } from './irradiance'
 import { PortFinish } from './finish'
 import { tile, tau } from './kit'
 import { sides } from './arcticSkin'
-import { arcticBounds, frost } from './arcticPlan'
+import { arcticBounds } from './arcticPlan'
+import { pressing } from '../berths/pressing'
+import { Shoulder } from '../berths/shoulder'
 
 const deck = String.raw`
   {
@@ -36,19 +38,20 @@ const deck = String.raw`
     float seeds=.373*salt.g+.348*shale+.279*granular;
     float fresh=.211*swell+.196*floe+.236*crust+.189*ridge+.108*grit+.29*seeds-.122;
     float shine=pow(1.-clamp(dot(normalW,viewDirectionW),0.,1.),4.);
-    vec2 edge=a-vec2(1780.,1440.);
-    float border=370.-length(max(vec2(.0),edge))-min(.0,max(edge.x,edge.y));
-    // Fields of windblown ice cross the retaining line. Some arcs are
-    // excavated right to the grade and the northwest quadrant buries almost
-    // the whole support deck. Avoid a rectangular edge even in orbit.
-    float lee=siteNoise(w*vec2(.0019,.0027)+floe*.136);
-    float scarp=siteNoise(p*.00271+1.9*lee+.272*swell);
-    float banked=139.*smoothstep(.22,.81,scarp)+34.*(lee-.5);
-    float verge=border-4.-71.*swell*swell-45.*floe-21.*ridge-23.*granular-banked;
-    // Dither the broken edge into the snowbank at ground level. Farther
-    // in, irregular grain still interrupts the edge of ploughed tracks.
-    float edgeNoise=siteHash(floor(p/max(.18,pixel*1.6)));
-    if(verge<5.+69.*edgeNoise)discard;
+    // The true exposed edges are the launch bed, gallery and lock
+    // approaches. Keep the clearance under the raised rail unpaved.
+    float lee=siteBand(w*vec2(.0019,.0027)+floe*.136,pixel*.0027);
+    float scarp=siteBand(p*.00271+1.9*lee+.272*swell,pixel*.00271);
+    float verge=apronEdge.y*max(0.,1.-apronEdge.x);
+    float crustEdge=apronEdge.x+.31*(ridge-.5)+.22*(lee-.5)+.16*(grit-.5);
+    // In LUMEN the material light pass is disabled. Its diffuseBase
+    // stays zero. Supply snow and pavement albedo to the deferred pass.
+    #ifdef LUMEN
+      vec3 brineLight=vec3(1.);
+      color.rgb*=1.31;
+    #else
+      vec3 brineLight=min(vec3(1.071),diffuseBase);
+    #endif
 
     float crossing=abs(fract((p.y+207.)/414.)-.5)*414.;
     float centreline=abs(a.x-116.);
@@ -67,17 +70,16 @@ const deck = String.raw`
     float hard=shoulder*(1.-smoothstep(1470.,1528.,a.y));
     float core=1.-smoothstep(45.,51.,r);
     float clearance=max(max(taxi*(1.-smoothstep(312.,716.,a.x)),core),max(hard,max(sledTrack,traffic)));
-    // The clear apron gives way to rougher, square-cast outer platforms.
+    // Leave the threshold charts intact. Inside the working courts
+    // use a cold, sintered surface with longer streaks of brine running
+    // into the transfer aisles. Only mark actual approaches to the doors.
     if(a.x>162.||a.y>1550.){
-      vec2 size=vec2(11.13,8.76);
-      vec2 q=p/size, split=abs(fract(q)-.5);
-      float slab=siteHash(floor(q-vec2(.5)))-.5;
-      float joint=edgeFade(min(split.x,split.y),.008+.021*pixel)*(1.-smoothstep(.41,6.12,pixel));
-      float asphalt=1.-smoothstep(12.,14.,road);
-      float breakup=.342+.092*slab+.039*(grit-.5)-.079*joint-.078*asphalt;
-      color.rgb=vec3(.832,.942,.993)*min(vec3(1.071),diffuseBase)*breakup;
+      float roadReach=1.-smoothstep(362.,486.,a.x);
+      float asphalt=(1.-smoothstep(12.,14.,road))*roadReach;
+      float breakup=.523+.103*(swell-.5)+.076*(grit-.5)-.152*asphalt;
+      color.rgb=vec3(.837,.914,.953)*brineLight*breakup;
       float cut=edgeFade(abs(road-11.),.31+.16*pixel)*(1.-smoothstep(.33,3.2,pixel));
-      color.rgb+=vec3(.391,.246,.112)*cut;
+      color.rgb+=vec3(.391,.246,.112)*cut*roadReach;
     }
     float bank=max(boundary*(1.-taxi)*(.421+.86*floe),max(.390*pressure,.62*edgeFade(abs(centreline-29.),ridgeY)));
     float gate=abs(a.x-197.);
@@ -100,14 +102,13 @@ const deck = String.raw`
     float swellSalt=clamp(1.+.73*(salt.r-.5)+.64*(seeds-.5),.671,1.289);
     float fine=1.-smoothstep(.021,.217,pixel);
     float chip=siteHash(floor(p*73.317))*fine;
-    vec2 bed=abs(fract(p/vec2(5.4,4.685)+.5)-.5);
-    float crack=edgeFade(min(bed.x,bed.y),.005+pixel*.042)*(1.-smoothstep(.025,.271,pixel));
-    float wing=(1.-smoothstep(.11,.162,abs(bed.x-.165)))*step(.265,bed.y);
-    color.rgb*=swellSalt-.303*crack+.173*(chip-.5*fine)+.054*wing*granular;
-    float windward=1.-smoothstep(3.,228.+128.*scarp,verge);
+    color.rgb*=swellSalt+.173*(chip-.5*fine);
     float fold=smoothstep(.21,.77,lee+.191*crust-.19*granular);
-    windward=clamp(windward+fold*.184*(1.-smoothstep(199.,571.,verge)),.0,1.);
-    packed=mix(packed,.958,windward);
+    float windFetch=smoothstep(185.,1971.,a.x+131.*(floe-.53));
+    float windward=max(smoothstep(.05,.94,crustEdge),
+                       (.24*apronEdge.z+.416*windFetch)*(.41+.58*fold+.26*scarp));
+    windward*=1.-.96*clearance;
+    packed=mix(packed,.991,clamp(windward,0.,1.));
     // Small residual grooves, plus wind-scoured grains interrupting the
     // oil film on the sheltered side of each bank.
     float wheel=abs(abs(centreline-20.)-1.37);
@@ -118,10 +119,14 @@ const deck = String.raw`
     float rut=edgeFade(abs(a.x-7.4),2.167)*hard*smoothstep(280.,650.,a.y);
     color.rgb*=1.-melt-.24*rut-.164*(crust-.5)+.134*(grit-.5);
     color.rgb+=vec3(.161,.219,.255)*shine*(.41+.79*crust);
-    vec3 powder=sitePowder(diffuseBase,.33*grit+.43*ridge+.24*floe);
+    vec3 powder=sitePowder(brineLight,.33*grit+.43*ridge+.24*floe);
+    #ifdef LUMEN
+      powder=mix(vec3(.75,.824,.882),vec3(.949,.966,.972),.39*swell+.61*floe);
+    #endif
     powder*=.781+.177*crust+.161*ridge+.084*floe;
     powder*=.93*swellSalt+.07+.144*(granular-.5);
-    powder*=1.-.161*windward-.204*melt;
+    float slush=edgeFade(abs(verge-1.71-.67*ridge),.62+pixel*.31)*step(4.,apronEdge.y);
+    powder*=1.-.111*slush*(1.-smoothstep(.13,3.4,pixel))-.204*melt;
     powder=mix(powder,powder*vec3(.659,.642,.619),.78*awning);
     powder=mix(powder,powder*vec3(1.068,1.,.958),windward);
     color.rgb=mix(color.rgb,powder,packed*.97);
@@ -273,21 +278,24 @@ function* markings() {
     ctx.fillRect(x - r, z - r, 2 * r, 2 * r)
   }
   function* pave(start: number, end: number) {
-    rect(-162, start, 324, end - start, '#484f51')
-    for (let z = start; z < end; z += 9.37) {
-      for (let x = -162; x < 162; x += 10.8) {
-        const value = 63 + Math.floor(rng() * 19)
-        rect(x, z, 10.8, 9.37, black)
-        rect(
-          x + 0.065,
-          z + 0.066,
-          10.68,
-          9.26,
-          'rgb(' + value + ',' + (value + 4) + ',' + (value + 7) + ')',
-        )
-        if (rng() < 0.62) rect(x + 0.159, z + 0.119, 10.34, 0.072, '#818188')
+    // The threshold is machine-laid. Keep the pressure strip continuous,
+    // with narrow drainage cuts where the vehicle lanes shed meltwater.
+    // The shared concrete pass supplies the actual joint relief.
+    rect(-162, start, 324, end - start, '#555e61')
+    for (const s of sides)
+      for (let j = -3; j <= 3; j++) {
+        const z = j * 414
+        for (const flank of sides) {
+          const trench = z + flank * 19.47
+          if (trench < start || trench > end) continue
+          rect(s * 77.2, trench - 0.61, s * 77.4, 1.22, '#2b373b')
+          rect(s * 77.2, trench - 0.18, s * 77.4, 0.36, '#142027')
+          for (const x of [80.3, 88.8, 103.2, 115.5, 128.8, 143.2, 151.7]) {
+            rect(x * s - 0.74, trench - 0.68, 1.48, 1.36, '#737a7a')
+            rect(x * s - 0.41, trench - 0.39, 0.82, 0.78, black)
+          }
+        }
       }
-    }
     yield
     for (const s of sides) {
       rect(40 * s, start, 32 * s, end - start, '#535756')
@@ -469,33 +477,14 @@ export function* iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
   mat.detailMap.bumpLevel = 0.469
   mat.zOffset = -1.06
   mat.zOffsetUnits = -2.16
+  new Shoulder(mat)
   new PortFinish(mat, 'deck', flux)
   const mesh = new Mesh('Frost • landing surface', scene)
-  const p: number[] = [],
-    uv: number[] = [],
-    idx: number[] = [],
-    n: number[] = []
-  function rectangle(x: number, z: number, w: number, h: number, u = 8, v = 1211, a = 4, b = 4) {
-    const id = p.length / 3
-    for (const j of [0, 1])
-      for (const i of [0, 1]) {
-        p.push(x + i * w, 0.012, z + j * h)
-        n.push(0, 1, 0)
-        uv.push((u + 1.6 + (a - 3.2) * i) / 2048, (v + 1.6 + (b - 3.2) * j) / 2048)
-      }
-    idx.push(id, id + 1, id + 3, id, id + 3, id + 2)
-  }
-  const [a, b] = frost.pavement
-  rectangle(-162, -162, 324, 324, 0, 0, 1120, 1120)
-  rectangle(-162, -1550, 324, 1388, 1120, 0, 464, 2048)
-  rectangle(-162, 162, 324, 1388, 1584, 0, 464, 2048)
-  rectangle(-162, -b, 324, b - 1550)
-  rectangle(-162, 1550, 324, b - 1550)
-  rectangle(-a, -b, a - 162, 2 * b)
-  rectangle(162, -b, a - 162, 2 * b)
+  const { p, n, idx, uv, weather } = pressing('ice', 0.012)
   mesh.setVerticesData('position', new Float32Array(p))
   mesh.setVerticesData('normal', new Float32Array(n))
   mesh.setVerticesData('uv', new Float32Array(uv))
+  mesh.setVerticesData('vergeProfile', new Float32Array(weather), false, 3)
   const reliefUV = new Float32Array(uv.length)
   for (let i = 0; i < p.length; i += 3) {
     reliefUV[(i / 3) * 2] = p[i] / 11.31

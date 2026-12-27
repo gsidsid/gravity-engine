@@ -1,3 +1,5 @@
+import { streetWear } from '../urban/pavement/wear'
+
 // This fragment only runs on explicitly finished fittings. The coating
 // comes from the shop profile, not a colour threshold or a grid projected
 // onto the building. Profile normals include folded edges and turned bores.
@@ -86,6 +88,14 @@ export const finishedStock = String.raw`
           }
         }
         if(stock==74.)color.rgb*=1.+(.53*speck+.41*(pits-.5))*macro;
+        if(stock>=76. && stock<=79. && n0.y>.76){
+          int coat=int(stock);
+          float coating=fitted.w,span=pixel,brightness=1.,depression=1.,surface=rough;
+          vec2 at=siteP.xz,slope=vec2(0.);
+          ${streetWear}
+          color.rgb*=sqrt(max(.01,brightness*depression));
+          color.rgb+=irradiance*.087*(1.-surface)*max(0.,dot(slope,r.xz));
+        }
       }
       // Localised weathering follows discontinuities of the underlying
       // metal. Moisture collects above seals and leaves streaks beneath

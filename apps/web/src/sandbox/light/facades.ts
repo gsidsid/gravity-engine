@@ -3,6 +3,7 @@
 // and floors always fit it whole. Windows have depth, rooms behind them, and
 // panes that never hang quite true. Uses wear.ts and fixings.ts.
 
+import { furnitureGLSL, roomLight } from './rooms.ts'
 import type { Shell } from '../vessel/geometry'
 
 /** What each vertex of a building must know about the wall it stands in.
@@ -59,11 +60,8 @@ export function wallsOf(shell: Shell, scale: number) {
 }
 
 export const facades = String.raw`
-// Share of a pixel p wide that a..b of every unit covers.
-float facSpan(float x,float a,float b,float p){
-  p=max(p,1e-4);vec2 e=vec2(x-.5*p,x+.5*p),f=floor(e)*(b-a)+clamp(fract(e)-a,0.,b-a);
-  return clamp((f.y-f.x)/p,0.,1.);
-}
+${furnitureGLSL}
+float facSpan(float x,float a,float b,float p){return baySpan(x,a,b,p);}
 vec2 facSpan(vec2 x,vec2 a,vec2 b,vec2 p){return vec2(facSpan(x.x,a.x,b.x,p.x),facSpan(x.y,a.y,b.y,p.y));}
 float facIn(vec2 p,vec2 lo,vec2 hi,vec2 px){
   vec2 c=clamp((min(p-lo,hi-p))/px+.5,0.,1.);return c.x*c.y;
@@ -77,27 +75,31 @@ float facRuns(vec2 p,float d,float seed,float px){
 // Large, faint differences, as sun and soot leave on any tall wall.
 float facAge(vec2 p,float seed,float px){return wearCloud(vec3(p*vec2(.09,.045),seed),px*.09)-.5;}
 
-// A box of a room seen through its window. at: on the glass, in metres from
-// the room's lower left corner. d points inward.
-vec3 facRoom(vec2 at,vec3 room,vec3 d,float id,float lamp,vec3 day){
-  vec3 o=vec3(at,0.),far=vec3(d.x>0.?room.x:0.,d.y>0.?room.y:0.,room.z);
-  vec3 t=(far-o)/(d+vec3(d.x>=0.?1e-4:-1e-4,d.y>=0.?1e-4:-1e-4,1e-4));
-  float k=min(t.x,min(t.y,t.z));vec3 q=o+d*k;
-  float a=wearHash(vec2(id,3.)),b=wearHash(vec2(id,7.));
-  vec3 paint=mix(vec3(.5,.47,.42),vec3(.42,.46,.48),a),c;
-  float ceiling=0.;
-  if(k==t.y){
-    c=d.y>0.?vec3(.6):mix(vec3(.16,.13,.1),vec3(.2,.21,.22),b);
-    if(d.y>0.){vec2 g=abs(fract(q.xz/vec2(1.8,2.4))-.5);ceiling=step(g.x,.33)*step(g.y,.1);}
-  }else{
-    c=paint;
-    // Desks, cupboards and people blur into a darker lower half.
-    float rows=wearHash(vec2(floor((k==t.z?q.x:q.z)/.9)+id*3.,5.));
-    c*=1.-.65*step(q.y,.7+.9*rows*rows);
-    c=mix(c,vec3(.3,.2,.14)*(.6+b),step(.8,rows)*step(q.y,2.1)*.7);
+// e points from the pane to the eye in the right/up/out basis. Room
+// depth instead increases inward. Flipping all three components sends
+// the rear wall behind the camera and reverses horizontal parallax.
+vec3 facRoom(vec2 at,vec3 room,vec3 e,vec3 l,vec2 id,float lamp,vec3 day,
+             vec2 px,vec2 sill,vec2 head,float bay,float unresolved,vec3 mean){
+  vec3 inward=normalize(vec3(-e.xy,max(.025,e.z)));
+  vec2 o=clamp(at,vec2(.003),room.xy-.003);
+  float line=max(px.x,px.y),blend=smoothstep(.048,.115,line);
+  vec3 result=vec3(0.);
+  if(blend<1.){
+    float sky=clamp(3.2*dot(day,vec3(.22,.7,.08)),0.,.5);
+    vec4 sunIn=vec4(l.xy,-l.z,sky*1.6);
+    result=paneRoom(vec3(o,0.),inward,room,id,sill,head,bay,sunIn,sky,lamp);
   }
-  vec3 tone=mix(vec3(1.,.74,.47),vec3(.86,.95,1.),smoothstep(.25,.8,a));
-  return c*(day*exp(-q.z*.38)+lamp*tone*(.35+.25*b))+ceiling*lamp*tone*1.6;
+  if(blend>0.){
+    vec3 source=mean,key=vec3(.5);
+    if(unresolved<1.){
+      key=vec3(paneHash(id),paneHash(id+17.3),paneHash(id+41.7));
+      vec3 electric=paneHue(key.y)*(lamp*paneLoad(key.z)*(.65+.6*paneHash(id+61.)));
+      source=mix(electric,mean,unresolved);
+    }
+    vec3 radiance=bayView(o,room,inward,px,day*3.2,source*${roomLight.toFixed(3)},key);
+    result=mix(result,radiance,blend);
+  }
+  return result;
 }
 
 // p: metres from the wall's lower left corner. e, l: toward the eye and the
@@ -106,7 +108,7 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
   vec2 p,vec2 size,vec3 e,vec3 l,vec2 px,float seed,vec4 look,vec3 paint,vec3 day){
   float wide=max(px.x,px.y);
   int style=int(look.x*4.);
-  vec3 alloy=mix(vec3(.055,.05,.046),vec3(.36,.37,.38),step(.45,look.y));
+  vec3 alloy=mix(vec3(.055,.05,.046),vec3(.177,.187,.19),step(.45,look.y));
   // Corner posts and a coping close the wall.
   vec2 rim=vec2(min(.45,size.x*.08),min(.7,size.y*.08));
   float frame=1.-facIn(p,rim,size-rim,px);
@@ -162,8 +164,8 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
   // Panes: coated, a little warped, each hung at its own slight angle.
   vec2 name=id+seed*vec2(13.,29.);
   float h1=wearHash(name),h2=wearHash(name+41.),h3=wearHash(name+83.);
-  vec3 coat=look.y<.33?vec3(.1,.13,.145):look.y<.66?vec3(.115,.125,.125):vec3(.15,.125,.1);
-  coat*=.75+.6*look.w;coat*=1.+(h1-.5)*.12*each_;
+  vec3 coat=look.y<.33?vec3(.052,.076,.087):look.y<.66?vec3(.073,.085,.085):vec3(.089,.074,.061);
+  coat*=.8+.35*look.w;coat*=1.+(h1-.5)*.12*each_;
   float metal=.92,rough=.055+.03*h2+.05*(1.-each_);
   vec2 slope=((vec2(h2,h3)-.5)*.014+(g-mid)/half_*.0045)*each_;
   // Mullions divide wide openings.
@@ -172,34 +174,49 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
     float parts=style==3?3.:2.;
     bars=facSpan((g.x-cellLo.x)/(2.*half_.x)*parts+.5,.482,.518,px.x*parts/(2.*half_.x));
   }
-  // Blinds, let down by whoever sat there.
-  float idle=style==0?.7:.56,drop=h3<idle?0.:h3<.86?(h3-idle)*3.:1.;
-  float blind=mix(.24,smoothstep(-px.y,px.y,g.y-mix(cellHi.y,cellLo.y,drop)),each_);
-  float slats=.82+.18*mix(.5,step(.3,fract(g.y/.07)),1.-smoothstep(.02,.06,px.y));
-  vec3 cloth=mix(vec3(.21,.205,.19),vec3(.1,.11,.115),h1)*slats;
-  vec3 glass=mix(coat,cloth,blind*.8);
-  metal=mix(metal,.3,blind*.8);
-  // Rooms are a few bays wide. Whole floors tend to be in use together.
-  float per=style==3?1.:style==1?2.:4.,start=floor(3.*wearHash(vec2(id.y,seed)));
+  // Blinds hang behind the pane. A partly lowered blind transmits
+  // through the gaps, depending on the elevation of the eye.
+  float idle=style==0?.7:.56;
+  float drop=smoothstep(idle,.976,h3);
+  float slatY=g.y-.118*e.y/max(e.z,.08);
+  float length_=cellHi.y-cellLo.y;
+  float fabric=bayStrip(slatY,cellHi.y-drop*length_,cellHi.y,px.y);
+  float close_=clamp(.53+.36*h1-.43*e.y/max(e.z,.08),.18,.96);
+  float blind=mix(.146,fabric*baySpan(slatY/.068,.0,close_,px.y/.068),each_);
+  vec3 cloth=mix(vec3(.128,.107,.082),vec3(.058,.079,.091),mix(.5,h1,each_));
+  vec3 glass=mix(coat,cloth,blind*.64);
+  metal=mix(metal,.42,blind*.56);
+  rough=mix(rough,.22,blind*.74);
+
+  // Adjacent bays share the same back wall, lights and circuit. A short
+  // end room stops at the actual corner of the building.
+  float per=style==3?1.:style==1?2.:4.;
+  float start=floor(per*wearHash(vec2(id.y,seed)));
   float number=floor((id.x+start)/per);
+  float first=max(0.,number*per-start);
+  float columns=max(1.,min(count.x,(number+1.)*per-start)-first);
+  vec2 suiteId=vec2(number+seed*3.,id.y+mod(seed*7.,97.));
   float use_=wearHash(vec2(number+seed*7.,id.y+11.)),busy=wearHash(vec2(id.y+seed*5.,17.));
-  float lamp=smoothstep(.7,.74,use_*.6+busy*.4);
-  vec3 inside=day*.3+.02;
-  if(each_>.01){
-    vec2 at=vec2((id.x+start-number*per)*cell.x+f.x,f.y)-e.xy/max(e.z,.18)*deep*near;
-    vec3 room=vec3(per*cell.x,cell.y*.9,5.5+3.*h2);
-    vec3 view=facRoom(clamp(at,vec2(.01),room.xy-.01),room,-e,number+id.y*31.+seed,lamp,day);
-    inside=mix(inside,view,each_);
-  }
-  float past=1.-blind*mix(1.,.72,lamp);
-  vec3 lit=inside*past*(.34+.2*look.w);
+  float lamp=smoothstep(.507,.606,use_*.61+busy*.39);
+  float unresolved=smoothstep(.27,.93,max(px.x/(cell.x*columns),px.y/cell.y));
+  vec3 mean=mix(vec3(1.,.68,.41),vec3(.76,.9,1.03),.18+.61*look.y);
+  mean*=.36*bayCircuit(u,px/cell,look.zw);
   float solid=max(bars,0.);
+  pane=seen*(1.-solid);
+  if(pane>.0001){
+    vec2 at=vec2((id.x-first)*cell.x+g.x,g.y);
+    vec3 room=vec3(columns*cell.x,max(cellHi.y+.014,cell.y-.21),4.2+3.2*paneHash(suiteId+2.));
+    vec3 inside=facRoom(at,room,e,l,suiteId,lamp,day,px,cellLo,cellHi,cell.x,unresolved,mean);
+    // Through two laminated leaves. At grazing incidence the outer
+    // reflection grows and the opening behind the frame loses light.
+    float cosine=clamp(e.z,.0,1.);
+    float transmit=1.-pow(1.-cosine,5.);
+    glow+=inside*(.49+.156*look.w)*transmit*transmit*(1.-.79*blind)*pane;
+  }
   s.albedo=mix(s.albedo,mix(glass,alloy,solid),seen);
   s.metal=mix(s.metal,mix(metal,.85,solid),seen);
   s.rough=mix(s.rough,mix(rough,.4,solid),seen);
   s.slope=mix(s.slope,slope,seen);
-  pane=seen*(1.-solid);
-  glow+=lit*pane;
   if(plant>0.){
     float slat=mix(.42,.12+.75*smoothstep(.25,.7,fract(p.y/.28)),1.-smoothstep(.08,.28,px.y));
     float post=facSpan(u.x+.5,.47,.53,px.x/cell.x);
@@ -284,8 +301,14 @@ void facGround(inout Face s,inout vec3 glow,inout float pane,inout float sunlit,
     vec2 n_=vec2(floor(q.x),step(2.7,q.y))+id*7.+seed;
     slope=(vec2(wearHash(n_),wearHash(n_+3.))-.5)*.012*each_;
     float lamp=step(.45,wearHash(id+seed*3.));
-    vec3 v=each_>.01?facRoom(clamp(g-a,vec2(.01),b-a-.01),vec3(b-a,9.),-e,id.x+seed*9.,lamp,day):vec3(.1);
-    lit=mix(day*.3+.03,v,each_)*.4*glass;
+    if(glass*seen>.0001){
+      vec2 name=id+vec2(seed*3.,mod(seed*5.,173.));
+      vec3 room=vec3(max(b-a,vec2(.1)),7.7);
+      vec3 light_=facRoom(g-a,room,e,l,name,lamp,day,px,vec2(0.),room.xy,room.x,
+                          1.-each_,vec3(.433,.348,.277));
+      float pass=1.-pow(1.-clamp(e.z,0.,1.),5.);
+      lit=light_*(.58*glass*pass*pass);
+    }
   }else if(pick<shop+(1.-shop)*.7){
     // Roller shutter: slats between guides, bent and patched low down.
     float y=g.y/.11,k=1.-smoothstep(.03,.1,px.y);

@@ -5,6 +5,10 @@ import { relativeTime } from '../../dispatch/duties'
 import { random } from '../../land/field'
 
 const cars = 5
+const slideStart = 1.547
+const slideDuration = 1.67
+/** Seconds either side of a parked interval before all doorways are clear. */
+export const doorsClear = slideStart + slideDuration
 const bogie = 6.051
 const ease = (x: number) => {
   const t = Math.max(0, Math.min(1, x))
@@ -153,7 +157,7 @@ export function service(guide: Guide, side: number, first = false) {
       const t = 0.5 * dwell - Math.abs(relativeTime(time, centre, period))
       if (t <= 1.041) continue
       stroke = 0.176 * ease((t - 1.041) / 0.491)
-      slide = 1.128 * ease((t - 1.547) / 1.67)
+      slide = 1.128 * ease((t - slideStart) / slideDuration)
       break
     }
   }
@@ -187,12 +191,14 @@ export function service(guide: Guide, side: number, first = false) {
   )
   // At each terminus the driver changes cabs in the middle of the
   // dwell. Neither the coach order nor the doors turn around.
-  const depart=calls[0].centre
-  const returnAt=calls[guide.stations.length-1].centre-depart
-  const cab=(leading:boolean):Motion=>(time)=>{
-    const offset=time-depart
-    const outbound=offset-Math.floor(offset/period)*period<returnAt
-    return body[outbound===leading?0:cars-1](time)
-  }
-  return { side, calls, period, body, doors, head:cab(true), tail:cab(false) }
+  const depart = calls[0].centre
+  const returnAt = calls[guide.stations.length - 1].centre - depart
+  const cab =
+    (leading: boolean): Motion =>
+    (time) => {
+      const offset = time - depart
+      const outbound = offset - Math.floor(offset / period) * period < returnAt
+      return body[outbound === leading ? 0 : cars - 1](time)
+    }
+  return { side, calls, period, body, doors, head: cab(true), tail: cab(false) }
 }

@@ -371,3 +371,21 @@ test('ground that is all there keeps its detail', () => {
     assert.equal(stepped(out, (level, x, z) => ({ level, x, z })).length, out.length)
   }
 })
+
+test('matching levels at the edges of a wide port survey uses the full chart', () => {
+  const levels = 8
+  const far = { level: 0, x: 251, z: -256 }
+  const neighbor = { level: 2, x: 63, z: -64 }
+  const opposite = { level: 0, x: -256, z: -255 }
+  const tiles = [far, neighbor, opposite]
+  const seen = besideCoarser(tiles, tiles, levels)
+  assert.equal(seen.get('0:252:-256'), true)
+  assert.equal(seen.get('0:251:-256'), false)
+  assert.equal(seen.get('0:-256:-255'), false)
+  const parent = { level: 1, x: 125, z: -128 }
+  const joined = stepped(tiles, (level, x, z) => {
+    assert.deepEqual({ level, x, z }, parent)
+    return parent
+  }, levels)
+  assert.deepEqual(new Set(joined), new Set([neighbor, opposite, parent]))
+})

@@ -1,0 +1,199 @@
+import { tile } from '../../port/kit'
+import { label, legend } from '../../port/legends'
+import { press, formedTube } from '../../port/metalwork'
+import { inscription } from '../estates/front'
+import {
+  type Wall,
+  signs,
+  plane,
+  level,
+  Y,
+  Z,
+  left,
+  X,
+  down,
+  zinc,
+  oak,
+  bronze,
+  seal,
+  cool,
+  warm,
+  milk,
+} from './district'
+
+function doorway(e: Wall, z: number, y: number, l: number, r: number) {
+  const { d, b, hand } = e
+  const { g, t, p, ice, box, fine, dry, flat } = d
+  const h = Math.min(y - 0.921, 3.316)
+  const v = z + 0.267
+  const w = Math.min(2.118, (r - l) * 0.241)
+  const x = (l + r) * 0.5
+  const border = ice ? d.concrete : b.shop ? d.accent : d.trellis
+  box(p.frame, x, h * 0.5, v, w * 2, h, 0.717)
+  const width = Math.min((r - l) * 0.865, Math.max(5.16, b.name.length * 0.649 + 1.193))
+  const front = -0.217
+  box(p.frame, x, h + 0.371, (front + z) * 0.5, width + 0.583, 0.653, front - z + 0.162)
+  box(b.shop ? d.accent : p.dark, x, h + 0.355, front + 0.043, width, 0.905, 0.233)
+  if (fine)
+    inscription(g, b.name, [x, h + 0.349, front + 0.191], width - 0.33, 0.718, d.signal, true, true)
+  else flat(d.signal, x, h + 0.313, front + 0.167, width * 0.766, 0.193)
+  if (!fine) {
+    flat(p.glass, x, h * 0.469, v + 0.366, w * 1.71, h * 0.754)
+    return
+  }
+  press(
+    t,
+    border,
+    [x, h * 0.505, v + 0.291],
+    [
+      [0, w * 1.977, h * 0.976, 0.246],
+      [0.208, w * 1.94, h * 0.987, 0.232],
+      [0.313, w * 1.861, h * 0.943, 0.159],
+      [0.312, w * 1.742, h * 0.872, 0.122, p.rib],
+      [0.158, w * 1.65, h * 0.84, 0.101, seal],
+    ],
+    2,
+  )
+  const gate = v + 0.488
+  box(zinc, x, 0.067, gate, 2 * w + 0.071, 0.131, 0.757)
+  for (const s of signs) {
+    const q = x + s * w * 0.422
+    box(p.frame, q, h * 0.463, gate - 0.077, w * 0.841, h * 0.882, 0.237)
+    box(p.glass, q, h * 0.537, gate + 0.045, w * 0.708, h * 0.608, 0.091)
+    flat(b.belt, q, h * 0.355, gate + 0.099, w * 0.675, 0.153)
+    box(border, q, 0.398, gate + 0.038, w * 0.667, 0.317, 0.148)
+    const a = x + s * 0.19
+    formedTube(
+      t,
+      ice ? bronze : zinc,
+      [
+        [a, 0.916, gate + 0.047],
+        [a, 0.916, gate + 0.296],
+        [a, 1.712, gate + 0.296],
+        [a, 1.712, gate + 0.04],
+      ],
+      0.034,
+      0.071,
+      6,
+    )
+    const u = x + s * (w + 0.425)
+    box(p.rib, u, h * 0.511, z + 0.266, 0.718, h + 0.061, 0.781)
+    box(p.dark, u, 1.638, z + 0.656, 0.59, 1.541, 0.147)
+    flat(d.signal, u, 2.13, z + 0.738, 0.337, 0.157)
+    if (s === hand) {
+      legend(t, ice ? label.pressure : label.door, [u, 1.746, z + 0.737], 0.453, 0.118, 0.161)
+      t.pipe(b.belt, [u, 1.468, z + 0.713], [u, 1.468, z + 0.817], 0.093, 8)
+    } else flat(d.iron, u, 1.628, z + 0.738, 0.39, 0.436)
+    t.beam(d.trellis, [u, 2.751, z + 0.228], [u, h + 0.132, -0.359], 0.135, 0.159)
+  }
+  const lip = front - 0.234
+  box(p.dark, x, h + 0.033, lip, width - 0.314, 0.155, 0.318)
+  t.face(
+    level(x - width * 0.411, x + width * 0.411, h - 0.052, lip - 0.051, lip + 0.051),
+    ice ? warm : cool,
+    down,
+  )
+  g.lamp([x, h - 0.094, lip], d.signal[0], 2.18, -1)
+  if (dry) box(milk, x, h + 0.729, front - 0.072, width + 0.371, 0.167, 0.294)
+}
+
+export function street(e: Wall) {
+  const { b, d, w, a0, b0, shop, hand } = e
+  if (!d.mid || b.lo !== 0) return
+  const { g, t, p, ice, dry, fine, box } = d
+  const h = b.streetHead
+  const service = !shop && (b.long || e.i === 2)
+  const id = shop ? (b.shop ? tile.transit : tile.glazing) : service ? tile.vent : tile.offices
+  const z = -Math.min(
+    (w * 0.466) / Math.max(a0, b0, 0.5),
+    shop ? (ice ? 2.189 : dry ? 3.465 : 2.924) : service ? 0.682 : 1.571,
+  )
+  const min = shop ? 1.593 : 0.728
+  const a = -w + Math.max(min, -z * a0),
+    c = w - Math.max(min, -z * b0)
+  const sill = 0.032 + b.index * 0.004
+  const y = h - 0.566
+  const q = (a + c) * 0.5
+  const width = c - a
+  t.face(plane(-w, w, y, h, 0), b.main, Z)
+  t.face(plane(-w, a, 0, y, 0), service ? p.frame : b.main, Z)
+  t.face(plane(c, w, 0, y, 0), b.belt, Z)
+  t.face(level(a, c, sill, z, 0), d.deck, Y)
+  t.face(plane(a, c, 0, sill, 0), d.shadow, Z)
+  t.face(level(a, c, y, z, 0), d.iron, down)
+  for (const x of [a, c])
+    t.face(
+      [
+        [x, 0, z],
+        [x, y, z],
+        [x, y, 0],
+        [x, 0, 0],
+      ],
+      d.concrete,
+      x === a ? X : left,
+    )
+  g.sheet(id, 0xdeddda, plane(a, c, sill, y, z), Z)
+  if (shop) doorway(e, z, y, a, c)
+  if (width < 3.314) return
+  if (!fine) {
+    t.face(plane(a, c, 0.132, 0.861, z + 0.008), b.main, Z)
+    return
+  }
+  const n = Math.max(2, Math.ceil(width / (service ? 7.03 : 4.141)))
+  const u = (x: number) => shop && Math.abs(x - q) < 3.377
+  for (let i = 0; i <= n; i++) {
+    const x = a + 0.179 + ((width - 0.358) * i) / n
+    if (u(x)) continue
+    if (!shop && i % 3 !== 0) {
+      d.flat(p.frame, x, y * 0.5, z + 0.009, 0.178, y - sill * 2)
+      continue
+    }
+    const size = i % 3 === 0 ? 0.421 : 0.167
+    const depth = Math.min(-z * 0.92, i % 3 === 0 ? 1.17 : 0.434)
+    box(i % 2 ? p.frame : b.belt, x, y * 0.504 + 0.006 * e.i, z + depth * 0.367, size, y - 0.018, depth)
+    if (i % 3 !== 0 || !shop) continue
+    box(d.iron, x, 1.982, z + depth * 0.84, 0.348, 1.474, 0.259)
+    box(service ? warm : d.signal, x, 2.333, z + depth * 0.963, 0.196, 0.454, 0.059)
+  }
+  if (service) {
+    const rows = Math.max(3, Math.round(h / 0.639))
+    for (let i = 0; i < rows; i++)
+      d.flat(
+        i === 1 ? d.accent : p.rib,
+        q,
+        0.381 + ((y - 0.716) * i) / rows,
+        z + 0.004,
+        width - 0.274,
+        0.112,
+      )
+    return
+  }
+  if (!shop) {
+    const height = 0.679 + 0.013 * e.i + 0.0093 * b.index
+    t.face(plane(a + 0.071, c - 0.071, sill, height, z + 0.008), p.rib, Z)
+    t.face(level(a + 0.071, c - 0.071, height, z, z + 0.361), b.belt, Y)
+    return
+  }
+  for (const s of signs) {
+    const l = s < 0 ? a + 0.162 : q + (shop ? 3.297 : 0.011),
+      r = s < 0 ? q - (shop ? 3.297 : 0.011) : c - 0.162
+    if (r - l < 0.941) continue
+    const x = (l + r) * 0.5
+    const curb = 0.453 + 0.013 * e.i + 0.0017 * b.index
+    box(p.rib, x, curb, z + 0.088, r - l, 0.872, 0.431)
+    box(shop ? d.accent : p.flank, x, curb + 0.446, z + 0.206, r - l - 0.073, 0.144, 0.651)
+    if (!shop) continue
+    const k = Math.min(r - l - 0.18, 7.311),
+      v = z + 1.637
+    if (s === hand) {
+      box(ice ? p.rib : oak, x, 0.511, v, k, 0.182, 0.571)
+      for (const q of [x - k * 0.358, x + k * 0.358]) box(p.frame, q, 0.28, v, 0.136, 0.527, 0.5)
+      box(d.trellis, x, 0.367, v - 0.282, k - 0.133, 0.126, 0.231)
+    } else {
+      box(d.accent, x, 0.544, z + 0.484, k, 1.044, 0.724)
+      box(d.trellis, x, 1.081, z + 0.587, k + 0.084, 0.184, 0.946)
+      for (let j = 0; j < 5; j++)
+        box(p.frame, x + (j - 2) * k * 0.176, 0.581, z + 0.847, k * 0.162, 0.556, 0.047)
+    }
+  }
+}

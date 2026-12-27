@@ -129,3 +129,10 @@ test('fast chart changes get a bounded lead and catch-up does not request a dupl
   assert.ok(nextSurvey(at, 2100, 0, [-1250, 0, 0], false)[0] < 0)
   assert.deepEqual(nextSurvey(middle, 20000, 0, [850, 0, 0], true), [20480, 0])
 })
+
+test('a port survey follows the ship across its wider region and stops at the chart edge', () => {
+  const reach = 131_072
+  const next = (east, south, x, z) => nextSurvey([0, 0], east, south, [x, 0, z], true, reach)
+  assert.deepEqual(next(74_000, -70_000, 850, 0), [77_056, -70_016])
+  assert.deepEqual(next(-131_000, 131_000, -850, 850), [-reach, reach])
+})

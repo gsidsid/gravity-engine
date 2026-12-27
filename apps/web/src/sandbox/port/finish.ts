@@ -1,3 +1,6 @@
+import { bend, curve } from '../land/curve'
+import type { Daylight } from '../urban/daylight'
+import { cityDefinitions, cityApply } from '../urban/daylight/shading'
 import { pipelineOf } from '../light/pipeline'
 import { substances } from '../light/substance'
 import { portDefinitions, portSurface, portVertex } from '../light/port'
@@ -7,6 +10,7 @@ import { reliefs, transferShader } from './relief'
 import { lampUniforms, sockets, reflector, illuminate } from './practicals'
 import { legendGLSL, plates } from './plates'
 import { finishedStock } from './stock'
+import { roadDefinition, roadSurface } from './roadStock'
 import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
@@ -303,7 +307,7 @@ export class PortFinish extends MaterialPluginBase {
       material,
       kind === 'deck' ? 'PortDeck' : kind === 'street' ? 'PortStreet' : 'PortMetal',
       131,
-      { LUMEN: false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
+      { LUMEN: false, CITY_COVER:false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
       true,
       true,
     )
@@ -347,6 +351,7 @@ export class PortFinish extends MaterialPluginBase {
       // meshes with long indices.
       VERTEX_PULLING_INDEX_BUFFER_32BITS: false,
       LUMEN: !!this.surfaces,
+      CITY_COVER:!!this.surfaces&&!!mesh.metadata?.daylight,
       SURVEYED_PARTS:reliefs.has(mesh),
       PORT_FACE: mesh.isVerticesDataPresent('portFace'),
       PORT_ROUTES: Boolean(this.guide),
@@ -357,13 +362,13 @@ export class PortFinish extends MaterialPluginBase {
   }
   override getSamplers(samplers: string[]) {
     samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
-    if (this.surfaces) samplers.push('grainMap', 'finishMap')
+    if (this.surfaces) samplers.push('grainMap', 'finishMap','citySurvey','cityRoofs')
     if (this.name !== 'PortMetal') samplers.push('guideways')
   }
   override getUniforms() {
     return {
       ubo: [
-        ...['partSpan','apronEye','lockLens','lockAngle','lockBay',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
+        ...['partSpan','apronEye','lockLens','lockAngle','lockBay','citySun','canopyNear','canopyMid','canopyFar','projectionA','projectionB','projectionC',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
         { name: 'legendGrid', type:'vec4',size:4 },
         { name: 'legendPlace', type:'vec4',size:4 },
         { name: 'portFocus', type:'vec4',size:4 },
@@ -373,7 +378,7 @@ export class PortFinish extends MaterialPluginBase {
         { name: 'portClimate', type: 'float', size: 1 },
       ],
       vertex: 'uniform float portTime;',
-      fragment: 'uniform float portTime, portClimate; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, '+lampUniforms.join(', ')+';',
+      fragment: 'uniform float portTime, portClimate; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, citySun, canopyNear, canopyMid, canopyFar, projectionA, projectionB, projectionC, '+lampUniforms.join(', ')+';',
     }
   }
   override bindForSubMesh(ubo: UniformBuffer, scene:Scene, engine:AbstractEngine, sub:SubMesh) {
@@ -435,6 +440,12 @@ export class PortFinish extends MaterialPluginBase {
     if (this.guide) ubo.setTexture('guideways', this.guide)
     if (this.field.texture) ubo.setTexture('portFlux', this.field.texture)
     if (this.surfaces) {
+      const light=sub.getMesh().metadata?.daylight as Daylight|undefined
+      if(light){
+        const d=(scene.getLightByName('Sun') as DirectionalLight|null)?.direction
+        light.bind(ubo)
+        ubo.updateFloat4('citySun',-(d?.x??0),-(d?.y??-1),-(d?.z??0),1)
+      }
       ubo.setTexture('grainMap', this.surfaces.grain)
       ubo.setTexture('finishMap', this.surfaces.finish)
     }
@@ -445,7 +456,9 @@ export class PortFinish extends MaterialPluginBase {
     const deck = this.name === 'PortDeck'
     if (stage === 'vertex')
       return {
-        CUSTOM_VERTEX_DEFINITIONS: (this.surfaces ? portVertex.definitions : '') + String.raw`
+        // PortDeck and PortStreet inject the chart curvature into a
+        // StandardMaterial. Supply the same coefficient as the terrain.
+        CUSTOM_VERTEX_DEFINITIONS: '\n#ifndef BEND\n' + bend() + '\n#endif\n' + curve + (this.surfaces ? portVertex.definitions : '') + String.raw`
           varying vec3 siteP,siteN,componentP;
           #ifdef PORT_FACE
             attribute vec4 portFace;
@@ -486,6 +499,9 @@ export class PortFinish extends MaterialPluginBase {
           }
           #endif
         `,
+        // Chart positions and contact elevations remain in physical metres.
+        // The picture of a distant street bends with its own ground vertex.
+        CUSTOM_VERTEX_UPDATE_WORLDPOS: 'worldPos.y-=fall(worldPos.xyz);',
         CUSTOM_VERTEX_MAIN_END: String.raw`
       componentP=position;
       #ifdef PORT_FACE
@@ -522,16 +538,16 @@ export class PortFinish extends MaterialPluginBase {
           ? street + (site ? '' : access + yardDeposit)
           : ''
       return {
-        CUSTOM_FRAGMENT_DEFINITIONS: functions + deposits + serviceFloor + roadCode + portDefinitions +
-          (regional ? '' : '\n#if defined(PORT_FACE) && defined(DIFFUSE)\nvarying vec4 fitted;\n' + legendGLSL + '\n#endif\n'),
+        CUSTOM_FRAGMENT_DEFINITIONS: functions + deposits + serviceFloor + roadCode + portDefinitions + cityDefinitions +
+          (regional ? '' : roadDefinition + '\n#if defined(PORT_FACE) && defined(DIFFUSE)\n' + legendGLSL + '\n#endif\n'),
         CUSTOM_FRAGMENT_BEFORE_FOG:
           (regional ? 'color.rgb=baseColor.rgb*.66;\n' : 'color.rgb=baseColor.rgb;\n') +
+          (this.name === 'PortMetal' ? chamber(site?.name) : '') +
           marks +
           (regional ? feeder : vehicleFinish) +
           lampField(site),
-        CUSTOM_FRAGMENT_MAIN_END: portSurface(
-          deck ? 'deck' : this.name === 'PortStreet' ? 'street' : 'metal',
-        ),
+        CUSTOM_FRAGMENT_MAIN_END: (regional ? portSurface(deck ? 'deck' : 'street')
+          : roadSurface(portSurface('metal'))) + cityApply,
       }
     }
     return {

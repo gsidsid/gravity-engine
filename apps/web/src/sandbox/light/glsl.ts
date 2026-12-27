@@ -3,6 +3,9 @@
 // with a 2.2 power, unbounded, so half floats spend their steps where the eye
 // sees them and older display-referred materials can still blend into them.
 
+/** An opaque heated floor retains the motion id packed above these three bits. */
+export const heatedFloorKind = 7
+
 /** Tone response and its inverse. A material authored in display values
  * passes through `adopt` and leaves the film stage looking as it was drawn. */
 export const response = String.raw`

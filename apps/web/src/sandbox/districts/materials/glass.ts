@@ -1,4 +1,7 @@
+import { interiorGLSL } from '../../citykit/glazing/interior.ts'
+
 export const glass = `
+${interiorGLSL}
 // One aperture. Coordinate p is relative to the centre of the visible
 // pane. The near projection and the distant coating share a 3.2 by 3.6 m
 // pitch, rather than fitting a random number of windows into each wall.
@@ -7,7 +10,9 @@ vec3 pressureGlass(vec2 p,vec2 ext,vec3 v,vec3 n,vec4 grainMap,vec4 rust,float s
   vec3 horizontal=normalize(cross(n,vec3(0.,1.,0.)));
   vec3 upright=cross(horizontal,n);
   mat3 toWorld=mat3(horizontal,upright,n);
-  float near=1.-smoothstep(46.,92.,d);
+  // The furnishings hand off according to their projected size. A
+  // zoomed facade keeps its rooms even when the camera is far away.
+  float near=1.-smoothstep(.029,.092,aa);
   vec2 gap=ext-abs(p);
   float rim=min(min(gap.x,gap.y),abs(p.x)-.036);
   float contact=max(0.,min(gap.x,gap.y));
@@ -63,10 +68,24 @@ vec3 pressureGlass(vec2 p,vec2 ext,vec3 v,vec3 n,vec4 grainMap,vec4 rust,float s
   float work=lobby?1.:smoothstep(.532,.694,occupied+.217*(1.-day));
   float resolved=1.-smoothstep(.47,1.29,aa);
   work=mix(.359+.221*(1.-day),work,resolved);
-  float use=lobby?1.:mix(.491,step(.51,roomUse(seed)),resolved);
+  float layoutId=roomUse(seed);
+  float use=lobby?1.:mix(.491,step(.51,layoutId),resolved);
   if(publicEntry)use=transfer?1.:0.;
   vec3 palette=mix(vec3(1.,.563,.263),vec3(.619,.855,1.),use);
-  vec3 transmitted=vec3(.013,.023,.031)*(.26+day*.74)+palette*((.057+.041*(1.-day))*work);
+  vec3 transmitted=vec3(0.);
+  if(near<1.){
+    // Anchor the projection at the physical floor used by suite().
+    vec2 offset=lobby?vec2(1.83,1.37):vec2(1.537,1.61);
+    vec3 extent=lobby?vec3(3.66,2.81,5.81):vec3(3.074,3.02,mix(3.94,5.16,seed));
+    if(publicEntry){offset=ext;extent=vec3(ext*2.,6.4);}
+    // Preserve suite's handedness and its service counter or lounge.
+    float flip=!lobby&&fract(layoutId*2.)>.5?-1.:1.;
+    vec2 handed=vec2(flip,1.);
+    vec3 key_=vec3(seed,occupied,lobby?.53:layoutId<.51?.66:.34);
+    vec3 source=palette*((.274-.059*day)*work);
+    transmitted=bayView(p*handed+offset,extent,vec3(slope*handed,1.),vec2(aa*1.79),
+                        vec3(.31,.41,.52)*day,source,key_);
+  }
   if(near>.001){
     vec3 room;
     if(publicEntry)room=entranceHall(vec3(local.x,profile.x,local.z),slope,aa,transfer);
@@ -86,6 +105,13 @@ vec3 pressureGlass(vec2 p,vec2 ext,vec3 v,vec3 n,vec4 grainMap,vec4 rust,float s
     }
     transmitted=mix(transmitted,room,near);
   }
+  float fresnel=(publicEntry?.098:.161)+.827*fifth(1.-nv);
+#ifdef DISTRICT_SURFACE_PASS
+  // Scene reflections and direct sun are applied later in this pass.
+  // Send only light that actually came through the glass to the lamp
+  // buffer, so reflected skies do not brighten like lamps at dusk.
+  return transmitted*(ambient*(1.-fresnel)*(1.-.78*dirtMask));
+#else
   vec3 outside=reflectionField(R,rough,d);
   vec3 reflected=mix(gallery,outside,visibility)*(.68+.32*cover);
   if(publicEntry){
@@ -100,7 +126,6 @@ vec3 pressureGlass(vec2 p,vec2 ext,vec3 v,vec3 n,vec4 grainMap,vec4 rust,float s
     vec3 under=vec3(.029,.038,.043)+vec3(1.,.61,.357)*strip*fixture*1.91;
     reflected=mix(reflected,under,inside);
   }
-  float fresnel=(publicEntry?.098:.161)+.827*fifth(1.-nv);
   float solar=highlight(norm,v,sat(lit),nv,rough);
   reflected+=sunlight()*min(9.,solar*.68)*sunAccess*visibility;
   vec3 result=mix(transmitted*ambient,reflected,fresnel);
@@ -125,5 +150,6 @@ vec3 pressureGlass(vec2 p,vec2 ext,vec3 v,vec3 n,vec4 grainMap,vec4 rust,float s
     if(!publicEntry)result=mix(result,vec3(.33,.396,.42),sat(safety)*.51);
   }
   return result;
+#endif
 }
 `

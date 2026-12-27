@@ -96,12 +96,13 @@ export function nextSurvey(
   south: number,
   [x, , z]: Triple,
   changing: boolean,
+  reach = 20_480,
 ): Spot | undefined {
   const away = (e: number, s: number) => Math.hypot(e - middle[0], s - middle[1])
   if (!changing && away(east, south) < 1500) return
   const seconds = Math.min(8, 3000 / Math.max(1, Math.hypot(x, z)))
   const place = (v: number, rate: number) =>
-    128 * Math.round(Math.max(-160, Math.min(160, (v + rate * seconds) / 128)))
+    128 * Math.round(Math.max(-reach, Math.min(reach, v + rate * seconds)) / 128)
   const at: Spot = [place(east, x), place(south, z)]
   if (changing || away(...at) >= 1500) return at
 }

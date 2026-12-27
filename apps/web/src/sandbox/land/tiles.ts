@@ -21,7 +21,7 @@ import {
   quads,
   stepped,
   tileIndices,
-  top,
+  surveyLevel,
   type Covers,
   type TileData,
   type TileKey,
@@ -34,7 +34,7 @@ const vertexBytes = 5 * 4 + 11 * 4,
   budget = 160 * 1024 * 1024,
   reserve = 128
 /** The shader lowers far ground. A box must hold it wherever the ship is. */
-const deepest = () => fall(75_000)
+const deepest = () => fall(128_000)
 /** Jobs on their way at any moment, and starts across one render interval. */
 const flying = 8,
   batch = 16
@@ -83,7 +83,9 @@ export function createTiles(
   ask: (key: TileKey) => void,
   dug: Cut[] = [],
   ledger?: Footings,
+  port = false,
 ) {
+  const top = surveyLevel(port)
   const engine = scene.getEngine()
   const indices = tileIndices()
   const tileBytes = vertexBytes * corners
@@ -126,8 +128,8 @@ export function createTiles(
     }
   }
   function border(before: Set<Node>) {
-    const corners_ = besideCoarser(shown),
-      were = besideCoarser(shown, before)
+    const corners_ = besideCoarser(shown, shown, top),
+      were = besideCoarser(shown, before, top)
     for (const name of eases.keys()) if (!corners_.has(name)) eases.delete(name)
     for (const [name, coarse] of corners_) {
       const aim = coarse ? 1 : 0,
@@ -530,7 +532,7 @@ export function createTiles(
     const out = covered ? stepped(found, (level,x,z)=>{
       const n=nodes.get(nameOf(level,x,z))
       return n?.mesh?n:undefined
-    }) : []
+    },top) : []
     focused = out.some(
       (n) =>
         Math.floor(eye.x / n.size) === n.x &&

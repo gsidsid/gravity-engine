@@ -1,8 +1,15 @@
 import type { WorldKey } from './worlds'
 
-/** Roads of a port as the simulation planned them. Planning takes about a
- * second, so the flight worker does it once and the landscape workers reuse it. */
-export type RoadPlan = { world: WorldKey; numbers: Float64Array }
+/** The flight worker is the sole author of roads, buildings and excavations.
+ * A saved recipe also avoids a city worth of collision data per drawing worker. */
+export type RoadPlan = {
+  world: WorldKey
+  numbers: Float64Array
+  terrain?: string
+  site?: string
+  /** ASL metres, only after contact on both passenger platforms has been verified. */
+  upperDeck?: number
+}
 
 let latest: RoadPlan | undefined
 export function keepRoads(plan: RoadPlan) {
@@ -10,5 +17,5 @@ export function keepRoads(plan: RoadPlan) {
 }
 export function roadsOf({ theme, seed, port }: WorldKey) {
   const w = latest?.world
-  return w?.theme === theme && w.seed === seed && w.port === port ? latest!.numbers : undefined
+  return w?.theme === theme && w.seed === seed && w.port === port ? latest! : undefined
 }

@@ -15,7 +15,7 @@ import { available, lens, maxRange } from './lens'
 import { contact } from './sighting'
 import { dimensionGrid, scaleAndAxes, surveyGrid } from './grid'
 import { worldFor } from '../simulation/worlds'
-import { apronDatum, selectedStand, stands } from '../berths/operations'
+import { activeStands, apronDatum, deckOffset, selectedStand } from '../berths/operations'
 import { compile, destination } from './path'
 import { shipAxes } from './attitude'
 import { trajectory } from './spline'
@@ -167,7 +167,7 @@ export function survey(scan: ReturnType<typeof scanner>, palette: TerrainPalette
       c.save()
       c.font = fs + 'px "IBM Plex Mono",monospace'
       c.textAlign = 'center'
-      for (const stand of stands(world.theme)) {
+      for (const stand of activeStands(world)) {
         const { x, z, deck, capital, id, radius } = stand
         const u = capital?.u ?? radius,
           v = capital?.v ?? radius
@@ -185,7 +185,10 @@ export function survey(scan: ReturnType<typeof scanner>, palette: TerrainPalette
         if (!active && !capital && terrain?.hidden(center)) continue
         const ink = active ? '#ffda93' : '#94d7da'
         const cut = Math.min(u, v) * 0.27
-        const outline = [
+        const upper = stand.type === 'upper'
+        const outline = upper ? Array.from({length:32},(_,i)=>[
+          Math.cos(i*Math.PI/16)*radius, Math.sin(i*Math.PI/16)*radius,
+        ]) : [
           [-u + cut, -v],
           [u - cut, -v],
           [u, -v + cut],
@@ -211,7 +214,27 @@ export function survey(scan: ReturnType<typeof scanner>, palette: TerrainPalette
           for (let i = 0; i < floor.length; i++) line(floor[i], opening[i], ink + '64', 0.9)
           route([...opening, opening[0]], ink + 'ae', 1.1)
         }
-        if (!active || !plot) {
+        if (upper && factor * radius > 39) {
+          const mark = (u: number, v: number) => {
+            const [dx, dz] = deckOffset(world.theme, u, v)
+            return project([x + dx, y, z + dz])
+          }
+          for (let i = 0; i < stand.ordinal; i++) {
+            const v = 28.82 + 6.52 * i
+            line(mark(-9.68,v),mark(9.68,v),ink,1.5)
+          }
+          for (const hand of [-1,1]) {
+            line(mark(0,-34.45),mark(hand*18.9,-24.25),ink,1.5)
+            line(mark(hand*33.74,-15.8),mark(hand*33.74,15.8),ink)
+            if (active) {
+              for (let i = 0; i < 5; i++) {
+                const v = 174.5 - 11.74*i
+                line(mark(hand*(24.2-i*1.721),v+4),mark(hand*2,v-4.36),ink+'c4',1.2)
+              }
+            }
+          }
+        }
+        if (!active || (!upper && !plot)) {
           if (factor * u > 12) {
             c.fillStyle = ink
             c.fillText(id, center.x, center.y + fs * 0.34)
@@ -357,6 +380,21 @@ export function survey(scan: ReturnType<typeof scanner>, palette: TerrainPalette
           c.rotate(Math.PI / 2)
         }
         c.restore()
+        const stand = surface.stand
+        if (stand?.type === 'upper') {
+          const label = stand.id+' · '+(apronDatum+stand.deck)+' m ASL'
+          if (!activePoint && Math.hypot(m.x-p.x,m.y-p.y)>hull+47 &&
+              m.x>0 && m.x<w && m.y>24 && m.y<h) {
+            c.save()
+            c.font = fs+'px "IBM Plex Mono",monospace'
+            c.fillStyle = '#ffdc9a'
+            const right = m.x<w/2
+            c.textAlign = right?'left':'right'
+            c.fillText(label,m.x+(right?17:-17),m.y-16)
+            c.restore()
+          }
+          if (!activePoint) direction(m,label,'#ffdc9a')
+        }
       }
       if (track?.closest) {
         const q = project(track.closest.p)

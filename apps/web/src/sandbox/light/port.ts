@@ -1,6 +1,8 @@
+import { stockDefinitions, readStock, finishStock, portResidue } from '../port/stockShader'
+import { buildingFinish } from '../citykit/fabric/finish'
 import { apron } from './apron'
 import { fixings } from './fixings'
-import { surfaceOutputs, response } from './glsl'
+import { heatedFloorKind, surfaceOutputs, response } from './glsl'
 import './glass'
 import { bays, paneIds } from './rooms'
 import { restless } from './motion'
@@ -17,6 +19,7 @@ export const portDefinitions =
   response +
   apron +
   fixings +
+  stockDefinitions +
   String.raw`
 precision highp sampler2DArray;
 uniform sampler2DArray grainMap,finishMap;
@@ -72,24 +75,6 @@ void lumenFrame(vec3 dpx,vec3 dpy,vec2 dux,vec2 duy,out vec3 T,out vec3 B){
   T=(dpx*duy.y-dpy*dux.y)/det;
   B=(dpy*dux.x-dpx*duy.x)/det;
 }
-// Plating: courses of sheets, some of them split again. Gives the seam and
-// rivets as a cut, a shade for each sheet, and the way it leans.
-vec4 lumenPlates(vec2 p,vec2 size,float px,out float rivets){
-  vec2 cell=floor(p/size),f=p-cell*size,s=size;
-  float h=lumenHash(cell+3.7);
-  // Neighbours that share one long sheet have no seam between them.
-  if(h<.3){s.x*=8.;cell.x=floor(p.x/s.x)+.25;f.x=mod(p.x,s.x);}
-  else if(h>.82){s.x*=.5;cell.x+=.5*step(s.x,f.x);f.x=mod(f.x,s.x);}
-  else if(h>.66){s.y*=.5;cell.y+=.5*step(s.y,f.y);f.y=mod(f.y,s.y);}
-  vec2 e=min(f,s-f);float edge=min(e.x,e.y);
-  float seen=1.-smoothstep(.05,.5,px);
-  float seam=(1.-smoothstep(.005,.009+px,edge))*min(1.,.012/(.004+px)+.25)*seen;
-  float along=e.x<e.y?f.y:f.x;
-  float dot_=length(vec2(fract(along/.11)-.5,(edge-.04)/.11))*.11;
-  rivets=(1.-smoothstep(.006,.008+px,dot_))*(1.-smoothstep(.004,.012,px));
-  float r=lumenHash(cell*1.7+11.);
-  return vec4(seam,(r-.5)*seen,(vec2(lumenHash(cell+31.),lumenHash(cell+57.))-.5)*seen);
-}
 ` +
   fleetGLSL
 
@@ -136,7 +121,11 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   #endif
   vec3 glow=vec3(0.);
   float rough=.6,metal=0.,sunlit=1.,ao=1.,kindOut=1.;
-  bool plated=false;
+  bool deiced=false;
+  #if defined(PORT_FACE) && defined(DIFFUSE)
+    deiced=fitted.x<-.5;
+  #endif
+  float stockRough=-1.,finishMix=1.;
   vec3 albedo=pow(max(baseColor.rgb,vec3(0.)),vec3(2.2)),bump=vec3(0.);
   int layer=${L.enamel};float scale=1.,worn=0.;
   #ifdef DIFFUSE
@@ -145,6 +134,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     kind === 'metal'
       ? String.raw`
     float code=vDiffuseUV.x<-.5?floor(-vDiffuseUV.x-.5):-1.;
+    ${readStock}
     if(code>=0.){
       int s=int(code);
       albedo=pow(paint,vec3(2.2));
@@ -155,8 +145,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       else if(s==5){layer=${L.rubber};}
       else if(s==6){layer=${L.enamel};albedo=vec3(.02,.03,.035);rough=.06;kindOut=2.;}
       else{layer=${L.enamel};}
-      plated=s==1||s==2||s>6;
-      if((s==0||plated)&&abs(normalize(siteN).y)<.4&&abs(n.y)<.6){
+      if((s==0||s==1||s==2||s>6)&&abs(normalize(siteN).y)<.4&&abs(n.y)<.6){
         Face face=Face(albedo,rough,metal,1.,vec2(0.),0.);
         fixBare(face,vec2(abs(n.x)>abs(n.z)?lumenP.z:lumenP.x,lumenP.y),s==0,wearNoise(siteP.xz*.031+siteP.y*.05),max(1e-4,.5*(length(dpx)+length(dpy))));
         albedo=face.albedo;metal=face.metal;ao*=face.ao;worn=face.rough-rough;
@@ -191,32 +180,27 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       vec3 tn=T/size.x,bn=B/size.y;
       bool pane=${paneIds.map((id) => 'id==' + id).join('||')};
       float line=length(fwidth(lumenP));
-      #ifdef PORT_FACE
-      // Safety and wayfinding plates, printed on satin sheet and lit from within.
-      float stock=floor(fitted.z+.5);
-      vec2 card=stock<80.?vec2(-4.):vec2(mod(stock,2.),floor((stock-80.)*.5))+
-        (sheet-.12)/.76*vec2(.987,.958)+vec2(.0065,.021);
-      vec4 legend=legendPaint(card*vec2(512.,128.),card/vec2(2.,8.));
-      if(stock>=80.){
-        albedo=legend.rgb/max(legend.a,.01);
-        glow=albedo*fitted.w*1.5;
-        worn=-.12;
-      }else
-      #endif
       if(pane){
         #ifdef PANES
         // Rebuilt in metres: storeys, bays, frames and rooms behind them.
-        size=paneFace.yz;
+        // Pane widths come from the two measured edges. Keep the two
+        // screen footprints separate at grazing incidence. v runs from
+        // .025 to .975 in a full Works sheet (u runs from .02 to .98).
+        size=max(paneFace.yz,vec2(.16));
+        vec2 unitPixel=vec2(length(vec2(duv.x,duw.x))*4./.96,
+                           length(vec2(duv.y,duw.y))*8./.95);
+        vec2 footprint=unitPixel*size;
         vec2 unit=${units};
         vec2 many=max(vec2(1.),floor(size/unit+.5)),span=size/many;
         // v runs down the face in the sheet; count up from the sill.
-        vec2 g=clamp(vec2(c.x,1.-c.y),0.,.99999)*many,cell=floor(g),f=(g-cell)*span;
+        vec2 g=clamp(vec2(c.x,(.975-fract(sheet.y))/.95),0.,.99999)*many;
+        vec2 cell=floor(g),f=(g-cell)*span;
         vec3 view=-viewDirectionW;
         vec3 WT=paneAcross,WB=paneUp;
         vec3 dir=normalize(vec3(dot(view,WT),dot(view,WB),max(.03,dot(view,-N))));
         vec4 sunny=vec4(dot(paneSun.xyz,WT),dot(paneSun.xyz,WB),dot(paneSun.xyz,N),paneSun.w);
         float day=.5*smoothstep(-.12,.3,paneSun.y);
-        Pane o=paneAt(f,span,cell,many.x,paneFace.x,dir,sunny,pow(paint,vec3(2.2))*.42,line,paneFall,day);
+        Pane o=paneAt(f,span,cell,many.x,paneFace.x,dir,sunny,pow(paint,vec3(2.2))*.42,footprint,paneFall,day);
         N=normalize(WT*o.normal.x+WB*o.normal.y+N*o.normal.z);
         glow=o.glow;albedo=o.albedo;rough=o.rough;metal=o.metal;ao=o.ao;sunlit=o.sunlit;kindOut=o.kind;
         layer=metal>.5?${L.steel}:${L.enamel};
@@ -274,7 +258,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
         kind === 'deck'
           ? String.raw`
       // Cast slabs with sealed joints, each poured in its own shade.
-      vec2 slab=xz/vec2(7.,6.);vec2 g=fract(slab),e=min(g,1.-g)*vec2(7.,6.);
+      vec2 slab=xz/vec2(12.,8.);slab.x+=.5*mod(floor(slab.y),2.);vec2 g=fract(slab),e=min(g,1.-g)*vec2(12.,8.);
       float px=length(fwidth(xz));
       // Across a joint only the pixel's reach in that direction counts, or a
       // low view would smear two centimetres into thirty.
@@ -283,8 +267,8 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       float joint=max(cut.x,cut.y);
       float shade=lumenHash(floor(slab));
       float keep=1.-smoothstep(.3,1.6,px);
-      albedo*=1.+(shade-.5)*.16*keep;
-      albedo*=1.-.78*joint*keep;ao=1.-.5*joint*keep;`
+      albedo*=1.+(shade-.5)*.055*keep;
+      albedo*=1.-.48*joint*keep;ao=1.-.32*joint*keep;`
           : ''
       }
     }`
@@ -293,33 +277,23 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   Skin skin=lumenSkin(layer,${kind === 'metal' ? 'lumenP' : 'siteP'},${kind === 'metal' ? 'n' : 'vec3(0.,1.,0.)'},${
     kind === 'metal' ? 'dpx,dpy' : 'dFdx(siteP),dFdy(siteP)'
   },scale);
-  float seamCut=0.,sheet=0.;
-  if(plated){
-    vec3 w=abs(n);int major=w.x>w.y&&w.x>w.z?0:w.y>w.z?1:2;
-    vec2 at=major==0?lumenP.zy:major==1?lumenP.zx:lumenP.xy;
-    float px=.5*(length(dpx)+length(dpy)),rivets;
-    vec4 plate=lumenPlates(at,vec2(5.6,2.35),px,rivets);
-    seamCut=plate.x;sheet=plate.y;
-    vec2 lean=plate.zw*.022;
-    bump+=major==0?vec3(0.,lean.y,lean.x):major==1?vec3(lean.y,0.,lean.x):vec3(lean,0.);
-    ao*=1.-.35*seamCut;albedo*=(1.+.13*sheet)*(1.-.5*seamCut)*(1.-.2*rivets);
-  }
   if(kindOut<1.5){
-    albedo*=skin.tint;
+    albedo*=mix(vec3(1.),skin.tint,finishMix);
+    float substrate=metal;
     metal=clamp(metal*mix(1.,skin.metal,.6)+(1.-metal)*skin.metal*.6*step(float(layer),1.5),0.,1.);
     if(layer==${L.steel}||layer==${L.tread})metal*=.35+.65*skin.metal;
     rough=layer==${L.enamel}||layer==${L.steel}?clamp(skin.rough,.12,1.):skin.rough;
     // Weathered building paint is satin. Small kit keeps its gloss.
     if(layer==${L.enamel}&&scale>.99)rough=.36+.62*rough;
     rough=clamp(rough+worn,.08,1.);
-    if(plated)rough=clamp(rough+(layer==${L.steel}?.07:.16)*sheet+.2*seamCut,.08,1.);
-    bump+=skin.bump*(1.-smoothstep(.02,.4,length(dpx)+length(dpy)));
-    ao*=.72+.28*smoothstep(.1,.6,skin.height);
+    if(stockRough>=0.)metal=mix(substrate,metal,finishMix*.45);
+    ${kind === 'metal' ? finishStock + buildingFinish : ''}
+    bump+=finishMix*skin.bump*(1.-smoothstep(.02,.4,length(dpx)+length(dpy)));
+    ao*=mix(1.,.72+.28*smoothstep(.1,.6,skin.height),finishMix);
     // Rain washes dust down walls and leaves it on ledges.
     vec3 up=normalize(siteN);
     float ground=1.-smoothstep(.1,2.6,siteP.y);
-    float dust=clamp(.18*max(0.,up.y)+.38*ground*(1.-abs(up.y)),0.,1.)*(.6+.8*skin.height);
-    ${kind === 'metal' ? 'albedo=mix(albedo,vec3(.19,.165,.13),dust*.5);rough=mix(rough,.9,dust*.6);metal*=1.-dust*.8;' : ''}
+    ${kind === 'metal' ? 'if(deiced)heated=1.;\n' + portResidue : ''}
     ${
       kind === 'metal'
         ? String.raw`
@@ -371,6 +345,9 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   gl_FragColor=vec4(pack(glow),0.);
   // Even worn black paint returns a few percent. Keep its hue.
   if(kindOut<1.5)albedo+=(1.-metal)*max(0.,.025-dot(albedo,vec3(.3,.6,.1)))*mix(vec3(1.),albedo/max(.002,dot(albedo,vec3(.3,.6,.1))),.5);
+  // Keep the ordinary opaque finish through shading. Only weather needs
+  // the distinction between an exposed apron and an actively heated lift.
+  if(deiced&&kindOut==1.)kindOut=${heatedFloorKind}.;
   // Vehicles are many copies of one mesh that report no motion of their own.
   #ifdef MOTOR_TRACTION
     lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,${restless}.);

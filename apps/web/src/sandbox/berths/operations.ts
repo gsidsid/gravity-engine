@@ -1,9 +1,11 @@
 // The collision chart, renderer, approach presets, scope and sound mixer
 // all address a lane by the same site-local east/south coordinates.
-import { field, type PortTheme } from './reserve.ts'
+import { field, upperIds, type PortTheme } from './reserve.ts'
 import { body, local, surfaceVelocity } from '../simulation/frames.ts'
-import type { Setup, Tick, Triple } from '../simulation/schema.ts'
-import { worldFor } from '../simulation/worlds.ts'
+import type { Air, Pose, Setup, Tick, Triple } from '../simulation/schema.ts'
+import { worldFor, type WorldKey } from '../simulation/worlds.ts'
+import { roadsOf } from '../simulation/roadPlan.ts'
+import foundations from '../urban/admiralty/foundations.json' with { type: 'json' }
 
 export const apronDatum = 180
 export const rise = 34
@@ -11,7 +13,7 @@ export type Capital=NonNullable<ReturnType<typeof field>['capital']>
 export type Stand = {
   capital?:Capital
   id: string
-  type: 'bay' | 'pad' | 'terrace'
+  type: 'bay' | 'pad' | 'terrace' | 'upper'
   ordinal: number
   x: number
   z: number
@@ -41,11 +43,61 @@ export function stands(theme: string) {
   return result
 }
 
+// The passenger terminal has its own inset fixtures. Do not feed these
+// stands into the old apron's lift, gate, ground crew or pavement builders.
+const passenger = new Map<string, Stand[]>()
+export function flightStands(theme:string) {
+  if(!Object.hasOwn(foundations,theme))return stands(theme)
+  let all=passenger.get(theme)
+  if(!all){
+    const [x,z,deck,c,s]=foundations[theme as PortTheme].axis
+    all=[...stands(theme)]
+    for(const [i,id] of upperIds.entries()){
+      const u=i===0?-196:196
+      all.push({id,ordinal:i+1,type:'upper',radius:112,deck,
+        x:x+u*c+356*s,z:z-u*s+356*c})
+    }
+    passenger.set(theme,all)
+  }
+  return all
+}
+
+// Terminal +v points out over the approach, away from the receiving hall.
+export function deckOffset(theme:string,u:number,v:number):[number,number] {
+  const [,,,c,s]=foundations[theme as PortTheme].axis
+  return [u*c+v*s,-u*s+v*c]
+}
+
+// Level restarts with no forward speed face east. Yaw about the local
+// roof axis to face the hall instead. Never rotate a live flight.
+export function upperHeading(pose:Pose,theme:string):Pose {
+  const [east,south]=deckOffset(theme,0,-1)
+  if(east===1)return pose
+  const half=Math.atan2(-south,east)*.5
+  const c=Math.cos(half),s=Math.sin(half)
+  const [x,y,z,w]=pose.attitude_xyzw
+  return {...pose,attitude_xyzw:[c*x-s*z,c*y+s*w,c*z+s*x,c*w-s*y]}
+}
+
+export function clearUpper(stand:Stand,air:Air){
+  return stand.type==='upper'&&air.on_pad===true&&air.ground_m!==undefined&&Math.abs(air.ground_m-apronDatum-stand.deck)<.01&&
+    !!air.environment&&!air.environment.obstruction&&!air.environment.water
+}
+
+// A URL can name a stand before the worker is running. The live directory
+// and scope must instead wait for the current world's contact survey.
+export function activeStands(world:WorldKey){
+  const level=world.port?roadsOf(world)?.upperDeck:undefined
+  if(level!==undefined&&Object.hasOwn(foundations,world.theme)&&
+      level===apronDatum+foundations[world.theme as PortTheme].axis[2])return flightStands(world.theme)
+  return stands(world.theme)
+}
+
 export function selectedStand(setup: LandingSetup) {
   if (!setup.stand) return
   const world = worldFor(setup)
   if(!world?.port)return
-  const stand=stands(world.theme).find(b=>b.id===setup.stand)
+  const stand=flightStands(world.theme).find(b=>b.id===setup.stand)
   if(stand)return stand
   const shoulder=world.theme==='alpine'&&/^(R[13])-([AC])$/.exec(setup.stand)
   if(!shoulder)return
@@ -61,7 +113,7 @@ export function standApproach(setup: LandingSetup) {
   return {
     east: stand.x,
     south: stand.z,
-    height: stand.capital?1790:stand.type==='bay'?325:stand.type==='terrace'?185:132,
+    height: stand.capital?1790:stand.type==='bay'?325:stand.type==='upper'?220:stand.type==='terrace'?185:132,
     velocity: [0,stand.capital?-32:stand.type==='bay'?-16:-9,0] as Triple,
   }
 }

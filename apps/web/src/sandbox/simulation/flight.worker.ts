@@ -1,12 +1,13 @@
 /// <reference lib="webworker" />
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
-import {selectedStand,standApproach} from '../berths/operations.ts'
-import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
-import {MISSIONS,PODS,dryOf,RADIUS,setupOf,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
+import {apronDatum,clearUpper,flightStands,selectedStand,standApproach,upperHeading} from '../berths/operations.ts'
+import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_roads,planned_roads,terrain_plan,site_plan} from '../../pkg/gravity.js'
+import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {goTo} from './body.ts'
 import {attitudeOn,directionOn,felledOn,reseat,seatOf,vectorOn} from './stations.ts'
 import {sunOver} from './sun.ts'
 import {approachFor,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
+import {checkpointSetup} from './launch.ts'
 import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
 import {engines,equipment,knownVehicle} from '../avionics/vehicle.ts'
@@ -199,6 +200,30 @@ function worldPose(setup:Setup,s:State,landing:boolean,entry:boolean):Pose{
  const pose=initialPose({...s,position_m:r,velocity_m_s:add(cross([0,0,spin],r),[dot(v,up),dot(v,east),dot(v,north)])},landing,entry)
  return {...pose,attitude_xyzw:attitudeOn(setup.place,pose.attitude_xyzw)}
 }
+// A legacy flight binary may know only the original field. Probe the two
+// new contact planes once per site, in the stationary chart at epoch zero.
+// No additional copy of the city survey, no per-step or per-lane queries.
+let checkedUpper:{key:string,level?:number}|undefined
+function upperDeck(setup:Setup){
+ const world=worldFor(setup)
+ if(!world?.port)return
+ const key=JSON.stringify(world)
+ if(checkedUpper?.key===key)return checkedUpper.level
+ const pads=flightStands(world.theme).filter(b=>b.type==='upper')
+ const clear=pads.length===2&&pads.every(b=>{
+   const up=directionOn(world.place,b.x,b.z),position_m=scale(up,RADIUS+3400)
+   const state={time_s:0,position_m,velocity_m_s:cross([0,0,spin],position_m),fuel_kg:setup.fuel}
+   return clearUpper(b,atmosphere(setup,state,up,0,0))
+ })
+ checkedUpper={key,level:clear?apronDatum+pads[0].deck:undefined}
+ return checkedUpper.level
+}
+function checkArrival(setup:Setup){
+ const stand=selectedStand(setup)
+ if(!stand)throw Error('Unknown landing position')
+ if(stand.type==='upper'&&upperDeck(setup)!==apronDatum+stand.deck)
+   throw Error('Passenger flight deck unavailable in this survey')
+}
 function make(setup:Setup):Tick {
  if(setup.vehicle!==undefined&&!knownVehicle(setup.vehicle))throw Error('Unknown vehicle')
  if(!validWorld(setup)||setup.height!==undefined&&!(setup.height>=0&&setup.height<=20000)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
@@ -212,6 +237,7 @@ function make(setup:Setup):Tick {
  if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,spin*craft.state.position_m[0],0]:[-700,7600,0]})
  const world=worldFor(setup),arrival=standApproach(setup)
  if(world){
+   if(world.port&&setup.stand!==undefined)checkArrival(setup)
    const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission,setup.height)
    const up=directionOn(setup.place,east,south)
    const survey={...craft.state,position_m:scale(up,RADIUS+3400)}
@@ -221,7 +247,8 @@ function make(setup:Setup):Tick {
    craft=solve(setup,{...craft.state,position_m,velocity_m_s})
  }
  const systems=setup.vehicle?installed(setup.vehicle,!!world||land,!!arrival||land||setup.mission==='ocean'||setup.mission==='forest'||setup.mission==='dustport'):undefined
- const pose=systems?.active?horizonPose(craft.state):worldPose(setup,craft.state,!!arrival||MISSIONS[setup.mission].aim==='radial-out',entry||!!world)
+ const initial=systems?.active?horizonPose(craft.state):worldPose(setup,craft.state,!!arrival||MISSIONS[setup.mission].aim==='radial-out',entry||!!world)
+ const pose=systems?.active&&world?.port&&selectedStand(setup)?.type==='upper'?upperHeading(initial,world.theme):initial
  const kit=systems&&setup.vehicle?support(setup.vehicle,pose,systems):undefined
  const air=land||entry||world?atmosphere(setup,craft.state,body(pose).nose,0,0,undefined,undefined,kit):undefined
  return {...assemble(setup,craft,station,false,pose,air),...systems?{systems}:{}}
@@ -538,7 +565,7 @@ function configure(t:Tick,command:Extract<Request,{kind:'systems'}>):Tick{
    if(!worldFor(setup)?.port||!t.air?.environment||t.air.landed||t.air.crashed||t.hardware?.failed)throw Error('Outside arrival service')
    const {stand:_,...base}=setup
    setup=command.stand===null?base:{...base,stand:command.stand}
-   if(command.stand!==null&&!selectedStand(setup))throw Error('Unknown landing position')
+   if(command.stand!==null)checkArrival(setup)
  }
  if(command.settings!==undefined){
    const s=command.settings
@@ -559,7 +586,7 @@ function newRoads(setup:Setup){
  const world=worldFor(setup),key=world?.port?JSON.stringify(world):''
  if(key===paved)return
  paved=key
- return world&&key?{world,numbers:planned_roads(key)}:undefined
+ return world&&key?{world,numbers:planned_roads(key),terrain:terrain_plan(key),site:site_plan(key),upperDeck:upperDeck(setup)}:undefined
 }
 function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
  goTo(q.kind==='restore'?q.save:q.kind==='reset'||q.kind==='setup'?q.setup:q.kind==='plan'&&q.snapshot?q.snapshot.setup:now?.setup)
@@ -571,9 +598,10 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
  if(q.kind==='reset')now=make(q.setup)
  else if(q.kind==='restore'){
    if(!validSave(q.save))throw Error('Invalid flight checkpoint')
-   const {mission,station,complete,air}=q.save
-   const setup=setupOf(q.save)
-   const pose=q.save.pose??initialPose(q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
+   const {station,complete,air,mission}=q.save
+   const setup=checkpointSetup(q.save)
+   if(setup.stand&&worldFor(setup)?.port)checkArrival(setup)
+   const pose=q.save.pose??worldPose(setup,q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
    const craft=settle(setup,q.save.craft,pose,air,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined)
    const restored=solve(setup,craft,0,0,'prograde',192,(air?.thermal.coating_kg??setup.shield??0)-PODS[setup.pod].dry*(q.save.hardware?.shed??0))
    // A checkpoint can include a stale reading from before a skip to space.

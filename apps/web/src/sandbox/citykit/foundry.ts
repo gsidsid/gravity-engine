@@ -1,0 +1,17 @@
+import type { CityAsset } from './asset.ts'
+import { frontages } from './foundry/frontages.ts'
+import { habitat } from './foundry/habitat.ts'
+import { household } from './foundry/household.ts'
+import { kiosks } from './foundry/kiosks.ts'
+import { overhead } from './foundry/overhead.ts'
+import { furniture } from './furniture.ts'
+import { shops } from './shops.ts'
+import { spaces } from './foundry/spaces.ts'
+import { roof } from './foundry/roof.ts'
+import { vertical } from './foundry/vertical.ts'
+import { undercroft } from './foundry/undercroft.ts'
+import { gardens } from './foundry/gardens.ts'
+import { transit } from './transit.ts'
+import { construction } from './construction.ts'
+
+export const foundry: CityAsset[] = [...furniture, ...household, ...habitat, ...kiosks, ...overhead, ...transit, ...vertical, ...construction, ...shops, ...frontages, ...roof, ...spaces, ...undercroft, ...gardens]

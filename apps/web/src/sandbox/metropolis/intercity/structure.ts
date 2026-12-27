@@ -51,11 +51,11 @@ function sweep(work: Works, spine: Sample[], section: Corner[]) {
     const ends = section.map(([u, h]) => across(p, u, h))
     const n = ends.length
     for (let i = 0; i < n / 2 - 1; i++)
-      g.face(
-        [ends[(n - i) % n], ends[1 + i], ends[2 + i], ends[n - i - 1]],
-        metal.carbon(slate),
-        [p.c * hand, 0, p.s * hand],
-      )
+      g.face([ends[(n - i) % n], ends[1 + i], ends[2 + i], ends[n - i - 1]], metal.carbon(slate), [
+        p.c * hand,
+        0,
+        p.s * hand,
+      ])
   }
 }
 

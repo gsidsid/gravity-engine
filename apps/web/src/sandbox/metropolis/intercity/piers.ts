@@ -264,7 +264,7 @@ export function viaduct(yard: Yard, supports: Bearing[][]) {
       if (feet.length === 1) caps.push([at.x, at.y, at.z, q])
       else {
         const dz = (feet[1].offset + feet[0].offset) / 2
-        bearings.push([at.x,at.y,at.z,q])
+        bearings.push([at.x, at.y, at.z, q])
         bridges.push([
           at.x - dz * at.s,
           at.y,
@@ -301,11 +301,15 @@ export function viaduct(yard: Yard, supports: Bearing[][]) {
   place('expansion joints', caps, saddle, 168)
   if (bridges.length) {
     yard.order('Intercity • crossbeams', crown, ...bridges)
-    yard.order('Intercity • motorway bearings', g=>{
-      for(const s of signs) {
-        slab(g,blue,[0,-2.329,s*1.752],[1.867,.429,1.433],.14)
-        slab(g,steel,[0,-2.291,s*1.752],[1.918,.072,1.48],.14)
-      }
-    }, ...bearings)
+    yard.order(
+      'Intercity • motorway bearings',
+      (g) => {
+        for (const s of signs) {
+          slab(g, blue, [0, -2.329, s * 1.752], [1.867, 0.429, 1.433], 0.14)
+          slab(g, steel, [0, -2.291, s * 1.752], [1.918, 0.072, 1.48], 0.14)
+        }
+      },
+      ...bearings,
+    )
   }
 }

@@ -1,7 +1,7 @@
 import { equipment } from '../avionics/vehicle.ts'
 import {align, body, clamp, mag, local, scale, add, mu, spin, surfaceVelocity, dot} from '../simulation/frames.ts'
 import {dryOf,type Tick,type Request} from '../simulation/schema.ts'
-import {selectedStand} from './operations.ts'
+import {clearUpper,selectedStand} from './operations.ts'
 
 // Manual takeover is handled in the input event, including between RAFs.
 // The computer only works inside a surveyed, unobstructed vertical approach.
@@ -11,6 +11,7 @@ export function finalApproach(t:Tick,dt:number):Extract<Request,{kind:'pilot'}>|
   const stand=selectedStand(t.setup), a=t.air
   if(!stand||!a?.environment||a.ground_m===undefined||a.environment.obstruction||
     a.crashed||a.failed||a.landed||t.hardware?.failed||t.craft.impact)return
+  if(stand.type==='upper'&&!clearUpper(stand,a))return
   const {state,altitude_m}=t.craft
   const mass=state.fuel_kg+dryOf(t.setup,t.hardware)+a.thermal.coating_kg
   const level=!!equipment(t.setup.vehicle).airControl&&!!t.systems

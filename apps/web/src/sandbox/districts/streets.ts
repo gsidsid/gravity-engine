@@ -117,12 +117,15 @@ ${settlementGLSL}
 // A local formation carries its junction flags in the spare survey
 // channel. Retain the winning span's flag and distance to the stop bar.
 float serviceJunction;
-// What the winning span is for, as districts/guides.ts writes it, with the
-// metres to its start, to its end and to the side of it.
+// X holds a district surface code or a regional arrival class.
+// Y is the distance back from the sill, or the nearest receiving head.
+vec2 arrival;
 int guideCode;
 vec3 guideEnds;
+
 vec4 roadAt(vec2 p){
   serviceJunction=-1.;
+  arrival=vec2(0.,9999.);
   guideCode=0;
   guideEnds=vec3(9999.);
   ivec2 cell=ivec2(floor(p/80.+128.));
@@ -142,11 +145,11 @@ vec4 roadAt(vec2 p){
        vec2 pLocal=vec2(dot(q,vec2(axis.y,-axis.x)),dot(q,axis));
        float curb=max(abs(pLocal.x-5.71)-2.52,abs(pLocal.y-attr.x-1.204)-1.997);
        float gap=min(apronDistance(pLocal,attr.x),reach>.001?curb:9999.);
-       if(gap<result.x){result=vec4(gap,pLocal.x,attr.z,pLocal.y);serviceJunction=-1.;guideCode=0;}
+       if(gap<result.x){result=vec4(gap,pLocal.x,attr.z,pLocal.y);serviceJunction=-1.;guideCode=0;arrival=vec2(0.,9999.);}
        if(gap>0.&&reach>attr.x+3.){
          float along=clamp(dot(axis,q),attr.x+2.78,reach);
          float edge=length(q-along*axis)-2.78;
-         if(edge<result.x){result=vec4(edge,along-attr.x,-2.78,dot(q,vec2(-axis.y,axis.x)));serviceJunction=-1.;guideCode=0;}
+         if(edge<result.x){result=vec4(edge,along-attr.x,-2.78,dot(q,vec2(-axis.y,axis.x)));serviceJunction=-1.;guideCode=0;arrival=vec2(0.,9999.);}
        }
        continue;
      }
@@ -154,17 +157,48 @@ vec4 roadAt(vec2 p){
      float len=length(delta);
      vec2 axis=delta/len;
      vec2 eye=p-line.xy;
-     float travel=clamp(dot(axis,eye),0.,len);
+     float along=dot(axis,eye);
+     float travel=clamp(along,0.,len);
      float dist=length(eye-travel*axis);
      float width=mix(attr.x,attr.z,travel/len);
-     if(dist-width<result.x){
-       result=vec4(dist-width,travel+attr.y,width,dist*sign(dot(eye,vec2(-axis.y,axis.x))));
+     float gap=dist-width;
+     if(gap>=result.x)continue;
+     float approach=0.,remaining=9999.;
+     float junction=-1.;
+     if(attr.w>0.){
+       float flags=attr.w-1.;
+       float fork=mod(flags,4.);
+       float head=mod(floor(flags*.25),4.);
+       bool tail=flags>=16.;
+       float start=(fork==1.||fork==3.)?travel:9999.;
+       float end=fork>=2.?len-travel:9999.;
+       junction=min(start,end);
+       // Stop the asphalt at the exact fabricated threshold. Only
+       // real intermediate bends can carry a full-width round cap.
+       if(head>0.)gap=max(gap,-along);
+       if(tail)gap=max(gap,along-len);
+       if(head==2.||tail)remaining=min(head==2.?along:9999.,tail?len-along:9999.);
+     }else if(attr.w< -16.){
+       float flags=-16.-attr.w;
+       float aKind=mod(flags,4.), bKind=floor(flags*.25);
+       bool nearA=bKind==0.||(aKind>0.&&along<len*.5);
+       remaining=nearA?along:len-along;
+       approach=nearA?aKind:bKind;
+       // A transfer turnout has a short bumper reserve. A county
+       // dock already owns a receiving floor beyond its threshold.
+       float limit=approach==3.?0.:min(8.6,width*.74);
+       gap=max(gap,-remaining-limit);
+     }else if(attr.w<0.){
+       approach=attr.w;
+       remaining=len-along;
+       if(approach<=-3.)gap=max(gap,-remaining);
+     }
+     if(gap<result.x){
+       result=vec4(gap,travel+attr.y,width,dist*sign(dot(eye,vec2(-axis.y,axis.x))));
        guideCode=int(attr.w);
-       guideEnds=vec3(dot(axis,eye),len-dot(axis,eye),dot(eye,vec2(-axis.y,axis.x)));
-       int forks=guideCode>0?guideCode-1:0;
-       float start=(forks&1)!=0?travel:9999.;
-       float end=(forks&2)!=0?len-travel:9999.;
-       serviceJunction=attr.w>0.?min(start,end):-1.;
+       guideEnds=vec3(along,len-along,dot(eye,vec2(-axis.y,axis.x)));
+       serviceJunction=junction;
+       arrival=vec2(approach,remaining);
      }
   }
   return result;
@@ -174,7 +208,7 @@ float marking(float x,float r,float aa){
 }
 // White or amber paint at one end of a span: x is the white, y the amber.
 // d runs into the span from its end, u away from its middle.
-vec2 hatch(float d,float u,float width,float depth,float aa){
+vec2 doorHatch(float d,float u,float width,float depth,float aa){
   float box=smoothstep(-aa,aa,d)*(1.-smoothstep(depth-aa,depth+aa,d))*(1.-smoothstep(width-aa,width+aa,abs(u)));
   float bars=marking(fract((d+u)*.5)*2.-1.,.3,aa);
   float frame=max(max(marking(d-.15,.15,aa),marking(d-depth+.15,.15,aa)),marking(abs(u)-width+.15,.15,aa));
@@ -196,9 +230,10 @@ vec2 guidePaint(vec4 road,float aa){
     float d=guideEnds.x;
     // Keep clear in front of a door, hold short of a landing dock, and give
     // the wide mouth of a carrier stand a double line.
-    if(door==1)paint=hatch(d,u,half_m,3.4,aa);
+    if(door==1)paint=doorHatch(d,u,half_m,3.4,aa);
     else if(door==2)paint=vec2(max(bar(d,1.2,.3,u,half_m,aa),bar(d,2.4,.3,u,half_m,aa)*marking(fract(u*.5)-.5,.25,.5*aa)),0.);
     else if(door==3)paint=vec2(max(bar(d,1.5,.3,u,half_m,aa),bar(d,2.7,.3,u,half_m,aa)),0.);
+    if((code&32)!=0)paint.y=max(paint.y,bar(guideEnds.y,1.2,.3,u,half_m,aa));
     // A lane gives way where it joins the county road.
     if((code&16)!=0)paint.x=max(paint.x,bar(guideEnds.y,2.,.3,u,half_m,aa)*marking(fract(u*.8)-.5,.3,.8*aa));
   // A last piece shorter than its marks points anywhere, so it gets none.
@@ -208,7 +243,7 @@ vec2 guidePaint(vec4 road,float aa){
       int stop=(ends>>(2*k))&3;
       float d=k==0?guideEnds.x:guideEnds.y;
       if(stop==1)paint.x=max(paint.x,bar(d,2.,.3,u,half_m,aa));
-      else if(stop==2)paint=max(paint,hatch(d,u,half_m,5.,aa));
+      else if(stop==2)paint=max(paint,doorHatch(d,u,half_m,5.,aa));
       else if(stop==3)paint.x=max(paint.x,max(bar(d,2.,.3,u,half_m,aa),bar(d,3.4,.15,u,half_m,aa)));
     }
   }else if(guideCode<0&&guideCode>-16){
@@ -216,9 +251,9 @@ vec2 guidePaint(vec4 road,float aa){
     float edge=marking(road.x+.25,.06,aa);
     if(guideCode==-1)paint.x=max(edge,marking(u,.06,aa)*marking(fract(road.y*.125)-.5,.25,.125*aa));
     else if(guideCode==-2)paint.x=edge;
-    else if(guideCode==-3){paint=hatch(guideEnds.y+2.,u,half_m,2.7,aa);paint.x=edge;}
+    else if(guideCode==-3){paint=doorHatch(guideEnds.y+2.,u,half_m,2.7,aa);paint.x=edge;}
     else if(guideCode==-4)paint.x=max(edge,zebra(guideEnds.y,u,half_m,.5,3.,aa));
-    else paint=hatch(guideEnds.y+2.,u,half_m,2.4,aa);
+    else paint=doorHatch(guideEnds.y+2.,u,half_m,2.4,aa);
   }
   return paint;
 }
@@ -251,7 +286,40 @@ vec3 pave(vec3 surface,vec4 road,float coverage,float aa,vec2 gravel,float wet,f
   }
   float edge=road.x,u=abs(road.w),s=road.y;
   float seal=1.-smoothstep(-aa,aa,edge);
-  vec2 guide=guideCode==0||aa>1.5?vec2(0.):guidePaint(road,aa)*seal*(.9-.45*gravel.g);
+  vec2 ends=guideCode==0||aa>1.5?vec2(0.):guidePaint(road,aa)*seal*(.9-.45*gravel.g);
+  if(arrival.x<0.){
+    // A pedestrian estate gets a stone walk and drain. Reserve the
+    // rubbed tyre lanes for utility access. All distances are metres.
+    bool walk=arrival.x==-2.||arrival.x==-4.;
+    bool door=arrival.x<=-3.;
+    float d=arrival.y;
+    float wetLine=marking(edge+.128,.069,aa);
+    float channel=marking(edge+.369,.092,aa);
+    float apron=door?1.-smoothstep(2.3,4.4,d):0.;
+    float strip=marking(edge+.633,.059,aa);
+    float ramp=walk?marking(edge+.717,.171,aa):0.;
+    float brake=walk?0.:marking(abs(u-1.726)-.814,.484,aa);
+    float hatch=door?marking(d-1.181,.108,aa)*(1.-smoothstep(-.97,-.49,edge)):0.;
+    float tread=marking(fract(u*1.786)-.5,.245,aa*1.786);
+    float stepOff=door&&walk?marking(d-2.161,.748,aa)*tread:0.;
+    float socket=marking(edge+.477,.064,aa)*marking(fract(s/6.25)-.5,.043,aa/6.25);
+    vec3 paving=walk?vec3(.427,.415,.381):vec3(.269,.271,.257);
+#ifdef GLACIAL
+    paving+=vec3(.127,.185,.253)*smoothstep(.529,.778,.63*gravel.r+.37*gravel.g);
+#elif defined(BADLANDS)
+    paving*=vec3(1.073,.931,.795);
+#endif
+    paving=mix(paving,vec3(.433,.414,.376),apron*.55);
+    paving*=.874+.16*gravel.x+.082*gravel.y-.189*brake-.521*channel-.292*wetLine;
+    float stencil=max(max(hatch,strip*.79),max(ramp*.56,stepOff));
+    vec3 enamel=walk?vec3(.887,.812,.631):vec3(.944,.619,.198);
+    paving=mix(paving,enamel,(.895-.332*gravel.y)*stencil);
+    paving=mix(mix(paving,vec3(.76,.77,.75),ends.x),vec3(.93,.58,.17),ends.y);
+    vec3 lit=paving*(vec3(.476,.533,.583)*sky+vec3(1.034,.928,.804)*daylight)*(1.-.257*wet);
+    lit+=socket*vec3(.82,1.07,1.18);
+    float shoulder=1.-smoothstep(-aa,.466+aa,edge+.216*(gravel.x-.5));
+    return mix(surface,lit,coverage*shoulder);
+  }
   // Service links carry one lane in each direction. Both the tyre
   // separation and the 128 mm double stripe meet the fabricated sill.
   // Keep the aggregate and wear in metres through every rounded bend.
@@ -259,6 +327,11 @@ vec3 pave(vec3 surface,vec4 road,float coverage,float aa,vec2 gravel,float wet,f
     float run=smoothstep(6.17-aa,7.7+aa,serviceJunction);
     float stop=marking(serviceJunction-9.8,.212,aa)*smoothstep(.24,.61,u)
               *(1.-smoothstep(-.87-aa,-.66+aa,edge));
+    // The last twelve metres of a bay lane are a waiting line
+    // and a pale loading saddle under the shutter, with no centre stripe.
+    float dock=1.-smoothstep(6.85,12.18,arrival.y);
+    run*=1.-dock;
+    stop=max(stop,marking(arrival.y-8.473,.194,aa)*(1.-smoothstep(-.711,-.454,edge)));
     float lip=marking(edge+.24,.074,aa);
     float center=marking(u-.14,.064,aa);
     float throat=smoothstep(8.,15.,road.z);
@@ -281,9 +354,11 @@ vec3 pave(vec3 surface,vec4 road,float coverage,float aa,vec2 gravel,float wet,f
     stone=vec3(.454,.327,.212);
 #endif
     vec3 bed=mix(stone,asphalt*(1.-.154*wear-.234*braking-.313*drain*run),seal)*(.851+dirt);
-    bed=mix(bed,vec3(.839,.783,.626),fade*max(stop,run*max(lip,passing)));
+    bed=mix(bed,stone*(.823+dirt),dock*.742);
+    float cradle=marking(u-3.782,.084,aa)*dock;
+    bed=mix(bed,vec3(.839,.783,.626),fade*max(max(stop,cradle),run*max(lip,passing)));
     bed=mix(bed,vec3(.939,.544,.154),run*fade*center);
-    bed=mix(mix(bed,vec3(.839,.783,.626),guide.x),vec3(.939,.544,.154),guide.y);
+    bed=mix(mix(bed,vec3(.839,.783,.626),ends.x),vec3(.939,.544,.154),ends.y);
     vec3 lit=bed*(vec3(.422,.486,.548)*sky+vec3(1.033,.941,.813)*daylight)*(1.-wet*.292);
     float at=fract((s+6.09)/22.68)*22.68-11.34;
     float beacon=run*marking(edge+.74,.116,aa)*marking(at,.377,aa);
@@ -303,7 +378,7 @@ vec3 pave(vec3 surface,vec4 road,float coverage,float aa,vec2 gravel,float wet,f
     bed*=vec3(1.17,.92,.78);
 #endif
     bed*=(.86+.2*gravel.r+.13*gravel.g)*(1.-(foot?.22:.1)*slab);
-    bed=mix(mix(bed,vec3(.76,.77,.75),guide.x),vec3(.93,.58,.17),guide.y);
+    bed=mix(mix(bed,vec3(.76,.77,.75),ends.x),vec3(.93,.58,.17),ends.y);
     vec3 lit=bed*(vec3(.478,.523,.574)*sky+vec3(1.141,.958,.788)*daylight)*(1.-.266*wet);
     float rim=smoothstep(.1,1.6,edge+.9*(gravel.r-.5)+.5*(gravel.g-.5));
     return mix(surface,lit,coverage*(1.-rim));
@@ -395,23 +470,44 @@ vec3 pave(vec3 surface,vec4 road,float coverage,float aa,vec2 gravel,float wet,f
 #endif
   albedo=mix(albedo,mix(vec3(.76,.789,.801),vec3(.97,.632,.219),1.-step(1.,u)),stripe);
   vec3 color=albedo*(vec3(.478,.523,.574)*sky+vec3(1.141,.958,.788)*daylight)*(1.-.266*wet);
-  color=mix(color,mix(vec3(.76,.789,.801),vec3(.97,.632,.219),guide.y)*(vec3(.478,.523,.574)*sky+vec3(1.141,.958,.788)*daylight)*(1.-.266*wet),max(guide.x,guide.y));
   // Embedded amber route lights and an illuminated two-way transit strip.
   float interval=fract(s*.027)*37.037-18.52;
   float beacon=marking(edge+.46,.423,aa)*marking(interval,1.434,aa);
-  float rail=marking(edge+.41,.059,aa)*(.39+.23*trunk);
+  float guide=marking(edge+.41,.059,aa)*(.39+.23*trunk);
   float bloom=exp(-.137*edge*edge-.043*interval*interval)*smoothstep(.21,1.57,aa);
   // Sequential inset signals indicate the safe running direction. Use
   // sub-metre white studs instead of vehicle silhouettes on the surface.
   float eta=fract((s+sign(road.w)*seconds*18.)*.00421);
   float travel=exp(-6.93*eta);
   float stud=marking(edge+1.37,.157,aa)*marking(fract(s*.0917)*10.906-5.45,.729,aa);
-  color+=(bloom*.38+rail)*vec3(1.,.548,.193);
+  color+=(bloom*.38+guide)*vec3(1.,.548,.193);
   color+=beacon*vec3(2.14,1.13,.483);
   color+=stud*(.082+2.83*travel)*vec3(.772,.951,1.13);
   float handoff=marking(u-9.15,.119,aa)*marking(fract(s*.18)*5.556-2.78,1.1,aa);
   color+=vec3(.812,1.27,1.43)*handoff*apron*(.263+1.71*travel);
   float mulch=smoothstep(-1.71,2.94,edge)*(.437+.22*gravel.r);
+  if(arrival.x>0.&&arrival.y<31.){
+    // Collector markings end before the unloading positions. The two
+    // pairs of guides follow the real hauler wheels at ±5.7 m. Leave a
+    // zebra and a curbside refuge for passengers crossing to a stand.
+    bool publicSide=arrival.x==1.;
+    float d=arrival.y;
+    float hardback=1.-smoothstep(16.4,30.3,d);
+    float slots=marking(abs(u-5.7)-2.136,.113,aa)*marking(d-6.841,9.817,aa);
+    float stopLine=marking(d-17.185,.237,aa)*smoothstep(.41,1.,u);
+    float endbar=marking(d+2.976,.143,aa)*marking(u-5.7,2.237,aa);
+    float crossing=publicSide?marking(d-2.57,1.124,aa)*marking(fract(u*1.073)-.5,.212,aa*1.073):0.;
+    float safe=marking(u,1.414,aa)*marking(d-5.429,7.241,aa);
+    float hash=marking(fract((d-u)*.593)-.5,.119,aa*.593);
+    float paint=max(max(slots,stopLine),max(crossing,endbar))*(1.-smoothstep(-.724,-.293,edge));
+    vec3 endMix=tarmac*(1.193-.119*tyre+.061*gravel.g);
+    endMix=mix(endMix,vec3(.865,.789,.651),paint*.926);
+    endMix=mix(endMix,vec3(.881,.556,.159),safe*hash*.777*(1.-crossing));
+    vec3 lamp=marking(d-15.4,.136,aa)*marking(u-8.31,.209,aa)*vec3(1.46,.852,.344);
+    endMix*=vec3(.471,.534,.58)*sky+vec3(1.014,.922,.808)*daylight;
+    color=mix(color,endMix*(1.-.267*wet)+lamp,hardback*seal);
+  }
+  color=mix(color,mix(vec3(.76,.789,.801),vec3(.97,.632,.219),ends.y)*(vec3(.478,.523,.574)*sky+vec3(1.141,.958,.788)*daylight)*(1.-.266*wet),max(ends.x,ends.y));
   color=mix(color,surface,.094+mulch);
   return mix(mix(surface,color,coverage),country,rural);
 }

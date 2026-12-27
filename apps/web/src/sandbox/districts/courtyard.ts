@@ -193,7 +193,10 @@ export function courtyard(d: District): Frontage {
     let best = Infinity,
       head = 0
     for (const [id, q] of ends.entries()) {
-      if (Math.abs(q[0] - d.x) > d.halfX || Math.abs(q[1] - d.z) > d.halfZ) continue
+      // The truck formation, including the outer wheel at a corner,
+      // must stay on the engineered bench. A centreline on its own can
+      // leave a verge hanging over a steep edge.
+      if (Math.abs(q[0] - d.x) + half > d.halfX || Math.abs(q[1] - d.z) + half > d.halfZ) continue
       const anchors: Point[] = [hub]
       for (const line of paths) anchors.push(projection(q, line))
       for (const p of anchors) {

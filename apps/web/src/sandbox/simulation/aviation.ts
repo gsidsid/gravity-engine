@@ -128,15 +128,22 @@ function profile(leg: Tube, map: Elevations, solids: Envelope[], float: number) 
 export function planAirTraffic(plan: SitePlan, map: Elevations, seed: number, maximum = 9) {
   const lanes: AirLane[] = []
   const rnd = random(seed ^ 0x5514)
+  const origins = plan.central.filter(
+    ([x, , w, d, h]) => Math.abs(x) > 270 && w >= 39 && d >= 42 && h >= 31 && h < 222,
+  )
+  if(!origins.length)return lanes
+  // All tubes start in one of these yards. Bound the entire candidate
+  // sweep including lateral bowing and its collision margin. Distant
+  // addresses outside it cannot affect even a rejected profile.
+  const maxRun=7400
+  const bound=origins.reduce((r,[x,z])=>Math.max(r,Math.abs(x),Math.abs(z)),0)
+  const radius=bound+maxRun*1.032+reserved+segment
   const solids: Envelope[] = []
   for (const {
     base,
     block: [x, z, w, d, h],
-  } of structures(plan))
+  } of structures(plan,{x:0,z:0,radius,exact:true}))
     solids.push([x, z, w, d, h + base])
-  const origins = plan.central.filter(
-    ([x, , w, d, h]) => Math.abs(x) > 270 && w >= 39 && d >= 42 && h >= 31 && h < 222,
-  )
   // Prefer nearby yards, then the longer runs into the hills. One vehicle
   // per spoke. No fixed-waypoint miniature airfield in every biome.
   const docks = plan.districts
@@ -162,7 +169,7 @@ export function planAirTraffic(plan: SitePlan, map: Elevations, seed: number, ma
       const dx = x - east,
         dz = z - south,
         length = Math.hypot(dx, dz)
-      if (length < 880 || length > 7400) continue
+      if (length < 880 || length > maxRun) continue
       const bend = length * (rnd() - 0.5) * 0.064
       const tube = { east, south, dx, dz, bend, length }
       if (lanes.some((lane) => !separated(tube, lane))) continue

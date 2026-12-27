@@ -17,7 +17,7 @@ import '@fontsource/ibm-plex-mono/latin-400.css'
 import './sandbox.css'
 import './sandbox/flightdeck/flightdeck.css'
 import {HullEditor} from './sandbox/shipyard'
-import {display,type Camera,type Display} from './sandbox/view/scene'
+import type {Camera,Display} from './sandbox/view/scene'
 import {cabin} from './sandbox/view/sound'
 import {foresee} from './sandbox/view/crew'
 import {worldFor} from './sandbox/simulation/worlds'
@@ -25,8 +25,8 @@ import {goTo} from './sandbox/simulation/body'
 import {simulator} from './sandbox/simulation/client'
 import {instrument} from './sandbox/view/navball'
 import {EntryLab} from './sandbox/view/entryLab'
-import {initialSurvey,launchParameters,flightAddress,nextSetup,onApproach} from './sandbox/simulation/launch'
-import {airAt,clock,pretty,rangeLabel,saveFrame,setupOf,validSave,type Setup,type Tick,type View,type Forecast,type Triple,type NodeSpec} from './sandbox/simulation/schema'
+import {checkpointSetup,initialSurvey,launchParameters,flightAddress,nextSetup,onApproach} from './sandbox/simulation/launch'
+import {airAt,clock,pretty,rangeLabel,saveFrame,validSave,type Setup,type Tick,type View,type Forecast,type Triple,type NodeSpec} from './sandbox/simulation/schema'
 import {clamp,mag,rendezvous,surfaceVelocity,zero} from './sandbox/simulation/frames'
 import {elapsed,stopped} from './sandbox/simulation/burn'
 import {advanceProgram,guide,loadProgram,nextPulse,pointingError,rates,stepRate,type Program} from './sandbox/simulation/guidance'
@@ -43,6 +43,9 @@ const {setup:initial,band:firstView}=launchParameters(window.location.search,dec
 const destination=worldFor(initial)
 goTo(initial)
 if(destination)foresee(destination,initialSurvey(initial))
+// Start the renderer beside the first survey. The controls and simulation
+// workers can start without waiting for Babylon or any port scenery.
+const renderer=import('./sandbox/view/scene')
 const axes=['KeyE','KeyQ','KeyA','KeyD','KeyS','KeyW']
 // Each of these comes with a sound or needs an answer, so it is also in words.
 const notices={reserve:'Orbit ended · reserve for next lap too low',vectors:'Arrival vectors received',released:'Clearance released',gear:'Gear locked near ground',missed:'Window missed',saved:'Checkpoint saved',complete:'Maneuver complete',goal:'Goal reached',window:'Burn window',atmosphere:'Atmosphere',lost:'Approach disengaged · paused',fault:'Could not do that'}
@@ -259,11 +262,12 @@ function App(){
    ui.current?.navigate(stops.ship,true)
    setView('flight');expand(false);setCam('track');sas(true)
    fail('');signal(null);cinema(false)
-   const reload=setup.mission!==s.mission||setup.seed!==s.seed||setup.globe!==s.globe||setup.day!==s.day||String(setup.place)!==String(s.place)
+   const land=worldFor(s)
+   const newWorld=JSON.stringify(land)!==JSON.stringify(worldFor(setup))
+   const reload=setup.mission!==s.mission||setup.seed!==s.seed||setup.globe!==s.globe||setup.day!==s.day||String(setup.place)!==String(s.place)||newWorld
    if(reload){loaded.current=false;show(false)}
    // The flight worker plans for seconds before it names the new world.
-   const land=worldFor(s)
-   if(reload&&JSON.stringify(land)!==JSON.stringify(worldFor(setup)))foresee(land,initialSurvey(s))
+   if(newWorld)foresee(land,initialSurvey(s))
    configure(s);edit(s);speed(1)
    adjust(onApproach(s)?100:65);restarting.current=true
    history.replaceState(history.state,'',flightAddress(location.href,s))
@@ -276,7 +280,7 @@ function App(){
  }
  function restore(){
   if(!saved)return
-  wipe(setupOf(saved));pause(true)
+  wipe(checkpointSetup(saved));pause(true)
   worker.current?.send({kind:'restore',save:saved})
  }
  function remember(){
@@ -466,7 +470,7 @@ function App(){
 
  useEffect(()=>{
    let step=0,reported=0,dialTime=0,lastPower=-1,lastSample=-Infinity,opening=true
-   let unhook=()=>{}
+   let unhook=()=>{},present=true
    const paint=instrument(ball.current!)
    const frameLoads=airframe()
    sound.current=cabin()
@@ -550,6 +554,9 @@ function App(){
        setTick(s);reported=stamp
      }
     },true)
+    worker.current.send({kind:'reset',setup:initial})
+    renderer.then(({display})=>{
+    if(!present)return
     const mount=()=>display(canvas.current!,fail,dt=>{
      if(!loaded.current&&!restarting.current&&canvas.current?.dataset.state==='ready'){loaded.current=true;show(true)}
      const c=control.current,live=latest.current,sim=worker.current,predictor=trials.current
@@ -660,10 +667,13 @@ function App(){
     }
     screen.addEventListener('webglcontextlost',lost);screen.addEventListener('webglcontextrestored',regain)
     unhook=()=>{screen.removeEventListener('webglcontextlost',lost);screen.removeEventListener('webglcontextrestored',regain)}
-    ui.current=mount()
-    worker.current.send({kind:'reset',setup:initial})
+    const next=ui.current=mount()
+    if(orders.current)next.control(orders.current)
+    if(latest.current)next.observe(latest.current)
+    }).catch(e=>{if(present)fail(String(e))})
    }catch(e){fail(String(e))}
    return ()=>{
+    present=false
     document.removeEventListener('fullscreenchange',onFull);document.removeEventListener('visibilitychange',hidden)
     window.removeEventListener('blur',freeze);unhook()
     worker.current?.dispose();trials.current?.dispose();ui.current?.dispose();sound.current?.close()
@@ -804,7 +814,7 @@ function App(){
    {(flight||map)&&tick&&!hit&&!panel&&<FlightReadout data={deck.sample(tick)} alerts={alerts} local={local} silence={silence}/>}
    {(flying||map)&&tick&&!hit&&!panel&&<WaypointHud tick={tick} map={map} surface={surfaceMap} pin={surfacePin}
       center={position=>ui.current?.plot.center(position)} clear={()=>placePin(undefined)}/>}
-   {flying&&<Arrivals setup={setup} tick={tick} open={panel==='ports'} automatic={coupled}
+   {flying&&<Arrivals setup={restarting.current?setup:tick?.setup??setup} tick={tick} open={panel==='ports'} automatic={coupled}
      toggle={()=>popup('ports')} start={reset} land={autoLand} request={clearanceTo}/>}
    {flying&&tick?.systems&&!panel&&!hit&&<FlightSystems t={tick} stopped={hit} open={systemsPage} setOpen={openSystems}
      change={changeSystems} vertical={changeLift} latched={latched} toggle={switchBurn}/>}

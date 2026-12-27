@@ -1,0 +1,83 @@
+import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { EMBER } from '../../light/embers'
+import type { Lamp } from '../../light/lamps'
+import { pipelineOf } from '../../light/pipeline'
+import { lamps } from '../fleet/schedule'
+import type { Passing } from './dispatch'
+
+/** The moving emitters use the same measured lamp positions as the lenses.
+ * Keep the nearest two cars in the surface lighting pass as well, so brake
+ * lights catch the glass and wet road under the rear bumper. */
+export function spill(root: TransformNode) {
+  const pipe = pipelineOf(root.getScene())
+  if (!pipe) return
+  const limit = 12
+  const haze = { root, count: 0, data: new Float32Array(limit * 4 * EMBER) }
+  const beams: Lamp[] = Array.from({ length: 4 }, () => ({
+    from: new Vector3(),
+    to: new Vector3(),
+    color: [0, 0, 0],
+    radius: 0.32,
+    reach: 0,
+  }))
+  pipe.haze.local.add(haze)
+  for (const lamp of beams) pipe.lamps.add(lamp)
+  const dispose = () => {
+    pipe.haze.local.delete(haze)
+    for (const lamp of beams) pipe.lamps.delete(lamp)
+  }
+  root.onDisposeObservable.addOnce(dispose)
+  const { data } = haze
+  const high = [0.87, 1.02, 1.19],
+    low = [3.96, 0.181, 0.042]
+  function update(cars: Passing[]) {
+    const world = root.getWorldMatrix().m
+    haze.count = 0
+    for (const beam of beams) beam.reach = 0
+    for (let i = 0; i < Math.min(limit, cars.length); i++) {
+      const { p, id, range } = cars[i]
+      if (range > 156 ** 2) break
+      const [gap, h, front, back] = lamps[id]
+      const pitch = 1 / Math.sqrt(1 + p.grade * p.grade)
+      for (let end = 0; end < 2; end++) {
+        const sign = end ? -1 : 1
+        const offset = end ? back - 0.085 : front + 0.085
+        const along = (offset - h * p.grade) * pitch
+        const x = p.x + along * p.dx,
+          y = p.y + (h + p.grade * offset) * pitch,
+          z = p.z + along * p.dz
+        const color = end ? low : high
+        const power = end ? 12 + 84 * p.brake : 630
+        for (let hand = -1; hand <= 1; hand += 2) {
+          let j = EMBER * haze.count++
+          data[j++] = x + hand * gap * p.dz
+          data[j++] = y
+          data[j++] = z - hand * gap * p.dx
+          data[j++] = power
+          data[j++] = color[0]
+          data[j++] = color[1]
+          data[j++] = color[2]
+          data[j++] = end ? 0.113 : 0.182
+          const focus = (end ? -0.704 : 0.962) * pitch
+          data[j++] = focus * p.dx
+          data[j++] = focus * p.grade - 0.117
+          data[j++] = focus * p.dz
+          data[j] = 0
+        }
+        if (i > 1 || range > 74 ** 2) continue
+        const beam = beams[i * 2 + end],
+          length = (end ? 0.43 : 3.56) * pitch
+        beam.from.set(x + world[12], y + world[13], z + world[14])
+        beam.to.set(
+          beam.from.x + sign * length * p.dx,
+          beam.from.y + length * (sign * p.grade - 0.08),
+          beam.from.z + sign * length * p.dz,
+        )
+        beam.reach = end ? 2.97 : 7.42
+        for (let k = 0; k < 3; k++) beam.color[k] = color[k] * power * 0.000057
+      }
+    }
+  }
+  return { update, dispose }
+}
