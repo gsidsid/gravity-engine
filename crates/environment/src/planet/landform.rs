@@ -201,9 +201,9 @@ fn sample_noise<const DERIVATIVE: bool>(seed: u32, p: V) -> Grad {
     // Each sampled field walks the same eight lattice gradients across
     // many vertices of a tile. Cache only those gradients. Fractions,
     // weights and derivatives are distinct for every vertex.
-    type Corners = [[[V; 2]; 2]; 2];
+    type GradientCell = Option<([u32; 4], [[[V; 2]; 2]; 2])>;
     thread_local! {
-        static CELLS: std::cell::RefCell<[Option<([u32; 4], Corners)>; 256]> =
+        static CELLS: std::cell::RefCell<[GradientCell; 256]> =
             const { std::cell::RefCell::new([None; 256]) };
     }
     let [i, j, k] = f.map(|v| v as i64 as u32);
