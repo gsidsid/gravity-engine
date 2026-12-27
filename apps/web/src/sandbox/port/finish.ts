@@ -368,13 +368,13 @@ export class PortFinish extends MaterialPluginBase {
   }
   override getSamplers(samplers: string[]) {
     samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
-    if (this.surfaces) samplers.push('grainMap', 'finishMap','citySurvey','cityRoofs','cityPosters','cityShapes')
+    if (this.surfaces) samplers.push('grainMap', 'finishMap','citySurvey','cityRoofs','cityPosters','cityShapes','cityDepth','cityRelief')
     if (this.name !== 'PortMetal') samplers.push('guideways')
   }
   override getUniforms() {
     return {
       ubo: [
-        ...['partSpan','apronEye','lockLens','lockAngle','lockBay','citySun','terminalOrigin','canopyNear','canopyMid','canopyFar','projectionA','projectionB','projectionC',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
+        ...['partSpan','apronEye','lockLens','lockAngle','lockBay','citySun','cityFrame','streetFloor','streetCentre','streetAcross','streetVertical','streetTowards','terminalOrigin','canopyNear','canopyMid','canopyFar','projectionA','projectionB','projectionC',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
         { name: 'legendGrid', type:'vec4',size:4 },
         { name: 'legendPlace', type:'vec4',size:4 },
         { name: 'portFocus', type:'vec4',size:4 },
@@ -385,7 +385,7 @@ export class PortFinish extends MaterialPluginBase {
         { name: 'portShare', type: 'float', size: 1 },
       ],
       vertex: 'uniform float portTime;',
-      fragment: 'uniform float portTime, portClimate, portShare; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, citySun, terminalOrigin, canopyNear, canopyMid, canopyFar, projectionA, projectionB, projectionC, '+lampUniforms.join(', ')+';',
+      fragment: 'uniform float portTime, portClimate, portShare; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, citySun, cityFrame, streetFloor, streetCentre, streetAcross, streetVertical, streetTowards, terminalOrigin, canopyNear, canopyMid, canopyFar, projectionA, projectionB, projectionC, '+lampUniforms.join(', ')+';',
     }
   }
   // The forward material shades its own lamps, relief and reflections.
@@ -461,11 +461,9 @@ export class PortFinish extends MaterialPluginBase {
     if (this.surfaces) {
       const light=mesh.metadata?.daylight as Daylight|undefined
       if(light){
-        const d=(scene.getLightByName('Sun') as DirectionalLight|null)?.direction
         light.bind(ubo)
         const shapes=mesh.metadata?.cityShapes
         if(shapes)ubo.setTexture('cityShapes',shapes)
-        ubo.updateFloat4('citySun',-(d?.x??0),-(d?.y??-1),-(d?.z??0),1)
       }
       ubo.setTexture('grainMap', this.surfaces.grain)
       ubo.setTexture('finishMap', this.surfaces.finish)

@@ -847,6 +847,7 @@ impl Site {
             dry: key.sea_level_m().unwrap_or(-10.) + 3.,
         };
         let mut grid = reserve(self, key, false)?;
+        capital::low_ground(key.theme, &mut grid)?;
         arrivals(self, key, &mut grid, &mut land)?;
         markets::build(self, key, &mut grid, &mut land)?;
         frontage(self, key, &mut land, &mut grid, &stock)?;

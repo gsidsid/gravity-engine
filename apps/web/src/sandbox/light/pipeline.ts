@@ -1,4 +1,5 @@
 import { frameBudget } from '../optics/budget'
+import { activeColumn } from '../citykit/glazing/air'
 import { RADIUS } from '../simulation/body'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.multiRender'
@@ -243,7 +244,7 @@ export class Pipeline {
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
       cloudsOver: stage('clouds over the ground', cloudsOverShader,
-        [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach'],
+        [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'aboveCity'],
         ['depthMap', 'surfaceMeta', 'cloudLight', 'cloudAway', 'landLight']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
@@ -280,7 +281,7 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'cityLayer', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: stage(
@@ -1117,12 +1118,20 @@ export class Pipeline {
     effect.setFloat('kindled', frame.kindled)
     effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
-    effect.setFloat4('airMass', ...frame.haze)
+    // Keep the street layer low. Rain, dust storms and the flight
+    // instruments still use the physical weather at this position.
+    const column = frame.haze[0] && !this.view ? activeColumn(this.scene) : undefined
+    const city = column?.amount ?? 0
+    const clear = city * (1 - .75 * Math.min(1, frame.haze[1]))
+    const alpine = column?.theme === 'alpine' ? clear : 0
+    const ice = column?.theme === 'ice' ? city : 0
+    effect.setFloat4('cityLayer', alpine, ice, column?.base ?? 0, frame.weather.time % 65536)
+    effect.setFloat4('airMass', frame.haze[0] * (1 - .087 * clear), frame.haze[1], frame.haze[2], frame.haze[3])
     effect.setMatrix('toSite', this.toSite)
     this.creeping(effect)
-    effect.setFloat4('dust', frame.dust.loss_per_km, 1 / dustDepth, frame.dust.run[0], frame.dust.run[1])
+    effect.setFloat4('dust', frame.dust.loss_per_km * (1 - .11 * clear), (1 + .21 * clear) / dustDepth, frame.dust.run[0], frame.dust.run[1])
     effect.setFloat4('dustTone', ...frame.dust.tone, frame.dust.foot)
-    effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km, 1 / frame.dust.fog_m)
+    effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km * (1 - .156 * clear), (1 + .34 * clear) / frame.dust.fog_m)
     effect.setArray4('whirls', frame.dust.whirls)
     effect.setArray4('whirlTurn', frame.dust.turns)
     effect.setFloat('view', this.view)
@@ -1154,6 +1163,7 @@ export class Pipeline {
       effect.setTexture('cloudLight', clouds?.light ?? null)
       effect.setTexture('cloudAway', clouds?.away ?? null)
       if (clouds) effect.setMatrix('cloudView', clouds.toScreen)
+      effect.setFloat2('aboveCity', clear, ice)
       effect.setVector3('sunward', frame.sunward)
       effect.setFloat('aloft', cover!.lens.y).setFloat('planetKm', RADIUS / 1000)
       engine.setAlphaMode(Constants.ALPHA_COMBINE)

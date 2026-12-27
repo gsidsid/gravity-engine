@@ -13,6 +13,7 @@ import {heat,outlets,outletZ} from './galleries/heat'
 import {winter} from './galleries/winter'
 import {access} from './galleries/access'
 import {arcade} from './galleries/arcade'
+import {lowerServices} from '../citykit/layers/lower'
 
 type Level = 0|1|2
 const build={exchange:heat,garden:winter,cargo:railbed,conduit}
@@ -63,6 +64,7 @@ function lining(g:Works){
 
 export function* galleries(streets:Streets, sectors:ReturnType<typeof districts>, city:Capital, theme:PortTheme, freight:{line(g:Section,eye:Eye):void},offer:Parameters<typeof heatOutlets>[2]){
   const pairs=city.galleries??[]
+  const utility=lowerServices(streets,theme)
   // Do not retain an object for each bay on the continent. Only the
   // near streets are broken down into storeys and working equipment.
   const data=new Float32Array(pairs.length*8)
@@ -135,6 +137,9 @@ export function* galleries(streets:Streets, sectors:ReturnType<typeof districts>
         const role=unit(line,p,k)
         const part=detail(d,lod=>bays(trade,role,lod))
         streets.stand(part,wx,level,wz,e*c,e*s,p.step/64,1,scale)
+        // Only the two resolved levels guarantee a plated walking surface.
+        if(trade!=='cargo'&&d<91&&part!==bays(trade,role,0))
+          utility(trade,role,p.seed^(e<0?0x46a9:0),k,wx,level,wz,e*c,e*s,p.step/64,scale,eye)
       }
     }
   }

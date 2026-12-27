@@ -49,3 +49,7 @@ The placement helper translates and rotates only the newly appended ranges, incl
 - `worldSocket(socket, placement)` transforms the position and outward unit normal. Fit two sockets by matching positions with opposing normals. A socket may denote the centre of a bore, an axis, a surface or a reserved route.
 - The crosscut ferry has a keel elevation 0.5625 m below the walk and a 74 mm tow line 0.317 m above the keel. Its bridge, line gallery, emergency brake and shore tractor meet on these datums. The example is a stationary maintenance position. Leave the path clear before moving a vessel.
 - Shops show occupancy through equipment, stock, tools and work in progress. The catalog includes no characters.
+
+## Capital districts
+
+The [harbour guide](harbours/README.md) describes the three port silhouettes, the coordinate system of the elevated decks, and the checks that keep client geometry and the worker survey aligned. The [street planner](../urban/fittings.ts) issues placements for occupied districts. [Highway connections](orbits/interchange.ts) and [projector plazas](projectors/plan.ts) have dedicated surveys.
