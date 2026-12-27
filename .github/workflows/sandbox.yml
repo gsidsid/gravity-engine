@@ -1,4 +1,4 @@
-name: Capital radarline study
+name: Capital interlocksites study
 on:
   workflow_dispatch:
 permissions:
@@ -9,48 +9,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  worker:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      RUSTUP_TOOLCHAIN: 1.90.0
-      CARGO_INCREMENTAL: 0
-      CARGO_TERM_COLOR: never
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-      - uses: actions/cache@v6
-        id: built
-        with:
-          path: apps/web/src/pkg
-          key: capital-2026-12-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.*', 'tools/wasm.sh', 'apps/web/src/sandbox/**/*.json', 'worlds/**/*') }}
-      - name: Prepare the matching flight worker
-        if: steps.built.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
-          mkdir -p .local
-          curl -fsSL --retry 3 "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          GRAVITY_WASM_PROFILE=release tools/wasm.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: capital-worker
-          path: apps/web/src/pkg
-          if-no-files-found: error
-          retention-days: 2
-      - name: Survey current flight plans
-        run: node tools/capital/survey.mjs spaceport snowport dustport
-      - uses: actions/upload-artifact@v7
-        with:
-          name: flight-plans
-          path: tools/capital/plans
-          if-no-files-found: error
-          retention-days: 2
-
   study:
     strategy:
       fail-fast: false
@@ -58,7 +16,6 @@ jobs:
         mission: [spaceport, snowport, dustport]
     env:
       MISSION: ${{ matrix.mission }}
-    needs: worker
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -74,62 +31,30 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Download the paired worker
+      - name: Read flight worker
         uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: 52172284972
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Survey
+      - name: Load carworks
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52174773252
+          name: carworks-${{ matrix.mission }}
+          path: carworks
+      - name: Seats
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ]; then
-          node apps/web/src/sandbox/citykit/harbours/survey.mjs |tee bounds.txt
-          node apps/web/scripts/terminal-clearance.mjs --check |tee ranges.txt
-          fi
-          node tools/capital/contours.mjs "$MISSION" |head -100 > contour.txt
-          node tools/capital/contours.mjs "$MISSION" regional |head -100 > region.txt
-          for f in live alternate; do
-          node tools/capital/orbits/extent.mjs "$f.json" | tee "$f-extent.txt"
-          done
-          if [ "$MISSION" = spaceport ]; then apps/web/node_modules/.bin/tsc --noEmit -p apps/web |tee types.txt;fi
-      - name: Services
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/orbits/network.mjs "$MISSION" live globe json > network.txt
-          node tools/capital/orbits/supports.mjs "$MISSION" saved globe > supports.txt
-          node tools/capital/stackskin/rhythm.mjs live.json |tee rhythm.txt
-          node tools/capital/tenants/coverage.mjs "$MISSION" |tee coverage.txt
-      - name: Reaches
-        if: success() || failure()
-        shell: bash
-        run: |
-          for f in live alternate;do node tools/capital/dispatch/reaches.mjs "$f.json"|tee "$f-reaches.txt";done
-      - name: Transit
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/railfleet.mjs live.json alternate.json >railfleet.txt; tail -1 railfleet.txt
-      - name: People
-        if: success() || failure()
-        shell: bash
-        run: |
-          for f in live alternate;do node tools/capital/dispatch/passengers.mjs "$f.json" "$f-travel.json" |tee "$f-reach.txt";done
-      - name: Gateway
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/gateways.mjs live.json >gateway.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name STRICT=0 node tools/capital/dispatch/interlock.mjs --sites carworks/live.json carworks/alternate.json >arms.txt 2>&1;tail -10 arms.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: radarline-${{ matrix.mission }}
+          name: interlocksites-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            surveys/
-            regional/
-            live.json
-            alternate.json
-            *-travel.json
