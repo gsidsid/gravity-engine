@@ -15,7 +15,7 @@ import {
   type P,
 } from './exact.ts'
 import { bell, draw } from './swift.ts'
-import { flora, founder, individual, thrives, type Genome, type Species } from './genome.ts'
+import { flora, founder, individual, regional, thrives, type Genome, type Species } from './genome.ts'
 import { founders } from './founders.ts'
 import { grow, palette, skin } from './grow.ts'
 import type { Place } from './matter.ts'
@@ -162,7 +162,7 @@ export type Turf = {
   herbs: Species[]
   hold: Map<Species, Map<number, Hold>>
 }
-type Hold = { g: Genome; fresh: P; old: P }
+type Hold = { g: Genome; fresh: P; old: P; full: boolean }
 export function turf(key: Key, allow: readonly string[] = ['grass', 'herb', 'creeper', 'moss']): Turf {
   const line = (name: string, g: Genome, genera: number, each: number, kin = 61) =>
     allow.includes(name) ? flora(child(key, kin), { [name]: g }, [name], genera, each) : []
@@ -179,7 +179,8 @@ export function turf(key: Key, allow: readonly string[] = ['grass', 'herb', 'cre
 }
 /** Genes of a species in this neighbourhood. They change over hundreds of
  * metres, so one copy serves 16 m of ground. */
-function local(t: Turf, s: Species, x: number, z: number): Hold {
+const traits = new WeakMap<Species, ReturnType<typeof regional>>()
+function local(t: Turf, s: Species, x: number, z: number, full = false): Hold {
   const i = Math.floor(x / 16),
     j = Math.floor(z / 16)
   let mine = t.hold.get(s)
@@ -187,11 +188,25 @@ function local(t: Turf, s: Species, x: number, z: number): Hold {
   const place = i * 4194304 + j
   let h = mine.get(place)
   if (!h) {
-    const g = individual(s, child(s.key, 999), (i + 0.5) * 16, (j + 0.5) * 16)
+    let sample = traits.get(s)
+    if (!sample) {
+      // These drive the grass blade and moss shapes, the canopy and the
+      // leaf colours in palette(). A grown herb also needs its other traits.
+      sample = regional(s, child(s.key, 999), [
+        'turned', 'height_m', 'stems', 'leaf_m', 'slim', 'bloom', 'splay', 'curl', 'weep',
+        'fold', 'dark', 'green', 'hairy', 'pigment',
+      ])
+      traits.set(s, sample)
+    }
+    const g = sample((i + 0.5) * 16, (j + 0.5) * 16)
     const c = palette(g, child(s.key, 998))
-    h = { g, fresh: c.leaf, old: c.old }
+    h = { g, fresh: c.leaf, old: c.old, full: false }
     if (mine.size > 400) mine.clear()
     mine.set(place, h)
+  }
+  if (full && !h.full) {
+    h.g = individual(s, child(s.key, 999), (i + 0.5) * 16, (j + 0.5) * 16)
+    h.full = true
   }
   return h
 }
@@ -222,8 +237,8 @@ const patch = (k: Key, x: number, z: number, m: number) =>
  * what is short, and trees drink first. */
 const room = (s: Spot) =>
   (1 - 0.9 * s.stone) * (1 - 0.85 * s.worn) * (1 - 0.8 * rise(s.shed, 0.25, 0.9))
-function grassAt(t: Turf, s: Spot, x: number, z: number) {
-  const gaps = rise(s.moist + 0.5 * damp(t, x, z), -0.06, 0.3)
+function grassAt(t: Turf, s: Spot, x: number, z: number, held = damp(t, x, z)) {
+  const gaps = rise(s.moist + 0.5 * held, -0.06, 0.3)
   let grassy = 0
   const grass = t.grasses.map((q) => {
     const fits = thrives(q.genome, s)
@@ -235,7 +250,7 @@ function grassAt(t: Turf, s: Spot, x: number, z: number) {
   const fit = clamp(1.25 * (1 - exp(-1.9 * grassy))) * room(s)
   // Where summers are short, thin sedge stands in wet hollows, and moss and
   // lichen have the rest.
-  const wet = s.moist + 0.7 * damp(t, x, z) + 0.35 * patch(child(t.key, 21), x, z, 3.1)
+  const wet = s.moist + 0.7 * held + 0.35 * patch(child(t.key, 21), x, z, 3.1)
   const sedge = mix(0.02 + 0.6 * rise(wet, 0.62, 1.05), 1, rise(s.kelvin, 273, 285))
   return { grass, grassy: fit * gaps * sedge, fit }
 }
@@ -366,8 +381,7 @@ const wan = (c: P, season: number, turn: number): P => [
 const turning = (t: Turf, x: number, z: number) =>
   rise(fractal(child(t.key, 13), x / 7.1, 0, z / 7.1, 4), -0.12, 0.3)
 /** How grass fares at a point: its growth, its thirst and its food. */
-function mood(t: Turf, s: Spot, x: number, z: number) {
-  const wet = damp(t, x, z)
+function mood(t: Turf, s: Spot, x: number, z: number, wet = damp(t, x, z)) {
   // Where a summer day stays cold, blades have weeks to grow and wither early.
   const season = summer(s)
   // A warm summer with little water leaves grass standing as straw. It shot up on
@@ -474,6 +488,7 @@ export function canopy(
       wide = 0,
       sum = 1e-9
     t.grasses.forEach((q, i) => {
+      if (!who.grass[i]) return
       const g = local(t, q, x, z).g,
         w = who.grass[i]
       sum += w
@@ -525,6 +540,7 @@ function blend(t: Turf, list: Species[], shares: number[], x: number, z: number,
   const out: P = [0, 0, 0]
   let sum = 1e-9
   list.forEach((q, i) => {
+    if (!shares[i]) return
     const c = f(local(t, q, x, z))
     sum += shares[i]
     for (let k = 0; k < 3; k++) out[k] += c[k] * shares[i]
@@ -534,8 +550,9 @@ function blend(t: Turf, list: Species[], shares: number[], x: number, z: number,
 
 /** For a caller that thins and widens blades itself as the view moves:
  * `share` is the part of the blades it can use, and what grows here is read
- * once per square of side `cell`. `thatch` is the part of the dead blades. */
-export type Thin = { share: number; cell: number; thatch: number }
+ * once per square of side `cell`. `thatch` is the part of the dead blades.
+ * With `apart`, one blade stands for each square of that many tufts. */
+export type Thin = { share: number; cell: number; thatch: number; apart?: number }
 /** Grass of the squares i0..i1, j0..j1 (each `tuft` wide). */
 export function* grass(
   t: Turf,
@@ -551,7 +568,13 @@ export function* grass(
   const k0 = child(t.key, 1)
   const look = (x: number, z: number) => {
     const s = land(x, z)
-    return { s, who: grassAt(t, s, x, z), how: mood(t, s, x, z), old: patchy(t, x, z) }
+    const wet = damp(t, x, z)
+    return {
+      s,
+      who: grassAt(t, s, x, z, wet),
+      how: mood(t, s, x, z, wet),
+      old: thin?.thatch === 0 ? 0 : patchy(t, x, z),
+    }
   }
   const known = new Map<number, ReturnType<typeof look>>()
   const around = (x: number, z: number) => {
@@ -566,8 +589,17 @@ export function* grass(
   // Far off most squares keep no blade at all, which their first draws tell.
   // `lying` is more than a square ever holds of dead ones.
   const lying = 120 * (thin?.thatch ?? 1) + 1
-  for (let j = j0; j < j1; j++)
-    for (let i = i0; i < i1; i++) {
+  const apart = thin?.apart ?? 1,
+    chosen = child(t.key, 16)
+  for (let b = j0; b < j1; b += apart)
+    for (let a = i0; a < i1; a += apart) {
+      let i = a,
+        j = b
+      if (apart > 1) {
+        const one = at(chosen, a, b)
+        i += Math.floor(apart * draw(one, 0))
+        j += Math.floor(apart * draw(one, 1))
+      }
       const k = at(k0, i, j)
       if (thin && thin.share * lying < 1) {
         const stays = draw(k, 12) < Math.sqrt(thin.share)
@@ -577,6 +609,7 @@ export function* grass(
         z = (j + draw(k, 1)) * tuft
       const { s, who, how, old } = around(x, z)
       const grows = draw(k, 2) < who.grassy
+      if (!grows && thin?.thatch === 0) continue
       const n = pick(who.grass, draw(k, 3))
       const sp = t.grasses[n]
       if (!sp) return
@@ -595,9 +628,10 @@ export function* grass(
       const fresh = wan(greens(h, how), summer(s), turning(t, x, z))
       fresh[0] *= hue
       if (grows) {
-        const many = Math.round(
-          clamp(g.stems * (0.35 + 0.65 * vigour) * mix(0.6, 1.3, draw(k, 6)), 5, 34),
-        )
+        const many =
+          apart > 1
+            ? 1
+            : Math.round(clamp(g.stems * (0.35 + 0.65 * vigour) * mix(0.6, 1.3, draw(k, 6)), 5, 34))
         const wide = tuft * (0.18 + 0.35 * draw(k, 7))
         const way0 = TAU * draw(k, 8)
         const first = draw(k, 12)
@@ -670,6 +704,7 @@ export function* grass(
       }
       // Thatch: last year's blades, flat on the ground until they rot. Dry
       // ground keeps them for years.
+      if (thin?.thatch === 0) continue
       const lies = thatch(who, dry, s, old)
       const count = Math.floor(lies * (thin?.thatch ?? 1) * (0.5 + draw(k, 10)) + draw(k, 11))
       for (let m = 0; m < count; m++) {
@@ -756,7 +791,7 @@ export function herbs(
       if (draw(k, 2) >= who.herby * 0.5) continue
       const sp = t.herbs[pick(who.herb, draw(k, 3))]
       if (!sp) continue
-      const h = local(t, sp, x, z)
+      const h = local(t, sp, x, z, true)
       const vigour =
         clamp(0.35 + 0.6 * s.moist + 0.5 * noise(child(t.key, 5), x / 0.8, 0, z / 0.8)) *
         (1 - 0.5 * s.worn)

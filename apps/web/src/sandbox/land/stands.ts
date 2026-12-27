@@ -34,6 +34,7 @@ import { airflowOf, airUniforms } from '../particles/airflow'
 import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
 import { advance, finish } from '../view/slices'
+import { seen as outputLens } from '../view/detail'
 import type { refine } from './detail'
 import { alive, elevation as heightOf, floored, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
@@ -591,7 +592,7 @@ export function* stands(
     below = false,
     lightDirty = !!initial
   yield
-  const clumps = trees ? inView(undergrowth(data, !hire), bedSide, clumpReach) : undefined
+  const clumps = trees ? inView(undergrowth(data, !hire, !turf), bedSide, clumpReach) : undefined
   /** Plants that are on their way, and where the camera is meanwhile. */
   let planting: ReturnType<typeof plant> | undefined
   const here = { x: 0, y: 0, z: 0 }
@@ -790,7 +791,7 @@ export function* stands(
       ground(x, y, z)
       wild?.update(x, y, z, lens.getDirection(ahead), cone)
       if (close) gather(x, y, z)
-      turf?.update(x, y, z, (2 * Math.tan(lens.fov / 2)) / scene.getEngine().getRenderHeight())
+      turf?.update(x, y, z, outputLens().pixel)
       if (!branches || !grass || !clumps) return
       const i = Math.round(x / 77),
         j = Math.round(z / 77),

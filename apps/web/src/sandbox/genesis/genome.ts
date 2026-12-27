@@ -297,6 +297,25 @@ export function individual(s: Species, key: Key, x: number, z: number): Genome {
   return out
 }
 
+/** Repeated samples of one lineage. Keep the original index of each trait
+ * in both random streams. Unused traits stay at their species values.
+ * A full plant still calls individual before growing any geometry. */
+export function regional(s: Species, key: Key, traits: readonly Gene[]) {
+  const varying = names.flatMap((n, i) =>
+    traits.includes(n) && !(fixed as readonly Gene[]).includes(n)
+      ? [{ n, drift: child(s.key, i), value: toUnit(n, s.genome[n]), offset: 0.045 * bell(key, 200 + i) }]
+      : [],
+  )
+  const leaflets = traits.includes('leaflets')
+  return (x: number, z: number) => {
+    const out = { ...s.genome }
+    for (const { n, drift, value, offset } of varying)
+      out[n] = fromUnit(n, value + genes[n][2] * (0.12 * noise(drift, x / 640, 0.5, z / 640) + offset))
+    if (leaflets) out.leaflets = s.genome.leaflets < 2 ? 0 : Math.max(3, out.leaflets)
+    return out
+  }
+}
+
 /** How well a species does at a place, 0 to 1. The same law for all. What
  * wins at a place decides what grows there, so forests thin out by themselves
  * where it gets too cold, dry, steep or dark. */

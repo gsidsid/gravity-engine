@@ -485,8 +485,9 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
 // downwind. Sample every off-centre stem on its own triangle. A cluster can
 // straddle a grid edge without the lattice outline showing through.
 /** Records of a square of `bedSide` metres, by its column and row. `dead`: with
- * the shared clumps of dry scrub, where no grown shrubs stand. */
-export function undergrowth(data: LandData, dead = true) {
+ * the shared clumps of dry scrub, where no grown shrubs stand. `grassy`: with
+ * tufts, where no single blades reach that far. */
+export function undergrowth(data: LandData, dead = true, grassy = true) {
   const { theme, seed, sea = -Infinity } = data
   const noise = lattice(seed + 539),
     read = reading(data),
@@ -494,7 +495,7 @@ export function undergrowth(data: LandData, dead = true) {
     frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const floor = floored(data)
-  const low = floor ? banks(data) : undefined
+  const low = floor && grassy ? banks(data) : undefined
   return (i: number, j: number) => {
     const list: number[] = []
     low?.(i, j, list)

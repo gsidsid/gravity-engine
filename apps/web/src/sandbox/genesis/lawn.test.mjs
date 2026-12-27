@@ -5,7 +5,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
-import { bladeBytes, span, thinning } from './pasture.ts'
+import { across, bladeBytes, block, span, survey, texels, thinning, tuftCell } from './pasture.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -19,6 +19,105 @@ const hooks = registerHooks({
 const { lawn, nearbyTrees, feet, crowns, shedders } = await import('./lawn.ts')
 const { lawned } = await import('../land/stands.ts')
 hooks.deregister()
+
+function meadow(t, cores = 4) {
+  const original = globalThis.Worker
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'hardwareConcurrency')
+  const workers = [], jobs = [], writes = []
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: cores })
+  globalThis.Worker = class {
+    constructor() { workers.push(this) }
+    postMessage(task) { jobs.push({ worker: this, task }) }
+    terminate() { this.stopped = true }
+  }
+  const engine = new NullEngine()
+  engine.getDeltaTime = () => 30
+  engine.updateTextureData = (texture, data, x, y, w, h) =>
+    writes.push({ x, y, w, h, bytes: new Uint8Array(data) })
+  const scene = new Scene(engine)
+  const root = new TransformNode('Turf', scene)
+  const texture = RawTexture.CreateRGBATexture(new Uint8Array(16), 2, 2, scene, false)
+  const data = {
+    theme: 'meadow',
+    seed: 26,
+    axis: new Float64Array([-4096, 4096]),
+    vertices: Float32Array.from(Array(4).fill([0, 0.47, 0.03, 288]).flat()),
+  }
+  const common = { defines: [], uniforms: [], samplers: [] }
+  const grass = lawn(root, data, new Float32Array(16), common, texture, 128, texture, true)
+  t.after(() => {
+    grass.dispose()
+    scene.dispose()
+    engine.dispose()
+    if (descriptor) Object.defineProperty(navigator, 'hardwareConcurrency', descriptor)
+    else delete navigator.hardwareConcurrency
+    if (original) globalThis.Worker = original
+    else delete globalThis.Worker
+  })
+  const answer = (worker) => {
+    const index = jobs.findIndex((job) => job.task.survey && (!worker || job.worker === worker))
+    assert.ok(index >= 0, 'expected a pending terrain colour square')
+    const [job] = jobs.splice(index, 1)
+    job.worker.onmessage({ data: { chart: survey(job.task.survey), ms: 5 } })
+  }
+  return { workers, jobs, writes, answer, update(x = 0, y = 8, ms = 30) {
+    now += ms
+    grass.update(x, y, x, 0.00085)
+  } }
+}
+
+test('ground colour fades in, invalidates wrapped slots before work and rejects stale replies', (t) => {
+  const { writes, answer, update } = meadow(t)
+  const age = () => {
+    const upload = writes.findLast((w) => w.y === across * texels.length)
+    assert.equal(upload.w, across / tuftCell)
+    return Math.max(...upload.bytes.filter((_, i) => i % 4 === 1))
+  }
+  update()
+  answer()
+  assert.ok(writes.some((w) => w.w === block && w.h === block))
+  let previous = 0
+  for (let i = 0; i < 6; i++) {
+    update()
+    const coverage = age()
+    assert.ok(coverage > previous)
+    previous = coverage
+  }
+  assert.equal(previous, 255)
+  update(1800)
+  assert.equal(age(), 0)
+  const changed = writes.length
+  answer()
+  assert.equal(writes.length, changed, 'a reply from the old survey must not be written')
+})
+
+test('an extra hand starts only on a sustained backlog with eight cores, then retires', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { workers, jobs, answer, update } = meadow(t, 8)
+  update()
+  update(0, 8, 380)
+  answer()
+  assert.equal(workers.length, 1)
+  update()
+  answer()
+  assert.equal(workers.length, 2)
+  assert.equal(jobs.length, 6, 'the second worker shares the existing in-flight limit')
+  update(0, 2000)
+  answer(workers[1])
+  t.mock.timers.tick(800)
+  assert.equal(workers[1].stopped, true)
+  assert.ok(!workers[0].stopped)
+})
+
+test('a smaller machine keeps one worker even on a sustained backlog', (t) => {
+  const { workers, update, answer } = meadow(t, 6)
+  update()
+  update(0, 8, 500)
+  answer()
+  assert.equal(workers.length, 1)
+})
 
 test('lawn and litter use the drawn tile in site coordinates in both renderers', (t) => {
   const requests = []

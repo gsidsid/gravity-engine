@@ -1,16 +1,30 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
+import { child, root } from './exact.ts'
+import { individual, names, regional } from './genome.ts'
+import { turf } from './sward.ts'
 import {
   bladeBytes,
+  bladeRange,
+  bladeShare,
   block,
   channels,
+  lawnReach,
   levels,
+  ringEnd,
+  ringStart,
+  rings,
   shareAt,
   sow,
+  sowFar,
   steps,
   strew,
   survey,
   texels,
+  thinning,
+  tuftCell,
+  tuftTop,
   vertexBytes,
 } from './pasture.ts'
 
@@ -113,5 +127,132 @@ test('the chart is whole, repeatable and changes with what grows', () => {
     const bare = survey({ ...q, ground: ground({ moist: 0 }) }).pixels
     assert.ok(mean(bare, 0) > mean(bare, 1), 'soil is brown')
     assert.ok(mean(bare, 3) >= 128 && mean(bare, 3) < 140, 'nothing hides it')
+  }
+})
+
+const expanse = (over = {}) => ({
+  id: 1,
+  world: 26,
+  i: 1,
+  j: -1,
+  ring: 0,
+  n: steps,
+  ground: ground(),
+  ...over,
+})
+
+test('grass goes on past the lawn, from ring to ring without a gap', () => {
+  assert.equal(rings[0].from, 0.6 * thinning.reach)
+  assert.equal(rings[0].full, thinning.reach)
+  rings.forEach(({ side, from, full }, k) => {
+    assert.ok(from < full && full < ringEnd(k))
+    if (k) assert.equal(ringEnd(k - 1), full, 'one gives way while the next grows in')
+    // Whole squares of tufts, or a plot would depend on its neighbours.
+    assert.ok(Number.isInteger((side * 16) / rings[k].apart))
+  })
+})
+
+test('zoom keeps exactly one share of cover across both stretched handovers', () => {
+  const smooth = (low, high, x) => {
+    const t = Math.min(1, Math.max(0, (x - low) / (high - low)))
+    return t * t * (3 - 2 * t)
+  }
+  for (const stretch of [1, 1.125, 1.267, 1.4, 1.5]) {
+    const end = lawnReach(stretch)
+    assert.ok(end <= ringStart(1, stretch))
+    assert.ok(ringStart(1, stretch) < rings[1].full)
+    for (let x = 0; x <= 65; x += 0.125) {
+      const near = bladeRange(x, stretch)
+      const first = smooth(ringStart(0, stretch), end, x)
+      const second = smooth(ringStart(1, stretch), rings[1].full, x)
+      const cover = bladeShare(near) / shareAt(near) + first * (1 - second) + second
+      assert.ok(Math.abs(cover - 1) < 1e-12, `${x} m, stretch ${stretch}`)
+    }
+  }
+})
+
+test('sampled regional traits keep their exact full-plant random streams', () => {
+  const t = turf(root(26))
+  for (const species of [...t.grasses, ...t.mosses, ...t.herbs]) {
+    const k = child(species.key, 999)
+    const all = regional(species, k, names)
+    const few = ['dark', 'pigment', 'stems', 'leaflets', 'leaf_m']
+    const sparse = regional(species, k, few)
+    for (const [x, z] of [[0, 0], [-344, 72], [1544, -360]]) {
+      const full = individual(species, k, x, z)
+      assert.deepEqual(all(x, z), full)
+      const sample = sparse(x, z)
+      for (const name of few) assert.equal(sample[name], full[name])
+      assert.equal(sample.bark, species.genome.bark)
+    }
+  }
+})
+
+test('packed grass, litter and every colour level match the full individual survey byte for byte', () => {
+  // Captured with individual() for every species and cell, before selecting
+  // the traits actually read by the ground and the blade renderer.
+  const fixtures = [
+    [0.6, 288, 0.7, 0, '4f305e664cf699c7e034aa946d02d4311e67677606685965656bffb4dfac7ca3'],
+    [0.45, 275, 0.5, 0.4, 'b6ec07f16c50f392e78b620779ad8eb91d791fc0fafc0772172919e156fdb85a'],
+    [0.3, 302, 0.55, 0.75, 'c4b74d9e9266c9b83b3192a81856a1f072b024352d206410164e14bd159ebc38'],
+    [0.03, 304, 0.2, 1, 'fba9c574b9c0b3fe5b47a69639a1463ca534c2ba9dbb3afad3ec7ac959ec5ec5'],
+  ]
+  for (const [moist, kelvin, soil, sere, digest] of fixtures) {
+    const q = order({ n: steps, ground: ground({ moist, kelvin, soil, sere, shed: 0.15, worn: 0.01 }) })
+    const hash = createHash('sha256')
+    for (const scale of texels.keys()) hash.update(survey({ ...q, scale }).pixels)
+    const add = (p) => hash.update(bytes(p.blades)).update(p.ranks)
+    for (const ring of rings.keys()) add(sowFar({ ...q, ring }))
+    for (const level of [0, 3, 5]) add(sow({ ...q, level }))
+    const litter = strew(q)
+    hash.update(bytes(litter.mesh)).update(litter.indices)
+    assert.equal(hash.digest('hex'), digest, `${kelvin} K at moisture ${moist}`)
+  }
+})
+
+test('the distant relief carries measured cover height and stays bare on barren soil', () => {
+  for (const scale of texels.keys()) {
+    const q = order({ scale })
+    const { heights } = survey(q)
+    assert.equal(heights.length, (block / tuftCell) ** 2)
+    assert.ok(heights.every((v) => v >= 0 && v <= tuftTop))
+    assert.ok(heights.some((v) => v > 0.03))
+    assert.deepEqual(heights, survey(q).heights)
+    assert.ok(survey({ ...q, ground: ground({ soil: 0 }) }).heights.every((v) => v === 0))
+  }
+})
+
+test('every ring has the same grass, with fewer blades per area', () => {
+  const tall = (p) => {
+    const u8 = new Uint8Array(p.blades)
+    let sum = 0
+    for (let i = 0; i < p.count; i++) sum += (u8[i * bladeBytes + 4] / 255) ** 2
+    return sum / p.count
+  }
+  const near = sowFar(expanse())
+  assert.deepEqual(bytes(near.blades), bytes(sowFar(expanse()).blades))
+  assert.ok(near.count > 2000)
+  for (let ring = 1; ring < rings.length; ring++) {
+    const p = sowFar(expanse({ ring }))
+    assert.ok(Math.abs(p.count / near.count - 1) < 0.15, `${ring}: ${p.count} and ${near.count}`)
+    assert.ok(Math.abs(tall(p) / tall(near) - 1) < 0.35, `${ring}: ${tall(p)} and ${tall(near)}`)
+  }
+})
+
+test('far grass keeps off roads and grows nowhere that the lawn does not', () => {
+  assert.equal(sowFar(expanse({ ground: ground({ soil: 0 }) })).count, 0)
+  // A road of four metres along the middle of the plot.
+  const m = 16,
+    { side } = rings[0]
+  const metres = Float32Array.from(
+    { length: (m + 1) ** 2 },
+    (_, k) => Math.abs(((k % (m + 1)) / m - 0.5) * side) - 2,
+  )
+  const p = sowFar(expanse({ room: { m, metres } }))
+  const u16 = new Uint16Array(p.blades)
+  assert.ok(p.count > 1000)
+  for (let k = 0; k < p.count; k++) {
+    const x = (u16[k * 8] / 65535) * (side + 1) - 0.5
+    assert.ok(Math.abs(x - side / 2) > 1.9, String(x))
   }
 })
