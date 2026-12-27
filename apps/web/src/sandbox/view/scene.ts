@@ -702,7 +702,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // builder finish its initial visible layers while controls are locked.
   // Idle tasks, speculative work and worker queue lengths never enter here.
   const departure=canvas.dataset.launch==='preparing'&&flight&&!!world&&low
-  const prepared=!departure||rehearsed&&planetScene?.whole&&(!planetScene.terrain||planetScene.terrain.focused)&&
+  const prepared=!departure||rehearsed&&planetScene?.whole&&(!planetScene.terrain||planetScene.terrain.lensReady)&&
     (!lumen||lumen.web.complete&&canvas.dataset.shadows==='ready')
   if(!ready&&prepared&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady())){
     delete canvas.dataset.launch
