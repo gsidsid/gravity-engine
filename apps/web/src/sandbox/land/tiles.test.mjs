@@ -751,6 +751,61 @@ test('a vertical departure covers a fast first bank without a measured heading',
   }
 })
 
+test('a vertical start uses spare replies to cover a long first frame without delaying control', t => {
+  let now = 1000, paid = 0
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices:new Float32Array(36)}
+  const {eye, tiles, root, engine, answer, queue} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00112)
+  const canvas = {dataset:{launch:'preparing'}}
+  t.mock.method(engine, 'getRenderingCanvas', () => canvas)
+  const gaze = new Vector3(.237, -.382, -.893).normalize()
+  const draw = velocity => {
+    root.position.set(-eye.x - 11, 16 - eye.y, 41 - eye.z)
+    tiles.update(eye, velocity, gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  eye.set(-11, 298, 41)
+  for (let i = 0; i < 64; ++i) {
+    now += 16
+    draw(new Vector3(0,-9,0))
+    if (tiles.stats.lensReady && !tiles.stats.departureMissing) break
+    for (const k of queue.slice()) {
+      answer(k)
+      paid++
+    }
+  }
+  assert.ok(paid <= 280 && tiles.stats.lensReady && !tiles.stats.departureMissing)
+  // Twelve replies were available after this gate, while the other
+  // scene work was finishing. Never add them to the launch condition.
+  for (let i = 0; i < 6; i++) {
+    assert.equal(queue.length, 2)
+    for (const k of queue.slice()) answer(k)
+    now += 16
+    draw(new Vector3(0,-9,0))
+    assert.equal(tiles.stats.departureMissing, 0)
+  }
+  delete canvas.dataset.launch
+  const start = now
+  // A 2,140 m/s climb from the coast. One frame crosses 1.8 km and
+  // only six more replies arrive before the sixth 4 m family.
+  for (const [ms,x,h,z,count,vx,vy,vz] of [
+    [15,-15,132,13,0,-270,1012,-1866], [41,-22,156,-36,0,-309,3,-2118],
+    [89,-37,156,-138,1,-312,-10,-2117], [122,-47,156,-208,0,-315,-4,-2117],
+    [990,-352,349,-2024,1,-385,467,-2053], [1068,-382,387,-2185,1,-390,498,-2045],
+    [1091,-391,399,-2231,0,-392,513,-2040], [1123,-404,416,-2296,1,-394,529,-2036],
+    [1141,-411,425,-2332,0,-397,544,-2031], [1184,-428,449,-2420,1,-399,559,-2027],
+    [1200,-435,458,-2453,0,-399,559,-2027], [1211,-439,464,-2475,0,-401,575,-2022],
+    [1264,-460,495,-2583,1,-404,590,-2017], [1277,-466,503,-2609,0,-406,605,-2012],
+  ]) {
+    now = start + ms
+    if (count) answer(queue[0])
+    eye.set(x, 180+h, z)
+    draw(new Vector3(vx,vy,vz))
+    assert.ok(tiles.stats.focused && tiles.stats.metres <= (h <= 256 ? 2 : 4), 'coarse coast at ' + ms)
+  }
+})
+
 test('a moving glance sees both 8 m shoulders at the split even while the queue is full', t => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)

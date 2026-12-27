@@ -554,6 +554,24 @@ export function createTiles(
         }
       }
     }
+    // While the other launch stages finish, send the two spare workers
+    // past the last low bank. After a long first frame a fast craft can
+    // already be crossing the sixth 4 m family. Follow its 16 m support
+    // as well. These requests never delay handover or enlarge the gate.
+    if (!survey.port && !horizon && course.y < 0 && !departureMissing && runway.length) {
+      const length = Math.hypot(gaze.x, gaze.z)
+      if (length < .05) return
+      for (const level of [0, 2]) {
+        const advance = (level ? 2.5 : 5.5) / (length * Math.hypot(1, .46))
+        const size = cell * quads << level
+        for (const turn of [.46, -.46]) {
+          const x = Math.floor(eye.x / size + advance * (gaze.x + turn * gaze.z))
+          const z = Math.floor(eye.z / size + advance * (gaze.z - turn * gaze.x))
+          if (supported(level, x, z, false))
+            requestFamily(node(level, x, z), -.6 + level * .01)
+        }
+      }
+    }
   }
 
   // Refill between frames. Bound even a chain of immediate cache hits so
