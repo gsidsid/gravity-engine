@@ -519,6 +519,13 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
     vec3 light=cloudLook.z*sunC*(.62*forward*exp(-wet*.9)+mix(1.25,.55,wide)*exp(-wet*.24)+mix(.5,.16,wide)/(1.+.4*wet))+mix(1.25,.95,wide)*skyC*(.55+.6*clamp(h,0.,1.))+.35*floorC*(1.3-clamp(h,0.,1.));
     // Folds between the heads lie in shade.
     light=settled(light,skyC)*mix(1.,.42+.66*smoothstep(.28,.72,.6*n.b+.4*n.r),.9*heapy*near)*mix(1.,mix(.6,1.,smoothstep(.05,.7,h)),heapy);
+    // Each head has a bright side and a dark one, or a near heap would be one smooth blot.
+    if(near>0.){
+      vec3 fold_=vec3(.7,.84,.7)/small;
+      float lod_=clamp(log2(max(walk*16.,t*.4)),0.,5.);
+      vec2 a_=textureLod(cloudBase,q*fold_,lod_).rg-textureLod(cloudBase,(q+toSun*.11*small)*fold_,lod_).rg;
+      light*=mix(1.,.5+.65*smoothstep(-.16,.16,dot(a_,vec2(.6,.4))),near*mix(.4,1.,heapy));
+    }
     float share=trans*(1.-exp(-rho*thick*walk));
     sum+=share*exp(-t*fade)*light;
     mean+=share*t;trans-=share;
@@ -545,13 +552,13 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   vec4 full=vec4(0.,0.,0.,1.);
   float at=0.,front=cloudFront;
   cloudFront=1e3;
-  if(middling&&flat_<1.&&(low.a>.004||origin.y>bottom))full=middleLight(origin,d,limit,shift,bottom,top,heapy,mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.4),skyC,floorC,toSun,fade,at);
+  if(middling&&flat_<1.&&(low.a>.004||origin.y>bottom))full=middleLight(origin,d,limit,shift,bottom,top,heapy,mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.7),skyC,floorC,toSun,fade,at);
   if(t<0.||t>min(limit,240.)){
     if(full.a>=1.){cloudFront=front;return low;}
     // The middle of the layer lies on the other side of the lens.
     t=at;standing=false;
   }
-  sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.4);
+  sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.7);
   vec2 q=origin.xz+d.xz*t,way=toSun.xz/max(.18,toSun.y);
   float lod=clamp(log2(t*.0022/max(.1,cloudCell)*56.),0.,7.);
   vec4 mid=vec4(0.,0.,0.,1.);
@@ -658,13 +665,17 @@ void main(){
   // Clear sky is infinitely far away, and only turns. Beside a cloud it goes along
   // with it, or the rim would break off in blocks.
   float body=1.-light.a-veiled*beside.g,closer=0.;
-  vec4 low=light,high=light;
+  vec4 low=light,high=light,soft=vec4(0.);
+  float all=0.;
   ivec2 middle=ivec2(floor(at*vec2(size)));
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     ivec2 q=clamp(middle+ivec2(x,y),ivec2(0),size-1);
     vec4 v=texelFetch(newLight,q,0);
     vec3 n=texelFetch(newBeside,q,0).rgb;
     low=min(low,v);high=max(high,v);
+    vec2 off=vec2(q)+.5-at*vec2(size);
+    float k=exp(-.9*dot(off,off));
+    soft+=k*v;all+=k;
     float much=1.-v.a-veiled*n.g;
     if(much>.02)closer=max(closer,1./(veiled>.5?cloudFace(n,much):max(1e-6,n.r/much)));
   }
@@ -682,7 +693,12 @@ void main(){
   // What something else covered until now starts soft and sharpens. Held to the
   // new points around it, it would stand there in blocks.
   vec4 apart=abs(old-kept)/vec4(.1+high.rgb,1.);
-  kept=mix(kept,light,min(1.,smoothstep(.02,.2,max(max(apart.r,apart.g),max(apart.b,apart.a)))+.7*smoothstep(8.,40.,rush)*step(.002,body)));
+  kept=mix(kept,light,min(1.,smoothstep(.02,.2,max(max(apart.r,apart.g),max(apart.b,apart.a)))+.7*smoothstep(4.,20.,rush)*step(.002,body)));
+  // How far away the ice is, is not known. It is soft enough to do without the past
+  // where the lens moves, and would stand in steps with it.
+  soft/=all;
+  float icy=veiled*beside.g/max(.001,1.-light.a)*smoothstep(.002,.02,length(went));
+  kept=mix(kept,soft,icy);light=mix(light,soft,icy);
   vec4 there=textureLod(oldBeside,seat,0.);
   // Distances are told apart from the cover before they are mixed.
   float gone=1.-old.a-veiled*there.g;
