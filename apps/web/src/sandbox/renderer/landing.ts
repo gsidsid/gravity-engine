@@ -42,11 +42,18 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
     if (scene.metadata?.portCapture) trial.reflected = true
     else if (scene.getEngine().currentRenderPassId === scene.activeCamera?.renderPassId) trial.main = true
   })
-  let frames = 0
   const end = scene.onAfterRenderObservable.add(() => {
-    if (++frames === 3) mesh.setEnabled(true)
-    if (trial.main) mesh.metadata.skipRadiance = false
-    if (canvas.dataset.launch !== 'preparing' || (trial.main && trial.reflected)) mesh.dispose()
+    if (canvas.dataset.launch !== 'preparing' || (trial.main && trial.reflected)) {
+      mesh.dispose()
+      return
+    }
+    // Stage against actual work, not a frame count. One complete view
+    // with scenery and sun precedes the primary trial. The launch fence
+    // retires that view before the trial and again before its reflection.
+    if (canvas.dataset.scenery === 'whole' && canvas.dataset.shadows === 'ready') {
+      if (!mesh.isEnabled(false)) mesh.setEnabled(true)
+      if (trial.main) mesh.metadata.skipRadiance = false
+    }
   })
   mesh.onDisposeObservable.addOnce(() => {
     end.remove()
@@ -60,4 +67,13 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
 export function needsLandingCapture(root: TransformNode | undefined) {
   const trial = root && trials.get(root)
   return !!trial && trial.main && !trial.reflected && trial.mesh.isEnabled() && trial.mesh.isReady(true)
+}
+
+// A launch starts its final fence only after the active observation has
+// exercised the relevant layouts. Inactive charts and views without a
+// vessel do not need a reflected draw and must never block departure.
+export function landingPending(root: TransformNode | undefined) {
+  const trial = root && trials.get(root)
+  if (!trial?.mesh.isEnabled()) return false
+  return !trial.main || (!trial.reflected && trial.mesh.getScene().metadata?.gravityRadianceTarget === 'vessel')
 }

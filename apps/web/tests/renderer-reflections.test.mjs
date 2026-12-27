@@ -7,7 +7,7 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { probeTravel } from '../src/sandbox/renderer/probeTravel.ts'
-import { prepareLanding, needsLandingCapture } from '../src/sandbox/renderer/landing.ts'
+import { prepareLanding, needsLandingCapture, landingPending } from '../src/sandbox/renderer/landing.ts'
 
 test('landing trials exercise both target layouts without a real patch or a single covered pixel', t => {
   const engine=new NullEngine(), scene=new Scene(engine)
@@ -33,7 +33,14 @@ test('landing trials exercise both target layouts without a real patch or a sing
   t.mock.method(trial,'isReady',()=>linked)
   assert.ok(!needsLandingCapture(root))
   assert.ok(!trial.isEnabled())
-  for(let n=0;n<3;n++)scene.onAfterRenderObservable.notifyObservers(scene)
+  for(let n=0;n<30;n++)scene.onAfterRenderObservable.notifyObservers(scene)
+  assert.ok(!trial.isEnabled())
+  canvas.dataset.scenery='whole'
+  scene.onAfterRenderObservable.notifyObservers(scene)
+  assert.ok(!trial.isEnabled())
+  canvas.dataset.shadows='ready'
+  scene.onAfterRenderObservable.notifyObservers(scene)
+  assert.ok(landingPending(root))
   assert.ok(trial.isEnabled())
   assert.ok(trial.metadata.skipRadiance)
   linked=true
@@ -43,10 +50,14 @@ test('landing trials exercise both target layouts without a real patch or a sing
   scene.onAfterRenderObservable.notifyObservers(scene)
   assert.ok(!trial.metadata.skipRadiance)
   assert.ok(!trial.isDisposed())
+  assert.ok(!landingPending(root))
+  scene.metadata.gravityRadianceTarget='vessel'
+  assert.ok(landingPending(root))
   linked=false
   assert.ok(!needsLandingCapture(root))
   linked=true
   root.setEnabled(false)
+  assert.ok(!landingPending(root))
   assert.ok(!needsLandingCapture(root))
   root.setEnabled(true)
   assert.ok(needsLandingCapture(root))
@@ -55,6 +66,7 @@ test('landing trials exercise both target layouts without a real patch or a sing
   assert.ok(!needsLandingCapture(root))
   scene.onAfterRenderObservable.notifyObservers(scene)
   assert.ok(trial.isDisposed())
+  assert.ok(!landingPending(root))
   assert.ok(!needsLandingCapture(root))
   prepareLanding(root,material)
   const [second]=root.getChildMeshes()

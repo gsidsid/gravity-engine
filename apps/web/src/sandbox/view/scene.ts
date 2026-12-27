@@ -1,3 +1,4 @@
+import {landingPending} from '../renderer/landing'
 import {launchFence} from './launch'
 import {nativeGlass} from '../presentation/glass'
 import {propulsionFor} from '../optics/propulsion'
@@ -730,7 +731,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // Only include the bounded first flight corridor, never the general job queue.
   const departure=canvas.dataset.launch==='preparing'&&flight&&!!world&&low
   const terrainStatus=departure?planetScene?.terrain:undefined
-  const prepared=!departure||rehearsed&&planetScene?.whole&&
+  const prepared=!departure||rehearsed&&planetScene?.whole&&!landingPending(planetScene.ground)&&
     (!terrainStatus||terrainStatus.lensReady&&!terrainStatus.departureMissing)&&
     (!lumen||lumen.web.complete&&canvas.dataset.shadows==='ready')
   const complete=!!(!ready&&dockReady&&prepared&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
