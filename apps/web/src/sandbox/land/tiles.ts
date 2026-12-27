@@ -93,7 +93,7 @@ export function createTiles(
   let gpuBytes = indices.byteLength, resident = 0
   let index = engine.createIndexBuffer(indices)
   const nodes = new Map<string, Node>()
-  const morph = transitions<Node>()
+  const morph = transitions<Node>(top)
   const preview = survey && surveyPreview<Node>(survey)
   let frame = 0,
     waiting = 0,

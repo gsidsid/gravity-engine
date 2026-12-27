@@ -266,7 +266,7 @@ export function createLand(
     return { litter: load('Windfall', maps.surface), loam: load('Soil relief', maps.slope) }
   }
   const duff = paint.soil && substrate(paint.soil)
-  const ledger = ask ? footings(scene) : undefined
+  const ledger = ask ? footings(scene, data.port) : undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
   /** Stumps and logs in still water. */

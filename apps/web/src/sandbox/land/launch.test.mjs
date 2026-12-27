@@ -68,3 +68,21 @@ test('claimed opening jobs compete on chart zero before unrelated queued scenery
   assert.equal(workers.filter((w) => !w.closed).length, 3)
   team.dispose()
 })
+
+test('both sizes of chart open with valid sibling groups up to the last metre', () => {
+  for (const [port, top] of [[false, 6], [true, 8]]) {
+    const half = 512 << top
+    for (const x of [-half, -10, half - 1])
+      for (const z of [-half, 0, half - 1]) {
+        const tiles = launchTiles([x, z], port)
+        assert.equal(tiles.length, 4 * (top + 1))
+        for (let level = top; level >= 0; level--) {
+          const group = tiles.filter((t) => t.level === level)
+          const step = 512 << level, limit = 1 << (top - level)
+          assert.equal(new Set(group.map((t) => [t.x, t.z].join())).size, 4)
+          assert.ok(group.every((t) => t.x >= -limit && t.x < limit && t.z >= -limit && t.z < limit))
+          assert.ok(group.some((t) => t.x === Math.floor(x / step) && t.z === Math.floor(z / step)))
+        }
+      }
+  }
+})

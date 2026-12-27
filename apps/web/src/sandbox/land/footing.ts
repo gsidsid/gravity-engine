@@ -1,4 +1,4 @@
-import { cell, quads } from './tile.ts'
+import { cell, quads, surveyLevel } from './tile.ts'
 
 // The heights of every loaded ground tile, and which tile is drawn at each
 // place, in one texture. Whatever grows or lies on the ground reads its height
@@ -11,7 +11,7 @@ export const across = 32,
   down = 20
 export const slots = across * down
 /** Cells of the finest level along one side of the whole ground. */
-export const span = 128
+export const span = 2 << surveyLevel()
 export const width = across * side
 /** The rows below the tiles say which tile is drawn, one value per cell. */
 export const below = down * side
@@ -22,12 +22,14 @@ export type Shown = { level: number; x: number; z: number; slot: number }
 /** What the shader finds for each cell: nothing, or one more than the slot
  * with the level from bit 10 upwards. */
 export function chart(tiles: Iterable<Shown>, out = new Float32Array(span * span)) {
+  const span = Math.sqrt(out.length)
   out.fill(0)
   for (const t of tiles) {
     if (t.slot < 0) continue
     const n = 2 ** t.level,
       x = t.x * n + span / 2,
       z = t.z * n + span / 2
+    if (x >= span || x + n <= 0) continue
     for (let j = Math.max(0, z); j < Math.min(span, z + n); j++)
       out.fill(1 + t.slot + t.level * 1024, j * span + Math.max(0, x), j * span + Math.min(span, x + n))
   }
@@ -87,10 +89,11 @@ float onTriangle(highp sampler2D heights,ivec2 a,vec2 f){
 }
 // Height of the ground tile drawn at a place, or the given one without tiles.
 float drawnGround(vec2 at,float given){
-  if(textureSize(terrain,0).x<2)return given;
+  int span=textureSize(terrain,0).y-${below};
+  if(span<=0)return given;
   ivec2 place=ivec2(floor(at/${(cell * quads).toFixed(1)}));
-  ivec2 spot=place+${span / 2};
-  if(min(spot.x,spot.y)<0||max(spot.x,spot.y)>=${span})return given;
+  ivec2 spot=place+span/2;
+  if(min(spot.x,spot.y)<0||max(spot.x,spot.y)>=span)return given;
   int code=int(texelFetch(terrain,ivec2(spot.x,${below}+spot.y),0).r+.5)-1;
   if(code<0)return given;
   int level=code>>10,slot=code&1023;

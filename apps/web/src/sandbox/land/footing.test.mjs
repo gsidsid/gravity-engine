@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { below, chart, corner, height, slots, slotting, span, width } from './footing.ts'
-import { cell, quads } from './tile.ts'
+import { cell, quads, surveyLevel } from './tile.ts'
 
 const at = (map, x, z) =>
   map[(Math.floor(z / (cell * quads)) + span / 2) * span + Math.floor(x / (cell * quads)) + span / 2]
@@ -55,4 +55,18 @@ test('every drawn tile has a slot of its own, however many came before', () => {
   held.release(tiles[2])
   assert.deepEqual(drawn(7, 5), [7])
   assert.deepEqual(drawn(8, 3, 4, 7, 5), [8])
+})
+
+test('port atlas slots extend through all four distant quadrants without wrapping across rows', () => {
+  const level = surveyLevel(true), n = 2 << level
+  const map = new Float32Array(n * n)
+  const roots = [-1, 0].flatMap((x) => [-1, 0].map((z) => ({ level, x, z, slot: 2 * x + z + 3 })))
+  chart(roots, map)
+  for (const { x, z, slot } of roots) {
+    const i = (x < 0 ? 0 : n - 1) + (z < 0 ? 0 : (n - 1) * n)
+    assert.equal(map[i], 1 + slot + 1024 * level)
+  }
+  chart([{ level: 0, x: -256, z: 255, slot: 9 }], map)
+  assert.equal(map[(n - 1) * n], 10)
+  assert.equal(map.reduce((s, v) => s + v), 10)
 })

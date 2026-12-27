@@ -20,11 +20,11 @@ import {
   decode,
   detail,
   quads,
-  top,
+  surveyLevel,
   tileIndices,
 } from "./tile.ts";
 import { fall } from "./curve.ts";
-import { below, width, span } from "./footing.ts";
+import { below, width } from "./footing.ts";
 
 const loader = registerHooks({
   resolve(name, context, next) {
@@ -42,8 +42,7 @@ loader.deregister();
 
 const side = quads + 1,
   size = cell * quads,
-  count = side * side,
-  half = 1 << top;
+  count = side * side;
 const allowance = 160 * 1024 * 1024;
 const rating = equipment("kestrel").airControl.disengageAboveMps;
 const key = (t) => [t.level, t.x, t.z].join(":");
@@ -97,6 +96,7 @@ function visible(t, x, z) {
 }
 
 function replay(t, packets, samples, survey, cold = false) {
+  const half = 1 << surveyLevel(survey?.port), span = half * 2;
   const engine = new NullEngine(),
     scene = new Scene(engine),
     root = new TransformNode("ground", scene);
@@ -149,7 +149,7 @@ function replay(t, packets, samples, survey, cold = false) {
       out.tileBytes += data.byteLength;
     }
   };
-  const ledger = footings(scene);
+  const ledger = footings(scene, survey?.port);
   const show = ledger.show.bind(ledger);
   ledger.show = (tiles) => {
     drawn = tiles;
@@ -426,6 +426,24 @@ for (const [name, speed, limit] of [
   );
 }
 
+test("a port refines and reverses beyond the wilderness chart without losing its ground", (t) => {
+  const survey = {
+    port: true,
+    axis: new Float64Array([-64, 64]),
+    vertices: new Float32Array(16),
+  };
+  function* outbound() {
+    for (const frame of track(rating, 4)) {
+      frame.p[0] += 85_000;
+      frame.p[2] -= 106_000;
+      yield frame;
+    }
+  }
+  const result = replay(t, ridge(), outbound(), survey);
+  assert.equal(result.missedFine, 0);
+  assert.equal(result.afterFocus, 0);
+});
+
 test("time compression never leaves more retreating geometry than fits in the chart", (t) => {
   // Four times as much flight as elapsed wall time. The old policy kept
   // over 680 meshes alive at once, exceeding both the budget and the atlas.
@@ -478,7 +496,7 @@ function shuffledStarts(t, packets, [east, , south], survey) {
       const {position}=packet(k)
       return visible({...k,heights:Float32Array.from({length:count},(_,i)=>position[3*i+1])},x,z)
     }
-    const base=known(0),control=Math.abs(known(top)-base)
+    const base=known(0),control=Math.abs(known(surveyLevel(survey.port))-base)
     const path=Array.from({length:5},(_,i)=>{
       const dx=5*Math.sin(angle),dz=5*Math.cos(angle)
       return {dt:.05,p:[x+i*dx,h+base,z+i*dz],v:[20*dx,0,20*dz],base,limit:i===0?4:0}
@@ -542,9 +560,13 @@ test(
           kind: "reset",
           setup: { ...preset(mission), vehicle: "kestrel" },
         });
-        const world = JSON.stringify(worldFor(tick.setup)),
+        const site = worldFor(tick.setup),
+          world = JSON.stringify(site),
           path = [];
-        for (let frame = 0; frame < 48; frame++) {
+        // At four packets per tick, each additional outer level can need
+        // the centre family and its eight neighbours before a balanced split.
+        const rings = 9 * (surveyLevel(site.port) - surveyLevel());
+        for (let frame = 0; frame < 48 + rings; frame++) {
           assert.equal(tick.setup.vehicle, "kestrel");
           const [x, z] = tick.air.environment.offset_m;
           path.push({
@@ -558,8 +580,22 @@ test(
         }
         assert.ok(tick.craft.state.time_s > 4.7);
         const {east:axis,south,vertices} = unpack(landscape(world,false,0,0));
-        const survey={axis,south,vertices};
+        const survey={axis,south,vertices,port:site.port};
         const packet=(k) => decode(ground_tile(world, k.level, k.x, k.z), k, () => 0);
+        if (site.port) {
+          // The flight worker reports physical support, including roofs.
+          // Compare terrain to the actual contact lattice below the town.
+          const local = new Map();
+          for (const frame of path) {
+            const [x, , z] = frame.p;
+            const t = { level: 0, x: Math.floor(x / size), z: Math.floor(z / size) };
+            if (!local.has(key(t))) {
+              const { position } = packet(t);
+              local.set(key(t), { ...t, heights: Float32Array.from({ length: count }, (_, j) => position[3 * j + 1]) });
+            }
+            frame.base = visible(local.get(key(t)), x, z);
+          }
+        }
         shuffledStarts(t, packet,path[0].p,survey);
         const result = replay(t,packet,path,survey);
         assert.ok(result.firstError < 5, 'initial height error ' + result.firstError);
@@ -567,7 +603,7 @@ test(
         // The physical lattice reaches the craft first. A seamless visible
         // ring also needs all supporting families in the surrounding levels.
         assert.ok(result.firstContact !== null && result.firstContact <= 8);
-        assert.ok(result.firstFocus < 40);
+        assert.ok(result.firstFocus < 40 + rings);
         assert.equal(result.afterFocus, 0);
         assert.equal(result.nearPenetrations, 0);
         assert.ok(result.near > 20);
