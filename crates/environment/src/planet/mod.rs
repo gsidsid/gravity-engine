@@ -290,6 +290,7 @@ pub struct Planet {
     kept: Kept,
     /// Dusty ground by region, for the weather.
     loose: Known<[i64; 3], [f64; 2]>,
+    lies: Known<[i64; 3], Lie>,
     /// Biomes, or the odds that a climate gives, where storms were born.
     births: Known<[u64; 3], Biome>,
     odds: Known<[u64; 3], Option<storm::Odds>>,
@@ -431,6 +432,7 @@ impl Definition {
             places,
             kept: Kept::default(),
             loose: Known::default(),
+            lies: Known::default(),
             births: Known::default(),
             odds: Known::default(),
             broad: Known::default(),
@@ -884,6 +886,65 @@ impl Planet {
         }
     }
 
+    /// How the coast lies around a place. It changes slowly, so near by it is
+    /// worked out on a lattice, once for each corner.
+    fn lie(&self, land: &Land, memo: &mut Memo, field: Vec3, spacing: f64) -> Lie {
+        const STEP: f64 = 60.;
+        let mut look = |at: Vec3| {
+            let n = at.normalize();
+            let away = if n.z.abs() < 0.9 {
+                Vec3::z()
+            } else {
+                Vec3::x()
+            };
+            let e = n.cross(&away).normalize();
+            let u = n.cross(&e);
+            let to = |t: Vec3| -> [f64; 3] {
+                ((n * land.radius_m + t).normalize() * land.radius_m).into()
+            };
+            let here = (land.plain)(to(Vec3::zeros()));
+            let rise = |t: Vec3| (land.plain)(to(t * 400.)) - here;
+            let mut lie = Lie {
+                fall: rise(e).hypot(rise(u)) / 400.,
+                ..Lie::default()
+            };
+            // The heights around tell a spur from a bend. What the land knows of
+            // its crests and beds changes at once from one valley to the next,
+            // and heights do not. Dunes and beds of rock play no part.
+            let mut high = |t: Vec3| {
+                let at = to(t * Lie::REACH_M);
+                let plain = (land.plain)(at);
+                plain
+                    + land
+                        .ground(memo, at, plain, [0., 0.], Lie::COARSE_M)
+                        .height
+                        .v
+            };
+            let own = high(Vec3::zeros());
+            lie.look(own, [high(e), high(-e), high(u), high(-u)]);
+            lie
+        };
+        if spacing > 0.5 * STEP {
+            return look(field);
+        }
+        let at = field / STEP;
+        let low = at.map(f64::floor);
+        let part = (at - low).map(fade);
+        let mut mean = Lie::default();
+        for k in 0..8 {
+            let side = Vec3::new(f64::from(k & 1), f64::from(k >> 1 & 1), f64::from(k >> 2));
+            let share: f64 = (0..3)
+                .map(|i| if side[i] > 0. { part[i] } else { 1. - part[i] })
+                .product();
+            if share > 0. {
+                let corner = low + side;
+                let key = std::array::from_fn(|i| corner[i] as i64);
+                mean.add(self.lies.at(key, || look(corner * STEP)), share);
+            }
+        }
+        mean
+    }
+
     /// Land shaped by water, impacts and time. See `landform`.
     fn eroded(
         &self,
@@ -932,24 +993,10 @@ impl Planet {
             Some(_) => {
                 // How the coast falls as a whole, not this side of a dune or the
                 // floor of this valley.
-                let fall = if s.reaches(height) {
-                    let here = (land.plain)(field);
-                    let away = if n.z.abs() < 0.9 {
-                        Vec3::z()
-                    } else {
-                        Vec3::x()
-                    };
-                    let e = n.cross(&away).normalize();
-                    let u = n.cross(&e);
-                    let rise = |t: Vec3| (land.plain)(((n * d.radius_m) + t * 400.).into()) - here;
-                    rise(e).hypot(rise(u)) / 400.
+                let lie = if s.reaches(height) {
+                    self.lie(&land, memo, n * d.radius_m, spacing)
                 } else {
-                    1.
-                };
-                let lie = Lie {
-                    fall,
-                    steep: g.height.slope(),
-                    crest: g.crest,
+                    Lie::default()
                 };
                 s.carve(d.seed, field, height, lie)
             }

@@ -349,6 +349,12 @@ void main(){
     if(level<2.5){float u=k*e*exp(-abs(s-b.a)*(level<.5?1.:3.));sun+=s*u;ws+=u;}
     vec4 r=texelFetch(mirrorMap,t,0);
     float v=k*pow(near,mix(400.,24.,glossy))*e*glossy*exp(-abs(lum(r.rgb)-lum(m.rgb))/(2.5*(.1+lum(m.rgb))));
+    // What a dull surface beside smooth water or metal sends back is not what
+    // the smooth one mirrors. It would shine as a pale rim around it.
+    if(rough<.3&&v>0.){
+      float other=max(texelFetch(surfaceBase,min(t*2,ivec2(full)-1),0).a,texelFetch(surfaceBase,min(t*2+1,ivec2(full)-1),0).a);
+      v*=1.-smoothstep(.1,.3,other-rough);
+    }
     sm+=r*v;wm+=v;
   }
   bounce=vec4(sb.rgb/wb,sun/ws);
