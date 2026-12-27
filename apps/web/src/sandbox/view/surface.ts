@@ -402,7 +402,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const source=previous()
      return !source||!!fresh.handoff?.fits(source)
    }
-   next.stop=reveal(scene,settled,()=>false,[{work:()=>fresh.plant({step:seating.step,heights,cover}),
+   const atmosphere=airlight
+   let transfer:(()=>void)|undefined
+   next.stop=reveal(scene,settled,()=>false,[{*work(){
+       yield* fresh.plant({step:seating.step,heights,cover})
+       if(atmosphere&&next.world===chart)transfer=yield* atmosphere.prepare(next.data!)
+     },
      meshes:()=>fresh.root.getChildMeshes(),
      show(){
      const old=land!
@@ -417,7 +422,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(sketch)sketch.root.parent=land.root
      ocean?.setSeabed(focus?closeup:undefined,data.sea,true);ocean?.setSeabed(data,data.sea,false,chart.place)
      if(land.heights)ocean?.setGround(land.heights,land.above)
-     airlight?.dispose();airlight=undefined
+     if(transfer&&airlight===atmosphere)transfer()
+     else {airlight?.dispose();airlight=undefined}
      land.root.setEnabled(old.root.isEnabled())
      land.unveil();tellTrees();old.dispose()
    }}],e=>onFailure(String(e)))

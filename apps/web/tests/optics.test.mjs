@@ -507,3 +507,45 @@ test('surface and orbital chains retain bounded slots and release their history 
   scene.dispose()
   engine.dispose()
 })
+
+test('a new weather survey can be cancelled or handed over without an airless frame',()=>{
+  const engine=new NullEngine()
+  engine._webGLVersion=2
+  engine.getCaps().textureHalfFloatRender=false
+  const scene=new Scene(engine)
+  const camera=new FreeCamera('observer',Vector3.Zero(),scene)
+  const mat=new ShaderMaterial('Horizon',scene,{vertexSource:'void main(){}',fragmentSource:'void main(){}'},{})
+  mat.getActiveTextures=()=>[{is3D:true,name:'Drifting vapour'}]
+  const region=(middle,sea)=>({east:[middle],south:[middle+1],vertices:[],sea})
+  const sun=new Vector3(.5,.6,0)
+  const air=valleyAir(scene,camera,region(100,5),'alpine',sun)
+  try {
+    air.update(true,{seconds:0,wind_m_s:[0,0,0]},Vector3.Zero(),sun,100,300,101)
+    const field=airFor(scene), changes=[]
+    let floor,centre
+    const effect=new Proxy({
+      setTexture(k,v){if(k==='bottom')floor=v},
+      setFloat2(k,...xy){if(k==='surveyed')centre=xy},
+    },{get:(o,k)=>o[k]??(()=>{})})
+    field.bind(effect)
+    const previous=floor
+    floor.update=pixels=>changes.push([...pixels.subarray(0,4)])
+    const abandoned=air.prepare(region(400,50))
+    assert.equal(abandoned.next().done,false)
+    abandoned.return()
+    const work=air.prepare(region(-200,3))
+    let result=work.next(),steps=0
+    while(!result.done){steps++;result=work.next()}
+    assert.ok(steps>=8)
+    field.bind(effect)
+    assert.deepEqual(centre,[100,101])
+    assert.equal(changes.length,0)
+    result.value()
+    field.bind(effect)
+    assert.equal(airFor(scene),field)
+    assert.equal(floor,previous)
+    assert.deepEqual(centre,[-200,-199])
+    assert.deepEqual(changes,[[0,48,0,255]])
+    assert.equal(air.prepare({...region(600,2),site:{base:2}}).next().value,undefined)
+  }finally{air.dispose();scene.dispose();engine.dispose()}
+})

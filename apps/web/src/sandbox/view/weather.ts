@@ -16,6 +16,7 @@ import { propulsionFor } from '../optics/propulsion'
 import {createDust} from '../entrainment/index.ts'
 import {observedAt} from '../transmission/observation.ts'
 import {smooth} from './navigation'
+import {finish} from './slices'
 
 // Height and suspended aerosol are in metres. The RGB triplet is the forward
 // scatter tint. Arid worlds carry a taller layer of dust, snow drifts down
@@ -34,8 +35,9 @@ const phases:Record<Theme,[number,number,number,number,number]>={
 // origin of the non-uniform physical mesh and take its actual triangle split.
 const fieldSpan=12288
 const middleOf=(axis:ArrayLike<number>)=>axis[axis.length>>1]??0
-function poolMap(scene:Scene,region:Region,sun:Vector3){
- const n=512,d=fieldSpan/n
+const poolSize=512
+function* poolField(region:Region,sun:Vector3):Generator<void,Uint8Array>{
+ const n=poolSize,d=fieldSpan/n
  const pixels=new Uint8Array(n*n*4),floor=new Float32Array(n*n)
  const {east,south,vertices,sea}=region
  // The survey moves with the ship, and this map lies around its middle.
@@ -52,12 +54,15 @@ function poolMap(scene:Scene,region:Region,sun:Vector3){
  const w=east.length
  if(w>1){
    const across=along(east),down=along(south)
-   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+   for(let y=0;y<n;y++){
+    if((y&63)===63)yield
+    for(let x=0;x<n;x++){
       const k=4*(down.indices[y]*w+across.indices[x])
       const b=vertices[k+4],c=vertices[k+w*4]
       let a=vertices[k],u=across.weights[x],v=down.weights[y]
       if(u+v>1){a=vertices[k+4*(w+1)];[u,v]=[1-v,1-u]}
       floor[y*n+x]=Math.max(sea,a+u*(b-a)+v*(c-a))
+    }
    }
  }else floor.fill(sea)
  const steps=[]
@@ -66,19 +71,26 @@ function poolMap(scene:Scene,region:Region,sun:Vector3){
  }
  // Horizon height in the light direction allows shafts to continue
  // through the valley even when the sun is hidden from the surface itself.
- for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-    const index=x+n*y,at=index*4
-    const level=floor[index],height=Math.max(0,Math.min(65535,Math.round(level*16)))
-    let blocker=level
-    for(const s of steps){
-       const i=x+s.x,j=y+s.z
-       if(i<0||j<0||i>=n||j>=n)break
-       blocker=Math.max(blocker,floor[i+n*j]-s.height)
-    }
-    pixels[at]=height>>8;pixels[at+1]=height&255
-    pixels[at+2]=Math.min(255,(blocker-level)*.35)
-    pixels[at+3]=255
+ for(let y=0;y<n;y++){
+   if((y&31)===31)yield
+   for(let x=0;x<n;x++){
+      const index=x+n*y,at=index*4
+      const level=floor[index],height=Math.max(0,Math.min(65535,Math.round(level*16)))
+      let blocker=level
+      for(const s of steps){
+         const i=x+s.x,j=y+s.z
+         if(i<0||j<0||i>=n||j>=n)break
+         blocker=Math.max(blocker,floor[i+n*j]-s.height)
+      }
+      pixels[at]=height>>8;pixels[at+1]=height&255
+      pixels[at+2]=Math.min(255,(blocker-level)*.35)
+      pixels[at+3]=255
+   }
  }
+ return pixels
+}
+function poolMap(scene:Scene,region:Region,sun:Vector3){
+ const pixels=finish(poolField(region,sun)),n=poolSize
  const image=RawTexture.CreateRGBATexture(pixels,n,n,scene,false,false,Texture.BILINEAR_SAMPLINGMODE)
  image.name='Terrain height and solar horizon'
  image.wrapU=image.wrapV=Texture.CLAMP_ADDRESSMODE
@@ -159,6 +171,19 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
  const disposeVeil=light?installAtmosphere(light,camera,volume,field,!!region.site && (theme==='badlands'||theme==='ice')):undefined
  let state:PlanetWeather
  return {
+   // This camera already owns a compiled atmosphere and its optical
+   // history. Replacing the shader before its successor links can omit
+   // a whole frame of dust. Prepare only the new horizon, then exchange
+   // its pixels and coordinates together between frames. Canceled work
+   // never mutates the texture the flight is still sampling.
+   *prepare(next:Region):Generator<void,(()=>void)|undefined>{
+     if(dust || !!next.site!==!!region.site || next.site?.base!==region.site?.base)return
+     const pixels=yield* poolField(next,field.sun.clone())
+     return ()=>{
+       floor.update(pixels)
+       region=next
+     }
+   },
    update(active:boolean,weather:PlanetWeather,eye:Vector3,light:Vector3,east:number,altitude:number,south:number,tick?:Tick,power=0){
      state=weather
      if(weather.colours)[height,density,r,g,b]=weather.colours.valley
