@@ -496,7 +496,14 @@ void main(){
   // Fine things lie between the new pixels, so the old may go beyond those.
   vec3 room=high.rgb-low.rgb+.004;
   vec3 old=clamp(sharply(seat),low.rgb-room,high.rgb+room);
-  float share=fresh?.5:1.;
+  // At one projected row per frame the four phases can follow a
+  // stale stripe indefinitely. Let the new samples win on disagreement
+  // when translating. A still lens keeps its subpixel detail even with
+  // projection jitter, which does not move the eye on the globe.
+  float rush=length(went)*light.a*float(textureSize(oldLight,0).y);
+  vec3 miss=abs(old-light.rgb)/(high.rgb-low.rgb+.0008);
+  float fault=smoothstep(.14,.65,max(max(miss.r,miss.g),miss.b));
+  float share=(fresh?.5:1.)*(1.-smoothstep(.1,.8,rush)*(.04+.80*fault));
   light.rgb=mix(light.rgb,old,share);
   beside=mix(beside,textureLod(oldBeside,seat,0.),share);
 }`

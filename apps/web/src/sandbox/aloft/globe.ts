@@ -14,7 +14,7 @@ import type {Triple} from '../simulation/schema.ts'
 import {homeSeed} from '../simulation/home.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
 import type {AloftRequest,AloftResult} from './requests.ts'
-import {cellOf,corners,faceOf,faces,layers,levelFor,onFace,side,span,stepOf,wanted,windowAt,type Tile} from './tiles.ts'
+import {cellOf,corners,faceOf,faces,layers,layerShare,levelFor,onFace,side,span,stepOf,wanted,windowAt,type Tile} from './tiles.ts'
 
 /** Widths of the chart of the whole planet, one after the other. */
 const widths=[256,1024,2048]
@@ -283,10 +283,13 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    let changed=false
    for(let i=0;i<layers;i++){
     const l=levels[i],part=new Uint8Array(span*span)
-    if(l!==undefined)corners(windowAt(at,l),(x,y)=>{
-     const t=held[i][cellOf({x,y})]
-     return t&&t.x===x&&t.y===y?Math.min(1,(now-t.since)/.5):0
-    },part)
+    if(l!==undefined){
+     const width=side*stepOf(l)
+     corners(windowAt(at,l),(x,y)=>{
+      const t=held[i][cellOf({x,y})]
+      return t&&t.x===x&&t.y===y?Math.min(1,(now-t.since)/.5):0
+     },part,[at[0]/width,at[1]/width],layerShare(eye,l))
+    }
     const offset=i*span*span
     for(let k=0;k<part.length;k++)if(shares[offset+k]!==part[k]){shares[offset+k]=part[k];changed=true}
    }

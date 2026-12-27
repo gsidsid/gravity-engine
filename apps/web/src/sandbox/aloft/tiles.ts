@@ -54,13 +54,28 @@ export type Eye={
 export type Tile={level:number,x:number,y:number}
 /** Samples may be this many pixels wide before a finer level is worth its work. */
 const coarse=1.5
+const margin=.15
+const wantedLevel=({height,pixel}:Eye)=>Math.log2(stepOf(0)/(coarse*Math.max(1e-6,height)*pixel))
+const ease=(value:number)=>{
+ const t=Math.max(0,Math.min(1,value))
+ return t*t*(3-2*t)
+}
 
 /** The finest level that shows in the middle of the picture. */
-export function levelFor({height,pixel}:Eye,now?:number){
- const need=Math.log2(stepOf(0)/(coarse*Math.max(1e-6,height)*pixel))
+export function levelFor(eye:Eye,now?:number){
+ const need=wantedLevel(eye)
  // Between two levels keep the one in use.
- if(now!==undefined&&Math.abs(need-now+.5)<.65)return now
+ if(now!==undefined&&Math.abs(need-now+.5)<.5+margin)return now
  return Math.max(0,Math.min(finest,Math.ceil(need)))
+}
+/** A layer can still be drawing the entire nadir when its slot is reused.
+ * Let both ends of the stack fade over the same interval in which either
+ * level can be resident, without fading the last map at either extreme. */
+export function layerShare(eye:Eye,level:number){
+ const need=wantedLevel(eye)
+ const up=level>0?(need-level+1+margin)/(2*margin):1
+ const down=level+layers<=finest?(level+layers-1+margin-need)/(2*margin):1
+ return ease(Math.min(up,down))
 }
 /** First tile of the window of a level, east and south. */
 export const windowAt=([east,south]:[number,number],level:number)=>
@@ -104,10 +119,14 @@ export const cellOf=({x,y}:{x:number,y:number})=>(y&span-1)*span+(x&span-1)
 /** How much each corner between tiles may show, from how far each tile has
  * faded in. A corner next to a missing tile shows nothing, so the edge of what
  * is known is never a line. `known` gives 0 for tiles that aren't there. */
-export function corners([left,first]:[number,number],known:(x:number,y:number)=>number,out:Uint8Array){
+export function corners([left,first]:[number,number],known:(x:number,y:number)=>number,out:Uint8Array,
+  centre?:readonly [number,number],share=1){
  for(let y=first;y<first+span;y++)for(let x=left;x<left+span;x++){
   const edge=x===left||y===first
   const v=edge?0:Math.min(known(x,y),known(x-1,y),known(x,y-1),known(x-1,y-1))
-  out[cellOf({x,y})]=Math.round(255*v)
+  // A window slides when its centre crosses half a tile. Taper only
+  // the outgoing row of corners, which will be the new outer edge.
+  const rim=v&&centre?ease(2*(span/2-.5-Math.max(Math.abs(x-centre[0]),Math.abs(y-centre[1])))):1
+  out[cellOf({x,y})]=Math.round(255*v*rim*share)
  }
 }
