@@ -49,7 +49,7 @@ function frame(g:Works,theme:PortTheme,gate:Gate,detail:boolean){
   const px=wet?5.76:3.55,pz=wet?2.872:1.462
   const box=(m:Coating,x:number,y:number,z:number,w:number,h:number,d:number,b=0)=>
     t.box(m,[x,y,z],[w,h,d],detail?b:0)
-  const bar=(m:Coating,a:V,b:V,r:number)=>t.pipe(m,a,b,r,detail?12:6)
+  const bar=(m:Coating,a:V,b:V,r:number)=>t.pipe(m,a,b,r,detail?12:8)
   const height=deck-soffit
   // A chamfered load deck on four flanged stanchions. Its underside
   // and its upper plate are the real mounting faces of the appliances.
@@ -94,6 +94,10 @@ function frame(g:Works,theme:PortTheme,gate:Gate,detail:boolean){
     box(hood,0,deck+1.076,s*hz,hx*2+.098,.082,.089,.016)
     box(hood,s*hx,deck+1.075,0,.078,.077,hz*2-.031,.014)
     for(const e of pair)box(iron,s*hx,deck+.541,e*hz,.092,1.114,.102,.012)
+    if(!detail)for(let k=1;k<(wet?3:2);k++){
+      const a=hx*(2*k/(wet?3:2)-1)
+      box(iron,a,deck+.54,s*hz,.078,1.089,.081)
+    }
     if(detail){
       box(coat,0,deck+.061,s*hz,hx*2-.032,.173,.082,.017)
       box(coat,s*hx,deck+.062,0,.071,.17,hz*2-.075,.015)
@@ -114,16 +118,16 @@ function frame(g:Works,theme:PortTheme,gate:Gate,detail:boolean){
   box(coat,0,centre,v-.006,2*u-.862,.389,.207,.038)
   const x0=wet?-.22:-.43,w=wet?4.316:3.123
   box(throat,x0,centre,v+.117,w,.342,.073,.026)
+  inscription(g,wet?(dry?'DUST LOCK':cold?'BRINE WASH':'RINSE BAY'):
+    (dry?'SHADE RETURN':cold?'THAW ROOM':'DRY ROOM'),[x0,centre-.026,v+.172],w-.21,.284,pilot,true,true)
   if(detail){
-    inscription(g,wet?(dry?'DUST LOCK':cold?'BRINE WASH':'RINSE BAY'):
-      (dry?'SHADE RETURN':cold?'THAW ROOM':'DRY ROOM'),[x0,centre-.026,v+.172],w-.21,.284,pilot,true,true)
     for(const e of pair){
       const x=x0+e*(w*.5+.28)
       box(iron,x,centre,v+.102,.327,.286,.043,.014)
       for(let k=-1;k<=1;k++)
         box(k===0?pilot:stripe,x+k*.091,centre,v+.132,.054,.177,.026,.005)
     }
-  }else box(pilot,x0,centre,v+.155,w*.722,.112,.027)
+  }
   for(const s of pair){
     const x=wet?3.829*s:1.773*s
     box(throat,x,soffit-.044,v-.481,wet?3.443:2.137,.119,.352,.018)
@@ -252,27 +256,60 @@ function exhaust(d:Site,detail:boolean){
 }
 
 function distance(d:Site) {
-  const {wet,deck,box,coat,hood,pilot,bar}=d
+  const {wet,deck,box,coat,hood,pilot,bar,t,cold,dry,pipe}=d
+  const folded=(m:Coating,x:number,y:number,z:number,w:number,h:number,r:number,b:number)=>
+    t.loft(m,[[-w*.5,h*.5,r*.5,b],[w*.5,h*.5,r*.5,b]],[x,y,z])
   if(wet){
-    for(const s of pair)box(coat,s*1.482,1.815,0,.744,3.63,2.967)
-    box(hood,0,3.497,0,3.842,.588,3.074)
+    for(const s of pair){
+      folded(coat,s*1.482,1.815,0,.744,3.63,2.967,.148)
+      box(throat,s*1.477,1.859,1.462,.452,2.551,.119)
+    }
+    folded(hood,0,3.497,0,3.842,.588,3.074,.177)
     box(pilot,0,3.491,1.546,2.132,.087,.034)
     box(iron,-4.11,.494,.46,1.382,.988,.92)
     box(mesh,4.025,.062,-.623,1.701,.124,1.022)
     box(coat,4.025,4.13,-.623,.826,1.005,.987)
     bar(iron,[4.025,2.133,-.623],[4.025,3.72,-.623],.066)
     box(iron,0,deck+.206,-.81,5.42,.412,1.191)
-    box(hood,-1.417,deck+.959,-.81,2.393,1.271,1.159)
-    for(const x of [.818,1.973])
-      bar(coat,[x,deck+.312,-.81],[x,deck+2.521,-.81],.555)
+    folded(hood,-1.417,deck+.959,-.81,2.393,1.271,1.159,.233)
+    box(throat,-1.417,deck+.961,-.255,1.738,.644,.132)
+    if(cold){
+      // Horizontal insulated accumulator, resting on two saddles.
+      for(const x of [.75,2.099])box(edge,x,deck+.569,-.966,.159,.445,.818)
+      bar(coat,[.241,deck+1.033,-.973],[2.565,deck+1.033,-.973],.613)
+    }else if(dry){
+      for(const k of [-1,0,1]){
+        const x=1.417+.642*k
+        bar(coat,[x,deck+.317,-.982],[x,deck+(k?1.797:2.218),-.982],.241)
+      }
+      box(pipe,1.417,deck+1.497,-1.203,1.86,.098,.126)
+    }else{
+      for(const s of pair)box(edge,1.417+.346*s,deck+.819,-.926,.182,.967,.346)
+      bar(coat,[1.417,deck+.878,-.926],[1.417,deck+2.392,-.926],.58)
+      bar(edge,[1.417,deck+2.341,-.926],[1.417,deck+2.562,-.926],.224)
+    }
   }else{
-    box(hood,-2.366,1.067,-.815,1.202,2.134,.791)
+    folded(hood,-2.366,1.067,-.815,1.202,2.134,.791,.086)
     box(iron,-2.366,1.151,-.413,.995,1.612,.098)
     box(throat,-.99,.199,-.716,.572,.398,.492)
     box(coat,.562,.505,-.724,1.214,1.01,.68)
     box(iron,-1.389,deck+.214,0,2.25,.428,1.312)
-    box(hood,-1.389,deck+1.178,0,2.436,1.809,1.407)
-    box(mesh,-1.389,deck+1.196,.715,1.941,1.432,.054)
+    if(cold){
+      const x=-1.389
+      t.loft(hood,[[-.648,.885,.873,.821],[.648,.885,.873,.821]],
+        [x,deck+1.251,0],[[0,0,1],[1,0,0],[0,1,0]])
+      for(const s of pair)box(coat,x+.874*s,deck+.971,0,.509,1.229,1.174)
+      box(mesh,x,deck+1.23,.63,.772,.764,.115)
+    }else if(dry){
+      folded(coat,-1.389,deck+.849,0,2.158,.899,1.256,.146)
+      bar(pipe,[-2.45,deck+1.419,0],[-.316,deck+1.419,0],.192)
+      for(let i=-2;i<=2;i++)box(iron,-1.389+i*.358,deck+.89,.617,.115,.444,.132)
+    }else{
+      const h=deck+1.182
+      bar(hood,[-1.389,h,-.548],[-1.389,h,.548],.802)
+      bar(mesh,[-1.389,h,.493],[-1.389,h,.61],.623)
+      for(const s of pair)box(coat,-1.389+s*.987,deck+.825,0,.418,.914,.894)
+    }
   }
 }
 
