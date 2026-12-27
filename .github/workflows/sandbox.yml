@@ -1,4 +1,4 @@
-name: Capital seatback study
+name: Capital gallerywalk views
 on:
   workflow_dispatch:
 permissions:
@@ -9,9 +9,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
+  photographs:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: ["spaceport", "snowport", "dustport"]
+    runs-on: macos-15
+    timeout-minutes: 28
+    env:
+      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1712
+      H: 963
+      VIEWS: cold-start,lobby,cases,departure-wide,departure,check-in,route,express,concourse,circuits,command,apron,crewcar,crew-stop,crew-platform,recovery,consist,baggage,railhead,outfall,fan,vanes,backcut,rim,far-bank,court,quarry,turn-ice
+      FRAMES: 46
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,42 +35,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52108677803
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Entry
-        if: success() || failure()
-        shell: bash
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52108677803
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
-          node tools/capital/orbits/frontdoors.mjs|tee entry.txt
-          node apps/web/src/sandbox/citykit/harbours/survey.mjs
-      - name: Approach
-        if: success() || failure()
-        shell: bash
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          node tools/capital/orbits/arrivals.mjs|tee wells.txt
-      - name: Clear
-        if: success() || failure()
+          cd tools/capital
+          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          node apps/web/scripts/terminal-clearance.mjs |tee boxes.txt
-      - name: Types
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: seatback
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2
