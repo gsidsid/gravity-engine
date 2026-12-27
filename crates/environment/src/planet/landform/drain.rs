@@ -24,6 +24,8 @@ const RATIO: f64 = 2.1;
 /// Where a valley starts to lose its hold on the land beside it, and where it
 /// has none, in its own size.
 const HOLD: [f64; 2] = [0.8, 2.0];
+/// Higher than any land stands over a valley, as a share of the relief.
+const ABOVE: f64 = 1.5;
 /// Longest way from the head of a valley to the larger one, in its own size.
 const LONG: f64 = 2.2;
 /// How far downstream a valley turns before it joins, per distance.
@@ -75,6 +77,24 @@ struct View {
     part: f64,
     far: f64,
 }
+/// The share `t` of the way up a valley, held between its two ends, and how fast
+/// that share changes. It stops softly: rock and scree follow the slope of the
+/// land, and they would stand as walls where that slope turned at once.
+fn along(t: f64) -> [f64; 2] {
+    const SOFT: f64 = 0.08;
+    let end = |x: f64| {
+        let x = (x + SOFT).max(0.);
+        [x * x / (4. * SOFT), x / (2. * SOFT)]
+    };
+    if t < SOFT {
+        end(t)
+    } else if t > 1. - SOFT {
+        let [left, turn] = end(1. - t);
+        [1. - left, turn]
+    } else {
+        [t, 1.]
+    }
+}
 /// The bed rises ever faster towards the head.
 fn bed(t: f64) -> [f64; 2] {
     [t * (0.45 + 0.55 * t), 0.45 + 1.1 * t]
@@ -82,8 +102,7 @@ fn bed(t: f64) -> [f64; 2] {
 impl Valley {
     fn view(&self, at: V, steep: f64) -> Option<View> {
         let from = add(at, mul(self.mouth, -1.));
-        let free = dot(from, self.along) * self.inverse;
-        let part = free.clamp(0., 1.);
+        let [part, turn] = along(dot(from, self.along) * self.inverse);
         let off = add(from, mul(self.along, -part));
         let far = dot(off, off);
         if far >= HOLD[1] * HOLD[1] * self.size * self.size {
@@ -101,13 +120,19 @@ impl Valley {
         let [share, run] = bed(part);
         let mut cost = self.bed + self.fall * share + steep * climb;
         if lost > 0. {
-            cost += self.depth * lost * lost * (3. - 2. * lost);
-            across += self.depth * 6. * lost * (1. - lost) / (self.size * (HOLD[1] - HOLD[0]));
+            let part = lost * lost * (3. - 2. * lost);
+            // Its depth is measured at its head. Elsewhere the land may stand higher
+            // over its line, so in the end the valley must rise above any land.
+            let last = part * part * part;
+            let last = last * last;
+            cost += self.depth * part + ABOVE * last * part;
+            let turn = 6. * lost * (1. - lost) / (self.size * (HOLD[1] - HOLD[0]));
+            across += (self.depth + 7. * ABOVE * last) * turn;
         }
-        let mut slope = mul(off, across / far.max(1e-6));
-        if free == part {
-            slope = add(slope, mul(self.along, self.fall * run * self.inverse));
-        }
+        let across = across / far.max(1e-6);
+        // Near its ends the nearest point of the line lags behind the place.
+        let climbs = (self.fall * run - across * dot(off, self.along)) * turn * self.inverse;
+        let slope = add(mul(off, across), mul(self.along, climbs));
         Some(View {
             cost,
             slope,

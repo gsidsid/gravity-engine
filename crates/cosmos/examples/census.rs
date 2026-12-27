@@ -1,6 +1,6 @@
 //! Counts what the generator reaches: `census [SYSTEMS]`. A feature of our own
 //! solar system that never appears here depends on a value set by hand.
-use gravity_cosmos::factory::{Climate, Settings, Wish};
+use gravity_cosmos::factory::{Settings, Wish};
 use std::collections::BTreeMap;
 
 fn main() -> Result<(), String> {
@@ -17,11 +17,19 @@ fn main() -> Result<(), String> {
             let liquid = body.liquid.map_or(String::new(), |l| format!(" {l:?} sea"));
             let what = format!("{:?} {:?}{liquid}", body.kind, body.climate);
             *kinds.entry(what).or_default() += 1;
-            if !matches!(body.climate, Climate::Airless | Climate::Thin) {
+            if !body.kind.has_ground() {
                 continue;
             }
             let ground = made.ground(body)?;
             grounds += 1;
+            if let Some(veil) = &ground.veil {
+                add("haze", veil.haze.is_some());
+                add("two or more kinds of cloud", veil.decks.len() > 1);
+                add(
+                    "something falls to the ground",
+                    veil.decks.iter().any(|d| d.lands),
+                );
+            }
             let land = ground.landform.ok_or("no landform")?;
             let impacts = land.impacts.ok_or("no impacts")?;
             let h = impacts.history.ok_or("no history")?;
@@ -76,7 +84,7 @@ fn main() -> Result<(), String> {
     for (what, n) in kinds {
         println!("{n:6}  {what}");
     }
-    println!("\nof {grounds} airless and thin bodies");
+    println!("\nof {grounds} bodies with ground");
     for (what, n) in features {
         println!("{n:6}  {what}");
     }

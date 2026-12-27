@@ -179,7 +179,7 @@ fn scale(p: V, k: f64) -> V {
     [p[0] * k, p[1] * k, p[2] * k]
 }
 /// Noise with waves of about `length` metres.
-pub(super) fn wave(seed: u32, salt: u32, field: V, length: f64) -> Grad {
+pub fn wave(seed: u32, salt: u32, field: V, length: f64) -> Grad {
     let k = 1. / length;
     let q = noise(seed ^ salt.wrapping_mul(0x9e37_79b1), scale(field, k));
     Grad {
@@ -633,6 +633,7 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
         medium: None,
         globe: Some(Globe::default()),
         places: vec![],
+        veil: None,
         seasons: Some(Season {
             year_s: YEAR_S,
             ..Season::EARTH
