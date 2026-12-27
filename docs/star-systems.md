@@ -112,7 +112,7 @@ Not yet: drawing them in the game, clouds that drift, flight into the air.
 | Stains | Red tar in a belt on such a planet, and at the poles of its moon: Pluto, Charon. Dark dust on the side that flies ahead, on an outer moon of a giant: Iapetus. Sulfur salts on the side that trails, close to one: Europa. Dark red poles on Io |
 | Lava lakes | `activity` over 0.6: dark lakes with rings of red and white fallout on ground covered in sulfur: Io |
 | Polar caps | Thin air on a body that could keep water, where the mean of the year stays under 191.5 K. Wind that carries dust cuts troughs into it: at one pole they wind around it and a canyon cuts in, at the other a smaller cap has a few wide ones side by side. Loose frost and dark sand lie around the ice. Air too thin for that, as on Triton, leaves pinkish frost with a ragged edge and dark streaks |
-| Colours | Rust under thin air, sulfur on Io, salt in the cracks of Europa, and regions of different rock |
+| Colours | Materials with hues measured on NASA photos in natural colour (`factory/hue.rs`): two that make ground dark, two that make it bright, each in regions of its own, and one each for fresh ice or rock, frost and fallout. Warm ice near a giant turns brown with clay, less so where nothing new came up. Far out methane becomes red tar, unless new frost covers it. Also lava with and without titanium, rust, salt, sulfur in four forms, soot. `Soil::light` gives the result |
 | Dunes and dust storms | Air dense enough for its strongest wind to lift sand: Mars, not Pluto |
 | Old gullies | Thin air on a rocky body that could keep water |
 | Mountain chains | None. The land swells and sinks over a third of the radius, by less than a hundredth of it |

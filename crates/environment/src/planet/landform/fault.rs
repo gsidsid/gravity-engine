@@ -34,6 +34,9 @@ pub struct Faults {
     pub dark: f64,
     /// Grey to rust red, for what lies on that floor.
     pub iron: f64,
+    /// The colour of that floor, on a body with [`super::Hues`].
+    #[serde(default)]
+    pub hue: Option<V>,
     /// The place around which they lie side by side, as a direction. Without it
     /// they lie in regions all over the world.
     #[serde(default)]
@@ -96,6 +99,7 @@ impl Faults {
             .iter()
             .all(|v| (0. ..=1.).contains(v))
             && (-1. ..=1.).contains(&self.dark)
+            && self.hue.as_ref().is_none_or(super::hue::valid)
             && self.around.is_none_or(|a| (dot(a, a) - 1.).abs() < 1e-6)
     }
 
@@ -356,6 +360,7 @@ mod tests {
             twin: 0.,
             dark: 0.3,
             iron: 0.5,
+            hue: None,
             around: None,
         };
         for twin in [0., 1.] {
