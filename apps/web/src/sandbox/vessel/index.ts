@@ -248,7 +248,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     scars.update(frame, wounds)
     flex += ((around?.flex ?? 0) - flex) * Math.min(1, 6 * frame)
     const moved = folds.update((i) => hardware?.parts?.[i]?.bend, Math.abs(flex) < 1e-4 ? 0 : flex)
-    if (around) pieces.prepare(frame)
+    if (around) pieces.prepare(frame, hardware)
     const broke = pieces.update(hardware, around, shed)
     if (broke) for (const s of surfaces) s.at = undefined
     if (moved || broke) {

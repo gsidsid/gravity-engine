@@ -1,7 +1,7 @@
 import type { Part } from '../simulation/airframe'
 import type { Slices } from '../view/slices'
 import { trace } from './skin'
-import { flightPaint as paint } from './finish'
+import { flightPaint as paint } from './paint'
 import { add, type Coating, mul, Shell, type V } from './geometry'
 
 // The hull, cut ahead of time along every joint where it may break. Each part keeps
@@ -29,10 +29,10 @@ export const CHUNKS = 6
 export type Cuts = {
   data: Record<Kind, Float32Array>
   /** Triangles of each part by the chunk they belong to, skin first and then its lining. */
-  skin: number[][][]
-  lining: number[][][]
+  skin: ArrayLike<number>[][]
+  lining: ArrayLike<number>[][]
   /** What shows in `part` when `beside` is gone. */
-  caps: { part: number; beside: number; index: number[] }[]
+  caps: { part: number; beside: number; index: ArrayLike<number> }[]
 }
 
 // Wings break outside the engines that they carry, fins above them.
@@ -610,7 +610,7 @@ export type Wreck = { parts: ReadonlySet<number>; chunks?: readonly number[] }
 /** Triangles of a piece: what is left of the skin, and the inside where it broke. */
 export function pick(cuts: Cuts, { parts, chunks }: Wreck): number[] {
   const out: number[] = []
-  const take = (list: readonly number[]) => {
+  const take = (list: ArrayLike<number>) => {
     for (let i = 0; i < list.length; i++) out.push(list[i])
   }
   const open = new Set<number>()
