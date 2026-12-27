@@ -77,6 +77,33 @@ test('small hosts skip both speculative queues', t => {
   assert.equal(workers.length, 0)
 })
 
+test('a six-core city can pass a delayed drawing and skip the next local streets before baking', t => {
+  const { root, workers } = setup(t, 6)
+  const job = primePaths(root, { capital: {}, roads: [] }, 'ice')
+  const yard = new Yard(new Works())
+  for (const name of ['first', 'second', 'third', 'last']) {
+    yard.order(name, name === 'second' || name === 'third' ? () => assert.fail('redrew ' + name) : draw, [0, 0, 0])
+  }
+  const local = new Set()
+  const source = yard.parts(local)
+  const worker = workers[0]
+  assert.equal(source.next().value.name, 'first')
+  for (const name of ['first', 'second', 'third']) assert.equal(job.take(name), undefined)
+  assert.equal(worker.sent.length, 1, 'one request in flight')
+  worker.sent[0].reply([block('first')])
+  assert.deepEqual(worker.sent[1].request, ['first', 'second', 'third'])
+  for (const name of worker.sent[1].request) local.add(name)
+  assert.equal(source.next().value.name, 'last')
+  assert(source.next().done)
+  const final = block('last')
+  worker.sent[1].reply([final])
+  assert.equal(worker.sent[2].request, null, 'names are sent once')
+  assert.equal(job.take('last'), final)
+  assert.equal(job.take('first'), undefined, 'ignore superseded reply')
+  job.close()
+  assert(worker.closed)
+})
+
 test('early terminal keeps guide lamps and heated surfaces in the ordinary order', t => {
   const { root, workers, scene } = setup(t)
   const streets = new Streets(root, { material: new StandardMaterial('port', scene) })

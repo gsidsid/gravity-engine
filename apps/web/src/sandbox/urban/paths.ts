@@ -12,7 +12,7 @@ const jobs = new WeakMap<TransformNode, Job>()
  * One worker per active site, with limited unconsumed geometry. A missing
  * result always takes the ordinary local path without waiting. */
 export function primePaths(root: TransformNode, plan: SitePlan, theme: PortTheme) {
-  if (!plan.capital || typeof Worker === 'undefined' || (globalThis.navigator?.hardwareConcurrency ?? 0) < 8) return
+  if (!plan.capital || typeof Worker === 'undefined' || (globalThis.navigator?.hardwareConcurrency ?? 0) < 6) return
   const old = jobs.get(root)
   if (old?.plan === plan && old.theme === theme) return old
   old?.close()
@@ -22,6 +22,7 @@ export function primePaths(root: TransformNode, plan: SitePlan, theme: PortTheme
   } catch { return }
   let pending = true, closed = false, bytes = 0
   const ready = new Map<string, Block>(), taken = new Set<string>()
+  const local: string[] = []
   const close = () => {
     if (closed) return
     closed = true
@@ -32,13 +33,17 @@ export function primePaths(root: TransformNode, plan: SitePlan, theme: PortTheme
     jobs.delete(root)
     ready.clear()
     taken.clear()
+    local.length = 0
   }
   const expire = setTimeout(close, 45_000)
   const disposed = root.onDisposeObservable.addOnce(close)
   function more() {
     if (pending || bytes >= 24 * 1024 * 1024) return
     pending = true
-    try { worker.postMessage(null) } catch { close() }
+    // A fast assembly can pass whole blocks while a single large street
+    // is baking. Return the names with the next request so the worker
+    // never redraws those blocks just to throw their arrays away.
+    try { worker.postMessage(local.length ? local.splice(0) : null) } catch { close() }
   }
   function take(name: string) {
     if (closed) return
@@ -48,7 +53,7 @@ export function primePaths(root: TransformNode, plan: SitePlan, theme: PortTheme
       ready.delete(name)
       bytes -= block.bytes
       more()
-    }
+    } else local.push(name)
     return block
   }
   const job = { plan, theme, take, close }
