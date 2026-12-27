@@ -6,6 +6,7 @@ import { pipelineOf } from '../light/pipeline'
 import type { Scene } from '@babylonjs/core/scene'
 import { Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder'
 
 // Local radiance includes the actual sky, terrain and port. It has no ship,
 // HUD or particles, and no sampling of its own target. The covered mesh may
@@ -15,7 +16,16 @@ export function createRadiance(scene:Scene,station:TransformNode){
  if(engine.version<2)return
  const size=engine.getRenderWidth()>1100?128:64
  const sky=scene.getMeshByName('sky')!
- const seen=Vector3.Zero(),previous=Vector3.Zero(),now=Vector3.Zero(),original=Vector3.Zero()
+ // Both horizon materials normalise a direction and pin their depth
+ // to the far plane. Each 90° face needs only two triangles. At this
+ // power-of-two size its pixel centres lie on exact binary fractions
+ // instead of crossing the tiny triangles of the main camera sphere.
+ const horizon=CreateBox('Reflected horizon',{size:512},scene)
+ horizon.isPickable=false
+ horizon.alwaysSelectAsActiveMesh=true
+ horizon.isVisible=false
+ horizon.layerMask=0
+ const seen=Vector3.Zero(),previous=Vector3.Zero(),now=Vector3.Zero()
  const focusAt=Vector3.Zero()
  scene.metadata??={}
  scene.metadata.gravityRadianceTarget='vessel'
@@ -37,6 +47,12 @@ export function createRadiance(scene:Scene,station:TransformNode){
      }
    }
    rtt.onBeforeBindObservable.add(()=>{
+     // The camera can have moved to a ringed planet since the last
+     // probe. Follow its real sky shader and the anchored probe eye.
+     horizon.material=sky.material
+     horizon.isVisible=sky.isEnabled()&&sky.isVisible
+     horizon.position.copyFrom(probe.position)
+     horizon.computeWorldMatrix(true)
      const frame=pipelineOf(scene)?.frame
      if(frame){
        const sun=.3183/2.9
@@ -46,16 +62,12 @@ export function createRadiance(scene:Scene,station:TransformNode){
      // A 90 degree face spans 2 / size at its centre. Allow twice that
      // sampling density near the diagonals and on polished surfaces.
      scene.metadata.reflectionGrain=1/size
-     original.copyFrom(sky.position)
-     sky.position.copyFrom(probe.position)
-     sky.computeWorldMatrix(true)
    })
    rtt.onAfterUnbindObservable.add(()=>{
+     horizon.isVisible=false
      light(none)
      scene.metadata.portCapture=false
      scene.metadata.reflectionGrain=0
-     sky.position.copyFrom(original)
-     sky.computeWorldMatrix(true)
      // Babylon also binds and unbinds for a readiness check. No pixels
      // were rendered then, even though the same callbacks run.
      if(!field.pending&&!scene._viewHistoryIsReadOnly){
@@ -112,7 +124,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
    write.field.pending=false
    const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
    // A mesh that reads the capture must never draw into it.
-   write.probe.renderList=[sky,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
+   write.probe.renderList=[horizon,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
    write.rtt.resetRefreshCounter()
    last=time
  }
@@ -126,5 +138,6 @@ export function createRadiance(scene:Scene,station:TransformNode){
    delete scene.metadata.gravityRadianceTarget
    a.probe.dispose()
    b.probe.dispose()
+   horizon.dispose()
  }}
 }
