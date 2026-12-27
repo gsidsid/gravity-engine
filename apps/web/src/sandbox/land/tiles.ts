@@ -1,5 +1,6 @@
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import { packedFields } from './tileFields.ts'
 import { GroundBounds } from './bounds.ts'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
@@ -305,19 +306,26 @@ export function createTiles(
       return bytes
     }
     const position = hole?.columns.position ?? d.position
-    const bytes = (data: Uint8Array | Int8Array, kind: string, type: number) =>
-      shape.setVerticesBuffer(
-        // Give Babylon ownership so eviction and late parent replacement
-        // both release the underlying graphics buffer immediately.
-        new VertexBuffer(engine, data, kind, {
-          size: 4,
-          type,
-          normalized: true,
-          useBytes: true,
-          stride: 4,
-        }),
-        count,
-      )
+    // A material field occupies four bytes per vertex. Each uses
+    // its original signedness and normalization. One wrapper owns
+    // each group and the remaining vertex attributes borrow it. All
+    // the parent fields are replaced together, independently of the
+    // eight permanent channels and the per-survey UV coordinates.
+    function fields(columns: Record<string, Uint8Array | Int8Array>) {
+      const values = Object.values(columns)
+      const bytes = packedFields(values, count)
+      const stream = new Buffer(engine, bytes, false, 4, false, false, true)
+      Object.keys(columns).forEach((kind, i) => {
+        shape.setVerticesBuffer(
+          new VertexBuffer(engine, stream, kind, {
+            size: 4, type: values[i] instanceof Int8Array ? VertexBuffer.BYTE : VertexBuffer.UNSIGNED_BYTE,
+            normalized: true, useBytes: true, offset: 4 * count * i, stride: 4,
+            takeBufferOwnership: i === 0,
+          }),
+          count,
+        )
+      })
+    }
     // A successor chart may reuse the exact same worker packet. The
     // renderer alone owns the mutable copy used for geometry transitions.
     // An ordinary grid renders straight from the shared height texture.
@@ -338,22 +346,13 @@ export function createTiles(
       climate: cut('climate', d.climate),
       pasture: cut('pasture', d.pasture),
       arid: cut('arid', d.arid),
+      earth: cut('earth', d.earth),
       state: cut('state', d.state),
+      shape: cut('shape', d.shape),
+      burnt: cut('burnt', d.burnt),
     }
-    bytes(own.normal, 'normal', VertexBuffer.BYTE)
-    bytes(own.climate, 'climate', VertexBuffer.UNSIGNED_BYTE)
-    bytes(own.pasture, 'pasture', VertexBuffer.UNSIGNED_BYTE)
-    bytes(own.arid, 'arid', VertexBuffer.UNSIGNED_BYTE)
-    bytes(cut('earth', d.earth), 'earth', VertexBuffer.UNSIGNED_BYTE)
-    bytes(own.state, 'state', VertexBuffer.UNSIGNED_BYTE)
-    bytes(cut('shape', d.shape), 'shape', VertexBuffer.UNSIGNED_BYTE)
-    bytes(cut('burnt', d.burnt), 'burnt', VertexBuffer.UNSIGNED_BYTE)
-    const fade = (parent?: Covers) => {
-      const far = coarsened(n, own, parent)
-      bytes(far.farNormal, 'farNormal', VertexBuffer.BYTE)
-      for (const kind of ['farPasture', 'farArid', 'farState'] as const)
-        bytes(far[kind], kind, VertexBuffer.UNSIGNED_BYTE)
-    }
+    fields(own)
+    const fade = (parent?: Covers) => fields(coarsened(n, own, parent))
     // Excavated vertices use the interpolated attributes above. In particular
     // the level read by exp2 must stay a real level even at a cut edge.
     const coarse = hole || n.provisional ? undefined : nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers

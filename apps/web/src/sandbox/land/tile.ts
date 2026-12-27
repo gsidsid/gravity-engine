@@ -266,15 +266,19 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
     throw Error('Unsupported ground tile')
   const low = view.getFloat32(4, true),
     high = view.getFloat32(8, true)
+  // One transferable, already laid out for one immutable GPU upload.
+  // Keep independent typed views so signed slopes, cuts and morphs
+  // use exactly the original representation. Position stays writable.
+  const span = 4 * corners, fields = new ArrayBuffer(8 * span)
   const position = new Float32Array(3 * corners),
-    normal = new Int8Array(4 * corners),
+    normal = new Int8Array(fields, 0, span),
     crest = new Int8Array(n),
-    pasture = new Uint8Array(4 * corners),
-    arid = new Uint8Array(4 * corners),
-    climate = new Uint8Array(4 * corners),
-    earth = new Uint8Array(4 * corners),
-    state = new Uint8Array(4 * corners),
-    burnt = new Uint8Array(4 * corners)
+    climate = new Uint8Array(fields, span, span),
+    pasture = new Uint8Array(fields, 2 * span, span),
+    arid = new Uint8Array(fields, 3 * span, span),
+    earth = new Uint8Array(fields, 4 * span, span),
+    state = new Uint8Array(fields, 5 * span, span),
+    burnt = new Uint8Array(fields, 7 * span, span)
   const step = spacing(key.level)
   const slopes = 12 + 4 * n,
     covers = slopes + 4 * n,
@@ -282,7 +286,7 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
     soils = airs + 8 * n
   // Share of the range's height, scarp face, fallen rock at rest, depth of still
   // water from half a metre above it to a metre and a half below.
-  const shape = new Uint8Array(4 * corners)
+  const shape = new Uint8Array(fields, 6 * span, span)
   shape.set(bytes.subarray(airs + 4 * n, airs + 8 * n))
   for (let j = 0; j < side; j++)
     for (let i = 0; i < side; i++) {
@@ -345,7 +349,9 @@ export type Covers = Pick<TileData, 'normal' | 'pasture' | 'arid' | 'climate' | 
 export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
   // Roots, early arrivals and excavated tiles use their own attributes.
   // Excavation changes the vertex count, so use the actual channel length.
-  const farState = new Uint8Array(own.state.length)
+  const span = own.state.length
+  const fields = parent ? new ArrayBuffer(4 * span) : undefined
+  const farState = fields ? new Uint8Array(fields, 3 * span, span) : new Uint8Array(span)
   const code = key.level < 0 ? 8 - key.level : key.level
   if (!parent) {
     for (let k = 0; k < farState.length; k += 4) {
@@ -356,9 +362,9 @@ export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
     }
     return { farNormal: own.normal, farPasture: own.pasture, farArid: own.arid, farState }
   }
-  const farNormal = new Int8Array(4 * corners),
-    farPasture = new Uint8Array(4 * corners),
-    farArid = new Uint8Array(4 * corners)
+  const farNormal = new Int8Array(fields!, 0, span),
+    farPasture = new Uint8Array(fields!, span, span),
+    farArid = new Uint8Array(fields!, 2 * span, span)
   const { normal, pasture, arid, climate, state } = parent
   const offset = ((key.x & 1) + (key.z & 1) * side) * 2 * quads
   // Every channel uses the same four addresses. Read the concrete typed

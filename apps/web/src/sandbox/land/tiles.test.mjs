@@ -12,8 +12,34 @@ import { tileIndices } from './tile.ts'
 import { coverage as reach } from '../visibility/tiles.ts'
 import { Plane } from '@babylonjs/core/Maths/math.plane.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { packedFields } from './tileFields.ts'
 import { row, side, stride } from './rubble.ts'
 import { cell, corners, decode, detail, quads, top, surveyLevel } from './tile.ts'
+
+
+// Inspect shader-visible bytes, including normalized signed channels.
+function field(mesh, kind) {
+  const vertex = mesh.getVertexBuffer(kind), data = vertex.getData()
+  const signed = kind === 'normal' || kind === 'farNormal'
+  assert.equal(vertex.byteStride, 4)
+  assert.equal(vertex.type, signed ? 5120 : 5121)
+  assert.equal(vertex.normalized, true)
+  const Column = signed ? Int8Array : Uint8Array
+  return new Column(data.buffer, data.byteOffset + vertex.byteOffset, mesh.getTotalVertices()*4)
+}
+
+test('worker views reach the GPU in one packet and old or clipped views preserve signs', () => {
+  const bytes = new ArrayBuffer(19)
+  const a = new Int8Array(bytes, 2, 8), b = new Uint8Array(bytes, 10, 8)
+  a[0] = -127
+  b[7] = 248
+  const raw = packedFields([a,b], 2)
+  assert.equal(raw.buffer, bytes)
+  assert.equal(raw.byteOffset, 2)
+  assert.deepEqual(raw, Uint8Array.of(129,0,0,0,0,0,0,0,0,0,0,0,0,0,0,248))
+  assert.deepEqual(packedFields([a,b.slice()], 2), raw)
+  assert.throws(() => packedFields([a,b], 1))
+})
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -520,7 +546,11 @@ test('excavated vertices retain valid fade channels, and recovery restores the g
   assert.equal(writes, 4)
   const mesh = scene.getMeshByName('Ground ' + top + ':0:0')
   assert.ok(mesh.getTotalVertices() > corners)
-  const column = (kind) => mesh.getVertexBuffer(kind).getData()
+  const channels = new Map()
+  const column = kind => {
+    if(!channels.has(kind))channels.set(kind,field(mesh,kind))
+    return channels.get(kind)
+  }
   const state = column('farState')
   assert.equal(state.length, 4 * mesh.getTotalVertices())
   assert.deepEqual(column('farNormal'), column('normal'))
@@ -579,9 +609,9 @@ test('late parent replaces the fade buffers and disposal explicitly releases eve
   tiles.update(eye)
   const child = queue.find((k) => k.level === top - 1)
   answer(child)
-  // Position, UV, eight material channels (including marsh depth) and
-  // the four parent attributes used through the blend.
-  const streams = 2 + 8 + 4
+  // Separate positions, UVs, one material stream and one replaceable
+  // parent stream. All twelve shader-visible fields are still present.
+  const streams = 2 + 1 + 1
   assert.equal(allocated.size, streams)
   answer(queue.find((k) => id(k) === parent(child)))
   assert.equal(allocated.size, 2 * streams, 'the four temporary parent attributes must be released')
@@ -832,7 +862,7 @@ test('excavated packed channels preserve every signed and unsigned byte', (t) =>
   for (const kind of channels) {
     const reference = data[kind].constructor.from(columns[kind], Math.round)
     assert.ok(reference.length > data[kind].length)
-    assert.deepEqual(mesh.getVertexBuffer(kind).getData(), reference)
+    assert.deepEqual(field(mesh,kind), reference)
   }
 })
 
