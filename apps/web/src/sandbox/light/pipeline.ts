@@ -273,7 +273,7 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: stage(
@@ -775,20 +775,25 @@ export class Pipeline {
     effect.setArray4('creepWay', threads.way)
     effect.setArray4('creepShift', threads.shift)
     effect.setFloat2('creepLifts', c.snow_m_s, c.sand_m_s)
+    const [x, z, height, wash, bare] = this.washing()
+    effect.setFloat4('creepJet', x, z, height, wash)
+    effect.setFloat2('creepBlown', wrap(14 * this.frame.weather.time, 360), bare)
   }
   /** Share of the snow at a place on the site that exhaust has blown away. */
   bared(x: number, z: number) {
     return this.wash.gone(x, z)
   }
-  /** Where the strongest exhaust strikes the site, and the radius it sweeps. */
-  private cleared(): [number, number, number] {
-    let best: [number, number, number] = [0, 0, 0]
+  /** Wash of the strongest exhaust over the ground: its foot in the picture,
+   * height, speed there, and the radius that it strips. */
+  private washing(): [number, number, number, number, number] {
     const air = airflowOf(this.scene)
+    let best: [number, number, number, number, number] = [0, 0, 0, 0, 0]
     for (const jet of air.burning) {
       const patch = air.scours(jet, lifts)
-      if (!patch || patch.radius_m <= best[2]) continue
-      const at = Vector3.TransformCoordinates(Vector3.FromArray(patch.center), this.toSite)
-      best = [at.x, at.z, patch.radius_m]
+      if (!patch || patch.radius_m <= best[4]) continue
+      const [x, y, z] = patch.center,
+        height = Math.hypot(x - jet.at[0], y - jet.at[1], z - jet.at[2])
+      best = [x, z, height, lifts * (patch.radius_m / height) ** 1.1, patch.radius_m]
     }
     return best
   }
@@ -999,7 +1004,6 @@ export class Pipeline {
     effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km, 1 / frame.dust.fog_m)
     effect.setArray4('whirls', frame.dust.whirls)
     effect.setArray4('whirlTurn', frame.dust.turns)
-    effect.setFloat3('cleared', ...this.cleared())
     effect.setFloat('view', this.view)
     const cover = cloudCoverOf(this.scene)
     effect._bindTexture('cloudMap', cover?.map.getInternalTexture() ?? engine.emptyTexture)
