@@ -11,7 +11,7 @@ const bed=-342
 const stock:[x:number,z:number,part:Fitting,s:number][]=[
   [-1210,325,'tender',1],
   [-1193,206,'fire',-1],
-  [-1319,193,'cooler',1],
+  [-1319,210,'cooler',1],
   [-1210,-91,'freight',1],
   [-1196,-167,'press',-1],
   [-1322,-37,'reel',1],

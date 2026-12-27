@@ -4,14 +4,17 @@ const {harbours}=await library('harbours/index.ts')
 const mission=process.argv[2]
 const site=({snowport:'ice',dustport:'badlands',spaceport:'alpine'})[mission]
 const rows=harbours(site)
+// When an artist is still fitting a structure, compare a proposed export
+// against a frozen worker. The final paired check always uses the new rows.
+const previous=process.env.AS_BUILT&&JSON.parse(readFileSync(process.env.AS_BUILT))[site]
 for(const key of process.argv.slice(3)){
  const {mass,pads,streets,gate,profile}=JSON.parse(readFileSync(key+'/'+mission+'.json'))
  const [east,south,y,rise,c,s]=gate
  const ground=(x,z)=>profile[Math.round((z+4200)/24)][Math.round((x+3960)/24)]
- if(key==='surveys'||key==='regional') {
+ if(previous||key==='surveys'||key==='regional') {
    // Remove each volume emitted by this port exactly once. Retain any
    // coincident development, even an identically measured building.
-   for(const row of rows)for(const p of row.solid){
+   for(const row of previous?[{name:'retired port',solid:previous}]:rows)for(const p of row.solid){
      const k=mass.findIndex(a=>a.every((v,j)=>Math.abs(p[j]-v)<.007))
      if(k<0)throw Error('missing survey '+row.name+' '+p)
      mass.splice(k,1)
