@@ -70,6 +70,10 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
 
 type Point={x:number,y:number,z:number}
 const limit=480
+/** A lamp or its wet reflection can remain visible past the edge of a wall. */
+export function nearLights(x:number,z:number,eye:Point){
+  return Math.abs(x-eye.x)<=430&&Math.abs(z-eye.z)<=430
+}
 export function streetLighting(root:TransformNode){
  const pipe=pipelineOf(root.getScene())
  if(!pipe)return
@@ -86,10 +90,14 @@ export function streetLighting(root:TransformNode){
  const members:number[]=[],ranks:number[]=[],order:number[]=[]
  function survey(models:Iterable<Prototype>,eye:Point){
     members.length=0;order.length=0
-    for(const {sources:emit,data,count} of models){
-      if(!emit||!count)continue
+    for(const {sources:emit,data,count,lightPlacements:lamps} of models){
+      if(!emit)continue
+      if(lamps){
+        for(const i of lamps.offsets)placeEmbers(emit,lamps.stakes,i,members)
+        continue
+      }
       for(let i=0;i<count;i+=16){
-        if(Math.abs(data[i+12]-eye.x)>430||Math.abs(data[i+14]-eye.z)>430)continue
+        if(!nearLights(data[i+12],data[i+14],eye))continue
         placeEmbers(emit,data,i,members)
       }
     }

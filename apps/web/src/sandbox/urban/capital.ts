@@ -174,7 +174,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     const use=(level:number)=>{
       const mesh=asset(f,k,level)
       if(!streets.request(mesh,distance+(level===2?3:0)))return false
-      streets.add(mesh,stakes,i*16)
+      streets.house(mesh,stakes,i*16)
       return true
     }
     const commission=f>=9&&f<=15&&!hallFor(f,k)
@@ -239,7 +239,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         if(landmarks[i])for(let j=start;j<start+count;j++){
           if(plaza&&retired(plaza,j))continue
           const type=templates[j]
-          if(!horizon[type])streets.add(mass[type],stakes,j*16)
+          if(!horizon[type])streets.house(mass[type],stakes,j*16)
         }
         continue
       }
@@ -272,7 +272,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
           const dist=Math.hypot(dx,dz,Math.max(0,level-h,-level))
           if(dist<Math.min(954,396+2.4*h)&&near(j,dist))continue
         }
-        streets.add(mass[type],stakes,j*16)
+        streets.house(mass[type],stakes,j*16)
       }
     }
     // Retire exactly those wards that left the view or went behind a closed

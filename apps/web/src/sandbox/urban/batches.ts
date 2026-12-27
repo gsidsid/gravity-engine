@@ -17,7 +17,7 @@ import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Facilities, Eye } from '../metropolis/intercity'
-import { sources, streetLighting } from './illuminance'
+import { nearLights, sources, streetLighting } from './illuminance'
 import { Works } from '../port/kit'
 import type { Pose } from '../port/fabrication'
 import { roadSwitch } from '../citykit/roadlights/switch'
@@ -28,6 +28,8 @@ export type Prototype = {
   make:Model
   drawing?:Drawing
   street?:StreetModel
+  house?:{center:number;radius:number}
+  lightPlacements?:{stakes:Float32Array;offsets:number[]}
   early?:StaticDrawing
   record?:(lamps:Prepared['lamps'])=>void
   combine?:(part:Prepared)=>boolean
@@ -95,6 +97,8 @@ export class Streets {
   private lens=new Float64Array(21)
   private last={x:Infinity,y:Infinity,z:Infinity}
   private tick=0
+  private crossing=false
+  private singleView=false
   private changed=false
   private cut=false
   get newView(){return this.cut}
@@ -160,6 +164,15 @@ export class Streets {
       return
     }
     const mesh=installWorks(part,this.kit.material,this.workshop,name,surveyed)
+    if(model.street){
+      // Rigid building stakes only rotate about their foot. Measure the
+      // finished vertices, including overhangs, before thin instances can
+      // enlarge these bounds. The terminal shader can swing about a hinge
+      // 1.44 m up by .306 rad and adds under .03 m of movement.
+      const {center:c,extendSize:e}=mesh.getBoundingInfo().boundingBox
+      const radius=Math.hypot(Math.abs(c.x)+e.x,e.y,Math.abs(c.z)+e.z)
+      model.house={center:c.y,radius:radius+.31*Math.abs(c.y-1.436)+.1}
+    }
     model.sources=this.lights?sources(mesh,part.lamps):undefined
     mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,streetInstances:true,daylight:this.daylight,cityEntry:this.entry}
     mesh.alwaysSelectAsActiveMesh=true
@@ -236,6 +249,20 @@ export class Streets {
   add(part:Prototype,source:Float32Array,offset=0){
     put(part,source,offset)
   }
+  /** A visible ward may straddle the frustum or reach behind the camera.
+   * Keep survey and level decisions independent of its individual draws. */
+  house(part:Prototype,stakes:Float32Array,offset:number){
+    const x=stakes[offset+12],y=stakes[offset+13],z=stakes[offset+14]
+    if(part.sources&&nearLights(x,z,this.last)){
+      // Keep the original survey order, even for a lamp just behind the
+      // observer. Stakes are immutable for the lifetime of this district.
+      const lamps=part.lightPlacements??={stakes,offsets:[]}
+      lamps.offsets.push(offset)
+    }
+    const bound=part.house
+    if(bound&&this.singleView&&!this.visible(x,y+bound.center,z,bound.radius,true))return
+    put(part,stakes,offset)
+  }
   stand(part:Prototype,x:number,y:number,z:number,c:number,s:number,sx=1,sy=1,sz=1,grade=0){
     place(this.placeOne,0,x,y,z,c,s,sx,sy,sz,grade)
     put(part,this.placeOne,0)
@@ -258,14 +285,17 @@ export class Streets {
     camera.getProjectionMatrix()
     const clip=camera.getTransformationMatrix()
     const motion=Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)
-    let change=rotated||dockVisible!==this.dockVisible||Math.abs(grain()-this.pixel)>.05*this.pixel||motion>streetMotion
+    const singleView=!camera.cameraRigMode&&!scene.activeCameras?.length
+    let change=rotated||singleView!==this.singleView||dockVisible!==this.dockVisible||Math.abs(grain()-this.pixel)>.05*this.pixel||motion>streetMotion
     // Moving traffic also queries the current lens between surveys.
     const halfZ=scene.getEngine().isNDCHalfZRange
     if(!this.planes)this.planes=Frustum.GetPlanes(clip,halfZ)
     else Frustum.GetPlanesToRef(clip,this.planes,halfZ)
     // Measure turns and zoom by the actual change of each clipping
     // plane. A unit normal moving by .048 can change the classification
-    // by at most 4.8% of range, inside visible()'s 5.5% guard. Depth uses
+    // by at most 4.8% of range, inside visible()'s 5.5% guard. In flight
+    // we already recheck every few metres and can trim the spare margin
+    // on individual houses. Use the limit set by the last survey. Depth uses
     // the view axis directly to avoid far-plane cancellation in float32.
     const a=this.lens,b=this.turn
     for(let i=0;i<4;i++){
@@ -280,13 +310,15 @@ export class Streets {
     this.cut=motion>4096
     for(let j=0;j<20;j+=4){
       const turn=(a[j]-b[j])**2+(a[j+1]-b[j+1])**2+(a[j+2]-b[j+2])**2
-      if(turn>.048**2||Math.abs(a[j+3]-b[j+3])>1)change=true
+      if(turn>(this.crossing ? .012**2 : .048**2)||Math.abs(a[j+3]-b[j+3])>1)change=true
       if(turn>.65**2)this.cut=true
     }
     if(Math.abs(a[20]-b[20])>1)change=true
     this.changed=this.refresh||change
     if(!this.changed)return false
     this.refresh=false
+    this.singleView=singleView
+    this.crossing=singleView&&motion>streetMotion&&Number.isFinite(motion)
     this.dockVisible=dockVisible
     this.curve=fall(1)
     this.pixel=grain()
@@ -296,6 +328,7 @@ export class Streets {
     this.backlog.length=0
     for(const part of this.models.values()){
       if(!part.placements)part.count=0
+      if(part.lightPlacements)part.lightPlacements.offsets.length=0
       // A landing pilot may visit thousands of different platforms.
       // Only bespoke slabs and close-range furniture age out. The shared
       // city silhouettes and approaches must always stay resident.
@@ -306,12 +339,15 @@ export class Streets {
     }
     return true
   }
-  visible(x:number,y:number,z:number,radius:number){
+  visible(x:number,y:number,z:number,radius:number,house=false){
     if(!this.planes)return true
     const a=x*this.xx+z*this.zx+this.ox,c=x*this.xz+z*this.zz+this.oz
     const b=y+this.oy-this.curve*(a*a+c*c)
     const dx=x-this.last.x,dy=y-this.last.y,dz=z-this.last.z
-    const margin=radius+35+.055*Math.sqrt(dx*dx+dy*dy+dz*dz)
+    const range=Math.sqrt(dx*dx+dy*dy+dz*dz)
+    // Allow for the change in ground curvature from one edge to the other.
+    const bend=house?this.curve*radius*(2*Math.sqrt(a*a+c*c)+radius):0
+    const margin=radius+bend+(house&&this.crossing?12+.015*range:35+.055*range)
     for(const plane of this.planes){
       const n=plane.normal
       if(n.x*a+n.y*b+n.z*c+plane.d < -margin)return false
