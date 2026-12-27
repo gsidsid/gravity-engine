@@ -189,7 +189,8 @@ void main(){
   float much;
   vec4 low=bankAt(d,shift);
   light=withIce(low,d,shift,much);
-  far=vec4(bankAway,0.,min(cloudFront,bankAway),0.)*(1.-low.a);far.g=much;
+  // Ice below the lens dims the clouds under it, and their distances with them.
+  far=vec4(bankAway,0.,min(cloudFront,bankAway),0.)*(1.-low.a)*(d.y>0.?1.:1.-much);far.g=much;
 }`
 const bankUniforms = ['sun', 'climate', 'advection', 'height', 'opticalColumn', 'cloudDeck', 'cloudOrigin', 'groundHaze']
 // A periodic density volume built once from overlapping, seeded puffs.
