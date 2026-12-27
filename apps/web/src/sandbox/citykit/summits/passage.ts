@@ -44,9 +44,9 @@ function visor(d:Yard) {
     }
     row=next
   }
-  fold(58.162,0,basalt,d.hull)
+  fold(58.162,0,d.alum,chalk)
   fold(59.036,.874,nickel)
-  fold(59.036,3.738,chalk)
+  fold(59.036,4.16,chalk)
   fold(57.724,5.05,d.lip,marine)
   fold(55.23,5.05,d.spine,trench)
   fold(42.93,5.05,nickel,d.service)
@@ -70,9 +70,9 @@ function visor(d:Yard) {
 // has a porcelain drip edge and two shallower swept sills. Three narrow
 // ties follow the actual mullions in each bank of pressure glass.
 function ribbons(d:Yard) {
-  seat(d,d.hull,[-77.13,57.587,534.66,539.613,55.824,59.293],1.284)
-  seat(d,d.spine,[-77.49,57.861,520.181,523.478,55.717,58.625],1.113)
-  seat(d,basalt,[-77.37,57.49,500.601,504.831,55.913,59.339],1.141)
+  seat(d,chalk,[-77.13,57.587,534.66,539.613,55.824,59.293],1.284)
+  seat(d,d.alum,[-77.49,57.861,520.181,523.478,55.717,58.625],1.113)
+  seat(d,chalk,[-77.37,57.49,500.601,504.831,55.913,59.339],1.141)
   coat(d,nickel,[-75.384,55.322,502.682,504.194,59.107,59.692],.618)
   for(const i of [-3,0,3]){
     const p=-11.07+14.372*i,q=-11.07+14.455776*i
@@ -127,10 +127,10 @@ function anchor(d:Yard,s:number) {
 // room for a long return. On the east, take the upper key down beside
 // the desalination intake, leaving the high watch windows uncovered.
 function shoulders(d:Yard) {
-  web(d,d.hull,[[-140.26,500.82],[-91.21,500.82],[-91.21,515.68],[-129.24,515.68],[-140.26,504.66]],65.85,72.63)
-  web(d,nickel,[[-120.84,565.77],[-111.05,555.98],[-91.273,555.98],[-91.273,570.918],[-120.84,570.918]],65.378,71.467)
-  web(d,d.hull,[[71.98,498.37],[130.2,498.37],[130.2,501.44],[124.083,507.557],[71.98,507.557]],61.581,72.135)
-  web(d,d.spine,[[71.931,526.82],[80.412,526.82],[84.367,530.775],[84.367,553.11],[71.931,553.11]],62.193,72.036)
+  web(d,chalk,[[-140.26,500.82],[-91.21,500.82],[-91.21,515.68],[-129.24,515.68],[-140.26,504.66]],65.85,72.63)
+  web(d,chalk,[[-120.84,565.77],[-111.05,555.98],[-91.273,555.98],[-91.273,570.918],[-120.84,570.918]],65.378,71.467)
+  web(d,chalk,[[71.98,498.37],[130.2,498.37],[130.2,501.44],[124.083,507.557],[71.98,507.557]],61.581,72.135)
+  web(d,chalk,[[71.931,526.82],[80.412,526.82],[84.367,530.775],[84.367,553.11],[71.931,553.11]],62.193,72.036)
   if(!d.mid)return
   coat(d,trench,[-125.31,-94.74,503.18,512.664,72.418,73.239],2.143)
   coat(d,marine,[-123.144,-95.887,504.136,511.989,73.14,73.892],1.262)
@@ -144,19 +144,62 @@ function shoulders(d:Yard) {
     coat(d,d.lip,[x-.287,x+.287,505.488,510.603,73.774,74.376])
 }
 
+// Blankets on the west sleeve stop at the two observation slits. A
+// relief damper vents below the lower one. The porcelain above it
+// steps back from the moving key, leaving its mitre free to travel.
+function blankets(d:Yard) {
+  web(d,chalk,[[-202.31,506.82],[-196.84,501.35],[-145.31,501.35],
+    [-132.41,514.25],[-132.41,515.3],[-202.31,515.3]],66.21,70.83)
+  screen(d,-159.26,508.41,28.94,9.27,70.58,73.16,d.lip)
+  web(d,chalk,[[-202.42,555.39],[-113.12,555.39],[-113.12,556.6],
+    [-127.83,571.31],[-195.62,571.31],[-202.42,564.51]],66.32,71.11)
+  // Paired drains straddle the condenser joint. The bends step out
+  // over the projecting ledge below the 574 m bearing surface.
+  for(const x of [-151.17,-141.48]){
+    seat(d,d.lip,[x-1.71,x+1.71,572.13,580.16,53.18,59.37],.58)
+    seat(d,basalt,[x-1.97,x+1.97,571.06,573.78,53.84,72.91],.83)
+    coat(d,d.lip,[x-1.63,x+1.63,562.28,572.12,70.31,72.5],.63)
+    coat(d,basalt,[x-2.93,x+2.93,555.81,563.54,70.91,71.76],.82)
+    coat(d,seal,[x-1.976,x+1.976,557.13,561.49,71.58,72.08],.57)
+    if(!d.mid)continue
+    coat(d,marine,[x-2.21,x+2.21,566.13,567.42,70.92,72.79],.28)
+    if(d.fine)coat(d,nickel,[x-2.49,x+2.49,561.72,562.61,71.53,72.72],.17)
+  }
+}
+
+// The inlet is an independent steel cartridge in a frostproof ceramic
+// ferrule. Its drive is behind the solid end cover, outside the stream.
+// Both modules clear the sill above and the watch windows below.
+function ferrule(d:Yard) {
+  const bed=throat(d,122.4,539.24,74.36,30.1,61.86,69.58,6.777,4.13,chalk,seal)
+  screen(d,122.4,539.24,65.67,21.47,bed-.28,67.64,basalt)
+  web(d,chalk,[[160.36,524.17],[193.91,524.17],[193.91,546.42],
+    [186.04,554.29],[160.36,554.29]],62.12,68.76)
+  const drive=throat(d,167.39,539.12,8.23,21.42,68.48,70.65,2.88,1.33,d.lip,seal)
+  coat(d,nickel,[166.34,168.44,530.24,548.11,drive-.12,69.83],.59)
+  coat(d,rescue,[165.06,169.72,535.28,541.19,69.64,70.14],.73)
+  if(!d.mid)return
+  coat(d,d.lip,[178.21,190.64,527.33,528.56,68.57,69.32],.41)
+  for(const y of [529.68,548.81]){
+    coat(d,marine,[157.16,162.55,y-1.47,y+1.47,68.15,69.93],.51)
+    if(d.fine)coat(d,nickel,[158.17,161.54,y-.52,y+.52,69.78,70.41],.16)
+  }
+}
+
 // A rear wind apron above the offices and a narrower sill below. Both
 // return into the vertical bearings before the walls turn to the towers.
 function windward(d:Yard) {
-  seat(d,d.hull,[-82.84,60.16,531.104,539.804,-57.61,-47.895],3.434)
+  seat(d,chalk,[-82.84,60.16,531.104,539.804,-57.61,-47.895],3.434)
   seat(d,d.service,[-82.71,60.24,500.602,507.72,-54.477,-47.873],2.786)
   coat(d,basalt,[-88.144,-78.164,502.2,539.867,-59.128,-43.788],3.527)
   coat(d,nickel,[56.06,66.85,501.28,539.741,-58.524,-43.733],3.883)
-  coat(d,marine,[-82.626,60.787,550.197,567.681,-39.227,-36.892],4.359)
+  coat(d,chalk,[-82.626,60.787,550.197,567.681,-39.227,-36.892],4.359)
   if(!d.mid)return
-  coat(d,d.spine,[-79,57.417,554.87,563.642,-39.483,-39.08],2.33)
+  coat(d,d.lip,[-79,57.417,555.97,558.742,-39.483,-39.08],1.13)
   for(const x of [-71,-20,41]){
-    coat(d,nickel,[x-2.768,x+2.768,551.61,565.49,-39.857,-39.162],.986)
+    coat(d,marine,[x-2.768,x+2.768,551.61,565.49,-39.857,-39.162],.986)
     coat(d,basalt,[x-4.68,x+4.68,531.47,539.42,-58.414,-57.46],1.693)
+    if(d.fine)coat(d,nickel,[x-2.19,x+2.19,534.31,537.18,-58.81,-58.19],.74)
   }
 }
 
@@ -177,7 +220,7 @@ export function passage(d:Yard) {
   }
   // A steel sleeve carries the lands on each side. The cutout is
   // confined to the centre span, beneath the 582 m flight reserve.
-  pier(d,d.spine,[-212.51,-83.14,499.86,574,-67.48,66.71],9.37,1.42,{
+  pier(d,d.alum,[-212.51,-83.14,499.86,574,-67.48,66.71],9.37,1.42,{
     front:[[516.47,536.14,'view',7],[542.62,554.47,'office',7]],
     rear:[[519.48,555.74,'return',25]],
     west:[[515.47,532.14,'view',12],[539,557.6,'office',12]],
@@ -187,7 +230,8 @@ export function passage(d:Yard) {
     rear:[[507,524],[542,563.77,'office',12]],
     east:[[519.47,532.16,'view',12],[538.35,560.57,'return',29]],
   })
-  screen(d,119.24,539.24,68.22,23.66,62.31,66.84,basalt)
+  blankets(d)
+  ferrule(d)
   // Segmented extraction pipes below the travellers. The bright metal
   // hot rib follows the joints in the dark expansion housing.
   coat(d,basalt,[-99.1,77.65,486.37,497.51,65.32,68.18],3.17)
