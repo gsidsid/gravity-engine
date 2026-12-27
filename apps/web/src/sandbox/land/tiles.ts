@@ -505,12 +505,15 @@ export function createTiles(
     while (waiting < flying && issued < 2 * batch) {
       const next = wanted[0]
       // A parked pilot can set off in any direction. Even before the
-      // final contact reply, leave one family free when the only next
-      // job is speculative 2/4 m ground. A low launch can point straight
+      // final contact reply, leave one family free when the next job
+      // is speculative 2/4 m ground. A low launch can point straight
       // out of the old view and cross a whole family before eight stale
-      // packets return. A moving eye still gets every slot immediately.
-      if (poised && waiting >= flying - 4 && (!next || next.rank > -.15) &&
-          (stale && lensReady || !survey?.port && next && next.n.level < 0)) return
+      // packets return. At zero velocity viewRank is inactive, so the
+      // regular background survey can still take the full batch.
+      if (poised && waiting >= flying - 4 && (!next || next.rank > -.15)) {
+        if (stale && lensReady) return
+        if (!survey?.port && next && (next.n.level < 0 || lensReady && horizon === 1)) return
+      }
       // A late frame can exhaust a full batch while the workers are
       // still receiving results. Allow one more only on the swept path
       // of a low pass. A burst of cache hits stays at the ordinary cap.
@@ -678,7 +681,30 @@ export function createTiles(
     return false
   }
 
-  let prioritizeView = false
+  // Order complete sibling groups behind the flight corridor and the
+  // centre sightline (rank -.15). The chase camera can be looking across
+  // or even back along the course. Sweep its view over the next transition
+  // so a visible mountainside does not wait behind distant unseen ground.
+  function viewRank(n: Node, relative: number, reach: number) {
+    if (!resolution || horizon !== 1 || n.level > 3 || relative > 1.5) return Infinity
+    // At rest the next bearing is unknown. Support turns on both sides
+    // with 4 m meshes. Start with the nearest 2 m families in all
+    // directions and the rest on the camera side of the ground.
+    if (poised && focused && !survey?.port && n.level <= 0 && relative <= 1 &&
+        (!n.level || relative < .35 || inView(n, 0, 0)))
+      return -.149 + .002 * relative
+    if (!lensReady || !inView(n, .73, .69)) return Infinity
+    // Closest approach to the point just inside this level's split.
+    // Measure the offset in tile widths so different levels can share
+    // a queue. A tie favours the nearer, finer surface.
+    const x = (n.x + .5) * n.size - last.x - .8 * reach * lastGaze.x
+    const z = (n.z + .5) * n.size - last.z - .8 * reach * lastGaze.z
+    const along = x * course.x + z * course.z
+    const speed2 = course.x * course.x + course.z * course.z
+    const time = Math.max(0, Math.min(.65, along / (1 + speed2)))
+    const offset = Math.hypot(x - time * course.x, z - time * course.z) / n.size
+    return -.149 + .014 * Math.min(offset, 1.6) + .012 * relative + .001 * (n.level + 1)
+  }
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[], rank = -1): boolean {
     active++
@@ -707,10 +733,7 @@ export function createTiles(
       const early = opening && sprint && contains(eye.x + lead * course.x, eye.z + lead * course.z)
       const here = contains(eye.x, eye.z) || contains(-root.position.x, -root.position.z)
       const stand = departure && n.level <= 3 ? departureRank(n) : Infinity
-      // Once the eye is served, put the 8 m families filling the picture
-      // immediately after the flight corridor and the nearer descent jobs.
-      const front = prioritizeView && n.level === 1 && inView(n, .82, .32)
-        ? -.12 + .03 * range / detail : Infinity
+      const front = viewRank(n, range / detail, detail * n.size)
       const group = early ? -0.51 : here ? -0.5 :
         Math.min(stand, front, crossing(n), Math.max(rank, priority(n, eye, range, lastGaze)))
       let whole = true
@@ -830,8 +853,12 @@ export function createTiles(
       // Service by crossing time. A 2 m family immediately in front of
       // the pilot cannot wait for every 4 m family a kilometre ahead.
       else if (rush && (horizon > 1 || closeHorizon >= 1) && direct <= -.2) rank = direct + .01
+      // Before the first turn is measured, finish the possible diagonal
+      // family ahead of the centre sightline. The next pose takes over.
+      else if (poised && nearLens && n.level < 0 && margin && ahead <= -.2)
+        rank = -.16 + .04 * (ahead + .2)
       else if (ahead <= -.2 && horizon) rank = ahead + (n.level === 0 ? .21 : .41)
-      candidates.push({ n, rank: Math.min(planned, rank), standby })
+      candidates.push({ n, rank: Math.min(planned, rank, viewRank(n, gap / reach, reach)), standby })
     }
     for (const n of base) if (!n.level) consider(n)
     for (const n of approaching) if (!base.includes(n)) consider(n)
@@ -976,9 +1003,6 @@ export function createTiles(
     // would otherwise displace the live contact chain.
     const sweep = !nearLens && speed > 2 * cell * quads ? 2 : 1
     horizon = speed > 1 ? sweep * Math.min(1, 4 * cell * quads / speed) : 0
-    // A normal pass crosses one full contact family each second.
-    // Longer sweeps need the available slots for support along the arc.
-    prioritizeView = lensReady && !!reach && horizon === 1 && speed > cell * quads
     const margin = horizon > 1 && course.y <= 0 ? 1.5 : 1
     closeHorizon = reach && speed > cell * quads / 2 && clearance < margin * reach.four
       ? Math.min(nearLens ? 2 : 1.25, (nearLens ? 2 : 3) * cell * quads / speed) : 0

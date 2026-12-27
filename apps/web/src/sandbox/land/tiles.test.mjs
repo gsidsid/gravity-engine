@@ -442,7 +442,53 @@ test('a cold forest departure can bank out of view with only one slow family in 
     assert.equal(tiles.stats.metres, 2, 'missed the 2 m grid at ' + ms)
     assert.ok(tiles.stats.lensReady && tiles.stats.covered)
     assert.equal(queue.length, 8, 'every worker can refill once the pilot moves')
+    // This point sits just to the side of the reticle, 450–500 m
+    // from the eye. The ship is travelling away from it. Check the
+    // mesh actually being drawn, including through the 2 m handoffs.
+    if (ms >= 943 && ms <= 1245) {
+      const flank = [...tiles.handoff.shown.keys()].find(n =>
+        Math.floor(-1088 / n.size) === n.x && Math.floor(-2784 / n.size) === n.z)
+      assert.ok(flank && flank.level <= -1, 'coarse forest flank at ' + ms)
+    }
   }
+})
+
+test('a climb facing back over a valley loads the visible 16 m slopes during a contact backlog', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = { axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36) }
+  const { eye, tiles, root, queue, answer } =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .0011)
+  const gaze = new Vector3(-.017, -.217, .976).normalize()
+  const draw = velocity => {
+    root.position.set(1 - eye.x, 11 - eye.y, -60 - eye.z)
+    tiles.update(eye, velocity, gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  eye.set(-1799, 641, 100)
+  const idle = new Vector3(94, -6, -8)
+  for (let paid = 0; paid < 129;) {
+    now += 16
+    draw(idle)
+    assert.ok(queue.length)
+    for (let i = 0; i < 8 && paid < 129 && queue.length; i++, paid++) answer(queue[0])
+  }
+  draw(idle)
+  assert.ok(tiles.stats.lensReady)
+  for (let i = 1; i <= 56; i++) {
+    now += 25
+    if (i % 2 && queue.length) answer(queue[0])
+    const velocity = new Vector3(-68 - .85 * i, 3 * i, -524)
+    eye.addInPlace(velocity.scale(.025))
+    draw(velocity)
+    assert.ok(tiles.stats.covered && tiles.stats.focused)
+    assert.ok(tiles.stats.metres <= (eye.y - 180 <= 512 ? 4 : 8))
+  }
+  // The eye travels north while a slope about 3 km behind it still
+  // fills the middle of the frame. Check the actual mesh in the draw.
+  const patch = [...tiles.handoff.shown.keys()].find(n =>
+    Math.floor(-1800 / n.size) === n.x && Math.floor(2400 / n.size) === n.z)
+  assert.ok(patch && patch.level <= 1, 'side of the valley stayed at ' + patch?.level)
 })
 
 test('a port launch retains the actual 4 m and 8 m grids through an interrupted 2,140 m/s climb', t => {
