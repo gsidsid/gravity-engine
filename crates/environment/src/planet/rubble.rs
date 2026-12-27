@@ -64,6 +64,9 @@ pub struct Stone {
     worn: f64,
     pits: f64,
     sheets: f64,
+    /// Snow that lies on a block of ice rounds its upper edges over this many
+    /// metres. Zero for rock.
+    snow: f64,
 }
 
 /// How a stone came to lie.
@@ -292,6 +295,7 @@ impl Stone {
             grain: r.grain_m,
             pits: r.dissolves,
             sheets: (1. - r.bed_m / 6.).clamp(0., 1.),
+            snow: 0.,
         }
     }
     /// The highest point straight above or below `x`, `z`, and the way it faces.
@@ -334,8 +338,25 @@ impl Stone {
             dot(v, self.axes[2]),
         ]
     }
+    /// Distance to the sides of a block of ice and to what lies on top of it.
+    fn sides(&self, q: P) -> (f64, f64) {
+        let (mut side, mut roof) = (-1e9f64, -1e9f64);
+        for c in &self.cuts[..self.count] {
+            let d = plane(c, q);
+            if c[1] > 0.6 {
+                roof = roof.max(d)
+            } else {
+                side = side.max(d)
+            }
+        }
+        (side, roof)
+    }
     /// Distance to the plain block, and how far the nearest edge is.
     fn block(&self, q: P) -> (f64, f64) {
+        if self.snow > 0. {
+            let (side, roof) = self.sides(q);
+            return (smax(side, roof, self.snow), (side - roof).abs());
+        }
         let (mut a, mut b) = (-1e9f64, -1e9f64);
         for c in &self.cuts[..self.count] {
             let d = plane(c, q);
@@ -357,7 +378,7 @@ impl Stone {
     }
     /// Most that `broken` moves the surface of the block.
     fn slack(&self) -> f64 {
-        0.13 * self.half + self.grain
+        (if self.snow > 0. { 0.32 } else { 0.13 }) * self.half + self.grain
     }
     /// Distance with every break, chip, pit, crack and grain down to `fine`.
     fn broken(&self, q: P, fine: f64) -> f64 {
@@ -365,6 +386,19 @@ impl Stone {
         let (h, k) = (self.half, self.key);
         if d.abs() > self.slack() * 1.6 {
             return d - self.slack() * d.signum();
+        }
+        // Snow lies smooth in long drifts. The sides below it have torn.
+        let (mut tears, mut drifts) = (1., 0.);
+        if self.snow > 0. {
+            let (side, roof) = self.sides(q);
+            drifts = rise(roof - side, -0.6 * self.snow, 0.4 * self.snow);
+            tears = 3.2 * (1. - drifts);
+            // No crack runs straight. The sides swing in and out with it.
+            let bow = 0.45 * h;
+            let swing = noise(child(k, 31), [q[0] / bow, q[1] / (2.5 * bow), q[2] / bow]);
+            d += 0.1 * h * (1. - drifts) * swing;
+            let wide = 2.6 * self.snow;
+            d += 0.45 * self.snow * drifts * noise(child(k, 30), [q[0] / wide, 0.5, q[2] / wide]);
         }
         // Breaks within breaks. A rough surface is steeper the closer you look.
         let (mut size, mut high, mut n) = (0.95 * h, 0.05 * h, 0);
@@ -385,7 +419,7 @@ impl Stone {
             } else {
                 young * lerp(0.65, 1.3, torn)
             };
-            d += high * fade * soft * facets(k.wrapping_add(n as u64 * 0x51), n, q, size);
+            d += tears * high * fade * soft * facets(k.wrapping_add(n as u64 * 0x51), n, q, size);
             size *= 0.41;
             high = (high * 0.55).min(size * self.grain * (3.2 - 0.42 * n as f64));
             n += 1;
@@ -396,12 +430,12 @@ impl Stone {
             if wide > fine * 8. && torn > 0. {
                 let t = 2.6 * facets(child(k, 24 + i), 1 + i as usize, q, wide);
                 let step = down(t) as f64 + rise(t - down(t) as f64, 0., 0.14);
-                d += 0.03 * wide * torn * young * (1. - fine * 8. / wide) * step;
+                d += tears * 0.03 * wide * torn * young * (1. - fine * 8. / wide) * step;
             }
             wide *= 0.27;
         }
         // Edges lost flakes on the way down.
-        let near = 1. - rise(edge, 0., 0.2 * h);
+        let near = (1. - rise(edge, 0., 0.2 * h)) * (1. - drifts);
         if near > 0. && 0.1 * h > fine {
             let flake =
                 facets(child(k, 1), 1, q, 0.21 * h) + 0.5 * facets(child(k, 2), 2, q, 0.08 * h);
@@ -427,7 +461,7 @@ impl Stone {
         }
         let mut s = (0.3 * h).min(0.06);
         for i in 0..3 {
-            if self.pits > 0. && s > fine * 1.5 {
+            if self.pits > 0. && drifts < 0.5 && s > fine * 1.5 {
                 // Water stands in some places and not in others.
                 let wet = rise(
                     noise(
@@ -463,11 +497,40 @@ impl Stone {
         }
         d
     }
-    /// The same stone, set down with other axes and another middle.
-    pub fn placed(mut self, axes: [P; 3], centre: P) -> Self {
-        self.axes = axes;
-        self.centre = centre;
-        self
+    /// A block cut by the given planes, each a way out and its distance from the
+    /// middle in the block's own axes, second axis up. Its edges are fresh,
+    /// but for the upper ones, which `snow` rounds over that many metres.
+    /// Nothing of it is farther than `reach` from the middle.
+    pub fn cut(
+        (key, rock): (Key, usize),
+        r: &Rock,
+        (centre, reach): (P, f64),
+        axes: [P; 3],
+        planes: &[[f64; 4]],
+        snow: f64,
+    ) -> Self {
+        let half = reach / 1.25;
+        let count = planes.len().min(CUTS);
+        let mut cuts = [[0.; 4]; CUTS];
+        cuts[..count].copy_from_slice(&planes[..count]);
+        let none = [0., 1., 0., 9. * half];
+        Stone {
+            key,
+            rock,
+            centre,
+            half,
+            axes,
+            reach,
+            cuts,
+            count,
+            notch: [[none; 2]; 2],
+            crack: [none; 2],
+            worn: 0.006 * half,
+            grain: r.grain_m,
+            pits: r.dissolves,
+            sheets: 0.,
+            snow,
+        }
     }
     /// Axes in the world. The beds of the rock lie across the second one.
     pub fn axes(&self) -> [P; 3] {
