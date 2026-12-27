@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chartBuffer, chartWorkers, firstCorners, shellVisible } from './charts.ts'
+import { belowHorizon, chartBuffer, chartWorkers, firstCorners, shellVisible } from './charts.ts'
 
 test('reversed and offset chart strips preserve the exact colour and half float bytes', () => {
   const input = new Uint8Array(4 + 160 * 12).map((_, i) => (i * 37 + 11) & 255)
@@ -30,6 +30,36 @@ test('the same view can miss the land, graze clouds and still see the outer atmo
   assert.ok(!shellVisible(m, 2.17, 0, 2, 1.0042))
   assert.ok(shellVisible(m, 2.17, 0, 2, 1.075))
   assert.ok(shellVisible(m, 0, 0, 0, 1))
+})
+
+test('only omit the local weather when the entire screen remains below the deck', () => {
+  // Near-plane rays in a perspective camera, with roll, pitch and a shifted lens.
+  const rays = (pitch, roll = 0, shift = 0) => {
+    const c = Math.cos(roll), s = Math.sin(roll), up = Math.cos(pitch), down = Math.sin(pitch)
+    return [
+      c, s * up, -s * down, 0, -s / 2, c * up / 2, -c * down / 2, 0,
+      0, down - up * shift, up + down * shift, -1, 0, 0, 0, 0,
+    ]
+  }
+  assert.ok(belowHorizon(rays(1.46), 0.586, 1000)) // F1
+  for (const camera of [rays(0.22), rays(-1.4), rays(0.72, 1), rays(0.72, 0, 0.2), Array(16).fill(0)])
+    assert.ok(!belowHorizon(camera, 0.586, 1000))
+  // A ray just below the geometric horizon can still curve back through
+  // the middle sheet in the shader's 240 km range on a smaller planet.
+  assert.ok(!belowHorizon(rays(0.59), 0.1, 1000))
+  assert.ok(belowHorizon(rays(0.59), 0.1, 6371))
+  for (const roll of [0, 0.5, 1.1, 2.5]) for (const shift of [-0.23, 0, 0.14]) {
+    for (let pitch = 0; pitch < 1.6; pitch += 0.07) {
+      const m = rays(pitch, roll, shift)
+      if (!belowHorizon(m, 2, 1000)) continue
+      for (const u of [-1, -0.63, 0, 0.48, 1]) for (const v of [-1, -0.6, 0, 0.4, 1]) {
+        const d = [0, 1, 2].map(i => u * m[i] + v * m[4 + i] - m[i + 8])
+        const e = d[1] / Math.hypot(...d)
+        assert.ok(e < 0 && e * e * 1000 > 2 * 2)
+        assert.ok(e * 240 + (1 - e * e) * 240 ** 2 / 2000 < 0)
+      }
+    }
+  }
 })
 
 test('off-axis, tilted and reversed views never cull a shell intersecting a screen ray', () => {

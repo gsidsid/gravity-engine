@@ -25,7 +25,7 @@ import {
 import { cloudForm, cloudSize, cloudStyle, type CloudAir } from '../sky/form'
 import { RADIUS } from '../simulation/body'
 import { arrival } from '../sky/handoff'
-import { shellVisible } from '../sky/charts'
+import { belowHorizon, shellVisible } from '../sky/charts'
 import { cloudLayer, cloudOrigin, opticalColumn } from '../sky/column'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -420,6 +420,17 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       true,
     )
     scene.onDisposeObservable.addOnce(() => picture.dispose())
+    const below = (camera: Camera) => {
+      if (planetary || scene.metadata?.portCapture) return false
+      // The horizon shader checks the stationary base. The marching
+      // shader checks the moving one, including the lowest standing wave.
+      const km = aloft / 1000
+      const bottom = Math.min(body.x, middle.x - 0.22)
+      if (km + 0.002 >= body.x || km - advection.y + 0.002 >= bottom) return false
+      camera.getViewMatrix().getRotationMatrixToRef(projection)
+      projection.multiplyToRef(camera.getProjectionMatrix(), projection)
+      return belowHorizon(projection.invert().m, km, RADIUS / 1000)
+    }
     // From above they are another picture, of the clouds of the whole planet.
     const banks = createCloudPicture(
       scene,
@@ -505,7 +516,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         if (ready) above = camera
       }
       if (!((Math.max(body.z, middle.z, kind.w) > 0.01 || icy !== 0) && low && scape.ready && sky.isEnabled())) return
-      const ready = picture.draw(camera, { lens: lens.asArray(), arriving: cloudReady < 1 }, (effect) => {
+      const ready = picture.draw(camera, { lens: lens.asArray(), arriving: cloudReady < 1, clear: below(camera) }, (effect) => {
         effect.setVector3('sun', toSun).setVector3('climate', climate).setVector3('advection', advection)
         effect.setFloat('height', aloft).setVector4('opticalColumn', column).setVector4('cloudDeck', deck)
         effect.setVector2('cloudOrigin', origin).setColor3('groundHaze', scene.fogColor)

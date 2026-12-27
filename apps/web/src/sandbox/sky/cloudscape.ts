@@ -647,7 +647,7 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
 
 /** Where the lens is among its clouds: `axes` are those of the clouds as directions
  * of the picture, `lens` a place along them in the unit of the distances. */
-export type CloudPlace = { axes?: readonly (readonly number[])[]; lens: readonly number[]; arriving?: boolean }
+export type CloudPlace = { axes?: readonly (readonly number[])[]; lens: readonly number[]; arriving?: boolean; clear?: boolean }
 
 /** Golden steps along the rays, spread evenly over the frames in which a point is
  * new, and those of its neighbours between them. */
@@ -815,6 +815,7 @@ export function createCloudPicture(
   let part: RenderTargetWrapper | undefined,
     whole: RenderTargetWrapper[] = [],
     count = 0,
+    drawn = 0,
     seen: { camera: Camera; frame: number; place: CloudPlace } | undefined
   const [texture, away] = ['Clouds', 'Distance of the clouds'].map((name) => {
     const map = new BaseTexture(scene)
@@ -861,8 +862,16 @@ export function createCloudPicture(
       before.copyFrom(toScreen)
       camera.getViewMatrix().getRotationMatrixToRef(toScreen)
       toScreen.multiplyToRef(camera.getProjectionMatrix(), toScreen)
-      const turn = turns[count % turns.length],
-        beside = count % (2 * turns.length) < turns.length ? 0.5 : -0.5
+      const phase = count++
+      // Keep the first clear picture for the return across the horizon.
+      // Later clear frames advance the camera and phase but never swap
+      // buffers. A different camera or a resize starts its own history.
+      if (place.clear && old?.clear) {
+        seen = { camera, frame, place }
+        return false
+      }
+      const turn = turns[phase % turns.length],
+        beside = phase % (2 * turns.length) < turns.length ? 0.5 : -0.5
       const m = toScreen.asArray()
       const nudge = turn.map((v, i) => block - 1 - 2 * v + (i ? -beside : beside))
       for (let i = 0; i < 16; i += 4)
@@ -874,7 +883,7 @@ export function createCloudPicture(
           m[i + 3],
         )
       aside.invertToRef(fromScreen)
-      const [last, next] = count++ & 1 ? whole : [whole[1], whole[0]]
+      const [last, next] = drawn++ & 1 ? whole : [whole[1], whole[0]]
       const bound = engine._currentRenderTarget
       const gl = (engine as Engine)._gl as WebGL2RenderingContext
       const into = (to: RenderTargetWrapper, by: EffectWrapper) => {
@@ -903,7 +912,7 @@ export function createCloudPicture(
       // The first weather chart changes every pixel at once. Keep half
       // the previous colour at every phase while it arrives, or adjacent
       // rows carry different amounts of cloud for up to nine frames.
-      const known = old ? (place.arriving ? 0.5 : 1) : 0
+      const known = old && !place.clear ? (place.arriving ? 0.5 : 1) : 0
       effect.setInt2('turn', turn[0], turn[1]).setFloat('known', known).setFloat('veiled', veiled ? 1 : 0)
       effect._bindTexture('newLight', part.textures![0])
       effect._bindTexture('newBeside', part.textures![1])
@@ -913,7 +922,7 @@ export function createCloudPicture(
       quad.restoreStates()
       texture._texture = next.textures![0]
       away._texture = next.textures![1]
-      seen = { camera, frame, place: { axes: place.axes?.map((a) => [...a]), lens: [...place.lens] } }
+      seen = { camera, frame, place: { axes: place.axes?.map((a) => [...a]), lens: [...place.lens], clear: place.clear } }
       if (bound) engine.bindFramebuffer(bound)
       else engine.restoreDefaultFramebuffer()
       engine.setViewport(camera.viewport)

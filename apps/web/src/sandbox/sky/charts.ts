@@ -46,6 +46,26 @@ export function shellVisible(m: ArrayLike<number>, x: number, y: number, z: numb
   return true
 }
 
+/** For an eye below every deck, can even the upper rim see only ground?
+ * A ray rises by e*t + (1-e²)*t²/(2R). Keep its entire 240 km march
+ * below the eye, as well as below the horizon used by high ice. All
+ * lengths are in km. The cone is convex, so its four corners suffice. */
+export function belowHorizon(fromScreen: ArrayLike<number>, height: number, radius: number) {
+  const m = fromScreen
+  if (!m[11]) return false // no perspective
+  const dip = Math.max(Math.sqrt(2 * height / radius), 240 / (2 * radius)) + 0.001
+  for (let v = -1; v <= 1; v += 2) {
+    for (let u = -1; u <= 1; u += 2) {
+      const x = 1.03 * (u * m[0] + v * m[4]) - m[8] + m[12]
+      const y = 1.03 * (u * m[1] + v * m[5]) - m[9] + m[13]
+      const z = 1.03 * (u * m[2] + v * m[6]) - m[10] + m[14]
+      const w = 1.03 * (u * m[3] + v * m[7]) - m[11] + m[15]
+      if (!(w > 0 && y < 0 && y * y > dip * dip * (x * x + y * y + z * z))) return false
+    }
+  }
+  return true
+}
+
 /** A visible corner needs all four tiles around it. Keep the priority
  * order of the leading tile of each group and draw in its neighbours
  * toward the eye. Never ask for a tile absent from the original view. */
