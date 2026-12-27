@@ -11,7 +11,7 @@ function near(a,b){
   return a.low[0]<=b.high[0]+tol && a.low[1]<=b.high[1]+tol && a.low[2]<=b.high[2]+tol &&
     b.low[0]<=a.high[0]+tol && b.low[1]<=a.high[1]+tol && b.low[2]<=a.high[2]+tol
 }
-function tri(a,b,c){
+export function tri(a,b,c){
   const edges=[sub(b,a),sub(c,b),sub(a,c)]
   return {a,b,c,edges,n:cross(edges[0],edges[1]),low:a.map((x,i)=>Math.min(x,b[i],c[i])),high:a.map((x,i)=>Math.max(x,b[i],c[i]))}
 }
@@ -21,7 +21,7 @@ function separate(a,b,n){
   const A=dot(a.a,n), B=dot(a.b,n), C=dot(a.c,n), D=dot(b.a,n), E=dot(b.b,n), F=dot(b.c,n)
   return Math.max(A,B,C)+tol*Math.sqrt(l)<Math.min(D,E,F)||Math.max(D,E,F)+tol*Math.sqrt(l)<Math.min(A,B,C)
 }
-function contact(a,b){
+export function contact(a,b){
   if(!near(a,b)||separate(a,b,a.n)||separate(a,b,b.n))return false
   for(const e of a.edges)for(const f of b.edges)if(separate(a,b,cross(e,f)))return false
   // Edge normals remain valid when the triangles are coplanar.

@@ -1,7 +1,7 @@
 import { type V, sub, cross, unit } from '../../vessel/geometry'
 import type { Yard } from '../../urban/admiralty/works'
 import { basalt } from '../summits/section'
-import { fracture } from '../summits/glacierRock'
+import { fracture, weather } from '../summits/glacierRock'
 import { type Book, type Volume, interval } from './plan'
 import { type Bed, type Shelf, buttresses } from './escarpmentPlan'
 
@@ -70,6 +70,7 @@ function outcrop({seed,rows}:Bed,solid:Volume[]){
     else solid.push(interval(low,high,back,front,a[0],b[0]))
   }
 
+  weather(rays.map((_,i)=>rings.map(ring=>ring[i])),true)
   const heel:V=[(base[1]+base[2])/2,base[0],(base[3]+base[4])/2]
   const summit:V=[(last[1]+last[2])/2,last[0],(last[3]+last[4])/2]
   return (d:Yard)=>{

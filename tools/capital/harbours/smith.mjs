@@ -18,7 +18,8 @@ for(const {name,solid:boxes,draw}of list){
 const [mx,mz,u,v,slab,hi]=union(boxes)
 const zones=boxes.map(([x,z,u,v,a,b])=>[x-u,x+u,a,b,z-v,z+v])
 const cuts=site==='ice'?(await library('summits/glacierPlan.ts')).lanes.map(({x,u,head,stop})=>
-    [x-u+25,x+u-25,-173.42,head,stop+38,-832]):[]
+    [x-u+25,x+u-25,-173.42,head,stop+38,-832]):site==='alpine'?[
+    [-1160,-820,134.6,335,-1055,-251]]:[]
 const bounds=[mx-u,mx+u,slab,hi,mz-v,mz+v]
 console.log(name,boxes.length,'bounds',bounds)
 const eps=.00001

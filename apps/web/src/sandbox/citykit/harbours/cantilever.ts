@@ -34,7 +34,7 @@ export function cantilever(book:Book) {
     interval(-204,204,-293,-221,-1,41),
   ],neck)
   book('west graving shelf',[
-    interval(-1432,-553,-1295,-496,20,135),
+    interval(-1432,-553,-1295,-496,20,134.4),
     interval(-1354,-620,-1240,-557,-95,21),
     interval(-1316,-692,-1151,-630,-157,-91),
     interval(-1265,-711,-503,-251,64,134.4),
@@ -48,7 +48,7 @@ export function cantilever(book:Book) {
     interval(-1429,-557,-1217,-597,363,454),
     interval(-1360,-581,-1193,-935,445,497.4),
     interval(-1140,-865,-1193,-919,491,554)
-  ],hanger)
+  ],hangar)
   supports(book,-646,'truss bearing',[
     [-1100,-886,66,-156],[-1085,-665,48,-156],[-933,-1177,68,-94],
     [-271,-814,64,-125],[239,-831,63,-125],[179,-931,62,-74],
@@ -95,7 +95,7 @@ function trunk(d:Yard) {
       const z=-809+e*141
       for(let i=0;i<3;i++){
         const p=x+s*(i-1)*32
-        d.t.beam(stress,[p,-88,z],[p,62,z+e*83],33,19,1.17)
+        d.t.beam(stress,[p,-36,z],[p,47,z+e*83],33,19,1.17)
         box(iron,p,61,z+e*78,24,42,32,.89)
       }
       box(weld,x,-101,z-e*8,101,37.22,28,.67)
@@ -195,7 +195,7 @@ function promontory(d:Yard){
 
 // Two 580 m long buttresses take the entire lift shop. The cut back
 // beneath the hood and its shutter is a working volume, over 220 m tall.
-function hanger(d:Yard){
+function hangar(d:Yard){
   const {box,mid,fine}=d
   for(const s of sides){
     const x=s<0?-1330:-655
@@ -262,5 +262,5 @@ function hanger(d:Yard){
     }
   }
   slab(d,[-988,394,318,36,6],-605.65,-601,cast,1.52)
-  legend(d,'RANGE   04',-988,394,-600.98,257,21,daylight)
+  legend(d,'RANGE',-988,394,-600.98,257,21,daylight)
 }

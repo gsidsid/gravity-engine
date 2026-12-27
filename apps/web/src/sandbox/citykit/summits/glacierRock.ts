@@ -1,5 +1,6 @@
 import { metal } from '../../port/metalwork'
-import { type Coating, type V, cross, sub, dot, unit, add, Z } from '../../vessel/geometry'
+import { substanceOf } from '../../light/stock'
+import { type Coating, type V, cross, sub, dot, unit, add, mul, Z } from '../../vessel/geometry'
 import type { Yard } from '../../urban/admiralty/works'
 import { slab, lanes, box, type Lane, type GlacierBox } from './glacierPlan'
 import { basalt, trench, marine, seal, nickel, rescue, sodium } from './section'
@@ -50,7 +51,7 @@ const strata:Coating[][]=[
   [0x82969d,0x8f9da3,0x8c9b9d,0x8e9ca2],
 ].map(row=>row.map(metal.grit))
 
-type Slice = { x:number, front:V[], back:V[], crest:V }
+type Slice = { x:number, front:V[], back:V[], crest:V, ridge:V[] }
 type Strip = { row:Slice[], lane?:Lane }
 let cache:Strip[]|undefined
 
@@ -71,6 +72,24 @@ function fault(x:number,y:number){
   const slip=x+.32*y+field(x*.016,y*.021)*11
   return Math.max(0,1-Math.abs(slip+1482)/39,1-Math.abs(slip+863)/61,
     1-Math.abs(slip+427)/47,1-Math.abs(x-.24*y+1432)/24)
+}
+
+// The long stretch from the last bedding plane to the high point used
+// to be a single smooth ramp. Windward and leeward cornices break up
+// at different intervals. They cannot exceed either endpoint's survey.
+function shoulder(base:V,peak:V) {
+  const [x,y,z]=base
+  const points=[base]
+  for(let j=1;j<6;j++){
+    const t=j/6,w=x===-1940||x===-252?0:4*t*(1-t)
+    const q=mix(z,peak[2],t)
+    const shear=field((x+.4*q)/38,(q-.47*x)/31)
+    const chip=field((x-.36*q)/17,(q+.32*x)/15)
+    const run=t+w*(.047*shear+.025*chip)
+    const rise=t+w*(.038+.122*shear-.091*chip)
+    points.push([x,mix(y,peak[1],rise),mix(z,peak[2],run)])
+  }
+  return points
 }
 
 // Keep x monotonic and rise monotonic within each column. Sampling the
@@ -118,7 +137,8 @@ function slice(a:Section,b:Section,t:number,lane?:Lane):Slice {
     back.push([x,by,bz])
   }
   const crest:V=[x,high,mix(front[end][2],back[end][2],.43+.18*rake)]
-  return {x,front,back,crest}
+  const ridge=[...shoulder(front[end],crest),crest,...shoulder(back[end],crest).reverse()]
+  return {x,front,back,crest,ridge}
 }
 
 function strips() {
@@ -131,29 +151,84 @@ function strips() {
     const row:Slice[]=[]
     for(let j=0;j<=n;j++){
       const t=j===n||j===0?j/n:(j+.224*Math.sin(j*67.43+i*3.67))/n
-      row.push(slice(a,b,t,lane))
+      row.push(!j&&i>1?out[i-2].row.at(-1)!:slice(a,b,t,lane))
     }
     out.push({row,lane})
   }
+  // Shared end columns also share their normal and mineral gradient.
+  const columns=out.flatMap(({row},i)=>i?row.slice(1):row)
+  weather(columns.map(({front,ridge,back})=>[
+    ...front.slice(0,-1),...ridge,...back.slice(0,-1).reverse()
+  ]))
   cache=out
   return out
 }
 
-// Draw the two facets of a fractured bedding plane with the same
-// vertex normal along the shared diagonal. Interrupt the highlight at
-// an actual break. Uncut rock carries no manufactured panel channels.
-export function fracture(d:Yard,a:V,b:V,c:V,e:V,key:number) {
+// Use the stone's actual coordinates for mineral bands and ice scoring.
+// The field is shared at adjacent triangles, including the opposite sides
+// of the ridge. An open quarry cut or pressure jacket keeps its own normals.
+const patina=new WeakMap<V,{guide:V,colour:V}>()
+export function weather(columns:V[][],closed=false) {
+  const last=columns.length-1
+  for(let i=0;i<=last;i++){
+    const left=columns[i?i-1:closed?last:0],right=columns[i<last?i+1:closed?0:last]
+    const row=columns[i]
+    for(let j=0;j<row.length;j++){
+      const p=row[j],[x,y,z]=p
+      const across=sub(right[j],left[j]),along=sub(row[Math.min(j+1,row.length-1)],row[Math.max(0,j-1)])
+      const n=unit(cross(across,along))
+      const bed=field((x-.37*y+.26*z)/126,(y-.41*z)/83)
+      const quartz=field((x+.23*z)/53,(y+.27*x-.36*z)/41)
+      const rake=field((x+.67*z)/24,(z-.56*y)/20)
+      const guide=unit(add(n,[.091*rake,.134*quartz+.092*rake,.073*bed]))
+      const level=Math.max(30,Math.min(123,67+28*bed+17*quartz+9*rake+15*n[1]-29*fault(x,y)))
+      patina.set(p,{guide,colour:[(level+6*quartz)/255,(level+9+4*bed)/255,(level+14-5*quartz)/255]})
+    }
+  }
+}
+
+// Constrain each lighting normal to within 15 degrees of the true face.
+// This blends snow across shallow folds without rounding a split ridge.
+function normal(p:V,n:V) {
+  const h=patina.get(p)?.guide
+  if(!h)return n
+  const c=dot(n,h)
+  if(c>=.968)return h
+  if(c<=.26)return n
+  const slope=.259*Math.min(1,(c-.26)/.28)/Math.sqrt(1-c*c)
+  return unit(add(mul(n,1-c*slope),mul(h,slope)))
+}
+
+// Keep the same face stock at all three corners. Mix the fresh fracture
+// with the weathered deposit per vertex, through the public Shell API.
+const coatings=new WeakMap<Yard['t'],Yard['t']>()
+function exposed(source:Yard['t']) {
+  const cached=coatings.get(source)
+  if(cached)return cached
+  const shell:typeof source=Object.create(source)
+  shell.vertex=function(p,n,coat,u=-1,v=-1){
+    const f=patina.get(p)
+    if(!f)return source.vertex(p,n,coat,u,v)
+    const rgb=coat[0]
+    const r=Math.round(mix(f.colour[0]*255,rgb>>16&255,.14))
+    const g=Math.round(mix(f.colour[1]*255,rgb>>8&255,.14))
+    const b=Math.round(mix(f.colour[2]*255,rgb&255,.14))
+    return source.vertex(p,n,[(r<<16)|(g<<8)|b,coat[1],coat[2]],u===-1?-1-substanceOf(rgb):u,v)
+  }
+  coatings.set(source,shell)
+  return shell
+}
+
+function stone(d:Yard,a:V,b:V,c:V,coat:Coating){
   const n=unit(cross(sub(b,a),sub(c,a)))
-  const m=unit(cross(sub(c,a),sub(e,a)))
-  const merge=dot(n,m)>.68,mid=merge?unit(add(n,m)):n
-  const slope=(n[1]+m[1])*.5
-  const x=(a[0]+c[0])/2, y=(a[1]+c[1])/2
-  const vein=field((x-.39*y)/126,y/83)+.36*field(x/47,(y+.21*x)/36)
-  const shade=vein+.46*slope-.9*fault(x,y)
-  const stone=shade<-.52?0:shade<-.08?1:shade<.42?2:shade<.82?3:4
-  const coat=strata[stone][(key^(key>>4))&3]
-  d.t.face([a,b,c],coat,n,[mid,n,mid])
-  d.t.face([a,c,e],coat,m,merge?[mid,mid,m]:[m,m,m])
+  exposed(d.t).face([a,b,c],coat,n,[normal(a,n),normal(b,n),normal(c,n)])
+}
+
+export function fracture(d:Yard,a:V,b:V,c:V,e:V,key:number) {
+  const tone=patina.get(a)?.colour[1]??.3
+  const coat=strata[Math.min(4,Math.max(0,Math.floor(11*tone-1)))][(key^(key>>4))&3]
+  stone(d,a,b,c,coat)
+  stone(d,a,c,e,coat)
 }
 
 // The heat-recovery gallery occupies a real pocket, opened through five
@@ -219,8 +294,8 @@ export function bedrock(d:Yard) {
         fracture(d,b.back[j],a.back[j],a.back[j+1],b.back[j+1],key+j*13)
       }
       if(open)scar(d,a,b)
-      fracture(d,a.front[end],b.front[end],b.crest,a.crest,key)
-      fracture(d,a.crest,b.crest,b.back[end],a.back[end],key+11)
+      for(let j=1;j<a.ridge.length;j++)
+        fracture(d,a.ridge[j-1],b.ridge[j-1],b.ridge[j],a.ridge[j],key+j*11)
       if(lane){
         const {roof,rear,rock}=lane
         const back=(x:number,y:number):V=>[x,y,rear]

@@ -16,9 +16,6 @@ const range={x,z,radius:5520}
 const local=(a,b)=>[(a-x)*c-(b-z)*s,(a-x)*s+(b-z)*c]
 const heights=(a,b)=>Math.round(elevation(map,x+a*c+b*s,z-a*s+b*c)-y)
 const mass=[],streets=[],pads=[],profile=[]
-if(region&&mission==='snowport')for(const k of city.wards){
- const [a,b]=local(k[0],k[1]);if(Math.abs(a+1230)<780&&Math.abs(b+1830)<225) console.log('ward',a,b,k.join(','),city.houses.length)
-}
 const round=q=>Math.round(q*100)/100
 for(const {base,block:[a,b,u,v,h]} of structures(site,range)){
  const [p,q]=local(a,b)
