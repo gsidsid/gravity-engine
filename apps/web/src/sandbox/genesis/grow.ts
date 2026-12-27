@@ -79,6 +79,8 @@ export type Plant = {
   genome: Genome
   /** Leaves that grew and are not in the list, see `sample`. */ skipped: number
   /** Width of the needles of a twig drawn as one ribbon, per needle. */ full?: number
+  /** How much longer than grown its leaves are, to stand for those left out. */
+  swollen?: number
   /** Whole flowers, for those who draw each as one card. */ heads?: Head[]
 }
 export type Head = { at: P; up: P; size: number; key: Key; petals: number }
@@ -151,6 +153,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     full = Math.min(4, Math.sqrt(want / more))
   out.full = Math.min(4, Math.sqrt(want))
   const small = Math.min(1.6, full) * Math.min(1.25, pow(height / g.height_m, 0.3))
+  out.swollen = small
   const toX = at.toLight[0] * (0.18 * g.seek),
     toY = at.toLight[1] * (0.18 * g.seek),
     toZ = at.toLight[2] * (0.18 * g.seek)

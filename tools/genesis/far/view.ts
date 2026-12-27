@@ -23,6 +23,7 @@ import { fragmentSource, vertexSource } from '../../../apps/web/src/sandbox/land
 import { castCrowns, coverExtent } from '../../../apps/web/src/sandbox/land/scatter'
 import { treeFragment, treeVertex } from '../../../apps/web/src/sandbox/land/tree'
 import { boughs, cards } from '../../../apps/web/src/sandbox/light/growth'
+import { leafGLSL } from '../../../apps/web/src/sandbox/light/leaf'
 import { surfaceOutputs } from '../../../apps/web/src/sandbox/light/glsl'
 
 // The shaders of the game with a plain sun, sky and haze in place of the light
@@ -144,18 +145,22 @@ castCrowns(patches as never, shade, size, sun.x, sun.y, sun.z)
 if (plain) shade.fill(0)
 const cover = new RawTexture(shade, size, size, Constants.TEXTUREFORMAT_RG, scene, true, false, 3)
 const defines = [bend(), '#define WOODLAND']
-const uniforms = ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'tick', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
+const uniforms = ['lens', 'lensAt', 'frame_', 'world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'tick', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
 const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', 'roots', 'leafage', 'sprigs', 'limbs', 'bodies', 'habits', 'records', 'plots']
 
 const lit = String.raw`
+uniform highp mat4 lens;uniform highp vec3 lensAt;uniform highp vec2 frame_;
 vec3 shown_;
 const vec3 SUN=vec3(3.1,2.8,2.35),SKY=vec3(.30,.40,.56);
 vec3 airy(vec3 c,float d){float k=1.-exp(-d*.00016);return mix(c,vec3(.50,.62,.78),k);}
+${leafGLSL}
 void lumenSurface(vec3 n,vec3 albedo,float rough,float metal,float sunlit,float ao,float kind,float frame){
   float l=dot(n,sun);
-  // As in light/passes.ts: what a leaf lets through is yellower.
-  vec3 direct=kind>2.5?max(0.,l)+max(0.,-l)*.69*vec3(.9,1.1,.45):vec3(max(0.,l));
-  shown_=airy(albedo*(SUN*direct*sunlit+SKY*ao*(.62+.38*n.y)+.05*ao),1./gl_FragCoord.w);
+  // Leaves as in light/passes.ts, on the scale of this plain light.
+  vec4 at_=inverse(lens)*vec4(gl_FragCoord.xy/frame_*2.-1.,gl_FragCoord.z*2.-1.,1.);
+  vec3 V=normalize(lensAt-at_.xyz/at_.w),direct=albedo*max(0.,l),sky=albedo*SKY*ao*(.62+.38*n.y);
+  if(kind>2.5){direct=leafSun(n,V,sun,albedo,rough)*3.14159;sky+=albedo*leafThin*.6*SKY*ao*(.62-.38*n.y);}
+  shown_=airy(SUN*direct*sunlit+sky+.05*ao*albedo,1./gl_FragCoord.w);
 }
 `
 const only = 'precision highp float;uniform vec3 only;'
@@ -293,6 +298,7 @@ async function shoot(s: Shot) {
     wind.set(0, 0, s.time ?? 0, s.wind ?? 0)
     air.update({ time_s: s.time ?? 0, origin_m: [0, 0, 0], wind_m_s: [s.wind ?? 0, 0, 0.3 * (s.wind ?? 0)], gust_m_s: 0, density_kg_m3: 1.2, movers: [], jets: s.jet ? [{ at: s.jet, along: [0, -1, 0], thrust_n: 900000, speed_m_s: 2800, radius_m: 0.8, ground_m: land(s.jet[0], s.jet[2]) }] : [] })
     for (const m of materials) {
+      m.setMatrix('lens', scene.getTransformMatrix()).setVector3('lensAt', camera.globalPosition).setVector2('frame_', new Vector2(engine.getRenderWidth(), engine.getRenderHeight()))
       m.setVector3('sun', sun).setVector4('prevailing', wind).setFloat('tick', f % 64).setVector2('direction', direction).setVector3('climateAir', climate).setVector3('only', alone)
       air.bind(m as never)
       m.setVector4('laden', new Vector4(s.laden ?? 0, 0, 0.2, 0)).setVector4('ladenPlace', new Vector4()).setVector4('ladenTone', new Vector4(0.86, 0.885, 0.92, 0.82)).setArray4('ladenScars', new Array(16).fill(0))
