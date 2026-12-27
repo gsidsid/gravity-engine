@@ -34,6 +34,12 @@ export type Patch = {
   yMax: number
   trees: number[]
 }
+/** Trees with room for a wide crown, or the widest of those that can live there. */
+const spreading = (list: ReturnType<typeof rivals>) => {
+  const reach = (r: (typeof list)[number]) => (natives[r.species].form === 'boughs' ? natives[r.species].genome.reach : 0)
+  const most = Math.min(0.42, Math.max(0, ...list.map(reach)))
+  return list.filter((r) => reach(r) >= most)
+}
 /** Herbs and mats stand between the grass, see `groundcover.ts`. */
 const shrubby = (list: ReturnType<typeof rivals>) =>
   list.filter(({ species: s }) => {
@@ -206,8 +212,10 @@ export function* scattering(data: LandData, climate: Float32Array) {
           0.55 * read.cover(2) +
           0.1 * read.cover(3) +
           0.55 * read.cover(1) * smooth((moist - 0.55) / 0.25)
+        // A survey without a yearly mean reads as 200 K.
+        const yearly = read.yearly() > 200 ? read.yearly() : undefined
         /** What a root finds here. */
-        const site = (shade = 0) => ({ kelvin, moist, rock, slope, shade, marsh: read.cover(2) })
+        const site = (shade = 0) => ({ kelvin, yearly, moist, rock, slope, shade, marsh: read.cover(2) })
         const sparse = 1 - smooth((d - 1840) / 4150)
         if (
           kelvin > 270 &&
@@ -269,18 +277,25 @@ export function* scattering(data: LandData, climate: Float32Array) {
         const short = thirst(moist)
         const life = sown(data, x, z, read.cover(5), moist, read.laid())
         const dry = parched(data, moist)
-        // In grass a few trees got away from fire and grazing. Most of them stand
-        // in loose groups, far apart, and more of them where the ground is moist.
-        // Where summers are colder than that no tree stands without a wood.
+        // Fire, grazing and drought keep trees out of grass. A rare one got away. The
+        // rest stand in loose groups where water gathers. Hot grassland with a
+        // dry season bears more of them, far apart. Where summers are colder than
+        // that no tree stands without a wood.
         const grass = read.cover(0) + 1.6 * read.cover(2) + 0.55 * read.cover(3) + 0.35 * read.cover(4)
         const group = smooth((noise(X / 71 + 40.3, Z / 71 + 9.7) - 0.79) / 0.09)
-        const lone = grass * (1 - stand) * alive * sparse * smooth((moist - 0.2) / 0.3) * smooth((kelvin - 276.5) / 4) * (0.0012 + 0.055 * group)
+        const open = 1 - smooth((stand - 0.02) / 0.2)
+        const rooted = grass * open * alive * sparse * smooth((moist - 0.2) / 0.3) * smooth((kelvin - 276.5) / 4)
+        const savanna = smooth((kelvin - 293) / 6) * (1 - smooth((moist - 0.6) / 0.15))
+        const rare = rooted * (0.0002 + savanna * (0.0008 + 0.006 * group)),
+          watered = rooted * 0.055 * group
         const scrub =
           life * (bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp) + 0.42 * margin + 1.1 * thick)
         const density =
           life *
-          (0.66 * stand * stand * (1 + 0.7 * thick) * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + 0.07 * margin + lone)
-        let tall: ReturnType<typeof rivals> | undefined, roof: typeof tall, low: typeof tall, shrub: typeof tall, below: typeof tall
+          (0.66 * stand * stand * (1 + 0.7 * thick) * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + 0.07 * margin * (1 - open) + rare + watered)
+        /** Rain and soil decide how high trees get. */
+        const thrive = (0.55 + 0.45 * smooth((moist - 0.25) / 0.35)) * (0.7 + 0.3 * smooth(read.depth() / 0.5))
+        let tall: ReturnType<typeof rivals> | undefined, wide: typeof tall, roof: typeof tall, low: typeof tall, shrub: typeof tall, below: typeof tall
         // Shrubs and trees each come in a fixed order, and the density says how
         // many of them there are. So a change of it never moves the others.
         const start = lot(seed + 47, i, j, 0),
@@ -305,6 +320,8 @@ export function* scattering(data: LandData, climate: Float32Array) {
           // Without water to spare they keep to hollows.
           if (short > 0 && rand() > 1 - short * (1 - hollow(data, ...owner.to(xx, zz)) ** 2)) continue
           const own = settle(shrub, seed, xx, zz)
+          // Young trees need the wood around them. Out in the grass they are eaten.
+          if (own >= 0 && natives[own].tree && lot(seed + 131, i, j, t)() < open) continue
           if (own >= 0) emit(xx, zz, heightOf(own, height / 2.25, seed, xx, zz), own, rand())
         }
         for (let t = 0; t < trees; t++) {
@@ -329,6 +346,20 @@ export function* scattering(data: LandData, climate: Float32Array) {
               top = Math.max(...fit.map((r) => natives[r.species].genome.height_m))
             roof = fit.filter((r) => natives[r.species].genome.height_m > 0.6 * top)
           }
+          // In the open a crown has light on all sides, and wind and drought from
+          // all sides too: it grows wide and stays low.
+          const lone = lot(seed + 113, i, j, t)() < open
+          if (lone) {
+            const [here, down] = owner.to(xx, zz)
+            const wet = Math.max(hollow(data, here, down) ** 2, 1 - smooth((elevation(data, here, down) - sea - 1) / 3))
+            if (lot(seed + 127, i, j, t)() * (rare + watered) > rare + watered * wet) continue
+            wide ??= spreading((tall ??= rivals(site(0.9 * rich), 'tall')))
+            const kind = settle(wide, seed, xx, zz)
+            if (kind < 0) continue
+            const most = Math.min(1, 11 / natives[kind].genome.height_m)
+            emit(xx, zz, most * thrive * heightOf(kind, 0.2 + 0.8 * v, seed, xx, zz), kind, rand())
+            continue
+          }
           const won = settle(high ? roof! : (tall ??= rivals(site(0.9 * rich), 'tall')), seed, xx, zz, was)
           // No tree that is known lives here.
           if (won < 0) continue
@@ -338,6 +369,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
           const age = 1 - (1 - smooth((stand + 0.25 * v) / 0.4)) * 0.75
           const height =
             age *
+            thrive *
             (kind < 4 ? large * (kind === 3 ? 0.789 : 1) : heightOf(kind, large / 20, seed, xx, zz))
           emit(xx, zz, height, kind, rand())
           if (height > 5 && d < 2600) {

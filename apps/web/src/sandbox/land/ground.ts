@@ -958,8 +958,10 @@ void main(){
   float woods=biome.w*smoothstep(320.,1150.,range);
   Roof wood=Roof(0.,vec3(0.),vec3(0.),1.,0.);
   if(woods>.015){
+    // As mild() in genesis/settle.ts, which chose the single trees.
+    float mild_=biome.z-.5*max(0.,biome.z-max(200.+127.5*lasting.w,lasting.w<.004?biome.z:0.)-8.);
     vec3 even=normalize(side.xyz);
-    wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),biome.xz);
+    wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),vec2(biome.x,mild_));
     // Woods of dry country are open and pale.
     vec3 crowns=wood.hue*(1.+.8*sere_)*(.3+.85*smoothstep(.08,.85,wood.depth));
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
