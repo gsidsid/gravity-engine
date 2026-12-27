@@ -142,6 +142,48 @@ function busy(cover: Uint8Array) {
   return false
 }
 
+/** One worker owns its copy. The source serves terrain, contact and the
+ * next lane, so never transfer (or mutate) it. Browser cloning otherwise
+ * copies every shared backing store in one uninterrupted postMessage. */
+function* packet(data: Survey, climate: Float32Array) {
+  const transfer: ArrayBuffer[] = []
+  const seat = data.seat
+  const chunk = 1024 * 1024
+  if (!seat?.cover || seat.cover.byteLength < chunk) return { data, climate, transfer }
+  let room = chunk
+  function* copy(source: ArrayBufferView) {
+    const bytes = new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
+    const output = new Uint8Array(bytes.length)
+    transfer.push(output.buffer)
+    for (let at = 0; at < bytes.length;) {
+      const size = Math.min(room, bytes.length - at)
+      output.set(bytes.subarray(at, at + size), at)
+      room -= size
+      at += size
+      if (!room) {
+        yield
+        room = chunk
+      }
+    }
+    return output.buffer
+  }
+  const request: Survey = {
+    ...data,
+    // Even the short axes can be views into a complete region.
+    axis: data.axis.slice(),
+    south: data.south?.slice(),
+    vertices: new Float32Array(yield* copy(data.vertices)),
+    biomes: data.biomes && new Float32Array(yield* copy(data.biomes)),
+    soils: data.soils && new Uint8Array(yield* copy(data.soils)),
+    seat: {
+      step: seat.step,
+      heights: new Float32Array(yield* copy(seat.heights)),
+      cover: new Uint8Array(yield* copy(seat.cover)),
+    },
+  }
+  return { data: request, climate: new Float32Array(yield* copy(climate)), transfer }
+}
+
 export function* sow(
   data: Survey,
   climate: Float32Array,
@@ -188,8 +230,10 @@ export function* sow(
           stop()
           wake?.()
         }
-        worker.postMessage({ data: request, climate, sun, lane, lanes,
-          atlas: lane === Math.min(1, lanes - 1) ? atlas : 0, shoots: lane ? 0 : shoots } satisfies Request)
+        const copy = yield* packet(request, climate)
+        if (failed) break
+        worker.postMessage({ data: copy.data, climate: copy.climate, sun, lane, lanes,
+          atlas: lane === Math.min(1, lanes - 1) ? atlas : 0, shoots: lane ? 0 : shoots } satisfies Request, copy.transfer)
         yield
       }
       while (patient() && !failed && done < lanes) {

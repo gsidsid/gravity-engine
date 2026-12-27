@@ -207,3 +207,45 @@ test('the first actual stand starts the sheets once, and only a live wait can wa
   assert.deepEqual([starts, wakes], [1, 2])
   failed.task.return()
 })
+
+test('sowing yields while copying a large survey, transfers only owned bytes and leaves the live arrays attached', (t) => {
+  const original = globalThis.Worker
+  globalThis.Worker = class {}
+  t.after(() => {
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  const shared = new ArrayBuffer(4096)
+  const data = {
+    axis: new Float64Array(shared, 8, 3).fill(3),
+    south: new Float64Array(shared, 32, 3).fill(9),
+    vertices: new Float32Array(shared, 128, 36).fill(17),
+    biomes: new Float32Array(shared, 384, 72).fill(0.3),
+    soils: new Uint8Array(shared, 768, 108).fill(72),
+    seat: { step: 16, heights: new Float32Array(300 ** 2).fill(12), cover: new Uint8Array(300 ** 2 * 27).fill(151) },
+  }
+  const climate = new Float32Array(shared, 1024, 36).fill(20)
+  const jobs = []
+  const create = () => ({
+    postMessage(request, transfer) {
+      const packet = structuredClone(request, { transfer })
+      assert.equal(transfer.length, 6)
+      assert.ok(transfer.every(buffer => buffer.byteLength === 0))
+      jobs.push(packet)
+    },
+    terminate() {},
+  })
+  const task = sow(data, climate, undefined, 0, create, () => () => {})
+  assert.equal(advance(task, 0), false)
+  assert.equal(jobs.length, 0, 'the first slice cannot copy the entire survey')
+  assert.equal(advance(task, 1000), false)
+  assert.ok(jobs.length)
+  for (const job of jobs) {
+    assert.deepEqual(job.data, data)
+    assert.deepEqual(job.climate, climate)
+    assert.equal(job.data.axis.buffer.byteLength, data.axis.byteLength)
+  }
+  assert.equal(data.seat.cover.byteLength, 300 ** 2 * 27)
+  assert.equal(shared.byteLength, 4096)
+  task.return()
+})
