@@ -1,0 +1,105 @@
+import type { Gate } from '../../citykit/mobility/interlock'
+import { allowance, wrap, type Driving, type Ring } from '../../citykit/mobility/rampRing.ts'
+import { pavement } from '../../citykit/mobility/rampSurface.ts'
+import { turn, type Turn } from '../../citykit/mobility/rampTurn.ts'
+import { mouthSpeed, streetMouth } from './servicePath'
+import type { Lane, Schedule } from './rampSeats'
+
+export type Crossing={ring:Ring,enter:Turn,exit:Turn}
+type Travel={lane:Lane,plan:Schedule}
+type Line={legs:Travel[],transfers:Crossing[],width:number}
+const space=(a:number,b:number,m:number)=>Math.abs(a-b-m*Math.round((a-b)/m))
+
+export function routes(rings:Ring[],plans:Schedule[]):Line[]{
+  const surfaces=new Map<Gate['arms'][number],ReturnType<typeof pavement>>()
+  return [4.5,9.9].map(width=>{
+    const road=(i:number,hand:number)=>{
+      const plan=plans[i]
+      return {plan,lane:plan.lanes.find(l=>l.side===hand*width)!}
+    }
+    const legs=[road(0,1),road(1,1),road(1,-1),road(0,-1)]
+    function bridge(i:number,from:number,to:number){
+      const ring=rings[i]
+      function path(s:number,enter:boolean){
+        const arm=ring.gate.arms.find(a=>a.s===s)!
+        let bed=surfaces.get(arm)
+        if(!bed)surfaces.set(arm,bed=pavement(ring,arm))
+        return turn(ring,arm,bed,width,enter,128+streetMouth,mouthSpeed)
+      }
+      return {ring,enter:path(from,true),exit:path(to,false)}
+    }
+    return {legs,transfers:[bridge(0,-1,1),bridge(1,-1,-1),bridge(0,1,-1)],width}
+  })
+}
+
+// Follow one plate out of the covered garage, through both rings and
+// back to the opposite loading aisle. Station time zero of each road is
+// when the vehicle pulls away on the upper deck. Four lower landings,
+// including their settling dwell, remain part of the road timetable.
+export function itinerary(line:Line,offset:number,clocks?:Map<Ring,Driving>){
+  let time=offset,wheel=0,yaw=0
+  const moves:({start:number,first:number,last:number,wheel:number,yaw:number}&Travel)[]=[]
+  const rides:({phase:number,lap:number,first:number,last:number,wheel:number,yaw:number}&Crossing)[]=[]
+  for(const [i,{lane,plan}] of line.legs.entries()){
+    const first=time-lane.before,last=time+lane.road.duration+lane.after
+    moves.push({start:time,first,last,wheel,yaw,lane,plan})
+    wheel+=plan.grade.extent-2*streetMouth
+    const link=line.transfers[i]
+    if(!link)continue
+    const {ring,enter,exit}=link,phase=last-enter.joint
+    const lap=clocks?.get(ring)?.lap??0
+    const end=phase+lap+exit.joint
+    rides.push({...link,first:last,last:end,phase,lap,wheel,yaw})
+    wheel+=enter.wheel+ring.odometer(exit.q+ring.length)-ring.odometer(enter.q)+exit.wheel
+    yaw+=enter.heading+ring.yaw(exit.q+ring.length)-ring.yaw(enter.q)+exit.heading
+    time=end+line.legs[i+1].lane.before
+  }
+  return {moves,rides,width:line.width}
+}
+export type Tour=ReturnType<typeof itinerary>
+export type Ride=Tour['rides'][number]
+
+// Each belt traversal is an integral number of launch intervals. Zero
+// laps therefore give the same relative arrival times modulo the cycle.
+// Select the shortest cadence that clears all lifts and separates the
+// conflicting turn pairs, including a full early or late gap adjustment.
+export function cadence(lines:Line[]){
+  const min=Math.max(148,Math.ceil(Math.max(...lines.flatMap(p=>p.legs.map(l=>l.lane.cycle))))+1)
+  const [a,b]=lines.map(p=>itinerary(p,0).rides.map(q=>q.phase))
+  let best={period:min,offset:0,clear:0}
+  for(let p=min;p<=min+245;p++){
+    const local=Math.min(space(a[0],a[2],p),space(b[0],b[2],p))
+    if(local<best.clear)continue
+    for(let i=0;i<p;i++){
+      const clear=Math.min(local,space(a[0],b[0]+i,p),space(a[2],b[0]+i,p),
+        space(a[0],b[2]+i,p),space(a[2],b[2]+i,p),space(a[1],b[1]+i,p))
+      if(clear>best.clear)best={period:p,offset:i,clear}
+    }
+    if(best.clear>=30)return best
+  }
+  return best
+}
+
+// Ordinary traffic continues between the reserved turns. Allocate the
+// existing number of through cars proportionally to the free time in
+// each interval. At the slowest point even 3.4 s is a 15 m spacing.
+export function openings(ring:Ring,clock:Driving,period:number,plans:Tour[]){
+  const wave=plans.flatMap(plan=>plan.rides.filter(q=>q.ring===ring).map(q=>wrap(q.phase,period)))
+    .sort((a,b)=>a-b)
+  const guard=allowance+3.85
+  const slots=wave.map((x,i)=>({
+    first:x+guard,gap:(wave[i+1]??wave[0]+period)-x-2*guard,size:0
+  }))
+  const count=Math.ceil(ring.lanes[1].count/clock.groups)
+  for(let i=0;i<count;i++){
+    let candidate=slots[0],max=0
+    for(const p of slots){
+      const room=p.gap/p.size
+      if(room>max){max=room;candidate=p}
+    }
+    if(max<3.4)break
+    candidate.size++
+  }
+  return slots.flatMap(({first,gap,size})=>Array.from({length:size},(_,i)=>
+    wrap(first+(size===1?gap*.5:i*gap/(size-1)),period))).sort((a,b)=>a-b)
+}

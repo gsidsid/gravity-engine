@@ -21,6 +21,7 @@ import { expressLoops } from '../citykit/orbits/install'
 import { paving } from '../citykit/orbits/alignment'
 import { circulate } from '../citykit/orbits/traffic'
 import { interchange } from '../citykit/orbits/interchange'
+import { ramps } from './fleet/ramp'
 
 type Model = (g: Works, theme: PortTheme, lod: number) => void
 
@@ -250,6 +251,7 @@ export function* motorways(
   }
   const {draw,chunks} = structures(paths, city, theme, streets)
   const links = interchange(paths,chunks,registration)
+  const turns = ramps(city,chunks,links)
   const g = new Works()
   leaf(g, theme)
   // Upload yields before the thin instances are installed. Keep the
@@ -289,7 +291,8 @@ export function* motorways(
     update(time: number, eye: Eye) {
       count = platforms = 0
       const cars = moving(time, eye)
-      circulate(chunks,streets,time,eye,cars,links)
+      circulate(turns?.through??chunks,streets,time,eye,cars,links)
+      turns?.update(time,eye,streets,cars)
       cradle.isVisible = platforms > 0
       cradle.thinInstanceCount = platforms
       if (platforms) cradle.thinInstanceBufferUpdated('matrix')
