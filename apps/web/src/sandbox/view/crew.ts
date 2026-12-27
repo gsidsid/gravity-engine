@@ -77,6 +77,10 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    // immediately redirectable once controls open.
    const now=performance.now(),flying=now<flightUntil
    const launching=opening&&covered&&!first.port&&!passing&&!moved
+   // No fine tile can be shown before its opening ancestors. Don't let
+   // the contact worker leapfrog a still-queued coarse sibling. Only
+   // prepare() seeds packets without a pending subscriber set.
+   const parents=launching&&now<contactUntil&&queue.some(q=>q.kind==='tile'&&q.tile.level>0&&!pending.has(q))
    const depth=blind?ahead:departing||launching||flying?2:1
    for(let deep=0;deep<depth;deep++)hands.forEach((h,i)=>{
      // Nothing waits behind the pictures, which take seconds.
@@ -123,7 +127,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
        // During a survey move it can be the ONLY hand on visible tiles.
        if(!i&&(flying||launching)&&now<contactUntil&&!departing&&hands.length>1){
          if(q.kind==='tile'){
-           if((launching||!missing&&!unseated)&&q.tile.level>0)return
+           if(parents||(launching||!missing&&!unseated)&&q.tile.level>0)return
          }else if(q.kind!=='detail'&&q.kind!=='ground')return
        }
        // Don't queue a second planting strip behind a potentially slow first one.
