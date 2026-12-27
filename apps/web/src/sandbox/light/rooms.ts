@@ -211,7 +211,7 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
   vec3 c=h.paint*light*corner;
   if(h.shine>.15&&h.shine<1.){
     // Polished tops mirror the ceiling lights a little.
-    float f=.04+.96*pow(1.-max(0.,-dot(d,h.n)),5.);
+    float f=.04+.96*pow(1.-clamp(-dot(d,h.n),0.,1.),5.);
     c+=warm*power*f*h.shine*1.6;
   }
   return c+glow*power;
@@ -315,7 +315,7 @@ Pane paneAt(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 sunward
   }
   // Light through two sheets: what each surface sends back is lost, and the
   // body of the glass colours a longer way more.
-  float c=max(.02,d.z),inner=sqrt(1.-(1.-c*c)/2.31);
+  float c=clamp(d.z,.02,1.),inner=sqrt(1.-(1.-c*c)/2.31);
   float mirror=.04+.96*pow(1.-c,5.);
   vec3 tint=s1<.4?vec3(.84,.91,.87):s1<.62?vec3(.62,.76,.7):s1<.82?vec3(.56,.6,.62):vec3(.5,.61,.69);
   float coat=s1<.4?.07:s1<.62?.08:.12;

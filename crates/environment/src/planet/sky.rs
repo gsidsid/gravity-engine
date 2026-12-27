@@ -99,6 +99,15 @@ impl Planet {
         turn * (2. * fade((body.z / 0.3 + 1.) / 2.) - 1.)
     }
 
+    /// Moisture that the time of the year adds to the mean of a wet place, and
+    /// how far into its summer the place is, from 1 to -1.
+    pub fn season_at(&self, body: Vec3, t: i64) -> [f64; 2] {
+        let (summer, z) = (self.summer(body, t), body.z.abs());
+        // The rains of the tropics follow the sun.
+        let belt = fade((z - 0.05) / 0.12) * (1. - fade((z - 0.3) / 0.15));
+        [0.14 * summer * belt, summer]
+    }
+
     /// Pressure as a number from -1 in a high to 1 in a low. `air` drifts with
     /// the current that carries clouds and storms.
     pub(super) fn low(&self, air: Vec3, t: i64) -> f64 {
@@ -181,16 +190,14 @@ impl Planet {
         // Kelvins count from the melting point, and shrink with it.
         let above = |k: f64| (k - rain.melt_k) / rain.scale();
         let z = body.z.abs();
-        let summer = self.summer(body, t);
+        let [rains, summer] = self.season_at(body, t);
         let kelvin = self.usual_k(body, zone, t);
         // Lows are deep between the trade winds and the pole, and weak elsewhere.
         let track = 0.35 + 0.65 * fade((z - 0.4) / 0.2) * (1. - 0.4 * fade((z - 0.85) / 0.1));
         let air = self.air(body, t);
         let here = self.low(air, t);
         let low = track * here;
-        // The rains of the tropics follow the sun.
-        let belt = fade((z - 0.05) / 0.12) * (1. - fade((z - 0.3) / 0.15));
-        let moist = (zone.moist + 0.14 * summer * belt * fade(zone.moist / 0.3)).clamp(0., 1.);
+        let moist = (zone.moist + rains * fade(zone.moist / 0.3)).clamp(0., 1.);
         let km = d.radius_m / 60_000.;
         let patch = noise(
             &self.weather,
