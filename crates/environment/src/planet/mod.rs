@@ -983,17 +983,31 @@ impl Planet {
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
         // Snow that never melts buries land under one smooth dome of ice, from
         // the coast up. Only high mountains stand out of it.
-        let mut buried = 0.;
+        let (mut buried, mut foot) = (0., 1.);
         if sheet > 0. && shelf > 0. {
             let own = noise(&self.moisture, n * (d.radius_m / 9000.));
             let far = shelf / 0.3;
-            // It ends at the sea in a cliff, and thins out where summers melt it.
+            // It thins out towards the sea and where summers melt it.
             let thin = 1300. * (1. - sheet) + 60. * (1. - fade(shelf / 0.008));
             let top = 14. + 1150. * far / (far + 0.03).sqrt() * (1. + 0.02 * own) - thin;
             let gap = top - height;
+            // Over water its thin end breaks off, bay by bay, and leaves a cliff
+            // with a level top.
+            let afloat = fade((SEA_M + 4. - height) / 4.);
+            let whole = if afloat > 0. && top < SEA_M + 60. {
+                let bite = |wide: f64| noise(&self.moisture, n * (d.radius_m / wide));
+                let edge =
+                    28. + 9. * bite(900.) + 6. * bite(210.) + 2.5 * bite(60.) + 1.5 * bite(27.);
+                let in_ = top - SEA_M - edge;
+                // The cliff is ice down to its foot, some way out below the water.
+                foot = 1. - afloat * (1. - fade((in_ + 12.) / 6.));
+                1. - afloat * (1. - fade(in_ / 1.4))
+            } else {
+                1.
+            };
             if top > 0. {
-                buried = fade((gap + 5.) / 20.);
-                height += 0.5 * (gap + (gap * gap + 80.).sqrt()) * fade(top / 9.);
+                buried = fade((gap + 5.) / 20.) * foot;
+                height += 0.5 * (gap + (gap * gap + 80.).sqrt()) * fade(top / 9.) * whole;
             }
             slope *= 1. - buried;
             // What stood in the hollows is part of the ice.
