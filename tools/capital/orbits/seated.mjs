@@ -117,11 +117,12 @@ function expand(bounds,x,z){
   }
 }
 const west=name=>name.startsWith('west spur ')||/^subglacial teeth 9[56]$/.test(name)
+const ridge=name=>/^lee moraine |^eastern fault /.test(name)
 for(const {name,beds} of buttresses)for(const bed of beds){
-  if(!west(name+' '+bed.seed))continue
+  if(!west(name+' '+bed.seed)&&!ridge(name+' '+bed.seed))continue
   for(let i=1;i<bed.rows.length;i++){
     const [y,l,r,b,f]=bed.rows[i],[h,L,R,B,F]=bed.rows[i-1]
-    assert.ok(y>h&&l>=L&&r<=R&&b>=B&&f<=F,'unsupported west course '+bed.seed+' '+i)
+    assert.ok(y>h&&l>=L&&r<=R&&b>=B&&f<=F,'unsupported rock course '+bed.seed+' '+i)
   }
 }
 // The express is part of Frost, independent of the local street plan.
@@ -186,7 +187,7 @@ for(const [key,{profile,gate,mass}] of plans){
   assert.ok(footingDepth>0,key+' exposed pier toe '+footingDepth)
   let embed=Infinity, level=Infinity, crown=Infinity, samples=0,headroom=Infinity
   let joins=0,crossings=0,minWidth=Infinity
-  let shelves=0,tagged=0,reach=0,largest=0
+  let shelves=0,tagged=0,reach=0,largest=0,ridgeReach=0
   for(const {name,x,z,y,top,current} of footings){
     const grade=floor(x,z),ceiling=through(current,x,z,y)
     headroom=Math.min(headroom,ceiling-grade)
@@ -241,12 +242,15 @@ for(const [key,{profile,gate,mass}] of plans){
     }
     const width=Math.min(r-l,f-b)
     const extension=Math.max(0,...outline.map((v,i)=>v-toe[i]))
-    if(west(body.name)) {
-      reach=Math.max(reach,extension)
-      largest=Math.max(largest,width)
+    if(west(body.name)||ridge(body.name)) {
+      if(ridge(body.name))ridgeReach=Math.max(ridgeReach,extension)
+      else{
+        reach=Math.max(reach,extension)
+        largest=Math.max(largest,width)
+      }
       console.log(key,body.name,'grade width',+(r-l).toFixed(2),+(f-b).toFixed(2),'ledge',+extension.toFixed(2))
       if(extension>18)errors++
-    } else if(extension>40)console.log(key,body.name,'rear or east shelf',+extension.toFixed(2))
+    } else if(extension>18)console.log(key,body.name,'under slip',+extension.toFixed(2))
     minWidth=Math.min(width,minWidth)
     embed=Math.min(embed,bite)
     crown=Math.min(crown,high)
@@ -256,7 +260,7 @@ for(const [key,{profile,gate,mass}] of plans){
     }
   }
   if(!shelves||!tagged||largest<300)errors++
-  console.log(key,{tagged,shelves,reach,largest,samples,minimumTerrain:level,minimumEmbedment:embed,minimumOutcrop:crown,
+  console.log(key,{tagged,shelves,reach,ridgeReach,largest,samples,minimumTerrain:level,minimumEmbedment:embed,minimumOutcrop:crown,
     headroom,joins,crossings,minWidth,footingDepth})
 }
 assert.equal(errors,0)
