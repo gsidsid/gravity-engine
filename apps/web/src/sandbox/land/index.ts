@@ -36,7 +36,8 @@ import { coverExtent } from './scatter'
 import { seasonOf } from './sere'
 import { maskExtent } from './groundcover'
 import { bedSize } from './duff'
-import { prepare, reliefSize, wooded } from './groundwork'
+import { prepare, reliefSize, wooded, type Groundwork } from './groundwork'
+import { sharedSurvey } from './shared'
 import * as groundSource from './ground'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
@@ -103,72 +104,10 @@ export function createLand(
   )
   exp.name = 'Basin • skylight'
   exp.wrapU = exp.wrapV = Texture.CLAMP_ADDRESSMODE
-  const size = reliefSize
   const pipeline = pipelineOf(scene)
   const rays = !!pipeline
-  const skinMap = RawTexture.CreateRGBATexture(
-    paint.skin,
-    size,
-    size,
-    scene,
-    true,
-    false,
-    Texture.TRILINEAR_SAMPLINGMODE,
-  )
-  skinMap.name = 'Basin • mineral skin'
-  skinMap.wrapU = skinMap.wrapV = Texture.WRAP_ADDRESSMODE
-  skinMap.anisotropicFilteringLevel = 4
-  // Broken rock and its beds share one sampler, of which the ground has few.
-  const crags = new RawTexture2DArray(
-    paint.crags,
-    size,
-    size,
-    2,
-    Constants.TEXTUREFORMAT_RGBA,
-    scene,
-    true,
-    false,
-    Texture.TRILINEAR_SAMPLINGMODE,
-  )
-  crags.name = 'Basin • broken rock'
-  crags.wrapU = crags.wrapV = Texture.WRAP_ADDRESSMODE
-  crags.anisotropicFilteringLevel = 4
-  // The roof of far woods, and what they are made of in each climate.
-  const crowns = RawTexture.CreateRGBATexture(
-    paint.roof,
-    roofSize,
-    roofSize,
-    scene,
-    true,
-    false,
-    Texture.TRILINEAR_SAMPLINGMODE,
-  )
-  crowns.name = 'Basin • forest roof'
-  crowns.wrapU = crowns.wrapV = Texture.WRAP_ADDRESSMODE
-  crowns.anisotropicFilteringLevel = 4
-  const kinds = RawTexture.CreateRGBATexture(
-    paint.climates,
-    2 * seasons * tints,
-    tints,
-    scene,
-    false,
-    false,
-    Texture.BILINEAR_SAMPLINGMODE,
-  )
-  kinds.name = 'Basin • forest kinds'
-  kinds.wrapU = kinds.wrapV = Texture.CLAMP_ADDRESSMODE
-  const tile = RawTexture.CreateRGBATexture(
-    paint.veins,
-    size,
-    size,
-    scene,
-    true,
-    false,
-    Texture.TRILINEAR_SAMPLINGMODE,
-  )
-  tile.name = 'Basin • mineral relief'
-  tile.wrapU = tile.wrapV = Texture.WRAP_ADDRESSMODE
-  tile.anisotropicFilteringLevel = 4
+  const leased = acquirePaint(scene,paint,data.seed)
+  const {skinMap,crags,crowns,kinds,tile,duff,gravel} = leased.value
   // The light stage shades every pixel under a cloud. Without it the ground does so.
   const cover = pipelineOf(scene) ? undefined : cloudCoverOf(scene)
   const defines: string[] = [bend()]
@@ -225,25 +164,6 @@ export function createLand(
     guide.metadata = { districts: data.districts }
     if (settlement) settlement.guide = guide
   }
-  function substrate(maps: NonNullable<typeof paint.soil>) {
-    const load = (name: string, pixels: Uint8Array) => {
-      const t = RawTexture.CreateRGBATexture(
-        pixels,
-        bedSize,
-        bedSize,
-        scene,
-        true,
-        false,
-        Texture.TRILINEAR_SAMPLINGMODE,
-      )
-      t.name = name
-      t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE
-      t.anisotropicFilteringLevel = 4
-      return t
-    }
-    return { litter: load('Windfall', maps.surface), loam: load('Soil relief', maps.slope) }
-  }
-  const duff = paint.soil && substrate(paint.soil)
   const ledger = ask ? footings(scene, data.port) : undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
@@ -254,18 +174,6 @@ export function createLand(
   const open = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false)
   const nowhere = new Vector4(0, 0, maskExtent, 0)
   const sheet = new Vector3(...(data.at ?? [0, 0]), coverExtent)
-  const gravel = RawTexture.CreateRGBATexture(
-    paint.gravel,
-    bedTexels,
-    bedTexels,
-    scene,
-    true,
-    false,
-    Texture.TRILINEAR_SAMPLINGMODE,
-  )
-  gravel.name = 'Basin • gravel'
-  gravel.wrapU = gravel.wrapV = Texture.WRAP_ADDRESSMODE
-  gravel.anisotropicFilteringLevel = 4
   const chips = new Uint8Array(litterTexels * litterTexels * 2)
   const strewn = new RawTexture(
     chips,
@@ -747,16 +655,9 @@ export function createLand(
       for (const material of materials) material.dispose()
       exp.dispose()
       if (!settlement) guide?.dispose()
-      tile.dispose()
-      duff?.litter.dispose()
-      duff?.loam.dispose()
-      skinMap.dispose()
-      crowns.dispose()
-      kinds.dispose()
-      gravel.dispose()
+      leased.release()
       strewn.dispose()
       pebbled.dispose()
-      crags.dispose()
       growth?.dispose()
       sunken?.dispose()
       ledger?.texture.dispose()
@@ -764,3 +665,116 @@ export function createLand(
     },
   }
 }
+
+
+// The worker makes a planet's material maps only once. Carry those same
+// GPU textures through overlapping and cancelled ground surveys as well.
+const acquirePaint = sharedSurvey((scene:Scene, paint:Groundwork['paint']) => {
+  const size = reliefSize
+  const skinMap = RawTexture.CreateRGBATexture(
+    paint.skin,
+    size,
+    size,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  skinMap.name = 'Basin • mineral skin'
+  skinMap.wrapU = skinMap.wrapV = Texture.WRAP_ADDRESSMODE
+  skinMap.anisotropicFilteringLevel = 4
+  // Broken rock and its beds share one sampler, of which the ground has few.
+  const crags = new RawTexture2DArray(
+    paint.crags,
+    size,
+    size,
+    2,
+    Constants.TEXTUREFORMAT_RGBA,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  crags.name = 'Basin • broken rock'
+  crags.wrapU = crags.wrapV = Texture.WRAP_ADDRESSMODE
+  crags.anisotropicFilteringLevel = 4
+  // The roof of far woods, and what they are made of in each climate.
+  const crowns = RawTexture.CreateRGBATexture(
+    paint.roof,
+    roofSize,
+    roofSize,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  crowns.name = 'Basin • forest roof'
+  crowns.wrapU = crowns.wrapV = Texture.WRAP_ADDRESSMODE
+  crowns.anisotropicFilteringLevel = 4
+  const kinds = RawTexture.CreateRGBATexture(
+    paint.climates,
+    2 * seasons * tints,
+    tints,
+    scene,
+    false,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE,
+  )
+  kinds.name = 'Basin • forest kinds'
+  kinds.wrapU = kinds.wrapV = Texture.CLAMP_ADDRESSMODE
+  const tile = RawTexture.CreateRGBATexture(
+    paint.veins,
+    size,
+    size,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  tile.name = 'Basin • mineral relief'
+  tile.wrapU = tile.wrapV = Texture.WRAP_ADDRESSMODE
+  tile.anisotropicFilteringLevel = 4
+  function substrate(maps: NonNullable<typeof paint.soil>) {
+    const load = (name: string, pixels: Uint8Array) => {
+      const t = RawTexture.CreateRGBATexture(
+        pixels,
+        bedSize,
+        bedSize,
+        scene,
+        true,
+        false,
+        Texture.TRILINEAR_SAMPLINGMODE,
+      )
+      t.name = name
+      t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE
+      t.anisotropicFilteringLevel = 4
+      return t
+    }
+    return { litter: load('Windfall', maps.surface), loam: load('Soil relief', maps.slope) }
+  }
+  const duff = paint.soil && substrate(paint.soil)
+  const gravel = RawTexture.CreateRGBATexture(
+    paint.gravel,
+    bedTexels,
+    bedTexels,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  gravel.name = 'Basin • gravel'
+  gravel.wrapU = gravel.wrapV = Texture.WRAP_ADDRESSMODE
+  gravel.anisotropicFilteringLevel = 4
+  return {skinMap, crags, crowns, kinds, tile, duff, gravel,
+    dispose() {
+      tile.dispose()
+      duff?.litter.dispose()
+      duff?.loam.dispose()
+      skinMap.dispose()
+      crowns.dispose()
+      kinds.dispose()
+      gravel.dispose()
+      crags.dispose()
+    },
+  }
+})

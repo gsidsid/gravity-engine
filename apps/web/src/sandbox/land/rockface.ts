@@ -7,6 +7,7 @@ import { rockCache, type Tile } from '../genesis/rockcache.ts'
 import type { Seen } from '../genesis/patches.ts'
 import { known, plain, type Air } from '../genesis/skin.ts'
 import { row } from './rubble.ts'
+import { sharedSurvey } from './shared.ts'
 
 /** The rocks of a place, and what the climate does to them. */
 export type Rocks = { names: string[]; air: Air }
@@ -33,7 +34,9 @@ export function facingStone(stones: Float32Array, k: number, eye: readonly numbe
 }
 
 /** Keeps the shared texture of rock faces for tiles of loose stones. */
-export function createFaces(scene: Scene, rocks: Rocks, seed: number) {
+// The shared worker descriptor includes mineral families and climate.
+// Keep tile IDs and GL patch tables distinct across both windows.
+const acquireFaces = sharedSurvey((scene: Scene, rocks: Rocks, seed: number) => {
   const engine = scene.getEngine() as Engine,
     gl = engine._gl as WebGL2RenderingContext
   const cache = rockCache(gl, {
@@ -118,5 +121,10 @@ export function createFaces(scene: Scene, rocks: Rocks, seed: number) {
       form.dispose()
     },
   }
+})
+
+export function createFaces(scene: Scene, rocks: Rocks, seed: number) {
+  const {value,release}=acquireFaces(scene,rocks,seed)
+  return {...value,dispose:release}
 }
 export type Faces = ReturnType<typeof createFaces>
