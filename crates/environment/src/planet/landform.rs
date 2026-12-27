@@ -39,7 +39,7 @@ pub use dunes::{Dunes, Sand};
 pub use fault::Faults;
 pub use glacier::{Cold, Glaciers, Ice};
 pub use hue::{Hues, brightness};
-pub use impact::{History, Impacts};
+pub use impact::{Brine, History, Impacts, Lands};
 pub use nature::Nature;
 pub use river::Rivers;
 pub use scarp::Scarps;
