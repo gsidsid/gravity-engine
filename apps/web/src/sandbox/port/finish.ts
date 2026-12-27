@@ -373,6 +373,13 @@ export class PortFinish extends MaterialPluginBase {
     })
   }
   override getSamplers(samplers: string[]) {
+    if (this.surfaces && this.name === 'PortMetal') {
+      // A shell without a legend can now leave the optional pair bound.
+      // Keep the shared units in the same order in both programs.
+      samplers.push('portFlux','portScene','portHeights','grainMap','finishMap','legendMap','legendFar',
+        'citySurvey','cityRoofs','cityPosters','cityShapes')
+      return
+    }
     samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
     if (this.surfaces) samplers.push('grainMap', 'finishMap','citySurvey','cityRoofs','cityPosters','cityShapes')
     if (this.name !== 'PortMetal') samplers.push('guideways')

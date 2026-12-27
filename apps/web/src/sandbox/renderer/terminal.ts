@@ -4,6 +4,7 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh.js'
 import type { Effect } from '@babylonjs/core/Materials/effect.js'
+import type { Scene } from '@babylonjs/core/scene.js'
 
 type Program = {
   camera: number
@@ -16,12 +17,78 @@ type Program = {
   metadata: unknown
 }
 
+// The linked sampler list omits unused inputs. Only these exact layouts
+// share bindings, so a future texture, another order or a different compiler
+// can always fall back to the ordinary bind. The survey atlas has its own
+// per-draw eye uniform and never takes this path.
+const shell = 'diffuseSampler,emissiveSampler,inkMap,inkFar,portFlux,grainMap,finishMap'
+const signs = shell + ',legendMap,legendFar'
+const streets = signs + ',citySurvey,cityRoofs,cityPosters'
+type Units = { pipeline: Program['pipeline']; layout: number; last: number }
+
 /** The opaque terminal shell has fixed textures, static vertex layouts and
  * no Babylon lights. Reuse a clean program only on consecutive primary
- * camera draws. Material binding still runs normally on every draw, including
- * the moving lights, live weather, ink, field textures and arrival share. */
+ * camera draws. Each mesh still binds its own transforms. Never freeze the
+ * moving lights, live weather, ink, field textures or arrival share. */
 export class TerminalMaterial extends StandardMaterial {
   private readonly programs = new WeakMap<SubMesh, Program>()
+  private readonly units = new WeakMap<Effect, Units>()
+  private previous?: Effect
+  private sequence = 0
+  private render = -1
+  private camera = -1
+  private daylight?: object
+  private entry?: object
+  private share?: number
+  private textures = -1
+
+  // Babylon already avoids rebinding an identical effect. Between programs
+  // using the same material buffer, allow the same reuse only after *each*
+  // has actually bound this pass, with no intervening incompatible draw.
+  // Thus every program still receives its own sampler and scene uniforms.
+  protected override _mustRebind(scene: Scene, effect: Effect, part: SubMesh, visibility = 1) {
+    if (!super._mustRebind(scene, effect, part, visibility)) return false
+    const program = this.programs.get(part), meta = part.getMesh().metadata
+    if (!program || program.effect !== effect || program.frame !== scene.getFrameId() ||
+        program.camera !== scene.activeCamera?.uniqueId || program.metadata !== meta ||
+        program.wrapper !== part._drawWrapper ||
+        !program.pipeline || program.pipeline !== effect.getPipelineContext() ||
+        program.wrapper._forceRebindOnNextCall || visibility !== 1 ||
+        !this._uniformBuffer.useUbo || !this._uniformBuffer.isSync ||
+        scene.metadata?.portCapture || meta?.cityShapes ||
+        this.onBindObservable.hasObservers() || this.onUnBindObservable.hasObservers()) {
+      this.previous = undefined
+      return true
+    }
+    let slots = this.units.get(effect)
+    if (!slots || slots.pipeline !== program.pipeline) {
+      const names = effect.getSamplers().join(',')
+      const layout = names === shell || names === signs ? 1 : names === streets ? 2 : 0
+      this.units.set(effect, slots = { pipeline: program.pipeline, layout, last: -1 })
+    }
+    if (!slots.layout || (slots.layout === 2) !== !!meta?.daylight) {
+      this.previous = undefined
+      return true
+    }
+    const render = scene.getRenderId(), textures = this._getTexturesVersion()
+    const entry = meta?.cityEntry, share = entry?.share
+    if (!this.previous || scene.getCachedMaterial() !== this || scene.getCachedVisibility() !== 1 ||
+        scene.getCachedEffect() !== this.previous || this.render !== render ||
+        this.camera !== program.camera || this.textures !== textures ||
+        this.daylight !== meta?.daylight || this.entry !== entry || this.share !== share) {
+      ++this.sequence
+    }
+    this.previous = effect
+    this.render = render
+    this.camera = program.camera
+    this.textures = textures
+    this.daylight = meta?.daylight
+    this.entry = entry
+    this.share = share
+    const first = slots.last !== this.sequence
+    slots.last = this.sequence
+    return first
+  }
 
   override isReadyForSubMesh(mesh: AbstractMesh, part: SubMesh, instances = false) {
     const scene = this.getScene(), engine = scene.getEngine(), camera = scene.activeCamera
