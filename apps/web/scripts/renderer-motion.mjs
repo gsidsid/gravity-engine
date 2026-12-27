@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import {replayIndex} from './renderer-report.mjs'
+import { flightCapture } from './flight-capture.mjs'
 import { compareDepth, depthReader, depthSummary } from './flight-depth.mjs'
 import { course, onCourse, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
@@ -15,7 +16,7 @@ import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
-  depth:{type:'boolean'},
+  depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},
   plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
@@ -33,7 +34,9 @@ const warm=+(o.warm??0),realtime=!!o.realtime,pixels=!o.telemetry,target=+(o.tar
 // Fixed-step films include signed-depth evidence unless --no-depth is set.
 // Explicit --depth on realtime pictures makes this a visual diagnostic:
 // readback waits for the GPU and can itself change the recorded cadence.
-const depth=pixels&&(o.depth??!realtime)
+const buffered=!!o.buffered
+assert(!buffered||pixels,'--buffered requires a picture run')
+const depth=pixels&&(o.depth??(buffered||!realtime))
 assert(!o.depth||pixels,'Depth diagnostics require a picture run without --telemetry')
 assert(target>0&&target<=240&&Number.isInteger(warm)&&warm>=0)
 assert(!realtime||!warm,'Live probes begin with the first flight frame')
@@ -42,7 +45,7 @@ assert(!realtime||!warm,'Live probes begin with the first flight frame')
 const plates=o.plates===undefined?[]:o.plates.split(',').map(s=>/^\d+$/.test(s)?Number(s):NaN)
 assert(!plates.length||(!realtime&&pixels&&plates.length<=32&&plates.every(i=>Number.isInteger(i)&&i>=0&&i<=steps)),
   'Use at most 32 comma-separated waypoint indices in a fixed-step picture run')
-const settings={warm,realtime,pixels,depth,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+const settings={warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -53,7 +56,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
 const W=256,H=144
 
-function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare}){
+function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture}){
   const frames=[],stills=[],faults=[]
   let clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
   const image=document.createElement('canvas')
@@ -128,11 +131,11 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     const air=base.air&&{...base.air,ground_m:Number.isFinite(p.ground)?p.ground:base.air.ground_m,environment:{...base.air.environment,offset_m:[east,south],relative_air_m_s:airspeed,speed_m_s:Math.hypot(...airspeed)}}
     return {...base,craft,air}
   }
-  let terrain,read
+  let terrain,read,submitted,recorder,finished=false
   window.__probeLand=({focus,low,active,chart,survey,sampleLand})=>{
     const on=low&&active&&focus.every(Number.isFinite)
-    const probes=on&&String(last?.r.chart)===String(chart)
-      ? (last?.probes??[]).map(([x,z])=>sampleLand(x,z)[0]) : []
+    const probes=on&&String(submitted?.r.chart)===String(chart)
+      ? (submitted?.anchors??[]).map(([x,z])=>sampleLand(x,z)[0]) : []
     const anchors=[]
     if(on)for(let i=0;i<9;i++){
       const x=focus[0]+(i%3-1)*128,z=focus[1]+(Math.floor(i/3)-1)*128
@@ -141,7 +144,7 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     terrain={probes,anchors,survey,ground:on?sampleLand(...focus):[]}
   }
   window.__afterFlightFrame=f=>{
-    if(telemetry.done)return
+    if(telemetry.done||finished)return
     const {canvas,planetScene:scene,lumen,focus,low,elev,camera}=f
     if(canvas.dataset.state!=='ready')return
     const tiles=scene?.auditTiles
@@ -151,17 +154,6 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     }
     const now=performance.now()
     if(plates.includes(at))telemetry.plates.push({at,frame:frames.length,png:canvas.toDataURL('image/png')})
-    if(pixels)screen.drawImage(canvas,0,0,W,H)
-    if(film){
-      const i=frames.length%64
-      contact.drawImage(image,i%8*W,Math.floor(i/8)*H)
-      if(i===63)saveSheet()
-    }
-    const gray=pixels?new Uint8Array(W*H):null
-    if(pixels){
-      const data=screen.getImageData(0,0,W,H).data
-      for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=(data[j]*54+data[j+1]*183+data[j+2]*19)>>8
-    }
     if(!terrain)throw Error('Use a renderer fixture with pre-render terrain capture')
     const {probes,anchors,ground,survey}=terrain
     const clearance=Number.isFinite(ground[0])?elev-ground[0]:null
@@ -183,11 +175,59 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
       width:lumen.targets?.w,tiles,mesh:f.scene.meshes.length,draws:f.scene.getEngine()._drawCalls?.current,
       rays:lumen.web.triangles,shadow:lumen.mapped,cloud:scene?.weather?.cloud,eye:camera.globalPosition.asArray(),
       view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m)}
-    if(at>=0&&(last?.r.at??-1)<0&&corridor)r.obstacleForecastMs=telemetry.obstacles.forecastMs
+    if(at>=0&&(submitted?.r.at??-1)<0&&corridor)r.obstacleForecastMs=telemetry.obstacles.forecastMs
     const roof=corridor?.segments[leg]
     if(Number.isFinite(roof)){
       r.obstacleRoof=roof
       r.obstacleClearance=origin.altitude+Math.min(path[leg-1].up,path[leg].up)-roof
+    }
+    const item=submitted={r,anchors,probes}
+    frames.push(r)
+    if(frames.length===1)telemetry.start=f.describe()
+    const origin=depth&&r.active&&scene?.ground?.getWorldMatrix().m
+    if(origin)r.depthEye=r.eye.map((p,i)=>p-origin[i+12])
+    if(buffered){
+      const broken=reason=>{
+        window.__holdFlight=true
+        telemetry.captureError=String(reason)
+        telemetry.done=true
+      }
+      recorder??=capture(canvas.getContext('webgl2'),W,H,processFrame,broken)
+      const target=origin?lumen.targets?.image?.[lumen.count & 1]:undefined
+      if(origin&&!target)return broken('Missing active depth at frame '+r.frame)
+      recorder.enqueue(item,target)
+    }else{
+      if(pixels)screen.drawImage(canvas,0,0,W,H)
+      const start=performance.now()
+      if(origin)read??=readDepth(canvas.getContext('webgl2'),W,H)
+      const heights=origin?read(lumen):undefined
+      processFrame(item,undefined,heights,performance.now()-start)
+    }
+    if(at===path.length-1||(!realtime&&frames.length>=path.length+1800)){
+      finished=true
+      telemetry.end=f.describe()
+      window.__holdFlight=true
+      const end=count=>{
+        if(count!==frames.length)telemetry.captureError='Missing pictures in flight sequence'
+        if(film&&frames.length%64)saveSheet()
+        telemetry.done=true
+      }
+      if(recorder)recorder.finish(end)
+      else end(frames.length)
+    }
+  }
+  function processFrame({r,anchors,probes},data,heights,readMs=0){
+    const at=r.at
+    if(data)screen.putImageData(new ImageData(data,W,H),0,0)
+    if(film){
+      const i=r.frame%64
+      contact.drawImage(image,i%8*W,Math.floor(i/8)*H)
+      if(i===63)saveSheet()
+    }
+    const gray=pixels?new Uint8Array(W*H):null
+    if(pixels){
+      data??=screen.getImageData(0,0,W,H).data
+      for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=(data[j]*54+data[j+1]*183+data[j+2]*19)>>8
     }
     if(pixels&&prev)Object.assign(r,score(prev.gray,gray,W,H,last.r,r))
     const reasons=[]
@@ -235,15 +275,10 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     const snap={frame:r.frame,mean:r.mean,gray}
     if(depth){
       const begin=performance.now()
-      const origin=scene?.ground?.getWorldMatrix().m
-      if(r.active&&origin){
-        read??=readDepth(canvas.getContext('webgl2'),W,H)
-        snap.depth=read(lumen)
-        r.depthEye=r.eye.map((p,i)=>p-origin[i+12])
-      }
+      snap.depth=heights
       const evidence=prev?compare({frame:last.r,gray:prev.gray,depth:prev.depth},
         {frame:r,gray,depth:snap.depth},W,H):{unavailable:'first frame'}
-      r.depth={...evidence,ms:performance.now()-begin}
+      r.depth={...evidence,ms:performance.now()-begin+readMs}
     }
     if(reasons.length)faults.push({frame:r.frame,at,reasons,rank})
     if(pixels&&prev){
@@ -260,12 +295,7 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
       }
     }
     if(pixels)snap.png=image.toDataURL('image/jpeg',.96)
-    prev2=prev;prev=snap;last={probes:anchors,r};frames.push(r)
-    if(frames.length===1)telemetry.start=f.describe()
-    if(at===path.length-1||(!realtime&&frames.length>=path.length+1800)){
-      if(film&&frames.length%64)saveSheet()
-      telemetry.end=f.describe();telemetry.done=true;window.__holdFlight=true
-    }
+    prev2=prev;prev=snap;last={probes:anchors,r}
   }
 }
 async function flight(site,n){
@@ -280,13 +310,17 @@ async function flight(site,n){
   page.on('console',m=>{if(errors.length<12&&(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer/i.test(m.text())))errors.push(m.text().slice(0,500))})
   try{
     const port=!!portOf(site.split('&')[0])
-    const args=JSON.stringify({path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth})
-    const hooks=depth?',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString():''
+    const args=JSON.stringify({path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
+    const hooks=(depth?',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString():'')+
+      (buffered?',capture:'+flightCapture.toString():'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
     const report=await page.evaluate(()=>window.__telemetry)
     assert(report)
+    if(report.captureError)throw Error(report.captureError)
+    if(buffered)assert(report.frames.every((r,i)=>i===r.frame && r.fenceByMs>=r.ms),
+      'A buffered frame was not delivered')
     const {frames,stills,faults,sheets}=report
     for(const [i,jpeg] of sheets.entries())writeFileSync(join(out,'frames-'+i+'.jpg'),Buffer.from(jpeg.split(',')[1],'base64'))
     report.sheets={total:sheets.length,width:W,height:H,columns:8,rows:8}
@@ -312,6 +346,7 @@ async function flight(site,n){
     const failures=['coverage lost','black block','one-frame flash','terrain intersection','terrain displacement','isolated dark pixels']
     const audit=summary.obstacles
     const unsafe=obstacles==='avoid'&&(audit?.shortfall||audit?.status?.startsWith('missing'))
+    if(o.strict&&(!stats||stats.incomplete))process.exitCode=1
     if(unsafe||errors.length||frames.at(-1)?.at!==path.length-1||(!realtime&&summary.travel!==path.length)||failures.some(name=>summary.events[name]))process.exitCode=1
   }finally{await page.close()}
 }

@@ -1,3 +1,4 @@
+import { flightCapture } from '../scripts/flight-capture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { analyse, delivery } from '../scripts/flight-paths.mjs'
@@ -178,3 +179,62 @@ test('local depth defects lose the full hold and remain searchable beside raw ch
   assert.deepEqual(marks[2],{cell:[68,44],offset:0})
   assert.equal(reviewIndex(a,raw,false).counts['hold over 100 ms'],undefined)
 })
+
+
+if (process.argv.includes('--gpu'))
+  test('buffered capture reads each colour and depth once, in order, restoring pack and scissor state', async () => {
+    const { chromium } = await import('playwright')
+    const browser = await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chrome'})
+    try {
+      const page = await browser.newPage()
+      const result = await page.evaluate(async source => {
+        const capture = (0,eval)('('+source+')')
+        const canvas = document.createElement('canvas')
+        canvas.width=32
+        canvas.height=16
+        const gl=canvas.getContext('webgl2',{antialias:false,alpha:false})
+        if(!gl.getExtension('EXT_color_buffer_float'))throw Error('No float colour')
+        const target={_framebuffer:gl.createFramebuffer(),width:32,height:16}
+        const colour=gl.createRenderbuffer()
+        gl.bindFramebuffer(gl.FRAMEBUFFER,target._framebuffer)
+        gl.bindRenderbuffer(gl.RENDERBUFFER,colour)
+        gl.renderbufferStorage(gl.RENDERBUFFER,gl.RGBA16F,32,16)
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,colour)
+        const pack=gl.createBuffer()
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER,pack)
+        gl.pixelStorei(gl.PACK_ROW_LENGTH,150)
+        gl.pixelStorei(gl.PACK_SKIP_PIXELS,6)
+        const seen=[]
+        const count=await new Promise((done,fail)=>{
+          const reader=capture(gl,8,4,({r},pixels,depth)=>{
+            if(gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING)!==pack)throw Error('Pack binding lost')
+            seen.push([r.frame,...pixels.slice(0,3),...pixels.slice(-4,-1),depth?.[0]??null,depth?.at(-1)??null])
+          },fail)
+          for(let frame=0;frame<8;frame++){
+            gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+            gl.enable(gl.SCISSOR_TEST)
+            gl.scissor(0,0,32,8)
+            gl.clearBufferfv(gl.COLOR,0,[0,frame/255.,0,1])
+            gl.scissor(0,8,32,8)
+            gl.clearBufferfv(gl.COLOR,0,[(frame+2)/255.,0,1,1])
+            gl.bindFramebuffer(gl.FRAMEBUFFER,target._framebuffer)
+            gl.clearBufferfv(gl.COLOR,0,[0,0,0,frame-4])
+            gl.scissor(0,0,32,8)
+            gl.clearBufferfv(gl.COLOR,0,[0,0,0,300+frame])
+            reader.enqueue({r:{frame}},frame===4?undefined:target)
+            if(gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)!==target._framebuffer||
+              gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)!==target._framebuffer||
+              gl.getParameter(gl.RENDERBUFFER_BINDING)!==colour||!gl.isEnabled(gl.SCISSOR_TEST)||
+              gl.getParameter(gl.PACK_ROW_LENGTH)!==150||gl.getParameter(gl.PACK_SKIP_PIXELS)!==6)
+              throw Error('Capture changed renderer state')
+          }
+          reader.finish(done)
+        })
+        return {count,seen,error:gl.getError()}
+      },flightCapture.toString())
+      assert.equal(result.error,0)
+      assert.equal(result.count,8)
+      assert.deepEqual(result.seen,Array.from({length:8},(_,i)=>
+        [i,i+2,0,255,0,i,0,i===4?null:i-4,i===4?null:i+300]))
+    } finally { await browser.close() }
+  })
