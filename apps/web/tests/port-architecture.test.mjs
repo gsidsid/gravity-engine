@@ -463,6 +463,8 @@ test('equipment LOD swaps exactly once, fan outlets remain attached in chart coo
       const foot = tall[13] - tall[5] * radius
       assert.ok(Math.abs(foot - tender.base) < 0.02, 'it stands on the ground while it shrinks')
       height = tall[5]
+      const { minimumWorld: low, maximumWorld: high } = last.getBoundingInfo().boundingBox
+      assert.ok(low.x < x && x < high.x && low.z < z && z < high.z, 'the camera looks for it where it stands')
     }
     assert.ok(covers(height * 2 * radius, boxes) < 0.1)
     for (const distance of [6000, 25, detailed - 0.01, detailed + 0.01, plain, boxes + 1, 6000, 3]) {

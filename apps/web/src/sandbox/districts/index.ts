@@ -252,9 +252,11 @@ function* assemble(
   const [{ block, dimensions, embedded }] = lots
   const far = distant(
     mesh,
-    [dimensions?.[0] ?? block[2], (block[4] + (embedded ? 3.42 : 0)) / 2, dimensions?.[1] ?? block[3]].map(
-      (v) => v / radius,
-    ),
+    [
+      dimensions?.[0] ?? block[2],
+      (block[4] + (embedded ? 3.42 : 0)) / 2,
+      dimensions?.[1] ?? block[3],
+    ].map((v) => v / radius),
     size / 2.4,
   )
   far.thinInstanceSetBuffer('matrix', matrices.slice(), 16, false)
@@ -318,7 +320,11 @@ function* assemble(
         } = lots[i]
         const distance = Math.hypot(x - lastX, base + h * 0.5 - lastY, z - lastZ)
         const share =
-          distance >= from[i] && distance < to[i] ? (size ? Math.max(0.01, stays(size, distance)) : 1) : 0
+          distance >= from[i] && distance < to[i]
+            ? size
+              ? Math.max(0.01, stays(size, distance))
+              : 1
+            : 0
         margin = Math.min(margin, Math.abs(distance - to[i]))
         if (from[i]) margin = Math.min(margin, Math.abs(distance - from[i]))
         // While it shrinks, a step of a hundredth of the way is not seen.
@@ -350,6 +356,8 @@ function* assemble(
       if (j) {
         mesh.thinInstanceBufferUpdated('matrix')
         mesh.thinInstanceBufferUpdated('stamp')
+        // Or the new places are left out as outside the view, until the root moves.
+        mesh.thinInstanceRefreshBoundingInfo()
       }
     }
   }
@@ -424,7 +432,11 @@ export function* buildDistricts(
       ? settlements({ vertexSource: vertex, fragmentSource: fragment })
       : { vertexSource: vertex, fragmentSource: fragment },
     {
-      defines: [bend(), '#define PROTOTYPE_RADIUS ' + radius.toFixed(4), ...(guide ? ['#define STREETS'] : [])],
+      defines: [
+        bend(),
+        '#define PROTOTYPE_RADIUS ' + radius.toFixed(4),
+        ...(guide ? ['#define STREETS'] : []),
+      ],
       attributes: [
         'position',
         'normal',
