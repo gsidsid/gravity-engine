@@ -5,9 +5,9 @@ import { interiorGLSL } from '../citykit/glazing/interior.ts'
 // number of the window. There are no room pictures and no extra geometry.
 
 /** Share of rooms with their lights on. */
-export const litShare = 0.6
+export const litShare = 0.67
 /** Light of a lit room's white surfaces, in the units of the sun. */
-export const roomLight = 0.24
+export const roomLight = 0.254
 
 /** Local axes: x along the face, y up, z into the building. Metres. */
 export const furnitureGLSL = String.raw`

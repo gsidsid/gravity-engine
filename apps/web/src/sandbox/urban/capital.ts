@@ -52,7 +52,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const select=commissionsForStreet()
   const archived=elevations(theme)
   const sky=daylight(root,city,profiles,templates,archived?.paper)
-  const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0)
+  const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0,theme)
   const streets=new Streets(root,hardware,sky,entry)
   const plazas=plazaPlan(city)
   yield
@@ -74,9 +74,11 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const landmarks=new Uint8Array(wards.length)
   const {previous,seen,finish}=residency(wards.length)
   const roofBook: (Study|undefined)[]=[]
-  const asset=(f:number,k:number,lod:number)=>{
+  // Only dynamic elevations are reacquired by key. The survey slices and
+  // preloaded middle distance walls below must keep their shared handles.
+  const asset=(f:number,k:number,lod:number,dynamic=false)=>{
     const key=lod?'street wall '+f+'/'+k+'/'+lod:'profile '+f+'/'+k
-    const model=streets.part(key,g=>drawStreet(g,model.street!))
+    const model=streets.part(key,g=>drawStreet(g,model.street!),dynamic)
     model.street??={theme,family:f,variant:k,level:lod,roof:roofBook[f*4+k]}
     return model
   }
@@ -172,7 +174,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const near=(i:number,distance:number)=>{
     const [,,,,h,f]=address(city,i),k=templates[i]&3
     const use=(level:number)=>{
-      const mesh=asset(f,k,level)
+      const mesh=asset(f,k,level,true)
       if(!streets.request(mesh,distance+(level===2?3:0)))return false
       streets.add(mesh,stakes,i*16)
       return true

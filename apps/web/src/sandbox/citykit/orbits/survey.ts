@@ -1,7 +1,7 @@
 import type { Capital, Range, Ward } from '../../urban/chart'
 import type { StationBox } from '../../simulation/sites'
 import type { Road } from '../../urban/motorways/section'
-import { alignmentSteps, between, exchange, type Junction, type Loop, type Mark } from './alignment.ts'
+import { alignmentSteps, between, exchange, moveReach, type Junction, type Loop, type Mark } from './alignment.ts'
 import { districtSteps, type District } from './land.ts'
 import { crossings, eccentricity, intermediateSteps, stemAxes } from './seats.ts'
 
@@ -58,6 +58,57 @@ function* structure(path:Loop,land:District) {
   return {...path,posts,spans,lamps}
 }
 
+function crossingGap(route:Orbit){
+  let start=0,length=0
+  for(const [i,p] of route.posts.entries()){
+    const next=route.posts[i+1]?.station??route.posts[0].station+route.length
+    const gap=next-p.station
+    if(gap>length){start=p.station;length=gap}
+  }
+  return {start,length}
+}
+
+function* surveyBelt(city:Capital,land:District,outer:boolean,trunks?:ReadonlySet<number>):Generator<void,Orbit|undefined>{
+  let chosen:Orbit|undefined,score=Infinity
+  // A long flight across an empty support aisle can often be avoided
+  // by taking the adjacent bench. Retain the existing cuts, slope and
+  // airfield checks on each proposal. Stop at the first well-supported
+  // line with the common arterial whenever one is available.
+  for(const shift of [0,-640,765]){
+    const course=yield* alignmentSteps(city,land,outer,trunks,shift)
+    if(!course)continue
+    yield
+    const route=yield* structure(course,land)
+    yield
+    if(!route.posts.length)continue
+    const longest=crossingGap(route).length
+    const common=!outer||route.joints.some(g=>trunks?.has(g.road))
+    const cost=Math.max(0,longest-1090)/125+(common?0:2)+
+      Math.max(0,3-route.joints.length)*2-.12*Math.min(10,route.joints.length)
+    if(cost<score){score=cost;chosen=route}
+    if(longest<=1090&&common&&route.joints.length>=3)break
+  }
+  if(chosen){
+    const gap=crossingGap(chosen)
+    if(gap.length>1090){
+      const original=chosen
+      let clear=gap.length
+      for(const hand of [-1,1,-.5,.5]){
+        yield
+        const path=moveReach(land,original,gap.start,gap.length,hand)
+        if(!path)continue
+        yield
+        const trial=yield* structure(path,land)
+        if(!trial.posts.length)continue
+        const next=crossingGap(trial).length
+        if(next<clear){clear=next;chosen=trial}
+        if(clear<=1090)break
+      }
+    }
+  }
+  return chosen
+}
+
 /** The two belts use opposite hands of the existing arterial roads.
  * A fresh capital has a different terrain profile, street grid, set of
  * supports and lane openings. No road indices survive a new drawing. */
@@ -68,11 +119,9 @@ export function* orbitSteps(city:Capital): Generator<void,Plan> {
   const land=yield* districtSteps(city)
   const result:Plan={loops:[],joins:new Map()}
   for(const outer of [false,true]){
-    const course=yield* alignmentSteps(city,land,outer)
-    if(!course)continue
-    yield
-    const loop=yield* structure(course,land)
-    yield
+    const trunks=outer?new Set(result.loops[0]?.joints.map(q=>q.road)):undefined
+    const loop=yield* surveyBelt(city,land,outer,trunks)
+    if(!loop)continue
     result.loops.push(loop)
     for(const p of loop.joints){
       const line=city.motorways[p.road]
@@ -81,7 +130,8 @@ export function* orbitSteps(city:Capital): Generator<void,Plan> {
       cuts.set(p.station,p)
     }
     // Reserve the first belt before selecting the second alignment.
-    if(!outer)for(const {a,b} of loop.spans){
+    if(!outer)for(const [i,{a,b}] of loop.spans.entries()){
+      if((i&255)===255)yield
       land.crossing(a,b,Math.max(a.y,b.y))
       // Protect the host motorway's median and the far-side launch
       // lane against a second exchange at the same road station.

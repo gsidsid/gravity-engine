@@ -209,7 +209,7 @@ export const relay=asset('shopfront','shopfront-relay-service',[5.658,3.944,4.21
 },(w,theme,fine)=>{
   const b=bench(w,theme,fine),{g,m}=b
   booth(b,5.658,3.944,'repair')
-  if(theme==='ice')return coldBench(b)
+  if(theme==='ice')return w.heatedFloor(()=>coldBench(b))
   if(theme==='badlands')return coaxWorks(b)
   returnLoad(b)
   const tap=rack(b,-1.799,floor,.793)

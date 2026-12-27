@@ -21,6 +21,7 @@ import { sources, streetLighting } from './illuminance'
 import { Works } from '../port/kit'
 import type { Pose } from '../port/fabrication'
 import { roadSwitch } from '../citykit/roadlights/switch'
+import { bufferBytes, IdleDrawings } from '../citykit/layers/residency'
 
 export type Model = (g:Works)=>void|Generator<void,void>
 export type Prototype = {
@@ -40,6 +41,7 @@ export type Prototype = {
   built:boolean
   dirty:boolean
   transient:boolean
+  bytes?:number
   placements?:Placements
 }
 const empty=new Float32Array(0)
@@ -81,6 +83,7 @@ export function incline(out:Float32Array,index:number,pose:Pose){
  * its full distant silhouette in a single update, never a half-built shell. */
 export class Streets {
   private models=new Map<string,Prototype>()
+  private idle=new IdleDrawings()
   private planes?:Plane[]
   private ox=0
   private curve=0
@@ -151,7 +154,7 @@ export class Streets {
     const built=assembly??(!prepared&&model.drawing?yield* this.terminal.build(model.drawing):undefined)
     if(this.root.isDisposed())return
     const name='Urban • '+model.key
-    const part=built??(yield* prepareWorks(prepared??(yield* this.shape(model))))
+    const part=built??(yield* prepareWorks(prepared??(yield* this.shape(model)),false,model.transient))
     const absorbed=model.combine?.(part)
     model.combine=undefined
     if(absorbed){
@@ -167,6 +170,7 @@ export class Streets {
     mesh.setEnabled(false)
     mesh.parent=this.root
     model.mesh=mesh
+    if(model.transient)model.bytes=bufferBytes(part)
     this.utility.install(model)
   }
   *prepare(){
@@ -224,7 +228,11 @@ export class Streets {
   /** Queue prototypes lazily. A prototype ordered midflight can finish on
    * a subsequent tick without rendering the proxy and full model together. */
   request(part:Prototype,distance=0){
-    if(part.mesh)return true
+    if(part.mesh){
+      // Requested fallbacks may be covered by finer detail this survey.
+      part.used=this.tick
+      return true
+    }
     if(part.used!==this.tick){
       this.backlog.push(part)
       part.distance=distance
@@ -296,9 +304,9 @@ export class Streets {
     for(const part of this.models.values()){
       if(!part.placements)part.count=0
       // A landing pilot may visit thousands of different platforms.
-      // Only bespoke slabs and close-range furniture age out. The shared
-      // city silhouettes and approaches must always stay resident.
-      if(part.transient&&this.tick-part.used>180&&part!==this.loading){
+      // Only bodies resolved afresh by key can age out. Shared city
+      // silhouettes, placement tables and approaches stay resident.
+      if(part.transient&&!part.placements&&this.tick-part.used>180&&part!==this.loading){
         part.mesh?.dispose(false,false)
         this.models.delete(part.key)
       }
@@ -323,6 +331,7 @@ export class Streets {
     this.lights?.update(sun)
   }
   end(){
+    this.daylight?.blocks(this.models)
     this.lights?.survey(this.models.values(),this.last)
     // A shared mesh may be ordered by a hundred windows. Its closest
     // instance wins, independent of which neighbourhood was surveyed last.
@@ -334,7 +343,10 @@ export class Streets {
         mesh.isVisible=count>0
         mesh.setEnabled(mesh.isVisible)
       }
-      if(!count)continue
+      if(!count){
+        this.idle.consider(part,this.tick,this.loading)
+        continue
+      }
       part.used=this.tick
       if(!part.built){
         mesh.thinInstanceSetBuffer('matrix',data,16,false)
@@ -350,6 +362,7 @@ export class Streets {
         part.dirty=false
       }
     }
+    this.idle.release(this.models)
   }
   private loading?:Prototype
   private pending?:Generator<void|'wait',void,void>

@@ -223,10 +223,10 @@ function court(
     mouth(d, p, u, 1)
   }
   kerb(g, d, p, dx, dz, u, link, phase)
-  lay(g, d, dx, dz, leases, u, v, link === 2)
+  lay(g, d, dx, dz, leases, u, v, link === 2, theme === 'ice', theme === 'badlands')
 }
 
-function plaza(g: Works, p: Paint, u: number, v: number, lots: readonly Footprint[]) {
+function plaza(g: Works, p: Paint, u: number, v: number, lots: readonly Footprint[], theme: PortTheme) {
   const d = new Inlay(boundary(u, v), p.paver)
   foundations(d, p, [...lots], p.paver)
 
@@ -275,7 +275,7 @@ function plaza(g: Works, p: Paint, u: number, v: number, lots: readonly Footprin
     }
   }
   // A single ground contact field under the civic anchor.
-  lay(g, d, 1, 1, lots, u, v)
+  lay(g, d, 1, 1, lots, u, v, false, theme === 'ice', theme === 'badlands')
 }
 
 export function paving(
@@ -290,7 +290,7 @@ export function paving(
   seed = 0,
 ) {
   const p = palette(theme)
-  if (civic) return plaza(g, p, u, v, lots)
+  if (civic) return plaza(g, p, u, v, lots, theme)
   const { street, cross } = setback(lots)
   roads(g, p, u, v, mask, !!(seed & 2), street)
   for (const hand of hands) {

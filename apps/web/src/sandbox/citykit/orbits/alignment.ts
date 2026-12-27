@@ -77,8 +77,20 @@ function returnCurve(q:Junction) {
   return out
 }
 
-function options(city:Capital,land:District,d:number,R:number,alternate:boolean) {
+// Keep the long axis on the same cadastral bearing as each province.
+// Alpine follows the valley, Ice the long shelf, Badlands the ore line.
+// The polar side of the inner line still clears both runway ends.
+function radiusAt(R:number,region:number,theta:number){
+  const bearing=theta+[.327,.653,-.149][region]
+  const reach=[.087,.072,-.096][region]*Math.cos(2*bearing)
+  const spur=.031*Math.cos(theta*(region+3)+region*1.81)+.014*Math.sin(theta*7)
+  const limit=Math.abs(Math.cos(theta))<.36?11350:10750
+  return Math.max(limit,Math.min(19860,R*(1+reach+spur)))
+}
+
+function options(city:Capital,land:District,d:number,R:number,alternate:boolean,shared?:ReadonlySet<number>) {
   const all:Junction[]=[]
+  const region=city.gate?.[6]??1
   for(const [id,line] of (city.motorways??[]).entries()){
     const w=city.wards[line[0][3]-1]
     if(!w)continue
@@ -89,8 +101,10 @@ function options(city:Capital,land:District,d:number,R:number,alternate:boolean)
       const x=(a+e)*.5,z=(b+f)*.5,r=Math.hypot(x,z)
       const hand=d*Math.sign(-x*s-z*c)
       const tx=hand*c,tz=-hand*s,bias=Math.abs(x*tx+z*tz)/r
-      if(!hand||bias>(alternate?.942:.835)||Math.abs(r-R)>(alternate?3780:3190)||Math.max(Math.abs(x),Math.abs(z))>19260)continue
-      const q:Junction={x,z,y,road:id,station:i,tx,tz,hand,bearing:Math.atan2(z,x),weight:0,approach:[]}
+      const bearing=Math.atan2(z,x)
+      const gap=Math.abs(r-radiusAt(R,region,bearing))
+      if(!hand||bias>(alternate?.942:.835)||gap>(alternate?3740:3020)||Math.max(Math.abs(x),Math.abs(z))>19260)continue
+      const q:Junction={x,z,y,road:id,station:i,tx,tz,hand,bearing,weight:0,approach:[]}
       const run=q.approach=returnCurve(q)
       let room=Infinity
       for(let k=1;k<run.length;k++){
@@ -102,7 +116,10 @@ function options(city:Capital,land:District,d:number,R:number,alternate:boolean)
         if(room<0)break
       }
       if(room<0)continue
-      q.weight=Math.abs(r-R)/2400+bias*1.25-Math.min(room,160)/185
+      // A single arterial with openings at both ends provides an
+      // interchange between the belts. Its second mouth must still
+      // clear every previously registered bearing, deck and approach.
+      q.weight=gap/2240+bias*1.25-Math.min(room,160)/185-(shared?.has(id)?1.15:0)
       all.push(q)
     }
   }
@@ -141,9 +158,8 @@ function geometry(joints:Junction[],d:number,R:number,region:number) {
     const path=[a,{x:a.x+A.tx*lead,z:a.z+A.tz*lead}]
     for(let i=1;i<=count;i++){
       const t=i/(count+1),theta=A.bearing+d*gap*t
-      const bias=.048*Math.cos(theta*(region+3)+region*1.81)+.018*Math.sin(theta*7)
       const w=(i===1||i===count)?.32:0
-      const span=((1-t)*Math.hypot(A.x,A.z)+t*Math.hypot(B.x,B.z))*w+R*(1+bias)*(1-w)
+      const span=((1-t)*Math.hypot(A.x,A.z)+t*Math.hypot(B.x,B.z))*w+radiusAt(R,region,theta)*(1-w)
       const trim=(n:number)=>Math.max(-19965,Math.min(19965,n))
       path.push({x:trim(span*Math.cos(theta)),z:trim(span*Math.sin(theta))})
     }
@@ -220,9 +236,49 @@ function elevation(land:District,nodes:Node[],grade:number){
   return {marks:p,length}
 }
 
-export function* alignmentSteps(city:Capital,land:District,outer:boolean):Generator<void,Loop|undefined> {
+/** A straight reach can fall over the centre of a protected avenue.
+ * Shift its free portion towards a nearby return, using a pair of
+ * tangential reversals. Leave the fixed ramps and 160 m beyond their
+ * tangents alone. Re-run the complete grade and clearance survey. */
+export function moveReach(land:District,loop:Loop,start:number,gap:number,hand:number):Loop|undefined{
+  const {marks,length,joints}=loop
+  const separation=(a:number,b:number)=>{
+    const q=Math.abs(a-b)
+    return Math.min(q,length-q)
+  }
+  let center=0,width=0
+  for(const f of [.5,.32,.68]){
+    const s=(start+f*gap)%length
+    let room=Math.min(825,gap*.63)
+    for(const a of marks)if(a.junction)room=Math.min(room,separation(a.station,s)-160)
+    if(room>width){center=s;width=room}
+  }
+  if(width<318)return
+  const tangent=marks.reduce((a,b)=>separation(a.station,center)<separation(b.station,center)?a:b)
+  const drift=Math.min(44,width*.066)*hand
+  let grade=.097
+  const line=marks.map((a,i):Node=>{
+    if(Math.abs(marks[(i+1)%marks.length].y-a.y)>.09701*a.length)grade=.112
+    const d=separation(a.station,center)
+    if(d>=width)return {x:a.x,z:a.z,t:a.t,junction:a.junction,cover:a.cover}
+    const h=drift*.5*(1+Math.cos(pi*d/width))
+    return {x:a.x-tangent.dz*h,z:a.z+tangent.dx*h}
+  })
+  const points:Node[]=[]
+  for(const [i,a] of line.entries()){
+    const b=line[(i+1)%line.length]
+    points.push(a)
+    if(distance(a,b)>124.0001)points.push(between(a,b,.5))
+  }
+  const route=elevation(land,points,grade)
+  if(route.marks&&route.length)return {marks:route.marks,length:route.length,joints}
+}
+
+export function* alignmentSteps(
+  city:Capital,land:District,outer:boolean,shared?:ReadonlySet<number>,shift=0,
+):Generator<void,Loop|undefined> {
   const region=city.gate?.[6]??1
-  const target=outer?[18800,19200,19300][region]:[13800,14100,14350][region]
+  const target=(outer?[16400,17400,17700][region]:[12200,12600,12800][region])+shift
   let best:Loop|undefined
   // A steep cirque can mask every exit on one face. Move the control
   // line to the next shelf and test the other side of the carriageway
@@ -230,8 +286,8 @@ export function* alignmentSteps(city:Capital,land:District,outer:boolean):Genera
   for(const choice of [0,1,2]){
     yield
     const d=(outer?-1:1)*(choice===2?-1:1)
-    const R=target+(!choice?0:outer?380:choice===1?1040:550)
-    const list=options(city,land,d,R,choice>0)
+    const R=target+(!choice?0:outer?choice===1?1260:580:choice===1?1340:725)
+    const list=options(city,land,d,R,choice>0,shared)
     for(const grade of [.097,.112]) {
       const denied=new Set<Junction>()
       for(let attempt=0;attempt<list.length;attempt++) {
@@ -256,8 +312,8 @@ export function* alignmentSteps(city:Capital,land:District,outer:boolean):Genera
   return best
 }
 
-export function alignment(city:Capital,land:District,outer:boolean){
-  const work=alignmentSteps(city,land,outer)
+export function alignment(city:Capital,land:District,outer:boolean,shared?:ReadonlySet<number>,shift=0){
+  const work=alignmentSteps(city,land,outer,shared,shift)
   let piece=work.next()
   while(!piece.done)piece=work.next()
   return piece.value
