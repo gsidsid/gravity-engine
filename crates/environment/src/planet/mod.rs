@@ -1409,9 +1409,9 @@ impl Planet {
                     Biome::Ocean | Biome::SeaIce => brine(),
                     _ => None,
                 };
-                match tint {
-                    Some(_) if let (Some(sea), Biome::SeaIce) = (sea, natural) => sea.frozen(soil),
-                    Some(tint) if let Some(sea) = sea => {
+                match (tint, sea) {
+                    (Some(_), Some(sea)) if natural == Biome::SeaIce => sea.frozen(soil),
+                    (Some(tint), Some(sea)) => {
                         let floor = Soil {
                             pale: tint.pale,
                             iron: tint.iron,
@@ -1425,14 +1425,14 @@ impl Planet {
                         sea.over(floor, deep_m)
                     }
                     // Dust settles on old flows, and the young ones are dark.
-                    Some(tint) => Soil {
+                    (Some(tint), None) => Soil {
                         pale: tint.pale * (1. - 0.45 * crust.lava * (0.75 - crust.age).max(0.)),
                         iron: tint.iron,
                         sulfur: tint.sulfur,
                         hue: tint.hue,
                         ..soil
                     },
-                    None => soil,
+                    (None, _) => soil,
                 }
             },
             site,
