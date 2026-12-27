@@ -563,10 +563,12 @@ void main(){
     lee=dot(faces,lay)*lean;float north=-faces.y*lean;
     // A ledge holds more than the whole side of the mountain would.
     float shelf=clamp((grade-ledge)*2.4,-.6,.8)*bare;
-    kept=gully*.9+(.5-chute)*1.7+.22*lee+.17*north-.75*rib+.5*shelf;
+    kept=gully*.9+(.5-chute)*1.7+.22*lee+.17*north-.75*rib+mix(.5,1.1,bare)*shelf;
     // The land knows its snow only every few metres. This breaks up the straight
     // lines between those places.
     broken=.55*(mid.z-.5)+.05*(fine.z-.5)*near+.2*(broad.w-.5)+.3*fleck.x;
+    // On rock the ledges decide, or snow would lie in scraps all over a face.
+    broken*=1.-.65*bare;
     // Sharp nearby. Far away a pixel holds snow and rock side by side.
     soft=.025+.12*smoothstep(400.,6000.,range);
     // It fills the low parts of the rock first. So a field ends in a dusting

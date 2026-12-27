@@ -96,14 +96,14 @@ export function outcrop(seed: number, size: number) {
             b = y - near[2 * n + 1],
             // Joints lean over to one side, so no block is an upright box.
             c = a + 0.28 * b
-          const out =
-            cells[k + 2] -
-            Math.max(
-              -cells[k + 3] * (c + 0.1 * b),
-              cells[k + 4] * (c - 0.35 * b),
-              cells[k + 5] * (b + 0.22 * a),
-              -cells[k + 6] * (b + 0.55 - 0.15 * a),
-            )
+          const left = -cells[k + 3] * (c + 0.1 * b),
+            right = cells[k + 4] * (c - 0.35 * b),
+            above = cells[k + 5] * (b + 0.22 * a),
+            below = -cells[k + 6] * (b + 0.55 - 0.15 * a)
+          let fall = left > right ? left : right
+          if (above > fall) fall = above
+          if (below > fall) fall = below
+          const out = cells[k + 2] - fall
           if (out > first) {
             second = first
             first = out
@@ -129,14 +129,14 @@ export function outcrop(seed: number, size: number) {
   // The large blocks are seen with many pixels to a texel. A sharp edge would be
   // a saw there.
   const soft = new Float32Array(size * size)
-  const tent = [1, 2, 3, 2, 1]
+  const tent = [1, 2, 1]
   for (let j = 0; j < size; j++)
     for (let i = 0; i < size; i++)
-      for (let u = 0; u < 5; u++) soft[j * size + i] += (tent[u] / 9) * coarse[j * size + ((i + u - 2) & wrap)]
+      for (let u = 0; u < 3; u++) soft[j * size + i] += (tent[u] / 4) * coarse[j * size + ((i + u - 1) & wrap)]
   for (let k = 0; k < height.length; k++) height[k] -= coarse[k]
   for (let j = 0; j < size; j++)
     for (let i = 0; i < size; i++)
-      for (let u = 0; u < 5; u++) height[j * size + i] += (tent[u] / 9) * soft[((j + u - 2) & wrap) * size + i]
+      for (let u = 0; u < 3; u++) height[j * size + i] += (tent[u] / 4) * soft[((j + u - 1) & wrap) * size + i]
   let mean = 0
   for (const h of height) mean += h / height.length
   const out = new Uint8Array(size * size * 4)
