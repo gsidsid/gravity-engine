@@ -53,7 +53,7 @@ fn banks(seed: u32, field: [f64; 3], uneven: f64, spacing: f64) -> f64 {
     // A creek runs where a slow field is near zero.
     let off = (wave(0x51c7_0e3d, 118.) + 0.22 * wave(0x0d92_77b1, 37.)).abs();
     let wide = 0.012 + 0.05 * (wave(0x74a3_1f59, 410.) + 0.5).clamp(0., 1.);
-    let bank = fade((off - 0.4 * wide) / (0.075 + wide));
+    let bank = fade((off - 0.3 * wide) / (0.058 + 0.8 * wide));
     // Highest beside the water, where floods drop their mud first.
     let back = 0.16 * fade((off - 0.2) / 0.25);
     let high = (BANK_M - back + 0.25 * uneven).min(BANK_M);

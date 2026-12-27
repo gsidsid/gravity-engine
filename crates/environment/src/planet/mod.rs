@@ -1261,10 +1261,12 @@ impl Planet {
         let thirsty = crust.lava * crust.ash.max(1. - crust.age);
         let pool = marsh::DRY_M + (pool - marsh::DRY_M) * (1. - thirsty);
         let cover = if pool > marsh::DRY_M {
-            let wood = marsh::wood(d.seed, field.into(), temperature, pool) * cover.riparian;
+            // The wood on a bank shades out reeds and grass alike.
+            let wood = marsh::wood(d.seed, field.into(), temperature, pool);
             Cover {
-                forest: cover.forest + wood,
-                riparian: cover.riparian - wood,
+                forest: cover.forest + wood * (cover.riparian + cover.meadow),
+                riparian: cover.riparian * (1. - wood),
+                meadow: cover.meadow * (1. - wood),
                 ..cover
             }
         } else {

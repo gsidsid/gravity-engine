@@ -18,7 +18,7 @@ import {
   floored,
   elevation,
   hollow,
-  lush,
+  crowded,
   thirst,
   type LandData,
 } from './field.ts'
@@ -202,7 +202,24 @@ export function* scattering(data: LandData, climate: Float32Array) {
         // Nothing woody lives where the ground hardly ever thaws.
         if (read.kelvin() < 252) continue
         const area = plotSide * plotSide,
-          still = read.pool()
+          middle = read.pool()
+        // A creek through the middle takes no wood from the banks beside it.
+        if (middle > -0.3) {
+          let best = read.cover(1),
+            to = [x, z]
+          for (const [a, b] of [
+            [-11, 0],
+            [11, 0],
+            [0, -11],
+            [0, 11],
+          ])
+            if (read.go(within(axis, x + a), within(south, z + b)) && read.cover(1) > best + 0.02) {
+              best = read.cover(1)
+              to = [x + a, z + b]
+            }
+          read.go(within(axis, to[0]), within(south, to[1]))
+        }
+        const still = read.pool()
         const [a, b, c, f] = [
           heightAt(x - e, z - e),
           heightAt(x + e, z - e),
@@ -229,7 +246,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
         if (
           kelvin > 270 &&
           d < 3120 &&
-          ((Math.min(a, b, c, f) < sea + 2.1 && Math.max(a, b, c, f) > sea - 0.6) || (still > -0.4 && still < 0.7))
+          ((Math.min(a, b, c, f) < sea + 2.1 && Math.max(a, b, c, f) > sea - 0.6) || (middle > -0.4 && middle < 0.7))
         ) {
           // Emergent sedges follow the actual water contour. Reed beds continue
           // beyond the close-view window and let the ground-height solver define
@@ -270,7 +287,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
           0.53 * noise(X * 0.017 + Z * 0.011, Z * 0.031) +
           0.29 * noise(X * 0.071, Z * 0.048) +
           0.18 * noise((X - Z) * 0.008, Z * 0.009)
-        const rich = lush(kelvin, moist) * read.cover(1),
+        const rich = crowded(kelvin, moist, still) * read.cover(1),
           thick = rich * (1 - smooth((d - 350) / 900))
         const cohorts = 1 - (1 - smooth((ridge - 0.317) / 0.381)) * (1 - 0.7 * rich)
         const alive = smooth((kelvin - 252) / 12) * bare
