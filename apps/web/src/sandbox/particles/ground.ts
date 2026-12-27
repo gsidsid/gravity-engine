@@ -13,6 +13,9 @@ export type Ground = {
   hangs: number
   grain_m: number
   wet: boolean
+  /** Bodies of dust that a square metre holds before it is swept clean. Endless
+   * when left out: snow and water keep their own account. */
+  stock?: number
 }
 
 const snow: Ground = { dust: 1, lifts_m_s: 7, tone: [0.84, 0.88, 0.93], thick: 0.75, hangs: 0.85, grain_m: 0.007, wet: false }
@@ -25,8 +28,8 @@ const beds: Record<string, Ground> = {
   badlands: { dust: 1, lifts_m_s: 7.5, tone: [0.5, 0.33, 0.23], thick: 1, hangs: 1.1, grain_m: 0.012, wet: false },
   range: { dust: 0.95, lifts_m_s: 8, tone: [0.5, 0.39, 0.28], thick: 0.95, hangs: 1, grain_m: 0.011, wet: false },
   alpine: { dust: 0.2, lifts_m_s: 13, tone: [0.23, 0.2, 0.155], thick: 0.4, hangs: 0.8, grain_m: 0.013, wet: false },
-  meadow: { dust: 0.2, lifts_m_s: 13, tone: [0.22, 0.19, 0.13], thick: 0.4, hangs: 0.75, grain_m: 0.011, wet: false },
-  marsh: { dust: 0.22, lifts_m_s: 13, tone: [0.2, 0.17, 0.12], thick: 0.5, hangs: 0.6, grain_m: 0.014, wet: true },
+  meadow: { dust: 0.12, lifts_m_s: 13, tone: [0.25, 0.23, 0.17], thick: 0.15, hangs: 0.75, grain_m: 0.011, wet: false },
+  marsh: { dust: 0.1, lifts_m_s: 13, tone: [0.24, 0.22, 0.17], thick: 0.15, hangs: 0.6, grain_m: 0.014, wet: true },
   ice: snow,
 }
 
@@ -52,15 +55,25 @@ function bare({ bare: k, tone }: Soil): Ground {
   }
 }
 
+/** What the wind has left on tarmac. No roots hold it, so it flies as easily as
+ * sand and has the colour of the soil. Fine dust travels, so land that is half
+ * bare dusts a port nearly as much as a desert does. */
+function settled({ bare: k, tone }: Soil): Ground {
+  const { dune: open } = beds, much = 1 - (1 - k) ** 2, all = bare({ bare: much, tone })
+  const shade = (i: 0 | 1 | 2) => Math.min(0.9, 1.65 * tone[i])
+  return { ...all, lifts_m_s: open.lifts_m_s, hangs: open.hangs, tone: [shade(0), shade(1), shade(2)] }
+}
+
 /** `sea` is true over open water, `deep` the settled snow in metres. */
 export function lay(theme: string, { sea = false, deck = false, deep = 0, wet = 0, soil }: { sea?: boolean, deck?: boolean, deep?: number, wet?: number, soil?: Soil }): Ground {
   if (sea) return water
   // A film of water flies as mist, and the soil under it stays put.
   if (deep <= 0.02 && wet > 0.5) return deck ? puddled : drenched
-  const bed = deep > 0.02 ? snow : soil ? bare(soil) : (beds[theme] ?? beds.range)
+  const bed = deep > 0.02 ? snow : soil ? (deck ? settled(soil) : bare(soil)) : (beds[theme] ?? beds.range)
   const clean = deck ? 0.6 : 1
+  const stock = bed === snow ? undefined : deck ? 0.09 : 0.5 + 1.5 * bed.dust
   // Rain binds dust. Snow stays loose.
   const bound = bed === snow ? 1 : 1 - 0.85 * wet
-  if (clean === 1 && bound === 1) return bed
-  return { ...bed, dust: bed.dust * clean * bound, thick: bed.thick * (deck ? 0.75 : 1), wet: bed.wet || wet > 0.5 }
+  if (stock === undefined && clean === 1 && bound === 1) return bed
+  return { ...bed, stock, dust: bed.dust * clean * bound, thick: bed.thick * (deck ? 0.75 : 1), wet: bed.wet || wet > 0.5 }
 }

@@ -498,9 +498,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       groundAt:(e,s)=>{
         const ground=lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,soil,
           sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)})
-        // Bared ground has no more snow to give. It is never quite 0, because the
-        // ground under a jet also decides if the ring around it is looked at.
-        return deep>.02&&!ground.wet?{...ground,dust:ground.dust*(1-.999*lumen!.bared(e,s))}:ground
+        // Bared ground has no more snow to give.
+        return deep>.02&&!ground.wet?{...ground,dust:ground.dust*(1-lumen!.bared(e,s))}:ground
       },
     })
   }

@@ -200,6 +200,8 @@ export function outflow(scene: Scene, root: TransformNode) {
   mesh.parent = root
   mesh.material = mat
   mesh.isPickable = false
+  // Drawn with the dust, some of which lies behind the gas and some before it.
+  mesh.alphaIndex = Infinity
   mesh.setVerticesData('position', new Float32Array(shell.pos))
   mesh.setVerticesData('normal', new Float32Array(shell.norm))
   mesh.setVerticesData('color', new Float32Array(emitters))

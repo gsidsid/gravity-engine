@@ -225,6 +225,10 @@ try {
       )
       if (i >= 0) writeFileSync(`${out}/${String(i).padStart(4, '0')}.jpg`, Buffer.from(picture, 'base64'))
       if (i % 48 === 0) {
+        // A black film tells nothing by itself, so say what it comes from.
+        const lens = await page.evaluate(() => ({ lost: document.querySelector('#space').getContext('webgl2').isContextLost(), eye: __lens.eye, at: __lens.at }))
+        if (lens.lost) throw Error('The browser lost its graphics')
+        if (![...lens.eye, ...lens.at].every(Number.isFinite)) throw Error('The camera has no place: ' + JSON.stringify(lens))
         const s = await page.evaluate(() => {
           const { weather: w, airborne: a } = __light.frame
           const r = (x) => +(+x).toFixed(2)
