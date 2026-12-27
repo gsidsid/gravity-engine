@@ -73,7 +73,11 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
         const cleave=Math.max(0,Math.min(1,.184+.77*Math.sin(4*s-6*c+layer)+.27*vein))
         const shelf=ledge*cleave*(3.9+1.66*rubble)
         const fault=offset*(1.84+1.09*rubble)-3.78*Math.max(0,.33-vein+tip)
-        const section=Math.max(.714,Math.min(.989,face+edge*(shelf+fault)))
+        // Scree settles in the deeper clefts faster than on projecting
+        // ribs. Fan the lowest five beds into the street-level deposit.
+        const gravel=ridge?Math.min(1,Math.max(0,(-y-679)/116)):0
+        const relief=(shelf+fault)*(1-.72*gravel)+6.35*gravel
+        const section=Math.max(.714,Math.min(.989,face+edge*relief))
         return [(l+r+s*section*(r-l))*.5,y,(b+f+c*section*(f-b))*.5]
       }
       return [(l+r+s*radius*(r-l))*.5,y,(b+f+c*radius*(f-b))*.5]

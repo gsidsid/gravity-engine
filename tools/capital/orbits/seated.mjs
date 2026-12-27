@@ -117,12 +117,10 @@ function expand(bounds,x,z){
   }
 }
 const west=name=>name.startsWith('west spur ')||/^subglacial teeth 9[56]$/.test(name)
-const ridge=name=>/^lee moraine |^eastern fault /.test(name)
 for(const {name,beds} of buttresses)for(const bed of beds){
-  if(!west(name+' '+bed.seed)&&!ridge(name+' '+bed.seed))continue
   for(let i=1;i<bed.rows.length;i++){
     const [y,l,r,b,f]=bed.rows[i],[h,L,R,B,F]=bed.rows[i-1]
-    assert.ok(y>h&&l>=L&&r<=R&&b>=B&&f<=F,'unsupported rock course '+bed.seed+' '+i)
+    assert.ok(y>h&&l>=L&&r<=R&&b>=B&&f<=F,'unsupported '+name+' course '+bed.seed+' '+i)
   }
 }
 // The express is part of Frost, independent of the local street plan.
@@ -242,15 +240,12 @@ for(const [key,{profile,gate,mass}] of plans){
     }
     const width=Math.min(r-l,f-b)
     const extension=Math.max(0,...outline.map((v,i)=>v-toe[i]))
-    if(west(body.name)||ridge(body.name)) {
-      if(ridge(body.name))ridgeReach=Math.max(ridgeReach,extension)
-      else{
-        reach=Math.max(reach,extension)
-        largest=Math.max(largest,width)
-      }
-      console.log(key,body.name,'grade width',+(r-l).toFixed(2),+(f-b).toFixed(2),'ledge',+extension.toFixed(2))
-      if(extension>18)errors++
-    } else if(extension>18)console.log(key,body.name,'under slip',+extension.toFixed(2))
+    if(west(body.name)){
+      reach=Math.max(reach,extension)
+      largest=Math.max(largest,width)
+    }else ridgeReach=Math.max(ridgeReach,extension)
+    console.log(key,body.name,'grade width',+(r-l).toFixed(2),+(f-b).toFixed(2),'ledge',+extension.toFixed(2))
+    if(extension>18)errors++
     minWidth=Math.min(width,minWidth)
     embed=Math.min(embed,bite)
     crown=Math.min(crown,high)
