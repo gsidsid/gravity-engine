@@ -1,4 +1,5 @@
 import { skin } from './bark.ts'
+import { fallGLSL, falls } from './fall.ts'
 import { child, smooth, type P } from './exact.ts'
 import { palette } from './grow.ts'
 import { edgeOf, leafletOf, outline, wilts } from './leaf.ts'
@@ -113,6 +114,13 @@ export const kindsGLSL =
     'kindEdge',
     natives.map((s) => [...edgeOf(s.genome), 0.3 * s.genome.gloss]),
   ) +
+  // Whether it drops its leaves for the winter.
+  array(
+    'float',
+    'kindFalls',
+    falls.map((f) => [f ? 1 : 0]),
+  ) +
+  fallGLSL +
   // How far its leaves turn to straw in a dry season.
   array(
     'float',
@@ -129,8 +137,11 @@ vec3 kindFoliage(int k){vec3 c=kindLeaf[k];if(kindForm[k].w>.5&&kindForm[k].y<.5
 /** How far a small plant has dried, 0 to 1. The fraction of its kind says how
  * dry the place is, see land/company.ts. Neighbours do not turn at once. */
 float kindDry(float species,float seed){float s=2.5*fract(species);return s>0.?clamp(1.7*s-.35-.4*fract(seed*29.3),0.,1.)*kindWilts[kindAt(species)]:0.;}
-/** Its leaves, brown to pale straw. */
-vec3 kindSere(vec3 hue,float species,float seed){float dry=kindDry(species,seed);return mix(hue,mix(vec3(.2,.135,.075),vec3(.36,.27,.16),fract(seed*7.7)),.88*dry);}
+/** How far a tree is into the fall of its leaves, 0 to 1, and the share it lost. */
+float kindTurn(float species,float seed){return kindFalls[kindAt(species)]*fallAt(2.5*fract(species),seed);}
+float kindBare(float species,float seed){return fallBare(kindTurn(species,seed));}
+/** Its leaves, in the colours of autumn, or brown to pale straw. */
+vec3 kindSere(vec3 hue,float species,float seed){float turn_=kindTurn(species,seed);if(turn_>0.){hue=mix(hue,kindOld[kindAt(species)]*(.62+.3*fract(seed*7.7)),smoothstep(0.,.4,turn_));return mix(hue,vec3(.2,.125,.065),.7*smoothstep(.55,1.,turn_));}float dry=kindDry(species,seed);return mix(hue,mix(vec3(.2,.135,.075),vec3(.36,.27,.16),fract(seed*7.7)),.88*dry);}
 /** Drawn as a tree, with a crown of its own. */
 bool kindTree(float species,float height){return kindGrown(species)?kindForm[kindAt(species)].w>.5:species<3.5&&height>=4.5;}
 /** How far off a smaller plant is drawn from its own shape. */

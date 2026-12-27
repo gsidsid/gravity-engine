@@ -7,18 +7,25 @@ import { crownReach, portrait } from './trees'
 const crown =
   `
 float reachOf(float species){return species<.5?${crownReach[0]}:species<1.5?${crownReach[1]}:species<2.5?${crownReach[2]}:species<3.5?${crownReach[3]}:.75;}
-// Broad leaves return two to three times the light of needles, and a few
-// stands have turned: larch to gold, aspen to yellow.
+// The older kinds in linear light near that of real leaves. In the cold season
+// (genesis/fall.ts) larch turns to gold and aspen to yellow.
 vec3 lively(float species,float seed){
   if(species<1.5)return vec3(1.);
-  float turned=smoothstep(.62,.9,fract(seed*15.33));
-  if(species<2.5)return mix(vec3(1.22),vec3(1.75,1.5,.95),turned);
-  if(species<3.5)return mix(vec3(1.5,1.6,1.3),vec3(2.25,1.85,.95),turned);
+  float turned=smoothstep(0.,.4,clamp(3.25*fract(species)-.3*fract(seed*29.3),0.,1.));
+  if(species<3.5){
+    // leafTint runs from green to dry. This takes its place, so that no tree
+    // is golden in the summer or green when it has turned.
+    float dry=fract(seed*15.33);
+    vec3 first=species<2.5?mix(vec3(.197,.207,.119),vec3(.377,.311,.171),dry):mix(vec3(.152,.227,.118),vec3(.303,.294,.164),dry);
+    vec3 green=species<2.5?vec3(.179,.221,.107):vec3(.176,.232,.109),gold=species<2.5?vec3(.358,.274,.094):vec3(.364,.318,.1);
+    return mix(green*mix(vec3(.94,.97,1.02),vec3(1.12,1.04,.94),dry),gold*mix(vec3(1.,.92,1.),vec3(1.,1.05,1.),dry),turned)/first;
+  }
   return species<4.5?vec3(.9,1.,1.02):vec3(1.12,1.14,1.32);
 }
 // A new pattern each frame, for the later stages to average.
-float grainAt(vec2 pixel,float seconds){
-  return fract(52.9829189*fract(dot(pixel+5.588238*floor(mod(seconds*61.,64.)),vec2(.06711056,.00583715))));
+uniform float tick;
+float grainAt(vec2 pixel){
+  return fract(52.9829189*fract(dot(pixel+5.588238*tick,vec2(.06711056,.00583715))));
 }
 ` +
   String.raw`
@@ -47,7 +54,7 @@ float wander(float x){
   return mix(fract(sin(i*12.9898)*43758.55),fract(sin((i+1.)*12.9898)*43758.55),f)*2.-1.;
 }
 void pose(){
-  float grain=grainAt(gl_FragCoord.xy,prevailing.z),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
+  float grain=grainAt(gl_FragCoord.xy),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
   if(grain>smoothstep(38.,47.,crownAt.z))discard;
   float side=(atan(lookAt.z,lookAt.x)-crownForm.w)/6.2831853*${portrait.sides}.;
   float tilt=asin(clamp(lookAt.y,-1.,1.));
@@ -206,7 +213,7 @@ export const boughs = spliced(({ vertexSource, fragmentSource }) => {
     fragmentSource: splice(fragmentSource, [
       before('uniform sampler2D shoots;', surface + crown + 'uniform vec4 prevailing;\nvarying vec2 bough;varying vec3 bulge;varying float shown;\n'),
       ['step(2.6,scale.y)', '(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.)'],
-      before('vec3 n=normalize(barkAxis);', 'if(grainAt(gl_FragCoord.xy,prevailing.z)>=shown)discard;\n '),
+      before('vec3 n=normalize(barkAxis);', 'if(grainAt(gl_FragCoord.xy)>=shown)discard;\n '),
       before(
         'float incidence=dot(n,sun);',
         `vec3 skin=mix(tint*variation,tint*variation*vec3(.47,.67,.384),moss);

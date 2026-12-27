@@ -13,7 +13,7 @@ import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
 import { iceLight } from '../sky/approach'
 import { film } from '../aloft/shader'
-import { cloudFace } from '../sky/cloudscape'
+import { cloudFace, cloudOnto } from '../sky/cloudscape'
 
 const head = `
 precision highp float;
@@ -688,8 +688,9 @@ uniform highp sampler2D depthMap;
 uniform sampler2D cloudLight,cloudAway;
 uniform mat4 cloudView;
 uniform vec3 sunward;
+uniform float aloft;
 ${iceLight}
-${cloudFace}
+${cloudOnto}
 void main(){
   float z=texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).r;
   if(z>=1.)discard;
@@ -702,16 +703,11 @@ void main(){
     +textureLod(cloudLight,spot+side,0.)+textureLod(cloudLight,spot-side,0.));
   vec3 far=.25*(textureLod(cloudAway,spot+rim,0.).rgb+textureLod(cloudAway,spot-rim,0.).rgb
     +textureLod(cloudAway,spot+side,0.).rgb+textureLod(cloudAway,spot-side,0.).rgb);
-  // The ice high above stands behind every mountain.
-  bank=vec4(bank.rgb-far.g*iceLight(sunward.y),bank.a+far.g);
-  float body=1.-bank.a;
+  // From below the ice stands behind every mountain.
+  vec4 seen=cloudOnto(bank,far,iceLight(sunward.y),ray.y,aboveIce(aloft),length(ray)*.001);
+  float body=1.-seen.a;
   if(body<.004)discard;
-  // A slope that rises into a cloud sinks into it softly.
-  float before=cloudBefore(far,body,length(ray)*.001);
-  // Inside a cloud the ship stays in sight of a lens that follows it.
-  before*=smoothstep(.08,.6,length(ray)*.001);
-  if(before<=0.)discard;
-  outColor=vec4(adopt(sqrt(max(bank.rgb,vec3(0.))/body)),body*before);
+  outColor=vec4(adopt(sqrt(max(seen.rgb,vec3(0.))/body)),body);
 }`
 
 /** The planet over the drawn ground, where that gives way to it. Ships and other
@@ -760,6 +756,7 @@ vec3 wake(vec3 c){return c/max(.001,1.-max(c.r,max(c.g,c.b)));}
 ${cloudFace}
 // What the sky shows is not all infinitely far away: the ground of the planet from
 // high above, and clouds. In metres.
+float veil=0.; // share that clouds cover
 float skyDepth(vec3 ray){
   float away=1e9;
   if(planet.w>0.){
@@ -771,9 +768,14 @@ float skyDepth(vec3 ray){
   if(cloudy>.5&&there.w>0.&&all(lessThan(abs(spot-.5),vec2(.5)))){
     vec3 far=textureLod(cloudAway,spot,0.).rgb;
     float body=1.-textureLod(cloudLight,spot,0.).a-far.g;
-    if(body>.12)away=min(away,1000.*cloudFace(far,body));
+    if(body>.12){away=min(away,1000.*cloudFace(far,body));veil=body;}
   }
   return away;
+}
+// How far two things on one ray moved apart since the last frame, in points.
+float drift(vec3 p,vec3 q){
+  vec4 a=before(p,false),b=before(q,false);
+  return length((a.xy/a.w-b.xy/b.w)*.5*target);
 }
 vec4 pastAt(vec2 uv){
   // Catmull-Rom through bilinear fetches.
@@ -815,11 +817,18 @@ void main(){
   // Clouds lie over the ground too, but not over a ship close by.
   float solid=distance(P,observer[3].xyz);
   bool open=nearest>=.9999995,veiled=false;
+  float apart=0.;
   if(open||cloudy>.5&&solid>600.){
     vec3 ray=(P-observer[3].xyz)/solid;
     float away=skyDepth(ray);
     veiled=!open&&away<solid;
-    if(open||veiled)P=observer[3].xyz+ray*away;
+    if(veiled){
+      // Ground behind thin cloud moves another way than the cloud. What shows more
+      // is followed, and neither is kept for long, or one would smear the other.
+      vec3 there=observer[3].xyz+ray*away;
+      apart=drift(P,there);
+      if(veil>.5)P=there;
+    }else if(open)P=observer[3].xyz+ray*away;
   }
   vec4 c=body>=0&&body<int(bodies)&&!ship?bodyBefore[body]*vec4(P,1.):before(P,ship);
   // Displacement of the nearest surface, applied to this output pixel.
@@ -842,7 +851,7 @@ void main(){
     vec3 v=history-mean,u=abs(v/max(square*reach,vec3(1e-4)));
     float m=max(u.x,max(u.y,u.z));
     if(m>1.)history=mean+v/m;
-    hold=min(hold,mix(14.,7.,clamp(speed*.1+.8*swaying,0.,1.)));
+    hold=min(hold,mix(mix(14.,7.,clamp(speed*.1+.8*swaying,0.,1.)),1.5,smoothstep(1.,8.,apart)));
   }else{
     // A still picture gathers many frames. Where finer ground, a texture or
     // light has arrived since, those frames show something that is gone.

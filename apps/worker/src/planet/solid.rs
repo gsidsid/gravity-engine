@@ -27,10 +27,10 @@ const SIDES: u32 = 12;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct End {
-    position_m: Vec3,
-    velocity_m_s: Vec3,
-    attitude_xyzw: [f64; 4],
+pub(crate) struct End {
+    pub position_m: Vec3,
+    pub velocity_m_s: Vec3,
+    pub attitude_xyzw: [f64; 4],
 }
 
 #[derive(Deserialize)]
@@ -65,16 +65,16 @@ struct Tree {
 
 /// One hit on the hull, in body axes.
 #[derive(Debug, Serialize)]
-struct Hit {
-    part: usize,
-    at_m: Vec3,
+pub(crate) struct Hit {
+    pub part: usize,
+    pub at_m: Vec3,
     /// Into the ship.
-    normal: Vec3,
-    speed_m_s: f64,
+    pub normal: Vec3,
+    pub speed_m_s: f64,
     /// What the ship takes of it.
-    energy_j: f64,
-    width_m: f64,
-    kind: &'static str,
+    pub energy_j: f64,
+    pub width_m: f64,
+    pub kind: &'static str,
 }
 
 #[derive(Debug, Serialize)]
@@ -141,7 +141,7 @@ pub fn rocks(world: WorldKey, low: [f64; 2], side: f64) -> Result<Vec<f64>, Stri
     })
 }
 
-fn hull(text: &str) -> Result<Rc<Vec<Part>>, String> {
+pub(crate) fn hull(text: &str) -> Result<Rc<Vec<Part>>, String> {
     if let Some(found) = HULL.with_borrow(|h| {
         let (_, parts) = h.as_ref().filter(|(key, _)| key == text)?;
         Some(parts.clone())
