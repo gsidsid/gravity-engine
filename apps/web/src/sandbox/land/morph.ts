@@ -231,7 +231,7 @@ export function transitions<T extends Block>(limit = top) {
   const changed = new Set<T>()
   const fit=fitPreview<T,Goal<T>>()
   let anchor:Focus<T>|undefined
-  function choose(tiles: T[],focus?:Focus<T>) {
+  function choose(tiles: T[], focus?: Focus<T>, preparing = false) {
     if (!fold && focus===anchor && goals.size === tiles.length && tiles.every((t) => goals.has(t))) return
     fold = false
     anchor=focus
@@ -240,9 +240,12 @@ export function transitions<T extends Block>(limit = top) {
     for (const t of tiles.slice().sort(coarseFirst))
       base.set(t, stitch(t, target, limit, base, goals.get(t)))
     const next=fit(base,focus)
-    const old = coverage(shown.keys(), limit).at
+    // No previous picture exists behind the opaque launch panel. Assemble
+    // the same stitched goals but skip projecting, animating and uploading
+    // the discarded survey. The first exposed frame then starts at rest.
+    const old = preparing ? undefined : coverage(shown.keys(), limit).at
     const smaller = new Map<T, Patch<T>[]>()
-    for (const p of shown.values()) {
+    if (old) for (const p of shown.values()) {
       const t = p.tile,
         n = target(t.x * 2 ** t.level, t.z * 2 ** t.level)
       if (!n || n.level <= t.level) continue
@@ -266,7 +269,7 @@ export function transitions<T extends Block>(limit = top) {
           visible.set(t, p)
           return
         }
-        const source = p ?? from
+        const source = old && (p ?? from)
         const h = source ? project(t, source.tile, source.heights) : end
         let v: Float32Array | undefined
         if (source?.start) {
@@ -295,7 +298,7 @@ export function transitions<T extends Block>(limit = top) {
         if (children.some((p) => active.has(visible.get(p.tile)!))) continue
         for (const p of children) visible.delete(p.tile)
       }
-      const from = old(t.x * 2 ** t.level, t.z * 2 ** t.level)
+      const from = old?.(t.x * 2 ** t.level, t.z * 2 ** t.level)
       draw(t, goal, from && from !== t && from.level >= t.level ? shown.get(from) : undefined)
     }
     shown = visible

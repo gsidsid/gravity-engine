@@ -154,15 +154,17 @@ export function createTiles(
       easing ||= c.now !== c.aim
     }
   }
-  function border(before: Set<Node>) {
+  function border(before: Set<Node>, preparing: boolean) {
     const corners_ = besideCoarser(shown, shown, top),
-      were = besideCoarser(shown, before, top)
+      were = preparing ? corners_ : besideCoarser(shown, before, top)
     for (const name of eases.keys()) if (!corners_.has(name)) eases.delete(name)
     for (const [name, coarse] of corners_) {
       const aim = coarse ? 1 : 0,
         c = eases.get(name)
-      if (c) c.aim = aim
-      else eases.set(name, { now: were.get(name) ? 1 : 0, aim })
+      if (c) {
+        c.aim = aim
+        if (preparing) c.now = aim
+      } else eases.set(name, { now: were.get(name) ? 1 : 0, aim })
     }
     // Hold the shared corners only while visible. Avoid string keys and
     // map lookups in the draw call for every visible tile on every frame.
@@ -172,7 +174,7 @@ export function createTiles(
       const at = (x: number, z: number) => eases.get(nameOf(n.level, n.x + x, n.z + z))!
       n.border = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]
     }
-    easing = true
+    easing = !preparing
   }
   const byMesh = new Map<unknown, Node>()
   const bound = material.onBindObservable.add((mesh) => {
@@ -952,8 +954,9 @@ export function createTiles(
       (n) => Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z,
     )
     const focus = focused ? undefined : ahead || current
+    const preparing = engine.getRenderingCanvas()?.dataset?.launch === 'preparing'
     morph.choose(visual, preview?.(focus, ahead ? x : eye.x, ahead ? z : eye.z,
-      focus?.provisional && under ? cell << under.level : undefined))
+      focus?.provisional && under ? cell << under.level : undefined), preparing)
     flush()
     const next = new Set(morph.shown.keys())
     // A retreat retains the old fine mesh until its last vertex lies on
@@ -983,7 +986,7 @@ export function createTiles(
     if (!same) ledger?.show([...next].map((n) => n.drawn!))
     const before = shown
     shown = next
-    if (!same) border(before)
+    if (!same) border(before, preparing)
     if (provisional.size) {
       for (const n of provisional.values()) if (!next.has(n)) drop(n)
       // A true descendant has taken over. Retreats must never reintroduce

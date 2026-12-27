@@ -247,6 +247,41 @@ test('launch readiness follows the mesh drawn under the lens before distant work
   }
 })
 
+test('the first exposed picture starts at rest and subsequent changes still ease', (t) => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const { tiles, eye, engine, queue, answer, coverage } = replay(t)
+  const canvas = { dataset: { launch: 'preparing' } }
+  engine.getRenderingCanvas = () => canvas
+  eye.set(256, 410, 256)
+  for (let frame = 0; frame < 128; frame++) {
+    now += 3
+    tiles.update(eye)
+    if (tiles.stats.lensReady) break
+    for (const key of queue.slice()) answer(key)
+  }
+  assert.ok(tiles.stats.lensReady)
+  assert.equal(tiles.stats.moving, 0)
+  assert.equal(tiles.displayedHeight(eye.x, eye.z), 180)
+  coverage()
+  delete canvas.dataset.launch
+  now += 40
+  tiles.update(eye)
+  assert.equal(tiles.displayedHeight(eye.x, eye.z), 180)
+  eye.y = 2400
+  for (let frame = 0; frame < 30 && !tiles.stats.moving; frame++) {
+    now += 16
+    tiles.update(eye)
+    for (const key of queue.slice()) answer(key)
+  }
+  assert.ok(tiles.stats.moving)
+  now += 32
+  tiles.update(eye)
+  const y = tiles.displayedHeight(eye.x, eye.z)
+  assert.ok(y > 180 && y < 188, `daylight retreat moved directly to ${y}`)
+  coverage()
+})
+
 test('a delayed first turn retains both 2 m families at the approaching diagonal', (t) => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)
