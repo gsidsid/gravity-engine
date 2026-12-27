@@ -1,4 +1,4 @@
-import { canopyGLSL, cornerHeapGLSL, plantSnowGLSL } from '../light/canopy.ts'
+import { canopyGLSL, plantSnowGLSL } from '../light/canopy.ts'
 import { splice, spliced, before } from '../light/splice.ts'
 import { swayGLSL } from './sway.ts'
 import { bent, highest, levels, loose, sides, tallest, widest } from './far.ts'
@@ -41,24 +41,22 @@ export const share = (d: number, second = false) => Math.min(1, ((second ? doubl
 export const burden = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', swayGLSL + cornerHeapGLSL + 'varying vec3 ladenAt;varying float ladenHeap;\n'),
+      before('void main(){', swayGLSL + 'varying vec3 ladenAt,ladenEye;\n'),
       // A felled tree lies still.
       ['q.xz+=h*h*direction*bend;', 'if(form.w<=0.)sway(q,(world*vec4(p,1.)).xyz,origin.w,seed,habit.z);'],
       // The free end of every twig trembles by itself, up to 4 cm.
       ['q.y+=leafy*.008*bend*17.*sin(h*39.+prevailing.z*3.+seed);', 'if(form.w<=0.)q.y+=leafy*trait.w*.04/max(.4,origin.w)*habit.z*leafShake(organ.x*971.);'],
-      ['  pLocal=p;', '  pLocal=p;ladenAt=(world*vec4(p,1.)).xyz;ladenHeap=laden.x>.002?snowHeapAt(ladenAt+ladenPlace.xyz):0.;'],
+      ['  pLocal=p;', '  pLocal=p;ladenAt=(world*vec4(p,1.)).xyz;ladenEye=eye;'],
     ]),
     fragmentSource: splice(fragmentSource, [
-      before('\nvarying vec4 organ;', '\n' + canopyGLSL + plantSnowGLSL + 'varying vec3 ladenAt;varying float ladenHeap;'),
+      before('\nvarying vec4 organ;', '\n' + canopyGLSL + plantSnowGLSL + 'varying vec3 ladenAt,ladenEye;'),
       [
         'gSun=illumination.r*bough.x;',
         `{
   bool leafy=scale.x>.5;
-  // gN is the side of this leaf or needle that is seen.
-  // Its own tilt counts little: the heap on the bough lies over many of them.
-  vec3 up=leafy?vec3(gN.x*.3,clamp(.22+.25*gN.y+.62*ladenHeap,-1.,1.),gN.z*.3):n;
-  float hold=leafy?.8:.3;
-  if(laden.x+laden.y>.002&&snowPlant(ladenAt,up,leafy?.4+.6*scale.w:0.,hold,.85*(1.-smoothstep(.06,.42,bough.y)),gTone,gRough,gN)>.6)gKind=1.;
+  vec3 up=leafy?normalize(n*(dot(n,ladenEye)<0.?-1.:1.)*vec3(1.,.7,1.)+vec3(0.,.12,0.)):n;
+  float hold=leafy?(scale.y<2.5?.62:.4):.3;
+  if(laden.x+laden.y>.002&&snowPlant(ladenAt,up,leafy?.4+.6*scale.w:0.,hold,.6*sat(1.-bough.y),gTone,gRough,gN)>.6)gKind=1.;
  }
  gSun=illumination.r*bough.x;`,
       ],
@@ -477,7 +475,7 @@ void pose(){
   gKind=stem?1.:3.;gRough=stem?.9:.55;
   vec2 body=told?vec2(.8+.2*out_,.6+.4*out_):crownLightAt(here/vec3(1.),sun,crownKind.z*crownForm.x,cone?1.:0.);
   float shade=underneath*(1.-smoothstep(.08,.72,h));
-  if(laden.x+laden.y>.002&&snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:0.)+.62*shelf+.5*max(0.,lookAt.y)+.45*snowHeap(ladenAt+here*crownTall),bulge.z)),stem?0.:.7,stem?.3:told?.85:conifer?.62:.55,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
+  if(laden.x+laden.y>.002&&snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:-.2)+.62*shelf+.5*max(0.,lookAt.y),bulge.z)),stem?0.:.7,stem?.3:told?.85:conifer?.62:.4,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
   gSun=illumination.r*body.x*(1.-.57*shade)*mix(mix(neighbours.x,neighbours.y,sat((h-.25)/.3)),neighbours.z,sat((h-.55)/.3))*(1.+.8*shelf)*(1.+crownMass*.22-.62*gap);gAo=illumination.g*body.y*(1.-.18*shade)*(1.-.45*deep)*(1.+.45*shelf)*(1.+crownMass*.2-.5*gap);
 }
 `
