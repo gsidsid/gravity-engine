@@ -131,7 +131,8 @@ try {
  const page=await browser.newPage({viewport:{width:W,height:H},deviceScaleFactor:1})
  page.setDefaultTimeout(240000)
  page.on('console',e=>{if(e.type()==='error'||/WebGL|GPU|error/i.test(e.text()))log(e.type(),e.text().slice(0,e.text().includes('REVEAL')?975:230))})
- page.on('pageerror',e=>log('ERROR',e.stack?.slice(0,465)))
+ let failed=''
+ page.on('pageerror',e=>{failed=String(e);log('ERROR',failed.slice(0,600),e.stack?.slice(0,650))})
  page.on('response',e=>{if(e.status()>=400)log('HTTP',e.status(),e.url().slice(0,170))})
  await page.addInitScript(cam=>{globalThis.__cityReview=cam},list[0])
  await page.goto(server.resolvedUrls.local[0]+'sandbox.html?flight='+mission+(process.env.QUERY||''),{waitUntil:'domcontentloaded'})
@@ -140,6 +141,8 @@ try {
  let ready=false
  for(let n=0;n<140;n++){
   const data=await summary()
+  if(failed&&!data[0])throw Error(failed)
+  if(!data[0]&&n>=16)throw Error('Missing renderer '+JSON.stringify(data))
   if(n%6===0)log('stream',JSON.stringify(data))
   if(data[6]?.includes('no spaceport'))throw Error('Flight requires matching world definitions and worker')
   if(await page.evaluate(()=>globalThis.__failure)){log('failure',await page.evaluate(()=>globalThis.__failure));break}
@@ -155,14 +158,16 @@ try {
    const w=c.wards[r[0][3]-1]
    const shots=globalThis.__reviewPrints??[]
    const prints=[shots.find(a=>a.slot[3]>a.slot[4]),shots.find(a=>a.slot[3]<a.slot[4])].filter(Boolean)
+   let lifts
+   try{lifts=globalThis.__liftLens?.(null,globalThis.__liftTime??0)}catch(e){console.error('LIFT PROBE',e.message)}
    return {gate:c.gate,wards:c.wards.length,r,w,plazas:globalThis.__actualPlazas,
-     lifts:globalThis.__liftLens?.(null,globalThis.__liftTime??0),
+     lifts,
      halls:globalThis.__actualHalls,works:globalThis.__worksAt(),prints}
  })
  if(anchors) {
   log('placements',JSON.stringify([anchors.wards,anchors.gate,anchors.r[0],anchors.plazas.map(p=>[p.id,p.x,p.y,p.z])]))
   writeFileSync(folder+'/anchors.json',JSON.stringify(anchors))
-  if(liftViews){
+  if(liftViews&&anchors.lifts){
     if(process.env.LIFTS==='only')list=[]
     list.push(...liftViews(anchors))
   }
@@ -205,4 +210,5 @@ try {
    }
    log(cam.name,'want',cam.from,'actual',await page.evaluate(()=>globalThis.__currentCam),'drawn',JSON.stringify(await summary()))
  }
+ if (liftViews&&!anchors?.lifts)throw Error('No lift camera available')
 } finally {await browser?.close();await server?.close()}
