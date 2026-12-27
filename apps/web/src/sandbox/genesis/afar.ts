@@ -20,8 +20,24 @@ import { bladeBytes, channels, longest, ringEnd, rings, type Expanse, type Plot 
  * milliseconds of it. */
 const patience = 0.05,
   most = 50
-/** Blades that one record draws, see `farVertex` in lawn.ts. */
-const mates = [0, 1, 2]
+/** Low turf hides its ground with a second blade for each record, up to this
+ * ring. Tall grass does without. */
+const dense = 2
+/** What of a plot's blades decides how much is drawn: the height of the tallest,
+ * and how much its turf needs second blades, 0 to 1. */
+function stature(blades: ArrayBuffer, count: number) {
+  const bytes = new Uint8Array(blades),
+    many = new Uint32Array(256)
+  // The root of the height is the fifth byte, see `turn` in lawn.ts.
+  for (let k = 0; k < count; k++) many[bytes[k * bladeBytes + 4]]++
+  const size = (v: number) => (v / 255) ** 2 * longest
+  let tall = 255,
+    upper = 255
+  while (tall && !many[tall]) tall--
+  for (let above = many[upper]; upper && above < count / 4; ) above += many[--upper]
+  const t = Math.min(1, Math.max(0, (0.32 - size(upper)) / 0.14))
+  return { tallest: size(tall), thin: t * t * (3 - 2 * t) }
+}
 /** Metres to a road below which the space between samples is read more finely. */
 const finer = 4
 
@@ -33,6 +49,9 @@ type Field = {
   low: number
   high: number
   asked: boolean
+  /** Height of its tallest blade, and the blades that a record draws. */
+  tallest: number
+  each: number
   mesh?: Mesh
   buffer?: Buffer
   ranks?: Uint32Array
@@ -99,6 +118,11 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     clear(p)
     p.ranks = plot.ranks
     if (!plot.count) return
+    const { tallest, thin } = stature(plot.blades, plot.count)
+    p.tallest = tallest
+    p.each = thin > 0.02 && p.ring < dense ? 2 : 1
+    // The last number is the blade's own, and behind its point `thin`.
+    const mates = p.each > 1 ? [0, 1 + 0.9 * thin] : [0]
     const { side } = rings[p.ring]
     const mesh = (p.mesh = new Mesh('Lawn field', scene))
     mesh.parent = root
@@ -108,9 +132,9 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     mesh.metadata = { skipRadiance: true }
     mesh.setVerticesData(
       'position',
-      mates.flatMap((k) => [-1, 0, k, 1, 0, k, 0, 1, k]),
+      mates.flatMap((z) => [-1, 0, z, 1, 0, z, 0, 1, z]),
     )
-    mesh.setIndices(mates.flatMap((k) => [3 * k, 3 * k + 1, 3 * k + 2]))
+    mesh.setIndices(mates.flatMap((_, k) => [3 * k, 3 * k + 1, 3 * k + 2]))
     const buffer = (p.buffer = new Buffer(
       engine,
       new Uint8Array(plot.blades),
@@ -231,21 +255,21 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           const key = ring + ' ' + i + ' ' + j
           kept.add(key)
           let p = fields.get(key)
-          if (!p) fields.set(key, (p = { ring, i, j, near: 0, low: 0, high: 0, asked: false }))
+          if (!p) fields.set(key, (p = { ring, i, j, near: 0, low: 0, high: 0, asked: false, tallest: longest, each: 1 }))
           p.near = p.asked
             ? Math.hypot(dx, dz, Math.max(y - p.high - 1, p.low - y, 0))
             : Math.hypot(dx, dz)
           if (!p.asked) missing.push(p)
           if (!p.mesh || !p.ranks) continue
           const part = Math.min(1, (from / Math.max(from, p.near)) ** 2)
-          const count = p.near > reach ? 0 : p.ranks[Math.ceil(part * 32)]
+          const count = p.near > Math.min(reach, (sight * p.tallest) / longest) ? 0 : p.ranks[Math.ceil(part * 32)]
           p.mesh.setEnabled(count > 0)
           stats.bytes += p.ranks[32] * bladeBytes
           if (!count) continue
           p.mesh.forcedInstanceCount = count
           if (camera?.isInFrustum(p.mesh)) {
             stats.draws++
-            stats.blades += count * mates.length
+            stats.blades += count * p.each
           }
         }
     })

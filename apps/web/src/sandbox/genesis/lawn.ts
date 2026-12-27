@@ -137,10 +137,10 @@ float profile(float kind,float t,float own){
 void main(){
   vec2 foot=plotAt(place.xy),tile=(world[3].xyz-site).xz;
 #ifdef AFAR
-  // One record draws up to three blades. Those beside the first stand up to half
-  // the way to the next record.
-  float t=position.y,rows=1.,mate=position.z,cast_=6.2831853*fract(turn.z*37.+mate*.382);
-  foot+=min(1.,mate)*(.3+.2*fract(turn.w*51.+mate*.618))*ring.x/64.*vec2(cos(cast_),sin(cast_));
+  // In low turf a record draws a second blade, beside the first and up to half
+  // the way to the next record. Behind the point stands how much it is needed.
+  float t=position.y,rows=1.,mate=floor(position.z),need=(position.z-mate)/.9,cast_=6.2831853*fract(turn.z*37.+.382);
+  foot+=mate*(.3+.2*fract(turn.w*51.+.618))*ring.x/64.*vec2(cos(cast_),sin(cast_));
 #else
   float t=position.y,rows=position.z;
 #endif
@@ -149,7 +149,8 @@ void main(){
   vec2 flatEye=cameraPosition.xz-(tile+foot)-site.xz;
   float flatSq=dot(flatEye,flatEye),rank=rest.x*sown;
 #ifdef AFAR
-  if(flatSq*rank>ring.y*ring.y*1.01||flatSq>ringNext.y*ringNext.y){
+  float grown_=turn.x*turn.x*${f(longest * 12 ** 0.16)};
+  if(flatSq*rank>ring.y*ring.y*1.01||flatSq>ringNext.y*ringNext.y||flatSq*ring.w*ring.w*${f(fading.to ** 2)}>grown_*grown_){
     gl_Position=vec4(2.,2.,2.,1.);return;
   }
 #else
@@ -175,9 +176,8 @@ void main(){
   // As wide as the blades nearby have become, and never less than a pixel. One
   // too low to see is the colour of the ground.
   float grain=ring.w*range;
-  float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here)*${f(12 ** 0.16)};
-  // Low turf needs more of them to hide the ground.
-  here*=smoothstep(${f(fading.to)},${f(fading.from)},size/grain)*(1.-smoothstep(.75,1.,size*mate/.55));
+  float size=grown_*mix(.6,1.,here);
+  here*=smoothstep(${f(fading.to)},${f(fading.from)},size/grain)*mix(1.,need,mate);
   if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   float wide=max(turn.y*turn.y*${f(widest)}*12.,1.6*grain)*here;
 #else
@@ -192,7 +192,12 @@ void main(){
   float way=6.2831853*turn.z,faint=1.;
 #endif
   vec2 ahead=vec2(cos(way),sin(way))*size;
+#ifdef AFAR
+  // From here on nobody sees a drooping blade meet the slope.
+  float rise=0.;
+#else
   float rise=groundAt(base.xz+ahead,tile).x-base.y;
+#endif
   float under=buried(base,size);
   if(under>size){gl_Position=vec4(2.,2.,2.,1.);return;}
   // One bound for every vertex of a blade. Gusts turn equal-length steps,
