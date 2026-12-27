@@ -4,11 +4,8 @@ name: Tour
 on:
   workflow_dispatch:
     inputs:
-      only:
-        description: First letters of the names of the views
-        default: stones-
-      commits:
-        description: Commits to take them of, as a list in JSON
+      sides:
+        description: 'JSON list of {"commit": SHA, "only": "first letters of views, separated by commas"}'
         required: true
 permissions:
   contents: write
@@ -22,14 +19,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: ${{ fromJSON(inputs.commits) }}
+        side: ${{ fromJSON(inputs.sides) }}
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
       CARGO_TERM_COLOR: never
       GRAVITY_BROWSER: chromium
-      ONLY: ${{ inputs.only }}
-      COMMIT: ${{ matrix.commit }}
+      ONLY: ${{ matrix.side.only }}
+      COMMIT: ${{ matrix.side.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
