@@ -23,6 +23,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { surfaceMark } from './glsl'
 import {
   cloudsOverShader,
+  landOverShader,
   filmShader,
   gatherShader,
   smoothShader,
@@ -130,7 +131,7 @@ export class Pipeline {
   private readonly engine: Engine
   private readonly quad: EffectRenderer
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'landOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
     EffectWrapper
   >
   private targets?: ReturnType<Pipeline['allocate']>
@@ -226,6 +227,7 @@ export class Pipeline {
         ['depthMap', 'hull'],
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
+      landOver: stage('planet over the ground', landOverShader, [...eye, 'landView', 'landReach'], ['depthMap', 'surfaceMeta', 'landLight']),
       cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView', 'sunward'], ['depthMap', 'cloudLight', 'cloudAway']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
@@ -681,7 +683,10 @@ export class Pipeline {
       this.sunMap?.dispose()
       this.sunMap = this.sunPlane = undefined
     }
-    if (!web.ready) return
+    // Open country can show rain and the seasonal snow line on the first
+    // frame. Roof maps and fitted coats need the actual traced scene.
+    const traced = web.ready
+    if (this.frame.site && !traced) return
     if (this.frame.site && web.hasStatic && (!this.roof || this.roofed !== web.root || this.roofSource !== web.texture)) {
       this.roof ??= engine.createRenderTargetTexture(
         { width: 2048, height: 2048 },
@@ -723,19 +728,21 @@ export class Pipeline {
     )
     const snow = (this.snow ??= new SnowSheets(engine))
     const eye = Vector3.TransformCoordinates(this.scene.activeCamera!.globalPosition, this.toSite)
-    const parked = snowDepth > 0 ? this.parked(eye) : undefined
+    const parked = traced && this.frame.site && snowDepth > 0 ? this.parked(eye) : undefined
     const frosted = snowDepth > 0 || hoar > 0 || ice > 0 || shipSnow > 0
     if (frosted) {
       this.scour(snow)
       snow.advance(
         (name, target) => this.bind(name, target),
         () => this.draw(),
-        { root: web.root, texture: web.texture!.getInternalTexture()! },
+        traced
+          ? { root: web.root, texture: web.texture!.getInternalTexture()! }
+          : { root: -1, texture: engine.emptyTexture },
         eye,
         Math.max(snowDepth, shipSnow),
         yard,
         deposit,
-        this.shipCoat(),
+        traced ? this.shipCoat() : undefined,
         parked,
         weather.blow,
       )
@@ -1040,6 +1047,19 @@ export class Pipeline {
     effect.setFloat4('skinK', ...frame.skin)
     light(effect, this.lamps, this.scene.activeCamera!.globalPosition)
     this.draw()
+    if (cover?.land?.camera === this.scene.activeCamera && !this.view) {
+      const { light, toScreen, reach, amount } = cover!.land!
+      effect = this.bind('landOver', t.lit)
+      this.see(effect)
+      effect._bindTexture('depthMap', t.depth)
+      effect._bindTexture('surfaceMeta', this.skin(3))
+      effect.setTexture('landLight', light)
+      effect.setMatrix('landView', toScreen)
+      effect.setFloat3('landReach', reach[0], reach[1], amount)
+      engine.setAlphaMode(Constants.ALPHA_COMBINE)
+      this.draw()
+      engine.setAlphaMode(Constants.ALPHA_DISABLE)
+    }
     if (cover?.view?.camera === this.scene.activeCamera && !this.view) {
       effect = this.bind('cloudsOver', t.lit)
       this.see(effect)

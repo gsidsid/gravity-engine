@@ -79,7 +79,7 @@ uniform vec4 cloudDeck;
 uniform vec2 cloudOrigin;
 uniform vec3 groundHaze;
 #else
-// Clouds are drawn at half size beforehand, and found again by direction.
+// Clouds are drawn beforehand and found again by direction.
 uniform sampler2D cloudPicture;
 uniform mat4 cloudView;
 uniform float cloudDrawn;
@@ -120,8 +120,8 @@ vec4 lowClouds(vec3 d,float angle){
   else{
     float shift=cloudShift(),much;
     bank=withIce(bankAt(d,shift),d,shift,much);
+    bank=mix(vec4(0.,0.,0.,1.),bank,cloudReady);
   }
-  bank=mix(vec4(0.,0.,0.,1.),bank,cloudReady);
 #else
   float much;
   bank=withIce(bank,d,.5,much);

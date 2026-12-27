@@ -272,9 +272,21 @@ void main(){
   // Deep snow has done all this for itself.
   if(kind==0||kind>3)return;
   float depth=metres(texelFetch(depthMap,p,0).r);
-  if(depth>9000.)return;
+  bool far=depth>9000.;
+  if(far&&(kind==3||fall.z<=0.))return;
   float px=depth*lens.y*2./full.y;
   vec3 P=worldAt((vec2(p)+.5)/full,depth),N=normalOf(outNormal);
+  if(far){
+    // Only the snow on the land still shows from here.
+    vec3 g=mat3(toSite)*N,at=(toSite*vec4(P,1.)).xyz;
+    float share=max(pile.x,pile.y*smoothstep(pile.z,pile.w,P.y+fallen(P)));
+    float lies=smoothstep(-.1,.12,limit(at.xz)-length(g.xz)/max(g.y,.2))*step(.25,g.y)*smoothstep(.0,.25,share-.125*(1.-share));
+    if(lies<=0.)return;
+    vec3 base=outBase.rgb*outBase.rgb,tone=mix(deposit[0].rgb*mix(vec3(1.),sqrt(base+.02),.55),deposit[0].rgb,smoothstep(.0,.014,fall.z*share*lies));
+    outBase=vec4(sqrt(clamp(mix(base,tone,lies),0.,1.)),mix(outBase.a,deposit[0].a,lies));
+    outMeta=vec4(meta.r*(1.-lies),mix(meta.gb,vec2(1.),smoothstep(.2,.95,lies)),float((lies>.6?4:kind)+code/8*8)/255.);
+    return;
+  }
   vec3 V=normalize(observer[3].xyz-P);
   vec3 site=(toSite*vec4(P,1.)).xyz;
   mat3 turn=mat3(toSite);
@@ -282,6 +294,10 @@ void main(){
   // 1 is the ship, higher numbers are vehicles that move about on the site.
   int body=code/8;
   bool ship=body==1,rides=body>1;
+  // Wild terrain already carries a filtered slope on its continuous surface.
+  // Reconstructing a plane from single-pixel depth steps quantizes distant
+  // slopes into stripes and exposes every incoming triangle in the snow.
+  bool wild=yard<-.5&&!ship&&!rides;
   vec3 albedo=outBase.rgb*outBase.rgb;
   float rough=outBase.a,metal=meta.r;
 
@@ -291,7 +307,7 @@ void main(){
   float skyline=-200.,gap=0.,shade=1.;
   bool settled=fall.z>0.&&kind!=3,frosty=chill.x>0.||ice>0.;
   if(settled||frosty){
-    gw=face(p,P,N,V);
+    if(!wild)gw=face(p,P,N,V);
     if(ship){
       at=(toShip*vec4(P,1.)).xyz;axes=mat3(toShip);
       if(shipSheet.w>.5){
@@ -338,7 +354,7 @@ void main(){
   if(settled&&sheet>0&&sheet<3){
     vec2 dip=sheet==1?textureLod(shipBed,(at.xz-shipSheet.xy)/shipSheet.z,0.).ba:textureLod(coatBed,(at.xz-coatSheet.xy)/coatSheet.z,0.).ba;
     form=normalize(vec3(-dip.x,1.,-dip.y));
-  }else if(settled)form=normalize(axes*broad(p,N,px,code));
+  }else if(settled&&!wild)form=normalize(axes*broad(p,N,px,code));
   // At a rim the sheet also holds the slope of what lies below it.
   form=normalize(mix(g,form,smoothstep(.86,.95,dot(form,g))));
   if(sheet==3&&settled&&skyline>-150.&&at.y-skyline>.14&&g.y>.8){
@@ -365,9 +381,8 @@ void main(){
   if(below&&settled){
     float open_=sheet==3?beside(nearHeights,site.xz/${sheets.near.texel},site.y,${sheets.near.texel},true,6.2831853*hash(site.xz),-gap):
       beside(wideHeights,site.xz/${sheets.wide.texel},site.y,${sheets.wide.texel},true,6.2831853*hash(site.xz),-gap);
-    // At the drip line half the sky is open, and there the full depth begins.
-    // Under low pipes it drifts in. From afar their texels would show as steps.
-    if(sheet==4)open_=mix(1.,open_,smoothstep(2.5,6.,-gap));
+    // Oblique rays admit drifts along the drip line. A deep wide sheet
+    // still needs the overhead shelter test below, even far from the lens.
     shade*=smoothstep(.05,.5,open_);
   }
   float reach=ship?smoothstep(-.7,.05,n.y):rained(site,n)*smoothstep(-.7,-.05,n.y);
@@ -474,12 +489,29 @@ void main(){
     vec3 v=axes*V,l=axes*sunward;
     if((sheet==0||(below||vague)&&!low)&&!ship){
       // Too far for a sheet, or not laid out yet: the same rules, without depth.
-      float roofed=below||vague?1.:smoothstep(.2,.7,open(site+n*.3));
-      float bare=site.y<1.8?lanes(site.xz,yard).x:0.;
+      float bare=!wild&&site.y<1.8?lanes(site.xz,yard).x:0.;
       vec4 grit=grainAt(at.xz,px);
-      float hold=smoothstep(-.1,.12,limit(at.xz)-length(form.xz)/max(form.y,.2)+.1*(grit.b-.5));
-      o.cover=hold*roofed*(1.-.93*bare)*step(.25,g.y)*smoothstep(.0,.25,share-.25*(1.-share)*grit.b);
-      o.deep=fall.z*o.cover;o.n=form;
+      // Past the scale of the clods a pixel covers several kinds of ground.
+      float spread_=smoothstep(.08,1.4,px);
+      float slope=spread_>=1.?deposit[2].x:mix(limit(at.xz),deposit[2].x,spread_);
+      float edge=.11+.13*spread_;
+      float hold=smoothstep(-edge,edge,slope-length(form.xz)/max(form.y,.2)+.1*(grit.b-.5));
+      o.cover=hold*(1.-.93*bare)*smoothstep(.16,.34,g.y)*smoothstep(.0,.25,share-.25*(1.-share)*grit.b);
+      o.deep=fall.z*share*hold;o.n=form;
+      if(wild){
+        // A fraction of a thin seasonal pack leaves rock and tussocks
+        // exposed. Break up the snow line with broad, world-fixed banks.
+        float bank=mix(smoothed(at.xz*.021),smoothed(at.xz*.057+5.),.35);
+        float relief=.047+.079*bank+.09*(1.-clamp(form.y,0.,1.));
+        o.cover*=smoothstep(.001,relief,o.deep);
+        // Join the orbital snow line before the detailed pass ends.
+        if(depth>4500.){
+          float high=smoothstep(4500.,9000.,depth);
+          float lies=smoothstep(-.1,.12,limit(at.xz)-length(g.xz)/max(g.y,.2))*step(.25,g.y)*smoothstep(.0,.25,share-.125*(1.-share));
+          o.cover=mix(o.cover,lies,high);
+          o.deep=mix(o.deep,fall.z*share*lies,high);
+        }
+      }
     }else if(g.y>.3&&!rides&&(abs(gap)<=slack||blind||low)){
       vec2 lean=-form.xz/max(form.y,.25);
       const vec4 TOP=vec4(1.,0.,0.,0.);vec4 pick=low?vec4(0.,0.,0.,1.):TOP;
@@ -536,6 +568,16 @@ void main(){
         o.ao=o.cover>.5?1.-.45*u*u:mix(1.,.55,smoothstep(-.3,.0,over)*smoothstep(.05,.2,s));
       }
     }
+  }
+  // At a covered deck the sheet may resolve a rim or a lower layer before
+  // it resolves the roof. Apply shelter once to every static fallback too.
+  // Fitted coats have their own exposure. Roving bodies are not in the roof.
+  if(o.cover>0.&&!wild&&!ship&&!rides&&sheet!=2){
+    float exposed=smoothstep(.1,.8,open(site+n*.3));
+    o.cover*=exposed;
+    o.deep*=exposed;
+    o.ao=mix(1.,o.ao,exposed);
+    o.sun=mix(1.,o.sun,exposed);
   }
   if(o.cover>0.){
     vec3 tone=mix(deposit[0].rgb,deposit[1].rgb,o.crust*.8);

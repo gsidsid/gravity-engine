@@ -242,6 +242,19 @@ export function distantPort(scene: Scene, world: WorldKey) {
       }
       stands ||= !!(rough.length || arrivals.length || districts.length)
     },
+    // The two terminal previews partition the screen by the same threshold.
+    // Advance both lower limits together without undoing their own handoff.
+    retire(fraction: number) {
+      if (gone) return
+      // A late optional worker must never start a new transfer.
+      if (pending) pending = undefined
+      worker?.terminate()
+      worker = undefined
+      for (const paint of [shown, detail, extra, district]) {
+        if (paint instanceof ShaderMaterial)
+          paint.setFloat('lower', paint === shown ? Math.max(fade, fraction) : fraction)
+      }
+    },
     get stands() {
       return stands
     },

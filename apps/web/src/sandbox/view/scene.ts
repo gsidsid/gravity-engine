@@ -43,6 +43,7 @@ import {offsetOn,sameChart} from '../simulation/stations'
 import {sunOver} from '../simulation/sun'
 import type {WorldKey} from '../simulation/worlds'
 import {createSurface,surfaceLens} from './surface'
+import {createHandover} from './handover'
 import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
 import {createShadows} from './shadows'
@@ -147,6 +148,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const fill=new HemisphericLight('Cabin',new V(.15,.9,.4),scene)
  fill.diffuse=new Color3(.71,.82,1);fill.groundColor=new Color3(.21,.33,.5)
  const planet=createPlanet(scene,fault)
+ const handover=createHandover()
+ let groundReady=false,mapped=false
  // Materials ask for the pipeline while they are created. It needs the
  // ship's pose, which this empty node carries until the ship exists.
  const bay=new TransformNode('bay',scene)
@@ -392,7 +395,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   }
   const following=roadside.apply(lens,exterior,surface?.fleet,seat,
      altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
-  const seated=flight&&lens.seat>0,low=flight&&lens.height<7500&&lens.range<11500
+  // Prepare and retire ground on opposite sides of the overlap. At the
+  // old 7.5 km boundary a single frame replaced the entire visible world.
+  const land=handover({height:lens.height,range:lens.range,standing:flight&&(site||groundReady),mapped,seconds:dt})
+  const seated=flight&&lens.seat>0,low=flight&&land.ground
   const factor=inFlight?lens.factor:1
   const near=inFlight&&lens.range<6900
   if(inFlight){
@@ -553,8 +559,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // Longitude below the ship.
   const meridian=phi-time*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
-  planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
-   {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings'})
+  groundReady=!!planetScene?.ready
+  mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
+   {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings'},low&&!stationView?land.share:undefined)
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
   if(toGlass!==projected){
@@ -607,7 +614,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       screen.update(seated?expansion:0,seat,sunDir,chartDirty,daylight)
     }else screen?.update(0,0,sunDir,false)
   }
-  radiance?.update(time,(near&&lens.reveal>0&&lens.range<600||seated)&&!stationView,mode()+ (following?'Follow':'')+[sunDir.x,sunDir.y,sunDir.z,planetScene?.weather?.cloud??0].map(v=>Math.round(v*20)),
+  radiance?.update(time,(near&&lens.reveal>0&&lens.range<600||seated)&&!stationView,mode()+ (following?'Follow':'')+(planetScene?.whole?'Whole':'Building')+(planetScene?.litPort?'Lit':'')+[sunDir.x,sunDir.y,sunDir.z,planetScene?.weather?.cloud??0].map(v=>Math.round(v*20)),
     planetScene?.ground??(terrain?.root.isEnabled()?terrain.root:undefined),
     following?eye.add(lens.view.nose.scale(lens.range)):
     planetScene?.ground&&eye.lengthSquared()>94*94?eye:undefined)

@@ -26,3 +26,19 @@ float bankSamples(float seen,float slant){
   return mix(24.,regular,smoothstep(.17,.26,slant));
 }
 `
+
+/** A point every third pixel along each axis. At 1080p this traces the
+ * same number of rays as every fourth pixel, with nine frames between
+ * direct samples of a point instead of sixteen. The planet itself uses
+ * its own four-phase reconstruction and retains its resolution. */
+export const cloudBlock = 3
+export const cloudTurns = (block: number) =>
+  block === 2
+    ? ([[0, 0], [1, 1], [1, 0], [0, 1]] as const)
+    : ([[0, 0], [2, 2], [0, 2], [2, 0], [1, 1], [0, 1], [2, 1], [1, 0], [1, 2]] as const)
+
+export function cloudGrid(width: number, height: number, block: number) {
+  const maxPixels = block === 2 ? 2.1e6 : 1440 * 810
+  const share = Math.min(1, Math.sqrt(maxPixels / (width * height))) / block
+  return [width, height].map((v) => Math.max(4, Math.ceil(v * share)))
+}

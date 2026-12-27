@@ -48,6 +48,7 @@ import {airColours,transport} from '../simulation/weather'
 import type {Environment} from '../simulation/worlds'
 import {createFallout} from './fallout'
 import type {PlanetWeather} from './planet'
+import {needGround,revealWeight} from './handover'
 
 export const surfaceLens={
  forest:[5.44,1.28,56,.82,-.03],
@@ -62,10 +63,10 @@ const liquid:Partial<Record<Theme,Sea>>={marsh:seas.estuary}
 /** Development only: `?sea=methane` fills a world with another liquid. */
 const trialSea=():Sea|undefined=>import.meta.env.DEV?seas[new URLSearchParams(location.search).get('sea') as keyof typeof seas]:undefined
 /** Start moving the vegetation survey this far above ground. */
-const roamingHeight=6000
+const roamingHeight=13500
 /** Metres from the middle of its chart at which a ground is out of sight for
  * good, and height below which a ship needs one. */
-const gone=30000,needed=9000
+const gone=30000,needed=15600
 const unbroken:readonly never[]=[]
 const mist:Record<Theme,Triple>={
  alpine:[.63,.687,.698],dune:[.806,.606,.432],ice:[.729,.814,.865],
@@ -82,6 +83,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  // A port's deck is solid from the start. A ship close above it must see it,
  // at least in its simple version.
  let close=false
+ const enterPort=revealWeight(.65)
+ let portShare=0
  let wings:TransformNode|undefined,hub:Built<typeof createPort>|undefined
  // What stands in for the port until it is built.
  let sketch:ReturnType<typeof distantPort>|undefined
@@ -310,10 +313,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      },
      meshes:()=>site.getChildMeshes(false,mesh=>!skies||!mesh.isDescendantOf(skies)),
      trial:()=>rehearse(site,skies),
-     show(){ported=true;sketch?.dispose();sketch=undefined;settle()},
+     // The next stage can prepare ray geometry while shaders warm up.
+     // Keep the old port while the replacement cannot yet cast shadows.
+     show(){},
    },{
      *work(){if(web)yield* web.prepare(site)},
-     show(){web?.show(site)},
+     show(){web?.show(site);ported=true;settle()},
    },plants,{
      *work(){
        skies=new TransformNode('Air traffic',scene)
@@ -415,13 +420,21 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    }
    if(land)land.root.setEnabled(active)
    // The map may already be in orbit while the craft is close to landing.
-   // Prepare the ground under the craft before the lens crosses 7.5 km.
-   if(!active&&land&&a&&clearance<needed+12_000&&Math.hypot(east,south)<gone){
+   // Prepare on the descent path even if the pilot is looking at the map.
+   if(!active&&land&&a&&clearance<48000&&Math.hypot(east,south)<gone){
      const velocity=chartVelocity(chart.place,craft.state)
-     if(clearance<needed||clearance+velocity[1]*12<needed){
+     if(needGround(clearance,velocity[1])){
        observer.set(east,craft.altitude_m+foot,south)
        course.set(...velocity)
        land.warm(observer,course)
+       if(coming?.land){
+         const destination=coming.world.place
+         const [x,z]=offsetOn(destination,craft.state)
+         observer.set(x,craft.altitude_m+foot,z)
+         course.set(...chartVelocity(destination,craft.state))
+         coming.land.warm(observer,course)
+       }
+       advance(sample,east,south,velocity)
      }
    }
    if(active)land?.fell(brokenTrees(sample),craft.state.time_s)
@@ -543,8 +556,16 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      districts?.update(time,observerPosition)
      streetscape?.update(time,observerPosition,sun,weather.wind_m_s)
    }
+   if(ported&&sketch){
+     // The old skyline dissolves only over a complete replacement, including
+     // the moving roof of the berth. Offscreen work need not hold both.
+     const lights=webOf(scene)
+     portShare=active&&sketch.root.isEnabled()?enterPort(dt,!lights||lights.ready):1
+     sketch.retire(portShare)
+     if(portShare>=1){sketch.dispose();sketch=undefined}
+   }
    if(!active||ocean&&!land)standing=!!data
-   return {weather,sounding,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
+   return {weather,sounding,litPort:ported&&!sketch,portShare,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
      terrain:active?land?.tiles:undefined,
      ready:standing&&(ported||!close||!!sketch?.stands),whole,detail:!!focus}

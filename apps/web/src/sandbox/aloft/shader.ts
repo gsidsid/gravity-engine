@@ -73,6 +73,11 @@ float landAt(vec3 n,float wide){
 }
 `
 
+export const film=`vec3 film(vec3 light){
+  vec3 v=pow(1.-exp(-5.6*light),vec3(1./2.2));
+  return mix(v,v*v*(3.-2.*v),.8);
+}`
+
 export const planetView=`
 uniform highp sampler2DArray tileColour;
 uniform highp sampler2D baseColour;
@@ -81,10 +86,7 @@ uniform highp sampler2D wayMap;
 uniform mat4 wayView;
 uniform float wayDrawn;
 ${heightView}
-vec3 film(vec3 light){
-  vec3 v=pow(1.-exp(-5.6*light),vec3(1./2.2));
-  return mix(v,v*v*(3.-2.*v),.8);
-}
+${film}
 
 // A map between its samples, smooth to the second order (Sigg and Hadwiger, GPU
 // Gems 2). Straight lines between samples would show their grid. \`on\` counts samples.
@@ -234,6 +236,9 @@ vec3 seaLight(vec3 n,vec3 ray,float deepKm,vec3 bed,vec3 beam,vec3 sky,float wid
   return light+sky*.32*(.02+.6*pow(1.-slant,5.));
 }
 
+// The eye gets used to dark ground. Land shows the light of the sky from close by
+// as the drawn ground does (light/passes.ts), and less of it from high above.
+vec3 shaded=vec3(1.);
 /** What shows along a ray that meets the planet, from the eye at \`height\` radii.
  * \`pixel\` is the angle of one. \`reach\` comes back as the way to the ground. */
 vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
@@ -265,6 +270,14 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   lean*=1.15+.32*max(0.,log2(km/.12));
   float steep=length(lean);
   lean*=1./(1.+.35*steep);
+  // Snow of the season, by the same rules as on the ground (light/rain.ts): it
+  // begins at a height that the weather gives, and slides off steep slopes,
+  // but for that on their ledges.
+  if(dry>0.){
+    float share=smoothstep(0.,.77,h-snowFrom(g));
+    float white=smoothstep(.0,.25,share-(.125+.25*crumb*close)*(1.-share))*(1.-.76*smoothstep(.72,1.15,steep+.5*crumb*close));
+    albedo=mix(albedo,vec3(.72,.745,.78),white*snowFade);
+  }
   vec3 facing=normalize(n-lean*max(dry,.0));
   float up=dot(n,sun),face=dot(facing,sun);
   vec3 beam=sunAt(max(0.,h),up);
@@ -290,10 +303,10 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   lit*=bankSeat.z;
   // Loose and leafy ground is rough: it stays bright towards the edge.
   float soft=max(0.,face)*(.82+.18*sqrt(slant));
-  vec3 land=albedo*(beam*soft*lit+sky)*.318;
+  vec3 land=albedo*(beam*soft*lit+sky*shaded)*.318;
   if(dry>=1.)return land;
   vec3 water=ice>=1.?vec3(0.):seaLight(n,d,max(0.,max(-h,-.02*side))+.02*wide*planetKm,vec3(.42,.37,.25),beam*lit,sky,wide);
-  if(ice>0.)water=mix(water,vec3(.62,.69,.74)*(.9+.35*crumb*close+.3*around(g.yzx,19.,wide*planetKm))*(beam*max(0.,up)*lit+sky)*.318,ice);
+  if(ice>0.)water=mix(water,vec3(.62,.69,.74)*(.9+.35*crumb*close+.3*around(g.yzx,19.,wide*planetKm))*(beam*max(0.,up)*lit+sky*shaded)*.318,ice);
   return mix(water,land,dry);
 }
 
@@ -366,6 +379,7 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   behind=met?passes*(1.-cover):passes;
   if(met&&!closed){
     vec3 n;
+    shaded=mix(vec3(1.25,1.9,2.4),vec3(1.),smoothstep(9.,40.,h*planetKm));
     light=groundLight(d,t*d-center,t,pixel,n)*cover;
   }
   if(c>0.){
@@ -401,8 +415,14 @@ uniform mat4 fromScreen;
 uniform vec3 center,sun;
 uniform float height,planetKm;
 uniform highp sampler3D cloudVolume;
+uniform highp sampler2D skyMap;
+uniform float snowFade;
 const vec3 rayleigh=vec3(.005802,.013558,.0331);
 float sat(float x){return clamp(x,0.,1.);}
+// Height in km above the sea where snow begins, from the chart of the weather.
+float snowFrom(vec3 g){
+  return 6.-8.*textureLod(skyMap,vec2(atan(g.y,g.x)*.159154943+.5,asin(clamp(g.z,-1.,1.))*.318309886+.5),0.).a;
+}
 ${planetView}
 void main(){
   vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
@@ -415,7 +435,7 @@ void main(){
   rest=vec4(behind,ground?1.:0.);
 }`
 /** What of it to set, beside what `lend` of the globe does. */
-export const planetOnlyUniforms=['center','sun','height','planetKm','globeAxes','faceAxes','charts','wayView','wayDrawn','bankView','banksDrawn']
+export const planetOnlyUniforms=['center','sun','height','planetKm','snowFade','globeAxes','faceAxes','charts','wayView','wayDrawn','bankView','banksDrawn']
 
 // One pixel of four is new in a frame. The others are where the last picture had
 // that place, unless something else covered it there.

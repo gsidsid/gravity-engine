@@ -637,7 +637,9 @@ export class SnowSheets {
     for (const name of ['near', 'wide'] as const) {
       const { h, bed, ledger } = this.pairs[name],
         { texel, piece } = ledger.sheet
-      if (name === 'near' && eye.y > 260) {
+      // Wilderness reads only the analytic layer and the ship's own coat.
+      // Don't trace unused sheets, including before the first web exists.
+      if (yard < -0.5 || web.root < 0 || (name === 'near' && eye.y > 260)) {
         ledger.hide()
         continue
       }
