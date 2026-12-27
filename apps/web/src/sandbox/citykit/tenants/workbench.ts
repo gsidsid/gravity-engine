@@ -78,12 +78,28 @@ export function bench(g: Works, theme: PortTheme, lod: number, origin: V, n: V) 
   return { g,t,at,view,across,box,pan,bolt,stamp,wear,lod,fine,ice,dry,coat,accent,lamp,stain }
 }
 
+// Street illumination integrates individual kind-70 faces. Light leaves
+// only the front diffuser and its 45° wash, never the back of the tray.
+export function diffuser(b: Bench, x: number, y: number, z: number, w: number, light: Coating) {
+  const { t,at,view:[n,u] }=b
+  const cap=(q:number)=>[
+    at(q,y-.0145,z-.001),at(q,y-.0035,z+.01),
+    at(q,y+.0145,z+.01),at(q,y+.0145,z-.001),
+  ]
+  const left=cap(x-w/2), right=cap(x+w/2)
+  t.face([left[0],right[0],right[1],left[1]],light,[n[0],-1,n[2]])
+  t.face([left[1],right[1],right[2],left[2]],light,n)
+  t.face([left[2],right[2],right[3],left[3]],seal,Y)
+  t.face(left,seal,[-u[0],0,-u[2]])
+  t.face(right,seal,u)
+}
+
 // A lipped channel with the emitter at the back of a blackened reveal.
 // The two hems cast separate dark lines when viewed along the street.
 export function strip(b: Bench, x: number, y: number, z: number, w: number, light: Coating) {
   const { box,lod,fine }=b
   box(soot,x,y,z+.016,w,.085,.038)
-  box(light,x,y,z+.039,w-.064,.029,.012)
+  diffuser(b,x,y,z+.035,w-.064,light)
   if (!lod) return
   for (const s of pair) {
     box(s<0 ? zinc : seal,x,y+s*.034,z+.044,w-.016,.014,.026)

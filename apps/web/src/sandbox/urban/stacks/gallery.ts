@@ -38,25 +38,30 @@ export function balcony(o: Opening, y: number, main: boolean) {
   const d = main ? -reach : 0.281 * depth
   const seat = depth + 0.062
   if (ice && main) {
+    // The storm pane and its retainers share one plumb seat. Only the
+    // folded edges at the snow cap and the drip sill turn through 45°.
     shelf(
       o,
       left,
       right,
       [
         [y + 2.183, seat],
-        [y + 1.797, d + 0.11],
-        [y + 1.237, d - 0.081],
-        [y + 0.263, d + 0.122],
+        [y + 2.183, d + 0.142],
+        [y + 2.041, d],
+        [y + 1.237, d],
+        [y + 0.263, d],
+        [y - 0.499, d],
+        [y - 0.614, d + 0.115],
         [y - 0.614, seat],
       ],
-      [p.rib, p.frame, p.glass, rock],
+      [p.rib, p.flank, p.frame, p.glass, rock, p.rib, eaves],
     )
     const n = Math.min(fine ? 8 : 5, Math.ceil((right - left) / 8.627))
     for (let i = 1; i < n; i++) {
       const x = left + ((right - left) * i) / n
-      g.g.beam(cheek, point(x, y + 0.193, d + 0.086), point(x, y + 1.639, d - 0.042), 0.157, 0.272)
+      g.g.beam(cheek, point(x, y + 0.193, d - 0.042), point(x, y + 1.639, d - 0.042), 0.157, 0.272)
       if (fine)
-        g.g.beam(p.trim, point(x, y + 1.623, d - 0.048), point(x, y + 1.839, d + 0.37), 0.139, 0.146)
+        g.g.beam(p.trim, point(x, y + 1.623, d - 0.116), point(x, y + 1.623, d + 0.213), 0.139, 0.146)
     }
   } else if (copper) {
     shelf(
