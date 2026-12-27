@@ -125,7 +125,6 @@ export function* stands(
     lively ? () => { void drawSprigs() } : undefined,
     source,
   )
-  inherited = undefined
   const { patches, shade, size } = crop
   const site = established(patches, data, source?.window)
   source = undefined
@@ -476,7 +475,8 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds, horizon)
   }
-  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry, study) : undefined
+  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry, study, inherited) : undefined
+  inherited = undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root

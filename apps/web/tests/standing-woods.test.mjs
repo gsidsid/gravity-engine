@@ -1,11 +1,28 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { registerHooks } from 'node:module'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { Scene } from '@babylonjs/core/scene.js'
+import { pack } from '../src/sandbox/genesis/far.ts'
 import { grid } from '../src/sandbox/land/field.ts'
 import { reading } from '../src/sandbox/land/reading.ts'
 import { established, fill, portion, rankTag, resolved, settling, standing } from '../src/sandbox/land/standing.ts'
 import { branchLayers } from '../src/sandbox/land/branchLayers.ts'
 import { combine, prepare } from '../src/sandbox/land/sowing.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
+
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
+    }
+    return next(name, context)
+  },
+})
+const { woods } = await import('../src/sandbox/genesis/woods.ts')
+hooks.deregister()
 
 function site(x, z, y) {
   const axis = Float64Array.from({ length: 11 }, (_, i) => x + (i - 5) * 480)
@@ -162,4 +179,69 @@ test('only unresolved distant reed ranks can retire, preserving the taller tree 
   expected[5] = read.at.t
   assert.deepEqual(crop.patches[0].trees, expected)
   assert.deepEqual(crop.patches[0].bank, Uint8Array.of(0))
+})
+
+test('a handoff retains actual body texels and live boughs after a cancelled turn and a reed removal', t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  engine.createRawTexture2DArray = (data, w, h, layers, ...options) => engine.createRawTexture(data, w, h, ...options)
+  const original = globalThis.Worker, workers = new Map()
+  globalThis.Worker = class {
+    jobs = []
+    constructor(url) { workers.set(url.pathname.split('/').at(-1), this) }
+    postMessage(job) { if (job.trees?.length) this.jobs.push(job) }
+    terminate() {}
+  }
+  let frame = 47
+  scene.getFrameId = () => frame
+  const uploads = []
+  engine.updateTextureData = (tex, bytes, x, y) => uploads.push({ tex, bytes: bytes.slice(), x, y })
+  t.after(() => {
+    scene.dispose()
+    engine.dispose()
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  function create(list, from) {
+    const textures = {}
+    const mat = { setTexture(name, t) { textures[name] = t.getInternalTexture(); return this } }
+    const view = woods(scene, list, new Mesh('Canopy', scene), mat, () => mat, 4101, undefined, undefined, from)
+    view.update(0, 0, 0, { x: 0, y: 0, z: 1 }, .8)
+    return { view, textures, grow: workers.get('far.worker.ts') }
+  }
+  const trees = Float32Array.of(2, 0, 251, .9, .2, .3, .6, 7, 0, 0, 270, 16, .2, .3, .37, 1)
+  const old = [{ x: 0, z: 192, yMin: 0, yMax: 16, trees }]
+  const a = create(old)
+  const [{ tree, id }] = a.grow.jobs[0].trees
+  assert.equal(id, 1)
+  const restored = trees.slice(8)
+  restored[1] = .5
+  restored[4] = .8
+  restored[5] = .4
+  const next = [{ ...old[0], trees: restored }]
+  const abort = create(next, old)
+  assert.equal(abort.grow.jobs.length, 0)
+  abort.view.dispose()
+  const b = create(next, old)
+  assert.equal(b.grow.jobs.length, 0)
+  assert.equal(b.textures.bodies, a.textures.bodies)
+  assert.equal(b.textures.limbs, a.textures.limbs)
+  // The old worker can finish a tree after its successor is prepared.
+  a.grow.onmessage({ data: { ids: [id], grown: [pack(tree, 4101)], ms: 0 } })
+  a.view.update(0, 0, 0, { x: 0, y: 0, z: 1 }, .8)
+  assert.equal(a.view.stats.branches, 1)
+  uploads.length = 0
+  frame = 63
+  a.view.dispose()
+  assert.equal(b.view.stats.branches, 1)
+  assert.equal(b.view.stats.bodies, 1)
+  assert.equal(b.grow.jobs.length, 0)
+  const table = uploads.filter(x => x.tex === b.textures.roots)
+  assert.deepEqual(table[0].bytes, restored.slice(0, 4))
+  assert.deepEqual(table[1].bytes, restored.slice(4))
+  assert.equal(table[2].bytes[2], 47)
+  const slots = uploads.find(x => x.tex === b.textures.plots)
+  assert.equal(slots.bytes[0], 1)
+  assert.equal(slots.bytes[1], 3)
+  assert.ok(!uploads.some(x => x.tex === b.textures.bodies || x.tex === b.textures.limbs))
+  b.view.dispose()
 })

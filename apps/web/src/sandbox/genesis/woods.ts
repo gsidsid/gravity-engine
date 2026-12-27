@@ -31,8 +31,42 @@ type Stand = Ranks & { x: number; z: number; yMin: number; yMax: number; trees: 
 const slots = (n: number) => ({
   of: new Map<number, number>(), id: new Int32Array(n).fill(-1), used: new Int32Array(n),
   spare: new Uint16Array(n), count: 0, checked: 0,
+  holes: [] as number[],
 })
 type Slots = ReturnType<typeof slots>
+type Resident = {
+  scene: Scene; world: number; stands: readonly Stand[]; latest: Eye
+  bodies: RawTexture; limbs: RawTexture; all: Slots; near: Slots
+  table: Float32Array; shaped: Uint8Array; lengths: Uint16Array
+  handoff?: () => void
+}
+const residents = new WeakMap<readonly Stand[], Resident>()
+
+/** Retained records keep their order. Retiring out-of-range reeds can
+ * change the offset of a tree within that stand. Reindex only those
+ * stands that contain an actual resident, never an entire survey. */
+function addresses(old: readonly Stand[], next: readonly Stand[]) {
+  const destinations = new Map(next.map((p, i) => [p.x + 1000 * p.z, i]))
+  const moved = new Map<number, Int32Array>()
+  return (id: number) => {
+    const stand = Math.floor(id / 65536), i = id % 65536, p = old[stand]
+    const dest = destinations.get(p.x + 1000 * p.z)
+    if (dest === undefined) return -1
+    const q = next[dest], a = p.trees, b = q.trees, known = q.added ?? b.length / 8
+    if (!known) return -1
+    const same = (u: number, v: number) => a[u] === b[v] && a[u + 2] === b[v + 2] &&
+      a[u + 3] === b[v + 3] && a[u + 6] === b[v + 6] && a[u + 7] === b[v + 7]
+    if (i < known && same(i * 8, i * 8)) return dest * 65536 + i
+    let map = moved.get(stand)
+    if (!map) {
+      map = new Int32Array(a.length / 8).fill(-1)
+      for (let u = 0, v = 0; u < a.length && v < known * 8; u += 8)
+        if (same(u, v)) { map[u / 8] = dest * 65536 + v / 8; v += 8 }
+      moved.set(stand, map)
+    }
+    return map[i]
+  }
+}
 /** Trees made of branches held at once, and requests under way. */
 const limbRoom = 1536,
   batch = 24
@@ -72,7 +106,10 @@ export function woods(...args: Parameters<typeof growingWoods>) {
   return finish(growingWoods(...args))
 }
 
-export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0, study = studyWoods(world)) {
+export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0, study = studyWoods(world), previous?: readonly Stand[]) {
+  let source = previous && residents.get(previous)
+  previous = undefined
+  if (source && (source.world !== world || source.scene !== scene || source.handoff)) source = undefined
   const engine = scene.getEngine() as Engine
   const picture = (data: Uint8Array | null, w: number, h: number, format: number, mode: number) => {
     const t = new RawTexture(data, w, h, format, scene, false, false, mode, Constants.TEXTURETYPE_UNSIGNED_BYTE)
@@ -82,14 +119,14 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   // Empty slots are never sampled until their first subimage upload.
   // Reserve zeroed WebGL storage without copying a second blank atlas.
   const W = tile.wide * tile.across,
-    bodies = picture(null, W, tile.high * tile.down, Constants.TEXTUREFORMAT_RG, Texture.BILINEAR_SAMPLINGMODE)
+    bodies = source?.bodies ?? picture(null, W, tile.high * tile.down, Constants.TEXTUREFORMAT_RG, Texture.BILINEAR_SAMPLINGMODE)
   bodies.name = 'Woods • bodies'
   const firstMean = study.habits
   const common = picture(firstMean ?? firstHabits(), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
   common.name = 'Woods • habits'
   painted.setTexture('bodies', bodies).setTexture('habits', common)
   yield
-  const limbs = new RawTexture(null, most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
+  const limbs = source?.limbs ?? new RawTexture(null, most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
   limbs.name = 'Woods • branches'
   const table = new Float32Array(limbRoom * 3 * 4)
   const roots = new RawTexture(table, limbRoom, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
@@ -313,7 +350,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   const take = (s: Slots, id: number, at: 0 | 1) => {
     let slot = -1
     if (s.of.size < s.id.length) {
-      slot = s.of.size
+      slot = s.holes.pop() ?? s.of.size
     } else {
       // A whole batch usually has the same age. Collect its slots in
       // reverse so ties still take the lowest index. A new survey can
@@ -381,6 +418,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     }
   }
   function ask() {
+    // Only the visible survey may write to the shared textures.
+    if (source) return
     while (asked.size < batch * 2) {
       const trees: Request['trees'] = []
       while (cursor < wanted.length && trees.length < batch) {
@@ -440,7 +479,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     }
     // Cull the small resident table at the current pose. A turn or a late
     // order must never remove a live branch before its fallback shows.
-    for (let slot = 0; slot < near.of.size; slot++) {
+    for (let slot = 0; slot < near.of.size + near.holes.length; slot++) {
+      if (near.id[slot] < 0) continue
       const k = 4 * slot, h = table[k + 3]
       const dx = table[k] - x, dy = table[k + 1] - y, dz = table[k + 2] - z
       const d2 = dx * dx + dy * dy + dz * dz
@@ -492,7 +532,50 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       stats.triangles += r.shown * count / 3
     }
   }
-  return {
+  const resident: Resident = { scene, world, stands, latest, bodies, limbs, all, near, table, shaped, lengths }
+  residents.set(stands, resident)
+  // The old survey keeps growing right up to the handoff. At retirement
+  // only the addresses and chart-dependent root values change. Body and
+  // limb texels, including a partly arrived branch's clock, stay put.
+  function inherit() {
+    if (!source) return
+    const prior = source
+    source = undefined
+    const route = addresses(prior.stands, stands)
+    for (const [from, to] of [[prior.all, all], [prior.near, near]]) {
+      for (let s = from.of.size + from.holes.length - 1; s >= 0; s--) {
+        const id = from.id[s] < 0 ? -1 : route(from.id[s])
+        if (id < 0) { to.holes.push(s); continue }
+        to.id[s] = id
+        to.of.set(id, s)
+        if (to === all) mark(id, 0, s + 1)
+        else {
+          const { r, k } = read(id)
+          table.set(r.subarray(k, k + 4), s * 4)
+          table.set(r.subarray(k + 4, k + 8), (limbRoom + s) * 4)
+          table[(limbRoom + s) * 4 + 3] = prior.table[(limbRoom + s) * 4 + 3]
+          const meta = (2 * limbRoom + s) * 4
+          table.set(prior.table.subarray(meta, meta + 4), meta)
+          shaped[s] = prior.shaped[s]
+          lengths[s] = prior.lengths[s]
+          rootMin = Math.min(rootMin, s)
+          rootMax = Math.max(rootMax, s + 1)
+        }
+      }
+    }
+    stats.bodies = all.of.size
+    for (const id of wanted) {
+      const body = all.of.get(id), limb = near.of.get(id)
+      if (body !== undefined) all.used[body] = clock
+      if (limb !== undefined && branching.has(id)) near.used[limb] = clock
+    }
+    changed = true
+    const { x, y, z, gaze, cone } = prior.latest
+    result.update(x, y, z, gaze, cone, planting, elapsed)
+    ask()
+  }
+  if (source) source.handoff = inherit
+  const result = {
     material,
     meshes: rings.map((r) => r.mesh),
     stats,
@@ -583,7 +666,19 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       sorter.terminate()
       listed.dispose()
       for (const r of rings) r.stream.dispose()
-      for (const t of [bodies, common, limbs, roots, records, plots]) t.dispose()
+      residents.delete(stands)
+      if (source) {
+        if (source.handoff === inherit) source.handoff = undefined
+        source = undefined
+      } else if (resident.handoff) {
+        resident.handoff()
+        resident.handoff = undefined
+      } else {
+        bodies.dispose()
+        limbs.dispose()
+      }
+      for (const t of [common, roots, records, plots]) t.dispose()
     },
   }
+  return result
 }
