@@ -307,7 +307,7 @@ export class PortFinish extends MaterialPluginBase {
       material,
       kind === 'deck' ? 'PortDeck' : kind === 'street' ? 'PortStreet' : 'PortMetal',
       131,
-      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
+      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, CITY_OPAQUE:false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
       true,
       true,
     )
@@ -354,6 +354,10 @@ export class PortFinish extends MaterialPluginBase {
       LUMEN: !!this.surfaces,
       CITY_COVER:!!this.surfaces&&!!mesh.metadata?.daylight,
       CITY_SHAPES:!!this.surfaces&&!!mesh.metadata?.cityShapes,
+      // A city assembled before control has no preview for its lifetime.
+      // A live arrival always carries the entry object, including once its
+      // share reaches one. Never switch programs in the middle of a fade.
+      CITY_OPAQUE:!!this.surfaces&&!!mesh.metadata?.daylight&&!!mesh.metadata?.streetInstances&&!mesh.metadata.cityEntry,
       SURVEYED_PARTS:reliefs.has(mesh),
       PORT_FACE: mesh.isVerticesDataPresent('portFace'),
       PORT_ROUTES: Boolean(this.guide),
@@ -582,7 +586,10 @@ export class PortFinish extends MaterialPluginBase {
       return {
         // The preview and the real terminal partition the very same pixels.
         // This also works when a new facade is in front of its old footprint.
-        CUSTOM_FRAGMENT_MAIN_BEGIN: "if(portShare<1.&&fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))>=portShare)discard;",
+        CUSTOM_FRAGMENT_MAIN_BEGIN: String.raw`
+          #ifndef CITY_OPAQUE
+            if(portShare<1.&&fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))>=portShare)discard;
+          #endif`,
         CUSTOM_FRAGMENT_DEFINITIONS: functions + deposits + serviceFloor + roadCode + portDefinitions + cityDefinitions +
           (regional ? '' : roadDefinition + '\n#if defined(PORT_FACE) && defined(DIFFUSE) && !defined(CITY_SHAPES)\n' + legendGLSL + '\n#endif\n'),
         CUSTOM_FRAGMENT_BEFORE_FOG:

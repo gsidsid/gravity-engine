@@ -172,3 +172,22 @@ test('the material pass keeps survey and weather inputs, while the forward draw 
   bind()
   assert.deepEqual(bound.get('portScene'), ['empty cube'])
 })
+
+test('only streets built without a preview are unconditionally opaque', () => {
+  const finish = Object.assign(Object.create(PortFinish.prototype), { name: 'PortMetal', surfaces: {} })
+  const mesh = { isVerticesDataPresent: () => false, metadata: { daylight: {}, streetInstances: true } }
+  const defines = {}
+  const opaque = () => {
+    finish.prepareDefines(defines, {}, mesh)
+    return defines.CITY_OPAQUE
+  }
+  assert.equal(opaque(), true)
+  for (const share of [0, .2, .99999, 1]) {
+    mesh.metadata.cityEntry = { share }
+    assert.equal(opaque(), false)
+  }
+  mesh.metadata = { daylight: {} }
+  assert.equal(opaque(), false)
+  mesh.metadata = { streetInstances: true }
+  assert.equal(opaque(), false)
+})
