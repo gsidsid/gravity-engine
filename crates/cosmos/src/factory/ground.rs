@@ -279,7 +279,13 @@ impl Made {
         // of the radius over hundreds of kilometres.
         // Where plates push, chains of mountains fold up.
         let folded = folded(body);
-        let swell = ((0.3 + 0.3 * folded) * land_m / relief_m).min(1.);
+        // They do not shrink with the size of the world as far as all else, or
+        // a chain on a large one would be a row of hills. Those of the home
+        // globe stand near their true height too.
+        // But from orbit the world must still look round.
+        let plain_m = (0.3 + 0.3 * folded) * land_m;
+        let chains_m = ((0.3 + 1.5 * folded) * land_m).min(0.0026 * radius_m);
+        let swell = (chains_m.max(plain_m) / relief_m).min(1.);
         impacts.history = Some(History { swell, ..history });
 
         let magma = Magma {

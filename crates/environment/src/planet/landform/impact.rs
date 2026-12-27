@@ -50,15 +50,20 @@ impl Brine {
         }
     }
 
-    /// How the floor of a sea looks through liquid of this depth.
-    pub(in crate::planet) fn over(&self, floor: Soil, deep_m: f64) -> Soil {
+    /// How the floor of a sea looks through liquid of this depth. `stir` says
+    /// how much of the floor floats in it, 0 to 1, and `own` how bright the
+    /// liquid is here against its mean.
+    pub(in crate::planet) fn over(&self, floor: Soil, deep_m: f64, [stir, own]: [f64; 2]) -> Soil {
         let most = self.hue.iter().fold(0.001, |a: f64, b| a.max(*b));
         let below = floor.light();
         let light: [f64; 3] = std::array::from_fn(|c| {
             // The light that the liquid sends back also goes farthest in it.
             let far_m = 35. + 85. * self.hue[c] / most;
             let seen = (-deep_m.max(0.) / far_m).exp();
-            self.hue[c] + (0.6 * below[c] - self.hue[c]) * seen
+            let cloudy = 0.3 * stir * (-deep_m.max(0.) / 700.).exp();
+            // Over a shallow floor less light is lost below.
+            let deep = self.hue[c] * own * (1. + 0.7 * (-deep_m.max(0.) / 1200.).exp());
+            deep + (0.6 * below[c] - deep) * (seen + cloudy * (1. - seen))
         });
         let pale = brightness(light);
         Soil {
