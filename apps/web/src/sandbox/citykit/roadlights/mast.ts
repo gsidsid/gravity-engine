@@ -35,7 +35,16 @@ export function spanLight(g: Works, theme: PortTheme, lod: number, underpass: bo
       t.box(i === 0 ? p.trim : steel, [0, 1.577 + (h - 4.05) * u, 0],
         [x * 2 + .092, .131, .405], .038)
     }
+    // One face carries a bolted isolator. The other protects the feed
+    // with a striped cast cover visible at a driver's seated eye level.
+    t.box(p.frame, [.374, 2.102, 0], [.194, .917, .324], detailed ? .036 : 0)
+    t.box(dark, [.472, 2.103, 0], [.041, .815, .29], detailed ? .013 : 0)
+    const warning = metal.stripe(cold ? 0xffb65d : dry ? 0xe7ddc2 : 0xe2b44c)
+    for (const mid of [1.911, 2.094, 2.277])
+      t.beam(warning, [.494, mid - .091, -.091], [.494, mid + .091, .091], .069, .011)
     if (detailed) {
+      for (const v of [1.771, 2.427])
+        t.pipe(zinc, [.486, v, 0], [.509, v, 0], .026, 6)
       t.box(dark, [-.336, 2.077, 0], [.063, .641, .259], .027)
       t.box(steel, [-.376, 2.077, 0], [.034, .541, .216], .011)
       for (const y of [1.881, 2.288]) t.pipe(zinc, [-.386, y, 0], [-.402, y, 0], .028, 6)

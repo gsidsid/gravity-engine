@@ -1,6 +1,6 @@
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
-import type { V } from '../../vessel/geometry'
+import type { Coating, V } from '../../vessel/geometry'
 import type { Lines } from '../../urban/pavement/lines'
 import { across, mix, palette, way, type Paint } from '../../urban/pavement/surface'
 import { finish } from '../../frontage/stock'
@@ -92,30 +92,53 @@ export function kerb(
   const color = ice ? p.shade : dry ? p.paver : p.walk
   const side = foot(mix(color, p.seam, 0.318))
   const back = foot(mix(color, p.shade, 0.529))
+  // Form the flexible joints in the casting itself. Only change
+  // sections on the straight run. Both ramp endpoints and the flush
+  // opening for the detector cabinet retain their surveyed elevation.
+  const rubber = metal.elastic(p.seam)
+  const clamp = metal.satin(mix(p.shade, p.paver, .57))
+  const seat = ice ? .137 : dry ? .091 : .068
+  const ferrule = [back, clamp, clamp, back]
+  const gasket = [rubber, rubber, rubber, rubber]
+  let previous = path[0][1]
   let a = profile(...path[0])
-  for (let j = 1; j < path.length; j++) {
-    const [x, y] = path[j]
-    const b = profile(x, y)
-    if (y || path[j - 1][1]) {
-      const n = (j * 7 + 3 * phase + 9 + 4 * dx - dz) % 13
-      const reflector = j === 3 || (j > 7 && n === 4)
-      const rail = reflector
-        ? metal.stripe(mix(p.trim, p.paint, 0.26))
-        : foot(mix(color, p.paver, 0.12 + 0.039 * n))
-      const lip = reflector
-        ? metal.optic(p.caution)
-        : foot(mix(ice ? p.paint : color, p.trim, 0.054 + n * 0.021))
-      const stock = [side, lip, rail, back]
+  const press = (x:number, y:number, stock:Coating[]) => {
+    const b = profile(x,y)
+    if (y || previous) {
       for (let i = 0; i < 4; i++) {
         const q = [a[i], b[i], b[i + 1], a[i + 1]]
-        // Split twisted faces on each change of grade.
-        if (y !== path[j - 1][1] && i !== 2) {
+        if (y !== previous && i !== 2) {
           g.g.face([q[0], q[1], q[2]], stock[i], toward[i])
           g.g.face([q[0], q[2], q[3]], stock[i], toward[i])
         } else g.g.face(q, stock[i], toward[i])
       }
     }
+    previous = y
     a = b
+  }
+  for (let j = 1; j < path.length; j++) {
+    const [x, y] = path[j]
+    const n = (j * 7 + 3 * phase + 9 + 4 * dx - dz) % 13
+    const reflector = j === 3 || (j > 7 && n === 4)
+    const rail = reflector
+      ? metal.stripe(mix(p.trim, p.paint, 0.26))
+      : foot(mix(color, p.paver, 0.12 + 0.039 * n))
+    const lip = reflector
+      ? metal.stripe(p.caution)
+      : foot(mix(ice ? p.paint : color, p.trim, 0.054 + n * 0.021))
+    const surface = [side, lip, rail, back]
+    const span = x-path[j-1][0]
+    if (y===lift && previous===lift && span>5.24 && x<48) {
+      const joint = x-span*(.48+.031*(phase%3))
+      // The frost run has a protective cap over the trace. The quarry
+      // has a wider clean-out channel. The rain joint drains at the toe.
+      const low = lift - (dry ? .019 : ice ? .009 : .013)
+      press(joint-seat,lift,surface)
+      press(joint-.02,low,ferrule)
+      press(joint+.02,low,gasket)
+      press(joint+seat,lift,ferrule)
+    }
+    press(x,y,surface)
   }
 }
 
@@ -129,6 +152,24 @@ export function apronJoints(d: Lines, p: Paint, street: number, end: number, pha
   const ice = p === palette('ice'),
     dry = p === palette('badlands')
   const pitch = ice ? 4.92 : dry ? 6.79 : 5.614
+  // Collector beside the cast kerb. The opening is a true inlaid
+  // recess. No part of this cut projects into a ramp or a queue lane.
+  const start = across + 1.84
+  const length = ice ? 1.66 : dry ? 2.14 : 1.98
+  if (end > start + length + 1.8) {
+    const run = start + length
+    const z = gutter + .243
+    d.stroke([start,z], [run,z], .416, p.seam, finish.drainage)
+    d.stroke([start+.053,z], [run-.053,z], .338, p.shade, finish.extrusion)
+    const slots = ice ? 2 : dry ? 3 : 6
+    const pitch = (length-.24)/slots
+    for (let i=0;i<slots;i++) {
+      const x = start+.12+(i+.5)*pitch
+      if(ice) d.stroke([x-.42*pitch,z],[x+.42*pitch,z],.091,p.trim,finish.extrusion)
+      else if(dry) d.stroke([x-.425*pitch,z],[x+.425*pitch,z],.248,p.seam,finish.drainage)
+      else d.stroke([x,z-.126],[x,z+.126],.092,p.seam,finish.drainage)
+    }
+  }
   const side = gutter + width * 0.57
   const limit = Math.min(end - 1.55, 32)
   for (let j = 0, x = across + 1.88 + phase * 0.74; x < limit; j++, x += pitch) {
