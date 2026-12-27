@@ -19,13 +19,13 @@ export function approachLights(
   // Daytime regions never allocate a shader, buffers or any uniforms.
   // Hide the current batch temporarily during instrument transitions.
   let lamps: ReturnType<typeof batch> | undefined
-  function update(t: Tick, seconds: number, sunY: number, panel: number) {
+  function update(t: Tick, seconds: number, sunY: number, panel: number, share = 1) {
     if (sunY >= daylight || panel >= 0.98 || !t.air?.environment) {
       lamps?.hide()
       return
     }
     lamps ??= batch(scene, root, theme, dispatch)
-    lamps.update(t, seconds, sunY, panel)
+    lamps.update(t, seconds, sunY, panel, share)
   }
   return {
     update,
@@ -61,7 +61,7 @@ function batch(
     control = new Vector4(),
     guide = new Vector4()
   let mesh: Mesh | undefined
-  function update(t: Tick, seconds: number, sunY: number, panel: number) {
+  function update(t: Tick, seconds: number, sunY: number, panel: number, share = 1) {
     const env = t.air?.environment
     if (!env) return
     const night = atmosphere(sunY, env.visibility_m, env.cloud, env.precipitation)
@@ -96,7 +96,7 @@ function batch(
     const active = t.air?.crashed || t.air?.landed ? 0 : 1
     const shield = bay ? smooth(clearance - 9, clearance + 49, y) : 1
     const response = active * smooth(2, 16, h)
-    air.set(night.dark, night.extinction, night.scatter, 1 - smooth(0.33, 0.98, panel))
+    air.set(night.dark, night.extinction, night.scatter, share * (1 - smooth(0.33, 0.98, panel)))
     control.set(seconds % (((Math.PI * 2) / 4.5) * 4096), response, lift, b ? 1 : 0)
     guide.set((rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255, shield)
     shader.setVector4('air', air)

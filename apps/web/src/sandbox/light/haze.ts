@@ -577,7 +577,7 @@ export class Haze {
 
   /** Halos, lamps or their light on surfaces into the bound target, which is
    * cleared first. */
-  draw(kind: 'halo' | 'core' | 'pool', air: Air, depth: InternalTexture, full: readonly [number, number], time: number, see: (e: Effect) => void) {
+  draw(kind: 'halo' | 'core' | 'pool', air: Air, depth: InternalTexture, full: readonly [number, number], time: number, see: (e: Effect) => void, share = 1) {
     const { engine } = this,
       gl = engine._gl as WebGL2RenderingContext
     gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0])
@@ -594,7 +594,7 @@ export class Haze {
     effect.setFloat2('full', full[0], full[1])
     effect.setMatrix('siteToWorld', this.site)
     const { lamp, ground, glare } = adaptation(now)
-    effect.setFloat4('beam', 3.912 / Math.max(5, now.sight_m), now.forward, kind === 'pool' ? lamp * ground : lamp, this.threshold)
+    effect.setFloat4('beam', 3.912 / Math.max(5, now.sight_m), now.forward, share * (kind === 'pool' ? lamp * ground : lamp), this.threshold)
     effect.setFloat('clock', time % (2 * Math.PI))
     if (kind === 'core') effect.setFloat('glare', glare)
     if (kind === 'halo') effect._bindTexture('phaseSums', this.sums.getInternalTexture())

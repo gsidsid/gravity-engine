@@ -238,7 +238,7 @@ export class Pipeline {
       soak: stage(
         'rain on surfaces',
         soakShader,
-        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind'],
+        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'portShare', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind'],
         ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof', 'nearHeights', 'nearBed', 'wideHeights', 'wideBed', 'shipHeights', 'shipBed', 'coatHeights', 'coatBed', 'snowGrain', 'frostFern'],
       ),
       grain: stage('snow grain', grainShader, [], []),
@@ -249,7 +249,7 @@ export class Pipeline {
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
@@ -442,7 +442,7 @@ export class Pipeline {
       if (!lens) return
       // Its first beds come from the frame before.
       const tall = this.targets?.h ?? engine.getRenderHeight(true)
-      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture(), this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall)
+      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture(), this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare)
     })
     const restored = engine.onContextRestoredObservable.add(() => {
       this.projected = 0
@@ -703,8 +703,7 @@ export class Pipeline {
     // Open country can show rain and the seasonal snow line on the first
     // frame. Roof maps and fitted coats need the actual traced scene.
     const traced = web.usable
-    if (this.frame.site && !traced) return
-    if (this.frame.site && web.hasStatic && (!this.roof || this.roofed !== web.staticRevision)) {
+    if (traced && this.frame.site && web.hasStatic && (!this.roof || this.roofed !== web.staticRevision)) {
       this.roof ??= engine.createRenderTargetTexture(
         { width: 2048, height: 2048 },
         {
@@ -780,6 +779,7 @@ export class Pipeline {
     effect.setFloat4('liquid', ...liquid.soaks, liquid.gloss)
     effect.setFloat('ice', ice)
     effect.setFloat('yard', yard)
+    effect.setFloat('portShare', this.portShare)
     this.draw()
     this.soaked = true
   }
@@ -961,6 +961,7 @@ export class Pipeline {
     }
     let effect = this.bind('trace', t.paths)
     this.towardSun(effect)
+    effect.setFloat('portShare', this.portShare)
     effect.setFloat('sunMapped', flag(this.mapped))
     effect._bindTexture('sunMap', this.sunMap?.texture ?? engine.emptyTexture)
     effect.setFloat4('plan', ...plan)
@@ -1024,7 +1025,7 @@ export class Pipeline {
       for (let i = 0; i < times; i++) {
         engine.bindFramebuffer(t.pool)
         this.quad.setViewport()
-        this.haze.draw('pool', frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => this.see(e))
+        this.haze.draw('pool', frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => this.see(e), this.portShare)
       }
     }
 
@@ -1265,7 +1266,7 @@ export class Pipeline {
       for (let i = 0; i < times; i++) {
         engine.bindFramebuffer(target)
         this.quad.setViewport()
-        haze.draw(kind, frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => this.see(e))
+        haze.draw(kind, frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => this.see(e), this.portShare)
       }
     }
     const to = lit === t.hazy ? t.lit : t.hazy

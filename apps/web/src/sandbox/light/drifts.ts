@@ -5,7 +5,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { Scene } from '@babylonjs/core/scene'
-import { surfaceOutputs } from './glsl'
+import { portCoverage, surfaceOutputs } from './glsl'
 import { sheets } from './ledger'
 import { packDeposit, type Deposit } from './matter'
 import { sheetRead, snowNoise, snowRead, type SnowSheets } from './snow'
@@ -78,10 +78,12 @@ uniform float pixel;       // width of a pixel one metre away
   snowNoise +
   snowRead +
   surfaceOutputs +
+  portCoverage +
   reading +
   String.raw`
 float deepAt(vec2 p,float k){return driftAt(p,k).x;}
 void main(){
+  if(!commissioned(gl_FragCoord.xy))discard;
   vec2 q=site.xz;
   // A finer grid has the word inside its own square.
   for(int i=0;i<${rings - 1};i++){
@@ -167,7 +169,7 @@ export class Drifts {
       },
       {
         attributes: ['position'],
-        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'deposit', 'nearTiles', 'wideTiles'],
+        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'portShare', 'deposit', 'nearTiles', 'wideTiles'],
         samplers: ['nearBed', 'wideBed', 'snowGrain'],
       },
     )
@@ -180,7 +182,7 @@ export class Drifts {
     this.mesh.setEnabled(false)
   }
   /** Before the scene is drawn. `site` carries the snow; without it there is none. */
-  update(site: TransformNode | undefined, depth: number, matter: Deposit, sunward: Vector3, lens: Vector3, pixel: number) {
+  update(site: TransformNode | undefined, depth: number, matter: Deposit, sunward: Vector3, lens: Vector3, pixel: number, share: number) {
     if (!site?.isEnabled() || depth <= 0.02) return void this.mesh.setEnabled(false)
     this.mesh.setEnabled(true)
     if (this.mesh.parent !== site) this.mesh.parent = site
@@ -192,6 +194,7 @@ export class Drifts {
       .setVector3('lensAt', lens)
       .setVector3('toSun', Vector3.TransformNormal(sunward, back).normalize())
       .setFloat('pixel', pixel)
+      .setFloat('portShare', share)
       .setArray4('deposit', packDeposit(matter))
   }
   dispose() {

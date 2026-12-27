@@ -553,7 +553,6 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         boroughs?.update(time,here,sun,weather.wind_m_s)
       }
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
-      if(docked)approach?.update(sample,time,sun.y,panel)
       flights?.update(time,sun,weather.colours?.mist??mist[world.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
    }
    if(ocean&&data&&a&&wet){
@@ -630,8 +629,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        if(!sketch.retireField()){sketch.dispose();sketch=undefined}
      }
    }
+   const share=sketch?portShare:1
+   if(active&&land&&a&&docked)approach?.update(sample,time,sun.y,panel,share)
    if(!active||ocean&&!land)standing=!!data
-   return {weather,sounding,litPort:ported&&(!sketch||fieldSeen),portShare:ported&&sketch?portShare:1,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
+   return {weather,sounding,litPort:ported&&(!sketch||fieldSeen),portShare:share,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
      apronLevel:active&&chart.port?sketch?.root.position.y??port?.root.position.y??town?.base:undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
      terrain:active?land?.tiles:undefined,

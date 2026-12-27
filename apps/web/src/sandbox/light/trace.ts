@@ -76,10 +76,13 @@ bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit){
   }
   return hit.solid>=0;
 }
+// During the handoff a survey pixel can still see the moving ship.
+// Other passes (height, roof and sun maps) always build the full static scene.
+bool traceStatic=true;
 Hit castRay(vec3 o,vec3 d,float reach){
   Hit hit=Hit(reach,-1,-1,vec2(0.));
   if(roots.w<.5)return hit;
-  walk(int(roots.x),o,d,false,hit);
+  if(traceStatic)walk(int(roots.x),o,d,false,hit);
   if(roots.z>.5)walk(int(roots.y),o,d,false,hit);
   return hit;
 }
@@ -91,7 +94,7 @@ bool blocked(vec3 o,vec3 d,float reach){
   Hit hit=Hit(reach,-1,-1,vec2(0.));
   if(roots.w<.5)return false;
   if(blockedByMovers(o,d,reach))return true;
-  return walk(int(roots.x),o,d,true,hit);
+  return traceStatic&&walk(int(roots.x),o,d,true,hit);
 }
 struct Matter{vec3 albedo;vec3 normal;vec3 glow;float rough;float metal;};
 Matter matterAt(Hit hit,vec3 d){

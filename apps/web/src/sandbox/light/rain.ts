@@ -1,4 +1,4 @@
-import { camera, heatedFloorKind } from './glsl'
+import { camera, heatedFloorKind, portCoverage } from './glsl'
 import { bankLimit, sheets } from './ledger'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
 import { sheetRead, snowNoise, snowRead } from './snow'
@@ -82,13 +82,15 @@ void main(){
   outColor=vec4(h.solid<0?-50.:900.-h.t,0.,0.,1.);
 }`
 
-export const shelter = String.raw`
+export const shelter = portCoverage + String.raw`
+bool roofPresent=true;
 uniform sampler2D roof;
 uniform vec4 plan;
 // Weights of three neighbours. The cells of the map are wider than a pipe, and
 // plain steps from one to the next would draw stairs along every edge.
 vec3 spread(float f){f-=.5;return vec3(.5*(.5-f)*(.5-f),.75-f*f,.5*(.5+f)*(.5+f));}
 float open(vec3 site){
+  if(!roofPresent)return 1.;
   ivec2 size=textureSize(roof,0);
   vec2 q=(site.xz-plan.xy)/plan.zw*vec2(size),i=floor(q);
   if(any(lessThan(i,vec2(1.)))||any(greaterThan(i,vec2(size)-2.)))return 1.;
@@ -101,6 +103,7 @@ float open(vec3 site){
 // The same for rain on a face with normal n. A hull that climbs away from here is
 // no roof, and water clings to it for a while where it turns under.
 float rained(vec3 site,vec3 n){
+  if(!roofPresent)return 1.;
   ivec2 size=textureSize(roof,0);
   vec2 cell=plan.zw/vec2(size);
   float side=length(n.xz);
@@ -345,6 +348,9 @@ void main(){
   // Wild terrain already carries a filtered slope on its continuous surface.
   // Reconstructing a plane from single-pixel depth steps quantizes distant
   // slopes into stripes and exposes every incoming triangle in the snow.
+  // A future roof cannot shelter the earlier survey or cut a dry
+  // rectangle through its snow. The survey still has its own deck heat.
+  roofPresent=commissioned(vec2(p));
   bool wild=yard<-.5&&!ship&&!rides;
   vec3 albedo=outBase.rgb*outBase.rgb;
   float rough=outBase.a,metal=meta.r;
@@ -383,7 +389,7 @@ void main(){
         sheet=1;
       }
     }else{
-      if(coatSheet.w>.5){
+      if(coatSheet.w>.5&&roofPresent){
         vec3 q=(toCoat*vec4(P,1.)).xyz;
         vec2 uv=(q.xz-coatSheet.xy)/coatSheet.z;
         if(all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
@@ -397,7 +403,7 @@ void main(){
         }
       }
       // A level snow sheet cannot follow wild, sloping ground.
-      if(sheet==0&&yard>-.5){
+      if(sheet==0&&yard>-.5&&roofPresent){
         // A layer reaches 2.4 m along the view and another 1.6 towards
         // the sun. Include distortion (up to 3.3 texels), filtering and
         // its .6-pixel slope samples before accepting an entire footprint.

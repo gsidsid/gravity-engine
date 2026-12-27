@@ -78,7 +78,7 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   float facing=max(0.,dot(n,sunward));
   float lit=0.;
   if(facing>0.){
-    lit=sunFromMap(at,m.normal,true);
+    lit=traceStatic?sunFromMap(at,m.normal,true):-1.;
     if(lit<0.)lit=blocked(at,sunward*turn_(),900.)?0.:1.;
   }
   vec3 around=skyGain*skyward(normalize(n+vec3(0.,.35,0.)),skyMips-1.)*(.42+.3*max(0.,n.y));
@@ -154,6 +154,8 @@ void main(){
   int turnIndex=int(mod(frame,4.));
   ivec2 o=turnIndex==0?ivec2(0,0):turnIndex==1?ivec2(1,1):turnIndex==2?ivec2(1,0):ivec2(0,1);
   ivec2 q=min(p*2+o,ivec2(full)-1);
+  traceStatic=commissioned(vec2(q));
+  roofPresent=traceStatic;
   float z=texelFetch(depthMap,q,0).r;
   vec4 meta=texelFetch(surfaceMeta,q,0);
   int code=int(meta.a*255.+.5),kind=code&7;
@@ -175,7 +177,7 @@ void main(){
     float r=sqrt(u.x)*sunSpread,t=6.2831853*u.y;
     vec3 l=normalize(basis(sunward)*vec3(r*cos(t),r*sin(t),1.));
     // Small rails and bolts close to the camera cast precise shadows.
-    sun=depth<85.?-1.:sunFromMap(from,kind==3?sunToward:N*turn_(),false);
+    sun=depth<85.||!traceStatic?-1.:sunFromMap(from,kind==3?sunToward:N*turn_(),false);
     bool shaded=grounded>.5&&!aboard(code)&&kind!=3&&nearby(P+N*lift,l,clamp(.12*depth,1.5,60.),clamp(.05*depth,.4,8.),14,stratum(gl_FragCoord.xy,5.).x);
     if(shaded)sun=0.;
     else if(sun<0.)sun=blocked(from,l*turn_(),6000.)?0.:1.;

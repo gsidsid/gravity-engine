@@ -6,6 +6,16 @@
 /** An opaque heated floor retains the motion id packed above these three bits. */
 export const heatedFloorKind = 7
 
+// The same full-resolution coverage test is used by the survey, the
+// finished port and its effects. Half-resolution rays pass their selected
+// surface pixel, not the centre of the 2x2 block.
+export const portCoverage = String.raw`
+uniform float portShare;
+bool commissioned(vec2 pixel){
+  return portShare>=1.||fract(52.982*fract(dot(floor(pixel),vec2(.06711056,.00583715))))<portShare;
+}
+`
+
 /** Tone response and its inverse. A material authored in display values
  * passes through `adopt` and leaves the film stage looking as it was drawn. */
 export const response = String.raw`
