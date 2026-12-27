@@ -7,6 +7,7 @@ import { mkdirSync,writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
+import {replayIndex} from './renderer-report.mjs'
 import { course, analyse, followSurvey, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
 
@@ -217,4 +218,5 @@ try{
 }finally{
   await browser.close()
   await server.close()
+  if(!o.noFilm)replayIndex(root)
 }

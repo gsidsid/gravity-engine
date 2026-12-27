@@ -345,6 +345,10 @@ float toLand(vec3 d,float b,float c,float pixel,float sea,float limit,out bool m
 float nearness=0.;
 /** The planet, its clouds and its air, over what lies behind them. */
 vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out bool ground){
+  // A ray outside the atmosphere cannot meet a cloud, peak or surface.
+  float top=75./planetKm,k=top*(2.+top),wideAir=b*b-(c-k);
+  behind=vec3(1.);ground=false;
+  if(wideAir<=0.||b<0.&&c>k)return vec3(0.);
   float disc=b*b-c;
   float sea=b>0.&&disc>=0.?c/max(1e-9,b+sqrt(disc)):-1.;
   bool met=sea>0.;
@@ -365,13 +369,10 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   // Seen from far away the edges of land and cloud share their pixel with the sky.
   float past=sqrt(max(0.,1.+c-b*b)),blur=1./max(1e-7,b*pixel);
   float cover=h<.55?1.:sat((1.-past)*blur);
-  float top=75./planetKm,k=top*(2.+top),wideAir=b*b-(c-k);
   hazing=mix(.04,.075,smoothstep(7.,60.,h*planetKm));
-  behind=vec3(1.);
-  if(wideAir<=0.||b<0.&&c>k)return vec3(0.);
   float far=b+sqrt(wideAir),near=c>k?(c-k)/far:0.;
   // The air at the edge is thickest where the ray comes closest to the ground.
-  nearness=1./max(1e-5,thick>.5?at:met?t:b>0.?b:1e5);
+  nearness=thick>.5?1./max(1e-5,at):met?1./max(1e-5,t):b>0.?b/(b*b+.001):0.;
   vec3 light=vec3(0.),passes;
   float end=closed?at:met?t:far;
   if(met&&disc>.02)airSteps=6.;
@@ -476,6 +477,8 @@ void main(){
     vec4 v=texelFetch(newLight,clamp(middle+ivec2(x,y),ivec2(0),size-1),0);
     low=min(low,v);high=max(high,v);
   }
+  // Empty space away from the limb has nothing to reconstruct.
+  if(all(equal(high,vec4(0.)))&&all(equal(beside,vec4(1.,1.,1.,0.))))return;
   vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
   vec3 way=turned*normalize(far.xyz/far.w)+went*light.a;
   vec4 was=before*vec4(way,0.);

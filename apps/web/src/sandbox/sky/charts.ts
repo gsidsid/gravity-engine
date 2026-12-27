@@ -1,4 +1,4 @@
-import { grain } from '../aloft/tiles.ts'
+import { grain, side, stepOf, type Tile } from '../aloft/tiles.ts'
 
 /** Destination for an orbital chart or tile. The worker supplies three words
  * per sample. WebGL consumes one word of colour and two words of half floats
@@ -24,4 +24,43 @@ export function chartBuffer(samples: number) {
 
 /** Leave cores for the flight, terrain and presentation during handover. */
 export const chartWorkers = (cores: number) =>
-  Math.max(1, Math.min(8, cores - (cores > 8 ? 4 : cores > 6 ? 3 : 2)))
+  Math.max(1, Math.min(6, cores - (cores > 8 ? 4 : cores > 6 ? 3 : 2)))
+
+/** Does the screen cone meet a planetary shell? The camera-relative
+ * projection includes off-axis shifts and roll. Leave a rim around the
+ * view for temporal jitter and the cloud filter. Directions have w = 0. */
+export function shellVisible(m: ArrayLike<number>, x: number, y: number, z: number, radius: number) {
+  // When the eye looks directly away, a large nearby sphere may
+  // straddle every side plane but still lie entirely behind the eye.
+  const front = m[3] * x + m[7] * y + m[11] * z
+  if (front < 0 && front * front > radius * radius * (m[3] ** 2 + m[7] ** 2 + m[11] ** 2)) return false
+  for (let i = 0; i < 2; i++) {
+    for (let sign = -1; sign <= 1; sign += 2) {
+      const a = 1.03 * m[3] + sign * m[i]
+      const b = 1.03 * m[7] + sign * m[i + 4]
+      const c = 1.03 * m[11] + sign * m[i + 8]
+      const side = a * x + b * y + c * z
+      if (side < 0 && side * side > radius * radius * (a * a + b * b + c * c)) return false
+    }
+  }
+  return true
+}
+
+/** A visible corner needs all four tiles around it. Keep the priority
+ * order of the leading tile of each group and draw in its neighbours
+ * toward the eye. Never ask for a tile absent from the original view. */
+export function firstCorners<T extends Tile>(wanted: T[], at: readonly [number, number], count: number) {
+  const front = new Set<T>()
+  for (const tile of wanted) {
+    if (front.size >= count) break
+    if (front.has(tile)) continue
+    const { level, x, y } = tile
+    const width = side * stepOf(level)
+    const east = x + Number((x + 0.5) * width < at[0])
+    const south = y + Number((y + 0.5) * width < at[1])
+    for (const q of wanted)
+      if (q.level === level && (q.x === east || q.x === east - 1) && (q.y === south || q.y === south - 1))
+        front.add(q)
+  }
+  return [...front, ...wanted.filter((q) => !front.has(q))]
+}

@@ -120,7 +120,7 @@ export function createTiles(
     const t = performance.now(),
       step = Math.min(0.1, Math.max((t - clock) / 1000, travel / traversal)) / settle
     clock = t
-    morph.advance(step * settle)
+    morph.advance(step * settle, preview ? -root.position.x : undefined, -root.position.z)
     if (!easing) return
     easing = false
     for (const c of eases.values()) {
@@ -521,6 +521,7 @@ export function createTiles(
       (!wanted.length || Vector3.DistanceSquared(gaze, lastGaze) < 0.02)
     )
       return flush()
+    const moved = covered && Vector3.DistanceSquared(eye, last) > 9
     lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
     course.copyFrom(velocity)
@@ -548,7 +549,17 @@ export function createTiles(
       (n) => Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z,
     )
     focused = !!under && (under.level === 0 || distance(under, eye) >= detail * under.size)
-    morph.choose(out, preview?.(focused ? undefined : under, eye.x, eye.z))
+    // While the survey is standing in for a coarse tile, aim the moving
+    // correction into the flight path. Keep the initial anchor and the
+    // landing footprint directly beneath the eye.
+    const lead = preview && covered && !focused && speed > 10 && moved
+      ? Math.min(quads * cell / speed, Math.max(0, eye.y - altitude - 80) / 1700, 1)
+      : 0
+    const x = eye.x + lead * velocity.x, z = eye.z + lead * velocity.z
+    const ahead = lead > 0 && out.find(
+      (n) => Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z,
+    )
+    morph.choose(out, preview?.(focused ? undefined : ahead || under, ahead ? x : eye.x, ahead ? z : eye.z))
     flush()
     const next = new Set(morph.shown.keys())
     // A retreat retains the old fine mesh until its last vertex lies on
