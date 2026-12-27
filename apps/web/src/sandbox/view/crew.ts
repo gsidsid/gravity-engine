@@ -44,7 +44,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  const size=land?Math.max(3,Math.min(7,(navigator.hardwareConcurrency||4)-2)):1
  const bands=land?2*size:1
  const queue:SurveyRequest[]=[]
- const hands:{worker:Worker,busy:number,paints?:boolean,seating?:boolean}[]=[]
+ const hands:{worker:Worker,busy:number,tiles:number,paints?:boolean,seating?:boolean}[]=[]
  // The first tiles are the same for every camera, so they are asked for early.
  const early=new Map<string,Extract<SurveyResult,{kind:'tile'}>|'asked'>()
  const nameOf=({level,x,z}:{level:number,x:number,z:number})=>`${level}:${x}:${z}`
@@ -66,9 +66,15 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  let passing=false,departing=false
  let stones=0
  function hand(){
-   for(let deep=0;deep<(blind?ahead:1);deep++)hands.forEach((h,i)=>{
+   // While the launch screen is up, busy scene uploads can hold replies
+   // on the page. Let a terrain worker start one more tile in that gap.
+   // Take it from the ordinary flight queue and never put it behind a
+   // longer seat, paint or city job. Keep live flight easy to redirect.
+   const depth=blind?ahead:departing?2:1
+   for(let deep=0;deep<depth;deep++)hands.forEach((h,i)=>{
      // Nothing waits behind the pictures, which take seconds.
      if(h.busy>deep||h.busy&&h.paints)return
+     if(!blind&&h.busy!==h.tiles)return
      // One worker keeps the ground around the ship, so that a new window near
      // the last one is quick.
      // Once four roots cover the view, make progress on the forest
@@ -98,6 +104,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      }
      let best=-1
      queue.forEach((q,k)=>{
+       if(!blind&&h.busy&&q.kind!=='tile')return
        // Don't queue a second planting strip behind a potentially slow first one.
        if(h.seating&&q.kind==='seat')return
        if(i&&q.kind==='detail')return
@@ -109,6 +116,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      const [job]=queue.splice(best,1)
      if(i===2)stones=job.kind==='rubble'||job.kind==='rocks'||job.kind==='gravel'?stones+1:0
      if(job.kind==='seat')h.seating=true
+     if(job.kind==='tile')h.tiles++
      h.busy++;h.paints=job.kind==='paint'
      h.worker.postMessage(job)
    })
@@ -239,11 +247,12 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
        worker.postMessage({kind:'shelf',port:port2},[port2])
      }catch{} // This worker can still keep pieces locally.
    }
-   const h:typeof hands[number]={worker,busy:0}
+   const h:typeof hands[number]={worker,busy:0,tiles:0}
    hands.push(h)
    worker.onmessage=({data}:MessageEvent<SurveyResult>)=>{
      if(closed)return
      h.busy--
+     if(data.kind==='tile')h.tiles--
      if(data.kind==='seat')h.seating=false
      if(!h.busy&&leaving.delete(worker))worker.postMessage({kind:'retire'})
      try{settle(data)}catch(error){fail(String(error))}

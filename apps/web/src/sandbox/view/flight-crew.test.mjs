@@ -46,6 +46,7 @@ function flight(t,cores,seed=701,preparing=false) {
   finish()
   return {
     team,active,finish,replies,plan,peak:()=>peak,
+    queued:()=>active().map(w=>jobs.filter(({worker})=>worker===w).length),
     ask:x=>team.ask({world,kind:'tile',tile:{level:0,x,z:2},to:1}),
     tick(ms){now+=ms;t.mock.timers.tick(ms)},
   }
@@ -136,4 +137,17 @@ test('retain the same workers for port departure even if a long GPU upload drain
   f.tick(800)
   assert.equal(f.active().length,3)
   assert.equal(f.peak(),7)
+})
+
+test('an opaque port launch keeps one tile in reserve per worker only until controls open',t=>{
+  const f=flight(t,5,707,true)
+  for(let i=0;i<8;i++)f.ask(i)
+  assert.deepEqual(f.queued(),[2,2,2])
+  f.finish()
+  f.team.departure(false)
+  for(let i=8;i<16;i++)f.ask(i)
+  assert.deepEqual(f.queued(),[1,1,1])
+  f.finish()
+  const keys=f.replies.filter(r=>r.kind==='tile'&&r.to===1).map(r=>r.tile.x)
+  assert.deepEqual(keys.sort((a,b)=>a-b),Array.from({length:16},(_,i)=>i))
 })
