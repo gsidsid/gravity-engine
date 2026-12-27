@@ -6,7 +6,7 @@ import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
-import { morphGLSL } from './tile'
+import { morphGLSL, quads } from './tile'
 import { crag } from './crag'
 import { mereGLSL } from './mere'
 import { desertGLSL } from './desert'
@@ -34,7 +34,7 @@ attribute vec4 climate,pasture,arid,earth,state,burnt;
 #ifdef TILED
 attribute vec4 shape;
 attribute vec4 farNormal,farPasture,farArid,farState;
-uniform vec3 tileAt;uniform vec4 eased;
+uniform vec3 tileAt;uniform vec4 eased,aperture;
 #endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
@@ -48,6 +48,14 @@ void main(){
   // Far ground sinks with the planet. Its texture and light stay in place.
   vec3 sunk=position;
   sunk.y-=fall((world*vec4(position,1.)).xyz);
+#ifdef TILED
+  // Around the craft lies a finer piece, whose rim has the heights of the tile.
+  // The tile sinks away below it, from its first corner inside that rim on. To
+  // cut it out in the pixels would cost far more: a graphics chip can't tell
+  // what hides what while a shader may still drop a pixel.
+  vec2 inside=min(position.xz-aperture.xy,aperture.zw-position.xz);
+  sunk.y-=clamp(2.*(min(inside.x,inside.y)-tileAt.z/${quads.toFixed(1)}),0.,40.);
+#endif
 #ifdef SHORE
   // Many kilometres away the depth buffer can't tell the bed of a shallow sea
   // from its surface. There the bed moves off along the line of sight, which
@@ -260,7 +268,9 @@ float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
   `
 void main(){
   vec3 p=landPoint;
+#ifdef CUT
   if(p.x>aperture.x&&p.x<aperture.z&&p.z>aperture.y&&p.z<aperture.w)discard;
+#endif
 #ifdef GLOBE
   settle(soil,sat(dry.y));
   bedded=.5+.5*sat(soil.x);
