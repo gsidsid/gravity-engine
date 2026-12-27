@@ -1,4 +1,6 @@
 import {settlements} from './settlements'
+import {firstGlobe,firstWidth} from './first.ts'
+import firstPlan from './firstPlan.ts'
 import {Constants} from '@babylonjs/core/Engines/constants'
 import type {Engine} from '@babylonjs/core/Engines/engine'
 import {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
@@ -18,7 +20,7 @@ import type {AloftRequest,AloftResult} from './requests.ts'
 import {cellOf,corners,faceOf,faces,layers,layerShare,levelFor,onFace,side,span,stepOf,wanted,windowAt,type Tile} from './tiles.ts'
 
 /** Widths of the chart of the whole planet, one after the other. */
-const widths=[256,1024,2048]
+const widths=[firstWidth,1024,2048]
 const swath=32
 const weatherWidth=512
 /** Seconds of the flight after which the weather is looked up again. */
@@ -83,6 +85,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  const asked=new Set<string>(),arrived:Extract<AloftResult,{pixels:Uint8Array}>[]=[]
  let axes={globe:Array<number>(9).fill(0),face:Array<number>(9).fill(0),charts:Array<number>(4*layers).fill(0)}
  let stage=0,rows:ReturnType<typeof chartBuffer>|undefined,left=0
+ let cancelFirst:(()=>void)|undefined
  // texSubImage3D consumes the source on return, so all tile uploads
  // can use the same pair of arrays. Whole charts own their backing data.
  const tile=chartBuffer(side*side)
@@ -125,12 +128,22 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   }
  }
  function start(next:WorldKey,key:string){
+  cancelFirst?.()
   world=next;name=key;turn++
   face=-1;top=undefined;levels.fill(undefined);held=held.map(()=>Array(span*span))
   arrived.length=0;asked.clear();weather=undefined;fresh=NaN;faulty=0
   // Charts from the previous world must not authorize an early handover.
   shown=from=to=undefined;mixed=1;bankFade=firstChart(false,0)
   stage=issued=0;queue=[];survey()
+  // Read the small release map during the low flight. If a flight starts
+  // high, the live worker strips can still finish first on a slow network.
+  cancelFirst=firstGlobe(next,firstPlan,pixels=>{
+   if(closed||key!==name||stage||!rows)return
+   queue=queue.filter(q=>q.kind!=='whole'||q.width!==firstWidth)
+   rows.fill(pixels)
+   spread(firstWidth)
+   hand()
+  })
  }
  /** The whole planet in bands, at the next width. */
  function survey(){
@@ -177,11 +190,12 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  }
  function spread(width:number){
   const parts=rows!
-  if(!stage)reflect(parts.colour,parts.relief,width)
+  if(!stage){cancelFirst?.();cancelFirst=undefined;reflect(parts.colour,parts.relief,width)}
   base.dispose();heights.dispose()
   base=chart(parts.colour,width,byte,true);heights=chart(parts.relief,width,half,true)
   rows=undefined;stage++
-  show();survey()
+  show()
+  if(!resting)survey()
  }
  /** What a polished hull shows. Its map has the sea in place of the sea floor. */
  function reflect(land:Uint8Array,relief:Uint16Array,width:number){
@@ -225,9 +239,10 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    cities.update(!!next.globe&&next.seed===homeSeed,!!flight?.port||height*RADIUS>800,now,below,height*RADIUS,RADIUS,pixel)
    // Close to the ground nothing of this shows, and its workers need the time.
    const idle=resting=height*RADIUS<under
+   if(key!==name)start(next,key)
    if(!idle){
     if(!hands.length)hire()
-    if(key!==name)start(next,key)
+    if(!rows)survey()
    }
    current=key===name
    const eye={below,height,pixel,look,cone}
@@ -328,6 +343,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   get weather(){return {axes:turned.flatMap(v=>v.asArray()),sky,bankFade}},
   dispose(){
    closed=true
+   cancelFirst?.()
    cities.dispose()
    for(const h of hands)h.worker.terminate()
    for(const t of [colour,relief,share,base,heights,mirror,sky])t.dispose()

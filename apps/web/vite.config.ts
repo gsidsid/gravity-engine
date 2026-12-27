@@ -2,9 +2,10 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { developmentRoads, releaseRoads, releaseDistricts } from './scripts/releaseRoads.ts'
 import { releaseElevations } from './scripts/releaseElevations.ts'
+import { releaseGlobe } from './scripts/releaseGlobe.ts'
 
 export default defineConfig({
-  plugins: [react(), developmentRoads(), releaseElevations(), releaseDistricts()],
+  plugins: [react(), developmentRoads(), releaseElevations(), releaseDistricts(), releaseGlobe()],
   optimizeDeps: { entries: ['index.html', 'compat.html', 'sandbox.html'] },
   worker: { format: 'es', plugins: () => [releaseRoads()] },
   server: {
