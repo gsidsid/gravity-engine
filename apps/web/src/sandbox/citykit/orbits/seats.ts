@@ -21,7 +21,7 @@ export function stemAxes(p:Support){
 export function* intermediateSteps(path:Loop,land:District,posts:Support[]){
   const {marks,length}=path
   const found:Support[]=[]
-  const sample=(at:number):Support|undefined=>{
+  const sample=(at:number,rescue:boolean):Support|undefined=>{
     const station=at>=length?at-length:at
     let i=0,j=marks.length
     while(i+1<j){
@@ -38,6 +38,14 @@ export function* intermediateSteps(path:Loop,land:District,posts:Support[]){
       const seat=land.returnSeat(x,z)
       if(seat&&y-seat.level>=34)
         return {x,y,z,station,hand,...seat,dx:a.dx,dz:a.dz,aligned:true}
+      // A narrow, unbuilt cutting can sit entirely between samples of
+      // the ordinary 7.5 m pile grid. Use the same full-width clearance
+      // as an ordinary buried pile, including the heel of a shifted shoe.
+      if(rescue){
+        const pile=land.footing(x,z)
+        if(pile&&!pile.ward&&y-pile.level>=34)
+          return {x,y,z,station,hand,...pile,dx:a.dx,dz:a.dz}
+      }
     }
   }
   let tested=0
@@ -48,11 +56,12 @@ export function* intermediateSteps(path:Loop,land:District,posts:Support[]){
       const bays=Math.max(2,Math.round((end-start)/pitch))
       const target=start+(end-start)/bays
       const low=start+setback,high=end-setback
+      const rescue=end-start>900
       let support:Support|undefined
       for(let step=0;target+step<high||target-step>low;step+=.475){
         if((++tested & 255)===0)yield
-        if(target+step<high)support=sample(target+step)
-        if(!support&&step&&target-step>low)support=sample(target-step)
+        if(target+step<high)support=sample(target+step,rescue)
+        if(!support&&step&&target-step>low)support=sample(target-step,rescue)
         if(support)break
       }
       if(!support)break

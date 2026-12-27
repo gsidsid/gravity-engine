@@ -1,5 +1,6 @@
 import { bank, stroke } from '../../citykit/lifts/survey.ts'
 import { cycle, stop, handover, type Carry, type Cycle } from '../../citykit/lifts/ride.ts'
+import type { Interchange } from '../../citykit/orbits/interchange'
 import type { Eye } from '../../metropolis/intercity'
 import type { Capital } from '../chart'
 import type { Streets } from '../batches'
@@ -118,7 +119,13 @@ function model(lane: number, key: number) {
   return r < 0.3 ? 2 : r < 0.63 ? 5 : r < 0.81 ? 3 : r < 0.9 ? 4 : 0
 }
 
-export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, shutter: Doors, carrier?: Carry) {
+/** Vehicle and plate issued by an outside-lane loading gate. */
+export function registration(seed:number,slot:number) {
+  const key=seed+Math.imul(slot,0x9e3779b9)
+  return {id:model(2,key+3),number:1+Math.floor(mix(key+2)*230)}
+}
+
+export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, shutter: Doors, carrier?: Carry, links?:Interchange) {
   const traffic: Passing[] = []
   return (time: number, eye: Eye) => {
     traffic.length = 0
@@ -138,6 +145,7 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
       for (const lane of path.lanes) {
         const { hand, seed, speed, accel, easing, duration, run, phase, period, clock, berth, creep } = lane
         const offset = hand * (first + pitch * lane.lane)
+        const transfer = clock ? links?.host.get(lane) : undefined
         const now = time + phase,
           lo = Math.floor((now - duration - 1.25) / period),
           hi = Math.floor((now + 1.25) / period)
@@ -154,6 +162,17 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
           if (t < hold) outgoing = activity(t, hold)
           if (duration - t < hold) incoming = activity(duration - t, hold)
           const remaining = duration - t
+          const trip = transfer?.(slot,time,t)
+          if (trip) {
+            const {driver,distance,wheel,brake,signal} = trip
+            const d = berth + (hand > 0 ? distance : run - distance)
+            const p = trip.p ?? { ...position(path,d,hand,offset), y:y+.014, wheel, brake, signal, grade:0 }
+            const range = (p.x-eye.x)**2+(p.y-eye.y)**2+(p.z-eye.z)**2
+            // Identical visibility on both sides of the ownership change.
+            if (range <= (trip.p ? 1625 : 1650)**2 && (range <= 75**2 || streets.visible(p.x,p.y+1,p.z,6)))
+              traffic.push({ id:driver.id, number:driver.number, range, p })
+            continue
+          }
           const near = Math.min(t, remaining)
           let reach =
             near < easing
@@ -202,14 +221,15 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
               if (loaded) {
                 const slot = (outward ? 1 : -1) * (Math.floor(age/period) + 1)
                 const key = seed + Math.imul(slot, 0x9e3779b9)
+                const trip = transfer?.(slot,time,outward ? 0 : duration)
                 const x = x0+c*end*retreat, z = z0-s*end*retreat
                 const range = (x-eye.x)**2+(z-eye.z)**2+(base-eye.y)**2
                 if (streets.visible(x,base+1,z,5)) traffic.push({
-                  id: model(lane.lane, key + 3),
-                  number: 1 + Math.floor(mix(key + 2) * 230),
+                  id: trip?.driver.id ?? model(lane.lane, key + 3),
+                  number: trip?.driver.number ?? 1 + Math.floor(mix(key + 2) * 230),
                   range,
                   p: { x, z, y: base+.014, dx:hand*c, dz:-hand*s, yaw:0, bend:0,
-                    grade:0, signal:0, brake:1, wheel:outward ? retreat : run-retreat },
+                    grade:0, signal:0, brake:1, wheel:(trip?.wheel ?? (outward ? 0 : run)) + (outward ? retreat : -retreat) },
                 })
               }
             }

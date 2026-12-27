@@ -2,6 +2,7 @@ import { type V, Y } from '../vessel/geometry'
 import { type Works, steel, carbon, aluminium, cream, tile, night } from '../port/kit'
 import { type Yard, type Pose, type Course, course, slab, facade, handrail, truss } from '../port/fabrication'
 import { type Paint, number, ink } from './markings'
+import { headwall } from '../citykit/harbours/headwall'
 import { type Capital } from './operations'
 import { track, span } from './carriage'
 import { legend, label } from '../port/legends'
@@ -164,18 +165,16 @@ function overlook(g:Works,p:Paint,fine:boolean) {
   }
 }
 
-// Crosshead retaining the roof tracks. The outward slopes are part of the
-// ground connection, while the inner side falls away vertically below grade.
+// End foundations support the rail pockets. Keep the original registration
+// and landing guidance on the shaft lining inside the machine bays.
 function crosshead(g:Works,c:Capital,p:Paint) {
-  const {u,v,depth,roof,wing,end}=c
-  const w=end-v, high=roof-33, polar=c.leaves===3
+  const {u,depth,roof,wing}=c
+  const high=roof-33, polar=c.leaves===3
   // Translate south to the loft's local -Z. All abutments must remain
   // on the landward side of the surveyed opening.
   const back=(g:Works,m:number,at:V,...rows:Course[])=>
     course(g,m,at,...rows.map(([y,rx,rz,k,x,z=0]):Course=>[y,rx,rz,k,x,-z]))
-  back(g,oil,[0,0,0],[-depth-2,wing-6,w*.476,76,0,w*.519],
-    [7,wing-6,w*.476,76,0,w*.519],[high-46,wing-76,w*.289,31,0,w*.406],
-    [high,wing-85,w*.271,19,0,w*.397])
+  headwall(g,c)
   g.box(steel,[0,(high-depth-1)*.5,29],[u*2+48,high+depth+5,21])
   for(let i=0;i<c.leaves;i++){
     const y=track(c,i),l=span(c)
@@ -187,8 +186,6 @@ function crosshead(g:Works,c:Capital,p:Paint) {
     g.box(steel,[0,y-1,35],[2*wing-137,15.11,29],1.24)
     g.box(p.stripe,[0,y-6.31,21],[2*wing-159,1.75,2.57],.21)
   }
-  back(g,p.shell,[0,roof,0],[-41,wing-97,49,27,0,88],[-17,wing-89,61,27,0,87],
-    [11,wing-89,61,27,0,87],[15,wing-96,54,28,0,87])
   // Primary lane ID occupies an entire height datum, not a billboard on
   // every wall. Small scale lights, service hatches and crews set the scale.
   const mid=high*.496
@@ -220,21 +217,6 @@ function crosshead(g:Works,c:Capital,p:Paint) {
       facade(g,tile.ice,[cx,y+27.11,.11],126,1.17,'z',-1)
       for(const r of sides)g.lamp([cx+r*46,y+26,.571],cool,5.3)
     }
-  }
-  // Down-slope apron of the same structural section, outside the excavation.
-  for(const s of sides) {
-    const x=s*.394*wing
-    back(g,polar?p.shell:0x784739,[x,0,0],
-      [-3,wing*.33,74,28,0,w-82],[26,wing*.33,74,28,0,w-82],
-      [high-26,wing*.27,46,19,0,123],[roof-13,wing*.25,43,14,0,113])
-    for(let j=-2;j<=2;j++){
-      const q=x+wing*j*.093
-      g.beam(steel,[q,31,w-14],[q,high-6,157],8.7,16)
-      g.beam(p.inset,[q,38,w-10],[q,high-9,163],6.9,14)
-    }
-    slab(g,steel,[x,roof+12,98],[wing*.584,6.08,56],12)
-    g.roof(tile.equipment,x,roof+15.31,98,wing*.455,44)
-    g.roof(tile.orange,x,roof+15.23,73,wing*.525,2)
   }
 }
 

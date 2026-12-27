@@ -197,10 +197,10 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
   float columns=max(1.,min(count.x,(number+1.)*per-start)-first);
   vec2 suiteId=vec2(number+seed*3.,id.y+mod(seed*7.,97.));
   float use_=wearHash(vec2(number+seed*7.,id.y+11.)),busy=wearHash(vec2(id.y+seed*5.,17.));
-  float lamp=smoothstep(.507,.606,use_*.61+busy*.39);
+  float lamp=smoothstep(.461,.557,use_*.61+busy*.39);
   float unresolved=smoothstep(.27,.93,max(px.x/(cell.x*columns),px.y/cell.y));
   vec3 mean=mix(vec3(1.,.68,.41),vec3(.76,.9,1.03),.18+.61*look.y);
-  mean*=.36*bayCircuit(u,px/cell,look.zw);
+  mean*=.423*bayCircuit(u,px/cell,look.zw);
   float solid=max(bars,0.);
   pane=seen*(1.-solid);
   if(pane>.0001){

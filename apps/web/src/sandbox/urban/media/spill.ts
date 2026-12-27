@@ -64,6 +64,16 @@ void projectionSpill(vec3 p,vec3 n,vec3 v,inout vec3 encoded){
     +projectionPool(projectionB,vec3(1.,.577,.169),2.32,p,n,v)
     +projectionPool(projectionC,vec3(.969,.114,.087),3.73,p,n,v);
   if(max(value.r,max(value.g,value.b))>.00002){
+    // Powder on an upward plane scatters the sky as well as the display.
+    // Keep the coloured catchlight in a vertical pane but avoid a wash
+    // of red over every white terrace in the optics district.
+    if(portClimate==1.){
+      float snow=smoothstep(.27,.89,n.y);
+      float wet=clamp(lumenMeta.r*(1.-lumenBase.a),0.,1.);
+      float neutral=dot(value,vec3(.2126,.7152,.0722));
+      value=mix(value,vec3(neutral),.135+.198*snow);
+      value*=mix(.54-.26*snow,.84,wet);
+    }
     encoded=pack(unpack(encoded)+value);
   }
 }
