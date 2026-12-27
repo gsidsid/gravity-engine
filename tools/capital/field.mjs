@@ -373,13 +373,29 @@ try {
  let failed=''
  page.on('pageerror',e=>{failed=String(e);log('ERROR',failed.slice(0,600),e.stack?.slice(0,650))})
  page.on('response',e=>{if(e.status()>=400)log('HTTP',e.status(),e.url().slice(0,170))})
- await page.addInitScript(cam=>{globalThis.__cityReview=cam},list[0])
+ await page.addInitScript(cam=>{
+  globalThis.__cityReview=cam
+  const gl=WebGL2RenderingContext.prototype
+  const done=new WeakSet()
+  const saved=gl.getUniformLocation
+  gl.getUniformLocation=function(program,name){
+   if(program && !done.has(program)){
+    done.add(program)
+    if(!this.isContextLost()&&!this.getProgramParameter(program,this.LINK_STATUS))
+      console.error('LINK ERROR',this.getProgramInfoLog(program),name)
+   }
+   return saved.call(this,program,name)
+  }
+ },list[0])
  await page.goto(server.resolvedUrls.local[0]+'sandbox.html?flight='+mission+(process.env.QUERY||''),{waitUntil:'domcontentloaded'})
  log('modules loaded')
  const summary=()=>page.evaluate(()=>{const c=document.querySelector('#space');return [c?.dataset.state,c?.dataset.surface,c?.dataset.scenery,c?.width,c?.height,globalThis.__cityFrame,(!c||c.dataset.state!=='ready')?document.body.innerText.slice(0,150):'']})
- let ready=false
+ let ready=false,lost=0
  for(let n=0;n<140;n++){
   const data=await summary()
+  if(data[0]==='lost'){
+   if(++lost>3){await page.screenshot({path:folder+'/context-loss.jpg'});throw Error('Graphics context unavailable while assembling the first view')}
+  }else lost=0
   if(compilation)throw Error(compilation)
   if(failed&&!data[0])throw Error(failed)
   if(!data[0]&&n>=16)throw Error('Missing renderer '+JSON.stringify(data))
