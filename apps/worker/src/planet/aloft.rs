@@ -159,7 +159,7 @@ fn rock_of(key: WorldKey, s: &Surface) -> [f64; 2] {
 
 /// Mean colour of the land in linear light, as the ground shader shows it from
 /// far enough that single plants and stones run together.
-fn colour(key: WorldKey, s: &Surface) -> Rgb {
+fn colour(key: WorldKey, s: &Surface, [rains, summer]: [f64; 2]) -> Rgb {
     let [iron, pale] = rock_of(key, s);
     let (c, k, m) = (s.cover, s.temperature_k, s.moisture);
     // Display values as in land/palette.ts, squared to light.
@@ -186,8 +186,10 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     let wood = mix([0.034, 0.045, 0.022], [0.034, 0.058, 0.015], warm);
     let grass = if key.globe {
         // Straw where water is short, as in land/sere.ts.
-        let lack = Globe::need(k) - m + 0.35 * (0.6 - s.soil.depth);
-        let sere = ease(lack, -0.08, 0.24) * ease(k, 279., 289.);
+        let lack = Globe::need(k) - m - 2. * rains * ease(m, 0., 0.3) + 0.35 * (0.6 - s.soil.depth);
+        let cooled = (k - s.soil.yearly_k).max(0.) * (1. - summer);
+        let sere = (ease(lack, -0.08, 0.24) * ease(k, 279., 289.))
+            .max(0.6 * ease(cooled, 0., 14.) * ease(284. - k + cooled, 0., 10.));
         mix([0.06, 0.092, 0.027], [0.27, 0.185, 0.07], sere)
     } else {
         let lush = ease(m, 0.35, 0.75);
@@ -327,10 +329,11 @@ pub(super) fn tile(input: &str, which: [u32; 2], at: [i32; 2]) -> Result<Vec<u8>
 
 fn rows(input: &str, view: View, from: i64, end: i64) -> Result<Vec<u8>, String> {
     let (key, planet) = planet(input)?;
+    let start = key.start_us();
     chart(
         &planet,
         key.sea_level_m(),
-        |s| colour(key, s),
+        |n, s| colour(key, s, planet.season_at(n, start)),
         view,
         [from, end],
     )
@@ -340,7 +343,7 @@ fn rows(input: &str, view: View, from: i64, end: i64) -> Result<Vec<u8>, String>
 pub(super) fn chart(
     planet: &Planet,
     sea: Option<f64>,
-    colour: impl Fn(&Surface) -> Rgb,
+    colour: impl Fn(Vec3, &Surface) -> Rgb,
     view: View,
     [from, end]: [i64; 2],
 ) -> Result<Vec<u8>, String> {
@@ -356,7 +359,7 @@ pub(super) fn chart(
         let wet = sea.is_some() && over < 0.;
         let mut spot = Spot {
             height_m: over,
-            colour: colour(&s),
+            colour: colour(n, &s),
             ice: s.cover.snow.clamp(0., 1.),
         };
         if wet {

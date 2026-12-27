@@ -87,9 +87,34 @@ pub struct Soil {
     /// Warm ground with steam and sulfur.
     #[serde(default)]
     pub heat: f64,
+    /// The colour of bare ground on a world without weather, in linear light and
+    /// with a brightness of 1. Without it, `iron` and `sulfur` tell the colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hue: Option<[f64; 3]>,
 }
 
 impl Soil {
+    /// Share of sunlight that dry ground without plants sends back, as linear red,
+    /// green and blue. Worlds without `hue` are grey rock, rust and sulfur.
+    pub fn light(&self) -> [f64; 3] {
+        let bare = 1. - 0.3 * self.sand;
+        if let Some(hue) = self.hue {
+            let pale = 0.03 + self.pale * (0.9 + 0.1 * self.pale);
+            // Nothing sends back more than it gets.
+            let most = hue.iter().fold(1f64, |a, c| a.max(bare * pale * c));
+            return hue.map(|c| bare * pale * c / most);
+        }
+        let tone = bare * (0.3 + 1.4 * self.pale);
+        let (grey, rust) = ([0.74, 0.72, 0.7], [0.85, 0.47, 0.27]);
+        let sulfur = [0.95, 0.8, 0.38];
+        std::array::from_fn(|c| {
+            let rock = grey[c] + (rust[c] - grey[c]) * self.iron;
+            let on = self.sulfur * (1. - self.iron).max(0.);
+            let shown = tone * (rock + (sulfur[c] - rock) * on);
+            shown * shown
+        })
+    }
+
     pub(super) fn mix(all: [Self; 3], part: impl Fn(f64, f64, f64) -> f64) -> Self {
         let [a, b, c] = all;
         let of = |f: fn(&Self) -> f64| part(f(&a), f(&b), f(&c));
@@ -107,6 +132,7 @@ impl Soil {
             rough: of(|s| s.rough),
             ash: of(|s| s.ash),
             heat: of(|s| s.heat),
+            hue: None,
         }
     }
 }

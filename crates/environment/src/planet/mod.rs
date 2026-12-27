@@ -33,8 +33,8 @@ use fire::Fire;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
-    Cold, Crust, Dunes, Faults, Glaciers, History, Ice, Impacts, Lanes, Magma, Memo, Nature,
-    Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes,
+    Basins, Cold, Crust, Dunes, Faults, Glaciers, History, Hues, Ice, Impacts, Lanes, Magma, Memo,
+    Nature, Renewed, Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes, brightness,
 };
 use landform::{HIGH_M, Land};
 pub use layers::{Layers, Middle};
@@ -235,7 +235,7 @@ struct Terrain {
     crust: Crust,
     pan: f64,
     /// Of a world of craters, see `Ground`.
-    tint: Option<[f64; 3]>,
+    tint: Option<landform::Tint>,
 }
 
 impl Terrain {
@@ -738,7 +738,7 @@ impl Planet {
         kelvin: f64,
         plain_k: f64,
         [ice, sand, pan]: [f64; 3],
-        (crust, raw, dark, beach): (Crust, f64, f64, f64),
+        (crust, raw, dark, beach, stained): (Crust, f64, f64, f64, f64),
         cover: Cover,
         moist: f64,
     ) -> Soil {
@@ -766,6 +766,7 @@ impl Planet {
         let coarse = 0.36 + 0.34 * arid * (1. - warm * 0.2) + 0.3 * cover.stone;
         Soil {
             sulfur: 0.,
+            hue: None,
             // Basalt rusts with age. Hot cinders rusted as they fell.
             iron: to(
                 to(iron, 0.35 * iron, pan.max(dark * sand)),
@@ -777,7 +778,7 @@ impl Planet {
             pale: to(
                 to(
                     to(to(pale, 0.72, pan), 0.62 - 0.56 * dark, sand),
-                    0.03 + 0.2 * crust.age + 0.1 * crust.heat,
+                    0.03 + 0.2 * crust.age + 0.1 * crust.heat + 0.4 * stained,
                     raw,
                 ),
                 0.05,
@@ -1189,7 +1190,11 @@ impl Planet {
         };
         // Waves grind lava to black sand, also where plants hide the rest of it.
         dark = dark.max(crust.lava * (1. - 0.5 * crust.age));
-        let beach = dark * fade((SEA_M + 15. - height) / 6.);
+        let beach = dark
+            * fade((SEA_M + 7. + 14. * (stand - 0.5) + 5. * broken - height) / 7.)
+            * (1. - crust.bowl);
+        // The water of a crater lake rises and falls and leaves its salts.
+        let stained = crust.bowl * fade((SEA_M + 9. + 14. * (stand - 0.5) - height) / 5.);
         let cover = if raw > 0. {
             // Cinders lie loose like sand, lava is rock.
             let loose = raw * crust.ash;
@@ -1250,16 +1255,17 @@ impl Planet {
                     temperature,
                     plain_k,
                     [ice, sand, pan],
-                    (crust, raw, dark, beach),
+                    (crust, raw, dark, beach, stained),
                     cover,
                     moisture,
                 );
                 match tint {
                     // Dust settles on old flows, and the young ones are dark.
-                    Some([pale, iron, sulfur]) => Soil {
-                        pale: pale * (1. - 0.45 * crust.lava * (0.75 - crust.age).max(0.)),
-                        iron,
-                        sulfur,
+                    Some(tint) => Soil {
+                        pale: tint.pale * (1. - 0.45 * crust.lava * (0.75 - crust.age).max(0.)),
+                        iron: tint.iron,
+                        sulfur: tint.sulfur,
+                        hue: tint.hue,
                         ..soil
                     },
                     None => soil,

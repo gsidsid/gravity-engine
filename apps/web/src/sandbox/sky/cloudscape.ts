@@ -353,7 +353,9 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     float icy=smoothstep(0.,.5,g.z)*smoothstep(.36,.6,h);
     vec3 dome=mix(skyC,vec3(1.35*dot(skyC,vec3(.3,.5,.2))),icy);
     vec3 light=3.1*cloudLook.z*folds*sunC*direct*(1.-.7*rain)+mix(2.6,.8,cloudLook.w)*folds*dome*(.42+.58*h)/(1.+1.5*cloudLook.w*over*mix(1.,1.8,rain))+1.5*folds*floorC*(1.-.8*h);
-    light=settled(light,skyC);
+    // White has no room left for shape. Folds and the side below stay a little darker.
+    float shaped=(.74+.4*smoothstep(.25,.7,crease))*mix(.74,1.,smoothstep(.0,.5,h));
+    light=settled(light,skyC)*mix(1.,min(1.,shaped),smoothstep(.02,.2,skyC.g)*(1.-.6*g.z));
     float pass=exp(-sigma*walk);
     float seen=exp(-t*fade);
     // Far clouds dissolve into the air that lies in front of them.
@@ -477,7 +479,7 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
       n.b=mix(n.b,.55*f.r+.45*f.g,.75*(1.-smoothstep(.3,.7,walk)));
     }
     float body=1.1*w+.05-.45*(1.-w)*heapy-.7*max(0.,room)*room-(1.-n.b)*mix(.5*(1.-.5*w),1.15*(1.-.35*w),heapy)+.3*heapy;
-    float near=1.-smoothstep(5.,18.,t),rho=smoothstep(0.,mix(.45,.3,heapy)*(1.-.4*near),body);
+    float near=1.-smoothstep(5.,18.,t),rho=smoothstep(0.,mix(.45,.3,heapy)*(1.-.4*near),body)*smoothstep(0.,.22,h)*smoothstep(1.,.85,h);
     if(rho<=.003)continue;
     float over=max(0.,crown-h)*deep/max(.3,toSun.y);
     float side=waterOver(place,q.xz+toSun.xz/max(.22,toSun.y)*min(.5*deep,.3*cloudCell),lod);
@@ -601,7 +603,8 @@ void main(){
 /** Draws the clouds of one view at half size, for the sky to look up. `second`
  * is the format of what the shader says beside their light, first the distance
  * times the share that they cover. With `veiled` there is also ice in the light,
- * whose distance is not in that, and whose share comes second. */
+ * whose distance is not in that, and whose share comes second. Another `keep`
+ * brings its own way to carry the rest over, for a picture of 1/`fine` the size. */
 export function createCloudPicture(
   scene: Scene,
   fragmentShader: string,
@@ -609,12 +612,13 @@ export function createCloudPicture(
   samplers: string[],
   second: number = Constants.TEXTUREFORMAT_R,
   veiled = false,
+  { name = 'cloud picture', keep = keepShader, fine = 2 } = {},
 ) {
   const engine = scene.getEngine()
   const quad = new EffectRenderer(engine)
   const wrapper = new EffectWrapper({
     engine,
-    name: 'cloud picture',
+    name,
     fragmentShader,
     uniformNames: [...uniforms, 'fromScreen'],
     samplerNames: samplers,
@@ -622,8 +626,8 @@ export function createCloudPicture(
   })
   const keeper = new EffectWrapper({
     engine,
-    name: 'cloud picture, kept',
-    fragmentShader: keepShader,
+    name: `${name}, kept`,
+    fragmentShader: keep,
     uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known', 'veiled'],
     samplerNames: ['newLight', 'newBeside', 'oldLight', 'oldBeside'],
     useShaderStore: false,
@@ -653,7 +657,7 @@ export function createCloudPicture(
         types: [Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTURETYPE_HALF_FLOAT],
         formats: [Constants.TEXTUREFORMAT_RGBA, second],
         samplingModes: [Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURE_BILINEAR_SAMPLINGMODE],
-        label: 'cloud picture',
+        label: name,
       },
       false,
     )
@@ -665,7 +669,7 @@ export function createCloudPicture(
     /** World directions to the picture, as it was drawn. */ toScreen,
     draw(camera: Camera, place: CloudPlace, set: (effect: Effect) => void) {
       if (!wrapper.effect.isReady() || !keeper.effect.isReady()) return false
-      const [w, h] = [engine.getRenderWidth(true), engine.getRenderHeight(true)].map((v) => Math.max(4, Math.ceil(v / 4)))
+      const [w, h] = [engine.getRenderWidth(true), engine.getRenderHeight(true)].map((v) => Math.max(4, Math.ceil(v / (2 * fine))))
       if (part?.width !== w || part.height !== h) {
         release()
         part = target(w, h)
