@@ -779,7 +779,9 @@ export class Pipeline {
     effect.setFloat2('creepLifts', c.snow_m_s, c.sand_m_s)
     const [x, z, height, wash, bare] = this.washing()
     effect.setFloat4('creepJet', x, z, height, wash)
-    effect.setFloat2('creepBlown', wrap(14 * this.frame.weather.time, 360), bare)
+    const foot = Vector3.TransformCoordinates(new Vector3(x, 0, z), this.toSite),
+      [radius, gone] = wash > 0 ? this.wash.swept(foot.x, foot.z) : [0, 0]
+    effect.setFloat4('creepBlown', wrap(14 * this.frame.weather.time, 360), bare, radius, gone)
   }
   /** Share of the snow at a place on the site that exhaust has blown away. */
   bared(x: number, z: number) {

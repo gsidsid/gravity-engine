@@ -180,7 +180,7 @@ uniform vec4 creepWay[2];   // two directions around that of the wind, and their
 uniform vec4 creepShift[2]; // place in the threads: along, across, along the fastest, along the slowest
 uniform vec2 creepLifts; // wind that lifts snow and sand
 uniform vec4 creepJet;   // where exhaust strikes, its height over that, speed of its wash there
-uniform vec2 creepBlown; // how far the wash has blown, and out to where it strips the ground
+uniform vec4 creepBlown; // how far the wash has blown, out to where it strips the ground, radius already swept and the share gone there
 float creepNoise(vec2 q,float px,vec2 size,int channel){
   return textureLod(creepGrain,q/size,log2(max(1.,px*float(${grainSize})/size.y)))[channel];
 }
@@ -202,19 +202,25 @@ vec2 creepWash(vec2 q){
   vec2 s=q-creepJet.xy;float r=max(.01,length(s)),k=r/creepJet.z;
   return s/r*creepJet.w*pow(max(k,.3),-1.1)*smoothstep(0.,.3,k);
 }
-// There the threads run outwards from the foot of the jet, and part as they go.
-float creepRays(vec2 q,float px){
-  vec2 s=q-creepJet.xy;
-  float r=length(s),a=r-creepBlown.x,c=atan(s.y,s.x)*${(120 / (2 * Math.PI)).toFixed(5)};
-  px*=19./max(r,4.);
+// There the threads run outwards from the foot of the jet. Each parts in two
+// whenever the way around has doubled, so far out they are as fine as close by.
+float creepFan(vec2 s,float r,float px,float parts,bool fine){
+  float a=r-creepBlown.x,c=atan(s.y,s.x)*${(120 / (2 * Math.PI)).toFixed(5)}*parts;
+  px*=19.*parts/r;
   c+=(creepNoise(vec2(a,c),px,vec2(360.,60.),0)-.5)*4.;
+  if(fine)return creepNoise(vec2(a,c),px,vec2(24.,1.5),0);
   return .36*creepNoise(vec2(a,c),px,vec2(180.,10.),0)+.38*creepNoise(vec2(a,c),px,vec2(360.,40.),1)
     +.26*creepNoise(vec2(a,c),px,vec2(72.,3.),1);
+}
+float creepRays(vec2 q,float px,bool fine){
+  vec2 s=q-creepJet.xy;
+  float r=max(length(s),4.),far=max(0.,log2(r/19.)),parts=exp2(floor(far)),next=smoothstep(.3,.7,fract(far));
+  return (next<1.?creepFan(s,r,px,parts,fine)*(1.-next):0.)+(next>0.?creepFan(s,r,px,2.*parts,fine)*next:0.);
 }
 // How much of the air at a place is wash.
 float creepRule(vec2 wash){float j=dot(wash,wash);return smoothstep(.2,.8,j/(j+creepWind.z*creepWind.z+.01));}
 float creepWeave(vec2 q,float px,float rule){
-  return (rule<1.?creepWeave(q,px)*(1.-rule):0.)+(rule>0.?creepRays(q,px)*rule:0.);
+  return (rule<1.?creepWeave(q,px)*(1.-rule):0.)+(rule>0.?creepRays(q,px,false)*rule:0.);
 }
 // Returns light behind the sheet in alpha and that of the sheet itself. Lamps
 // light it as they light the ground, or it would lie on bright snow as a stain.
@@ -250,7 +256,10 @@ vec4 creepOver(vec3 P,vec3 N,vec3 eye,bool solid,float sunny,vec3 lamplit){
     blows=length(w*blows+wash);
     k=clamp((blows-creepLifts)/7.,0.,1.5)*step(.001,stock);
     // Close to its foot the ground is soon bare.
-    left=smoothstep(.2*creepBlown.y,.7*creepBlown.y,distance(q,creepJet.xy));
+    float r=distance(q,creepJet.xy);
+    left=smoothstep(.2*creepBlown.y,.7*creepBlown.y,r);
+    // Nothing is left to fly where the ground lies bare (see wash.ts).
+    if(creepBlown.w>0.)left*=1.-creepBlown.w*(1.-smoothstep(.7,1.1,r/creepBlown.z));
     if(left<=0.)return vec4(0.,0.,0.,1.);
   }
   float drive=dot(k,stock)/(stock.x+stock.y),much=k.x*stock.x+k.y*stock.y;
@@ -267,7 +276,7 @@ vec4 creepOver(vec3 P,vec3 N,vec3 eye,bool solid,float sunny,vec3 lamplit){
   }
   // From near by each thread is itself a run of fine wisps.
   if(px<.12){
-    float wisps=.5*rule;
+    float wisps=rule>0.?rule*creepRays(q,px,true):0.;
     for(int i=0;i<2;i++)if(creepWay[i].z>.01){
       float a=dot(q,creepWay[i].xy),c=dot(q,vec2(-creepWay[i].y,creepWay[i].x))+creepShift[i].y;
       c+=.8*creepNoise(vec2(a+creepShift[i].z,c),px,vec2(36.,18.),1);

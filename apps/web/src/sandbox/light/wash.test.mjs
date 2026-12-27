@@ -43,3 +43,11 @@ test('bared ground has no more snow to give, and the land around it has', () => 
   burn(w, 1.05, 8, { x: 0, z: 0, radius: 30 }, 0.25)
   assert.ok(w.gone(0, 0) > 0.99 && w.gone(28, 0) > 0.2 && w.gone(40, 0) === 0)
 })
+test('the swept patch under a jet is known by its radius and share', () => {
+  const w = new Wash()
+  assert.deepEqual(w.swept(0, 0), [0, 0])
+  burn(w, 0, 9, { x: 0, z: 0, radius: 30 }, 0.25)
+  const [radius, share] = w.swept(3, 0)
+  assert.ok(radius > 29 && share > 0.99)
+  assert.deepEqual(w.swept(80, 0), [0, 0])
+})
