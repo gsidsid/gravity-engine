@@ -7,6 +7,7 @@ import { opacity } from './crownLight.ts'
 import { shading } from './company.ts'
 import type { LandData } from './field.ts'
 import { castingCrowns, scattering } from './scatter.ts'
+import { portion, type Standing } from './standing.ts'
 
 export type Sun = { x: number; y: number; z: number }
 type Survey = LandData & { site?: SitePlan }
@@ -19,6 +20,7 @@ export type Request = {
   sun?: Sun
   lane: number
   lanes: number
+  inherited?: Standing
 }
 
 /** Plants only consult capitalBoxes(..., true). Keep its local perimeter,
@@ -60,8 +62,8 @@ export function* survey(data: Survey) {
   return { ...data, site: { ...site, capital } }
 }
 
-export function* prepare({ data, climate, sun, lane, lanes, atlas, shoots }: Request): Slices<Crop> {
-  const crop = yield* scattering(data, climate, lane, lanes)
+export function* prepare({ data, climate, sun, lane, lanes, atlas, shoots, inherited }: Request): Slices<Crop> {
+  const crop = yield* scattering(data, climate, lane, lanes, inherited)
   // Casting uses only horizontal position, species, growth and height above
   // the roots. Settling the roots on finer ground later cannot change it.
   if (crop.patches.length && sun)
@@ -193,6 +195,7 @@ export function* sow(
   onDispose: (stop: () => void) => () => void,
   shoots = 0,
   onForest?: () => void,
+  previous?: Standing,
 ): Slices<Crop> {
   if (patient() && data.seat?.cover && busy(data.seat.cover) && typeof Worker !== 'undefined') {
     // City workers also index the perimeter. Bound copies of both it and the
@@ -231,8 +234,9 @@ export function* sow(
           wake?.()
         }
         const copy = yield* packet(request, climate)
+        const inherited = previous && (yield* portion(previous, lane, lanes, copy.transfer))
         if (failed) break
-        worker.postMessage({ data: copy.data, climate: copy.climate, sun, lane, lanes,
+        worker.postMessage({ data: copy.data, climate: copy.climate, sun, lane, lanes, inherited,
           atlas: lane === Math.min(1, lanes - 1) ? atlas : 0, shoots: lane ? 0 : shoots } satisfies Request, copy.transfer)
         yield
       }
@@ -249,5 +253,6 @@ export function* sow(
     }
     if (done === lanes) return yield* combine(crops)
   }
-  return yield* prepare({ data, climate, sun, lane: 0, lanes: 1 })
+  const inherited = previous && (yield* portion(previous, 0, 1, []))
+  return yield* prepare({ data, climate, sun, lane: 0, lanes: 1, inherited })
 }

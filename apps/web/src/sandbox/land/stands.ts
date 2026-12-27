@@ -7,7 +7,8 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { bedSide, castingCrowns, undergrowth, coverExtent } from './scatter'
+import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
+import { established, standing } from './standing'
 import { sow, type Sun } from './sowing'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
@@ -105,6 +106,7 @@ export function* stands(
   /** Heights of the drawn tiles, from `footings.ts`. */
   drawn?: RawTexture,
   initial?: Sun,
+  inherited?: readonly Patch[],
 ) {
   const scene = root.getScene()
   const forest = alive(data), atlasSide = 1536, phyllo = forest ? 512 : 1
@@ -118,8 +120,12 @@ export function* stands(
     },
     forest && !sprayPixels ? phyllo : 0,
     lively ? () => { void drawSprigs() } : undefined,
+    standing(inherited, (scene.activeCamera?.globalPosition.x ?? 0) - root.position.x,
+      (scene.activeCamera?.globalPosition.z ?? 0) - root.position.z),
   )
+  inherited = undefined
   const { patches, shade, size } = crop
+  established(patches, data)
   crownPixels ??= crop.atlas
   sprayPixels ??= crop.shoots
   projected ??= crop.alpha
