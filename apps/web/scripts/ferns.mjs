@@ -59,8 +59,9 @@ const server = await createServer({
       name: 'twist', enforce: 'pre',
       transform(code, id) {
         const twists = JSON.parse(process.env.TWIST ?? '[]')
-        if (!twists.length || !/genesis\/spray\.ts/.test(id)) return
-        for (const [a, b] of twists) {
+        if (!twists.some(([file]) => id.includes(file))) return
+        for (const [file, a, b] of twists) {
+          if (!id.includes(file)) continue
           if (code.split(a).length !== 2) throw Error('Not found once: ' + a)
           code = code.replace(a, () => b)
         }
