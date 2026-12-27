@@ -5,6 +5,7 @@
 mod frontage;
 mod grading;
 mod junctions;
+pub(super) mod outward;
 mod regions;
 mod rows;
 use super::{
@@ -231,14 +232,16 @@ pub(super) fn build(
     let plans = regions::reaches(plan, &mut survey)?;
     let mut blocks = rows::purchase(&plans, &mut survey, grid, street)?;
     site.town.capital.contours = survey.corridor()?;
-    drop(survey);
     let town = &mut site.town;
     grading::agree(&mut blocks);
-    junctions::link(&mut blocks, town, grid, street, land, plan.theme)?;
+    junctions::link(&mut blocks, town, grid, street, survey.land, plan.theme, plan.angle)?;
     let first = town.capital.wards.len();
+    outward::reserve(&mut town.capital, &blocks, &mut survey)?;
+    drop(survey);
     let book = frontage::library(lib);
-    for b in blocks {
-        frontage::develop(town, plan, b, &book, lib)
+    let easements = outward::easements(&mut town.capital, &blocks);
+    for (b,reserved) in blocks.into_iter().zip(&easements) {
+        frontage::develop(town, plan, b, &book, lib, reserved)
     }
     super::galleries::infill(town, first, grid, street);
     Ok(())

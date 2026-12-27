@@ -4,7 +4,8 @@
 //! Outer streets issue a shared, bounded earthworks plan for flight and terrain.
 mod galleries;
 mod gate;
-pub(super) use gate::low_ground;
+pub(super) use gate::{approaches, low_ground};
+pub(in crate::planet::settlement) use gate::footprint;
 mod inner;
 mod leases;
 mod motorways;
@@ -28,6 +29,15 @@ pub(super) struct Capital {
     #[serde(skip_serializing_if = "Option::is_none")]
     gate: Option<[f64; 7]>,
     wards: Vec<[f64; 12]>,
+    // Detached communities in purchase order. Each owns a contiguous
+    // range of streets and a station, indexed in the shared ward array.
+    // [line, first, count, station, economic purpose, transport mode]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    districts: Vec<[usize; 6]>,
+    // From and to ward, service, purpose and equidistant samples along
+    // the guideway [ASL running face, ground, free for a support].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    trunks: Vec<(usize, usize, usize, usize, Vec<[i32; 3]>)>,
     // Ward index and the local metre offsets of each tower supporting
     // a suspended upper street. Unsuspended blocks have a full basement.
     bearings: Vec<[i32; 3]>,
@@ -367,6 +377,12 @@ pub(super) fn build(
     for &[x, z, u, v, _, _, c, s, ..] in &t.station_lots {
         grid.add(Rect { x, z, u, v, c, s }, 1.);
     }
+    // The small apron banks and dug-in landing pits need clear sky.
+    // Allocate them after the main port has claimed its air rights.
+    let airspace = gate::approaches(key.theme)?;
+    for &(area, _) in &airspace.records {
+        grid.add(area, 1.);
+    }
     super::basins::excavate(site, key, land, street, grid)?;
     let t = &mut site.town;
     piers(&plan, t, grid, land)?;
@@ -377,7 +393,8 @@ pub(super) fn build(
     inner::build(site, &plan, key, &lib, land, grid, street)?;
     province::build(site, &plan, &lib, land, grid, street)?;
     let terraces = site.benches(land.planet.definition().relief_m);
-    motorways::build(&mut site.town, land, key, terraces)
+    motorways::build(&mut site.town, land, key, terraces)?;
+    province::outward::survey(&mut site.town, land)
 }
 
 // Transmit a compact immutable drawing of the civil works to the ground

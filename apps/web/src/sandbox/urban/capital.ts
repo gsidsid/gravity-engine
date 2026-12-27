@@ -36,6 +36,9 @@ import { farPodium,farFoundation,podium,foundation } from './podium'
 import {crossings} from './viaducts/spans'
 import {cableways} from './viaducts/cable'
 import {levels,sillSteps} from './terraces'
+import {regionalFleet} from './fleet/service'
+import {regionals} from '../citykit/mobility/regional'
+import {lines} from '../citykit/mobility/lines'
 import {orbitSteps} from '../citykit/orbits/survey'
 import {districts,horizonBench,silhouette} from './horizon'
 import {carriageways} from './carriageways'
@@ -163,6 +166,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     if((f&7)===7)yield
   }
   const express=yield* motorways(root,city,theme,hardware,streets)
+  const regional=regionals(city,theme,streets)
+  const regionalTraffic=yield* regionalFleet(root,theme,hardware,streets,lines(city))
   yield* streets.prepare()
   shared?.publish()
   const distantModels=new Set(horizon)
@@ -307,6 +312,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     }
     lower.finish()
     express.draw(eye)
+    regional(eye)
     aerial.draw(eye)
     terminal?.draw(eye)
     berths(eye)
@@ -330,6 +336,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       arrivals?.update(time,eye,sun)
       freight.update(time,eye)
       traffic.update(time,eye,express.update(time,eye))
+      regionalTraffic.update(time,eye)
       aerial.update(time,eye)
       walkers.update(time,eye)
       media.update(time,eye,sun)
@@ -339,6 +346,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       arrivals?.dispose()
       column.dispose()
       sky?.dispose()
+      regionalTraffic.dispose()
       express.dispose()
       heat.dispose()
       freight.dispose()

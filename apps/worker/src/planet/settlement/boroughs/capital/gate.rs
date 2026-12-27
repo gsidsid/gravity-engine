@@ -47,24 +47,44 @@ pub(super) fn reserve(city: &Capital, sky: &mut Grid) -> Result<(), String> {
     Ok(())
 }
 
-// Reserve the foot of the glacial escarpment before granting the first
-// frontage leases. Suspended halls can still span a street. Only the
-// low rock and foundations can occupy a parcel at this stage.
+// Resolve the exact same frame before buying ground parcels. Keep the
+// distinction between clear air under a carrier berth and occupied ground.
+// Capacities are fixed in the survey, independent of weather or land seed.
+pub(in crate::planet::settlement) fn footprint(
+    theme: Theme,
+    ground: bool,
+) -> Result<Vec<[f64; 4]>, String> {
+    let (plan, role, _) = drawing(theme)?;
+    let [x, z, rise, c, s] = plan.axis;
+    let mut rows = Vec::new();
+    for &[a, b, u, v, low, _] in anchorage(role)? {
+        if ground && low + rise >= 260. {
+            continue;
+        }
+        let [east, south] = Rect { x, z, u, v, c, s }.point(a, b);
+        rows.push([
+            east, south, u * c.abs() + v * s.abs(), v * c.abs() + u * s.abs(),
+        ]);
+    }
+    Ok(rows)
+}
+
 pub(in crate::planet::settlement::boroughs) fn low_ground(
     theme: Theme,
     streets: &mut Grid,
 ) -> Result<(), String> {
-    if theme != Theme::Ice {
-        return Ok(());
-    }
-    let (plan, role, _) = drawing(theme)?;
-    let [x, z, rise, c, s] = plan.axis;
-    for &[a, b, u, v, low, _] in anchorage(role)? {
-        if low + rise < 260. {
-            streets.add(Rect { x, z, u, v, c, s }.shift(a, b).expanded(3.), 1.);
-        }
+    for [x, z, u, v] in footprint(theme, true)? {
+        streets.add(Rect::flat(x, z, u + 4., v + 4.), 1.);
     }
     Ok(())
+}
+
+pub(in crate::planet::settlement::boroughs) fn approaches(theme: Theme) -> Result<Grid, String> {
+    let mut clear = Grid::default();
+    for [x, z, u, v] in footprint(theme, false)? {
+        clear.add(Rect::flat(x, z, u + 16., v + 16.), 1.);
+    }
+    Ok(clear)
 }
 
 fn drawing(theme: Theme) -> Result<(Gate, usize, Vec<[f64; 5]>), String> {
