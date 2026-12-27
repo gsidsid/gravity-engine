@@ -4,7 +4,8 @@ import { type V, sub, cross, mul } from '../../vessel/geometry'
 import { metal, formedTube } from '../../port/metalwork'
 import { tile } from '../../port/kit'
 import { inscription } from '../estates/front'
-import { sweep } from '../terminal/profiles'
+import { dispatchFace } from '../../citykit/fabric/dispatchFace'
+import { awning, pier } from '../../citykit/fabric/awning'
 import {
   type Yard,
   zinc,
@@ -49,7 +50,7 @@ function doors(d: Yard, x: number, m: number) {
   const width = m === 1 ? 32 : 25
   const s = m === 1 ? 1.17 : 1
   // Each gate has a recessed pressure lobby, an outer windbreak and
-  // a sloping illuminated canopy. The customer doors are 3.2 m high.
+  // an illuminated canopy. The customer doors are 3.2 m high.
   box(lip, x, 5.41, (z + 129) / 2, width, 10.82, z - 129)
   box(p.frame, x, 5.67, z, width - 0.37, 10.52, 0.875)
   box(glass, x, 3.11, z + 0.333, width - 1.87, 6.22, 0.418)
@@ -57,10 +58,13 @@ function doors(d: Yard, x: number, m: number) {
   box(feature, x, 10.39, z + 4.887, width + 5.58, 0.483, 0.276)
   box(ink, x, 7.337, z + 0.557, width - 0.866, 3.112, 0.44)
   box(light, x, 5.722, z + 0.662, width - 1.37, 0.211, 0.446)
+  inscription(g, labels[m], [x, 7.503, z + 0.81], width * 0.643, 1.268, light, true, true)
+  seal(d, x - width * 0.404, 7.472, z + 0.805, 1.92)
   if (!mid) return
   for (const side of sides) {
     const a = x + side * (width * 0.5 - 0.149)
-    t.beam(alum, [a, 0.23, z + 0.419], [a + side * 1.879, 10.773, z + 2.69], 1.414, 1.503)
+    box(alum,a,5.234,z+1.039,1.481,10.469,1.693,.128)
+    t.beam(service,[a,8.151,z+1.276],[a,10.661,z+3.786],1.086,1.063)
     box(spine, a, 0.413, z + 0.319, 2.21, 0.826, 3.041)
     box(ink, a, 1.081, z + 1.446, 1.881, 0.692, 0.337)
     box(light, a, 1.246, z + 1.647, 1.688, 0.114, 0.137)
@@ -81,8 +85,6 @@ function doors(d: Yard, x: number, m: number) {
       t.pipe(steel, [post, 1.187, z + 1.71], [post, 1.221, z + 1.71], 0.092, 8)
     }
   }
-  inscription(g, labels[m], [x, 7.503, z + 0.81], width * 0.643, 1.268, light, fine, true)
-  seal(d, x - width * 0.404, 7.472, z + 0.805, 1.92)
   for (let j = -1; j <= 1; j++) {
     const a = x + j * 5.566 * s
     box(p.frame, a, 2.58, z + 0.562, 5.36 * s, 5.16, 0.413)
@@ -136,7 +138,7 @@ function doors(d: Yard, x: number, m: number) {
 const steel = metal.satin(0x626b69)
 
 export function hall(d: Yard) {
-  const { t, g, box, mid, fine, ice, dry, p, glass, lip, hull, service, spine, feature, alum, light } =
+  const { t, g, box, mid, fine, dry, p, glass, lip, hull, service, spine, feature, alum, light } =
     d
   for (const s of sides) exchange(d, s)
   // Keep the window survey out of the two working lift wells. The same
@@ -153,7 +155,7 @@ export function hall(d: Yard) {
     for (let j = 1; j < sections.length; j++) {
       const x = sections[j - 1],
         u = sections[j]
-      if (s > 0 && Math.abs(x + u) === 2 * shaftAxis) continue
+      if (s > 0 && (Math.abs(x + u) === 2 * shaftAxis || (x>=-55&&u<=55))) continue
       const at = (x: number, y: number): V => [x, y, z + 1.71 * s]
       const a = at(x, 15),
         b = at(u, 15),
@@ -197,32 +199,11 @@ export function hall(d: Yard) {
     }
   }
   for (const [i, x] of [-96, 0, 96].entries()) doors(d, x, i)
-  // A low shelter joins all three pressure lobbies. White eaves turn
-  // upwards into a deeper breakwater at the icy port.
   for (const s of sides) {
-    const arch = (v: number): V[] => {
-      const q = v / 159,
-        z = ice ? 154.131 + 3.745 * Math.sin(q * 5) : dry ? 154.78 : 156.52 - 4.813 * q
-      const a = ice ? 11.784 + 4.107 * q : dry ? 12.496 : 11.975 + 1.411 * q
-      return [
-        [v * s, a - 1, 134.4],
-        [v * s, a - 1.7, z - 2.39],
-        [v * s, a - 0.981, z],
-        [v * s, a + 0.351, z - 0.076],
-        [v * s, a + 1.814, 141.338],
-        [v * s, a + 1.166, 134.4],
-      ]
-    }
-    for (const sections of [[14, 34, shaftAxis-8.3], [shaftAxis+8.3, 98, 126, 159]])
-      sweep(g, sections.map(arch), [ink, lip, feature, hull, alum, spine], lip)
+    awning(d,s)
     for (const v of [29, 124, 151]) {
       const x = s * v
-      t.beam(spine, [x, 1, 145.57], [x + s * 1.928, 14.411, 148.51], 2.024, 2.42)
-      box(p.frame, x, 1.329, 145.57, 3.272, 2.658, 3.561)
-      box(feature, x, 2.317, 145.57, 3.481, 0.584, 3.832)
-      if (!mid) continue
-      t.beam(steel, [x, 2.292, 146.182], [x + s * 0.716, 12.945, 142.747], 0.687, 0.756)
-      box(light, x, 0.887, 147.403, 1.615, 0.169, 0.192)
+      pier(d,x)
       if (!fine) continue
       // Passenger seats, wind screen, luggage rail and floor lights.
       const a = x - s * 6.711
@@ -255,15 +236,5 @@ export function hall(d: Yard) {
     }
   }
   arrivals(d)
-  // Port insignia and wayfinding at two scales, readable from both
-  // the dispatch apron and the ground transport platforms.
-  box(p.dark, 0, 34.714, 143.207, 94.838, 16.134, 5.516)
-  box(service, 0, 34.764, 145.997, 93.978, 15.101, 0.276)
-  seal(d, -36.621, 34.541, 146.15, 13.735)
-  inscription(g, 'FLIGHT OPERATIONS', [6.743, 35.179, 146.167], 68.227, 5.18, alum, mid, true)
-  box(light, 6.533, 30.972, 146.183, 65.221, 0.377, 0.121)
-  if (fine) {
-    for (let i = -13; i <= 13; i++) box(lip, 3.229 * i, 42.076, 146.113, 0.289, 1.427, 0.791)
-    g.lamp([0, 29.398, 146.42], 0xf0c488, 5, -1)
-  }
+  dispatchFace(d)
 }
