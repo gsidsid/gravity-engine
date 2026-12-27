@@ -60,6 +60,55 @@ export const streetWear = String.raw`
     surface+=.11*(scuff-.5)+.062*(bank-.5)+.133*chips-.124*rainTrack;
     depression*=1.-.14*closeRange*pitting;
   }
+  // Jointed precast paving in the city. Phase the returns with the block,
+  // even on a rotated terrace. Integrate the small grooves over the pixel
+  // before the outdoor fog and snow passes. Neither the sun nor the camera
+  // should cause a bright moving line at the far end of a row.
+  if(coat==78 && coating>.74 && span<.54){
+    bool polar=coating>.785;
+    bool works=!polar && coating>.768;
+    vec2 pitch=polar?vec2(1.44,3.24):works?vec2(3.84,2.16):vec2(2.16,1.08);
+    vec2 lane=at/pitch+vec2(.186,.355);
+    if(!polar)lane.x+=.5*mod(floor(lane.y),works?3.:2.);
+    vec2 part=floor(lane);
+    vec2 st=(fract(lane)-.5)*pitch;
+    vec2 joint=pitch*.5-abs(st);
+    float width=max(.001,span*.64);
+    float keep=1.-smoothstep(.126,.54,span);
+    float grain=siteHash(part+vec2(82.7,3.15));
+    float weather=siteHash(part.yx+vec2(41.23,.63));
+    float cut=polar?.015:works?.010:.008;
+    cut+=.007*max(0.,scuff-.33)+.013*pitting;
+    vec2 bite=1.-smoothstep(vec2(cut-width),vec2(cut+width),joint);
+    vec2 arris=1.-smoothstep(vec2(cut),vec2(cut+.019+width),joint);
+    float fade=keep*min(1.,.033/width);
+    float groove=max(bite.x,bite.y);
+    float land=min(joint.x,joint.y);
+    float dirt=(1.-smoothstep(.011,.213,land))*(.19+.16*scuff)*keep;
+    float damp=1.-smoothstep(.06,.35,land+.16*(.5-bank));
+    brightness*=1.+keep*(.173*(grain-.5)+.098*(weather-.5))-.52*groove*fade-dirt;
+    slope+=sign(st)*(.28*fade)*(arris-bite);
+    depression*=1.-.49*fade*groove;
+    surface+=.071*keep*(grain-.5)-.08*damp*keep;
+    if(closeRange>.01){
+      // Anchor pockets behind the corner chamfers, plus a shallow saw
+      // relief on the long sides of removable surface heating trays.
+      vec2 bolt=joint-(works?.107:.078);
+      float radius=length(bolt);
+      float hole=polar?.024:.017;
+      float inset=1.-smoothstep(hole-width,hole+width,radius);
+      float lip=1.-smoothstep(.001,.005+width,abs(radius-hole-.005));
+      float fit=closeRange*min(1.,.02/width)*float(polar||works||grain<.35);
+      brightness*=1.+fit*(.18*lip-.48*inset);
+      surface-=.34*inset*fit;
+      slope+=.18*fit*sign(st)*bolt*lip/max(.001,radius);
+      if(polar){
+        float seal=1.-smoothstep(.005,.009+width,abs(joint.x-.151));
+        brightness*=1.-.38*fit*seal;
+      }
+    }
+  }
   surface=clamp(surface,.12,.97);
 }
 `
+

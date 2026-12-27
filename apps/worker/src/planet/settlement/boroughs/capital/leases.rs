@@ -88,6 +88,66 @@ pub(super) struct StockPlan {
     pub(super) variant: i32,
 }
 
+/// Front doors are selected around a crossing, not independently down
+/// each bank. A visible half-street may contain only one of a named
+/// business, even when the service returns between them are long enough
+/// to push the shop out of the immediate neighbour history. Another
+/// workshop can repeat in a back lane when no other plan fits there.
+pub(super) struct Fronts {
+    sold: [u8; LIMIT as usize],
+}
+
+impl Fronts {
+    pub(super) fn new() -> Self {
+        Self {
+            sold: [0; LIMIT as usize],
+        }
+    }
+    /// The two facing sidewalks share one arm. A cross street has a
+    /// separate pair of arms. Service lanes use bit zero only.
+    pub(super) fn arm(main: bool, cross: bool, hand: i32) -> u8 {
+        if main {
+            1 << (1 + 2 * u32::from(cross) + u32::from(hand > 0))
+        } else {
+            0
+        }
+    }
+    pub(super) fn record(&mut self, plan: StockPlan, arm: u8) {
+        self.sold[plan.family as usize] |= arm | 1;
+    }
+    pub(super) fn available(&self, plan: StockPlan, arm: u8) -> bool {
+        self.sold[plan.family as usize] & arm == 0
+    }
+    pub(super) fn already_here(&self, plan: StockPlan) -> bool {
+        self.sold[plan.family as usize] != 0
+    }
+}
+
+#[test]
+fn opposing_high_bank_entrances_do_not_share_a_street() {
+    let bank = StockPlan {
+        size: [82, 30, 382],
+        family: 67,
+        variant: 0,
+    };
+    let mut plan = Fronts::new();
+    let main = Fronts::arm(true, false, -1);
+    let rear = Fronts::arm(false, false, -1);
+    assert!(plan.available(bank, main));
+    plan.record(bank, main);
+    // The 18 leases at the Alpine promenade previously had identical
+    // storefronts at both (-93, -43) and (-93, 43), nine decisions apart.
+    for family in 16..25 {
+        plan.record(StockPlan { family, ..bank }, rear)
+    }
+    assert!(!plan.available(bank, main));
+    assert!(!plan.available(StockPlan { variant: 1, ..bank }, main));
+    assert!(plan.available(bank, rear));
+    assert!(plan.available(bank, Fronts::arm(true, true, -1)));
+    assert!(plan.available(bank, Fronts::arm(true, false, 1)));
+    assert!(plan.already_here(bank));
+}
+
 impl Library {
     /// A funded campus takes a whole corner on an arterial. It competes
     /// with another commission for that land, never with shop units in

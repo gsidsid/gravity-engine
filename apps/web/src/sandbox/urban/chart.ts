@@ -37,6 +37,8 @@ export type Capital = {
   frontage?:number[]
   galleries?:[lower:number,higher:number][]
   motorways?: Station[][]
+  /** ASL survey heights at 512 m spacing over the orbital corridors. */
+  contours?: number[]
   walks: [number,number,number,number,number,number,number,number][]
   quays: [x:number,z:number,y:number,depth:number,c:number,s:number,role:number,group:number,index:number][]
 }
