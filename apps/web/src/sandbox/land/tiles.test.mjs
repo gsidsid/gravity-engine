@@ -602,6 +602,14 @@ test('a relief crossing in a climb brings its complete contact chain before the 
     assert.ok(parent && ridge.indexOf(parent) < ridge.indexOf(n))
   }
   assert.ok(ridge.filter(n => n.level < 0).length <= 12)
+  skyline(ridge, eye, gaze, 120, 512, true)
+  // A glance straight ahead between both banks crosses the centre
+  // column of the 4, 8 and 16 m bands. Both sides of the skyline
+  // straddle the grid origin even before a heading is known.
+  for (const level of [0,1,2])
+    assert.ok(ridge.some(n => n.level === level && n.x === 0 && n.z === -3))
+  for (const level of [4,5]) for (const x of [-1,0])
+    assert.ok(ridge.some(n => n.level === level && n.x === x && n.z === -2))
   assert.equal(new Set(ridge.map(id)).size, ridge.length)
 })
 

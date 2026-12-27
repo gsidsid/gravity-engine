@@ -66,7 +66,10 @@ export function firstView(
     for (let level = 2; level >= -1; level--) {
       const size = cell * quads * 2 ** level
       const reach = level > 0 ? detail * size : level === 0 ? fine : fine / 2
-      for (let i = 1; i <= widths[level + 1]; i += level === 0 ? 1 : .5) {
+      // Sample whole families along the first kilometre. Use half-steps
+      // across the far end of a bank and through the broad 16 m band.
+      const stride = (i: number) => level === 2 || level === 1 && i >= 4 || level < 0 && i > 4 ? .5 : 1
+      for (let i = 1; i <= widths[level + 1]; i += stride(i)) {
         const span = i * size
         // The eye rises along an 8 km pull-up. Beyond the first 1.66 km
         // only prepare 2 m terrain where a ridge actually interrupts that
@@ -107,7 +110,14 @@ export function firstView(
     }
     for (const p of plan) {
       if (result.some(n => n.level === p.level && n.x === p.x && n.z === p.z)) continue
-      if (p.level >= 0 || remaining-- > 0) result.push(p)
+      // Trade the distant 4 m wings for the line of sight over the
+      // rising ground. The actual crest parents are already protected.
+      const size = cell * quads
+      if (p.level === 0 && Math.hypot((p.x + .5) * size - eye.x, (p.z + .5) * size - eye.z) > 3.5 * size)
+        continue
+      if (p.level < 0 && !remaining) continue
+      if (p.level < 0) remaining--
+      result.push(p)
     }
     return result
   }
@@ -148,6 +158,7 @@ export function skyline(
   gaze: Direction & { y: number },
   clearance: number,
   fine: number,
+  vertical = false,
 ) {
   const length = Math.hypot(gaze.x, gaze.z)
   if (!plan.length || length < .05 || gaze.y <= -.65) return
@@ -163,7 +174,23 @@ export function skyline(
     const size = cell * quads * 2 ** level
     const x = Math.floor((eye.x + dx * ahead + dz * side) / size)
     const z = Math.floor((eye.z + dz * ahead - dx * side) / size)
-    include(level, x, z, Math.hypot(ahead, side))
+    include(level, x, z, vertical ? 0 : Math.hypot(ahead, side))
+  }
+  if (vertical) {
+    // Without a measured heading the two bank forecasts leave a gap
+    // straight ahead. Cover the middle of that gap up to the horizon,
+    // including a short 4 m strip when a crest interrupts the climb.
+    if (plan.some(n => n.rank < 0))
+      for (let i = 1.5; i <= 3.5; i++) add(0, i * cell * quads, 0)
+    for (let level = 1; level <= 5; level++) {
+      const size = cell * quads << level
+      const reach = .96 * detail * size + Math.min(2 * cell * quads, size)
+      for (const turn of level >= 4 ? [0, .28, -.28] : [0]) {
+        const along = reach / Math.hypot(1, turn)
+        add(level, along, turn * along)
+      }
+    }
+    return
   }
   // Just above the 2 m band, firstView starts at the 8 m split. A bank
   // away from that heading can cross a 4 m boundary in a single frame.

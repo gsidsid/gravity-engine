@@ -491,7 +491,7 @@ export function createTiles(
       runway = survey.port
         ? departureFamilies(eye,gaze,clearance,fine)
         : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0)
-      if (!survey.port && horizon) skyline(runway, eye, gaze, clearance, fine)
+      if (!survey.port && (horizon || course.y < 0)) skyline(runway, eye, gaze, clearance, fine, !horizon)
     }
     // Leave room for a bank across the course. Cover one family width
     // around a high eye, or half the diagonal at landing height where
@@ -682,6 +682,18 @@ export function createTiles(
     return true
   }
 
+  // In a fast climb the lens can see the next split over a ridge before
+  // the aircraft's route intersects it. Reserve only a narrow strip at
+  // the future sightline, with the direct contact corridor still first.
+  function sightline(n: Node) {
+    if (horizon <= 1 || survey?.port || !resolution || n.level < 2 || n.level > 4) return Infinity
+    const reach = .85 * detail * n.size
+    const x = last.x + 1.25 * course.x + lastGaze.x * reach - (n.x + .5) * n.size
+    const z = last.z + 1.25 * course.z + lastGaze.z * reach - (n.z + .5) * n.size
+    if (Math.max(Math.abs(x), Math.abs(z)) > .75 * n.size) return Infinity
+    return -.25 + .015 * Math.hypot(x, z) / n.size
+  }
+
   // Do not spend the altitude margin twice. A rising ridge or a banking
   // descent can cross a split while the linear intercept still misses it.
   // Ask for the direct siblings now and begin mixing a transition before
@@ -694,7 +706,7 @@ export function createTiles(
     const edge = detail * n.size
     if (last.y - n.high > edge + fall + 64) return false
     const margin = Math.min(128, .125 * n.size)
-    const start = crossing(n, margin, span)
+    const start = Math.min(crossing(n, margin, span), sightline(n))
     if (start > -.2) return false
     const lead = settle * Math.max(0, -course.y + .5 * settle * arc.drop)
     if (start <= -.33 && range < 1.22 * detail && last.y - n.high < edge + lead)
@@ -768,7 +780,7 @@ export function createTiles(
       const early = opening && sprint && contains(eye.x + lead * course.x, eye.z + lead * course.z)
       const here = contains(eye.x, eye.z) || contains(-root.position.x, -root.position.z)
       const stand = departure && n.level <= 3 ? departureRank(n) : Infinity
-      const front = viewRank(n, range / detail, detail * n.size)
+      const front = Math.min(viewRank(n, range / detail, detail * n.size), sightline(n))
       // A bank can cross both axes just after the finest grid arrives.
       // Give its larger 8 m support family an extra packet turnaround.
       const path = n.level === 1 && !nearLens && closeHorizon > horizon ? 1.4 : horizon
