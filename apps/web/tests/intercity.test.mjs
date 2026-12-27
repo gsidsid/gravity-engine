@@ -40,6 +40,7 @@ const { driveHeight, street, local, boarding, nose, taxiStalls, parking, roadCen
 const { initSync, landscape, site_plan, ground_seat } = await import('../src/pkg/gravity.js')
 const { siteFor, worldFor } = await import('../src/sandbox/simulation/worlds.ts')
 const { designSeed } = await import('../src/sandbox/simulation/home.ts')
+const { goTo } = await import('../src/sandbox/simulation/body.ts')
 const { unpack, seating, unseat } = await import('../src/sandbox/simulation/survey.ts')
 const { elevation } = await import('../src/sandbox/simulation/relief.ts')
 const rail = JSON.parse(readFileSync(new URL('../src/sandbox/urban/rail.json', import.meta.url)))
@@ -249,6 +250,10 @@ for (const globe of [false, true]) {
 }
 
 function checkRegion(t, world, mission, { seed, boxes, lots }) {
+  // Match the worker and contact compiler. Interpolated station elevations
+  // and road exits depend on this planet's curvature.
+  goTo(world)
+  t.after(() => goTo())
   const recipe = JSON.stringify(world)
   const site = decodeSite(site_plan(recipe))
   const { east, south, vertices } = unpack(landscape(recipe, false, 0, 0))

@@ -7,10 +7,12 @@ export type Alignment = { points: readonly Point[]; stops: readonly number[] }
 type Chart = { seed: number; globe: Alignment[]; legacy: Alignment[] }
 const iceLocal: Alignment = {
   points: [
-    [3480, 2880],
-    [3684.41, 3123.6],
-    [3924.6, 3332.01],
-    [4066.48, 3428.41],
+    // Follow the shelf along the feeder. A forecourt on the north
+    // side of the ravine has no road exit within the driveway grade.
+    [4547.984, 4091.394],
+    [4343.861, 3901.164],
+    [4183.438, 3680.197],
+    [4066, 3428],
   ],
   stops: [0, 3],
 }
@@ -137,11 +139,16 @@ const routes: Partial<Record<string, Chart>> = {
       },
     ],
     globe: [
-      // On the globe, the approach to the eastern drive clears the road
-      // shoulder 10 m south of the local chart's alignment.
+      // On the globe the upper platform follows the ridge far enough
+      // east that both courts can reach the road on the same grade.
       {
-        points: iceLocal.points.map(([x, z]): Point => [x, z + 10]),
-        stops: iceLocal.stops,
+        points: [
+          [3520, 2890],
+          [3724.41, 3133.6],
+          [3964.6, 3342.01],
+          [4106.48, 3438.41],
+        ],
+        stops: [0, 3],
       },
       // Skirt the ridge to keep the station foundations on the saddle.
       {
