@@ -23,12 +23,13 @@ import type { Pose } from '../port/fabrication'
 import { roadSwitch } from '../citykit/roadlights/switch'
 
 export type Model = (g:Works)=>void|Generator<void,void>
+type Bounds={x:number,y:number,z:number,u:number,v:number,w:number,fixtures:boolean}
 export type Prototype = {
   key:string
   make:Model
   drawing?:Drawing
   street?:StreetModel
-  house?:{center:number;radius:number}
+  bounds?:Bounds
   lightPlacements?:{stakes:Float32Array;offsets:number[]}
   early?:StaticDrawing
   record?:(lamps:Prepared['lamps'])=>void
@@ -164,16 +165,21 @@ export class Streets {
       return
     }
     const mesh=installWorks(part,this.kit.material,this.workshop,name,surveyed)
-    if(model.street){
-      // Rigid building stakes only rotate about their foot. Measure the
-      // finished vertices, including overhangs, before thin instances can
-      // enlarge these bounds. The terminal shader can swing about a hinge
-      // 1.44 m up by .306 rad and adds under .03 m of movement.
-      const {center:c,extendSize:e}=mesh.getBoundingInfo().boundingBox
-      const radius=Math.hypot(Math.abs(c.x)+e.x,e.y,Math.abs(c.z)+e.z)
-      model.house={center:c.y,radius:radius+.31*Math.abs(c.y-1.436)+.1}
-    }
     model.sources=this.lights?sources(mesh,part.lamps):undefined
+    if(!surveyed&&(model.street||this.daylight)){
+      // Measure the finished local drawings before thin instances can
+      // enlarge their bounds. Leave swinging fittings and crew on the
+      // complete draw. Their shader can put them outside the static box.
+      const uv=mesh.getVerticesData('uv')
+      let rigid=!mesh.isVerticesDataPresent('motorPhase')
+      if(uv)for(let i=1;i<uv.length;i+=2)if(uv[i]<-1.87&&uv[i]>-3.45){
+        rigid=false
+        break
+      }
+      const {center:c,extendSize:e}=mesh.getBoundingInfo().boundingBox
+      // The road switch can turn these on again without another survey.
+      if(rigid)model.bounds={x:c.x,y:c.y,z:c.z,u:e.x,v:e.y,w:e.z,fixtures:!!model.sources}
+    }
     mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,streetInstances:true,daylight:this.daylight,cityEntry:this.entry}
     mesh.alwaysSelectAsActiveMesh=true
     mesh.doNotSyncBoundingInfo=true
@@ -247,25 +253,57 @@ export class Streets {
     return false
   }
   add(part:Prototype,source:Float32Array,offset=0){
+    // Unlike houses these draw lists double as the local survey of lights.
+    if(part.bounds&&this.singleView&&
+      !(part.bounds.fixtures&&nearLights(source[offset+12],source[offset+14],this.last))&&
+      !this.inFrame(part.bounds,source,offset))return
     put(part,source,offset)
   }
   /** A visible ward may straddle the frustum or reach behind the camera.
    * Keep survey and level decisions independent of its individual draws. */
   house(part:Prototype,stakes:Float32Array,offset:number){
-    const x=stakes[offset+12],y=stakes[offset+13],z=stakes[offset+14]
+    const x=stakes[offset+12],z=stakes[offset+14]
     if(part.sources&&nearLights(x,z,this.last)){
       // Keep the original survey order, even for a lamp just behind the
       // observer. Stakes are immutable for the lifetime of this district.
       const lamps=part.lightPlacements??={stakes,offsets:[]}
       lamps.offsets.push(offset)
     }
-    const bound=part.house
-    if(bound&&this.singleView&&!this.visible(x,y+bound.center,z,bound.radius,true))return
+    if(part.bounds&&this.singleView&&!this.inFrame(part.bounds,stakes,offset))return
     put(part,stakes,offset)
   }
   stand(part:Prototype,x:number,y:number,z:number,c:number,s:number,sx=1,sy=1,sz=1,grade=0){
     place(this.placeOne,0,x,y,z,c,s,sx,sy,sz,grade)
-    put(part,this.placeOne,0)
+    this.add(part,this.placeOne)
+  }
+  // The sphere of a tall building can reach well beyond the edge of a
+  // street. Test its actual footprint and vertical span. Rows may also
+  // contain a grade or non-uniform scale for bridges and foundations.
+  private inFrame(box:Bounds,m:Float32Array,i:number){
+    const {x,y,z,u,v,w}=box
+    const X=m[i+12]+m[i]*x+m[i+4]*y+m[i+8]*z
+    const Y=m[i+13]+m[i+1]*x+m[i+5]*y+m[i+9]*z
+    const Z=m[i+14]+m[i+2]*x+m[i+6]*y+m[i+10]*z
+    const a=X*this.xx+Z*this.zx+this.ox,c=X*this.xz+Z*this.zz+this.oz
+    const b=Y+this.oy-this.curve*(a*a+c*c)
+    const dx=X-this.last.x,dy=Y-this.last.y,dz=Z-this.last.z
+    const range=Math.sqrt(dx*dx+dy*dy+dz*dz)
+    const ex=Math.abs(m[i])*u+Math.abs(m[i+4])*v+Math.abs(m[i+8])*w
+    const ey=Math.abs(m[i+1])*u+Math.abs(m[i+5])*v+Math.abs(m[i+9])*w
+    const ez=Math.abs(m[i+2])*u+Math.abs(m[i+6])*v+Math.abs(m[i+10])*w
+    const radius=Math.sqrt(ex*ex+ez*ez)
+    const bend=this.curve*radius*(2*Math.sqrt(a*a+c*c)+radius)
+    // Keep the entire pan and motion allowance until the next survey,
+    // including the far corner of an offset or very large piece.
+    const margin=12+(this.crossing ? .015 : .055)*(range+radius+ey)
+    for(const plane of this.planes!){
+      const n=plane.normal
+      const distance=n.x*a+n.y*b+n.z*c+plane.d
+      if(distance>=-margin)continue
+      const px=n.x*this.xx+n.z*this.xz,pz=n.x*this.zx+n.z*this.zz
+      if(distance < -margin-Math.abs(px)*ex-Math.abs(n.y)*(ey+bend)-Math.abs(pz)*ez)return false
+    }
+    return true
   }
   begin(eye:Eye,dockVisible=false){
     const scene=this.root.getScene()
@@ -339,15 +377,13 @@ export class Streets {
     }
     return true
   }
-  visible(x:number,y:number,z:number,radius:number,house=false){
+  visible(x:number,y:number,z:number,radius:number){
     if(!this.planes)return true
     const a=x*this.xx+z*this.zx+this.ox,c=x*this.xz+z*this.zz+this.oz
     const b=y+this.oy-this.curve*(a*a+c*c)
     const dx=x-this.last.x,dy=y-this.last.y,dz=z-this.last.z
     const range=Math.sqrt(dx*dx+dy*dy+dz*dz)
-    // Allow for the change in ground curvature from one edge to the other.
-    const bend=house?this.curve*radius*(2*Math.sqrt(a*a+c*c)+radius):0
-    const margin=radius+bend+(house&&this.crossing?12+.015*range:35+.055*range)
+    const margin=radius+35+.055*range
     for(const plane of this.planes){
       const n=plane.normal
       if(n.x*a+n.y*b+n.z*c+plane.d < -margin)return false
