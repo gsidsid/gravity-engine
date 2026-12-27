@@ -185,7 +185,7 @@ for(const [key,{profile,gate,mass}] of plans){
   assert.ok(footingDepth>0,key+' exposed pier toe '+footingDepth)
   let embed=Infinity, level=Infinity, crown=Infinity, samples=0,headroom=Infinity
   let joins=0,crossings=0,minWidth=Infinity
-  let shelves=0,tagged=0,reach=0,largest=0,ridgeReach=0
+  let shelves=0,tagged=0,reach=0,largest=0,ridgeReach=0,drifts=0
   for(const {name,x,z,y,top,current} of footings){
     const grade=floor(x,z),ceiling=through(current,x,z,y)
     headroom=Math.min(headroom,ceiling-grade)
@@ -203,12 +203,14 @@ for(const [key,{profile,gate,mass}] of plans){
       high=Math.max(high,y-grade)
       if(y>terrain(x,z)){
         expand(outline,x,z)
-        if(west(body.name)&&Math.abs(g.uv[2*i+1]+72.125)<.01) {
-          assert.equal(g.finish[2*i+1],74)
-          assert.equal(g.uv[2*i],-1.125)
-          tagged++
-          if(g.norm[3*i+1]>.58)shelves++
-        }
+        const drift=-72.125-g.uv[2*i+1]
+        assert.equal(g.finish[2*i+1],74)
+        assert.equal(g.uv[2*i],-1.125)
+        assert.ok(drift>=0&&drift<=1,body.name+' drift depth')
+        if(y< -315)assert.ok(drift<.12,body.name+' white chips at foot')
+        if(drift>.63)drifts++
+        tagged++
+        if(g.norm[3*i+1]>.58)shelves++
       }
       // Include each inclined toe and the common centre at the datum.
       if(y>body.low[1]+13.01)continue
@@ -254,8 +256,8 @@ for(const [key,{profile,gate,mass}] of plans){
       errors++
     }
   }
-  if(!shelves||!tagged||largest<300)errors++
-  console.log(key,{tagged,shelves,reach,ridgeReach,largest,samples,minimumTerrain:level,minimumEmbedment:embed,minimumOutcrop:crown,
+  if(!shelves||!tagged||!drifts||largest<300)errors++
+  console.log(key,{tagged,shelves,drifts,reach,ridgeReach,largest,samples,minimumTerrain:level,minimumEmbedment:embed,minimumOutcrop:crown,
     headroom,joins,crossings,minWidth,footingDepth})
 }
 assert.equal(errors,0)

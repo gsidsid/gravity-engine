@@ -1,5 +1,4 @@
 import { metal } from '../../port/metalwork'
-import { substanceOf } from '../../light/stock'
 import { type Coating, type V, cross, sub, dot, unit, add, mul, Z } from '../../vessel/geometry'
 import type { Yard } from '../../urban/admiralty/works'
 import { slab, lanes, box, type Lane, type GlacierBox } from './glacierPlan'
@@ -180,38 +179,44 @@ function strips() {
 // Use the stone's actual coordinates for mineral bands and ice scoring.
 // The field is shared at adjacent triangles, including the opposite sides
 // of the ridge. An open quarry cut or pressure jacket keeps its own normals.
-const patina=new WeakMap<V,{guide:V,colour:V,outcrop?:boolean}>()
+const patina=new WeakMap<V,{guide:V,colour:V,drift:number,outcrop:boolean}>()
+const sat=(q:number)=>Math.min(1,Math.max(0,q))
+function deposit(p:V,n:V,bank:V,closed:boolean){
+  const [x,y,z]=p
+  const bed=field((x-.37*y+.26*z)/126,(y-.41*z)/83)
+  const quartz=field((x+.23*z)/53,(y+.27*x-.36*z)/41)
+  const rake=field((x+.67*z)/24,(z-.56*y)/20)
+  const h=y+.14*x-.21*z+13.7*bed+3.9*rake
+  const seam=field((x-.13*z)/114,h/11.7)
+  const oxide=Math.max(0,quartz-.07)*Math.max(0,.85-seam)
+  const prism=field((x+.63*z)/12.4,h/7.9)
+  const shade=Math.max(58,Math.min(175,112+25*bed+9*quartz+12*rake+
+    21*seam+12*prism+13*n[1]-15*fault(x,y)))
+  // The broad slope carries the drift. Tiny break planes on a steep
+  // face do not each become a band of white paint. Snow collects on
+  // sheltered shoulders and is scoured from the west-facing scarps.
+  const wind=field((x-.43*z)/169,(z+.23*y)/101)
+  const shelter=.16*bank[0]-.119*bank[2]+.19*wind+.14*bed+.08*rake
+  const cap=sat((y+315)/416)
+  const slope=.79*bank[1]+.21*n[1]
+  const drift=sat(1.47*slope+.19*cap+shelter-.309)*(.117+.883*cap)
+  const snow=.57*drift
+  const colour:V=[mix(shade+12*oxide,204,snow)/255,
+    mix(shade+4-4*oxide,216,snow)/255,mix(shade+9-15*oxide,223,snow)/255]
+  const guide=closed?n:unit(add(n,[.091*rake,.134*quartz+.092*rake,.073*bed]))
+  patina.set(p,{guide,colour,drift,outcrop:closed})
+}
 export function weather(columns:V[][],closed=false) {
   const last=columns.length-1
   for(let i=0;i<=last;i++){
     const left=columns[i?i-1:closed?last:0],right=columns[i<last?i+1:closed?0:last]
     const row=columns[i]
     for(let j=0;j<row.length;j++){
-      const p=row[j],[x,y,z]=p
+      const p=row[j]
       const across=sub(right[j],left[j]),along=sub(row[Math.min(j+1,row.length-1)],row[Math.max(0,j-1)])
       const n=unit(cross(across,along))
-      const bed=field((x-.37*y+.26*z)/126,(y-.41*z)/83)
-      const quartz=field((x+.23*z)/53,(y+.27*x-.36*z)/41)
-      const rake=field((x+.67*z)/24,(z-.56*y)/20)
-      if(closed) {
-        // A dipping sedimentary contact is continuous across adjacent
-        // spurs. Fractured pale horizons and ferruginous pockets survive
-        // the unlit, north-facing cut even on the classic renderer.
-        const h=y+.14*x-.21*z+13.7*bed+3.9*rake
-        const seam=field((x-.13*z)/114,h/11.7)
-        const oxide=Math.max(0,quartz-.07)*Math.max(0,.85-seam)
-        const prism=field((x+.63*z)/12.4,h/7.9)
-        const shade=Math.max(51,Math.min(173,103+28*bed+14*quartz+17*rake+
-          24*seam+16*prism+19*n[1]-13*fault(x,y)))
-        const frost=Math.max(0,Math.min(.82,1.75*(n[1]-.41)+.21*rake))
-        const colour:V=[mix(shade+17*oxide,209,frost)/255,
-          mix(shade+4-6*oxide,217,frost)/255,mix(shade+8-21*oxide,219,frost)/255]
-        patina.set(p,{guide:n,colour,outcrop:true})
-        continue
-      }
-      const guide=unit(add(n,[.091*rake,.134*quartz+.092*rake,.073*bed]))
-      const level=Math.max(30,Math.min(123,67+28*bed+17*quartz+9*rake+15*n[1]-29*fault(x,y)))
-      patina.set(p,{guide,colour:[(level+6*quartz)/255,(level+9+4*bed)/255,(level+14-5*quartz)/255]})
+      const strike=sub(row[Math.min(j+3,row.length-1)],row[Math.max(j-3,0)])
+      deposit(p,n,unit(cross(across,strike)),closed)
     }
   }
 }
@@ -248,11 +253,9 @@ function exposed(source:Yard['t']) {
     const g=Math.round(mix(f.colour[1]*255,rgb>>8&255,.14))
     const b=Math.round(mix(f.colour[2]*255,rgb&255,.14))
     const pigment:Coating=[(r<<16)|(g<<8)|b,coat[1],coat[2]]
-    // A fractional offset avoids Fabric's automatic colour classifier.
-    // It decodes to solid shale in the coarse path. Only the survey of
-    // natural outcrops selects the mineral finish in fabric/finish.ts.
-    if(f.outcrop)return source.vertex(p,n,pigment,-1.125,-72.125)
-    return source.vertex(p,n,pigment,u===-1?-1-substanceOf(rgb):u,v)
+    // Undecaled solid shale. The second coordinate transfers the
+    // continuous drift depth to the local quarry stock in finish.ts.
+    return source.vertex(p,n,pigment,-1.125,-72.125-f.drift)
   }
   coatings.set(source,shell)
   return shell
@@ -261,6 +264,11 @@ function exposed(source:Yard['t']) {
 function stone(d:Yard,a:V,b:V,c:V,coat:Coating){
   const n=unit(cross(sub(b,a),sub(c,a)))
   exposed(d.t).face([a,b,c],coat,n,[normal(a,n),normal(b,n),normal(c,n)])
+}
+
+export function capstone(d:Yard,a:V,b:V,c:V){
+  if(!patina.has(c))deposit(c,[0,1,0],[0,1,0],true)
+  stone(d,a,b,c,strata[3][1])
 }
 
 const span2=(a:V,b:V)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2

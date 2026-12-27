@@ -89,42 +89,44 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
     metal*=1.-.61*grime*rub;
     bump+=vec3(cut.x,0.,cut.y)*sign(vec3(fract(grid.x)-.5,0.,fract(grid.y)-.5))*(.28*nearPlate*face);
   }
-}else if (stock==74 && abs(vDiffuseUV.y+72.125)<.01 && abs(vDiffuseUV.x+1.125)<.01) {
-  // Ice quarry outcrops only. The directions of bedding and cross
-  // joints are fixed in the survey frame, independent of triangulation.
-  // Make the old shale dry and diffuse, even in the shadow of a slip.
+}else if (stock==74 && abs(vDiffuseUV.x+1.125)<.01 && vDiffuseUV.y< -72.11 && vDiffuseUV.y> -73.14) {
+  // The quarry and its natural outcrops share a continuous snow survey.
+  // The generic port treatment would frost every exposed triangle lip.
+  deiced=true;
   metal=0.;
-  rough=.917;
+  rough=.891;
+  float drift=clamp(-72.125-vDiffuseUV.y,0.,1.);
   float px=.5*(length(dpx)+length(dpy));
   if(px<9.) {
     vec3 p=lumenP;
-    float strike=p.x-.47*p.z;
-    float dip=p.y+.14*p.x-.21*p.z;
-    float fold=lumenPick(vec2(strike*.018,dip*.026))-.5;
-    float shale=lumenPick(vec2(strike*.047,dip*.173)+fold*1.23);
+    // Differential erosion along a dipping seam. Use asymmetric,
+    // dislocated noise at every scale. No repeated beds or joint pitch.
+    float strike=dot(p,vec3(.84,.08,-.61));
+    float dip=dot(p,vec3(.139,1.,-.223));
+    float fold=lumenPick(vec2(strike*.014+dip*.004,dip*.019+p.z*.008))-.5;
+    float shale=lumenPick(vec2(dot(p,vec3(.034,-.021,.043)),dip*.141+fold*2.74))-.5;
     float keep=1.-smoothstep(1.18,9.,px);
-    float fine=1.-smoothstep(.29,2.87,px);
-    float line=dip*.073+.83*fold+.151*shale*fine;
-    float bed=fract(line)-.5;
-    float joint=1.-smoothstep(.011,.047+.036*px,abs(bed));
-    float seam=lumenHash(vec2(floor(line+.5),.731))-.5;
-    float chip=0.;
+    float fine=1.-smoothstep(.18,2.37,px);
+    float flake=0.;
     if(fine>.001) {
-      // Uneven breakage along the second family of fractures cuts
-      // through the layers. Finer aggregate comes from the stock map.
-      float rift=dot(p,vec3(.264,-.098,.173))+.793*shale;
-      chip=(1.-smoothstep(.014,.071+.094*px,abs(fract(rift)-.5)))*fine;
+      vec2 cleave=vec2(.349*strike-.208*dip,dot(p,vec3(.37,.681,.074)));
+      flake=(lumenPick(cleave+vec2(shale*2.49,fold*3.22))-.5)*fine;
     }
-    vec3 fracture=vec3(.14,1.,-.21);
-    float groove=joint*(.22+.78*fine);
-    float iron=smoothstep(.15,.36,fold+.16*shale)*keep;
-    vec3 tint=vec3(1.)+iron*vec3(.142,-.04,-.143);
-    albedo*=tint*max(.39,1.+keep*(.42*fold+.49*seam+.37*(shale-.5)*fine-.54*groove-.47*chip));
-    float ledge=smoothstep(.38,.78,n.y+.23*fold+.13*(shale-.5)*fine);
-    float frost=ledge*(.43+.35*shale+.14*fold)*keep;
-    albedo=mix(albedo,vec3(.535,.608,.673),frost);
-    ao*=1.-keep*(.27*groove+.18*chip);
-    bump+=fracture*(sign(bed)*groove*.236)+vec3(.167,-.055,.109)*chip;
+    float grain=(skin.height-.5)*(1.-smoothstep(.09,.52,px));
+    float vein=shale+.29*flake+.23*grain-.143*fold;
+    float seam=1.-smoothstep(.008,.069+.023*px,abs(vein));
+    float cut=seam*smoothstep(-.23,.28,fold+.63*flake)*keep;
+    float quartz=smoothstep(.224,.441,vein)*keep;
+    float iron=smoothstep(.18,.46,fold-.22*vein)*keep;
+    albedo*=vec3(1.)+quartz*vec3(.14,.139,.162)+iron*vec3(.115,.019,-.093);
+    albedo*=max(.38,1.+keep*(.36*fold+.72*vein+.51*flake+.39*grain)-.47*cut);
+    float wind=.49*fold+.35*vein+.294*flake+.17*grain;
+    float frost=smoothstep(.21,.78,drift+.44*wind*keep);
+    albedo=mix(albedo,vec3(.537,.628,.717)*(1.+.37*wind),frost*keep);
+    ao*=1.-.35*cut;
+    rough-=.124*quartz;
+    bump+=vec3(.139,1.,-.223)*(sign(vein)*cut*.192+.215*flake)+
+      vec3(.57,-.103,.583)*(.37*grain+.12*shale*fine);
   }
 }else if (vDiffuseUV.y>4. && vDiffuseUV.y<7. && vDiffuseUV.x<-.5 && stockRough>=0.) {
   vec3 ca,cb;

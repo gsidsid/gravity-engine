@@ -1,4 +1,4 @@
-name: Capital archway study
+name: Capital ridge study
 on:
   workflow_dispatch:
 permissions:
@@ -32,38 +32,61 @@ jobs:
           run-id: 52105427449
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Entry
+      - name: Load shore
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52105427449
+          name: shore-snowport
+          path: shore
+      - name: Shape
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/frontdoors.mjs|tee entry.txt
-      - name: Approach
+          case "snowport" in
+          spaceport) SITE=alpine;;
+          snowport) SITE=ice;;
+          dustport) SITE=badlands;;
+          esac
+          node tools/capital/harbours/smith.mjs assemblies "$SITE" |tee smith.txt
+      - name: Interlock
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/arrivals.mjs|tee wells.txt
+          case "snowport" in
+          spaceport) SITE=alpine;;
+          snowport) SITE=ice;;
+          dustport) SITE=badlands;;
+          esac
+          node --max-old-space-size=6500 tools/capital/harbours/junctions.mjs "$SITE" primary |tee joins.txt
+      - name: Registry
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "snowport" = snowport ]; then node apps/web/src/sandbox/citykit/harbours/survey.mjs --write && node apps/web/src/sandbox/citykit/harbours/survey.mjs; fi
+      - name: Glacier
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "snowport" in
+          snowport) node tools/capital/summits/glacier.mjs |tee glacier.txt;;
+          dustport) apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;;
+          esac
       - name: Clear
         if: success() || failure()
         shell: bash
         run: |
-          node apps/web/scripts/terminal-clearance.mjs |tee boxes.txt
-      - name: Types
+          AS_BUILT=tools/capital/as-built.json node tools/capital/harbours/siting.mjs "snowport" shore/surveys shore/regional|tee sits.txt
+      - name: Bearings
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
-      - name: Platform
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/harbours/smith.mjs assemblies alpine |tee smith.txt
-          node tools/capital/harbours/junctions.mjs alpine primary|tee joins.txt
+          if [ "snowport" = snowport ];then node tools/capital/orbits/seated.mjs shore/surveys shore/regional |tee seated.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: archway
+          name: ridge
           retention-days: 2
           path: |
             *.txt
-            apps/web/src/sandbox/urban/admiralty/headroom.json
             apps/web/src/sandbox/urban/admiralty/anchorages.json
