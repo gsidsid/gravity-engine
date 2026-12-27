@@ -70,12 +70,15 @@ export const DEBRIS=255
 export type Mark={part:number,at_m:Triple,way:Triple,size_m:number}
 /** What the hull ran into, in body axes. `normal` points into the ship, `energy_j` is
  * what the ship takes of the blow, and `width_m` is how wide the thing is. */
-export type Hit={part:number,at_m:Triple,normal:Triple,speed_m_s:number,energy_j:number,width_m:number,kind:'trunk'|'rock'}
+export type Hit={part:number,at_m:Triple,normal:Triple,speed_m_s:number,energy_j:number,width_m:number,kind:'trunk'|'rock'|'ice'}
 /** A tree that a ship broke: its place east and south, the way it falls, and the
  * speed and time of the blow. */
 export type Felled={at:[number,number],height_m:number,way:[number,number],speed_m_s:number,time_s:number}
 /** Older ones stand again. */
 export const mostFelled=256
+/** Pieces of a ring that ships have moved or broken, as `ring_bump` writes them. The
+ * number changes when there is something new to draw. */
+export type Loosened={text:string,turn:number}
 /** The reserve of the four nodes follows from `parts`, which has the order of `partsOf`. Both
  * lists are left out while the ship is as built. */
 export type Hardware={nose:Part,cabin:Part,pod:Part,drive:Part,thrust_fraction:number,rcs_fraction:number,failed:boolean,
@@ -83,7 +86,7 @@ export type Hardware={nose:Part,cabin:Part,pod:Part,drive:Part,thrust_fraction:n
  /** Share of the dry mass that broke off. */shed?:number}
 /** Dry mass of what is left of the ship. */
 export const dryOf=(setup:Setup,h?:Hardware)=>PODS[setup.pod].dry*(1-(h?.shed??0))
-export type Save=Setup&{version:1,systems?:FlightState,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin,felled?:Felled[]}
+export type Save=Setup&{version:1,systems?:FlightState,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin,felled?:Felled[],loosened?:Loosened}
 export type Knot={time:number,p:Triple,v?:Triple}
 export type Track={
  kind:'station'|'surface'|'inertial',coast:Knot[],planned:Knot[],node:Triple,
@@ -101,7 +104,7 @@ export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boole
  {kind:'preview',aim:Aim,throttle:number,dt:number}|{kind:'setup',setup:Setup}|
  {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}
 // haven is null if no ground in reach is level. It is absent in fast or high flight.
-export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground,haven?:Haven|null,felled?:Felled[]}
+export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground,haven?:Haven|null,felled?:Felled[],loosened?:Loosened}
 export type Forecast={craft:Flight,range:number,maneuver?:Maneuver,revision?:number,track?:Track}
 export type Reply={kind:'tick',tick:Tick,roads?:RoadPlan}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}|
  /** No reply to a request: the place to land has changed since the last tick. */
@@ -115,7 +118,7 @@ export function preset(mission:Mission):Setup{
  return {mission,pod,...orbitsGlobe(mission)?{globe:true}:{},fuel:mission==='entry'?2500:mission==='landing'?1350:PODS[pod].fuel,shield:mission==='entry'?500:0}
 }
 export function saveFrame(t:Tick):Save{
- return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{},...t.felled?{felled:t.felled}:{}}
+ return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{},...t.felled?{felled:t.felled}:{},...t.loosened?{loosened:t.loosened}:{}}
 }
 /** The flight that a save belongs to, without its state. */
 export function setupOf({mission,vehicle,stand,hull,seed,place,globe,day,height,pod,fuel,shield}:Save):Setup{
@@ -185,6 +188,8 @@ export function validSave(data:unknown):data is Save{
  if(s.felled!==undefined&&(!Array.isArray(s.felled)||s.felled.length>mostFelled||
   !s.felled.every(f=>f&&vector(f.at,2)&&vector(f.way,2)&&Math.hypot(...f.way)<=1.001&&within(f.height_m,200)&&
    within(f.speed_m_s,1e5)&&within(f.time_s,s.craft?.time_s))))return false
+ if(s.loosened!==undefined&&(s.mission!=='rings'||!s.loosened||typeof s.loosened.text!=='string'||
+  s.loosened.text.length>1e6||!within(s.loosened.turn,2**32)))return false
  if(typeof s.mission!=='string'||!validWorld(s)||!validHull(s.hull))return false
  if(s.stand!==undefined){
    // Away from its port a ship flies over open land, and keeps its stand.

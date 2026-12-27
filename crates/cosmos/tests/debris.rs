@@ -207,6 +207,7 @@ fn a_fray_stays_with_its_ring_and_its_clock() {
     let loose = gravity_cosmos::debris::Loose {
         piece: stone,
         depth: 0,
+        free_s: 0.,
     };
     fray.loose.insert(0, loose);
     for n in 1..=36_000 {
@@ -248,6 +249,7 @@ fn a_moving_piece_wakes_its_neighbours() {
     let loose = gravity_cosmos::debris::Loose {
         piece: thrown,
         depth: 0,
+        free_s: 0.,
     };
     fray.loose.insert(0, loose);
     for n in 1..=600 {

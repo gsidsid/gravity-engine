@@ -2,8 +2,9 @@
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
 import init,{sandbox,steer,descent,hardware,skin,outlook,ground_ahead,seek_haven,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
-import {MISSIONS,PODS,dryOf,RADIUS,setupOf,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
+import {MISSIONS,PODS,dryOf,RADIUS,setupOf,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Loosened,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {bodyOf,goTo,ringed} from './body.ts'
+import {knock,ringStep} from './ringed.ts'
 import {attitudeOn,directionOn,felledOn,reseat,seatOf,vectorOn} from './stations.ts'
 import {sunOver} from './sun.ts'
 import {approachFor,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
@@ -397,6 +398,11 @@ function strikes(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Po
  return collide({world,over_m:mag(air.state.position_m)-RADIUS-(air.ground_m??0),reach_m:reachOf(frame),from,to:air.state,pose,turned,
   mass_kg,inertia_kg_m2:inertia(mass_kg),lost:gone(parts),parts:partsText(setup.hull),trees,felled})
 }
+/** Pieces of a ring in the way of a step. */
+function icy(setup:Setup,parts:Hardware|undefined,from:State,to:State,pose:Pose,turned:Pose,mass_kg:number,loosened?:Loosened){
+ return knock({from,to,pose,turned,mass_kg,inertia_kg_m2:inertia(mass_kg),reach_m:reachOf(airframeOf(setup.hull)),
+  lost:gone(parts),parts:partsText(setup.hull),loosened})
+}
 const reaches=new WeakMap<Airframe,number>()
 /** From the middle of the ship to its furthest point. */
 function reachOf(frame:Airframe){
@@ -420,7 +426,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
    !Number.isFinite(q.throttle)||q.throttle<0||q.throttle>1||
    !Array.isArray(q.axes)||q.axes.length!==3||!q.axes.every(v=>Number.isFinite(v)&&Math.abs(v)<=1)||
    typeof q.assist!=='boolean')throw Error('Invalid pilot interval, throttle or axes')
- let next=craft,turn=pose,air=t.air,parts=t.hardware,felled=t.felled
+ let next=craft,turn=pose,air=t.air,parts=t.hardware,felled=t.felled,loosened=t.loosened
  let left=q.dt
  const samples=q.samples?192:0
  const frame=airframeOf(setup.hull)
@@ -464,7 +470,8 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
   const managed=!!systems&&!trialNose
   const activeTrim=managed&&enabled&&settings?.brake&&!instant.inhibit
   const metering=managed&&column?1/50:activeTrim&&(mag(systems!.drift)>.004||t.range<13500)?.1:Infinity
-  const dt=Math.min(left,limit,piece,metering,column?Infinity:safe)
+  const iced=setup.mission==='rings'&&!trialNose&&!preview
+  const dt=Math.min(left,limit,piece,metering,column?Infinity:safe,iced&&left>0?ringStep(initial,left):Infinity)
   const last=left-dt<1e-9
   const wet=mass+(reading?.thermal.coating_kg??setup.shield??0)
   const control=systems&&setup.vehicle?dispatch(systems,{
@@ -535,6 +542,17 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
      const coasted=solve(setup,{...initial,velocity_m_s:add(initial.velocity_m_s,dv)},dt,0,'prograde',0,coating).state
      next=solve(setup,{...coasted,velocity_m_s:add(coasted.velocity_m_s,dv)},0,0,'prograde',last?samples:0,coating)
    }else next=solve(setup,next.state,dt,q.throttle,{inertial:nose},last?samples:0,coating)
+   const met=iced&&dt>0?icy(setup,parts,initial,next.state,previous,turn,mass,loosened):undefined
+   if(met){
+     loosened=met.loosened
+     if(met.hits.length){
+       hits=met.hits
+       turn={...turn,attitude_xyzw:met.attitude_xyzw,omega_rad_s:met.omega_rad_s}
+       const pushed=next.thrust_n
+       next=solve(setup,{...next.state,position_m:met.position_m,velocity_m_s:met.velocity_m_s},0,0,'prograde',last?samples:0,coating)
+       next.thrust_n=pushed
+     }
+   }
    if(air)air=vacuumReading(air,next,turn)
   }
   let liftBurn=0
@@ -561,7 +579,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
  }while(left>0)
  const port=coast(setup,station,next.state.time_s-craft.state.time_s).flight
  const synced={...port,state:{...port.state,time_s:next.state.time_s}}
- const result:Tick={...assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,preview),...felled?{felled}:{}}
+ const result:Tick={...assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,preview),...felled?{felled}:{},...loosened?{loosened}:{}}
  return systems?{...result,systems,actuators,mainImpulse}:result
 }
 // An avionics command is not a simulation step. In particular it cannot
@@ -622,6 +640,7 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
    now=assemble(setup,restored,solve(setup,station),complete,pose,reading,parts,q.save.skin)
    if(q.save.systems)now.systems=q.save.systems
    if(q.save.felled)now.felled=q.save.felled
+   if(q.save.loosened)now.loosened=q.save.loosened
  }else{
    if(!now)throw Error('Start a flight first')
    if(q.kind==='plan')return predict(now,q.spec,q.revision)

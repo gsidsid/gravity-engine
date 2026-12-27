@@ -8,7 +8,7 @@ mod home;
 mod roads;
 mod seracs;
 mod settlement;
-mod solid;
+pub(crate) mod solid;
 mod stones;
 mod sweep;
 use gravity_environment::planet::{
@@ -645,18 +645,39 @@ impl World {
         let thick = near.iter().fold(thick, |m, v| m.max(v[1]));
         [share, grows(s.east), -grows(s.north), thick]
     }
+
+    /// Volcanoes around the middle of the chart: how crowded they are, their
+    /// age there, how much that grows per metre east and south, and how runny
+    /// their lava is. Not a number where the land has none.
+    fn volcanoes(&self) -> [f64; 5] {
+        const REACH_M: f64 = 4_000.;
+        let fire = |way: Vec3| self.planet.fire_at(way).ok().filter(|f| f.share > 0.05);
+        let Some((s, here)) = self.seat.and_then(|s| Some((s, fire(s.up)?))) else {
+            return [f64::NAN; 5];
+        };
+        let turn = REACH_M / self.planet.definition().radius_m;
+        let age = |way: Vec3| fire((s.up + way * turn).normalize()).map_or(here.age, |f| f.age);
+        let grows = |way: Vec3| (age(way) - age(-way)) / (2. * REACH_M);
+        [
+            here.share,
+            here.age,
+            grows(s.east),
+            -grows(s.north),
+            here.runny,
+        ]
+    }
 }
 
 fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8> {
     // LE header: revision, rows, wave count, cover channels, mean water level,
-    // the wind, east and south, and the ice on the sea. The aligned double
-    // arrays precede the two packed float textures, and twelve bytes of soil for
+    // the wind, east and south, the ice on the sea, and the volcanoes. The
+    // aligned double arrays precede the two packed float textures, and twelve bytes of soil for
     // each vertex come last.
     let sea = w.sea.as_ref();
     let count = sea.map_or(0, |s| s.waves.len());
-    let mut out = Vec::with_capacity(72 + 40 * count + 16 * east.len() + 60 * surface.len());
+    let mut out = Vec::with_capacity(112 + 40 * count + 16 * east.len() + 60 * surface.len());
     out.extend(
-        [4, east.len() as u32, count as u32, 8]
+        [5, east.len() as u32, count as u32, 8]
             .into_iter()
             .flat_map(u32::to_le_bytes),
     );
@@ -665,6 +686,7 @@ fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8
     let [e, n] = w.planet.climate_at(up).map_or([1., 0.], |z| z.wind_m_s);
     out.extend([e, -n].into_iter().flat_map(f64::to_le_bytes));
     out.extend(w.pack_ice().into_iter().flat_map(f64::to_le_bytes));
+    out.extend(w.volcanoes().into_iter().flat_map(f64::to_le_bytes));
     if let Some(sea) = sea {
         for v in &sea.waves {
             out.extend(

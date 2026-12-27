@@ -6,7 +6,7 @@ import { createRinged } from '../aloft/ringed'
 import { softNoise, starrySky } from '../aloft/stars'
 import { createMoon, moonSamplers, moonUniforms, moonView } from '../aloft/moon'
 import { createWanderers, wandererUniforms, wandererView } from '../aloft/wanderers'
-import type { Triple } from '../simulation/schema'
+import type { Loosened, Triple } from '../simulation/schema'
 import type { WorldKey } from '../simulation/worlds'
 import { turbulentClouds } from '../sky/turbulence'
 import { response } from '../light/glsl'
@@ -549,7 +549,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     world?: WorldKey,
     weather?: PlanetWeather,
     /** Place of the eye in open space, and its directions in the picture. */
-    space?: { from: Triple; project: (v: Triple) => Triple; rings?: boolean },
+    space?: { from: Triple; project: (v: Triple) => Triple; rings?: boolean; loosened?: Loosened },
     /** How much of the drawn ground is the planet's already, where there is any. */
     share?: number,
   ): boolean => {
@@ -557,7 +557,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     if (space?.rings) {
       // Another planet fills the sky. The rest of this is all about the home one.
       ringed ??= createRinged(scene, noise)
-      ringed.update(space.from, center, elapsed, space.project, sun, axis)
+      ringed.update(space.from, center, elapsed, space.project, sun, axis, space.loosened)
       sky.material = ringed.material
       sky.position.copyFrom(eye)
       low = planetary = false
