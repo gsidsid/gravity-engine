@@ -66,6 +66,25 @@ function doorway(city:Capital,i:number):Entrance|undefined {
     receiving(held,house,theme)
   }
   held.push(...lots,...(reserves(city,w)??[]))
+  // A single civic or corporate complex may fill both street axes.
+  // Its front opens onto a perimeter promenade, not a road through
+  // the building. Put a public exit alongside that door, facing it.
+  if(use===12&&lots.length===1){
+    const home=lots[0]
+    for(const across of [false,true])for(const hand of [1,-1]){
+      const setback=(across?home.u:home.v)+5.85
+      for(let j=11;j<(across?v:u)-6;j+=4)for(const side of [1,-1]){
+        const x=home.x+(across?hand*setback:side*j)
+        const z=home.z+(across?side*j:hand*setback)
+        const turn=across?(hand>0?3:1):(hand>0?2:0)
+        const a=x-(across?hand*.71:0),b=z-(across?0:hand*.71)
+        const l=across?2.54:5.25,d=across?5.25:2.54
+        if(Math.abs(a)+l>u-2.1||Math.abs(b)+d>v-2.1)continue
+        if(held.some(q=>Math.abs(q.x-a)<q.u+l+.03&&Math.abs(q.z-b)<q.v+d+.03))continue
+        return {ward:i,x,z,turn,hall:false,at:location(w,x-(across?2.45*hand:0),z-(across?0:2.45*hand))}
+      }
+    }
+  }
   const {street,cross}=setback(lots)
   function lane(across:boolean){
     const along=across?v:u

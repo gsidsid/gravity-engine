@@ -40,6 +40,7 @@ fn anchorage(role: usize) -> Result<&'static [[f64; 6]], String> {
 // pillars: these decks carry ships, never an extra layer of housing.
 pub(super) fn reserve(city: &Capital, sky: &mut Grid) -> Result<(), String> {
     if let Some([x, z, _, _, c, s, role]) = city.gate {
+        super::gateway::reserve(sky, [x, z, 0., c, s], role as usize)?;
         for &[a, b, u, v, ..] in anchorage(role as usize)? {
             sky.add(Rect { x, z, u, v, c, s }.shift(a, b).expanded(2.), 1.);
         }
@@ -73,6 +74,8 @@ pub(in crate::planet::settlement::boroughs) fn low_ground(
     theme: Theme,
     streets: &mut Grid,
 ) -> Result<(), String> {
+    let (gate, role, _) = drawing(theme)?;
+    super::gateway::reserve(streets, gate.axis, role)?;
     for [x, z, u, v] in footprint(theme, true)? {
         streets.add(Rect::flat(x, z, u + 4., v + 4.), 1.);
     }

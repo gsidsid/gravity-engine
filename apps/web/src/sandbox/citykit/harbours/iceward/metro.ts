@@ -4,7 +4,9 @@ import { basalt, chalk, marine, cold, trench, pier, sodium } from '../../summits
 import { type Book, interval } from '../plan'
 import { returnWall } from '../reveal'
 import { pilaster, lining } from '../tracery'
-import { coil, gallery, shutter, walk } from './works'
+import { coil, gallery, walk } from './works'
+import { ceiling, cheek, platform } from './concourse'
+import { receiving, receivingPlan } from './receiving'
 
 // Route datum for the east line. The track enters along -X at 230 m
 // above the runway. These dimensions include the unbroken channel all
@@ -16,7 +18,7 @@ export function metro(book:Book) {
   const tail=x-depth
   book('Frost east line',[
     interval(3820,x,z-193,z+193,-945,y),
-    interval(3821,tail,z-191,z+191,y-7,-381),
+    ...receivingPlan(x,z),
     interval(tail-6,x,z-193,z-width/2,y-5,-412),
     interval(tail-6,x,z+width/2,z+193,y-5,-412),
     interval(tail-4,x,z-192,z+192,y+height,-374),
@@ -36,55 +38,36 @@ export function metro(book:Book) {
 }
 
 function station(d:Yard) {
-  const {box,t,mid,fine}=d
+  const {box,t,fine}=d
   // Local +Z is global +X. The two cheek blocks flank a real volume of
   // air. They end outside both platform edges and have no common floor
   // or overhead collision box through the aperture.
   pad(d,0,-181,385,358,-945,-729,34,basalt,2.7)
   d.g.heatedFloor(()=>pad(d,0,-178,379,356,-733,-583,19,d.spine,1.75))
-  box(trench,0,-491,-281.1,377,218,146,6.4)
+  receiving(d)
   for(const s of sides) {
     const u=143*s
     slab(d,[u,-499.38,98,169.34,[8,8,15,15]],-204,-3,d.spine,3,d.lip)
     pilaster(d,u,-13,-576,-442,46,11,d.hull,1,true)
-    if(mid) {
-      const q=96.2*s
-      box(marine,q,-571,-104,6.2,21,174)
-      for(let i=0;i<7;i++){
-        const z=-22-i*25
-        box(weld,s*97,-545,z,7.6,68,7.2,.96)
-        box(cold,s*93.5,-536,z,.85,28,2.2)
-        box(d.light,s*93.16,-566,z,1.41,.64,17.9)
-      }
-    }
+    cheek(d,s)
   }
   slab(d,[0,-445,380,138,18],-202,-5,marine,2.75,d.spine)
   box(rib,0,-455,-5,243,45,7.67,1.12)
   legend(d,'FROST',0,-455,-1.2,189,30,chalk)
   box(cold,0,-490,-5,186,2.8,3.4)
-  // Rear doors and the cut walk sit entirely behind X=3980.
-  for(const x of [-57,0,57]){
-    shutter(d,x,-557,-209.01,47,38)
-    if(mid)box(d.dim,x,-532,-206.5,33,1.34,4.11)
-  }
-  box(basalt,0,-582.37,-102,99,3.78,203.46)
   // Twin running ways land flush at the X=4180 transfer. The stop
   // beams are behind the swept clearance and the platforms to the side.
-  for(const s of sides){
-    box(ink,8*s,-580.49,-101.75,11.33,.54,203.32)
-    for(const a of sides)box(zinc,8*s+2.08*a,-580.17,-101.51,.44,.34,203.02)
-    box(rib,8*s,-576.68,-203.32,12.11,7.52,5.47,.77)
-    box(sodium,8*s,-575.73,-200.61,8.62,.71,.39)
-  }
-  for (const u of [-72,72]) {
-    box(marine,u,-582.13,-102,45,3.21,204,.59)
-    box(zinc,u,-580.48,-102,42,.74,204)
-    box(sodium,u-Math.sign(u)*19,-580.1,-98,.62,.15,188)
-    if(fine)for(let i=0;i<20;i++) {
-      const v=-10.73-9.07*i
-      box(weld,u,-580.08,v,35.12,.14,.37)
+  d.g.heatedFloor(()=>{
+    box(basalt,0,-582.37,-102,99,3.78,203.46)
+    for(const s of sides){
+      box(ink,8*s,-580.49,-101.75,11.33,.54,203.32)
+      for(const a of sides)box(zinc,8*s+2.08*a,-580.17,-101.51,.44,.34,203.02)
+      box(rib,8*s,-576.68,-203.32,12.11,7.52,5.47,.77)
+      box(sodium,8*s,-575.73,-200.61,8.62,.71,.39)
     }
-  }
+  })
+  for(const s of sides)platform(d,s)
+  ceiling(d)
   for(let i=0;i<6;i++){
     const v=-18-31*i
     box(ink,0,-513.91,v,188,3.92,9.71)
