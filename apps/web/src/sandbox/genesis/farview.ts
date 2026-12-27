@@ -75,9 +75,10 @@ export const burden = spliced(({ vertexSource, fragmentSource }) => {
       [
         'gSun=illumination.r*bough.x;',
         `{
-  bool leafy=scale.x>.5;
-  vec3 up=leafy?normalize(n*(dot(n,ladenEye)<0.?-1.:1.)*vec3(1.,.7,1.)+vec3(0.,.12,0.)):n;
-  float hold=leafy?(scale.y<2.5?.62:.4):.3;
+  // Broad leaves are smooth and give way, so less stays on them.
+  bool leafy=scale.x>.5,needles=scale.y<2.5;
+  vec3 up=leafy?normalize(n*(dot(n,ladenEye)<0.?-1.:1.)*vec3(1.,needles?.7:.55,1.)+vec3(0.,needles?.12:-.05,0.)):n;
+  float hold=leafy?(needles?.62:.4):.3;
   if(laden.x+laden.y>.002&&snowPlant(ladenAt,up,leafy?.4+.6*scale.w:0.,hold,.6*sat(1.-bough.y),gTone,gRough,gN)>.6)gKind=1.;
  }
  gSun=illumination.r*bough.x;`,
@@ -223,7 +224,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     vec3 rel=vec3(mid.x/width_,broad?(mid.y-.6)/.45:.5*(mid.y-.4),mid.z/width_)/(broad?1.:max(.2,1.1-mid.y));
     float rim=min(1.,length(rel));
     leafLight=vec4(broad?.26+.24*rim*rim:.14+.3*rim*rim,(broad?.36:.4*rim)*rel*min(1.,1.2/max(.01,length(rel))));
-    treeNormal=normalize(treeNormal*.55+rel/max(.3,length(rel))+vec3(0.,.25,0.));
+    treeNormal=normalize(treeNormal*.55+rel/max(.3,length(rel))+vec3(0.,.25,0.)+.8*(across*uv.x+along*uv.y));
     // Within a bough the outer and upper sprays shade the others.
     leafLight*=broad?.76+.34*share_:.45+.9*share_*share_*(.6+.4*e.w);
     trait=vec4(1.,.6*mix(.85,1.,share_),corner.w*.5+.5,corner.z);
