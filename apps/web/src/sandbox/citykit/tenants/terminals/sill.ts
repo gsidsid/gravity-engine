@@ -42,6 +42,27 @@ function lock(d:Station,x:number,z:number,span:number,index:number){
     const q=x+s*(span-1.023)
     rail(f,[[q,1.37],[q,h-k-.47]],.494,z+4.79,z+5.187,stripe,dark)
   }
+  if(ice) {
+    const hinge=span*.685
+    for (const s of sides) {
+      const a=x+s*hinge
+      const u=a-s*span*.367
+      const v=x+s*(span-2.463)
+      // The leaves sit behind the thick jamb, with an inspection
+      // strip, sill and a separate lock housing on each moving half.
+      plate(f,rect(a-1.177,a+1.177,.144,12.946,.814),z+.232,z+2.171,steel,seal,.383,hull)
+      rail(f,[[a,1.388],[a,11.751]],.877,z+1.982,z+2.429,dark,leg)
+      rail(f,[[a,8.441],[a,11.298]],.488,z+2.118,z+2.73,glow,seal)
+      if (!mid) continue
+      const w=span*.249
+      pocket(d,f,u-w,u+w,7.454,12.652,z+.398,index%3===0?tile.vent:tile.ribbon,1.426,fine?4:2)
+      rail(f,[[u-w,2.181],[u+w,2.181]],.519,z+.313,z+.759,steel,seal)
+      for(let j=0;j<(fine?5:2);j++) {
+        const c=2.678+j*(fine?1.32:5.28)
+        rail(f,[[v-.481,c],[v+.478,c+.959]],.494,z+.209,z+1.751,j%2?d.band:hull,dark)
+      }
+    }
+  }
   if(!mid){
     plate(f,rect(l+1.485,r-1.485,.083,h-1.746,k*.76),z-.106,z+.548,dark,seal)
     return
@@ -90,6 +111,31 @@ export function sill(yard:Yard,east:boolean){
       pocket(d,f,a,b,ice?22.038:23.817,deck-2.913,z,i===1?tile.vent:tile.ribbon,3.576,fine?7:3)
     }
   }
+  if(ice)d.g.heatedFloor(()=>{
+    // Paired air knives share a common insulated return in the dead
+    // space between doors. Leave the west label on its survey point.
+    const gaps=east?[-137.94,0,137.94]:[-190.422,-114.253,-38.085,38.085,190.422]
+    for(const [i,x] of gaps.entries()){
+      const a=east?8.512:6.879
+      const h=deck-(i%2?6.241:3.852)
+      plate(f,rect(x-a,x+a,.061,h,2.346),z-.103,z+4.493,leg,dark,.984,hull)
+      pocket(d,f,x-a+1.812,x+a-1.812,h-10.741,h-1.647,z+4.493,tile.vent,1.588,fine?3:1)
+      const b=h-12.179
+      for(const s of sides){
+        const u=x+s*a*.412
+        rail(f,[[u,1.522],[u,b]],2.228,z+4.286,z+5.134,steel,dark)
+        if(mid){
+          rail(f,[[u,2.361],[u,b-.712]],.611,z+5.016,z+5.482,seal,dark)
+          for(const y of [3.667,b-1.413])
+            rail(f,[[u-1.934,y],[u+1.938,y]],.694,z+4.221,z+5.862,edge,leg)
+        }
+      }
+    }
+    if(mid)for (const s of sides){
+      const p=s*(east?265.771:271.91)
+      marking(d,p,deck*.431,z,east?21.632:26.412,6.42,east?(s>0?'IN':'OUT'):(s<0?'COLD':'LIFT'))
+    }
+  })
   for(let i=-3;i<=3;i++){
     const x=i*75.237
     pocket(d,back,x-35.6,x+35.6,6.473,deck-5.366,tail,i%3?tile.vent:tile.offices,3.641,mid?6:1)

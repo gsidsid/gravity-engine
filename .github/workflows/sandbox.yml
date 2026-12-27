@@ -1,4 +1,4 @@
-name: Capital wash study
+name: Capital foreland views
 on:
   workflow_dispatch:
 permissions:
@@ -9,15 +9,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
+  photographs:
     strategy:
       fail-fast: false
       matrix:
-        mission: [spaceport, snowport, dustport]
+        mission: ["spaceport", "snowport", "dustport"]
+    runs-on: macos-15
+    timeout-minutes: 28
     env:
+      GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
+      W: 1440
+      H: 810
+      VIEWS: platform,district,apron,lowline,foreman,flue,vaults,stave,threshold,tender,glacier,exhaust
+      FRAMES: 30
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,42 +35,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52082892120
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Measure
-        if: success() || failure()
-        shell: bash
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52082892120
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
-          node apps/web/src/sandbox/citykit/harbours/survey.mjs --write && node apps/web/src/sandbox/citykit/harbours/survey.mjs
-      - name: Inspect
-        if: success() || failure()
-        shell: bash
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          case "$MISSION" in
-          spaceport) SITE=alpine;;
-          snowport) SITE=ice;;
-          dustport) SITE=badlands;;
-          esac
-          node tools/capital/harbours/smith.mjs assemblies "$SITE" | tee smith.txt
-      - name: Types
-        if: success() || failure()
+          cd tools/capital
+          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          if [ "$MISSION" = "spaceport" ]; then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt; fi
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: wash-${{ matrix.mission }}
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            apps/web/src/sandbox/urban/admiralty/anchorages.json
-            *.txt
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2

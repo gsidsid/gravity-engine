@@ -8,6 +8,7 @@ import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTa
 import type { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Eye } from '../../metropolis/intercity'
 import type { Prototype } from '../batches'
+import { leaflets } from '../promenade/inn/leaflets'
 import { behind, casters, direct, diffuse, floorView, incident, lightView, pixels, reach, span, type Axis, type Cast, type View, type Volume } from './occluders'
 
 // The coarse three-dimensional city survey still handles whole blocks.
@@ -21,10 +22,13 @@ function projector(engine: Engine, {span, behind, reach, layers}: Volume) {
     vertexSource: `#version 300 es
 precision highp float;
 in vec3 position;
+in vec2 uv;
+out vec2 twig;
 uniform vec4 across,vertical,towards;
 out float elevation;
 void main(){
   vec4 v=vec4(position,1.);
+  twig=uv;
   elevation=dot(v,towards)+${behind}.;
   vec2 xy=vec2(dot(v,across),dot(v,vertical))*(2./${span}.);
   float q=elevation/${reach+behind}.;
@@ -33,14 +37,18 @@ void main(){
     fragmentSource: `#version 300 es
 precision highp float;
 in float elevation;
+in vec2 twig;
 out vec4 value;
 void main(){
+  if(twig.y< -59.99 && twig.y> -61.01 && twig.x< -7.99 && twig.x> -13.01){
+    ${leaflets}
+  }
   ${layers ? `float band=elevation*.25;
     vec4 mask=1.-step(.5,abs(vec4(0.,1.,2.,3.)-floor(band)));
     value=mask*((1.+254.*fract(band))/255.);` : 'value=vec4(elevation,0.,0.,1.);'}
 }`,
   }, {
-    attributes: ['position'], uniformsNames: ['across','vertical','towards'],
+    attributes: ['position','uv'], uniformsNames: ['across','vertical','towards'],
     uniformBuffersNames: [], samplers: [], defines: '', fallbacks: null,
     onCompiled: null, onError: (_: Effect, message: string) => console.error('City shadows: '+message),
     indexParameters: null,
