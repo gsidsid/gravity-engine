@@ -61,7 +61,8 @@ mod tests {
             .collect();
         assert_eq!(reds.len(), 64 * 32);
         let (low, high) = (reds.iter().min().unwrap(), reds.iter().max().unwrap());
-        assert!(*low < 110 && *high > 140, "{low} {high}");
+        // The highlands send back about twice as much light as the plains.
+        assert!(u32::from(*low) * 3 < u32::from(*high) * 2, "{low} {high}");
         // In pieces it is the same picture.
         let parts = [
             rows("moon", 64, [0, 9]).unwrap(),
