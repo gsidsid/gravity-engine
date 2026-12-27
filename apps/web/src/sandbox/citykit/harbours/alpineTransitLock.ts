@@ -137,4 +137,27 @@ export function roadLocks(d:Yard){
   vestibule(returnWall(d,1978.16,-692,-1),false)
   hanger(returnWall(d,1270.13,-692))
   bulkhead(returnWall(d,1978.139,-692,-1))
+  isolators(returnWall(d,1977.5,-692,-1))
+}
+// The east insulators share the pickup centres and pitch with the
+// transfer head. Each bus penetrates the pressure wall through two
+// ceramic shoulders, with the last exposed ring clear of the cable clip.
+function isolators(d:Yard){
+  const {box,mid,fine,t}=d
+  for(const e of sides){
+    const p=e*66
+    slab(d,[p,330.01,48.618,26.874,[2.44,2.44,6.37,6.37]],-.414,4.347,rib,1.042)
+    box(d.service,p,335.611,4.385,39.93,8.811,3.433)
+    box(ink,p,335.546,6.066,29.346,4.488,1.381)
+    box(d.dim,p,335.188,6.759,25.61,1.272,.658)
+    for(const s of sides){
+      const x=p+s*14
+      box(cast,x,322.053,4.161,11.684,13.198,5.166,mid?.76:0)
+      t.pipe(d.lip,[x,318.43,6.302],[x,318.43,9.918],3.062,mid?14:8)
+      if(!mid)continue
+      t.pipe(weld,[x,318.43,7.958],[x,318.43,8.883],3.354,14)
+      box(ink,x,325.591,6.713,6.762,3.899,1.251)
+      if(fine)for(let k=-1;k<=1;k++)box(zinc,x+k*1.791,325.492,7.278,.812,2.722,.611)
+    }
+  }
 }

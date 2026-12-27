@@ -1,4 +1,4 @@
-name: Capital upland study
+name: Capital kerb study
 on:
   workflow_dispatch:
 permissions:
@@ -9,56 +9,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  worker:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      RUSTUP_TOOLCHAIN: 1.90.0
-      CARGO_INCREMENTAL: 0
-      CARGO_TERM_COLOR: never
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-      - uses: actions/cache@v6
-        id: built
-        with:
-          path: apps/web/src/pkg
-          key: capital-2026-12-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.*', 'tools/wasm.sh', 'apps/web/src/sandbox/**/*.json', 'worlds/**/*') }}
-      - name: Prepare the matching flight worker
-        if: steps.built.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
-          mkdir -p .local
-          curl -fsSL --retry 3 "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          GRAVITY_WASM_PROFILE=release tools/wasm.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: capital-worker
-          path: apps/web/src/pkg
-          if-no-files-found: error
-          retention-days: 2
-      - name: Survey current flight plans
-        run: node tools/capital/survey.mjs spaceport snowport dustport
-      - uses: actions/upload-artifact@v7
-        with:
-          name: flight-plans
-          path: tools/capital/plans
-          if-no-files-found: error
-          retention-days: 2
-
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
-    needs: worker
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -74,113 +25,33 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Download the paired worker
+      - name: Read flight worker
         uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: 52108677803
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Flight and regional grades
+      - name: Counter
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/contours.mjs "$MISSION" | head -100 > contour.txt
-          node tools/capital/contours.mjs "$MISSION" regional |head -100 > region.txt
-          node tools/capital/harbours/siting.mjs "$MISSION" surveys regional |tee siting.txt
-      - name: Post-assembly clearance
+          node tools/capital/orbits/counters.mjs|tee counter.txt
+      - name: Types
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in
-          spaceport) node tools/capital/crown/launch.mjs |tee sweep.txt ;;
-          snowport) node tools/capital/tenants/terminals.mjs ice |tee terminals.txt;;
-          dustport) apps/web/node_modules/.bin/tsc --noEmit -p apps/web |tee types.txt;;
-          esac
-      - name: Catchment
+          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
+      - name: Platform
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/network.mjs "$MISSION" live globe json | tee network.txt
-          node tools/capital/orbits/extent.mjs live.json | tee extent.txt
-          node tools/capital/orbits/supports.mjs "$MISSION" saved globe | tee supports.txt
-          node tools/capital/stackskin/rhythm.mjs live.json |tee rhythm.txt
-      - name: Test under traffic
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/orbits/contact.mjs "$MISSION" saved globe |tee contact.txt
-          node tools/capital/orbits/interchange.mjs live.json |tee motions.txt
-          node tools/capital/orbits/seam.mjs "$MISSION" saved globe | tee seam.txt
-      - name: Rock contact
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = "snowport" ];then node tools/capital/orbits/seated.mjs surveys regional |tee seated.txt;fi
-      - name: Leases
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/tenants/coverage.mjs "$MISSION" | tee coverage.txt
-      - name: Terminus
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/tenants/layer-sites.mjs "$MISSION" | tee seats.txt
-      - name: Verify plans
-        if: success() || failure()
-        shell: bash
-        run: |
-          node apps/web/src/sandbox/citykit/harbours/survey.mjs
-      - name: Shape
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in
-          spaceport) SITE=alpine;;
-          snowport) SITE=ice;;
-          dustport) SITE=badlands;;
-          esac
-          node tools/capital/harbours/smith.mjs assemblies "$SITE" |tee smith.txt
-      - name: Interlock
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in
-          spaceport) SITE=alpine;;
-          snowport) SITE=ice;;
-          dustport) SITE=badlands;;
-          esac
-          node --max-old-space-size=6500 tools/capital/harbours/junctions.mjs "$SITE" primary |tee joins.txt
-      - name: Sills
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/orbits/sills.mjs "$MISSION" saved globe |tee elevations.txt 
-          node tools/capital/orbits/sills.mjs "$MISSION" live |tee localgrade.txt
-      - name: Entry
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/orbits/arrivals.mjs |tee arrivals.txt;fi
-          if [ "$MISSION" = spaceport ]; then node tools/capital/orbits/frontdoors.mjs|tee gates.txt;fi
-      - name: Stands
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in
-          snowport) node tools/capital/harbours/headwall.mjs|tee headwall.txt;;
-          dustport) node tools/capital/harbours/stores.mjs|tee stores.txt;;
-          esac
-      - name: Clearance
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node apps/web/scripts/terminal-clearance.mjs |tee ranges.txt; fi
+          node tools/capital/harbours/smith.mjs assemblies alpine |tee smith.txt
+          node tools/capital/harbours/junctions.mjs alpine primary|tee joins.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: upland-${{ matrix.mission }}
+          name: kerb
           retention-days: 2
           path: |
             *.txt
-            surveys/
-            regional/

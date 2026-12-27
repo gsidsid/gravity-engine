@@ -1,7 +1,9 @@
 import { type Yard, ink, rib, sides, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
 import { cast, intake, jamb, lamp, pad, rooms, safety, slab, weld } from '../fabric/armour'
-import { inland } from './reveal'
+import { inland, returnWall } from './reveal'
+import { inscription } from '../../urban/estates/front'
+import { trainEnds } from './alpineTransitEnds'
 import { placard } from './carrierStop'
 
 const anodised=metal.satin(0x676d68)
@@ -97,6 +99,11 @@ const adaptor=metal.enamel(0x546968)
 function handover(d:Yard){
   const {box,mid,fine}=d
   const x=1759
+  const f=returnWall(d,1686,-727.412,-1)
+  slab(f,[0,197.174,13.266,6.287,1.191],-.638,1.919,adaptor,.383)
+  slab(f,[0,197.31,12.723,4.817,.61],1.801,2.278,ink)
+  placard(f,'BAGS',0,197.311,2.294,11.996,3.401)
+  f.box(weld,0,200.476,1.414,12.103,.759,3.243)
   pad(d,x,-724.645,149,21.176,190.815,193.726,3.4,rib,.417)
   pad(d,x,-727.412,146,17.688,193.477,201.171,2.77,cast,.614)
   pad(d,x,-728.07,128,15.277,200.842,203.594,3.6,d.lip,.687)
@@ -106,7 +113,9 @@ function handover(d:Yard){
     slab(d,[q,197.274,38.766,7.728,.945],-718.83,-717.417,load?d.service:padlock,mid?.361:0)
     if(!load) {
       slab(d,[q,197.376,34.14,5.79,.785],-717.842,-716.994,ink)
-      placard(d,'BAGGAGE',q,197.384,-716.97,30.547,4.771)
+      // A tall return hides the following letters at oblique approach.
+      // Set these into the case, and turn a separate arrival plate west.
+      inscription(d.g,'BAGGAGE',[q,197.384,-716.964],30.547,4.771,lamp,true,true)
     }else{
       intake(d,q,197.331,-717.359,35.84,5.329,6)
     }
@@ -159,6 +168,7 @@ function carriage(d:Yard,x:number,z:number,unit:number){
 export function sorting(d:Yard){
   crew(d)
   handover(d)
+  trainEnds(d)
   for(const s of sides){
     const z=-692+66*s
     buffers(d,z)

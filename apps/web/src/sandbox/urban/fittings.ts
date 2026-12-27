@@ -1,3 +1,4 @@
+import { forecourt } from '../citykit/layers/forecourt'
 import { shopSign } from '../citykit/tenants/streets'
 import { profile, silhouette } from './promenade/profiles'
 import { population } from '../citykit/population/index'
@@ -8,6 +9,8 @@ import { neighbors, porches } from './promenade/porches'
 import { equipment } from './promenade/equipment'
 import { innYards } from './promenade/inn/index'
 import { outworks } from './promenade/outworks/index'
+import { orchard } from './promenade/orchard/index'
+import { landscape } from './promenade/landscape'
 import { backyards, type Approach } from './promenade/returns'
 import { setback } from './pavement/survey'
 import { reservePiers } from './motorways/section'
@@ -206,9 +209,11 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
   const courts = population(theme, entries)
   const layers = serviceLayers(theme, entries)
   const yards = [...innYards(theme), ...outworks(theme)]
-  for (const yard of yards) entries.set(yard.id, yard)
+  const greens = orchard(theme)
+  for (const yard of [...yards, ...greens]) entries.set(yard.id, yard)
   return {
     theme,
+    greens,
     yards,
     layers,
     courts,
@@ -497,6 +502,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
     }
   }
 
+  landscape(w, seats, kit.greens, clear, ground, vacant)
   // The largest shops need a preparation aisle and loading clearance.
   // Try gaps just behind the front row, accessed from the transverse
   // promenade, before using courts along the outer edge of the block.
@@ -551,7 +557,16 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
   return seats
 }
 
-type Visible = { x: number; y: number; z: number; c: number; s: number; d: number; p: Piece }
+type Visible = {
+  x: number
+  y: number
+  z: number
+  c: number
+  s: number
+  rank: number
+  venue: boolean
+  p: Piece
+}
 
 // Survey only nearby streets. The same local sockets drive the three
 // stages of the mast, the shop, and the close hardware on each machine.
@@ -591,8 +606,8 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
   function yards(i: number) {
     const w = city.wards[i]
     for (let j = w[8]; j < w[8] + w[9]; ++j) {
-      const f = address(city,j)[5]
-      if (f < 5 || f === 7 || f === 8) return plan(i).flatMap((p) => p.approach ? [p.approach] : [])
+      const f = address(city, j)[5]
+      if (f < 5 || f === 7 || f === 8) return plan(i).flatMap((p) => (p.approach ? [p.approach] : []))
     }
     return []
   }
@@ -612,17 +627,38 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
         continue
       const r = cos[seat.turn],
         t = sin[seat.turn]
-      available.push({ x: a, y: h, z: b, c: c * r - s * t, s: c * t + s * r, d: Math.sqrt(d2), p })
+      const ca = c * r - s * t,
+        sa = c * t + s * r
+      const d = Math.sqrt(d2),
+        venue = !!seat.approach || p.id.startsWith('orchard ')
+      const zoom = streets.magnification
+      const visible =
+        (zoom > 1 || venue) &&
+        streets.inView(a, h, b, p.width * 0.5, p.height, p.depth * 0.5, ca, sa, d)
+      // A person sitting in a courtyard can be twelve metres from its
+      // survey point. Measure to the occupied space, just as for a house.
+      const dx = eye.x - a,
+        dz = eye.z - b
+      const range =
+        visible && venue
+          ? Math.hypot(
+              Math.max(0, Math.abs(dx * ca - dz * sa) - p.width * 0.5),
+              Math.max(0, Math.abs(dx * sa + dz * ca) - p.depth * 0.5),
+              Math.max(0, h - eye.y, eye.y - h - p.height),
+            )
+          : d
+      const rank = visible ? range / zoom : d
+      available.push({ x: a, y: h, z: b, c: ca, s: sa, rank, venue, p })
     }
     return seats
   }
   function draw() {
-    available.sort((a, b) => a.d - b.d)
+    available.sort((a, b) => a.rank - b.rank)
     let budget = 265000,
       hardware = 96000
     let bodies = 0,
       inspections = 0
-    for (const { x, y, z, c, s, d, p } of available) {
+    for (const { x, y, z, c, s, rank: d, venue, p } of available) {
       let chosen = remote.get(p)
       const outline = outlines.get(p)
       const span = Math.max(p.width, p.height, p.depth)
@@ -636,16 +672,22 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
             ? d < Math.min(114, 36 + span * 9.5)
             : d < 183
       if (active && budget > 0 && bodies++ < 43) {
-        const body = streets.part('fixture ' + p.id, (g) => p.build(g, false), true)
+        const body = streets.part('fixture ' + p.id, (g) => {
+          p.build(g, false)
+          forecourt(g, theme, p, false)
+        }, true)
         if (streets.request(body, d + (p.floor && d < 24 ? 1 : 5))) chosen = body
         if (
           p.inspect !== false &&
           hardware > 0 &&
-          d < Math.min(outline && p.floor ? 18 : 57, 13 + span * 2.4) &&
+          d < (venue ? 58 : Math.min(outline && p.floor ? 18 : 57, 13 + span * 2.4)) &&
           inspections++ < 4
         ) {
-          const detail = streets.part('hardware ' + p.id, (g) => p.build(g, true), true)
-          if (streets.request(detail, d + (p.floor && d < 9 ? 9 : 12))) {
+          const detail = streets.part('hardware ' + p.id, (g) => {
+            p.build(g, true)
+            forecourt(g, theme, p, true)
+          }, true)
+          if (streets.request(detail, d + (venue ? 0 : p.floor && d < 9 ? 9 : 12))) {
             const cost = detail.mesh!.getTotalIndices() / 3
             if (cost <= hardware || (inspections === 1 && d < 8 && cost < budget * 0.61)) {
               chosen = detail
