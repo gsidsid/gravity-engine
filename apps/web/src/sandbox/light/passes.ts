@@ -542,6 +542,10 @@ void main(){
     }
     if(airMass.x>0.&&dust.x+fogBank.x>0.)light=pack(throughWhirls(throughDust(unpack(light),P,eye,open),P,eye));
     if(cityLayer.x>0.)light=pack(throughCity(unpack(light),P,eye,open));
+    if(cityLayer.y>0.&&open){
+      float y=(mat3(toSite)*(-V)).y;
+      light=pack(snowReturn(unpack(light),1.-smoothstep(.12,.55,y)));
+    }
     outColor=vec4(light,1.);return;
   }
   vec3 N=normalOf(texelFetch(surfaceNormal,q,0));
@@ -611,7 +615,12 @@ void main(){
   vec3 light=unpack(drawn.rgb)*(kind==4?.04:kindled);
   // The leaves of one spray share a normal here but point every way in truth:
   // leafSun spreads their shine, so a crown never flashes as one mirror.
-  vec3 solar=sunLight*sun*(kind==3?leafSun(N,V,sunward,body,rough):nl*(body*(1.-F)*.3183+min(D*G,60.)*F));
+  vec3 sourceSun=sunLight;
+  if(cityLayer.y>0.){
+    b.rgb=snowReturn(b.rgb,.84);
+    sourceSun=snowReturn(sourceSun,.48);
+  }
+  vec3 solar=sourceSun*sun*(kind==3?leafSun(N,V,sunward,body,rough):nl*(body*(1.-F)*.3183+min(D*G,60.)*F));
   light+=solar;
   if(kind==3){
     // Other leaves pass on some of the sun and the sky that they keep from this one.
@@ -668,7 +677,17 @@ void main(){
   if(low.a<1.){light=light*low.a+low.rgb;seen=pack(light);}
   if(airMass.x>0.&&dust.x+fogBank.x>0.)light=throughWhirls(throughDust(light,P,eye,false),P,eye);
   if(cityLayer.x>0.)light=throughCity(light,P,eye,false);
-  outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),low.a);
+  if(airMass.x>0.){
+    vec3 air=throughAir(light,P,eye);
+    if(cityLayer.y>0.){
+      // Only change the scattered contribution. Keep red beacons, warm
+      // shop windows and painted safety equipment visible through snow.
+      vec3 scatter=max(air-light,vec3(0.));
+      air+=snowReturn(scatter,smoothstep(700.,6700.,distance(P,eye)))-scatter;
+    }
+    seen=pack(air);
+  }else seen=mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.)));
+  outColor=vec4(seen,low.a);
 }`
 ).replaceAll('COARSE', String(COARSE)).replaceAll('WHIRLS', String(whirlCount))
 
@@ -707,7 +726,7 @@ void main(){
   // Below the cirrus, light returned by snow fills the underside of
   // the low bank. Keep the sunset on the upper rim and off the streets.
   float km=length(ray)*.001;
-  float frost=aboveCity.y*(1.-smoothstep(13.,29.,km));
+  float frost=aboveCity.y*(1.-smoothstep(41.,92.,km));
   float low=frost*(1.-smoothstep(2.,14.,km));
   float veil=(1.-.177*aboveCity.x*(1.-smoothstep(.65,3.8,km)))*(1.-.73*low);
   vec3 cloud=max(seen.rgb,vec3(0.))/body;

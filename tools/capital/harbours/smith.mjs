@@ -94,8 +94,8 @@ for(const lod of [0,1,2]) {
   // consistently so elements above the negative shelf are still checked.
   const lift=(v,i)=>i%3===1?v-slab:v
   const loose=islands({pos:g.pos.map(lift),idx:g.idx},parts.map(a=>({...a,low:a.low.map(lift),high:a.high.map(lift)})))
-  if(hits.length)fail(lod,'overlap',hits.length,hits.slice(0,24))
-  if(loose.length)fail(lod,'detached',loose.length,loose.slice(0,16).map(group=>[group.length,label(group[0])]))
+  if(hits.length)fail(lod,'overlap',hits.length,hits.slice(0,64))
+  if(loose.length)fail(lod,'detached',loose.length,loose.slice(0,50).map(group=>[group.length,label(group[0])]))
   const {pos:p,norm:n,idx,uv}=g,points=[],defects=new Set()
   for(let i=0;i<p.length/3;i++){
     const a=p.slice(3*i,3*i+3)
@@ -116,7 +116,9 @@ for(const lod of [0,1,2]) {
     // Natural broken facets only share a normal across a shallow fold.
     // Curved rotors and pipe bends carry radial normals.
     const method=parts[at].method
-    const min=method==='face'?.894:method==='turn'||method==='pipe'?.96:.9999
+    // Six- to sixteen-sided round stock shades using radial rather than
+    // facet normals. cos(pi/6) = .866 for a six-sided cylinder.
+    const min=method==='face'?.894:method==='turn'||method==='pipe'?.83:.9999
     if(!(k>1e-8)||idx.slice(i,i+3).some(j=>(x*n[3*j]+y*n[3*j+1]+z*n[3*j+2])/k>-min)){
       winding++;defects.add('winding '+label(parts[at]))
     }
