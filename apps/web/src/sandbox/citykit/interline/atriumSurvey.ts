@@ -17,28 +17,39 @@ export function* atriumBoxes(x:number,y:number,z:number,dx:number,dz:number,dept
   // the guardrails. The street slab meets the onward apron at |Z|=43.
   if(!through){
     yield prism(-64,-34,-12.52,12.52,ground,42)
-  for(const s of [-1,1]){
-    const half=(l:number,r:number,b:number,f:number,low:number,high:number) =>
-      s>0?prism(l,r,b,f,low,high):prism(l,r,-f,-b,low,high)
-    yield half(-64,-50.4,12.52,43,ground,42)
-    yield half(-50.4,-45.6,12.52,43,ground,ground+.044)
-    yield half(-50.4,-45.6,12.52,43,ground+4.08,.044)
-    yield half(-50.4,-45.6,12.52,43,4.08,42)
-    yield half(-50.4,-45.6,40.08,40.34,.044,1.274)
-    yield half(-45.6,-34,12.52,16,ground,42)
+    for(const s of [-1,1]){
+      const half=(l:number,r:number,b:number,f:number,low:number,high:number) =>
+        s>0?prism(l,r,b,f,low,high):prism(l,r,-f,-b,low,high)
+      yield half(-64,-50.4,12.52,43,ground,42)
+      yield half(-50.4,-45.6,12.52,43,ground,ground+.044)
+      yield half(-50.4,-45.6,12.52,43,ground+4.08,.044)
+      yield half(-50.4,-45.6,12.52,43,4.08,42)
+      yield half(-50.4,-45.6,40.08,40.34,.044,1.274)
+      yield half(-45.6,-34,12.52,16,ground,42)
 
-    // The clear upper corridor runs from the bank through the scanners
-    // to the control doors. The outer side wall bears beside the road.
-    yield half(-45.6,21,16,19.48,ground,42)
-    yield half(-45.6,21,21.88,43,ground,42)
-    yield half(-45.6,20.09,19.48,21.88,ground,.044)
-    yield half(-45.6,20.09,19.48,21.88,3.944,42)
-    yield half(20.09,21,19.48,21.88,ground,42)
-    yield half(21,64,16,43,ground,42)
-  }
-  // The first chord fills the space between the piers from X=21.
-  yield prism(21,64,-16,16,16.283,42)
-
+      // The clear upper corridor runs from the bank through the scanners
+      // to the control doors. The outer side wall bears beside the road.
+      yield half(-45.6,21,16,19.48,ground,42)
+      const parapet=s>0?39.942:43
+      yield half(-45.6,21,21.88,parapet,ground,42)
+      yield half(-45.6,20.09,19.48,21.88,ground,.044)
+      yield half(-45.6,20.09,19.48,21.88,3.944,42)
+      yield half(20.09,21,19.48,21.88,ground,42)
+      if(s<0)yield half(21,64,16,43,ground,42)
+      else{
+        // The open lower walk turns west from the traction gate to
+        // the passenger bank. Reserve the actual floor and overhead
+        // volume separately, leaving the turn around X=23.59 clear.
+        yield half(-45.6,21,parapet,43,ground,ground+.044)
+        yield half(-45.6,21,parapet,43,ground+4.08,42)
+        yield half(21,26,16,43,ground,ground+.044)
+        yield half(21,26,16,43,ground+4.08,42)
+        yield half(21,21.94,16,parapet,ground+.044,ground+4.08)
+        yield half(26,64,16,43,ground,42)
+      }
+    }
+    // The first chord fills the space between the piers from X=21.
+    yield prism(21,64,-16,16,16.283,42)
   }else{
     // An orbital interchange uses the same lift mechanism and an
     // open mouth, without the passenger tower or the street shutter.
