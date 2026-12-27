@@ -4,6 +4,8 @@ import type { Road } from '../../urban/motorways/section'
 import { alignmentSteps, between, exchange, moveReach, type Junction, type Loop, type Mark } from './alignment.ts'
 import { districtSteps, type District } from './land.ts'
 import { crossings, eccentricity, intermediateSteps, stemAxes } from './seats.ts'
+import { radialCut, radialGates } from '../mobility/interlock.ts'
+import { apronBoxes } from '../mobility/interlockDeck.ts'
 
 export type Lamp = {x:number,z:number,y:number,dx:number,dz:number}
 export { eccentricity }
@@ -145,6 +147,7 @@ export function* orbitSteps(city:Capital): Generator<void,Plan> {
   // yielded. Keep one shared, complete plan in that case.
   const finished=cache.get(city.wards)
   if(finished)return finished
+  radialGates(city,result.loops)
   cache.set(city.wards,result)
   return result
 }
@@ -159,11 +162,17 @@ export function orbits(city:Capital): Plan {
 }
 
 export function* orbitBoxes(city:Capital,range?:Range):Generator<{box:StationBox}> {
-  for(const loop of orbits(city).loops){
+  const {loops}=orbits(city)
+  for(const gate of radialGates(city,loops)){
+    if(range&&Math.max(Math.abs(range.x-gate.x),Math.abs(range.z-gate.z))>range.radius+103)continue
+    yield* apronBoxes(gate)
+  }
+  for(const loop of loops){
     for(const {a,b} of loop.spans){
       const midX=(a.x+b.x)*.5,midZ=(a.z+b.z)*.5
       if(range&&Math.max(Math.abs(range.x-midX),Math.abs(range.z-midZ))>range.radius+a.length*.5+11)continue
-      const n=Math.max(1,Math.ceil(Math.abs(b.y-a.y)/3.6))
+      const radial=radialCut(a,-1)||radialCut(a,1)
+      const n=Math.max(1,Math.ceil(Math.abs(b.y-a.y)/3.6),radial?Math.ceil(a.length/2.8):1)
       for(let j=0;j<n;j++){
         const t=(j+.5)/n,{x,z}=between(a,b,t)
         const y=a.y+(b.y-a.y)*t,h=Math.abs(b.y-a.y)/n
@@ -172,6 +181,22 @@ export function* orbitBoxes(city:Capital,range?:Range):Generator<{box:StationBox
         for(const side of [-1,1]){
           if(side<0&&a.opening)continue
           const v=side*6.16
+          const cut=radial&&radialCut(a,side)
+          if(cut){
+            // Use the actual edge slope and tangent here. The ordinary
+            // collision pad would reach across a skewed corner return.
+            const ax=a.x-Math.sin(a.tangent)*v,az=a.z+Math.cos(a.tangent)*v
+            const u=b.x-Math.sin(b.tangent)*v-ax,w=b.z+Math.cos(b.tangent)*v-az
+            const length=Math.hypot(u,w)
+            for(const [l,r] of [[j/n,Math.min((j+1)/n,cut.from)],[Math.max(j/n,cut.to),(j+1)/n]]){
+              if(r-l<1e-8)continue
+              const f=(l+r)*.5
+              const p=a.y+l*(b.y-a.y),q=a.y+r*(b.y-a.y)
+              yield {box:[ax+u*f,az+w*f,length*(r-l)*.5,.381,
+                Math.min(p,q),Math.abs(q-p)+1.31,u/length,-w/length]}
+            }
+            continue
+          }
           // Stop at the transverse joint, not the bounding rectangle
           // of the splayed chord. Otherwise a phantom shoulder projects
           // into the last 40 cm of open pavement.
