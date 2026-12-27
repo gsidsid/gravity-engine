@@ -108,20 +108,43 @@ export function meltCollectors({d,p,bar,run,socket,first}:Jig){
 // through-beam takes light deliveries. Independent left and right jaws
 // on U2 take the axle spread of the heavy carriers.
 export function blastJaws({d,p,bar,run,socket,first}:Jig){
+  if(!first){
+    // Broad individual saddles seat diagonally against the thrust
+    // stops. Leave a transverse wheel path between their inner ends.
+    for(const s of sides){
+      bar(87*s,0,51,34,p.road,finish.carrier,9)
+      bar(87*s,0,39,18,p.field,finish.nonslip,5)
+      for(const q of sides){
+        bar(59*s,79*q,63,41,p.bed,finish.thermal,11)
+        bar(53*s,77*q,42,31,p.band,finish.refractory,7)
+        run(100*s,23*q,52*s,71*q,25,p.rubber,finish.edge)
+        run(100*s,23*q,52*s,71*q,20,p.band,finish.refractory)
+        run(95*s,28*q,57*s,66*q,10,p.bed,finish.mooring)
+        run(96*s,27*q,57*s,66*q,3.8,p.gold)
+        bar(77*s,24*q,17,18,p.plate,finish.machined,4)
+        bar(77*s,24*q,4.36,14,p.foot,finish.extrusion)
+        bar(96*s,61*q,9.5,30.8,p.road,finish.drainage,4)
+        bar(96*s,61*q,4,21,p.bone)
+        bar(51*s,85*q,22,3.6,p.gold)
+        socket(73*s,84*q,true)
+        if(d.mid){
+          for(let i=0;i<4;i++)bar((94+i*3.63)*s,16*q,1.88,11.1,p.foot,finish.extrusion)
+          if(d.fine)for(let i=0;i<6;i++){
+            const k=i*3.36
+            run((92-k)*s,(36+k)*q,(87-k)*s,(31+k)*q,.58,p.plate,finish.machined)
+          }
+        }
+      }
+    }
+    return
+  }
   for(const q of sides){
     bar(0,q*78,194,47,p.rubber,finish.drainage,16)
     bar(0,q*78,188,43,p.road,finish.refractory,14)
-    if(first){
-      bar(0,q*69,162,19,p.band,finish.refractory,7)
-      bar(0,q*62,142,3.17,p.gold)
-      bar(0,q*73,170,2.52,p.rubber,finish.extrusion)
-    }
+    bar(0,q*69,162,19,p.band,finish.refractory,7)
+    bar(0,q*62,142,3.17,p.gold)
+    bar(0,q*73,170,2.52,p.rubber,finish.extrusion)
     for(const s of sides){
-      if(!first){
-        bar(58*s,q*76,66,37,p.band,finish.refractory,10)
-        bar(53*s,q*71,40,9.81,p.rubber,finish.mooring,3)
-        bar(49*s,q*71,27,4,p.gold)
-      }
       bar(s*81,q*27,28,55,p.rubber,finish.drainage,6)
       bar(s*81,q*27,25,51,p.band,finish.refractory,5)
       bar(s*81,q*27,18,40,p.road,finish.refractory,3)
