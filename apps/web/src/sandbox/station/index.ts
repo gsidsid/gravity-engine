@@ -1,23 +1,36 @@
 import { signal, navigation, type Lens } from '../vessel/navigation'
 import type { Scene } from '@babylonjs/core/scene'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { batches, surfaces, type Parts } from './surfaces'
-import { habitat } from './habitat'
-import { dockyard } from './dockyard'
+import { Material } from '@babylonjs/core/Materials/material'
+import { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
+import { surfaces } from './surfaces'
+import { prepareStation } from './arrival'
+import { buildHulls, type Hulls } from './hulls'
 import { tau } from './geometry'
 
+export { prepareStation }
+
+function install(mesh: Mesh, { bent, transfer, ...solid }: Hulls['dock']) {
+  Object.assign(new VertexData(), solid).applyToMesh(mesh)
+  mesh.setVerticesData('bent', bent, false, 3)
+  mesh.setVerticesData('transfer', transfer, false, 3)
+}
+
 /** Metres, right handed, Y up. The fixed forward collar faces local +Z. */
-export function createStation(scene: Scene) {
+export function createStation(scene: Scene, order?: ReturnType<typeof prepareStation>) {
   const root = new TransformNode('station', scene)
   const rotor = new TransformNode('station.habitat', scene)
   rotor.parent = root
   const finish = surfaces(scene)
-  function assemble(parent: TransformNode, author: (p: Parts) => void) {
-    const parts = batches()
-    author(parts)
-    // One draw for the rotating ring and one for the static dock. Material
-    // identity travels with vertices, including windows and beacon glass.
-    parts.hull.build(parent.name + '.hull', parent, finish.material)
+  function caster(parent: TransformNode) {
+    const mesh = new Mesh(parent.name + '.hull', scene)
+    mesh.parent = parent
+    mesh.material = finish.material
+    mesh.sideOrientation = Material.CounterClockWiseSideOrientation
+    mesh.isPickable = false
+    mesh.receiveShadows = true
+    return mesh
   }
   const hub: Lens[] = [],
     wheel: Lens[] = []
@@ -35,8 +48,19 @@ export function createStation(scene: Scene) {
   for (const side of [-1, 1]) hub.push([[side * 83.3, 0, -27], 0xff4519, 5.34, true])
   const houseLights = navigation(rotor, wheel)
   const guides = navigation(root, hub)
-  assemble(root, dockyard)
-  assemble(rotor, habitat)
+  // Shadow passes retain these exact two meshes from scene construction.
+  const dock = caster(root), wheelHull = caster(rotor)
+  let ready = false
+  function prepare() {
+    if (ready) return true
+    const hulls = order ? order.take() : buildHulls()
+    if (!hulls) return false
+    install(dock, hulls.dock)
+    install(wheelHull, hulls.wheel)
+    ready = true
+    return true
+  }
+  if (!order) prepare()
   function update(seconds: number) {
     rotor.rotation.z = 0.18 + (seconds * tau) / 52
     finish.update(seconds, 0, signal(seconds))
@@ -47,7 +71,9 @@ export function createStation(scene: Scene) {
   return {
     root,
     update,
+    prepare,
     dispose() {
+      order?.dispose()
       root.dispose()
       houseLights.dispose()
       guides.dispose()

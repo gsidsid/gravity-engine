@@ -20,7 +20,7 @@ import {
   rib,
   warm,
   type Parts,
-} from './surfaces'
+} from './palette'
 
 const pitch = tau / 24
 const attachment = 0.5 * pitch

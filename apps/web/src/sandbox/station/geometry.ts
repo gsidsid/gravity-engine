@@ -1,9 +1,5 @@
 import { bakeVisibility } from '../vessel/occlusion'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { Material } from '@babylonjs/core/Materials/material'
-import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
-import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 
 export type Point = [number, number, number]
 export type Frame = (x: number, y: number, z: number) => Point
@@ -46,14 +42,14 @@ export class Batch {
   private readonly colors: number[]
   private readonly uvs: number[]
   private readonly finish: number[]
+  private readonly rough: number
+  private readonly kind: number
 
   // Surface groups share storage in each rigid batch. Material parameters
   // are immutable per group and travel with the generated vertices.
-  constructor(
-    private readonly rough = 0.46,
-    private readonly kind = 0.1,
-    batch?: Batch,
-  ) {
+  constructor(rough = 0.46, kind = 0.1, batch?: Batch) {
+    this.rough = rough
+    this.kind = kind
     this.points = batch?.points ?? []
     this.indices = batch?.indices ?? []
     this.normals = batch?.normals ?? []
@@ -183,25 +179,17 @@ export class Batch {
     ])
   }
 
-  build(name: string, parent: TransformNode, material: Material) {
-    if (!this.points.length) return
-    const geometry = new VertexData()
-    geometry.positions = new Float32Array(this.points)
-    geometry.indices =
-      this.points.length / 3 > 65535 ? new Uint32Array(this.indices) : new Uint16Array(this.indices)
-    geometry.normals = new Float32Array(this.normals)
+  solid() {
+    // Keep doubles through the bake. Only the final vertex buffers are rounded.
     const light = bakeVisibility(this.points, this.indices, this.normals, this.colors, 216, 'linear')!
-    geometry.colors = new Float32Array(this.colors)
-    geometry.uvs2 = new Float32Array(this.finish)
-    geometry.uvs = new Float32Array(this.uvs)
-    const mesh = new Mesh(name, parent.getScene())
-    geometry.applyToMesh(mesh)
-    mesh.setVerticesData('bent', light.bent, false, 3)
-    mesh.setVerticesData('transfer', light.transfer, false, 3)
-    mesh.parent = parent
-    mesh.material = material
-    mesh.sideOrientation = Material.CounterClockWiseSideOrientation
-    mesh.isPickable = false
-    mesh.receiveShadows = true
+    return {
+      positions: new Float32Array(this.points),
+      indices: this.points.length / 3 > 65535 ? new Uint32Array(this.indices) : new Uint16Array(this.indices),
+      normals: new Float32Array(this.normals),
+      colors: new Float32Array(this.colors),
+      uvs2: new Float32Array(this.finish),
+      uvs: new Float32Array(this.uvs),
+      ...light,
+    }
   }
 }

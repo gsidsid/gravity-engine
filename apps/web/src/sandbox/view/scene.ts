@@ -21,7 +21,7 @@ import {Vector3,Quaternion,Matrix} from '@babylonjs/core/Maths/math.vector'
 import '@babylonjs/core/Culling/ray'
 import type {Wounds} from '../vessel'
 import {kestrelAssembly,type Assembly} from '../avionics/assembly'
-import {createStation} from '../station'
+import {createStation,prepareStation} from '../station'
 import {takeTurns} from './compile'
 import {askForCopies,warm} from './rehearse'
 import {advance,finish,wait,type Built,type Slices} from './slices'
@@ -120,6 +120,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const launch=launchFence(engine._gl)
  takeTurns(engine,()=>canvas.dataset.state==='ready')
  const scene=new Scene(engine)
+ const station=prepareStation()
  scene.useRightHandedSystem=true
  scene.onNewMeshAddedObservable.add(mesh=>{if(mesh instanceof Mesh)askForCopies(mesh)})
  scene.clearColor=new Color4(.002,.006,.014,1)
@@ -166,7 +167,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // The display and every surface worker use one projected-size rule.
  sharpen(flightSharpness)
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
- const vessel=ship.vessel(scene),port=createStation(scene),floor=grid(scene)
+ const vessel=ship.vessel(scene),port=createStation(scene,station),floor=grid(scene)
  const thrusters=ship.thrusters(scene,vessel.root),heat=ship.heat(scene,vessel.root)
  // Dust, spray, smoke and sparks, and the air that moves all loose things.
  const effects=lumen?createEffects(scene,vessel.root):undefined
@@ -294,6 +295,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   previous=now
   tickFrame(dt)
   if(!sample)return
+  // A saved rendezvous must enter the first light and reflection passes
+  // with both hulls. Far launches can start on their terrain in parallel.
+  const dockReady=port.prepare()
+  if(!dockReady&&sample.range<22000)return
   const {craft,air}=sample,{view,camera:cam,pod,running}=ctrl
   const hangar=view==='hangar',lab=view==='entry',inFlight=!hangar&&!lab
   settle()
@@ -727,7 +732,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const prepared=!departure||rehearsed&&planetScene?.whole&&
     (!terrainStatus||terrainStatus.lensReady&&!terrainStatus.departureMissing)&&
     (!lumen||lumen.web.complete&&canvas.dataset.shadows==='ready')
-  const complete=!!(!ready&&prepared&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
+  const complete=!!(!ready&&dockReady&&prepared&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
   if(preparing?launch.submitted(complete):complete){
     delete canvas.dataset.launch
     canvas.dataset.state='ready'
