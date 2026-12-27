@@ -56,6 +56,31 @@ test('reeds stand in soaked ground and not in a dry meadow', () => {
   assert.equal(dry.filter(swims).length, 0)
 })
 
+test('the outer beds retain entire original seed cells and their positions during travel', () => {
+  const all = nursery(data, company(data))
+  const beds = nursery(data, company(data), false)
+  const first = finish(beds.horizon(0, 0, 144))
+  const shifted = finish(beds.horizon(16, -16, 144))
+  let overlap = 0
+  for (const field of ['flowers', 'reeds']) {
+    const common = first[field].filter((group) => shifted[field].includes(group))
+    assert.ok(common.length > 20)
+    const near = new Set()
+    for (const x of [-96, -32, 32, 96]) for (const z of [-96, -32, 32, 96]) {
+      const old = finish(all(x, z)), next = finish(beds(x, z))
+      assert.deepEqual(next[field], old[field])
+      assert.equal(rows(next.grasses).length, 0)
+      for (const record of rows(old[field])) near.add(record.join())
+    }
+    for (const record of rows(common)) {
+      if (Math.max(Math.abs(record[0]), Math.abs(record[2])) > 114) continue
+      overlap++
+      assert.ok(near.has(record.join()), 'no invented root in the distance')
+    }
+  }
+  assert.ok(overlap > 200)
+})
+
 test('small plants dry out where the grass is straw, trees and flesh do not', () => {
   const herb = natives.findIndex((s) => s.id === 'swordfern'),
     tree = natives.findIndex((s, i) => s.tree && i >= grown)

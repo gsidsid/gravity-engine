@@ -49,13 +49,14 @@ const measured: Record<string, number[]> = {
 }
 export const profiles = natives.map(({ id }, i) => measured[id] ?? [1, spread[i], 0.4, 0])
 export const tuftQuads = 12
+export const sproutQuads = 4
 
 /** An immediate three-dimensional tuft, sharing the grown plant's pigment,
  * leaf cuts, flower formula, air, snow and terrain contact. */
-export function tuft(species: number, close = false) {
+export function tuft(species: number, close = false, quads = tuftQuads) {
   const { genome: g, leaf, id } = natives[species]
   const [height, radius, density, bloom] = profiles[species]
-  const length = Math.hypot(height, radius), out = sheet(tuftQuads, 1, 0)
+  const length = Math.hypot(height, radius), out = sheet(quads, 1, 0)
   const ribbon = (a: P, b: P, side: P, half: number, kind: number, count = 0, width = 0) => {
     const normal = unit(cross(side, add(b, a, -1)))
     const key = (species * 719 + out.quads() * 4349) & 65535
@@ -66,7 +67,9 @@ export function tuft(species: number, close = false) {
   }
   const plume = id === 'reed' || id === 'cattail'
   if (bloom || plume) {
-    for (const turn of [0, 2.4]) {
+    // The smallest shape keeps a real stalk, one flower or seed head and
+    // two leaves at the original spread, even when viewed from above.
+    for (const turn of quads === sproutQuads ? [0] : [0, 2.4]) {
       const x = Math.cos(turn), z = Math.sin(turn), side: P = [-z, 0, x]
       const tip: P = [radius * x * 0.39, height * (turn ? 0.83 : 1), radius * z * 0.39]
       ribbon([0, 0, 0], tip, side, length * (plume ? 0.003 : 0.005), shows.flesh)

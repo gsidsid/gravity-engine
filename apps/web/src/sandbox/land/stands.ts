@@ -16,7 +16,7 @@ import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
-import { stock, stocked } from '../genesis/stock'
+import { herbRange, stock, stocked } from '../genesis/stock'
 import { company, drought, shading } from './company'
 import { grown as genes, like, natives, wooded } from '../genesis/natives'
 import { shrubReach } from '../genesis/kinds'
@@ -33,7 +33,7 @@ import { stood } from '../simulation/trees'
 import { canopyOf, canopyUniforms } from '../light/canopy'
 import { airflowOf, airUniforms } from '../particles/airflow'
 
-import { contacts, maskExtent, maskSize, nursery } from './groundcover'
+import { contacts, maskExtent, maskSize, nursery, type Groundcover } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
 import { advance, finish } from '../view/slices'
 import { follow, grain, seen as outputLens } from '../view/detail'
@@ -398,7 +398,7 @@ export function* stands(
     const mat = new ShaderMaterial(name, scene, change(source), {
       ...common,
       attributes,
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', 'meadowLayer', ...canopyUniforms, ...airUniforms],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', 'meadowLayer', 'meadowLimit', ...canopyUniforms, ...airUniforms],
       samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
     })
     mat.setTexture('cover', cover).setVector3('extent', sheet).setFloat('layer', 6)
@@ -449,10 +449,11 @@ export function* stands(
   }, 4101, hire, dry)
   yield
   const crowd = { plants: [] as (Float32Array | number[])[], reeds: new Set<ArrayLike<number>>(), x: Infinity, y: 0, z: 0 }
+  let horizon: Groundcover | undefined
   function gather(x: number, y: number, z: number, fresh = false) {
     if (!shelf || (!fresh && !shelf.refresh && Math.hypot(x - crowd.x, y - crowd.y, z - crowd.z) < 1.5)) return
     Object.assign(crowd, { x, y, z })
-    shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds)
+    shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds, horizon)
   }
   const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry) : undefined
   if (wild) {
@@ -598,7 +599,36 @@ export function* stands(
     }
   }
   yield
-  const local = nursery(data, friends)
+  const local = nursery(data, friends, !turf)
+  let outer: ReturnType<typeof extend> | undefined, lastBed = ''
+  function* extend(x: number, z: number, range: number) {
+    horizon = yield* local.horizon(x, z, range)
+    crowd.x = Infinity
+  }
+  function distant(x: number, z: number, height: number) {
+    if (!shelf) return
+    const range = herbRange()
+    // Start preparing while still above their longest approach, before
+    // nearby roots and contact shadows ask for time on the same frame.
+    if (height > range + 64) {
+      if (horizon) {
+        horizon = undefined
+        gather(x, here.y, z, true)
+      }
+      lastBed = ''
+      outer = undefined
+      return
+    }
+    const a = Math.round(x / 16) * 16, b = Math.round(z / 16) * 16
+    const key = a + ' ' + b + ' ' + range
+    if (!outer && key !== lastBed) {
+      // On a cold start publish the central beds first. The next survey
+      // keeps these exact objects and adds the rest as time permits.
+      outer = extend(a, b, horizon ? range : 64)
+      lastBed = horizon ? key : ''
+    }
+    if (outer && advance(outer, 0.55)) outer = undefined
+  }
   const light = initial ? new Vector3(initial.x, initial.y, initial.z) : Vector3.Up(),
     ahead = Vector3.Forward(true)
   let close = '',
@@ -612,6 +642,10 @@ export function* stands(
   const here = { x: 0, y: 0, z: 0 }
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
+    here.x = x
+    here.y = y
+    here.z = z
+    distant(x, z, Math.abs(y - h))
     if (Math.abs(y - h) > 87) {
       if (close) {
         blades?.([])
@@ -626,7 +660,9 @@ export function* stands(
         planted.clear()
         herb10?.show([])
         herb40?.show([])
-        shelf?.show([], x, y, z, () => 0)
+        crowd.plants = []
+        crowd.reeds.clear()
+        gather(x, y, z, true)
         for (const draw of brush) draw([])
         close = ''
         planting = undefined
@@ -643,9 +679,6 @@ export function* stands(
     const angle = cull ? Math.round(Math.atan2(gaze.z, gaze.x) * 4) : null
     const c = Math.round(y / 8) * 8
     const key = a + ' ' + b + ' ' + angle + ' ' + c
-    here.x = x
-    here.y = y
-    here.z = z
     if (!planting && (key !== close || lightDirty)) {
       lightDirty = false
       planting = plant(a, b, c, angle, Math.abs(c - h) < 52)
@@ -658,13 +691,14 @@ export function* stands(
   /** Plants around a place, in pieces. What stood there before stays until
    * all of the new is ready. */
   function* plant(a: number, b: number, c: number, angle: number | null, low: boolean) {
+    // Keep the small root stock around a turning camera. The shelf culls
+    // geometry against the current lens, including roll, on the draw frame.
     const plants = yield* local(
       a,
       b,
-      angle === null ? 0 : Math.cos(angle * 0.25),
-      angle === null ? 0 : Math.sin(angle * 0.25),
+      shelf || angle === null ? 0 : Math.cos(angle * 0.25),
+      shelf || angle === null ? 0 : Math.sin(angle * 0.25),
     )
-    if (turf) plants.grasses = []
     yield* contacts(traces, plants, a, b, light)
     const floor = groundLayer && (yield* groundLayer(a, c, b, angle, low))
     if (floor) {
@@ -808,7 +842,7 @@ export function* stands(
       }
       approaches(x, y, z)
       ground(x, y, z)
-      if (close) gather(x, y, z)
+      if (close || horizon) gather(x, y, z)
       // Upload the list of live replacements in the same frame as the
       // close meshes, including removals when leaving the ground.
       wild?.update(x, y, z, lens.getDirection(ahead), cone)

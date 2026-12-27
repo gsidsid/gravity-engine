@@ -31,14 +31,14 @@ export function frameEdges(m: ArrayLike<number>, out = new Float64Array(12)) {
   }
   return out
 }
-export function inFrame(first: Eye, next: Eye, allowance = turn) {
+export function inFrame(first: Pick<Eye, 'edges'>, next: Pick<Eye, 'edges'>, allowance = turn) {
   const a = first.edges, b = next.edges
   if (!a || !b) return a === b
   for (let i = 0; i < 12; i += 3)
     if ((a[i] - b[i]) ** 2 + (a[i + 1] - b[i + 1]) ** 2 + (a[i + 2] - b[i + 2]) ** 2 > allowance ** 2) return false
   return true
 }
-function misses(edges: Float64Array, x: number, y: number, z: number, pad: number) {
+export function misses(edges: Float64Array, x: number, y: number, z: number, pad: number) {
   return edges[0] * x + edges[1] * y + edges[2] * z < -pad ||
     edges[3] * x + edges[4] * y + edges[5] * z < -pad ||
     edges[6] * x + edges[7] * y + edges[8] * z < -pad ||

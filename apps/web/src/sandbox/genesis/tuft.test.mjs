@@ -3,9 +3,12 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { natives } from './natives.ts'
 import { pack } from './pack.ts'
-import { profiles, tuft, tuftQuads } from './tuft.ts'
+import { profiles, sproutQuads, tuft, tuftQuads } from './tuft.ts'
+import { adopt, look, seen, sharpen } from '../view/detail.ts'
 import { plantFrames } from './kinds.ts'
 import { shows, stride } from './quads.ts'
 
@@ -18,7 +21,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { stock, each, sizes } = await import('./stock.ts')
+const { stock, each, sizes, herbRange } = await import('./stock.ts')
 hooks.deregister()
 
 const world = 4101
@@ -78,7 +81,8 @@ test('the initial tuft survives late replies and yields only to ready forms', (t
     writes.length = 0
     const count = shelf.show([patch], 0, 0, distance, height, bed ? new Set([patch]) : undefined)
     assert.deepEqual(shelf.meshes.map((m) => m.isEnabled()), count.map(Boolean))
-    return count
+    assert.equal(count[3], 0, 'distant survey has not arrived')
+    return count.slice(0, 3)
   }
   assert.deepEqual(show(45), [0, 0, 0])
   assert.deepEqual(show(45, true), [0, 0, 1])
@@ -104,4 +108,48 @@ test('the initial tuft survives late replies and yields only to ready forms', (t
   assert.deepEqual(show(21), [0, 1, 0])
   assert.deepEqual(show(32), [0, 1, 1])
   assert.deepEqual(show(40), [0, 0, 0])
+})
+
+test('seed heads follow the shared lens and survive turns without waiting for variants', (t) => {
+  const previous = seen()
+  const engine = new NullEngine(), scene = new Scene(engine)
+  scene.useRightHandedSystem = true
+  const camera = new FreeCamera('pilot', new Vector3(0, 0, 90), scene)
+  const face = (d) => {
+    camera.setTarget(new Vector3(0, 0, d))
+    camera.getViewMatrix(true)
+    camera.getProjectionMatrix(true)
+    scene.updateTransformMatrix(true)
+  }
+  face(0)
+  let frame = 110
+  scene.getFrameId = () => frame
+  const shelf = stock(scene, () => ({ setTexture() { return this }, setFloat() {} }), world, {
+    ask() { assert.fail('the distant form should not call a worker') },
+  })
+  t.after(() => { shelf.dispose(); scene.dispose(); engine.dispose(); adopt(previous) })
+  const species = natives.findIndex((s) => s.id === 'poppy')
+  const [up, radius] = profiles[species]
+  const root = 0.3 / Math.max(up, radius * 2)
+  const flowers = [new Float32Array([0, 0, 0, root, 0, 0, 0.02, species])]
+  const writes = []
+  engine.updateDynamicVertexBuffer = (_, list) => writes.push([...list])
+  const show = (z) => shelf.show([], 0, 0, z, height, undefined, { flowers, reeds: [] })
+  look(0.8, 1080)
+  sharpen(1 / 3)
+  assert.deepEqual(show(90), [0, 0, 0, 0])
+  sharpen(2 / 3)
+  assert.ok(shelf.refresh && herbRange() >= 128)
+  assert.deepEqual(show(90), [0, 0, 0, 1])
+  assert.equal(writes[0][9], 110)
+  assert.equal(shelf.meshes[3].getTotalIndices(), sproutQuads * 6)
+  assert.ok(!shelf.refresh)
+  face(180)
+  assert.ok(shelf.refresh)
+  assert.deepEqual(show(90), [0, 0, 0, 0])
+  frame += 36
+  face(0)
+  assert.deepEqual(show(126), [0, 0, 0, 1])
+  assert.equal(writes.at(-1)[9], 110, 'a turn must not restart the arrival')
+  assert.deepEqual(show(133), [0, 0, 0, 0])
 })
