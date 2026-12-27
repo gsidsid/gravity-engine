@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
-import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
+import init,{sandbox,steer,descent,hardware,skin,outlook,ground_ahead,seek_haven,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,dryOf,RADIUS,setupOf,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {goTo} from './body.ts'
 import {attitudeOn,directionOn,felledOn,reseat,seatOf,vectorOn} from './stations.ts'
@@ -173,6 +173,23 @@ function aside(){
    if(trees)self.postMessage({kind:'landing'} satisfies Reply)
   }else if(seeking)setTimeout(aside)
  }catch(e){seeking=undefined;lost=e}
+}
+// A step that comes to new ground waits for a whole block of it. So the blocks
+// on the way are worked out between the steps, one at a time. It changes no result.
+const AHEAD=2
+let coming=false
+function lookAhead(){
+ coming=false
+ const world=now&&worldFor(now.setup),craft=now?.craft.state
+ if(!world||!craft||now?.air?.landed||mag(craft.position_m)>RADIUS+30000||mag(surfaceVelocity(craft))>1500)return
+ try{
+  if(ground_ahead(JSON.stringify({world,position_m:craft.position_m,velocity_m_s:craft.velocity_m_s,time_s:craft.time_s,ahead_s:AHEAD})))watchAhead()
+ }catch(e){lost=e}
+}
+function watchAhead(){
+ if(coming)return
+ coming=true
+ setTimeout(lookAhead)
 }
 /** The place to land for a slow ship. A new flight has it at once. */
 function havenOf(t:Tick,fresh:boolean):Haven|null|undefined{
@@ -624,6 +641,7 @@ self.onmessage=async({data:q}:MessageEvent<Request>)=>{
    const reply=apply(q)
    if(reply.kind==='tick'&&reply.roads)void storeRoads(reply.roads.world,reply.roads.numbers)
    self.postMessage(reply)
+   if(reply.kind==='tick')watchAhead()
  }
  catch(e){self.postMessage({kind:'error',message:String(e)} satisfies Reply)}
 }
