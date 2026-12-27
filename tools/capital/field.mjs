@@ -31,6 +31,41 @@ function motorway(r){
 }
 const pick=site.motorways.filter(a=>a[0][4]===2&&a[0][1]-site.wards[a[0][3]-1][4]>54).sort((a,b)=>Math.hypot(a[0][0],a[0][2])-Math.hypot(b[0][0],b[0][2]))[0]
 const plans=[
+ gate('soffit',[-24,-198,645],[52,-127,302],.84),
+ gate('grand',[-1412,1037,3556],[21,74,-472],.688),
+ gate('panorama',[1926,754,2282],[52,137,-529],.811),
+ ...(tag==='ice'?[
+    gate('supply',[-639,-157,-1146],[-683,-169,-1256],.811),
+    gate('ramp',[-1703,-137,-591],[-1656,-124,-1449],.836),
+    gate('near',[-1087,-106,-756],[-1048,-78,-1442],.909),
+    gate('quarry',[-2477,-385,-22],[-1266,-211,-1187],.95),
+    gate('gully',[-1424,623,-2798],[-1294,160,-972],.847),
+    gate('pump',[-960,504,-794],[-1097,477,-1293],.791),
+    gate('court',[-1322,169,1090],[-807,71,-1067],.73)
+  ]:tag==='alpine'?[
+    gate('hangar',[-1505,370,216],[-972,262,-864],.86),
+    gate('carrier',[-970,213,-180],[-998,229,-1081],.84),
+    gate('counter',[1500,505,631],[1210,349,-218],.858),
+    gate('truss',[2391,457,-11],[1534,237,-849],.776),
+    gate('quayside',[2165,741,-1955],[460,136,-481],.87),
+    gate('forecourt',[-1737,862,937],[-305,174,-599],.956)
+  ]:[
+    gate('bridge',[-1420,235,572],[-1460,197,-135],.74),
+    gate('trench',[-1645,18,971],[-1452,-103,-246],.859),
+    gate('spreader',[-1390,106,27],[-1574,104,-134],.916),
+    gate('compressor',[1124,184,337],[1263,117,-12],.904),
+    gate('mill',[737,441,146],[1339,199,-308],.978),
+    gate('diagonal',[-1931,638,980],[-870,38,-138],.956)
+  ]),
+ gate('platform',[-1813,963,2210],[-754,98,-650],.85),
+ gate('vaults',[-1460,170,77],[-1030,72,-1130],1),
+ gate('threshold',[-1750,-98,-837],[-1593,-72,-1404],1),
+ gate('glacier',[-1007,-111,-1150],[-1090,-44,-1589],1),
+ gate('stave',[-850,102,-718],[-798,70,-999],1),
+ gate('tender',[-1531,-125,-37],[-1613,-146,-743],.811),
+ gate('flue',[126,478,291],[143,506,-21],.816),
+ gate('foreman',[-461,434,788],[48,414,-14],.84),
+ gate('exhaust',[-322,680,198],[-141,514,-20],.807),
  gate('envelope',[2401,1374,3920],[0,98,-493],.662),
  gate('slip',[-1163,391,1537],[46,303,-45],.705),
  gate('dayroom',[22,530,853],[-5,654,-6],.723),
@@ -201,6 +236,8 @@ try {
  }
  if((process.env.PLAZAS||process.env.TOUR||liftViews)&&!anchors)throw Error('The game did not return a live city survey')
  writeFileSync(folder+'/itinerary.json',JSON.stringify({mission,W,H,list},null,2))
+ const pending=[]
+ const frameSummary=[]
  for (const cam of list){
    const n=await page.evaluate(v=>{globalThis.__cityReview=v;return globalThis.__cityN},cam)
    const time=Date.now()
@@ -217,8 +254,33 @@ try {
      log(cam.name,JSON.stringify(proof))
      writeFileSync(folder+'/'+cam.name+'.json',JSON.stringify(proof,null,2))
    }
-   log(cam.name,'want',cam.from,'actual',await page.evaluate(()=>globalThis.__currentCam),'drawn',JSON.stringify(await summary()))
+   pending.push({name:cam.name,src:out})
+   const actual=await page.evaluate(()=>globalThis.__currentCam)
+   const taken=await summary()
+   frameSummary.push({name:cam.name,actual,taken})
+   log(cam.name,'want',cam.from,'actual',actual,'drawn',JSON.stringify(taken))
  }
  if(compilation||failed)throw Error(compilation||failed)
+ writeFileSync(folder+'/frames.json',JSON.stringify(frameSummary,null,2))
+ const proofs=await browser.newPage()
+ for(let i=0;i<pending.length;i+=12){
+   const mosaic=await proofs.evaluate(async rows=>{
+    const canvas=document.createElement('canvas')
+    canvas.width=1080
+    canvas.height=Math.ceil(rows.length/3)*222
+    const ctx=canvas.getContext('2d')
+    ctx.fillStyle='#10161a'
+    ctx.fillRect(0,0,canvas.width,canvas.height)
+    for(const [j,r]of rows.entries()){
+      const sheet=new Image();sheet.src=r.src;await sheet.decode()
+      const x=j%3*360,y=Math.floor(j/3)*222
+      ctx.drawImage(sheet,x+2,y+2,356,200)
+      ctx.fillStyle='#dde2df';ctx.font='12px system-ui';ctx.fillText(r.name,x+9,y+216)
+    }
+    return canvas.toDataURL('image/jpeg',.923)
+   },pending.slice(i,i+12))
+   writeFileSync(folder+'/sheet-'+(1+i/12)+'.jpg',Buffer.from(mosaic.split(',')[1],'base64'))
+ }
+ await proofs.close()
  if (liftViews&&!anchors?.lifts)throw Error('No lift camera available')
 } finally {await browser?.close();await server?.close()}
