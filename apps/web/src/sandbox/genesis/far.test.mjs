@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { boughs, habits, levels, most, pack, person, pieces, sides } from './far.ts'
 import { grow } from './grow.ts'
 import { natives } from './natives.ts'
-import { order } from './order.ts'
+import { glance, order } from './order.ts'
 import { variety } from './variety.ts'
 
 const world = 4101
@@ -85,4 +85,31 @@ test('trees are drawn nearest first, and only those out of the picture are left 
     const x = trees[i * 4] - eye.x, z = trees[i * 4 + 2] - eye.z
     if ((x * 0.6 + z * 0.8) / Math.hypot(x, z) > Math.cos(0.55)) assert.ok(kept.has(i), `tree ${i} is missing`)
   }
+})
+
+test('a first glance holds every tree in the picture, and few others', () => {
+  const stands = [],
+    first = [],
+    trees = []
+  for (let i = -8; i < 8; i++)
+    for (let j = -8; j < 8; j++) {
+      const list = []
+      for (let k = 0; k < 40; k++) {
+        const x = i * 384 + ((k * 97) % 384),
+          z = j * 384 + ((k * 211) % 384)
+        list.push(x, 100, z, 25, 0, 0, 0, 0)
+        trees.push(x, 100, z, 25)
+      }
+      first.push((trees.length - list.length / 2) / 4)
+      stands.push({ x: i * 384 + 192, z: j * 384 + 192, yMin: 100, yMax: 125, trees: list })
+    }
+  const eye = { x: 50, y: 160, z: -300, gaze: { x: 0.6, y: 0, z: 0.8 }, cone: 0.7 }
+  const out = new Float32Array(trees.length / 4)
+  const shown = out.subarray(0, glance(stands, first, eye, 3900, out))
+  const set = new Set(shown)
+  assert.equal(set.size, shown.length)
+  for (const i of order(Float32Array.from(trees), eye, 3900)) assert.ok(set.has(i))
+  assert.ok(shown.length < trees.length / 4 / 2)
+  const away = (i) => Math.hypot(trees[4 * i] - eye.x, trees[4 * i + 2] - eye.z)
+  assert.ok(away(shown[0]) < away(shown.at(-1)))
 })
