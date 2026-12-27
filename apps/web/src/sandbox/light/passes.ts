@@ -328,7 +328,7 @@ export const shadeShader = (
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
 uniform samplerCube sky;
-uniform sampler2D pools;
+uniform sampler2D pools,poolWays;
 uniform float pooled;           // whether lamps light the surfaces around them
 uniform float kindled;          // brightness of windows and lamp light
 uniform float skyMips,shown;    // brightness of things painted for daylight
@@ -578,14 +578,17 @@ void main(){
     // snow do not. The brighter of the two is the whole of it.
     ivec2 size=textureSize(pools,0);
     vec2 at=(vec2(q)+.5)/float(COARSE)-.5,f=fract(at);
-    vec3 sum=vec3(0.);float w=1e-5;
+    vec3 sum=vec3(0.);vec4 ways=vec4(0.);float w=1e-5;
     for(int j=0;j<4;j++){
       ivec2 s=ivec2(j&1,j>>1),t=clamp(ivec2(floor(at))+s,ivec2(0),size-1);
       float there=metres(texelFetch(depthMap,min(t*COARSE+COARSE/2,ivec2(full)-1),0).r);
       float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.01)*exp(-24.*abs(there-depth)/depth);
-      sum+=texelFetch(pools,t,0).rgb*k;w+=k;
+      sum+=texelFetch(pools,t,0).rgb*k;ways+=texelFetch(poolWays,t,0)*k;w+=k;
     }
-    light=max(light,sum/w*body*.3183*mix(1.,ao,.5));
+    // One lamp lights what faces it. Many around light every side a little.
+    vec3 way=ways.xyz/max(ways.w,1e-6);float one=length(way);
+    float facing=mix(.3,max(0.,(dot(N,way/max(one,1e-3))+.1)/1.1),one);
+    light=max(light,sum/w*facing*body*.3183*mix(1.,ao,.5));
   }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
   // What lamps send here, as a white surface would show it.
