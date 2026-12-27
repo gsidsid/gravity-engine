@@ -8,7 +8,7 @@
 //! or planted by its name.
 //!
 //! What reaches a height uses only + - * /, square root and floor.
-use super::landform::{Grad, noise};
+use super::landform::{Grad, noise, value};
 use super::{
     Climate, Cold, Cover, Definition, Dunes, Glaciers, Ice, Magma, Nature, Sand, Season, Shape,
     Shores, Systems, VERSION, Volcanoes, fade, polar,
@@ -187,6 +187,13 @@ pub fn wave(seed: u32, salt: u32, field: V, length: f64) -> Grad {
         g: scale(q.g, k),
     }
 }
+/// The very same wave when the field does not require a gradient.
+pub(super) fn wave_value(seed: u32, salt: u32, field: V, length: f64) -> f64 {
+    value(
+        seed ^ salt.wrapping_mul(0x9e37_79b1),
+        scale(field, 1. / length),
+    )
+}
 fn level(v: f64) -> Grad {
     Grad { v, g: [0.; 3] }
 }
@@ -223,8 +230,8 @@ impl Globe {
     pub(super) fn cold(self, seed: u32, radius_m: f64, field: V) -> f64 {
         let z = field[2] / radius_m;
         let p = z * z;
-        let own = wave(seed, 6, field, 0.42 * radius_m).v * 0.075
-            + wave(seed, 7, field, 0.09 * radius_m).v * 0.03;
+        let own = wave_value(seed, 6, field, 0.42 * radius_m) * 0.075
+            + wave_value(seed, 7, field, 0.09 * radius_m) * 0.03;
         // Sunlight over a year falls with the square of the sine of latitude.
         (p + own * (1. - 0.4 * p)).clamp(0., 1.)
     }
@@ -236,7 +243,7 @@ impl Globe {
         let mut part = 0.4;
         let mut sum = 0.;
         for k in 0..8 {
-            sum += part * wave(seed, 30 + k, field, length).v;
+            sum += part * wave_value(seed, 30 + k, field, length);
             length *= 0.47;
             part *= if k == 0 { 0.62 } else { 0.56 };
         }
@@ -247,8 +254,8 @@ impl Globe {
     /// bend the belts, so none of them is a straight stripe.
     pub(super) fn belt(self, seed: u32, radius_m: f64, field: V) -> f64 {
         field[2] / radius_m
-            + 0.17 * wave(seed, 8, field, 0.62 * radius_m).v
-            + 0.07 * wave(seed, 9, field, 0.21 * radius_m).v
+            + 0.17 * wave_value(seed, 8, field, 0.62 * radius_m)
+            + 0.07 * wave_value(seed, 9, field, 0.21 * radius_m)
     }
 
     /// Water that the air holds and drops over a year, where `rising` tells
@@ -295,58 +302,58 @@ impl Globe {
         // Continuous at the equator, where the two trade winds meet.
         let north = north * fade(a / 0.1);
         [
-            east + 5. * wave(seed, 12, field, 0.2 * radius_m).v,
-            north + 5. * wave(seed, 13, field, 0.2 * radius_m).v,
+            east + 5. * wave_value(seed, 12, field, 0.2 * radius_m),
+            north + 5. * wave_value(seed, 13, field, 0.2 * radius_m),
         ]
     }
 
     /// How much sand a dry place could gather.
     pub(super) fn sandy(self, seed: u32, radius_m: f64, field: V) -> f64 {
-        let at = wave(seed, 14, field, 0.17 * radius_m).v
-            + 0.45 * wave(seed, 15, field, 0.055 * radius_m).v
-            + 0.14 * wave(seed, 36, field, 0.016 * radius_m).v;
+        let at = wave_value(seed, 14, field, 0.17 * radius_m)
+            + 0.45 * wave_value(seed, 15, field, 0.055 * radius_m)
+            + 0.14 * wave_value(seed, 36, field, 0.016 * radius_m);
         fade((at + 1.4 * self.sand - 0.38) / 0.26)
     }
 
     /// Where dry land drains to, 0 to 1. Salt and clay end there.
     pub(super) fn salty(self, seed: u32, radius_m: f64, field: V) -> f64 {
-        let at = wave(seed, 37, field, 0.085 * radius_m).v
-            + 0.4 * wave(seed, 38, field, 0.027 * radius_m).v
-            + 0.15 * wave(seed, 39, field, 0.009 * radius_m).v;
+        let at = wave_value(seed, 37, field, 0.085 * radius_m)
+            + 0.4 * wave_value(seed, 38, field, 0.027 * radius_m)
+            + 0.15 * wave_value(seed, 39, field, 0.009 * radius_m);
         fade((at - 0.3) / 0.12)
     }
 
     /// How much of the rock lies in soft red beds.
     pub(super) fn bedded(self, seed: u32, radius_m: f64, field: V, moist: f64) -> f64 {
-        let at = wave(seed, 18, field, 0.08 * radius_m).v
-            + 0.4 * wave(seed, 19, field, 0.027 * radius_m).v;
+        let at = wave_value(seed, 18, field, 0.08 * radius_m)
+            + 0.4 * wave_value(seed, 19, field, 0.027 * radius_m);
         fade((at - 0.02) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
     }
 
     /// How much hard rock lies below a place, 0 to 1. Most have little of it.
     pub(super) fn hard(self, seed: u32, field: V) -> f64 {
-        let at = wave(seed, 40, field, 41_000.).v + 0.5 * wave(seed, 41, field, 13_000.).v;
+        let at = wave_value(seed, 40, field, 41_000.) + 0.5 * wave_value(seed, 41, field, 13_000.);
         fade((at + 0.05) / 0.6)
     }
 
     /// How much the crust of a place still rises, 0 to 1. Mountains stand for a
     /// long time after that.
     pub(super) fn young(self, seed: u32, radius_m: f64, field: V) -> f64 {
-        fade((wave(seed, 42, field, 0.37 * radius_m).v + 0.09) / 0.2)
+        fade((wave_value(seed, 42, field, 0.37 * radius_m) + 0.09) / 0.2)
     }
 
     /// How much iron the rock holds.
     pub(super) fn iron(self, seed: u32, radius_m: f64, field: V) -> f64 {
         fade(
-            0.42 + 0.9 * wave(seed, 20, field, 0.09 * radius_m).v
-                + 0.3 * wave(seed, 21, field, 0.03 * radius_m).v,
+            0.42 + 0.9 * wave_value(seed, 20, field, 0.09 * radius_m)
+                + 0.3 * wave_value(seed, 21, field, 0.03 * radius_m),
         )
     }
 
     /// Where level ground is wet, 0 to 1: along streams, and all over a basin
     /// where more rain falls than the air takes back.
     pub(super) fn soaked(self, seed: u32, field: V, spare: f64) -> f64 {
-        let line = wave(seed, 24, field, 5200.).v + 0.2 * wave(seed, 25, field, 900.).v;
+        let line = wave_value(seed, 24, field, 5200.) + 0.2 * wave_value(seed, 25, field, 900.);
         let stream = 1. - fade(line.abs() / 0.045);
         let bog = if spare > 0. {
             self.basin(seed, field)
@@ -358,7 +365,7 @@ impl Globe {
 
     /// Basins of some kilometres without a way out, 0 to 1.
     pub(super) fn basin(self, seed: u32, field: V) -> f64 {
-        let at = wave(seed, 22, field, 21_000.).v + 0.35 * wave(seed, 23, field, 5300.).v;
+        let at = wave_value(seed, 22, field, 21_000.) + 0.35 * wave_value(seed, 23, field, 5300.);
         fade((at - 0.12) / 0.22)
     }
 

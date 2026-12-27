@@ -171,6 +171,15 @@ pub(super) fn spread_of(seed: u32, at: u32) -> V {
 /// rows of four, which a compiler can do at once, and added corner by corner,
 /// so that the bits do not depend on whether it does.
 pub fn noise(seed: u32, p: V) -> Grad {
+    sample_noise::<true>(seed, p)
+}
+/// Fields of climate and colour need just the value. Keep the corner hash,
+/// dot product and order of accumulation identical to the slope field.
+pub(super) fn value(seed: u32, p: V) -> f64 {
+    sample_noise::<false>(seed, p).v
+}
+#[inline(always)]
+fn sample_noise<const DERIVATIVE: bool>(seed: u32, p: V) -> Grad {
     let f = p.map(f64::floor);
     let r = [p[0] - f[0], p[1] - f[1], p[2] - f[2]];
     let u = r.map(|t| t * t * t * (t * (t * 6. - 15.) + 10.));
@@ -201,6 +210,10 @@ pub fn noise(seed: u32, p: V) -> Grad {
                 let g = spread(mix(seed ^ mix(i[x] ^ edge)));
                 let value = dot(g, [at_x, at_y, at_z]);
                 let all = w_x * w_y * w_z;
+                if !DERIVATIVE {
+                    out[0] += value * all;
+                    continue;
+                }
                 let own = row([value, g[0], g[1], g[2]], [all; 4]);
                 let turn = row([value; 4], [0., e_x, w_x, w_x]);
                 let turn = row(row(turn, [0., w_y, e_y, w_y]), [0., w_z, w_z, e_z]);
@@ -210,6 +223,18 @@ pub fn noise(seed: u32, p: V) -> Grad {
     }
     let [v, x, y, z] = out;
     Grad { v, g: [x, y, z] }.scale(1.35)
+}
+
+#[test]
+fn scalar_noise_matches_the_value_with_derivatives() {
+    for seed in [0, 2026, u32::MAX] {
+        for i in 0..2048 {
+            let unit = spread_of(seed, i);
+            for p in [unit, mul(unit, 31521.7), unit.map(f64::floor)] {
+                assert_eq!(value(seed, p).to_bits(), noise(seed, p).v.to_bits());
+            }
+        }
+    }
 }
 
 /// Rock parted along its joints: flat facets that lean each its own way and
@@ -427,6 +452,7 @@ pub struct Memo {
     valleys: drain::Network,
     scars: impact::Scars,
     lines: fault::Lines,
+    mounts: volcano::Neighbourhood,
 }
 impl Memo {
     /// Tells how far apart the places lie that a view asks for. Fields that no
@@ -1147,17 +1173,22 @@ impl Land<'_> {
                     .map_or(Fire::default(), |g| g.fire(self.seed, self.radius_m, at))
             };
             let ask: Option<&dyn Fn(V) -> Fire> = self.globe.is_some().then_some(&fire);
-            let raised = match self.globe {
-                Some(_) => {
-                    let here = fire(field);
-                    plains = Plains::at(self.seed, field, here);
-                    if here.near {
-                        volcanoes.raise(self.seed, self.radius_m, field, spacing, ask)
-                    } else {
-                        volcano::Raised::default()
-                    }
-                }
-                None => volcanoes.raise(self.seed, self.radius_m, field, spacing, ask),
+            let near = self.globe.is_none() || {
+                let here = fire(field);
+                plains = Plains::at(self.seed, field, here);
+                here.near
+            };
+            let raised = if near {
+                volcanoes.nearby(
+                    self.seed,
+                    self.radius_m,
+                    field,
+                    spacing,
+                    ask,
+                    memo.mounts.for_globe(self.globe),
+                )
+            } else {
+                volcano::Raised::default()
             };
             crust = raised.crust;
             height = raised.bury(height, self.relief_m);

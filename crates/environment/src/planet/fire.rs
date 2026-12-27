@@ -7,9 +7,9 @@
 //! same chain is a row of islands where it runs out to sea.
 //!
 //! What reaches a height uses only + - * /, square root and floor.
-use super::globe::{Globe, V, wave};
+use super::globe::{Globe, V, wave_value};
 use super::landform::spread_of;
-use super::{fade, landform::noise};
+use super::{fade, landform::value};
 
 /// The fire below a place.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -78,7 +78,7 @@ impl Globe {
             ];
             let s = dot(n, along);
             // The crust turned on its way, so no chain is straight.
-            let bend = noise(seed ^ 0x77e1, n.map(|x| x * 5.)).v;
+            let bend = value(seed ^ 0x77e1, n.map(|x| x * 5.));
             let y = dot(n, side) + (0.5 * any[0]) * s * s + 0.035 * bend;
             let age = (s / LONG).clamp(0., 1.);
             // Young volcanoes come in a crowd. Later ones stand in one row.
@@ -91,15 +91,15 @@ impl Globe {
             out.swell = out.swell.max(lift * (1. - 0.55 * age));
         }
         // The arc keeps its distance to the belt.
-        let b =
-            wave(seed, 1, field, 0.31 * radius_m).v + 0.3 * wave(seed, 2, field, 0.1 * radius_m).v;
+        let b = wave_value(seed, 1, field, 0.31 * radius_m)
+            + 0.3 * wave_value(seed, 2, field, 0.1 * radius_m);
         let off = (b - 0.2).abs();
         if off < 0.4 {
-            let group = wave(seed, 16, field, 0.12 * radius_m).v;
+            let group = wave_value(seed, 16, field, 0.12 * radius_m);
             let live = fade((group + self.fire - 0.42) / 0.2);
             let share = live * (1. - fade((off - 0.03) / 0.06));
             out.near |= group + self.fire > 0.;
-            let age = fade(0.45 + 1.1 * wave(seed, 17, field, 0.05 * radius_m).v);
+            let age = fade(0.45 + 1.1 * wave_value(seed, 17, field, 0.05 * radius_m));
             blend(share, age, 0.);
             out.swell = out.swell.max(0.8 * live * (1. - fade(off / 0.13)));
         }

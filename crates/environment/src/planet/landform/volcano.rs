@@ -62,6 +62,102 @@ const FINER: f64 = 0.42;
 const STARTS: u32 = 4;
 const PILE: usize = 24;
 
+/// One last cell per octave. At most 27 possible centres per cell. Positions
+/// depend only on the world and cell, never the distance of the last sample.
+#[derive(Debug, Default)]
+pub(super) struct Neighbourhood {
+    cells: [Cell; SIZES as usize],
+    globe: Option<super::Globe>,
+}
+impl Neighbourhood {
+    pub(super) fn for_globe(&mut self, globe: Option<super::Globe>) -> &mut Self {
+        if self.globe != globe {
+            self.globe = globe;
+            for cell in &mut self.cells {
+                cell.at = None;
+            }
+        }
+        self
+    }
+}
+#[derive(Debug, PartialEq)]
+struct Grid {
+    seed: u32,
+    radius_m: f64,
+    size: f64,
+    share: f64,
+    cell: [i64; 3],
+}
+#[derive(Debug, Default)]
+struct Cell {
+    at: Option<Grid>,
+    mounts: Vec<Centre>,
+}
+#[derive(Debug)]
+struct Centre {
+    off: f64,
+    on: V,
+    h: u32,
+    foot: f64,
+    fire: Option<Fire>,
+}
+impl Cell {
+    fn around(
+        &mut self,
+        c: [i64; 3],
+        seed: u32,
+        radius_m: f64,
+        size: f64,
+        share: f64,
+        octave: u32,
+    ) -> &mut [Centre] {
+        let key = Grid {
+            seed,
+            radius_m,
+            size,
+            share,
+            cell: c,
+        };
+        if self.at.as_ref() == Some(&key) {
+            return &mut self.mounts;
+        }
+        self.at = Some(key);
+        self.mounts.clear();
+        let cell = size / FILL;
+        for at in 0..27_i64 {
+            let id = [c[0] + at % 3 - 1, c[1] + at / 3 % 3 - 1, c[2] + at / 9 - 1];
+            // Most cells lie wholly above or below the ground.
+            let middle: V = std::array::from_fn(|a| (id[a] as f64 + 0.5) * cell);
+            let off = dot(middle, middle).sqrt() - radius_m;
+            // The query can move this bound by at most one metre.
+            // Recheck the original condition for each query below.
+            if off.abs() > 1.4 * cell + 2. {
+                continue;
+            }
+            let h = hash(seed ^ mix(0x7e11 + octave), id[0], id[1], id[2]);
+            if part(h, 0) >= share {
+                continue;
+            }
+            let o = spread(h);
+            let inside: V = std::array::from_fn(|a| middle[a] + 0.5 * o[a] * cell);
+            let on = mul(inside, radius_m / dot(inside, inside).sqrt().max(1e-9));
+            let gap = add(on, mul(inside, -1.));
+            if dot(gap, gap) > 0.25 * cell * cell {
+                continue;
+            }
+            let foot = 0.5 * size * (0.55 + 0.45 * part(h, 1));
+            self.mounts.push(Centre {
+                off,
+                on,
+                h,
+                foot,
+                fire: None,
+            });
+        }
+        &mut self.mounts
+    }
+}
+
 /// One draw from a hash, 0 to 1.
 fn part(h: u32, at: u32) -> f64 {
     f64::from(mix(h ^ mix(0x6d2b + at)) & 0xffff) * (1. / 65535.)
@@ -547,6 +643,26 @@ impl Volcanoes {
         if fire.is_some_and(|f| !f(field).near) {
             return Raised::default();
         }
+        self.nearby(
+            seed,
+            radius_m,
+            field,
+            spacing,
+            fire,
+            &mut Neighbourhood::default(),
+        )
+    }
+    /// The caller already checked the reach of the local fire. Only reuse
+    /// candidate centres, keeping the order, surface test and relief exact.
+    pub(super) fn nearby(
+        &self,
+        seed: u32,
+        radius_m: f64,
+        field: V,
+        spacing: f64,
+        fire: Option<&dyn Fn(V) -> Fire>,
+        area: &mut Neighbourhood,
+    ) -> Raised {
         let mut out = Grad::default();
         let mut crest = 0.;
         let mut crust = Crust::default();
@@ -561,32 +677,21 @@ impl Volcanoes {
             }
             let cell = size / FILL;
             let c = field.map(|x| (x / cell).floor() as i64);
-            for at in 0..27_i64 {
-                let id = [c[0] + at % 3 - 1, c[1] + at / 3 % 3 - 1, c[2] + at / 9 - 1];
-                // Most cells lie wholly above or below the ground.
-                let middle: V = std::array::from_fn(|a| (id[a] as f64 + 0.5) * cell);
-                let off = dot(middle, middle).sqrt() - radius_m;
+            let candidates =
+                area.cells[octave as usize].around(c, seed, radius_m, size, self.share, octave);
+            for centre in candidates {
+                let Centre {
+                    off, on, h, foot, ..
+                } = *centre;
                 if (off - away.clamp(-1., 1.)).abs() > 1.4 * cell {
                     continue;
                 }
-                let h = hash(seed ^ mix(0x7e11 + octave), id[0], id[1], id[2]);
-                if part(h, 0) >= self.share {
-                    continue;
-                }
-                let o = spread(h);
-                let inside: V = std::array::from_fn(|a| middle[a] + 0.5 * o[a] * cell);
-                let on = mul(inside, radius_m / dot(inside, inside).sqrt().max(1e-9));
-                let gap = add(on, mul(inside, -1.));
-                if dot(gap, gap) > 0.25 * cell * cell {
-                    continue;
-                }
                 let d = add(field, mul(on, -1.));
-                let foot = 0.5 * size * (0.55 + 0.45 * part(h, 1));
                 if dot(d, d) >= REACH * REACH * foot * foot {
                     continue;
                 }
                 // Whether it stands is asked at its middle, so none is cut off.
-                let own = fire.map(|f| f(on));
+                let own = fire.map(|f| *centre.fire.get_or_insert_with(|| f(on)));
                 let stands = match own {
                     Some(f) => self.wakes(seed, on, cell, h, f),
                     None => self.erupts(seed, on, cell, h),
@@ -1489,6 +1594,56 @@ mod tests {
         let [x, y] = super::super::turn(0.381_966_011_25 * f64::from(i));
         let k = 1. / (x * x + y * y).sqrt();
         [r * x * k, r * y * k, z].map(|x| x * radius_m)
+    }
+
+    #[test]
+    fn reuse_keeps_the_same_mounts_through_motion_and_world_changes() {
+        let mut area = Neighbourhood::default();
+        let bits = |r: Raised| {
+            let grad = |q: Grad| [q.v, q.g[0], q.g[1], q.g[2]].map(f64::to_bits);
+            (grad(r.height), grad(r.pile), r.crest.to_bits(), r.crust)
+        };
+        let mut active = 0;
+        for world_name in ["io", "arc"] {
+            let (radius, v) = world(world_name);
+            for i in 0..256 {
+                let base = place(radius, i, 256);
+                for (offset, spacing, seed) in [
+                    (0., 2., 5),
+                    (4., 128., 5),
+                    (-2., 4., 5),
+                    (4., 2., 17),
+                    (4., 2., 5),
+                ] {
+                    let p = add(base, [offset, 0., 0.]);
+                    let fresh = v.raise(seed, radius, p, spacing, None);
+                    let warm = v.nearby(seed, radius, p, spacing, None, &mut area);
+                    assert_eq!(bits(warm), bits(fresh));
+                    active += usize::from(warm.pile.v > 0.);
+                }
+            }
+        }
+        // The same cell can belong to a new planet with different magma.
+        let (radius, v) = world("arc");
+        for i in 0..64 {
+            let p = place(radius, i, 64);
+            for intensity in [0., 1., 0.] {
+                let globe = super::super::Globe {
+                    fire: intensity,
+                    ..Default::default()
+                };
+                let fire = |_: V| Fire {
+                    share: intensity,
+                    near: true,
+                    ..Fire::default()
+                };
+                let fresh = v.raise(5, radius, p, 4., Some(&fire));
+                let warm = v.nearby(5, radius, p, 4., Some(&fire), area.for_globe(Some(globe)));
+                assert_eq!(bits(warm), bits(fresh));
+            }
+        }
+        assert!(active > 0);
+        assert!(area.cells.iter().all(|c| c.mounts.len() <= 27));
     }
 
     #[test]
