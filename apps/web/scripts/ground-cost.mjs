@@ -1,5 +1,4 @@
-// What the ground costs in the running game: the time of a frame with its
-// tiles and without them, taken in turns. For measuring only, not for main.
+// What a frame costs in the running game, at fixed views. For measuring only, not for main.
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import fs from 'node:fs'
@@ -14,7 +13,7 @@ for (const { flight, views } of plan) {
   page.on('console', (m) => /ERROR:|context/.test(m.text()) && console.log(label, m.text().slice(0, 200)))
   try {
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/sandbox.html?flight=${flight}`)
-    await page.waitForSelector('[data-scenery=whole]', { timeout: 240000 })
+    await page.waitForSelector('[data-scenery=whole]', { timeout: 400000 })
     await page.keyboard.press('h')
     await page.keyboard.press('p')
     await page.evaluate(() => {
@@ -43,16 +42,14 @@ for (const { flight, views } of plan) {
           }
           requestAnimationFrame(f)
         })
-        const mask = new Map(), got = [[], []]
-        const show = (on) => { for (const m of __scene.meshes) if (/ecology$/.test(m.material?.name ?? '')) { if (!mask.has(m)) mask.set(m, m.layerMask); m.layerMask = on ? mask.get(m) : 0 } }
-        for (let k = 0; k < 8; k++) { show(k % 2 === 0); await run(250); got[k % 2].push(await run(900)) }
-        show(true)
-        const mid = (a) => a.sort((x, y) => x - y)[a.length >> 1]
-        return [mid(got[0]), mid(got[1])]
+        await run(400)
+        const got = []
+        for (let k = 0; k < 5; k++) got.push(await run(1200))
+        return got.sort((a, b) => a - b)
       })
       await page.waitForTimeout(600)
       await page.screenshot({ path: `${shots}/${label}-${name}.jpg`, type: 'jpeg', quality: 88 })
-      console.log(label, name, 'frame', out[0].toFixed(1), 'without', out[1].toFixed(1), 'ground', (out[0] - out[1]).toFixed(1))
+      console.log(label, name, 'best', out[0].toFixed(1), 'middle', out[2].toFixed(1))
     }
   } catch (e) { console.log(label, flight, 'FAILED', e.message.slice(0, 200)) }
   await page.close()

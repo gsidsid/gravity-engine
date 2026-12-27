@@ -1,5 +1,6 @@
 import type {Scene} from '@babylonjs/core/scene'
 import {substancesReady} from '../light/substance'
+import {warm} from './rehearse'
 import {advance,type Slices} from './slices'
 
 /** Seconds over which new scenery takes shape. */
@@ -34,10 +35,11 @@ export function drawable(scene:Scene){
  return all
 }
 /** Whether all meshes made before a moment can be drawn. Asking also starts
- * their shaders. */
-function readyBefore(scene:Scene,mark:number){
- const all=scene.meshes
- scene.meshes=all.filter(mesh=>mesh.uniqueId<mark)
+ * their shaders, a few at a time while somebody watches. */
+function readyBefore(scene:Scene,mark:number,watched:boolean){
+ const all=scene.meshes,early=all.filter(mesh=>mesh.uniqueId<mark)
+ if(watched&&!warm(early))return false
+ scene.meshes=early
  try{return scene.isReady()}finally{scene.meshes=all}
 }
 /** Add scenery to a view that is already on screen, out of sight and a few
@@ -96,8 +98,8 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
        // of the ground come first, and those of later parts last.
        // Going through all meshes takes a while, so not with every piece.
        if(!trying&&performance.now()>=warmed){
-         ready=readyBefore(scene,mark||Infinity)&&substancesReady(scene)
-         if(ready&&coming.length>1)scene.isReady()
+         ready=readyBefore(scene,mark||Infinity,seen)&&substancesReady(scene)
+         if(ready&&coming.length>1)warm(scene.meshes)
          warmed=performance.now()+135
        }
        // One that never comes must not hide the rest for good.

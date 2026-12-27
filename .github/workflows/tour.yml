@@ -32,10 +32,12 @@ jobs:
       - run: |
           cd apps/web
           use(){ git checkout $1 -- src/sandbox; }
-          use b16c8b731ac1e76adb3095e93488e15229fd751e; node scripts/ground-cost.mjs new shots | tee -a time.log
-          use 78a2c3089aa4e80b1f632e2e314640a147a196b5; node scripts/ground-cost.mjs old shots | tee -a time.log
-          use b16c8b731ac1e76adb3095e93488e15229fd751e; python3 scripts/ground-variant.py solid; node scripts/ground-cost.mjs solid shots | tee -a time.log
-          use b16c8b731ac1e76adb3095e93488e15229fd751e; python3 scripts/ground-variant.py bare; node scripts/ground-cost.mjs bare shots | tee -a time.log
+          use 79a5504325737fbd8802bf343e082d2acf75f48d; node scripts/ground-cost.mjs main shots | tee -a time.log
+          use 498e38cf3ba22a76042d297573dbddde8356fe61; node scripts/ground-cost.mjs solid shots | tee -a time.log
+          use 332f173971434cc4822a6ecdbebce1c4d652337d; node scripts/ground-cost.mjs both shots | tee -a time.log
+          use 332f173971434cc4822a6ecdbebce1c4d652337d; node scripts/ground-cost.mjs both2 shots | tee -a time.log
+          use 498e38cf3ba22a76042d297573dbddde8356fe61; node scripts/ground-cost.mjs solid2 shots | tee -a time.log
+          use 79a5504325737fbd8802bf343e082d2acf75f48d; node scripts/ground-cost.mjs main2 shots | tee -a time.log
           echo "::notice title=ground::$(tr '\n' ';' < time.log)"
       - uses: actions/upload-artifact@v7
         if: always()
