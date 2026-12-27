@@ -73,6 +73,11 @@ float landAt(vec3 n,float wide){
 }
 `
 
+export const film=`vec3 film(vec3 light){
+  vec3 v=pow(1.-exp(-5.6*light),vec3(1./2.2));
+  return mix(v,v*v*(3.-2.*v),.8);
+}`
+
 export const planetView=`
 uniform highp sampler2DArray tileColour;
 uniform highp sampler2D baseColour;
@@ -81,10 +86,7 @@ uniform highp sampler2D wayMap;
 uniform mat4 wayView;
 uniform float wayDrawn;
 ${heightView}
-vec3 film(vec3 light){
-  vec3 v=pow(1.-exp(-5.6*light),vec3(1./2.2));
-  return mix(v,v*v*(3.-2.*v),.8);
-}
+${film}
 
 // A map between its samples, smooth to the second order (Sigg and Hadwiger, GPU
 // Gems 2). Straight lines between samples would show their grid. \`on\` counts samples.

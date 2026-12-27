@@ -142,6 +142,14 @@ export type CloudCover = {
   /** The lens in the chart that the wind moves, and its height, km. */ lens: Vector3
   /** The clouds as this frame's camera sees them, once they are drawn. */ view?: CloudView
   /** The middle of the planet from the lens, metres, and the height of the lens. */ planet?: Vector4
+  /** The planet with its air and clouds, where it takes over from the drawn ground:
+   * from the first of these distances, and alone beyond the second, km. */ land?: {
+    camera: Camera
+    light: BaseTexture
+    toScreen: Matrix
+    reach: readonly [number, number]
+    /** How much of that counts already. */ amount: number
+  }
 }
 export type CloudView = {
   camera: Camera

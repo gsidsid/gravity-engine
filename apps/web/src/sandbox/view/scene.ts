@@ -24,6 +24,7 @@ import {takeTurns} from './compile'
 import {askForCopies} from './rehearse'
 import {advance,finish,wait,type Built,type Slices} from './slices'
 import {Mesh} from '@babylonjs/core/Meshes/mesh'
+import {createHandover} from './handover'
 import {captureHorizon} from '../vessel/environment'
 import {createEffects} from '../particles'
 import {createWreckage} from '../particles/wreckage'
@@ -212,6 +213,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  }
  let ctrl:Controls={view:'flight',camera:'track',pod:'freight',power:0,running:true,shield:0}
  let form:Controls['hull']
+ const handover=createHandover()
+ // Whether the drawn ground stands, and whether the planet has its maps, as of the last frame.
+ let landed=false,mapped=false
  let loaded='',previousView='',elapsed=0,previous=performance.now(),ready=false
  let oldMap=false,forceFocus=true,priorBand:Band='ship'
  let exterior:Lens={alpha:2.28,beta:1.08,radius:60,roll:-.88,fov:.72}
@@ -387,7 +391,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   }
   const following=roadside.apply(lens,exterior,surface?.fleet,seat,
      altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
-  const seated=flight&&lens.seat>0,low=flight&&lens.height<7500&&lens.range<11500
+  const land=handover({height:lens.height,range:lens.range,standing:flight&&(site||landed),mapped,seconds:dt})
+  const seated=flight&&lens.seat>0,low=flight&&land.ground
   const factor=inFlight?lens.factor:1
   const near=inFlight&&lens.range<6900
   if(inFlight){
@@ -526,6 +531,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)
   const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated)
   sounding=planetScene?.sounding
+  landed=!!planetScene?.ready
   if(night)scene.fogColor.set(.045,.079,.118)
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
@@ -539,8 +545,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // Longitude below the ship.
   const meridian=phi-time*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
-  planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
-   {from:craft.state.position_m,project:horizon.project})
+  mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
+   {from:craft.state.position_m,project:horizon.project},low&&!stationView?land.share:undefined)
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
   if(toGlass!==projected){
