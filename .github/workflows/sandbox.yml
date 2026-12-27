@@ -1,4 +1,4 @@
-name: Capital piercap study
+name: Capital gantryroof study
 on:
   workflow_dispatch:
 permissions:
@@ -32,46 +32,53 @@ jobs:
           run-id: 52114747806
           name: capital-worker
           path: apps/web/src/pkg
-      - name: New clearance
+      - name: Load drydock
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52114747806
+          name: drydock-spaceport
+          path: drydock
+      - name: Shape
         if: success() || failure()
         shell: bash
         run: |
-          node apps/web/scripts/terminal-clearance.mjs |tee bounds.txt
-      - name: Launch doors
+          case "spaceport" in
+          spaceport) SITE=alpine;;
+          snowport) SITE=ice;;
+          dustport) SITE=badlands;;
+          esac
+          node tools/capital/harbours/smith.mjs assemblies "$SITE" |tee smith.txt
+      - name: Interlock
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/c4skin.mjs |tee doors.txt
-      - name: Lips
+          case "spaceport" in
+          spaceport) SITE=alpine;;
+          snowport) SITE=ice;;
+          dustport) SITE=badlands;;
+          esac
+          node --max-old-space-size=6500 tools/capital/harbours/junctions.mjs "$SITE" primary |tee joins.txt
+      - name: Registry
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/harbours/headwall.mjs|tee ends.txt
-      - name: Release
+          node apps/web/src/sandbox/citykit/harbours/survey.mjs
+      - name: Clear
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/lifetime.mjs|tee history.txt
-      - name: Threshold
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/orbits/counters.mjs|tee counters.txt
+          node tools/capital/harbours/siting.mjs "spaceport" drydock/surveys drydock/regional|tee sits.txt
       - name: Types
         if: success() || failure()
         shell: bash
         run: |
           apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
-      - name: Kilns
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/summits/copper.mjs|tee copper.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: piercap
+          name: gantryroof
           retention-days: 2
           path: |
             *.txt
-            apps/web/src/sandbox/urban/admiralty/headroom.json
+            apps/web/src/sandbox/urban/admiralty/anchorages.json
