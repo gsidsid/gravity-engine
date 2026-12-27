@@ -43,10 +43,9 @@ class Lattice extends Buffer {
   restore() { super._rebuild() }
 }
 
-/** UV and twelve packed channels including the four fade channels.
- * Clipped grids have their own positions and indices. */
-const surfaceBytes = 2 * 4 + 12 * 4,
-  positionBytes = 3 * 4,
+/** Twelve packed channels including the four fade channels. Clipped
+ * grids have their own positions and indices. */
+const positionBytes = 3 * 4,
   budget = 160 * 1024 * 1024,
   reserve = 128
 /** Jobs on their way at any moment, and starts across one render interval. */
@@ -110,6 +109,8 @@ export function createTiles(
   const engine = scene.getEngine()
   const indices = tileIndices()
   const grid = ledger?.texture ? new Lattice(engine, tileLattice(), false, 3) : undefined
+  // Unusual surveys without an aligned axis retain explicit coordinates.
+  const surfaceBytes = 12 * 4 + (ledger?.axis ? 0 : 2 * 4)
   const tileBytes = (surfaceBytes + (grid ? 0 : positionBytes)) * corners
   let gpuBytes = indices.byteLength + (grid ? corners * positionBytes : 0), resident = 0
   let index = engine.createIndexBuffer(indices)
@@ -346,7 +347,7 @@ export function createTiles(
       n.position = position.slice()
       shape.setVerticesBuffer(new VertexBuffer(engine, n.position, 'position', { updatable: true }), count)
     }
-    shape.setVerticesBuffer(
+    if (!ledger?.axis) shape.setVerticesBuffer(
       new VertexBuffer(engine, exposure(position), 'uv', { updatable: false }),
       count,
     )
@@ -1143,6 +1144,7 @@ export function createTiles(
   // an empty placeholder, so replace it with one shared grid on restoration.
   const restored = engine.onContextRestoredObservable.add(() => {
     grid?.restore()
+    ledger?.restoreAxis?.()
     const lost = index
     index = engine.createIndexBuffer(indices)
     for (const n of [...nodes.values(), ...provisional.values()]) {

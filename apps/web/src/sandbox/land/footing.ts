@@ -8,8 +8,8 @@ import { cell, finest, quads, spacing, surveyLevel } from './tile.ts'
 const side = quads + 1
 /** Tiles in one row of the texture, and rows of tiles. */
 export const across = 32,
-  // At 56 bytes per vertex the 160 MiB budget fits 668 complete grids.
-  down = 21
+  // At 48 bytes per vertex the 160 MiB budget fits 780 complete grids.
+  down = 25
 export const slots = across * down
 /** Cells of the finest level along one side of the whole ground. */
 export const span = 2 << surveyLevel()
@@ -22,6 +22,45 @@ export const height = below + span
 export const insetWidth = 1024
 export const insetColumn = width - insetWidth
 export const insetStride = insetWidth / 16
+
+// Both survey axes have the same non-linear spacing. A recentering only
+// translates them. Put the inverse map in the unused columns between
+// the largest port chart and the 4x4 inset tables, once per landscape.
+// Survey knots are multiples of an 8 m cell. Linear interpolation is
+// exact even for a new vertex cut through a foundation or a 2 m contact.
+export const axisColumn = 2 << surveyLevel(true)
+export const axisWidth = 512
+
+export function surveyAxis(east: Float64Array, south = east) {
+  const n = east.length
+  if (n < 2 || n !== south.length || axisColumn + axisWidth > insetColumn) return
+  const extent = (east[n-1] - east[0]) / cell
+  if (!Number.isInteger(extent) || extent < 1 || extent >= axisWidth * span) return
+  const rows = Math.ceil((extent + 1) / axisWidth)
+  const values = new Float32Array(rows * axisWidth)
+  for (let i = 1, a = 0; i < n; i++) {
+    const b = (east[i] - east[0]) / cell
+    if (!Number.isInteger(b) || b <= a || b > extent || south[i] - south[0] !== b * cell) return
+    for (let k = a; k < b; k++) values[k] = (i - .5 + (k-a)/(b-a)) / n
+    a = b
+  }
+  values[extent] = (n - .5) / n
+  return { values, extent, x: east[0], z: south[0] }
+}
+
+export const surveyAddress = `
+uniform vec3 surveyGrid;
+float surveyValue(int i){
+  return texelFetch(terrain,ivec2(${axisColumn}+(i&${axisWidth-1}),${below}+i/${axisWidth}),0).r;
+}
+float surveyCoordinate(float d){
+  float a=clamp(d/${cell}.0,0.,surveyGrid.z);
+  int i=int(a);
+  float u=surveyValue(i);
+  if(a==float(i))return u;
+  return mix(u,surveyValue(i+1),fract(a));
+}
+`
 
 export type Shown = { level: number; x: number; z: number; slot: number }
 

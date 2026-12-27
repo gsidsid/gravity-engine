@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { below, chart, corner, height, slots, slotting, span, width } from './footing.ts'
+import { axisColumn, axisWidth, insetColumn, surveyAxis, below, chart, corner, height, slots, slotting, span, width } from './footing.ts'
 import { cell, quads, surveyLevel } from './tile.ts'
 
 const at = (map, x, z) =>
@@ -69,4 +69,37 @@ test('port atlas slots extend through all four distant quadrants without wrappin
   chart([{ level: 0, x: -256, z: 255, slot: 9 }], map)
   assert.equal(map[(n - 1) * n], 10)
   assert.equal(map.reduce((s, v) => s + v), 10)
+})
+
+test('one inverse survey table preserves the old lighting coordinates across the full moving chart', () => {
+  assert.ok(axisColumn >= 2 << surveyLevel(true) && axisColumn + axisWidth <= insetColumn)
+  assert.ok(slots >= Math.floor(160*1024*1024/((65**2+256)*48)))
+  const axis = start => Float64Array.from({length:353}, (_,k) => {
+    const i=k-176
+    const far=Math.max(0,Math.abs(i)-40)
+    return start + cell*(i + Math.sign(i)*Math.round((2568-176)*(far/136)**3))
+  })
+  const east=axis(12288), south=axis(-1536), table=surveyAxis(east,south)
+  assert.ok(table && table.values.length<=axisWidth*span)
+  assert.equal(table.extent,5136)
+  assert.deepEqual(surveyAxis(axis(-131072),axis(131072)).values,table.values)
+  for(const [line,origin] of [[east,table.x],[south,table.z]]){
+    let i=0
+    for(let k=-4;k<=table.extent*4+4;k++){
+      // Includes skirt vertices, sub-cell grids and the clipped edges.
+      const x=origin+(k+.125)*2
+      while(i+2<line.length && line[i+1]<=x)i++
+      const within=Math.max(0,Math.min(1,(x-line[i])/(line[i+1]-line[i])))
+      const expected=(i+.5+within)/line.length
+      const q=Math.max(0,Math.min(table.extent,(x-origin)/cell))
+      const a=Math.floor(q)
+      const actual=table.values[a]+(table.values[Math.ceil(q)]-table.values[a])*(q-a)
+      assert.ok(Math.abs(expected-actual)<4e-8)
+    }
+  }
+  // Explicit UVs remain available for an unaligned or asymmetric survey.
+  south[128]++
+  assert.equal(surveyAxis(east,south),undefined)
+  assert.equal(surveyAxis(Float64Array.of(0,3,8)),undefined)
+  assert.equal(surveyAxis(Float64Array.of(0,16,8)),undefined)
 })

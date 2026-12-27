@@ -28,6 +28,7 @@ import { bedTexels, litterMetres, litterTexels, mapMetres, mapTexels, strew } fr
 import type { RubbleData, RubbleKey } from './rubble'
 import type { Rocks } from './rockface'
 import { bindSurface, type Cut } from '../berths/foundations'
+import { surveyAxis } from './footing'
 import { footings } from './footings'
 import { cell, quads, tileUV, type TileData, type TileKey } from './tile'
 import { lawned, stands } from './stands'
@@ -164,7 +165,8 @@ export function createLand(
     guide.metadata = { districts: data.districts }
     if (settlement) settlement.guide = guide
   }
-  const ledger = ask ? footings(scene, data.port) : undefined
+  const axis = ask ? surveyAxis(data.axis, data.south) : undefined
+  const ledger = ask ? footings(scene, data.port, axis) : undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
   /** Stumps and logs in still water. */
@@ -231,6 +233,7 @@ export function createLand(
       'pebbledFrame',
       'smallest',
       ...(tiled ? ['tileAt', 'eased', 'surfaceAt'] : ledger ? ['contactBounds', 'contactShare'] : []),
+      ...(tiled && axis ? ['surveyGrid'] : []),
       ...(charted ? ['chartAt'] : []),
     ]
     if (site) uniforms.push('apronBounds', 'apronCorner')
@@ -245,13 +248,14 @@ export function createLand(
         defines: [
           ...defines,
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
+          ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
           ...(cut ? ['#define CUT'] : []),
           ...(charted ? [rays ? '#define CHARTED' : '#define FORWARD_CHART'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
         attributes: [
-          ...['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state', 'burnt'],
+          ...['position', 'normal', 'climate', ...(tiled && axis ? [] : ['uv']), 'pasture', 'arid', 'earth', 'state', 'burnt'],
           ...(tiled ? ['farNormal', 'farPasture', 'farArid', 'farState', 'shape'] : []),
         ],
         uniforms,
@@ -282,6 +286,7 @@ export function createLand(
     if (guide) slopes.setTexture('guideways', guide)
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     if (ledger) slopes.setTexture('terrain', ledger.texture)
+    if (tiled && axis) slopes.setVector3('surveyGrid', new Vector3(axis.x, axis.z, axis.extent))
     slopes.backFaceCulling = false
     slopes.setVector2('lay', new Vector2(...prevailing(data)))
     slopes.setVector2('season', new Vector2(...seasonOf(data)))

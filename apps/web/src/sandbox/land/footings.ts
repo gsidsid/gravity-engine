@@ -5,14 +5,14 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
-import { below, chart, corner, insetColumn, insets, insetStride, insetWidth, slotting, width, type Shown } from './footing'
+import { axisColumn, axisWidth, type surveyAxis, below, chart, corner, insetColumn, insets, insetStride, insetWidth, slotting, width, type Shown } from './footing'
 import { quads, surveyLevel, type TileKey } from './tile'
 
 /** A tile with its heights, row by row. */
 export type Drawn = TileKey & { heights: Float32Array; source?: [number, number] }
 export type Footings = ReturnType<typeof footings>
 /** The heights that plants and stones stand on, 12 MB on the graphics card. */
-export function footings(scene: Scene, port = false) {
+export function footings(scene: Scene, port = false, axis?: ReturnType<typeof surveyAxis>) {
   const span = 2 << surveyLevel(port)
   const engine = scene.getEngine() as Engine
   const texture = RawTexture.CreateRTexture(
@@ -33,9 +33,15 @@ export function footings(scene: Scene, port = false) {
   let complete = false
   const write = (data: Float32Array, x: number, y: number, w: number, h = w) =>
     engine.updateTextureData(texture.getInternalTexture()!, data, x, y, w, h)
+  const restoreAxis = () => {
+    if (axis) write(axis.values, axisColumn, below, axisWidth, axis.values.length / axisWidth)
+  }
+  restoreAxis()
   write(map, 0, below, span)
   return {
     texture,
+    axis,
+    restoreAxis,
     release(tile: Drawn) {
       if (tile.source && tile.level >= 0) {
         const x = (tile.x << tile.level) + span / 2, z = (tile.z << tile.level) + span / 2

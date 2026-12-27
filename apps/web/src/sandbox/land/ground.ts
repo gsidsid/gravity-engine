@@ -8,7 +8,7 @@ import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
 import { morphGLSL, quads } from './tile'
-import { footing } from './footing'
+import { footing, surveyAddress } from './footing'
 import { rimWidth } from './morph'
 import { crag } from './crag'
 import { mereGLSL } from './mere'
@@ -33,7 +33,9 @@ export const vertexSource =
   `
 attribute vec3 position;
 attribute vec4 normal;
+#ifndef SURVEY_AXIS
 attribute vec2 uv;
+#endif
 attribute vec4 climate,pasture,arid,earth,state,burnt;
 #ifdef TILED
 attribute vec4 shape;
@@ -41,6 +43,9 @@ attribute vec4 farNormal,farPasture,farArid,farState;
 uniform vec3 tileAt;uniform vec4 eased,aperture;
 uniform highp sampler2D terrain;
 uniform vec2 surfaceAt;
+#ifdef SURVEY_AXIS
+${surveyAddress}
+#endif
 #elif defined(CONTACT_GROUND)
 ${footing}
 uniform vec4 contactBounds;
@@ -69,7 +74,12 @@ void main(){
   float share=contactShare*smoothstep(0.,${rimWidth},min(rim.x,rim.y));
   if(share<1.)vertex.y=mix(drawnGround(position.xz,position.y),position.y,share);
 #endif
+#ifdef SURVEY_AXIS
+  vec2 localGrid=vertex.xz-surveyGrid.xy;
+  illuminate(vertex,vec2(surveyCoordinate(localGrid.x),surveyCoordinate(localGrid.y)));
+#else
   illuminate(vertex,uv);
+#endif
   // Far ground sinks with the planet. Its texture and light stay in place.
   vec3 sunk=vertex;
   sunk.y-=fall((world*vec4(vertex,1.)).xyz);
