@@ -437,7 +437,7 @@ export function createLand(
       aperture.setAll(0)
       return
     }
-    const high = (fine = refine(data, geometry, input, tiles?.height))
+    const high = (fine = refine(data, geometry, input, tiles?.height, fine))
     const { east, south } = input
     const end = east.length - 1
     if (ledger) {
@@ -447,7 +447,7 @@ export function createLand(
       contact.setVector4('contactBounds', Vector4.FromArray(limits))
       for (let k = 0; k < high.heights.length; k++) high.position[3 * k + 1] = input.vertices[4 * k]
     }
-    bindSurface(patch, high, dug)
+    bindSurface(patch, high, dug, true)
     growth?.place(high)
     // Retain only a narrow overlap at the shared, undisplaced edge.
     const overlap = Math.min(0.19, (east[1] - east[0]) * 0.5)
