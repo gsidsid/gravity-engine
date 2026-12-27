@@ -9,7 +9,7 @@
 //! dunes. Everything is a change of the height above the liquid, so the forms
 //! follow the shore by themselves and any tile can be sampled alone.
 use super::shore::{Shores, Strand};
-use super::{V, mul, noise, ramp};
+use super::{V, mul, ramp, value};
 
 /// Highest cliff, in metres.
 const CLIFF_M: f64 = 42.;
@@ -94,15 +94,15 @@ fn bump(x: f64) -> f64 {
 }
 
 fn cliff(seed: u32, field: V) -> f64 {
-    let hard = noise(seed ^ 0x2b7d_90c1, mul(field, 1. / 5200.)).v
-        + 0.35 * noise(seed ^ 0x6e02_1fb3, mul(field, 1. / 1100.)).v;
+    let hard = value(seed ^ 0x2b7d_90c1, mul(field, 1. / 5200.))
+        + 0.35 * value(seed ^ 0x6e02_1fb3, mul(field, 1. / 1100.));
     ramp(hard, 0.05, 0.22)
 }
 
 impl Coast {
     fn at(shores: &Shores, seed: u32, field: V, above: f64, lie: Lie) -> Self {
         let fall = lie.fall;
-        let of = |salt: u32, metres: f64| noise(seed ^ salt, mul(field, 1. / metres)).v;
+        let of = |salt: u32, metres: f64| value(seed ^ salt, mul(field, 1. / metres));
         let cliff = cliff(seed, field);
         let calm = of(0x4a91_c36d, 6400.) + 0.25 * of(0x0f5e_88d7, 1500.);
         // Where the land is almost level, waves are spent before they arrive.
@@ -232,7 +232,7 @@ impl Shores {
         let c = Coast::at(self, seed, field, above, lie);
         let h = c.form(self, above);
         let grade = (c.form(self, above + 0.2) - c.form(self, above - 0.2)) / 0.4;
-        let patch = noise(seed ^ 0x77b1_04cd, mul(field, 1. / 23.)).v;
+        let patch = value(seed ^ 0x77b1_04cd, mul(field, 1. / 23.));
         let sand = if above > 0. {
             // Dunes are half bare and half held by grass.
             let dune = ramp(c.dunes_m[0].max(c.dunes_m[1]), 1., 3.);
@@ -266,7 +266,7 @@ impl Shores {
         if !(-0.6..1.5).contains(&h) {
             return 0.;
         }
-        let of = |salt: u32, metres: f64| noise(seed ^ salt, mul(field, 1. / metres)).v;
+        let of = |salt: u32, metres: f64| value(seed ^ salt, mul(field, 1. / metres));
         let hollow = of(0x2ee9_a70d, 38.) - 0.25 * of(0x0b8e_f217, 83.);
         ramp(h, -0.6, 0.) * (1. - ramp(h, 0.9, 1.5)) * (0.25 + 0.75 * ramp(hollow, -0.1, 0.4))
     }

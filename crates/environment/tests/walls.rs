@@ -154,7 +154,9 @@ fn a_parent_tile_and_its_children_can_visit_the_coast_in_either_order() {
         for i in -8..=8 {
             let offset = east * (32. * f64::from(i));
             let at = (up * first.definition().radius_m + offset).normalize();
-            let levels = [512., 256., 128., 64., 32., 16., 8., 0.25];
+            let levels = [
+                24_544., 1953., 976., 512., 256., 128., 64., 32., 16., 8., 0.25,
+            ];
             let descent = levels.map(|step| first.view(at, step, &mut a).unwrap());
             for (step, expected) in levels.into_iter().zip(descent).rev() {
                 assert_eq!(second.view(at, step, &mut b).unwrap(), expected);
@@ -164,6 +166,31 @@ fn a_parent_tile_and_its_children_can_visit_the_coast_in_either_order() {
                 );
             }
         }
+    }
+}
+
+/// A centre and a coverage sample of the 256-wide chart. Both lie above
+/// deep water. At this scale ice raises them just short of the tide line.
+/// An unguarded broad section exposed dry land and moved the apparent bed
+/// by over 800 metres even though the survey moved by less than a metre.
+#[test]
+fn orbital_ice_keeps_the_submerged_plain_and_does_not_rewrite_a_survey() {
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+    let (first, second) = (globe(), globe());
+    let (mut a, mut b) = (Memo::default(), Memo::default());
+    let step = TAU / 256.;
+    let spacing = step * first.definition().radius_m;
+    for (x, y) in [(245., 46.), (157.375, 42.375)] {
+        let (z, r) = ((y + 0.5) * step - FRAC_PI_2).sin_cos();
+        let (s, c) = ((x + 0.5) * step - PI).sin_cos();
+        let n = Vec3::new(r * c, r * s, z);
+        let orbital = first.view(n, spacing, &mut a).unwrap();
+        let plan = second.planning_height(n, spacing, &mut b).unwrap();
+        assert!(first.plain_m(n) < -800. && (11.0..12.0).contains(&plan));
+        assert_eq!(orbital.height_m.to_bits(), plan.to_bits());
+        assert_eq!(second.view(n, spacing, &mut b).unwrap(), orbital);
+        assert_eq!(first.planning_height(n, spacing, &mut a).unwrap(), plan);
     }
 }
 
