@@ -29,6 +29,8 @@ For the same development server and a freshly built worker in one command, run `
 
 Vite prepares a port's roads, leases and contact geometry on its first visit. Allow tens of seconds after a clean clone or a worker change, longer with debug builds. Preparation runs outside the browser. The terminal reports progress and reloading the page shares an unfinished job. Flights away from a port can start immediately. A later visit reuses the verified files under `apps/web/artifacts/port-packages/`, including after a server restart.
 
+The orbital view adds each approached city to its overview in the same flight. Vite saves that city's surface coverage and rooftop heights in `apps/web/artifacts/port-coverage/`. A visit to one port leaves the others unbuilt.
+
 For a full local release, `npm run build` and `vite build` prepare missing ports in parallel when resources allow, then include their surveyed coverage and skyline textures. Only the approached port downloads its full survey. Keep both `artifacts/` and `src/pkg/` out of Git. For fixture runs, `GRAVITY_PACKAGE_ROADS=0` skips new port bakes. CI and embedded Vite servers default to this fast path and can opt in with `GRAVITY_PACKAGE_ROADS=1`.
 
 Rebuild the flight worker when its Rust sources or dependencies change. Git leaves the generated `src/pkg` in place when you switch branches, so a stale build can report a missing export such as `skin`. Use `GRAVITY_WASM_PROFILE=release tools/wasm.sh` for frame-rate measurements. The multiplayer SDK builds its own worker in `tools/sdk.sh`.

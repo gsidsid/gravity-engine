@@ -29,26 +29,28 @@ export function cityQueue(root: string, log: (line: string) => void, lanes = cit
   const active = new Set<Worker>()
   const slots = Array.from({ length: lanes }, () => Promise.resolve())
   let next = 0, closed = false
-  function prepare({ theme, revision }: { theme: string, revision: string }) {
-    const known = jobs.get(revision)
+  function prepare({ theme, revision }: { theme: string, revision: string }, coverage?: string) {
+    const id = coverage ? revision + '/' + coverage : revision
+    const label = theme + (coverage ? ' orbital survey' : ' port')
+    const known = jobs.get(id)
     if (known) return known
     const index = next++ % slots.length
     const job = slots[index].then(() => new Promise<void>((done, fail) => {
       if (closed) return fail(Error('City preparation stopped'))
-      log('Preparing ' + theme + ' port once for this flight worker…')
-      const worker = new Worker(script, { workerData: { root, revision } })
+      log('Preparing ' + label + ' once for this flight worker…')
+      const worker = new Worker(script, { workerData: { root, revision, coverage } })
       active.add(worker)
       worker.once('error', fail)
       worker.once('exit', code => {
         active.delete(worker)
-        if (closed || code) fail(Error('Could not prepare ' + theme + ' port'))
+        if (closed || code) fail(Error('Could not prepare ' + label))
         else {
-          log('Prepared ' + theme + ' port')
+          log('Prepared ' + label)
           done()
         }
       })
-    })).finally(() => jobs.delete(revision))
-    jobs.set(revision, job)
+    })).finally(() => jobs.delete(id))
+    jobs.set(id, job)
     slots[index] = job.catch(() => {})
     return job
   }

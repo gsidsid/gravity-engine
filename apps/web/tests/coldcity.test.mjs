@@ -5,8 +5,11 @@ import { registerHooks } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { gunzipSync } from 'node:zlib'
 import { cityLanes, cityPackages } from '../scripts/prepareCities.ts'
-import { developmentRoads, releaseRoads } from '../scripts/releaseRoads.ts'
+import { developmentRoads, releaseDistricts, releaseRoads } from '../scripts/releaseRoads.ts'
+import { districtMip } from '../scripts/cityFootprint.ts'
+import { ports } from '../src/sandbox/simulation/home.ts'
 import { worldFor, siteFor } from '../src/sandbox/simulation/worlds.ts'
 
 test('direct Vite and local npm use the same package policy, respecting CI and embedded servers', () => {
@@ -156,6 +159,59 @@ test('an invalid preparation response cannot authorize even a syntactically comp
   }
   request.mock.mockImplementation(async () => new Response(null, { status: 503 }))
   assert.equal(await prepareRelease(entry, signal), undefined)
+})
+
+test('a local approach prepares its own exact orbital layer and preserves earlier visits', async t => {
+  const { root, calls, plans, request, logs } = fixture(t)
+  const pkg = join(root, 'src/pkg/gravity.js')
+  const script = readFileSync(pkg, 'utf8').replace('return new TextEncoder().encode(key)', `
+    const town = { capital: { wards: [[0,0,250,220,0,0,1,0,0,0]], houses: [] },
+      urban: [[-30,0,13,23,0,102,1,0]] }
+    const body = Buffer.from(JSON.stringify([1,0,0,0,town]))
+    const header = Buffer.alloc(4)
+    header.writeUInt32LE(4+body.length)
+    return Buffer.concat([header,body])
+  `)
+  writeFileSync(pkg, script)
+  for (const name of ['aloft', 'urban']) mkdirSync(join(root, 'src/sandbox', name))
+  const id = join(root, 'src/sandbox/aloft/districtPlans.ts')
+  const code = 'districts: Plan | undefined = undefined'
+  writeFileSync(id, code)
+  writeFileSync(join(root, 'scripts/cityFootprint.ts'), 'pixels')
+  const chart = join(root, 'src/sandbox/urban/chart.ts')
+  writeFileSync(chart, 'projection')
+  const maps = releaseDistricts()
+  await maps.configResolved({ root, command: 'serve' })
+  const plan = JSON.parse((await maps.transform(code, id)).split(' = ')[1])
+  assert.equal(plan.local, true)
+  const load = async url => Buffer.from(await (await request(url)).arrayBuffer())
+  const blank = gunzipSync(await load(plan.overview))
+  assert.equal(blank.some(Boolean), false)
+  assert.equal(existsSync(calls), false)
+  const copper = ports.findIndex(p => p.layout === 'badlands'), ice = ports.findIndex(p => p.layout === 'ice')
+  const url = plan.sites[copper]
+  assert.equal((await request(url, 'POST')).status, 404)
+  assert.equal((await request(plan.overview + '/99')).status, 404)
+  const entry = Object.values(plans()).find(p => p.url.includes('/badlands/'))
+  const [detail, full, flight] = await Promise.all([load(url), load(plan.overview + '/' + copper), request(entry.prepare)])
+  assert.equal(flight.status, 200)
+  assert.equal(readFileSync(calls, 'utf8'), 'badlands\n')
+  assert.equal(logs.filter(line => line === 'Prepared badlands orbital survey').length, 1)
+  const exact = Buffer.from(districtMip(gunzipSync(detail)))
+  assert.ok(exact.some(Boolean))
+  const expected = Buffer.alloc(blank.length)
+  expected.set(exact, copper * exact.length)
+  assert.deepEqual(gunzipSync(full), expected)
+  assert.deepEqual(await load(plan.overview), full)
+  const cover = join(root, 'artifacts/port-coverage/badlands/detail.bin')
+  writeFileSync(cover, 'partial')
+  assert.deepEqual(await load(url), detail)
+  assert.equal(logs.filter(line => line === 'Prepared badlands orbital survey').length, 2)
+  expected.set(exact, ice * exact.length)
+  assert.deepEqual(gunzipSync(await load(plan.overview + '/' + ice)), expected)
+  assert.equal(readFileSync(calls, 'utf8'), 'badlands\nice\n')
+  writeFileSync(chart, 'redrawn')
+  assert.equal((await request(url)).status, 404)
 })
 
 test('a silent development server eventually yields to local planning without cancelling the flight', async t => {

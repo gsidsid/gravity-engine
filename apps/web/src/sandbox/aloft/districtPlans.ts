@@ -1,5 +1,5 @@
-/** The packaging plugin provides one filtered survey of the home ports.
- * A development build without a release cache keeps its live city. */
+/** The release includes every port. During development, a flight can
+ * extend its overview with one approached city at a time. */
 // The signed, inverse-hyperbolic-sine chart samples the first roads at
 // 10.7 m. A uniform grid at the same footprint cost would give 89.6 m.
 export const districtSize = 2560
@@ -8,7 +8,7 @@ export const districtExtent = 114688
 // This overview is the second mip of each detailed survey. Distant
 // orbits retain every city. Only a flight near one city reads the rest.
 export const districtOverview = districtSize / 4
-type Plan = { overview:string, sites:readonly string[] }
+type Plan = { overview:string, sites:readonly string[], local?:boolean }
 export const districts: Plan | undefined = undefined
 
 // Radius of a detailed patch, plus the finest texel of the overview

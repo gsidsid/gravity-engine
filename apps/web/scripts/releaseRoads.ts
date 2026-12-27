@@ -8,7 +8,7 @@ import { approaches, siteFor, worldFor } from '../src/sandbox/simulation/worlds.
 import { packRoads } from '../src/sandbox/simulation/roadEncoding.ts'
 import { packageKey } from '../src/sandbox/simulation/roadPlan.ts'
 import { ports } from '../src/sandbox/simulation/home.ts'
-import { districtMip, districtPixels } from './cityFootprint.ts'
+import { districtImage, districtResponse, districtRoute, districtVersion, liveDistricts, saveDistrict } from './prepareDistricts.ts'
 import { cityLanes, cityPackages, cityQueue } from './prepareCities.ts'
 import { prepareElevations } from './releaseElevations.ts'
 
@@ -46,6 +46,10 @@ function inputs(id: string) {
 
 type Site = NonNullable<ReturnType<typeof inputs>>['sites'][number]
 const planner = (root: string) => resolve(root, 'src/sandbox/simulation/releasePlans.ts')
+function ordered(sites: Site[]) {
+  const result = ports.map(port => sites.find(site => site.theme === port.layout))
+  if (result.length && result.every((s): s is Site => !!s)) return result
+}
 
 /** The two files can survive changes to the visual renderer. Never reuse a
  * package from another planner, encoding, city seed, layout or location. */
@@ -86,10 +90,15 @@ function bake({ key, revision, dir }: Site, api: Planner) {
 
 /** The job receives only a revision, never a recipe from a browser. Read the
  * same locked inputs as the release and publish the same verified bytes. */
-export async function preparePort(root: string, revision: string) {
+export async function preparePort(root: string, revision: string, coverage?: string) {
   const input = inputs(planner(root))
   const site = input?.sites.find(s => s.revision === revision)
   if (!input || !site) throw Error('The flight worker changed during port preparation')
+  if (coverage) {
+    const sites = ordered(input.sites), data = cached(site)
+    if (!data || !sites || districtVersion(root, sites) !== coverage) throw Error('The district survey changed')
+    return saveDistrict(root, site, coverage, data)
+  }
   if (cached(site)) return
   const api = await import(input.url.href) as Planner
   api.initSync({ module: input.module })
@@ -158,7 +167,32 @@ export function developmentRoads(): Plugin {
         stop.abort()
         work.close()
       })
+      function prepare(site: Site) {
+        if (lanes > 1) roofs ??= prepareElevations(root, stop.signal).catch(error => {
+          if (!stop.signal.aborted) logger.warn('Using live city elevations. ' + String(error))
+        })
+        return work.prepare(site)
+      }
       server.middlewares.use(async (req, res, next) => {
+        if (req.url?.startsWith(districtRoute)) {
+          res.setHeader('Cache-Control', 'no-store')
+          try {
+            const sites = req.method === 'GET' && ordered(inputs(planner(root))?.sites ?? [])
+            const bytes = sites && await districtResponse(root, sites, req.url.slice(districtRoute.length), async (site, version) => {
+              if (!cached(site)) await prepare(site)
+              await work.prepare(site, version)
+            })
+            if (!bytes) res.writeHead(404).end()
+            else {
+              res.setHeader('Content-Type', 'application/octet-stream')
+              res.end(bytes)
+            }
+          } catch (error) {
+            if (!stop.signal.aborted) logger.warn('Could not prepare the orbital survey. ' + String(error))
+            res.writeHead(503).end()
+          }
+          return
+        }
         if (!req.url?.startsWith(route)) return next()
         const revision = req.url.slice(route.length)
         res.setHeader('Cache-Control', 'no-store')
@@ -172,10 +206,7 @@ export function developmentRoads(): Plugin {
           }
           let data = cached(site)
           if (!data) {
-            if (lanes > 1) roofs ??= prepareElevations(root, stop.signal).catch(error => {
-              if (!stop.signal.aborted) logger.warn('Using live city elevations. ' + String(error))
-            })
-            await work.prepare(site)
+            await prepare(site)
             data = cached(site)
           }
           if (!data) throw Error('Missing port package')
@@ -230,17 +261,12 @@ export function releaseDistricts(): Plugin {
     async transform(source, id) {
       if (!id.endsWith('/sandbox/aloft/districtPlans.ts')) return
       const input = inputs(planner(root))
-      if (!input || !ports.length) return
-      const sites = ports.map(port => input.sites.find(site => site.theme === port.layout))
-      if (!sites.every((s):s is Site => !!s)) return
+      if (!input) return
+      const sites = ordered(input.sites)
+      if (!sites) return
       const dir = resolve(root, 'artifacts/port-packages')
       const names = ['district-overview.bin',...sites.map(s=>'district-cover-'+s.theme+'.bin')]
-      const version = createHash('sha256')
-        .update(sites.map(s => s.revision).join(','))
-        .update(source)
-        .update(readFileSync(resolve(root, 'scripts/cityFootprint.ts')))
-        .update(readFileSync(resolve(root, 'src/sandbox/urban/chart.ts')))
-        .digest('hex')
+      const version = districtVersion(root, sites, source)
       const cache = resolve(dir, 'district-cover.json')
       let files:Buffer[] | undefined
       try {
@@ -250,6 +276,10 @@ export function releaseDistricts(): Plugin {
           if (known.every((file,i)=>digest(file)===entry.signatures[i])) files=known
         }
       } catch { /* No complete set yet. */ }
+      if (!files && !build && cityPackages()) {
+        return source.replace('districts: Plan | undefined = undefined',
+          'districts: Plan | undefined = ' + JSON.stringify(liveDistricts(root, sites)))
+      }
       if (!files) {
         const overview:Uint8Array[]=[], detail:Buffer[]=[]
         let api: Planner | undefined
@@ -263,9 +293,9 @@ export function releaseDistricts(): Plugin {
             }
             data = cached(site) ?? bake(site,api)
           }
-          const layer = districtPixels(data.city,data.roads)
-          overview.push(districtMip(layer))
-          detail.push(gzipSync(layer,{level:6}))
+          const image = districtImage(data)
+          overview.push(image.overview)
+          detail.push(image.detail)
         }
         files=[gzipSync(Buffer.concat(overview),{level:6}),...detail]
         const commit = (path:string, data:string|Buffer) => {
