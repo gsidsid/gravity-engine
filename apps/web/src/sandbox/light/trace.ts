@@ -16,6 +16,12 @@ vec3 inverseDirection(vec3 d){
   vec3 k=vec3(d.x<0.?-1.:1.,d.y<0.?-1.:1.,d.z<0.?-1.:1.);
   return k/max(abs(d),vec3(1e-9));
 }
+// The texture keeps the address of a leaf and its count apart, so that both are
+// exact. Together they fit an integer.
+int reference(float r,float count){
+  int i=int(r);
+  return i<0?(i+1)*8-int(count)-1:i;
+}
 // Top-level leaves hold solids, lower leaves triangles. A sentinel on the
 // shared stack restores the site-space ray when a solid is finished.
 bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit){
@@ -27,7 +33,7 @@ bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit){
     if(at>=0){
       vec4 a=cell(at),b=cell(at+1),c=cell(at+2),e=cell(at+3);
       float ta=slab(a.xyz,b.xyz,ro,inv,hit.t),tb=slab(c.xyz,e.xyz,ro,inv,hit.t);
-      int ra=int(a.w),rb=int(b.w);
+      int ra=reference(a.w,c.w),rb=reference(b.w,e.w);
       if(ta<FAR&&tb<FAR){
         bool swap=tb<ta;
         if(top<39)stack[top++]=swap?ra:rb;

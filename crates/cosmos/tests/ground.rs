@@ -178,7 +178,7 @@ fn the_moon_has_dark_plains_among_worn_highlands() {
     for up in around(3000) {
         let s = moon.surface(up).unwrap();
         let steep = slope(&moon, up, s, 16.).atan().to_degrees();
-        if s.soil.pale < 0.3 {
+        if s.soil.pale < 0.38 {
             plains.push(steep);
         } else {
             lands.push(steep);
@@ -369,6 +369,44 @@ fn what_lies_on_a_moon_follows_from_where_it_is() {
     assert!(history("Pluto").dark < 0. && history("Moon").dark > 0.);
 }
 
+/// Dark plains, bright plains and red snow are ground of their own.
+#[test]
+fn another_colour_is_another_kind_of_ground() {
+    let made = sol();
+    // Mean height and slope of the places that a test of the colour picks, and
+    // of all others.
+    let compare = |name: &str, own: &dyn Fn(Vec3, Surface) -> Option<bool>| {
+        let planet = planet(&made, name);
+        let mut sums = [[0.; 3]; 2];
+        for up in around(3000) {
+            let s = planet.surface(up).unwrap();
+            if let Some(own) = own(up, s) {
+                let sum = &mut sums[usize::from(!own)];
+                sum[0] += 1.;
+                sum[1] += s.height_m;
+                sum[2] += slope(&planet, up, s, 200.);
+            }
+        }
+        sums.map(|[n, height, steep]| {
+            assert!(n > 60., "{name}: only {n} places");
+            [height / n, steep / n]
+        })
+    };
+    let [sea, land] = compare("Moon", &|_, s| Some(s.soil.pale < 0.38));
+    println!("Moon {sea:.3?} {land:.3?}");
+    assert!(sea[0] < land[0] - 100. && sea[1] < 0.6 * land[1]);
+    let [ice, land] = compare("Pluto", &|_, s| Some(s.soil.pale > 0.88));
+    println!("Pluto {ice:.3?} {land:.3?}");
+    assert!(ice[0] < land[0] && ice[1] < 0.6 * land[1]);
+    let [red, land] = compare("Charon", &|up, s| {
+        // The other side was made anew, so only the north counts.
+        let hue = s.soil.hue.unwrap();
+        (up.z > 0.5).then_some(hue[0] > 1.5 * hue[2])
+    });
+    println!("Charon {red:.3?} {land:.3?}");
+    assert!(red[1] < 0.9 * land[1]);
+}
+
 /// None of this is written in the file of the system.
 #[test]
 fn moons_are_warm_where_tides_knead_them_and_bright_where_snow_falls() {
@@ -479,5 +517,40 @@ fn the_planets_in_the_sky_are_those_of_the_factory() {
         assert!(near(&planet["radius_m"], at.radius_m));
         assert!(near(&planet["orbit"]["radius_m"], at.distance_m));
         assert!(near(&planet["orbit"]["period_s"], at.orbit_s));
+    }
+}
+
+/// Colours follow from causes, and one body has several.
+#[test]
+fn bodies_have_the_colours_of_what_they_are_made_of() {
+    let made = sol();
+    // Red and blue against green, for all places as a mean, and how far red goes.
+    let look = |name: &str| {
+        let planet = planet(&made, name);
+        let all: Vec<_> = around(600)
+            .map(|up| planet.surface(up).unwrap().soil)
+            .map(|s| s.light())
+            .collect();
+        let share = |i: usize| all.iter().map(|c| c[i]).sum::<f64>();
+        let mut red: Vec<_> = all.iter().map(|c| c[0] / c[1]).collect();
+        red.sort_by(f64::total_cmp);
+        let spread = red[570] - red[30];
+        (share(0) / share(1), share(2) / share(1), spread)
+    };
+    let names = "Io Europa Ganymede Callisto Tethys Titania Pluto Moon Mercury Mars";
+    let seen: Vec<_> = names.split(' ').map(|n| (n, look(n))).collect();
+    let of = |name: &str| seen.iter().find(|s| s.0 == name).unwrap().1;
+
+    assert!(of("Io").1 < 0.45, "sulfur is yellow: {seen:?}");
+    assert!(of("Ganymede").0 > 1.3 && of("Callisto").0 > 1.3, "{seen:?}");
+    assert!(of("Pluto").0 > 1.3 && of("Pluto").1 < 0.75, "{seen:?}");
+    assert!(of("Europa").1 > of("Ganymede").1 + 0.1, "{seen:?}");
+    assert!(of("Mars").0 > 1.4 && of("Mars").1 < 0.7, "{seen:?}");
+    for grey in ["Tethys", "Titania", "Moon", "Mercury"] {
+        let (red, blue, _) = of(grey);
+        assert!((0.9..1.25).contains(&red) && (0.75..1.15).contains(&blue));
+    }
+    for (name, (_, _, spread)) in &seen {
+        assert!(*spread > 0.04, "{name} has one tint: {spread}");
     }
 }

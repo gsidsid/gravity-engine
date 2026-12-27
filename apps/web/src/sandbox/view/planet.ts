@@ -1,12 +1,12 @@
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
-import { bankOnlyUniforms, banksOnly, planetView } from '../aloft/shader'
+import { bankOnlyUniforms, banksOnly, planetKept, planetOnly, planetOnlyUniforms, planetView } from '../aloft/shader'
 import { createWay } from '../aloft/way'
 import { createMoon, moonSamplers, moonUniforms, moonView } from '../aloft/moon'
 import { createWanderers, wandererUniforms, wandererView } from '../aloft/wanderers'
 import type { Triple } from '../simulation/schema'
 import type { WorldKey } from '../simulation/worlds'
 import { turbulentClouds } from '../sky/turbulence'
-import { approach, cloudBank } from '../sky/approach'
+import { approach, cloudBank, highIce } from '../sky/approach'
 import {
   clouds,
   cloudSamplers,
@@ -64,6 +64,16 @@ void main(){
   gl_Position=worldViewProjection*vec4(position,1.);
   gl_Position.z=.999999*gl_Position.w;
 }`
+const softNoise = `float noise(vec2 p){return texture2D(noiseMap,p*(1./256.)).r;}
+float fbm(vec2 uv){
+  // An integer octave basis keeps periodic world noise seamless at ±180°.
+  mat2 m=mat2(2.,-1.,1.,2.);
+  float a=.52 * noise(uv);uv=m*uv;
+  a+=.26 * noise(uv);uv=m*uv;
+  a+=.14 * noise(uv);uv=m*uv;
+  return a+.08 * noise(uv);
+}
+`
 const fragmentSource = `
 #extension GL_OES_standard_derivatives : enable
 precision highp float;
@@ -77,16 +87,7 @@ ${clouds}
 const vec3 rayleigh=vec3(.005802,.013558,.0331);
 const vec3 airHorizon=vec3(.73,.795,.832);
 float sat(float x){return clamp(x,0.,1.);}
-float noise(vec2 p){return texture2D(noiseMap,p*(1./256.)).r;}
-float fbm(vec2 uv){
-  // An integer octave basis keeps periodic world noise seamless at ±180°.
-  mat2 m=mat2(2.,-1.,1.,2.);
-  float a=.52 * noise(uv);uv=m*uv;
-  a+=.26 * noise(uv);uv=m*uv;
-  a+=.14 * noise(uv);uv=m*uv;
-  return a+.08 * noise(uv);
-}
-float hash(vec2 p){
+${softNoise}float hash(vec2 p){
   vec3 h=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
   h+=dot(h,h.yxz+19.19);
   return fract((h.x+h.y)*h.z);
@@ -128,8 +129,11 @@ vec3 cosmos(vec3 d,float pixel){
 ${moonView}
 ${wandererView}
 ${cloudBank}
+${highIce}
 ${approach}
 ${planetView}
+// Most frames find it all in a picture that was drawn before.
+uniform float planetDrawn;
 void main(){
   vec3 d=normalize(sight);
   float b=dot(center,d);
@@ -150,7 +154,14 @@ void main(){
   } else {
     vec3 behind;
     bool ground;
-    vec3 light=planetLight(d,b,c,h,pixel,behind,ground);
+    vec3 light;
+    if(planetDrawn>.5){
+      vec4 there=bankView*vec4(d,0.);
+      vec2 seat=there.xy/there.w*.5+.5;
+      vec4 rest=textureLod(bankPlace,seat,0.);
+      light=textureLod(bankLight,seat,0.).rgb;
+      behind=rest.rgb;ground=rest.a>.5;
+    } else light=planetLight(d,b,c,h,pixel,behind,ground);
     color=film(light);
     float low=lowShare();
     if(low>0.){
@@ -195,10 +206,16 @@ const vec3 rayleigh=vec3(.005802,.013558,.0331);
 float sat(float x){return clamp(x,0.,1.);}
 ${clouds}
 ${cloudBank}
+uniform sampler2D noiseMap;
+${softNoise}${highIce}
 void main(){
   vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
-  light=bankAt(normalize(p.xyz/p.w),cloudShift());
-  far=vec4(bankAway*(1.-light.a));
+  vec3 d=normalize(p.xyz/p.w);
+  float shift=cloudShift();
+  float much;
+  vec4 low=bankAt(d,shift);
+  light=withIce(low,d,shift,much);
+  far=vec4(bankAway*(1.-low.a),much,0.,0.);
 }`
 const bankUniforms = ['sun', 'climate', 'advection', 'height', 'opticalColumn', 'cloudDeck', 'cloudOrigin', 'groundHaze']
 // A periodic density volume built once from overlapping, seeded puffs.
@@ -263,6 +280,9 @@ function cumulus(scene: Scene) {
   return volume
 }
 const steps = 72
+/** Each point of the cloud pictures is new in every fourth frame. This spreads
+ * its golden steps evenly then, and those of its neighbours between them. */
+const paced = (count: number) => (count >> 2) + 0.4045085 * (count & 3)
 // Quarters of a pixel of the small picture, in the units of the screen.
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
@@ -299,7 +319,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'cloudHigh',
         'wayView',
         'wayDrawn',
+        'planetDrawn',
       ],
+      // All 16 textures that most graphics cards allow at once are taken.
       samplers: [...globeSamplers, ...moonSamplers, 'noiseMap', 'cloudVolume', 'cloudPicture', 'wayMap', ...cloudSamplers],
     },
   )
@@ -342,7 +364,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   noise.wrapU = noise.wrapV = Texture.WRAP_ADDRESSMODE
   shader.setTexture('noiseMap', noise)
   // Valley mist and clouds seen from orbit are made of this one.
-  shader.setTexture('cloudVolume', cumulus(scene))
+  const vapour = cumulus(scene)
+  shader.setTexture('cloudVolume', vapour)
   const body = new Vector4()
   const style = new Vector4()
   const look = new Vector4()
@@ -353,12 +376,19 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const lens = new Vector3()
   const toSun = new Vector3()
   const middleOf = new Vector3()
+  const planet = new Vector4()
+  let cover: CloudCover | undefined
   let aloft = 0,
     low = false,
     themed = false,
-    planetary = false
+    planetary = false,
+    /** Share of high ice, or below zero where the weather doesn't say. */
+    icy = 0
   let near = false
   shader.setTexture('wayMap', noise)
+  // The planet as a whole, once the way and the clouds are known.
+  let whole: Camera | undefined
+  let drawWhole: ((camera: Camera, way?: Pick<ReturnType<typeof createWay>, 'texture' | 'toScreen'>) => Camera | undefined) | undefined
   if (scene.getEngine().version > 1) {
     const way = createWay(scene, ['tileRelief', 'tileShare', 'baseRelief'])
     scene.onDisposeObservable.addOnce(() => way.dispose())
@@ -366,12 +396,14 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     scene.onBeforeDrawPhaseObservable.add(() => {
       const camera = scene.activeCamera!
       gone = undefined
-      if (!near || !sky.isEnabled()) return
-      const ready = way.draw(camera, (effect) => {
-        effect.setVector3('center', middleOf).setFloat('planetKm', RADIUS / 1000)
-        globe.lend(effect)
-      })
-      if (ready) gone = camera
+      if (near && sky.isEnabled()) {
+        const ready = way.draw(camera, (effect) => {
+          effect.setVector3('center', middleOf).setFloat('planetKm', RADIUS / 1000)
+          globe.lend(effect)
+        })
+        if (ready) gone = camera
+      }
+      whole = drawWhole?.(camera, gone ? way : undefined)
     }, undefined, true)
     shader.onBindObservable.add(() => {
       const effect = shader.getEffect()
@@ -387,9 +419,16 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     shader.setTexture('cloudBase', scape.base)
     shader.setTexture('cloudFine', scape.fine)
     shader.setTexture('cloudMap', scape.map)
-    const cover: CloudCover = { map: scape.map, body, style, kind, lens }
-    setCloudCover(scene, cover)
-    const picture = createCloudPicture(scene, cloudOnly, [...bankUniforms, ...cloudUniforms], cloudSamplers)
+    const over: CloudCover = (cover = { map: scape.map, body, style, kind, lens })
+    setCloudCover(scene, over)
+    const picture = createCloudPicture(
+      scene,
+      cloudOnly,
+      [...bankUniforms, 'cloudHigh', ...cloudUniforms],
+      [...cloudSamplers, 'noiseMap'],
+      Constants.TEXTUREFORMAT_RG,
+      true,
+    )
     scene.onDisposeObservable.addOnce(() => picture.dispose())
     // From above they are another picture, of the clouds of the whole planet.
     const banks = createCloudPicture(
@@ -401,19 +440,50 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     )
     scene.onDisposeObservable.addOnce(() => banks.dispose())
     let drawn: Camera | undefined, above: Camera | undefined
+    const all = createCloudPicture(
+      scene,
+      planetOnly,
+      planetOnlyUniforms,
+      [...globeSamplers, 'wayMap', 'cloudVolume'],
+      Constants.TEXTUREFORMAT_RGBA,
+      false,
+      { name: 'planet picture', keep: planetKept, fine: 1 },
+    )
+    scene.onDisposeObservable.addOnce(() => all.dispose())
+    drawWhole = (camera, way) => {
+      // Lower down the ground itself hides most of it.
+      if (!above || aloft < 7500) return
+      const { axes } = globe.weather
+      const ready = all.draw(camera, placeOf(axes), (effect) => {
+        effect.setVector3('center', middleOf).setVector3('sun', toSun)
+        effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000)
+        globe.lend(effect, true)
+        effect.setFloat('wayDrawn', way ? 1 : 0).setTexture('wayMap', way?.texture ?? noise)
+        if (way) effect.setMatrix('wayView', way.toScreen)
+        effect.setFloat('banksDrawn', 1).setMatrix('bankView', banks.toScreen)
+        effect.setTexture('bankLight', banks.texture)
+        effect.setTexture('bankPlace', banks.away)
+        effect.setTexture('cloudVolume', vapour)
+      })
+      return ready ? camera : undefined
+    }
+    /** Where the eye is on the turning planet. */
+    const placeOf = (axes: number[]) => {
+      const rows = [0, 3, 6].map((i) => [axes[i], axes[i + 1], axes[i + 2]])
+      return { axes: rows, lens: rows.map((a) => -(a[0] * middleOf.x + a[1] * middleOf.y + a[2] * middleOf.z)) }
+    }
     shader.setTexture('cloudPicture', noise).setTexture('bankLight', noise).setTexture('bankPlace', noise)
     scene.onBeforeDrawPhaseObservable.add(() => {
       const camera = scene.activeCamera!
-      drawn = above = cover.view = undefined
+      drawn = above = over.view = undefined
       if (planetary && scape.ready && sky.isEnabled()) {
         const { axes, sky: chart } = globe.weather
         const km = aloft / 1000,
-          k = Math.min(1, Math.max(0, (km - 28) / 16)),
-          rows = [0, 3, 6].map((i) => [axes[i], axes[i + 1], axes[i + 2]])
-        const ready = banks.draw(camera, { axes: rows, lens: rows.map((a) => -(a[0] * middleOf.x + a[1] * middleOf.y + a[2] * middleOf.z)) }, (effect) => {
+          k = Math.min(1, Math.max(0, (km - 28) / 16))
+        const ready = banks.draw(camera, placeOf(axes), (effect) => {
           effect.setVector3('center', middleOf).setVector3('sun', toSun).setVector3('advection', advection)
           effect.setArray3('globeAxes', axes).setVector2('cloudOrigin', origin)
-          effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000).setFloat('tick', count)
+          effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000).setFloat('tick', paced(count))
           // A little finer than its own pixels, which the film adds up.
           effect.setFloat('finest', (2.8 * Math.tan(camera.fov / 2)) / scene.getEngine().getRenderHeight(true))
           effect.setFloat('closeBy', low && themed ? 1 - k * k * (3 - 2 * k) : 0)
@@ -424,7 +494,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         })
         if (ready) above = camera
       }
-      if (!(Math.max(body.z, middle.z, kind.w) > 0.01 && low && scape.ready && sky.isEnabled())) return
+      if (!((Math.max(body.z, middle.z, kind.w) > 0.01 || icy !== 0) && low && scape.ready && sky.isEnabled())) return
       const ready = picture.draw(camera, { lens: lens.asArray() }, (effect) => {
         effect.setVector3('sun', toSun).setVector3('climate', climate).setVector3('advection', advection)
         effect.setFloat('height', aloft).setVector4('opticalColumn', column).setVector4('cloudDeck', deck)
@@ -432,25 +502,28 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudLook', look)
         effect.setVector2('cloudLean', lean).setVector4('cloudKind', kind).setVector4('cloudMiddle', middle)
         effect.setFloat('cloudCell', cell).setFloat('cloudBend', 500 / RADIUS)
-        effect.setFloat('planetKm', RADIUS / 1000).setFloat('cloudSteps', steps).setFloat('tick', count)
+        effect.setFloat('planetKm', RADIUS / 1000).setFloat('cloudSteps', steps).setFloat('tick', paced(count))
+        effect.setFloat('cloudHigh', icy).setTexture('noiseMap', noise)
         effect.setTexture('cloudBase', scape.base)
         effect.setTexture('cloudFine', scape.fine)
         effect.setTexture('cloudMap', scape.map)
       })
       if (!ready) return
       drawn = camera
-      cover.view = { camera, light: picture.texture, away: picture.away, toScreen: picture.toScreen }
+      over.view = { camera, light: picture.texture, away: picture.away, toScreen: picture.toScreen }
     }, undefined, true)
     shader.onBindObservable.add(() => {
       const effect = shader.getEffect()
       const here = !!drawn && !scene.metadata?.portCapture && scene.activeCamera === drawn
       effect?.setFloat('cloudDrawn', here ? 1 : 0)
       const aboveHere = !!above && !scene.metadata?.portCapture && scene.activeCamera === above
-      effect?.setFloat('banksDrawn', aboveHere ? 1 : 0)
+      const wholeHere = aboveHere && whole === scene.activeCamera
+      effect?.setFloat('banksDrawn', aboveHere ? 1 : 0).setFloat('planetDrawn', wholeHere ? 1 : 0)
       if (aboveHere) {
-        effect?.setMatrix('bankView', banks.toScreen)
-        effect?.setTexture('bankLight', banks.texture)
-        effect?.setTexture('bankPlace', banks.away)
+        const shown = wholeHere ? all : banks
+        effect?.setMatrix('bankView', shown.toScreen)
+        effect?.setTexture('bankLight', shown.texture)
+        effect?.setTexture('bankPlace', shown.away)
       }
       if (!here) return
       effect?.setMatrix('cloudView', picture.toScreen)
@@ -555,7 +628,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       shader.setVector4('cloudMiddle', middle.set(from * 0.001, to * 0.001, share, lively))
       shader.setFloat('cloudCell', (cell = Math.min(8, Math.max(0.3, cell_m * 0.001))))
       shader.setFloat('cloudBend', 500 / RADIUS)
-      shader.setFloat('cloudHigh', weather.clouds?.cirrus ?? -1)
+      shader.setFloat('cloudHigh', (icy = weather.clouds?.cirrus ?? -1))
       shader.setFloat('cloudSteps', scape?.ready ? steps : 0)
       shader.setFloat('tick', (count = (count + 1) % 1024))
       const travel = weather.aloft_m ?? weather.transport_m
@@ -566,7 +639,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
           : advection.set(...wind).scaleInPlace(seconds * 0.001),
       )
       lens.set(origin.x - advection.x, height * 0.001, origin.y - advection.z)
-    } else body.z = middle.z = kind.w = 0
+    } else body.z = middle.z = kind.w = icy = 0
     toSun.copyFrom(sun)
     aloft = height
     low = mode < 0.5 && height < 44000
@@ -576,6 +649,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     // Below, the low sky fills the whole picture.
     planetary = mode < 1.5 && !(themed && mode < 0.5 && height > 0 && height < 3800)
     middleOf.copyFrom(center)
+    if (cover) cover.planet = planetary ? planet.set(center.x * RADIUS, center.y * RADIUS, center.z * RADIUS, height) : undefined
     sky.position.copyFrom(eye)
     shader.setFloat('site', site ? 1 : 0)
     shader.setFloat('height', height)

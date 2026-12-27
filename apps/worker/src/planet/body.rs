@@ -1,7 +1,8 @@
 //! Other bodies as they look in the sky of the home planet. Each has a file in
 //! `worlds`, which `cargo run -p gravity-cosmos --example planet` writes.
 use super::aloft::{Rgb, View, chart};
-use gravity_environment::planet::{Definition, Planet, Soil};
+use gravity_environment::planet::{Definition, Planet};
+use gravity_spatial::Vec3;
 use serde::Deserialize;
 use std::{cell::RefCell, rc::Rc};
 
@@ -35,19 +36,6 @@ fn planet(name: &str) -> Result<Rc<Planet>, String> {
     })
 }
 
-/// Grey rock and dust, rust or sulfur, in linear light. Bright ground is dusty,
-/// dark ground is bare.
-fn colour(soil: &Soil) -> Rgb {
-    let tone = (1. - 0.3 * soil.sand) * (0.3 + 1.4 * soil.pale);
-    let (grey, rust) = ([0.74, 0.72, 0.7], [0.85, 0.47, 0.27]);
-    let sulfur = [0.95, 0.8, 0.38];
-    std::array::from_fn(|c| {
-        let rock = grey[c] + (rust[c] - grey[c]) * soil.iron;
-        let shown = tone * (rock + (sulfur[c] - rock) * soil.sulfur * (1. - soil.iron).max(0.));
-        shown * shown
-    })
-}
-
 pub(super) fn rows(name: &str, width: u32, [from, end]: [u32; 2]) -> Result<Vec<u8>, String> {
     if !(16..=2048).contains(&width) || !width.is_multiple_of(2) {
         return Err("invalid chart resolution".into());
@@ -55,7 +43,7 @@ pub(super) fn rows(name: &str, width: u32, [from, end]: [u32; 2]) -> Result<Vec<
     if from >= end || end > width / 2 {
         return Err("rows outside the chart".into());
     }
-    let look = |s: &gravity_environment::planet::Surface| colour(&s.soil);
+    let look = |_: Vec3, s: &gravity_environment::planet::Surface| s.soil.light();
     let run = [from.into(), end.into()];
     chart(&*planet(name)?, None, look, View::Whole { width }, run)
 }
@@ -73,7 +61,8 @@ mod tests {
             .collect();
         assert_eq!(reds.len(), 64 * 32);
         let (low, high) = (reds.iter().min().unwrap(), reds.iter().max().unwrap());
-        assert!(*low < 110 && *high > 140, "{low} {high}");
+        // The highlands send back about twice as much light as the plains.
+        assert!(u32::from(*low) * 3 < u32::from(*high) * 2, "{low} {high}");
         // In pieces it is the same picture.
         let parts = [
             rows("moon", 64, [0, 9]).unwrap(),
