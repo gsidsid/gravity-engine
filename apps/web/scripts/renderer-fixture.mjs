@@ -143,7 +143,7 @@ const fixture = {
         // Same world, material passes and path resolution. Trace every
         // scheduled bounce and use a ray for the direct sun, even when
         // a cached answer would pass the ordinary validity checks.
-        if(values.fullTrace) code=replace(code,"effect.setFloat('sparing', flag(!this.reset))","effect.setFloat('sparing', 0)")
+        if(values.fullTrace) code=replace(code,"effect.setFloat('sparing', flag(!this.reset && !this.freshPaths))","effect.setFloat('sparing', 0)")
         if(values.rays||values.fullTrace) code=replace(code,"effect.setFloat('sunMapped', flag(this.mapped))","effect.setFloat('sunMapped', 0)")
         break
       default:return
