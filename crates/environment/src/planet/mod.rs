@@ -1372,22 +1372,22 @@ impl Planet {
                     }),
                     _ => None,
                 };
-                match tint {
-                    Some(_) if let Some((pale, hue)) = sea => Soil {
+                match (tint, sea) {
+                    (Some(_), Some((pale, hue))) => Soil {
                         // `Soil::light` adds this much to all ground.
                         pale: ((pale - 0.03) / 0.9).max(0.),
                         hue: Some(hue),
                         ..soil
                     },
                     // Dust settles on old flows, and the young ones are dark.
-                    Some(tint) => Soil {
+                    (Some(tint), None) => Soil {
                         pale: tint.pale * (1. - 0.45 * crust.lava * (0.75 - crust.age).max(0.)),
                         iron: tint.iron,
                         sulfur: tint.sulfur,
                         hue: tint.hue,
                         ..soil
                     },
-                    None => soil,
+                    (None, _) => soil,
                 }
             },
             site,
