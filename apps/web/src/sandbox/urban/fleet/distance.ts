@@ -1,149 +1,80 @@
 import { type V } from '../../vessel/geometry'
 import { brake, diode } from '../../motorpool/shop'
-import { type Car, sides, lamps, tyre, pane, iron } from './schedule'
-import { sweep } from '../terminal/profiles'
+import { type Car, sides, lamps, iron, alloy, seal } from './schedule'
+import { chassis } from './running'
+import { taxi, shuttle } from './passenger'
+import { sweeper, tractor } from './working'
+import { estate, coldChain } from './couriers'
 
-// The cast bezel is flush with the end cap in the distance envelope.
-// Positive Z is always the driving end even on the twin-cab shuttle.
+// Each optic returns into the casting. Keep the front and stop UV masks,
+// including the signed Z datum, on every prototype for the traffic shader.
 export function lights(b: Car) {
-  const { rig, id, mid, t, half } = b
-  const [x, y, f, r] = lamps[id]
+  const { rig, id, model, mid, fine, t } = b
+  const [x, y, f, r] = lamps[model]
   for (const s of sides)
     for (const q of sides) {
       const width = id === 0 ? 0.307 : id === 2 ? 0.332 : 0.365
       const h = (id === 0 ? 0.067 : id === 1 ? 0.127 : 0.104) * (s === 1 ? 1 : 0.83)
       const z = s === 1 ? f : r
       const n: V = [0, 0, s]
-      const strip = (c: number, w: number, dy: number) =>
-        [
-          [c - w * 0.5, y + dy, z],
-          [c + w * 0.5, y + dy, z],
-          [c + w * 0.5, y - dy, z],
-          [c - w * 0.5, y - dy, z],
-        ] as V[]
-      rig.skin(s === 1 ? 0xe2f5ff : 0xff3724, strip(x * q, width, h * 0.5), n, s === 1 ? diode : brake)
-      if (!mid) continue
-      const c = q * (x + width * 0.5 + 0.055)
-      rig.skin(0xffb143, strip(c, 0.064, h * 0.5), n, 9)
-      t.box(
-        iron,
-        [q * (x + 0.053), y, z - s * 0.061],
-        [width + 0.188, h + 0.116, 0.118],
-        b.fine ? 0.019 : 0,
-      )
-      if (!b.fine) continue
-      for (const k of sides)
-        t.box(
-          b.livery,
-          [x * q, y + k * (h * 0.5 + 0.032), z - 0.017 * s],
-          [width + 0.034, 0.013, 0.042],
-        )
-      t.box(iron, [q * (half * 0.59), y - 0.121, z - s * 0.078], [0.131, 0.096, 0.146], 0.017)
+      const c = q * (x + 0.053)
+      const casting = width + 0.188
+      t.box(iron, [c, y, z - s * 0.061], [casting, h + 0.116, 0.104], fine ? 0.024 : 0)
+
+      // Fractional limits relative to one headlight, mirrored at the grille.
+      const lens = (a: number, d: number, lo = 0, hi = 1, indicator = false) => {
+        const xx = q * (x + width * ((a + d) * 0.5 - 0.5))
+        const yy = y + h * ((hi + lo) * 0.5 - 0.5)
+        const w = width * (d - a), l = h * (hi - lo)
+        const p: V[] = [
+          [xx - w / 2, yy + l / 2, z],
+          [xx + w / 2, yy + l / 2, z],
+          [xx + w / 2, yy - l / 2, z],
+          [xx - w / 2, yy - l / 2, z],
+        ]
+        rig.skin(indicator ? 0xffb143 : s > 0 ? 0xe2f5ff : 0xff3724, p, n, indicator ? 9 : s > 0 ? diode : brake)
+        const out: V[] = [[0, 1, 0], [1, 0, 0], [0, -1, 0], [-1, 0, 0]]
+        for (let i = 0; i < 4; i++) {
+          const u = p[i], v = p[(i + 1) % 4]
+          t.face([u, v, [v[0], v[1], z - s * 0.012], [u[0], u[1], z - s * 0.012]], alloy, out[i])
+        }
+      }
+      if (!mid) lens(0, 1)
+      else if (model === 0) {
+        lens(0, 0.69, 0.32, 0.84)
+        lens(0.72, 1)
+      } else if (model === 1) {
+        lens(0.04, 0.465)
+        lens(0.535, 0.96)
+      } else if (model === 2) {
+        for (let j = 0; j < 3; j++) lens(j * 0.35, j * 0.35 + 0.3)
+      } else if (model === 3) {
+        lens(0, 1, 0.67, 1)
+        lens(0.27, 1, 0, 0.48)
+      } else if (model === 4) {
+        lens(0, 0.84)
+        lens(0.875, 1, -0.32, 1.25)
+      } else {
+        lens(0.05, 0.62, 0, 0.34)
+        lens(0.05, 0.62, 0.53, 1)
+        lens(0.68, 1)
+      }
+      lens(1 + 0.023 / width, 1 + 0.087 / width, 0.03, 0.97, true)
+      if (!fine) continue
+      for (const k of sides) {
+        t.box(seal, [c, y + k * (h * 0.5 + 0.039), z - s * 0.016], [casting - 0.045, 0.029, 0.027], 0.007)
+        t.box(b.livery, [c, y + k * (h * 0.5 + 0.04), z - s * 0.006], [casting - 0.073, 0.011, 0.018])
+        const u = q * (x + width * 0.5 + 0.112)
+        t.pipe(alloy, [u, y + k * h * 0.321, z - s * 0.013], [u, y + k * h * 0.321, z], 0.01, 8)
+      }
     }
 }
 
+// The flight view uses the actual pressing, glazing and axle drawings.
+// Each builder drops only the internals and subpixel hardware in this pass.
+const bodies = [taxi, sweeper, tractor, shuttle, estate, coldChain]
 export function distance(b: Car) {
-  const { t, nose, half, sill, belt, ink, height, id, r, track } = b
-  const length = nose - 0.036
-  const base = (z: number, w: number, h: number): V[] => [
-    [-w, sill, z],
-    [w, sill, z],
-    [w, h, z],
-    [-w, h, z],
-  ]
-  const tip = id === 0 ? 0.747 : belt - 0.083
-  sweep(
-    b.g,
-    [
-      base(-length, half - 0.12, tip),
-      base(-length + 0.47, half, belt),
-      base(length - 0.53, half, belt),
-      base(length, half - 0.12, tip),
-    ],
-    [iron, ink, b.accent, ink],
-    ink,
-  )
-  const side = (s: number): V[] => {
-    if (b.model === 4)
-      return [
-        [-2.25, 0.768],
-        [1.65, 0.781],
-        [0.72, 1.523],
-        [0.292, 1.732],
-        [-1.841, 1.732],
-        [-2.181, 1.42],
-      ].map(([z, y]): V => [s * (half - 0.097 - (y - belt) * 0.137), y, z])
-    const points =
-      id === 0
-        ? [
-            [-2.14, 0.768],
-            [1.48, 0.781],
-            [0.48, 1.42],
-            [-0.44, height],
-            [-1.21, 1.386],
-          ]
-        : id === 1
-          ? [
-              [-1.88, 0.931],
-              [1.87, 0.922],
-              [1.79, 1.83],
-              [1.46, height],
-              [0.13, 2.31],
-              [-1.41, 2.03],
-            ]
-          : id === 2
-            ? [
-                [0.21, 1.08],
-                [3.02, 1.027],
-                [2.68, 1.847],
-                [2.17, 2.12],
-                [0.17, 2.09],
-              ]
-            : [
-                [-2.78, 0.938],
-                [2.78, 0.938],
-                [2.59, 2.26],
-                [2.28, height],
-                [-2.28, height],
-                [-2.59, 2.26],
-              ]
-    return points.map(([z, y]): V => [s * (half - 0.168 - (y - belt) * 0.092), y, z])
-  }
-  const m = id === 1 ? [iron, pane, pane, ink, b.accent, b.accent] : [iron, pane, pane, ink, ink, pane]
-  sweep(b.g, [side(-1), side(1)], m, pane)
-  if (b.model === 5)
-    t.loft(
-      b.livery,
-      [
-        [-3.111, 0.99, 0.71, 0.095],
-        [-2.961, 1.102, 0.809, 0.139],
-        [-0.013, 1.102, 0.809, 0.139],
-        [0.196, 0.975, 0.713, 0.143],
-      ],
-      [0, 1.952, 0],
-      [
-        [0, 0, 1],
-        [1, 0, 0],
-        [0, 1, 0],
-      ],
-    )
-  for (const z of b.axles)
-    for (const q of sides) {
-      const x = q * (track + b.halfTyre)
-      const face: V[] = [
-        [x, 0, z - r * 0.48],
-        [x, 0, z + r * 0.48],
-        [x, r * 0.76, z + r * 0.93],
-        [x, r * 1.71, z + r * 0.53],
-        [x, r * 1.71, z - r * 0.53],
-        [x, r * 0.76, z - r * 0.93],
-      ]
-      t.face(face, tyre, [q, 0, 0])
-      t.face(
-        [face[0], face[1], [x - q * 0.21, sill, z + r * 0.51], [x - q * 0.21, sill, z - r * 0.51]],
-        tyre,
-        [0, -1, 0],
-      )
-    }
+  chassis(b)
+  bodies[b.model](b)
   lights(b)
 }

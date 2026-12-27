@@ -32,6 +32,13 @@ export function crossing(g: Works, p: Paint) {
     for (const z of [-4.88, -0.68]) {
       d.stroke([across + 0.54, z], [across + 1.41, z], 0.197, p.caution, finish.guide)
     }
+    // A pair of survey bars on the entry side protects the line of
+    // the detector saw cut. Both lie outside the polished wheel paths.
+    for (const z of [-4.86,-.74]) {
+      d.stroke([9.71,z],[10.97,z],.213,p.seam,finish.drainage)
+      for (const x of [9.83,10.54])
+        d.stroke([x,z],[x+.306,z],.148,p.trim,finish.paint)
+    }
     stopWear(d, p)
     lay(g, d, s, s)
   }
@@ -63,5 +70,11 @@ export function turn(d: Lines, p: Paint, at: number, hand: number) {
     ink,
   )
   d.stroke([neck, z], [end, z], 0.322, ink)
+  // Two short overrun bars are set across the shank. They retain
+  // a dark pocket without introducing a second layer over the arrow.
+  for(const a of [-1,1]) {
+    const x=at-hand*1.52
+    d.stroke([x,z+a*.234],[x,z+a*.537],.154,p.trim,finish.paint)
+  }
   d.stroke([end - hand * 0.27, z], [end - hand * 0.56, z], 0.322, p.trim)
 }

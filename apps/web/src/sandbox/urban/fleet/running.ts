@@ -9,14 +9,27 @@ function wheel(b: Car, s: number, z: number) {
   const x = s * track
   const at: V = [x, r, z],
     axis: Axes = [[s, 0, 0], Y, [0, 0, s]]
-  const n = fine ? 28 : 8
+  const n = fine ? 36 : b.mid ? 16 : 12
   t.pipe(
     iron,
     [x - s * (d + 0.53 * r + 0.04), r, z],
     [x - s * (d - 0.026), r, z],
     r * 0.372,
-    fine ? 10 : 4,
+    fine ? 16 : 8,
   )
+  if (!b.mid) {
+    // Keep a true tread, metal wheel face and authored steering centre
+    // on flyovers. The former side decals sat inside the rocker panel.
+    g.articulated(
+      -32 - z,
+      () => {
+        t.turn(tyre, at, [[-d, 0], [-d, r], [0.74 * d, r], [d, r * 0.61]], n, axis)
+        t.turn(steel, at, [[d, r * 0.61], [d, 0]], n, axis)
+      },
+      r * 0.25,
+    )
+    return
+  }
   g.articulated(
     -32 - z,
     () => {
@@ -40,8 +53,17 @@ function wheel(b: Car, s: number, z: number) {
           at,
           [
             [d, 0.59 * r],
-            [d, 0],
+            [d * 0.71, 0.48 * r],
+            [d * 0.71, 0.25 * r],
+            [d, 0.19 * r],
           ],
+          n,
+          axis,
+        )
+        t.turn(
+          b.accent,
+          at,
+          [[d, 0.19 * r], [d, 0]],
           n,
           axis,
         )
@@ -142,11 +164,12 @@ function wheel(b: Car, s: number, z: number) {
           r + r * u * Math.cos(a + h),
           z + r * u * Math.sin(a + h),
         ]
-        t.face(
-          [at(0.61, 0.997, 0), at(0.905, 0.933, 0.096), at(0.905, 0.933, 0.14), at(0.61, 0.997, 0.044)],
-          seal,
-          [s, 0, 0],
-        )
+        // Each tread return bites into the sidewall at both ends.
+        // The raised centre stays inside the rolling radius.
+        const m = at(0.79, 0.97, 0.051)
+        const l = at(0.79, 0.97, 0.095)
+        t.face([at(0.61, 0.988, 0), m, l, at(0.61, 0.988, 0.044)], seal, [s, 0, 0])
+        t.face([m, at(0.905, 0.912, 0.096), at(0.905, 0.912, 0.14), l], seal, [s, 0, 0])
       }
     },
     r * 0.25,
@@ -162,9 +185,9 @@ function opening(b: Car, s: number) {
   const depth = (z: number) =>
     half - 0.017 - 0.098 * Math.max(0, (Math.abs(z) - end + 0.32) / 0.32) ** 2
   const arch = r + [0.045, 0.053, 0.069, 0.061][b.id]
-  const n = fine ? 16 : 5
+  const n = fine ? 20 : b.mid ? 8 : 4
   const rows: [number, number][] = [[-end, sill]]
-  const returnSteps = fine ? 6 : 2
+  const returnSteps = fine ? 6 : b.mid ? 2 : 1
   for (let j = 1; j <= returnSteps; j++) rows.push([-end + (0.32 * j) / returnSteps, sill])
   for (const z of axles) {
     rows.push([z - arch, sill])

@@ -31,53 +31,101 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0) {
       [0, ny, nz],
     )
   }
-  function paint(m: Coating, x: number, z: number, u: number, v: number, y = 0.009) {
-    b.face(
-      [
-        [x - u, y, z - v],
-        [x + u, y, z - v],
-        [x + u, y, z + v],
-        [x - u, y, z + v],
-      ],
-      m,
-      Y,
-    )
+  // Each wearing course is a single flush layer. The varying widths
+  // are shared by both adjoining materials so no decal can lift off a
+  // graded road, blink out at distance, or shadow its own asphalt.
+  function surface(side:number, merge:boolean) {
+    let edge = .44
+    const band = (to:number, m:Coating) => {
+      ribbon(m,side*edge,0,side*to,0,0,1)
+      edge=to
+    }
+    const pieces = (to:number, draw:(put:(end:number,m:Coating)=>void)=>void) => {
+      let from=-18
+      draw((end,m)=>{
+        b.face([[from,0,side*edge],[end,0,side*edge],[end,0,side*to],[from,0,side*to]],m,Y)
+        from=end
+      })
+      edge=to
+    }
+    band(.597,tar)
+    band(.763,straw)
+    if(lod)for(let k=0;k<3;k++){
+      const center=first+k*pitch
+      if(lod>1)for(const d of [-.84,.84]){
+        band(center+d-.235,tar)
+        band(center+d+.235,track)
+      }
+      if(k===2)continue
+      const line=center+pitch*.5
+      band(line-.074,tar)
+      pieces(line+.074,put=>{
+        for(const x of [-12,0,12]){
+          put(x-1.82,tar)
+          put(x+1.82,bone)
+        }
+        put(18,tar)
+      })
+    }
+    if(merge){
+      band(12.4,tar)
+      return
+    }
+    band(11.749,tar)
+    band(11.931,bone)
+    if(lod>1){
+      band(12.097,tar)
+      pieces(12.323,put=>{
+        for(const x of [-16,-8,0,8,16]){
+          put(x-.42,black)
+          // The polar return has a heated collector in two halves.
+          // The quarry uses coarse screens, the wet belt finer combs.
+          const n=theme==='ice'?2:theme==='badlands'?4:7
+          const step=.84/n
+          for(let i=0;i<n;i++){
+            const a=x-.42+step*i
+            put(a+.19*step,rail)
+            put(a+.81*step,black)
+            put(a+step,rail)
+          }
+        }
+        put(18,black)
+      })
+    }
+    band(12.38,tar)
   }
   g.heatedFloor(() => {
-    ribbon(tar, -12.4, 0, 12.4, 0, 0, 1)
     for (const a of [-1, 1]) {
-      // Traffic barriers have a shallow approach face and a recessed
-      // optical head. The busy trunk is kept clear of drift.
+      // The merge is open across its full length. The outer crash
+      // rail keeps its original toe, cap and flare at both ends.
       const merge = open === a
+      surface(a,merge)
       if(merge) ribbon(t.flank,a*12.4,0,a*13.04,-.89,a,1)
       else {
-        ribbon(t.rib, a * 12.38, 0, a * 12.65, 1.34, -a, 0)
+        if(lod){
+          ribbon(t.rib,a*12.38,0,a*12.432,.261,-a,0)
+          ribbon(t.flank,a*12.432,.261,a*12.503,.332,-a,1)
+          ribbon(t.dark,a*12.503,.332,a*12.561,.39,-a,1)
+          ribbon(t.dark,a*12.561,.39,a*12.671,.936,-a,0)
+          ribbon(t.flank,a*12.671,.936,a*12.598,1.009,-a,-1)
+          ribbon(t.rib,a*12.598,1.009,a*12.65,1.34,-a,0)
+        }else ribbon(t.rib, a * 12.38, 0, a * 12.65, 1.34, -a, 0)
         ribbon(t.frame, a * 12.65, 1.34, a * 13.04, 1.34, 0, 1)
         ribbon(t.flank, a * 13.04, 1.34, a * 13.04, -0.89, a, 0)
       }
-      ribbon(t.rib, a * 0.44, 0.006, a * 0.22, 1.05, a, 0)
+      ribbon(t.rib, a * 0.44, 0, a * 0.22, 1.05, a, 0)
       ribbon(t.dark, a * 0.22, 1.05, 0, 1.05, 0, 1)
       if (!lod) continue
-      paint(straw, 0, a * 0.68, 18, 0.083)
-      if(!merge) {
-        paint(bone, 0, a * 11.84, 18, 0.091)
-        paint(black, 0, a * 12.21, 18, 0.113)
-      }
-      for (let k = 0; k < 3; k++) {
-        const z = a * (first + pitch * k)
-        if (k < 2) for (let i = -12; i <= 12; i += 12) paint(bone, i, z + pitch * a * 0.5, 1.82, 0.074)
-        if (lod > 1) for (const d of [-0.84, 0.84]) paint(track, 0, z + d, 18, 0.235, 0.0045)
-      }
       if(!merge)for (const x of [-9, 9]) {
-        b.box(black, [x, 0.685, a * 12.46], [1.28, 0.267, 0.14])
-        b.box(silver, [x, 0.69, a * 12.374], [1.023, 0.112, 0.051])
+        b.box(black, [x, 0.685, a * 12.583], [1.28, 0.267, 0.23])
+        b.box(silver, [x, 0.69, a * 12.459], [1.023, 0.112, 0.051])
       }
       b.box(cat, [0, 0.766, a * 0.292], [0.34, 0.134, 0.043])
       if (lod < 2) continue
       if(!merge)for (let i = -16; i <= 16; i += 4) {
         // Cat's eyes at the tail of a bypass stripe, not at the seam.
         for (const dz of [-1, 1])
-          b.box(bone, [i + 0.42 * dz, 0.018, a * 12.21], [0.111, 0.022, 0.18], 0.008)
+          b.box(bone, [i + 0.59 * dz, 0.008, a * 12.21], [0.111, 0.022, 0.18], 0.008)
         b.box(black, [i, 0.502, a * 13.067], [0.165, 1.55, 0.094])
         b.box(rail, [i, 0.6, a * 13.112], [0.117, 1.43, 0.102], 0.014)
       }
@@ -88,11 +136,11 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0) {
           b.box(silver, [i + 0.943, 0.024, z], [0.021, 0.022, 0.098])
         }
       if(merge)continue
-      ribbon(t.dark, a * 12.566, 0.95, a * 12.6, 1.103, -a, 0)
-      ribbon(rail, a * 12.636, 1.24, a * 12.652, 1.331, -a, 0)
-      for (let k = -16; k <= 16; k += 8) {
-        paint(rail, k, 12.21 * a, 0.42, 0.097, 0.017)
-        for (let r = -4; r <= 4; r++) paint(black, k + r * 0.084, 12.21 * a, 0.021, 0.079, 0.021)
+      for(const x of [-12,0,12]){
+        b.box(black,[x,.653,a*12.59],[.431,.541,.166],.041)
+        b.box(rail,[x,.652,a*12.511],[.259,.463,.074],.027)
+        for(const y of [.514,.789])
+          b.pipe(t.rib,[x,y,a*12.493],[x,y,a*12.451],.046,6)
       }
     }
   })
