@@ -252,7 +252,11 @@ export function createTiles(
       prefetch--
     }
     stale = true
-    if (n.used < frame) {
+    // Brief pull-ups can push the nearest grid outside the refinement
+    // radius for one frame. A reply still on the flight line is useful.
+    const family = n.used < frame && horizon > 1 && n.level < 0
+      ? nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1)) : undefined
+    if (n.used < frame && !(family && crossing(family, 0, 2) <= -.2)) {
       // The camera has left this ground. The CPU cache can retain the
       // result, but there is no reason to allocate GPU buffers now.
       nodes.delete(n.name)
@@ -447,7 +451,7 @@ export function createTiles(
     predict: ReturnType<typeof approach>
   let arriving = false, touch = 0, follow = 0
   let opening = true, sprint = false, previewedAhead = false
-  let poised = false
+  let poised = false, departure = 0
 
   // Refill between frames. Bound even a chain of immediate cache hits so
   // the next render can replace the unsent queue after a turn or a jump.
@@ -468,9 +472,14 @@ export function createTiles(
       // A high-speed descent can cross a whole family while its distant
       // support ring loads. Only a steep approach borrows extra slots.
       // Keep two free for direct requests from the ship and the eye.
+      // Once the lens is ready, the departure ring and projected path
+      // can fill idle slots before less urgent work around the flanks.
+      const direct = lensReady && priorityCount && prefetch < (resolution || touch ? flying - 2 : 4) && (
+        departure && (!next || next.rank > -.24) || horizon > 1 && (!next || next.rank > -.28)
+      )
       const descent = priorityCount > 0 && prefetch < (touch ? flying - 2 : 4) &&
         (!next || next.rank > (arriving ? -0.5 : -0.15))
-      const ahead = later.length && (descent || (next ? !prefetch && focused && next.rank > 1 : prefetch < 4))
+      const ahead = later.length && (direct || descent || (next ? !prefetch && focused && next.rank > 1 : prefetch < 4))
       if (ahead && priorityCount) priorityCount--
       const n = ahead ? later.shift() : wanted.shift()?.n
       if (!n) return
@@ -487,9 +496,24 @@ export function createTiles(
   // Build speculative nodes for the chosen families after ranking, never
   // for an entire second quadtree.
   function foresee(n: Node, parentTime = 0) {
-    if (!predict || !n.mesh || n.level <= 0) return
+    if (!n.mesh || n.level <= 0) return
+    if (departure && n.level <= 3 && last.y - n.high <= n.size * detail) {
+      const rank = departureRank(n)
+      if (Number.isFinite(rank)) {
+        plan.push({ n, rank, priority: 7 })
+        return
+      }
+    }
+    if (!predict) return
     const at = predict(n, n.size * detail)
     if (!Number.isFinite(at)) return
+    if (horizon > 1) {
+      const direct = crossing(n, 0)
+      if (direct <= -.2) {
+        plan.push({ n, rank: direct, priority: 7 })
+        return
+      }
+    }
     const rank = Math.max(at, parentTime)
     // Reserve siblings needed for the actual descent before a wide ring
     // around it. Include the neighbours required by stepped() to draw the
@@ -525,6 +549,18 @@ export function createTiles(
     }
   }
 
+  // With no horizontal motion yet, prepare the nearest families in any
+  // direction before distant scenery. The tilt of a downward-looking
+  // camera gives its forward side a limited preference, never a veto.
+  function departureRank(n: Node) {
+    const gap = (v: number, i: number) => Math.max(i * n.size - v, v - (i + 1) * n.size, 0)
+    const x = (n.x + .5) * n.size - last.x, z = (n.z + .5) * n.size - last.z
+    const along = (x * lastGaze.x + z * lastGaze.z) / Math.max(1, Math.hypot(x, z))
+    const d = Math.hypot(gap(last.x, n.x), gap(last.z, n.z)) / Math.min(departure, n.size)
+    const rank = d * (1 - Math.max(-.35, Math.min(.35, 2 * along)))
+    return rank < 2 ? -.32 + rank * .05 : Infinity
+  }
+
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[], rank = -1): boolean {
     active++
@@ -536,7 +572,8 @@ export function createTiles(
     const range = distance(n, eye) / n.size
     // A missing sibling can hide a complete branch. Forecast the landing
     // mesh along the actual flight line even while its base is in transit.
-    if (closeHorizon >= 1 && !n.level && crossing(n, 0, closeHorizon) <= -.2) approaching.push(n)
+    if (!n.level && closeHorizon && (horizon > 1 || closeHorizon >= 1) &&
+        crossing(n, 0, Math.max(horizon, closeHorizon)) <= -.2) approaching.push(n)
     if (n.level > 0 && range < detail) {
       const at = out.length
       // The child and all three siblings must arrive together. Keep the
@@ -551,8 +588,9 @@ export function createTiles(
       const lead = Math.min(horizon, settle)
       const early = opening && sprint && contains(eye.x + lead * course.x, eye.z + lead * course.z)
       const here = contains(eye.x, eye.z) || contains(-root.position.x, -root.position.z)
+      const stand = departure && n.level <= 3 ? departureRank(n) : Infinity
       const group = early ? -0.51 : here ? -0.5 :
-        Math.min(crossing(n), Math.max(rank, priority(n, eye, range, lastGaze)))
+        Math.min(stand, crossing(n), Math.max(rank, priority(n, eye, range, lastGaze)))
       let whole = true
       for (let k = 0; k < 4; k++) {
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
@@ -605,16 +643,18 @@ export function createTiles(
       const direct = corridor(n)
       const ahead = direct <= -.2 || !margin || !n.level || !nearLens ? direct : crossing(n, margin, closeHorizon)
       const rush = n.level === 0 ? closeHorizon : nearLens
-      if (arrival > settle && !(rush && ahead <= -.2 && eye.y-n.high < reach)) return
+      const parked = departure && !n.level && gap < 2.5 * reach && eye.y - n.high < reach
+      if (!parked && arrival > settle && !(rush && ahead <= -.2 && eye.y-n.high < reach)) return
       // A stationary launch can already resolve the landing mesh. Complete
       // its path and the 4 m neighbours needed to support the 2 m split
       // before work in front of a camera that has not started moving yet.
       let rank = 0.05 + gap / reach + arrival
       if (stationary && ahead === -.45) rank = -.43
       else if (stationary && !n.level && crossing(n, quads * cell / 2) === -.45) rank = -.38
+      else if (parked) rank = -.30 + .012 * gap / reach
       // Service by crossing time. A 2 m family immediately in front of
       // the pilot cannot wait for every 4 m family a kilometre ahead.
-      else if (rush && closeHorizon >= 1 && direct <= -.2) rank = direct + .01
+      else if (rush && (horizon > 1 || closeHorizon >= 1) && direct <= -.2) rank = direct + .01
       else if (ahead <= -.2 && horizon) rank = ahead + (n.level === 0 ? .21 : .41)
       candidates.push({ n, rank })
     }
@@ -646,7 +686,8 @@ export function createTiles(
       }
       // Dispatch the next family in parallel, but do not draw it until
       // all four parents are resident. A late parent supplies its covers.
-      if (complete) split.set(n, children)
+      // A standby family stays hidden until its actual split.
+      if (complete && !(departure && !n.level && distance(n, eye) > four)) split.set(n, children)
       if (!n.level) for (const child of children)
         if (complete || nearLens && crossing(child, margin, Math.max(horizon, closeHorizon)) <= -.2) consider(child)
     }
@@ -675,7 +716,7 @@ export function createTiles(
     // launch. A level 4 split supports the 1,024 m family at the eye,
     // level 5 the 2,048 m family, and so on. A full one-level ring
     // eventually fills in, but need not delay those first families.
-    if (sprint) return n.level < 4 ? 0 : n.size / 8
+    if (sprint || horizon > 1) return n.level < 4 ? 0 : n.size / 8
     return n.size - shoulder
   }
   function crossing(n: Node, pad = support(n), seconds = horizon) {
@@ -744,8 +785,6 @@ export function createTiles(
     last.copyFrom(eye)
     course.copyFrom(velocity)
     const speed = Math.hypot(course.x,course.z)
-    // At 4× speed one second spans two complete finest sibling groups.
-    horizon = speed > 1 ? Math.min(1, 4 * quads * cell / speed) : 0
     frame++
     issued = waiting
     demand = active = 0
@@ -756,11 +795,18 @@ export function createTiles(
     const reach = resolution > 0 ? nearby(resolution) : undefined
     const clearance = eye.y - altitude
     nearLens = !!reach && speed > cell*quads/2 && clearance < reach.two
-    closeHorizon = reach && speed > cell*quads/2 && (nearLens || speed <= 2*cell*quads && clearance < reach.four)
-      ? Math.min(nearLens ? 2 : 1.25, 2*cell*quads / speed) : 0
+    // At 4× flight speed cover four 1,024 m families along the curved
+    // path. Keep the shorter lead at landing height, where 2 m grids
+    // would otherwise displace the live contact chain.
+    const sweep = !nearLens && speed > 2 * cell * quads ? 2 : 1
+    horizon = speed > 1 ? sweep * Math.min(1, 4 * cell * quads / speed) : 0
+    const margin = horizon > 1 && course.y <= 0 ? 1.5 : 1
+    closeHorizon = reach && speed > cell * quads / 2 && clearance < margin * reach.four
+      ? Math.min(nearLens ? 2 : 1.25, (nearLens ? 2 : 3) * cell * quads / speed) : 0
     // A paused approach still carries its launch velocity. The motion
     // vector is useful for prefetch but the first picture comes first.
     stationary = !horizon || (!moved && !lensReady && speed < cell * quads / 2)
+    departure = stationary && reach && clearance > reach.two ? Math.max(4 * cell * quads, 2 * clearance) : 0
     shoulder = 2 * cell * quads
     if (stationary && reach && clearance < reach.four)
       shoulder = (clearance < reach.two ? .5 : 1) * cell * quads
@@ -792,7 +838,7 @@ export function createTiles(
     const out = covered ? stepped(refine(found, eye), (level,x,z)=>{
       const n=nodes.get(nameOf(level,x,z))
       return n?.mesh?n:undefined
-    }, top, arriving || sprint, fast) : []
+    }, top, arriving || sprint || horizon > 1, fast) : []
     const under = out.find(
       (n) => Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z,
     )
@@ -873,6 +919,23 @@ export function createTiles(
         if (leaves.some(n => !provisional.has(n.name))) substitute.delete(name)
     }
 
+    // A shallow, very fast descent can cross eight 256 m cells during
+    // worker turnaround. Request their 4 m sibling groups while their
+    // parents are still in flight. Keep the usual speculative budget.
+    if (reach && horizon > 1 && course.y < -quads * cell / 2 && clearance <= reach.four - 2 * course.y) {
+      const size = cell * quads
+      const at = Math.min(2, Math.max(0, clearance) / -course.y)
+      let previous: Node | undefined
+      for (let i = 0; i <= 8; i++) {
+        const rank = at + i * .5 * size / speed
+        const x = Math.floor((eye.x + rank * course.x) / size)
+        const z = Math.floor((eye.z + rank * course.z) / size)
+        if (!supported(0, x, z, !!survey?.port)) continue
+        const n = nodes.get(nameOf(0, x, z))
+        if (n && n !== previous) plan.push({ n, rank, priority: 6 })
+        previous = n
+      }
+    }
     wanted.sort(order)
     plan.sort((a,b) => b.priority - a.priority || order(a,b))
     const keep = resident + Math.floor((budget - gpuBytes) / tileBytes)

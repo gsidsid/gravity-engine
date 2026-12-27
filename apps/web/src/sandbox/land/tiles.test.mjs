@@ -315,6 +315,53 @@ test('a low departure can turn across the second 2 m family during an interrupte
   }
 })
 
+test('a port launch retains the actual 4 m and 8 m grids through an interrupted 2,140 m/s climb', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = { port: true, axis: Float64Array.of(-131072, 131072), vertices: new Float32Array(16) }
+  const floor = key => decode(packed[0], key, () => 0)
+  for (const [origin, tilt, packets, samples] of [
+    // A low vertical chase over F1. The second 512 m family is crossed
+    // before the first detailed packet after the turn can be consumed.
+    [[845,586,-2098], -.04, 404, [
+      [69,824,587,-2242,3,4], [280,762,710,-2656,4,8], [735,612,675,-3584,6,4],
+    ]],
+    // A higher chase crossing an axis and two 2,048 m boundaries over C4.
+    [[-3562,2009,1039], .04, 300, [
+      [74,-3585,2010,883,2,8], [518,-3730,2055,-55,6,8], [1520,-4107,2403,-2133,10,16],
+    ]],
+  ]) {
+    const { eye, root, tiles, queue, answer } = replay(t, [], 'atlas', floor, survey, () => .002)
+    const gaze = new Vector3(tilt, -.99, -.11).normalize()
+    const draw = speed => {
+      root.position.copyFrom(eye).scaleInPlace(-1)
+      tiles.update(eye, speed, gaze)
+      assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+    }
+    eye.set(...origin)
+    const idle = new Vector3(0, -32, 0)
+    for (let step = 0; step < packets; step += 8) {
+      now += 16
+      draw(idle)
+      for (const key of queue.slice(0, Math.min(8, packets - step))) answer(key)
+    }
+    draw(idle)
+    assert.ok(tiles.stats.lensReady)
+    let previous = 0
+    for (const [ms, x, y, z, limit, metres] of samples) {
+      now += ms - previous
+      const speed = new Vector3(x, y, z).subtract(eye).scaleInPlace(1000 / (ms - previous))
+      previous = ms
+      for (let i = 0; i < limit && queue.length; i++) answer(queue[0])
+      eye.set(x, y, z)
+      draw(speed)
+      assert.ok(tiles.stats.covered && tiles.stats.focused, 'unfocused at ' + [x, z])
+      assert.ok(tiles.stats.metres <= metres, tiles.stats.metres + ' m at ' + [x, z])
+      if (metres <= 8) assert.equal(tiles.height(x, z), 180)
+    }
+  }
+})
+
 test('water needs a complete height atlas and a dry footprint on the surface in use', (t) => {
   const { eye, tiles, queue, answer } = replay(t, [], 'atlas')
   tiles.update(eye)
