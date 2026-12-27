@@ -72,6 +72,12 @@ function typical(values: Float32Array, position: Float32Array, wide: number) {
   return sum.map((v) => v / Math.max(1, all))
 }
 
+type Terrain = {
+  owner: TransformNode
+  ledger: ReturnType<typeof footings>
+  tiles: ReturnType<typeof createTiles>
+}
+
 export function createLand(
   scene: Scene,
   data: LandData,
@@ -81,6 +87,7 @@ export function createLand(
   small?: (x: number, z: number) => void,
   made = prepare(data),
   settlement?: { guide?: RawTexture },
+  previous?: Terrain,
 ) {
   const { geometry, paint } = made
   const root = new TransformNode('Basin • ' + data.theme, scene)
@@ -166,7 +173,12 @@ export function createLand(
     if (settlement) settlement.guide = guide
   }
   const axis = ask ? surveyAxis(data.axis, data.south) : undefined
-  const ledger = ask ? footings(scene, data.port, axis) : undefined
+  // Reuse is only offered by the same physical chart and site. Survey
+  // coordinates may translate but every knot must keep its spacing.
+  const oldAxis = previous?.ledger.axis
+  const reuse = axis && oldAxis && previous?.tiles.movable && oldAxis.extent === axis.extent &&
+    oldAxis.values.every((u,i) => u === axis.values[i]) ? previous : undefined
+  const ledger = reuse?.ledger ?? (ask ? footings(scene, data.port, axis) : undefined)
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
   /** Stumps and logs in still water. */
@@ -324,9 +336,15 @@ export function createLand(
     return (i + clamp((v - axis[i]) / (axis[i + 1] - axis[i])) + 0.5) / n
   }
   const coordinate = [along(data.axis), along(data.south ?? data.axis)] as const
-  const tiles =
-    ask &&
-    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data, geometry, grain)
+  const tiles = reuse?.tiles ?? (ask &&
+    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data, geometry, grain))
+  const terrain: Terrain | undefined = reuse ?? (tiles && ledger ? { owner: root, tiles, ledger } : undefined)
+  function takeTerrain() {
+    if (!terrain || terrain.owner === root) return
+    terrain.tiles.recenter(root, slopes, data, geometry)
+    terrain.owner = root
+    if (growth) terrain.tiles.settled(growth.settle)
+  }
   const stoneOptions = ledger
     ? {
         ...common,
@@ -606,17 +624,19 @@ export function createLand(
     update,
     setDetail,
     displayedHeight,
+    terrain,
+    takeTerrain,
     plant,
     unveil,
     /** Warm ground while an orbital view still hides the local scenery. */
     warm(eye: Vector3, velocity: Vector3) {
-      tiles?.update(eye, velocity)
+      if (terrain?.owner === root) terrain.tiles.update(eye, velocity)
     },
     /** Choose tiles for a camera in site metres, and for where it will be soon.
      * `pixel` is the angle of one. Tells whether another piece lies around the
      * craft now, whose triangles still cover the pits of a port. */
     follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
-      tiles?.update(eye, velocity)
+      if (terrain?.owner === root) terrain.tiles.update(eye, velocity)
       const relaid = fit()
       followDetail()
       boulders?.update(eye, pixel)
@@ -654,7 +674,7 @@ export function createLand(
       return tiles?.stats
     },
     dispose() {
-      tiles?.dispose()
+      if (terrain?.owner === root) terrain.tiles.dispose()
       boulders?.dispose()
       root.dispose()
       for (const material of materials) material.dispose()
@@ -665,7 +685,7 @@ export function createLand(
       pebbled.dispose()
       growth?.dispose()
       sunken?.dispose()
-      ledger?.texture.dispose()
+      if (terrain?.owner === root) terrain.ledger.texture.dispose()
       open.dispose()
     },
   }

@@ -105,7 +105,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  /** Tiles made lately. A new ground asks for the same ones as the last. */
  const made=new Map<string,TileData>(),keep=360
  const nameOf=({place}:WorldKey,{level,x,z}:TileKey)=>`${place}:${level}:${x}:${z}`
- let current=0,rocks:Rocks|undefined,closeup:Region|undefined
+ let current=0,tileRoute=0,rocks:Rocks|undefined,closeup:Region|undefined
  const observer=new Vector3(),course=new Vector3()
  let fallout:ReturnType<typeof createFallout>|undefined
  const localAir=(a:Environment)=>{
@@ -133,13 +133,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  function receive(reply:SurveyResult){
    if(reply.kind==='failure'){onFailure(reply.message);return}
    if(reply.kind==='tile'){
-     const from=(reply.to??0)===current?chart:coming&&reply.to===coming.id?coming.world:undefined
+     const from=(reply.to??0)===tileRoute?chart:coming&&reply.to===coming.id?coming.world:undefined
      if(!from)return
      const name=nameOf(from,reply.tile)
      // The oldest goes first, so the map holds about what one ground keeps.
      made.delete(name);made.set(name,reply.data)
      if(made.size>keep)made.delete(made.keys().next().value!)
-     groundOf(reply.to)?.receive(reply.tile,reply.data);return
+     tileGround(reply.to)?.receive(reply.tile,reply.data);return
    }
    if(reply.kind==='rocks'){
      rocks=reply.rocks
@@ -180,6 +180,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  const settlement:{guide?:RawTexture}={}
  /** The ground that asked for a tile, if it is still there. */
+ // Tile request IDs follow the resident grid. Vegetation, rubble and
+ // survey replies still belong to a single, replaceable local window.
+ const tileGround=(id=0)=>id===tileRoute?land:id===coming?.id?coming.land:undefined
  const groundOf=(id=0)=>id===current?land:id===coming?.id?coming.land:undefined
  function digs(d:Region){
    if(!d.site)return
@@ -231,11 +234,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const ask=(tile:TileKey)=>{
      const known=made.get(nameOf(target,tile))
      // Asked from inside a frame, so answer after it, as a worker would.
-     if(known)queueMicrotask(()=>groundOf(to)?.receive(tile,known))
+     if(known)queueMicrotask(()=>tileGround(to)?.receive(tile,known))
      else send({world:target,kind:'tile',tile,to})
    }
    const fresh=createLand(scene,data,ask,tile=>send({world:target,kind:'rubble',tile,to}),
-     digs({...d,site}),(x,z)=>send({world:target,kind:'gravel',x,z,to}),work,settlement)
+     digs({...d,site}),(x,z)=>send({world:target,kind:'gravel',x,z,to}),work,settlement,
+     target===chart?land?.terrain:undefined)
    if(neighbor&&!neighbor.home&&plan)nearbyPort(fresh.root,neighbor,plan)
    return fresh
  }
@@ -391,7 +395,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const fresh=next.land,{heights,cover}=next.seat
    // Recentring the survey doesn't change the physical tile lattice. A
    // different planetary chart, however, has different axes and origins.
-   const previous=()=>next.world===chart&&land?.root.isEnabled()?land.handoff:undefined
+   const shared=!!fresh.terrain&&fresh.terrain===land?.terrain
+   const previous=()=>!shared&&next.world===chart&&land?.root.isEnabled()?land.handoff:undefined
    const settled=()=>{
      if(!canReplace(fresh.tiles,land?.tiles))return false
      const source=previous()
@@ -404,6 +409,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const data=next.data!
      const source=previous()
      if(source)fresh.handoff?.inherit(source)
+     if(shared)fresh.takeTerrain()
+     else tileRoute=next.id
      land=fresh;change(next,data)
      if(focus&&closeup)land.setDetail(closeup,old.contactShare)
      if(wings){wings.parent=land.root;settle()}

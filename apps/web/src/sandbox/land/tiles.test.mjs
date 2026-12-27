@@ -12,6 +12,7 @@ import { tileIndices } from './tile.ts'
 import { coverage as reach } from '../visibility/tiles.ts'
 import { Plane } from '@babylonjs/core/Maths/math.plane.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { surveyAxis } from './footing.ts'
 import { packedFields } from './tileFields.ts'
 import { row, side, stride } from './rubble.ts'
 import { cell, corners, decode, detail, quads, top, surveyLevel } from './tile.ts'
@@ -174,9 +175,9 @@ function replay(t, cuts = [], ledger, terrain = sample, survey, lens) {
   const scene = new Scene(engine)
   const root = new TransformNode('terrain', scene)
   const material = new StandardMaterial('terrain', scene)
-  if (ledger === 'atlas') {
+  if (ledger === 'atlas' || ledger === 'mapped') {
     engine.updateTextureData = () => {}
-    ledger = footings(scene, survey?.port)
+    ledger = footings(scene, survey?.port, ledger === 'mapped' ? surveyAxis(survey.axis) : undefined)
   }
   const requested = [],
     queue = []
@@ -1205,4 +1206,44 @@ test('a cold C4 launch covers the first bank when the camera looks across the co
     const s=tiles.stats
     assert.ok(s.covered && s.focused && s.metres <= (ms<=500?8:16), JSON.stringify([ms,delivered,s]))
   }
+})
+
+test('a lighting survey can move while the physical grid, shader slots and pending siblings stay live', t => {
+  const axis=Float64Array.of(-20480, 0, 20480)
+  const survey={axis,vertices:new Float32Array(36)}
+  const {eye,root,tiles,scene,queue,answer,coverage,engine,requested}=replay(t,[],'mapped',sample,survey)
+  let packets=0
+  for(let i=0;i<100;i++){
+    tiles.update(eye)
+    if(tiles.movable && tiles.stats.lensReady && queue.length)break
+    queue.slice().forEach(answer)
+    packets++
+  }
+  assert.ok(packets<100 && tiles.movable && tiles.stats.lensReady && queue.length)
+  coverage()
+  const drawn=[...tiles.handoff.shown.keys()]
+  assert.ok(drawn.every(t=>!t.mesh.isVerticesDataPresent('uv')))
+  const oldHeights=drawn.map(t=>tiles.displayedHeight((t.x+.5)*t.size,(t.z+.5)*t.size))
+  const before=tiles.stats
+  const grids=drawn.map(t=>t.mesh.geometry)
+  const material=new StandardMaterial('moved survey',scene)
+  const parent=new TransformNode('translated region',scene)
+  const original=root.getChildMeshes()[0].material
+  const total=requested.length
+  tiles.recenter(parent,material,{...survey,axis:axis.map(x=>x+896)},undefined)
+  root.dispose()
+  original.dispose()
+  assert.equal(total,requested.length,'no replacement requests')
+  assert.deepEqual(tiles.stats,before,'no change of coverage, pending work or allocated bytes')
+  assert.ok(drawn.every((t,i)=>t.mesh.parent===parent && t.mesh.material===material && t.mesh.geometry===grids[i]))
+  assert.deepEqual(drawn.map(t=>tiles.displayedHeight((t.x+.5)*t.size,(t.z+.5)*t.size)),oldHeights)
+  coverage()
+  const replies=queue.slice()
+  for(const key of replies)answer(key)
+  assert.ok(replies.every(key=>scene.getMeshByName('Ground '+id(key))?.parent===parent))
+  tiles.update(eye)
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  tiles.update(eye)
+  assert.ok(tiles.stats.covered && tiles.stats.lensReady)
+  coverage()
 })

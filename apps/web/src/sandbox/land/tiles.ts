@@ -116,7 +116,7 @@ export function createTiles(
   let index = engine.createIndexBuffer(indices)
   const nodes = new Map<string, Node>()
   const morph = transitions<Node>(top)
-  const preview = survey && surveyPreview<Node>(survey)
+  let preview = survey && surveyPreview<Node>(survey)
   let frame = 0,
     waiting = 0,
     prefetch = 0,
@@ -178,7 +178,7 @@ export function createTiles(
     easing = !preparing
   }
   const byMesh = new Map<unknown, Node>()
-  const bound = material.onBindObservable.add((mesh) => {
+  const bind = (mesh: unknown) => {
     const effect = material.getEffect(),
       n = byMesh.get(mesh)
     if (!effect) return
@@ -188,7 +188,8 @@ export function createTiles(
     const [a, b, c, d] = n.border
     effect.setFloat3('tileAt', n.x * n.size, n.z * n.size, n.size)
     effect.setFloat4('eased', weight(a), weight(b), weight(c), weight(d))
-  })
+  }
+  let bound = material.onBindObservable.add(bind)
 
   const nameOf = (level: number, x: number, z: number) => `${level}:${x}:${z}`
   function node(level: number, x: number, z: number, parent?: Node) {
@@ -1162,6 +1163,25 @@ export function createTiles(
     update,
     receive,
     settled,
+    // Same physical chart, same excavation, same axis profile. Retain all
+    // sibling groups (including retiring ones), the live morph and atlas
+    // slots, and every request in flight. Only the light survey moved.
+    recenter(next: TransformNode, slopes: Material, window: NonNullable<typeof survey>, field: SurveyGrid) {
+      if (!ledger?.axis || disposed || provisional.size) throw Error('Cannot reparent this terrain')
+      material.onBindObservable.remove(bound)
+      root = next
+      material = slopes
+      bound = material.onBindObservable.add(bind)
+      survey = window
+      geometry = field
+      preview = surveyPreview<Node>(window)
+      for (const n of nodes.values()) {
+        if (!n.mesh) continue
+        n.mesh.parent = root
+        n.mesh.material = material
+      }
+    },
+    get movable() { return !disposed && !!ledger?.axis && !provisional.size && !opening },
     height,
     fine,
     /** Whether the entire square samples high ground in the live height
