@@ -442,6 +442,9 @@ export class PortFinish extends MaterialPluginBase {
     }
     if (this.guide) ubo.setTexture('guideways', this.guide)
     if (this.field.texture) ubo.setTexture('portFlux', this.field.texture)
+    // A hidden first use may precede the irradiance bake. Until it
+    // arrives the 3D sampler still needs its own unit, separate from ink.
+    else sub.effect?._bindTexture('portFlux', engine.emptyTexture3D)
     if (this.surfaces) {
       const light=sub.getMesh().metadata?.daylight as Daylight|undefined
       if(light){

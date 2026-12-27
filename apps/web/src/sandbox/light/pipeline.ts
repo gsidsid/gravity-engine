@@ -21,6 +21,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { surfaceMark } from './glsl'
+import { portOpening } from './portOpening'
 import {
   cloudsOverShader,
   filmShader,
@@ -412,6 +413,7 @@ export class Pipeline {
     )
     this.release.push(() => scene.setRenderingOrder(0, null))
     const camera = () => scene.activeCamera!
+    const open = portOpening(scene, engine)
     const begin = scene.onBeforeDrawPhaseObservable.add(() => {
       if (!this.ready()) return
       const launching = engine.getRenderingCanvas()?.dataset.launch === 'preparing'
@@ -421,6 +423,19 @@ export class Pipeline {
       const t = this.targets!
       engine.bindFramebuffer(t.main)
       gl.drawBuffers(all)
+      // Before clearing the frame, with the same targets as in flight.
+      // Transparent signs normally draw on the lit image, before bloom.
+      if (launching) open((blended, draw) => {
+        if (!blended) return draw()
+        this.depthTest(true)
+        try {
+          draw()
+        } finally {
+          this.depthTest(false)
+          engine.bindFramebuffer(t.main)
+          gl.drawBuffers(all)
+        }
+      })
       engine.setColorWrite(true)
       engine.applyStates()
       gl.colorMask(true, true, true, true)
