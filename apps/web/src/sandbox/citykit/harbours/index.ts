@@ -1,5 +1,9 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Book, Contract } from './plan'
+import { vector } from './vector/index'
+import { harbourServices } from './services/index'
+import { localAir } from './localair/index'
+import { airportExpress } from './expressway'
 import { cantilever } from './cantilever'
 import { rangeSpan } from './rangespan/index'
 import { plateWorks } from './lofts/press'
@@ -28,5 +32,9 @@ export function harbours(theme:PortTheme){
     lofts(book)
     rangeSpan(book)
   }
+  vector(book,theme)
+  harbourServices(book,theme)
+  localAir(book,theme)
+  airportExpress(book,theme)
   return rows
 }
