@@ -542,19 +542,27 @@ export class Web {
     }
     batch.clear()
   }
+  /** Hidden construction turns can finish CPU trees without changing
+   * placement identities, publishing a partial roof or touching WebGL. */
+  stageForLaunch(budget: number, late = budget) {
+    if (!this.waiting.size && !this.late.size) return
+    const start = performance.now()
+    this.advance(this.waiting, start + budget)
+    if (!this.waiting.size) this.advance(this.late, start + late)
+  }
   /** Advance construction by a few milliseconds, then refresh the movers.
    * A late tower must never make an existing ship or roof disappear from
    * the light and weather passes while its tree is being built. */
-  update(budget = 6, populate = false) {
-    if (this.waiting.size || this.late.size) {
-      const start = performance.now()
-      this.advance(this.waiting, start + budget)
-      if (!this.waiting.size) this.advance(this.late, start + (populate ? budget : 4))
-    }
+  update(budget = 6, populate = false, deferUpload = false) {
+    this.stageForLaunch(budget, populate ? budget : 4)
     if (!this.waiting.size) {
       if (this.prepared.size) this.install(this.prepared)
       if (!this.late.size && this.arrived.size) this.install(this.arrived)
     }
+    // During initial assembly the ship, apron, traffic and streets can
+    // otherwise each allocate another complete texture and roof survey.
+    // Preserve their insertion order. A stale texture is never usable.
+    if (populate && (deferUpload || this.waiting.size || this.late.size)) return false
     if (!this.shapes.size) {
       if (this.stale || this.texture) this.release()
       return false

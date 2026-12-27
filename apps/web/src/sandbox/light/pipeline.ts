@@ -126,8 +126,9 @@ export class Pipeline {
   private open = 0
   private readonly budget = frameBudget()
   private projected = 0
-  /** Await a complete lighting pass before exposing the first frame. */
-  get presented() { return this.projected > 0 }
+  private departureAt = 1
+  /** Count completed lighting passes, never elapsed time under the panel. */
+  get presented() { return this.projected >= this.departureAt }
   /** Development: draw one stage this many extra times to learn its cost. */
   extra: { stage: string; times: number } = { stage: '', times: 0 }
   readonly frame: LightFrame
@@ -416,8 +417,15 @@ export class Pipeline {
     const open = portOpening(scene, engine)
     const begin = scene.onBeforeDrawPhaseObservable.add(() => {
       if (!this.ready()) return
-      const launching = engine.getRenderingCanvas()?.dataset.launch === 'preparing'
-      this.web.update(launching ? 26 : 6, launching)
+      const status = engine.getRenderingCanvas()?.dataset
+      const launching = status?.launch === 'preparing'
+      this.web.update(launching ? 26 : 6, launching, launching && status.scenery === 'loading')
+      if (launching && this.web.complete && this.web.hasStatic && this.solidRevision !== this.web.revision) {
+        // The first full tree resets temporal history. Give it the eight
+        // frames of the sun survey even at night. Snow needs two initial
+        // height surveys before its eight-step blend can finish.
+        this.departureAt = this.projected + (deepest(this.frame.weather) > 0 ? 10 : 8)
+      }
       this.prepare(camera())
       this.haze.prepare(this.frame.site, camera().globalPosition)
       const t = this.targets!
@@ -472,6 +480,7 @@ export class Pipeline {
     })
     const restored = engine.onContextRestoredObservable.add(() => {
       this.projected = 0
+      this.departureAt = 1
       this.reset = true
       this.roofed = -1
       this.sunPlane = undefined
@@ -966,10 +975,16 @@ export class Pipeline {
     this.towardSun(effect)
     const w = width / across,
       h = height / down
-    this.engine.enableScissor((this.sunTile % across) * w, Math.floor(this.sunTile / across) * h, w, h)
+    // With the launch panel closed, service adjacent tiles together.
+    // The viewport and UVs stay fixed. Never cross a map row or increase
+    // the single-tile work budget for a live frame.
+    const column = this.sunTile % across
+    const tiles = this.engine.getRenderingCanvas()?.dataset.launch === 'preparing'
+      ? Math.min(4, across - column) : 1
+    this.engine.enableScissor(column * w, Math.floor(this.sunTile / across) * h, tiles * w, h)
     this.draw()
     this.engine.disableScissor()
-    this.sunTile++
+    this.sunTile += tiles
   }
   get mapped() {
     return !!this.frame.site && !!this.sunPlane && this.sunTile >= sunMapTiles[0] * sunMapTiles[1]

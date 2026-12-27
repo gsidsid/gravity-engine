@@ -574,8 +574,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     // The initial panel is opaque. Service the camera, streaming queues
     // and shader compiler on every turn, without shading hundreds of
     // invisible full-screen images while geometry is being assembled.
-    if(now-lastPreparation<65){
+    // A settlement already shown to the hidden camera is expensive to
+    // shade. Spend those turns on the next neighbourhood and its BVHs.
+    const interval=world?.port?(planetScene.litPort?224:128):65
+    if(now-lastPreparation<interval){
       planetScene.assemble()
+      if(planetScene.litPort)lumen?.web.stageForLaunch(8)
       return
     }
     lastPreparation=now
