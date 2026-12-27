@@ -2,6 +2,10 @@
  * is read at sizes a factor of five apart, and the distance picks which three.
  * So a face shows blocks, joints and ledges from any distance, and a closer
  * look adds smaller ones instead of enlarging the large ones. */
+/** Trial only: which change of far rock the address asks for. */
+export const trial = new URLSearchParams(globalThis.location?.search ?? '').get('trial') ?? ''
+const deep = trial === 'deep'
+
 export const crag = `
 // The first layer is broken rock, the second its beds, alike in every row.
 uniform mediump sampler2DArray crags;
@@ -84,6 +88,45 @@ vec3 deeper(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,vec3 way,float size,vec3 share,
   return p+along*clamp(at,-top,top);
 }
 
+${deep ? `vec3 deeperFar(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,vec3 way,float size,vec3 share,mat2 t1,mat2 t2,float depth,float k){
+  float s1=pow(5.,-size-1.),s2=.2*s1;
+  vec2 f,g,fx,fy;
+  vec2 from=vec2(0.);
+  vec3 a=vec3(1.,0.,0.),b=vec3(0.,1.,0.);
+  // The side that shows most decides. Its axes are those of rockAt.
+  if(way.x>max(way.y,way.z))a=vec3(0.,0.,1.);
+  else if(way.z>way.y){a=vec3(.83,0.,-.56);b=vec3(.56,0.,.83);from.y=173.;}
+  else from.x=371.;
+  // One metre of height moves what is seen this far along the ground.
+  vec3 along=(v-n*dot(n,v))/max(dot(n,v),.2);
+  f=vec2(dot(p,a),dot(p,b))+from;g=vec2(dot(along,a),dot(along,b));
+  fx=vec2(dot(px,a),dot(px,b));fy=vec2(dot(py,a),dot(py,b));
+  // Two sides that show alike would shift apart, so there it stays flat.
+  depth*=smoothstep(.5,.7,max(way.x,max(way.y,way.z)));
+  // About a third of the height the picture stands for. At full height the blocks
+  // swim, because the outline of the land stays flat. One size hands over to the
+  // next with the distance, or a step in height would follow the viewer around.
+  float h1=.1*share.z*depth/s1,h2=.1*share.x*depth/s2;
+  // No taller than ledges and broken edges are.
+  float tall=min(1.,14./(h1+h2));h1*=tall;h2*=tall;float top=.42*(h1+h2);
+  mat2 m1=t1*s1,m2=t2*s2;
+  float o1=(size+1.)*.37,o2=(size+2.)*.37;
+  float gap=0.,was=0.,at=top;
+  // The more slanted the view, the more there is to cross.
+  int many=int(mix(6.,19.,min(1.,.4*length(g))));
+  float step_=2.*top/float(many-1);
+  for(int i=0;i<many;i++){
+    vec2 q=f+g*at;
+    float h=h1*(outcropVaried(m1*q+o1,m1*fx,m1*fy,k).z-.5)+h2*(outcropAt(m2*q+o2,m2*fx,m2*fy).z-.5);
+    gap=at-h;
+    if(gap<=0.)break;
+    was=gap;at-=step_;
+  }
+  if(gap<0.)at+=step_*-gap/max(was-gap,1e-4);
+  return p+along*clamp(at,-top,top);
+}
+` : ''}
+
 Rock rockAt(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,float range,float bare,vec4 broad,vec4 patchy){
   // The finest tile covers about 360 pixels.
   float level=clamp(log(max(range,1.)*.33)*.62133,0.,4.2);
@@ -100,6 +143,8 @@ Rock rockAt(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,float range,float bare,vec4 bro
   vec3 way=vec3(east*(1.-flat_),(1.-east)*(1.-flat_),flat_);
   float depth=1.-smoothstep(60.,160.,range);
   if(depth>0.&&bare>.05)p=deeper(p,n,v,px,py,way,size,share,t1,t2,depth);
+${deep ? `depth=smoothstep(60.,160.,range)*(1.-smoothstep(1400.,2400.,range));
+  if(depth>0.&&bare>.05)p=deeperFar(p,n,v,px,py,way,size-1.,share,t0,t1,depth,k);` : ''}
   vec4 low=vec4(0.),mid=low,high=low,l,m,h;
   Rock o;
   o.lean=vec3(0.);

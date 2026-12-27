@@ -7,7 +7,7 @@ import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
 import { morphGLSL } from './tile'
-import { crag } from './crag'
+import { crag, trial } from './crag'
 import { desertGLSL } from './desert'
 import { volcanicGLSL } from './volcanic'
 import { heathGLSL } from './heath'
@@ -384,7 +384,7 @@ void main(){
     // Flat pictures of blocks turn into streaks where the eye skims over them.
     // Real ones hide the gaps behind each other there and look even.
     // At the feet of the viewer every block is large enough to be seen.
-    float clear_=mix(mix(.85,.22,smoothstep(15.,120.,range)),1.,smoothstep(.04,.42,dot(n,v)));
+    float clear_=mix(mix(.85,${trial === 'damp' || trial === 'deep' ? '.7' : '.22'},smoothstep(15.,120.,range)),1.,smoothstep(.04,.42,dot(n,v)));
     face.lean*=bare*clear_;face.high*=bare*clear_;face.tone*=bare*clear_;
     plain_*=mix(1.,clear_,bare);
   }
@@ -1054,6 +1054,7 @@ void main(){
   color=pave(color,guide,paved,footprint,fine.zw,wet,illumination.g,
           beam*sat(dot(sun,normalize(side.xyz))),prevailing.z);
 #endif
+${trial === 'clay' ? 'color=vec3(.42)*(.22+1.1*max(0.,dot(normalize(side.xyz),sun)));' : ''}
   gl_FragColor=vec4(haze(color),1.);
 }
 `
