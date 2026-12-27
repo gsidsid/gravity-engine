@@ -1,7 +1,6 @@
 name: Rock pictures
 on:
-  push:
-    branches: [work/cliffs]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

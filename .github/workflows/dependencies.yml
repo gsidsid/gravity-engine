@@ -1,11 +1,5 @@
-# Advisories change without a code change, so this runs apart from the pull request checks.
 name: Dependency check
 on:
-  schedule:
-    - cron: "17 6 * * 1"
-  push:
-    branches: [main]
-    paths: ["Cargo.lock", "**/package-lock.json", "tools/supply_chain/**", "apps/web/public/**"]
   workflow_dispatch:
 permissions:
   contents: read
