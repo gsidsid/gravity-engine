@@ -114,6 +114,25 @@ function driftFence(d:Yard) {
 function returnMain(d:Yard) {
   const {t,box,mid,fine}=d
   const x=-1114
+  // The lower wall runs into both sides of the fault. Carry it far
+  // enough down the rake to bury the pipe ends even where the snow
+  // has blown clear. The drains sit just ahead of the joint below.
+  slab(d,[x,354.38,101.5,39.43,[13.8,13.8,2.26,2.26]],-1253.84,-1113.63,basalt,1.55,d.spine)
+  slab(d,[x,343.64,95.2,24.25,[9.72,9.72,1.37,1.37]],-1192.34,-1089.43,d.spine,1.29,nickel)
+  slab(d,[x,353.66,96.94,5.33,[2.11,2.11,.55,.55]],-1137.3,-1086.86,marine,.57,d.lip)
+  slab(d,[x,365,23.18,18.71,1.48],-1115.86,-1102.71,marine,.71,d.lip)
+  if(mid){
+    intake({...d,fine:false},x,365.8,-1102.76,18.12,11.87,6)
+    for(const q of sides){
+      const u=x+q*35.72
+      slab(d,[u,345.71,15.87,10.47,[3,3,.49,.49]],-1091.2,-1087.4,basalt,.68,trench)
+      for(let j=-1;j<=1;j++)box(seal,u+j*3.59,346.54,-1087.45,1.48,5.09,1.63)
+      if(fine)for(const k of sides){
+        locknut(d,u+5.86*k,349.23,-1087.41,.48)
+        locknut(d,x+q*10.17,365+k*6.02,-1102.68,.49)
+      }
+    }
+  }
   slab(d,[x,408.72,72.34,41.96,[14.38,14.38,1.42,1.42]],-1258,-1158.3,basalt,1.31,d.spine)
   slab(d,[x,405.96,27.64,43.33,[7.6,7.6,1.64,1.64]],-1170.4,-1148.51,marine,1.1,nickel)
   for(const s of sides){
@@ -122,11 +141,11 @@ function returnMain(d:Yard) {
     box(trench,a,365,-1119.54,12.51,42.2,7.18,.95)
     // Use a square wind jacket over the expansion joint. The orange
     // straps identify the replaceable ends of the flexible seal.
-    t.pipe(d.lip,[a,348,-1110.43],[a,377.89,-1110.43],6.11,12)
+    t.pipe(d.lip,[a,320,-1110.43],[a,377.89,-1110.43],6.11,12)
     t.beam(marine,[a,377.49,-1110.43],[a,418.62,-1151.56],14.63,14.24,2.34)
     slab(d,[a,379.47,17.52,15.76,2.92],-1125.36,-1100.97,marine,.91,d.lip)
     slab(d,[a,420.37,18.92,16.78,3.54],-1163.68,-1137.85,marine,1.04,d.lip)
-    for(const y of [354.39,367.15]){
+    for(const y of [358.39,369.15]){
       box(basalt,a,y,-1117.4,15.83,3.68,12.49,.59)
       t.pipe(rescue,[a,y-1.486,-1110.43],[a,y+1.486,-1110.43],7.37,12)
     }
@@ -181,6 +200,18 @@ function walk(d:Yard){
       box(nickel,a,y,-1151.61,8.6,1.25,1.18)
     if(fine)for(const k of sides)for(const n of sides)
       locknut(d,a+k*3.1,462.26+n*17.8,-1151.49,.37)
+  }
+  // The visor above the gallery continues along the side walls. The
+  // collector trough actually returns to the cut, avoiding a bare box
+  // on the visible flank in the turn towards the cold freight lane.
+  for(const s of sides){
+    const u=x+s*40.07
+    box(trench,u,463.77,-1233.4,1.82,39.83,95.49)
+    for(let k=0;k<6;k++){
+      const z=-1194.82-k*15.33
+      box(k===2?d.spine:marine,u+s*1.09,462.65,z,1.52,34.57,13.92,.57)
+      if(mid)box(nickel,u+s*1.17,480.61,z,1.06,1.93,13.65)
+    }
   }
   if(!mid)return
   for(const y of [443.93,444.9])
