@@ -59,7 +59,7 @@ const W=256,H=144
 
 function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
-  let clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
+  let frameBeganMs,clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
   const image=document.createElement('canvas')
   image.width=W;image.height=H
   const screen=image.getContext('2d',{willReadFrequently:true,alpha:false})
@@ -81,6 +81,9 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     contact.clearRect(0,0,W*8,H*8)
   }
   window.__beforeFlightFrame=(sample,{radius,spin,directionOn,vectorOn,offsetOn,sounding,soundingAt,readers})=>{
+    // Include the CPU work that built this exact picture. A short queue
+    // delay alone cannot certify a long-running frame.
+    frameBeganMs=performance.now()
     if(!started||at>=path.length-1)return
     if(!origin){
       const place=sample.setup.place
@@ -173,8 +176,9 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     const limit=Math.min(512,8/(6*(f.detailGrain||6*Math.tan(camera.fov*.5)/canvas.height)))
     const required=tiles?.metres!==undefined&&ground.length&&Number.isFinite(ground[0])
       ?height<limit/2?2:height<limit?4:height<1.9*1024?8:0:0
-    const r={frame:frames.length,at,ms:now,t:f.t,sim:pose?.seconds??null,alt:elev,low,focus,ground,clearance,
+    const r={frame:frames.length,at,ms:now,frameBeganMs,t:f.t,sim:pose?.seconds??null,alt:elev,low,focus,ground,clearance,
       metresTravelled:travelled,lighting:!!lumen.web.usable&&canvas.dataset.shadows==='ready',
+      lightComplete:lumen.web.complete,lightReady:lumen.web.ready,
       revision:lumen.web.revision,staticRevision:lumen.web.staticRevision,
       cameraHeight:f.viewHeight-(ground[0]??0),fov:camera.fov,output:canvas.height,
       sun:lumen.frame.sunward.asArray(),sunTiles:lumen.sunTile,site:!!lumen.frame.site,preparingSite:!!lumen.frame.incoming,
@@ -371,7 +375,7 @@ async function flight(site,n){
     const failures=['coverage lost','black block','one-frame flash','terrain intersection','terrain displacement','isolated dark pixels']
     const audit=summary.obstacles
     const unsafe=obstacles==='avoid'&&(audit?.shortfall||audit?.status?.startsWith('missing'))
-    if(o.strict&&(!stats||stats.incomplete||realtime&&buffered&&depth&&stats.audit?.share!==1))process.exitCode=1
+    if(o.strict&&(!stats||stats.incomplete||realtime&&buffered&&depth&&(!stats.audit?.fromUpdate||stats.audit.share!==1||stats.audit.maxWorkMs>stats.budget)))process.exitCode=1
     if(unsafe||errors.length||failures.some(name=>summary.events[name]))process.exitCode=1
   }finally{await page.close()}
 }

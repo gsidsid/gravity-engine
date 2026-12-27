@@ -385,7 +385,11 @@ export function issues(f, port, pixels) {
 // Keep this separate from scene-only, synchronous and incomplete recordings.
 export function auditPictures(frames, start, budget, {buffered, depth, realtime, errors} = {}) {
   if (!realtime || !buffered || !depth || frames.length-start < 2 || errors?.length) return null
-  const delays = [], intervals = []
+  const delays = [], intervals = [], work = []
+  // Older recordings can bound completion only after submission. Never
+  // silently downgrade a run with missing or mixed start timestamps.
+  const fromUpdate = frames.some(f => f.frameBeganMs !== undefined)
+  let overWorkMs = 0
   let inspectedMs = 0, withinMs = 0, unknownMs = 0, overMs = 0, streak = 0, longest = 0
   let previous = -Infinity
   for (let i = start; i < frames.length; i++) {
@@ -395,6 +399,10 @@ export function auditPictures(frames, start, budget, {buffered, depth, realtime,
         !Array.isArray(f.issues) || !Number.isFinite(f.mean) || f.imageMissing) return null
     previous = f.fenceByMs
     const wait = f.fenceByMs-f.ms
+    const begin = fromUpdate ? f.frameBeganMs : f.ms
+    if (!Number.isFinite(begin) || begin > f.ms || (i > start && begin < frames[i-1].ms)) return null
+    const elapsed = f.fenceByMs - begin
+    work.push(elapsed)
     delays.push(wait)
     if (!next) break
     const dt = next.ms-f.ms
@@ -408,7 +416,8 @@ export function auditPictures(frames, start, budget, {buffered, depth, realtime,
     if (comparable) inspectedMs += dt
     else unknownMs += dt
     if (wait > budget) overMs += dt
-    intervals[i] = !!(comparable && !f.issues.length && dt <= budget && wait <= budget)
+    if (elapsed > budget) overWorkMs += dt
+    intervals[i] = !!(comparable && !f.issues.length && dt <= budget && elapsed <= budget)
     if (intervals[i]) {
       withinMs += dt
       streak = 0
@@ -419,8 +428,10 @@ export function auditPictures(frames, start, budget, {buffered, depth, realtime,
   }
   if (!(inspectedMs+unknownMs > 0)) return null
   delays.sort((a,b)=>a-b)
+  work.sort((a,b)=>a-b)
   return { intervals, summary:{ inspectedMs, unknownMs, withinMs, overMs, longest,
     share: withinMs/(inspectedMs+unknownMs),
+    fromUpdate, overWorkMs, p95WorkMs: work[Math.ceil(.95*work.length)-1], maxWorkMs:work.at(-1),
     p95FenceMs: delays[Math.ceil(.95*delays.length)-1], maxFenceMs:delays.at(-1) } }
 }
 

@@ -327,3 +327,29 @@ test('a fast queue of unconfirmed pictures earns zero, even with a mapped orbit'
   assert.equal(d.audit.longest,1000)
   assert.equal(d.phases[0].pictureShare,0)
 })
+
+test('fast submissions cannot hide CPU work, slow lighting, or a dropped image', () => {
+  const settings={pixels:true,realtime:true,depth:true,buffered:true,budget:33}
+  const frames=Array.from({length:6},(_,frame)=>({
+    frame, at:frame-1, frameBeganMs:20*frame, ms:20*frame+19, fenceByMs:20*frame+34,
+    mean:100, alt:100000, mapped:true, lighting:true, active:false,
+  }))
+  const d=delivery(frames,settings)
+  assert.equal(d.rawFps,50)
+  assert.equal(d.audit.fromUpdate,true)
+  assert.equal(d.audit.maxFenceMs,15)
+  assert.equal(d.audit.maxWorkMs,34)
+  assert.equal(d.audit.overMs,0)
+  assert.equal(d.audit.overWorkMs,100)
+  assert.equal(d.audit.share,0)
+  for (const f of frames) f.fenceByMs -= 5
+  frames[3].lighting=false
+  assert.equal(delivery(frames,settings).audit.share,.8)
+  for (const t of [undefined,null,40,NaN,80]) {
+    frames[3].frameBeganMs=t
+    assert.equal(delivery(frames,settings).audit,null)
+  }
+  frames[3].frameBeganMs=60
+  frames[4].imageMissing=true
+  assert.equal(delivery(frames,settings).audit,null)
+})

@@ -8,7 +8,7 @@ import { depthFault } from './flight-depth.mjs'
 
 // Preserve the original event stream in frames.json. Provide a combined
 // index for finding a frozen picture and any smaller local change.
-export function reviewIndex(frames, faults, realtime) {
+export function reviewIndex(frames, faults, realtime, budget) {
   const events = new Map()
   const add = (id, reason) => {
     if(!events.has(id)) events.set(id,new Set())
@@ -19,6 +19,8 @@ export function reviewIndex(frames, faults, realtime) {
   for(let i=0;i<frames.length;i++){
     const f = frames[i]
     const held = (frames[i+1]?.ms ?? f.ms)-f.ms
+    if (realtime && f.fenceByMs-(f.frameBeganMs??f.ms)>budget)
+      add(f.frame,'GPU completion unconfirmed at deadline')
     if (realtime && held>=100) add(f.frame,'hold over 100 ms')
     for(const reason of f.issues??[]) add(f.frame,reason)
     if(f.grid?.worst)marks[i]={cell:f.grid.worst.cell,offset:0}
@@ -53,7 +55,7 @@ export function replayIndex(dir,caption='Synthetic flight using the production r
     if(sheets.total!==Math.ceil(frames.length/64))throw Error('Incomplete recording in '+folder)
     for(let i=0;i<sheets.total;i++)if(!existsSync(join(dir,folder,'frames-'+i+'.jpg')))throw Error('Missing sheet '+i)
     const d=summary?.delivery
-    const {alerts,counts,marks}=reviewIndex(frames,faults,params.realtime)
+    const {alerts,counts,marks}=reviewIndex(frames,faults,params.realtime,d?.budget)
     const start=Math.max(0,frames.findIndex(f=>f.at>=0)-1)
     if(params.realtime&&d&&frames.slice(start).every(f=>Array.isArray(f.issues))){
       const audit=d.pixels && auditPictures(frames,start,d.budget,{...params,errors:summary.errors})
@@ -61,10 +63,10 @@ export function replayIndex(dir,caption='Synthetic flight using the production r
       d.phases=flightIntervals(frames,start,d.budget,audit)
     }
     flights.push({caption,folder,site,params,viewport,faults:alerts,counts,summary,
-      frames:frames.map(({frame,at,ms,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth,grid},i)=>({
+      frames:frames.map(({frame,at,ms,frameBeganMs,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth,grid},i)=>({
         mark:marks[i],assessment:depth?.assessment,
         grid:grid&&{tested:grid.tested,short:grid.short,worst:grid.worst},
-        frame,at,ms,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,
+        frame,at,ms,frameBeganMs,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,
         tiles:tiles&&{covered:tiles.covered,metres:tiles.metres,focused:tiles.focused}
       }))})
   }
