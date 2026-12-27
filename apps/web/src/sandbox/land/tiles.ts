@@ -725,11 +725,14 @@ export function createTiles(
       for (let x = -1; x < 1; x++) covered = visit(node(top, x, z), eye, found) && covered
     if (arriving && !dive && !demand) arriving = false
     if (!demand) sprint = false
+    // A craft pitching over a ridge loses horizontal speed, but crosses
+    // the detail boundary just as fast. Keep the stitched 2 m shoulder.
+    const fast = Math.hypot(speed, course.y) > cell * quads
     // The orbital backdrop must never be replaced by a partial world.
     const out = covered ? stepped(refine(found, eye), (level,x,z)=>{
       const n=nodes.get(nameOf(level,x,z))
       return n?.mesh?n:undefined
-    }, top, arriving || sprint, speed > cell * quads) : []
+    }, top, arriving || sprint, fast) : []
     const under = out.find(
       (n) => Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z,
     )

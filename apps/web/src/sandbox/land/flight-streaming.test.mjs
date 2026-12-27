@@ -497,6 +497,27 @@ test("the same stationary eye can refine and retire both close meshes without a 
   assert.equal(run.missedFine, 0);
 });
 
+test("pitching over a cliff at flight speed retains the resident 2 m family", t => {
+  // The adjoining valley is over 512 m below the lens. Its first 8 m
+  // family is correct there and must not force the rim back to 4 m.
+  const make = ridge()
+  const cliff = tile => {
+    const data = make(tile)
+    const h = x => Math.min(280, Math.max(0, -2*x))
+    const size = quads * spacing(tile.level)
+    data.high = h(tile.x * size)
+    data.low = h((tile.x + 1) * size)
+    for (let k = 0; k < data.position.length; k += 3)
+      data.position[k+1] = h(data.position[k])
+    return data
+  }
+  const pass = Array.from({length:82}, (_,i)=>({
+    p:[-192,520,-344], v:[-480,240,0], dt:1/30, limit:8,
+    expected:i>75?2:undefined,
+  }))
+  replay(t,cliff,pass)
+})
+
 test("a fixed survey grid survives a turn and retires without a visible seam", (t) => {
   // An uneven survey and a different packet surface ensure a true
   // same-level edge never happens to agree with its temporary neighbour.
