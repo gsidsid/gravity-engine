@@ -5,6 +5,7 @@ import { reservePiers } from '../../urban/motorways/section.ts'
 import { setback, type Footprint } from '../../urban/pavement/survey.ts'
 import { connections } from '../connectors/survey.ts'
 import { localPoint } from './lines.ts'
+import { footway } from './passage.ts'
 import { reserves } from './survey.ts'
 
 export type Position=[x:number,y:number,z:number]
@@ -132,7 +133,9 @@ export function* interchangeSteps(city:Capital):Generator<void,Network> {
     if((i&511)===511)yield
   }
   for(let k=0;k<walks.length;k++){
-    const [x,y,z,a,h,b,,mode]=walks[k]
+    const [x,y,z,a,h,b,width,mode]=walks[k]
+    // Only road bridges with a protected pavement have a pedestrian edge.
+    if(mode===0&&!footway(mode,width))continue
     const i=ends.get(key(x,z)),j=ends.get(key(a,b))
     if(i===undefined||j===undefined||i===j||region[i]!==region[j])continue
     const from=wards[i],to=wards[j]

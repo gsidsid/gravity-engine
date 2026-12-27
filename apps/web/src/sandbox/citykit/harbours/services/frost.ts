@@ -1,8 +1,9 @@
 import { type Yard, ink, rib, sides, zinc } from '../../../urban/admiralty/works'
 import { pad, slab, weld } from '../../fabric/armour'
 import { returnWall } from '../reveal'
+import { breaker } from './switchgear'
 import { type Book, interval } from '../plan'
-import { basalt, brass, breaker, inspection, nickel, pallet, porcelain, quartz, receiver,
+import { basalt, brass, inspection, nickel, pallet, porcelain, quartz, receiver,
   riser, shade, tag, trace, walk } from './plant'
 
 export function coldPlant(book: Book) {
