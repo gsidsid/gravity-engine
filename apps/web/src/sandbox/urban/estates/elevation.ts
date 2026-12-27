@@ -9,7 +9,8 @@ import { coping } from './terraces'
 import { chase, slabEdge, stud } from '../../citykit/cladding/reveals'
 import { guard, sunBanks } from '../../citykit/cladding/screens'
 import { catchBox, snowBreak } from '../../citykit/cladding/weather'
-import { estateBays } from '../../citykit/stackskin/estateBays'
+import { estateBays, galleryLevel } from '../../citykit/stackskin/estateBays'
+import { weatherRooms } from '../../citykit/stackskin/weather'
 
 const sheet: Record<Skin, number> = {
   home: tile.windows,
@@ -129,11 +130,11 @@ function drawing(site: Drawing, wing: Wing, a: Point, b: Point, top: number) {
     ledge,
   }
 }
-type Face = ReturnType<typeof drawing>
+export type Face = ReturnType<typeof drawing>
 
 // Preserve every occupied band at skyline range. The reveal flattens
 // into a narrow strip of wall. Workshop shutters remain under the glass.
-function distant(f: Face, o: Opening, leased: boolean, fitted?: Drawing) {
+function distant(f: Face, o: Opening, leased: boolean, fitted?: ReturnType<typeof estateBays>) {
   const { site, skin, span, lo, top, n, front, casting, rack, quad, wall, facing, frame, point } = f
   const { left, right, sill, high, id, floors } = o
   const shoulder = casting || span > 29 || top - lo > 32 || facing
@@ -170,10 +171,13 @@ function distant(f: Face, o: Opening, leased: boolean, fitted?: Drawing) {
   // Keep one physical skyline break at the same head or gallery floor.
   // Its return folds meet the wall along the whole bearing line.
   if (leased || !framed || casting || n[2] < 0.99 || right - left < 9.6 || floors < 2) return
+  if (weatherRooms(f, o, fitted?.bearings)) return
   if (!(rack || f.home || f.garden || f.hall || floors >= 6 || site.hot)) return
   const k = Math.min((right - left) * 0.063, 1.317)
   const l = left + k, r = right - k
-  const d = Math.min(Math.max(0.23, f.setback * 0.65), site.hot ? 2.22 : site.cold ? 1.385 : 2.213)
+  const limit = courtDepth(f)
+  if (limit < .23) return
+  const d = Math.min(limit, Math.max(0.23, f.setback * 0.65), site.hot ? 2.22 : site.cold ? 1.385 : 2.213)
   const floor = Math.min(floors - 1, Math.max(1, Math.floor(floors * 0.388)))
   const y = site.hot ? high - 0.74 : rack ? sill - 0.73 : sill + o.storey * floor
   const crest = y + (site.hot ? 0.131 : site.cold ? 1.57 : 0.58)
@@ -283,7 +287,7 @@ function surround(f: Face) {
   const bays = Math.max(1, Math.round((right - left) / unit))
   return { left, right, sill, high, depth, storey, floors, bays, id, flare }
 }
-type Opening = ReturnType<typeof surround>
+export type Opening = ReturnType<typeof surround>
 
 // An upright is closed on both sides all the way back to the pane. Its
 // head may be displaced along the same wall to make a raking support.
@@ -400,7 +404,7 @@ function shafts(f: Face, o: Opening) {
 
 // Deep beams bridge every group of floors. The blind below a beam,
 // the slab, its shadow and the room behind it are separate surfaces.
-function floorplates(f: Face, o: Opening, fitted?: Drawing) {
+function floorplates(f: Face, o: Opening, fitted?: Drawing, gallery = -1) {
   const { site, front, wide, home, hall, garden, facing, skin, point } = f
   const { p, hot, cold, near, g, concrete, ceramic, lease } = site
   const { left, right, sill, high, storey, floors, depth, bays, id } = o
@@ -439,7 +443,9 @@ function floorplates(f: Face, o: Opening, fitted?: Drawing) {
     const thickness = wideDeck ? 0.89 : hot ? 0.494 : hall ? 1.361 : 0.654
     const e = wideDeck ? depth * 0.238 : skinDepth
     band(y, thickness, wideDeck ? site.style.pier : skin === 'lab' ? site.style.rail : p.rib, e)
-    if (wideDeck && front && (near || i === step || i + step >= floors)) rail(y + thickness * 0.5, e)
+    if (wideDeck && front && i !== gallery && (near || i === step || i + step >= floors)) {
+      rail(y + thickness * 0.5, e)
+    }
   }
   if (!slab && floors > 7 && front && span > 12) {
     const y = sill + Math.floor(floors * 0.56) * storey
@@ -461,6 +467,7 @@ function floorplates(f: Face, o: Opening, fitted?: Drawing) {
     front &&
     span > 11 &&
     high - sill > 7.1 &&
+    !(fitted && home && f.n[2] > .999) &&
     (hall || lease.line === 'portico' || (hot && skin === 'lab'))
   ) {
     const dy = Math.min(18.5, (high - sill) * 0.91)
@@ -495,7 +502,7 @@ function floorplates(f: Face, o: Opening, fitted?: Drawing) {
     const y = sill + storey * i
     if (slab) {
       band(y, 0.419, concrete, depth * 0.223)
-      rail(y + 0.211, depth * 0.223)
+      if (i !== gallery) rail(y + 0.211, depth * 0.223)
     } else {
       // The solar blade stands proud of the transfer lobby lintel.
       band(y - 0.32, 0.225, site.style.rail, depth * 0.176)
@@ -601,9 +608,11 @@ export function elevation(site: Drawing, wing: Wing, a: Point, b: Point, top: nu
   const leased = f.n[2] > 0.999 && allocated(site.g, wing[4], wing[3])
   const fitted = leased ? undefined : estateBays(f, opening)
   if (!site.lod) return distant(f, opening, leased, fitted)
-  if (!leased && f.front && !f.casting) outside(f, opening, fitted?.bearings)
-  if (f.rack || f.casting) shafts(f, opening)
-  else floorplates(f, opening, fitted)
+  const equipped = weatherRooms(f, opening, fitted?.bearings)
+  if (!equipped && !leased && f.front && !f.casting) outside(f, opening, fitted?.bearings)
+  if (f.rack || f.casting) return shafts(f, opening)
+  const gallery = equipped && !site.hot ? galleryLevel(f, opening.floors) : -1
+  floorplates(f, opening, fitted, gallery)
 }
 
 // Cast knees at the ends of the principal frontage. The wide feet
@@ -699,16 +708,35 @@ function buttress(f: Face, x: number, s: number, depth: number) {
   }
 }
 
+// On paired wings the court, rather than the plot boundary, limits a
+// cantilever. Reserve the main frontage first, including the handrail
+// and gutter. A close return on the opposite wing loses its rear visor.
+function courtDepth(f: Face) {
+  const main = f.n[2] > 0
+  const [x, , z] = f.point(0, f.lo)
+  const l = main ? x : x - f.span
+  let space = Infinity
+  for (const [a, b, back, front, low, high] of f.site.wings) {
+    if (b <= l || a >= l + f.span || low >= f.top || high <= f.lo) continue
+    if (main && front > z) space = Math.min(space, back - z - .27)
+    if (!main && back < z) space = Math.min(space, z - front - 3.06)
+  }
+  return space
+}
+
 function outside(f: Face, o: Opening, bearings?: number[]) {
-  const { site, point, span, setback, n, rack, home, garden, hall, lo, top } = f
+  const { site, point, span, n, rack, home, garden, hall, lo, top } = f
   const { g, p, lining, concrete, hot, cold, back, near } = site
   const { sill, high, left, right, floors, storey, depth } = o
   if (span < 12) return
   const main = n[2] > 0
+  const limit = courtDepth(f)
+  if (limit < (main ? .23 : .47)) return
+  const setback = Math.min(f.setback, limit)
   if (main && lo === 6 && setback > 1.19 && top - lo > 9.24) {
     const u = Math.min(2.763, 0.144 * span)
-    buttress(f, u, 1, setback)
-    buttress(f, span - u, -1, setback)
+    buttress(f, u, 1, Math.min(2.67, setback))
+    buttress(f, span - u, -1, Math.min(2.67, setback))
   }
   if (right - left < 9.6) return
   // At a workshop the transfer gallery sits below the clerestory.

@@ -13,6 +13,13 @@ type Run = {
 }
 type Pier = { left: number; right: number; rail: number }
 
+// The guard built into a projecting weather deck replaces the railing
+// on the recessed wall. Both drawings must agree on the transfer floor.
+export function galleryLevel(f: Elevation, floors: number) {
+  const fraction = f.site.cold ? f.site.style.station : .388
+  return Math.min(floors - 1, Math.max(1, Math.floor(floors * fraction)))
+}
+
 // Pair the smaller bedrooms with a wider living room. A shared wet
 // wall takes the supply and return. On an office floor the same shaft
 // serves longer suites and leaves more daylight between their posts.
@@ -104,18 +111,18 @@ export function estateBays(f: Elevation & { facing: boolean }, o: Run) {
   const depth = lod ? o.depth : 0
   // Weather brackets bear on the cast end returns and the posts, never
   // on the recessed glass or the removable lid of the central shaft.
-  const bearings = lod && n[2] > .99 ? [o.left + margin * .5] : undefined
-  if (lod) {
+  const bearings = n[2] > .99 && (lod || home) ? [o.left + margin * .5] : undefined
+  if (lod || bearings) {
     for (const { left, right, rail } of piers) {
       if (rail) {
         for (const x of [left + rail / 2, right - rail / 2]) {
           bearings?.push(x)
-          stud(f, x, o.sill, o.high, rail, depth * .078, depth, cold ? p.shell : site.lining)
+          if (lod) stud(f, x, o.sill, o.high, rail, depth * .078, depth, cold ? p.shell : site.lining)
         }
       } else {
         const width = Math.min((right - left) * .81, cold ? 1.47 : home ? 1.11 : .742)
         bearings?.push((left + right) / 2)
-        stud(f, (left + right) / 2, o.sill, o.high, width, depth * .134, depth, concrete)
+        if (lod) stud(f, (left + right) / 2, o.sill, o.high, width, depth * .134, depth, concrete)
       }
     }
     bearings?.push(o.right - margin * .5)
