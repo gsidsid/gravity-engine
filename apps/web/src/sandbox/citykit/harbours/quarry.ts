@@ -2,7 +2,7 @@ import { type Book, type Volume, interval } from './plan'
 import { supports } from './piles'
 import { type Yard, ink, rib, sides, zinc } from '../../urban/admiralty/works'
 import { pad, slab, jamb, intake, legend, beacon, lamp, weld, rooms } from '../fabric/armour'
-import { chalk, trench, marine, basalt, rescue, cold, seal } from '../summits/section'
+import { chalk, trench, marine, basalt, rescue, cold } from '../summits/section'
 import { glacier, glacierBoxes } from '../summits/glacier'
 import { lanes, slab as floor, type Lane } from '../summits/glacierPlan'
 import { deck, track, clamp, prow } from './sill'
@@ -28,7 +28,7 @@ export function quarry(book:Book){
     const i=id-1,k=u+44
     const v=berths[i], y=bowls[i]
     const rows:Volume[]=[
-      interval(x-k,x+k,lip,v+9,y,floor+.36),
+      interval(x-k-1.2,x+k+1.2,lip,v+9,y,floor+.36),
       interval(x-k+38,x+k-38,lip+4,v-46,beds[i],y+1)
     ]
     for(const s of sides)rows.push(interval(x+s*(u+22)-18,x+s*(u+22)+18,lip+9,v-33,floor-.2,floor+29))
@@ -123,13 +123,13 @@ function way(d:Yard,l:Lane,v:number,low:number,base:number) {
         box(j===1?d.lip:basalt,p,y,f,11.86,10.74,4.13)
       }
     }
-    const edge=x+s*(k-1.09)
+    const edge=x+s*(k-.83)
     box(marine,edge,low+18,z,1.84,25,n-78)
     const stations=Math.round(n/34)
     if(mid)for(let i=0;i<stations;i++){
       const q=z+(n-96)*((i+.5)/stations-.5)
-      box(i%4?basalt:chalk,edge-s*.71,low+19,q,1.93,14,(n-98)/stations*.9)
-      if(fine)box(d.lip,edge-s*.44,low+18,q,2.14,4.63,17.2)
+      box(i%4?basalt:chalk,edge+s*.414,low+19,q,1.93,14,(n-98)/stations*.9)
+      if(fine)box(d.lip,edge+s*.87,low+18,q,2.14,4.63,17.2)
     }
   }
 }

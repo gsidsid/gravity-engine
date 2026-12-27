@@ -87,7 +87,7 @@ function anchor(d:Yard,x:number,z:number,r:number,b:number,y:number){
     if(mid)for(let i=0;i<courses;i++){
       const q=b+83+i*k
       box(weld,t,q,z+r*.977,r*.137,1.26,.042*r)
-      if(i%3===2)box(d.light,t,q,z+r*.997,r*.081,.85,.24)
+      if(i%3===2)box(d.light,t,q,z+r*.996,r*.081,.85,.24)
     }
   }
   if(mid)intake(d,x,y-17,z+.985*r-.94,.819*r,19,10)

@@ -1,4 +1,4 @@
-name: Capital freeze study
+name: Capital wash study
 on:
   workflow_dispatch:
 permissions:
@@ -38,23 +38,11 @@ jobs:
           run-id: 52082892120
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load legacy
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52080839325
-          name: legacy-${{ matrix.mission }}
-          path: legacy
       - name: Measure
         if: success() || failure()
         shell: bash
         run: |
           node apps/web/src/sandbox/citykit/harbours/survey.mjs --write && node apps/web/src/sandbox/citykit/harbours/survey.mjs
-      - name: Check spaces
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/harbours/siting.mjs "$MISSION" legacy | tee siting.txt
       - name: Inspect
         if: success() || failure()
         shell: bash
@@ -73,7 +61,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: freeze-${{ matrix.mission }}
+          name: wash-${{ matrix.mission }}
           retention-days: 2
           path: |
             apps/web/src/sandbox/urban/admiralty/anchorages.json
