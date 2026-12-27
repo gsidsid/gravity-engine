@@ -19,7 +19,7 @@ const tops=[[-1,-1],[0,-1],[-1,0],[0,0]]
 /** Several landscape workers behind the face of one. It asks for the survey by
  * itself, shares it out in bands, and sends each result on when it is whole.
  * The bands meet at the contact vertices, so who made which never shows. */
-export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void,blind=false){
+export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void,blind=false,start:Spot=[0,0]){
  const land=first.theme!=='ocean'
  // The chart of the survey. Another one comes with `move`.
  let world=first,newest=0
@@ -134,7 +134,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    if(land)for(let from=0;from<seating.rows;from+=swath)
      queue.push({world,kind:'seat',from,end:Math.min(seating.rows,from+swath),at})
  }
- survey()
+ survey(start)
  if(land){prepare();queue.push({world,kind:'paint'})}
  hand()
  return {
@@ -179,17 +179,18 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  }
 }
 
+const nameFor=(world:WorldKey,start:Spot)=>JSON.stringify([world,start])
 let waiting:{key:string,team:ReturnType<typeof crew>,meet(receive:(reply:SurveyResult)=>void,fail:(message:string)=>void):void}|undefined
 /** Start on a world as soon as its name is known, long before there is a scene
  * to put it in. The results wait for `summon`. Without a world, what waits is let go. */
-export function foresee(world?:WorldKey){
+export function foresee(world?:WorldKey,start:Spot=[0,0]){
  waiting?.team.dispose()
  waiting=undefined
  if(!world)return
  const held:SurveyResult[]=[],faults:string[]=[]
  let receive=(reply:SurveyResult)=>{held.push(reply)},fail=(message:string)=>{faults.push(message)}
- const team=crew(world,reply=>receive(reply),message=>fail(message),true)
- waiting={key:JSON.stringify(world),team,meet(to,report){
+ const team=crew(world,reply=>receive(reply),message=>fail(message),true,start)
+ waiting={key:nameFor(world,start),team,meet(to,report){
    // Whoever asks for the crew has yet to be told of it.
    queueMicrotask(()=>{
      receive=to;fail=report
@@ -199,14 +200,14 @@ export function foresee(world?:WorldKey){
  }}
 }
 /** Let the crew go that was foreseen for this world, because the ground at hand serves it. */
-export function spare(world?:WorldKey){
- if(waiting&&waiting.key===JSON.stringify(world))foresee()
+export function spare(world:WorldKey|undefined,start:Spot){
+ if(waiting&&world&&waiting.key===nameFor(world,start))foresee()
 }
 /** The crew that is already at work on this world, or a new one. */
-export function summon(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void){
+export function summon(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void,start:Spot=[0,0]){
  const known=waiting
  waiting=undefined
- if(known?.key!==JSON.stringify(world)){known?.team.dispose();return crew(world,receive,fail)}
+ if(known?.key!==nameFor(world,start)){known?.team.dispose();return crew(world,receive,fail,false,start)}
  known.meet(receive,fail)
  return known.team
 }
