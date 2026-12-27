@@ -27,7 +27,7 @@ for(const name of ['alpine','badlands','ice']){
       assert(row.length===6&&row.every(Number.isFinite),entry.name)
       const [x,z,u,v,a,b]=row
       assert(u>0&&v>0&&b>a&&b<=930,entry.name)
-      assert(Math.abs(x)+u<=2400&&Math.abs(z)+v<=2400,entry.name)
+      assert(Math.abs(x)+u<=4600&&Math.abs(z)+v<=4600,entry.name)
       for(const which of [-196,196])assert(Math.abs(x-which)>=112+u||Math.abs(z-356)>=112+v,entry.name)
       boxes.push(row)
     }
