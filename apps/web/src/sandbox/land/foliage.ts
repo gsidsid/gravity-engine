@@ -1,6 +1,7 @@
 import { lighting, air } from './atmosphere.ts'
 import { curve } from './curve.ts'
 import { footing } from './footing.ts'
+import { branchReach } from './branchLayers.ts'
 
 /** Needs `world` from `lighting`. Plants bend down with far ground. */
 export const planting = curve + footing + `uniform vec4 bounds;
@@ -119,7 +120,7 @@ void main(){
     if(layer>.5){
       float angle=rotation+face*1.0472;
       axis=vec2(cos(angle),sin(angle));
-      height*=1.-smoothstep(layer>1.5?104.:276.,layer>1.5?${clumpReach.toFixed(1)}:429.,range);
+      height*=1.-smoothstep(layer>1.5?104.:276.,layer>1.5?${clumpReach.toFixed(1)}:${branchReach}.,range);
 #ifdef WOODLAND
       if(layer<1.5&&kind<3.5){
         // Neighboring planes sample different leaders of the same species.

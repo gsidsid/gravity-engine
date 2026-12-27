@@ -43,6 +43,7 @@ import { treeShape, treeVertex, treeFragment } from './tree'
 import { floorShape, floorVertex, floorFragment } from './bracken'
 import { thickets, floorContacts } from './understorey'
 import { inView } from './inview'
+import { branchLayers, branchStep } from './branchLayers'
 
 // The three crown passes use 0–2,
 // grasses and inflorescences use 3–5, trees use 6, finer blades use 7–8,
@@ -299,6 +300,15 @@ export function* stands(
       room = 0
     return (items: (Float32Array | number[])[]) => {
       const count = items.reduce((n, list) => n + list.length, 0)
+      // The second crown pass is already packed. Keep the last complete
+      // upload for context restoration. A restore can shrink the capacity
+      // to that upload, so check the actual buffer before reusing it.
+      if (stream && index === 1 && count && count * 4 <= (stream.getBuffer()?.capacity ?? 0)) {
+        stream.update(items[0] as Float32Array)
+        mesh.setEnabled(true)
+        mesh.forcedInstanceCount = count / 8
+        return
+      }
       // The list of clumps in view changes as the camera turns. Its buffer stays.
       if (stream && index === 2 && count && count <= room && items.length === 1) {
         stream.updateDirectly(items[0] as Float32Array, 0, count / 8)
@@ -314,13 +324,15 @@ export function* stands(
       mesh.setEnabled(count > 0)
       if (!count) return
       room = index === 2 ? Math.ceil(count / 8 / 4096) * 4096 * 8 : count
-      const entries = new Float32Array(room)
-      let at = 0
-      for (const item of items) {
-        entries.set(item, at)
-        at += item.length
+      const entries = index === 1 ? items[0] as Float32Array : new Float32Array(room)
+      if (index !== 1) {
+        let at = 0
+        for (const item of items) {
+          entries.set(item, at)
+          at += item.length
+        }
       }
-      stream = new Buffer(scene.getEngine(), entries, index === 2, 8, false, true)
+      stream = new Buffer(scene.getEngine(), entries, index === 1 || index === 2, 8, false, true)
       streams.add(stream)
       mesh.setVerticesBuffer(stream.createVertexBuffer('origin', 0, 4, 8, true))
       mesh.setVerticesBuffer(stream.createVertexBuffer('detail', 4, 4, 8, true))
@@ -355,17 +367,7 @@ export function* stands(
       yield
       mediumTrees.push(layer(name + ' boughs', 6.5, i))
     }
-  /** Records of the shared shapes alone. */
-  const sorted = new Map<Float32Array, Float32Array>()
-  const old = (trees: Float32Array) => {
-    let out = sorted.get(trees)
-    if (!out) {
-      const keep: number[] = []
-      for (let i = 0; i < trees.length; i += 8) if (trees[i + 7] < genes) for (let k = i; k < i + 8; k++) keep.push(trees[k])
-      sorted.set(trees, (out = keep.length === trees.length ? trees : new Float32Array(keep)))
-    }
-    return out
-  }
+  const sharedBranches = branchLayers(genes, lively)
   let canopyKey = ''
   function approaches(x: number, y: number, z: number) {
     if (!mediumTrees.length) return
@@ -853,16 +855,17 @@ export function* stands(
       wild?.update(x, y, z, lens.getDirection(ahead), cone)
       turf?.update(x, y, z, outputLens().pixel)
       if (!branches || !grass || !clumps) return
-      const i = Math.round(x / 77),
-        j = Math.round(z / 77),
-        h = Math.round(y / 77)
+      const i = Math.round(x / branchStep),
+        j = Math.round(z / branchStep),
+        h = Math.round(y / branchStep)
       const key = i + ' ' + j + ' ' + h
-      if (key === previous) return low()
-      previous = key
-      const near = patches.filter(
+      const near = key === previous ? undefined : patches.filter(
         (p) => Math.hypot(p.x - x, p.z - z, Math.max(0, y - p.yMax, p.yMin - y)) < 795,
       )
-      branches(near.map((p) => old(p.trees)))
+      const batch = sharedBranches(near, i * branchStep, j * branchStep, lens.getDirection(ahead), cone)
+      if (batch) branches([batch])
+      if (!near) return low()
+      previous = key
       const lower = near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )
