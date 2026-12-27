@@ -379,10 +379,55 @@ export function issues(f, port, pixels) {
   return faults
 }
 
-// Summarise what was actually held on screen, including the full duration
+// The browser reports CPU submissions. A successful readback also bounds
+// GPU completion from above, including capture cost and scheduling delays.
+// Neither signal tells us which refresh the compositor actually presented.
+// Keep this separate from scene-only, synchronous and incomplete recordings.
+export function auditPictures(frames, start, budget, {buffered, depth, realtime, errors} = {}) {
+  if (!realtime || !buffered || !depth || frames.length-start < 2 || errors?.length) return null
+  const delays = [], intervals = []
+  let inspectedMs = 0, withinMs = 0, unknownMs = 0, overMs = 0, streak = 0, longest = 0
+  let previous = -Infinity
+  for (let i = start; i < frames.length; i++) {
+    const f = frames[i], next = frames[i+1]
+    if (f.frame !== i || !Number.isFinite(f.ms) || next?.ms < f.ms ||
+        !Number.isFinite(f.fenceByMs) || f.fenceByMs < f.ms || f.fenceByMs < previous ||
+        !Array.isArray(f.issues) || !Number.isFinite(f.mean) || f.imageMissing) return null
+    previous = f.fenceByMs
+    const wait = f.fenceByMs-f.ms
+    delays.push(wait)
+    if (!next) break
+    const dt = next.ms-f.ms
+    // Inspect the whole interval of this picture. In space the local
+    // surface is absent by design. Across local charts the depth pair
+    // cannot be compared, so don't award that interval a clean result.
+    const local = f.active && f.low
+    const comparable = !local || (f.grid && !f.grid.unavailable &&
+      (i === start || !frames[i-1].active || !frames[i-1].low ||
+       (f.depth?.forward && f.depth.backward)))
+    if (comparable) inspectedMs += dt
+    else unknownMs += dt
+    if (wait > budget) overMs += dt
+    intervals[i] = !!(comparable && !f.issues.length && dt <= budget && wait <= budget)
+    if (intervals[i]) {
+      withinMs += dt
+      streak = 0
+    } else {
+      streak += dt
+      longest = Math.max(streak, longest)
+    }
+  }
+  if (!(inspectedMs+unknownMs > 0)) return null
+  delays.sort((a,b)=>a-b)
+  return { intervals, summary:{ inspectedMs, unknownMs, withinMs, overMs, longest,
+    share: withinMs/(inspectedMs+unknownMs),
+    p95FenceMs: delays[Math.ceil(.95*delays.length)-1], maxFenceMs:delays.at(-1) } }
+}
+
+// Summarise intervals between submissions, including the full duration
 // of long frames. Crossing a boundary during a freeze still belongs to the
 // last visible view. Heights are metres above sea level, like the altimeter.
-export function flightIntervals(frames, start, budget) {
+export function flightIntervals(frames, start, budget, audit) {
   const groups = new Map()
   for (let i = start; i + 1 < frames.length; i++) {
     const f = frames[i], next = frames[i+1]
@@ -396,6 +441,7 @@ export function flightIntervals(frames, start, budget) {
       groups.set(name,group)
     }
     group.count++
+    if (audit) group.withinMs = (group.withinMs ?? 0) + (audit.intervals[i] ? ms : 0)
     group.ms += ms
     group.intervals.push(ms)
     if (ms > group.longest) {
@@ -416,7 +462,7 @@ export function flightIntervals(frames, start, budget) {
   }
   return Array.from(groups.values(),({intervals,...group})=>{
     intervals.sort((a,b)=>a-b)
-    return {...group, p95:intervals[Math.ceil(intervals.length*.95)-1],
+    return {...group, pictureShare:group.ms>0 && audit ? group.withinMs/group.ms : null, p95:intervals[Math.ceil(intervals.length*.95)-1],
       unflaggedOnTime:group.ms>0?group.onTimeMs/group.ms:null,
       observedOnBudget:group.ms>0?1-group.missedMs/group.ms:null}
   })
@@ -424,7 +470,7 @@ export function flightIntervals(frames, start, budget) {
 
 // Budget by wall time. A frozen display cannot improve this score by
 // contributing one sample instead of all the pictures it failed to show.
-export function delivery(frames, {port=false, pixels=false, budget=1000/30}={}) {
+export function delivery(frames, {port=false, pixels=false, budget=1000/30, ...capture}={}) {
   const problems = {}, times = []
   let onTimeMs = 0, breakMs = 0, longestBreakMs = 0
   let lost = 0, missed = 0, longestGap = 0, gap = 0, farthest = 0, delivered = 0
@@ -475,9 +521,11 @@ export function delivery(frames, {port=false, pixels=false, budget=1000/30}={}) 
   }
   times.sort((a,b)=>a-b)
   const q = p => times[Math.max(0,Math.ceil(p*times.length)-1)] ?? null
-  return { budget, pixels, checks:pixels?'image and scene':'scene only', onTimeMs, longestBreakMs,
+  const audit = pixels ? auditPictures(frames,start,budget,capture) : null
+  const phases = flightIntervals(frames,start,budget,audit)
+  return { audit:audit?.summary ?? null, budget, pixels, checks:pixels?'image and scene':'scene only', onTimeMs, longestBreakMs,
     unflaggedOnTime:span>0?onTimeMs/span:null,
-    phases:flightIntervals(frames,start,budget), frames: times.length + 1, startMs: begin, elapsedMs: span,
+    phases, frames: times.length + 1, startMs: begin, elapsedMs: span,
     p50Ms: q(.5), p95Ms: q(.95), p99Ms: q(.99), longestStall, longestStallFrame,
     farthest, late, incomplete, incompleteMs: lost, longestIncompleteMs: longestGap, problems,
     rawFps: span > 0 ? 1000 * times.length/span : null, delivered,

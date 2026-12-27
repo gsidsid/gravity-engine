@@ -280,3 +280,50 @@ test('a context reset, missed picture and slow submission each lose the whole in
   assert.equal(scene.onTimeMs,50)
   assert.equal(scene.incompleteMs,2000)
 })
+
+test('only measured complete pictures can meet a GPU deadline', () => {
+  const settings={pixels:true,realtime:true,buffered:true,depth:true,budget:33}
+  const a=[0,10,20,30,40,50,100,115].map((ms,frame)=>({
+    frame, at:frame-1, ms, mean:95, fenceByMs:[8,46,47,49,51,55,110,134][frame],
+    alt:180, lighting:true, mapped:true, active:true, low:true, whole:true,
+    tiles:{covered:true,focused:true,metres:4}, requiredMetres:4,
+    grid:{tested:3,short:0}, depth:{forward:{},backward:{}},
+  }))
+  a[2].grid.short=1
+  a[3].depth={unavailable:'different charts'}
+  delete a[4].grid
+  const d=delivery(a,settings)
+  assert.equal(d.audit.overMs,10)
+  assert.equal(d.audit.maxFenceMs,36)
+  assert.equal(d.audit.p95FenceMs,36)
+  assert.equal(d.audit.unknownMs,20)
+  assert.equal(d.audit.inspectedMs,95)
+  assert.equal(d.audit.withinMs,25) // first image and 100–115 ms
+  assert.equal(d.audit.longest,90)
+  close(d.audit.share,25/115)
+  close(d.phases[0].pictureShare,25/115)
+  assert.ok(d.audit.share<d.unflaggedOnTime)
+  assert.equal(delivery(a,{...settings,errors:['context lost']}).audit,null)
+  for(const key of ['realtime','pixels','depth','buffered'])
+    assert.equal(delivery(a,{...settings,[key]:false}).audit,null)
+  for(const entry of [{frame:15},{mean:undefined},{imageMissing:true},{fenceByMs:NaN},{fenceByMs:35}]) {
+    const b=a.slice()
+    b[3]={...b[3],...entry}
+    const missing=delivery(b,settings)
+    assert.equal(missing.audit,null)
+    assert.equal(missing.phases[0].pictureShare,null)
+  }
+})
+
+test('a fast queue of unconfirmed pictures earns zero, even with a mapped orbit', () => {
+  const frames=Array.from({length:101},(_,frame)=>({
+    frame, ms:10*frame, at:frame-1, mean:70, alt:103000,
+    active:false, mapped:true, lighting:true, fenceByMs:10*frame+40
+  }))
+  const d=delivery(frames,{pixels:true,realtime:true,depth:true,buffered:true,budget:33})
+  assert.equal(d.rawFps,100)
+  assert.equal(d.audit.share,0)
+  assert.equal(d.audit.unknownMs,0)
+  assert.equal(d.audit.longest,1000)
+  assert.equal(d.phases[0].pictureShare,0)
+})

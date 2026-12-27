@@ -354,7 +354,9 @@ async function flight(site,n){
       plate.name=name
     }
     if(report.plates.length!==new Set(plates).size)errors.push('Missing requested waypoints')
-    const stats=delivery(frames,{pixels,port,budget:1000/target})
+    if (frames.at(-1)?.at !== path.length-1 || (!realtime && frames.filter(f=>f.at>=0).length !== path.length))
+      errors.push('Flight ended before covering the complete route')
+    const stats=delivery(frames,{pixels,port,budget:1000/target,buffered,depth,realtime,errors})
     const summary={key,delivery:stats,obstacles:report.obstacles,...summarise(frames),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
       depth:depth?depthSummary(frames,faults):undefined,
       events:faults.reduce((m,f)=>{for(const kind of f.reasons)m[kind]=(m[kind]||0)+1;return m},{}),
@@ -369,8 +371,8 @@ async function flight(site,n){
     const failures=['coverage lost','black block','one-frame flash','terrain intersection','terrain displacement','isolated dark pixels']
     const audit=summary.obstacles
     const unsafe=obstacles==='avoid'&&(audit?.shortfall||audit?.status?.startsWith('missing'))
-    if(o.strict&&(!stats||stats.incomplete))process.exitCode=1
-    if(unsafe||errors.length||frames.at(-1)?.at!==path.length-1||(!realtime&&summary.travel!==path.length)||failures.some(name=>summary.events[name]))process.exitCode=1
+    if(o.strict&&(!stats||stats.incomplete||realtime&&buffered&&depth&&stats.audit?.share!==1))process.exitCode=1
+    if(unsafe||errors.length||failures.some(name=>summary.events[name]))process.exitCode=1
   }finally{await page.close()}
 }
 try{

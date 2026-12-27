@@ -3,7 +3,7 @@
 import { copyFileSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { flightIntervals } from './flight-paths.mjs'
+import { auditPictures, flightIntervals } from './flight-paths.mjs'
 import { depthFault } from './flight-depth.mjs'
 
 // Preserve the original event stream in frames.json. Provide a combined
@@ -55,13 +55,16 @@ export function replayIndex(dir,caption='Synthetic flight using the production r
     const d=summary?.delivery
     const {alerts,counts,marks}=reviewIndex(frames,faults,params.realtime)
     const start=Math.max(0,frames.findIndex(f=>f.at>=0)-1)
-    if(params.realtime&&d&&frames.slice(start).every(f=>Array.isArray(f.issues)))
-      d.phases=flightIntervals(frames,start,d.budget)
+    if(params.realtime&&d&&frames.slice(start).every(f=>Array.isArray(f.issues))){
+      const audit=d.pixels && auditPictures(frames,start,d.budget,{...params,errors:summary.errors})
+      d.audit=audit?.summary ?? null
+      d.phases=flightIntervals(frames,start,d.budget,audit)
+    }
     flights.push({caption,folder,site,params,viewport,faults:alerts,counts,summary,
-      frames:frames.map(({frame,at,ms,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth,grid},i)=>({
+      frames:frames.map(({frame,at,ms,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth,grid},i)=>({
         mark:marks[i],assessment:depth?.assessment,
         grid:grid&&{tested:grid.tested,short:grid.short,worst:grid.worst},
-        frame,at,ms,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,
+        frame,at,ms,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,
         tiles:tiles&&{covered:tiles.covered,metres:tiles.metres,focused:tiles.focused}
       }))})
   }
