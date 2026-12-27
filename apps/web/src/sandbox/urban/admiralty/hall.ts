@@ -1,4 +1,5 @@
 import { exchange } from '../../citykit/fabric/freight'
+import { arrivals, shaftAxis } from '../../citykit/fabric/arrivals'
 import { type V, sub, cross, mul } from '../../vessel/geometry'
 import { metal, formedTube } from '../../port/metalwork'
 import { tile } from '../../port/kit'
@@ -138,25 +139,29 @@ export function hall(d: Yard) {
   const { t, g, box, mid, fine, ice, dry, p, glass, lip, hull, service, spine, feature, alum, light } =
     d
   for (const s of sides) exchange(d, s)
-  // The elevated concourse is cut through the leading edge of the large
-  // swept roof. The two passenger levels read from the air as one shadow.
+  // Keep the window survey out of the two working lift wells. The same
+  // columns take the free ends of the shelter at the pavement.
   const frontWall = 139.24
   box(p.frame, 0, 28.32, -1.279, 312.41, 56.64, 279.474)
   box(lip, 0, 33.96, -141.541, 304.13, 63.28, 4.721)
   for (const s of sides) {
     const z = s > 0 ? frontWall : -144.044
     const n: V = [0, 0, s]
-    const sections = [-155, -101, -46, 16, 86, 154]
+    const sections = s > 0
+      ? [-155, -101, -shaftAxis-9, -shaftAxis+9, -23, 16, shaftAxis-9, shaftAxis+9, 101, 154]
+      : [-155, -101, -46, 16, 86, 154]
     for (let j = 1; j < sections.length; j++) {
       const x = sections[j - 1],
         u = sections[j]
+      if (s > 0 && Math.abs(x + u) === 2 * shaftAxis) continue
       const at = (x: number, y: number): V => [x, y, z + 1.71 * s]
       const a = at(x, 15),
         b = at(u, 15),
         c = at(u, 48.38),
         e = at(x, 48.38)
       arcade(d, a, b, c, e, n, j, s > 0 ? 'public' : 'hangar')
-      if (mid) blade(d, spine, a, e, n, 1.896, 3.821)
+      if (mid && !(s > 0 && Math.abs(x - 9) === shaftAxis))
+        blade(d, spine, a, e, n, 1.896, 3.821)
     }
     box(dry ? service : alum, 0, 14.223, z, 316, 3.317, 6.179)
     box(dry ? hull : spine, 0, 49.513, z, 317, 3.848, 8.449)
@@ -195,7 +200,6 @@ export function hall(d: Yard) {
   // A low shelter joins all three pressure lobbies. White eaves turn
   // upwards into a deeper breakwater at the icy port.
   for (const s of sides) {
-    const sections = [14, 34, 73, 98, 126, 159]
     const arch = (v: number): V[] => {
       const q = v / 159,
         z = ice ? 154.131 + 3.745 * Math.sin(q * 5) : dry ? 154.78 : 156.52 - 4.813 * q
@@ -209,8 +213,9 @@ export function hall(d: Yard) {
         [v * s, a + 1.166, 134.4],
       ]
     }
-    sweep(g, sections.map(arch), [ink, lip, feature, hull, alum, spine], lip)
-    for (const v of [29, 62, 124, 151]) {
+    for (const sections of [[14, 34, shaftAxis-8.3], [shaftAxis+8.3, 98, 126, 159]])
+      sweep(g, sections.map(arch), [ink, lip, feature, hull, alum, spine], lip)
+    for (const v of [29, 124, 151]) {
       const x = s * v
       t.beam(spine, [x, 1, 145.57], [x + s * 1.928, 14.411, 148.51], 2.024, 2.42)
       box(p.frame, x, 1.329, 145.57, 3.272, 2.658, 3.561)
@@ -249,6 +254,7 @@ export function hall(d: Yard) {
       }
     }
   }
+  arrivals(d)
   // Port insignia and wayfinding at two scales, readable from both
   // the dispatch apron and the ground transport platforms.
   box(p.dark, 0, 34.714, 143.207, 94.838, 16.134, 5.516)
