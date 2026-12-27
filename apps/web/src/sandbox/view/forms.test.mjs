@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { registerHooks } from 'node:module'
 import { covers, fading, flightSharpness, look, reach, sharpen, stays } from './detail.ts'
 
-const hook = registerHooks({ resolve(s, c, next) {
-  return next(s === './detail' ? './detail.ts' : s, c)
-}})
-const { forms } = await import('./forms.ts')
-hook.deregister()
+import { forms } from './forms.ts'
 
 test('every display chain continues through the last two pixels', () => {
   const bounds = new Float32Array(2)

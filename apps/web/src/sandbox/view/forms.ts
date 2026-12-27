@@ -1,4 +1,4 @@
-import { chain, fading } from './detail'
+import { chain, fading } from './detail.ts'
 
 // Actual draw thresholds shared by the scheduler, geometry and shaders.
 // Each last description names what still carries the feature at a distance.
