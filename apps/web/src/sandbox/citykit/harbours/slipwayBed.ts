@@ -6,6 +6,8 @@ import { trench, nickel, cold, sodium } from '../summits/section'
 import { pad, weld } from '../fabric/armour'
 import { deck, track, paint } from './sill'
 
+// Top face of the continuous thermal liner carries the side plinths.
+export const trackLevel=slab+.034
 const etched=metal.grate(0x303d43)
 const tread=metal.wheelpath(0x474d53)
 const paintwork=metal.stripe(0xceb78d)
@@ -81,7 +83,7 @@ function shoulder(d: Yard,l: Lane,s:number,lo: number,hi: number) {
 export function landing(d: Yard,l: Lane,lip: number) {
   const {x,u,id,stop}=l
   const lo=stop+.383,hi=lip-.231,pitch=hi-lo
-  d.box(deck,x,slab+.017,(lip+stop)*.5,u*2-.038,.034,lip-stop-.028)
+  d.box(deck,x,(trackLevel+slab)*.5,(lip+stop)*.5,u*2-.038,trackLevel-slab,lip-stop-.028)
   const z=(lo+hi)/2
   const n=id===1?4:id===2?6:3
   for (const s of sides) {

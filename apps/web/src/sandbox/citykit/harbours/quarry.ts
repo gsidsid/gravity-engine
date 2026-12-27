@@ -42,9 +42,12 @@ export function quarry(book:Book){
     interval(-771,-654,-374,-212,-232,-24),
     interval(-761,-673,-342,-231,-26,67)
   ],transfer)
+  // Keep each shoe inside its surveyed ground vacancy. The east row
+  // straddles the -1364 m step: the short pier lands on the lower bed,
+  // the two tall ones key into the exposed shelf behind that bed.
   supports(book,-810,'quarry abutment',[
-    [-1810,-963,65,-404],[-1720,-1033,67,-404],[-1357,-1502,37,-334],
-    [-803,-1350,67,-409],[-693,-1380,94,-333],[-803,-1470,68,-333],
+    [-1810,-982,45,-404],[-1704,-1033,50,-404],[-1357,-1502,37,-334],
+    [-803,-1324,39,-409],[-672,-1419,53,-333],[-803,-1470,68,-333],
     [-1316,-818,56,-288],[-1490,-455,65,-244],[-1170,-255,64,-263],
     [-526,-750,37,-330],[-526,-630,37,-330],
   ])

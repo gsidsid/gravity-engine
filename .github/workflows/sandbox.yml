@@ -1,4 +1,4 @@
-name: Capital proof study
+name: Capital dovetail study
 on:
   workflow_dispatch:
 permissions:
@@ -31,25 +31,6 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52092710958
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Field
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/contours.mjs "$MISSION" > contour.txt
-          node tools/capital/contours.mjs "$MISSION" regional > region.txt
-          node tools/capital/harbours/siting.mjs "$MISSION" surveys regional |tee siting.txt
-      - name: Ground
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = "snowport" ];then node tools/capital/orbits/seated.mjs surveys regional |tee seated.txt;fi
       - name: Shape
         if: success() || failure()
         shell: bash
@@ -60,11 +41,6 @@ jobs:
           dustport) SITE=badlands;;
           esac
           node tools/capital/harbours/smith.mjs assemblies "$SITE" |tee smith.txt
-      - name: Registry
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then node apps/web/src/sandbox/citykit/harbours/survey.mjs --write; fi
       - name: Interlock
         if: success() || failure()
         shell: bash
@@ -75,6 +51,11 @@ jobs:
           dustport) SITE=badlands;;
           esac
           node --max-old-space-size=6500 tools/capital/harbours/junctions.mjs "$SITE" |tee joins.txt
+      - name: Registry
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ]; then node apps/web/src/sandbox/citykit/harbours/survey.mjs --write; fi
       - name: Glacier
         if: success() || failure()
         shell: bash
@@ -86,7 +67,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: proof-${{ matrix.mission }}
+          name: dovetail-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

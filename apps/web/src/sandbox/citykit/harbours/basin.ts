@@ -4,6 +4,7 @@ import { pad, intake, weld, cast, slab, lamp, rooms, jamb } from '../fabric/armo
 import { type Book, interval } from './plan'
 import { supports } from './piles'
 import { scrubbers } from './scrubbers'
+import { hull } from './hull'
 import { derrick } from './derrick'
 import { lining } from './tracery'
 import { prow, paint } from './sill'
@@ -49,6 +50,8 @@ export function basin(book:Book) {
   ])
   scrubbers(book)
   derrick(book)
+  const vessel=hull()
+  book(vessel.name,vessel.solid,vessel.draw)
 }
 
 function filtration(d:Yard){
@@ -129,7 +132,7 @@ function abutment(d:Yard,x:number,s:number){
 }
 
 function caisson(d:Yard){
-  pad(d,-1445.5,-550,579,136,-342,38,14,mud,1.6)
+  pad(d,-1445.5,-550,574,136,-342,38,14,mud,1.6)
   for(const s of sides){
     const x=-1445+s*132
     slab(d,[x,-158,264,336,16],-485,-481.63,iron,1.34)

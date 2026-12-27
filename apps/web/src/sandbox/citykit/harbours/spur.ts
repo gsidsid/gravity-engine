@@ -1,8 +1,10 @@
+import { baggage, headshunt } from './headshunt'
+import { inspection } from './inspection'
 import type { Yard } from '../../urban/admiralty/works'
 import { ink, sides, rib, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
-import { pad, slab, jamb, beacon, cast, lamp, weld, legend, intake } from '../fabric/armour'
-import { pilaster, lining, stack } from './tracery'
+import { pad, slab, beacon, cast, lamp, weld } from '../fabric/armour'
+import { lining, stack } from './tracery'
 import { type Book, interval } from './plan'
 import { supports } from './piles'
 import { paint } from './sill'
@@ -11,8 +13,6 @@ const pewter=metal.grit(0x7f8582)
 const mica=metal.grit(0x8b8f81)
 const vanadium=metal.satin(0x465053)
 const deep=metal.enamel(0x273e3d)
-const paper=metal.ceramic(0xb6b9ac)
-const emerald=metal.glass(0x1e4142)
 const glacier=metal.optic(0xbce6e4)
 
 // Long branch of the public terminal. The pressure-tested dock at the
@@ -30,6 +30,11 @@ export function spur(book:Book){
     interval(1226,2060,-585,-487,188,352),
     interval(1229,2050,-867,-498,343,381),
     interval(1975,2050,-822,-511,188,350),
+    interval(1256,1976,-780,-604,190,205),
+    interval(1379,1645,-650,-602,201,248),
+    interval(1695,1829,-783,-732,201,248),
+    interval(1269,1989,-794,-590,315,346),
+    interval(2069,2079,-839,-529,112,164),
   ],walk)
   book('customs settlement',[
     interval(891,1342,-534,131,6,184),
@@ -60,7 +65,8 @@ function walk(d:Yard){
   }
   // Bridge interiors between the transfer girders. Light from the sky
   // reaches the floor through the two rows of open 45 degree knees.
-  pad(d,2012,-668,69,307,189,350,14,vanadium,.92)
+  headshunt(d)
+  baggage(d)
   for(let i=0;i<5;i++){
     const x=1316+i*155
     paint(d,ironFloor,x,191.127,-692,153,209)
@@ -129,7 +135,7 @@ function walk(d:Yard){
 
 const ironFloor=metal.asphalt(0x555957)
 function customs(d:Yard){
-  const {mid,fine,box}=d
+  const {mid,box}=d
   pad(d,1136.5,-181,409,580,-87,14,40.71,cast,2.66)
   pad(d,1116.5,-202,451,664,6,146,63,d.spine,4.57)
   pad(d,1118,-202,437,648,143,164,58,ink,2.51)
@@ -169,48 +175,7 @@ function customs(d:Yard){
     pad(d,1291,z,111,41,371,377,7,cast,.83)
     for(let j=-1;j<=1;j++)box(stress,1291+j*30,377,z,21,1.84,34)
   }
-  pad(d,1095,-182,264,430,318,562,39,d.spine,3.34)
-  pad(d,1095,-184,253,416,559,581,36,pewter,2.29)
-  // Recess the frontier counter in an armoured inset with an overhang
-  // deep enough to remain in shadow in the late afternoon.
-  slab(d,[1095,426,181,176,[29,29,12,12]],14,22,cast,2.71)
-  jamb(d,[1095,426,175,165,[27,27,10,10]],21.4,10.1,10.4,mica)
-  stack(d,1095,21.85,394,477,134,4,3)
-  intake(d,1095,374,22.08,88,18.21,12)
-  legend(d,'CUSTOMS',1095,491,22.02,89,11.74,d.light)
-  for(const s of sides){
-    const x=1095+s*108.5
-    pilaster(d,x,20,335,551,37,12.77,d.hull)
-    const v=1095+131*s
-    for(let i=0;i<6;i++){
-      const z=-338+i*53.65
-      box(ink,v,439,z,5.37,201,48)
-      box(i%4===1?verdigris:pewter,v+s*1.74,441,z,4.32,195.37,26)
-      if(mid){
-        box(emerald,v+s*3.19,435,z,1.54,138,15)
-        for(let j=0;j<7;j++){
-          box(i===3&&j===3?lamp:d.lip,v+s*3.12,377+j*18,z,1.31,6.11,18)
-          if(fine)box(ink,v+s*2.68,373+j*18,z,1.27,1.62,27.4)
-        }
-      }
-    }
-  }
-  // A perforated air intake and wind baffle terminate the stack. The
-  // aerial and its insulated shoe are fixed to the same concrete sill.
-  pad(d,1081,-236,202,244,578,620,25,mica,2.13)
-  slab(d,[1081,602,133,26,4],-115,-113.56,deep,1.26)
-  for(let i=-4;i<=4;i++){
-    const x=1081+i*15
-    box(d.lip,x,620.21,-238,9.42,5.41,160.34)
-    if(mid)for(let j=-3;j<=3;j++)box(rib,x,622.34,-238+j*21,11.14,3.23,7.86)
-  }
-  box(cast,1021,632,-142,19.37,25,22,1.3)
-  beacon(d,1021,644.36,-142,2.03,1.497)
-  for(const s of sides){
-    box(paper,1152,625,-234+s*63,9.22,13.72,33)
-    box(weld,1152,639,-234+s*63,3.93,16.66,3.12)
-  }
+  inspection(d)
 }
 const stress=metal.satin(0x75817a)
-const verdigris=metal.enamel(0x2e5251)
 

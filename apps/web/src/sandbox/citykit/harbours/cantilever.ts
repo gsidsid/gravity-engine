@@ -6,6 +6,7 @@ import { stack, pilaster, lining } from './tracery'
 import { deck, paint, track, prow } from './sill'
 import { type Book, interval } from './plan'
 import { supports } from './piles'
+import { carrier } from './carrier'
 import { spur } from './spur'
 
 const chalk=metal.ceramic(0xbfc1b3)
@@ -30,6 +31,7 @@ export function cantilever(book:Book) {
   ],trunk)
   book('transit cut',[
     interval(-236,236,-562,-218,-101,0),
+    interval(-206,206,-663,-537,-90,84),
     interval(-204,204,-559,-268,-1,136),
     interval(-204,204,-293,-221,-1,41),
   ],neck)
@@ -51,8 +53,9 @@ export function cantilever(book:Book) {
   ],hangar)
   supports(book,-646,'truss bearing',[
     [-1100,-886,66,-156],[-1085,-665,48,-156],[-933,-1177,68,-94],
-    [-271,-814,64,-125],[239,-831,63,-125],[179,-931,62,-74],
+    [-271,-814,64,-125],[239,-831,51,-125],[179,-931,45,-74],
   ])
+  carrier(book)
   spur(book)
 }
 
@@ -139,6 +142,13 @@ function trunk(d:Yard) {
 // levels on the north end meet the bridge, without tilting passenger rooms.
 function neck(d:Yard) {
   const {box,mid}=d
+  // Expansion bearings land the rail neck on the bridge. The public
+  // room and the beam below it turn a formerly open 56 m joint into a
+  // continuous transfer without sealing the two tunnels.
+  pad(d,0,-600,410,125,-90,-9.86,19,d.spine,1.56)
+  pad(d,0,-595,401,112,-10,64,14,iron,1.96)
+  pad(d,0,-593,393,108,62.58,83.51,12,quartz,.78)
+  stack(d,0,-539.31,28,60,149,2,13)
   pad(d,0,-390,472,344,-101,-6.7,24,d.spine,2.24)
   pad(d,0,-390,465,343,-7,0,23,iron)
   for(const s of sides){
@@ -199,8 +209,8 @@ function hangar(d:Yard){
   const {box,mid,fine}=d
   for(const s of sides){
     const x=s<0?-1330:-655
-    pad(d,x,-911,183,606,133,385,33,d.spine,1.99)
-    pilaster(d,x,-609,146,368,98,10,quartz)
+    pad(d,x,-911,183,606,133.42,385,33,d.spine,1.99)
+    pilaster(d,x,-609,148,368,98,10,quartz)
     const edge=s<0?-1240:-745
     for(let i=0;i<5;i++){
       const z=-1025+i*84
