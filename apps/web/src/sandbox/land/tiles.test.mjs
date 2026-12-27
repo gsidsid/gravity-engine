@@ -600,6 +600,35 @@ test('from a standstill under trees, both sides of the first corner and the skyl
   check(-12500,400,64)
 })
 
+test('a stationary release leaves room for the first bearing across a 1 km corner', t => {
+  const {eye, queue, answer, draw, check} =
+    coldCorner(t, [36,196,-40], [-.629,-.326,.706], Vector3.Zero(), 280)
+  draw(Vector3.Zero(), 16)
+  assert.ok(queue.length <= 2, 'release consumed the slots for the first measured heading')
+  // At 535 m/s the first bank reaches the next 8 m parent with only
+  // 19 worker replies. Reproduce the available packets and the climb
+  // above a flat survey, keeping the original lens clearance.
+  let last = 0
+  for (const [ms, x, y, z, replies, vx, vy, vz] of [
+    [12,35,200,-45,0,-62,313,-430], [171,25,249,-114,2,-65,313,-429],
+    [411,9,323,-216,1,-70,313,-428], [479,3,336,-248,0,-87,17,-528],
+    [556,-3,336,-289,1,-90,1,-527], [658,-13,336,-343,1,-93,6,-527],
+    [767,-23,336,-400,1,-96,3,-526], [823,-28,336,-430,1,-98,-1,-526],
+    [1017,-48,336,-531,1,-104,2,-525], [1118,-59,336,-584,1,-108,6,-524],
+    [1202,-68,336,-629,1,-110,0,-524], [1276,-76,336,-667,1,-113,3,-523],
+    [1406,-91,336,-735,1,-117,3,-522], [1460,-97,336,-764,1,-119,3,-522],
+    [1606,-115,336,-839,1,-124,3,-520], [1648,-120,339,-861,1,-123,111,-509],
+    [1848,-145,371,-959,2,-126,171,-491], [1894,-151,379,-982,1,-128,173,-490],
+    [2015,-166,399,-1041,1,-131,176,-488],
+  ]) {
+    for (let i = 0; i < replies; ++i) answer(queue[0])
+    eye.set(x,y,z)
+    draw(new Vector3(vx,vy,vz), ms - last)
+    check(x,z,2)
+    last = ms
+  }
+})
+
 test('a cold marsh departure holds the first two close bands through the bank', t => {
   let now = 1000, paid = 0, gated = false
   t.mock.method(performance, 'now', () => now)

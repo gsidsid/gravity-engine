@@ -495,6 +495,7 @@ export function createTiles(
   let opening = true, sprint = false, previewedAhead = false
   let poised = false, departure = 0, approachView = false
   const openingRank = -.146
+  let handover = false
   let departureMissing=0
   let runway:ReturnType<typeof departureFamilies> | undefined
   const ringRank = (distance: number) => -.32 + .05 * distance
@@ -503,6 +504,10 @@ export function createTiles(
   // for entire departure families. They are ordinary resident tiles,
   // so playback needs neither a cache copy nor an extra GPU upload.
   function prime(eye:Vector3,gaze:Vector3,clearance:number,fine:number,preparing:boolean) {
+    // The panel can clear one frame before the first velocity sample.
+    // Preserve the spare slots for that frame, even after dropping the
+    // launch plan. A parked view resumes ordinary dispatch on the next update.
+    handover = !preparing && !!runway?.length && !departureMissing
     departureMissing=0
     // Start port work as soon as the chart covers the eye. Wilderness
     // samples need the actual ground under the lens before choosing the
@@ -595,7 +600,7 @@ export function createTiles(
       // keeps all three busy. Keep the remaining slots open for the pilot's
       // first measured bearing, which may be behind the launch camera.
       const idle = lensReady && !survey?.port && horizon === 1 ? 3 : flying - 4
-      if (!survey?.port && !horizon && runway?.length && !departureMissing && waiting >= 2) return
+      if (!survey?.port && !horizon && (handover || runway?.length && !departureMissing) && waiting >= 2) return
       // The last visible siblings are already in flight. Leave the
       // spare workers available for the first live turn.
       if (poised && !survey?.port && runway?.length && departureMissing && (!next || next.rank > openingRank)) return
