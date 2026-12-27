@@ -841,6 +841,12 @@ void main(){
   ivec2 centre=ivec2(floor(at)),top=ivec2(full)-1;
   vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.);
   float w=0.,nearest=1.,close=0.,blown=0.,samples=0.;
+  // One box statistic per source pixel let a lone blade validate stale
+  // colour across a 3 by 3 rectangle. Quadratic B-spline weights make
+  // both moments continuous as the output crosses a texel boundary.
+  // The same nine colours still reconstruct the current frame below.
+  vec2 f=fract(at),left=.5*(1.-f)*(1.-f),right=.5*f*f,mid=1.-left-right;
+  vec3 wx=vec3(left.x,mid.x,right.x),wy=vec3(left.y,mid.y,right.y);
   ivec2 front=clamp(centre,ivec2(0),top);
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
@@ -848,19 +854,25 @@ void main(){
     // A single invalid sample must not poison the neighbourhood, the
     // glare pyramid and every subsequent frame. Keep the other taps.
     if(any(isnan(there))||any(isinf(there)))continue;
-    samples+=1.;
+    float tap=wx[x+1]*wy[y+1];
+    samples+=tap;
     vec3 c=toY(calm(clamp(there.rgb,vec3(0.),vec3(64.))));
     blown=max(blown,1.-there.a);
     vec2 d=vec2(centre+ivec2(x,y))+.5-jitter-at;
     float k=exp(-2.4*dot(d,d));
     sum+=c*k;w+=k;close=max(close,k);
-    mean+=c;square+=c*c;
+    mean+=tap*c;square+=tap*c*c;
     float z=texelFetch(depthMap,t,0).r;
     if(z<nearest){nearest=z;front=t;}
   }
   if(w<=0.){outColor=vec4(0.);return;}
   vec3 now=sum/w;
-  mean/=samples;square=sqrt(max(vec3(0.),square/samples-mean*mean));
+  // At a corner four taps can carry all the weight. Invalid colour
+  // samples there must not contaminate the next frame. The narrower
+  // support underestimates variance. Compensate for about three effective
+  // samples instead of nine, preserving the envelope on fine branches.
+  if(samples<.0001){mean=now;square=now*now;samples=1.;}
+  mean/=samples;square=1.15*sqrt(max(vec3(0.),square/samples-mean*mean));
   float depth=metres(nearest);
   int code=int(texelFetch(surfaceMeta,front,0).a*255.+.5);
   bool sky=nearest>=.9999995,ship=!sky&&(code/8==1||depth<shipDepth);
