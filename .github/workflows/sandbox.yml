@@ -1,4 +1,4 @@
-name: Capital northface study
+name: Capital passage study
 on:
   workflow_dispatch:
 permissions:
@@ -25,32 +25,22 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
+      - name: Load ledger
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52099357513
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Headwall
+          run-id: 52095997414
+          name: ledger-snowport
+          path: ledger
+      - name: Corridors
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/harbours/headwall.mjs |tee headwall.txt
-      - name: Entry hall
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/orbits/arrivals.mjs |tee entry.txt
-      - name: Types
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web |tee types.txt
+          LEDGER=ledger node tools/capital/orbits/talus.mjs corridors |tee rock.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: northface
+          name: passage
           retention-days: 2
           path: |
             *.txt
