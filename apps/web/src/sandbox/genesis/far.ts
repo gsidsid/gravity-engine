@@ -249,6 +249,16 @@ function mirrored(i: number) {
   for (let b = 0; b < 8; b++) r |= ((i >> b) & 1) << (7 - b)
   return r
 }
+// Only the length determines this permutation. Reuse the common lengths
+// across species, limiting this worker's cache to the mirrored byte range.
+const orders: number[][] = []
+function spreadOrder(length: number) {
+  const saved = orders[length]
+  if (saved) return saved
+  const order = Array.from({ length }, (_, i) => i).sort((a, b) => mirrored(a) - mirrored(b))
+  if (length <= 256) orders[length] = order
+  return order
+}
 export type Far = { count: number; table: Uint32Array; body: Uint8Array; leaf: number }
 /** One tree for the graphics card. `table` holds the trunk first and then the
  * branches, `body` two bytes for each side and height: reach and cover. */
@@ -269,21 +279,27 @@ export function pack(t: Tree, world: number, into?: Uint32Array): Far {
   table[0] = (ax | (az << 9) | (bx << 18) | ((rise & 31) << 27)) >>> 0
   table[1] = (bz | (cx << 9) | (cz << 18) | ((rise >> 5) << 27)) >>> 0
   table[2] = (store(radius * H, 0, loose.radius, 14) | (dx << 14) | (dz << 23)) >>> 0
-  const order = list.map((_, i) => i).sort((a, b) => mirrored(a) - mirrored(b)).slice(0, most - 1)
+  const order = spreadOrder(list.length)
   // The shader's count includes the trunk in slot zero, as for stems.
-  table[3] = order.length + 1
-  order.forEach((from, i) => {
-    const b = list[from],
+  const count = Math.min(order.length + 1, most)
+  table[3] = count
+  for (let i = 0; i < count - 1; i++) {
+    const b = list[order[i]],
       q = (i + 1) * 4
     const out = clamp(Math.sqrt(b.tip[0] * b.tip[0] + b.tip[2] * b.tip[2]) / (t.height * g.reach))
     const tone = 0.62 + 0.36 * out + 0.1 * bell(b.key, 90)
     table[q] = (store(b.foot[0] * H, -held.off, held.off, 10) | (store(b.foot[2] * H, -held.off, held.off, 10) << 10) | (store(b.foot[1] * H, 0, 1.1, 12) << 20)) >>> 0
-    table[q + 1] = [0, 1, 2].reduce((w, k) => w | (store((b.tip[k] - b.foot[k]) * H, -1, 1, 10) << (10 * k)), 0)
-    const bow = [0, 1, 2].map((k) => (b.middle[k] - 0.5 * (b.foot[k] + b.tip[k])) * H)
-    table[q + 2] = (bow.reduce((w, v, k) => w | (store(v, -held.bow, held.bow, 8) << (8 * k)), 0) | (store(tone, 0.3, 1.3, 6) << 24)) >>> 0
+    let span = 0, bow = 0
+    for (let k = 0; k < 3; k++) {
+      span |= store((b.tip[k] - b.foot[k]) * H, -1, 1, 10) << (10 * k)
+      const v = (b.middle[k] - 0.5 * (b.foot[k] + b.tip[k])) * H
+      bow |= store(v, -held.bow, held.bow, 8) << (8 * k)
+    }
+    table[q + 1] = span
+    table[q + 2] = (bow | (store(tone, 0.3, 1.3, 6) << 24)) >>> 0
     table[q + 3] = (Math.floor(draw(b.key, 81) * 65535) | (Math.floor(draw(b.key, 82) * 65535) << 16)) >>> 0
-  })
-  return { count: order.length + 1, table, body: body(list, trunk, radius, t.height, broad, t.species < grown ? tallest : crest(list, t.height)), leaf: g.leaf_m }
+  }
+  return { count, table, body: body(list, trunk, radius, t.height, broad, t.species < grown ? tallest : crest(list, t.height)), leaf: g.leaf_m }
 }
 
 /** The same for a plant told in pieces. */
@@ -297,7 +313,7 @@ function measured(t: Tree, world: number, into?: Uint32Array): Far {
   table[1] = store(top[0] * H, -0.25, 0.25, 10) | (store(top[2] * H, -0.25, 0.25, 10) << 10) | (store(top[1] * H, 0.5, 1.2, 10) << 20)
   table[2] = store(radius * H, 0, loose.radius, 16)
   // Stems are never thinned out. The leaves behind them are, evenly.
-  const order = leaves.map((_, i) => i).sort((a, b) => mirrored(a) - mirrored(b))
+  const order = spreadOrder(leaves.length)
   const rows = [...stems, ...order.map((i) => leaves[i])]
   table[3] = rows.length + 1 + (stems.length << 16)
   rows.forEach((b, i) => {
@@ -320,6 +336,11 @@ function crest(list: (Bough & Partial<Piece>)[], height: number) {
   return tallest + step * Math.ceil(clamp(y / height + 0.03 - tallest, 0, highest - tallest) / step)
 }
 
+const samples = Array.from({ length: 6 }, (_, n) => {
+  const t = (n + 0.7) / 5.7
+  return { t, piece: pow(1.02 - t, 0.4), twig: pow(1.02 - t, 0.55), spread: smooth(0.25 + t * 2) }
+})
+
 /** Reach of the crown around the bent trunk by side and height, from the
  * sprays on its branches. The last bytes are the bend of the trunk and its
  * radius. */
@@ -331,9 +352,10 @@ function body(list: (Bough & Partial<Piece>)[], trunk: P[], radius: number, heig
     end = trunk[trunk.length - 1]
   const bend = [2 * middle[0] - 0.5 * end[0], 2 * middle[2] - 0.5 * end[2], end[0], end[2]].map((v) => v * H)
   const width = broad ? 0.95 : 0.72
+  const arc = new Float64Array(sides)
   for (const b of list)
-    for (let n = 0; n < 6; n++) {
-      const t = (n + 0.7) / 5.7
+    for (const sample of samples) {
+      const { t } = sample
       const m = t < 0.5 ? mixed(b.foot, b.middle, t * 2) : mixed(b.middle, b.tip, t * 2 - 1)
       const y = m[1] * H,
         u = Math.min(1, y)
@@ -341,7 +363,7 @@ function body(list: (Bough & Partial<Piece>)[], trunk: P[], radius: number, heig
         z = m[2] * H - 2 * u * (1 - u) * bend[1] - u * u * bend[3]
       const r = Math.sqrt(x * x + z * z)
       // Side twigs are longest a third of the way out.
-      const half = b.half !== undefined ? b.half * H * (b.show === piece.stem ? 1 : pow(1.02 - t, 0.4)) : 0.5 * width * b.length * H * pow(1.02 - t, 0.55) * smooth(0.25 + t * 2)
+      const half = b.half !== undefined ? b.half * H * (b.show === piece.stem ? 1 : sample.piece) : 0.5 * width * b.length * H * sample.twig * sample.spread
       const high = Math.max(0.35 / levels, half * (broad ? 0.8 : 0.45))
       const wide = Math.atan2(half, Math.max(r, 0.004)),
         way = Math.atan2(z, x)
@@ -349,16 +371,23 @@ function body(list: (Bough & Partial<Piece>)[], trunk: P[], radius: number, heig
         a1 = Math.ceil(((way + wide) / 6.283185307 + 1) * sides)
       const y0 = Math.max(0, Math.floor(((y - high) / top) * levels)),
         y1 = Math.min(levels - 1, Math.floor(((y + high) / top) * levels))
-      for (let l = y0; l <= y1; l++)
-        for (let a = a0; a <= Math.min(a1, a0 + sides - 1); a++) {
+      // Every height sees the same angular profile. Keep double precision
+      // up to the original writes to reach and mass.
+      const last = Math.min(a1, a0 + sides - 1)
+      for (let a = a0; a <= last; a++) {
+        let off = Math.abs((((a + 0.5) / sides - 1) * 6.283185307 - way + 9.42477796) % 6.283185307 - 3.14159265)
+        off = Math.max(0, off - 3.14159265 / sides)
+        arc[a - a0] = 1 - Math.pow(off / Math.max(wide, 0.01), 2) * 0.5
+      }
+      for (let l = y0; l <= y1; l++) {
+        const v = Math.abs(((l + 0.5) / levels) * top - y) / (high + (0.5 * top) / levels)
+        for (let a = a0; a <= last; a++) {
           const c = l * sides + (a % sides)
-          let off = Math.abs((((a + 0.5) / sides - 1) * 6.283185307 - way + 9.42477796) % 6.283185307 - 3.14159265)
-          off = Math.max(0, off - 3.14159265 / sides)
-          const v = Math.abs(((l + 0.5) / levels) * top - y) / (high + (0.5 * top) / levels)
-          const here = Math.max(0, 1 - Math.pow(off / Math.max(wide, 0.01), 2) * 0.5 - 0.35 * v * v)
+          const here = Math.max(0, arc[a - a0] - 0.35 * v * v)
           reach[c] = Math.max(reach[c], (r + 0.25 * half) * here)
           mass[c] += here * 0.22
         }
+      }
     }
   // Of plants told in pieces, how much of its outline each height fills.
   const filled = new Float32Array(levels)
@@ -399,13 +428,18 @@ function body(list: (Bough & Partial<Piece>)[], trunk: P[], radius: number, heig
   }
   // Half widths at the foot and the top of the narrowest card that holds the
   // crown with the twigs that stand out of it.
+  const radii = new Float32Array(levels)
+  for (let l = 0; l < levels; l++) {
+    let far = 0
+    for (let a = 0; a < sides; a++) far = Math.max(far, reach[l * sides + a])
+    radii[l] = far
+  }
   let best = Infinity
   for (let q = -6; q <= 6; q++) {
     const slope = q * 0.08
     let low = 0.03
     for (let l = 0; l < levels; l++) {
-      let far = 0
-      for (let a = 0; a < sides; a++) far = Math.max(far, reach[l * sides + a])
+      const far = radii[l]
       if (far > 0) low = Math.max(low, far * 1.2 + 0.03 - slope * ((l + 0.5) / levels))
     }
     low = Math.max(low, 0.03 - slope)
