@@ -30,7 +30,8 @@ import * as traced from './surface'
 import { bend } from '../land/curve'
 import { createCascade, packPatches, patches } from './cascades'
 import { createPattern, patternSize } from './pattern'
-import { surveyCoast } from './coast'
+import { openWater } from './coast'
+import type { CoastRequest, CoastResult } from './coast.worker'
 import { likeEarth, seas, type Sea } from './liquids'
 import type { Elevations } from '../simulation/relief'
 import { createSpindrift } from './spindrift'
@@ -185,38 +186,70 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
     Texture.NEAREST_SAMPLINGMODE,
     Constants.TEXTURETYPE_FLOAT,
   )
-  let land: Elevations | undefined, texture: RawTexture | undefined, known: Float32Array | undefined
+  let land: Elevations | undefined, texture: RawTexture | undefined
   let mean = 0,
-    from = NaN
+    from = NaN,
+    sent = false,
+    asked = 0
   water.setTexture('coast', blank).setTexture('terrain', blank)
+  const show = (rows: number, cells: Float32Array) => {
+    texture?.dispose()
+    texture = RawTexture.CreateRGBATexture(
+      cells,
+      rows,
+      rows,
+      scene,
+      false,
+      false,
+      Texture.NEAREST_SAMPLINGMODE,
+      Constants.TEXTURETYPE_FLOAT,
+    )
+    water.setTexture('coast', texture)
+  }
+  // A survey takes a second or two, which the picture must not wait for.
+  let worker: Worker | undefined
+  const hire = () => {
+    worker = new Worker(new URL('./coast.worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }: MessageEvent<CoastResult>) => {
+      if (data.id === asked) show(data.rows, data.cells)
+    }
+    worker.onerror = (e) => console.error(e.message || 'The coast could not be surveyed')
+    return worker
+  }
   return {
     set(next: Elevations | undefined, level: number) {
       land = next?.east.length ? next : undefined
       mean = level
-      known = undefined
+      sent = false
       from = NaN
+      asked++
+      if (!land) return
+      // Open water far from any shore, until the coast is known.
+      const rows = land.east.length,
+        cells = new Float32Array(4 * rows * rows)
+      for (let i = 0; i < cells.length; i += 4) {
+        cells[i] = 2000
+        cells[i + 3] = openWater + 0.5
+      }
+      show(rows, cells)
     },
     update(wind: OceanFrame['wind']) {
       if (!land) return
       const angle = Math.atan2(wind[2], wind[0])
       if (Math.cos(angle - from) > 0.8) return
       from = angle
-      const { rows, cells, open } = surveyCoast(land, mean, sea.gravity, [wind[0], wind[2]], known)
-      known = open
-      texture?.dispose()
-      texture = RawTexture.CreateRGBATexture(
-        cells,
-        rows,
-        rows,
-        scene,
-        false,
-        false,
-        Texture.NEAREST_SAMPLINGMODE,
-        Constants.TEXTURETYPE_FLOAT,
-      )
-      water.setTexture('coast', texture)
+      const { east, south, vertices } = land
+      ;(worker ?? hire()).postMessage({
+        id: ++asked,
+        land: sent ? undefined : { east, south, vertices },
+        mean,
+        gravity: sea.gravity,
+        wind: [wind[0], wind[2]],
+      } satisfies CoastRequest)
+      sent = true
     },
     dispose() {
+      worker?.terminate()
       blank.dispose()
       texture?.dispose()
     },
