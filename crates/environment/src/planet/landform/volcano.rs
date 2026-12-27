@@ -1311,15 +1311,15 @@ impl Volcanoes {
             if shown == 0. || whole.v == 0. {
                 continue;
             }
-            let from = [0.5, 0.36, 0.72, 0.9][k as usize] + 0.1 * (part(salt, 2) - 0.5);
+            let from = [0.5, 0.26, 0.76, 0.92][k as usize] + 0.1 * (part(salt, 2) - 0.5);
             let [bite, _] = pair(salt ^ 0x17, q, 0.12 * foot);
             let at = up
                 .shift(-from)
                 .plus(there.scale(0.25))
-                .plus(bite.scale(0.12))
-                .plus(spurs.scale(-0.09));
+                .plus(bite.scale(0.08))
+                .plus(spurs.scale(-0.05));
             let at = at.scale(deep / tall);
-            let face = at.fade(0., if k == 0 { 0.42 } else { 0.55 });
+            let face = at.fade(0., if k == 0 { 0.62 } else { 0.7 });
             bowl = bowl.plus(face.times(whole).scale(tall * shown));
             let band = fade((at.v + 0.12) / 0.15) * fade((0.8 - at.v) / 0.2);
             rock = rock.max(band * whole.v * shown);
