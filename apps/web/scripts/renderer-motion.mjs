@@ -184,8 +184,8 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     const item=submitted={r,anchors,probes}
     frames.push(r)
     if(frames.length===1)telemetry.start=f.describe()
-    const origin=depth&&r.active&&scene?.ground?.getWorldMatrix().m
-    if(origin)r.depthEye=r.eye.map((p,i)=>p-origin[i+12])
+    const groundMatrix=depth&&r.active&&scene?.ground?.getWorldMatrix().m
+    if(groundMatrix)r.depthEye=r.eye.map((p,i)=>p-groundMatrix[i+12])
     if(buffered){
       const broken=reason=>{
         window.__holdFlight=true
@@ -193,14 +193,14 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
         telemetry.done=true
       }
       recorder??=capture(canvas.getContext('webgl2'),W,H,processFrame,broken)
-      const target=origin?lumen.targets?.image?.[lumen.count & 1]:undefined
-      if(origin&&!target)return broken('Missing active depth at frame '+r.frame)
+      const target=groundMatrix?lumen.targets?.image?.[lumen.count & 1]:undefined
+      if(groundMatrix&&!target)return broken('Missing active depth at frame '+r.frame)
       recorder.enqueue(item,target)
     }else{
       if(pixels)screen.drawImage(canvas,0,0,W,H)
       const start=performance.now()
-      if(origin)read??=readDepth(canvas.getContext('webgl2'),W,H)
-      const heights=origin?read(lumen):undefined
+      if(groundMatrix)read??=readDepth(canvas.getContext('webgl2'),W,H)
+      const heights=groundMatrix?read(lumen):undefined
       processFrame(item,undefined,heights,performance.now()-start)
     }
     if(at===path.length-1||(!realtime&&frames.length>=path.length+1800)){
@@ -306,7 +306,12 @@ async function flight(site,n){
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1})
   const errors=[]
-  page.on('pageerror',e=>{if(errors.length<12)errors.push(String(e).slice(0,500))})
+  page.on('pageerror',e=>{
+    if(errors.length<12)errors.push(String(e).slice(0,500))
+    if(errors.length===1)console.error('Flight error',String(e))
+    // Fail fast when an exception prevents the final callback.
+    page.evaluate(()=>{if(window.__telemetry)window.__telemetry.done=true}).catch(()=>{})
+  })
   page.on('console',m=>{if(errors.length<12&&(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer/i.test(m.text())))errors.push(m.text().slice(0,500))})
   try{
     const port=!!portOf(site.split('&')[0])
