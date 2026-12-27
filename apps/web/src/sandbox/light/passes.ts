@@ -698,7 +698,7 @@ void main(){
   vec3 far=.25*(textureLod(cloudAway,spot+rim,0.).rgb+textureLod(cloudAway,spot-rim,0.).rgb
     +textureLod(cloudAway,spot+side,0.).rgb+textureLod(cloudAway,spot-side,0.).rgb);
   // From below the ice stands behind every mountain.
-  vec4 seen=cloudOnto(bank,far,iceLight(sunward.y),ray.y<0.&&aloft>iceFrom,length(ray)*.001);
+  vec4 seen=cloudOnto(bank,far,iceLight(sunward.y),ray.y,aboveIce(aloft),length(ray)*.001);
   float body=1.-seen.a;
   if(body<.004)discard;
   outColor=vec4(adopt(sqrt(max(seen.rgb,vec3(0.))/body)),body);

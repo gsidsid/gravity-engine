@@ -31,6 +31,8 @@ ${cloudShift}
 export const iceLight = `
 // Its lowest strands, km.
 const float iceFrom=8.8;
+// Below them a picture that adds up over many frames holds some for a while.
+float aboveIce(float km){return smoothstep(iceFrom-.6,iceFrom,km);}
 // Light of the ice, by the height of the sun.
 vec3 iceLight(float up){return vec3(.724,.812,.929)*smoothstep(-.14,.15,up)+vec3(.25,.058,.016)*exp(-abs(up+.031)*14.)*smoothstep(-.16,-.04,up);}
 `
