@@ -166,10 +166,20 @@ pub(super) fn standing(
                         continue;
                     }
                     // A step in the ice, not the rock wall beside level ice.
-                    let share = [(0., 0.), (24., 0.), (-24., 0.), (0., 24.), (0., -24.)]
-                        .iter()
-                        .map(|(a, b)| ice(x + a, z + b))
-                        .fold(1., f64::min);
+                    let share = [
+                        (0., 0.),
+                        (24., 0.),
+                        (-24., 0.),
+                        (0., 24.),
+                        (0., -24.),
+                        (22., 22.),
+                        (22., -22.),
+                        (-22., 22.),
+                        (-22., -22.),
+                    ]
+                    .iter()
+                    .map(|(a, b)| ice(x + a, z + b))
+                    .fold(1., f64::min);
                     let share = rise(share, 0.6, 0.95);
                     if share > 0.
                         && let Some(piece) = piece(&nets, n, lie, share, (i, j))
