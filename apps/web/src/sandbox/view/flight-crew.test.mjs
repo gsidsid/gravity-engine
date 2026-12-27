@@ -38,7 +38,7 @@ function flight(t,cores,seed=701,preparing=false) {
       assert.ok(!worker.gone)
       const data=q.kind==='terrain'?{kind:q.kind,part:q.part,data:{
         east:new Float64Array(),vertices:new Float32Array(),biomes:new Float32Array(),soils:new Uint8Array(),
-      }}:q.kind==='seat'?{kind:q.kind,from:q.from,...emptySeat((q.end-q.from)*seating.rows)}
+      }}:q.kind==='seat'?{kind:q.kind,from:q.from,strip:q.strip,...emptySeat((q.end-q.from)*(q.strip?.[1]??seating.rows))}
         :{kind:q.kind,tile:q.tile,to:q.to,geometry:{},paint:{}}
       worker.onmessage({data})
     }

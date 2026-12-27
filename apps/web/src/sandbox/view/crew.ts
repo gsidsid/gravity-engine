@@ -1,7 +1,8 @@
 import {designSeed} from '../simulation/home.ts'
 import {paving as drawingOf} from './paving.ts'
 import {planAirTraffic} from '../simulation/aviation.ts'
-import {emptySeat,grain,soilBytes,seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {emptySeat,soilBytes,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {putSeat,seatBands} from './seating.ts'
 import {cell,quads,surveyLevel,type TileKey} from '../land/tile.ts'
 import type {Groundwork} from '../land/groundwork.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
@@ -12,8 +13,6 @@ import {roadSite,roadsOf} from '../simulation/roadPlan.ts'
  * ground can't be drawn without. Tiles are on screen, the ground under plants
  * can wait, and loose rock waits for both. */
 const urgency={roads:0,detail:0,ground:0,terrain:1,paint:.5,region:4,tile:2,seat:4,rubble:5,rocks:5,gravel:3.5}
-/** Rows of the ground under plants in one job, about 0.15 s of work. */
-const swath=48
 /** Jobs that each worker holds before anyone looks at the results. The page is
  * busy for seconds then and can't hand out the next one in time. */
 const ahead=4
@@ -57,6 +56,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  let region:Region|undefined,missing=bands,centre:Spot|undefined
  let paint:Groundwork['paint']|undefined,geometry:Groundwork['geometry']|undefined
  let seat=emptySeat(land?seating.rows**2:0)
+ let carry:(()=>boolean)|undefined
  let unseated=seat.heights.length,moved=false,closed=false,bare=4,covered=false
 
  // A moving launch can replace a third of its initial footprint before
@@ -156,6 +156,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    receive({kind:'terrain',part:0,data:region,made})
  }
  function settle(reply:SurveyResult){
+   if(carry?.())carry=undefined
    if(reply.kind==='tile'){
      if(opening)opening--
      if(reply.tile.level===surveyLevel(world.port)&&bare&&!--bare)covered=true
@@ -172,8 +173,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    }
    else if(reply.kind==='paint'){paint=reply.paint;pass()}
    else if(reply.kind==='seat'){
-     seat.heights.set(reply.heights,reply.from*seating.rows)
-     seat.cover.set(reply.cover,grain*reply.from*seating.rows)
+     putSeat(seat,reply)
      unseated-=reply.heights.length
      if(unseated)return
      receive({kind:'seat',from:0,...seat})
@@ -266,11 +266,14 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    if(paving)worker.postMessage(paving)
  }
  for(let i=0;i<size;i++)hire()
- function survey(at?:Spot){
+ function survey(at?:Spot,previous?:Seat){
+   const before=centre
    centre=at
    for(let part=0;part<bands;part++)queue.push({world,kind:'terrain',part,parts:bands,at})
-   if(land)for(let from=0;from<seating.rows;from+=swath)
-     queue.push({world,kind:'seat',from,end:Math.min(seating.rows,from+swath),at})
+   if(!land)return
+   const plan=seatBands(seat,at,world.port,job=>queue.push({world,kind:'seat',...job}),previous,before)
+   unseated=plan.missing;carry=plan.carry
+   if(!unseated)receive({kind:'seat',from:0,...seat})
  }
  survey(start)
  if(land){prepare();queue.push({world,kind:'paint'})}
@@ -337,6 +340,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
       if(job.kind==='tile'&&early.has(nameOf(job.tile)))queue.splice(i,1)
     }
     early.clear()
+    let previous=world===chart?seat:undefined
     world=chart
     // A crew can begin over wilderness and later enter a port province.
     // Flight has already selected the authoritative roads for the tick
@@ -345,14 +349,15 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     if(port&&(!drawing||!matches(port))){
       const plan=roadsOf(port)
       if(plan?.terrain&&plan.site){
+        previous=undefined
         source=port
         paving=pavingFor(plan)
         for(const h of hands)h.worker.postMessage(paving)
       }
     }
     moved=true;region=undefined;missing=bands
-    seat=emptySeat(land?seating.rows**2:0);unseated=seat.heights.length
-    survey(at);hand()
+    seat=emptySeat(land?seating.rows**2:0)
+    survey(at,previous);hand()
   },
   ask(q:SurveyRequest){
     if(closed)return

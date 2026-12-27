@@ -10,7 +10,8 @@ import {pieceName,pieces} from '../simulation/pieces.ts'
 import {outgoing} from '../simulation/opening.ts'
 import {portSeen,type Theme} from '../simulation/worlds.ts'
 import {goTo} from '../simulation/body.ts'
-import {seating,unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {seatGrid} from './seating.ts'
 
 const ready=init()
 // Both the engine and this file make the pieces, and both have the hash of what
@@ -29,7 +30,7 @@ function nameOf(q:SurveyRequest){
  const {world}=q
  switch(q.kind){
    case 'terrain':return pieceName(world,'terrain',q.parts,q.part,...q.at??[0,0])
-   case 'seat':return pieceName(world,'seat',q.from,q.end,...q.at??[0,0])
+   case 'seat':return pieceName(world,'seat',q.from,q.end,...q.at??[0,0],...q.strip??[])
    case 'tile':case 'rubble':return pieceName(world,q.kind,q.tile.level,q.tile.x,q.tile.z)
    case 'gravel':return pieceName(world,'gravel',q.x,q.z)
    case 'rocks':case 'region':case 'paint':return pieceName(world,q.kind)
@@ -172,8 +173,8 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
       if(q.world.port&&!part&&!plans.has(key))data.site=decodeSite(site_plan(key))
       await send({kind:q.kind,part,data},[packed.buffer],name)
     }else if(q.kind==='seat'){
-      const {heights,cover}=unseat(ground_seat(key,seating.step/8,seating.half,q.from,q.end,...(q.at??[0,0]) as [number,number]))
-      await send({kind:q.kind,from:q.from,heights,cover},[heights.buffer as ArrayBuffer],name)
+      const {heights,cover}=unseat(ground_seat(key,...seatGrid(q)))
+      await send({kind:q.kind,from:q.from,strip:q.strip,heights,cover},[heights.buffer as ArrayBuffer],name)
     }else if(q.kind==='rocks'){
       await send({kind:q.kind,rocks:JSON.parse(ground_rocks(key))},[],name)
     }else if(q.kind==='gravel'){
