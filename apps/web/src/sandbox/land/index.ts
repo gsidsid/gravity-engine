@@ -19,7 +19,7 @@ import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandDat
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
-import { grain } from '../view/detail'
+import { follow, grain } from '../view/detail'
 import { patchHeight, rimWidth } from './morph'
 import { createDeadwood } from './deadwood'
 import { bend } from './curve'
@@ -311,6 +311,7 @@ export function createLand(
       'extent',
       'aperture',
       'focus',
+      'detailGrain',
       'lay',
       'season',
       'homes',
@@ -390,7 +391,7 @@ export function createLand(
       .setFloat('smallest', 0.015)
     // No cover is charted until the plants are there.
     if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
-    return slopes
+    return follow(slopes)
   }
   const slopes = geology('Mountain ecology', !!ask, !ask)
   const contact = geology('Contact ecology')
