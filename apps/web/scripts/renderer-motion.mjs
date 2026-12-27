@@ -63,7 +63,7 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
   const image=document.createElement('canvas')
   image.width=W;image.height=H
   const screen=image.getContext('2d',{willReadFrequently:true,alpha:false})
-  const sheets=[]
+  const sheets=[],encodes=[]
   const atlas=document.createElement('canvas')
   atlas.width=W*8;atlas.height=H*8
   const contact=atlas.getContext('2d',{alpha:false})
@@ -77,8 +77,26 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     losses.push({ms:performance.now(),frame:held?.frame??null,message:e.statusMessage})
   },true)
   function saveSheet(){
-    sheets.push(atlas.toDataURL('image/jpeg',.925))
+    // Snapshot the atlas before clearing. Synchronous whole-sheet JPEG
+    // compression would manufacture a stall on every 64th picture.
+    const slot = encodes.length
+    encodes.push(new Promise(resolve=>{
+      atlas.toBlob(blob=>{
+        if (!blob) return resolve('Could not encode atlas '+slot)
+        const reader = new FileReader()
+        reader.onerror=()=>resolve('Could not read atlas '+slot)
+        reader.onload=()=>{sheets[slot]=reader.result;resolve()}
+        reader.readAsDataURL(blob)
+      },'image/jpeg',.925)
+    }))
     contact.clearRect(0,0,W*8,H*8)
+  }
+  const previous=document.createElement('canvas')
+  previous.width=W;previous.height=H
+  const small=previous.getContext('2d',{alpha:false,willReadFrequently:true})
+  function jpeg(item){
+    small.putImageData(new ImageData(item.rgb,W,H),0,0)
+    return previous.toDataURL('image/jpeg',.96)
   }
   window.__beforeFlightFrame=(sample,{radius,spin,directionOn,vectorOn,offsetOn,sounding,soundingAt,readers})=>{
     // Include the CPU work that built this exact picture. A short queue
@@ -225,7 +243,11 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
       const end=count=>{
         if(count!==frames.length)telemetry.captureError='Missing pictures in flight sequence'
         if(film&&frames.length%64)saveSheet()
-        telemetry.done=true
+        Promise.all(encodes).then(results=>{
+          const error=results.find(Boolean)
+          if(error)telemetry.captureError=error
+          telemetry.done=true
+        })
       }
       if(recorder)recorder.finish(end)
       else end(frames.length)
@@ -309,13 +331,15 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
         const where=stills.findIndex(a=>Math.abs(a.frame-r.frame)<4)
         if(where===-1||rank>stills[where].rank){
           if(where>=0)stills.splice(where,1)
-          stills.push({frame:r.frame,rank,reasons,before:prev.png,during:image.toDataURL('image/jpeg',.96)})
+          stills.push({frame:r.frame,rank,reasons,before:jpeg(prev),during:image.toDataURL('image/jpeg',.96)})
           stills.sort((a,b)=>b.rank-a.rank)
           stills.length=Math.min(10,stills.length)
         }
       }
     }
-    if(pixels)snap.png=image.toDataURL('image/jpeg',.96)
+    // Keep the previous colour view until the next score is known.
+    // The recorder reuses its buffer immediately after this callback.
+    if(pixels)snap.rgb=data.slice()
     prev2=prev;prev=snap;last={probes:anchors,r}
   }
 }
