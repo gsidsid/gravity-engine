@@ -54,7 +54,8 @@ test('the last wind banks follow the output lens and the Frost deck has its own 
   look(.8, 1080)
   const far = bankReach('wide')
   for (const layer of ['near', 'wide']) assert.ok(Math.abs(covers(windSize[layer], bankReach(layer)) - 2) < 1e-6)
-  assert.ok(bankReach('near') < 260)
+  // At 1080p and 0.8 rad a one-metre lip reaches three output pixels.
+  assert.ok(bankReach('near') > 425 && bankReach('near') < 427)
   assert.equal(bedClearance({ x: -744, y: 812, z: -196 }, 1), 2)
   assert.equal(bedClearance({ x: -744, y: 808, z: 196 }, 1), 2)
   assert.equal(bedClearance({ x: -744, y: 812, z: -196 }, 0), 812)

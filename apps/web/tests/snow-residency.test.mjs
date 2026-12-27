@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { Ledger, sheets, slotOf, wanted } from '../src/sandbox/light/ledger.ts'
+import { bankReach } from '../src/sandbox/light/rings.ts'
 import { deposits } from '../src/sandbox/light/matter.ts'
 
 const loader = registerHooks({
@@ -149,7 +150,10 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   assert.ok(uniforms.detailGrain > 0)
   assert.deepEqual(uniforms.snowShare, [1, 1])
   assert.deepEqual(uniforms.nearTiles, [-3, -3, ...full])
+  // A 261 m cruise still resolves both sheets at the flight lens.
   step(261)
+  assert.deepEqual(uniforms.snowShare, [1, 1])
+  step(bankReach('near') * 1.2 + 1)
   assert.deepEqual(uniforms.snowShare, [0, 1])
   assert.deepEqual(uniforms.nearTiles, [0, 0, 0, 0])
   assert.deepEqual(uniforms.wideTiles, [-3, -3, ...full])
@@ -179,7 +183,7 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   assert.deepEqual(uniforms.nearTiles.slice(2), [0, 0])
   assert.deepEqual(uniforms.wideTiles.slice(2), [0, 0])
   for (let i = 0; i < 40; i++) step(10)
-  step(1800)
+  step(bankReach('wide') * 1.2 + 1)
   assert.deepEqual(uniforms.snowShare, [0, 0])
   for (const z of [-196, 196]) {
     let previous = 0

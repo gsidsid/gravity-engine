@@ -31,7 +31,8 @@ export function departureFamilies(eye:Direction, gaze:Direction, clearance:numbe
       if(forward < -edge || forward>span+edge || side>edge+spread*Math.max(0,forward))continue
       // Get the 16 m support one family ahead. It spans the first
       // bank and needs all four siblings before an 8 m child can draw.
-      const rank=Math.max(0,forward-edge)+.75*Math.max(0,side-edge)-.2*size-(level===2?size:0)
+      const distant=level===1&&clearance>fine?Math.max(0,forward-2*size):0
+      const rank=Math.max(0,forward-edge)+.75*Math.max(0,side-edge)-.2*size-(level===2?size:0)+distant
       plans.push({level,x,z,rank})
     }
   }
