@@ -54,7 +54,7 @@ export function scatter(data: LandData, climate: Float32Array) {
  * the site's own grid, so a survey around another place finds the same plants. */
 const plotSide = 32
 /** Deepest still water that a kind stands in, metres. */
-const drowns = (species: number) => 0.9 * smooth((natives[species].genome.wet - 0.6) / 0.25)
+const drowns = (species: number) => 0.3 * smooth((natives[species].genome.wet - 0.6) / 0.25)
 /** Of the trees that could live here, those that also stand in the water there is. */
 const standing = (list: ReturnType<typeof rivals>, pool: number) =>
   pool > -0.15 ? list.filter((r) => r.species >= grown && drowns(r.species) > pool) : list
