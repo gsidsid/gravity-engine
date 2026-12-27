@@ -30,6 +30,7 @@ import { cell, quads, type TileData, type TileKey } from './tile'
 import { lawned, stands } from './stands'
 import type { Built } from '../view/slices'
 import { coverExtent } from './scatter'
+import { seasonOf } from './sere'
 import { maskExtent } from './groundcover'
 import { bedSize } from './duff'
 import { prepare, reliefSize, wooded } from './groundwork'
@@ -320,6 +321,7 @@ export function createLand(
       'aperture',
       'focus',
       'lay',
+      'season',
       'homes',
       'numbers',
       'landed',
@@ -377,6 +379,7 @@ export function createLand(
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
     slopes.setVector2('lay', new Vector2(...prevailing(data)))
+    slopes.setVector2('season', new Vector2(...seasonOf(data)))
     slopes.setArray4('homes', stations).setArray4('numbers', numbers)
     slopes.setInt('landed', numberOf(data.place))
     slopes.setTexture('crags', crags)

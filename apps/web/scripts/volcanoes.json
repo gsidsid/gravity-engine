@@ -285,6 +285,44 @@
   "wait": 4
  },
  {
+  "name": "crater-air",
+  "flight": "meadow",
+  "world": "globe=1&at=39.4045,165.6394,300",
+  "on": "land",
+  "eye": [
+   -260,
+   210,
+   -60
+  ],
+  "at": [
+   120,
+   0,
+   -120
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "flank-air",
+  "flight": "meadow",
+  "world": "globe=1&at=39.4045,165.6394,300",
+  "on": "land",
+  "eye": [
+   420,
+   60,
+   300
+  ],
+  "at": [
+   0,
+   60,
+   0
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
   "name": "green-close",
   "flight": "meadow",
   "world": "globe=1&at=-9.7428,-154.1450,300",

@@ -6,6 +6,7 @@ mod body;
 mod haven;
 mod home;
 mod roads;
+mod seracs;
 mod settlement;
 mod solid;
 mod stones;
