@@ -1,7 +1,37 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { lump, paintOf } from './coarse.ts'
+import { coarsen, lump, paintOf } from './coarse.ts'
 import { finish } from '../view/slices.ts'
+
+test('cell coordinates, opposite faces and paint codes remain distinct across packing limits', () => {
+  const paint = [-33554433, -33554432, 0, 33554430, 33554431, 33554432, 33554432.5]
+  const p = [], n = [], code = []
+  for (const x of [-384, -128, 127, 383])
+    for (const side of [1, -1])
+      for (const stock of paint) {
+        p.push(x, 127, 127, x, 126, 127, x, 127, 126)
+        n.push(side, 0, 0, side, 0, 0, side, 0, 0)
+        code.push(stock, stock, stock)
+      }
+  const ids = Uint32Array.from(code.keys())
+  const form = coarsen(p, n, ids, 1, i => code[i])
+  assert.deepEqual(form.source, ids)
+  assert.deepEqual(form.index, ids)
+})
+
+test('cyclic order, opposing sides and outer corners keep the correct paint', () => {
+  // Both front faces fall in the same cells. The wider plate determines
+  // paint. Its back still faces the other way and must keep its own colour.
+  const positions = [0, 0, 0, 4, 0, 0, 0, 4, 0, -0.1, -0.1, 0, 4.1, 0, 0, 0, 4.1, 0, 0, 0, 0]
+  const normals = [...Array(6).fill([0, 0, 1]).flat(), 0, 0, -1]
+  const ids = [0, 1, 2, 2, 0, 1, 3, 4, 5, 6, 2, 1, 0, 0, 1]
+  const fine = coarsen(positions, normals, ids, 1)
+  assert.deepEqual([...fine.index], [0, 1, 2, 3, 2, 1])
+  assert.deepEqual([...fine.source], [3, 4, 5, 6])
+  const distant = lump(positions, normals, ids, 1)
+  assert.deepEqual([...distant.source], [3, 4, 5, 6, 2, 1])
+  assert.deepEqual([...distant.place], [3, 4, 5, 3, 5, 4])
+})
 
 test('a far form takes the paint that is seen in front of it', () => {
   // Squares that face up, wound like the parts of the port.
