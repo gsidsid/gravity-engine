@@ -1115,6 +1115,48 @@ thread_local! {
     static SOUGHT: RefCell<Option<haven::Seek>> = const { RefCell::new(None) };
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Course {
+    world: WorldKey,
+    /// Inertial, as in a flight state.
+    position_m: [f64; 3],
+    velocity_m_s: [f64; 3],
+    time_s: f64,
+    /// How far to look ahead, up to ten seconds.
+    ahead_s: f64,
+}
+
+/// Half the width of the ground that a step of flight looks at.
+const BESIDE_M: f64 = 40.;
+
+/// Works out one more part of the ground on the way of a craft, which takes as
+/// long as a few steps. A step that comes there later need not wait for it, and
+/// gives the same result as without. False once the ground ahead is known.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn ground_ahead(input: &str) -> Result<bool, String> {
+    if input.len() > 512 {
+        return Err("oversize course".into());
+    }
+    let q: Course = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    if !(0. ..=1e12).contains(&q.time_s) || !(0. ..=10.).contains(&q.ahead_s) {
+        return Err("course outside limits".into());
+    }
+    let w = q.world.resolve()?;
+    let Some(land) = &w.land else {
+        return Ok(false);
+    };
+    let spin = w.planet.definition().spin_rad_s;
+    let below = |after: f64| {
+        let r = Vec3::from(q.position_m) + Vec3::from(q.velocity_m_s) * after;
+        land.offset(rotate(r, -spin * (q.time_s + after)).try_normalize(1.)?)
+    };
+    Ok(match (below(0.), below(q.ahead_s)) {
+        (Some(a), Some(b)) => land.prepare(a, b, BESIDE_M),
+        _ => false,
+    })
+}
+
 /// Begins a search for the nearest level, dry and open ground around a place of
 /// the landing chart. It replaces the one before. `trees` holds east, south,
 /// crown radius and height of the top for each tree near it.
@@ -1370,6 +1412,38 @@ mod tests {
             200. + f64::from(all[4 * 25 + 2]) / 2.
         };
         assert!(warmth(88_000_000) < 266. && warmth(0) > 285.);
+    }
+
+    #[test]
+    fn ground_worked_out_ahead_is_the_same_ground() {
+        // On the globe the axes of the site are not those of the planet.
+        let key = json!({"theme":"alpine","seed":2026,"port":false,
+            "place":[51_579_500,-132_399_300],"globe":true});
+        let world: WorldKey = serde_json::from_value(key.clone()).unwrap();
+        let w = world.resolve().unwrap();
+        let d = w.planet.definition();
+        let spot = |s: f64| w.on_planet(Vec3::new(d.radius_m + 9000., 200. * s, 90. * s));
+        let at = |s: f64| rotate(spot(s), d.spin_rad_s * s);
+        let speed = (at(1e-3) - at(0.)) / 1e-3;
+        let ask = json!({"world":key,"position_m":<[f64; 3]>::from(at(0.)),
+            "velocity_m_s":<[f64; 3]>::from(speed),"time_s":0.,"ahead_s":2.});
+        let parts = (0..100)
+            .take_while(|_| ground_ahead(&ask.to_string()).unwrap())
+            .count();
+        assert!((4..40).contains(&parts), "{parts}");
+        let up = w.on_planet(Vec3::x());
+        let fresh = w.planet.lattice(up, CELL_M, HALF as u32).unwrap();
+        for k in 0..=20 {
+            let place = spot(0.1 * f64::from(k)).normalize();
+            let [a, b] =
+                [w.land.as_ref().unwrap(), &fresh].map(|p| p.contact(place).unwrap().height_m);
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+        // Nothing on the way was left out.
+        let half = json!({"world":key,"position_m":<[f64; 3]>::from(at(1.)),
+            "velocity_m_s":<[f64; 3]>::from(speed),"time_s":1.,"ahead_s":0.5});
+        assert!(!ground_ahead(&half.to_string()).unwrap());
+        assert!(ground_ahead("{}").is_err());
     }
 
     #[test]
