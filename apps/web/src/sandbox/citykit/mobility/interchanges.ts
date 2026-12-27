@@ -133,6 +133,9 @@ export function* interchangeSteps(city:Capital):Generator<void,Network> {
   }
   for(let k=0;k<walks.length;k++){
     const [x,y,z,a,h,b,,mode]=walks[k]
+    // A highway shoulder and a walking gallery are different rights
+    // of way. Car-only roads provide no route across the gap on foot.
+    if(mode===0)continue
     const i=ends.get(key(x,z)),j=ends.get(key(a,b))
     if(i===undefined||j===undefined||i===j||region[i]!==region[j])continue
     const from=wards[i],to=wards[j]
