@@ -1,4 +1,4 @@
-name: Capital escarp study
+name: Capital plates study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -31,83 +25,17 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52102565025
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Load shore
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52102565025
-          name: shore-${{ matrix.mission }}
-          path: shore
-      - name: Rear
+      - name: Gallery
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = snowport ];then LEDGER=shore node tools/capital/orbits/talus.mjs inland > inland.txt;fi
-      - name: Shape
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in
-          spaceport) SITE=alpine;;
-          snowport) SITE=ice;;
-          dustport) SITE=badlands;;
-          esac
-          node tools/capital/harbours/smith.mjs assemblies "$SITE" |tee smith.txt
-      - name: Interlock
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in
-          spaceport) SITE=alpine;;
-          snowport) SITE=ice;;
-          dustport) SITE=badlands;;
-          esac
-          node --max-old-space-size=6500 tools/capital/harbours/junctions.mjs "$SITE" primary |tee joins.txt
-      - name: Registry
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then node apps/web/src/sandbox/citykit/harbours/survey.mjs --write && node apps/web/src/sandbox/citykit/harbours/survey.mjs; fi
-      - name: Glacier
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in
-          snowport) node tools/capital/summits/glacier.mjs |tee glacier.txt;;
-          dustport) apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;;
-          esac
-      - name: Frontage
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = dustport ];then node tools/capital/harbours/stores.mjs|tee stores.txt;fi
-      - name: Metric
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then node tools/capital/harbours/plating.mjs |tee plating.txt;fi
-      - name: Clear
-        if: success() || failure()
-        shell: bash
-        run: |
-          AS_BUILT=tools/capital/as-built.json node tools/capital/harbours/siting.mjs "$MISSION" shore/surveys shore/regional|tee sits.txt
-      - name: Bearings
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then node tools/capital/orbits/seated.mjs shore/surveys shore/regional |tee seated.txt;fi
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/review/audit.mjs 2>&1 |tee findings.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: escarp-${{ matrix.mission }}
+          name: plates
           retention-days: 2
           path: |
-            *.txt
-            apps/web/src/sandbox/urban/admiralty/anchorages.json
+            paths.txt
+            findings.txt
