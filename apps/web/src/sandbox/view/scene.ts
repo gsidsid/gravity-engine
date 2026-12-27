@@ -721,9 +721,11 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(seated&&lens.seat>=.99&&lens.panel<.025)faces?.draw()
   // The simulation starts on the first exposed picture. Let the flight
   // builder finish its initial visible layers while controls are locked.
-  // Idle tasks, speculative work and worker queue lengths never enter here.
+  // Only include the bounded first flight corridor, never the general job queue.
   const departure=canvas.dataset.launch==='preparing'&&flight&&!!world&&low
-  const prepared=!departure||rehearsed&&planetScene?.whole&&(!planetScene.terrain||planetScene.terrain.lensReady)&&
+  const terrainStatus=departure?planetScene?.terrain:undefined
+  const prepared=!departure||rehearsed&&planetScene?.whole&&
+    (!terrainStatus||terrainStatus.lensReady&&!terrainStatus.departureMissing)&&
     (!lumen||lumen.web.complete&&canvas.dataset.shadows==='ready')
   const complete=!!(!ready&&prepared&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
   if(preparing?launch.submitted(complete):complete){

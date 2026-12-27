@@ -1137,12 +1137,14 @@ test('a short opaque port launch gets the actual departure meshes before stalled
     assert.ok(tiles.stats.gpuBytes<=160*1024*1024)
   }
   eye.set(845,404,-2098)
-  for(let i=0;i<68;i++){
+  for(let i=0;i<105;i++){
     now+=16
     draw(Vector3.Zero())
+    if(tiles.stats.lensReady&&!tiles.stats.departureMissing)break
     for(const key of queue.slice())answer(key)
   }
   assert.ok(tiles.stats.lensReady)
+  assert.equal(tiles.stats.departureMissing,0)
   delete canvas.dataset.launch
   // Supply no new packets over the launch. This crosses the line
   // between 512 m cells and then several different 1024 m families.
@@ -1152,5 +1154,55 @@ test('a short opaque port launch gets the actual departure meshes before stalled
     eye.set(845-310*dt,404+Math.max(0,dt-.75)*520,-2098-2020*dt)
     draw(new Vector3(-310,dt>.75?520:0,-2020))
     assert.ok(tiles.stats.metres<=(dt<=.75?4:8),JSON.stringify([dt,tiles.stats]))
+  }
+})
+
+test('a cold C4 launch covers the first bank when the camera looks across the course', t => {
+  let now = 1000, waited = false, delivered = 0
+  t.mock.method(performance, 'now', () => now)
+  const survey = {port:true,axis:Float64Array.of(-131072,131072),vertices:new Float32Array(16)}
+  const {eye,root,tiles,queue,answer} = replay(t, [], 'atlas', key => decode(packed[0], key, () => 0), survey, () => .002)
+  const canvas = {dataset:{launch:'preparing'}}
+  t.mock.method(root.getScene().getEngine(), 'getRenderingCanvas', () => canvas)
+  const gaze = new Vector3(.036414, -.991815, -.122381).normalize()
+  const draw = speed => {
+    root.position.copyFrom(eye).scaleInPlace(-1)
+    tiles.update(eye, speed, gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160*1024*1024)
+  }
+  eye.set(-3562, 2009, 1039)
+  for(let i = 0; i < 140; i++){
+    now += 16
+    draw(Vector3.Zero())
+    if(tiles.stats.lensReady){
+      if(!tiles.stats.departureMissing)break
+      waited = true
+    }
+    // Vary how many answers land in a frame. Readiness must track real
+    // mesh installation, including the final sibling of the last group.
+    for(const key of queue.slice(0, i%2 ? 8 : 3)){
+      answer(key)
+      delivered++
+    }
+  }
+  assert.ok(waited && tiles.stats.lensReady)
+  assert.equal(tiles.stats.departureMissing, 0)
+  assert.ok(delivered < 540, 'reserved too much work for departure: '+delivered)
+  delete canvas.dataset.launch
+  let previous = 0
+  // No packets after release. These are the eye and velocity through
+  // the first bank with a 2,140 m/s airspeed. Two axes change sign or cell.
+  for(const [ms,x,y,z,vx,vy,vz] of [
+    [61,-3580,2009,910,-308,17,-2118], [498,-3722,2051,-13,-340,166,-2106],
+    [910,-3869,2151,-877,-371,314,-2084], [1509,-4103,2398,-2113,-411,515,-2036],
+    [2071,-4344,2738,-3240,-446,699,-1973], [2527,-4553,3087,-4126,-471,834,-1914],
+    [2809,-4688,3335,-4660,-487,924,-1868],
+  ]){
+    now += ms-previous
+    previous=ms
+    eye.set(x,y,z)
+    draw(new Vector3(vx,vy,vz))
+    const s=tiles.stats
+    assert.ok(s.covered && s.focused && s.metres <= (ms<=500?8:16), JSON.stringify([ms,delivered,s]))
   }
 })

@@ -16,6 +16,10 @@ export function departureFamilies(eye:Direction, gaze:Direction, clearance:numbe
   for (let level=0;level<=3;level++) {
     const size=(cell*quads)<<level
     if(clearance>(level?detail*size:fine)*1.1)continue
+    // A steep chase camera can look across the track during a bank.
+    // Give the broad support grids a little more lateral reach, without
+    // diverting the close mesh slots to the sides of the aircraft.
+    const spread=level>=2?.42:.36
     const span=level===0?Math.min(lead,4*size):lead+size*.5
     const x0=Math.floor(eye.x/size),z0=Math.floor(eye.z/size)
     const steps=Math.ceil(span/size*1.13)+1
@@ -24,10 +28,10 @@ export function departureFamilies(eye:Direction, gaze:Direction, clearance:numbe
       const dx=(x+.5)*size-eye.x,dz=(z+.5)*size-eye.z
       const forward=dx*ax+dz*az,side=Math.abs(dx*az-dz*ax)
       const edge=(Math.abs(ax)+Math.abs(az))*size*.5
-      if(forward < -edge || forward>span+edge || side>edge+.36*Math.max(0,forward))continue
-      // Parent support before the children, then the centre line
-      // before the flanks. The cap covers every child in a group.
-      const rank=Math.max(0,forward-edge)+.75*Math.max(0,side-edge)-.2*size
+      if(forward < -edge || forward>span+edge || side>edge+spread*Math.max(0,forward))continue
+      // Get the 16 m support one family ahead. It spans the first
+      // bank and needs all four siblings before an 8 m child can draw.
+      const rank=Math.max(0,forward-edge)+.75*Math.max(0,side-edge)-.2*size-(level===2?size:0)
       plans.push({level,x,z,rank})
     }
   }

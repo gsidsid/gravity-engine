@@ -457,12 +457,14 @@ export function createTiles(
   let arriving = false, touch = 0, follow = 0
   let opening = true, sprint = false, previewedAhead = false
   let poised = false, departure = 0
+  let departureMissing=0
   let runway:ReturnType<typeof departureFamilies> | undefined
 
-  // While the single launch panel is opaque, use idle flight slots
+  // While the single launch panel is opaque, reserve flight slots
   // for entire departure families. They are ordinary resident tiles,
   // so playback needs neither a cache copy nor an extra GPU upload.
   function prime(eye:Vector3,gaze:Vector3,clearance:number,fine:number) {
+    departureMissing=0
     if(!survey?.port || !lensReady || !stationary ||
         engine.getRenderingCanvas()?.dataset?.launch!=='preparing') {
       runway=undefined
@@ -476,8 +478,17 @@ export function createTiles(
       const rank=-.345+.000011*Math.max(0,p.rank)
       for(let k=0;k<4;k++){
         const n=node(p.level-1,2*p.x+(k&1),2*p.z+(k>>1),parent)
-        if(n.visited!==frame)extra++
-        if(!n.mesh&&!n.asked)wanted.push({n,rank})
+        if(n.visited!==frame) {
+          n.visited=frame
+          extra++
+          active++
+        }
+        // Readiness counts complete mesh families, never jobs dispatched.
+        // A partial family cannot replace its parent when the ship moves.
+        if(!n.mesh) {
+          departureMissing++
+          if(!n.asked)wanted.push({n,rank})
+        }
       }
     }
   }
@@ -1209,6 +1220,7 @@ export function createTiles(
         covered,
         focused,
         lensReady,
+        departureMissing,
         settled: covered && !demand,
       }
     },
