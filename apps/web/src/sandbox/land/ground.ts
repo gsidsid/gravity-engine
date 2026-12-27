@@ -321,7 +321,9 @@ void main(){
   form.full=1.;
   Rift rift=Rift(0.,vec3(0.),vec2(0.),1.,1.,0.);
   vec2 downhill=vec2(dot(n.xz,home.turn),dot(n.xz,vec2(-home.turn.y,home.turn.x)))/n.y;
-  if(oldIce>.02&&footing<4.)rift=riftAt(home,downhill,v,n,oldIce*strained(home.p,length(downhill),side.w),footing);
+  // Ice that thins out over rock has no depth to crack.
+  float thick_=smoothstep(.5,.92,oldIce);
+  if(thick_>.02&&footing<4.)rift=riftAt(home,downhill,v,n,thick_*strained(home.p,length(downhill),side.w),footing);
   vec2 lie=vec2(0.),bulk=vec2(0.),grain=vec2(0.),fleck=vec2(0.),ragged=vec2(0.);
   // Lumps with sharp dark seams, as grass that grows in tufts has.
   float tufted=0.;
@@ -334,10 +336,16 @@ void main(){
   float uneven=0.,wide=.5;
   mat2 turned=mat2(1.);
   float cell=540.,share=1.;
+  // On a steep face the pattern passes faster than on the map below it, see aside.
+  vec2 pass=vec2(length(vec3(px,.95*ddx.y)),length(vec3(py,.95*ddy.y)));
+  float tread=max(min(pass.x,pass.y),.4*max(pass.x,pass.y));
   for(int k=0;k<12;k++){
-    float seen=1.-smoothstep(.3,.75,footing/cell);
+    float seen=1.-smoothstep(.3,.75,tread/cell);
     if(seen<=0.)break;
-    vec4 s=swell(q/cell+float(k)*17.31);
+    // A steep slope would draw every patch out downhill, seen from above. Height
+    // pushes each size of patch another way, so no direction is long in all.
+    vec2 aside=p.y*.95*(k%3==0?vec2(.94,.34):k%3==1?vec2(-.77,.64):vec2(-.17,-.98));
+    vec4 s=swell((q+aside)/cell+float(k)*17.31);
     // Turn the slope back from the turned lattice.
     vec2 back=s.zw*turned;
     if(k<2)bulk+=s.xy*(k==0?.75:.6);
@@ -924,7 +932,7 @@ void main(){
     float edge=supply*1.25+.34*kept+broken-.42;
 #ifdef GLOBE
     // Under the snow of a glacier is more ice, however steep it is.
-    float firm=smoothstep(.45,.85,lasting.y)*(1.-smoothstep(.55,.75,grade));
+    float firm=smoothstep(.45,.85,lasting.y)*(1.-smoothstep(.3,.5,grade+.12*(mid.z-.5)));
     sheds=max(sheds,firm);edge=mix(edge,max(edge,.6),firm);
 #endif
     // Sharp nearby. Far away a pixel holds snow and rock side by side.
@@ -963,6 +971,19 @@ void main(){
     ground=mix(ground,mix(vec3(.27,.36,.41),vec3(.62,.72,.76),tone),ice*.5);
   }
   ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow*(1.-.35*lip));
+  // A glacier that breaks off shows its inside: old snow in layers of about two
+  // metres, each with the dust of its summer on top.
+  float cliff=thick_*smoothstep(.12,.3,grade)*(1.-snow);
+  if(cliff>.01){
+    float at=(p.y+2.5*swell(home.p/170.).x+.35*swell(home.p/9.).y)/1.9,year=floor(at),in_=at-year,much=fract(sin(year*12.9898)*43758.5453);
+    float thin=max(footing/1.9,1e-3)*max(.3,sqrt(1.-n.y*n.y)),width=max(.03+.09*much*much,1.2*thin);
+    float line=(1.-smoothstep(width*.3,width,in_))*min(1.,(.03+.09*much*much)/width);
+    float sheet_=(scattered(vec2(at*.37,.31+.004*(p.x+p.z)),vec2(thin*.37,0.),vec2(0.,thin*.1)).z-.5)*(1.-smoothstep(.05,.2,thin));
+    float fresh=sat(.35+1.6*(broad.w-.5)+1.2*(mid.z-.5)+.9*sheet_);
+    vec3 wall_=mix(vec3(.72,.76,.78),vec3(.33,.52,.59),fresh)*(.86+.28*mid.z)*mix(1.,.8+.4*fine.z,near);
+    ground=mix(ground,mix(wall_,vec3(.36,.35,.33),line*(.15+.6*much*much)),cliff);
+    rock*=1.-cliff;living*=1.-cliff;scree*=1.-cliff;
+  }
   // Where the wind has swept old ice bare, thin tongues of snow still lie on it.
   float blue=0.,iceRough=.3;vec2 iceLean=vec2(0.);vec3 iceTone=vec3(0.);
   if(clear>-.12){
@@ -1003,7 +1024,7 @@ void main(){
     crowns*=1.+leafThin(crowns);
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
     // Litter and shrubs under the trees.
-    ground=mix(ground,ground*vec3(.6,.7,.52),sat(1.3*woods)*(1.-snow));
+    ground=mix(ground,ground*vec3(.85,.95,.7),sat(1.3*woods)*(1.-snow));
     ground=mix(ground,crowns,wood.cover);
     grad=mix(grad,-wood.slope*.8,wood.cover);
     strength=mix(strength,1.,wood.cover);
@@ -1088,8 +1109,10 @@ void main(){
   vec2 roots=range<48.?texture2D(shadows,(p.xz-focus.xy)/focus.z+.5).rg*focus.w*(1.-smoothstep(27.,48.,range)):vec2(0.);
   float direct=max(0.,dot(n,sun));
   float flecked=dapple(p,sun,shade);
-  float beam=illumination.r*shaded*(1.-.91*flecked)*(1.-.92*roots.x)*soilLight.x;
-  float ao=illumination.g*(1.-.5*shade)*(1.-.58*roots.y)*soilLight.y*hollow*cavity;
+  // Far off a pixel holds the lit gaps and the glow between the trunks as well.
+  float mingled=smoothstep(60.,450.,range);
+  float beam=illumination.r*shaded*(1.-mix(.91,.66,mingled)*flecked)*(1.-.92*roots.x)*soilLight.x;
+  float ao=illumination.g*(1.-mix(.5,.22,mingled)*shade)*(1.-.58*roots.y)*soilLight.y*hollow*cavity;
   vec3 ambient=vec3(.367,.429,.5)*ao*(.45+.55*n.y)+vec3(.088,.077,.046)*(.5+.5*n.x)*ao;
   // The floor of a wet wood is dark.
   ground*=(1.-.247*wet)*(1.-.3*wet*sat(1.4*biome.w));
