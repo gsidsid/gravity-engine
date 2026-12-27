@@ -1,5 +1,5 @@
 import { type V, sub, cross, unit } from '../../vessel/geometry'
-import { type Yard, down } from '../../urban/admiralty/works'
+import type { Yard } from '../../urban/admiralty/works'
 import { basalt } from '../summits/section'
 import { fracture } from '../summits/glacierRock'
 import { type Book, type Volume, interval } from './plan'
@@ -53,6 +53,10 @@ function outcrop({seed,rows}:Bed,solid:Volume[]){
   }
   const base=rows[0],last=rows.at(-1)!
   const rings=[section(base,base,0,1,false)]
+  // Keep the buried heel at the survey datum. An inclined fracture
+  // climbs from it to each point on the toe. Interlocking beds then
+  // share bedrock without laying two flat caps on the same plane.
+  rings[0].forEach((p,i)=>{p[1]+=8.6+4.4*noise(i,37,seed)})
   for(let j=1;j<rows.length;j++){
     const a=rows[j-1],b=rows[j],count=Math.max(2,Math.round((b[0]-a[0])/32))
     let low=Infinity,high=-Infinity,back=Infinity,front=-Infinity
@@ -72,6 +76,7 @@ function outcrop({seed,rows}:Bed,solid:Volume[]){
     const first=rings[0],top=rings.at(-1)!
     for(let i=0;i<n;i++){
       const k=(i+1)%n
+      const down=unit(cross(sub(first[k],heel),sub(first[i],heel)))
       d.t.face([heel,first[k],first[i]],basalt,down,[down,down,down])
       for(let j=1;j<rings.length;j++){
         const a=rings[j-1],b=rings[j]

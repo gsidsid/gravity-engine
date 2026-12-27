@@ -63,7 +63,8 @@ for(const [key,{profile}] of plans){
     for(let i=body.start;i<body.end;i++){
       const x=g.pos[3*i],y=g.pos[3*i+1],z=g.pos[3*i+2],grade=floor(x,z)
       high=Math.max(high,y-grade)
-      if(y>body.low[1]+.0001)continue
+      // Include each inclined toe and the common centre at the datum.
+      if(y>body.low[1]+13.01)continue
       level=Math.min(level,grade)
       bite=Math.min(bite,grade-y)
       samples++
