@@ -181,7 +181,8 @@ export function skyline(
     // Without a measured heading the two bank forecasts leave a gap
     // straight ahead. Cover the middle of that gap up to the horizon,
     // including a short 4 m strip when a crest interrupts the climb.
-    if (plan.some(n => n.rank < 0))
+    const crest = plan.some(n => n.rank < 0)
+    if (crest)
       for (let i = 1.5; i <= 3.5; i++) add(0, i * cell * quads, 0)
     for (let level = 1; level <= 5; level++) {
       const size = cell * quads << level
@@ -189,6 +190,34 @@ export function skyline(
       for (const turn of level >= 4 ? [0, .28, -.28] : [0]) {
         const along = reach / Math.hypot(1, turn)
         add(level, along, turn * along)
+      }
+    }
+    // A fast climb can carry both banks past the next two split
+    // distances while the first worker batches are still arriving.
+    // Sample the next visible 16 m and 32 m bands after two seconds
+    // of high-speed travel, including the flanks of a rising ridge.
+    for (const level of [3, 2]) {
+      const size = cell * quads << level
+      const reach = .96 * detail * size + 8 * cell * quads
+      for (const turn of level === 3 || crest ? [0, .46, -.46] : [0]) {
+        const along = reach / Math.hypot(1, turn)
+        add(level, along, turn * along)
+      }
+    }
+    // When nothing interrupts the climb at contact range the two
+    // narrow low banks can miss the middle of the 8 m strip.
+    if (!plan.some(n => n.level < 0))
+      for (const i of [3, 7]) add(1, i * cell * quads, 0)
+    // Spend the ordinary departure slots only on complete branches.
+    // The direct flight forecast supplies any missing crest supports.
+    // On a clear climb a speculative 2 m or 4 m branch that cannot
+    // draw yet should wait for the actual bearing.
+    if (!crest) for (const level of [0, -1]) {
+      for (let i = plan.length - 1; i >= 0; i--) {
+        const n = plan[i]
+        if (n.level !== level) continue
+        if (!plan.some(p => p.level === level + 1 && p.x === (n.x >> 1) && p.z === (n.z >> 1)))
+          plan.splice(i, 1)
       }
     }
     return

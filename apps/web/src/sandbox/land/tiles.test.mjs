@@ -718,6 +718,14 @@ test('a vertical departure covers a fast first bank without a measured heading',
   const onRidge = firstView(eye, gaze, 118, 512, () => 180, true)
   assert.ok(onRidge.length > onPlain.length)
   assert.ok(onRidge.some(n => n.x < 0 && n.level < 0) && onRidge.some(n => n.x > 0 && n.level < 0))
+  for (const plan of [onPlain, onRidge]) {
+    skyline(plan, eye, gaze, 118, 512, true)
+    for (const x of [-1,0])
+      assert.ok(plan.some(n => n.level === 3 && n.x === x && n.z === -3))
+    for (const n of plan.filter(n => n.level <= 0))
+      assert.ok(plan.some(p => p.level === n.level + 1 && p.x === (n.x >> 1) && p.z === (n.z >> 1)))
+  }
+  for (const z of [-2,-4]) assert.ok(onPlain.some(n => n.level === 1 && !n.x && n.z === z))
   for (let i = 0; i < 90; i++) {
     now += 16
     draw(new Vector3(0,-9,0))
