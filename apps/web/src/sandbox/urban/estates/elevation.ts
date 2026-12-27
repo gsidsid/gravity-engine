@@ -9,6 +9,7 @@ import { coping } from './terraces'
 import { chase, slabEdge, stud } from '../../citykit/cladding/reveals'
 import { guard, sunBanks } from '../../citykit/cladding/screens'
 import { catchBox, snowBreak } from '../../citykit/cladding/weather'
+import { estateBays } from '../../citykit/stackskin/estateBays'
 
 const sheet: Record<Skin, number> = {
   home: tile.windows,
@@ -132,13 +133,15 @@ type Face = ReturnType<typeof drawing>
 
 // Preserve every occupied band at skyline range. The reveal flattens
 // into a narrow strip of wall. Workshop shutters remain under the glass.
-function distant(f: Face, o: Opening, leased: boolean) {
+function distant(f: Face, o: Opening, leased: boolean, fitted?: Drawing) {
   const { site, skin, span, lo, top, n, front, casting, rack, quad, wall, facing, frame, point } = f
   const { left, right, sill, high, id, floors } = o
   const shoulder = casting || span > 29 || top - lo > 32 || facing
   const framed = span >= 11 && top - lo >= 7.5
-  const a = framed ? left - o.flare : shoulder && facing ? left : 0
-  const b = framed ? right + o.flare : shoulder && !facing ? right : span
+  // On paired elevations the flare belongs to the end wall. Keep the
+  // same service shaft and clear widths through the flat drawing.
+  const a = fitted ? left : framed ? left - o.flare : shoulder && facing ? left : 0
+  const b = fitted ? right : framed ? right + o.flare : shoulder && !facing ? right : span
   if (a > 0) wall(frame, 0, a, lo, top)
   if (b < span) wall(frame, b, span, lo, top)
   const base = framed || rack ? sill : lo
@@ -151,7 +154,7 @@ function distant(f: Face, o: Opening, leased: boolean) {
     const level = (y: number) => base + ((y - sill) * (crown - base)) / (high - sill)
     const far = (_l: number, _r: number, y: number, h: number) => quad(a, b, level(y), level(h))
     windows(
-      { site, normal: n, point, quad: far },
+      { site: fitted ?? site, normal: n, point, quad: far },
       id,
       left,
       right,
@@ -397,7 +400,7 @@ function shafts(f: Face, o: Opening) {
 
 // Deep beams bridge every group of floors. The blind below a beam,
 // the slab, its shadow and the room behind it are separate surfaces.
-function floorplates(f: Face, o: Opening) {
+function floorplates(f: Face, o: Opening, fitted?: Drawing) {
   const { site, front, wide, home, hall, garden, facing, skin, point } = f
   const { p, hot, cold, near, g, concrete, ceramic, lease } = site
   const { left, right, sill, high, storey, floors, depth, bays, id } = o
@@ -410,7 +413,7 @@ function floorplates(f: Face, o: Opening) {
 
   const rail = (y: number, bearing: number) => guard(f, left, right, y, depth, bearing)
   windows(
-    { site, normal: f.n, point, quad: f.quad },
+    { site: fitted ?? site, normal: f.n, point, quad: f.quad },
     id,
     left,
     right,
@@ -442,9 +445,9 @@ function floorplates(f: Face, o: Opening) {
     const y = sill + Math.floor(floors * 0.56) * storey
     if (Math.floor(floors * 0.56) % step !== 0) band(y, 1.72, site.back, depth * 0.221)
   }
-  // Concrete towers carry a few strongly modelled piers, with a
-  // continuous arc of frames in the glass behind them.
-  const seats = Math.min(bays, 6, Math.max(wide && span > 4.61 ? 2 : 1, count))
+  // The fitted rooms carry their own load-bearing posts. Only the
+  // uninterrupted curtain walls take regularly spaced mullions.
+  const seats = fitted ? 1 : Math.min(bays, 6, Math.max(wide && span > 4.61 ? 2 : 1, count))
   const width = (right - left) / bays
   for (let i = 1; i < seats; i++) {
     const x = left + Math.round((bays * i) / seats) * width
@@ -596,10 +599,11 @@ export function elevation(site: Drawing, wing: Wing, a: Point, b: Point, top: nu
   const opening = surround(f)
   endRoom(f, opening)
   const leased = f.n[2] > 0.999 && allocated(site.g, wing[4], wing[3])
-  if (!site.lod) return distant(f, opening, leased)
+  const fitted = leased ? undefined : estateBays(f, opening)
+  if (!site.lod) return distant(f, opening, leased, fitted)
   if (!leased && f.front && !f.casting) outside(f, opening)
   if (f.rack || f.casting) shafts(f, opening)
-  else floorplates(f, opening)
+  else floorplates(f, opening, fitted)
 }
 
 // Cast knees at the ends of the principal frontage. The wide feet
