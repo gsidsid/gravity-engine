@@ -241,7 +241,8 @@ function make(setup:Setup):Tick {
  }
  const land=setup.mission==='landing',entry=setup.mission==='entry'
  if(setup.mission==='rescue')craft=solve(setup,{...craft.state,velocity_m_s:[-60,v-250,0]})
- if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,spin*craft.state.position_m[0],0]:[-265,2915,0]})
+ // An entry comes back from a high orbit, faster than a low one.
+ if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,spin*craft.state.position_m[0],0]:[-600,3500,0]})
  const world=worldFor(setup),arrival=standApproach(setup)
  if(world){
    const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission,setup.height)
