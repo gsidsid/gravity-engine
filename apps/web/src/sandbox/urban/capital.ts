@@ -36,6 +36,9 @@ import { farPodium,farFoundation,podium,foundation } from './podium'
 import {crossings} from './viaducts/spans'
 import {cableways} from './viaducts/cable'
 import {levels,sillSteps} from './terraces'
+import {railwaySteps} from '../citykit/mobility/metro'
+import {interchangeSteps} from '../citykit/mobility/interchanges'
+import {portRail} from '../citykit/mobility/portway'
 import {regionalFleet} from './fleet/service'
 import {regionals} from '../citykit/mobility/regional'
 import {lines} from '../citykit/mobility/lines'
@@ -140,6 +143,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   yield* orbitSteps(city)
   const links=yield* surveyConnections(city)
   openSills(links,masks)
+  if(city.gate){
+    yield* interchangeSteps(frontage)
+    yield* railwaySteps(frontage)
+  }
   const transfers=connectorDraw(streets,theme,links)
   const spans=crossings(streets,walks,theme)
   const bridges=spans.full
@@ -167,7 +174,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   }
   const express=yield* motorways(root,city,theme,hardware,streets)
   const regional=regionals(city,theme,streets)
-  const regionalTraffic=yield* regionalFleet(root,theme,hardware,streets,lines(city))
+  const regionalTraffic=yield* regionalFleet(root,theme,hardware,streets,lines(city),portRail(city))
   yield* streets.prepare()
   shared?.publish()
   const distantModels=new Set(horizon)

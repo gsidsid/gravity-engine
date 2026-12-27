@@ -6,6 +6,7 @@ import { place, type Prototype, type Streets } from '../../urban/batches'
 import { interline } from '../interline'
 import { bay } from '../interline/bay'
 import { interlinePier } from '../interline/piers'
+import { approach } from '../transfers/approach'
 import { transfer } from '../transfers'
 import { lines, localPoint, pointOn } from './lines'
 import { sections } from './survey'
@@ -43,7 +44,10 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
       const [hx,hz]=localPoint(w,-59,-40)
       const height=y-level[end],sign=end?-1:1
       const purpose=end?4:line.purpose
-      const hall=stock('ticket office '+purpose,(g,l)=>transfer(g,theme,l,purpose))
+      const hall=stock('ticket office '+[line.purpose,mode,end],(g,l)=>{
+        transfer(g,theme,l,purpose)
+        approach(g,theme,l,line.purpose,mode,end)
+      })
       const shaft=stock('exchange '+mode+'/'+height,(g,l)=>bay(g,theme,l,mode,height))
       return {x,y,z,hx,hz,w,hall,shaft,height,sign}
     })

@@ -1,6 +1,7 @@
 // Regional service is read directly from the simulation clock. When the
 // pilot returns to a corridor the next sample is independent of view history.
 import type { Route } from '../../citykit/mobility/lines'
+import type { PortRail } from '../../citykit/mobility/portway'
 import { liftX, spur, trunk } from '../../citykit/interline/bayframe'
 import { bayPose } from '../../citykit/interline/bay'
 import { axles } from './schedule'
@@ -11,6 +12,8 @@ export const truck = platen+3, kingpin = 7.08, halfAxles = 1.13
 export const streetMouth = -29.6
 export const pitch = 22, noseStop = 5.4
 const centerStop = noseStop + 1.5 * pitch
+const portStop = -112, shieldHalf = 64
+export type Alignment = Pick<Route, 'x' | 'z' | 'dx' | 'dz' | 'length'>
 const lowerRun = liftX - streetMouth
 const streetSeconds = 5.1, streetDwell = 0.86, roadDwell = 0.91
 const incoming = streetSeconds + streetDwell
@@ -54,7 +57,7 @@ function traction(distance: number, rate: number, target: number) {
   return { at, when, duration, rise, speed }
 }
 
-function survey(line: Route) {
+function survey(line: Pick<Route,'profile'|'length'>) {
   const { profile, length } = line
   const last = profile.length-1, step = length/last
   const measure = new Float64Array(last+1)
@@ -195,17 +198,25 @@ function lanePlan(line: Route, grade: Grade, side: number, lane: number, seed: n
     platform, vehicle, sample }
 }
 
-function trainPlan(grade: Grade, s: number, seed: number) {
-  const wait=17.8+(seed%7)*0.33
-  const motion=traction(grade.extent-2*centerStop,1.23,43.8)
+function trainPlan(grade: Grade, s: number, seed: number, express=false) {
+  const first=express ? portStop : centerStop
+  const last=grade.extent-(express ? shieldHalf : centerStop)
+  const level=express ? 0 : -14
+  const wait=express ? 24.8 : 17.8+(seed%7)*0.33
+  const motion=traction(last-first,1.23,express ? 47 : 43.8)
   const duration=motion.duration+wait
   const cycle=2*duration
-  const offset=cycle*wrap(seed*0.31237+(s>0 ? 0.046 : 0.503),1)
+  // The first express is at its public stop at clock zero. The other
+  // train is returning from the screened turnback, already visible.
+  // The phase difference beyond half a cycle is shorter than a dwell,
+  // so whenever both trains move they are running in opposite directions.
+  const offset=express ? (s>0 ? 0 : -duration-wait*.5-10.9) :
+    cycle*wrap(seed*0.31237+(s>0 ? 0.046 : 0.503),1)
   function center(time: number) {
     const t=wrap(time-offset,cycle)
     // The rear cab becomes the lead cab. No turning, lane swapping or
     // vanishing train at the end of a metro service.
-    return centerStop+motion.at((t>duration ? cycle-t : t)-wait*0.5)
+    return first+motion.at((t>duration ? cycle-t : t)-wait*0.5)
   }
   function sample(time: number, first: number, last: number, emit: (p: Run)=>void,
     suspension?: (p: Run)=>void) {
@@ -215,17 +226,26 @@ function trainPlan(grade: Grade, s: number, seed: number) {
     for (let i=0;i<4;i++) {
       const facing=i===0 ? -1 : 1
       const station=d+(i-1.5)*pitch
-      const base=grade.seat(station,-11,11,-14)
+      const base=grade.seat(station,-11,11,level)
       emit({ ...base,model:i===0||i===3 ? cab : saloon, z:s*8, facing,
         wheel:0,brake:facing===lead ? 0 : 1,number:i })
       // The carriage follows the chord between its couplers. Its two
       // bogies independently pivot on the grade under their own axles.
       if (suspension) for (let hand=-1;hand<=1;hand+=2)
-        suspension({ ...grade.seat(station+hand*kingpin,-halfAxles,halfAxles,-14),
+        suspension({ ...grade.seat(station+hand*kingpin,-halfAxles,halfAxles,level),
           model:truck,z:s*8,facing:1,wheel:0,brake:0,number:i })
     }
   }
-  return {s,center,cycle,duration,offset,wait,sample}
+  return {s,center,cycle,duration,offset,wait,level,first,last,sample}
+}
+
+/** Station X is relative to the mouth, so the first 156 m lie inside
+ * the existing arrivals building. The outlying 128 m are covered. The
+ * full 88 m train changes ends with 20 m clear at each end of the hood. */
+export function portService(line:PortRail) {
+  const grade=survey({length:line.length,profile:[line.y,line.y]})
+  const trains=[trainPlan(grade,1,0,true),trainPlan(grade,-1,0,true)]
+  return {line,grade,trains,lanes:[] as ReturnType<typeof lanePlan>[]}
 }
 
 export function timetable(line: Route, index: number) {
@@ -243,7 +263,7 @@ export function timetable(line: Route, index: number) {
 
 // A car faces local +Z, while rail stock and platforms face +X. Both
 // transform into the same pitched route basis without stretching a wheel.
-export function orient(data: Float32Array, at: number, line: Route, p: Run) {
+export function orient(data: Float32Array, at: number, line: Alignment, p: Run) {
   const {dx,dz}=line
   const r=p.facing, v=p.slope, inv=1/Math.hypot(1,v)
   const c=dx*inv, s=dz*inv

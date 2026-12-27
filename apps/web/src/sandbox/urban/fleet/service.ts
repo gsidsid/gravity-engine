@@ -1,6 +1,7 @@
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../../berths/reserve'
 import type { Route } from '../../citykit/mobility/lines'
+import type { PortRail } from '../../citykit/mobility/portway'
 import { bayPlaten } from '../../citykit/interline/bay'
 import type { Eye, Facilities } from '../../metropolis/intercity'
 import { Works } from '../../port/kit'
@@ -13,7 +14,9 @@ import { gear } from './metroGear'
 import { roof } from './metroRoof'
 import { drawing } from './metroStock'
 import { serviceLight } from './serviceLight'
-import { type Run, cab, orient, pickup, platen, saloon, timetable, truck } from './servicePath'
+import {
+  type Alignment, type Run, cab, orient, pickup, platen, portService, saloon, timetable, truck,
+} from './servicePath'
 
 type Level = 0 | 1 | 2
 const tau = Math.PI*2
@@ -55,7 +58,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
     }
   }
   bind()
-  function submit(line: Route, p: Run) {
+  function submit(line: Alignment, p: Run) {
     if (count===capacity) {
       // Density depends on the number of lines in view. Grow the pool
       // when required rather than cutting a consist off halfway.
@@ -97,14 +100,17 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
 }
 
 type Batch = ReturnType<typeof prepare> extends Generator<unknown,infer T,unknown> ? T : never
+type Service = ReturnType<typeof timetable> | ReturnType<typeof portService>
 const roadSight=2240, stationSight=3270, railSight=5170
 
 /** One timetable per physical span. All visible routes share the same
  * rolling stock buffers. Only stock actually issued by a timetable is
  * prepared. Extra detail arrives in slices as the observer approaches. */
 export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: Facilities,
-  streets: Streets, lines: readonly Route[]) {
-  const routes=lines.filter(p=>p.mode>=1 && p.mode<=3 && p.length>0 && p.profile.length>1).map(timetable)
+  streets: Streets, lines: readonly Route[], express?: PortRail) {
+  const routes:Service[]=lines.filter(p=>p.mode>=1 && p.mode<=3 && p.length>0 && p.profile.length>1)
+    .map(timetable)
+  if (express && express.length>0) routes.push(portService(express))
   const garage=new TransformNode('Regional • assembly',root.getScene())
   garage.parent=root
   garage.setEnabled(false)
@@ -112,7 +118,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
   const batches: Batch[]=[]
   const needed=new Set<number>()
   for(const p of routes) {
-    needed.add(platen+p.line.mode-1)
+    if ('mode' in p.line) needed.add(platen+p.line.mode-1)
     for (const lane of p.lanes) for (const model of lane.mix) needed.add(model)
     if(p.trains.length) {needed.add(cab); needed.add(saloon); needed.add(truck)}
   }
@@ -126,7 +132,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
   const lighting = routes.length ? serviceLight(root) : undefined
   let pending: ReturnType<typeof build> | undefined
   let wanted=-1, next:Level=0, priority=Infinity
-  let active:Route, view:Eye
+  let active:Alignment, view:Eye
   const draw=(p:Run)=>{
     const {model}=p
     const lift=model>=platen && model<truck, rail=!lift && model>=saloon
@@ -168,7 +174,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
         const sight=plan.trains.length ? railSight : stationSight
         if(cross>sight+24) continue
         const along=dx*line.dx+dz*line.dz
-        if(along< -sight-39 || along>line.length+sight+39) continue
+        if(along< -sight-156 || along>line.length+sight+39) continue
         if (cross<stationSight+24 && along> -stationSight-39 && along<line.length+stationSight+39)
           for (const lane of plan.lanes)
             lane.sample(time,along-stationSight-39,along+stationSight+39,draw)
@@ -178,10 +184,10 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
           const at=plan.grade.horizontal(train.center(time))
           const x=line.x+at*line.dx-train.s*8*line.dz
           const z=line.z+at*line.dz+train.s*8*line.dx
-          const y=plan.grade.y(at)-11.3
+          const y=plan.grade.y(at)+train.level+2.7
           const d=(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2
           if (d>railSight**2 || (d>108**2 && !streets.visible(x,y,z,48))) continue
-          train.sample(time,0,line.length,draw,draw)
+          train.sample(time,Math.min(0,train.first-44),line.length,draw,draw)
         }
       }
       if(wanted>=0 && !pending) pending=build(wanted,next)
