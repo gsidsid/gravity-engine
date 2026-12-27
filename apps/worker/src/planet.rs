@@ -1663,7 +1663,7 @@ mod tests {
         let bytes = seat(&key, 2, half as u32, 0, row as u32, at).unwrap();
         let w = read(&key).unwrap();
         let land = w.land.as_ref().unwrap();
-        let [x, z] = middle(at).unwrap();
+        let [x, z] = middle(at, w.key.extent()).unwrap();
         let mut memo = Memo::default();
         // On a bank or in the water: what a tree has to know.
         let (mut all, mut wrong, mut missed) = (0, 0, 0);
