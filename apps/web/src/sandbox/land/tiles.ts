@@ -645,7 +645,11 @@ export function createTiles(
     // Reserve the live retreat as well as the target. A 4× turn can
     // otherwise fill the atlas with several kilometres of hidden detail
     // before the approaching 8 m families can get their first slot.
-    let room = capacity - active - batch
+    // Pending requests aren't resident. Reserve the in-flight batch and
+    // the next frame, rather than charging every unissued distant packet
+    // against close detail. install() still enforces the byte limit.
+    const deferred = Math.min(reserve, Math.max(0, demand - waiting - batch))
+    let room = capacity - active - batch + deferred
     for (const n of shown) if (n.visited !== frame) room--
     let families = closeFamilies
     const split = new Map<Node, Node[]>()
@@ -982,11 +986,13 @@ export function createTiles(
     // Old empty requests must never evict a finished tile.
     if (nodes.size > keep / 2)
       for (const n of nodes.values()) if (n.used < frame && !n.mesh && !n.asked) nodes.delete(n.name)
-    if (nodes.size > keep || gpuBytes > budget) {
+    // Unsent keys have no GPU buffers. Only a resident mesh or a packet
+    // in flight needs space. Keep warm neighbours until those slots fill.
+    if (resident + waiting > keep || gpuBytes > budget) {
       const old = [...nodes.values()].filter((n) => n.used < frame && !n.asked && !shown.has(n))
       old.sort((a, b) => a.used - b.used)
       for (const n of old) {
-        if (nodes.size <= keep && gpuBytes <= budget) break
+        if (resident + waiting <= keep && gpuBytes <= budget) break
         drop(n)
       }
     }
