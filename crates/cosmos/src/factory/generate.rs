@@ -68,7 +68,8 @@ impl Settings {
         let clear_au = (3. * made.radius_sun * super::SUN_M / 1e3 / AU_KM).max(0.0);
 
         let mut au = between(&mut dice, 0.05, 0.4) * steady.luminosity_sun.sqrt().max(0.03);
-        au = au.max(clear_au);
+        // Any closer, and tides would tear them apart.
+        au = au.max(clear_au).max(0.011 * made.mass_sun.cbrt());
         let count = dice.gen_range(4..=9);
         let mut planets: Vec<BodySettings> = vec![];
         let mut belts = vec![];
@@ -130,6 +131,15 @@ impl Settings {
             if !icy && mass_earth < 1.5 && !here && dice.gen_bool(0.12) {
                 planet.kind = Some(super::Kind::Iron);
             }
+            // Some formed out among the ice and drifted in, with deep seas.
+            let cool = au > 1.02 * made.water_au[0];
+            let drifted = cool && !icy && !here && (0.15..2.5).contains(&mass_earth);
+            if drifted
+                && planet.kind.is_none()
+                && chance(seed, 100 * (n + 1), "drift").gen_bool(0.3)
+            {
+                planet.water = Some(between(&mut chance(seed, 100 * (n + 1), "sea"), 0.01, 0.4));
+            }
             if here {
                 planet.orbit.eccentricity *= 0.3;
                 planet.water = Some(between(&mut dice, 1.2e-4, 5e-4));
@@ -139,6 +149,39 @@ impl Settings {
             // Neighbours stay ten or more mutual reaches apart.
             let reach = (2. * mass_earth * EARTH_KG / (3. * made.mass_sun * SUN_KG)).cbrt();
             au *= dice.gen_range(1.4f64..2.1).max(1. + 6. * reach);
+        }
+        let mut dwarfs = chance(seed, 0, "dwarfs");
+        let cold_au = steady.luminosity_sun.sqrt();
+        let mut from = count;
+        // A giant of ice that the others flung out there: Neptune.
+        let far = between(&mut dwarfs, 17., 32.) * cold_au;
+        if giants > 0 && far > 1.2 * au && dwarfs.gen_bool(0.6) {
+            let label = char::from(b'b' + from as u8);
+            planets.push(BodySettings {
+                name: format!("{name} {label}"),
+                orbit: orbit(&mut dwarfs, far * AU_KM),
+                mass_earth: between(&mut dwarfs, 11., 30.),
+                ..Default::default()
+            });
+            au = 1.3 * far;
+            from += 1;
+        }
+        au = au.max(between(&mut dwarfs, 28., 45.) * cold_au);
+        // Small worlds of ice at the edge, so cold that the air itself froze.
+        // Many go round leaning, stretched orbits.
+        for n in from..from + dwarfs.gen_range(0..=3) {
+            let label = char::from(b'b' + n as u8);
+            planets.push(BodySettings {
+                name: format!("{name} {label}"),
+                orbit: OrbitSettings {
+                    eccentricity: 0.25 * dwarfs.gen_range(0f64..1.),
+                    inclination_deg: dwarfs.gen_range(-25.0..25.),
+                    ..orbit(&mut dwarfs, au * AU_KM)
+                },
+                mass_earth: between(&mut dwarfs, 0.0006, 0.02),
+                ..Default::default()
+            });
+            au *= dwarfs.gen_range(1.35..1.7);
         }
         let far = au * AU_KM;
         belts.push(BeltSettings {
@@ -161,6 +204,9 @@ impl Settings {
         // The planets of a small star lie close. Shrink their orbits less, until
         // every body has room.
         loop {
+            // A system ends at 1e12 m, moons and all.
+            let most_km = 0.95e9 / settings.scale.orbits;
+            settings.planets.retain(|p| p.orbit.distance_km < most_km);
             let made = settings.make()?;
             match made.definition(0, 1) {
                 Ok(_) => return Ok(settings),
@@ -207,6 +253,9 @@ impl Settings {
                 let parts: Vec<f64> = (0..count).map(|_| between(&mut dice, 0.05, 1.)).collect();
                 let sum: f64 = parts.iter().sum();
                 parts.iter().map(|p| all * p / sum).collect()
+            } else if icy && planet.mass_earth < 0.03 && dice.gen_bool(0.6) {
+                // Two dwarfs hit each other slowly and stayed together.
+                vec![planet.mass_earth * between(&mut dice, 0.04, 0.121)]
             } else if dice.gen_bool(if planet.life == Some(true) { 0.8 } else { 0.35 }) {
                 vec![planet.mass_earth * between(&mut dice, 0.003, 0.05)]
             } else {
@@ -230,7 +279,39 @@ impl Settings {
                 });
                 let moon = planet.moons.last_mut().unwrap();
                 moon.orbit.eccentricity = between(&mut dice, 1e-4, 0.02);
-                at *= dice.gen_range(1.5..2.0);
+                // Pairs that drift together often stay where one goes round
+                // twice while the other goes once.
+                at *= if dice.gen_bool(0.4) {
+                    2f64.powf(2. / 3.) * dice.gen_range(0.998..1.004)
+                } else {
+                    dice.gen_range(1.5..2.0)
+                };
+            }
+            // A dwarf that came too near was caught. It runs backwards, and it
+            // threw out the moons near its path.
+            let mut caught = chance(self.seed, body.id, "caught");
+            if giant && icy && caught.gen_bool(0.45) {
+                let near = caught.gen_range(10.0..20.);
+                let mass_earth = between(&mut caught, 0.001, 0.008);
+                let clear = [0.6, 1.7].map(|k| k * near * body.radius_m / 1e3);
+                planet
+                    .moons
+                    .retain(|m| !(clear[0]..clear[1]).contains(&m.orbit.distance_km));
+                if near < radii && mass_earth < 0.05 * planet.mass_earth {
+                    planet.moons.push(BodySettings {
+                        name: format!("{} {}", planet.name, ROMAN[planet.moons.len()]),
+                        orbit: OrbitSettings {
+                            eccentricity: 1e-4,
+                            inclination_deg: caught.gen_range(100.0..175.),
+                            ..orbit(&mut caught, near * body.radius_m / 1e3)
+                        },
+                        mass_earth,
+                        ..Default::default()
+                    });
+                }
+                for (i, moon) in planet.moons.iter_mut().enumerate() {
+                    moon.name = format!("{} {}", planet.name, ROMAN[i]);
+                }
             }
         }
         Ok(())

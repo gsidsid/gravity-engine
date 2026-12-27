@@ -226,3 +226,10 @@ test('drifting sand, soaked ground and frost each have their own small plants', 
   assert.ok(bog.has('bogmyrtle') && bog.has('cottongrass') && !bog.has('saltbush'))
   assert.ok(frost.has('moss') && frost.has('cushion') && !frost.has('bogmyrtle'))
 })
+
+test('no kind of the tropics grows where winters freeze', () => {
+  const at = (yearly) => names(rivals(site(299, 0.6, { yearly }), 'tall'))
+  assert.ok(at(297).has('palm') && at(297).has('bamboo'))
+  for (const id of ['palm', 'fanpalm', 'treefern', 'bamboo', 'kapok']) assert.ok(!at(281).has(id), id)
+  assert.ok(at(281).has('oak') && at(281).has('pine'), [...at(281)].join())
+})

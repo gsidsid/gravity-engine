@@ -42,7 +42,9 @@ jobs:
     # A newer flight-only change must not cancel an outstanding engine check.
     concurrency:
       group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ matrix.suite }}
-      cancel-in-progress: true
+      # On main a job always finishes, or frequent merges would leave no result.
+      # GitHub keeps only the newest commit that waits behind it.
+      cancel-in-progress: ${{ github.ref_name != 'main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:

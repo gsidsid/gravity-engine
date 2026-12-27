@@ -96,14 +96,17 @@ fn wants() -> Vec<Want> {
             peak_m: 2000.,
             ..wild("badlands", &[RedBeds])
         },
-        wild("badlands: lava", &[LavaField]),
+        wild("badlands: lava", &[LavaField, AshField]),
         wild("ice", &[Glacier, SnowField]),
         wild("ice: bare", &[DryTundra, WetTundra, PolarDesert]),
         port(
             "port alpine",
             &[BroadleafForest, Prairie, ForestSteppe, BorealForest],
         ),
-        port("port ice", &[SnowField, Glacier]),
+        port(
+            "port ice",
+            &[SnowField, Glacier, WetTundra, DryTundra, Rock],
+        ),
         port("port badlands", &[RedBeds, StonyDesert]),
     ]
 }

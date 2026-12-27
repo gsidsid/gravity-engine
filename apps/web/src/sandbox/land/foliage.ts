@@ -78,7 +78,10 @@ void main(){
   float seed=detail.z, kind=detail.w;
   bool bankGrass=kind>7.5;
   clump=vec3(position.xy,bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.);
+  // How dry it stands comes as a fraction of its kind.
+  float straw=bankGrass||kind>4.5&&kind<7.5?sat(2.5*fract(kind)*(.7+.6*fract(seed*41.7))):0.;
   if(bankGrass)kind=kind>8.5?7.:5.;
+  else if(kind<7.5)kind=floor(kind+.5);
   float height=origin.w;
   vec3 p=landPoint(origin.xyz);
   vec3 eye=cameraPosition-(world*vec4(p,1.)).xyz;
@@ -152,10 +155,11 @@ void main(){
     if(bankGrass){
       float warm=texture2D(relief,origin.xz*.009).g;
       hue=mix(vec3(.097,.169,.081),vec3(.439,.376,.158),sat(1.27*warm+.41*fract(23.217*seed)-.34));
+      hue=mix(hue,mix(vec3(.4,.32,.15),vec3(.62,.5,.27),fract(23.217*seed)),straw);
 #ifdef MEADOW
       hue=mix(hue,vec3(.711,.529,.23),.73*smoothstep(.531,.741,warm));
 #endif
-    }
+    }else if(straw>0.)hue=mix(hue,mix(vec3(.42,.32,.18),vec3(.62,.49,.29),fract(23.217*seed)),straw);
     wood=barkTint(kind);
     float edge=dot(sun.xz,axis)*position.x+.117*dot(v,sun);
     float rim=pow(sat(-dot(v,sun)),4.);

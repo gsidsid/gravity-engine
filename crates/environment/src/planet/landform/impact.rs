@@ -2,7 +2,10 @@
 //!
 //! Each size has a lattice. A cell holds one crater or none, so a place only
 //! asks the cells around it and needs no list of impacts.
-use super::{Faults, Grad, Mixer, V, add, dot, hash, mix, mul, noise, ramp, shown, spread, turn};
+use super::{
+    Basins, Faults, Grad, Hues, Lanes, Mixer, Renewed, Stain, V, add, dot, hash, mix, mul, noise,
+    ramp, shown, spread, turn,
+};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, hash::BuildHasherDefault, sync::Arc};
 
@@ -31,7 +34,8 @@ pub struct History {
     /// Only later impacts mark it.
     pub flood: f64,
     pub flood_m: f64,
-    /// How dark that lava is against the older land, 0 to 1. Dust hides it.
+    /// How dark that lava is against the older land, 0 to 1. Dust hides it. Below
+    /// zero, down to -1, it is bright ice instead.
     pub dark: f64,
     /// Share of the places for a young crater with bright rays that have one.
     pub rays: f64,
@@ -42,31 +46,91 @@ pub struct History {
     pub iron: f64,
     /// How much regions differ in brightness, 0 to 1.
     pub patchy: f64,
-    /// Share of the places for a lake of lava that have one. Such a world is
-    /// covered in sulfur.
+    /// Share of the places for a lake of lava that have one.
     pub vents: f64,
+    /// How much sulfur such lakes have thrown over the land, 0 to 1.
+    #[serde(default = "all")]
+    pub sulfur: f64,
     /// Sine of the latitude where ice around the poles begins, 1 for none.
     pub cap: f64,
+    /// How far winds have cut that ice into spirals, 0 to 1. It takes air and dust.
+    #[serde(default)]
+    pub cut: f64,
+    /// Width of dimples between a net of ridges, as on Triton, 0 for none.
+    #[serde(default)]
+    pub dimple_m: f64,
+    /// Width of one giant crater, 0 for none. It is part of the oldest land.
+    #[serde(default)]
+    pub giant_m: f64,
+    /// How bright the plain ground is, 0 to 1.
+    #[serde(default = "middle")]
+    pub pale: f64,
+    /// How much brighter than the rest all fresh craters are, 0 to 1.
+    #[serde(default)]
+    pub splash: f64,
+    /// Dust and tar on the ground, the lowest first.
+    #[serde(default)]
+    pub stains: [Option<Stain>; 2],
+    /// The materials of the ground. Without them it is grey, rust and sulfur.
+    #[serde(default)]
+    pub hues: Option<Hues>,
+    /// The widest impacts of all, from before everything else.
+    #[serde(default)]
+    pub basins: Option<Basins>,
+    /// A side with younger ground.
+    #[serde(default)]
+    pub renewed: Option<Renewed>,
+    /// How much rarer wide craters are than narrow ones, and how worn most of
+    /// them are, 0 to 1.
+    #[serde(default)]
+    pub settled: f64,
+    /// How much younger, smoother and higher the bright regions are, 0 to 1.
+    /// Without it their colour says nothing about the ground.
+    #[serde(default)]
+    pub varied: f64,
+    /// Lanes of younger ice.
+    #[serde(default)]
+    pub lanes: Option<Lanes>,
     /// Lines where the crust broke, the oldest first.
     pub faults: [Option<Faults>; 3],
 }
 
+fn all() -> f64 {
+    1.
+}
+fn middle() -> f64 {
+    0.5
+}
+
 impl History {
-    fn validate(&self) -> bool {
-        self.flood_m.abs() <= 1e6
+    fn validate(&self, radius_m: f64) -> bool {
+        self.basins.is_none_or(|b| b.validate(radius_m))
+            && self.renewed.is_none_or(|r| r.validate(radius_m))
+            && self.flood_m.abs() <= 1e6
+            && (0. ..=1e7).contains(&self.giant_m)
+            && (self.dimple_m == 0. || (10. ..=1e6).contains(&self.dimple_m))
             && [
                 self.flood,
-                self.dark,
+                self.dark.abs(),
+                self.pale,
+                self.splash,
                 self.rays,
                 self.swell,
                 self.iron,
                 self.patchy,
                 self.vents,
+                self.sulfur,
                 self.cap,
+                self.cut,
+                self.settled,
+                self.varied,
             ]
             .iter()
             .all(|v| (0. ..=1.).contains(v))
             && self.faults.iter().flatten().all(Faults::validate)
+            && self.stains.iter().flatten().all(Stain::validate)
+            && self.lanes.is_none_or(|l| l.validate())
+            && self.hues.is_none_or(|h| h.validate())
     }
 }
 
@@ -80,6 +144,8 @@ pub(super) struct Marks {
     pub rims: [f64; 2],
     /// How bright fresh rock from below makes the ground, 0 to 1.
     pub ray: f64,
+    /// How much this is clean ice or rock in and around a young crater.
+    pub spot: f64,
 }
 
 /// Craters of one lattice are 0.6 to 1 times its size, and this share of a
@@ -155,7 +221,7 @@ impl Impacts {
             && (1. ..=1e7).contains(&self.smallest_m)
             && (self.smallest_m..=radius_m * 0.5).contains(&self.largest_m)
             && (1. ..=1e9).contains(&self.simple_m)
-            && self.history.is_none_or(|h| h.validate())
+            && self.history.is_none_or(|h| h.validate(radius_m))
     }
 
     /// Depth of the deepest crater, or of the deepest canyon where nothing falls.
@@ -235,7 +301,7 @@ impl Impacts {
     }
 
     /// All sizes of crater, the largest first.
-    fn layers(&self, history: &History) -> ([Layer; 18], usize) {
+    fn layers(&self, history: &History) -> ([Layer; 20], usize) {
         let none = Layer {
             size: 0.,
             cell: 1.,
@@ -243,7 +309,7 @@ impl Impacts {
             share: 0.,
             rayed: false,
         };
-        let (mut all, mut n) = ([none; 18], 0);
+        let (mut all, mut n) = ([none; 20], 0);
         let mut add = |layer: Layer| {
             if layer.size >= self.smallest_m && layer.share > 0. {
                 all[n] = layer;
@@ -252,7 +318,7 @@ impl Impacts {
         };
         for octave in 0..SIZES {
             let size = self.largest_m / f64::from(1_u32 << octave);
-            if (2..6).contains(&octave) {
+            if (2..8).contains(&octave) {
                 add(Layer {
                     size,
                     cell: size / SPARSE,
@@ -265,7 +331,9 @@ impl Impacts {
                 size,
                 cell: size / FILL,
                 salt: 0x3c1d + octave,
-                share: self.share,
+                // Few wide bodies were left once the crust was hard.
+                share: self.share
+                    * (1. - history.settled * (1. - ramp(f64::from(octave), -0.6, 4.))),
                 rayed: false,
             });
         }
@@ -304,6 +372,22 @@ impl Impacts {
         })
     }
 
+    /// The one giant crater of a world.
+    fn giant(&self, seed: u32, radius_m: f64) -> Option<Scar> {
+        let width = self.history?.giant_m;
+        let seed = mix(seed ^ 0x61a7);
+        let on = spread(seed);
+        let far = dot(on, on).sqrt().max(1e-9);
+        (width > 0.).then(|| Scar {
+            seed,
+            on: mul(on, radius_m / far),
+            width,
+            age: 0.3,
+            late: false,
+            rayed: false,
+        })
+    }
+
     /// The crater of a cell. Larger ones keep their surroundings clear, so rims
     /// never cross. Only small ones may lie on the floor of a large one.
     fn find(
@@ -336,6 +420,7 @@ impl Impacts {
                 })
             });
             let clear = !same
+                && !self.giant(seed, radius_m).as_ref().is_some_and(crossed)
                 && (0..at).all(|up| {
                     let c = cell_of(scar.on, layers[up].cell);
                     let near = self.near(layers, up, seed, radius_m, c, known);
@@ -370,14 +455,15 @@ impl Impacts {
     }
 
     /// The impacts of a world with a history. Craters age, small ones faster.
-    /// Large ones have uneven outlines, terraces and peaks.
+    /// Large ones have uneven outlines, terraces and peaks. A layer `buried_m`
+    /// thick hides the shallow ones.
     pub(super) fn marks(
         &self,
         history: &History,
         seed: u32,
         radius_m: f64,
         field: V,
-        spacing: f64,
+        [spacing, buried_m]: [f64; 2],
         known: &mut Scars,
     ) -> Marks {
         if known.all.len() > Scars::REMEMBER {
@@ -403,6 +489,25 @@ impl Impacts {
                     continue;
                 }
                 let (by, rim) = self.scar(*scar, d);
+                // Only what is deeper than a layer on it still shows.
+                let open = if buried_m > 0. {
+                    let deep = self.depth(scar.width) * self.left(scar.age, scar.width);
+                    1. / (1. + (1.6 * buried_m / deep).powi(2))
+                } else {
+                    1.
+                };
+                let (by, rim) = (by.scale(open), rim * open);
+                if scar.late && history.splash > 0. {
+                    // It lies in the bowl and thins out over the blanket. Wide
+                    // floors fill up with older dirt.
+                    let torn = noise(scar.seed ^ 0x2b, mul(d, 1.7 / r)).v
+                        + 0.6 * noise(scar.seed ^ 0x2c, mul(d, 4.1 / r)).v;
+                    let t = q.sqrt() / r * (1. + 0.7 * torn);
+                    let wide = 1. - 0.7 * ramp(scar.width / self.largest_m, 0.1, 0.4);
+                    let fall = 1. - 0.7 * ramp(t, 0.6, 1.3) - 0.3 * ramp(t, 1., 1.9);
+                    let left = (1. - scar.age).powi(2);
+                    out.spot = out.spot.max(left * wide * fall * seen * open);
+                }
                 let (sum, rims) = if scar.late {
                     (&mut out.new, &mut out.rims[1])
                 } else {
@@ -412,8 +517,29 @@ impl Impacts {
                 *rims += rim * seen;
             }
         }
+        if let Some(scar) = self.giant(seed, radius_m) {
+            let r = 0.5 * scar.width;
+            let d = add(field, mul(scar.on, -1.));
+            if dot(d, d) < BLANKET * BLANKET * r * r {
+                let (by, rim) = self.scar(scar, d);
+                // Ice this wide sinks back, and the relief has to hold it.
+                let deep = (0.04 * radius_m / self.depth(scar.width)).min(1.);
+                out.old = out.old.plus(by.scale(deep));
+                out.rims[0] += rim;
+            }
+        }
         out.rims = out.rims.map(|r| r.clamp(-1., 1.));
         out
+    }
+
+    /// Share of its depth that a crater still has. Small ones fill in sooner
+    /// than large ones.
+    fn left(&self, age: f64, width: f64) -> f64 {
+        let pace = 1. - ramp(width / self.largest_m, 0., 0.15);
+        let settled = self.history.map_or(0., |h| h.settled);
+        // With time a floor rises and a rim slumps, so that most are shallow.
+        let age = age + settled * age * (1. - age);
+        0.06 + 0.94 * kept(age, pace)
     }
 
     /// Height and slope of one crater at `d` from its centre, and how near this
@@ -441,10 +567,7 @@ impl Impacts {
             mul(bend.g, 1.6 * far / (r * r)),
         );
 
-        // Small craters fill in sooner than large ones.
-        let pace = 1. - ramp(width / self.largest_m, 0., 0.15);
-        let left = 0.06 + 0.94 * kept(age, pace);
-        let depth = self.depth(width) * left;
+        let depth = self.depth(width) * self.left(age, width);
         let rim = 0.21 * depth * (1. - 0.5 * age);
         let slump = (self.simple_m / width).min(1.);
         let floor = (0.72 * (1. - slump.sqrt() * slump.sqrt().sqrt())).max(0.35 * age);
@@ -561,8 +684,12 @@ impl Scar {
         let patch = 0.75 + 0.5 * noise(self.seed ^ 0x13, mul(d, 1. / r)).v;
         let fall = (1. - t / RAY).max(0.);
         let halo = 1. - 0.85 * ramp(t, 1.1, 2.4) - 0.15 * ramp(t, 2., 3.5);
+        // Sunlight and dust make them fade within a billion years.
+        let left = f64::from(self.seed >> 22) * (1. / 1023.);
+        let left = 0.15 + 0.85 * left * left;
         halo.max(ramp(streak, 0.05, 0.6) * patch * fall * (0.35 + 0.65 * fall))
             .clamp(0., 1.)
+            * left
     }
 }
 
@@ -588,7 +715,20 @@ mod tests {
             iron: 0.1,
             patchy: 0.4,
             vents: 0.,
+            sulfur: 1.,
             cap: 1.,
+            cut: 0.,
+            dimple_m: 0.,
+            giant_m: 0.,
+            pale: 0.5,
+            splash: 0.,
+            stains: [None; 2],
+            basins: None,
+            renewed: None,
+            settled: 0.,
+            varied: 0.,
+            hues: None,
+            lanes: None,
             faults: [None; 3],
         };
         let impacts = Impacts {
@@ -641,5 +781,14 @@ mod tests {
         let back = found((0..2400).rev(), &mut Scars::default());
         let same = |a: &Scar, b: &Scar| a.on == b.on && a.width == b.width && a.age == b.age;
         assert!(on.len() == back.len() && on.iter().zip(&back).all(|(a, b)| same(a, b)));
+    }
+
+    #[test]
+    fn a_history_from_before_the_cut_ice_still_loads() {
+        let old = r#"{"flood":0.2,"flood_m":0.0,"dark":1.0,"rays":0.3,"swell":0.4,
+            "iron":0.1,"patchy":0.4,"vents":0.0,"cap":1.0,"faults":[null,null,null]}"#;
+        let history: History = serde_json::from_str(old).unwrap();
+        assert!(history.validate(1e6) && history.cut == 0. && history.dimple_m == 0.);
+        assert!(history.pale == 0.5 && history.splash == 0. && history.lanes.is_none());
     }
 }

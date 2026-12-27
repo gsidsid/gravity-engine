@@ -19,6 +19,7 @@ import { castShadows, clamp, portSite, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
+import { createDeadwood } from './deadwood'
 import { bend } from './curve'
 import { createBoulders } from './boulders'
 import { bedTexels, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
@@ -30,6 +31,7 @@ import { cell, quads, type TileData, type TileKey } from './tile'
 import { lawned, stands } from './stands'
 import type { Built } from '../view/slices'
 import { coverExtent } from './scatter'
+import { seasonOf } from './sere'
 import { maskExtent } from './groundcover'
 import { bedSize } from './duff'
 import { prepare, reliefSize, wooded } from './groundwork'
@@ -86,7 +88,7 @@ export function createLand(
   patch.setEnabled(false)
   type Shape = Pick<
     typeof geometry,
-    'position' | 'normal' | 'uv' | 'grass' | 'mineral' | 'earth' | 'state' | 'climate' | 'indices'
+    'position' | 'normal' | 'uv' | 'grass' | 'mineral' | 'earth' | 'state' | 'burnt' | 'climate' | 'indices'
   >
   function bind(mesh: Mesh, source: Shape) {
     mesh.setVerticesData('position', source.position)
@@ -96,6 +98,7 @@ export function createLand(
     mesh.setVerticesData('arid', source.mineral, false, 4)
     mesh.setVerticesData('earth', source.earth, false, 4)
     mesh.setVerticesData('state', source.state, false, 4)
+    mesh.setVerticesData('burnt', source.burnt, false, 4)
     mesh.setVerticesData('uv', source.uv)
     mesh.setIndices(source.indices)
   }
@@ -258,6 +261,8 @@ export function createLand(
   const ledger = ask ? footings(scene) : undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
+  /** Stumps and logs in still water. */
+  let sunken: ReturnType<typeof createDeadwood> | undefined
   let hidden: AbstractMesh[] = []
   // Ground without plants has no shade of theirs.
   const open = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false)
@@ -312,13 +317,15 @@ export function createLand(
     (_, i) => around[i]?.slice(0, 4) ?? [1e9, 1e9, 1, 0],
   ).flat()
   const numbers = Array.from({ length: 8 }, (_, i) => around[i]?.[4] ?? 0)
-  function geology(name: string, tiled = false) {
+  /** `cut`: leaves a hole for the finer piece around the craft. Tiles sink there. */
+  function geology(name: string, tiled = false, cut = false) {
     const uniforms = [
       ...common.uniforms,
       'extent',
       'aperture',
       'focus',
       'lay',
+      'season',
       'homes',
       'numbers',
       'landed',
@@ -340,13 +347,14 @@ export function createLand(
         defines: [
           ...defines,
           ...(tiled ? ['#define TILED'] : []),
+          ...(cut ? ['#define CUT'] : []),
           ...(charted ? [rays ? '#define CHARTED' : '#define FORWARD_CHART'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
         attributes: [
-          ...['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state'],
-          ...(tiled ? ['farNormal', 'farPasture', 'farArid', 'farState'] : []),
+          ...['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state', 'burnt'],
+          ...(tiled ? ['farNormal', 'farPasture', 'farArid', 'farState', 'shape'] : []),
         ],
         uniforms,
         samplers: [
@@ -376,6 +384,7 @@ export function createLand(
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
     slopes.setVector2('lay', new Vector2(...prevailing(data)))
+    slopes.setVector2('season', new Vector2(...seasonOf(data)))
     slopes.setArray4('homes', stations).setArray4('numbers', numbers)
     slopes.setInt('landed', numberOf(data.place))
     slopes.setTexture('crags', crags)
@@ -394,7 +403,7 @@ export function createLand(
     if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
     return slopes
   }
-  const slopes = geology('Mountain ecology', !!ask)
+  const slopes = geology('Mountain ecology', !!ask, !ask)
   const contact = geology('Contact ecology')
   // Prefer the fine surface at coplanar overlap without displacing any
   // sampled height. This keeps the outer 4m cells free of depth stripes.
@@ -497,11 +506,14 @@ export function createLand(
     data.seat = seat
     const before = new Set(root.getChildMeshes())
     const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture)
+    if (seat?.cover && data.globe) sunken = createDeadwood(root, data, common, skinMap, coordinate, rays)
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
+    if (sunken) for (const mesh of hidden) if (mesh.material === sunken.material) mesh.isVisible = false
     growth = grown
     if (growth.turf) growth.turf.drawn.height = displayedHeight
     tiles?.settled(grown.settle)
     growth.materials.forEach(light)
+    if (sunken) light(sunken.material)
     growth.place(fine)
     if (growth.fastLight)
       for (const material of growth.materials)
@@ -609,6 +621,7 @@ export function createLand(
       boulders?.update(eye, pixel)
       litter(eye)
       pebble(eye)
+      sunken?.update(eye)
     },
     receive(key: TileKey, tile: TileData) {
       const height = tiles?.receive(key, tile)
@@ -653,6 +666,7 @@ export function createLand(
       pebbled.dispose()
       crags.dispose()
       growth?.dispose()
+      sunken?.dispose()
       ledger?.texture.dispose()
       open.dispose()
     },

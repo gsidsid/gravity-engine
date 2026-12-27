@@ -2,16 +2,20 @@
 //! Each Worker retains one physical neighborhood, even when the renderer
 //! switches LOD or requests another forecast from the same seed.
 mod aloft;
+mod body;
 mod haven;
 mod home;
 mod roads;
+mod seracs;
 mod settlement;
 mod solid;
 mod stones;
 mod sweep;
 use gravity_environment::planet::{
     Climate, Cold, Definition, Dunes, Glaciers, Ice, Magma, Memo, Nature, Patch, Planet, SEA_M,
-    Sand, Shape, Shores, Soil, Storm, Systems, VERSION, Volcanoes, terra,
+    Sand, Shape, Shores, Soil, Storm, Systems, VERSION, Volcanoes,
+    globe::SPIN_RAD_S,
+    terra,
     water::{Sea, Wave},
 };
 use gravity_spatial::Vec3;
@@ -50,7 +54,17 @@ pub(crate) struct WorldKey {
     /// about the land.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub globe: bool,
+    /// Turns of the globe between midsummer in the north and the start of the
+    /// flight. The land is the same on every day.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub day: u32,
 }
+fn is_zero(day: &u32) -> bool {
+    *day == 0
+}
+
+/// Some 90 years.
+const MOST_DAYS: u32 = 100_000;
 
 /// Turns the axes of a chart, up, east and north at its station, into those of
 /// the planet.
@@ -265,6 +279,11 @@ impl WorldKey {
         })
     }
 
+    /// Time of the weather when the flight begins. Whole turns, so the planet
+    /// faces the same way as on the first day.
+    fn start_us(self) -> i64 {
+        i64::from(self.day) * (std::f64::consts::TAU / SPIN_RAD_S * 1e6).round() as i64
+    }
     pub fn resolve(self) -> Result<Rc<World>, String> {
         LAST.with(|slot| {
             let known = slot.borrow().iter().position(|w| w.key == self);
@@ -278,6 +297,9 @@ impl WorldKey {
             }
             if self.globe && self.theme == Theme::Ocean {
                 return Err("the globe has no world of open sea".into());
+            }
+            if self.day > 0 && !self.globe || self.day > MOST_DAYS {
+                return Err("invalid day of the flight".into());
             }
             if self.port && !self.globe && self.place.is_some() {
                 return Err("a spaceport has its own place".into());
@@ -398,7 +420,7 @@ impl WorldKey {
 }
 
 fn read(input: &str) -> Result<Rc<World>, String> {
-    if input.len() > 128 {
+    if input.len() > 160 {
         return Err("invalid planet request".into());
     }
     serde_json::from_str::<WorldKey>(input)
@@ -467,7 +489,7 @@ impl World {
     }
     /// Air and weather at an inertial place.
     pub fn observe(&self, r: Vec3, at_us: i64) -> Result<(Air, Weather), String> {
-        self.planet.observe(r, at_us)
+        self.planet.observe(r, at_us + self.key.start_us())
     }
     pub fn limits(&self) -> Result<(f64, f64, f64), String> {
         let mut peak = 0.0_f64;
@@ -626,13 +648,14 @@ impl World {
 
 fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8> {
     // LE header: revision, rows, wave count, cover channels, mean water level,
-    // the wind, east and south, and the ice on the sea. The aligned double arrays precede the two
-    // packed float textures, and eight bytes of soil for each vertex come last.
+    // the wind, east and south, and the ice on the sea. The aligned double
+    // arrays precede the two packed float textures, and twelve bytes of soil for
+    // each vertex come last.
     let sea = w.sea.as_ref();
     let count = sea.map_or(0, |s| s.waves.len());
-    let mut out = Vec::with_capacity(72 + 40 * count + 16 * east.len() + 56 * surface.len());
+    let mut out = Vec::with_capacity(72 + 40 * count + 16 * east.len() + 60 * surface.len());
     out.extend(
-        [3, east.len() as u32, count as u32, 8]
+        [4, east.len() as u32, count as u32, 8]
             .into_iter()
             .flat_map(u32::to_le_bytes),
     );
@@ -691,7 +714,7 @@ pub fn planned_roads(input: &str) -> Result<Vec<f64>, String> {
 /// which takes about a second. Call it before anything else about the world.
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn lay_roads(input: &str, plan: &[f64]) -> Result<(), String> {
-    if input.len() > 128 {
+    if input.len() > 160 {
         return Err("invalid planet request".into());
     }
     let key: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
@@ -767,21 +790,29 @@ fn unit(v: f64) -> u8 {
 }
 
 /// What the ground is made of: rust red iron, paleness, grain and depth of soil,
-/// then dried clay, glacier ice, blown sand and the yearly mean above 200 K.
-fn earth(s: &Soil) -> [u8; 8] {
+/// then dried clay, glacier ice, blown sand and the yearly mean above 200 K, then
+/// young lava, how blocky it is, loose cinders and warm ground.
+fn earth(s: &Soil) -> [u8; 12] {
     let yearly = (s.yearly_k - 200.) / 127.5;
     [
-        s.iron, s.pale, s.grain, s.depth, s.pan, s.ice, s.sand, yearly,
+        s.iron, s.pale, s.grain, s.depth, s.pan, s.ice, s.sand, yearly, s.lava, s.rough, s.ash,
+        s.heat,
     ]
     .map(unit)
 }
 
+/// Still water from half a metre below the ground, 0, to 1.5 m above it, 255.
+fn pool(s: &Surface) -> u8 {
+    unit((s.pool_m + 0.5) / 2.)
+}
+
 /// What plants ask of the ground.
-fn growth(s: &Surface) -> [u8; 20] {
-    let mut out = [0; 20];
+fn growth(s: &Surface) -> [u8; 24] {
+    let mut out = [0; 24];
     out[0] = unit(s.moisture);
     out[1] = unit(s.rock);
     out[2] = unit((s.temperature_k - 200.) / 127.5);
+    out[3] = pool(s);
     out[4..12].copy_from_slice(&s.cover.layers().map(unit));
     out[12..].copy_from_slice(&earth(&s.soil));
     out
@@ -789,8 +820,8 @@ fn growth(s: &Surface) -> [u8; 20] {
 
 /// Heights of every `stride`-th lattice vertex, `half` strides to each side of
 /// a place `at` metres east and south of the site, in rows `from..to`. Plants and
-/// rocks stand on it. Behind the heights (f32) come twenty bytes for each vertex:
-/// moisture, bare rock, temperature above 200 K, zero, eight covers and eight of
+/// rocks stand on it. Behind the heights (f32) come 24 bytes for each vertex:
+/// moisture, bare rock, temperature above 200 K, still water, eight covers and twelve of
 /// `earth`, as in a tile. The coarse survey is too wide away from the site to say what grows.
 pub fn seat(
     input: &str,
@@ -811,7 +842,7 @@ pub fn seat(
     let mut memo = w.memo.borrow_mut();
     let count = (2 * half as usize + 1) * (to - from) as usize;
     let mut out = Vec::with_capacity(24 * count);
-    let mut ground = Vec::with_capacity(20 * count);
+    let mut ground = Vec::with_capacity(24 * count);
     for j in from as i32 - half..to as i32 - half {
         for i in -half..=half {
             let s = land.vertex(&mut memo, x + i * step, z + j * step, stride);
@@ -847,8 +878,8 @@ const TOP: u8 = 6;
 /// count, lowest and highest ground, then per channel for all vertices height
 /// (f32), normal x and z with crest and skylight (4 x i8), eight covers
 /// (8 x u8), moisture, bare rock, temperature above 200 K, site (4 x u8), share
-/// of the range's height, scarp face, fallen rock, zero (4 x u8), and `earth`
-/// (8 x u8).
+/// of the range's height, scarp face, fallen rock, still water (4 x u8), and `earth`
+/// (12 x u8).
 pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     if level > TOP {
         return Err("invalid ground tile".into());
@@ -916,7 +947,7 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     }
     for k in inner() {
         let s = &samples[k];
-        out.extend([unit(s.uplift), unit(s.face), unit(s.loose), 0]);
+        out.extend([unit(s.uplift), unit(s.face), unit(s.loose), pool(s)]);
     }
     for k in inner() {
         out.extend(earth(&samples[k].soil));
@@ -1069,7 +1100,7 @@ pub fn outlook(input: &str) -> Result<String, String> {
     let body = rotate(q.position_m.into(), -q.time_s * d.spin_rad_s)
         .try_normalize(1.)
         .ok_or("invalid outlook position")?;
-    let t = (q.time_s * 1e6).round() as i64;
+    let t = (q.time_s * 1e6).round() as i64 + q.world.start_us();
     let center_m = |v: [f64; 3]| {
         let v = w.in_chart(v.into());
         [v.y, -v.z].map(|n| n * d.radius_m / v.x.max(1e-3))
@@ -1105,6 +1136,48 @@ pub fn outlook(input: &str) -> Result<String, String> {
 
 thread_local! {
     static SOUGHT: RefCell<Option<haven::Seek>> = const { RefCell::new(None) };
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Course {
+    world: WorldKey,
+    /// Inertial, as in a flight state.
+    position_m: [f64; 3],
+    velocity_m_s: [f64; 3],
+    time_s: f64,
+    /// How far to look ahead, up to ten seconds.
+    ahead_s: f64,
+}
+
+/// Half the width of the ground that a step of flight looks at.
+const BESIDE_M: f64 = 40.;
+
+/// Works out one more part of the ground on the way of a craft, which takes as
+/// long as a few steps. A step that comes there later need not wait for it, and
+/// gives the same result as without. False once the ground ahead is known.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn ground_ahead(input: &str) -> Result<bool, String> {
+    if input.len() > 512 {
+        return Err("oversize course".into());
+    }
+    let q: Course = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    if !(0. ..=1e12).contains(&q.time_s) || !(0. ..=10.).contains(&q.ahead_s) {
+        return Err("course outside limits".into());
+    }
+    let w = q.world.resolve()?;
+    let Some(land) = &w.land else {
+        return Ok(false);
+    };
+    let spin = w.planet.definition().spin_rad_s;
+    let below = |after: f64| {
+        let r = Vec3::from(q.position_m) + Vec3::from(q.velocity_m_s) * after;
+        land.offset(rotate(r, -spin * (q.time_s + after)).try_normalize(1.)?)
+    };
+    Ok(match (below(0.), below(q.ahead_s)) {
+        (Some(a), Some(b)) => land.prepare(a, b, BESIDE_M),
+        _ => false,
+    })
 }
 
 /// Begins a search for the nearest level, dry and open ground around a place of
@@ -1168,6 +1241,11 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn planet_rows(world: &str, width: u32, from: u32, end: u32) -> Result<Vec<u8>, String> {
     aloft::whole(world, width, from, end)
+}
+/// Rows of the chart of another body in the sky, from its file in `worlds`.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn body_rows(name: &str, width: u32, from: u32, end: u32) -> Result<Vec<u8>, String> {
+    body::rows(name, width, [from, end])
 }
 /// One tile of the planet from above, `aloft::TILE` samples to a side.
 #[wasm_bindgen::prelude::wasm_bindgen]
@@ -1237,8 +1315,8 @@ mod tests {
                 for i in 4..row {
                     let (a, b) = (j * row + i, (j + 2) * row + i - 4);
                     assert_eq!(here[4 * a..4 * a + 4], moved[4 * b..4 * b + 4]);
-                    let (a, b) = (4 * row * row + 20 * a, 4 * row * row + 20 * b);
-                    assert_eq!(here[a..a + 20], moved[b..b + 20]);
+                    let (a, b) = (4 * row * row + 24 * a, 4 * row * row + 24 * b);
+                    assert_eq!(here[a..a + 24], moved[b..b + 24]);
                 }
             }
             assert!(seat(&key, 16, half, 0, 1, [3., 0.]).is_err());
@@ -1257,6 +1335,7 @@ mod tests {
             town,
             place,
             globe: false,
+            day: 0,
         };
         let away = Some([0, 90_000]);
         let port = world(true, false, None).resolve().unwrap();
@@ -1288,6 +1367,7 @@ mod tests {
             town: false,
             place,
             globe: false,
+            day: 0,
         };
         let [a, b] = [None, Some([90_000, 0])].map(|p| world(p).resolve().unwrap());
         let r = 6_371_000.;
@@ -1354,7 +1434,39 @@ mod tests {
             let all = seat(&key("dune", [lat, 0]), 16, 2, 0, 5, [0.; 2]).unwrap();
             200. + f64::from(all[4 * 25 + 2]) / 2.
         };
-        assert!(warmth(88_000_000) < 262. && warmth(0) > 285.);
+        assert!(warmth(88_000_000) < 266. && warmth(0) > 285.);
+    }
+
+    #[test]
+    fn ground_worked_out_ahead_is_the_same_ground() {
+        // On the globe the axes of the site are not those of the planet.
+        let key = json!({"theme":"alpine","seed":2026,"port":false,
+            "place":[51_579_500,-132_399_300],"globe":true});
+        let world: WorldKey = serde_json::from_value(key.clone()).unwrap();
+        let w = world.resolve().unwrap();
+        let d = w.planet.definition();
+        let spot = |s: f64| w.on_planet(Vec3::new(d.radius_m + 9000., 200. * s, 90. * s));
+        let at = |s: f64| rotate(spot(s), d.spin_rad_s * s);
+        let speed = (at(1e-3) - at(0.)) / 1e-3;
+        let ask = json!({"world":key,"position_m":<[f64; 3]>::from(at(0.)),
+            "velocity_m_s":<[f64; 3]>::from(speed),"time_s":0.,"ahead_s":2.});
+        let parts = (0..100)
+            .take_while(|_| ground_ahead(&ask.to_string()).unwrap())
+            .count();
+        assert!((4..40).contains(&parts), "{parts}");
+        let up = w.on_planet(Vec3::x());
+        let fresh = w.planet.lattice(up, CELL_M, HALF as u32).unwrap();
+        for k in 0..=20 {
+            let place = spot(0.1 * f64::from(k)).normalize();
+            let [a, b] =
+                [w.land.as_ref().unwrap(), &fresh].map(|p| p.contact(place).unwrap().height_m);
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+        // Nothing on the way was left out.
+        let half = json!({"world":key,"position_m":<[f64; 3]>::from(at(1.)),
+            "velocity_m_s":<[f64; 3]>::from(speed),"time_s":1.,"ahead_s":0.5});
+        assert!(!ground_ahead(&half.to_string()).unwrap());
+        assert!(ground_ahead("{}").is_err());
     }
 
     #[test]
@@ -1367,6 +1479,7 @@ mod tests {
             town: false,
             place: None,
             globe: false,
+            day: 0,
         };
         let w = world.resolve().unwrap();
         let r = Vec3::x() * 6_373_000.;

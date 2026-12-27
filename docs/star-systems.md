@@ -10,6 +10,16 @@ cargo run --release -p gravity-cosmos --example system -- seed:7 home settings >
 
 The first prints our solar system as a table. The second makes a system with a planet for life. The third writes its settings file. `json` in place of `settings` prints every derived value.
 
+## What seeds reach
+
+`census` counts the kinds of bodies and the features of the ground over many seeds:
+
+```sh
+cargo run --release -p gravity-cosmos --example census -- 150
+```
+
+A feature of our own system with a count of 0 hangs on a value set by hand. So the generator also makes small frozen dwarfs beyond the giants, some with a twin (Pluto and Charon), a giant that others flung outwards (Neptune), dwarfs that a giant caught and that now run backwards (Triton), and planets with deep seas that formed among the ice and drifted in.
+
 ## The steps
 
 | Step | Takes | Gives | Where |
@@ -77,20 +87,46 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 - A year shrinks by `orbits^1.5 / stars`, so an Earth year is 52 days.
 - The generator raises `orbits` for small stars, whose planets lie close, until each body has room.
 
+## Giants
+
+`Made::giant` gives a planet without ground its clouds: a `gravity_environment::giant::Giant`, whose `colour` and `glow` answer for any place on it. Draw one with `cargo run --release -p gravity-cosmos --example giants -- examples/systems/sol.json Jupiter OUT.ppm`.
+
+| Look | Comes from |
+| --- | --- |
+| Number of bands | Spin, size and wind, after [Rhines](https://doi.org/10.1017/S0022112075001504). Less heat means less friction and faster wind, so cold planets get few wide bands |
+| Clouds on top | Warmth: blue methane under 80 K, brown and cream ammonia to 170 K, white water to 350 K, then clear deep blue, dark sodium at 1,000 K, rock clouds over 1,400 K |
+| Contrast, folds, storms | Heat from below, which falls with age and grows with mass. A planet that was knocked over has lost it: Uranus |
+| Haze | Warmth over gravity, so light planets are veiled: Saturn. Some between 230 and 750 K have yellow sulfur haze |
+| Own light | Over about 900 K. A locked one has a hot side whose middle the winds carry east |
+| Great storm, corners around the poles, red tar | Chance, more likely with heat from below or quick spin |
+
+Not yet: drawing them in the game, clouds that drift, flight into the air.
+
 ## Ground
 
 `Made::ground` turns an airless or thin-aired body into a planet `Definition`, the same type that the home planet uses. So flight, contact and weather need nothing new. Each process is on only where the body allows it:
 
 | Process | Follows from |
 | --- | --- |
-| Craters | `craters` of the body. The largest are a fifth of its radius. Air burns up the small ones. Rims never cross: a larger crater keeps its surroundings clear, and only much smaller ones may lie on its floor |
-| Lava plains | `activity`, on rock. In some regions lava filled the low land, and only later craters mark it |
+| Craters | `craters` of the body. The largest are a fifth of its radius. Air burns up the small ones. Wide ones are rare and most are worn. Ice slumps sooner than rock, so its craters are shallow (6 km wide ones begin to on Charon, 2.5 km on Ganymede). Rims never cross: a larger crater keeps its surroundings clear, and only much smaller ones may lie on its floor |
+| Old basins | On rock with old ground, and on ice so cold that nitrogen lies on it. The widest impacts of all, gathered on one side (`Basins`). Lava or nitrogen ice filled them, so those plains are low, smooth and young: the dark plains of the Moon, the bright heart of Pluto. Lava also ran over the rims into the land between and into old craters at its shore, in many flows with different shares of iron. Nitrogen ice is stiff and stays in its bowl |
+| A renewed side | Meltwater, mud, lava or snow made half of the ground anew (`Renewed`): on ice moons that were molten once, where rivers ran, and on ice that still moves. It lies lower and has few craters |
+| A torn belt | The sea inside a once molten ice moon grew as it froze, and the crust tore open along the edge of its renewed side: Charon |
+| Lava plains | `activity`, on rock without basins. In some regions lava filled the low land, and only later craters mark it |
 | Bright rays | Young craters without wind or frost |
 | Volcanoes | `activity` over 0.2. Io has many and no craters, Mars a few great shields with lava flows, the Moon none |
-| Faults | Kind and `activity`: canyons with ledges and side canyons on Mars, wrinkles and winding lava channels on the Moon, scarps on Mercury, long cracks between double ridges on Europa. Each is a line of its own with two ends |
+| Faults | Kind and `activity`: canyons with ledges and side canyons on Mars, wrinkles and winding lava channels on the Moon, scarps on Mercury, long cracks between double ridges on Europa, the same under frost on Triton, bright cliffs on Dione. Each is a line of its own with two ends |
+| Dimples | A net of ridges around hollows, where the body is colder than 65 K and still warm inside. Large moons that run backwards were caught, which melted them not long ago: Triton |
+| Brightness | `albedo`, on ice. If not given, it follows from heat inside, tides and the snow of a sister with geysers: Enceladus and its neighbours. Dark ice near the Sun is brown. Young craters show bright on dark ground: Callisto |
+| Bright lanes | Ice kneaded by tides in a lock with a sister, but not enough to melt. Straight bands of ridges at all angles cut each other off and leave blocks of old dark land, on small bodies few and wide: Ganymede, Ariel, Miranda |
+| Giant crater | Small ice bodies with old ground. One impact nearly broke them: Mimas |
+| Crust | Airless rock. Over 950 K lava under black skin with glowing cracks, on the day side if it is locked. Below 400 K with strong tides sulfur: Io. Between 290 and 600 K with enough gravity, often rust around white basins of dried seas. Hot or active basalt, now and then carbon, else grey dust |
+| Plains of ice | Colder than 65 K with a trace of air, and quiet inside: nitrogen ice fills the low land: Pluto |
+| Stains | Red tar in a belt on such a planet, and at the poles of its moon: Pluto, Charon. Dark dust on the side that flies ahead, on an outer moon of a giant: Iapetus. Sulfur salts on the side that trails, close to one: Europa. Dark red poles on Io |
 | Lava lakes | `activity` over 0.6: dark lakes with rings of red and white fallout on ground covered in sulfur: Io |
-| Polar caps | Thin air on a body that could keep water, where the mean of the year stays under 194 K. Narrow troughs wind around the pole, one canyon cuts in, and loose frost and dark sand lie around the ice |
-| Colours | Rust under thin air, sulfur on Io, salt in the cracks of Europa, and regions of different rock |
+| Polar caps | Thin air on a body that could keep water, where the mean of the year stays under 191.5 K. Wind that carries dust cuts troughs into it: at one pole they wind around it and a canyon cuts in, at the other a smaller cap has a few wide ones side by side. Loose frost and dark sand lie around the ice. Air too thin for that, as on Triton, leaves pinkish frost with a ragged edge and dark streaks |
+| Units | Ground of another colour is mostly ground of another kind. Bright regions are younger, so they are higher and their craters fainter (`varied`). Dust from outside is the exception and only tints, unless it is so thick (`Stain::thick_m`) that it buries craters |
+| Colours | Materials with hues measured on NASA photos in natural colour (`factory/hue.rs`): two that make ground dark, two that make it bright, each in regions of its own, and one each for fresh ice or rock, frost and fallout. Warm ice near a giant turns brown with clay, less so where nothing new came up. Far out methane becomes red tar, unless new frost covers it. Also lava with and without titanium, rust, salt, sulfur in four forms, soot. `Soil::light` gives the result |
 | Dunes and dust storms | Air dense enough for its strongest wind to lift sand: Mars, not Pluto |
 | Old gullies | Thin air on a rocky body that could keep water |
 | Mountain chains | None. The land swells and sinks over a third of the radius, by less than a hundredth of it |
@@ -127,10 +163,30 @@ Each entry has a score, the height, the slope and what is in reach: water, ice, 
 cargo run --release -p gravity-cosmos --example interests -- examples/systems/sol.json Mars
 ```
 
+## Ice
+
+`planet/polar.rs` in `gravity-environment` turns warmth into ice: `pack` on the sea and `sheet` on land. The factory, the maps and the sea all ask these two, and none of them knows a latitude. The warmth comes from `Body::equator_k`, `pole_k` and `Seasons::warmth`, and those from star, distance, tilt and air. Closer to its star the Earth has less ice. A planet on its side has it around the equator.
+
+## The Moon in the game
+
+`worlds/moon.json` holds the size, the orbit and the ground of the Moon, as the factory makes them. The page draws it in the sky from that file: `aloft/orbit.ts` says where it is, `aloft/moon.ts` maps and lights it. After a change to the factory, write the file again:
+
+```sh
+cargo run --release -p gravity-cosmos --example planet -- examples/systems/sol.json Moon > worlds/moon.json
+```
+
+`worlds/sky.json` holds the other planets as points in that sky: orbit, size, light and mean colour. `aloft/wanderers.ts` puts them in the plane of the sun, so Venus never leaves it by more than 47 degrees. Written with:
+
+```sh
+cargo run --release -p gravity-cosmos --example sky -- examples/systems/sol.json Earth > worlds/sky.json
+```
+
+A ship cannot fly there yet, and the Moon does not pull on it.
+
 ## Limits of this version
 
 - `Made::definition` puts the bodies on circles, because [`System`](cosmos.md) has no ellipses yet. Eccentricity only drives tides.
 - `System` ends at 1e12 m from the star. With `Scale::TRUE` that is 6.7 au, so only the inner planets export at true size.
-- One star. No pairs of stars, no moons of moons, no drawing yet.
+- One star. No pairs of stars, no moons of moons. Only the Moon is drawn in the game.
 - Dead stars get a border where gravity is 10,000 g instead of their real surface.
 - Tests: `cargo test --release -p gravity-cosmos --test factory --test ground`.

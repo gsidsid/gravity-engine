@@ -5,11 +5,14 @@
 //! block in its own frame, fixed to the ground. A coarser tile leaves out
 //! stones that would be a few pixels wide there and draws the rest with fewer
 //! triangles. Each stone stands on the ground that ships touch.
-use super::{RELIEF_M, SPACING_M, World, read};
+use super::{
+    RELIEF_M, SPACING_M, World, read,
+    seracs::{self, ICE},
+};
 use gravity_contact::strike::{Isometry, Obstacle, SharedShape};
 use gravity_environment::planet::{
-    Patch, Shape,
-    bedrock::{P, Rock, child, dot, unit},
+    Patch, Shape, Soil,
+    bedrock::{Key, P, Rock, child, dot, unit},
     mesh::{Block, EVEN, Grid, Mesh, Sample, UPRIGHT, Vertex, mesh},
     rubble::{Ground, Lie, Nest, Rest, Rubble, Stone},
     skin::{self, Air, Make, Place, Weather, add, bare, blend, clamp, piece, rise},
@@ -26,11 +29,25 @@ const LARGEST_M: f64 = 9.;
 
 pub(super) struct Field {
     rubble: Rubble,
+    /// Names the ice towers of this site.
+    lot: Key,
     nest: Nest,
-    /// Constants of the surface, for each of the three rocks.
-    paints: [(u32, Make, Weather); 3],
+    /// Constants of the surface, for each of the three rocks and for lava.
+    paints: [(u32, Make, Weather); 4],
     /// Mean colour of small stones of each rock, as the screen shows it.
-    tones: [[f64; 3]; 3],
+    tones: [[f64; 3]; 4],
+}
+
+/// Place of basalt after the rocks of the land. Stones on lava are pieces of it.
+const LAVA: usize = 3;
+fn made_of(rock: usize, soil: &Soil, key: u32) -> usize {
+    if rock == ICE {
+        ICE
+    } else if soil.lava > 0.1 + 0.3 * skin::draw(key, 41) {
+        LAVA
+    } else {
+        rock
+    }
 }
 
 /// The land as something to lie on.
@@ -45,6 +62,25 @@ impl<'a> Land<'a> {
             patch,
             buried: (w.planet.definition().climate.humidity / 0.3).clamp(0.25, 1.),
         }
+    }
+    /// Share of glacier ice, 0 to 1.
+    fn ice(&self, x: f64, z: f64) -> f64 {
+        self.patch
+            .relief(SPACING_M, RELIEF_M)
+            .and_then(|r| r.stand(x, z))
+            .map_or(0., |s| {
+                if s.site.is_some() || s.height_m <= 0. {
+                    return 0.;
+                }
+                s.soil.ice
+            })
+    }
+    /// Loose stones and ice towers with their middle in a rectangle.
+    fn lying(&self, f: &mut Field, low: [f64; 2], high: [f64; 2], least: f64) -> Vec<Stone> {
+        let mut all = f.rubble.lying(&mut f.nest, self, low, high, least);
+        let ice = |x, z| self.ice(x, z);
+        all.extend(seracs::standing(f.lot, self, ice, low, high, least));
+        all
     }
     /// Height of the drawn 8 m triangles and the way they face.
     fn broad(&self, x: f64, z: f64) -> (f64, P) {
@@ -98,17 +134,31 @@ impl Lie for Land<'_> {
         // Broken rock heaps up a little steeper, to about 45 degrees. What falls
         // on a steeper face goes on to its foot.
         let heaps = 0.3 * ((normal[1] - 0.69) / 0.05).clamp(0., 1.);
-        let thin = (0.05 + 0.3 * s.cover.stone + 0.1 * s.rock) * self.buried;
+        // Where it is warm and wet and the land is gentle, soil has grown deep over
+        // what ice and water once left, and few stones still show.
+        let soil = ((s.moisture - 0.3) / 0.25).clamp(0., 1.)
+            * ((s.temperature_k - 275.) / 8.).clamp(0., 1.)
+            * ((normal[1] - 0.92) / 0.05).clamp(0., 1.);
+        let thin = (0.05 * (1. - 0.88 * soil) + 0.3 * s.cover.stone + 0.1 * s.rock) * self.buried;
         let snow = 1. - 0.75 * s.cover.snow;
+        // Lava that moved on under its own crust tore it to blocks. Smooth lava
+        // is one piece, and cinders bury what is large.
+        let torn =
+            0.5 * s.soil.lava * ((s.soil.rough - 0.35) / 0.3).clamp(0., 1.) * (1. - s.soil.ash);
         // Sand that the wind moves buries every stone, and none gets to the
         // middle of a clay pan.
-        let open = (1. - s.soil.sand / 0.35).clamp(0., 1.) * (1. - 0.95 * s.soil.pan);
+        // Mud under still water and on a tidal flat has swallowed them.
+        let mire = ((s.pool_m + 0.5) / 0.3).clamp(0., 1.);
+        let open =
+            (1. - s.soil.sand / 0.35).clamp(0., 1.) * (1. - 0.95 * s.soil.pan) * (1. - 0.97 * mire);
         Ground {
             height: s.height_m,
             normal,
             crest: s.crest,
             face: s.face.max(s.loose),
-            loose: (s.loose * rests.max(heaps) * snow).max(thin * lone) * open,
+            loose: (s.loose * rests.max(heaps) * snow)
+                .max((thin * (1. - 0.8 * s.soil.lava)).max(torn) * lone)
+                * open,
         }
     }
 }
@@ -179,7 +229,7 @@ pub fn rocks(input: &str) -> Result<String, String> {
     let patch = w.land.as_ref().ok_or("no ground mesh at sea")?;
     let a = air(&w, patch)?;
     Ok(serde_json::json!({
-        "names": beds(&w).map(|b| b.0),
+        "names": beds(&w).iter().map(|b| b.0).chain(["basalt", "ice"]).collect::<Vec<_>>(),
         "air": {
             "pressure_pa": a.pressure_pa, "oxygen": a.oxygen, "liquid_m_y": a.liquid_m_y,
             "dust": a.dust, "dust_tone": a.dust_tone, "life": a.life,
@@ -194,20 +244,20 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
     let seed = w.planet.definition().seed;
     // The browser draws the same skin up close, with the same names for noise.
     let paint = |i: usize| {
-        let name = beds[i].0;
+        let name = beds.get(i).map_or("basalt", |b| b.0);
         let make = all
             .iter()
             .find(|m| m.0.name == name)
             .map_or(skin::PLAIN, |m| m.0);
         (skin::sub(seed, i as u32), make, skin::weather(sky, &make))
     };
-    let paints = [0, 1, 2].map(paint);
+    let paints = [0, 1, 2, LAVA].map(paint);
     let key = child(u64::from(seed), 0x7374);
     // Stones are laid out in metres from the site, so each site needs its own lot.
     let lot = w.key.place.map_or(key, |place| {
         place.iter().fold(key, |lot, &v| child(lot, i64::from(v)))
     });
-    let tones = [0, 1, 2].map(|i: usize| {
+    let tones = [0, 1, 2, LAVA].map(|i: usize| {
         let mut sum = [0.; 3];
         for t in 0..48 {
             let k = child(key, 900 + t);
@@ -217,7 +267,7 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
                 sunk: 0.2,
                 travel: 0.2,
             };
-            let stone = Stone::new(k, i, &beds[i].1, 0.03, rest);
+            let stone = Stone::new(k, i, &beds[i.min(2)].1, 0.03, rest);
             let d = |n| skin::draw(k as u32, n) - 0.5;
             let n = unit([d(1), 0.7, d(2)]);
             let c = colour(
@@ -236,6 +286,7 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
     });
     Ok(Field {
         rubble: Rubble::new(lot, &beds.map(|b| b.1), LARGEST_M),
+        lot,
         nest: Nest::default(),
         paints,
         tones,
@@ -246,7 +297,9 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
 /// Larger stones get more cells, though not in proportion.
 fn shape(stone: &Stone, least: f64) -> (Mesh, f64, f64) {
     let wide = 2. * stone.half;
-    let across = 2.2 * (wide / least).max(1.).powf(0.6);
+    // A slab of ice gets few more of them than the widest rock, so that a ship
+    // can meet it without a pause.
+    let across = 2.2 * (wide.min(1.3 * LARGEST_M) / least).max(1.).powf(0.6);
     let cell_m = wide / across;
     let half = (stone.reach() / cell_m).ceil() as i32;
     let size = f64::from(half) * cell_m;
@@ -450,13 +503,19 @@ pub fn gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
     let Some(Field { rubble, tones, .. }) = nest.as_ref() else {
         return Err("no loose rock".into());
     };
+    let mut soil = Soil::default();
     let mut out = Vec::with_capacity((4 * MAP * MAP) as usize);
     for j in 0..MAP {
         for i in 0..MAP {
             let at = |c: i32, k: i32| (f64::from(c + k - MAP / 2) + 0.5) * MAP_M;
             let (px, pz) = (at(x, i), at(z, j));
             let (share, _) = rubble.hidden(&land, px, pz, LEAST_M / 3.);
-            out.extend(tones[rubble.rock(px, pz)].map(|v| v.round() as u8));
+            // Lava has no edge finer than this, and the ground is dear to ask.
+            if i % 8 == 0 {
+                soil = patch.relief(SPACING_M, RELIEF_M)?.stand(px + 12., pz)?.soil;
+            }
+            let rock = made_of(rubble.rock(px, pz), &soil, (j * MAP + i) as u32);
+            out.extend(tones[rock].map(|v| v.round() as u8));
             out.push((clamp(share) * 255.).round() as u8);
         }
     }
@@ -492,17 +551,12 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
     if nest.is_none() {
         *nest = Some(field(&w, patch)?);
     }
-    let Some(Field {
-        rubble,
-        nest,
-        paints,
-        ..
-    }) = nest.as_mut()
-    else {
+    let Some(field) = nest.as_mut() else {
         return Err("no loose rock".into());
     };
     let least = LEAST_M * f64::from(1_u32 << level);
-    let mut found = rubble.lying(nest, &land, low, low.map(|v| v + size), least);
+    let mut found = land.lying(field, low, low.map(|v| v + size), least);
+    let paints = &field.paints;
     if found.len() > usize::from(u16::MAX) {
         return Err("too many stones".into());
     }
@@ -542,6 +596,10 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
             .iter()
             .fold(0_f64, |top, v| top.max(over(place(v))));
         let (first, row) = (out.indices.len(), (rows.len() / ROW) as u16);
+        let s = patch.relief(SPACING_M, RELIEF_M)?.stand(c[0], c[2]);
+        let made = s.as_ref().map_or(stone.rock, |s| {
+            made_of(stone.rock, &s.soil, stone.key as u32)
+        });
         let sides = out.add(
             &m,
             row,
@@ -549,7 +607,10 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
             |t| t.iter().any(|&q| over(q) > deep),
             |v, q| {
                 let h = over(q);
-                let rock = &paints[stone.rock];
+                // The browser paints ice by itself.
+                let Some(rock) = paints.get(made) else {
+                    return [205, 222, 234, 150];
+                };
                 colour(
                     rock,
                     stone,
@@ -568,10 +629,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
             span[0].min(c[1] - stone.reach() - 1.),
             span[1].max(c[1] + stone.reach()),
         ];
-        let s = patch
-            .relief(SPACING_M, RELIEF_M)?
-            .stand(c[0], c[2])
-            .map_or([0.; 2], |s| [s.cover.snow, s.moisture]);
+        let s = s.map_or([0.; 2], |s| [s.cover.snow, s.moisture]);
         let key = stone.key as u32;
         rows.extend(
             [
@@ -585,7 +643,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
             .chain([
                 f64::from(key & 0xffff),
                 f64::from(key >> 16),
-                stone.rock as f64,
+                made as f64,
                 2. * stone.half,
                 ground.normal[0],
                 ground.normal[2],
@@ -668,7 +726,7 @@ pub(super) fn boulders(
     let near = |c: &[f64; 3]| (c[0] - at[0]).hypot(c[1] - at[1]) < reach + c[2];
     let round = |s: &Stone| [s.centre[0], s.centre[2], s.half];
     // The middle of a rock may lie outside, with its side within reach.
-    let far = reach + LARGEST_M / 2.;
+    let far = reach + LARGEST_M.max(seracs::WIDEST_M) / 2.;
     let found = around(w, at.map(|v| v - far), at.map(|v| v + far), least)?;
     Ok(found.iter().map(round).filter(near).collect())
 }
@@ -682,10 +740,10 @@ fn around(w: &World, low: [f64; 2], high: [f64; 2], least: f64) -> Result<Vec<St
     if nest.is_none() {
         *nest = Some(field(w, patch)?);
     }
-    let Some(Field { rubble, nest, .. }) = nest.as_mut() else {
+    let Some(field) = nest.as_mut() else {
         return Ok(vec![]);
     };
-    Ok(rubble.lying(nest, &land, low, high, least))
+    Ok(land.lying(field, low, high, least))
 }
 
 #[cfg(test)]
@@ -804,5 +862,59 @@ mod tests {
             }
             assert!(count > 20, "{theme} {seed}: only {count} stones");
         }
+    }
+
+    /// A glacier that drops off its plateau.
+    const GLACIER: &str =
+        r#"{"theme":"ice","seed":2026,"port":false,"globe":true,"place":[69815000,-157142800]}"#;
+    fn towers(low: [f64; 2], side: f64, least: f64) -> Vec<Stone> {
+        let w = read(GLACIER).unwrap();
+        let mut found = around(&w, low, low.map(|v| v + side), least).unwrap();
+        found.retain(|s| s.rock == ICE);
+        found.sort_by_key(|s| s.key);
+        found
+    }
+    #[test]
+    fn an_icefall_stands_in_towers_that_are_rooted() {
+        let all = towers([-2650., 150.], 300., 4.);
+        assert!(all.len() > 150, "{}", all.len());
+        let w = read(GLACIER).unwrap();
+        let land = Land::new(&w, w.land.as_ref().unwrap());
+        let mut high = 0_f64;
+        for s in &all {
+            let ground = land.height(s.centre[0], s.centre[2]);
+            high = high.max(s.centre[1] + 0.8 * s.half - ground);
+            assert!(s.centre[1] - 0.7 * s.half < ground, "a tower floats");
+            assert!(2. * s.half <= seracs::WIDEST_M);
+        }
+        assert!(high > 6., "{high}");
+        // Level ice stays whole.
+        for s in towers([-3000., 600.], 400., 1.) {
+            let h = |x: f64, z: f64| land.height(s.centre[0] + x, s.centre[2] + z);
+            let fall = (h(-24., 0.) - h(24., 0.)).hypot(h(0., -24.) - h(0., 24.)) / 48.;
+            assert!(fall > 0.2, "{fall}");
+        }
+    }
+    #[test]
+    fn every_tile_finds_the_same_towers() {
+        let whole = towers([-2560., 256.], 128., 3.);
+        let mut parts: Vec<_> = (0..64)
+            .flat_map(|k| {
+                let at = [k % 8, k / 8].map(|v| f64::from(v) * 16.);
+                towers([at[0] - 2560., at[1] + 256.], 16., 3.)
+            })
+            .collect();
+        parts.sort_by_key(|s| s.key);
+        let keys = |v: &[Stone]| v.iter().map(|s| s.key).collect::<Vec<_>>();
+        assert!(whole.len() > 40, "{}", whole.len());
+        assert_eq!(keys(&whole), keys(&parts));
+    }
+    #[test]
+    fn a_ship_meets_the_tower_that_is_drawn() {
+        let tower = towers([-2560., 256.], 128., 16.).remove(0);
+        let start = std::time::Instant::now();
+        let hull = Lump(tower).obstacle();
+        println!("a wide tower is solid after {:?}", start.elapsed());
+        assert!(hull.is_ok());
     }
 }

@@ -1,10 +1,17 @@
 // Work in relative radiance here, converting back to the scene's display
 // encoding once, after the cloud, sun and intervening air have been combined.
+/** Needs `tick`. */
+export const cloudShift = `
+// Gradient noise that steps by the golden ratio from frame to frame.
+float cloudShift(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);}
+`
 /** The clouds in one direction, lit by the hour and the haze of the place. */
 export const cloudBank = `
 uniform vec4 opticalColumn,cloudDeck;
 uniform vec2 cloudOrigin;
 uniform vec3 groundHaze;
+// How far away the clouds of the last look are on average, km.
+float bankAway;
 vec4 bankAt(vec3 d,float shift){
   float altitude=height*.001,cloud=sat(climate.x),rain=sat(climate.y);
   float day=smoothstep(-.14,.15,sun.y);
@@ -15,15 +22,57 @@ vec4 bankAt(vec3 d,float shift){
   vec3 beam=(sunlight*day+warm*.92);
   vec3 above=mix(vec3(.0034,.0048,.0085),mix(vec3(.21,.3,.43),vec3(.2,.215,.235),wet),day)+warm*.12;
   vec3 below=groundHaze*groundHaze*.13*day;
-  float away;
   vec3 still=vec3(cloudOrigin.x,altitude,cloudOrigin.y);
-  return allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),away);
+  return allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),bankAway);
 }
-// Gradient noise that steps by the golden ratio from frame to frame.
-float cloudShift(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);}
+${cloudShift}
+`
+/** Ice high up, in strands that fall and trail behind the wind. */
+export const iceLight = `
+// Light of the ice, by the height of the sun.
+vec3 iceLight(float up){return vec3(.724,.812,.929)*smoothstep(-.14,.15,up)+vec3(.25,.058,.016)*exp(-abs(up+.031)*14.)*smoothstep(-.16,-.04,up);}
+`
+export const highIce = `
+${iceLight}
+uniform float cloudHigh;
+float iceOver(vec3 d,float shift){
+  float altitude=height*.001,e=d.y,cloud=sat(climate.x),rain=sat(climate.y);
+  if(cloudHigh==0.||altitude>44.||rain>=1.&&altitude<8.)return 0.;
+  // Nothing of it shows through the ground.
+  if(altitude<8.&&e<0.&&e*e*planetKm>2.*altitude)return 0.;
+  vec2 from=cloudOrigin-advection.xz*1.37;
+  // Every strand bends the same way through its whole height.
+  float middle=9.4-altitude,flat_=e*e+2.*middle/planetKm;
+  float away=flat_>0.?2.*abs(middle)/(abs(e)+sqrt(flat_)):60.;
+  float warp=1.36*fbm((from+d.xz*min(away,190.))*vec2(.092,.292)*2.8),all=0.;
+  for(int i=0;i<4;i++){
+    float H=8.8+.35*(float(i)+shift),rise=H-altitude,bent=e*e+2.*rise/planetKm;
+    if(bent<=0.||rise<0.&&e>=0.)continue;
+    // Where the ray meets this height, over a round planet.
+    float t=2.*abs(rise)/max(1e-4,(rise>0.?e:-e)+sqrt(bent));
+    // What the lens is in stays soft in front of it. Far below, the ice of the
+    // whole planet takes over.
+    float near=smoothstep(.05,1.6,t)*(rise>0.?1.-smoothstep(45.,190.,t):1.-smoothstep(40.,60.,t));
+    if(near<=0.)continue;
+    // Falling ice lags behind its source, more the lower it is.
+    float drop=10.2-H;
+    vec2 q=(from+d.xz*t+vec2(-1.5,1.05)*drop*drop)*vec2(.092,.292)+warp;
+    float strands=fbm(q);
+    // The weather may say how much ice there is up high. Else it goes with the clouds.
+    all+=near*(cloudHigh<0.?smoothstep(.48,.815,strands)*(.143+.46*cloud)*(1.-rain):smoothstep(.72-.34*cloudHigh,1.05-.32*cloudHigh,strands)*.62*sqrt(cloudHigh));
+  }
+  // Near the ground the haze at the horizon hides it.
+  return .25*all*mix(1.-exp(-5.*max(0.,e)),1.,smoothstep(4.,9.,altitude));
+}
+// The low clouds with the ice behind them, or in front as seen from above.
+// \`much\` is what the ice covers of the whole.
+vec4 withIce(vec4 low,vec3 d,float shift,out float much){
+  float ice=iceOver(d,shift);
+  much=d.y>0.?ice*low.a:ice;
+  return vec4(low.rgb*(d.y>0.?1.:1.-ice)+iceLight(sun.y)*much,low.a*(1.-ice));
+}
 `
 export const approach = `
-uniform float cloudHigh;
 #ifndef WEBGL2
 uniform vec4 opticalColumn;
 uniform vec4 cloudDeck;
@@ -67,7 +116,13 @@ vec4 lowClouds(vec3 d,float angle){
     bank=.25*(textureLod(cloudPicture,spot+rim,0.)+textureLod(cloudPicture,spot-rim,0.)
       +textureLod(cloudPicture,spot+rim*vec2(1.,-1.),0.)+textureLod(cloudPicture,spot+rim*vec2(-1.,1.),0.));
   }
-  else bank=bankAt(d,cloudShift());
+  else{
+    float shift=cloudShift(),much;
+    bank=withIce(bankAt(d,shift),d,shift,much);
+  }
+#else
+  float much;
+  bank=withIce(bank,d,.5,much);
 #endif
   return bank;
 }
@@ -111,19 +166,10 @@ vec3 approach(vec3 d,float angle,float pixel){
     sky+=(1.-day)*.47*stars*stars*smoothstep(.04,.21,e);
   }
   sky+=(1.-day)*vec3(.00033,.00081,.00265);
-  // A sheared cirrus layer softens both the solar disc and night stars.
+  // By day the air in front outshines all but its brightest parts.
+  vec4 moonlit=e>-.02?moonLook(d,sun,pixel):vec4(0.);
+  sky=mix(sky,sky*(day+(1.-day)*(1.-moonlit.a))+moonlit.rgb*source*(1.-wet)*mix(1.,.42,day),step(.0001,moonlit.a));
   float veil=0.;
-  if(e>.05&&rain<1.){
-    vec2 upper=cloudOrigin+d.xz*max(0.,9.4-altitude)/e-advection.xz*1.37;
-    vec2 iceUV=upper*vec2(.092,.292);
-    float warp=1.36*fbm(iceUV*2.8);
-    vec2 q=iceUV+warp;
-    float strands=fbm(q);
-    // The weather may say how much ice there is up high. Else it goes with the clouds.
-    float thin=cloudHigh<0.?smoothstep(.48,.815,strands)*(.143+.46*cloud)*(1.-rain):smoothstep(.72-.34*cloudHigh,1.05-.32*cloudHigh,strands)*.62*sqrt(cloudHigh);
-    veil=thin*smoothstep(.05,.21,e);
-    sky=mix(sky,vec3(.724,.812,.929)*day+warm*.25,veil);
-  }
   // An even sheet of ice needles whitens the sky, bends light into a ring around
   // the sun at 22 degrees and leaves the sun a pale blot.
   float ice=cloudKind.z*smoothstep(-.01,.12,e);

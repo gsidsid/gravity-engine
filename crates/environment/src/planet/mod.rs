@@ -8,17 +8,20 @@
 pub mod bedrock;
 pub mod dust;
 mod ecology;
+pub mod fire;
 pub mod globe;
 mod kinds;
 mod known;
-mod landform;
+pub(crate) mod landform;
 mod layers;
+mod marsh;
 pub mod mesh;
 mod patch;
 pub mod place;
+pub mod polar;
 mod road;
 pub mod rubble;
-mod seasons;
+pub mod season;
 pub mod skin;
 mod sky;
 mod storm;
@@ -27,15 +30,18 @@ mod weather;
 
 use crate::{column::Column, medium::Medium};
 pub use ecology::Cover;
+use fire::Fire;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
-    Cold, Dunes, Faults, Glaciers, History, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand,
-    Scarps, Shape, Shores, Volcanoes,
+    Basins, Cold, Crust, Dunes, Faults, Glaciers, History, Hues, Ice, Impacts, Lanes, Magma, Memo,
+    Nature, Renewed, Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes, brightness,
 };
 use landform::{HIGH_M, Land};
 pub use layers::{Layers, Middle};
 
+/// How high a hot spot lifts the floor of the sea, as a share of the relief.
+const RISE: f64 = -0.02;
 /// Height of clay pans above the mean of a plain, in metres.
 const PAN_M: f64 = 0.;
 
@@ -48,10 +54,10 @@ pub use patch::{Contact, Detail, Face, Patch, Relief, Tile, TileKey};
 pub use place::{Place, Places};
 use road::Roadway;
 pub use road::{Network, Road};
-pub use seasons::Seasons;
+pub use season::Season;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-pub use storm::{Chance, Ground, Placed, Storm, Strike, Systems, downburst};
+pub use storm::{Chance, Ground, Pack, Placed, Storm, Strike, Systems, downburst};
 pub use weather::{Climate, Cloud, Inclemency, Weather};
 
 pub const VERSION: u16 = 1;
@@ -115,7 +121,7 @@ pub struct Definition {
     pub places: Vec<Place>,
     /// Tilt and orbit. Without them the seasons are those of the Earth.
     #[serde(default)]
-    pub seasons: Option<Seasons>,
+    pub seasons: Option<Season>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -157,6 +163,10 @@ pub struct Surface {
     /// near. Below zero the ground is under its water.
     #[serde(default = "far_above", skip_serializing_if = "is_far_above")]
     pub above_m: f64,
+    /// Depth of still water in metres, -0.5 where none is near. Between that
+    /// and zero the ground lies so little above the water that it is mud.
+    #[serde(default = "no_pool", skip_serializing_if = "is_no_pool")]
+    pub pool_m: f64,
     pub biome: Biome,
     pub cover: Cover,
     #[serde(default)]
@@ -169,6 +179,13 @@ fn far_above() -> f64 {
 }
 fn is_far_above(m: &f64) -> bool {
     *m == HIGH_M
+}
+
+fn no_pool() -> f64 {
+    marsh::DRY_M
+}
+fn is_no_pool(m: &f64) -> bool {
+    *m == marsh::DRY_M
 }
 
 #[derive(Clone, Copy)]
@@ -227,10 +244,13 @@ struct Terrain {
     face: f64,
     loose: f64,
     above: f64,
-    lava: f64,
+    crust: Crust,
     pan: f64,
+    pool: f64,
+    /// Water left by the tide, 0 to 1.
+    ebb: f64,
     /// Of a world of craters, see `Ground`.
-    tint: Option<[f64; 3]>,
+    tint: Option<landform::Tint>,
 }
 
 impl Terrain {
@@ -247,7 +267,9 @@ impl Terrain {
         ] {
             *v *= keep;
         }
+        self.crust = self.crust.fade(keep);
         self.above = HIGH_M + (self.above - HIGH_M) * keep;
+        self.pool = marsh::DRY_M + (self.pool - marsh::DRY_M) * keep;
     }
 }
 
@@ -382,6 +404,14 @@ impl Definition {
             })
             .transpose()?;
         let places = Places::new(&self.places, self.radius_m, self.relief_m)?;
+        if let Some(w) = &self.weather {
+            let known = |name: &String| w.kinds.iter().any(|k| k.name.name() == name);
+            for f in self.places.iter().filter_map(|p| p.weather.as_ref()) {
+                if let Some(name) = f.storms.keys().find(|n| !known(n)) {
+                    return Err(format!("no storm of the kind {name:?} on this planet"));
+                }
+            }
+        }
         Ok(Planet {
             land: Perlin::new(self.seed),
             moisture: Perlin::new(self.seed ^ 0x3f01_4852),
@@ -482,8 +512,10 @@ impl Planet {
             face: 0.,
             loose: 0.,
             above: HIGH_M,
-            lava: 0.,
+            crust: Crust::default(),
             pan: 0.,
+            pool: marsh::DRY_M,
+            ebb: 0.,
             tint: None,
         }
     }
@@ -516,7 +548,10 @@ impl Planet {
     pub fn plain_m(&self, direction: Vec3) -> f64 {
         let (base, shelf) = self.level(direction);
         let shape = self.spec.landform;
-        self.spec.relief_m * shape.map_or(base, |s| self.footing(base, shelf, s))
+        self.spec.relief_m
+            * shape.map_or(base, |s| {
+                self.footing(base, shelf, self.fire(direction).swell, s)
+            })
     }
     fn shelf(&self, n: Vec3) -> f64 {
         let d = &self.spec;
@@ -541,8 +576,15 @@ impl Planet {
     fn base(&self, shelf: f64, w: Vec3) -> f64 {
         0.022 + 0.093 * shelf + 0.017 * noise(&self.moisture, w * 3.5)
     }
+    /// The fire below a place on a globe.
+    fn fire(&self, n: Vec3) -> Fire {
+        let d = &self.spec;
+        d.globe.map_or(Fire::default(), |g| {
+            g.fire(d.seed, d.radius_m, (n * d.radius_m).into())
+        })
+    }
     /// The plain that eroded land stands on, as a share of the relief.
-    fn footing(&self, base: f64, shelf: f64, shape: Shape) -> f64 {
+    fn footing(&self, base: f64, shelf: f64, swell: f64, shape: Shape) -> f64 {
         if self.dry() {
             // No sea to be the lowest place. Lift the plains, so that the
             // deepest crater or canyon still has a floor.
@@ -552,6 +594,12 @@ impl Planet {
             // Towards a coast the land sinks as it is, so the sea runs up the
             // valleys first and leaves the spurs as headlands and islands.
             let shore = base - 0.35 * (1. - fade(shelf / 0.19)) - 1.5 * (-shelf).max(0.);
+            // Hot crust lifts the floor of the sea, so its volcanoes reach the air.
+            let shore = if swell > 0. && shore < RISE {
+                shore + (RISE - shore) * swell
+            } else {
+                shore
+            };
             if !shape.drained {
                 return shore;
             }
@@ -565,15 +613,18 @@ impl Planet {
     }
 
     /// Mean of a summer day at the height of the plains.
-    fn plain_k(&self, n: Vec3) -> f64 {
+    fn natural_k(&self, n: Vec3) -> f64 {
         let (d, c) = (&self.spec, &self.spec.climate);
         let cold = match d.globe {
             Some(g) => g.cold(d.seed, d.radius_m, (n * d.radius_m).into()),
             None => n.z * n.z,
         };
         let summer = d.seasons.map_or(0., |s| s.summer(n.z));
-        self.places
-            .kelvin(n, c.equator_k + (c.pole_k - c.equator_k) * cold + summer)
+        c.equator_k + (c.pole_k - c.equator_k) * cold + summer
+    }
+    /// The same, with what was set by hand.
+    fn plain_k(&self, n: Vec3) -> f64 {
+        self.places.kelvin(n, self.natural_k(n))
     }
 
     /// Water that falls here, before the shape of the land moves it.
@@ -628,7 +679,7 @@ impl Planet {
     fn carried(&self, g: Globe, n: Vec3) -> f64 {
         let d = &self.spec;
         let (seed, r) = (d.seed, d.radius_m);
-        let seasons = d.seasons.unwrap_or(Seasons::EARTH);
+        let seasons = d.seasons.unwrap_or(Season::EARTH);
         g.brought(
             |sine| seasons.rising(sine),
             |p| fade((0.03 - self.shelf(Vec3::from(p) / r)) / 0.08),
@@ -674,13 +725,17 @@ impl Planet {
         let n = direction;
         let kelvin = self.plain_k(n) + self.patchy_k(n);
         let yearly_k = self.yearly_k(n, kelvin, kelvin);
-        let share = Globe::packed(yearly_k);
-        // It grows with the root of the cold, because it keeps the warmth in.
-        [share, share * 0.5 * (271.3 - yearly_k).max(0.).sqrt()]
+        let pack = polar::pack(yearly_k);
+        [pack.share, pack.thick_m]
     }
     /// Warm and cold stretches of a climate.
     fn patchy_k(&self, n: Vec3) -> f64 {
         3.5 * noise(&self.moisture, n * 9.7)
+    }
+
+    /// How crowded and how old the volcanoes around a place are.
+    pub fn fire_at(&self, direction: Vec3) -> Result<Fire, String> {
+        Ok(self.fire(Chart::new(direction, self.spec.radius_m)?.up))
     }
 
     /// Mean of the year where a summer day has a mean of `kelvin`. Winters
@@ -694,12 +749,14 @@ impl Planet {
         kelvin - 2. - 17. * fade(cold / 0.5)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn soil(
         &self,
         field: Vec3,
         kelvin: f64,
         plain_k: f64,
-        [ice, sand, pan, lava]: [f64; 4],
+        [ice, sand, pan]: [f64; 3],
+        (crust, raw, dark, beach, stained): (Crust, f64, f64, f64, f64),
         cover: Cover,
         moist: f64,
     ) -> Soil {
@@ -717,7 +774,7 @@ impl Planet {
         let at = field.into();
         let arid = 1. - fade((moist - 0.1) / 0.3);
         let rust = g.iron(d.seed, d.radius_m, at);
-        let fresh = fade(lava / 20.);
+        let raw = raw * (1. - ice) * (1. - 0.8 * sand);
         // Warm rain leaches everything but iron. Cold bogs keep it dissolved.
         let warm = fade((kelvin - 288.) / 12.);
         let iron = (0.15 + 0.6 * warm) * rust + 0.35 * arid * rust * warm + 0.12 * warm;
@@ -727,14 +784,40 @@ impl Planet {
         let coarse = 0.36 + 0.34 * arid * (1. - warm * 0.2) + 0.3 * cover.stone;
         Soil {
             sulfur: 0.,
-            iron: to(to(iron, 0.35 * iron, pan), 0.08, fresh).clamp(0., 1.),
-            pale: to(to(to(pale, 0.72, pan), 0.62, sand), 0.04, fresh).clamp(0., 1.),
-            grain: to(to(coarse, 0.05, pan), 0.62, sand).clamp(0., 1.),
+            hue: None,
+            // Basalt rusts with age. Hot cinders rusted as they fell.
+            iron: to(
+                to(iron, 0.35 * iron, pan.max(dark * sand)),
+                (0.06 + 0.5 * crust.age * warm).max(0.95 * crust.red),
+                raw,
+            )
+            .clamp(0., 1.),
+            // Sand near volcanoes is ground lava, and black.
+            pale: to(
+                to(
+                    to(to(pale, 0.72, pan), 0.62 - 0.56 * dark, sand),
+                    0.03 + 0.2 * crust.age + 0.1 * crust.heat + 0.4 * stained,
+                    raw,
+                ),
+                0.05,
+                beach,
+            )
+            .clamp(0., 1.),
+            grain: to(
+                to(to(coarse, 0.05, pan), 0.62, sand),
+                0.95 - 0.2 * crust.ash,
+                raw,
+            )
+            .clamp(0., 1.),
             depth: ((0.16 + 0.75 * plants + 0.2 * cover.scrub) * (1. - cover.stone)).clamp(0., 1.),
             pan,
             ice,
             sand,
             yearly_k,
+            lava: raw,
+            rough: crust.rough,
+            ash: crust.ash,
+            heat: crust.heat * raw,
         }
     }
 
@@ -742,9 +825,9 @@ impl Planet {
     fn eroded(
         &self,
         n: Vec3,
-        [base, shelf]: [f64; 2],
+        [base, shelf, swell]: [f64; 3],
         shape: Shape,
-        [open, bedded, arid, spare, sheet]: [f64; 5],
+        [open, bedded, arid, spare, sheet, dry]: [f64; 6],
         spacing: f64,
         memo: &mut Memo,
     ) -> Terrain {
@@ -757,18 +840,20 @@ impl Planet {
             radius_m: d.radius_m,
             globe: d.globe,
             places: &self.places,
+            dry,
             // The plain at another place. Only rivers look away from here.
             plain: &|at| {
                 let n = Vec3::from(at) / d.radius_m;
                 let (base, shelf) = self.level(n);
-                d.relief_m * self.footing(base, shelf, shape)
+                let swell = self.fire(n).swell;
+                d.relief_m * self.footing(base, shelf, swell, shape)
             },
         };
         // Near the limit of the relief the ground bends towards it, so the
         // highest peak of any seed keeps its shape and is not cut flat.
-        let ground = self.footing(base, shelf, shape);
+        let ground = self.footing(base, shelf, swell, shape);
         let field = (n * d.radius_m).into();
-        let g = land.ground(memo, field, d.relief_m * ground, [open, bedded], spacing);
+        let mut g = land.ground(memo, field, d.relief_m * ground, [open, bedded], spacing);
         let share = ground + g.height.v / d.relief_m;
         let over = (share - 0.7).max(0.) / 0.3;
         let share = share.min(0.7) + 0.3 * over / (1. + over);
@@ -780,7 +865,28 @@ impl Planet {
             share.max(0.)
         };
         let height = d.relief_m * share;
-        let strand = shape.shores.map(|s| s.wear(d.seed, field, height));
+        let strand = shape.shores.map(|s| match d.globe {
+            Some(_) => {
+                // How the coast falls as a whole, not this side of a dune or the
+                // floor of this valley.
+                let fall = if s.reaches(height) {
+                    let here = (land.plain)(field);
+                    let away = if n.z.abs() < 0.9 {
+                        Vec3::z()
+                    } else {
+                        Vec3::x()
+                    };
+                    let e = n.cross(&away).normalize();
+                    let u = n.cross(&e);
+                    let rise = |t: Vec3| (land.plain)(((n * d.radius_m) + t * 400.).into()) - here;
+                    rise(e).hypot(rise(u)) / 400.
+                } else {
+                    1.
+                };
+                s.carve(d.seed, field, height, fall)
+            }
+            None => s.wear(d.seed, field, height),
+        });
         let height = strand.map_or(height, |s| s.height_m);
         // Loose stone and soil cannot rest above their angle of repose. Spurs
         // are swept bare a little earlier, hollows fill first.
@@ -788,21 +894,50 @@ impl Planet {
         let slope = strand.map_or(slope, |s| slope * s.slope);
         // Water brings fine clay to the lowest ground of a dry plain and leaves
         // it there, level, when it dries. The level hardly changes over a day's
-        // walk, so what lies below it is filled.
+        // walk, so what lies below it is filled. Dunes wander over the clay and
+        // stand on it. They keep their height.
         let dry = arid * fade((shelf - 0.05) / 0.1);
-        let (mut height, mut slope, mut pan) = (height, slope, 0.);
+        let (mut height, mut slope, mut pan, mut filled) = (height, slope, 0., 0.);
         if dry > 0. {
             let own = noise(&self.moisture, n * (d.radius_m / 47_000.));
             let full = d.relief_m * (0.022 + 0.093 * shelf + 0.004 * own) + PAN_M;
-            let gap = full - height;
+            let gap = full - (height - g.piled);
             let fill = 0.5 * (gap + (gap * gap + 0.09).sqrt());
-            height += dry * fill;
+            filled = dry * fill;
+            height += filled;
             // Clay lies in every small hollow. Samples far apart see the mean.
             let blur = 0.04 * (memo.seen_m() - 150.).max(0.);
             // Only the end of a drainage gets enough of it to stay bare.
             let lake = d.globe.map_or(1., |g| g.salty(d.seed, d.radius_m, field));
-            pan = dry * lake * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur));
+            pan = dry * lake * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur)) * (1. - g.sand);
             slope *= 1. - pan;
+        }
+        // Clay fills a dry coast to a level as well, and the tide wets its edge.
+        let level = pan.max(strand.map_or(0., |s| s.flat));
+        let ebb = match shape.shores {
+            Some(s) if d.globe.is_some() && level > 0. => level * s.ebb(d.seed, field, height),
+            _ => 0.,
+        };
+        // Where more rain falls than the air takes back, water stands in the same
+        // low ground all year.
+        let mut pool = marsh::DRY_M;
+        let plain = fade((shelf - 0.02) / 0.06);
+        if d.globe.is_some() && spare > 0. && plain > 0. {
+            let own = noise(&self.moisture, n * (d.radius_m / 47_000.));
+            let full = d.relief_m * (0.022 + 0.093 * shelf + 0.004 * own);
+            // Towards drier land and the sea the level comes down below all
+            // ground, or the flood would end in a wall. Water only stands where
+            // the level is level.
+            let share = plain * fade(spare / 0.1);
+            let level = marsh::level(full + 9., share);
+            let wet = marsh::flood(d.seed, field, height, level, spacing);
+            // Land that the marsh has raised is no longer a beach.
+            filled += (wet.height_m - height).max(0.);
+            height = wet.height_m;
+            slope *= wet.slope;
+            pool = marsh::DRY_M + (wet.pool_m - marsh::DRY_M) * fade((share - 0.75) / 0.15);
+            // Peat and mud bury fallen rock.
+            g.loose *= 1. - fade((pool - marsh::DRY_M) / 0.4);
         }
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
         // Snow that never melts buries land under one smooth dome of ice, from
@@ -820,6 +955,8 @@ impl Planet {
                 height += 0.5 * (gap + (gap * gap + 80.).sqrt()) * fade(top / 9.);
             }
             slope *= 1. - buried;
+            // What stood in the hollows is part of the ice.
+            pool = marsh::DRY_M + (pool - marsh::DRY_M) * (1. - buried);
         }
         let g = landform::Ground {
             crest: g.crest * (1. - buried),
@@ -862,12 +999,17 @@ impl Planet {
         // Wide coasts are level for miles, and wet only along the water itself.
         let reach_m = if d.globe.is_some() { 1.5 } else { 7. };
         let bank = bank + (1. - bank) * (1. - fade(g.above_m / reach_m));
+        let bank = bank.max(fade((pool - marsh::DRY_M) / 0.4));
         // The sea takes what glaciers and wind bring down to it.
         let (ice, till, sand) = if height > 0. {
             (
                 fade(g.ice / 4.).max(buried),
                 g.till.clamp(0., 1.) * (1. - buried),
-                g.sand.max(strand.map_or(0., |s| s.sand)) * (1. - buried),
+                // Clay that lifts low land above the reach of the waves buries
+                // their sand.
+                g.sand
+                    .max(strand.map_or(0., |s| s.sand) * (1. - fade((filled - 0.5) / 2.5)))
+                    * (1. - buried),
             )
         } else {
             (0., 0., 0.)
@@ -884,12 +1026,18 @@ impl Planet {
             sand,
             face: g.face,
             above: g.above_m,
-            lava: g.lava,
+            crust: if height > 0. {
+                g.crust.fade(1. - buried)
+            } else {
+                Crust::default()
+            },
             pan,
+            pool,
+            ebb,
             tint: g.tint,
             // Ice hides fallen rock and carries its own.
             loose: if height > 0. {
-                (g.loose * (1. - ice)).max(till)
+                (g.loose.max(strand.map_or(0., |s| s.loose)) * (1. - ice)).max(till)
             } else {
                 0.
             },
@@ -926,6 +1074,7 @@ impl Planet {
             0.5
         };
         let base = self.base(shelf, w);
+        let fire = self.fire(n);
         let climate = d.climate;
         let plain_k = self.plain_k(n);
         let rain = self.rain(n, w);
@@ -944,13 +1093,17 @@ impl Planet {
                         open * arid * g.sandy(d.seed, d.radius_m, at),
                         g.bedded(d.seed, d.radius_m, at, rain),
                         arid * fade((plain_k - 279.) / 6.),
-                        rain - need - 0.12,
-                        Globe::sheet(plain_k),
+                        // Water that never thaws is ice, not a pool.
+                        (rain - need - 0.12).min(0.05 * (plain_k - 273.)),
+                        // A cold place set by hand gets snow, not a sheet of ice.
+                        Globe::sheet(self.natural_k(n)),
+                        // Frost breaks rock and fills the valleys of cold land.
+                        (1. - fade((rain - need + 0.2) / 0.2)) * fade((plain_k - 277.) / 8.),
                     ]
                 }
-                None => [open, 1., 0., 0., 0.],
+                None => [open, 1., 0., 0., 0., 0.],
             };
-            self.eroded(n, [base, shelf], shape, kind, spacing, memo)
+            self.eroded(n, [base, shelf, fire.swell], shape, kind, spacing, memo)
         } else {
             self.ridged(w, base, shelf_gain, field, broken)
         };
@@ -1002,8 +1155,10 @@ impl Planet {
             face,
             mut loose,
             above,
-            lava,
-            pan,
+            pool,
+            ebb,
+            mut crust,
+            mut pan,
             tint,
         } = t;
         // Roots reach the water under a valley floor.
@@ -1040,7 +1195,11 @@ impl Planet {
             Biome::Dune
         } else if moisture < 0.47 {
             Biome::Steppe
-        } else if temperature > 295. && moisture > 0.74 {
+        } else if temperature > 295.
+            && moisture > 0.74
+            && (d.globe.is_none()
+                || Globe::frostless(temperature, self.yearly_k(n, temperature, plain_k)))
+        {
             Biome::Rainforest
         } else {
             Biome::Woodland
@@ -1059,12 +1218,81 @@ impl Planet {
                 d.air.layers.is_empty(),
             )
         };
-        // Young lava has no soil yet. Rain makes some within an age.
-        let cover = if d.globe.is_some() && lava > 0. {
-            cover.under(
-                0.,
-                fade(lava / 12.) * (1. - 0.6 * fade((moisture - 0.35) / 0.4)),
-            )
+        let mut dark = 0.;
+        // Between the cones wide plains lie under the ash of them all.
+        if fire.share > 0. && height > 0. {
+            let at = field.into();
+            let at = globe::wave(d.seed, 26, at, 27_000.).v
+                + 0.5 * globe::wave(d.seed, 27, at, 7100.).v
+                + 0.2 * globe::wave(d.seed, 28, at, 1300.).v
+                + 0.12 * (stand - 0.5);
+            // Each cloud of it fell somewhere else and ended in a thin edge.
+            let ash = fade((fire.share + 0.4 * at - 0.2) / 0.3) * fade((at + 0.03) / 0.16);
+            dark = fade((fire.share + 0.6 * at - 0.22) / 0.35);
+            let level = 1. - fade((outcrop - 0.1) / 0.4);
+            let fallen = Crust {
+                lava: 1.,
+                age: fire.age,
+                rough: 0.5,
+                ash: 1.,
+                ..Crust::default()
+            };
+            crust = crust.under(fallen, ash * (1. - 0.6 * fire.runny) * level);
+            // And others were flooded by lava from long cracks.
+            let flood = fade((fire.share - 0.35 * at - 0.3) / 0.3) * fade((-at - 0.1) / 0.1);
+            if flood > 0. {
+                let kind = globe::wave(d.seed, 29, field.into(), 2900.).v
+                    + 0.3 * globe::wave(d.seed, 30, field.into(), 610.).v;
+                let runs = Crust {
+                    lava: 1.,
+                    age: (fire.age + 0.5 * globe::wave(d.seed, 31, field.into(), 6100.).v)
+                        .clamp(0., 1.),
+                    rough: 0.1 + 0.8 * fade((kind + 0.12) / 0.16),
+                    ..Crust::default()
+                };
+                crust = crust.under(runs, flood * level * (1. - crust.lava));
+            }
+            pan *= 1. - ash;
+            // Steam finds its way out in single places.
+            let patch = globe::wave(d.seed, 32, field.into(), 640.).v;
+            crust.heat *= fade((broken + 0.7 * patch - 0.36) / 0.5);
+        }
+        // Water runs away through cinders and the cracks of a fresh flow.
+        let thirsty = crust.lava * crust.ash.max(1. - crust.age);
+        let pool = marsh::DRY_M + (pool - marsh::DRY_M) * (1. - thirsty);
+        let cover = if pool > marsh::DRY_M {
+            let wood = marsh::wood(d.seed, field.into(), temperature, pool) * cover.riparian;
+            Cover {
+                forest: cover.forest + wood,
+                riparian: cover.riparian - wood,
+                ..cover
+            }
+        } else {
+            cover
+        };
+        // New rock has no soil. Rain and roots make some, sooner where it is
+        // warm and wet, and in the cracks and hollows first.
+        let green = fade(
+            (1.35 * crust.age + 0.8 * (moisture - 0.5) + 0.3 * (stand - 0.5) - 0.12 * crest - 0.3)
+                / 0.4,
+        );
+        // A wall holds no soil at any age.
+        let raw = if d.globe.is_some() {
+            crust.lava * (1. - green * (1. - fade((outcrop - 0.3) / 0.35)))
+        } else {
+            0.
+        };
+        // Waves grind lava to black sand, also where plants hide the rest of it.
+        dark = dark.max(crust.lava * (1. - 0.5 * crust.age));
+        let beach = dark
+            * fade((SEA_M + 7. + 14. * (stand - 0.5) + 5. * broken - height) / 7.)
+            * (1. - crust.bowl);
+        // The water of a crater lake rises and falls and leaves its salts.
+        let stained = crust.bowl * fade((SEA_M + 9. + 14. * (stand - 0.5) - height) / 5.);
+        let cover = if raw > 0. {
+            // Cinders lie loose like sand, lava is rock.
+            let loose = raw * crust.ash;
+            cover.under(0., raw - loose).under_sand(loose)
         } else {
             cover
         };
@@ -1114,21 +1342,26 @@ impl Planet {
             face,
             loose,
             above_m: above,
+            // No plant of the marsh grows in what the tide leaves.
+            pool_m: pool.max(marsh::DRY_M + 0.7 * ebb * (1. - ice)),
             cover,
             soil: {
                 let soil = self.soil(
                     field,
                     temperature,
                     plain_k,
-                    [ice, sand, pan, lava],
+                    [ice, sand, pan],
+                    (crust, raw, dark, beach, stained),
                     cover,
                     moisture,
                 );
                 match tint {
-                    Some([pale, iron, sulfur]) => Soil {
-                        pale,
-                        iron,
-                        sulfur,
+                    // Dust settles on old flows, and the young ones are dark.
+                    Some(tint) => Soil {
+                        pale: tint.pale * (1. - 0.45 * crust.lava * (0.75 - crust.age).max(0.)),
+                        iron: tint.iron,
+                        sulfur: tint.sulfur,
+                        hue: tint.hue,
                         ..soil
                     },
                     None => soil,
@@ -1174,6 +1407,7 @@ mod tests {
             globe: None,
             places: &Places::default(),
             plain: &|_| 0.,
+            dry: 0.,
         };
         // A long walk over new land fills a memo past its limit.
         let mut heavy = 0;

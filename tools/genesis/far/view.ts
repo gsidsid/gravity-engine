@@ -16,6 +16,7 @@ import { gardener, grove, type Near } from '../../../apps/web/src/sandbox/genesi
 import { natives } from '../../../apps/web/src/sandbox/genesis/natives'
 import { sprays } from '../../../apps/web/src/sandbox/genesis/spray'
 import { woods } from '../../../apps/web/src/sandbox/genesis/woods'
+import { bend } from '../../../apps/web/src/sandbox/land/curve'
 import { fragmentSource, vertexSource } from '../../../apps/web/src/sandbox/land/foliage'
 import { castCrowns, coverExtent } from '../../../apps/web/src/sandbox/land/scatter'
 import { treeFragment, treeVertex } from '../../../apps/web/src/sandbox/land/tree'
@@ -140,7 +141,7 @@ const size = 2048,
 castCrowns(patches as never, shade, size, sun.x, sun.y, sun.z)
 if (plain) shade.fill(0)
 const cover = new RawTexture(shade, size, size, Constants.TEXTUREFORMAT_RG, scene, true, false, 3)
-const defines = ['#define WOODLAND']
+const defines = [bend(), '#define WOODLAND']
 const uniforms = ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
 const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', 'roots', 'limbs', 'bodies', 'habits', 'records', 'plots']
 
@@ -202,13 +203,15 @@ const painted = material('Canopy', studio(crowns(cards({ vertexSource, fragmentS
 painted.setFloat('layer', 0)
 canopy.material = painted
 const world = 4101
-const far = woods(scene, patches, canopy, painted, () => material('Woods', studio(limbs(growing), 1), ['corner', 'plot']).setFloat('layer', 6), world)
+/** `dry=1` shows small plants as they stand among straw. */
+const dry = (species: number) => (species < 8 || natives[species].tree ? 0 : 0.4 * +(query.get('dry') ?? 0))
+const far = woods(scene, patches, canopy, painted, () => material('Woods', studio(limbs(growing), 1), ['corner', 'plot']).setFloat('layer', 6), world, dry)
 const hire = gardener()
 const nearMesh = new Mesh('Near', scene)
 nearMesh.alwaysSelectAsActiveMesh = true
 const nearMaterial = material('Near', studio(growing, 0), ['position', 'own', 'trait', 'treeNormal']).setFloat('layer', 6)
 const fine = query.has('fine')
-const close = grove(scene, nearMesh, nearMaterial, fine ? 14 : 110, +(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire)
+const close = grove(scene, nearMesh, nearMaterial, fine ? 14 : 110, +(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire, dry)
 nearMesh.material = nearMaterial
 
 const floor = ground()
