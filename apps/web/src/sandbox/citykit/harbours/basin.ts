@@ -15,7 +15,7 @@ import { ballast } from './ballast'
 import { dockmouth } from './dockmouth'
 import { caisson } from './stopgate'
 import { derrick } from './derrick'
-import { lining } from './tracery'
+import { wash } from './wash'
 import { prow, paint } from './sill'
 
 const mud=metal.grit(0x594e46)
@@ -68,16 +68,18 @@ export function basin(book:Book) {
 function filtration(d:Yard){
   const {box,mid}=d
   pad(d,1387,-246,710,728,-189,-128,42,d.spine,1.71)
-  pad(d,1385,-224,770,794,-129,-39,43,mud,2.96)
+  // Pull the structural wall 47 m behind the existing upper nosing.
+  // The rear bearing, ash transom seat and deck stay on their datums.
+  pad(d,1385,-247.5,770,747,-129,-39,43,mud,2.96)
   pad(d,1385,-224,767,791,-40,-17,42,manganese,.88)
   // Galvanic isolation joints between each row of refractory plates.
   if(mid)for(let i=0;i<15;i++){
     paint(d,rib,1057+i*47,-17+.009,-226,.65,694)
     paint(d,coal,1384,-17+.027,-567+48*i,681,.67)
   }
+  wash(d)
   for(let i=0;i<5;i++){
     const x=1121+i*132
-    lining(d,x,-78,172.7,127,52,4,mud,i)
     box(ink,x,-46.55,172.78,117,8.34,1.78)
     box(i===1?d.fire:d.light,x,-47,173.65,92,2.82,.63)
   }

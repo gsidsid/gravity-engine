@@ -135,7 +135,8 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
 }else if (vDiffuseUV.y>4. && vDiffuseUV.y<7. && vDiffuseUV.x<-.5 && stockRough>=0.) {
   vec3 ca,cb;
   lumenFrame(dpx,dpy,duv*vec2(-1.25,1.25),duw*vec2(-1.25,1.25),ca,cb);
-  vec2 extent=clamp(vec2(length(ca),length(cb)),.05,800.);
+  vec2 axes=max(vec2(.05),vec2(length(ca),length(cb)));
+  vec2 extent=min(axes,vec2(800.));
   vec2 mm=vec2((fract(-vDiffuseUV.x+.5)-.1)*1.25,(fract(vDiffuseUV.y)-.1)*1.25)*extent;
   vec2 sampleM=max(vec2(.00001),(abs(duv)+abs(duw))*1.25*extent);
   float px=min(sampleM.x,sampleM.y);
@@ -167,7 +168,7 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
       float bleed=1.-smoothstep(.13,2.4+8.3*veil+px,head);
       vec2 toe=(1.-smoothstep(vec2(.018),vec2(1.18)+.78*sampleM,rim))*min(vec2(1.),1.74/sampleM);
       float lip=max(toe.x,toe.y);
-      float seam=0.,repair=0.;
+      float seam=0.,repair=0.,shoulder=0.,drainage=0.;
       if(!roof){
         // A deep underside has separate service covers. On vertical
         // faces, cast lifts and replaceable folded jackets age differently.
@@ -175,20 +176,44 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
           press?vec2(11.8,20.4):vec2(15.8,14.45);
         vec2 course=mm/pitch;
         if(poured||soffit)course.x+=.5*mod(floor(course.y),2.);
-        vec2 line=abs(fract(course+.5)-.5)*pitch;
+        vec2 jointM=(fract(course+.5)-.5)*pitch;
+        vec2 line=abs(jointM);
         vec2 shadow=(1.-smoothstep(vec2(.036),vec2(.24)+.68*sampleM,line))*min(vec2(1.),.42/sampleM);
         float clear=1.-smoothstep(.11,.42,max(sampleM.x/pitch.x,sampleM.y/pitch.y));
         seam=max(shadow.x,shadow.y)*clear;
         float casting=lumenHash(floor(course)+vec2(float(stock),family)*5.61);
         repair=(casting-.5)*clear*(poured?.113:.208);
+        if(!soffit && (press||poured) && px<1.8 && clear>0.){
+          // A 70 mm seal between two 175 mm returns, recessed 30 mm in
+          // folded stock or 10 mm in concrete. Integrate the signed slope
+          // over each axis of the pixel. Opposing shoulders cancel at range.
+          float relief=clear*(1.-smoothstep(.48,1.8,px));
+          vec2 halfM=max(vec2(.028),sampleM*.5);
+          vec2 profile=(clamp(abs(jointM-halfM),.035,.21)-
+                        clamp(abs(jointM+halfM),.035,.21))/(2.*halfM);
+          vec2 tilt=profile*(resolved*relief*(press?.17:.056))/axes;
+          bump+=ca*tilt.x+cb*tilt.y;
+          if(press)shoulder=.13*seam*relief*max(abs(profile.x),abs(profile.y));
+
+          // Water leaves the joint in the course ABOVE. A staggered pour
+          // drains onto the centre of the next lift. The uppermost course
+          // collects at the real header, with a second path at the jamb.
+          float drop=min(head,(1.-fract(course.y))*pitch.y);
+          float outlet=min(rim.x,poured?.5*pitch.x-line.x:line.x);
+          float width=.19+.54*veil;
+          float runnel=(1.-smoothstep(0.,width+.55*sampleM.x,outlet))*min(1.,width/sampleM.x);
+          float reach=1.-smoothstep(.035,2.2+5.7*casting,drop);
+          float feed=smoothstep(.32,.71,.56*casting+.35*(1.-cloud)+.09*bleed);
+          drainage=relief*(.29*feed*reach*runnel*min(1.,.97/sampleM.y)-.105*(veil-.5));
+        }
       }
-      float runoff=smoothstep(.42,.865,.39*cloud+.61*veil+.19*bleed+.18*lip+.16*seam);
+      float runoff=smoothstep(.42,.865,.39*cloud+.61*veil+.19*bleed+.18*lip+.16*seam+drainage);
       float wash=resolved*runoff;
       vec3 deposit=soffit?vec3(.119,.115,.106):arid?vec3(.264,.121,.064):
         frozen?vec3(.293,.353,.417):vec3(.061,.074,.062);
       float residue=soffit?.23:arid?.228:frozen?.173:.152;
       float dark=soffit?.097:arid?.24:frozen?.21:.35;
-      albedo*=1.+resolved*(repair+.211*(cloud-.5)+.173*(veil-.5)-.31*lip-.36*seam);
+      albedo*=1.+resolved*(repair+.211*(cloud-.5)+.173*(veil-.5)-.31*lip-.36*seam+shoulder);
       albedo=mix(albedo,deposit,wash*residue)*(1.-wash*dark);
       rough=clamp(rough+resolved*(.39*repair+.091*seam)+wash*(soffit||arid?.116:frozen?.069:-.185),.084,.975);
       metal*=1.-.38*wash;
