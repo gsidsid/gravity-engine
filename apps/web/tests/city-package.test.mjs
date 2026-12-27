@@ -97,3 +97,52 @@ test('a nearby chart uses the visible port and shares the current terrain cuts a
   }
   crew.dispose()
 })
+
+test('dev and repeated builds reuse only complete bakes from the matching WASM and encoder', async (t) => {
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const { developmentRoads, releaseRoads } = await import('../scripts/releaseRoads.ts')
+  const root = mkdtempSync(join(tmpdir(), 'gravity-ports-'))
+  t.after(() => rmSync(root, { force: true, recursive: true }))
+  const pkg = join(root, 'src/pkg')
+  const simulation = join(root, 'src/sandbox/simulation')
+  const id = join(simulation, 'releasePlans.ts')
+  mkdirSync(pkg, { recursive: true })
+  mkdirSync(simulation, { recursive: true })
+  writeFileSync(join(root, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(simulation, 'roadEncoding.ts'), 'first')
+  writeFileSync(join(pkg, 'gravity_bg.wasm'), 'original')
+  writeFileSync(join(pkg, 'gravity.js'), `
+    let builds = 0
+    export function initSync() {}
+    export function planned_roads() { return new Float64Array(9) }
+    export function planned_city() { return Uint8Array.of(++builds) }
+  `)
+  const dev = () => JSON.parse(developmentRoads().load(id).slice('export default '.length))
+  async function build() {
+    const files = []
+    await releaseRoads().load.call({ emitFile: item => files.push(item) }, id)
+    return files.map(({ name, source }) => [name, digest(source)])
+  }
+  assert.deepEqual(dev(), {})
+  const cold = await build()
+  assert.equal(cold.length, 6)
+  assert.deepEqual(await build(), cold)
+  const entries = Object.values(dev())
+  assert.equal(entries.length, 3)
+  for (const entry of entries) {
+    assert.match(entry.city.url, /^\/artifacts\/port-packages\/(ice|alpine|badlands)\/districts\.bin\?v=/)
+    assert.ok(cold.some(([file, hash]) => file.startsWith('districts-') && hash === entry.city.digest))
+  }
+  writeFileSync(join(root, 'artifacts/port-packages/ice/districts.bin'), 'incomplete')
+  assert.equal(Object.keys(dev()).length, 2)
+  const newer = await build()
+  assert.equal(newer.filter(([, hash], i) => cold[i][1] !== hash).length, 1)
+  assert.equal(Object.keys(dev()).length, 3)
+  writeFileSync(join(simulation, 'roadEncoding.ts'), 'second')
+  assert.deepEqual(dev(), {})
+  writeFileSync(join(simulation, 'roadEncoding.ts'), 'first')
+  writeFileSync(join(pkg, 'gravity_bg.wasm'), 'different')
+  assert.deepEqual(dev(), {})
+})
