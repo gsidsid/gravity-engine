@@ -69,6 +69,8 @@ void main(){
   inBox=position;own=normal;turnOf=s.turn;sides=s.sides;face=chart;
   // Height over the ground in widths, snow around, the width, water around.
   rest=vec4(dot(p-s.foot,s.up)/s.name.w,s.air.x,s.name.w,s.air.y);
+  // No water wets a tower of ice. How level it stands takes that place.
+  if(frozen>.5)rest.w=s.up.y;
   seenFrom=cameraPosition-(world*vec4(p-s.sunk,1.)).xyz;
   illuminate(p,s.air.zw);
   gl_Position=s.size<=0.?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p-s.sunk,1.);
@@ -193,7 +195,7 @@ void main(){
     // Snow lies thick on the tops and has drifted into the furrows.
     float lies=smoothstep(.52,.74,round.y+.22*(relief-.5)),fill=1.-smoothstep(.2,1.5,rest.x*rest.z+1.2*(coarseOf(local.xz*.6)-.5));
     // A wide block juts out over falling ground, and its side shows there.
-    fill*=smoothstep(-.35,-.05,rest.x*rest.z);lies=max(lies,fill);
+    fill*=smoothstep(-.35,-.05,rest.x*rest.z)*smoothstep(.955,.99,rest.w);lies=max(lies,fill);
     tone=mix(tone,vec3(.86,.89,.92),lies);n=normalize(mix(n,round,.75*lies));rough=mix(rough,.8,lies);
     hold=1.;
   }

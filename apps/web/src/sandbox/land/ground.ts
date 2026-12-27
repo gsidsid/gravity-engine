@@ -307,7 +307,9 @@ void main(){
   form.full=1.;
   Rift rift=Rift(0.,vec3(0.),vec2(0.),1.,1.,0.);
   vec2 downhill=vec2(dot(n.xz,home.turn),dot(n.xz,vec2(-home.turn.y,home.turn.x)))/n.y;
-  if(oldIce>.02&&footing<4.)rift=riftAt(home,downhill,v,n,oldIce*strained(home.p,length(downhill),side.w),footing);
+  // Ice that thins out over rock has no depth to crack.
+  float thick_=smoothstep(.5,.92,oldIce);
+  if(thick_>.02&&footing<4.)rift=riftAt(home,downhill,v,n,thick_*strained(home.p,length(downhill),side.w),footing);
   vec2 lie=vec2(0.),bulk=vec2(0.),grain=vec2(0.),fleck=vec2(0.),ragged=vec2(0.);
   // Lumps with sharp dark seams, as grass that grows in tufts has.
   float tufted=0.;
@@ -905,7 +907,7 @@ void main(){
     float edge=supply*1.25+.34*kept+broken-.42;
 #ifdef GLOBE
     // Under the snow of a glacier is more ice, however steep it is.
-    float firm=smoothstep(.45,.85,lasting.y)*(1.-smoothstep(.55,.75,grade));
+    float firm=smoothstep(.45,.85,lasting.y)*(1.-smoothstep(.3,.5,grade+.12*(mid.z-.5)));
     sheds=max(sheds,firm);edge=mix(edge,max(edge,.6),firm);
 #endif
     // Sharp nearby. Far away a pixel holds snow and rock side by side.
@@ -944,6 +946,19 @@ void main(){
     ground=mix(ground,mix(vec3(.27,.36,.41),vec3(.62,.72,.76),tone),ice*.5);
   }
   ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow*(1.-.35*lip));
+  // A glacier that breaks off shows its inside: old snow in layers of about two
+  // metres, each with the dust of its summer on top.
+  float cliff=thick_*smoothstep(.12,.3,grade)*(1.-snow);
+  if(cliff>.01){
+    float at=(p.y+2.5*swell(home.p/170.).x+.35*swell(home.p/9.).y)/1.9,year=floor(at),in_=at-year,much=fract(sin(year*12.9898)*43758.5453);
+    float thin=max(footing/1.9,1e-3)*max(.3,sqrt(1.-n.y*n.y)),width=max(.03+.09*much*much,1.2*thin);
+    float line=(1.-smoothstep(width*.3,width,in_))*min(1.,(.03+.09*much*much)/width);
+    float sheet_=(scattered(vec2(at*.37,.31+.004*(p.x+p.z)),vec2(thin*.37,0.),vec2(0.,thin*.1)).z-.5)*(1.-smoothstep(.05,.2,thin));
+    float fresh=sat(.35+1.6*(broad.w-.5)+1.2*(mid.z-.5)+.9*sheet_);
+    vec3 wall_=mix(vec3(.72,.76,.78),vec3(.33,.52,.59),fresh)*(.86+.28*mid.z)*mix(1.,.8+.4*fine.z,near);
+    ground=mix(ground,mix(wall_,vec3(.36,.35,.33),line*(.15+.6*much*much)),cliff);
+    rock*=1.-cliff;living*=1.-cliff;scree*=1.-cliff;
+  }
   // Where the wind has swept old ice bare, thin tongues of snow still lie on it.
   float blue=0.,iceRough=.3;vec2 iceLean=vec2(0.);vec3 iceTone=vec3(0.);
   if(clear>-.12){

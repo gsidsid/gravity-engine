@@ -165,7 +165,12 @@ pub(super) fn standing(
                     if n == 0 && fate(net.key, net.cell(i, j), [x, z]) != Fate::Whole {
                         continue;
                     }
-                    let share = rise(ice(x, z), 0.6, 0.95);
+                    // A step in the ice, not the rock wall beside level ice.
+                    let share = [(0., 0.), (24., 0.), (-24., 0.), (0., 24.), (0., -24.)]
+                        .iter()
+                        .map(|(a, b)| ice(x + a, z + b))
+                        .fold(1., f64::min);
+                    let share = rise(share, 0.6, 0.95);
                     if share > 0.
                         && let Some(piece) = piece(&nets, n, lie, share, (i, j))
                         && 2. * piece.half >= least
@@ -199,7 +204,7 @@ fn piece(
     ];
     let grade = fall[0].hypot(fall[1]);
     // How far the ice has parted. From a cliff the towers fall.
-    let pull = share * rise(grade, LEVEL, 0.42) * (1. - rise(grade, 1.1, 1.6));
+    let pull = share * rise(grade, LEVEL, 0.42) * (1. - rise(grade, 1.5, 2.1));
     if pull < 0.06 {
         return None;
     }
