@@ -461,6 +461,8 @@ pub struct Land<'a> {
     /// Height of the plain that the land stands on, for a place in metres.
     /// Rivers follow it to the sea.
     pub plain: &'a dyn Fn(V) -> f64,
+    /// How dry the place is that is asked for, 0 to 1. See [`Land::planed`].
+    pub dry: f64,
 }
 
 /// The large form at one place, before water.
@@ -512,6 +514,8 @@ struct Rough {
     crust: Crust,
     tint: Option<[f64; 3]>,
     carved: Option<glacier::Carved>,
+    /// How much dry air and time have worn it to a plain.
+    worn: f64,
 }
 
 /// Ice at a pole.
@@ -564,6 +568,10 @@ const BLADE: f64 = 0.15;
 const RIBBED: f64 = 0.22;
 /// Height of a ledge on broken rock, as a share of its width.
 const LEDGE: f64 = 0.17;
+/// Slope of the plains that worn land leaves, against that of the hills before.
+const PLANED: f64 = 0.22;
+/// Height of one hard and one soft bed on the slopes of worn land, in metres.
+const LEDGES_M: f64 = 26.;
 /// How large the same crests are on the highest ground, against low hills.
 const HORNS: f64 = 1.2;
 
@@ -1023,11 +1031,57 @@ impl Land<'_> {
         (height, water, base)
     }
 
+    /// Old land under a dry sky, by the height and slope that water alone would
+    /// give it, how much steeper it is than before, and how much it is worn.
+    ///
+    /// Where the crust no longer rises, slopes wear back and leave a plain that
+    /// leans gently towards them. With little rain no valley cuts into that plain
+    /// again. What the slopes have not reached yet keeps its height: single
+    /// peaks, or a piece of high land with a steep edge, and more of them where
+    /// the rock is hard. Mountains that still rise keep their shape.
+    fn planed(&self, field: V, height: Grad) -> (Grad, f64, f64) {
+        let Some(globe) = self.globe.filter(|_| self.dry > 0.) else {
+            return (height, 1., 0.);
+        };
+        let gain = globe.gain(self.seed, self.radius_m, field);
+        let gain = self.places.gain(field, self.radius_m, gain);
+        let rises = ramp(gain.v, 0.2, 0.5) * globe.young(self.seed, self.radius_m, field);
+        let old = self.dry * (1. - rises);
+        if old == 0. {
+            return (height, 1., 0.);
+        }
+        let full = gain.v * self.relief_m;
+        let share = Grad {
+            v: height.v / full,
+            g: [1., 0., 0.],
+        };
+        // The plain ends equally gentle everywhere, however high the mountains
+        // were. High ones are steep already, and their edges wear back wider.
+        let low = PLANED / (1. + 2. * gain.v);
+        let least = 0.32 - 0.17 * globe.hard(self.seed, field);
+        let edge = 0.06 + 0.26 * gain.v;
+        let left = 1. - 0.45 * ramp(gain.v, 0.1, 0.6);
+        let stands = share.fade(least, least + edge).scale(left - low);
+        let part = share.times(stands.shift(low));
+        let k = 1. + old * (part.g[0] - 1.);
+        let lost = old * self.relief_m * (part.v - share.v * part.g[0]);
+        let worn = Grad {
+            v: height.v + old * (full * part.v - height.v),
+            g: add(mul(height.g, k), mul(gain.g, lost)),
+        };
+        (worn, k, old)
+    }
+
     /// Everything that shapes the land on a large scale, before rivers.
     fn rough(&self, memo: &mut Memo, field: V, plain: f64, spacing: f64) -> Rough {
         let s = self.shape;
-        let (mut height, water, base) = self.watered(memo, field, spacing);
-        let mut crest = water.crest;
+        let (height, water, mut base) = self.watered(memo, field, spacing);
+        let (mut height, steeper, worn) = self.planed(field, height);
+        let mut crest = water.crest * steeper.min(1.);
+        if worn > 0. {
+            base.up = base.up.scale(steeper);
+            base.flank *= steeper;
+        }
         let mut carved = None;
         if let Some(glaciers) = &s.glaciers {
             // Paths start from the land that water left, seen from afar.
@@ -1085,6 +1139,7 @@ impl Land<'_> {
             crust,
             tint,
             carved: carved.map(|(_, work)| work),
+            worn,
         }
     }
 
@@ -1501,6 +1556,7 @@ impl Land<'_> {
             crust,
             tint,
             carved,
+            worn,
         } = self.rough(memo, field, plain, spacing);
         let carved = s.glaciers.as_ref().zip(carved);
         let up = base.up;
@@ -1544,6 +1600,14 @@ impl Land<'_> {
                 high
             };
             height = self.beds(field, height, s.strata_m, 1.9, high);
+        }
+        if worn > 0. && LEDGES_M > 2. * spacing {
+            // Where the soil is thin on worn slopes, hard beds come out of the
+            // grass as low walls that run side by side.
+            let slope = slope_at(&height);
+            let part = ramp(slope, 0.14, 0.4) * (1. - ramp(slope, 1., 2.2));
+            let part = worn * part * (1. - ramp(lava, 0., 0.01 * self.relief_m));
+            height = self.beds(field, height, LEDGES_M, 2.4, 0.9 * part);
         }
         if let Some(scarps) = s.scarps.filter(|_| base.face > 0.) {
             // A few thick beds make the great walls, thin ones break them up.
@@ -1635,7 +1699,8 @@ impl Land<'_> {
             // than themselves, and fill that up. The bed of a glacier, the
             // flank of a volcano and ground under plants hold none.
             let wide = 2. * dunes.largest_m;
-            let mut land = self.watered(memo, field, wide).0;
+            let land = self.watered(memo, field, wide).0;
+            let mut land = self.planed(field, land).0;
             let mut supply = open * (1. - ramp(lava, 0., 0.05 * self.relief_m));
             let mut fine = old;
             if let Some((_, carved)) = &carved {
