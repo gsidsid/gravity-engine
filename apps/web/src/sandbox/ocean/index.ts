@@ -30,7 +30,6 @@ import * as traced from './surface'
 import { bend } from '../land/curve'
 import { createCascade, packPatches, patches } from './cascades'
 import { createPattern, patternSize } from './pattern'
-import { openWater } from './coast'
 import type { CoastRequest, CoastResult } from './coast.worker'
 import { likeEarth, seas, type Sea } from './liquids'
 import type { Elevations } from '../simulation/relief'
@@ -224,12 +223,13 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
       from = NaN
       asked++
       if (!land) return
-      // Open water far from any shore, until the coast is known.
+      // No shore near, and waves between those of a bay and of the open sea,
+      // until the coast is known.
       const rows = land.east.length,
         cells = new Float32Array(4 * rows * rows)
       for (let i = 0; i < cells.length; i += 4) {
         cells[i] = 2000
-        cells[i + 3] = openWater + 0.5
+        cells[i + 3] = 5000.3
       }
       show(rows, cells)
     },
