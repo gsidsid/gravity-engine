@@ -7,6 +7,7 @@ import {grid,type LandData} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
 import {farStones} from '../land/farStones.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
+import {outgoing} from '../simulation/opening.ts'
 import {portSeen,type Theme} from '../simulation/worlds.ts'
 import {goTo} from '../simulation/body.ts'
 import {seating,unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
@@ -14,10 +15,12 @@ import {seating,unpack,unseat,type SurveyRequest,type SurveyResult} from '../sim
 const ready=init()
 // Both the engine and this file make the pieces, and both have the hash of what
 // is in them in their names. A development server has no such names.
-const kept=pieces('land',import.meta.env?.PROD?self.location.pathname+new URL('../../pkg/gravity_bg.wasm',import.meta.url).pathname:'',true)
+const version=import.meta.env?.PROD?self.location.pathname+new URL('../../pkg/gravity_bg.wasm',import.meta.url).pathname:''
+const kept=pieces('land',version,true)
+const writer=outgoing(version,kept)
 /** Send a piece away, and keep it for the next visit. */
 async function send(message:SurveyResult,transfer:Transferable[]=[],name?:string){
- if(name)await kept.keep(name,message)
+ if(name)await writer.keep(name,message)
  self.postMessage(message,{transfer})
 }
 /** Names of pieces worth keeping. The finest ground around the ship is not:
@@ -90,7 +93,8 @@ async function pave(q:Extract<SurveyRequest,{kind:'roads'}>){
  * and each pauses to be kept. Without this line the next one would start in that
  * pause, and all of them would be sent only when the last is done. */
 let line=Promise.resolve()
-self.onmessage=async({data:q}:MessageEvent<SurveyRequest|{kind:'retire'}>)=>{
+self.onmessage=async({data:q}:MessageEvent<SurveyRequest|{kind:'retire'}|{kind:'shelf',port?:MessagePort}>)=>{
+ if(q.kind==='shelf'){writer.connect(q.port);return}
  if(q.kind==='retire'){kept.retire(()=>self.close());return}
  let name:string|undefined
  try{

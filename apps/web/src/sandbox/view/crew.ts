@@ -188,8 +188,30 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    return {world:source??world,kind:'roads',plan:plan?plan.numbers:plan,terrain:plan?.terrain,blocks}
  }
  const paving=source&&(roads||blind)?pavingFor(roads):undefined
+ // An IndexedDB write stays open until its byte count callback runs.
+ // Running that callback on a busy terrain worker stalls the other
+ // workers' reads behind a chain of unrelated WASM calls.
+ let writer:Worker|undefined
+ if(land&&import.meta.env?.PROD&&typeof MessageChannel!=='undefined'){
+   try{
+     writer=new Worker(new URL('./shelf.worker.ts',import.meta.url),{type:'module'})
+     writer.onerror=e=>{
+       e.preventDefault()
+       writer?.terminate()
+       writer=undefined
+       if(!closed)for(const {worker} of hands)worker.postMessage({kind:'shelf'})
+     }
+   }catch{}
+ }
  for(let i=0;i<size;i++){
    const worker=new Worker(new URL('./landscape.worker.ts',import.meta.url),{type:'module'})
+   if(writer){
+     try{
+       const {port1,port2}=new MessageChannel()
+       writer.postMessage({kind:'attach',port:port1},[port1])
+       worker.postMessage({kind:'shelf',port:port2},[port2])
+     }catch{} // This worker can still keep pieces locally.
+   }
    const h:typeof hands[number]={worker,busy:0}
    hands.push(h)
    worker.onmessage=({data}:MessageEvent<SurveyResult>)=>{
@@ -274,6 +296,8 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     closed=true
     pending.clear()
     for(const w of [...hands.map(h=>h.worker),...leaving])w.terminate()
+    writer?.postMessage({kind:'retire'})
+    writer=undefined
   },
  }
 }
