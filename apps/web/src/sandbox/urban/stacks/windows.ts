@@ -288,7 +288,14 @@ export function staircase(f: Inset, w: number, left: number, right: number, y: n
     }
     if (i === 1 || i === groups - 1) {
       const start = reverse ? a + 0.086 : a + 0.314
-      t.face(face(start, start + 0.216, level - 0.106, level + 0.055, edge - 0.019), lamp, normal)
+      // Return the raised lens to the landing fascia on all four sides.
+      const rim = (z: number) => face(start, start + 0.216, level - 0.106, level + 0.055, z)
+      const seat = rim(edge), lens = rim(edge - 0.019)
+      t.face(lens, lamp, normal)
+      for (let k = 0; k < 4; k++) {
+        const j = (k + 1) % 4
+        t.face([seat[k], seat[j], lens[j], lens[k]], p.frame, out[(k + 2) % 4])
+      }
     }
   }
 }

@@ -1,7 +1,8 @@
 import { type Yard, ink, rib, zinc, sides } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
-import { roll } from '../../vessel/geometry'
+import { type Coating, roll } from '../../vessel/geometry'
 import { pad, slab, jamb, intake, beacon, rooms, cast, weld, lamp } from '../fabric/armour'
+import { web } from '../summits/section'
 import { pilaster, stack, lining } from './tracery'
 import { horizon } from './horizon'
 import { apronWatch, controllerPlate } from './apronWatch'
@@ -54,6 +55,82 @@ function rainSeparator(d:Yard,s:number) {
   }
 }
 
+// The continuous inner wall starts at |x|=80. Both guide rails fasten
+// through its lining. Even the light covers leave 151 m between piers.
+function reveal(d:Yard,s:number) {
+  const {box,mid,fine,lip}=d
+  box(basalt,s*80,445,-7,2.4,351,108)
+  for(const k of sides){
+    const z=-7+k*42
+    box(rib,s*79.4,443,z,5.4,350,16)
+    box(lip,s*77.01,444,z,2.14,323,8.1)
+    for(let i=0;i<7;i++){
+      const y=312+i*44
+      box(i===5?lamp:d.dim,s*76.02,y,z,.88,28.53,2.36)
+      if(mid)box(weld,s*77.25,y+18,z,3.18,3.16,12.62)
+    }
+  }
+  // Recessed rain collector down the short face. The cover is broken
+  // at each service landing, leaving the bronze returns visible on a bank.
+  box(ink,s*79.12,443,-7,3.6,320,46)
+  for(const k of sides)box(bronze,s*77.32,443,-7+k*15,2.31,317,5.2)
+  for(let i=0;i<5;i++){
+    const y=319+i*62
+    box(i===3?d.service:shale,s*77.51,y,-7,3.24,51,39.5)
+    if(!mid)continue
+    box(cast,s*76.6,y-22,-7,1.83,4.3,42.2)
+    if(fine)for(const k of sides)box(zinc,s*75.75,y-22,-7+16*k,.42,2.4,3.8)
+  }
+}
+
+// Carry the radar floor on a full-depth lintel with two lower chords.
+// The weather faces step out from the recessed soffit. Each cast knee
+// bears on a pier and continues into the chord with a 1:1 cut.
+function crossing(d:Yard) {
+  const {box,mid,fine,lip}=d
+  pad(d,0,-7,226,123,632,764,13,shale,1.74)
+  pad(d,0,-6,200,140,615,635,8,basalt)
+  slab(d,[0,625,166,36,6],48,81.5,kaolin,2.2,lip)
+  box(shale,0,626,-67,164,34,24)
+  // A rain sill below the opening carries the two lower returns.
+  pad(d,0,-3,164,148,267,274,9,shale,1.05)
+  for(const s of sides){
+    const knee=(stock:Coating,path:[number,number][],back:number,front:number)=>{
+      const profile=path.map(([x,y]):[number,number]=>[x*s,y])
+      web(d,stock,s<0?profile.reverse():profile,back,front)
+    }
+    knee(shale,[[35,615],[85,565],[90,565],[90,629],[35,629]],-74,61)
+    knee(kaolin,[[38,610],[81,567],[81,625],[38,625]],55,76.2)
+    knee(basalt,[[48,264],[90,264],[90,305],[82,305],[48,271]],-74.5,61)
+    knee(kaolin,[[49,266],[81,266],[81,307],[49,275]],57,76.2)
+    // Bearing blocks on the rear elevation. The centre stays set back
+    // behind the two seats all the way to the inland control gallery.
+    const x=72.4*s
+    pad(d,x,-79,54.8,31,624,651,4.5,shale,1.24)
+    box(ink,x,637.5,-94.32,39,13.7,1.8)
+    for(const k of sides){
+      box(lip,x,637.5+5*k,-95.26,38,2,1.85)
+      box(d.dim,x+k*9.2,637.5,-95.23,12.3,1.52,.64)
+    }
+  }
+  // Dark recess in the apron-facing chord. The reveal and its light
+  // course stay legible after the individual access panels retire.
+  slab(d,[0,624,145,18,5],81.08,82.69,ink)
+  jamb(d,[0,624,148,21,6],80.83,6.28,3.12,shale)
+  box(lip,0,627.34,83.29,134,2.74,2.6)
+  box(d.light,0,625.96,83.28,128,1.15,1.37)
+  for(let i=-2;i<=2;i++){
+    const x=i*24
+    box(rib,x,612,-6,8,8.4,99)
+    if(!mid)continue
+    box(lip,x,608.25,-6,5.54,1.23,97)
+    for(const k of sides){
+      box(cast,x,607.68,-6+k*31,7.2,1.7,17)
+      if(fine)box(zinc,x,606.85,-6+k*31,4.1,.69,14)
+    }
+  }
+}
+
 // The mountain control building is a deep wall pierced through the long
 // axis of the approach. The two abutments and the lintel are structural.
 // A crossing over the aperture contains the radar floor. The observation
@@ -66,31 +143,31 @@ export function citadel(d:Yard) {
   pad(d,0,-6,418,169,106.1,203,23,d.spine,3.4)
   pad(d,0,-4,373,151,202.5,269,16,basalt,1.7)
   for(const s of sides){
-    const x=116*s
-    pad(d,x,-7,145,141,265,658,16.5,shale,2.6)
+    pad(d,s*134.25,-7,108.5,141,265,658,14,shale,2.6)
     pad(d,s*108,-7,129.3,129,655,765,13,spine,1.8)
     const q=s*108
     // The core tapers only by setting the outer stair back one bay.
     pad(d,s*181,-9,43,117,107.4,534,10,basalt,1.22)
     pad(d,s*185,-9,28.71,102,531.7,602,7,weld,1.63)
+    // Continuous seats close the backs of the folded pilasters across
+    // both the cut corners and the steps in the structural section.
+    box(shale,s*174.2,356,43.1,48.6,327,12)
+    box(shale,s*149,629,53.4,39,230,14.2)
+    box(shale,s*95.5,442,55.4,29.4,419.2,14.2)
+    box(shale,s*87.75,417.5,-67,22.6,417,18.8)
+    box(shale,s*134,425,-70.5,44.4,471,12.2)
     pilaster(d,s*174.2,49,96,519,48,39,kaolin)
     rainSeparator(d,s)
-    pilaster(d,s*149,59.5,515,744,38,22,d.hull)
-    pilaster(d,s*76,62.7,233,651,39,31,chalk,1,true)
-    pilaster(d,s*77,-77,210,651,35,20,shale,-1,true)
+    pilaster(d,s*149,59.5,515,743.74,38,22,d.hull)
+    pilaster(d,s*95.5,61.5,233,651,28.5,17.2,chalk,1,true)
+    pilaster(d,s*87.75,-75.2,210,625,22,16,shale,-1,true)
     pilaster(d,s*134,-76,120,660,44,26,kaolin,-1)
-    stack(d,s*121,63.1,216,512,46,17,s+3)
-    stack(d,s*110,63.1,514,650.7,30,7,s+2)
-    stack(d,s*103,-77.1,267,613,21,18,2,true)
-    // Inner door returns and guide shoes. Below the lintel the daylight
-    // runs all the way through this aperture, including at distance.
-    for(const k of sides){
-      box(rib,s*43.58,458,k*33-6,3.32,364,12.2)
-      box(lip,s*41.82,461,k*33-6,1.42,345,7.53)
-      for(let i=0;i<7;i++){
-        box(i===5?lamp:d.dim,s*41.13,313+i*48,k*33-6,.64,28.53,1.72)
-      }
-    }
+    // The three window backs seat on the full flats of the new pier,
+    // between the folded returns and clear of the bevel at each end.
+    stack(d,s*127.5,63.1,269,512,33,14,s+3)
+    stack(d,s*119.8,63.1,514,650.7,17.6,7,s+2)
+    stack(d,s*105.34,-77.1,269,613,11.6,18,2,true)
+    reveal(d,s)
     // Galleries on the short sides, veiled by a three-fin brise soleil.
     for(let i=0;i<3;i++){
       const z=-42+i*33
@@ -119,16 +196,7 @@ export function citadel(d:Yard) {
     for(const k of sides)box(d.hull,q+k*22,699,61.1,4.72,84,7.92)
     if(fine)for(let i=0;i<10;i++)box(zinc,q,666+i*7,62.83,41,.31,.47)
   }
-  // Hard 45 degree diagonal returns. Kept clear of the main flats so
-  // the facade can cast an unbroken, deep slot in oblique sunlight.
-  for(const s of sides){
-    for(const z of [-53,43]){
-      d.t.beam(shale,[s*60,588,z],[s*10,638,z],25,26,1.26)
-      d.t.beam(lip,[s*60,588,z+13],[s*10,638,z+13],14,3,.61)
-      d.t.beam(d.spine,[s*9,267,z],[s*53,311,z],21,22,1.23)
-    }
-  }
-  pad(d,0,-7,226,123,632,764,13,shale,1.74)
+  crossing(d)
   // Flight review console roughly the size of the main access hall.
   slab(d,[0,687,188,86,[31,31,9,9]],50,82,basalt,2,weld)
   jamb(d,[0,688,185,83,[30,30,8,8]],81.2,15.1,9.7,d.hull)
