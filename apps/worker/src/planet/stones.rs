@@ -11,7 +11,7 @@ use super::{
 };
 use gravity_contact::strike::{Isometry, Obstacle, SharedShape};
 use gravity_environment::planet::{
-    Patch, Shape, Soil,
+    Patch, SEA_M, Shape, Soil,
     bedrock::{Key, P, Rock, child, dot, unit},
     mesh::{Block, EVEN, Grid, Mesh, Sample, UPRIGHT, Vertex, mesh},
     rubble::{Ground, Lie, Nest, Rest, Rubble, Stone},
@@ -55,12 +55,15 @@ struct Land<'a> {
     patch: &'a Patch,
     /// Hot, dry and windy land is under sand, wet land under soil.
     buried: f64,
+    /// Below this a glacier ends in the sea.
+    sea_m: f64,
 }
 impl<'a> Land<'a> {
     fn new(w: &World, patch: &'a Patch) -> Self {
         Self {
             patch,
             buried: (w.planet.definition().climate.humidity / 0.3).clamp(0.25, 1.),
+            sea_m: w.planet.definition().globe.map_or(0., |_| SEA_M + 15.),
         }
     }
     /// Share of glacier ice, 0 to 1.
@@ -69,7 +72,8 @@ impl<'a> Land<'a> {
             .relief(SPACING_M, RELIEF_M)
             .and_then(|r| r.stand(x, z))
             .map_or(0., |s| {
-                if s.site.is_some() || s.height_m <= 0. {
+                // From a cliff at the sea, blocks fall into the water.
+                if s.site.is_some() || s.height_m <= self.sea_m {
                     return 0.;
                 }
                 s.soil.ice
@@ -492,10 +496,7 @@ pub fn gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
     if x.abs().max(z.abs()) > 6400 {
         return Err("invalid place for gravel".into());
     }
-    let land = Land {
-        patch,
-        buried: (w.planet.definition().climate.humidity / 0.3).clamp(0.25, 1.),
-    };
+    let land = Land::new(&w, patch);
     let mut nest = w.nest.borrow_mut();
     if nest.is_none() {
         *nest = Some(field(&w, patch)?);
