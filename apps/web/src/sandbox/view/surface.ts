@@ -368,7 +368,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
          transit=yield* city!.regionalTransit(scene,site,{...land!.data,seat,seed:location.seed},plan,hub!.hardware)
          yield
        }
-       boroughs=yield* city!.neighbourhoods(scene,site,plan,theme,hub!.hardware)
+       boroughs=yield* city!.neighbourhoods(scene,site,plan,theme,hub!.hardware,hub!.receiving?hub!.root:undefined)
        sketch?.dispose();sketch=undefined
      },
    }]
