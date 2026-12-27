@@ -826,6 +826,11 @@ void main(){
     float limit=.31+.2*sat(kept)-.17*sat(-kept)+.05*lee;
     float sheds=1.-smoothstep(limit-.035,limit+.035,mix(grade,ledge,.6)+broken*.25);
     float edge=supply*1.25+.34*kept+broken-.42;
+#ifdef GLOBE
+    // Under the snow of a glacier is more ice, however steep it is.
+    float firm=smoothstep(.45,.85,lasting.y)*(1.-smoothstep(.55,.75,grade));
+    sheds=max(sheds,firm);edge=mix(edge,max(edge,.6),firm);
+#endif
     // Sharp nearby. Far away a pixel holds snow and rock side by side.
     float soft=.025+.12*smoothstep(400.,6000.,range);
     // It fills the low parts of the rock first. So a field ends in a dusting
@@ -869,7 +874,8 @@ void main(){
     blue=smoothstep(-.012-.1*footing,.012+.1*footing,clear-.35*tongue+.04*(fine.z-.5)*near)*(1.-smoothstep(.25,.6,grade));
     if(blue>0.){
       iceTone=blueIce(p.xz,v,footing,iceRough,iceLean);
-      float dusty=smoothstep(.03,.34,grime(home.p,flowing(home.p,downhill),footing)+.9*smoothstep(.02,.4,dry.w))*(.6+.4*smoothstep(262.,272.,biome.z));
+      // Stones that fall on an icefall are gone down its cracks.
+      float dusty=smoothstep(.03,.34,grime(home.p,flowing(home.p,downhill),footing)+.9*smoothstep(.02,.4,dry.w)*(1.-.85*smoothstep(.02,.06,grade)))*(.6+.4*smoothstep(262.,272.,biome.z));
       iceTone=mix(iceTone,mix(vec3(.17,.15,.125),vec3(.075,.064,.052),dusty),.85*dusty);
       iceRough=mix(iceRough,.8,dusty);
       // The sun has turned the rims to a crust of white grains.
