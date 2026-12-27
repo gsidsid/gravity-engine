@@ -80,6 +80,8 @@ type Node = TileKey & {
   position?: Float32Array
   shownLow?: number
   shownHigh?: number
+  /** Maximum measured height lost on the next coarser grid. */
+  error?: number
   /** For the four finer tiles, which fade into it. */
   covers?: Covers
   /** Waits for the coarser tile that this one fades into. */
@@ -586,6 +588,44 @@ export function createTiles(
     return rank < 2 ? -.32 + rank * .05 : Infinity
   }
 
+  // The parent triangle drops the middle knot of each edge and diagonal.
+  // Measure the actual relief that would disappear, once per worker grid.
+  function residual(n: Node) {
+    if (n.error !== undefined) return n.error
+    const h = n.heights!, side = quads + 1
+    let error = 0
+    for (let j = 0; j <= quads; j++) {
+      for (let i = j & 1 ? 0 : 1; i <= quads; i += j & 1 ? 1 : 2) {
+        const k = j * side + i
+        const d = j & 1 ? side - (i & 1) : 1
+        error = Math.max(error, Math.abs(h[k] - .5 * (h[k - d] + h[k + d])))
+      }
+    }
+    return n.error = error
+  }
+
+  // A ridge or an excavated rim can still move by many pixels as the
+  // camera crosses the ordinary split radius. Retain up to four already
+  // drawn groups in front of the lens. Never start new work for a retreat.
+  let retained = 0
+  function keepRelief(n: Node, range: number) {
+    if (!resolution || n.level > 2 || !n.mesh || range >= 1.4 * detail || retained >= 4 || shown.has(n))
+      return false
+    const x = (n.x + .5) * n.size - last.x, y = .5 * (n.low + n.high) - last.y,
+      z = (n.z + .5) * n.size - last.z
+    const ahead = x * lastGaze.x + y * lastGaze.y + z * lastGaze.z
+    if (ahead + .71 * n.size < .75 * Math.hypot(x, y, z)) return false
+    let error = 0
+    for (let k = 0; k < 4; k++) {
+      const child = nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))
+      if (!child?.heights || morph.shown.get(child)?.goal.tile !== child) return false
+      error = Math.max(error, residual(child))
+    }
+    if (error < 2 * range * n.size * resolution) return false
+    retained++
+    return true
+  }
+
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[], rank = -1): boolean {
     active++
@@ -599,7 +639,7 @@ export function createTiles(
     // mesh along the actual flight line even while its base is in transit.
     if (!n.level && closeHorizon && (horizon > 1 || closeHorizon >= 1) &&
         crossing(n, 0, Math.max(horizon, closeHorizon)) <= -.2) approaching.push(n)
-    if (n.level > 0 && range < detail) {
+    if (n.level > 0 && (range < detail || keepRelief(n, range))) {
       const at = out.length
       // The child and all three siblings must arrive together. Keep the
       // coarser chain ahead of them and protect a ship behind the camera.
@@ -859,6 +899,7 @@ export function createTiles(
     sightZ=look*gaze.z
     const found: Node[] = []
     covered = true
+    retained = 0
     for (let z = -1; z < 1; z++)
       for (let x = -1; x < 1; x++) covered = visit(node(top, x, z), eye, found) && covered
     if (arriving && !dive && !demand) arriving = false

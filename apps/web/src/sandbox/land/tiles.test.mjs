@@ -839,6 +839,44 @@ test('a stationary port view finishes without requesting the same full-budget pa
   }
 })
 
+test('crossing the split radius preserves a visible ridge while flat siblings can retire', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  for (const lift of [0, 120]) {
+    const i = 31, j = 33
+    const ridge = key => {
+      const data = decode(packed[0], key, () => 0)
+      if (!key.level && !key.x && !key.z) {
+        data.position[3 * (i + j * (quads + 1)) + 1] += lift
+        data.high += lift
+      }
+      return data
+    }
+    const { tiles, root, eye, queue, answer } = replay(t, [], 'atlas', ridge, undefined, () => .002)
+    const down = new Vector3(0, -1, 0)
+    function settle(height) {
+      eye.set(i * cell, height, j * cell)
+      root.position.copyFrom(eye).scaleInPlace(-1)
+      for (let step = 0; step < 120; step++) {
+        now += 50
+        tiles.update(eye, undefined, down)
+        if (tiles.stats.settled && !tiles.stats.moving) return
+        for (const key of queue.slice()) answer(key)
+      }
+      assert.fail('terrain failed to settle')
+    }
+    settle(1980)
+    assert.equal(tiles.stats.metres, 8)
+    settle(2195)
+    assert.equal(tiles.stats.metres, lift ? 8 : 16)
+    assert.equal(tiles.displayedHeight(eye.x, eye.z), 180 + lift)
+    assert.equal(tiles.height(eye.x, eye.z), 180 + lift)
+    settle(3200)
+    assert.equal(tiles.stats.metres, 16)
+    assert.equal(tiles.displayedHeight(eye.x, eye.z), 180)
+  }
+})
+
 test('a fast port return preserves its landing strip and warm contact history through a stop', t => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)
