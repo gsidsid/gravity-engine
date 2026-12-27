@@ -107,12 +107,22 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
     float keep=1.-smoothstep(1.18,9.,px);
     float fine=1.-smoothstep(.18,2.37,px);
     float fold=lumenPick(vec2(strike*.014+dip*.004,dip*.019+p.z*.008))-.5;
-    vec2 bedding=vec2(dot(p,vec3(.046,-.029,.054)),dip*.102);
-    float shale=lumenPick(bedding+vec2(-1.63,2.92)*fold)-.5;
+    // Sample the stone through its thickness. Two parallel samples
+    // of the existing lattice, interpolated at the actual third
+    // coordinate, give a continuous volume on front AND end faces.
+    // Projection onto the face of the quarry would streak across each
+    // steep return. Keep these fields in the original local metres.
+    const vec2 slice=vec2(7.,13.);
+    float through=dot(p,vec3(.589,.102,.808));
+    vec3 beds=vec3(.046*strike-.029*dip,dip*.102,through*.057)+vec3(-1.63,2.92,.93)*fold;
+    vec2 bed=beds.xy+floor(beds.z)*slice;
+    float shale=mix(lumenPick(bed),lumenPick(bed+slice),smoothstep(0.,1.,fract(beds.z)))-.5;
     float flake=0.;
     if(fine>.001) {
-      vec2 cleave=vec2(.349*strike-.208*dip,dot(p,vec3(.37,.681,.074)));
-      flake=(lumenPick(cleave+vec2(shale*1.64,fold*2.33))-.5)*fine;
+      vec3 plate=vec3(.345*through-.104*dip,.178*strike+.59*dip,.241*strike-.064*through)
+        +vec3(shale*1.31,fold*1.77,.48*shale);
+      vec2 cleave=plate.xy+floor(plate.z)*slice;
+      flake=(mix(lumenPick(cleave),lumenPick(cleave+slice),smoothstep(0.,1.,fract(plate.z)))-.5)*fine;
     }
     float grain=(skin.height-.5)*(1.-smoothstep(.09,.52,px));
     float vein=shale+.42*flake+.26*grain-.17*fold;
@@ -123,13 +133,17 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
     // Work in metres and fade out within a pixel of the narrow cuts.
     float scarp=0., seam=0., glaze=0., scour=0., ripple=0.;
     if(fine>.001){
-      vec2 joint=vec2(strike-.302*dip,dip+.097*strike);
-      float shear=lumenPick(joint*vec2(.173,.047)+vec2(.61,.93)*shale)-.5;
-      float fleck=lumenPick(joint*vec2(.48,.744)+vec2(1.68,.738)*shear)-.5;
-      float stepM=dip+14.*fold+3.1*shale+1.82*shear+.46*fleck;
+      vec3 joints=vec3(strike-.302*dip,dip+.097*strike,through+.18*dip);
+      vec3 crack=joints*vec3(.173,.047,.137)+vec3(.61,.93,.78)*shale;
+      vec2 fault=crack.xy+floor(crack.z)*slice;
+      float shear=mix(lumenPick(fault),lumenPick(fault+slice),smoothstep(0.,1.,fract(crack.z)))-.5;
+      vec3 chip=joints.zxy*vec3(.721,.584,.87)+vec3(1.68,.738,1.147)*shear;
+      vec2 spot=chip.xy+floor(chip.z)*slice;
+      float fleck=mix(lumenPick(spot),lumenPick(spot+slice),smoothstep(0.,1.,fract(chip.z)))-.5;
+      float stepM=dip+9.82*fold+2.05*shale+1.58*shear+.58*fleck;
       // Fractures change the local spacing. A light edge above a
       // dark reveal is visible only along the broken part of a course.
-      float strata=stepM*.183+.35*shear;
+      float strata=stepM*.183+.268*shear+.11*flake;
       float ledge=(fract(strata+.5)-.5)*5.464;
       float band=max(.035,.73*px);
       float jointEnd=smoothstep(-.19,.19,shear+.54*flake+.15*fold)*fine;
@@ -143,7 +157,7 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
       // direction on the shoulders where a vertical projection pinches.
       float gust=dot(p,vec3(.345,.591,.914))+.83*shale+1.38*fold+.36*fleck;
       ripple=(lumenPick(vec2(.093*strike+.23*fold,1.54*gust))-.5)*(1.-smoothstep(.09,.62,px));
-      scour=(.367*shear+.226*fleck+.247*ripple+.142*grain)*fine;
+      scour=(.341*shear+.352*fleck+.158*ripple+.238*grain)*fine;
     }
     float cover=drift+(.53*wind+scour+.37*scarp+.121*seam)*keep;
     float frost=smoothstep(.128+.153*fine,.73-.192*fine,cover)*keep;
@@ -160,7 +174,7 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
     ao*=1.-.172*cut+.17*min(0.,seam)*stone;
     rough-=.124*quartz+.066*glaze;
     bump+=vec3(.139,1.,-.223)*(.116*cut+(.26*flake+.243*seam-.372*scarp)*stone)+
-      vec3(.57,-.103,.583)*(.31*grain+.107*shale*fine*stone)+
+      vec3(.57,-.103,.583)*(.31*grain+.107*shale*fine*stone+.16*scour)+
       vec3(.345,.591,.914)*(.129*ripple+.074*scour)*frost;
   }
 }else if (vDiffuseUV.y>4. && vDiffuseUV.y<7. && vDiffuseUV.x<-.5 && stockRough>=0.) {
