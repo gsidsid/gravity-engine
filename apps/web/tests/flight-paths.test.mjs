@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { analyse, course, droppedPixels, followSurvey, locations } from '../scripts/flight-paths.mjs'
+
+const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`)
+const length = (p, q) => Math.hypot(p.east - q.east, p.south - q.south, p.up - q.up)
+
+test('the vertical routes reach their advertised altitude at the requested speed', () => {
+  const settings = { seed: 68341, speed: 2140, rate: 30, steps: 120 }
+  for (const [profile, peak] of Object.entries({ orbit: 155000, return: 19000, entry: 11000, cloud: 4600 })) {
+    const path = course({ ...settings, profile })
+    assert.equal(path.length, settings.steps + 1)
+    assert.deepEqual(path, course({ ...settings, profile }))
+    close(path[60].up, peak)
+    close(path.at(-1).up, 0)
+    for (let k = 1; k < path.length; k++) {
+      const a = path[k - 1], b = path[k]
+      assert.ok(b.seconds > a.seconds)
+      close(length(a, b), settings.speed * (b.seconds - a.seconds))
+      if (profile === 'return') close(length(b, path[settings.steps - k]), 0)
+    }
+  }
+  const hold = course({ ...settings, profile: 'hold' })
+  close(hold.at(-1).seconds, settings.steps / settings.rate)
+  for (const p of hold) close(length(p, hold[0]), 0)
+})
+
+test('followSurvey raises both sides of a ridge once, keeping time and the first pose', () => {
+  const path = Array.from({ length: 25 }, (_, i) => ({ east: i * 10, south: 0, up: 0, seconds: i }))
+  let calls = 0
+  const ground = (x) => {
+    calls++
+    return x === 120 ? 140 : NaN
+  }
+  assert.equal(followSurvey(path, ground, 100, 10, 0), path)
+  const raised = followSurvey(path, ground, 100, 10, 10)
+  assert.equal(calls, path.length)
+  assert.deepEqual(raised[0], path[0])
+  close(raised[12].up, 50)
+  close(raised[10].up, 38.4)
+  close(raised[14].up, 38.4)
+  assert.ok(path.every(p => p.up === 0))
+  for (let i = 1; i < raised.length; i++) {
+    const a = raised[i - 1], b = raised[i]
+    close(length(a, b), (b.seconds - a.seconds) * 10)
+  }
+})
+
+test('random locations are reproducible, valid, and distributed by surface area', () => {
+  const sites = locations(2000, 3415)
+  assert.deepEqual(sites, locations(2000, 3415))
+  assert.notEqual(sites[0], locations(1, 3416)[0])
+  let equatorial = 0
+  for (const site of sites) {
+    const p = new URLSearchParams('flight=' + site)
+    const [lat, lon, h] = p.get('at').split(',').map(Number)
+    assert.equal(p.get('globe'), '1')
+    assert.ok(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)
+    assert.ok(h >= 140 && h <= 5040 && +p.get('day') >= 1 && +p.get('day') <= 155)
+    if (Math.abs(lat) < 30) equatorial++
+  }
+  assert.ok(equatorial > 900 && equatorial < 1100)
+})
+
+const width = 256, height = 144
+// A straight-down camera at 72 m, one metre per pixel at the ground.
+const pose = (x, z) => ({
+  active: true, focus: [x, z], ground: [0], height: 72, eye: [0, 0, 0], chart: [1, 1],
+  view: [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1],
+  projection: [height / width, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, -1, 0],
+})
+function image(dx, dz, salt = 0) {
+  return Uint8Array.from({ length: width * height }, (_, i) => {
+    const x = Math.floor((i % width + dx) / 3), z = Math.floor((Math.floor(i / width) + dz) / 3)
+    const k = Math.imul(3967 * z + x + salt, 0x9e3779b1)
+    return 24 + ((Math.imul(k ^ (k >>> 16), 0x85ebca6b) >>> 24) % 208)
+  })
+}
+const previous = image(0, 0), current = image(18, -12)
+const before = { ...pose(0, 0), mean: analyse(previous, previous, width, height).mean }
+const after = pose(18, -12)
+
+test('projected fast motion is distinct from the unchanged raw 8x8 evidence', () => {
+  // The recorder serializes the function into the isolated test page.
+  const score = Function('return (' + analyse.toString() + ')')()
+  const raw = score(previous, current, width, height)
+  assert.ok(raw.hard > 0.035)
+  const { motion, ...rest } = score(previous, current, width, height, before, after)
+  assert.deepEqual(rest, raw)
+  assert.equal(motion.likely, true)
+  assert.equal(motion.hard, 0)
+  close(motion.pixels, Math.hypot(18, 12))
+  assert.equal(motion.regions, 4)
+  assert.ok(motion.overlap < 1)
+})
+
+test('a camera path alone never excuses an unrelated picture, lost terrain or illumination jump', () => {
+  for (const [frame, view] of [
+    [image(18, -12, 793), after],
+    [current, pose(-18, 12)],
+    [current, pose(0, 0)],
+    [current, { ...after, chart: [2, 1] }],
+    [current, { ...after, ground: [null] }],
+    [current, { ...after, view: [] }],
+    [current.map(v => v + 20), after],
+  ]) {
+    const score = analyse(previous, frame, width, height, before, view)
+    assert.ok(score.hard > 0.035)
+    assert.ok(!score.motion?.likely)
+  }
+})
+
+test('black tiles and transient isolated pixels survive motion classification', () => {
+  const a = new Uint8Array(width * height).fill(155)
+  const b = a.slice()
+  for (let y = 40; y < 48; y++) b.fill(0, y * width + 64, y * width + 72)
+  const black = analyse(a, b, width, height, { ...before, mean: 155 }, after)
+  assert.equal(black.blacks, 1)
+  assert.ok(black.jumps[0].gone)
+  assert.deepEqual(black.peak, [64, 40])
+  assert.ok(!black.motion?.likely)
+  assert.equal(droppedPixels(a, b, a, width, height).count, 0)
+  b[35 * width + 75] = 0
+  assert.deepEqual(droppedPixels(a, b, a, width, height), { count: 1, examples: [[75, 35]] })
+  assert.equal(droppedPixels(a, b, b, width, height).count, 0)
+})

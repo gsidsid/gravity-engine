@@ -81,9 +81,21 @@ function record({path,warm,W,H,score,dropped,fit,speed,margin,film}){
     const air=base.air&&{...base.air,ground_m:Number.isFinite(p.ground)?p.ground:base.air.ground_m,environment:{...base.air.environment,offset_m:[east,south],relative_air_m_s:airspeed,speed_m_s:Math.hypot(...airspeed)}}
     return {...base,craft,air}
   }
+  let terrain
+  window.__probeLand=({focus,low,active,chart,survey,sampleLand})=>{
+    const on=low&&active&&focus.every(Number.isFinite)
+    const probes=on&&String(last?.r.chart)===String(chart)
+      ? (last?.probes??[]).map(([x,z])=>sampleLand(x,z)[0]) : []
+    const anchors=[]
+    if(on)for(let i=0;i<9;i++){
+      const x=focus[0]+(i%3-1)*128,z=focus[1]+(Math.floor(i/3)-1)*128
+      anchors.push([x,z,sampleLand(x,z)[0]])
+    }
+    terrain={probes,anchors,survey,ground:on?sampleLand(...focus):[]}
+  }
   window.__afterFlightFrame=f=>{
     if(telemetry.done)return
-    const {canvas,planetScene:scene,lumen,sampleLand,focus,low,elev,camera}=f
+    const {canvas,planetScene:scene,lumen,focus,low,elev,camera}=f
     if(canvas.dataset.state!=='ready')return
     const tiles=scene?.auditTiles
     if(!started){
@@ -100,28 +112,17 @@ function record({path,warm,W,H,score,dropped,fit,speed,margin,film}){
     const data=screen.getImageData(0,0,W,H).data
     const gray=new Uint8Array(W*H)
     for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=(data[j]*54+data[j+1]*183+data[j+2]*19)>>8
-    const dif=prev?score(prev.gray,gray,W,H):{}
-    const probes=[]
-    if(focus.every(Number.isFinite)&&low){
-      const sample=last?.probes??[]
-      for(const [x,z] of sample){
-        const [drawn]=sampleLand(x,z)
-        probes.push(drawn)
-      }
-    }
-    const ground=focus.every(Number.isFinite)?sampleLand(...focus):[]
+    if(!terrain)throw Error('Use a renderer fixture with pre-render terrain capture')
+    const {probes,anchors,ground,survey}=terrain
     const clearance=Number.isFinite(ground[0])?elev-ground[0]:null
     const r={frame:frames.length,at,ms:now,t:f.t,sim:path[at]?.seconds??null,alt:elev,low,focus,ground,clearance,
       height:f.viewHeight,share:f.share,mapped:f.mapped,portShare:f.portShare,
       detail:canvas.dataset.detail,whole:!!scene?.whole,
-      active:scene?.auditActive,port:scene?.auditPort,sketch:scene?.auditSketch,chart:scene?.auditChart,coming:scene?.auditComing,
+      survey,active:scene?.auditActive,port:scene?.auditPort,sketch:scene?.auditSketch,chart:scene?.auditChart,coming:scene?.auditComing,
       width:lumen.targets?.w,tiles,mesh:f.scene.meshes.length,draws:f.scene.getEngine()._drawCalls?.current,
-      rays:lumen.web.triangles,shadow:lumen.mapped,cloud:scene?.weather?.cloud,eye:camera.globalPosition.asArray(),...dif}
-    const anchors=[]
-    if(low&&focus.every(Number.isFinite))for(let i=0;i<9;i++){
-      const x=focus[0]+((i%3)-1)*128,z=focus[1]+(Math.floor(i/3)-1)*128
-      anchors.push([x,z,sampleLand(x,z)[0]])
-    }
+      rays:lumen.web.triangles,shadow:lumen.mapped,cloud:scene?.weather?.cloud,eye:camera.globalPosition.asArray(),
+      view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m)}
+    if(prev)Object.assign(r,score(prev.gray,gray,W,H,last.r,r))
     const reasons=[]
     if(prev2){
       const dot=dropped(prev2.gray,prev.gray,gray,W,H)
@@ -135,8 +136,16 @@ function record({path,warm,W,H,score,dropped,fit,speed,margin,film}){
       }
     }
     if(last){
-      const shift=probes.map((h,i)=>Math.abs(h-last.probes[i][2])).filter(Number.isFinite)
-      r.rise=shift.length?Math.max(...shift):null
+      r.rise=null
+      for(let i=0;i<probes.length;i++){
+        const [x,z,from]=last.probes[i],to=probes[i]
+        if(!Number.isFinite(from)||!Number.isFinite(to))continue
+        const delta=to-from
+        if(r.rise===null||Math.abs(delta)>r.rise){
+          r.rise=Math.abs(delta)
+          if(r.rise>.01)r.displacement={x,z,from,to,delta}
+        }
+      }
       if(r.rise>2&&JSON.stringify(r.chart)===JSON.stringify(last.r.chart))reasons.push('terrain displacement')
       if(r.clearance!==null&&r.clearance<0&&(last.r.clearance===null||last.r.clearance>=0))reasons.push('terrain intersection')
       if(r.blacks)reasons.push('black block')
@@ -144,7 +153,7 @@ function record({path,warm,W,H,score,dropped,fit,speed,margin,film}){
       if(Number.isFinite(r.share)&&Math.abs(r.share-last.r.share)>.06)reasons.push('planet blend discontinuity')
       if(r.whole&&!last.r.whole)reasons.push('scenery built')
       if(last.r.active&&r.active&&last.r.tiles?.focused&&!r.tiles?.focused)reasons.push('focus lost')
-      if(r.hard>.035||Math.abs(r.mean-last.r.mean)>12)reasons.push('frame jump')
+      if(r.hard>.035||Math.abs(r.mean-last.r.mean)>12)reasons.push(r.motion?.likely?'likely camera motion':'frame jump')
       if(last.r.active===r.active&&r.active&&last.r.tiles?.covered&&!r.tiles?.covered)reasons.push('coverage lost')
       if(r.active!==last.r.active)reasons.push('surface handoff')
       if(last.r.port!==r.port||last.r.sketch!==r.sketch)reasons.push('port handoff')
@@ -206,7 +215,8 @@ async function flight(site,n){
       delete still.before;delete still.after;delete still.during
     }
     writeFileSync(join(out,'frames.json'),JSON.stringify({params,site,viewport:[width,height],...report,summary}))
-    if(errors.length||summary.travel!==path.length||summary.events['coverage lost']||summary.events['black block']||summary.events['one-frame flash'])process.exitCode=1
+    const failures=['coverage lost','black block','one-frame flash','terrain intersection','terrain displacement','isolated dark pixels']
+    if(errors.length||summary.travel!==path.length||failures.some(name=>summary.events[name]))process.exitCode=1
   }finally{await page.close()}
 }
 try{

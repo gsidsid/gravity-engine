@@ -46,7 +46,7 @@ export function course({seed,steps,speed,profile,rate=30}){
 // Each 8x8 tile is compared with a small search window in the preceding
 // frame. Camera movement shifts detail. Newly appearing geometry and
 // illumination changes leave a residual even after alignment.
-export function analyse(previous,current,width,height){
+export function analyse(previous,current,width,height,before,now){
   const step=8
   let sum=0, blacks=0,high=0,total=0,hard=0,worst=0,energy=0,peak
   const jumps=[]
@@ -77,8 +77,98 @@ export function analyse(previous,current,width,height){
     if(best>18)high++
     if(gone||best>36)jumps.push({x,y,best,gone})
   }
-  return {mean:sum/total,detail:energy/(total*128),blacks,hard:hard/total,
+  const result={mean:sum/total,detail:energy/(total*128),blacks,hard:hard/total,
     changed:high/total,worst,peak,jumps:jumps.sort((a,b)=>b.best-a.best).slice(0,5)}
+  // Keep the original score. On a possible jump, test a second hypothesis
+  // using the measured camera and a plane through the surveyed ground.
+  // No correspondence can excuse a black block or a whole-frame flash.
+  if(!before||!now||blacks||result.hard<=.035||Math.abs(result.mean-before.mean)>12)return result
+  const valid=(a,n)=>a?.length===n&&a.every(Number.isFinite)
+  for(const f of [before,now]){
+    if(!f.active||!valid(f.focus,2)||!valid(f.eye,3)||!Number.isFinite(f.height)||
+      !valid(f.view,16)||!valid(f.projection,16)||f.projection[11]!==-1)return result
+  }
+  if(JSON.stringify(now.chart)!==JSON.stringify(before.chart))return result
+  const floor=now.ground?.[0]
+  if(!Number.isFinite(floor)||floor>=now.height)return result
+  const a=before.view,b=before.projection,v=now.view,p=now.projection
+  // The scene origin travels with the craft. The camera's local position
+  // alone can be stationary even during a 2,140 m/s pass over a city.
+  const east=now.focus[0]+now.eye[0]-before.focus[0]-before.eye[0]
+  const south=now.focus[1]+now.eye[2]-before.focus[1]-before.eye[2]
+  const up=now.height-before.height
+  if(Math.hypot(east,south,up)<.01)return result
+  // Each comparison uses sixteen 2x2 averages. Single-pixel luminance
+  // aliases badly in the 256-wide recording of dense roofs and trees.
+  const old=new Uint16Array(width*height),next=new Uint16Array(width*height)
+  for(let i=0;i<old.length-width-1;i++){
+    old[i]=previous[i]+previous[i+1]+previous[i+width]+previous[i+width+1]
+    next[i]=current[i]+current[i+1]+current[i+width]+current[i+width+1]
+  }
+  let overlap=0,travel=0,features=0,supported=0,quadrants=0,bias=0
+  let staticCost=0,alignedCost=0,unmatched=0,severe=0
+  for(let y=step;y+step*2<=height;y+=step)for(let x=step;x+step*2<=width;x+=step){
+    // Unproject the tile centre, then intersect the local ground plane.
+    const u=(2*(x+4)/width-1+p[8])/p[0],d=(1-2*(y+4)/height+p[9])/p[5]
+    const vertical=v[4]*u+v[5]*d-v[6]
+    if(vertical>-.1)continue
+    const t=(floor-now.height)/vertical
+    const X=(v[0]*u+v[1]*d-v[2])*t+east,Y=vertical*t+up,Z=(v[8]*u+v[9]*d-v[10])*t+south
+    const depth=-(a[2]*X+a[6]*Y+a[10]*Z)
+    if(depth<1)continue
+    const dx=((a[0]*X+a[4]*Y+a[8]*Z)*b[0]/depth-b[8]+1)*width/2-x-4
+    const dy=(1-(a[1]*X+a[5]*Y+a[9]*Z)*b[5]/depth+b[9])*height/2-y-4
+    const pixels=Math.hypot(dx,dy)
+    if(!(pixels>=2)||x+dx<1||y+dy<1||x+dx>width-9||y+dy>height-9)continue
+    travel+=pixels;overlap++
+    const start=y*width+x
+    const nearby=(scale)=>{
+      const left=Math.round(dx*scale),top=Math.round(dy*scale)
+      if(x+left<1||y+top<1||x+left>width-9||y+top>height-9)return Infinity
+      let best=Infinity
+      for(let row=top-1;row<=top+1;row++)for(let col=left-1;col<=left+1;col++){
+        const offset=row*width+col
+        let cost=0
+        for(let j=start;j<start+8*width&&cost<best;j+=2*width)
+          for(let i=j;i<j+8;i+=2)cost+=Math.abs(next[i]-old[i+offset])
+        best=Math.min(best,cost)
+      }
+      return best/64
+    }
+    // Roofs are nearer, valleys farther. Keep all depth alternatives on
+    // the projected trajectory, with one pixel of registration tolerance.
+    const fixed=nearby(0)
+    let flow=nearby(1)
+    for(let extra=3;extra<=Math.min(15,pixels*.65);extra+=3){
+      flow=Math.min(flow,nearby(1+extra/pixels))
+      if(extra<=pixels*.23)flow=Math.min(flow,nearby(1-extra/pixels))
+    }
+    const offset=Math.round(dy)*width+Math.round(dx)
+    for(let j=start;j<start+8*width;j+=2*width)
+      for(let i=j;i<j+8;i+=2)bias+=next[i]-old[i+offset]
+    if(fixed>10){
+      features++
+      if(flow<.68*fixed&&flow<25){
+        supported++
+        quadrants|=1<<((x>=width/2?1:0)+(y>=height/2?2:0))
+      }
+    }
+    const best=Math.min(flow,fixed)
+    staticCost+=fixed;alignedCost+=best
+    if(best>34)unmatched++
+    if(best>50)severe++
+  }
+  if(!overlap||!features)return result
+  // A few coincident edges should never dismiss a jump. Require a
+  // majority of changed tiles, spread over at least three quadrants.
+  const regions=[1,2,4,8].filter(bit=>bit&quadrants).length
+  const likely=overlap>=.6*total&&features>=Math.max(8,.1*overlap)&&regions>=3&&
+    supported>=.55*features&&alignedCost<=.55*staticCost&&Math.abs(bias)<6*64*overlap&&
+    unmatched<=.1*overlap&&severe<=.035*overlap
+  result.motion={likely,overlap:overlap/total,pixels:travel/overlap,features,supported,regions,
+    bias:bias/(64*overlap),static:staticCost/overlap,aligned:alignedCost/overlap,
+    hard:unmatched/overlap,severe:severe/overlap}
+  return result
 }
 /** Compute the altitude curve ONCE from the initial survey, before flight.
  * Following the currently drawn triangles instead would hide precisely the

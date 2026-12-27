@@ -66,26 +66,35 @@ const fixture = {
             total:parts.length,id:parts.indexOf(p),event,delta,
             now:performance.now(),meshes:scene.meshes.length,frame:scene.getFrameId()
           })
-          const step=(p, work, spare)=>{
-            const at=performance.now(), done=advance(work,spare)
+          const step=(p, work, spare, blocked)=>{
+            const at=performance.now(), done=advance(work,spare,blocked)
             report(p,done?'built':'slice',performance.now()-at)
             return done
           }
           const shaders = new Set<string>()`)
         code=replace(code,'work ??= part.work()', "if(!work)report(part,'start',0)\n      work ??= part.work()")
-        code=replace(code,'advance(work, until - performance.now())','step(part, work, until - performance.now())')
+        code=replace(code,'advance(work, until - performance.now(), pause)','step(part, work, until - performance.now(), pause)')
         code=replace(code,'head.part.show!()', "head.part.show!()\n    report(head.part,'show',0)")
         code=replace(code,'checking ??= check(scene, head.snapshot, shaders)',"if(!checking)report(head.part,'check',0)\n    checking ??= check(scene, head.snapshot, shaders)")
         break
       case 'view/surface.ts':
-        code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,')
+        code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,')
         break
       case 'view/scene.ts':
         code=replace(code,'const render=()=>{', 'const render=()=>{ if(globalThis.__holdFlight) return;')
         code="import {directionOn as auditUp,vectorOn as auditVector} from '../simulation/stations'\n"+code
         code=replace(code,'  const {craft,air}=sample,',
           '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt})??sample\n  const {craft,air}=sample,')
-        code=replace(code,'  scene.render()','  scene.render()\n'+sceneHook)
+        code=replace(code,'  scene.render()',`
+          // The after-render builder can already have adopted a new survey
+          // by the time the canvas is read. Record heights submitted now.
+          globalThis.__probeLand?.({
+            focus:[chartE,chartS], low, chart:planetScene?.auditChart,
+            active:planetScene?.auditActive, survey:planetScene?.auditSurvey,
+            sampleLand:(x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)]
+          })
+          scene.render()
+        `+sceneHook)
         if(values.native && code.includes('lumen?.setQuality('))
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break
