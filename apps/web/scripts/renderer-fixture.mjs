@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  root: string, out: string, native: flag, rays: flag, stages: flag,
+  root: string, out: string, native: flag, rays: flag, stages: flag, fullTrace: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
@@ -92,7 +92,11 @@ const fixture = {
       case 'light/pipeline.ts':
         if(values.native && code.includes('this.budget.update('))
           code=replace(code,'engine.getDeltaTime(), true, stable','engine.getDeltaTime(), false, stable')
-        if(values.rays) code=replace(code,"effect.setFloat('sunMapped', flag(this.mapped))","effect.setFloat('sunMapped', 0)")
+        // Same world, material passes and path resolution. Trace every
+        // scheduled bounce and use a ray for the direct sun, even when
+        // a cached answer would pass the ordinary validity checks.
+        if(values.fullTrace) code=replace(code,"effect.setFloat('sparing', flag(!this.reset))","effect.setFloat('sparing', 0)")
+        if(values.rays||values.fullTrace) code=replace(code,"effect.setFloat('sunMapped', flag(this.mapped))","effect.setFloat('sunMapped', 0)")
         break
       default:return
     }
