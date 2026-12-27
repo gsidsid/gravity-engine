@@ -103,7 +103,7 @@ test('surface trials finish at real contact and use vertical vehicle thrust incl
 
 test('free flight displays real gravitational departure from the moving tangent', async () => {
   const t = await reset('raise')
-  const f = await forecast(t, 5, [0.01, 0, 0.09], 0.1)
+  const f = await forecast(t, 6, [0.01, 0, 0.09], 0.1)
   assert.equal(f.track.kind, 'inertial')
   near(mag(f.track.coast[0].p), 0)
   assert.ok(f.track.node[1] < -100)

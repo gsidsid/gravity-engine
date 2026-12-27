@@ -116,6 +116,7 @@
             ]
           },
           "iron": 0.1,
+          "lands": null,
           "lanes": null,
           "pale": 0.5,
           "patchy": 0.4,
