@@ -61,7 +61,7 @@ export function loading(g: Works, theme: PortTheme, id: string, lod: number) {
       box(zinc,q,1.83+k*.337,-.009,.074,.039,.046)
     }
     box(seal,q,1.194,.062,.073,.017,.007)
-    wear(-.033,2.659,d*.686,.849,.019,7,x)
+    wear(0,2.458,d*.8905,.816,.023,7,x)
   }
 }
 
@@ -139,8 +139,8 @@ function shutter(b: Bench, exchange: boolean) {
       const x=s*(a*.5+.018)
       pan(coat,x,y+.068,.116,a-.022,1.112,.063,.042)
       if (lod) {
-        box(zinc,x,s*.286+y,.155,.404,.079,.034)
-        for (const k of pair) box(soot,x+k*.163,s*.286+y,.166,.054,.094,.03)
+        box(zinc,x,s*.123+1.209,.155,.404,.079,.034)
+        for (const k of pair) box(soot,x+k*.163,s*.123+1.209,.166,.054,.094,.03)
       }
     }
     box(soot,0,1.566,.152,w-.462,.176,.034)
@@ -175,10 +175,10 @@ function shutter(b: Bench, exchange: boolean) {
         t.beam(oxide,at(x,v,z),at(x-s*.081,v+.08,z),.043,.029)
       }
     }
-    box(lamp,.181,top-.262,.113,.215,.025,.009)
+    box(lamp,.181,top-.222,.113,.215,.025,.009)
   }
   if (fine) {
-    wear(0,y-.178,exchange?.1475:.1505,w-.409,.071,9,w)
+    wear(0,exchange?.919:1.356,exchange?.1475:.1505,w-.409,.071,9,w)
     wear(0,top-.099,.0965,w-.283,.052,6,h)
   }
 }
