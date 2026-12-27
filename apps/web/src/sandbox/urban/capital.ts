@@ -1,4 +1,5 @@
 import { mapRoofs, roofStudy } from './daylight/relief'
+import { mapElevations } from './daylight/elevations'
 import type { Study } from './daylight/roofs'
 import {hallFor,showroomPlan} from '../citykit/showrooms/survey'
 import {airColumn} from '../citykit/glazing/air'
@@ -43,7 +44,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const templates=new Uint16Array(city.houses.length+(city.frontage?.length??0))
   const select=commissionsForStreet()
   const sky=daylight(root,city,profiles,templates)
-  const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0)
+  const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0,theme)
   const streets=new Streets(root,hardware,sky)
   const plazas=plazaPlan(city)
   const worksites=constructionPlan(city)
@@ -62,6 +63,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     lod?'street wall '+f+'/'+k+'/'+lod:'profile '+f+'/'+k,g=>{
       addressModel(g,theme,f,k,lod)
       const sheet=roofBook[f*4+k]
+      if(sheet&&!lod&&(f<5||f===7||f===8))mapElevations(g,sheet)
       if(sheet)mapRoofs(g,sheet,lod)
     },
   )

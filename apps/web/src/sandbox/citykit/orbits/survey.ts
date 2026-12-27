@@ -67,7 +67,8 @@ export function orbits(city:Capital): Plan {
   const land=district(city)
   const result:Plan={loops:[],joins:new Map()}
   for(const outer of [false,true]){
-    const course=alignment(city,land,outer)
+    const trunks=outer?new Set(result.loops[0]?.joints.map(q=>q.road)):undefined
+    const course=alignment(city,land,outer,trunks)
     if(!course)continue
     const loop=structure(course,land)
     result.loops.push(loop)

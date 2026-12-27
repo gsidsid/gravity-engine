@@ -1,10 +1,10 @@
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs'
 import {initSync,site_plan} from '../../apps/web/src/pkg/gravity.js'
-import {worldFor} from '../../apps/web/src/sandbox/simulation/worlds.ts'
+import {worldFor,siteFor} from '../../apps/web/src/sandbox/simulation/worlds.ts'
 initSync({module:readFileSync(new URL('../../apps/web/src/pkg/gravity_bg.wasm',import.meta.url))})
 mkdirSync('tools/capital/plans',{recursive:true})
 for(const mission of process.argv.slice(2)){
- const world=worldFor({mission})
+ const world=worldFor({mission,...siteFor(mission)})
  const data=site_plan(JSON.stringify(world))
  const site=JSON.parse(data)
  const city=site.capital

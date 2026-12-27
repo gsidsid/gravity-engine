@@ -18,7 +18,7 @@ struct Row {
 fn rows(plans: &[Reach]) -> Vec<Row> {
     let mut result = Vec::new();
     for (i, plan) in plans.iter().enumerate() {
-        let remote = ramp(27000., 65000., plan.distance);
+        let remote = ramp(15000., 35000., plan.distance);
         let trunk_depth = 142. - remote * 28.;
         result.push(Row {
             offset: 0.,
@@ -77,10 +77,18 @@ fn boundaries(plan: Reach, group: u32) -> Vec<(f64, f64)> {
     let mut stream = Stream(plan.seed ^ group.wrapping_mul(0xabc65c4f));
     let mut list = Vec::new();
     let mut x = -plan.road.u;
-    let pitch = [492., 554., 451., 515., 529., 483., 627.][stream.word() as usize % 7];
+    let pitch = [391., 456., 479., 518., 469., 413., 501.][stream.word() as usize % 7];
+    // A shipyard can require a 608 m street including both returns.
+    // Hold a single deep corner along the same grid as the smaller
+    // lots, instead of lengthening every plot in the district.
+    let freight = (plan.seed ^ group) as usize % 7;
     let mut start = 16.;
     while x + 240. < plan.road.u {
-        let mut run = stream.range(0.81, 1.14) * pitch;
+        let mut run = if list.len() % 7 == freight {
+            stream.range(644., 686.)
+        } else {
+            (stream.range(0.88, 1.115) * pitch).clamp(342., 546.)
+        };
         // Give the last pair equal room to finish the street. Never
         // introduce a sliver just to hit the next control station.
         let tail = plan.road.u - (x + run);
@@ -93,7 +101,7 @@ fn boundaries(plan: Reach, group: u32) -> Vec<(f64, f64)> {
         }
         let end = if run + x >= plan.road.u - 1. {
             16.
-        } else if list.len() % 4 == 2 {
+        } else if list.len() % 4 == 3 {
             19.
         } else {
             8.
@@ -182,13 +190,16 @@ pub(super) fn purchase(
             break;
         }
         let plan = plans[row.reach];
-        let district = plan.seed ^ row.group.wrapping_mul(0x3fbe6ac7);
+        let bank = plan.seed ^ row.group.wrapping_mul(0x3fbe6ac7);
         let mut dice =
-            Stream(district ^ (row.offset.round() as i32 as u32).wrapping_mul(0x2b58651d));
+            Stream(bank ^ (row.offset.round() as i32 as u32).wrapping_mul(0x2b58651d));
         let broad = row.group == 0;
-        for (q, radial, edge) in row.plots(plan) {
+        for (i, (q, radial, edge)) in row.plots(plan).enumerate() {
+            // Shared by the two banks and their back streets up to the
+            // next wide crossing. Rejections never shift the next market.
+            let district = bank ^ (i as u32 / 4).wrapping_mul(0x9e37_79b9);
             let seed = dice.word();
-            let remote = ramp(27200., 63500., radial);
+            let remote = ramp(15000., 35000., radial);
             let acquire = |survey: &mut Survey| -> Result<Option<_>, String> {
                 let Some(q) = candidate(q, radial, edge, grid, street) else {
                     return Ok(None);

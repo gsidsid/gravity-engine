@@ -1,4 +1,5 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
+import '@babylonjs/core/Engines/AbstractEngine/abstractEngine.alpha'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
