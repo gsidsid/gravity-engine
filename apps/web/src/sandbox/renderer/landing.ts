@@ -22,6 +22,10 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
   mesh.alwaysSelectAsActiveMesh = true
   mesh.parent = root
   mesh.material = material
+  // Give the first terrain draws a chance to drain. Compiling both layouts
+  // with the initial landscape can exceed the Metal watchdog on a cold run.
+  mesh.setEnabled(false)
+  mesh.metadata = { skipRadiance: true }
   material.setVector4('contactBounds', new Vector4(-1, -1, 1, 1))
   material.setFloat('contactShare', 0)
   const zeros = new Float32Array(12)
@@ -38,7 +42,10 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
     if (scene.metadata?.portCapture) trial.reflected = true
     else if (scene.getEngine().currentRenderPassId === scene.activeCamera?.renderPassId) trial.main = true
   })
+  let frames = 0
   const end = scene.onAfterRenderObservable.add(() => {
+    if (++frames === 3) mesh.setEnabled(true)
+    if (trial.main) mesh.metadata.skipRadiance = false
     if (canvas.dataset.launch !== 'preparing' || (trial.main && trial.reflected)) mesh.dispose()
   })
   mesh.onDisposeObservable.addOnce(() => {
@@ -52,5 +59,5 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
 // camera change, or create an observation when reflections are inactive.
 export function needsLandingCapture(root: TransformNode | undefined) {
   const trial = root && trials.get(root)
-  return !!trial && !trial.reflected && trial.mesh.isEnabled() && trial.mesh.isReady(true)
+  return !!trial && trial.main && !trial.reflected && trial.mesh.isEnabled() && trial.mesh.isReady(true)
 }
