@@ -16,7 +16,9 @@ export function marking(d:Station,x:number,y:number,z:number,width:number,h:numb
   const k=.169*h,l=x-width/2,r=x+width/2,b=y-h/2,t=y+h/2
   plate(f,rect(l,r,b,t,k),z-.19,z+.861,leg,seal,.256,steel)
   inscription(d.g,text,[x,y-h*.028,z+.883],width*.776,h*.669,glow,true,true)
-  if(!mid)return
+  // A gate letter fills its own short plate. The end clips are only
+  // present on long plaques with room outside the lettering.
+  if(!mid||width<h*2.06)return
   for(const s of sides){
     const a=x+s*(width*.5-h*.58)
     rail(f,[[a-s*.131*h,y-.139*h],[a+s*.112*h,y+.104*h]],h*.137,z+.758,z+.974,edge,steel)
@@ -133,7 +135,7 @@ export function sill(yard:Yard,east:boolean){
     }
     if(mid)for (const s of sides){
       const p=s*(east?265.771:271.91)
-      marking(d,p,deck*.431,z,east?21.632:26.412,6.42,east?(s>0?'IN':'OUT'):(s<0?'COLD':'LIFT'))
+      marking(d,p,deck*.431,z,east?21.632:26.412,6.42,east?(s>0?'IN':'OUT'):(s<0?'SORT':'LIFT'))
     }
   })
   for(let i=-3;i<=3;i++){

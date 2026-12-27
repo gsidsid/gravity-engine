@@ -17,6 +17,20 @@ const {default:foundations}=await library('../urban/admiralty/foundations.json')
 const [climates='ice,badlands,alpine',levels='012',hands='EW']=process.argv.slice(2)
 const point=(p,i)=>p.slice(3*i,3*i+3)
 const fmt=p=>p.map(x=>+x.toFixed(4)).join('/')
+// Most-forward physical hit on an orthographic +Z inspection line.
+// This catches a filled-in aperture even when all outer bounds still fit.
+function forward(p,idx,x,y){
+  let z=-Infinity
+  for(let j=0;j<idx.length;j+=3){
+    const i=3*idx[j],b=3*idx[j+1],c=3*idx[j+2]
+    const u=p[b]-p[i],v=p[b+1]-p[i+1],a=p[c]-p[i],e=p[c+1]-p[i+1]
+    const s=x-p[i],t=y-p[i+1],det=u*e-v*a
+    if(Math.abs(det)<1e-8)continue
+    const q=(s*e-t*a)/det,r=(u*t-v*s)/det
+    if(q>=0&&r>=0&&q+r<=1)z=Math.max(z,p[i+2]*(1-q-r)+p[b+2]*q+p[c+2]*r)
+  }
+  return +z.toFixed(4)
+}
 let draws=0,issues=0
 for(const theme of climates.split(','))for(const side of hands)for(const level of levels){
   const east=side==='E',lod=Number(level)
@@ -43,6 +57,29 @@ for(const theme of climates.split(','))for(const side of hands)for(const level o
     }
   }
   if(bad.length)fail('winding',bad.length,bad.slice(0,6))
+  if(!east){
+    // Existing crane crosshead terminates at 79 - 5.931 m. Measure the
+    // closest new hall part independent of its possible overlap in X.
+    const reach=parts.reduce((v,e)=>Math.max(v,e.high[2]),-Infinity)
+    const gap=+(79-5.931-reach).toFixed(3)
+    if(gap<=0)fail('crane intrusion',gap)
+    console.log(theme,side,lod,'crane clearance',gap)
+  }
+  if(theme==='ice'){
+    const active=(w.heated??[]).reduce((sum,[a,b])=>sum+b-a,0)
+    if(!active)fail('no heated floor')
+    if(east){
+      const rays=[[140.5,56],[140.5,90.615],[-160,55.12],[-160,73.29]]
+        .map(([x,y])=>forward(p,idx,x,y))
+      if(!rays.every(Number.isFinite)||rays[0]>-23||rays[1]<44||rays[2]>30||rays[3]<73)
+        fail('throat relief',rays)
+      // The payload exclusion box stops ahead of the rear window wall.
+      const hits=parts.filter(({low,high})=>low[0]<170&&high[0]>111&&low[1]<71
+        &&high[1]>42&&low[2]<116&&high[2]>-24)
+      if(hits.length)fail('obstructed transfer',hits.length,hits.slice(0,3).map(p=>[fmt(p.low),fmt(p.high)]))
+      console.log(theme,side,lod,'throat depths',rays,'heated vertices',active)
+    }
+  }
   const fights=skins(g,parts)
   if(fights.length)fail('coincident',fights.length,fights.slice(0,18))
   const groups=islands(g,parts)

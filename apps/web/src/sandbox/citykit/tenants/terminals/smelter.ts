@@ -1,5 +1,6 @@
 import { type Station, type Point, tile, metal, plate, rect, rail,
   marking, pocket, beacon, guard, sides } from './sill'
+import { worksFloor, separator, shutters } from './casting'
 
 const oxide=metal.grit(0x744638)
 const iron=metal.carbon(0x3a3a39)
@@ -53,7 +54,7 @@ function throat(d:Station,x:number,z:number,r:number,y:number,h:number){
 // Four water-cooled flutes take the waste heat out of the furnace.
 // Octagonal clamping bands, an inspection bridge and dusty replaceable
 // wear panels sit inside the pier returns rather than on the corners.
-function bank(d:Station,x:number,w:number,y:number,h:number,z:number,back:number,stack:number){
+function bank(d:Station,x:number,w:number,y:number,h:number,z:number,back:number,stack:number,draft=false){
   const {front:f,top,back:reverse,t,mid,fine,seal,leg,steel,edge,dark,stripe}=d
   const l=x-w,r=x+w
   const profile:Point[]=[[l,y-.185],[r,y-.185],[r,h-5.777],[r-5.777,h],[l+13.768,h],[l,h-13.768]]
@@ -69,7 +70,8 @@ function bank(d:Station,x:number,w:number,y:number,h:number,z:number,back:number
   }
   const pitch=(2*w-29.181)/4
   const radius=Math.min(4.189,pitch*.373)
-  for(let j=0;j<4;j++){
+  if(draft)separator(d,x,y,h,z)
+  else for(let j=0;j<4;j++){
     const q=x+(j-1.5)*pitch
     const low=y+5.618,upper=h-9.48
     const coat=j===1?oil:j%2?steel:leg
@@ -98,7 +100,10 @@ function bank(d:Station,x:number,w:number,y:number,h:number,z:number,back:number
   const clear=x+3.151,v=(back+z)*.5
   if(stack){
     const depth=z-back
-    throat(d,clear,v-depth*.184,Math.min(16.491,w*.398),h,h+stack)
+    if(draft) {
+      throat(d,x-17.713,v-depth*.184,11.608,h,h+stack)
+      throat(d,x+14.963,v-depth*.184,13.121,h,h+21.064)
+    } else throat(d,clear,v-depth*.184,Math.min(16.491,w*.398),h,h+stack)
     pocket(d,top,l+16.081,r-8.359,-z+8.284,-v+3.798,h,tile.grating,2.884,mid?5:2)
     beacon(d,r-11.061,back+10.31,h,h+5.416,true)
   }else{
@@ -210,6 +215,7 @@ function exchange(d:Station){
   }
   // Carriage legs are directly below the rail centres.
   skip(d,-47.212,39.696,55.824,beam)
+  worksFloor(d,y,beam)
   const q=rect(-84.56,-10.345,-61.328,-18.311,7.153)
   plate(top,q,y-.341,y+5.363,iron,oxide,.974,oil)
   pocket(d,top,-80.53,-14.321,-57.46,-22.444,y+5.363,tile.grating,2.871,mid?5:1)
@@ -229,8 +235,8 @@ function foundry(d:Station){
   const {top,front:f,back,seal,steel,dark,stripe,mid,fine,leg,t}=d
   const y=34
   bank(d,-231,45.961,y,73.263,29.339,-139.416,24.771)
-  bank(d,-120,52.43,y,85.662,31.754,-145.378,20.929)
-  bank(d,-12,43.277,y,78.823,24.753,-139.616,23.287)
+  bank(d,-120,52.43,y,85.662,31.754,-145.378,32.944,true)
+  bank(d,-12,43.277,y,78.823,24.753,-139.616,14.278)
   for(const [l,r] of [[-188.719,-169.639],[-70.618,-52.128],[28.412,64.872]]){
     const p=rect(l,r,28.324,84.517,3.425)
     plate(top,p,58.51,69.817,leg,steel,1.108,dark,iron)
@@ -282,4 +288,8 @@ function foundry(d:Station){
   }
 }
 
-export function smelter(d:Station,east:boolean){if(east)exchange(d);else foundry(d)}
+export function smelter(d:Station,east:boolean){
+  shutters(d,east)
+  if(east)exchange(d)
+  else foundry(d)
+}

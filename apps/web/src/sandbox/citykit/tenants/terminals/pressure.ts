@@ -45,7 +45,7 @@ function door(d:Station,x:number,half:number,y:number,h:number,z:number,code:str
     }
   }
   const w=Math.min(half*.614,46.217)
-  marking(d,x+half*.434,t-3.977,z+1.816,w,5.371,code)
+  if(code)marking(d,x+half*.434,t-3.977,z+1.816,w,5.371,code)
   if(fine){
     const q=x-half*.481
     f.applique(tile.equipment,0x51606a,q-7.38,q+7.425,b+2.04,b+6.327,z+2.185,.519)
@@ -203,7 +203,7 @@ function coldStore(d:Station){
   const locks=[[-176,66.16,'GRAIN'],[-4.21,62.499,'MEDICAL'],[159.8,54.08,'VAULT']] as const
   for(const [x,w,label] of locks){
     d.g.heatedFloor(()=>{
-      door(d,x,w,base,74.574,z,'CLOSED')
+      door(d,x,w,base,74.574,z,'')
       coldDock(d,x,w,base,label)
     })
     const q=x-w-9.375,r=x+w+9.375

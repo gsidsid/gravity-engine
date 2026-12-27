@@ -1,4 +1,4 @@
-name: Capital slab study
+name: Capital keels study
 on:
   workflow_dispatch:
 permissions:
@@ -53,10 +53,15 @@ jobs:
         shell: bash
         run: |
           apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
+      - name: Soffit
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/orbits/coffer.mjs |tee coffer.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: slab
+          name: keels
           retention-days: 2
           path: |
             apps/web/src/sandbox/urban/admiralty/headroom.json

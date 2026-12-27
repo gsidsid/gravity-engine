@@ -16,6 +16,11 @@ function table(d: Station, x: number, w: number, y: number, back: number, z: num
   const { top, leg, steel, seal, dark, glow, mid, fine } = d
   const run = z - back
   plate(top, rect(x-w, x+w, -z, -back, 5.244), y-.107, y+.551, graphite, seal, .17, steel)
+  // Bevel the full approach down to the surrounding deck. The toe
+  // lies just inside the lip of the slab, behind its outer railing.
+  const ramp: Point[] = [[-z-(y===34?4.42:5.951),y-.015],[-z+.288,y-.015],
+    [-z+.288,y+.542],[-z+.014,y+.542]]
+  plate(d.end(1), ramp, x-w+6.284, x+w-6.284, dark, graphite, 0, dark, dark)
   const n = run > 110 ? 5 : run > 60 ? 3 : 2
   const span = (run-3.692)/n
   for (let i=0; i<n; i++) {
@@ -197,7 +202,7 @@ export function coldDock(d: Station, x: number, w: number, y: number, label: str
   const grain = label==='GRAIN', cold = label==='MEDICAL'
   const roof=y+(grain?27.145:cold?29.34:23.468)
   const z=grain?42.136:cold?45.513:38.007
-  table(d,x,w-2.61,y,22.817,58.19)
+  table(d,x,w-2.61,y,22.817,56.317)
   for (const s of sides) {
     const a=x+s*(w-6.129)
     const post:Point[]=[[a,y+.22],[a,roof-8.379],[a-s*8.379,roof],[a-s*15.981,roof]]
@@ -217,7 +222,7 @@ export function coldDock(d: Station, x: number, w: number, y: number, label: str
         [u+10.007,roof-5.548],[u+10.007,roof]]
       const chute:Point[]=[[u-10.007,roof],[u-10.007,roof-5.548],[u-4.019,roof-11.536]]
       rail(f,[...silo,...chute,[u-4.019,y+h-.371]],1.367,26.43,43.774,steel,dark,leg)
-      plate(f,rect(u-4.178,u+4.178,y+h-.31,roof-10.729),28.118,41.933,nickel,steel,0,steel,seal)
+      plate(f,rect(u-4.178,u+4.178,y+h-.467,roof-10.729),28.118,41.933,nickel,steel,0,steel,seal)
       plate(f,[[u-4.19,roof-11.559],[u+4.19,roof-11.559],[u+10.213,roof-5.536],
         [u+10.213,roof],[u-10.213,roof],[u-10.213,roof-5.536]],27.754,42.282,ochre,leg,.811,nickel,dark)
     } else {

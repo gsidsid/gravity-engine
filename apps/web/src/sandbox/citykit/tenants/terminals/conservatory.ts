@@ -271,8 +271,19 @@ export function conservatory(yard: Yard) {
     plate(top,rect(x-4.991,x+4.991,-z-5.478,-z+5.147,2.736),level-.146,h,leg,deep,.611,chalk)
     rail(f,[[x,level+1.638],[x,h-1.976]],1.164,z+5.216,z+5.882,warm,dark)
   }
-  const y=level+.414
+  const y=level+.132
   plate(top,rect(-207.477,207.414,-116.721,22.517,12.274),level-.189,y,limestone,slate,.126,chalk)
+  // The promenade falls back to the lift and the lower glass wall.
+  // The edge strips end at the reveals so neither gate has a step.
+  const ramp=(l: number,r: number,z: number,run: number)=>{
+    const s=Math.sign(run)
+    const path:Point[]=[[-z-run,level-.021],[-z+.289*s,level-.021],
+      [-z+.289*s,y-.004],[-z+.032*s,y-.004]]
+    if(run<0)path.reverse()
+    plate(d.end(1),path,l,r,slate,limestone,0,slate,slate)
+  }
+  ramp(-75.184,75.184,116.716,4.921)
+  ramp(-176.147,178.083,-22.411,-1.471)
   // Landscaped approach. Leave generous walkways to the lift banks
   // and a clear central sight-line from the Transfer sign.
   grove(d,-164.147,-90.732,y,60.674,4,24.421,8)
