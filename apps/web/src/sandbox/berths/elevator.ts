@@ -100,11 +100,13 @@ function structure(g:Works,theme:PortTheme,fine:boolean){
   interior(g,p,fine)
   // The pit floor stays below the moving table and returns into the walls.
   // No geology is exposed between the frame and the lift when it rises.
-  slab(g,carbon,[0,-6,0],[138,2.4,138],1.1)
-  for(const t of signs) {
-    g.box(p.spine,[t*64,-2.75,0],[6,5.5,133])
-    g.box(p.inset,[0,-2.75,t*64],[124,5.5,6])
-  }
+  g.heatedFloor(()=>{
+    slab(g,carbon,[0,-6,0],[138,2.4,138],1.1)
+    for(const t of signs) {
+      g.box(p.spine,[t*64,-2.75,0],[6,5.5,133])
+      g.box(p.inset,[0,-2.75,t*64],[124,5.5,6])
+    }
+  })
   for(const s of signs){
     for(const k of signs) {
       const x=85*s, z=82*k
@@ -230,7 +232,7 @@ export function elevators(yard:Yard,theme:PortTheme){
     const lift:Motion=()=>[x,rise*state.at(i).lift,z]
     extractorBanks(yard,lanes[i],lift)
     lifts.push(lift)
-    yard.motion(assembly+' • deck '+ordinal,g=>floorNumber(g,ordinal,0,.16,0),lift)
+    yard.motion(assembly+' • deck '+ordinal,g=>g.heatedFloor(()=>floorNumber(g,ordinal,0,.16,0)),lift)
   }
   yard.order(assembly+' • lane identifiers',g=>{
     for(const {x,z,ordinal} of lanes){
@@ -248,8 +250,8 @@ export function elevators(yard:Yard,theme:PortTheme){
   },[0,0,0])
   yard.motion(assembly+' • nested shutters',g=>shutter(g,p,false),...panels)
   yard.detail(assembly+' • nested shutters',g=>shutter(g,p,true),451)
-  yard.motion(assembly+' • elevator',g=>table(g,theme,true,false),...lifts)
-  yard.detail(assembly+' • elevator',g=>table(g,theme,true,true),439)
+  yard.motion(assembly+' • elevator',g=>g.heatedFloor(()=>table(g,theme,true,false)),...lifts)
+  yard.detail(assembly+' • elevator',g=>g.heatedFloor(()=>table(g,theme,true,true)),439)
   galleries(yard,theme,state)
   capitalDock(yard,theme,state)
   sentries(yard,theme,state)

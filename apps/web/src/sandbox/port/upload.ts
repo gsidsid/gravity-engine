@@ -93,6 +93,14 @@ export function* worksMesh(
       }
     }
   }
+  if (works.heated) {
+    // A negative width is reserved for heated walking faces. Keep UVs
+    // and stock/roughness intact, and leave measured elevations alone.
+    panel ??= new Float32Array(paint.length)
+    for (const [first, end] of works.heated)
+      for (let v = first; v < end; v++)
+        if (works.g.norm[3 * v + 1] > 0.7 && panel[4 * v] === 0) panel[4 * v] = -1
+  }
   if (optical && optical * 4 !== paint.length) throw Error('Glazing must have its own draw order')
   const mesh = installShell(
     data,
@@ -103,7 +111,10 @@ export function* worksMesh(
   )
   if (works.relief) transfer(mesh, works.relief)
   if (optical) mesh.hasVertexAlpha = true
-  if (panel) mesh.setVerticesData('portFace', panel, false, 4)
+  if (panel) {
+    works.chartStock?.(local, panel)
+    mesh.setVerticesData('portFace', panel, false, 4)
+  }
   mesh.isPickable = false
   // Mesh buffers now own the coordinates, indices and finish data. Keep
   // the lamp list for the optical pass without pinning authoring arrays.

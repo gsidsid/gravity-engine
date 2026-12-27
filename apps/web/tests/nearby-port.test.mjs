@@ -14,7 +14,10 @@ import { outline } from '../src/sandbox/view/outline.ts'
 const port = worldFor({ mission: 'snowport', ...siteFor('snowport') })
 const [lat, lon] = port.place
 const town = worldFor({ mission: 'dune', globe: true, place: [lat - 450_000, lon + 125_000] })
-const far = worldFor({ mission: 'dune', globe: true, place: [lat - 5_500_000, lon] })
+// At this planet's 1,000 km radius the old 5.5° test point (96 km)
+// is inside the expanded province. Beyond 8.3° the site is out of range.
+const rim = worldFor({ mission: 'dune', globe: true, place: [lat - 5_500_000, lon] })
+const far = worldFor({ mission: 'dune', globe: true, place: [lat - 9_000_000, lon] })
 
 test('nearby Frost uses its own layout, origin and orientation even from a different biome', () => {
   goTo(town)
@@ -30,6 +33,7 @@ test('nearby Frost uses its own layout, origin and orientation even from a diffe
   assert(Math.hypot(x - site.x - 100 * site.cos, z - site.z - 100 * site.sin) < 0.02)
   assert(neighborOf(town, port).home)
   assert(!neighborOf(town, { ...port, place: [lat - 500, lon] }).home)
+  assert.deepEqual(neighborOf(rim, port).world.place, port.place)
   assert.equal(neighborOf(far, port), undefined)
   assert.equal(neighborOf(port, port), undefined)
 })

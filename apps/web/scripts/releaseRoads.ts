@@ -8,8 +8,8 @@ import { approaches, siteFor, worldFor } from '../src/sandbox/simulation/worlds.
 import { packRoads } from '../src/sandbox/simulation/roadEncoding.ts'
 
 /** Bake the three landing sites with the WASM that ships in this release.
- * The flight and land workers import the manifest. Vite hashes each plan and
- * rewrites its reference in each worker alongside the hashed WASM URL. */
+ * The flight worker requests only the active port. Its terrain workers share
+ * the same signed-off cuts and need neither the full city nor its contacts. */
 export function releaseRoads(): Plugin {
   return {
     name: 'flight:release-roads',
@@ -43,7 +43,16 @@ export function releaseRoads(): Plugin {
         const source = gzipSync(packRoads(data), { level: 9 })
         const digest = createHash('sha256').update(data).digest('base64')
         const ref = this.emitFile({ type: 'asset', name: 'roads-' + world.theme + '.bin', source })
-        plans.push(`${JSON.stringify(key)}:{url:import.meta.ROLLUP_FILE_URL_${ref},digest:'${digest}'}`)
+        // Keep the two assets independent. A flight can reuse either one if
+        // the other is unavailable. Fingerprint compressed city data before
+        // the browser allocates memory for its full collision records.
+        const city = gzipSync(api.planned_city(key), { level: 6 })
+        const hash = createHash('sha256').update(city).digest('base64')
+        const cityRef = this.emitFile({ type: 'asset', name: 'districts-' + world.theme + '.bin', source: city })
+        plans.push(
+          `${JSON.stringify(key)}:{url:import.meta.ROLLUP_FILE_URL_${ref},digest:'${digest}',` +
+          `city:{url:import.meta.ROLLUP_FILE_URL_${cityRef},digest:'${hash}'}}`,
+        )
       }
       return 'export default {' + plans.join(',') + '}'
     },

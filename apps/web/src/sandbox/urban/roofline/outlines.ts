@@ -1,0 +1,397 @@
+import type { PortTheme } from '../../berths/reserve'
+import { type Works, tile } from '../../port/kit'
+import { metal } from '../../port/metalwork'
+import { type V, type Coating, Y, Z } from '../../vessel/geometry'
+import { limbs, skin } from '../../headhouses/section'
+import stock from '../stock.json' with { type: 'json' }
+import { cottage, atrium, arcadeFloor, pitched } from './patterns'
+
+type Band = [center: number, width: number, rear: number, front: number]
+
+// Approach stock uses a 60 by 50 metre sheet which addressModel fits
+// back to the lease. Work in metres here and undo that conversion once
+// per point. Otherwise the hip lines visibly jump as the LOD changes.
+export function outline(g: Works, theme: PortTheme, family: number, k: number) {
+  const {
+    half: [u, v],
+    heights,
+  } = stock[family]
+  const h = heights[k],
+    ice = theme === 'ice',
+    dry = theme === 'badlands'
+  const { dark, white, accent } = skin[theme]
+  const grey = metal.grit(ice ? 0x627384 : dry ? 0x785c44 : 0x647376)
+  const glass = metal.glass(ice ? 0x324d61 : dry ? 0x293e3a : 0x27424f)
+  const point = (x: number, y: number, z: number): V => [(30 * x) / u, (32 * y) / h, (25 * z) / v]
+  const t = g.g
+  // Clipped roof inset is a partition, never a decal over a co-planar
+  // patch of the roof underneath.
+  function shed(
+    x: number,
+    w: number,
+    a: number,
+    b: number,
+    lo: number,
+    rear: number,
+    front: number,
+    wall: Coating,
+    cap: Coating,
+    id = 0,
+    inset?: Band,
+    bottom = false,
+  ) {
+    const l = x - w / 2,
+      r = x + w / 2
+    const at = (x: number, z: number) => point(x, rear + ((front - rear) * (z - a)) / (b - a), z)
+    const roof = (p: number, q: number, e: number, f: number, m: Coating) =>
+      t.face([at(p, e), at(q, e), at(q, f), at(p, f)], m, Y)
+    if (inset) {
+      const [cx, d, first, last] = inset,
+        p = cx - d * 0.5,
+        q = cx + d * 0.5
+      roof(l, r, a, first, cap)
+      roof(l, r, last, b, cap)
+      roof(l, p, first, last, cap)
+      roof(q, r, first, last, cap)
+      roof(p, q, first, last, glass)
+    } else roof(l, r, a, b, cap)
+    for (const s of limbs) {
+      const x = s < 0 ? l : r
+      t.face([at(x, a), at(x, b), point(x, lo, b), point(x, lo, a)], wall, [s, 0, 0])
+    }
+    t.face([at(l, a), at(r, a), point(r, lo, a), point(l, lo, a)], wall, [0, 0, -1])
+    const face = [at(l, b), at(r, b), point(r, lo, b), point(l, lo, b)]
+    if (id) g.sheet(id, 0xffffff, face, Z)
+    else t.face(face, wall, Z)
+    if (bottom)
+      t.face([point(l, lo, a), point(r, lo, a), point(r, lo, b), point(l, lo, b)], dark, [0, -1, 0])
+  }
+  if (family === 0) {
+    shed(0, 6.05, 1.87 - v, v - 3.71, 0, h - 1.26, h - 1.26, dark, grey, tile.glazing)
+    shed(0, 3.338, -3.548, -0.511, h - 1.26, h - 0.19, h - 0.19, grey, dark)
+    for (const s of limbs) {
+      const q = cottage(u, v, h, k, s, ice, dry)
+      shed(q.x, q.w, q.a, q.b, 0, q.deck, q.deck, q.high ? white : grey, dark, tile.windows)
+      shed(
+        q.x,
+        q.w + 1.771,
+        q.back,
+        q.lip,
+        q.deck - 0.116,
+        q.tail,
+        q.upper,
+        dark,
+        q.high ? white : accent,
+        0,
+        [q.x, q.strip, q.first, q.last],
+        true,
+      )
+    }
+    return
+  }
+  if (family === 1) {
+    const { rear, face, eave, ridge } = atrium(u, v, h, k, 1, ice, dry)
+    shed(0, 10.44, rear, face, 0, ridge, eave, dark, glass, tile.glazing)
+    for (const s of limbs) {
+      const q = atrium(u, v, h, k, s, ice, dry)
+      shed(q.x, q.w, q.a, q.b, 0, q.r, q.r, q.full ? white : dark, grey, tile.windows)
+      shed(
+        q.x,
+        q.w + 1.979,
+        q.a - 0.976,
+        q.edge,
+        q.r - 0.129,
+        q.top,
+        q.top - (ice ? 0.454 : 0),
+        dark,
+        q.full ? accent : white,
+        0,
+        q.full ? [q.x, dry ? 5.459 : 8.339, 0.433, q.edge - 3.721] : [q.x, q.w * 0.639, -7.282, 3.971],
+        true,
+      )
+      if (q.full) shed(q.x, 7.007, -5.71, -2.68, q.top - 0.219, h - 0.036, h - 0.036, grey, dark)
+    }
+    return
+  }
+  if (family === 2) {
+    shed(0, 2 * u - 5.56, 1.96 - v, v - 6.54, 0, 5.113, 5.113, dark, grey, tile.glazing)
+    shed(0, 2 * u - 0.513, 0.257 - v, v - 0.685, 4.958, 5.944, 5.944, dark, white, 0, undefined, true)
+    for (let i = 0; i < k + 2; i++) {
+      const q = arcadeFloor(u, v, h, k, i, ice, dry)
+      shed(q.x, q.w, q.a, q.b, q.y, q.soffit, q.soffit, grey, dark, tile.offices)
+      const last = i === k + 1
+      shed(
+        q.x,
+        q.w + 3.127,
+        q.a - 1.319,
+        q.lip,
+        q.soffit - 0.078,
+        q.next,
+        q.next,
+        last ? accent : dark,
+        last ? accent : white,
+        0,
+        last ? [q.x - q.s * q.w * 0.237, q.w * 0.327, q.a + 4.552, q.b - 0.944] : undefined,
+        true,
+      )
+      if (last) {
+        const z = (q.a + q.b) * 0.5
+        shed(
+          q.x + q.s * q.w * 0.21,
+          8.386,
+          z - 1.49,
+          z + 1.54,
+          q.next,
+          h - 0.036,
+          h - 0.036,
+          grey,
+          dark,
+        )
+      }
+    }
+    shed((k === 1 ? -1 : 1) * 8.731, 6.116, 1.389 - v, 6.237 - v, 0, h - 0.421, h - 2.477, dark, grey)
+    return
+  }
+  if (family === 3) {
+    const s = k === 1 ? -1 : 1,
+      x = -s * 1.865,
+      w = 2 * u - 7.077
+    const back = 1.978 - v,
+      front = v - 4.538,
+      top = h - 2.618
+    const base = top - (ice ? 4.062 : dry ? 2.185 : 3.428)
+    shed(x, w, back, front, 0, base, base, dark, grey, tile.shutter)
+    const dz = (front - back + 0.84) / (2 + k)
+    for (let j = 0; j < 2 + k; j++) {
+      const first = back - 0.42 + j * dz
+      shed(
+        x,
+        w + 1.381,
+        first,
+        first + dz,
+        base - 0.029,
+        base + 0.052,
+        top - ((j + k) % 2) * 0.417,
+        grey,
+        dry ? white : grey,
+        tile.glazing,
+      )
+    }
+    const line = Math.min(9.64, base - 2.112)
+    shed(
+      x,
+      w + 1.253,
+      front - 0.157,
+      v - 0.551,
+      line + 1.944,
+      line + 2.914,
+      line + 2.291,
+      accent,
+      white,
+      0,
+      undefined,
+      true,
+    )
+    // Taper the stack to the intake instead of spanning the roof at
+    // full height. Its planted leg is more than twice the throat depth.
+    const shaft = s * (u - 3.392),
+      slot = back + 6.22
+    const cheek = (i: number) => [
+      point(i, 0, slot - 4.872),
+      point(i, 0, slot + 6.112),
+      point(i, h - 2.72, slot + 2.253),
+      point(i, h - 2.72, slot - 2.253),
+    ]
+    const a = cheek(shaft - 2.599),
+      c = cheek(shaft + 2.599)
+    t.face(a, accent, [-1, 0, 0])
+    t.face(c, accent, [1, 0, 0])
+    t.face([a[1], a[2], c[2], c[1]], accent, Z)
+    t.face([a[0], a[3], c[3], c[0]], accent, [0, 0, -1])
+    t.face([a[3], a[2], c[2], c[3]], grey, Y)
+    shed(shaft, 4.372, slot - 1.865, slot + 1.865, h - 2.836, h, h, dark, grey, tile.vent)
+    return
+  }
+  if (family === 4) {
+    const hand = k === 2 ? 1 : -1,
+      y = 6.776 + k * 1.358
+    const span = u + 1.142 + k * 2.015,
+      x = hand * (u - span * 0.5 - 1.972)
+    const start = 1.938 - v,
+      b = v - 5.129,
+      back = start + 1.614,
+      front = b + (dry ? 0.562 : 1.328)
+    const brim = v - (dry ? 0.191 : ice ? 1.031 : 0.626)
+    shed(0, 2 * u - 3.528, start, b, 0, y, y, dark, grey, tile.shutter)
+    shed(
+      0,
+      2 * u - 0.765,
+      b - 0.931,
+      brim,
+      y - 0.362,
+      y + 0.746,
+      y + 0.391,
+      dark,
+      ice ? white : accent,
+      0,
+      undefined,
+      true,
+    )
+    shed(x, span, back, front, y, h - 1.609, h - 1.609, white, grey, tile.ribbon)
+    shed(
+      x,
+      span + 1.332,
+      back - 0.724,
+      front + 1.34,
+      h - 1.646,
+      h - 1.157,
+      h - 0.68,
+      grey,
+      white,
+      0,
+      [x, span * 0.514, back + 3.378, front - 4.416],
+      true,
+    )
+    shed(x, span * 0.707, back + 0.089, back + 2.87, h - 1.234, h, h, dark, grey)
+    shed(-hand * 11.534, 7.4, -5.501, -2.47, y, y + 1.92, y + 1.92, grey, dark)
+    return
+  }
+  // The raised transfer slab continues past the upper galleries. Its
+  // splayed corners are part of the outline on both street drawings.
+  const line = (y: number) => {
+    const x = u - 0.16,
+      z = v - 0.19,
+      r = 3.27
+    return [
+      point(r - x, y, z),
+      point(x - r, y, z),
+      point(x, y, z - r),
+      point(x, y, r - z),
+      point(x - r, y, -z),
+      point(r - x, y, -z),
+      point(-x, y, r - z),
+      point(-x, y, z - r),
+    ]
+  }
+  const podium = family === 7 ? 5.76 : 4.91
+  const top = line(podium),
+    base = line(podium - 0.93)
+  t.face(top, grey, Y)
+  t.face(base, dark, [0, -1, 0])
+  for (let j = 0; j < top.length; j++) {
+    const k = (j + 1) % top.length
+    t.face([top[j], top[k], base[k], base[j]], white, [top[j][2] - top[k][2], 0, top[k][0] - top[j][0]])
+  }
+  if (family === 7) {
+    const s = k === 1 ? -1 : 1,
+      roof = h - (ice ? 5.32 : 4.12),
+      cant = -s * (u * 0.37),
+      bay = u * 0.47
+    const shade = dry ? 2.15 : ice ? 0.98 : 1.45
+    const rear = -v * (dry ? 0.19 : 0.31) - 0.42,
+      end = v * 0.55 + 0.69
+    const desk = 5.76 + (roof - 5.76) * (k ? 0.49 : 0.13)
+    shed(0, 2 * (u - 3), 2.5 - v, v - 4.12, 0, roof - 1.14, roof - 1.14, dark, grey, tile.windows)
+    shed(
+      0,
+      2 * (u - 3 + shade),
+      2.5 - v - shade,
+      v - 4.12 + shade,
+      roof - 1.16,
+      roof,
+      roof,
+      white,
+      grey,
+      0,
+      undefined,
+      true,
+    )
+    shed(
+      cant,
+      2 * bay + 1.41,
+      v - 7.19,
+      v - 0.315,
+      desk - 0.38,
+      roof - 0.12,
+      roof - 0.12,
+      dark,
+      white,
+      tile.ribbon,
+      undefined,
+      true,
+    )
+    shed(s * (u - 3.88), 6.3, 1.22 - v, v - 3.78, 0, roof + 1.27, roof + 1.27, white, accent)
+    shed(cant, bay * 1.84, rear, end, roof - 0.12, h, roof + 1.31, dark, white, 0, [
+      cant,
+      dry ? 7.4 : ice ? 8.86 : 10.317,
+      rear + 1.436,
+      end - 1.973,
+    ])
+    shed(-s * 7.49, 9.293, -8.92, -5.89, roof, roof + 1.16, roof + 1.16, grey, dark)
+    shed(s * 6.112, 8.276, -10.315, -4.868, roof, roof + 1.71, roof + 1.51, accent, dark)
+    return
+  }
+  // Opposing daylight vaults. The actual sloping sill of each light is
+  // part of the same roof surface, clipped out between the end trusses.
+  const { depth, eave, valley } = pitched(u, v, h, k, 1, ice, dry)
+  const span = v - 2.38,
+    shade = dry ? 2.15 : ice ? 0.98 : 1.45
+  shed(0, 2 * (u - 3.08), 3.02 - v, v - 3.02, 0, eave - 0.95, eave - 0.95, dark, grey, tile.glazing)
+  shed(
+    0,
+    2 * (u - 3.08 + shade),
+    3.02 - v - shade,
+    v - 3.02 + shade,
+    eave - 1.325,
+    eave - 0.515,
+    eave - 0.515,
+    white,
+    grey,
+    0,
+    undefined,
+    true,
+  )
+  shed(valley, 1.12, -depth * 0.99, depth * 0.99, 4.06, eave - 0.013, eave - 0.013, accent, dark)
+  for (const s of limbs) {
+    const { left, right, peak, high } = pitched(u, v, h, k, s, ice, dry)
+    for (const half of limbs) {
+      const start = half < 0 ? left : right,
+        outer = half === s
+      const at = (t: number, z: number, fall = 0) =>
+        point(start + t * (peak - start), eave + t * (high - eave) + fall, z)
+      const fill = (l: number, r: number, a: number, b: number, m: Coating) =>
+        t.face([at(l, a), at(r, a), at(r, b), at(l, b)], m, Y)
+      const a = outer ? 0.107 : 0.153,
+        c = outer ? 0.815 : 0.847
+      const slit = depth * (outer ? (ice ? 0.592 : 0.799) : 0.668)
+      fill(0, a, -depth, depth, white)
+      fill(c, 1, -depth, depth, white)
+      fill(a, c, -depth, -slit, white)
+      fill(a, c, slit, depth, white)
+      fill(a, c, -slit, slit, outer ? dark : glass)
+      t.face(
+        [at(0, -depth, -0.54), at(1, -depth, -0.54), at(1, depth, -0.54), at(0, depth, -0.54)],
+        dark,
+        [0, -1, 0],
+      )
+      for (const k of limbs) {
+        const z = k * depth
+        t.face([at(0, z), at(1, z), at(1, z, -0.54), at(0, z, -0.54)], accent, [0, 0, k])
+      }
+      if (outer)
+        t.face([at(0, -depth), at(0, depth), at(0, depth, -0.54), at(0, -depth, -0.54)], dark, [
+          s,
+          0,
+          0,
+        ])
+    }
+    for (const k of limbs) {
+      const z = span * k
+      t.face(
+        [point(left, eave - 0.792, z), point(peak, high - 0.434, z), point(right, eave - 0.792, z)],
+        grey,
+        [0, 0, k],
+      )
+    }
+  }
+}

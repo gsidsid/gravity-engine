@@ -27,6 +27,34 @@ export async function releasedRoads(key:string,ready:Promise<unknown>){
  finally{clearTimeout(timer)}
 }
 
+/**
+ * Ports have hundreds of thousands of surveyed leases. Fetch the matching
+ * release data in parallel with WASM and roads. If it is unavailable or has
+ * changed, the flight worker can reconstruct the same city procedurally.
+ */
+export async function releasedCity(key: string, ready: Promise<unknown>) {
+  const entry = plans?.[key]?.city
+  if (!entry || !globalThis.crypto?.subtle || typeof DecompressionStream === 'undefined') return
+  const controller = new AbortController()
+  const pending = fetch(entry.url, { redirect: 'error', signal: controller.signal })
+    .then((r) => r.ok ? r.arrayBuffer() : undefined).catch(() => undefined)
+  await ready
+  // A large city can still save over a minute of computation on a slow link.
+  const timer = setTimeout(() => controller.abort(), 30_000)
+  try {
+    const bytes = await pending
+    if (!bytes) return
+    const hash = await crypto.subtle.digest('SHA-256', bytes)
+    if (btoa(String.fromCharCode(...new Uint8Array(hash))) !== entry.digest) return
+    const stream = new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'))
+    return new Uint8Array(await new Response(stream).arrayBuffer())
+  } catch {
+    // The normal planner handles unavailable or interrupted downloads.
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Plans that didn't come with the release are kept after the first visit. */
 const kept=pieces('roads',import.meta.env?.PROD?new URL('../../pkg/gravity_bg.wasm',import.meta.url).href:'')
 export const takeRoads=(world:WorldKey)=>kept.take<Float64Array>(pieceName(world,'roads'))

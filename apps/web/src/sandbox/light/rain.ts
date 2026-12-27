@@ -1,4 +1,4 @@
-import { camera } from './glsl'
+import { camera, heatedFloorKind } from './glsl'
 import { bankLimit, sheets } from './ledger'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
 import { sheetRead, snowNoise, snowRead } from './snow'
@@ -270,7 +270,7 @@ void main(){
   int code=int(meta.a*255.+.5),kind=code&7;
   // A liquid brings its own ripples, foam and ice.
   // Deep snow has done all this for itself.
-  if(kind==0||kind>3)return;
+  if(kind==0||(kind>3&&kind!=${heatedFloorKind}))return;
   float depth=metres(texelFetch(depthMap,p,0).r);
   bool far=depth>9000.;
   if(far&&(kind==3||fall.z<=0.))return;
@@ -305,7 +305,11 @@ void main(){
   vec3 gw=N,at=site;mat3 axes=turn;
   int sheet=0;          // 1 ship, 2 parked solid, 3 near, 4 wide
   float skyline=-200.,gap=0.,shade=1.;
-  bool settled=fall.z>0.&&kind!=3,frosty=chill.x>0.||ice>0.;
+  // The heated inlay can still get wet. Keep markings visible even when
+  // the elevation sheets omit an enclosed shaft or its moving doors.
+  bool deiced=kind==${heatedFloorKind};
+  bool settled=fall.z>0.&&kind!=3&&!deiced;
+  bool frosty=!deiced&&(chill.x>0.||ice>0.);
   if(settled||frosty){
     if(!wild)gw=face(p,P,N,V);
     if(ship){
@@ -458,7 +462,7 @@ void main(){
       vec3 side=normalize(vec3(-g.z,0.,g.x)+1e-5);
       N=normalize(N+(side*axes)*(value(vec2(lane+.35,at.y*.35+fall.w*1.3))-value(vec2(lane-.35,at.y*.35+fall.w*1.3)))*1.1*thread*damp);
     }
-    if(!ship&&kind==1){
+    if(!ship&&(kind==1||deiced)){
       // Low places fill first, with a shore as uneven as the ground.
       float low=1.-(smoothed(at.xz*.083)*.5+smoothed(at.xz*.31+5.)*.3+smoothed(at.xz*1.3)*.13+fine*.07);
       // Soil and grass drink, and only their hollows stand in water.
@@ -603,7 +607,7 @@ void main(){
 
   // Hoar frost is a skin of fine needles, not a layer. It dulls gloss and pales
   // dark metal, most along seams and rims that cool first. Snow hides it.
-  if(!ship&&chill.x>0.&&kind!=3&&sheet!=4&&!(sheet==3&&gap>slack)){
+  if(!ship&&frosty&&chill.x>0.&&kind!=3&&sheet!=4&&!(sheet==3&&gap>slack)){
     vec2 q=facePlane(at,g);
     float lod=log2(max(1.,px*1024./.5));
     vec4 fern=textureLod(frostFern,q/.5,lod);

@@ -5,6 +5,8 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { InkPaint, Marking } from '../light/marks'
 import { PortFinish } from '../port/finish'
+import { pressing } from '../berths/pressing'
+import { Shoulder } from '../berths/shoulder'
 import type { SurfacePrint } from '../port/mount'
 import { type Site } from '../port/irradiance'
 import { tile, tau } from '../port/kit'
@@ -95,8 +97,16 @@ const deck = String.raw`
  ${spill}
  vec2 p=siteP.xz;
  float meter=max(.007,max(length(dFdx(p)),length(dFdy(p))));
- float grit=siteNoise(p*.237+23.67);
- float sand=.59*siteNoise(p*.017)+.41*siteNoise(p*.038+grit);
+ float grit=siteBand(p*.237+23.67,meter*.237);
+ float sand=.59*siteBand(p*.017,meter*.017)+.41*siteBand(p*.038+grit,meter*.038);
+ vec2 wind=siteWind(p);
+ float outcrop=siteBand(wind*vec2(.0019,.0048)+.37*sand,meter*.0048);
+ float braid=siteBand(wind*vec2(.019,.117)+.61*outcrop,meter*.117);
+ // The lighting pipeline wants dry reflectance here. Apply soot and
+ // skid wear to it before the world lights, rather than baking shadows.
+ #ifdef LUMEN
+   color.rgb*=1.23+.15*outcrop;
+ #endif
  float narrow=max(.014,meter);
  float sh=siteNoise(p*vec2(.082,.034)+grit*.24);
  float fe=siteNoise(vec2(p.x*2.2,p.y*.09));
@@ -158,7 +168,35 @@ const deck = String.raw`
  vec3 slope=normalize(vec3(.72+coarse*.17,.225+coarse*.31+line*.042,.63));
  float glint=pow(max(0.,dot(v,slope)),42.);
  color.rgb+=vec3(1.,.722,.391)*(glint*(.048+.19*grit)+.009)*(.32+.68*fe+.68*tread*road);
- color.rgb+=vec3(.051,.025,.014)*smoothstep(.47,.8,sand)*(.5+grit);
+ // Silt banks up in the lee of the wedge, down to individual pieces
+ // of ballast at the seam. No screen-space alpha or camera-indexed hash.
+ float rock=siteBand(wind*vec2(3.16,5.82)+.38*braid,meter*5.82);
+ float granular=siteBand(p*19.13+rock,meter*19.13);
+ float lee=.37*outcrop+.22*braid+.17*sand+.14*grit+.10*rock;
+ float shoulder=apronEdge.x;
+ float edgeReach=apronEdge.y*max(0.,1.-shoulder);
+ float creep=smoothstep(.02,.92,shoulder+(.17+shoulder*.38)*(lee-.46));
+ // Dust deposition follows distance from the swept centreline and the
+ // prevailing wind across adjoining yards. Their type only affects the
+ // residual fines retained in the different grades of aggregate.
+ float windFetch=length(p*vec2(.00068,.00046));
+ float drift=smoothstep(.026,1.01,windFetch+.28*(outcrop-.5));
+ float thin=(.18*apronEdge.z+.321*drift)*(.38+smoothstep(.23,.82,lee));
+ float plough=1.-smoothstep(4.7,7.6,dist);
+ float yardReach=1.-max(.96*plough,1.-smoothstep(46.,54.,abs(p.x)));
+ float deposit=clamp(max(thin*yardReach,creep*(1.-.94*plough)),0.,1.);
+ float breakup=(.92+.19*grit+.07*rock+.11*granular-.141);
+ vec3 gritBed=mix(vec3(.55,.446,.342),vec3(.771,.637,.439),lee);
+ #ifndef LUMEN
+   gritBed*=min(vec3(1.2),diffuseBase*.86+vec3(.153,.148,.131));
+ #endif
+ vec3 sandBed=gritBed*breakup;
+ color.rgb=mix(color.rgb,sandBed,deposit);
+ // Fine dark lip where the compacted layer meets loose stone. At
+ // altitude it disappears and only the broader deposits remain.
+ float lipBand=1.-smoothstep(.09,.39+narrow,abs(edgeReach-.84-.34*rock));
+ color.rgb*=1.-.21*lipBand*lens*step(3.,apronEdge.y);
+ color.rgb+=vec3(.022,.013,.006)*smoothstep(.47,.8,sand)*(.5+grit);
 }
 `
 function marks(slot: number, c: CanvasRenderingContext2D) {
@@ -218,18 +256,7 @@ export const copperFinish: Site = {
 }
 
 const halfX = 1655,
-  halfZ = 1555,
-  chamfer = 146
-const edge = [
-  [-halfX, -halfZ + chamfer],
-  [-halfX + chamfer, -halfZ],
-  [halfX - chamfer, -halfZ],
-  [halfX, -halfZ + chamfer],
-  [halfX, halfZ - chamfer],
-  [halfX - chamfer, halfZ],
-  [-halfX + chamfer, halfZ],
-  [-halfX, halfZ - chamfer],
-]
+  halfZ = 1555
 const pixels = 3072
 // Colours that are laid on as paint. Everything else is the ground itself.
 const paints = [
@@ -278,7 +305,7 @@ function* pavement() {
     paints,
   )
   const c = marking.ctx
-  c.fillStyle = '#645751'
+  c.fillStyle = '#9a8975'
   c.fillRect(0, 0, pixels, pixels)
   c.translate(pixels / 2, pixels / 2)
   c.scale(pixels / (2 * halfX), pixels / (2 * halfZ))
@@ -317,25 +344,26 @@ function* pavement() {
     c.textAlign = 'center'
     c.fillText(word, x, z)
   }
-  for (let i = 0; i < 2400; i++) {
-    const x = Math.floor((rng() - 0.5) * 84) * 40,
-      z = Math.floor((rng() - 0.5) * 90) * 35
-    c.fillStyle = ['#b8976c37', '#2b211d20', '#95775a22', '#3b424029'][i % 4]
-    c.fillRect(x, z, 40 * (1 + Math.floor(rng() * 4)), 35)
-  }
+  // Set large works into the yard by their actual loading and heat
+  // clearances. The drive-through solar fields are unsealed gravel.
+  // Separate foundations should never read as a grid of parking stalls.
   for (const [name, rows] of Object.entries(plates)) {
+    if (name === 'heliostat' || name === 'flume' || name === 'conveyor') continue
     yield
+    const hot = name === 'receiver' || name === 'lift'
+    const freight = name === 'sheds' || name === 'dispatch'
+    const plant = name === 'reactor' || name === 'kiln' || name === 'ore'
     for (const [x, z, w, d] of rows) {
-      const shade = name === 'receiver' || name === 'lift'
-      round(x, z, w + 17, d + 17, 22, '#443e3b')
-      round(x, z, w + 14, d + 14, 16, '#9a7547', 1.96)
-      round(x, z, w + 7, d + 7, 14, '#262523')
-      round(x, z, w, d, 19, shade ? '#63594b' : '#504440')
-      for (const side of [-1, 1]) {
-        for (let j = -d + 8; j < d; j += 10) {
-          line(x + side * (w + 7), z + j, x + side * (w + 14), z + j - 4, 3.46, '#be875a7a')
-        }
-      }
+      if (!hot && !freight && !plant) continue
+      const reach = hot ? 22 : freight ? 13 : 9
+      const pad = hot ? '#726458' : freight ? '#796f65' : '#907c6a'
+      round(x, z, w + reach, d + reach, reach + 7, pad)
+      round(x, z, w + 2, d + 2, 10, '#2b211c56')
+      if (!hot) continue
+      round(x, z, w + 16, d + 16, 18, '#be875a', 1.32)
+      for (const side of [-1, 1])
+        for (let j = -d + 10; j < d; j += 13)
+          line(x + side * (w + 8), z + j, x + side * (w + 15), z + j - 4, 2.11, '#be875a7a')
     }
   }
   // Keep the spine clear. Individual berths acquire their own burn marks
@@ -472,6 +500,7 @@ export const copperSheet: SurfacePrint = function* (scene, root, flux) {
   diffuse.wrapU = diffuse.wrapV = Texture.CLAMP_ADDRESSMODE
   diffuse.anisotropicFilteringLevel = 12
   const stone = new StandardMaterial('Copper • pressure tiles', scene)
+  new Shoulder(stone)
   new PortFinish(stone, 'deck', flux)
   stone.diffuseTexture = diffuse
   new InkPaint(stone, scene, marking, 0.3)
@@ -480,19 +509,12 @@ export const copperSheet: SurfacePrint = function* (scene, root, flux) {
   stone.zOffset = -1.26
   stone.zOffsetUnits = -2
   const mesh = new Mesh('Copper • pressure apron', scene)
-  mesh.setVerticesData(
-    'position',
-    edge.flatMap(([x, z]) => [x, apronLevel, z]),
-  )
-  mesh.setVerticesData(
-    'normal',
-    edge.flatMap(() => [0, 1, 0]),
-  )
-  mesh.setVerticesData(
-    'uv',
-    edge.flatMap(([x, z]) => [x / (halfX * 2) + 0.5, z / (halfZ * 2) + 0.5]),
-  )
-  mesh.setIndices(Array.from({ length: 6 }, (_, i) => [0, i + 1, i + 2]).flat())
+  const { p, n, idx, uv, weather } = pressing('badlands', apronLevel)
+  mesh.setVerticesData('position', new Float32Array(p))
+  mesh.setVerticesData('normal', new Float32Array(n))
+  mesh.setVerticesData('uv', new Float32Array(uv))
+  mesh.setVerticesData('vergeProfile', new Float32Array(weather), false, 3)
+  mesh.setIndices(idx)
   mesh.material = stone
   mesh.isPickable = false
   mesh.parent = root

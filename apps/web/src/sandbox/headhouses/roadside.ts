@@ -1,6 +1,7 @@
 // Along the final few metres of the drive the flexible road meets a
 // fabricated sill, with a trench drain and sprung bridge plates over the
 // heated trench. All upright equipment stays inside the surveyed pier.
+import { receivingDoors } from './receiving'
 import type { Yard } from '../port/fabrication'
 import type { Works } from '../port/kit'
 import { label, legend } from '../port/legends'
@@ -117,6 +118,7 @@ function reader(g:Works,theme:PortTheme,publicSide:boolean,detail:boolean){
 
 export function roadside(yard:Yard,plan:ReturnType<typeof pavement>){
   const {theme,gates}=plan
+  receivingDoors(yard,theme)
   const piers=field(theme).piers
   for(const [index,{x,z,dx,dz}] of gates.entries()){
     const turn=dx?-dx:dz===1?2:0

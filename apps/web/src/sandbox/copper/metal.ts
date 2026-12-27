@@ -1,4 +1,4 @@
-import { type Works, tile, carbon, tau } from '../port/kit'
+import { type Works, tile, carbon, tau, coat } from '../port/kit'
 import { type Pose, running, marker } from '../port/fabrication'
 import type { V } from '../vessel/geometry'
 import type { Envelope } from '../simulation/sites'
@@ -38,9 +38,15 @@ export function collar(
       side,
     )
     if (i % 5 === 4) {
-      g.beam(carbon, here(a, r + 1, at - 0.6), here(a, r + 1, at + height + 1), 1.4, 1.7)
+      // Align each lamp standard with the tangent of its own panel.
+      // The inner return is recessed into the steel collar.
+      g.g.box(coat(carbon), here(a, r + 0.42, at + height * 0.5 + 0.2), [height + 1.6, 1.9, 1.4], 0, [
+        [0, 1, 0],
+        here(a, 1, 0),
+        here(a - tau / 4, 1, 0),
+      ])
       g.lamp(
-        here(a, r + 2.5, at + height + 0.3),
+        here(a, r + 1.55, at + height + 0.3),
         i % 2 ? marker : running,
         i % 2 ? 5 : 3,
         i % 2 ? 1 : 0,

@@ -6,6 +6,7 @@
 //! mutable random stream, global tile cache or graphics detail setting enters
 //! an authoritative query.
 pub mod bedrock;
+mod bench;
 pub mod dust;
 mod ecology;
 pub mod fire;
@@ -30,6 +31,7 @@ pub mod water;
 mod weather;
 
 use crate::{column::Column, medium::Medium};
+pub use bench::Bench;
 pub use ecology::Cover;
 use fire::Fire;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
@@ -235,6 +237,44 @@ impl Chart {
     }
 }
 
+/// The gnomonic projection and trim angle of a finished grade. Most
+/// samples in the outer city miss every grade by many kilometres.
+#[derive(Clone, Copy)]
+struct GradeChart {
+    chart: Chart,
+    yaw: (f64, f64),
+    reach: f64,
+}
+
+impl GradeChart {
+    fn new(g: &Grade, radius: f64) -> Result<Self, String> {
+        let [u, v] = g.half_extent_m;
+        let chart = Chart::new(g.direction.into(), radius)?;
+        // At a pole the fallback east axis can project slightly onto up.
+        let span = (u.hypot(v) + g.shoulder_m) / radius + chart.east.dot(&chart.up).abs();
+        Ok(Self {
+            chart,
+            yaw: g.yaw_rad.sin_cos(),
+            // sec²(angle) = 1 + (projected distance / radius)².
+            // Expand slightly to include the boundary after rounding.
+            reach: 1. + span * span + 64. * f64::EPSILON,
+        })
+    }
+
+    fn distance(&self, g: &Grade, n: Vec3, norm2: f64) -> Option<f64> {
+        let dot = n.dot(&self.chart.up);
+        if dot <= 0. || dot * dot * self.reach < norm2 {
+            return None;
+        }
+        let [x, z] = self.chart.offset(n)?;
+        let (s, c) = self.yaw;
+        let a = ((c * x + s * z).abs() - g.half_extent_m[0]).max(0.);
+        let b = ((c * z - s * x).abs() - g.half_extent_m[1]).max(0.);
+        let distance = (a * a + b * b).sqrt();
+        (distance < g.shoulder_m).then_some(distance)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Terrain {
     relief: f64,
@@ -258,6 +298,18 @@ struct Terrain {
     ebb: f64,
     /// Of a world of craters, see `Ground`.
     tint: Option<landform::Tint>,
+}
+
+/// Everything needed to finish a surface after its height is known.
+struct Survey {
+    terrain: Terrain,
+    site: Option<u32>,
+    shelf: f64,
+    fine: f64,
+    broken: f64,
+    fire: Fire,
+    plain_k: f64,
+    rain: f64,
 }
 
 impl Terrain {
@@ -286,7 +338,7 @@ pub struct Planet {
     land: Perlin,
     moisture: Perlin,
     weather: Perlin,
-    charts: Vec<Chart>,
+    charts: Vec<GradeChart>,
     kept: Kept,
     /// Dusty ground by region, for the weather.
     loose: Known<[i64; 3], [f64; 2]>,
@@ -299,6 +351,7 @@ pub struct Planet {
     /// The same at the points of its grid, which many regions share.
     carried: Known<[i64; 3], f64>,
     roads: Option<Roadway>,
+    benches: Option<std::sync::Arc<bench::Works>>,
     places: Places,
 }
 
@@ -401,7 +454,7 @@ impl Definition {
             {
                 return Err("invalid or duplicate terrain grade".into());
             }
-            charts.push(Chart::new(g.direction.into(), self.radius_m)?);
+            charts.push(GradeChart::new(g, self.radius_m)?);
         }
         let roads = self
             .roads
@@ -430,6 +483,7 @@ impl Definition {
             charts,
             places,
             kept: Kept::default(),
+            benches: None,
             loose: Known::default(),
             births: Known::default(),
             odds: Known::default(),
@@ -467,12 +521,34 @@ impl Planet {
         spacing_m: f64,
         memo: &mut Memo,
     ) -> Result<Surface, String> {
+        let up = self.view_direction(direction, spacing_m, memo)?;
+        Ok(self.sample(up, spacing_m, memo))
+    }
+
+    /// The exact elevation returned by `view`, without constructing the
+    /// vegetation, soil, biome or atmospheric properties of that surface.
+    pub fn view_height(
+        &self,
+        direction: Vec3,
+        spacing_m: f64,
+        memo: &mut Memo,
+    ) -> Result<f64, String> {
+        let up = self.view_direction(direction, spacing_m, memo)?;
+        Ok(self.sample_height(up, spacing_m, memo))
+    }
+
+    fn view_direction(
+        &self,
+        direction: Vec3,
+        spacing_m: f64,
+        memo: &mut Memo,
+    ) -> Result<Vec3, String> {
         if spacing_m.is_nan() || spacing_m < 0. {
             return Err("invalid terrain sample spacing".into());
         }
         let up = Chart::new(direction, self.spec.radius_m)?.up;
         memo.seen_every(spacing_m);
-        Ok(self.sample(up, spacing_m, memo))
+        Ok(up)
     }
 
     /// The first generator: ridged octaves, kept for stored definitions.
@@ -1091,10 +1167,42 @@ impl Planet {
         self.classify(n, spacing, memo).0
     }
 
-    /// The surface, and the biome that would be there without paving.
-    fn classify(&self, n: Vec3, spacing: f64, memo: &mut Memo) -> (Surface, Biome) {
+    /// Keep authoring order even where several shoulders meet.
+    fn grades_at(&self, n: Vec3) -> std::iter::Peekable<impl Iterator<Item = (&Grade, f64)>> {
+        let norm2 = n.norm_squared();
+        self.spec
+            .grades
+            .iter()
+            .zip(&self.charts)
+            .filter_map(move |(g, c)| Some((g, c.distance(g, n, norm2)?)))
+            .peekable()
+    }
+
+    /// If the first grade covers the site, it supersedes geology and rules
+    /// out both roads and later bench cuts. Subsequent shoulders still
+    /// blend into it.
+    fn sample_height(&self, n: Vec3, spacing: f64, memo: &mut Memo) -> f64 {
+        let mut grades = self.grades_at(n);
+        if grades.peek().is_some_and(|&(_, distance)| distance == 0.) {
+            // The first blend has zero weight on the previous elevation.
+            let mut height = 0.;
+            for (g, distance) in grades {
+                height = g.elevation_m + (height - g.elevation_m) * fade(distance / g.shoulder_m);
+            }
+            return height;
+        }
+        self.survey(n, spacing, memo, grades).terrain.height
+    }
+
+    /// Finish all elevation changes before shading or assigning vegetation.
+    fn survey<'a>(
+        &self,
+        n: Vec3,
+        spacing: f64,
+        memo: &mut Memo,
+        grades: impl Iterator<Item = (&'a Grade, f64)>,
+    ) -> Survey {
         let d = &self.spec;
-        let wet = &self.moisture;
         let land = &self.land;
         let shelf = self.shelf(n);
         let w = self.warp(n);
@@ -1107,16 +1215,8 @@ impl Planet {
         } else {
             0.
         };
-        let stand = if fine > 0. {
-            (0.5 + fine * 0.57 * noise(wet, field / 322.7 + Vec3::new(1.8, 9.4, 4.1))
-                + fine * 0.26 * noise(land, field / 113.5))
-            .clamp(0., 1.)
-        } else {
-            0.5
-        };
         let base = self.base(shelf, w);
         let fire = self.fire(n);
-        let climate = d.climate;
         let plain_k = self.plain_k(n);
         let rain = self.rain(n, w);
         let mut t = if let Some(shape) = d.landform {
@@ -1153,22 +1253,13 @@ impl Planet {
         let mut site = None;
         // Distance to the closest level ground of a grade.
         let mut verge = f64::INFINITY;
-        for (g, chart) in d.grades.iter().zip(&self.charts) {
-            if let Some([x, z]) = chart.offset(n) {
-                let (s, c) = g.yaw_rad.sin_cos();
-                let a = ((c * x + s * z).abs() - g.half_extent_m[0]).max(0.);
-                let b = ((c * z - s * x).abs() - g.half_extent_m[1]).max(0.);
-                let distance = (a * a + b * b).sqrt();
-                if distance >= g.shoulder_m {
-                    continue;
-                }
-                verge = verge.min(distance);
-                let blend = fade(distance / g.shoulder_m);
-                t.height = g.elevation_m + (t.height - g.elevation_m) * blend;
-                t.settle(blend);
-                if distance == 0. {
-                    site = Some(g.id);
-                }
+        for (g, distance) in grades {
+            verge = verge.min(distance);
+            let blend = fade(distance / g.shoulder_m);
+            t.height = g.elevation_m + (t.height - g.elevation_m) * blend;
+            t.settle(blend);
+            if distance == 0. {
+                site = Some(g.id);
             }
         }
         if verge > 0.
@@ -1183,6 +1274,50 @@ impl Planet {
                 site = d.roads.as_ref().map(|r| r.id);
             }
         }
+        // Leave the runway and surveyed road grades continuous with their
+        // shoulders. A later terrace can only adjust undeveloped ground.
+        if site.is_none()
+            && let Some(level) = self.benches.as_ref().and_then(|w| w.level(n, t.height))
+        {
+            t.height = level;
+            t.settle(0.);
+        }
+        Survey {
+            terrain: t,
+            site,
+            shelf,
+            fine,
+            broken,
+            fire,
+            plain_k,
+            rain,
+        }
+    }
+
+    /// The surface, and the biome that would be there without paving.
+    fn classify(&self, n: Vec3, spacing: f64, memo: &mut Memo) -> (Surface, Biome) {
+        let Survey {
+            terrain: t,
+            site,
+            shelf,
+            fine,
+            broken,
+            fire,
+            plain_k,
+            rain,
+        } = self.survey(n, spacing, memo, self.grades_at(n));
+        let d = &self.spec;
+        let wet = &self.moisture;
+        let land = &self.land;
+        let field = n * d.radius_m;
+        let climate = d.climate;
+        let stand = if fine > 0. {
+            (0.5 + fine * 0.57 * noise(wet, field / 322.7 + Vec3::new(1.8, 9.4, 4.1))
+                + fine * 0.26 * noise(land, field / 113.5))
+            .clamp(0., 1.)
+        } else {
+            0.5
+        };
         let Terrain {
             relief,
             bank,
@@ -1445,6 +1580,140 @@ impl Planet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn height_only_preserves_view_and_lattice() {
+        let layer = |height_m, density_kg_m3| crate::column::Layer {
+            height_m,
+            density_kg_m3,
+            temperature_k: 288.,
+            sound_m_s: 340.,
+            wind_m_s: Vec3::zeros(),
+        };
+        let air = Column {
+            layers: vec![layer(0., 1.22), layer(120_000., 0.)],
+        };
+        let mut d = terra(2026, air).unwrap();
+        let center = Vec3::new(0.23, 0.7, 0.64).normalize();
+        let chart = Chart::new(center, d.radius_m).unwrap();
+        let first = Grade {
+            id: 1,
+            priority: 0,
+            direction: center.into(),
+            yaw_rad: 0.,
+            half_extent_m: [120., 100.],
+            shoulder_m: 32.,
+            elevation_m: 182.,
+        };
+        let second = Grade {
+            id: 2,
+            priority: 1,
+            direction: chart.direction(126., 0.).into(),
+            half_extent_m: [32., 50.],
+            elevation_m: 260.,
+            ..first.clone()
+        };
+        d.grades = vec![second, first];
+        d.roads = Some(Network {
+            id: 3,
+            direction: center.into(),
+            roads: vec![Road {
+                from: [-420., 0., 412.],
+                to: [420., 0., 412.],
+                half_m: [8., 8.],
+            }],
+        });
+        let bench = Bench {
+            centre_m: [0., 0.],
+            half_extent_m: [300., 200.],
+            yaw_rad: 0.,
+            levels_m: [64., 94.],
+        };
+        for globe in [true, false] {
+            if !globe {
+                d.globe = None;
+                d.landform = None;
+            }
+            let world = d
+                .clone()
+                .build()
+                .unwrap()
+                .with_benches(center, [bench])
+                .unwrap();
+            let (mut fast, mut full) = (Memo::default(), Memo::default());
+            for (x, z, spacing) in [
+                (0., 0., 8.),         // grade above both a road and a bench
+                (80., 0., 8.),        // a later shoulder still changes this grade
+                (100., 0., 34.),      // two overlapping levels
+                (180., 0., 34.),      // shoulder beside a road
+                (300., 0., 220.16),   // road through a bench
+                (210., 140., 8.),     // bench alone
+                (-750., -720., 600.), // bare terrain
+            ] {
+                let n = chart.direction(x, z);
+                let height = world.view_height(n, spacing, &mut fast).unwrap();
+                let surface = world.view(n, spacing, &mut full).unwrap();
+                assert_eq!(
+                    height.to_bits(),
+                    surface.height_m.to_bits(),
+                    "{x},{z} at {spacing}"
+                );
+            }
+            assert!(world.view_height(Vec3::zeros(), 8., &mut fast).is_err());
+            assert!(world.view_height(center, f64::NAN, &mut fast).is_err());
+            // Lattice vertices use integer addresses directly. In particular,
+            // changing stride must not reset the memo's view spacing.
+            let patch = world.lattice(center, 8., 512).unwrap();
+            for (i, j, stride) in [(10, 0, 1), (32, 0, 2), (-64, 120, 8)] {
+                let height = patch.vertex_height(&mut fast, i, j, stride).unwrap();
+                let surface = patch.vertex(&mut full, i, j, stride).unwrap();
+                assert_eq!(
+                    height.to_bits(),
+                    surface.height_m.to_bits(),
+                    "{i},{j} at {stride}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn height_only_grade_bounds_match_unfiltered_projection() {
+        let radius = 6_370_000.;
+        for center in [
+            Vec3::z(),
+            Vec3::new(0., -9e-13, 1.),
+            Vec3::new(1., -2., 3.).normalize(),
+        ] {
+            for (u, v, shoulder, yaw) in [(0.1, 0.1, 0.1, 0.), (99_000., 13., 8., 0.77)] {
+                let grade = Grade {
+                    id: 1,
+                    priority: 0,
+                    direction: center.into(),
+                    yaw_rad: yaw,
+                    half_extent_m: [u, v],
+                    shoulder_m: shoulder,
+                    elevation_m: 5.,
+                };
+                let bounded = GradeChart::new(&grade, radius).unwrap();
+                let chart = Chart::new(center, radius).unwrap();
+                let (s, c) = yaw.sin_cos();
+                let corner = u.hypot(v);
+                for delta in [-0.001, 0., 1e-6, 0.001, 5000.] {
+                    let k = 1. + (shoulder + delta) / corner;
+                    let point = chart.direction((u * c - v * s) * k, (u * s + v * c) * k);
+                    for n in [center, point, -point] {
+                        let reference = chart.offset(n).and_then(|[x, z]| {
+                            let a = ((c * x + s * z).abs() - u).max(0.);
+                            let b = ((c * z - s * x).abs() - v).max(0.);
+                            let distance = (a * a + b * b).sqrt();
+                            (distance < shoulder).then_some(distance)
+                        });
+                        assert_eq!(bounded.distance(&grade, n, n.norm_squared()), reference);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_planet_keeps_few_and_small_memos() {

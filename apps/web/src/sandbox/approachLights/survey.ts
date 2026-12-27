@@ -1,4 +1,4 @@
-import { beaconSites, stands, type Stand } from '../berths/operations.ts'
+import { beaconSites, deckOffset, stands, type Stand } from '../berths/operations.ts'
 import type { PortTheme } from '../berths/reserve.ts'
 import { guidance, leadEnd } from '../frontage/guides.ts'
 import type { Triple } from '../simulation/schema.ts'
@@ -25,6 +25,7 @@ export function smooth(low: number, high: number, v: number) {
 }
 
 export function guidanceColor(b: Stand, x: number, y: number, z: number, open: number) {
+  if (b.type === 'upper' && y < b.deck) return stop
   const h = Math.max(0, y - b.deck)
   const horizontal = Math.hypot(x - b.x, z - b.z)
   // The marked central berth on a capital table is a small-craft spot.
@@ -233,6 +234,38 @@ export function survey(theme: PortTheme, selected?: Stand) {
         if (!ride && (k === 3 || k === 21))
           light(a, 'gate', p.spot, 1.099, 0.204, 0, false, [-x * 0.746, 197, -z * 0.698])
         light(a, k % 6 === 0 ? 'threshold' : 'chase', p.spot, 1.023, 0.28, k / 8, ride, undefined, true)
+      }
+    }
+  }
+  if (selected?.type === 'upper') {
+    // The passenger deck already has flush lights. Mount the long columns
+    // on its side references and the short gates on the leading sockets.
+    // Both decks face the runway. Frost's frame reverses both axes.
+    const { x, z, deck, radius } = selected
+    const local = (u: number, y: number, v: number): Triple => {
+      const [a, b] = deckOffset(theme, u, v)
+      return [a, y, b]
+    }
+    const at = (u: number, h: number, v: number): Triple => {
+      const [dx, dz] = deckOffset(theme, u, v)
+      return [x + dx, deck + h, z + dz]
+    }
+    // The lenses lie on straight chords of the machined rim. The physical
+    // white reference fills the same 29.9% of each facet as in landings.ts.
+    const n = theme === 'ice' ? 48 : theme === 'badlands' ? 24 : 32
+    const a = (2 * Math.PI) / n
+    const r = radius / Math.cos(a * 0.5) + 0.675
+    const inset = r * Math.sin(a) * (0.122 + 0.1495)
+    const run = r * (1 - (1 - Math.cos(a)) * (0.122 + 0.1495))
+    for (const hand of corners) {
+      light(at(hand * run, 0.03, -inset), 'locator', p.marker, 1.56, 0.358,
+        0, false, local(hand * 32, p.column, -43))
+      light(at(hand * inset, 0.03, run), 'threshold', p.spot, 1.38, 0.323)
+      for (let i = 0; i < 5; i++) {
+        const socket = at(hand * (24.2 - i * 1.721 + 7.23), 0.027, 530.5 - i * 11.74 - 356)
+        if (i === 0)
+          light(socket, 'gate', p.spot, 1.37, 0.26, 0, false, local(-hand * 21, 372, -141))
+        else light(socket, 'chase', p.spot, 1.13, 0.25, 3 * i / 5, false, undefined, true)
       }
     }
   }

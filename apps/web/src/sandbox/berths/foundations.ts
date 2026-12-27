@@ -1,4 +1,5 @@
 import { field, type PortTheme } from './reserve.ts'
+import { backing, formation } from './formation.ts'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 
@@ -45,8 +46,9 @@ export function foundations(theme:PortTheme){
   // The ends of the landing strip break up into gravel (port/weathering.ts), up
   // to 124 m from their edge, and show the ground there.
   if(theme==='alpine')cuts.push(bed(0,0,244.95,1030))
-  if(theme==='ice')cuts.push(bed(0,0,1660,1330,174))
-  if(theme==='badlands')cuts.push(bed(0,0,1654,1554,146))
+  // Leave the native geology in every negative space. These are the
+  // actual surveyed apron pieces, including the runway and gate throats.
+  for(const slab of formation(theme))cuts.push(foundation(backing(slab)))
   return cuts
 }
 
@@ -55,8 +57,35 @@ type Surface={position:Column;[key:string]:Column}
 type Grid={vertices:Surface,indices:ArrayLike<number>}
 type Split={i:number,j:number,t:number}
 const meets=(r:Cut,w:number,e:number,n:number,s:number)=>r.west<e&&r.east>w&&r.north<s&&r.south>n
-export function excavate({vertices,indices}:Grid,cuts:Cut[]){
-  if(!cuts.length||!indices.length)return
+// Large terrain meshes would otherwise test every face against every
+// individual apron segment. Query by the northwest corner of the face.
+// Include one further cell east and south to catch straddling faces.
+function neighbourhood(all:Cut[]){
+  const rows=new Map<number,Map<number,Cut[]>>()
+  const empty:Cut[]=[]
+  const west=Math.min(...all.map(c=>c.west)),east=Math.max(...all.map(c=>c.east))
+  const north=Math.min(...all.map(c=>c.north)),south=Math.max(...all.map(c=>c.south))
+  const cell=192
+  return (w:number,e:number,n:number,s:number)=>{
+    if(w>=east||e<=west||n>=south||s<=north)return empty
+    if(e-w>cell||s-n>cell)return all
+    const i=Math.floor(w/cell),j=Math.floor(n/cell)
+    let row=rows.get(j)
+    if(!row){
+      row=new Map<number,Cut[]>()
+      rows.set(j,row)
+    }
+    let local=row.get(i)
+    if(!local){
+      local=all.filter(c=>meets(c,i*cell,(i+2)*cell,j*cell,(j+2)*cell))
+      row.set(i,local)
+    }
+    return local
+  }
+}
+export function excavate({vertices,indices}:Grid,all:Cut[]){
+  if(!all.length||!indices.length)return
+  const nearby=all.length>24&&indices.length>3072 ? neighbourhood(all) : undefined
   const points=vertices.position.data
   const N=points.length/3
   const xz:number[]=[]
@@ -76,7 +105,7 @@ export function excavate({vertices,indices}:Grid,cuts:Cut[]){
   // Surviving convex pieces can be passed through the next footing too.
   // This also handles a narrow cut completely contained in one large face.
   const draw:number[]=[]
-  function keep(poly:number[],from:number,w:number,e:number,n:number,s:number){
+  function keep(cuts:Cut[],poly:number[],from:number,w:number,e:number,n:number,s:number){
     for(let c=from;c<cuts.length;c++){
       const cut=cuts[c]
       if(!meets(cut,w,e,n,s))continue
@@ -95,7 +124,7 @@ export function excavate({vertices,indices}:Grid,cuts:Cut[]){
           else inside.push(j)
           i=j;r=q
         }
-        if(out.length>2)keep(out,c+1,w,e,n,s)
+        if(out.length>2)keep(cuts,out,c+1,w,e,n,s)
         part=inside
       }
       return
@@ -112,6 +141,7 @@ export function excavate({vertices,indices}:Grid,cuts:Cut[]){
     const i=indices[k],j=indices[k+1],l=indices[k+2]
     const w=Math.min(x(i),x(j),x(l)), e=Math.max(x(i),x(j),x(l))
     const n=Math.min(z(i),z(j),z(l)), s=Math.max(z(i),z(j),z(l))
+    const cuts=nearby ? nearby(w,e,n,s) : all
     let c=0
     while(c<cuts.length&&!meets(cuts[c],w,e,n,s))c++
     if(c===cuts.length){draw.push(i,j,l);continue}
@@ -121,7 +151,7 @@ export function excavate({vertices,indices}:Grid,cuts:Cut[]){
     if(w>=shape.west&&e<=shape.east&&n>=shape.north&&s<=shape.south){
       if(shape.planes.every(([a,b,d])=>a*(a>0?e:w)+b*(b>0?s:n)<=d))continue
     }
-    keep([i,j,l],c,w,e,n,s)
+    keep(cuts,[i,j,l],c,w,e,n,s)
   }
   if(!changed)return
   const columns:Record<string,Float32Array>={}
@@ -140,8 +170,7 @@ export function excavate({vertices,indices}:Grid,cuts:Cut[]){
   return {indices:Uint32Array.from(draw),columns}
 }
 
-export function excavation(root:TransformNode,theme:PortTheme){
-  const cuts=foundations(theme)
+export function excavation(root:TransformNode,cuts:Cut[]){
   const built=new WeakMap<Mesh,ArrayLike<number>>()
   return ()=>{
     for(const mesh of root.getChildMeshes(true) as Mesh[]){

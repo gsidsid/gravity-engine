@@ -157,7 +157,7 @@ export class Inlay {
       treatment,
     )
   }
-  render(g: Works, deckID = 0) {
+  render(g: Works, deckID = 0, cleared?: (x:number,z:number)=>boolean) {
     const groups = new Map<number, Cell[]>()
     for (const cell of this.cells) {
       if (!groups.has(cell.treatment)) groups.set(cell.treatment, [])
@@ -170,11 +170,16 @@ export class Inlay {
           for (const { points, color } of rows) {
             const surface =
               process === finish.nonslip || process === finish.carrier ? metal.grit(color) : coat(color)
-            g.g.face(
-              points.map(([x, z]): V => [x, 0, z]),
-              surface,
-              Y,
-            )
+            const draw=()=>g.g.face(points.map(([x,z]):V=>[x,0,z]),surface,Y)
+            if(cleared){
+              let x=0,z=0
+              for(const [a,b] of points){x+=a;z+=b}
+              if(cleared(x/points.length,z/points.length)){
+                g.heatedFloor(draw)
+                continue
+              }
+            }
+            draw()
           }
         },
         deckID ? 0.15 + 0.02 * deckID : 0.09,

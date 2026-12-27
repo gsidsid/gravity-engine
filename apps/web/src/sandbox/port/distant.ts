@@ -9,12 +9,12 @@ import type { Scene } from '@babylonjs/core/scene'
 import { RADIUS } from '../simulation/body'
 import type { SitePlan } from '../simulation/sites'
 import type { WorldKey } from '../simulation/worlds'
-import { outline } from '../view/outline'
+import { outline, passengerOutline } from '../view/outline'
 import type { neighborOf } from '../view/neighbor'
 import { portHalfExtents } from '../land/field'
 import { fall } from '../land/curve'
 import { pipelineOf } from '../light/pipeline'
-import { surfaceOutputs } from '../light/glsl'
+import { heatedFloorKind, surfaceOutputs } from '../light/glsl'
 import type { Block } from './skyline'
 
 // The terminal sinks as one rigid body, like the finished port. The surrounding
@@ -25,7 +25,8 @@ attribute vec3 position,normal;
 attribute vec4 color;
 uniform mat4 viewProjection;
 uniform float curve,restore;
-varying vec3 shade,face,local;
+varying vec3 face,local;
+varying vec4 shade;
 #include<instancesDeclaration>
 void main(){
   #include<instancesVertex>
@@ -36,7 +37,7 @@ void main(){
   vec3 n=mat3(cross(f[1],f[2]),cross(f[2],f[0]),cross(f[0],f[1]))*normal;
   face=n*inversesqrt(max(1.e-12,dot(n,n)));
   local=f*position;
-  shade=color.rgb;
+  shade=color;
 }`
 
 // The same albedo convention, sky, haze and snow pass as the finished
@@ -44,7 +45,8 @@ void main(){
 // coverage so the terrain never shows between two occupied surfaces.
 const fragmentSource = `
 precision highp float;
-varying vec3 shade,face,local;
+varying vec3 face,local;
+varying vec4 shade;
 uniform float lower,upper;
 ${surfaceOutputs}
 void main(){
@@ -55,9 +57,9 @@ void main(){
   float window=pane.x*pane.y*(1.-smoothstep(.1,.45,edge))*(1.-smoothstep(.36,.68,abs(n.y)));
   float threshold=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
   if(threshold<lower||threshold>=upper)discard;
-  vec3 paint=max(pow(max(shade,vec3(0.)),vec3(2.2))*.78,vec3(.02));
+  vec3 paint=max(pow(max(shade.rgb,vec3(0.)),vec3(2.2))*.78,vec3(.02));
   paint=mix(paint,vec3(.033,.051,.062),.82*window);
-  lumenSurface(n,paint,.57-.35*window,.11,1.,.92,1.,0.);
+  lumenSurface(n,paint,.57-.35*window,.11,1.,.92,shade.a<.5?${heatedFloorKind}.:1.,0.);
   gl_FragColor=vec4(0.);
 }`
 
@@ -103,6 +105,17 @@ function upload(
   return mesh
 }
 
+function passengerSite(parent: TransformNode, plan: SitePlan) {
+  const site = plan.capital?.gate
+  if (!site) return
+  const [x, z, y, , c, s] = site
+  const gate = new TransformNode('Port • upper terminal', parent.getScene())
+  gate.parent = parent
+  gate.position.set(x, y - plan.base, z)
+  gate.rotation.y = Math.atan2(s, c)
+  return gate
+}
+
 /** The land of an adjacent chart already has the footprint of this settlement.
  * Attach the outline to that land so both arrive and leave together. Do not
  * start another full port planner or register a second arrival surface. */
@@ -123,6 +136,8 @@ export function nearbyPort(
   for (const block of blocks.terminal) upload(block, root, main)
   for (const block of blocks.arrivals) upload(block, root, main)
   for (const block of blocks.districts) upload(block, root, district)
+  const upper = passengerSite(root, plan)
+  if (upper) upload(passengerOutline(plan.capital!.gate!, site.world.theme), upper, district)
   const radius = Math.hypot(...portHalfExtents(site.world.theme))
   const follow = scene.onBeforeRenderObservable.add(() => {
     const away = Math.hypot(ground.position.x + site.x, ground.position.z + site.z) - radius
@@ -142,13 +157,27 @@ export function nearbyPort(
  * authored terminal in short turns while that live, lit outline remains. */
 export function distantPort(scene: Scene, world: WorldKey) {
   const root = new TransformNode('Port • skyline', scene)
+  // The main field and the upper terminal have different handoff times.
+  // Keep the latter until the city builder can draw its passenger gates.
+  const field = new TransformNode('Port • field preview', scene)
+  field.parent = root
   const core = new TransformNode('Port • terminal preview', scene)
-  core.parent = root
+  core.parent = field
   core.setEnabled(false)
   const lit = !!pipelineOf(scene)
   const shown = finish(scene, lit),
     detail = finish(scene, lit)
+  let terminalPaint: ReturnType<typeof finish> | undefined
   let district: ReturnType<typeof finish> | undefined, extra: ReturnType<typeof finish> | undefined
+  let upper: TransformNode | undefined, gate: Block | undefined
+  let proxy: Mesh | undefined, authored: Mesh | undefined
+  let fieldDone = false
+  function acceptGate() {
+    if (!upper || !gate || !terminalPaint) return
+    authored = upload(gate, upper, terminalPaint)
+    gate = undefined
+    if (proxy) authored?.setEnabled(false)
+  }
   let gone = false,
     stands = false,
     replaced = false,
@@ -162,6 +191,12 @@ export function distantPort(scene: Scene, world: WorldKey) {
     waiting: Mesh[] = []
   const follow = scene.onBeforeRenderObservable.add(() => {
     if (district instanceof ShaderMaterial) district.setFloat('restore', base - root.position.y)
+    if (terminalPaint instanceof ShaderMaterial) terminalPaint.setFloat('restore', base - root.position.y)
+    if (proxy && authored?.isReady(true)) {
+      authored.setEnabled(true)
+      proxy.dispose()
+      proxy = undefined
+    }
   })
   const after = scene.onAfterRenderObservable.add(() => {
     if (gone || !pending) return
@@ -206,8 +241,13 @@ export function distantPort(scene: Scene, world: WorldKey) {
     const job = (worker = new Worker(new URL('./skyline.worker.ts', import.meta.url), {
       type: 'module',
     }))
-    job.onmessage = ({ data }: MessageEvent<Block[]>) => {
-      if (gone) return
+    job.onmessage = ({ data }: MessageEvent<Block[] | { gate: Block }>) => {
+      if (gone || fieldDone) return
+      if (!Array.isArray(data)) {
+        gate = data.gate
+        acceptGate()
+        return
+      }
       pending = data
       // Allow the worker's low-priority storage transaction to finish.
       stop = setTimeout(() => job.terminate(), 5000)
@@ -229,18 +269,27 @@ export function distantPort(scene: Scene, world: WorldKey) {
       const { terminal, arrivals, districts } = outline(plan, world.theme)
       if (!replaced)
         for (const block of terminal) {
-          const mesh = upload(block, root, shown)
+          const mesh = upload(block, field, shown)
           if (mesh) rough.push(mesh)
         }
       if (arrivals.length) {
         extra = finish(scene, lit)
-        for (const block of arrivals) upload(block, root, extra)
+        for (const block of arrivals) upload(block, field, extra)
       }
-      if (districts.length) {
+      upper = passengerSite(root, plan)
+      if (districts.length || upper) {
         district = finish(scene, lit, true)
-        for (const block of districts) upload(block, root, district)
+        for (const block of districts) upload(block, field, district)
+        // The upper passenger deck stays visible while the surrounding
+        // field gives way to the operational terminal.
+        if (upper) {
+          terminalPaint = finish(scene, lit, true)
+          acceptGate()
+          if (!authored)
+            proxy = upload(passengerOutline(plan.capital!.gate!, world.theme), upper, terminalPaint)
+        }
       }
-      stands ||= !!(rough.length || arrivals.length || districts.length)
+      stands ||= !!(rough.length || arrivals.length || districts.length || upper)
     },
     // The two terminal previews partition the screen by the same threshold.
     // Advance both lower limits together without undoing their own handoff.
@@ -258,6 +307,19 @@ export function distantPort(scene: Scene, world: WorldKey) {
     get stands() {
       return stands
     },
+    retireField() {
+      if (gone || !upper) return false
+      if (!fieldDone) {
+        fieldDone = true
+        clearTimeout(stop)
+        worker?.terminate()
+        scene.onAfterRenderObservable.remove(after)
+        pending = gate = undefined
+        field.dispose()
+        rough.length = waiting.length = 0
+      }
+      return true
+    },
     dispose() {
       if (gone) return
       gone = true
@@ -267,6 +329,7 @@ export function distantPort(scene: Scene, world: WorldKey) {
       scene.onAfterRenderObservable.remove(after)
       scene.onBeforeRenderObservable.remove(follow)
       root.dispose()
+      terminalPaint?.dispose()
       district?.dispose()
       extra?.dispose()
       shown.dispose()

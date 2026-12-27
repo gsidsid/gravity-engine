@@ -59,7 +59,7 @@ impl Port {
 }
 
 /// How far a port levels the land and shows on it.
-const SIGHT_M: f64 = 60_000.;
+const SIGHT_M: f64 = 145_000.;
 
 type Read = Result<(Vec<Place>, Vec<Port>), String>;
 static HOME: LazyLock<Read> = LazyLock::new(|| {

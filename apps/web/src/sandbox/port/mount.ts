@@ -54,6 +54,7 @@ export function* mountPort(
   let last = 0
   return {
     root,
+    hardware,
     receiving,
     routes,
     update(...args: Parameters<typeof lights.update>) {

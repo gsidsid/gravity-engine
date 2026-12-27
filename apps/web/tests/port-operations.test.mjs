@@ -36,7 +36,7 @@ async function request(message, kind = 'tick') {
 }
 
 import {worldFor} from '../src/sandbox/simulation/worlds.ts'
-import {access,selectedStand,stands,laneAt,dockTime,serviceFrame,receiving,rise} from '../src/sandbox/berths/operations.ts'
+import {access,selectedStand,stands,flightStands,laneAt,dockTime,serviceFrame,receiving,rise} from '../src/sandbox/berths/operations.ts'
 import {finalApproach} from '../src/sandbox/berths/final.ts'
 import {flightAddress,launchParameters,nextSetup} from '../src/sandbox/simulation/launch.ts'
 
@@ -44,7 +44,7 @@ const airfields=['spaceport','snowport','dustport']
 test('Port-specific approach selection, URL, reset and checkpoint validation',async()=>{
   for(const mission of airfields) {
     const theme=worldFor({mission}).theme
-    for(const {id} of stands(theme)) {
+    for(const {id} of flightStands(theme)) {
       const s={...preset(mission),stand:id}
       const link=flightAddress('http://localhost/sandbox.html?follow=x&camera=cockpit',s)
       assert.deepEqual(launchParameters(link.search).setup,s)
@@ -81,7 +81,7 @@ test('Apertures do not overlap or sweep anyone inside. Handling is reversible an
 })
 for(const mission of airfields) {
   const theme=worldFor({mission}).theme
-  const arrivals=stands(theme).flatMap(b=>b.type==='terrace'&&b.id!=='R2'?[b.id+'-A',b.id,b.id+'-C']:[b.id])
+  const arrivals=flightStands(theme).flatMap(b=>b.type==='terrace'&&b.id!=='R2'?[b.id+'-A',b.id,b.id+'-C']:[b.id])
   test(mission+' • all '+arrivals.length+' serviced positions land under power using the real worker',async()=>{
     for(const stand of arrivals){
       const setup={...preset(mission),stand}
@@ -89,6 +89,15 @@ for(const mission of airfields) {
       let t=await request({kind:'reset',setup})
       const h=t.craft.altitude_m
       assert.equal(t.air.ground_m,180+goal.deck,stand)
+      if(goal.type==='upper'){
+        assert.ok(Math.abs(h-t.air.ground_m-220)<.001)
+        const before=t.craft.state
+        t=await request({kind:'systems',stand:null})
+        assert.equal(t.setup.stand,undefined)
+        t=await request({kind:'systems',stand})
+        assert.equal(t.setup.stand,stand)
+        assert.deepEqual(t.craft.state,before)
+      }
       assert.ok(h>185,stand)
       assert.ok(!t.air.environment.obstruction,stand)
       assert.equal(finalApproach({...t,air:{...t.air,failed:true}},.1),undefined)

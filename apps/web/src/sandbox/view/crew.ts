@@ -1,10 +1,12 @@
+import {designSeed} from '../simulation/home.ts'
+import {decodeSite,type SitePlan} from '../simulation/sites.ts'
 import {planAirTraffic} from '../simulation/aviation.ts'
 import {emptySeat,grain,soilBytes,seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
-import {cell,quads,top,type TileKey} from '../land/tile.ts'
+import {cell,quads,surveyLevel,type TileKey} from '../land/tile.ts'
 import type {Groundwork} from '../land/groundwork.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
 import {sameChart} from '../simulation/stations.ts'
-import {roadsOf} from '../simulation/roadPlan.ts'
+import {roadSite,roadsOf} from '../simulation/roadPlan.ts'
 
 /** Lower goes first. The pictures of rock and soil are one long job that the
  * ground can't be drawn without. Tiles are on screen, the ground under plants
@@ -18,7 +20,8 @@ const ahead=4
 // Prime complete sibling groups. The renderer can only split when all
 // four children are ready. Generating just the tile under the ship cannot
 // advance a level. Keep this bounded to one path through the quadtree.
-export function launchTiles([east,south]:Spot):TileKey[]{
+export function launchTiles([east,south]:Spot,port = false):TileKey[]{
+ const top=surveyLevel(port)
  const path:TileKey[]=[]
  for(let level=top;level>=0;level--){
    const span=2*cell*quads*2**level
@@ -68,7 +71,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
        if(q.kind==='seat'&&i&&(i===1||covered&&(!opening||i===3||i===4)))return 1.5
        if(covered&&i===2&&stones<3&&(q.kind==='rocks'||q.kind==='rubble'||q.kind==='gravel'))return 1.75
        if(q.kind==='tile'){
-         if(q.tile.level===top)return 1.25
+         if(q.tile.level===surveyLevel(q.world.port))return 1.25
          if(!q.to&&early.has(nameOf(q.tile)))return 2.4
          // The opening jobs were issued before the first chart id (0)
          // existed. Once claimed they must compete as current work.
@@ -94,9 +97,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    })
  }
  function prepare(){
-   const path=launchTiles(contact??start??[0,0])
+   const path=launchTiles(contact??start??[0,0],world.port)
    for(const tile of path){
-     if(!contact&&tile.level<top)break
+     if(!contact&&tile.level<surveyLevel(world.port))break
      early.set(nameOf(tile),'asked');queue.push({world,kind:'tile',tile})
    }
  }
@@ -114,8 +117,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    }
    if(data.site)region.site=data.site
    if(--missing)return
-   if(region.site&&!moved)region.flights=planAirTraffic(region.site,region,world.seed)
-   if(land)queue.push({world,kind:'ground',data:region,at:centre})
+   if(world.port&&site)region.site=site
+   if(region.site&&!moved)region.flights=planAirTraffic(region.site,region,designSeed(world))
+   if(land)queue.push({world,kind:'ground',data:{...region,site:region.site?{...region.site,capital:undefined}:undefined,flights:undefined},at:centre})
    else receive({kind:'terrain',part:0,data:region})
  }
  /** The survey goes on once all that is drawn of it is prepared. */
@@ -128,7 +132,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  function settle(reply:SurveyResult){
    if(reply.kind==='tile'){
      if(opening)opening--
-     if(reply.tile.level===top&&bare&&!--bare)covered=true
+     if(reply.tile.level===surveyLevel(world.port)&&bare&&!--bare)covered=true
    }
    if(reply.kind==='terrain')gather(reply)
    else if(reply.kind==='ground'){
@@ -153,7 +157,19 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    }
  }
  const leaving=new Set<Worker>()
- const roads=first.port?roadsOf(first):undefined
+ const source=roadSite(first)
+ const roads=source?roadsOf(source):undefined
+ // Only the flight worker needs the lease book and every tower. Terrain
+ // workers need the surveyed perimeter of each block for foliage and rubble.
+ let site:SitePlan|undefined
+ function pavingFor(plan:ReturnType<typeof roadsOf>|null):SurveyRequest{
+   site=plan?.site&&plan.terrain?decodeSite(plan.site):undefined
+   const capital=site?.capital
+   const blocks=site?JSON.stringify(capital?{...site,capital:{...capital,houses:[],frontage:[],bearings:[],vaults:[],plinths:[],
+     wards:capital.wards.map(row=>[...row.slice(0,8),0,0,row[10],row[11]])}}:site):undefined
+   return {world:source??world,kind:'roads',plan:plan?plan.numbers:plan,terrain:plan?.terrain,blocks}
+ }
+ const paving=source&&(roads||blind)?pavingFor(roads):undefined
  for(let i=0;i<size;i++){
    const worker=new Worker(new URL('./landscape.worker.ts',import.meta.url),{type:'module'})
    const h:typeof hands[number]={worker,busy:0}
@@ -171,7 +187,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      hand()
    }
    worker.onerror=e=>{if(!closed)fail(e.message||'Terrain worker unavailable')}
-   if(roads||blind&&world.port)worker.postMessage({world,kind:'roads',plan:roads} satisfies SurveyRequest)
+   if(paving)worker.postMessage(paving)
  }
  function survey(at?:Spot){
    centre=at
@@ -188,11 +204,11 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
   meet(){
     if(!blind)return
     blind=false
-    if(world.port&&!roads){
-      const plan=roadsOf(world)??null
+    if(source&&!roads){
+      const plan=pavingFor(roadsOf(source)??null)
       // A retiring worker may still be waiting for the road plan of a cache miss.
       for(const worker of [...hands.map(h=>h.worker),...leaving])
-        worker.postMessage({world,kind:'roads',plan} satisfies SurveyRequest)
+        worker.postMessage(plan)
     }
   },
   /** Another survey, around a new place, maybe on another chart of the same

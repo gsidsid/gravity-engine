@@ -1,0 +1,84 @@
+import type {Vector3} from '@babylonjs/core/Maths/math.vector'
+import { raise } from '../port/raise'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import type { Scene } from '@babylonjs/core/scene'
+import type { PortTheme } from '../berths/reserve'
+import { overlook } from './overlook'
+import { chart, skybridge, skyport } from '../headhouses/urban'
+import {metropolis} from './capital'
+import {arcades} from './arcades'
+import {quays} from './quays'
+import type { Eye, Facilities } from '../metropolis/intercity'
+import { Yard } from '../port/fabrication'
+import { signals } from '../port/optics'
+import { Works } from '../port/kit'
+import type { SitePlan,UrbanLot } from '../simulation/sites'
+import { turnaround } from './court'
+import { habitat } from './habitats'
+import { tower } from './towers'
+import { approaches } from './promenade'
+import stock from './stock.json' with {type:'json'}
+
+export const heading=(c:number,s:number)=>Math.atan2(s,c)*2/Math.PI
+
+function premises(yard:Yard, lot:UrbanLot, theme:PortTheme){
+  const [x,z,u,v,y,h,c,s,family,variant]=lot
+  // A parcel promoted into the city centre retains the dimensions of its
+  // actual foundations. A 30 m tower needs its own bays and stair returns.
+  const name='Street • '+stock[family].name+' '+variant+' '+u+'×'+v+'×'+h
+  const make=family<5?habitat:tower
+  const shell=(g:Works)=>make(g,family,variant,u,v,h,theme,false)
+  yard.order(name,shell,[x,y,z,heading(c,s)])
+  yard.detail(name,g=>{
+    shell(g)
+    make(g,family,variant,u,v,h,theme,true)
+  },Math.max(108,h+36))
+}
+
+/** One survey for buildings, planted courtyards, rail transfers, public
+ * decks and satellite stands. All coordinates are metres above sea level. */
+export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,theme:PortTheme,hardware:Facilities){
+  const root=new TransformNode('City streets',scene)
+  root.parent=parent
+  const works=new Works()
+  const yard=new Yard(works)
+  const lots=site.urban??[]
+  const addresses=[...lots,...(site.stationLots??[])]
+  for(let i=0;i<addresses.length;i++){
+    premises(yard,addresses[i],theme)
+    if((i&127)===127)yield
+  }
+  yield* approaches(yard,addresses,site.terraces_out??[],theme,lots.length)
+  const stands=site.landings??[]
+  for(const [i,[x,z,y,c,s,road]] of stands.entries()){
+    const turn=heading(c,s)
+    const stand=skyport(yard,x,y,z,turn,theme,true,i+1)
+    const start=stand.point(0,0,chart[theme].deck[4][1])
+    skybridge(yard,start,stand.point(0,road-y,105),theme,true)
+    yield
+  }
+  for(const [i,row] of (site.courts??[]).entries()){
+    const [x,z,c,s]=row
+    const station=stands.some(([a,b])=>Math.hypot(a-x+125*s,b-z+125*c)<.05)
+    turnaround(yard,row,theme,station,i)
+  }
+  for(const [x,z,y,c,s,depth,road,grade] of site.overlooks??[])
+    overlook(yard,x,y,z,heading(c,s),theme,depth,road,grade,site.roads)
+  arcades(yard,site.halls??[],theme,site.roads)
+  if(site.capital)quays(yard,site.capital.quays,theme)
+  const standing = yield* raise(yard, root,hardware)
+  const city=site.capital?yield* metropolis(root,site.capital,theme,hardware,site.roads):undefined
+  const lights=signals(scene,root,works)
+  return {
+    update(time:number,eye:Eye,sun:Vector3,wind:readonly number[]){
+      city?.update(time,eye,sun,wind)
+      standing.update(time,true)
+      lights.update(time)
+    },
+    dispose(){
+      city?.dispose()
+      lights.dispose()
+      root.dispose(false,false)
+    }
+  }
+}

@@ -51,13 +51,22 @@ impl Lattice {
         }
     }
 
+    fn direction(&self, i: i32, j: i32) -> super::Vec3 {
+        self.chart
+            .direction(f64::from(i) * self.cell, f64::from(j) * self.cell)
+    }
+
     /// One vertex by its integer address, for a mesh that uses every
     /// `stride`-th one. Any extent, no block.
     pub fn sample(&self, memo: &mut Memo, i: i32, j: i32, stride: u32) -> Surface {
-        let n = self
-            .chart
-            .direction(f64::from(i) * self.cell, f64::from(j) * self.cell);
+        let n = self.direction(i, j);
         self.planet.sample(n, self.cell * f64::from(stride), memo)
+    }
+
+    pub fn sample_height(&self, memo: &mut Memo, i: i32, j: i32, stride: u32) -> f64 {
+        let n = self.direction(i, j);
+        self.planet
+            .sample_height(n, self.cell * f64::from(stride), memo)
     }
 
     fn block(&self, key: [i32; 2]) -> Arc<Block> {

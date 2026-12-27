@@ -1,4 +1,4 @@
-import { Works, tile, steel, night, aluminium, oxide, carbon, glass } from '../port/kit'
+import { Works, tile, steel, aluminium, oxide, carbon, glass } from '../port/kit'
 import {
   course,
   slab,
@@ -15,7 +15,6 @@ import {
   zinc,
   type Yard,
 } from '../port/fabrication'
-import type { V } from '../vessel/geometry'
 import { brass, porcelain, ochre, scaled, ember } from './metal'
 import { plates } from './plan'
 import { buildings, workshops } from './halls'
@@ -99,47 +98,6 @@ function dispatch(g: Works) {
   g.lamp([21, 101, 17], marker, 4, 1)
 }
 
-function shipLift(g: Works) {
-  // Raked slip, serrated trussed roof, side-mounted launch hooks and a
-  // tracked transfer platform recessed into the service plinth.
-  course(g, shale, [0, 0, 0], [0, 107, 138, 16], [16, 105, 137, 15], [28, 81, 124, 14])
-  slab(g, night, [0, 29, 0], [151, 4, 234], 14)
-  g.roof(tile.deck, 0, 31.12, 0, 132, 202, 0xaca197)
-  for (const s of [-1, 1]) {
-    g.beam(oxide, [s * 59, 34, -101], [s * 59, 34, 101], 4.2, 5)
-    for (let i = -7; i <= 7; i++) {
-      g.box(armour, [s * 58, 33, 14 * i], [24, 4, 7], 0.82)
-      g.lamp([s * 68, 36, 14 * i], running, 2.8)
-    }
-    for (const t of [-1, 1]) {
-      const a: V = [s * 86, 11, t * 104],
-        b: V = [s * 48, 187, t * 80]
-      truss(g, a, b, [s * 12, 0, t * 14], 18, 2.72)
-      const pivot: V = [s * 54, 163, t * 86]
-      g.pipe(steel, pivot, [s * 32, 104, t * 86], 4.5, 12, 2.77)
-      g.beam(ochre, [s * 82, 14, t * 70], pivot, 8, 15)
-      g.beam(porcelain, a, b, 11.5, 14.2)
-      g.beam(steel, [s * 89, 16, t * 56], [s * 71, 94, t * 85], 3.3)
-      g.beam(oxide, pivot, [s * 6, 183, t * 83], 6, 13)
-      g.beam(steel, [s * 88, 12, t * 114], [s * 27, 219, t * 87], 2.4)
-      truss(g, [s * 49, 183, t * 82], [s * 22, 218, t * 86], [0, 0, 12 * t], 6, 2.1, brass)
-      g.beam(carbon, [s * 52, 187, t * 82], [s * 22, 218, t * 86], 11.3)
-      g.lamp([s * 22, 219, t * 86], marker, 5, 1)
-      g.lamp([s * 48, 148, t * 86], running, 6)
-    }
-    truss(g, [s * 20, 216, -94], [s * 20, 216, 94], [0, 9, 0], 25, 1.83, oxide)
-    for (let j = -4; j <= 4; j++) {
-      const z = j * 19.8
-      g.box(brass, [s * 32, 211, z], [28, 7, 18.3])
-      g.roof(tile.rib, s * 32, 214.6, z, 27, 17.9)
-      g.beam(aluminium, [s * 24, 221, z], [s * 55, 184, z], 3.32)
-      g.lamp([s * 32, 202, z], 0xffb268, 3.95)
-    }
-    g.box(zinc, [s * 48, 181, 0], [11, 15, 184])
-    for (let i = -3; i <= 3; i++) g.face(tile.offices, s * 53.61, 181, 25 * i, 25, 10, s)
-    truss(g, [s * 58, 168, -91], [s * 58, 168, 91], [0, 13, 0], 14, 1.75)
-  }
-}
 function shed(g: Works) {
   course(g, shale, [0, 0, 0], [0, 95, 97, 7], [14, 92, 96, 7], [62, 72, 95, 8], [85, 42, 87, 5])
   for (const s of [-1, 1]) {
@@ -149,8 +107,10 @@ function shed(g: Works) {
       g.beam(zinc, [s * 75, 64, z], [s * 41, 88, z], 6.1, 8.3)
       g.face(tile.shutter, s * 90, 30, z, 21.92, 35, s)
       g.lamp([s * 91, 47, z], running, 3.73)
-      g.roof(tile.rib, 0, 85.1, z, 74, 21.9)
-      if (s === 1) fan(g, 24, 88, z, 8.8)
+      if (s === 1) {
+        g.roof(tile.rib, 0, 85.1, z, 74, 21.9)
+        fan(g, 24, 88, z, 8.8)
+      }
     }
     facade(g, tile.hangar, [0, 35, s * 96], 143, 60, 'z', s, 0xdbccb3)
     facade(g, tile.checker, [0, 7, s * 97], 144, 4, 'z', s)
@@ -161,7 +121,7 @@ function shed(g: Works) {
 export function docks(y: Yard) {
   const [east] = plates.dispatch
   y.order('Copper • arrivals', dispatch, scaled(east, 58, 145, 105))
-  lifts(y, shipLift)
+  lifts(y)
   workshops(y, shed)
   buildings(y)
 }

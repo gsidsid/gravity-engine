@@ -138,3 +138,10 @@ test('survey lead accounts for early high-speed passage, landing and ascent',()=
   assert.equal(nextSurvey(xy,2100,0,[535,1400,0],false,14500),undefined)
   assert.ok(nextSurvey(xy,2100,0,[535,1400,0],true,14500))
 })
+
+test('a port survey follows the ship across its wider region and stops at the chart edge', () => {
+  const reach = 131_072
+  const next = (east, south, x, z) => nextSurvey([0, 0], east, south, [x, 0, z], true, undefined, reach)
+  assert.deepEqual(next(74_000, -70_000, 850, 0), [77_056, -70_016])
+  assert.deepEqual(next(-131_000, 131_000, -850, 850), [-reach, reach])
+})

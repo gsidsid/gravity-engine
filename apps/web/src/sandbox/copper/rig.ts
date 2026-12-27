@@ -31,6 +31,7 @@ import {
 import type { V } from '../vessel/geometry'
 import { ochre, brass, ember, porcelain, scaled } from './metal'
 import { plates } from './plan'
+import { shipLift, pickup, hook, trolley } from './gantry'
 
 // The maintenance slip is drawn in the 224 x 288 m local crane frame.
 // Each loft runs along the keel (+Z). Positive section offsets lift the
@@ -66,7 +67,13 @@ function bell(g: Works, x: number, y: number, z: number, r: number) {
       t = ring(a, 0.67, 0.78)
     const n: V = [Math.cos(a), Math.sin(a), 0.31]
     g.sheet(tile.rib, j % 8 ? 0x988d7b : 0xc6bea2, [o, p, q, t], n)
-    g.sheet(tile.metal, 0x3b3734, [o, t, q, p], [-n[0], -n[1], -0.31])
+    g.sheet(
+      tile.metal,
+      0x3b3734,
+      [ring(a, 0, 0.957), ring(a, 0.67, 0.738), ring(b, 0.67, 0.738), ring(b, 0, 0.957)],
+      [-n[0], -n[1], -0.31],
+    )
+    g.beam(steel, o, t, r * 0.053)
     g.beam(j % 4 ? carbon : brass, o, p, r * 0.024)
     if (j % 2 === 0) {
       g.pipe(zinc, ring(a, 0.19, 1), ring(a, 0.92, 0.96), r * 0.05, 7)
@@ -93,16 +100,7 @@ function serviceFreighter(g: Works) {
     [79, 4, 3, 2, 0, -4],
   )
   fairing(g, porcelain, 0, y, [-59, 16, 12, 4], [-44, 20, 15, 8], [-37, 20, 15, 8], [-27, 15, 12, 5])
-  fairing(
-    g,
-    armour,
-    0,
-    y,
-    [13, 17, 12, 7],
-    [43, 20, 12, 5],
-    [71, 10, 7, 4, 0, -1],
-    [81, 5, 3, 2, 0, -4],
-  )
+  fairing(g, armour, 0, y, [13, 17, 12, 7], [43, 20, 12, 5], [71, 10, 7, 4, 0, -1], [81, 5, 3, 2, 0, -4])
   fairing(
     g,
     cream,
@@ -174,21 +172,21 @@ function serviceFreighter(g: Works) {
     for (const a of [13, 15, 17])
       g.pipe(a === 15 ? oxide : steel, [s * a, y + 10, -28], [s * a, y + 10, 22], 0.63, 9)
     // Hydraulic strongbacks, chain fall, locking links and safety rails.
-    for (const z of [-42, 36]) {
-      const rail = s * 42
-      g.pipe(steel, [s * 17, 211, z], [rail, 113, z], 0.64)
-      g.pipe(brass, [s * 17, 211, z + 2], [rail, 113, z + 2], 0.43)
-      g.pipe(steel, [s * 22, 211, z - 2], [rail, 113, z - 2], 0.59)
+    for (const z of pickup) {
+      const rail = s * hook
+      g.pipe(steel, [s * (trolley - 3), 211, z], [rail, 113, z], 0.64)
+      g.pipe(brass, [s * (trolley - 3), 211, z + 2], [rail, 113, z + 2], 0.43)
+      g.pipe(steel, [s * (trolley + 2), 211, z - 2], [rail, 113, z - 2], 0.59)
       g.pipe(armour, [s * 38, 111, z], [s * 46, 111, z], 3.76, 16)
       g.pipe(oxide, [s * 44, 111, z], [s * 47, 111, z], 2.72, 16)
       g.beam(steel, [rail, 111, z], [rail, 77, z], 2.2, 3.51)
       g.beam(brass, [rail, 101, z], [rail, 78, z], 3.15, 4.33)
       g.beam(safety, [rail, 77, z], [0, 77, z], 2.95, 6)
       g.beam(carbon, [s * 21, 78, z], [s * 9, 86, z], 2.2, 4)
-      slab(g, steel, [s * 17, 205, z], [17, 10, 11], 2)
+      slab(g, steel, [s * (trolley - 3), 205, z], [17, 10, 11], 2)
       g.lamp([s * 45, 115, z], ember, 3.7)
       truss(g, [rail, 90, z], [s * 68, 39, z], [0, 0, 6], 8, 0.91, brass)
-      g.pipe(aluminium, [rail, 90, z - 1], [s * 60, 55, z - 1], 0.98, 12)
+      g.pipe(aluminium, [rail, 90, z + 3], [s * 68, 39, z + 3], 0.98, 12)
     }
     const beam = s * 54
     truss(g, [beam, 47, -74], [beam, 47, 74], [0, 5.3, 0], 17, 0.78, oxide)
@@ -377,16 +375,15 @@ function breaker(g: Works) {
   }
 }
 
-export function lifts(y: Yard, shell: (g: Works) => void) {
+export function lifts(y: Yard) {
   const [shop, ignition, salvage] = plates.lift
-  y.order(
-    'Copper • suspended bulk hauler',
-    (g) => {
-      shell(g)
-      serviceFreighter(g)
-    },
-    scaled(shop, 112, 144, 235),
-  )
+  const name = 'Copper • suspended bulk hauler'
+  const slip = (g: Works, fine = false) => {
+    shipLift(g, fine)
+    serviceFreighter(g)
+  }
+  y.order(name, slip, scaled(shop, 112, 144, 235))
+  y.detail(name, (g) => slip(g, true), 330)
   y.order('Copper • propellant stand', erectionStand, scaled(ignition, 156, 187, 386))
   y.order('Copper • salvage torus', breaker, scaled(salvage, 178, 199, 313))
 }

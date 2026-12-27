@@ -16,6 +16,30 @@ export function lighting(
   moving: Works,
   outlets?: readonly Outlet[],
 ) {
+  const optics = signals(scene, root, works, moving)
+  const vapor = vent(scene, root, sites, outlets)
+  const dust = effects(scene, root, [])
+  let time = Number.NaN
+  return {
+    update(...args: Parameters<typeof dust.update>) {
+      if (time !== args[0]) {
+        time = args[0]
+        vapor.update(time)
+      }
+      optics.update(time)
+      dust.update(...args)
+    },
+    dispose() {
+      optics.dispose()
+      dust.material.dispose()
+      vapor.dispose()
+    },
+  }
+}
+
+// A satellite neighbourhood shares the photometry of the terminal.
+// It has no launch exhaust or ground blast simulation of its own.
+export function signals(scene:Scene,root:TransformNode,works:Works,moving?:Works){
   const glowing = new ShaderMaterial(
     'Apron • approach optics',
     scene,
@@ -105,24 +129,12 @@ export function lighting(
     }
   }
   group(works)
-  const refresh = group(moving, true)
-  const vapor = vent(scene, root, sites, outlets)
-  const dust = effects(scene, root, [])
-  let time = Number.NaN
+  const refresh = moving?.lamps.length ? group(moving, true) : undefined
   return {
-    update(...args: Parameters<typeof dust.update>) {
-      if (time !== args[0]) {
-        time = args[0]
-        glowing.setFloat('t', time % tau)
-        vapor.update(time)
-      }
-      refresh()
-      dust.update(...args)
+    update(time:number){
+      glowing.setFloat('t',time % tau)
+      refresh?.()
     },
-    dispose() {
-      glowing.dispose()
-      dust.material.dispose()
-      vapor.dispose()
-    },
+    dispose(){glowing.dispose()}
   }
 }

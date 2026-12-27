@@ -127,7 +127,7 @@ function trace({ points, stops, seed }: IntercityLine) {
  * Measure distance on a second axis that is stopped across platforms
  * and eased into each approach. Then filter out vertical kinks on this
  * axis, restoring the freeboard lost by smoothing a ridge. */
-function grade(nodes: SurveyPoint[], indexes: number[], ground: Ground, floors?:readonly number[]) {
+function grade(nodes: SurveyPoint[], indexes: number[], ground: Ground, floors?: readonly number[]) {
   const last = nodes.length - 1
   const chain = new Float64Array(nodes.length)
   const height = new Float64Array(nodes.length)
@@ -147,8 +147,9 @@ function grade(nodes: SurveyPoint[], indexes: number[], ground: Ground, floors?:
     height[i] = y + railHeight
   }
   if (floors) {
-    if (floors.length!==indexes.length||!floors.every(Number.isFinite)) throw new RangeError('Invalid station levels')
-    indexes.forEach((k,i)=>height[k]=Math.max(height[k],floors[i]+railHeight))
+    if (floors.length !== indexes.length || !floors.every(Number.isFinite))
+      throw new RangeError('Invalid station levels')
+    indexes.forEach((k, i) => (height[k] = Math.max(height[k], floors[i] + railHeight)))
   }
   const slope = 0.042
   for (let i = 1; i <= last; i++)
@@ -171,8 +172,8 @@ function grade(nodes: SurveyPoint[], indexes: number[], ground: Ground, floors?:
   for (let i = 0; i <= last; i++) {
     let total = 0
     const width = 21
-    for (let k = 1-width; k < width; k++) total += (width - Math.abs(k)) * at(chain[i] + k * 6)
-    nodes[i].y = total / (width*width)
+    for (let k = 1 - width; k < width; k++) total += (width - Math.abs(k)) * at(chain[i] + k * 6)
+    nodes[i].y = total / (width * width)
     lift = Math.max(lift, height[i] - nodes[i].y)
   }
   for (let i = 0; i <= last; i++) nodes[i].y += lift
@@ -282,10 +283,14 @@ export function intercityPlan(
   ground: Ground,
   clear: Available = () => true,
 ) {
-  return surveyed(lines.map((line, i) => guideway(line, ground, i)), ground, clear)
+  return surveyed(
+    lines.map((line, i) => guideway(line, ground, i)),
+    ground,
+    clear,
+  )
 }
 
-export function surveyed(guides:Guide[],ground:Ground,clear:Available){
+export function surveyed(guides: Guide[], ground: Ground, clear: Available) {
   const stations = guides.flatMap((g) => g.stations)
   const clearance = footprint(guides)
   return { guides, stations, clearance, ground, clear }

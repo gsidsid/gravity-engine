@@ -786,13 +786,13 @@ impl Land<'_> {
     }
 
     /// The patch of waves in one cell of an octave's lattice.
-    fn swath(&self, memo: &mut Memo, octave: usize, cell: [i64; 3]) -> Swath {
+    fn swath(&self, memo: &mut Memo, octave: usize, cell: [i64; 3], p: V) -> Option<Swath> {
         let key = [
             ((cell[0] as u64) << 32) | u64::from(cell[1] as u32),
             ((cell[2] as u64) << 32) | octave as u64,
         ];
         if let Some(s) = memo.all.get(&key) {
-            return *s;
+            return Some(*s);
         }
         let wave = self.wave(octave);
         let h = hash(
@@ -803,6 +803,13 @@ impl Land<'_> {
         );
         let o = spread(h);
         let centre: V = std::array::from_fn(|a| cell[a] as f64 + 0.5 + 0.42 * o[a]);
+        // The cell bound permits centres anywhere in the jitter interval.
+        // Test the actual centre before recursively surveying its watershed.
+        // A later sample in this cell can still fall inside this same wave.
+        let d = add(p, mul(centre, -1.));
+        if 1. - dot(d, d) * (1. / REACH) <= 0. {
+            return None;
+        }
         let n = mul(centre, 1. / dot(centre, centre).sqrt().max(1e-12));
         // A large gully cannot turn within a narrow crest, so it follows the
         // slope of a form that is worn to its own size.
@@ -851,7 +858,7 @@ impl Land<'_> {
             memo.all.clear();
         }
         memo.all.insert(key, s);
-        s
+        Some(s)
     }
 
     /// Ripples across the fall line: the wave, its slope, and its strength.
@@ -891,7 +898,9 @@ impl Land<'_> {
                             c[2] + k as i64 - 1,
                         ];
                         // This looks at larger waves only, never at this octave.
-                        let s = self.swath(memo, octave, cell);
+                        let Some(s) = self.swath(memo, octave, cell, p) else {
+                            continue;
+                        };
                         memo.near[octave].swaths[at] = s;
                         memo.near[octave].known |= 1 << at;
                     }

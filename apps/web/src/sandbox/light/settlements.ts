@@ -64,7 +64,7 @@ const building = String.raw`
    }
    Face s=Face(paint,clamp(rough,.3,.95),type==0&&rough<.5?.5:.08,1.,vec2(0.),0.);
    float pane=0.,sunlit=1.;
-   vec3 day=pow(max(mist,vec3(0.)),vec3(2.2))*.1;
+   vec3 day=(.066*vec3(.82,.92,1.)+pow(max(mist,vec3(0.)),vec3(2.2))*.114)*smoothstep(-.135,.33,sun.y);
    bool ring=wall.w<-.5;
    vec2 size=vec2(ring?6.2831853*wall.x:2.*wall.x,max(wall.z-wall.y,.01));
    vec2 p=vec2(ring?(atan(-spot.y,spot.x)+3.14159265)*wall.x:spot.x+wall.x,profile.x-wall.y);
@@ -113,7 +113,7 @@ const building = String.raw`
    // Two scales of fading that no single panel explains.
    s.albedo*=1.+.22*facAge(p+seed*3.,seed,wide);
    s.albedo=mix(s.albedo,vec3(.2,.085,.045),oxide*(.12+.25*sky+.2*exp(-p.y*.12))*(1.-pane));
-   s.albedo=mix(s.albedo,vec3(.62,.66,.7),frost*.35*smoothstep(.5,.9,sky));
+   s.albedo=mix(s.albedo,vec3(.62,.66,.7),frost*.35*smoothstep(.5,.9,sky)*(1.-.86*pane));
    vec3 N=normalize(bn+(flat_*s.slope.x+up_*s.slope.y));
    lumenSurface(toSite(N),clamp(s.albedo,0.,.9),clamp(s.rough,.04,1.),clamp(s.metal,0.,1.),sunlit,occlusion*s.ao,pane>.5?2.:1.,0.);
    gl_FragColor=vec4(pack(glow),0.);
@@ -134,7 +134,7 @@ export const settlements = spliced(({ vertexSource, fragmentSource }) => {
     ]),
     fragmentSource: splice(fragmentSource, [
       varyings,
-      before('uniform sampler2D contact;', surfaceOutputs + response),
+      before('uniform sampler2D contact;', surfaceOutputs + response + '\n#define DISTRICT_SURFACE_PASS\n'),
       ['void main(){', wear + fixings + facades + helpers + `
 uniform float portShare;
 void main(){
@@ -152,6 +152,10 @@ void main(){
      paint*=(.72+.56*worn)*(.88+.24*fine);rough=clamp(rough+.25*(worn-.5),.3,1.);
    }
    lumenSurface(N,paint,mix(clamp(rough,.12,.95),.07,pane),.55*gloss*solid*step(.3,gloss),shade,occlusion,pane>.5?2.:1.,0.);
+   // pressureGlass returned linear transmission for glazed entrances
+   // and individual bays. Other optics include reflected sunlight and
+   // must stay out of the lamp buffer.
+   if(pane>0.&&!vehicle&&(built||facade)&&abs(n.y)<.74)glow=pack(unpack(glow)+optics*pane);
    gl_FragColor=vec4(glow,0.);
    return;
  }

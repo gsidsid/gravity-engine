@@ -222,7 +222,11 @@ void main(){
   float mean=weighted/alpha;
 #ifdef WEBGL2
   vec4 anchor=viewProjection*vec4(mean*ray,0.)+projection[3];
+#ifdef IS_NDC_HALF_ZRANGE
+  gl_FragDepth=anchor.z/anchor.w;
+#else
   gl_FragDepth=.5+.5*anchor.z/anchor.w;
+#endif
 #endif
   float back=pow(forward,11.)*.479;
   vec3 color=mix(vec3(.193,.232,.269),vec3(.789,.828,.875)+vec3(.489,.414,.248)*back,day);
@@ -254,7 +258,7 @@ function noise(scene: Scene) {
   tex.name = 'Exhaust • entrainment'
   return tex
 }
-export function release(scene: Scene, world: WorldKey) {
+export function release(scene: Scene, world: Pick<WorldKey,'theme'>) {
   let field: RawTexture | undefined, mat: ShaderMaterial | undefined
   const current = new Vector3()
   return {

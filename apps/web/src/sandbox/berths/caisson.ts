@@ -139,7 +139,7 @@ function guide(g:Works,c:Capital,p:Paint,fine:boolean) {
 function overlook(g:Works,p:Paint,fine:boolean) {
   const l=46
   course(g,oil,[0,0,0],[-9,5.5,l-6,4,20],[-2,10,l,3,12],[-.14,10,l,3,12])
-  slab(g,aluminium,[12,-.12,0],[20,.33,l*2],3)
+  g.heatedFloor(()=>slab(g,aluminium,[12,-.12,0],[20,.33,l*2],3))
   slab(g,carbon,[16,3.07,0],[15,6.17,l*2-4],3)
   slab(g,p.inset,[13,6.4,0],[21,1.37,l*2],2)
   for(let k=-2;k<=2;k++) {
@@ -243,7 +243,7 @@ function crosshead(g:Works,c:Capital,p:Paint) {
 function beamway(g:Works,p:Paint,spacing:number,fine:boolean) {
   const half=(spacing-39)*.5
   g.box(carbon,[13,0,0],[18,8,2*half],1.19)
-  g.box(p.shell,[9,3.38,0],[14,2.77,2*half],.48)
+  g.heatedFloor(()=>g.box(p.shell,[9,3.38,0],[14,2.77,2*half],.48))
   g.face(tile.offices,3.88,-.48,0,2*half-4,3.68,-1)
   const count=Math.ceil(half/10)
   truss(g,[5,-4,-half],[5,-4,half],[0,-9.4,0],count,.741)

@@ -8,6 +8,10 @@ export const quads = 64
 export const cell = 8
 /** Four tiles of this level cover 65.536 km. */
 export const top = 6
+// The ports have a larger contact chart. Retain the same 8 m cells and
+// grow only the two outer quadtree levels, never the occupied street.
+export const surveyLevel = (port = false) => port ? 8 : top
+export const surveyReach = (port = false) => port ? 131072 : 20480
 const side = quads + 1
 const ring = 4 * quads
 /** How far a tile hangs down at its edges, in its own cells. */
@@ -115,11 +119,11 @@ float coarser(float level,float away){
 /** The corners of tiles, and whether one of `others` that is coarser touches them, as
  * "level:x:z", counted in tiles of that level. While tiles load this happens far
  * closer than the distance at which they fade. */
-export function besideCoarser(tiles: Iterable<TileKey>, others = tiles) {
-  // Rasterize the non-overlapping tiles onto the 128×128 contact tile grid.
+export function besideCoarser(tiles: Iterable<TileKey>, others = tiles, limit = top) {
+  // Rasterize the non-overlapping tiles onto the active chart’s contact tile grid.
   // One empty cell on every edge makes all four neighbours addressable.
   // Each corner then takes four byte reads instead of searching every level.
-  const half = (1 << top) + 1,
+  const half = (1 << limit) + 1,
     width = 2 * half,
     levels = new Uint8Array(width * width)
   const at = (x: number, z: number, level: number) =>
@@ -151,9 +155,10 @@ export function besideCoarser(tiles: Iterable<TileKey>, others = tiles) {
 export function stepped<T extends TileKey>(
   tiles: T[],
   loaded: (level:number,x:number,z:number)=>T | undefined,
+  limit = top,
 ): T[] {
   if (!tiles.length) return tiles
-  const half=(1<<top)+1,width=2*half
+  const half=(1<<limit)+1,width=2*half
   const grid=new Array<T|undefined>(width*width)
   const first=(t:T)=>(half+(t.z<<t.level))*width+half+(t.x<<t.level)
   const draw=(t:T)=>{
@@ -180,7 +185,7 @@ export function stepped<T extends TileKey>(
   while(again){
     again=false
     for(const t of drawn??tiles){
-      if(t.level>=top-1||grid[first(t)]!==t||!steep(t))continue
+      if(t.level>=limit-1||grid[first(t)]!==t||!steep(t))continue
       const parent=loaded(t.level+1,t.x>>1,t.z>>1)
       if(!parent)continue
       drawn??=new Set(tiles)

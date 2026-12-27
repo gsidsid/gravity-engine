@@ -1,0 +1,200 @@
+import {gateBoxes,type Gate} from './admiralty/survey.ts'
+import {motorwayBoxes,type Station} from './motorways/section.ts'
+import { section } from './galleries/section.ts'
+import { connectorBoxes } from '../citykit/connectors/survey.ts'
+import { plazaPlan } from '../citykit/projectors/survey.ts'
+import { plazaBoxes, retired } from '../citykit/projectors/plan.ts'
+import basins from './basins.json' with {type:'json'}
+import commissions from './commissions.json' with {type:'json'}
+import {clients, estateIndex, firstAddition} from './estates/ledger.ts'
+import citadels from './citadels.json' with {type:'json'}
+import strata from './strata.json' with {type:'json'}
+import stacks from './stacks.json' with {type:'json'}
+import valley from './valley.json' with {type:'json'}
+import precincts from './precincts/sizes.json' with {type:'json'}
+import furnaces from './furnaces/sizes.json' with {type:'json'}
+import fronts from './fronts/sizes.json' with {type:'json'}
+import commons from './commons.json' with {type:'json'}
+import stock from './stock.json' with {type:'json'}
+import type { SitePlan, StationBox, UrbanLot } from '../simulation/sites'
+import { cableBoxes, line } from './viaducts/cableway.ts'
+
+/** All heights are metres above sea level except address[4], which is
+ * measured from the shared street. The +Z face is always the entrance. */
+export type Ward = [east:number,south:number,u:number,v:number,level:number,embed:number,c:number,s:number,first:number,count:number,use:number,seed:number]
+export type Address = [east:number,south:number,u:number,v:number,h:number,family:number,variant:number,turn:number]
+export type Hall=[x:number,z:number,y:number,embed:number,c:number,s:number,role:number,street:number,grade:number,curb:number,next:number]
+export type Basin=[x:number,z:number,y:number,embed:number,c:number,s:number,id:number,a:number,b:number,depth:number]
+export type Capital = {
+  basins:Basin[]
+  gate?: Gate
+  vaults?:[bearing:number,tiers:number,family:number,turn:number][]
+  plinths?:[bearing:number,style:number,turn:number,centimetres:number][]
+  bearings?:[ward:number,dx:number,dz:number][]
+  wards: Ward[]
+  houses: Address[]
+  frontage?:number[]
+  galleries?:[lower:number,higher:number][]
+  motorways?: Station[][]
+  walks: [number,number,number,number,number,number,number,number][]
+  quays: [x:number,z:number,y:number,depth:number,c:number,s:number,role:number,group:number,index:number][]
+}
+
+export function dimensions(f:number,k:number) {
+  if(f>=firstAddition)return k===0?clients[estateIndex(f)]?.size:undefined
+  if(f>=114)return k===0?furnaces[f-114]:undefined
+  if(f>=102)return k===0?precincts[f-102]:undefined
+  if(f>=90)return k===0?fronts[f-90]:undefined
+  if(f>=82)return k===0?commons[f-82]:undefined
+  if(f>=76)return k===0?valley[f-76]:undefined
+  if(f>=68)return k===0?strata[f-68]:undefined
+  if(f>=52)return k===0?stacks[f-52]:undefined
+  if(f>=46)return k===0?citadels[f-46]:undefined
+  if(f>=16)return k===0?clients[estateIndex(f)]?.size:undefined
+  if(f>=9)return k===0?commissions[f-9]:undefined
+  const model=stock[f],height=model?.heights[k]
+  if(height!==undefined)return [...model.half,Math.ceil(height)]
+}
+// Continuation of the address book. The survey uses a 9-bit local south
+// coordinate and 10-bit east, two quarter-turn bits, then the catalogue
+// index. The relief workers never receive individual frontages.
+export function address(city:Capital,j:number):Address {
+  if(j<city.houses.length)return city.houses[j]
+  const word=city.frontage![j-city.houses.length]
+  const family=word>>>21
+  const [u,v,h]=dimensions(family,0)!
+  return [((word>>>9)&1023)-512,(word&511)-256,u,v,h,family,0,(word>>>19)&3]
+}
+export function validBasin([,,,d,,,id,a,b,depth]:Basin){
+  const layout=basins[id]?.site
+  return !!layout&&layout[2]===a&&layout[3]===b&&layout[4]===depth&&d>depth
+}
+
+export function building(ward:Ward, address:Address):UrbanLot {
+  const [x,z,,,y,,c,s]=ward,[a,b,u,v,h,family,variant,turn]=address
+  const floor=family>=9&&family<16?y+22:y
+  const dir=turn===0?[c,s]:turn===1?[-s,c]:turn===2?[-c,-s]:[s,-c]
+  return [x+a*c+b*s,z-a*s+b*c,u,v,floor,h,dir[0],dir[1],family,variant,0,0,y,0]
+}
+
+export type Range={x:number,z:number,radius:number,exact?:boolean}
+const beyond=(p:Range,x:number,z:number,r:number)=>Math.abs(p.x-x)>p.radius+r||Math.abs(p.z-z)>p.radius+r
+
+/** The aircraft survey consumes full obstruction boxes. Plants only need
+ * the perimeter. The radar can request a smaller chart around the pilot. */
+export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=false):Generator<{box:StationBox|UrbanLot,ward?:Ward,polygon?:number[][]}>{
+  for(const [x,z,y,embed,c,s,id,a,b,d] of city.basins){
+    const {site:[u,v],wings}=basins[id]
+    if(range&&beyond(range,x,z,u+v))continue
+    const point=(i:number,j:number,w:number,l:number,base:number,h:number):StationBox=>[x+i*c+j*s,z-i*s+j*c,w,l,base,h,c,s]
+    if(perimeter){
+      yield {box:point(0,0,u,v,y-embed,embed)}
+      continue
+    }
+    yield{box:point(0,0,a,b,y-embed,embed-d)}
+    const half=a-32,end=b-32
+    for(const sign of [-1,1]){
+      yield {box:point(sign*(u+half)*.5,0,(u-half)*.5,v,y-embed,embed)}
+      yield {box:point(0,sign*(v+end)*.5,half,(v-end)*.5,y-embed,embed)}
+    }
+    for(const [i,j,w,l,h] of wings)yield {box:point(i,j,w,l,y,h)}
+  }
+  const plazas=perimeter?undefined:plazaPlan(city)
+  for(const w of city.wards){
+    const [x,z,u,v,y,embed,c,s,first,count]=w
+    if(range&&beyond(range,x,z,u+v))continue
+    // The grouped sampler expands the original addresses itself. Expand
+    // these three streets here so a superseded corner cannot reappear.
+    const plaza=plazas?.at.get(w)
+    yield {box:[x,z,u,v,y-embed,embed,c,s],ward:grouped&&!plaza?w:undefined}
+    if(perimeter||(grouped&&!plaza))continue
+    if(plaza)yield* plazaBoxes(plaza)
+    // Distant clusters stay legible on the radar without rasterizing every house.
+    const far=!plaza&&range&&!range.exact&&Math.max(Math.abs(range.x-x),Math.abs(range.z-z))>5000
+    let peak=0
+    for(let i=first;i<first+count;i++){
+      if(plaza&&retired(plaza,i))continue
+      const h=address(city,i)
+      if(far&&h[4]<135)peak=Math.max(peak,h[4])
+      else yield {box:building(w,h)}
+    }
+    if(peak)yield {box:[x,z,u,v,y,peak,c,s]}
+  }
+  for(const [x,z,y,depth,c,s,role,group,index] of city.quays){
+    if(range&&beyond(range,x,z,620))continue
+    yield {box:[x+102*s,z+102*c,253,205,y-depth,depth,c,s]}
+    if(perimeter) continue
+    yield {box:[x,z,240,103,y,[360,148,226][role],c,s]}
+    const side=(group+index)%2===0?1:-1
+    const point=(a:number,b:number,u:number,v:number,h:number):StationBox=>[x+c*a+s*b,z-s*a+c*b,u,v,y,h,c,s]
+    for (const sign of [-1,1]){
+      yield{box:point(sign*125,121,18,18,40)}
+      yield{box:point(sign*239,253,8,8,16)}
+      yield{box:point(sign*99,sign===side?184:244,1.5,10,2.74)}
+      if(role===2||sign===side) yield{box:point(sign*233,192,17,32,17)}
+    }
+    if(index){
+      const previous=city.quays.find(q=>q[7]===group&&q[8]===index-1)
+      if(previous)yield {box:[x-268.5*c,z+268.5*s,28.5,15.9,Math.min(y,previous[2])+34,Math.abs(y-previous[2])+24.28,c,s]}
+    }
+  }
+  if(city.gate)yield* gateBoxes(city.gate,range)
+  if(!perimeter)yield* motorwayBoxes(city,range)
+  for(const [i,j] of city.galleries??[]){
+    const a=city.wards[i]
+    if(range&&beyond(range,a[0],a[1],450))continue
+    const {x,z,u,v,bottom,level,c,s}=section(a,city.wards[j])!
+    yield {box:[x,z,u,v,bottom,level-bottom,c,s]}
+  }
+  if(!perimeter)yield* connectorBoxes(city,range)
+  for(const row of city.walks){
+    const [x,y,z,bx,by,bz,u,kind]=row
+    if(kind===4){
+      if(range&&beyond(range,(x+bx)*.5,(z+bz)*.5,812))continue
+      for(const box of cableBoxes(line(row)))yield {box}
+      continue
+    }
+    if(range&&beyond(range,x,z,340))continue
+    const d=Math.hypot(bx-x,bz-z)
+    yield {box:[(x+bx)/2,(z+bz)/2,u,d/2,Math.min(y,by)-4,Math.abs(y-by)+(kind===0?5.4:10.4),(bz-z)/d,(bx-x)/d]}
+  }
+}
+
+/** The bus & railway master plan precedes construction of the upper city.
+ * Never reserve its later output against itself when reproducing the survey. */
+export function beforeCapital(site:SitePlan):SitePlan{
+  const {capital,...base}=site
+  if(!capital)return site
+  const count=capital.quays.length*3+capital.basins.length+(capital.gate?2:0)
+  if(count&&base.pads)base.pads=base.pads.slice(0,Math.max(0,base.pads.length-count))
+  return base
+}
+
+
+export const hallRise=[42,67,89,51]
+
+export function* hallBoxes(halls:readonly Hall[]){
+  for(const [x,z,y,d,c,s,role,street,grade,curb,next] of halls){
+    const platform:StationBox=[x,z,58,37,y-d,d,c,s]
+    const room:StationBox=[x,z,52,32,y,hallRise[role],c,s]
+    yield {box:platform}
+    yield {box:room}
+    const crown = Math.max(y,street+Math.abs(grade)*10+.8)+1.15
+    const stop = curb-3.8
+    const bottom=Math.min(y-d,street-Math.abs(grade)*10-1)
+    for (const [dx,near,far,u,top] of [
+      [0,37,stop,56.5,crown],[0,stop,curb+2.3,10.6,crown],
+      [-25,42,45.4,12,y+3.8],[25,42,45.4,12,y+3.8]
+    ]){
+      const dz=(near+far)*.5
+      const extent:StationBox=[x+c*dx+s*dz,z-s*dx+c*dz,u,(far-near)*.5,bottom,top-bottom,c,s]
+      yield {box:extent}
+    }
+    if(next<0)continue
+    const [e,n,h,,a,b]=halls[next]
+    const dx=e-52*a-(x+52*c),dz=n+52*b-(z-52*s)
+    const length=Math.hypot(dx,dz)
+    const bridge:StationBox=[x+52*c+dx/2,z-52*s+dz/2,4.5,length/2,Math.min(y,h)+12,6+Math.abs(y-h),dz/length,dx/length]
+    yield{box:bridge}
+  }
+}
