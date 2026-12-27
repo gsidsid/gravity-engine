@@ -84,13 +84,18 @@ export function firstView(
   // Low passes need the first crossing beyond the 2 m and 4 m limits.
   // On the wider bands sample just inside the next split instead.
   const close = clearance < fine / 2 || gaze.y < -.45
+  const treetop = clearance < fine / 8
+  // During a low approach aim the next two bands one short flight
+  // interval ahead. The existing contact ring covers their start.
+  const lead = close && !treetop ? 2.25 * fine : 0
   for (let level = close ? -1 : 1; level <= 2; level++) {
     const size = cell * quads * 2 ** level
     // The next band begins fading at 87% of its split distance. Three
     // bearings cover the larger 8 m crossing without reserving its
     // outer flanks twice during a sharp bank.
-    const span = level > 0 ? .87 * detail * size : level === 0 ? 1.3 * fine : .5 * fine
-    for (const turn of level === 1 ? [0, -.5, .5] : [0, -2/3, 2/3, -1/3, 1/3]) {
+    const span = level > 0 ? .87 * detail * size + (level === 1 ? lead : 0)
+      : level === 0 ? lead || 1.3 * fine : .5 * fine
+    for (const turn of level === 1 ? [0, -.625, .625] : [0, -2/3, 2/3, -1/3, 1/3]) {
       const r = span / Math.hypot(1, turn)
       const u = (dx + turn * dz) * r, v = (dz - turn * dx) * r
       const east = eye.x + u, south = eye.z + v
@@ -105,10 +110,8 @@ export function firstView(
   return plan
 }
 
-/** A shallow launch can expose both sides of the distant terrain before
- * the first turn is measured. Sample the 32, 64 and 128 m bands that
- * the close projection does not touch. Ground beyond the contact lattice
- * still lies inside the outer wilderness chart. */
+/** Follow the two sides of the view through the 16–128 m bands.
+ * The outer chart extends beyond the physical landing lattice. */
 export function skyline(
   plan: ReturnType<typeof departureFamilies>,
   eye: Direction,
@@ -119,25 +122,30 @@ export function skyline(
   const length = Math.hypot(gaze.x, gaze.z)
   if (!plan.length || length < .05 || gaze.y <= -.65) return
   const dx = gaze.x / length, dz = gaze.z / length
-  // At treetop height the first roll can put ground that started beside
-  // the camera directly under it. One 4 m family on either side covers
-  // that turn without requesting a complete ring of landing detail.
-  if (clearance < fine / 8) for (const side of [-1, 1]) {
-    const x = Math.floor((eye.x + side * dz * 2 * fine) / (cell * quads))
-    const z = Math.floor((eye.z - side * dx * 2 * fine) / (cell * quads))
-    if (supported(0, x, z, false) && !plan.some(p => p.level === 0 && p.x === x && p.z === z))
-      plan.push({level: 0, x, z, rank: 2 * fine})
+  function add(level: number, ahead: number, side: number) {
+    const size = cell * quads * 2 ** level
+    const x = Math.floor((eye.x + dx * ahead + dz * side) / size)
+    const z = Math.floor((eye.z + dz * ahead - dx * side) / size)
+    if (level <= 1 && !supported(level, x, z, false)) return
+    if (Math.max(-x, x + 1, -z, z + 1) * size > (cell * quads << top)) return
+    if (!plan.some(p => p.level === level && p.x === x && p.z === z))
+      plan.push({ level, x, z, rank: Math.hypot(ahead, side) })
   }
-  for (const turn of [-.7, .7, 0]) {
-    // At low altitude the central ground is already prioritised.
-    for (let level = clearance < fine / 2 && !turn ? 5 : 3; level <= 5; level++) {
-      const size = cell * quads * 2 ** level, span = .87 * detail * size
-      const r = span / Math.hypot(1, turn)
-      const x = Math.floor((eye.x + (dx + turn * dz) * r) / size)
-      const z = Math.floor((eye.z + (dz - turn * dx) * r) / size)
-      if (Math.max(-x, x + 1, -z, z + 1) * size > (cell * quads << top)) continue
-      if (!plan.some(p => p.level === level && p.x === x && p.z === z))
-        plan.push({ level, x, z, rank: span })
+  // A low bank can put the ground alongside the ship under the lens.
+  // Keep a short strip on either side instead of another complete ring.
+  if (clearance < fine / 8) for (const side of [-1, 1]) {
+    add(-1, 0, side * fine)
+    add(0, 0, side * 2 * fine)
+    add(1, fine, side * 3.25 * fine)
+    add(1, 1.75 * fine, side * 3.25 * fine)
+  }
+  // The middle of each half of the screen can cross a diagonal cell
+  // missed by both the centre ray and the very edge of the picture.
+  for (const turn of [-.7, .7, -.4, .4, 0]) {
+    const along = .96 * detail / Math.hypot(1, turn)
+    for (let level = 2; level <= 5; level++) {
+      const r = along * (cell * quads << level)
+      add(level, r, turn * r)
     }
   }
 }

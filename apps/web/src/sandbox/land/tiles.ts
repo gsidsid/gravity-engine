@@ -468,7 +468,8 @@ export function createTiles(
     predict: ReturnType<typeof approach>
   let arriving = false, touch = 0, follow = 0
   let opening = true, sprint = false, previewedAhead = false
-  let poised = false, departure = 0
+  let poised = false, departure = 0, approachView = false
+  const openingRank = -.146
   let departureMissing=0
   let runway:ReturnType<typeof departureFamilies> | undefined
   const ringRank = (distance: number) => -.32 + .05 * distance
@@ -502,7 +503,7 @@ export function createTiles(
       const parent=nodes.get(nameOf(p.level,p.x,p.z))
       // Leave the near contact ring (-.149 to -.147) ahead of the
       // projected view if the pilot can still bank in any direction.
-      const rank = !survey.port && poised && horizon ? -.146 : Math.min(flank,-.345+.000011*Math.max(0,p.rank))
+      const rank = !survey.port && poised && horizon ? openingRank : Math.min(flank,-.345+.000011*Math.max(0,p.rank))
       for(let k=0;k<4;k++){
         const n=node(p.level-1,2*p.x+(k&1),2*p.z+(k>>1),parent)
         if(n.visited!==frame) {
@@ -542,6 +543,9 @@ export function createTiles(
       // first measured bearing, which may be behind the launch camera.
       const idle = lensReady && !survey?.port && horizon === 1 ? 3 : flying - 4
       if (!survey?.port && !horizon && runway?.length && !departureMissing && waiting >= 2) return
+      // The last visible siblings are already in flight. Leave the
+      // spare workers available for the first live turn.
+      if (poised && !survey?.port && runway?.length && departureMissing && (!next || next.rank > openingRank)) return
       if (poised && waiting >= idle && (!next || next.rank > -.15)) {
         if (stale && lensReady) return
         if (!survey?.port && next && (next.n.level < 0 || lensReady && horizon === 1)) return
@@ -713,6 +717,9 @@ export function createTiles(
     // bands before the next ordinary survey. Give those slopes a longer
     // sweep. Leave the more expensive fine groups to the flight corridor.
     const fast = horizon > 1
+    // Build the visible shoulders in parallel with the contact grid
+    // while the launch view is stationary. The direct chain still wins.
+    if (approachView && !lensReady && n.level >= 1 && relative <= 1 && inView(n, .82, .2)) return -.43
     if (!resolution || horizon < 1 || relative > 1.5 ||
         (fast ? n.level < 2 || n.level > 4 : n.level > 3)) return Infinity
     // At rest the next bearing is unknown. Support turns on both sides
@@ -1025,6 +1032,8 @@ export function createTiles(
     last.copyFrom(eye)
     course.copyFrom(velocity)
     const speed = Math.hypot(course.x,course.z)
+    const preparing = engine.getRenderingCanvas()?.dataset?.launch === 'preparing'
+    approachView = preparing && !!survey && !survey.port && resolution > 0 && speed > cell && speed < cell * quads / 2
     frame++
     issued = waiting
     demand = active = 0
@@ -1080,7 +1089,7 @@ export function createTiles(
     if (!demand) sprint = false
     // Draw the complete wings before release with the same stitched
     // edges as the first moving frame, even if a rear neighbour lags.
-    else if (!survey?.port && runway?.length && lensReady && !departureMissing) sprint = true
+    else if (approachView && focused || !survey?.port && runway?.length && lensReady && !departureMissing) sprint = true
     // A craft pitching over a ridge loses horizontal speed, but crosses
     // the detail boundary just as fast. Keep the stitched 2 m shoulder.
     const fast = Math.hypot(speed, course.y) > cell * quads
@@ -1129,7 +1138,6 @@ export function createTiles(
       (n) => Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z,
     )
     const focus = focused ? undefined : ahead || current
-    const preparing = engine.getRenderingCanvas()?.dataset?.launch === 'preparing'
     morph.choose(visual, preview?.(focus, ahead ? x : eye.x, ahead ? z : eye.z,
       focus?.provisional && under ? cell << under.level : undefined), preparing)
     flush()

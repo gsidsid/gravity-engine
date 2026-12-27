@@ -503,6 +503,8 @@ test('a wilderness launch reserves only visible ground inside the survey', () =>
   const before = low.filter(n => n.level === 0).length
   skyline(low, forest, gaze, 35, 512)
   assert.ok(low.some(n => n.level === 0 && n.x === -3 && n.z === -7))
+  assert.ok(low.some(n => n.level === -1 && n.x === -4 && n.z === -12))
+  for (const z of [-3,-4]) assert.ok(low.some(n => n.level === 1 && n.x === -3 && n.z === z))
   assert.ok(low.filter(n => n.level === 0).length <= before + 2)
   assert.equal(new Set(low.map(id)).size, low.length)
 })
@@ -538,10 +540,13 @@ test('a cold marsh departure holds the first two close bands through the bank', 
   assert.ok(gated && tiles.stats.lensReady && !tiles.stats.departureMissing)
   assert.ok(paid <= 264, 'too much launch work: ' + paid)
   delete canvas.dataset.launch
-  // Three points from the upper left of the chase view. The farthest
-  // lies outside the contact lattice, still inside the visible chart.
+  // Check both halves and the intervening diagonal. The outer samples
+  // lie beyond the contact lattice, still inside the visible chart.
   const checkHorizon = () => {
-    for (const [x,z,step] of [[-1295,-6052,32],[-4060,-13981,64],[-3889,-23387,128]]) {
+    for (const [x,z,step] of [
+      [-1295,-6052,32],[-4060,-13981,64],[-3889,-23387,128],
+      [5000,-5700,32],[7400,-11800,64],[18800,-20700,128],
+    ]) {
       const mesh = [...tiles.handoff.shown.keys()].find(n =>
         Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z)
       assert.ok(mesh && cell * 2 ** mesh.level <= step, 'coarse skyline at ' + [x,z])
