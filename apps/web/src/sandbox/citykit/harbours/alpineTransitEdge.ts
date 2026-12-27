@@ -69,7 +69,7 @@ export function extractionWalk(parent:Yard) {
         box(rib,x+s*3.671,141.548,10.573,1.473,8.273,1.121)
         if(fine)box(socket,x+s*3.683,143.843,11.152,.923,1.742,.388)
       }
-      box(tread,x,134.537,14.545,41.872,.174,4.327)
+      box(tread,x,134.537,14.545,j===0?36.331:41.872,.174,4.327)
       paint(d,amber,x+e*23.753,134.569,14.13,.59,4.64)
     }
     // Cross connections are fixed to the wall and have two real returns.
@@ -147,7 +147,7 @@ export function freightWalk(parent:Yard) {
     for(const e of sides){
       const p=x+e*27.56
       d.box(cast,p,135.719,21.894,7.134,2.967,2.883)
-      d.box(weld,p,135.463,23.341,4.782,2.455,.746)
+      d.box(weld,p,135.546,23.341,4.782,2.455,.746)
       d.box(d.dim,p,135.53,23.719,2.917,.641,.352)
       d.box(cast,p,137.475,15.735,4.316,.469,14.81)
       d.box(safety,p,137.523,21.683,4.683,.834,1.739)

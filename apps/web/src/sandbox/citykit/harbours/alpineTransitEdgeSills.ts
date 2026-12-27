@@ -11,8 +11,8 @@ const weave=metal.grate(0x273134)
 // headers. Front, sides and drawing limits stay put. The steel flanges
 // return to the original rear plane and tie the separate bays together.
 function returns(d:Yard,y:number,w:number,h:number) {
-  d.box(rib,0,y,2.615,w,h,6.77)
-  d.box(weld,0,y+.968,5.884,w-3.492,1.327,.227)
+  d.box(rib,0,y,2.351,w,h,6.594)
+  d.box(weld,0,y+.968,5.73,w-3.492,1.327,.54)
 }
 
 // The narrow vertical plates take the plenum loads down to the chord.

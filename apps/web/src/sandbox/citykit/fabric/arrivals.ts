@@ -1,6 +1,7 @@
 import { type Yard, sides, ink, rib, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
-import { slab, pad, jamb, legend, cast, identity, weld, recess, intake } from './armour'
+import { inscription } from '../../urban/estates/front'
+import { slab, pad, jamb, cast, identity, weld, recess, intake } from './armour'
 import { reclaim, interchange } from './arrivalsStreet'
 import { balconies, weatherLock } from './arrivalsGallery'
 
@@ -118,7 +119,8 @@ function headers(d: Yard, x: number) {
   box(p.frame,x,3.337,152.93,12.35,6.674,.884)
   slab(d,[x,5.157,16.839,3.693,[.579,.579,1.024,1.024]],153.214,155.934,service,.182,alum)
   slab(d,[x,5.207,15.752,2.709,.549],155.852,156.193,ink,.094)
-  legend(d,goods?'RECLAIM':'EXPRESS',x,5.257,156.219,13.707,2.041,light)
+  // Essential orientation on first approach, including the first streamed mesh.
+  inscription(d.g,goods?'RECLAIM':'EXPRESS',[x,5.257,156.219],13.707,2.041,light,true,true)
   box(light,x,3.782,155.987,10.618,.134,.192)
   if (goods) {
     slab(d,[x,1.576,10.493,2.771,.441],153.243,154.067,recess,.091)

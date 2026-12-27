@@ -6,6 +6,7 @@ import { lining, pilaster, stack } from './tracery'
 import { X, Y, Z } from '../../vessel/geometry'
 import { placard } from './carrierStop'
 import { exchangeWalk, extractionWalk, freightWalk } from './alpineTransitEdge'
+import { airWatch, runoff, waybill } from './alpineTransitCrown'
 
 const stone=metal.grit(0x858780)
 const carbon=metal.carbon(0x353a3d)
@@ -48,6 +49,7 @@ function blower(d:Yard,x:number,y:number,c:number){
 // shielded by a second wall. Only the service landings see the valley.
 export function intakeHouse(parent:Yard){
   extractionWalk(parent)
+  airWatch(parent)
   const d=inland(parent,-13,-1011)
   const {mid,box,fine,t}=d
   for(const s of sides){
@@ -96,6 +98,7 @@ export function intakeHouse(parent:Yard){
 // at the three pressure breaks rather than ending against a blank wall.
 export function exchangeReturn(parent:Yard){
   exchangeWalk(parent)
+  runoff(parent)
   const d=inland(parent,900,-878)
   const {t,box,mid,fine}=d
   const level=226.5
@@ -169,6 +172,7 @@ export function inspectionBack(parent:Yard){
 // a full-depth panel backed by a two-storey mechanical observation room.
 export function carrierBack(parent:Yard){
   freightWalk(parent)
+  waybill(parent)
   const d=inland(parent,-990,-1193)
   const {box,mid,t}=d
   slab(d,[0,248,521,193,[31,31,13,13]],-.71,6.84,carbon,1.53)
