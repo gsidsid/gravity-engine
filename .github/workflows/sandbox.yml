@@ -1,4 +1,4 @@
-name: Capital axial views
+name: Capital streetscene views
 on:
   workflow_dispatch:
 permissions:
@@ -19,14 +19,14 @@ jobs:
     env:
       GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
-      W: 1680
-      H: 945
-      VIEWS: grand,panorama,district,apron,onward,pads,port-pad,apron-high,end-berth,east-bank,west-bank,command,soffit,foreman,lowline
-      FRAMES: 36
+      W: 1600
+      H: 900
+      VIEWS: grand,apron,lowline,below
+      FRAMES: 35
       LIFTS: "add"
       QUERY: ""
-      TOUR: ""
-      PLAZAS: ""
+      TOUR: "add"
+      PLAZAS: "add"
     steps:
       - uses: actions/checkout@v7
         with:

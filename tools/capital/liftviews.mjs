@@ -57,7 +57,7 @@ export function liftLens(cam,time,paths,links,chunks,stop) {
 
   // Query the same carrier and dispatch slots as the live motorway.
   // Follow a loaded moving machine, never a free or reloading pallet.
-  function pallet(){
+  function pallet(kind='pallet'){
     let best,score=-Infinity
     for(const bank of rig.banks){
       const {lane,end,hand,y,rise,floor,key}=bank
@@ -87,6 +87,12 @@ export function liftLens(cam,time,paths,links,chunks,stop) {
     const {bank:{key,point,rise},height,speed,slot,driver,clear}=best
     if(cam)cam.lock=key
     const side=clear>3.45
+    const proof={key,slot,rise,height,speed,side,loaded:true,id:driver?.id,plate:driver?.number}
+    const target=point(7.26,height+1.02,9.94)
+    if(kind==='level')return shot(kind,point(7.04,height+2.31,-.74),target,.672,33,proof)
+    if(kind==='across')return shot(kind,point(6.48,height+4.71,28.12),target,.758,34,proof)
+    if(kind==='hoist')return shot(kind,point(29.57,height+8.8,22.44),target,.873,32,proof)
+    if(kind==='well')return shot(kind,point(40.16,height-12.1,1.14),point(7.26,height+1.1,1.15),.966,36,proof)
     // A cross-member can interrupt a side view. At those heights
     // look through the open end of the well between the guide rails.
     const from=side?point(11.61,height+3.08,.31):point(18.12,height+3.81,8.08)
@@ -158,15 +164,15 @@ export function liftLens(cam,time,paths,links,chunks,stop) {
     const from=point(x+back,turns===2?14.2:9.1,4.6)
     return shot('merge',from,point(x-3,.96,w),turns===2 ? .771 : .748,40,{key,turns,visible})
   }
-  if(!cam)return [shaft(),pallet(),merge()]
-  const pose=cam.lift==='shaft'?cam:cam.lift==='pallet'?pallet():merge()
+  if(!cam)return [shaft(),pallet(),pallet('level'),pallet('across'),pallet('hoist'),pallet('well'),merge()]
+  const pose=cam.lift==='shaft'?cam:cam.lift==='merge'?merge():pallet(cam.lift)
   globalThis.__liftProof={...pose.proof,time,from:pose.from,at:pose.at,fov:pose.fov}
   return pose
 }
 
 export function liftViews(anchors){
   const rows=anchors?.lifts
-  if(!Array.isArray(rows)||rows.length!==3)throw Error('Live lift views unavailable')
+  if(!Array.isArray(rows)||rows.length!==7)throw Error('Live lift views unavailable')
   for(const row of rows){
     if(!row.metric||!row.lift||![...row.from,...row.at,row.fov,row.wait].every(Number.isFinite))
       throw Error('Invalid lift survey '+row.name)
