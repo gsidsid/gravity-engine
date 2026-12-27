@@ -65,7 +65,7 @@ export function liftLens(cam,time,paths,links,chunks,stop) {
       const age=outward?now:lane.duration-now
       const motion=stop(lane.clock,end===1,age)
       if(!motion.loaded||motion.retreat>.001||motion.drop<22||y-motion.drop-floor<13)continue
-      const next=stop(lane.clock,end===1,age+(outward?.05:-.05))
+      const next=stop(lane.clock,end===1,age+(outward ? .05 : -.05))
       const speed=(motion.drop-next.drop)/.05
       if(Math.abs(speed)<1.5)continue
       const height=y-motion.drop
@@ -90,7 +90,7 @@ export function liftLens(cam,time,paths,links,chunks,stop) {
     // A cross-member can interrupt a side view. At those heights
     // look through the open end of the well between the guide rails.
     const from=side?point(11.61,height+3.08,.31):point(18.12,height+3.81,8.08)
-    return shot('pallet',from,point(7.26,height+1.02,9.94),side?.604:.65,34,
+    return shot('pallet',from,point(7.26,height+1.02,9.94),side ? .604 : .65,34,
       {key,slot,rise,height,speed,side,loaded:true,id:driver?.id,plate:driver?.number})
   }
 
@@ -98,7 +98,7 @@ export function liftLens(cam,time,paths,links,chunks,stop) {
   // flight clock can put every freight lift between exchanges. In that
   // case frame a real driver traversing the opening on the ring itself.
   function merge(){
-    let best,score=-Infinity
+    let best,score=-Infinity,nearby
     for(const m of rig.mouths){
       const {g,lane,at,span,lanes,key,project}=m
       const assignment=links.openings.get(g)
@@ -125,7 +125,19 @@ export function liftLens(cam,time,paths,links,chunks,stop) {
             continue
           }
           const tick=trip?.phase??phase
-          if(tick<span.entry||tick>span.exit)continue
+          if(tick<span.entry||tick>span.exit){
+            // If all mouths happen to be empty, keep the actual car
+            // on the approach in view. Follow its real curved chord.
+            if(l.index!==1)continue
+            const section=chunks.find(q=>q.lanes===lanes&&tick>=q.start&&tick<q.end)
+            const chord=section?.spans.find(s=>tick>=s.entry&&tick<s.exit)
+            if(!chord)continue
+            const {a,b,initial,acceleration,entry}=chord
+            const dt=tick-entry,u=dt*(initial+dt*acceleration*.5)/a.length
+            const q=project({x:a.x+u*(b.x-a.x),z:a.z+u*(b.z-a.z)})
+            if(!nearby||Math.abs(q.x)<Math.abs(nearby.x))nearby={m,visible:[q],...q,turns:0}
+            continue
+          }
           const x=(tick-mid)*span.initial
           actors.push({x,w:18.8+l.offset,crossing:false,plate:trip?.driver.number,id:trip?.driver.id})
         }
@@ -138,12 +150,13 @@ export function liftLens(cam,time,paths,links,chunks,stop) {
       const weight=paired.length*120-Math.abs(x)+(cam?.lock===key?36:0)
       if(weight>score){score=weight;best={m,visible,x,w,turns:paired.length}}
     }
-    if(!best)throw Error('No occupied opening in the current survey')
+    best??=nearby
+    if(!best)throw Error('No occupied approach in the current survey')
     const {m:{point,key},visible,x,w,turns}=best
     if(cam)cam.lock=key
     const back=turns===2?39:28
     const from=point(x+back,turns===2?14.2:9.1,4.6)
-    return shot('merge',from,point(x-3,.96,w),turns===2?.771:.748,40,{key,turns,visible})
+    return shot('merge',from,point(x-3,.96,w),turns===2 ? .771 : .748,40,{key,turns,visible})
   }
   if(!cam)return [shaft(),pallet(),merge()]
   const pose=cam.lift==='shaft'?cam:cam.lift==='pallet'?pallet():merge()
