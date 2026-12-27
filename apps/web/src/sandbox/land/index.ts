@@ -445,7 +445,25 @@ export function createLand(
     material.setVector4('soil', Vector4.FromArray(loam)).setFloat('arid', parched[1])
     material.setTexture('cover', open).setTexture('grit', skinMap).setVector3('extent', sheet)
   }
+  /** The latest piece around the craft, and the one that is drawn. */
+  let latest: LandDetail | undefined, laid: LandDetail | undefined
+  /** Whether the finest tiles stand below a piece. Its rim takes their heights,
+   * and only they sink away below it. A coarser tile would cover it. */
+  const carried = ({ east, south }: LandDetail) =>
+    !tiles ||
+    [east[0], east[east.length - 1]].every((x) =>
+      [south[0], south[south.length - 1]].every((z) => tiles.fine(x, z)),
+    )
   function setDetail(input?: LandDetail) {
+    latest = input
+    fit()
+  }
+  /** Draw the latest piece as soon as its tiles stand, and none without them. */
+  function fit() {
+    const next = [latest, latest && laid].find((piece) => piece && carried(piece))
+    if (next !== laid) lay((laid = next))
+  }
+  function lay(input?: LandDetail) {
     if (!input) {
       fine = undefined
       growth?.place()
@@ -618,6 +636,7 @@ export function createLand(
      * `pixel` is the angle of one. */
     follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
       tiles?.update(eye, velocity)
+      fit()
       boulders?.update(eye, pixel)
       litter(eye)
       pebble(eye)
