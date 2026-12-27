@@ -6,6 +6,8 @@ import assert from 'node:assert/strict'
 import { Scene } from '@babylonjs/core/scene.js'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { flightStands } from '../src/sandbox/berths/operations.ts'
 import foundations from '../src/sandbox/urban/admiralty/foundations.json' with { type: 'json' }
@@ -26,6 +28,9 @@ const hooks = registerHooks({
 })
 const { passenger } = await import('../src/sandbox/view/passenger.ts')
 const { distantPort } = await import('../src/sandbox/port/distant.ts')
+const { Works } = await import('../src/sandbox/port/kit.ts')
+const { uploadWorks } = await import('../src/sandbox/port/upload.ts')
+const { royalApron } = await import('../src/sandbox/urban/admiralty/apron.ts')
 hooks.deregister()
 
 for (const [role, theme] of ['alpine', 'badlands', 'ice'].entries()) {
@@ -102,3 +107,31 @@ for (const [role, theme] of ['alpine', 'badlands', 'ice'].entries()) {
     assert.equal(scene.materials.length, start)
   })
 }
+
+test('Frost uploads the heated surface mask on both upper decks at every detail level', (t) => {
+  const engine = new NullEngine()
+  const scene = new Scene(engine)
+  const root = new TransformNode('terminal', scene)
+  const material = new StandardMaterial('port metal', scene)
+  t.after(() => { scene.dispose(); engine.dispose() })
+  for (const level of [0, 1, 2]) {
+    const works = new Works()
+    royalApron(works, 'ice', level)
+    const mesh = uploadWorks(works, material, root, 'Terminal apron')
+    const positions = mesh.getVerticesData('position')
+    const faces = mesh.getVerticesData('portFace')
+    const normals = mesh.getVerticesData('normal')
+    assert.ok(faces)
+    for (const east of [-196, 196]) {
+      let covered = 0
+      for (let i = 0; i < positions.length; i += 3) {
+        if (Math.abs(positions[i + 1]) > 0.001 || normals[i + 1] < 0.9) continue
+        if (Math.hypot(positions[i] - east, positions[i + 2] - 356) > 100) continue
+        assert.equal(faces[4 * i / 3], -1, 'unheated pad vertex at ' + positions[i] + ', ' + positions[i + 2])
+        covered++
+      }
+      assert.ok(covered > 100, 'missing touchdown geometry at level ' + level)
+    }
+    mesh.dispose()
+  }
+})

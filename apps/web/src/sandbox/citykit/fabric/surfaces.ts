@@ -71,5 +71,7 @@ export function buildingWorks(w: Works, theme: PortTheme): Works {
     }
     return source.vertex(p,n,paint,u,v)
   }
-  return Object.create(w, {g:{value:g}})
+  // The upload reads heated ranges on the owning Works. Inherited
+  // methods would otherwise create a private list on this drawing.
+  return Object.create(w,{g:{value:g},heatedFloor:{value:w.heatedFloor.bind(w)}})
 }
