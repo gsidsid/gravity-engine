@@ -11,8 +11,8 @@ test('the sun of the globe follows latitude and season', () => {
     for (const t of [0, 0.2, 0.5, 0.9].map((v) => v * globe.year_s))
       assert.ok(Math.abs(Math.hypot(...sunAt((lat * Math.PI) / 180, t)) - 1) < 1e-9)
   assert.ok(height(50, 0) > height(50, winter) + 15)
-  // Half a year later the two halves have changed places.
-  assert.ok(Math.abs(height(-50, winter) - height(50, 0)) < 1e-6)
+  // Half a year later the two halves have changed places, but for the shape of the orbit.
+  assert.ok(Math.abs(height(-50, winter) - height(50, 0)) < 1e-3)
   // Midnight sun and polar night.
   assert.ok(height(80, 0) > 5 && height(80, winter) < -5)
   // Wherever there is a day, it has begun.
@@ -30,6 +30,8 @@ test('both halves of the globe have their summer in turn', () => {
   const at = (lat, day) => summerOver({ theme: 'meadow', seed: 1, port: false, globe: true, place: [lat * 1e6, 0], day })
   assert.ok(at(50, 0) > 0.999 && at(-50, 0) < -0.999)
   assert.ok(at(50, 78) < -0.999 && at(-50, 78) > 0.999)
-  assert.ok(Math.abs(at(0, 0)) < 1e-9 && Math.abs(at(50, 39)) < 0.01)
+  assert.ok(Math.abs(at(0, 0)) < 1e-9)
+  // Near its sun the planet hurries, so autumn comes a day after a quarter of the year.
+  assert.ok(at(50, 39.5) > 0.01 && at(50, 40.5) < 0)
   assert.equal(summerOver({ theme: 'meadow', seed: 1, port: false }), 1)
 })

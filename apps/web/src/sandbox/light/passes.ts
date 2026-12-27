@@ -81,11 +81,15 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   vec3 outgoing=body*(sunLight*facing*lit*.3183+around);
   if(m.metal>.2||m.rough<.3){
     vec3 r=reflect(d,n);
-    float f=.04+.96*pow(1.-max(0.,-dot(d,n)),5.);
+    // Rounding can put a head-on hit above one, and a power of less than nothing
+    // has no value. The smoothing would spread that into a dark square.
+    float f=.04+.96*pow(1.-clamp(-dot(d,n),0.,1.),5.);
     outgoing+=skyward(r,mix(1.,skyMips-1.,m.rough))*mix(vec3(f),m.albedo,m.metal)*.6;
   }
   return outgoing+m.glow*kindled;
 }
+// Read from the bits, because a compiler may assume that every number is valid.
+bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
 uniform float grounded;
 // Plants, stones and other small things are not in the ray geometry. A short
 // walk through the drawn depth finds them, at the height they are drawn at.
@@ -161,16 +165,21 @@ void main(){
   // Light that enters foam and water in the open spreads below the surface and
   // comes out again in the shade of a ship.
   if(kind>4)light=mix(light,skyward(N,skyMips-1.)*skyGain,kind==6?.5:.35);
-  light*=min(1.,6./max(.001,luminance(light)));
+  // Below zero, the smoothing would divide by nothing.
+  light=max(light,vec3(0.));light*=min(1.,6./max(.001,luminance(light)));
   bounce=vec4(light,far);
   }
   if(rough<.45||kind==2||kind==5){
     vec3 r=glossLobe(V,N,rough,stratum(gl_FragCoord.xy,3.));
     if(dot(r,N)<=0.)r=reflect(-V,N);
     vec3 seen=sample_(from,r,rough<.2?1600.:160.,rough*skyMips*.8,1.25,false,far);
-    seen*=min(1.,14./max(.001,luminance(seen)));
+    seen=max(seen,vec3(0.));seen*=min(1.,14./max(.001,luminance(seen)));
     mirror=vec4(seen,min(far,3000.));
   }else mirror=rest?vec4(0.,0.,0.,-1.):vec4(light,60.);
+  // One path without a value would blot out a whole square once it is smoothed.
+  // It counts as resting instead, and the past or the neighbours stand in.
+  if(broken(bounce))bounce=vec4(0.,0.,0.,-1.);
+  if(broken(mirror))mirror=vec4(0.,0.,0.,-1.);
   guide=vec4(octEncode(N),(aboard(code)?-1.:1.)*depth,sun);
 }`.replaceAll('turn_()', 'turn')
 
@@ -536,12 +545,12 @@ void main(){
   }
   // Leaves of a crown, a fern or a tuft point every way, so no view of them
   // is a glancing one.
-  float nv=max(kind==3?.5:.02,dot(N,V)),nl=max(0.,dot(N,sunward));
+  float nv=clamp(dot(N,V),kind==3?.5:.02,1.),nl=max(0.,dot(N,sunward));
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
   float sun=b.a*meta.g;
   if(sun>0.)sun*=cloudShade(cloudLens+(P-eye)*.001,sunward);
   vec3 H=normalize(V+sunward);
-  float nh=max(0.,dot(N,H)),vh=max(0.,dot(V,H)),a=rough*rough,a2=max(1e-5,a*a);
+  float nh=max(0.,dot(N,H)),vh=clamp(dot(V,H),0.,1.),a=rough*rough,a2=max(1e-5,a*a);
   // Specular antialiasing by the normal's screen-space spread is done by the
   // surface; here the lobe only has the sun's own width added.
   a2=max(a2,2.2e-5);
@@ -683,7 +692,7 @@ float skyDepth(vec3 ray){
   if(cloudy>.5&&there.w>0.&&all(lessThan(abs(spot-.5),vec2(.5)))){
     vec2 far=textureLod(cloudAway,spot,0.).rg;
     float body=1.-textureLod(cloudLight,spot,0.).a-far.g;
-    if(body>.35)away=min(away,1000.*far.r/body);
+    if(body>.12)away=min(away,1000.*far.r/body);
   }
   return away;
 }

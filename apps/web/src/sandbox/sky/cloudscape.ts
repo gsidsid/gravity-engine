@@ -353,7 +353,9 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     float icy=smoothstep(0.,.5,g.z)*smoothstep(.36,.6,h);
     vec3 dome=mix(skyC,vec3(1.35*dot(skyC,vec3(.3,.5,.2))),icy);
     vec3 light=3.1*cloudLook.z*folds*sunC*direct*(1.-.7*rain)+mix(2.6,.8,cloudLook.w)*folds*dome*(.42+.58*h)/(1.+1.5*cloudLook.w*over*mix(1.,1.8,rain))+1.5*folds*floorC*(1.-.8*h);
-    light=settled(light,skyC);
+    // White has no room left for shape. Folds and the side below stay a little darker.
+    float shaped=(.74+.4*smoothstep(.25,.7,crease))*mix(.74,1.,smoothstep(.0,.5,h));
+    light=settled(light,skyC)*mix(1.,min(1.,shaped),smoothstep(.02,.2,skyC.g)*(1.-.6*g.z));
     float pass=exp(-sigma*walk);
     float seen=exp(-t*fade);
     // Far clouds dissolve into the air that lies in front of them.
@@ -477,7 +479,7 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
       n.b=mix(n.b,.55*f.r+.45*f.g,.75*(1.-smoothstep(.3,.7,walk)));
     }
     float body=1.1*w+.05-.45*(1.-w)*heapy-.7*max(0.,room)*room-(1.-n.b)*mix(.5*(1.-.5*w),1.15*(1.-.35*w),heapy)+.3*heapy;
-    float near=1.-smoothstep(5.,18.,t),rho=smoothstep(0.,mix(.45,.3,heapy)*(1.-.4*near),body);
+    float near=1.-smoothstep(5.,18.,t),rho=smoothstep(0.,mix(.45,.3,heapy)*(1.-.4*near),body)*smoothstep(0.,.22,h)*smoothstep(1.,.85,h);
     if(rho<=.003)continue;
     float over=max(0.,crown-h)*deep/max(.3,toSun.y);
     float side=waterOver(place,q.xz+toSun.xz/max(.22,toSun.y)*min(.5*deep,.3*cloudCell),lod);
