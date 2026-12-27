@@ -404,7 +404,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
      altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
   // Prepare and retire ground on opposite sides of the overlap. At the
   // old 7.5 km boundary a single frame replaced the entire visible world.
-  const land=handover({height:lens.height,range:lens.range,standing:flight&&(site||groundReady),mapped,seconds:dt})
+  const land=handover({height:lens.height,range:lens.range,standing:flight&&(site||groundReady),mapped,seconds:dt,preparing:canvas.dataset.launch==='preparing'})
   const seated=flight&&lens.seat>0,low=flight&&land.ground
   const factor=inFlight?lens.factor:1
   const near=inFlight&&lens.range<6900

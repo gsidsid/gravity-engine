@@ -15,7 +15,7 @@ export type Handover={ground:boolean,share:number}
  * until the planet has its maps, and leaves only as much as it can fill. */
 export function createHandover(){
  let share=1,previous=0
- return ({height,range,standing,mapped,seconds}:{height:number,range:number,standing:boolean,mapped:boolean,seconds:number}):Handover=>{
+ return ({height,range,standing,mapped,seconds,preparing=false}:{height:number,range:number,standing:boolean,mapped:boolean,seconds:number,preparing?:boolean}):Handover=>{
   const wanted=clamp(Math.max((height-low)/(high-low),(range-close)/(far-close)))
   // On a fast climb the maps can arrive near the top of the overlap.
   // Spread the remaining change over the remaining metres. Never let a
@@ -25,6 +25,10 @@ export function createHandover(){
   const step=Math.min(.045,Math.max(0,pace*seconds,catchup))
   previous=height
   if(range>=gone||!standing)share=1
+  // During the single opaque launch, nothing has been shown yet.
+  // Start on the local survey directly. A slow first draw must not
+  // expose a remnant of a planet that has no maps below the clouds.
+  else if(preparing&&wanted<1)share=mapped?wanted:0
   else if(wanted>share){if(mapped||height>=ceiling)share=Math.min(wanted,share+step)}
   else share=Math.max(wanted,share-step)
   return {ground:range<gone&&Math.min(wanted,share)<1,share}

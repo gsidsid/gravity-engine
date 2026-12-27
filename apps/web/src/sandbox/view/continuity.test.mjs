@@ -59,3 +59,15 @@ test('a late planet map cannot cut away visible terrain at the altitude limit', 
   const late = take(16650, true)
   assert.ok(late.ground && late.share > 0 && late.share < .046)
 })
+
+test('a cold low flight starts on its own ground even after one hidden draw', () => {
+  const step = createHandover()
+  const take = (height,standing,mapped,preparing) => step({height,range:100,seconds:1/60,standing,mapped,preparing})
+  assert.equal(take(650,false,false,true).share,1)
+  assert.deepEqual(take(650,true,false,true), {ground:true,share:0})
+  assert.equal(take(650,true,false,false).share,0)
+  assert.equal(take(6900,true,false,false).share,0)
+  const live = take(6900,true,true,false)
+  assert.ok(live.share>0 && live.share<.01)
+  assert.equal(take(35000,true,true,true).share,1)
+})
