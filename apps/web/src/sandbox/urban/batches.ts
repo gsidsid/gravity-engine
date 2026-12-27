@@ -31,6 +31,7 @@ export type Prototype = {
   used:number
   distance:number
   built:boolean
+  dirty:boolean
   transient:boolean
 }
 const empty=new Float32Array(0)
@@ -41,9 +42,22 @@ const put=(p:Prototype,rows:Float32Array,i:number)=>{
     d.set(p.data)
     p.data=d
     p.built=false
+    p.dirty=false
   }
-  for(let k=0;k<16;k++)p.data[j+k]=rows[i+k]
   p.count+=16
+  const data=p.data
+  if(p.built&&!p.dirty){
+    let k=0
+    while(k<16&&data[j+k]===rows[i+k])k++
+    if(k===16)return
+    p.dirty=true
+  }
+  for(let k=0;k<16;k+=4){
+    data[j+k]=rows[i+k]
+    data[j+k+1]=rows[i+k+1]
+    data[j+k+2]=rows[i+k+2]
+    data[j+k+3]=rows[i+k+3]
+  }
 }
 
 export function place(out:Float32Array,k:number,x:number,y:number,z:number,c:number,s:number,sx=1,sy=1,sz=1,grade=0){
@@ -66,6 +80,7 @@ export class Streets {
   private models=new Map<string,Prototype>()
   private planes?:Plane[]
   private ox=0
+  private curve=0
   private oy=0
   private oz=0
   private xx=1
@@ -101,7 +116,7 @@ export class Streets {
   part(key:string,make:Model,transient=false){
     let model=this.models.get(key)
     if(!model){
-      model={key,make,transient,data:empty,count:0,used:0,distance:Infinity,built:false}
+      model={key,make,transient,data:empty,count:0,used:0,distance:Infinity,built:false,dirty:false}
       this.models.set(key,model)
     }
     return model
@@ -131,6 +146,7 @@ export class Streets {
     mesh.alwaysSelectAsActiveMesh=true
     mesh.doNotSyncBoundingInfo=true
     mesh.isVisible=false
+    mesh.setEnabled(false)
     mesh.parent=this.root
     model.mesh=mesh
     this.utility.install(model)
@@ -216,6 +232,7 @@ export class Streets {
     this.changed=this.refresh||change
     if(!this.changed)return false
     this.refresh=false
+    this.curve=fall(1)
     this.last.x=eye.x;this.last.y=eye.y;this.last.z=eye.z
     this.turn.set(m)
     const halfZ=scene.getEngine().isNDCHalfZRange
@@ -238,8 +255,9 @@ export class Streets {
   visible(x:number,y:number,z:number,radius:number){
     if(!this.planes)return true
     const a=x*this.xx+z*this.zx+this.ox,c=x*this.xz+z*this.zz+this.oz
-    const b=y+this.oy-fall(Math.hypot(a,c))
-    const margin=radius+35+.055*Math.hypot(x-this.last.x,y-this.last.y,z-this.last.z)
+    const b=y+this.oy-this.curve*(a*a+c*c)
+    const dx=x-this.last.x,dy=y-this.last.y,dz=z-this.last.z
+    const margin=radius+35+.055*Math.sqrt(dx*dx+dy*dy+dz*dz)
     for(const plane of this.planes){
       const n=plane.normal
       if(n.x*a+n.y*b+n.z*c+plane.d < -margin)return false
@@ -259,14 +277,23 @@ export class Streets {
     for(const part of this.models.values()){
       const {mesh,data,count}=part
       if(!mesh)continue
-      mesh.isVisible=count>0
+      if(mesh.isVisible!==(count>0)){
+        mesh.isVisible=count>0
+        mesh.setEnabled(mesh.isVisible)
+      }
       if(!count)continue
       part.used=this.tick
       if(!part.built){
         mesh.thinInstanceSetBuffer('matrix',data,16,false)
         part.built=true
-      }else mesh.thinInstanceBufferUpdated('matrix')
+      }
+      // Babylon uploads only the active prefix. Growing the draw after
+      // updating it would expose stale placements from the previous view.
       mesh.thinInstanceCount=count/16
+      if(part.dirty){
+        mesh.thinInstanceBufferUpdated('matrix')
+        part.dirty=false
+      }
     }
   }
   private loading?:Prototype

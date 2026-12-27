@@ -151,6 +151,46 @@ test('street preparation bounds lookahead, leaves busy orders to ordinary bakers
   assert(threads[1].closed)
 })
 
+test('a changing field of view uploads newly visible instances and reuses unchanged placements', t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const root = new TransformNode('capital', scene)
+  scene.activeCamera = new FreeCamera('approach', Vector3.Zero(), scene)
+  const streets = new Streets(root, { material: new StandardMaterial('port', scene) })
+  t.after(() => { scene.dispose(); engine.dispose() })
+  const part = streets.part('street', g => g.box(0x476a51, [0, 0, 0], [1, 2, 1]))
+  finish(streets.load(part))
+  let x = 0
+  const frame = (...visible) => {
+    assert(streets.begin({ x: x += 10, y: 0, z: 0 }))
+    for (const [position, scale = 1] of visible) streets.stand(part, position, 0, 0, 1, 0, scale)
+    streets.end()
+  }
+  frame([12])
+  const { mesh } = part
+  // Babylon updates only the current draw count. Mirror that GPU prefix
+  // to catch newly exposed rows still containing an earlier camera view.
+  const uploaded = mesh._thinInstanceDataStorage.matrixData.slice()
+  let writes = 0
+  t.mock.method(mesh._thinInstanceDataStorage.matrixBuffer, 'updateDirectly', (data, offset, rows) => {
+    writes++
+    uploaded.set(data.subarray(0, rows * 16), offset)
+  })
+  frame([12], [16], [24])
+  assert.equal(mesh.thinInstanceCount, 3)
+  assert.equal(uploaded[44], 24)
+  frame([12], [16], [24])
+  frame([12])
+  frame()
+  assert.equal(mesh.isVisible, false)
+  assert.equal(mesh.isEnabled(), false)
+  assert.equal(writes, 1)
+  frame([12, 3], [16], [8])
+  assert(mesh.isEnabled() && mesh.isVisible)
+  assert.equal(writes, 2)
+  assert.equal(uploaded[0], 3)
+  assert.equal(uploaded[44], 8)
+})
+
 test('a near street waits for worker lighting and never exposes a partial model', t => {
   const previous = globalThis.Worker
   const jobs = []

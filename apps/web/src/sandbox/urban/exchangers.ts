@@ -59,13 +59,15 @@ export function exchangers(root: TransformNode, streets: Streets, theme: PortThe
       // The column is sheared by the wind in the shader. The moving
       // volume is culled above, before allocating its instance.
       object.alwaysSelectAsActiveMesh = true
+      object.doNotSyncBoundingInfo = true
       object.thinInstanceSetBuffer('matrix', transforms, 16, false)
       object.thinInstanceSetBuffer('duty', cycles, 4, false)
+      object.thinInstanceCount = count
     } else {
+      object.thinInstanceCount = count
       object.thinInstanceBufferUpdated('matrix')
       object.thinInstanceBufferUpdated('duty')
     }
-    object.thinInstanceCount = count
     object.setEnabled(true)
   }
   return {

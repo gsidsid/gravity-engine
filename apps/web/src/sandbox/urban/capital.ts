@@ -201,18 +201,18 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     signs.begin()
     const vicinity=sectors.visible(eye,streets)
     for(const sector of vicinity)for(const i of sector.streets){
-      const [x,z,u,v,y,d,c,s,start,count,use]=wards[i]
+      const ward=wards[i],x=ward[0],z=ward[1],u=ward[2],v=ward[3],y=ward[4],d=ward[5]
       const r2=(x-eye.x)**2+(z-eye.z)**2
       const high=tallest[i]
       if(r2>440**2&&!streets.visible(x,y+(high-d)*.5,z,Math.sqrt(u*u+v*v+((high+d)*.5)**2)))continue
-      const plaza=plazas.at.get(wards[i])
+      const start=ward[8],count=ward[9],plaza=plazas.at.get(ward)
       if(plaza)project(plaza,Math.hypot(Math.max(0,Math.sqrt(r2)-58),Math.max(0,y-eye.y,eye.y-plaza.y)))
       if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>7300**2){
         streets.add(horizonBase,datum,i*16)
         for(let j=start;j<start+count;j++)if(!plaza||!retired(plaza,j))streets.add(horizon[templates[j]],stakes,j*16)
         continue
       }
-      const a=eye.x-x,b=eye.z-z
+      const a=eye.x-x,b=eye.z-z,c=ward[6],s=ward[7],use=ward[10]
       const distance=r2<2400**2?Math.hypot(Math.max(0,Math.abs(a*c-b*s)-u),Math.max(0,Math.abs(a*s+b*c)-v), Math.max(0,eye.y-y,y-d-eye.y)):Math.sqrt(r2)
       deck(i,use,distance,eye)
       if(use>=4&&distance<530&&eye.y>=y-48){
