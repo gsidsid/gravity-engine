@@ -303,17 +303,28 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   vec3 sum=vec3(0.);
   // Short steps left: every edge is walked slowly, clear air in strides.
   int slow=0;
-  t+=(.05+.014*t)*shift*1.6;
+  // Starting the ray as much as 80 m ahead can skip the whole cloud
+  // between the eye and its underside. Keep the distant jitter, but
+  // integrate the water at the eye from the start of the first interval.
+  float distantStart=smoothstep(0.,.24,start);
+  t+=(.05+.014*t)*shift*1.6*distantStart;
   int most=int(cloudSteps);
   float stride=1.+.6*smoothstep(3.,8.,deep);
   for(int i=0;i<most;i++){
-    if(t>finish||trans<.02)break;
-    vec3 q=origin+d*t;
-    float height=y+e*t+a*t*t;
-    float h=(height-bottom)/deep;
+    if(t>=finish||trans<.02)break;
     // A storm is so deep that a ray needs longer strides to leave it.
-    float walk=(.036+.0135*t)*stride;
+    float stepSize=(.036+.0135*t)*stride,walk=stepSize;
     if(slow>0)walk*=mix(1.,.5,smoothstep(.25,.8,trans));
+    // Cross the base in roughly 10 m of height at a time. Sample
+    // each interval at its midpoint and clip the last one. Restore
+    // full jitter further along the ray to break up distant edges.
+    float distant=smoothstep(.08,.2,t);
+    float small=min(walk,(.01+.08*t)/max(.6,abs(e)));
+    walk=mix(min(finish-t,mix(small,walk,distant)),walk,distantStart);
+    float at=t+walk*mix(.5,shift,smoothstep(.12,.26,t))*(1.-distantStart);
+    vec3 q=origin+d*at;
+    float height=y+e*at+a*at*at;
+    float h=(height-bottom)/deep;
     q.xz-=cloudLean*h;
     vec3 g=ground(q.xz);
     q.y=height;
@@ -322,7 +333,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     // One stride back must stay short enough to be walked again in small steps.
     float back=walk*1.5;
     // Its thin edge keeps short strides, or it frays into rows of dots.
-    if(spread&&trans<.75)walk*=2.;
+    if(spread&&trans<.75)walk*=1.+distantStart;
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
     float rho=0.;
     float kept=mix(1.,localCloud(t),lofty);
@@ -330,10 +341,10 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     if(rho<=0.){
       // Between the low heads of a storm and its ice there is nothing to miss.
       bool open=cloudKind.y>.5&&h>1.3*g.y&&h<.4&&g.z<.2;
-      float stretch=walk*(slow>0?1.:open?4.5:g.x<=0.&&(g.z<=0.||h<.42&&g.z<.2)?3.2:1.6);
+      float stretch=max(stepSize,walk)*(open?4.5:g.x<=0.&&(g.z<=0.||h<.42&&g.z<.2)?3.2:1.6);
       // The steps left must reach the end of the layer, or far clouds come and go
       // with the height of the lens.
-      t+=slow>0?stretch:max(stretch,(t+2.7)*log((finish+2.7)/(t+2.7))/float(most-i));
+      t+=slow>0?walk:max(stretch,(t+2.7)*log((finish+2.7)/(t+2.7))/float(most-i));
       slow--;
       continue;
     }
@@ -375,15 +386,15 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     float shaped=(.74+.4*smoothstep(.25,.7,crease))*mix(.74,1.,smoothstep(.0,.5,h));
     light=settled(light,skyC)*mix(1.,min(1.,shaped),smoothstep(.02,.2,skyC.g)*(1.-.6*g.z));
     float pass=exp(-sigma*walk);
-    float seen=exp(-t*fade);
+    float seen=exp(-at*fade);
     // Far clouds dissolve into the air that lies in front of them.
     float share=trans*(1.-pass);
     sum+=share*seen*light;
-    mean+=share*t;
+    mean+=share*at;
     trans*=pass;
-    if(trans<.97)cloudFront=min(cloudFront,t);
+    if(trans<.97)cloudFront=min(cloudFront,at);
     // Thin cloud never turns solid and would take every step there is.
-    t+=walk*(1.+1.4*(1.-smoothstep(.05,.35,rho*cloudStyle.w*walk*6.)));
+    t+=walk*(1.+1.4*distant*(1.-smoothstep(.05,.35,rho*cloudStyle.w*walk*6.)));
   }
   float solid=1.-trans;
   if(solid<.002)return vec4(0.,0.,0.,1.);
