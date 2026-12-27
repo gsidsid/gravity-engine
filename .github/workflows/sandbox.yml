@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -25,6 +31,34 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: interchange.mjs
+      - name: Read paired worker
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52075697354
+          name: capital-worker
+          path: apps/web/src/pkg
+      - name: Live flight and terrain
+        run: |
+          node --input-type=module - "$MISSION" live <<'NODE'
+          import {name,city} from './tools/capital/orbits/map.mjs'
+          import {writeFileSync} from 'node:fs'
+          writeFileSync('atlas.json',JSON.stringify({capital:city}))
+          console.log(name,city.wards.length,'wards',city.motorways.length,'motorways')
+          NODE
+      - name: Timed exchanges
+        run: node tools/capital/orbits/interchange.mjs atlas.json
+      - name: Both belt profiles
         if: success() || failure()
-        run: node tools/capital/orbits/interchange.mjs
+        run: node tools/capital/orbits/network.mjs "$MISSION" saved
+      - name: Bearing loads
+        if: success() || failure()
+        run: node tools/capital/orbits/supports.mjs "$MISSION" saved
+      - name: Wheel contact
+        if: success() || failure()
+        run: node tools/capital/orbits/contact.mjs "$MISSION" saved
+      - name: Merges and distance coverage
+        if: success() || failure()
+        run: |
+          node tools/capital/orbits/horizon.mjs
+          node tools/capital/orbits/seam.mjs "$MISSION" saved

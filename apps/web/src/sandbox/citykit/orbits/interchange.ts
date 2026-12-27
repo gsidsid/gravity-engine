@@ -18,6 +18,7 @@ type Mouth = {
 type Plan = Mouth & NonNullable<ReturnType<typeof approach>> & {
   base:number, ratio:number, fixed:boolean
 }
+const approachTime=40
 
 function gcd(x:number,y:number):number {
   while(y){const r=x%y;x=y;y=r}
@@ -40,6 +41,11 @@ function cadence(lane:Lane,lap:number,mouths:Mouth[]) {
       for(let count=lane.count;count>=Math.max(3,lane.count-8);count--){
         if(gcd(ratio,count)!==1)continue
         const speed=cruise*lap/(count*headway)
+        // Smoothstep's maximum slope is 1.5. The first car exits
+        // early and the second arrives late, so any advance needed
+        // for a slot is at most half a headway minus the stagger.
+        // Preserve the driving clock's bend and grade speed limits.
+        if(speed*(1+1.5*(headway*.5-stagger)/approachTime)>cruise)continue
         const cost=Math.abs(speed-lane.speed)+.26*(lane.count-count)
         if(cost>=score||speed<19.8||speed>25.6)continue
         if(!approach(anchor.lane,anchor.at,anchor.initial*speed/cruise))continue
@@ -107,6 +113,7 @@ function connect(paths:Route[],links:Interchange,lane:Lane,spans:Passage[],lengt
 
   const turn=traverse(offset+lane.offset)
   const station=(g:Plan,n:number)=>g.station-Math.floor(n/count)*length
+  const history=plans.length*lock.ratio
   // The longitudinal odometer changes reference from the lift berth
   // to unwrapped orbital chainage at the end of the lane change.
   function arrival(g:Plan,n:number,s:number):Driver{
@@ -120,7 +127,7 @@ function connect(paths:Route[],links:Interchange,lane:Lane,spans:Passage[],lengt
     const key=n*plans.length+index
     const known=prior.get(key)
     if(known)return known
-    for(;;){
+    for(let tries=0;tries<history;tries++){
       if(--index<0){n+=count;index=plans.length-1}
       const g=plans[index]
       const s=Math.round((g.base-n)/g.ratio)
@@ -130,6 +137,10 @@ function connect(paths:Route[],links:Interchange,lane:Lane,spans:Passage[],lengt
       prior.set(key,driver)
       return driver
     }
+    // Only reachable once time is too large to represent integer slots.
+    // Keep the query bounded even for a malformed simulation clock.
+    const g=plans[index]
+    return arrival(g,n,Math.round((g.base-n)/g.ratio))
   }
 
   // Two cars use one open shoulder, staggered longitudinally. Exchange
@@ -179,7 +190,7 @@ function connect(paths:Route[],links:Interchange,lane:Lane,spans:Passage[],lengt
     const i=front?ahead:behind,g=plans[i]
     const n=slot+(front?(next===plans.length?-count:0):(next===0?count:0))
     const rel=(front?-forward:back)/rate
-    if(Math.abs(rel)<44){
+    if(Math.abs(rel)<approachTime+12){
       const s=Math.round((g.base-n)/g.ratio)
       if(ringSlot(g,s)===n){
         const event=s*g.lane.period-g.lane.phase+g.midpoint
@@ -192,11 +203,11 @@ function connect(paths:Route[],links:Interchange,lane:Lane,spans:Passage[],lengt
           const {p}=turn.cross(g.gate,time,driver,dt*g.v,start,entering)
           return {driver,slot,phase,p}
         }
-        // Take up at most half a headway plus the stagger over 32 s.
+        // Take up at most half a headway plus the stagger over 40 s.
         // Both ends match position and speed. On a climbing approach
         // sample the actual translated tyre point and triangle normal.
-        if(edge<32){
-          const u=edge/32
+        if(edge<approachTime){
+          const u=edge/approachTime
           const adjusted=dt+(rel-dt)*u*u*(3-2*u)
           let clock=g.center+adjusted*rate,k=n
           if(clock<0){clock+=lap;k+=count}
