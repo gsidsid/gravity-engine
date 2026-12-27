@@ -44,7 +44,7 @@ jobs:
         if: matrix.tree == 'old'
         run: |
           cp apps/web/scripts/tour.json /tmp/tour.json
-          git checkout -q origin/main -- apps/web/src
+          git checkout -q origin/main -- apps/web/src worlds crates
           cp /tmp/tour.json apps/web/scripts/tour.json
       - name: Prepare tools
         run: |
