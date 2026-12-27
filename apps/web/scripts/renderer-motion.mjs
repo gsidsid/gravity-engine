@@ -14,7 +14,7 @@ import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,options:{
-  seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
+  plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
 const root=resolve(o.out||'artifacts/motion')
@@ -30,7 +30,12 @@ const repeat=+(o.repeat??1)
 const warm=+(o.warm??0),realtime=!!o.realtime,pixels=!o.telemetry,target=+(o.target??30)
 assert(target>0&&target<=240&&Number.isInteger(warm)&&warm>=0)
 assert(!realtime||!warm,'Live probes begin with the first flight frame')
-const settings={warm,realtime,pixels,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+// Full-size plates must come from identical poses. Reading the canvas can
+// stall presentation, so never mix them into the real-time cadence trial.
+const plates=o.plates===undefined?[]:o.plates.split(',').map(s=>/^\d+$/.test(s)?Number(s):NaN)
+assert(!plates.length||(!realtime&&pixels&&plates.length<=32&&plates.every(i=>Number.isInteger(i)&&i>=0&&i<=steps)),
+  'Use at most 32 comma-separated waypoint indices in a fixed-step picture run')
+const settings={warm,realtime,pixels,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -41,7 +46,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
 const W=256,H=144
 
-function record({path,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port}){
+function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port}){
   const frames=[],stills=[],faults=[]
   let clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
   const image=document.createElement('canvas')
@@ -51,7 +56,7 @@ function record({path,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,m
   const atlas=document.createElement('canvas')
   atlas.width=W*8;atlas.height=H*8
   const contact=atlas.getContext('2d',{alpha:false})
-  const telemetry=window.__telemetry={frames,stills,faults,sheets}
+  const telemetry=window.__telemetry={frames,stills,faults,sheets,plates:[]}
   function saveSheet(){
     sheets.push(atlas.toDataURL('image/jpeg',.925))
     contact.clearRect(0,0,W*8,H*8)
@@ -138,6 +143,7 @@ function record({path,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,m
       if(!warm||quiet>=warm){started=true;clock=performance.now()}
     }
     const now=performance.now()
+    if(plates.includes(at))telemetry.plates.push({at,frame:frames.length,png:canvas.toDataURL('image/png')})
     if(pixels)screen.drawImage(canvas,0,0,W,H)
     if(film){
       const i=frames.length%64
@@ -254,7 +260,7 @@ async function flight(site,n){
   page.on('console',m=>{if(errors.length<12&&(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer/i.test(m.text())))errors.push(m.text().slice(0,500))})
   try{
     const port=!!portOf(site.split('&')[0])
-    const args=JSON.stringify({path,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels})
+    const args=JSON.stringify({path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels})
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+'})'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
@@ -263,6 +269,13 @@ async function flight(site,n){
     const {frames,stills,faults,sheets}=report
     for(const [i,jpeg] of sheets.entries())writeFileSync(join(out,'frames-'+i+'.jpg'),Buffer.from(jpeg.split(',')[1],'base64'))
     report.sheets={total:sheets.length,width:W,height:H,columns:8,rows:8}
+    for(const plate of report.plates){
+      const name='waypoint-'+plate.at+'.png'
+      writeFileSync(join(out,name),Buffer.from(plate.png.split(',')[1],'base64'))
+      delete plate.png
+      plate.name=name
+    }
+    if(report.plates.length!==new Set(plates).size)errors.push('Missing requested waypoints')
     const stats=delivery(frames,{pixels,port,budget:1000/target})
     const summary={key,delivery:stats,obstacles:report.obstacles,...summarise(frames),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
       events:faults.reduce((m,f)=>{for(const kind of f.reasons)m[kind]=(m[kind]||0)+1;return m},{}),
