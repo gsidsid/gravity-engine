@@ -13,8 +13,11 @@ function parcel(d:Yard,x:number,y:number,z:number,key:number) {
   const {t,box,mid,fine}=d
   const skin=key===2?antique:key===1?d.alum:fennel
   const q=z+12.819
-  slab(d,[x,y+4.526,12.814,8.881,[.846,.846,1.683,1.683]],z-12.772,q,skin,.392,d.lip)
-  for(const e of sides) {
+  // Beyond the 4750 m switch the complete corner fitting occupies
+  // less than a pixel. Carry its bearing datum on the shell instead.
+  if(mid)slab(d,[x,y+4.526,12.814,8.881,[.846,.846,1.683,1.683]],z-12.772,q,skin,.392,d.lip)
+  else slab(d,[x,y+4.545,13.325,9.09,[.846,.846,1.683,1.683]],z-12.772,q,skin)
+  if(mid)for(const e of sides) {
     const p=x+5.733*e
     for(const s of sides){
       const a=z+s*11.933
@@ -24,7 +27,7 @@ function parcel(d:Yard,x:number,y:number,z:number,key:number) {
     }
     box(ink,x+e*6.373,y+4.831,z,.397,5.123,20.781)
     box(skin,x+e*6.582,y+4.802,z,.373,4.44,20.171)
-    if(mid)for(let j=-3;j<=3;j++){
+    for(let j=-3;j<=3;j++){
       const a=z+j*2.81
       box(j===2?d.lip:skin,x+e*6.88,y+4.741,a,.571,4.791,1.02)
     }
@@ -66,7 +69,7 @@ function spreader(d:Yard) {
     const p=x+e*6.61,q=z+s*11.921
     t.pipe(cast,[p,h+2.972,q],[p,188.386,q],.46,8)
     t.pipe(zinc,[p,h+2.219,q],[p,h+6.722,q],1.314,8)
-    box(rib,p,h+1.41,q,4.23,5.922,4.171,.581)
+    box(rib,p,h+1.41,q,4.23,5.922,4.171,mid?.581:0)
     box(safety,p,h-.67,q,4.378,1.095,4.671)
     if(mid)t.pipe(zinc,[p,182.537,q],[p,188.162,q],1.173,fine?12:8)
   }
@@ -137,6 +140,14 @@ function lift(d:Yard,x:number,z:number) {
   }
 }
 
+// Retain the full service fleet, tyres, doors, signals and clipped
+// body shells in the resident model. Only the small rolled returns on
+// its axle covers and bumper boxes need the 60-triangle box section.
+function fleet(d:Yard):Yard {
+  if(d.mid)return d
+  return {...d,box:(stock,x,y,z,w,h,v)=>d.box(stock,x,y,z,w,h,v)}
+}
+
 export function cargoFloor(d:Yard,s:number) {
   const x=range+s*198.641
   const {box,mid}=d
@@ -148,18 +159,19 @@ export function cargoFloor(d:Yard,s:number) {
     box(j%5===1?d.light:amber,curb-s*.728,135.438,z,.46,.474,13.735)
     if(mid)box(d.lip,curb,135.793,z-15.717,1.661,.512,2.172)
   }
-  clamp(d,x,135.317,-998.432,s,true)
+  const vehicles=fleet(d)
+  clamp(vehicles,x,135.317,-998.432,s,true)
   if(s<0){
     pallets(d,x,-909.177)
     spreader(d)
-    tug(d,x+7.617,floor-.077,-842.966,false)
+    tug(vehicles,x+7.617,floor-.077,-842.966,false)
     parcel(d,x+1.188,floor-.083,-782.143,1)
     pallets(d,x,-731.618)
-    fireCabinet(d,x-3.289,floor-.078,-657.482,s)
+    fireCabinet(vehicles,x-3.289,floor-.078,-657.482,s)
   }else{
     groundPower(d,x,-911.711)
     lift(d,x+1.729,-811.893)
-    tug(d,x-5.372,floor-.088,-724.787,true)
+    tug(vehicles,x-5.372,floor-.088,-724.787,true)
     parcel(d,x+6.304,floor-.061,-666.73,0)
   }
 }

@@ -1,4 +1,4 @@
-name: Capital keys study
+name: Capital transoms study
 on:
   workflow_dispatch:
 permissions:
@@ -79,10 +79,15 @@ jobs:
             node tools/capital/tenants/terminals.mjs alpine 012 E |tee planted.txt
             node tools/capital/orbits/anneal.mjs |tee optics.txt
           fi
+      - name: Metric
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then node tools/capital/harbours/plating.mjs |tee plating.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: keys-${{ matrix.mission }}
+          name: transoms-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

@@ -12,12 +12,12 @@ const stops=[119,-58,-147]
 function head(d:Yard,x:number,z:number,key:number) {
   const {t,box,mid,fine}=d
   const skin=key===1?fennel:antique,n=fine?16:mid?12:8
-  slab(d,[x,345.181,49.971,12.711,4.073],z-13.636,z+13.939,rib,1.287,weld)
+  slab(d,[x,345.181,49.971,12.711,4.073],z-13.636,z+13.939,rib,mid?1.287:0,weld)
   box(ink,x,339.377,z,33.318,1.862,23.661)
   box(d.dim,x,338.527,z,21.714,.569,3.711)
   for(const e of sides){
     const a=x+e*18.29
-    slab(d,[a,351.774,9.877,19.717,2.847],z-14.611,z+15.882,skin,1.131,d.lip)
+    slab(d,[a,351.774,9.877,19.717,2.847],z-14.611,z+15.882,skin,mid?1.131:0,d.lip)
     box(ink,a,349.017,z+15.998,6.083,10.591,1.252)
     box(lamp,a,348.448,z+16.628,1.437,7.628,.683)
     const b=z+e*15.126
@@ -64,7 +64,7 @@ function bridge(d:Yard,z:number,key:number) {
   }
   for(const s of sides){
     const a=range+213.188*s
-    slab(d,[a,352.412,22.739,18.341,3.149],z-10.616,z+10.672,d.spine,1.119,d.lip)
+    slab(d,[a,352.412,22.739,18.341,3.149],z-10.616,z+10.672,d.spine,mid?1.119:0,d.lip)
     box(safety,a,353.482,z+10.217,15.393,5.991,1.371)
     if(mid)for(const e of sides){
       const b=a-8.548*s,c=z+e*7.448
@@ -84,7 +84,7 @@ export function overhead(d:Yard) {
     t.pipe(antique,[x-10.887*s,345.596,-1038.39],[x-10.887*s,345.596,-625.416],3.687,mid?12:8)
     for(let i=0;i<6;i++){
       const a=-1025+i*73.4
-      box(d.spine,x+4.277*s,356.018,a,17.89,21.297,14.313,1.63)
+      box(d.spine,x+4.277*s,356.018,a,17.89,21.297,14.313,mid?1.63:0)
       box(ink,x+1.661*s,343.89,a,25.231,6.723,11.881)
       box(amber,x-11.439*s,342.81,a,1.463,2.881,8.931)
       if(!mid)continue

@@ -1,5 +1,6 @@
 import { type Yard, ink, sides, zinc, rib } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
+import { paint } from './sill'
 import { pad, slab, jamb, legend, screw, cast, lamp, weld, safety } from '../fabric/armour'
 
 export const range=-988
@@ -19,9 +20,21 @@ export function receivers(d:Yard) {
     const rail=range+s*gauge
     for(const [z,w] of [[-1039,25],[-920,12],[-893,12],[-721,19]]){
       const c=range+99*s
-      pad(d,c,z,116,w,134,134.338,3.75,ink,.096)
-      pad(d,range+87*s,z,84,w-2.17,134.149,134.393,2.73,tread,.078)
-      pad(d,rail,z,31.31,w-1.87,134.096,134.425,1.38,serrated,.081)
+      pad(d,c,z,116,w,134,134.338,3.75,ink,mid?.096:0)
+      pad(d,range+87*s,z,84,w-2.17,134.149,134.393,2.73,tread,mid?.078:0)
+      pad(d,rail,z,31.31,w-1.87,134.096,134.425,1.38,serrated,mid?.081:0)
+      // At distance, inscribe the seven shallow inlays on the same
+      // three clipped forgings at exactly their finished elevations.
+      if(!mid){
+        paint(d,weld,rail,134.525,z,8.891,w-2.17)
+        for(const k of sides){
+          const q=z+k*w*.244
+          paint(d,z===-1039?amber:d.lip,rail+11.68*k,134.468,z,1.571,w-3.78)
+          paint(d,weld,range+s*88,134.451,q,80,.744)
+          paint(d,z===-1039?amber:d.dim,range+s*57,134.485,q,11.66,.581)
+        }
+        continue
+      }
       box(weld,rail,134.429,z,8.891,.192,w-1.73)
       for(const k of sides){
         box(z===-1039?amber:d.lip,rail+11.68*k,134.417,z,1.571,.102,w-3.78)
@@ -29,7 +42,6 @@ export function receivers(d:Yard) {
         box(weld,p,134.383,z+k*w*.244,80,.136,.744)
         box(z===-1039?amber:d.dim,p-31*s,134.449,z+k*w*.244,11.66,.072,.581)
       }
-      if(!mid)continue
       const count=fine?15:7
       for(let i=0;i<count;i++){
         const u=range+s*(54+67*i/(count-1))
@@ -70,7 +82,7 @@ function number(d:Yard,s:number) {
 // nose remains over ten metres behind the ends of the visible rail paint.
 function ram(d:Yard,x:number) {
   const {t,mid,fine,box}=d
-  const n=fine?20:mid?14:10
+  const n=fine?20:mid?14:8
   pad(d,x,-1064.47,54.752,17.252,134,137.28,3.78,weld,.52)
   slab(d,[x,146.356,48.881,20.787,[1.17,1.17,6.398,6.398]],-1071.53,-1062.751,fennel,.907,d.lip)
   for(const s of sides){
@@ -78,8 +90,8 @@ function ram(d:Yard,x:number) {
     t.pipe(ink,[a,145.52,-1064.37],[a,145.52,-1061.427],7.394,n)
     t.pipe(weld,[a,145.52,-1061.774],[a,145.52,-1059.661],6.174,n)
     t.pipe(zinc,[a,145.52,-1059.903],[a,145.52,-1057.72],4.182,n)
-    slab(d,[a,145.52,17.461,13.349,2.892],-1058.176,-1056.694,safety,.384,antique)
-    slab(d,[a,145.52,14.685,10.812,2.18],-1057.123,-1055.982,ink,.339,rib)
+    slab(d,[a,145.52,17.461,13.349,2.892],-1058.176,-1056.694,safety,mid?.384:0,antique)
+    slab(d,[a,145.52,14.685,10.812,2.18],-1057.123,-1055.982,ink,mid?.339:0,rib)
     if(mid)for(let i=-2;i<=2;i++)
       box(i===0?d.lip:cast,a+i*2.507,145.52,-1055.942,1.949,i*i===4?6.671:8.32,.476)
   }
@@ -115,10 +127,10 @@ export function stop(d:Yard) {
     legend(d,s===1?'ARRIVALS':'DISPATCH',q,293.52,-1057.272,117.182,13.421,lamp)
     number(d,s)
     ram(d,range+s*gauge)
-    slab(d,[range+s*51.716,140.75,69.717,13.5,3.454],-1071.353,-1059.437,d.spine,1.27,cast)
+    slab(d,[range+s*51.716,140.75,69.717,13.5,3.454],-1071.353,-1059.437,d.spine,mid?1.27:0,cast)
     for(let j=0;j<5;j++){
       const p=range+(27+j*12.42)*s
-      box(ink,p,140.457,-1058.681,10.76,8.68,3.34,.779)
+      box(ink,p,140.457,-1058.681,10.76,8.68,3.34,mid?.779:0)
       box(j===4?stopLight:safety,p,141.67,-1056.983,8.427,2.194,.572)
     }
   }

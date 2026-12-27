@@ -42,10 +42,9 @@ for(const lod of [0,1,2]){
  if(loose.length)for(const t of loose.flat()){
   console.log('adjacent to',t.name,adjacent[parts.findIndex(p=>p.name===t.name)].map(i=>parts[i].name))
  }
- if(hits.length||loose.length||process.argv.includes('primary')&&setsOfPort(groups)!==1)process.exitCode=1
+ if(hits.length||loose.length||process.argv.includes('primary')&&groups.length!==1)process.exitCode=1
 }
 
-function setsOfPort(groups){return groups.filter(s=>!s.every(row=>row.name==='subglacial teeth')).length}
 // Spatial sweep of just the triangles of two adjacent work orders.
 // Keep the individual part tests in smith independent of this check.
 function connections(parts,touch,{idx,pos}){
