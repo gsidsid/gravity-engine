@@ -14,7 +14,6 @@ import { volcanicGLSL } from './volcanic'
 import { heathGLSL } from './heath'
 import { sereGLSL } from './sere'
 import { forestGLSL } from '../genesis/forest'
-import { leafGLSL } from '../light/leaf'
 import { gravelShader } from './gravel'
 import { siteNoise, yardOutline } from '../port/weathering'
 
@@ -98,7 +97,6 @@ export const fragmentSource =
   traceDuff +
   streets +
   palette +
-  leafGLSL +
   forestGLSL +
   gravelShader +
   crag +
@@ -1020,8 +1018,6 @@ void main(){
     wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),vec2(biome.x,mild_));
     // Woods of dry country are open and pale.
     vec3 crowns=wood.hue*(1.+.8*sere_)*(.3+.85*smoothstep(.08,.85,wood.depth));
-    // The light stage takes the ground for solid. Leaves also pass light on.
-    crowns*=1.+leafThin(crowns);
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
     // Litter and shrubs under the trees.
     ground=mix(ground,ground*vec3(.85,.95,.7),sat(1.3*woods)*(1.-snow));
