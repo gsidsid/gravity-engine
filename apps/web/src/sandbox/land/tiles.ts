@@ -28,10 +28,10 @@ import {
   type TileKey,
 } from './tile'
 
-/** Position and UV are five floats, the other eleven attributes four bytes each.
+/** Position and UV are five floats, the other twelve attributes four bytes each.
  * Include all four fade channels. Excavated grids have their own index buffers.
  * Leave room for the live view before reserving any projected families. */
-const vertexBytes = 5 * 4 + 11 * 4,
+const vertexBytes = 5 * 4 + 12 * 4,
   budget = 160 * 1024 * 1024,
   reserve = 128
 /** The shader lowers far ground. A box must hold it wherever the ship is. */
@@ -209,6 +209,7 @@ export function createTiles(
           arid: four(d.arid),
           earth: four(d.earth),
           state: four(d.state),
+          shape: four(d.shape),
           burnt: four(d.burnt),
         },
         indices,
@@ -310,6 +311,7 @@ export function createTiles(
     bytes(own.arid, 'arid', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('earth', d.earth), 'earth', VertexBuffer.UNSIGNED_BYTE)
     bytes(own.state, 'state', VertexBuffer.UNSIGNED_BYTE)
+    bytes(cut('shape', d.shape), 'shape', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('burnt', d.burnt), 'burnt', VertexBuffer.UNSIGNED_BYTE)
     const fade = (parent?: Covers) => {
       const far = coarsened(n, own, parent)

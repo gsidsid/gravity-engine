@@ -101,6 +101,18 @@ flat varying vec3 sides;
 flat varying float face;
 varying vec3 inBox,own;
 ${rock_patch_glsl}
+// Round hollows side by side: the way their walls lean and the height.
+vec3 cups(vec2 p){
+  vec2 i=floor(p),f=p-i,way=vec2(0.);float a=9.,b=9.;
+  for(int k=0;k<9;k++){
+    vec2 o=vec2(k%3-1,k/3-1),c=i+o;
+    vec2 r=fract(sin(vec2(dot(c,vec2(127.1,311.7)),dot(c,vec2(269.5,183.3))))*43758.5453);
+    vec2 d=o+.15+.7*r-f;float l=dot(d,d);
+    if(l<a){b=a;a=l;way=d;}else b=min(b,l);
+  }
+  return vec3(way*smoothstep(0.,.25,sqrt(b)-sqrt(a)+.1)*1.6,sqrt(a));
+}
+float coarseOf(vec2 s){return .6*texture2D(grit,s*.047+.2).b+.4*texture2D(grit,s*.17+.6).b;}
 vec3 turned(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 uniform vec3 extent;
 varying vec3 facing,local,seenFrom;
@@ -144,13 +156,32 @@ void main(){
     tone*=1.+wide*(.75*(grain.b-.5)+.8*(chip.b-.5));
     relief=mix(relief,step_.b,.35*wide);
   }
-  // Towers of a glacier: white grains where the sun has eaten the surface, clear
-  // blue where a side broke off lately, and a pale layer for every winter.
+  // Towers of a glacier are white: the sun has loosened their grains. Blue shows
+  // deep in the furrows only. The snow of every year is a layer of about two
+  // metres that runs on from tower to tower, with the dust of its summer on top.
   if(frozen>.5){
-    float layer=texture2D(grit,vec2(dot(inBox*sides,vec3(.09,.31,.05)),.37+.02*side.x)).b;
-    float crust=sat(.05+.8*n.y+1.3*(relief-.5)+1.4*(layer-.5)+.05*rest.x*rest.z);
-    tone=mix(vec3(.12,.29,.42),vec3(.58,.65,.70),crust)*(.62+.6*relief)*(.8+.35*layer);
-    rough=mix(.3,.75,crust);
+    float up=rest.x*rest.z,wave=texture2D(grit,local.xz*.0021).b+.25*texture2D(grit,local.zx*.011).b;
+    float at=(up+4.*wave)/1.9,year=floor(at),in_=at-year,much=fract(sin(year*12.9898)*43758.5453);
+    float steep=1.-smoothstep(.45,.8,n.y),thin=fwidth(at);
+    float width=max(.06+.12*much,1.2*thin),line=(1.-smoothstep(width*.3,width,in_))*min(1.,(.06+.12*much)/width);
+    // Between the summers lie thinner sheets, some clear and some white.
+    float sheet_=texture2D(grit,vec2(at*.37,.31+.01*side.x)).b-.5;
+    sheet_*=1.-smoothstep(.05,.2,thin);
+    float deep_=1.-smoothstep(.0,.5,rest.x+.2*(relief-.5));
+    float fresh=smoothstep(.5,.62,coarseOf(side*.7+3.));
+    float blue=sat(.75*deep_*(1.-.5*max(n.y,0.))+steep*(.42*fresh+.8*sheet_));
+    tone=mix(vec3(.66,.70,.725),mix(vec3(.49,.61,.665),vec3(.22,.41,.49),blue),blue);
+    tone*=(.74+.4*relief);
+    tone=mix(tone,vec3(.30,.29,.27),steep*line*(.2+.6*much)*(.5+relief));
+    n=normalize(n+vec3(0.,1.4*steep*sheet_,0.));
+    rough=mix(.75,.35,max(deep_,.7*fresh*steep));
+    // Close by, the sun has melted hollows as wide as a hand into some of it.
+    float near_=(1.-smoothstep(12.,55.,range))*smoothstep(.48,.6,coarseOf(side.yx*.6+.4));
+    if(near_>0.){
+      vec3 cup=cups(side/(.17+.0*relief)+1.3*vec2(relief,-relief));
+      n=normalize(n+near_*.45*(along*cup.x+across*cup.y));
+      tone*=1.+near_*.16*(cup.z-.5);
+    }
   }else
   // Lava keeps its black. Its rough skin holds light in countless pits.
   tone=lava>.5?tone*.8:belong(tone);
@@ -165,22 +196,29 @@ void main(){
   // In snow the foot is drifted in, higher around a wide stone.
   float drift=max(frozen,smoothstep(.15,.5,rest.y));
   earth=mix(earth,vec3(.86,.89,.92),drift);
-  float high=min(.16+.3*drift,.02+(.2+.14*drift)*rest.z)*(.35+1.1*relief);
+  float high=(1.-frozen)*min(.16+.3*drift,.02+(.2+.14*drift)*rest.z)*(.35+1.1*relief);
   float dust=(1.-drift)*(.5*dry*smoothstep(.25,.95,n.y)*(1.3-relief)+.2*dry);
-  tone=mix(tone,earth,sat(max(dust,1.-smoothstep(0.,high,rest.x*rest.z))));
+  tone=mix(tone,earth,sat(max(dust,(1.-frozen)*(1.-smoothstep(0.,high+.001,rest.x*rest.z)))));
 
   // Towers stand so close that little light falls between them.
   float clear=smoothstep(-.02,mix(.5,.75,frozen),rest.x);
   float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*drift*smoothstep(.02,.2,rest.x);
   tone=mix(tone*(1.-.22*climateAir.y),vec3(.86,.89,.92),hold);
-  hold=max(hold,frozen);
+  if(frozen>.5){
+    // Snow lies thick on the tops and has drifted into the furrows.
+    float lies=smoothstep(.52,.74,round.y+.22*(relief-.5)),fill=1.-smoothstep(.2,1.5,rest.x*rest.z+1.2*(coarseOf(local.xz*.6)-.5));
+    // A wide block juts out over falling ground, and its side shows there.
+    fill*=smoothstep(-.35,-.05,rest.x*rest.z);lies=max(lies,fill);
+    tone=mix(tone,vec3(.86,.89,.92),lies);n=normalize(mix(n,round,.75*lies));rough=mix(rough,.8,lies);
+    hold=1.;
+  }
   vec2 g=(local.xz-extent.xy)/extent.z+.5;
   vec2 trees=crownShade(local.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);
   float shaded=step(max(abs(g.x-.5),abs(g.y-.5)),.5)*sat(trees.g*.72+trees.r)*(1.-smoothstep(2370.,5390.,range));
   float beam=illumination.r*(1.-.91*shaded);
-  float ao=illumination.g*(1.-.5*shaded)*mix(mix(.4,.15,frozen),1.,clear)*(.7+.6*relief)*(1.-.6*hollow);
+  float ao=illumination.g*(1.-.5*shaded)*mix(.4,1.,clear)*(.7+.6*relief)*(1.-.6*hollow);
   float direct=max(0.,dot(n,sun))*smoothstep(-.1,.12,dot(round,sun)+.1);
-  vec3 ambient=vec3(.367,.429,.5)*ao*(.5+.5*n.y)+vec3(.17,.14,.09)*(.5-.5*n.y)*illumination.g*(1.+beam);
+  vec3 ambient=vec3(.367,.429,.5)*ao*(.5+.5*n.y)+mix(vec3(.17,.14,.09),vec3(.24,.29,.33),frozen)*(.5-.5*n.y)*illumination.g*(1.+beam);
   // A low sun is drawn redder than it is, for the sake of level ground that it
   // barely grazes. A stone meets it face on and would glow like an ember.
   vec3 ray=mix(beamTint(),vec3(dot(beamTint(),vec3(.3,.59,.11))),.6);

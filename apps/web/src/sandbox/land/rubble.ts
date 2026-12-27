@@ -16,7 +16,7 @@ export const split = [1.8, 0.4] as const
 // A 512 m tile excludes ordinary rock (0.8 times the first pitch).
 // Only glaciers have larger pieces, the towers in planet/seracs.rs.
 export const largest = 9 * 0.8
-export const widest = 22
+export const widest = 36
 export const coarsest = Math.min(top, Math.floor(Math.log2(largest / least)))
 /** Mark the 512 m roots in which ice towers can stand. Themes describe
  * scenery, not the soil. Include the fine survey and a whole root around

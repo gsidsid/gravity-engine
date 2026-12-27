@@ -1,4 +1,5 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Node } from '@babylonjs/core/node'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -54,6 +55,20 @@ function bringOut(mesh: Mesh, node: TransformNode) {
     for (const on of asleep) on.setEnabled(false)
     back?.()
   }
+}
+
+/** Starts the shaders of a few meshes, and more of them each time it is asked
+ * once those are done. True when all can be drawn. Dozens at once keep the
+ * graphics process busy for seconds, in which no picture comes. */
+export function warm(meshes: readonly AbstractMesh[], few = 3) {
+  const open = new Set<string>()
+  for (const mesh of meshes) {
+    if (!mesh.subMeshes?.length || mesh.isReady(true)) continue
+    // Copies have shaders of their own.
+    open.add(`${mesh.material?.uniqueId} ${mesh.hasThinInstances}`)
+    if (open.size >= few) break
+  }
+  return !open.size
 }
 
 /** A graphics driver finishes a shader when something is first drawn with it.

@@ -47,7 +47,7 @@ const side = quads + 1,
 const allowance = 160 * 1024 * 1024;
 const rating = equipment("kestrel").airControl.disengageAboveMps;
 const key = (t) => [t.level, t.x, t.z].join(":");
-const vertexBytes = corners * (3 * 4 + 2 * 4 + 11 * 4);
+const vertexBytes = corners * (3 * 4 + 2 * 4 + 12 * 4);
 const indexBytes = tileIndices().byteLength;
 
 // Shared dyadic points have identical elevations. The three frequencies

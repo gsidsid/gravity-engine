@@ -20,6 +20,7 @@ import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { patchHeight, rimWidth } from './morph'
+import { createDeadwood } from './deadwood'
 import { bend } from './curve'
 import { createBoulders } from './boulders'
 import { bedTexels, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
@@ -270,6 +271,8 @@ export function createLand(
   const ledger = ask ? footings(scene) : undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
+  /** Stumps and logs in still water. */
+  let sunken: ReturnType<typeof createDeadwood> | undefined
   let hidden: AbstractMesh[] = []
   // Ground without plants has no shade of theirs.
   const open = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false)
@@ -360,7 +363,7 @@ export function createLand(
         ],
         attributes: [
           ...['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state', 'burnt'],
-          ...(tiled ? ['farNormal', 'farPasture', 'farArid', 'farState'] : []),
+          ...(tiled ? ['farNormal', 'farPasture', 'farArid', 'farState', 'shape'] : []),
         ],
         uniforms,
         samplers: [
@@ -550,11 +553,14 @@ export function createLand(
     data.seat = seat
     const before = new Set(root.getChildMeshes())
     const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture)
+    if (seat?.cover && data.globe) sunken = createDeadwood(root, data, common, skinMap, coordinate, rays)
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
+    if (sunken) for (const mesh of hidden) if (mesh.material === sunken.material) mesh.isVisible = false
     growth = grown
     if (growth.turf) growth.turf.drawn.height = displayedHeight
     tiles?.settled(grown.settle)
     growth.materials.forEach(light)
+    if (sunken) light(sunken.material)
     growth.place(fine)
     if (growth.fastLight)
       for (const material of growth.materials)
@@ -672,6 +678,7 @@ export function createLand(
       boulders?.update(eye, pixel)
       litter(eye)
       pebble(eye)
+      sunken?.update(eye)
     },
     receive(key: TileKey, tile: TileData) {
       const height = tiles?.receive(key, tile)
@@ -716,6 +723,7 @@ export function createLand(
       pebbled.dispose()
       crags.dispose()
       growth?.dispose()
+      sunken?.dispose()
       ledger?.texture.dispose()
       open.dispose()
     },

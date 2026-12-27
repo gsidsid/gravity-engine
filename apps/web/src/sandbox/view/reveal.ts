@@ -5,7 +5,8 @@ import { advance, wait, type Slices } from './slices'
 
 /** Milliseconds of main-thread work after a frame. A slow draw must never
  * entitle the builder to a longer turn. The last indivisible piece can overrun. */
-const visible = 8,
+const simultaneous = 3,
+  visible = 8,
   loading = 16,
   firstPicture = 2
 
@@ -33,11 +34,12 @@ export function drawable(scene: Scene) {
   return all
 }
 
+const variant = (mesh: AbstractMesh) => mesh.material?.uniqueId + ' ' + mesh.hasThinInstances
 const ready = (mesh: AbstractMesh) => mesh.isDisposed() || !mesh.subMeshes?.length || mesh.isReady(true)
 
 /** Start every shader, then poll only those still compiling. A successful
  * sweep must cover the entire finished part, never an in-progress build. */
-function* check(scene: Scene, snapshot: () => readonly AbstractMesh[]): Slices<void> {
+function* check(scene: Scene, snapshot: () => readonly AbstractMesh[], shaders: Set<string>): Slices<void> {
   const meshes = snapshot()
   // Walking a large settlement subtree counts against this same turn.
   yield
@@ -47,7 +49,11 @@ function* check(scene: Scene, snapshot: () => readonly AbstractMesh[]): Slices<v
     for (let i = 0; i < pending.length; i++) {
       if (i) yield
       const mesh = pending[i]
+      // Bound new shader compilations across preparation and final validation.
+      // Poll only unfinished meshes. Starts for the same instancing variant share a slot.
+      while (shaders.size >= simultaneous) yield wait
       if (ready(mesh)) continue
+      shaders.add(variant(mesh))
       // A terminal compile error must reach the caller rather than strand the
       // loading screen or force a partial reveal on an arbitrary timeout.
       for (const sub of mesh.subMeshes) {
@@ -86,6 +92,7 @@ export function reveal(
 ) {
   const engine = scene.getEngine(),
     canvas = engine.getRenderingCanvas()
+  const shaders = new Set<string>()
   const coming: Stage[] = parts.map((part) => ({ part }))
   let stopped = false,
     tried = false,
@@ -126,7 +133,7 @@ export function reveal(
     }
     const left = until - performance.now()
     if (left <= 0) return
-    checking ??= check(scene, head.snapshot)
+    checking ??= check(scene, head.snapshot, shaders)
     if (!advance(checking, left) || stopped) return
     checking = undefined
     if (seen && !tried && head.part.trial) {
@@ -144,9 +151,9 @@ export function reveal(
    * to show anything. Only the finished snapshot above gets that vote. */
   function prepare(until: number) {
     warm = Math.min(warm, scene.meshes.length)
-    while (warm < scene.meshes.length && performance.now() < until) {
+    while (warm < scene.meshes.length && shaders.size < simultaneous && performance.now() < until) {
       const mesh = scene.meshes[warm++]
-      if (mesh.material) ready(mesh)
+      if (mesh.material && !ready(mesh)) shaders.add(variant(mesh))
     }
   }
 
@@ -186,6 +193,7 @@ export function reveal(
   const after = scene.onAfterRenderObservable.add(() => {
     if (stopped) return
     try {
+      shaders.clear()
       const stands = standing(),
         seen = !canvas || canvas.dataset.state === 'ready'
       // Let the first visible picture through before a trial or handoff.
