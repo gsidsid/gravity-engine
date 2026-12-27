@@ -23,7 +23,6 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { surfaceMark } from './glsl'
 import {
   cloudsOverShader,
-  landOverShader,
   filmShader,
   gatherShader,
   smoothShader,
@@ -133,7 +132,7 @@ export class Pipeline {
   private readonly engine: Engine
   private readonly quad: EffectRenderer
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'landOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
     EffectWrapper
   >
   private targets?: ReturnType<Pipeline['allocate']>
@@ -229,8 +228,9 @@ export class Pipeline {
         ['depthMap', 'hull'],
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
-      landOver: stage('planet over the ground', landOverShader, [...eye, 'landView', 'landReach'], ['depthMap', 'surfaceMeta', 'landLight']),
-      cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView', 'sunward'], ['depthMap', 'cloudLight', 'cloudAway']),
+      cloudsOver: stage('clouds over the ground', cloudsOverShader,
+        [...eye, 'cloudView', 'sunward', 'cloudy', 'landView', 'landReach'],
+        ['depthMap', 'surfaceMeta', 'cloudLight', 'cloudAway', 'landLight']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
       roof: stage('roofs', roofShader, ['roots', 'plan'], ['web']),
@@ -1049,26 +1049,22 @@ export class Pipeline {
     effect.setFloat4('skinK', ...frame.skin)
     light(effect, this.lamps, this.scene.activeCamera!.globalPosition)
     this.draw()
-    if (cover?.land?.camera === this.scene.activeCamera && !this.view) {
-      const { light, toScreen, reach, amount } = cover!.land!
-      effect = this.bind('landOver', t.lit)
-      this.see(effect)
-      effect._bindTexture('depthMap', t.depth)
-      effect._bindTexture('surfaceMeta', this.skin(3))
-      effect.setTexture('landLight', light)
-      effect.setMatrix('landView', toScreen)
-      effect.setFloat3('landReach', reach[0], reach[1], amount)
-      engine.setAlphaMode(Constants.ALPHA_COMBINE)
-      this.draw()
-      engine.setAlphaMode(Constants.ALPHA_DISABLE)
-    }
-    if (cover?.view?.camera === this.scene.activeCamera && !this.view) {
+    const land = cover?.land?.camera === this.scene.activeCamera ? cover.land : undefined
+    const clouds = cover?.view?.camera === this.scene.activeCamera ? cover.view : undefined
+    if ((land || clouds) && !this.view) {
       effect = this.bind('cloudsOver', t.lit)
       this.see(effect)
       effect._bindTexture('depthMap', t.depth)
-      effect.setTexture('cloudLight', cover!.view!.light)
-      effect.setTexture('cloudAway', cover!.view!.away)
-      effect.setMatrix('cloudView', cover!.view!.toScreen)
+      effect._bindTexture('surfaceMeta', this.skin(3))
+      effect.setTexture('landLight', land?.light ?? null)
+      if (land) {
+        effect.setMatrix('landView', land.toScreen)
+        effect.setFloat3('landReach', land.reach[0], land.reach[1], land.amount)
+      } else effect.setFloat3('landReach', 0, 1, 0)
+      effect.setFloat('cloudy', clouds ? 1 : 0)
+      effect.setTexture('cloudLight', clouds?.light ?? null)
+      effect.setTexture('cloudAway', clouds?.away ?? null)
+      if (clouds) effect.setMatrix('cloudView', clouds.toScreen)
       effect.setVector3('sunward', frame.sunward)
       engine.setAlphaMode(Constants.ALPHA_COMBINE)
       this.draw()

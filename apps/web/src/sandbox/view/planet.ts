@@ -443,9 +443,13 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       if (!ready || scene.activeCamera !== camera) return
       // Publish only the camera that generated the current frame. A second
       // view or a reflection must never see the first camera's ground.
-      const amount = Math.min(1, (aloft - edge) / 900) * bankFade
-      if (ground !== undefined && amount > 0)
-        over.land = { camera, light: all.texture, toScreen: all.toScreen, reach: reachOf(ground), amount }
+      if (ground !== undefined) {
+        // Weather arrives separately. A late weather chart must not hold
+        // back a complete planet until the frame the local ground retires.
+        const shown = ground > bankFade && globe.available ? ground : bankFade
+        const amount = Math.min(1, (aloft - edge) / 900) * shown
+        if (amount > 0) over.land = { camera, light: all.texture, toScreen: all.toScreen, reach: reachOf(ground), amount }
+      }
       return camera
     }
     /** Where the eye is on the turning planet. */

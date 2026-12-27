@@ -1,0 +1,122 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+
+// Exercise the real overlay without a game build. Run with
+// node apps/web/src/sandbox/sky/overlay.test.mjs --gpu
+if (process.argv.includes('--gpu'))
+  test('the last surface frame agrees with the planetary sky, including high ice', async () => {
+    const loader = registerHooks({
+      resolve(name, context, next) {
+        if (context.parentURL?.includes('/src/sandbox/')) {
+          if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+          if (/^\.\.?\//.test(name) && !/\.(ts|js|json)$/.test(name)) name += '.ts'
+        }
+        return next(name, context)
+      },
+    })
+    const { cloudsOverShader } = await import('../light/passes.ts')
+    loader.deregister()
+    const { chromium } = await import('playwright')
+    const browser = await chromium.launch()
+    try {
+      const page = await browser.newPage()
+      const rows = await page.evaluate((source) => {
+        const gl = new OffscreenCanvas(1, 1).getContext('webgl2', { antialias: false })
+        const program = gl.createProgram()
+        function add(type, text) {
+          const shader = gl.createShader(type)
+          gl.shaderSource(shader, '#version 300 es\n' + text)
+          gl.compileShader(shader)
+          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
+          gl.attachShader(program, shader)
+        }
+        add(
+          gl.VERTEX_SHADER,
+          'out vec2 vUV;void main(){vUV=vec2(.5);gl_Position=vec4(2.*vec2((gl_VertexID<<1)&2,gl_VertexID&2)-1.,0.,1.);}',
+        )
+        add(gl.FRAGMENT_SHADER, source)
+        gl.linkProgram(program)
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+        gl.useProgram(program)
+        const at = (name) => gl.getUniformLocation(program, name)
+        gl.uniformMatrix4fv(at('observer'), false, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+        for (const name of ['cloudView', 'landView'])
+          gl.uniformMatrix4fv(at(name), false, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0, 0, 1])
+        gl.uniform3f(at('sunward'), 0, 1, 0)
+        gl.enable(gl.BLEND)
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+        gl.clearColor(0.12, 0.22, 0.31, 1)
+        function input(name, unit, values) {
+          gl.activeTexture(gl.TEXTURE0 + unit)
+          gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+          gl.uniform1i(at(name), unit)
+          for (const key of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
+            gl.texParameteri(gl.TEXTURE_2D, key, gl.NEAREST)
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array(values))
+        }
+        input('landLight', 0, [0.01, 0.02, 0.03, 1])
+        // 30% local cloud and 28% high ice.
+        input('cloudLight', 1, [0.03 + 0.28 * 0.724, 0.04 + 0.28 * 0.812, 0.05 + 0.28 * 0.929, 0.42])
+        input('cloudAway', 2, [0.135, 0.28, 0.03, 0])
+        function draw(share, code = 0, clouds = true, metres = 9000, z = 0) {
+          input('surfaceMeta', 3, [0, 0, 0, code / 255])
+          input('depthMap', 4, [z, 0, 0, 1])
+          gl.uniform2f(at('clip'), metres, 80000)
+          gl.uniform3f(at('landReach'), 1.62, 3.6, share)
+          gl.uniform1f(at('cloudy'), Number(clouds))
+          gl.clear(gl.COLOR_BUFFER_BIT)
+          gl.drawArrays(gl.TRIANGLES, 0, 3)
+          const pixel = new Uint8Array(4)
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+          if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL draw failed')
+          return [...pixel.slice(0, 3)]
+        }
+        return {
+          near: draw(0),
+          half: draw(0.5),
+          globe: draw(1),
+          dry: draw(1, 0, false),
+          ship: draw(1, 8),
+          close: draw(1, 0, true, 60),
+          sky: draw(1, 0, true, 9000, 1),
+        }
+      }, cloudsOverShader)
+
+      // Same order of operations as view/planet.ts, with the film response
+      // applied to the planet before combining cloud radiance.
+      const adopt = (v) => {
+        const y = v ** 2.2,
+          a = 2.51 - 2.43 * y,
+          b = 0.03 - 0.59 * y
+        return 255 * ((Math.sqrt(b * b + 0.56 * a * y) - b) / (2 * a)) ** (1 / 2.2)
+      }
+      const film = [0.01, 0.02, 0.03]
+        .map((x) => (1 - Math.exp(-5.6 * x)) ** (1 / 2.2))
+        .map((x) => 0.2 * x + 0.8 * x * x * (3 - 2 * x))
+      const bank = [0.03 + 0.28 * 0.724, 0.04 + 0.28 * 0.812, 0.05 + 0.28 * 0.929]
+      const close = (a, b) =>
+        assert.ok(
+          a.every((v, i) => Math.abs(v - b[i]) <= 2),
+          JSON.stringify({ a, b }),
+        )
+      close(rows.sky, [31, 56, 79])
+      close(rows.close, rows.sky)
+      close(rows.ship, rows.near)
+      close(
+        rows.near,
+        [0.03, 0.04, 0.05].map((x, i) => 0.7 * rows.sky[i] + 0.3 * adopt(Math.sqrt(x / 0.3))),
+      )
+      close(rows.dry, film.map(adopt))
+      close(
+        rows.globe,
+        film.map((v, i) => adopt(Math.sqrt(bank[i] + 0.42 * v * v))),
+      )
+      close(
+        rows.half,
+        rows.globe.map((v, i) => (v + rows.near[i]) / 2),
+      )
+    } finally {
+      await browser.close()
+    }
+  })
