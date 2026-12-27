@@ -10,9 +10,10 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
 import { few, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
-import { across, bodyRoom, bunches, handover, share, tile } from './farview'
+import { across, bodyRoom, bundles, handover, quadsFrom, standIn, tile } from './farview'
 import { natives, organs, wooded } from './natives'
 import type { Ask } from './order.worker'
+import { sprigmap } from './sprigmap'
 import type { Dryness } from './grove'
 
 // Keeps the forest around the camera in memory: a body for each of the nearest
@@ -102,45 +103,44 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   }
   const touched = new Set<number>()
 
-  // Near, middle and far share one table and differ in how many sprays and
-  // bends they can show. A tree fern has 30 branches and a spruce 170, so each
-  // comes in several sizes: a corner costs time where it has nothing to show too.
-  const reaches = [58, 84, 130, 200, handover.open[1]]
-  type Rows = (from: number, second?: boolean) => number
-  const shapes: Rows[] = [
-    () => 36,
-    () => 66,
-    () => few,
+  // All distances share one table and differ in how many quads they have,
+  // because quads that show nothing still cost time. Trees have fewer leaves
+  // further off. Plants told in pieces come in several sizes: a tree fern has
+  // 30 pieces and a bamboo 120.
+  const reaches = [52, 64, 80, 100, 130, 200, handover.open[1]]
+  type Pieces = (from: number) => { pieces: number; cards: number }
+  const shapes: Pieces[] = [
+    () => ({ pieces: 35, cards: 2 }),
+    () => ({ pieces: 65, cards: 2 }),
+    () => ({ pieces: few - 1, cards: 2 }),
     // As many fans, which have no second card.
-    (_, second) => (second ? 0 : few),
+    () => ({ pieces: few - 1, cards: 1 }),
     // Stems and small leaves in bunches, as on bamboo.
-    (d, second) => (second && !bunches(d, true) ? 0 : stalks + 1 + Math.ceil((few - stalks) * bunches(d, second))),
-    (d, second) => Math.min(most, Math.ceil(most * share(d, second)) + 1),
+    (d) => ({ pieces: stalks + Math.ceil((few - stalks) * bundles(d)), cards: bundles(d, true) ? 2 : 1 }),
   ]
   const shapeOf = (species: number, count: number, stems: number) => {
     const { form, leaf } = natives[species]
+    if (form === 'boughs') return shapes.length
     if (count <= 66) return count <= 36 ? 0 : 1
-    if (form === 'boughs') return 5
     if (leaf === organs.fan || leaf === organs.none) return 3
     // Bunches thin out behind the stems, so there must be room for all of those.
     return leaf === organs.frond || stems > stalks ? 2 : 4
   }
-  const rings = reaches.flatMap((_, i) => shapes.map((shape, of) => {
+  const sizes = shapes.length + 1
+  const rings = reaches.flatMap((_, i) => Array.from({ length: sizes }, (_, of) => {
     const mesh = new Mesh('Woods ' + i + ' ' + of, scene)
     const from = i ? reaches[i - 1] : handover.near[0]
-    const branches = shape(from),
-      doubled = shape(from, true)
+    const told = shapes[of]?.(from),
+      bends = i ? 1 : 2,
+      quads = told ? 4 + told.pieces * told.cards * bends : quadsFrom(from - 7),
+      way = bends + 4 * (told?.cards ?? 1)
     const corner: number[] = [],
       index: number[] = []
-    for (let b = 0; b < branches; b++)
-      for (const card of b && b < doubled ? [0, 1] : [0]) {
-        const rows = b === 0 ? 4 : i === 0 ? (card ? 1 : 2) : 1
-        for (let r = 0; r <= rows; r++) {
-          const v = corner.length / 4
-          corner.push(b, card, r / rows, -1, b, card, r / rows, 1)
-          if (r) index.push(v - 2, v - 1, v + 1, v - 2, v + 1, v)
-        }
-      }
+    for (let q = 0; q < quads; q++) {
+      const v = q * 4
+      corner.push(q, way, 0, -1, q, way, 0, 1, q, way, 1, 1, q, way, 1, -1)
+      index.push(v, v + 1, v + 2, v, v + 2, v + 3)
+    }
     mesh.setVerticesData('position', new Float32Array((corner.length / 4) * 3))
     mesh.setVerticesData('corner', corner, false, 4)
     mesh.setIndices(index)
@@ -155,7 +155,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   }))
   const material = make(rings[0].mesh)
   for (const r of rings) r.mesh.material = material
-  material.setTexture('limbs', limbs).setTexture('roots', roots)
+  material.setTexture('limbs', limbs).setTexture('sprigs', sprigmap(scene)).setTexture('roots', roots)
 
   /** Which shape the tree in each slot needs. */
   const shaped = new Uint8Array(limbRoom)
@@ -287,6 +287,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     ask()
   }
   const hidden = new Set<number>()
+  let grown: ReadonlySet<number> | undefined
   let view = ''
   function show(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
     for (const r of rings) r.shown = 0
@@ -300,13 +301,15 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
         dy = r[k + 1] + 0.5 * r[k + 3] - y,
         dz = r[k + 2] - z,
         d = Math.sqrt(dx * dx + dy * dy + dz * dz)
-      if (d < handover.near[0] - 14) continue
+      // Its branches stand in for a near tree that is still growing.
+      const alone = !!grown && d < handover.near[1] + 9 && !grown.has(w.id)
+      if (d < handover.near[0] - 14 && !alone) continue
       const along = dx * gaze.x + dy * gaze.y + dz * gaze.z
       // Outside the picture, allowing for the height of the tree.
       if (along < d * Math.cos(Math.min(3.1, cone + Math.atan2(0.7 * r[k + 3], d)))) continue
       const at = reaches.findIndex((to) => d < to + 7)
-      const ring = rings[(at < 0 ? reaches.length - 1 : at) * shapes.length + shaped[slot]]
-      ring.list[ring.shown++] = slot
+      const ring = rings[(at < 0 ? reaches.length - 1 : at) * sizes + shaped[slot]]
+      ring.list[ring.shown++] = slot + (alone ? standIn : 0)
     }
     stats.branches = stats.triangles = 0
     for (const r of rings) {
@@ -340,6 +343,12 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       }
       changed = false
       show(x, y, z, gaze, cone + 0.16)
+    },
+    /** The near trees that are drawn as grown, all others are drawn from here. */
+    stand(ids: ReadonlySet<number>) {
+      if (grown && ids.size === grown.size && [...ids].every((id) => grown!.has(id))) return
+      grown = ids
+      changed = true
     },
     /** Leaves these trees out, and shows all others again. */
     hide(ids: Iterable<number>) {
