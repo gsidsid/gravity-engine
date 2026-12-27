@@ -804,6 +804,17 @@ export function createTiles(
       const pivot = course.x * course.x + course.z * course.z < cell * cell
       if (pivot && (!n.level || n.level === 1 && relative <= .55) || inView(n, .82, .5)) return -.43
     }
+    // Crossing a bank can repeatedly reorder a busy queue between
+    // siblings. Completing the last one unlocks the whole 4 m or 8 m
+    // surface. The first corner is submitted first within each family.
+    if (resolution && !survey?.port && horizon === 1 && lensReady && !stationary &&
+        course.x * course.x + course.z * course.z > (cell * quads / 2) ** 2 &&
+        n.level >= 0 && n.level <= 1 && relative <= 1.6 && inView(n, .62, 1)) {
+      const first = nodes.get(nameOf(n.level - 1, 2 * n.x, 2 * n.z))
+      if (first?.mesh || first?.asked) return (n.level ? -.29 : -.28) + .016 * relative
+      if (!n.level) return -.18 + .015 * relative
+      if (relative < .92 && inView(n, .8, .45)) return -.21 + .015 * relative
+    }
     if (!resolution || horizon < 1 || relative > 1.5 ||
         (fast ? n.level < 2 || n.level > 4 : n.level > 3)) return Infinity
     // At rest the next bearing is unknown. Support turns on both sides
@@ -853,9 +864,13 @@ export function createTiles(
       const here = contains(eye.x, eye.z) || contains(-root.position.x, -root.position.z)
       const stand = departure && n.level <= 3 ? departureRank(n) : Infinity
       const front = Math.min(viewRank(n, range / detail, detail * n.size), sightline(n))
-      // A bank can cross both axes just after the finest grid arrives.
-      // Give its larger 8 m support family an extra packet turnaround.
-      const path = n.level === 1 && !nearLens && closeHorizon > horizon ? 1.4 : horizon
+      // Include the 8 m parent for the full sweep of the finer contact
+      // meshes. Otherwise they can arrive before it and remain hidden.
+      let path = horizon
+      if (n.level === 1 && closeHorizon > horizon) {
+        if (!survey?.port && horizon === 1) path = Math.max(1.4, closeHorizon)
+        else if (!nearLens) path = 1.4
+      }
       const group = early ? -0.51 : here ? -0.5 :
         Math.min(stand, front, crossing(n, support(n), path), Math.max(rank, priority(n, eye, range, lastGaze)))
       let whole = true

@@ -674,6 +674,40 @@ test('a cold marsh departure holds the first two close bands through the bank', 
   }
 })
 
+test('the 4 m mesh on the side of a 535 m/s marsh turn is ready before it fills the lens', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
+  const {eye, tiles, root, queue, answer} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00112)
+  const gaze = new Vector3(.237,-.382,-.893).normalize()
+  const draw = seconds => {
+    // The chase looks across a turn of radius 2.4 km. One reply per
+    // frame has to cover both the curved route and the other bank.
+    const arc = seconds * 535 / 2400
+    eye.set(-2465 - 2400*Math.sin(arc), 336 + Math.max(0,seconds-1.8)*135, -2678 + 2400*(1-Math.cos(arc)))
+    root.position.set(-eye.x - 11, 16 - eye.y, 41 - eye.z)
+    tiles.update(eye, new Vector3(-535*Math.cos(arc), seconds > 1.8 ? 135 : 0, 535*Math.sin(arc)), gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  for (let i = 0; i < 32; ++i) {
+    now += 16
+    draw(0)
+    for (const k of queue.slice()) answer(k)
+  }
+  for (let i = 1; i <= 85; ++i) {
+    now += 1000 / 30
+    if (queue.length) answer(queue[0])
+    draw(i / 30)
+    assert.ok(tiles.stats.focused && tiles.stats.lensReady)
+    if (i >= 56 && i <= 78) {
+      const bank = [...tiles.handoff.shown.keys()].find(n =>
+        Math.floor(-3660 / n.size) === n.x && Math.floor(-2840 / n.size) === n.z)
+      assert.ok(bank && bank.level <= -1, 'coarse marsh bank at frame ' + i)
+    }
+  }
+})
+
 test('a relief crossing in a climb brings its complete contact chain before the first bank', () => {
   const eye = {x:-11, y:243, z:41}, gaze = {x:.237, y:-.382, z:-.893}
   const over = height => firstView(eye, gaze, 120, 512,
