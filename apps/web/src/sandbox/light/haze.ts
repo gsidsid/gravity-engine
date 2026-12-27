@@ -237,8 +237,9 @@ void main(){
   outColor=vec4(vLight*(lobe*s.x*exp(-.45*beam.x*(max(t,0.)+r))*beam.x*edge*edge*open/D),1.);
 }`.replaceAll('COARSE', String(COARSE))
 
-/** Light of the lamps on the ground, walls and snow around them, before the
- * colour of the surface. Drawn on the same coarse grid as the halos. */
+/** Light that the lamps send to the ground, walls and snow around them, and where
+ * it comes from. Drawn on the same coarse grid as the halos, so it must not know
+ * the slope: that differs in every pixel, and rough snow would show the grid. */
 const poolVertex = vertexHead + camera + sources + String.raw`
 flat out vec3 vAt,vLight,vAxis;
 flat out vec2 vSpan;     // radius, reach
@@ -268,11 +269,11 @@ const poolFragment = String.raw`
 precision highp float;
 precision highp int;
 uniform highp sampler2D depthMap;
-uniform sampler2D surfaceNormal;
 uniform vec2 full;
 flat in vec3 vAt,vLight,vAxis;
 flat in vec2 vSpan;
 layout(location=0) out vec4 outColor;
+layout(location=1) out vec4 outWay;   // direction times brightness, brightness
 ` + camera + String.raw`
 void main(){
   ivec2 q=min(ivec2(gl_FragCoord.xy)*COARSE+COARSE/2,ivec2(full)-1);
@@ -284,8 +285,9 @@ void main(){
   L/=max(d,1e-3);
   float window=1.-pow(d/vSpan.y,4.);
   float lobe=max(0.,-dot(vAxis,L))+.25*(1.-length(vAxis));
-  float facing=max(0.,(dot(normalOf(texelFetch(surfaceNormal,q,0)),L)+.1)/1.1);
-  outColor=vec4(vLight*(lobe*facing*window*window/(d2+vSpan.x*vSpan.x+.3)),1.);
+  vec3 sent=vLight*(lobe*window*window/(d2+vSpan.x*vSpan.x+.3));
+  float bright=dot(sent,vec3(.2126,.7152,.0722));
+  outColor=vec4(sent,1.);outWay=vec4(L*bright,bright);
 }`.replaceAll('COARSE', String(COARSE))
 
 /** The lamps themselves. One that is smaller than a pixel is drawn as large as
@@ -411,7 +413,7 @@ export class Haze {
     const make = (vertexSource: string, fragmentSource: string, uniformsNames: string[]) =>
       engine.createEffect(
         { vertexSource, fragmentSource },
-        { attributes: [], uniformsNames, uniformBuffersNames: [], samplers: ['depthMap', 'embers', 'phaseSums', 'surfaceNormal'], defines: '', fallbacks: null, onCompiled: null, onError: (_e: Effect, message: string) => console.error('Haze', message) } as never,
+        { attributes: [], uniformsNames, uniformBuffersNames: [], samplers: ['depthMap', 'embers', 'phaseSums'], defines: '', fallbacks: null, onCompiled: null, onError: (_e: Effect, message: string) => console.error('Haze', message) } as never,
         engine,
       )
     const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock']
@@ -555,6 +557,7 @@ export class Haze {
     const { engine } = this,
       gl = engine._gl as WebGL2RenderingContext
     gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0])
+    if (kind === 'pool') gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0])
     if (!{ halo: this.halos, core: this.cores, pool: this.pools }[kind]) return
     const effect = this.effects[kind]
     const now = { ...air, ...this.trial }

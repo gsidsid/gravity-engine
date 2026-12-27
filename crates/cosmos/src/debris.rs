@@ -234,6 +234,34 @@ impl Drift {
         smooth(((low * (1. - t) + high * t - 0.45) / 0.35).clamp(0., 1.))
     }
 
+    /// Share of light that a ring stops at a distance from its planet, as the
+    /// pieces of [`Drift::near`] do. 0 for a belt.
+    pub fn cover(&self, radius_m: f64) -> f64 {
+        let l = &self.look;
+        let lane = (radius_m - l.inner_m) / l.lane_m;
+        if l.crowd_m != 0. || !(0.0..f64::from(self.lanes)).contains(&lane) {
+            return 0.;
+        }
+        // Mean area of a piece, 0.7 to 1 times the radius of its class.
+        let mean = PI * 0.73;
+        let full = f64::from(CLASSES) * 0.5 * mean * (l.largest_m / l.spacing_m).powi(2);
+        1. - (-full * self.crowd(lane as u32, 0., 0.)).exp()
+    }
+
+    /// What to draw from a place: large pieces far out and small ones only near,
+    /// so that none is worth less than a pixel or so. A class of radius `a` is
+    /// listed as far as `sight * a`.
+    pub fn seen(&self, position_m: Vec3, sight: f64, elapsed_s: f64) -> Vec<Piece> {
+        (0..CLASSES)
+            .flat_map(|class| {
+                let size = self.radius(class);
+                let near = self.near(position_m, sight * size, size, elapsed_s, 4_000_000);
+                let own = move |p: &Piece| p.radius_m <= size && p.radius_m > 0.6 * size;
+                near.pieces.into_iter().map(|p| p.1).filter(own)
+            })
+            .collect()
+    }
+
     /// Crowd at a place, to find a good stretch to fly through.
     pub fn crowded(&self, position_m: Vec3, elapsed_s: f64) -> f64 {
         let r = position_m.xy().norm();

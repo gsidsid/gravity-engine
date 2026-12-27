@@ -1,6 +1,9 @@
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
+import { reachOf } from './handover'
 import { bankOnlyUniforms, banksOnly, planetKept, planetOnly, planetOnlyUniforms, planetView } from '../aloft/shader'
 import { createWay } from '../aloft/way'
+import { createRinged } from '../aloft/ringed'
+import { softNoise, starrySky } from '../aloft/stars'
 import { createMoon, moonSamplers, moonUniforms, moonView } from '../aloft/moon'
 import { createWanderers, wandererUniforms, wandererView } from '../aloft/wanderers'
 import type { Triple } from '../simulation/schema'
@@ -65,16 +68,6 @@ void main(){
   gl_Position=worldViewProjection*vec4(position,1.);
   gl_Position.z=.999999*gl_Position.w;
 }`
-const softNoise = `float noise(vec2 p){return texture2D(noiseMap,p*(1./256.)).r;}
-float fbm(vec2 uv){
-  // An integer octave basis keeps periodic world noise seamless at ±180°.
-  mat2 m=mat2(2.,-1.,1.,2.);
-  float a=.52 * noise(uv);uv=m*uv;
-  a+=.26 * noise(uv);uv=m*uv;
-  a+=.14 * noise(uv);uv=m*uv;
-  return a+.08 * noise(uv);
-}
-`
 const fragmentSource = `
 #extension GL_OES_standard_derivatives : enable
 precision highp float;
@@ -87,51 +80,14 @@ uniform highp sampler3D cloudVolume;
 ${clouds}
 const vec3 rayleigh=vec3(.005802,.013558,.0331);
 const vec3 airHorizon=vec3(.73,.795,.832);
-float sat(float x){return clamp(x,0.,1.);}
-${softNoise}float hash(vec2 p){
-  vec3 h=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
-  h+=dot(h,h.yxz+19.19);
-  return fract((h.x+h.y)*h.z);
-}
-// Stereographic hemispheres keep the star footprints round even when the
-// orbital map looks straight at a pole. Fade the two charts at their equator.
-vec3 stars(vec2 p,float pixel,float scale,float density){
-  vec2 cell=p*scale;
-  vec2 tile=floor(cell);
-  float h=hash(tile);
-  float lum=pow(hash(tile+41.),5.);
-  vec2 delta=fract(cell)-.5-.7*(vec2(hash(tile+10.),hash(tile+7.))-.5);
-  float r=.00015+.00038*lum;
-  float footprint=r*r+.215*pixel*pixel;
-  float d=dot(delta,delta)/(scale*scale*footprint);
-  float aperture=r*r/footprint;
-  float intensity=step(1.-density,h)*(.28+lum)*aperture;
-  vec3 tint=mix(vec3(1.,.77,.59),vec3(.65,.8,1.),hash(tile+3.));
-  return tint*intensity*(1.67*exp(-d)+.063*lum*exp(-.087*d));
-}
-vec3 starChart(vec3 d,float pixel,float dust){
-  vec2 p=d.xy/(1.+d.z);
-  pixel/=1.+d.z;
-  return stars(p,pixel,74.,.069)+.73*stars(p,pixel,155.,.086)
-     +(.19+.31*dust)*stars(p,pixel,272.,.112);
-}
-vec3 cosmos(vec3 d,float pixel){
-  vec3 g=vec3(dot(d,normalize(vec3(-.24,.93,.22)))+.24,d.x,d.z);
-  float milk=exp(-abs(g.x)*7.5);
-  vec2 uv=g.yz*vec2(3.9,7.6)+g.x*vec2(2.,12.);
-  float n=fbm(uv+1.3*fbm(uv*1.71));
-  float haze=milk*pow(sat(n*1.94-.39),3.);
-  vec3 c=vec3(.006,.011,.024)+vec3(.089,.148,.218)*haze*(.44+fbm(uv*5.));
-  float front=smoothstep(-.22,.22,d.z);
-  if(front>0.)c+=front*starChart(d,pixel,milk);
-  if(front<1.)c+=(1.-front)*starChart(vec3(-d.x,d.y,-d.z),pixel,milk);
-  return c;
-}
+${starrySky}
 ${moonView}
 ${wandererView}
 ${cloudBank}
 ${highIce}
 ${approach}
+// Reflections do without the snow of the season.
+float snowFrom(vec3 g){return 99.;}
 ${planetView}
 // Most frames find it all in a picture that was drawn before.
 uniform float planetDrawn;
@@ -281,6 +237,8 @@ function cumulus(scene: Scene) {
   return volume
 }
 const steps = 72
+/** Height in metres from which the planet as a whole is drawn. */
+const edge = 3800
 // Quarters of a pixel of the small picture, in the units of the screen.
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
@@ -383,9 +341,11 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     /** Share of high ice, or below zero where the weather doesn't say. */
     icy = 0
   let near = false
+  let ground: number | undefined
   shader.setTexture('wayMap', noise)
   // The planet as a whole, once the way and the clouds are known.
   let whole: Camera | undefined
+  let showLand: ((camera: Camera) => void) | undefined
   let drawWhole: ((camera: Camera, way?: Pick<ReturnType<typeof createWay>, 'texture' | 'toScreen'>) => Camera | undefined) | undefined
   if (scene.getEngine().version > 1) {
     const way = createWay(scene, ['tileRelief', 'tileShare', 'baseRelief'])
@@ -402,6 +362,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         if (ready) gone = camera
       }
       whole = drawWhole?.(camera, gone ? way : undefined)
+      showLand?.(camera)
     }, undefined, true)
     shader.onBindObservable.add(() => {
       const effect = shader.getEffect()
@@ -442,20 +403,21 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       scene,
       planetOnly,
       planetOnlyUniforms,
-      [...globeSamplers, 'wayMap', 'cloudVolume'],
+      [...globeSamplers, 'wayMap', 'cloudVolume', 'skyMap'],
       Constants.TEXTUREFORMAT_RGBA,
       false,
       { name: 'planet picture', keep: planetKept, block: 2 },
     )
     scene.onDisposeObservable.addOnce(() => all.dispose())
     drawWhole = (camera, way) => {
-      // Lower down the ground itself hides most of it.
-      if (!above || aloft < 7500) return
-      const { axes } = globe.weather
+      // Lower down the ground itself hides all of it but its edge.
+      if (!above || aloft < edge) return
+      const { axes, sky: chart } = globe.weather
       const ready = all.draw(camera, placeOf(axes), (effect) => {
         effect.setVector3('center', middleOf).setVector3('sun', toSun)
         effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000)
         globe.lend(effect, true)
+        effect.setTexture('skyMap', chart)
         effect.setFloat('wayDrawn', way ? 1 : 0).setTexture('wayMap', way?.texture ?? noise)
         if (way) effect.setMatrix('wayView', way.toScreen)
         effect.setFloat('banksDrawn', 1).setMatrix('bankView', banks.toScreen)
@@ -464,6 +426,12 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         effect.setTexture('cloudVolume', vapour)
       })
       return ready ? camera : undefined
+    }
+    showLand = (camera) => {
+      const amount = Math.min(1, (aloft - edge) / 900)
+      over.land = whole && ground !== undefined && amount > 0
+        ? { camera, light: all.texture, toScreen: all.toScreen, reach: reachOf(ground), amount }
+        : undefined
     }
     /** Where the eye is on the turning planet. */
     const placeOf = (axes: number[]) => {
@@ -530,6 +498,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   }
   shader.setFloat('grain', 0.006)
   sky.material = shader
+  let ringed: ReturnType<typeof createRinged> | undefined
   const themes = {
     alpine: 1,
     dune: 2,
@@ -558,8 +527,22 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     world?: WorldKey,
     weather?: PlanetWeather,
     /** Place of the eye in open space, and its directions in the picture. */
-    space?: { from: Triple; project: (v: Triple) => Triple },
-  ) => {
+    space?: { from: Triple; project: (v: Triple) => Triple; rings?: boolean },
+    /** How much of the drawn ground is the planet's already, where there is any. */
+    share?: number,
+  ): boolean => {
+    ground = share
+    if (space?.rings) {
+      // Another planet fills the sky. The rest of this is all about the home one.
+      ringed ??= createRinged(scene, noise)
+      ringed.update(space.from, center, elapsed, space.project, sun, axis)
+      sky.material = ringed.material
+      sky.position.copyFrom(eye)
+      low = planetary = false
+      return true
+    }
+    ringed?.hide()
+    sky.material = shader
     if (space) {
       moon(space.from, elapsed, space.project)
       wanderers([sun.x, sun.y, sun.z], space.project([0, 0, 1]), elapsed)
@@ -656,5 +639,6 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       .setVector3('sun', sun)
       .setVector3('cameraAxis', axis)
       .setFloat('mode', mode)
+    return globe.settled
   }
 }
