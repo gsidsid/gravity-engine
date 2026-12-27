@@ -79,7 +79,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     }
     vec3 cover_=low.rgb*weave*turfy*matted;
     // Blades pass light on to each other, see leaf.ts.
-    cover_*=1.+.45*rich*leafThin(cover_);
+    cover_*=1.+.3*rich*leafThin(cover_);
     if(low.a>0.&&biome.w>.01)cover_=fallen(cover_,p.xz,.9*sat(biome.w)*(.2+.8*smoothstep(.05,.5,shade))*(1.-.5*smoothstep(.5,.9,biome.x)),biome.x,min(coarse,1.6*sqrt(coarse*narrow)));
     gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
     gAo=mix(gAo,sat(illumination.g*(1.-.5*shade))*mattedLight.y,low.a);gCrease=mix(gCrease,1.,low.a);

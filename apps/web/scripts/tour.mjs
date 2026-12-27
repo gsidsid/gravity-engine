@@ -58,10 +58,7 @@ const server = await createServer({
   server: { port: Number(o.port), strictPort: true, hmr: false, watch: null, fs: { strict: false } },
 })
 await server.listen()
-const browser = await chromium.launch({
-  channel: process.env.GRAVITY_BROWSER ?? 'chrome',
-  args: ['--mute-audio'],
-})
+const launch = () => chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', args: ['--mute-audio'] })
 
 /** Lets old versions take a fixed camera and rain, and every version another sun. */
 async function hooks(route) {
@@ -279,7 +276,11 @@ async function pace() {
 
 let failed = 0
 const address = (v) => v.flight + (v.world ? '&' + v.world : '')
-for (const flight of new Set(views.map(address))) {
+/** Takes all views of one flight. True if the graphics were lost, so that they need another try. */
+async function take(flight) {
+  // A browser that has lost its graphics twice refuses to draw for every later page.
+  const browser = await launch()
+  let lost = false
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
   await page.addInitScript(() => {
     for (const kind of ['webglcontextlost', 'webglcontextrestored'])
@@ -289,6 +290,12 @@ for (const flight of new Set(views.map(address))) {
   page.on('pageerror', (e) => (failed++, say(flight, 'PAGE ERROR', e.message.slice(0, 600))))
   page.on('console', (m) => {
     const text = m.text().slice(0, 900)
+    if (text.startsWith('webglcontextlost')) {
+      lost = true
+      say(flight, text)
+      // Closing ends every wait at once. What is drawn after a loss lacks its light.
+      return void browser.close()
+    }
     if (m.type() !== 'error' && !/ERROR:|Unable to compile/.test(text)) return
     if (seen.has(text.slice(0, 120)) || seen.size > 8) return
     seen.add(text.slice(0, 120))
@@ -401,12 +408,22 @@ for (const flight of new Set(views.map(address))) {
       )
     }
   } catch (e) {
+    if (lost) return true
     failed++
     say(flight, 'FAILED', e.message.slice(0, 500))
     await page.screenshot({ path: `${out}/failed-${flight.replace(/[^\w.-]/g, '_')}.jpg`, type: 'jpeg' }).catch(() => {})
   }
-  await page.close()
+  await browser.close()
+  return lost
 }
-await browser.close()
+for (const flight of new Set(views.map(address))) {
+  let tries = 1
+  while (await take(flight)) {
+    if (tries++ < 5) continue
+    failed++
+    say(flight, 'FAILED, lost its graphics five times')
+    break
+  }
+}
 await server.close()
 process.exitCode = failed ? 1 : 0
