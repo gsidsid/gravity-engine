@@ -12,6 +12,7 @@ import { few, fullness, levels, most, sides, stalks, type Far, type Tree } from 
 import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, bunches, handover, share, tile } from './farview'
 import { natives, organs, wooded } from './natives'
+import { glance } from './order'
 import type { Ask } from './order.worker'
 
 // Keeps the forest around the camera in memory: a body for each of the nearest
@@ -67,14 +68,16 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const plots = new RawTexture(plot, across, rows, Constants.TEXTUREFORMAT_RG_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_SHORT)
   plots.name = 'Woods • slots'
   painted.setTexture('records', records).setTexture('plots', plots)
-  const list = new Float32Array(Math.max(1, total)).map((_, i) => i)
+  const list = new Float32Array(Math.max(1, total))
   const listed = new Buffer(engine, list, true, 1, false, true)
   canopy.setVerticesBuffer(new VertexBuffer(engine, listed, 'pick', true, false, 1, true, 0, 1, VertexBuffer.FLOAT, false, false))
-  canopy.forcedInstanceCount = total
+  // One is enough to prepare the shader. The first view brings the others.
+  canopy.forcedInstanceCount = Math.min(1, total)
   canopy.setEnabled(total > 0)
   const sorter = new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
   // The cards shrink to nothing at 3860 m, where the roof of forest.ts has taken over.
-  sorter.postMessage({ trees: places, far: 3900 } satisfies Ask, [places.buffer])
+  const far = 3900
+  sorter.postMessage({ trees: places, far } satisfies Ask, [places.buffer])
   const seen = { x: Infinity, y: 0, z: 0, gx: 0, gy: 0, gz: 0, cone: 0 }
   let sorting = false
   const margin = 0.35
@@ -89,14 +92,17 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     const turned = Math.acos(Math.min(1, gaze.x * seen.gx + gaze.y * seen.gy + gaze.z * seen.gz)) + Math.max(0, cone - seen.cone)
     if (Math.hypot(seen.x - x, seen.y - y, seen.z - z) < 12 && turned < 0.12) return
     Object.assign(seen, { x, y, z, gx: gaze.x, gy: gaze.y, gz: gaze.z, cone })
-    // After a cut to another view the list is of no use: draw all for a moment.
+    const eye = { x, y, z, gaze: { x: gaze.x, y: gaze.y, z: gaze.z }, cone: cone + margin }
+    // After a cut to another view the list is of no use. Whole stands do for a
+    // moment. All trees at once, in any order, held a slow graphics card for seconds.
     if (turned > margin) {
-      listed.updateDirectly(list, 0, undefined, true)
-      canopy.forcedInstanceCount = total
-      canopy.setEnabled(true)
+      const n = glance(stands, first, eye, far, list)
+      if (n) listed.updateDirectly(list.subarray(0, n), 0, undefined, true)
+      canopy.forcedInstanceCount = stats.drawn = n
+      canopy.setEnabled(n > 0)
     }
     sorting = stats.sorting = true
-    sorter.postMessage({ eye: { x, y, z, gaze: { x: gaze.x, y: gaze.y, z: gaze.z }, cone: cone + margin } } satisfies Ask)
+    sorter.postMessage({ eye } satisfies Ask)
   }
   const touched = new Set<number>()
 
@@ -108,16 +114,20 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const shapes: Rows[] = [
     () => 36,
     () => 66,
-    // Many large leaves, as on a fan palm, which need no second card.
+    () => few,
+    // As many fans, which have no second card.
     (_, second) => (second ? 0 : few),
     // Stems and small leaves in bunches, as on bamboo.
     (d, second) => (second && !bunches(d, true) ? 0 : stalks + 1 + Math.ceil((few - stalks) * bunches(d, second))),
     (d, second) => Math.min(most, Math.ceil(most * share(d, second)) + 1),
   ]
-  const shapeOf = (species: number, count: number) => {
+  const shapeOf = (species: number, count: number, stems: number) => {
     const { form, leaf } = natives[species]
     if (count <= 66) return count <= 36 ? 0 : 1
-    return form === 'boughs' ? 4 : leaf === organs.frond || leaf === organs.fan || leaf === organs.none ? 2 : 3
+    if (form === 'boughs') return 5
+    if (leaf === organs.fan || leaf === organs.none) return 3
+    // Bunches thin out behind the stems, so there must be room for all of those.
+    return leaf === organs.frond || stems > stalks ? 2 : 4
   }
   const rings = reaches.flatMap((_, i) => shapes.map((shape, of) => {
     const mesh = new Mesh('Woods ' + i + ' ' + of, scene)
@@ -213,7 +223,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
         for (let q = 0; q < 8; q++) table[((q >> 2) * limbRoom + slot) * 4 + (q & 3)] = r[k + q]
         table[(2 * limbRoom + slot) * 4] = fullness(r[k + 6])
         table[(2 * limbRoom + slot) * 4 + 1] = g.leaf
-        shaped[slot] = shapeOf(r[k + 7], g.count)
+        shaped[slot] = shapeOf(r[k + 7], g.count, g.table[3] >>> 16)
         mark(id, 1, 1)
       }
     }

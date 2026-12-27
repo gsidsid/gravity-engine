@@ -234,15 +234,30 @@ impl Giant {
             let (s, c) = lon.sin_cos();
             [round * c * fine / long, round * s * fine / long, lat * fine]
         };
-        let lon = storm.lon + 0.35 * self.wind(storm.lat);
+        // Streams do not run evenly: here they rush and there they stall, so
+        // streaks bend, bunch up and fan out instead of slanting all alike.
+        let slow = |salt: u32, fine: f64, long: f64| {
+            noise(
+                self.seed ^ salt,
+                at(storm.lat, storm.lon, fine / band, long),
+            )
+            .v
+        };
+        let rush = 0.4 + 1.9 * slow(0xa1, 0.7, 1.6) + 1.1 * slow(0xa2, 1.9, 2.2);
+        let lon = storm.lon
+            + 0.35 * self.wind(storm.lat) * rush
+            + self.stir * band * (0.9 * slow(0xa3, 1.4, 1.3) + 0.5 * slow(0xa4, 3.7, 1.5));
         let mut lat = storm.lat;
         // Large folds first, smaller ones riding on them.
         let edge = 1. - self.wind(lat).abs();
         let mut fine = 2.2 / band;
-        let mut high = 0.55 * band * self.stir;
+        // Some belts boil and others lie calm.
+        let calm = 0.35 + 1.5 * (0.5 + slow(0xa5, 0.45, 4.)).clamp(0., 1.);
+        let mut high = 0.45 * band * self.stir * calm;
         let mut foam = 0.;
         for octave in 0..6_u32 {
-            let long = 4. / (1. + 0.45 * f64::from(octave));
+            // The finer, the rounder: eddies curl where long streaks tear.
+            let long = 3.4 / (1. + 0.6 * f64::from(octave));
             let n = noise(self.seed ^ (0xe0 + octave), at(lat, lon, fine, long)).v;
             lat += high * n * (0.45 + 0.9 * edge);
             foam += n * 0.75_f64.powi(octave as i32);

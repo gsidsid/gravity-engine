@@ -78,7 +78,7 @@ No picture of a species stands in for a tree. Each form is made from the same ke
 | from 92 m | one quad. The shader looks up the crown where the line of sight lies deepest in it, in a small body: reach and cover for 16 sides and 24 heights | 900 bytes, 2 triangles |
 | beyond the 4536 nearest | the same quad. The body is the habit of the species with noise from the seed | 4 bytes, 2 triangles |
 
-Trees made from the table are drawn in five rings of distance, and in each ring in five shapes with room for more or fewer branches (`woods.ts`). A corner with nothing to show still costs its time, so a tree goes to the smallest shape that holds all it has.
+Trees made from the table are drawn in five rings of distance, and in each ring in six shapes with room for more or fewer branches (`woods.ts`). A corner with nothing to show still costs its time, so a tree goes to the smallest shape that holds all it has.
 
 On broad crowns the leaves of each bough form a rounded heap that leans, shades itself and leaves a dark gap before the next (`heaps()`). A crown with few boughs that reach far is open to look through (`thin()`, `sprays()`). Both fade out as a pixel nears their size.
 

@@ -340,8 +340,12 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   bool closed=thick>.99;
   // From far away the mountains are flatter than a pixel.
   if(h<.55)t=toLand(d,b,c,pixel,sea,closed?at:1e9,met);
-  // A peak may stand in front of the clouds.
-  if(thick<=.004||h>=.55&&!met||met&&t<at-.0006){thick=0.;closed=false;}
+  // A peak may stand in front of the clouds. The distance of those comes from a
+  // coarser picture, and changes the faster the flatter the ray meets the ground.
+  float loose=.0006+4.*pixel*t/max(.03,sqrt(max(0.,disc)));
+  float before=h<.55&&met?smoothstep(loose,3.*loose,at-t):0.;
+  if(thick<=.004||h>=.55&&!met||before>=1.){thick=0.;closed=false;}
+  else if(before>0.){thick*=1.-before;closed=false;}
   ground=met;
   // Seen from far away the edges of land and cloud share their pixel with the sky.
   float past=sqrt(max(0.,1.+c-b*b)),blur=1./max(1e-7,b*pixel);
@@ -363,7 +367,7 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   if(c>0.){
     if(thick>0.){
       // Only the air in front of a cloud lies over it.
-      light=(light*passes+haze)*(1.-thick)+bankHere.rgb*nearPasses+nearer*thick;
+      light=(light*passes+haze)*(1.-thick)+bankHere.rgb*(1.-before)*nearPasses+nearer*thick;
       passes=vec3(1.);haze=vec3(0.);
       behind*=1.-thick;
     }
@@ -416,7 +420,8 @@ void main(){
     float slant=max(.05,-dot(d,n)),seen=t*finest*inversesqrt(slant)*planetKm;
     float veil=.8*(1.-pow(1.-.55*iceAt(g,weatherAt(g,seen),seen),1./max(.3,slant)));
     // Its edge is thinner than a pixel, so it comes in softly.
-    seat.y=veil*smoothstep(0.,.003+3.*t*finest,.5*dh);
+    // Close to the lens the sky draws it with depth.
+    seat.y=veil*smoothstep(0.,.003+3.*t*finest,.5*dh)*(1.-handed(t*planetKm*d));
   }
   if(sea>0.){
     vec3 n=normalize(sea*d-center);

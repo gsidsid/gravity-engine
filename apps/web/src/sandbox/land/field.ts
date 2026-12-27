@@ -30,6 +30,8 @@ export type LandData = {
   wind?: [number, number]
   /** On the globe the theme is only a look, and says nothing about the land. */
   globe?: true
+  /** How far into its summer the land is, 1 to -1. Left out in the middle of it. */
+  summer?: number
   /** Mean level of open water, where some of it lies in this survey. */
   sea?: number
   /** Station of the chart that all of this is measured on. */
@@ -152,11 +154,14 @@ export const floored = ({ theme, globe }: Pick<LandData, 'theme' | 'globe'>) =>
 /** Seed of what is sown in the metres of one landing site. Every site of a globe
  * shares the seed of the globe, and would else have the same plants. */
 export const sowing = ({ seed, place }: Pick<LandData, 'seed' | 'place'>) =>
-  place ? (seed ^ Math.imul(place[0] | 0, 0x2f0b4c47) ^ Math.imul(place[1] | 0, 0x5bd1e995)) >>> 0 : seed
+  place
+    ? (seed ^ Math.imul(place[0] | 0, 0x2f0b4c47) ^ Math.imul(place[1] | 0, 0x5bd1e995)) >>> 0
+    : seed
 
 /** Where neither cold nor drought ever stops growth, 1. Such woods have no
  * gaps for long, and every height below the crowns is filled. */
-export const lush = (kelvin: number, moist: number) => smooth((kelvin - 290) / 8) * smooth((moist - 0.55) / 0.3)
+export const lush = (kelvin: number, moist: number) =>
+  smooth((kelvin - 290) / 8) * smooth((moist - 0.55) / 0.3)
 
 /** Share of what could grow here that does. A desert is bare, but for a rare
  * plant that lives on dew, and for places where the little rain runs together.

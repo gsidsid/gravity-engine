@@ -326,6 +326,7 @@ impl Made {
             medium: None,
             globe: None,
             places: vec![],
+            seasons: None,
         };
         // Lava filled the low land of rocky bodies while they were warm. What
         // heat is left tells how much of them.
@@ -334,12 +335,10 @@ impl Made {
             0.3
         } else if body.kind == Kind::Ice || cracked(body) {
             0.
+        } else if self.crust(body) == Crust::Sulfur {
+            0.3
         } else {
-            if self.crust(body) == Crust::Sulfur {
-                0.3
-            } else {
-                (0.2 + body.activity).min(0.6)
-            }
+            (0.2 + body.activity).min(0.6)
         };
         let heights = heights(&made)?;
         if let Some(history) = made

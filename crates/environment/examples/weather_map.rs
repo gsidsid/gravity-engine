@@ -3,7 +3,7 @@
 //!   cargo run --release -p gravity-environment --example weather_map -- OUT.ppm [WIDTH] [DAY] [PLACES]
 use gravity_environment::{
     column::{Column, Layer},
-    planet::{Kind, Planet, terra},
+    planet::{Kind, Planet, globe::YEAR_S, terra},
 };
 use gravity_spatial::Vec3;
 use std::collections::BTreeMap;
@@ -48,7 +48,7 @@ fn main() {
         let mut sum = [0.; 20];
         const TIMES: usize = 8;
         for k in 0..TIMES {
-            let day = (k as f64 + 0.37) * 365.25 / TIMES as f64;
+            let day = (k as f64 + 0.37) * YEAR_S / 86_400. / TIMES as f64;
             let w = at(&planet, up, (day * DAY_US) as i64);
             asked += 1;
             let is = |v: bool| f64::from(u8::from(v));
