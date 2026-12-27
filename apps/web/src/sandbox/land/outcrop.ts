@@ -1,80 +1,146 @@
 import { random } from './field.ts'
 
-/** Rock as it breaks: flat facets that end at joints, large ones cut into
- * smaller ones. Some blocks stay whole and others are shattered, so sound
- * slabs lie beside broken belts. Tiles in both directions.
+/** Numbers that describe one block, see below. */
+const facts = 9
+
+/** Rock as joints cut it. They run in the same few directions through the whole
+ * cliff, so every block shows the same faces: one to either side, a ledge on top
+ * and a short overhang below. Large blocks are cut into smaller ones, some stay
+ * whole and others are shattered, so sound slabs lie beside broken belts. Tiles
+ * in both directions.
  *
  * Red and green lean along the tile and up it, blue is the height, alpha is a
  * shade of its own for every block. */
 export function outcrop(seed: number, size: number) {
   const draw = random(seed ^ 0x6b43)
-  // Cells along the tile and up it. The land itself has the long buttresses
-  // between gullies, so no block here is much longer than wide.
+  // Blocks along the tile and up it.
   const levels = [
-    [5, 4],
-    [11, 9],
-    [23, 31],
-    [71, 53],
-    [139, 173],
+    [4, 3],
+    [9, 7],
+    [23, 19],
+    [59, 47],
+    [149, 127],
   ].map(([nx, ny], depth) => {
-    const cells = new Float32Array(nx * ny * 7)
-    for (let k = 0; k < cells.length; k += 7) {
-      cells[k] = 0.08 + 0.84 * draw()
-      cells[k + 1] = 0.08 + 0.84 * draw()
-      cells[k + 2] = 0.8 * (draw() + draw() - 1)
-      cells[k + 3] = 0.8 * (draw() + draw() - 1)
-      cells[k + 4] = 0.9 * (draw() - 0.5)
+    const cells = new Float32Array(nx * ny * facts)
+    for (let k = 0; k < cells.length; k += facts) {
+      const wild = () => draw() + draw() - 1
+      cells[k] = draw()
+      cells[k + 1] = draw()
+      // How far its corner stands out.
+      cells[k + 2] = 0.95 * draw()
+      // How steeply its faces fall away: left, right, the ledge, below.
+      cells[k + 3] = 0.95 + 0.3 * wild()
+      cells[k + 4] = 0.5 + 0.25 * wild()
+      cells[k + 5] = 0.85 + 0.35 * wild()
+      cells[k + 6] = 2.2 + wild()
       const loose = draw()
-      cells[k + 5] = depth < 1 ? 0.6 + 0.6 * loose : 0.15 + 1.2 * loose * loose
-      cells[k + 6] = draw()
+      cells[k + 7] = depth < 1 ? 0.55 + 0.4 * loose : 0.12 + 1.1 * loose * loose
+      cells[k + 8] = draw()
     }
-    return { nx, ny, cells }
+    // A block can reach two cells far. The smallest are a few texels wide, where
+    // the next ones are enough. `of` and `near` hold those around the last place,
+    // the most prominent first.
+    const reach = depth < 4 ? 2 : 1,
+      around = (2 * reach + 1) ** 2
+    return { nx, ny, cells, reach, around, x: -1, y: 0, within: 0, near: new Float64Array(2 * around), of: new Int32Array(around) }
   })
+  function gather(level: (typeof levels)[number], cx: number, cy: number, within: number) {
+    const { nx, ny, cells, reach, around, near, of } = level
+    level.x = cx
+    level.y = cy
+    level.within = within
+    for (let n = 0; n < around; n++) {
+      const u = cx - reach + (n % (2 * reach + 1)),
+        v = cy - reach + Math.floor(n / (2 * reach + 1))
+      // Every block is broken in its own way, so no crack runs on into the next.
+      const k = facts * (((u + 2 * nx + within) % nx) + nx * ((v + 2 * ny + 3 * within) % ny))
+      let i = n
+      for (; i && cells[of[i - 1] + 2] < cells[k + 2]; i--) {
+        of[i] = of[i - 1]
+        near[2 * i] = near[2 * i - 2]
+        near[2 * i + 1] = near[2 * i - 1]
+      }
+      of[i] = k
+      near[2 * i] = u + cells[k]
+      near[2 * i + 1] = v + cells[k + 1]
+    }
+  }
   const height = new Float32Array(size * size),
+    coarse = new Float32Array(size * size),
     shade = new Float32Array(size * size)
   for (let j = 0; j < size; j++)
     for (let i = 0; i < size; i++) {
       let sum = 0,
         tone = 0,
         share = 1,
-        open = 0
-      for (const { nx, ny, cells } of levels) {
-        // Joints lean a little, each set its own way.
+        open = 0,
+        within = 0,
+        edge = 1
+      for (let depth = 0; depth < levels.length; depth++) {
+        const level = levels[depth],
+          { nx, ny, cells, around, near, of } = level
         const x = ((i + 0.5) / size) * nx,
           y = ((j + 0.5) / size) * ny,
           cx = Math.floor(x),
           cy = Math.floor(y)
-        let first = -9,
-          second = -9,
+        if (cx !== level.x || cy !== level.y || within !== level.within) gather(level, cx, cy, within)
+        let first = -99,
+          second = -99,
           at = 0
-        for (let v = cy - 1; v <= cy + 1; v++)
-          for (let u = cx - 1; u <= cx + 1; u++) {
-            const k = 7 * (((u + nx) % nx) + nx * ((v + ny) % ny))
-            const a = x - u - cells[k],
-              b = y - v - cells[k + 1]
-            // Every block is a blunt wedge with flat sides. The one that
-            // stands out most is seen, so two blocks meet along an edge.
-            const far = Math.max(Math.abs(a + 0.35 * b), Math.abs(b - 0.3 * a), 0.8 * Math.abs(a - b))
-            const out = cells[k + 4] + cells[k + 2] * a + cells[k + 3] * b - 1.1 * Math.max(0, far - 0.3) - 5 * Math.max(0, far - 0.72)
-            if (out > first) {
-              second = first
-              first = out
-              at = k
-            } else if (out > second) second = out
-          }
-        const scale = share / Math.sqrt(nx * ny)
+        // The block that stands out most is seen, so two meet along an edge.
+        for (let n = 0; n < around; n++) {
+          const k = of[n]
+          // No part of a block is higher than its corner.
+          if (cells[k + 2] <= second) break
+          const a = x - near[2 * n],
+            b = y - near[2 * n + 1],
+            // Joints lean over to one side, so no block is an upright box.
+            c = a + 0.28 * b
+          const out =
+            cells[k + 2] -
+            Math.max(
+              -cells[k + 3] * (c + 0.1 * b),
+              cells[k + 4] * (c - 0.35 * b),
+              cells[k + 5] * (b + 0.22 * a),
+              -cells[k + 6] * (b + 0.55 - 0.15 * a),
+            )
+          if (out > first) {
+            second = first
+            first = out
+            at = k
+          } else if (out > second) second = out
+        }
+        within = (within * 31 + at / facts) % 997
+        // Smaller blocks end at the edge of the one that they are cut from.
+        const scale = (share * edge) / Math.sqrt(nx * ny)
         // Some joints have opened.
-        const groove = cells[at + 6] > 0.55 ? Math.max(0, 1 - (first - second) * 7) : 0
-        sum += scale * (0.75 * first - 0.12 * groove)
+        const groove = cells[at + 8] > 0.6 ? Math.max(0, 1 - (first - second) * 9) : 0
+        sum += scale * (0.9 * first - 0.1 * groove)
+        if (depth === 1) coarse[j * size + i] = sum
         open += share * groove * 0.3
-        tone += share * (cells[at + 6] - 0.5)
-        share *= cells[at + 5]
+        tone += share * (cells[at + 8] - 0.5)
+        share *= cells[at + 7]
+        edge *= Math.min(1, 9 * (first - second))
       }
       height[j * size + i] = sum
       shade[j * size + i] = tone - open
     }
+  const wrap = size - 1
+  // The large blocks are seen with many pixels to a texel. A sharp edge would be
+  // a saw there.
+  const soft = new Float32Array(size * size)
+  const tent = [1, 2, 3, 2, 1]
+  for (let j = 0; j < size; j++)
+    for (let i = 0; i < size; i++)
+      for (let u = 0; u < 5; u++) soft[j * size + i] += (tent[u] / 9) * coarse[j * size + ((i + u - 2) & wrap)]
+  for (let k = 0; k < height.length; k++) height[k] -= coarse[k]
+  for (let j = 0; j < size; j++)
+    for (let i = 0; i < size; i++)
+      for (let u = 0; u < 5; u++) height[j * size + i] += (tent[u] / 9) * soft[((j + u - 2) & wrap) * size + i]
+  let mean = 0
+  for (const h of height) mean += h / height.length
   const out = new Uint8Array(size * size * 4)
-  const at = (x: number, y: number) => height[(x & (size - 1)) + size * (y & (size - 1))]
+  const at = (x: number, y: number) => height[(x & wrap) + size * (y & wrap)]
   const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v)))
   for (let j = 0; j < size; j++)
     for (let i = 0; i < size; i++) {
@@ -84,7 +150,7 @@ export function outcrop(seed: number, size: number) {
         k = 4 * (j * size + i)
       out[k] = 128 + a * w
       out[k + 1] = 128 + b * w
-      out[k + 2] = byte(128 + 700 * at(i, j))
+      out[k + 2] = byte(128 + 700 * (at(i, j) - mean))
       out[k + 3] = byte(128 + 105 * shade[j * size + i])
     }
   return out

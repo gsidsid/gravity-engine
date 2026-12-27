@@ -31,9 +31,9 @@ vec4 outcropVaried(vec2 uv,vec2 dx,vec2 dy,float k){
   return mix(a,b,smoothstep(.38,.62,f-.3*(a.z-b.z)));
 }
 
-// Every size is turned its own way. Alike, the joints of all three would run
-// down a slope side by side, like bark.
-mat2 turnOf(float e){float a=1.1*e;return mat2(cos(a),sin(a),-sin(a),cos(a));}
+// Joints keep their directions from the largest block to the smallest. Every size
+// is turned a little, or all three would run down a slope side by side, like bark.
+mat2 turnOf(float e){float a=.35*sin(2.1*e);return mat2(cos(a),sin(a),-sin(a),cos(a));}
 vec4 upright(vec4 c,mat2 turn){return vec4((c.xy-.5)*turn+.5,c.zw);}
 
 // The side of a rock face. f runs along it and up, b counts the beds.
