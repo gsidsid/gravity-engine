@@ -585,9 +585,12 @@ void main(){
       float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.01)*exp(-24.*abs(there-depth)/depth);
       sum+=texelFetch(pools,t,0).rgb*k;ways+=texelFetch(poolWays,t,0)*k;w+=k;
     }
-    // One lamp lights what faces it. Many around light every side a little.
-    vec3 way=ways.xyz/max(ways.w,1e-6);float one=length(way);
-    float facing=mix(.3,max(0.,(dot(N,way/max(one,1e-3))+.1)/1.1),one);
+    // The mean of all directions gives the mean slope towards the lamps. Where
+    // they stand on several sides, those behind take nothing away from it.
+    vec3 way=ways.xyz/max(ways.w,1e-6);
+    float facing=max(0.,(dot(N,way)+.1)/1.1)+.12*max(0.,1.-length(way));
+    // The eye gets used to the colour of lamps, so snow under them still looks white.
+    sum=mix(vec3(dot(sum,vec3(.2126,.7152,.0722))),sum,.3);
     light=max(light,sum/w*facing*body*.3183*mix(1.,ao,.5));
   }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
