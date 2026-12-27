@@ -1,4 +1,4 @@
-name: Capital breakwall study
+name: Capital scree study
 on:
   workflow_dispatch:
 permissions:
@@ -38,25 +38,74 @@ jobs:
           run-id: 52100631477
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Airfield
+      - name: Load ledger
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52095997414
+          name: ledger-${{ matrix.mission }}
+          path: ledger
+      - name: Shape
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/harbours/headwall.mjs |tee headwall.txt;fi
-      - name: Tier survey
+          case "$MISSION" in
+          spaceport) SITE=alpine;;
+          snowport) SITE=ice;;
+          dustport) SITE=badlands;;
+          esac
+          node tools/capital/harbours/smith.mjs assemblies "$SITE" |tee smith.txt
+      - name: Interlock
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/sills.mjs "$MISSION" live |tee town.txt
-      - name: Types
+          case "$MISSION" in
+          spaceport) SITE=alpine;;
+          snowport) SITE=ice;;
+          dustport) SITE=badlands;;
+          esac
+          node --max-old-space-size=6500 tools/capital/harbours/junctions.mjs "$SITE" primary |tee joins.txt
+      - name: Registry
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = dustport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web |tee types.txt;fi
+          if [ "$MISSION" = spaceport ]; then node apps/web/src/sandbox/citykit/harbours/survey.mjs --write && node apps/web/src/sandbox/citykit/harbours/survey.mjs; fi
+      - name: Glacier
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in
+          snowport) node tools/capital/summits/glacier.mjs |tee glacier.txt;;
+          dustport) apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;;
+          esac
+      - name: Frontage
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then
+            node tools/capital/tenants/terminals.mjs alpine 012 E |tee planted.txt
+            node tools/capital/orbits/anneal.mjs |tee optics.txt
+          fi
+      - name: Metric
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then node tools/capital/harbours/plating.mjs |tee plating.txt;fi
+      - name: Clear
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then node tools/capital/harbours/siting.mjs snowport ledger/surveys ledger/regional |tee sits.txt;fi
+      - name: Bearings
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then node tools/capital/orbits/seated.mjs ledger/surveys ledger/regional |tee seated.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: breakwall-${{ matrix.mission }}
+          name: scree-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            apps/web/src/sandbox/urban/admiralty/anchorages.json

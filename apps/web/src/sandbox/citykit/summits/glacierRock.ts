@@ -180,7 +180,7 @@ function strips() {
 // Use the stone's actual coordinates for mineral bands and ice scoring.
 // The field is shared at adjacent triangles, including the opposite sides
 // of the ridge. An open quarry cut or pressure jacket keeps its own normals.
-const patina=new WeakMap<V,{guide:V,colour:V}>()
+const patina=new WeakMap<V,{guide:V,colour:V,outcrop?:boolean}>()
 export function weather(columns:V[][],closed=false) {
   const last=columns.length-1
   for(let i=0;i<=last;i++){
@@ -193,6 +193,22 @@ export function weather(columns:V[][],closed=false) {
       const bed=field((x-.37*y+.26*z)/126,(y-.41*z)/83)
       const quartz=field((x+.23*z)/53,(y+.27*x-.36*z)/41)
       const rake=field((x+.67*z)/24,(z-.56*y)/20)
+      if(closed) {
+        // A dipping sedimentary contact is continuous across adjacent
+        // spurs. Fractured pale horizons and ferruginous pockets survive
+        // the unlit, north-facing cut even on the classic renderer.
+        const h=y+.14*x-.21*z+13.7*bed+3.9*rake
+        const seam=field((x-.13*z)/114,h/11.7)
+        const oxide=Math.max(0,quartz-.07)*Math.max(0,.85-seam)
+        const prism=field((x+.63*z)/12.4,h/7.9)
+        const shade=Math.max(51,Math.min(173,103+28*bed+14*quartz+17*rake+
+          24*seam+16*prism+19*n[1]-13*fault(x,y)))
+        const frost=Math.max(0,Math.min(.82,1.75*(n[1]-.41)+.21*rake))
+        const colour:V=[mix(shade+17*oxide,209,frost)/255,
+          mix(shade+4-6*oxide,217,frost)/255,mix(shade+8-21*oxide,219,frost)/255]
+        patina.set(p,{guide:n,colour,outcrop:true})
+        continue
+      }
       const guide=unit(add(n,[.091*rake,.134*quartz+.092*rake,.073*bed]))
       const level=Math.max(30,Math.min(123,67+28*bed+17*quartz+9*rake+15*n[1]-29*fault(x,y)))
       patina.set(p,{guide,colour:[(level+6*quartz)/255,(level+9+4*bed)/255,(level+14-5*quartz)/255]})
@@ -203,8 +219,13 @@ export function weather(columns:V[][],closed=false) {
 // Constrain each lighting normal to within 15 degrees of the true face.
 // This blends snow across shallow folds without rounding a split ridge.
 function normal(p:V,n:V) {
-  const h=patina.get(p)?.guide
-  if(!h)return n
+  const sample=patina.get(p)
+  if(!sample)return n
+  const h=sample.guide
+  if(sample.outcrop) {
+    // Let fresh break planes catch light independently of the old rock.
+    return dot(n,h)<.847?n:unit(add(mul(n,.63),mul(h,.37)))
+  }
   const c=dot(n,h)
   if(c>=.968)return h
   if(c<=.26)return n
@@ -226,7 +247,12 @@ function exposed(source:Yard['t']) {
     const r=Math.round(mix(f.colour[0]*255,rgb>>16&255,.14))
     const g=Math.round(mix(f.colour[1]*255,rgb>>8&255,.14))
     const b=Math.round(mix(f.colour[2]*255,rgb&255,.14))
-    return source.vertex(p,n,[(r<<16)|(g<<8)|b,coat[1],coat[2]],u===-1?-1-substanceOf(rgb):u,v)
+    const pigment:Coating=[(r<<16)|(g<<8)|b,coat[1],coat[2]]
+    // A fractional offset avoids Fabric's automatic colour classifier.
+    // It decodes to solid shale in the coarse path. Only the survey of
+    // natural outcrops selects the mineral finish in fabric/finish.ts.
+    if(f.outcrop)return source.vertex(p,n,pigment,-1.125,-72.125)
+    return source.vertex(p,n,pigment,u===-1?-1-substanceOf(rgb):u,v)
   }
   coatings.set(source,shell)
   return shell
@@ -237,11 +263,17 @@ function stone(d:Yard,a:V,b:V,c:V,coat:Coating){
   exposed(d.t).face([a,b,c],coat,n,[normal(a,n),normal(b,n),normal(c,n)])
 }
 
+const span2=(a:V,b:V)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2
 export function fracture(d:Yard,a:V,b:V,c:V,e:V,key:number) {
   const tone=patina.get(a)?.colour[1]??.3
   const coat=strata[Math.min(4,Math.max(0,Math.floor(11*tone-1)))][(key^(key>>4))&3]
-  stone(d,a,b,c,coat)
-  stone(d,a,c,e,coat)
+  if(patina.get(a)?.outcrop && span2(e,b)<span2(c,a)){
+    stone(d,a,b,e,coat)
+    stone(d,b,c,e,coat)
+  }else{
+    stone(d,a,b,c,coat)
+    stone(d,a,c,e,coat)
+  }
 }
 
 // The heat-recovery gallery occupies a real pocket, opened through five

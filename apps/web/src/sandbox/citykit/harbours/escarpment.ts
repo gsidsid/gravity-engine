@@ -34,26 +34,45 @@ function noise(i:number,j:number,k:number){
 // Use common section boundaries in every drawing and in the flight book.
 function outcrop({seed,rows,scree}:Bed,solid:Volume[]){
   const width=Math.max(...rows.map(([,l,r,b,f])=>r-l+f-b))
-  const n=scree?Math.min(54,Math.max(24,Math.ceil(width/26))):18+seed%7
+  const fan=scree&&rows.every(([,l,r,b,f],j)=>!j||(
+    l>=rows[j-1][1]&&r<=rows[j-1][2]&&b>=rows[j-1][3]&&f<=rows[j-1][4]))
+  const n=fan?Math.min(68,Math.max(26,Math.ceil(width/14)))
+    :scree?Math.min(54,Math.max(24,Math.ceil(width/26))):18+seed%7
   const rays=Array.from({length:n},(_,i)=>{
     const a=(i+.24*noise(i,1,seed))*Math.PI*2/n+seed*.139
     const s=Math.sin(a),c=Math.cos(a),corner=1/Math.sqrt(Math.hypot(s*s,c*c))
-    const k=scree?.67+.33*corner:corner
+    const k=fan?.34+.66*corner:scree?.67+.33*corner:corner
     const seam=.033*Math.cos(a*3+seed)+.019*Math.sin(a*7-seed)
     return {s:s*k,c:c*k,vein:noise(i,101,seed),seam}
   })
-  function section(start:Shelf,end:Shelf,j:number,count:number,top:boolean):V[]{
+  function section(start:Shelf,end:Shelf,j:number,count:number,top:boolean,ledge=0):V[]{
     return rays.map(({s,c,vein,seam},i)=>{
       const offset=noise(i,j+1,seed)
-      const p=(j+(j>0 && j<count ? .32*offset : 0))/count
-      // Slumping rubble erodes into lobes. Move the break independently
-      // of elevation, while never leaving the reserved section.
+      const layer=seed+start[0]*.0137+j*.717
+      const tip=.178*Math.sin(layer+s*3.8)+.105*Math.cos(2.16*layer+5*c)
+      const shear=fan?tip+.117*offset:.32*offset
+      const p=(j+(j>0 && j<count ? shear : 0))/count
+      // The bank at street level is broken into short shelves. Both
+      // sides share each lip. Wind packs snow into the upward faces
+      // between the dark vertical backs of the loosened slabs.
       const lapse=scree?p*(1-p)*(.28*vein+2.77*seam):0
       const at=(k:number)=>start[k]+(end[k]-start[k])*(k?p+lapse:p)
       const l=at(1),r=at(2),b=at(3),f=at(4)
+      const pitch=(end[0]-start[0])/count
       const y=at(0)-(top?Math.min(.15*(end[0]-start[0]),5.6+3.73*vein):0)
+        -ledge*Math.min(pitch*.074,.83+.36*vein)
       const drift=.041*Math.sin(.027*y+6*c+seed)+.028*Math.cos(.051*y+12*s)
       const radius=scree?.853+.046*vein+seam+.451*drift+.016*offset:.829+.074*vein+drift+.026*offset
+      if(fan){
+        const face=.918+.021*vein+.48*seam
+        const rubble=Math.min(1,Math.max(0,(-y-382)/212))
+        const edge=1/Math.max(.024,.5*Math.hypot(s*(r-l),c*(f-b)))
+        const cleave=Math.max(0,Math.min(1,.184+.77*Math.sin(4*s-6*c+layer)+.27*vein))
+        const shelf=ledge*cleave*(3.9+1.66*rubble)
+        const fault=offset*(1.84+1.09*rubble)-3.78*Math.max(0,.33-vein+tip)
+        const section=Math.max(.714,Math.min(.989,face+edge*(shelf+fault)))
+        return [(l+r+s*section*(r-l))*.5,y,(b+f+c*section*(f-b))*.5]
+      }
       return [(l+r+s*radius*(r-l))*.5,y,(b+f+c*radius*(f-b))*.5]
     })
   }
@@ -64,10 +83,16 @@ function outcrop({seed,rows,scree}:Bed,solid:Volume[]){
   // share bedrock without laying two flat caps on the same plane.
   rings[0].forEach((p,i)=>{p[1]+=8.6+4.4*noise(i,37,seed)})
   for(let j=1;j<rows.length;j++){
-    const a=rows[j-1],b=rows[j],count=Math.max(2,Math.round((b[0]-a[0])/32))
+    const a=rows[j-1],b=rows[j]
+    const pitch=fan?(a[0]<-520?18:25):32
+    const count=Math.max(2,Math.round((b[0]-a[0])/pitch))
     let low=Infinity,high=-Infinity,back=Infinity,front=-Infinity
     const first=rings.length-1
-    for(let i=1;i<=count;i++)rings.push(section(a,b,i,count,j===rows.length-1&&i===count))
+    for(let i=1;i<=count;i++){
+      const split=fan&&i<count&&((i+j+seed)%(a[0]<-520?3:4)===0||i===1&&count>=4)
+      if(split)rings.push(section(a,b,i,count,false,1))
+      rings.push(section(a,b,i,count,j===rows.length-1&&i===count,split?-1:0))
+    }
     for(let i=first;i<rings.length;i++)for(const [x,,z] of rings[i]){
       low=Math.min(low,x); high=Math.max(high,x)
       back=Math.min(back,z);front=Math.max(front,z)

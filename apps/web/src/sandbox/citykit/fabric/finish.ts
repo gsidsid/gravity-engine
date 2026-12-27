@@ -89,6 +89,43 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
     metal*=1.-.61*grime*rub;
     bump+=vec3(cut.x,0.,cut.y)*sign(vec3(fract(grid.x)-.5,0.,fract(grid.y)-.5))*(.28*nearPlate*face);
   }
+}else if (stock==74 && abs(vDiffuseUV.y+72.125)<.01 && abs(vDiffuseUV.x+1.125)<.01) {
+  // Ice quarry outcrops only. The directions of bedding and cross
+  // joints are fixed in the survey frame, independent of triangulation.
+  // Make the old shale dry and diffuse, even in the shadow of a slip.
+  metal=0.;
+  rough=.917;
+  float px=.5*(length(dpx)+length(dpy));
+  if(px<9.) {
+    vec3 p=lumenP;
+    float strike=p.x-.47*p.z;
+    float dip=p.y+.14*p.x-.21*p.z;
+    float fold=lumenPick(vec2(strike*.018,dip*.026))-.5;
+    float shale=lumenPick(vec2(strike*.047,dip*.173)+fold*1.23);
+    float keep=1.-smoothstep(1.18,9.,px);
+    float fine=1.-smoothstep(.29,2.87,px);
+    float line=dip*.073+.83*fold+.151*shale*fine;
+    float bed=fract(line)-.5;
+    float joint=1.-smoothstep(.011,.047+.036*px,abs(bed));
+    float seam=lumenHash(vec2(floor(line+.5),.731))-.5;
+    float chip=0.;
+    if(fine>.001) {
+      // Uneven breakage along the second family of fractures cuts
+      // through the layers. Finer aggregate comes from the stock map.
+      float rift=dot(p,vec3(.264,-.098,.173))+.793*shale;
+      chip=(1.-smoothstep(.014,.071+.094*px,abs(fract(rift)-.5)))*fine;
+    }
+    vec3 fracture=vec3(.14,1.,-.21);
+    float groove=joint*(.22+.78*fine);
+    float iron=smoothstep(.15,.36,fold+.16*shale)*keep;
+    vec3 tint=vec3(1.)+iron*vec3(.142,-.04,-.143);
+    albedo*=tint*max(.39,1.+keep*(.42*fold+.49*seam+.37*(shale-.5)*fine-.54*groove-.47*chip));
+    float ledge=smoothstep(.38,.78,n.y+.23*fold+.13*(shale-.5)*fine);
+    float frost=ledge*(.43+.35*shale+.14*fold)*keep;
+    albedo=mix(albedo,vec3(.535,.608,.673),frost);
+    ao*=1.-keep*(.27*groove+.18*chip);
+    bump+=fracture*(sign(bed)*groove*.236)+vec3(.167,-.055,.109)*chip;
+  }
 }else if (vDiffuseUV.y>4. && vDiffuseUV.y<7. && vDiffuseUV.x<-.5 && stockRough>=0.) {
   vec3 ca,cb;
   lumenFrame(dpx,dpy,duv*vec2(-1.25,1.25),duw*vec2(-1.25,1.25),ca,cb);
