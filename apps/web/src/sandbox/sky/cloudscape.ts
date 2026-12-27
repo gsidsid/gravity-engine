@@ -603,7 +603,8 @@ void main(){
 /** Draws the clouds of one view at half size, for the sky to look up. `second`
  * is the format of what the shader says beside their light, first the distance
  * times the share that they cover. With `veiled` there is also ice in the light,
- * whose distance is not in that, and whose share comes second. */
+ * whose distance is not in that, and whose share comes second. Another `keep`
+ * brings its own way to carry the rest over, for a picture of 1/`fine` the size. */
 export function createCloudPicture(
   scene: Scene,
   fragmentShader: string,
@@ -611,12 +612,13 @@ export function createCloudPicture(
   samplers: string[],
   second: number = Constants.TEXTUREFORMAT_R,
   veiled = false,
+  { name = 'cloud picture', keep = keepShader, fine = 2 } = {},
 ) {
   const engine = scene.getEngine()
   const quad = new EffectRenderer(engine)
   const wrapper = new EffectWrapper({
     engine,
-    name: 'cloud picture',
+    name,
     fragmentShader,
     uniformNames: [...uniforms, 'fromScreen'],
     samplerNames: samplers,
@@ -624,8 +626,8 @@ export function createCloudPicture(
   })
   const keeper = new EffectWrapper({
     engine,
-    name: 'cloud picture, kept',
-    fragmentShader: keepShader,
+    name: `${name}, kept`,
+    fragmentShader: keep,
     uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known', 'veiled'],
     samplerNames: ['newLight', 'newBeside', 'oldLight', 'oldBeside'],
     useShaderStore: false,
@@ -655,7 +657,7 @@ export function createCloudPicture(
         types: [Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTURETYPE_HALF_FLOAT],
         formats: [Constants.TEXTUREFORMAT_RGBA, second],
         samplingModes: [Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURE_BILINEAR_SAMPLINGMODE],
-        label: 'cloud picture',
+        label: name,
       },
       false,
     )
@@ -667,7 +669,7 @@ export function createCloudPicture(
     /** World directions to the picture, as it was drawn. */ toScreen,
     draw(camera: Camera, place: CloudPlace, set: (effect: Effect) => void) {
       if (!wrapper.effect.isReady() || !keeper.effect.isReady()) return false
-      const [w, h] = [engine.getRenderWidth(true), engine.getRenderHeight(true)].map((v) => Math.max(4, Math.ceil(v / 4)))
+      const [w, h] = [engine.getRenderWidth(true), engine.getRenderHeight(true)].map((v) => Math.max(4, Math.ceil(v / (2 * fine))))
       if (part?.width !== w || part.height !== h) {
         release()
         part = target(w, h)
