@@ -219,7 +219,7 @@ fn clear(sky: &Grid, sweep: Rect, a: Rect, b: Rect) -> bool {
             && (r.v - q.v).abs() <= 2.001
     };
     for cell in sweep.cells() {
-        if let Some(indices) = sky.cells.get(&cell) {
+        if let Some(indices) = sky.indices(cell) {
             for &i in indices {
                 let r = sky.records[i].0;
                 if !host(r, a) && !host(r, b) && sweep.intersects(r) {

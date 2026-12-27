@@ -132,11 +132,14 @@ impl Rect {
             && (dx * q.c - dz * q.s).abs() <= q.u + self.u * c + self.v * s
             && (dx * q.s + dz * q.c).abs() <= q.v + self.v * c + self.u * s
     }
-    fn cells(self) -> impl Iterator<Item = Key> {
+    fn bounds(self) -> (Key, Key) {
         let [u, v] = self.extent();
         let bin = |d: f64| (d / 128.).floor() as i32;
-        (bin(self.x - u)..=bin(self.x + u))
-            .flat_map(move |i| (bin(self.z - v)..=bin(self.z + v)).map(move |j| (i, j)))
+        ((bin(self.x - u), bin(self.z - v)), (bin(self.x + u), bin(self.z + v)))
+    }
+    fn cells(self) -> impl Iterator<Item = Key> {
+        let ((a, b), (x, z)) = self.bounds();
+        (a..=x).flat_map(move |i| (b..=z).map(move |j| (i, j)))
     }
 }
 
@@ -144,11 +147,31 @@ impl Rect {
 /// probe should visit a street corner, not all of the city's buildings.
 #[derive(Default)]
 struct Grid {
+    ready: Option<package::Contacts>,
     cells: HashMap<Key, Vec<usize>>,
     records: Vec<(Rect, f64)>,
 }
 impl Grid {
+    fn indices(&self, cell: Key) -> Option<&[usize]> {
+        match &self.ready {
+            Some(rows) => rows.at(cell),
+            None => self.cells.get(&cell).map(Vec::as_slice),
+        }
+    }
+    /// Sparse releases and any later edits use the ordinary mutable map.
+    fn scatter(&mut self) {
+        self.ready = None;
+        self.cells.clear();
+        for (i, &(r, _)) in self.records.iter().enumerate() {
+            for k in r.cells() {
+                self.cells.entry(k).or_default().push(i);
+            }
+        }
+    }
     fn add(&mut self, r: Rect, h: f64) {
+        if self.ready.is_some() {
+            self.scatter();
+        }
         let i = self.records.len();
         for k in r.cells() {
             self.cells.entry(k).or_default().push(i);
@@ -167,7 +190,7 @@ impl Grid {
             self.records.iter().for_each(test);
         } else {
             for cell in r.cells() {
-                if let Some(keys) = self.cells.get(&cell) {
+                if let Some(keys) = self.indices(cell) {
                     for &i in keys {
                         test(&self.records[i]);
                     }
@@ -178,8 +201,7 @@ impl Grid {
     }
     fn blocked(&self, r: Rect) -> bool {
         r.cells().any(|k| {
-            self.cells
-                .get(&k)
+            self.indices(k)
                 .is_some_and(|ids| ids.iter().any(|&i| r.intersects(self.records[i].0)))
         })
     }

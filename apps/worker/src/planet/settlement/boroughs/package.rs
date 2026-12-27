@@ -1,7 +1,7 @@
 //! Bake the costly leases and street survey once per release. Rebuild the
 //! spatial index from the same ordered contact records on the flight worker.
 //! These assets are fetched only for the port being approached.
-use super::{Point, Rect, Site, Town, WorldKey};
+use super::{Key, Point, Rect, Site, Town, WorldKey};
 use std::cell::RefCell;
 
 type Pads = Vec<[f64; 3]>;
@@ -51,6 +51,73 @@ impl Site {
     }
 }
 
+/// A release already knows the entire survey. Assign a contiguous slice to
+/// each 128 m cell instead of allocating a separate vector and hashing the
+/// coordinates for every insertion. Records stay in their original order.
+pub(super) struct Contacts {
+    left: i32,
+    top: i32,
+    width: usize,
+    height: usize,
+    starts: Vec<u32>,
+    rows: Vec<usize>,
+}
+
+impl Contacts {
+    fn new(records: &[(Rect, f64)]) -> Option<Self> {
+        let ((mut left, mut top), (mut right, mut bottom)) = records.first()?.0.bounds();
+        let mut entries = 0_u64;
+        for &(r, _) in records {
+            let ((a, b), (x, z)) = r.bounds();
+            left = left.min(a);
+            top = top.min(b);
+            right = right.max(x);
+            bottom = bottom.max(z);
+            entries += ((x - a + 1) * (z - b + 1)) as u64;
+        }
+        let width = (right - left + 1) as usize;
+        let height = (bottom - top + 1) as usize;
+        // Avoid a dense directory across an entire continent. This also
+        // bounds the prefix sum well within a u32 on both native and WASM.
+        if width * height > 4_194_304 || entries > 16_777_216 {
+            return None;
+        }
+        let mut starts = vec![0u32; width * height + 1];
+        let cell = |(x, z): Key| (x - left) as usize * height + (z - top) as usize;
+        for &(r, _) in records {
+            for p in r.cells() {
+                starts[cell(p)] += 1;
+            }
+        }
+        // Cumulative ends become starts as we fill each slice backwards.
+        let mut count = 0;
+        for end in &mut starts {
+            count += *end;
+            *end = count;
+        }
+        let mut rows = vec![0; count as usize];
+        for (i, &(r, _)) in records.iter().enumerate().rev() {
+            for p in r.cells() {
+                let start = &mut starts[cell(p)];
+                *start -= 1;
+                rows[*start as usize] = i;
+            }
+        }
+        Some(Self { left, top, width, height, starts, rows })
+    }
+
+    pub(super) fn at(&self, (x, z): Key) -> Option<&[usize]> {
+        let a = x.wrapping_sub(self.left) as usize;
+        let b = z.wrapping_sub(self.top) as usize;
+        if a >= self.width || b >= self.height {
+            return None;
+        }
+        let slot = a * self.height + b;
+        let range = self.starts[slot] as usize..self.starts[slot + 1] as usize;
+        (!range.is_empty()).then(|| &self.rows[range])
+    }
+}
+
 fn read_chart(bytes: &[u8], key: WorldKey) -> Result<Ready, String> {
     let bad = || "incompatible port package".to_string();
     let Some((size, _)) = bytes.split_first_chunk::<4>() else { return Err(bad()) };
@@ -81,7 +148,12 @@ fn read_chart(bytes: &[u8], key: WorldKey) -> Result<Ready, String> {
         {
             return Err(bad());
         }
-        town.add(Rect { x, z, u, v, c, s }, h);
+        town.highest = town.highest.max(h);
+        town.bins.records.push((Rect { x, z, u, v, c, s }, h));
+    }
+    town.bins.ready = Contacts::new(&town.bins.records);
+    if town.bins.ready.is_none() {
+        town.bins.scatter();
     }
     Ok(Ready { key, pads, town })
 }
@@ -150,6 +222,49 @@ mod tests {
         assert_eq!(ready.town.roof(-12., 35., 0., 0.), 20.);
         assert_eq!(ready.package(key).unwrap(), payload);
         assert!(!ready.restore_boroughs(key));
+    }
+
+    #[test]
+    fn packed_cells_match_order_and_contact_at_rotated_and_shared_edges() {
+        let (key, mut original) = example();
+        for n in -24..25 {
+            let x = f64::from(n) * 128.;
+            let z = f64::from(n % 7) * 92.;
+            original.town.add(Rect { x, z, u: 205., v: 47., c: 0.8, s: 0.6 }, 600. + x);
+            original.town.add(Rect::flat(x, z, 128., 64.), 150. - x);
+        }
+        let bytes = original.package(key).unwrap();
+        let mut loaded = read_chart(&bytes, key).unwrap().town;
+        assert!(loaded.bins.ready.is_some());
+        assert!(loaded.bins.cells.is_empty());
+        for i in -30..=30 {
+            for j in -10..=10 {
+                assert_eq!(loaded.bins.indices((i,j)), original.town.bins.indices((i,j)));
+                for delta in [-0.001, 0., 0.001, 64.] {
+                    let x = f64::from(i) * 128. + delta;
+                    let z = f64::from(j) * 128. - delta;
+                    let r = Rect { x, z, u: 12., v: 55., c: 0.6, s: -0.8 };
+                    assert_eq!(loaded.bins.blocked(r), original.town.bins.blocked(r));
+                    assert_eq!(loaded.bins.top(r), original.town.bins.top(r));
+                    assert_eq!(loaded.roof(x,z,0.,0.), original.town.roof(x,z,0.,0.));
+                }
+            }
+        }
+        // Extending a loaded survey must keep its previous contacts.
+        loaded.add(Rect::flat(0., 0., 1., 1.), 7000.);
+        assert!(loaded.bins.ready.is_none());
+        assert_eq!(loaded.roof(0.,0.,0.,0.), 7000.);
+        assert_eq!(loaded.roof(-724.,918.,0.,0.), 340.7);
+    }
+
+    #[test]
+    fn widely_separated_contacts_keep_the_sparse_map() {
+        let (key, mut original) = example();
+        original.town.add(Rect::flat(640_000., 640_000., 5., 8.), 100.);
+        let loaded = read_chart(&original.package(key).unwrap(), key).unwrap().town;
+        assert!(loaded.bins.ready.is_none());
+        assert_eq!(loaded.roof(640_000.,640_000.,0.,0.), 100.);
+        assert_eq!(loaded.roof(-724.,918.,0.,0.), 340.7);
     }
 
     #[test]
