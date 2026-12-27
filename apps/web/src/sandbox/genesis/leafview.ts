@@ -74,7 +74,7 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
   // A long shoot without side shoots looks like a rod, so those go
   // first. Where a full tree comes near the eye each needle is drawn.
   float whole_=(what==2&&kindNeedle[kind].z>8.?2.6:1.06)+.22*fract(key*.4142136);
-  if(what==2&&kindNeedle[kind].z<=8.)whole_-=.6*smoothstep(.16,.34,long_*height)*max(smoothstep(1.,1.05,larger),smoothstep(7.,14.,length(toEye*d-foot*height)));
+  if(what==2&&kindNeedle[kind].z<=8.)whole_-=.6*smoothstep(.16,.34,long_*height)*max(smoothstep(1.,1.05,larger),smoothstep(7.,14.,length(toEye*d+vec3(0.,.55*height,0.)-foot*height)));
   if(larger>whole_){
     // One plate for several of them, which bunch() draws one by one. It leans
     // towards the eye, so it hides more than a leaf would and can be smaller.
@@ -124,6 +124,12 @@ export const lighted =
   'if(leafForm.x>.5){bough=vec2(clamp(leafLight.x+dot(leafLight.yzw,sun),0.,1.),.5+.5*clamp(leafLight.x+.5*leafLight.z,0.,1.));tint*=mix(vec3(.72,.84,.84),vec3(1.16,1.08,.88),smoothstep(.06,.55,leafLight.x));}\n  '
 
 /** For the leaves here and for the branches of `farview.ts`. */
+/** Behind a gap in the crown one leaf is in full sun and the next one is not,
+ * where the crown lets through a share of it on the whole. */
+export const flecked: [string, string] = [
+  ' gSun=illumination.r*bough.x;',
+  ' gSun=illumination.r*mix(bough.x,smoothstep(leafFleck.x-.2,leafFleck.x+.2,1.2*bough.x-.08),leafFleck.y);',
+]
 export const fields = `const vec2 kindField[${natives.length}]=vec2[${natives.length}](${field.map(([a, b]) => `vec2(${a}.,${b}.)`).join(',')});\n`
 export const bunches = String.raw`
 /** Several leaves or shoots around a point: a part of the field of its kind
@@ -156,6 +162,7 @@ vec4 bunch(vec3 n){
   vec3 across=normalize(leafAcross),along=normalize(cross(across,n)),eye=normalize(organEye);
   vec3 lean=n+(1.5-.5*shoot)*((h.x-.5)*across+(h.y-.5)*along)-shoot*across*off.x*1.2;
   lean=normalize(lean);
+  leafFleck=vec2(fract(h.y*7.7),(.85-.4*shoot)*(1.-smoothstep(.12,.45,foot/scale_)));
   organN=shoot>.5?normalize(lean+vec3(0.,.25,0.)):dot(lean,eye)<0.?-lean:lean;
   leafHue=(.9+.2*r.y)*mix(vec3(.8,.86,.92),vec3(1.2,1.12,.88),mix(own_,.5,.6*shoot))*mix(vec3(1.),vec3(1.15,1.05,.8),smoothstep(.7,1.,r.z)*.6*(1.-shoot));
   return vec4(tone,1.,0.,cover);
@@ -170,6 +177,8 @@ varying vec3 organEye;
 const bool bunched=true;
 vec3 leafHue=vec3(1.),leafLean=vec3(0.),organN=vec3(0.,1.,0.);
 bool organFlesh=false;float organKind=1.,barkDepth=0.,organGloss=0.;
+// Whether the sun finds this leaf: its own draw, and how far it shows.
+vec2 leafFleck=vec2(0.);
 vec4 fate(uint a,uint b){
   uint h=a*0x9E3779B1u^(b+0x7F4A7C15u)*0x85EBCA77u;
   h^=h>>15;h*=0x2C1B3C6Du;h^=h>>12;h*=0x297A2D39u;h^=h>>15;
@@ -226,6 +235,7 @@ vec4 plate(vec3 n){
   float sign_=v>0.?1.:-1.;
   n=normalize(n-across*sign_*(.16+.25*q.x)*smoothstep(0.,.03+foot,abs(v))+along*(fract(s)-.5)*.16*fine_);
   organN=back?-n:n;
+  leafFleck=vec2(q.y,.85);
   // The lower side is paler and duller.
   float old=leafForm.y;
   leafHue=mix(vec3(1.),vec3(1.3,1.1,.62),smoothstep(.7,1.,q.z)*.5+.6*old)*(.8+.4*q.w)*(back?vec3(1.12,1.1,1.25):vec3(1.));
@@ -331,6 +341,7 @@ export const leaves = (room: number) =>
       ]),
       fragmentSource: splice(fragmentSource.slice(0, from) + '\n' + drawn + fragmentSource.slice(to), [
         [skinned, ''],
+        flecked,
         // Leaves let light through, so shade among them is green and not black.
       ]),
     }

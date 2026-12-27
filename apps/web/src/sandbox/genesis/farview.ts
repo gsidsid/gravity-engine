@@ -4,7 +4,7 @@ import { airflowGLSL } from '../particles/airflow.ts'
 import { bent, held, highest, levels, loose, sides, tallest, widest } from './far.ts'
 import { kindsGLSL } from './kinds.ts'
 import { needleOf } from './leafage.ts'
-import { bunches, fields, lighted } from './leafview.ts'
+import { bunches, fields, flecked, lighted } from './leafview.ts'
 import { natives, organs } from './natives.ts'
 import { cuts, finer, skinned } from './spray.ts'
 
@@ -232,7 +232,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
 
 const sprayFar = String.raw`
 varying vec4 organ;varying vec2 turns;
-vec3 leafHue=vec3(1.),leafLean=vec3(0.);
+vec3 leafHue=vec3(1.),leafLean=vec3(0.);vec2 leafFleck=vec2(0.);
 vec4 fate(uint a,uint b){
   uint h=a*0x9E3779B1u^(b+0x7F4A7C15u)*0x85EBCA77u;
   h^=h>>15;h*=0x2C1B3C6Du;h^=h>>12;h*=0x297A2D39u;h^=h>>15;
@@ -292,6 +292,7 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
     ]),
     fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + 'flat varying vec4 organCut;\n' + cuts.replace('vec4 organAt(', 'uniform highp sampler2DArray sprigs;varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;' + bunches + bunch + 'vec4 organAt(').replace('if(organKind<.5)return twigAt(uv,species);', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)return bunch(n);') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
       // Plates of bark are smaller than a pixel here: their mean, as in `rind`.
+      flecked,
       [skinned, 'variation*=1.-.4*organRind.x*organRind.y;'],
       // Bunches stand for the leaves of spray.ts that are too small and many.
       // The other side of the same grain as in the grown tree and in the body,
