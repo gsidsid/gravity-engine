@@ -84,7 +84,7 @@ const fixture = {
         if(!values.stages||!code.includes('    if (focused) opening = false'))return
         // Distinguish a missing packet from a ready mesh temporarily
         // held behind a neighbour by the stitched-edge constraints.
-        code=replace(code,'  let prioritizeView = false','  let shortage\n  let prioritizeView = false')
+        code=replace(code,'  let departureMissing=0','  let shortage\n  let departureMissing=0')
         code=replace(code,'    if (focused) opening = false',`
         shortage=undefined
         if(under&&!focused){
