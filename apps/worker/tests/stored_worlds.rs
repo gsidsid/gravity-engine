@@ -152,7 +152,7 @@ fn a_world_stored_by_the_first_version_keeps_every_bit_of_its_ground() {
         // leaves them empty.
         let mut again = serde_json::to_string(&definition).unwrap();
         for name in [
-            "landform", "roads", "weather", "medium", "globe", "seasons", "veil",
+            "landform", "roads", "weather", "medium", "globe", "seasons", "veil", "facing",
         ] {
             again = again.replace(&format!(",\"{name}\":null"), "");
         }

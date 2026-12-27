@@ -70,10 +70,22 @@ What is too much for the warmth of a body snows out, so very cold ones have thin
 `factory/sky.rs` writes a `Veil` into the definition, for air of 5,000 Pa and more:
 
 - **Clouds.** Every vapour rises, cools and condenses at the height where the air can hold no more of it. So one planet can have several decks, each with its substance, base, top, temperature, mean cover, depth and colour, and whether its rain reaches the ground. The substances are constants in `gravity_environment::medium`: water, ammonia, methane, ethane, nitrogen, carbon dioxide, sulfuric acid, sulfur, salt and rock.
-- **Haze.** Sunlight makes brown smoke from methane and yellow smoke from sulfur gases. Oxygen burns it and rain washes it out.
+- **Haze.** Sunlight makes smoke from methane, cream to brick red, and yellow smoke from sulfur gases where the air above is cold. Oxygen burns it and rain washes it out. How much is left differs more between worlds than their gases do, so some skies are clear and some closed. Smoke far up is a line of its own around the planet, as on Titan and Pluto.
+- **Winds.** `Flow` holds the belts, which follow from spin and size, and the round storms, which need spin, warmth and a sea. On a slow planet smoke gathers over the pole that has winter. On a quick one the poles are clear.
+- **Dust.** Storms on dry ground without a sea. Now and then one covers the planet.
+- **Aurora.** A ring around each magnetic pole at night, from a molten core that turns and the wind of the star. Oxygen shines green, nitrogen violet, carbon dioxide blue, hydrogen red.
+- **Heat.** From 750 K at the star on, vapour of metals makes the air dark and blue. Over ground of more than 1,000 K a red glow leaks through.
 - **Gas.** It scatters blue light as its molecules do. Methane swallows red light, chlorine blue.
 
-The Earth comes out half under water clouds, Venus closed under acid from 56 km up, Titan orange. `Veil::over` gives the colour from above. The game does not draw it yet. The example `ground` does, and `BARE=1` takes it away to show the land.
+The Earth comes out half under water clouds, Venus closed under acid from 56 km up, Titan orange. `Veil::cloudy`, `hazy`, `dusty` and `aurora` say what is over a place, and `Veil::over` gives the colour from above. The game does not draw it yet. The example `ground` does, and `BARE=1` takes it away to show the land.
+
+## One side always lit
+
+A planet locked to its star gets a `Facing` in its definition: the warmth under the star and on the far side, where thick air evens out the two. The star stands over longitude 0, latitude 0. So a sea can lie open there while the rest is ice, clouds gather over it, lava can stay liquid on one side only, and on small worlds water or carbon dioxide ends up as frost on the side that never sees light. Rock and salt boil off by day and make clouds at night.
+
+Lava shines by itself (`Brine::glows_k`): the hottest part is open, and towards the shore plates of crust close it, with light in the cracks.
+
+`cargo run --release -p gravity-cosmos --example census -- 200 names` counts how many bodies of random systems have each of these, and names some to look at.
 
 ## Seas
 

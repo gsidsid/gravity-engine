@@ -4,51 +4,30 @@
 //! With a width in kilometres it draws that one window instead of four. `BARE`
 //! in the environment takes the clouds and the haze away.
 use gravity_cosmos::factory::Settings;
-use gravity_environment::planet::{Biome, Memo, Planet, globe::wave};
+use gravity_environment::planet::{Biome, Memo, Planet};
 use gravity_spatial::Vec3;
 
 const SIDE: usize = 480;
 
-/// How much of a deck of clouds is over a place, 0 to 1. Weather decides that in
-/// the game. Here winds along the latitudes draw out patches of noise.
-fn cloudy(planet: &Planet, n: Vec3, deck: usize, cover: f64) -> f64 {
-    let d = planet.definition();
-    let (r, seed) = (d.radius_m, d.seed ^ (0x51 + deck as u32 * 0x1f3));
-    let at = |k: f64| -> [f64; 3] { Vec3::new(n.x * r, n.y * r, n.z * r * k).into() };
-    let mut p = at(2.2);
-    for (salt, long, far) in [(900, 0.9, 0.22), (910, 0.3, 0.07), (920, 0.1, 0.022)] {
-        let sway: [f64; 3] =
-            std::array::from_fn(|c| far * r * wave(seed, salt + c as u32, p, long * r).v);
-        p = std::array::from_fn(|c| p[c] + sway[c]);
-    }
-    let mut v = 0.;
-    let (mut long, mut high) = (0.75, 1.);
-    for octave in 0..7 {
-        v += high * wave(seed, 930 + octave, p, long * r).v;
-        long *= 0.47;
-        high *= 0.6;
-    }
-    // The noise lies between about -1 and 1.
-    let edge = 1.15 - 2.1 * cover;
-    let k = ((v - edge) / 0.55 + 0.5).clamp(0., 1.);
-    let k = k * k * (3. - 2. * k);
-    // A closed sky still has streaks.
-    if cover > 0.9 {
-        k * (0.72 + 0.28 * (0.5 + 0.6 * v).clamp(0., 1.))
-    } else {
-        k
-    }
+/// How dark it is where the sun stands at this sine.
+fn night(sun: f64) -> f64 {
+    ((0.08 - sun) / 0.2).clamp(0., 1.)
 }
 
 /// Light and colour of the ground for one window, `None` beside the body.
-fn window(planet: &Planet, up: Vec3, wide_m: f64) -> Vec<Option<(f64, [f64; 3])>> {
+fn window(planet: &Planet, up: Vec3, wide_m: f64) -> Vec<Option<[f64; 3]>> {
     let radius = planet.definition().radius_m;
     let east = Vec3::z().cross(&up).normalize();
     let north = up.cross(&east);
     let step = wide_m / SIDE as f64;
     let veil = (planet.definition().veil.clone()).filter(|_| std::env::var("BARE").is_err());
     let veil = veil.as_ref();
-    let sun = (up * 0.45 - east + north * 0.35).normalize();
+    let facing = planet.definition().facing.is_some();
+    let sun = if facing {
+        Vec3::x()
+    } else {
+        (up * 0.45 - east + north * 0.35).normalize()
+    };
     let rows = |from: usize, by: usize| {
         let mut memo = Memo::default();
         let mut out = vec![];
@@ -64,8 +43,16 @@ fn window(planet: &Planet, up: Vec3, wide_m: f64) -> Vec<Option<(f64, [f64; 3])>
                         let far = (a * a + b * b).sqrt() - radius;
                         let thin = (-far / (0.012 * radius)).exp();
                         let sun = n.dot(&sun).max(0.);
-                        let lit = veil.over([0.; 3], [0.02, sun], |_| 0.);
-                        (thin * sun, lit)
+                        let hazy = veil.hazy(n);
+                        let lit = veil.over([0.; 3], [0.02, sun], |_| 0., [0., hazy]);
+                        let line = veil.haze.and_then(|h| h.aloft).map_or([0.; 3], |a| {
+                            // Heights shrink with the world, but for the eye not as far.
+                            let off = far / radius - 0.02 - 0.12 * a.height_m / radius;
+                            let k = a.shine * 0.8 * (-(off / 0.0035).powi(2)).exp() * sun.sqrt();
+                            a.hue.map(|v| v * k)
+                        });
+                        let own = veil.aurora(n).map(|v| 2.5 * v * thin * night(sun));
+                        std::array::from_fn(|c| thin * sun * lit[c] + line[c] + own[c])
                     });
                     out.push((y, x, glow));
                     continue;
@@ -99,6 +86,12 @@ fn window(planet: &Planet, up: Vec3, wide_m: f64) -> Vec<Option<(f64, [f64; 3])>
                     let away = (1. / (half * half) - 1.) / steep;
                     tone = tone.map(|c| c + (0.0045 / steep).min(0.6) * (-away).exp());
                 }
+                let mut own = [0.; 3];
+                if o.soil.heat > 0. && planet.definition().landform.is_some() {
+                    // Red where it is cool, yellow where it is fresh.
+                    let k = o.soil.heat;
+                    own = [1.5 * k * k, 0.55 * k.powi(4), 0.1 * k.powi(8)];
+                }
                 if let Some(veil) = veil {
                     // Slopes show less through thick air, which lights them from
                     // all sides.
@@ -110,10 +103,30 @@ fn window(planet: &Planet, up: Vec3, wide_m: f64) -> Vec<Option<(f64, [f64; 3])>
                     };
                     let ground = tone.map(|c| c * k);
                     let ways = [n.dot(&up), n.dot(&sun)];
-                    tone = veil.over(ground, ways, |i| cloudy(planet, n, i, veil.decks[i].cover));
+                    let seed = planet.definition().seed;
+                    let murk = [veil.dusty(seed, n), veil.hazy(n)];
+                    let clouds: Vec<f64> = (0..veil.decks.len())
+                        .map(|i| veil.cloudy(seed, n, i))
+                        .collect();
+                    tone = veil.over(ground, ways, |i| clouds[i], murk);
+                    // What shines below shows as far as light gets up.
+                    let up = |v: f64| veil.over([v; 3], [ways[0], 0.5], |i| clouds[i], murk);
+                    let (none, all) = (up(0.), up(1.));
+                    let (ring, shine) = (veil.aurora(n), veil.shine(n));
+                    own = std::array::from_fn(|c| {
+                        own[c] * (all[c] - none[c]).clamp(0., 1.)
+                            + ring[c] * night(n.dot(&sun))
+                            + shine[c] * (0.5 + 0.5 * ways[0])
+                    });
                     light = day;
                 }
-                out.push((y, x, Some((light, tone))));
+                // Starlight, so that the night side is not quite black.
+                let light = light + 0.025 * n.dot(&up).max(0.);
+                out.push((
+                    y,
+                    x,
+                    Some(std::array::from_fn(|c| light * tone[c] + own[c])),
+                ));
             }
         }
         out
@@ -162,7 +175,7 @@ fn main() {
     let mut exposure = 1. / (0.15 + pale);
     if planet.definition().veil.is_some() {
         let mut all: Vec<f64> = (views.iter().flatten().flatten())
-            .map(|(light, tone)| light * tone[1].max(tone[0]))
+            .map(|v| v[1].max(v[0]))
             .collect();
         all.sort_by(f64::total_cmp);
         exposure = 0.85 / all[all.len() * 97 / 100].max(0.02);
@@ -171,9 +184,8 @@ fn main() {
     for y in 0..SIDE {
         for view in &views {
             for pixel in &view[y * SIDE..(y + 1) * SIDE] {
-                let (light, tone) = pixel.unwrap_or_default();
+                let shown = pixel.unwrap_or_default().map(|v| exposure * v);
                 // Too bright for the picture is paler, not of another colour.
-                let shown = tone.map(|t| exposure * light * t);
                 let most = shown.iter().fold(1f64, |a, b| a.max(*b));
                 let k = most.powf(-0.8);
                 out.extend(shown.map(|t| (255. * (k * t).min(1.).sqrt()) as u8));

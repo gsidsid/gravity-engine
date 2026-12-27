@@ -3,10 +3,10 @@
 //! A vapour rises with the air, cools and condenses at the height where the air
 //! can hold no more of it. Each substance does so on its own, so one planet can
 //! have several kinds of cloud above each other.
-use super::{Body, Climate, Gas, Kind, Liquid, Made, Stock, chance};
+use super::{Body, Climate, Gas, Kind, Liquid, Made, Spin, Stock, chance, planet::HOT_AIR_K};
 use gravity_environment::{
     medium::Substance,
-    planet::{Deck, Haze, Veil},
+    planet::{Aloft, Aurora, Deck, Dust, Flow, Haze, Veil},
 };
 use rand::Rng;
 
@@ -93,13 +93,7 @@ impl Made {
             let most = l.substance().vapour_pa(ground_k) / air.pressure_pa;
             (most * (0.45 + 0.35 * wet)).min(1.)
         };
-        // Air that sees one side heated for ever piles its clouds up there.
-        let locked = if body.spin == super::Spin::Locked {
-            1.2
-        } else {
-            1.
-        };
-        let wet = |sea: f64| (0.18 + 0.5 * sea) * locked;
+        let wet = |sea: f64| 0.18 + 0.5 * sea;
         let water = match body.liquid {
             Some(Liquid::Water) => full(Liquid::Water, body.sea),
             _ if share(Gas::WaterVapour) > 0. => share(Gas::WaterVapour),
@@ -128,7 +122,8 @@ impl Made {
         // seas washes it out.
         let fumes = share(Gas::SulfurDioxide) > 0.001 || share(Gas::CarbonDioxide) > 0.5;
         let dry = body.liquid != Some(Liquid::Water) && !steam;
-        if fumes && dry && ground_k > 220. {
+        // Heat splits it again.
+        if fumes && dry && ground_k > 220. && upper_k(body) < 700. {
             let thick = (air.pressure_pa / 1e6).min(1.);
             add(Substance::SULFURIC_ACID, 2e-5, ACID, 0.25 + 0.9 * thick);
         }
@@ -156,12 +151,22 @@ impl Made {
             over * air.gases.iter().map(|(g, s)| s * tint(*g)[c]).sum::<f64>()
         };
         let h = air.scale_height_m;
+        // Vapour of sodium, potassium and metal oxides makes hot giants the darkest
+        // planets known, and leaves them a deep blue. The glow of the
+        // ground leaks through thick air in red, as it does on Venus in infrared.
+        let hot = ((body.place.bare_k - HOT_AIR_K) / 200.).clamp(0., 1.) * over.min(1.);
+        let shines = ((ground_k - 1000.) / 1500.).clamp(0., 1.) * over.min(1.);
         Some(Veil {
+            glow: [0.2, 0.05, 0.008].map(|v| v * shines * shines),
             decks,
             haze: self.haze(body, h, over),
+            flow: Some(self.flow(body)),
+            dust: self.dust(body, h),
+            aurora: self.aurora(body),
             gas_m: h,
             scatters: [0.045, 0.098, 0.22].map(|v| v * over * scatter),
             swallows: std::array::from_fn(swallow),
+            fumes: [0.95, 0.86, 0.52].map(|v| v * hot),
         })
     }
 
@@ -203,11 +208,109 @@ impl Made {
         })
     }
 
+    /// Winds. What turns fast, or is wide, has many belts (Rhines, 1975). What
+    /// hardly turns has one great flow from the equator to each pole.
+    fn flow(&self, body: &Body) -> Flow {
+        let mut dice = chance(self.settings.seed, body.id, "flow");
+        let days = body.spin_s.abs() / 86_400.;
+        let wide = body.radius_m / 6.371e6;
+        let belts = (6. * (wide / days).sqrt()).clamp(2., 18.);
+        // Storms need air that turns and warmth that differs, and wet air feeds them.
+        let fed = if body.liquid.is_some() { 1. } else { 0.4 };
+        let uneven = ((body.equator_k - body.pole_k) / 40.).clamp(0.2, 1.);
+        let turns = (2. / days).min(1.);
+        let storms = 8. * fed * uneven * turns * dice.gen_range(0.3..1.4);
+        Flow {
+            seed: dice.r#gen(),
+            belts,
+            uneven: ((0.25 + 0.035 * belts) * dice.gen_range(0.5..1.6)).min(1.),
+            storms: storms.round().clamp(0., 12.) as u8,
+            // About as wide as the winds turn within a day.
+            storm_rad: (0.19 * (6. / belts) * dice.gen_range(0.7..1.3)).clamp(0.06, 0.6),
+            // Moist air rises under the star. Rock and salt boil off there and only
+            // turn to cloud where the night cools them.
+            noon: match (faces_star(body), body.mean_k > 800.) {
+                (true, true) => -1.,
+                (true, false) => 1.,
+                _ => 0.,
+            },
+        }
+    }
+
+    /// Storms of dust on ground that has no sea to hold it down.
+    fn dust(&self, body: &Body, h: f64) -> Option<Dust> {
+        let air = body.air.as_ref()?;
+        let bare = body.liquid.is_none() && body.ice < 0.3 && body.kind == Kind::Rock;
+        // Under very thick air the wind at the ground only creeps.
+        if !bare || air.pressure_pa > 1.5e6 {
+            return None;
+        }
+        let mut dice = chance(self.settings.seed, body.id, "dust");
+        // In some years a storm grows until it covers all.
+        let cover = if dice.gen_bool(0.2) {
+            0.95
+        } else {
+            dice.gen_range(0.05..0.6)
+        };
+        Some(Dust {
+            top_m: 1.5 * h,
+            depth: dice.gen_range(1.5..6.),
+            cover,
+            hue: match body.stock {
+                Some(Stock::Carbon) => [0.16, 0.14, 0.13],
+                Some(Stock::Sulfur) => [0.72, 0.56, 0.2],
+                Some(Stock::Chlorine) => [0.78, 0.75, 0.68],
+                _ => [0.68, 0.4, 0.2],
+            },
+        })
+    }
+
+    /// A field from a molten core that turns, a star that blows, and a gas to shine.
+    fn aurora(&self, body: &Body) -> Option<Aurora> {
+        let air = body.air.as_ref()?;
+        let days = body.spin_s.abs() / 86_400.;
+        let core = body.activity * (body.mass_kg / super::EARTH_KG).sqrt() / days.max(0.3).sqrt();
+        if core < 0.12 {
+            return None;
+        }
+        let mut dice = chance(self.settings.seed, body.id, "aurora");
+        let share = |gas| air.gases.get(&gas).copied().unwrap_or(0.);
+        // Sunlight and wind of a star both thin out with distance.
+        let wind = body.place.light.clamp(0.02, 30.).powf(0.35);
+        let (lean, side) = (
+            dice.gen_range(0.05..0.5f64),
+            dice.gen_range(0.0..std::f64::consts::TAU),
+        );
+        let hue = [
+            (share(Gas::Oxygen) * 5., [0.18, 1., 0.32]),
+            (share(Gas::CarbonDioxide), [0.32, 0.5, 1.]),
+            (share(Gas::Nitrogen) * 0.6, [0.55, 0.3, 1.]),
+            (share(Gas::Hydrogen) * 1.5, [1., 0.25, 0.5]),
+            (share(Gas::SulfurDioxide) * 2., [0.3, 0.7, 1.]),
+            (share(Gas::Chlorine) * 2., [0.75, 1., 0.3]),
+            (0.01, [1., 0.6, 0.5]),
+        ];
+        let all: f64 = hue.iter().map(|h| h.0).sum();
+        let strong = (0.14 * wind * dice.gen_range(0.3..1.6)).min(0.6);
+        Some(Aurora {
+            axis: [lean.sin() * side.cos(), lean.sin() * side.sin(), lean.cos()],
+            // A strong wind pushes the ring towards the equator.
+            ring_rad: (0.34 * (wind / core.max(0.1)).powf(0.3)).clamp(0.2, 0.9),
+            wide_rad: 0.07,
+            glow: std::array::from_fn(|c| {
+                (strong * hue.iter().map(|(s, l)| s * l[c]).sum::<f64>() / all).min(1.)
+            }),
+        })
+    }
+
     /// Smoke from sunlight on the gases.
     fn haze(&self, body: &Body, h: f64, over: f64) -> Option<Haze> {
         let air = body.air.as_ref()?;
         let share = |gas| air.gases.get(&gas).copied().unwrap_or(0.);
-        let luck = chance(self.settings.seed, body.id, "haze").gen_range(0.6..1.5);
+        let luck = chance(self.settings.seed, body.id, "haze").gen_range(-1.0..1.0f64);
+        // How hard the star shines in the far ultraviolet, and how soon smoke
+        // clumps and falls, differ far more between worlds than their gases do.
+        let luck = (1.3 * luck).exp();
         // Oxygen burns it, water washes it out, and hydrogen stops the chains
         // from growing.
         let clean = 1. + 200. * share(Gas::Oxygen) + 6. * share(Gas::Hydrogen);
@@ -220,16 +323,57 @@ impl Made {
         let tar = share(Gas::Methane) + 0.1 * share(Gas::CarbonMonoxide);
         let tar = 5. * (tar / 0.05).sqrt() * over.min(1.4).sqrt() * light * washed / clean;
         let sulfur = share(Gas::SulfurDioxide) + share(Gas::HydrogenSulfide);
-        let sulfur = 3. * (sulfur / 0.25).sqrt() * light / clean;
+        // Sulfur stays a vapour where the air above is not cold enough.
+        let cold = 1. / (1. + (upper_k(body) / 265.).powi(8));
+        let sulfur = 4. * (sulfur / 0.25).sqrt() * light * cold / clean;
         let all = (tar + sulfur) * luck;
         // It comes from above, and stays where the air is thin and cold.
-        (all > 0.05 && body.climate != Climate::Molten).then(|| Haze {
+        if all <= 0.05 || body.climate == Climate::Molten {
+            return None;
+        }
+        let mut dice = chance(self.settings.seed, body.id, "hood");
+        // One great flow carries smoke to the pole that has winter: Titan. Where
+        // many belts stand in its way it stays where the sun makes it.
+        let carried = body.spin_s.abs() > 3. * 86_400.;
+        let tilt = body.seasons.tilt_deg;
+        let season = dice.gen_range(-1.0..1.0) * (tilt.to_radians().sin().abs() + 0.15);
+        let poles = [season, -season].map(|s: f64| {
+            if carried {
+                (0.6 + 3. * s).max(-0.5)
+            } else {
+                (-0.75 + 0.8 * s).clamp(-1., 0.)
+            }
+        });
+        let hue: Light =
+            std::array::from_fn(|c| (tar * TAR[c] + sulfur * YELLOW[c]) / (tar + sulfur));
+        // Smoke that floats for long under a harsh star cooks from cream over
+        // orange to a dark brick red, and with little hydrogen left to soot.
+        let cooked = dice.gen_range(0.35..2.1) * light.max(0.6);
+        let soot = if body.stock == Some(Stock::Carbon) {
+            0.45
+        } else {
+            1.
+        };
+        let hue = hue.map(|v| v.powf(cooked) * soot);
+        Some(Haze {
+            poles,
+            // Small grains far up scatter blue light. Below them warm air is clear.
+            aloft: (all > 0.25).then(|| Aloft {
+                height_m: h * dice.gen_range(7.0..12.0),
+                shine: dice.gen_range(0.25..0.9),
+                hue: std::array::from_fn(|c| 0.4 * hue[c] + 0.6 * [0.45, 0.55, 0.9][c]),
+            }),
             base_m: 0.,
             top_m: 6. * h,
             depth: [0.55, 1., 1.9].map(|c| c * all),
-            hue: std::array::from_fn(|c| (tar * TAR[c] + sulfur * YELLOW[c]) / (tar + sulfur)),
+            hue,
         })
     }
+}
+
+/// Whether its star never moves in its sky.
+pub(super) fn faces_star(body: &Body) -> bool {
+    body.spin == Spin::Locked && body.parent.is_none()
 }
 
 /// How well a molecule scatters light, against the air of the Earth.

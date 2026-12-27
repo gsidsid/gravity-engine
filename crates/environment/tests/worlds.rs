@@ -124,6 +124,7 @@ impl World {
             places: vec![],
             seasons: None,
             veil: None,
+            facing: None,
         }
     }
 

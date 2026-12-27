@@ -76,6 +76,7 @@ fn world(seed: u32) -> Definition {
         places: vec![],
         seasons: None,
         veil: None,
+        facing: None,
     }
 }
 
