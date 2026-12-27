@@ -21,6 +21,7 @@ import { skyline } from './pavement/sections'
 import { palette } from './pavement/surface'
 import { paving } from './pavement/courts'
 import { footprints } from './pavement/survey'
+import type { Approach } from './promenade/returns'
 
 export { paving }
 
@@ -139,7 +140,7 @@ function barrier(g:Works,theme:PortTheme,close:boolean){
  }
 }
 
-export function levels(streets:Streets,city:Capital,theme:PortTheme,blocks:Float32Array,mouths=sills(city),roads:readonly Road[]=[]){
+export function levels(streets:Streets,city:Capital,theme:PortTheme,blocks:Float32Array,mouths=sills(city),roads:readonly Road[]=[],yards?:(i:number)=>Approach[]){
  const bases=new Map<number,[number,number,number][]>()
  const hang=vaultDistricts(streets,city,theme)
  for(const [id,[i,x,z]] of (city.bearings??[]).entries()){
@@ -213,7 +214,7 @@ export function levels(streets:Streets,city:Capital,theme:PortTheme,blocks:Float
    if(distance<965&&eye.y>y-38){
      // Contact shade and approaches now belong to specific street
      // addresses. The reusable surveyed avenue stays until this is ready.
-     const top=streets.part('paving '+i,g=>paving(g,theme,u,v,mask,plaza,type,footprints(city,w),w[11]),true)
+     const top=streets.part('paving '+i,g=>paving(g,theme,u,v,mask,plaza,type,footprints(city,w),w[11],yards?.(i)),true)
      if(streets.request(top,distance)){
        streets.stand(top,x,y,z,c,s)
        covered=true

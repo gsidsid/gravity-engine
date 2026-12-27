@@ -9,6 +9,33 @@ import { type Footprint, setback } from './survey'
 import { course, lay } from './finish'
 import { service } from './utilities'
 import type { PortTheme } from '../../berths/reserve'
+import type { Approach } from '../promenade/returns'
+
+// Set the dressed stone into the street mesh, including the line of
+// drainage and the ends of the path. Never float a second surface
+// over an existing floor. An installed court has already reserved the
+// complete route to the cross street or the outer walk (or both).
+function returnWalk(d:Inlay,p:Paint,dx:number,dz:number,sites:readonly Approach[]) {
+  for(const {pad,walk,utility} of sites){
+    if(pad.x*dx<=0 || pad.z*dz<=0)continue
+    const x=dx*pad.x, z=dz*pad.z, a=dx*walk.x,b=dz*walk.z
+    const tint=utility?mix(p.asphalt,p.paver,.39):mix(p.walk,p.trim,.25)
+    d.cut(octagon(x,z,pad.u,pad.v,1.34),mix(tint,p.shade,.45),finish.drainage)
+    d.cut(octagon(x,z,pad.u-.19,pad.v-.19,1.25),tint,finish.nonslip)
+    d.cut(octagon(a,b,walk.u,walk.v,.43),mix(tint,p.seam,.38),finish.nonslip)
+    d.cut(octagon(a,b,walk.u-.185,walk.v-.185,.31),tint,finish.nonslip)
+    const along=walk.u>walk.v
+    const stripe=(q:number,r:number):[number,number]=>along?[a+q,b+r]:[a+r,b+q]
+    const center=along?x-a:z-b
+    const width=(along?pad.u:pad.v)-1.33
+    d.stroke(stripe(center-width,1.138),stripe(center+width,1.138),.197,p.trim,course.stud)
+    // Recessed wayfinding lights mark only the two corners of a venue.
+    for(const k of hands) {
+      const at=center+width*k
+      d.stroke(stripe(at-k*1.18,1.138),stripe(at,1.138),.114,utility?p.caution:p.lamp,finish.guide)
+    }
+  }
+}
 
 // A foundation is shaded by its own building. Splitting at both edges of
 // the shaded band prevents a dark wash from spreading across an open court.
@@ -101,6 +128,7 @@ function court(
   use: number,
   phase: number,
   theme: PortTheme,
+  sites: readonly Approach[],
 ) {
   const cutX = u / 28,
     cutZ = v / 17
@@ -206,6 +234,7 @@ function court(
       )
     }
   }
+  returnWalk(d,p,dx,dz,sites)
   apronJoints(d, p, street, end, phase)
   thresholds(d, p, leases, street, cross, use)
   service(d, p, theme, dx * dz < 0, street, phase === 1)
@@ -288,6 +317,7 @@ export function paving(
   use = 1,
   lots: readonly Footprint[] = [],
   seed = 0,
+  sites: readonly Approach[] = [],
 ) {
   const p = palette(theme)
   if (civic) return plaza(g, p, u, v, lots)
@@ -310,6 +340,7 @@ export function paving(
         use,
         !!(seed & 8) === hand * side > 0 ? 1 : 0,
         theme,
+        sites,
       )
   }
 }

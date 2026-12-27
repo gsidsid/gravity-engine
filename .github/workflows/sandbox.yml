@@ -1,4 +1,4 @@
-name: Capital activities study
+name: Capital seats study
 on:
   workflow_dispatch:
 permissions:
@@ -38,6 +38,14 @@ jobs:
           run-id: 52082892120
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Inner and outer
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/orbits/network.mjs "$MISSION" live globe json | tee network.txt
+          node tools/capital/orbits/extent.mjs live.json | tee extent.txt
+          node tools/capital/orbits/supports.mjs "$MISSION" saved globe | tee supports.txt
+          node tools/capital/stackskin/rhythm.mjs live.json |tee rhythm.txt
       - name: Measure active placements
         if: success() || failure()
         shell: bash
@@ -67,7 +75,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: activities-${{ matrix.mission }}
+          name: seats-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

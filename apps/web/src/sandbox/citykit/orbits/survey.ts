@@ -58,12 +58,15 @@ function structure(path:Loop,land:District) {
 }
 
 function surveyBelt(city:Capital,land:District,outer:boolean,trunks?:ReadonlySet<number>){
-  let chosen:Orbit|undefined,score=Infinity
+  let chosen:Orbit|undefined,score=Infinity,clearSpan=Infinity
   // A long flight across an empty support aisle can often be avoided
   // by taking the adjacent bench. Retain the existing cuts, slope and
   // airfield checks on each proposal. Stop at the first well-supported
   // line with the common arterial whenever one is available.
-  for(const shift of [0,-640,765]){
+  for(const shift of [0,-640,765,345]){
+    // Only split the distance to the outer bench where all ordinary
+    // solutions would still need a very long unsupported crossing.
+    if(shift===345&&(!outer||!chosen||clearSpan<=1140))break
     const course=alignment(city,land,outer,trunks,shift)
     if(!course)continue
     const route=structure(course,land)
@@ -76,7 +79,7 @@ function surveyBelt(city:Capital,land:District,outer:boolean,trunks?:ReadonlySet
     const common=!outer||route.joints.some(g=>trunks?.has(g.road))
     const cost=Math.max(0,longest-1090)/125+(common?0:2)+
       Math.max(0,3-route.joints.length)*2-.12*Math.min(10,route.joints.length)
-    if(cost<score){score=cost;chosen=route}
+    if(cost<score){score=cost;chosen=route;clearSpan=longest}
     if(longest<=1090&&common&&route.joints.length>=3)break
   }
   return chosen
