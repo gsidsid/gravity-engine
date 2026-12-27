@@ -121,7 +121,7 @@ export function portSeen(world:WorldKey):WorldKey|undefined{
  if(!world.town)return
  if(!world.globe)return {theme:world.theme,seed:world.seed,port:true}
  const port=portNear(world.place!)!
- return {theme:port.layout,seed:world.seed,port:true,place:port.place,globe:true}
+ return {theme:port.layout,seed:world.seed,port:true,place:port.place,globe:true,...world.day?{day:world.day}:{}}
 }
 type Site={mission:string,seed?:number,place?:Place,globe?:true,day?:number}
 /** The engine takes no later start than this. */

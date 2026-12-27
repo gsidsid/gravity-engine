@@ -60,7 +60,10 @@ fn read_chart(bytes: &[u8], key: WorldKey) -> Result<Ready, String> {
         serde_json::from_slice(header).map_err(|e| e.to_string())?;
     let data = &bytes[start..];
     let count = data.len() / ROW;
-    if at != key || version != FORMAT || decks.len() != town.landings.len()
+    // Roads and leases are static. A globe flight on a later day has a
+    // different weather key, but still uses its own live terrain chart.
+    let matches = at == key || (key.globe && at == WorldKey { day: 0, ..key });
+    if !matches || version != FORMAT || decks.len() != town.landings.len()
         || data.len() % ROW != 0 || count == 0 || count > 2_000_000
     {
         return Err(bad());
@@ -97,6 +100,11 @@ pub fn lay_city(input: &str, bytes: &[u8]) -> Result<(), String> {
     let key: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
     if !key.port || bytes.len() > 192 * 1024 * 1024 {
         return Err("invalid port package".to_string());
+    }
+    // A recently visited port can still be in the live world cache.
+    // Decoding again would leave another full copy waiting for a cache miss.
+    if crate::planet::LAST.with_borrow(|worlds| worlds.iter().any(|world| world.key == key)) {
+        return Ok(());
     }
     let chart = read_chart(bytes, key)?;
     READY.set(Some(chart));
@@ -142,6 +150,18 @@ mod tests {
         assert_eq!(ready.town.roof(-12., 35., 0., 0.), 20.);
         assert_eq!(ready.package(key).unwrap(), payload);
         assert!(!ready.restore_boroughs(key));
+    }
+
+    #[test]
+    fn a_static_city_adopts_the_live_flight_day_only_on_its_own_globe() {
+        let (key, original) = example();
+        let payload = original.package(key).unwrap();
+        let later = WorldKey { day: 78, ..key };
+        let chart = read_chart(&payload, later).unwrap();
+        assert_eq!(chart.key, later);
+        assert!(read_chart(&payload, WorldKey { globe: false, ..later }).is_err());
+        assert!(read_chart(&payload, WorldKey { place: None, ..later }).is_err());
+        assert!(read_chart(&payload, WorldKey { seed: 701, ..later }).is_err());
     }
 
     #[test]

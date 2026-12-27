@@ -48,3 +48,52 @@ test('an interrupted, stale or incomplete release leaves the procedural planner 
   send.mock.mockImplementation(async () => { throw new Error('offline') })
   assert.equal(await releasedCity('port', ready), undefined)
 })
+
+test('a nearby chart uses the visible port and shares the current terrain cuts across its workers', async (t) => {
+  const { worldFor, siteFor } = await import('../src/sandbox/simulation/worlds.ts')
+  const { keepRoads, packageKey, roadsOf, roadSite } = await import('../src/sandbox/simulation/roadPlan.ts')
+  const { foresee, summon } = await import('../src/sandbox/view/crew.ts')
+  const mission = 'snowport'
+  const home = worldFor({ mission, ...siteFor(mission) })
+  const day = 78
+  const [lat, lon] = home.place
+  const near = worldFor({ mission: 'dune', place: [lat + 18_000, lon], globe: true, day })
+  assert.equal(near.town, true)
+  const port = roadSite(near)
+  assert.deepEqual(port, { ...home, day })
+  assert.equal(packageKey(port), JSON.stringify(home))
+  assert.equal(roadSite(worldFor({ mission: 'dune' })), undefined)
+  assert.deepEqual(roadSite(port), port)
+  const workers = []
+  const previous = globalThis.Worker
+  globalThis.Worker = class {
+    jobs = []
+    constructor() { workers.push(this) }
+    postMessage(q) { this.jobs.push(q) }
+    terminate() {}
+  }
+  t.after(() => { globalThis.Worker = previous })
+  keepRoads({ world: home, numbers: Float64Array.of(-1) })
+  assert.equal(roadsOf(port), undefined)
+  foresee(near)
+  assert.ok(workers.length >= 3)
+  for (const { jobs } of workers) {
+    assert.equal(jobs[0].kind, 'roads')
+    assert.equal(jobs[0].plan, undefined)
+    assert.deepEqual(jobs[0].world, port)
+    assert.deepEqual(jobs[1].world, near)
+  }
+  const numbers = Float64Array.of(1, 2, 3)
+  keepRoads({ world: port, numbers })
+  assert.equal(roadsOf({ ...port, place: near.place }), undefined)
+  assert.equal(roadsOf({ ...port, globe: undefined }), undefined)
+  const crew = summon(near, () => {}, assert.fail)
+  await Promise.resolve()
+  for (const { jobs } of workers) {
+    const plans = jobs.filter(q => q.kind === 'roads')
+    assert.equal(plans.length, 2)
+    assert.deepEqual(plans[1].world, port)
+    assert.deepEqual(plans[1].plan, numbers)
+  }
+  crew.dispose()
+})

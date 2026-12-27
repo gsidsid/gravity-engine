@@ -6,7 +6,7 @@ import {emptySeat,grain,soilBytes,seating,type Region,type Spot,type SurveyReque
 import type {Groundwork} from '../land/groundwork.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
 import {sameChart} from '../simulation/stations.ts'
-import {roadsOf} from '../simulation/roadPlan.ts'
+import {roadSite,roadsOf} from '../simulation/roadPlan.ts'
 
 /** Lower goes first. The pictures of rock and soil are one long job that the
  * ground can't be drawn without. Tiles are on screen, the ground under plants
@@ -127,7 +127,8 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    }
  }
  const leaving=new Set<Worker>()
- const roads=first.port?roadsOf(first):undefined
+ const source=roadSite(first)
+ const roads=source?roadsOf(source):undefined
  // Only the flight worker needs the lease book and every tower. Terrain
  // workers need the surveyed perimeter of each block for foliage and rubble.
  let site:SitePlan|undefined
@@ -136,9 +137,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    const capital=site?.capital
    const blocks=site?JSON.stringify(capital?{...site,capital:{...capital,houses:[],frontage:[],bearings:[],vaults:[],plinths:[],
      wards:capital.wards.map(row=>[...row.slice(0,8),0,0,row[10],row[11]])}}:site):undefined
-   return {world,kind:'roads',plan:plan?plan.numbers:plan,terrain:plan?.terrain,blocks}
+   return {world:source??world,kind:'roads',plan:plan?plan.numbers:plan,terrain:plan?.terrain,blocks}
  }
- const paving=first.port&&(roads||blind)?pavingFor(roads):undefined
+ const paving=source&&(roads||blind)?pavingFor(roads):undefined
  for(let i=0;i<size;i++){
    const worker=new Worker(new URL('./landscape.worker.ts',import.meta.url),{type:'module'})
    const h:typeof hands[number]={worker,busy:0}
@@ -169,8 +170,8 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
   meet(){
     if(!blind)return
     blind=false
-    if(world.port&&!roads){
-      const plan=pavingFor(roadsOf(world)??null)
+    if(source&&!roads){
+      const plan=pavingFor(roadsOf(source)??null)
       // A retiring worker may still be waiting for the road plan of a cache miss.
       for(const worker of [...hands.map(h=>h.worker),...leaving])
         worker.postMessage(plan)

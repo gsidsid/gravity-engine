@@ -23,6 +23,7 @@ import {collide} from './solid.ts'
 import type {HullShape} from '../vessel/shape.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
 import {releasedCity,releasedRoads,storeRoads,takeRoads} from './releasedRoads.ts'
+import {packageKey,roadSite} from './roadPlan.ts'
 
 const ready=init()
 // A slow port download must not let subsequent controls run before reset.
@@ -575,10 +576,14 @@ function configure(t:Tick,command:Extract<Request,{kind:'systems'}>):Tick{
 let paved=''
 /** The road plan of a port, once when its world is new here. */
 function newRoads(setup:Setup){
- const world=worldFor(setup),key=world?.port?JSON.stringify(world):''
- if(key===paved)return
- paved=key
- return world&&key?{world,numbers:planned_roads(key),terrain:terrain_plan(key),site:site_plan(key),upperDeck:upperDeck(setup)}:undefined
+ const at=worldFor(setup),world=roadSite(at),key=world?JSON.stringify(world):''
+ // A terminal can be seen from the next chart, but its landing services
+ // become available only on arrival at the port itself.
+ const visit=at?.town?'near'+key:key
+ if(visit===paved)return
+ paved=visit
+ return world?{world,numbers:planned_roads(key),terrain:terrain_plan(key),site:site_plan(key),
+   upperDeck:at?.port?upperDeck(setup):undefined}:undefined
 }
 function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
  goTo(q.kind==='restore'?q.save:q.kind==='reset'||q.kind==='setup'?q.setup:q.kind==='plan'&&q.snapshot?q.snapshot.setup:now?.setup)
@@ -632,9 +637,10 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
 async function roadsFor(q:Exclude<Request,{kind:'trees'}>){
  const setup=q.kind==='reset'?q.setup:q.kind==='restore'?q.save:undefined
  if(!setup)return ready
- const world=worldFor(setup),key=world?.port?JSON.stringify(world):''
- if(!world||!key||key===looked){looked=key;return ready}
- const [city,roads]=await Promise.all([releasedCity(key,ready),releasedRoads(key,ready),ready])
+ const world=roadSite(worldFor(setup)),key=world?JSON.stringify(world):''
+ if(!world||key===looked){looked=key;return ready}
+ const baked=packageKey(world)
+ const [city,roads]=await Promise.all([releasedCity(baked,ready),releasedRoads(baked,ready),ready])
  if(city){
    try{lay_city(key,city)}catch{/* Unsupported charts are rebuilt on demand. */}
  }
