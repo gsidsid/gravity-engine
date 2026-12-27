@@ -1,4 +1,4 @@
-import { canopyGLSL, plantSnowGLSL } from '../light/canopy.ts'
+import { canopyGLSL, cornerHeapGLSL, plantSnowGLSL } from '../light/canopy.ts'
 import { splice, spliced, before } from '../light/splice.ts'
 import { swayGLSL } from './sway.ts'
 import { bent, held, highest, levels, loose, sides, tallest, widest } from './far.ts'
@@ -40,21 +40,21 @@ export const standIn = 32768
 export const burden = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', swayGLSL + 'varying vec3 ladenAt,ladenEye;\n'),
+      before('void main(){', swayGLSL + cornerHeapGLSL + 'varying vec3 ladenAt;varying float ladenHeap;\n'),
       // A felled tree lies still.
       ['q.xz+=h*h*direction*bend;', 'if(form.w<=0.)sway(q,(world*vec4(p,1.)).xyz,origin.w,seed,habit.z);'],
       ['q.y+=leafy*.008*bend*17.*sin(h*39.+prevailing.z*3.+seed);', ''],
-      ['  pLocal=p;', '  pLocal=p;ladenAt=(world*vec4(p,1.)).xyz;ladenEye=eye;'],
+      ['  pLocal=p;', '  pLocal=p;ladenAt=(world*vec4(p,1.)).xyz;ladenHeap=laden.x>.002?snowHeapAt(ladenAt+ladenPlace.xyz):0.;'],
     ]),
     fragmentSource: splice(fragmentSource, [
-      before('\nvarying vec4 organ;', '\n' + canopyGLSL + plantSnowGLSL + 'varying vec3 ladenAt,ladenEye;'),
+      before('\nvarying vec4 organ;', '\n' + canopyGLSL + plantSnowGLSL + 'varying vec3 ladenAt;varying float ladenHeap;'),
       [
         'gSun=illumination.r*bough.x;',
         `{
   bool leafy=scale.x>.5;
   // gN is the side of this leaf or needle that is seen.
   // Its own tilt counts little: the heap on the bough lies over many of them.
-  vec3 up=leafy?vec3(gN.x*.3,clamp(.22+.25*gN.y+.62*snowHeap(ladenAt),-1.,1.),gN.z*.3):n;
+  vec3 up=leafy?vec3(gN.x*.3,clamp(.22+.25*gN.y+.62*ladenHeap,-1.,1.),gN.z*.3):n;
   float hold=leafy?.8:.3;
   if(laden.x+laden.y>.002&&snowPlant(ladenAt,up,leafy?.4+.6*scale.w:0.,hold,.85*(1.-smoothstep(.06,.42,bough.y)),gTone,gRough,gN)>.6)gKind=1.;
  }

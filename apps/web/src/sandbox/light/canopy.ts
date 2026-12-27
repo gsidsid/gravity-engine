@@ -91,11 +91,7 @@ export class Canopy {
   }
 }
 
-/** `float snowLoad(world, hold, shelter)` for vertex and fragment shaders: what
- * this leaf or spray carries, 0 to 1. Branches bend by it. */
-export const canopyGLSL = String.raw`
-uniform vec4 laden,ladenPlace,ladenTone;
-uniform vec4 ladenScars[${scarLimit}];
+const noiseGLSL = String.raw`
 float ladenHash(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
 float ladenNoise(vec3 p){
   vec3 i=floor(p),f=p-i;f=f*f*(3.-2.*f);
@@ -105,6 +101,24 @@ float ladenNoise(vec3 p){
   a=mix(a,b,f.z);
   return mix(mix(a.x,a.y,f.x),mix(a.z,a.w,f.x),f.y);
 }
+`
+const heapGLSL = String.raw`
+float snowHeapAt(vec3 site){
+  float heap=ladenNoise(site*vec3(1.7,3.9,1.7)+ladenNoise(site*.8)*2.)*.68+ladenNoise(site*vec3(4.3,8.1,4.3)+9.)*.32;
+  return clamp((heap-.5)*3.4,-1.,1.);
+}
+`
+/** Leaves hold snow together: long heaps along the tops of the boughs, bare and
+ * dark below each. `snowHeapAt(world+ladenPlace.xyz)` is -1 to 1 for the place.
+ * For the vertex shader of near trees: worked out per pixel it made Apple's
+ * cards draw small plants in black and glowing blue, even without snow. */
+export const cornerHeapGLSL = 'uniform vec4 ladenPlace;' + noiseGLSL + heapGLSL
+/** `float snowLoad(world, hold, shelter)` for vertex and fragment shaders: what
+ * this leaf or spray carries, 0 to 1. Branches bend by it. */
+export const canopyGLSL = String.raw`
+uniform vec4 laden,ladenPlace,ladenTone;
+uniform vec4 ladenScars[${scarLimit}];
+` + noiseGLSL + String.raw`
 float snowLoad(vec3 world,float hold,float shelter){
   if(laden.x<=.002)return 0.;
   vec3 site=world+ladenPlace.xyz;
@@ -145,14 +159,11 @@ float caught(vec3 at,float above,float flat_){
 /** `float snowPlant(...)` for the fragment shader, after canopyGLSL. Whitens
  * what faces up and returns the share covered, 0 to 1. Above about .6 light no
  * longer passes through the leaf, so the surface is a solid one (kind 1). */
-export const plantSnowGLSL = String.raw`
-// Leaves hold snow together: long heaps along the tops of the boughs, bare and
-// dark below each. -1 to 1 for the place, 0 where a heap is smaller than a pixel.
+export const plantSnowGLSL = heapGLSL + String.raw`
+// The same per pixel, for distant trees: 0 where a heap is smaller than a pixel.
 float snowHeap(vec3 world){
-  vec3 site=world+ladenPlace.xyz;
   float px=max(length(dFdx(world)),length(dFdy(world)));
-  float heap=ladenNoise(site*vec3(1.7,3.9,1.7)+ladenNoise(site*.8)*2.)*.68+ladenNoise(site*vec3(4.3,8.1,4.3)+9.)*.32;
-  return clamp((heap-.5)*3.4,-1.,1.)*(1.-smoothstep(.12,.4,px));
+  return snowHeapAt(world+ladenPlace.xyz)*(1.-smoothstep(.12,.4,px));
 }
 float snowPlant(vec3 world,vec3 normal,float share,float hold,float shelter,inout vec3 tone,inout float rough,inout vec3 n){
   vec3 site=world+ladenPlace.xyz;
