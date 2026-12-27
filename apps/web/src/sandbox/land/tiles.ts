@@ -2,6 +2,7 @@ import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { departureFamilies, firstView, skyline } from './departure.ts'
 import { packedFields } from './tileFields.ts'
+import { permits, type Climate } from './climate.ts'
 import { GroundBounds } from './bounds.ts'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
@@ -72,6 +73,7 @@ type Node = TileKey & {
   low: number
   high: number
   mesh?: Mesh
+  climate?: Climate
   bytes?: number
   border?: [Corner, Corner, Corner, Corner]
   /** Heights at the vertices, row by row. */
@@ -105,6 +107,7 @@ export function createTiles(
   survey?: Survey & {port?: boolean},
   geometry?: SurveyGrid,
   lens?: () => number,
+  alternate?: { climate: Climate, material: Material, available(): boolean },
 ) {
   const top = surveyLevel(survey?.port)
   const engine = scene.getEngine()
@@ -180,8 +183,8 @@ export function createTiles(
   }
   const byMesh = new Map<unknown, Node>()
   const bind = (mesh: unknown) => {
-    const effect = material.getEffect(),
-      n = byMesh.get(mesh)
+    const n = byMesh.get(mesh)
+    const effect = (n?.mesh?.material ?? material).getEffect()
     if (!effect) return
     const source = n && !n.position ? n.drawn?.source : undefined
     effect.setFloat2?.('surfaceAt', source?.[0] ?? -1, source?.[1] ?? -1)
@@ -191,6 +194,10 @@ export function createTiles(
     effect.setFloat4('eased', weight(a), weight(b), weight(c), weight(d))
   }
   let bound = material.onBindObservable.add(bind)
+  let seasonal = alternate?.material.onBindObservable.add(bind)
+  function surface(n: Node) {
+    return alternate && n.climate === alternate.climate ? alternate.material : material
+  }
 
   const nameOf = (level: number, x: number, z: number) => `${level}:${x}:${z}`
   function node(level: number, x: number, z: number, parent?: Node) {
@@ -364,7 +371,16 @@ export function createTiles(
       burnt: cut('burnt', d.burnt),
     }
     fields(own)
-    const fade = (parent?: Covers) => fields(coarsened(n, own, parent))
+    const fade = (parent?: Covers) => {
+      const far = coarsened(n, own, parent)
+      fields(far)
+      // An early child cannot speak for a parent that has not arrived.
+      // Keep the outer bands on the general shader throughout the flight.
+      if (parent && n.level < 4 && alternate?.available() && permits(alternate.climate, own, far))
+        n.climate = alternate.climate
+      else n.climate = undefined
+      mesh.material = surface(n)
+    }
     // Excavated vertices use the interpolated attributes above. In particular
     // the level read by exp2 must stay a real level even at a cut edge.
     const coarse = hole || n.provisional ? undefined : nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers
@@ -1330,11 +1346,14 @@ export function createTiles(
     // Same physical chart, same excavation, same axis profile. Retain all
     // sibling groups (including retiring ones), the live morph and atlas
     // slots, and every request in flight. Only the light survey moved.
-    recenter(next: TransformNode, slopes: Material, window: NonNullable<typeof survey>, field: SurveyGrid) {
+    recenter(next: TransformNode, slopes: Material, window: NonNullable<typeof survey>, field: SurveyGrid, local?: typeof alternate) {
       if (!ledger?.axis || disposed || provisional.size) throw Error('Cannot reparent this terrain')
       material.onBindObservable.remove(bound)
       root = next
       material = slopes
+      seasonal?.remove()
+      alternate = local
+      seasonal = alternate?.material.onBindObservable.add(bind)
       bound = material.onBindObservable.add(bind)
       survey = window
       geometry = field
@@ -1342,7 +1361,7 @@ export function createTiles(
       for (const n of nodes.values()) {
         if (!n.mesh) continue
         n.mesh.parent = root
-        n.mesh.material = material
+        n.mesh.material = surface(n)
       }
     },
     get movable() { return !disposed && !!ledger?.axis && !provisional.size && !opening },
@@ -1428,6 +1447,7 @@ export function createTiles(
       grid?.dispose()
       engine._releaseBuffer(index)
       gpuBytes = 0
+      seasonal?.remove()
       material.onBindObservable.remove(bound)
     },
   }

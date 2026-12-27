@@ -215,9 +215,16 @@ vec3 tundra(vec2 p,float moist,float dry,float px){
 }
 
 // What the climate says about a place. The mean of the whole year, in kelvin.
+#ifdef WARM_TILE
+// Only frost thresholds use these functions. Every threshold is at or
+// below 277 K, even at a shared edge with a coarser neighbour.
+float yearly(){return 277.5;}
+float glacial(){return 0.;}
+#else
 float yearly(){return 200.+127.5*lasting.w;}
 // Share of old ice below the snow: where more falls than melts, for ever.
 float glacial(){return smoothstep(.3,.8,lasting.y)*(1.-smoothstep(.3,.7,dry.w));}
+#endif
 // Share of ground that stays frozen below, and is level and soft enough to crack.
 float frozen(float grade){
   return (1.-smoothstep(264.,271.,yearly()))*(1.-smoothstep(.012,.05,grade))*(1.-smoothstep(.25,.7,dry.w))*(1.-.9*sat(lasting.z));
