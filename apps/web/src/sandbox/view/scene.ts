@@ -5,6 +5,7 @@ import {delivered} from '../optics/nozzles'
 import {liftN} from '../flightdeck/regulation'
 import type {Vibration} from '../transmission'
 import {drawable} from './reveal'
+import {look,sharpen} from './detail'
 import {access, dockTime, selectedStand} from '../berths/operations'
 import {Engine} from '@babylonjs/core/Engines/engine'
 import {climate} from '../light/climate'
@@ -24,6 +25,7 @@ import {takeTurns} from './compile'
 import {askForCopies,warm} from './rehearse'
 import {advance,finish,wait,type Built,type Slices} from './slices'
 import {Mesh} from '@babylonjs/core/Meshes/mesh'
+import {createHandover} from './handover'
 import {captureHorizon} from '../vessel/environment'
 import {createEffects} from '../particles'
 import {createWreckage} from '../particles/wreckage'
@@ -40,14 +42,14 @@ import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
 import {offsetOn,sameChart} from '../simulation/stations'
-import {sunOver} from '../simulation/sun'
-import type {WorldKey} from '../simulation/worlds'
+import {sunAt,sunOver} from '../simulation/sun'
+import {orbitsGlobe,type WorldKey} from '../simulation/worlds'
 import {createSurface,surfaceLens} from './surface'
 import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
 import {createShadows} from './shadows'
 import {createPlanet} from './planet'
-import {ringSun} from '../aloft/ringed'
+import {atRest,ringSun} from '../aloft/ringed'
 import {createRadiance} from './radiance'
 import {calm} from './reader'
 import {bindNavigation,navigation,smooth,type Band} from './navigation'
@@ -156,6 +158,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  canvas.dataset.lighting=lumen?'traced':'hybrid'
  lumen?.setQuality(params.get('quality')??'balanced')
  if(lumen)lumen.view=Number(params.get('buffer')??0)
+ // `sharpness=1` in the address draws everything until it is too small to see.
+ if(params.has('sharpness'))sharpen(Number(params.get('sharpness')))
  // `glow=off` in the address leaves out the light of lamps in the air.
  if(lumen)lumen.haze.on=params.get('glow')!=='off'
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
@@ -218,6 +222,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  }
  let ctrl:Controls={view:'flight',camera:'track',pod:'freight',power:0,running:true,shield:0}
  let form:Controls['hull']
+ const handover=createHandover()
+ // Whether the drawn ground stands, and whether the planet has its maps, as of the last frame.
+ let landed=false,mapped=false
  let loaded='',previousView='',elapsed=0,previous=performance.now(),ready=false
  let oldMap=false,forceFocus=true,priorBand:Band='ship'
  let exterior:Lens={alpha:2.28,beta:1.08,radius:60,roll:-.88,fov:.72}
@@ -228,8 +235,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    sample?.setup.mission==='landing'?'land':sample?.setup.mission==='entry'?'reentry':surfaceView()
  /** Towards the sun. A place has the sun of its latitude and season. In a
   * development build `window.__sun` sets another. */
- const daylight=(horizon:ReturnType<typeof local>,world:WorldKey|undefined,light:number,time=0)=>world||sample?.setup.mission==='rings'?from(import.meta.env.DEV&&(window as unknown as {__sun?:Triple}).__sun||(world?sunOver(world,time):horizon.project(ringSun))).normalize():
-   V.Lerp(from(horizon.project([-.17844,.63086,.7551])),new V(.55,.68,-.48),light).normalize()
+ const daylight=(horizon:ReturnType<typeof local>,world:WorldKey|undefined,light:number,time=0)=>world&&!orbitsGlobe(sample!.setup.mission)||sample?.setup.mission==='rings'?from(import.meta.env.DEV&&(window as unknown as {__sun?:Triple}).__sun||(world?sunOver(world,time):horizon.project(ringSun))).normalize():
+   V.Lerp(from(horizon.project([-.17844,.63086,.7551])),world||sample?.setup.globe&&light<1?from(world?sunOver(world,time):sunAt(Math.asin(clamp(horizon.up[2],-1,1)),time)):new V(.55,.68,-.48),light).normalize()
  const enter=(lens:Lens)=>{
     camera.inertialRadiusOffset=camera.inertialAlphaOffset=camera.inertialBetaOffset=0
     camera.alpha=lens.alpha;camera.beta=lens.beta
@@ -396,7 +403,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   }
   const following=roadside.apply(lens,exterior,surface?.fleet,seat,
      altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
-  const seated=flight&&lens.seat>0,low=flight&&lens.height<7500&&lens.range<11500
+  const land=handover({height:lens.height,range:lens.range,standing:flight&&(site||landed),mapped,seconds:dt})
+  const seated=flight&&lens.seat>0,low=flight&&land.ground
   const factor=inFlight?lens.factor:1
   const near=inFlight&&lens.range<6900
   if(inFlight){
@@ -431,6 +439,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    camera.targetScreenOffset.set((hangar?-Math.min(w*.095,115):0)*measure,lab?.07*h*measure:0)
    camera.minZ=.1
   }
+  look(camera.fov,h)
   vessel.root.position.setAll(0)
   vessel.root.rotationQuaternion=hangar?Quaternion.Identity():pose
   vessel.root.setEnabled(hangar||near&&lens.reveal>0)
@@ -535,6 +544,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)
   const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated)
   sounding=planetScene?.sounding
+  landed=!!planetScene?.ready
   if(night)scene.fogColor.set(.045,.079,.118)
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
@@ -548,8 +558,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // Longitude below the ship.
   const meridian=phi-time*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
-  planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
-   {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings'})
+  mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
+   {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings',loosened:sample.loosened},low&&!stationView?land.share:undefined)
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
   if(toGlass!==projected){
@@ -611,7 +621,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(lumen){
     const frame=lumen.frame
     frame.site=planetScene?.apron??(port.root.isEnabled()?port.root:undefined)
-    frame.ground=planetScene?.fixed
+    frame.ground=planetScene?.fixed??(inFlight&&sample.setup.mission==='rings'?scene.getTransformNodeByName(atRest)??undefined:undefined)
     frame.sunward.copyFrom(sun.direction).scaleInPlace(-1).normalize()
     frame.sun.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleToRef(hangar?2.2:5.6,frame.sun)
     frame.sky=scene.metadata?.gravityRadiance

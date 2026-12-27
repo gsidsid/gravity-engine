@@ -5,9 +5,10 @@ import {ShaderMaterial} from '@babylonjs/core/Materials/shaderMaterial'
 import type {BaseTexture} from '@babylonjs/core/Materials/Textures/baseTexture'
 import {Vector2,Vector3,Vector4} from '@babylonjs/core/Maths/math.vector'
 import {Mesh} from '@babylonjs/core/Meshes/mesh'
+import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import type {Scene} from '@babylonjs/core/scene'
 import rings from '../../../../../worlds/rings.json' with {type:'json'}
-import type {Triple} from '../simulation/schema.ts'
+import type {Loosened,Triple} from '../simulation/schema.ts'
 import {along,levels,outlines,row,sorted} from './drift.ts'
 import {starrySky} from './stars.ts'
 
@@ -16,7 +17,7 @@ import {starrySky} from './stars.ts'
 // All of it is one recipe, `gravity_cosmos::debris`, so the sheet has the bands and
 // gaps that the pieces have.
 
-export type RingAsk={kind:'pieces',from:Triple,sight:number,time_s:number}|
+export type RingAsk={kind:'pieces',from:Triple,sight:number,time_s:number,loosened?:string}|
  {kind:'shape',outline:number,level:number}|{kind:'cover',count:number}|{kind:'planet',width:number}
 export type RingAnswer={ask:RingAsk,rows:Float32Array}|{ask:RingAsk,corners:Float32Array}|
  {ask:RingAsk,pixels:Uint8Array}|{ask:RingAsk,fault:string}
@@ -25,6 +26,7 @@ export type RingAnswer={ask:RingAsk,rows:Float32Array}|{ask:RingAsk,corners:Floa
 export const ringSun:Triple=[.3,.78,.42].map((v,_,a)=>v/Math.hypot(...a)) as Triple
 /** Pieces are listed as far as this many times the largest radius of their size. */
 const sight=150
+const modulo=(v:number,by:number)=>v-by*Math.floor(v/by)
 const {largest_m,thick_m,inner_m,outer_m}=rings.look,R=rings.radius_m
 
 // Sunlight on ice and rock, shared by the sheet and the pieces.
@@ -87,37 +89,61 @@ vec4 globeLook(vec3 d,float pixel,out float far){
   float glow=.012*smoothstep(.3,-.2,day)*(1.-.6*abs(q.z));
   return vec4(tone*(lit*(.35+.65*pow(rim,.35))+glow),1.)*on;
 }
-// Single pieces in front of the dark between them, 0 on average.
-float speck(vec2 q){return .55*(smoothstep(.5,.8,noise(q))+smoothstep(.55,.8,noise(q*1.7+5.))-.5);}
+// Single pieces, one in most cells of a grid, as round points with a hard edge. q counts
+// cells, which repeat after round_. fore is the way of sight in the sheet, low how
+// flat it is seen, and dot_ the size of a pixel in cells. 0 on average.
+float specks(vec2 q,float round_,vec2 fore,float low,float dot_){
+  vec2 cell=floor(q),in_=q-cell;
+  float most=0.;
+  for(float y=-1.;y<=1.;y++)for(float x=-1.;x<=1.;x++){
+    vec2 id=mod(cell+vec2(x,y),round_);
+    float size=hash(id+7.7);
+    vec2 off=vec2(x,y)+vec2(hash(id+.5),hash(id+31.3))-in_;
+    float deep=dot(off,fore),far=length(vec2(deep*low,dot(off,vec2(-fore.y,fore.x))));
+    // Few are large, as with the pieces themselves.
+    float wide=.05+.17*size*size*size;
+    most=max(most,(.45+.55*hash(id+3.1))*(1.-smoothstep(wide-.5*dot_,wide+.5*dot_,far)));
+  }
+  return most-.07;
+}
 // The sheet beyond the pieces. A slab, because the eye may be inside it.
 vec4 sheetLook(vec3 d,float until,float pixel){
   float dn=dot(d,axis),half_=sheet.z,h=sheet.w;
   float a=(-half_-h)/dn,b=(half_-h)/dn;
   if(abs(dn)<1e-8){a=abs(h)<half_?-1e9:1e9;b=1e9;}
   float near=max(0.,min(a,b)),end=min(max(a,b),until);
-  end=min(end,3.*sheet.y);
+  // The steps are the same beside the planet and in front of it, or its edge would show.
+  // They lie between the places where the way of sight enters and leaves the outer edge.
+  vec3 from_=eye-axis*h,way_=d-axis*dn;
+  float vv=max(1e-9,dot(way_,way_)),ov=dot(from_,way_)/vv,in2=ov*ov-(dot(from_,from_)-sheet.y*sheet.y)/vv;
+  if(in2<=0.)return vec4(0.);
+  near=max(near,-ov-sqrt(in2));
+  float last=min(max(a,b),-ov+sqrt(in2));
+  end=min(end,last);
   if(end<=near)return vec4(0.);
   float unit=${(1/R).toExponential(6)};
   float first=max(near,8.*unit);
   if(end<=first)return vec4(0.);
   vec3 sum=vec3(0.);
-  // Countless pieces, as specks a few pixels wide that melt away with distance. They
-  // are taken once, in the middle of the slab: at every step they would draw ripples.
+  // Countless pieces, as points that melt away with distance. They are taken once, in the
+  // middle of the slab: at every step they would draw ripples.
   vec3 outward=cross(along,axis);
-  float deep=clamp(-h/dn,first,end);
-  vec2 q=(below+vec2(dot(d,along),dot(d,outward))*deep/unit)/3.5;
-  float wide=deep/unit*pixel/(3.5*max(.05,abs(dn)));
-  float level=clamp(log2(max(wide*2.4,.06)),-4.,2.99),low=exp2(-floor(level));
-  float grain=mix(speck(q*low),speck(q*low*.5+17.),fract(level))*(1.-smoothstep(1.5,7.,wide));
-  float clear=1.,from=first,steps=end/first>1.02?14.:1.,grow=pow(end/first,1./steps);
+  float deep=clamp(-h/dn,first,end),low=max(.03,abs(dn));
+  vec2 flat_=vec2(dot(d,along),dot(d,outward)),q=(below+flat_*deep/unit)/3.5;
+  float wide=deep/unit*pixel/3.5,level=clamp(log2(max(wide*9.,.06)),-4.,3.99),step_=exp2(-floor(level));
+  vec2 fore=normalize(flat_+1e-6);
+  float grain=mix(specks(q*step_,4096.*step_,fore,low,wide*step_),specks(q*step_*.5,2048.*step_,fore,low,wide*step_*.5),fract(level));
+  // A way that never crosses the middle has none.
+  grain*=smoothstep(8.*unit,16.*unit,-h/dn)*smoothstep(.03,.12,abs(dn))*(1.-smoothstep(1.,2.,wide));
+  float clear=1.,from=first,steps=last/first>1.02?14.:1.,grow=pow(last/first,1./steps);
   for(float i=0.;i<14.;i++){
-    if(i>=steps||clear<.004)break;
-    float to=from*grow,t=sqrt(from*to);
+    if(i>=steps||clear<.004||from>=end)break;
+    float to=min(from*grow,end),t=sqrt(from*to);
     vec3 p=eye+d*t;
     float r=length(p-axis*dot(p,axis)),cover=coverAt(r);
     if(cover>0.){
       // Close by, only the sizes that are no longer drawn one by one.
-      float left=clamp(1.-log2(${(sight*largest_m).toFixed(1)}*unit/t)/6.,0.,1.);
+      float left=clamp(1.-log2(${(sight*largest_m).toFixed(1)}*unit/t)/8.,0.,1.);
       float thick=-log(1.-min(.996,cover))*left*(to-from)/(2.*half_);
       float stops=1.-exp(-thick);
       // Seen from the dark side, only what comes through.
@@ -127,7 +153,7 @@ vec4 sheetLook(vec3 d,float until,float pixel){
       // Pieces near the lit face shade those below. From afar only the top is seen.
       float up=(h+dn*t)/half_*sign(dot(sun,axis));
       through*=mix(1.,mix(.2,1.,smoothstep(-.8,.9,up)),exp(-t/(60.*half_)));
-      through*=max(0.,1.+1.5*grain);
+      through*=max(0.,1.+2.4*grain);
       float back=max(0.,dot(d,-sun));
       float bright=(.3+.35*pow(back,8.)+.3*pow(max(0.,-dot(d,-sun)),6.))*through;
       vec3 tone=mix(ice*vec3(.8,.66,.5),ice,smoothstep(.15,.95,cover))*(.75+.5*texture2D(noiseMap,vec2(r*90.,.37)).r);
@@ -144,7 +170,8 @@ void main(){
   vec3 d=normalize(sight);
   float pixel=max(.000001,length(dFdy(d))),angular=length(d-sun),far;
   vec4 globe=globeLook(d,pixel,far),ring=sheetLook(d,far,pixel);
-  vec3 lit=ring.rgb+globe.rgb*(1.-ring.a);
+  // Its light is scattered on the way through the ring, and shows no edge.
+  vec3 lit=ring.rgb+globe.rgb*pow(1.-ring.a,2.5);
   float open=(1.-ring.a)*(1.-globe.a);
   vec3 color=film(lit)+cosmos(d,pixel)*open*.55;
   float streak=abs(dot(d-sun,cameraAxis));
@@ -174,13 +201,13 @@ void main(){
   vec3 middle=shown(place.xyz+motion.xyz*since)+shift;
   // Each size ends at its own distance. There the sheet has taken over.
   float size=${largest_m.toFixed(3)}*exp2(ceil(log2(place.w/${largest_m.toFixed(3)})-.001));
-  float grown=1.-smoothstep(.8,.98,length(middle)/(${sight.toFixed(1)}*size));
+  float grown=kind.w>1.5?1.:1.-smoothstep(.8,.98,length(middle)/(${sight.toFixed(1)}*size));
   vNormal=shown(turned(normal,turning.xyz,a));
   vAt=middle+shown(turned(position,turning.xyz,a))*place.w*grown;
   vOwn=position*place.w;vOwnNormal=normal;
   // Those above keep the light from those below.
   vOpen=mix(.3,1.,smoothstep(-14.,12.,dot(vAt,axis)+deep));
-  vKind=vec4(kind.y,motion.w,kind.w,place.w);
+  vKind=vec4(kind.y,motion.w,kind.w>1.5?kind.w-2.:kind.w,place.w);
   gl_Position=viewProjection*vec4(vAt,1.);
 }`
 const pieceFragment=`
@@ -225,6 +252,8 @@ void main(){
   gl_FragColor=vec4(film(tone*(lit*1.15+soft+around+back)+glint),1.);
 }`
 
+/** Name of the node that goes round with the pieces near the ship. */
+export const atRest='Ring at rest'
 export function createRinged(scene:Scene,noise:BaseTexture){
  const engine=scene.getEngine()
  const material=new ShaderMaterial('Rings',scene,{vertexSource:skyVertex,fragmentSource:skyFragment},{
@@ -253,7 +282,7 @@ export function createRinged(scene:Scene,noise:BaseTexture){
  })
  const worker=new Worker(new URL('./rings.worker.ts',import.meta.url),{type:'module'})
  const lists=new Worker(new URL('./rings.worker.ts',import.meta.url),{type:'module'})
- let waiting=false,shapes=0,asked:{from:Triple,time_s:number}|undefined,shown:typeof asked
+ let waiting=false,shapes=0,drawn=-1,asked:{from:Triple,time_s:number}|undefined,shown:typeof asked
  const accept=({data}:MessageEvent<RingAnswer>)=>{
   const {ask}=data
   if('fault' in data){console.error('The rings could not be made: '+data.fault);return}
@@ -289,13 +318,15 @@ export function createRinged(scene:Scene,noise:BaseTexture){
  scene.onDisposeObservable.addOnce(close)
  const v=()=>new Vector3(),[eye,axis,prime,east,north,shift,way,own]=[v(),v(),v(),v(),v(),v(),v(),v()]
  const sheet=new Vector4(),below=new Vector2()
+ // Stays with the pieces while the ship moves, so that the picture can follow them from frame to frame.
+ const rest=new TransformNode(atRest,scene);let before:{from:Triple,time_s:number}|undefined
  scene.onBeforeCameraRenderObservable.add(camera=>solid.setVector3('eyeAt',own.copyFrom(camera.globalPosition)))
  return {
   material,
   /** The ship at `from`, in metres from the planet on axes that do not turn, and the
    * middle of the planet as the eye sees it, in radii on the axes of the picture.
    * `project` gives east, up and south of the picture. */
-  update(from:Triple,center:Vector3,time_s:number,project:(v:Triple)=>Triple,sun:Vector3,cameraAxis:Vector3){
+  update(from:Triple,center:Vector3,time_s:number,project:(v:Triple)=>Triple,sun:Vector3,cameraAxis:Vector3,loosened?:Loosened){
    const shot=import.meta.env.DEV&&(window as unknown as {__from?:Triple}).__from
    if(shot)from=shot
    axis.set(...project([0,0,1]))
@@ -305,16 +336,26 @@ export function createRinged(scene:Scene,noise:BaseTexture){
    material.setVector3('eye',eye).setVector3('axis',axis)
     .setVector3('prime',prime.set(...project([Math.cos(spin),Math.sin(spin),0]))).setVector3('sun',sun).setVector3('cameraAxis',cameraAxis)
    // The grain drifts with the rings, or it would stream past at the speed of the orbit.
-   const far0=Math.hypot(from[0],from[1]),tile=3.5*4096,wrap=(v:number)=>v-tile*Math.floor(v/tile)
-   const gone=wrap(far0*(Math.atan2(from[1],from[0])-time_s*Math.sqrt(rings.mu_m3_s2/rings.start_m**3)))
+   const far0=Math.hypot(from[0],from[1]),tile=3.5*4096,wrap=(v:number)=>modulo(v,tile)
+   // A whole number of tiles for a whole turn, so that nothing jumps where the angle wraps.
+   const ahead=Math.PI-modulo(Math.PI-Math.atan2(from[1],from[0])+time_s*Math.sqrt(rings.mu_m3_s2/rings.start_m**3),2*Math.PI)
+   const gone=wrap(ahead/(2*Math.PI)*Math.round(2*Math.PI*rings.start_m/tile)*tile)
    material.setVector2('below',below.set(gone,wrap(far0))).setVector3('along',way.set(...project([-from[1]/far0,from[0]/far0,0])))
    material.setVector4('sheet',sheet.set(inner_m/R,outer_m/R,.5*thick_m/R,Vector3.Dot(eye,axis)))
-   // A new list before the ship has gone a fifth of the way that the smallest are seen.
+   // A new list when a piece was hit, and before the ship has gone a fifth of the way
+   // that the smallest are seen.
    const moved=asked?Math.hypot(...along(asked.from,time_s-asked.time_s).at.map((v,i)=>v-from[i])):Infinity
-   if(!waiting&&shapes===outlines*levels&&(moved>3||Math.abs(time_s-asked!.time_s)>4)){
-    waiting=true;asked={from:[...from],time_s}
-    ask({kind:'pieces',from,sight,time_s},lists)
+   if(!waiting&&shapes===outlines*levels&&(moved>3||Math.abs(time_s-asked!.time_s)>4||drawn!==(loosened?.turn??-1))){
+    waiting=true;drawn=loosened?.turn??-1;asked={from:[...from],time_s}
+    ask({kind:'pieces',from,sight,time_s,loosened:loosened?.text},lists)
    }
+   if(before){
+    const {at}=along(before.from,time_s-before.time_s),[x,y,z]=project([at[0]-from[0],at[1]-from[1],at[2]-from[2]])
+    rest.position.addInPlaceFromFloats(x,y,z)
+    // Far from zero its place would be rough.
+    if(rest.position.length()>2000)rest.position.setAll(0)
+   }
+   before={from:[...from],time_s};rest.setEnabled(true)
    if(!shown)return
    const since=time_s-shown.time_s,{turn,at}=along(shown.from,since),[s,c]=[Math.sin(turn),Math.cos(turn)]
    const far=Math.hypot(...from),behind=from[0]*ringSun[0]+from[1]*ringSun[1]+from[2]*ringSun[2]
@@ -324,6 +365,6 @@ export function createRinged(scene:Scene,noise:BaseTexture){
     .setFloat('day',behind>0?1:Math.min(1,Math.max(0,(aside-.997)/.007)))
     .setVector3('planetWay',way.set(...project(from)).scaleInPlace(-1/far)).setFloat('planetLight',.16*Math.max(0,.5+.5*behind/far))
   },
-  hide(){for(const {mesh} of meshes)mesh.setEnabled(false);asked=shown=undefined;waiting=false},
+  hide(){rest.setEnabled(false);rest.position.setAll(0);before=undefined;for(const {mesh} of meshes)mesh.setEnabled(false);asked=shown=undefined;waiting=false},
  }
 }

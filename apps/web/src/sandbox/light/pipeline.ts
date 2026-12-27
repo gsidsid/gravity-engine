@@ -22,6 +22,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { surfaceMark } from './glsl'
 import {
   cloudsOverShader,
+  landOverShader,
   filmShader,
   gatherShader,
   growShader,
@@ -144,7 +145,7 @@ export class Pipeline {
   private readonly engine: Engine
   private readonly quad: EffectRenderer
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'landOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
     EffectWrapper
   >
   private quality = qualities.balanced
@@ -237,6 +238,7 @@ export class Pipeline {
         ['depthMap', 'hull'],
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
+      landOver: stage('planet over the ground', landOverShader, [...eye, 'landView', 'landReach'], ['depthMap', 'surfaceMeta', 'landLight']),
       cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView', 'sunward'], ['depthMap', 'cloudLight', 'cloudAway']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
@@ -1014,6 +1016,19 @@ export class Pipeline {
     effect.setFloat4('skinK', ...frame.skin)
     light(effect, this.lamps, this.scene.activeCamera!.globalPosition)
     this.draw()
+    if (cover?.land?.camera === this.scene.activeCamera && !this.view) {
+      const { light, toScreen, reach, amount } = cover!.land!
+      effect = this.bind('landOver', t.lit)
+      this.see(effect)
+      effect._bindTexture('depthMap', t.depth)
+      effect._bindTexture('surfaceMeta', this.skin(3))
+      effect.setTexture('landLight', light)
+      effect.setMatrix('landView', toScreen)
+      effect.setFloat3('landReach', reach[0], reach[1], amount)
+      engine.setAlphaMode(Constants.ALPHA_COMBINE)
+      this.draw()
+      engine.setAlphaMode(Constants.ALPHA_DISABLE)
+    }
     if (cover?.view?.camera === this.scene.activeCamera && !this.view) {
       effect = this.bind('cloudsOver', t.lit)
       this.see(effect)

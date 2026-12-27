@@ -2,8 +2,9 @@
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
 import init,{sandbox,steer,descent,hardware,skin,outlook,ground_ahead,seek_haven,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
-import {MISSIONS,PODS,dryOf,RADIUS,setupOf,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
+import {MISSIONS,PODS,dryOf,RADIUS,setupOf,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Loosened,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {bodyOf,goTo,ringed} from './body.ts'
+import {knock,ringStep} from './ringed.ts'
 import {attitudeOn,directionOn,felledOn,reseat,seatOf,vectorOn} from './stations.ts'
 import {sunOver} from './sun.ts'
 import {approachFor,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
@@ -53,7 +54,7 @@ function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,p
  return JSON.parse(descent(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:dryOf(setup,worn),
   airframe:rig?{attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
    lost:gone(worn),inertia_kg_m2:inertia(dryOf(setup,worn)+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
-  shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
+  shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup.place?setup:reseat(setup,craft,0)),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
 }
 const texts=new WeakMap<Airframe,string>()
 function partsText(hull?:HullShape){
@@ -229,7 +230,10 @@ function make(setup:Setup):Tick {
  let craft=solve(setup)
  const fixed=solve({mission:'station',pod:'freight',fuel:1,...setup.globe?{globe:true}:{}})
  const r=fixed.state.position_m[0],v=fixed.state.velocity_m_s[1]
- let station=solve(setup,{time_s:0,position_m:[r-175,1040,845],velocity_m_s:[-1040*v/r,v+.16,-.36],fuel_kg:0})
+ // The same drift past each other on every planet, for one lap takes as long as
+ // its orbit does.
+ const turn=v/r
+ let station=solve(setup,{time_s:0,position_m:[r-175,1040,845],velocity_m_s:[-1040*turn,v+142*turn,-319*turn],fuel_kg:0})
  if(setup.mission==='rings'){
   // Over the pieces and as fast as they are, with the station far ahead.
   const {position_m:[far],velocity_m_s:[,speed]}=craft.state,[s,c]=[Math.sin(.02),Math.cos(.02)]
@@ -237,8 +241,9 @@ function make(setup:Setup):Tick {
   station=solve(setup,{time_s:0,position_m:[far*c,far*s,900],velocity_m_s:[-speed*s,speed*c,0],fuel_kg:0})
  }
  const land=setup.mission==='landing',entry=setup.mission==='entry'
- if(setup.mission==='rescue')craft=solve(setup,{...craft.state,velocity_m_s:[-85,v-152,0]})
- if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,spin*craft.state.position_m[0],0]:[-700,7600,0]})
+ if(setup.mission==='rescue')craft=solve(setup,{...craft.state,velocity_m_s:[-60,v-250,0]})
+ // An entry comes back from a high orbit, faster than a low one.
+ if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,spin*craft.state.position_m[0],0]:[-600,3500,0]})
  const world=worldFor(setup),arrival=standApproach(setup)
  if(world){
    const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission,setup.height)
@@ -253,14 +258,14 @@ function make(setup:Setup):Tick {
  const pose=systems?.active?horizonPose(craft.state):worldPose(setup,craft.state,!!arrival||MISSIONS[setup.mission].aim==='radial-out',entry||!!world)
  const kit=systems&&setup.vehicle?support(setup.vehicle,pose,systems):undefined
  const air=land||entry||world?atmosphere(setup,craft.state,body(pose).nose,0,0,undefined,undefined,kit):undefined
- return {...assemble(setup,craft,station,false,pose,air),...systems?{systems}:{}}
+ return {...assemble(reseat(setup,craft.state,craft.altitude_m),craft,station,false,pose,air),...systems?{systems}:{}}
 }
 function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin,preview=false):Tick{
  const a=craft.state,b=station.state
  const range=mag(sub(a.position_m,b.position_m)),relativeSpeed=mag(sub(a.velocity_m_s,b.velocity_m_s))
  const objectives:Partial<Record<Setup['mission'],boolean>>={
-  station:range<300&&relativeSpeed<2,raise:craft.apoapsis_m!==null&&craft.apoapsis_m>=1500000&&craft.periapsis_m>=300000,
-  rescue:craft.periapsis_m>=180000,escape:craft.apoapsis_m===null&&craft.state.fuel_kg>=500,
+  station:range<300&&relativeSpeed<2,raise:craft.apoapsis_m!==null&&craft.apoapsis_m>=1500000&&craft.periapsis_m>=150000,
+  rescue:craft.periapsis_m>=140000,escape:craft.apoapsis_m===null&&craft.state.fuel_kg>=500,
   entry:craft.altitude_m<30000&&!air?.failed,landing:!!air?.landed
  }
  const met=objectives[setup.mission]??!!air?.landed
@@ -393,6 +398,11 @@ function strikes(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Po
  return collide({world,over_m:mag(air.state.position_m)-RADIUS-(air.ground_m??0),reach_m:reachOf(frame),from,to:air.state,pose,turned,
   mass_kg,inertia_kg_m2:inertia(mass_kg),lost:gone(parts),parts:partsText(setup.hull),trees,felled})
 }
+/** Pieces of a ring in the way of a step. */
+function icy(setup:Setup,parts:Hardware|undefined,from:State,to:State,pose:Pose,turned:Pose,mass_kg:number,loosened?:Loosened){
+ return knock({from,to,pose,turned,mass_kg,inertia_kg_m2:inertia(mass_kg),reach_m:reachOf(airframeOf(setup.hull)),
+  lost:gone(parts),parts:partsText(setup.hull),loosened})
+}
 const reaches=new WeakMap<Airframe,number>()
 /** From the middle of the ship to its furthest point. */
 function reachOf(frame:Airframe){
@@ -416,7 +426,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
    !Number.isFinite(q.throttle)||q.throttle<0||q.throttle>1||
    !Array.isArray(q.axes)||q.axes.length!==3||!q.axes.every(v=>Number.isFinite(v)&&Math.abs(v)<=1)||
    typeof q.assist!=='boolean')throw Error('Invalid pilot interval, throttle or axes')
- let next=craft,turn=pose,air=t.air,parts=t.hardware,felled=t.felled
+ let next=craft,turn=pose,air=t.air,parts=t.hardware,felled=t.felled,loosened=t.loosened
  let left=q.dt
  const samples=q.samples?192:0
  const frame=airframeOf(setup.hull)
@@ -460,7 +470,8 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
   const managed=!!systems&&!trialNose
   const activeTrim=managed&&enabled&&settings?.brake&&!instant.inhibit
   const metering=managed&&column?1/50:activeTrim&&(mag(systems!.drift)>.004||t.range<13500)?.1:Infinity
-  const dt=Math.min(left,limit,piece,metering,column?Infinity:safe)
+  const iced=setup.mission==='rings'&&!trialNose&&!preview
+  const dt=Math.min(left,limit,piece,metering,column?Infinity:safe,iced&&left>0?ringStep(initial,left):Infinity)
   const last=left-dt<1e-9
   const wet=mass+(reading?.thermal.coating_kg??setup.shield??0)
   const control=systems&&setup.vehicle?dispatch(systems,{
@@ -531,6 +542,17 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
      const coasted=solve(setup,{...initial,velocity_m_s:add(initial.velocity_m_s,dv)},dt,0,'prograde',0,coating).state
      next=solve(setup,{...coasted,velocity_m_s:add(coasted.velocity_m_s,dv)},0,0,'prograde',last?samples:0,coating)
    }else next=solve(setup,next.state,dt,q.throttle,{inertial:nose},last?samples:0,coating)
+   const met=iced&&dt>0?icy(setup,parts,initial,next.state,previous,turn,mass,loosened):undefined
+   if(met){
+     loosened=met.loosened
+     if(met.hits.length){
+       hits=met.hits
+       turn={...turn,attitude_xyzw:met.attitude_xyzw,omega_rad_s:met.omega_rad_s}
+       const pushed=next.thrust_n
+       next=solve(setup,{...next.state,position_m:met.position_m,velocity_m_s:met.velocity_m_s},0,0,'prograde',last?samples:0,coating)
+       next.thrust_n=pushed
+     }
+   }
    if(air)air=vacuumReading(air,next,turn)
   }
   let liftBurn=0
@@ -557,7 +579,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
  }while(left>0)
  const port=coast(setup,station,next.state.time_s-craft.state.time_s).flight
  const synced={...port,state:{...port.state,time_s:next.state.time_s}}
- const result:Tick={...assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,preview),...felled?{felled}:{}}
+ const result:Tick={...assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,preview),...felled?{felled}:{},...loosened?{loosened}:{}}
  return systems?{...result,systems,actuators,mainImpulse}:result
 }
 // An avionics command is not a simulation step. In particular it cannot
@@ -618,6 +640,7 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
    now=assemble(setup,restored,solve(setup,station),complete,pose,reading,parts,q.save.skin)
    if(q.save.systems)now.systems=q.save.systems
    if(q.save.felled)now.felled=q.save.felled
+   if(q.save.loosened)now.loosened=q.save.loosened
  }else{
    if(!now)throw Error('Start a flight first')
    if(q.kind==='plan')return predict(now,q.spec,q.revision)

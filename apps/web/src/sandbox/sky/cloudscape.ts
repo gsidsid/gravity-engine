@@ -142,6 +142,14 @@ export type CloudCover = {
   /** The lens in the chart that the wind moves, and its height, km. */ lens: Vector3
   /** The clouds as this frame's camera sees them, once they are drawn. */ view?: CloudView
   /** The middle of the planet from the lens, metres, and the height of the lens. */ planet?: Vector4
+  /** The planet with its air and clouds, where it takes over from the drawn ground:
+   * from the first of these distances, and alone beyond the second, km. */ land?: {
+    camera: Camera
+    light: BaseTexture
+    toScreen: Matrix
+    reach: readonly [number, number]
+    /** How much of that counts already. */ amount: number
+  }
 }
 export type CloudView = {
   camera: Camera
@@ -260,6 +268,9 @@ vec3 settled(vec3 light,vec3 skyC){
   float most=max(light.r,max(light.g,light.b));
   return light*mix(1.,.97*(1.-exp(-pow(most/.95,1.45)))/max(most,1e-4),smoothstep(.02,.2,skyC.g));
 }
+// Whether a ray that goes down through the base of a layer stays below. The planet
+// is round, so a level ray soon comes up into the layer again.
+bool leaves(float down,float e,float a,float reach){return down>=0.&&-e/a-down>reach;}
 // Light that the clouds send to the lens, already dimmed, and the share of what
 // lies behind that still comes through. \`away\` is their mean distance.
 vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float rain,float sight,out float away){
@@ -270,11 +281,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   float start=0.,finish;
   float down=crossing(y,e,bottom,a);
   if(y<bottom){start=down;finish=crossing(y,e,top,a);}
-  else if(y<=top)finish=e<0.&&down>=0.?down:crossing(y,e,top,a);
+  else if(y<=top)finish=e<0.&&leaves(down,e,a,55.)?down:crossing(y,e,top,a);
   else{
     start=crossing(y,e,top,a);
     if(start<0.)return vec4(0.,0.,0.,1.);
-    finish=down>=0.?down:(-e+sqrt(max(0.,e*e-4.*a*(y-top))))/(2.*a);
+    finish=leaves(down,e,a,start+55.)?down:(-e+sqrt(max(0.,e*e-4.*a*(y-top))))/(2.*a);
   }
   finish=min(min(finish,limit),min(start+55.,95.));
   if(start<0.||finish<=start)return vec4(0.,0.,0.,1.);
@@ -313,7 +324,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
     float rho=0.;
     float kept=1.-lofty*smoothstep(40.,60.,length(d.xz)*t);
-    if(kept>0.&&(g.x>0.||g.z>0.))rho=kept*densityAt(q,h,g,lod,t);
+    if(kept>0.&&h>0.&&(g.x>0.||g.z>0.))rho=kept*densityAt(q,h,g,lod,t);
     if(rho<=0.){
       // Between the low heads of a storm and its ice there is nothing to miss.
       bool open=cloudKind.y>.5&&h>1.3*g.y&&h<.4&&g.z<.2;
@@ -445,10 +456,10 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
   away=limit;
   vec4 none=vec4(0.,0.,0.,1.);
   if(y<bottom){start=down;finish=crossing(y,e,top,a);}
-  else if(y<=top)finish=e<0.&&down>=0.?down:crossing(y,e,top,a);
+  else if(y<=top)finish=e<0.&&leaves(down,e,a,20.)?down:crossing(y,e,top,a);
   else{
     start=crossing(y,e,top,a);
-    finish=down>=0.?down:start+20.;
+    finish=leaves(down,e,a,start+20.)?down:start+20.;
   }
   if(start<0.||start>min(limit,34.))return none;
   if(finish<0.)finish=start+20.;
@@ -486,6 +497,11 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
     vec4 n=textureLod(cloudBase,q*vec3(.42,.5,.42)/small,clamp(log2(max(walk*12.,t*.25)),0.,5.));
     // Billows of all sizes stand on a sheet, and hang from it more softly.
     float lumps=clamp((.55*n.r+.45*n.g-.38)*3.2,0.,1.);
+    // Its base rises and sinks from place to place, or a lens that comes up
+    // through it would see it end along a ruler.
+    float lift=.34*smoothstep(.3,.7,place.fold.b)+.12*(1.-w);
+    h=(h-lift)/(1.-lift);
+    if(h<=0.)continue;
     float crown=mix(.45+.5*lumps,.2+.45*w+.42*lumps,heapy),foot=mix(.22-.2*lumps*w,.42-.18*w-.42*lumps*w,heapy);
     float room=h>.35?(h-.35)/max(.05,crown-.35):(.35-h)/max(.05,.35-foot);
     // Shreds are torn from the rim, not from the middle.
@@ -503,6 +519,13 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
     vec3 light=cloudLook.z*sunC*(.62*forward*exp(-wet*.9)+mix(1.25,.55,wide)*exp(-wet*.24)+mix(.5,.16,wide)/(1.+.4*wet))+mix(1.25,.95,wide)*skyC*(.55+.6*clamp(h,0.,1.))+.35*floorC*(1.3-clamp(h,0.,1.));
     // Folds between the heads lie in shade.
     light=settled(light,skyC)*mix(1.,.42+.66*smoothstep(.28,.72,.6*n.b+.4*n.r),.9*heapy*near)*mix(1.,mix(.6,1.,smoothstep(.05,.7,h)),heapy);
+    // Each head has a bright side and a dark one, or a near heap would be one smooth blot.
+    if(near>0.){
+      vec3 fold_=vec3(.7,.84,.7)/small;
+      float lod_=clamp(log2(max(walk*16.,t*.4)),0.,5.);
+      vec2 a_=textureLod(cloudBase,q*fold_,lod_).rg-textureLod(cloudBase,(q+toSun*.11*small)*fold_,lod_).rg;
+      light*=mix(1.,.5+.65*smoothstep(-.16,.16,dot(a_,vec2(.6,.4))),near*mix(.4,1.,heapy));
+    }
     float share=trans*(1.-exp(-rho*thick*walk));
     sum+=share*exp(-t*fade)*light;
     mean+=share*t;trans-=share;
@@ -529,13 +552,13 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   vec4 full=vec4(0.,0.,0.,1.);
   float at=0.,front=cloudFront;
   cloudFront=1e3;
-  if(middling&&flat_<1.&&(low.a>.004||origin.y>bottom))full=middleLight(origin,d,limit,shift,bottom,top,heapy,mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.4),skyC,floorC,toSun,fade,at);
+  if(middling&&flat_<1.&&(low.a>.004||origin.y>bottom))full=middleLight(origin,d,limit,shift,bottom,top,heapy,mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.7),skyC,floorC,toSun,fade,at);
   if(t<0.||t>min(limit,240.)){
     if(full.a>=1.){cloudFront=front;return low;}
     // The middle of the layer lies on the other side of the lens.
     t=at;standing=false;
   }
-  sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.4);
+  sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.7);
   vec2 q=origin.xz+d.xz*t,way=toSun.xz/max(.18,toSun.y);
   float lod=clamp(log2(t*.0022/max(.1,cloudCell)*56.),0.,7.);
   vec4 mid=vec4(0.,0.,0.,1.);
@@ -556,6 +579,8 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
     float w=lensAt(p),s=lensAt(p+way*1.1);
     // Moist and dry layers of air show as plates one above the other.
     w*=.86+.14*sin(26.*w+2.);
+    // They are few, and small beside the land that a lens high above them sees.
+    w*=(1.-smoothstep(18.,40.,t))*(1.-smoothstep(.1,1.4,origin.y-H));
     vec4 lens=sheetLight(w,s,5.,.6,cosine,sunC,skyC,floorC,t,fade);
     mid=vec4(lens.rgb+lens.a*mid.rgb,lens.a*mid.a);
   }
@@ -639,33 +664,41 @@ void main(){
   vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
   // Clear sky is infinitely far away, and only turns. Beside a cloud it goes along
   // with it, or the rim would break off in blocks.
-  float body=1.-light.a-veiled*beside.g,closer=0.,clear=1.;
-  ivec2 corner=ivec2(floor(at*vec2(size)-.5));
-  for(int i=0;i<4;i++){
-    ivec2 q=clamp(corner+ivec2(i&1,i>>1),ivec2(0),size-1);
+  float body=1.-light.a-veiled*beside.g,closer=0.;
+  vec4 low=light,high=light,soft=vec4(0.);
+  float all=0.;
+  ivec2 middle=ivec2(floor(at*vec2(size)));
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    ivec2 q=clamp(middle+ivec2(x,y),ivec2(0),size-1);
+    vec4 v=texelFetch(newLight,q,0);
     vec3 n=texelFetch(newBeside,q,0).rgb;
-    float through=texelFetch(newLight,q,0).a,much=1.-through-veiled*n.g;
-    clear=min(clear,through);
+    low=min(low,v);high=max(high,v);
+    vec2 off=vec2(q)+.5-at*vec2(size);
+    float k=exp(-.9*dot(off,off));
+    soft+=k*v;all+=k;
+    float much=1.-v.a-veiled*n.g;
     if(much>.02)closer=max(closer,1./(veiled>.5?cloudFace(n,much):max(1e-6,n.r/much)));
   }
   // Most of a clear sky ends here.
-  if(clear>.9995&&textureLod(oldLight,vUV,0.).a>.9995)return;
+  if(low.a>.9995&&textureLod(oldLight,vUV,0.).a>.9995)return;
   vec4 was=before*vec4(turned*normalize(far.xyz/far.w)+went*closer,0.);
   vec2 seat=was.xy/max(1e-6,was.w);
   if(was.w<=0.||max(abs(seat.x),abs(seat.y))>=1.)return;
   seat=seat*.5+.5;
-  vec4 low=light,high=light;
-  ivec2 middle=ivec2(floor(at*vec2(size)));
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-    vec4 v=texelFetch(newLight,clamp(middle+ivec2(x,y),ivec2(0),size-1),0);
-    low=min(low,v);high=max(high,v);
-  }
+  // Points that rush past a moving lens are never found twice at the same place.
+  vec4 still=before*vec4(turned*normalize(far.xyz/far.w),0.);
+  float rush=length((seat*2.-1.-still.xy/max(1e-6,still.w))*.5*vec2(textureSize(oldLight,0)));
   vec4 room=.12*(high-low)+.002,old=oldAt(seat),kept=clamp(old,low-room,high+room);
   float agree=1.-smoothstep(.02,.2,abs(old.a-kept.a)),share=fresh?.5:1.;
   // What something else covered until now starts soft and sharpens. Held to the
   // new points around it, it would stand there in blocks.
   vec4 apart=abs(old-kept)/vec4(.1+high.rgb,1.);
-  kept=mix(kept,light,smoothstep(.02,.2,max(max(apart.r,apart.g),max(apart.b,apart.a))));
+  kept=mix(kept,light,min(1.,smoothstep(.02,.2,max(max(apart.r,apart.g),max(apart.b,apart.a)))+.7*smoothstep(4.,20.,rush)*step(.002,body)));
+  // How far away the ice is, is not known. It is soft enough to do without the past
+  // where the lens moves, and would stand in steps with it.
+  soft/=all;
+  float icy=veiled*beside.g/max(.001,1.-light.a)*smoothstep(.002,.02,length(went));
+  kept=mix(kept,soft,icy);light=mix(light,soft,icy);
   vec4 there=textureLod(oldBeside,seat,0.);
   // Distances are told apart from the cover before they are mixed.
   float gone=1.-old.a-veiled*there.g;

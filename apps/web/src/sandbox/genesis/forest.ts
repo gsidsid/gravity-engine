@@ -1,5 +1,6 @@
 import { at, child, draw, root, smooth, type P } from './exact.ts'
-import { grown, natives } from './natives.ts'
+import { fallGLSL, falls } from './fall.ts'
+import { grown, natives, organs } from './natives.ts'
 import { palette } from './grow.ts'
 import { heightOf, rivals } from './settle.ts'
 
@@ -74,23 +75,36 @@ export function roof(seed: number) {
 
 /** Steps of moisture and of warmth in the table of tints, and its warmth in K. */
 export const tints = 32
+/** In leaf, in autumn colour and bare. */
+export const seasons = 3
+/** Grey-brown twigs with the shade between them. */
+const twigs: P = [0.115, 0.095, 0.078]
 const cold = 236,
   hot = 324
 /** `kindFoliage` of kinds.ts. */
 function foliage(species: number): P {
   const s = natives[species]
-  if (species < grown) return [[0.151, 0.195, 0.135], [0.151, 0.195, 0.135], [0.287, 0.259, 0.145], [0.228, 0.26, 0.141]][species] as P
-  const c = palette(s.genome, child(s.key, 998)).leaf
+  if (species < grown) return [[0.053, 0.08, 0.042], [0.053, 0.08, 0.042], [0.127, 0.123, 0.038], [0.131, 0.145, 0.042]][species] as P
+  const own = palette(s.genome, child(s.key, 998)).leaf,
+    cone = s.form === 'boughs' && s.leaf === organs.needles && s.genome.apical > 0.7
+  const c = s.tree && !cone ? own.map((v, k) => v * [0.84, 0.84, 0.76][k]) : own
   if (s.give < 0.05) return c.map((v) => v * 0.9) as P
   const gray = 0.25 * c[0] + 0.6 * c[1] + 0.15 * c[2]
   return c.map((v) => 0.8 * (gray + 0.86 * (v - gray))) as P
 }
 /** What grows where: the kind that does best on the left half, all others by
  * how well they do on the right. Colour as its root, alpha as metres of
- * height over 40. */
+ * height over 40. The same again in the colours of autumn, and then for trees
+ * that stand bare, with the share of the crowns that is left in alpha. */
 export function climates() {
-  const out = new Uint8Array(8 * tints * tints)
-  const looks = natives.map((_, s) => foliage(s))
+  const out = new Uint8Array(8 * seasons * tints * tints)
+  const looks = natives.map((_, s) => foliage(s)),
+    golden = natives.map((t, s): P => {
+      if (!falls[s]) return looks[s]
+      if (s < grown) return s === 2 ? [0.29, 0.18, 0.05] : [0.31, 0.24, 0.06]
+      return palette(t.genome, child(t.key, 998)).old.map((v) => 0.77 * v) as P
+    }),
+    bare = natives.map((_, s): P => (falls[s] ? twigs : looks[s]))
   for (let j = 0; j < tints; j++)
     for (let i = 0; i < tints; i++) {
       const place = { kelvin: cold + ((hot - cold) * (j + 0.5)) / tints, moist: (i + 0.5) / tints, rock: 0.2, slope: 0.15, shade: 0 }
@@ -99,16 +113,26 @@ export function climates() {
       if (!list.length) list = [1, 0].map((species) => ({ species, well: 1, lead: 0 }))
       const put = (kinds: typeof list, half: number) => {
         let all = 0,
-          h = 0
-        const c = [0, 0, 0]
+          h = 0,
+          left = 0
+        const c = [0, 0, 0],
+          gold = [0, 0, 0],
+          wood = [0, 0, 0]
         for (const { species, well } of kinds) {
           all += well
-          looks[species].forEach((v, e) => (c[e] += well * v))
+          left += well * (falls[species] ? 0.4 : 1)
+          for (let e = 0; e < 3; e++) {
+            c[e] += well * looks[species][e]
+            gold[e] += well * golden[species][e]
+            wood[e] += well * (falls[species] ? 0.4 : 1) * bare[species][e]
+          }
           h += well * (species < grown ? 14 : heightOf(species, 0.7, 1, 0, 0))
         }
-        const q = 4 * (j * 2 * tints + half * tints + i)
-        c.forEach((v, e) => (out[q + e] = 255 * Math.sqrt(Math.min(1, v / all))))
-        out[q + 3] = 255 * Math.min(1, h / all / 40)
+        ;[c, gold, wood].forEach((hue, season) => {
+          const q = 4 * (j * 2 * seasons * tints + (2 * season + half) * tints + i)
+          hue.forEach((v, e) => (out[q + e] = 255 * Math.sqrt(Math.min(1, v / (season > 1 ? left : all)))))
+          out[q + 3] = 255 * (season > 1 ? left / all : Math.min(1, h / all / 40))
+        })
       }
       put(list.slice(0, 1), 0)
       put(list.length > 1 ? list.slice(1) : list, 1)
@@ -117,18 +141,19 @@ export function climates() {
 }
 
 /** Needs `sat`. */
-export const forestGLSL = `
+export const forestGLSL = `${fallGLSL}
 uniform sampler2D forest,forestKinds;
 struct Roof{float cover;vec3 hue;vec3 slope;float depth;float shade;};
+/** half_: 0 or 1, and 2 more for autumn, 4 for bare trees. */
 vec4 forestKind(vec2 climate,float half_){
   vec2 q=clamp(vec2(climate.x,(climate.y-${cold}.)/${hot - cold}.),${(0.5 / tints).toFixed(5)},${(1 - 0.5 / tints).toFixed(5)});
-  vec4 t=textureLod(forestKinds,vec2((q.x+half_)*.5,q.y),0.);
-  t.rgb*=t.rgb;t.a*=40.;
+  vec4 t=textureLod(forestKinds,vec2((q.x+half_)*${(0.5 / 3).toFixed(6)},q.y),0.);
+  t.rgb*=t.rgb;
   return t;
 }
 /** Looks from point p on ground with normal n towards the eye. The wood stands
  * on a share \`cover\` of it, and \`mottle\` is slow noise from 0 to 1. */
-Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 mottle,vec2 climate){
+Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 mottle,vec2 climate,float stage){
   Roof o=Roof(0.,vec3(0.),vec3(0.),1.,0.);
   // Bent rows, so that the relief never repeats in step.
   vec2 at=(p+31.*sin(p.yx*vec2(.0041,.0047)+1.3*sin(p*.0013)))/${roofSpan.toFixed(1)};
@@ -139,6 +164,7 @@ Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 m
   cover=sat(cover*1.3+.75*(stand.r-.42)*smoothstep(0.,.3,cover)+.45*(mottle.z-.5)*(1.-.5*cover)-.05);
   if(cover<.02)return o;
   vec4 most=forestKind(climate,0.),rest=forestKind(climate,1.);
+  most.a*=40.;rest.a*=40.;
   float other=smoothstep(.35,.75,stand.a+.7*(mottle.x-.5));
   float top=mix(most.a,rest.a,other)*(.62+.8*stand.r)*(.6+.4*cover);
   // Height gained over the slope for every metre towards the eye and the sun.
@@ -175,6 +201,15 @@ Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 m
     float own=fract(seen.a*37.3),shift=fract(seen.a*11.9);
     vec3 a=most.rgb,b=rest.rgb;
     float kind=smoothstep(.42,.58,other+.6*(own-.5)*(1.-blur));
+    if(stage>0.){
+      // As single trees turn and drop their leaves, or the mean of many.
+      float turn=mix(fallAt(stage,own),sat(1.3*stage-.15),blur),gold=smoothstep(0.,.4,turn),gone=fallBare(turn);
+      vec4 a2=forestKind(climate,4.),b2=forestKind(climate,5.);
+      a=mix(mix(a,forestKind(climate,2.).rgb,gold),a2.rgb,gone);
+      b=mix(mix(b,forestKind(climate,3.).rgb,gold),b2.rgb,gone);
+      // Through bare crowns the floor of the wood shows.
+      o.cover*=mix(1.,mix(a2.a,b2.a,kind),gone);
+    }
     o.hue=mix(a,b,kind)*mix(.76+.48*own,1.,2.*blur)*mix(vec3(1.),vec3(1.1,1.03,.86),shift*(1.-blur)+.5*blur);
     o.hue*=.84+.32*stand.a;
     // From high up no crown shows, and the groups they stand in make the relief.

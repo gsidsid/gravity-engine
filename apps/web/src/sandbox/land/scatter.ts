@@ -2,6 +2,8 @@ import { finish } from '../view/slices.ts'
 import { grown, natives, spread } from '../genesis/natives.ts'
 import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { plots, type Plot } from '../simulation/stations.ts'
+import type { Shading } from './company.ts'
+import { overtopping } from './crownLight.ts'
 import { frost } from './frost.ts'
 import { reading } from './reading.ts'
 import { drying } from './sere.ts'
@@ -81,7 +83,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
   const patches = new Map<number, Patch>()
   const reach = seat ? (seat.step * (Math.sqrt(seat.heights.length) - 1)) / 2 : Infinity
   const size = 2048,
-    shade = new Uint8Array(size * size * 2)
+    shade = new Uint8Array(size * size * 4)
   const stamp = (x: number, z: number, r: number, channel: number) => {
     const east = x - midX,
       down = z - midZ
@@ -95,7 +97,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
     for (let b = Math.max(0, Math.ceil(p - radius)); b <= Math.min(size - 1, p + radius); b++)
       for (let a = Math.max(0, Math.ceil(q - radius)); a <= Math.min(size - 1, q + radius); a++) {
         const density = clamp(1 - ((a - q) * (a - q) + (b - p) * (b - p)) / (radius * radius))
-        const k = (b * size + a) * 2 + channel
+        const k = (b * size + a) * 4 + channel
         shade[k] = Math.max(shade[k], density * opacity * 255)
       }
   }
@@ -517,6 +519,8 @@ export function undergrowth(data: LandData, dead = true) {
 
 // Project the trees from their actual root positions. Rasterize a continuous,
 // tapered footprint, so a low sun cannot quantize into a row of dark dots.
+// Four bytes a texel: shade of the sun, crowns overhead, and how high above
+// the ground the sunbeam that would end there is cut off (see `overtopped`).
 export function castCrowns(...input: Parameters<typeof castingCrowns>) {
   finish(castingCrowns(...input))
 }
@@ -529,14 +533,16 @@ export function* castingCrowns(
   y: number,
   z: number,
   [east, south]: readonly [number, number] = [0, 0],
+  held: Shading = () => null,
 ) {
   const scale = size / coverExtent
   const dx = -x / Math.max(0.145, y),
     dz = -z / Math.max(0.145, y)
-  for (let i = 0; i < shade.length; i += 2) shade[i] = 0
+  for (let i = 0; i < shade.length; i += 4) shade[i] = shade[i + 2] = 0
   if (y <= 0) return
   for (const { trees } of patches) {
     yield
+    const left = held(trees)
     for (let k = 0; k < trees.length; k += 8) {
       const a = (trees[k] - east) * scale + 0.5 * (size - 1),
         b = (trees[k + 2] - south) * scale + 0.5 * (size - 1)
@@ -555,7 +561,8 @@ export function* castingCrowns(
               : shape === 4
                 ? 0.68
                 : 0.224)
-      const opacity = Math.min(1, h / 0.98)
+      const leafy = left ? left[k / 8] : 1,
+        opacity = Math.min(1, h / 0.98) * leafy
       const x0 = Math.max(0, Math.ceil(Math.min(a, a + vx) - r)),
         x1 = Math.min(size - 1, Math.floor(Math.max(a, a + vx) + r))
       const z0 = Math.max(0, Math.ceil(Math.min(b, b + vz) - r)),
@@ -569,8 +576,9 @@ export function* castingCrowns(
             q = v - t * vz
           const width = shape < 3 ? r * (1 - 0.69 * t) : r * (0.63 + 0.34 * t)
           const strength = clamp(1 - (s * s + q * q) / (width * width))
-          const at = 2 * (iy * size + ix)
+          const at = 4 * (iy * size + ix)
           shade[at] = Math.max(shade[at], strength * (0.81 - 0.31 * t) * opacity * 255)
+          shade[at + 2] = Math.max(shade[at + 2], (Math.min(1, 2 * strength) * leafy * t * trees[k + 3] * 255) / overtopping)
         }
     }
   }

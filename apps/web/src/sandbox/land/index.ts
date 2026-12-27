@@ -14,7 +14,7 @@ import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
 import { prevailing } from '../simulation/weather'
-import { roofSize, tints } from '../genesis/forest'
+import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, portSite, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
@@ -160,7 +160,7 @@ export function createLand(
   crowns.anisotropicFilteringLevel = 4
   const kinds = RawTexture.CreateRGBATexture(
     paint.climates,
-    2 * tints,
+    2 * seasons * tints,
     tints,
     scene,
     false,
@@ -209,6 +209,7 @@ export function createLand(
       'mist',
       'direction',
       'prevailing',
+      'tick',
       'climateAir',
       'viewDistance',
       ...(cover ? ['cloudBody', 'cloudStyle', 'cloudKind'] : []),
@@ -445,7 +446,28 @@ export function createLand(
     material.setVector4('soil', Vector4.FromArray(loam)).setFloat('arid', parched[1])
     material.setTexture('cover', open).setTexture('grit', skinMap).setVector3('extent', sheet)
   }
+  /** The latest piece around the craft, and the one that is drawn. */
+  let latest: LandDetail | undefined, laid: LandDetail | undefined
+  /** Whether the finest tiles stand below a piece. Its rim takes their heights,
+   * and only they sink away below it. A coarser tile would cover it. */
+  const carried = ({ east, south }: LandDetail) =>
+    !tiles ||
+    [east[0], east[east.length - 1]].every((x) =>
+      [south[0], south[south.length - 1]].every((z) => tiles.fine(x, z)),
+    )
   function setDetail(input?: LandDetail) {
+    latest = input
+    fit()
+  }
+  /** Draw the latest piece as soon as its tiles stand, and none without them.
+   * Tells whether that changed the drawn one. */
+  function fit() {
+    const next = [latest, latest && laid].find((piece) => piece && carried(piece))
+    if (next === laid) return false
+    lay((laid = next))
+    return true
+  }
+  function lay(input?: LandDetail) {
     if (!input) {
       fine = undefined
       growth?.place()
@@ -603,6 +625,8 @@ export function createLand(
         .setVector2('direction', direction)
         .setVector3('sun', sun)
         .setVector4('prevailing', wind)
+        // Counts pictures, not time: a paused world still gets its smooth edges.
+        .setFloat('tick', scene.getFrameId() % 64)
         .setVector3('climateAir', air)
         .setFloat('viewDistance', Math.max(1, viewDistanceMetres))
   }
@@ -615,13 +639,16 @@ export function createLand(
     plant,
     unveil,
     /** Choose tiles for a camera in site metres, and for where it will be soon.
-     * `pixel` is the angle of one. */
+     * `pixel` is the angle of one. Tells whether another piece lies around the
+     * craft now, whose triangles still cover the pits of a port. */
     follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
       tiles?.update(eye, velocity)
+      const relaid = fit()
       boulders?.update(eye, pixel)
       litter(eye)
       pebble(eye)
       sunken?.update(eye)
+      return relaid
     },
     receive(key: TileKey, tile: TileData) {
       const height = tiles?.receive(key, tile)

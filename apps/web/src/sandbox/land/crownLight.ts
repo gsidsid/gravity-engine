@@ -1,4 +1,5 @@
 import { grown, like, spread } from '../genesis/natives.ts'
+import type { Shading } from './company.ts'
 import { elevation, type LandData } from './field.ts'
 
 // Half-metre receiver texels near the camera. The broad basin map is
@@ -27,11 +28,22 @@ export function opacity(atlas: Atlas) {
   return result
 }
 
+/** The highest cut of a sunbeam that the map of shadows can hold, metres. */
+export const overtopping = 80
+
 export const localLight = `
 #ifdef WOODLAND
 uniform sampler2D crownLight;
 uniform vec4 crownFrame;
 #endif
+/** Sun left for a point some way above the ground by the trees around it. The beam
+ * through that point ends further down the shadow, and the map says how high it
+ * is cut off there. A tree doesn't count for itself: its own leaves do that. */
+float overtopped(sampler2D map,vec2 xz,vec3 extent,vec3 sun,float above,float tall){
+  vec2 end=xz-sun.xz/max(.145,sun.y)*above;
+  float cut=texture2D(map,(end-extent.xy)/extent.z+.5).b*${overtopping.toFixed(1)},own=above+.15*tall+1.;
+  return 1.-.88*smoothstep(own,own+6.,cut);
+}
 vec2 crownShade(vec2 xz,vec2 broad){
 #ifdef WOODLAND
   float strength=length(crownFrame.zw);
@@ -79,7 +91,7 @@ float dapple(vec3 p,vec3 sun,float shade){
 
 // Orient the local image along the projected sun vector. Snapping its origin
 // in receiver space preserves every overlapping texel when the window moves.
-export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Array) {
+export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Array, held: Shading = () => null) {
   const map = new Uint8Array(crownSize * crownSize * 2)
   const origin = { x: 0, y: 0, z: 0, w: 0 }
   let spacing = 0
@@ -136,7 +148,8 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
     const mid = (crownSize - 1) * 0.5
     for (const patch of patches) {
       if (Math.abs(patch.x - x) > 650 || Math.abs(patch.z - z) > 650) continue
-      const trees = patch.trees
+      const trees = patch.trees,
+        left_ = held(trees)
       for (let i = 0; i < trees.length; i += 8) {
         const east = trees[i],
           south = trees[i + 2],
@@ -161,7 +174,7 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
         const run =
           Math.min(6 * height, (reach * height) / Math.max(0.4 * height, height + rise)) * scale
         const major = Math.max(1.2, run + 0.72 * radius)
-        const bleed = Math.min(1, radius)
+        const bleed = Math.min(1, radius) * (left_ ? left_[i / 8] : 1)
         const row = Math.floor(4 * ((seed * 53.37) % 1)) * 64 * 256 + kind * 32
         const lo = Math.max(0, Math.ceil(u - half))
         const hi = Math.min(crownSize - 1, Math.floor(u + half))
