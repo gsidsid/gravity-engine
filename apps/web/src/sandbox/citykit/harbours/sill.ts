@@ -118,6 +118,6 @@ export function prow(d:Yard,x:number,y:number,z:number,u:number,h:number,seed:nu
   }
   for(const s of sides){
     box(d.lip,x+s*(u-7.2),y-h*.127,z+.14,11.8,h*.19,3.88,.78)
-    beacon(d,x+s*(u-7.17),y-h*.038,z+.11,.746,1+seed*.11)
+    beacon(d,x+s*(u-7.17),y-h*.038,z+.11,.554,1+seed*.11)
   }
 }

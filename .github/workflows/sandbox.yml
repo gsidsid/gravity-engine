@@ -1,4 +1,4 @@
-name: Capital water study
+name: Capital freeze study
 on:
   workflow_dispatch:
 permissions:
@@ -45,13 +45,6 @@ jobs:
           run-id: 52080839325
           name: legacy-${{ matrix.mission }}
           path: legacy
-      - name: Load contours
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52079173976
-          name: contours-${{ matrix.mission }}
-          path: contours
       - name: Measure
         if: success() || failure()
         shell: bash
@@ -61,7 +54,7 @@ jobs:
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/harbours/siting.mjs "$MISSION" legacy contours | tee siting.txt
+          node tools/capital/harbours/siting.mjs "$MISSION" legacy | tee siting.txt
       - name: Inspect
         if: success() || failure()
         shell: bash
@@ -80,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: water-${{ matrix.mission }}
+          name: freeze-${{ matrix.mission }}
           retention-days: 2
           path: |
             apps/web/src/sandbox/urban/admiralty/anchorages.json

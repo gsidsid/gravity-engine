@@ -5,6 +5,8 @@ import type { Works } from '../../port/kit'
 import type { Streets } from '../batches'
 import { admiralty } from '../admiralty'
 import { royalApron } from './apron'
+import { harbours } from '../../citykit/harbours/index'
+import { union } from '../../citykit/harbours/plan'
 import { commandYard } from '../../citykit/fabric/command'
 import { undercity } from './undercity'
 import { transfer,span } from './transfer'
@@ -61,6 +63,13 @@ export function command(root: TransformNode, site: Gate, theme: PortTheme, stree
   part('bearings',0,0,0,935,508,-rise,-80,(g,site,lod)=>supports(commandYard(g,site,lod),feet,rise))
   for(const [a,b,u,v,h,top] of wings) {
     part(a>0?'exchange':'freight',a,b,h,u,v,0,top,(g,site,lod)=>wing(g,site,a>0?1:-1,lod))
+  }
+  // The commissioned drawings share the passenger datum. Cull and
+  // request fine geometry at the actual mouth, including outlying docks.
+  for(const piece of harbours(theme)){
+    const [a,b,u,v,lo,hi]=union(piece.solid)
+    part('harbour '+piece.name,0,0,0,u,v,lo,hi,
+      (g,site,lod)=>piece.draw(commandYard(g,site,lod)),a,b)
   }
   undercity(theme).forEach((row,i)=>{
     const {x,z,u,v,low,high}=span(row)

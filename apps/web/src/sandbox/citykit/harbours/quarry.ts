@@ -19,7 +19,7 @@ export function quarry(book:Book){
   book('halls',[...glacierBoxes()],glacier)
   book('cut face',[
     interval(-1940,-252,-1776,lip+6,-292,floor),
-    interval(-1930,-259,-1731,-855,-334,-289),
+    interval(-1930,-259,-1776,-855,-334,-289),
     interval(-1884,-1317,-1508,-923,-405,-328),
     interval(-1316,-376,-1364,-882,-411,-329)
   ],cut)
@@ -123,7 +123,7 @@ function way(d:Yard,l:Lane,v:number,low:number,base:number) {
         box(j===1?d.lip:basalt,p,y,f,11.86,10.74,4.13)
       }
     }
-    const edge=x+s*(k-.92)
+    const edge=x+s*(k-1.09)
     box(marine,edge,low+18,z,1.84,25,n-78)
     const stations=Math.round(n/34)
     if(mid)for(let i=0;i<stations;i++){
@@ -137,7 +137,7 @@ function way(d:Yard,l:Lane,v:number,low:number,base:number) {
 function transfer(d:Yard){
   const {box,t,mid}=d
   pad(d,-712.5,-299,117,150,-232,-24,15.6,basalt,1.99)
-  box(basalt,-712,-31,-225,95,14,26)
+  box(basalt,-712,-31.28,-225,95,14,26)
   pad(d,-717,-286,81,92,-25.51,43,9.83,d.spine,1.74)
   pad(d,-717,-286,86,97,42.56,54,9.7,trench,1.58)
   pad(d,-717,-286,62,75,53.3,65,6.4,d.hull,1.29)
@@ -151,5 +151,5 @@ function transfer(d:Yard){
     t.pipe(weld,[x,49,-281],[x,66.51,-281],3.17,12)
     box(trench,x,66.55,-281,6.8,.71,6.8)
   }
-  intake(d,-712.5,-89,-224.33,32,81,21)
+  intake(d,-712.5,-89,-223.88,32,81,21)
 }

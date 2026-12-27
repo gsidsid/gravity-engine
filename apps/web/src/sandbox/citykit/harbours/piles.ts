@@ -90,7 +90,7 @@ function anchor(d:Yard,x:number,z:number,r:number,b:number,y:number){
       if(i%3===2)box(d.light,t,q,z+r*.997,r*.081,.85,.24)
     }
   }
-  if(mid)intake(d,x,y-17,z+.985*r,.819*r,19,10)
+  if(mid)intake(d,x,y-17,z+.985*r-.94,.819*r,19,10)
 }
 
 // The smelter stands on narrow concrete liners. Four hydraulic rams
