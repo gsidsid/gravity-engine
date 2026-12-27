@@ -4,6 +4,41 @@ import { copyFileSync, readFileSync, readdirSync, writeFileSync, existsSync } fr
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { flightIntervals } from './flight-paths.mjs'
+import { depthFault } from './flight-depth.mjs'
+
+// Preserve the original event stream in frames.json. Provide a combined
+// index for finding a frozen picture and any smaller local change.
+export function reviewIndex(frames, faults, realtime) {
+  const events = new Map()
+  const add = (id, reason) => {
+    if(!events.has(id)) events.set(id,new Set())
+    events.get(id).add(reason)
+  }
+  for (const {frame,reasons} of faults) for(const reason of reasons) add(frame,reason)
+  const marks = []
+  for(let i=0;i<frames.length;i++){
+    const f = frames[i]
+    const held = (frames[i+1]?.ms ?? f.ms)-f.ms
+    if (realtime && held>=100) add(f.frame,'hold over 100 ms')
+    for(const reason of f.issues??[]) add(f.frame,reason)
+    const fault = depthFault(f.depth)
+    if (!fault) continue
+    add(f.frame,fault)
+    // Rebuild an older film without rewriting the original trace.
+    if (f.issues && !f.issues.includes(fault)) f.issues=[...f.issues,fault]
+    const key = fault==='geometry discrepancy'?'gap':'stain'
+    const {forward,backward}=f.depth
+    const side=forward[key]>backward[key]?forward:backward
+    if (side[key+'At']) marks[i]={cell:side[key+'At'],offset:side===forward?-1:0}
+  }
+  const counts={}
+  const alerts=Array.from(events,([frame,set])=>{
+    const reasons=[...set]
+    for (const reason of reasons) counts[reason]=(counts[reason]||0)+1
+    return {frame,reasons}
+  }).sort((a,b)=>a.frame-b.frame)
+  return {alerts,counts,marks}
+}
 
 export function replayIndex(dir,caption='Synthetic flight using the production renderer.'){
   const flights=[]
@@ -17,10 +52,13 @@ export function replayIndex(dir,caption='Synthetic flight using the production r
     if(sheets.total!==Math.ceil(frames.length/64))throw Error('Incomplete recording in '+folder)
     for(let i=0;i<sheets.total;i++)if(!existsSync(join(dir,folder,'frames-'+i+'.jpg')))throw Error('Missing sheet '+i)
     const d=summary?.delivery
-    if(params.realtime&&d&&!d.phases&&frames.every(f=>Array.isArray(f.issues)))
-      d.phases=flightIntervals(frames,0,d.budget)
-    flights.push({caption,folder,site,params,viewport,faults,summary,
-      frames:frames.map(({frame,at,ms,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles})=>({
+    const {alerts,counts,marks}=reviewIndex(frames,faults,params.realtime)
+    const start=Math.max(0,frames.findIndex(f=>f.at>=0)-1)
+    if(params.realtime&&d&&frames.slice(start).every(f=>Array.isArray(f.issues)))
+      d.phases=flightIntervals(frames,start,d.budget)
+    flights.push({caption,folder,site,params,viewport,faults:alerts,counts,summary,
+      frames:frames.map(({frame,at,ms,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth},i)=>({
+        mark:marks[i],assessment:depth?.assessment,
         frame,at,ms,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,
         tiles:tiles&&{covered:tiles.covered,metres:tiles.metres,focused:tiles.focused}
       }))})

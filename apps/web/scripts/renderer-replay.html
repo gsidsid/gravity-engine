@@ -48,7 +48,7 @@ small .dot{margin-left:9px}#facts{padding-top:15px;border-top:1px solid #2d3843}
 <div class="tools"><button id="prev" title="Left arrow">← Frame</button><button id="play">Play</button><button id="next" title="Right arrow">Frame →</button><select id="pace" aria-label="Playback rate"><option value="0" selected>Recorded timing</option><option value="3">3 fps</option><option value="10">10 fps</option><option value="30">30 fps</option></select><button id="start">Flight start</button><button id="worst">Largest change</button></div>
 <p id="quality"></p><div id="metrics"></div>
 <p id="startup"></p><div id="legs"></div>
-<h2>One frame on either side</h2>
+<div class="line"><h2>One frame on either side</h2><label id="region" hidden><input id="mark" type="checkbox" checked> Mark suspect area</label></div>
 <canvas width="768" height="144" id="triples" aria-label="Previous, selected, and following frames"></canvas>
 <div class="frames" id="labels"></div>
 </section>
@@ -57,6 +57,7 @@ small .dot{margin-left:9px}#facts{padding-top:15px;border-top:1px solid #2d3843}
 </aside></div>
 <section id="facts"><h2>How to read this flight</h2><p id="source"></p>
 <p>The flight sections use height above sea level. Low flight extends to 4.5 km. Climb and re-entry cover 4.5–16.5 km. Orbit begins at 100 km. The percentage credits only unflagged time up to one frame budget per image. It cannot verify every visible detail. Select a section to see its longest hold.</p>
+<p>Holds over 100 ms and missing detail appear in the event list. Depth checks compare the same part of the world in both directions between frames. An orange outline shows where to inspect. A discrepancy costs the entire time that image was held, even if camera motion explains most of the image change. A close match elsewhere cannot prove that every detail is right.</p>
 <p>Each frame is a 256 × 144 sample of the game canvas. Use it for timing and continuity. Use full-size captures for sharpness. The slider and arrow keys step through all recorded frames, including loading. Recorded timing includes stalls between frames. Fixed-rate playback steps through frames for inspection.</p>
 <p>Orange measures the percentage of image blocks that still changed substantially after a local search for the same detail in the preceding frame. Purple marks the largest shift in ground height at the same world coordinates. A scene change is a lead for inspection. Fast motion and passing through cloud can also produce large changes.</p>
 <p>The course moves the real renderer along a simulated flight with fixed attitude and weather. The pilot follows elevations from the starting survey. An intersection with finer terrain is recorded separately. Diagnostic readback makes these timings unsuitable for a gameplay FPS comparison.</p></section>
@@ -70,7 +71,7 @@ const label=(node,t)=>node.textContent=t
 const fmt=(x,d=0)=>Number.isFinite(x)?x.toLocaleString('en',{maximumFractionDigits:d,minimumFractionDigits:d}):'—'
 let r,n=0,step=0,playing=false,drawID=0,clock,cache=new Map()
 const css=(node,name)=>node.className=name
-const warning=s=>/jump|block|flash|discontinuity|lost|displacement|intersection|dark pixels/.test(s)
+const warning=s=>/jump|block|flash|discontinuity|lost|displacement|intersection|dark pixels|hold|discrepancy|missing|coarse|incomplete|under-resolution/.test(s)
 const image=(i)=>{
  const page=Math.floor(i/64)
  if(cache.has(page))return cache.get(page)
@@ -101,9 +102,15 @@ async function go(i){
  $('scrub').value=step;label($('seq'),'Frame '+step+' / '+max)
  label($('finding'),r.faults.filter(x=>x.frame===step).flatMap(x=>x.reasons).join(' · ')||'No alert on this frame')
  for(const node of $('events').children)node.classList.toggle('active',Number(node.dataset.i)===step)
- const delta=step>0?f.ms-r.frames[step-1].ms:0
- label($('elapsed'),fmt(f.ms/1000,2)+' s from launch  ·  '+fmt(delta,0)+' ms')
- label($('quality'),f.issues?.length?f.issues.join(' · '):f.issues?'No issue flagged by the active probes':'')
+ const held=step<max?r.frames[step+1].ms-f.ms:null
+ const origin=r.summary.delivery?.startMs??r.frames[0].ms
+ const relative=(f.ms-origin)/1000
+ label($('elapsed'),fmt(relative,2)+' s from controls  ·  '+(held==null?'Last frame':'held '+fmt(held)+' ms'))
+ const flags=[...(f.issues??[])]
+ if(r.params.realtime&&held>r.summary.delivery?.budget+.5)flags.push('over budget')
+ if(f.assessment&&!flags.includes(f.assessment))flags.push('depth check · '+f.assessment)
+ label($('quality'),flags.join(' · ')||(f.issues?'No issue flagged by the active probes':''))
+ $('region').hidden=!f.mark
  $('metrics').replaceChildren()
  for(const [name,value] of [['Altitude',fmt(f.alt)+' m'],['Clearance',Number.isFinite(f.clearance)?fmt(f.clearance)+' m':'—'],['Image change',fmt(100*(f.hard||0),2)+'%'],['Ground movement',Number.isFinite(f.rise)?fmt(f.rise,2)+' m':'—'],['Simulated flight',f.at<0?'Preparing':fmt(f.sim,2)+' s'],['Since load',fmt(f.ms/1000,2)+' s'],['Local ground',f.active?(f.tiles?.metres?f.tiles.metres+' m grid':f.tiles?.focused?'Focused':f.tiles?.covered?'Covered':'Pending'):'Off'],['Planet blend',Number.isFinite(f.share)?fmt(f.share*100)+'%':'—']]){
   const div=add($('metrics'),'div','');add(div,'span',name);add(div,'b',value)
@@ -121,6 +128,11 @@ async function go(i){
      const draw=(slot,x)=>$(slot).getContext('2d').drawImage(imgs[j],k%8*256,Math.floor(k/8)*144,256,144,x,0,256,144)
      if(j===1)draw('film',0)
      draw('triples',256*j)
+     if(f.mark&&j===1+f.mark.offset&&$('mark').checked){
+       const [x,y]=f.mark.cell,ctx=$('triples').getContext('2d')
+       ctx.strokeStyle='#fcaf52'
+       ctx.strokeRect(256*j+x-1.5,y-1.5,11,11)
+     }
    })
    if(at%64>50&&at+14<=max)image(at+14).catch(()=>{})
  }catch(e){if(id===drawID)label($('pending'),'Frame file unavailable')}
@@ -173,7 +185,7 @@ function choose(index,i){
    button.onclick=()=>seek(part.worst)
  }
  $('filter').replaceChildren(new Option('All events',''))
- for(const [name,count] of Object.entries(r.summary.events))$('filter').add(new Option(name+' ('+count+')',name))
+ for(const [name,count] of Object.entries(r.counts??r.summary.events))$('filter').add(new Option(name+' ('+count+')',name))
  list()
  label($('pending'),'Loading sequence…')
  seek(i??0)
@@ -181,6 +193,7 @@ function choose(index,i){
 flights.forEach((x,i)=>$('run').add(new Option(title(x),i)))
 $('run').onchange=()=>choose(+$('run').value)
 $('filter').onchange=list
+$('mark').onchange=()=>go(step)
 $('scrub').oninput=e=>seek(+e.target.value)
 $('prev').onclick=()=>seek(step-1)
 $('next').onclick=()=>seek(step+1)

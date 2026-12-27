@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { analyse } from '../scripts/flight-paths.mjs'
+import { analyse, delivery } from '../scripts/flight-paths.mjs'
+import { reviewIndex } from '../scripts/renderer-report.mjs'
 import { assessDepth, compareDepth, depthReader, depthSummary } from '../scripts/flight-depth.mjs'
 
 const width = 256, height = 144
@@ -152,3 +153,28 @@ if (process.argv.includes('--gpu'))
       await browser.close()
     }
   })
+
+test('local depth defects lose the full hold and remain searchable beside raw changes', () => {
+  const a = [0, 17, 321, 340].map((ms, frame) => ({
+    frame, ms, at:frame-1, alt:100, active:false, low:false, mapped:true, lighting:true
+  }))
+  const steady = { gap:0, stain:0, bias:0 }
+  a[1].depth = { forward:{...steady, gap:6, gapAt:[24,28]}, backward:steady }
+  a[1].jump = true
+  a[2].depth = { forward:steady, backward:{...steady, stain:12, stainAt:[68,44]} }
+  const d = delivery(a, { budget:34, pixels:true })
+  assert.equal(d.incompleteMs,323)
+  assert.equal(d.flaggedOrLateMs,323)
+  assert.equal(d.problems['unexplained change'].ms,304)
+  assert.equal(d.problems['geometry discrepancy'].ms,304)
+  assert.equal(d.problems['image discrepancy'].ms,19)
+  const raw = [{frame:1,reasons:['frame jump']}]
+  const {alerts,counts,marks} = reviewIndex(a,raw,true)
+  assert.equal(alerts.length,2)
+  assert.equal(counts['geometry discrepancy'],1)
+  assert.equal(counts['hold over 100 ms'],1)
+  assert.deepEqual(raw[0].reasons,['frame jump'])
+  assert.deepEqual(marks[1],{cell:[24,28],offset:-1})
+  assert.deepEqual(marks[2],{cell:[68,44],offset:0})
+  assert.equal(reviewIndex(a,raw,false).counts['hold over 100 ms'],undefined)
+})

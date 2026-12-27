@@ -165,14 +165,23 @@ function parallax(pair) {
     s.supported >= .65 * s.features && s.aligned <= .55 * s.fixed)
 }
 
+// A discrepancy is a reason to withhold credit even when most other
+// pixels agree under parallax. It remains a lead for visual inspection.
+export function depthFault(pair) {
+  if (!pair?.forward || !pair.backward) return
+  const sides = [pair.forward, pair.backward]
+  if (sides.some(s => s.gap >= 5)) return 'geometry discrepancy'
+  if (sides.some(s => s.stain >= 8 || Math.abs(s.bias) > 6)) return 'image discrepancy'
+}
+
 // A separate opinion about image changes. Never clear a raw jump, edit
 // the fault list, or credit frames towards the realtime delivery budget.
 // Run after the trailing frame has been checked for a flash or specks.
 export function assessDepth(pair, before, now, event = false) {
   if (!pair || pair.unavailable) return 'unavailable'
   const sides = [pair.forward, pair.backward]
-  if (sides.some(s => s.gap >= 5)) return 'geometry discrepancy'
-  if (sides.some(s => s.stain >= 8 || Math.abs(s.bias) > 6)) return 'image discrepancy'
+  const fault = depthFault(pair)
+  if (fault) return fault
   if (event || [before, now].some(f => f.blacks || f.flash || f.spots?.count || f.rise > 2 ||
       f.clearance < 0 || f.issues?.some(i => i !== 'unexplained change')) ||
       Math.abs(now.mean - before.mean) > 12) return 'other fault'

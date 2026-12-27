@@ -1,3 +1,5 @@
+import { depthFault } from './flight-depth.mjs'
+
 // The input is a deterministic camera course, independent of how fast a
 // particular GPU renders it. Distances are metres and velocities are m/s.
 export function course({seed,steps,speed,profile,rate=30}){
@@ -367,6 +369,8 @@ export function issues(f, port, pixels) {
     if (f.spots?.count >= 4) faults.push('isolated dark pixels')
     if (f.flash) faults.push('flash')
     if (f.jump) faults.push('unexplained change')
+    const discrepancy = depthFault(f.depth)
+    if (discrepancy) faults.push(discrepancy)
   }
   return faults
 }
