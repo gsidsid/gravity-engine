@@ -397,12 +397,12 @@ float tuftNoise(vec2 p){
 float tufts(vec2 p,float footprint){
   float sum=0.;
   vec2 q=mat2(.8,.6,-.6,.8)*p;
-  sum+=.9*tuftNoise(p/.62)*(1.-smoothstep(.2,.6,footprint));
-  sum+=1.*tuftNoise(q/.17+7.)*(1.-smoothstep(.06,.17,footprint));
-  sum+=.8*tuftNoise(p/.052+3.)*(1.-smoothstep(.018,.05,footprint));
+  if(footprint<.6)sum+=.9*tuftNoise(p/.62)*(1.-smoothstep(.2,.6,footprint));
+  if(footprint<.17)sum+=1.*tuftNoise(q/.17+7.)*(1.-smoothstep(.06,.17,footprint));
+  if(footprint<.05)sum+=.8*tuftNoise(p/.052+3.)*(1.-smoothstep(.018,.05,footprint));
   // Crumbs of soil and scraps, for an eye at walking height.
-  sum+=.75*tuftNoise(q/.019+13.)*(1.-smoothstep(.006,.018,footprint));
-  sum+=.6*tuftNoise(p/.0075+17.)*(1.-smoothstep(.0025,.0075,footprint));
+  if(footprint<.018)sum+=.75*tuftNoise(q/.019+13.)*(1.-smoothstep(.006,.018,footprint));
+  if(footprint<.0075)sum+=.6*tuftNoise(p/.0075+17.)*(1.-smoothstep(.0025,.0075,footprint));
   return max(.25,1.+sum);
 }
 // Grass past the drawn blades still stands up. The line of sight enters it at
@@ -470,8 +470,11 @@ vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint){
 }
 vec4 chartOf(vec2 p){
   vec4 sum=vec4(0.);
+  // Squares that end nearer than this have nothing to give.
+  vec2 off=abs(p-chartAt.xy);
+  float away=max(off.x,off.y);
   chartDeep=.5*(1.-smoothstep(${f(thinning.reach * 0.08)},${f(thinning.reach * 0.4)},length(vec3(p-chartAt.xy,chartAt.w))));
-${texels.map((v, l) => `  if(sum.a<.999)sum+=(1.-sum.a)*chartLevel(p,${l},${f(v)});`).join('\n')}
+${texels.map((v, l) => `  if(away<${f(0.43 * across * v)}&&sum.a<.999)sum+=(1.-sum.a)*chartLevel(p,${l},${f(v)});`).join('\n')}
   return vec4(sum.rgb/max(sum.a,.001),sum.a*chartAt.z);
 }
 `
