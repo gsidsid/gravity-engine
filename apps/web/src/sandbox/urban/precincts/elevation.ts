@@ -1,3 +1,4 @@
+import { workfloor } from './workfloor'
 import { bays as glazedBays } from '../../citykit/stackskin/rooms'
 import { tile } from '../../port/kit'
 import { add, dot, mul, sub, type Coating, type V, Y } from '../../vessel/geometry'
@@ -25,6 +26,7 @@ export function elevation(
     n[2] *= -1
   }
   const height = Math.min(e[1] - a[1], c[1] - b[1])
+  if (use === 'atelier') return workfloor(d, a, b, n, height, index)
   const park = use === 'park',
     pier = use === 'pier',
     homes = use === 'homes'
@@ -40,9 +42,7 @@ export function elevation(
           ? tile.ribbon
           : park
             ? tile.transit
-            : use === 'atelier'
-              ? tile.workshop
-              : tile.vent
+            : tile.vent
   const frame = pier ? d.shell : park ? d.edge : spans ? d.accent : homes ? p.rib : d.shell
   const shade = pier ? d.shade : park ? d.rib : spans ? p.frame : d.accent
   const skin = ice ? 0xffe3c3 : dry ? 0xcdd3d0 : 0xe8ece4
@@ -105,7 +105,7 @@ export function elevation(
   for (let k = 0; k < bands; k++) {
     const bottom = sill + ((head - sill) * k) / bands,
       top = sill + ((head - sill) * (k + 1)) / bands
-    const gallery = (park || homes || use === 'atelier') && (k + index) % 2 === 0
+    const gallery = (park || homes) && (k + index) % 2 === 0
     for (let h = 0; h < divide; h++) {
       const l = i + (h * span) / divide,
         r = i + ((h + 1) * span) / divide

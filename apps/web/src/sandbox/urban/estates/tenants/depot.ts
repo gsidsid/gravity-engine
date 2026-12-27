@@ -212,7 +212,17 @@ export function sorter(b: Room, gate: number, head: number) {
       u === a ? X : left,
     )
   }
-  g.sheet(tile.workshop, 0x8b9ea1, pane(a, c, sill, head, back), Z)
+  // Sealed services behind the rack, dark solid backing to the inner
+  // wicket. The shelf braces remain in front of the whole assembly.
+  const split = x + gate * 0.064, portal = x + gate * 0.269
+  const chase = ice ? tile.armour : d.dry ? tile.vent : tile.equipment
+  g.sheet(chase, 0x94a4a4, pane(a, split, sill, head, back), Z)
+  t.face(pane(split, c, sill, head, back), d.deep, Z)
+  if (fine) {
+    box(p.rib, split, (head + sill) / 2, back + 0.041, 0.128, head - sill, 0.103)
+    box(p.frame, portal, 2.718, back + 0.046, gate * 0.355, 0.159, 0.112)
+    d.flat(ice ? warm : mist, portal, 2.718, back + 0.115, gate * 0.229, 0.061)
+  }
   g.sheet(tile.shutter, 0xe1d4c7, pane(a, c, low, head, z + 0.113), Z)
   box(seal, x, low, z + 0.177, gate + 0.064, 0.171, 0.266)
   box(band, x, low + 0.089, z + 0.189, gate - 0.053, 0.093, 0.25)
@@ -246,7 +256,6 @@ export function sorter(b: Room, gate: number, head: number) {
       d.flat(ivory, q - w * 0.218, y + 0.327, v + 0.394, w * 0.319, 0.166)
     }
   }
-  const portal = x + gate * 0.269
   const width = Math.min(2.43, gate * 0.289)
   box(p.frame, portal, 1.231, back + 0.076, width + 0.158, 2.451, 0.174)
   d.flat(ice ? b.ink : p.flank, portal, 1.196, back + 0.173, width, 2.253)
