@@ -1350,6 +1350,34 @@ test('a fast port return preserves its landing strip and warm contact history th
   }
 })
 
+test('an ascent preserves the last landing footprint through an atlas eviction', t => {
+  let now = 1000, peak = 0
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
+  const {eye, tiles, root, scene, queue, answer} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00112)
+  const draw = velocity => {
+    now += 40
+    root.position.copyFrom(eye).scaleInPlace(-1)
+    tiles.update(eye, velocity)
+    for (const key of queue.slice()) answer(key)
+    peak = Math.max(peak, tiles.stats.gpuBytes)
+    assert.ok(peak <= 160 * 1024 * 1024)
+  }
+  eye.set(-11, 298, 41)
+  for (let i = 0; i < 44; i++) draw(Vector3.Zero())
+  const original = scene.getMeshByName('Ground -2:-1:0')
+  assert.ok(original?.isEnabled())
+  const velocity = new Vector3(320, 130, -1800)
+  for (let i = 0; i < 176; i++) {
+    eye.addInPlace(velocity.scale(.04))
+    draw(velocity)
+    assert.ok(tiles.stats.covered)
+  }
+  assert.ok(peak > 157 * 1024 * 1024, 'test must reach eviction pressure')
+  assert.ok(scene.getMeshByName('Ground -2:-1:0') === original, 'landing mesh was evicted')
+})
+
 function reentry(t, cadence) {
   let now = 1000
   t.mock.method(performance, 'now', () => now)

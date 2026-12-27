@@ -284,6 +284,15 @@ export function createTiles(
     if (n.level === 0 && heights) return (x: number, z: number) => within(n, heights, x, z)
   }
 
+  // A return to the last landing spot crosses a 2 m family in 120 ms
+  // at full speed. Evict its last four contact families after other idle
+  // meshes. They get no extra slots and still yield to active coverage.
+  let restX = Infinity, restZ = Infinity
+  function atRest(n: Node) {
+    return n.level === -2 && Math.abs(n.x + .5 - restX) < 2 && Math.abs(n.z + .5 - restZ) < 2
+  }
+  const oldest = (a: Node, b: Node) => Number(atRest(a)) - Number(atRest(b)) || a.used - b.used
+
   function install(n: Node, d: TileData) {
     n.low = d.low
     n.high = d.high
@@ -296,7 +305,7 @@ export function createTiles(
     // (including clipped triangles) before allocating any graphics buffers.
     if (gpuBytes + cost > budget) {
       const spare = [...nodes.values()].filter(old => old.mesh && old.visited !== frame && !shown.has(old))
-      spare.sort((a,b)=>a.used-b.used)
+      spare.sort(oldest)
       for (const old of spare) {
         drop(old)
         if (gpuBytes + cost <= budget) break
@@ -905,16 +914,24 @@ export function createTiles(
     // batch is still in flight. Trace only the families on that arc.
     // Keep speculative packets out of the draw until the usual split.
     const speed = Math.hypot(course.x, course.z)
-    const descent = speed > cell * quads / 2 && horizon === 1 &&
+    const steep = !survey?.port && horizon > 1 && course.y < -cell * quads / 2
+    const descent = steep || speed > cell * quads / 2 && horizon === 1 &&
       course.y < -32 && course.y > -cell * quads
     function inbound(n: Node, reach: number) {
-      if (!descent || eye.y < n.high + two) return Infinity
+      if (!descent || eye.y < n.high + two || steep && !n.level) return Infinity
       const x = n.x * n.size - eye.x, z = n.z * n.size - eye.z
       const at = entry(x, z, x + n.size, z + n.size, 2)
       if (!(at > 0 && at <= 2)) return Infinity
       // Allow up to one family width after entry, capped by the forecast.
       const until = Math.min(2, at + n.size / speed)
       const low = eye.y + until * (course.y - .5 * arc.drop * until)
+      // On a steep crossing the broad 4 m path is already in flight.
+      // Reserve the finer ground where the climbing terrain meets the
+      // descending lens, excluding grids beyond projected touchdown.
+      if (steep) {
+        if (at > 1.25 || eye.y + course.y * at < n.low - reach || low > n.high + reach) return Infinity
+        return -.39 + .04 * at
+      }
       return low < n.high + reach ? -.34 + .04 * at : Infinity
     }
     function consider(n: Node) {
@@ -1096,6 +1113,10 @@ export function createTiles(
     // On launch, reserve that shoulder even when the velocity is zero.
     const reach = resolution > 0 ? nearby(resolution) : undefined
     const clearance = eye.y - altitude
+    if (survey && !survey.port && reach && clearance < reach.two && (preparing || speed <= 1)) {
+      restX = 2 * Math.round(eye.x / (cell * quads / 2))
+      restZ = 2 * Math.round(eye.z / (cell * quads / 2))
+    }
     nearLens = !!reach && speed > cell*quads/2 && clearance < reach.two
     // At 4× flight speed cover four 1,024 m families along the curved
     // path. Keep the shorter lead at landing height, where 2 m grids
@@ -1275,7 +1296,7 @@ export function createTiles(
     // in flight needs space. Keep warm neighbours until those slots fill.
     if (resident + waiting > keep || gpuBytes > budget) {
       const old = [...nodes.values()].filter((n) => n.used < frame && !n.asked && !shown.has(n))
-      old.sort((a, b) => a.used - b.used)
+      old.sort(oldest)
       for (const n of old) {
         if (resident + waiting <= keep && gpuBytes <= budget) break
         drop(n)
