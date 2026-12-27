@@ -126,6 +126,10 @@ const plans=[
  gate('end-berth',[4,13,481],[-199,8,232],.984),
  deckView('overstreet',[-129,-283,843],[0,-304,291],.723),
  deckView('lower-name',[46,-307,tag==='alpine'?443:703],[0,-318,tag==='alpine'?255:510],.753),
+ deckView('outboard',[-161,27,213],[-140,30,146],.778),
+ deckView('outboard-east',[161,27,213],[140,30,146],.778),
+ deckView('storm-lock',[-119,19.5,180],[-141,30,147],1.032),
+ deckView('dispatch-front',[117,51,351],[55,32,152],.627),
  deckView('dock-long',[440,173,2340],[0,146,143],.702),
  gate('soffit',[-24,-198,645],[52,-127,302],.84),
  gate('grand',[-1412,1037,3556],[21,74,-472],.688),
@@ -142,6 +146,10 @@ const plans=[
     deckView('storm-eye',[-1697,425,-997],[-1669.08,425,-1051],.712),
     deckView('ridgeline',[-2586,751,-151],[-1313,444,-1328],.809),
     deckView('gorge',[-2268,507,-2113],[-1475,268,-1513],.838),
+    deckView('ice-axis',[0,343,435],[0,343,-180],.83),
+    deckView('headworks',[235,476,712],[-17,506,3],.85),
+    deckView('drains',[-235,582,231],[-146,576,59],.69),
+    deckView('inlet',[227,526,177],[125,539,64],.68),
     deckView('pressure',[35,529,263],[-9,529,51],.69),
     deckView('seal',[-141,512.3,145],[-70,525,56],.806),
     deckView('relief',[-15,544,176],[-9,543.9,13],.63),
@@ -152,6 +160,9 @@ const plans=[
     gate('trap',[-393,37,-807],[-486,59.8,-966],.746),
     deckView('cutwater',[-1356,401,-493],[-1268,293,-1111],.85),
     deckView('reservoir',[-1054,377,-911],[-1114,399,-1123],.731),
+    deckView('air-riser',[-1034,444,-910],[-1110,430,-1150],.758),
+    deckView('intake-roof',[-1586,565,-991],[-1646.5,529,-1061],.789),
+    deckView('ledge-west',[-1524,471,-1063],[-1623,474,-1092],.677),
     deckView('side-return',[-924,464,-1041],[-1110,446,-1197],.675),
     deckView('heat-gallery',[-1078,452,-995],[-1114,458,-1167],.632),
     deckView('catch',[-1532,294,-776],[-1547,245,-1102],.795),
@@ -245,10 +256,20 @@ const plans=[
     deckView('fork-shoe',[86,-143,503],[41,-117,454],.873),
     deckView('fork-edge',[-11,-174,541],[66,-166,451],.781),
     deckView('upper-bridge',[84,200,341],[14,178,96],.801),
+    deckView('review-walk',[-90,117,222],[-21,143,90],.711),
+    deckView('control-square',[15,142,421],[0,158,92],.742),
+    deckView('duty-control',[57,126.5,148],[5,124.7,90],.81),
+    deckView('high-catch',[129,197,172],[64,190,88],.817),
     deckView('landing-control',[-47,148,187],[6,173,99],.827),
     deckView('control-incline',[18,67,298],[-12,158,84],.914),
     gate('forecourt',[-1737,862,937],[-305,174,-599],.956)
   ]:[
+    deckView('copper-transfer',[171,495,222],[143,472,13],.731),
+    deckView('press-rim',[131,519,98],[145,473,15],.856),
+    deckView('skip-shoe',[157,436,79],[175,429,43],.891),
+    deckView('slot-distance',[221,461,672],[143,497,-15],.816),
+    deckView('billets',[163,470,96],[143,462,35],.932),
+    deckView('guide-wheels',[68,634,235],[143,542,-2],.97),
     gate('ore-lift',[-267,245,380],[-151,252,51],.765),
     gate('quench',[410,411,520],[146,393,62],.858),
     gate('shuttle',[-84,85,223],[-94,79,133],.682),
@@ -604,7 +625,7 @@ try {
    try{lifts=globalThis.__liftLens?.(null,globalThis.__liftTime??0)}catch(e){console.error('LIFT PROBE',e.message)}
    return {gate:c.gate,wards:c.wards.length,r,w,plazas:globalThis.__actualPlazas,
      lifts,notes:globalThis.__placemarks?.(),
-     estates:[16,17,23].map(i=>globalThis.__modelAt(i).sort((a,b)=>
+     estates:[16,17,23,31].map(i=>globalThis.__modelAt(i).sort((a,b)=>
         Math.hypot(a[0]-c.gate[0],a[1]-c.gate[1])-Math.hypot(b[0]-c.gate[0],b[1]-c.gate[1]))[0]).filter(Boolean),
      stacks:[52,61,55,60,64,67].map(i=>globalThis.__modelAt(i)[0]).filter(Boolean),
      halls:globalThis.__actualHalls,works:globalThis.__worksAt(),prints}
@@ -623,15 +644,32 @@ try {
         frame('dovecote-terrace',[17,58,65],[0,26,5],.86)
       }
       if(f===17){
+        frame('fold-reveal',[49.7,43,12.1],[43,49,4.2],1.044)
+        frame('fold-exit',[52,48,-7.2],[42,48,6.5],.967)
+        frame('fold-bay',[59,46,20],[44,49,5.5],.94)
+        frame('fold-returns',[52,50,8],[42,46,4.5],1.006)
+        frame('fold-low',[5.5,18.8,19],[29,14.6,21],.945)
         frame('fold',[-6,23,18],[-4,32,-8],.91)
         frame('fold-court',[13.5,45,34],[-22,37,1],1.054)
         frame('fold-wing',[12,47,44],[32,49,17],.984)
         frame('fold-overlook',[-16,87,98],[-2,36,0],.857)
       }
       if(f===23){
+        frame('lock-bay',[45,50,7],[28,47,-1],.92)
+        frame('lock-bay-outer',[43,52,-16],[28,44.6,0],.994)
+        frame('lock-bay-close',[38,47,4.5],[28,46,-1],.948)
         frame('lockside',[3,44,42],[10,38,7],1.037)
         frame('lock-office',[15.5,46,23],[12,43,8],.986)
         frame('lock-yard',[40,81,81],[1,41,0],.995)
+      }
+      if(f===31){
+        frame('trefoil-spring',[-31.4,15,37],[-23,19,23],1.024)
+        frame('trefoil-above',[-18,41.8,41],[-25,26,23],.965)
+        frame('trefoil',[-20,21,49],[-21,21,23],1.03)
+        frame('trefoil-foot',[-31,10,34],[-26.7,12,24],.915)
+        frame('trefoil-east',[6,15,48],[-17,21,22],1.09)
+        frame('trefoil-side',[-48,62,15],[-34,63,-2],1.006)
+        frame('trefoil-court',[-14,54,39],[-18,43,18],.938)
       }
     }
     for(const lot of anchors.stacks.filter(l=>[64,67].includes(l[8]))){
@@ -690,7 +728,7 @@ try {
    },[cam,software?+(process.env.FRAMES||6)+1:0])
    const time=Date.now()
    if(!software){
-     await page.waitForFunction(target=>globalThis.__cityN>=target,n+(cam.wait||+(process.env.FRAMES||32)),{timeout:90000})
+     await page.waitForFunction(target=>globalThis.__cityN>=target,n+(cam.wait||+(process.env.FRAMES||32)),{timeout:150000})
      if(Date.now()-time<1300)await page.waitForTimeout(1300-(Date.now()-time))
      await page.evaluate(()=>{globalThis.__citySave=true})
    }
@@ -704,7 +742,10 @@ try {
      log('MiB',cam.name,n,active,...[all,seen,footprint.heap].map(v=>Math.round(v/1048576)),footprint.orders,footprint.tick)
    }
    const buffer=Buffer.from(out.split(',')[1],'base64')
-   if(buffer.length<W*H*.015)throw Error('Capture is blank '+cam.name)
+   if(buffer.length<W*H*.015){
+     if(process.env.SCOUT_NEAR==='1'&&cam.metric){log('Skipping obstructed lens',cam.name);continue}
+     throw Error('Capture is blank '+cam.name)
+   }
    writeFileSync(folder+'/'+cam.name+'.jpg',buffer)
    if(cam.lift) {
      const proof=await page.evaluate(()=>globalThis.__liftSaved)
@@ -718,6 +759,7 @@ try {
    writeFileSync(folder+'/frames.json',JSON.stringify(frameSummary,null,2))
    log(cam.name,'want',cam.from,'actual',actual,'drawn',JSON.stringify(taken))
  }
+ if(!pending.length)throw Error('No usable cameras')
  if(compilation||failed)throw Error(compilation||failed)
  writeFileSync(folder+'/frames.json',JSON.stringify(frameSummary,null,2))
  const proofs=await browser.newPage()

@@ -63,9 +63,20 @@ function footings(d:Yard){
 
 // Stand the rail on a continuous kick plate. Painted posts identify
 // the inspection points between the caissons.
-function rail(d:Yard,half:number,level:number,z:number){
+function rail(d:Yard,half:number,level:number,z:number,back?:number){
   const {box,mid,fine}=d
   box(gutter,centre,level+.113,z,half*2,.318,.286)
+  // The lower run terminates in the caissons. The narrower upper
+  // balcony has two open edges, so turn both rails into the rear wall.
+  // Stop each member on the inside face of its matching front rail.
+  if(back!==undefined)for(const s of sides){
+    const u=centre+s*(half-.16), span=z-back, count=fine?12:7
+    box(gutter,u,level+.113,back+(span-.143)/2,.286,.318,span-.143)
+    if(!mid)continue
+    box(nickel,u,level+1.17,back+(span-.067)/2,.134,.121,span-.067)
+    if(fine)box(d.lip,u,level+.636,back+(span-.058)/2,.116,.083,span-.058)
+    for(let i=1;i<count;i++)box(blue,u,level+.716,z-span*i/count,.173,.906,.127)
+  }
   if(!mid)return
   const count=Math.ceil(half/(fine?2.92:5.26))
   box(nickel,centre,level+1.17,z,half*2,.121,.134)
@@ -84,7 +95,7 @@ function serviceWalk(d:Yard){
   box(basalt,x,438.79,-1070.64,235.3,1.92,5.77,.31)
   box(marine,x,440.1,-1070.41,235.11,.81,6.13,.14)
   rail(d,116.85,440.505,-1067.82)
-  rail(d,107.64,467.935,-1064.94)
+  rail(d,107.64,467.935,-1064.94,-1097.47)
   for(const s of sides){
     const u=x+85.6*s
     // The access path comes straight out of the pressure lock, between
@@ -126,7 +137,8 @@ function roofPlant(d:Yard){
     pad(d,u,-1066.19,38.11,35.27,528.71,531.72,3.23,basalt,.74)
     slab(d,[u,533.53,31.6,6.42,1.48],-1078.24,-1054.14,blue,.68,nickel)
     pad(d,u,-1064.42,33.6,26.92,536.18,538.13,2.74,d.spine,.52)
-    intake({...d,fine:false},u,533.93,-1054.24,27.16,3.89,4,marine)
+    // Even the shallow skyline grille must protrude from the blue face.
+    intake({...d,fine:false},u,533.93,-1054.071,27.16,3.89,4,marine)
     intake({...d,fine:false},u,523.34,-1018.28,31.27,5.74,4,nickel)
     if(!mid)continue
     for(const h of sides){

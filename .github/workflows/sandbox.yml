@@ -1,4 +1,4 @@
-name: Capital cairns views
+name: Capital watchroom views
 on:
   workflow_dispatch:
 permissions:
@@ -13,16 +13,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mission: ["snowport"]
+        mission: ["spaceport", "snowport", "dustport"]
     runs-on: macos-15
     timeout-minutes: 28
     env:
       GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
-      W: 1648
-      H: 927
-      VIEWS: district,crosswind,grand,dock-long,freight,massif,vaults,pump,heat-gallery,side-return,reservoir,cutwater,eaves,cyclone,ridgeline,snow-room,guardwalk,ice-glass,met,storm-eye,optic-hood,snow-bridge,catch,gorge,quarry,far-bank
-      FRAMES: 31
+      W: 1536
+      H: 864
+      VIEWS: grand,district,dock-long,crosswind,apron,command,outboard,outboard-east,storm-lock,dispatch-front,control-square,landing-control,high-catch,duty-control,review-walk,approach-control,lineup,control-incline,ice-axis,headworks,drains,inlet,pressure,pressure-back,copper-transfer,press-rim,skip-shoe,slot-distance,billets,quench,guide-wheels
+      FRAMES: 30
+      SCOUT_NEAR: "1"
       QUERY: ""
       TOUR: ""
       PLAZAS: ""
