@@ -9,7 +9,7 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { splice, spliced } from '../light/splice'
-import type { Gardener } from './grove'
+import type { Dryness, Gardener } from './grove'
 import { stride } from './pack'
 
 // Flowers, ferns and reeds stand by the hundred, too many to grow each one. A
@@ -46,7 +46,8 @@ export const stocked = spliced(({ vertexSource, fragmentSource }) => ({
   treeNormal=vec3(ivec3(uvec3(second_.x)<<uvec3(24u,16u,8u))>>24)/127.;
   own=vec4(unpackUnorm2x16(second_.y),unpackUnorm2x16(second_.z));
   // The same plant at another place has leaves of its own.
-  own.x=floor(mod(own.x*65535.+.5+floor(detail.z*65535.),65536.))/65535.;`,
+  own.x=floor(mod(own.x*65535.+.5+floor(detail.z*65535.),65536.))/65535.;
+  int slot=int(own.y*65535.+.5);`,
     ],
     [
       'origin=texelFetch(roots,ivec2(slot,0),0);detail=texelFetch(roots,ivec2(slot,1),0);form=texelFetch(roots,ivec2(slot,2),0);',
@@ -65,6 +66,7 @@ export function stock(
   make: (mesh: Mesh) => ShaderMaterial,
   world: number,
   hire: Gardener,
+  dry: Dryness = () => 0,
 ) {
   const engine = scene.getEngine() as Engine
   const layers = sizes.map(({ quads, fine, most }) => {
@@ -190,6 +192,7 @@ export function stock(
           if (slot === undefined) continue
           const at = count[i]++ * 9
           for (let c = 0; c < 8; c++) l.list[at + c] = list[k + c]
+          l.list[at + 7] += dry(species, list[k], list[k + 2])
           l.list[at + 8] = slot
           break
         }

@@ -4,7 +4,7 @@ use super::air::{ground_k, thermostat_pa};
 use super::tides::{Kin, heat_w_m2 as tide_w_m2};
 use super::{
     AU_KM, Air, BodySettings, EARTH_KG, EARTH_M, G, GY_S, Gas, Liquid, RingSettings, SUN_KG,
-    Seasons, Star, chance, season,
+    Seasons, Star, Stock, chance, season,
 };
 use gravity_environment::planet::polar;
 use rand::Rng;
@@ -87,6 +87,8 @@ pub enum Climate {
     Temperate,
     /// Air over frozen water.
     Frozen,
+    /// Seas of something else than water, though it is not very cold.
+    Foreign,
     /// So cold that methane or nitrogen is the liquid.
     Cryogenic,
 }
@@ -241,6 +243,7 @@ pub struct Body {
     /// From the coldest to the warmest hour of a day.
     pub swing_k: f64,
     pub air: Option<Air>,
+    pub stock: Option<Stock>,
     pub liquid: Option<Liquid>,
     /// Share of the ground under that liquid, and under ice.
     pub sea: f64,
@@ -509,6 +512,10 @@ impl Body {
                     )
                 };
             }
+            if let Some(stock) = set.stock {
+                let (usual_pa, gases) = stock.air(cold);
+                return (usual_pa * thick * set.mass_earth.min(4.), all(gases));
+            }
             match place.zone {
                 Zone::Hot => (
                     9e6 * set.mass_earth * thick,
@@ -579,34 +586,59 @@ impl Body {
             _ => 0.3,
         });
         let bare_k = guess(albedo);
-        let model = |pressure_pa: f64| {
+        let model = |pressure_pa: f64, gases: &BTreeMap<Gas, f64>| {
             if kind.has_ground() {
-                ground_k(bare_k, pressure_pa, &gases, gravity_m_s2, cover)
+                ground_k(bare_k, pressure_pa, gases, gravity_m_s2, cover)
             } else {
                 // Heat from within, at the 1 bar level.
                 (1.5 * bare_k).max(65.)
             }
         };
-        let mean = |pressure_pa: f64| set.mean_k.unwrap_or_else(|| model(pressure_pa));
-        let make_air =
-            |pressure_pa, mean_k| Air::of(pressure_pa, gases.clone(), mean_k, gravity_m_s2);
+        let mean = |pressure_pa: f64, gases: &BTreeMap<Gas, f64>| {
+            set.mean_k.unwrap_or_else(|| model(pressure_pa, gases))
+        };
+        let make_air = |pressure_pa, mean_k, gases: &BTreeMap<Gas, f64>| {
+            Air::of(pressure_pa, gases.clone(), mean_k, gravity_m_s2)
+        };
+        if set.air.is_none() && set.stock.is_some() && kind.has_ground() && pressure_pa > 0. {
+            // What is too much for this warmth snows out and lies on the ground.
+            for _ in 0..30 {
+                let k = mean(pressure_pa, &gases);
+                let held: BTreeMap<Gas, f64> = gases
+                    .iter()
+                    .map(|(gas, share)| {
+                        let most = gas
+                            .freezes()
+                            .map_or(f64::INFINITY, |s| 0.8 * s.vapour_pa(k));
+                        (*gas, (share * pressure_pa).min(most))
+                    })
+                    .collect();
+                let sum: f64 = held.values().sum();
+                if sum > 0.999 * pressure_pa || sum <= 0. {
+                    break;
+                }
+                // Half way, so that it settles.
+                pressure_pa = 0.5 * (pressure_pa + sum);
+                gases = held.into_iter().map(|(g, p)| (g, p / sum)).collect();
+            }
+        }
         if set.air.is_none() && pressure_pa > 0. {
             // Ships can fly in no denser air than this.
             for _ in 0..20 {
-                let dense = make_air(pressure_pa, mean(pressure_pa)).density_kg_m3;
+                let dense = make_air(pressure_pa, mean(pressure_pa, &gases), &gases).density_kg_m3;
                 if dense > MOST_KG_M3 {
                     pressure_pa *= 0.95 * MOST_KG_M3 / dense;
                 }
             }
         }
-        let mean_k = mean(pressure_pa);
+        let mean_k = mean(pressure_pa, &gases);
         if let Some(k) = set.mean_k {
-            let usual = model(pressure_pa);
+            let usual = model(pressure_pa, &gases);
             if !(0.75..=1.35).contains(&(k / usual)) {
                 outside.push(format!("a mean of {k} K where about {usual:.0} K follows"));
             }
         }
-        let air = (pressure_pa > 0.).then(|| make_air(pressure_pa, mean_k));
+        let air = (pressure_pa > 0.).then(|| make_air(pressure_pa, mean_k, &gases));
 
         // The more air, the more even: from pole to equator and from day to night.
         let even = (pressure_pa / 600.).sqrt();
@@ -631,7 +663,11 @@ impl Body {
             Some(Liquid::Water)
         } else {
             [
+                (Liquid::Ammonia, Gas::Ammonia),
+                (Liquid::CarbonDioxide, Gas::CarbonDioxide),
+                (Liquid::Sulfur, Gas::SulfurDioxide),
                 (Liquid::Methane, Gas::Methane),
+                (Liquid::Ethane, Gas::Methane),
                 (Liquid::Nitrogen, Gas::Nitrogen),
             ]
             .into_iter()
@@ -653,7 +689,11 @@ impl Body {
             Some(Liquid::Water) => (cover, cover * floes + (1. - cover) * sheets),
             Some(Liquid::Rock) => (0.6, 0.),
             // Little of it lies in the open on Titan.
-            Some(_) => (0.02 * thick, 1.),
+            Some(_) if set.stock.is_none() => (0.02 * thick, 1.),
+            Some(_) => {
+                let sea = chance(seed, id, "sea").gen_range(0.08..0.7);
+                (sea, if kind == Kind::Ice { 1. } else { 0. })
+            }
             None if kind == Kind::Ice => (0., 1.),
             None if limits.water && cold_k < 271. => (0., cover * floes),
             None => (0., 0.),
@@ -664,6 +704,7 @@ impl Body {
             _ if pressure_pa < 0.01 => Climate::Airless,
             _ if pressure_pa < 5000. && liquid.is_none() => Climate::Thin,
             Some(Liquid::Water) => Climate::Temperate,
+            Some(_) if mean_k > 190. => Climate::Foreign,
             Some(_) => Climate::Cryogenic,
             None if mean_k > 330. => Climate::Greenhouse,
             None if mean_k < 130. => Climate::Cryogenic,
@@ -732,6 +773,7 @@ impl Body {
             pole_k,
             swing_k,
             air,
+            stock: set.stock,
             liquid,
             sea,
             ice,

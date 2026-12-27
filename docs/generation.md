@@ -28,20 +28,42 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 
 `natives.ts` is the one table of kinds. Its row is the species number in a plant record, so rows never move and new ones go at the end. A row needs a genome and how the body is built (`form`). Leaves, colours, stiffness and range follow from the genes.
 
-`dress.ts` turns a grown plant into quads within a fixed number of them. Stems are tubes with fewer sides the thinner they are. Every leaf is a card, or a few along a bent one, and `spray.ts` cuts its leaflets, lobes, ribs, spines or petals out of it in the shader from the key of that leaf. When there are more leaves than room, some are left out and the rest grow wider.
+The branches of a tree follow from age, weight and light, by rules in `grow.ts` that `far.ts` shares, so a tree keeps its boughs at any distance. They hold for heavy wood only (`timber()`):
+
+- A branch leaves the trunk at a slant. The old, heavy wood behind sinks and the young end turns up to the light (`burden()`), more the longer and older it is and less in a crown with one leader. A weeping kind keeps hanging.
+- Without a leader the trunk wanders and a few limbs outgrow the others (`limbs()`). Wood is as thick as its length needs (`girthOf()`).
+- Side shoots are short near the trunk, where it is dark, and spread level. Buds on the underside turn up. Leaves in deep shade fall, so the middle of a crown is open.
+
+To check a change, draw the wood without leaves beside photographs of trees in winter.
+
+Trees with boughs are the work of `pack.ts`. Trunk, limbs and branches are tubes. Every leaf, twig and conifer shoot is an entry of 16 bytes in the list of `leafage.ts`: where it grew, its way, turn, length and age, and how much light the leaves around it let through. `leafview.ts` draws the list without a picture or a flat card:
+
+- A leaf is a bent plate, and its outline is worked out for each pixel. A shoot is rows of needles around a stem, seen from where the eye is.
+- The list is in the order of the leaves' own keys, so any first part of it is a fair sample. A tree further off draws fewer of the same leaves, each a little larger, and the last of them grow in. Nothing is swapped for another form up to 47 m. When one plate has to stand for several leaves, `bunch()` draws them inside it, all of real size.
+- Crowns lie many layers deep, so a pixel must not work out leaves for each of them. `sprigs.ts` draws a field of leaves and brushes of needles for each kind once, in a worker, and `bunch()` and `shoot()` look them up. A group takes its part of the field at a place and a turn of its own. Each texel knows how far off the middle of its leaf is, so every leaf still has its own colour and way. Only needles right in front of the eye, and single leaves, are worked out exactly.
+- The light is a mean and a direction for each leaf, measured once in the tree's own crown, and holds for any sun. Leaves in the shade are darker and bluer.
+- A list is in blocks of 8 pieces (4 further off) of 256. Each block is a fair sample and each piece has its own corner of the crown, so `grove.ts` skips what is out of view. When the budget is full, all trees in view give up the same share.
+
+Bark is `rind` in `spray.ts`: cracks that gape along the stem and are fine across it, with a depth that the eye can look down into, and layers on the face of each plate.
+
+`dress.ts` turns every other grown plant into quads within a fixed number of them. Stems are tubes with fewer sides the thinner they are. Every leaf is a card, or a few along a bent one, and `spray.ts` cuts its leaflets, lobes, ribs, spines or petals out of it in the shader from the key of that leaf. When there are more leaves than room, some are left out and the rest grow wider.
 
 | Slots | Quads each | Triangles when full |
 | --- | --- | --- |
-| 8 trees within 22 m | 6144 | 98,000 |
-| 100 trees to 47 m | 1200 | 240,000 |
+| 8 trees within 22 m, wood | 6144 | 98,000 |
+| 8 trees within 22 m, leaves | 32,768 | 96,000 for all |
+| 100 trees to 47 m, wood | 1200 | 240,000 |
+| 100 trees to 47 m, leaves | 8192 | 100,000 for all |
 | 14 smaller plants within 12 m | 2400 | 67,000 |
 | 100 smaller plants to 47 m, or as far as they can be seen | 220 | 44,000 |
 
-That is 450,000 triangles and 25 MB at most, in four draws.
+That is 645,000 triangles and 42 MB at most, in six draws. A wood of the kinds there are now fills about a third of the room for its trunks.
 
 `feet.ts` draws the last metre of a trunk: ribs over five to eight main roots, which wander, fork and sink into the soil. Its heights are above the ground, and `spray.ts` moves each low corner of a near plant by the drawn ground under it, so roots and creeping stems follow a slope. `scatter.ts` sets small plants between the roots and leaves out ground that `ground.ts` draws as rock (`barren` in `field.ts`), low wood a little later than trees. `lawn.ts` piles up leaves around each trunk and lets less grass grow there.
 
 Flowers, ferns, reeds and low bushes between the grass stand by the hundred. `stock.ts` holds up to 84 grown plants, seven of each kind, in one texture, and every place takes one of them, turns it and gives its leaves a pattern of its own: 90 near ones and 420 up to 34 m, 90,000 triangles at most in two draws. `land/company.ts` asks `settle.ts` which kind grows at a place. Reeds stand only at a shore or where the ground is soaked.
+
+They dry out where the grass does. `drought()` in `land/company.ts` adds up to 0.4 to the kind of each small plant, from `sere()`, and the shaders read that fraction in `kindDry()`. `wilts()` in `leaf.ts` says how far a kind follows: soft herbs that love water turn to straw, woody ones keep part of their green, and flesh does not change.
 
 Reeds, cattails and other waterside plants need marsh around them (`marsh` in `settle.ts`): much rain alone makes no marsh. Wide soft leaves need rain in every season, so they stay out of savanna. Under crowns `dapple()` in `crownLight.ts` turns the share of sun that the crown map lets through into soft spots of full light, about a tenth of the ground in a closed wood.
 
@@ -51,9 +73,9 @@ A broad leaf is drawn by `blade()` in `genesis/spray.ts`: side veins with the le
 
 The shape of a leaf is four numbers of its genome (`outline` in `leaf.ts`). `bladeHalf` in `kinds.ts` turns them into an edge, for the leaves of near trees and for those on the ground. A fallen leaf is a curled plate of a few triangles, which the shader of `lawn.ts` cuts out, and it comes from the trees that stand within a tree's height of it.
 
-`settle.ts` picks the kind for each place that `scatter.ts` plants. `thrives` in `genome.ts` weighs warmth, water, soil, slope and light. What saves water grows slowly and loses where water is plenty. Every kind has its own wide patches, so neighbours tend to be alike. Drifting sand buries succulents, which need ground that lies still. There is no list per biome.
+`settle.ts` picks the kind for each place that `scatter.ts` plants. `thrives` in `genome.ts` weighs warmth, water, soil, slope and light. What saves water grows slowly and loses where water is plenty. Every kind has its own wide patches, so neighbours tend to be alike. Drifting sand buries succulents, which need ground that lies still. There is no list per biome. Winters count too: where the coldest month freezes, palms, tree ferns, bamboo and other kinds of warm places are out (`bears`), and a hot summer after a cold winter counts as a cooler one (`mild`), so oaks and pines stand there.
 
-How much grows is a separate question, answered in `land/field.ts`. `wooded()` is the share of the land under trees, and `woodland()` turns it into groves with edges and open ground between them, so a share of a tenth is a tenth of the land under real wood and not thin wood everywhere. Grassland keeps a few trees in loose groups. `sown()` keeps a desert bare except for beds where its rain gathers (`wash()`).
+How much grows is a separate question, answered in `land/field.ts`. `wooded()` is the share of the land under trees, and `woodland()` turns it into groves with edges and open ground between them, so a share of a third is a third of the land under real wood and not thin wood everywhere. A share under a third shrinks further, because fire and grazing win there. Open grass has almost no trees (`open` in `land/scatter.ts`): a rare one alone, loose groups in hollows and by water, and more of them only in hot land with a dry season. They are of the kinds with wide crowns and at most 11 m high. No kind of tree grows there among the shrubs. Rain and soil set the height of all trees (`thrive`). `sown()` keeps a desert bare except for beds where its rain gathers (`wash()`).
 
 The kinds that this gives, from the climate alone (warmth at landing, moisture from 0 to 1):
 
@@ -73,12 +95,12 @@ No picture of a species stands in for a tree. Each form is made from the same ke
 | Distance | Form | Cost of a tree |
 | --- | --- | --- |
 | to 47 m | grown in full | `grove.ts` |
-| 38 to 118 m | every branch from a table, with sprays drawn by formula. Fewer and wider sprays further off | 3 KB, 150 to 1150 triangles |
+| 38 to 118 m | every branch from a table, with bunches of leaves or shoots among its side twigs, drawn as in the grown tree. Fewer and wider ones further off | 3 KB, 250 to 1000 triangles |
 | 38 to 330 m, form `fronds` or `stems` | the same table holds long leaves, bunches of small ones and stems, measured on the grown plant | 3 KB, 140 to 700 triangles |
 | from 92 m | one quad. The shader looks up the crown where the line of sight lies deepest in it, in a small body: reach and cover for 16 sides and 24 heights | 900 bytes, 2 triangles |
 | beyond the 4536 nearest | the same quad. The body is the habit of the species with noise from the seed | 4 bytes, 2 triangles |
 
-Trees made from the table are drawn in five rings of distance, and in each ring in six shapes with room for more or fewer branches (`woods.ts`). A corner with nothing to show still costs its time, so a tree goes to the smallest shape that holds all it has.
+Trees made from the table are drawn in seven rings of distance, and in each ring in six shapes with room for more or fewer branches (`woods.ts`). A corner with nothing to show still costs its time, so a tree goes to the smallest shape that holds all it has.
 
 On broad crowns the leaves of each bough form a rounded heap that leans, shades itself and leaves a dark gap before the next (`heaps()`). A crown with few boughs that reach far is open to look through (`thin()`, `sprays()`). Both fade out as a pixel nears their size.
 

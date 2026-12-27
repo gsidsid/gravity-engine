@@ -371,7 +371,9 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   if(wideAir<=0.||b<0.&&c>k)return vec3(0.);
   float far=b+sqrt(wideAir),near=c>k?(c-k)/far:0.;
   // The air at the edge is thickest where the ray comes closest to the ground.
-  nearness=1./max(1e-5,thick>.5?at:met?t:b>0.?b:1e5);
+  // That is at the lens itself for a ray at eye level. Its air is all around then,
+  // and one over that way would overflow the picture.
+  nearness=thick>.5?1./max(1e-5,at):met?1./max(1e-5,t):b>0.?b/(b*b+.001):0.;
   vec3 light=vec3(0.),passes;
   float end=closed?at:met?t:far;
   if(met&&disc>.02)airSteps=6.;
@@ -413,7 +415,8 @@ layout(location=1) out vec4 rest;
 varying vec2 vUV;
 uniform mat4 fromScreen;
 uniform vec3 center,sun;
-uniform float height,planetKm;
+// Up to \`covered\`, in radii of the planet, drawn ground hides all of it.
+uniform float height,planetKm,covered;
 uniform highp sampler3D cloudVolume;
 uniform highp sampler2D skyMap;
 const vec3 rayleigh=vec3(.005802,.013558,.0331);
@@ -428,13 +431,16 @@ void main(){
   vec3 d=normalize(p.xyz/p.w),behind;
   float h=height*.001/planetKm;
   bool ground;
+  float b=dot(center,d),c=h*(2.+h),disc=b*b-c,pixel=max(.000001,.5*length(dFdy(d)));
+  // No land is farther off than the sea below it.
+  if(covered>0.&&b>0.&&disc>0.&&c<covered*(b+sqrt(disc))){light=vec4(0.);rest=vec4(-1.);return;}
   // One of these is two pixels of the screen wide.
-  vec3 seen=planetLight(d,dot(center,d),h*(2.+h),h,max(.000001,.5*length(dFdy(d))),behind,ground);
+  vec3 seen=planetLight(d,b,c,h,pixel,behind,ground);
   light=vec4(seen,nearness);
   rest=vec4(behind,ground?1.:0.);
 }`
 /** What of it to set, beside what `lend` of the globe does. */
-export const planetOnlyUniforms=['center','sun','height','planetKm','globeAxes','faceAxes','charts','wayView','wayDrawn','bankView','banksDrawn']
+export const planetOnlyUniforms=['center','sun','height','planetKm','covered','globeAxes','faceAxes','charts','wayView','wayDrawn','bankView','banksDrawn']
 
 // One pixel of four is new in a frame. The others are where the last picture had
 // that place, unless something else covered it there.
@@ -468,7 +474,8 @@ void main(){
   vec2 at=(.5*vec2(p-turn)+.5)/vec2(size);
   light=fresh?texelFetch(newLight,s,0):textureLod(newLight,at,0.);
   beside=fresh?texelFetch(newBeside,s,0):textureLod(newBeside,at,0.);
-  if(known<.5)return;
+  // Hidden by drawn ground, or without a last picture.
+  if(known<.5||beside.a<-.5)return;
   vec4 low=light,high=light;
   ivec2 middle=ivec2(floor(at*vec2(size)));
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
