@@ -1,4 +1,5 @@
 import { chartGLSL } from '../genesis/lawn'
+import { leafGLSL } from './leaf'
 import { before, finish, splice, spliced, surface } from './splice'
 
 // The light stage takes the light of everything far away from one small picture
@@ -25,8 +26,10 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     fragmentSource: splice(fragmentSource, [
       before(
         'varying vec3 landPoint,eye;',
-        surface + glimpsed + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
+        surface + glimpsed + leafGLSL + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
       ),
+      // The ground counts as solid, but the leaves of far woods also pass light on.
+      before('crowns=mix(crowns,vec3(.8,.86,.91)', 'crowns*=1.+.7*leafThin(crowns);\n    '),
       [
         'vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));',
         'vec3 color=ground;',

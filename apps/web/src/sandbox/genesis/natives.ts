@@ -23,7 +23,7 @@ const own = (id: keyof typeof founders, form: Form = 'stems') => row(id, f[id] a
 const list: Row[] = [
   // Each conifer has its own part of the cold: fir where snow lies deep, larch
   // on dry ground up to where no other tree stands.
-  row('spruce', { ...c, warm_k: 277, width_k: 9, leaf_m: 0.02, reach: 0.165, orders: 2, up: 0.1, weep: 0.42 }, 'boughs', 'conifer'),
+  row('spruce', { ...c, warm_k: 277, width_k: 9, leaf_m: 0.016, reach: 0.21, orders: 2, units: 25, whorl: 5.9, fork: 1.75, close: 0.75, up: 0.05, seek: 0.05, weep: 1, ratio: 0.4, flat: 0.75, crowd: 2.2 }, 'boughs', 'conifer'),
   row('fir', { ...c, warm_k: 279, width_k: 8, wet: 0.62, leaf_m: 0.026, reach: 0.145, orders: 2, fork: 1.5, units: 34, weep: 0.2, up: 0.2, flat: 0.85 }, 'boughs', 'conifer'),
   row('larch', { ...c, warm_k: 273, width_k: 10, wet: 0.36, shade: 0.35, leaf_m: 0.03, reach: 0.185, orders: 2, units: 25, whorl: 3.6, crowd: 1.4, bare: 0.12, weep: 0.6, kink: 0.12 }, 'boughs', 'conifer'),
   row('aspen', { ...b, yields: 0.9, leaf_m: 0.06, reach: 0.27, orders: 2, units: 19, whorl: 1.8, bare: 0.32, slim: 0.46, crowd: 2.3, fork: 0.95, kink: 0.24 }, 'boughs', 'broadleaf'),
@@ -33,7 +33,7 @@ const list: Row[] = [
   row('scrub', { ...f.shrub, orders: 2 }, 'stems', 'shrub'),
   row('sedge', f.reed, 'stems', 'reed'),
   // Grown kinds
-  tree('maple'),
+  tree('maple', { reach: 0.5, fork: 1.2, close: 0.6, up: 0.14, seek: 0.24, kink: 0.32, apical: 0.2, middle: 0.4, whorl: 2, ratio: 0.58, bare: 0.17 }),
   tree('oak'),
   tree('birch'),
   tree('willow'),

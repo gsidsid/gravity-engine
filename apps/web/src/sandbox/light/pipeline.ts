@@ -239,7 +239,7 @@ export class Pipeline {
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
       landOver: stage('planet over the ground', landOverShader, [...eye, 'landView', 'landReach'], ['depthMap', 'surfaceMeta', 'landLight']),
-      cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView', 'sunward'], ['depthMap', 'cloudLight', 'cloudAway']),
+      cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView', 'sunward', 'aloft'], ['depthMap', 'cloudLight', 'cloudAway']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
       roof: stage('roofs', roofShader, ['roots', 'plan'], ['web']),
@@ -1037,6 +1037,7 @@ export class Pipeline {
       effect.setTexture('cloudAway', cover!.view!.away)
       effect.setMatrix('cloudView', cover!.view!.toScreen)
       effect.setVector3('sunward', frame.sunward)
+      effect.setFloat('aloft', cover!.lens.y)
       engine.setAlphaMode(Constants.ALPHA_COMBINE)
       this.draw()
       engine.setAlphaMode(Constants.ALPHA_DISABLE)

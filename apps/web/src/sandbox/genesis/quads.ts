@@ -51,13 +51,17 @@ export function sheet(room: number, height: number, slot: number) {
       f[w + 2] = p[2] * H
       u8[q + 12] = show
       u8[q + 13] = clamp(tone, 0, 1.6) * 159
-      u8[q + 14] = clamp(a) * 255
-      u8[q + 15] = clamp(t) * 255
+      // Twelve bits each, the last four of them above the slot: a trunk has more
+      // plates along it than a byte can tell apart.
+      const across = clamp(a) * 4080,
+        along = clamp(t) * 4080
+      u8[q + 14] = across >> 4
+      u8[q + 15] = along >> 4
       i8[q + 16] = n[0] * 127
       i8[q + 17] = n[1] * 127
       i8[q + 18] = n[2] * 127
       u16[w * 2 + 10] = own
-      u16[w * 2 + 11] = slot
+      u16[w * 2 + 11] = slot | ((across & 15) << 8) | ((along & 15) << 12)
       u16[w * 2 + 12] = Math.min(65535, organs * 64)
       u16[w * 2 + 13] = Math.min(65535, wide * 8192)
       v++
