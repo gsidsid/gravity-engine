@@ -1,4 +1,6 @@
 import { roofPlan } from '../roofs'
+import { executive } from '../../citykit/transfers/executive'
+import { estateIndex } from './ledger'
 import { setback } from './setbacks'
 import { staffed } from './setbacks/allocations'
 import { fit } from './setbacks/deck'
@@ -107,6 +109,10 @@ export function roof(site: Drawing, wing: Wing) {
       Y,
     )
   } else parapet(site, wing, k, y, coping(site, wing))
+  if (crown) {
+    const f = site.index === estateIndex(36) ? 36 : site.index === estateIndex(157) ? 157 : 0
+    if (f && executive(g, site.theme, lod, f, y)) return
+  }
   const plot = clear(site, wing, k, y)
   if (!plot) return
   const frame = fabrication(site, plot, y)

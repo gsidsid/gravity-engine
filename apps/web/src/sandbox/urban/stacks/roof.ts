@@ -1,4 +1,5 @@
 import { roofPlan } from '../roofs'
+import { executive } from '../../citykit/transfers/executive'
 import { plant } from '../../citykit/stackskin/plant'
 import { auxiliary } from '../../citykit/stackskin/works'
 import { type V, Y } from '../../vessel/geometry'
@@ -87,6 +88,7 @@ export function roof(b: Block) {
     }
     t.face(inner, deck, Y)
   }
+  if (crown && executive(g, site.theme, lod, 52 + site.index, head)) return
   if (drawing) {
     terrace(framing(b, drawing))
     auxiliary(b)
