@@ -1,4 +1,5 @@
 import { metal } from '../../port/metalwork'
+import { type V, type Coating, cross, sub } from '../../vessel/geometry'
 import { type Yard, sides, ink, zinc } from '../../urban/admiralty/works'
 import { pad, slab, cast, weld, treated, recess, intake } from './armour'
 
@@ -7,6 +8,10 @@ const basalt=metal.grit(0x484f50)
 const smoke=metal.glass(0x244447)
 const seal=metal.elastic(0x182326)
 const bents=[163.517,198.253,248.197,286.747]
+const bronze=metal.satin(0x866b49)
+const plateBronze=metal.satin(0x715745)
+const schist=metal.grit(0x394444)
+const jade=metal.enamel(0x335451)
 
 // A transverse stone saddle bears on each of the two deep rain troughs.
 // The load runs through the 45 degree knee, clear of the glass on either
@@ -100,6 +105,131 @@ function catchment(d:Yard,s:number) {
   }
 }
 
+// A cast vault under the receiving trough. Its deep splay catches light
+// from the ticket hall and the two adjacent rails. There is one continuous
+// closed shell from the edge of the beam into the acoustic bed at the back.
+function coffer(d:Yard,s:number,a:number,b:number,deep:boolean) {
+  const west=s<0, x=west?-24.424:21.479, z=(a+b)*.5
+  const A=west?8.612:6.936,B=(b-a)*.5
+  const arris=Math.min(B*.594,deep?3.237:2.615)
+  const lo=deep?10.962:11.346, rise=12.371
+  const ring=(y:number,t:number):V[]=>{
+    const u=A-t,v=B-t,k=arris-(2-Math.SQRT2)*t
+    return [[x-u+k,y,z+v],[x+u-k,y,z+v],[x+u,y,z+v-k],[x+u,y,z-v+k],
+      [x+u-k,y,z-v],[x-u+k,y,z-v],[x-u,y,z-v+k],[x-u,y,z+v-k]]
+  }
+  let rim=ring(12.759,0)
+  d.t.face(rim,schist,[0,1,0])
+  function turn(y:number,t:number,m:Coating) {
+    const row=ring(y,t)
+    for(let j=0;j<8;j++){
+      const k=(j+1)%8
+      const normal=cross(sub(row[j],rim[j]),sub(rim[k],rim[j]))
+      d.t.face([rim[j],rim[k],row[k],row[j]],m,normal)
+    }
+    rim=row
+  }
+  turn(lo+.274,0,schist)
+  turn(lo,.274,stone)
+  if(d.mid) {
+    turn(lo,.498,stone)
+    turn(lo,.608,bronze)
+  }
+  turn(lo,.846,stone)
+  turn(rise-.164,.846+rise-lo-.164,deep?d.hull:basalt)
+  turn(rise,.846+rise-lo,seal)
+  d.t.face(rim,deep?jade:schist,[0,-1,0])
+  if(!d.mid)return
+  const u=A-(.846+rise-lo),v=B-(.846+rise-lo)
+  const n=deep?5:3
+  for(let j=0;j<n;j++){
+    const p=x+u*.274*(j-(n-1)*.5)
+    d.box(j===0||j===n-1?cast:weld,p,12.237,z,.348,.367,2*v-.834)
+    if(d.fine)d.box(j===0||j===n-1?bronze:d.lip,p,12.046,z,.201,.118,2*v-1.124)
+  }
+  // The access bridge stands proud of the blades at each end, seated
+  // on their lower flange. Let the diagonal reveals run through.
+  if(deep)for(const q of sides) {
+    d.box(cast,x,12.019,z+q*(v-.857),u*1.372,.171,.412)
+    if(d.fine)d.box(zinc,x,11.944,z+q*(v-.857),u*.826,.088,.153)
+  }
+}
+
+// A second glazing line rises almost six metres above the passenger
+// lights. Each pair of knees follows a real transverse roof bar. The
+// existing lights sit outside the reveals, clear of the lower sills.
+function throat(d:Yard,j:number) {
+  const {box,t,mid,fine}=d
+  const a=bents[j],b=bents[j+1],z=(a+b)*.5,D=b-a
+  const n=[4,6,5][j]
+  for(const s of sides) {
+    box(smoke,5.479*s,16.322,z,.31,4.772,D-1.478)
+    box(jade,5.341*s,14.089,z,.616,.676,D-1.589)
+    if(mid) {
+      box(bronze,5.059*s,14.414,z,.147,.213,D-1.973)
+      box(treated,5.337*s,17.818,z,.468,.346,D-1.769)
+    }
+  }
+  for(let i=1;i<n;i++) {
+    const p=a+i*D/n,high=i===Math.ceil(n*.5)
+    const width=high?1.042:.658
+    const transom=Math.abs(p-279.636)>2.33 // The final crosshead replaces this one.
+    box(high?basalt:cast,0,18.279,p,6.892,.989,width+.124)
+    for(const s of sides) {
+      box(high?stone:basalt,s*5.257,14.691,p,.984,3.686,width+.246)
+      t.beam(high?stone:d.hull,[s*5.216,16.126,p],[s*3.061,18.281,p],.842,width)
+      // Interrupted stone transoms between the inner light and the
+      // parallel service strip. Leave both channels open underneath.
+      if(transom)slab(d,[s*9.127,12.107,4.966,1.217,[.573,.573,.081,.081]],
+        p-.473,p+.478,high?stone:basalt,mid?.082:0,d.lip)
+      if(!mid)continue
+      box(cast,s*5.174,13.243,p,1.242,.512,width+.533)
+      box(bronze,s*4.611,13.223,p,.177,.316,width+.324)
+      if(high){
+        if(transom)box(d.feature,s*8.917,11.492,p,2.166,.148,.696)
+        box(d.lip,s*2.705,17.782,p,1.273,.239,width-.186)
+      }
+      if(fine){
+        box(weld,s*4.791,15.106,p,.169,2.723,width*.543)
+        for(const q of sides)box(zinc,s*5.236,13.393,p+q*(width*.5+.264),.775,.092,.126)
+      }
+    }
+  }
+}
+
+// Catch-pit on the outside of the structural pier. Leave two open
+// channels for the existing copper leaders and their angled ferrules.
+// The stone fins spring from the original footing. The central glass
+// inspection slot sits between the drains behind the clean-out cover.
+function cistern(d:Yard,s:number,z:number) {
+  const {box,mid,fine}=d
+  for(const q of sides) {
+    const p=z+q*2.276
+    pad(d,s*35.736,p,1.247,1.279,1.298,8.836,.246,stone,.144)
+    box(schist,s*36.318,5.182,p,.227,6.296,.793)
+    if(mid){
+      box(bronze,s*36.426,5.33,p,.097,5.624,.447)
+      if(fine)for(const h of [3.253,6.986])
+        box(weld,s*36.402,h,p,.162,.191,.842)
+    }
+  }
+  box(basalt,s*35.914,8.899,z,.907,1.095,5.873)
+  box(cast,s*35.587,4.869,z,.623,7.174,1.236)
+  box(smoke,s*35.931,5.288,z,.237,5.668,.888)
+  box(plateBronze,s*35.861,2.018,z,1.028,1.274,4.153)
+  if(!mid)return
+  box(seal,s*36.346,2.081,z,.184,.743,3.741)
+  box(d.lip,s*36.304,8.812,z,.269,.538,4.764)
+  for(const q of sides) {
+    box(jade,s*36.008,5.378,z+q*.463,.266,5.539,.167)
+    box(cast,s*36.418,8.806,z+q*1.147,.135,.273,1.658)
+  }
+  if(fine){
+    for(let k=-3;k<=3;k++)box(d.lip,s*36.437,2.11,z+k*.491,.096,.486,.18)
+    for(let k=0;k<9;k++)box(k%3?bronze:zinc,s*36.039,3.356+k*.527,z-.156,.097,.064,k%3?.326:.493)
+  }
+}
+
 export function rainHall(d:Yard) {
   for(const s of sides){
     d.box(cast,s*19.413,14.76,225,2.719,1.976,127.787)
@@ -113,4 +243,15 @@ export function rainHall(d:Yard) {
   pad(d,0,292.156,14.456,10.54,13.813,14.829,1.637,treated,.174)
   slab(d,[0,15.264,13.721,1.941,.491],288.312,295.725,d.hull,.172,d.lip)
   intake(d,0,15.372,295.725,10.957,1.481,7)
+  for(let j=0;j<3;j++)throat(d,j)
+  for(const s of sides){
+    for(const z of [174.731,220.49,279.636])cistern(d,s,z)
+    coffer(d,s,163.941,172.017,false)
+    coffer(d,s,177.192,197.284,true)
+    coffer(d,s,199.076,217.957,false)
+    coffer(d,s,222.961,239.044,true)
+    coffer(d,s,239.917,255.104,false)
+    coffer(d,s,256.735,276.928,true)
+  }
+  coffer(d,-1,282.133,301.482,false)
 }

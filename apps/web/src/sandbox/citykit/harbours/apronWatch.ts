@@ -1,11 +1,50 @@
 import { type Yard, ink, rib, sides, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
+import { inscription } from '../../urban/estates/front'
 import { cast, weld, recess, lamp, rooms, intake, screw, slab, jamb } from '../fabric/armour'
 
 const storm = metal.grit(0x707b79)
 const porcelain = metal.ceramic(0xb7b8ab)
 const heat = metal.turned(0x937953)
 const gasket = metal.elastic(0x181f21)
+
+// Counterweighted approach board. The letter returns reach back to the
+// recessed bed. A thin decal here can disappear against the bed when
+// the viewer lines up on the opposite stand, almost half a kilometre out.
+export function controllerPlate(d:Yard) {
+  const {box,service,mid,fine}=d
+  slab(d,[0,125.23,117.8,26.24,[4.61,4.61,1.24,1.24]],93.21,96.54,cast,.492,weld)
+  slab(d,[0,125.476,89.27,20.591,1.217],96.138,97.105,recess,.217,service)
+  // Sill, weather hood and stern cheeks return the stepped line of the
+  // watch room. The central letters are read against uninterrupted rubber.
+  slab(d,[0,137.51,117.11,3.756,[1.513,1.513,.43,.43]],93.628,101.037,storm,.425,d.lip)
+  slab(d,[0,113.937,102.861,2.925,[1.28,1.28,.18,.18]],94.021,99.516,service,.319,weld)
+  for(const s of sides) {
+    const x=50.921*s
+    slab(d,[x,125.59,10.391,23.863,[3.49,3.49,.51,.51]],95.311,100.104,storm,.743,porcelain)
+    box(ink,x,125.67,100.005,5.126,16.877,.538)
+    box(service,x,125.302,100.477,4.372,15.326,.783)
+    if(!mid)continue
+    for(let j=-1;j<=1;j++){
+      box(j===1?d.light:weld,x,125.476+j*4.27,100.943,2.497,3.039,.364)
+      if(fine)for(const k of sides)
+        screw(d,x+k*3.786,125.264+j*6.197,100.092,.239)
+    }
+    box(weld,x,137.457,101.021,7.493,2.03,.536)
+    box(heat,x,137.739,101.296,5.905,.671,.263)
+  }
+  if(!mid)return
+  inscription(d.g,'CONTROL',[0,125.666,97.123],80.8,12.84,porcelain,true,true,2.041)
+  for(const s of sides){
+    box(ink,s*21.865,135.667,99.556,41.685,.347,2.259)
+    box(d.light,s*21.875,135.48,99.953,39.916,.214,.752)
+    if(fine)for(let j=0;j<5;j++){
+      const x=(3.962+8.656*j)*s
+      box(weld,x,114.239,99.541,3.131,.94,.284)
+      for(const k of sides)screw(d,x+k,114.27,99.684,.166)
+    }
+  }
+}
 
 // At Range, apron control has an unobstructed sight line to the paired
 // stands. The radar lintel above it overlooks the whole basin. Both are

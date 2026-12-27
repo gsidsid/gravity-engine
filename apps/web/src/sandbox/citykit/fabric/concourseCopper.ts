@@ -1,5 +1,5 @@
 import { metal } from '../../port/metalwork'
-import { type Axes, X } from '../../vessel/geometry'
+import { type Axes, X, Y, Z } from '../../vessel/geometry'
 import { type Yard, sides, ink, zinc } from '../../urban/admiralty/works'
 import { slab, pad, intake, treated, cast, weld, recess, safety } from './armour'
 
@@ -129,6 +129,210 @@ function returns(d:Yard){
   }
 }
 
+const rust = metal.grit(0x91472f)
+const basalt = metal.grit(0x51483e)
+const bronze = metal.satin(0x86664c)
+const felt = metal.carbon(0x1f2120)
+const iron = metal.carbon(0x464346)
+const gauge = [174.731,220.49,279.636]
+
+// Recover grit from the shade beds before it reaches the passenger
+// intakes. The large main has a two-piece joint with a dark gasket.
+// Only the lower bolts are exposed; the top keys into the steel saddle.
+function union(d:Yard,z:number) {
+  const {t,mid,fine}=d
+  const x=-2.768, y=12.089
+  const n=fine?20:mid?14:10
+  t.turn(basalt,[x,y,z],[
+    [-1.067,0],[-1.067,.811],[-.932,.946],[.932,.946],[1.067,.811],[1.067,0],
+  ],n,[Z,X,Y])
+  t.pipe(felt,[x,y,z-.197],[x,y,z+.197],1.071,n)
+  for(const s of sides){
+    const p=z+s*.304
+    t.pipe(s<0?iron:bronze,[x,y,p-.139],[x,y,p+.139],1.128,n)
+  }
+  d.box(cast,x,13.153,z,1.171,1.242,1.334)
+  if(!mid)return
+  // Through-bolts follow the flange pitch circle on the visible arc.
+  for(let i=-2;i<=2;i++){
+    const a=i*Math.PI*.2, u=x+.993*Math.sin(a), h=y-.993*Math.cos(a)
+    t.pipe(zinc,[u,h,z-.513],[u,h,z+.514],.066,6)
+    if(fine)t.pipe(cast,[u,h,z+.412],[u,h,z+.547],.09,6)
+  }
+  for(const s of sides){
+    const p=z+s*.797
+    t.pipe(s<0?oxide:scale,[x,y,p-.048],[x,y,p+.048],.969,n)
+  }
+}
+
+// The central roof is higher than the two leaves. Use the pocket
+// below the glass for independent suction and return pipes, terminating
+// them inside clipped header boxes either side of each existing girder.
+function recovery(d:Yard) {
+  const {box,t,mid,fine}=d
+  const n=fine?24:mid?16:10
+  box(black,-.056,13.697,229.781,9.796,.559,133.404)
+  box(basalt,.103,12.936,229.723,1.766,1.502,132.443)
+  for(const s of sides){
+    box(iron,s*4.704,12.878,229.89,.592,1.842,132.139)
+    if(mid)box(s>0?scale:oxide,s*4.684,11.948,229.927,.379,.196,131.56)
+  }
+  const seams=[168.281,197.663,248.364,289.479]
+  for(let j=0;j<4;j++){
+    const a=j?gauge[j-1]+2.426:163.97
+    const b=j===3?295.381:gauge[j]-2.426
+    const k=seams[j]
+    t.pipe(rust,[-2.768,12.089,a],[-2.768,12.089,b],.824,n)
+    t.pipe(scale,[2.737,12.296,a],[2.737,12.296,b],.558,n)
+    union(d,k)
+    t.pipe(cast,[2.737,12.296,k+.63],[2.737,12.296,k+1.616],.731,n)
+    box(iron,2.737,13.04,k+1.082,.879,1.171,.744)
+    for(const s of sides){
+      const p=s<0?a:b
+      slab(d,[0,12.378,8.962,2.844,[.814,.814,.126,.126]],p-.608,p+.608,
+        j===1&&s>0?rust:iron,mid?.117:0,scale)
+      if(!mid)continue
+      const q=p-s*.593
+      box(black,.074,11.989,q,2.425,1.364,.169)
+      box(oxide,.031,12.023,q-.078*s,1.948,.823,.14)
+      if(fine)for(const e of sides)
+        box(zinc,.092+.621*e,11.997,q-.154*s,.102,.536,.127)
+    }
+    if(!mid)continue
+    // A slotted transport beam ends before each joint box. The heel of
+    // each runner bears on the central steel channel above it.
+    const c=(a+b)*.5
+    box(felt,.079,12.088,c,1.451,.301,b-a-1.523)
+    for(const s of sides)box(treated,.08+s*.595,11.938,c,.263,.258,b-a-1.777)
+    if(fine)for(let i=0;i<Math.ceil((b-a)/8.4);i++){
+      const p=a+1.3+(b-a-2.6)*(i+.5)/Math.ceil((b-a)/8.4)
+      box(iron,2.737,12.991,p,1.512,1.038,.36)
+      t.pipe(oxide,[2.737,12.296,p-.134],[2.737,12.296,p+.134],.633,n)
+    }
+  }
+}
+
+// Transverse hangers take both roof leaves through to the strap below
+// the main. The toe of the strap is 93 mm above the original soffit low
+// point. Its open triangular knees have 1:1 faces in elevation.
+function gantry(d:Yard,z:number,reverse:boolean) {
+  const {t,box,mid,fine}=d
+  box(cast,0,10.997,z,54.096,.306,1.073)
+  for(const s of sides){
+    const x=26.186*s
+    box(d.spine,x,11.965,z,1.113,1.83,1.256)
+    for(const r of [4.65,9.164,23.958]){
+      const a=s*r, y=r<5?12.954:12.735
+      const dx=s*(r<5||reverse?1:-1)*(y-11.061)
+      t.beam(r<5?oxide:linerStock,[a,11.061,z],[a+dx,y,z],.354,.796)
+    }
+    if(!mid)continue
+    box(black,s*5.013,11.745,z,.382,1.527,.708)
+    box(reverse?oxide:scale,s*17.11,11.167,z,15.489,.303,.826)
+    for(const h of [1.246,10.793,25.986]){
+      const p=s*h
+      box(h>20?oxide:d.lip,p,11.006,z,.725,.415,1.301)
+      if(fine)for(const k of sides)
+        box(zinc,p,10.798,z+k*.398,.426,.068,.17)
+    }
+  }
+}
+
+const linerStock=metal.grit(0x837668)
+
+// Raking prefilters over the moving walks. A deep black well remains
+// visible between independent 45-degree blades. Each bank has a long
+// pressure lip and a short removable cassette at the service end.
+function suction(d:Yard,s:number,z:number,depth:number,long:boolean) {
+  const {box,t,mid,fine}=d
+  const x=s<0?-23.898:21.262
+  const width=s<0?14.728:12.66
+  const direction=long?s:-s
+  pad(d,x,z,width,depth,11.986,12.793,1.846,felt)
+  for(const e of sides){
+    const a=x+e*(width/2-.753)
+    t.loft(s===e?rust:iron,[
+      [a-.635,.792,depth/2-.264,.652],
+      [a+.635,.792,depth/2-.264,.652],
+    ],[0,11.881,z])
+    if(mid)box(e===s?bronze:scale,a,11.063,z,.816,.178,depth-2.093)
+  }
+  const w=width-2.419, n=long?7:5
+  const top=z+direction*(depth/2-2.586)
+  box(s<0?basalt:d.spine,x,11.72,top,w,1.342,3.791)
+  box(black,x,11.04,top,w-1.7,.227,2.356)
+  const pitch=(depth-6.26)/n
+  const axes:Axes=[X,[0,slope,direction*slope],[0,-direction*slope,slope]]
+  for(let i=0;i<n;i++){
+    const p=z+direction*((i+.5)*pitch-depth/2+1.137)
+    t.box(i===0?oxide:s>0?iron:scale,[x,11.739,p],[w,.208,1.953],0,axes)
+    if(fine){
+      // Stainless sacrificial strip at the downstream edge of the vane.
+      t.box(treated,[x,11.093,p+direction*.646],[w-.431,.282,.213],0,axes)
+    }
+  }
+  if(!mid)return
+  for(const h of sides){
+    const a=x+h*(w*.342)
+    box(h===s?oxide:linerStock,a,10.961,top,1.517,.166,1.418)
+    if(fine)for(const e of sides)
+      box(ink,a+e*.377,10.866,top,.171,.105,1.129)
+  }
+}
+
+// Each column already carries twin drain lines on the outside and a
+// single compression knee inside. Add a separable strainer chest around
+// those lines and a broad second pair of legs behind the steel shoe.
+function pier(d:Yard,s:number,z:number,j:number) {
+  const {box,t,mid,fine}=d
+  const x=35.716*s
+  const axes:Axes=[[s,0,0],Y,[0,0,s]]
+  const casing=j===1?rust:basalt
+  t.loft(casing,[
+    [-.628,1.174,2.864,.608],[.388,1.174,2.864,.608],[.554,1.008,2.698,.511],
+  ],[x,6.779,z],axes)
+  box(felt,36.253*s,6.828,z,.178,1.391,3.758)
+  // Two braces reach the existing girder outside the 50 m clear aisle.
+  box(cast,30.588*s,7.826,z,1.439,5.293,4.664)
+  box(iron,26.212*s,11.071,z,1.419,1.113,4.847)
+  for(const e of sides){
+    const p=z+2.059*e
+    t.beam(j===1?oxide:linerStock,[30.249*s,6.597,p],[26.023*s,10.823,p],.621,.425)
+    box(iron,s*35.249,3.888,p,1.104,4.932,.481)
+    box(rust,29.973*s,6.354,p,.682,.958,.926)
+    if(!mid)continue
+    box(oxide,s*35.739,4.243,p,.336,2.882,.561)
+    box(zinc,s*35.923,4.279,p,.164,1.775,.202)
+    const at=z+e*1.141
+    t.pipe(bronze,[s*35.734,4.177,at],[s*35.734,4.673,at],.419,fine?14:9)
+    t.pipe(black,[s*35.734,4.306,at],[s*35.734,4.527,at],.447,fine?14:9)
+    if(fine){
+      box(treated,s*30.212,5.882,p,.592,.34,1.082)
+      t.beam(cast,[30.106*s,6.603,p+.19*e],[26.221*s,10.488,p+.19*e],.291,.229)
+      box(safety,s*36.267,6.723,z+e*2.219,.131,1.262,.337)
+    }
+  }
+  if(mid){
+    for(let i=-2;i<=2;i++)
+      box(i===-2?bronze:treated,s*36.337,6.828+i*.232,z,.173,.105,3.447)
+    box(cast,s*35.268,2.274,z,1.544,1.271,4.099)
+    box(iron,s*36.037,2.272,z,.224,.724,3.386)
+    if(fine)for(const e of sides)
+      box(safety,s*36.155,2.263,z+e*1.487,.171,.608,.211)
+  }
+}
+
+function passengerPlant(d:Yard) {
+  recovery(d)
+  for(const [a,b] of [[182.721,212.726],[230.4,271.73]]){
+    gantry(d,a,false)
+    gantry(d,b,true)
+    for(const s of sides)suction(d,s,(a+b)*.5,b-a-3.279,b-a>33)
+  }
+  for(const [j,z] of gauge.entries())
+    for(const s of sides)pier(d,s,z,j)
+}
+
 export function filterGallery(d:Yard){
   // Dust-proof glass above the passenger ribbon. Twin dark steel ribs
   // frame the inspection slot down the middle of the shade structure.
@@ -146,4 +350,5 @@ export function filterGallery(d:Yard){
   separator(d,-33.133,269.393,15.726,56.287,19.496,false)
   separator(d,30.133,181.442,11.512,39.792,20.576,false)
   returns(d)
+  passengerPlant(d)
 }
