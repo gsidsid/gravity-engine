@@ -46,13 +46,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        style: [climb]
+        style: [climb, after, before]
     env:
       GRAVITY_BROWSER: chromium
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -71,10 +72,15 @@ jobs:
           STYLE: ${{ matrix.style }}
         run: |
           cd apps/web
-          node scripts/climb.mjs artifacts/film
+          if [ "$STYLE" != climb ]; then
+            if [ "$STYLE" = before ]; then git checkout -q origin/main -- src/sandbox; fi
+            node scripts/aloft.mjs artifacts/clouds "$STYLE"
+            exit
+          fi
+          node scripts/climb.mjs artifacts/film 1920x1080
           mkdir -p /tmp/ff artifacts/clouds
           npm i --prefix /tmp/ff ffmpeg-static
-          /tmp/ff/node_modules/ffmpeg-static/ffmpeg -loglevel error -framerate 24 -i artifacts/film/%04d.jpg -c:v libx264 -crf 17 -pix_fmt yuv420p -movflags +faststart artifacts/clouds/climb.mp4
+          /tmp/ff/node_modules/ffmpeg-static/ffmpeg -loglevel error -framerate 24 -i artifacts/film/%04d.jpg -c:v libx264 -crf 19 -pix_fmt yuv420p -movflags +faststart artifacts/clouds/climb.mp4
       - if: always()
         uses: actions/upload-artifact@v7
         with:
