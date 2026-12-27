@@ -116,11 +116,13 @@
             ]
           },
           "iron": 0.1,
+          "lands": null,
           "lanes": null,
           "pale": 0.5,
           "patchy": 0.4,
           "rays": 0.6,
           "renewed": null,
+          "sea": null,
           "settled": 0.6,
           "splash": 0.3,
           "stains": [
@@ -155,6 +157,7 @@
     "seasons": null,
     "seed": 1239576837,
     "spin_rad_s": 0.0000311110509923266,
+    "veil": null,
     "version": 1,
     "weather": null
   },

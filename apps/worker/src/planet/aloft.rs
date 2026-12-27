@@ -295,7 +295,15 @@ pub(super) fn whole(input: &str, width: u32, from: u32, end: u32) -> Result<Vec<
     rows(input, View::Whole { width }, from.into(), end.into())
 }
 
-/// Weather above rows `from` to `end` of a chart of the whole planet.
+/// Where the snow of the season begins, as a number that falls from 1 at 2 km
+/// under the sea to 0 at 6 km, where hardly any land is. `snowFrom` in
+/// aloft/shader.ts reads it. A dusting that hides nothing counts as none.
+fn snowline(depth_m: f64, from_m: f64) -> f64 {
+    (1. - (from_m + 2000.) / 8000.) * ease(depth_m, 0.002, 0.02)
+}
+
+/// Weather above rows `from` to `end` of a chart of the whole planet, and the
+/// height where snow begins.
 pub(super) fn sky(
     input: &str,
     width: u32,
@@ -315,8 +323,9 @@ pub(super) fn sky(
     for y in from..end {
         for x in 0..width {
             let (n, _) = view.sample(x.into(), y.into());
-            let [cloud, heaped, ice] = planet.overcast(n, t)?;
-            out.extend([cloud, heaped, ice, 1.].map(|v| (v.clamp(0., 1.) * 255.).round() as u8));
+            let ([cloud, heaped, ice], pack) = planet.overcast(n, t)?;
+            let white = snowline(pack.depth_m, pack.from_m);
+            out.extend([cloud, heaped, ice, white].map(|v| (v.clamp(0., 1.) * 255.).round() as u8));
         }
     }
     Ok(out)
@@ -526,8 +535,13 @@ mod tests {
         assert_eq!(bytes.len(), 32 * 16 * 4);
         let p = planet(GLOBE).unwrap().1;
         let (n, _) = View::Whole { width: 32 }.sample(20., 9.);
-        let [cloud, ..] = p.overcast(n, 50_000_000_000).unwrap();
+        let ([cloud, ..], pack) = p.overcast(n, 50_000_000_000).unwrap();
         assert!((f64::from(bytes[(9 * 32 + 20) * 4]) / 255. - cloud).abs() < 0.003);
+        let white = f64::from(bytes[(9 * 32 + 20) * 4 + 3]) / 255.;
+        assert!((white - snowline(pack.depth_m, pack.from_m).clamp(0., 1.)).abs() < 0.003);
+        // There is snow down to the sea somewhere, and none at all elsewhere.
+        let snow = || bytes.iter().skip(3).step_by(4);
+        assert!(snow().any(|&v| v > 191) && snow().any(|&v| v == 0));
         // Some places are clear and others are not.
         let cover = || bytes.iter().step_by(4);
         assert!(cover().any(|&v| v < 40) && cover().any(|&v| v > 200));

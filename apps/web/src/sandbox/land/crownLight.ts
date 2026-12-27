@@ -27,11 +27,22 @@ export function opacity(atlas: Atlas) {
   return result
 }
 
+/** The highest cut of a sunbeam that the map of shadows can hold, metres. */
+export const overtopping = 80
+
 export const localLight = `
 #ifdef WOODLAND
 uniform sampler2D crownLight;
 uniform vec4 crownFrame;
 #endif
+/** Sun left for a point some way above the ground by the trees around it. The beam
+ * through that point ends further down the shadow, and the map says how high it
+ * is cut off there. A tree doesn't count for itself: its own leaves do that. */
+float overtopped(sampler2D map,vec2 xz,vec3 extent,vec3 sun,float above,float tall){
+  vec2 end=xz-sun.xz/max(.145,sun.y)*above;
+  float cut=texture2D(map,(end-extent.xy)/extent.z+.5).b*${overtopping.toFixed(1)},own=above+.15*tall+1.;
+  return 1.-.88*smoothstep(own,own+6.,cut);
+}
 vec2 crownShade(vec2 xz,vec2 broad){
 #ifdef WOODLAND
   float strength=length(crownFrame.zw);

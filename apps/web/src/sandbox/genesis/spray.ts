@@ -476,6 +476,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         `if(genes&&!tall){illumination.r*=1.-.86*sat(canopyMask.r+.37*canopyMask.g);illumination.g*=1.-.42*canopyMask.g;groundShade=0.;}
   illumination.r*=1.-.57*groundShade;`,
       ],
+      ['illumination.r*=min(1.,mix(1.,overtopped(', 'if(!genes||tall)illumination.r*=min(1.,mix(1.,overtopped('],
       [
         'vec3 wood=barkTint(species);',
         'vec3 wood=genes?kindBark[kindAt(species)]*1.15:barkTint(species);',

@@ -55,11 +55,11 @@ const distance = (a, b) => Math.hypot(...a.map((x, i) => x - b[i]))
 
 // Both are executable with whole-second burns. The second also works with
 // throttle controls quantized in increments of five percentage points.
-for (const [percent, inward, prograde, coast] of [
-  [1, 11, 7, 1100],
-  [5, 2, 1, 1200],
+for (const [percent, inward, prograde, coast, across, along, back] of [
+  [1, 23, 15, 475, 24, 6, 'radial-in'],
+  [5, 5, 3, 500, 3, 2, 'retrograde'],
 ]) {
-  test(`Station approach with two burns at ${percent}% throttle`, async (t) => {
+  test(`Station approach with two burns and a brake at ${percent}% throttle`, async (t) => {
     const initial = await start('station')
     const first = await step(inward, percent / 100, 'radial-in')
     const second = await step(prograde, percent / 100, 'prograde')
@@ -67,11 +67,12 @@ for (const [percent, inward, prograde, coast] of [
     assert.ok(second.craft.state.fuel_kg < first.craft.state.fuel_kg)
     assert.ok(!second.complete)
     await step(300)
-    await step(300)
-    await step(300)
-    const dock = await step(coast - 900)
+    const near = await step(coast - 300)
+    assert.ok(near.range < 200 && !near.complete)
+    assert.equal(near.craft.state.fuel_kg, second.craft.state.fuel_kg)
+    await step(across, percent / 100, 'anti-normal')
+    const dock = await step(along, percent / 100, back)
     assert.ok(dock.complete && !dock.craft.impact)
-    assert.equal(dock.craft.state.fuel_kg, second.craft.state.fuel_kg)
     assert.equal(dock.range, distance(dock.craft.state.position_m, dock.station.state.position_m))
     assert.equal(
       dock.relativeSpeed,
@@ -130,13 +131,13 @@ test('A powered dip clips the preview at the same first contact as 60 Hz input',
   save.craft = {
     time_s: 0,
     fuel_kg: 4803.802981972694,
-    position_m: [6371002.423561906, 0, 0],
-    velocity_m_s: [1.1971242427825928, 7731.92778635025, 0],
+    position_m: [1000002.423561906, 0, 0],
+    velocity_m_s: [1.1971242427825928, 2990, 0],
   }
   await request({ kind: 'restore', save })
-  const draft = await preview(28.359037842601538, 1, 'prograde')
+  const draft = await preview(15, 1, 'prograde')
   assert.ok(draft.craft.impact)
-  assert.ok(Math.abs(draft.craft.state.time_s - 8.9030079959) < 1e-6)
+  assert.ok(Math.abs(draft.craft.state.time_s - 4.6828082473) < 1e-6)
   let tick
   for (let i = 0; i < 600 && !tick?.craft.impact; i++) tick = await step(1 / 60, 1)
   assert.ok(tick.craft.impact)
@@ -236,4 +237,47 @@ test('Fuel exhaustion, invalid requests and rollback keep the worker usable', as
   const noFuel = await step(120, 1)
   await request({ kind: 'restore', save: saveFrame(spent) })
   assert.deepEqual(noFuel, await step(120, 0))
+})
+
+test('A flight from orbit gets land under it before it meets the air', async () => {
+  const save = saveFrame(await start('station'))
+  assert.equal(save.globe, true)
+  assert.equal(save.place, undefined)
+  assert.equal((await step(1)).air, undefined)
+  // Straight down through the top of the air, over 40 degrees north.
+  const up = [Math.cos(0.7) * Math.cos(2), Math.cos(0.7) * Math.sin(2), Math.sin(0.7)]
+  save.craft.position_m = up.map((x) => x * (RADIUS + 130050))
+  save.craft.velocity_m_s = up.map((x) => -100 * x)
+  save.pose = undefined
+  const high = await request({ kind: 'restore', save: JSON.parse(JSON.stringify(save)) })
+  assert.equal(high.setup.place, undefined)
+  const pilot = (dt) => request({ kind: 'pilot', dt, axes: [0, 0, 0], assist: true, throttle: 0, samples: false })
+  let low = high
+  for (let i = 0; i < 6; i++) low = await pilot(1)
+  const [lat, lon] = low.setup.place.map((v) => (v / 1e6) * (Math.PI / 180))
+  assert.ok(Math.abs(lat - 0.7) < 0.02 && Math.abs(lon - 2) < 0.02, `${low.setup.place}`)
+  for (let i = 0; i < 110; i++) low = await pilot(1)
+  assert.ok(low.craft.altitude_m < 118000 && Number.isFinite(low.air.ground_m))
+  assert.ok(low.air.environment)
+  assert.deepEqual(saveFrame(await request({ kind: 'restore', save: saveFrame(low) })), saveFrame(low))
+})
+
+test('The track of an entry runs on without a jump', async () => {
+  await start('entry')
+  const spec = { scope: 'local', dv: [0, 0, 0], delay: 0, throttle: 0.5 }
+  const { track } = await request({ kind: 'plan', revision: 1, spec }, 'forecast')
+  assert.ok(track.coast.length > 20)
+  for (const [i, k] of track.coast.entries()) if (i) assert.ok(k.p[0] > track.coast[i - 1].p[0], `${k.time}`)
+})
+
+test('A save from the older, larger planet stays in its orbit', async () => {
+  const r = 6371000 + 420000
+  const v = Math.sqrt(3.986004418e14 / r)
+  const save = saveFrame(await start('station'))
+  delete save.globe
+  save.craft = { ...save.craft, position_m: [r, 0, 0], velocity_m_s: [0, v, 0] }
+  save.station = { ...save.station, position_m: [r - 175, 1040, 845], velocity_m_s: [0, v, 0] }
+  const old = await request({ kind: 'restore', save })
+  assert.ok(Math.abs(old.craft.altitude_m - 420000) < 1e-3)
+  assert.ok(Math.abs(old.craft.periapsis_m - 420000) < 1)
 })
