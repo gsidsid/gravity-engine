@@ -16,14 +16,17 @@ import {
   type LandData,
 } from './field.ts'
 import { locate } from './detail.ts'
+import { furthest } from './reach.ts'
 import { frost } from './frost.ts'
 import { reading } from './reading.ts'
 import type { Slices } from '../view/slices.ts'
 
 // Each seed belongs to one persistent world cell. Regenerating a nearby
 // window retains the same flowers, shape, height and wind phase in the overlap.
-/** With `company`, records name a kind to grow. Without, they hold a colour for the shared shapes. */
-export function nursery(data: LandData, company?: Company) {
+/** With `company`, records name a kind to grow, as far as such a plant is seen.
+ * Without, they hold a colour for the shared shapes. With `lawn` the grass is
+ * sown elsewhere. */
+export function nursery(data: LandData, company?: Company, lawn = false) {
   const { axis, south: down = axis, theme, biomes } = data
   const n = axis.length
   const seed = sowing(data)
@@ -39,6 +42,9 @@ export function nursery(data: LandData, company?: Company) {
   const limit = axis[n - 1],
     end = down[n - 1]
   const span = space * 4
+  // Blocks are left out by their middle.
+  const wide = company ? furthest + 0.75 * span : 69,
+    blocks = Math.ceil(wide / span)
   function sow(col: number, row: number) {
     const grasses: number[] = [],
       flowers: number[] = [],
@@ -145,7 +151,7 @@ export function nursery(data: LandData, company?: Company) {
           }
         }
 
-        const shoots = Math.floor(rand() + density * fertility * (dry ? 21 : 36) * (1 - 0.77 * shore))
+        const shoots = lawn ? 0 : Math.floor(rand() + density * fertility * (dry ? 21 : 36) * (1 - 0.77 * shore))
         for (let l = 0; l < shoots; l++) {
           const high = (0.19 + 0.358 * rand()) * (0.78 + 0.68 * thicket) * (dry ? 0.84 : 1)
           const local = 0.91 + thicket * 2.42 + rand() * 1.12
@@ -201,12 +207,12 @@ export function nursery(data: LandData, company?: Company) {
     const next = new Map<string, ReturnType<typeof sow>>()
     const centerX = Math.floor(x / span),
       centerZ = Math.floor(z / span)
-    for (let row = centerZ - 7; row <= centerZ + 7; row++)
-      for (let col = centerX - 7; col <= centerX + 7; col++) {
+    for (let row = centerZ - blocks; row <= centerZ + blocks; row++)
+      for (let col = centerX - blocks; col <= centerX + blocks; col++) {
         const dx = (col + 0.5) * span - x,
           dz = (row + 0.5) * span - z
         const d = Math.sqrt(dx * dx + dz * dz)
-        if (d > 69) continue
+        if (d > wide) continue
         const key = col + ' ' + row
         const seen = cache.get(key)
         // Keep an extra block of margin behind and to each side. At steep
@@ -219,10 +225,8 @@ export function nursery(data: LandData, company?: Company) {
         next.set(key, plants)
         if (!seen) yield
         reeds.push(plants.reeds)
-        if (d < 51) {
-          grasses.push(plants.grasses)
-          flowers.push(plants.flowers)
-        }
+        if (d < 51) grasses.push(plants.grasses)
+        if (company || d < 51) flowers.push(plants.flowers)
       }
     cache = next
     return { grasses, flowers, reeds }

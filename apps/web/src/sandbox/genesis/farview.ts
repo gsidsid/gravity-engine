@@ -66,7 +66,9 @@ vec2 airPush(vec3 foot,float tall,float seed){
 export const burden = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', pushed + 'varying vec3 ladenAt,ladenEye;\n'),
+      before('void main(){', pushed + 'uniform vec4 laden;varying vec3 ladenAt,ladenEye;\n'),
+      // Lying snow covers the foot of a small plant, and all of a low one.
+      ['p+=q*origin.w;', 'p+=q*origin.w;if(origin.w<4.5)p.y-=laden.w;'],
       ['h*h*direction*bend;', 'h*h*(direction*bend+habit.z*airPush((world*vec4(p,1.)).xyz,origin.w,seed));'],
       ['  pLocal=p;', '  pLocal=p;ladenAt=(world*vec4(p,1.)).xyz;ladenEye=eye;'],
     ]),
