@@ -251,6 +251,8 @@ float crossing(float y,float e,float H,float a){
 }
 // What the clouds alone let through, without the air that veils far ones.
 float cloudGap=1.;
+// Where the first cloud on a ray begins, in km.
+float cloudFront=1e3;
 // The film turns plain white soon above 1. Bright cloud nears that slowly and
 // shade falls off faster, so that the shapes stay visible. Night stays as it is.
 vec3 settled(vec3 light,vec3 skyC){
@@ -263,7 +265,7 @@ vec3 settled(vec3 light,vec3 skyC){
 vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float rain,float sight,out float away){
   away=limit;
   float bottom=cloudBody.x,top=cloudBody.y,deep=top-bottom,y=origin.y,e=d.y,a=(1.-e*e)*cloudBend;
-  cloudGap=1.;
+  cloudGap=1.;cloudFront=1e3;
   if(cloudBody.z<=.01||cloudSteps<1.)return vec4(0.,0.,0.,1.);
   float start=0.,finish;
   float down=crossing(y,e,bottom,a);
@@ -315,7 +317,10 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     if(rho<=0.){
       // Between the low heads of a storm and its ice there is nothing to miss.
       bool open=cloudKind.y>.5&&h>1.3*g.y&&h<.4&&g.z<.2;
-      t+=walk*(slow>0?1.:open?4.5:g.x<=0.&&(g.z<=0.||h<.42&&g.z<.2)?3.2:1.6);
+      float stretch=walk*(slow>0?1.:open?4.5:g.x<=0.&&(g.z<=0.||h<.42&&g.z<.2)?3.2:1.6);
+      // The steps left must reach the end of the layer, or far clouds come and go
+      // with the height of the lens.
+      t+=slow>0?stretch:max(stretch,(t+2.7)*log((finish+2.7)/(t+2.7))/float(most-i));
       slow--;
       continue;
     }
@@ -363,6 +368,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     sum+=share*seen*light;
     mean+=share*t;
     trans*=pass;
+    if(trans<.97)cloudFront=min(cloudFront,t);
     // Thin cloud never turns solid and would take every step there is.
     t+=walk*(1.+1.4*smoothstep(.35,.05,rho*cloudStyle.w*walk*6.));
   }
@@ -456,6 +462,7 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
   vec3 middle=origin+d*(start+.35*whole);
   Middle place=placeAt(middle.xz);
   float trans=1.,mean=0.,from=start;
+  cloudFront=1e3;
   vec3 sum=vec3(0.);
   if(place.c>.002)for(int i=0;i<18;i++){
     float to=(from+.25)*grow-.25,walk=to-from,t=from+walk*mix(shift,.5,.8*smoothstep(4.,14.,from));
@@ -490,6 +497,7 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
     float share=trans*(1.-exp(-rho*thick*walk));
     sum+=share*exp(-t*fade)*light;
     mean+=share*t;trans-=share;
+    if(trans<.97)cloudFront=min(cloudFront,t);
     if(trans<.02)break;
   }
   float solid=1.-trans;
@@ -510,10 +518,11 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   float flat_=t<0.?0.:smoothstep(16.,28.,t);
   fade=mix(fade,.004,smoothstep(4.,11.,origin.y));
   vec4 full=vec4(0.,0.,0.,1.);
-  float at=0.;
+  float at=0.,front=cloudFront;
+  cloudFront=1e3;
   if(middling&&flat_<1.&&(low.a>.004||origin.y>bottom))full=middleLight(origin,d,limit,shift,bottom,top,heapy,mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.4),skyC,floorC,toSun,fade,at);
   if(t<0.||t>min(limit,240.)){
-    if(full.a>=1.)return low;
+    if(full.a>=1.){cloudFront=front;return low;}
     // The middle of the layer lies on the other side of the lens.
     t=at;standing=false;
   }
@@ -542,6 +551,8 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
     mid=vec4(lens.rgb+lens.a*mid.rgb,lens.a*mid.a);
   }
   cloudGap*=mid.a;
+  if(mid.a<.97)front=min(front,flat_<1.?min(cloudFront,t):t);
+  cloudFront=front;
   bool over=origin.y>H&&d.y<0.;
   float first=(1.-low.a)*(over?mid.a:1.),second=(1.-mid.a)*(over?1.:low.a);
   away=(away*first+t*second)/max(1e-4,first+second);
@@ -568,6 +579,22 @@ export const paced = (count: number) => Math.floor(count / turns.length) + (coun
 /** Points of a whole picture at most. Larger screens share them. */
 const most = 2.1e6
 
+/** What the second picture of the low sky says, in km and times the share `body`
+ * that is covered: the mean distance of all cloud on a ray first, and third where
+ * the first of it begins. A ray often passes a near cloud and then a far one, so
+ * the mean alone says of neither where it is. */
+export const cloudFace = `
+// Where the cloud is that hides most, as seen from the lens.
+float cloudFace(vec3 far,float body){
+  float front=far.b/body;
+  return max(.001,front+.7*min(max(0.,far.r/body-front),.3+.05*front));
+}
+// Share of the cloud on a ray that lies before something at a distance.
+float cloudBefore(vec3 far,float body,float at){
+  float front=far.b/body;
+  return 1.-exp(-1.3*max(0.,at-front)/max(.04+.01*front,far.r/body-front));
+}`
+
 // Few of the points are new in a frame. The others are found again where
 // they were in the frame before, and kept if the new ones around them agree.
 const keepShader = `
@@ -581,6 +608,7 @@ uniform mat3 turned;
 uniform vec3 went;
 uniform ivec2 turn;
 uniform float known,veiled;
+${cloudFace}
 // Catmull-Rom through bilinear looks, without its corners. Straight lines between
 // the points would blur the picture a little more in every frame.
 vec4 oldAt(vec2 seat){
@@ -605,9 +633,9 @@ void main(){
   ivec2 corner=ivec2(floor(at*vec2(size)-.5));
   for(int i=0;i<4;i++){
     ivec2 q=clamp(corner+ivec2(i&1,i>>1),ivec2(0),size-1);
-    vec2 n=texelFetch(newBeside,q,0).rg;
+    vec3 n=texelFetch(newBeside,q,0).rgb;
     float much=1.-texelFetch(newLight,q,0).a-veiled*n.g;
-    if(much>.02)closer=max(closer,much/max(1e-6,n.r));
+    if(much>.02)closer=max(closer,1./(veiled>.5?cloudFace(n,much):max(1e-6,n.r/much)));
   }
   vec4 was=before*vec4(turned*normalize(far.xyz/far.w)+went*closer,0.);
   vec2 seat=was.xy/max(1e-6,was.w);
@@ -623,17 +651,21 @@ void main(){
   float agree=1.-smoothstep(.02,.2,abs(old.a-kept.a)),share=fresh?.5:1.;
   vec4 there=textureLod(oldBeside,seat,0.);
   // Distances are told apart from the cover before they are mixed.
-  float gone=1.-old.a-veiled*there.g,far_=body>.002?beside.r/body:gone>.002?there.r/gone:0.;
-  if(body>.002&&gone>.002)far_=mix(far_,there.r/gone,share*agree);
+  float gone=1.-old.a-veiled*there.g;
+  vec2 far_=body>.002?beside.rb/body:gone>.002?there.rb/gone:vec2(0.);
+  if(body>.002&&gone>.002)far_=mix(far_,there.rb/gone,share*agree);
   light=mix(light,kept,share);
   beside=mix(beside,there,share*agree);
-  beside.r=far_*max(0.,1.-light.a-veiled*beside.g);
+  far_*=max(0.,1.-light.a-veiled*beside.g);
+  beside.r=far_.x;
+  if(veiled>.5)beside.b=far_.y;
 }`
 
 /** Draws the clouds of one view, for the sky to look up. `second`
  * is the format of what the shader says beside their light, first the distance
  * times the share that they cover. With `veiled` there is also ice in the light,
- * whose distance is not in that, and whose share comes second. */
+ * whose distance is not in that, and whose share comes second. Another `keep`
+ * brings its own way to carry the rest over, for a picture of 1/`fine` the size. */
 export function createCloudPicture(
   scene: Scene,
   fragmentShader: string,
@@ -641,12 +673,13 @@ export function createCloudPicture(
   samplers: string[],
   second: number = Constants.TEXTUREFORMAT_R,
   veiled = false,
+  { name = 'cloud picture', keep = keepShader, fine = 2 } = {},
 ) {
   const engine = scene.getEngine()
   const quad = new EffectRenderer(engine)
   const wrapper = new EffectWrapper({
     engine,
-    name: 'cloud picture',
+    name,
     fragmentShader,
     uniformNames: [...uniforms, 'fromScreen'],
     samplerNames: samplers,
@@ -654,8 +687,8 @@ export function createCloudPicture(
   })
   const keeper = new EffectWrapper({
     engine,
-    name: 'cloud picture, kept',
-    fragmentShader: keepShader,
+    name: `${name}, kept`,
+    fragmentShader: keep,
     uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known', 'veiled'],
     samplerNames: ['newLight', 'newBeside', 'oldLight', 'oldBeside'],
     useShaderStore: false,
@@ -685,7 +718,7 @@ export function createCloudPicture(
         types: [Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTURETYPE_HALF_FLOAT],
         formats: [Constants.TEXTUREFORMAT_RGBA, second],
         samplingModes: [Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURE_BILINEAR_SAMPLINGMODE],
-        label: 'cloud picture',
+        label: name,
       },
       false,
     )
@@ -697,10 +730,14 @@ export function createCloudPicture(
     /** World directions to the picture, as it was drawn. */ toScreen,
     draw(camera: Camera, place: CloudPlace, set: (effect: Effect) => void) {
       if (!wrapper.effect.isReady() || !keeper.effect.isReady()) return false
+<<<<<<< HEAD
       const wide = engine.getRenderWidth(true),
         high = engine.getRenderHeight(true),
         share = Math.min(1, Math.sqrt(most / (wide * high))) / block
       const [w, h] = [wide, high].map((v) => Math.max(4, Math.ceil(v * share)))
+=======
+      const [w, h] = [engine.getRenderWidth(true), engine.getRenderHeight(true)].map((v) => Math.max(4, Math.ceil(v / (2 * fine))))
+>>>>>>> origin/main
       if (part?.width !== w || part.height !== h) {
         release()
         part = target(w, h)
