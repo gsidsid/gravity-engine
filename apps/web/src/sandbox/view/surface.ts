@@ -12,7 +12,7 @@ import {valleyAir} from './weather'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import {createLand,portHalfExtents} from '../land'
-import {canReplace,chartVelocity,nextSurvey,surveyMotion} from '../land/prediction'
+import {canReplace,chartVelocity,nextSurvey,surveyMotion,surveyTurn} from '../land/prediction'
 import {contactReach,contactTarget,usefulContact} from '../land/route'
 import {groundOf as groundData,type Groundwork} from '../land/groundwork'
 import type {Rocks} from '../land/rockface'
@@ -437,11 +437,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      land.unveil();tellTrees();old.dispose()
    }}],e=>onFailure(String(e)))
  }
- const moving=surveyMotion()
+ const moving=surveyMotion(),turn=surveyTurn()
  /** Ask for the ground ahead once the ship is far from the middle of this one. */
  function advance({setup,craft,air}:Tick,east:number,south:number,velocity:Triple){
    const travel=moving(middle,east,south,velocity,craft.state.time_s)
    if(travel)workers.travel(Math.hypot(...velocity))
+   const rate=turn(velocity,craft.state.time_s,!sameChart(setup.place,chart.place))
    if(!whole||coming)return
    let next=chart
    if(!sameChart(setup.place,chart.place)){
@@ -449,7 +450,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      [east,south]=offsetOn(next.place,craft.state)
      velocity=chartVelocity(next.place,craft.state)
    }else if(!travel)return
-   const at=nextSurvey(middle,east,south,velocity,next!==chart,air?.ground_m===undefined?undefined:craft.altitude_m-air.ground_m,surveyReach(next.port))
+   const at=nextSurvey(middle,east,south,velocity,next!==chart,air?.ground_m===undefined?undefined:craft.altitude_m-air.ground_m,surveyReach(next.port),rate)
    if(!at)return
    coming={at,id:++grounds,world:next}
    workers.move(at,next)
