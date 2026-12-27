@@ -103,6 +103,32 @@ export function besideCoarser(tiles: Iterable<TileKey>, others = tiles) {
     }
   return seen
 }
+/** Neighbours in view differ by one level at most, because a tile can only take on the
+ * covers of the next coarser one. While ground loads, a fine tile can come beside one
+ * that is two levels coarser. Then its parent is drawn for it, if `loaded` has that. */
+export function stepped<T extends TileKey>(tiles: readonly T[], loaded: (level: number, x: number, z: number) => T | undefined) {
+  const drawn = new Map<string, T>()
+  for (const t of tiles) drawn.set(`${t.level}:${t.x}:${t.z}`, t)
+  const steep = (t: T) => {
+    for (let k = 0; k < 9; k++)
+      for (let up = 2; t.level + up <= top; up++)
+        if (drawn.has(`${t.level + up}:${(t.x + (k % 3) - 1) >> up}:${(t.z + Math.floor(k / 3) - 1) >> up}`)) return true
+    return false
+  }
+  // The finest first: what takes their place can be too fine as well.
+  for (let level = 0; level < top - 1; level++)
+    for (const t of [...drawn.values()]) {
+      if (t.level !== level || !drawn.has(`${t.level}:${t.x}:${t.z}`) || !steep(t)) continue
+      const up = loaded(level + 1, t.x >> 1, t.z >> 1)
+      if (!up) continue
+      for (const [name, n] of drawn) {
+        const by = up.level - n.level
+        if (by > 0 && n.x >> by === up.x && n.z >> by === up.z) drawn.delete(name)
+      }
+      drawn.set(`${up.level}:${up.x}:${up.z}`, up)
+    }
+  return [...drawn.values()]
+}
 /** Unpack the ground that the contact lattice sent for one tile. */
 export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>): TileData {
   const n = side * side
@@ -124,8 +150,10 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
     covers = slopes + 4 * n,
     airs = covers + 8 * n,
     soils = airs + 8 * n
-  // Share of the range's height, scarp face, fallen rock at rest, unused.
-  const shape = bytes.slice(airs + 4 * n, airs + 8 * n)
+  // Share of the range's height, scarp face, fallen rock at rest, depth of still
+  // water from half a metre above it to a metre and a half below.
+  const shape = new Uint8Array(4 * corners)
+  shape.set(bytes.subarray(airs + 4 * n, airs + 8 * n))
   for (let j = 0; j < side; j++)
     for (let i = 0; i < side; i++) {
       const k = j * side + i
@@ -167,7 +195,7 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
       b = n + k
     position.copyWithin(3 * b, 3 * a, 3 * a + 3)
     position[3 * b + 1] -= drop
-    for (const channel of [normal, pasture, arid, climate, earth, state, burnt]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
+    for (const channel of [normal, pasture, arid, climate, earth, state, burnt, shape]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
   }
   return { position, normal, crest, shape, pasture, arid, climate, earth, state, burnt, low: low - drop, high }
 }

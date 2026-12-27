@@ -21,9 +21,10 @@ import type {Wounds} from '../vessel'
 import {kestrelAssembly,type Assembly} from '../avionics/assembly'
 import {createStation} from '../station'
 import {takeTurns} from './compile'
-import {askForCopies} from './rehearse'
+import {askForCopies,warm} from './rehearse'
 import {advance,finish,wait,type Built,type Slices} from './slices'
 import {Mesh} from '@babylonjs/core/Meshes/mesh'
+import {createHandover} from './handover'
 import {captureHorizon} from '../vessel/environment'
 import {createEffects} from '../particles'
 import {createWreckage} from '../particles/wreckage'
@@ -47,6 +48,7 @@ import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
 import {createShadows} from './shadows'
 import {createPlanet} from './planet'
+import {ringSun} from '../aloft/ringed'
 import {createRadiance} from './radiance'
 import {calm} from './reader'
 import {bindNavigation,navigation,smooth,type Band} from './navigation'
@@ -66,6 +68,8 @@ import {body,clamp,local,mag,rendezvous,scale,spin,sub,surfaceVelocity,unit,zero
 import {RADIUS,type Triple,type Tick,type Forecast,type Pod,type View} from '../simulation/schema'
 
 const plainAir=new Color3()
+/** Among rings, up is out of their plane and not away from the planet. */
+const outOfRings=Quaternion.RotationAxis(new Vector3(1,0,0),-Math.PI/2)
 
 export type Camera='track'|'chase'|'station'|'range'|'pilot'
 export type Controls={surfacePin?:SurfaceMark,placePin?:(pin:SurfaceMark)=>void,pathPlot?:Plot,hull?:Tick['setup']['hull'],view:View,local?:boolean,camera:Camera,pod:Pod,power:number,throttle?:number,assist?:boolean,steering?:boolean,align?:boolean,forecast?:Forecast,cue?:Cue,running:boolean,shield:number}
@@ -174,7 +178,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
  let cockpit:Built<typeof createCockpit>|undefined
  let computers:ReturnType<typeof createShipComputers>|undefined
- let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,screens=0,quiet:number|undefined,lastly=0
+ let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,beheld=false,screens=0,quiet:number|undefined,lastly=0
  const globeCanvas=document.createElement('canvas')
  const deckGlobe=instrument(globeCanvas,true)
  for(const [name,region] of Object.entries(pilotRegions)){
@@ -195,6 +199,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   * each frame. Otherwise the picture stands still when the pilot sits down. */
  function* fitOut():Slices<void>{
    cockpit??=yield* fitting??=createCockpit(scene,camera)
+   // Its shaders start a few at a time.
+   while(!warm(cockpit.root.getChildMeshes()))yield wait
+   beheld=true
    // From here on it is drawn with nothing revealed. That asks the graphics card
    // for all that is new, and shows no pixel.
    for(;screens<3;screens++)do yield wait
@@ -212,6 +219,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  }
  let ctrl:Controls={view:'flight',camera:'track',pod:'freight',power:0,running:true,shield:0}
  let form:Controls['hull']
+ const handover=createHandover()
+ // Whether the drawn ground stands, and whether the planet has its maps, as of the last frame.
+ let landed=false,mapped=false
  let loaded='',previousView='',elapsed=0,previous=performance.now(),ready=false
  let oldMap=false,forceFocus=true,priorBand:Band='ship'
  let exterior:Lens={alpha:2.28,beta:1.08,radius:60,roll:-.88,fov:.72}
@@ -222,7 +232,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    sample?.setup.mission==='landing'?'land':sample?.setup.mission==='entry'?'reentry':surfaceView()
  /** Towards the sun. A place has the sun of its latitude and season. In a
   * development build `window.__sun` sets another. */
- const daylight=(horizon:ReturnType<typeof local>,world:WorldKey|undefined,light:number,time=0)=>world?from(import.meta.env.DEV&&(window as unknown as {__sun?:Triple}).__sun||sunOver(world,time)).normalize():
+ const daylight=(horizon:ReturnType<typeof local>,world:WorldKey|undefined,light:number,time=0)=>world||sample?.setup.mission==='rings'?from(import.meta.env.DEV&&(window as unknown as {__sun?:Triple}).__sun||(world?sunOver(world,time):horizon.project(ringSun))).normalize():
    V.Lerp(from(horizon.project([-.17844,.63086,.7551])),new V(.55,.68,-.48),light).normalize()
  const enter=(lens:Lens)=>{
     camera.inertialRadiusOffset=camera.inertialAlphaOffset=camera.inertialBetaOffset=0
@@ -373,7 +383,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
         return (Number.isFinite(h)?Math.max(h,survey.sea??-Infinity):survey.sea??NaN)-altitude-foot
        }
       : undefined
-  const lens=dolly(level,track,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering,landBehind)
+  const amongRings=sample.setup.mission==='rings'
+  // Low over the ring, so that the planet stands over it.
+  if(amongRings)track={...track,beta:Math.min(track.beta+.31,3)}
+  const lens=dolly(level,track,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering,landBehind,amongRings?outOfRings:undefined)
   // Fixed viewpoints for picture tests, in metres from the ship.
   const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number,/** The sky and the planet follow the eye, too. */aloft?:boolean}}).__lens:undefined
   if(fixed){
@@ -387,7 +400,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   }
   const following=roadside.apply(lens,exterior,surface?.fleet,seat,
      altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
-  const seated=flight&&lens.seat>0,low=flight&&lens.height<7500&&lens.range<11500
+  const land=handover({height:lens.height,range:lens.range,standing:flight&&(site||landed),mapped,seconds:dt})
+  const seated=flight&&lens.seat>0,low=flight&&land.ground
   const factor=inFlight?lens.factor:1
   const near=inFlight&&lens.range<6900
   if(inFlight){
@@ -446,7 +460,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     cockpit.root.position.set(a[0]*k,a[1]*k,.11*lens.panel+a[2]*k)
     cockpit.root.rotation.set(lens.angle+r[0]*k,r[1]*k,r[2]*k)
   }
-  const rehearsing=!!rehearsal&&!rehearsed&&flight&&ready
+  const rehearsing=beheld&&!rehearsed&&flight&&ready
   cockpit?.root.setEnabled(seated||rehearsing)
   floor.setEnabled(hangar)
 
@@ -526,6 +540,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)
   const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated)
   sounding=planetScene?.sounding
+  landed=!!planetScene?.ready
   if(night)scene.fogColor.set(.045,.079,.118)
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
@@ -539,8 +554,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // Longitude below the ship.
   const meridian=phi-time*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
-  planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
-   {from:craft.state.position_m,project:horizon.project})
+  mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
+   {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings'},low&&!stationView?land.share:undefined)
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
   if(toGlass!==projected){
@@ -613,7 +628,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const frozen=world?.theme==='ice',plain=planetScene?.sounding?.base
     const kept=!frozen||!frame.site?0:world.globe?.22*Math.min(1,Math.max(0,2*(plain?snowAt(plain,0,0):0)-.5)):.22
     const coats=sample.skin?.frost
-    climate(frame.weather,time,kept,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
+    climate(frame.weather,time,kept,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance,-altitude-foot)
     frame.weather.yard=!frame.site?-1:frozen?1:0
     if(world)frame.weather.blow=prevailing({theme:world.theme,wind:world.globe?planetScene?.sounding?.base.wind:undefined})
     if(trial){
@@ -665,7 +680,11 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     // Once all has been still for a moment. A third of the time, however long a
     // frame takes, or a slow machine would need many seconds.
     quiet??=now
-    if(now-quiet>300&&advance(rehearsal??=fitOut(),clamp((now-lastly)/3,4,40)))rehearsed=true
+    if(now-quiet>300&&advance(rehearsal??=fitOut(),clamp((now-lastly)/3,4,40))){
+      rehearsed=true
+      // For tools that time how the pilot sits down.
+      canvas.dataset.cockpit='ready'
+    }
   }else quiet=undefined
   lastly=now
   const viewport=camera.viewport.toGlobal(w,h)

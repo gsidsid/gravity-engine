@@ -108,7 +108,7 @@ thread_local! {
 }
 
 fn planet(input: &str) -> Result<(WorldKey, Rc<Planet>), String> {
-    if input.len() > 128 {
+    if input.len() > 160 {
         return Err("invalid planet request".into());
     }
     let asked: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
@@ -159,7 +159,7 @@ fn rock_of(key: WorldKey, s: &Surface) -> [f64; 2] {
 
 /// Mean colour of the land in linear light, as the ground shader shows it from
 /// far enough that single plants and stones run together.
-fn colour(key: WorldKey, s: &Surface) -> Rgb {
+fn colour(key: WorldKey, s: &Surface, [rains, summer]: [f64; 2]) -> Rgb {
     let [iron, pale] = rock_of(key, s);
     let (c, k, m) = (s.cover, s.temperature_k, s.moisture);
     // Display values as in land/palette.ts, squared to light.
@@ -171,7 +171,11 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     let soil = light(dust.map(|h| h * (0.03 + 1.08 * pale) * 0.8));
     // Stones that lie bare in a desert for ages get a dark coat, and hide most
     // of the soil between them.
-    let arid = if key.globe { 1. - ease(m, 0.1, 0.4) } else { 0. };
+    let arid = if key.globe {
+        1. - ease(m, 0.1, 0.4)
+    } else {
+        0.
+    };
     let coat = mix([1.; 3], [0.75, 0.67, 0.61], arid);
     let rock = times(rock, coat);
     let stony = times(soil, mix([1.; 3], coat, 0.75));
@@ -182,8 +186,10 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     let wood = mix([0.034, 0.045, 0.022], [0.034, 0.058, 0.015], warm);
     let grass = if key.globe {
         // Straw where water is short, as in land/sere.ts.
-        let lack = Globe::need(k) - m + 0.35 * (0.6 - s.soil.depth);
-        let sere = ease(lack, -0.08, 0.24) * ease(k, 279., 289.);
+        let lack = Globe::need(k) - m - 2. * rains * ease(m, 0., 0.3) + 0.35 * (0.6 - s.soil.depth);
+        let cooled = (k - s.soil.yearly_k).max(0.) * (1. - summer);
+        let sere = (ease(lack, -0.08, 0.24) * ease(k, 279., 289.))
+            .max(0.6 * ease(cooled, 0., 14.) * ease(284. - k + cooled, 0., 10.));
         mix([0.06, 0.092, 0.027], [0.27, 0.185, 0.07], sere)
     } else {
         let lush = ease(m, 0.35, 0.75);
@@ -289,7 +295,15 @@ pub(super) fn whole(input: &str, width: u32, from: u32, end: u32) -> Result<Vec<
     rows(input, View::Whole { width }, from.into(), end.into())
 }
 
-/// Weather above rows `from` to `end` of a chart of the whole planet.
+/// Where the snow of the season begins, as a number that falls from 1 at 2 km
+/// under the sea to 0 at 6 km, where hardly any land is. `snowFrom` in
+/// aloft/shader.ts reads it. A dusting that hides nothing counts as none.
+fn snowline(depth_m: f64, from_m: f64) -> f64 {
+    (1. - (from_m + 2000.) / 8000.) * ease(depth_m, 0.002, 0.02)
+}
+
+/// Weather above rows `from` to `end` of a chart of the whole planet, and the
+/// height where snow begins.
 pub(super) fn sky(
     input: &str,
     width: u32,
@@ -302,14 +316,16 @@ pub(super) fn sky(
     if !(0. ..=1e12).contains(&seconds) {
         return Err("invalid weather time".into());
     }
-    let (_, planet) = planet(input)?;
+    let (key, planet) = planet(input)?;
+    let t = (seconds * 1e6) as i64 + key.start_us();
     let view = View::Whole { width };
     let mut out = Vec::with_capacity(((end - from) * width * 4) as usize);
     for y in from..end {
         for x in 0..width {
             let (n, _) = view.sample(x.into(), y.into());
-            let [cloud, heaped, ice] = planet.overcast(n, (seconds * 1e6) as i64)?;
-            out.extend([cloud, heaped, ice, 1.].map(|v| (v.clamp(0., 1.) * 255.).round() as u8));
+            let ([cloud, heaped, ice], pack) = planet.overcast(n, t)?;
+            let white = snowline(pack.depth_m, pack.from_m);
+            out.extend([cloud, heaped, ice, white].map(|v| (v.clamp(0., 1.) * 255.).round() as u8));
         }
     }
     Ok(out)
@@ -322,10 +338,11 @@ pub(super) fn tile(input: &str, which: [u32; 2], at: [i32; 2]) -> Result<Vec<u8>
 
 fn rows(input: &str, view: View, from: i64, end: i64) -> Result<Vec<u8>, String> {
     let (key, planet) = planet(input)?;
+    let start = key.start_us();
     chart(
         &planet,
         key.sea_level_m(),
-        |s| colour(key, s),
+        |n, s| colour(key, s, planet.season_at(n, start)),
         view,
         [from, end],
     )
@@ -335,7 +352,7 @@ fn rows(input: &str, view: View, from: i64, end: i64) -> Result<Vec<u8>, String>
 pub(super) fn chart(
     planet: &Planet,
     sea: Option<f64>,
-    colour: impl Fn(&Surface) -> Rgb,
+    colour: impl Fn(Vec3, &Surface) -> Rgb,
     view: View,
     [from, end]: [i64; 2],
 ) -> Result<Vec<u8>, String> {
@@ -351,13 +368,13 @@ pub(super) fn chart(
         let wet = sea.is_some() && over < 0.;
         let mut spot = Spot {
             height_m: over,
-            colour: colour(&s),
+            colour: colour(n, &s),
             ice: s.cover.snow.clamp(0., 1.),
         };
         if wet {
             // The recipe keeps no height below its zero. The plain goes on.
             spot.height_m = over.min(planet.plain_m(n) - sea.unwrap_or(0.));
-            spot.ice = 1. - ease(s.temperature_k, 268.5, 272.5);
+            spot.ice = planet.sea_ice(n)[0];
         }
         Ok(spot)
     };
@@ -518,8 +535,13 @@ mod tests {
         assert_eq!(bytes.len(), 32 * 16 * 4);
         let p = planet(GLOBE).unwrap().1;
         let (n, _) = View::Whole { width: 32 }.sample(20., 9.);
-        let [cloud, ..] = p.overcast(n, 50_000_000_000).unwrap();
+        let ([cloud, ..], pack) = p.overcast(n, 50_000_000_000).unwrap();
         assert!((f64::from(bytes[(9 * 32 + 20) * 4]) / 255. - cloud).abs() < 0.003);
+        let white = f64::from(bytes[(9 * 32 + 20) * 4 + 3]) / 255.;
+        assert!((white - snowline(pack.depth_m, pack.from_m).clamp(0., 1.)).abs() < 0.003);
+        // There is snow down to the sea somewhere, and none at all elsewhere.
+        let snow = || bytes.iter().skip(3).step_by(4);
+        assert!(snow().any(|&v| v > 191) && snow().any(|&v| v == 0));
         // Some places are clear and others are not.
         let cover = || bytes.iter().step_by(4);
         assert!(cover().any(|&v| v < 40) && cover().any(|&v| v > 200));

@@ -1,0 +1,139 @@
+{
+  "home": {
+    "colour": [
+      0.4538,
+      0.4664,
+      0.4837
+    ],
+    "light": 1.0001,
+    "name": "Earth",
+    "orbit": {
+      "period_s": 4463020.0,
+      "phase_deg": 140.0,
+      "radius_m": 2991960000.0
+    },
+    "radius_m": 1000000.0
+  },
+  "planets": [
+    {
+      "colour": [
+        0.1277,
+        0.1214,
+        0.1115
+      ],
+      "light": 6.8193,
+      "name": "Mercury",
+      "orbit": {
+        "period_s": 1074878.0,
+        "phase_deg": 20.0,
+        "radius_m": 1158180000.0
+      },
+      "radius_m": 382938.0
+    },
+    {
+      "colour": [
+        0.6887,
+        0.6401,
+        0.5614
+      ],
+      "light": 1.9113,
+      "name": "Venus",
+      "orbit": {
+        "period_s": 2745625.0,
+        "phase_deg": 80.0,
+        "radius_m": 2164200000.0
+      },
+      "radius_m": 949898.0
+    },
+    {
+      "colour": [
+        0.198,
+        0.121,
+        0.0671
+      ],
+      "light": 0.4326,
+      "name": "Mars",
+      "orbit": {
+        "period_s": 8394922.0,
+        "phase_deg": 250.0,
+        "radius_m": 4559120000.0
+      },
+      "radius_m": 532020.0
+    },
+    {
+      "colour": [
+        0.5732,
+        0.4279,
+        0.3131
+      ],
+      "light": 0.037,
+      "name": "Jupiter",
+      "orbit": {
+        "period_s": 52979820.0,
+        "phase_deg": 300.0,
+        "radius_m": 15569580000.0
+      },
+      "radius_m": 10973317.0
+    },
+    {
+      "colour": [
+        0.6583,
+        0.4854,
+        0.2541
+      ],
+      "light": 0.0109,
+      "name": "Saturn",
+      "orbit": {
+        "period_s": 132182300.0,
+        "phase_deg": 15.0,
+        "radius_m": 28640820000.0
+      },
+      "radius_m": 9140166.0
+    },
+    {
+      "colour": [
+        0.3528,
+        0.6276,
+        0.7812
+      ],
+      "light": 0.0027,
+      "name": "Uranus",
+      "orbit": {
+        "period_s": 374447932.0,
+        "phase_deg": 110.0,
+        "radius_m": 57340860000.0
+      },
+      "radius_m": 3980851.0
+    },
+    {
+      "colour": [
+        0.1961,
+        0.4347,
+        0.7433
+      ],
+      "light": 0.0011,
+      "name": "Neptune",
+      "orbit": {
+        "period_s": 739979993.0,
+        "phase_deg": 200.0,
+        "radius_m": 90299060000.0
+      },
+      "radius_m": 3864699.0
+    },
+    {
+      "colour": [
+        0.2181,
+        0.1409,
+        0.0861
+      ],
+      "light": 0.0007,
+      "name": "Pluto",
+      "orbit": {
+        "period_s": 1096879958.0,
+        "phase_deg": 330.0,
+        "radius_m": 117393120000.0
+      },
+      "radius_m": 186517.0
+    }
+  ]
+}

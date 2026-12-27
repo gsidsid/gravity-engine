@@ -94,6 +94,88 @@ impl Substance {
         over_solid: [12.80, 90.67],
     };
 
+    /// From round measured values, with a constant heat of evaporation. `at` is
+    /// the triple point in K and Pa, `heats` those of evaporation and fusion.
+    const fn of(
+        at: [f64; 2],
+        molar_kg: f64,
+        heats: [f64; 2],
+        [liquid_kg_m3, solid_kg_m3]: [f64; 2],
+        surface_tension_n_m: f64,
+    ) -> Self {
+        let gas_constant = 8.314_46 / molar_kg;
+        let steep = 1. / (gas_constant * at[0]);
+        Self {
+            melt_k: at[0],
+            triple_pa: at[1],
+            gas_constant,
+            evaporation_j_kg: heats[0],
+            fusion_j_kg: heats[1],
+            liquid_kg_m3,
+            solid_kg_m3,
+            surface_tension_n_m,
+            over_liquid: [steep * heats[0], at[0]],
+            over_solid: [steep * (heats[0] + heats[1]), at[0]],
+        }
+    }
+    pub const NITROGEN: Self = Self::of(
+        [63.15, 12_520.],
+        0.028_01,
+        [215e3, 25.7e3],
+        [868., 945.],
+        0.012,
+    );
+    pub const ETHANE: Self = Self::of([90.35, 1.14], 0.030_07, [594e3, 95e3], [652., 713.], 0.032);
+    pub const AMMONIA: Self = Self::of(
+        [195.4, 6060.],
+        0.017_03,
+        [1.47e6, 332e3],
+        [733., 817.],
+        0.045,
+    );
+    pub const CARBON_DIOXIDE: Self = Self::of(
+        [216.6, 518e3],
+        0.044_01,
+        [348e3, 196e3],
+        [1178., 1512.],
+        0.0167,
+    );
+    /// The heat fits its boiling point of 610 K.
+    pub const SULFURIC_ACID: Self = Self::of(
+        [283.5, 2e-3],
+        0.098_08,
+        [796e3, 109e3],
+        [1840., 1940.],
+        0.055,
+    );
+    /// Rings of eight atoms. The heat fits its boiling point of 718 K.
+    pub const SULFUR: Self = Self::of([388.4, 2.5], 0.256_5, [291e3, 54e3], [1819., 2070.], 0.061);
+    /// Potassium chloride, which makes the clouds of hot worlds.
+    pub const SALT: Self = Self::of(
+        [1043., 40.],
+        0.074_55,
+        [2.37e6, 355e3],
+        [1527., 1984.],
+        0.098,
+    );
+    /// Vapour of silicon monoxide over a sea of lava.
+    pub const ROCK: Self = Self::of([1400., 1e-3], 0.044_08, [8.5e6, 4e5], [2700., 2900.], 0.35);
+
+    /// Vapour pressure at a temperature, over the liquid or the solid.
+    pub fn vapour_pa(&self, k: f64) -> f64 {
+        let c = k - self.melt_k;
+        let [a, b] = if c < 0. {
+            self.over_solid
+        } else {
+            self.over_liquid
+        };
+        // The fit for water turns over half a kelvin above absolute zero.
+        if b + c <= 0. {
+            return 0.;
+        }
+        self.triple_pa * (a * c / (b + c)).exp()
+    }
+
     /// Temperatures of the water model carry over in proportion to melting.
     pub(crate) fn scale(&self) -> f64 {
         self.melt_k / Self::WATER.melt_k
@@ -134,7 +216,7 @@ impl Substance {
         slope(self) / slope(&Self::WATER)
     }
 
-    fn validate(&self) -> bool {
+    pub(crate) fn validate(&self) -> bool {
         let [a, b] = self.over_liquid;
         let [c, d] = self.over_solid;
         (1. ..=5000.).contains(&self.melt_k)

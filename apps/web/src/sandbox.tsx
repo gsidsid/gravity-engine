@@ -259,7 +259,7 @@ function App(){
    ui.current?.navigate(stops.ship,true)
    setView('flight');expand(false);setCam('track');sas(true)
    fail('');signal(null);cinema(false)
-   const reload=setup.mission!==s.mission||setup.seed!==s.seed||setup.globe!==s.globe||String(setup.place)!==String(s.place)
+   const reload=setup.mission!==s.mission||setup.seed!==s.seed||setup.globe!==s.globe||setup.day!==s.day||String(setup.place)!==String(s.place)
    if(reload){loaded.current=false;show(false)}
    // The flight worker plans for seconds before it names the new world.
    const land=worldFor(s)
@@ -635,11 +635,16 @@ function App(){
     // flight waits. It then goes on by itself, unless the pilot had paused it.
     // This listener comes before the engine's own.
     const screen=canvas.current!
-    let losses=0
+    let losses=0,lastLoss=-Infinity
     const lost=(e:Event)=>{
      // Without this the browser would not give the graphics back.
      e.preventDefault()
+     // Keys are let go. What the pilot switched on stays on, because the flight
+     // goes on by itself once the scene is back.
+     const burning=held.current.has('EngineSwitch'),aimed=control.current.steering
      letGo();loaded.current=false;show(false)
+     if(burning){held.current.add('EngineSwitch');firing()}
+     if(aimed)point(true)
      // Ground and plants keep arriving, and nothing can be made of them now.
      const last=ui.current;ui.current=null
      try{last?.dispose()}catch(e){fail(String(e))}
@@ -647,6 +652,10 @@ function App(){
     }
     const regain=(e:Event)=>{
      e.stopImmediatePropagation()
+     // Only losses in quick succession are a loop that has to end.
+     const now=performance.now()
+     if(now-lastLoss>120_000)losses=0
+     lastLoss=now
      if(++losses>3){fail('Graphics were interrupted several times');return}
      try{
       screen.dataset.state='loading'

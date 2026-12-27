@@ -22,6 +22,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { surfaceMark } from './glsl'
 import {
   cloudsOverShader,
+  landOverShader,
   filmShader,
   gatherShader,
   growShader,
@@ -31,7 +32,7 @@ import {
   smoothShader,
   traceShader,
 } from './passes'
-import { calmWeather, roofShader, soakShader, type Weather } from './rain'
+import { calmWeather, deepest, roofShader, soakShader, type Weather } from './rain'
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
@@ -144,7 +145,7 @@ export class Pipeline {
   private readonly engine: Engine
   private readonly quad: EffectRenderer
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'landOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
     EffectWrapper
   >
   private quality = qualities.balanced
@@ -227,7 +228,7 @@ export class Pipeline {
       })
     const eye = ['lens', 'clip', 'observer'],
       main = ['depthMap', 'emission', 'surfaceNormal', 'surfaceBase', 'surfaceMeta']
-    const above = ['toSite', 'plan', 'fall'],
+    const above = ['toSite', 'plan', 'fall', 'pile'],
       sunny = ['sunAcross', 'sunUp', 'sunToward', 'sunBox']
     this.stages = {
       shroud: stage(
@@ -237,7 +238,8 @@ export class Pipeline {
         ['depthMap', 'hull'],
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
-      cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView'], ['depthMap', 'cloudLight', 'cloudAway']),
+      landOver: stage('planet over the ground', landOverShader, [...eye, 'landView', 'landReach'], ['depthMap', 'surfaceMeta', 'landLight']),
+      cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView', 'sunward'], ['depthMap', 'cloudLight', 'cloudAway']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
       roof: stage('roofs', roofShader, ['roots', 'plan'], ['web']),
@@ -273,14 +275,14 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'cloudMap', 'creepMap', 'creepGrain'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: stage(
         'supersampling',
         resolveShader,
-        [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'reset', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore'],
-        ['lit', 'past', 'surfaceMeta', 'depthMap'],
+        [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'reset', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
+        ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'],
       ),
       shrink: stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
       grow: stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
@@ -509,7 +511,7 @@ export class Pipeline {
       hazy: single('hazy', size),
       halo: single('halos', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
       core: single('lamps', size),
-      pool: single('lamp light', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
+      pool: many('lamp light', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }, [HALF, HALF]),
       paths: many('paths', half, [HALF, HALF, HALF]),
       past: [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
       wave: [0, 1].map(() => many('wavelet', half, [HALF, HALF])),
@@ -523,7 +525,7 @@ export class Pipeline {
     if (!t) return
     t.soak?.dispose()
     t.air?.dispose()
-    for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.paths, ...t.past, ...t.wave, ...t.image, ...t.glow, ...t.wide])
+    for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.pool, t.paths, ...t.past, ...t.wave, ...t.image, ...t.glow, ...t.wide])
       x.dispose()
     this.targets = undefined
     this.reset = true
@@ -654,16 +656,20 @@ export class Pipeline {
     return (this.soaked && t.soak!.textures![i - 1]) || t.main.textures![i]
   }
   private weather(effect: Effect) {
-    const { wet, rain, snowDepth, time, tide } = this.frame.weather
+    const { wet, rain, snowDepth, pack, time, tide } = this.frame.weather
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('plan', ...plan)
-    effect.setFloat4('fall', wet, rain, snowDepth, time % 3600)
+    const most = deepest(this.frame.weather),
+      [high, from, full] = pack
+    effect.setFloat4('fall', wet, rain, most, time % 3600)
+    effect.setFloat4('pile', most ? snowDepth / most : 0, most ? Math.min(1, high / most) : 0, from, full)
     effect.setFloat3('tide', ...tide, 0.5 / RADIUS)
     effect._bindTexture('roof', this.roof!.texture!)
   }
   private rain() {
     const { engine, web } = this
-    const { wet, snowDepth, tide } = this.frame.weather
+    const { wet, tide } = this.frame.weather,
+      snowDepth = deepest(this.frame.weather)
     this.soaked = false
     this.canopy()
     const { ice } = this.frame
@@ -771,20 +777,25 @@ export class Pipeline {
     effect.setArray4('creepWay', threads.way)
     effect.setArray4('creepShift', threads.shift)
     effect.setFloat2('creepLifts', c.snow_m_s, c.sand_m_s)
+    const [x, z, height, wash, bare] = this.washing()
+    effect.setFloat4('creepJet', x, z, height, wash)
+    effect.setFloat2('creepBlown', wrap(14 * this.frame.weather.time, 360), bare)
   }
   /** Share of the snow at a place on the site that exhaust has blown away. */
   bared(x: number, z: number) {
     return this.wash.gone(x, z)
   }
-  /** Where the strongest exhaust strikes the site, and the radius it sweeps. */
-  private cleared(): [number, number, number] {
-    let best: [number, number, number] = [0, 0, 0]
+  /** Wash of the strongest exhaust over the ground: its foot in the picture,
+   * height, speed there, and the radius that it strips. */
+  private washing(): [number, number, number, number, number] {
     const air = airflowOf(this.scene)
+    let best: [number, number, number, number, number] = [0, 0, 0, 0, 0]
     for (const jet of air.burning) {
       const patch = air.scours(jet, lifts)
-      if (!patch || patch.radius_m <= best[2]) continue
-      const at = Vector3.TransformCoordinates(Vector3.FromArray(patch.center), this.toSite)
-      best = [at.x, at.z, patch.radius_m]
+      if (!patch || patch.radius_m <= best[4]) continue
+      const [x, y, z] = patch.center,
+        height = Math.hypot(x - jet.at[0], y - jet.at[1], z - jet.at[2])
+      best = [x, z, height, lifts * (patch.radius_m / height) ** 1.1, patch.radius_m]
     }
     return best
   }
@@ -965,10 +976,7 @@ export class Pipeline {
       for (let i = 0; i < times; i++) {
         engine.bindFramebuffer(t.pool)
         this.quad.setViewport()
-        this.haze.draw('pool', frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => {
-          this.see(e)
-          e._bindTexture('surfaceNormal', this.skin(1))
-        })
+        this.haze.draw('pool', frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => this.see(e))
       }
     }
 
@@ -983,7 +991,7 @@ export class Pipeline {
     effect.setFloat('skyMips', frame.sky ? Math.log2(Math.max(2, frame.sky.getSize().width)) : 0)
     effect.setFloat('shown', frame.shown)
     effect.setFloat('pooled', flag(pooled))
-    effect._bindTexture('pools', pooled ? t.pool.texture! : engine.emptyTexture)
+    for (const [i, name] of ['pools', 'poolWays'].entries()) effect._bindTexture(name, pooled ? t.pool.textures![i] : engine.emptyTexture)
     effect.setFloat('kindled', frame.kindled)
     effect._bindTexture('sky', frame.sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
@@ -995,7 +1003,6 @@ export class Pipeline {
     effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km, 1 / frame.dust.fog_m)
     effect.setArray4('whirls', frame.dust.whirls)
     effect.setArray4('whirlTurn', frame.dust.turns)
-    effect.setFloat3('cleared', ...this.cleared())
     effect.setFloat('view', this.view)
     const cover = cloudCoverOf(this.scene)
     effect._bindTexture('cloudMap', cover?.map.getInternalTexture() ?? engine.emptyTexture)
@@ -1009,6 +1016,19 @@ export class Pipeline {
     effect.setFloat4('skinK', ...frame.skin)
     light(effect, this.lamps, this.scene.activeCamera!.globalPosition)
     this.draw()
+    if (cover?.land?.camera === this.scene.activeCamera && !this.view) {
+      const { light, toScreen, reach, amount } = cover!.land!
+      effect = this.bind('landOver', t.lit)
+      this.see(effect)
+      effect._bindTexture('depthMap', t.depth)
+      effect._bindTexture('surfaceMeta', this.skin(3))
+      effect.setTexture('landLight', light)
+      effect.setMatrix('landView', toScreen)
+      effect.setFloat3('landReach', reach[0], reach[1], amount)
+      engine.setAlphaMode(Constants.ALPHA_COMBINE)
+      this.draw()
+      engine.setAlphaMode(Constants.ALPHA_DISABLE)
+    }
     if (cover?.view?.camera === this.scene.activeCamera && !this.view) {
       effect = this.bind('cloudsOver', t.lit)
       this.see(effect)
@@ -1016,6 +1036,7 @@ export class Pipeline {
       effect.setTexture('cloudLight', cover!.view!.light)
       effect.setTexture('cloudAway', cover!.view!.away)
       effect.setMatrix('cloudView', cover!.view!.toScreen)
+      effect.setVector3('sunward', frame.sunward)
       engine.setAlphaMode(Constants.ALPHA_COMBINE)
       this.draw()
       engine.setAlphaMode(Constants.ALPHA_DISABLE)
@@ -1095,6 +1116,14 @@ export class Pipeline {
     effect.setFloat('gale', Math.hypot(...frame.weather.wind))
     effect.setFloat('bodies', this.motion.used)
     if (this.motion.used) effect.setMatrices('bodyBefore', this.bodiesBefore)
+    const aloft = this.view ? undefined : cloudCoverOf(this.scene),
+      clouds = aloft?.view?.camera === this.scene.activeCamera ? aloft?.view : undefined
+    if (aloft?.planet) effect.setVector4('planet', aloft.planet)
+    else effect.setFloat4('planet', 0, 0, 0, 0)
+    effect.setFloat('cloudy', clouds ? 1 : 0)
+    effect.setTexture('cloudLight', clouds?.light ?? null)
+    effect.setTexture('cloudAway', clouds?.away ?? null)
+    if (clouds) effect.setMatrix('cloudView', clouds.toScreen)
     this.draw()
 
     let source = t.image[now]

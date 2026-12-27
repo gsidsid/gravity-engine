@@ -5,12 +5,16 @@ import {
   block,
   channels,
   levels,
+  ringEnd,
+  rings,
   shareAt,
   sow,
+  sowFar,
   steps,
   strew,
   survey,
   texels,
+  thinning,
   vertexBytes,
 } from './pasture.ts'
 
@@ -113,5 +117,62 @@ test('the chart is whole, repeatable and changes with what grows', () => {
     const bare = survey({ ...q, ground: ground({ moist: 0 }) }).pixels
     assert.ok(mean(bare, 0) > mean(bare, 1), 'soil is brown')
     assert.ok(mean(bare, 3) >= 128 && mean(bare, 3) < 140, 'nothing hides it')
+  }
+})
+
+const expanse = (over = {}) => ({
+  id: 1,
+  world: 26,
+  i: 1,
+  j: -1,
+  ring: 0,
+  n: steps,
+  ground: ground(),
+  ...over,
+})
+
+test('grass goes on past the lawn, from ring to ring without a gap', () => {
+  assert.equal(rings[0].from, 0.6 * thinning.reach)
+  assert.equal(rings[0].full, thinning.reach)
+  rings.forEach(({ side, from, full }, k) => {
+    assert.ok(from < full && full < ringEnd(k))
+    if (k) assert.equal(ringEnd(k - 1), full, 'one gives way while the next grows in')
+    // Whole squares of tufts, or a plot would depend on its neighbours.
+    assert.ok(Number.isInteger((side * 16) / rings[k].apart))
+  })
+})
+
+test('every ring has the same grass, with fewer blades per area', () => {
+  const tall = (p) => {
+    const u8 = new Uint8Array(p.blades)
+    let sum = 0
+    for (let i = 0; i < p.count; i++) sum += (u8[i * bladeBytes + 4] / 255) ** 2
+    return sum / p.count
+  }
+  const near = sowFar(expanse())
+  assert.deepEqual(bytes(near.blades), bytes(sowFar(expanse()).blades))
+  assert.ok(near.count > 2000)
+  for (let ring = 1; ring < rings.length; ring++) {
+    const p = sowFar(expanse({ ring }))
+    assert.ok(Math.abs(p.count / near.count - 1) < 0.15, `${ring}: ${p.count} and ${near.count}`)
+    assert.ok(Math.abs(tall(p) / tall(near) - 1) < 0.35, `${ring}: ${tall(p)} and ${tall(near)}`)
+  }
+})
+
+test('far grass keeps off roads and grows nowhere that the lawn does not', () => {
+  assert.equal(sowFar(expanse({ ground: ground({ soil: 0 }) })).count, 0)
+  // A road of four metres along the middle of the plot.
+  const m = 16,
+    { side } = rings[0]
+  const metres = Float32Array.from(
+    { length: (m + 1) ** 2 },
+    (_, k) => Math.abs(((k % (m + 1)) / m - 0.5) * side) - 2,
+  )
+  const p = sowFar(expanse({ room: { m, metres } }))
+  const u16 = new Uint16Array(p.blades)
+  assert.ok(p.count > 1000)
+  for (let k = 0; k < p.count; k++) {
+    const x = (u16[k * 8] / 65535) * (side + 1) - 0.5
+    assert.ok(Math.abs(x - side / 2) > 1.9, String(x))
   }
 })

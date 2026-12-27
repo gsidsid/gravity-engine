@@ -39,9 +39,9 @@ function split(bytes:Uint8Array){
 /** The planet as one world, wherever a flight has its chart. */
 function whole(world?:WorldKey):WorldKey{
  if(!world)return {theme:'meadow',seed:homeSeed,port:false,globe:true}
- const {theme,seed,globe}=world
+ const {theme,seed,globe,day}=world
  // The theme says nothing about the land of a globe.
- return globe?{theme:'meadow',seed,port:false,globe}:{theme,seed,port:false}
+ return globe?{theme:'meadow',seed,port:false,globe,...day?{day}:{}}:{theme,seed,port:false}
 }
 
 type Held=Tile&{since:number}
@@ -275,8 +275,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    axes={globe:turned.flatMap(v=>v.asArray()),face:lying.flatMap(v=>v.asArray()),charts:Array.from(forms)}
    shader.setArray3('globeAxes',axes.globe).setArray3('faceAxes',axes.face).setArray4('charts',axes.charts)
   },
-  /** The heights that are on screen, for another shader. */
-  lend(effect:Effect){
+  /** The heights that are on screen, for another shader, and with `all` the colours too. */
+  lend(effect:Effect,all=false){
+   if(all){effect.setTexture('tileColour',colour);effect.setTexture('baseColour',base)}
    effect.setTexture('tileRelief',relief);effect.setTexture('tileShare',share);effect.setTexture('baseRelief',heights)
    effect.setArray3('globeAxes',axes.globe).setArray3('faceAxes',axes.face).setArray4('charts',axes.charts)
   },

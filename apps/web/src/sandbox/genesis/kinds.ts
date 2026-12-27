@@ -129,7 +129,7 @@ vec3 kindFoliage(int k){vec3 c=kindLeaf[k];return kindForm[k].z<.05?c*.9:mix(vec
  * dry the place is, see land/company.ts. Neighbours do not turn at once. */
 float kindDry(float species,float seed){float s=2.5*fract(species);return s>0.?clamp(1.7*s-.35-.4*fract(seed*29.3),0.,1.)*kindWilts[kindAt(species)]:0.;}
 /** Its leaves, brown to pale straw. */
-vec3 kindSere(vec3 hue,float species,float seed){float dry=kindDry(species,seed);return mix(hue,mix(vec3(.24,.165,.08),vec3(.45,.33,.17),fract(seed*7.7)),.88*dry);}
+vec3 kindSere(vec3 hue,float species,float seed){float dry=kindDry(species,seed);return mix(hue,mix(vec3(.2,.135,.075),vec3(.36,.27,.16),fract(seed*7.7)),.88*dry);}
 /** Drawn as a tree, with a crown of its own. */
 bool kindTree(float species,float height){return kindGrown(species)?kindForm[kindAt(species)].w>.5:species<3.5&&height>=4.5;}
 /** How far off a smaller plant is drawn from its own shape. */

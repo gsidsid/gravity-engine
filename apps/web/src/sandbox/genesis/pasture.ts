@@ -150,7 +150,7 @@ const ink = (v: number) => byte(Math.sqrt(clamp(v)))
 const flat = () => 0
 const word = (v: number) => Math.round(clamp(v) * 65535)
 // Feet stand up to a stride outside the plot, so places are kept with a margin.
-const place = (v: number) => word((v + 0.5) / (span + 1))
+const place = (v: number, side: number = span) => word((v + 0.5) / (side + 1))
 
 export function sow(o: Order): Plot {
   const { key, turf } = flora(o.world)
@@ -167,6 +167,10 @@ export function sow(o: Order): Plot {
       thatch: 0.2,
     }),
   ].sort((a, b) => a.rank - b.rank)
+  return { id: o.id, level: o.level, ...pack(list, x0, z0, span, share) }
+}
+/** Blades as the card reads them, sorted by rank already. */
+function pack(list: readonly sward.Leaf[], x0: number, z0: number, side: number, share: number) {
   const blades = new ArrayBuffer(list.length * bladeBytes)
   const u16 = new Uint16Array(blades),
     u8 = new Uint8Array(blades)
@@ -174,8 +178,8 @@ export function sow(o: Order): Plot {
   const half = (v: number) => Math.round(clamp(v) * 15)
   list.forEach((b, i) => {
     const q = i * bladeBytes
-    u16[q / 2] = place(b.x - x0)
-    u16[q / 2 + 1] = place(b.z - z0)
+    u16[q / 2] = place(b.x - x0, side)
+    u16[q / 2 + 1] = place(b.z - z0, side)
     u8[q + 4] = ink(b.length / longest)
     u8[q + 5] = ink(b.width / widest)
     const way = b.way / 6.283185307179586
@@ -195,7 +199,68 @@ export function sow(o: Order): Plot {
     ranks[Math.min(32, Math.floor((b.rank / share) * 32) + 1)]++
   })
   for (let k = 1; k <= 32; k++) ranks[k] += ranks[k - 1]
-  return { id: o.id, level: o.level, blades, count: list.length, ranks }
+  return { blades, count: list.length, ranks }
+}
+
+/** Grass past the plots above. Each ring starts where the one before it ends,
+ * with plots twice as wide and blades twice as far apart, so every doubling of
+ * the distance costs the same. The shader keeps a blade as wide as a pixel, and
+ * lets it go once it is no taller than one. */
+export const rings = [16, 32, 64, 128, 256].map((side, k) => ({
+  side,
+  /** Tufts for which one blade stands. */
+  apart: 4 * 2 ** k,
+  from: 0.6 * thinning.reach * 2 ** k,
+  /** A ring grows in from `from` to `full`, while the last one gives way. */
+  full: (k ? 1.25 * 0.6 : 1) * thinning.reach * 2 ** k,
+}))
+export const ringEnd = (k: number) => rings[k + 1]?.full ?? 2.5 * rings[k].from
+export type Expanse = {
+  id: number
+  world: number
+  i: number
+  j: number
+  ring: number
+  /** Samples along one side, less one, and (n + 1)² of `channels` numbers. */
+  n: number
+  ground: Float32Array
+  /** Metres to the next road or pad, (m + 1)² of them, if one is near. */
+  room?: { m: number; metres: Float32Array }
+}
+export function sowFar(o: Expanse): Plot {
+  const { key, turf } = flora(o.world)
+  const { side, apart } = rings[o.ring]
+  const x0 = o.i * side,
+    z0 = o.j * side
+  const { land } = field(key, o.ground, x0, z0, side, o.n)
+  const n = Math.round(side / sward.tuft)
+  const free = (x: number, z: number) => {
+    if (!o.room) return true
+    const { m, metres } = o.room
+    const u = clamp((x - x0) / side) * m,
+      v = clamp((z - z0) / side) * m
+    const i = Math.min(m - 1, Math.floor(u)),
+      j = Math.min(m - 1, Math.floor(v)),
+      q = j * (m + 1) + i
+    return (
+      mix(
+        mix(metres[q], metres[q + 1], u - i),
+        mix(metres[q + m + 1], metres[q + m + 2], u - i),
+        v - j,
+      ) > 0.2
+    )
+  }
+  const list = [
+    ...sward.grass(turf, land, flat, o.i * n, o.j * n, (o.i + 1) * n, (o.j + 1) * n, flat, {
+      share: 1,
+      cell: side / 32,
+      thatch: 0,
+      apart,
+    }),
+  ]
+    .filter((b) => free(b.x, b.z))
+    .sort((a, b) => a.rank - b.rank)
+  return { id: o.id, level: o.ring, ...pack(list, x0, z0, side, 1) }
 }
 
 /** Fallen leaves, twigs, clods and low herbs of a plot. */
@@ -287,16 +352,18 @@ export function strew(o: Omit<Order, 'level'>): Strewn {
   return { id: o.id, mesh, indices }
 }
 
-/** The chart: squares of `block` texels, at three widths of a texel. */
+/** The chart: squares of `block` texels, at four widths of a texel. */
 export const block = 16
 export const across = 128
-export const texels = [0.125, 0.5, 2] as const
+export const texels = [0.125, 0.5, 2, 8] as const
 export type Survey = {
   id: number
   world: number
   scale: number
   i: number
   j: number
+  /** Samples along one side, less one, if not `steps`. */
+  n?: number
   ground: Float32Array
 }
 /** Colour of the ground cover as it leaves the ground, by the square root.
@@ -308,7 +375,7 @@ export function survey(o: Survey): { id: number; pixels: Uint8Array } {
     side = texel * block
   const x0 = o.i * side,
     z0 = o.j * side
-  const { land } = field(key, o.ground, x0, z0, side, steps)
+  const { land } = field(key, o.ground, x0, z0, side, o.n ?? steps)
   const pixels = new Uint8Array(block * block * 4)
   const looks = Math.max(1, o.scale)
   for (let j = 0; j < block; j++)
