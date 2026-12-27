@@ -411,7 +411,10 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
   }
-  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101, dry, { axis: data.axis, south: data.south ?? data.axis, wood: Float32Array.from({ length: climate.length >> 2 }, (_, k) => climate[4 * k + 3]) }) : undefined
+  // Share of wood on the ground, the fourth of each corner.
+  const wood = new Float32Array(hire ? climate.length >> 2 : 0)
+  for (let k = 0; k < wood.length; k++) wood[k] = climate[4 * k + 3]
+  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101, dry, { axis: data.axis, south: data.south ?? data.axis, wood }) : undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root
