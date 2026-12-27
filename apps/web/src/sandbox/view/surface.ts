@@ -21,7 +21,7 @@ import {createPort} from '../port'
 import {distantPort} from '../port/distant'
 import {webOf} from '../light/web'
 import {createOcean} from '../ocean'
-import {seas,type Sea} from '../ocean/liquids'
+import {inClimate,seas,type Sea} from '../ocean/liquids'
 import {shoreline} from '../ocean/inView'
 import type {Felled,Tick,Triple} from '../simulation/schema'
 import {elevation,type Sounding} from '../simulation/relief'
@@ -238,7 +238,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  /** The sea of land comes after its ground, and only once it can be seen. */
  function flood(d:Region){
-   ocean=createOcean(scene,trialSea()??liquid[world.theme])
+   const own=trialSea()??liquid[world.theme]??seas.ocean
+   // Vertices hold height, moisture, rock and warmth. The middle one stands for the coast.
+   const {east,south,vertices}=d,middle_=4*(Math.floor(south.length/2)*east.length+Math.floor(east.length/2))
+   ocean=createOcean(scene,world.globe&&own===seas.ocean?inClimate(own,vertices[middle_+3]):own)
    if(closeup&&focus)ocean.setSeabed(closeup,d.sea,true)
    ocean.setSeabed(d,d.sea)
    if(land?.heights)ocean.setGround(land.heights)

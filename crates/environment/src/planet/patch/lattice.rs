@@ -105,6 +105,34 @@ impl Lattice {
         block
     }
 
+    /// Works out one block that is still missing within `wide` metres of the way
+    /// from `a` to `b`, the nearest to `a` first. False if none is.
+    pub fn prepare(&self, a: [f64; 2], b: [f64; 2], wide: f64) -> bool {
+        let side = f64::from(SIDE) * self.cell;
+        let edge = self.half.div_euclid(SIDE);
+        let steps = ((b[0] - a[0]).hypot(b[1] - a[1]) / (0.5 * side)).ceil();
+        for k in 0..=steps.min(64.) as u32 {
+            let share = f64::from(k) / steps.max(1.);
+            let at = [0, 1].map(|n| a[n] + share * (b[n] - a[n]));
+            let [low, high] = [-wide, wide].map(|w| at.map(|v| ((v + w) / side).floor() as i32));
+            for j in low[1]..=high[1] {
+                for i in low[0]..=high[0] {
+                    if i.min(j) < -edge - 1 || i.max(j) > edge || self.knows([i, j]) {
+                        continue;
+                    }
+                    self.block([i, j]);
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn knows(&self, key: [i32; 2]) -> bool {
+        let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.blocks.contains_key(&key)
+    }
+
     /// The four corners of a cell, in the order of a mesh row.
     pub fn quad(&self, i: i32, j: i32) -> [Surface; 4] {
         let block = self.block([i.div_euclid(SIDE), j.div_euclid(SIDE)]);

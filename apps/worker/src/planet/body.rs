@@ -1,6 +1,6 @@
 //! Other bodies as they look in the sky of the home planet. Each has a file in
 //! `worlds`, which `cargo run -p gravity-cosmos --example planet` writes.
-use super::aloft::{Rgb, View, chart};
+use super::aloft::{View, chart};
 use gravity_environment::planet::{Definition, Planet};
 use gravity_spatial::Vec3;
 use serde::Deserialize;
