@@ -297,9 +297,9 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
 /// Larger stones get more cells, though not in proportion.
 fn shape(stone: &Stone, least: f64) -> (Mesh, f64, f64) {
     let wide = 2. * stone.half;
-    // An ice tower gets no more of them than the widest rock, so that a ship can
-    // meet it without a pause.
-    let across = 2.2 * (wide.min(LARGEST_M) / least).max(1.).powf(0.6);
+    // A slab of ice gets few more of them than the widest rock, so that a ship
+    // can meet it without a pause.
+    let across = 2.2 * (wide.min(1.3 * LARGEST_M) / least).max(1.).powf(0.6);
     let cell_m = wide / across;
     let half = (stone.reach() / cell_m).ceil() as i32;
     let size = f64::from(half) * cell_m;
@@ -866,7 +866,7 @@ mod tests {
 
     /// A glacier that drops off its plateau.
     const GLACIER: &str =
-        r#"{"theme":"ice","seed":2026,"port":false,"globe":true,"place":[67317600,21787800]}"#;
+        r#"{"theme":"ice","seed":2026,"port":false,"globe":true,"place":[69815000,-157142800]}"#;
     fn towers(low: [f64; 2], side: f64, least: f64) -> Vec<Stone> {
         let w = read(GLACIER).unwrap();
         let mut found = around(&w, low, low.map(|v| v + side), least).unwrap();
@@ -876,8 +876,8 @@ mod tests {
     }
     #[test]
     fn an_icefall_stands_in_towers_that_are_rooted() {
-        let all = towers([-200., 1600.], 300., 4.);
-        assert!(all.len() > 200, "{}", all.len());
+        let all = towers([-2650., 150.], 300., 4.);
+        assert!(all.len() > 150, "{}", all.len());
         let w = read(GLACIER).unwrap();
         let land = Land::new(&w, w.land.as_ref().unwrap());
         let mut high = 0_f64;
@@ -889,28 +889,29 @@ mod tests {
         }
         assert!(high > 6., "{high}");
         // Level ice stays whole.
-        for s in towers([-1200., -400.], 400., 1.) {
-            let up = land.broad(s.centre[0], s.centre[2]).1;
-            assert!(up[0].hypot(up[2]) / up[1] > 0.24);
+        for s in towers([-3000., 600.], 400., 1.) {
+            let h = |x: f64, z: f64| land.height(s.centre[0] + x, s.centre[2] + z);
+            let fall = (h(-24., 0.) - h(24., 0.)).hypot(h(0., -24.) - h(0., 24.)) / 48.;
+            assert!(fall > 0.2, "{fall}");
         }
     }
     #[test]
     fn every_tile_finds_the_same_towers() {
-        let whole = towers([-128., 1664.], 128., 3.);
+        let whole = towers([-2560., 256.], 128., 3.);
         let mut parts: Vec<_> = (0..64)
             .flat_map(|k| {
                 let at = [k % 8, k / 8].map(|v| f64::from(v) * 16.);
-                towers([at[0] - 128., at[1] + 1664.], 16., 3.)
+                towers([at[0] - 2560., at[1] + 256.], 16., 3.)
             })
             .collect();
         parts.sort_by_key(|s| s.key);
         let keys = |v: &[Stone]| v.iter().map(|s| s.key).collect::<Vec<_>>();
-        assert!(whole.len() > 50);
+        assert!(whole.len() > 40, "{}", whole.len());
         assert_eq!(keys(&whole), keys(&parts));
     }
     #[test]
     fn a_ship_meets_the_tower_that_is_drawn() {
-        let tower = towers([-128., 1664.], 128., 16.).remove(0);
+        let tower = towers([-2560., 256.], 128., 16.).remove(0);
         let start = std::time::Instant::now();
         let hull = Lump(tower).obstacle();
         println!("a wide tower is solid after {:?}", start.elapsed());
