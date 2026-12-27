@@ -3,8 +3,8 @@ import { RADIUS, type Setup, type Tick } from './schema.ts'
 import { reseat } from './stations.ts'
 import { worldFor, type WorldKey } from './worlds.ts'
 import { packageKey, roadSite } from './roadPlan.ts'
-import plans from './releasePlans.ts'
-import { releasedCity, releasedRoads } from './releasedRoads.ts'
+import plans, { type Release } from './releasePlans.ts'
+import { prepareRelease, releasedCity, releasedRoads } from './releasedRoads.ts'
 
 // Estimate only which release file to read. The actual flight, including
 // which station owns it and when the chart changes, uses reseat in pilot().
@@ -37,13 +37,17 @@ export function arrivalRoads(ready: Promise<unknown>) {
     const key = JSON.stringify(site)
     if (held?.key === key) return held
     const baked = packageKey(site)
-    if (!plans?.[baked]) return
+    const plan = plans?.[baked]
+    if (!plan) return
     release()
     const cancel = new AbortController()
-    const data = Promise.all([
-      releasedCity(baked,ready,cancel.signal).catch(() => undefined),
-      releasedRoads(baked,ready,cancel.signal).catch(() => undefined),
+    const read = (entry: Release) => Promise.all([
+      releasedCity(baked,ready,cancel.signal,entry).catch(() => undefined),
+      releasedRoads(baked,ready,cancel.signal,entry).catch(() => undefined),
     ]).then(([city,roads]) => ({ key, city, roads }))
+    const data: Promise<Packet> = 'prepare' in plan
+      ? prepareRelease(plan,cancel.signal).then(entry => entry && !cancel.signal.aborted ? read(entry) : { key })
+      : read(plan)
     return held = { key, cancel, data }
   }
   function consume(site: WorldKey) {
