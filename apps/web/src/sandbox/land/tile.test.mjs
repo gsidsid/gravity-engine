@@ -52,7 +52,7 @@ test('a tile keeps the contact heights and hangs its skirt below them', () => {
   for (let k = side * side; k < corners; k++) assert.ok(d.position[3 * k + 1] >= d.low - 1e-3)
   assert.equal(d.climate[3], 127)
   assert.deepEqual([d.crest[0], d.crest[side - 1], d.crest.length], [-32, 32, side * side])
-  assert.deepEqual([d.shape[2], d.shape[4 * 9 + 2], d.shape.length], [0, 9, 4 * side * side])
+  assert.deepEqual([d.shape[2], d.shape[4 * 9 + 2], d.shape.length], [0, 9, 4 * corners])
   assert.deepEqual([...d.earth.slice(4 * 9, 4 * 10)], [2, 12, 22, 32])
   assert.deepEqual([...d.state.slice(4 * 9, 4 * 10)], [42, 52, 62, 72])
   assert.throws(() => decode(packed().subarray(0, 100), key, () => 0))

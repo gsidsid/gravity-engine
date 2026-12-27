@@ -7,6 +7,7 @@ mod air;
 mod generate;
 mod giant;
 mod ground;
+mod hue;
 mod planet;
 mod scale;
 mod season;
