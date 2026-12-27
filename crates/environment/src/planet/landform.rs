@@ -198,21 +198,44 @@ pub(super) fn value(seed: u32, p: V) -> f64 {
 fn sample_noise<const DERIVATIVE: bool>(seed: u32, p: V) -> Grad {
     let f = p.map(f64::floor);
     let r = [p[0] - f[0], p[1] - f[1], p[2] - f[2]];
+    // Each sampled field walks the same eight lattice gradients across
+    // many vertices of a tile. Cache only those gradients. Fractions,
+    // weights and derivatives are distinct for every vertex.
+    type Corners = [[[V; 2]; 2]; 2];
+    thread_local! {
+        static CELLS: std::cell::RefCell<[Option<([u32; 4], Corners)>; 256]> =
+            const { std::cell::RefCell::new([None; 256]) };
+    }
+    let [i, j, k] = f.map(|v| v as i64 as u32);
+    let key = [seed, i, j, k];
+    let slot = mix(seed ^ i.rotate_left(7) ^ j.rotate_left(14) ^ k.rotate_left(21)) as usize & 255;
+    CELLS.with_borrow_mut(|cells| {
+        let entry = &mut cells[slot];
+        if entry.as_ref().is_none_or(|(prior, _)| *prior != key) {
+            let corners = std::array::from_fn(|z| {
+                let k = k.wrapping_add(z as u32).wrapping_mul(0xc2b2_ae35);
+                std::array::from_fn(|y| {
+                    let j = j.wrapping_add(y as u32).wrapping_mul(0x85eb_ca6b);
+                    let edge = mix(j ^ k);
+                    std::array::from_fn(|x| {
+                        let i = i.wrapping_add(x as u32).wrapping_mul(0x9e37_79b1);
+                        spread(mix(seed ^ mix(i ^ edge)))
+                    })
+                })
+            });
+            *entry = Some((key, corners));
+        }
+        interpolate_noise::<DERIVATIVE>(r, &entry.as_ref().unwrap().1)
+    })
+}
+
+#[inline(always)]
+fn interpolate_noise<const DERIVATIVE: bool>(r: V, corners: &[[[V; 2]; 2]; 2]) -> Grad {
     let u = r.map(|t| t * t * t * (t * (t * 6. - 15.) + 10.));
     let d = r.map(|t| 30. * t * t * (t * (t - 2.) + 1.));
     // Place, weight and its derivative on both sides of the cell.
     let side = |a: usize| [(r[a], 1. - u[a], -d[a]), (r[a] - 1., u[a], d[a])];
     let (wide, high, deep) = (side(0), side(1), side(2));
-    // The numbers of `hash`, with the steps that corners share done once.
-    let part = |a: usize, by: u32| {
-        let c = f[a] as i64 as u32;
-        [c.wrapping_mul(by), c.wrapping_add(1).wrapping_mul(by)]
-    };
-    let (i, j, k) = (
-        part(0, 0x9e37_79b1),
-        part(1, 0x85eb_ca6b),
-        part(2, 0xc2b2_ae35),
-    );
     let row = |a: [f64; 4], b: [f64; 4]| [a[0] * b[0], a[1] * b[1], a[2] * b[2], a[3] * b[3]];
     let sum = |a: [f64; 4], b: [f64; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
     let mut out = [0.; 4];
@@ -220,10 +243,9 @@ fn sample_noise<const DERIVATIVE: bool>(seed: u32, p: V) -> Grad {
         let (at_z, w_z, e_z) = deep[z];
         for y in 0..2 {
             let (at_y, w_y, e_y) = high[y];
-            let edge = mix(j[y] ^ k[z]);
             for x in 0..2 {
                 let (at_x, w_x, e_x) = wide[x];
-                let g = spread(mix(seed ^ mix(i[x] ^ edge)));
+                let g = corners[z][y][x];
                 let value = dot(g, [at_x, at_y, at_z]);
                 let all = w_x * w_y * w_z;
                 if !DERIVATIVE {
@@ -492,6 +514,7 @@ impl Memo {
 #[derive(Debug, Default)]
 struct Around {
     cell: [i64; 3],
+    located: u32,
     known: u32,
     swaths: [Swath; 27],
 }
@@ -840,30 +863,15 @@ impl Land<'_> {
     }
 
     /// The patch of waves in one cell of an octave's lattice.
-    fn swath(&self, memo: &mut Memo, octave: usize, cell: [i64; 3], p: V) -> Option<Swath> {
+    fn swath(&self, memo: &mut Memo, octave: usize, cell: [i64; 3], centre: V) -> Swath {
         let key = [
             ((cell[0] as u64) << 32) | u64::from(cell[1] as u32),
             ((cell[2] as u64) << 32) | octave as u64,
         ];
         if let Some(s) = memo.all.get(&key) {
-            return Some(*s);
+            return *s;
         }
         let wave = self.wave(octave);
-        let h = hash(
-            self.seed ^ mix(0x9b05 + octave as u32),
-            cell[0],
-            cell[1],
-            cell[2],
-        );
-        let o = spread(h);
-        let centre: V = std::array::from_fn(|a| cell[a] as f64 + 0.5 + 0.42 * o[a]);
-        // The cell bound permits centres anywhere in the jitter interval.
-        // Test the actual centre before recursively surveying its watershed.
-        // A later sample in this cell can still fall inside this same wave.
-        let d = add(p, mul(centre, -1.));
-        if 1. - dot(d, d) * (1. / REACH) <= 0. {
-            return None;
-        }
         let n = mul(centre, 1. / dot(centre, centre).sqrt().max(1e-12));
         // A large gully cannot turn within a narrow crest, so it follows the
         // slope of a form that is worn to its own size.
@@ -912,7 +920,7 @@ impl Land<'_> {
             memo.all.clear();
         }
         memo.all.insert(key, s);
-        Some(s)
+        s
     }
 
     /// Ripples across the fall line: the wave, its slope, and its strength.
@@ -924,6 +932,7 @@ impl Land<'_> {
         let c = p.map(|x| x.floor() as i64);
         if memo.near[octave].cell != c {
             memo.near[octave].cell = c;
+            memo.near[octave].located = 0;
             memo.near[octave].known = 0;
         }
         // The least squared distance along one axis to any centre in a cell
@@ -945,25 +954,36 @@ impl Land<'_> {
                         continue;
                     }
                     let at = i + 3 * j + 9 * k;
-                    if memo.near[octave].known >> at & 1 == 0 {
-                        let cell = [
-                            c[0] + i as i64 - 1,
-                            c[1] + j as i64 - 1,
-                            c[2] + k as i64 - 1,
-                        ];
-                        // This looks at larger waves only, never at this octave.
-                        let Some(s) = self.swath(memo, octave, cell, p) else {
-                            continue;
-                        };
-                        memo.near[octave].swaths[at] = s;
-                        memo.near[octave].known |= 1 << at;
+                    let cell = [
+                        c[0] + i as i64 - 1,
+                        c[1] + j as i64 - 1,
+                        c[2] + k as i64 - 1,
+                    ];
+                    // A cell can pass the extent test on an entire row
+                    // without its actual wave reaching a single vertex.
+                    // Remember the centre even when no survey was needed.
+                    let bit = 1 << at;
+                    let around = &mut memo.near[octave];
+                    if around.located & bit == 0 {
+                        let seed = self.seed ^ mix(0x9b05 + octave as u32);
+                        let o = spread(hash(seed, cell[0], cell[1], cell[2]));
+                        around.swaths[at].centre =
+                            std::array::from_fn(|a| cell[a] as f64 + 0.5 + 0.42 * o[a]);
+                        around.located |= bit;
                     }
-                    let s = &memo.near[octave].swaths[at];
-                    let d = add(p, mul(s.centre, -1.));
+                    let centre = around.swaths[at].centre;
+                    let d = add(p, mul(centre, -1.));
                     let near = 1. - dot(d, d) * (1. / REACH);
                     if near <= 0. {
                         continue;
                     }
+                    if around.known & bit == 0 {
+                        // Recursion looks at larger waves only.
+                        let s = self.swath(memo, octave, cell, centre);
+                        memo.near[octave].swaths[at] = s;
+                        memo.near[octave].known |= bit;
+                    }
+                    let s = &memo.near[octave].swaths[at];
                     let w = near * near * near;
                     let [a, b] = turn(dot(d, s.along));
                     re += w * a;
@@ -2032,6 +2052,30 @@ impl Land<'_> {
             },
             height,
             crest: crest.clamp(-1., 1.),
+        }
+    }
+}
+
+#[test]
+fn repeated_and_displaced_noise_cells_preserve_all_gradient_bits() {
+    for i in (0..1024).chain((0..1024).rev()) {
+        let seed = [0, 2026, u32::MAX][i % 3];
+        let at = i as i64 - 512;
+        let [x, y, z] = [at, -3 * at, 7 * at];
+        let corners = std::array::from_fn(|k| {
+            std::array::from_fn(|j| {
+                std::array::from_fn(|i| {
+                    spread(hash(seed, x + i as i64, y + j as i64, z + k as i64))
+                })
+            })
+        });
+        for r in [[0.; 3], [0.125, 0.5, 0.875], [0.75, 0.25, 0.]] {
+            let expected = interpolate_noise::<true>(r, &corners);
+            let p = add([x as f64, y as f64, z as f64], r);
+            assert_eq!(value(seed, p).to_bits(), expected.v.to_bits());
+            let got = noise(seed, p);
+            assert_eq!(got.v.to_bits(), expected.v.to_bits());
+            assert_eq!(got.g.map(f64::to_bits), expected.g.map(f64::to_bits));
         }
     }
 }
