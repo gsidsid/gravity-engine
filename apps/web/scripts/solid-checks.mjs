@@ -103,8 +103,8 @@ async function fall(ship, steps, time) {
 
 test('a falling ship stops on a large rock and gains nothing', async (t) => {
   const rocks = []
-  for (let k = 0; k < 40 && rocks.length < 4; k++) {
-    const list = solid_rocks(key, x0 + 90 * k, z0 + 40, 90)
+  for (let k = 0; k < 1000 && rocks.length < 4; k++) {
+    const list = solid_rocks(key, x0 + 90 * (k % 40), z0 + 40 + 90 * Math.floor(k / 40), 90)
     for (let i = 0; i < list.length; i += 5) if (list[i + 4] > 3) rocks.push(list.slice(i, i + 5))
   }
   assert.ok(rocks.length > 3)

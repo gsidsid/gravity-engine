@@ -14,6 +14,8 @@ export type Rocks = { names: string[]; air: Air }
 /** Stones narrower than this on screen look right from the colour of their
  * corners alone. */
 const narrow = 40
+/** Ice towers have no rock face. seracs.rs gives them this number. */
+const ice = 4
 
 /** The camera in the frame of stone `k`, and its distance from the middle. */
 export function facingStone(stones: Float32Array, k: number, eye: readonly number[]) {
@@ -90,6 +92,7 @@ export function createFaces(scene: Scene, rocks: Rocks, seed: number) {
             // The widest come first.
             const width = stones[k * row + 11]
             if (width < narrow * pixel * gap) break
+            if (stones[k * row + 10] === ice) continue
             const s = k * row
             if (!list[k].count || !inside(stones[s], stones[s + 1], stones[s + 2], width)) continue
             const at = facingStone(stones, k, eye),

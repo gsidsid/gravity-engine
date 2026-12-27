@@ -463,6 +463,12 @@ impl Stone {
         }
         d
     }
+    /// The same stone, set down with other axes and another middle.
+    pub fn placed(mut self, axes: [P; 3], centre: P) -> Self {
+        self.axes = axes;
+        self.centre = centre;
+        self
+    }
     /// Axes in the world. The beds of the rock lie across the second one.
     pub fn axes(&self) -> [P; 3] {
         self.axes
