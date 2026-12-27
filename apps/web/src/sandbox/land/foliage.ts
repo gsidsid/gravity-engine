@@ -69,6 +69,7 @@ uniform sampler2D relief,cover;
 uniform vec3 extent;
 attribute vec4 origin,detail;
 varying vec3 clump;
+varying float across;
 varying vec3 coordinates;
 varying vec3 hue;
 varying vec3 light,wood;
@@ -99,7 +100,8 @@ void main(){
 #ifdef WOODLAND
     if(bankGrass){
       width=(2.81+1.61*fract(seed*7.37));
-      height*=smoothstep(12.,32.,range);
+      // They take over from the single blades, tall ones first.
+      height*=smoothstep(5.,mix(28.,15.,sat(2.*height)),range+3.*seed);
     }else if(layer>1.5){
       height*=smoothstep(8.,29.,range)*(1.27+.43*seed);
       width*=1.292;
@@ -150,13 +152,12 @@ void main(){
     p.xz+=height*(axis*spread*width+bend+vertical*lean);
     p.y+=height*(vertical-.027);
     hue=leafTint(kind,seed);
+    across=width;
     if(bankGrass){
       float warm=texture2D(relief,origin.xz*.009).g;
-      hue=mix(vec3(.097,.169,.081),vec3(.439,.376,.158),sat(1.27*warm+.41*fract(23.217*seed)-.34));
-      hue=mix(hue,mix(vec3(.4,.32,.15),vec3(.62,.5,.27),fract(23.217*seed)),straw);
-#ifdef MEADOW
-      hue=mix(hue,vec3(.711,.529,.23),.73*smoothstep(.531,.741,warm));
-#endif
+      // The colours of the turf around it, see ground.ts.
+      hue=mix(vec3(.15,.205,.088),vec3(.36,.35,.17),sat(1.1*warm+.35*fract(23.217*seed)-.36));
+      hue=mix(hue,mix(vec3(.42,.36,.23),vec3(.58,.51,.35),fract(23.217*seed)),straw);
     }
     wood=barkTint(kind);
     float edge=dot(sun.xz,axis)*position.x+.117*dot(v,sun);
@@ -182,10 +183,44 @@ uniform sampler2D atlas,relief;
 uniform float layer;
 varying vec3 coordinates,hue,light,wood;
 varying vec3 clump;
+varying float across;
+// Blades side by side on a card, as light and share of the pixel. x and foot,
+// the width of a pixel, count in heights of the card, y runs from 0 to 1.
+vec2 stalks(float x,float y,float foot,float own){
+  const float pitch=.052;
+  float lit=0.,hold=0.;
+  for(int i=0;i<4;i++){
+    float k=float(i),lean=(fract(own*7.3+k*.37)-.5)*.5;
+    float q=(x-lean*pow(y,1.6))/pitch+k*.27+own*19.,cell=floor(q);
+    vec2 dice=fract(vec2(.7548,.5698)*(cell+31.*k)+own*vec2(3.7,9.1)+.13*sin(cell*vec2(12.9,7.7)));
+    // Ragged at the top and lower at both ends.
+    float top=(.42+.58*dice.x)*(1.-smoothstep(.62,1.,2.*abs(x/max(.1,across))));
+    float t=y/max(.02,top);
+    float wide=.0085*sqrt(sat(1.-t))+(dice.y<.3?.0075*smoothstep(.74,.82,t)*(1.-smoothstep(.93,1.,t)):0.);
+    float off=abs(fract(q)-.35-.3*dice.y)*pitch;
+    float here=t<1.?sat((wide-off)/foot+.5):0.;
+    lit=mix(lit,(.42+.42*dice.y)*(.8+.3*t),here*step(hold,.99)*(1.-hold));
+    hold=max(hold,here);
+  }
+  // Far off a pixel holds many blades, and shows the share that they cover.
+  // Tufts still show there, by their height and their light.
+  float q=x/.17+own*41.,c=floor(q);
+  vec2 dice=fract(vec2(.7548,.5698)*vec2(c)+vec2(3.7,9.1)*own+.13*sin(c*vec2(12.9,7.7)));
+  vec2 next=fract(vec2(.7548,.5698)*vec2(c+1.)+vec2(3.7,9.1)*own+.13*sin((c+1.)*vec2(12.9,7.7)));
+  dice=mix(dice,next,smoothstep(.25,.75,q-c));
+  float mean=sat(1.25*(1.-smoothstep(.3,.95,y/((.55+.5*dice.x)*(1.-.8*smoothstep(.5,1.,2.*abs(x/max(.1,across))))+.01))));
+  float even=smoothstep(.25,.9,foot/pitch);
+  return vec2(mix(lit/max(.01,hold),(.4+.44*dice.y)*(.75+.45*y),even),mix(hold,mean,even));
+}
 void main(){
   vec3 color;
   {
     vec4 branch=texture2D(atlas,coordinates.xy);
+    float foot=max(1e-4,fwidth(clump.x*across));
+    if(clump.z>.0){
+      vec2 grass=stalks(clump.x*across,clump.y,foot,clump.z);
+      branch=vec4(grass.x,1.,.5,1.)*max(grass.y,.001);branch.a=grass.y;
+    }
     float threshold=mix(.492,.143,smoothstep(120.,1690.,coordinates.z));
     if(layer<1.5)threshold=mix(1.28,threshold,smoothstep(24.,41.,coordinates.z));
 #ifdef WOODLAND
@@ -199,14 +234,7 @@ void main(){
       threshold+=nearLimb*(.07+.46*(1.-smoothstep(.035,.119,light.y)));
     }
     if(clump.z>.0){
-      vec2 at=clump.xy-vec2(0.,.34);
-      float margin=dot(at*vec2(4.21,2.43),at);
-      vec2 uv=vec2(at.x*.146,at.y*.063)+clump.z*13.717;
-      vec3 grain=texture2D(relief,uv,-1.).rgb;
-      float gap=dot(grain,vec3(.42,.21,.37));
-      float fray=smoothstep(.17,.963,margin+.73*(gap-.5));
-      threshold=mix(.494,.431,smoothstep(39.,163.,coordinates.z))+.441*fray+1.392*(gap-.47);
-      threshold=max(.105,threshold);
+      threshold=mix(.5,.08+.84*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),smoothstep(.1,.5,foot/.052));
     }
 #ifdef WOODLAND
     // Measure the pixel before the alpha test. A distant tussock covering
@@ -237,12 +265,11 @@ void main(){
     }
     if(layer>1.5){
       // Clumps have the colour of the turf that they stand in.
-      albedo=mix(albedo,vec3(.18,.225,.09),.42);
+      if(clump.z<=.0)albedo=mix(albedo,vec3(.18,.225,.09),.42);
       lit=lit*.86+illumination.g*vec3(.161,.168,.106);
     }
 #endif
     if(clump.z>.0){
-       albedo=mix(albedo,vec3(.273,.293,.147),.49);
        lit=lit*.598+illumination.g*vec3(.317,.349,.256)+illumination.r*vec3(.249,.208,.107);
     }
     lit*=1.-.24*illumination.b*(1.-light.y);

@@ -315,7 +315,10 @@ void main(){
   for(int k=0;k<12;k++){
     float seen=1.-smoothstep(.3,.75,footing/cell);
     if(seen<=0.)break;
-    vec4 s=swell(q/cell+float(k)*17.31);
+    // A steep slope would draw every patch out downhill, seen from above. Height
+    // pushes each size of patch another way, so no direction is long in all.
+    vec2 aside=p.y*.95*(k%3==0?vec2(.94,.34):k%3==1?vec2(-.77,.64):vec2(-.17,-.98));
+    vec4 s=swell((q+aside)/cell+float(k)*17.31);
     // Turn the slope back from the turned lattice.
     vec2 back=s.zw*turned;
     if(k<2)bulk+=s.xy*(k==0?.75:.6);
@@ -443,7 +446,7 @@ void main(){
   stone*=.86+.28*broad.w;
 #ifdef GLOBE
   // Ledges in a slope are low and old: sun and lichen have bleached them.
-  stone=mix(stone,mix(rockHigh,vec3(.6,.58,.53),.45)*(.62+.6*tone),.75*max(gentle,sere_)*(1.-.6*sat(1.4*biome.w)));
+  stone=mix(stone,mix(rockHigh,vec3(.47,.44,.39),.6)*(.62+.6*tone),.7*max(gentle,sere_)*(1.-.6*sat(1.4*biome.w)));
 #endif
 
   // Loose stones run down the slope in bands, coarse beside fine.
@@ -961,10 +964,10 @@ void main(){
     vec3 even=normalize(side.xyz);
     wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),biome.xz);
     // Woods of dry country are open and pale.
-    vec3 crowns=wood.hue*(1.+.8*sere_)*(.3+.85*smoothstep(.08,.85,wood.depth));
+    vec3 crowns=1.35*wood.hue*(1.+.8*sere_)*(.5+.65*smoothstep(.08,.85,wood.depth));
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
     // Litter and shrubs under the trees.
-    ground=mix(ground,ground*vec3(.6,.7,.52),sat(1.3*woods)*(1.-snow));
+    ground=mix(ground,ground*vec3(.85,.95,.7),sat(1.3*woods)*(1.-snow));
     ground=mix(ground,crowns,wood.cover);
     grad=mix(grad,-wood.slope*.8,wood.cover);
     strength=mix(strength,1.,wood.cover);
@@ -1030,8 +1033,10 @@ void main(){
   vec2 roots=range<48.?texture2D(shadows,(p.xz-focus.xy)/focus.z+.5).rg*focus.w*(1.-smoothstep(27.,48.,range)):vec2(0.);
   float direct=max(0.,dot(n,sun));
   float flecked=dapple(p,sun,shade);
-  float beam=illumination.r*shaded*(1.-.91*flecked)*(1.-.92*roots.x)*soilLight.x;
-  float ao=illumination.g*(1.-.5*shade)*(1.-.58*roots.y)*soilLight.y*hollow*cavity;
+  // Far off a pixel holds the lit gaps and the glow between the trunks as well.
+  float mingled=smoothstep(60.,450.,range);
+  float beam=illumination.r*shaded*(1.-mix(.91,.66,mingled)*flecked)*(1.-.92*roots.x)*soilLight.x;
+  float ao=illumination.g*(1.-mix(.5,.22,mingled)*shade)*(1.-.58*roots.y)*soilLight.y*hollow*cavity;
   vec3 ambient=vec3(.367,.429,.5)*ao*(.45+.55*n.y)+vec3(.088,.077,.046)*(.5+.5*n.x)*ao;
   // The floor of a wet wood is dark.
   ground*=(1.-.247*wet)*(1.-.3*wet*sat(1.4*biome.w));

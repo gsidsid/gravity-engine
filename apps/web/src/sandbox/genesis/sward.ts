@@ -365,6 +365,18 @@ const wan = (c: P, season: number, turn: number): P => [
 ]
 const turning = (t: Turf, x: number, z: number) =>
   rise(fractal(child(t.key, 13), x / 7.1, 0, z / 7.1, 4), -0.12, 0.3)
+/** Where tall grass stands in drifts, with short turf between them. */
+const drifted = (key: Key, x: number, z: number) =>
+  rise(fractal(child(key, 15), x / 23, 0, z / 23, 3), -0.3, 0.12)
+/** Share of tall grass, from a place's soil, water, warmth and its drifts. */
+const standing = (drift: number, soil: number, moist: number, kelvin: number) =>
+  drift * rise(soil, 0.12, 0.6) * rise(moist, 0.2, 0.42) * rise(kelvin, 269, 288)
+/** The same for whoever draws the meadow further off. `key` is that of the turf. */
+export const meadows = (key: Key) => {
+  const own = child(key, 62)
+  return (x: number, z: number, soil: number, moist: number, kelvin: number) =>
+    standing(drifted(own, x, z), soil, moist, kelvin)
+}
 /** How grass fares at a point: its growth, its thirst and its food. */
 function mood(t: Turf, s: Spot, x: number, z: number) {
   const wet = damp(t, x, z)
@@ -377,16 +389,12 @@ function mood(t: Turf, s: Spot, x: number, z: number) {
     sere - 0.6 * wet + 1.6 * sere * (1 - sere) * fractal(child(t.key, 14), x / 9.3, 0, z / 9.3, 3),
   )
   // Where nothing grazes or treads it and the soil is deep, grass grows up to the
-  // hip. It stands in drifts, with short turf between them.
-  const drift = rise(fractal(child(t.key, 15), x / 23, 0, z / 23, 3), -0.3, 0.12)
+  // hip.
   return {
     parched,
     meadow:
-      drift *
-      rise(s.soil, 0.12, 0.6) *
-      rise(s.moist, 0.2, 0.42) *
+      standing(drifted(t.key, x, z), s.soil, s.moist, s.kelvin) *
       rise(s.light, 0.3, 0.7) *
-      season *
       (1 - rise(s.stone, 0.05, 0.4)) *
       (1 - rise(s.worn, 0, 0.3)),
     vigour:
