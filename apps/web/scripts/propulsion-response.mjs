@@ -7,15 +7,23 @@ import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { flightObserver } from './flight-response.mjs'
+import { siteFor } from '../src/sandbox/simulation/worlds.ts'
+
+// Keep contact tests on the same coastlines and dry ground as the game.
+// Hard-coded coordinates from an older planet put the dune probe over the sea.
+function hover(mission) {
+  const { place } = siteFor(mission)
+  return mission + '&at=' + place.map(n => n / 1e6).join(',') + ',12'
+}
 
 const flights = {
   station: 'station',
   landing: 'landing',
-  dune: 'dune&at=23.5386,-115.8810,12',
-  ice: 'ice&at=67.3176,21.7878,12',
-  badlands: 'badlands&at=26.9726,130.3362,12',
+  dune: hover('dune'),
+  ice: hover('ice'),
+  badlands: hover('badlands'),
   ocean: 'ocean&at=0,0,12',
-  marsh: 'marsh&at=47.6368,-34.0149,12',
+  marsh: hover('marsh'),
   snowport: 'snowport&stand=F1',
   dustport: 'dustport&stand=C4',
 }
@@ -130,11 +138,21 @@ async function run(id) {
         await page.getByRole('button', { name: 'Auto-land', exact: true }).click()
       else await page.keyboard.press('p')
       await page.waitForFunction(() => Number(document.querySelector('main').dataset.clock) > 0.6)
+      // A stand approach starts hundreds of metres above its deck. Only
+      // probe surface response once downwash can actually reach the ground.
+      if (flights[id].includes('stand='))
+        await page.waitForFunction(() => {
+          const clearance = Number(document.querySelector('main').dataset.clearance)
+          return clearance >= 0 && clearance <= 12
+        })
       if (id === 'ocean') await capture('water', 'lift', 'spray')
       else await capture('wash', 'lift', 'cloud', 'grit')
     }
   } catch (e) {
     fault(e)
+    const image = id + '-failed.png'
+    await page.screenshot({ path: join(out, image), timeout: 5000 })
+      .then(() => result.images.push(image)).catch(fault)
   } finally {
     result.end = await stage().catch(() => null)
     result.draws = await page.evaluate(() => window.particleDraws).catch(() => null)

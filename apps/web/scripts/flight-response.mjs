@@ -41,6 +41,7 @@ function observe(pixels, contribution, changed) {
   const proof = (window.flightProof = {})
   const maps = (window.flightMaps = {})
   const currents = (window.airCurrents = {})
+  const litLayer = new WeakMap()
   const shader = new WeakMap(),
     program = new WeakMap(),
     current = new WeakMap()
@@ -56,7 +57,7 @@ function observe(pixels, contribution, changed) {
       armed = new Set(keys)
       const start = frame
       window.measured = () =>
-        keys.every((key) => proof[key]?.samples.length >= 2) || frame - start >= 60
+        keys.every((key) => proof[key]?.samples.length >= 2) || frame - start >= 120
     }
   }
   function listen(key, read) {
@@ -88,7 +89,13 @@ function observe(pixels, contribution, changed) {
                     : pixels && source.includes('creepWind') && source.includes('dustTone')
                       ? 'dust'
                       : undefined
-    if (kind) shader.set(handle, kind)
+    // On capable GPUs a volume carries the lifted soil instead of individual puffs.
+    // Only its composite can prove that it changed the visible picture.
+    if (source.includes('bodyMap') && source.includes('surfaceGuide') && source.includes('flameLight'))
+      shader.set(handle, 'layerLight')
+    else if (source.includes('sampler2D cloud;') && source.includes('body(c.rgb/c.a,c.a)'))
+      shader.set(handle, 'layerOver')
+    else if (kind) shader.set(handle, kind)
   })
   listen('attachShader', (_, p, h) => {
     if (shader.has(h)) program.set(p, { p, kind: shader.get(h) })
@@ -186,7 +193,17 @@ function observe(pixels, contribution, changed) {
       sample.power = uniform('power')
       if (!(sample.power > 0.001 && uniform('hullReveal') > 0)) return
       sample.vanes = uniform('vanes')
+    } else if (kind === 'layerLight') {
+      litLayer.set(ctx, { frame, flame: uniform('flameLight') })
+      return
+    } else if (kind === 'layerOver') {
+      const lit = litLayer.get(ctx)
+      if (lit?.frame !== frame || !lit.flame.some((x) => x > 0)) return
+      key = 'cloud'
+      sample.flame = lit.flame
+      sample.source = 'advected'
     } else if (kind === 'cloud') {
+      sample.source = 'puffs'
       sample.flame = uniform('flameLight')
       if (!sample.flame.some((x) => x > 0)) return
     } else if (kind === 'weather') {
@@ -210,7 +227,9 @@ function observe(pixels, contribution, changed) {
       record.error ||
       record.samples.length >= 2 ||
       record.samples.at(-1)?.frame === frame ||
-      record.attempts >= 24
+      // Newly lifted material takes simulation time to reach the eye.
+      // Retain the two independent RGB tests even on fast headless runs.
+      record.attempts >= 60
     )
       return
     record.attempts++
