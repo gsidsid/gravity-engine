@@ -1,0 +1,103 @@
+import { type Yard, ink, rib, ruby, sides, zinc } from '../../../urban/admiralty/works'
+import { beacon, cast, jamb, lamp, pad, slab, weld } from '../../fabric/armour'
+import { brass, nickel, porcelain, sight, tread } from '../lofts/fabric'
+import { inland } from '../reveal'
+
+// Replaceable transmit/receive cassettes in a recessed face. The lowest
+// band is the service shelf, with an individual field connector per rack.
+// Origin on the wall. Allow 10 m in front of it for waveguides and seal.
+export function array(d:Yard,x:number,y:number,z:number,w:number,h:number,n:number,k:number){
+  const {t,box,mid,fine}=d
+  const rx=w*.5,ry=h*.5
+  slab(d,[x,y,w,h,7.5],z-.81,z+3.2,cast,1.06)
+  jamb(d,[x,y,w+.43,h+.63,7.37],z+1.13,7.38,4.89,d.alum)
+  const step=(w-15)/n,pitch=(h-15)/k
+  for(let i=0;i<n;i++){
+    const u=x+(i-(n-1)*.5)*step
+    box(i%4===0?rib:ink,u,y,z+3.14,step-.35,h-12,1.84)
+    if(!mid)continue
+    box(i%4===0?brass:nickel,u,y-ry+3.11,z+8.84,step*.816,1.27,1.01)
+    for(let j=0;j<k;j++){
+      const p=y+(j-(k-1)*.5)*pitch
+      const tall=pitch-.72,span=step-.69
+      if(fine)slab(d,[u,p,span,tall,1.21],z+3.69,z+5.28,(i+j)%3===0?d.lip:weld,.38)
+      else box((i+j)%3===0?d.lip:weld,u,p,z+4.32,span,tall,1.71)
+      box(tread,u,p,z+5.13,span-.98,tall-1.24,1.34)
+      if(!fine)continue
+      // Recessed slots in orthogonal pairs for the two polarisations.
+      for(const s of sides){
+        box(rib,u+s*span*.21,p+tall*.172,z+5.83,span*.071,tall*.374,.48)
+        box(ink,u+s*span*.21,p-tall*.223,z+5.79,span*.319,tall*.076,.64)
+        const q=u+s*(span*.5-.88)
+        t.pipe(i%4===0?brass:nickel,[q,p,z+5.49],[q,p,z+6.02],.287,6)
+      }
+    }
+  }
+  for(const s of sides){
+    const u=x+s*(rx-2.31)
+    box(d.service,u,y,z+8.92,3.65,h-19.18,1.57)
+    box(s<0?lamp:sight,u,y-ry+15.72,z+9.62,2.12,6.31,.59)
+  }
+}
+
+// The search screen turns in azimuth on the large slewing ring. Its
+// service side has restrained vertical ribs, cable ducts and slip rings.
+// Overall survey W+10 by 96 m, crown 42 + H, incl. the two corner lights.
+export function scanner(d:Yard,x:number,y:number,z:number,w:number,h:number){
+  const {t,box,fine,mid}=d,n=fine?48:mid?24:12
+  pad(d,x,z,109,91,y-.39,y+6,16,d.spine,.75)
+  t.pipe(ink,[x,y+5.61,z],[x,y+13.9,z],37,n)
+  t.pipe(brass,[x,y+13.1,z],[x,y+17.12,z],34,n,31)
+  t.pipe(nickel,[x,y+16.64,z],[x,y+28.37,z],29,n,24)
+  const b=y+32,p=b+h*.5
+  pad(d,x,z,113,69,y+24.76,b+3.43,11,d.service,.81)
+  slab(d,[x,p,w,h,7.69],z-11.23,z+8,d.hull,2.38)
+  array(d,x,p,z+8,w-3,h-3,Math.floor(w/18),Math.floor(h/16))
+  const rear=inland(d,x,z-11.23)
+  rear.box(ink,0,p,.98,w-22,h-13,4.96)
+  for(const s of sides){
+    beacon(d,x+s*(w*.5-18),b+h,z,1.71,s+2)
+    rear.box(d.spine,0,p+s*(h*.5-7.59),4.38,w-27,6.25,9.83)
+  }
+  const count=Math.round(w/24)
+  for(let i=0;i<count;i++){
+    const a=(w-41)*(i/(count-1)-.5)
+    rear.box(i%4===0?d.feature:nickel,a,p,5.21,4.09,h-4.86,12.38,mid?.47:0)
+    if(!mid)continue
+    for(const s of sides){
+      const q=p+s*(h*.5-7.13)
+      rear.box(cast,a,q,11.33,7.14,4.39,3.85,.48)
+      rear.t.pipe(brass,[a,q,12.51],[a,q,14.7],1.58,12)
+      if(fine)rear.t.pipe(zinc,[a,q,14.08],[a,q,15.05],.768,8)
+    }
+  }
+  if(!mid)return
+  for(const s of sides){
+    const q=z+s*32
+    box(rib,x,y+7.52,q,44,5.01,9.37,.6)
+    if(fine)for(let i=-3;i<=3;i++){
+      t.pipe(zinc,[x+i*5.82,y+9.57,q],[x+i*5.82,y+11.41,q],1.21,6)
+    }
+  }
+}
+
+// Staggered VHF blades and an obstruction light on an earthed post.
+export function aerial(d:Yard,x:number,y:number,z:number,h:number){
+  const {t,box,mid,fine}=d
+  pad(d,x,z,14,17,y-.372,y+7.6,2.1,d.service,.47)
+  t.pipe(rib,[x,y+7,z],[x,y+h*.75,z],2.14,mid?12:6,1.21)
+  t.pipe(porcelain,[x,y+h*.74,z],[x,y+h-.38,z],1.18,mid?10:6,.74)
+  for(let i=-1;i<2;i++){
+    const p=y+h*(.55+i*.126),span=13-i*2
+    box(nickel,x,p,z,2*span,1.63,2.14)
+    for(const s of sides){
+      const a=x+s*(span-.91)
+      box(i===0?d.feature:d.hull,a,p,z,1.79,10.81,1.93)
+      if(!mid)continue
+      t.pipe(zinc,[a,p+4.98,z],[a,p+7.26,z],.41,6,.17)
+      if(fine)t.pipe(brass,[a,p,z+.7],[a,p,z+1.48],.441,8)
+    }
+  }
+  t.pipe(ruby,[x,y+h-.74,z],[x,y+h,z],.83,8)
+  d.g.lamp([x,y+h,z],ruby[0],9.6,2)
+}
