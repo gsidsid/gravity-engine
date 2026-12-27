@@ -1,4 +1,4 @@
-name: Capital corridors study
+name: Capital ferrules study
 on:
   workflow_dispatch:
 permissions:
@@ -45,26 +45,6 @@ jobs:
           run-id: 52186002469
           name: aerodrome-${{ matrix.mission }}
           path: aerodrome
-      - name: Coverage
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/passengers.mjs aerodrome/live.json |tee passengers.txt
-      - name: Court
-        if: success() || failure()
-        shell: bash
-        run: |
-          SAVE=1 node tools/capital/dispatch/feet.mjs aerodrome/live.json >feet.txt; tail -3 feet.txt
-      - name: Single
-        if: success() || failure()
-        shell: bash
-        run: |
-          SAVE=1 node tools/capital/dispatch/feet.mjs aerodrome/alternate.json >alternate-feet.txt;tail -3 alternate-feet.txt
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
       - name: Service
         if: success() || failure()
         shell: bash
@@ -72,45 +52,15 @@ jobs:
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           node tools/capital/harbours/smith.mjs port "$name" > manufacture.txt 2>&1 || echo review-fit
           node tools/capital/harbours/junctions.mjs "$name" primary > joints.txt 2>&1 || echo review-joints
-      - name: Traffic
+      - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/ramp.mjs aerodrome/live.json aerodrome/alternate.json >ramp.txt 2>&1;tail -4 ramp.txt
-      - name: Surface
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/rampSurface.mjs aerodrome/live.json aerodrome/alternate.json >surface.txt 2>&1;tail -4 surface.txt
-      - name: Signals
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/rampLights.mjs aerodrome/live.json aerodrome/alternate.json >rampLights.txt 2>&1;tail -4 rampLights.txt
-      - name: Interlock
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/interlock.mjs aerodrome/live.json aerodrome/alternate.json >interlock.txt 2>&1;tail -4 interlock.txt
-      - name: Bodies
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then for mode in 0 1;do CAMP=$mode STRICT=1 node tools/capital/dispatch/fleetcheck.mjs >fleet-$mode.txt;tail -1 fleet-$mode.txt;done;fi
-      - name: Courts
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name MODES=123 STRICT=1 node tools/capital/dispatch/forecourt.mjs >forecourt.txt 2>&1;tail -4 forecourt.txt
+          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: corridors-${{ matrix.mission }}
+          name: ferrules-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
