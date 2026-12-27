@@ -159,6 +159,7 @@ export function skyline(
   clearance: number,
   fine: number,
   vertical = false,
+  stopped = false,
 ) {
   const length = Math.hypot(gaze.x, gaze.z)
   if (!plan.length || length < .05 || gaze.y <= -.65) return
@@ -216,13 +217,15 @@ export function skyline(
     // heading. Follow the near shoulder around both rear corners.
     for (const cosine of [.5, 2/3]) {
       const across = side * Math.sqrt(1 - cosine * cosine)
-      for (let i = 1; i <= 2; i += .5)
+      // From a standstill the first crossing can be just half a
+      // family away in any direction. A moving chase needs more lead.
+      for (let i = stopped ? .5 : 1; i <= (stopped ? 1 : 2); i += .5)
         add(-1, -i * fine * cosine, i * fine * across)
     }
     add(-1, 0, side * fine)
     add(0, 0, side * 2 * fine)
     add(1, fine, side * 3.25 * fine)
-    add(1, 1.75 * fine, side * 3.25 * fine)
+    add(1, stopped ? 0 : 1.75 * fine, side * 3.25 * fine)
   }
   // The middle of each half of the screen can cross a diagonal cell
   // missed by both the centre ray and the very edge of the picture.

@@ -534,6 +534,70 @@ test('the contact disk is ready for an immediate turn away from the opening 4 m 
   }
 })
 
+function coldCorner(t, start, bearing, velocity, budget) {
+  let now = 1000, paid = 0
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
+  const {eye, tiles, root, queue, answer, engine} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00112)
+  const canvas = {dataset:{launch:'preparing'}}
+  t.mock.method(engine, 'getRenderingCanvas', () => canvas)
+  eye.set(...start)
+  const gaze = new Vector3(...bearing).normalize()
+  const draw = (v, dt) => {
+    now += dt
+    root.position.set(36 - eye.x, 16 - eye.y, -40 - eye.z)
+    tiles.update(eye, v, gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  for (let i = 0; i < 64; i++) {
+    draw(velocity, 16)
+    if (tiles.stats.lensReady && !tiles.stats.departureMissing) break
+    for (const key of queue.slice()) {
+      answer(key)
+      paid++
+    }
+  }
+  assert.ok(tiles.stats.lensReady && !tiles.stats.departureMissing)
+  assert.ok(paid <= budget, 'unbounded departure ' + paid)
+  const check = (x, z, step) => {
+    const patch = [...tiles.handoff.shown.keys()].find(n =>
+      Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z)
+    assert.ok(patch && cell * 2 ** patch.level <= step, 'coarse bank at ' + [x,z,patch?.level])
+  }
+  delete canvas.dataset.launch
+  return {eye, queue, answer, draw, check}
+}
+
+test('a close turn around a coarse corner keeps the opposite 8 m bank visible', t => {
+  const {eye, queue, answer, draw, check} =
+    coldCorner(t, [-1799,641,100], [-.017,-.217,.976], new Vector3(94,-6,-8), 212)
+  const velocity = new Vector3(-77,2,-529)
+  for (let i = 1; i <= 35; ++i) {
+    eye.addInPlace(velocity.scale(.025))
+    if (i % 2 === 0 && queue.length) answer(queue[0])
+    draw(velocity, 25)
+  }
+  check(-800,250,8)
+})
+
+test('from a standstill under trees, both sides of the first corner and the skyline are resident', t => {
+  const {eye, draw, check} =
+    coldCorner(t, [36,196,-40], [-.629,-.326,.706], Vector3.Zero(), 280)
+  // Turn away from the camera and cross the next 2 m corner with
+  // no worker responses after the panel hands over to the pilot.
+  // Allow the farther meshes time for their ordinary LOD morphs.
+  for (let i = 1; i <= 10; ++i) {
+    eye.set(36 - 3.7*i, 196 + 13.9*i, -40 - 24.4*i)
+    draw(new Vector3(-80,0,-525), 47)
+  }
+  check(-100,-300,2)
+  check(100,-300,2)
+  check(-1200,-1200,8)
+  check(-6000,200,32)
+  check(-12500,400,64)
+})
+
 test('a cold marsh departure holds the first two close bands through the bank', t => {
   let now = 1000, paid = 0, gated = false
   t.mock.method(performance, 'now', () => now)

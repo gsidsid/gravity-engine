@@ -516,11 +516,12 @@ export function createTiles(
       runway = survey.port
         ? departureFamilies(eye,gaze,clearance,fine)
         : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0)
-      if (!survey.port && (horizon || course.y < 0)) skyline(runway, eye, gaze, clearance, fine, !horizon)
+      const stopped = !horizon && course.y === 0
+      if (!survey.port) skyline(runway, eye, gaze, clearance, fine, !horizon && course.y < 0, stopped)
       // The low lateral forecasts reach beyond the current 4 m disk.
       // Complete their parent chain under the same reserve so a worker
       // pause cannot leave a resident 2 m family hidden by an 8 m mesh.
-      if (approachView && clearance < fine / 8) for (const n of runway) {
+      if (!survey.port && (approachView || stopped) && clearance < fine / 8) for (const n of runway) {
         if (n.level >= 0) continue
         const x = n.x >> 1, z = n.z >> 1
         if (!runway.some(p => p.level === 0 && p.x === x && p.z === z))
@@ -777,6 +778,9 @@ export function createTiles(
     // Build the visible shoulders in parallel with the contact grid
     // while the launch view is stationary. The direct chain still wins.
     if (approachView && !lensReady && n.level >= 0 && relative <= 1.2) {
+      // At the corner of a coarse grid, an unseen diagonal can force
+      // stepped() to withdraw visible siblings on both adjoining sides.
+      if (n.level >= 4 && relative <= .18) return -.43
       // A near-hover can pivot in any direction. Keep the 4 m ring and
       // its immediate 8 m support ahead of invisible distant neighbours.
       const pivot = course.x * course.x + course.z * course.z < cell * cell
