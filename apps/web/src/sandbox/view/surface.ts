@@ -13,6 +13,7 @@ import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import {createLand,portHalfExtents} from '../land'
 import {canReplace,chartVelocity,nextSurvey,surveyMotion} from '../land/prediction'
+import {contactReach,contactTarget,usefulContact} from '../land/route'
 import {groundOf as groundData,type Groundwork} from '../land/groundwork'
 import type {Rocks} from '../land/rockface'
 import {surveyReach,type TileData,type TileKey} from '../land/tile'
@@ -125,7 +126,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let warning:ReturnType<typeof signalOptics>|undefined
  let scrub:ReturnType<typeof extraction>|undefined
  let airlight:ReturnType<typeof valleyAir>
- let working=false
+ let working=false,issued=0,turnaround=0
+ let arrived:Region|undefined
  let regionalRequested=false
  let focus:[number,number]|undefined
  function receive(reply:SurveyResult){
@@ -161,12 +163,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if((reply.kind==='region'||reply.kind==='detail')&&reply.to!==turns)return
    if(reply.kind==='region'){if(sounding)sounding.regional=d;return}
    if(reply.kind==='detail'){
-     const i=d.east.length>>1
-     focus=[d.east[i],d.south[i]]
-     closeup=d
-     if(sounding)sounding.detail=d
-     ocean?.setSeabed(d,d.sea,true)
-     land?.setDetail(d);working=false
+     // A worker may finish during a long draw. Test this window against
+     // the next flight pose before building its contact mesh and plants.
+     arrived=d;working=false
      return
    }
    if(coming&&world.theme==='ocean'){
@@ -218,7 +217,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    chart=next.world;turns++
    const neighbor=neighborOf(chart,world)
    seen=neighbor?.home?neighbor:undefined
-   focus=closeup=undefined;working=regionalRequested=false
+   focus=closeup=arrived=undefined;working=regionalRequested=false;turnaround=0
    sounding=sound(d)
  }
  /** One plan of the site serves every survey, and what is built from it stays. */
@@ -420,7 +419,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  /** Ask for the ground ahead once the ship is far from the middle of this one. */
  function advance({setup,craft,air}:Tick,east:number,south:number,velocity:Triple){
    const travel=moving(middle,east,south,velocity,craft.state.time_s)
-   if(travel)workers.travel(Math.max(Math.hypot(velocity[0],velocity[2]),-velocity[1]))
+   if(travel)workers.travel(Math.hypot(...velocity))
    if(!whole||coming)return
    let next=chart
    if(!sameChart(setup.place,chart.place)){
@@ -508,14 +507,30 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(ocean)ocean.root.setEnabled(wet)
    // A higher-detail contact mesh is requested on demand, with one request
    // in flight. A moving window changes resolution, never collision authority.
-   if(data&&a&&land&&!working){
+   if(data&&a&&land){
      const near=active&&clearance<185&&distance<780
+     if(arrived){
+       const d=arrived
+       arrived=undefined
+       turnaround=craft.state.time_s-issued
+       const at=near&&usefulContact(d,east,south)
+       if(at){
+         focus=at;closeup=d
+         if(sounding)sounding.detail=d
+         ocean?.setSeabed(d,d.sea,true)
+         land.setDetail(d)
+       }
+     }
      const delta=focus?Math.max(Math.abs(focus[0]-east),Math.abs(focus[1]-south)):Infinity
      const threshold=clearance<22?6:clearance<70?21:43
-     if(near&&delta>threshold&&Math.max(Math.abs(east),Math.abs(south))<surveyReach(chart.port)-(chart.port?128:61)){
-       working=true;send({world:chart,kind:'detail',east,south,to:turns})
-     }else if(focus&&(!near&&clearance>224||delta>=120)){
-       focus=undefined;land.setDetail()
+     const limit=surveyReach(chart.port)-(chart.port?128:61)
+     if(!working&&near&&delta>threshold&&Math.max(Math.abs(east),Math.abs(south))<limit){
+       const [x,z]=contactTarget(east,south,chartVelocity(chart.place,craft.state),threshold,turnaround,limit)
+       issued=craft.state.time_s
+       working=true;send({world:chart,kind:'detail',east:x,south:z,to:turns})
+     }
+     if(focus&&(!near&&clearance>224||delta>=contactReach)){
+       focus=closeup=undefined;land.setDetail()
        if(sounding)sounding.detail=undefined
        ocean?.setSeabed(undefined,data.sea,true)
      }
