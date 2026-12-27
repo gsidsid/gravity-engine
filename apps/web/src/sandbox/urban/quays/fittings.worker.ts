@@ -2,12 +2,12 @@
 import { Works } from '../../port/kit'
 import { prepareWorks } from '../../port/prepared'
 import { finish } from '../../view/slices'
-import { fittedTerminal } from '../terminal'
+import { quayModel } from './models'
 import type { Order } from './fittings'
 
-self.onmessage = ({ data: { theme, role } }: MessageEvent<Order>) => {
+self.onmessage = ({ data: { theme, role, room } }: MessageEvent<Order>) => {
   const works = new Works()
-  fittedTerminal(works, theme, role)
+  quayModel(works, theme, role, true)
   const part = finish(prepareWorks(works, false, true))
   const transfer: ArrayBuffer[] = []
   let bytes = 0
@@ -16,6 +16,6 @@ self.onmessage = ({ data: { theme, role } }: MessageEvent<Order>) => {
     bytes += a.buffer.byteLength
     transfer.push(a.buffer as ArrayBuffer)
   }
-  if (bytes > 4 * 1024 * 1024) self.postMessage(undefined)
-  else self.postMessage(part, { transfer })
+  if (bytes > room) self.postMessage(undefined)
+  else self.postMessage({ ...part, bytes }, { transfer })
 }

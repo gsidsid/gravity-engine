@@ -1,14 +1,9 @@
 import type { PortTheme } from '../berths/reserve'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { QuayFittings } from './quays/fittings'
-import { tractor } from './quays/tractor'
 import type { Yard, Pose } from '../port/fabrication'
-import type { Works } from '../port/kit'
-import { fittedTerminal, terminal } from './terminal'
-import { apron } from './quays/apron'
-import { courier } from './quays/courier'
-import { gate, service } from './quays/transfer'
-import { fascia, footing } from './quays/quay'
+import { quayModel, type Role } from './quays/models'
+import { footing } from './quays/quay'
 import { link } from './quays/link'
 
 // x, z, deck ASL, depth to bedrock, cosine, sine, role, group and ordinal.
@@ -28,29 +23,15 @@ export function quays(yard: Yard, rows: readonly number[][], theme: PortTheme, r
       z - s * u + c * v,
       heading + turn,
     ]
-    const fit = (
-      key: string,
-      make: (g: Works, near: boolean) => void,
-      radius: number,
-      ...places: Pose[]
-    ) => {
-      yard.order(prefix + key, (g) => make(g, false), ...places)
-      yard.detail(prefix + key, (g) => make(g, true), radius)
+    const fit = (key: Role, radius: number, ...places: Pose[]) => {
+      const name = prefix + (typeof key === 'number' ? 'terminal ' + key : key)
+      yard.order(name, g => quayModel(g, theme, key, false), ...places)
+      yard.detail(name, g => quayModel(g, theme, key, true), radius,
+        fittings && ((d2, required) => fittings.approach(key, d2, required)))
     }
-    const type = role as 0 | 1 | 2, name = prefix + 'terminal ' + role
-    yard.order(name, g => terminal(g, theme, type, false), pose())
-    yard.detail(name, g => fittedTerminal(g, theme, type), 600,
-      fittings && ((d2, required) => fittings.approach(type, d2, required)))
-    fit('apron', (g, fine) => apron(g, theme, fine), 510, pose())
-    fit(
-      'gallery',
-      (g, fine) => {
-        fascia(g, theme, false)
-        if (fine) fascia(g, theme, true)
-      },
-      499,
-      pose(),
-    )
+    fit(role as 0 | 1 | 2, 600, pose())
+    fit('apron', 510, pose())
+    fit('gallery', 499, pose())
     yard.order(prefix + 'vaults', (g) => footing(g, theme), [
       x,
       y - 31,
@@ -60,47 +41,12 @@ export function quays(yard: Yard, rows: readonly number[][], theme: PortTheme, r
       (embed - 31) / 96,
       1,
     ])
-    fit(
-      'gate house',
-      (g, fine) => {
-        gate(g, theme, false)
-        if (fine) gate(g, theme, true)
-      },
-      238,
-      pose(-125),
-      pose(125),
-    )
-    fit(
-      'service head',
-      (g, fine) => {
-        service(g, theme, false)
-        if (fine) service(g, theme, true)
-      },
-      113,
-      pose(-239, 253),
-      pose(239, 253),
-    )
+    fit('gate house', 238, pose(-125), pose(125))
+    fit('service head', 113, pose(-239, 253), pose(239, 253))
     const side = (group + ordinal) % 2 === 0 ? 1 : -1
     const docks = role === 2 ? [side, -side] : [side]
-    fit(
-      'orbital courier',
-      (g, fine) => {
-        courier(g, theme, false)
-        if (fine) courier(g, theme, true)
-      },
-      305,
-      ...docks.map((d) => pose(d * 233, 192)),
-    )
-    fit(
-      'baggage tractor',
-      (g, fine) => {
-        tractor(g, theme, false)
-        if (fine) tractor(g, theme, true)
-      },
-      98,
-      pose(side * 99, 184),
-      pose(-side * 99, 244, 2),
-    )
+    fit('orbital courier', 305, ...docks.map((d) => pose(d * 233, 192)))
+    fit('baggage tractor', 98, pose(side * 99, 184), pose(-side * 99, 244, 2))
     const next = index.get(group + '/' + (ordinal + 1))
     if (next)
       yard.order(prefix + 'transfer ' + group + '-' + ordinal, (g) => link(g, theme, row, next), pose())

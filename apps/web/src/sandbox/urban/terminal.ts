@@ -15,8 +15,3 @@ export function terminal(g: Works, theme: PortTheme, role: 0 | 1 | 2, detail: bo
   else if (theme === 'ice') ice(p)
   else docks(p)
 }
-
-export function fittedTerminal(g: Works, theme: PortTheme, role: 0 | 1 | 2) {
-  terminal(g, theme, role, false)
-  terminal(g, theme, role, true)
-}

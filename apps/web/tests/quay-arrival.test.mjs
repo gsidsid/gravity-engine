@@ -36,7 +36,8 @@ function draw(request) {
   const prior = globalThis.self
   globalThis.self = {
     postMessage(data, { transfer }) {
-      assert(transfer.reduce((n, b) => n + b.byteLength, 0) <= 4 * 1024 * 1024)
+      assert.equal(transfer.reduce((n, b) => n + b.byteLength, 0), data.bytes)
+      assert(data.bytes <= request.room)
       result = structuredClone(data, { transfer })
     },
   }
@@ -73,14 +74,15 @@ test('turning away, changing berths and disposing a city release workers and sta
   t.after(() => yard.dispose())
   const visit = (role, distance) => yard.approach(role, distance ** 2, distance < 600)
   visit(2, 4000)
+  visit(2, 2350)
   assert.equal(orders.length, 0)
-  visit(2, 2300)
+  visit(2, 2200)
   visit(1, 1800)
   assert.equal(orders.length, 1)
-  assert.deepEqual(orders[0].order, { theme: 'ice', role: 2 })
-  visit(2, 2900)
+  assert.deepEqual(orders[0].order, { theme: 'ice', role: 2, room: 12 * 1024 * 1024 })
+  visit(2, 2650)
   assert(!orders[0].closed)
-  visit(2, 3400)
+  visit(2, 2701)
   assert(orders[0].closed)
   visit(1, 1200)
   orders[0].reply('stale')
@@ -116,6 +118,31 @@ test('a failed worker retires without a retry storm', t => {
   assert.equal(orders.length, 1)
 })
 
+test('a worker prioritises terminal shells and fits all nine models inside the city budget', t => {
+  const orders = workers(t)
+  const keys = [2, 'apron', 'gallery', 'gate house', 'service head', 'orbital courier', 'baggage tractor', 0, 1]
+  for (const theme of ['ice', 'alpine', 'badlands']) {
+    const yard = new QuayFittings(theme)
+    for (const key of keys) yard.approach(key, 1300 ** 2, false)
+    const thread = orders.at(-1), parts = new Map()
+    let bytes = 0
+    for (const role of [2, 0, 1, ...keys.slice(1, -2)]) {
+      const { order, reply } = thread
+      assert.equal(order.role, role)
+      assert.equal(order.room, 12 * 1024 * 1024 - bytes)
+      const part = draw(order)
+      parts.set(role, part)
+      bytes += part.bytes
+      reply(part)
+      reply(undefined) // A prior order cannot cancel the next on the same worker.
+    }
+    assert(thread.closed)
+    for (const key of keys) assert.equal(yard.approach(key, 1, true), parts.get(key))
+    yard.dispose()
+  }
+  assert.equal(orders.length, 3)
+})
+
 test('the detailed terminal enters at exactly the original distance with the local data and lamps', t => {
   const orders = workers(t)
   const engine = new NullEngine(), scene = new Scene(engine), camera = new FreeCamera('eye', Vector3.Zero(), scene)
@@ -130,7 +157,7 @@ test('the detailed terminal enters at exactly the original distance with the loc
       blocks.update(0)
       return root.getChildMeshes().find(m => m.name.includes('terminal 2 • close'))
     }
-    assert.equal(view(1700), undefined)
+    assert.equal(view(2050), undefined)
     if (warm) {
       assert.equal(orders.length, 1)
       orders[0].reply(draw(orders[0].order))
