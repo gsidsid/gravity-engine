@@ -18,11 +18,23 @@ vec4 seenAround(){
 /** Hands the ground of land/ground.ts to the light stage as a surface. */
 export const ground = spliced(({ vertexSource, fragmentSource }) => {
   return {
-    vertexSource,
+    // Only the cube consumes the vertex fog integral. Primary terrain
+    // gets its atmosphere from actual depth after lighting. Both keep
+    // the same solar exposure and sky occlusion computed just above.
+    vertexSource: splice(vertexSource, [
+      before('uniform float viewDistance;', 'uniform vec4 glimpse;\n'),
+      before('#ifdef CLOSE_GROWTH', '  if(glimpse.a<=0.){veil=vec3(0.);transmission=1.;return;}\n'),
+    ]),
     fragmentSource: splice(fragmentSource, [
       before(
         'varying vec3 landPoint,eye;',
         surface + glimpsed + leafGLSL + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
+      ),
+      // This is exactly haze(lit) once the ray no longer transmits any
+      // land light. Keep depth and silhouette. No camera pixel takes it.
+      before(
+        '  // Level ground is seen from above',
+        '  if(glimpse.a>0.&&transmission<=0.){gl_FragColor=vec4(veil,1.);return;}\n',
       ),
       // Only retire soil detail once this draw's weather pass is certain
       // to hide it. The slope over a whole bank still shapes its light.
