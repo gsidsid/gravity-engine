@@ -1,8 +1,9 @@
 import test from 'node:test'
 import { finish } from '../view/slices.ts'
 import assert from 'node:assert/strict'
-import { natives } from '../genesis/natives.ts'
-import { company, soaked } from './company.ts'
+import { wilts } from '../genesis/leaf.ts'
+import { grown, natives } from '../genesis/natives.ts'
+import { company, drought, soaked } from './company.ts'
 import { nursery } from './groundcover.ts'
 
 // Level ground, dry in the west and soaked in the east.
@@ -53,4 +54,16 @@ test('reeds stand in soaked ground and not in a dry meadow', () => {
     wet = rows(grow(170, 0).reeds).filter((r) => soaked(c.read(r[0], r[2]).moist) > 0.9)
   assert.ok(wet.filter(swims).length > 20, String(wet.length))
   assert.equal(dry.filter(swims).length, 0)
+})
+
+test('small plants dry out where the grass is straw, trees and flesh do not', () => {
+  const herb = natives.findIndex((s) => s.id === 'swordfern'),
+    tree = natives.findIndex((s, i) => s.tree && i >= grown)
+  const dry = drought({ ...data, globe: true })
+  assert.ok(dry(herb, -240, 0) > 0.3 && dry(herb, 240, 0) === 0)
+  assert.ok(dry(herb, -240, 0) <= 0.4, 'the kind still rounds to its own number')
+  assert.equal(dry(tree, -240, 0), 0)
+  assert.equal(drought(data)(herb, -240, 0), 0)
+  assert.equal(wilts(natives.find((s) => s.id === 'agave').genome), 0)
+  assert.ok(wilts(natives[herb].genome) > 0.8)
 })
