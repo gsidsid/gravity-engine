@@ -59,9 +59,11 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  let seat=emptySeat(land?seating.rows**2:0)
  let unseated=seat.heights.length,moved=false,closed=false,bare=4,covered=false
 
- // Keep the opening pool for at most one low-flight footprint (about
- // 380 tiles). Empty queues and high starts release those workers sooner.
- let opening=contact&&land?384:0
+ // A moving launch can replace a third of its initial footprint before
+ // the first quiet frame. Empty queues still release the extra workers.
+ const footprint=384,advance=128,paths=2*4*(surveyLevel(first.port)+1)
+ let opening=contact&&land?footprint:0
+ let passing=false
  let stones=0
  function hand(){
    for(let deep=0;deep<(blind?ahead:1);deep++)hands.forEach((h,i)=>{
@@ -74,7 +76,12 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      const rank=(q:SurveyRequest)=>{
        // Keep one seat worker on a small machine. Larger crews can
        // sustain up to three strips alongside the live terrain.
-       if(q.kind==='seat'&&i&&(i===1||covered&&(!opening||i===3||i===4)))return 1.5
+       // A fast opening needs two complete paths across a chart axis.
+       // Keep one seat worker until both paths fit, then use three.
+       if(q.kind==='seat'&&i){
+         const extra=!passing||opening<=footprint+advance-paths
+         if(i===1||covered&&(!opening||extra&&(i===3||i===4)))return 1.5
+       }
        if(covered&&i===2&&stones<3&&(q.kind==='rocks'||q.kind==='rubble'||q.kind==='gravel'))return 1.75
        if(q.kind==='tile'){
          // During a move, one worker can keep the visible grid current
@@ -167,12 +174,21 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      else receive(reply)
    }else receive(reply)
  }
- /** Three workers follow the camera. More only help while a world loads. */
+ /** Three workers handle ordinary tracking. The opening pool can also help
+  * on a rapid pass. Let busy workers finish the job the renderer expects. */
  function retire(){
    for(const h of hands.splice(3)){
      if(h.busy)leaving.add(h.worker)
      else h.worker.postMessage({kind:'retire'})
    }
+ }
+ let until=0,lastStart=-Infinity,timer:ReturnType<typeof setTimeout>|undefined
+ const coast=2000
+ function slow(){
+   const left=until-performance.now()
+   if(left>0&&!closed){timer=setTimeout(slow,left);return}
+   timer=undefined
+   if(!closed&&!opening&&!unseated)retire()
  }
  const leaving=new Set<Worker>()
  const source=roadSite(first)
@@ -187,7 +203,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      wards:capital.wards.map(row=>[...row.slice(0,8),0,0,row[10],row[11]])}}:site):undefined
    return {world:source??world,kind:'roads',plan:plan?plan.numbers:plan,terrain:plan?.terrain,blocks}
  }
- const paving=source&&(roads||blind)?pavingFor(roads):undefined
+ let paving=source&&(roads||blind)?pavingFor(roads):undefined
  // An IndexedDB write stays open until its byte count callback runs.
  // Running that callback on a busy terrain worker stalls the other
  // workers' reads behind a chain of unrelated WASM calls.
@@ -203,7 +219,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      }
    }catch{}
  }
- for(let i=0;i<size;i++){
+ function hire(){
    const worker=new Worker(new URL('./landscape.worker.ts',import.meta.url),{type:'module'})
    if(writer){
      try{
@@ -222,13 +238,14 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      try{settle(data)}catch(error){fail(String(error))}
      if(!unseated&&hands.length>3&&(!opening||(!queue.length&&hands.every(h=>!h.busy)))){
        opening=0
-       retire()
+       if(timer===undefined)retire()
      }
      hand()
    }
    worker.onerror=e=>{if(!closed)fail(e.message||'Terrain worker unavailable')}
    if(paving)worker.postMessage(paving)
  }
+ for(let i=0;i<size;i++)hire()
  function survey(at?:Spot){
    centre=at
    for(let part=0;part<bands;part++)queue.push({world,kind:'terrain',part,parts:bands,at})
@@ -239,16 +256,35 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  if(land){prepare();queue.push({world,kind:'paint'})}
  hand()
  return {
+  /** Crossing two 512 m tiles per second saturates three workers before
+   * the visible shoulders are ready. Launch at most one extra hand per
+   * interval, including after a long stop or a return from orbit. */
+  travel(speed:number){
+    if(!passing&&opening&&speed>cell*quads){
+      opening+=advance
+      passing=true
+    }
+    if(closed||size<=3||!(speed>2*cell*quads))return
+    const now=performance.now()
+    until=now+coast
+    timer??=setTimeout(slow,coast)
+    if(hands.length+leaving.size>=size||now-lastStart<120)return
+    lastStart=now
+    // A browser that cannot start another worker still has the original
+    // three. Avoid retrying on every frame under memory pressure.
+    try{hire()}catch{lastStart=now+coast;return}
+    hand()
+  },
   /** The page is ready for the results. By now the flight worker has planned the
    * roads, or nobody will. */
   meet(){
     if(!blind)return
     blind=false
     if(source&&!roads){
-      const plan=pavingFor(roadsOf(source)??null)
+      paving=pavingFor(roadsOf(source)??null)
       // A retiring worker may still be waiting for the road plan of a cache miss.
       for(const worker of [...hands.map(h=>h.worker),...leaving])
-        worker.postMessage(plan)
+        worker.postMessage(paving)
     }
   },
   /** Another survey, around a new place, maybe on another chart of the same
@@ -294,6 +330,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
   },
   dispose(){
     closed=true
+    clearTimeout(timer)
     pending.clear()
     for(const w of [...hands.map(h=>h.worker),...leaving])w.terminate()
     writer?.postMessage({kind:'retire'})

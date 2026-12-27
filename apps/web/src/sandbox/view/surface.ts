@@ -420,6 +420,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  /** Ask for the ground ahead once the ship is far from the middle of this one. */
  function advance({setup,craft,air}:Tick,east:number,south:number,velocity:Triple){
    const travel=moving(middle,east,south,velocity,craft.state.time_s)
+   if(travel)workers.travel(Math.max(Math.hypot(velocity[0],velocity[2]),-velocity[1]))
    if(!whole||coming)return
    let next=chart
    if(!sameChart(setup.place,chart.place)){

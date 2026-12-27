@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict'
+import {test} from 'node:test'
+import {emptySeat,seating} from '../simulation/survey.ts'
+import {keepRoads} from '../simulation/roadPlan.ts'
+import {crew} from './crew.ts'
+
+function flight(t,cores) {
+  const before=globalThis.Worker, workers=[], jobs=[], replies=[]
+  const world={theme:'ice',seed:701,port:true}
+  let now=0,peak=0
+  t.mock.timers.enable({apis:['setTimeout']})
+  t.mock.method(performance,'now',()=>now)
+  Object.defineProperty(navigator,'hardwareConcurrency',{configurable:true,value:cores})
+  const active=()=>workers.filter(w=>!w.gone)
+  globalThis.Worker=class {
+    constructor(){workers.push(this);peak=Math.max(peak,active().length)}
+    postMessage(job){
+      assert.ok(!this.gone)
+      if(job.kind==='retire')this.gone=true
+      else if(job.kind==='roads')this.plan=job.plan
+      else jobs.push({worker:this,job})
+    }
+    terminate(){this.gone=true}
+  }
+  const team=crew(world,r=>replies.push(r),assert.fail,undefined,true,[0,0])
+  t.after(()=>{
+    team.dispose()
+    globalThis.Worker=before
+    delete navigator.hardwareConcurrency
+  })
+  const plan=Float64Array.of(104)
+  keepRoads({world,numbers:plan})
+  team.meet()
+  function finish(){
+    while(jobs.length){
+      const {worker,job:q}=jobs.shift()
+      assert.ok(!worker.gone)
+      const data=q.kind==='terrain'?{kind:q.kind,part:q.part,data:{
+        east:new Float64Array(),vertices:new Float32Array(),biomes:new Float32Array(),soils:new Uint8Array(),
+      }}:q.kind==='seat'?{kind:q.kind,from:q.from,...emptySeat((q.end-q.from)*seating.rows)}
+        :{kind:q.kind,tile:q.tile,to:q.to,geometry:{},paint:{}}
+      worker.onmessage({data})
+    }
+  }
+  finish()
+  return {
+    team,active,finish,replies,plan,peak:()=>peak,
+    ask:x=>team.ask({world,kind:'tile',tile:{level:0,x,z:2},to:1}),
+    tick(ms){now+=ms;t.mock.timers.tick(ms)},
+  }
+}
+
+test('a returning flight can reclaim the opening crew with the same roads and no duplicate jobs', t=>{
+  const f=flight(t,12)
+  assert.equal(f.active().length,3)
+  f.tick(180000)
+  f.team.travel(535)
+  assert.equal(f.active().length,3)
+  const accelerate=()=>{
+    for(let i=0;i<6;i++){f.team.travel(2140);f.tick(130)}
+    assert.equal(f.active().length,7)
+    for(const w of f.active())assert.equal(w.plan,f.plan)
+  }
+  accelerate()
+  for(let i=0;i<14;i++)f.ask(i)
+  // A stop lets the excess hands leave, but only after their last replies.
+  f.tick(3000)
+  f.team.travel(2140)
+  f.finish()
+  assert.equal(f.replies.filter(r=>r.kind==='tile'&&r.to===1).length,14)
+  assert.equal(f.active().length,3)
+  f.tick(180000)
+  accelerate()
+  f.tick(3000)
+  assert.equal(f.active().length,3)
+  assert.equal(f.peak(),7)
+  f.team.dispose()
+  f.team.travel(2140)
+  assert.equal(f.active().length,0)
+})
+
+test('a one-core fallback never creates additional workers on a fast pass',t=>{
+  const f=flight(t,1)
+  for(let i=0;i<60;i++){f.team.travel(2140);f.tick(100)}
+  assert.equal(f.peak(),3)
+  assert.equal(f.active().length,3)
+})
+
+test('failure to restart an extra worker leaves the current three answering the flight',t=>{
+  const f=flight(t,9), Worker=globalThis.Worker
+  let starts=0
+  globalThis.Worker=class {constructor(){starts++;throw Error('worker limit')}}
+  for(let i=0;i<10;i++){f.team.travel(2140);f.tick(120)}
+  assert.equal(starts,1)
+  f.ask(135)
+  f.finish()
+  assert.equal(f.replies.at(-1).tile.x,135)
+  assert.equal(f.active().length,3)
+  globalThis.Worker=Worker
+  f.tick(2500)
+  f.team.travel(2140)
+  assert.equal(f.active().length,4)
+})

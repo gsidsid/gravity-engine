@@ -159,6 +159,7 @@ function replay(t, packets, samples, survey, cold = false, lens = grain) {
     firstCover: null,
     firstContact: null,
     firstFocus: null,
+    widest: 0,
     requests: 0,
     evictions: 0,
     peakBytes: 0,
@@ -428,6 +429,7 @@ function replay(t, packets, samples, survey, cold = false, lens = grain) {
         assert.ok(tiles.fine(eye.x, eye.z));
       }
       if (tiles.stats.focused) out.firstFocus ??= frame;
+      if (tiles.stats.covered) out.widest = Math.max(out.widest, spacing(at(eye.x, eye.z).level));
       if (tiles.stats.covered && (survey?.geometry || frame % 7 === 0)) seams();
       if (measure) {
         out.frames++;
@@ -518,6 +520,28 @@ test("a fixed survey grid survives a turn and retires without a visible seam", (
   assert.ok(run.firstFocus > run.firstCover);
   assert.ok(run.evictions >= 10, "the initial survey meshes should all retire");
 });
+
+for (const speed of [rating,4*rating]) test(
+  `a cold ${speed} m/s pass never drops to a raw root when crossing the launch axis`,
+  t=>{
+    const axis = Float64Array.from({length:257}, (_,i)=>(i-128)*(16+Math.abs(i-128)*.16))
+    const vertices = Float32Array.from({length:4*axis.length**2},(_,k)=>{
+      if (k%4) return k%4===3?288:.4
+      const x=axis[k/4%axis.length],z=axis[Math.floor(k/(4*axis.length))]
+      return 180 + 55*Math.cos(x*.0021 + z*.0012)
+    })
+    const survey={axis,vertices,theme:'badlands',seed:2026}
+    const frames=Array.from({length:115},(_,i)=>({
+      p:[-1800-.14*speed*i/30,690,100-.99*speed*i/30],
+      // Actual speed arrives one sample after the initial approach.
+      v:i?[-.14*speed,0,-.99*speed]:[94,-6,-8],
+      dt:1/30, limit:i===0?4:i<45?2:5,
+    }))
+    const run=replay(t,ridge(),frames,{...survey,geometry:surveyed(survey)})
+    assert.equal(run.firstCover,0)
+    assert.ok(run.widest<=32,`saw ${run.widest} m instead of the temporary survey`)
+    assert.ok(run.firstFocus<45,`first focus at frame ${run.firstFocus}`)
+  })
 
 function* track(speed, limit) {
   const dt = 0.05,

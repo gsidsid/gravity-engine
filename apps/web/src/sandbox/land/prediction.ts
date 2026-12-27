@@ -35,9 +35,15 @@ export function chartVelocity(place: Place | undefined, state: State): Triple {
  * the most forward corner, so the family under the camera never waits. */
 export function priority(tile: Square, eye: Point, range: number, gaze?: Point) {
   if (!gaze) return range
-  const x = tile.x - eye.x / tile.size + (gaze.x > 0 ? 1 : 0)
-  const z = tile.z - eye.z / tile.size + (gaze.z > 0 ? 1 : 0)
-  return range + Math.max(0, -x * gaze.x - z * gaze.z)
+  const x = tile.x + .5 - eye.x / tile.size
+  const z = tile.z + .5 - eye.z / tile.size
+  const extent = .5 * (Math.abs(gaze.x) + Math.abs(gaze.z))
+  const forward = x * gaze.x + z * gaze.z + extent
+  const side = Math.abs(x * gaze.z - z * gaze.x) - extent
+  // A wide forward cone precedes lateral scenery by one refinement
+  // radius. This only changes queue order. Never hide a tile on a turn.
+  const lateral = Math.abs(gaze.y) < .8 && side > .8 * forward
+  return range + Math.max(0, -forward) + (lateral ? 2 : 0)
 }
 
 /** Seconds and metres of the flight worth considering at most. */

@@ -10,6 +10,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { provisionalTile, surveyPreview, type Survey, type SurveyGrid } from './preview'
 import { approach, priority } from './prediction'
 import { nearby, supported } from './nearby'
+import { nextPreview } from './sweep'
 import { project, transitions, writeHeights } from './morph'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
@@ -404,7 +405,7 @@ export function createTiles(
   // have their own lifetime and can never satisfy a real packet request.
   const provisional = new Map<string, Node>()
   const substitute = new Map<string, Node[]>()
-  const first = 2 // 32 m. At most 13 leaves in an ordinary wilderness.
+  const first = 2 // 32 m. At most 13 leaves per provisional branch.
   function seed(under: Node, x: number, z: number, data: Survey, field: SurveyGrid) {
     if (under.level <= first || !under.heights || gpuBytes + tileBytes * (3 * (under.level - first) + 1) > budget)
       return
@@ -444,6 +445,7 @@ export function createTiles(
     active = 0,
     predict: ReturnType<typeof approach>
   let arriving = false, touch = 0, follow = 0
+  let opening = true, sprint = false, previewedAhead = false
 
   // Refill between frames. Bound even a chain of immediate cache hits so
   // the next render can replace the unsent queue after a turn or a jump.
@@ -527,9 +529,13 @@ export function createTiles(
       // A high camera can otherwise rank a distant coarse family ahead
       // of the last contact siblings directly below it for many seconds.
       // Reserve the first places after the roots for both complete chains.
-      const group = contains(eye.x, eye.z) || contains(-root.position.x, -root.position.z)
-        ? -0.5
-        : Math.min(crossing(n), Math.max(rank, priority(n, eye, range, lastGaze)))
+      // A fast opening can traverse the first family before its siblings
+      // return. Order the family one transition ahead just before it.
+      const lead = Math.min(horizon, settle)
+      const early = opening && sprint && contains(eye.x + lead * course.x, eye.z + lead * course.z)
+      const here = contains(eye.x, eye.z) || contains(-root.position.x, -root.position.z)
+      const group = early ? -0.51 : here ? -0.5 :
+        Math.min(crossing(n), Math.max(rank, priority(n, eye, range, lastGaze)))
       let whole = true
       for (let k = 0; k < 4; k++) {
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
@@ -624,9 +630,15 @@ export function createTiles(
   // scenery. Use the swept line: a single look-ahead point can jump past a
   // family, notably during a bank or just before a worker stalls.
   let horizon = 0, sightX=0, sightZ=0
-  function crossing(n: Node, pad = n.size - 2 * quads * cell) {
-    // Refining a family requires the coarser families meeting it,
-    // then those meeting them. Their widths sum to size - 1024 m.
+  function support(n: Node) {
+    // The stitched shoulder can bridge three levels during a fast
+    // launch. A level 4 split supports the 1,024 m family at the eye,
+    // level 5 the 2,048 m family, and so on. A full one-level ring
+    // eventually fills in, but need not delay those first families.
+    if (sprint) return n.level < 4 ? 0 : n.size / 8
+    return n.size - 2 * quads * cell
+  }
+  function crossing(n: Node, pad = support(n)) {
     const x=n.x*n.size-pad-last.x,z=n.z*n.size-pad-last.z
     const u=x+n.size+2*pad,v=z+n.size+2*pad
     if(x<=0&&u>0&&z<=0&&v>0)return -.45
@@ -699,6 +711,9 @@ export function createTiles(
     // there would hide a complete landing family at the worst moment.
     const dive = -course.y >= quads * cell && -course.y > speed
     arriving ||= dive
+    // The same stitched shoulder supports an opening that crosses the
+    // launch family before its ordinary support ring can arrive.
+    sprint ||= opening && !dive && speed > quads * cell
     touch = dive ? Math.min(22, Math.max(0, eye.y - altitude) / -course.y) : 0
     follow = speed > 1 ? Math.min(11, 2 * cell * quads / speed) : 0
     const look=Math.min(1400,Math.max(0,eye.y-altitude)/Math.max(.15,-gaze.y))
@@ -709,15 +724,17 @@ export function createTiles(
     for (let z = -1; z < 1; z++)
       for (let x = -1; x < 1; x++) covered = visit(node(top, x, z), eye, found) && covered
     if (arriving && !dive && !demand) arriving = false
+    if (!demand) sprint = false
     // The orbital backdrop must never be replaced by a partial world.
     const out = covered ? stepped(refine(found, eye), (level,x,z)=>{
       const n=nodes.get(nameOf(level,x,z))
       return n?.mesh?n:undefined
-    }, top, arriving, speed > cell * quads) : []
+    }, top, arriving || sprint, speed > cell * quads) : []
     const under = out.find(
       (n) => Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z,
     )
     focused = !!under && (under.level <= 0 || distance(under, eye) >= detail * under.size)
+    if (focused) opening = false
     // While the survey is standing in for a coarse tile, aim the moving
     // correction into the flight path. Keep the initial anchor and the
     // landing footprint directly beneath the eye.
@@ -727,12 +744,23 @@ export function createTiles(
     const x = eye.x + lead * velocity.x, z = eye.z + lead * velocity.z
     // A hidden replacement chart inherits the current surface at handoff.
     // It needs neither provisional meshes nor an extra upload.
-    if (!shown.size && !focused && under && survey && geometry && !dug.length && !survey.port &&
-        root.isEnabled() && eye.y - altitude < detail * ((quads * cell) << first) &&
-        preview?.(under, eye.x, eye.z)) {
-      const forward = Math.floor((eye.x + sightX) / under.size) === under.x &&
-        Math.floor((eye.z + sightZ) / under.size) === under.z
-      seed(under, forward ? eye.x + sightX : eye.x, forward ? eye.z + sightZ : eye.z, survey, geometry)
+    if (opening && under && survey && geometry && !dug.length && !survey.port &&
+        root.isEnabled() && eye.y - altitude < detail * ((quads * cell) << first)) {
+      if (!shown.size && preview?.(under, eye.x, eye.z)) {
+        const forward = Math.floor((eye.x + sightX) / under.size) === under.x &&
+          Math.floor((eye.z + sightZ) / under.size) === under.z
+        seed(under, forward ? eye.x + sightX : eye.x, forward ? eye.z + sightZ : eye.z, survey, geometry)
+      }
+      const at = !previewedAhead && nextPreview(under, eye, course, horizon)
+      if (at) {
+        const [x, z] = at
+        const next = out.find(n => n.level > first && !substitute.has(n.name) &&
+          Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z)
+        if (next && preview?.(next, x, z)) {
+          seed(next, x, z, survey, geometry)
+          previewedAhead = true
+        }
+      }
     }
     const visual = provisional.size ? out.flatMap(n => substitute.get(n.name) ?? n) : out
     const current = visual === out ? under : visual.find(
