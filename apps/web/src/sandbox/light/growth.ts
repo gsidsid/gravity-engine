@@ -12,8 +12,8 @@ float reachOf(float species){return species<.5?${crownReach[0]}:species<1.5?${cr
 vec3 lively(float species,float seed){
   if(species<1.5)return vec3(1.);
   float turned=smoothstep(.62,.9,fract(seed*15.33));
-  if(species<2.5)return mix(vec3(1.22),vec3(1.75,1.5,.95),turned);
-  if(species<3.5)return mix(vec3(1.5,1.6,1.3),vec3(2.25,1.85,.95),turned);
+  if(species<2.5)return mix(vec3(.91,1.07,.9),vec3(.95,.88,.55),turned);
+  if(species<3.5)return mix(vec3(1.16,1.02,.92),vec3(1.2,1.08,.61),turned);
   return species<4.5?vec3(.9,1.,1.02):vec3(1.12,1.14,1.32);
 }
 // A new pattern each frame, for the later stages to average.

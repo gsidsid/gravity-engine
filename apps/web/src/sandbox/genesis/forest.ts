@@ -79,7 +79,7 @@ const cold = 236,
 /** `kindFoliage` of kinds.ts. */
 function foliage(species: number): P {
   const s = natives[species]
-  if (species < grown) return [[0.151, 0.195, 0.135], [0.151, 0.195, 0.135], [0.287, 0.259, 0.145], [0.228, 0.26, 0.141]][species] as P
+  if (species < grown) return [[0.053, 0.08, 0.042], [0.053, 0.08, 0.042], [0.127, 0.123, 0.038], [0.131, 0.145, 0.042]][species] as P
   const own = palette(s.genome, child(s.key, 998)).leaf,
     cone = s.form === 'boughs' && s.leaf === organs.needles && s.genome.apical > 0.7
   const c = s.tree && !cone ? own.map((v, k) => v * [0.84, 0.84, 0.76][k]) : own
