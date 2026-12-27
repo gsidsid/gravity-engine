@@ -72,7 +72,10 @@ export function counter(b:Bench,x:number,z:number,width:number,depth:number,tile
 }
 
 export function booth(b:Bench,width:number,depth:number,kind:'hearth'|'print'|'repair'){
-  deck(b,width,depth)
+  // For the covered stalls the drain, grating and walking panels form
+  // one heating circuit. Leave the roof and outside shutters exposed.
+  if (b.theme === 'ice') b.w.heatedFloor(() => deck(b, width, depth))
+  else deck(b, width, depth)
   rear(b,width*.5-.246,-depth*.5+.193,kind==='print'?-1:1,kind==='hearth'?aged(b.m.panel,.746):iron)
   if(kind==='hearth')return bakehouse(b,bay(width,depth))
   if(kind==='repair')return fieldShop(b,bay(width,depth))

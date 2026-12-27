@@ -1,4 +1,5 @@
 import { shelterSigns } from '../citykit/tenants/streets'
+import { tramShell } from '../citykit/harbours/tram'
 import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
 import { label, legend } from '../port/legends'
@@ -216,7 +217,7 @@ function hang(b: Stand, roof: Hood, x: number, y: number, z: number, w: number) 
   }
 }
 
-function seat(b: Stand, x: number, z: number, w: number, arms: boolean) {
+function seat(b: Stand, x: number, z: number, w: number, arms: boolean, slats = b.fine) {
   const { t, p, fine } = b
   const underside = 0.356
   for (const s of signs) {
@@ -244,15 +245,18 @@ function seat(b: Stand, x: number, z: number, w: number, arms: boolean) {
   }
   t.box(p.frame, [x, underside, z], [w - 0.198, 0.132, 0.467])
   t.beam(p.flank, [x - w * 0.462, 0.756, z - 0.269], [x + w * 0.462, 0.756, z - 0.269], 0.294, 0.068)
-  if (!fine) {
+  if (!slats) {
     t.box(b.seat, [x, 0.431, z], [w, 0.081, 0.529])
     t.box(b.seat, [x, 0.743, z - 0.21], [w, 0.298, 0.064])
     return
   }
-  for (let k = 0; k < 5; k++) t.box(b.seat, [x, 0.429, z + 0.11 * (k - 2)], [w, 0.071, 0.098], 0.011)
+  // Keep the same gaps under a change of inspection budget. Only the
+  // eased corners, armrests and tubular nosing need the closest drawing.
+  for (let k = 0; k < 5; k++)
+    t.box(b.seat, [x, 0.429, z + 0.11 * (k - 2)], [w, 0.071, 0.098], fine ? 0.011 : 0)
   for (let k = 0; k < 3; k++)
-    t.box(b.seat, [x, 0.615 + k * 0.123, z - 0.17 - 0.031 * k], [w, 0.106, 0.073], 0.012)
-  t.pipe(p.rib, [x - w * 0.49, 0.363, z + 0.254], [x + w * 0.49, 0.363, z + 0.254], 0.036, 8)
+    t.box(b.seat, [x, 0.615 + k * 0.123, z - 0.17 - 0.031 * k], [w, 0.106, 0.073], fine ? 0.012 : 0)
+  if (fine) t.pipe(p.rib, [x - w * 0.49, 0.363, z + 0.254], [x + w * 0.49, 0.363, z + 0.254], 0.036, 8)
 }
 
 function grove(b: Stand, s: number) {
@@ -620,110 +624,21 @@ function reader(b: Stand, x: number, z: number) {
   }
 }
 
-function tram(b: Stand) {
-  const { t, g, p, ice, copper, fine } = b
-  const roof = hood(b, [
-    [-7.983, 3.646, 0.747, 0.276, -0.423],
-    [-6.829, 3.535, 1.076, 0.314, -0.417],
-    [-4.836, 3.237, 1.139, 0.389, -0.331],
-    [0.914, 3.014, 1.162, 0.293, -0.208],
-    [4.262, 3.243, 1.107, 0.243, -0.109],
-    [6.524, 3.811, 1.019, 0.211, -0.423],
-    [7.736, 4.013, 0.762, 0.126, -0.45],
-  ])
-  const legs = [-6.737, -4.321, 0.894, 4.772, 6.516]
-  for (const x of legs) roof.post(x)
-  for (let i = 1; i < legs.length; i++) {
-    const a = legs[i - 1],
-      c = legs[i],
-      x = 0.5 * (a + c)
-    const w = c - a
-    // Sealed wind panes rise behind the seating, with a more open
-    // slatted sun screen on the hot world's centre panel.
-    t.box(p.flank, [x, 0.281, -0.903], [w - 0.074, 0.343, 0.117])
-    t.box(p.frame, [x, 2.383, -0.892], [w - 0.121, 0.213, 0.117])
-    if (copper && i === 2) {
-      for (let k = 0; k < 7; k++)
-        t.box(p.flank, [x, 0.529 + k * 0.298, -0.842], [w - 0.122, 0.221, 0.146])
-    } else {
-      t.box(i === 1 ? p.rib : p.glass, [x, 1.366, -0.913], [w - 0.068, 1.919, 0.068])
-      t.box(ice ? p.trim : p.rib, [x, 1.217, -0.87], [w - 0.147, 0.109, 0.057])
-    }
-    if (fine) {
-      for (const y of [0.45, 2.291]) t.pipe(alloy, [a, y, -0.857], [c, y, -0.857], 0.041, 8)
-      for (const x of [a + 0.23, c - 0.23]) {
-        t.box(p.rib, [x, 2.359, -0.812], [0.093, 0.167, 0.13])
-        t.pipe(p.frame, [x, 2.353, -0.761], [x, 2.353, -0.714], 0.028, 6)
-      }
-    }
+function tram(b: Stand, theme: PortTheme, lod: number) {
+  tramShell(b.g, theme, lod)
+  // The underseat radiators and ticket reader have their own melt
+  // circuits. Snow still gathers on the unheated outer roof and end caps.
+  const fittings = () => {
+    for (const [x, w] of [
+      [-2.981, 2.227],
+      [-0.407, 2.11],
+      [2.059, 1.884],
+    ])
+      seat(b, x, -0.238, w, true, lod > 0)
+    reader(b, -6.721, 0.473)
   }
-  for (const [x, w] of [
-    [-2.981, 2.227],
-    [-0.407, 2.11],
-    [2.059, 1.884],
-  ])
-    seat(b, x, -0.238, w, true)
-  // Leave the eastern bay clear for a wheelchair facing the road.
-  t.beam(p.flank, [4.823, 0.898, -0.684], [6.534, 0.898, -0.684], 0.089, 0.116)
-  for (const x of [4.884, 6.461]) t.beam(p.frame, [x, 0.901, -0.931], [x, 0.901, -0.617], 0.155, 0.138)
-  reader(b, -6.721, 0.473)
-  const sign = b.ice ? 'NORTH LINE' : b.copper ? 'PORT LINE' : 'RIVER LINE'
-  board(b, sign, -2.469, 2.618, 1.024, 5.933, 0.685, signal)
-  hang(b, roof, -2.469, 2.852, 1.024, 5.933)
-  t.box(p.frame, [5.718, 1.537, -0.692], [1.521, 1.763, 0.417])
-  const mapX = 5.736
-  t.box(p.dark, [mapX, 1.562, -0.477], [1.393, 1.567, 0.027])
-  inscription(g, 'TRAM', [mapX, 2.18, -0.455], 1.128, 0.267, lamp)
-  const colors = [p.trim, signal, lamp]
-  for (let j = 0; j < 3; j++) {
-    const x = 5.284 + j * 0.189
-    t.box(colors[j], [x, 1.464, -0.45 + j * 0.033], [0.064, 0.97, 0.035])
-    const y = 1.371 + j * 0.194
-    t.box(colors[j], [0.5 * (x + 6.155), y, -0.446 + j * 0.033], [6.155 - x, 0.043, 0.039])
-    if (fine)
-      for (const dy of [-0.193, 0, 0.193]) {
-        t.pipe(
-          ceramic,
-          [x, 1.379 + dy, -0.447 + j * 0.033],
-          [x, 1.379 + dy, -0.401 + j * 0.033],
-          0.057,
-          10,
-        )
-      }
-  }
-  const panelX = -5.501
-  t.box(p.frame, [panelX, 1.578, -0.681], [2.115, 1.539, 0.394])
-  t.box(p.dark, [panelX, 1.597, -0.48], [1.912, 1.341, 0.04])
-  inscription(g, 'NEXT', [panelX, 2.048, -0.451], 1.529, 0.237, lamp)
-  if (!fine) return
-  const list = ice
-    ? ['EAST', 'FERRY', 'HILL']
-    : copper
-      ? ['SHOPS', 'YARD', 'DOCKS']
-      : ['MARKET', 'PARK', 'WEST']
-  for (const [i, name] of list.entries()) {
-    const y = 1.737 - i * 0.286
-    inscription(g, name, [panelX - 0.144, y, -0.452], 1.177, 0.209, i === 0 ? signal : paper)
-    for (let j = 0; j < 3; j++)
-      t.box(j <= i ? lamp : p.rib, [panelX + 0.556 + j * 0.093, y, -0.444], [0.051, 0.103, 0.036])
-  }
-  for (const i of [0, 1]) {
-    const q = i ? 0.897 : -4.321
-    const root = roof.at(q, 0.095)
-    formedTube(
-      t,
-      alloy,
-      [
-        [q, root[1] - 0.573, -0.807],
-        [q, root[1] - 0.511, -0.362],
-        roof.at(q, 0.677, -0.094),
-        roof.at(q, 0.856, 0.023),
-      ],
-      0.035,
-      0.094,
-      8,
-    )
-  }
+  if (b.ice) b.g.heatedFloor(fittings)
+  else fittings()
 }
 
 function exchange(b: Stand) {
@@ -880,7 +795,7 @@ export function canopy(g: Works, theme: PortTheme, type: number, lod: number) {
       bakery(b)
       break
     case 2:
-      tram(b)
+      tram(b, theme, lod)
       break
     case 3:
       exchange(b)

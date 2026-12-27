@@ -4,6 +4,7 @@
 //! Outer streets issue a shared, bounded earthworks plan for flight and terrain.
 mod galleries;
 mod gate;
+pub(super) use gate::low_ground;
 mod inner;
 mod leases;
 mod motorways;
@@ -47,6 +48,10 @@ pub(super) struct Capital {
     // street index plus one (zero at plain joints), and station type.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     motorways: Vec<Vec<[f64; 5]>>,
+    // Ring corridor relief in ASL metres. Row-major 512 m survey
+    // lattice over the central 42 km, [-41, 41] in each direction.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    contours: Vec<i16>,
     walks: Vec<[f64; 8]>,
     quays: Vec<[f64; 9]>,
 }
@@ -371,7 +376,8 @@ pub(super) fn build(
     let lib = leases::read()?;
     inner::build(site, &plan, key, &lib, land, grid, street)?;
     province::build(site, &plan, &lib, land, grid, street)?;
-    motorways::build(&mut site.town, land)
+    let terraces = site.benches(land.planet.definition().relief_m);
+    motorways::build(&mut site.town, land, key, terraces)
 }
 
 // Transmit a compact immutable drawing of the civil works to the ground

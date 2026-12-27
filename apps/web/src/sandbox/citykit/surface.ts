@@ -70,5 +70,10 @@ export function finishedWorks(w: Works, theme: PortTheme, id: string): Works {
     }
     return source.vertex(p,n,patina(paint,p,n),.018+.192*s,-4-2*surface-t)
   }
-  return Object.create(w, { g: { value: shell } })
+  // Ranges are accumulated lazily. Keep them on the owner's mesh so the
+  // very first heated surface survives a draw-scoped or nested finish.
+  return Object.create(w, {
+    g: { value: shell },
+    heatedFloor: { value: (create: () => void) => w.heatedFloor(create) },
+  })
 }

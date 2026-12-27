@@ -9,6 +9,7 @@ import { type Drawing, drawing, corner, down, roofline } from './drawing'
 import { course, returnWall } from '../../citykit/fabric/boundary'
 import { crownStep } from '../../citykit/fabric/cap'
 import { elevation } from './elevation'
+import { liftReturn } from './lift-return'
 import { roof, coping, court } from './terraces'
 
 // Where the inhabited storeys bridge two independent vertical structures,
@@ -63,8 +64,12 @@ function volume(site: Drawing, wing: Wing) {
   for (let i = 0; i < line.length; i++) {
     const a = line[i], b = line[(i + 1) % line.length]
     const dx = Math.abs(b.point[0]-a.point[0]), dz = Math.abs(b.point[1]-a.point[1])
-    if (a.rolled || (dx>0 && dz>0 && Math.hypot(dx,dz)<=2.05)) returnWall(site, wing, a, b, top)
-    else elevation(site, wing, a.point, b.point, top)
+    const diagonal = dx > 0 && dz > 0 ? Math.hypot(dx, dz) : 0
+    if (lod && wing[6] === 'lift' && top - lo > 32 && !a.rolled && diagonal >= 0.75 && diagonal <= 2.05) {
+      liftReturn(site, a.point, b.point, lo, top)
+    } else if (a.rolled || (diagonal && diagonal <= 2.05)) {
+      returnWall(site, wing, a, b, top)
+    } else elevation(site, wing, a.point, b.point, top)
   }
   if (lo > 6) {
     g.g.face(
