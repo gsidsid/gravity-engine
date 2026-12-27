@@ -26,6 +26,7 @@ import type { Road, UrbanLot } from '../simulation/sites'
 import { address, building,type Capital } from './chart'
 import { Streets,type Prototype,place } from './batches'
 import { Placements, residency } from './placements'
+import { facades } from './facades'
 import { reach } from '../view/detail'
 import { forms } from '../view/forms'
 import { drawStreet } from '../view/streetModels'
@@ -80,6 +81,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     return model
   }
   const stakes=new Float32Array(count*16)
+  const shared=sky&&facades(root,hardware.material,templates,stakes,slots,horizon)
   const datum=new Float32Array(wards.length*16)
   const horizonBase=new Placements(streets.part('distant street',g=>horizonBench(g,theme)),datum,new Uint32Array(wards.length))
   const tallest=new Float32Array(wards.length)
@@ -115,6 +117,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
           const model=streets.part('distant '+f+'/'+k,g=>silhouette(g,theme,f,k,width,depth,h,profiles[type]=[],sky?.paper,
             sky ? archived?.profiles[type] ?? undefined : undefined))
           horizon[type]=new Placements(model,stakes,slots)
+          if(shared)model.combine=part=>shared.collect(model,type,part)
         }
       }
       if(!horizon[type])landmarks[j]=1
@@ -157,6 +160,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   }
   const express=yield* motorways(root,city,theme,hardware,streets)
   yield* streets.prepare()
+  shared?.publish()
+  const distantModels=new Set(horizon)
   sky?.publish()
   yield
   const arrivals=terminal?.lights()
@@ -210,7 +215,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     if(streets.newView){
       previous.fill(0)
       horizonBase.clear()
-      for(const model of horizon)model?.clear()
+      for(const model of distantModels)model?.clear()
       lower.clear()
     }
     freight.begin()

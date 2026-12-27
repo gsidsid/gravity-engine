@@ -40,11 +40,13 @@ export class Placements {
   private occupants = new Uint32Array(0)
   private pages = new Uint8Array(0)
   private changed = false
+  private readonly forms?: { at: (address: number) => number, rows: Float32Array }
 
-  constructor(model: Prototype, source: Source, slots: Uint32Array) {
+  constructor(model: Prototype, source: Source, slots: Uint32Array, drawing?: (address: number) => number) {
     this.model = model
     this.source = source
     this.slots = slots
+    if (drawing) this.forms = { at: drawing, rows: new Float32Array(0) }
     model.placements = this
   }
 
@@ -71,10 +73,16 @@ export class Placements {
         p.data = data
         p.built = false
         this.occupants = occupants
+        if (this.forms) {
+          const rows = new Float32Array(capacity)
+          rows.set(this.forms.rows)
+          this.forms.rows = rows
+        }
         this.pages = new Uint8Array(Math.ceil(capacity / page))
         this.changed = false
       }
       this.occupants[write] = address
+      if (this.forms) this.forms.rows[write] = this.forms.at(address)
       this.slots[address] = write + 1
       if (typeof this.source === 'function') this.source(p.data, p.count, address)
       else copyPlacement(p.data, p.count, this.source, address * 16)
@@ -86,12 +94,17 @@ export class Placements {
       const moved = this.occupants[p.count / 16]
       this.slots[moved] = row + 1
       this.occupants[row] = moved
+      if (this.forms) this.forms.rows[row] = this.forms.rows[p.count / 16]
       copyPlacement(p.data, row * 16, p.data, p.count)
     }
     if (p.built) {
       this.pages[Math.floor(write / page)] = 1
       this.changed = true
     }
+  }
+
+  install(mesh: Mesh) {
+    if (this.forms) mesh.thinInstanceSetBuffer('cityDrawing', this.forms.rows, 1, false)
   }
 
   publish(mesh: Mesh) {
@@ -104,6 +117,7 @@ export class Placements {
       const end = Math.min(count, (i + 1) * page)
       // The numeric overload takes a count and offset in matrices.
       mesh.thinInstancePartialBufferUpdate('matrix', end - start, start)
+      if (this.forms) mesh.thinInstancePartialBufferUpdate('cityDrawing', end - start, start)
     }
     this.pages.fill(0)
     this.changed = false

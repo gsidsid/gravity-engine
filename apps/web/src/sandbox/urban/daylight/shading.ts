@@ -27,6 +27,7 @@ void roofBounce(vec2 at,float beam,float glass,float farView,inout vec3 radiance
 }
 // Babylon declares the view direction and its fragment output in main.
 void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
+  #ifndef CITY_SHAPES
   // Structural blocks and rooftop terraces use metric coordinates in
   // the same local frame as the nearby streets. Carry street widths
   // through the handover instead of painting stretched markings on top.
@@ -83,6 +84,7 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     radiance=pack(unpack(radiance)+c*c*power);
     return;
   }
+  #endif
   // Coordinate bands are disjoint but have identical partial derivatives.
   // Compute them in uniform flow. Limit the mip tail where one texel
   // could otherwise combine a blank utility wall with the next bay.
@@ -92,6 +94,7 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
   float broad=max(length(ds*atlas),length(dt*atlas));
   float shrink=min(1.,5.8/max(.01,broad));
   ds*=shrink;dt*=shrink;
+  #ifndef CITY_SHAPES
   #ifdef PORT_FACE
   // The UV atlas stays available for joints, stencil lettering and
   // weathering. Only dedicated roof faces carry a negative fitted height.
@@ -142,7 +145,9 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     if(portClimate==1.)base=mix(base,vec3(.624,.675,.703),.36+.42*shelter);
     lumenBase.rgb=mix(base,vec3(.202,.219,.227),road);
     lumenMeta.b*=.8;
-  }else if(uv.y< -33.99&&uv.y> -35.01&&uv.x<-.5){
+  }else
+  #endif
+  if(uv.y< -33.99&&uv.y> -35.01&&uv.x<-.5){
     vec4 elevation=textureGrad(cityRoofs,st-vec2(0.,2.),ds,dt);
     float pane=elevation.a;
     // A shared night shift for a run of rooms. Blend use across a full

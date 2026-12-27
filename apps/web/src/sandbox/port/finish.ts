@@ -307,7 +307,7 @@ export class PortFinish extends MaterialPluginBase {
       material,
       kind === 'deck' ? 'PortDeck' : kind === 'street' ? 'PortStreet' : 'PortMetal',
       131,
-      { LUMEN: false, CITY_COVER:false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
+      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
       true,
       true,
     )
@@ -332,6 +332,7 @@ export class PortFinish extends MaterialPluginBase {
   private print?: ReturnType<typeof plates>
   override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh) {
     if (mesh.isVerticesDataPresent('portFace')) attributes.push('portFace')
+    if (mesh.metadata?.cityShapes) attributes.push('cityDrawing')
     if (mesh.isVerticesDataPresent('motorPhase')) attributes.push('motorPhase', 'motorDemand')
   }
   // The light stage wants normals although no light is evaluated here.
@@ -352,6 +353,7 @@ export class PortFinish extends MaterialPluginBase {
       VERTEX_PULLING_INDEX_BUFFER_32BITS: false,
       LUMEN: !!this.surfaces,
       CITY_COVER:!!this.surfaces&&!!mesh.metadata?.daylight,
+      CITY_SHAPES:!!this.surfaces&&!!mesh.metadata?.cityShapes,
       SURVEYED_PARTS:reliefs.has(mesh),
       PORT_FACE: mesh.isVerticesDataPresent('portFace'),
       PORT_ROUTES: Boolean(this.guide),
@@ -362,7 +364,7 @@ export class PortFinish extends MaterialPluginBase {
   }
   override getSamplers(samplers: string[]) {
     samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
-    if (this.surfaces) samplers.push('grainMap', 'finishMap','citySurvey','cityRoofs','cityPosters')
+    if (this.surfaces) samplers.push('grainMap', 'finishMap','citySurvey','cityRoofs','cityPosters','cityShapes')
     if (this.name !== 'PortMetal') samplers.push('guideways')
   }
   override getUniforms() {
@@ -445,6 +447,8 @@ export class PortFinish extends MaterialPluginBase {
       if(light){
         const d=(scene.getLightByName('Sun') as DirectionalLight|null)?.direction
         light.bind(ubo)
+        const shapes=sub.getMesh().metadata?.cityShapes
+        if(shapes)ubo.setTexture('cityShapes',shapes)
         ubo.updateFloat4('citySun',-(d?.x??0),-(d?.y??-1),-(d?.z??0),1)
       }
       ubo.setTexture('grainMap', this.surfaces.grain)
@@ -462,6 +466,10 @@ export class PortFinish extends MaterialPluginBase {
         // StandardMaterial. Supply the same coefficient as the terrain.
         CUSTOM_VERTEX_DEFINITIONS: '\n#ifndef BEND\n' + bend() + '\n#endif\n' + curve + (this.surfaces ? portVertex.definitions : '') + String.raw`
           varying vec3 siteP,siteN,componentP;
+          #ifdef CITY_SHAPES
+            attribute float cityDrawing;
+            uniform highp sampler2D cityShapes;
+          #endif
           #ifdef PORT_FACE
             attribute vec4 portFace;
             varying vec4 fitted;
@@ -478,6 +486,22 @@ export class PortFinish extends MaterialPluginBase {
         CUSTOM_VERTEX_UPDATE_POSITION:
           rotateDrive +
           String.raw`
+          #if defined(CITY_SHAPES) && defined(THIN_INSTANCES)
+          int row=int(cityDrawing+.5);
+          vec4 corner=texelFetch(cityShapes,ivec2(gl_VertexID*2,row),0);
+          vec4 paint=texelFetch(cityShapes,ivec2(gl_VertexID*2+1,row),0);
+          positionUpdated=corner.xyz;
+          #ifdef VERTEXCOLOR
+            colorUpdated.rgb=paint.rgb;
+          #endif
+          #ifdef UV1
+            uvUpdated=vec2(corner.w,paint.w);
+          #endif
+          #ifdef UV2
+            int strip=textureSize(cityShapes,0).x*2/3;
+            uv2Updated=texelFetch(cityShapes,ivec2(gl_VertexID+strip,row),0).xy;
+          #endif
+          #endif
           #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL)
           if(uv.y < -1.87 && uv.y > -3.45){
             float phase=world3.x*.751+world3.z*.523;
@@ -505,7 +529,11 @@ export class PortFinish extends MaterialPluginBase {
         // The picture of a distant street bends with its own ground vertex.
         CUSTOM_VERTEX_UPDATE_WORLDPOS: 'worldPos.y-=fall(worldPos.xyz);',
         CUSTOM_VERTEX_MAIN_END: String.raw`
-      componentP=position;
+      #ifdef CITY_SHAPES
+        componentP=positionUpdated;
+      #else
+        componentP=position;
+      #endif
       #ifdef PORT_FACE
         fitted=portFace;
         installedUp=normalize(finalWorld[1].xyz);
@@ -544,7 +572,7 @@ export class PortFinish extends MaterialPluginBase {
         // This also works when a new facade is in front of its old footprint.
         CUSTOM_FRAGMENT_MAIN_BEGIN: "if(portShare<1.&&fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))>=portShare)discard;",
         CUSTOM_FRAGMENT_DEFINITIONS: functions + deposits + serviceFloor + roadCode + portDefinitions + cityDefinitions +
-          (regional ? '' : roadDefinition + '\n#if defined(PORT_FACE) && defined(DIFFUSE)\n' + legendGLSL + '\n#endif\n'),
+          (regional ? '' : roadDefinition + '\n#if defined(PORT_FACE) && defined(DIFFUSE) && !defined(CITY_SHAPES)\n' + legendGLSL + '\n#endif\n'),
         CUSTOM_FRAGMENT_BEFORE_FOG:
           (regional ? 'color.rgb=baseColor.rgb*.66;\n' : 'color.rgb=baseColor.rgb;\n') +
           (this.name === 'PortMetal' ? chamber(site?.name) : '') +

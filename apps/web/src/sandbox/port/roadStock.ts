@@ -5,7 +5,7 @@ import { layers as L } from '../light/substance'
 // materials. The same surveyed metres cross joints in the traffic bed,
 // its markings and adjacent blocks regardless of prototype or scale.
 export const roadDefinition = String.raw`
-#if defined(PORT_FACE) && defined(DIFFUSE)
+#if defined(PORT_FACE) && defined(DIFFUSE) && !defined(CITY_SHAPES)
 Skin cityRoadSkin(inout int layer, vec3 p, vec3 n, vec3 dx, vec3 dy, float scale) {
   int kind=int(floor(fitted.z+.5));
   bool paved=kind>=76 && kind<80;
@@ -76,8 +76,8 @@ Skin cityRoadSkin(inout int layer, vec3 p, vec3 n, vec3 dx, vec3 dy, float scale
 // cannot change the samplers used by terrain, glass or vehicle plugins.
 export function roadSurface(shader: string) {
   return (
-    '\n#if defined(PORT_FACE) && defined(DIFFUSE)\n#define lumenSkin cityRoadSkin\n#endif\n' +
+    '\n#if defined(PORT_FACE) && defined(DIFFUSE) && !defined(CITY_SHAPES)\n#define lumenSkin cityRoadSkin\n#endif\n' +
     shader +
-    '\n#if defined(PORT_FACE) && defined(DIFFUSE)\n#undef lumenSkin\n#endif\n'
+    '\n#if defined(PORT_FACE) && defined(DIFFUSE) && !defined(CITY_SHAPES)\n#undef lumenSkin\n#endif\n'
   )
 }

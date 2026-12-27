@@ -133,6 +133,15 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   ${
     kind === 'metal'
       ? String.raw`
+    #ifdef CITY_SHAPES
+    // The surveyed elevations use enamel (72) and their roofs use grit
+    // (74). Match readStock without the terminals, signs or vehicle trim.
+    int stock=int(floor(fitted.z+.5));
+    albedo=pow(paint,vec3(2.2));
+    stockRough=fitted.w;
+    if(stock==74){layer=${L.concrete};scale=.86;finishMix=.96;}
+    else {scale=.44;finishMix=.41;}
+    #else
     float code=vDiffuseUV.x<-.5?floor(-vDiffuseUV.x-.5):-1.;
     ${readStock}
     if(code>=0.){
@@ -245,7 +254,8 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
         }
         if(id==26||id==25||id==21||id==22)glow=albedo*step(.66,max(baseColor.r,baseColor.g))*.35;
       }
-    }`
+    }
+    #endif`
       : String.raw`
     {
       // The authored paint, markings and stains are the albedo.
@@ -287,7 +297,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     if(layer==${L.enamel}&&scale>.99)rough=.36+.62*rough;
     rough=clamp(rough+worn,.08,1.);
     if(stockRough>=0.)metal=mix(substrate,metal,finishMix*.45);
-    ${kind === 'metal' ? finishStock + buildingFinish : ''}
+    ${kind === 'metal' ? finishStock + '\n#ifndef CITY_SHAPES\n' + buildingFinish + '\n#endif\n' : ''}
     bump+=finishMix*skin.bump*(1.-smoothstep(.02,.4,length(dpx)+length(dpy)));
     ao*=mix(1.,.72+.28*smoothstep(.1,.6,skin.height),finishMix);
     // Rain washes dust down walls and leaves it on ledges.

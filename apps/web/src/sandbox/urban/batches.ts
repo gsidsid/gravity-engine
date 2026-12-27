@@ -1,5 +1,5 @@
-import { bakeWorks, installWorks, worksMesh } from '../port/upload'
-import type { Prepared } from '../port/prepared'
+import { bakeWorks, installWorks } from '../port/upload'
+import { prepareWorks, type Prepared } from '../port/prepared'
 import type { StreetModel } from '../view/streetModels'
 import { StreetQueue } from '../view/streetQueue'
 import { takeWalls, type Drawing as StaticDrawing } from '../view/streetWarm'
@@ -30,6 +30,7 @@ export type Prototype = {
   street?:StreetModel
   early?:StaticDrawing
   record?:(lamps:Prepared['lamps'])=>void
+  combine?:(part:Prepared)=>boolean
   mesh?:Mesh
   sources?:Float32Array
   data:Float32Array
@@ -150,15 +151,15 @@ export class Streets {
     const built=assembly??(!prepared&&model.drawing?yield* this.terminal.build(model.drawing):undefined)
     if(this.root.isDisposed())return
     const name='Urban • '+model.key
-    let mesh:Mesh
-    if(built){
-      mesh=installWorks(built,this.kit.material,this.workshop,name)
-      model.sources=this.lights?sources(mesh,built.lamps):undefined
-    }else{
-      const works=prepared??(yield* this.shape(model))
-      mesh=yield* worksMesh(works,this.kit.material,this.workshop,name)
-      model.sources=this.lights?sources(mesh,works.lamps):undefined
+    const part=built??(yield* prepareWorks(prepared??(yield* this.shape(model))))
+    const absorbed=model.combine?.(part)
+    model.combine=undefined
+    if(absorbed){
+      this.models.delete(model.key)
+      return
     }
+    const mesh=installWorks(part,this.kit.material,this.workshop,name)
+    model.sources=this.lights?sources(mesh,part.lamps):undefined
     mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,daylight:this.daylight,cityEntry:this.entry}
     mesh.alwaysSelectAsActiveMesh=true
     mesh.doNotSyncBoundingInfo=true
@@ -337,6 +338,7 @@ export class Streets {
       part.used=this.tick
       if(!part.built){
         mesh.thinInstanceSetBuffer('matrix',data,16,false)
+        part.placements?.install(mesh)
         part.built=true
       }
       // Babylon uploads only the active prefix. Growing the draw after
