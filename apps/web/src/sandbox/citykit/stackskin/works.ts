@@ -25,7 +25,8 @@ export const aprons: Partial<Record<string, Apron>> = {
 // An open bore with a removable liner, darker on the hot inner wall.
 // The narrow top lip and all eight changes of direction are real faces.
 function chimney(r: Workshop, x: number, z: number, radius: number, lo: number, hi: number, beacon: boolean) {
-  const { t, p, lod, fine, at, u, v, block, cast, ice, copper, jacket, ink, alloy } = r
+  const { t, p, lod, fine, at, block, cast, ice, copper, jacket, ink, alloy } = r
+  const center = at(x,0,z)
   const ring = (scale: number, y: number) => {
     const a = scale * radius, b = a * (ice ? .747 : copper ? .562 : .429)
     return [[a,b],[b,a],[-b,a],[-a,b],[-a,-b],[-b,-a],[b,-a],[a,-b]]
@@ -35,8 +36,7 @@ function chimney(r: Workshop, x: number, z: number, radius: number, lo: number, 
   const lip = ring(.748,hi), bore = ring(.748,hi-radius*.624)
   for (let j=0;j<8;j++) {
     const k=(j+1)%8, a=rim[j], c=rim[k]
-    const n:V=[(a[0]+c[0])/2-bottom[0][0]+radius*(u[0]+v[0]*(ice?.747:copper?.562:.429)),0,
-      (a[2]+c[2])/2-bottom[0][2]+radius*(u[2]+v[2]*(ice?.747:copper?.562:.429))]
+    const n: V = [(a[0]+c[0])/2-center[0],0,(a[2]+c[2])/2-center[2]]
     t.face([bottom[j],bottom[k],c,a],j===5 ? p.frame : j===1 ? jacket : ice ? p.rib : copper ? p.flank : steel,n)
     if(!lod)continue
     t.face([a,c,lip[k],lip[j]],alloy,Y)
@@ -45,9 +45,9 @@ function chimney(r: Workshop, x: number, z: number, radius: number, lo: number, 
   t.face(lod ? bore : rim, seal,Y)
   const band = hi - Math.min(.87,radius*.752)
   if (beacon) {
-    const at = z-radius
-    block(p.frame,x,at,.354,.431,band,hi+.071)
-    block(lens,x,at,.269,.297,hi+.037,hi+.276)
+    const face = z-radius
+    block(p.frame,x,face,.354,.431,band,hi+.071)
+    block(lens,x,face,.269,.297,hi+.037,hi+.276)
   }
   if (!lod) return
   const d=radius*2.147
@@ -97,7 +97,7 @@ function scrubber(r: Workshop,w:number,d:number,h:number,n:number) {
     if(fine){
       block(bronze,0,dz+rad*1.139,(n-1)*pitch+rad*.699,.106,y+.29,y+.448)
       for(const s of sides)
-        block(steel,s*(n-1)*pitch,dz+rad*1.137,.103,.126,head-.038,y+.393)
+        block(steel,s*(n-1)*pitch*.5,dz+rad*1.137,.103,.126,head-.038,y+.393)
     }
   }
 }
@@ -127,8 +127,8 @@ function freight(r:Workshop,w:number,d:number,h:number,n:number) {
   }
   if(ice) {
     cast(jacket,0,0,w*.949,d*.803,underside,y,.29,.088)
-    block(p.frame,0,d*.389,w*.841,.362,underside+.38,underside+.892)
-    if(lod)panel(tile.rib,0x879298,0,-d*.4015+.038,w*.73,underside+.228,y-.298,.13)
+    block(p.frame,0,d*.389,w*.841,.362,underside+.134,y-.172)
+    if(lod)panel(tile.rib,0x879298,0,d*.389+.205,w*.73,underside+.228,y-.298,.074)
   } else {
     for(const side of sides) {
       block(copper ? p.flank : jacket,0,rail*side,w*.951,d*.156,underside,y)
@@ -157,7 +157,9 @@ function freight(r:Workshop,w:number,d:number,h:number,n:number) {
     const beams=Math.min(9,Math.ceil(w/1.848))
     for(let j=0;j<beams;j++){
       const u=w*.893*((j+.5)/beams-.5)
-      block(alloy,u,d*.371,.106,d*.061,underside+.085,y-.03)
+      // On the closed Ice hood each retainer laps the .4015 d skin
+      // by 24.5 mm and stands proud of the heated access frame.
+      block(alloy,u,ice ? d*.4015+.055 : d*.371,.106,ice ? .159 : d*.061,underside+.085,y-.03)
     }
     block(site.paper,x,d*.31,width*.436,.116,underside-.594,underside-.448)
   }

@@ -53,8 +53,9 @@ function materials(f: Wall) {
 // opaque service piers at every detail, including the aerial shell.
 function fitted(f: Wall) {
   const { site, b } = f
-  if (!(b.housing || b.use === 'office')) return site
-  const g = occupied(site.g, site.theme, site.lod, site.index, b.housing ? 'housing' : 'office')
+  if (b.shaft || b.use === 'market') return site
+  const program = b.housing ? 'flats' : b.work ? 'mill' : b.use === 'office' ? 'office' : 'court'
+  const g = occupied(site.g, site.theme, site.lod, site.index, program)
   return { ...site, g }
 }
 function distant(
