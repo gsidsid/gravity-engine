@@ -3,6 +3,7 @@
 //!
 //! Only processes that could have worked there are switched on. All numbers go
 //! into the definition, so a later rule never moves a stored world.
+use super::hue::{self, Marks};
 use super::{Body, Climate, Gas, Kind, Made, Spin, chance};
 use crate::interest::{Interest, survey};
 use gravity_environment::{
@@ -32,7 +33,7 @@ const EARTH_KG_M3: f64 = 1.22;
 
 /// What the plain ground of a rocky body is made of.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Crust {
+pub(super) enum Crust {
     /// Grey dust from impacts, as on the Moon.
     Dust,
     Sulfur,
@@ -143,6 +144,15 @@ impl Made {
             Kind::Rock if hot(body) => 0.3,
             _ => 0.1,
         };
+        // Where dust drives the ice off one side, it brightens the other.
+        let bright = match crust {
+            _ if self.dusted(body) => 0.6,
+            Crust::Dust | Crust::Sulfur => pale(body),
+            Crust::Salt => 0.42,
+            Crust::Basalt => 0.12,
+            Crust::Carbon => 0.07,
+            Crust::Molten => 0.16,
+        };
         let history = History {
             flood: 0.,
             flood_m: 0.,
@@ -166,12 +176,12 @@ impl Made {
             },
             swell: 1.,
             iron,
-            patchy: if ground_kg_m3 > 0. || hot(body) {
-                1.
-            } else if body.kind == Kind::Ice {
-                0.8
-            } else {
-                0.4
+            // Dark ground differs less than bright ground does.
+            patchy: match crust {
+                _ if ground_kg_m3 > 0. => 1.,
+                Crust::Dust if body.kind == Kind::Ice => 0.8 * (2. * bright).min(1.).powf(0.6),
+                Crust::Dust | Crust::Sulfur if !hot(body) => 0.4,
+                _ => (2. * bright).min(1.).powf(0.6),
             },
             vents: if hot(body) { 0.6 } else { 0. },
             sulfur: if crust == Crust::Sulfur { 1. } else { 0. },
@@ -183,25 +193,18 @@ impl Made {
             } else {
                 0.
             },
-            // Where dust drives the ice off one side, it brightens the other.
-            pale: match crust {
-                _ if self.dusted(body) => 0.6,
-                Crust::Dust | Crust::Sulfur => pale(body),
-                Crust::Salt => 0.42,
-                Crust::Basalt => 0.12,
-                Crust::Carbon => 0.07,
-                Crust::Molten => 0.16,
-            },
+            pale: bright,
             splash: if body.kind == Kind::Ice && ground_kg_m3 == 0. {
                 0.8 * (1. - 1.5 * body.albedo).max(0.)
             } else {
                 0.
             },
             stains: self.stains(body),
+            hues: Some(self.hues(body, crust)),
             lanes: lanes(body, radius_m),
             // Blobs of soft ice that rose through the crust, 35 km apart.
             dimple_m: if soft(body) { 35e3 * small } else { 0. },
-            faults: faults(body, small, iron),
+            faults: faults(body, small, iron, &self.marks(body)),
         };
         let mut impacts = Impacts {
             history: Some(history),
@@ -365,7 +368,7 @@ impl Made {
 
     /// An ice moon so far out around a giant that dust from small caught moons
     /// falls onto the side that flies ahead.
-    fn dusted(&self, body: &Body) -> bool {
+    pub(super) fn dusted(&self, body: &Body) -> bool {
         let parent = self.bodies.iter().find(|b| Some(b.id) == body.parent);
         parent.is_some_and(|p| {
             body.kind == Kind::Ice
@@ -405,6 +408,7 @@ impl Made {
         let parent = body
             .parent
             .and_then(|id| self.bodies.iter().find(|b| b.id == id));
+        let marks = self.marks(body);
         let locked = parent.filter(|_| body.spin == Spin::Locked);
         // The Sun turns methane into red tar. Frost comes and goes at the poles,
         // so it only gathers around the equator: Pluto.
@@ -414,6 +418,7 @@ impl Made {
             belt: true,
             pale: 0.1,
             iron: 0.6,
+            hue: Some(marks.tar),
             cover: 0.95,
             ragged: 0.45,
         });
@@ -425,10 +430,11 @@ impl Made {
                 axis: [0., 0., 1.],
                 edge: 0.88,
                 belt: false,
-                pale: 0.22,
+                pale: 0.13,
                 iron: 0.6,
-                cover: 0.85,
-                ragged: 0.3,
+                hue: Some(marks.tar),
+                cover: 0.92,
+                ragged: 0.5,
             });
         // Far out around a giant, dust from small caught moons falls inwards and
         // hits the side that flies ahead. Dark ground there gets warm, and its
@@ -439,6 +445,7 @@ impl Made {
             belt: false,
             pale: 0.03,
             iron: 0.4,
+            hue: Some(marks.dust),
             cover: 1.,
             ragged: 0.6,
         });
@@ -455,9 +462,10 @@ impl Made {
                 axis: [0., -1., 0.],
                 edge: 0.1,
                 belt: false,
-                pale: 0.5,
+                pale: 0.4,
                 iron: 0.5,
-                cover: 0.55,
+                hue: Some(marks.sulfur),
+                cover: 0.65,
                 ragged: 1.,
             });
         if self.crust(body) == Crust::Molten && body.spin == Spin::Locked {
@@ -469,6 +477,7 @@ impl Made {
                     belt: false,
                     pale: 0.02,
                     iron: 0.45,
+                    hue: Some(hue::CRUST),
                     cover: 0.95,
                     ragged: 0.9,
                 }),
@@ -484,6 +493,7 @@ impl Made {
                     belt: false,
                     pale: 0.3,
                     iron: 0.5,
+                    hue: Some(hue::SULFUR_POLE),
                     cover: 0.6,
                     ragged: 0.8,
                 })
@@ -555,7 +565,7 @@ fn hot(body: &Body) -> bool {
 }
 
 /// Tides knead a thin shell of ice over water: Europa.
-fn cracked(body: &Body) -> bool {
+pub(super) fn cracked(body: &Body) -> bool {
     matches!(body.kind, Kind::Ice | Kind::Rock) && body.ice > 0.5 && body.activity > 0.4
 }
 
@@ -595,7 +605,7 @@ fn soft(body: &Body) -> bool {
 }
 
 /// Where the crust of a body broke. Lengths are true ones, made smaller.
-fn faults(body: &Body, small: f64, iron: f64) -> [Option<Faults>; 3] {
+fn faults(body: &Body, small: f64, iron: f64, marks: &Marks) -> [Option<Faults>; 3] {
     let radius_km = body.radius_m * 1e-3;
     let k = 1e3 * small;
     // Depth, width, distance and length.
@@ -624,17 +634,24 @@ fn faults(body: &Body, small: f64, iron: f64) -> [Option<Faults>; 3] {
         twin: 0.,
         dark: 0.,
         iron,
+        hue: None,
         around: None,
     };
     let crack = |dark| Faults {
         twin: 1.,
         dark,
         iron: dark,
+        hue: Some(marks.salt),
         ..plain
+    };
+    let thin = |dark| Faults {
+        hue: Some(hue::TAR_THIN),
+        ..crack(dark)
     };
     let glow = Faults {
         dark: -1.,
         iron: 1.,
+        hue: Some(marks.melt),
         winding: 0.3,
         ..plain
     };
@@ -669,8 +686,8 @@ fn faults(body: &Body, small: f64, iron: f64) -> [Option<Faults>; 3] {
         ],
         // The same ridges, but frost hides what wells up.
         _ if soft(body) => [
-            line([0.5, 16., 420., 1500.], 1., crack(0.12)),
-            line([0.3, 9., 260., 900.], 0.7, crack(0.08)),
+            line([0.5, 16., 420., 1500.], 1., thin(0.12)),
+            line([0.3, 9., 260., 900.], 0.7, thin(0.08)),
             None,
         ],
         // Far from the Sun the cracks are clean, and lie side by side where the
@@ -682,6 +699,7 @@ fn faults(body: &Body, small: f64, iron: f64) -> [Option<Faults>; 3] {
                 Faults {
                     loose: 0.,
                     iron: 0.,
+                    hue: Some(hue::VEIN),
                     around: Some([0., 0., -1.]),
                     ..crack(0.75)
                 },
@@ -689,7 +707,10 @@ fn faults(body: &Body, small: f64, iron: f64) -> [Option<Faults>; 3] {
             line(
                 [0.4, 0.01 * radius_km, 0.12 * radius_km, 0.9 * radius_km],
                 0.6,
-                crack(0.1),
+                Faults {
+                    hue: Some(hue::VEIN),
+                    ..crack(0.1)
+                },
             ),
             None,
         ],
@@ -712,6 +733,7 @@ fn faults(body: &Body, small: f64, iron: f64) -> [Option<Faults>; 3] {
                 let deep = [1., 0.035 * radius_km, 0.3 * radius_km, 1.1 * radius_km];
                 let clean = Faults {
                     dark: -0.9,
+                    hue: Some(hue::ICE),
                     ..rift(0.2)
                 };
                 line(deep, 0.55, clean)

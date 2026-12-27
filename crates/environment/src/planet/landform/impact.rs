@@ -3,8 +3,8 @@
 //! Each size has a lattice. A cell holds one crater or none, so a place only
 //! asks the cells around it and needs no list of impacts.
 use super::{
-    Faults, Grad, Lanes, Mixer, Stain, V, add, dot, hash, mix, mul, noise, ramp, shown, spread,
-    turn,
+    Faults, Grad, Hues, Lanes, Mixer, Stain, V, add, dot, hash, mix, mul, noise, ramp, shown,
+    spread, turn,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, hash::BuildHasherDefault, sync::Arc};
@@ -71,6 +71,9 @@ pub struct History {
     /// Dust and tar on the ground, the lowest first.
     #[serde(default)]
     pub stains: [Option<Stain>; 2],
+    /// The materials of the ground. Without them it is grey, rust and sulfur.
+    #[serde(default)]
+    pub hues: Option<Hues>,
     /// Lanes of younger ice.
     #[serde(default)]
     pub lanes: Option<Lanes>,
@@ -109,6 +112,7 @@ impl History {
             && self.faults.iter().flatten().all(Faults::validate)
             && self.stains.iter().flatten().all(Stain::validate)
             && self.lanes.is_none_or(|l| l.validate())
+            && self.hues.is_none_or(|h| h.validate())
     }
 }
 
@@ -666,6 +670,7 @@ mod tests {
             pale: 0.5,
             splash: 0.,
             stains: [None; 2],
+            hues: None,
             lanes: None,
             faults: [None; 3],
         };

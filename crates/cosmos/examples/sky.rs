@@ -24,11 +24,8 @@ fn colour(made: &Made, body: &Body) -> Result<[f64; 3], String> {
         let planet = ground.build()?;
         for [x, y, z] in ups {
             let soil = planet.surface(Vec3::new(x, y, z))?.soil;
-            let (grey, rust) = ([0.74, 0.72, 0.7], [0.85, 0.47, 0.27]);
-            for i in 0..3 {
-                let c = (0.3 + 1.4 * soil.pale) * (grey[i] + (rust[i] - grey[i]) * soil.iron);
-                sum[i] += 0.3 * c * c;
-            }
+            let light = soil.light();
+            (0..3).for_each(|i| sum[i] += 0.3 * light[i]);
         }
     } else {
         // Clouds hide the ground under thick air, and thin the light to cream.
