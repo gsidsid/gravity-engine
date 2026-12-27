@@ -25,7 +25,7 @@ function airstairs(d:Yard,p:LocalPad) {
   const sill=4.39,run=.315,rise=sill/25,head=x+8.726,toe=head+24*run
   const landing=x+7.881
   box(graphite,landing,y+sill-.193,z,1.692,.363,3.39,.088)
-  box(step,landing,y+sill-.027,z,1.657,.054,3.232)
+  box(step,landing,y+sill-.039,z,1.657,.054,3.232)
   box(rib,toe+.739,y+.049,z,1.488,.114,3.707,.031)
   for(let j=0;j<24;j++){
     const u=head+(j+.5)*run,h=(24-j)*rise
@@ -58,13 +58,13 @@ function airstairs(d:Yard,p:LocalPad) {
 function boardingLift(d:Yard,p:LocalPad) {
   const {x,y,z}=p,{box,t,mid,fine}=d
   const centre=x-9.189
-  pad(d,centre,z,4.217,3.52,y-.021,y+.149,.249,step,.029)
+  pad(d,x-9.951,z,2.694,3.52,y-.021,y+.149,.249,step,.029)
   box(amber,x-11.158,y+.155,z,.128,.029,2.953)
   box(graphite,x-7.675,y+4.159,z,1.797,.418,3.718,.124)
   box(weld,x-7.92,y+4.363,z,1.362,.051,3.414)
   for(const s of sides) {
     const q=z+s*1.702, a=x-8.883
-    box(rib,a,y+2.879,q,.863,5.773,.559,.075)
+    box(rib,a,y+3.674,q,.863,7.363,.559,.075)
     box(d.feature,a-.371,y+2.877,q,.237,5.423,.367)
     box(ink,a-.481,y+2.869,q,.213,5.122,.204)
     box(d.fire,a-.521,y+5.123,q,.275,.306,.246)
@@ -82,9 +82,11 @@ function boardingLift(d:Yard,p:LocalPad) {
       box(nickel,a-.183,y+1.856+j*.903,q+s*.277,.277,.135,.124,.022)
   }
   const wall=returnWall(d,x-8.572,z,-1)
-  slab(wall,[0,y+4.914,3.32,1.047,.116],-.092,.134,graphite,.057)
-  wall.box(d.light,0,y+5.19,.132,2.871,.117,.087)
-  legend(wall,'LIFT',0,y+4.806,.154,2.126,.423,d.alum)
+  // Header bottom 2.63 m above the bridge floor, with the lift parked
+  // at deck level. The side guides are outside the clear opening.
+  slab(wall,[0,y+7.544,3.836,1.047,.116],-.092,.311,graphite,.057)
+  wall.box(d.light,0,y+7.82,.311,2.871,.117,.087)
+  legend(wall,'LIFT',0,y+7.436,.326,2.126,.423,d.alum)
 }
 
 // Both pedestrian paths turn behind the nozzles before crossing in to
@@ -164,6 +166,12 @@ function bridge(d:Yard,p:LocalPad){
   const nose=z+16.51
   slab(d,[x,y+6.71,11.83,6.99,1.23],nose-3.73,nose,d.hull,.58,d.alum)
   slab(d,[x,y+7.633,10.69,3.57,.706],nose-.42,nose+.326,ink,.152)
+  // A heated centre mullion and separate rangefinder cassette above
+  // the wiper arc. The brow cheeks cover the glass edges only.
+  slab(d,[x,y+7.667,.391,3.673,.083],nose+.241,nose+.731,rib,.041)
+  slab(d,[x,y+9.861,3.137,.847,.196],nose-.962,nose+.453,d.service,.094)
+  slab(d,[x,y+9.856,2.491,.575,.117],nose+.431,nose+.559,graphite,.046)
+  box(smoke,x,y+9.844,nose+.564,1.028,.246,.117)
   for(const s of sides){
     const a=x+s*2.37
     slab(d,[a,y+7.631,4.394,2.913,.452],nose+.163,nose+.449,smoke,.071)
@@ -171,11 +179,18 @@ function bridge(d:Yard,p:LocalPad){
     slab(d,[a,y+4.959,3.427,1.026,.244],nose-.211,nose+.274,graphite,.105)
     box(d.fire,a,y+5.059,nose+.319,2.86,.241,.138)
     box(d.feature,a,y+4.726,nose+.292,1.482,.182,.089)
+    box(d.fire,x+s*.962,y+9.823,nose+.561,.287,.139,.107)
     if(!mid)continue
+    t.pipe(brush,[x+s*.729,y+9.895,nose+.543],[x+s*.729,y+9.895,nose+.721],.145,14)
+    t.pipe(smoke,[x+s*.729,y+9.895,nose+.678],[x+s*.729,y+9.895,nose+.743],.111,14)
     t.beam(nickel,[a-s*1.823,y+6.51,nose+.542],[a+s*.166,y+8.35,nose+.542],.075,.146)
     t.beam(rib,[a-s*1.68,y+6.271,nose+.51],[a-s*1.823,y+6.51,nose+.528],.167,.21)
     box(d.lip,a,y+9.459,nose+.337,4.366,.194,1.13,.077)
-    if(fine)for(const k of sides)screw(d,a+k*1.137,y+5.335,nose+.27,.074)
+    if(fine)for(const k of sides){
+      screw(d,a+k*1.137,y+5.335,nose+.27,.074)
+      box(weld,a+k*1.532,y+9.489,nose+.895,.199,.153,.089)
+      screw(d,a+k*1.533,y+9.486,nose+.944,.047)
+    }
   }
   slab(d,[x,y+4.183,6.33,1.841,.41],nose-.73,nose+.482,d.service,.23)
   box(ink,x,y+4.11,nose+.509,3.812,.673,.26)
@@ -193,11 +208,26 @@ function stores(d:Yard,p:LocalPad) {
     for(const s of sides)for(let j=-1;j<=1;j++) {
       const a=x+s*2.37,b=z+j*6.817
       box(j<0 ? d.hull : canvas,a,y+11.887,b,4.39,2.37,6.217,.371)
+      // Recessed hoist plate, gasket and twin lifting dogs. The code
+      // plate and lock are on the outside edge of the pressure rack.
+      pad(d,a,b,3.666,3.062,y+12.964,y+13.137,.421,graphite,.07)
+      pad(d,a,b,3.387,2.832,y+13.071,y+13.239,.351,j?d.service:d.lip,.071)
+      if(mid){
+        box(weld,a+s*2.224,y+11.834,b,.189,.862,1.822,.061)
+        box(brush,a+s*2.319,y+11.843,b,.077,.434,1.507)
+        box(ink,a+s*2.361,y+11.847,b,.047,.241,.631)
+      }
       for(const k of sides) {
         box(rib,a,y+13.096,b+2.164*k,4.421,.323,.628)
         if(!mid)continue
+        box(ink,a+k*.987,y+13.249,b,.571,.106,1.472,.039)
+        t.pipe(nickel,[a+k*.982,y+13.304,b-.518],[a+k*.982,y+13.304,b+.518],.089,fine?10:6)
         box(zinc,a+s*2.152,y+11.944,b+2.172*k,.356,2.57,.59)
-        if(fine)box(caution,a,y+13.276,b+2.167*k,1.783,.161,.551)
+        if(fine) {
+          box(caution,a,y+13.276,b+2.167*k,1.783,.161,.551)
+          for(const q of sides)
+            box(brush,a+k*.982,y+13.309,b+q*.497,.349,.168,.21,.048)
+        }
       }
     }
   } else if (d.ice) {
@@ -206,18 +236,49 @@ function stores(d:Yard,p:LocalPad) {
       const u=x+s*2.81
       pad(d,u,z,4.73,24.61,y+10.79,y+12.14,1.39,d.alum,.28)
       t.pipe(brush,[u,y+12.19,z-10.33],[u,y+12.19,z+10.33],.689,mid?14:8)
+      // Hot glycol return along the outside of each thermal blanket.
+      // The inboard manifold is protected from debris between housings.
+      t.pipe(nickel,[u+s*1.43,y+12.487,z-9.311],[u+s*1.43,y+12.487,z+9.311],.248,mid?12:6)
+      if(mid)t.pipe(rib,[u-s*1.083,y+12.361,z-9.503],[u-s*1.083,y+12.361,z+9.503],.182,fine?12:8)
       for(let i=-2;i<=2;i++){
-        box(d.service,u,y+12.669,z+i*4.31,4.19,1.59,1.962,.237)
-        if(mid)box(d.feature,u,y+13.463,z+i*4.31,2.718,.131,.947)
+        const b=z+i*4.31
+        box(d.service,u,y+12.669,b,4.19,1.59,1.962,.237)
+        pad(d,u,b,3.781,1.621,y+13.373,y+13.559,.216,ink,.049)
+        pad(d,u-s*.357,b,2.761,1.341,y+13.54,y+13.672,.183,i===0?d.feature:d.hull,.047)
+        box(weld,u+s*1.403,y+13.599,b,.572,.123,1.228)
+        if(!mid)continue
+        box(hot,u+s*1.433,y+13.661,b,.186,.044,.731)
+        for(const k of sides){
+          box(rib,u-s*.319,y+13.683,b+k*.461,2.184,.071,.113)
+          if(i<2) {
+            const r=b+2.155+k*.753
+            t.pipe(weld,[u+s*1.43,y+12.487,r-.121],[u+s*1.43,y+12.487,r+.121],.337,10)
+            box(d.service,u+s*1.43,y+12.222,r,.523,.383,.311,.062)
+          }
+          if(fine)for(const q of sides)
+            t.pipe(zinc,[u-s*.319+q*1.02,y+13.699,b+k*.461],[u-s*.319+q*1.02,y+13.745,b+k*.461],.048,6)
+        }
       }
     }
   } else {
     // Valley line observation roof with a stepped drip rail.
     pad(d,x,z,10.7,23.94,y+10.248,y+11.11,1.21,ink,.183)
+    for(const s of sides){
+      const u=x+s*5.007
+      box(d.hull,u,y+11.158,z,.442,.331,21.808,.058)
+      if(mid)t.pipe(brush,[u,y+11.366,z-10.562],[u,y+11.366,z+10.562],.077,fine?12:6)
+    }
     for(let i=-2;i<=2;i++){
       const b=z+4.192*i
       pad(d,x,b,9.811,3.947,y+10.966,y+11.326,.611,d.sheen,.107)
-      if(mid)for(const s of sides)box(d.lip,x+s*1.861,y+11.338,b,.371,.214,3.811)
+      if(mid)for(const s of sides){
+        box(d.lip,x+s*1.861,y+11.338,b,.371,.214,3.811)
+        box(graphite,x+s*4.963,y+11.327,b,.519,.287,.471,.059)
+        if(fine){
+          box(zinc,x+s*4.964,y+11.48,b,.377,.116,.251,.042)
+          box(d.alum,x+s*3.382,y+11.353,b,2.692,.081,.097)
+        }
+      }
     }
     box(d.service,x,y+10.866,z+12.39,7.88,1.21,2.049,.26)
     box(hot,x,y+11.443,z+12.513,4.218,.266,.52)

@@ -52,10 +52,38 @@ for(const file of process.argv.slice(2)){
    samples.push({i,w,ground,entry,target,errors,sills:[...sills],doors:[...doors],blocks:area.barriers,seats:seats.filter(s=>!s.y).map(({x,z,turn,piece:p})=>[p.id,x,z,turn,p.width,p.depth])})
   }
  }
+ // Flood from P1 over real station connections, and then over pairs
+ // of valid bridge mouths. Do not transfer between two disconnected
+ // pieces of the same ward. Independently tally door volume at the end.
+ const visited=new Set([0]),queue=[0]
+ for(let at=0;at<queue.length;at++){
+  for(const {to} of transit.stops[queue[at]].services)if(!visited.has(to)){
+   visited.add(to);queue.push(to)
+  }
+ }
+ const graph=new Map(),live=[],reach=new Set(),pairs=new Map()
+ const link=(a,b)=>{if(!graph.has(a))graph.set(a,[]);graph.get(a).push(b)}
+ const open=a=>{if(!reach.has(a)){reach.add(a);live.push(a)}}
+ let sealed=0
+ for(const [i,,,station,sills] of access){
+  if(station!==null&&station>=0&&visited.has(transit.board[i]))open(i+'/'+station)
+  for(const [walk,room]of sills){
+   if(room<0){sealed++;continue}
+   const a=i+'/'+room,b=pairs.get(walk)
+   if(b===undefined)pairs.set(walk,a)
+   else{link(a,b);link(b,a);pairs.delete(walk)}
+  }
+ }
+ for(let k=0;k<live.length;k++)for(const b of graph.get(live[k])??[])open(b)
+ Object.assign(stats,{sillsBlocked:sealed,halfEdges:pairs.size,stationsLost:transit.stops.length-visited.size,routed:0,unrouted:0})
+ for(const [i,,,,,doors] of access)for(const [,room]of doors){
+  if(reach.has(i+'/'+room))stats.routed++
+  else stats.unrouted++
+ }
  const order=map=>Object.fromEntries([...map].sort((a,b)=>b[1]-a[1]).slice(0,30))
  console.log('by failure',JSON.stringify(order(counts)))
  console.log('by family',JSON.stringify(order(fam)))
  console.log(JSON.stringify(stats))
  if(process.env.SAVE)writeFileSync(file.split('/').at(-1).replace('.json','-feet.json'),JSON.stringify({stats,samples,access}))
- if(process.env.STRICT==='1'&&stats.lost)process.exitCode=1
+ if(process.env.STRICT==='1'&&(stats.lost||stats.unrouted||stats.stationsLost))process.exitCode=1
 }

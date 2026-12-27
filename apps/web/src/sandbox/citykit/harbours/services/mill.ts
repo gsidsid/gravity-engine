@@ -146,7 +146,7 @@ export function billets(d: Yard, x: number) {
 // Opposed guide wheels sit on the long top chord. Their heatshields
 // face the foundry and the smaller gear cover faces the outside.
 export function bogie(d: Yard, x: number, s: number) {
-  const { box,t,mid,fine }=d
+  const { box,mid,fine }=d
   const u=x+s*13.385
   const side=returnWall(d,u,-1314,s < 0 ? -1 : 1)
   box(ink,u,-278.613,-1314,5.59,17.938,430.811,1.313)

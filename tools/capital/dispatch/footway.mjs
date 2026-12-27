@@ -58,6 +58,18 @@ function sweep(a,b,walls){
   }
   return Math.sqrt(best)
 }
+// Undo both horizontal affine columns independently. Unlike a distance
+// along the bridge axis this gives the rendered height at a skewed sill.
+function grade(first,second,width,point){
+  for(const cut of second?[1,-1]:[0]){
+    const m=cut<0?second:first
+    const x=point[0]-m[12],z=point[2]-m[14],det=m[0]*m[10]-m[2]*m[8]
+    const side=(x*m[10]-z*m[8])/det,along=(z*m[0]-x*m[2])/det
+    if(Math.abs(side)>width+tol||Math.abs(along)>50+tol/Math.hypot(m[8],m[10]))continue
+    if(cut*(side*50+along*width)>eps)continue
+    return m[13]+along*m[9]
+  }
+}
 function clip(poly,distance){
   if(!poly.length)return []
   const out=[]
@@ -115,7 +127,8 @@ function noses(data,label,fail){
         else if((z<0)!==(q<0))section.push(l+(r-l)*z/(z-q))
       }
       section.sort((a,b)=>a-b)
-      if(section.length!==4){fail('wall section',label,s,y,section);continue}
+      // Above the 1.032 m median coping only the taller outer rail remains.
+      if(section.length!==(y>1.032?2:4)){fail('wall section',label,s,y,section);continue}
       for(let end=0;end<2;end++){
         const cuts=[...section,...caps[end].flat()].sort((a,b)=>a-b)
         for(let k=1;k<cuts.length;k++){
@@ -297,7 +310,7 @@ function vehiclePaths(city,blocks,p,q){
       const d=(l.x-p[0])*u+(l.z-p[2])*v
       if(d< -11||d>run+11)continue
       const a=[l.x-nose*l.dx,l.y,l.z-nose*l.dz],b=[r.x+nose*r.dx,r.y,r.z+nose*r.dz]
-      segments.push([a,b])
+      segments.push([a,b,[l.x,l.y,l.z]])
     }
     lines.push(segments)
   }
@@ -347,6 +360,28 @@ function audit(file,city,theme){
     match('pier fit',k,at(last,0,50),q)
     const run=Math.hypot(p[0]-q[0],p[2]-q[2])
     if(!(run>0))fail('zero span',k,label)
+    if(lanes)for(const route of lanes)for(const [,,node] of route){
+      const road=grade(first,second,width,node)
+      // A middle-of-curve waypoint can still lie on the ward paving.
+      const a=(node[0]-p[0])*first[2]-(node[2]-p[2])*first[0]
+      const b=(node[0]-q[0])*last[2]-(node[2]-q[2])*last[0]
+      const h=road??(a> -tol?p[1]:b<tol?q[1]:NaN)
+      const error=Math.abs(h-node[1])
+      measure('lane grade',error,k,true)
+      if(!(error<.022))fail('vehicle step',k,fmt(node),h)
+    }
+    for(const [side,path] of paths){
+      for(let i=2;i<path.length-(arm?0:1);i++){
+        const a=path[i-1],b=path[i]
+        for(const t of [.125,.25,.5,.75,.875]){
+          const v=a.map((x,j)=>x+t*(b[j]-x))
+          const d=grade(first,second,width,v)
+          const gap=Math.abs(d-v[1])
+          measure('walking grade '+mode,gap,k,true)
+          if(!(gap<.05)&&mode!==2)fail('walking step',k,label,side,fmt(v),d)
+        }
+      }
+    }
     for(const t of [-1,-.73,0,.73,1]){
       const x=width*t,z=-50*t
       match('gusset',k,at(first,x,z),at(last,x,z))
@@ -395,7 +430,7 @@ function audit(file,city,theme){
     }
   }
 
-for(const [k,row] of walks.entries()){
+  for(const [k,row] of walks.entries()){
     const [x,y,z,u,v,h,width,mode]=row
     if(!modes.includes(String(mode)))continue
     const p=[x,y,z],q=[u,v,h],paved=footway(mode,width)

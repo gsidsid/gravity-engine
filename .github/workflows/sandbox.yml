@@ -1,4 +1,4 @@
-name: Capital sillwork study
+name: Capital railways study
 on:
   workflow_dispatch:
 permissions:
@@ -45,12 +45,30 @@ jobs:
           run-id: 52186002469
           name: aerodrome-${{ matrix.mission }}
           path: aerodrome
-      - name: Sweep
+      - name: Trips
+        if: success() || failure()
+        shell: bash
+        run: |
+          SAVE=1 node tools/capital/dispatch/commute.mjs aerodrome/live.json aerodrome/alternate.json >trips.txt 2>&1;tail -3 trips.txt
+      - name: Access
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/feet.mjs aerodrome/live.json aerodrome/alternate.json >feet.txt;tail -3 feet.txt
+      - name: Bridges
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/footway.mjs aerodrome/live.json aerodrome/alternate.json >footway.txt 2>&1;tail -3 footway.txt
+           THEMES=$name STRICT=0 node tools/capital/dispatch/footway.mjs aerodrome/live.json aerodrome/alternate.json >footway.txt 2>&1;tail -2 footway.txt
+      - name: Service
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          node tools/capital/harbours/smith.mjs port "$name" > manufacture.txt 2>&1 || echo review-fit
+          node tools/capital/harbours/junctions.mjs "$name" primary > joints.txt 2>&1 || echo review-joints
+          node tools/capital/dispatch/airberths.mjs "$name" >airberths.txt 2>&1 || tail -12 airberths.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -59,7 +77,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: sillwork-${{ matrix.mission }}
+          name: railways-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            *-trip.json
