@@ -106,7 +106,7 @@ function bridge(d:Yard,l:Lane) {
     front:[[y+60,y+74,'view',48],[y+80,y+86,'return',49]],
   })
   seat(d,marine,[x-u-42,x+u+42,top-7.8,top-1,z-74,v+11.4],11)
-  seat(d,d.hull,[x-u-40,x+u+40,top-2.03,top+.76,z-72,v+9.3],10.1)
+  seat(d,d.hull,[x-u-39.03,x+u+39.03,top-2.03,top+.76,z-72,v+9.3],10.1)
   staves(d,x-u+.78,y+72.37,v,id,.84)
   const t=x+u-1.74
   screen(d,t,y+72.56,31.23,23.1,v-.37,v+6.65,id===1?rescue:d.lip)

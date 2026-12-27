@@ -1,4 +1,4 @@
-name: Capital seats study
+name: Capital stroke study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -31,51 +25,20 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52082892120
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Inner and outer
+      - name: Glacier
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/network.mjs "$MISSION" live globe json | tee network.txt
-          node tools/capital/orbits/extent.mjs live.json | tee extent.txt
-          node tools/capital/orbits/supports.mjs "$MISSION" saved globe | tee supports.txt
-          node tools/capital/stackskin/rhythm.mjs live.json |tee rhythm.txt
-      - name: Measure active placements
+          node tools/capital/summits/glacier.mjs|tee glacier.txt
+      - name: Lifts
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/tenants/coverage.mjs "$MISSION" | tee coverage.txt
-      - name: Measure service seats
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/tenants/layer-sites.mjs "$MISSION" | tee seats.txt
-      - name: Street gallery and architectural fit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in
-          spaceport) node tools/capital/stackskin/ribbons.mjs | tee ribbons.txt
-            node tools/capital/stackskin/plant.mjs --street | tee crowns.txt ;;
-          snowport) node tools/capital/tenants/layers.mjs alpine,ice,badlands | tee layers.txt ;;
-          dustport) node tools/capital/tenants/gallery.mjs 3 012 badlands,ice,alpine | tee display.txt
-            apps/web/node_modules/.bin/tsc --noEmit -p apps/web | tee types.txt ;;
-          esac
-      - name: Launch sweep
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = "spaceport" ]; then node tools/capital/crown/launch.mjs | tee sweep.txt; fi
+          node tools/capital/orbits/lifts.mjs|tee lifts.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: seats-${{ matrix.mission }}
+          name: stroke
           retention-days: 2
           path: |
             *.txt
