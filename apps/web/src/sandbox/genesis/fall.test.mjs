@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bareness, coldSeason, falls } from './fall.ts'
 import { natives } from './natives.ts'
+import { pack } from './pack.ts'
 
 const kind = (id) => falls[natives.findIndex((s) => s.id === id)]
 
@@ -26,5 +27,18 @@ test('neighbours drop their leaves one after another, and all are nearly bare in
   for (let i = 0; i < 50; i++) {
     assert.equal(bareness(0, i / 50), 0)
     assert.ok(bareness(1, i / 50) > 0.9)
+  }
+})
+
+test('a bare tree has given its room to twigs, and a larch keeps the twigs of its needles', () => {
+  const sticks = (species, bare) => {
+    const { leaves } = pack({ id: 1, species, x: 20, z: 16, height: 14, fullness: 1, fine: false, slot: 0, quads: 1200, world: 4101, leaves: 4096, bare })
+    let n = 0
+    for (let i = 0; i < leaves.count; i++) if (((leaves.table[i * 4 + 3] >>> 14) & 3) === 1) n++
+    return n / leaves.count
+  }
+  for (const id of ['maple', 'larch']) {
+    const k = natives.findIndex((s) => s.id === id)
+    assert.ok(sticks(k, 0) < 0.2 && sticks(k, 0.97) > 0.8, `${id} ${sticks(k, 0)} ${sticks(k, 0.97)}`)
   }
 })
