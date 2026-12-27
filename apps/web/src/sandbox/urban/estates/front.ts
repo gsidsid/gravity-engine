@@ -97,6 +97,9 @@ export function inscription(
   ink: Coating,
   raised = false,
   bold = false,
+  // Additional face projection for the long reading distances of approach
+  // signs. The zinc returns still terminate on the same mounting plane.
+  projection = 0,
 ) {
   const t = g.g,
     [x, y, z] = centre
@@ -121,9 +124,9 @@ export function inscription(
         const [a, b] = normal(i > 0 ? i - 2 : closed ? end - 2 : 0)
         const [c, d] = normal(i < end ? i : closed ? 0 : end - 2)
         const w = (0.5 * s * stroke) / Math.max(0.216, 1 + a * c + b * d)
-        return [cursor + size * (path[i] + w * (a + c)), y + size * (path[i + 1] - 4 + w * (b + d)), z]
+        return [cursor + size * (path[i] + w * (a + c)), y + size * (path[i + 1] - 4 + w * (b + d)), z + (raised ? projection : 0)]
       }
-      const back = (p: V): V => [p[0], p[1], p[2] - 0.041]
+      const back = (p: V): V => [p[0], p[1], z - 0.041]
       for (let i = 0; i < end; i += 2) {
         const a = joint(i, 1),
           b = joint(i + 2, 1),

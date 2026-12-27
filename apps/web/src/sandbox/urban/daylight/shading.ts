@@ -1,11 +1,14 @@
 import { spillDefinitions } from '../media/spill'
 import { deckDefinitions } from '../admiralty/apron/flood'
+import { shelter } from './shelter'
 
 export const cityDefinitions=spillDefinitions+String.raw`
 #ifdef CITY_COVER
 uniform sampler2D citySurvey;
 uniform sampler2D cityRoofs;
 uniform sampler2D cityPosters;
+uniform highp sampler2D cityDepth;
+${shelter}
 ${deckDefinitions}
 
 #ifdef DIFFUSE
@@ -218,12 +221,49 @@ float cityEdge(vec4 page,vec2 xz){
   vec2 uv=abs(xz-page.xy)*page.z;
   return page.z>0.?max(uv.x,uv.y):1.;
 }
+// A height comparison in metres. Shift each tap along the true receiver
+// plane, not the micro-normal of the cladding. This keeps shallow light
+// under the feet of a chair without printing stair steps on the deck.
+vec2 streetLight(vec3 point,vec3 normal) {
+  vec3 face=cross(dFdx(point),dFdy(point));
+  float pitch=streetCentre.w;
+  if(pitch<=0. || dot(normal,streetTowards.xyz)<-.05)return vec2(0.);
+  vec3 p=point-streetCentre.xyz;
+  float d2=dot(p,p);
+  if(d2>46.*46.)return vec2(0.);
+  float mixIn=1.-smoothstep(31.*31.,46.*46.,d2);
+  vec2 q=vec2(dot(p,streetAcross.xyz),dot(p,streetVertical.xyz));
+  vec2 at=(q*streetAcross.w+.5)*vec2(textureSize(cityDepth,0));
+  ivec2 centre=ivec2(floor(at));
+  vec2 f=fract(at)-.5;
+  float here=dot(p,streetTowards.xyz)+streetVertical.w;
+  face*=inversesqrt(max(1.e-25,dot(face,face)));
+  float cosine=dot(face,streetTowards.xyz);
+  vec2 grad=vec2(dot(face,streetAcross.xyz),dot(face,streetVertical.xyz));
+  grad*=-sign(cosine)*pitch/max(.16,abs(cosine));
+  float epsilon=.012+.009*(1.-abs(cosine))+.026*length(grad);
+  float amount=0.,weight=0.;
+  for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+    ivec2 offset=ivec2(i,j);
+    float top=texelFetch(cityDepth,centre+offset,0).r;
+    vec2 stepAt=vec2(offset)-f;
+    float gap=top-here-dot(grad,stepAt);
+    vec2 tent=1.5-abs(stepAt);
+    float w=tent.x*tent.y;
+    weight+=w;
+    amount+=w*smoothstep(epsilon,epsilon+.013,gap);
+  }
+  return vec2(amount/weight,mixIn);
+}
 void cityLight(vec3 point,vec3 normal) {
+  vec2 local=streetLight(point,normal);
+  lumenMeta.b*=1.-nearbyCover(point,normal);
+  float shadow=local.x*local.y;
   vec4 page=canopyNear;
   float row=0., edge=cityEdge(page,point.xz);
   if(edge>.43){page=canopyMid;row=1.;edge=cityEdge(page,point.xz);}
   if(edge>.43){page=canopyFar;row=2.;edge=cityEdge(page,point.xz);}
-  if(edge>.49)return;
+  if(edge>.49){lumenMeta.g*=1.-shadow;return;}
   float fade=1.-smoothstep(.39,.49,edge);
   float pitch=page.w;
   vec3 p=point+normal*(pitch*.78+1.45);
@@ -242,7 +282,8 @@ void cityLight(vec3 point,vec3 normal) {
       vec3 at=p+sun*t;
       float softness=pitch*.49+t*.036+1.;
       float mask=cityCover(cityLevels(at.xz,page,row),at.y,softness);
-      shade=max(shade,mask*(1.-smoothstep(390.,1480.,t)));
+      float skyline=1.-local.y*(1.-smoothstep(75.,134.,t));
+      shade=max(shade,mask*skyline*(1.-smoothstep(390.,1480.,t)));
       if(shade>.985||t>1370.)break;
       t=t*1.47+pitch*.94+2.1;
     }
@@ -250,7 +291,7 @@ void cityLight(vec3 point,vec3 normal) {
   // Other lights remain live. Only the sun and diffuse sky lose energy.
   float weight=fade*mix(1.,.48,smoothstep(10.,80.,pitch));
   float depth=clamp(well*.225+roof*.55,0.,1.);
-  lumenMeta.g*=1.-weight*.94*shade;
+  lumenMeta.g*=1.-max(shadow,weight*.94*shade);
   lumenMeta.b*=1.-weight*.59*depth;
 }
 #endif
@@ -263,7 +304,8 @@ export const cityApply=String.raw`
   #ifdef DIFFUSE
     cityTop(vDiffuseUV,siteP.xz,lumenP.xz,viewDirectionW,gl_FragColor.rgb);
   #endif
-  cityLight(siteP,nCity);
+  vec3 siteNormal=vec3(dot(nCity.xz,cityFrame.xy),nCity.y,dot(nCity.xz,cityFrame.zw));
+  cityLight(siteP,siteNormal);
   terminalFlood(siteP,nCity,viewDirectionW,gl_FragColor.rgb);
   projectionSpill(siteP,nCity,viewDirectionW,gl_FragColor.rgb);
 }

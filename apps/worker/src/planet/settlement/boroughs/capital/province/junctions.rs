@@ -4,8 +4,9 @@
 
 mod cable;
 use super::super::{Grid, Land, Point, Rect, Town, axis_point};
-use super::Block;
-use std::collections::HashMap;
+use super::{Block, Theme};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
 
 const RANGE: f64 = 320.;
 const ROAD: f64 = 9.8;
@@ -231,17 +232,93 @@ fn clear(sky: &Grid, sweep: Rect, a: Rect, b: Rect) -> bool {
     true
 }
 
+// Delay the walk, its physical contact and the associated street leases
+// until the entire component has an actual route into the old city.
+// An abandoned bid must leave neither a floating span nor a collision.
+struct Contract {
+    streets: [usize; 2],
+    walk: [f64; 8],
+    deck: Rect,
+}
+
+// Buy from occupied street mouths outwards. A plateau which would be
+// cheap in isolation still needs an uninterrupted series of commissioned
+// links. Applying one price to the side streets of a district keeps the
+// fringe in ribbons along the trunk, leaving the unserved valleys open.
+fn commission(
+    plots: &[Bench],
+    contracts: &[Contract],
+    blocks: &[Block],
+    served: &[bool],
+    theme: Theme,
+) -> Vec<bool> {
+    let prior = plots.len() - blocks.len();
+    let area = |p: &Bench| 4. * p.r.u * p.r.v;
+    let inner: f64 = plots[..prior].iter().map(area).sum();
+    let viable: f64 = plots[prior..]
+        .iter()
+        .zip(&served[prior..])
+        .filter_map(|(p, &ok)| ok.then(|| area(p)))
+        .sum();
+    // Limits are on the area of the actual purchased streets. Retain
+    // part of the dry shelf at Ice for the broken coast and inlets.
+    let budget = match theme {
+        Theme::Alpine => 1515e6 - inner,
+        Theme::Ice => (viable - 400e6_f64.min(viable * 0.33)).min(1850e6 - inner),
+        _ => 1795e6 - inner,
+    };
+    let mut selected = vec![false; plots.len()];
+    selected[..prior].fill(true);
+    let mut neighbors = vec![Vec::new(); plots.len()];
+    for edge in contracts {
+        let [i, j] = edge.streets;
+        neighbors[i].push(j);
+        neighbors[j].push(i);
+    }
+    let mut offered = selected.clone();
+    let mut next = BinaryHeap::new();
+    let mut extend = |i: usize, queue: &mut BinaryHeap<Reverse<(i64, usize)>>| {
+        for &j in &neighbors[i] {
+            if offered[j] {
+                continue;
+            }
+            offered[j] = true;
+            let b = blocks[j - prior];
+            let terrain = (b.fit.depth - 104.).max(0.) * 12.;
+            let bank = f64::from(b.district.wrapping_mul(0x89d9_2c73) >> 16) / 65535.;
+            let distance = b.reach * if b.front { 0.62 } else { 1. };
+            let price = distance + terrain + 4600. * bank;
+            queue.push(Reverse(((price * 10.).round() as i64, j)));
+        }
+    };
+    for i in 0..prior {
+        extend(i, &mut next);
+    }
+    let mut available = budget;
+    while let Some(Reverse((_, i))) = next.pop() {
+        let cost = area(&plots[i]);
+        if cost > available {
+            continue;
+        }
+        available -= cost;
+        selected[i] = true;
+        extend(i, &mut next);
+    }
+    selected
+}
+
 struct Junctions<'a> {
     plots: Vec<Bench>,
     routes: Network,
     roads: Network,
     reserved: Grid,
+    contracts: Vec<Contract>,
     sky: &'a Grid,
     street: &'a Grid,
 }
 
 impl Junctions<'_> {
-    fn reserve(&mut self, town: &mut Town, span: OptionSpan, mode: Mode, local: bool) {
+    fn reserve(&mut self, span: OptionSpan, mode: Mode, local: bool) {
         let (i, j) = (span.a / 4, span.b / 4);
         let (a, b) = (self.plots[i], self.plots[j]);
         let (sa, sb) = (1 << (span.a % 4), 1 << (span.b % 4));
@@ -293,10 +370,11 @@ impl Junctions<'_> {
             Mode::Lift => GALLERY,
             _ => 4.5,
         };
-        town.capital
-            .walks
-            .push([x, y, z, u, h, v, half, mode as u8 as f64]);
-        town.add(rect, y.max(h) + if drive { 1.4 } else { 6.4 });
+        self.contracts.push(Contract {
+            streets: [i, j],
+            walk: [x, y, z, u, h, v, half, mode as u8 as f64],
+            deck: rect,
+        });
     }
 }
 
@@ -305,11 +383,12 @@ fn key([x, z]: Point) -> (i32, i32) {
 }
 
 pub(super) fn link(
-    blocks: &[Block],
+    blocks: &mut Vec<Block>,
     town: &mut Town,
     sky: &Grid,
     street: &Grid,
     land: &mut Land,
+    theme: Theme,
 ) -> Result<(), String> {
     let prior = town.capital.wards.len();
     let n = prior + blocks.len();
@@ -411,6 +490,7 @@ pub(super) fn link(
         routes,
         roads,
         reserved: Grid::default(),
+        contracts: Vec::with_capacity(n),
         sky,
         street,
     };
@@ -418,7 +498,7 @@ pub(super) fn link(
     // take a narrower pedestrian gallery once all road claims are in.
     for &span in &choices {
         if span.mode == Mode::Highway {
-            links.reserve(town, span, span.mode, false)
+            links.reserve(span, span.mode, false)
         }
     }
     for &span in &choices {
@@ -427,7 +507,7 @@ pub(super) fn link(
         } else {
             span.mode
         };
-        links.reserve(town, span, mode, false);
+        links.reserve(span, mode, false);
     }
     // A deep shaft or splayed walk must join two different districts.
     // Once the street spines are in, buy missing connections to the core
@@ -458,10 +538,10 @@ pub(super) fn link(
     }
     gaps.sort_unstable_by(|(p, a), (q, b)| q.cmp(p).then_with(|| order(a, b)));
     for (_, span) in gaps {
-        links.reserve(town, span, span.mode, false);
+        links.reserve(span, span.mode, false);
     }
     drop(core);
-    cable::connect(&mut links, prior, town, land)?;
+    cable::connect(&mut links, prior, land)?;
     // Keep all previous through services. The tallest lifts only fill
     // missing connections between otherwise unreachable districts.
     //
@@ -499,7 +579,7 @@ pub(super) fn link(
         if a == b || served[a] && served[b] {
             continue;
         }
-        links.reserve(town, span, span.mode, false);
+        links.reserve(span, span.mode, false);
         let root = links.routes.component(a);
         if root == links.routes.component(b) {
             served[root] = served[a] || served[b];
@@ -517,8 +597,36 @@ pub(super) fn link(
             } else {
                 span.mode
             };
-            links.reserve(town, span, mode, true);
+            links.reserve(span, mode, true);
         }
+    }
+    // Preserve purchase order: motorways rely on coherent adjacent
+    // leases. The deployment index is local to this pass. No address or
+    // obstruction is allocated before the connectivity decision.
+    served.fill(false);
+    for i in 0..prior {
+        served[links.routes.component(i)] = true;
+    }
+    let eligible: Vec<_> = (0..n).map(|i| served[links.routes.component(i)]).collect();
+    let selected = commission(&links.plots, &links.contracts, blocks, &eligible, theme);
+    let mut id = prior;
+    blocks.retain(|_| {
+        let keep = selected[id];
+        id += 1;
+        keep
+    });
+    for entry in links.contracts {
+        let [i, j] = entry.streets;
+        if !selected[i] || !selected[j] {
+            continue;
+        }
+        let [_, low, _, _, high, _, _, mode] = entry.walk;
+        if mode == 4. {
+            cable::contacts(town, entry.deck, entry.walk);
+        } else {
+            town.add(entry.deck, low.max(high) + if mode == 0. { 1.4 } else { 6.4 });
+        }
+        town.capital.walks.push(entry.walk);
     }
     Ok(())
 }
