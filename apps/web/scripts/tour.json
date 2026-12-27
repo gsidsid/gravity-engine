@@ -40,26 +40,6 @@
   "film": false
  },
  {
-  "name": "cliff-60",
-  "flight": "meadow",
-  "world": "at=0.6014,-169.5607,300",
-  "on": "land",
-  "eye": [
-   -120,
-   8,
-   -60
-  ],
-  "at": [
-   60,
-   60,
-   60
-  ],
-  "above": true,
-  "fov": 0.95,
-  "wait": 4,
-  "film": false
- },
- {
   "name": "rock-2",
   "flight": "alpine",
   "land": "Rock 2",
@@ -90,31 +70,51 @@
    90
   ],
   "at": [
-   300,
-   60,
-   -240
+   410,
+   150,
+   14
   ],
   "above": true,
   "fov": 0.95,
   "wait": 4
  },
  {
-  "name": "rock-1-close",
+  "name": "rock-1-near",
   "flight": "alpine",
   "world": "at=67.86,40.68,300",
   "on": "land",
   "eye": [
-   -60,
-   4,
+   150,
+   60,
    60
   ],
   "at": [
-   60,
-   14,
-   -40
+   650,
+   160,
+   40
   ],
   "above": true,
   "fov": 0.95,
   "wait": 4
+ },
+ {
+  "name": "rock-2-near",
+  "flight": "alpine",
+  "land": "Rock 2",
+  "on": "land",
+  "eye": [
+   120.5,
+   86.0,
+   -120.0
+  ],
+  "at": [
+   500,
+   20,
+   -450
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4,
+  "film": false
  }
 ]
