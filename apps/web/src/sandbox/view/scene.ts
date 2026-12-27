@@ -5,6 +5,7 @@ import {delivered} from '../optics/nozzles'
 import {liftN} from '../flightdeck/regulation'
 import type {Vibration} from '../transmission'
 import {drawable} from './reveal'
+import {look,sharpen} from './detail'
 import {access, dockTime, selectedStand} from '../berths/operations'
 import {Engine} from '@babylonjs/core/Engines/engine'
 import {climate} from '../light/climate'
@@ -157,6 +158,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  canvas.dataset.lighting=lumen?'traced':'hybrid'
  lumen?.setQuality(params.get('quality')??'balanced')
  if(lumen)lumen.view=Number(params.get('buffer')??0)
+ // `sharpness=1` in the address draws everything until it is too small to see.
+ if(params.has('sharpness'))sharpen(Number(params.get('sharpness')))
  // `glow=off` in the address leaves out the light of lamps in the air.
  if(lumen)lumen.haze.on=params.get('glow')!=='off'
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
@@ -436,6 +439,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    camera.targetScreenOffset.set((hangar?-Math.min(w*.095,115):0)*measure,lab?.07*h*measure:0)
    camera.minZ=.1
   }
+  look(camera.fov,h)
   vessel.root.position.setAll(0)
   vessel.root.rotationQuaternion=hangar?Quaternion.Identity():pose
   vessel.root.setEnabled(hangar||near&&lens.reveal>0)
