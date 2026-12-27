@@ -87,21 +87,23 @@ test('trees are drawn nearest first, and only those out of the picture are left 
   }
 })
 test('single trees of a plain stay in view, and most of a wood gives way to the ground', () => {
-  const n = 600, trees = new Float32Array(n * n * 4), axis = [-1600, 0, 1600]
-  for (let i = 0; i < n * n; i++) trees.set([(i % n) * 5 - 1500, 0, Math.floor(i / n) * 5 - 1500, 12], i * 4)
+  const n = 600, trees = new Float32Array(n * n * 4), axis = [-3200, 0, 3200]
+  for (let i = 0; i < n * n; i++) trees.set([(i % n) * 10 - 3000, 0, Math.floor(i / n) * 10 - 3000, 12], i * 4)
   // Wood on the ground west of the middle, thinning out to none in the east.
   const wood = new Float32Array(9)
   for (let k = 0; k < 9; k++) wood[k] = k % 3 === 2 ? 0 : 1
   const alone = lone(trees, { axis, south: axis, wood }), eye = { x: 0, y: 5, z: 0, gaze: { x: 0, y: 0, z: 1 }, cone: 4 }
-  const seen = Array.from(order(trees, eye, 3900, alone)), kept = new Set(seen.map(Math.floor))
+  const seen = Array.from(order(trees, eye, 9000, alone)), kept = new Set(seen.map(Math.floor))
   const share = (from, to) => {
     let all = 0, some = 0
     for (let i = 0; i < n * n; i++) if (trees[i * 4] >= from && trees[i * 4] < to) { all++; if (kept.has(i)) some++ }
     return some / all
   }
-  assert.ok(share(-1500, -1000) < 0.4, `wood ${share(-1500, -1000)}`)
-  assert.ok(share(1450, 1500) > 0.97, `plain ${share(1450, 1500)}`)
+  assert.ok(share(-3000, -2400) < 0.4, `wood ${share(-3000, -2400)}`)
+  assert.ok(share(2900, 3000) > 0.97, `plain ${share(2900, 3000)}`)
+  // None leaves while the paint below it is still thin.
+  for (let i = 0; i < n * n; i++) if (Math.hypot(trees[i * 4], trees[i * 4 + 2]) < 1290) assert.ok(kept.has(i))
   // Snow buries the crowns that are painted on the ground, so all trees stay.
-  assert.equal(order(trees, { ...eye, snow: 0.05 }, 3900, alone).length, n * n)
+  assert.equal(order(trees, { ...eye, snow: 0.05 }, 9000, alone).length, n * n)
   for (const v of seen.slice(0, 2000)) assert.equal((v % 1) * 8, alone[Math.floor(v)])
 })
