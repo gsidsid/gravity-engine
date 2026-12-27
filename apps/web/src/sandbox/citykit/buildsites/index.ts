@@ -5,6 +5,7 @@ import { casting } from './casting'
 import { crane } from './derrick'
 import { envelope } from './envelope'
 import { erection } from './erection'
+import { rigging } from './rigging'
 import { isConstruction } from './survey'
 import { bench } from './yard'
 
@@ -18,4 +19,5 @@ export function construction(g: Works, theme: PortTheme, f: number, lod: number)
   else if (f === 103) erection(q)
   else envelope(q)
   crane(q)
+  rigging(q)
 }

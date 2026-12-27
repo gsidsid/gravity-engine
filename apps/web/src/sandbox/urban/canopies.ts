@@ -217,7 +217,7 @@ function hang(b: Stand, roof: Hood, x: number, y: number, z: number, w: number) 
   }
 }
 
-function seat(b: Stand, x: number, z: number, w: number, arms: boolean) {
+function seat(b: Stand, x: number, z: number, w: number, arms: boolean, slats = b.fine) {
   const { t, p, fine } = b
   const underside = 0.356
   for (const s of signs) {
@@ -245,15 +245,18 @@ function seat(b: Stand, x: number, z: number, w: number, arms: boolean) {
   }
   t.box(p.frame, [x, underside, z], [w - 0.198, 0.132, 0.467])
   t.beam(p.flank, [x - w * 0.462, 0.756, z - 0.269], [x + w * 0.462, 0.756, z - 0.269], 0.294, 0.068)
-  if (!fine) {
+  if (!slats) {
     t.box(b.seat, [x, 0.431, z], [w, 0.081, 0.529])
     t.box(b.seat, [x, 0.743, z - 0.21], [w, 0.298, 0.064])
     return
   }
-  for (let k = 0; k < 5; k++) t.box(b.seat, [x, 0.429, z + 0.11 * (k - 2)], [w, 0.071, 0.098], 0.011)
+  // Keep the same gaps under a change of inspection budget. Only the
+  // eased corners, armrests and tubular nosing need the closest drawing.
+  for (let k = 0; k < 5; k++)
+    t.box(b.seat, [x, 0.429, z + 0.11 * (k - 2)], [w, 0.071, 0.098], fine ? 0.011 : 0)
   for (let k = 0; k < 3; k++)
-    t.box(b.seat, [x, 0.615 + k * 0.123, z - 0.17 - 0.031 * k], [w, 0.106, 0.073], 0.012)
-  t.pipe(p.rib, [x - w * 0.49, 0.363, z + 0.254], [x + w * 0.49, 0.363, z + 0.254], 0.036, 8)
+    t.box(b.seat, [x, 0.615 + k * 0.123, z - 0.17 - 0.031 * k], [w, 0.106, 0.073], fine ? 0.012 : 0)
+  if (fine) t.pipe(p.rib, [x - w * 0.49, 0.363, z + 0.254], [x + w * 0.49, 0.363, z + 0.254], 0.036, 8)
 }
 
 function grove(b: Stand, s: number) {
@@ -623,13 +626,19 @@ function reader(b: Stand, x: number, z: number) {
 
 function tram(b: Stand, theme: PortTheme, lod: number) {
   tramShell(b.g, theme, lod)
-  for (const [x, w] of [
-    [-2.981, 2.227],
-    [-0.407, 2.11],
-    [2.059, 1.884],
-  ])
-    seat(b, x, -0.238, w, true)
-  reader(b, -6.721, 0.473)
+  // The underseat radiators and ticket reader have their own melt
+  // circuits. Snow still gathers on the unheated outer roof and end caps.
+  const fittings = () => {
+    for (const [x, w] of [
+      [-2.981, 2.227],
+      [-0.407, 2.11],
+      [2.059, 1.884],
+    ])
+      seat(b, x, -0.238, w, true, lod > 0)
+    reader(b, -6.721, 0.473)
+  }
+  if (b.ice) b.g.heatedFloor(fittings)
+  else fittings()
 }
 
 function exchange(b: Stand) {

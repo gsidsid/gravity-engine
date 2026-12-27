@@ -1,4 +1,4 @@
-name: Capital countersills study
+name: Capital brackets views
 on:
   workflow_dispatch:
 permissions:
@@ -9,9 +9,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
+  photographs:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: ["spaceport", "snowport", "dustport"]
+    runs-on: macos-15
+    timeout-minutes: 28
+    env:
+      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1648
+      H: 927
+      VIEWS: command,upper-bridge,landing-control,control-incline,reciprocal,radome,horizon,inland,manifest,carrier,quayside,terminal-rear,liftshop,truss,apron,pads,roofwalk,arcade-left,overwalk,ticketing,outer-hall,utility-high,utility-low,utility-apron,face,concourse,lobby,departure-wide,check-in,glancing,forecourt,crown,grilles,purge,extraction,rooflights,cables,transfer-yard,traverser,lift-leaves,table,fork-main,fork-shoe,fork-edge,soffit,grand,district,c4-ribs,c4-lids,c4-baffle,crane-return,quench,diagonal,assembly,cryo,vaults,flight-lock,stave,court,near,supply,west-gate,cold-gate,flight-gate,gully,rim,far-bank
+      FRAMES: 38
+      CITYLIFE: "add"
+      PICK: "command,upper-bridge,landing-control,control-incline,reciprocal,radome,horizon,inland,manifest,carrier,quayside,terminal-rear,liftshop,truss,apron,pads,roofwalk,arcade-left,overwalk,ticketing,outer-hall,utility-high,utility-low,utility-apron,face,concourse,lobby,departure-wide,check-in,glancing,forecourt,crown,grilles,purge,extraction,rooflights,cables,transfer-yard,traverser,lift-leaves,table,fork-main,fork-shoe,fork-edge,soffit,grand,district,c4-ribs,c4-lids,c4-baffle,crane-return,quench,diagonal,assembly,cryo,vaults,flight-lock,stave,court,near,supply,west-gate,cold-gate,flight-gate,gully,rim,far-bank,build-105,assembly-105,build-103,assembly-103,build-110,assembly-110,lift-form,portico"
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,44 +37,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52108677803
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load upland
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52108677803
-          name: upland-snowport
-          path: upland
-      - name: Entry
-        if: success() || failure()
-        shell: bash
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
-          node tools/capital/orbits/frontdoors.mjs|tee gates.txt
-      - name: Arrivals
-        if: success() || failure()
-        shell: bash
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          node tools/capital/orbits/arrivals.mjs |tee arrivals.txt
-      - name: Types
-        if: success() || failure()
+          cd tools/capital
+          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: countersills
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
-            apps/web/src/sandbox/urban/admiralty/anchorages.json
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2

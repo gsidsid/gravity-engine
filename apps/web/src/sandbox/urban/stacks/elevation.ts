@@ -10,6 +10,7 @@ import { balcony, shelf, frontage } from './gallery'
 import { serviceChase } from './chases'
 import { apartments } from './residential'
 import { formedChannel } from '../../citykit/stackskin/pressing'
+import { workwall } from '../../citykit/stackskin/workwalls'
 
 const lights: Record<Use, number> = {
   homes: tile.windows,
@@ -422,6 +423,7 @@ export function elevation(f: Wall) {
     return staircase(f, f.span, f.l, f.r, f.lo, f.head)
   }
   if (f.cut && f.site.lod) return serviceChase(f)
+  if (workwall(f)) return
   const opening = surround(f)
   if (
     !opening ||

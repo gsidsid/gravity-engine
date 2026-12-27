@@ -3,6 +3,7 @@ import { metal } from '../../port/metalwork'
 import { pad, slab, jamb, intake, beacon, rooms, legend, cast, weld, lamp } from '../fabric/armour'
 import { pilaster, stack, lining } from './tracery'
 import { horizon } from './horizon'
+import { apronWatch } from './apronWatch'
 
 const shale=metal.grit(0x555f60)
 const kaolin=metal.grit(0x8c9086)
@@ -99,7 +100,7 @@ export function citadel(d:Yard) {
   // A recessed vertical register above the arrivals porch.
   slab(d,[0,169,183,176,[12,12,31,31]],72,92,basalt,2.66,lip)
   jamb(d,[0,168,177,171,[11,11,30,30]],90,13,8,kaolin)
-  stack(d,0,92,154,229,109,5,2)
+  apronWatch(d)
   lining(d,0,121,92,145,41,5,service,7)
   slab(d,[0,125,102,25,4],94.05,96.2,cast,.41)
   legend(d,'CONTROL',0,125,96.218,79,11,d.alum)
