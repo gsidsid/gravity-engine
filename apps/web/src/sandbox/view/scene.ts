@@ -183,7 +183,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
  let cockpit:Built<typeof createCockpit>|undefined
  let computers:ReturnType<typeof createShipComputers>|undefined
- let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,beheld=false,screens=0,quiet:number|undefined,lastly=0
+ let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,beheld=false,screens=0
  const globeCanvas=document.createElement('canvas')
  const deckGlobe=instrument(globeCanvas,true)
  for(const [name,region] of Object.entries(pilotRegions)){
@@ -465,7 +465,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     cockpit.root.position.set(a[0]*k,a[1]*k,.11*lens.panel+a[2]*k)
     cockpit.root.rotation.set(lens.angle+r[0]*k,r[1]*k,r[2]*k)
   }
-  const rehearsing=beheld&&!rehearsed&&flight&&ready
+  const rehearsing=beheld&&!rehearsed&&flight
   cockpit?.root.setEnabled(seated||rehearsing)
   floor.setEnabled(hangar)
 
@@ -702,24 +702,24 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // builder finish its initial visible layers while controls are locked.
   // Idle tasks, speculative work and worker queue lengths never enter here.
   const departure=canvas.dataset.launch==='preparing'&&flight&&!!world&&low
-  const prepared=!departure||planetScene?.whole&&(!planetScene.terrain||planetScene.terrain.focused)&&
+  const prepared=!departure||rehearsed&&planetScene?.whole&&(!planetScene.terrain||planetScene.terrain.focused)&&
     (!lumen||lumen.web.complete&&canvas.dataset.shadows==='ready')
   if(!ready&&prepared&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady())){
     delete canvas.dataset.launch
     canvas.dataset.state='ready'
     ready=true
   }
-  if(!rehearsed&&flight&&!seated&&ready&&(!world||planetScene?.whole)){
-    // Once all has been still for a moment. A third of the time, however long a
-    // frame takes, or a slow machine would need many seconds.
-    quiet??=now
-    if(now-quiet>300&&advance(rehearsal??=fitOut(),clamp((now-lastly)/3,4,40))){
+  // Populate the flight deck while the initial survey is streaming. A
+  // first use of these shaders can block even a terrain buffer upload
+  // hundreds of milliseconds later. Drive the rehearsal only after real
+  // draws, so the display textures and the pipeline have been exercised.
+  if(!rehearsed&&flight&&!seated&&(departure||ready)){
+    const slice=departure?9:2
+    if(advance(rehearsal??=fitOut(),slice)){
       rehearsed=true
-      // For tools that time how the pilot sits down.
       canvas.dataset.cockpit='ready'
     }
-  }else quiet=undefined
-  lastly=now
+  }
   const viewport=camera.viewport.toGlobal(w,h)
   const project=(p:Vector3)=>V.Project(p,axes,scene.getTransformMatrix(),viewport)
   const projectWorld=(p:Triple)=>project(from(horizon.project(sub(p,craft.state.position_m))).scale(factor))
