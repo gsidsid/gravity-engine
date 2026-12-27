@@ -1,6 +1,6 @@
 import { tile } from '../../port/kit'
 import { type V, X, Y, Z, tilt } from '../../vessel/geometry'
-import { type Site, both, hall, ribbon } from '../valley/frame'
+import { type Site, both, ribbon, serviceBay } from '../valley/frame'
 import { intake } from '../valley/inlets'
 import { cast, feed, girder, lookout, panes, stage } from './casting'
 import { receiving } from './door'
@@ -12,7 +12,7 @@ import { chiller, manifold } from './works'
 // end is a double-sided lift. Between them is a full height loading void.
 // The return tracks go through a lower diaphragm behind the clearance.
 export function gantry(b: Site) {
-  const { t, p, ice, mid, fine } = b
+  const { t, p, ice, dry, mid, fine } = b
   cast(
     b,
     [b.retaining, b.brick, p.frame, panes(p.flank), p.trim],
@@ -25,6 +25,7 @@ export function gantry(b: Site) {
       [73, -108, -81, -39, 23, 3],
     ],
     b.zinc,
+    'rail',
   )
   cast(
     b,
@@ -32,65 +33,71 @@ export function gantry(b: Site) {
     [
       [0, 58, 128, -41, 29, 5],
       [14, 61, 128, -41, 29, 5],
-      [46, 80, 116, -32, 17, 4],
-      [82, 90, 119, -29, 12, 4],
-      [97, 86, 124, -31, 15, 5],
-      [104, 86, 124, -31, 15, 5],
+      [46, 79, 122, -35, 22, 4],
+      [82, 79, 122, -35, 22, 4],
+      [97, 83, 118, -31, 18, 4],
+      [104, 85, 116, -30, 16, 4],
     ],
     p.dark,
-  )
-  // Both shells taper towards the free ends. The main girders pass into
-  // full-height bearing seats beyond the edges of the loading void.
-  hall(
-    b,
-    [b.zinc, b.brick, p.rib],
-    [
-      [-111, 51, 67, -36, 23],
-      [-45, 48, 61, -26, 18],
-      [52, 48, 61, -26, 18],
-      [104, 60, 72, -30, 22],
-    ],
+    'hoist',
     true,
-    2.64,
   )
-  hall(
+  // A pair of level box girders with aligned bearing seats. Web members
+  // travel one panel horizontally for each panel they rise. A separate
+  // west abutment connects the head track to the entrance building.
+  cast(
     b,
-    [p.rib, p.frame, p.trim],
+    [b.brick, p.frame],
     [
-      [-120, 65, 79, -27, 16],
-      [-58, 83, 92, -24, 13],
-      [57, 85, 95, -24, 13],
-      [112, 83, 96, -27, 16],
+      [69, -113, -83, -31, 19, 3],
+      [83, -113, -83, -31, 19, 3],
+      [94, -110, -85, -29, 17, 3],
     ],
+    p.dark,
+    'hoist',
+  )
+  cast(
+    b,
+    [p.frame, b.brick, p.rib],
+    [
+      [48, -93, 93, -26, 18, 2.5],
+      [51, -93, 93, -26, 18, 2.5],
+      [59, -93, 93, -26, 18, 2.5],
+      [61, -93, 93, -26, 18, 2.5],
+    ],
+    b.zinc,
+    'rail',
+  )
+  cast(
+    b,
+    [p.frame, p.rib, p.flank],
+    [
+      [84, -99, 98, -24, 13, 2.7],
+      [87, -99, 98, -24, 13, 2.7],
+      [93, -99, 98, -24, 13, 2.7],
+      [95, -98, 97, -23, 12, 2.7],
+    ],
+    b.zinc,
+    'rail',
     true,
-    2.18,
   )
   for (const z of [-21, 11])
-    for (const [a, y, c, h] of [
-      [-92, 62, -63, 86],
-      [-63, 86, -41, 56],
-      [-41, 56, -14, 87],
-      [-14, 87, 7, 57],
-      [7, 57, 31, 87],
-      [31, 87, 51, 58],
-      [51, 58, 76, 88],
-      [76, 88, 95, 66],
-    ])
-      t.beam(ice ? p.trim : b.zinc, [a, y, z], [c, h, z], 3.22, y < h ? 3.76 : 3.09)
-  receiving(b, 'OVERPASS', -100, 32, 45, 18.8, 13)
-  if (!mid) return
-  transfer(b)
-  for (const u of [-41, 7, 51]) {
-    t.pipe(p.frame, [u, 60, -25], [u, 60, 15], 3.26, fine ? 18 : 9)
-    t.pipe(p.trim, [u, 60, 14], [u, 60, 16], 2.44, fine ? 18 : 9)
-  }
-  ribbon(b, tile.ribbon, [-44, 52.51, 18], [49, 52.51, 18], 5.17, 1.11)
-  girder(b, [-42, 87, 13.32], [54, 88, 13.32], 4.86, 0.699, 14, p.flank)
+    for (let i = 0; i < 8; i++) {
+      const x = -100 + 25 * i
+      t.beam(ice ? p.trim : b.zinc, [x, i % 2 ? 85 : 60, z], [x + 25, i % 2 ? 60 : 85, z],
+        3.22, i % 2 ? 3.09 : 3.76, mid ? 0.39 : 0)
+      if (mid && i % 2) {
+        t.box(p.frame, [x, 84, z], [8.63, 4.65, 5.21], 0.67)
+        t.pipe(b.rail, [x, 84, z - 3.37], [x, 84, z + 3.37], 1.57, fine ? 16 : 8)
+      }
+    }
+  // The suspended load spreader stays visible in the long approach view.
   for (const z of [-19, 11]) {
-    t.box(p.frame, [1, 47.65, z], [99, 2.84, 2.41])
-    t.box(b.rail, [1, 46.51, z], [99.52, 1.12, 4.16])
-    t.box(p.trim, [-19, 44, z], [14.6, 4.57, 7.4], fine ? 0.74 : 0)
-    for (const s of both) t.pipe(b.rail, [-19 + s * 4, 43, z], [-19 + s * 4, 20, z], 0.218, 7)
+    t.box(p.frame, [1, 47.65, z], [151, 2.84, 2.41])
+    t.box(b.rail, [1, 46.51, z], [151.52, 1.12, 4.16])
+    t.box(p.trim, [-19, 44, z], [14.6, 4.57, 7.4], mid ? 0.74 : 0)
+    for (const s of both)
+      t.pipe(b.rail, [-19 + s * 4, 43, z], [-19 + s * 4, 20, z], mid ? 0.218 : 0.48, 8)
   }
   t.box(p.dark, [-19, 43, -4], [10.7, 4.48, 37])
   t.box(b.lamp, [-19, 41, -4], [7.3, 0.52, 23])
@@ -107,14 +114,54 @@ export function gantry(b: Site) {
   )
   t.box(b.brick, [-19, 19.82, 15], [12.67, 3.33, 1.62])
   t.box(b.signal, [-19, 20.11, 15.84], [10.93, 0.296, 0.173])
+  // The east lift runs on continuous guides. Each district protects its
+  // drum and sheaves differently without projecting into the rail span.
+  for (const x of [86, 114]) {
+    t.box(p.frame, [x, 71, 22], [5.37, 55.23, 8.64], 1.21)
+    t.box(b.rail, [x, 70, 26.31], [1.84, 51.41, 1.46], 0.39)
+    if (fine)
+      for (const y of [51, 68, 85]) {
+        t.box(b.zinc, [x, y, 26], [6.42, 2.74, 3.57], 0.36)
+        t.box(b.lamp, [x, y, 27.76], [2.96, 0.37, 0.47])
+      }
+  }
+  if (ice) {
+    t.box(p.shell, [100, 92, 24], [36.87, 12.53, 18.89], 1.63)
+    t.box(b.fire, [100, 88, 33.19], [29.87, 0.42, 0.84])
+    if (mid) ribbon(b, tile.shutter, [89, 89, 33.4], [111, 89, 33.4], 6.27, 0.83)
+  } else {
+    t.pipe(p.rib, [84, 91, 25], [116, 91, 25], 5.73, fine ? 40 : 20)
+    if (dry) t.box(p.trim, [100, 98, 25], [39.6, 3.54, 22.43], 1.07)
+    if (mid) {
+      for (const x of [89, 100, 111]) {
+        t.pipe(b.zinc, [x - 0.83, 91, 25], [x + 0.83, 91, 25], 6.37, fine ? 40 : 20)
+        if (dry) t.box(b.brick, [x, 92, 31], [2.36, 11.74, 4.57], 0.72)
+      }
+      if (fine)
+        for (const x of [91, 93, 95, 97, 103, 105, 107, 109])
+          t.pipe(b.rail, [x, 91, 25], [x + 0.79, 91, 25], 5.91, 32)
+    }
+  }
+  receiving(b, 'OVERPASS', -100, 32, 45, 18.8, 13)
+  if (!mid) return
+  transfer(b)
+  for (const u of [-50, 0, 50]) {
+    t.pipe(p.frame, [u, 60, -25], [u, 60, 15], 3.26, fine ? 20 : 12)
+    t.pipe(p.trim, [u, 60, 14], [u, 60, 16], 2.44, fine ? 20 : 12)
+  }
+  ribbon(b, tile.ribbon, [-44, 52.51, 18], [49, 52.51, 18], 5.17, 1.11)
+  girder(b, [-42, 87, 13.32], [54, 87, 13.32], 4.86, 0.699, 14, p.flank)
   ribbon(b, tile.vent, [114, 5, -41], [72, 5, -41], 6.81, 1.46)
   lookout(b, 67, 120, 4, 29, 6.98)
   for (const x of [-108, -88]) intake(b, x, 35, 26, 11.3, 10.64)
   ribbon(b, tile.glazing, [-119, 37, -35], [-119, 37, 18], 9.17, 1.12)
-  for (const z of [-21, -4, 10]) {
-    t.beam(p.trim, [91, 24, z], [111, 94, z], 3.82, 4.85)
-    t.beam(b.zinc, [113, 32, z], [122, 89, z], 1.32, 2.08)
+  serviceBay(b, 'rigging', [75, 16, 29], [103, 16, 29], 8.65, 1.64)
+  for (const x of [94, 106]) {
+    t.pipe(p.frame, [x, 44, 29.92], [x, 91, 29.92], 0.54, 8)
+    t.box(b.zinc, [x, 44.7, 29], [3.2, 2.34, 4.81], 0.46)
   }
+  t.box(b.brick, [100, 64, 27], [27.63, 7.21, 10.88], 1.07)
+  ribbon(b, tile.glazing, [90, 62, 32.43], [110, 62, 32.43], 4.17, 1.16)
   if (!fine) return
   stage(b, 68, 117, 2.61, 29)
   stage(b, -116, -81, 49, 26)
@@ -139,8 +186,8 @@ export function gantry(b: Site) {
       t.pipe(p.frame, [x, 21, z], [x, 24, z], 0.698, 9)
     }
   for (const x of [-66, -39, -12, 16, 44, 72]) {
-    t.beam(p.dark, [x, 86, -20], [x, 86, 13.29], 2.11, 1.97)
-    t.box(b.signal, [x, 84.95, -5], [0.47, 0.55, 24])
+    t.beam(p.dark, [x, 84.58, -20], [x, 84.58, 13.29], 2.11, 1.97)
+    t.box(b.signal, [x, 83.51, -5], [0.47, 0.55, 24])
   }
 }
 
@@ -152,37 +199,86 @@ export function stator(b: Site) {
     b,
     [b.retaining, p.frame, panes(b.zinc), p.rib],
     [
-      [0, -100, 92, -56, 41, 5],
-      [9, -100, 92, -56, 41, 5],
-      [17, -92, 88, -49, 41, 4],
-      [24, -92, 88, -49, 41, 4],
+      [0, -100, 100, -56, 41, 5],
+      [9, -100, 100, -56, 41, 5],
+      [17, -98, 98, -49, 41, 4],
+      [24, -98, 98, -49, 41, 4],
       [28, -86, 83, -46, 38, 3],
     ],
     b.zinc,
+    'quench',
   )
   cast(
     b,
     [b.brick, p.frame, p.trim],
     [
-      [22, 30, 95, -47, 32, 5],
-      [39, 35, 100, -44, 35, 4],
-      [61, 60, 97, -39, 28, 4],
-      [66, 59, 94, -40, 26, 3],
+      [22, 30, 97, -47, 33, 5],
+      [39, 32, 95, -44, 31.75, 4],
+      [61, 36, 91, -39, 28, 4],
+      [66, 39, 89, -37, 26, 3],
     ],
     p.rib,
+    'quench',
+    true,
   )
   cast(
     b,
-    [p.frame, p.flank],
+    [p.frame, p.flank, p.rib],
     [
-      [13, -99, -69, -38, 30, 4],
-      [31, -92, -58, -30, 20, 3],
-      [69, -78, -58, -24, 12, 3],
+      [13, -96, -56, -38, 30, 4],
+      [31, -93, -58, -30, 20, 3],
+      [62, -90, -58, -28, 17, 3],
+      [69, -87, -60, -24, 12, 3],
     ],
     p.dark,
+    'air',
+    true,
   )
+  // The winding rests on two aligned bearing shoes cast into the plinth.
+  // Keep both the feed trench and the 56 m clear bore open front to back.
+  for (const s of both) {
+    const x = -16 + s * 34
+    t.box(b.retaining, [x, 31, 11], [17.59, 12.97, 42.36], 2.16)
+    t.box(p.frame, [x, 40, 10], [13.48, 13.53, 28.14], 1.34)
+    t.box(ice ? p.shell : b.zinc, [x, 46, 15], [11.65, 5.31, 15.23], 0.92)
+    if (mid) {
+      for (const d of both) {
+        const u = x + 4.56 * d
+        t.pipe(p.rib, [u, 31, 24], [u, 43, 24], 1.61, fine ? 20 : 10)
+        t.box(b.brick, [u, 43, 23.2], [4.12, 3.78, 7.56], 0.64)
+        if (fine) {
+          t.pipe(b.rail, [u, 43, 26.91], [u, 43, 27.63], 1.32, 12)
+          t.pipe(p.trim, [u, 43, 27.38], [u, 43, 27.84], 0.76, 8)
+        }
+      }
+      t.box(p.rib, [x, 32, 32], [9.58, 4.6, 1.39], 0.32)
+      t.box(b.signal, [x, 32.7, 32.54], [7.1, 0.47, 0.63])
+    }
+  }
+  // The rectifier faces the loading side. A desert grid shakes grit
+  // out through vertical slots. Ice keeps the buses inside a heated
+  // cabinet, while the wet site drains open-faced porcelain insulators.
+  if (ice) {
+    t.box(p.shell, [48, 51, 32], [21.48, 25.4, 9.16], 1.49)
+    t.box(b.brick, [48, 63, 33], [24.12, 4.57, 11.26], 0.73)
+    t.box(b.fire, [48, 61.9, 38.51], [17.79, 0.46, 0.73])
+    if (mid) serviceBay(b, 'relay', [39, 41, 36.58], [57, 41, 36.58], 18.2, 1.61)
+  } else if (dry) {
+    for (const x of [39, 44, 49, 54, 59])
+      t.box(b.brick, [x, 49, 34], [2.84, 25.67, 10.48], 0.8)
+    t.box(p.trim, [49, 59, 36], [25.67, 2.76, 13.51], 0.86)
+    if (mid) stage(b, 38, 60, 36.67, 38.24)
+  } else {
+    t.box(p.frame, [49, 55, 34], [26.74, 3.9, 10.16], 0.68)
+    for (const x of [40, 49, 58]) {
+      t.pipe(b.rail, [x, 31, 37], [x, 59, 37], 1.68, fine ? 20 : 12)
+      t.box(b.zinc, [x, 33, 35], [5.87, 6.94, 9.55], 0.73)
+      if (mid)
+        for (const y of [40, 43, 46, 49, 52]) t.pipe(p.flank, [x, y, 37], [x, y + 0.83, 37], 2.63, 12)
+    }
+  }
   const centre: V = [-16, 67, -6]
-  const n = fine ? 80 : mid ? 36 : 12
+  const n = fine ? 96 : mid ? 64 : 32
   t.turn(
     dry ? b.brick : p.flank,
     centre,
@@ -283,14 +379,11 @@ export function stator(b: Site) {
     t.pipe(b.rail, at(38, 18.21), at(38, 18.57), 0.68, 8)
     t.pipe(b.signal, at(38, 18.48), at(38, 18.62), 0.31, 10)
   }
-  for (const u of [-59, 27]) {
-    const v = u < 0 ? -37 : 5
-    t.beam(p.frame, [u, 19, 27], [v, 42, 10], 7.45, 9.86)
-    t.beam(ice ? p.trim : b.retaining, [u, 20, 31], [v, 42, 13], 2.91, 3.44)
-    t.box(b.zinc, [u, 24, 24], [13.58, 11.32, 21.21])
-  }
   lookout(b, -79, -16, 3.42, 41, 6.17)
-  ribbon(b, tile.vent, [68, 49, 31.75], [89, 49, 31.75], 6.21, 1.47)
+  serviceBay(b, 'relay', [-93, 2.37, 41], [-82, 2.37, 41], 9.43, 1.84)
+  ribbon(b, tile.vent, [-86, 39, 20], [-66, 39, 20], 16.81, 1.69)
+  if (fine) stage(b, -87, -65, 38.51, 20)
+  ribbon(b, tile.vent, [68, 47.1, 31.75], [89, 47.1, 31.75], 6.21, 1.47)
   ribbon(b, tile.offices, [78, 18, -49], [-81, 18, -49], 4.43, 1.22)
   for (const x of [68, 81]) {
     feed(
