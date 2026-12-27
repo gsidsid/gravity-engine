@@ -506,6 +506,8 @@ pub struct Land<'a> {
 /// The large form at one place, before water.
 struct Base {
     n: V,
+    /// Regional uplift at this exact point, including authored places.
+    gain: Option<Grad>,
     /// Share of the full height, and the same with crests worn wider.
     up: Grad,
     worn: Grad,
@@ -675,14 +677,16 @@ impl Land<'_> {
             flank = wet * valleys.flank * self.relief_m;
         }
         let full = up.v;
-        if let Some(globe) = self.globe {
+        let gain = self.globe.map(|globe| {
             let gain = globe.gain(self.seed, self.radius_m, field);
             let gain = self.places.gain(field, self.radius_m, gain);
             up = up.times(gain);
             wide = wide.times(gain);
             flank *= gain.v;
-        }
+            gain
+        });
         Base {
+            gain,
             n,
             full: full + lift.v,
             up: up.plus(lift),
@@ -1099,12 +1103,12 @@ impl Land<'_> {
     /// leans gently. With little rain no valley cuts into that plain again. Only
     /// single hills of hard rock still stand on it. Mountains that still rise keep
     /// their shape.
-    fn planed(&self, field: V, up: Grad, height: Grad, spacing: f64) -> (Grad, f64, f64) {
-        let Some(globe) = self.globe.filter(|_| self.dry > 0.) else {
+    fn planed(&self, field: V, base: &Base, height: Grad, spacing: f64) -> (Grad, f64, f64) {
+        let (Some(globe), Some(gain)) = (self.globe.filter(|_| self.dry > 0.), base.gain) else {
             return (height, 1., 0.);
         };
-        let gain = globe.gain(self.seed, self.radius_m, field);
-        let gain = self.places.gain(field, self.radius_m, gain).v;
+        let up = base.up;
+        let gain = gain.v;
         let rises = ramp(gain, 0.2, 0.5) * globe.young(self.seed, self.radius_m, field);
         let old = self.dry * (1. - rises);
         if old == 0. {
@@ -1123,10 +1127,17 @@ impl Land<'_> {
     }
 
     /// Everything that shapes the land on a large scale, before rivers.
-    fn rough(&self, memo: &mut Memo, field: V, plain: f64, spacing: f64) -> Rough {
+    fn rough(
+        &self,
+        memo: &mut Memo,
+        field: V,
+        plain: f64,
+        spacing: f64,
+        centre_fire: Option<Fire>,
+    ) -> Rough {
         let s = self.shape;
         let (height, water, mut base) = self.watered(memo, field, spacing);
-        let (mut height, left, worn) = self.planed(field, base.up, height, spacing);
+        let (mut height, left, worn) = self.planed(field, &base, height, spacing);
         let mut crest = water.crest * left;
         if worn > 0. {
             base.up = base.up.scale(left);
@@ -1139,7 +1150,7 @@ impl Land<'_> {
             // A memo keeps them for views of any kind.
             let seen = std::mem::take(&mut memo.valleys.asked_m);
             let form = |at: V| self.watered(memo, at, glacier::COARSE * self.range_m).0;
-            let work = glaciers.carve(self, &mut paths, field, height, spacing, form);
+            let work = glaciers.carve(self, &mut paths, field, (height, base.gain), spacing, form);
             memo.valleys.asked_m = seen;
             memo.paths = paths;
             height = height.plus(work.by);
@@ -1174,7 +1185,7 @@ impl Land<'_> {
             };
             let ask: Option<&dyn Fn(V) -> Fire> = self.globe.is_some().then_some(&fire);
             let near = self.globe.is_none() || {
-                let here = fire(field);
+                let here = centre_fire.unwrap_or_else(|| fire(field));
                 plains = Plains::at(self.seed, field, here);
                 here.near
             };
@@ -1746,8 +1757,22 @@ impl Land<'_> {
         memo: &mut Memo,
         field: V,
         plain: f64,
+        covers: [f64; 2],
+        spacing: f64,
+    ) -> Ground {
+        self.ground_at(memo, field, plain, covers, spacing, None)
+    }
+
+    /// The survey has already looked up fire at `field`. River and lava
+    /// probes away from this centre always measure their own.
+    pub(super) fn ground_at(
+        &self,
+        memo: &mut Memo,
+        field: V,
+        plain: f64,
         [open, bedded]: [f64; 2],
         spacing: f64,
+        centre_fire: Option<Fire>,
     ) -> Ground {
         let s = self.shape;
         let Rough {
@@ -1762,7 +1787,7 @@ impl Land<'_> {
             tint,
             carved,
             worn,
-        } = self.rough(memo, field, plain, spacing);
+        } = self.rough(memo, field, plain, spacing, centre_fire);
         let carved = s.glaciers.as_ref().zip(carved);
         let up = base.up;
         let mut valley = river::Valley::default();
@@ -1772,7 +1797,7 @@ impl Land<'_> {
             let seen = std::mem::take(&mut memo.valleys.asked_m);
             let form = |at: V| {
                 let plain = (self.plain)(at);
-                self.rough(memo, at, plain, wide).height.v + plain
+                self.rough(memo, at, plain, wide, None).height.v + plain
             };
             valley = rivers.valley(self, &mut net, field, spacing, form);
             memo.valleys.asked_m = seen;
@@ -1905,7 +1930,7 @@ impl Land<'_> {
             // flank of a volcano and ground under plants hold none.
             let wide = 2. * dunes.largest_m;
             let (land, _, large) = self.watered(memo, field, wide);
-            let mut land = self.planed(field, large.up, land, wide).0;
+            let mut land = self.planed(field, &large, land, wide).0;
             let mut supply = open * (1. - ramp(lava, 0., 0.05 * self.relief_m));
             let mut fine = old;
             if let Some((_, carved)) = &carved {
