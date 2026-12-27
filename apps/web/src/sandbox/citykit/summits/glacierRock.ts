@@ -9,31 +9,63 @@ import { basalt, trench, marine, seal, nickel, rescue, sodium } from './section'
 // The quarry is a series of surveyed vertical sections through the same
 // rock body. Only the exposed stone has bedding and faults. Three saw cuts
 // leave continuous side walls, rear faces and an actual horizontal soffit.
-type Section = [x:number, spring:number, nose:number, high:number, fore:number, aft:number]
+type Section = [x:number, spring:number, nose:number, fore:number, aft:number]
 const [west,centre,east]=lanes
-const cut=(lane:Lane,x:number,h:number,a:number,b:number):Section=>[x,lane.roof,lane.rock,h,a,b]
+const cut=(lane:Lane,x:number,a:number,b:number):Section=>[x,lane.roof,lane.rock,a,b]
 const sections:Section[]=[
-  // The long western shoulder rises out of the two gorge walls. The
-  // freestanding weather ledge is hewn into it, above the freight lock.
-  [-1940,22,-1156,377,-1357,-1518],
-  cut(west,west.left,551,-1382,-1543),
-  cut(west,-1744,701,-1331,-1508),
-  cut(west,-1639,753,-1345,-1472),
-  cut(west,-1556,712,-1327,-1522),
-  cut(west,west.right,799,-1317,-1540),
-  [-1334,214,-983,705,-1237,-1512],
-  cut(centre,centre.left,807,-1291,-1532),
-  cut(centre,-1157,861,-1341,-1508),
-  cut(centre,-1071,920,-1372,-1471),
-  cut(centre,-971,772,-1277,-1522),
-  cut(centre,centre.right,654,-1292,-1526),
-  [-812,163,-1008,457,-1344,-1488],
-  cut(east,east.left,471,-1385,-1586),
-  cut(east,-652,399,-1347,-1493),
-  cut(east,-561,388,-1403,-1519),
-  cut(east,-476,305,-1453,-1559),
-  cut(east,east.right,257,-1419,-1592),
-  [-252,-15,-1218,87,-1409,-1564],
+  [-1940,22,-1156,-1357,-1518],
+  cut(west,west.left,-1312,-1543),
+  cut(west,-1744,-1237,-1508),
+  cut(west,-1639,-1282,-1472),
+  cut(west,-1556,-1223,-1522),
+  cut(west,west.right,-1215,-1540),
+  [-1334,214,-983,-1361,-1512],
+  cut(centre,centre.left,-1271,-1532),
+  cut(centre,-1157,-1323,-1508),
+  cut(centre,-1071,-1287,-1471),
+  cut(centre,-971,-1161,-1522),
+  cut(centre,centre.right,-1245,-1526),
+  [-812,163,-1008,-1332,-1488],
+  cut(east,east.left,-1344,-1586),
+  cut(east,-652,-1272,-1493),
+  cut(east,-561,-1360,-1519),
+  cut(east,-476,-1368,-1559),
+  cut(east,east.right,-1329,-1592),
+  [-252,-15,-1218,-1384,-1564],
+]
+
+// Follow the actual breaks in the crest independently of the gate axes.
+// The west bench ends at a steep couloir between the two galleries. Across
+// it a single rising slab exposes a long broken face over the flight lock.
+// Its eastern end drops sharply to a scree field behind the cold dock.
+type Profile = [station:number,value:number][]
+const crestLine:Profile=[
+  [-1940,386],[-1891,459],[-1872,526],[-1817,555],[-1797,632],
+  [-1734,649],[-1697,680],[-1667,669],[-1590,707],[-1526,713],
+  [-1452,744],[-1439,762],[-1408,753],[-1384,674],[-1334,593],
+  [-1299,633],[-1280,722],[-1243,737],[-1223,814],[-1176,807],
+  [-1108,852],[-1071,855],[-1017,904],[-973,897],[-958,801],
+  [-934,786],[-912,663],[-856,586],[-812,464],[-759,417],
+  [-694,443],[-659,434],[-637,371],[-567,332],[-522,347],
+  [-466,293],[-427,287],[-389,237],[-351,225],[-332,147],[-252,87],
+]
+
+// The cooling joints continue down the face, crossing the inclined beds.
+// Each block has a shallow weathered side and a sharper break on the
+// exposed edge. Irregular spacing keeps the cuts legible from a distance.
+const jointsAcross:Profile=[
+  [-2000,0],[-1857,12],[-1828,38],[-1802,-21],[-1782,19],
+  [-1686,44],[-1660,-36],[-1638,-52],[-1556,3],[-1531,-16],
+  [-1498,49],[-1416,68],[-1388,-5],[-1363,-43],[-1319,-56],
+  [-1287,27],[-1239,36],[-1217,-7],[-1122,-39],[-1099,-19],
+  [-1083,4],[-1064,-18],[-1015,47],[-942,64],[-918,8],
+  [-837,-38],[-782,4],[-691,14],[-657,37],[-601,-44],
+  [-546,-12],[-519,21],[-430,6],[-373,27],[-326,-16],[-220,0],
+]
+const beds:Profile=[
+  [-140,0],[113,12],[127,-14],[219,11],[278,29],[295,-31],
+  [346,-17],[373,-20],[449,17],[486,25],[503,-18],[574,-8],
+  [632,13],[656,-23],[687,-17],[731,18],[743,-9],[842,8],[911,0],
 ]
 
 // The rise is sampled independently of lithology. A vein can traverse
@@ -65,6 +97,14 @@ function hash(x:number,y:number){
   return ((k^(k>>>16))>>>0)/2147483648-1
 }
 const mix=(a:number,b:number,t:number)=>a+(b-a)*t
+function level(line:Profile,x:number){
+  if(x<=line[0][0])return line[0][1]
+  for(let i=1;i<line.length;i++)if(x<=line[i][0]){
+    const [a,low]=line[i-1],[b,high]=line[i]
+    return mix(low,high,(x-a)/(b-a))
+  }
+  return line[line.length-1][1]
+}
 function field(x:number,y:number){
   const i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j
   return mix(mix(hash(i,j),hash(i+1,j),u),mix(hash(i,j+1),hash(i+1,j+1),u),v)
@@ -78,19 +118,22 @@ function fault(x:number,y:number){
     1-Math.abs(slip+427)/47,1-Math.abs(x-.24*y+1432)/24)
 }
 
-// The long stretch from the last bedding plane to the high point used
-// to be a single smooth ramp. Windward and leeward cornices break up
-// at different intervals. They cannot exceed either endpoint's survey.
+// The windward side exposes the abrupt break under the cap. Snow
+// accumulates in its lee. Keep both profiles strictly inside the rise
+// and run of the two ends, including where a narrow saddle crosses them.
+const lip=[0,.32,.47,.55,.83,.926]
+const snowShelf=[0,.14,.238,.514,.69,.861]
 function shoulder(base:V,peak:V) {
   const [x,y,z]=base
   const points=[base]
+  const course=z>peak[2]?lip:snowShelf
   for(let j=1;j<6;j++){
     const t=j/6,w=x===-1940||x===-252?0:4*t*(1-t)
     const q=mix(z,peak[2],t)
-    const shear=field((x+.4*q)/38,(q-.47*x)/31)
-    const chip=field((x-.36*q)/17,(q+.32*x)/15)
-    const run=t+w*(.047*shear+.025*chip)
-    const rise=t+w*(.038+.122*shear-.091*chip)
+    const shear=field((x+.24*q)/53,(q-.26*x)/47)
+    const chip=field((x-.36*q)/19,(q+.32*x)/16)
+    const run=t+w*(.042*shear+.031*chip)
+    const rise=w?course[j]+w*(.023*shear-.016*chip):t
     points.push([x,mix(y,peak[1],rise),mix(z,peak[2],run)])
   }
   return points
@@ -104,10 +147,15 @@ function slice(a:Section,b:Section,t:number,lane?:Lane):Slice {
   const x=at(0),spring=at(1),z=at(2)
   const recess=excavations.find(q=>x>=q.left&&x<=q.right)
   const scale=field(x/117,2.71), rake=field(x/41,-4.173)
-  const crown=at(3)+46*scale+23*rake+9.3*field(x/16,5.94)-38*fault(x,at(3))
-  const high=Math.min(925+2.7*field(x*.07,1.1),Math.max(recess?recess.top+104:spring+78,crown))
-  const near=Math.max(recess?recess.top+52:spring+29,high-47-32*field(x/74,-2.41))
-  const far=Math.max(spring+25,high-69-39*field(x/112,7.44))
+  const crown=level(crestLine,x)+9.7*scale+6.3*rake+4.1*field(x/13,5.94)
+  const high=Math.max(recess?recess.top+100:spring+83,crown)
+  const near=Math.max(recess?recess.top+43:spring+36,high-54-21*field(x/74,-2.41))
+  const far=Math.max(spring+41,high-78-35*field(x/112,7.44))
+  // Carry the bedding out past the cut returns for several columns.
+  // This prevents a high, thin triangle at the first natural edge
+  // where the fixed masonry courses meet the irregular wall again.
+  const bank=excavations.find(q=>x>=q.left-78&&x<=q.right+78&&near>q.top+8)
+  const align=bank?sat(1-Math.max(bank.left-x,x-bank.right)/78):0
   const front:V[]=[],back:V[]=[]
   const heel=-1740+13*scale+9*rake
   // Only the pilot-facing cut has a straight spring line. Inland the
@@ -134,26 +182,39 @@ function slice(a:Section,b:Section,t:number,lane?:Lane):Slice {
     const v=(j+(j && j<steps ? .28*hash(px,j) : 0))/steps
     const s=(j+(j && j<steps ? .31*hash(px,-j) : 0))/steps
     let y=mix(spring,near,v)
-    if(recess){
-      const q=recess
-      if(j<=q.lo)y=mix(spring,q.base,j/q.lo)
-      else if(j<=q.hi)y=mix(q.base,q.top,(j-q.lo)/(q.hi-q.lo))
-      else y=mix(q.top,near,(j-q.hi)/(steps-q.hi))
+    if(bank){
+      const q=bank
+      const course=j<=q.lo?mix(spring,q.base,j/q.lo):
+        j<=q.hi?mix(q.base,q.top,(j-q.lo)/(q.hi-q.lo)):
+        mix(q.top,near,(j-q.hi)/(steps-q.hi))
+      y=mix(y,course,align)
     }
     const by=side ? y : mix(seam,far,s)
     const across=x+.24*y
     const spur=field(across*.0091,y*.0077)
     const joints=field((x-.48*y)/45,y/76)+.46*field(across/21,y/23)
     const heave=1-4*(v-.5)*(v-.5)
-    const relief=(73*spur+27*joints-77*fault(x,y))*(.48+.52*heave)
-    const tip=mix(z,at(4),v-.37*v*(1-v))
-    const rear=mix(turn,at(5),s)+Math.min(1,s*7)*(43*field((x-by*.23)/83,by/89)+16*field(x/34,by/61))
+    const block=level(jointsAcross,x+.142*(y-462)+5.2*joints)
+    const bench=level(beds,y-.195*(x+1307)+8.4*spur+3.2*joints)
+    const relief=block+bench+(29*spur+12*joints-44*fault(x,y))*(.68+.32*heave)
+    const tip=mix(z,at(3),v-.31*v*(1-v))
+    const rear=mix(turn,at(4),s)+Math.min(1,s*7)*(43*field((x-by*.23)/83,by/89)+16*field(x/34,by/61))
     const bz=Math.max(-1774.3,Math.min(-1414,rear))
     const fz=tip+Math.min(1,v*6)*relief
     const cutFace=recess&&j>=recess.lo&&j<=recess.hi
     // Keep a solid ledge behind the visible fasteners. The mounting
     // plane retreats above the anchors instead of covering their faces.
-    let nose=Math.min(-898,Math.max(cutFace?-1270:bz+49,fz))
+    let nose=Math.min(-898,Math.max(cutFace?-1270:Math.max(-1387,bz+49),fz))
+    // Two solid ribs lead up to the ends of the weather station. The
+    // ledge is chipped away under the centre so that its shadow line
+    // continues from the natural rock into the concrete soffit.
+    const sill=Math.abs(x-(weatherCut.left+weatherCut.right)*.5)
+    if(sill<214&&y>282&&y<428){
+      const w=sat((214-sill)/58)*sat((y-282)/72)*sat((428-y)/24)
+      const rib=sat((sill-43)/84)
+      const shelf=-1136+43*rib+.26*block+9*joints+.27*(381-y)
+      nose=mix(nose,shelf,w)
+    }
     if(x>=-1654&&x<=-1397&&y>=206&&y<=301)
       nose=Math.max(-1197,Math.min(-1091+9*joints,nose))
     if(x>=-825&&x<=-548&&y>=177&&y<=267)
@@ -186,11 +247,20 @@ function strips() {
   for(let i=1;i<sections.length;i++){
     const a=sections[i-1],b=sections[i]
     const lane=lanes.find(g=>g.left<=a[0]&&g.right>=b[0])
-    const n=Math.max(5,Math.round((b[0]-a[0])/13.74))
     const row:Slice[]=[]
-    for(let j=0;j<=n;j++){
-      const t=j===n||j===0?j/n:(j+.224*Math.sin(j*67.43+i*3.67))/n
-      row.push(!j&&i>1?out[i-2].row.at(-1)!:slice(a,b,t,lane))
+    const breaks=crestLine.filter(([x])=>x>a[0]&&x<b[0]).map(([x])=>x)
+    row.push(i>1?out[i-2].row.at(-1)!:slice(a,b,0,lane))
+    let l=a[0]
+    for(const r of [...breaks,b[0]]){
+      // Share column breaks at both shoulders of each vertical fault.
+      // Keep wider end stations to clear the frost wedges on the return.
+      const pitch=l===-1940||r===-252?14:9.42
+      const n=Math.max(1,Math.round((r-l)/pitch))
+      for(let j=1;j<=n;j++){
+        const x=j===n?r:mix(l,r,(j+.195*Math.sin(j*67.43+l*3.67))/n)
+        row.push(slice(a,b,(x-a[0])/(b[0]-a[0]),lane))
+      }
+      l=r
     }
     out.push({row,lane})
   }
@@ -225,8 +295,11 @@ function deposit(p:V,n:V,bank:V,closed:boolean){
   const wind=field((x-.43*z)/169,(z+.23*y)/101)
   const shelter=.16*bank[0]-.119*bank[2]+.19*wind+.14*bed+.08*rake
   const cap=sat((y+315)/416)
-  const slope=.79*bank[1]+.21*n[1]
-  const drift=sat(1.47*slope+.19*cap+shelter-.309)*(.117+.883*cap)
+  // Out on the moraine the pack follows the long slope. On the wall
+  // above the locks, expose the upright faces below each snow shelf.
+  const slope=closed?.79*bank[1]+.21*n[1]:.47*bank[1]+.53*n[1]
+  const cover=closed?1.47*slope+.19*cap+shelter-.309:1.69*slope+.16*cap+.81*shelter-.497
+  const drift=sat(cover)*(.117+.883*cap)
   const snow=.57*drift
   const colour:V=[mix(shade+12*oxide,204,snow)/255,
     mix(shade+4-4*oxide,216,snow)/255,mix(shade+9-15*oxide,223,snow)/255]
@@ -252,8 +325,8 @@ export function weather(columns:V[][],closed=false) {
   }
 }
 
-// Constrain each lighting normal to within 15 degrees of the true face.
-// This blends snow across shallow folds without rounding a split ridge.
+// Blend snow across shallow folds but keep the sharp breaks between
+// exposed joints. Stay within 19 degrees of the actual fracture plane.
 function normal(p:V,n:V) {
   const sample=patina.get(p)
   if(!sample)return n
@@ -270,10 +343,11 @@ function normal(p:V,n:V) {
     const blend=Math.min(join*(2-join),.258/Math.sqrt(1-c*c))
     return unit(add(mul(n,1-c*blend),mul(h,blend)))
   }
-  if(c>=.968)return h
-  if(c<=.26)return n
-  const slope=.259*Math.min(1,(c-.26)/.28)/Math.sqrt(1-c*c)
-  return unit(add(mul(n,1-c*slope),mul(h,slope)))
+  if(c>=.954)return h
+  const edge=mix(.53,.23,sample.drift)
+  if(c<=edge)return n
+  const weight=Math.min(1,Math.min(.322,.76*(c-edge))/Math.sqrt(1-c*c))
+  return unit(add(mul(n,1-c*weight),mul(h,weight)))
 }
 
 // Keep the same face stock at all three corners. Mix the fresh fracture
@@ -314,7 +388,7 @@ const span2=(a:V,b:V)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2
 export function fracture(d:Yard,a:V,b:V,c:V,e:V,key:number) {
   const tone=patina.get(a)?.colour[1]??.3
   const coat=strata[Math.min(4,Math.max(0,Math.floor(11*tone-1)))][(key^(key>>4))&3]
-  if(patina.get(a)?.outcrop && span2(e,b)<span2(c,a)){
+  if(span2(e,b)<span2(c,a)){
     stone(d,a,b,e,coat)
     stone(d,b,c,e,coat)
   }else{
