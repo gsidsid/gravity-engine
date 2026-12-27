@@ -180,14 +180,16 @@ uniform vec4 creepWay[2];   // two directions around that of the wind, and their
 uniform vec4 creepShift[2]; // place in the threads: along, across, along the fastest, along the slowest
 uniform vec2 creepLifts; // wind that lifts snow and sand
 uniform vec4 creepJet;   // where exhaust strikes, its height over that, speed of its wash there
-uniform vec4 creepBlown; // how far the wash has blown, out to where it strips the ground, radius already swept and the share gone there
+uniform vec2 creepBlown; // how far the wash has blown, and out to where it strips the ground
+uniform vec4 creepBare;  // middle and radius of the ground that exhaust has swept, and the share gone
 float creepNoise(vec2 q,float px,vec2 size,int channel){
   return textureLod(creepGrain,q/size,log2(max(1.,px*float(${grainSize})/size.y)))[channel];
 }
 // Long threads side by side, that swing a little and swell in groups.
 float creepThreads(vec2 P,vec4 way,vec4 run,float px){
   float a=dot(P,way.xy),c=dot(P,vec2(-way.y,way.x))+run.y,slow=a+run.w;
-  c+=(creepNoise(vec2(slow,c),px,vec2(720.),0)-.5)*7.+(creepNoise(vec2(slow,c),px,vec2(240.),1)-.5)*1.1;
+  c+=(creepNoise(vec2(slow,c),px,vec2(720.),0)-.5)*7.+(creepNoise(vec2(slow,c),px,vec2(240.),1)-.5)*3.
+    +(creepNoise(vec2(slow,c),px,vec2(90.),0)-.5)*.9;
   return .36*creepNoise(vec2(a+run.x,c),px,vec2(180.,10.),0)+.38*creepNoise(vec2(a+run.x,c),px,vec2(360.,40.),1)
     +.26*creepNoise(vec2(a+run.z,c),px,vec2(60.,3.),1);
 }
@@ -202,13 +204,19 @@ vec2 creepWash(vec2 q){
   vec2 s=q-creepJet.xy;float r=max(.01,length(s)),k=r/creepJet.z;
   return s/r*creepJet.w*pow(max(k,.3),-1.1)*smoothstep(0.,.3,k);
 }
+// From near by each thread is itself a run of fine wisps, 0 to 1 with a mean of
+// about a half. Their size follows the pixel, so that they show at any distance.
+float creepWisps(vec2 q,float px){
+  float n=clamp(log2(max(px,1e-4)*85.),0.,3.),low=exp2(floor(n)),next=fract(n);
+  return mix(creepNoise(q,px,vec2(24.,1.5)*low,0),next>0.?creepNoise(q,px,vec2(24.,1.5)*2.*low,0):0.,next);
+}
 // There the threads run outwards from the foot of the jet. Each parts in two
 // whenever the way around has doubled, so far out they are as fine as close by.
 float creepFan(vec2 s,float r,float px,float parts,bool fine){
   float a=r-creepBlown.x,c=atan(s.y,s.x)*${(120 / (2 * Math.PI)).toFixed(5)}*parts;
   px*=19.*parts/r;
   c+=(creepNoise(vec2(a,c),px,vec2(360.,60.),0)-.5)*4.;
-  if(fine)return creepNoise(vec2(a,c),px,vec2(24.,1.5),0);
+  if(fine)return creepWisps(vec2(a,c),px);
   return .36*creepNoise(vec2(a,c),px,vec2(180.,10.),0)+.38*creepNoise(vec2(a,c),px,vec2(360.,40.),1)
     +.26*creepNoise(vec2(a,c),px,vec2(72.,3.),1);
 }
@@ -256,12 +264,12 @@ vec4 creepOver(vec3 P,vec3 N,vec3 eye,bool solid,float sunny,vec3 lamplit){
     blows=length(w*blows+wash);
     k=clamp((blows-creepLifts)/7.,0.,1.5)*step(.001,stock);
     // Close to its foot the ground is soon bare.
-    float r=distance(q,creepJet.xy);
-    left=smoothstep(.2*creepBlown.y,.7*creepBlown.y,r);
-    // Nothing is left to fly where the ground lies bare (see wash.ts).
-    if(creepBlown.w>0.)left*=1.-creepBlown.w*(1.-smoothstep(.7,1.1,r/creepBlown.z));
-    if(left<=0.)return vec4(0.,0.,0.,1.);
+    left=smoothstep(.2*creepBlown.y,.7*creepBlown.y,distance(q,creepJet.xy));
   }
+  // Swept ground (see wash.ts) has nothing left to give. The wind still brings
+  // some across from the snow around it.
+  if(creepBare.w>0.)left*=1.-creepBare.w*mix(.65,1.,rule)*(1.-smoothstep(.7,1.1,distance(q,creepBare.xy)/creepBare.z));
+  if(left<=0.)return vec4(0.,0.,0.,1.);
   float drive=dot(k,stock)/(stock.x+stock.y),much=k.x*stock.x+k.y*stock.y;
   if(much<.004)return vec4(0.,0.,0.,1.);
   // Snow leaps higher than sand, and both higher in stronger wind.
@@ -274,15 +282,14 @@ vec4 creepOver(vec3 P,vec3 N,vec3 eye,bool solid,float sunny,vec3 lamplit){
     float dense=smoothstep(low,low+.3,creepWeave(q+V.xz*min(h*tall/rise,.8*d),px,rule)-.03*float(j));
     sum+=part*(dense*dense+veil);
   }
-  // From near by each thread is itself a run of fine wisps.
-  if(px<.12){
+  if(px<.24){
     float wisps=rule>0.?rule*creepRays(q,px,true):0.;
     for(int i=0;i<2;i++)if(creepWay[i].z>.01){
       float a=dot(q,creepWay[i].xy),c=dot(q,vec2(-creepWay[i].y,creepWay[i].x))+creepShift[i].y;
       c+=.8*creepNoise(vec2(a+creepShift[i].z,c),px,vec2(36.,18.),1);
-      wisps+=(1.-rule)*creepWay[i].z*creepNoise(vec2(a+creepShift[i].z,c),px,vec2(24.,1.5),0);
+      wisps+=(1.-rule)*creepWay[i].z*creepWisps(vec2(a+creepShift[i].z,c),px);
     }
-    sum*=mix(1.,.25+1.5*wisps,1.-smoothstep(.03,.12,px));
+    sum*=mix(1.,.1+3.2*wisps*wisps,1.-smoothstep(.09,.24,px));
   }
   float lost=1.-exp(-path*sum*gain);
   vec3 ray=-V;float toward=max(0.,dot(ray,sunward));

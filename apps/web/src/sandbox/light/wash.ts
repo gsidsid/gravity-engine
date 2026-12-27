@@ -53,10 +53,10 @@ export class Wash {
     }
     return 1 - left
   }
-  /** Radius of the swept patch around a place, and the share gone from it. */
-  swept(x: number, z: number): [radius: number, share: number] {
-    let best: [number, number] = [0, 0]
-    for (const s of this.scars) if (Math.hypot(x - s.x, z - s.z) < 0.4 * s.radius && s.radius * s.share > best[0] * best[1]) best = [s.radius, s.share]
+  /** Middle, radius and share gone of the patch that lost most. */
+  widest(): readonly [x: number, z: number, radius: number, share: number] {
+    let best = [0, 0, 1, 0] as [number, number, number, number]
+    for (const s of this.scars) if (s.radius ** 2 * s.share > best[2] ** 2 * best[3]) best = [s.x, s.z, s.radius, s.share]
     return best
   }
   private pack() {

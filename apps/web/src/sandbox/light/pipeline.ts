@@ -275,7 +275,7 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'creepBare', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: stage(
@@ -779,9 +779,10 @@ export class Pipeline {
     effect.setFloat2('creepLifts', c.snow_m_s, c.sand_m_s)
     const [x, z, height, wash, bare] = this.washing()
     effect.setFloat4('creepJet', x, z, height, wash)
-    const foot = Vector3.TransformCoordinates(new Vector3(x, 0, z), this.toSite),
-      [radius, gone] = wash > 0 ? this.wash.swept(foot.x, foot.z) : [0, 0]
-    effect.setFloat4('creepBlown', wrap(14 * this.frame.weather.time, 360), bare, radius, gone)
+    effect.setFloat2('creepBlown', wrap(14 * this.frame.weather.time, 2880), bare)
+    const [east, south, radius, gone] = this.wash.widest(),
+      middle = Vector3.TransformCoordinates(new Vector3(east, 0, south), Matrix.Invert(this.toSite))
+    effect.setFloat4('creepBare', middle.x, middle.z, radius, gone)
   }
   /** Share of the snow at a place on the site that exhaust has blown away. */
   bared(x: number, z: number) {

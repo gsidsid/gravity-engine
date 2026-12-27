@@ -47,7 +47,7 @@ export type AirState = {
 }
 export const jetLimit = 4
 export const wakeLimit = 8
-export const airUniforms = ['airWind', 'airPlace', 'airJets', 'airWake', 'airWakeFlow'] as const
+export const airUniforms = ['airWind', 'airPlace', 'airBody', 'airJets', 'airWake', 'airWakeFlow'] as const
 
 type Bindable = {
   setVector4(name: string, v: { x: number; y: number; z: number; w: number }): unknown
@@ -58,6 +58,7 @@ type Bindable = {
 export const airflowGLSL = String.raw`
 uniform vec4 airWind;      // mean wind, seconds
 uniform vec4 airPlace;     // scene origin in the drifting air, gust strength
+uniform vec4 airBody;      // density, kg/m3
 uniform vec4 airJets[${jetLimit * 3}];   // exit, root of kinematic thrust | direction, exit speed | ground, distance to it, exit radius, spare
 uniform vec4 airWake[${wakeLimit}];    // centre, radius
 uniform vec4 airWakeFlow[${wakeLimit}]; // velocity in the core, distance to the next one
@@ -163,6 +164,7 @@ type Mark = { time: number; at: Triple; pull: number; press: number; ahead: Trip
 export class Airflow {
   readonly wind = { x: 0, y: 0, z: 0, w: 0 }
   readonly place = { x: 0, y: 0, z: 0, w: 0 }
+  readonly body = { x: 0, y: 0, z: 0, w: 0 }
   /** Scene origin on the site chart. */
   origin: Triple = [0, 0, 0]
   /** How far the mean wind has carried the eddies. */
@@ -201,7 +203,7 @@ export class Airflow {
     this.jets.fill(0)
     const strong = [...s.jets].filter((j) => j.thrust_n > 0)
     strong.sort((a, b) => b.thrust_n - a.thrust_n)
-    this.density_kg_m3 = s.density_kg_m3
+    this.density_kg_m3 = this.body.x = s.density_kg_m3
     this.pressure_pa = s.pressure_pa ?? s.density_kg_m3 * 287 * 250
     this.burning = strong.slice(0, jetLimit)
     // Without air nothing carries the gas along, so the field stays at rest.
@@ -314,6 +316,7 @@ export class Airflow {
   bind(m: Bindable) {
     m.setVector4('airWind', this.wind)
     m.setVector4('airPlace', this.place)
+    m.setVector4('airBody', this.body)
     m.setArray4('airJets', this.jets)
     m.setArray4('airWake', this.wake)
     m.setArray4('airWakeFlow', this.wakeFlow)
