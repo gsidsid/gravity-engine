@@ -430,7 +430,7 @@ export function createTiles(
 
   type Request = { n: Node; rank: number }
   const wanted: Request[] = []
-  const plan: (Request & { intercept: boolean })[] = []
+  const plan: (Request & { priority: number })[] = []
   const later: Node[] = []
   const order = (a: Request, b: Request) => a.rank - b.rank || b.n.level - a.n.level
   let priorityCount = 0,
@@ -438,6 +438,7 @@ export function createTiles(
     demand = 0,
     active = 0,
     predict: ReturnType<typeof approach>
+  let arriving = false, touch = 0, follow = 0
 
   // Refill between frames. Bound even a chain of immediate cache hits so
   // the next render can replace the unsent queue after a turn or a jump.
@@ -446,7 +447,11 @@ export function createTiles(
       const next = wanted[0]
       // Keep one slot looking ahead while only distant scenery is missing.
       // Idle workers may take a whole family, leaving room for a reversal.
-      const descent = priorityCount > 0 && prefetch < 4 && (!next || next.rank > -0.15)
+      // A high-speed descent can cross a whole family while its distant
+      // support ring loads. Only a steep approach borrows extra slots.
+      // Keep two free for direct requests from the ship and the eye.
+      const descent = priorityCount > 0 && prefetch < (touch ? flying - 2 : 4) &&
+        (!next || next.rank > (arriving ? -0.5 : -0.15))
       const ahead = later.length && (descent || (next ? !prefetch && focused && next.rank > 1 : prefetch < 4))
       if (ahead && priorityCount) priorityCount--
       const n = ahead ? later.shift() : wanted.shift()?.n
@@ -476,7 +481,23 @@ export function createTiles(
     const pad = n.size - quads * cell
     const intercept = course.y < -1 && x >= n.x * n.size - pad && z >= n.z * n.size - pad &&
       x < (n.x + 1) * n.size + pad && z < (n.z + 1) * n.size + pad
-    plan.push({ n, rank, intercept })
+    // A wide support ring can consume every slot before a single finest
+    // family reaches the landing site. Order direct siblings first, then
+    // the two family widths a fast craft crosses when levelling off.
+    let priority = Number(intercept)
+    if (touch > 0) {
+      const near = (seconds: number, extra: number) => {
+        const dx = last.x + seconds * course.x - n.x * n.size
+        const dz = last.z + seconds * course.z - n.z * n.size
+        return dx >= -extra && dz >= -extra && dx < n.size + extra && dz < n.size + extra
+      }
+      const room = cell * quads
+      if (near(touch, 0)) priority = 5
+      else if (near(touch + follow, room)) priority = 4
+      else if (near(touch, room)) priority = 3
+      else if (near(touch + 2 * follow, room)) priority = 2
+    }
+    plan.push({ n, rank, priority })
     for (let k = 0; k < 4; k++) {
       const child = nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))
       if (child?.mesh) foresee(child, rank)
@@ -599,6 +620,13 @@ export function createTiles(
     priorityCount = wanted.length = plan.length = later.length = 0
     const altitude=ground(eye.x,eye.z)
     predict = approach(eye, velocity, altitude)
+    // One second spans a contact tile on a steep 1× Kestrel descent.
+    // Carry the temporary seam allowance through pull-up. Dropping it
+    // there would hide a complete landing family at the worst moment.
+    const dive = -course.y >= quads * cell && -course.y > speed
+    arriving ||= dive
+    touch = dive ? Math.min(22, Math.max(0, eye.y - altitude) / -course.y) : 0
+    follow = speed > 1 ? Math.min(11, 2 * cell * quads / speed) : 0
     const look=Math.min(1400,Math.max(0,eye.y-altitude)/Math.max(.15,-gaze.y))
     sightX=look*gaze.x
     sightZ=look*gaze.z
@@ -606,11 +634,12 @@ export function createTiles(
     covered = true
     for (let z = -1; z < 1; z++)
       for (let x = -1; x < 1; x++) covered = visit(node(top, x, z), eye, found) && covered
+    if (arriving && !dive && !demand) arriving = false
     // The orbital backdrop must never be replaced by a partial world.
     const out = covered ? stepped(found, (level,x,z)=>{
       const n=nodes.get(nameOf(level,x,z))
       return n?.mesh?n:undefined
-    }, top) : []
+    }, top, arriving) : []
     const under = out.find(
       (n) => Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z,
     )
@@ -662,7 +691,7 @@ export function createTiles(
     }
 
     wanted.sort(order)
-    plan.sort((a,b) => Number(b.intercept) - Number(a.intercept) || order(a,b))
+    plan.sort((a,b) => b.priority - a.priority || order(a,b))
     const keep = resident + Math.floor((budget - gpuBytes) / tileBytes)
     const limit = Math.min(plan.length, Math.floor(Math.min(reserve, keep - active - waiting) / 4))
     for (let i = 0; i < limit; i++) {
@@ -671,7 +700,7 @@ export function createTiles(
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
         if (!child.mesh && !child.asked) {
           later.push(child)
-          if (plan[i].intercept) priorityCount++
+          if (plan[i].priority) priorityCount++
         }
       }
     }

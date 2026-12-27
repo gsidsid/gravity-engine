@@ -500,6 +500,29 @@ test("high altitude inbound, pull-up and outbound maintain a complete chart", (t
   assert.equal(result.missedFine, 0, "missed contact frames on the pass");
 });
 
+test("a steep arrival keeps stitched mountains through a late pull-up", (t) => {
+  function* stressed() {
+    const horizontal = 230, down = Math.sqrt((4 * rating) ** 2 - horizontal ** 2);
+    // The eye starts almost 20 km from the previous view. One sibling
+    // every second tick leaves wide rings unfinished at pull-up.
+    for (let i = 0; i < 45; i++)
+      yield { p: [-2500, 16000, -3420], v: [0, 0, 0], dt: .05, limit: 8, measure: false };
+    for (let i = -215; i <= 24; i++) {
+      const dt = i <= 0 ? 0.1 : 0.04, time = dt * i;
+      yield {
+        dt, limit: i % 2 === 0 ? 1 : 0,
+        p: [-18500, 590 + Math.max(0, -time) * down,
+          -800 + time * (i <= 0 ? horizontal : 4 * rating)],
+        v: [0, i < 0 ? -down : 0, i <= 0 ? horizontal : 4 * rating],
+      };
+    }
+    for (let i = 0; i < 80; i++)
+      yield { p: [-18500, 590, 1254], v: [0, 0, 0], dt: .05, limit: 8 };
+  }
+  const result = replay(t, ridge(), stressed());
+  assert.equal(result.missedFine, 0);
+});
+
 // Shuffled starts and empty packet intervals cover motion while the four
 // roots are all we have. Compare to independently generated contact triangles.
 function shuffledStarts(t, packets, [east, , south], survey) {

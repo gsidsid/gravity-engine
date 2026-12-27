@@ -651,7 +651,7 @@ test('a stationary port view finishes without requesting the same full-budget pa
   }
 })
 
-test('4× re-entry lands on the finest grid even with just one completion per frame', (t) => {
+function reentry(t, cadence) {
   let now = 1000
   t.mock.method(performance, 'now', () => now)
   for (const port of [false, true]) {
@@ -689,10 +689,13 @@ test('4× re-entry lands on the finest grid even with just one completion per fr
           Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z)?.level
         if (level === 0) ready++
       }
-      if (queue.length) answer(queue[0])
+      assert.ok(state.prefetch <= 6)
+      if (queue.length && i % cadence === 0) answer(queue[0])
     }
-    t.diagnostic(JSON.stringify({ port, misses, low, ready }))
+    t.diagnostic(JSON.stringify({ port, cadence, misses, low, ready }))
     assert.equal(misses, 0)
     assert.equal(ready, low)
   }
-})
+}
+test('4× re-entry lands on the finest grid even with just one completion per frame', (t) => reentry(t, 1))
+test('4× re-entry lands on the finest grid with one completion every other frame', (t) => reentry(t, 2))

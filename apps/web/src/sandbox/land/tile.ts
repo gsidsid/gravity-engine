@@ -198,12 +198,15 @@ export function coverage<T extends TileKey>(tiles: Iterable<T>, limit: number) {
 /** A tile can inherit material channels from just its immediate parent.
  * During loading, collapse a complete branch when it would otherwise meet
  * a tile two or more levels coarser. Keep the finer cover if the parent
- * has not arrived. Revisit neighbours when a collapse exposes a new edge.
+ * has not arrived. On fast arrivals use the full two coarse cells of the
+ * 16-knot stitched shoulder until the normal neighbours catch up.
+ * Revisit neighbours when a collapse exposes a new edge.
  */
 export function stepped<T extends TileKey>(
   tiles: T[],
   loaded: (level:number,x:number,z:number)=>T | undefined,
   limit = top,
+  arriving = false,
 ): T[] {
   if (!tiles.length) return tiles
   const { at, draw } = coverage(tiles, limit)
@@ -211,7 +214,7 @@ export function stepped<T extends TileKey>(
   // its first corner. Include the four diagonals explicitly.
   function steep(t: T) {
     const n = 1 << t.level, x = t.x * n, z = t.z * n
-    const threshold = t.level + 2
+    const threshold = t.level + (arriving ? 4 : 2)
     return (
       (at(x - 1, z - 1)?.level ?? 0) >= threshold ||
       (at(x, z - 1)?.level ?? 0) >= threshold ||
