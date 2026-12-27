@@ -1,4 +1,4 @@
-name: Capital hotmetal views
+name: Capital heatplate views
 on:
   workflow_dispatch:
 permissions:
@@ -19,9 +19,9 @@ jobs:
     env:
       GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
-      W: 1536
-      H: 864
-      VIEWS: district,dock-long,guide-wheels,copper-transfer,slot-distance,billets,access-line,press-rim,skip-shoe,ceramic-trays,crosshead,quench
+      W: 1344
+      H: 756
+      VIEWS: grand,slot-distance,copper-transfer,billets,access-line,ceramic-trays,crosshead,guide-wheels,press-rim,skip-shoe,quench,dock-long
       FRAMES: 30
       SCOUT_NEAR: "1"
       QUERY: ""
