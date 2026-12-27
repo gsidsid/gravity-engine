@@ -108,6 +108,35 @@ fn boundaries(plan: Reach, group: u32) -> Vec<(f64, f64)> {
     list
 }
 
+impl Row {
+    // Read the same candidate runs for the terrain pass and the sale. Keep
+    // rejected plots in the iterator so they still consume their seed.
+    fn plots(self, plan: Reach) -> impl Iterator<Item = (Rect, f64, f64)> {
+        let road = plan.road;
+        let [start, end] = plan.limits[self.side];
+        boundaries(plan, self.group)
+            .into_iter()
+            .map(move |(dx, u)| {
+                let t = (dx / road.u + 1.) * 0.5;
+                let allowance = start * (1. - t) + end * t;
+                let q = Rect {
+                    u,
+                    v: self.depth,
+                    ..road.shift(dx, self.offset)
+                };
+                (q, q.x.hypot(q.z), self.offset.abs() / allowance)
+            })
+    }
+}
+
+fn candidate(q: Rect, radial: f64, edge: f64, grid: &Grid, street: &Grid) -> Option<Rect> {
+    if radial > 112000. || edge > 1.001 {
+        None
+    } else {
+        refine(q, grid, street, radial)
+    }
+}
+
 pub(super) fn purchase(
     plans: &[Reach],
     survey: &mut Survey,
@@ -130,34 +159,38 @@ pub(super) fn purchase(
             chain.clear()
         }
     };
-    for row in rows(plans) {
+    let rows = rows(plans);
+    // A rank can jump a hundred kilometres between two successive rows.
+    // Survey adjacent valleys together before committing any of them.
+    // The occupied boundary may still move as the sale advances. A new
+    // corner uses the same precise survey on demand.
+    survey.prefetch(rows.iter().flat_map(|row| {
+        row.plots(plans[row.reach])
+            .filter_map(|(q, radial, edge)| candidate(q, radial, edge, grid, street))
+            .flat_map(|q| {
+                [
+                    [q.x, q.z],
+                    q.point(-q.u, -q.v),
+                    q.point(-q.u, q.v),
+                    q.point(q.u, -q.v),
+                    q.point(q.u, q.v),
+                ]
+            })
+    }))?;
+    for row in rows {
         if blocks.len() >= CAP {
             break;
         }
         let plan = plans[row.reach];
-        let road = plan.road;
         let district = plan.seed ^ row.group.wrapping_mul(0x3fbe6ac7);
         let mut dice =
             Stream(district ^ (row.offset.round() as i32 as u32).wrapping_mul(0x2b58651d));
-        let [start, end] = plan.limits[row.side];
         let broad = row.group == 0;
-        for (dx, u) in boundaries(plan, row.group) {
-            let t = (dx / road.u + 1.) * 0.5;
-            let allowance = start * (1. - t) + end * t;
-            let edge = row.offset.abs() / allowance;
+        for (q, radial, edge) in row.plots(plan) {
             let seed = dice.word();
-            let q = Rect {
-                u,
-                v: row.depth,
-                ..road.shift(dx, row.offset)
-            };
-            let radial = q.x.hypot(q.z);
             let remote = ramp(27200., 63500., radial);
             let acquire = |survey: &mut Survey| -> Result<Option<_>, String> {
-                if radial > 112000. || edge > 1.001 {
-                    return Ok(None);
-                }
-                let Some(q) = refine(q, grid, street, radial) else {
+                let Some(q) = candidate(q, radial, edge, grid, street) else {
                     return Ok(None);
                 };
                 let Some(fit) = survey.bench(q, radial)? else {

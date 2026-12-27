@@ -10,7 +10,7 @@ mod rows;
 use super::{
     Grid, Land, Plan, Point, Rect, Site, SiteFit, Stream, Theme, frame, leases::Library, ramp,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 struct Survey<'a, 'b> {
     land: &'a mut Land<'b>,
@@ -25,7 +25,40 @@ struct Survey<'a, 'b> {
 // This lattice only selects the grades of the outer streets. Flight and
 // street contacts use the full terrain and each district's exact cut.
 const CONTOUR: f64 = 512.;
+
+// Bias both signed 16-bit chart coordinates before interleaving. At
+// 512 m per sample even the outer routes lie within 224 cells of town.
+fn morton(i: i32, j: i32) -> u32 {
+    fn spread(k: i32) -> u32 {
+        let mut n = u32::from(k as u16 ^ 0x8000);
+        n = (n | (n << 8)) & 0x00ff_00ff;
+        n = (n | (n << 4)) & 0x0f0f_0f0f;
+        n = (n | (n << 2)) & 0x3333_3333;
+        (n | (n << 1)) & 0x5555_5555
+    }
+    spread(i) | (spread(j) << 1)
+}
+
 impl Survey<'_, '_> {
+    // Each point uses four corners of the contour grid. Morton order
+    // keeps adjacent corners in the same drainage and ice catchment long
+    // enough to reuse the planet's bounded caches. No terrain is rounded,
+    // and the sequence of purchases and grade decisions stays unchanged.
+    fn prefetch(&mut self, points: impl Iterator<Item = Point>) -> Result<(), String> {
+        let mut needed = HashSet::new();
+        for [x, z] in points {
+            let i = (x / CONTOUR).floor() as i32;
+            let j = (z / CONTOUR).floor() as i32;
+            needed.extend([(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)]);
+        }
+        let mut ordered: Vec<_> = needed.into_iter().collect();
+        ordered.sort_unstable_by_key(|&(x, z)| morton(x, z));
+        self.samples.reserve(ordered.len());
+        for (i, j) in ordered {
+            self.reading(i, j)?;
+        }
+        Ok(())
+    }
     fn reading(&mut self, i: i32, j: i32) -> Result<f64, String> {
         if let Some(&v) = self.samples.get(&(i, j)) {
             return Ok(v);
@@ -182,4 +215,47 @@ pub(super) fn build(
     }
     super::galleries::infill(town, first, grid, street);
     Ok(())
+}
+
+#[test]
+fn adjacent_contours_keep_the_exact_height_of_each_street_in_purchase_order() {
+    let key = crate::planet::WorldKey {
+        theme: Theme::Ice,
+        seed: 2026,
+        port: true,
+        globe: true,
+        town: false,
+        day: 0,
+        place: Some([-71158700, -144331400]),
+    };
+    let planet = key.recipe().unwrap().build().unwrap();
+    let streets = [
+        [92053.25, -633.125],
+        [-0.25, -512.],
+        [-89580., 10240.],
+        [92053.25, -633.125],
+        [0., -0.25],
+        [6000., 2000.],
+    ];
+    let measure = |ahead: &[Point]| {
+        let mut land = Land {
+            planet: &planet,
+            plan: crate::planet::settlement::Plan::of(key).unwrap(),
+            memo: Default::default(),
+            dry: 0.,
+        };
+        let mut survey = Survey {
+            land: &mut land,
+            limit: 0.,
+            samples: HashMap::new(),
+        };
+        survey.prefetch(ahead.iter().rev().copied()).unwrap();
+        let count = survey.samples.len();
+        let heights = streets.map(|p| survey.contour(p).unwrap().to_bits());
+        (count, heights)
+    };
+    // The last parcel moves when its neighbour is sold, leaving one miss.
+    let (count, prepared) = measure(&streets[..5]);
+    assert_eq!(count, 14);
+    assert_eq!(prepared, measure(&[]).1);
 }
