@@ -1,3 +1,4 @@
+import { detailMask } from '../view/detail'
 import { curve } from '../land/curve'
 import { railFinish } from './railworks/finish'
 import { freightFinish } from './materials/freight.ts'
@@ -22,6 +23,7 @@ varying vec3 profile;
 varying vec2 plot,panelUV;
 varying vec3 cameraLocal;
 varying float piece,allocation;
+varying vec2 detailRange;
 uniform vec3 sun,mist;
 `
 
@@ -61,7 +63,9 @@ void main(){
  profile=vec3((vertex.y+PROTOTYPE_RADIUS)*span.y,span.y*2.*PROTOTYPE_RADIUS,remote);
  coat=color;
  finish=vec3(uv2,seed);
- grade=vec4(stamp.xy+position.xz*stamp.w,span.xz*PROTOTYPE_RADIUS);
+ vec2 bits=floor(stamp.xy);
+ detailRange=vec2(bits.x/256.,1.-bits.y/256.);
+ grade=vec4(stamp.xy-bits+position.xz*stamp.w,span.xz*PROTOTYPE_RADIUS);
  vec3 site=(finalWorld[3].xyz-world[3].xyz)+offset;
  altitude=site.y;
  plot=site.xz;
@@ -69,6 +73,7 @@ void main(){
 `
 export const fragment =
   varyings +
+  detailMask +
   streets +
   `
 uniform sampler2D contact;
@@ -94,6 +99,10 @@ ${interiors}
 ${concourse}
 ${glass}
 void main(){
+ if(detailRange.x>0.||detailRange.y<1.){
+   float threshold=detailThreshold(gl_FragCoord.xy);
+   if(threshold<detailRange.x||threshold>=detailRange.y)discard;
+ }
  float d=max(.01,length(eye));
  vec3 v=eye/d;
  vec3 n=normalize(normalWS);

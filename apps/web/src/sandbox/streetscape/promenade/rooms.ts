@@ -10,7 +10,7 @@ import type { LightPage } from './raster'
 import { lightMap } from './shadow'
 import { furniture, reduce, tall, type Delivery } from './forms'
 import type { Parts, Piece } from './workshop'
-import { stays } from '../../view/detail'
+import { arrival, drawStreet, streetMaterial } from './dissolve'
 import type { Climate, Venue } from './pavilion'
 import { pavilionVertex, pavilionFragment } from './medium'
 import type { Feature } from './survey'
@@ -100,6 +100,7 @@ export function rooms(
           'cameraPosition',
           'sun',
           'mist',
+          'streetCut',
           'chartEye',
           'seconds',
           'density',
@@ -114,6 +115,7 @@ export function rooms(
         samplers: ['guideways', 'castPage', 'timber', 'mineral', 'board', 'probe', 'instruments'],
       },
     )
+    streetMaterial(kit)
     kit.backFaceCulling = false
     reflection(kit)
     if (guide) kit.setTexture('guideways', guide)
@@ -151,6 +153,7 @@ export function rooms(
       source.set(name, frame)
     }
     const m = frame.mesh.clone('Street • ' + name + ' ' + feature.tile, root, true)
+    m.metadata = { skipRadiance: true }
     m.position.copyFromFloats(...feature.position)
     m.rotation.y = feature.turn
     m.setEnabled(false)
@@ -158,22 +161,44 @@ export function rooms(
   }
   const arrived = (venue: Piece, form: number) =>
     source.has(named(venue, form)) || pending.has(named(venue, form))
-  /** Show the form that fits the distance, or the closest one that is there. */
+  const n = furniture.forms.length
+  const available = new Array<Mesh | undefined>(n)
+  const ready = new Float32Array(n), weight = new Float32Array(n)
   function show(set: Room, venue: Piece) {
-    const wanted = furniture.at(tall[venue], set.distance)
-    const order = furniture.forms
-      .map((_, k) => k)
-      .sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))
-    const form = order.find((k) => set.drawn.has(named(venue, k)))
-    const size = stays(tall[venue], set.distance)
-    for (const k of order) {
-      const mesh = set.drawn.get(named(venue, k))
-      if (!mesh) continue
-      mesh.setEnabled(k === form && size > 0)
-      if (k === form && size > 0) mesh.scaling.setAll(size)
+    const size = tall[venue], distance = set.distance
+    weight.fill(0)
+    for (let k = 0; k < n; k++) {
+      const mesh = available[k] = set.drawn.get(named(venue, k))
+      ready[k] = mesh ? arrival(mesh) : 0
     }
-    const next = order.find((k) => arrived(venue, k))
-    return next !== undefined && next !== form ? next : undefined
+    let next: number | undefined, best = 0
+    for (let k = 0; k < n; k++) {
+      const need = furniture.share(k, size, distance)
+      if (need <= 0) continue
+      if (!available[k] && need > best && arrived(venue, k)) {
+        best = need
+        next = k
+      }
+      weight[k] += need * ready[k]
+      // Transfer any missing share to the closest resident version.
+      if (ready[k] < 1) {
+        let fallback = -1
+        for (let j = 0; j < n; j++) {
+          if (j === k || !ready[j]) continue
+          if (fallback < 0 || Math.abs(j - k) < Math.abs(fallback - k)) fallback = j
+        }
+        if (fallback >= 0) weight[fallback] += need * (1 - ready[k]) * ready[fallback]
+      }
+    }
+    let low = 0
+    for (let k = 0; k < n; k++) {
+      const mesh = available[k]
+      if (!mesh) continue
+      const high = Math.min(1, low + weight[k])
+      drawStreet(mesh, low, high)
+      low = high
+    }
+    return next
   }
   const beyond = (feature: Feature, distance: number) =>
     distance > furniture.span(furniture.forms.length - 1, tall[feature.use])[1]
@@ -181,14 +206,18 @@ export function rooms(
     hit(feature: Feature, eye: V) {
       const [x, y, z] = feature.position
       const distance = Math.hypot(x - eye[0], y - eye[1], z - eye[2])
-      if (beyond(feature, distance)) return
       const set = active.get(feature)
+      if (!set && beyond(feature, distance)) return
       if (set) set.distance = distance
       else active.set(feature, { feature, distance, drawn: new Map() })
     },
     update(eye: V, sun: Vector3, wind: readonly number[], time: number, receiver?: ShaderMaterial) {
       let add: { set: Room; venue: Piece; form: number } | undefined, nearest: Room | undefined
       for (const [feature, set] of active) {
+        // Pavement work can pause hit() after a large turn. Recheck the
+        // actual lens position before retaining a room.
+        const [x,y,z] = feature.position
+        set.distance = Math.hypot(x - eye[0], y - eye[1], z - eye[2])
         if (beyond(feature, set.distance)) {
           for (const mesh of set.drawn.values()) mesh.dispose()
           active.delete(feature)
@@ -204,7 +233,6 @@ export function rooms(
       if (nearest) warm(nearest.feature.use)
       if (add) {
         room(add.set, add.venue, add.form)
-        show(add.set, add.venue)
       }
       const anchor = nearest?.feature,
         stock = anchor ? source.get(named(anchor.use)) : undefined

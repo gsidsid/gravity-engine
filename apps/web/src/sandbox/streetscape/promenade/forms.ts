@@ -1,18 +1,10 @@
-import { chain } from '../../view/detail'
+import { forms } from '../../view/forms'
 import { finish } from '../../view/slices'
 import { gather, lump, paintOf } from '../../light/coarse'
 import type { Parts, Piece } from './workshop'
 
 /** Street furniture from near to far. The size is the height of a venue. */
-export const furniture = chain(
-  'Street furniture',
-  [
-    { name: 'everything', until: 24 },
-    { name: 'tables, rails and plants as lumps', until: 6 },
-    { name: 'roof, deck and planters', until: 2 },
-  ],
-  'the pavement, it has shrunk away',
-)
+export const furniture = forms.furniture
 /** Metres. The bar stands under the roof of a garden and goes with it. */
 export const tall: Record<Piece, number> = { garden: 7.2, porch: 3.8, bar: 7.2 }
 

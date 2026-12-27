@@ -1,3 +1,5 @@
+import { grain, reach, stays } from '../view/detail'
+import { coverage, stampCoverage } from './coverage'
 import { markReturns } from './materials/index.ts'
 // Close pass construction. A structural face contributes its real cut
 // plane, outward normal and exposed interval at each floor. All pieces
@@ -322,7 +324,12 @@ function interval(polygon: V[], at: number, out: [number, number]) {
   out[1] = hi
 }
 
-// Work outward in metre-wide rings. This is a bounded linear pass even
+// Only the projecting metal disappears. The underlying facade shader
+// still paints each window. Measure the reveal, lip or fixing, in metres.
+const reveal = { opening: .76, soffit: .39, screen: .5, clip: .235 }
+const depthOf = (s: Surface) => s.kind === 'opening' ? reveal.opening : s.kind === 'soffit' ? reveal.soffit : reveal.screen
+
+// Work outward in rings proportional to the lens's reach. This is a bounded linear pass even
 // alongside a long compound, with no per-frame sort or per-pane allocation.
 function rings() {
   const heads = new Int32Array(131)
@@ -331,7 +338,7 @@ function rings() {
     b: [number, number] = [0, 0]
   let count = 0
   function sample(s: Surface, eye: Position) {
-    const range = s.kind === 'opening' ? 130 : s.kind === 'soffit' ? 64 : 82
+    const range = reach(depthOf(s))
     const q = sub(eye, s.origin)
     const d = -dot(q, s.depth)
     if (d < -0.2 || d > range) return
@@ -363,7 +370,7 @@ function rings() {
           pz = bz + s.right[2] * x
         if (Math.abs(px - cx) + hx > u || Math.abs(pz - cz) + hw > v) continue
         const distance = d * d + (x - ox) ** 2 + sy
-        const bucket = Math.floor(Math.sqrt(distance))
+        const bucket = Math.min(heads.length - 1, Math.floor((heads.length - 1) * Math.sqrt(distance) / reach(reveal.opening)))
         const slot =
           slots[count] ?? (slots[count] = { face: s, p: [0, 0, 0], x: i, y: j, d: 0, next: -1 })
         slot.face = s
@@ -416,8 +423,13 @@ function layer(
     reset() {
       count = 0
     },
-    stamp({ p, face, x, y }: Sample) {
+    stamp({ p, face, x, y, d }: Sample) {
       if (count === capacity) return
+      const size = draw === glazingDetails ? reveal.clip : depthOf(face)
+      const mask = coverage(0, stays(size, Math.sqrt(d)))
+      if (!mask) return
+      marks[count * 4] = marks[count * 4 + 1] = 0
+      stampCoverage(marks, count, mask)
       const k = count * 16
       transform.set(face.right, k)
       transform.set(face.up, k + 4)
@@ -458,22 +470,25 @@ export function mechanical(root: TransformNode, mat: ShaderMaterial, region: Reg
   const lamps = layer(root, mat, 'Suspended service lights', region, 24, tray)
   const layers = [window, clips, sheet, pipes, roof, lamps]
   const selected = rings()
-  let last: Position = [Infinity, Infinity, Infinity]
+  let last: Position = [Infinity, Infinity, Infinity], lens = 0
   return {
     collect: (batch: Batch, mesh: Mesh, matrices: Float32Array) =>
       surfaces(batch, mesh, matrices, walls),
     update(eye: Position) {
-      if ((last[0] - eye[0]) ** 2 + (last[1] - eye[1]) ** 2 + (last[2] - eye[2]) ** 2 < 25) return
+      const range = reach(reveal.opening)
+      const step = Math.min(1.5, range / 110)
+      if (lens === grain() && (last[0] - eye[0]) ** 2 + (last[1] - eye[1]) ** 2 + (last[2] - eye[2]) ** 2 < step * step) return
+      lens = grain()
       last = [...eye]
       for (const group of layers) group.reset()
       selected.reset()
       for (const { lot, faces } of walls) {
         const [x, z, u, v, h] = lot.block
         if (
-          Math.abs(x - eye[0]) > u + 140 ||
-          Math.abs(z - eye[2]) > v + 140 ||
-          eye[1] < lot.base - 143 ||
-          eye[1] > lot.base + h + 140
+          Math.abs(x - eye[0]) > u + range ||
+          Math.abs(z - eye[2]) > v + range ||
+          eye[1] < lot.base - 3.42 - range ||
+          eye[1] > lot.base + h + range
         )
           continue
         for (const face of faces) selected.sample(face, eye)
@@ -481,7 +496,7 @@ export function mechanical(root: TransformNode, mat: ShaderMaterial, region: Reg
       selected.visit((p) => {
         if (p.face.kind === 'opening') {
           window.stamp(p)
-          if (p.d < 43 ** 2) clips.stamp(p)
+          if (p.d < reach(reveal.clip) ** 2) clips.stamp(p)
         } else if (p.face.kind === 'soffit') {
           roof.stamp(p)
           if ((p.x + 1) % 3 === 0 && p.y % 3 === 0) lamps.stamp(p)

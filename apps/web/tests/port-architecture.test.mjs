@@ -449,30 +449,47 @@ test('equipment LOD swaps exactly once, fan outlets remain attached in chart coo
     const matrices = rotor.getVertexBuffer('world0').getData()
     const active = (part) => meshes.find((m) => m.name.endsWith(part.name))?.thinInstanceCount ?? 0
     // The tender's height decides where each form takes over. At the end it is
-    // a rough cast, which shrinks onto the ground and never vanishes while large.
+    // a rough cast, which retains its real dimensions while its coverage falls.
     const [detailed, plain, boxes] = [16, 6, 2].map((pixels) => reach(2.5, pixels))
     const last = meshes.find((m) => m.name.endsWith(fittings.distantVan.name + ' • far'))
     assert.ok(last.getTotalIndices() / 3 < 900)
     const tall = last.getVertexBuffer('world0').getData()
-    let height = Infinity
-    for (const distance of [plain + 1, reach(2.5, 4) + 1, reach(2.5, 3), reach(2.5, 2.2), boxes - 0.5]) {
+    const mask = last.getVertexBuffer('stamp').getData()
+    const amount = () => (256 - Math.floor(mask[1]) - Math.floor(mask[0])) / 256
+    let height, visible = 1
+    for (const distance of [plain + 1, reach(2.5, 4) + 1, reach(2.5, 3), reach(2.5, 2.2), reach(2.5, 2.1)]) {
       const [x, z, , , h] = tender.block
       city.update(17, [x + distance, tender.base + h * 0.5, z])
       assert.equal(last.thinInstanceCount, 1)
-      assert.ok(tall[5] > 0 && tall[5] <= height + eps)
+      height ??= tall[5]
+      assert.ok(tall[5] > 0 && Math.abs(tall[5] - height) < eps)
+      assert.ok(amount() > 0 && amount() <= visible)
+      visible = amount()
       const foot = tall[13] - tall[5] * radius
-      assert.ok(Math.abs(foot - tender.base) < 0.02, 'it stands on the ground while it shrinks')
+      assert.ok(Math.abs(foot - tender.base) < 0.02, 'it stands on the ground throughout the dissolve')
       height = tall[5]
       const { minimumWorld: low, maximumWorld: high } = last.getBoundingInfo().boundingBox
       assert.ok(low.x < x && x < high.x && low.z < z && z < high.z, 'the camera looks for it where it stands')
     }
-    assert.ok(covers(height * 2 * radius, boxes) < 0.1)
-    for (const distance of [6000, 25, detailed - 0.01, detailed + 0.01, plain, boxes + 1, 6000, 3]) {
+    assert.ok(visible < .01 && covers(height * 2 * radius, boxes) > 0)
+    for (const distance of [6000, 25, detailed * .8, detailed + 0.01, plain * .8, plain, boxes + 1, 6000, 3]) {
       const [x, z, , , h] = tender.block
       city.update(17, [x + distance, tender.base + h * 0.5, z])
       assert.equal(active(fittings.van), Number(distance < detailed))
-      assert.equal(active(fittings.distantVan), Number(distance >= detailed && distance < plain))
-      assert.equal(last.thinInstanceCount, Number(distance >= plain && distance < boxes))
+      assert.equal(active(fittings.distantVan), Number(distance > detailed / 1.5 && distance < plain))
+      assert.equal(last.thinInstanceCount, Number(distance > plain / 1.5 && distance < boxes))
+      if (distance === detailed * .8 || distance === plain * .8) {
+        const instances = [fittings.van, fittings.distantVan].map(part =>
+          meshes.find(m => m.name.endsWith(part.name))).concat(last)
+        const span = instances.filter(m => m.thinInstanceCount).map(m => {
+          const stamp = m._userThinInstanceBuffersStorage.data.stamp
+          return [Math.floor(stamp[0]), 256 - Math.floor(stamp[1])]
+        })
+        assert.equal(span.length, 2)
+        assert.equal(span[0][0], 0)
+        assert.equal(span[0][1], span[1][0])
+        assert.equal(span[1][1], 256)
+      }
       if (distance >= 6000) {
         for (const part of [
           fittings.filters,

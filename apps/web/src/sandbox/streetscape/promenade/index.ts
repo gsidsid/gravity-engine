@@ -9,7 +9,8 @@ import type { V } from '../../vessel/geometry'
 import { busiest, grade, survey, type Neighbourhood } from './survey'
 import { rooms } from './rooms'
 import { lay } from './paving'
-import { reach } from '../../view/detail'
+import { reach, stays } from '../../view/detail'
+import { arrival, drawStreet, streetMaterial } from './dissolve'
 import { kerbVertex, kerbFragment } from './finish'
 
 /** Metres. A footway is about as wide as this, and it ends when that is small. */
@@ -49,6 +50,7 @@ export function createPromenade(root: TransformNode, data: LandData, fronts: Fro
           'projection',
           'cameraPosition',
           'sun',
+          'streetCut',
           'chartEye',
           'mist',
           'density',
@@ -60,6 +62,7 @@ export function createPromenade(root: TransformNode, data: LandData, fronts: Fro
         defines,
       },
     )
+    streetMaterial(asphalt)
     if (guide) asphalt.setTexture('guideways', guide)
     return asphalt
   }
@@ -85,6 +88,7 @@ export function createPromenade(root: TransformNode, data: LandData, fronts: Fro
         m.material = sidewalk()
         m.metadata = { skipRadiance: true }
         m.isPickable = false
+        m.setEnabled(false)
         t.mesh = m
         t.work = undefined
         break
@@ -108,7 +112,10 @@ export function createPromenade(root: TransformNode, data: LandData, fronts: Fro
           task.mesh = undefined
           task.work = undefined
         }
-        if (task.mesh) task.mesh.setEnabled(distance < end)
+        if (task.mesh) {
+          const up = arrival(task.mesh)
+          drawStreet(task.mesh, 0, up * stays(footway, distance))
+        }
         else if (distance < nearest) {
           work = task
           nearest = distance

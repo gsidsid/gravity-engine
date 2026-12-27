@@ -1,3 +1,4 @@
+import { clipDetail } from './dissolve'
 import { localDetail } from './detail'
 import { grit, surveyShader } from './finish'
 import { castShader } from './shadow'
@@ -74,6 +75,7 @@ void main(){
 
 export const pavilionFragment =
   shared +
+  clipDetail +
   surveyShader +
   grit +
   castShader +
@@ -101,6 +103,7 @@ vec3 mirror(vec3 r,vec3 p,float day){
   return light*light*(.23+.77*day);
 }
 void main(){
+  clipStreet();
   vec3 P=chartEye-eye;
   float range=length(eye);
   float day=smoothstep(-.091,.197,sun.y);

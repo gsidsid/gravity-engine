@@ -31,7 +31,9 @@ import { bend } from '../land/curve'
 import { settlements } from '../light/settlements'
 import { finish, inAdvance, type Slices } from '../view/slices'
 import { wallsOf } from '../light/facades'
-import { chain, fading, grain, reach, stays } from '../view/detail'
+import { grain, reach, fading } from '../view/detail'
+import { forms } from '../view/forms'
+import { stampCoverage, coverage } from './coverage'
 import { distant } from './distant'
 
 type Position = [east: number, altitude: number, south: number]
@@ -99,26 +101,8 @@ type Treatment = {
   occupied?: number
   edges?: true
 }
-type Chain = ReturnType<typeof chain>
-const nothing = 'nothing, it has shrunk away'
-const tenders = chain(
-  'Tender',
-  [
-    { name: 'mechanisms and trim', until: 16 },
-    { name: 'bodywork', until: 6 },
-    { name: 'boxes', until: 2 },
-  ],
-  nothing,
-)
-const hall = chain(
-  'Entrance',
-  [
-    { name: 'frame', until: 6 },
-    { name: 'boxes', until: 2 },
-  ],
-  nothing,
-)
-const single = chain('Small object', [{ name: 'itself', until: 2 }], nothing)
+type Chain = typeof forms.tender
+const { tender: tenders, entrance: hall, fitting: single } = forms
 const transfer: Treatment = { piece: -5, occupied: -9, edges: true }
 const stand: Treatment = { piece: -7, occupied: -8, edges: true }
 const tender: Treatment = { piece: -6, edges: true, size: 2.5, whole: tenders }
@@ -235,8 +219,8 @@ function* assemble(
   const size = treatment?.size,
     whole = treatment?.whole,
     form = treatment?.form ?? 0
-  const show = fit(mesh, lots, whole && size, (lot) => {
-    if (whole && size) return whole.span(form, size)
+  const show = fit(mesh, lots, whole ?? single, form, (lot) => {
+    if (whole && size) return whole.span(form, size, true)
     if (size) return [0, reach(size)]
     if ((family === 'cargo' || family === 'yards') && !close) return [0, 641 * (reach(1) / judged)]
     // Only the silhouette, folded roof and glazed mezzanine matter once
@@ -261,24 +245,27 @@ function* assemble(
   )
   far.thinInstanceSetBuffer('matrix', matrices.slice(), 16, false)
   far.thinInstanceSetBuffer('stamp', marks.slice(), 4, false)
-  const beyond = fit(far, lots, size, () => whole.span(form + 1, size))
+  const beyond = fit(far, lots, whole, form + 1, () => whole.span(form + 1, size, true))
   return (time, eye) => {
     show(time, eye)
     beyond(time, eye)
   }
 
-  /** Draw a mesh for the lots within a span of distances from the eye. With a
-   * size, each shrinks onto its footing before it is too small to see. */
+  /** Retain the exact footing, height and motion through a handover. The
+   * fragment mask divides the overlap between the two physical forms. */
   function fit(
     mesh: Mesh,
     lots: Lot[],
-    size: number | undefined,
+    chain: Chain, level: number,
     span: (lot: Lot) => [from: number, to: number],
   ): Refresh {
     const matrices = mesh._thinInstanceDataStorage.matrixData as Float32Array,
-      visible = new Float32Array(lots.length),
+      visible = new Uint32Array(lots.length),
+      bounds = new Float32Array(2),
       from = new Float64Array(lots.length),
       to = new Float64Array(lots.length)
+    const until = chain.forms[level].until
+    const upper = level === chain.forms.length - 1 ? fading.to / fading.from : 1 / 1.5
     // Never submit all detailed vehicles before the first camera update.
     mesh.setEnabled(false)
     mesh.thinInstanceCount = 0
@@ -301,7 +288,7 @@ function* assemble(
       lens = 0
     return (time, eye) => {
       // Distances follow the lens and the setting for detail.
-      if (Math.abs(grain() / lens - 1) > 0.02 || !lens) {
+      if (grain() !== lens) {
         lens = grain()
         clearance = 0
         for (let i = 0; i < lots.length; i++) [from[i], to[i]] = span(lots[i])
@@ -319,17 +306,16 @@ function* assemble(
           base,
         } = lots[i]
         const distance = Math.hypot(x - lastX, base + h * 0.5 - lastY, z - lastZ)
-        const share =
-          distance >= from[i] && distance < to[i]
-            ? size
-              ? Math.max(0.01, stays(size, distance))
-              : 1
-            : 0
-        margin = Math.min(margin, Math.abs(distance - to[i]))
-        if (from[i]) margin = Math.min(margin, Math.abs(distance - from[i]))
-        // While it shrinks, a step of a hundredth of the way is not seen.
-        if (size && share && share < 1) margin = Math.min(margin, 0.01 * distance)
-        else if (size && share) margin = Math.min(margin, reach(size, fading.from) - distance)
+        const first = from[i], end = to[i]
+        let share = 0
+        if (distance >= first && distance < end) {
+          // The same object size feeds both neighbours, including parts for
+          // which the survey specifies the smallest feature per lot.
+          chain.bounds(level, size ?? end * until * lens, distance, bounds)
+          share = coverage(bounds[0], bounds[1])
+          if (distance < first * 1.5 || distance > end * upper) margin = 0
+          else margin = Math.min(margin, end * upper - distance, first ? distance - first * 1.5 : Infinity)
+        } else margin = Math.min(margin, Math.abs(distance - (distance < first ? first : end)))
         if (visible[i] !== share) {
           visible[i] = share
           changed = true
@@ -345,11 +331,9 @@ function* assemble(
           if (moving) moving[j] = i
           const k = j * 16
           place(matrices, k, lots[i], moving ? family : undefined, time)
-          if (visible[i] < 1) {
-            for (let a = 0; a < 11; a++) matrices[k + a] *= visible[i]
-            matrices[k + 13] = lots[i].base + (matrices[k + 13] - lots[i].base) * visible[i]
-          }
-          stamp(i, j++, mesh._userThinInstanceBuffersStorage.data.stamp as Float32Array<ArrayBuffer>)
+          const stamps = mesh._userThinInstanceBuffersStorage.data.stamp as Float32Array<ArrayBuffer>
+          stamp(i, j, stamps)
+          stampCoverage(stamps, j++, visible[i])
         }
       mesh.setEnabled(j > 0)
       mesh.thinInstanceCount = j

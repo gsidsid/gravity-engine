@@ -1,3 +1,6 @@
+import { reach } from '../../view/detail'
+import { forms } from '../../view/forms'
+import { coverage, stampCoverage } from '../coverage'
 // Static pier and receiver shells stay in the building catalogue. Articulated
 // equipment uses metre-scale thin instances so a long-span crane never gains
 // oversized wheels, crews or stencils. The district owns all mesh lifetimes.
@@ -48,9 +51,16 @@ type Gauge = (
   add: (x: number, y: number, z: number, sx?: number, sy?: number, sz?: number, turn?: number) => void,
 ) => void
 type Tool = (g: Shell, region: Region, fine: boolean) => void
-const near = 98,
-  medium = 587,
-  far = 2720
+// Dimensions of the moving assemblies and the exposed ends of the tracks.
+// The old drawing schedule uses distances on a 1080-line .8 rad lens at
+// one-third sharpness. Express every secondary fitting on that same scale.
+const nominal = 1080 / (12 * Math.tan(.4))
+const girder = 12.8, carrierWidth = 2.76
+const [fasteners, trackForm] = forms.rail.forms
+const near = 2 * girder * nominal / fasteners.until,
+  medium = 2 * girder * nominal / trackForm.until,
+  far = girder * nominal
+const scaleOfRail = () => reach(1) / nominal
 
 function arrange(matrix: Float32Array, k: number, p: Part) {
   const { q, x, y, z, sx, sy, sz, turn } = p
@@ -80,6 +90,7 @@ export function railworks(
   const access = new Map<number, Obstacle[]>()
   const groups: Array<() => void> = []
 
+  let paired = false
   function series(
     name: string,
     lots: Drive[],
@@ -113,7 +124,15 @@ export function railworks(
     mesh.metadata = { skipRadiance: true }
     const mats = new Float32Array(items.length * 16)
     const stamps = new Float32Array(items.length * 4)
-    const visible = new Uint8Array(items.length)
+    const visible = new Uint32Array(items.length)
+    // At a replacement boundary the two meshes share one screen mask.
+    // The other thresholds are the last visible form of a detail.
+    const joined = (paired && max === near) || max === 11 || max === 78
+    const single = max === medium && paired ? carrierWidth * nominal : max
+    const cut = (away: number, end: number, shared: boolean) => {
+      const t = Math.min(1, Math.max(0, (end / Math.max(1e-5, away) - 1) * (shared ? 2 : 1)))
+      return t * t * (3 - 2 * t)
+    }
     if (cast && staticShadow) {
       // The distant proxy has just enough silhouette for the sun atlas.
       // Register all transforms before LOD compaction, never a moving part.
@@ -128,18 +147,20 @@ export function railworks(
     mesh.thinInstanceCount = 0
     mesh.setEnabled(false)
     groups.push(() => {
+      const scale = scaleOfRail()
       let n = 0,
         changed = false
       for (let i = 0; i < items.length; i++) {
         const p = items[i],
           q = p.q
         let active = 0
-        if (q.distance < max) {
+        if (q.distance < single * scale) {
           if (move) move(p)
           const distance2 = byPiece
             ? (p.x - q.across) ** 2 + (p.y - q.up) ** 2 + (p.z - q.along) ** 2
             : q.distance * q.distance
-          active = Number(distance2 >= min * min && distance2 < max * max)
+          const d = Math.sqrt(distance2) / scale
+          active = coverage(min ? cut(d, min, true) : 0, cut(d, single, joined))
         }
         if (visible[i] !== active) {
           visible[i] = active
@@ -148,6 +169,8 @@ export function railworks(
         if (!active) continue
         if (move || changed) arrange(mats, n * 16, p)
         if (changed) {
+          stamps[4 * n] = stamps[4 * n + 1] = 0
+          stampCoverage(stamps, n, active)
           stamps[4 * n + 2] = move
             ? p.q.lot.tint
             : (p.q.lot.tint + Math.abs(0.073 * p.x + 0.0421 * p.y + 0.0137 * p.z)) % 1
@@ -407,6 +430,7 @@ export function railworks(
       p.x = p.q.pose.x
       p.z = p.q.pose.z
     }
+    paired = true
     for (const fine of [false, true]) {
       const min = fine ? 0 : near,
         max = fine ? near : far
@@ -524,6 +548,7 @@ export function railworks(
         true,
       )
     }
+    paired = false
     series(
       'Access brackets',
       yards,
@@ -571,7 +596,7 @@ export function railworks(
         const z = Math.max(0, Math.abs(q.along) - q.depth * 0.5)
         const y = Math.max(0, Math.abs(eye[1] - q.y - q.height * 0.5) - q.height * 0.5)
         q.distance = Math.sqrt(x * x + y * y + z * z)
-        if (q.distance < far) q.pose = cycle(q, time)
+        if (q.distance < far * scaleOfRail()) q.pose = cycle(q, time)
       }
       for (const q of halls) {
         const u = eye[0] - q.x,
@@ -583,7 +608,7 @@ export function railworks(
         const z = q.along - q.rail,
           y = eye[1] - q.y - q.shuttleDeck
         q.distance = Math.sqrt(x * x + y * y + z * z)
-        if (q.distance < medium) q.car = delivery(q, time)
+        if (q.distance < Math.max(medium, carrierWidth * nominal) * scaleOfRail()) q.car = delivery(q, time)
       }
       for (const refresh of groups) refresh()
     },

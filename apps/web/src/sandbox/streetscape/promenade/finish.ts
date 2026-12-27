@@ -1,3 +1,4 @@
+import { clipDetail } from './dissolve'
 import { castShader } from './shadow'
 import { settlementGLSL } from '../../settlementLight/shadow'
 
@@ -54,11 +55,13 @@ vec3 display(vec3 linear,float range,vec3 mist,float density){
 `
 export const kerbFragment =
   common +
+  clipDetail +
   surveyShader +
   grit +
   castShader +
   `
 void main(){
+  clipStreet();
   float d=length(eye);
   vec3 P=chartEye-eye,V=eye/max(.01,d);
   vec3 N=normalize(n);
