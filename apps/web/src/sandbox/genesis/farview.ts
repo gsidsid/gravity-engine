@@ -202,7 +202,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     uint key=uint(w.w&0xFFFFu)+uint(nth)*7919u;
     uint h=key*0x9E3779B1u;h^=h>>15;h*=0x2C1B3C6Du;h^=h>>12;h*=0x297A2D39u;h^=h>>15;
     vec4 e=vec4(h&255u,(h>>8u)&255u,(h>>16u)&255u,h>>24u)/255.;
-    float s=broad?.25+.8*pow(e.x,.65):.16+.84*pow(e.x,.75),turn_=e.y*6.283185,reach_=(broad?.52*mix(.35,1.,smoothstep(0.,.45,s)):.36)*l*pow(max(0.,1.-.82*s),.85);
+    float s=broad?.2+.85*pow(e.x,.8):.16+.84*pow(e.x,.75),turn_=e.y*6.283185,reach_=(broad?.52*mix(.35,1.,smoothstep(0.,.45,s)):.36)*l*pow(max(0.,1.-.82*s),.85);
     vec3 flat_=normalize(cross(way,abs(way.y)>.95?vec3(1.,0.,0.):vec3(0.,1.,0.))),high_=cross(flat_,way);
     if(high_.y<0.)high_=-high_;
     vec3 out_=broad?cos(turn_)*flat_+.5*sin(turn_)*high_:(e.y<.5?-1.:1.)*flat_-.25*high_*e.w;
@@ -210,7 +210,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     vec3 mid=foot+span*s+bow*4.*s*(1.-s)+(out_*.8+way*.6)*reach_*share_;
     if(broad)mid.y-=min(.3,.45*of.w)*l*share_*s;
     // As large as the bunches of the grown tree when it draws as many.
-    float half_=(broad?2.2:3.1)*width_/sqrt(many_)*clamp(l/((broad?.8:.6)*width_),.4,broad?1.15:1.6),one=max(broad?1.1*leaf:of.w,.0013*d)/height,wide_=max(.75,half_/one);
+    float half_=(broad?2.2:3.1)*width_/sqrt(many_)*clamp(l/((broad?.8:.6)*width_),.4,broad?.95:1.6),one=max(broad?1.1*leaf:of.w,.0013*d)/height,wide_=max(.75,half_/one);
     half_=wide_*one*open;
     vec3 face=normalize(mix(broad?vec3(e.w-.5,.45,fract(e.x*37.)-.5):high_,toEye,broad?.6:.8)),along=normalize((broad?way+out_:out_+.5*way)-face*dot(broad?way+out_:out_+.5*way,face)+vec3(1e-4,0.,0.)),across=cross(face,along);
     vec2 uv=vec2(corner.w,corner.z*2.-1.);
