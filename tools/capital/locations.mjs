@@ -12,12 +12,31 @@ export function tour({halls,works,prints,stacks,notes,life}){
   if(life){
     for(const lot of process.env.STREETS?[]:stacks){
       const [,,u,v,,h,,,f]=lot
+      if(f===55){
+        shot(lot,'casting-foot',[-11,2.1,36.8],[10,103,17.2],1.04)
+        shot(lot,'casting-chair',[-6.5,117.5,37],[10.5,106.2,14.9],1.15)
+        shot(lot,'casting-works',[38,187,79],[-1,92,14],.884)
+      }
+      if(f===60){
+        shot(lot,'public-step',[48,2.1,39.8],[24.5,82.5,20.1],1.07)
+        shot(lot,'portico',[1.9,82.2,40],[24.5,78.2,15.2],1.07)
+        shot(lot,'consulate',[71,162,123],[13.3,83.4,9],.947)
+      }
+      if(f===67){
+        shot(lot,'high-step',[-8,2.1,45.8],[51,218,22.2],1.02)
+        shot(lot,'watercourt',[65,214,46],[49.5,208.8,16.1],1.16)
+        shot(lot,'high-bank',[116,267,93],[36.2,192,11],.916)
+      }
       if(f===61)shot(lot,'nine-yards',[29,210,40],[-6.1,205,19],.95,40)
       else if(f===52)shot(lot,'sluice',[6,78,31],[-16,72,13.4],1.03,41)
       else shot(lot,'residential-'+f,[u*.63,h*.57,v+16],[-u*.2,h*.46,v-6],1.048,38)
     }
     for(const lot of process.env.STREETS?[]:works){
       const [,,u,v,,h,,,f]=lot
+      if(f===105)shot(lot,'assembly-105',[43,172,19],[7,147,-5],.89,60)
+      if(f===103)shot(lot,'assembly-103',[63,143,31],[34,111,-5],.9,60)
+      if(f===110)shot(lot,'lift-form',[-9,84,13],[-28,72,-5],.87,56)
+      if(f===110)shot(lot,'assembly-110',[17,103,32],[-14,50,-4],1.008,60)
       shot(lot,'build-'+f,[u*.89,h+9,v+10],f===110?[-31,92,1]:f===103?[-25,118,12]:[-22,171,-6],1.08,44)
     }
     for(const {loc,name} of notes) {

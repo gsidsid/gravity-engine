@@ -1,6 +1,7 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import type { Streets } from '../../urban/batches'
+import { buildingWorks } from '../fabric/surfaces'
 import { shop } from './shop'
 import { blocks, sanctuary, winch, bastion, optic } from './plant'
 import { traffic } from './circle'
@@ -10,15 +11,18 @@ import type { Plaza } from './survey'
 import type { Brand } from './plan'
 
 export function drawProjector(g: Works, theme: PortTheme, id: Brand, lod: number) {
-  const q = shop(g, theme, id, lod)
-  blocks(q)
-  traffic(q)
-  apron(q)
+  // Share a single mesh. Only architectural faces acquire the metric
+  // climate chart. The street deck, vehicles and iris keep their own UVs.
+  const street = shop(g, theme, id, lod)
+  const q = { ...street, t: buildingWorks(g, theme).g }
+  blocks(q,street)
+  traffic(street)
+  apron(street)
   if (id === 'serevin') sanctuary(q)
   else if (id === 'tenrib') winch(q)
   else bastion(q)
   returns(q)
-  optic(q)
+  optic(street)
 }
 
 /** Stream a complete machine and transfer deck in a single handoff.

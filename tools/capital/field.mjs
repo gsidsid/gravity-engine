@@ -19,6 +19,7 @@ const software=linux || process.env.SWIFTSHADER==='1'
 const view=([a,b,p])=>[east+a*c+p*s,b+deck,south-a*s+p*c]
 const point=(name,from,at,fov=.81)=>({name,from,at,fov})
 const gate=(name,from,at,fov)=>point(name,view(from),view(at),fov)
+const deckView=(name,from,at,fov)=>({...gate(name,from,at,fov),metric:true})
 function motorway(r){
   const [[x,y,z,id],[X,Y,Z]]=r
   const w=site.wards[id-1],base=w[4]
@@ -32,7 +33,13 @@ function motorway(r){
 const pick=site.motorways.filter(a=>a[0][4]===2&&a[0][1]-site.wards[a[0][3]-1][4]>54).sort((a,b)=>Math.hypot(a[0][0],a[0][2])-Math.hypot(b[0][0],b[0][2]))[0]
 const plans=[
  ...(tag==='badlands'?[
+   {...point('c4-skin',[-3980,1350,419],[-3550,260,869],.924),metric:true},
+   {...point('c4-deck',[-3650,413,423],[-3530,248,636],.922),metric:true},
+   {...point('c4-slide',[-3741,391,263],[-3523,242,441],.82),metric:true},
    {...point('c4-north',[-3990,475,-1040],[-3550,298,44],.872),metric:true},
+   {...point('c4-ribs',[-3774,548,417],[-3703,423,596],.788),metric:true},
+   {...point('c4-lids',[-3618,482,377],[-3486,431,558],.905),metric:true},
+   {...point('c4-baffle',[-3637,613,744],[-3501,430,836],.871),metric:true},
    {...point('c4-front',[-3810,539,-567],[-3630,315,9],.866),metric:true},
    {...point('c4-south',[-3170,545,3010],[-3550,303,1954],.893),metric:true},
    {...point('crane-return',[-4237.39638284,568,-745.4774595],[-4132.933116,467.76,-553.9558963],.898),metric:true}
@@ -40,6 +47,18 @@ const plans=[
    {...point('f4-north',[2780,609,-4500],[3020,341,-3510],.944),metric:true},
    {...point('f4-lift',[3197,498,-3815],[3056,341,-3534],.817),metric:true},
  ]:[]),
+ deckView('parcels-aisle',[-136,2.2,159],[-141,2.82,139],.75),
+ deckView('hot-meal',[-39,2.16,157],[-34,2.45,139],.7),
+ deckView('forecast-desk',[28,1.84,157],[35,2.9,139],.733),
+ deckView('care',[139,2.25,159],[135,2.84,139],.704),
+ deckView('glancing',[155,69,250],[18,24,137],.632),
+ gate('parcels',[-134,2.3,154],[-136,2.9,139],.84),
+ gate('provisions',[-36,2.15,153],[-37,2.94,139],.84),
+ gate('forecast',[34,2.38,154],[35,2.78,139],.84),
+ gate('equipment',[132,2.61,158],[135,3.4,139],.84),
+ gate('row-west',[-120,3.16,170],[-139,4.2,139],.722),
+ gate('row-east',[110,4.1,191],[140,3,136],.641),
+ gate('walk-in',[-55,2.1,160],[-19,3.31,140],.87),
  gate('face',[-24,34,251],[-3,29,145],.742),
  gate('desk',[-46,26,202],[11,35,132],.733),
  gate('cold-start',[-49,3.4,175],[-60,3,155],.86),
@@ -54,6 +73,49 @@ const plans=[
  gate('concourse',[84,16,218],[64,22,148],.78),
  gate('express',[72,3.1,172],[64,3.3,154],.86),
  gate('circuits',[37,25.5,275],[0,23,141],.82),
+ deckView('utility-high',[297,22,391],[325,11.7,341],1.04),
+ deckView('utility-low',[-307,13.1,309],[-325,11.8,348],1.08),
+ deckView('utility-apron',[218,70,483],[314,11.8,344],.783),
+ deckView('approach-control',[39.3,107.284,676],[4,125,96],.576),
+ deckView('lineup',[-266.42,80,468],[7.5,116.23,103],.756),
+ deckView('mist-trap',[-190,158,198],[-135,161,80],.789),
+ deckView('settling-lip',[1258,116,900],[1375,-61,130],.79),
+ deckView('wash-screen',[1164,-93,467],[1282,-80,136],.742),
+ deckView('wash-return',[1743,-71,367],[1592,-82,148],.763),
+ deckView('wash-returns',[1512,-18,410],[1390,-80,153],.8),
+ deckView('jack-chase',[1670,-79,316],[1590,-64,135],.816),
+ deckView('nameplate',[47.218,114.267,179.353],[-3.25,127,97.4],.608),
+ deckView('roofwalk',[61,79,359],[-6.7,13.6,234],.668),
+ deckView('arcade-left',[-66,31.7,239],[2,16.02,229.6],.917),
+ deckView('overwalk',[3.3,43,164],[-1.6,17.14,236.8],.832),
+ deckView('vault-line',[1.8,2.35,268.3],[1.3,14.2,244.1],.99),
+ deckView('drain-shoe',[-43.6,2.85,232.9],[-34.65,5.4,220.49],.93),
+ deckView('thermal',[-5.3,2.28,264.7],[1.3,10.89,239.8],1.01),
+ deckView('recesses',[-45.6,3.15,294.4],[-31.2,8.34,279.3],.959),
+ deckView('sand-bleed',[-8,2.63,261],[1,11.7,245],.94),
+ deckView('dry-riser',[-43,2.47,238],[-31,8.55,218],.86),
+ deckView('ceiling-aisle',[-6.7,2.385,288],[1,11.3,233.42],.898),
+ deckView('knock-out',[-28.4,2.2,302.3],[-17.1,11.5,288.3],.959),
+ deckView('nave',[11.7,3.04,211],[.66,12.46,239.39],.971),
+ deckView('wayfinding',[24.13,1.78,211.35],[24.817,2.04,205.45],.767),
+ deckView('bag-scale',[25.33,1.836,279.89],[24.715,1.99,273.56],.731),
+ deckView('gauge',[-24.37,1.72,212.86],[-24.815,2.06,205.81],.76),
+ deckView('claims',[-24.58,1.74,281.04],[-24.72,2.024,273.66],.765),
+ deckView('cargo-train',[13.56,1.995,263.41],[24.793,1.95,270.12],.705),
+ deckView('cargo-rear',[26.785,1.706,258.245],[24.69,1.833,266.062],.782),
+ deckView('west-screen',[-17.922,1.885,218.5],[-24.35,1.79,205.69],.668),
+ deckView('carousel',[-25.428,1.61,260.61],[-24.79,1.518,266.368],.785),
+ deckView('scan',[-23.715,1.76,192.988],[-24.828,1.662,198.28],.793),
+ deckView('tap',[-20.19,1.767,215.385],[-25.12,1.89,206.2],.779),
+ deckView('conveyor',[-30.755,1.803,282.396],[-24.821,1.881,274.106],.813),
+ deckView('return-belt',[-19.35,2.12,255.9],[-24.815,1.84,266.35],.813),
+ deckView('document-check',[29.15,1.765,213.52],[25.13,1.69,206.3],.866),
+ deckView('drop-hatch',[-30.8,1.84,190.9],[-24.78,1.92,198.7],.84),
+ deckView('transfer-desk',[19.85,1.93,283.6],[24.815,2.11,274.16],.775),
+ deckView('pier-near',[-23.7,2.28,254],[-30.98,9.41,275.383],.992),
+ deckView('first-light',[31.75,2.71,194.63],[2.79,9.425,270.87],.764),
+ deckView('ticketing',[1.74,2.7,299],[.8,7.43,188],.89),
+ deckView('outer-hall',[-54.5,3.2,308],[-32,9.43,211],.828),
  gate('pads',[0,572,589],[0,0,349],.776),
  gate('port-pad',[-201,202,403],[-196,0,353],.863),
  gate('heel',[1042,67,292],[1001,-17,-71],.83),
@@ -66,6 +128,20 @@ const plans=[
  gate('grand',[-1412,1037,3556],[21,74,-472],.688),
  gate('panorama',[1926,754,2282],[52,137,-529],.811),
  ...(tag==='ice'?[
+    deckView('pressure',[35,529,263],[-9,529,51],.69),
+    deckView('seal',[-141,512.3,145],[-70,525,56],.806),
+    deckView('relief',[-15,544,176],[-9,543.9,13],.63),
+    deckView('pressure-back',[76,545,-288],[-16,528,-52],.77),
+    gate('survey-flight',[-1120,236,1140],[-1060,177,-862],.79),
+    gate('signal-box',[-1185,139,-662],[-1060,180,-864],.715),
+    gate('lifting-shoes',[-1837,69,-695],[-1693,94.72,-900],.72),
+    gate('trap',[-393,37,-807],[-486,59.8,-966],.746),
+    deckView('cutwater',[-1356,401,-493],[-1268,293,-1111],.85),
+    deckView('reservoir',[-1054,377,-911],[-1114,399,-1123],.731),
+    deckView('side-return',[-924,464,-1041],[-1110,446,-1197],.675),
+    deckView('heat-gallery',[-1078,452,-995],[-1114,458,-1167],.632),
+    deckView('catch',[-1532,294,-776],[-1547,245,-1102],.795),
+    deckView('snow-bridge',[-818,211,-846],[-660,208,-1155],.688),
     gate('vaults',[-1460,170,77],[-1030,72,-1130],1),
     gate('glacier',[-1007,-111,-1150],[-1090,-44,-1589],1),
     gate('stave',[-850,102,-718],[-798,70,-999],1),
@@ -134,8 +210,31 @@ const plans=[
     gate('horizon',[-89,715,-181],[-18,687,-71],.834),
     gate('inland',[-321,338,-677],[0,287,-75],.854),
     gate('quayside',[2165,741,-1955],[460,136,-481],.87),
+    gate('crown',[-1560,865,-174],[-968,421,-903],.817),
+    gate('grilles',[-1295,677,-494],[-1273,440,-794],.692),
+    gate('purge',[-646,598,-635],[-720,437,-771],.779),
+    gate('extraction',[-653,474,-729],[-733,441,-783],.828),
+    gate('rooflights',[-1063,567,-531],[-996,437,-809],.753),
+    gate('cables',[-876,473,-726],[-814,434,-794],.893),
+    gate('transfer-yard',[-544,521,-148],[-41,146,-732],.82),
+    gate('traverser',[-13,573,-665],[-8,134,-742],.755),
+    gate('lift-leaves',[-420,268,-620],[-283,134,-771],.898),
+    gate('table',[-482,191,-543],[-276,136,-703],.698),
+    deckView('fork-main',[74,-160,681],[46,-134,440],.918),
+    deckView('fork-shoe',[86,-143,503],[41,-117,454],.873),
+    deckView('fork-edge',[-11,-174,541],[66,-166,451],.781),
+    deckView('upper-bridge',[84,200,341],[14,178,96],.801),
+    deckView('landing-control',[-47,148,187],[6,173,99],.827),
+    deckView('control-incline',[18,67,298],[-12,158,84],.914),
     gate('forecourt',[-1737,862,937],[-305,174,-599],.956)
   ]:[
+    gate('ore-lift',[-267,245,380],[-151,252,51],.765),
+    gate('quench',[410,411,520],[146,393,62],.858),
+    gate('shuttle',[-84,85,223],[-94,79,133],.682),
+    gate('hoist',[33,256,276],[-147,269,46],.943),
+    gate('landing-crane',[-231,88,312],[-134,149,97],.854),
+    gate('feeders',[141,305,239],[134,259,78],.863),
+    gate('furnace',[52,108,278],[135,136,84],.811),
     gate('winch',[-993,73,-249],[-1015,25,-351],.857),
     gate('repairs',[-1717,67,343],[-1766,20,218],.899),
     gate('drums',[-1174,79,329],[-1125,25,225],.834),
@@ -187,7 +286,10 @@ const plans=[
  ]:[])
 ]
 let list=process.env.VIEWS?process.env.VIEWS.split(',').map(v=>plans.find(p=>p.name===v)).filter(Boolean):plans
-if(process.env.PLAN)list=JSON.parse(readFileSync(process.env.PLAN))
+if(process.env.PLAN){
+ const recorded=JSON.parse(readFileSync(process.env.PLAN))
+ list=recorded.list??recorded
+}
 if(!list.length||list.some(cam=>!cam?.from||!cam.at))throw Error('Unavailable camera. Check the requested mission and view names.')
 const stamp=Date.now(), log=(...a)=>console.log(Math.round((Date.now()-stamp)/1000),...a)
 mkdirSync(folder,{recursive:true})
@@ -201,11 +303,13 @@ try {
    return src.replace("  end(){",`  end(){
      globalThis.__streetBytes=()=>{
        const bins={}
+       let eligible=0
        const scene=this.root.getScene()
        for(const p of this.models.values()){
          const m=p.mesh
          if(!m)continue
          const kind=p.key.split(' ')[0]+(p.transient?'*':'')
+         if(p.mesh.isDisposed())throw Error('Stale slot '+p.key)
          const bin=bins[kind]??=[0,0,0,0]
          const geo=m.geometry
          let bytes=0
@@ -215,11 +319,12 @@ try {
            bytes+=m.getTotalVertices()*buffer.byteStride
          }
          bytes+=(geo?.getTotalIndices?.()??0)*(m.getTotalVertices()>65535?4:2)+p.data.byteLength
+         if(p.transient&&!p.count&&!p.placements&&p!==this.loading&&this.tick-p.used>8)eligible+=bytes
          bin[0]++
          bin[2]+=bytes
          if(p.count){bin[1]++;bin[3]+=bytes}
        }
-       return {bins,tick:this.tick,n:scene.meshes.length,orders:this.backlog.length,
+       return {bins,eligible,tick:this.tick,n:scene.meshes.length,orders:this.backlog.length,
          heap:performance.memory?.usedJSHeapSize,limit:performance.memory?.jsHeapSizeLimit}
      }`)
  }
@@ -232,7 +337,9 @@ try {
    ).replace('const cars = moving(time, eye)','globalThis.__liftTime=time;const cars = moving(time, eye)')
  }
  if(process.env.CITYLIFE&&id.endsWith('/sandbox/urban/fittings.ts')){
-   const line='  function yards(i: number) {'
+   const legacy='  function yards(i: number) {'
+   const line=src.includes(legacy)?legacy:'  function visit(i: number, eye: Eye) {'
+   if(line!==legacy)src=src.replace(line,'  const plan=(i:number)=>furnish(city.wards[i],city,kit)\n'+line)
    if(!src.includes(line))throw Error('Furnishing survey changed')
    return src.replace(line,`  globalThis.__placemarks=()=>{
      const rows=[]
@@ -282,6 +389,9 @@ try {
  if(id.endsWith('/sandbox/urban/media.ts'))return src.replace('const plazas=city?projectors(city,theme):[]',`const plazas=city?projectors(city,theme):[]
  globalThis.__reviewPrints=sites.flatMap(({lot})=>(posters[lot[8]]??[]).map(slot=>({lot,slot})))
  `)
+ // These studies isolate architecture. Leave the independent street
+ // population system out of the private preview.
+ if(id.endsWith('/sandbox/urban/capital.ts'))src=src.split('\n').filter(row=>!row.includes('promenade/walkers')&&!row.includes('walkers.')&&!row.includes('const walkers=')).join('\n').replace('const seats=streetLife.visit(i,eye)','streetLife.visit(i,eye)')
  if(id.endsWith('/sandbox/urban/capital.ts'))return src.replace('const halls=showroomPlan(city)',`const halls=showroomPlan(city)
  globalThis.__cityRoot=root
  globalThis.__actualHalls=halls.sites
@@ -309,6 +419,15 @@ try {
   return list
  }`)
  if(!id.endsWith('/sandbox/view/scene.ts'))return
+ const waitMark='if(preparing?launch.submitted(complete):complete){'
+ if(src.includes(waitMark))src=src.replace(waitMark,`
+   if(!ready)globalThis.__opening={
+     departure,rehearsed,prepared,web:lumen?.web.complete,shadow:canvas.dataset.shadows,presented:lumen?.presented,
+     ready:planetScene?.ready,whole:planetScene?.whole,lens:terrainStatus?.lensReady,missing:terrainStatus?.departureMissing,
+     textures:scene.getWaitingItemsCount(),complete,preparing
+   }
+   `+waitMark)
+ 
  if(!src.includes('const eye=V.TransformCoordinates')||!src.includes('scene.render()'))throw Error('Scene camera anchor changed')
  log('camera anchored')
  return src.replace('const eye=V.TransformCoordinates',`const frameView=globalThis.__cityReview
@@ -340,21 +459,74 @@ try {
  }}]})
  await server.listen()
  log('listening',server.resolvedUrls.local[0],mission)
- browser=await chromium.launch({channel:'chromium',headless:true,timeout:120000,args:[...(software?['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--no-sandbox']:[]),'--disable-gpu-watchdog','--mute-audio','--disable-background-networking','--disable-extensions','--no-first-run','--disable-component-update','--disable-sync']})
- const page=await browser.newPage({viewport:{width:W,height:H},deviceScaleFactor:1})
- page.setDefaultTimeout(240000)
+ browser=await chromium.launch({channel:'chromium',headless:true,timeout:120000,args:[...(software?['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--no-sandbox']:['--enable-gpu','--use-gl=angle','--use-angle='+(process.env.REVIEW_ANGLE||'metal')]),'--disable-gpu-watchdog','--mute-audio','--disable-background-networking','--disable-extensions','--no-first-run','--disable-component-update','--disable-sync']})
+ const opening=+(process.env.PREVIEW_WIDTH||1280)
+ const small=process.env.BOOT_SMALL&&W>opening
+ const page=await browser.newPage({viewport:small?{width:opening,height:Math.round(opening*H/W)}:{width:W,height:H},deviceScaleFactor:1})
+ page.setDefaultTimeout(software?510000:240000)
  let compilation=''
  page.on('console',e=>{if(e.type()==='error'&&/SHADER ERROR|Offending line|Unable to compile effect/i.test(e.text()))compilation=e.text().slice(0,440);if(e.type()==='error'||/WebGL|GPU|error/i.test(e.text()))log(e.type(),e.text().slice(0,e.text().includes('REVEAL')?975:230))})
  let failed=''
  page.on('pageerror',e=>{failed=String(e);log('ERROR',failed.slice(0,600),e.stack?.slice(0,650))})
  page.on('response',e=>{if(e.status()>=400)log('HTTP',e.status(),e.url().slice(0,170))})
- await page.addInitScript(cam=>{globalThis.__cityReview=cam},list[0])
+ await page.addInitScript(({cam,serial,drain})=>{
+  globalThis.__cityReview=cam
+  if(serial){
+    // The macOS virtual GPU sometimes drops the first command buffer
+    // during concurrent linkage. Let the client use the ordinary blocking
+    // compiler path. Formats, materials and all render passes stay intact.
+    const web=WebGL2RenderingContext.prototype, ext=web.getExtension
+    web.getExtension=function(name){
+       return name==='KHR_parallel_shader_compile'?null:ext.call(this,name)
+    }
+  }
+  globalThis.__cityN=1
+  const gl=WebGL2RenderingContext.prototype
+  if(drain){
+    // Work around a virtual Metal command queue timing out while the
+    // next large program links. Drain outstanding draws at the first use
+    // of each pipeline during launch. This is private camera tooling.
+    const first=new WeakSet(), read=new Uint8Array(4)
+    const original=gl.useProgram
+    let n=0,open=true
+    gl.useProgram=function(p){
+     if(open&&p&&!first.has(p)&&!this.isContextLost()){
+       first.add(p)
+       if(this.canvas?.dataset?.state==='ready'){open=false}
+       else{
+         const fb=this.getParameter(this.READ_FRAMEBUFFER_BINDING)
+         const pbo=this.getParameter(this.PIXEL_PACK_BUFFER_BINDING)
+         if(fb)this.bindFramebuffer(this.READ_FRAMEBUFFER,null)
+         if(pbo)this.bindBuffer(this.PIXEL_PACK_BUFFER,null)
+         this.readPixels(0,0,1,1,this.RGBA,this.UNSIGNED_BYTE,read)
+         if(pbo)this.bindBuffer(this.PIXEL_PACK_BUFFER,pbo)
+         if(fb)this.bindFramebuffer(this.READ_FRAMEBUFFER,fb)
+         if((++n)%20===0)console.log('GPU pipelines',n)
+       }
+     }
+     return original.call(this,p)
+    }
+  }
+  const done=new WeakSet()
+  const saved=gl.getUniformLocation
+  gl.getUniformLocation=function(program,name){
+   if(program && !done.has(program)){
+    done.add(program)
+    if(!this.isContextLost()&&!this.getProgramParameter(program,this.LINK_STATUS))
+      console.error('LINK ERROR',this.getProgramInfoLog(program),name)
+   }
+   return saved.call(this,program,name)
+  }
+ },{cam:process.env.HOLD_CAMERA?null:list[0],serial:!!process.env.SERIAL_GL,drain:!!process.env.DRAIN})
  await page.goto(server.resolvedUrls.local[0]+'sandbox.html?flight='+mission+(process.env.QUERY||''),{waitUntil:'domcontentloaded'})
  log('modules loaded')
- const summary=()=>page.evaluate(()=>{const c=document.querySelector('#space');return [c?.dataset.state,c?.dataset.surface,c?.dataset.scenery,c?.width,c?.height,globalThis.__cityFrame,(!c||c.dataset.state!=='ready')?document.body.innerText.slice(0,150):'']})
- let ready=false
- for(let n=0;n<140;n++){
+ const summary=()=>page.evaluate(()=>{const c=document.querySelector('#space');return [c?.dataset.state,c?.dataset.surface,c?.dataset.scenery,c?.width,c?.height,globalThis.__cityFrame,(!c||c.dataset.state!=='ready')?document.body.innerText.slice(0,150):'',globalThis.__opening]})
+ let ready=false,lost=0
+ for(let n=0;n<(software?395:80);n++){
   const data=await summary()
+  if(data[0]==='lost'){
+   if(++lost>3){await page.screenshot({path:folder+'/context-loss.jpg'});throw Error('Graphics context unavailable while assembling the first view')}
+  }else lost=0
   if(compilation)throw Error(compilation)
   if(failed&&!data[0])throw Error(failed)
   if(!data[0]&&n>=16)throw Error('Missing renderer '+JSON.stringify(data))
@@ -362,10 +534,28 @@ try {
   if(data[6]?.includes('no spaceport'))throw Error('Flight requires matching world definitions and worker')
   if(await page.evaluate(()=>globalThis.__failure)){log('failure',await page.evaluate(()=>globalThis.__failure));break}
   if(data[0]==='ready'&&data[5]&&data[2]==='whole'){ready=true;break}
+  if(data[7]?.whole&&data[7]?.ready&&data[7]?.presented&&n>=27) {
+    if(!process.env.HOLD_CAMERA){
+      log('Whole scene presented before controls were released. Camera study only.',JSON.stringify(data[7]))
+      ready=true;break
+    }
+    if(n>=(software?188:40)&&n%8===0){
+      const sceneState=await page.evaluate(()=>{
+        const s=globalThis.__scene
+        return s?.meshes.filter(m=>m.isEnabled()&&m.isVisible&&m.subMeshes?.length&&!m.isReady(true)).slice(0,4).map(m=>m.name)
+      })
+      log('Waiting at normal launch',JSON.stringify(data[7]),JSON.stringify(sceneState))
+      if(n>=(software?388:45))break
+    }
+  }
   await page.waitForTimeout(4000)
  }
  if(!ready){await page.screenshot({path:folder+'/stalled.jpg'});throw Error('Scene did not become ready. '+JSON.stringify(await summary()))}
  log('ready',JSON.stringify(await summary()))
+ if(small){
+   await page.setViewportSize({width:W,height:H})
+   await page.waitForFunction(([w,h])=>{const canvas=document.querySelector('#space');return canvas?.width===w&&canvas.height===h},[W,H],{timeout:software?335000:22000})
+ }
  const anchors=await page.evaluate(()=>{
    const c=globalThis.__studyCity
    if(!c)return null
@@ -403,6 +593,10 @@ try {
       const at=(a,b,h)=>[x+a*c+h*s,b,z-a*s+h*c]
       list.push({...metricPoint(id,at(-37,y+.578*height,547),at(0,y+.452*height,0),1.106),wait:54})
       list.push({...metricPoint(id+'-works',at(-10,y+56,169),at(1,base+54,0),.966),wait:31})
+      list.push({...metricPoint(id+'-obelisk',at(-55,base+43,77),at(0,base+63,0),.985),wait:37})
+      list.push({...metricPoint(id+'-windows',at(16,base+42.28,45.1),at(2,base+52,11.14),.852),wait:36})
+      list.push({...metricPoint(id+'-rise',at(29,base+26.25,35),at(0,base+63,0),1.203),wait:32})
+      list.push({...metricPoint(id+'-shaft',at(-23,base+86.49,37.6),at(0,base+67.28,11.5),.917),wait:27})
       list.push({...metricPoint(id+'-ring',at(3,base+24.7,43),at(36,base+25.02,20),.909),wait:24})
     }
     const {r,w}=anchors, [x,y,z]=r[0]
@@ -424,10 +618,10 @@ try {
  for (const cam of list){
    const n=await page.evaluate(v=>{globalThis.__cityReview=v;return globalThis.__cityN},cam)
    const time=Date.now()
-   await page.waitForFunction(target=>globalThis.__cityN>=target,n+(cam.wait||+(process.env.FRAMES||32)),{timeout:90000})
+   await page.waitForFunction(target=>globalThis.__cityN>=target,n+(software?+(process.env.FRAMES||6):(cam.wait||+(process.env.FRAMES||32))),{timeout:software?600000:90000})
    if(Date.now()-time<1300)await page.waitForTimeout(1300-(Date.now()-time))
    await page.evaluate(()=>{globalThis.__citySave=true})
-   await page.waitForFunction(()=>globalThis.__cityFile,{timeout:60000})
+   await page.waitForFunction(()=>globalThis.__cityFile,{timeout:software?240000:60000})
    const out=await page.evaluate(()=>{const f=globalThis.__cityFile;globalThis.__cityFile=null;return f})
    if(process.env.FOOTPRINT){
      const footprint=await page.evaluate(()=>globalThis.__streetBytes?.())
@@ -448,6 +642,7 @@ try {
    const actual=await page.evaluate(()=>globalThis.__currentCam)
    const taken=await summary()
    frameSummary.push({name:cam.name,actual,taken})
+   writeFileSync(folder+'/frames.json',JSON.stringify(frameSummary,null,2))
    log(cam.name,'want',cam.from,'actual',actual,'drawn',JSON.stringify(taken))
  }
  if(compilation||failed)throw Error(compilation||failed)

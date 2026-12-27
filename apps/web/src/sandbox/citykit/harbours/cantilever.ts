@@ -11,6 +11,8 @@ import { gravingEdge } from './alpineTransitEdge'
 import { bleedSill, freightSill } from './alpineTransitEdgeSills'
 import { carrier } from './carrier'
 import { spur } from './spur'
+import { carrierCrown } from './carrierCrown'
+import { transferApron } from './transferApron'
 
 const chalk=metal.ceramic(0xbfc1b3)
 const quartz=metal.grit(0x838985)
@@ -107,14 +109,7 @@ function trunk(d:Yard) {
       box(weld,x,-101,z-e*8,101,37.22,28,.67)
     }
     prow(d,x,134,-576,111,80,s+2)
-    const a=146*s
-    for(let j=0;j<3;j++){
-      const z=-838+j*67
-      paint(d,d.spine,a,134.064,z,213,60)
-      paint(d,ink,a,134.122,z,182,51.5)
-      paint(d,stress,a,134.178,z,173,43.5)
-      if(mid)for(let i=-3;i<=3;i++)paint(d,iron,a+i*21,134.21,z,1.64,38)
-    }
+    transferApron(d,s)
   }
   // Narrow stepped concourse facing the relief. Offices sit in a
   // sheltered clerestory. Sides terminate in deep reprovisioning vents.
@@ -252,7 +247,7 @@ function hangar(d:Yard){
     box(d.light,-988+s*3,241,-1062,2.52,173,4.35)
   }
   pad(d,-993,-911,872,612,366,413,32,iron,2.83)
-  pad(d,-993,-908,856,593,410,448,37,quartz,1.86)
+  carrierCrown(d,quartz)
   lining(d,-993,430,-612,716,26,10,quartz,5)
   for(let i=-3;i<=3;i++){
     const x=-988+i*61
