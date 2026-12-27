@@ -24,10 +24,18 @@ vec3 ground(vec2 q){
     field=.4+(mix(field,fieldOf(c,e),part)-.4)*inversesqrt(part*part+(1.-part)*(1.-part));
     a=mix(a,c,part);b=mix(b,e,part);
   }
-  if(cloudKind.x>.01){
-    // Rolls about three kilometres apart, bent and broken like the air below.
-    float over=dot(q,vec2(-.5578,.83))*.85*exp2(whole),bent=over*3.2+7.*(b.g-.5)+4.*(a.g-.5);
-    field=mix(field,.4+.13*sin(bent)+.45*(field-.4),cloudKind.x*.85);
+  if(cloudKind.x>0.){
+    // Finite cloud streets stretch along the wind. Use the advected place,
+    // so that a change of weather cannot drag distant streets sideways.
+    // The two scales of the surrounding air bend and break their outlines.
+    vec2 wind=vec2(.83,.5578);
+    vec2 street=vec2(dot(place,wind),dot(place,vec2(-wind.y,wind.x)));
+    vec2 bend=.24*(vec2(a.g,b.g)-.5)+.11*(vec2(b.r,a.r)-.47);
+    // Run obliquely across the map so adjacent streets sample different cells.
+    vec2 along=mat2(.8,.6,-.6,.8)*(street*vec2(.023,.069));
+    vec2 head=textureLod(cloudMap,along+bend,2.).rg;
+    float roll=.78*(head.r-.47)+.22*(head.g-.5);
+    field=mix(field,.4+roll+.45*(field-.4),cloudKind.x*.85);
   }
   float cover=cloudBody.z;
   // The map is close to a bell curve, so this height leaves the asked share.
