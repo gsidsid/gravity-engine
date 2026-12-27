@@ -9,6 +9,7 @@ import { glacier, glacierBoxes } from '../summits/glacier'
 import { lanes, slab as floor, type Lane } from '../summits/glacierPlan'
 import { deck, track, clamp, prow } from './sill'
 import { pilaster } from './tracery'
+import { cutBank } from './cutBank'
 
 // The elevation at the back of the three receiving tracks is shared
 // with the floor of the excavations, 174 m below the passenger gate.
@@ -58,19 +59,10 @@ function cut(d:Yard) {
   const {box,mid,fine}=d
   // The rough stratum is carried below the service galleries, inset
   // under the deck edge to expose the shadow of the three trackways.
-  pad(d,-1096,-1304,1688,944,-292,floor,11,basalt)
+  cutBank(d)
   pad(d,-1094,-1293,1670,876,-334,-290,43,trench,1.62)
   pad(d,-1600.5,-1215.5,567,585,-405,-329,54,basalt,2.87)
   pad(d,-846,-1123,940,482,-411,-330,59,basalt,2.12)
-  // Broken bed edges at the rear. Their scale and joints are independent
-  // of the milled door frames at the front of the station.
-  for(let i=0;i<19;i++){
-    const x=-1855+i*84
-    const k=(i*17%11)/11
-    const y=-300-31*k
-    box(i%5?d.spine:basalt,x,(y-185)*.5,-1736,81-k*9,-185-y,57+k*19,4.6)
-    if(mid)box(weld,x,y+34,-1766,63,3.14,17.5)
-  }
   for(const [x,w] of [[-1353,108],[-837,73],[-1903,43],[-301,72]]){
     slab(d,[x,-237,w,92,10],-871,-828.2,d.spine,1.59)
     for(const s of sides){

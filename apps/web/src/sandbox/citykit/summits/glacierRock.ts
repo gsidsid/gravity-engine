@@ -335,6 +335,44 @@ function recovery(d:Yard) {
   })
 }
 
+// Close the two exposed returns with the actual boundary vertices of
+// the summit. Keep the foot and perimeter in place. Freeze-thaw wedges
+// recede into the excavated end plate by at most 7.4 m, well short
+// of the next surveyed column. The shoulder meets each of the six
+// existing crest segments at both sides of the fan.
+function cutEnd(d:Yard,col:Slice,side:number) {
+  const n:V=[side,0,0]
+  const count=Math.ceil((col.front[0][2]-col.back[0][2])/24)
+  const half=(col.ridge.length-1)/2
+  let prev:V[]=[]
+  for(let j=0;j<end+half;j++){
+    const a=j<=end?col.front[j]:col.ridge[j-end]
+    const b=j<=end?col.back[j]:col.ridge[2*half-j+end]
+    const row:V[]=[a]
+    for(let i=1;i<count;i++){
+      const t=(i+.223*hash(i+side*117,j))/count
+      const z=mix(a[2],b[2],t),y=mix(a[1],b[1],t)
+      const ridge=field((z+.26*y)/61,(y-.177*z)/84)
+      const shear=field((z-.42*y)/16,(y+.28*z)/17)
+      const depth=Math.min(7.4,Math.max(.07,3.83+3.1*ridge+2.37*shear),
+        .139*Math.min(a[2]-z,z-b[2]),.23*(y-slab))
+      const p:V=[col.x-side*depth,y,z]
+      deposit(p,n,n,true)
+      row.push(p)
+    }
+    row.push(b)
+    if(j)for(let i=0;i<count;i++){
+      const l=side>0?i:i+1,r=side>0?i+1:i
+      fracture(d,prev[l],prev[r],row[r],row[l],i*41+j*73)
+    }
+    prev=row
+  }
+  for(let i=0;i<count;i++){
+    const l=side>0?i:i+1,r=side>0?i+1:i
+    stone(d,prev[l],prev[r],col.crest,strata[3][1])
+  }
+}
+
 export function bedrock(d:Yard) {
   for(const [k,{row,lane}] of strips().entries()){
     for(let i=1;i<row.length;i++){
@@ -360,13 +398,7 @@ export function bedrock(d:Yard) {
   const run=strips()
   for(const side of [-1,1]){
     const col=side<0?run[0].row[0]:run[run.length-1].row.at(-1)!
-    const n:V=[side,0,0]
-    for(let j=0;j<end;j++){
-      const m=strata[j<foot.length?1:2][(j>>2)%4]
-      d.t.face([col.front[j],col.back[j],col.back[j+1]],m,n,[n,n,n])
-      d.t.face([col.front[j],col.back[j+1],col.front[j+1]],m,n,[n,n,n])
-    }
-    d.t.face([col.front[end],col.back[end],col.crest],strata[2][1],n,[n,n,n])
+    cutEnd(d,col,side)
     for(const {left,right,roof,rear,rock} of lanes){
       const x=side<0?right:left
       d.t.face([[x,slab,rear],[x,slab,rock],[x,roof,rock],[x,roof,rear]],basalt,[side,0,0])
