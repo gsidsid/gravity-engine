@@ -23,7 +23,8 @@ export function shellBaked(shell: Shell) {
 /** Bake in the shell's original coordinates. Callers can finish the metric
  * positions and other drawing attributes before any mesh is visible. */
 export function* shellBuffers(shell: Shell, hardware = false, position?: Float32Array) {
-  const { pos, norm, tint, finish, uv, plate } = shell.content()
+  const data = shell.content()
+  const { pos, norm, tint, finish, uv } = data
   if (pos.length > large) bakeShell(shell, hardware)
   const ticket = baking.get(shell)
   const baked = ticket && (yield* collect(ticket, tint))
@@ -37,9 +38,7 @@ export function* shellBuffers(shell: Shell, hardware = false, position?: Float32
     color: new Float32Array(tint),
     uv: new Float32Array(uv),
     uv2: new Float32Array(finish),
-    // A port fitting can also be inspected with the vessel material.
-    // Only that use needs a full zero-filled plate attribute.
-    plate: !hardware ? undefined : plate.length ? new Float32Array(plate) : new Float32Array(pos.length),
+    plate: hardware ? new Float32Array(data.plate) : undefined,
     indices: shell.idx,
     light,
   }

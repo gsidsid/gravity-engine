@@ -68,7 +68,7 @@ export class Shell {
   private readonly uv: number[] = []
   /** Length, height and number of the patch a vertex belongs to, for joints
    * and fasteners in metres. Zero for trim. */
-  private readonly plate: number[] = []
+  private plate?: number[]
   private patches = 0
   /** First vertex and size of every flat face, and the vertices, centre and
    * radius of every ring, for surfaces that fit windows or plates to a wall. */
@@ -78,12 +78,12 @@ export class Shell {
   /** A vertex for an indexed curved patch. Negative UVs select undecaled
    * material. Reusing indices inside a patch keeps the normal field smooth. */
   vertex(p: V, n: V, paint: Coating, u = -1, v = -1, plate: V = none) {
-    const id = this.paintedVertex(p, n, paint, u, v)
-    this.plate.push(plate[0], plate[1], plate[2])
-    return id
-  }
-  /** Port shapes carry their own face and seam records instead of hull plates. */
-  protected paintedVertex(p: V, n: V, paint: Coating, u: number, v: number) {
+    // Port walls only carry zeros. Allocate their plate channel if a
+    // caller requests it. Any actual hull plate needs all earlier rows.
+    if (this.plate || plate !== none) {
+      const records = this.plate ??= new Array(this.pos.length).fill(0)
+      records.push(plate[0], plate[1], plate[2])
+    }
     const id = this.pos.length / 3
     const [rgb, rough, kind] = paint
     this.pos.push(p[0], p[1], p[2])
@@ -116,6 +116,7 @@ export class Shell {
     interpolate(this.tint, 4)
     interpolate(this.finish, 2)
     interpolate(this.uv, 2)
+    this.plate?.push(0, 0, 0)
     return id
   }
 
@@ -326,13 +327,16 @@ export class Shell {
   }
   /** Raw vertices, for a caller that puts them into a mesh of its own. */
   content() {
+    const shell = this
     return {
       pos: this.pos,
       norm: this.norm,
       tint: this.tint,
       finish: this.finish,
       uv: this.uv,
-      plate: this.plate,
+      get plate(): number[] {
+        return shell.plate ??= new Array(shell.pos.length).fill(0)
+      },
     }
   }
 }
