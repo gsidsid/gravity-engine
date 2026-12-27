@@ -2,6 +2,7 @@ import { metal } from '../../port/metalwork'
 import { type Coating, type V, cross, sub, dot, unit, add, mul, Z } from '../../vessel/geometry'
 import type { Yard } from '../../urban/admiralty/works'
 import { slab, lanes, box, type Lane, type GlacierBox } from './glacierPlan'
+import { snowBridge } from './snowBridge'
 import { basalt, trench, marine, seal, nickel, rescue, sodium } from './section'
 
 // The quarry is a series of surveyed vertical sections through the same
@@ -417,6 +418,7 @@ export function bedrock(d:Yard) {
     }
   }
   recovery(d)
+  snowBridge(d)
 }
 
 /** Envelope each group of strata across a short surveyed run. Below
