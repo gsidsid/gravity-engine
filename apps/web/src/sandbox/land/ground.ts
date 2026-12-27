@@ -337,13 +337,20 @@ void main(){
   form.cracked*=1.-.85*packed;
   if(form.cracked>0.)form.dry=smoothstep(-.12,.16,swell(p.xz/90.+1.).x+.6*(.5-biome.x)+.3*side.w);
   Home home=Home(p.xz,vec2(1.,0.),1e9,vec2(0.),sown);
-  if(yearly()<277.||dry.y>.05)home=homeAt(p.xz);
+  // Frozen ground looks for its station and for the low places of the land. Both
+  // are dear, so a slope or a snow field leaves that until something needs them.
+  vec2 spot=p.xz;
+  float marshy=0.,knolls=yearly()<277.?(1.-packed)*(1.-smoothstep(.03,.12,1.-n.y)):0.;
+  bool found=form.cracked>0.||knolls>0.&&mounded(biome.x,0.)>0.,placed=found||dry.y>.05||oldIce>.01||yearly()<277.&&max(fired.x,lasting.x)>0.;
+  if(placed)home=homeAt(spot);
   if(form.cracked>.01)form.crack=wedgeAt(home);
-  float marshy=form.cracked>.01||yearly()<272.?lowland(p.xz,biome.x,1.-side.y/length(side.xyz)):0.;
-  form.dry*=1.-smoothstep(-.1,.2,marshy-.68);
-  form.cracked*=1.-smoothstep(-.8,.8,lake(home.p,marshy));
+  if(found&&yearly()<272.)marshy=lowland(spot,biome.x,1.-side.y/length(side.xyz));
+  if(form.cracked>0.){
+    form.dry*=1.-smoothstep(-.1,.2,marshy-.68);
+    form.cracked*=1.-smoothstep(-.8,.8,lake(home.p,marshy));
+  }
   form.home=home;
-  if(yearly()<277.)form.mound=mounded(biome.x,marshy)*(1.-packed)*(1.-smoothstep(.03,.12,1.-n.y));
+  if(knolls>0.)form.mound=mounded(biome.x,marshy)*knolls;
   float shaded=1.;
   if(form.snow+form.cracked+form.mound>.01){
     form.full=1.-smoothstep(26.,48.,range);
@@ -357,7 +364,7 @@ void main(){
   vec2 downhill=vec2(dot(n.xz,home.turn),dot(n.xz,vec2(-home.turn.y,home.turn.x)))/n.y;
   // Ice that thins out over rock has no depth to crack.
   float thick_=smoothstep(.5,.92,oldIce);
-  if(thick_>.02&&footing<4.)rift=riftAt(home,downhill,v,n,thick_*strained(home.p,length(downhill),side.w),footing);
+  if(thick_>.02&&footing<4.)rift=riftAt(home,downhill,v,n,thick_*strained(home.p,length(downhill),side.w)*(1.-smoothstep(.8,1.4,length(downhill))),footing);
   vec2 lie=vec2(0.),bulk=vec2(0.),grain=vec2(0.),fleck=vec2(0.),ragged=vec2(0.);
   // Lumps with sharp dark seams, as grass that grows in tufts has.
   float tufted=0.;
@@ -605,17 +612,20 @@ void main(){
   // Deep snow and bare walls hide everything that lies or grows on the soil. It
   // is dear to work out, so they come first. Neither may let any of it through:
   // not a pond in the trough of a crack, nor a shore, which shines when it is wet.
-  bool hidden=lain.x>=1.&&lain.y>=.3&&(marshy<=.5||biome.z<271.&&trough<.01);
+  bool snowed=lain.x>=1.&&lain.y>=.3,walled=rock>=1.&&grade>.4,hidden=pooled<=-.45;
 #ifdef GLOBE
-  hidden=hidden||rock>=1.&&grade>.4&&fired.x<=.02;
-#else
-  hidden=hidden||rock>=1.&&grade>.4;
+  walled=walled&&fired.x<=.02;
 #endif
 #ifdef SHORE
   float rise=p.y-SHORE;
   hidden=hidden&&rise>14.;
 #endif
-  hidden=hidden&&pooled<=-.45;
+  // Grown ground that is cold, and thawing snow, may hold a pond after all.
+  if(!found&&yearly()<277.&&living>0.&&!(hidden&&(walled||snowed&&biome.z<271.))){
+    if(!placed)home=homeAt(spot);
+    if(yearly()<272.)marshy=lowland(spot,biome.x,1.-side.y/length(side.xyz));
+  }
+  hidden=hidden&&(walled||snowed&&(marshy<=.5||biome.z<271.&&trough<.01));
   // What lies on the soil: how much of each, and what it does to the light.
   vec3 ground=stone,matted=vec3(1.);
   vec4 brush=vec4(0.);
@@ -1029,6 +1039,7 @@ void main(){
   // A glacier that breaks off shows its inside: old snow in layers of about two
   // metres, each with the dust of its summer on top.
   float cliff=thick_*smoothstep(.12,.3,grade)*(1.-snow);
+  vec3 split_=vec3(0.);
   if(cliff>.01){
     float at=(p.y+2.5*swell(home.p/170.).x+.35*swell(home.p/9.).y)/1.9,year=floor(at),in_=at-year,much=fract(sin(year*12.9898)*43758.5453);
     float thin=max(footing/1.9,1e-3)*max(.3,sqrt(1.-n.y*n.y)),width=max(.03+.09*much*much,1.2*thin);
@@ -1036,7 +1047,25 @@ void main(){
     float sheet_=(scattered(vec2(at*.37,.31+.004*(p.x+p.z)),vec2(thin*.37,0.),vec2(0.,thin*.1)).z-.5)*(1.-smoothstep(.05,.2,thin));
     float fresh=sat(.35+1.6*(broad.w-.5)+1.2*(mid.z-.5)+.9*sheet_);
     vec3 wall_=mix(vec3(.72,.76,.78),vec3(.33,.52,.59),fresh)*(.86+.28*mid.z)*mix(1.,.8+.4*fine.z,near);
-    ground=mix(ground,mix(wall_,vec3(.36,.35,.33),line*(.15+.6*much*much)),cliff);
+    // It splits along upright cracks, and the slabs between them have weathered
+    // round. Deep in the cracks the ice is blue.
+    float steep_=smoothstep(.35,.62,grade),blue_=0.;vec2 face_=n.xz*n.xz/max(1e-4,dot(n.xz,n.xz));
+    for(int k=0;k<4&&steep_>0.;k++){
+      float size=k==0?19.:k==1?7.3:k==2?2.6:.8,seen=1.-smoothstep(.12,.45,footing/size);
+      if(seen<=0.)break;
+      float tall=k==0?3.4:k==1?2.5:k==2?1.5:1.;
+      for(int a=0;a<2;a++){
+        float own=a==0?face_.y:face_.x;if(own<.04)continue;
+        vec4 o=swell(vec2(a==0?p.x:p.z,p.y/tall)/size+vec2(3.7,8.3)*float(k+4*a));
+        float side_=o.x<0.?1.:-1.,gash=1.-smoothstep(.0,.075,abs(o.x));
+        vec2 l=o.zw*side_*own*seen*(k==0?1.5:k==1?1.3:k==2?.8:.55);
+        split_+=a==0?vec3(l.x,l.y/tall,0.):vec3(0.,l.y/tall,l.x);
+        blue_+=own*seen*gash*(k==0?.75:k==1?.6:k==2?.3:.12);
+      }
+    }
+    split_*=steep_*cliff;blue_=sat(blue_)*steep_;
+    wall_=mix(mix(wall_,vec3(.74,.78,.8),.35*steep_),vec3(.16,.42,.56),.75*blue_);
+    ground=mix(ground,mix(wall_,vec3(.36,.35,.33),line*(.15+.6*much*much)*(1.-.7*steep_)),cliff);
     rock*=1.-cliff;living*=1.-cliff;scree*=1.-cliff;
   }
   // Where the wind has swept old ice bare, thin tongues of snow still lie on it.
@@ -1062,7 +1091,7 @@ void main(){
   float strength=mix(.5,.75,snow);
   grad=mix(grad,drift+grad*.2*(1.+2.*lip),snow);
   grad=mix(grad,vec3(iceLean.x,0.,iceLean.y),blue);
-  grad=mix(grad,vec3(0.),rift.share)+vec3(rift.lean.x,0.,rift.lean.y);strength=mix(strength,1.,rift.share);
+  grad=mix(grad,vec3(0.),rift.share)+vec3(rift.lean.x,0.,rift.lean.y)+split_;strength=mix(strength,1.,rift.share);
 
   // Beyond the plants near the eye the woods close to a roof of crowns. They
   // come one by one, in the order in which each stands in thinner woods.

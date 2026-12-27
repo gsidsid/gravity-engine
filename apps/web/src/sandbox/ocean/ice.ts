@@ -187,6 +187,15 @@ Pack seeIce(vec2 chart,vec3 v,vec3 toSun,vec2 down,float pixel){
       float frost=smoothstep(.55,.8,value(chart*1.3)*.6+value(chart*5.1)*.4)*(1.-smoothstep(.1,.5,pixel));
       o.tone=mix(o.tone,vec3(.62,.66,.68),.5*frost*grey);
       o.rough=mix(.12,.6,saturate(grey+frost));
+    }else if(pixel<1.2&&foot.x>-6.){
+      // Floes grind each other to slush, which gathers along their rims.
+      float crumb=value(chart*1.9)*.5+value(chart*5.3)*.35+value(chart*13.)*.15;
+      float much=saturate(1.+foot.x/(1.+3.*dense))*smoothstep(.12,.6,dense)*(1.-smoothstep(.5,1.2,pixel))*smoothstep(.3,.6,value(chart*.11+3.));
+      float high_=crumb-1.02+.62*much;
+      if(high_>0.){
+        o.on=1.;o.tone=mix(vec3(.2,.32,.37),vec3(.5,.57,.61),smoothstep(0.,.2,high_));
+        o.n=normalize(vec3(value(chart*5.3+1.7)-.5,1.2,value(chart*5.3+9.1)-.5));o.rough=.45;o.ao=.85;
+      }
     }
     return o;
   }
@@ -209,6 +218,9 @@ Pack seeIce(vec2 chart,vec3 v,vec3 toSun,vec2 down,float pixel){
   lean-=inward*rim*2.*out_/(small?.05:.5);h+=.6*rim;
   // Where the wind has swept it the ice shows, blue and scratched. Rims are wet.
   float lies=h+.12*floe.y*(small?0.:1.)-.17-.05*value(at*.6);
+  // Off some floes the wind has taken nearly all of it, and they lie grey.
+  float bald=smoothstep(.62,.8,fract(floe.y*17.3))*(small?.5:1.);
+  lies-=.3*bald;bare=mix(bare,vec3(.36,.43,.46)*(.8+.4*cloud),.75*bald);
   float snow=smoothstep(-.02,.05,lies)*smoothstep(.02,small?.22:.38,floe.x+.3*(value(at*2.3)-.5));
   float worn=.5*value(at*.043+floe.y*31.)+.3*value(at*.19)+.2*value(at*.83);
   vec3 white=mix(vec3(.55,.585,.625),vec3(.69,.71,.73),smoothstep(.25,.62,worn));

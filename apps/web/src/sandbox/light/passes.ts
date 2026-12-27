@@ -607,8 +607,9 @@ void main(){
   // is a glancing one.
   float nv=clamp(dot(N,V),kind==3?.5:.02,1.),nl=clamp(dot(N,sunward),0.,1.);
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
-  float sun=b.a*meta.g;
-  if(sun>0.)sun*=cloudShade(cloudLens+(P-eye)*.001,sunward);
+  float open_=b.a;
+  if(open_>0.)open_*=cloudShade(cloudLens+(P-eye)*.001,sunward);
+  float sun=open_*meta.g;
   vec3 H=(V+sunward)/max(1e-5,length(V+sunward));
   float nh=clamp(dot(N,H),0.,1.),vh=clamp(dot(V,H),0.,1.),a=rough*rough,a2=max(1e-5,a*a);
   // Specular antialiasing by the normal's screen-space spread is done by the
@@ -627,6 +628,8 @@ void main(){
   vec3 solar=sunLight*sun*(kind==3?leafSun(N,V,sunward,body,rough):nl*(body*(1.-F)*.3183+min(D*G,60.)*F));
   light+=solar;
   if(kind==3){
+    // Other leaves pass on some of the sun and the sky that they keep from this one.
+    light+=leafDeep(body)*(sunLight*open_*(1.-meta.g)*max(.15,sunward.y+.2)+3.1416*b.rgb*(1.-ao));
     // The sky shines through as well. Seen from below, a leaf is lit by what
     // falls on its other face.
     if(skyMips>0.)light+=body*b.rgb*ao*ao*leafThin(body)*.5*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
