@@ -28,7 +28,12 @@ function bringOne(mesh: Mesh) {
 export function askForCopies(mesh: Mesh) {
   const ask = mesh.isReady
   mesh.isReady = (whole?: boolean, copies?: boolean) => {
-    if (!idle(mesh)) return ask.call(mesh, whole, copies)
+    // Streets allocate their matrix buffers only on first visibility.
+    // Ask for the instanced program even before the first address arrives.
+    // This exception is only for readiness. A rehearsal must still require
+    // a real matrix buffer before it can issue a draw.
+    if (!idle(mesh) && !(mesh.metadata?.streetInstances && !mesh.hasThinInstances))
+      return ask.call(mesh, whole, copies)
     const back = bringOne(mesh)
     try {
       return ask.call(mesh, whole, true)

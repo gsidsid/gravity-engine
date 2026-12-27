@@ -160,7 +160,7 @@ export class Streets {
     }
     const mesh=installWorks(part,this.kit.material,this.workshop,name)
     model.sources=this.lights?sources(mesh,part.lamps):undefined
-    mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,daylight:this.daylight,cityEntry:this.entry}
+    mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,streetInstances:true,daylight:this.daylight,cityEntry:this.entry}
     mesh.alwaysSelectAsActiveMesh=true
     mesh.doNotSyncBoundingInfo=true
     mesh.isVisible=false
