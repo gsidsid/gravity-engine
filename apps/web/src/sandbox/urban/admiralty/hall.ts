@@ -1,3 +1,4 @@
+import { terminalEnd } from '../../citykit/fabric/terminalEnds'
 import { exchange } from '../../citykit/fabric/freight'
 import { arrivals, shaftAxis } from '../../citykit/fabric/arrivals'
 import { type V, sub, cross, mul } from '../../vessel/geometry'
@@ -100,7 +101,7 @@ export function hall(d: Yard) {
     const z = s > 0 ? frontWall : -144.044
     const n: V = [0, 0, s]
     const sections = s > 0
-      ? [-155, -101, -shaftAxis-9, -shaftAxis+9, -23, 16, shaftAxis-9, shaftAxis+9, 101, 154]
+      ? [-126, -101, -shaftAxis-9, -shaftAxis+9, -23, 16, shaftAxis-9, shaftAxis+9, 101, 126]
       : [-155, -101, -46, 16, 86, 154]
     for (let j = 1; j < sections.length; j++) {
       const x = sections[j - 1],
@@ -152,6 +153,7 @@ export function hall(d: Yard) {
   }
   for (const [i, x] of [-96, 0, 96].entries()) doors(d, x, i)
   for (const s of sides) {
+    terminalEnd(d,s)
     awning(d,s)
     for (const v of [29, 124, 151]) {
       const x = s * v

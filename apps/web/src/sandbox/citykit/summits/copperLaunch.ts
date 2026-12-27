@@ -2,6 +2,7 @@ import type { Yard } from '../../urban/admiralty/works'
 import { basalt, coat, cold, nickel, pier, seal, seat, trench, web } from './section'
 import { hood, screen, runner, throat } from './duct'
 import { alloy, binder, bloom, casting, feed, oil, shoe, slag, warm, warning } from './copperCast'
+import { copperSkip } from './copperSkip'
 import { coils } from './copperCoils'
 
 // The transfer decks tie the two guide walls below and above the open
@@ -161,6 +162,7 @@ export function launch(d:Yard,x:number) {
     cheek(d,x,s,true)
     track(d,x,s)
   }
+  copperSkip(d,x)
   head(d,x)
   aerial(d,x)
 }

@@ -1,5 +1,5 @@
 import { type Yard, ruby } from '../../urban/admiralty/works'
-import { basalt, chalk, coat, cold, marine, nickel, pier, rescue, seal, seat, trench } from './section'
+import { basalt, chalk, coat, cold, marine, nickel, pier, rescue, seal, seat, trench, web } from './section'
 import { hood, runner, screen } from './duct'
 
 // Preserve the hazard pupil coordinates and their full survey height.
@@ -15,15 +15,48 @@ function beacon(d:Yard,x:number,z:number,base:number,height:number,r:number) {
   d.g.lamp([x,top-r*.49,z],0xff3721,Math.max(3,r*5),1)
 }
 
+// The pressure shell splits between the paired outlets and the main
+// stack. The upper cover can slide at this joint. The continuous lower
+// tray collects meltwater and seats both drains from the sleeve below.
+function casing(d:Yard) {
+  const joint=-146.325
+  coat(d,basalt,[joint-2.62,joint+2.62,621.47,640.82,53.33,56.71],.71)
+  web(d,chalk,[[-197.47,621.16],[-148.18,621.16],[-148.18,641.13],
+    [-191.39,641.13],[-197.47,635.05]],53.36,58.24)
+  web(d,chalk,[[-144.47,621.24],[-96.76,621.24],[-96.76,637.26],
+    [-100.54,641.04],[-144.47,641.04]],53.28,57.94)
+  coat(d,nickel,[joint-.72,joint+.72,622.42,639.84,56.53,57.69],.41)
+  coat(d,marine,[joint-5.18,joint+5.18,633.28,637.31,56.28,58.97],.92)
+  web(d,chalk,[[-197.63,582.64],[-191.38,576.39],[-104.42,576.39],
+    [-97.17,583.64],[-97.17,592.73],[-197.63,592.73]],53.31,57.22)
+  coat(d,basalt,[-156.47,-136.18,577.91,586.12,56.71,58.28],1.88)
+  // A broad cowl shelters the rear exchanger but leaves every vane
+  // open to the return air. Its drip edge overhangs the black grille.
+  seat(d,chalk,[-195.48,-98.62,623.37,639.84,-66.26,-60.36],2.51)
+  seat(d,marine,[-191.77,-102.14,622.46,624.23,-67.24,-60.54],3.17)
+  if(!d.mid)return
+  coat(d,nickel,[joint-3.41,joint+3.41,634.76,635.97,58.74,59.43],.31)
+  for(const x of [-151.17,-141.48]){
+    coat(d,d.lip,[x-2.23,x+2.23,579.44,585.32,57.99,59.49],.81)
+    coat(d,rescue,[x-1.43,x+1.43,582.39,583.32,59.28,59.72],.25)
+  }
+  for(const x of [-190.42,-104.55]){
+    coat(d,d.lip,[x-1.98,x+1.98,584.88,591.43,56.98,57.93],.57)
+    coat(d,marine,[x-1.04,x+1.04,586.16,590.67,57.76,58.16],.45)
+    if(d.fine)coat(d,nickel,[x-.64,x+.64,586.86,588.26,57.99,58.48],.19)
+  }
+}
+
 // The return plant sheds air through two broad low side cassettes.
 // The metering housings in the centre run right up to the two hazard
 // lenses. Each of the stacks sits entirely on its own return chamber.
 function condenser(d:Yard) {
-  pier(d,d.hull,[-206,-88,574,644,-60.72,53.81],7.68,1.57,{
+  pier(d,d.alum,[-206,-88,574,644,-60.72,53.81],7.68,1.57,{
     front:[[594,608,'view',11],[610.14,619.83,'view',11]],
     rear:[[585,621.7,'return',12]],
     west:[[590,617,'return',17]],east:[[585.73,599.31],[611.72,632.43,'office',11]],
   })
+  casing(d)
   pier(d,marine,[-142.71,-93.52,644,734,-54.31,48.44],5.12,1.87,{
     front:[[656.4,706.64,'return',4],[712.28,725.92,'view',2.1]],
     east:[[669.43,686.73,'office',6],[703.21,720.51,'view',6]],

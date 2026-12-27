@@ -5,7 +5,7 @@ import { pad, slab, jamb, intake, beacon, rooms, cast, weld, lamp } from '../fab
 import { web } from '../summits/section'
 import { pilaster, stack, lining } from './tracery'
 import { horizon } from './horizon'
-import { apronWatch, controllerPlate } from './apronWatch'
+import { apronWatch } from './apronWatch'
 
 const shale=metal.grit(0x555f60)
 const kaolin=metal.grit(0x8c9086)
@@ -209,12 +209,7 @@ export function citadel(d:Yard) {
   }
   intake(d,0,671,82.12,58,11.37,9)
   if(mid)for(let i=-4;i<=4;i++)box(lip,i*16.7,699,88,.88,16.6,5.21)
-  // A recessed vertical register above the arrivals porch.
-  slab(d,[0,169,183,176,[12,12,31,31]],72,92,basalt,2.66,lip)
-  jamb(d,[0,168,177,171,[11,11,30,30]],90,13,8,kaolin)
   apronWatch(d)
-  lining(d,0,121,92,145,41,5,service,7)
-  controllerPlate(d)
   // A narrow shadow band cuts off the weather hood from the concrete
   // at every viewing distance. The mast foot sits on solid roof steel.
   pad(d,0,-7,304,122,751,778,11,basalt,2.3)

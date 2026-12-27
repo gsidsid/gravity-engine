@@ -1,3 +1,4 @@
+import { portals } from './portals.ts'
 import { undercity,transferBounds } from './undercity.ts'
 import type { Range } from '../chart'
 import type { StationBox } from '../../simulation/sites'
@@ -33,21 +34,26 @@ export function* gateBoxes(gate:Gate,range?:Range){
   }
   // The terminal baker cuts at both slab joints. Contour tops use the
   // passenger datum even on transfer galleries below the main flight line.
+  const {x:axis,half,slots}=portals[theme]
   for(const [a,b,u,v,top]of headroom[theme]){
     const level=a < -336?west:a > 336?east:0
-    // Headroom is a maximum-height map. Cut the real opening back out
-    // of the Alpine control pier for contact and shadow queries. The
-    // crown still reserves the full footprint for the city planner.
-    const left=Math.max(a-u,-72),right=Math.min(a+u,72)
-    if(role!==0||left>=right||top<=315){
+    // The planning map reserves each entire roof. For contact and
+    // shadows, split only columns that cross a real through opening.
+    const left=Math.max(a-u,axis-half),right=Math.min(a+u,axis+half)
+    if(left>=right||top<=slots[0][0]){
       yield {box:point(a,b,u,v,level,top)}
       continue
     }
     if(a-u<left)yield {box:point((a-u+left)/2,b,(left-a+u)/2,v,level,top)}
     if(right<a+u)yield {box:point((right+a+u)/2,b,(a+u-right)/2,v,level,top)}
-    const mid=(left+right)/2,half=(right-left)/2
-    yield {box:point(mid,b,half,v,level,315)}
-    if(top>565)yield {box:point(mid,b,half,v,565,top)}
+    const mid=(left+right)/2,width=(right-left)/2
+    let from=level
+    for(const [low,high] of slots){
+      if(low>=top)break
+      if(from<low)yield {box:point(mid,b,width,v,from,low)}
+      from=high
+    }
+    if(from<top)yield {box:point(mid,b,width,v,from,top)}
   }
   // Preserve the real clearances below carrier decks and inside the
   // mountain, including the track bed below an entering ship.
