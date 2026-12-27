@@ -151,6 +151,42 @@ impl Lattice {
         cache.blocks.contains_key(&key)
     }
 
+    /// When a detailed tile spans one or two whole blocks on each axis,
+    /// its normal samples need just the first row of the next blocks.
+    /// Keep the interior as usual. Read the rim from an existing neighbour
+    /// or evaluate that vertex alone, without allocating a block for it.
+    pub(super) fn rim(&self, lo: [i32; 2], hi: [i32; 2]) -> Option<Vec<Surface>> {
+        let first = lo.map(|v| v + 1);
+        let end = hi.map(|v| v - 1);
+        for a in 0..2 {
+            if first[a].rem_euclid(SIDE) != 0 || ![SIDE, 2 * SIDE].contains(&(end[a] - first[a])) {
+                return None;
+            }
+        }
+        for j in first[1] / SIDE..end[1] / SIDE {
+            for i in first[0] / SIDE..end[0] / SIDE {
+                self.block([i, j]);
+            }
+        }
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut grid = Vec::with_capacity(((hi[0] + 1 - lo[0]) * (hi[1] + 1 - lo[1])) as usize);
+        for j in lo[1]..=hi[1] {
+            for i in lo[0]..=hi[0] {
+                // The final knot of each interior axis belongs to both
+                // blocks. Choose the one we have just visited.
+                let owner = |v: i32, last| (v - i32::from(v == last)).div_euclid(SIDE);
+                let key = [owner(i, end[0]), owner(j, end[1])];
+                if let Some((_, block)) = cache.blocks.get(&key) {
+                    let at = i - key[0] * SIDE + (j - key[1] * SIDE) * (SIDE + 1);
+                    grid.push(block.samples[at as usize]);
+                } else {
+                    grid.push(self.sample(&mut cache.memo, i, j, 1));
+                }
+            }
+        }
+        Some(grid)
+    }
+
     /// The four corners of a cell, in the order of a mesh row.
     pub fn quad(&self, i: i32, j: i32) -> [Surface; 4] {
         let block = self.block([i.div_euclid(SIDE), j.div_euclid(SIDE)]);

@@ -2,7 +2,7 @@
 //! streamed meshes evaluate the same vertices. Crossing an origin snap can
 //! never reseed a stone or change the accepted height under a stationary skid.
 use super::super::{Cover, Soil, marsh::DRY_M, noise};
-use super::{Contact, Patch, Surface};
+use super::{Cell, Contact, Mesh, Patch, Surface};
 use gravity_spatial::Vec3;
 
 pub struct Detail {
@@ -54,8 +54,10 @@ impl Relief<'_> {
         Some((near + 2. * self.height / d) * std::f64::consts::SQRT_2)
     }
     fn vertex(self, x: f64, z: f64) -> Result<Surface, String> {
+        Ok(self.interpolate(x, z, self.patch.cell(x, z)?))
+    }
+    fn interpolate(self, x: f64, z: f64, cell: Cell) -> Surface {
         let p = self.patch;
-        let cell = p.cell(x, z)?;
         let [a, b, c, d] = cell.corners;
         let u = ((x - cell.low[0]) / cell.size[0]).clamp(0., 1.);
         let v = ((z - cell.low[1]) / cell.size[1]).clamp(0., 1.);
@@ -122,7 +124,7 @@ impl Relief<'_> {
         } else {
             a
         };
-        Ok(Surface {
+        Surface {
             height_m,
             rock,
             crest: interpolate(|s| s.crest),
@@ -137,7 +139,7 @@ impl Relief<'_> {
             soil: Soil::mix([a.soil, b.soil, c.soil], mix),
             site,
             biome: dominant.biome,
-        })
+        }
     }
     pub fn contact(self, point: Vec3) -> Result<Contact, String> {
         let [x, z] = self
@@ -207,6 +209,42 @@ impl Relief<'_> {
         let east_m = axis(center_m[0])?;
         let south_m = axis(center_m[1])?;
         let mut samples = Vec::with_capacity(east_m.len() * south_m.len());
+        // A dense close tile samples the same parent cells repeatedly.
+        // Resolve their integer addresses once and share the exact four
+        // corners, including the one-cell rim used to derive normals.
+        if let Mesh::Even(l) = &self.patch.mesh {
+            let indices = |axis: &[f64]| {
+                axis.iter()
+                    .map(|&x| self.patch.index(x))
+                    .collect::<Result<Vec<_>, _>>()
+            };
+            let xs = indices(&east_m)?;
+            let zs = indices(&south_m)?;
+            let lo = [xs[0], zs[0]];
+            let hi = [xs[xs.len() - 1] + 1, zs[zs.len() - 1] + 1];
+            let width = (hi[0] - lo[0] + 1) as usize;
+            if width <= xs.len()
+                && (hi[1] - lo[1] + 1) as usize <= zs.len()
+                && let Some(grid) = l.rim(lo, hi)
+            {
+                for (&z, &j) in south_m.iter().zip(&zs) {
+                    for (&x, &i) in east_m.iter().zip(&xs) {
+                        let k = (j - lo[1]) as usize * width + (i - lo[0]) as usize;
+                        let cell = Cell {
+                            low: [f64::from(i) * l.cell, f64::from(j) * l.cell],
+                            size: [l.cell; 2],
+                            corners: [grid[k], grid[k + 1], grid[k + width], grid[k + width + 1]],
+                        };
+                        samples.push(self.interpolate(x, z, cell));
+                    }
+                }
+                return Ok(Detail {
+                    east_m,
+                    south_m,
+                    samples,
+                });
+            }
+        }
         for &z in &south_m {
             for &x in &east_m {
                 samples.push(self.vertex(x, z)?);
