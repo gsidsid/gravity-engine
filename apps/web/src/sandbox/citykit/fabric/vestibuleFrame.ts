@@ -132,8 +132,8 @@ export function portal(d: Yard, x: number, z: number, pitch: number, mode: numbe
   const depth = z + .21
   const open = 1.746
   const pocket = pitch * .5 - open
-  const top = 5.347
-  box(dry ? d.spine : service, x, (h + top) / 2, depth, pitch - .011, top - h, .663)
+  const top = 5.347, soffit = h - .024
+  box(dry ? d.spine : service, x, (soffit + top) / 2, depth, pitch - .011, top - soffit, .663)
   for (const s of sides)
     box(ice ? d.hull : d.p.frame, x + s * (open + pocket / 2), h / 2, z + .173,
       pocket - .016, h, .727)
@@ -181,7 +181,7 @@ export function laneGuide(d: Yard, x: number, z: number, mode: number) {
   const { box, light, t } = d
   for (const s of sides) {
     const u = x + s * 1.771
-    box(cast, u, .098, z + 3.144, .296, .196, 1.969)
+    box(cast, u, .098, z + 3.144, .296, .196, 1.933)
     if (mode === 1) {
       box(d.p.frame, u, .659, z + 3.112, .279, 1.082, 1.902)
       box(d.hull, u, 1.214, z + 3.103, .321, .271, 2.049, .061)

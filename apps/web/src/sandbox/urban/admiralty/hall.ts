@@ -66,7 +66,7 @@ function doors(d: Yard, x: number, m: number) {
     for (let j = 0; j < 5; j++) {
       const y = 3.692 - 0.267 * j
       box(j === 0 ? light : p.flank, sx, y, z + 1.253, 0.731, 0.069, 0.022)
-      box(j === 0 ? feature : d.fire, sx - 0.212 * side, y - 0.096, z + 1.265, 0.32, 0.029, 0.024)
+      box(j === 0 ? feature : d.fire, sx - 0.212 * side, y - 0.096, z + 1.259, 0.32, 0.029, 0.024)
     }
     box(zinc, sx, 1.871, z + 1.272, 1.071, 0.063, 0.067)
     for (const q of sides) {
@@ -143,7 +143,7 @@ export function hall(d: Yard) {
       if (!fine) continue
       for (let i = -3; i <= 3; i++) {
         box(zinc, x + i * 3.601, 4.794, z + s * 0.875, 0.157, 9.588, 0.361)
-        if (s > 0) box(d.sheen, x + i * 3.601 + 1.77, 3.277, z + 0.762, 3.29, 5.71, 0.052)
+        if (s > 0) box(d.sheen, x + i * 3.601 + 1.77, 3.277, z + 0.762, 3.29, 5.71, 0.094)
       }
     }
   }

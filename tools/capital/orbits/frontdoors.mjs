@@ -49,7 +49,7 @@ for(const theme of ['alpine','ice','badlands'])for(const lod of [0,1,2]){
  const labels=[-64,64].map(x=>identify(x).length)
  console.log(theme,lod,'total',idx.length/3,'loose',contact.length,'overlap',overlap.length,'existing',marks.length-overlap.length,'winding',bad.length,'lift labels',labels)
  if(overlap.length)console.log(overlap.slice(0,25))
- if(contact.length)console.log('detached',contact.slice(0,20).map(G=>[G.length,labelled(G[0])]))
+ if(contact.length)console.log('detached',contact.map(G=>[G.length,labelled(G[0])]))
  if(bad.length)console.log('winding',bad.slice(0,4))
  errors+=contact.length+overlap.length+bad.length+labels.filter(n=>n<12).length
 }
