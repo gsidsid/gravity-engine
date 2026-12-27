@@ -11,7 +11,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, bundles, grownBit, handover, quadsFrom, tile } from './farview'
-import { branchEnd, branchSurvey, type Selection, type Survey } from './branchSurvey'
+import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
 import { ahead, glance, inFrame, passage, shrubSpan, turn, type Eye } from './order'
@@ -190,7 +190,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     sorting = passage(now, requested)
     requested = now
     stats.sorting = true
-    sorter.postMessage({ eye: withMargin(sorting) } satisfies Ask)
+    sorter.postMessage({ eye: withMargin(sorting), lead: branchLead(now, sorting) } satisfies Ask)
   }
   sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer> | Selection>) => {
     if (!(data instanceof Float32Array)) {

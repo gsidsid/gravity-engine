@@ -1,8 +1,8 @@
 import { groups, order, type Eye } from './order.ts'
-import { branchSurvey, type Selection, type Survey } from './branchSurvey.ts'
+import { branchSurvey, type Lead, type Selection, type Survey } from './branchSurvey.ts'
 
 /** Trees come once, then a message for each new view. */
-export type Ask = { trees?: Float32Array; spans?: Uint8Array; far?: number; eye?: Eye; survey?: Survey }
+export type Ask = { trees?: Float32Array; spans?: Uint8Array; far?: number; eye?: Eye; survey?: Survey; lead?: Lead }
 const self_ = self as unknown as { onmessage: (e: MessageEvent<Ask>) => void; postMessage: (m: Float32Array | Selection, t: Transferable[]) => void }
 let trees = new Float32Array(0),
   spans: Uint8Array | undefined,
@@ -19,7 +19,7 @@ self_.onmessage = ({ data }) => {
   }
   if (!data.eye) return
   if (survey) {
-    const wanted = survey(data.eye)
+    const wanted = survey(data.eye, data.lead)
     self_.postMessage(wanted, [wanted.ids.buffer as ArrayBuffer])
   }
   const out = order(trees, data.eye, far, spans, bounds)
