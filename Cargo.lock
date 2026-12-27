@@ -1675,6 +1675,7 @@ dependencies = [
  "gravity-assembly",
  "gravity-contact",
  "gravity-content",
+ "gravity-cosmos",
  "gravity-dynamics",
  "gravity-environment",
  "gravity-forecast",
