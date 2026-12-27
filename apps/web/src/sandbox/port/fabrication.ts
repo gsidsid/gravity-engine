@@ -1,4 +1,5 @@
 import type { Imprint } from './contact'
+import type { Prepared } from './prepared'
 import { type V, add, mul, sub, along } from '../vessel/geometry'
 import { Works, coat, tile, carbon, steel, aluminium, safety, blue } from './kit'
 import { districts, type Footprint } from './layout'
@@ -17,6 +18,7 @@ export type Pose = [
   grade?: number,
 ]
 type Part = (g: Works) => void
+export type BuiltPart = { part: Prepared, faces: Works['faces'] }
 type Order = { create: Part; poses: Pose[] }
 export const terraces = [...districts.westTerraces, ...districts.eastTerraces]
 export const dawn = 0xffae5b,
@@ -91,8 +93,10 @@ export class Yard {
   // Only these prototypes need a writeable transform buffer or moving optics.
   readonly movingLights = new Works()
   readonly lights: Works
-  constructor(lights: Works) {
+  private ready?: (name: string) => BuiltPart | undefined
+  constructor(lights: Works, ready?: (name: string) => BuiltPart | undefined) {
     this.lights = lights
+    this.ready = ready
   }
   /** Supply a more detailed prototype for individual nearby instances.
    * The original lamps remain authoritative so the lighting does not pop. */
@@ -121,8 +125,12 @@ export class Yard {
     for (const [name, { create, poses }] of this.orders) {
       if (!poses.length) continue
       const g = new Works()
-      create(g)
-      yield { name, g, poses, tracks: this.paths.get(name), detail: this.levels.get(name) }
+      const ready = this.ready?.(name)
+      if (ready) {
+        for (const lamp of ready.part.lamps) g.lamps.push(lamp)
+        for (const face of ready.faces) g.faces.push(face)
+      } else create(g)
+      yield { name, g, poses, tracks: this.paths.get(name), detail: this.levels.get(name), prepared: ready?.part }
     }
   }
   /** Whether anything in it changes with time or distance. */
@@ -131,6 +139,7 @@ export class Yard {
   }
   /** Let go of the plan once it stands, and keep the lamps. */
   clear() {
+    this.ready = undefined
     this.imprints.length = 0
     this.levels.clear()
     this.paths.clear()

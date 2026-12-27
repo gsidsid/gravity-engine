@@ -74,10 +74,10 @@ export function order(
   open.set(id, ticket)
   const bake: Bake = {
     id,
-    pos: Float64Array.from(pos),
-    tri: Uint32Array.from(tri),
-    norm: Float64Array.from(norm),
-    rgba: Float64Array.from(rgba),
+    pos: new Float64Array(pos),
+    tri: new Uint32Array(tri),
+    norm: new Float64Array(norm),
+    rgba: new Float64Array(rgba),
     span,
     encoding,
   }

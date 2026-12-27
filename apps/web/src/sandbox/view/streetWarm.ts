@@ -1,0 +1,87 @@
+import type { PortTheme } from '../berths/reserve'
+import type { Prepared } from '../port/prepared'
+import basins from '../urban/basins.json' with { type: 'json' }
+import { dimensions } from '../urban/chart'
+import { roofStudy } from '../urban/daylight/relief'
+import type { StreetModel } from './streetModels'
+
+export type Drawing = StreetModel | { theme: PortTheme, section: 'command' | 'apron' }
+  | { theme: PortTheme, basin: number, layer: 0 | 2 }
+
+let pending: { theme: PortTheme, ready: Map<string, Prepared>, close(): void } | undefined
+
+// All of these have fixed dimensions. In particular, terminal bearings
+// depend on the actual site and cannot be drawn before its survey arrives.
+function* library(theme: PortTheme): Generator<Drawing> {
+  yield { theme, section: 'command' }
+  yield { theme, section: 'apron' }
+  for (let basin = 0; basin < basins.length; basin++) {
+    yield { theme, basin, layer: 0 }
+    yield { theme, basin, layer: 2 }
+  }
+  for (let family = 16; family < 76; family++) {
+    if (family >= 46 && family < 52) continue
+    const size = dimensions(family, 0)
+    if (!size) continue
+    const roof = roofStudy(family, 0, size[0], size[1], size[2])
+    yield { theme, family, variant: 0, level: 1, roof }
+  }
+}
+
+function key(d: Drawing) {
+  if ('section' in d) return d.theme + '/' + d.section
+  if ('basin' in d) return [d.theme, 'basin', d.basin, d.layer].join('/')
+  return [d.theme, d.family, d.variant, d.level, d.roof?.slot, d.roof?.width, d.roof?.depth, d.roof?.height].join('/')
+}
+
+// Use time already spent receiving the port. Only finished arrays cross
+// into a scene, in its normal install order. Nothing waits for this work.
+export function primeWalls(theme: PortTheme) {
+  if (pending?.theme === theme) return
+  pending?.close()
+  if (typeof Worker === 'undefined' || (globalThis.navigator?.hardwareConcurrency ?? 0) < 6) return
+  let worker: Worker
+  try {
+    worker = new Worker(new URL('./streetModels.worker.ts', import.meta.url), { type: 'module' })
+  } catch { return }
+  const ready = new Map<string, Prepared>()
+  const close = () => {
+    clearTimeout(expire)
+    worker.onmessage = worker.onerror = worker.onmessageerror = null
+    worker.terminate()
+    if (pending?.ready === ready) pending = undefined
+  }
+  const expire = setTimeout(close, 45_000)
+  pending = { theme, ready, close }
+  const plans = library(theme)
+  let bytes = 0, id = 0
+  const next = () => {
+    const { value: design, done } = plans.next()
+    if (done) { worker.terminate(); return }
+    const ticket = id++
+    worker.onmessage = ({ data }: MessageEvent<{ id: number, part: Prepared }>) => {
+      if (pending?.ready !== ready || data.id !== ticket) return
+      const part = data.part
+      for (const a of [...Object.values(part.data), ...Object.values(part.data.light ?? {}), part.panel])
+        if (ArrayBuffer.isView(a)) bytes += a.byteLength
+      if (bytes > 96 * 1024 * 1024) { worker.terminate(); return }
+      ready.set(key(design), part)
+      next()
+    }
+    try { worker.postMessage({ id: ticket, design }) } catch { close() }
+  }
+  worker.onerror = worker.onmessageerror = close
+  next()
+}
+
+export function takeWalls() {
+  if (!pending) return
+  const { ready } = pending
+  pending.close()
+  return (design?: Drawing) => {
+    if (!design) return
+    const id = key(design), part = ready.get(id)
+    ready.delete(id)
+    return part
+  }
+}

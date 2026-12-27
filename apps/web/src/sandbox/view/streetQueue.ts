@@ -1,12 +1,17 @@
 import type { Prepared } from '../port/prepared'
 import { patient, resumeOnReply, wait, type Slices } from './slices'
 import type { StreetModel } from './streetModels'
+import { primeWalls } from './streetWarm'
 
 type Ticket = { part?: Prepared, resume?: () => void }
 // The ordinary geometry bakers are still busy. Use at most one additional
 // thread across overlapping settlements, and none on a small machine.
 let busy = false
 const ahead = 8
+
+export function primeStreets(theme: StreetModel['theme']) {
+  if (!busy) primeWalls(theme)
+}
 
 export class StreetQueue {
   private worker?: Worker

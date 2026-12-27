@@ -3,11 +3,18 @@
 import { portTheme } from '../berths/reserve'
 import { regionalTransit as transit } from '../metropolis'
 import { neighbourhoods as streets } from '../urban'
-import { primeElevations } from './elevations'
-export { primeElevations }
+import { primeElevations as survey } from './elevations'
+import { primeStreets } from './streetQueue'
+import { primePaths } from '../urban/paths'
+
+export function primeElevations(theme: Parameters<typeof survey>[0]) {
+  survey(theme)
+  primeStreets(theme)
+}
 
 export function regionalTransit(...input: Parameters<typeof transit>) {
   primeElevations(portTheme(input[2].theme))
+  primePaths(input[1], input[3], portTheme(input[2].theme))
   return transit(...input)
 }
 

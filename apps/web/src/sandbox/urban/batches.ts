@@ -2,6 +2,7 @@ import { bakeWorks, installWorks, worksMesh } from '../port/upload'
 import type { Prepared } from '../port/prepared'
 import type { StreetModel } from '../view/streetModels'
 import { StreetQueue } from '../view/streetQueue'
+import { takeWalls, type Drawing as StaticDrawing } from '../view/streetWarm'
 import { streetMotion } from '../view/citySight'
 import type { Drawing } from './admiralty/drawing'
 import { Workshop } from './admiralty/workshop'
@@ -27,6 +28,8 @@ export type Prototype = {
   make:Model
   drawing?:Drawing
   street?:StreetModel
+  early?:StaticDrawing
+  record?:(lamps:Prepared['lamps'])=>void
   mesh?:Mesh
   sources?:Float32Array
   data:Float32Array
@@ -170,17 +173,26 @@ export class Streets {
       for(const model of this.models.values())yield* this.load(model)
       return
     }
-    // Shape a few streets ahead while the workers bake them. These models
-    // can be large, so bound the queue well below the port's. Only the
-    // next model in registration order can install a mesh or its lights.
-    const designs:StreetModel[]=[]
-    for(const {street,mesh} of this.models.values())if(street&&!mesh)designs.push(street)
+    // Keep four small orders per ordinary bake thread. Large drawings
+    // drain sooner, before their double-precision authoring arrays pile
+    // up. Install only in registration order, including approach lights.
+    const designs:StreetModel[]=[],early=takeWalls()
+    const available=new Map<Prototype,Prepared>()
+    for(const model of this.models.values()){
+      if(model.mesh)continue
+      const ready=early?.(model.early??model.street)
+      if(ready)available.set(model,ready)
+      else if(model.street)designs.push(model.street)
+    }
     const lane=new StreetQueue(designs)
     const dispose=this.root.onDisposeObservable.addOnce(()=>lane.dispose())
     const queue:{model:Prototype,works?:Works}[]=[]
+    let vertices=0
     const next=function*(this:Streets){
       const {model,works}=queue.shift()!
-      const part=!works&&model.street?yield* lane.take(model.street):undefined
+      if(works)vertices-=works.g.pos.length/3
+      const part=available.get(model)??(!works&&model.street?yield* lane.take(model.street):undefined)
+      available.delete(model)
       yield* this.load(model,works,part)
     }.bind(this)
     try{
@@ -188,15 +200,19 @@ export class Streets {
         if(this.root.isDisposed())return
         if(model.mesh)continue
         let works:Works|undefined
-        if(!lane.claim(model.street)){
+        const ready=available.get(model)
+        if(ready)model.record?.(ready.lamps)
+        else if(!lane.claim(model.street)){
           works=yield* this.shape(model)
           bakeWorks(works)
+          vertices+=works.g.pos.length/3
         }
         queue.push({model,works})
         yield
         const first=queue[0]
-        const ready=first.works?shellBaked(first.works.g):lane.ready(first.model.street)
-        if(queue.length>=4||queue.length>1&&ready)yield* next()
+        const baked=first.works?shellBaked(first.works.g):available.has(first.model)||lane.ready(first.model.street)
+        if(queue.length>=12||queue.length>1&&baked)yield* next()
+        while(vertices>=65536)yield* next()
       }
       while(queue.length)yield* next()
     }finally{

@@ -14,7 +14,7 @@ import { pitch, type Yard } from './fabrication'
 import { Fronts } from './fronts'
 import { Works } from './kit'
 import { portPaint } from './sheets'
-import { bakeWorks, uploadWorks, worksMesh } from './upload'
+import { bakeWorks, installWorks, uploadWorks, worksMesh } from './upload'
 import { wholeDeck } from './weathering'
 
 // Apart from fabrication.ts, so that a thread which only plans a port does
@@ -150,7 +150,7 @@ class Raised {
       () => {
         const { value, done } = source.next()
         if (done) return
-        if (patient()) bakeWorks(value.g)
+        if (patient() && !value.prepared) bakeWorks(value.g)
         return value
       },
       (part) => shellBaked(part.g.g),
@@ -164,7 +164,9 @@ class Raised {
         name === 'District streets' || name === 'Quay • stands' || name.startsWith('Surface • service lanes')
       const surface = pavement ? materials.apron : road ? materials.street : materials.material
       yield
-      const mesh = yield* worksMesh(g, surface, root, name, pavement || road)
+      const mesh = part.prepared
+        ? installWorks(part.prepared, surface, root, name)
+        : yield* worksMesh(g, surface, root, name, pavement || road)
       // The source bound is still local here, before the first array of
       // transforms expands it to cover every placement across the site.
       const sphere = mesh.getBoundingInfo().boundingSphere

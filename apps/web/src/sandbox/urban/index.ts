@@ -7,6 +7,7 @@ import type { PortTheme } from '../berths/reserve'
 import { overlook } from './overlook'
 import { chart, skybridge, skyport } from '../headhouses/urban'
 import {metropolis} from './capital'
+import {primePaths} from './paths'
 import {arcades} from './arcades'
 import {quays} from './quays'
 import type { Eye, Facilities } from '../metropolis/intercity'
@@ -42,7 +43,8 @@ export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,t
   const root=new TransformNode('City streets',scene)
   root.parent=parent
   const works=new Works()
-  const yard=new Yard(works)
+  const paths=primePaths(parent,site,theme)
+  const yard=new Yard(works,paths?.take)
   const lots=site.urban??[]
   const addresses=[...lots,...(site.stationLots??[])]
   for(let i=0;i<addresses.length;i++){
@@ -72,6 +74,7 @@ export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,t
   const [city,standing]=site.capital?
     yield* alongside(metropolis(root,site.capital,theme,hardware,site.roads,dock,entry),buildings,value=>value.dispose()):
     [undefined,yield* buildings]
+  paths?.close()
   const lights=signals(scene,root,works)
   return {
     update(time:number,eye:Eye,sun:Vector3,wind:readonly number[]){

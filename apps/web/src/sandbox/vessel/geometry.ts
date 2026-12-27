@@ -14,8 +14,8 @@ export function add(a: V, b: V): V {
 export function mul(v: V, t: number): V {
   return [v[0] * t, v[1] * t, v[2] * t]
 }
-export function sub(a: V, b: V) {
-  return add(a, mul(b, -1))
+export function sub(a: V, b: V): V {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 export function dot(a: V, b: V) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -27,7 +27,12 @@ export function unit(v: V): V {
   return mul(v, 1 / Math.max(1e-12, Math.sqrt(dot(v, v))))
 }
 function rotate(a: Axes, x: number, y: number, z: number): V {
-  return add(mul(a[0], x), add(mul(a[1], y), mul(a[2], z)))
+  // Preserve the grouping of the two additions used in the survey.
+  return [
+    a[0][0] * x + (a[1][0] * y + a[2][0] * z),
+    a[0][1] * x + (a[1][1] * y + a[2][1] * z),
+    a[0][2] * x + (a[1][2] * y + a[2][2] * z),
+  ]
 }
 export function roll(a: number): Axes {
   return [X, [0, Math.cos(a), Math.sin(a)], [0, -Math.sin(a), Math.cos(a)]]
@@ -75,12 +80,12 @@ export class Shell {
   vertex(p: V, n: V, paint: Coating, u = -1, v = -1, plate: V = none) {
     const id = this.pos.length / 3
     const [rgb, rough, kind] = paint
-    this.pos.push(...p)
-    this.norm.push(...n)
+    this.pos.push(p[0], p[1], p[2])
+    this.norm.push(n[0], n[1], n[2])
     this.tint.push(((rgb >> 16) & 255) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255, 1)
     this.finish.push(rough, kind)
     this.uv.push(u, v)
-    this.plate.push(...plate)
+    this.plate.push(plate[0], plate[1], plate[2])
     return id
   }
   /** A new patch of this size. Vertices that share it share its joints. */
@@ -112,7 +117,8 @@ export class Shell {
   // Input faces can be mirrored. Outward hints resolve winding once per face,
   // so all finished geometry uses Babylon's front-facing convention.
   face(p: V[], paint: Coating, out: V, ns?: V[], decal = -1) {
-    const normal = cross(sub(p[1], p[0]), sub(p[2], p[0]))
+    const edge = sub(p[1], p[0])
+    const normal = cross(edge, sub(p[2], p[0]))
     const flip = dot(normal, out) > 0
     const n = unit(flip ? normal : mul(normal, -1))
     const base = this.pos.length / 3
@@ -120,15 +126,13 @@ export class Shell {
     const kind = paint[2]
     // Untextured planar service panels carry an inset border UV. Negative
     // coordinates distinguish these surfaces from decal atlas rectangles.
-    const panel =
-      decal < 0 &&
-      !ns &&
-      p.length === 4 &&
-      kind < 0.45 &&
-      Math.min(Math.hypot(...sub(p[1], p[0])), Math.hypot(...sub(p[3], p[0]))) > 0.47
-    const plate = panel
-      ? this.sheet(Math.hypot(...sub(p[1], p[0])), Math.hypot(...sub(p[3], p[0])))
-      : none
+    let plate = none
+    if (decal < 0 && !ns && p.length === 4 && kind < 0.45) {
+      const width = Math.hypot(edge[0], edge[1], edge[2])
+      const height = Math.hypot(p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2])
+      if (Math.min(width, height) > 0.47) plate = this.sheet(width, height)
+    }
+    const panel = plate !== none
     for (let i = 0; i < p.length; i++) {
       this.vertex(
         p[i],

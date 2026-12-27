@@ -41,13 +41,14 @@ test('city workers bake ahead, upload in order and keep the exact heated geometr
     }
     terminate() {}
   }
-  const make = (count = 9) => {
+  const make = (count = 17, bulk = false) => {
     const root = new TransformNode('city', scene)
     const streets = new Streets(root, { material })
     const rows = Array.from({ length: count }, (_, i) =>
       streets.part('floor ' + i, (g) => {
         g.heatedFloor(() => g.box(0x476a51, [i, 1, 0], [3, 1, 2]))
         g.box(0xbab7a7, [-1, i + 1, 3], [2, 4, 6])
+        if (bulk) for (let j = 0; j < 720; j++) g.box(0x453545, [j, i, 0], [1, 1, 2])
       }),
     )
     return { root, rows, work: streets.prepare() }
@@ -59,13 +60,13 @@ test('city workers bake ahead, upload in order and keep the exact heated geometr
     assert.equal(pending.length, 0)
     const { root, rows, work } = make()
     assert.equal(advance(work, 1000), false)
-    assert.equal(pending.length, 4)
+    assert.equal(pending.length, 12)
     while (pending.length > 1) pending.pop()()
     assert.equal(advance(work, 1000), false)
     assert.ok(rows.every((row) => !row.mesh))
     let done = false
     for (let turns = 0; turns < 10 && !done; turns++) {
-      assert.ok(pending.length <= 4)
+      assert.ok(pending.length <= 12)
       while (pending.length) pending.pop()()
       done = advance(work, 1000)
       const ready = rows.filter((row) => row.mesh).length
@@ -90,6 +91,14 @@ test('city workers bake ahead, upload in order and keep the exact heated geometr
     cancelled.work.return()
     while (pending.length) pending.pop()()
     assert.ok(cancelled.rows.every((row) => !row.mesh))
+
+    // Large models hit the vertex bound before the twelve-ticket limit.
+    const large = make(6, true)
+    assert.equal(advance(large.work, 1000), false)
+    assert.equal(pending.length, 4)
+    large.work.return()
+    crash()
+    pending.length = 0
 
     // A failed bake falls back to the same vertex colours on the main thread.
     const failed = make(1)

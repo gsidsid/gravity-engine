@@ -2,6 +2,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../../berths/reserve'
 import type { Eye } from '../../metropolis/intercity'
 import type { Streets } from '../batches'
+import type { Lamp } from '../../port/kit'
 import { undercity } from './undercity'
 import { span } from './transfer'
 import { drawSection, type Section } from './drawing'
@@ -26,10 +27,15 @@ export function command(root: TransformNode, site: Gate, theme: PortTheme, stree
     const base=y+floor
     const cx=wx+c*fx+s*fz, cz=wz-s*fx+c*fz
     const key='Terminal '+(typeof section==='number'?'transfer '+section:section)
+    const record=(lamps:Lamp[])=>guides.record(lamps,a,b,floor,section==='apron')
     const distant=streets.part(key,function* (g){
       yield* drawSection(g,{section,theme,level:0,rise})
-      guides.record(g.lamps,a,b,floor,section==='apron')
+      record(g.lamps)
     })
+    if(section==='command'||section==='apron'){
+      distant.early={section,theme}
+      distant.record=record
+    }
     const radius=Math.hypot(u,v,(hi-lo)*.5)
     const get=(level:Level)=>{
       const drawing={section,theme,level,rise}

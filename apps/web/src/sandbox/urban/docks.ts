@@ -18,7 +18,9 @@ export function docks(streets:Streets,sites:Basin[],theme:PortTheme,cuts?:DockCu
     const layers=[lock,moorings,harbour].map((draw,index)=>{
       const base=(g:Works)=>draw===moorings?moorings(g,theme,id,false,cuts?.[id]):draw(g,theme,id,false)
       const title=name+[' lower city',' terrace',' docks'][index]
-      return {base:streets.part(title,base),title,detail:(g:Works)=>{base(g);draw(g,theme,id,true)}}
+      const model=streets.part(title,base)
+      if(index===0||index===2)model.early={theme,basin:id,layer:index}
+      return {base:model,title,detail:(g:Works)=>{base(g);draw(g,theme,id,true)}}
     })
     return (eye:Eye)=>{
       const dx=eye.x-x,dz=eye.z-z,h=eye.y-y
