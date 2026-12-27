@@ -1,4 +1,4 @@
-name: Capital stroke study
+name: Capital parapet study
 on:
   workflow_dispatch:
 permissions:
@@ -25,20 +25,22 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Glacier
+      - name: Survey the three gates
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/summits/glacier.mjs|tee glacier.txt
-      - name: Lifts
+          node apps/web/scripts/terminal-clearance.mjs --write
+          node apps/web/scripts/terminal-clearance.mjs --check
+      - name: Shape checks
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/lifts.mjs|tee lifts.txt
+          node tools/capital/harbours/smith.mjs | tee smith.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: stroke
+          name: parapet
           retention-days: 2
           path: |
-            *.txt
+            apps/web/src/sandbox/urban/admiralty/headroom.json
+            smith.txt
