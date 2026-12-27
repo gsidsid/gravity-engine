@@ -348,7 +348,13 @@ export class Pipeline {
     let turn = this.turns.get(effect)
     if (turn === undefined) {
       const source = effect.fragmentSourceCode
-      turn = !source.includes(surfaceMark) ? 2 : material.name.endsWith(' ecology') ? 1.5 : /\bdiscard\b/.test(source) ? 1 : 0
+      // Water spans the entire chart, even under hundreds of metres of dry
+      // terrain. Let the actual opaque shoreline and docks reject hidden
+      // fragments before evaluating ice, swell, spray and caustics.
+      turn = !source.includes(surfaceMark) ? 2
+        : material.name === 'Swell and whitecaps' ? 1.75
+        : material.name.endsWith(' ecology') ? 1.5
+        : /\bdiscard\b/.test(source) ? 1 : 0
       if (effect.isReady()) this.turns.set(effect, turn)
     }
     return turn
