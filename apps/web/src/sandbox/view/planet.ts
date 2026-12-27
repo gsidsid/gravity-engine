@@ -15,6 +15,7 @@ import {
   cloudSamplers,
   cloudUniforms,
   createCloudPicture,
+  paced,
   type CloudCover,
   createCloudscape,
   setCloudCover,
@@ -171,7 +172,7 @@ void main(){
   float much;
   vec4 low=bankAt(d,shift);
   light=withIce(low,d,shift,much);
-  far=vec4(bankAway*(1.-low.a),much,0.,0.);
+  far=vec4(bankAway,0.,min(cloudFront,bankAway),0.)*(1.-low.a);far.g=much;
 }`
 const bankUniforms = ['sun', 'climate', 'advection', 'height', 'opticalColumn', 'cloudDeck', 'cloudOrigin', 'groundHaze']
 // A periodic density volume built once from overlapping, seeded puffs.
@@ -238,9 +239,6 @@ function cumulus(scene: Scene) {
 const steps = 72
 /** Height in metres from which the planet as a whole is drawn. */
 const edge = 3800
-/** Each point of the cloud pictures is new in every fourth frame. This spreads
- * its golden steps evenly then, and those of its neighbours between them. */
-const paced = (count: number) => (count >> 2) + 0.4045085 * (count & 3)
 // Quarters of a pixel of the small picture, in the units of the screen.
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
@@ -387,7 +385,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       cloudOnly,
       [...bankUniforms, 'cloudHigh', ...cloudUniforms],
       [...cloudSamplers, 'noiseMap'],
-      Constants.TEXTUREFORMAT_RG,
+      Constants.TEXTUREFORMAT_RGBA,
       true,
     )
     scene.onDisposeObservable.addOnce(() => picture.dispose())
@@ -408,7 +406,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       [...globeSamplers, 'wayMap', 'cloudVolume', 'skyMap'],
       Constants.TEXTUREFORMAT_RGBA,
       false,
-      { name: 'planet picture', keep: planetKept, fine: 1 },
+      { name: 'planet picture', keep: planetKept, block: 2 },
     )
     scene.onDisposeObservable.addOnce(() => all.dispose())
     drawWhole = (camera, way) => {
@@ -453,7 +451,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
           effect.setArray3('globeAxes', axes).setVector2('cloudOrigin', origin)
           effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000).setFloat('tick', paced(count))
           // A little finer than its own pixels, which the film adds up.
-          effect.setFloat('finest', (2.8 * Math.tan(camera.fov / 2)) / scene.getEngine().getRenderHeight(true))
+          effect.setFloat('finest', (1.6 * Math.tan(camera.fov / 2)) / scene.getEngine().getRenderHeight(true))
           effect.setFloat('closeBy', low && themed ? 1 - k * k * (3 - 2 * k) : 0)
           effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudKind', kind)
           effect.setTexture('cloudBase', scape.base)

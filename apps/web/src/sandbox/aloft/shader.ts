@@ -371,7 +371,9 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   if(wideAir<=0.||b<0.&&c>k)return vec3(0.);
   float far=b+sqrt(wideAir),near=c>k?(c-k)/far:0.;
   // The air at the edge is thickest where the ray comes closest to the ground.
-  nearness=1./max(1e-5,thick>.5?at:met?t:b>0.?b:1e5);
+  // That is at the lens itself for a ray at eye level. Its air is all around then,
+  // and one over that way would overflow the picture.
+  nearness=thick>.5?1./max(1e-5,at):met?1./max(1e-5,t):b>0.?b/(b*b+.001):0.;
   vec3 light=vec3(0.),passes;
   float end=closed?at:met?t:far;
   if(met&&disc>.02)airSteps=6.;
