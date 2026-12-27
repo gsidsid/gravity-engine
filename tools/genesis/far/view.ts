@@ -157,7 +157,7 @@ void lumenSurface(vec3 n,vec3 albedo,float rough,float metal,float sunlit,float 
   // Leaves as in light/passes.ts, on the scale of this plain light.
   vec4 at_=inverse(lens)*vec4(gl_FragCoord.xy/frame_*2.-1.,gl_FragCoord.z*2.-1.,1.);
   vec3 V=normalize(lensAt-at_.xyz/at_.w),direct=albedo*max(0.,l),sky=albedo*SKY*ao*(.62+.38*n.y);
-  if(kind>2.5){direct=leafSun(n,V,sun,albedo,rough)*3.14159;sky+=albedo*leafThin(albedo)*.6*SKY*ao*(.62-.38*n.y);}
+  if(kind>2.5){direct=leafSun(n,V,sun,albedo,rough)*3.14159;sky+=albedo*leafThin(albedo)*.6*SKY*ao*(.62-.38*n.y)+leafDeep(albedo)*3.1416*(SUN*(1.-sunlit)*max(.15,sun.y+.2)+SKY*(1.-ao));}
   shown_=airy(SUN*direct*sunlit+sky+.05*ao*albedo,1./gl_FragCoord.w);
 }
 `
