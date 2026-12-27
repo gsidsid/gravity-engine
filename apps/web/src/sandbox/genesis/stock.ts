@@ -46,7 +46,8 @@ export const stocked = spliced(({ vertexSource, fragmentSource }) => ({
   treeNormal=vec3(ivec3(uvec3(second_.x)<<uvec3(24u,16u,8u))>>24)/127.;
   own=vec4(unpackUnorm2x16(second_.y),unpackUnorm2x16(second_.z));
   // The same plant at another place has leaves of its own.
-  own.x=floor(mod(own.x*65535.+.5+floor(detail.z*65535.),65536.))/65535.;`,
+  own.x=floor(mod(own.x*65535.+.5+floor(detail.z*65535.),65536.))/65535.;
+  int slot=int(own.y*65535.+.5);`,
     ],
     [
       'origin=texelFetch(roots,ivec2(slot,0),0);detail=texelFetch(roots,ivec2(slot,1),0);form=texelFetch(roots,ivec2(slot,2),0);',

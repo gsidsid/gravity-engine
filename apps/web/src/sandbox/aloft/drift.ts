@@ -12,7 +12,7 @@ export function sorted(rows:Float32Array){
  const bins=Array.from({length:outlines*levels},()=>[] as number[])
  for(let i=0;i<rows.length;i+=row){
   const far=Math.hypot(rows[i],rows[i+1],rows[i+2]),size=rows[i+3]/Math.max(far,1e-3)
-  bins[rows[i+14]*levels+(size>.12?2:size>.025?1:0)].push(i)
+  bins[rows[i+14]*levels+(size>.05?2:size>.012?1:0)].push(i)
  }
  return bins.map(at=>{
   const out=new Float32Array(at.length*row)

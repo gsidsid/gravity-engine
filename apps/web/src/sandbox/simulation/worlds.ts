@@ -125,7 +125,13 @@ export function portSeen(world:WorldKey):WorldKey|undefined{
 type Site={mission:string,seed?:number,place?:Place,globe?:true,day?:number}
 /** The engine takes no later start than this. */
 export const mostDays=100_000
+/** Flights that begin in orbit around the globe. They get a chart, and with it land
+ * and weather, when they come down to the air. See `reseat`. */
+const orbits=['station','entry','raise','rescue','escape']
+export const orbitsGlobe=(mission:string)=>orbits.includes(mission)
 export function worldFor({mission,seed,place,globe,day}:Site):WorldKey|undefined{
+  if(orbitsGlobe(mission)&&globe&&place)
+   return {theme:'meadow',seed:homeSeed,port:false,...portNear(place)?{town:true}:{},place,globe}
   if(!Object.hasOwn(approaches,mission))return
   const {theme,port}=approaches[mission as keyof typeof approaches]
   if(globe){
@@ -142,9 +148,10 @@ const hasGlobe=(mission:string)=>{
  return theme!=='ocean'
 }
 export function validWorld({mission,seed,place,globe,day}:Site){
- const known=Object.hasOwn(approaches,mission)
+ if(orbitsGlobe(mission)&&(seed!==undefined||day!==undefined||place&&!globe))return false
+ const orbit=orbitsGlobe(mission),known=orbit||Object.hasOwn(approaches,mission)
  // The old open sea stays a world of its own.
- if(globe!==undefined&&!(globe===true&&known&&hasGlobe(mission)))return false
+ if(globe!==undefined&&!(globe===true&&known&&(orbit||hasGlobe(mission))))return false
  if(place!==undefined&&!(known&&Array.isArray(place)&&place.length===2&&
    place.every((v,i)=>Number.isInteger(v)&&Math.abs(v)<=[90e6,180e6][i])))return false
  if(day!==undefined&&!(globe&&Number.isInteger(day)&&day>=0&&day<=mostDays))return false
