@@ -778,6 +778,28 @@ export function createTiles(
     settled,
     height,
     fine,
+    /** Whether the entire square samples high ground in the live height
+     * texture. Missing tiles, including an exhausted slot map, are unknown. */
+    above(x: number, z: number, reach: number, floor: number) {
+      const extent = quads * cell * 2 ** top
+      if (!covered || !shown.size || Math.max(Math.abs(x), Math.abs(z)) + reach >= extent) return false
+      for (const n of shown) {
+        const left = n.x * n.size, back = n.z * n.size
+        if (left > x + reach || back > z + reach || left + n.size < x - reach || back + n.size < z - reach) continue
+        if (!n.drawn?.source) return false
+        if ((n.shownLow ?? n.low) > floor) continue
+        // A skirt or a hollow outside the square can lower the bound.
+        // Inspect only vertices of the triangles the water could reach.
+        const step = n.size / quads
+        const from = Math.max(0, Math.floor((x - reach - left) / step))
+        const last = Math.min(quads, Math.ceil((x + reach - left) / step))
+        const end = Math.min(quads, Math.ceil((z + reach - back) / step))
+        for (let j = Math.max(0, Math.floor((z - reach - back) / step)); j <= end; j++)
+          for (let i = from; i <= last; i++)
+            if (!(n.drawn.heights[j * (quads + 1) + i] > floor)) return false
+      }
+      return true
+    },
     handoff: {
       get shown() { return morph.shown },
       fits(previous: Pick<typeof morph, 'shown'>) {

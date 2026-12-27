@@ -729,6 +729,7 @@ export function createLand(
     },
     /** Heights of the drawn tiles, for whatever meets the ground. */
     heights: ledger?.texture,
+    above: tiles?.above,
     handoff: tiles?.handoff,
     get contactShare() { return contactShare },
     get tiles() {

@@ -263,7 +263,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    ocean=createOcean(scene,world.globe&&own===seas.ocean?inClimate(own,vertices[middle_+3]):own)
    if(closeup&&focus)ocean.setSeabed(closeup,d.sea,true)
    ocean.setSeabed(d,d.sea,false,chart.place)
-   if(land?.heights)ocean.setGround(land.heights)
+   if(land?.heights)ocean.setGround(land.heights,land.above)
  }
  let moved:{list:readonly Felled[],from?:Place,to?:Place,on:readonly Felled[]}|undefined
  /** The trees that the ship broke, on the drawn chart. */
@@ -399,7 +399,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(wings){wings.parent=land.root;settle()}
      if(sketch)sketch.root.parent=land.root
      ocean?.setSeabed(focus?closeup:undefined,data.sea,true);ocean?.setSeabed(data,data.sea,false,chart.place)
-     if(land.heights)ocean?.setGround(land.heights)
+     if(land.heights)ocean?.setGround(land.heights,land.above)
      airlight?.dispose();airlight=undefined
      land.root.setEnabled(old.root.isEnabled())
      land.unveil();tellTrees();old.dispose()

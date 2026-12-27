@@ -201,6 +201,25 @@ function replay(t, cuts = [], ledger, terrain = sample, survey) {
   return { eye, tiles, queue, answer, scene, requested, coverage, engine, root }
 }
 
+test('water needs a complete height atlas and a dry footprint on the surface in use', (t) => {
+  const { eye, tiles, queue, answer } = replay(t, [], 'atlas')
+  tiles.update(eye)
+  const roots = queue.filter((k) => k.level === top)
+  roots.slice(1).forEach(answer)
+  tiles.update(eye)
+  assert.equal(tiles.above(0, 0, 700, 50), false)
+  answer(roots[0])
+  tiles.update(eye)
+  assert.equal(tiles.above(0, 0, 700, 50), true)
+  assert.equal(tiles.above(0, 0, 700, 180 + 8 * top), false)
+  assert.equal(tiles.above(quads * cell * 2 ** top - 200, 0, 700, 50), false)
+  const { eye: at, tiles: plain, queue: todo, answer: fill } = replay(t)
+  plain.update(at)
+  todo.filter((k) => k.level === top).forEach(fill)
+  plain.update(at)
+  assert.equal(plain.above(0, 0, 700, 50), false)
+})
+
 test('wait for all quadrants, keep each parent until its fourth child and ignore repeated replies', (t) => {
   const { eye, tiles, queue, answer, coverage } = replay(t)
   tiles.update(eye)

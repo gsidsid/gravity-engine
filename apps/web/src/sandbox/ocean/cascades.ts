@@ -22,7 +22,7 @@ export type Cascade = {
   pixels: Uint8Array
   /** Mean square slope along one axis. */
   variance: number
-  step(time: number, east: number, south: number): void
+  step(time: number, east: number, south: number, visible?: boolean): void
 }
 
 export function createCascade(sea: Sea, index: number): Cascade {
@@ -72,7 +72,20 @@ export function createCascade(sea: Sea, index: number): Cascade {
   }
   const out: Cascade = { pixels, variance: 0, step }
   let last = NaN
-  function advance(target: Uint8Array | undefined, time: number, u: number, v: number, dt: number) {
+  // Keep the last pair of slope spectra while the patch is hidden. The
+  // exact foam history still runs, and a turn back towards the water
+  // doesn't have to redo phase, wind, height or crowding for either map.
+  const held = new Map<Uint8Array, { x: Float32Array; z: Float32Array; crowd: Float32Array; pending: boolean }>()
+  function slopes(target: Uint8Array, x: Float32Array, z: Float32Array, crowd: Float32Array) {
+    transform(x, z)
+    for (let i = 0; i < size; i++) {
+      // Crests draw the surface together, troughs spread it.
+      const pinch = 1 / Math.max(0.4, 1 - 1.9 * crowd[i])
+      target[4 * i] = 128 + (x[i] * pinch * 127) / slopeRange
+      target[4 * i + 1] = 128 + (z[i] * pinch * 127) / slopeRange
+    }
+  }
+  function advance(target: Uint8Array | undefined, time: number, u: number, v: number, dt: number, visible = true) {
     const speed = Math.hypot(u, v),
       ux = speed > 0.01 ? u / speed : 0.8,
       uz = speed > 0.01 ? v / speed : 0.6
@@ -116,7 +129,22 @@ export function createCascade(sea: Sea, index: number): Cascade {
     }
     transform(re, im)
     // Pre-roll needs only crowding to seed the foam, never a slope map.
-    if (target) transform(sr, si)
+    if (target) {
+      let saved = held.get(target)
+      if (visible) {
+        if (saved) saved.pending = false
+        slopes(target, sr, si, im)
+      } else {
+        if (!saved) {
+          saved = { x: new Float32Array(size), z: new Float32Array(size), crowd: new Float32Array(size), pending: false }
+          held.set(target, saved)
+        }
+        saved.x.set(sr)
+        saved.z.set(si)
+        saved.crowd.set(im)
+        saved.pending = true
+      }
+    }
     // Crowding is a slope in every direction, so its spread is known.
     const sigma = Math.sqrt(slope2) * (index ? 1 : 0.5)
     const cover = whitecaps(sea, speed)
@@ -127,18 +155,14 @@ export function createCascade(sea: Sea, index: number): Cascade {
       const crowd = im[i]
       foam[i] = Math.min(1, Math.max(foam[i] * keep, ((crowd - breaks) / sigma) * 5))
       if (!target) continue
-      // Crests draw the surface together, troughs spread it.
-      const pinch = 1 / Math.max(0.4, 1 - 1.9 * crowd)
-      target[4 * i] = 128 + (sr[i] * pinch * 127) / slopeRange
-      target[4 * i + 1] = 128 + (si[i] * pinch * 127) / slopeRange
-      target[4 * i + 2] = 128 + (re[i] * 127) / (heightRange * metres)
       target[4 * i + 3] = 255 * foam[i]
+      target[4 * i + 2] = 128 + (re[i] * 127) / (heightRange * metres)
     }
   }
   const hz = 16
   let now = new Uint8Array(size * 4),
     next = spare
-  function step(time: number, u: number, v: number) {
+  function step(time: number, u: number, v: number, visible = true) {
     // Patches take turns, so no frame has to renew all three.
     const at = time * hz + index / 3,
       tick = Math.floor(at)
@@ -150,19 +174,26 @@ export function createCascade(sea: Sea, index: number): Cascade {
         // A slow frame is not a seek. The stored foam already reaches last + 1.
         // Keep that history, decay it across the gap and evaluate the actual
         // wave phase directly. At most two fresh maps per patch in flight.
-        advance(now, (tick - index / 3) / hz, u, v, (elapsed - 1) / hz)
+        advance(now, (tick - index / 3) / hz, u, v, (elapsed - 1) / hz, visible)
       } else {
         // On first view, rewind or a large seek, reconstruct recent whitecaps.
         foam.fill(0)
         const age = index === 2 ? 0 : 14
         for (let i = age; i > 0; i--) advance(undefined, (tick - index / 3) / hz - i * 0.25, u, v, 0.25)
-        advance(now, (tick - index / 3) / hz, u, v, 0.25)
+        advance(now, (tick - index / 3) / hz, u, v, 0.25, visible)
       }
-      advance(next, (tick + 1 - index / 3) / hz, u, v, 1 / hz)
+      advance(next, (tick + 1 - index / 3) / hz, u, v, 1 / hz, visible)
       last = tick
     }
+    if (!visible) return
+    for (const [target, saved] of held) {
+      if (!saved.pending) continue
+      slopes(target, saved.x, saved.z, saved.crowd)
+      saved.pending = false
+    }
     const f = Math.round((at - tick) * 256)
-    for (let i = 0; i < pixels.length; i++) pixels[i] = now[i] + (((next[i] - now[i]) * f) >> 8)
+    if (f === 0 || f === 256) pixels.set(f === 0 ? now : next)
+    else for (let i = 0; i < pixels.length; i++) pixels[i] = now[i] + (((next[i] - now[i]) * f) >> 8)
   }
   return out
 }

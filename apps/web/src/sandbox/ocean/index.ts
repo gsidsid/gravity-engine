@@ -6,12 +6,13 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { Color4 } from '@babylonjs/core/Maths/math.color'
 import { Plane } from '@babylonjs/core/Maths/math.plane'
-import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Matrix, Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { observedAt } from '../transmission/observation.ts'
 import { bathymetry } from './bathymetry'
+import { dryShelf, seaReach } from './inView'
 import { vertexSource, fragmentSource } from './material'
 import {
   createSpectrum,
@@ -156,15 +157,17 @@ function windSea(scene: Scene, water: ShaderMaterial, sea: Sea) {
   })
   const place = Array<number>(patches.length * 4).fill(0),
     body = new Vector4()
-  let shown = NaN
+  let prepared = NaN, shown = NaN
   return {
-    update(time: number, wind: OceanFrame['wind'], offset: OceanFrame['offset']) {
-      if (shown !== time)
+    update(time: number, wind: OceanFrame['wind'], offset: OceanFrame['offset'], visible: boolean) {
+      if ((visible ? shown : prepared) !== time) {
         for (const { cascade, texture } of layers) {
-          cascade.step(time, wind[0], wind[2])
-          texture.update(cascade.pixels)
+          cascade.step(time, wind[0], wind[2], visible)
+          if (visible) texture.update(cascade.pixels)
         }
-      shown = time
+        prepared = time
+        shown = visible ? time : NaN
+      }
       packPatches(place, offset)
       water.setArray4('patchAt', place)
       const [a, b, c] = layers.map(({ cascade }) => cascade.variance)
@@ -423,6 +426,25 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const shoreOrigin = new Vector2()
   const bands = rays ? undefined : spectrumPair(scene, water)
   const winds = rays ? windSea(scene, water, sea) : undefined
+  let shelf: Elevations | undefined, level = 0, detailActive = false
+  let above: ((x: number, z: number, reach: number, floor: number) => boolean) | undefined
+  const fromScreen = new Matrix()
+  const hidden = (state: OceanFrame) => {
+    const camera = scene.activeCamera
+    if (!camera || !above || !shelf || detailActive || state.clearance < 200 || state.contact ||
+        state.power || state.tick?.air?.environment?.water || scene.activeCameras?.length) return false
+    camera.getViewMatrix().getRotationMatrixToRef(fromScreen)
+    const eye = camera.globalPosition
+    if (Math.hypot(eye.x, eye.z) > 300) return false
+    fromScreen.multiplyToRef(camera.getProjectionMatrix(), fromScreen)
+    const reach = seaReach(fromScreen.invert().m, eye.y - root.position.y)
+    if (!(reach < 1600)) return false
+    let swell = 0
+    for (const wave of state.waves) swell += Math.abs(wave[2])
+    if (!(swell < 10)) return false
+    const x = state.offset[0] + eye.x, z = state.offset[1] + eye.z
+    return dryShelf(shelf, x, z, reach, level + 40) && above(x, z, reach, level + 40)
+  }
   const lakes = rays ? craterLakes(water) : undefined
   const shore = rays ? shores(scene, water, sea, lakes!.show) : undefined
   const surf = new Vector4()
@@ -504,7 +526,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     if (winds) {
       // Integrate the wind so a gust does not shift a whole flight of history.
       water.setVector2('gustOrigin', gustOrigin.set(offset[0] - 0.7 * travel[0], offset[1] - 0.7 * travel[2]))
-      winds.update(time, state.wind, offset)
+      winds.update(time, state.wind, offset, !!wash || !hidden(state))
       shore?.update(state.wind)
       // Surf comes in with the period and height of the whole swell.
       let energy = 0,
@@ -562,13 +584,19 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     anchor,
     update,
     /** Heights of the ground tiles that are drawn, from `land/footings.ts`. */
-    setGround(heights: BaseTexture) {
+    setGround(heights: BaseTexture, higher?: typeof above) {
+      above = higher
       if (rays) water.setTexture('terrain', heights)
     },
     setSeabed(base: (Elevations & { fire?: Fire }) | undefined, mean: number, detail = false, place?: Place) {
       coast.set(base, mean, detail)
       if (rays) water.setFloat('seaLevel', mean)
-      if (detail) return
+      if (detail) {
+        detailActive = !!base
+        return
+      }
+      shelf = base
+      level = mean
       ashore = !!base?.east.length
       lakes?.move(place, base?.fire)
       shore?.set(base, mean)
