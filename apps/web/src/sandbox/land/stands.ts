@@ -109,7 +109,7 @@ export function* stands(
     shade,
     size,
     size,
-    Constants.TEXTUREFORMAT_RG,
+    Constants.TEXTUREFORMAT_RGBA,
     scene,
     true,
     false,

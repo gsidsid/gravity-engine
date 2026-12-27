@@ -140,10 +140,10 @@ const heights = new RawTexture(
 )
 const pixel = (data: number[]) => RawTexture.CreateRGBATexture(new Uint8Array(data), 1, 1, scene, false)
 const size = 2048,
-  shade = new Uint8Array(size * size * 2)
+  shade = new Uint8Array(size * size * 4)
 castCrowns(patches as never, shade, size, sun.x, sun.y, sun.z)
 if (plain) shade.fill(0)
-const cover = new RawTexture(shade, size, size, Constants.TEXTUREFORMAT_RG, scene, true, false, 3)
+const cover = new RawTexture(shade, size, size, Constants.TEXTUREFORMAT_RGBA, scene, true, false, 3)
 const defines = [bend(), '#define WOODLAND']
 const uniforms = ['lens', 'lensAt', 'frame_', 'world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'tick', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
 const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', 'roots', 'leafage', 'sprigs', 'limbs', 'bodies', 'habits', 'records', 'plots']
@@ -196,7 +196,7 @@ function material(name: string, source: Source, attributes: string[]) {
   m.setTexture('heightfield', heights)
   for (const s of ['exposure', 'relief']) m.setTexture(s, white)
   for (const s of ['crownLight', 'atlas', 'shoots', 'shadows']) m.setTexture(s, black)
-  m.setTexture('cover', cover).setFloat('extent', coverExtent).setVector4('bounds', slope ? new Vector4(-32, -32, 32, 32) : new Vector4()).setFloat('nested', 0)
+  m.setTexture('cover', cover).setVector3('extent', new Vector3(0, 0, coverExtent)).setVector4('bounds', slope ? new Vector4(-32, -32, 32, 32) : new Vector4()).setFloat('nested', 0)
   m.setVector4('crownFrame', new Vector4()).setVector3('mist', new Vector3(0.6, 0.7, 0.75)).setFloat('viewDistance', 20000)
   materials.push(m)
   return m

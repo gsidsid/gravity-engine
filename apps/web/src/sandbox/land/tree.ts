@@ -145,6 +145,8 @@ void main(){
   float groundShade=sat(canopyMask.r+.27*canopyMask.g)*(1.-smoothstep(.08,.72,h));
   illumination.r*=1.-.57*groundShade;
   illumination.g*=1.-.18*groundShade;
+  // Neighbours shade a tree at any height, not only at its foot.
+  illumination.r*=overtopped(cover,p.xz,extent,sun,root,origin.w);
   gl_Position=worldViewProjection*vec4(p,1.);
 }
 `
