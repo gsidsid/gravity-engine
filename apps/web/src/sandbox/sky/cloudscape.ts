@@ -631,7 +631,7 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
 
 /** Where the lens is among its clouds: `axes` are those of the clouds as directions
  * of the picture, `lens` a place along them in the unit of the distances. */
-export type CloudPlace = { axes?: readonly (readonly number[])[]; lens: readonly number[] }
+export type CloudPlace = { axes?: readonly (readonly number[])[]; lens: readonly number[]; arriving?: boolean }
 
 /** Golden steps along the rays, spread evenly over the frames in which a point is
  * new, and those of its neighbours between them. */
@@ -732,7 +732,7 @@ void main(){
   vec4 still=before*vec4(turned*normalize(far.xyz/far.w),0.);
   float rush=length((seat*2.-1.-still.xy/max(1e-6,still.w))*.5*vec2(textureSize(oldLight,0)));
   vec4 room=.12*(high-low)+.002,old=oldAt(seat),kept=clamp(old,low-room,high+room);
-  float agree=1.-smoothstep(.02,.2,abs(old.a-kept.a)),share=fresh?.5:1.;
+  float agree=1.-smoothstep(.02,.2,abs(old.a-kept.a)),share=fresh?.5:known;
   // What something else covered until now starts soft and sharpens. Held to the
   // new points around it, it would stand there in blocks.
   vec4 apart=abs(old-kept)/vec4(.1+high.rgb,1.);
@@ -875,7 +875,11 @@ export function createCloudPicture(
           for (let k = 0; k < 3; k++) went[i] += axis(old, k, i) * (place.lens[k] - old.lens[k])
         }
       effect.setMatrix3x3('turned', turned).setFloat3('went', went[0], went[1], went[2])
-      effect.setInt2('turn', turn[0], turn[1]).setFloat('known', old ? 1 : 0).setFloat('veiled', veiled ? 1 : 0)
+      // The first weather chart changes every pixel at once. Keep half
+      // the previous colour at every phase while it arrives, or adjacent
+      // rows carry different amounts of cloud for up to nine frames.
+      const known = old ? (place.arriving ? 0.5 : 1) : 0
+      effect.setInt2('turn', turn[0], turn[1]).setFloat('known', known).setFloat('veiled', veiled ? 1 : 0)
       effect._bindTexture('newLight', part.textures![0])
       effect._bindTexture('newBeside', part.textures![1])
       effect._bindTexture('oldLight', last.textures![0])

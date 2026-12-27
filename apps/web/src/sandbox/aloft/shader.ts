@@ -503,7 +503,7 @@ void main(){
   float rush=length(went)*light.a*float(textureSize(oldLight,0).y);
   vec3 miss=abs(old-light.rgb)/(high.rgb-low.rgb+.0008);
   float fault=smoothstep(.14,.65,max(max(miss.r,miss.g),miss.b));
-  float share=(fresh?.5:1.)*(1.-smoothstep(.1,.8,rush)*(.04+.80*fault));
+  float share=(fresh?.5:known)*(1.-smoothstep(.1,.8,rush)*(.04+.80*fault));
   light.rgb=mix(light.rgb,old,share);
   beside=mix(beside,textureLod(oldBeside,seat,0.),share);
 }`

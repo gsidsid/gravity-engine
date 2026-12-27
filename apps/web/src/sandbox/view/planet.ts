@@ -444,7 +444,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       if ((above !== camera && clear !== camera) || aloft < edge || scene.metadata?.portCapture) return
       const { axes, sky: chart, bankFade } = globe.weather
       if (!chart.isReady()) return
-      const ready = all.draw(camera, placeOf(axes), (effect) => {
+      const ready = all.draw(camera, placeOf(axes, bankFade), (effect) => {
         effect.setVector3('center', middleOf).setVector3('sun', toSun)
         effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000)
         // A tenth is left, so that nothing comes into view undrawn on the way up.
@@ -472,9 +472,10 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       return camera
     }
     /** Where the eye is on the turning planet. */
-    const placeOf = (axes: number[]) => {
+    const placeOf = (axes: number[], bankFade: number) => {
       const rows = [0, 3, 6].map((i) => [axes[i], axes[i + 1], axes[i + 2]])
-      return { axes: rows, lens: rows.map((a) => -(a[0] * middleOf.x + a[1] * middleOf.y + a[2] * middleOf.z)) }
+      const arriving = (bankFade > 0 && bankFade < 1) || (low && themed && cloudReady > 0 && cloudReady < 1)
+      return { axes: rows, arriving, lens: rows.map((a) => -(a[0] * middleOf.x + a[1] * middleOf.y + a[2] * middleOf.z)) }
     }
     shader.setTexture('cloudPicture', noise).setTexture('bankLight', noise).setTexture('bankPlace', noise)
     scene.onBeforeDrawPhaseObservable.add(() => {
@@ -487,7 +488,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         // Even before the first weather map arrives, local clouds can
         // still shadow the ground. Keep that contribution near the ship.
         if ((!bankFade && !(low && themed)) || !sees(camera, 9500)) clear = camera
-        const ready = !clear && banks.draw(camera, placeOf(axes), (effect) => {
+        const ready = !clear && banks.draw(camera, placeOf(axes, bankFade), (effect) => {
           effect.setVector3('center', middleOf).setVector3('sun', toSun).setVector3('advection', advection)
           effect.setArray3('globeAxes', axes).setVector2('cloudOrigin', origin)
           effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000).setFloat('tick', paced(count))
@@ -503,7 +504,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         if (ready) above = camera
       }
       if (!((Math.max(body.z, middle.z, kind.w) > 0.01 || icy !== 0) && low && scape.ready && sky.isEnabled())) return
-      const ready = picture.draw(camera, { lens: lens.asArray() }, (effect) => {
+      const ready = picture.draw(camera, { lens: lens.asArray(), arriving: cloudReady < 1 }, (effect) => {
         effect.setVector3('sun', toSun).setVector3('climate', climate).setVector3('advection', advection)
         effect.setFloat('height', aloft).setVector4('opticalColumn', column).setVector4('cloudDeck', deck)
         effect.setVector2('cloudOrigin', origin).setColor3('groundHaze', scene.fogColor)
