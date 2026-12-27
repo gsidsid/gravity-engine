@@ -1255,7 +1255,7 @@ test('a stationary translated parent keeps world bounds when a terrain morph fin
 })
 
 test('a short opaque port launch gets the actual departure meshes before stalled replies', t => {
-  let now=1000
+  let now=1000, delivered=0
   t.mock.method(performance, 'now', () => now)
   const survey={port:true,axis:Float64Array.of(-131072,131072),vertices:new Float32Array(16)}
   const {eye,root,tiles,queue,answer}=replay(t,[],'atlas',key=>decode(packed[0],key,()=>0),survey,()=>.002)
@@ -1272,10 +1272,14 @@ test('a short opaque port launch gets the actual departure meshes before stalled
     now+=16
     draw(Vector3.Zero())
     if(tiles.stats.lensReady&&!tiles.stats.departureMissing)break
-    for(const key of queue.slice())answer(key)
+    for(const key of queue.slice()){
+      answer(key)
+      delivered++
+    }
   }
   assert.ok(tiles.stats.lensReady)
   assert.equal(tiles.stats.departureMissing,0)
+  assert.ok(delivered <= 448, 'excessive 4 m departure work: '+delivered)
   delete canvas.dataset.launch
   // Supply no new packets over the launch. This crosses the line
   // between 512 m cells and then several different 1024 m families.
@@ -1318,7 +1322,12 @@ test('a cold C4 launch covers the first bank when the camera looks across the co
   }
   assert.ok(waited && tiles.stats.lensReady)
   assert.equal(tiles.stats.departureMissing, 0)
-  assert.ok(delivered < 540, 'reserved too much work for departure: '+delivered)
+  // A lateral family visible across the valley must still be ready. The
+  // rest of the all-direction ring can follow the departure corridor.
+  const side = [...tiles.handoff.shown.keys()].find(n =>
+    Math.floor(-1950 / n.size) === n.x && Math.floor(1088 / n.size) === n.z)
+  assert.ok(side && side.level <= 1, 'coarse departure flank')
+  assert.ok(delivered <= 424, 'reserved too much work for departure: '+delivered)
   delete canvas.dataset.launch
   let previous = 0
   // No packets after release. These are the eye and velocity through

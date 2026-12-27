@@ -461,6 +461,7 @@ export function createTiles(
   let poised = false, departure = 0
   let departureMissing=0
   let runway:ReturnType<typeof departureFamilies> | undefined
+  const ringRank = (distance: number) => -.32 + .05 * distance
 
   // While the single launch panel is opaque, reserve flight slots
   // for entire departure families. They are ordinary resident tiles,
@@ -477,11 +478,15 @@ export function createTiles(
       return
     }
     runway??=departureFamilies(eye,gaze,clearance,fine)
+    // Leave room for a bank across the course. Cover one family width
+    // around a high eye, or half the diagonal at landing height where
+    // 4 m siblings also need slots. Keep the rest of the ring for later.
+    const flank = ringRank(clearance > fine ? 1 : Math.SQRT1_2)
     let extra=0
     for(const p of runway) {
       if(extra+4>reserve)break
       const parent=nodes.get(nameOf(p.level,p.x,p.z))
-      const rank=-.345+.000011*Math.max(0,p.rank)
+      const rank=Math.min(flank,-.345+.000011*Math.max(0,p.rank))
       for(let k=0;k<4;k++){
         const n=node(p.level-1,2*p.x+(k&1),2*p.z+(k>>1),parent)
         if(n.visited!==frame) {
@@ -615,7 +620,7 @@ export function createTiles(
     const along = (x * lastGaze.x + z * lastGaze.z) / Math.max(1, Math.hypot(x, z))
     const d = Math.hypot(gap(last.x, n.x), gap(last.z, n.z)) / Math.min(departure, n.size)
     const rank = d * (1 - Math.max(-.35, Math.min(.35, 2 * along)))
-    return rank < 2 ? -.32 + rank * .05 : Infinity
+    return rank < 2 ? ringRank(rank) : Infinity
   }
 
   // The parent triangle drops the middle knot of each edge and diagonal.
@@ -691,14 +696,19 @@ export function createTiles(
   // or even back along the course. Sweep its view over the next transition
   // so a visible mountainside does not wait behind distant unseen ground.
   function viewRank(n: Node, relative: number, reach: number) {
-    if (!resolution || horizon !== 1 || n.level > 3 || relative > 1.5) return Infinity
+    // During a rapid climb the sides of the view cross several 16–64 m
+    // bands before the next ordinary survey. Give those slopes a longer
+    // sweep. Leave the more expensive fine groups to the flight corridor.
+    const fast = horizon > 1
+    if (!resolution || horizon < 1 || relative > 1.5 ||
+        (fast ? n.level < 2 || n.level > 4 : n.level > 3)) return Infinity
     // At rest the next bearing is unknown. Support turns on both sides
     // with 4 m meshes. Start with the nearest 2 m families in all
     // directions and the rest on the camera side of the ground.
     if (poised && focused && !survey?.port && n.level <= 0 && relative <= 1 &&
         (!n.level || relative < .35 || inView(n, 0, 0)))
       return -.149 + .002 * relative
-    if (!lensReady || !inView(n, .73, .69)) return Infinity
+    if (!lensReady || !inView(n, .73, fast ? 1 : .69)) return Infinity
     // Closest approach to the point just inside this level's split.
     // Measure the offset in tile widths so different levels can share
     // a queue. A tie favours the nearer, finer surface.
@@ -706,9 +716,9 @@ export function createTiles(
     const z = (n.z + .5) * n.size - last.z - .8 * reach * lastGaze.z
     const along = x * course.x + z * course.z
     const speed2 = course.x * course.x + course.z * course.z
-    const time = Math.max(0, Math.min(.65, along / (1 + speed2)))
+    const time = Math.max(0, Math.min(fast ? 1 : .65, along / (1 + speed2)))
     const offset = Math.hypot(x - time * course.x, z - time * course.z) / n.size
-    return -.149 + .014 * Math.min(offset, 1.6) + .012 * relative + .001 * (n.level + 1)
+    return -.149 + .014 * Math.min(offset, 1.6) + .012 * relative + (fast ? .005 : .001) * (n.level + 1)
   }
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[], rank = -1): boolean {
