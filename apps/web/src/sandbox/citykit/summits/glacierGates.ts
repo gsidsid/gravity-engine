@@ -18,7 +18,7 @@ const frost=metal.optic(0xb5dfe5)
 function plate(d:Yard,x:number,y:number,z:number,w:number,word:string,m:Coating,edge:Coating) {
   coat(d,edge,[x-w*.5,x+w*.5,y-15.1,y+15.1,z-2.34,z+1.32],5.38)
   coat(d,trench,[x-w*.5+1.42,x+w*.5-1.42,y-13.91,y+13.91,z+.81,z+2.73],4.42)
-  inscription(d.g,word,[x,y+.19,z+2.753],w-12.77,21.43,m,true,true)
+  inscription(d.g,word,[x,y+.19,z+2.753],w-12.77,21.43,m,true,true,.79)
   if(!d.mid)return
   const u=w*.5-4.64
   for(const s of sides){

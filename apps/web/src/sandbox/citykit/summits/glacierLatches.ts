@@ -42,7 +42,7 @@ function freight(d:Yard, { x, s, z, b, h, c, a }:Leaf) {
     const y=b+(i?148.76:93)
     coat(d,d.service,[c-50.14,c+50.14,y-11.65,y+11.65,z+1.97,z+4.72],3.26)
     if(i===0) {
-      inscription(d.g,s>0?'BULK':'PALLET',[c,y,z+4.745],84,16.24,chalk,true,true)
+      inscription(d.g,s>0?'BULK':'PALLET',[c,y,z+4.745],84,16.24,chalk,true,true,.54)
       hood(d,c,y+10.39,z+4.72,64,true)
     }else if(mid){
       for(let k=-4;k<=4;k++)
