@@ -13,7 +13,7 @@ import { sheet, stride } from './quads.ts'
 // and needles are a list of their own, see `leafage.ts`. The other kinds are
 // built in `dress.ts`.
 export { stride }
-export type Order = { id: number; species: number; x: number; z: number; height: number; fullness: number; fine: boolean; slot: number; quads: number; world: number; gravity?: number; /** Leaves that there is room for. */ leaves?: number }
+export type Order = { id: number; species: number; x: number; z: number; height: number; fullness: number; fine: boolean; slot: number; quads: number; world: number; gravity?: number; /** Leaves that there is room for. */ leaves?: number; /** Share of them that has fallen. */ bare?: number }
 export type Grown = { id: number; slot: number; quads: number; data: ArrayBuffer; reach: number; ms: number; leaves?: Leafage }
 
 /** The share of its leaves that a kind last had room for, to grow no more. */
@@ -114,6 +114,6 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
       every = needles ? 6 : twigs.length > 420 ? 3 : 2
     for (const x of twigs) limb(x, 3, every, 0.62)
   }
-  const leaves = leafage(plant, o.height, most, needles)
+  const leaves = leafage(plant, o.height, most, needles, o.bare)
   return { id: o.id, slot: o.slot, quads: out.quads(), data, reach: mix(out.reach, spread[o.species] * o.fullness, 0.35), leaves }
 }

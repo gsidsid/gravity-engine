@@ -1,10 +1,14 @@
 //! The rings that a flight goes through, for the page to draw. `worlds/rings.json`
 //! holds them, written by the cosmos example `rings`.
-use gravity_cosmos::debris::{Drift, Look, Piece, mesh};
+use gravity_cosmos::debris::{Drift, Id, Look, Piece, mesh};
 use gravity_environment::giant::Giant;
 use gravity_spatial::Vec3;
 use serde::Deserialize;
 use std::{cell::OnceCell, f64::consts::TAU, rc::Rc};
+
+mod knocks;
+use knocks::Loosened;
+pub use knocks::bump;
 
 /// Outlines that pieces share. With size, turn and tone no two look alike.
 const KINDS: u32 = 12;
@@ -38,9 +42,37 @@ fn rings() -> Result<Rc<Rings>, String> {
     Ok(RINGS.with(|slot| slot.get_or_init(|| made).clone()))
 }
 
+fn outline(piece: &Piece) -> u32 {
+    (piece.shape >> 32) as u32 % KINDS
+}
+/// How far it has turned about the axis of its spin.
+fn angle(piece: &Piece, time_s: f64) -> f64 {
+    let first = (piece.shape >> 16 & 0xffff) as f64 / 65535.;
+    (TAU * first + piece.spin_rad_s.norm() * time_s) % TAU
+}
+/// The body behind an outline, one metre in radius.
+fn unit(kind: u32) -> Piece {
+    Piece {
+        shape: u64::from(kind).wrapping_mul(0x9e37_79b9_7f4a_7c15),
+        radius_m: 1.,
+        mass_kg: 1.,
+        ice: true,
+        position_m: Vec3::zeros(),
+        velocity_m_s: Vec3::zeros(),
+        spin_rad_s: Vec3::zeros(),
+    }
+}
+
 /// Offset from the place and radius, speed against a circle through the place
 /// and tone, axis and rate of its turning, angle now, share of ice, outline.
-pub fn pieces(from: [f64; 3], sight: f64, time_s: f64) -> Result<Vec<f32>, String> {
+///
+/// `loosened` is what [`bump`] keeps: pieces that no longer go round quietly.
+pub fn pieces(
+    from: [f64; 3],
+    sight: f64,
+    time_s: f64,
+    loosened: Option<&str>,
+) -> Result<Vec<f32>, String> {
     let from = Vec3::from(from);
     if !(1.0..=1000.).contains(&sight)
         || !(0.0..=1e12).contains(&time_s)
@@ -51,8 +83,15 @@ pub fn pieces(from: [f64; 3], sight: f64, time_s: f64) -> Result<Vec<f32>, Strin
     let rings = rings()?;
     let mu = rings.drift.look().mu_m3_s2;
     let rate = (mu / from.xy().norm().max(1.).powi(3)).sqrt();
+    let loosened = loosened.map(Loosened::read).transpose()?;
+    let taken = |id: &Id| (loosened.as_ref()).is_some_and(|l| l.fray.taken.contains(id));
+    let quiet = rings.drift.seen(from, sight, time_s);
+    let quiet = quiet.into_iter().filter(|(id, _)| !taken(id));
+    let loose = loosened
+        .iter()
+        .flat_map(|l| l.shown(from, sight, rate, time_s));
     let mut out = vec![];
-    for piece in rings.drift.seen(from, sight, time_s) {
+    for (piece, crumb) in quiet.map(|(_, p)| (p, false)).chain(loose) {
         let off = piece.position_m - from;
         // Seen from axes that go round with the place.
         let speed = piece.velocity_m_s - Vec3::z().cross(&piece.position_m) * rate;
@@ -72,10 +111,11 @@ pub fn pieces(from: [f64; 3], sight: f64, time_s: f64) -> Result<Vec<f32>, Strin
             axis.y,
             axis.z,
             turn,
-            (TAU * draw(16) + turn * time_s) % TAU,
+            angle(&piece, time_s),
             f64::from(piece.ice),
-            (piece.shape >> 32) as f64 % f64::from(KINDS),
-            draw(40),
+            f64::from(outline(&piece)),
+            // Crumbs are drawn as far as they go.
+            draw(40) + if crumb { 2. } else { 0. },
         ];
         debug_assert_eq!(row.len(), ROW);
         out.extend(row.map(|v| v as f32));
@@ -87,15 +127,7 @@ pub fn shape(kind: u32, level: u32) -> Result<Vec<f32>, String> {
     if kind >= KINDS {
         return Err("no piece has this outline".into());
     }
-    let piece = Piece {
-        shape: u64::from(kind).wrapping_mul(0x9e37_79b9_7f4a_7c15),
-        radius_m: 1.,
-        mass_kg: 1.,
-        ice: true,
-        position_m: Vec3::zeros(),
-        velocity_m_s: Vec3::zeros(),
-        spin_rad_s: Vec3::zeros(),
-    };
+    let piece = unit(kind);
     let mesh = mesh(&piece, level)?;
     // Knocks have worn the flat faces: dents of all sizes, the small ones shallow.
     // They stay inside the body that ships collide with.
@@ -197,7 +229,7 @@ mod tests {
         let file: serde_json::Value =
             serde_json::from_str(include_str!("../../../worlds/rings.json")).unwrap();
         let r = file["start_m"].as_f64().unwrap();
-        let rows = pieces([r, 0., 60.], 100., 0.).unwrap();
+        let rows = pieces([r, 0., 60.], 100., 0., None).unwrap();
         let count = rows.len() / ROW;
         assert!((2_000..80_000).contains(&count), "{count}");
         for row in rows.chunks(ROW) {
@@ -209,7 +241,7 @@ mod tests {
             );
             assert!((0.0..KINDS as f32).contains(&row[14]) && row[3] > 0.05);
         }
-        assert!(pieces([r, 0., f64::NAN], 100., 0.).is_err());
+        assert!(pieces([r, 0., f64::NAN], 100., 0., None).is_err());
     }
 
     #[test]

@@ -7,13 +7,19 @@ import { crownReach, portrait } from './trees'
 const crown =
   `
 float reachOf(float species){return species<.5?${crownReach[0]}:species<1.5?${crownReach[1]}:species<2.5?${crownReach[2]}:species<3.5?${crownReach[3]}:.75;}
-// Broad leaves return two to three times the light of needles, and a few
-// stands have turned: larch to gold, aspen to yellow.
+// The older kinds in linear light near that of real leaves. In the cold season
+// (genesis/fall.ts) larch turns to gold and aspen to yellow.
 vec3 lively(float species,float seed){
   if(species<1.5)return vec3(1.);
-  float turned=smoothstep(.62,.9,fract(seed*15.33));
-  if(species<2.5)return mix(vec3(.91,1.07,.9),vec3(.95,.88,.55),turned);
-  if(species<3.5)return mix(vec3(1.16,1.02,.92),vec3(1.2,1.08,.61),turned);
+  float turned=smoothstep(0.,.4,clamp(3.25*fract(species)-.3*fract(seed*29.3),0.,1.));
+  if(species<3.5){
+    // leafTint runs from green to dry. This takes its place, so that no tree
+    // is golden in the summer or green when it has turned.
+    float dry=fract(seed*15.33);
+    vec3 first=species<2.5?mix(vec3(.197,.207,.119),vec3(.377,.311,.171),dry):mix(vec3(.152,.227,.118),vec3(.303,.294,.164),dry);
+    vec3 green=species<2.5?vec3(.179,.221,.107):vec3(.176,.232,.109),gold=species<2.5?vec3(.358,.274,.094):vec3(.364,.318,.1);
+    return mix(green*mix(vec3(.94,.97,1.02),vec3(1.12,1.04,.94),dry),gold*mix(vec3(1.,.92,1.),vec3(1.,1.05,1.),dry),turned)/first;
+  }
   return species<4.5?vec3(.9,1.,1.02):vec3(1.12,1.14,1.32);
 }
 // A new pattern each frame, for the later stages to average.
