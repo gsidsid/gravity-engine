@@ -1,5 +1,5 @@
 import { at, child, draw, root, smooth, type P } from './exact.ts'
-import { grown, natives } from './natives.ts'
+import { grown, natives, organs } from './natives.ts'
 import { palette } from './grow.ts'
 import { heightOf, rivals } from './settle.ts'
 
@@ -80,7 +80,9 @@ const cold = 236,
 function foliage(species: number): P {
   const s = natives[species]
   if (species < grown) return [[0.151, 0.195, 0.135], [0.151, 0.195, 0.135], [0.287, 0.259, 0.145], [0.228, 0.26, 0.141]][species] as P
-  const c = palette(s.genome, child(s.key, 998)).leaf
+  const own = palette(s.genome, child(s.key, 998)).leaf,
+    cone = s.form === 'boughs' && s.leaf === organs.needles && s.genome.apical > 0.7
+  const c = s.tree && !cone ? own.map((v, k) => v * [0.7, 0.84, 0.88][k]) : own
   if (s.give < 0.05) return c.map((v) => v * 0.9) as P
   const gray = 0.25 * c[0] + 0.6 * c[1] + 0.15 * c[2]
   return c.map((v) => 0.8 * (gray + 0.86 * (v - gray))) as P
