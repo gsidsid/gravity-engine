@@ -298,6 +298,18 @@ impl Stone {
             snow: 0.,
         }
     }
+    /// How far the plain block reaches from its centre along a line in its own
+    /// frame, in lengths of `way`, and the way its side faces there.
+    pub fn ray(&self, way: P) -> (f64, P) {
+        let mut found = (f64::INFINITY, [0., 1., 0.]);
+        for c in &self.cuts[..self.count] {
+            let rate = c[0] * way[0] + c[1] * way[1] + c[2] * way[2];
+            if rate > 1e-9 && c[3] / rate < found.0 {
+                found = (c[3] / rate, [c[0], c[1], c[2]]);
+            }
+        }
+        found
+    }
     /// The highest point straight above or below `x`, `z`, and the way it faces.
     fn top(&self, x: f64, z: f64) -> Option<(f64, P)> {
         let v = [x - self.centre[0], 0., z - self.centre[2]];
@@ -979,6 +991,29 @@ impl Rubble {
                 }
             }
             pitch *= RATIO;
+        }
+        out
+    }
+    /// Side of a cell of one size class. Its widest stone is 0.8 of it.
+    pub fn pitch(&self, class: usize) -> f64 {
+        (0..class).fold(self.largest_m, |pitch, _| pitch * RATIO)
+    }
+    /// The stones of one size class in a square of cells, with the pieces that
+    /// broke off them. Every stone belongs to one class and one cell.
+    pub fn of_class(
+        &self,
+        nest: &mut Nest,
+        lie: &impl Lie,
+        class: usize,
+        low: [i64; 2],
+        cells: i64,
+    ) -> Vec<Stone> {
+        let mut out = vec![];
+        for j in low[1]..low[1] + cells {
+            for i in low[0]..low[0] + cells {
+                let slot = self.fill(nest, lie, class, i, j);
+                out.extend_from_slice(&nest.slots[slot].4);
+            }
         }
         out
     }

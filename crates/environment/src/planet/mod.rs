@@ -50,7 +50,7 @@ const FINE_M: f64 = 8.;
 use gravity_spatial::Vec3;
 pub use kinds::{Blows, Cause, Kind, Need, StormKind};
 use noise::{NoiseFn, Perlin};
-pub use patch::{Contact, Detail, Face, Patch, Relief, Tile, TileKey};
+pub use patch::{Contact, Detail, Face, Patch, Reader, Relief, Tile, TileKey};
 pub use place::{Place, Places};
 use road::Roadway;
 pub use road::{Network, Road};

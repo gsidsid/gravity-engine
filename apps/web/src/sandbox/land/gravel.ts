@@ -158,12 +158,12 @@ vec2 strewnAt(vec2 at){
   float edge=1.-smoothstep(.4,.5,max(abs(q.x),abs(q.y)));
   return texture2D(strewn,q+.5).rg*edge*strewnFrame.w;
 }
-/** Colour of the small stones here and their share of the ground. */
-vec4 pebbledAt(vec2 at){
+/** Colour of the small stones here and their share of the ground. Beyond the map
+ * the ground's own colour and its share of fallen rock stand in for it. */
+vec4 pebbledAt(vec2 at,vec3 tint,float fallen){
   vec2 q=(at-pebbledFrame.xy)/pebbledFrame.z;
-  vec4 s=texture2D(pebbled,q+.5);
-  s.a*=(1.-smoothstep(.42,.5,max(abs(q.x),abs(q.y))))*pebbledFrame.w;
-  return s;
+  float here=1.-smoothstep(.3,.49,max(abs(q.x),abs(q.y)));
+  return mix(vec4(tint,.3*sqrt(max(0.,fallen))),here>0.?textureLod(pebbled,q+.5,0.):vec4(0.),here);
 }
 `
 

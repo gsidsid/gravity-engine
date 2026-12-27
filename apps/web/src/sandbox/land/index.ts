@@ -23,6 +23,8 @@ import { createDeadwood } from './deadwood'
 import { bend } from './curve'
 import { createBoulders } from './boulders'
 import { bedTexels, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
+import type { BlocksData, BlocksKey } from './blocks'
+import { createFarStones } from './farStones'
 import type { RubbleData, RubbleKey } from './rubble'
 import type { Rocks } from './rockface'
 import type { Cut } from '../berths/foundations'
@@ -76,6 +78,7 @@ export function createLand(
   dug?: Cut[],
   small?: (x: number, z: number) => void,
   made = prepare(data),
+  blocks?: (key: BlocksKey) => void,
 ) {
   const { geometry, paint } = made
   const root = new TransformNode('Basin • ' + data.theme, scene)
@@ -438,10 +441,16 @@ export function createLand(
     )
   const boulders =
     loose && createBoulders(root, common, aperture, coordinate, (x, z) => !!tiles?.fine(x, z), loose)
+  const beyond =
+    boulders &&
+    ledger &&
+    blocks &&
+    createFarStones(root, common, aperture, coordinate, (x, z) => tiles?.displayedHeight(x, z), ledger.texture, blocks)
+  const strewnRock = [...(boulders?.materials ?? []), ...(beyond ? [beyond.material] : [])]
   // Loose rock came off the rock around: what the middle of the chart is made of.
   const loam = typical(geometry.earth, geometry.position, 4),
     parched = typical(geometry.mineral, geometry.position, 4)
-  for (const material of boulders?.materials ?? []) {
+  for (const material of strewnRock) {
     material.setVector4('soil', Vector4.FromArray(loam)).setFloat('arid', parched[1])
     material.setTexture('cover', open).setTexture('grit', skinMap).setVector3('extent', sheet)
   }
@@ -485,7 +494,7 @@ export function createLand(
   }
   light(slopes)
   light(contact)
-  boulders?.materials.forEach(light)
+  strewnRock.forEach(light)
   // Refined patches feather into the resident triangles along their
   // boundary. Sample the blended mesh here, leaving radar and contact
   // tied to the simulation's raw survey.
@@ -531,7 +540,7 @@ export function createLand(
       if (growth.turf)
         material.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
     }
-    for (const material of [slopes, contact, ...(boulders?.materials ?? [])]) {
+    for (const material of [slopes, contact, ...strewnRock]) {
       material.setTexture('cover', growth.cover)
       if (growth.fastLight)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
@@ -541,7 +550,8 @@ export function createLand(
     waiting = false
   /** Ask for the gravel around the camera, again after every 48 m. */
   function pebble(eye: Vector3) {
-    if (boulders) for (const m of [slopes, contact]) m.setFloat('smallest', boulders.smallest)
+    const least = beyond?.smallest ?? boulders?.smallest
+    if (least) for (const m of [slopes, contact]) m.setFloat('smallest', least)
     const step = 16 * mapMetres
     const x = Math.round(eye.x / step) * 16,
       z = Math.round(eye.z / step) * 16
@@ -579,7 +589,7 @@ export function createLand(
     Object.assign(globalThis, {
       __tiles: () => tiles?.stats,
       __ground: (x: number, z: number) => tiles?.height(x, z),
-      __stones: () => boulders && { ...boulders.stats, gravel: pebbledFrame.w },
+      __stones: () => boulders && { ...boulders.stats, gravel: pebbledFrame.w, far: beyond?.stats },
     })
   function update(time: number, weather: PlanetWeather, sun: Vector3, viewDistanceMetres = 20000) {
     if (Vector3.DistanceSquared(last, sun) > 0.00004) {
@@ -619,6 +629,7 @@ export function createLand(
     follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
       tiles?.update(eye, velocity)
       boulders?.update(eye, pixel)
+      if (boulders) beyond?.update(eye, pixel, boulders.smallest)
       litter(eye)
       pebble(eye)
       sunken?.update(eye)
@@ -631,6 +642,7 @@ export function createLand(
     /** Trees that ships broke, at a time of the flight. */
     fell: (list: readonly Felled[], time_s: number) => growth?.fell(list, time_s),
     receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
+    receiveBlocks: (key: BlocksKey, d: BlocksData) => beyond?.receive(key, d),
     receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
     /** Records of the plants that stand here, once they are planted. */
     get plants() {
@@ -638,7 +650,7 @@ export function createLand(
     },
     receiveGravel,
     get rubbleDone() {
-      return boulders?.complete
+      return boulders && boulders.complete && (beyond?.complete ?? true)
     },
     get rubble() {
       return boulders?.stats
@@ -651,6 +663,7 @@ export function createLand(
     dispose() {
       tiles?.dispose()
       boulders?.dispose()
+      beyond?.dispose()
       root.dispose()
       for (const material of materials) material.dispose()
       exp.dispose()

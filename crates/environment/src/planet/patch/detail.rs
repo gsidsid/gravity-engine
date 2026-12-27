@@ -13,8 +13,8 @@ pub struct Detail {
 
 #[derive(Clone, Copy)]
 pub struct Relief<'a> {
-    patch: &'a Patch,
-    spacing: f64,
+    pub(super) patch: &'a Patch,
+    pub(super) spacing: f64,
     height: f64,
 }
 impl Patch {
@@ -53,7 +53,7 @@ impl Relief<'_> {
             .slope_near(low.map(|v| v - d), high.map(|v| v + d))?;
         Some((near + 2. * self.height / d) * std::f64::consts::SQRT_2)
     }
-    fn vertex(self, x: f64, z: f64) -> Result<Surface, String> {
+    pub(super) fn vertex(self, x: f64, z: f64) -> Result<Surface, String> {
         let p = self.patch;
         let cell = p.cell(x, z)?;
         let [a, b, c, d] = cell.corners;
