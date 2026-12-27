@@ -23,7 +23,7 @@ const keep = 260
 /** Triangles kept around the camera. About a quarter are in view. */
 const budget = 800_000
 /** Width of the widest piece, an ice tower. seracs.rs must use the same. */
-const widest = 22
+const widest = 36
 /** How far stones sink at most when the camera is far from the ship. */
 const deepest = () => fall(16_000)
 

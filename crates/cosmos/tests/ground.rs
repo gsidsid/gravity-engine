@@ -178,7 +178,7 @@ fn the_moon_has_dark_plains_among_worn_highlands() {
     for up in around(3000) {
         let s = moon.surface(up).unwrap();
         let steep = slope(&moon, up, s, 16.).atan().to_degrees();
-        if s.soil.pale < 0.3 {
+        if s.soil.pale < 0.38 {
             plains.push(steep);
         } else {
             lands.push(steep);
@@ -367,6 +367,44 @@ fn what_lies_on_a_moon_follows_from_where_it_is() {
     }
     // Pluto has plains of bright ice, the Moon has dark ones.
     assert!(history("Pluto").dark < 0. && history("Moon").dark > 0.);
+}
+
+/// Dark plains, bright plains and red snow are ground of their own.
+#[test]
+fn another_colour_is_another_kind_of_ground() {
+    let made = sol();
+    // Mean height and slope of the places that a test of the colour picks, and
+    // of all others.
+    let compare = |name: &str, own: &dyn Fn(Vec3, Surface) -> Option<bool>| {
+        let planet = planet(&made, name);
+        let mut sums = [[0.; 3]; 2];
+        for up in around(3000) {
+            let s = planet.surface(up).unwrap();
+            if let Some(own) = own(up, s) {
+                let sum = &mut sums[usize::from(!own)];
+                sum[0] += 1.;
+                sum[1] += s.height_m;
+                sum[2] += slope(&planet, up, s, 200.);
+            }
+        }
+        sums.map(|[n, height, steep]| {
+            assert!(n > 60., "{name}: only {n} places");
+            [height / n, steep / n]
+        })
+    };
+    let [sea, land] = compare("Moon", &|_, s| Some(s.soil.pale < 0.38));
+    println!("Moon {sea:.3?} {land:.3?}");
+    assert!(sea[0] < land[0] - 100. && sea[1] < 0.6 * land[1]);
+    let [ice, land] = compare("Pluto", &|_, s| Some(s.soil.pale > 0.88));
+    println!("Pluto {ice:.3?} {land:.3?}");
+    assert!(ice[0] < land[0] && ice[1] < 0.6 * land[1]);
+    let [red, land] = compare("Charon", &|up, s| {
+        // The other side was made anew, so only the north counts.
+        let hue = s.soil.hue.unwrap();
+        (up.z > 0.5).then_some(hue[0] > 1.5 * hue[2])
+    });
+    println!("Charon {red:.3?} {land:.3?}");
+    assert!(red[1] < 0.9 * land[1]);
 }
 
 /// None of this is written in the file of the system.

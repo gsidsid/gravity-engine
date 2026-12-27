@@ -15,6 +15,7 @@
 /// Height above water beyond which it no longer matters, in metres.
 pub(super) const HIGH_M: f64 = 60.;
 
+mod coast;
 mod coat;
 mod drain;
 mod dunes;
@@ -27,6 +28,7 @@ mod recent;
 mod river;
 mod scarp;
 mod shore;
+mod unit;
 mod vent;
 mod volcano;
 use super::{fire::Fire, globe::Globe, place::Places};
@@ -43,6 +45,8 @@ use serde::{Deserialize, Serialize};
 pub use shore::Shores;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use unit::Bowl;
+pub use unit::{Basins, Renewed};
 pub use volcano::{Crust, Magma, Volcanoes};
 
 type V = [f64; 3];
@@ -1116,8 +1120,25 @@ impl Land<'_> {
         } else {
             Cap::default()
         };
+        let on = |salt: u32, stain: &Stain| {
+            stain.at(self.seed ^ mix(salt), self.radius_m, field, n, spacing)
+        };
+        let stains = [0, 1].map(|i| {
+            let stain = history.stains[i].as_ref();
+            stain.map_or(0., |s| on(0x5c1 + i as u32, s))
+        });
+        let buried_m = (0..2)
+            .map(|i| stains[i] * history.stains[i].map_or(0., |s| s.thick_m))
+            .fold(0., f64::max);
         let known = &mut memo.scars;
-        let mut marks = impacts.marks(history, self.seed, self.radius_m, field, spacing, known);
+        let mut marks = impacts.marks(
+            history,
+            self.seed,
+            self.radius_m,
+            field,
+            [spacing, buried_m],
+            known,
+        );
         if cap.full > 0. {
             // Deep ice has buried most craters. It thins out over so long a way
             // that its own slope does not matter here.
@@ -1125,6 +1146,42 @@ impl Land<'_> {
             (marks.old, marks.new) = (marks.old.scale(bare), marks.new.scale(bare));
         }
         height = height.scale(history.swell);
+        let mut bowl = Bowl::default();
+        if let Some(basins) = &history.basins {
+            bowl = basins.at(self.seed, self.radius_m, field, n, spacing);
+            height = height.plus(bowl.by);
+        }
+        // Regions that differ in rock, age and dust.
+        let wide = 0.6 * self.radius_m;
+        let own = |salt: u32, long: f64| {
+            let sway = noise(self.seed ^ salt, mul(field, 2.3 / long)).v;
+            noise(
+                self.seed ^ salt,
+                add(mul(field, 1. / long), [0.35 * sway; 3]),
+            )
+            .v
+        };
+        let region = ramp(
+            own(0x2f1a, wide) + 0.35 * own(0x2f1d, 0.2 * wide),
+            -0.35,
+            0.35,
+        );
+        if history.varied > 0. {
+            // It changes over so long a way that its slope does not matter.
+            let young = history.varied * region;
+            marks.old = marks.old.scale(1. - 0.75 * young);
+            marks.rims[0] *= 1. - 0.75 * young;
+            height.v += 0.12 * history.swell * self.relief_m * (young - 0.5 * history.varied);
+        }
+        let mut new = Grad::default();
+        if let Some(side) = &history.renewed {
+            new = side.at(self.seed, self.radius_m, field, n, spacing);
+            // What flowed there filled the old land and its craters.
+            let old = new.scale(side.left - 1.).shift(1.);
+            height = height.times(old).plus(new.scale(-side.drop_m));
+            marks.old = marks.old.times(new.scale(-0.97).shift(1.));
+            marks.rims[0] *= 1. - new.v;
+        }
         let (mut lane, mut stripes) = (0., 0.);
         if let Some(lanes) = &history.lanes {
             // Ice that rose there has swallowed the older craters.
@@ -1137,15 +1194,6 @@ impl Land<'_> {
         }
         height.v += marks.old.v;
         height.g = add(height.g, tangent(n, marks.old.g));
-        let wide = 0.6 * self.radius_m;
-        let own = |salt: u32, long: f64| {
-            let sway = noise(self.seed ^ salt, mul(field, 2.3 / long)).v;
-            noise(
-                self.seed ^ salt,
-                add(mul(field, 1. / long), [0.35 * sway; 3]),
-            )
-            .v
-        };
         // Impacts too small to list have churned it all into hummocks, on
         // old land from kilometres down.
         let hummock = |octave: u32, mare: f64| {
@@ -1170,6 +1218,8 @@ impl Land<'_> {
         for (k, high) in [(1., 0.07), (0.37, 0.012)] {
             let long = k * history.dimple_m;
             let high = high * history.dimple_m * shown(0.5 * long, spacing);
+            // A thick layer of frost has filled them.
+            let high = high / (1. + (12. * buried_m / history.dimple_m.max(1.)).powi(2));
             if high * (1. - cap.full) > 0. {
                 let wave = noise(self.seed ^ mix(0x7d11), mul(field, 1. / long));
                 let round = (wave.v * wave.v + 0.01).sqrt();
@@ -1182,7 +1232,7 @@ impl Land<'_> {
             }
         }
         // In some regions lava rose to one level and covers what lies lower.
-        let mut mare = 0.;
+        let (mut mare, mut dark) = (0., 0.);
         if history.flood > 0. {
             let part = |salt: u32, long: f64, k: f64| {
                 let n = noise(self.seed ^ salt, mul(field, 1. / long));
@@ -1196,10 +1246,17 @@ impl Land<'_> {
                 .plus(part(0x2e13, 0.08 * self.radius_m, 0.13));
             // The noise lies between -0.6 and 0.6 for most places.
             let least = 0.55 - 1.1 * history.flood;
-            let rise = bays.fade(least - 0.12, least + 0.12);
+            let rise = if history.basins.is_some() {
+                // The crust is thinnest under a basin, so lava came up there.
+                let there = bays.scale(0.6).plus(bowl.inside).shift(-0.45);
+                there.fade(-0.6, 0.15)
+            } else {
+                bays.fade(least - 0.12, least + 0.12)
+            };
             // Broken land at the shore makes bays, spurs and islands of all sizes.
             let mut long = 0.13 * self.radius_m;
-            let mut high = 0.055 * history.swell * self.relief_m;
+            let broken = if history.basins.is_some() { 0.1 } else { 0.055 };
+            let mut high = broken * history.swell * self.relief_m;
             for octave in 0..6_u32 {
                 let seen = shown(0.5 * long, spacing);
                 if seen == 0. {
@@ -1211,13 +1268,24 @@ impl Land<'_> {
                 long *= 0.43;
                 high *= 0.52;
             }
+            // Outside of them it came up less high. How far it then runs is up
+            // to the land.
+            let least_m = history
+                .basins
+                .map_or(0.5 * self.relief_m, |b| 1.6 * b.depth_m);
             let gap = rise
                 .shift(-1.)
-                .scale(0.5 * self.relief_m)
+                .scale(least_m)
                 .shift(history.flood_m - plain)
                 .plus(height.scale(-1.));
             let root = (gap.v * gap.v + 15. * 15.).sqrt();
-            mare = ramp(0.5 * (gap.v + root), 8., 40.);
+            let deep = 0.5 * (gap.v + root);
+            mare = ramp(deep, 8., 40.);
+            // Where it is thin, impacts have dug up the older land below and
+            // thrown more of it in from the shore.
+            let near = own(0x2e31, 0.05 * self.radius_m) + own(0x2e32, 0.017 * self.radius_m);
+            let thin = history.basins.map_or(41., |b| 0.35 * b.depth_m) * (0.5 + 0.8 * near);
+            dark = mare * (0.45 + 0.55 * ramp(deep, 0., thin.max(41.)));
             let mut by = gap.scale(0.5 * (1. + gap.v / root));
             by.v = 0.5 * (gap.v + root);
             by.g = tangent(n, by.g);
@@ -1253,14 +1321,12 @@ impl Land<'_> {
             }
         }
         let mut crest = marks.rims[0] * (1. - mare) + marks.rims[1];
-        // Regions that differ in rock and dust.
-        let region = ramp(
-            own(0x2f1a, wide) + 0.35 * own(0x2f1d, 0.2 * wide),
-            -0.35,
-            0.35,
-        );
-        let ground = history.pale + 0.36 * history.patchy * (region - 0.5)
-            - 0.36 * mare * history.dark.max(0.)
+        // One flow is much like the next, so new ground differs less.
+        let mixed = history.patchy * (1. - 0.6 * new.v);
+        let ground = history.pale
+            + 0.36 * mixed * (region - 0.5)
+            + new.v * history.renewed.map_or(0., |side| side.pale)
+            - 0.36 * dark * history.dark.max(0.)
             - 0.4 * tone
             + 0.05 * own(0x2f1b, 11_000.)
             + 0.04 * own(0x2f1c, 1900.);
@@ -1283,8 +1349,8 @@ impl Land<'_> {
         for (floor, to) in cracks.into_iter().flatten() {
             dye(&mut hue, to, floor);
         }
-        for (salt, stain) in (0x5c1_u32..).zip(history.stains.iter().flatten()) {
-            let on = stain.at(self.seed ^ mix(salt), self.radius_m, field, n, spacing);
+        for (on, stain) in stains.into_iter().zip(history.stains) {
+            let Some(stain) = stain else { continue };
             // What wells up through cracks is younger.
             let on = on * (1. - cracked);
             ground += (stain.pale + 0.3 * (ground - history.pale) - ground) * on;
@@ -1305,7 +1371,7 @@ impl Land<'_> {
             }
         }
         // Fresh ice lies open in young craters.
-        let fresh = history.splash * marks.rims[1].abs().max(0.5 * marks.rims[0].abs());
+        let fresh = history.splash * marks.spot;
         ground += (0.95 - ground) * fresh;
         iron *= 1. - fresh;
         if let Some(h) = &history.hues {
@@ -1333,11 +1399,14 @@ impl Land<'_> {
             }
             ground += (fallout - ground) * of.red;
             ground += (0.95 - ground) * 0.8 * of.frost * history.sulfur;
-            ground += (0.02 - ground) * of.lake;
+            // Only a fresh lake is black.
+            let skin = 0.03 + 0.2 * of.cold;
+            ground += (skin - ground) * of.lake;
             if let Some(h) = &history.hues {
                 dye(&mut hue, h.fallout, of.red);
                 dye(&mut hue, h.ice, 0.8 * of.frost * history.sulfur);
-                dye(&mut hue, [1.; 3], of.lake);
+                let skin = hue::blend([1.; 3], h.dark[1], 0.8 * of.cold);
+                dye(&mut hue, skin, of.lake);
             }
         }
         ground += (0.95 - ground) * marks.ray;
