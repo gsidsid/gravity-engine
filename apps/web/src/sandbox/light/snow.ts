@@ -178,12 +178,16 @@ float worked(float s,vec2 at,float level,inout float crust){
   }
   s=mix(max(s,bank)+.35*min(s,bank),film,gone);
   crust=max(gone,edge*(.3+.5*clods));
+  // The plume strips loose powder. Overlapping jets cannot erode the
+  // same pressed base repeatedly or cut an empty disc through the pack.
+  float pressed=s*mix(.14,.28,clamp(clods,0.,1.));
   for(int i=0;i<6;i++){
     vec4 c=scars[i];
     if(c.w<=0.)continue;
     float r=length(at-c.xy)/c.z,torn=r+.3*(value(at*.8+9.)-.5)+.12*(value(at*3.1)-.5);
     float blown=(1.-smoothstep(.72,1.,torn))*c.w;
-    s=s*(1.-blown)+min(.6,bed.x*1.6)*c.w*smoothstep(.8,1.02,torn)*(1.-smoothstep(1.02,1.3,torn));
+    float lip=smoothstep(.8,1.02,torn)*(1.-smoothstep(1.02,1.3,torn));
+    s=max(pressed,s*(1.-blown))+min(.48,max(0.,s-pressed)*1.35)*c.w*lip;
     crust=max(crust,blown*.6);
   }
   return max(0.,s);
