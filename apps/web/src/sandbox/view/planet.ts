@@ -39,6 +39,9 @@ export type PlanetWeather = {
   precipitation: number
   wind_m_s: readonly [number, number, number]
   visibility_m: number
+  /** Snow that lies on the land: metres everywhere and high up, and the heights
+   * at which the snow of high land begins and is complete. */
+  snow?: readonly [number, number, number, number]
   /** How far the wind has carried what drifts over the drawn chart. */
   transport_m?: readonly [number, number, number]
   /** The same for the clouds in the sky, which are laid out from the whole planet. */

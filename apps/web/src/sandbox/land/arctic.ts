@@ -13,15 +13,15 @@ float sastrugi(vec2 p,float px){
   vec2 w=downwind(p);
   vec4 b=swell(w*vec2(.037,.083)+3.7);
   vec4 a=swell(w*vec2(.21,.6)+b.xy*1.9);
-  float cut=smoothstep(-.22,.16,b.y),t=a.x+.55+.5*b.x;
+  float cut=smoothstep(-.27,.06,b.y),t=a.x+.55+.5*b.x;
   float k=t*3.4,f=fract(k);
   // Uphill along the wind is the side that it cuts.
-  float nose=mix(.95,.2,smoothstep(-.25,.2,a.z));
-  float h=.12*mix(1.6*t,floor(k)+smoothstep(0.,nose,f),cut);
+  float nose=mix(.97,.2,smoothstep(0.,.4,a.z));
+  float h=.17*(mix(k,floor(k)+smoothstep(0.,nose,f),cut)-1.);
   if(px<.35){
     vec4 c=swell(w*vec2(.9,2.6)+a.xy*1.5+11.);
     float e=(c.x+.5)*3.;
-    h+=.034*cut*(1.-smoothstep(.12,.35,px))*(floor(e)+smoothstep(0.,mix(.9,.3,smoothstep(-.3,.3,c.z)),fract(e)));
+    h+=.034*cut*(1.-smoothstep(.12,.35,px))*(floor(e)+smoothstep(0.,mix(.95,.3,smoothstep(0.,.45,c.z)),fract(e)));
   }
   return h+.35*b.x;
 }
@@ -185,6 +185,24 @@ vec3 blueIce(vec2 p,vec3 v,float px,out float rough,out vec2 lean){
   return tone;
 }
 
+// Snow on the plains of the cold is thin, for little falls there and the wind
+// takes most of it. This is where it lies too thin to hide what is below.
+float thinned(vec2 p,float trough){
+  vec2 w=downwind(p);
+  vec4 a=swell(w*vec2(.0043,.013)+1.7),b=swell(w*vec2(.021,.083)+a.xy*1.3),c=swell(w*vec2(.13,.41)+b.xy+4.2);
+  return smoothstep(-.03,.14,.55*a.x+.55*b.x+.3*c.x-.5*trough);
+}
+// Old snow of an ice sheet: hard dull crust where the wind has polished it, and
+// loose bright drifts in long tracts between. Share of the crust.
+float crusted(vec2 p,float px){
+  vec2 w=downwind(p);
+  vec4 a=swell(w*vec2(.00083,.0037)+2.3),b=swell(w*vec2(.0071,.031)+1.5*a.xy+7.1);
+  float all=.6*a.x+.75*b.x;
+  if(px<9.)all+=(1.-smoothstep(3.,9.,px))*.62*swell(w*vec2(.047,.19)+1.2*b.xy).x;
+  if(px<1.4)all+=(1.-smoothstep(.45,1.4,px))*.4*swell(w*vec2(.31,1.1)+b.xy+3.9).x;
+  return smoothstep(-.03,.17,all);
+}
+
 // How far the wind keeps old ice free of snow, about -.5 to .5. It sweeps long
 // tracts, most of all rises and slopes that face it.
 float swept(vec2 p,float lee,float rise){
@@ -220,7 +238,7 @@ float yearly(){return 200.+127.5*lasting.w;}
 float glacial(){return smoothstep(.3,.8,lasting.y)*(1.-smoothstep(.3,.7,dry.w));}
 // Share of ground that stays frozen below, and is level and soft enough to crack.
 float frozen(float grade){
-  return (1.-smoothstep(264.,271.,yearly()))*(1.-smoothstep(.012,.05,grade))*(1.-smoothstep(.25,.7,dry.w))*(1.-.9*sat(lasting.z));
+  return (1.-smoothstep(262.8,265.4,yearly()))*(1.-smoothstep(.03,.2,biome.w))*(1.-smoothstep(.012,.05,grade))*(1.-smoothstep(.25,.7,dry.w))*(1.-.9*sat(lasting.z));
 }
 
 // Hummocks of peat and moss that frost pushes up: metres below their tops.

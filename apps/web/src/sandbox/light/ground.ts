@@ -38,7 +38,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
         'float glint=',
         `gN=n;gRough=mix(mix(mix(coarse_,.8,rock),.82,snow),.12,sat(slick*1.2));gRough=mix(gRough,iceRough,blue);gRough=mix(gRough,.55,rift.share);
   // Still water lies level. Thin ice covers it where the day stays below freezing.
-  float still_=pond*(1.-snow),lid=1.-smoothstep(272.,274.,biome.z);
+  float still_=pond*(1.-snow),lid=max(season_,1.-smoothstep(272.,274.,biome.z));
   gRough=mix(gRough,mix(.05,.2,lid),still_);
   gN=normalize(mix(gN,vec3(.012*swell(p.xz/.7).z,1.,.012*swell(p.xz/.7).w),still_));
   gSun=beam;
@@ -56,7 +56,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
         finish,
         `gTone=natural(open);
   gTone=mix(gTone,weathered(gTone),max(max(rock,scree),pebbles)*(1.-snow)*open_);
-  gTone=mix(gTone,mix(vec3(.55,.585,.63),vec3(.69,.71,.735),sat(mid.z+.4*(broad.w-.5)))*(1.-.3*lip),snow*open_*(1.-.35*lip));
+  gTone=mix(gTone,mix(vec3(.55,.585,.63),vec3(.69,.71,.735),sat(mid.z+.4*(broad.w-.5)))*(1.-.3*lip)*aged,snow*open_*(1.-.35*lip));
   gTone=mix(gTone,iceTone,blue*open_);
   gTone=mix(gTone,rift.tone,rift.share*open_);
   gTone=mix(gTone,mix(mix(vec3(.05,.038,.02),vec3(.012,.015,.013),shoal),mix(vec3(.2,.25,.28),vec3(.42,.49,.53),fine.z),lid),still_*open_);
@@ -110,6 +110,13 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     // trees over them hide.
     gRough=max(gRough,.5);
   }
+  // In winter what grows is dead or asleep, and brown.
+  if(season_>0.)gTone=mix(gTone,dot(gTone,vec3(.33))*vec3(1.22,.98,.66),.75*season_*sat(1.5*living)*(1.-snow));
+#ifndef GRADED_SITE
+  // This land has laid its own snow, with ridges and bare spots. The weather
+  // must not lay another even coat on top.
+  if(snow+blue+rift.share>.6||season_>.9)gKind=4.;
+#endif
   grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);`,
       ],
     ]),

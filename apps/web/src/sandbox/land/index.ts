@@ -210,6 +210,7 @@ export function createLand(
       'direction',
       'prevailing',
       'climateAir',
+      'winter',
       'viewDistance',
       ...(cover ? ['cloudBody', 'cloudStyle', 'cloudKind'] : []),
       'glimpse',
@@ -596,6 +597,8 @@ export function createLand(
     strewn.update(chips)
   }
   const last = new Vector3()
+  const bare = [0, 0, 0, 1] as const,
+    winter = new Vector4(...bare)
   if (import.meta.env.DEV)
     Object.assign(globalThis, {
       __tiles: () => tiles?.stats,
@@ -619,12 +622,14 @@ export function createLand(
     )
     direction.set(east, south).normalize()
     air.set(weather.cloud, weather.precipitation, weather.visibility_m * 0.001)
+    winter.set(...(weather.snow ?? bare))
     for (const material of materials)
       material
         .setVector2('direction', direction)
         .setVector3('sun', sun)
         .setVector4('prevailing', wind)
         .setVector3('climateAir', air)
+        .setVector4('winter', winter)
         .setFloat('viewDistance', Math.max(1, viewDistanceMetres))
   }
   return {

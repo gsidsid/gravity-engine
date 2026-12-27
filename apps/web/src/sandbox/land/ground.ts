@@ -110,6 +110,7 @@ varying float pooled;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
+uniform vec4 winter;        // metres of snow: everywhere, high up, and the heights between
 uniform vec2 lay;           // where the wind that lays the snow blows to
 uniform int landed;         // a number for every chart, or all places would look alike
 uniform vec3 extent;
@@ -306,17 +307,24 @@ void main(){
   float footing=max(min(length(px),length(py)),.4*max(length(px),length(py)));
   // Packed snow and frozen ground have forms of their own, lower than a triangle.
   Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.),0u));
+  // Snow of the season, and with it all snow that lies here now, 0 to 1. On cold
+  // land it lasts for months and takes the shapes of the wind, so it is laid
+  // here. Elsewhere it is an even coat, and the weather lays it (light/rain.ts).
+  float fell=max(winter.x,winter.y*smoothstep(winter.z,max(winter.z+1.,winter.w),p.y));
+  float season_=smoothstep(0.,.05,fell)*(1.-smoothstep(268.,271.,yearly())),white=max(dry.z,season_);
   float oldIce=glacial(),clear=-1.;
-  if(oldIce>.01)clear=swept(p.xz,dot(n.xz,lay)*3.,side.w)-.12-.5*(1.-oldIce)+.8*(1.-smoothstep(.2,.8,dry.z));
-  float packed=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
+  if(oldIce>.01)clear=swept(p.xz,dot(n.xz,lay)*3.,side.w)-.12-.5*(1.-oldIce)+.8*(1.-smoothstep(.2,.8,white))-.28*(1.-smoothstep(251.,261.,yearly()));
+  float packed=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,white)*max(season_,1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
   form.snow=packed;form.cracked*=1.-smoothstep(1.5,6.,footing);
-  form.cracked*=1.-.85*packed;
+  // The snow of a cold plain that is no glacier hides its shapes in part.
+  float sparse=smoothstep(258.5,260.5,yearly())*(1.-smoothstep(266.,270.,yearly()))*(1.-oldIce)*(1.-smoothstep(.05,.3,biome.w))*(1.-smoothstep(.03,.1,1.-n.y));
+  form.cracked*=1.-(.85-.5*sparse)*packed;
   if(form.cracked>0.)form.dry=smoothstep(-.12,.16,swell(p.xz/90.+1.).x+.6*(.5-biome.x)+.3*side.w);
   Home home=Home(p.xz,vec2(1.,0.),1e9,vec2(0.),sown);
   // Frozen ground looks for its station and for the low places of the land. Both
   // are dear, so a slope or a snow field leaves that until something needs them.
   vec2 spot=p.xz;
-  float marshy=0.,knolls=yearly()<277.?(1.-packed)*(1.-smoothstep(.03,.12,1.-n.y)):0.;
+  float marshy=0.,knolls=yearly()<277.?(1.-packed*(1.-.5*sparse))*(1.-smoothstep(.03,.12,1.-n.y)):0.;
   bool found=form.cracked>0.||knolls>0.&&mounded(biome.x,0.)>0.,placed=found||dry.y>.05||oldIce>.01||yearly()<277.&&max(fired.x,lasting.x)>0.;
   if(placed)home=homeAt(spot);
   if(form.cracked>.01)form.crack=wedgeAt(home);
@@ -543,11 +551,11 @@ void main(){
   // and on the side that sees little sun. Crests are blown bare and steep
   // faces shed it. So the snow line reaches far down a gully and ends high up
   // on a rib.
-  float supply=dry.z;
+  float supply=white;
   // Bare stone takes its share of a steep place. What counts for the snow is how
   // much of the rest is white.
   supply/=1.-.65*dry.w;
-  float snow=0.,lip=0.,kept=0.,lee=0.,broken=0.,soft=0.,relief=0.;vec3 drift=vec3(0.);
+  float snow=0.,dimmed_=0.,lip=0.,kept=0.,lee=0.,broken=0.,soft=0.,relief=0.;vec3 drift=vec3(0.);
   if(supply>.02){
     float gully=sat(-crest*1.5),rib=sat(crest*1.5),lean=smoothstep(.02,.2,grade);
     float chute=.5;
@@ -567,6 +575,7 @@ void main(){
     // The land knows its snow only every few metres. This breaks up the straight
     // lines between those places.
     broken=.55*(mid.z-.5)+.05*(fine.z-.5)*near+.2*(broad.w-.5)+.3*fleck.x;
+    if(sparse>0.)broken-=1.15*sparse*thinned(p.xz,trough);
     // Sharp nearby. Far away a pixel holds snow and rock side by side.
     soft=.025+.12*smoothstep(400.,6000.,range);
     // It fills the low parts of the rock first. So a field ends in a dusting
@@ -982,7 +991,7 @@ void main(){
       lain=lying(supply,kept+1.1*trough,lee,broken,mix(grade,ledge,.6),relief*mix(.22*(1.-worn),.5,bare),soft,firm);
     }
     float over=lain.y;
-    snow=lain.x*(1.-pond*smoothstep(271.,274.,biome.z));
+    snow=lain.x*(1.-pond*smoothstep(271.,274.,biome.z)*(1.-season_));
     lip=snow*(1.-smoothstep(0.,.3,over));
     // Rock beside it is wet and dark, unless it is too cold to melt.
     ground*=1.-.4*smoothstep(262.,273.,biome.z)*lain.z*(1.-snow)*smoothstep(-.16,0.,over);
@@ -991,6 +1000,8 @@ void main(){
     float e=max(.03,footing),h=sastrugi(p.xz,footing);
     vec2 ridge=vec2(sastrugi(p.xz+vec2(e,0.),footing)-h,sastrugi(p.xz+vec2(0.,e),footing)-h)/e;
     drift.xz=-lie*.7-ridge*mix(.5,1.6,packed);
+    // Under clouds no sun shows the ridges. Their steep sides see less sky.
+    dimmed_=packed*snow*smoothstep(.06,.7,length(ridge));
     if(footing<.12&&snow>0.){
       Bed o=crustAt(p.xz,footing,sun);
       drift.xz+=1.33*o.lean;
@@ -1006,12 +1017,16 @@ void main(){
     }
   }
   // Melt water freezes where it seeps from a cold wall, in long sheets.
-  float seep=(1.-smoothstep(268.,276.,biome.z))*(1.-snow)*smoothstep(.02,.4,dry.z);
+  float seep=(1.-smoothstep(268.,276.,biome.z))*(1.-snow)*smoothstep(.02,.4,white);
   if(seep>.01){
     float ice=seep*smoothstep(.2,.55,sat(-crest)*.8+1.3*(broad.w-.5)+.8*(mid.z-.5));
     ground=mix(ground,mix(vec3(.27,.36,.41),vec3(.62,.72,.76),tone),ice*.5);
   }
   ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow*(1.-.35*lip));
+  // How much darker than fresh snow the crust of the wind is, and a steep side.
+  vec3 aged=vec3(1.);
+  if(packed*snow>.01)aged=mix(vec3(1.),vec3(.84,.875,.905),packed*snow*crusted(p.xz,footing))*(1.-dimmed_*vec3(.3,.23,.17));
+  ground*=aged;
   // A glacier that breaks off shows its inside: old snow in layers of about two
   // metres, each with the dust of its summer on top.
   float cliff=thick_*smoothstep(.12,.3,grade)*(1.-snow);

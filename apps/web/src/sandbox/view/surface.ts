@@ -388,6 +388,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        rolls:a.rolls,anvil:a.anvil,veil:a.veil,wave:a.wave,middle:a.middle},
      ...world.globe&&a?localAir(a):{}
    }
+   const fallen=sample.ground
+   if(fallen)weather.snow=[fallen.snow_m,fallen.pack?.depth_m??0,fallen.pack?.from_m??0,fallen.pack?.full_m??1]
    state=craft.state
    // Picture tests must set precipitation before the terrain, particles
    // and atmospheric scattering consume the same conditions.
