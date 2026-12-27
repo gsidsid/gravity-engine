@@ -4,7 +4,8 @@
  * look adds smaller ones instead of enlarging the large ones. */
 /** Trial only: which change of far rock the address asks for. */
 export const trial = new URLSearchParams(globalThis.location?.search ?? '').get('trial') ?? ''
-const deep = trial === 'deep'
+const deep = trial === 'deep' || trial === 'tall'
+const rise = trial === 'tall' ? '.2' : '.1'
 
 export const crag = `
 // The first layer is broken rock, the second its beds, alike in every row.
@@ -106,9 +107,9 @@ ${deep ? `vec3 deeperFar(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,vec3 way,float siz
   // About a third of the height the picture stands for. At full height the blocks
   // swim, because the outline of the land stays flat. One size hands over to the
   // next with the distance, or a step in height would follow the viewer around.
-  float h1=.1*share.z*depth/s1,h2=.1*share.x*depth/s2;
+  float h1=${rise}*share.z*depth/s1,h2=${rise}*share.x*depth/s2;
   // No taller than ledges and broken edges are.
-  float tall=min(1.,14./(h1+h2));h1*=tall;h2*=tall;float top=.42*(h1+h2);
+  float tall=min(1.,${trial === 'tall' ? '26.' : '14.'}/(h1+h2));h1*=tall;h2*=tall;float top=.42*(h1+h2);
   mat2 m1=t1*s1,m2=t2*s2;
   float o1=(size+1.)*.37,o2=(size+2.)*.37;
   float gap=0.,was=0.,at=top;

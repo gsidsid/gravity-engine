@@ -43,6 +43,8 @@ That is 450,000 triangles and 25 MB at most, in four draws.
 
 Flowers, ferns, reeds and low bushes between the grass stand by the hundred. `stock.ts` holds up to 84 grown plants, seven of each kind, in one texture, and every place takes one of them, turns it and gives its leaves a pattern of its own: 90 near ones and 420 up to 34 m, 90,000 triangles at most in two draws. `land/company.ts` asks `settle.ts` which kind grows at a place. Reeds stand only at a shore or where the ground is soaked.
 
+They dry out where the grass does. `drought()` in `land/company.ts` adds up to 0.4 to the kind of each small plant, from `sere()`, and the shaders read that fraction in `kindDry()`. `wilts()` in `leaf.ts` says how far a kind follows: soft herbs that love water turn to straw, woody ones keep part of their green, and flesh does not change.
+
 Reeds, cattails and other waterside plants need marsh around them (`marsh` in `settle.ts`): much rain alone makes no marsh. Wide soft leaves need rain in every season, so they stay out of savanna. Under crowns `dapple()` in `crownLight.ts` turns the share of sun that the crown map lets through into soft spots of full light, about a tenth of the ground in a closed wood.
 
 Where it is warm and wet a gap in the wood closes fast. There about one tree in six is of the tallest kinds and stands anywhere, so their crowns make a roof over nine tenths of the wood. The others are chosen for the shade below it (`roof` in `land/scatter.ts`).
@@ -51,9 +53,9 @@ A broad leaf is drawn by `blade()` in `genesis/spray.ts`: side veins with the le
 
 The shape of a leaf is four numbers of its genome (`outline` in `leaf.ts`). `bladeHalf` in `kinds.ts` turns them into an edge, for the leaves of near trees and for those on the ground. A fallen leaf is a curled plate of a few triangles, which the shader of `lawn.ts` cuts out, and it comes from the trees that stand within a tree's height of it.
 
-`settle.ts` picks the kind for each place that `scatter.ts` plants. `thrives` in `genome.ts` weighs warmth, water, soil, slope and light. What saves water grows slowly and loses where water is plenty. Every kind has its own wide patches, so neighbours tend to be alike. Drifting sand buries succulents, which need ground that lies still. There is no list per biome.
+`settle.ts` picks the kind for each place that `scatter.ts` plants. `thrives` in `genome.ts` weighs warmth, water, soil, slope and light. What saves water grows slowly and loses where water is plenty. Every kind has its own wide patches, so neighbours tend to be alike. Drifting sand buries succulents, which need ground that lies still. There is no list per biome. Winters count too: where the coldest month freezes, palms, tree ferns, bamboo and other kinds of warm places are out (`bears`), and a hot summer after a cold winter counts as a cooler one (`mild`), so oaks and pines stand there.
 
-How much grows is a separate question, answered in `land/field.ts`. `wooded()` is the share of the land under trees, and `woodland()` turns it into groves with edges and open ground between them, so a share of a tenth is a tenth of the land under real wood and not thin wood everywhere. Grassland keeps a few trees in loose groups. `sown()` keeps a desert bare except for beds where its rain gathers (`wash()`).
+How much grows is a separate question, answered in `land/field.ts`. `wooded()` is the share of the land under trees, and `woodland()` turns it into groves with edges and open ground between them, so a share of a third is a third of the land under real wood and not thin wood everywhere. A share under a third shrinks further, because fire and grazing win there. Open grass has almost no trees (`open` in `land/scatter.ts`): a rare one alone, loose groups in hollows and by water, and more of them only in hot land with a dry season. They are of the kinds with wide crowns and at most 11 m high. No kind of tree grows there among the shrubs. Rain and soil set the height of all trees (`thrive`). `sown()` keeps a desert bare except for beds where its rain gathers (`wash()`).
 
 The kinds that this gives, from the climate alone (warmth at landing, moisture from 0 to 1):
 
@@ -73,10 +75,12 @@ No picture of a species stands in for a tree. Each form is made from the same ke
 | Distance | Form | Cost of a tree |
 | --- | --- | --- |
 | to 47 m | grown in full | `grove.ts` |
-| 38 to 118 m | every branch from a table, with sprays drawn by formula. Fewer and wider sprays further off | 3 KB, 350 to 1150 triangles |
-| 38 to 330 m, form `fronds` or `stems` | the same table holds long leaves, bunches of small ones and stems, measured on the grown plant | 3 KB, 350 to 1150 triangles |
+| 38 to 118 m | every branch from a table, with sprays drawn by formula. Fewer and wider sprays further off | 3 KB, 150 to 1150 triangles |
+| 38 to 330 m, form `fronds` or `stems` | the same table holds long leaves, bunches of small ones and stems, measured on the grown plant | 3 KB, 140 to 700 triangles |
 | from 92 m | one quad. The shader looks up the crown where the line of sight lies deepest in it, in a small body: reach and cover for 16 sides and 24 heights | 900 bytes, 2 triangles |
 | beyond the 4536 nearest | the same quad. The body is the habit of the species with noise from the seed | 4 bytes, 2 triangles |
+
+Trees made from the table are drawn in five rings of distance, and in each ring in six shapes with room for more or fewer branches (`woods.ts`). A corner with nothing to show still costs its time, so a tree goes to the smallest shape that holds all it has.
 
 On broad crowns the leaves of each bough form a rounded heap that leans, shades itself and leaves a dark gap before the next (`heaps()`). A crown with few boughs that reach far is open to look through (`thin()`, `sprays()`). Both fade out as a pixel nears their size.
 

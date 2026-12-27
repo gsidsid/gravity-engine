@@ -43,9 +43,13 @@
   {"name": "coast-2-air", "flight": "meadow", "land": "Shore 2", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
   {"name": "coast-3-ground", "flight": "meadow", "land": "Shore 3", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
   {"name": "coast-3-air", "flight": "meadow", "land": "Shore 3", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
-  {"name": "coast-4-air", "flight": "meadow", "land": "Shore 4", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
   {"name": "volcanic-1-ground", "flight": "badlands", "land": "LavaField 1", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
   {"name": "volcanic-1-air", "flight": "badlands", "land": "LavaField 1", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
   {"name": "volcanic-2-ground", "flight": "alpine", "land": "AshField 1", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
-  {"name": "volcanic-2-air", "flight": "alpine", "land": "AshField 1", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4}
+  {"name": "volcanic-2-air", "flight": "alpine", "land": "AshField 1", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
+  {"name": "headland-1", "flight": "meadow", "land": "Headland 1", "on": "land", "eye": [512, 105, 512], "at": [0, 0, 0], "above": true, "fov": 0.95, "wait": 4},
+  {"name": "headland-2", "flight": "meadow", "land": "Headland 2", "on": "land", "eye": [640, 105, -256], "at": [0, 0, 0], "above": true, "fov": 0.95, "wait": 4},
+  {"name": "headland-3", "flight": "meadow", "land": "Headland 3", "on": "land", "eye": [-384, 105, 128], "at": [0, 0, 0], "above": true, "fov": 0.95, "wait": 4},
+  {"name": "headland-4", "flight": "meadow", "land": "Headland 4", "on": "land", "eye": [-384, 105, 512], "at": [0, 0, 0], "above": true, "fov": 0.95, "wait": 4},
+  {"name": "headland-5", "flight": "meadow", "land": "Headland 5", "on": "land", "eye": [640, 105, 256], "at": [0, 0, 0], "above": true, "fov": 0.95, "wait": 4}
 ]

@@ -11,7 +11,7 @@ A biome is a result, not a setting. The recipe makes the climate, the climate an
 1. **Warmth** falls from the equator to the poles with the square of the sine of latitude, along lines that wander, and by 6.3 K for each kilometre of height. The yearly mean at sea level is 299 K at the equator and 257 K at the poles. A summer day is warmer than that by what the tilt gives.
 2. **Rain** comes where air rises. It rises where the sun stands highest, sinks dry on both sides of that, and rises again where it meets the cold. The tilt moves this belt north and south through the year, so the equator is wet, savanna lies where the rain comes for part of the year, and deserts lie beyond. The wind then carries water inland: mountains take it on their windward side, and the land behind them stays dry.
 3. **Wind** follows the same belts: trades from the east, westerlies, and easterlies at the poles.
-4. **Mountains** stand in belts with plains between them. Sand seas, clay pans and layered red rock each have provinces of their own.
+4. **Mountains** stand in belts with plains between them. Sand seas, clay pans and layered red rock each have provinces of their own. Belts have an age. Where one still rises it is steep and high. Where it has stopped and little rain falls, `Land::planed` wears it down to a long gentle plain with single hills (`landform/hill.rs`): each has a hollow foot and a steep head that is a peak or ends level in a hard bed. Beds 26 m thick come out of those slopes as ledges.
 5. **Fire** comes up in two ways (`planet/fire.rs`). Nine hot spots each leave a chain of wide shields of runny lava, young and black at one end, old and green at the other. Arcs of steep cones follow the mountain belts at a set distance. `Planet::fire_at(direction)` gives how crowded, how old and how runny the volcanoes of a place are.
 6. **Plants** share the ground by warmth and water. `Globe::need` is the moisture at which half of the fertile land is wood. It rises with warmth, because warm air takes back more water.
 
@@ -60,7 +60,6 @@ The vertex attributes are `earth`, `state` and `burnt`. The surveys carry the sa
 | Polar desert | rare | Below 279 K, moisture below 0.2 | Frost-sorted gravel, thin snow in hollows | Moss in cracks | Dry, strong wind |
 | Dry tundra | <1% | Below 279 K, moisture 0.2 to 0.45 | Frozen gravel and silt, stone rings | Sedge, lichen, no trees | Light snow |
 | Wet tundra | 1% | Below 279 K, moisture above 0.45 | Peat over frozen ground, polygons, pools | Sedge, moss, dwarf willow | Snow, drizzle |
-| Bog | <1% | Below 286 K, wet hollows | Deep dark peat | Moss, sedge, few stunted trees | Mist, drizzle |
 | Boreal forest | 5% | 279 to 286 K | Needle litter, grey soil | Dense conifers, clearings | Snow, rain |
 | Broadleaf forest | 12% | 286 to 297 K | Deep brown soil, leaf litter | Closed crowns, ferns | Rain |
 | Conifer rainforest | <1% | 286 to 297 K, moisture above 0.82 | Moss over everything | Very tall conifers, ferns | Rain, fog |
@@ -72,7 +71,9 @@ The vertex attributes are `earth`, `state` and `burnt`. The surveys carry the sa
 | Savanna | 9% | Warm, wet part of the year | Red soil | Tall grass, single trees, groves | Thunder |
 | Dry woodland | 4% | Warm, more water than savanna | Red soil | Open crowns over grass | Thunder |
 | Tropical forest | 2% | Warm, moisture above 0.72 | Deep red clay | Closed crowns, several layers | Heavy rain |
-| Swamp | 2% | Wet hollows and banks, above 286 K | Mud, standing water | Reeds, trees in groups | Rain, mist |
+| Swamp | 4% | Still water in low ground, above 286 K | Dark water, mud, tussocks | Cypress and mangrove in groves, reeds, duckweed, lilies, dead wood | Rain, mist |
+| Bog | 2% | The same, 279 to 286 K | Dark water, peat | Alder, reeds, sedge | Mist |
+| Lake | 3% | Still water deeper than 1.1 m | Open water | Reeds at the rim | As around it |
 | Semi-desert | 1% | Edge of the deserts | Gravel and sand | Shrubs far apart | Dust |
 | Stony desert | 20% | Dry | Gravel pavement, bare rock | Nearly none, a few in dry beds | Dust haze |
 | Sand sea | 6% | Dry provinces with sand | Dunes, ripples | None on dunes | Blown sand, dust haze |
@@ -82,6 +83,24 @@ The vertex attributes are `earth`, `state` and `burnt`. The surveys carry the sa
 | Ash field | <1% | Cinder cones, plains around stiff volcanoes | Black ash and cinders, red where they fell hot | Single pioneers | As around it |
 | Alpine meadow, rock, scree | 7% | High or steep | Bare rock, fallen rock | Cushions and grass on ledges | Follows height |
 | Beach | rare | Within 6 m of the sea | Sand | None below the storm line | As around it |
+
+## Still water
+
+Where more rain falls than the air takes back, water stands in low ground all year (`planet/marsh.rs`). The ground is level at the height of that water and `pool` says how deep it is, so a swamp needs no second surface: the ground shader draws the water, its mirror image and what floats on it (`land/mere.ts`). `pool()` in `land/reading.ts` is -0.5 on dry ground, 0 at the edge and up to 1.5. Plants, dead wood and mist read it.
+
+## Coasts
+
+What a coast becomes follows from how hard its rock is, how much swell reaches it and how steep the land is (`planet/landform/coast.rs`).
+
+| Coast | Where | Form |
+| --- | --- | --- |
+| Cliff | Hard rock in the open | A face of up to 42 m, a bench and fans of fallen rock at the foot, skerries before it |
+| Beach | Between the others | A gentle bend of sand, two ridges of dunes behind it where the land is not steep |
+| Tidal flat | Quiet water, or land that is almost level | Bars, creeks, and pools that the tide leaves |
+
+The land changes only by its height above the sea, so each form follows the shore by itself. Worlds older than the globe keep `shore.rs`.
+
+The colour of the sea follows the warmth of the coast (`inClimate` in `ocean/liquids.ts`): cold water is green and murky, warm water clear and blue.
 
 ## Check
 

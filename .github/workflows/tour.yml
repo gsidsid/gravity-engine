@@ -54,9 +54,10 @@ jobs:
       - name: Take the views
         run: |
           cd apps/web
-          for way in none clay damp deep; do
-            node scripts/tour.mjs artifacts/tour/$way --views biomes.json --query trial=$way --only "${ONLY:-coast-1-air,coast-2-air,coast-3-air,coast-4-air,mountains-1-air,mountains-2-air}" || true
-          done
+          for way in none clay deep tall; do for k in 1 2 3 4 5; do for again in 1 2 3; do
+            node scripts/tour.mjs artifacts/tour/$way --views biomes.json --query trial=$way --only headland-$k || true
+            [ "$(wc -c < artifacts/tour/$way/headland-$k.jpg || echo 0)" -gt 40000 ] && break
+          done; done; done
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@v7

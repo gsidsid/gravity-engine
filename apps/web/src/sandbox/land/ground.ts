@@ -8,6 +8,7 @@ import { lighting, air } from './atmosphere'
 import { palette } from './palette'
 import { morphGLSL } from './tile'
 import { crag, trial } from './crag'
+import { mereGLSL } from './mere'
 import { desertGLSL } from './desert'
 import { volcanicGLSL } from './volcanic'
 import { heathGLSL } from './heath'
@@ -31,6 +32,7 @@ attribute vec4 normal;
 attribute vec2 uv;
 attribute vec4 climate,pasture,arid,earth,state,burnt;
 #ifdef TILED
+attribute vec4 shape;
 attribute vec4 farNormal,farPasture,farArid,farState;
 uniform vec3 tileAt;uniform vec4 eased;
 #endif
@@ -38,6 +40,7 @@ varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 // Iron, paleness, grain, depth. Dried clay, glacier ice, blown sand, yearly mean.
 varying vec4 soil,lasting;
+varying float pooled;
 // Young lava, how blocky it is, loose cinders, warm ground.
 varying vec4 fired;
 void main(){
@@ -59,7 +62,10 @@ void main(){
 #ifdef TILED
   side=normal;
   biome=vec4(climate.xy,200.+127.5*climate.z,climate.w);
+  // Depth of still water in metres, -0.5 where none is near.
+  pooled=2.*shape.w-.5;
 #else
+  pooled=-.5;
   side=vec4(normal.xyz,0.);
   biome=climate;
 #endif
@@ -92,6 +98,7 @@ ${chartGLSL}
 #endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry,soil,lasting,fired;
+varying float pooled;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
@@ -246,6 +253,7 @@ float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
 }
 
 ` +
+  mereGLSL +
   arcticGLSL +
   crevasseGLSL +
   heathGLSL +
@@ -384,7 +392,7 @@ void main(){
     // Flat pictures of blocks turn into streaks where the eye skims over them.
     // Real ones hide the gaps behind each other there and look even.
     // At the feet of the viewer every block is large enough to be seen.
-    float clear_=mix(mix(.85,${trial === 'damp' || trial === 'deep' ? '.7' : '.22'},smoothstep(15.,120.,range)),1.,smoothstep(.04,.42,dot(n,v)));
+    float clear_=mix(mix(.85,${trial === 'deep' || trial === 'tall' ? '.7' : '.22'},smoothstep(15.,120.,range)),1.,smoothstep(.04,.42,dot(n,v)));
     face.lean*=bare*clear_;face.high*=bare*clear_;face.tone*=bare*clear_;
     plain_*=mix(1.,clear_,bare);
   }
@@ -442,8 +450,9 @@ void main(){
   stone*=mix(vec3(.94,.98,1.04),vec3(1.06,.99,.9),rust);
   stone*=.86+.28*broad.w;
 #ifdef GLOBE
-  // Ledges in a slope are low and old: sun and lichen have bleached them.
-  stone=mix(stone,mix(rockHigh,vec3(.6,.58,.53),.45)*(.62+.6*tone),.75*max(gentle,sere_)*(1.-.6*sat(1.4*biome.w)));
+  // Ledges in a slope are low and old: sun and lichen have bleached them, and dust
+  // from the plain below keeps them near its colour.
+  stone=mix(stone,mix(rockHigh,vec3(.47,.42,.35),.55)*(.5+.5*tone),.75*max(gentle,sere_)*(1.-.6*sat(1.4*biome.w)));
 #endif
 
   // Loose stones run down the slope in bands, coarse beside fine.
@@ -791,6 +800,8 @@ void main(){
     float reach=rise+.22*(mid.z-.5)+.1*(fine.z-.5)+.3*(broad.w-.5);
     // How far the last waves ran. The light stage darkens what is wet.
     soaked=1.-smoothstep(.18,.52,reach);
+    // A flat has no time to dry between two tides.
+    soaked=max(soaked,.85*smoothstep(-.48,-.36,pooled));
     // Hollows as wide as a step down to single grains, for an eye that stands
     // on it. The scanned grain is of soil with roots in it and won't do.
     vec4 dent=vec4(0.),speck=vec4(0.);
@@ -893,6 +904,11 @@ void main(){
     float limit=.31+.2*sat(kept)-.17*sat(-kept)+.05*lee;
     float sheds=1.-smoothstep(limit-.035,limit+.035,mix(grade,ledge,.6)+broken*.25);
     float edge=supply*1.25+.34*kept+broken-.42;
+#ifdef GLOBE
+    // Under the snow of a glacier is more ice, however steep it is.
+    float firm=smoothstep(.45,.85,lasting.y)*(1.-smoothstep(.55,.75,grade));
+    sheds=max(sheds,firm);edge=mix(edge,max(edge,.6),firm);
+#endif
     // Sharp nearby. Far away a pixel holds snow and rock side by side.
     float soft=.025+.12*smoothstep(400.,6000.,range);
     // It fills the low parts of the rock first. So a field ends in a dusting
@@ -936,7 +952,8 @@ void main(){
     blue=smoothstep(-.012-.1*footing,.012+.1*footing,clear-.35*tongue+.04*(fine.z-.5)*near)*(1.-smoothstep(.25,.6,grade));
     if(blue>0.){
       iceTone=blueIce(p.xz,v,footing,iceRough,iceLean);
-      float dusty=smoothstep(.03,.34,grime(home.p,flowing(home.p,downhill),footing)+.9*smoothstep(.02,.4,dry.w))*(.6+.4*smoothstep(262.,272.,biome.z));
+      // Stones that fall on an icefall are gone down its cracks.
+      float dusty=smoothstep(.03,.34,grime(home.p,flowing(home.p,downhill),footing)+.9*smoothstep(.02,.4,dry.w)*(1.-.85*smoothstep(.02,.06,grade)))*(.6+.4*smoothstep(262.,272.,biome.z));
       iceTone=mix(iceTone,mix(vec3(.17,.15,.125),vec3(.075,.064,.052),dusty),.85*dusty);
       iceRough=mix(iceRough,.8,dusty);
       // The sun has turned the rims to a crust of white grains.
@@ -958,8 +975,10 @@ void main(){
   float woods=biome.w*smoothstep(320.,1150.,range);
   Roof wood=Roof(0.,vec3(0.),vec3(0.),1.,0.);
   if(woods>.015){
+    // As mild() in genesis/settle.ts, which chose the single trees.
+    float mild_=biome.z-.5*max(0.,biome.z-max(200.+127.5*lasting.w,lasting.w<.004?biome.z:0.)-8.);
     vec3 even=normalize(side.xyz);
-    wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),biome.xz);
+    wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),vec2(biome.x,mild_));
     // Woods of dry country are open and pale.
     vec3 crowns=wood.hue*(1.+.8*sere_)*(.3+.85*smoothstep(.08,.85,wood.depth));
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
@@ -987,6 +1006,25 @@ void main(){
   verge*=smoothstep(.25,.75,broad.w+.7*(mid.w-.5)+.4*(mid.z-.5));
   ground=mix(ground,mix(soil,gravel*.86,.5),.6*verge);
 #endif
+
+  Mere mere=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
+  if(pooled>-.45){
+    float still=1.-wood.cover,salt=0.;
+#ifdef SHORE
+    // What stands on the flats is what the tide left.
+    salt=1.-smoothstep(1.6,2.2,rise);
+#endif
+    mere=mereAt(p.xz,pooled,footing,range,smoothstep(279.,285.,biome.z),sat(biome.w),clamp(prevailing.w*.12,.05,1.),salt);
+    mere.water*=still;mere.mud*=still*(1.-snow)*(1.-salt);mere.mound*=still;
+    // Peat, black where water stands in it.
+    ground=mix(ground,vec3(.17,.135,.095)*(.8+.4*mid.z+.4*fleck.x),.9*mere.mud);
+    ground=mix(ground,mix(vec3(.17,.22,.08),vec3(.33,.36,.15),sat(.5+fleck.x+.6*(fine.z-.5))),.85*mere.mound);
+    ground=mix(ground,sqrt(mere.tone)*.8,mere.water);
+    grad.xz=mix(grad.xz,grad.xz*.5,mere.mud);
+    grad.xz+=mere.lean*mere.mound;
+    living*=1.-max(mere.water,.8*mere.mud);
+    snow*=1.-mere.water;rock*=1.-mere.water;scree*=1.-mere.water;pebbles*=1.-max(mere.water,mere.mud);
+  }
 
   // Everything above is the surface. Below is its light.
   vec3 soilLight=vec3(dryLight,0.);
@@ -1035,6 +1073,7 @@ void main(){
   vec3 ambient=vec3(.367,.429,.5)*ao*(.45+.55*n.y)+vec3(.088,.077,.046)*(.5+.5*n.x)*ao;
   // The floor of a wet wood is dark.
   ground*=(1.-.247*wet)*(1.-.3*wet*sat(1.4*biome.w));
+${trial === 'clay' ? 'ground=vec3(.5);' : ''}
   vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));
   float slick=smoothstep(.22,.72,wet)*smoothstep(.76,.965,n.y)*smoothstep(.14,.53,biome.x);
   // Below trees leaves cover the soil and drink the rain, and crowns hide the
@@ -1044,6 +1083,8 @@ void main(){
   slick=max(slick*(1.-sandy),max(strand,.75*sandy*soaked));
 #endif
   slick=max(slick,.6*soilLight.z);
+  slick=max(slick,max(mere.water*(1.-mere.raft),.7*mere.mud));
+${trial === 'clay' ? 'n=normalize(side.xyz);' : ''}
   float glint=pow(sat(dot(n,normalize(sun+v))),mix(31.,118.,wet));
   color+=beamTint()*beam*(.024*rock+.155*slick+.07*snow)*glint;
   color+=vec3(.062,.117,.163)*slick*pow(1.-sat(dot(n,v)),2.);
@@ -1054,7 +1095,6 @@ void main(){
   color=pave(color,guide,paved,footprint,fine.zw,wet,illumination.g,
           beam*sat(dot(sun,normalize(side.xyz))),prevailing.z);
 #endif
-${trial === 'clay' ? 'color=vec3(.42)*(.22+1.1*max(0.,dot(normalize(side.xyz),sun)));' : ''}
   gl_FragColor=vec4(haze(color),1.);
 }
 `

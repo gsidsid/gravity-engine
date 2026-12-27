@@ -8,12 +8,12 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
-import { fullness, levels, most, sides, type Far, type Tree } from './far'
+import { few, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
-import { across, bodyRoom, handover, share, tile } from './farview'
-import { natives, wooded } from './natives'
-import { glance } from './order'
+import { across, bodyRoom, bunches, handover, share, tile } from './farview'
+import { natives, organs, wooded } from './natives'
 import type { Ask } from './order.worker'
+import type { Dryness } from './grove'
 
 // Keeps the forest around the camera in memory: a body for each of the nearest
 // few thousand trees, and the branches of those nearer still. What is missing
@@ -28,7 +28,7 @@ const limbRoom = 1536,
 export const forest = (species: number, height: number) => wooded(species, height)
 
 export type Woods = ReturnType<typeof woods>
-export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number) {
+export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0) {
   const engine = scene.getEngine() as Engine
   const picture = (data: Uint8Array, w: number, h: number, format: number, mode: number) => {
     const t = new RawTexture(data, w, h, format, scene, false, false, mode, Constants.TEXTURETYPE_UNSIGNED_BYTE)
@@ -62,22 +62,21 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     places = new Float32Array(total * 4)
   stands.forEach((s, i) => all_.set(s.trees, first[i] * 8))
   for (let i = 0; i < total; i++) for (let c = 0; c < 4; c++) places[i * 4 + c] = all_[i * 8 + c]
+  for (let k = 0; k < total * 8; k += 8) all_[k + 7] += dry(all_[k + 7], all_[k], all_[k + 2])
   const records = new RawTexture(all_, across * 2, rows, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   records.name = 'Woods • records'
   const plot = new Uint16Array(rows * across * 2)
   const plots = new RawTexture(plot, across, rows, Constants.TEXTUREFORMAT_RG_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_SHORT)
   plots.name = 'Woods • slots'
   painted.setTexture('records', records).setTexture('plots', plots)
-  const list = new Float32Array(Math.max(1, total))
+  const list = new Float32Array(Math.max(1, total)).map((_, i) => i)
   const listed = new Buffer(engine, list, true, 1, false, true)
   canopy.setVerticesBuffer(new VertexBuffer(engine, listed, 'pick', true, false, 1, true, 0, 1, VertexBuffer.FLOAT, false, false))
-  // One is enough to prepare the shader. The first view brings the others.
-  canopy.forcedInstanceCount = Math.min(1, total)
+  canopy.forcedInstanceCount = total
   canopy.setEnabled(total > 0)
   const sorter = new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
   // The cards shrink to nothing at 3860 m, where the roof of forest.ts has taken over.
-  const far = 3900
-  sorter.postMessage({ trees: places, far } satisfies Ask, [places.buffer])
+  sorter.postMessage({ trees: places, far: 3900 } satisfies Ask, [places.buffer])
   const seen = { x: Infinity, y: 0, z: 0, gx: 0, gy: 0, gz: 0, cone: 0 }
   let sorting = false
   const margin = 0.35
@@ -92,28 +91,45 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     const turned = Math.acos(Math.min(1, gaze.x * seen.gx + gaze.y * seen.gy + gaze.z * seen.gz)) + Math.max(0, cone - seen.cone)
     if (Math.hypot(seen.x - x, seen.y - y, seen.z - z) < 12 && turned < 0.12) return
     Object.assign(seen, { x, y, z, gx: gaze.x, gy: gaze.y, gz: gaze.z, cone })
-    const eye = { x, y, z, gaze: { x: gaze.x, y: gaze.y, z: gaze.z }, cone: cone + margin }
-    // After a cut to another view the list is of no use. Whole stands do for a
-    // moment. All trees at once, in any order, held a slow graphics card for seconds.
+    // After a cut to another view the list is of no use: draw all for a moment.
     if (turned > margin) {
-      const n = glance(stands, first, eye, far, list)
-      if (n) listed.updateDirectly(list.subarray(0, n), 0, undefined, true)
-      canopy.forcedInstanceCount = stats.drawn = n
-      canopy.setEnabled(n > 0)
+      listed.updateDirectly(list, 0, undefined, true)
+      canopy.forcedInstanceCount = total
+      canopy.setEnabled(true)
     }
     sorting = stats.sorting = true
-    sorter.postMessage({ eye } satisfies Ask)
+    sorter.postMessage({ eye: { x, y, z, gaze: { x: gaze.x, y: gaze.y, z: gaze.z }, cone: cone + margin } } satisfies Ask)
   }
   const touched = new Set<number>()
 
   // Near, middle and far share one table and differ in how many sprays and
-  // bends they can show.
-  const reaches = [58, 84, handover.open[1]]
-  const rings = reaches.map((_, i) => {
-    const mesh = new Mesh('Woods ' + i, scene)
+  // bends they can show. A tree fern has 30 branches and a spruce 170, so each
+  // comes in several sizes: a corner costs time where it has nothing to show too.
+  const reaches = [58, 84, 130, 200, handover.open[1]]
+  type Rows = (from: number, second?: boolean) => number
+  const shapes: Rows[] = [
+    () => 36,
+    () => 66,
+    () => few,
+    // As many fans, which have no second card.
+    (_, second) => (second ? 0 : few),
+    // Stems and small leaves in bunches, as on bamboo.
+    (d, second) => (second && !bunches(d, true) ? 0 : stalks + 1 + Math.ceil((few - stalks) * bunches(d, second))),
+    (d, second) => Math.min(most, Math.ceil(most * share(d, second)) + 1),
+  ]
+  const shapeOf = (species: number, count: number, stems: number) => {
+    const { form, leaf } = natives[species]
+    if (count <= 66) return count <= 36 ? 0 : 1
+    if (form === 'boughs') return 5
+    if (leaf === organs.fan || leaf === organs.none) return 3
+    // Bunches thin out behind the stems, so there must be room for all of those.
+    return leaf === organs.frond || stems > stalks ? 2 : 4
+  }
+  const rings = reaches.flatMap((_, i) => shapes.map((shape, of) => {
+    const mesh = new Mesh('Woods ' + i + ' ' + of, scene)
     const from = i ? reaches[i - 1] : handover.near[0]
-    const branches = Math.min(most, Math.ceil(most * share(from)) + 1),
-      doubled = Math.ceil(most * share(from, true)) + 1
+    const branches = shape(from),
+      doubled = shape(from, true)
     const corner: number[] = [],
       index: number[] = []
     for (let b = 0; b < branches; b++)
@@ -136,11 +152,13 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     mesh.setVerticesBuffer(new VertexBuffer(engine, stream, 'plot', true, false, 2, true, 0, 1, VertexBuffer.UNSIGNED_SHORT, false, true))
     mesh.setEnabled(false)
     return { mesh, list, stream, triangles: index.length / 3, shown: 0 }
-  })
+  }))
   const material = make(rings[0].mesh)
   for (const r of rings) r.mesh.material = material
   material.setTexture('limbs', limbs).setTexture('roots', roots)
 
+  /** Which shape the tree in each slot needs. */
+  const shaped = new Uint8Array(limbRoom)
   const near = slots(limbRoom),
     all = slots(bodyRoom)
   const asked = new Map<number, true>()
@@ -201,6 +219,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
         for (let q = 0; q < 8; q++) table[((q >> 2) * limbRoom + slot) * 4 + (q & 3)] = r[k + q]
         table[(2 * limbRoom + slot) * 4] = fullness(r[k + 6])
         table[(2 * limbRoom + slot) * 4 + 1] = g.leaf
+        shaped[slot] = shapeOf(r[k + 7], g.count, g.table[3] >>> 16)
         mark(id, 1, 1)
       }
     }
@@ -285,7 +304,8 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       const along = dx * gaze.x + dy * gaze.y + dz * gaze.z
       // Outside the picture, allowing for the height of the tree.
       if (along < d * Math.cos(Math.min(3.1, cone + Math.atan2(0.7 * r[k + 3], d)))) continue
-      const ring = rings[d < reaches[0] + 7 ? 0 : d < reaches[1] + 7 ? 1 : 2]
+      const at = reaches.findIndex((to) => d < to + 7)
+      const ring = rings[(at < 0 ? reaches.length - 1 : at) * shapes.length + shaped[slot]]
       ring.list[ring.shown++] = slot
     }
     stats.branches = stats.triangles = 0

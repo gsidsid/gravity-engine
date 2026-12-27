@@ -9,7 +9,7 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { splice, spliced } from '../light/splice'
-import type { Gardener } from './grove'
+import type { Dryness, Gardener } from './grove'
 import { stride } from './pack'
 
 // Flowers, ferns and reeds stand by the hundred, too many to grow each one. A
@@ -65,6 +65,7 @@ export function stock(
   make: (mesh: Mesh) => ShaderMaterial,
   world: number,
   hire: Gardener,
+  dry: Dryness = () => 0,
 ) {
   const engine = scene.getEngine() as Engine
   const layers = sizes.map(({ quads, fine, most }) => {
@@ -190,6 +191,7 @@ export function stock(
           if (slot === undefined) continue
           const at = count[i]++ * 9
           for (let c = 0; c < 8; c++) l.list[at + c] = list[k + c]
+          l.list[at + 7] += dry(species, list[k], list[k + 2])
           l.list[at + 8] = slot
           break
         }
