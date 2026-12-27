@@ -8,12 +8,14 @@ type Registration = (seed:number,slot:number)=>{id:number,number:number}
 type Trip = {
   driver:Driver, slot:number, phase:number, span?:Passage, p?:State, signal?:number
 }
+type Dispatch = { first:number, step:number }
 export type Interchange = {
-  host:Map<Outside,(slot:number,time:number,elapsed:number)=>Journey>
+  host:Map<Outside,(slot:number,time:number,elapsed:number)=>Journey|undefined>
   ring:Map<Lane,(slot:number,time:number,phase:number)=>Trip>
+  openings:Map<Junction,Dispatch>
 }
 type Mouth = {
-  gate:Junction, lane:Outside, at:number, center:number, station:number, initial:number
+  gate:Junction, lane:Outside, dispatch:Dispatch, at:number, center:number, station:number, initial:number
 }
 type Plan = Mouth & NonNullable<ReturnType<typeof approach>> & {
   base:number, ratio:number, fixed:boolean
@@ -33,7 +35,7 @@ function cadence(lane:Lane,lap:number,mouths:Mouth[]) {
   let score=Infinity
   let best:{anchor:Mouth,count:number,speed:number,ratio:number}|undefined
   for(const anchor of mouths){
-    const period=anchor.lane.period
+    const period=anchor.lane.period*anchor.dispatch.step
     const target=period*lane.speed/(lane.step*cruise)
     for(let ratio=Math.max(2,Math.floor(target)-1);ratio<=Math.min(128,Math.ceil(target)+1);ratio++){
       const headway=period/ratio
@@ -57,7 +59,7 @@ function cadence(lane:Lane,lap:number,mouths:Mouth[]) {
   return best
 }
 
-function mouthsOf(paths:Route[],spans:Passage[],links:Interchange) {
+function mouthsOf(paths:Route[],spans:Passage[],claims:Map<Outside,Dispatch[]>) {
   const mouths:Mouth[]=[]
   for(const span of spans){
     const gate=span.a.opening
@@ -66,11 +68,15 @@ function mouthsOf(paths:Route[],spans:Passage[],links:Interchange) {
     const lane=path?.lanes.find(l=>l.hand===gate.hand&&l.lane===2)
     // A legacy street with no lift schedule can omit arbitrary departures.
     // Only lease a traffic slot if both machines can guarantee its arrival.
-    if(!lane?.clock||links.host.has(lane)||Math.abs(span.acceleration)>1e-5)continue
+    if(!lane?.clock||Math.abs(span.acceleration)>1e-5)continue
     const d=(path.intervals[gate.station-1]+path.intervals[gate.station])*.5
     const at=(lane.hand>0?d:path.length-d)-lane.berth
     if(Math.abs(span.a.length-exchange)>.01||span.a.y!==gate.y||span.b.y!==gate.y)continue
-    mouths.push({gate,lane,at,center:(span.entry+span.exit)*.5,
+    let assignments=claims.get(lane)
+    if(!assignments)claims.set(lane,assignments=[])
+    const dispatch={first:assignments.length,step:1}
+    assignments.push(dispatch)
+    mouths.push({gate,lane,dispatch,at,center:(span.entry+span.exit)*.5,
       station:span.a.station+span.a.length*.5,initial:span.initial})
   }
   return mouths
@@ -78,6 +84,13 @@ function mouthsOf(paths:Route[],spans:Passage[],links:Interchange) {
 
 function ringSlot(g:Plan,slot:number){
   return g.fixed?g.base-slot*g.ratio:Math.round(g.base-slot*g.ratio)
+}
+
+// Convert the departure number at this opening to its actual lift slot.
+// If the two belts have the same winding they may meet one side of a
+// single arterial at opposite ends. In that case take alternate loads.
+function liftSlot(g:Plan,s:number){
+  return g.dispatch.first+s*g.dispatch.step
 }
 
 function locate(spans:Passage[],phase:number){
@@ -90,9 +103,8 @@ function locate(spans:Passage[],phase:number){
   return spans[lo]
 }
 
-function connect(paths:Route[],links:Interchange,lane:Lane,spans:Passage[],length:number,plate:Registration){
+function connect(mouths:Mouth[],links:Interchange,lane:Lane,spans:Passage[],length:number,plate:Registration){
   const lap=spans[spans.length-1].exit
-  const mouths=mouthsOf(paths,spans,links)
   const lock=cadence(lane,lap,mouths)
   if(!lock)return
   const {count,speed}=lock,rate=speed/cruise,step=lap/count,headway=step/rate
@@ -101,10 +113,10 @@ function connect(paths:Route[],links:Interchange,lane:Lane,spans:Passage[],lengt
     const motion=approach(mouth.lane,mouth.at,mouth.initial*rate)
     if(!motion)continue
     const {period,phase}=mouth.lane
-    const base=(mouth.center/rate-motion.midpoint+phase)/headway
+    const base=(mouth.center/rate-motion.midpoint+phase-mouth.dispatch.first*period)/headway
     const fixed=mouth===lock.anchor
     plans.push({...mouth,...motion,fixed,
-      base:fixed?Math.round(base):base,ratio:fixed?lock.ratio:period/headway})
+      base:fixed?Math.round(base):base,ratio:fixed?lock.ratio:period*mouth.dispatch.step/headway})
   }
   if(!plans.length)return
   lane.speed=speed
@@ -117,7 +129,7 @@ function connect(paths:Route[],links:Interchange,lane:Lane,spans:Passage[],lengt
   // The longitudinal odometer changes reference from the lift berth
   // to unwrapped orbital chainage at the end of the lane change.
   function arrival(g:Plan,n:number,s:number):Driver{
-    return {...plate(g.lane.seed,s),origin:g.at-reach+turn.distance-station(g,n)-reach}
+    return {...plate(g.lane.seed,liftSlot(g,s)),origin:g.at-reach+turn.distance-station(g,n)-reach}
   }
 
   // Each entry represents the most recent successful exchange before
@@ -148,9 +160,13 @@ function connect(paths:Route[],links:Interchange,lane:Lane,spans:Passage[],lengt
   // Neither the number of road departures nor the number of slots rises.
   for(const [i,g] of plans.entries()){
     const {lane,lane:{run,duration},first,last,at,v,midpoint}=g
-    links.host.set(lane,(s,time,t)=>{
+    const other=links.host.get(lane)
+    links.openings.set(g.gate,g.dispatch)
+    links.host.set(lane,(slot,time,t)=>{
+      const s=(slot-g.dispatch.first)/g.dispatch.step
+      if(!Number.isInteger(s))return other?.(slot,time,t)
       const n=ringSlot(g,s)
-      const event=s*lane.period-lane.phase+midpoint
+      const event=slot*lane.period-lane.phase+midpoint
       if(time<event){
         const driver=arrival(g,n,s)
         if(t<first.time){
@@ -193,7 +209,7 @@ function connect(paths:Route[],links:Interchange,lane:Lane,spans:Passage[],lengt
     if(Math.abs(rel)<approachTime+12){
       const s=Math.round((g.base-n)/g.ratio)
       if(ringSlot(g,s)===n){
-        const event=s*g.lane.period-g.lane.phase+g.midpoint
+        const event=liftSlot(g,s)*g.lane.period-g.lane.phase+g.midpoint
         const entering=time>=event
         const dt=time-event+(entering?stagger:-stagger)
         const driver=entering?arrival(g,n,s):predecessor(i,n)
@@ -224,7 +240,7 @@ function connect(paths:Route[],links:Interchange,lane:Lane,spans:Passage[],lengt
 /** Join the scheduled outside motorway lanes to the inner orbital lanes
  * once per prepared capital. The returned functions are random-access. */
 export function interchange(paths:Route[],chunks:Section[],plate:Registration):Interchange{
-  const links:Interchange={host:new Map(),ring:new Map()}
+  const links:Interchange={host:new Map(),ring:new Map(),openings:new Map()}
   const rows=new Map<Lane,Passage[]>()
   for(const chunk of chunks){
     const lane=chunk.lanes[0]
@@ -232,9 +248,12 @@ export function interchange(paths:Route[],chunks:Section[],plate:Registration):I
     if(!spans)rows.set(lane,spans=[])
     spans.push(...chunk.spans)
   }
-  for(const [lane,spans] of rows){
+  const claims=new Map<Outside,Dispatch[]>()
+  const surveys=Array.from(rows,([lane,spans])=>({lane,spans,mouths:mouthsOf(paths,spans,claims)}))
+  for(const group of claims.values())for(const slot of group)slot.step=group.length
+  for(const {lane,spans,mouths} of surveys){
     const tail=spans[spans.length-1].a
-    connect(paths,links,lane,spans,tail.station+tail.length,plate)
+    connect(mouths,links,lane,spans,tail.station+tail.length,plate)
   }
   return links
 }

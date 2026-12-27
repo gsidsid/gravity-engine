@@ -162,8 +162,8 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
           if (t < hold) outgoing = activity(t, hold)
           if (duration - t < hold) incoming = activity(duration - t, hold)
           const remaining = duration - t
-          if (transfer) {
-            const trip = transfer(slot,time,t)
+          const trip = transfer?.(slot,time,t)
+          if (trip) {
             const {driver,distance,wheel,brake,signal} = trip
             const d = berth + (hand > 0 ? distance : run - distance)
             const p = trip.p ?? { ...position(path,d,hand,offset), y:y+.014, wheel, brake, signal, grade:0 }

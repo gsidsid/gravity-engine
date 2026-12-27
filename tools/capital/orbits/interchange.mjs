@@ -64,13 +64,39 @@ const chunks=sections(loops)
 const first=chunks.filter(q=>q.start===0)
 const initial=first.map(q=>q.lanes.map(l=>l.count))
 const links=interchange(paths,chunks,registration)
-const missing=loops.flatMap(loop=>loop.joints).filter(g=>{
+const gates=loops.flatMap(loop=>loop.joints)
+const groups=new Map()
+const missing=gates.filter(g=>{
   const lane=paths[g.road]?.lanes.find(l=>l.hand===g.hand&&l.lane===2)
-  return !links.host.has(lane)
+  const slot=links.openings.get(g)
+  if(!slot||!links.host.has(lane))return true
+  if(!groups.has(lane))groups.set(lane,[])
+  groups.get(lane).push(slot)
+  return false
 }).map(g=>[g.road,g.station,g.hand,!!paths[g.road]?.lifts])
-console.log(name,'rings',loops.length,'active mouths',links.host.size,'missing',missing)
+console.log(name,'rings',loops.length,'active mouths',links.openings.size,'host lanes',links.host.size,'missing',missing)
 assert.equal(missing.length,0,'unassigned opening')
-assert.equal(links.host.size,loops.reduce((n,l)=>n+l.joints.length,0),'unique host assignments')
+assert.equal(links.openings.size,gates.length,'unique opening assignments')
+assert.equal(links.host.size,groups.size,'distinct active lanes')
+let sharedGap=Infinity
+for(const [lane,slots] of groups){
+  const order=slots.map(d=>d.first).sort((a,b)=>a-b)
+  assert.deepEqual(order,slots.map((_,i)=>i),'every dispatch class assigned exactly once')
+  assert(slots.every(d=>d.step===slots.length),'correct shared host period')
+  if(slots.length===1)continue
+  const drive=links.host.get(lane)
+  // Compare consecutive dispatches along the whole road. The pair
+  // travels at different speeds because their exit mouths differ.
+  for(let slot=-slots.length;slot<slots.length;slot++){
+    for(let t=0;t+lane.period<=lane.duration;t+=.25){
+      const time=slot*lane.period-lane.phase+t
+      const rear=drive(slot,time,t),front=drive(slot-1,time,t+lane.period)
+      assert(rear&&front,'scheduled shared lane')
+      sharedGap=Math.min(sharedGap,front.distance-rear.distance)
+    }
+  }
+  assert(sharedGap>22,'shared approach gap '+sharedGap)
+}
 assert.equal(links.ring.size,2)
 const road=departures(paths,streets,noop,noop,links)
 const orbit=(time,eye)=>{
@@ -122,7 +148,9 @@ for(const [index,row] of first.entries()){
     const at=(g.hand>0?m:path.length-m)-outside.berth
     const {midpoint,v}=approach(outside,at,span.initial*rate)
     const project=p=>[(p.x-g.x)*g.tx+(p.z-g.z)*g.tz,(p.z-g.z)*g.tx-(p.x-g.x)*g.tz]
-    for(const slot of synthetic?[-7,2,3181]:[5]){
+    const assigned=links.openings.get(g)
+    for(const relative of synthetic?[-7,2,3181]:assigned.step>1?[-4,5,3181]:[5]){
+      const slot=assigned.first+relative*assigned.step
       const start=slot*outside.period-outside.phase,end=start+outside.duration,t=start+midpoint
       const entrant=registration(outside.seed,slot),leaver=transfer(slot,end,outside.duration).driver
       const n=Math.round(((span.entry+span.exit)/2-rate*t)/lane.step)
@@ -201,7 +229,7 @@ assert(contacts>=4)
 assert(minGap>22&&Number.isFinite(minGap),'longitudinal gap '+minGap)
 assert(bodyGap>.35&&Number.isFinite(bodyGap),'overlapping vehicle envelopes '+bodyGap)
 assert(noseGap>7.6,'barrier end clearance '+noseGap)
-console.log(JSON.stringify({name,rings:links.ring.size,openings:links.host.size,events,frames,minGap,bodyGap,noseGap,maxRollError,contacts,warped}))
+console.log(JSON.stringify({name,rings:links.ring.size,openings:links.openings.size,hosts:links.host.size,events,frames,minGap,bodyGap,noseGap,sharedGap,maxRollError,contacts,warped}))
 }
 
 audit(city,loops,'fixture')
