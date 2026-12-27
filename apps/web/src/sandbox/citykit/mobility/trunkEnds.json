@@ -1,0 +1,5 @@
+{
+  "alpine":   {"x":3520,"y":-416,"z":-1490,"sections":12,"depth":298},
+  "badlands": {"x":2220,"y":-523,"z":-1590,"sections":13,"depth":329},
+  "ice":      {"x":4180,"y":-580,"z":-1660,"sections":6,"depth":298}
+}

@@ -397,6 +397,8 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
         station.u = 42.;
         station.v = 23.;
         town.add(station, b.fit.level + 42.);
+        // Service court, canopy and parked maintenance vehicles.
+        town.add(Rect { u: 41., v: 14.5, ..q.shift(-59., -77.5) }, b.fit.level + 7.);
     }
     town.add(q, b.fit.level);
     town.capital.wards.push([

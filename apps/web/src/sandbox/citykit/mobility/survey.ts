@@ -13,7 +13,7 @@ export function reserves(city:Capital,w:Ward) {
       const [x,z]=localPoint(city.wards[a],59,-58)
       const [u,v]=localPoint(city.wards[b],59,-58)
       for(const k of [a,b]){
-        all.set(city.wards[k],[{x:-59,z:-40,u:43,v:24},{x:59,z:-58,u:41,v:41}])
+        all.set(city.wards[k],[{x:-59,z:-54.5,u:43,v:38.5},{x:59,z:-58,u:41,v:41}])
       }
       for(const [k,[,,seat]] of survey.entries()){
         if(seat<2)continue
@@ -75,6 +75,8 @@ function routeBoxes(city:Capital,line:Route) {
     const [hx,hz]=localPoint(w,-59,-40)
     const [x,y,z]=pointOn(line,k?length:0),d=k?-1:1
     boxes.push({box:[hx,hz,42,23,w[4],42,w[6],w[7]]})
+    const [cx,cz]=localPoint(w,-59,-77.5)
+    boxes.push({box:[cx,cz,41,14.5,w[4],7,w[6],w[7]]})
     boxes.push({box:[x,z,21,mode===3?13:23,w[4],y-w[4]+(mode===3?11:16),d*dx,-d*dz]})
     boxes.push({box:[x-d*dx*27.5,z-d*dz*27.5,6.5,half,w[4],7,d*dx,-d*dz]})
   }
