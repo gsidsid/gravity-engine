@@ -148,16 +148,16 @@ void main(){
     float up=rest.x*rest.z,wave=texture2D(grit,local.xz*.0021).b+.25*texture2D(grit,local.zx*.011).b;
     float at=(up+4.*wave)/1.9,year=floor(at),in_=at-year,much=fract(sin(year*12.9898)*43758.5453);
     float steep=1.-smoothstep(.45,.8,n.y),thin=fwidth(at);
-    float width=max(.06+.12*much,1.2*thin),line=(1.-smoothstep(width*.3,width,in_))*min(1.,(.06+.12*much)/width);
+    float width=max(.02+.09*much*much,1.2*thin),line=(1.-smoothstep(width*.3,width,in_))*min(1.,(.02+.09*much*much)/width);
     // Between the summers lie thinner sheets, some clear and some white.
     float sheet_=texture2D(grit,vec2(at*.37,.31+.01*side.x)).b-.5;
     sheet_*=1.-smoothstep(.05,.2,thin);
     float deep_=1.-smoothstep(.0,.5,rest.x+.2*(relief-.5));
     float fresh=smoothstep(.5,.62,coarseOf(side*.7+3.));
-    float blue=sat(.75*deep_*(1.-.5*max(n.y,0.))+steep*(.42*fresh+.8*sheet_));
-    tone=mix(vec3(.66,.70,.725),mix(vec3(.49,.61,.665),vec3(.22,.41,.49),blue),blue);
+    float blue=sat(.75*deep_*(1.-.5*max(n.y,0.))+steep*(.32*fresh+.8*sheet_));
+    tone=mix(vec3(.69,.72,.735),mix(vec3(.56,.65,.69),vec3(.25,.42,.49),blue),blue);
     tone*=(.74+.4*relief);
-    tone=mix(tone,vec3(.30,.29,.27),steep*line*(.2+.6*much)*(.5+relief));
+    tone=mix(tone,vec3(.30,.29,.27),steep*line*(.12+.6*much*much)*(.5+relief));
     n=normalize(n+vec3(0.,1.4*steep*sheet_,0.));
     rough=mix(.75,.35,max(deep_,.7*fresh*steep));
     // Close by, the sun has melted hollows as wide as a hand into some of it.

@@ -73,15 +73,15 @@ impl Net {
         ]
     }
     /// The cell that holds a point.
-    fn owner(&self, [x, z]: [f64; 2], way: [f64; 2]) -> Key {
+    fn owner(&self, [x, z]: [f64; 2], way: [f64; 2]) -> (Key, [f64; 2]) {
         let at = [x, z].map(|v| (v / self.pitch_m).floor() as i64);
-        let mut best = (f64::MAX, 0);
+        let mut best = (f64::MAX, (0, [x, z]));
         for (a, b) in (-2..=2).flat_map(|b| (-2..=2).map(move |a| (a, b))) {
             let m = self.middle(at[0] + a, at[1] + b);
             let q = self.squeezed([m[0] - x, m[1] - z], way);
             let d = q[0] * q[0] + q[1] * q[1];
             if d < best.0 {
-                best = (d, self.cell(at[0] + a, at[1] + b));
+                best = (d, (self.cell(at[0] + a, at[1] + b), m));
             }
         }
         best.1
@@ -95,20 +95,29 @@ enum Fate {
     Shattered,
     Sunk,
 }
-fn fate(k: Key) -> Fate {
-    let d = draw(k, 5);
-    if d < 0.34 {
+/// Whole benches lie side by side, and so do the ridges between them.
+fn fate(all: Key, k: Key, [x, z]: [f64; 2]) -> Fate {
+    let zone = noise(child(all, -2), [x / 75., 0., z / 75.]) + 0.5 * (draw(k, 5) - 0.5);
+    if zone > -0.06 {
         Fate::Whole
-    } else if d < 0.82 {
+    } else if zone > -0.42 {
         Fate::Shattered
     } else {
         Fate::Sunk
     }
 }
-/// How high a large cell stands where the ice has parted most.
-fn stands(k: Key) -> f64 {
-    let d = draw(k, 6);
-    3.5 + 11. * d * d.sqrt()
+/// How high a large cell stands where the ice has parted most. Neighbours were
+/// one surface once. Some have dropped by a step since.
+fn stands(all: Key, k: Key, [x, z]: [f64; 2]) -> f64 {
+    let swell = noise(child(all, -3), [x / 60., 0., z / 60.]);
+    let (step, d) = (draw(k, 6), draw(k, 7) - 0.5);
+    7. + 5. * swell
+        + 1.4 * d
+        + if step > 0.74 {
+            14. * (step - 0.74) + 1.
+        } else {
+            0.
+        }
 }
 
 /// Pieces at least `least` metres wide with their middle in a rectangle, low
@@ -153,7 +162,7 @@ pub(super) fn standing(
                     if x < low[0] || x >= high[0] || z < low[1] || z >= high[1] {
                         continue;
                     }
-                    if n == 0 && fate(net.cell(i, j)) != Fate::Whole {
+                    if n == 0 && fate(net.key, net.cell(i, j), [x, z]) != Fate::Whole {
                         continue;
                     }
                     let share = rise(ice(x, z), 0.6, 0.95);
@@ -196,20 +205,20 @@ fn piece(
     }
     let way = [fall[0] / grade, fall[1] / grade];
     let high = if n == 0 {
-        stands(k) * (0.9 + 0.2 * d(4))
+        stands(net.key, k, [x, z])
     } else {
         // Ridges of one large cell keep about the height that it had.
-        let owner = nets[0].owner([x, z], way);
-        let left = match fate(owner) {
+        let (owner, at) = nets[0].owner([x, z], way);
+        let left = match fate(nets[0].key, owner, at) {
             Fate::Whole => return None,
             Fate::Shattered => 1.,
             Fate::Sunk => 0.12,
         };
         let sunk = if d(2) < 0.22 { 0.2 + 0.5 * d(3) } else { 1. };
-        left * sunk * (0.95 * stands(owner) + 4. * (d(4) - 0.4))
+        left * sunk * (0.95 * stands(nets[0].key, owner, at) + 4. * (d(4) - 0.4))
     };
     let wave = noise(child(nets[0].key, -1), [x / 110., 0., z / 110.]);
-    let top = pull * high * (1. + 0.6 * wave);
+    let top = pull * high * (1. + 0.4 * wave);
     if top < 0.6 {
         return None;
     }
@@ -285,7 +294,8 @@ fn piece(
             // eaten the sides that face up and down the flow. Fresh ones stand.
             let m = m as i64;
             let along = (s[0] * way[0] + s[1] * way[1]).abs();
-            let t = 0.02 + 0.1 * d(20 + m) + along * [0.12, 0.3][n] * d(30 + m) * d(30 + m);
+            let t =
+                0.01 + [0.05, 0.1][n] * d(20 + m) + along * [0.1, 0.3][n] * d(30 + m) * d(30 + m);
             let c = 1. / (1. + t * t).sqrt();
             [
                 s[0] * c,
@@ -306,11 +316,12 @@ fn piece(
     for (m, sign) in slopes.iter().enumerate() {
         let m = m as i64;
         let t = if slopes.len() == 1 {
-            0.5 * d(40) - 0.12
+            // It falls with the glacier, though less than the bed: in steps.
+            (0.1 + 0.5 * d(40)) * grade
         } else {
             0.2 + 0.9 * d(40 + m)
         };
-        let along = [0.25, 0.7][n] * (d(42 + m) - 0.5);
+        let along = [0.1, 0.7][n] * (d(42 + m) - 0.5);
         let out = unit([
             sign * way[0] * t - way[1] * along,
             1.,
@@ -325,7 +336,7 @@ fn piece(
     let centre = [x + up[0] * mid, h(0., 0.) + up[1] * mid, z + up[2] * mid];
     // Snow lies deep on a wide top, slides off a ridge and drifts over what is low.
     let low = 1. - rise(top, 1.5, 5.);
-    let snow = ([0.2, 0.1][n] * (0.6 + 0.8 * d(7)) + 0.5 * low) * radius;
+    let snow = ([0.08, 0.1][n] * (0.6 + 0.8 * d(7)) + 0.5 * low) * radius;
     Some(Stone::cut(
         (k, ICE),
         &ROCK,
