@@ -5,7 +5,7 @@
 name: Tour
 on:
   push:
-    branches: [work/wet-tour]
+    branches: [work/biome-tour-wet]
   workflow_dispatch:
     inputs:
       only:
