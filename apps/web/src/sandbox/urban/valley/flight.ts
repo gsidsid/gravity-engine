@@ -2,103 +2,10 @@ import { tile } from '../../port/kit'
 import { label, legend } from '../../port/legends'
 import { X, Y, Z } from '../../vessel/geometry'
 import { hall, battered, ribbon, both, type Site } from './frame'
-import { crane, lock, lettering, riser, stage } from './rigging'
+import { crane, lock, lettering, stage } from './rigging'
 import { intake } from './inlets'
 
-// Cold store. An inverted catenary rises to the two condenser banks.
-// The thinner high-pressure bank is shut in behind a solid blast wall.
-// Control rooms cascade down to a sheltered intake between them.
-export function cold(b: Site) {
-  const { p, t, fine, mid } = b
-  const top = hall(
-    b,
-    [p.shell, p.frame, p.rib],
-    [
-      [-78, 0, 68, -21, 5],
-      [-64, 0, 72, -38, 16],
-      [-27, 0, 41, -49, 16],
-      [11, 0, 34, -47, 16],
-      [37, 0, 50, -42, 16],
-      [59, 0, 88, -31, 16],
-      [78, 0, 80, -16, 4],
-    ],
-    true,
-    3.62,
-  )
-  battered(
-    b,
-    [b.retaining, p.flank],
-    [
-      [0, -74, -28, -6, 49],
-      [21, -70, -31, 2, 42],
-      [52, -66, -40, 5, 29],
-    ],
-  )
-  battered(
-    b,
-    [p.frame, b.brick, p.rib],
-    [
-      [0, 35, 75, -3, 47],
-      [34, 38, 72, 1, 41],
-      [57, 45, 68, 3, 37],
-      [72, 53, 65, 5, 27],
-    ],
-  )
-  hall(
-    b,
-    [b.zinc, p.glass],
-    [
-      [-33, 0, 24, 12, 34],
-      [19, 0, 24, 8, 34],
-      [42, 0, 15, 5, 26],
-    ],
-  )
-  if (!mid) return
-  for (let i = 1; i < top.length - 1; i++) {
-    const [x, , h, a, c] = top[i]
-    t.beam(b.zinc, [x, h - 0.53, a + 1.8], [x, h - 0.53, c + 0.13], h === 88 ? 1.01 : 1.37, 1.67)
-    if (fine && x > -55 && x < 54) {
-      t.box(p.rib, [x, (h + 21) * 0.5, c], [1.04, h - 22, 2.78], 0.19)
-      t.box(b.signal, [x, h - 3, c + 1.4], [0.43, 2.14, 0.24])
-    }
-  }
-  for (const x of [-19, -6, 7, 20]) {
-    const h = x > 11 ? 32 : 30
-    riser(b, x, 16, 25.17, h, 1.23, 6.37)
-  }
-  ribbon(b, tile.offices, [-29, 13, 34], [19, 13, 34], 5.47, 1.49)
-  intake(b, -56.5, 56.6, 16, 13, 7.6)
-  intake(b, 56, 74, 16, 10.5, 7.1)
-  lock(b, 3, 34, 19, 8.56, 5.83)
-  if (!fine) return
-  lettering(b, 'NORTHERN AIR', -6, 21, 34, 38, 4.17)
-  stage(b, -27, 18, 12.48, 34)
-  for (const sign of both) {
-    const x = sign < 0 ? -52 : 55
-    for (let i = -2; i <= 2; i++) {
-      const l = x + i * 5.21
-      const a = sign < 0 ? 44 : 45,
-        z = sign < 0 ? 31 : 38.7
-      const h = sign < 0 ? 48 : 51
-      t.beam(p.frame, [l, 12, a], [l, h, z], 3.47, 2.94, 0.24)
-      for (let k = 1; k < 9; k++) {
-        const r = k / 10
-        t.box(
-          k === 7 ? b.lamp : b.zinc,
-          [l, 12 + r * (h - 12), a + r * (z - a) + 1.37],
-          [2.72, 0.65, 1.59],
-          0.13,
-        )
-      }
-    }
-  }
-  for (let i = 0; i < 5; i++) {
-    const x = -24 + i * 10
-    t.pipe(p.dark, [x, 19.33, 33.7], [x, 19.33, 42.13], 0.36, 10)
-    t.pipe(p.trim, [x, 19.33, 41], [x, 19.33, 42.55], 0.47, 10)
-    t.beam(b.rail, [x, 19.33, 42.12], [x, 23, 33], 0.138, 0.138)
-  }
-}
+export { cold } from './coldHouse'
 
 // Final assembly. A real undercroft joins the two slipways. The shared
 // heavy lift travels in front of the roof while the testing bridge is
