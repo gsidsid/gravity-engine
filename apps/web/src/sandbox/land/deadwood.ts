@@ -6,16 +6,19 @@ import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture
 import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { air, lighting } from './atmosphere.ts'
 import { curve } from './curve.ts'
-import { elevation, clearance, random, smooth, type LandData } from './field.ts'
-import { reading } from './reading.ts'
-import { plots } from '../simulation/stations.ts'
+import { random, type LandData } from './field.ts'
+import { beds, harvest, row, variants, wetSurvey, type Bed, type Harvest } from './driftwood.ts'
+import { detailGLSL, detailMask, grain, seen } from '../view/detail.ts'
+import { forms } from '../view/forms.ts'
+import { emptySeat, grain as channels, type Seat } from '../simulation/survey.ts'
 import { before, finish, splice, spliced, surface } from '../light/splice.ts'
 
 // Dead wood that stands and lies in still water: knees that swamp trees push
 // up for air, stumps, broken trunks and sunken logs. Water keeps it from
 // rotting, so a swamp is full of it.
 
-type Body = { at: number[]; uv: number[]; index: number[] }
+type Stick = { foot: Point; r: number; tip: Point; s: number; length: number }
+type Body = { at: number[]; uv: number[]; index: number[]; sticks: Stick[] }
 type Point = [number, number, number]
 
 /** A stem along `path`, its radius changed by `form` for each angle and ring. */
@@ -26,9 +29,21 @@ function stem(
   sides: number,
   form: (angle: number, ring: number) => number,
   top = (_angle: number) => 0,
+  bendAt = 0,
 ) {
   const base = out.at.length / 3,
     rings = path.length
+  // Keep the same centre line for the flat distant silhouette. A log dips
+  // below the water partway along, so keep its bend and both ends.
+  const line = (i: number, j: number) => {
+    const foot = path[i], tip = path[j]
+    const length = Math.hypot(tip[0] - foot[0], tip[1] - foot[1], tip[2] - foot[2])
+    out.sticks.push({ foot, r: radii[i], tip, s: radii[j], length })
+  }
+  if (bendAt) {
+    line(0, bendAt)
+    line(bendAt, rings - 1)
+  } else line(path[0][1] < 0 ? 1 : 0, rings - 1)
   let along = 0
   for (let r = 0; r < rings; r++) {
     const a = path[Math.max(0, r - 1)],
@@ -79,7 +94,7 @@ const kinds = ['knees', 'stump', 'snag', 'log'] as const
 type Kind = (typeof kinds)[number]
 export function deadwood(kind: Kind, seed: number): Body {
   const rand = random(seed),
-    out: Body = { at: [], uv: [], index: [] }
+    out: Body = { at: [], uv: [], index: [], sticks: [] }
   if (kind === 'knees') {
     const many = 3 + Math.floor(rand() * 5)
     for (let n = 0; n < many; n++) {
@@ -118,7 +133,7 @@ export function deadwood(kind: Kind, seed: number): Body {
       const t = i / (rings - 1)
       return [(t - 0.5) * long, 0.35 * R + 0.35 * R * Math.sin(5 * t + phase) - dip * t * t, bend * Math.sin(3.14 * t)]
     })
-    stem(out, path.slice().reverse(), path.map((_, i) => R * (0.62 + (0.38 * i) / rings)), 12, (a, r) => form(a + 0.05 * r), (a) => 0.35 * R * (torn(a) + splinter(a)))
+    stem(out, path.slice().reverse(), path.map((_, i) => R * (0.62 + (0.38 * i) / rings)), 12, (a, r) => form(a + 0.05 * r), (a) => 0.35 * R * (torn(a) + splinter(a)), rings >> 1)
     for (let n = 0; n < 4; n++) {
       const t = 0.15 + 0.7 * rand(),
         i = Math.round(t * (rings - 1)),
@@ -164,46 +179,83 @@ export function deadwood(kind: Kind, seed: number): Body {
 }
 
 const shader = {
-  vertexSource: `${lighting}${curve}
+  vertexSource: `${lighting}${curve}${detailGLSL}
 attribute vec3 position,normal;
 attribute vec2 uv;
 // Where it stands and its turn, then its size and its place in the exposure map.
 attribute vec4 stand,site;
+attribute vec2 measure;
+attribute vec4 foot,tip;
+uniform float woodFrame,woodPixel;
 varying vec3 body,facing,ground_,seenFrom;
 varying vec2 grainAt;
+varying vec3 interval_;
 varying float own;
 void main(){
   float c=cos(stand.w),s=sin(stand.w);
-  vec3 q=position*site.x;
-  q=vec3(c*q.x-s*q.z,q.y,s*q.x+c*q.z);
-  facing=vec3(c*normal.x-s*normal.z,normal.y,s*normal.x+c*normal.z);
-  float shown=1.-smoothstep(120.,170.,length(cameraPosition-(world*vec4(stand.xyz,1.)).xyz));
-  vec3 p=stand.xyz+q*shown;
-  body=q;ground_=p;grainAt=uv;own=site.w;
+  mat3 turn=mat3(c,0.,s,0.,1.,0.,-s,0.,c);
+  vec3 eye=cameraPosition-(world*vec4(stand.xyz,1.)).xyz;
+  float d=max(.0001,length(eye)),extent=abs(measure.x)*site.x;
+  float first=holds(extent,d,${forms.wood.forms[0].until}.),last=stays(extent,d);
+  if(measure.x<0.)last=min(last,stays(distance(foot.xyz,tip.xyz)*site.x,d));
+  float ready=max(1.-smoothstep(48.,96.,d),smoothstep(0.,12.,woodFrame-measure.y));
+  bool flat_=foot.w>0.;
+  interval_=flat_?vec3(first,last,1.):vec3(0.,first,0.);
+  if(interval_.x>=interval_.y){gl_Position=vec4(2.,2.,2.,1.);return;}
+  vec3 q;
+  if(flat_){
+    vec3 v=transpose(mat3(world))*(eye/d);
+    vec3 axis=turn*normalize(tip.xyz-foot.xyz),right=cross(v,axis);
+    if(dot(right,right)<.00001)right=cross(v,abs(v.y)<.9?vec3(0.,1.,0.):vec3(0.,0.,1.));
+    right=normalize(right);
+    float t=position.y,r=mix(foot.w,tip.w,t)*site.x,wide=max(r,max(.65*woodPixel,.52*detailGrain)*d);
+    q=turn*mix(foot.xyz,tip.xyz,t)*site.x;
+    // Seen end-on a trunk is a cap, not a zero-width line.
+    q+=wide*(position.x*right+(2.*t-1.)*abs(dot(axis,v))*cross(right,v));
+    interval_.y=mix(first,last,r/wide);
+    facing=normalize(v+1.4*position.x*right);
+    grainAt=vec2(position.x*r,t*distance(foot.xyz,tip.xyz));
+  }else{
+    q=turn*position*site.x;
+    facing=turn*normal;
+    grainAt=uv;
+  }
+  interval_.xy*=ready;
+  vec3 p=stand.xyz+q;
+  body=q;ground_=p;own=site.w;
   illuminate(p,site.yz);
   p.y-=fall((world*vec4(p,1.)).xyz);
   seenFrom=cameraPosition-(world*vec4(p,1.)).xyz;
-  gl_Position=shown<=0.?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p,1.);
+  gl_Position=worldViewProjection*vec4(p,1.);
 }
 `,
-  fragmentSource: `${air}
+  fragmentSource: `${air}${detailMask}
 uniform sampler2D grit;
 varying vec3 body,facing,ground_,seenFrom;
 varying vec2 grainAt;
+varying vec3 interval_;
 varying float own;
 void main(){
+  float grain=detailThreshold(gl_FragCoord.xy);
+  if(grain<interval_.x||grain>=interval_.y)discard;
   vec3 v=normalize(seenFrom),n=normalize(facing);
-  if(!gl_FrontFacing)n=-n;
+  if(!gl_FrontFacing&&interval_.z<.5)n=-n;
   // Fibres run along the stem, and cracks open between them as it dries.
   bool end_=grainAt.x<-.5;
   vec2 q=end_?body.xz*2.:grainAt;
-  vec4 fibre=texture2D(grit,vec2(q.x*2.6,q.y*.31)+own),wide=texture2D(grit,vec2(q.x*.7,q.y*.13)+own*3.1),spot=texture2D(grit,ground_.xz*.37+ground_.y*.23),fine=texture2D(grit,vec2(q.x*11.,q.y*1.15)+own*5.3);
+  vec4 spot=texture2D(grit,ground_.xz*.37+ground_.y*.23);
+  vec4 fibre=vec4(.5),wide=fibre,fine=fibre;
+  if(interval_.z<.5){
+    fibre=texture2D(grit,vec2(q.x*2.6,q.y*.31)+own);
+    wide=texture2D(grit,vec2(q.x*.7,q.y*.13)+own*3.1);
+    fine=texture2D(grit,vec2(q.x*11.,q.y*1.15)+own*5.3);
+  }
   // Fine fibres only where they are wider than a pixel.
   float close_=1.-smoothstep(3.,14.,length(seenFrom));
   fibre=mix(fibre,.55*fibre+.45*fine,close_);
   vec3 across=normalize(cross(vec3(0.,1.,.01),n)+1e-4);
   n=normalize(n+across*((fibre.r-.5)*2.6+(wide.r-.5)*1.5)+vec3(0.,1.,0.)*(fibre.g-.5)*.35);
-  float crack=smoothstep(.5,.3,fibre.b)*smoothstep(.62,.35,wide.b);
+  float crack=(1.-smoothstep(.3,.5,fibre.b))*(1.-smoothstep(.35,.62,wide.b));
   vec3 tone=mix(vec3(.3,.27,.235),vec3(.52,.49,.45),sat(.5+1.3*(fibre.b-.5)+.8*(wide.b-.5)+.4*(own-.5)));
   tone=mix(tone,vec3(.27,.2,.13),.6*smoothstep(.45,.65,spot.b));
   tone*=(1.-.6*crack)*(1.+.9*close_*(fine.b-.5));
@@ -231,10 +283,63 @@ const lit = spliced(({ vertexSource, fragmentSource }) => ({
   ]),
 }))
 
-const reach = 170,
-  cell = 7,
-  variants = 4,
-  row = 8
+const step = 18, margin = 24, farMargin = 96
+type Form = { size: number; sticks: Stick[]; trunks: number }
+
+/** Reuse the instance list and the GPU allocation through a moving flight.
+ * The two forms share the root, survey coordinates and first visible frame. */
+function drawing(mesh: Mesh) {
+  const engine = mesh.getScene().getEngine()
+  let stream: Buffer | undefined, room = 0, count = 0, sent = 0
+  let list = new Float32Array(step * 16)
+  return {
+    reset() { count = sent = 0 },
+    add(plants: Float32Array, i: number, size: number, first: number, line?: Stick) {
+      const k = count++ * step
+      if (k === list.length) {
+        const larger = new Float32Array(2 * list.length)
+        larger.set(list)
+        list = larger
+      }
+      for (let j = 0; j < 8; j++) list[k + j] = plants[i + j]
+      list[k + 8] = size
+      list[k + 9] = first
+      if (!line) return
+      list.set(line.foot, k + 10)
+      list[k + 13] = line.r
+      list.set(line.tip, k + 14)
+      list[k + 17] = line.s
+    },
+    upload() {
+      mesh.setEnabled(count > 0)
+      if (!count || count === sent) return
+      if (!stream || count > room) {
+        stream?.dispose()
+        stream = new Buffer(engine, list, true, step, false, true)
+        room = list.length / step
+        for (const [name, start, size] of [
+          ['stand', 0, 4], ['site', 4, 4], ['measure', 8, 2], ['foot', 10, 4], ['tip', 14, 4],
+        ] as const) mesh.setVerticesBuffer(stream.createVertexBuffer(name, start, size, step, true))
+      } else stream.updateDirectly(list.subarray(sent * step, count * step), sent * step, count - sent)
+      sent = count
+      mesh.forcedInstanceCount = count
+    },
+    dispose() { stream?.dispose() },
+  }
+}
+
+function woodSize(at: number[]) {
+  let span = 0
+  for (let c = 0; c < 3; c++) {
+    let low = Infinity, high = -Infinity
+    for (let i = c; i < at.length; i += 3) {
+      low = Math.min(low, at[i])
+      high = Math.max(high, at[i])
+    }
+    span = Math.max(span, high - low)
+  }
+  return span
+}
 
 /** Keeps the dead wood around the camera. */
 export function* createDeadwood(
@@ -242,95 +347,177 @@ export function* createDeadwood(
   data: LandData,
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
   grit: BaseTexture,
-  coordinate: readonly [(v: number) => number, (v: number) => number],
+  _coordinate: readonly [(v: number) => number, (v: number) => number],
   traced: boolean,
 ) {
-  const scene = root.getScene(),
-    read = reading(data)
+  const scene = root.getScene()
   const material = new ShaderMaterial('Dead wood', scene, traced ? lit(shader) : shader, {
     ...common,
-    attributes: ['position', 'normal', 'uv', 'stand', 'site'],
+    attributes: ['position', 'normal', 'uv', 'stand', 'site', 'measure', 'foot', 'tip'],
+    uniforms: [...common.uniforms, 'detailGrain', 'woodPixel', 'woodFrame'],
     samplers: [...common.samplers, 'grit'],
   })
   material.backFaceCulling = false
   material.setTexture('grit', grit)
-  const meshes: Mesh[] = []
+  const build = (mesh: Mesh) => {
+    mesh.parent = root
+    mesh.isPickable = false
+    mesh.material = material
+    mesh.alwaysSelectAsActiveMesh = true
+    mesh.metadata = { skipRadiance: true }
+    mesh.setEnabled(false)
+    return drawing(mesh)
+  }
+  const near: ReturnType<typeof drawing>[] = [], formsAt: Form[] = []
+  const threaded = typeof Worker !== 'undefined' && (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
+  let transfer: Seat | undefined
+  const survey = beds(data, threaded ? (start, stop) => {
+    // The original survey stays under the craft. Copy only wet strips
+    // during setup to avoid a blocking 10 MB clone on the first draw.
+    const seat = data.seat!
+    transfer ??= emptySeat(seat.heights.length)
+    transfer.heights.set(seat.heights.subarray(start, stop), start)
+    transfer.cover.set(seat.cover!.subarray(start * channels, stop * channels), start * channels)
+  } : undefined)
+  let strip = survey.next()
   for (const [i, kind] of kinds.entries()) {
     for (let v = 0; v < variants; v++) {
       yield
+      if (!strip.done) strip = survey.next()
       const mesh = new Mesh('Dead wood ' + kind + ' ' + v, scene),
         shape = new VertexData(),
-        { at, uv, index } = deadwood(kind, 7919 * (i + 1) + 104729 * v)
+        { at, uv, index, sticks } = deadwood(kind, 7919 * (i + 1) + 104729 * v)
       const normals: number[] = []
       VertexData.ComputeNormals(at, index, normals)
       Object.assign(shape, { positions: at, normals, uvs: uv, indices: index })
       shape.applyToMesh(mesh)
-      mesh.parent = root
-      mesh.isPickable = false
-      mesh.material = material
-      mesh.alwaysSelectAsActiveMesh = true
-      mesh.metadata = { skipRadiance: true }
-      mesh.setEnabled(false)
-      meshes.push(mesh)
+      near.push(build(mesh))
+      formsAt.push({ size: woodSize(at), sticks, trunks: kind === 'log' ? 2 : kind === 'knees' ? sticks.length : 1 })
     }
   }
-  const streams: (Buffer | undefined)[] = []
-  let atX = Infinity,
-    atZ = Infinity
-  function update(eye: { x: number; z: number }) {
-    if (Math.hypot(eye.x - atX, eye.z - atZ) < 25) return
-    atX = eye.x
-    atZ = eye.z
-    const lists: number[][] = meshes.map(() => [])
-    for (const plot of plots(data.place, [atX, atZ], reach)) {
-      const [X, Z] = plot.from(atX, atZ)
-      for (let j = Math.floor((Z - reach) / cell); j <= (Z + reach) / cell; j++)
-        for (let i = Math.floor((X - reach) / cell); i <= (X + reach) / cell; i++) {
-          const rand = random(data.seed ^ Math.imul(i, 0x2c1b3c6d) ^ Math.imul(j, 0x297a2d39))
-          rand()
-          const pick = rand(),
-            east = (i + rand()) * cell,
-            south = (j + rand()) * cell
-          const [x, z] = plot.to(east, south)
-          if (Math.hypot(x - atX, z - atZ) > reach || !read.go(x, z)) continue
-          const pool = read.pool()
-          if (pool < -0.3 || pool > 0.95 || !plot.owns(east, south)) continue
-          const wood = Math.min(1, read.cover(1) + 0.3 * read.cover(2)) * smooth((read.kelvin() - 276) / 6)
-          const warm = smooth((read.kelvin() - 284) / 6)
-          const odds = [0.34 * warm * read.cover(1), 0.1 * wood, 0.075 * wood, 0.1 * wood]
-          let kind = 0,
-            sum = 0
-          while (kind < 4 && pick >= (sum += odds[kind])) kind++
-          if (kind === 4 || clearance(data, x, z) <= 2) continue
-          lists[kind * variants + Math.floor(rand() * variants)].push(
-            x,
-            elevation(data, x, z) - (kind === 3 ? 0.5 * Math.max(0, 0.2 - pool) * 0.3 : 0.02),
-            z,
-            rand() * 6.283,
-            0.75 + 0.6 * rand(),
-            coordinate[0](x),
-            coordinate[1](z),
-            rand(),
-          )
-        }
+  while (!strip.done) { yield; strip = survey.next() }
+  const areas = strip.value
+  if (!areas.length) return { material, update() {}, dispose() {} }
+  yield
+  // A single quad, instanced once for each visible length of wood.
+  const flat = new Mesh('Distant dead wood', scene)
+  flat.setVerticesData('position', [-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0])
+  flat.setVerticesData('normal', new Float32Array(12))
+  flat.setVerticesData('uv', new Float32Array(8))
+  flat.setIndices([0, 1, 2, 2, 3, 0])
+  const far = build(flat)
+  const maximum = 1.35 * Math.max(...formsAt.map(({ size }) => size))
+  const grow = harvest(data), available: { bed: Bed; plants: Float32Array; first: number }[] = []
+  const drawn = new Uint8Array(areas.length)
+  let worker: Worker | undefined, closed = false, cursor = 0, changed = false
+  let atX = Infinity, atZ = Infinity, atY = Infinity, lens = Infinity
+  let farX = Infinity, farZ = Infinity, farY = Infinity, presented = 0
+  const receive = (i: number, plants: Float32Array, first: number) => {
+    if (drawn[i]) return
+    drawn[i] = 1
+    if (!plants.length) return
+    available.push({ bed: areas[i], plants, first })
+    changed = true
+  }
+  const stop = () => {
+    worker?.terminate()
+    worker = undefined
+  }
+  function start(x: number, z: number) {
+    const d = (b: Bed) => (b.x - x) ** 2 + (b.z - z) ** 2
+    areas.sort((a, b) => d(a) - d(b))
+    const packet = transfer
+    transfer = undefined
+    if (!packet || !data.seat || areas.length < 16) return
+    try {
+      const lane = new Worker(new URL('./driftwood.worker.ts', import.meta.url), { type: 'module' })
+      worker = lane
+      lane.onmessage = ({ data: batch }: MessageEvent<Harvest[]>) => {
+        if (closed || worker !== lane) return
+        const frame = scene.getFrameId()
+        for (const { i, plants } of batch) receive(i, plants, frame)
+        if (batch.at(-1)?.i === areas.length - 1) stop()
+      }
+      lane.onerror = stop
+      lane.onmessageerror = stop
+      const habitat = wetSurvey(data)
+      habitat.seat = { ...packet, step: data.seat.step }
+      lane.postMessage({ data: habitat, beds: areas }, [packet.cover.buffer, packet.heights.buffer])
+    } catch { stop() }
+  }
+  function update(eye: { x: number; y?: number; z: number }) {
+    if (closed) return
+    const { x, z, y = 0 } = eye, frame = scene.getFrameId()
+    material.setFloat('detailGrain', grain()).setFloat('woodPixel', seen().pixel).setFloat('woodFrame', frame)
+    if (!Number.isFinite(atX)) start(x, z)
+    const moved = Math.hypot(x - atX, y - atY, z - atZ) >= margin || grain() !== lens
+    if (cursor < areas.length && moved) {
+      // A fast craft never waits for the survey worker under its feet.
+      for (let i = 0; i < areas.length; i++) {
+        const bed = areas[i]
+        if (drawn[i] || (bed.x - x) ** 2 + (bed.z - z) ** 2 > (96 + bed.half * 1.42) ** 2) continue
+        receive(i, grow(bed), -12)
+      }
     }
-    meshes.forEach((mesh, k) => {
-      const list = lists[k]
-      streams[k]?.dispose()
-      streams[k] = undefined
-      mesh.setEnabled(list.length > 0)
-      if (!list.length) return
-      const stream = (streams[k] = new Buffer(scene.getEngine(), Float32Array.from(list), false, row, false, true))
-      mesh.setVerticesBuffer(stream.createVertexBuffer('stand', 0, 4, row, true))
-      mesh.setVerticesBuffer(stream.createVertexBuffer('site', 4, 4, row, true))
-      mesh.forcedInstanceCount = list.length / row
-    })
+    if (!worker && cursor < areas.length) {
+      const until = performance.now() + 0.65
+      while (cursor < areas.length && performance.now() < until) {
+        if (!drawn[cursor]) receive(cursor, grow(areas[cursor]), frame)
+        cursor++
+      }
+    }
+    const shifted = Math.hypot(x - farX, y - farY, z - farZ) >= farMargin || grain() !== lens
+    if (!moved && !shifted && !changed) return
+    changed = false
+    if (moved) {
+      atX = x
+      atY = y
+      atZ = z
+      for (const draw of near) draw.reset()
+    }
+    if (shifted) {
+      farX = x
+      farY = y
+      farZ = z
+      far.reset()
+    }
+    lens = grain()
+    const full = forms.wood.span(0, 1)[1], end = forms.wood.span(1, 1)[1]
+    for (let b = moved || shifted ? 0 : presented; b < available.length; b++) {
+      const { bed, plants, first } = available[b]
+      // A stationary camera appends each arriving block exactly once.
+      const close = (moved || b >= presented) &&
+        (bed.x - atX) ** 2 + (bed.z - atZ) ** 2 <= (maximum * full + margin + bed.half * 1.42) ** 2
+      const distant = (shifted || b >= presented) &&
+        (bed.x - farX) ** 2 + (bed.z - farZ) ** 2 <= (maximum * end + farMargin + bed.half * 1.42) ** 2
+      if (!close && !distant) continue
+      for (let i = 0; i < plants.length; i += row) {
+        const variant = plants[i + 8], { size, sticks, trunks } = formsAt[variant]
+        const scale = plants[i + 4], extent = size * scale
+        if (close && (plants[i] - atX) ** 2 + (plants[i + 1] - atY) ** 2 + (plants[i + 2] - atZ) ** 2 <= (full * extent + margin) ** 2)
+          near[variant].add(plants, i, size, first)
+        if (!distant) continue
+        const d2 = (plants[i] - farX) ** 2 + (plants[i + 1] - farY) ** 2 + (plants[i + 2] - farZ) ** 2
+        if (d2 > (end * extent + farMargin) ** 2) continue
+        for (let j = 0; j < sticks.length; j++) {
+          const line = sticks[j]
+          if (j < trunks) far.add(plants, i, size, first, line)
+          else if (d2 <= (line.length * scale * end + farMargin) ** 2) far.add(plants, i, -size, first, line)
+        }
+      }
+    }
+    presented = available.length
+    for (const draw of near) draw.upload()
+    far.upload()
   }
   return {
     material,
     update,
     dispose() {
-      for (const stream of streams) stream?.dispose()
+      closed = true
+      stop()
+      for (const draw of near) draw.dispose()
+      far.dispose()
     },
   }
 }
