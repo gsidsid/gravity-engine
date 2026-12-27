@@ -207,7 +207,7 @@ void main(){
   float much;
   vec4 low=bankAt(d,shift);
   light=withIce(low,d,shift,much);
-  far=vec4(bankAway*(1.-low.a),much,0.,0.);
+  far=vec4(bankAway,0.,min(cloudFront,bankAway),0.)*(1.-low.a);far.g=much;
 }`
 const bankUniforms = ['sun', 'climate', 'advection', 'height', 'opticalColumn', 'cloudDeck', 'cloudOrigin', 'groundHaze']
 // A periodic density volume built once from overlapping, seeded puffs.
@@ -408,7 +408,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       cloudOnly,
       [...bankUniforms, 'cloudHigh', ...cloudUniforms],
       [...cloudSamplers, 'noiseMap'],
-      Constants.TEXTUREFORMAT_RG,
+      Constants.TEXTUREFORMAT_RGBA,
       true,
     )
     scene.onDisposeObservable.addOnce(() => picture.dispose())
