@@ -10,6 +10,7 @@ import { chase, slabEdge, stud } from '../../citykit/cladding/reveals'
 import { guard, sunBanks } from '../../citykit/cladding/screens'
 import { catchBox, snowBreak } from '../../citykit/cladding/weather'
 import { estateBays, galleryLevel } from '../../citykit/stackskin/estateBays'
+import { buttress, endRoom } from '../../citykit/stackskin/endBays'
 import { weatherRooms } from '../../citykit/stackskin/weather'
 
 const sheet: Record<Skin, number> = {
@@ -289,8 +290,7 @@ function surround(f: Face) {
 }
 export type Opening = ReturnType<typeof surround>
 
-// An upright is closed on both sides all the way back to the pane. Its
-// head may be displaced along the same wall to make a raking support.
+// The head and foot share a centreline, even across tall porticos.
 function upright(
   f: Face,
   x: number,
@@ -300,10 +300,8 @@ function upright(
   d: number,
   rear: number,
   m: Coating,
-  offset = 0,
 ) {
-  const exposed = offset !== 0 || d < 0
-  stud(f, x, from, to, w, d, rear, m, offset, exposed)
+  stud(f, x, from, to, w, d, rear, m, 0, d < 0)
 }
 
 function shafts(f: Face, o: Opening) {
@@ -470,12 +468,11 @@ function floorplates(f: Face, o: Opening, fitted?: Drawing, gallery = -1) {
     !(fitted && home && f.n[2] > .999) &&
     (hall || lease.line === 'portico' || (hot && skin === 'lab'))
   ) {
-    const dy = Math.min(18.5, (high - sill) * 0.91)
-    const flare = Math.min(span * 0.151, 4.318)
+    const head = sill + Math.min(floors, Math.max(1, Math.floor(18.5 / storey))) * storey
     for (const j of [-1, 1]) {
       const a = j < 0 ? left : right
       const b = a - j * 0.535
-      upright(f, b, sill, sill + dy, 0.736, 0.015 * depth, depth, hot ? p.trim : p.rib, -j * flare)
+      upright(f, b, sill, head, 0.736, 0.015 * depth, depth, hot ? p.trim : p.rib)
     }
   }
   if (front && facing && (garden || hall || hot) && span > 9) {
@@ -510,93 +507,6 @@ function floorplates(f: Face, o: Opening, fitted?: Drawing, gallery = -1) {
   }
 }
 
-// A projecting end room changes the profile of the tall wings seen
-// across a valley. Close its ends on the solid piers outside the recessed
-// glazing, leaving the sloping soffit and the street below clear.
-function endRoom(f: Face, o: Opening) {
-  const { n, point, site, span, lo, cap, setback, casting, facing, front } = f
-  if (front || setback < 1.11 || setback > 9.31 || cap - lo < 40 || span < 13.15) return
-  const { p, style, lod, g, soffit, deck, concrete, hot, cold } = site
-  const { left, right, flare, storey, floors, sill, high } = o
-  const leftPier = left - flare - 0.117,
-    rightPier = right + flare + 0.123
-  const w = rightPier - leftPier
-  if (w < 6.4) return
-  const depth = Math.min(setback, casting ? 2.48 : style.court ? 4.77 : style.walk ? 3.16 : 3.84)
-  const rows = casting ? 1 : style.court || style.walk ? 2 : 3
-  const position = facing ? style.station : 0.93 - style.station
-  const idx = Math.min(floors - rows - 1, Math.floor(floors * (0.545 + 0.338 * position)))
-  const y = sill + storey * idx,
-    head = Math.min(y + rows * storey, high - 1.161)
-  const shift = Math.min(depth * 0.53, w * 0.106)
-  const a = leftPier + shift * (facing ? 0.283 : 1.32)
-  const b = rightPier - shift * (facing ? 1.32 : 0.283)
-  const heel = Math.max(lo + 0.883, y - depth * (casting ? 2.291 : hot ? 0.821 : cold ? 1.412 : 1.173))
-  const roof = head + (style.hoist ? 0.462 : 0.991)
-  const t = g.g
-  const u = point(leftPier, heel, 0.133),
-    v = point(rightPier, heel, 0.133)
-  const A = point(a, y, -depth),
-    B = point(b, y, -depth)
-  const C = point(b, head, -depth),
-    D = point(a, head, -depth)
-  const H = point(leftPier, roof, 0.133),
-    J = point(rightPier, roof, 0.133)
-  const down: V = [0, -1, 0]
-  const leftNormal: V = [-n[2], 0, n[0]],
-    rightNormal: V = [n[2], 0, -n[0]]
-  t.face([u, v, B, A], soffit, down)
-  t.face([u, H, D, A], style.pier, leftNormal)
-  t.face([J, v, B, C], style.lintel, rightNormal)
-  t.face([D, C, J, H], deck, Y)
-  if (!lod) {
-    g.sheet(casting ? tile.vent : tile.ribbon, style.shadow, [D, C, B, A], n)
-    return
-  }
-  // Behind the room a covered access stair leads back to the building.
-  t.face([H, J, v, u], soffit, [-n[0], 0, -n[2]])
-  const z = -depth
-  const l = a + Math.min(1.168, (b - a) * 0.11),
-    r = b - Math.min(0.79, (b - a) * 0.08)
-  const low = y + 0.57,
-    top = head - 0.44
-  f.wall(style.rail, a, b, y, low, z)
-  f.wall(style.pier, a, b, top, head, z)
-  f.wall(style.lintel, a, l, low, top, z)
-  f.wall(p.frame, r, b, low, top, z)
-  const d = z + 0.397
-  f.side(l, low, top, z, d, concrete, 1)
-  f.side(r, low, top, z, d, p.frame, -1)
-  f.ledge(p.rib, l, r, low, z, d, true)
-  f.ledge(soffit, l, r, top, z, d, false)
-  g.sheet(casting ? tile.vent : tile.ribbon, style.shadow, f.quad(l, r, low, top, d), n)
-  const beams = Math.max(2, Math.min(5, Math.ceil((r - l) / (style.walk ? 5.3 : 7.47))))
-  for (let j = 1; j < beams; j++) {
-    const x = l + ((r - l) * j) / beams
-    upright(f, x, low, top, cold ? 0.429 : 0.287, z - 0.089, d, style.pier)
-  }
-  for (const x of [l + 0.026, r - 0.017]) {
-    t.beam(p.frame, point(x, heel + 0.069, 0.133), point(x, y + 0.06, z + 0.071), 0.314, 0.486)
-  }
-  if (hot || style.hoist) {
-    t.beam(
-      style.rail,
-      point(a + 0.089, top + 0.078, z - 0.116),
-      point(b - 0.106, top + 0.078, z - 0.116),
-      0.332,
-      0.568,
-    )
-  } else {
-    t.beam(
-      style.lamp,
-      point(l, top - 0.038, z + 0.093),
-      point(l + (r - l) * 0.387, top - 0.038, z + 0.093),
-      0.118,
-      0.138,
-    )
-  }
-}
-
 export function elevation(site: Drawing, wing: Wing, a: Point, b: Point, top: number) {
   const f = drawing(site, wing, a, b, top)
   if (f.corner && f.span > 5.5 && f.cap - f.lo > 47 && f.n[2] > 0) {
@@ -613,99 +523,6 @@ export function elevation(site: Drawing, wing: Wing, a: Point, b: Point, top: nu
   if (f.rack || f.casting) return shafts(f, opening)
   const gallery = equipped && !site.hot ? galleryLevel(f, opening.floors) : -1
   floorplates(f, opening, fitted, gallery)
-}
-
-// Cast knees at the ends of the principal frontage. The wide feet
-// anchor in the podium, the narrow heads catch the stepped roof or
-// the next occupied slab. Keep a free return against the street edge.
-function buttress(f: Face, x: number, s: number, depth: number) {
-  const { site, lo, top, n, point, span } = f
-  const { g, hot, cold, p, lining, concrete, back, near } = site
-  const h = top - lo,
-    d = Math.min(cold ? 5.26 : hot ? 3.55 : 4.41, depth)
-  const w = Math.min(span * 0.061, cold ? 1.834 : hot ? 0.988 : 1.248)
-  type Section = [along: number, level: number, width: number, reach: number]
-  const shape: Section[] = [
-    [x, lo - 0.063, w, d * 0.876],
-    [x, lo + Math.min(3.219, 0.147 * h), w * 0.989, d],
-    [x + s * w * 0.228, lo + h * (cold ? 0.531 : 0.334), w * 0.676, d * 0.51],
-    [x + s * w * 0.668, lo + h * 0.841, w * 0.564, d * 0.417],
-    [x + s * w * 1.662, top - 0.516, w * 0.797, d * 0.668],
-  ]
-  const make = ([a, y, u, v]: Section) => [
-    point(a - u, y, 0.148),
-    point(a + u, y, 0.148),
-    point(a + u, y, -v + u * 0.278),
-    point(a + u * 0.722, y, -v),
-    point(a - u * 0.722, y, -v),
-    point(a - u, y, -v + u * 0.278),
-  ]
-  const t = g.g
-  const line = shape.map(make)
-  t.face(line[0], back, down)
-  for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1],
-      b = line[i]
-    t.face([a[0], b[0], b[5], a[5]], back, [-n[2], 0, n[0]])
-    t.face([a[1], b[1], b[2], a[2]], p.flank, [n[2], 0, -n[0]])
-    const m = i === 1 ? p.frame : i === 4 ? lining : cold ? p.shell : hot ? p.flank : concrete
-    t.face([a[2], b[2], b[3], a[3]], p.rib, n)
-    t.face([a[3], b[3], b[4], a[4]], m, n)
-    t.face([a[4], b[4], b[5], a[5]], site.deck, n)
-  }
-  t.face(line[4], p.rib, Y)
-  // A relief to mark the protected line of the weather joint.
-  for (const i of [2, 3]) {
-    const edge = ([a, y, u, v]: Section, k: number) => point(a + u * k, y, -v - 0.057)
-    const m = hot ? p.trim : p.frame
-    t.face(
-      [
-        edge(shape[i - 1], -0.298),
-        edge(shape[i - 1], 0.298),
-        edge(shape[i], 0.298),
-        edge(shape[i], -0.298),
-      ],
-      m,
-      n,
-    )
-    for (const sign of [-1, 1]) {
-      const k = sign * 0.298
-      const [a, y, u, v] = shape[i - 1]
-      const [b, z, w, d] = shape[i]
-      t.face(
-        [point(a + k * u, y, -v), point(b + k * w, z, -d), edge(shape[i], k), edge(shape[i-1], k)],
-        site.core, [sign * n[2], 0, -sign * n[0]],
-      )
-    }
-    if (i !== 3) continue
-    const [a, y, u, v] = shape[i]
-    t.face(
-      [
-        edge(shape[i], -0.298),
-        edge(shape[i], 0.298),
-        point(a + u * 0.298, y, -v + 0.043),
-        point(a - u * 0.298, y, -v + 0.043),
-      ],
-      m,
-      Y,
-    )
-  }
-  if (!near || lo > 21) return
-  const a = shape[1],
-    b = shape[2]
-  for (let i = 0; i < 4; i++) {
-    const q = 0.167 * i + 0.153
-    const h = a[1] + (b[1] - a[1]) * q
-    const z = -a[3] + (a[3] - b[3]) * q
-    const center = a[0] + (b[0] - a[0]) * q
-    t.beam(
-      i === 0 ? p.light : p.flank,
-      point(center - 0.236 * w, h, z - 0.069),
-      point(center + 0.236 * w, h, z - 0.069),
-      0.128,
-      0.161,
-    )
-  }
 }
 
 // On paired wings the court, rather than the plot boundary, limits a
@@ -774,42 +591,48 @@ function outside(f: Face, o: Opening, bearings?: number[]) {
     const q = rack ? y - 1.574 : y
     const h = Math.min(2.439, high - q - 0.11)
     if (h < 0.952) return
+    // The ice shield has a level roof, a bevel at the drip edge and a
+    // vertical pressure pane. Both mullion ends sit on the glass plane.
+    const cut = Math.min(.207, e * .317, h * .15)
+    const head = q + h - cut
     fold(
       a,
       b,
       [
-        [q + h, depth + 0.023],
-        [q + h * 0.851, -e * 0.774],
-        [q + h * 0.628, -e],
-        [q + h * 0.309, -e * 0.882],
-        [q - 0.217, -e * 0.62],
-        [q - 0.531, depth + 0.023],
+        [q + h, depth + .023],
+        [q + h, -e + cut],
+        [head, -e],
+        [q + .19 * h, -e],
+        [q - .317 + cut, -e],
+        [q - .317, -e + cut],
+        [q - .317, depth + .023],
       ],
-      [concrete, p.frame, p.glass, lining, back],
+      [concrete, p.frame, p.glass, lining, p.rib, back],
     )
     const stops = Math.max(2, Math.min(6, Math.round((b - a) / 6.881)))
     if (main || near) {
       for (let i = 1; i < stops; i++) {
-        snowBreak(f, a + (b - a) * i / stops, q, h, e, depth, i === (f.facing ? 1 : stops - 1))
-      }
-    }
-    if (main) {
-      for (let i = 1; i < stops; i++) {
         const x = a + ((b - a) * i) / stops
-        g.g.beam(p.trim, point(x, q + 0.681 * h, -e), point(x, q + 0.128 * h, -e * 0.799), 0.137, 0.313)
+        snowBreak(f, x, q + h, cut, e, depth, i === (f.facing ? 1 : stops - 1))
+        if (main) {
+          g.g.beam(p.trim, point(x, head, -e), point(x, q + .142 * h, -e), .137, .313)
+        }
       }
     }
   } else {
+    const cut = Math.min(.141, e * .34)
     fold(
       a,
       b,
       [
-        [y + 0.643, depth + 0.027],
-        [y + 0.579, -e],
-        [y - 0.157, -e * 0.925],
-        [y - 0.587, depth + 0.027],
+        [y + .579, depth + .027],
+        [y + .579, -e + cut],
+        [y + .579 - cut, -e],
+        [y - .244 + cut, -e],
+        [y - .244, -e + cut],
+        [y - .244, depth + .027],
       ],
-      [p.rib, p.shell, back],
+      [p.rib, p.flank, p.shell, p.frame, back],
     )
     if (!rack) {
       const z = -0.813 * e
