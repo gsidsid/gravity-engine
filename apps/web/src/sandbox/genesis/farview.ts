@@ -2,6 +2,7 @@ import { canopyGLSL, plantSnowGLSL } from '../light/canopy.ts'
 import { splice, spliced, before } from '../light/splice.ts'
 import { airflowGLSL } from '../particles/airflow.ts'
 import { bent, held, highest, levels, loose, sides, tallest, widest } from './far.ts'
+import { smooth } from './exact.ts'
 import { kindsGLSL } from './kinds.ts'
 import { needleOf } from './leafage.ts'
 import { bunches, fields, flecked, lighted } from './leafview.ts'
@@ -34,6 +35,14 @@ export const quadsFrom = (d: number) => 4 + 40 + Math.ceil(bunchesAt(d))
 /** Added to the slot of a tree that is drawn from its branches at any distance,
  * because its grown form is not there yet. */
 export const standIn = 32768
+
+/** Bunches of small leaves on plants told in pieces, as on bamboo, get fewer
+ * and wider too. Beyond 100 m each turns to the eye, and one card does. */
+const bunched = { from: 62, power: 0.75, second: [50, 100] } as const
+export const bundles = (d: number, second = false) =>
+  second
+    ? 1 - smooth((d - bunched.second[0]) / (bunched.second[1] - bunched.second[0]))
+    : Math.min(1, (bunched.from / Math.max(1, d)) ** bunched.power)
 
 /** Lean of a tree in exhaust and wakes, as a share of its height at the top.
  * One value for the whole tree, so that every form of it leans alike. The
@@ -91,10 +100,11 @@ attribute float plot;varying vec2 turns;
 vec3 position,treeNormal;vec4 trait,own;
 varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;
 vec4 leafLight=vec4(1.,0.,0.,0.);
-// corner: quad, quads for a piece that is told, share along it, side.
+// corner: quad, bends and four times the cards of a piece that is told, share
+// along the quad, side.
 float off(uint w,int at){return part(w,at,9,-${held.off.toFixed(2)},${held.off.toFixed(2)});}
 void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float form_,float give_,vec4 of,float field,float width_){
-  int c=int(corner.x)-4,per=int(corner.y);
+  int c=int(corner.x)-4,bends=int(corner.y)&3,per=bends*(int(corner.y)>>2);
   uvec4 first=texelFetch(limbs,ivec2(0,row),0);
   int count=int(first.w&0xFFFFu),stems=int(first.w>>16u);
   // Told in pieces, with wider ranges and a use for each piece.
@@ -121,8 +131,8 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     return;
   }
   int i=1+c/per,sub=c%per,nth=0;
-  bool other=per==4?sub>1:sub==1,bare=false;
-  float t=per==4?(float(sub&1)+corner.z)*.5:corner.z,open=1.,keep=float(count),many_=1.;
+  bool other=sub>=bends,bare=false;
+  float t=(float(sub%bends)+corner.z)/float(bends),open=1.,many_=1.,grown=1.;
   if(!told){
     // The branches themselves show between broad leaves, then their leaves.
     int wood=broad?min(40,count-1):0;
@@ -140,6 +150,14 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     uvec4 v=texelFetch(limbs,ivec2(1+int(o%uint(count-1)),row),0);
     vec3 p=vec3(part(w.y,0,10,-1.,1.),part(w.y,10,10,-1.,1.),part(w.y,20,10,-1.,1.)),q=vec3(part(v.y,0,10,-1.,1.),part(v.y,10,10,-1.,1.),part(v.y,20,10,-1.,1.));
     if(dot(q,q)>dot(p,p))w=v;
+  }
+  if(told&&i>stems&&(w.w>>30u)==0u){
+    // Fewer and wider bunches further off. Each closes before it is dropped.
+    // Large leaves and stems all stay: the shape of a palm is made of them.
+    float all_=float(count-1-stems),some=all_*(other?1.-smoothstep(${bunched.second[0].toFixed(1)},${bunched.second[1].toFixed(1)},d):min(1.,pow(${bunched.from.toFixed(1)}/d,${bunched.power.toFixed(2)})));
+    open=clamp(some-float(i-stems-1),0.,1.);
+    if(open<=0.)return;
+    grown=min(1.5,sqrt(all_/max(1.,some)));
   }
   const float off_=${held.off.toFixed(2)},bow_=${held.bow.toFixed(2)};
   vec3 foot=vec3(part(w.x,0,10,-off_,off_),part(w.x,20,12,0.,1.1),part(w.x,10,10,-off_,off_));
@@ -221,7 +239,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
   if(show_!=1)across=normalize(mix(across,facing,.62*smoothstep(48.,125.,d)*sine));
   treeNormal=cross(across,way);
   if(treeNormal.y<0.)treeNormal=-treeNormal;
-    position=foot+span*t+bow*4.*t*(1.-t)+across*corner.w*.5*wide*l;
+  position=foot+span*t+bow*4.*t*(1.-t)+across*corner.w*.5*wide*l*open*grown;
   trait=vec4(1.,tone*(.84+.28*t)/1.604,corner.w*.5+.5,t);
   own.x=float(w.w&0xFFFFu)/65535.;
   own.w=wide/8.;

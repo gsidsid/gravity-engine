@@ -52,6 +52,8 @@ export type Spot = Pick<
   worn: number
   /** Colour of the bare ground when dry. */
   tone: Tone
+  /** Grass that a dry season turned to straw: 0 none, 1 all. See `land/sere.ts`. */
+  sere?: number
 }
 export type Land = (x: number, z: number) => Spot
 
@@ -370,9 +372,23 @@ function mood(t: Turf, s: Spot, x: number, z: number) {
   const season = summer(s)
   // A warm summer with little water leaves grass standing as straw. It shot up on
   // the rain of spring before, except where even that is missing.
-  const parched = rise(s.kelvin, 285, 297) * (1 - rise(s.moist, 0.5, 0.82))
+  const sere = s.sere ?? 0
+  const parched = clamp(
+    sere - 0.6 * wet + 1.6 * sere * (1 - sere) * fractal(child(t.key, 14), x / 9.3, 0, z / 9.3, 3),
+  )
+  // Where nothing grazes or treads it and the soil is deep, grass grows up to the
+  // hip. It stands in drifts, with short turf between them.
+  const drift = rise(fractal(child(t.key, 15), x / 23, 0, z / 23, 3), -0.3, 0.12)
   return {
     parched,
+    meadow:
+      drift *
+      rise(s.soil, 0.12, 0.6) *
+      rise(s.moist, 0.2, 0.42) *
+      rise(s.light, 0.3, 0.7) *
+      season *
+      (1 - rise(s.stone, 0.05, 0.4)) *
+      (1 - rise(s.worn, 0, 0.3)),
     vigour:
       clamp(
         0.1 + 0.8 * rise(s.moist, 0.1, 0.7) + 1.15 * wet + 0.45 * parched * rise(s.moist, 0.24, 0.42),
@@ -392,15 +408,24 @@ function mood(t: Turf, s: Spot, x: number, z: number) {
     rich: 0.5 + 0.5 * noise(child(t.key, 7), x / 2.3, 0, z / 2.3),
   }
 }
+const lengthOf = (g: Genome, how: { vigour: number; tall: number; meadow: number }, s: Spot) =>
+  lowly(
+    0.75 * how.tall * g.height_m * mix(0.22, 1, how.vigour * how.vigour) * (1 + 1.5 * how.meadow),
+    tallest(s),
+  )
 /** Share of a tuft that stands dead. Some kinds keep green for long, but not
  * through a whole dry summer. */
 const withered = (how: { thirst: number; parched: number }, turned: number) =>
   how.thirst * mix(0.45 + 0.55 * turned, 0.95, 0.75 * how.parched)
+/** Share of the blades of a standing tuft that are dead. */
+const deadOf = (dry: number, parched: number) => 0.08 + 0.42 * dry + 0.42 * parched
 const straw: P = [0.56, 0.44, 0.26]
-const greens = (h: Hold, rich: number): P => [
-  h.fresh[0] * mix(1.08, 0.7, rich),
-  h.fresh[1] * mix(1.16, 0.98, rich),
-  h.fresh[2] * mix(0.9, 1.1, rich),
+/** What is still alive in a dry summer has lost most of its green. */
+const pale: P = [0.36, 0.33, 0.13]
+const greens = (h: Hold, how: { rich: number; parched: number }): P => [
+  mix(h.fresh[0] * mix(1.08, 0.7, how.rich), pale[0], 0.7 * how.parched),
+  mix(h.fresh[1] * mix(1.16, 0.98, how.rich), pale[1], 0.7 * how.parched),
+  mix(h.fresh[2] * mix(0.9, 1.1, how.rich), pale[2], 0.7 * how.parched),
 ]
 /** Dead blades on one tuft's square. */
 const thatch = (who: { grassy: number; fit: number }, dry: number, s: Spot, scatter: number) =>
@@ -422,7 +447,7 @@ export function canopy(
 ): { tone: P; shade: P; hides: number; height: number; moss: number } {
   const who = stand(t, s, x, z)
   const how = mood(t, s, x, z),
-    { vigour, rich, tall } = how
+    { vigour } = how
   const tone: P = [soil[0], soil[1], soil[2]]
   const lay = (c: readonly number[], share: number) => {
     for (let k = 0; k < 3; k++) tone[k] = mix(tone[k], c[k], share)
@@ -454,7 +479,7 @@ export function canopy(
       sum += w
       turned += w * g.turned
       stems += w * clamp(g.stems * (0.35 + 0.65 * vigour) * 0.95, 5, 34)
-      long += w * lowly(0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour), tallest(s))
+      long += w * lengthOf(g, how, s)
       wide += w * clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, broadest(s))
     })
     turned /= sum
@@ -474,8 +499,8 @@ export function canopy(
       )
     lay([straw[0] * 0.55, straw[1] * 0.54, straw[2] * 0.52], flat)
     const leaves = 1 - exp(-who.grassy * stems * area * 0.85 * long * wide * 0.5)
-    const dead = clamp(0.08 + 0.42 * dry) + 0.12 * dry
-    const live = blend(t, t.grasses, who.grass, x, z, (h) => wan(greens(h, rich), season, turn))
+    const dead = Math.min(0.96, deadOf(dry, how.parched) + 0.12 * dry)
+    const live = blend(t, t.grasses, who.grass, x, z, (h) => wan(greens(h, how), season, turn))
     lay(
       [0, 1, 2].map((k) => mix(live[k], straw[k] * 0.85, dead)),
       leaves,
@@ -558,16 +583,16 @@ export function* grass(
       const h = local(t, sp, x, z)
       const g = h.g
       // Rich, moist ground grows long blades, wear and drought keep them short.
-      const { vigour, rich, tall } = how
+      const { vigour, meadow } = how
       const dry = withered(how, g.turned)
-      const long =
-        lowly(0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour), tallest(s)) *
-        (0.8 + 0.4 * draw(k, 4))
+      const long = lengthOf(g, how, s) * (0.8 + 0.4 * draw(k, 4))
+      // Long blades hold each other up, and bow only near the tip.
+      const slack = mix(1, 0.42, meadow)
       const wide0 = clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, broadest(s))
       const share = thin ? thin.share : kept(wide0, fine(x, z))
       const swell = thin ? 1 : Math.min(9, 1 / Math.max(share, 1e-3))
       const hue = 1 + 0.16 * bell(k, 5)
-      const fresh = wan(greens(h, rich), summer(s), turning(t, x, z))
+      const fresh = wan(greens(h, how), summer(s), turning(t, x, z))
       fresh[0] *= hue
       if (grows) {
         const many = Math.round(
@@ -586,19 +611,20 @@ export function* grass(
           const most = Math.max(first, (m + draw(q, 0)) / many),
             rank = most * most
           if (rank >= share) break
-          const stem = m === many - 1 && draw(k, 9) < g.bloom * vigour * 0.9
+          const stem =
+            m === 0 && draw(k, 9) < g.bloom * vigour * mix(0.5, 1.7, Math.max(meadow, how.parched))
           const from = TAU * draw(q, 1),
             r = Math.sqrt(draw(q, 2))
           const bx = x + wide * r * cos(from),
             bz = z + wide * r * sin(from)
-          const dead = draw(q, 3) < 0.08 + 0.42 * dry
+          const dead = draw(q, 3) < deadOf(dry, how.parched)
           const age = dead
             ? 0.75 + 0.25 * draw(q, 4)
             : clamp(0.55 * dry * draw(q, 4) + 0.12 * draw(q, 5))
           const length = stem
             ? long * (1.35 + 0.5 * draw(q, 6))
-            : long * mix(0.35, 1.2, pow(draw(q, 6), 0.7))
-          const broken = draw(q, 7) < (dead ? 0.4 : 0.09)
+            : long * mix(mix(0.35, 0.5, meadow), 1.2, pow(draw(q, 6), 0.7))
+          const broken = draw(q, 7) < (dead ? 0.4 : 0.09) * slack
           yield {
             x: bx,
             y: floor(bx, bz) - 0.002,
@@ -609,20 +635,25 @@ export function* grass(
               : // Close to upright at the foot. The upper part bends over.
                 (0.55 * g.splay + 0.6 * s.worn + 0.12 * (1 - vigour)) *
                   (0.15 + 1.15 * r) *
-                  (0.5 + draw(k, 13)) +
+                  (0.5 + draw(k, 13)) *
+                  slack +
                 0.12 * bell(q, 9) +
-                (dead ? 0.35 : 0),
+                (dead ? 0.35 * slack : 0),
             bend: stem
               ? 0.25
               : (0.1 + 1.5 * g.curl * draw(q, 10) + 1.0 * g.weep * rise(length, 0.06, 0.3)) *
                 mix(0.4, 1, summer(s)) *
-                (0.35 + 1.1 * draw(q, 11)),
+                (0.35 + 1.1 * draw(q, 11)) *
+                slack,
             veer: 0.5 * bell(q, 12),
             snap: 0.25 + 0.6 * draw(q, 13),
             drop: broken ? 0.8 + 1.2 * draw(q, 14) : 0,
             twist: 1.1 * bell(q, 15),
             length,
-            width: (stem ? 0.0016 : wide0 * (0.65 + 0.7 * draw(q, 16)) * (dead ? 0.7 : 1)) * swell,
+            width:
+              (stem
+                ? 0.0016
+                : wide0 * mix(1, 0.62, meadow) * (0.65 + 0.7 * draw(q, 16)) * (dead ? 0.7 : 1)) * swell,
             fold: clamp(g.fold + 0.2 * bell(q, 17)),
             kind: stem ? 1 : 0,
             fresh,
@@ -906,7 +937,7 @@ export function trail(b: Leaf, rows: number, strain: Strain, low: Surface) {
     const t = (i + 0.5) / rows
     const down =
       b.lean +
-      b.bend * t * (0.5 + 0.5 * t) +
+      b.bend * t * t * (0.4 + 0.75 * t) +
       b.drop * rise(t, b.snap - 0.06, b.snap + 0.06) +
       1.5 * strain.load * t
     const way = b.way + b.veer * t

@@ -1,5 +1,6 @@
 import type { Region, Spot } from '../simulation/survey'
 import type { WorldKey } from '../simulation/worlds'
+import { summerOver } from '../simulation/sun.ts'
 import { grid, type LandData } from './field.ts'
 import { relief, skin } from './relief.ts'
 import { woodlandSoil } from './duff.ts'
@@ -43,6 +44,7 @@ export function groundOf(world: WorldKey, d: Region, at?: Spot, town?: LandData[
     soils: d.soils,
     wind: world.globe ? d.wind : undefined,
     globe: world.globe,
+    summer: summerOver(world),
     sea: d.waves.length ? d.sea : undefined,
     districts: d.site?.districts,
     roads: d.site?.roads,

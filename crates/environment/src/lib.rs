@@ -385,6 +385,7 @@ mod tests {
 
 pub mod column;
 pub mod facets;
+pub mod giant;
 pub mod handoff;
 pub mod medium;
 pub mod planet;

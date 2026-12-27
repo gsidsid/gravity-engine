@@ -285,6 +285,44 @@
   "wait": 4
  },
  {
+  "name": "crater-air",
+  "flight": "meadow",
+  "world": "globe=1&at=39.4045,165.6394,300",
+  "on": "land",
+  "eye": [
+   -260,
+   210,
+   -60
+  ],
+  "at": [
+   120,
+   0,
+   -120
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "flank-air",
+  "flight": "meadow",
+  "world": "globe=1&at=39.4045,165.6394,300",
+  "on": "land",
+  "eye": [
+   420,
+   60,
+   300
+  ],
+  "at": [
+   0,
+   60,
+   0
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
   "name": "green-close",
   "flight": "meadow",
   "world": "globe=1&at=-9.7428,-154.1450,300",
@@ -529,44 +567,6 @@
    -100,
    0,
    -120
-  ]
- },
- {
-  "flight": "meadow",
-  "world": "globe=1&at=-12.5867,-161.1568,300",
-  "on": "land",
-  "above": true,
-  "fov": 0.95,
-  "wait": 4,
-  "name": "young-ground",
-  "eye": [
-   -30,
-   1.8,
-   24
-  ],
-  "at": [
-   -90,
-   2.5,
-   -40
-  ]
- },
- {
-  "flight": "meadow",
-  "world": "globe=1&at=-12.5867,-161.1568,300",
-  "on": "land",
-  "above": true,
-  "fov": 0.95,
-  "wait": 4,
-  "name": "young-air",
-  "eye": [
-   -190,
-   140,
-   150
-  ],
-  "at": [
-   500,
-   20,
-   -450
   ]
  }
 ]

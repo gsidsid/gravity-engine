@@ -86,12 +86,15 @@ impl Planet {
             &self.weather,
             air / (0.15 * FRONT) + Vec3::new(-5.4, 19.2, 3.8),
         );
+        // What people decided for this place comes last.
+        let own = self.places.weather_at(body);
+        let decided = |v: f64, name: &str| (v * own.cloud(name)).min(1.);
         let front = regime.track * fade((near + 0.1) / 0.8);
         let cover = fade((0.3 * damp + 0.65 * front * damp + 1.1 * aloft - 0.1) / 0.75);
         let heaps = ((1. - front) * (0.75 + 0.8 * ruffled)).clamp(0., 1.);
         let base_m = c.mixing_height_m * (0.25 + 0.1 * regime.warm);
         let middle = Middle {
-            cover,
+            cover: decided(cover, "middle"),
             base_m,
             top_m: base_m + c.mixing_height_m * (0.02 + 0.09 * front * cover),
             cell_m: 450. + 7000. * (1. - heaps).powi(2),
@@ -129,8 +132,8 @@ impl Planet {
             rolls,
             anvil: fade((tower - 0.2) / 0.45),
             middle,
-            veil,
-            wave,
+            veil: decided(veil, "veil"),
+            wave: decided(wave, "middle"),
         })
     }
 }

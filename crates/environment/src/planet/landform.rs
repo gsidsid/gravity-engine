@@ -15,21 +15,26 @@
 /// Height above water beyond which it no longer matters, in metres.
 pub(super) const HIGH_M: f64 = 60.;
 
+mod coat;
 mod drain;
 mod dunes;
 mod fault;
 mod glacier;
+mod hue;
 mod impact;
 mod nature;
+mod recent;
 mod river;
 mod scarp;
 mod shore;
 mod vent;
 mod volcano;
 use super::{fire::Fire, globe::Globe, place::Places};
+pub use coat::{Lanes, Stain};
 pub use dunes::{Dunes, Sand};
 pub use fault::Faults;
 pub use glacier::{Cold, Glaciers, Ice};
+pub use hue::{Hues, brightness};
 pub use impact::{History, Impacts};
 pub use nature::Nature;
 pub use river::Rivers;
@@ -341,9 +346,8 @@ pub struct Ground {
     pub loose: f64,
     /// What volcanoes left on top.
     pub crust: Crust,
-    /// On a world of craters: dark lava plains to bright rays, and grey to
-    /// rust red, and sulfur, all 0 to 1.
-    pub tint: Option<[f64; 3]>,
+    /// Colours of a world of craters.
+    pub tint: Option<Tint>,
     /// Height above the nearest river, in metres, up to 60. Below zero is
     /// under its water.
     pub above_m: f64,
@@ -430,7 +434,6 @@ impl Memo {
         self.all.len() <= LIGHT
             && self.paths.is_light()
             && self.rivers.is_light()
-            && self.valleys.is_light()
             && self.scars.is_light()
             && self.lines.is_light()
     }
@@ -508,7 +511,7 @@ struct Rough {
     /// Depth of lava.
     lava: f64,
     crust: Crust,
-    tint: Option<[f64; 3]>,
+    tint: Option<Tint>,
     carved: Option<glacier::Carved>,
 }
 
@@ -528,12 +531,23 @@ struct Cap {
     sand: f64,
 }
 
+/// What the ground of a world of craters looks like.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tint {
+    /// Dark lava plains to bright rays, grey to rust red, and sulfur, 0 to 1.
+    pub pale: f64,
+    pub iron: f64,
+    pub sulfur: f64,
+    /// See [`super::Soil::hue`].
+    pub hue: Option<V>,
+}
+
 /// See [`Land::age`].
 struct Aged {
     height: Grad,
     /// 1 at a rim and -1 on a floor.
     crest: f64,
-    tint: [f64; 3],
+    tint: Tint,
     /// Share under the ice of a pole.
     ice: f64,
 }
@@ -1111,6 +1125,16 @@ impl Land<'_> {
             (marks.old, marks.new) = (marks.old.scale(bare), marks.new.scale(bare));
         }
         height = height.scale(history.swell);
+        let (mut lane, mut stripes) = (0., 0.);
+        if let Some(lanes) = &history.lanes {
+            // Ice that rose there has swallowed the older craters.
+            let laned = lanes.at(self.seed ^ mix(0x7e4), self.radius_m, field, n, spacing);
+            let share = laned.share;
+            let whole = 1. - cap.full;
+            height = height.plus(laned.ridges.scale(whole));
+            marks.old = marks.old.times(share.scale(-0.9).shift(1.));
+            (lane, stripes) = (share.v, laned.tone);
+        }
         height.v += marks.old.v;
         height.g = add(height.g, tangent(n, marks.old.g));
         let wide = 0.6 * self.radius_m;
@@ -1173,6 +1197,20 @@ impl Land<'_> {
             // The noise lies between -0.6 and 0.6 for most places.
             let least = 0.55 - 1.1 * history.flood;
             let rise = bays.fade(least - 0.12, least + 0.12);
+            // Broken land at the shore makes bays, spurs and islands of all sizes.
+            let mut long = 0.13 * self.radius_m;
+            let mut high = 0.055 * history.swell * self.relief_m;
+            for octave in 0..6_u32 {
+                let seen = shown(0.5 * long, spacing);
+                if seen == 0. {
+                    break;
+                }
+                let by = part(0x2e21 + octave, long, high * seen);
+                height.v += by.v;
+                height.g = add(height.g, tangent(n, by.g));
+                long *= 0.43;
+                high *= 0.52;
+            }
             let gap = rise
                 .shift(-1.)
                 .scale(0.5 * self.relief_m)
@@ -1187,6 +1225,8 @@ impl Land<'_> {
         }
         let mut iron = history.iron;
         let mut tone = 0.;
+        let mut cracked = 0f64;
+        let mut cracks = [None; 3];
         // Ice flows and closes over old cracks.
         let under = 1. - cap.full.max(cap.ice);
         for (salt, faults) in (0x5a1_u32..).zip(history.faults.iter().flatten()) {
@@ -1201,7 +1241,9 @@ impl Land<'_> {
             height.v += by.v;
             height.g = add(height.g, tangent(n, by.g));
             tone += (faults.dark - tone) * floor;
+            cracked = cracked.max(floor);
             iron += (faults.iron - iron) * floor;
+            cracks[usize::from(salt as u16 - 0x5a1)] = faults.hue.map(|to| (floor, to));
         }
         height.v += marks.new.v;
         height.g = add(height.g, tangent(n, marks.new.g));
@@ -1217,11 +1259,58 @@ impl Land<'_> {
             -0.35,
             0.35,
         );
-        let ground =
-            0.5 + 0.36 * history.patchy * (region - 0.5) - 0.36 * mare * history.dark - 0.4 * tone
-                + 0.05 * own(0x2f1b, 11_000.)
-                + 0.04 * own(0x2f1c, 1900.);
+        let ground = history.pale + 0.36 * history.patchy * (region - 0.5)
+            - 0.36 * mare * history.dark.max(0.)
+            - 0.4 * tone
+            + 0.05 * own(0x2f1b, 11_000.)
+            + 0.04 * own(0x2f1c, 1900.);
         let mut ground = ground.clamp(0., 1.);
+        if let Some(lanes) = &history.lanes {
+            ground += (lanes.pale + 0.4 * (ground - history.pale) - ground) * lane;
+            ground += 0.15 * stripes;
+            iron *= 1. - 0.6 * lane;
+        }
+        // The colour is mixed from the same causes, in the same order.
+        let mut hue = history.hues.map(|h| {
+            let at = [ground, history.pale];
+            h.at(self.seed, self.radius_m, field, at, spacing)
+        });
+        let dye = |hue: &mut Option<V>, to: V, k: f64| {
+            if let Some(hue) = hue {
+                *hue = hue::blend(*hue, to, k.clamp(0., 1.));
+            }
+        };
+        for (floor, to) in cracks.into_iter().flatten() {
+            dye(&mut hue, to, floor);
+        }
+        for (salt, stain) in (0x5c1_u32..).zip(history.stains.iter().flatten()) {
+            let on = stain.at(self.seed ^ mix(salt), self.radius_m, field, n, spacing);
+            // What wells up through cracks is younger.
+            let on = on * (1. - cracked);
+            ground += (stain.pale + 0.3 * (ground - history.pale) - ground) * on;
+            iron += (stain.iron - iron) * on;
+            if let Some(to) = stain.hue {
+                // Thin in places, so what lies below shines through.
+                let most = (2. * (1. - stain.cover)).min(0.85);
+                let thin = own(0x2f51, 0.11 * self.radius_m) + own(0x2f52, 0.035 * self.radius_m);
+                dye(&mut hue, to, on * (1. - most * ramp(thin, -0.35, 0.35)));
+            }
+        }
+        if history.dark < 0. {
+            let ice = -history.dark * mare;
+            ground += (0.93 - ground) * ice;
+            iron *= 1. - 0.8 * ice;
+            if let Some(h) = &history.hues {
+                dye(&mut hue, h.ice, ice);
+            }
+        }
+        // Fresh ice lies open in young craters.
+        let fresh = history.splash * marks.rims[1].abs().max(0.5 * marks.rims[0].abs());
+        ground += (0.95 - ground) * fresh;
+        iron *= 1. - fresh;
+        if let Some(h) = &history.hues {
+            dye(&mut hue, h.fresh, fresh.max(marks.ray));
+        }
         let mut sulfur = 0.;
         if history.vents > 0. {
             let of = vent::vents(history.vents, self.seed, self.radius_m, field, spacing);
@@ -1229,11 +1318,27 @@ impl Land<'_> {
             height.g = add(height.g, tangent(n, of.by.g));
             sulfur = 0.75 + 0.5 * own(0x2f2a, 0.25 * self.radius_m) - 0.9 * mare;
             sulfur = (sulfur * (1. - of.frost)).clamp(0., 1.) * (1. - of.lake);
-            ground += 0.2 * sulfur;
-            iron += (0.95 - iron) * of.red;
-            ground += (0.35 - ground) * of.red;
-            ground += (0.95 - ground) * 0.8 * of.frost;
+            // Yellow, white and orange, by what sulfur has cooled how fast.
+            let warm = ramp(own(0x2f3a, 0.45 * self.radius_m), 0., 0.4);
+            let frost = ramp(own(0x2f3b, 0.3 * self.radius_m), 0.08, 0.4);
+            iron += 0.4 * warm * sulfur * history.sulfur * (1. - iron);
+            ground += (0.2 * sulfur - 0.14 * warm) * history.sulfur;
+            sulfur *= (1. - 0.6 * frost) * history.sulfur;
+            // Without sulfur the fallout is dark ash.
+            iron += (0.95 - iron) * of.red * history.sulfur;
+            let mut fallout = 0.1 + 0.25 * history.sulfur;
+            if history.hues.is_some() {
+                // On black lava it is black too.
+                fallout = fallout.min(0.7 * ground);
+            }
+            ground += (fallout - ground) * of.red;
+            ground += (0.95 - ground) * 0.8 * of.frost * history.sulfur;
             ground += (0.02 - ground) * of.lake;
+            if let Some(h) = &history.hues {
+                dye(&mut hue, h.fallout, of.red);
+                dye(&mut hue, h.ice, 0.8 * of.frost * history.sulfur);
+                dye(&mut hue, [1.; 3], of.lake);
+            }
         }
         ground += (0.95 - ground) * marks.ray;
         iron *= 1. - marks.ray;
@@ -1251,9 +1356,17 @@ impl Land<'_> {
             // Methane in frost that no wind sweeps turns faintly pink.
             let pink = 0.16 * (1. - history.cut);
             iron += (rust * iron + pink - iron) * cap.ice;
+            if let Some(h) = &history.hues {
+                dye(&mut hue, h.ice, (1. - rust) * cap.ice);
+            }
             crest *= 1. - cap.ice;
         }
-        let tint = [ground, iron, sulfur];
+        let tint = Tint {
+            pale: ground,
+            iron,
+            sulfur,
+            hue,
+        };
         Aged {
             height,
             crest,
