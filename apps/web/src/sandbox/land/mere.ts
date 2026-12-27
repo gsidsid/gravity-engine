@@ -95,7 +95,7 @@ Mere mereAt(vec2 p,float deep,float footing,float range,float warm,float shade,f
     }
     vec3 weed=mix(vec3(.075,.095,.014),vec3(.16,.18,.032),sat(.5+.7*c.y+.6*d.x+.5*b.x));
     m.tone=mix(m.tone,weed*(1.+.5*d.y),film);
-    m.lean*=1.-film;m.rough=mix(m.rough,.62,film);m.raft=film;
+    m.lean*=1.-film;m.rough=mix(m.rough,.88,film);m.raft=film;
     // Lilies root in deeper water, in companies.
     float lily=smoothstep(.02,.3,e.y+.4*a.x-.12)*smoothstep(.1,.3,deep)*(1.-.8*film);
     if(lily>.01){
