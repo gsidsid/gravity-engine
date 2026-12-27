@@ -161,6 +161,12 @@ cargo run --release -p gravity-cosmos --example interests -- examples/systems/so
 cargo run --release -p gravity-cosmos --example planet -- examples/systems/sol.json Moon > worlds/moon.json
 ```
 
+`worlds/sky.json` holds the other planets as points in that sky: orbit, size, light and mean colour. `aloft/wanderers.ts` puts them in the plane of the sun, so Venus never leaves it by more than 47 degrees. Written with:
+
+```sh
+cargo run --release -p gravity-cosmos --example sky -- examples/systems/sol.json Earth > worlds/sky.json
+```
+
 A ship cannot fly there yet, and the Moon does not pull on it.
 
 ## Limits of this version

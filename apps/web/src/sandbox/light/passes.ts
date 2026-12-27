@@ -10,6 +10,7 @@ import { whirlCount } from './dust'
 import { lampsGLSL } from './lamps'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
+import { iceLight } from '../sky/approach'
 
 const head = `
 precision highp float;
@@ -82,11 +83,15 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   vec3 outgoing=body*(sunLight*facing*lit*.3183+around);
   if(m.metal>.2||m.rough<.3){
     vec3 r=reflect(d,n);
+    // Rounding can put a head-on hit above one, and a power of less than nothing
+    // has no value. The smoothing would spread that into a dark square.
     float f=.04+.96*pow(1.-clamp(-dot(d,n),0.,1.),5.);
     outgoing+=skyward(r,mix(1.,skyMips-1.,m.rough))*mix(vec3(f),m.albedo,m.metal)*.6;
   }
   return outgoing+m.glow*kindled;
 }
+// Read from the bits, because a compiler may assume that every number is valid.
+bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
 uniform float grounded;
 // Plants, stones and other small things are not in the ray geometry. A short
 // walk through the drawn depth finds them, at the height they are drawn at.
@@ -165,18 +170,21 @@ void main(){
   // Light that enters foam and water in the open spreads below the surface and
   // comes out again in the shade of a ship.
   if(kind>4)light=mix(light,skyward(N,skyMips-1.)*skyGain,kind==6?.5:.35);
-  light*=min(1.,6./max(.001,luminance(light)));
+  // Below zero, the smoothing would divide by nothing.
+  light=max(light,vec3(0.));light*=min(1.,6./max(.001,luminance(light)));
   bounce=vec4(light,far);
   }
   if(rough<.45||kind==2||kind==5){
     vec3 r=glossLobe(V,N,rough,stratum(gl_FragCoord.xy,3.));
     if(dot(r,N)<=0.)r=reflect(-V,N);
     vec3 seen=sample_(from,r,rough<.2?1600.:160.,rough*skyMips*.8,1.25,false,far);
-    seen*=min(1.,14./max(.001,luminance(seen)));
+    seen=max(seen,vec3(0.));seen*=min(1.,14./max(.001,luminance(seen)));
     mirror=vec4(seen,min(far,3000.));
   }else mirror=rest?vec4(0.,0.,0.,-1.):vec4(light,60.);
-  if(any(isnan(bounce))||any(isinf(bounce)))bounce=vec4(skyward(N,skyMips-1.)*skyGain,40.);
-  if(any(isnan(mirror))||any(isinf(mirror)))mirror=vec4(bounce.rgb,60.);
+  // One path without a value would blot out a whole square once it is smoothed.
+  // It counts as resting instead, and the past or the neighbours stand in.
+  if(broken(bounce))bounce=vec4(0.,0.,0.,-1.);
+  if(broken(mirror))mirror=vec4(0.,0.,0.,-1.);
   guide=vec4(octEncode(N),(aboard(code)?-1.:1.)*min(depth,65000.),sun);
 }`.replaceAll('turn_()', 'turn')
 
@@ -638,6 +646,8 @@ layout(location=0) out vec4 outColor;
 uniform highp sampler2D depthMap;
 uniform sampler2D cloudLight,cloudAway;
 uniform mat4 cloudView;
+uniform vec3 sunward;
+${iceLight}
 void main(){
   float z=texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).r;
   if(z>=1.)discard;
@@ -648,10 +658,13 @@ void main(){
   vec2 spot=there.xy/there.w*.5+.5,rim=.5/vec2(textureSize(cloudLight,0)),side=rim*vec2(1.,-1.);
   vec4 bank=.25*(textureLod(cloudLight,spot+rim,0.)+textureLod(cloudLight,spot-rim,0.)
     +textureLod(cloudLight,spot+side,0.)+textureLod(cloudLight,spot-side,0.));
+  vec2 far=.25*(textureLod(cloudAway,spot+rim,0.).rg+textureLod(cloudAway,spot-rim,0.).rg
+    +textureLod(cloudAway,spot+side,0.).rg+textureLod(cloudAway,spot-side,0.).rg);
+  // The ice high above stands behind every mountain.
+  bank=vec4(bank.rgb-far.g*iceLight(sunward.y),bank.a+far.g);
   float body=1.-bank.a;
   if(body<.004)discard;
-  float away=.25*(textureLod(cloudAway,spot+rim,0.).r+textureLod(cloudAway,spot-rim,0.).r
-    +textureLod(cloudAway,spot+side,0.).r+textureLod(cloudAway,spot-side,0.).r)/body;
+  float away=far.r/body;
   // A slope that rises into a cloud sinks into it softly.
   float before=smoothstep(.8,1.1,length(ray)*.001/max(.001,away));
   // Inside a cloud the ship stays in sight of a lens that follows it.
@@ -670,12 +683,32 @@ export const resolveShader =
 uniform sampler2D lit,past,surfaceMeta;
 uniform highp sampler2D depthMap;
 uniform vec2 full,target,jitter;
-uniform float age,moving,shipDepth,gale,bodies;
+uniform float age,moving,shipDepth,gale,bodies,cloudy;
+uniform sampler2D cloudLight,cloudAway;
+uniform mat4 cloudView;
+uniform vec4 planet;
 uniform mat4 bodyBefore[${bodyLimit}];
 vec3 toY(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
 vec3 fromY(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
 vec3 calm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
 vec3 wake(vec3 c){return c/max(.001,1.-max(c.r,max(c.g,c.b)));}
+// What the sky shows is not all infinitely far away: the ground of the planet from
+// high above, and clouds. In metres.
+float skyDepth(vec3 ray){
+  float away=1e9;
+  if(planet.w>0.){
+    float b=dot(ray,planet.xyz),r=length(planet.xyz)-planet.w,c=planet.w*(2.*r+planet.w),disc=b*b-c;
+    if(b>0.&&disc>0.)away=c/(b+sqrt(disc));
+  }
+  vec4 there=cloudView*vec4(ray,0.);
+  vec2 spot=there.xy/max(1e-6,there.w)*.5+.5;
+  if(cloudy>.5&&there.w>0.&&all(lessThan(abs(spot-.5),vec2(.5)))){
+    vec2 far=textureLod(cloudAway,spot,0.).rg;
+    float body=1.-textureLod(cloudLight,spot,0.).a-far.g;
+    if(body>.12)away=min(away,1000.*far.r/body);
+  }
+  return away;
+}
 vec4 pastAt(vec2 uv){
   // Catmull-Rom through bilinear fetches.
   vec2 p=uv*target,c=floor(p-.5)+.5,f=p-c;
@@ -716,17 +749,27 @@ void main(){
   mean/=samples;square=sqrt(max(vec3(0.),square/samples-mean*mean));
   float depth=metres(nearest);
   int code=int(texelFetch(surfaceMeta,front,0).a*255.+.5);
-  bool sky=nearest>=1.,ship=!sky&&(code/8==1||depth<shipDepth);
+  bool sky=nearest>=.9999995,ship=!sky&&(code/8==1||depth<shipDepth);
   int body=code/8-2;
-  // History alpha records camera-space metres. Its sign separates the
-  // hull from the ground, zero represents the sky. Never filter depth.
+  // Project cloud banks at their own distance. Lens rotation alone is
+  // enough for an empty sky. Alpha tags hull, ground and sky separately.
+  vec2 centreUV=(vec2(front)+.5)/full;
+  vec3 P=worldAt(centreUV,depth);
+  bool distant=sky;
+  if(sky||(!ship&&cloudy>.5&&depth>600.)){
+    vec3 ray=normalize(mat3(observer)*viewRay(centreUV));
+    float away=skyDepth(ray);
+    if(away>0.&&away<1e8&&(sky||away<.8*distance(P,observer[3].xyz))){
+      P=observer[3].xyz+ray*away;
+      distant=false;
+      sky=true;
+    }
+  }
   float tag=sky?0.:(ship?-1.:1.)*min(depth,65000.);
   outColor=vec4(max(wake(fromY(now)),vec3(0.)),tag);
   if(age<.5)return;
-  vec2 centreUV=(vec2(front)+.5)/full;
-  vec3 P=worldAt(centreUV,depth);
-  vec4 c=sky?siteBefore*vec4(mat3(observer)*viewRay(centreUV),0.):
-          body>=0&&body<int(bodies)&&!ship?bodyBefore[body]*vec4(P,1.):before(P,ship);
+  vec4 c=distant?siteBefore*vec4(mat3(observer)*viewRay(centreUV),0.):
+          body>=0&&body<int(bodies)&&!ship&&!sky?bodyBefore[body]*vec4(P,1.):before(P,ship);
   if(!(c.w>0.)||any(isnan(c))||any(isinf(c)))return;
   vec2 shift=c.xy/c.w*.5+.5-(centreUV-jitter/full);
   vec2 uv=vUV+shift;

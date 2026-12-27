@@ -38,8 +38,8 @@ export function launchParameters(query:string,vehicle?:Setup['vehicle']){
    if(at[2]>=0&&at[2]<=20000)setup.height=at[2]
   }
  }
- // `day=548` starts that many turns of the planet after midsummer in the north.
- // A year has 1,096 of them.
+ // `day=78` starts that many turns of the planet after midsummer in the north.
+ // A year has 156 of them.
  const day=url.get('day')
  if(day&&/^\d{1,6}$/.test(day)&&Number(day)&&validWorld({...setup,day:Number(day)}))setup.day=Number(day)
  const stand=url.get('stand')

@@ -166,7 +166,8 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   for(int i=0;i<steps&&passes>.03;i++){
     float t=(float(i)+shift)*step;
     float water=alongAt(eye+ray*(from+t),t/way,near,far,seen,w);
-    if(water<=.01){before=t;continue;}
+    // On the long steps of a flat ray even thin vapour counts, or its edge is cut.
+    if(water*step<=.002){before=t;continue;}
     if(hit<0.){
       // The place where the ray went in, for a clear edge between two steps.
       float a=before,e=t;
@@ -176,7 +177,7 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
       }
       hit=e;
     }
-    float share=passes*(1.-exp(-water*step*mix(1.6,4.5,w.heaped)));
+    float share=passes*(1.-exp(-water*min(step,1.5)*mix(1.6,4.5,w.heaped)));
     mean+=share*max(t,hit);passes-=share;
   }
   if(hit<0.)return vec4(0.,0.,0.,1.);

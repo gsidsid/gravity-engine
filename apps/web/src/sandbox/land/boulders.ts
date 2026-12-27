@@ -36,6 +36,8 @@ import { pipelineOf } from '../light/pipeline'
 const keep = 260
 /** Triangles kept around the camera. About a quarter are in view. */
 const budget = 800_000
+/** Width of the widest piece, an ice tower. seracs.rs must use the same. */
+const widest = 22
 /** How far stones sink at most when the camera is far from the ship. */
 const deepest = () => fall(16_000)
 
@@ -410,7 +412,7 @@ export function createBoulders(
     for (const n of shown) {
       if (!n.face || !n.data || !n.submitted) continue
       const gap = distance(n, eye)
-      if (9 < 40 * pixel * gap || (planes && !n.meshes[0].isInFrustum(planes))) continue
+      if (widest < 40 * pixel * gap || (planes && !n.meshes[0].isInFrustum(planes))) continue
       const [x, y, z] = n.data.origin
       const from = root.position
       n.face.look(
