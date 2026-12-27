@@ -645,6 +645,25 @@ test('the low chase view resolves the 4 m shoulder before banking across the dep
   }
 })
 
+test('a chase facing back along a 535 m/s turn keeps the near 4 m slope beside the flight line', t => {
+  // Half-second chords of the forest bank at 152 m clearance. The
+  // flight turns west while the lens keeps looking east. Only one
+  // completion per frame is available to both sides of the chase.
+  const path = [[-3195,-6019],[-3442,-6049],[-3715,-6049],[-3974,-6016],
+    [-4235,-5951],[-4491,-5850],[-4714,-5728]]
+  const {eye,queue,draw,answer,check} =
+    coldCorner(t, [-3195,332,-6019], [.963,-.271,0], new Vector3(3,-.6,0), 380)
+  const rate = 36
+  for (let i=1; i<=rate*3; i++) {
+    const leg = Math.floor((i-1)*2/rate), u = i*2/rate-leg
+    const [x,z] = path[leg], [east,south] = path[leg+1]
+    eye.set(x+(east-x)*u,332,z+(south-z)*u)
+    if (queue.length) answer(queue[0])
+    draw(new Vector3((east-x)*2,0,(south-z)*2),1000/rate)
+    if (i>=2.5*rate) check(-4272,-5580,4)
+  }
+})
+
 test('four spare replies after a stationary launch fill the 4 m shoulder before the first turn', t => {
   const {eye, draw, check} =
     coldCorner(t, [36,196,-40], [-.629,-.326,.706], Vector3.Zero(), 280, 4)

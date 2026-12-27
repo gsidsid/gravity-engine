@@ -827,7 +827,15 @@ export function createTiles(
     if (lowPass && lensReady && n.level >= 0 && n.level <= 1 && relative <= 1.6 && inView(n, .62, 1)) {
       const first = nodes.get(nameOf(n.level - 1, 2 * n.x, 2 * n.z))
       if (first?.mesh || first?.asked) return (n.level ? -.29 : -.28) + .016 * relative
-      if (!n.level) return -.18 + .015 * relative
+      if (!n.level) {
+        // A chase camera looking back across a bank can see the 4 m
+        // hillside while the swept flight line runs away from it. Once
+        // inside the split, give it the same turn as an open family.
+        // Faster passes retain the original direct corridor priority.
+        const across = relative <= 1 && course.x * lastGaze.x + course.z * lastGaze.z < 0 &&
+          course.x * course.x + course.z * course.z <= (2 * quads * cell) ** 2
+        return (across ? -.28 : -.18) + .015 * relative
+      }
       if (relative < .92 && inView(n, .8, .45)) return -.21 + .015 * relative
     }
     if (!resolution || horizon < 1 || relative > 1.5 ||
