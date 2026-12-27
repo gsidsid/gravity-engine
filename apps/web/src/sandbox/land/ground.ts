@@ -634,6 +634,10 @@ void main(){
     // cinders rusted red. With the years all of it goes grey, then green.
     float old=smoothstep(.03,.2,soil.y),rusty=smoothstep(.3,.8,soil.x);
     float ashy=smoothstep(.3,.7,fired.z+.5*(mid.w-.5)*step(.01,fired.z)),block=smoothstep(.38,.6,fired.y+.25*(broad.w-.5)+.2*fleck.x);
+    vec3 rills=vec3(0.);
+    if(ashy>.01)rills=ashy*rillsAt(home.p,downhill,footing);
+    // Red cinders slid down among the black ones.
+    rusty=sat(rusty+(.12+1.6*rusty*(1.-rusty)+.3*rusty)*rills.x);
     vec3 skin_=mix(vec3(.026,.0265,.029),vec3(.058,.054,.049),old);
     vec3 clinker=mix(vec3(.037,.031,.028),vec3(.082,.066,.053),old);
     // Glass in old cinders turns to yellow and brown clay, more in some places.
@@ -647,7 +651,7 @@ void main(){
     }
     if(ashy>.01){
       Bed c=cinderAt(home.p,.5+.6*(broad.w-.5)+.5*(mid.w-.5),footing,vHome,sunHome);
-      c.tone*=cinder;c.whole=ashy;o=laid(o,c);
+      c.tone*=cinder*max(.3,1.+.6*rills.x);c.lean-=.42*rills.yz;c.open*=1.+.4*min(0.,rills.x);c.whole=ashy;o=laid(o,c);
     }
     // Washed furrows and the backs between them keep their own shade.
     tone_=o.tone*mix(1.,mix(1.3,.72,smoothstep(.05,.2,soil.y)),ashy*old);
@@ -662,7 +666,7 @@ void main(){
       o.open*=1.+.45*beds_*min(0.,beds.w);
     }
     float bright=dot(tone_,vec3(.33));
-    tone_=mix(tone_,bright*vec3(3.4,1.12,.62)*1.25,rusty*(.55+.45*ashy)*(1.-.6*beds_));
+    tone_=mix(tone_,bright*vec3(3.4,1.,.55)*1.1,rusty*(.55+.45*ashy)*(1.-.6*beds_));
     tone_=mix(tone_,vec3(.19,.165,.125)*(.4+1.1*fine.z),.7*smoothstep(.26,.5,soil.y+.2*(mid.z-.5)));
     // Lichen takes the first hold, in pale crusts on the high parts.
     float crust_=0.;
