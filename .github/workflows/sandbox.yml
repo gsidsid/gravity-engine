@@ -1,4 +1,4 @@
-name: Capital railways study
+name: Capital reflectors study
 on:
   workflow_dispatch:
 permissions:
@@ -45,22 +45,12 @@ jobs:
           run-id: 52186002469
           name: aerodrome-${{ matrix.mission }}
           path: aerodrome
-      - name: Trips
+      - name: Camera
         if: success() || failure()
         shell: bash
         run: |
-          SAVE=1 node tools/capital/dispatch/commute.mjs aerodrome/live.json aerodrome/alternate.json >trips.txt 2>&1;tail -3 trips.txt
-      - name: Access
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/feet.mjs aerodrome/live.json aerodrome/alternate.json >feet.txt;tail -3 feet.txt
-      - name: Bridges
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/footway.mjs aerodrome/live.json aerodrome/alternate.json >footway.txt 2>&1;tail -2 footway.txt
+          node --check tools/capital/review/field.mjs
+          node tools/capital/dispatch/wardviews.mjs aerodrome/live.json >wards.txt 2>&1;tail -4 wards.txt
       - name: Service
         if: success() || failure()
         shell: bash
@@ -77,8 +67,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: railways-${{ matrix.mission }}
+          name: reflectors-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *-trip.json
+            *commute.json
+            *field.json
+            *zone.json

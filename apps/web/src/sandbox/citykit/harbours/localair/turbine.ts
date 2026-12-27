@@ -113,6 +113,30 @@ function fairing(d:Yard,x:number,y:number,z:number,q:number) {
   }
 }
 
+// From the stairs the visible faces are the backs of the fairings.
+// Put the isolation pin, status strip and boarding light on that side.
+// The shallow tray leaves the air path and the stairs clear.
+function isolation(d:Yard,x:number,y:number,z:number,q:number) {
+  const a=q<0?d:inland(d,x,z-5.365)
+  const u=q<0?x:0,b=q<0?z+5.365:0
+  slab(a,[u,y+5.191,4.369,2.461,.342],b-.178,b+.123,rib,.097)
+  slab(a,[u,y+5.207,3.921,1.941,.281],b+.067,b+.224,d.hull,.064)
+  slab(a,[u,y+5.766,3.529,.458,.118],b+.138,b+.317,ink,.037)
+  a.box(d.fire,u,y+5.714,b+.321,2.947,.127,.079)
+  for(const s of sides){
+    a.box(weld,u+s*1.312,y+4.869,b+.238,.672,.812,.184,.058)
+    if(!d.mid)continue
+    a.box(d.ice?ceramic:orange,u+s*1.312,y+4.911,b+.326,.498,.524,.081,.036)
+    a.t.pipe(plated,[u+s*1.312,y+4.929,b+.352],[u+s*1.312,y+4.929,b+.494],.137,d.fine?12:8)
+    if(d.fine)for(const r of sides)
+      screw(a,u+s*1.828,y+5.139+r*.566,b+.229,.069)
+  }
+  if(!d.mid)return
+  a.box(graphite,u,y+4.881,b+.217,1.648,.744,.123,.047)
+  a.box(d.feature,u,y+4.972,b+.282,1.259,.137,.061)
+  a.box(brush,u,y+4.693,b+.289,.728,.097,.066)
+}
+
 function pod(d:Yard,x:number,y:number,z:number,s:1|-1,q:number) {
   const {t,box,mid,fine}=d
   // The compressor sits behind an armoured intake grille. Separate
@@ -123,6 +147,7 @@ function pod(d:Yard,x:number,y:number,z:number,s:1|-1,q:number) {
   pad(d,x,z,8.85,9.36,y+7.26,y+7.79,2.58,d.lip,.19)
   d.g.heatedFloor(()=>rotor(d,x,y,z,s*q))
   fairing(d,x,y,z,q)
+  isolation(d,x,y,z,q)
   t.turn(graphite,[x,y+3.64,z],[
     [-.23,3.09],[-1.26,3.038],[-1.26,3.42],[-.91,3.42],[-.38,3.91],[-.04,3.86],
   ],n,up)
