@@ -4,9 +4,9 @@ import {emptySeat,seating} from '../simulation/survey.ts'
 import {keepRoads} from '../simulation/roadPlan.ts'
 import {crew} from './crew.ts'
 
-function flight(t,cores) {
+function flight(t,cores,seed=701) {
   const before=globalThis.Worker, workers=[], jobs=[], replies=[]
-  const world={theme:'ice',seed:701,port:true}
+  const world={theme:'ice',seed,port:true}
   let now=0,peak=0
   t.mock.timers.enable({apis:['setTimeout']})
   t.mock.method(performance,'now',()=>now)
@@ -84,6 +84,24 @@ test('a one-core fallback never creates additional workers on a fast pass',t=>{
   for(let i=0;i<60;i++){f.team.travel(2140);f.tick(100)}
   assert.equal(f.peak(),3)
   assert.equal(f.active().length,3)
+})
+
+test('a moving survey keeps the same city workers across a pitched turn and releases them after landing',t=>{
+  const f=flight(t,12,702)
+  f.team.travel(535)
+  assert.equal(f.active().length,3)
+  f.team.move([384,-5120])
+  for(let i=0;i<7;i++){f.team.travel(535);f.tick(130)}
+  f.finish()
+  const active=f.active()
+  assert.equal(active.length,7)
+  for(const worker of active)assert.equal(worker.plan,f.plan)
+  for(let i=0;i<24;i++){f.team.travel(394);f.tick(130)}
+  assert.deepEqual(f.active(),active)
+  f.team.travel(94)
+  f.tick(3000)
+  assert.equal(f.active().length,3)
+  assert.equal(f.peak(),7)
 })
 
 test('failure to restart an extra worker leaves the current three answering the flight',t=>{

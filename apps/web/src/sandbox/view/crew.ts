@@ -84,10 +84,10 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
        }
        if(covered&&i===2&&stones<3&&(q.kind==='rocks'||q.kind==='rubble'||q.kind==='gravel'))return 1.75
        if(q.kind==='tile'){
-         // During a move, one worker can keep the visible grid current
-         // while the others build the next survey. A lone worker still
-         // completes the survey first, and a close contact always wins.
-         if(moved&&!i&&hands.length>1)return .75
+         // During a move keep one worker on visible ground. A rapid
+         // flight can use the two extra hands as well. The others still
+         // build the next survey, and close contact always wins.
+         if(moved&&hands.length>1&&(!i||passing&&i>=5))return .75
          if(q.tile.level===surveyLevel(q.world.port))return 1.25
          if(!q.to&&early.has(nameOf(q.tile)))return 2.4
          // The opening jobs were issued before the first chart id (0)
@@ -260,15 +260,24 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    * the visible shoulders are ready. Launch at most one extra hand per
    * interval, including after a long stop or a return from orbit. */
   travel(speed:number){
-    if(!passing&&opening&&speed>cell*quads){
-      opening+=advance
+    if(!passing&&speed>cell*quads){
+      if(opening)opening+=advance
       passing=true
     }
-    if(closed||size<=3||!(speed>2*cell*quads))return
+    // Some of the speed goes into a climb while crossing a ridge. Let
+    // the already active pool coast through that change. Recreating the
+    // same workers would put their first packets behind the city's plan.
+    if(closed||size<=3||!(speed>cell*quads*(timer===undefined?1:.5)))return
+    // A second survey can occupy all but one worker with long strips.
+    // Retain the opening crew while flying a 512 m family per second.
+    // Once parked, only a real survey or a faster pass can start new
+    // workers. Never churn the pool on intermittent low-speed motion.
+    const tracking = speed > 2*cell*quads || moved && (missing || unseated)
+    if(!tracking&&hands.length<=3)return
     const now=performance.now()
     until=now+coast
     timer??=setTimeout(slow,coast)
-    if(hands.length+leaving.size>=size||now-lastStart<120)return
+    if(!tracking||hands.length+leaving.size>=size||now-lastStart<120)return
     lastStart=now
     // A browser that cannot start another worker still has the original
     // three. Avoid retrying on every frame under memory pressure.

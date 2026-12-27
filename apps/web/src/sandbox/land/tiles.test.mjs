@@ -221,6 +221,42 @@ test('launch readiness follows the mesh drawn under the lens before distant work
   }
 })
 
+test('a delayed first turn retains both 2 m families at the approaching diagonal', (t) => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const floor = key => decode(packed[Math.max(0, key.level)], key, () => 0)
+  const { tiles, eye, root, queue, answer } = replay(t, [], 'atlas', floor, undefined, () => .002)
+  eye.set(-604, 215, -2480)
+  const draw = velocity => {
+    root.position.copyFrom(eye).scaleInPlace(-1)
+    tiles.update(eye, velocity)
+  }
+  for (let i = 0; i < 100; i++) {
+    now += 16
+    draw()
+    if (tiles.stats.lensReady) break
+    for (const key of queue.slice()) answer(key)
+  }
+  assert.ok(tiles.stats.lensReady)
+  // A 535 m/s forest departure crosses 914 m and then the x=-768 m
+  // boundary. The first heading alone would miss the second family.
+  eye.set(-605, 216, -2482)
+  draw(new Vector3(-62, 312, -430))
+  let completed = 0
+  while (queue.length) {
+    now += 18
+    answer(queue[0])
+    assert.ok(++completed <= 32)
+  }
+  now += 1250
+  for (const [x,z] of [[-764,-3373],[-771,-3403]]) {
+    eye.set(x,350,z)
+    draw(new Vector3(-109,130,-504))
+    assert.equal(tiles.stats.metres,2)
+    assert.ok(tiles.stats.lensReady)
+  }
+})
+
 test('water needs a complete height atlas and a dry footprint on the surface in use', (t) => {
   const { eye, tiles, queue, answer } = replay(t, [], 'atlas')
   tiles.update(eye)

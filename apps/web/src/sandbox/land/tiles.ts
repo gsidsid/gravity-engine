@@ -450,8 +450,13 @@ export function createTiles(
   // Refill between frames. Bound even a chain of immediate cache hits so
   // the next render can replace the unsent queue after a turn or a jump.
   function dispatch() {
-    while (waiting < flying && issued < batch) {
+    while (waiting < flying && issued < 2 * batch) {
       const next = wanted[0]
+      // A late frame can exhaust a full batch while the workers are
+      // still receiving results. Allow one more only on the swept path
+      // of a low pass. A burst of cache hits stays at the ordinary cap.
+      if (issued >= batch && (!closeHorizon || !next || next.rank > .21 ||
+          performance.now() - clock < 80)) return
       // Keep one slot looking ahead while only distant scenery is missing.
       // Idle workers may take a whole family, leaving room for a reversal.
       // A high-speed descent can cross a whole family while its distant
@@ -570,6 +575,12 @@ export function createTiles(
     let families = closeFamilies
     const split = new Map<Node, Node[]>()
     const candidates: Request[] = []
+    // A bank beyond the first second of flight can carry the lens over
+    // a neighbouring 256 m boundary. Allow up to one quarter-width of
+    // uncertainty. At high speeds the shorter direct path comes first.
+    const margin = Math.max(0, closeHorizon - 1) * cell * quads / 8
+    const corridor = (n: Node) =>
+      crossing(n, n.level < 0 ? margin : 0, Math.max(horizon, closeHorizon))
     function consider(n: Node) {
       if (!supported(n.level, n.x, n.z, !!survey?.port)) return
       const reach = n.level === 0 ? four : two
@@ -577,12 +588,18 @@ export function createTiles(
       // A moving observer approaches a new family before all four
       // packets can arrive. Use the same bounded sweep as the base.
       const arrival = gap > reach ? predict?.(n, reach) ?? Infinity : 0
-      // One batch at two completions every 50 ms under load.
-      if (arrival > 0.4) return
-      const ahead = crossing(n, 0)
-      const rank = ahead <= -0.2 && horizon
-        ? ahead + (n.level === 0 ? 0.21 : 0.41)
-        : 0.05 + gap / reach + arrival
+      // Start before the transition, not at the projected split. A low,
+      // fast launch can cross both fine families during a single long
+      // frame. Reserve only the direct corridor, within the existing cap.
+      const ahead = corridor(n)
+      if (arrival > settle && !(closeHorizon && ahead <= -.2 && eye.y-n.high < reach)) return
+      // A stationary launch can already resolve the landing mesh. Complete
+      // its path and the 4 m neighbours needed to support the 2 m split
+      // before work in front of a camera that has not started moving yet.
+      let rank = 0.05 + gap / reach + arrival
+      if (stationary && ahead === -.45) rank = -.43
+      else if (stationary && !n.level && crossing(n, quads * cell / 2) === -.45) rank = -.38
+      else if (ahead <= -.2 && horizon) rank = ahead + (n.level === 0 ? .21 : .41)
       candidates.push({ n, rank })
     }
     for (const n of base) if (!n.level) consider(n)
@@ -590,6 +607,7 @@ export function createTiles(
       candidates.sort(order)
       const { n, rank } = candidates.shift()!
       const children: Node[] = []
+      let complete = true
       let cost = 4
       for (let k = 0; k < 4; k++) {
         const existing = nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))
@@ -602,15 +620,18 @@ export function createTiles(
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
         child.visited = frame
         active++
-        if (child.mesh) children.push(child)
-        else {
+        children.push(child)
+        if (!child.mesh) {
+          complete = false
           demand++
           if (!child.asked) wanted.push({ n: child, rank })
         }
       }
-      if (children.length !== 4) continue
-      split.set(n, children)
-      if (!n.level) for (const child of children) consider(child)
+      // Dispatch the next family in parallel, but do not draw it until
+      // all four parents are resident. A late parent supplies its covers.
+      if (complete) split.set(n, children)
+      if (!n.level) for (const child of children)
+        if (complete || closeHorizon && corridor(child) <= -.2) consider(child)
     }
     if (!split.size) return base
     const out: Node[] = []
@@ -629,26 +650,26 @@ export function createTiles(
   // Complete the siblings on a fast craft's course before more distant
   // scenery. Use the swept line: a single look-ahead point can jump past a
   // family, notably during a bank or just before a worker stalls.
-  let horizon = 0, sightX=0, sightZ=0
+  let horizon = 0, closeHorizon=0, sightX=0, sightZ=0, shoulder=2*cell*quads, stationary=false
   function support(n: Node) {
     // The stitched shoulder can bridge three levels during a fast
     // launch. A level 4 split supports the 1,024 m family at the eye,
     // level 5 the 2,048 m family, and so on. A full one-level ring
     // eventually fills in, but need not delay those first families.
     if (sprint) return n.level < 4 ? 0 : n.size / 8
-    return n.size - 2 * quads * cell
+    return n.size - shoulder
   }
-  function crossing(n: Node, pad = support(n)) {
+  function crossing(n: Node, pad = support(n), seconds = horizon) {
     const x=n.x*n.size-pad-last.x,z=n.z*n.size-pad-last.z
     const u=x+n.size+2*pad,v=z+n.size+2*pad
     if(x<=0&&u>0&&z<=0&&v>0)return -.45
     // Keep the families supporting the centre of the visible terrain next
     // after the craft's swept corridor, including at rest and after a turn.
     const seen=x<=sightX&&u>sightX&&z<=sightZ&&v>sightZ?-.15:Infinity
-    if (!horizon || (!course.x && (x > 0 || u <= 0)) || (!course.z && (z > 0 || v <= 0))) return seen
+    if (!seconds || (!course.x && (x > 0 || u <= 0)) || (!course.z && (z > 0 || v <= 0))) return seen
     const start = Math.max(0, course.x ? (course.x<0?u:x)/course.x : 0, course.z ? (course.z<0?v:z)/course.z : 0)
-    const end = Math.min(horizon, course.x ? (course.x<0?x:u)/course.x : horizon, course.z ? (course.z<0?z:v)/course.z : horizon)
-    return start <= end ? -.4 + .2*start : seen
+    const end = Math.min(seconds, course.x ? (course.x<0?x:u)/course.x : seconds, course.z ? (course.z<0?z:v)/course.z : seconds)
+    return start <= end ? -.4 + .2*start/Math.max(1,seconds) : seen
   }
 
   function flush() {
@@ -693,6 +714,7 @@ export function createTiles(
     )
       return flush()
     const moved = covered && Vector3.DistanceSquared(eye, last) > 9
+    const starting = Math.hypot(course.x, course.z) <= quads * cell
     resolution = grain
     lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
@@ -705,15 +727,28 @@ export function createTiles(
     demand = active = 0
     priorityCount = wanted.length = plan.length = later.length = 0
     const altitude=ground(eye.x,eye.z)
+    // The finest family needs every touching sibling one level up.
+    // On launch, reserve that shoulder even when the velocity is zero.
+    const reach = resolution > 0 ? nearby(resolution) : undefined
+    const clearance = eye.y - altitude
+    closeHorizon = reach && speed > cell*quads/2 && clearance < reach.two
+      ? Math.min(2, 2*cell*quads / speed) : 0
+    // A paused approach still carries its launch velocity. The motion
+    // vector is useful for prefetch but the first picture comes first.
+    stationary = !horizon || (!moved && !lensReady && speed < cell * quads / 2)
+    shoulder = 2 * cell * quads
+    if (stationary && reach && clearance < reach.four)
+      shoulder = (clearance < reach.two ? .5 : 1) * cell * quads
     predict = approach(eye, velocity, altitude)
     // One second spans a contact tile on a steep 1× Kestrel descent.
     // Carry the temporary seam allowance through pull-up. Dropping it
     // there would hide a complete landing family at the worst moment.
     const dive = -course.y >= quads * cell && -course.y > speed
     arriving ||= dive
-    // The same stitched shoulder supports an opening that crosses the
-    // launch family before its ordinary support ring can arrive.
-    sprint ||= opening && !dive && speed > quads * cell
+    // The lens may already have settled before the pilot takes control.
+    // Re-enter the stitched shoulder on departure (or after a long pause)
+    // until the ordinary support rings have caught up to the flight.
+    sprint ||= !dive && speed > quads * cell && (opening || starting || !focused)
     touch = dive ? Math.min(22, Math.max(0, eye.y - altitude) / -course.y) : 0
     follow = speed > 1 ? Math.min(11, 2 * cell * quads / speed) : 0
     const look=Math.min(1400,Math.max(0,eye.y-altitude)/Math.max(.15,-gaze.y))

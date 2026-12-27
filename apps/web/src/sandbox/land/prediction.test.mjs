@@ -181,3 +181,13 @@ test('a 4× powered descent acquires the landing footprint while the eye is stil
   assert.equal(inbound({ ...under, z: -12 }, 1.9 * under.size), Infinity)
   assert.equal(approach(eye, { x: 0, y: 2120, z: -240 }, 200)(under, 1950), Infinity)
 })
+
+test('do not rebuild the landing survey while still catching its projected centre', () => {
+  const middle = [384,-5120]
+  // F1, about four seconds into its 535 m/s turn. The pilot is inside
+  // the previously forecast strip, still going towards its centre.
+  assert.equal(nextSurvey(middle,312,-4020,[-145,17,-510],false,770), undefined)
+  assert.ok(nextSurvey(middle,312,-4020,[145,17,510],false,770))
+  assert.ok(nextSurvey(middle,312,-4020,[-145,17,-510],true,770))
+  assert.ok(nextSurvey(middle,-316,-5320,[-230,32,-477],false,770))
+})

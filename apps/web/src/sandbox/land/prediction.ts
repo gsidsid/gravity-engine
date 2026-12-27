@@ -142,5 +142,11 @@ export function nextSurvey(
   const place = (v: number, rate: number) =>
     128 * Math.round(Math.max(-reach, Math.min(reach, v + rate * seconds)) / 128)
   const at: Spot = [place(east, x), place(south, z)]
+  // While approaching the current centre the next projected swath can
+  // still lie entirely within this landing grid. Avoid starting another
+  // 577-row survey just to catch it. A turn back out of the grid and a
+  // chart change must still be acted on immediately.
+  if (!changing && (east-middle[0])*x+(south-middle[1])*z<0 &&
+      away(...at)<speed*seconds && away(east,south)<seating.half*seating.step-512) return
   if (changing || away(...at) >= 1500) return at
 }
