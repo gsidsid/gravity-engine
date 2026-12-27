@@ -21,7 +21,7 @@ export function visibleGrids(patches, aperture, radius, grain) {
     const v=f.view, p=f.projection, [east,up,south]=f.depthEye
     const counts={tested:0,short:0,preview:0,hidden:0,contacts:0,offChart:0}
     const rows={}
-    let worst
+    let worst,shortGroups
     for(let j=4;j<height;j+=8) for(let i=4;i<width;i+=8){
       const z=depth[j*width+i]
       if(!(z>0 && z<64992))continue // ship, sky, saturated or unknown
@@ -59,9 +59,15 @@ export function visibleGrids(patches, aperture, radius, grain) {
       if(step<=required && !grid.preview)continue
       counts.short++
       row.short++
+      // A split requires all four siblings. Keep every failing parent
+      // from this submission, even when another gap is more severe.
+      const span=128*required
+      const family=required+':'+Math.floor(x/span)+':'+Math.floor(t/span)
+      shortGroups??={}
+      shortGroups[family]=(shortGroups[family]??0)+1
       if(!worst || step/required>worst.step/worst.required)
         worst={step,required,cell:[i-4,j-4],range:Math.round(r),position:[Math.round(x),Math.round(t)]}
     }
-    return {...counts,rows,worst}
+    return {...counts,rows,worst,shortGroups}
   }
 }

@@ -52,4 +52,15 @@ test('a correctly pitched provisional grid is still a placeholder',()=>{
   const grid=scan([east,patch(-1)])(gaze,depths(),16,8)
   assert.equal(grid.preview,1)
   assert.equal(grid.short,1)
+  assert.deepEqual(grid.shortGroups,{'2:0:0':1})
+})
+
+test('every coarse sibling group is recorded, including both sides of the origin',()=>{
+  const measure=scan([patch(-1,-1),patch(0,-1)])
+  const grid=measure(gaze,new Float32Array(32*8).fill(120),32,8)
+  assert.deepEqual(grid.shortGroups,{'2:-1:0':2,'2:0:0':2})
+  assert.equal(Object.values(grid.shortGroups).reduce((a,b)=>a+b,0),grid.short)
+  const clear=measure(gaze,depths().fill(0),16,8)
+  assert.equal(clear.shortGroups,undefined)
+  assert.deepEqual(measure(gaze,depths(),16,8).shortGroups,{'2:-1:0':1,'2:0:0':1})
 })
