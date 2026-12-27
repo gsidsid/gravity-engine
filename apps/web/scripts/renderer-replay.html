@@ -172,13 +172,13 @@ function choose(index,i){
  label($('counts'),[r.summary.travel+' in flight',r.summary.underGround+' below terrain',(r.summary.events['black block']||0)+' black block alerts',r.summary.errors.length+' browser errors'].join(' · '))
  const delivery=r.summary.delivery
  $('legs').replaceChildren()
- label($('startup'),delivery&&r.params.realtime?'First control '+fmt(delivery.startMs/1000,2)+' s · '+fmt(delivery.budget,1)+' ms budget · Select a section to jump to its longest hold':'')
+ label($('startup'),delivery&&r.params.realtime?'First control '+fmt(delivery.startMs/1000,2)+' s · '+(delivery.pixels?'Image and scene checks':'Scene checks only')+' · '+fmt(delivery.budget,1)+' ms budget · Select a section to jump to its longest hold':'')
  if(r.params.realtime)for(const part of delivery?.phases??[]){
    const button=add($('legs'),'button','')
    add(button,'b',part.name)
    add(button,'span',fmt(part.ms/1000,1)+' s of flight')
-   add(button,'strong',fmt(part.observedOnBudget*100,1)+'%')
-   add(button,'span','on time, unflagged')
+   add(button,'strong',fmt(part.unflaggedOnTime*100,1)+'%')
+   add(button,'span','time without a late or flagged frame')
    const flag=add(button,'span',fmt(part.incompleteMs/1000,2)+' s flagged')
    if(part.incompleteMs)flag.className='flag'
    add(button,'span','p95 '+fmt(part.p95,0)+' ms · max '+fmt(part.longest,0)+' ms')

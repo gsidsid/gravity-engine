@@ -260,3 +260,23 @@ test('a smooth orbit cannot dilute an incomplete low pass or a freeze at re-entr
   close(d.phases.reduce((t,p)=>t+p.missedMs,0),d.flaggedOrLateMs)
   close(d.phases.reduce((t,p)=>t+p.incompleteMs,0),d.incompleteMs)
 })
+
+test('a context reset, missed picture and slow submission each lose the whole interval', () => {
+  const frames=[0,12,2012,2030,2070,2090].map((ms,frame)=>({
+    ms, frame, at:frame-1, active:false, mapped:true, lighting:true, alt:5000
+  }))
+  frames[1].graphicsLost=true
+  frames[2].imageMissing=true
+  const d=delivery(frames,{pixels:true,budget:33})
+  assert.equal(d.checks,'image and scene')
+  assert.equal(d.problems['graphics context lost'].ms,2000)
+  assert.equal(d.problems['missing picture'].ms,18)
+  assert.equal(d.longestBreakMs,2058)
+  assert.equal(d.onTimeMs,32)
+  close(d.unflaggedOnTime,32/2090)
+  close(d.phases[0].unflaggedOnTime,32/2090)
+  const scene=delivery(frames,{budget:33})
+  assert.equal(scene.checks,'scene only')
+  assert.equal(scene.onTimeMs,50)
+  assert.equal(scene.incompleteMs,2000)
+})

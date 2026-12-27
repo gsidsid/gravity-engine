@@ -67,6 +67,14 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
   atlas.width=W*8;atlas.height=H*8
   const contact=atlas.getContext('2d',{alpha:false})
   const telemetry=window.__telemetry={frames,stills,faults,sheets,plates:[]}
+  // A restored device can resume submitting apparently healthy frames.
+  // Charge the interruption to the picture that was still on display.
+  addEventListener('webglcontextlost',e=>{
+    const held=frames.at(-1)
+    if(held)held.graphicsLost=true
+    const losses=telemetry.graphicsLosses??=[]
+    losses.push({ms:performance.now(),frame:held?.frame??null,message:e.statusMessage})
+  },true)
   function saveSheet(){
     sheets.push(atlas.toDataURL('image/jpeg',.925))
     contact.clearRect(0,0,W*8,H*8)
@@ -182,6 +190,7 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
       r.obstacleClearance=origin.altitude+Math.min(path[leg-1].up,path[leg].up)-roof
     }
     const item=submitted={r,anchors,probes}
+    if(pixels)r.imageMissing=true
     frames.push(r)
     if(frames.length===1)telemetry.start=f.describe()
     const groundMatrix=depth&&r.active&&scene?.ground?.getWorldMatrix().m
@@ -229,7 +238,12 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
       data??=screen.getImageData(0,0,W,H).data
       for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=(data[j]*54+data[j+1]*183+data[j+2]*19)>>8
     }
-    if(pixels&&prev)Object.assign(r,score(prev.gray,gray,W,H,last.r,r))
+    if(pixels){
+      // Score even the first visible picture. There is no earlier frame
+      // against which to detect newly missing blocks until the next one.
+      Object.assign(r,score(prev?.gray??gray,gray,W,H,last?.r,r))
+      delete r.imageMissing
+    }
     const reasons=[]
     if(pixels&&prev2){
       const dot=dropped(prev2.gray,prev.gray,gray,W,H)
@@ -323,9 +337,10 @@ async function flight(site,n){
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
     const report=await page.evaluate(()=>window.__telemetry)
     assert(report)
-    if(report.captureError)throw Error(report.captureError)
-    if(buffered)assert(report.frames.every((r,i)=>i===r.frame && r.fenceByMs>=r.ms),
-      'A buffered frame was not delivered')
+    if(report.graphicsLosses?.length)errors.push('Graphics context lost '+report.graphicsLosses.length+' time(s)')
+    if(report.captureError)errors.push(report.captureError)
+    if(buffered&&!report.frames.every((r,i)=>i===r.frame && r.fenceByMs>=r.ms))
+      errors.push('A buffered frame was not delivered')
     const {frames,stills,faults,sheets}=report
     for(const [i,jpeg] of sheets.entries())writeFileSync(join(out,'frames-'+i+'.jpg'),Buffer.from(jpeg.split(',')[1],'base64'))
     report.sheets={total:sheets.length,width:W,height:H,columns:8,rows:8}

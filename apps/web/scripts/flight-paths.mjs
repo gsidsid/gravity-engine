@@ -348,6 +348,7 @@ export function onCourse(path, seconds, hint = 0) {
 // an on-time frame can still contain a visual flaw outside our probes.
 export function issues(f, port, pixels) {
   const faults = []
+  if (f.graphicsLost) faults.push('graphics context lost')
   if (f.active) {
     if (!f.tiles?.covered) faults.push('terrain coverage')
     else if (!f.tiles.focused) faults.push('coarse terrain')
@@ -365,6 +366,7 @@ export function issues(f, port, pixels) {
   if (!f.mapped && (!f.active || f.share > .01)) faults.push('unmapped planet')
   if (!f.lighting) faults.push('incomplete lighting')
   if (pixels) {
+    if (f.imageMissing) faults.push('missing picture')
     if (f.blacks) faults.push('black block')
     if (f.spots?.count >= 4) faults.push('isolated dark pixels')
     if (f.flash) faults.push('flash')
@@ -388,7 +390,7 @@ export function flightIntervals(frames, start, budget) {
     let group = groups.get(name)
     if (!group) {
       group = {name, from:f.frame, count:0, ms:0, problems:{}, firstIssue:null, incompleteMs:0,
-        overBudgetMs:0, missedMs:0, longest:0, worst:f.frame, intervals:[]}
+        overBudgetMs:0, missedMs:0, onTimeMs:0, longest:0, worst:f.frame, intervals:[]}
       groups.set(name,group)
     }
     group.count++
@@ -405,11 +407,15 @@ export function flightIntervals(frames, start, budget) {
       group.incompleteMs += ms
       for (const key of f.issues) group.problems[key] = (group.problems[key] ?? 0)+ms
       group.missedMs += ms
-    } else group.missedMs += excess
+    } else {
+      group.missedMs += excess
+      if (ms <= budget) group.onTimeMs += ms
+    }
   }
   return Array.from(groups.values(),({intervals,...group})=>{
     intervals.sort((a,b)=>a-b)
     return {...group, p95:intervals[Math.ceil(intervals.length*.95)-1],
+      unflaggedOnTime:group.ms>0?group.onTimeMs/group.ms:null,
       observedOnBudget:group.ms>0?1-group.missedMs/group.ms:null}
   })
 }
@@ -418,6 +424,7 @@ export function flightIntervals(frames, start, budget) {
 // contributing one sample instead of all the pictures it failed to show.
 export function delivery(frames, {port=false, pixels=false, budget=1000/30}={}) {
   const problems = {}, times = []
+  let onTimeMs = 0, breakMs = 0, longestBreakMs = 0
   let lost = 0, missed = 0, longestGap = 0, gap = 0, farthest = 0, delivered = 0
   let longestStall = 0, longestStallFrame = null, incomplete = 0, late = 0
   const first = frames.findIndex(f => f.at >= 0)
@@ -447,18 +454,28 @@ export function delivery(frames, {port=false, pixels=false, budget=1000/30}={}) 
     const dt = f.ms - previous.ms
     times.push(dt)
     if (dt > longestStall) { longestStall = dt; longestStallFrame = f.frame }
-    if (dt > budget + 0.5) late++
+    if (dt > budget) late++
     const distance = (f.metresTravelled ?? 0) - (previous.metresTravelled ?? 0)
     farthest = Math.max(farthest,distance)
-    // Cap credit at one budget for every presented picture, and deduct
-    // time showing an incomplete image. No double counting on a stall.
+    // Assign each interval to the image actually held. If that picture
+    // was suspect OR the next submission was late, the entire interval
+    // fails. Keep capped time below for backwards-compatible comparisons.
+    if (!previous.issues.length && dt <= budget) {
+      onTimeMs += dt
+      breakMs = 0
+    } else {
+      breakMs += dt
+      longestBreakMs = Math.max(longestBreakMs,breakMs)
+    }
     if (previous.issues.length) missed += dt
     else missed += Math.max(0, dt - budget)
-    if (!f.issues.length && dt <= budget + .5) delivered++
+    if (!f.issues.length && dt <= budget) delivered++
   }
   times.sort((a,b)=>a-b)
   const q = p => times[Math.max(0,Math.ceil(p*times.length)-1)] ?? null
-  return { budget, pixels, phases:flightIntervals(frames,start,budget), frames: times.length + 1, startMs: begin, elapsedMs: span,
+  return { budget, pixels, checks:pixels?'image and scene':'scene only', onTimeMs, longestBreakMs,
+    unflaggedOnTime:span>0?onTimeMs/span:null,
+    phases:flightIntervals(frames,start,budget), frames: times.length + 1, startMs: begin, elapsedMs: span,
     p50Ms: q(.5), p95Ms: q(.95), p99Ms: q(.99), longestStall, longestStallFrame,
     farthest, late, incomplete, incompleteMs: lost, longestIncompleteMs: longestGap, problems,
     rawFps: span > 0 ? 1000 * times.length/span : null, delivered,
