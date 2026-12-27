@@ -143,7 +143,7 @@ const packed = Array.from({ length: surveyLevel(true) + 1 }, (_, level) => {
 })
 const sample = (key) => decode(packed[key.level], key, () => 0)
 
-function replay(t, cuts = [], ledger, terrain = sample, survey) {
+function replay(t, cuts = [], ledger, terrain = sample, survey, lens) {
   const engine = new NullEngine()
   const scene = new Scene(engine)
   const root = new TransformNode('terrain', scene)
@@ -171,6 +171,8 @@ function replay(t, cuts = [], ledger, terrain = sample, survey) {
     cuts,
     ledger,
     survey,
+    undefined,
+    lens,
   )
   const eye = new Vector3(32, 410, 96)
   const answer = (k) => {
@@ -200,6 +202,24 @@ function replay(t, cuts = [], ledger, terrain = sample, survey) {
   })
   return { eye, tiles, queue, answer, scene, requested, coverage, engine, root }
 }
+
+test('launch readiness follows the mesh drawn under the lens before distant work settles', (t) => {
+  const floor = key => decode(packed[Math.max(0, key.level)], key, () => 0)
+  for (const [height, required] of [[236, 2], [560, 4], [1020, 8]]) {
+    const { tiles, eye, queue, answer } = replay(t, [], 'atlas', floor, undefined, () => .002)
+    eye.y = height
+    for (let i = 0; i < 128; i++) {
+      tiles.update(eye)
+      const s = tiles.stats
+      assert.equal(s.lensReady, s.focused && s.metres <= required)
+      if (s.lensReady) break
+      for (const key of queue.slice(0, 4)) answer(key)
+    }
+    assert.equal(tiles.stats.metres, required)
+    assert.ok(tiles.stats.lensReady)
+    assert.ok(!tiles.stats.settled)
+  }
+})
 
 test('water needs a complete height atlas and a dry footprint on the surface in use', (t) => {
   const { eye, tiles, queue, answer } = replay(t, [], 'atlas')

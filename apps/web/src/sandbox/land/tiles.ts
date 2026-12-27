@@ -557,7 +557,7 @@ export function createTiles(
   // Ordinary 8 m coverage takes precedence, even in a backlog. Refine
   // complete families only, with a small allowance for the ground ahead.
   // Old meshes stay visible throughout a retreat or a missed prediction.
-  let resolution = 0, metres = 0, four = 0, two = 0
+  let resolution = 0, metres = 0, four = 0, two = 0, lensReady = false
   function refine(base: Node[], eye: Vector3) {
     if (!(resolution > 0)) return base
     const { four, two } = nearby(resolution)
@@ -780,12 +780,23 @@ export function createTiles(
     // A retreat retains the old fine mesh until its last vertex lies on
     // the coarser triangle. Reserve those slots before looking ahead.
     four = two = metres = 0
+    lensReady = false
     for (const n of next) {
       if (n.used !== frame) active++
       if (n.level === -1) four++
       if (n.level === -2) two++
-      if (Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z)
+      if (Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z) {
         metres = spacing(n.level)
+        // The ordinary focus test ends at 8 m. Read the actual mesh under
+        // the eye for the first picture, including both close levels. Never
+        // wait for an impossible refinement beyond the contact lattice.
+        lensReady = focused && !n.provisional && (n.level > 0
+          ? distance(n, eye) >= detail * n.size
+          : !(resolution > 0) || n.level <= finest ||
+          !supported(n.level, n.x, n.z, !!survey?.port) ||
+          distance(n, eye) > (n.level === 0 ? nearby(resolution).four : nearby(resolution).two)
+        )
+      }
     }
     for (const n of shown) if (!next.has(n)) n.mesh?.setEnabled(false)
     for (const n of next) if (!shown.has(n)) n.mesh?.setEnabled(true)
@@ -960,6 +971,7 @@ export function createTiles(
         moving: morph.moving,
         covered,
         focused,
+        lensReady,
         settled: covered && !demand,
       }
     },
@@ -976,7 +988,7 @@ export function createTiles(
       morph.dispose()
       eases.clear()
       wanted.length = plan.length = later.length = 0
-      covered = focused = false
+      covered = focused = lensReady = false
       waiting = prefetch = 0
       grid?.dispose()
       engine._releaseBuffer(index)
