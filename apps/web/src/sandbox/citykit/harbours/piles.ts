@@ -117,5 +117,5 @@ function jack(d:Yard,x:number,z:number,r:number,b:number,y:number){
   const center=(b+y-10)*.5
   box(rib,x,center,z+.75*r,.48*r,y-b-207,.12*r)
   box(d.feature,x,center,z+.806*r,.127*r,y-b-215,.03*r)
-  if(mid)intake(d,x,b+52,z+.984*r,r*1.073,28,10)
+  if(mid)intake(d,x,b+52,z+.984*r-.91,r*1.073,28,10)
 }

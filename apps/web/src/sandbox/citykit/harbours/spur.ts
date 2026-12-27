@@ -21,7 +21,7 @@ const glacier=metal.optic(0xbce6e4)
 // The gap at the inside elbow preserves the +1645,-242 landing shaft.
 export function spur(book:Book){
   book('east berth',[
-    interval(530,2074,-911,-459,107,191),
+    interval(530,2074,-911,-457,107,191.37),
     interval(567,1472,-876,-468,-5,112),
     interval(624,1246,-810,-505,-94,0),
     interval(540,1260,-902,-679,190,351),
@@ -32,10 +32,11 @@ export function spur(book:Book){
     interval(1975,2050,-822,-511,188,350),
   ],walk)
   book('customs settlement',[
-    interval(891,1541,-534,130,6,184),
-    interval(932,1514,-471,128,-87,22),
-    interval(928,1391,-420,81,181,322),
-    interval(963,1227,-397,34,316,582),
+    interval(891,1342,-534,131,6,184),
+    interval(1325,1541,-512,-33,-87,171),
+    interval(932,1341,-471,128,-87,22),
+    interval(928,1340,-420,81,181,322),
+    interval(960,1230,-397,34,316,582),
     interval(980,1182,-359,-113,574,653),
     interval(1220,1364,-366,-100,315,380)
   ],customs)
@@ -54,8 +55,8 @@ function walk(d:Yard){
   pad(d,1300,-684,1534,443,165.2,191,44,pewter,1.14)
   for(let i=0;i<7;i++){
     const x=614+i*221
-    box(ink,x,144,-459.72,132,28.17,1.41)
-    box(i%4===1?lamp:d.light,x,146,-459.155,109,3.81,.28)
+    box(ink,x,144,-459.28,132,28.17,1.69)
+    box(i%4===1?lamp:d.light,x,146,-458.49,109,3.81,.51)
   }
   // Bridge interiors between the transfer girders. Light from the sky
   // reaches the floor through the two rows of open 45 degree knees.
@@ -77,7 +78,7 @@ function walk(d:Yard){
       const x=i%2===1?p:p+129,q=i%2===1?x+129:x-129
       t.beam(i===4||i===0?d.spine:pewter,[x,211,z],[q,340,z],26,55,2)
       t.beam(weld,[x,211,z+s*27.3],[q,340,z+s*27.3],12,5,1.2)
-      box(d.service,p+2,272,z,23,142,53,1.49)
+      box(d.service,p+2,272,z,22.42,142,53,1.49)
       box(ink,p+2,269,z+s*26.87,16,109,1.87)
       box(i%2?glacier:lamp,p+2,265,z+s*27.71,2.87,43,1.37)
       if(mid)for(const k of [231,318]){
@@ -129,36 +130,44 @@ function walk(d:Yard){
 const ironFloor=metal.asphalt(0x555957)
 function customs(d:Yard){
   const {mid,fine,box}=d
-  pad(d,1223,-193.5,582,555,-87,14,51,cast,2.66)
-  pad(d,1216,-202,650,664,6,146,73,d.spine,4.57)
-  pad(d,1217,-202,637,648,143,164,68,ink,2.51)
-  pad(d,1213,-202,624,639,162,183,67,pewter,1.74)
-  slab(d,[1218,76,462,116,36],127.68,129.2,d.glass,.39)
+  pad(d,1136.5,-181,409,580,-87,14,41,cast,2.66)
+  pad(d,1116.5,-202,451,664,6,146,63,d.spine,4.57)
+  pad(d,1118,-202,437,648,143,164,58,ink,2.51)
+  pad(d,1114,-202,424,639,162,183,57,pewter,1.74)
+  // The projecting customs head is clipped back for the lower helipad.
+  pad(d,1436,-271,210,476,-86,133,29,d.spine,1.32)
+  pad(d,1435,-270,196,453,132,160,19,mica,1.22)
+  for(let i=0;i<4;i++){
+    const z=-441+i*114
+    pad(d,1435,z,133,93,158,166,18,ink,1.12)
+    for(let j=-3;j<=3;j++)box(weld,1435+j*16,166,z,9.66,3.9,71.23)
+  }
+  slab(d,[1117,76,326,116,23],129.17,130.12,d.glass,.32)
   for(const s of sides){
     // Cope panels above the underside vent, visible from the city.
     for(let i=0;i<6;i++){
-      const x=1218+s*(18+i*38)
-      box(i%4?ironFloor:d.lip,x,78,128.73,18,i===5?64:95,2.21)
-      box(i%5?d.dim:lamp,x,64,129.7,1.91,31,.56)
+      const x=1117+s*(13+i*24)
+      box(i%4?ironFloor:d.lip,x,78,129.86,15,i===5?64:95,2.21)
+      box(i%5?d.dim:lamp,x,64,130.81,1.91,31,.31)
       if(mid)for(let j=0;j<4;j++)
-        box(weld,x,52+j*15,129.63,16,2.84,.71)
+        box(weld,x,52+j*15,130.86,13,2.84,.27)
     }
   }
 
   // Cold stores, bounded in plan by an offset upper terrace. Passenger
   // rooms face the inside edge, while the far edge holds extraction.
-  pad(d,1159.5,-174,463,492,181,299,58,mica,2.36)
-  pad(d,1158,-178,449,475,297,321,55,ironFloor,1.56)
+  pad(d,1134,-174,412,492,181,299,58,mica,2.36)
+  pad(d,1134,-178,398,475,297,321,55,ironFloor,1.56)
   for(let i=0;i<3;i++){
-    const x=1042+i*118
-    stack(d,x,71.75,206,288,102,5,i+4)
-    box(d.lip,x,197,70,94,9.84,3.82)
+    const x=1030+i*104
+    stack(d,x,71.75,206,288,92,5,i+4)
+    box(d.lip,x,197,72,92,9.84,3.82)
   }
-  pad(d,1292,-233,143,261,318,372,28,d.spine,1.34)
+  pad(d,1292,-233,143,261,318.57,372,28,d.spine,1.34)
   for(let i=0;i<4;i++){
     const z=-314+i*53
     pad(d,1291,z,111,41,371,377,7,cast,.83)
-    for(let j=-1;j<=1;j++)box(stress,xOffset(j),377,z,21,1.84,34)
+    for(let j=-1;j<=1;j++)box(stress,1291+j*30,377,z,21,1.84,34)
   }
   pad(d,1095,-182,264,430,318,562,39,d.spine,3.34)
   pad(d,1095,-184,253,416,559,581,36,pewter,2.29)
@@ -172,11 +181,11 @@ function customs(d:Yard){
   for(const s of sides){
     const x=1095+s*108.5
     pilaster(d,x,20,335,551,37,12.77,d.hull)
-    const v=1095+128*s
+    const v=1095+131*s
     for(let i=0;i<6;i++){
       const z=-338+i*53.65
       box(ink,v,439,z,5.37,201,48)
-      box(i%4===1?verdigris:pewter,v+s*1.74,441,z,4.32,197,26)
+      box(i%4===1?verdigris:pewter,v+s*1.74,441,z,4.32,195.37,26)
       if(mid){
         box(emerald,v+s*3.19,435,z,1.54,138,15)
         for(let j=0;j<7;j++){
@@ -204,4 +213,4 @@ function customs(d:Yard){
 }
 const stress=metal.satin(0x75817a)
 const verdigris=metal.enamel(0x2e5251)
-const xOffset=(j:number)=>1291+j*30
+

@@ -49,13 +49,15 @@ const ironClamp=(j:number)=>j%6===1?wear:carbon
 // Four equalising carriages with twenty flanged wheel assemblies. The
 // outer frame picks up the real axle, leaving a view of the rail beneath.
 function bogie(d:Yard,x:number,z:number) {
-  for(let i=-2;i<=2;i++)wheel(d,x,21.63,z+11.72*i,5.24,true,carbon)
+  // Allow 315 mm between flange tips, including each axle collar.
+  const pitch=12.21
+  for(let i=-2;i<=2;i++)wheel(d,x,21.63,z+pitch*i,5.24,true,carbon)
   for(const s of [-1,1]){
     const t=x+s*4.97
     side(d,webSteel,t,1.74,[[z-30,22.38],[z-26,18.38],[z+26,18.38],
       [z+30,22.38],[z+30,32.5],[z-30,32.5]])
     for(let i=-2;i<=2;i++){
-      const j=z+11.72*i
+      const j=z+pitch*i
       d.t.pipe(wear,[t,21.63,j],[t+s*2.83,21.63,j],2.77,steps(d))
       if(d.mid)d.t.pipe(machined,[t+s*2.66,21.63,j],[t+s*3.23,21.63,j],1.29,steps(d))
     }

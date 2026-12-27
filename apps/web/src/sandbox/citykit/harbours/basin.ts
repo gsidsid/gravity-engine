@@ -20,13 +20,13 @@ export function basin(book:Book) {
   // 574 m wide trench. Sidewalls, bottom, caisson and lifting gear each
   // have their own contact intervals. Keep the yaw clearance at the top.
   book('dock floor',[
-    interval(-1910,-982,-618,410,-385,-341.54),
+    interval(-1910,-982,-618,410,-385,-341.38),
     interval(-1812,-1008,-588,326,-455,-383)
   ],bowl)
   for(const s of sides){
     const x=s<0?-1821:-1070
     book(s<0?'ballast wall':'outlet wall',[
-      interval(x-88,x+88,-618,400,-342,12),
+      interval(x-88.5,x+88.5,-618,400,-342,12),
       interval(x-79,x+79,398,407,-318,-29),
       interval(x-s*95-10,x-s*95+10,-497,361,-342,-11)
     ],d=>abutment(d,x,s))
@@ -36,7 +36,7 @@ export function basin(book:Book) {
     interval(-1683,-1207,-617,-509,36,83)
   ],caisson)
   book('settling bed',[
-    interval(1000,1770,-621,175,-129,-17),
+    interval(1000,1770,-621,176.3,-129,-16.948),
     interval(1032,1742,-610,118,-189,-127),
     interval(986,1001,-105,85,-121,-42)
   ],filtration)
@@ -64,9 +64,9 @@ function filtration(d:Yard){
   }
   for(let i=0;i<5;i++){
     const x=1121+i*132
-    lining(d,x,-78,170,127,52,4,mud,i)
-    box(ink,x,-46.55,172,117,9.27,1.62)
-    box(i===1?d.fire:d.light,x,-47,172.74,92,2.82,.47)
+    lining(d,x,-78,172.7,127,52,4,mud,i)
+    box(ink,x,-46.55,172.78,117,8.34,1.78)
+    box(i===1?d.fire:d.light,x,-47,173.65,92,2.82,.63)
   }
 }
 
@@ -75,7 +75,7 @@ function bowl(d:Yard){
   pad(d,-1410,-131,804,914,-455,-384,41,coal,1.36)
   pad(d,-1446,-109,928,1018,-385,-351,24,d.spine,1.99)
   pad(d,-1446,-109,925,1014,-352,-342,23,mud)
-  prow(d,-1446,-342,399,329,42,4)
+  prow(d,-1446,-342,398,329,42,4)
   for(let i=0;i<17;i++){
     const z=-453+i*51
     paint(d,manganese,-1445,-341.957,z,542,50)
@@ -123,8 +123,8 @@ function abutment(d:Yard,x:number,s:number){
         if(mid)for(let i=0;i<5;i++)box(weld,x1-s*11,-267+i*48,r,15.23,4.41,14.18)
       }
     }
-    box(ink,x+s*86,-181,z,4,256,64)
-    for(const k of sides)box(ore,x+s*85.8,-184,z+k*26,4.37,269,9.83)
+    box(ink,x+s*86.34,-181,z,3.92,256,64)
+    for(const k of sides)box(ore,x+s*86.35,-184,z+k*26,4.26,269,9.83)
   }
 }
 
@@ -132,7 +132,7 @@ function caisson(d:Yard){
   pad(d,-1445.5,-550,579,136,-342,38,14,mud,1.6)
   for(const s of sides){
     const x=-1445+s*132
-    slab(d,[x,-158,264,336,16],-485,-482,iron,1.34)
+    slab(d,[x,-158,264,336,16],-485,-481.63,iron,1.34)
     for(let i=0;i<10;i++){
       const y=-298+i*31.24
       d.box(i%4?d.lip:ore,x,y,-482,231,23,1.98)

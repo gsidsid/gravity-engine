@@ -22,10 +22,10 @@ const daylight=metal.optic(0xbae1de)
 // A slot, rather than a continuous plaza, admits light to the street.
 export function cantilever(book:Book) {
   book('main chord',[
-    interval(-563,559,-1055,-554,48,134),
-    interval(-525,531,-1000,-606,-75,49),
+    interval(-563,559,-1055,-554,48,134.4),
+    interval(-525,531,-1049,-567,-102,49),
     interval(-461,468,-968,-654,-126,-71),
-    interval(-465,439,-1030,-860,133,323),
+    interval(-465,439,-1031,-860,133,323),
     interval(-410,266,-1014,-891,322,376),
   ],trunk)
   book('transit cut',[
@@ -34,18 +34,18 @@ export function cantilever(book:Book) {
     interval(-204,204,-293,-221,-1,41),
   ],neck)
   book('west graving shelf',[
-    interval(-1432,-553,-1295,-503,20,135),
+    interval(-1432,-553,-1295,-496,20,135),
     interval(-1354,-620,-1240,-557,-95,21),
     interval(-1316,-692,-1151,-630,-157,-91),
-    interval(-1265,-711,-503,-264,64,134.4),
-    interval(-1362,-1221,-1044,-497,132,203),
-    interval(-754,-618,-1044,-497,132,203)
+    interval(-1265,-711,-503,-251,64,134.4),
+    interval(-1362,-1218,-1044,-497,132,203),
+    interval(-755,-618,-1044,-497,132,203)
   ],promontory)
   book('carrier slip',[
     interval(-1430,-1227,-1214,-594,133,386),
     interval(-759,-557,-1214,-594,133,386),
     interval(-1399,-580,-1217,-1056,133,421),
-    interval(-1429,-557,-1217,-599,366,454),
+    interval(-1429,-557,-1217,-597,363,454),
     interval(-1345,-581,-1193,-935,445,497),
     interval(-1140,-865,-1193,-919,491,554)
   ],hanger)
@@ -158,8 +158,8 @@ function neck(d:Yard) {
     for(let i=0;i<12;i++)paint(d,i%3?signal:chalk,s*26,.063,-520+i*23,1.82,15)
     if(mid)for(let i=0;i<8;i++){
       const z=-533+i*34
-      box(d.lip,s*89,27.7,z,12.46,49,2.22)
-      box(d.light,s*82.62,23.8,z,1.28,23,1.62)
+      box(d.lip,s*71.74,27.7,z,9.32,49,2.22)
+      box(d.light,s*66.84,23.8,z,1.28,23,1.62)
     }
   }
   pad(d,0,-336,271,200,29,40,10,d.hull,1.42)
@@ -176,9 +176,10 @@ function promontory(d:Yard){
   pad(d,-993,-900,870,788,107.44,134,57,deck,2.8)
   // The carrier bed advances between the sidewalls of the gantry.
   pad(d,-988,-401,554,274,64,124,41,d.spine,1.42)
-  pad(d,-988,-399,541,266,123.53,134,39,deck)
-  track(d,-988,134,-1045,-292,211,1)
-  prow(d,-988,134,-264,221,68,3)
+  pad(d,-988,-399,541,266,123.53,133.986,39,deck)
+  track(d,-988,134,-1045,-510,211,1)
+  track(d,-988,133.986,-510,-292,211,1)
+  prow(d,-988,134,-266,221,68,3)
   for(const s of sides){
     const x=-989+s*302
     pad(d,x,-745,118,445,133,159,9,iron,.74)
@@ -217,7 +218,7 @@ function hanger(d:Yard){
       }
     }
   }
-  pad(d,-989.5,-1150.5,819,133,133,414,31,iron)
+  pad(d,-989.5,-1150.5,819,132,133.51,414,31,iron)
   // Interrupted locking seam on the rear shutter. Nothing runs across
   // the free carrier floor above the approach marks.
   slab(d,[-988,244,467,218,[8,8,38,38]],-1087,-1073,ink,2.62,weld)

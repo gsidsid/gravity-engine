@@ -142,7 +142,7 @@ function strips() {
 // Draw the two facets of a fractured bedding plane with the same
 // vertex normal along the shared diagonal. Interrupt the highlight at
 // an actual break. Uncut rock carries no manufactured panel channels.
-function fracture(d:Yard,a:V,b:V,c:V,e:V,key:number) {
+export function fracture(d:Yard,a:V,b:V,c:V,e:V,key:number) {
   const n=unit(cross(sub(b,a),sub(c,a)))
   const m=unit(cross(sub(c,a),sub(e,a)))
   const merge=dot(n,m)>.68,mid=merge?unit(add(n,m)):n

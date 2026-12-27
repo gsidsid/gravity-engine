@@ -1,4 +1,4 @@
-name: Capital checkup study
+name: Capital pillars study
 on:
   workflow_dispatch:
 permissions:
@@ -78,7 +78,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: checkup-${{ matrix.mission }}
+          name: pillars-${{ matrix.mission }}
           retention-days: 2
           path: |
             apps/web/src/sandbox/urban/admiralty/anchorages.json
