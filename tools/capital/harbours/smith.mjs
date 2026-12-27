@@ -93,7 +93,13 @@ for(const lod of [0,1,2]) {
   // contact.mjs expects a support datum of zero. Translate its input
   // consistently so elements above the negative shelf are still checked.
   const lift=(v,i)=>i%3===1?v-slab:v
-  const loose=islands({pos:g.pos.map(lift),idx:g.idx},parts.map(a=>({...a,low:a.low.map(lift),high:a.high.map(lift)})))
+  const groups=islands({pos:g.pos.map(lift),idx:g.idx},parts.map(a=>({...a,low:a.low.map(lift),high:a.high.map(lift)})))
+  // Thin paint and face letters are deliberately depth biased off a
+  // solid wall. Validate their supporting projection independently.
+  const printed=a=>a.method==='face'&&a.low[1]===a.high[1]&&parts.some(b=>
+    b!==a&&b.high[1]>b.low[1]&&b.high[1]<=a.low[1]&&a.low[1]-b.high[1]<=.41&&
+    [0,2].every(k=>a.low[k]>=b.low[k]&&a.high[k]<=b.high[k]))
+  const loose=groups.filter(row=>!row.every(printed))
   if(hits.length)fail(lod,'overlap',hits.length,hits.slice(0,64))
   if(loose.length)fail(lod,'detached',loose.length,loose.slice(0,50).map(group=>[group.length,label(group[0])]))
   const {pos:p,norm:n,idx,uv}=g,points=[],defects=new Set()
