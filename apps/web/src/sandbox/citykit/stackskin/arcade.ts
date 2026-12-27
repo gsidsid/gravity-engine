@@ -55,10 +55,12 @@ export function arcadeFront(s:Address, grid:Grid, z:number, soffit:number, hood:
   g.g.face(opening(-edge,edge,soffit,hood,z),s.ice ? p.rib : p.frame,Z)
   mezzanine(s,grid,z,hood,curb)
   const wall=span-1.622
-  g.sheet(tile.door,style.shadow,opening(-wall,wall,0,soffit,z),Z)
+  g.sheet(tile.door,style.shadow,opening(-2.17,2.17,0,3.417,z),Z)
+  g.g.face(opening(-2.17,2.17,3.417,soffit,z),p.frame,Z)
   for(const side of sides) {
     const l=side<0 ? -span : wall
     g.g.face(opening(l,l+1.622,0,soffit,z),style.pier,Z)
+    g.sheet(tile.glazing,style.shadow,opening(side<0 ? -wall : 2.17,side<0 ? -2.17 : wall,0,soffit,z),Z)
     for (let k=0;k<bays;k++) {
       const x=side*(span+width*(k+.5))
       const service=shutter(side,k)
@@ -104,7 +106,7 @@ export function arcade(s:Address,x:number,end:boolean,soffit:number) {
   const center=end ? -.533*Math.sign(x) : 0
   block(p.dark,center,face+.127,.284,.274,1.42,2.735)
   block(s.paper,center,face+.263,.112,.047,1.769,2.591)
-  block(s.accent,0,.164,1.911*a,1.634,cap+.119,cap+.217)
+  block(s.accent,0,.156,1.911*a,1.664,cap+.119,cap+.217)
   if(end)for(const sign of sides) {
     const q=a*.667*sign
     block(p.rib,q,.852,.292,.148,.149,.447)

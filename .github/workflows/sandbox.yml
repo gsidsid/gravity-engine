@@ -27,4 +27,4 @@ jobs:
           npm ci --prefix apps/web
       - name: plant.mjs
         if: success() || failure()
-        run: node tools/capital/stackskin/plant.mjs
+        run: node tools/capital/stackskin/plant.mjs --street

@@ -3,7 +3,7 @@ import { flank } from '../flanks'
 import { stackBays } from '../promenade/openings'
 import { rearLane } from '../estates/rear'
 import { tile } from '../../port/kit'
-import { type V, X, Y, Z } from '../../vessel/geometry'
+import { type V, Y, Z } from '../../vessel/geometry'
 import { type Address, down } from './frame'
 import { vestibule, shop, lantern } from './street'
 

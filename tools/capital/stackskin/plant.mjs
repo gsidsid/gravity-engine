@@ -1,5 +1,5 @@
 // Remote Node 24. Only the named roof and street parts, no world or scene.
-// From repository root: node .local/citykit/stackskin/plant.mjs [52 58 ...]
+// From repository root: node .local/citykit/stackskin/plant.mjs [--street] [52 58 ...]
 import { Works, library } from '../terrace/load.mjs'
 import { capture } from '../terrace/check.mjs'
 import { skins } from '../terrace/skins.mjs'
@@ -15,7 +15,10 @@ const { aprons, auxiliary } = await library('stackskin/works.ts')
 const { buildingWorks } = await library('fabric/surfaces.ts')
 const { Y } = await library('../vessel/geometry.ts')
 const { tile } = await library('../port/kit.ts')
-const args = process.argv.slice(2).map(Number)
+const streets = process.argv.includes('--street')
+const street = streets ? await library('stackskin/arcade.ts') : null
+const gridFor = streets ? (await library('../urban/promenade/openings.ts')).stackBays : null
+const args = process.argv.slice(2).filter(a=>a!=='--street').map(Number)
 const families = args.length ? args : Array.from({length:16},(_,i)=>52+i)
 const climates = ['alpine','ice','badlands']
 const names = ['distant','street','close']
@@ -25,7 +28,7 @@ const mark = x=>+x.toFixed(5)
 const label = p=>p.method+' '+p.low.map((v,i)=>mark((v+p.high[i])/2)).join(',')
 let signs=0, plots=0, openings=0, bad=0, padClear=Infinity, walk=Infinity
 function report(tag,...issues){
-  if(++bad<=25)console.log(tag,...issues)
+  if(++bad<=150)console.log(tag,...issues)
   process.exitCode=1
 }
 function clip(poly,axis,h,sign){
@@ -103,7 +106,7 @@ function measure(s,b,tag,parts,mode){
     if(identity&&ny<0&&[a,b,c].every(v=>Math.abs(v[1]-s.height)<1e-6))
       for(const j of [0,1])areaUnder[j]+=area([a,b,c],identity[j],identity[2],.43)
   }
-  const expected=piers ? piers[0]+piers[5] : s.height
+  const expected=piers ? piers[0]+piers[6] : s.height
   if (winding || wrong || outside>.0002 || Math.abs(top-expected)>.0002)report(tag,{winding,wrong,outside,top,expected})
   if(identity){
     signs+=2
@@ -118,6 +121,62 @@ function measure(s,b,tag,parts,mode){
 function intersects(A,B){
   return ![0,1,2].some(i=>A.high[i]<=B.low[i]||A.low[i]>=B.high[i])
 }
+let gate=Infinity,streetGlass=0,streetLength=0
+function measureStreet({w,s,done},tag){
+  const x=s.u-.398,z=s.v-.193
+  const t=s.g.g, grid=gridFor(s.index,x,s.theme)
+  const {span,bays,width,shutter}=grid
+  const soffit=5.383, hood=soffit+(s.ice?1.771:1.384), curb=s.base-(s.copper?1.73:1.245)
+  const window=s.v-(s.copper?2.97:1.885)
+  const routes=[]
+  if(!s.lod)street.arcadeFront(s,grid,z,soffit,hood,curb)
+  else {
+    // The three existing faces at the soffit and beam tie wall and pier.
+    const q=(y,back)=>[[-x,y,back],[x,y,back],[x,y,z],[-x,y,z]]
+    t.face(q(soffit,s.v-4.337),s.eaves,[0,-1,0])
+    t.face([[-x,hood,z],[x,hood,z],[x,soffit,z],[-x,soffit,z]],s.p.frame,[0,0,1])
+    t.face(q(hood,window),s.deck,Y)
+    street.mezzanine(s,grid,window,hood,curb)
+    for(const sign of [-1,1]){
+      street.arcade(s,sign*span,true,soffit)
+      for(let i=0;i<bays;i++){
+        street.arcade(s,sign*(i===bays-1?x-1.467:span+width*(i+1)),false,soffit)
+        if(shutter(sign,i))routes.push([sign*(span+(i+.5)*width),Math.min(3.38,width*.5-1.048)])
+      }
+    }
+  }
+  const parts=done(), hits=skins(t,parts), loose=islands(t,parts)
+  if(hits.length||loose.length)report(tag,'street',hits.slice(0,2),loose.slice(0,3).map(a=>label(a[0])))
+  for(const a of parts){
+    if(a.low[0]<-s.u||a.high[0]>s.u||a.high[2]>s.v||a.low[1]<-.00001||a.high[1]>s.base+.00001)
+      report(tag,'street bounds',label(a))
+    if(a.low[1]>4.102)continue
+    for(const [center,u] of routes){
+      const margin=Math.max(a.low[0]-center,center-a.high[0])-u
+      gate=Math.min(gate,margin)
+      if(margin<0)report(tag,'shutter',label(a),margin)
+    }
+  }
+  const {idx,pos,norm}=t
+  for(let i=0;i<idx.length;i+=3){
+    const a=idx[i]*3,b=idx[i+1]*3,c=idx[i+2]*3
+    const x=pos[b]-pos[a],y=pos[b+1]-pos[a+1],z=pos[b+2]-pos[a+2]
+    const X=pos[c]-pos[a],Y=pos[c+1]-pos[a+1],Z=pos[c+2]-pos[a+2]
+    const n=(y*Z-z*Y)*norm[a]+(z*X-x*Z)*norm[a+1]+(x*Y-y*X)*norm[a+2]
+    const ay=Math.abs(norm[a+1])
+    if(!(n< -1e-10)||Math.min(ay,Math.abs(1-ay),Math.abs(Math.SQRT1_2-ay))>1e-5)
+      report(tag,'street face',i/3,n,ay)
+  }
+  for(const f of w.faces){
+    const [a,b,c,d]=f.p
+    if(Math.abs(a[0]-d[0])+Math.abs(a[2]-d[2])+Math.abs(a[1]-b[1])+Math.abs(c[1]-d[1])>1e-6)
+      report(tag,'street tilt',f.p)
+    if(d[1]>hood&&[tile.glazing,tile.ribbon].includes(f.id))streetGlass+=Math.abs((b[0]-a[0])*(a[1]-d[1]))
+    openings++
+  }
+  streetLength+=2*x*(curb-hood)
+  record[s.lod].arcade.push(idx.length/3-(s.lod?6:0))
+}
 for(const family of families)for(const theme of climates)for(const lod of [0,1,2]){
   const tag=family+' '+theme+' '+lod
   const batch=()=>{
@@ -126,6 +185,7 @@ for(const family of families)for(const theme of climates)for(const lod of [0,1,2
     return {w,s,done}
   }
   const {s,done}=batch()
+  if(streets)measureStreet(batch(),tag)
   const crown=s.masses.map(m=>block(s,m)).find(b=>b.crown)
   roof(crown)
   measure(s,crown,tag+' crown',done(),'crown')
@@ -150,5 +210,6 @@ for(const family of families)for(const theme of climates)for(const lod of [0,1,2
 }
 const range=a=>!a.length?'-':Math.min(...a)+'-'+Math.max(...a)+' avg '+Math.round(a.reduce((a,b)=>a+b,0)/a.length)
 for(const [i,r] of record.entries())console.log(names[i],'crown',range(r.crown),'secondary',range(r.terrace),'street',range(r.arcade))
+if(streets)console.log({minimumGateMargin:mark(gate),mezzanineGlass:mark(streetGlass/streetLength)})
 console.log({crowns:families.length*9,plots,signs,openings,minimumPadClearance:mark(padClear),minimumApronInset:mark(walk),bad})
 if(!args.length)deepStrictEqual([plots,signs],[81,108])

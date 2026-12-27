@@ -97,7 +97,7 @@ function scrubber(r: Workshop,w:number,d:number,h:number,n:number) {
     if(fine){
       block(bronze,0,dz+rad*1.139,(n-1)*pitch+rad*.699,.106,y+.29,y+.448)
       for(const s of sides)
-        block(steel,s*(n-1)*pitch,dz+rad*1.137,.103,.126,head-.038,y+.393)
+        block(steel,s*(n-1)*pitch*.5,dz+rad*1.137,.103,.126,head-.038,y+.393)
     }
   }
 }
