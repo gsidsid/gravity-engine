@@ -423,7 +423,10 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
   }
-  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry) : undefined
+  // Share of wood on the ground, the fourth of each corner.
+  const wood = new Float32Array(hire ? climate.length >> 2 : 0)
+  for (let k = 0; k < wood.length; k++) wood[k] = climate[4 * k + 3]
+  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry, { axis: data.axis, south: data.south ?? data.axis, wood }) : undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root
@@ -741,7 +744,7 @@ export function* stands(
       }
       const lens = scene.activeCamera!
       const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
-      wild?.update(x, y, z, lens.getDirection(ahead), cone)
+      wild?.update(x, y, z, lens.getDirection(ahead), cone, canopyOf(scene).laden.w)
       const low = () => {
         if (!below) return
         // More time after a jump, when hundreds of squares are missing.

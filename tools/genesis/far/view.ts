@@ -246,7 +246,7 @@ materials.push(earth)
 
 far.last()
 
-export type Shot = { eye: [number, number, number]; at: [number, number, number]; fov?: number; frames?: number; only?: number; wind?: number; time?: number; bare?: boolean; jet?: [number, number, number]; laden?: number; cost?: boolean }
+export type Shot = { eye: [number, number, number]; at: [number, number, number]; fov?: number; frames?: number; only?: number; wind?: number; time?: number; bare?: boolean; jet?: [number, number, number]; laden?: number; /** Metres of snow on the ground. */ snow?: number; cost?: boolean }
 let count = 0
 async function shoot(s: Shot) {
   await drawn()
@@ -275,14 +275,14 @@ async function shoot(s: Shot) {
   near.sort((a, b) => a.far - b.far)
   const ready = () => near.slice(0, slots).every((n) => close.has(n.id)) && !far.stats.waiting && !far.stats.sorting
   const t = performance.now()
-  far.update(eye.x, eye.y, eye.z, gaze, cone)
+  far.update(eye.x, eye.y, eye.z, gaze, cone, s.snow)
   while (true) {
     close.want(near)
     if (ready() || performance.now() - t > 40000) break
     await new Promise((r) => setTimeout(r, 15))
   }
   close.show(near.map((n) => n.id))
-  far.update(eye.x, eye.y, eye.z, gaze, cone)
+  far.update(eye.x, eye.y, eye.z, gaze, cone, s.snow)
   const w = engine.getRenderWidth(),
     h = engine.getRenderHeight()
   const sum = new Float32Array(w * h * 4),
@@ -305,7 +305,7 @@ async function shoot(s: Shot) {
       m.setMatrix('lens', scene.getTransformMatrix()).setVector3('lensAt', camera.globalPosition).setVector2('frame_', new Vector2(engine.getRenderWidth(), engine.getRenderHeight()))
       m.setVector3('sun', sun).setVector4('prevailing', wind).setFloat('tick', f % 64).setVector2('direction', direction).setVector3('climateAir', climate).setVector3('only', alone)
       air.bind(m as never)
-      m.setVector4('laden', new Vector4(s.laden ?? 0, 0, 0.2, 0)).setVector4('ladenPlace', new Vector4()).setVector4('ladenTone', new Vector4(0.86, 0.885, 0.92, 0.82)).setArray4('ladenScars', new Array(16).fill(0))
+      m.setVector4('laden', new Vector4(s.laden ?? 0, 0, 0.2, s.snow ?? 0)).setVector4('ladenPlace', new Vector4()).setVector4('ladenTone', new Vector4(0.86, 0.885, 0.92, 0.82)).setArray4('ladenScars', new Array(16).fill(0))
     }
     scene.render()
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, bytes)

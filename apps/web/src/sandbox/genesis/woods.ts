@@ -12,7 +12,8 @@ import { few, fullness, levels, most, sides, stalks, type Far, type Tree } from 
 import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, bundles, handover, quadsFrom, standIn, tile } from './farview'
 import { natives, organs, wooded } from './natives'
-import type { Ask } from './order.worker'
+import type { Cover } from './order'
+import type { Answer, Ask } from './order.worker'
 import { sprigmap } from './sprigmap'
 import type { Dryness } from './grove'
 
@@ -29,7 +30,8 @@ const limbRoom = 1536,
 export const forest = (species: number, height: number) => wooded(species, height)
 
 export type Woods = ReturnType<typeof woods>
-export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0) {
+/** `cover`: where the ground is painted as wood, see order.ts. */
+export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0, cover?: Cover) {
   const engine = scene.getEngine() as Engine
   const picture = (data: Uint8Array, w: number, h: number, format: number, mode: number) => {
     const t = new RawTexture(data, w, h, format, scene, false, false, mode, Constants.TEXTURETYPE_UNSIGNED_BYTE)
@@ -70,28 +72,34 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const plots = new RawTexture(plot, across, rows, Constants.TEXTUREFORMAT_RG_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_SHORT)
   plots.name = 'Woods • slots'
   painted.setTexture('records', records).setTexture('plots', plots)
-  const list = new Float32Array(Math.max(1, total)).map((_, i) => i)
+  /** Every tree. How far each stands from a wood comes back from the worker. */
+  let list: Float32Array = new Float32Array(Math.max(1, total)).map((_, i) => i)
   const listed = new Buffer(engine, list, true, 1, false, true)
   canopy.setVerticesBuffer(new VertexBuffer(engine, listed, 'pick', true, false, 1, true, 0, 1, VertexBuffer.FLOAT, false, false))
   canopy.forcedInstanceCount = total
   canopy.setEnabled(total > 0)
   const sorter = new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
-  // The cards shrink to nothing at 3860 m, where the roof of forest.ts has taken over.
-  sorter.postMessage({ trees: places, far: 3900 } satisfies Ask, [places.buffer])
-  const seen = { x: Infinity, y: 0, z: 0, gx: 0, gy: 0, gz: 0, cone: 0 }
+  // Each tree has shrunk to nothing where order.ts leaves it out.
+  sorter.postMessage({ trees: places, cover, far: 3900 } satisfies Ask, [places.buffer])
+  const seen = { x: Infinity, y: 0, z: 0, gx: 0, gy: 0, gz: 0, cone: 0, snow: 0 }
   let sorting = false
   const margin = 0.35
-  sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer>>) => {
+  sorter.onmessage = ({ data: { all, list: data } }: MessageEvent<Answer>) => {
+    if (all?.length) {
+      list = all
+      if (canopy.forcedInstanceCount === total) listed.updateDirectly(list, 0, undefined, true)
+    }
+    if (!data) return
     sorting = stats.sorting = false
     listed.updateDirectly(data, 0, undefined, true)
     canopy.forcedInstanceCount = stats.drawn = data.length
     canopy.setEnabled(data.length > 0)
   }
-  function sort(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
+  function sort(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, snow: number) {
     if (sorting || !total) return
     const turned = Math.acos(Math.min(1, gaze.x * seen.gx + gaze.y * seen.gy + gaze.z * seen.gz)) + Math.max(0, cone - seen.cone)
-    if (Math.hypot(seen.x - x, seen.y - y, seen.z - z) < 12 && turned < 0.12) return
-    Object.assign(seen, { x, y, z, gx: gaze.x, gy: gaze.y, gz: gaze.z, cone })
+    if (Math.hypot(seen.x - x, seen.y - y, seen.z - z) < 12 && turned < 0.12 && Math.abs(seen.snow - snow) < 0.003) return
+    Object.assign(seen, { x, y, z, gx: gaze.x, gy: gaze.y, gz: gaze.z, cone, snow })
     // After a cut to another view the list is of no use: draw all for a moment.
     if (turned > margin) {
       listed.updateDirectly(list, 0, undefined, true)
@@ -99,7 +107,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       canopy.setEnabled(true)
     }
     sorting = stats.sorting = true
-    sorter.postMessage({ eye: { x, y, z, gaze: { x: gaze.x, y: gaze.y, z: gaze.z }, cone: cone + margin } } satisfies Ask)
+    sorter.postMessage({ eye: { x, y, z, gaze: { x: gaze.x, y: gaze.y, z: gaze.z }, cone: cone + margin, snow } } satisfies Ask)
   }
   const touched = new Set<number>()
 
@@ -326,14 +334,15 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     material,
     meshes: rings.map((r) => r.mesh),
     stats,
-    /** Camera on the site chart, its direction, and half its widest angle. */
-    update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
+    /** Camera on the site chart, its direction, half its widest angle, and the
+     * depth of the snow in metres. */
+    update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, snow = 0) {
       if (Math.hypot(place.x - x, place.y - y, place.z - z) > 7) {
         Object.assign(place, { x, y, z })
         survey(x, y, z)
         changed = true
       }
-      sort(x, y, z, gaze, cone)
+      sort(x, y, z, gaze, cone, snow)
       const now = [x / 5, y / 5, z / 5, gaze.x * 9, gaze.y * 9, gaze.z * 9, cone * 9].map(Math.round).join()
       if (now === view && !changed) return
       view = now

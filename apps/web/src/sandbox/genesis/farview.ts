@@ -4,6 +4,7 @@ import { airflowGLSL } from '../particles/airflow.ts'
 import { bent, held, highest, levels, loose, sides, tallest, widest } from './far.ts'
 import { smooth } from './exact.ts'
 import { kindsGLSL } from './kinds.ts'
+import { leaving } from './order.ts'
 import { needleOf } from './leafage.ts'
 import { bunches, fields, flecked, lighted } from './leafview.ts'
 import { natives, organs } from './natives.ts'
@@ -547,10 +548,12 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     vertexSource: splice(vertexSource, [
       before('void main(){', kindsGLSL + pushed + 'uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;flat varying float crownBare;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;\n'),
       // Which tree this is comes in, so that the order can change every few steps.
-      ['attribute vec4 origin,detail;', 'attribute float pick;uniform highp sampler2D records;uniform highp usampler2D plots;vec4 origin,detail;vec2 plot;'],
+      ['attribute vec4 origin,detail;', 'attribute float pick;uniform vec4 laden;uniform highp sampler2D records;uniform highp usampler2D plots;vec4 origin,detail;vec2 plot;'],
       ['void main(){', `void main(){
-  int pick_=int(pick+.5);ivec2 at_=ivec2(pick_%${across},pick_/${across});
+  // Behind the point: how far this tree stands from a wood, see order.ts.
+  int pick_=int(pick);ivec2 at_=ivec2(pick_%${across},pick_/${across});
   origin=texelFetch(records,ivec2(at_.x*2,at_.y),0);detail=texelFetch(records,ivec2(at_.x*2+1,at_.y),0);plot=vec2(texelFetch(plots,at_,0).rg);
+  float stay_=1.-smoothstep(${leaving.fade.toFixed(2)},1.,length(cameraPosition.xyz-(world*vec4(origin.xyz,1.)).xyz)/(sqrt(${leaving.from ** 2}.+${leaving.metres ** 2}.*origin.w/(float((uint(pick_)*0x9E3779B1u)>>8)+1.)*16777216.)/max(1e-4,1.-max(fract(pick),sat(laden.w/${leaving.buried})))));
   crownBare=0.;crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;neighbours=vec3(1.);ladenAt=vec3(0.);`],
       ['bool bankGrass=kind>7.5;', `vec4 habit=kindForm[kindAt(kind)];bool genes=kindGrown(kind),tree_=kindTree(kind,origin.w),bankGrass=false;`],
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
@@ -567,7 +570,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
       ['hue=leafTint(kind,seed);', 'hue=genes?kindSere(kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7)),kind,seed):leafTint(kind,seed);'],
       ['wood=barkTint(kind);', 'wood=genes?kindBark[kindAt(kind)]:barkTint(kind);'],
       ['vec2(kind,floor(4.*variety))', 'vec2(genes?4.:kind,floor(4.*variety))'],
-      ['float H=layer<.5&&range>32.?origin.w:0.;', `float H=layer<.5&&range>(plot.y>.5?(crownKind.y<-.5?${handover.open[0].toFixed(1)}:${handover.far[0].toFixed(1)}):32.)?origin.w:0.;`],
+      ['float H=layer<.5&&range>32.?origin.w:0.;', `float H=layer<.5&&range>(plot.y>.5?(crownKind.y<-.5?${handover.open[0].toFixed(1)}:${handover.far[0].toFixed(1)}):32.)?origin.w*stay_:0.;`],
       [
         'p=middle+H*(right*position.x*0.60*full+up*(position.y-.5)*1.20);',
         `float reach=min(${(widest * 1.08).toFixed(3)},reach_*full_*1.62+(genes?.1:.03));
@@ -582,7 +585,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     crownSpan=genes?vec3(${tallest}+${(highest - tallest).toFixed(3)}*top_,0.,${natives.map((k, i) => (k.form === 'fronds' ? `kindAt(kind)==${i}` : '')).filter(Boolean).join('||')}?6.+floor(4.*seed):0.):vec3(${tallest},.5,0.);
     if(genes)crownSpan.y=.5*crownSpan.x;
     float tall=crownSpan.y*length(d.xz)+reach*abs(d.y)+(crownKind.y>.5?.03:.11),broad_=reach+length(bend_);
-    middle.y=landPoint(origin.xyz).y+(crownSpan.y-.022)*origin.w;
+    middle.y=landPoint(origin.xyz).y+(crownSpan.y-.022)*origin.w*stay_;
     crownOwn=vec4(plot,bend_);ladenAt=(world*vec4(landPoint(origin.xyz),1.)).xyz;crownTall=origin.w;
     if(plot.x>.5){
       int slot_=int(plot.x)-1;

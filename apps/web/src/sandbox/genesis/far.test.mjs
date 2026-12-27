@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { boughs, habits, held, levels, most, pack, person, pieces, sides } from './far.ts'
 import { grow } from './grow.ts'
 import { natives } from './natives.ts'
-import { order } from './order.ts'
+import { leaves, lone, order } from './order.ts'
 import { variety } from './variety.ts'
 
 const world = 4101
@@ -77,7 +77,7 @@ test('trees are drawn nearest first, and only those out of the picture are left 
   const eye = { x: 10, y: 5, z: -30, gaze: { x: 0.6, y: 0, z: 0.8 }, cone: 0.6 }, far = 900
   const away = (i) => Math.hypot(trees[i * 4] - eye.x, trees[i * 4 + 1] + 0.5 * trees[i * 4 + 3] - eye.y, trees[i * 4 + 2] - eye.z)
   const all = order(trees, { ...eye, cone: 4 }, far), some = order(trees, eye, far), kept = new Set(some)
-  assert.deepEqual([...all].sort((a, b) => a - b), Array.from({ length: n }, (_, i) => i).filter((i) => away(i) <= far))
+  assert.deepEqual([...all].sort((a, b) => a - b), Array.from({ length: n }, (_, i) => i).filter((i) => away(i) <= Math.min(far, leaves(i, trees[i * 4 + 3]) + 0.5 * trees[i * 4 + 3] + 20)))
   // One step of the sort is less than a hundredth of the way.
   for (let k = 1; k < all.length; k++) assert.ok(away(all[k]) > away(all[k - 1]) - 0.01 * far, `place ${k}`)
   assert.ok(some.length < all.length * 0.35 && kept.size === some.length)
@@ -85,6 +85,27 @@ test('trees are drawn nearest first, and only those out of the picture are left 
     const x = trees[i * 4] - eye.x, z = trees[i * 4 + 2] - eye.z
     if ((x * 0.6 + z * 0.8) / Math.hypot(x, z) > Math.cos(0.55)) assert.ok(kept.has(i), `tree ${i} is missing`)
   }
+})
+test('single trees of a plain stay in view, and most of a wood gives way to the ground', () => {
+  const n = 600, trees = new Float32Array(n * n * 4), axis = [-3200, 0, 3200]
+  for (let i = 0; i < n * n; i++) trees.set([(i % n) * 10 - 3000, 0, Math.floor(i / n) * 10 - 3000, 12], i * 4)
+  // Wood on the ground west of the middle, thinning out to none in the east.
+  const wood = new Float32Array(9)
+  for (let k = 0; k < 9; k++) wood[k] = k % 3 === 2 ? 0 : 1
+  const alone = lone(trees, { axis, south: axis, wood }), eye = { x: 0, y: 5, z: 0, gaze: { x: 0, y: 0, z: 1 }, cone: 4 }
+  const seen = Array.from(order(trees, eye, 9000, alone)), kept = new Set(seen.map(Math.floor))
+  const share = (from, to) => {
+    let all = 0, some = 0
+    for (let i = 0; i < n * n; i++) if (trees[i * 4] >= from && trees[i * 4] < to) { all++; if (kept.has(i)) some++ }
+    return some / all
+  }
+  assert.ok(share(-3000, -2400) < 0.4, `wood ${share(-3000, -2400)}`)
+  assert.ok(share(2900, 3000) > 0.97, `plain ${share(2900, 3000)}`)
+  // None leaves while the paint below it is still thin.
+  for (let i = 0; i < n * n; i++) if (Math.hypot(trees[i * 4], trees[i * 4 + 2]) < 1290) assert.ok(kept.has(i))
+  // Snow buries the crowns that are painted on the ground, so all trees stay.
+  assert.equal(order(trees, { ...eye, snow: 0.05 }, 9000, alone).length, n * n)
+  for (const v of seen.slice(0, 2000)) assert.equal((v % 1) * 8, alone[Math.floor(v)])
 })
 
 test('a distant tree has room for every bend of its trunk and its branches', () => {
