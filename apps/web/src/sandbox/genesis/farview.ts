@@ -1,4 +1,4 @@
-import { canopyGLSL, plantSnowGLSL } from '../light/canopy.ts'
+import { buriedGLSL, canopyGLSL, plantSnowGLSL } from '../light/canopy.ts'
 import { splice, spliced, before } from '../light/splice.ts'
 import { airflowGLSL } from '../particles/airflow.ts'
 import { bent, held, highest, levels, loose, sides, tallest, widest } from './far.ts'
@@ -66,9 +66,9 @@ vec2 airPush(vec3 foot,float tall,float seed){
 export const burden = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', pushed + 'uniform vec4 laden;varying vec3 ladenAt,ladenEye;\n'),
-      // Lying snow covers the foot of a small plant, and all of a low one.
-      ['p+=q*origin.w;', 'p+=q*origin.w;if(origin.w<4.5)p.y-=laden.w;'],
+      before('void main(){', pushed + canopyGLSL + buriedGLSL + 'varying vec3 ladenAt,ladenEye;\n'),
+      // Lying snow buries the foot of a small plant, and all of a low one.
+      ['p+=q*origin.w;', 'if(origin.w<4.5)p.y-=buried(p,origin.w);p+=q*origin.w;'],
       ['h*h*direction*bend;', 'h*h*(direction*bend+habit.z*airPush((world*vec4(p,1.)).xyz,origin.w,seed));'],
       ['  pLocal=p;', '  pLocal=p;ladenAt=(world*vec4(p,1.)).xyz;ladenEye=eye;'],
     ]),
