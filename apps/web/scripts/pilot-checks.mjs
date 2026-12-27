@@ -206,7 +206,8 @@ test('entry succeeds with ablation and terminates early on bare hull failure', a
   assert.equal(shielded.air.on_pad, undefined)
   await reset('entry', { shield: 0 })
   const bare = await pilot(80)
-  assert.ok(!bare.complete && bare.air.failed && bare.craft.state.time_s < 75)
+  // Without a shield a part burns through before the whole hull reaches its limit.
+  assert.ok(!bare.complete && bare.hardware.failed && bare.craft.state.time_s < 75)
 })
 
 test('landing range reports on-pad success only for a braked descent', async () => {
