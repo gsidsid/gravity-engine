@@ -1,4 +1,4 @@
-name: Capital ferrules study
+name: Capital mechanical views
 on:
   workflow_dispatch:
 permissions:
@@ -9,15 +9,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
+  photographs:
     strategy:
       fail-fast: false
       matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
+        mission: ["snowport", "spaceport", "dustport"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 190
+    env:
+      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1152
+      H: 648
+      VIEWS: grand
+      FRAMES: 4
+      HOLD_CAMERA: "1"
+      BOOT_SMALL: "1"
+      PREVIEW_WIDTH: "336"
+      WARDS: "1"
+      WARD_LAST: "10"
+      SCOUT_NEAR: "1"
+      WARD_FIRST: "0"
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,41 +42,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52185161515
+          name: capital-worker
+          path: apps/web/src/pkg
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52185161515
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52172284972
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Load aerodrome
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52186002469
-          name: aerodrome-${{ matrix.mission }}
-          path: aerodrome
-      - name: Service
-        if: success() || failure()
-        shell: bash
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          node tools/capital/harbours/smith.mjs port "$name" > manufacture.txt 2>&1 || echo review-fit
-          node tools/capital/harbours/junctions.mjs "$name" primary > joints.txt 2>&1 || echo review-joints
-      - name: Web
-        if: success() || failure()
+          cd tools/capital
+          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ferrules-${{ matrix.mission }}
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
-            *-feet.json
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2
