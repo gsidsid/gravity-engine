@@ -47,6 +47,26 @@ pub(super) fn reserve(city: &Capital, sky: &mut Grid) -> Result<(), String> {
     Ok(())
 }
 
+// Reserve the foot of the glacial escarpment before granting the first
+// frontage leases. Suspended halls can still span a street. Only the
+// low rock and foundations can occupy a parcel at this stage.
+pub(in crate::planet::settlement::boroughs) fn low_ground(
+    theme: Theme,
+    streets: &mut Grid,
+) -> Result<(), String> {
+    if theme != Theme::Ice {
+        return Ok(());
+    }
+    let (plan, role, _) = drawing(theme)?;
+    let [x, z, rise, c, s] = plan.axis;
+    for &[a, b, u, v, low, _] in anchorage(role)? {
+        if low + rise < 260. {
+            streets.add(Rect { x, z, u, v, c, s }.shift(a, b).expanded(3.), 1.);
+        }
+    }
+    Ok(())
+}
+
 fn drawing(theme: Theme) -> Result<(Gate, usize, Vec<[f64; 5]>), String> {
     let (key, role) = match theme {
         Theme::Ice => ("ice", 2),

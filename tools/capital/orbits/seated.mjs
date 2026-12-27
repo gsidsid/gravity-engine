@@ -103,6 +103,25 @@ const bodies=parts.filter(p=>!anchors.has(p))
 const loose=bodies.filter(p=>!terminals.has(root(p))).map(p=>p.name)
 console.log({bodies:bodies.length,solids,buried,strikes,loose})
 let errors=loose.length+strikes
+// The street cuts may expose short mineral shelves. The bulk profile
+// must still sit directly over the real toe. Measure the convex envelope
+// in 32 directions at the physical terrain intersection, independently
+// from the rectangular collision volumes supplied to the worker.
+const directions=Array.from({length:32},(_,i)=>[Math.cos(i*Math.PI/16),Math.sin(i*Math.PI/16)])
+function expand(bounds,x,z){
+  for(let i=0;i<bounds.length;i++){
+    const [u,v]=directions[i]
+    bounds[i]=Math.max(bounds[i],x*u+z*v)
+  }
+}
+const west=name=>name.startsWith('west spur ')||name==='subglacial teeth 95'
+for(const {name,beds} of buttresses)for(const bed of beds){
+  if(!west(name+' '+bed.seed))continue
+  for(let i=1;i<bed.rows.length;i++){
+    const [y,l,r,b,f]=bed.rows[i],[h,L,R,B,F]=bed.rows[i-1]
+    assert.ok(y>h&&l>=L&&r<=R&&b>=B&&f<=F,'unsupported west course '+bed.seed+' '+i)
+  }
+}
 // Extend only through consecutive courses under this exact x/z. An
 // adjacent outcrop, a break in the stack or an overhang cannot qualify.
 function through(courses,x,z,heel){
@@ -125,6 +144,7 @@ for(const [key,{profile}] of plans){
   assert.ok(footingDepth>0,key+' exposed pier toe '+footingDepth)
   let embed=Infinity, level=Infinity, crown=Infinity, samples=0,headroom=Infinity
   let joins=0,crossings=0,minWidth=Infinity
+  let shelves=0,tagged=0,reach=0,largest=0
   for(const {name,x,z,y,top,current} of footings){
     const grade=floor(x,z),ceiling=through(current,x,z,y)
     headroom=Math.min(headroom,ceiling-grade)
@@ -136,9 +156,19 @@ for(const [key,{profile}] of plans){
   }
   for(const body of bodies){
     let bite=Infinity,high=-Infinity
+    const toe=directions.map(()=>-Infinity),outline=toe.slice()
     for(let i=body.start;i<body.end;i++){
       const x=g.pos[3*i],y=g.pos[3*i+1],z=g.pos[3*i+2],grade=floor(x,z)
       high=Math.max(high,y-grade)
+      if(y>terrain(x,z)){
+        expand(outline,x,z)
+        if(west(body.name)&&Math.abs(g.uv[2*i+1]+72.125)<.01) {
+          assert.equal(g.finish[2*i+1],74)
+          assert.equal(g.uv[2*i],-1.125)
+          tagged++
+          if(g.norm[3*i+1]>.58)shelves++
+        }
+      }
       // Include each inclined toe and the common centre at the datum.
       if(y>body.low[1]+13.01)continue
       level=Math.min(level,grade)
@@ -159,6 +189,7 @@ for(const [key,{profile}] of plans){
           else hi=mid
         }
         const [x,y,z]=lo
+        expand(toe,x,z)
         assert.ok(Math.abs(distance(lo))<.002,body.name+' crossing')
         assert.ok(body.courses.some(([a,b,u,v,h,t])=>Math.abs(x-a)<=u+1e-5&&
           Math.abs(z-b)<=v+1e-5&&y>=h-1e-5&&y<=t+1e-5),body.name+' outside book')
@@ -167,6 +198,13 @@ for(const [key,{profile}] of plans){
       }
     }
     const width=Math.min(r-l,f-b)
+    const extension=Math.max(0,...outline.map((v,i)=>v-toe[i]))
+    if(west(body.name)) {
+      reach=Math.max(reach,extension)
+      largest=Math.max(largest,width)
+      console.log(key,body.name,'grade width',+(r-l).toFixed(2),+(f-b).toFixed(2),'ledge',+extension.toFixed(2))
+      if(extension>18)errors++
+    } else if(extension>40)console.log(key,body.name,'rear or east shelf',+extension.toFixed(2))
     minWidth=Math.min(width,minWidth)
     embed=Math.min(embed,bite)
     crown=Math.min(crown,high)
@@ -175,7 +213,8 @@ for(const [key,{profile}] of plans){
       errors++
     }
   }
-  console.log(key,{samples,minimumTerrain:level,minimumEmbedment:embed,minimumOutcrop:crown,
+  if(!shelves||!tagged||largest<300)errors++
+  console.log(key,{tagged,shelves,reach,largest,samples,minimumTerrain:level,minimumEmbedment:embed,minimumOutcrop:crown,
     headroom,joins,crossings,minWidth,footingDepth})
 }
 assert.equal(errors,0)

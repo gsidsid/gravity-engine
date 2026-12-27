@@ -4,6 +4,7 @@
 //! Outer streets issue a shared, bounded earthworks plan for flight and terrain.
 mod galleries;
 mod gate;
+pub(super) use gate::low_ground;
 mod inner;
 mod leases;
 mod motorways;
