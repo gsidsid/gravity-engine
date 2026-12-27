@@ -630,13 +630,19 @@ fn what_a_world_is_rich_in_makes_its_sky_and_its_seas() {
     let (body, ground) = world(Some(Stock::Sulfur), 1.1e8);
     assert_eq!(body.liquid, Some(Liquid::Sulfur), "{} K", body.mean_k);
     let planet = ground.build().unwrap();
-    let all: Vec<Surface> = (around(400).map(|up| planet.surface(up).unwrap())).collect();
-    let sea: Vec<_> = all.iter().filter(|s| s.biome == Biome::Ocean).collect();
+    let all: Vec<_> = around(400)
+        .map(|up| (planet.surface(up).unwrap(), planet.plain_m(up)))
+        .collect();
+    let sea: Vec<_> = (all.iter().filter(|s| s.0.biome == Biome::Ocean)).collect();
     let wet = sea.len() as f64 / all.len() as f64;
     assert!((wet - body.sea).abs() < 0.08, "{wet} for {}", body.sea);
-    for s in sea {
+    assert!(sea.iter().all(|(s, _)| s.height_m == 0.));
+    // The floor shows through near the coast only.
+    let deep: Vec<_> = sea.iter().filter(|(_, floor_m)| *floor_m < -500.).collect();
+    assert!(deep.len() * 10 > sea.len() * 7, "{}", deep.len());
+    for (s, _) in deep {
         let [red, _, blue] = s.soil.light();
-        assert!(s.height_m == 0. && red > 4. * blue);
+        assert!(red > 4. * blue, "{red} {blue}");
     }
 }
 
@@ -650,4 +656,44 @@ fn no_substance_boils_near_absolute_zero() {
         let near = [0., 0.4, 0.6, 5.].map(|k| of.vapour_pa(k));
         assert!(near.iter().all(|p| (0. ..1e-9).contains(p)), "{near:?}");
     }
+}
+
+#[test]
+fn coasts_run_as_the_lands_say() {
+    let made = sol();
+    let earth = made.bodies.iter().find(|b| b.name == "Earth").unwrap();
+    let ground = made.ground(earth).unwrap();
+    // Only bodies with a sea have coasts.
+    let lands = |g: &gravity_environment::planet::Definition| {
+        let impacts = g.landform.unwrap().impacts.unwrap();
+        impacts.history.unwrap().lands
+    };
+    let moon = made.bodies.iter().find(|b| b.name == "Moon").unwrap();
+    assert!(lands(&made.ground(moon).unwrap()).is_none());
+    // How often land and sea change places along lines around the world.
+    let coasts = |many: f64, ragged: f64| {
+        let mut ground = ground.clone();
+        let shape = ground.landform.as_mut().unwrap();
+        let history = shape.impacts.as_mut().unwrap().history.as_mut().unwrap();
+        let mut lands = history.lands.unwrap();
+        (lands.many, lands.ragged, lands.lean) = (many, ragged, [0.; 3]);
+        history.lands = Some(lands);
+        ground.sea_fraction = 0.5;
+        let planet = ground.build().unwrap();
+        let mut changes = 0;
+        for row in -3..=3 {
+            let (z, mut last) = (f64::from(row) * 0.25, None);
+            for i in 0..=360 {
+                let (s, c) = f64::from(i).to_radians().sin_cos();
+                let r = (1. - z * z).sqrt();
+                let sea = planet.plain_m(Vec3::new(r * c, r * s, z)) < 0.;
+                changes += u32::from(last.is_some_and(|l| l != sea));
+                last = Some(sea);
+            }
+        }
+        changes
+    };
+    let (one, islands, bays) = (coasts(1., 0.), coasts(7., 0.), coasts(1., 1.));
+    assert!(islands > 2 * one, "{one} {islands}");
+    assert!(bays > one, "{one} {bays}");
 }

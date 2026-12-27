@@ -3,9 +3,6 @@
 # proved reliable on GitHub's Macs.
 name: Sandbox check
 on:
-  push:
-    branches: [main]
-    paths: [apps/web/**, apps/worker/**, apps/host/**, crates/**, Cargo.lock, tools/ci.sh, tools/wasm.sh, .github/workflows/sandbox.yml]
   workflow_dispatch:
 permissions:
   contents: read
