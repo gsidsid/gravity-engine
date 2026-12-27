@@ -97,6 +97,17 @@ const plans=[
  deckView('ceiling-aisle',[-6.7,2.385,288],[1,11.3,233.42],.898),
  deckView('knock-out',[-28.4,2.2,302.3],[-17.1,11.5,288.3],.959),
  deckView('nave',[11.7,3.04,211],[.66,12.46,239.39],.971),
+ deckView('wayfinding',[24.13,1.78,211.35],[24.817,2.04,205.45],.767),
+ deckView('bag-scale',[25.33,1.836,279.89],[24.715,1.99,273.56],.731),
+ deckView('gauge',[-24.37,1.72,212.86],[-24.815,2.06,205.81],.76),
+ deckView('claims',[-24.58,1.74,281.04],[-24.72,2.024,273.66],.765),
+ deckView('cargo-train',[13.56,1.995,263.41],[24.793,1.95,270.12],.705),
+ deckView('cargo-rear',[26.785,1.706,258.245],[24.69,1.833,266.062],.782),
+ deckView('west-screen',[-17.922,1.885,218.5],[-24.35,1.79,205.69],.668),
+ deckView('carousel',[-25.428,1.61,260.61],[-24.79,1.518,266.368],.785),
+ deckView('scan',[-23.715,1.76,192.988],[-24.828,1.662,198.28],.793),
+ deckView('tap',[-20.19,1.767,215.385],[-25.12,1.89,206.2],.779),
+ deckView('conveyor',[-30.755,1.803,282.396],[-24.821,1.881,274.106],.813),
  deckView('return-belt',[-19.35,2.12,255.9],[-24.815,1.84,266.35],.813),
  deckView('document-check',[29.15,1.765,213.52],[25.13,1.69,206.3],.866),
  deckView('drop-hatch',[-30.8,1.84,190.9],[-24.78,1.92,198.7],.84),
@@ -126,6 +137,8 @@ const plans=[
     gate('lifting-shoes',[-1837,69,-695],[-1693,94.72,-900],.72),
     gate('trap',[-393,37,-807],[-486,59.8,-966],.746),
     deckView('cutwater',[-1356,401,-493],[-1268,293,-1111],.85),
+    deckView('reservoir',[-1054,377,-911],[-1114,399,-1123],.731),
+    deckView('side-return',[-924,464,-1041],[-1110,446,-1197],.675),
     deckView('heat-gallery',[-1078,452,-995],[-1114,458,-1167],.632),
     deckView('catch',[-1532,294,-776],[-1547,245,-1102],.795),
     deckView('snow-bridge',[-818,211,-846],[-660,208,-1155],.688),
@@ -378,6 +391,12 @@ try {
  `)
  // These studies isolate architecture. Leave the independent street
  // population system out of the private preview.
+ // Private same-camera comparison for distant-deck breakup. No change to production files.
+ if(process.env.HIDE_BELTS==='1'&&id.endsWith('/sandbox/urban/motorways.ts')){
+   if(!src.includes('orbital.draw(eye)'))throw Error('missing belt pass')
+   console.log('Comparison, orbital deck suppressed')
+   return src.replace('orbital.draw(eye)','/* comparison only */')
+ }
  if(id.endsWith('/sandbox/urban/capital.ts'))src=src.split('\n').filter(row=>!row.includes('promenade/walkers')&&!row.includes('walkers.')&&!row.includes('const walkers=')).join('\n').replace('const seats=streetLife.visit(i,eye)','streetLife.visit(i,eye)')
  if(id.endsWith('/sandbox/urban/capital.ts'))return src.replace('const halls=showroomPlan(city)',`const halls=showroomPlan(city)
  globalThis.__cityRoot=root

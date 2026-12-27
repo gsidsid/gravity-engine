@@ -1,4 +1,4 @@
-name: Capital tourmaline views
+name: Capital umbrage views
 on:
   workflow_dispatch:
 permissions:
@@ -13,19 +13,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mission: ["snowport", "spaceport", "dustport"]
+        mission: ["spaceport"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 79
+    timeout-minutes: 52
     env:
       GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
       W: 1024
       H: 576
-      VIEWS: district,vaults,forecourt,diagonal,command,ticketing,return-belt,grand
+      VIEWS: district,grand
       FRAMES: 4
       HOLD_CAMERA: "1"
       BOOT_SMALL: "1"
       PREVIEW_WIDTH: "336"
+      HIDE_BELTS: "1"
       QUERY: ""
       TOUR: ""
       PLAZAS: ""
