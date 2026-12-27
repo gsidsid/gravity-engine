@@ -56,6 +56,8 @@ struct Land<'a> {
     /// Hot, dry and windy land is under sand, wet land under soil.
     buried: f64,
 }
+/// Side of the triangles that the ground is drawn with.
+const DRAWN_M: f64 = 8.;
 impl<'a> Land<'a> {
     fn new(w: &World, patch: &'a Patch) -> Self {
         Self {
@@ -126,7 +128,7 @@ impl Lie for Land<'_> {
         let normal = self.broad(x, z).1;
         // One triangle can be steep and the next one not. Stones that went by
         // that would end in a line along its edge.
-        let even = self.facing(x, z, SPACING_M).1[1];
+        let even = self.facing(x, z, DRAWN_M).1[1];
         if s.site.is_some() || s.height_m <= 0. {
             return Ground {
                 height: s.height_m,
@@ -758,6 +760,19 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     const WORLD: &str = r#"{"theme":"alpine","seed":7,"port":false}"#;
+
+    #[test]
+    fn stones_do_not_end_along_a_triangle() {
+        let w = read(WORLD).unwrap();
+        let land = Land::new(&w, w.land.as_ref().unwrap());
+        // The largest jump of the slope within 4 cm, on a line of 800 m.
+        let jump = |e: f64| {
+            let at = |i: i32| land.facing(f64::from(i) * 0.04, 3., e).1[1];
+            (0..20_000).fold(0_f64, |most, i| most.max((at(i + 1) - at(i)).abs()))
+        };
+        let (one, wide) = (jump(0.05), jump(DRAWN_M));
+        assert!(wide < 0.01 && one > 5. * wide, "{one} {wide}");
+    }
 
     #[test]
     fn loose_rock_stays_cheap() {
