@@ -629,6 +629,11 @@ impl Planet {
         }
         sum + 0.4 * n.dot(&Vec3::from(of.lean))
     }
+    /// How far a dry sky lets old mountains wear down to a plain, by the warmth and
+    /// the rain beyond what the air takes back.
+    fn worn(plain_k: f64, spare: f64) -> f64 {
+        (1. - fade((spare + 0.2) / 0.2)) * fade((plain_k - 277.) / 8.)
+    }
     fn warp(&self, n: Vec3) -> Vec3 {
         let (wet, land) = (&self.moisture, &self.land);
         let p = n * (self.spec.radius_m / self.spec.range_m);
@@ -694,14 +699,16 @@ impl Planet {
 
     /// Water that falls here, before the shape of the land moves it.
     fn rain(&self, n: Vec3, w: Vec3) -> f64 {
+        self.places.moist(n, self.natural_rain(n, w))
+    }
+    fn natural_rain(&self, n: Vec3, w: Vec3) -> f64 {
         let (d, wet) = (&self.spec, &self.moisture);
-        let natural = match d.globe {
+        match d.globe {
             Some(g) => {
                 self.brought(g, n) + 0.05 * noise(wet, n * 23.) + 0.05 * noise(wet, w * 0.34)
             }
             None => d.climate.humidity + 0.29 * noise(wet, n * 4.79) + 0.21 * noise(wet, w * 0.34),
-        };
-        self.places.moist(n, natural)
+        }
     }
 
     /// What the wind brings to a place. It changes over whole regions, so it
@@ -914,8 +921,14 @@ impl Planet {
             let mut high = |t: Vec3| {
                 let at = to(t * Lie::REACH_M);
                 let plain = (land.plain)(at);
+                // Kept for whoever comes next, so nothing may come from the place
+                // that asked first.
+                let there = Land {
+                    dry: (land.dry_at)(at),
+                    ..*land
+                };
                 plain
-                    + land
+                    + there
                         .ground(memo, at, plain, [0., 0.], Lie::COARSE_M)
                         .height
                         .v
@@ -965,6 +978,14 @@ impl Planet {
             globe: d.globe,
             places: &self.places,
             dry,
+            dry_at: &|at| {
+                let n = Vec3::from(at) / d.radius_m;
+                let plain_k = self.natural_k(n);
+                Self::worn(
+                    plain_k,
+                    self.natural_rain(n, self.warp(n)) - Globe::need(plain_k),
+                )
+            },
             // The plain at another place. Only rivers look away from here.
             plain: &|at| {
                 let n = Vec3::from(at) / d.radius_m;
@@ -1227,7 +1248,7 @@ impl Planet {
                         // A cold place set by hand gets snow, not a sheet of ice.
                         Globe::sheet(self.natural_k(n)),
                         // Frost breaks rock and fills the valleys of cold land.
-                        (1. - fade((rain - need + 0.2) / 0.2)) * fade((plain_k - 277.) / 8.),
+                        Self::worn(plain_k, rain - need),
                     ]
                 }
                 None => [open, 1., 0., 0., 0., 0.],
@@ -1569,6 +1590,7 @@ mod tests {
             places: &Places::default(),
             plain: &|_| 0.,
             dry: 0.,
+            dry_at: &|_| 0.,
         };
         // A long walk over new land fills a memo past its limit.
         let mut heavy = 0;

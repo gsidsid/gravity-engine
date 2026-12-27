@@ -136,3 +136,49 @@ fn no_step_stands_at_the_shore() {
         }
     }
 }
+
+/// A server and a browser come to a shore by different ways and must stand on the
+/// same ground, to the last bit.
+#[test]
+fn a_shore_is_the_same_whoever_looked_first() {
+    const PLACES: u32 = 20_000;
+    let radius_m = globe().definition().radius_m;
+    let differ = |part: u32| {
+        let (first, second) = (globe(), globe());
+        let (mut a, mut b) = (Memo::default(), Memo::default());
+        let (mut shores, mut other) = (0, Vec::new());
+        for i in (part..PLACES).step_by(4) {
+            let z = 0.6 - 1.2 * (f64::from(i) + 0.5) / f64::from(PLACES);
+            let (sin, cos) = (f64::from(i) * 2.399_963).sin_cos();
+            let flat = (1. - z * z).sqrt();
+            let up = Vec3::new(flat * cos, flat * sin, z);
+            let own = first.view(up, 1., &mut a).unwrap().height_m;
+            if !(8. ..20.).contains(&own) {
+                continue;
+            }
+            shores += 1;
+            let side = up.cross(&Vec3::z()).normalize() * 50.;
+            for t in [side, -side] {
+                let at = (up * radius_m + t).normalize();
+                second.view(at, 1., &mut b).unwrap();
+            }
+            let again = second.view(up, 1., &mut b).unwrap().height_m;
+            if own.to_bits() != again.to_bits() {
+                other.push((i, own - again));
+            }
+        }
+        (shores, other)
+    };
+    let (shores, other) = std::thread::scope(|s| {
+        let hands: Vec<_> = (0..4).map(|part| s.spawn(move || differ(part))).collect();
+        hands.into_iter().fold((0, Vec::new()), |mut all, hand| {
+            let (shores, other) = hand.join().unwrap();
+            all.0 += shores;
+            all.1.extend(other);
+            all
+        })
+    });
+    println!("{shores} shores");
+    assert!(shores > 300, "{shores}");
+    assert!(other.is_empty(), "{} of {shores}: {other:?}", other.len());
+}
