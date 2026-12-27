@@ -26,11 +26,11 @@ const low = []
     low.push([name, made])
   }
   // The trees in all their forms. An edit that no longer fits is only logged.
-  const [far, spray] = await Promise.all(['farview', 'spray'].map((n) => server.ssrLoadModule(`/src/sandbox/genesis/${n}.ts`)))
+  const [far, spray, leaf, meadow] = await Promise.all(['farview', 'spray', 'leafview', 'stock'].map((n) => server.ssrLoadModule(`/src/sandbox/genesis/${n}.ts`)))
   const say = console.error
   console.error = (fault) => { throw fault }
   const wood = far.burden(spray.sprays(growth.boughs({ vertexSource: trees.treeVertex, fragmentSource: trees.treeFragment })))
-  low.push(['near trees', wood], ['branches', far.limbs(wood)])
+  low.push(['near wood', wood], ['near leaves', leaf.leaves(8192)(wood)], ['branches', far.limbs(wood)], ['near plants', spray.barkless(wood)], ['meadow plants', meadow.stocked(spray.barkless(wood))])
   low.push(['crowns', far.crowns(growth.cards({ vertexSource: cards.vertexSource, fragmentSource: cards.fragmentSource }))])
   console.error = say
 }
