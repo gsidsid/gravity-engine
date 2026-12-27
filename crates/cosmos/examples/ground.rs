@@ -3,21 +3,10 @@
 //!   cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.json Moon OUT.ppm [LAT,LON [KM]]
 //! With a width in kilometres it draws that one window instead of four.
 use gravity_cosmos::factory::Settings;
-use gravity_environment::planet::{Memo, Planet, Soil};
+use gravity_environment::planet::{Memo, Planet};
 use gravity_spatial::Vec3;
 
 const SIDE: usize = 480;
-
-/// Grey rock and dust, or rust. Bright ground is dusty, dark ground is bare.
-fn colour(soil: &Soil) -> [f64; 3] {
-    let tone = (1. - 0.3 * soil.sand) * (0.3 + 1.4 * soil.pale);
-    let (grey, rust) = ([0.74, 0.72, 0.7], [0.85, 0.47, 0.27]);
-    let sulfur = [0.95, 0.8, 0.38];
-    std::array::from_fn(|c| {
-        let rock = grey[c] + (rust[c] - grey[c]) * soil.iron;
-        tone * (rock + (sulfur[c] - rock) * soil.sulfur * (1. - soil.iron).max(0.))
-    })
-}
 
 /// Light and colour of the ground for one window, `None` beside the body.
 fn window(planet: &Planet, up: Vec3, wide_m: f64) -> Vec<Option<(f64, [f64; 3])>> {
@@ -56,7 +45,7 @@ fn window(planet: &Planet, up: Vec3, wide_m: f64) -> Vec<Option<(f64, [f64; 3])>
                     x,
                     Some((
                         0.96 * normal.dot(&sun).max(0.) + 0.04 * normal.dot(&up).max(0.),
-                        colour(&o.soil),
+                        o.soil.light(),
                     )),
                 ));
             }
@@ -100,12 +89,21 @@ fn main() {
     let views: Vec<_> = widths.iter().map(|&w| window(&planet, up, w)).collect();
     let each = start.elapsed().as_secs_f64() / (3 * views.len() * SIDE * SIDE) as f64;
     println!("{:.1} µs for each height, all cores", 1e6 * each);
+    // Exposed for the body, as a camera is.
+    let pale = (planet.definition().landform)
+        .and_then(|l| l.impacts?.history)
+        .map_or(0.5, |h| h.pale);
+    let exposure = 1. / (0.15 + pale);
     let mut out = format!("P6 {} {SIDE} 255\n", views.len() * SIDE).into_bytes();
     for y in 0..SIDE {
         for view in &views {
             for pixel in &view[y * SIDE..(y + 1) * SIDE] {
                 let (light, tone) = pixel.unwrap_or_default();
-                out.extend(tone.map(|t| (255. * (1.2 * light * t).min(1.).sqrt()) as u8));
+                // Too bright for the picture is paler, not of another colour.
+                let shown = tone.map(|t| exposure * light * t);
+                let most = shown.iter().fold(1f64, |a, b| a.max(*b));
+                let k = most.powf(-0.8);
+                out.extend(shown.map(|t| (255. * (k * t).min(1.).sqrt()) as u8));
             }
         }
     }
