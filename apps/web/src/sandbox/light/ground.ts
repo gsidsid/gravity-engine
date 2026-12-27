@@ -4,7 +4,7 @@ import { before, finish, splice, spliced, surface } from './splice'
 // The light stage takes the light of everything far away from one small picture
 // of the surroundings. The ground has to be lit in there: half of what falls on
 // a steep slope comes from the land below it.
-const glimpsed = `
+export const glimpsed = `
 // Sunlight on a white surface, and light of the sky. Zero outside that picture.
 uniform vec4 glimpse;
 vec4 seenAround(){

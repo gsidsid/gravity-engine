@@ -37,6 +37,7 @@ import { prepare, reliefSize, wooded } from './groundwork'
 import * as groundSource from './ground'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
+import { afar } from '../light/afar'
 import { homes, numberOf } from '../simulation/stations'
 
 export type { LandDetail } from './detail'
@@ -396,6 +397,20 @@ export function createLand(
       .setFloat('smallest', 0.015)
     // No cover is charted until the plants are there.
     if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
+    if (rays) {
+      const plain = new ShaderMaterial(name + ' • afar', scene, afar, {
+        ...common,
+        defines: [...defines, ...(tiled ? ['#define TILED'] : [])],
+        attributes: slopes.options.attributes,
+        uniforms: [...common.uniforms, 'extent', 'aperture'],
+        samplers: [...common.samplers, 'cover', 'forest', 'forestKinds'],
+      })
+      plain.backFaceCulling = false
+      plain.setTexture('cover', open).setVector3('extent', sheet)
+      plain.setTexture('forest', crowns).setTexture('forestKinds', kinds)
+      // Drawn in its place by view/radiance.ts.
+      slopes.metadata = { afar: plain }
+    }
     return slopes
   }
   const slopes = geology('Mountain ecology', !!ask)
@@ -405,6 +420,9 @@ export function createLand(
   contact.zOffsetUnits = -2
   slopes.setVector4('aperture', aperture)
   contact.setVector4('aperture', new Vector4())
+  const plains = [slopes, contact].flatMap((m) => (m.metadata?.afar as ShaderMaterial | undefined) ?? [])
+  plains[0]?.setVector4('aperture', aperture)
+  plains[1]?.setVector4('aperture', new Vector4())
   surface.material = slopes
   patch.material = contact
   /** Where the survey's own pictures hold a coordinate of one of its axes. */
@@ -480,6 +498,7 @@ export function createLand(
   }
   light(slopes)
   light(contact)
+  plains.forEach(light)
   boulders?.materials.forEach(light)
   // Refined patches feather into the resident triangles along their
   // boundary. Sample the blended mesh here, leaving radar and contact
@@ -523,7 +542,7 @@ export function createLand(
       if (growth.turf)
         material.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
     }
-    for (const material of [slopes, contact, ...(boulders?.materials ?? [])]) {
+    for (const material of [slopes, contact, ...plains, ...(boulders?.materials ?? [])]) {
       material.setTexture('cover', growth.cover)
       if (growth.fastLight)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)

@@ -1,5 +1,6 @@
 import { ReflectionProbe } from '@babylonjs/core/Probes/reflectionProbe'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { pipelineOf } from '../light/pipeline'
@@ -24,7 +25,10 @@ export function createRadiance(scene:Scene,station:TransformNode){
  // the vehicle during all six faces or the horizon would swim in the glass.
  const glimpse=new Vector4(),none=new Vector4()
  // The ground hands itself to the light stage unlit, but this picture needs it lit.
- const light=(v:Vector4)=>{for(const m of rtt.renderList??[])if(m.material instanceof ShaderMaterial)m.material.setVector4('glimpse',v)}
+ // The ground has a small shader of its own for this picture. A graphics driver
+ // prepares the full one again for it, which takes seconds.
+ const inside=(m:AbstractMesh)=>(m.material?.metadata?.afar as ShaderMaterial|undefined)??m.material
+ const light=(v:Vector4)=>{for(const m of rtt.renderList??[]){const drawn=inside(m);if(drawn instanceof ShaderMaterial)drawn.setVector4('glimpse',v)}}
  rtt.onBeforeBindObservable.add(()=>{
     const frame=pipelineOf(scene)?.frame
     if(frame){
@@ -42,6 +46,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
     scene.metadata.gravityRadiance=rtt
  })
  probe.refreshRate=0
+ const plain=new WeakSet<AbstractMesh>()
  let warmed=false,last=-Infinity,lastView='',root:TransformNode|undefined
  const off=()=>{const i=scene.customRenderTargets.indexOf(rtt);if(i!==-1)scene.customRenderTargets.splice(i,1)}
  function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3){
@@ -60,13 +65,17 @@ export function createRadiance(scene:Scene,station:TransformNode){
    // Throttle cube capture independently from direct and specular lighting.
    // A time jump, payload or camera change invalidates the previous capture.
    if(!warmed||moved||Math.abs(time-last)>(ground?.25:.8)||!scene.metadata.gravityRadiance){
+     const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
+     // Without its shader the ground would be missing until the next picture.
+     if(!meshes.every(m=>!m.material?.metadata?.afar||inside(m)!.isReady(m)))return
      // The sample origin is the last capture, not the live eye. Updating
      // it every frame would lose cumulative movement while time is paused.
      if(focus)probe.position.copyFrom(focus)
      else probe.position.setAll(0)
-     const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
      // A mesh that reads the capture must never draw into it.
-     probe.renderList=[sky,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
+     const shown=meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))
+     for(const m of shown)if(m.material!.metadata?.afar&&!plain.has(m)){plain.add(m);rtt.setMaterialForRendering(m,inside(m)!)}
+     probe.renderList=[sky,...shown]
      rtt.resetRefreshCounter()
      last=time
    }
