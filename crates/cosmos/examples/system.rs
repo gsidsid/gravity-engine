@@ -36,7 +36,7 @@ fn main() -> Result<(), String> {
         star.frost_au
     );
     println!(
-        "{:<14}{:>9} {:<9} {:<11}{:>6}{:>10} {:<9}{:>5}{:>7}{:>6} |{:>8}{:>11}{:>9}{:>8}",
+        "{:<14}{:>9} {:<9} {:<11}{:>6}{:>10} {:<9}{:>5}{:>7}{:>6} |{:>8}{:>11}{:>9}{:>8}{:>6}{:>10}",
         "name",
         "au",
         "kind",
@@ -50,12 +50,14 @@ fn main() -> Result<(), String> {
         "km",
         "from km",
         "orbit d",
-        "day h"
+        "day h",
+        "tilt",
+        "eq/pole K"
     );
     for b in &made.bodies {
         let p = made.placed(b);
         println!(
-            "{:<14}{:>9.4} {:<9} {:<11}{:>6.0}{:>10.3e} {:<9}{:>5.2}{:>7.2}{:>6.0} |{:>8.0}{:>11.0}{:>9.2}{:>8.1} {:?}{}",
+            "{:<14}{:>9.4} {:<9} {:<11}{:>6.0}{:>10.3e} {:<9}{:>5.2}{:>7.2}{:>6.0} |{:>8.0}{:>11.0}{:>9.2}{:>8.1}{:>6.0}{:>10} {:?}{}",
             if b.parent.is_some() {
                 format!("  {}", b.name)
             } else {
@@ -74,6 +76,8 @@ fn main() -> Result<(), String> {
             p.distance_m / 1e3,
             p.orbit_s / 86_400.,
             p.spin_s / 3600.,
+            b.seasons.tilt_deg,
+            format!("{:.0}/{:.0}", b.equator_k, b.pole_k),
             b.spin,
             if b.life { ", life" } else { "" }
         );

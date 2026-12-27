@@ -3,14 +3,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bend, curve, fall } from './curve.ts'
 import { globe, goTo, older } from '../simulation/body.ts'
-import { coarsened, corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
+import { besideCoarser, coarsened, corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
 import { elevation } from './field.ts'
 
 const side = quads + 1
 /** A tile as the contact lattice sends it, for a plane that rises to the east. */
 function packed(rise = 1) {
   const n = side * side
-  const bytes = new Uint8Array(12 + 32 * n),
+  const bytes = new Uint8Array(12 + 36 * n),
     view = new DataView(bytes.buffer)
   view.setUint32(0, n, true)
   view.setFloat32(4, 100, true)
@@ -20,7 +20,7 @@ function packed(rise = 1) {
     bytes[12 + 8 * n + 8 * k + 1] = 255
     view.setInt8(12 + 4 * n + 4 * k + 3, (k % side) - 32)
     bytes[12 + 20 * n + 4 * k + 2] = k % 251
-    for (let c = 0; c < 8; c++) bytes[12 + 24 * n + 8 * k + c] = 10 * c + (k % 7)
+    for (let c = 0; c < 12; c++) bytes[12 + 24 * n + 12 * k + c] = 10 * c + (k % 7)
   }
   return bytes
 }
@@ -132,17 +132,18 @@ test('what grows asks the even grid, not a far vertex of the survey', () => {
   const axis = Float64Array.of(-100, 0, 100)
   const vertices = Float32Array.from({ length: 36 }, (_, k) => [50, 0.2, 1, 290][k % 4])
   const biomes = Float32Array.from({ length: 72 }, (_, k) => Number(k % 8 === 7))
-  const ground = [102, 0, 160, 0, 0, 255, 0, 0, 0, 0, 0, 0, 51, 0, 0, 0, 255, 0, 0, 0]
+  const ground = [102, 0, 160, 0, 0, 255, 0, 0, 0, 0, 0, 0, 51, 0, 0, 0, 255, 0, 0, 0, 102, 0, 0, 51]
   const seat = {
     step: 16,
     heights: new Float32Array(25).fill(10),
-    cover: Uint8Array.from({ length: 500 }, (_, k) => ground[k % 20]),
+    cover: Uint8Array.from({ length: 600 }, (_, k) => ground[k % 24]),
   }
   const read = reading({ theme: 'alpine', seed: 1, axis, vertices, biomes, seat })
   assert.ok(read.go(5, -9))
   assert.deepEqual([read.moist(), read.rock(), read.kelvin()], [0.4, 0, 280])
   assert.deepEqual([read.cover(1), read.cover(7)], [1, 0])
   assert.deepEqual([read.iron(), read.depth(), read.pan(), read.yearly()], [0.2, 0, 1, 200])
+  assert.deepEqual([read.lava(), read.heat()], [0.4, 0.2])
   assert.ok(read.go(60, 0))
   assert.deepEqual([read.rock(), read.cover(1), read.cover(7)], [1, 0, 1])
   // Beyond the survey its rim is read, not the place that was asked before.
@@ -193,4 +194,18 @@ test('a skirt reaches past the worst step between two levels', () => {
   const { position } = decode(packed(), { level: 3, x: 0, z: 0 }, () => 0)
   const down = position[1] - position[3 * side * side + 1]
   assert.ok(Math.abs(down - skirt * 64) < 1e-3 && skirt > 3.96)
+})
+
+test('corners know whether a coarser tile touches them', () => {
+  // Four fine tiles, and a coarse one to the east of them.
+  const fine = [0, 1, 2, 3].map((k) => ({ level: 0, x: k & 1, z: k >> 1 }))
+  const seen = besideCoarser([...fine, { level: 1, x: 1, z: 0 }])
+  assert.equal(seen.get('0:0:0'), false)
+  assert.equal(seen.get('0:1:1'), false)
+  for (const z of [0, 1, 2]) assert.equal(seen.get(`0:2:${z}`), true)
+  assert.equal(seen.get('1:1:0'), false)
+  // West of zero the same holds, and over more than one level.
+  assert.equal(besideCoarser([{ level: 0, x: 0, z: 0 }, { level: 2, x: -1, z: -1 }]).get('0:0:0'), true)
+  // New ground starts as the coarse tile that it replaces.
+  assert.ok([...besideCoarser(fine, [{ level: 1, x: 0, z: 0 }]).values()].every(Boolean))
 })

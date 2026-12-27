@@ -464,7 +464,7 @@ void main(){
   vec2 stamp=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
   vec2 nearUv=(p.xz-focus.xy)/focus.z;
   vec2 contact=texture2D(shadows,nearUv+.5).rg*(1.-smoothstep(.395,.494,length(nearUv)));
-  illumination.r*=1.-.817*sat(stamp.r+.54*stamp.g+.41*contact.r);
+  illumination.r*=1.-.817*sat(dapple(p,sun,sat(stamp.r+.54*stamp.g))+.41*contact.r);
   illumination.g*=1.-.37*sat(stamp.g+.84*contact.g);
   float ao=mix(.57,1.,smoothstep(-.013,.186,part.y));
   if(kind>1.5)ao=.83+.17*sat(treeNormal.y);

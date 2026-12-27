@@ -16,7 +16,10 @@ function lots(i: number, j: number) {
   return lot
 }
 const wave = [0, 0]
+/** The same as `swell` of `ground.ts`, to the last lattice corner. */
 function swell(x: number, z: number) {
+  x *= 0.663
+  z *= 0.663
   const i = Math.floor(x),
     j = Math.floor(z),
     f = x - i,
@@ -25,10 +28,12 @@ function swell(x: number, z: number) {
     v = g * g * g * (g * (g * 6 - 15) + 10)
   wave[0] = wave[1] = 0
   for (let k = 0; k < 4; k++) {
-    const share = (k & 1 ? u : 1 - u) * (k > 1 ? v : 1 - v)
-    const [a, b] = lots(i + (k & 1), j + (k >> 1))
-    wave[0] += share * a
-    wave[1] += share * b
+    const right = k & 1,
+      up = k >> 1,
+      share = 2.56 * (right ? u : 1 - u) * (up ? v : 1 - v)
+    const [a, b] = lots(i + right, j + up)
+    wave[0] += share * (a * (f - right) + b * (g - up))
+    wave[1] += share * (a * (g - up) - b * (f - right))
   }
   return wave
 }

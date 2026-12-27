@@ -18,8 +18,9 @@ float drifted(float arid,float pan,float slow){return sat(arid*smoothstep(.3,.55
 /** Clay is paler than the soil around it, for salt and lime dried with it. */
 vec3 clayOf(vec3 soil){float m=dot(soil,vec3(.35,.5,.15));return mix(soil,vec3(1.08,1.,.88)*m,.45)*1.08;}
 /** Salt that dries out of a lake grows into a hard white crust. It has no room,
- * so its plates push each other up into ridges, and buds of salt cover them. */
-Bed saltAt(vec2 p,float footing,vec3 v,vec3 sun){
+ * so its plates push each other up into ridges. many: buds of salt that cover
+ * them, thick on the ridges and thin on the plates. */
+Bed saltAt(vec2 p,float footing,vec3 sun,out float many){
   Bed o=level();
   vec4 mid=swell(p/2.3+31.),small=vec4(0.);
   if(footing<.12)small=(1.-smoothstep(.06,.12,footing))*swell(p/.29+3.);
@@ -37,15 +38,8 @@ Bed saltAt(vec2 p,float footing,vec3 v,vec3 sun){
     o.lit*=1.-.8*seen*smoothstep(.7,1.2,tall*max(0.,toward)/(e+.5*wide))*(1.-ridge);
     o.tone*=1.+seen*(.12*ridge-.1*exp(-pow((e-2.*wide)/wide,2.)));
   }
-  // Buds, thick on the ridges and thin on the plates.
-  Bed buds=level();vec2 left_=vec2(1.);
-  float many=.35+.65*ridge+.5*small.y;
-  strewPieces(p,Pieces(.046,.75*many*many,.42,.3,.1,.72),21u+sown,footing,v,sun,buds,left_);
-  strewTurned(p,Pieces(.0185,many,.45,.3,.1,.7),22u+sown,footing,v,sun,buds,left_);
-  strewPieces(p+2.,Pieces(.0074,.95,.45,.3,.1,.65),23u+sown,footing,v,sun,buds,left_);
-  o.lit*=left_.x;o.open*=left_.y;
-  buds.tone=mix(buds.tone,vec3(1.04),.4);
-  return laid(o,buds);
+  many=sat(.35+.65*ridge+.5*small.y);
+  return o;
 }
 /** thick: 0 no clay, 1 a deep bed of it. footing: width of a pixel in metres. */
 Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
@@ -195,17 +189,21 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   o.tone*=1.-.2*gap;o.lean*=1.-.5*gap;
   o.open=sky;o.lit=lit;
   float covered=o.whole;
-  if(footing<.006&&crust<.99){
-    // Crumbs that broke off lie about, most of them along the cracks.
+  float many=0.;
+  if(crust>0.){Bed c=saltAt(p,footing,sun,many);c.whole=crust;c.tone*=vec3(1.17,1.21,1.27);o=laid(o,c);}
+  // Crumbs that broke off lie about, most of them along the cracks. On the
+  // crust there are buds of salt instead.
+  bool salty=crust>.5;
+  if(!salty)many=footing<.006?max(.9*gap,smoothstep(.1,.45,.5*mid.y+small.x+.22)):0.;
+  many*=sat(abs(4.*crust-2.));
+  if(many>0.){
     Bed bits=level();vec2 left_=vec2(1.);
-    float many=max(.9*gap,smoothstep(.1,.45,.5*mid.y+small.x+.22));
-    strewPieces(p,Pieces(.034,.3*many,.4,1.,.3,.2),31u+sown,footing,v,sun,bits,left_);
-    strewTurned(p,Pieces(.0125,.55*many,.42,1.,.3,.2),32u+sown,footing,v,sun,bits,left_);
-    strewPieces(p+5.,Pieces(.0048,.75*many,.45,.9,.3,.2),33u+sown,footing,v,sun,bits,left_);
-    bits.whole*=1.-inside;o.lit*=mix(left_.x,1.,inside);o.open*=mix(left_.y,1.,inside);
+    strew(p,salty?budsOfSalt:crumbsOfClay,many,23u+sown,footing,v,sun,bits,left_);
+    if(salty)bits.tone=mix(bits.tone,vec3(1.04),.4)*vec3(1.17,1.21,1.27);
+    else{bits.whole*=1.-inside;left_=mix(left_,vec2(1.),inside);}
+    o.lit*=left_.x;o.open*=left_.y;
     o=laid(o,bits);
   }
-  if(crust>0.){Bed c=saltAt(p,footing,v,sun);c.whole=crust;c.tone*=vec3(1.17,1.21,1.27);o=laid(o,c);}
   o.whole=covered;
   return o;
 }
@@ -222,8 +220,7 @@ Bed sandAt(vec2 p,float footing,vec3 v,vec3 sun){
     size*=k==0?.27:.16;
   }
   Bed bits=level();vec2 left_=vec2(1.);
-  strewPieces(p,Pieces(.0125,.16,.5,.6,.7,.3),41u+sown,footing,v,sun,bits,left_);
-  strewTurned(p,Pieces(.0052,.5,.5,.5,.7,.3),42u+sown,footing,v,sun,bits,left_);
+  strew(p,grainsOfSand,1.,35u+sown,footing,v,sun,bits,left_);
   o.lit*=left_.x;o.open*=left_.y;
   return laid(o,bits);
 }
@@ -232,15 +229,13 @@ Bed sandAt(vec2 p,float footing,vec3 v,vec3 sun){
  * the colour of the stone. left_: light that the stones leave to the sand. */
 Bed pavedAt(vec2 p,float close_,float footing,vec3 v,vec3 sun,out vec2 left_){
   Bed o=level();left_=vec2(1.);
-  vec4 slow=swell(p/9.7+7.3),mid=vec4(0.);
-  if(footing<.6)mid=(1.-smoothstep(.3,.6,footing))*swell(p/1.3+2.9);
-  float many=close_*sat(.95+1.2*slow.x+.8*mid.x);
-  strewPieces(p,Pieces(.26,.1*many,.3,1.,.6,.25),3u+sown,footing,v,sun,o,left_);
-  strewTurned(p,Pieces(.115,.42*many,.33,1.,.6,.25),4u+sown,footing,v,sun,o,left_);
-  strewPieces(p+3.,Pieces(.049,.9*many,.36,1.,.6,.25),5u+sown,footing,v,sun,o,left_);
-  strewTurned(p+7.,Pieces(.021,many,.4,1.,.55,.25),6u+sown,footing,v,sun,o,left_);
-  strewPieces(p+1.3,Pieces(.0088,many,.45,.8,.5,.25),7u+sown,footing,v,sun,o,left_);
-  strewTurned(p+1.9,Pieces(.004,many,.45,.7,.5,.25),8u+sown,footing,v,sun,o,left_);
+  // The floor has holes of every width. If one width were left alone far off,
+  // it would show as spots.
+  float many=.95+.7*swell(p/83.+1.7).x+.6*swell(oblique*p/27.+4.9).x;
+  if(footing<1.5)many+=.8*(1.-smoothstep(.3,1.5,footing))*swell(p/9.7+7.3).x;
+  if(footing<.6)many+=.8*(1.-smoothstep(.2,.6,footing))*swell(p/1.3+2.9).x;
+  many=close_*sat(many);
+  strew(p,floorOfStones,many,3u+sown,footing,v,sun,o,left_);
   return o;
 }
 `

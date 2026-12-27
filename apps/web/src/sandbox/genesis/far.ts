@@ -36,7 +36,10 @@ export const widest = 1.25
 export const tallest = 1.1,
   highest = 1.9
 /** Furthest that a trunk bends sideways, as a share of the height. */
-export const bent = 0.3
+export const bent = 0.4
+/** Largest offset of the trunk of a tree, and of the foot and the bow of its
+ * branches, as shares of the height. `far.test.mjs` holds the trees to it. */
+export const held = { off: 0.4, bow: 0.32 } as const
 
 export const fullness = (seed: number) => {
   const whole = 72.347 * seed
@@ -253,11 +256,17 @@ export function pack(t: Tree, world: number, into?: Uint32Array): Far {
   const table = into ?? new Uint32Array(most * 4)
   const H = 1 / t.height,
     broad = natives[t.species].leaf === 1
-  const middle = trunk[trunk.length >> 1],
-    top = trunk[trunk.length - 1]
-  table[0] = store(middle[0] * H, -0.25, 0.25, 10) | (store(middle[2] * H, -0.25, 0.25, 10) << 10)
-  table[1] = store(top[0] * H, -0.25, 0.25, 10) | (store(top[2] * H, -0.25, 0.25, 10) << 10) | (store(top[1] * H, 0.5, 1.2, 10) << 20)
-  table[2] = store(radius * H, 0, loose.radius, 16)
+  // The trunk at each quarter of its way, two times nine bits, and its height.
+  const [ax, az, bx, bz, cx, cz, dx, dz] = [0.25, 0.5, 0.75, 1].flatMap((u) => {
+    const f = u * (trunk.length - 1),
+      i = Math.min(trunk.length - 2, Math.floor(f)),
+      p = mixed(trunk[i], trunk[i + 1], f - i)
+    return [p[0], p[2]].map((v) => store(v * H, -held.off, held.off, 9))
+  })
+  const rise = store(trunk[trunk.length - 1][1] * H, 0.5, 1.2, 10)
+  table[0] = (ax | (az << 9) | (bx << 18) | ((rise & 31) << 27)) >>> 0
+  table[1] = (bz | (cx << 9) | (cz << 18) | ((rise >> 5) << 27)) >>> 0
+  table[2] = (store(radius * H, 0, loose.radius, 14) | (dx << 14) | (dz << 23)) >>> 0
   const order = list.map((_, i) => i).sort((a, b) => mirrored(a) - mirrored(b)).slice(0, most - 1)
   table[3] = order.length
   order.forEach((from, i) => {
@@ -265,12 +274,10 @@ export function pack(t: Tree, world: number, into?: Uint32Array): Far {
       q = (i + 1) * 4
     const out = clamp(Math.sqrt(b.tip[0] * b.tip[0] + b.tip[2] * b.tip[2]) / (t.height * g.reach))
     const tone = 0.62 + 0.36 * out + 0.1 * bell(b.key, 90)
-    const roll = 0.35 * bell(b.key, 72),
-      other = 1.35 + 0.3 * bell(b.key, 73)
-    table[q] = (store(b.foot[0] * H, -0.125, 0.125, 8) | (store(b.foot[2] * H, -0.125, 0.125, 8) << 8) | (store(b.foot[1] * H, 0, 1.1, 11) << 16) | (store(roll, -1.05, 1.05, 5) << 27)) >>> 0
+    table[q] = (store(b.foot[0] * H, -held.off, held.off, 10) | (store(b.foot[2] * H, -held.off, held.off, 10) << 10) | (store(b.foot[1] * H, 0, 1.1, 12) << 20)) >>> 0
     table[q + 1] = [0, 1, 2].reduce((w, k) => w | (store((b.tip[k] - b.foot[k]) * H, -1, 1, 10) << (10 * k)), 0)
     const bow = [0, 1, 2].map((k) => (b.middle[k] - 0.5 * (b.foot[k] + b.tip[k])) * H)
-    table[q + 2] = (bow.reduce((w, v, k) => w | (store(v, -0.12, 0.12, 7) << (7 * k)), 0) | (store(tone, 0.3, 1.3, 6) << 21) | (store(other, 0.45, 2.25, 5) << 27)) >>> 0
+    table[q + 2] = (bow.reduce((w, v, k) => w | (store(v, -held.bow, held.bow, 8) << (8 * k)), 0) | (store(tone, 0.3, 1.3, 6) << 24)) >>> 0
     table[q + 3] = (Math.floor(draw(b.key, 81) * 65535) | (Math.floor(draw(b.key, 82) * 65535) << 16)) >>> 0
   })
   return { count: order.length + 1, table, body: body(list, trunk, radius, t.height, broad, t.species < grown ? tallest : crest(list, t.height)), leaf: g.leaf_m }

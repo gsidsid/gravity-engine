@@ -32,6 +32,9 @@ export function inView(
     here = '',
     fresh = false,
     made = -Infinity
+  // The last list, and the room it lies in.
+  let drawn: Float32Array[] = [],
+    room = new Float32Array(0)
   const seen = { x: Infinity, y: 0, z: 0, gaze: { x: 0, y: 0, z: 0 }, cone: 0 }
   function plan(x: number, z: number) {
     const i0 = Math.floor(x / side),
@@ -85,8 +88,10 @@ export function inView(
     /** Start over with the next list, after nothing was drawn. */
     forget() {
       seen.x = Infinity
+      drawn = []
     },
-    /** The records in view, or nothing if the last list still serves. `cone`:
+    /** The records in view, or nothing if the last list still serves. They are
+     * overwritten by the next list. `cone`:
      * half the angle between opposite corners of the picture. */
     show(x: number, y: number, z: number, gaze: Way, cone: number) {
       const turn = Math.acos(
@@ -118,13 +123,15 @@ export function inView(
         shown.push(s.records)
         size += s.records.length
       }
-      const out = new Float32Array(size)
+      if (size && shown.length === drawn.length && shown.every((s, i) => s === drawn[i])) return
+      drawn = shown
+      if (room.length < size) room = new Float32Array(Math.ceil(size * 1.3))
       let end = 0
       for (const records of shown) {
-        out.set(records, end)
+        room.set(records, end)
         end += records.length
       }
-      return out
+      return room.subarray(0, size)
     },
   }
 }

@@ -1,7 +1,7 @@
 import { skin } from './bark.ts'
 import { child, smooth, type P } from './exact.ts'
 import { palette } from './grow.ts'
-import { leafletOf, outline } from './leaf.ts'
+import { edgeOf, leafletOf, outline } from './leaf.ts'
 import { grown, natives, organs, spread } from './natives.ts'
 
 // The table of kinds for shaders: colours and shapes from the genes, by the
@@ -106,6 +106,12 @@ export const kindsGLSL =
       g.fan > 0.5 && g.leaflets >= 2 ? 0.93 : Math.max(g.cut, g.split),
       g.shield > 0.12 ? 1 : g.thick > 0.3 ? -1 : 0,
     ]),
+  ) +
+  // Outline of a broad blade, and how much smoother than others a glossy leaf is.
+  array(
+    'vec3',
+    'kindEdge',
+    natives.map((s) => [...edgeOf(s.genome), 0.3 * s.genome.gloss]),
   ) +
   bladesGLSL +
   `int kindAt(float species){return clamp(int(species+.5),0,${natives.length - 1});}

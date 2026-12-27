@@ -26,7 +26,7 @@ export type Weather = {
   shipWet: number
   /** Where the wind blows to that lays the snow, a unit vector east and south. */
   blow: [number, number]
-  /** Lanes are ploughed as in the frozen port (1) or the others (0). */
+  /** Lanes are ploughed as in the frozen port (1) or the others (0). -1 is wild land. */
   yard: number
   /** What settles and what rains on this world. */
   deposit: Deposit
@@ -305,7 +305,9 @@ void main(){
           }
         }
       }
-      if(sheet==0){
+      // The sheets take the ground of a site for level. Wild land is not, and
+      // their pieces would lie on it as squares.
+      if(sheet==0&&yard>-.5){
         ivec2 t=ivec2(floor(site.xz/${sheets.near.texel}));
         if(abs(texelFetch(nearBed,t&${sheets.near.size - 1},0).b-pieceCode(floor(site.xz/NEARPIECE)))<.5){
           sheet=3;skyline=texelFetch(nearHeights,t&${sheets.near.size - 1},0).r;

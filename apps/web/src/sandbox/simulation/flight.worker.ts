@@ -4,9 +4,9 @@ import {selectedStand,standApproach} from '../berths/operations.ts'
 import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,dryOf,RADIUS,setupOf,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {goTo} from './body.ts'
-import {attitudeOn,directionOn,felledOn,reseat,vectorOn} from './stations.ts'
+import {attitudeOn,directionOn,felledOn,reseat,seatOf,vectorOn} from './stations.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
-import {add,cross,spin,angle,body,direction,dot,initialPose,local,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
+import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
 import {engines,equipment,knownVehicle} from '../avionics/vehicle.ts'
 import {driveFor, liftExhaust, mainExhaust} from '../avionics/propellant.ts'
@@ -193,8 +193,8 @@ function havenOf(t:Tick,fresh:boolean):Haven|null|undefined{
 /** The first attitude of a flight, on any chart. */
 function worldPose(setup:Setup,s:State,landing:boolean,entry:boolean):Pose{
  if(!setup.place)return initialPose(s,landing,entry)
- const [vx,vy,vz]=local(s.position_m).project(surfaceVelocity(s)),r:Triple=[mag(s.position_m),0,0]
- const pose=initialPose({...s,position_m:r,velocity_m_s:add(cross([0,0,spin],r),[vy,vx,-vz])},landing,entry)
+ const {up,east,north}=seatOf(setup.place),v=surfaceVelocity(s),r:Triple=[mag(s.position_m),0,0]
+ const pose=initialPose({...s,position_m:r,velocity_m_s:add(cross([0,0,spin],r),[dot(v,up),dot(v,east),dot(v,north)])},landing,entry)
  return {...pose,attitude_xyzw:attitudeOn(setup.place,pose.attitude_xyzw)}
 }
 function make(setup:Setup):Tick {

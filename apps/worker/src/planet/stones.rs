@@ -8,7 +8,7 @@
 use super::{RELIEF_M, SPACING_M, World, read};
 use gravity_contact::strike::{Isometry, Obstacle, SharedShape};
 use gravity_environment::planet::{
-    Patch, Shape,
+    Patch, Shape, Soil,
     bedrock::{P, Rock, child, dot, unit},
     mesh::{Block, EVEN, Grid, Mesh, Sample, UPRIGHT, Vertex, mesh},
     rubble::{Ground, Lie, Nest, Rest, Rubble, Stone},
@@ -27,10 +27,20 @@ const LARGEST_M: f64 = 9.;
 pub(super) struct Field {
     rubble: Rubble,
     nest: Nest,
-    /// Constants of the surface, for each of the three rocks.
-    paints: [(u32, Make, Weather); 3],
+    /// Constants of the surface, for each of the three rocks and for lava.
+    paints: [(u32, Make, Weather); 4],
     /// Mean colour of small stones of each rock, as the screen shows it.
-    tones: [[f64; 3]; 3],
+    tones: [[f64; 3]; 4],
+}
+
+/// Place of basalt after the rocks of the land. Stones on lava are pieces of it.
+const LAVA: usize = 3;
+fn made_of(rock: usize, soil: &Soil, key: u32) -> usize {
+    if soil.lava > 0.1 + 0.3 * skin::draw(key, 41) {
+        LAVA
+    } else {
+        rock
+    }
 }
 
 /// The land as something to lie on.
@@ -100,6 +110,10 @@ impl Lie for Land<'_> {
         let heaps = 0.3 * ((normal[1] - 0.69) / 0.05).clamp(0., 1.);
         let thin = (0.05 + 0.3 * s.cover.stone + 0.1 * s.rock) * self.buried;
         let snow = 1. - 0.75 * s.cover.snow;
+        // Lava that moved on under its own crust tore it to blocks. Smooth lava
+        // is one piece, and cinders bury what is large.
+        let torn =
+            0.5 * s.soil.lava * ((s.soil.rough - 0.35) / 0.3).clamp(0., 1.) * (1. - s.soil.ash);
         // Sand that the wind moves buries every stone, and none gets to the
         // middle of a clay pan.
         let open = (1. - s.soil.sand / 0.35).clamp(0., 1.) * (1. - 0.95 * s.soil.pan);
@@ -108,7 +122,9 @@ impl Lie for Land<'_> {
             normal,
             crest: s.crest,
             face: s.face.max(s.loose),
-            loose: (s.loose * rests.max(heaps) * snow).max(thin * lone) * open,
+            loose: (s.loose * rests.max(heaps) * snow)
+                .max((thin * (1. - 0.8 * s.soil.lava)).max(torn) * lone)
+                * open,
         }
     }
 }
@@ -179,7 +195,7 @@ pub fn rocks(input: &str) -> Result<String, String> {
     let patch = w.land.as_ref().ok_or("no ground mesh at sea")?;
     let a = air(&w, patch)?;
     Ok(serde_json::json!({
-        "names": beds(&w).map(|b| b.0),
+        "names": beds(&w).iter().map(|b| b.0).chain(["basalt"]).collect::<Vec<_>>(),
         "air": {
             "pressure_pa": a.pressure_pa, "oxygen": a.oxygen, "liquid_m_y": a.liquid_m_y,
             "dust": a.dust, "dust_tone": a.dust_tone, "life": a.life,
@@ -194,20 +210,20 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
     let seed = w.planet.definition().seed;
     // The browser draws the same skin up close, with the same names for noise.
     let paint = |i: usize| {
-        let name = beds[i].0;
+        let name = beds.get(i).map_or("basalt", |b| b.0);
         let make = all
             .iter()
             .find(|m| m.0.name == name)
             .map_or(skin::PLAIN, |m| m.0);
         (skin::sub(seed, i as u32), make, skin::weather(sky, &make))
     };
-    let paints = [0, 1, 2].map(paint);
+    let paints = [0, 1, 2, LAVA].map(paint);
     let key = child(u64::from(seed), 0x7374);
     // Stones are laid out in metres from the site, so each site needs its own lot.
     let lot = w.key.place.map_or(key, |place| {
         place.iter().fold(key, |lot, &v| child(lot, i64::from(v)))
     });
-    let tones = [0, 1, 2].map(|i: usize| {
+    let tones = [0, 1, 2, LAVA].map(|i: usize| {
         let mut sum = [0.; 3];
         for t in 0..48 {
             let k = child(key, 900 + t);
@@ -217,7 +233,7 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
                 sunk: 0.2,
                 travel: 0.2,
             };
-            let stone = Stone::new(k, i, &beds[i].1, 0.03, rest);
+            let stone = Stone::new(k, i, &beds[i.min(2)].1, 0.03, rest);
             let d = |n| skin::draw(k as u32, n) - 0.5;
             let n = unit([d(1), 0.7, d(2)]);
             let c = colour(
@@ -450,13 +466,19 @@ pub fn gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
     let Some(Field { rubble, tones, .. }) = nest.as_ref() else {
         return Err("no loose rock".into());
     };
+    let mut soil = Soil::default();
     let mut out = Vec::with_capacity((4 * MAP * MAP) as usize);
     for j in 0..MAP {
         for i in 0..MAP {
             let at = |c: i32, k: i32| (f64::from(c + k - MAP / 2) + 0.5) * MAP_M;
             let (px, pz) = (at(x, i), at(z, j));
             let (share, _) = rubble.hidden(&land, px, pz, LEAST_M / 3.);
-            out.extend(tones[rubble.rock(px, pz)].map(|v| v.round() as u8));
+            // Lava has no edge finer than this, and the ground is dear to ask.
+            if i % 8 == 0 {
+                soil = patch.relief(SPACING_M, RELIEF_M)?.stand(px + 12., pz)?.soil;
+            }
+            let rock = made_of(rubble.rock(px, pz), &soil, (j * MAP + i) as u32);
+            out.extend(tones[rock].map(|v| v.round() as u8));
             out.push((clamp(share) * 255.).round() as u8);
         }
     }
@@ -542,6 +564,10 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
             .iter()
             .fold(0_f64, |top, v| top.max(over(place(v))));
         let (first, row) = (out.indices.len(), (rows.len() / ROW) as u16);
+        let s = patch.relief(SPACING_M, RELIEF_M)?.stand(c[0], c[2]);
+        let made = s.as_ref().map_or(stone.rock, |s| {
+            made_of(stone.rock, &s.soil, stone.key as u32)
+        });
         let sides = out.add(
             &m,
             row,
@@ -549,7 +575,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
             |t| t.iter().any(|&q| over(q) > deep),
             |v, q| {
                 let h = over(q);
-                let rock = &paints[stone.rock];
+                let rock = &paints[made];
                 colour(
                     rock,
                     stone,
@@ -568,10 +594,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
             span[0].min(c[1] - stone.reach() - 1.),
             span[1].max(c[1] + stone.reach()),
         ];
-        let s = patch
-            .relief(SPACING_M, RELIEF_M)?
-            .stand(c[0], c[2])
-            .map_or([0.; 2], |s| [s.cover.snow, s.moisture]);
+        let s = s.map_or([0.; 2], |s| [s.cover.snow, s.moisture]);
         let key = stone.key as u32;
         rows.extend(
             [
@@ -585,7 +608,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
             .chain([
                 f64::from(key & 0xffff),
                 f64::from(key >> 16),
-                stone.rock as f64,
+                made as f64,
                 2. * stone.half,
                 ground.normal[0],
                 ground.normal[2],

@@ -1,5 +1,5 @@
 import { locate } from './detail.ts'
-import { grain } from '../simulation/survey.ts'
+import { grain, soilBytes } from '../simulation/survey.ts'
 import { smooth, triangle, wooded, woodland, type LandData } from './field.ts'
 
 // What the ground is like at a place, for everything that grows there. The
@@ -56,7 +56,7 @@ export function reading(data: LandData) {
     !biomes ? 0 : fine.on ? byte(4 + channel) : triangle(biomes, n, at.k, at.u, at.v, channel, 8)
   const of = (list: Float32Array, channel: number) => triangle(list, n, at.k, at.u, at.v, channel)
   const soil = (channel: number) =>
-    fine.on ? byte(12 + channel) : soils ? triangle(soils, n, at.k, at.u, at.v, channel, 8) / 255 : 0
+    fine.on ? byte(12 + channel) : soils ? triangle(soils, n, at.k, at.u, at.v, channel, soilBytes) / 255 : 0
   return {
     /** The place in the survey: cell, share of it, and in its own pictures. */
     at,
@@ -100,9 +100,14 @@ export function reading(data: LandData) {
     pan: () => soil(4),
     ice: () => soil(5),
     sand: () => soil(6),
-    /** Share where nothing can root: ice, sand that the wind moves, and clay that
+    /** Lava and cinders without soil, and warm ground with steam. */
+    lava: () => soil(8),
+    rough: () => soil(9),
+    ash: () => soil(10),
+    heat: () => soil(11),
+    /** Share where nothing can root: ice, new lava, sand that the wind moves, and clay that
      * salt and drying seal. */
-    laid: () => Math.max(soil(5), smooth(soil(4) / 0.3), 0.9 * smooth((soil(6) - 0.3) / 0.4)),
+    laid: () => Math.max(soil(5), 0.95 * soil(8), smooth(soil(4) / 0.3), 0.9 * smooth((soil(6) - 0.3) / 0.4)),
     /** Mean of the whole year in kelvin. `kelvin` is that of a summer day. */
     yearly: () => 200 + 127.5 * soil(7),
     /** Share under trees, for which `climate` of `grid` is asked beyond the even grid. */

@@ -10,7 +10,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { fall } from './curve'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
-import { cell, coarsened, corners, detail, quads, tileIndices, top, type Covers, type TileData, type TileKey } from './tile'
+import { besideCoarser, cell, coarsened, corners, detail, quads, tileIndices, top, type Covers, type TileData, type TileKey } from './tile'
 
 /** Tiles kept on the graphics card, about 140 MB. */
 const keep = 800
@@ -21,6 +21,8 @@ const flying = 8
 /** Seconds ahead of the ship whose ground is loaded once all that is in view
  * is here. */
 const ahead = [2, 5, 10, 18]
+/** Seconds in which new ground goes over from the coarser tile that it replaces. */
+const settle = 0.7
 /** How far ahead that may be, in metres. Faster ships are high up, where the
  * ground in view is coarse and changes slowly. */
 const reach = 12_000
@@ -60,6 +62,48 @@ export function createTiles(
     shown = new Set<Node>(),
     stale = true
   const last = new Vector3(Infinity, 0, 0)
+  // How much of the coarser tile each corner in view still shows, and where that
+  // is to end. Tiles that share a corner share its value, so no border shows.
+  const eases = new Map<string, { now: number; aim: number }>()
+  let easing = false,
+    clock = 0
+  function ease() {
+    const t = performance.now(),
+      step = Math.min(0.1, (t - clock) / 1000) / settle
+    clock = t
+    if (!easing) return
+    easing = false
+    for (const c of eases.values()) {
+      if (c.now === c.aim) continue
+      c.now = c.now < c.aim ? Math.min(c.aim, c.now + step) : Math.max(c.aim, c.now - step)
+      easing ||= c.now !== c.aim
+    }
+  }
+  function border(before: Set<Node>) {
+    const corners_ = besideCoarser(shown),
+      were = besideCoarser(shown, before)
+    for (const name of eases.keys()) if (!corners_.has(name)) eases.delete(name)
+    for (const [name, coarse] of corners_) {
+      const aim = coarse ? 1 : 0,
+        c = eases.get(name)
+      if (c) c.aim = aim
+      else eases.set(name, { now: were.get(name) ? 1 : 0, aim })
+    }
+    easing = true
+  }
+  const byMesh = new Map<unknown, Node>()
+  const bound = material.onBindObservable.add((mesh) => {
+    const effect = material.getEffect(),
+      n = byMesh.get(mesh)
+    if (!effect) return
+    if (!n) return void effect.setFloat4('eased', 0, 0, 0, 0)
+    const at = (x: number, z: number) => {
+      const u = eases.get(nameOf(n.level, n.x + x, n.z + z))?.now ?? 0
+      return u * u * (3 - 2 * u)
+    }
+    effect.setFloat3('tileAt', n.x * n.size, n.z * n.size, n.size)
+    effect.setFloat4('eased', at(0, 0), at(1, 0), at(0, 1), at(1, 1))
+  })
 
   const nameOf = (level: number, x: number, z: number) => `${level}:${x}:${z}`
   function node(level: number, x: number, z: number, parent?: Node) {
@@ -107,6 +151,7 @@ export function createTiles(
           arid: four(d.arid),
           earth: four(d.earth),
           state: four(d.state),
+          burnt: four(d.burnt),
         },
         indices: tileIndices(),
       },
@@ -154,6 +199,7 @@ export function createTiles(
     bytes(cut('arid', d.arid), 'arid', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('earth', d.earth), 'earth', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('state', d.state), 'state', VertexBuffer.UNSIGNED_BYTE)
+    bytes(cut('burnt', d.burnt), 'burnt', VertexBuffer.UNSIGNED_BYTE)
     const fade = (parent?: Covers) => {
       const far = coarsened(n, d, parent)
       // A tile with a hole has other vertices. It keeps its own covers.
@@ -190,6 +236,7 @@ export function createTiles(
     )
     mesh.setEnabled(false)
     n.mesh = mesh
+    byMesh.set(mesh, n)
     const heights = (n.heights = new Float32Array((quads + 1) ** 2))
     for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
     if (n.level === 0) {
@@ -198,6 +245,7 @@ export function createTiles(
   }
 
   function drop(n: Node) {
+    byMesh.delete(n.mesh)
     n.mesh?.dispose()
     ledger?.release(n)
     nodes.delete(n.name)
@@ -245,6 +293,7 @@ export function createTiles(
 
   /** `eye` in site metres, `velocity` in metres per second. */
   function update(eye: Vector3, velocity?: Vector3) {
+    ease()
     if (!stale && !waiting && Vector3.DistanceSquared(eye, last) < 9) return
     last.copyFrom(eye)
     frame++
@@ -255,7 +304,10 @@ export function createTiles(
     for (const n of shown) if (!next.has(n)) n.mesh?.setEnabled(false)
     for (const n of next) if (!shown.has(n)) n.mesh?.setEnabled(true)
     if (next.size !== shown.size || out.some((n) => !shown.has(n))) ledger?.show(out as Drawn[])
+    const same = next.size === shown.size && out.every((n) => shown.has(n))
+    const before = shown
     shown = next
+    if (!same) border(before)
     // First cover the planet, then descend into the nearest blocks.
     wanted.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)
     // The way ahead comes after all of that, and soonest first.
@@ -352,6 +404,7 @@ export function createTiles(
     dispose() {
       for (const n of [...nodes.values()]) drop(n)
       engine._releaseBuffer(index)
+      material.onBindObservable.remove(bound)
     },
   }
 }

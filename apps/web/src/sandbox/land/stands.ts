@@ -32,7 +32,7 @@ import { airflowOf, airUniforms } from '../particles/airflow'
 
 import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
-import { finish } from '../view/slices'
+import { advance, finish } from '../view/slices'
 import type { refine } from './detail'
 import { alive, elevation as heightOf, floored, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
@@ -392,7 +392,7 @@ export function* stands(
     }
     const mesh = blank(name),
       crown = leaves && blank(name + ' • leaves')
-    const shown = crown && { mesh: crown, material: grown(crown.name, ['sheaf'], ['leafage'], foliage(leaves[0])), room: leaves[0], most: leaves[1] }
+    const shown = crown && { mesh: crown, material: grown(crown.name, ['sheaf'], ['leafage', 'sprigs'], foliage(leaves[0])), room: leaves[0], most: leaves[1] }
     const mat = grown(name, ['position', 'own', 'trait', 'treeNormal'], [])
     const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, shown)
     mesh.material = mat
@@ -400,7 +400,7 @@ export function* stands(
     return plot
   }
   type Plot = ReturnType<typeof grove>
-  // At most 560,000 triangles when every slot is full: 340 for the leaves of
+  // At most 645,000 triangles when every slot is full: 340 for the leaves of
   // trees, about 110 for their wood, 67 and 44 for the plants below them.
   const slots = { trees: 8, herbs: 14 }
   const close20 = hire && own('Grown trees', slots.trees, 6144, true, [32768, 48000]),
@@ -420,7 +420,7 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
   }
-  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101) : undefined
+  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101) : undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root
@@ -455,7 +455,7 @@ export function* stands(
         }
       }
       wild?.hide(down.keys())
-      if (close) groves(...last)
+      if (focus.w) groves(...last)
     }
     const poses = new Map<number, [number, number, number]>()
     for (const [id, d] of down) {
@@ -475,7 +475,7 @@ export function* stands(
       if (due) return
       due = window.setTimeout(() => {
         due = 0
-        if (close) {
+        if (focus.w) {
           groves(...last)
           gather(crowd.x, crowd.y, crowd.z, true)
         }
@@ -562,6 +562,9 @@ export function* stands(
     below = false,
     lightDirty = false
   const clumps = inView(undergrowth(data, !hire), bedSide, clumpReach)
+  /** Plants that are on their way, and where the camera is meanwhile. */
+  let planting: ReturnType<typeof plant> | undefined
+  const here = { x: 0, y: 0, z: 0 }
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
     if (Math.abs(y - h) > 87) {
@@ -580,6 +583,7 @@ export function* stands(
         shelf?.show([], x, y, z, () => 0)
         for (const draw of brush) draw([])
         close = ''
+        planting = undefined
         focus.w = 0
       }
       return
@@ -593,19 +597,33 @@ export function* stands(
     const angle = cull ? Math.round(Math.atan2(gaze.z, gaze.x) * 4) : null
     const c = Math.round(y / 8) * 8
     const key = a + ' ' + b + ' ' + angle + ' ' + c
-    if (key === close && !lightDirty) return
-    lightDirty = false
-    const plants = local(
+    here.x = x
+    here.y = y
+    here.z = z
+    if (!planting && (key !== close || lightDirty)) {
+      lightDirty = false
+      planting = plant(a, b, c, angle, Math.abs(c - h) < 52)
+      close = key
+    }
+    // More time the further the camera is from what stands there now.
+    const behind = focus.w ? Math.hypot(x - focus.x, z - focus.y) : Infinity
+    if (planting && advance(planting, Math.min(8, 1.5 + behind / 6))) planting = undefined
+  }
+  /** Plants around a place, in pieces. What stood there before stays until
+   * all of the new is ready. */
+  function* plant(a: number, b: number, c: number, angle: number | null, low: boolean) {
+    const plants = yield* local(
       a,
       b,
       angle === null ? 0 : Math.cos(angle * 0.25),
       angle === null ? 0 : Math.sin(angle * 0.25),
     )
     if (turf) plants.grasses = []
-    contacts(traces, plants, a, b, light)
-    const floor = groundLayer?.(a, c, b, angle, Math.abs(c - h) < 52)
+    yield* contacts(traces, plants, a, b, light)
+    const floor = groundLayer && (yield* groundLayer(a, c, b, angle, low))
     if (floor) {
-      floorContacts(traces, floor, a, b, light)
+      yield* floorContacts(traces, floor, a, b, light)
+      yield
       brush[0](turf ? [] : [floor.near])
       brush[1](turf ? [] : [floor.far])
       brush[2](shelf ? [] : [floor.bracken])
@@ -645,13 +663,13 @@ export function* stands(
     mantle?.([fine])
     if (shelf) {
       crowd.plants = [...plants.flowers, ...plants.reeds, ...(floor ? [floor.bracken] : [])]
-      gather(x, y, z, true)
+      gather(here.x, here.y, here.z, true)
     } else {
       flowers?.([visible(plants.flowers, 39)])
       reeds?.([visible(plants.reeds, 60)])
     }
+    yield
     groves(a, c, b, angle)
-    close = key
   }
   return {
     materials,

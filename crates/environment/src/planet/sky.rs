@@ -395,9 +395,9 @@ mod tests {
             .build()
             .unwrap();
         assert!(
-            !serde_json::to_string(globe().definition())
+            serde_json::to_string(globe().definition())
                 .unwrap()
-                .contains("\"kinds\"")
+                .contains("\"kinds\":null")
         );
         let ember = Kind::new("ember").unwrap();
         let days = |up: Vec3| {
@@ -499,12 +499,55 @@ mod tests {
     }
 
     #[test]
+    fn bare_land_is_windier_than_forest_and_the_poles_have_wind() {
+        let p = sized(1_000_000.);
+        let (mut bare, mut grown, mut polar) = (vec![], vec![], vec![]);
+        for i in 0..600 {
+            let z = 1. - (2. * f64::from(i) + 1.) / 600.;
+            let (s, c) = (f64::from(i) * 2.399963).sin_cos();
+            let r = (1. - z * z).sqrt();
+            let up = Vec3::new(r * c, r * s, z);
+            let ground = p.surface(up).unwrap().height_m;
+            if ground < 40. || ground > 1500. {
+                continue;
+            }
+            let w = over(&p, up, ground + 10., 3 * DAY);
+            let [east, south] = w.ground_wind_m_s;
+            // Bursts under a storm come on top, along the ground.
+            if w.storm.is_some() {
+                continue;
+            }
+            // It is the wind that someone standing there would measure.
+            assert!((east - w.steady_m_s[0]).abs() < 0.6 && (south - w.steady_m_s[2]).abs() < 0.6);
+            let zone = p.climate_at(up).unwrap();
+            let speed = east.hypot(south) / zone.wind_m_s[0].hypot(zone.wind_m_s[1]).max(3.);
+            if zone.moist < 0.15 {
+                bare.push(speed);
+            } else if zone.moist > 0.6 && zone.kelvin > 288. {
+                grown.push(speed);
+            }
+            if z.abs() > 0.9 {
+                polar.push(east.hypot(south));
+            }
+        }
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        assert!(bare.len() > 5 && grown.len() > 5 && polar.len() > 5);
+        assert!(
+            mean(&bare) > 1.15 * mean(&grown),
+            "{} {}",
+            mean(&bare),
+            mean(&grown)
+        );
+        assert!(mean(&polar) > 3., "{}", mean(&polar));
+    }
+
+    #[test]
     fn a_dust_storm_blows_along_the_wind_of_the_desert() {
         let p = globe();
         let sand_sea = place(-23.188, 52.9814);
         let height = p.surface(sand_sea).unwrap().height_m + 12.;
         let speed = |w: &Weather| w.steady_m_s[0].hypot(w.steady_m_s[2]);
-        let all: Vec<_> = (0..400)
+        let all: Vec<_> = (0..3200)
             .map(|k| over(&p, sand_sea, height, k * 78_900_000_000))
             .collect();
         let calm = all.iter().filter(|w| w.storm.is_none());
@@ -516,7 +559,7 @@ mod tests {
                 storms += 1;
             }
         }
-        assert!(storms >= 2);
+        assert!(storms >= 5, "{storms}");
     }
 
     #[test]

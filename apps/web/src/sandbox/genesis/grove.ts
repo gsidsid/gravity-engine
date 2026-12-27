@@ -8,6 +8,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture'
 import { corners, piece, wide } from './leafage'
+import { sprigmap } from './sprigmap'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { spread } from './natives'
 import { stride, type Grown, type Order } from './pack'
@@ -146,7 +147,7 @@ function crowns(scene: Scene, { mesh, material, room, most }: Foliage, slots: nu
   const rows = Math.ceil(room / wide)
   const table = new RawTexture(new Uint32Array(wide * rows * slots * 4), wide, rows * slots, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
   table.name = 'Grove • leaves'
-  material.setTexture('leafage', table).setTexture('roots', roots)
+  material.setTexture('leafage', table).setTexture('sprigs', sprigmap(scene)).setTexture('roots', roots)
   mesh.setVerticesData('position', new Float32Array(piece * 4 * 3))
   const index: number[] = []
   for (let q = 0; q < piece; q++) index.push(q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3)

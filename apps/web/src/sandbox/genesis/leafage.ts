@@ -1,5 +1,5 @@
 import { add, atan2, child, clamp, cross, dot, exp, log2, size, unit, type P } from './exact.ts'
-import type { Axis, Plant } from './grow.ts'
+import { rankOf, type Axis, type Plant } from './grow.ts'
 import { draw } from './swift.ts'
 
 // Every leaf and every shoot of a grown tree in 16 bytes, for `leafview.ts`.
@@ -168,13 +168,17 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
   const sticks = all.length,
     leaves = needles ? [] : plant.leaves,
     first_ = Float64Array.from(leaves, (l, i) =>
-      l.kind === 'leaf' ? Math.floor(draw(l.key, 92) * 1048576) * 1048576 + i : Infinity,
+      l.kind === 'leaf' ? Math.floor(rankOf(l.key) * 1048576) * 1048576 + i : Infinity,
     ).sort()
-  let grown = first_.length
-  while (grown && first_[grown - 1] === Infinity) grown--
+  let listed = first_.length
+  while (listed && first_[listed - 1] === Infinity) listed--
+  const grown = listed + (needles ? 0 : plant.skipped)
   const total = sticks + grown,
     part = Math.min(1, room / Math.max(1, total)),
-    kept = Math.min(grown, Math.ceil(grown * part))
+    kept = Math.min(listed, Math.ceil(grown * part))
+  // Sheets of leaves show as many as a crown should have, so none has to be
+  // larger than it grows to stand for others.
+  const swollen = needles ? 1 : Math.max(1, plant.swollen ?? 1)
   const share = grown / Math.max(1, kept)
   if (part < 1) all.sort((a, b) => a.rank - b.rank).splice(Math.min(sticks, room - kept))
   for (let i = 0; i < kept; i++) {
@@ -184,7 +188,7 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
       at: l.at,
       along: l.along,
       face: l.face,
-      long: l.length,
+      long: l.length / swollen,
       thick: 0,
       key: Math.floor(draw(l.key, 91) * 16384),
       rank: Math.floor(first_[i] / 1048576) / 1048576,
@@ -259,7 +263,7 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
     table,
     bounds,
     count,
-    total: (total * count) / Math.max(1, all.length),
+    total: (total * swollen * swollen * count) / Math.max(1, all.length),
     size: count ? sum / all.length : 1,
   }
 }

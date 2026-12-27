@@ -1,3 +1,6 @@
+import { ports } from './home.ts'
+import type { Place } from './worlds.ts'
+
 /** Size, gravity and day of a planet. The numbers of the globe repeat those of
  * globe.rs, and scripts/planet-checks.mjs compares the two. */
 export type Body = Readonly<{ radius_m: number; mu: number; spin_rad_s: number }>
@@ -17,6 +20,11 @@ export const bodyOf = (world?: { globe?: true }): Body => (world?.globe ? globe 
 export let RADIUS = older.radius_m
 export let mu = older.mu
 export let spin = older.spin_rad_s
+/** Where the spaceports of this planet stand. Each has a chart of its own, and the
+ * land around it is laid out from there. The older worlds have one site, at 0, 0. */
+export let anchors: readonly (Place | undefined)[] = [undefined]
+const olderSite = [undefined]
+const portPlaces = ports.map((p) => p.place)
 /** Work on the planet of this flight or world from now on. Every thread calls it
  * before the first use of what it was sent. */
 export function goTo(world?: { globe?: true }) {
@@ -24,4 +32,5 @@ export function goTo(world?: { globe?: true }) {
   RADIUS = body.radius_m
   mu = body.mu
   spin = body.spin_rad_s
+  anchors = body === globe ? portPlaces : olderSite
 }

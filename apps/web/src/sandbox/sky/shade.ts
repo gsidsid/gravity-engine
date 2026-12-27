@@ -6,7 +6,8 @@ uniform vec4 cloudStyle;   // tall, span, bite, water
 uniform vec4 cloudKind;    // rolls, anvil, veil, standing waves
 // Small clouds stand scattered, large ones gather around clearings.
 float fieldOf(vec4 a,vec4 b){return .5*a.r+.3*b.r+.16*b.a+mix(.16,.62,smoothstep(.2,.7,cloudStyle.y))*(a.g-.5);}
-// How much stands here, how high it reaches, how far the top spreads.
+// How much stands here, how high it reaches, and how near the middle of a storm
+// it is: from 0 at the rim of its ice to 1 in the tower.
 vec3 ground(vec2 q){
   // Groups grow and shrink with the weather. Stretching one pattern would send
   // the far sky sliding, so one of twice the size fades in instead.
@@ -41,11 +42,13 @@ vec3 ground(vec2 q){
     float storm=textureLod(cloudMap,place*.0066+.11,1.).b+.35*(a.r-.5);
     float core=smoothstep(.62,.82,storm)*cloudKind.y;
     c=max(c*(1.-.5*cloudKind.y*(1.-core)),core);
-    tall=mix(tall*(1.-.55*cloudKind.y),2.6,core);
-    spread=smoothstep(.36,.72,storm)*cloudKind.y;
+    tall=mix(tall*(1.-.55*cloudKind.y),.55,core);
+    spread=clamp((storm-.36)/.55,0.,1.)*cloudKind.y;
   }
   // The layer ends softly, however tall they would like to be.
-  return vec3(c,1.-exp(-1.15*mix(tall,1.,cloudBody.w*(1.-cloudKind.y))*cloudStyle.x),spread);
+  float even=cloudBody.w*(1.-cloudKind.y),high=1.-exp(-1.15*mix(tall,1.,even)*cloudStyle.x);
+  // A flat sheet fills its layer, so whoever climbs through leaves it at its top.
+  return vec3(c,mix(high,.9,smoothstep(.4,1.,even)),spread);
 }
 // Share of the sun that a place in this chart keeps, y in km above the sea.
 float cloudShade(vec3 p,vec3 toSun){

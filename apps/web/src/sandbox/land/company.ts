@@ -20,8 +20,10 @@ const fits: Record<Part, (species: number) => boolean> = {
   // Leaves that float belong on water, see `scatter.ts`.
   wet: (s) => natives[s].genome.shield < 0.12,
 }
-/** Ground that a reed can stand in: its roots need water all year. */
-export const soaked = (moist: number) => smooth((moist - 0.62) / 0.2)
+/** Ground that a reed can stand in: its roots need water all year. Much rain is
+ * not enough, or reeds stand on the dry floor of a wood. */
+export const soaked = (moist: number, marsh = 1) =>
+  smooth((moist - 0.62) / 0.2) * smooth((marsh - 0.2) / 0.4)
 
 export type Company = ReturnType<typeof company>
 export function company(data: LandData) {
@@ -38,6 +40,7 @@ export function company(data: LandData) {
       kelvin: ground.kelvin(),
       shade: biomes ? ground.cover(1) : 0.3,
       slope: 0,
+      marsh: biomes ? ground.cover(2) : undefined,
     }
   }
   return {
