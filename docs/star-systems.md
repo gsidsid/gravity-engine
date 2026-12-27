@@ -28,7 +28,7 @@ A feature of our own system with a count of 0 hangs on a value set by hand. So t
 | Place | Star, distance | Light, temperature of a bare ball, the light that strips air, zone | `Place` in `factory/planet.rs` |
 | Limits | Place, mass | Kinds that can exist here, the most air that stays, whether water and life can | `Limits` |
 | Planet | Settings within the limits | Everything the ground step needs: radius, gravity, day, tilt, air by gas, temperatures, liquid, ice, craters, activity | `Body` |
-| World | One `Body` | Ground, air, dust and storms for airless and thin-aired bodies. Other climates, minerals and places worth building on come next. The home planet has its own, see [one planet with every climate](design/biomes.md) | `factory/ground.rs` |
+| World | One `Body` | Ground, seas, air, clouds, haze, dust and storms. Minerals come next. The home planet has its own, see [one planet with every climate](design/biomes.md) | `factory/ground.rs` |
 | Field | Belts and rings | Extent, ice and temperature | `Made::fields` |
 
 A moon goes through the same steps as a planet, with its planet as host for its tides.
@@ -48,6 +48,36 @@ A moon goes through the same steps as a planet, with its planet as host for its 
 | `temperate` | Air and open water | The Earth |
 | `frozen` | Air over frozen water | |
 | `cryogenic` | Cold enough for liquid methane or nitrogen | Titan |
+| `foreign` | Warmer, with seas of ammonia, carbon dioxide, ethane or sulfur | |
+
+## Stock
+
+`stock` says what a body was born with more of than its neighbours. Air, seas and ground all follow from it, so it is what makes a world foreign. Leave it out for a usual mixture. The generator gives one to about half of the larger planets. In a system with more carbon than oxygen, most planets get carbon.
+
+| Stock | Air | Ground |
+| --- | --- | --- |
+| `carbon` | Carbon monoxide, methane, brown smoke | Tar, graphite, pale carbides |
+| `hydrogen` | Thick hydrogen and helium with methane, green or blue. It keeps far planets warm | Grey and green rock without rust |
+| `sulfur` | Sulfur dioxide, yellow haze, clouds of acid and sulfur | Yellow and brown, seas of sulfur between 385 and 700 K |
+| `chlorine` | Yellow-green | Salt and rust, green water |
+| `ammonia` | Ammonia and nitrogen, orange smoke | Violet and pale |
+| `steam` | Water vapour where seas boiled | Pale clay |
+
+What is too much for the warmth of a body snows out, so very cold ones have thinner air. The shares are guesses that keep within chemistry, not measurements.
+
+## Sky
+
+`factory/sky.rs` writes a `Veil` into the definition, for air of 5,000 Pa and more:
+
+- **Clouds.** Every vapour rises, cools and condenses at the height where the air can hold no more of it. So one planet can have several decks, each with its substance, base, top, temperature, mean cover, depth and colour, and whether its rain reaches the ground. The substances are constants in `gravity_environment::medium`: water, ammonia, methane, ethane, nitrogen, carbon dioxide, sulfuric acid, sulfur, salt and rock.
+- **Haze.** Sunlight makes brown smoke from methane and yellow smoke from sulfur gases. Oxygen burns it and rain washes it out.
+- **Gas.** It scatters blue light as its molecules do. Methane swallows red light, chlorine blue.
+
+The Earth comes out half under water clouds, Venus closed under acid from 56 km up, Titan orange. `Veil::over` gives the colour from above. The game does not draw it yet. The example `ground` does, and `BARE=1` takes it away to show the land.
+
+## Seas
+
+`Body::sea` is the share of the ground under the liquid that is stable there. The ground step sinks the land until that much of it lies under zero height. `History::sea` holds the colour of the liquid and where it freezes.
 
 ## Set something by hand
 
@@ -104,7 +134,7 @@ Not yet: drawing them in the game, clouds that drift, flight into the air.
 
 ## Ground
 
-`Made::ground` turns an airless or thin-aired body into a planet `Definition`, the same type that the home planet uses. So flight, contact and weather need nothing new. Each process is on only where the body allows it:
+`Made::ground` turns any body but a giant into a planet `Definition`, the same type that the home planet uses. So flight, contact and weather need nothing new. Each process is on only where the body allows it:
 
 | Process | Follows from |
 | --- | --- |
@@ -137,7 +167,8 @@ Not yet: drawing them in the game, clouds that drift, flight into the air.
 - Air under 1 Pa counts as none.
 - Heights count from `radius_m` up. On the smallest moons the mean ground lies up to 7% of the radius above it, and the pull there is that much weaker.
 - Tides can make a small cold moon too active, since the rule takes every body to be soft inside. `sol.json` sets Mimas by hand.
-- Not there yet: dry river valleys, beds of rock, thick air and seas.
+- Beside seas of water, heat from below makes plates fold up mountain chains. Rain cuts valleys. Snow lies where the year stays under 262 K. Life colours the land by the light of its star: green under a yellow one, nearly black under a red one.
+- Not there yet: river valleys, beds of rock, coasts that differ from world to world.
 
 ```sh
 cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.json Mars mars.ppm

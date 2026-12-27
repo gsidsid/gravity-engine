@@ -25,6 +25,7 @@ pub mod season;
 pub mod skin;
 mod sky;
 mod storm;
+pub mod veil;
 pub mod water;
 mod weather;
 
@@ -34,8 +35,8 @@ use fire::Fire;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
-    Basins, Cold, Crust, Dunes, Faults, Glaciers, History, Hues, Ice, Impacts, Lanes, Magma, Memo,
-    Nature, Renewed, Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes, brightness,
+    Basins, Brine, Cold, Crust, Dunes, Faults, Glaciers, History, Hues, Ice, Impacts, Lanes, Magma,
+    Memo, Nature, Renewed, Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes, brightness,
 };
 use landform::{HIGH_M, Land};
 pub use layers::{Layers, Middle};
@@ -58,6 +59,7 @@ pub use season::Season;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 pub use storm::{Chance, Ground, Pack, Placed, Storm, Strike, Systems, downburst};
+pub use veil::{Deck, Haze, Veil};
 pub use weather::{Climate, Cloud, Inclemency, Weather};
 
 pub const VERSION: u16 = 1;
@@ -122,6 +124,10 @@ pub struct Definition {
     /// Tilt and orbit. Without them the seasons are those of the Earth.
     #[serde(default)]
     pub seasons: Option<Season>,
+    /// Clouds of several substances, haze and the colour of the gas. Without it
+    /// they are those of the Earth.
+    #[serde(default)]
+    pub veil: Option<Veil>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -374,6 +380,9 @@ impl Definition {
         }
         if self.seasons.is_some_and(|s| !s.validate()) {
             return Err("invalid seasons".into());
+        }
+        if let Some(veil) = &self.veil {
+            veil.validate()?;
         }
         let mut ids = std::collections::BTreeSet::new();
         self.grades.sort_by_key(|g| (g.priority, g.id));
@@ -1169,6 +1178,7 @@ impl Planet {
         let temperature =
             (plain_k - climate.lapse_k_per_km * height * 0.001 + self.patchy_k(n) + 2.1 * broken)
                 .max(1.);
+        let brine = || d.landform.and_then(|s| s.impacts?.history?.sea);
         let natural = if ice > 0.5 {
             Biome::Glacier
         } else if d.air.layers.is_empty() {
@@ -1176,7 +1186,7 @@ impl Planet {
         } else if height == 0. && !self.drained() && (shelf <= 0. || d.landform.is_some()) {
             let packed = match d.globe {
                 Some(_) => Globe::packed(self.yearly_k(n, temperature, plain_k)) > 0.5,
-                None => temperature < 271.,
+                None => temperature < brine().map_or(271., |s| s.freezes_k),
             };
             if packed { Biome::SeaIce } else { Biome::Ocean }
         } else if sand > 0.5 || self.barren() && outcrop < 0.5 {
@@ -1355,7 +1365,20 @@ impl Planet {
                     cover,
                     moisture,
                 );
+                let sea = match natural {
+                    Biome::Ocean => brine().map(|s| {
+                        let pale = brightness(s.hue);
+                        (pale, s.hue.map(|v| v / pale))
+                    }),
+                    _ => None,
+                };
                 match tint {
+                    Some(_) if let Some((pale, hue)) = sea => Soil {
+                        // `Soil::light` adds this much to all ground.
+                        pale: ((pale - 0.03) / 0.9).max(0.),
+                        hue: Some(hue),
+                        ..soil
+                    },
                     // Dust settles on old flows, and the young ones are dark.
                     Some(tint) => Soil {
                         pale: tint.pale * (1. - 0.45 * crust.lava * (0.75 - crust.age).max(0.)),

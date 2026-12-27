@@ -1,4 +1,5 @@
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
+import { reachOf } from './handover'
 import { bankOnlyUniforms, banksOnly, planetKept, planetOnly, planetOnlyUniforms, planetView } from '../aloft/shader'
 import { createWay } from '../aloft/way'
 import { createRinged } from '../aloft/ringed'
@@ -85,6 +86,8 @@ ${wandererView}
 ${cloudBank}
 ${highIce}
 ${approach}
+// Reflections do without the snow of the season.
+float snowFrom(vec3 g){return 99.;}
 ${planetView}
 // Most frames find it all in a picture that was drawn before.
 uniform float planetDrawn;
@@ -234,6 +237,8 @@ function cumulus(scene: Scene) {
   return volume
 }
 const steps = 72
+/** Height in metres from which the planet as a whole is drawn. */
+const edge = 3800
 // Quarters of a pixel of the small picture, in the units of the screen.
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
@@ -336,9 +341,11 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     /** Share of high ice, or below zero where the weather doesn't say. */
     icy = 0
   let near = false
+  let ground: number | undefined
   shader.setTexture('wayMap', noise)
   // The planet as a whole, once the way and the clouds are known.
   let whole: Camera | undefined
+  let showLand: ((camera: Camera) => void) | undefined
   let drawWhole: ((camera: Camera, way?: Pick<ReturnType<typeof createWay>, 'texture' | 'toScreen'>) => Camera | undefined) | undefined
   if (scene.getEngine().version > 1) {
     const way = createWay(scene, ['tileRelief', 'tileShare', 'baseRelief'])
@@ -355,6 +362,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         if (ready) gone = camera
       }
       whole = drawWhole?.(camera, gone ? way : undefined)
+      showLand?.(camera)
     }, undefined, true)
     shader.onBindObservable.add(() => {
       const effect = shader.getEffect()
@@ -395,20 +403,21 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       scene,
       planetOnly,
       planetOnlyUniforms,
-      [...globeSamplers, 'wayMap', 'cloudVolume'],
+      [...globeSamplers, 'wayMap', 'cloudVolume', 'skyMap'],
       Constants.TEXTUREFORMAT_RGBA,
       false,
       { name: 'planet picture', keep: planetKept, block: 2 },
     )
     scene.onDisposeObservable.addOnce(() => all.dispose())
     drawWhole = (camera, way) => {
-      // Lower down the ground itself hides most of it.
-      if (!above || aloft < 7500) return
-      const { axes } = globe.weather
+      // Lower down the ground itself hides all of it but its edge.
+      if (!above || aloft < edge) return
+      const { axes, sky: chart } = globe.weather
       const ready = all.draw(camera, placeOf(axes), (effect) => {
         effect.setVector3('center', middleOf).setVector3('sun', toSun)
         effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000)
         globe.lend(effect, true)
+        effect.setTexture('skyMap', chart)
         effect.setFloat('wayDrawn', way ? 1 : 0).setTexture('wayMap', way?.texture ?? noise)
         if (way) effect.setMatrix('wayView', way.toScreen)
         effect.setFloat('banksDrawn', 1).setMatrix('bankView', banks.toScreen)
@@ -417,6 +426,12 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         effect.setTexture('cloudVolume', vapour)
       })
       return ready ? camera : undefined
+    }
+    showLand = (camera) => {
+      const amount = Math.min(1, (aloft - edge) / 900)
+      over.land = whole && ground !== undefined && amount > 0
+        ? { camera, light: all.texture, toScreen: all.toScreen, reach: reachOf(ground), amount }
+        : undefined
     }
     /** Where the eye is on the turning planet. */
     const placeOf = (axes: number[]) => {
@@ -513,7 +528,10 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     weather?: PlanetWeather,
     /** Place of the eye in open space, and its directions in the picture. */
     space?: { from: Triple; project: (v: Triple) => Triple; rings?: boolean },
-  ) => {
+    /** How much of the drawn ground is the planet's already, where there is any. */
+    share?: number,
+  ): boolean => {
+    ground = share
     if (space?.rings) {
       // Another planet fills the sky. The rest of this is all about the home one.
       ringed ??= createRinged(scene, noise)
@@ -521,7 +539,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       sky.material = ringed.material
       sky.position.copyFrom(eye)
       low = planetary = false
-      return
+      return true
     }
     ringed?.hide()
     sky.material = shader
@@ -621,5 +639,6 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       .setVector3('sun', sun)
       .setVector3('cameraAxis', axis)
       .setFloat('mode', mode)
+    return globe.settled
   }
 }
