@@ -6,6 +6,7 @@ import { tile } from '../../port/kit'
 import { inscription } from '../estates/front'
 import { dispatchFace } from '../../citykit/fabric/dispatchFace'
 import { awning, pier } from '../../citykit/fabric/awning'
+import { vestibule, signTray } from '../../citykit/fabric/vestibule'
 import {
   type Yard,
   zinc,
@@ -22,42 +23,31 @@ const labels = ['ARRIVALS', 'DEPARTURES', 'TRANSFER']
 // A folded bird set into the terminal wall. Its two wings pick up the
 // direction of travel, and the pierced return exposes the dark backing.
 function seal(d: Yard, x: number, y: number, z: number, size: number) {
-  const { t, feature, light, mid } = d
+  const { t, feature, light } = d
   for (const s of sides) {
-    const at = (u: number, v: number, d = 0): V => [x + s * size * u, y + v * size, z + d]
-    const wing = (h: number) => [
-      at(0.021, -0.432, h),
-      at(0.53, 0.353, h),
-      at(0.132, 0.154, h),
-      at(0.021, -0.174, h),
-    ]
-    const p = wing(0.077)
-    t.face(p, feature, front)
-    if (mid)
-      for (let i = 0; i < 4; i++) {
-        const a = p[i],
-          b = p[(i + 1) % 4],
-          e = wing(-0.064)
-        t.face([a, b, e[(i + 1) % 4], e[i]], zinc, mul(cross(sub(b, a), front), s))
+    const at = (u: number, v: number, h: number): V => [x + s * size * u, y + v * size, z + h]
+    const wing = [at(0.021, -0.432, 0.077), at(0.53, 0.353, 0.077),
+      at(0.132, 0.154, 0.077), at(0.021, -0.174, 0.077)]
+    const lamp = [at(0.071, 0.182, 0.05), at(0.403, 0.351, 0.05), at(0.037, 0.354, 0.05)]
+    for (const p of [wing, lamp]) {
+      t.face(p, p === wing ? feature : light, front)
+      const e: V[] = p.map(([u, v]) => [u, v, z - 0.064])
+      for (let i = 0; i < p.length; i++) {
+        const j = (i + 1) % p.length
+        t.face([p[i], p[j], e[j], e[i]], zinc, mul(cross(sub(p[j], p[i]), front), s))
       }
-    t.face([at(0.071, 0.182, 0.05), at(0.403, 0.351, 0.05), at(0.037, 0.354, 0.05)], light, front)
+    }
   }
 }
 
 function doors(d: Yard, x: number, m: number) {
-  const { t, g, box, hull, alum, lip, spine, light, feature, glass, p, mid, fine } = d
+  const { t, g, box, hull, alum, spine, light, feature, p, mid, fine } = d
   const z = m === 1 ? 151 : 146.5
   const width = m === 1 ? 32 : 25
-  const s = m === 1 ? 1.17 : 1
-  // Each gate has a recessed pressure lobby, an outer windbreak and
-  // an illuminated canopy. The customer doors are 3.2 m high.
-  box(lip, x, 5.41, (z + 129) / 2, width, 10.82, z - 129)
-  box(p.frame, x, 5.67, z, width - 0.37, 10.52, 0.875)
-  box(glass, x, 3.11, z + 0.333, width - 1.87, 6.22, 0.418)
+  vestibule(d, x, z, width, m)
   box(hull, x, 10.81, z - 4.009, width + 5.72, 1.67, 17.83)
   box(feature, x, 10.39, z + 4.887, width + 5.58, 0.483, 0.276)
-  box(ink, x, 7.337, z + 0.557, width - 0.866, 3.112, 0.44)
-  box(light, x, 5.722, z + 0.662, width - 1.37, 0.211, 0.446)
+  signTray(d, x, z, width)
   inscription(g, labels[m], [x, 7.503, z + 0.81], width * 0.643, 1.268, light, true, true)
   seal(d, x - width * 0.404, 7.472, z + 0.805, 1.92)
   if (!mid) return
@@ -81,55 +71,14 @@ function doors(d: Yard, x: number, m: number) {
     box(zinc, sx, 1.871, z + 1.272, 1.071, 0.063, 0.067)
     for (const q of sides) {
       const post = sx + 0.313 * q
+      box(spine, post, 0.066, z + 1.71, 0.196, 0.132, 0.219)
       t.pipe(ink, [post, 0.081, z + 1.71], [post, 1.206, z + 1.71], 0.059, 8)
       t.pipe(steel, [post, 1.187, z + 1.71], [post, 1.221, z + 1.71], 0.092, 8)
     }
   }
+  if (!fine) return
   for (let j = -1; j <= 1; j++) {
-    const a = x + j * 5.566 * s
-    box(p.frame, a, 2.58, z + 0.562, 5.36 * s, 5.16, 0.413)
-    box(glass, a, 2.345, z + 0.76, 5.08 * s, 4.69, 0.213)
-    box(ink, a, 3.574, z + 0.867, 5.187 * s, 0.517, 0.382)
-    box(d.fire, a, 3.562, z + 1.075, 2.675, 0.077, 0.071)
-    box(steel, a, 0.061, z + 1.246, 3.512, 0.122, 1.191)
-    for (const dir of sides) {
-      const h = a + dir * 0.819
-      box(zinc, h, 1.697, z + 0.896, 1.619, 3.25, 0.158)
-      box(d.sheen, h, 1.831, z + 0.977, 1.49, 2.813, 0.047)
-      box(p.frame, h, 1.899, z + 1.012, 1.452, 2.513, 0.031)
-      box(p.glass, h, 1.887, z + 1.037, 1.398, 2.437, 0.034)
-      if (!fine) continue
-      box(steel, h, 0.314, z + 1.051, 1.566, 0.418, 0.068)
-      box(milk, h, 1.345, z + 1.059, 1.401, 0.048, 0.016)
-      box(zinc, h, 1.391, z + 1.067, 1.393, 0.013, 0.009)
-      const x = a + dir * 0.204
-      formedTube(
-        t,
-        zinc,
-        [
-          [x, 0.851, z + 1.016],
-          [x, 0.851, z + 1.24],
-          [x, 1.773, z + 1.24],
-          [x, 1.773, z + 1.016],
-        ],
-        0.027,
-        0.096,
-        8,
-      )
-      box(ink, h + dir * 1.128, 1.543, z + 0.845, 0.259, 0.412, 0.234, 0.034)
-      box(d.light, h + dir * 1.128, 1.635, z + 0.975, 0.153, 0.169, 0.033)
-      for (let i = 0; i < 4; i++)
-        box(steel, h + dir * 1.128, 1.434 + i * 0.022, z + 0.974, 0.157, 0.009, 0.029)
-    }
-    if (!fine) continue
-    for (const k of sides) {
-      const post = a + k * 1.771
-      box(p.frame, post, 0.635, z + 3.144, 0.296, 1.27, 1.969, 0.086)
-      box(hull, post, 1.222, z + 3.103, 0.321, 0.267, 2.049, 0.034)
-      box(ink, post, 1.356, z + 3.727, 0.262, 0.043, 0.638)
-      box(light, post, 1.384, z + 3.761, 0.207, 0.024, 0.157)
-      box(d.light, post, 0.215, z + 4.104, 0.179, 0.072, 0.046)
-    }
+    const a = x + j * 5.566 * (m === 1 ? 1.17 : 1)
     box(ink, a, 9.968, z + 2.35, 4.984, 0.061, 1.188)
     box(milk, a, 9.94, z + 2.35, 4.593, 0.036, 0.843)
     g.lamp([a, 9.822, z + 2.392], 0xffdda8, 3.7, -1)

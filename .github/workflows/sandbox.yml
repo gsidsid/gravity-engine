@@ -1,4 +1,4 @@
-name: Capital kerb study
+name: Capital airlocks study
 on:
   workflow_dispatch:
 permissions:
@@ -32,26 +32,30 @@ jobs:
           run-id: 52108677803
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Counter
+      - name: Entry
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/counters.mjs|tee counter.txt
+          node tools/capital/orbits/frontdoors.mjs|tee entry.txt
+      - name: Approach
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/orbits/arrivals.mjs|tee wells.txt
+      - name: Clear
+        if: success() || failure()
+        shell: bash
+        run: |
+          node apps/web/scripts/terminal-clearance.mjs |tee boxes.txt
       - name: Types
         if: success() || failure()
         shell: bash
         run: |
           apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
-      - name: Platform
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/harbours/smith.mjs assemblies alpine |tee smith.txt
-          node tools/capital/harbours/junctions.mjs alpine primary|tee joins.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerb
+          name: airlocks
           retention-days: 2
           path: |
             *.txt

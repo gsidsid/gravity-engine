@@ -31,7 +31,8 @@ for(const theme of ['alpine','ice','badlands'])for(const lod of [0,1,2]){
    assert.ok(start>=0&&q.every((v,j)=>v===p[start+j]),'missing '+name)
    for(const t of bodies)if(3*t.start>=start&&3*t.end<=start+q.length)t.method='new-'+name+'-'+t.method
  }
- const add=p=>p.method.startsWith('new-')
+ const add=p=>p.method.startsWith('new-') || (p.low[2]>=129-.01&&p.high[2]<157&&p.high[1]<=13&&
+   [-96,0,96].some(x=>Math.abs((p.low[0]+p.high[0])/2-x)<(x===0?20:17)))
  const contact=islands(g,bodies).filter(group=>group.some(add))
  const marks=skins(g,bodies)
  const overlap=marks
