@@ -21,7 +21,7 @@ import {createPort} from '../port'
 import {distantPort} from '../port/distant'
 import {webOf} from '../light/web'
 import {createOcean} from '../ocean'
-import {seas,type Sea} from '../ocean/liquids'
+import {inClimate,seas,type Sea} from '../ocean/liquids'
 import {shoreline} from '../ocean/inView'
 import type {Felled,Tick,Triple} from '../simulation/schema'
 import {elevation,type Sounding} from '../simulation/relief'
@@ -238,7 +238,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  /** The sea of land comes after its ground, and only once it can be seen. */
  function flood(d:Region){
-   ocean=createOcean(scene,trialSea()??liquid[world.theme])
+   const own=trialSea()??liquid[world.theme]??seas.ocean
+   // Vertices hold height, moisture, rock and warmth. The middle one stands for the coast.
+   const {east,south,vertices}=d,middle_=4*(Math.floor(south.length/2)*east.length+Math.floor(east.length/2))
+   ocean=createOcean(scene,world.globe&&own===seas.ocean?inClimate(own,vertices[middle_+3]):own)
    if(closeup&&focus)ocean.setSeabed(closeup,d.sea,true)
    ocean.setSeabed(d,d.sea)
    if(land?.heights)ocean.setGround(land.heights)
@@ -437,7 +440,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       for(const ground of [land,coming?.land]){
         if(!ground)continue
         ground.root.position.copyFrom(land.root.position)
-        ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course)
+        if(ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course))excavate?.()
         ground.update(time,weather,sun)
       }
       if(clearance<roaming.height)advance(sample,east,south,[x,y,z])
@@ -462,7 +465,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const strike=a.water&&(air?.landed||air?.crashed)
      ocean.root.position.set(0,data.sea-craft.altitude_m-foot,0)
      ocean.update({time,offset:[east,south],
-       clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,air_k:a.temperature_k,sun,waves:data.waves,
+       clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,air_k:a.temperature_k,ice:data.ice,sun,waves:data.waves,
        contact:strike?{time:craft.state.time_s,speed:a.speed_m_s}:undefined})
    }
    if(data&&active)airlight??=valleyAir(scene,camera,data,world.theme,sun)

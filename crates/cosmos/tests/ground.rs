@@ -1,6 +1,11 @@
 //! From a body of the factory to ground that a ship can stand on.
-use gravity_cosmos::factory::{AirSettings, Climate, Gas, Kind, Made, Settings, Wish};
-use gravity_environment::planet::{Biome, Memo, Planet, Surface};
+use gravity_cosmos::factory::{
+    AirSettings, BodySettings, Climate, Gas, Kind, Liquid, Made, Settings, Stock, Wish,
+};
+use gravity_environment::{
+    medium::Substance,
+    planet::{Biome, Memo, Planet, Surface, Veil},
+};
 use gravity_spatial::Vec3;
 
 fn sol() -> Made {
@@ -30,12 +35,12 @@ fn slope(planet: &Planet, up: Vec3, at: Surface, step: f64) -> f64 {
 }
 
 #[test]
-fn every_airless_and_thin_body_gets_ground_and_the_others_say_no() {
+fn every_body_but_the_giants_gets_ground() {
     let made = sol();
     let mut done = 0;
     for body in &made.bodies {
         let ground = made.ground(body);
-        if !matches!(body.climate, Climate::Airless | Climate::Thin) {
+        if !body.kind.has_ground() {
             assert!(ground.unwrap_err().contains(&body.name));
             continue;
         }
@@ -71,7 +76,7 @@ fn other_star_systems_get_ground_too() {
             .and_then(|s| s.make())
             .unwrap();
         for body in &made.bodies {
-            if matches!(body.climate, Climate::Airless | Climate::Thin) {
+            if body.kind.has_ground() {
                 let built = made.ground(body).and_then(|d| d.build());
                 let planet = built.unwrap_or_else(|e| panic!("{seed} {}: {e}", body.name));
                 let top = 0.7 * planet.definition().relief_m;
@@ -139,7 +144,7 @@ fn a_trace_of_air_on_a_small_body_is_no_trouble() {
         }
         let made = set.make().unwrap();
         for body in &made.bodies {
-            if matches!(body.climate, Climate::Airless | Climate::Thin) {
+            if body.kind.has_ground() {
                 let built = made.ground(body).and_then(|d| d.build());
                 built.unwrap_or_else(|e| panic!("{pressure_pa} Pa: {e}"));
             }
@@ -178,7 +183,7 @@ fn the_moon_has_dark_plains_among_worn_highlands() {
     for up in around(3000) {
         let s = moon.surface(up).unwrap();
         let steep = slope(&moon, up, s, 16.).atan().to_degrees();
-        if s.soil.pale < 0.3 {
+        if s.soil.pale < 0.38 {
             plains.push(steep);
         } else {
             lands.push(steep);
@@ -369,6 +374,44 @@ fn what_lies_on_a_moon_follows_from_where_it_is() {
     assert!(history("Pluto").dark < 0. && history("Moon").dark > 0.);
 }
 
+/// Dark plains, bright plains and red snow are ground of their own.
+#[test]
+fn another_colour_is_another_kind_of_ground() {
+    let made = sol();
+    // Mean height and slope of the places that a test of the colour picks, and
+    // of all others.
+    let compare = |name: &str, own: &dyn Fn(Vec3, Surface) -> Option<bool>| {
+        let planet = planet(&made, name);
+        let mut sums = [[0.; 3]; 2];
+        for up in around(3000) {
+            let s = planet.surface(up).unwrap();
+            if let Some(own) = own(up, s) {
+                let sum = &mut sums[usize::from(!own)];
+                sum[0] += 1.;
+                sum[1] += s.height_m;
+                sum[2] += slope(&planet, up, s, 200.);
+            }
+        }
+        sums.map(|[n, height, steep]| {
+            assert!(n > 60., "{name}: only {n} places");
+            [height / n, steep / n]
+        })
+    };
+    let [sea, land] = compare("Moon", &|_, s| Some(s.soil.pale < 0.38));
+    println!("Moon {sea:.3?} {land:.3?}");
+    assert!(sea[0] < land[0] - 100. && sea[1] < 0.6 * land[1]);
+    let [ice, land] = compare("Pluto", &|_, s| Some(s.soil.pale > 0.88));
+    println!("Pluto {ice:.3?} {land:.3?}");
+    assert!(ice[0] < land[0] && ice[1] < 0.6 * land[1]);
+    let [red, land] = compare("Charon", &|up, s| {
+        // The other side was made anew, so only the north counts.
+        let hue = s.soil.hue.unwrap();
+        (up.z > 0.5).then_some(hue[0] > 1.5 * hue[2])
+    });
+    println!("Charon {red:.3?} {land:.3?}");
+    assert!(red[1] < 0.9 * land[1]);
+}
+
 /// None of this is written in the file of the system.
 #[test]
 fn moons_are_warm_where_tides_knead_them_and_bright_where_snow_falls() {
@@ -515,4 +558,142 @@ fn bodies_have_the_colours_of_what_they_are_made_of() {
     for (name, (_, _, spread)) in &seen {
         assert!(*spread > 0.04, "{name} has one tint: {spread}");
     }
+}
+
+/// Light that comes up from a planet at noon, with its mean clouds.
+fn seen(veil: &Veil) -> [f64; 3] {
+    veil.over([0.1; 3], [1., 1.], |i| veil.decks[i].cover)
+}
+
+#[test]
+fn the_skies_of_our_own_system_follow_from_their_gases() {
+    let made = sol();
+    let veil = |name: &str| {
+        let body = made.bodies.iter().find(|b| b.name == name).unwrap();
+        made.ground(body).unwrap().veil
+    };
+    assert!(veil("Moon").is_none() && veil("Mars").is_none());
+    // Water clouds from about a kilometre up, over a blue sky.
+    let earth = veil("Earth").unwrap();
+    let low = earth.decks[0];
+    assert!(low.substance == Substance::WATER && low.lands);
+    assert!((400. ..2500.).contains(&low.base_m), "{}", low.base_m);
+    assert!((0.4..0.75).contains(&low.cover) && earth.haze.is_none());
+    assert!((0.08..0.12).contains(&earth.scatters[1]));
+    // Venus: a closed sky of acid whose lowest clouds hang 48 km up.
+    let venus = veil("Venus").unwrap();
+    let acid = venus.decks.last().unwrap();
+    assert!(acid.substance == Substance::SULFURIC_ACID && !acid.lands);
+    assert!(acid.cover > 0.95 && (4e4..6.5e4).contains(&acid.base_m));
+    // Titan: few methane clouds under orange smoke.
+    let titan = veil("Titan").unwrap();
+    assert!(titan.decks[0].substance == Substance::METHANE && titan.decks[0].cover < 0.3);
+    let [red, green, blue] = seen(&titan);
+    assert!(
+        red > 1.15 * green && green > 1.3 * blue,
+        "{red} {green} {blue}"
+    );
+}
+
+#[test]
+fn what_a_world_is_rich_in_makes_its_sky_and_its_seas() {
+    // A planet like the Earth without water, at another place.
+    let world = |stock: Option<Stock>, distance_km: f64| {
+        let mut set = sol().settings;
+        let old = set.planets.iter().find(|p| p.name == "Earth").unwrap();
+        let mut orbit = old.orbit;
+        orbit.distance_km = distance_km;
+        set.planets = vec![BodySettings {
+            name: "New".into(),
+            orbit,
+            mass_earth: 1.,
+            water: Some(0.),
+            stock,
+            ..Default::default()
+        }];
+        set.belts.clear();
+        let made = set.make().unwrap();
+        let ground = made.ground(&made.bodies[0]).unwrap();
+        (made.bodies[0].clone(), ground)
+    };
+    let blue = |stock| {
+        let [_, green, blue] = seen(&world(stock, 1.8e8).1.veil.unwrap());
+        blue / green
+    };
+    // Methane swallows red light and chlorine blue.
+    let hydrogen = world(Some(Stock::Hydrogen), 1.8e8).1.veil.unwrap();
+    assert!(hydrogen.swallows[0] > 5. * hydrogen.swallows[2]);
+    let (chlorine, usual) = (blue(Some(Stock::Chlorine)), blue(None));
+    assert!(chlorine < 0.85 * usual, "{chlorine} {usual}");
+
+    // Seas are flat, of their own colour, and as wide as the body says.
+    let (body, ground) = world(Some(Stock::Sulfur), 1.1e8);
+    assert_eq!(body.liquid, Some(Liquid::Sulfur), "{} K", body.mean_k);
+    let planet = ground.build().unwrap();
+    let all: Vec<_> = around(400)
+        .map(|up| (planet.surface(up).unwrap(), planet.plain_m(up)))
+        .collect();
+    let sea: Vec<_> = (all.iter().filter(|s| s.0.biome == Biome::Ocean)).collect();
+    let wet = sea.len() as f64 / all.len() as f64;
+    assert!((wet - body.sea).abs() < 0.08, "{wet} for {}", body.sea);
+    assert!(sea.iter().all(|(s, _)| s.height_m == 0.));
+    // The floor shows through near the coast only.
+    let deep: Vec<_> = sea.iter().filter(|(_, floor_m)| *floor_m < -500.).collect();
+    assert!(deep.len() * 10 > sea.len() * 7, "{}", deep.len());
+    for (s, _) in deep {
+        let [red, _, blue] = s.soil.light();
+        assert!(red > 4. * blue, "{red} {blue}");
+    }
+}
+
+#[test]
+fn no_substance_boils_near_absolute_zero() {
+    for of in [
+        Substance::WATER,
+        Substance::NITROGEN,
+        Substance::SULFURIC_ACID,
+    ] {
+        let near = [0., 0.4, 0.6, 5.].map(|k| of.vapour_pa(k));
+        assert!(near.iter().all(|p| (0. ..1e-9).contains(p)), "{near:?}");
+    }
+}
+
+#[test]
+fn coasts_run_as_the_lands_say() {
+    let made = sol();
+    let earth = made.bodies.iter().find(|b| b.name == "Earth").unwrap();
+    let ground = made.ground(earth).unwrap();
+    // Only bodies with a sea have coasts.
+    let lands = |g: &gravity_environment::planet::Definition| {
+        let impacts = g.landform.unwrap().impacts.unwrap();
+        impacts.history.unwrap().lands
+    };
+    let moon = made.bodies.iter().find(|b| b.name == "Moon").unwrap();
+    assert!(lands(&made.ground(moon).unwrap()).is_none());
+    // How often land and sea change places along lines around the world.
+    let coasts = |many: f64, ragged: f64| {
+        let mut ground = ground.clone();
+        let shape = ground.landform.as_mut().unwrap();
+        let history = shape.impacts.as_mut().unwrap().history.as_mut().unwrap();
+        let mut lands = history.lands.unwrap();
+        (lands.many, lands.ragged, lands.lean) = (many, ragged, [0.; 3]);
+        history.lands = Some(lands);
+        ground.sea_fraction = 0.5;
+        let planet = ground.build().unwrap();
+        let mut changes = 0;
+        for row in -3..=3 {
+            let (z, mut last) = (f64::from(row) * 0.25, None);
+            for i in 0..=360 {
+                let (s, c) = f64::from(i).to_radians().sin_cos();
+                let r = (1. - z * z).sqrt();
+                let sea = planet.plain_m(Vec3::new(r * c, r * s, z)) < 0.;
+                changes += u32::from(last.is_some_and(|l| l != sea));
+                last = Some(sea);
+            }
+        }
+        changes
+    };
+    let (one, islands, bays) = (coasts(1., 0.), coasts(7., 0.), coasts(1., 1.));
+    assert!(islands > 2 * one, "{one} {islands}");
+    assert!(bays > one, "{one} {bays}");
 }

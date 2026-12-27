@@ -272,3 +272,23 @@ export function traceTree(
   }
   return { nearest, steps }
 }
+
+/** Copy a tree to texel `at` of a shared texture. References become absolute
+ * addresses, leaves point into `items`, whose records are `stride` texels long.
+ * A float is exact up to 2^24. An address stays below that, but not its product
+ * with 8, so the number of items in a leaf goes into the free fourth channel two
+ * texels further on. */
+export function linkTree(tree: Tree, out: Float32Array, at: number, items: number, stride: number) {
+  out.set(tree.nodes, at * 4)
+  for (let i = 0; i < tree.count; i++)
+    for (const side of [3, 7]) {
+      const k = at * 4 + i * 16 + side
+      const v = out[k]
+      if (v >= 0) out[k] = at + v * 4
+      else {
+        const code = -v - 1
+        out[k] = -(items + (code >> 3) * stride) - 1
+        out[k + 8] = code & 7
+      }
+    }
+}

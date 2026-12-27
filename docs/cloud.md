@@ -34,16 +34,30 @@ cargo fetch --locked
 1. While you work, test only what you changed: `cargo test --locked -p PACKAGE`. `./gravity check --affected PATH` lists what depends on it.
 2. Before each push, run `tools/ci.sh changed`. It checks format, lints and tests of the packages that differ from `main`, and the types and unit tests of the web app if you changed it. It also runs the tests of `tools/`, and compiles everything if the root `Cargo.toml` or `Cargo.lock` changed. It does not test `examples/`, databases, the browser, or packages that depend on yours. Name another branch to compare with that one: `tools/ci.sh changed origin/work/graphics`.
 3. Before you merge a branch that joins several parts, run `npm run smoke` in `apps/web`. It flies the sandbox in a browser: into the cockpit and out, a climb, lost graphics and the start of an automatic landing. It does not wait for the touchdown: `node --test tests/port-operations.test.mjs` flies those to the ground in the flight worker. It fails on any page or shader error. It needs the web app's built engine package and takes about three minutes without a graphics card. `GRAVITY_CHROME` can name a Chromium to use.
-4. Push and open a pull request. No checks run on it and none block it, so your own test of what you changed is the only one before the merge. The full checks run on `main` afterwards.
+4. Push and open a pull request. No checks run on it and none block it, so your own test of what you changed is the only one before the merge. None run on `main` afterwards either, until somebody starts them.
 
 A new package or profile also needs a place in the coverage map and in `tools/validation/suite.py`. `python3 tools/repository.py` names what is missing. After a change to dependencies, run `python3 -m tools.notices --write`.
 
-Many branches share GitHub's machines. Group your commits before you push. A newer run of a branch stops the older one. The checks on `main` always finish, and the newest commit waits behind them.
+### Runs on GitHub
+
+**Every run is started by hand.** No push, merge or schedule starts one, and it stays that way: don't add `push`, `pull_request` or `schedule` to a workflow.
+
+- Test on your own machine first. Start a run only for what it cannot do.
+- Take the smallest run that answers your question, and have one at a time for each thread of work. Cancel it if you no longer need the answer. Cancel only your own.
+- A newer run of the same workflow on a branch stops the older one. On a shared branch that may be somebody else's, so look first: `gh run list --branch work/TASK`.
+- A branch keeps its own copy of the workflows, and a push starts whatever that copy says. Before you push again, merge `origin/main` into the branch, take its files in `.github/workflows` and delete those that `main` lacks. `grep -nE '^ +(push|pull_request|schedule):' .github/workflows/*` must find nothing.
+- GitHub starts a workflow by hand only if `main` has a file of that name. For a run of your own, change an existing one on your branch, such as `tour.yml`, and start it with `--ref work/TASK`.
 
 If your machine cannot run steps 2 and 3, let GitHub do both, and name the branch that yours goes into. Leave out `-f` to compare with `main`:
 
 ```sh
 gh workflow run short.yml --ref work/TASK -f base=work/graphics
+```
+
+The full checks of `main` take about an hour. One agent, named by the coordinator, starts them once a day and before a large pull is announced:
+
+```sh
+gh workflow run ci.yml --ref main
 ```
 
 ### Pictures
@@ -56,9 +70,9 @@ gh run list --workflow sandbox.yml --branch work/TASK
 gh run download RUN_ID --name browser-sandbox
 ```
 
-Workflows that take pictures use the same few Macs. Start them by hand, or on pushes to branches made for that kind of picture, such as `work/snow-*`. Never let them start on every push.
+All workflows that take pictures share a few Macs. Ask for the views you need, not for all of them.
 
-Run this for every change that players can see, and look at the pictures yourself. Nobody else does it for you. Never quote speed from these machines.
+Players see your change before anybody checks it, so look at pictures of it yourself, from your own machine or from one such run. Never quote speed from these machines.
 
 ## Get it into main
 
@@ -72,7 +86,7 @@ If you push again after the review, ask for another look. If `main` moved and yo
 
 If you change what a saved state holds, raise its version, such as `CUT_VERSION` in [`gravity-aero`](../crates/aero/src/lib.rs). Take a number that neither `main` nor another open pull request uses. Otherwise two different layouts share one number, and a program could misread an old state instead of refusing it.
 
-If the checks on `main` fail after your merge, fix that before you start something new. A red `main` does not stop other merges, but it hides the next fault.
+If a run on `main` fails because of your merge, fix that before you start something new. A red `main` does not stop other merges, but it hides the next fault.
 
 ## Keep out of the repository
 

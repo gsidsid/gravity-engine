@@ -86,3 +86,16 @@ test('on the globe the ground and not the theme decides what flies', () => {
   const desert = lay('meadow', { soil: { bare: 1, tone } }), turf = lay('dune', { soil: { bare: 0, tone } })
   assert.ok(desert.dust === 1 && turf.dust < 0.3 && desert.lifts_m_s < turf.lifts_m_s)
 })
+
+test('mist stands over still water in calm cool air, and nowhere else', () => {
+  const mist = (pool, wind, sunHeight) => {
+    const into = clearAir()
+    const soils = { go: () => true, iron: () => 0.3, pale: () => 0.4, pan: () => 0, sand: () => 0, cover: () => 0, pool: () => pool }
+    stir(into, { air: { steady_m_s: [wind, 0, 0], wind_m_s: [wind, 0, 0] }, at: [0, 0], above_m: 2, seconds: 0, sunHeight, cloud: 0, run: [0, 0, 0], floor: () => 0, thrust: 0, soils })
+    return into.fog_per_km
+  }
+  assert.ok(mist(0.5, 1, 0.1) > 5)
+  assert.ok(mist(0.5, 1, 0.9) < 2)
+  assert.equal(mist(0.5, 9, 0.1), 0)
+  assert.equal(mist(-0.5, 1, 0.1), 0)
+})

@@ -270,3 +270,31 @@ fn small_stones_are_tougher_and_bad_input_is_refused() {
     look.spacing_m = 1.;
     assert!(Drift::new(look).is_err());
 }
+
+/// The file that the game flies through is the one that the factory gives.
+#[test]
+fn the_rings_of_the_game_are_those_of_the_factory() {
+    let made = Settings::read(include_bytes!("../../../examples/systems/sol.json"))
+        .unwrap()
+        .make()
+        .unwrap();
+    let file: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../../../worlds/rings.json")).unwrap();
+    // If this fails, write the file anew: examples/rings.rs says how.
+    let body = made.bodies.iter().find(|b| file["name"] == b.name).unwrap();
+    let field = made
+        .fields()
+        .into_iter()
+        .find(|f| f.parent == Some(body.id));
+    let at = made.placed(body);
+    let look = Look::of(&field.unwrap(), at.mu_m3_s2, made.settings.seed);
+    let near = |a: &serde_json::Value, b: f64| (a.as_f64().unwrap() / b - 1.).abs() < 1e-9;
+    assert!(near(&file["radius_m"], at.radius_m) && near(&file["mu_m3_s2"], at.mu_m3_s2));
+    let stored: Look = serde_json::from_value(file["look"].clone()).unwrap();
+    assert!((stored.inner_m / look.inner_m - 1.).abs() < 1e-9);
+    assert!((stored.outer_m / look.outer_m - 1.).abs() < 1e-9);
+    assert_eq!(stored.seed, look.seed);
+    // The flight begins inside of them.
+    let start_m = file["start_m"].as_f64().unwrap();
+    assert!((look.inner_m..look.outer_m).contains(&start_m));
+}

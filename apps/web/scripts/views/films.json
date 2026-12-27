@@ -233,6 +233,38 @@
           }
         },
         "settle": 190
+      },
+      {
+        "name": "rim",
+        "on": "site",
+        "eye": [56, 2.2, 20],
+        "at": [44, 0, 4],
+        "seconds": 2,
+        "hover": [[0, 40]],
+        "stage": {
+          "times": [0, 1, 8, 16],
+          "env": {
+            "precipitation": 0.4,
+            "snow_mm_h": 2.5,
+            "rain_mm_h": 0,
+            "cloud": 1,
+            "visibility_m": 700,
+            "temperature_k": 262,
+            "humidity": 0.95,
+            "wind_m_s": [15, 0, 6],
+            "snow_kg_m3": 0.0004
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0.25
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": 0.03,
+            "wet": 0
+          }
+        }
       }
     ]
   },

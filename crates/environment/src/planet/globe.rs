@@ -143,6 +143,7 @@ impl Soil {
 pub enum Region {
     Sea,
     SeaIce,
+    Lake,
     Beach,
     Glacier,
     SnowField,
@@ -178,7 +179,7 @@ fn scale(p: V, k: f64) -> V {
     [p[0] * k, p[1] * k, p[2] * k]
 }
 /// Noise with waves of about `length` metres.
-pub(super) fn wave(seed: u32, salt: u32, field: V, length: f64) -> Grad {
+pub fn wave(seed: u32, salt: u32, field: V, length: f64) -> Grad {
     let k = 1. / length;
     let q = noise(seed ^ salt.wrapping_mul(0x9e37_79b1), scale(field, k));
     Grad {
@@ -322,6 +323,18 @@ impl Globe {
         fade((at - 0.02) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
     }
 
+    /// How much hard rock lies below a place, 0 to 1. Most have little of it.
+    pub(super) fn hard(self, seed: u32, field: V) -> f64 {
+        let at = wave(seed, 40, field, 41_000.).v + 0.5 * wave(seed, 41, field, 13_000.).v;
+        fade((at + 0.05) / 0.6)
+    }
+
+    /// How much the crust of a place still rises, 0 to 1. Mountains stand for a
+    /// long time after that.
+    pub(super) fn young(self, seed: u32, radius_m: f64, field: V) -> f64 {
+        fade((wave(seed, 42, field, 0.37 * radius_m).v + 0.09) / 0.2)
+    }
+
     /// How much iron the rock holds.
     pub(super) fn iron(self, seed: u32, radius_m: f64, field: V) -> f64 {
         fade(
@@ -364,6 +377,12 @@ impl Globe {
     /// takes more water back.
     pub fn need(kelvin: f64) -> f64 {
         (0.45 + 0.0115 * (kelvin - 287.)).clamp(0.3, 0.68)
+    }
+
+    /// Whether the mean day of the coldest season stays far from frost, where a
+    /// summer day has a mean of `summer` and the year one of `year`.
+    pub(super) fn frostless(summer: f64, year: f64) -> bool {
+        2. * year - summer > 288.
     }
 
     /// Ground cover by climate. `stand` breaks woods and open land into groves.
@@ -425,6 +444,8 @@ impl super::Surface {
             }
         }
         let need = Globe::need(k);
+        // The kinds that no frost ever reaches need a warm winter too.
+        let warm = k >= 297. && Globe::frostless(k, s.yearly_k);
         let most = |v: f64| v > 0.5;
         if most(s.ice) {
             Glacier
@@ -436,6 +457,16 @@ impl super::Surface {
             SandSea
         } else if most(s.pan) {
             ClayPan
+        } else if self.pool_m > 1.1 {
+            Lake
+        } else if self.pool_m > -0.3 {
+            if k < 279. {
+                WetTundra
+            } else if k < 286. {
+                Bog
+            } else {
+                Swamp
+            }
         } else if most(c.stone) {
             if s.iron > 0.6 && m < 0.35 {
                 RedBeds
@@ -467,7 +498,7 @@ impl super::Surface {
         } else if c.forest > 0.45 {
             if k < 286.5 {
                 if m > need + 0.4 { Bog } else { BorealForest }
-            } else if k < 297. {
+            } else if !warm {
                 if m > 0.82 {
                     ConiferRainforest
                 } else {
@@ -481,7 +512,7 @@ impl super::Surface {
         } else if c.desert > 0.2 {
             SemiDesert
         } else if c.forest > 0.12 {
-            if k < 297. { ForestSteppe } else { Savanna }
+            if !warm { ForestSteppe } else { Savanna }
         } else if c.scrub > 0.3 {
             Shrubland
         } else if c.meadow > 0.4 {
@@ -602,6 +633,7 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
         medium: None,
         globe: Some(Globe::default()),
         places: vec![],
+        veil: None,
         seasons: Some(Season {
             year_s: YEAR_S,
             ..Season::EARTH

@@ -263,7 +263,7 @@ fn every_seed_makes_a_system_that_ships_can_fly_in() {
         assert_eq!(Settings::read(&text).unwrap().make().unwrap(), made);
         assert_eq!(Settings::generate("X", seed, Wish { home }).unwrap(), set);
     }
-    assert_eq!(climates.len(), 9, "{climates:?}");
+    assert_eq!(climates.len(), 10, "{climates:?}");
 }
 
 #[test]
@@ -341,4 +341,28 @@ fn ice_at_the_poles_follows_from_star_distance_and_tilt() {
     assert!(upright.pole_k < earth.pole_k - 3. && upright.ice > earth.ice);
     let lying = made(&|b| b.tilt_deg = Some(85.));
     assert!(lying.pole_k > lying.equator_k + 5.);
+}
+
+/// What our own system has must also come out of a seed, or it hangs on values
+/// that somebody wrote into its file.
+#[test]
+fn seeds_reach_the_strange_worlds_of_our_own_system() {
+    let (mut plutos, mut tritons, mut charons, mut seas) = (0, 0, 0, 0);
+    for seed in 0..150 {
+        let set = Settings::generate("X", seed, Wish::default()).unwrap();
+        let moons = set.planets.iter().flat_map(|p| &p.moons);
+        tritons += moons.filter(|m| m.orbit.inclination_deg > 90.).count();
+        let made = set.make().unwrap();
+        for b in &made.bodies {
+            let parent = made.bodies.iter().find(|p| Some(p.id) == b.parent);
+            let frozen = b.kind == Kind::Ice && b.climate == Climate::Thin && b.mean_k < 65.;
+            plutos += usize::from(frozen);
+            charons += usize::from(
+                parent.is_some_and(|p| p.kind == Kind::Ice && b.radius_m > 0.3 * p.radius_m),
+            );
+            seas += usize::from(b.kind == Kind::Ocean);
+        }
+    }
+    let all = [plutos, tritons, charons, seas];
+    assert!(all.iter().all(|n| *n > 10), "{all:?}");
 }

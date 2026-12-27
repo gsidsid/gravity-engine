@@ -19,6 +19,7 @@ import { castShadows, clamp, portSite, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
+import { createDeadwood } from './deadwood'
 import { bend } from './curve'
 import { createBoulders } from './boulders'
 import { bedTexels, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
@@ -260,6 +261,8 @@ export function createLand(
   const ledger = ask ? footings(scene) : undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
+  /** Stumps and logs in still water. */
+  let sunken: ReturnType<typeof createDeadwood> | undefined
   let hidden: AbstractMesh[] = []
   // Ground without plants has no shade of theirs.
   const open = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false)
@@ -314,7 +317,8 @@ export function createLand(
     (_, i) => around[i]?.slice(0, 4) ?? [1e9, 1e9, 1, 0],
   ).flat()
   const numbers = Array.from({ length: 8 }, (_, i) => around[i]?.[4] ?? 0)
-  function geology(name: string, tiled = false) {
+  /** `cut`: leaves a hole for the finer piece around the craft. Tiles sink there. */
+  function geology(name: string, tiled = false, cut = false) {
     const uniforms = [
       ...common.uniforms,
       'extent',
@@ -343,13 +347,14 @@ export function createLand(
         defines: [
           ...defines,
           ...(tiled ? ['#define TILED'] : []),
+          ...(cut ? ['#define CUT'] : []),
           ...(charted ? [rays ? '#define CHARTED' : '#define FORWARD_CHART'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
         attributes: [
           ...['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state', 'burnt'],
-          ...(tiled ? ['farNormal', 'farPasture', 'farArid', 'farState'] : []),
+          ...(tiled ? ['farNormal', 'farPasture', 'farArid', 'farState', 'shape'] : []),
         ],
         uniforms,
         samplers: [
@@ -398,7 +403,7 @@ export function createLand(
     if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
     return slopes
   }
-  const slopes = geology('Mountain ecology', !!ask)
+  const slopes = geology('Mountain ecology', !!ask, !ask)
   const contact = geology('Contact ecology')
   // Prefer the fine surface at coplanar overlap without displacing any
   // sampled height. This keeps the outer 4m cells free of depth stripes.
@@ -440,7 +445,28 @@ export function createLand(
     material.setVector4('soil', Vector4.FromArray(loam)).setFloat('arid', parched[1])
     material.setTexture('cover', open).setTexture('grit', skinMap).setVector3('extent', sheet)
   }
+  /** The latest piece around the craft, and the one that is drawn. */
+  let latest: LandDetail | undefined, laid: LandDetail | undefined
+  /** Whether the finest tiles stand below a piece. Its rim takes their heights,
+   * and only they sink away below it. A coarser tile would cover it. */
+  const carried = ({ east, south }: LandDetail) =>
+    !tiles ||
+    [east[0], east[east.length - 1]].every((x) =>
+      [south[0], south[south.length - 1]].every((z) => tiles.fine(x, z)),
+    )
   function setDetail(input?: LandDetail) {
+    latest = input
+    fit()
+  }
+  /** Draw the latest piece as soon as its tiles stand, and none without them.
+   * Tells whether that changed the drawn one. */
+  function fit() {
+    const next = [latest, latest && laid].find((piece) => piece && carried(piece))
+    if (next === laid) return false
+    lay((laid = next))
+    return true
+  }
+  function lay(input?: LandDetail) {
     if (!input) {
       fine = undefined
       growth?.place()
@@ -501,11 +527,14 @@ export function createLand(
     data.seat = seat
     const before = new Set(root.getChildMeshes())
     const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture)
+    if (seat?.cover && data.globe) sunken = createDeadwood(root, data, common, skinMap, coordinate, rays)
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
+    if (sunken) for (const mesh of hidden) if (mesh.material === sunken.material) mesh.isVisible = false
     growth = grown
     if (growth.turf) growth.turf.drawn.height = displayedHeight
     tiles?.settled(grown.settle)
     growth.materials.forEach(light)
+    if (sunken) light(sunken.material)
     growth.place(fine)
     if (growth.fastLight)
       for (const material of growth.materials)
@@ -607,12 +636,16 @@ export function createLand(
     plant,
     unveil,
     /** Choose tiles for a camera in site metres, and for where it will be soon.
-     * `pixel` is the angle of one. */
+     * `pixel` is the angle of one. Tells whether another piece lies around the
+     * craft now, whose triangles still cover the pits of a port. */
     follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
       tiles?.update(eye, velocity)
+      const relaid = fit()
       boulders?.update(eye, pixel)
       litter(eye)
       pebble(eye)
+      sunken?.update(eye)
+      return relaid
     },
     receive(key: TileKey, tile: TileData) {
       const height = tiles?.receive(key, tile)
@@ -657,6 +690,7 @@ export function createLand(
       pebbled.dispose()
       crags.dispose()
       growth?.dispose()
+      sunken?.dispose()
       ledger?.texture.dispose()
       open.dispose()
     },
