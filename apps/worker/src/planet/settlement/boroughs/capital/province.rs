@@ -197,6 +197,10 @@ pub(super) fn build(
     grid: &mut Grid,
     street: &Grid,
 ) -> Result<(), String> {
+    // A through line may continue into the inner wards. Its parcels use
+    // this ground grid, independently of the raised city's permit grid.
+    // Honour the same cuts through the port and the glacier in both.
+    super::gate::reserve(&site.town.capital, grid)?;
     // Protect the short paths added by the inner survey, as well as the
     // airfield, docks and earlier roads already reserved in the grid.
     for &[x, _, z, a, _, b, u, _] in &site.town.capital.walks {

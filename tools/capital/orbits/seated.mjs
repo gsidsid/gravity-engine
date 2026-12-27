@@ -41,16 +41,26 @@ escarpment((name,volumes,draw)=>{
     }
     throw Error('Missing heel '+name)
   })
-  starts.forEach((a,i)=>record(name+' '+beds[i].seed,a,starts[i+1]??hi))
+  // Split the book at each heel. A folded face at grade can pass from
+  // its lower reservation into the next course of the same outcrop.
+  const previous=parts.length
+  let current
   for(const [x,z,u,v,y,top] of volumes){
     solids++
     if(y< -810){
+      if(!current||current.at(-1)[4]>= -810){
+        const i=parts.length-previous
+        record(name+' '+beds[i].seed,starts[i],starts[i+1]??hi)
+        parts.at(-1).courses=current=[]
+      }
       buried++
-      footings.push({name,x,z,y,top})
+      footings.push({name:parts.at(-1).name,x,z,y,top,current})
     }
+    current.push([x,z,u,v,y,top])
     for(const lane of lanes)if(y<lane.head&&top>slab&&Math.abs(lane.x-x)<lane.u+u&&
       z+v>lane.stop&&z-v< -832)strikes++
   }
+  assert.equal(parts.length-previous,beds.length)
 })
 islands(g,parts)
 function root(p){while(parts[p.root]!==p)p=parts[p.root];return p}
@@ -59,14 +69,32 @@ const bodies=parts.filter(p=>!anchors.has(p))
 const loose=bodies.filter(p=>!terminals.has(root(p))).map(p=>p.name)
 console.log({bodies:bodies.length,solids,buried,strikes,loose})
 let errors=loose.length+strikes
+// Extend only through consecutive courses under this exact x/z. An
+// adjacent outcrop, a break in the stack or an overhang cannot qualify.
+function through(courses,x,z,heel){
+  let ceiling=heel
+  for(const [a,b,u,v,lo,hi] of courses)
+    if(Math.abs(a-x)<=u+1e-5&&Math.abs(b-z)<=v+1e-5&&lo<=ceiling+1e-5)
+      ceiling=Math.max(ceiling,hi)
+  return ceiling
+}
 for(const [key,{profile}] of plans){
   const floor=(x,z)=>profile[Math.round((z+4200)/24)][Math.round((x+3960)/24)]
+  // Continuous terrain between the supplied 24 m survey samples.
+  function terrain(x,z){
+    const u=(x+3960)/24,v=(z+4200)/24,i=Math.floor(u),j=Math.floor(v)
+    const row=k=>profile[k][i]*(1-u+i)+profile[k][i+1]*(u-i)
+    return row(j)*(1-v+j)+row(j+1)*(v-j)
+  }
+  const distance=([x,y,z])=>y-terrain(x,z)
   let embed=Infinity, level=Infinity, crown=Infinity, samples=0,headroom=Infinity
-  for(const {name,x,z,y,top} of footings){
-    const grade=floor(x,z)
-    headroom=Math.min(headroom,top-grade)
-    if(!(grade>=y&&grade<=top)){
-      console.log(key,'unseated',name,{x,z,y,top,grade})
+  let joins=0,crossings=0,minWidth=Infinity
+  for(const {name,x,z,y,top,current} of footings){
+    const grade=floor(x,z),ceiling=through(current,x,z,y)
+    headroom=Math.min(headroom,ceiling-grade)
+    if(top<grade)joins++
+    if(!(grade>=y&&grade<=ceiling)){
+      console.log(key,'unseated',name,{x,z,y,top,grade,ceiling})
       errors++
     }
   }
@@ -81,13 +109,37 @@ for(const [key,{profile}] of plans){
       bite=Math.min(bite,grade-y)
       samples++
     }
+    // AABB contact alone cannot prove a footing. Bisect each crossing
+    // triangle edge on the actual shell, including sharp changes in
+    // terrain. Require a measurable section in both horizontal axes.
+    let l=Infinity,r=-Infinity,b=Infinity,f=-Infinity
+    for(const tri of body.tris){
+      for(const [a,c] of [[tri.a,tri.b],[tri.b,tri.c],[tri.c,tri.a]]){
+        if(distance(a)>0||distance(c)<=0)continue
+        let lo=a,hi=c
+        for(let k=0;k<22;k++){
+          const mid=lo.map((q,j)=>(q+hi[j])/2)
+          if(distance(mid)<=0)lo=mid
+          else hi=mid
+        }
+        const [x,y,z]=lo
+        assert.ok(Math.abs(distance(lo))<.002,body.name+' crossing')
+        assert.ok(body.courses.some(([a,b,u,v,h,t])=>Math.abs(x-a)<=u+1e-5&&
+          Math.abs(z-b)<=v+1e-5&&y>=h-1e-5&&y<=t+1e-5),body.name+' outside book')
+        l=Math.min(x,l);r=Math.max(x,r);b=Math.min(z,b);f=Math.max(z,f)
+        crossings++
+      }
+    }
+    const width=Math.min(r-l,f-b)
+    minWidth=Math.min(width,minWidth)
     embed=Math.min(embed,bite)
     crown=Math.min(crown,high)
-    if(!(bite>3&&high>20)){
-      console.log(key,body.name,{bite,high})
+    if(!(bite>3&&high>20&&width>3)){
+      console.log(key,body.name,{bite,high,width})
       errors++
     }
   }
-  console.log(key,{samples,minimumTerrain:level,minimumEmbedment:embed,minimumOutcrop:crown,headroom})
+  console.log(key,{samples,minimumTerrain:level,minimumEmbedment:embed,minimumOutcrop:crown,
+    headroom,joins,crossings,minWidth})
 }
 assert.equal(errors,0)
