@@ -14,7 +14,7 @@ export const fading = { from: 4, to: 2 } as const
 const blend = 1.5
 // This is a single engineering budget, not a renderer mode. It does not
 // track frame time, supersampling, temporal jitter or internal framebuffer size.
-export const flightSharpness = 1 / 3
+export const flightSharpness = 2 / 3
 
 const lens = {
   /** Angle of one pixel. */
