@@ -492,6 +492,15 @@ export function createTiles(
         ? departureFamilies(eye,gaze,clearance,fine)
         : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0)
       if (!survey.port && (horizon || course.y < 0)) skyline(runway, eye, gaze, clearance, fine, !horizon)
+      // The low lateral forecasts reach beyond the current 4 m disk.
+      // Complete their parent chain under the same reserve so a worker
+      // pause cannot leave a resident 2 m family hidden by an 8 m mesh.
+      if (approachView && clearance < fine / 8) for (const n of runway) {
+        if (n.level >= 0) continue
+        const x = n.x >> 1, z = n.z >> 1
+        if (!runway.some(p => p.level === 0 && p.x === x && p.z === z))
+          runway.push({level: 0, x, z, rank: 0})
+      }
     }
     // Leave room for a bank across the course. Cover one family width
     // around a high eye, or half the diagonal at landing height where
@@ -731,7 +740,12 @@ export function createTiles(
     const fast = horizon > 1
     // Build the visible shoulders in parallel with the contact grid
     // while the launch view is stationary. The direct chain still wins.
-    if (approachView && !lensReady && n.level >= 1 && relative <= 1 && inView(n, .82, .2)) return -.43
+    if (approachView && !lensReady && n.level >= 0 && relative <= 1.2) {
+      // A near-hover can pivot in any direction. Keep the 4 m ring and
+      // its immediate 8 m support ahead of invisible distant neighbours.
+      const pivot = course.x * course.x + course.z * course.z < cell * cell
+      if (pivot && (!n.level || n.level === 1 && relative <= .55) || inView(n, .82, .5)) return -.43
+    }
     if (!resolution || horizon < 1 || relative > 1.5 ||
         (fast ? n.level < 2 || n.level > 4 : n.level > 3)) return Infinity
     // At rest the next bearing is unknown. Support turns on both sides
@@ -1045,7 +1059,7 @@ export function createTiles(
     course.copyFrom(velocity)
     const speed = Math.hypot(course.x,course.z)
     const preparing = engine.getRenderingCanvas()?.dataset?.launch === 'preparing'
-    approachView = preparing && !!survey && !survey.port && resolution > 0 && speed > cell && speed < cell * quads / 2
+    approachView = preparing && !!survey && !survey.port && resolution > 0 && speed > 1 && speed < cell * quads / 2
     frame++
     issued = waiting
     demand = active = 0
@@ -1086,7 +1100,9 @@ export function createTiles(
     // A stop or a repeated end pose can erase the forecast in one frame.
     // Keep the current shoulder until its ordinary neighbours catch up.
     const braking = !starting && speed <= 1
-    sprint ||= braking || !dive && speed > quads * cell && (opening || starting || !focused)
+    // Use the same stitched edges during the opening as on the first
+    // moving frame. The wider retreat can finish behind the lens.
+    sprint ||= approachView || braking || !dive && speed > quads * cell && (opening || starting || !focused)
     touch = dive ? Math.min(22, Math.max(0, eye.y - altitude) / -course.y) : 0
     follow = speed > 1 ? Math.min(11, 2 * cell * quads / speed) : 0
     const look=Math.min(1400,Math.max(0,eye.y-altitude)/Math.max(.15,-gaze.y))

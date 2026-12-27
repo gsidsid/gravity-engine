@@ -426,6 +426,21 @@ function forestDeparture(t, grain, initial) {
   }
 }
 
+test('the first kilometre of a cold treetop bank can fly entirely on resident ground', t => {
+  const draw = forestDeparture(t, .00112, 312)
+  // A recorded climb with the chase camera facing back across the
+  // course. Withhold every worker reply during the first two seconds.
+  for (const pose of [
+    [20,-606,40,-2490,0,-62,313,-430], [230,-619,99,-2580,0,-67,313,-429],
+    [450,-635,156,-2682,0,-85,24,-528], [590,-648,156,-2756,0,-93,1,-527],
+    [770,-664,157,-2847,0,-98,1,-526], [940,-681,157,-2940,0,-101,1,-525],
+    [1120,-698,158,-3031,0,-106,1,-524], [1250,-713,158,-3102,0,-109,1,-524],
+    [1380,-727,158,-3168,0,-112,1,-523], [1580,-750,160,-3272,0,-117,34,-521],
+    [1690,-763,178,-3331,0,-119,170,-493], [1780,-773,191,-3373,0,-122,174,-491],
+    [1920,-790,214,-3441,0,-124,182,-488], [2000,-801,228,-3484,0,-127,187,-485],
+  ]) draw(pose)
+})
+
 test('a cold forest departure can bank out of view with only one slow family in flight', t => {
   // Rounded eye, height above ground, packet quotas and flight velocity
   // from a 535 m/s forest climb. The camera looks across the course.
@@ -561,6 +576,11 @@ test('a cold marsh departure holds the first two close bands through the bank', 
         Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z)
       assert.ok(mesh && cell * 2 ** mesh.level <= step, 'coarse skyline at ' + [x,z])
     }
+  }
+  for (const z of [960, 1400]) {
+    const flank = [...tiles.handoff.shown.keys()].find(n =>
+      Math.floor(1140 / n.size) === n.x && Math.floor(z / n.size) === n.z)
+    assert.ok(flank && flank.level <= -1, 'coarse ground at the first marsh turn ' + z)
   }
   const start = now
   // Measured eye, ground clearance and packet counts during a 535 m/s

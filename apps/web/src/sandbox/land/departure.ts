@@ -192,22 +192,33 @@ export function skyline(
     }
     return
   }
-  // Just above the 2 m band, firstView starts at the 8 m split. A bank
-  // away from that heading can cross a 4 m boundary in a single frame.
-  // Complete only the families intersecting the current contact disk.
-  if (clearance >= fine / 2 && clearance < fine) {
-    const size = cell * quads, rim = Math.sqrt(fine * fine - clearance * clearance)
+  // A bank away from the opening view can cross a 4 m boundary in a
+  // single frame. At low altitude allow a little travel at the front
+  // edge of the disk and avoid spending those same slots behind the eye.
+  if (clearance >= fine / 8 && clearance < fine) {
+    const size = cell * quads, low = clearance < fine / 2
+    const rim = Math.sqrt(fine * fine - clearance * clearance) + (low ? fine / 8 : 0)
     for (let x = Math.floor((eye.x - rim) / size); x <= Math.floor((eye.x + rim) / size); x++) {
       for (let z = Math.floor((eye.z - rim) / size); z <= Math.floor((eye.z + rim) / size); z++) {
         const gap = Math.hypot(Math.max(0, x * size - eye.x, eye.x - (x + 1) * size),
           Math.max(0, z * size - eye.z, eye.z - (z + 1) * size))
-        if (gap < rim) include(0, x, z, gap)
+        if (gap >= rim || low && ((x + .5) * size - eye.x) * dx + ((z + .5) * size - eye.z) * dz < -size / 2)
+          continue
+        include(1, x >> 1, z >> 1, gap)
+        include(0, x, z, gap)
       }
     }
   }
   // A low bank can put the ground alongside the ship under the lens.
   // Keep a short strip on either side instead of another complete ring.
   if (clearance < fine / 8) for (const side of [-1, 1]) {
+    // At treetop height the chase camera may face back across the
+    // heading. Follow the near shoulder around both rear corners.
+    for (const cosine of [.5, 2/3]) {
+      const across = side * Math.sqrt(1 - cosine * cosine)
+      for (let i = 1; i <= 2; i += .5)
+        add(-1, -i * fine * cosine, i * fine * across)
+    }
     add(-1, 0, side * fine)
     add(0, 0, side * 2 * fine)
     add(1, fine, side * 3.25 * fine)
