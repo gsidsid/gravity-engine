@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  root: string, out: string, native: flag, rays: flag,
+  root: string, out: string, native: flag, rays: flag, stages: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
@@ -57,6 +57,26 @@ const fixture = {
   transform(code,file){
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
     switch(name){
+      case 'view/reveal.ts':
+        if(!values.stages)return
+        // Profile the actual production schedule without adding telemetry
+        // to the player or holding a shader or worker wait on the CPU.
+        code=replace(code,'const shaders = new Set<string>()',`
+          const report=(p, event, delta) => globalThis.__buildStep?.({
+            total:parts.length,id:parts.indexOf(p),event,delta,
+            now:performance.now(),meshes:scene.meshes.length,frame:scene.getFrameId()
+          })
+          const step=(p, work, spare)=>{
+            const at=performance.now(), done=advance(work,spare)
+            report(p,done?'built':'slice',performance.now()-at)
+            return done
+          }
+          const shaders = new Set<string>()`)
+        code=replace(code,'work ??= part.work()', "if(!work)report(part,'start',0)\n      work ??= part.work()")
+        code=replace(code,'advance(work, until - performance.now())','step(part, work, until - performance.now())')
+        code=replace(code,'head.part.show!()', "head.part.show!()\n    report(head.part,'show',0)")
+        code=replace(code,'checking ??= check(scene, head.snapshot, shaders)',"if(!checking)report(head.part,'check',0)\n    checking ??= check(scene, head.snapshot, shaders)")
+        break
       case 'view/surface.ts':
         code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,')
         break
