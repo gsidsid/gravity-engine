@@ -15,6 +15,7 @@ import { forms } from '../view/forms'
 import {
   bladeBytes,
   channels,
+  fieldCount,
   lawnReach,
   longest,
   ringEnd,
@@ -68,7 +69,8 @@ type Field = {
   each: number
   mesh?: Mesh
   buffer?: Buffer
-  ranks?: Uint32Array
+  count?: number
+  sight?: Plot['sight']
 }
 type Land = {
   root: TransformNode
@@ -126,7 +128,8 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
   }
   function receive(p: Field, plot: Plot) {
     clear(p)
-    p.ranks = plot.ranks
+    p.count = plot.count
+    p.sight = plot.sight
     if (!plot.count) return
     const { tallest, thin } = stature(plot.blades, plot.count)
     p.tallest = tallest
@@ -212,7 +215,8 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
         p.high = Math.max(p.high, ground[q * channels])
         yield
       }
-    const task = { world, i: p.i, j: p.j, ring: p.ring, n, ground }
+    const minimum = forms.grass.forms[1].until * grain()
+    const task = { world, i: p.i, j: p.j, ring: p.ring, n, ground, minimum }
     if (least > finer + step) return task
     // A road is narrower than the samples are apart.
     const each = Math.min(4, Math.max(1, Math.round(step / 2))),
@@ -247,6 +251,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     // Heights use the same lens as other forms. Minimum blade width uses
     // real output pixels, independent of intermediate render targets.
     const { pixel } = seen()
+    const minimum = forms.grass.forms[1].until * grain()
     const far = projects(tallestTuft, forms.grass.forms[1].until)
     const above = growing ? Math.max(0, y - height(x, z)) : Infinity
     const air = airflowOf(scene),
@@ -294,18 +299,22 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
             p = { ring, i, j, near: 0, low: 0, high: 0, asked: false, arrived: 0, tallest: longest, each: 1 }
             fields.set(key, p)
           }
-          p.near = p.ranks
-            ? Math.hypot(dx, dz, Math.max(y - p.high - 1, p.low - y, 0))
+          // The drawn terrain can differ from the survey. Use the same
+          // vertical allowance as the mesh bounds before clipping its blades.
+          const spare = 2 * longest + 0.15 * side
+          p.near = p.sight
+            ? Math.hypot(dx, dz, Math.max(y - p.high - spare, p.low - spare - y, 0))
             : Math.hypot(dx, dz)
           if (!p.asked) missing.push(p)
-          if (!p.mesh || !p.ranks) continue
-          // Introduce a late answer by rank, never as a whole square.
+          if (!p.mesh || !p.sight || !p.count) continue
+          // Introduce scattered stalks over several frames, longest sight first.
           const t = (p.arrived = Math.min(1, p.arrived + advance))
           if (t < 1) arriving = true
-          const part = t * t * (3 - 2 * t) * (from / Math.max(from, p.near)) ** 2
-          const count = p.near > Math.min(reach, (far * p.tallest) / longest) ? 0 : p.ranks[Math.ceil(part * 32)]
+          const part = t * t * (3 - 2 * t)
+          const count = p.near > Math.min(reach, (far * p.tallest) / longest) ? 0
+            : Math.ceil(part * fieldCount(p.sight, ring, p.near, minimum))
           p.mesh.setEnabled(count > 0)
-          stats.bytes += p.ranks[32] * bladeBytes
+          stats.bytes += p.count * bladeBytes
           if (!count) continue
           p.mesh.forcedInstanceCount = count
           if (camera?.isInFrustum(p.mesh)) {

@@ -10,6 +10,7 @@ import {
   bladeShare,
   block,
   channels,
+  fieldCount,
   lawnReach,
   levels,
   ringEnd,
@@ -21,6 +22,7 @@ import {
   steps,
   strew,
   survey,
+  tallestTuft,
   texels,
   thinning,
   tuftCell,
@@ -255,4 +257,48 @@ test('far grass keeps off roads and grows nowhere that the lawn does not', () =>
     const x = (u16[k * 8] / 65535) * (side + 1) - 0.5
     assert.ok(Math.abs(x - side / 2) > 1.9, String(x))
   }
+})
+
+test('one field buffer keeps every drawable blade through a descent, turn and zoom', () => {
+  const minimum = 2 * (2 * Math.tan(0.4) / 1080) * 3
+  const smooth = (a, b, x) => {
+    const u = Math.min(1, Math.max(0, (x - a) / (b - a)))
+    return u * u * (3 - 2 * u)
+  }
+  const records = ({ blades, count }) => {
+    const b = Buffer.from(blades)
+    return Array.from({ length: count }, (_, i) =>
+      b.toString('hex', i * bladeBytes, (i + 1) * bladeBytes)).sort()
+  }
+  let tested = 0
+  for (const [ring, { side }] of rings.entries()) {
+    const p = sowFar(expanse({ ring, minimum }))
+    assert.deepEqual(records(p), records(sowFar(expanse({ ring }))))
+    const bytes = new Uint8Array(p.blades), words = new Uint16Array(p.blades)
+    const at = (k) => (words[k] / 65535) * (side + 1) - 0.5
+    // The output lens may change after sowing. Exercise the moving ramp
+    // between the first two fields on both sides of the terrain.
+    for (let k = 0; k < 72; k++) {
+      const stretch = 1 + (k % 5) / 8, pitch = minimum * [1, 0.5, 0.12, 1.45][k % 4]
+      const start = ringStart(ring, stretch)
+      const full = ring ? rings[ring].full : lawnReach(stretch)
+      const end = ringEnd(ring)
+      const next = rings[ring + 1] ? ringStart(ring + 1, stretch) : 2 * start
+      const x = side * (0.5 + 1.34 * Math.cos(k / 9)), z = side * (0.5 + 1.15 * Math.sin(k / 9))
+      const y = side * (1.92 - k / 38)
+      const edge = (x) => Math.max(0, -0.5 - x, x - side - 0.5)
+      const near = Math.hypot(edge(x), y, edge(z))
+      const count = fieldCount(p.sight, ring, near, pitch)
+      for (let i = 0; i < p.count; i++) {
+        const d = Math.hypot(at(8 * i) - x, y, at(8 * i + 1) - z)
+        const share = Math.min(1, (start / d) ** 2) * smooth(start, full, d) * (1 - smooth(next, end, d))
+        const rank = bytes[i * bladeBytes + 12] / 255
+        const height = (bytes[i * bladeBytes + 4] / 255) ** 2 * tallestTuft
+        if (rank >= share || height <= d * pitch) continue
+        tested++
+        if (i >= count) assert.fail(`ring ${ring}, pose ${k}, missing blade ${i} at ${d} m`)
+      }
+    }
+  }
+  assert.ok(tested > 10000)
 })

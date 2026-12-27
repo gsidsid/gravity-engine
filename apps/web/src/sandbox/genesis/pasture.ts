@@ -69,11 +69,13 @@ export type Strewn = { id: number; mesh: ArrayBuffer; indices: Uint16Array | Uin
 export type Plot = {
   id: number
   level: number
-  /** Records of `bladeBytes`, lowest rank first, and how many have a rank
-   * below k / 32 of the share this level was sown for. */
+  /** Records of `bladeBytes`, lowest rank first on the near plots, and how
+   * many have a rank below k / 32 of the share this level was sown for. */
   blades: ArrayBuffer
   count: number
   ranks: Uint32Array
+  /** Distant fields are ordered by last possible sight instead. */
+  sight?: Sight
 }
 export const bladeBytes = 16
 export const vertexBytes = 16
@@ -255,6 +257,8 @@ export type Expanse = {
   /** Samples along one side, less one, and (n + 1)² of `channels` numbers. */
   n: number
   ground: Float32Array
+  /** A blade must be at least this tall per metre of range. */
+  minimum?: number
   /** Metres to the next road or pad, (m + 1)² of them, if one is near. */
   room?: { m: number; metres: Float32Array }
 }
@@ -288,10 +292,69 @@ export function sowFar(o: Expanse): Plot {
       thatch: 0,
       apart,
     }),
-  ]
-    .filter((b) => free(b.x, b.z))
-    .sort((a, b) => a.rank - b.rank)
-  return { id: o.id, level: o.ring, ...pack(list, x0, z0, side, 1) }
+  ].filter((b) => free(b.x, b.z))
+  if (!o.minimum) list.sort((a, b) => a.rank - b.rank)
+  const plot = { id: o.id, level: o.ring, ...pack(list, x0, z0, side, 1) }
+  return o.minimum ? bySight(plot, o.minimum) : plot
+}
+
+// The vertex shader discards most distant blades: the closest corner of a
+// plot can be much nearer than most of it and the tallest stalk can exceed
+// the rest several times over. Order by the last distance at which *both*
+// height and rank could pass. One immutable buffer and one draw per field.
+const bands = 64
+type Sight = { minimum: number; counts: Uint32Array }
+const lastByRank = rings.map(({ from, full }, ring) => {
+  // The incoming ramp smoothstep(a,b,d) * (a/d)^2 peaks where
+  // (b-a)t² = 3a(1-t), t=(d-a)/(b-a). For the first ring stretching the
+  // lens widens the ramp faster than its start recedes. The second ramp
+  // narrows. All the others are fixed.
+  const start = ringStart(ring, 1.5)
+  const a = ring ? start : from
+  const t = 2 / (1 + Math.sqrt(1 + (4 * (full - a)) / (3 * a)))
+  const peak = t * t * (3 - 2 * t) * (a / (a + t * (full - a))) ** 2
+  const reach = ringEnd(ring)
+  const next = ring + 1 < rings.length ? ringStart(ring + 1, 1.5) : 2 * from
+  return Float64Array.from({ length: 256 }, (_, byte) => {
+    // Leave room for float arithmetic and normalized attributes.
+    const rank = byte / 255 - 0.0001
+    if (rank > peak) return -1
+    let lo = 0, hi = reach
+    for (let i = 0; i < 12; i++) {
+      const d = (lo + hi) / 2, u = clamp((d - next) / (reach - next))
+      if (rank * d * d < start * start * (1 - u * u * (3 - 2 * u))) lo = d
+      else hi = d
+    }
+    return hi
+  })
+})
+function bySight(plot: Plot, minimum: number): Plot {
+  const { count, level, blades } = plot
+  const cuts = lastByRank[level], bytes = new Uint8Array(blades)
+  const bucket = new Uint8Array(count), counts = new Uint32Array(bands + 1)
+  const per = bands / ringEnd(level)
+  for (let i = 0; i < count; i++) {
+    const k = i * bladeBytes
+    const height = (bytes[k + 4] / 255) ** 2 * tallestTuft
+    const last = Math.min(cuts[bytes[k + 12]], (height * 1.001) / minimum)
+    const band = last < 0 ? bands : Math.max(0, bands - 1 - Math.floor(per * last))
+    counts[band]++
+    bucket[i] = band
+  }
+  for (let i = 1; i <= bands; i++) counts[i] += counts[i - 1]
+  const at = counts.slice(), from = new Uint32Array(blades), to = new Uint32Array(from.length)
+  for (let i = count - 1; i >= 0; i--) {
+    const j = --at[bucket[i]] * 4
+    for (let k = 0; k < 4; k++) to[j + k] = from[i * 4 + k]
+  }
+  return { ...plot, blades: to.buffer, sight: { minimum, counts } }
+}
+
+export function fieldCount(sight: Sight, ring: number, near: number, minimum: number) {
+  // A closer lens can only stretch the height limit. Conservatively stretch
+  // both limits, so a zoom never needs to wait for another worker answer.
+  const d = Math.max(near, rings[ring].from) * Math.min(1, minimum / sight.minimum)
+  return d >= ringEnd(ring) ? 0 : sight.counts[bands - 1 - Math.floor(d * bands / ringEnd(ring))]
 }
 
 /** Fallen leaves, twigs, clods and low herbs of a plot. */
