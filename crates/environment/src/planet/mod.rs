@@ -956,6 +956,8 @@ impl Planet {
         let pale = 0.34 + 0.3 * arid * (1. - 0.6 * rust) - 0.16 * plants;
         let to = |v: f64, end: f64, k: f64| v + (end - v) * k;
         let coarse = 0.36 + 0.34 * arid * (1. - warm * 0.2) + 0.3 * cover.stone;
+        // Where lava or ash covers most of the ground, all that shows is made of it.
+        let made = fade((raw - 0.2) / 0.4).max(raw);
         Soil {
             sulfur: 0.,
             hue: None,
@@ -963,7 +965,7 @@ impl Planet {
             iron: to(
                 to(iron, 0.35 * iron, pan.max(dark * sand)),
                 (0.06 + 0.5 * crust.age * warm).max(0.95 * crust.red),
-                raw,
+                made,
             )
             .clamp(0., 1.),
             // Sand near volcanoes is ground lava, and black.
@@ -971,7 +973,7 @@ impl Planet {
                 to(
                     to(to(pale, 0.72, pan), 0.62 - 0.56 * dark, sand),
                     0.03 + 0.2 * crust.age + 0.1 * crust.heat + 0.4 * stained,
-                    raw,
+                    made,
                 ),
                 0.05,
                 beach,
@@ -980,7 +982,7 @@ impl Planet {
             grain: to(
                 to(to(coarse, 0.05, pan), 0.62, sand),
                 0.95 - 0.2 * crust.ash,
-                raw,
+                made,
             )
             .clamp(0., 1.),
             depth: ((0.16 + 0.75 * plants + 0.2 * cover.scrub) * (1. - cover.stone)).clamp(0., 1.),
@@ -1480,15 +1482,12 @@ impl Planet {
         };
         let mut dark = 0.;
         // Between the cones wide plains lie under the ash of them all.
-        if fire.share > 0. && height > 0. {
-            let at = field.into();
-            let at = globe::wave(d.seed, 26, at, 27_000.).v
-                + 0.5 * globe::wave(d.seed, 27, at, 7100.).v
-                + 0.2 * globe::wave(d.seed, 28, at, 1300.).v
-                + 0.12 * (stand - 0.5);
-            // Each cloud of it fell somewhere else and ended in a thin edge.
-            let ash = fade((fire.share + 0.4 * at - 0.2) / 0.3) * fade((at + 0.03) / 0.16);
-            dark = fade((fire.share + 0.6 * at - 0.22) / 0.35);
+        if height > 0.
+            && let Some(plains) = landform::Plains::at(d.seed, field.into(), fire)
+        {
+            let stray = 0.12 * (stand - 0.5);
+            let ash = plains.ash(stray);
+            dark = plains.dark(stray);
             let level = 1. - fade((outcrop - 0.1) / 0.4);
             let fallen = Crust {
                 lava: 1.,
@@ -1499,15 +1498,13 @@ impl Planet {
             };
             crust = crust.under(fallen, ash * (1. - 0.6 * fire.runny) * level);
             // And others were flooded by lava from long cracks.
-            let flood = fade((fire.share - 0.35 * at - 0.3) / 0.3) * fade((-at - 0.1) / 0.1);
+            let flood = plains.flood(stray);
             if flood > 0. {
-                let kind = globe::wave(d.seed, 29, field.into(), 2900.).v
-                    + 0.3 * globe::wave(d.seed, 30, field.into(), 610.).v;
                 let runs = Crust {
                     lava: 1.,
                     age: (fire.age + 0.5 * globe::wave(d.seed, 31, field.into(), 6100.).v)
                         .clamp(0., 1.),
-                    rough: 0.1 + 0.8 * fade((kind + 0.12) / 0.16),
+                    rough: 0.1 + 0.8 * landform::Plains::blocks(d.seed, field.into()).v,
                     ..Crust::default()
                 };
                 crust = crust.under(runs, flood * level * (1. - crust.lava));

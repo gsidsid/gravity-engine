@@ -672,7 +672,8 @@ impl Volcanoes {
             0.22
         } else {
             let at = noise(seed ^ mix(0x4a3e), mul(on, 1. / 26_000.)).v;
-            0.02 + 0.5 * ramp(at, 0.02, 0.35)
+            // Single ones stand on every plain of ash.
+            0.08 + 0.45 * ramp(at, 0.02, 0.35)
         };
         part(h, 2) < fire.share * chance
     }
