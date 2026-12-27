@@ -268,6 +268,9 @@ vec3 settled(vec3 light,vec3 skyC){
   float most=max(light.r,max(light.g,light.b));
   return light*mix(1.,.97*(1.-exp(-pow(most/.95,1.45)))/max(most,1e-4),smoothstep(.02,.2,skyC.g));
 }
+// Whether a ray that goes down through the base of a layer stays below. The planet
+// is round, so a level ray soon comes up into the layer again.
+bool leaves(float down,float e,float a,float reach){return down>=0.&&-e/a-down>reach;}
 // Light that the clouds send to the lens, already dimmed, and the share of what
 // lies behind that still comes through. \`away\` is their mean distance.
 vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float rain,float sight,out float away){
@@ -278,11 +281,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   float start=0.,finish;
   float down=crossing(y,e,bottom,a);
   if(y<bottom){start=down;finish=crossing(y,e,top,a);}
-  else if(y<=top)finish=e<0.&&down>=0.?down:crossing(y,e,top,a);
+  else if(y<=top)finish=e<0.&&leaves(down,e,a,55.)?down:crossing(y,e,top,a);
   else{
     start=crossing(y,e,top,a);
     if(start<0.)return vec4(0.,0.,0.,1.);
-    finish=down>=0.?down:(-e+sqrt(max(0.,e*e-4.*a*(y-top))))/(2.*a);
+    finish=leaves(down,e,a,start+55.)?down:(-e+sqrt(max(0.,e*e-4.*a*(y-top))))/(2.*a);
   }
   finish=min(min(finish,limit),min(start+55.,95.));
   if(start<0.||finish<=start)return vec4(0.,0.,0.,1.);
@@ -321,7 +324,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
     float rho=0.;
     float kept=1.-lofty*smoothstep(40.,60.,length(d.xz)*t);
-    if(kept>0.&&(g.x>0.||g.z>0.))rho=kept*densityAt(q,h,g,lod,t);
+    if(kept>0.&&h>0.&&(g.x>0.||g.z>0.))rho=kept*densityAt(q,h,g,lod,t);
     if(rho<=0.){
       // Between the low heads of a storm and its ice there is nothing to miss.
       bool open=cloudKind.y>.5&&h>1.3*g.y&&h<.4&&g.z<.2;
@@ -453,10 +456,10 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
   away=limit;
   vec4 none=vec4(0.,0.,0.,1.);
   if(y<bottom){start=down;finish=crossing(y,e,top,a);}
-  else if(y<=top)finish=e<0.&&down>=0.?down:crossing(y,e,top,a);
+  else if(y<=top)finish=e<0.&&leaves(down,e,a,20.)?down:crossing(y,e,top,a);
   else{
     start=crossing(y,e,top,a);
-    finish=down>=0.?down:start+20.;
+    finish=leaves(down,e,a,start+20.)?down:start+20.;
   }
   if(start<0.||start>min(limit,34.))return none;
   if(finish<0.)finish=start+20.;
@@ -494,6 +497,11 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
     vec4 n=textureLod(cloudBase,q*vec3(.42,.5,.42)/small,clamp(log2(max(walk*12.,t*.25)),0.,5.));
     // Billows of all sizes stand on a sheet, and hang from it more softly.
     float lumps=clamp((.55*n.r+.45*n.g-.38)*3.2,0.,1.);
+    // Its base rises and sinks from place to place, or a lens that comes up
+    // through it would see it end along a ruler.
+    float lift=.34*smoothstep(.3,.7,place.fold.b)+.12*(1.-w);
+    h=(h-lift)/(1.-lift);
+    if(h<=0.)continue;
     float crown=mix(.45+.5*lumps,.2+.45*w+.42*lumps,heapy),foot=mix(.22-.2*lumps*w,.42-.18*w-.42*lumps*w,heapy);
     float room=h>.35?(h-.35)/max(.05,crown-.35):(.35-h)/max(.05,.35-foot);
     // Shreds are torn from the rim, not from the middle.
@@ -668,12 +676,15 @@ void main(){
     vec4 v=texelFetch(newLight,clamp(middle+ivec2(x,y),ivec2(0),size-1),0);
     low=min(low,v);high=max(high,v);
   }
+  // Points that rush past a moving lens are never found twice at the same place.
+  vec4 still=before*vec4(turned*normalize(far.xyz/far.w),0.);
+  float rush=length((seat*2.-1.-still.xy/max(1e-6,still.w))*.5*vec2(textureSize(oldLight,0)));
   vec4 room=.12*(high-low)+.002,old=oldAt(seat),kept=clamp(old,low-room,high+room);
   float agree=1.-smoothstep(.02,.2,abs(old.a-kept.a)),share=fresh?.5:1.;
   // What something else covered until now starts soft and sharpens. Held to the
   // new points around it, it would stand there in blocks.
   vec4 apart=abs(old-kept)/vec4(.1+high.rgb,1.);
-  kept=mix(kept,light,smoothstep(.02,.2,max(max(apart.r,apart.g),max(apart.b,apart.a))));
+  kept=mix(kept,light,min(1.,smoothstep(.02,.2,max(max(apart.r,apart.g),max(apart.b,apart.a)))+.7*smoothstep(8.,40.,rush)*step(.002,body)));
   vec4 there=textureLod(oldBeside,seat,0.);
   // Distances are told apart from the cover before they are mixed.
   float gone=1.-old.a-veiled*there.g;
