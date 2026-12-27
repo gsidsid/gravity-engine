@@ -1,3 +1,5 @@
+// far-motion.mjs: tour.mjs, and after each picture 24 frames of a camera that moves 0.5 m a frame. With --turns N it
+// waits at the first view and times 1.5 s whenever the file OUT/turn holds its --name, so two trees can take turns.
 // Take the same set of views in any version of the sandbox, to compare looks.
 //
 //   node scripts/tour.mjs OUT [--views biomes.json] [--tree FOLDER] [--only name,name] [--query light=classic] [--port 5410]
@@ -10,7 +12,7 @@
 // ground (land) or the ship, always level. With `above`, heights are metres over the
 // drawn ground. Needs apps/web/src/pkg in the tree. The times are only useful on a
 // quiet machine. Versions older than the camera hook get it while they are served.
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { loadavg } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -25,6 +27,8 @@ const { values: o, positionals } = parseArgs({
     only: { type: 'string' },
     query: { type: 'string', default: '' },
     port: { type: 'string', default: '5410' },
+    turns: { type: 'string', default: '0' },
+    name: { type: 'string', default: '' },
     size: { type: 'string', default: '1600x900' },
   },
 })
@@ -136,6 +140,11 @@ function install() {
       },
     set: (v) => (view = v),
   })
+  let first
+  window.__move = (x, z) => {
+    if (!x && !z) first = view
+    view = { ...first, eye: [first.eye[0] + x, first.eye[1], first.eye[2] + z], at: [first.at[0] + x, first.at[1], first.at[2] + z] }
+  }
   /** Height of the drawn ground in its own axes, from the finest mesh that covers the point. */
   window.__height = (x, z) => {
     if (window.__land) return window.__land(x, z)
@@ -296,7 +305,7 @@ for (const flight of new Set(views.map(address))) {
   try {
     await page.route('**/sandbox/view/scene.ts*', hooks)
     const start = Date.now()
-    await page.goto(`http://127.0.0.1:${o.port}/sandbox.html?flight=${flight}&${o.query}`)
+    await page.goto(`http://127.0.0.1:${o.port}/sandbox.html?flight=${flight}&${o.query}`, { timeout: 180000 })
     await page.waitForSelector('#space[data-state=ready]', { timeout: 240000 })
     // Newer versions open before everything is drawn and say when they are done.
     await page
@@ -386,6 +395,33 @@ for (const flight of new Set(views.map(address))) {
       if (fault) throw Error(fault)
       const [median, best] = await page.evaluate(pace)
       await page.screenshot({ path: `${out}/${v.name}.jpg`, type: 'jpeg', quality: 90 })
+      if (Number(o.turns)) {
+        const turn = resolve(out, '../turn'), got = [], who = o.name, other = who === 'after' ? 'before' : 'after'
+        const read = () => { try { return readFileSync(turn, 'utf8') } catch { return '' } }
+        appendFileSync(resolve(out, '../here'), who + '\n')
+        const both = () => { const h = readFileSync(resolve(out, '../here'), 'utf8'); return h.includes('after') && h.includes('before') }
+        for (let i = 0; i < 1200 && !both(); i++) await page.waitForTimeout(500)
+        if (who === 'after' && !read()) writeFileSync(turn, 'after')
+        for (let n = 0; n < Number(o.turns); n++) {
+          for (let i = 0; i < 600 && read() !== who; i++) await page.waitForTimeout(100)
+          await page.bringToFront()
+          got.push(await page.evaluate(pace))
+          writeFileSync(turn, other)
+        }
+        say(v.name, 'turns', got.map(([m, b]) => `${m.toFixed(1)}/${b.toFixed(1)}`).join(' '))
+        await page.waitForTimeout(4000)
+        break
+      }
+      if (v.film) {
+        const l = Math.hypot(v.at[0] - v.eye[0], v.at[2] - v.eye[2]), [dx, dz] = [(v.at[0] - v.eye[0]) / l, (v.at[2] - v.eye[2]) / l]
+        for (let k = 0; k < 24; k++) {
+          await page.evaluate(([x, z]) => {
+            window.__move(x, z)
+            return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))
+          }, [0.35 * k * (dx - dz), 0.35 * k * (dz + dx)])
+          await page.screenshot({ path: `${out}/${v.name}-${String(k).padStart(2, '0')}.png` })
+        }
+      }
       say(
         v.name,
         `median ${median.toFixed(1)} ms, best ${best.toFixed(1)} ms, load ${loadavg()[0].toFixed(0)}`,
