@@ -10,8 +10,9 @@ export type OceanFrame = {
   power: number
   /** Temperature of the air at the ship, kelvin. */
   air_k?: number
-  /** Share of the sea under ice and its thickness, in place of the weather. */
-  ice?: readonly [number, number]
+  /** Share of the sea under ice at the origin of the chart, how much that grows
+   * per metre east and south, and its thickness, in place of the weather. */
+  ice?: readonly [number, number, number, number]
   wind: readonly [number, number, number]
   sun: Vector3
   contact?: { time: number; speed: number }

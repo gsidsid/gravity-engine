@@ -123,8 +123,9 @@ export const kindsGLSL =
   `int kindAt(float species){return clamp(int(species+.5),0,${natives.length - 1});}
 bool kindGrown(float species){return species>${grown - 0.5};}
 /** Mean colour of a mass of leaves, which shade each other and turn their
- * edges to the light. A stem that is green itself keeps the colour of its skin. */
-vec3 kindFoliage(int k){vec3 c=kindLeaf[k];return kindForm[k].z<.05?c*.9:mix(vec3(dot(c,vec3(.25,.6,.15))),c,.86)*(kindForm[k].w>.5?.8:.6);}
+ * edges to the light. Broad leaves in full green return about 6 % of red light,
+ * 12 % of green and 3 % of blue. A stem that is green itself keeps the colour of its skin. */
+vec3 kindFoliage(int k){vec3 c=kindLeaf[k];if(kindForm[k].w>.5&&kindForm[k].y<.5)c*=vec3(.7,.84,.88);return kindForm[k].z<.05?c*.9:mix(vec3(dot(c,vec3(.25,.6,.15))),c,.86)*(kindForm[k].w>.5?.8:.6);}
 /** How far a small plant has dried, 0 to 1. The fraction of its kind says how
  * dry the place is, see land/company.ts. Neighbours do not turn at once. */
 float kindDry(float species,float seed){float s=2.5*fract(species);return s>0.?clamp(1.7*s-.35-.4*fract(seed*29.3),0.,1.)*kindWilts[kindAt(species)]:0.;}
