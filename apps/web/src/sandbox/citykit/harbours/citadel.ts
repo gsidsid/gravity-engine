@@ -33,7 +33,7 @@ export function citadel(d:Yard) {
     pilaster(d,s*77,-77,210,651,35,20,shale,-1,true)
     pilaster(d,s*134,-76,120,660,44,26,kaolin,-1)
     stack(d,s*121,63.1,216,512,46,17,s+3)
-    stack(d,s*110,63.1,514,651,30,7,s+2)
+    stack(d,s*110,63.1,514,650.7,30,7,s+2)
     stack(d,s*103,-77.1,267,613,21,18,2,true)
     // Inner door returns and guide shoes. Below the lintel the daylight
     // runs all the way through this aperture, including at distance.
@@ -49,7 +49,7 @@ export function citadel(d:Yard) {
       const z=-42+i*33
       const y=142+i*19,h=498-y
       box(ink,202*s,y+h*.5,z,3.2,h,24)
-      box(i===1?d.lip:spine,s*205.11,y+h*.5,z,6.55,h,12.45)
+      box(i===1?d.lip:spine,s*205.11,y+h*.5,z,6.55,h-.86,12.45)
       if(mid)for(let j=0;j<16;j++){
         const f=y+(j+.5)*h/16
         box(i===1?d.sheen:rib,s*208.47,f,z,.88,h*.053,9.83)
@@ -77,9 +77,9 @@ export function citadel(d:Yard) {
   // the facade can cast an unbroken, deep slot in oblique sunlight.
   for(const s of sides){
     for(const z of [-53,43]){
-      d.t.beam(shale,[s*60,588,z],[s*8,640,z],25,26,1.26)
-      d.t.beam(lip,[s*60,588,z+13],[s*8,640,z+13],14,3,.61)
-      d.t.beam(d.spine,[s*4,270,z],[s*53,319,z],21,22,1.23)
+      d.t.beam(shale,[s*60,588,z],[s*10,638,z],25,26,1.26)
+      d.t.beam(lip,[s*60,588,z+13],[s*10,638,z+13],14,3,.61)
+      d.t.beam(d.spine,[s*9,267,z],[s*53,311,z],21,22,1.23)
     }
   }
   pad(d,0,-7,226,123,632,764,13,shale,1.74)
@@ -93,7 +93,7 @@ export function citadel(d:Yard) {
     box(light,0,699+s*7.5,92.23,150,.95,1.14)
     box(d.service,s*45,671,85.1,17,8.78,6.71)
   }
-  intake(d,0,671,84.39,58,11.37,9)
+  intake(d,0,671,82.12,58,11.37,9)
   if(mid)for(let i=-4;i<=4;i++)box(lip,i*16.7,699,88,.88,16.6,5.21)
   // A recessed vertical register above the arrivals porch.
   slab(d,[0,169,183,176,[12,12,31,31]],72,92,basalt,2.66,lip)
@@ -101,7 +101,7 @@ export function citadel(d:Yard) {
   stack(d,0,92,154,229,109,5,2)
   lining(d,0,121,92,145,41,5,service,7)
   slab(d,[0,125,102,25,4],94.05,96.2,cast,.41)
-  legend(d,'CONTROL',0,125,96.34,79,11,d.alum)
+  legend(d,'CONTROL',0,125,96.218,79,11,d.alum)
   // A narrow shadow band cuts off the weather hood from the concrete
   // at every viewing distance. The mast foot sits on solid roof steel.
   pad(d,0,-7,304,122,751,778,11,basalt,2.3)
@@ -117,8 +117,8 @@ export function citadel(d:Yard) {
   }
   for(let i=0;i<3;i++){
     const x=28+i*21, top=882-i*31
-    box(cast,x,(top+796)*.5,-12,14.84,top-796,34.8)
-    box(d.lip,x,(top+798)*.5,6,10.86,top-798,3.28)
+    box(cast,x,(top+795.4)*.5,-12,14.84,top-795.4,34.8)
+    box(d.lip,x,(top+797.7)*.5,6,10.86,top-798.3,3.28)
     box(ink,x,(top+798)*.5,7.53,4.65,top-799,1.66)
     if(mid)for(let j=0;j<6;j++)box(d.alum,x,top-7-j*2.46,8.12,11.51,1.12,1.54)
     if(i===0)beacon(d,x,top,-12,1.4,1.54)

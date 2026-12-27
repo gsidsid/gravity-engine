@@ -42,7 +42,7 @@ export function pilaster(d:Yard, x:number, z:number, a:number, b:number,
       box(weld,u,k-.5*pitch,q,.348*w-.34*depth,.83,.72)
       box(ink,u,k-.5*pitch+.46,q+.27*facing,.33*w-.34*depth,.229,.29)
       if(fine)for(const e of sides){
-        box(zinc,u+e*.067*w,k-.5*pitch,q+.38*facing,.386,1.73,.37)
+        box(zinc,u+e*.061*w,k-.5*pitch,q+.32*facing,.47,1.73,.51)
       }
     }
     for(const s of sides)box(d.spine,x+s*.105*w,k-pitch*.14,q-.112*depth*facing,
@@ -73,7 +73,7 @@ export function stack(d:Yard,x:number,z:number,a:number,b:number,w:number,
     }
     const count=fine?6:3
     for(let j=1;j<count;j++)box(d.lip,x+w*(j/count-.5),y,v+face*.92,.55,.92*h,.89)
-    box(d.lip,x,y+.467*h,v+face*.622,w,.84,1.96)
+    box(d.lip,x,y+.467*h,v+face*.622,w-.42,.84,1.96)
     if(fine)box(zinc,x,y-.318*h,v+face*3.12,w-2,.39,.671)
   }
 }

@@ -1,4 +1,4 @@
-name: Capital phase study
+name: Capital stages views
 on:
   workflow_dispatch:
 permissions:
@@ -9,15 +9,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
+  photographs:
     strategy:
       fail-fast: false
       matrix:
-        mission: [spaceport, snowport, dustport]
+        mission: ["spaceport", "snowport", "dustport"]
+    runs-on: macos-15
+    timeout-minutes: 28
     env:
+      GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
+      W: 1440
+      H: 810
+      VIEWS: district,apron,dayroom,slip,east-bank,west-bank,east-bay,west-bay,lowline
+      FRAMES: 30
+      LIFTS: "add"
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,51 +36,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52082892120
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Regrade
-        if: success() || failure()
-        shell: bash
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52082892120
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
-          node tools/capital/orbits/network.mjs "$MISSION" live globe json | tee network.txt
-          node tools/capital/orbits/extent.mjs live.json | tee extent.txt
-          node tools/capital/orbits/supports.mjs "$MISSION" saved globe | tee supports.txt
-          node tools/capital/stackskin/rhythm.mjs live.json |tee rhythm.txt
-      - name: Lifts
-        if: success() || failure()
-        shell: bash
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          if [ "$MISSION" = "spaceport" ];then node tools/capital/orbits/lifts.mjs|tee lifts.txt; fi
-      - name: Entrances
-        if: success() || failure()
+          cd tools/capital
+          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          if [ "$MISSION" = "snowport" ]; then node tools/capital/tenants/terminals.mjs|tee terminals.txt;fi
-      - name: Contact
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/orbits/contact.mjs "$MISSION" saved globe |tee contact.txt
-          node tools/capital/orbits/interchange.mjs live.json |tee motions.txt
-          node tools/capital/orbits/seam.mjs "$MISSION" saved globe | tee seam.txt
-      - name: Types
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = "dustport" ]; then apps/web/node_modules/.bin/tsc --noEmit -p apps/web |tee types.txt; fi
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: phase-${{ matrix.mission }}
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2

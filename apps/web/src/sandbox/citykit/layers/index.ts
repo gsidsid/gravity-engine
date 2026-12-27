@@ -60,6 +60,7 @@ export function serviceLayers(theme: PortTheme, entries: Map<string, Piece>) {
     seed: theme === 'ice' ? 0x548d : theme === 'alpine' ? 0x3481 : 0x53e9,
     programs: programs.map(list => list.flatMap(stock)),
     lookout: entries.get('pavilion OVERLOOK'),
+    arbor: entries.get('garden-foundry-orchid-walk'),
     roof: roofSurvey(theme),
   }
 }
@@ -71,7 +72,7 @@ export function roofCircuit(layers: Layers, ...args: Parameters<Layers['roof']>)
 // A covered walk spans the service alley rather than the main road.
 // The balcony is the -X end of the assembly, stairs +X. Always place
 // the balcony at the rim looking out, stairs down towards the shops.
-function overlook(p:Piece, key:number, u:number, v:number, xmin:number, zmin:number, rim:number, ground:Ground){
+function overlook(p:Piece, key:number, u:number, v:number, xmin:number, zmin:number, rim:number, ground:Ground, arbor?:Piece){
   const span=p.width*.5+p.clear[0],depth=p.depth*.5+Math.max(p.clear[1],p.clear[2])
   for(let i=0;i<8;i++){
     const side=(i+(key>>>9))&7
@@ -81,7 +82,15 @@ function overlook(p:Piece, key:number, u:number, v:number, xmin:number, zmin:num
     if(end-span<(across?zmin:xmin)||lo>hi)continue
     const t=across?(sz>0?1:3):(sx>0?2:0)
     for(const h of [hi,lo,(lo+hi)*.5]){
-      if(ground(p,sx*(across?h:end),sz*(across?end:h),t))return
+      if(!ground(p,sx*(across?h:end),sz*(across?end:h),t))continue
+      // A sheltered approach to the foot of the flight. The rear of
+      // the 1.72 m path faces the landing after a 440 mm drain gap.
+      if(arbor?.floor && arbor.width*.5+arbor.clear[0]<=depth){
+        const approach=end-span-.44-arbor.depth*.5-arbor.clear[1]
+        if(approach-arbor.depth*.5-arbor.clear[2]>=(across?zmin:xmin))
+          ground(arbor,sx*(across?h:approach),sz*(across?approach:h),(t+1)%4)
+      }
+      return
     }
   }
 }
@@ -110,7 +119,8 @@ export function layerSeats(
   const used=(p:Piece)=>prior.has(p.id)||p.stock?.some(id=>prior.has(id))
   if(publicDeck){
     const p=layers.lookout
-    if(p?.floor&&!used(p))overlook(p,key,u,v,xmin,zmin,rim,ground)
+    const q=layers.arbor
+    if(p?.floor&&!used(p))overlook(p,key,u,v,xmin,zmin,rim,ground,q&&!used(q)?q:undefined)
     return
   }
   const first=(key>>>8)%tasks.length, start=(key>>>16)%lots.length

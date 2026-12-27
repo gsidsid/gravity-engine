@@ -12,6 +12,14 @@ float capWeight(float a,float b){
   if(abs(b-a)<.015)return 1.-smoothstep(0.,1.,.5*(a+b));
   return clamp((capIntegral(b)-capIntegral(a))/(b-a),0.,1.);
 }
+// Snowfields return diffuse skylight across the settlement. The near
+// surface term is applied to incident light, before albedo, guide lamps
+// and emissive windows. The horizon term fades out toward the high sky.
+vec3 snowReturn(vec3 incoming,float amount) {
+  float l=luminance(incoming);
+  float red=smoothstep(.02,.61,(incoming.r-incoming.b)/max(.02,l));
+  return mix(incoming,l*vec3(.815,1.018,1.238),cityLayer.y*amount*(.27+.63*red));
+}
 vec3 throughCity(vec3 light,vec3 P,vec3 eye,bool open){
   vec3 ray=P-eye;
   float dist=max(.001,length(ray));
