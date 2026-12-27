@@ -1,3 +1,4 @@
+import type { Courses } from './cladding'
 import type { Works } from '../../port/kit'
 import { tile } from '../../port/kit'
 import type { PortTheme } from '../../berths/reserve'
@@ -25,7 +26,7 @@ type Program = 'hotel' | 'housing' | 'office' | 'flats' | 'mill' | 'court'
 // Rectangular courses only, top pair first. e is the local run direction,
 // even where a mirrored elevation was drafted from right to left.
 export function bays(g: Works, theme: PortTheme, level: number, style: number, kind: Program,
-  id: number, tint: number, p: V[], toward: V) {
+  id: number, tint: number, p: V[], toward: V, facade?: Courses) {
   const [l, r, , foot] = p
   const span = Math.hypot(r[0] - l[0], r[2] - l[2])
   const h = l[1] - foot[1]
@@ -45,8 +46,9 @@ export function bays(g: Works, theme: PortTheme, level: number, style: number, k
   const flats = kind === 'flats', works = kind === 'mill', court = kind === 'court'
   const home = flats || kind === 'housing' || kind === 'hotel'
   const phase = (style * 3 + (n[0] ? 2 : n[2] < 0 ? 1 : 0)) % 4
-  const shell = palette[phase], fascia = palette[(phase + 1) % 4]
-  const body = home ? shell : palette[(phase + 3) % 4]
+  const fascia = facade ? (works ? facade.rock : facade.cheek) : palette[(phase + 1) % 4]
+  const body = facade ? (works ? facade.cheek : court ? facade.chalk : facade.rock)
+    : home ? palette[phase] : palette[(phase + 3) % 4]
   // Stacked apartments have short window runs separated by insulated
   // chases. Leave a much wider fire wall between industrial clerestories.
   const bay = kind === 'hotel' ? 10.7 : home ? (cold ? 14.8 : dry ? 17.3 : 12.51)
@@ -89,8 +91,13 @@ export function bays(g: Works, theme: PortTheme, level: number, style: number, k
     }
     let left = 0
     for (let j = 0; j < count; j++) {
-      const a = j * width + offset, c = a + width - pier
-      const m = (cold && j === 1) || (dry && j % 3 === 2) ? fascia : body
+      // The chase is shared between two homes. Keep the vertical hot
+      // line in the same place through all occupied floors and at range.
+      const group = facade && count > 1 ? facade.pair * (j % 2 ? -1 : 1) : 0
+      const jamb = facade ? pier * (.5 + group) : offset
+      const a = j * width + jamb, c = a + width - pier
+      const m = facade ? (j > 0 && group > 0 ? fascia : body)
+        : (cold && j === 1) || (dry && j % 3 === 2) ? fascia : body
       solid(left, a, bottom, hi, m)
       if (level && j > 0 && a - left > 2.13 && hi - bottom > 12.7 && j === (phase % (count - 1)) + 1) {
         const x = (left + a) / 2, w = Math.min((a - left) * 0.71, 4.619)
@@ -113,6 +120,23 @@ export function bays(g: Works, theme: PortTheme, level: number, style: number, k
         if (level === 2) t.beam(sill, at(x - w * 0.504, y + 1.373, -z * 0.97),
           at(x + w * 0.504, y + 1.373, -z * 0.97), 0.12, z * 1.13)
       }
+      if (facade && (level === 2 || (level && (works || hi - bottom < 28)))) {
+        // A folded weather edge over the final straight seal. The bevel
+        // is entirely inside the existing wall opening, including the sill.
+        const lip = Math.min(facade.arris, depth * .43, (c - a) * .061, (hi - bottom) * .073)
+        const rim = face(a, c, bottom, hi)
+        const section = (z: number) => face(a + lip, c - lip, bottom + lip, hi - lip, z)
+        const neck = section(lip), pane = section(depth)
+        const hint = [down, back, Y, e]
+        for (let i = 0; i < 4; i++) {
+          const r = (i + 1) % 4
+          t.face([rim[i], rim[r], neck[r], neck[i]], i === 2 ? sill : fascia, hint[i])
+          t.face([neck[i], neck[r], pane[r], pane[i]], i === 2 ? sill : shadow, hint[i])
+        }
+        g.sheet(id, tint, pane, n)
+        left = c
+        continue
+      }
       if (level) {
         for (const x of [a, c]) t.face(
           [at(x, bottom), at(x, hi), at(x, hi, depth), at(x, bottom, depth)], x === a ? shadow : fascia, x === a ? e : back)
@@ -129,12 +153,12 @@ export function bays(g: Works, theme: PortTheme, level: number, style: number, k
 
 // Scope sheet replacement to one occupied room course only. Registration,
 // projection and all mesh writes remain on the caller's original Works.
-export function occupied(g: Works, theme: PortTheme, level: number, style: number, kind: Program): Works {
+export function occupied(g: Works, theme: PortTheme, level: number, style: number, kind: Program, facade?: Courses): Works {
   const view: Works = Object.create(g)
   view.sheet = (id, tint, p, n, row) => {
     if (row === undefined && (id === tile.glazing || id === tile.offices || id === tile.windows ||
         (kind === 'mill' && id === tile.ribbon))) {
-      bays(g, theme, level, style, id === tile.windows && kind === 'office' ? 'housing' : kind, id, tint, p, n)
+      bays(g, theme, level, style, id === tile.windows && kind === 'office' ? 'housing' : kind, id, tint, p, n, facade)
     } else g.sheet(id, tint, p, n, row)
   }
   return view
