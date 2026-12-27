@@ -8,7 +8,10 @@ import { grown, natives } from './natives.ts'
 // wide patches. There is no list of kinds per biome.
 
 export type Site = {
+  /** On a summer day. */
   kelvin: number
+  /** Mean of the whole year. Left out where every month is alike. */
+  yearly?: number
   moist: number
   rock: number
   slope: number
@@ -25,6 +28,12 @@ export type Room = 'tall' | 'low' | 'wet'
 
 /** Landings are by day, in summer. Plants live by the mean of day and night. */
 const warmDay = 6
+/** A hot summer after a cold winter is short. Plants live there as they do in a
+ * place whose summers are cooler, but longer. */
+export const mild = (kelvin: number, yearly = kelvin) => kelvin - 0.5 * Math.max(0, kelvin - yearly - 8)
+/** The coldest month that a kind bears. What comes from warm places has no guard
+ * against frost, but for small plants of dry country, which die back to the root. */
+const bears = (warm: number) => 246 + 28 * rise(warm, 284, 291)
 const swims = new Set(['reed', 'cattail', 'lotus'])
 /** Life that no landing site of today has. */
 const elsewhere = new Set(['lantern', 'methanereed'])
@@ -48,7 +57,7 @@ const least = 0.012
 /** Kinds that can live at a site, with how well they do. */
 export function rivals(at: Site, room: Room): Rival[] {
   const place = {
-    kelvin: at.kelvin - warmDay,
+    kelvin: mild(at.kelvin, at.yearly) - warmDay,
     moist: room === 'wet' ? 1 : at.moist,
     soil: 1.6 * (1 - Math.min(1, Math.max(0, at.rock))),
     light: 1 - 0.6 * at.shade,
@@ -58,13 +67,16 @@ export function rivals(at: Site, room: Room): Rival[] {
   }
   /** Sand that neither stones nor water hold in place. */
   const drift = Math.max(0, 1 - at.rock / 0.2) * Math.max(0, Math.min(1, (0.34 - place.moist) / 0.14))
+  const winter = at.yearly === undefined ? Infinity : 2 * at.yearly - at.kelvin
   const out: Rival[] = []
   let best = 0
   for (const { species, tree, genome, warm, width } of invited[room]) {
     // Most kinds are far out of their warmth, and that alone rules them out.
     const t = (place.kelvin - warm) / width
     if (1 - t * t <= least) continue
-    const does = thrives(genome, place) * (room === 'low' && tree ? 0.13 : 1)
+    const frost = tree || genome.wet > 0.2 ? rise(winter, bears(warm) - 7, bears(warm)) : 1
+    if (!frost) continue
+    const does = frost * thrives(genome, place) * (room === 'low' && tree ? 0.13 : 1)
     // What saves water grows slowly, and is overgrown where water is plenty.
     // A thick body full of water is slower still, and drifting sand buries it.
     const slow = Math.min(1, Math.max(genome.swell, 2.5 * genome.thick))
