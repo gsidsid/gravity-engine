@@ -90,8 +90,9 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
     leafForm=vec4(3.,wide_,kindField[kind].x,shoot?1.:0.);
     leafUv=uv;leafAcross=across;treeNormal=shoot?normalize(toEye+.6*face):face;
     // Leaves turn to the light, so they lean out of the crown they grew in and
-    // not towards whoever looks. This shades the crown as one round body.
-    treeNormal=normalize(treeNormal*.55+leafLight.yzw/max(.12,length(leafLight.yzw))+vec3(0.,.25,0.));
+    // not towards whoever looks. This shades the crown as one round body, and
+    // each bunch as a lump of its own with a light and a dark side.
+    treeNormal=normalize(treeNormal*.55+leafLight.yzw/max(.12,length(leafLight.yzw))+vec3(0.,.25,0.)+.8*(across*side+along*(t*2.-1.)));
     return;
   }
   if(what==2){
@@ -166,8 +167,10 @@ vec4 bunch(vec3 n){
   ivec2 id=ivec2(floor((turn*at/scale_+from)/${cell}));
   vec4 h=fate(key,uint(id.x*127+id.y*3301+70000));
   float turn_=atan(at.y,at.x),rim=edge*(1.+.28*sin(turn_*2.+6.28*r.x)+.2*sin(turn_*5.+6.28*r.z));
-  // No shoot may reach over the edge of the card, or it ends in a straight cut.
+  // Nothing may reach over the edge of the card, or it ends in a straight cut.
+  // Leaves stand looser towards the rim, so a bunch has no outline of its own.
   if(shoot>.5)rim=min(rim,edge+.05);
+  else{edge=max(.3,leafForm.y-.45*scale_);rim=min(edge,rim*.95+edge*.55*(h.w-.5))-.12;}
   // Near the eye the sheet is drawn larger than it is, and its soft edges would
   // break up into dots. They stay one pixel wide.
   s.r=clamp((s.r-.4)/clamp(texels,.25,1.)+.4,0.,1.);

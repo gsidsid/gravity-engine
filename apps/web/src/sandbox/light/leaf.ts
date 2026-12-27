@@ -9,10 +9,11 @@
  * and it leaves mostly the way it came: leaves glow when the sun is behind them.
  * The upper wax adds a broad white shine, stronger at a glancing angle.
  *
- * leafThin: colour of the light that comes through, as a share of the body.
+ * leafThin: colour of the light that comes through, as a share of the body. A
+ * dead leaf has no green left, and what passes it is brown and weaker.
  */
 export const leafGLSL = String.raw`
-const vec3 leafThin=vec3(.84,1.04,.36);
+vec3 leafThin(vec3 body){return mix(vec3(.58,.52,.36),vec3(.84,1.04,.36),smoothstep(.85,1.15,body.g/max(body.r,1e-4)));}
 vec3 leafSun(vec3 N,vec3 V,vec3 L,vec3 body,float rough){
   float l=dot(N,L),front=max(0.,l),toward=max(0.,-dot(V,L));
   vec3 H=normalize(V+L+1e-4*N);
@@ -22,6 +23,6 @@ vec3 leafSun(vec3 N,vec3 V,vec3 L,vec3 body,float rough){
   float shine=min(a2/(3.14159*dd*dd)*.25,.9)*F*.15*min(1.,front*4.);
   toward*=toward;
   return body*.3183*front*(1.-F)+vec3(shine*front)
-    +body*leafThin*.3183*max(0.,-l)*(1.+1.1*toward*toward);
+    +body*leafThin(body)*.3183*max(0.,-l)*(1.+1.1*toward*toward);
 }
 `

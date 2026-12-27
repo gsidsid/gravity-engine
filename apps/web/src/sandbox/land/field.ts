@@ -321,8 +321,10 @@ export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandDa
     // Less than this is single trees, which `scatter.ts` sets one by one.
     if (!suitable || woods < 0.03) return 0
     const water = data.sea === undefined ? 1 : smooth((h - data.sea + 0.29) / 1.86)
-    // The noise lies around a half and passes `edge` over that share of the land.
-    const f = Math.min(0.97, woods),
+    // Land with water for few trees is open: what would grow scattered is lost to
+    // fire and grazing. The noise lies around a half and passes `edge` over the
+    // share of the land that is left.
+    const f = Math.min(0.97, woods * smooth((woods - 0.02) / 0.3)),
       edge = 0.5 + 0.068 * Math.log((1 - f) / f)
     const share =
       suitable * water * smooth((band(x, z) + 0.05 * (wet - 0.5) - 0.06 * rock - edge) / 0.07 + 0.5)

@@ -1,49 +1,117 @@
-//! Towers of an icefall. Where a glacier drops over a steep bed it breaks into
-//! fins that stand on edge across the flow, with smaller blocks between them.
-//! Each is a pure function of its place, with the shape and the contact of a
-//! loose stone.
+//! Towers of an icefall. Where a glacier drops over a steep step in its bed it
+//! breaks right through. The towers are the glacier itself: cells that cracks
+//! have parted, in rows across the flow, joined at the foot and leaning
+//! downhill. Some large cells stay whole as slabs, some shatter into ridges and
+//! some sink and fill with snow. Each piece is a pure function of its place, with
+//! the mesh and the contact of a loose stone.
 use gravity_environment::planet::{
     bedrock::{Key, Rock, child, cross, draw, noise, unit},
-    rubble::{Lie, Rest, Stone},
+    rubble::{Lie, Stone},
 };
 
 /// Place of ice after the rocks of the land and lava.
 pub(super) const ICE: usize = 4;
-/// Greatest width of a tower. The browser's `boulders.ts` must use the same.
-pub(super) const WIDEST_M: f64 = 22.;
-/// Squares that are looked at together. Most land has no glacier.
-const GROUP: i64 = 8;
-
-struct Size {
-    /// One place in every square this wide.
-    pitch_m: f64,
-    half_m: [f64; 2],
-    /// Thickness along the flow.
-    thick_m: f64,
-    /// Share of the places that are taken.
-    share: f64,
-}
-const SIZES: [Size; 2] = [
-    Size {
-        pitch_m: 8.5,
-        half_m: [5., 0.5 * WIDEST_M],
-        thick_m: 8.5,
-        share: 0.9,
-    },
-    Size {
-        pitch_m: 5.5,
-        half_m: [2.2, 4.8],
-        thick_m: 5.,
-        share: 0.85,
-    },
-];
+/// Greatest width of a piece. The browser's `boulders.ts` must use the same.
+pub(super) const WIDEST_M: f64 = 36.;
+/// Level ice below this slope stays whole.
+const LEVEL: f64 = 0.2;
+const ROCK: Rock = Rock {
+    bed_m: 9.,
+    crack_m: 9.,
+    hard: 0.4,
+    grain_m: 0.03,
+    dissolves: 0.1,
+};
 
 fn rise(v: f64, low: f64, high: f64) -> f64 {
     let t = ((v - low) / (high - low)).clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
 
-/// Towers at least `least` metres wide with their middle in a rectangle, low
+/// One cell for every square `pitch_m` wide, `long` times as long across the
+/// flow as along it.
+struct Net {
+    key: Key,
+    pitch_m: f64,
+    long: f64,
+    /// Greatest reach of a cell from its middle.
+    reach_m: f64,
+}
+impl Net {
+    fn of(key: Key) -> [Net; 2] {
+        [
+            Net {
+                key: child(key, 1),
+                pitch_m: 25.,
+                long: 1.7,
+                reach_m: 21.,
+            },
+            Net {
+                key: child(key, 2),
+                pitch_m: 8.,
+                long: 1.8,
+                reach_m: 12.,
+            },
+        ]
+    }
+    fn cell(&self, i: i64, j: i64) -> Key {
+        child(child(self.key, i), j)
+    }
+    fn middle(&self, i: i64, j: i64) -> [f64; 2] {
+        let k = self.cell(i, j);
+        [
+            (i as f64 + 0.05 + 0.9 * draw(k, 0)) * self.pitch_m,
+            (j as f64 + 0.05 + 0.9 * draw(k, 1)) * self.pitch_m,
+        ]
+    }
+    /// A step in the squeezed plane, where every cell is about round.
+    fn squeezed(&self, v: [f64; 2], way: [f64; 2]) -> [f64; 2] {
+        let l = self.long.sqrt();
+        [
+            (v[0] * way[0] + v[1] * way[1]) * l,
+            (v[1] * way[0] - v[0] * way[1]) / l,
+        ]
+    }
+    /// The cell that holds a point.
+    fn owner(&self, [x, z]: [f64; 2], way: [f64; 2]) -> Key {
+        let at = [x, z].map(|v| (v / self.pitch_m).floor() as i64);
+        let mut best = (f64::MAX, 0);
+        for (a, b) in (-2..=2).flat_map(|b| (-2..=2).map(move |a| (a, b))) {
+            let m = self.middle(at[0] + a, at[1] + b);
+            let q = self.squeezed([m[0] - x, m[1] - z], way);
+            let d = q[0] * q[0] + q[1] * q[1];
+            if d < best.0 {
+                best = (d, self.cell(at[0] + a, at[1] + b));
+            }
+        }
+        best.1
+    }
+}
+
+/// What became of a large cell.
+#[derive(PartialEq)]
+enum Fate {
+    Whole,
+    Shattered,
+    Sunk,
+}
+fn fate(k: Key) -> Fate {
+    let d = draw(k, 5);
+    if d < 0.34 {
+        Fate::Whole
+    } else if d < 0.82 {
+        Fate::Shattered
+    } else {
+        Fate::Sunk
+    }
+}
+/// How high a large cell stands where the ice has parted most.
+fn stands(k: Key) -> f64 {
+    let d = draw(k, 6);
+    3.5 + 11. * d * d.sqrt()
+}
+
+/// Pieces at least `least` metres wide with their middle in a rectangle, low
 /// sides included. `ice` is the share of glacier ice at a place.
 pub(super) fn standing(
     key: Key,
@@ -54,39 +122,46 @@ pub(super) fn standing(
     least: f64,
 ) -> Vec<Stone> {
     let mut out = vec![];
-    let key = child(key, 0x1ce);
-    for (n, size) in SIZES.iter().enumerate() {
-        if 2. * size.half_m[1] < least {
+    let nets = Net::of(child(key, 0x1ce));
+    for (n, net) in nets.iter().enumerate() {
+        if 2. * net.reach_m / 1.25 < least {
             continue;
         }
-        let of = child(key, n as i64);
-        let wide = size.pitch_m * GROUP as f64;
-        let cells = [0, 1].map(|a| [low[a], high[a]].map(|v| (v / size.pitch_m).floor() as i64));
-        let groups = cells.map(|c| c.map(|v| v.div_euclid(GROUP)));
+        // Squares of about 70 m are looked at together. Most land has no glacier.
+        let group = [3, 9][n];
+        let wide = net.pitch_m * group as f64;
+        let cells = [0, 1].map(|a| [low[a], high[a]].map(|v| (v / net.pitch_m).floor() as i64));
+        let groups = cells.map(|c| c.map(|v| v.div_euclid(group)));
         for (gj, gi) in (groups[1][0]..=groups[1][1])
             .flat_map(|j| (groups[0][0]..=groups[0][1]).map(move |i| (j, i)))
         {
-            let any = [(0., 0.), (1., 0.), (0., 1.), (1., 1.), (0.5, 0.5)]
-                .iter()
-                .any(|(a, b)| ice((gi as f64 + a) * wide, (gj as f64 + b) * wide) > 0.);
-            if !any {
+            let corners = [(0., 0.), (1., 0.), (0., 1.), (1., 1.), (0.5, 0.5)]
+                .map(|(a, b)| [(gi as f64 + a) * wide, (gj as f64 + b) * wide]);
+            if !corners.iter().any(|c| ice(c[0], c[1]) > 0.) {
                 continue;
             }
-            let span = |c: [i64; 2], g: i64| c[0].max(g * GROUP)..=c[1].min((g + 1) * GROUP - 1);
+            let heights = corners.map(|c| lie.height(c[0], c[1]));
+            let drop = heights.iter().fold(f64::MIN, |a, b| a.max(*b))
+                - heights.iter().fold(f64::MAX, |a, b| a.min(*b));
+            if drop < 0.5 * LEVEL * wide {
+                continue;
+            }
+            let span = |c: [i64; 2], g: i64| c[0].max(g * group)..=c[1].min((g + 1) * group - 1);
             for j in span(cells[1], gj) {
                 for i in span(cells[0], gi) {
-                    let k = child(child(of, i), j);
-                    let d = |n| draw(k, n);
-                    let x = (i as f64 + 0.1 + 0.8 * d(0)) * size.pitch_m;
-                    let z = (j as f64 + 0.1 + 0.8 * d(1)) * size.pitch_m;
-                    let inside = x >= low[0] && x < high[0] && z >= low[1] && z < high[1];
-                    let half = size.half_m[0] + (size.half_m[1] - size.half_m[0]) * d(2) * d(2);
-                    if inside
-                        && 2. * half >= least
-                        && d(3) < size.share
-                        && let Some(tower) = tower(key, k, lie, &ice, (x, z), half, size.thick_m)
+                    let [x, z] = net.middle(i, j);
+                    if x < low[0] || x >= high[0] || z < low[1] || z >= high[1] {
+                        continue;
+                    }
+                    if n == 0 && fate(net.cell(i, j)) != Fate::Whole {
+                        continue;
+                    }
+                    let share = rise(ice(x, z), 0.6, 0.95);
+                    if share > 0.
+                        && let Some(piece) = piece(&nets, n, lie, share, (i, j))
+                        && 2. * piece.half >= least
                     {
-                        out.push(tower);
+                        out.push(piece);
                     }
                 }
             }
@@ -95,69 +170,168 @@ pub(super) fn standing(
     out
 }
 
-fn tower(
-    key: Key,
-    k: Key,
+fn piece(
+    nets: &[Net; 2],
+    n: usize,
     lie: &impl Lie,
-    ice: &impl Fn(f64, f64) -> f64,
-    (x, z): (f64, f64),
-    half: f64,
-    thick_m: f64,
+    share: f64,
+    (i, j): (i64, i64),
 ) -> Option<Stone> {
-    let d = |n| draw(k, n);
-    let wave = |n: i64, size: f64| noise(child(key, -n), [x / size, 0., z / size]);
-    // Some stretches hold together. The land is dear to ask, so what can't
-    // stand here leaves first.
-    let belt = rise(wave(1, 120.) + 0.35 * wave(2, 31.), -0.3, 0.25);
-    if belt < 0.05 {
+    let net = &nets[n];
+    let [x, z] = net.middle(i, j);
+    let k = net.cell(i, j);
+    let d = |n| draw(k, 10 + n);
+    // The slope of the whole step, not of one facet of the ground.
+    let far = 24.;
+    let h = |a: f64, b: f64| lie.height(x + a, z + b);
+    let fall = [
+        (h(-far, 0.) - h(far, 0.)) / (2. * far),
+        (h(0., -far) - h(0., far)) / (2. * far),
+    ];
+    let grade = fall[0].hypot(fall[1]);
+    // How far the ice has parted. From a cliff the towers fall.
+    let pull = share * rise(grade, LEVEL, 0.42) * (1. - rise(grade, 1.1, 1.6));
+    if pull < 0.06 {
         return None;
     }
-    let share = ice(x, z);
-    if share < 0.3 {
+    let way = [fall[0] / grade, fall[1] / grade];
+    let high = if n == 0 {
+        stands(k) * (0.9 + 0.2 * d(4))
+    } else {
+        // Ridges of one large cell keep about the height that it had.
+        let owner = nets[0].owner([x, z], way);
+        let left = match fate(owner) {
+            Fate::Whole => return None,
+            Fate::Shattered => 1.,
+            Fate::Sunk => 0.12,
+        };
+        let sunk = if d(2) < 0.22 { 0.2 + 0.5 * d(3) } else { 1. };
+        left * sunk * (0.95 * stands(owner) + 4. * (d(4) - 0.4))
+    };
+    let wave = noise(child(nets[0].key, -1), [x / 110., 0., z / 110.]);
+    let top = pull * high * (1. + 0.6 * wave);
+    if top < 0.6 {
         return None;
     }
-    // The steeper the bed, the more of the ice stands apart. From a cliff it
-    // falls.
-    let ground = lie.ground(x, z);
-    let n = ground.normal;
-    let grade = (n[0] * n[0] + n[2] * n[2]).sqrt() / n[1].max(0.1);
-    let pull = belt * share * rise(grade, 0.24, 0.5) * (1. - rise(grade, 1., 1.5));
-    if pull < 0.12 {
-        return None;
-    }
-    // It stands upright, thin along the flow and broad across it.
+    let lean = [0.07, 0.2][n];
     let up = unit([
-        0.35 * (d(4) - 0.5) + 0.25 * n[0],
+        0.4 * fall[0] + lean * (d(0) - 0.5),
         1.,
-        0.35 * (d(5) - 0.5) + 0.25 * n[2],
+        0.4 * fall[1] + lean * (d(1) - 0.5),
     ]);
-    let across = unit(cross(
-        up,
-        [
-            n[0] / grade + 0.8 * (d(6) - 0.5),
-            0.,
-            n[2] / grade + 0.8 * (d(8) - 0.5),
-        ],
-    ));
-    let rock = Rock {
-        bed_m: thick_m,
-        crack_m: 9.,
-        hard: 0.4,
-        grain_m: 0.012,
-        dissolves: 0.35,
+    let east = unit(cross(up, [0., 0., 1.]));
+    let axes = [east, up, cross(east, up)];
+
+    // The sides that it shares with its neighbours, the nearest first.
+    let mut sides: Vec<[f64; 3]> = vec![];
+    for (a, b) in (-3..=3).flat_map(|b| (-3..=3).map(move |a| (a, b))) {
+        if (a, b) == (0, 0) {
+            continue;
+        }
+        let at = net.middle(i + a, j + b);
+        let q = net.squeezed([at[0] - x, at[1] - z], way);
+        let l = net.long.sqrt();
+        // The bisector in the squeezed plane, back in metres.
+        let s = [q[0] * l, q[1] / l];
+        let out = [s[0] * way[0] - s[1] * way[1], s[0] * way[1] + s[1] * way[0]];
+        let l = out[0].hypot(out[1]);
+        let off = 0.5 * (q[0] * q[0] + q[1] * q[1]) / l;
+        // Both sides of a crack draw the same width. The feet touch, but here and
+        // there a crevasse across the flow stays open to the ground.
+        let both = child(child(net.key, 2 * i + a), 2 * j + b);
+        let across = ((out[0] * way[0] + out[1] * way[1]) / l).abs();
+        let gap = [3.5, 2.][n] * rise(draw(both, 40), 0.75, 1.) * rise(across, 0.6, 0.95) - 0.6;
+        sides.push([out[0] / l, out[1] / l, off - 0.5 * gap]);
+    }
+    sides.sort_by(|a, b| a[2].total_cmp(&b[2]));
+    let mut cell = vec![[-60., -60.], [60., -60.], [60., 60.], [-60., 60.]];
+    let mut walls: Vec<[f64; 3]> = vec![];
+    for s in sides {
+        let over = |p: &[f64; 2]| p[0] * s[0] + p[1] * s[1] - s[2];
+        if cell.iter().all(|p| over(p) <= 0.) {
+            continue;
+        }
+        let mut next = vec![];
+        for (n, p) in cell.iter().enumerate() {
+            let q = &cell[(n + 1) % cell.len()];
+            let (a, b) = (over(p), over(q));
+            if a <= 0. {
+                next.push(*p);
+            }
+            if (a < 0.) != (b < 0.) && a != b {
+                let t = a / (a - b);
+                next.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+            }
+        }
+        cell = next;
+        walls.push(s);
+        if cell.len() < 3 || walls.len() == 10 {
+            break;
+        }
+    }
+    let radius = cell.iter().map(|p| p[0].hypot(p[1])).fold(0., f64::max);
+    if cell.len() < 3 || radius < 1.2 {
+        return None;
+    }
+    let radius = radius.min(net.reach_m);
+
+    let deep = 1. + radius * grade;
+    let tall = top + deep;
+    let mut planes: Vec<[f64; 4]> = walls
+        .iter()
+        .enumerate()
+        .map(|(m, s)| {
+            // Furrows are open at the top and closed at the foot. The sun has
+            // eaten the sides that face up and down the flow. Fresh ones stand.
+            let m = m as i64;
+            let along = (s[0] * way[0] + s[1] * way[1]).abs();
+            let t = 0.02 + 0.1 * d(20 + m) + along * [0.12, 0.3][n] * d(30 + m) * d(30 + m);
+            let c = 1. / (1. + t * t).sqrt();
+            [
+                s[0] * c,
+                t * c,
+                s[1] * c,
+                (s[2] - t * (0.5 * tall - deep)) * c,
+            ]
+        })
+        .collect();
+    // A slab keeps the old surface as its top, tipped a little. Of a ridge two
+    // slopes are left that meet in a crest across the flow.
+    let slopes: &[f64] = if n == 0 || d(8) < 0.45 {
+        &[1.]
+    } else {
+        &[1., -1.]
     };
-    let rest = Rest {
-        foot: [0.; 3],
-        flat: [0., 1., 0.],
-        sunk: 0.,
-        travel: 1.,
-    };
-    // Rows of high ones and hollows full of broken ice. None stands higher than
-    // its own foot reaches down.
-    let ridge = rise(wave(3, 27.), -0.45, 0.45);
-    let top = pull * half * (0.35 + 0.5 * d(7) + 0.45 * ridge);
-    Some(Stone::new(k, ICE, &rock, half, rest).placed(
-        [up, cross(across, up), across],
-        [x, ground.height + top - 0.8 * half, z],
+    let middle = radius * 0.5 * (d(5) - 0.5);
+    for (m, sign) in slopes.iter().enumerate() {
+        let m = m as i64;
+        let t = if slopes.len() == 1 {
+            0.5 * d(40) - 0.12
+        } else {
+            0.2 + 0.9 * d(40 + m)
+        };
+        let along = [0.25, 0.7][n] * (d(42 + m) - 0.5);
+        let out = unit([
+            sign * way[0] * t - way[1] * along,
+            1.,
+            sign * way[1] * t + way[0] * along,
+        ]);
+        let at = middle * (out[0] * way[0] + out[2] * way[1]);
+        planes.push([out[0], out[1], out[2], 0.5 * tall * out[1] + at]);
+    }
+    planes.push([0., -1., 0., 0.5 * tall]);
+    let reach = (0.55 * tall).hypot(radius).min(0.625 * WIDEST_M);
+    let mid = 0.5 * tall - deep;
+    let centre = [x + up[0] * mid, h(0., 0.) + up[1] * mid, z + up[2] * mid];
+    // Snow lies deep on a wide top, slides off a ridge and drifts over what is low.
+    let low = 1. - rise(top, 1.5, 5.);
+    let snow = ([0.2, 0.1][n] * (0.6 + 0.8 * d(7)) + 0.5 * low) * radius;
+    Some(Stone::cut(
+        (k, ICE),
+        &ROCK,
+        (centre, reach),
+        axes,
+        &planes,
+        snow,
     ))
 }

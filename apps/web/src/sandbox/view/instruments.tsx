@@ -1,5 +1,5 @@
 import {type CSSProperties,type ReactNode} from 'react'
-import {Box,Check,Fuel,Flame,Orbit,Play,RotateCcw,Dices,Rocket,Telescope,TriangleAlert,Shield,RadioTower,Wind,Waves,Mountain,Trees,Landmark,Snowflake,Sprout,FlameKindling,Factory,Shell,Navigation2,ArrowUpFromLine} from 'lucide-react'
+import {Box,Check,Fuel,Flame,Orbit,Play,RotateCcw,Dices,Rocket,Telescope,TriangleAlert,Shield,RadioTower,Wind,Waves,Mountain,Trees,Landmark,Snowflake,Sprout,FlameKindling,Factory,Shell,Navigation2,ArrowUpFromLine,Disc3} from 'lucide-react'
 import {MISSIONS,PODS,pretty,type Mission,type Setup,type Tick,type NodeSpec} from '../simulation/schema'
 import {mainExhaust} from '../avionics/propellant'
 import {worldFor} from '../simulation/worlds'
@@ -25,7 +25,7 @@ export function Components(){
 }
 
 export function Flights({mission,load,close}:{mission:Mission,load:(id:Mission,seed?:number)=>void,close:()=>void}){
- const icons={station:RadioTower,raise:Orbit,rescue:TriangleAlert,escape:Navigation2,entry:Flame,landing:ArrowUpFromLine,alpine:Mountain,dune:Wind,ice:Snowflake,ocean:Waves,meadow:Sprout,forest:Trees,marsh:Trees,badlands:FlameKindling,spaceport:Landmark,snowport:Shell,dustport:Factory}
+ const icons={station:RadioTower,raise:Orbit,rescue:TriangleAlert,escape:Navigation2,rings:Disc3,entry:Flame,landing:ArrowUpFromLine,alpine:Mountain,dune:Wind,ice:Snowflake,ocean:Waves,meadow:Sprout,forest:Trees,marsh:Trees,badlands:FlameKindling,spaceport:Landmark,snowport:Shell,dustport:Factory}
  const all=Object.keys(MISSIONS) as Mission[]
  const strips:Mission[][]=[]
  // Wider photos give the industrial horizons room, while new flight
