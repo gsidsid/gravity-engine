@@ -388,6 +388,13 @@ for (const flight of new Set(views.map(address))) {
       if (fault) throw Error(fault)
       const [median, best] = await page.evaluate(pace)
       await page.screenshot({ path: `${out}/${v.name}.jpg`, type: 'jpeg', quality: 90 })
+      if (v.bare) {
+        const show = (on) => page.evaluate((on) => { for (const m of window.__scene.meshes) if (/^Lawn (plot|field)/.test(m.name)) m.isVisible = on; window.__light?.cut() }, on)
+        await show(false)
+        await page.waitForTimeout(8000)
+        await page.screenshot({ path: `${out}/${v.name}-bare.jpg`, type: 'jpeg', quality: 92 })
+        await show(true)
+      }
       say(
         v.name,
         `median ${median.toFixed(1)} ms, best ${best.toFixed(1)} ms, load ${loadavg()[0].toFixed(0)}`,
