@@ -36,7 +36,12 @@ for(const theme of ['alpine','ice','badlands']) {
     const p=entries.get('shopfront-relay-service'),w=new Works()
     p.build(w,near)
     const n=w.g.pos.length/3
-    if(!w.lamps.length || theme==='ice'&&!w.heated?.length)throw Error('relay plant offline')
+    if(!w.lamps.length || theme==='ice'&&!(w.heated?.length>=3 && w.heated[0][0]===0))throw Error('relay plant offline')
+    if(theme==='ice')for(let i=0;i<n;i++){
+      const [x,y,z]=w.g.pos.slice(3*i,3*i+3)
+      if(y>.086 && y<.105 && z<1.81 && Math.abs(x)<2.41 && w.g.norm[3*i+1]>.70 &&
+        !w.heated.some(([a,b])=>i>=a&&i<b)) throw Error('Cold tread at '+[x,y,z])
+    }
     forecourt(w,theme,p,near)
     console.log(theme,+near,'relay',w.g.idx.length/3,'lamps',w.lamps.length,'deiced',w.heated?.length||0)
     if(theme==='ice' && w.heated.at(-1)[0]!==n)throw Error('heating ranges')

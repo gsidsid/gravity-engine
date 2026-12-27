@@ -99,34 +99,38 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
   float px=.5*(length(dpx)+length(dpy));
   if(px<9.) {
     vec3 p=lumenP;
-    // Differential erosion along a dipping seam. Use asymmetric,
-    // dislocated noise at every scale. No repeated beds or joint pitch.
+    // The visible ends of the beds break at a set of oblique joints.
+    // Only the broken side of a joint traps debris. Outlining both
+    // sides of a noise threshold reads as ink contours from the air.
     float strike=dot(p,vec3(.84,.08,-.61));
     float dip=dot(p,vec3(.139,1.,-.223));
-    float fold=lumenPick(vec2(strike*.014+dip*.004,dip*.019+p.z*.008))-.5;
-    float shale=lumenPick(vec2(dot(p,vec3(.034,-.021,.043)),dip*.141+fold*2.74))-.5;
     float keep=1.-smoothstep(1.18,9.,px);
     float fine=1.-smoothstep(.18,2.37,px);
+    float fold=lumenPick(vec2(strike*.014+dip*.004,dip*.019+p.z*.008))-.5;
+    vec2 bedding=vec2(dot(p,vec3(.046,-.029,.054)),dip*.102);
+    float shale=lumenPick(bedding+vec2(-1.63,2.92)*fold)-.5;
     float flake=0.;
     if(fine>.001) {
       vec2 cleave=vec2(.349*strike-.208*dip,dot(p,vec3(.37,.681,.074)));
-      flake=(lumenPick(cleave+vec2(shale*2.49,fold*3.22))-.5)*fine;
+      flake=(lumenPick(cleave+vec2(shale*1.64,fold*2.33))-.5)*fine;
     }
     float grain=(skin.height-.5)*(1.-smoothstep(.09,.52,px));
-    float vein=shale+.29*flake+.23*grain-.143*fold;
-    float seam=1.-smoothstep(.008,.069+.023*px,abs(vein));
-    float cut=seam*smoothstep(-.23,.28,fold+.63*flake)*keep;
-    float quartz=smoothstep(.224,.441,vein)*keep;
-    float iron=smoothstep(.18,.46,fold-.22*vein)*keep;
-    albedo*=vec3(1.)+quartz*vec3(.14,.139,.162)+iron*vec3(.115,.019,-.093);
-    albedo*=max(.38,1.+keep*(.36*fold+.72*vein+.51*flake+.39*grain)-.47*cut);
-    float wind=.49*fold+.35*vein+.294*flake+.17*grain;
-    float frost=smoothstep(.21,.78,drift+.44*wind*keep);
-    albedo=mix(albedo,vec3(.537,.628,.717)*(1.+.37*wind),frost*keep);
-    ao*=1.-.35*cut;
+    float vein=shale+.42*flake+.26*grain-.17*fold;
+    float wind=.58*fold+.22*shale+.32*flake+.19*grain;
+    float frost=smoothstep(.126,.725,drift+.39*wind*keep)*keep;
+    float stone=keep*(1.-frost);
+    float cut=(1.-smoothstep(-.45,-.21,vein))*smoothstep(-.28,.26,fold+.53*flake)*stone;
+    float quartz=smoothstep(.273,.463,vein)*stone;
+    float iron=smoothstep(.18,.46,fold-.22*vein)*stone;
+    albedo*=vec3(1.)+quartz*vec3(.18,.174,.191)+iron*vec3(.132,.022,-.095);
+    albedo*=max(.39,1.+stone*(.42*fold+.48*vein+.55*flake+.46*grain)-.29*cut);
+    // Fresh snow bridges the fractures. A packed cornice carries
+    // wind ripples but no exposed shale normal, occlusion or stain.
+    albedo=mix(albedo,vec3(.514,.612,.719)*(1.+.37*wind),frost);
+    ao*=1.-.172*cut;
     rough-=.124*quartz;
-    bump+=vec3(.139,1.,-.223)*(sign(vein)*cut*.192+.215*flake)+
-      vec3(.57,-.103,.583)*(.37*grain+.12*shale*fine);
+    bump+=vec3(.139,1.,-.223)*(.116*cut+.26*flake*stone)+
+      vec3(.57,-.103,.583)*(.31*grain+.107*shale*fine*stone);
   }
 }else if (vDiffuseUV.y>4. && vDiffuseUV.y<7. && vDiffuseUV.x<-.5 && stockRough>=0.) {
   vec3 ca,cb;

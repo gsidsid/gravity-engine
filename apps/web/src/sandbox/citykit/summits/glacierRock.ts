@@ -203,7 +203,11 @@ function deposit(p:V,n:V,bank:V,closed:boolean){
   const snow=.57*drift
   const colour:V=[mix(shade+12*oxide,204,snow)/255,
     mix(shade+4-4*oxide,216,snow)/255,mix(shade+9-15*oxide,223,snow)/255]
-  const guide=closed?n:unit(add(n,[.091*rake,.134*quartz+.092*rake,.073*bed]))
+  const stone=closed?n:unit(add(n,[.091*rake,.134*quartz+.092*rake,.073*bed]))
+  // Wind fills short fractures before it buries a shelf. The packed
+  // surface follows the longer slope, including across the crest.
+  const blanket=.57*drift*drift*sat(dot(n,bank))
+  const guide=unit(add(mul(stone,1-blanket),mul(bank,blanket)))
   patina.set(p,{guide,colour,drift,outcrop:closed})
 }
 export function weather(columns:V[][],closed=false) {
@@ -227,11 +231,18 @@ function normal(p:V,n:V) {
   const sample=patina.get(p)
   if(!sample)return n
   const h=sample.guide
-  if(sample.outcrop) {
-    // Let fresh break planes catch light independently of the old rock.
-    return dot(n,h)<.847?n:unit(add(mul(n,.63),mul(h,.37)))
-  }
   const c=dot(n,h)
+  if(sample.outcrop) {
+    // Keep hard edges at real clefts. A small change of tangent in
+    // scree or windpack should not light the underlying triangulation.
+    const cover=sat((sample.drift-.063)*1.37)
+    const face=mix(.74,.48,cover)
+    const join=sat((c-face)/(.977-face))
+    if(join<=0)return n
+    if(c>.977)return h
+    const blend=Math.min(join*(2-join),.258/Math.sqrt(1-c*c))
+    return unit(add(mul(n,1-c*blend),mul(h,blend)))
+  }
   if(c>=.968)return h
   if(c<=.26)return n
   const slope=.259*Math.min(1,(c-.26)/.28)/Math.sqrt(1-c*c)
@@ -249,9 +260,10 @@ function exposed(source:Yard['t']) {
     const f=patina.get(p)
     if(!f)return source.vertex(p,n,coat,u,v)
     const rgb=coat[0]
-    const r=Math.round(mix(f.colour[0]*255,rgb>>16&255,.14))
-    const g=Math.round(mix(f.colour[1]*255,rgb>>8&255,.14))
-    const b=Math.round(mix(f.colour[2]*255,rgb&255,.14))
+    const visible=.091*(1-sat(1.73*f.drift))
+    const r=Math.round(mix(f.colour[0]*255,rgb>>16&255,visible))
+    const g=Math.round(mix(f.colour[1]*255,rgb>>8&255,visible))
+    const b=Math.round(mix(f.colour[2]*255,rgb&255,visible))
     const pigment:Coating=[(r<<16)|(g<<8)|b,coat[1],coat[2]]
     // Undecaled solid shale. The second coordinate transfers the
     // continuous drift depth to the local quarry stock in finish.ts.

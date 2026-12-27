@@ -41,6 +41,13 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
   const width=Math.max(...rows.map(([,l,r,b,f])=>r-l+f-b))
   const fan=scree&&rows.every(([,l,r,b,f],j)=>!j||(
     l>=rows[j-1][1]&&r<=rows[j-1][2]&&b>=rows[j-1][3]&&f<=rows[j-1][4]))
+  // On the narrow diagonal watershed the long axis of the snow line
+  // follows the street cut. It falls away from bed 65 on both sides.
+  const spur=base[4]<-1212&&base[1]<-1850
+  const descending=seed===63?-1:seed===65?0:1
+  const reach=Math.min(rise*.778,113,.53*(length+breadth))
+  const retreats:{p:V,dx:number,dz:number}[]=[]
+  const bearings=new Set<V>()
   const n=ridge?Math.min(49,Math.max(23,Math.ceil(width/19)))
     :fan?Math.min(68,Math.max(26,Math.ceil(width/14)))
     :scree?Math.min(54,Math.max(24,Math.ceil(width/26))):18+seed%7
@@ -52,13 +59,16 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
     const vein=noise(i,101,seed)
     // A weather side and a lee side to each broken upper bed. Cut
     // obliquely into the last course, deepening the exposed notches.
-    const slope=s*pitchX+c*pitchZ,spur=s*pitchZ-c*pitchX
-    const rake=.391+.362*slope+.219*Math.abs(spur+.28*slope)+.137*vein
+    const slope=s*pitchX+c*pitchZ,crossing=s*pitchZ-c*pitchX
+    const rake=.391+.362*slope+.219*Math.abs(crossing+.28*slope)+.137*vein
     const fall=relief*Math.max(.059,Math.min(.987,rake))
-    return {s:s*k,c:c*k,vein,seam,fall}
+    const lip=.705*(s+c),flank=.705*(s-c)
+    const roll=.136+.795*Math.max(0,-descending*lip)+.292*Math.abs(flank)
+    const shoulder=spur?reach*Math.max(.058,Math.min(.987,roll+.124*vein+.111*slope)):fall
+    return {s:s*k,c:c*k,vein,seam,fall,shoulder}
   })
   function section(start:Shelf,end:Shelf,j:number,count:number,top:boolean,ledge=0):V[]{
-    return rays.map(({s,c,vein,seam,fall},i)=>{
+    return rays.map(({s,c,vein,seam,fall,shoulder},i)=>{
       const offset=noise(i,j+1,seed)
       const layer=seed+start[0]*.0137+j*.717
       const tip=.178*Math.sin(layer+s*3.8)+.105*Math.cos(2.16*layer+5*c)
@@ -94,7 +104,22 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
         const gravel=ridge?Math.min(1,Math.max(0,(-y-679)/116)):0
         const relief=(shelf+fault)*(1-.72*gravel)+6.35*gravel-scour
         const section=Math.max(.714,Math.min(.989,face+edge*relief))
-        return [(l+r+s*section*(r-l))*.5,y,(b+f+c*section*(f-b))*.5]
+        const dx=s*section*(r-l)*.5,dz=c*section*(f-b)*.5
+        const point:V=[(l+r)*.5+dx,y+(top?(fall-shoulder)*p:0),(b+f)*.5+dz]
+        if(y> -645){
+          // Rake broad gullies across the old flutes. Their strike
+          // traverses several ribs, and fades before the street toe.
+          const [x,,z]=point
+          const slip=Math.sin(.0128*y+.016*x-.007*z)
+          const bend=Math.cos(.036*y-.019*x+.034*z)
+          const trace=.024*x-.031*z+.009*y+.79*slip+.32*bend
+          const notch=Math.max(0,.67*Math.sin(trace)+.26*bend+.26*slip-.049)
+          const out=spur?Math.min(1,.57*(s-c)**2):.76
+          const run=out*Math.min(1,(y+645)/113)*notch
+          const depth=run*Math.min(.193,21/(Math.hypot(dx,dz)+1))
+          if(depth>0)retreats.push({p:point,dx:dx*depth,dz:dz*depth})
+        }
+        return point
       }
       return [(l+r+s*radius*(r-l))*.5,y,(b+f+c*radius*(f-b))*.5]
     })
@@ -119,8 +144,18 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
       low=Math.min(low,x); high=Math.max(high,x)
       back=Math.min(back,z);front=Math.max(front,z)
     }
+    // Each limit is an actual bearing in the contact book. An edge
+    // common to two courses must retain the extremes of both.
+    for(let i=first;i<rings.length;i++)for(const p of rings[i]){
+      if(p[0]===low||p[0]===high||p[2]===back||p[2]===front)bearings.add(p)
+    }
     if(j===1)foundation(solid,base,low,high,back,front,b[0])
     else solid.push(interval(low,high,back,front,a[0],b[0]))
+  }
+  for(const {p,dx,dz} of retreats){
+    if(bearings.has(p))continue
+    p[0]-=dx
+    p[2]-=dz
   }
 
   const heel:V=[(base[1]+base[2])/2,base[0],(base[3]+base[4])/2]
@@ -131,12 +166,22 @@ function outcrop({seed,rows,scree,ridge}:Bed,solid:Volume[]){
   // the recesses of the irregular polygon.
   const rim=rings.at(-1)!
   const steps=Math.max(3,Math.min(9,Math.ceil(Math.max(length,breadth)/33)))
+  const shoulder=rim.map((p,i)=>{
+    const height=(j:number)=>rim[(i+n+j)%n][1]
+    return summit[1]-(.34*p[1]+.22*(height(-1)+height(1))+.11*(height(-2)+height(2)))
+  })
   for(let j=1;j<steps;j++){
-    rings.push(rim.map(([x,,z],i):V=>{
-      const t=1-(j+.161*noise(i,j+718,seed))/steps
-      const cut=2.15*t*(1-t)*noise(i,j+32,seed)
-      const fall=rays[i].fall*t*(.21+.79*t)+cut*relief*.196
-      return [summit[0]+(x-summit[0])*t,summit[1]-Math.max(.13,fall),summit[2]+(z-summit[2])*t]
+    rings.push(rim.map(([x,y,z],i):V=>{
+      // The exposed lip is jagged. Across the upper snow field derive
+      // folds from ground coordinates, so relief tapers continuously
+      // even where twenty samples converge in a few metres of crest.
+      const t=(1-j/steps)*(1-.11*noise(i,j+718,seed)/steps)
+      const u=summit[0]+(x-summit[0])*t,v=summit[2]+(z-summit[2])*t
+      const wash=Math.sin(u*.041-.058*v+axis)+.41*Math.cos(.117*u+.069*v)
+      const lip=summit[1]-y
+      const fall=shoulder[i]+(lip-shoulder[i])*t**3
+      const fold=wash*(1-t)*Math.min(12,.35*fall)
+      return [u,summit[1]-t*t*((1.63-.63*t)*fall+fold),v]
     }))
   }
   weather(rays.map((_,i)=>rings.map(ring=>ring[i])),true)
