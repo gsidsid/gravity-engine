@@ -1148,9 +1148,10 @@ impl Planet {
     fn eroded(
         &self,
         n: Vec3,
-        [base, shelf, swell]: [f64; 3],
+        (base, shelf, fire): (f64, f64, Fire),
         shape: Shape,
         mix @ [open, bedded, arid, spare, sheet, dry]: [f64; 6],
+        sampled: Option<landform::Ground>,
         spacing: f64,
         memo: &mut Memo,
         reading: ShoreRead,
@@ -1184,9 +1185,21 @@ impl Planet {
         };
         // Near the limit of the relief the ground bends towards it, so the
         // highest peak of any seed keeps its shape and is not cut flat.
-        let ground = self.footing(base, shelf, swell, shape);
+        let ground = self.footing(base, shelf, fire.swell, shape);
         let field = (n * d.radius_m).into();
-        let mut g = land.ground(memo, field, d.relief_m * ground, [open, bedded], spacing);
+        // A second look at the shore can change the waves' reach, never the
+        // rock under them. Keep the unmodified sample for that call only.
+        let rock = sampled.unwrap_or_else(|| {
+            land.ground_at(
+                memo,
+                field,
+                d.relief_m * ground,
+                [open, bedded],
+                spacing,
+                Some(fire),
+            )
+        });
+        let mut g = rock;
         let share = ground + g.height.v / d.relief_m;
         let over = (share - 0.7).max(0.) / 0.3;
         let share = share.min(0.7) + 0.3 * over / (1. + over);
@@ -1354,9 +1367,10 @@ impl Planet {
         {
             return self.eroded(
                 n,
-                [base, shelf, swell],
+                (base, shelf, fire),
                 shape,
                 mix,
+                Some(rock),
                 spacing,
                 memo,
                 ShoreRead::Full,
@@ -1541,9 +1555,10 @@ impl Planet {
             };
             self.eroded(
                 n,
-                [base, shelf, fire.swell],
+                (base, shelf, fire),
                 shape,
                 kind,
+                None,
                 spacing,
                 memo,
                 reading,

@@ -104,33 +104,60 @@ impl Coast {
         let fall = lie.fall;
         let of = |salt: u32, metres: f64| value(seed ^ salt, mul(field, 1. / metres));
         let cliff = cliff(seed, field);
-        let calm = of(0x4a91_c36d, 6400.) + 0.25 * of(0x0f5e_88d7, 1500.);
-        // Where the land is almost level, waves are spent before they arrive.
-        let spent = 1. - ramp(fall, 0.018, 0.034);
-        let wide = of(0x51c3_a7e9, 1300.) + 0.45 * of(0x1d0f_62b5, 310.);
         // Waves bend towards the points and strip them to the rock. What they
-        // break off comes to rest as sand in the bends between.
+        // break off comes to rest as sand in the bends between. Only sample
+        // fine structure where its full contribution is not already zero.
         let steep = ramp(lie.steep, POINT_SLOPE, 0.45);
-        let uneven = 0.05 * of(0x3fa8_61c5, 43.);
-        let point = steep
-            * ramp(lie.crest + uneven, -0.02, 0.05)
-            * (1. - ramp(above, 0.4 * POINT_M, POINT_M));
-        let quiet = ramp(calm, 0.06, 0.2).max(spent)
-            * (1. - cliff)
-            * (1. - ramp(fall, 0.08, 0.2))
-            * (1. - point);
-        let bay = ramp(wide + 2. * shores.beach - 1., -0.3, 0.35) * (1. - cliff) * (1. - point);
+        let low = 1. - ramp(above, 0.4 * POINT_M, POINT_M);
+        let point = if steep > 0. && low > 0. {
+            let uneven = 0.05 * of(0x3fa8_61c5, 43.);
+            steep * ramp(lie.crest + uneven, -0.02, 0.05) * low
+        } else {
+            0.
+        };
+        let gentle = 1. - ramp(fall, 0.08, 0.2);
+        let quiet = if cliff < 1. && gentle > 0. && point < 1. {
+            // Where the land is almost level, waves are spent before they arrive.
+            let spent = 1. - ramp(fall, 0.018, 0.034);
+            let calm = of(0x4a91_c36d, 6400.) + 0.25 * of(0x0f5e_88d7, 1500.);
+            ramp(calm, 0.06, 0.2).max(spent) * (1. - cliff) * gentle * (1. - point)
+        } else {
+            0.
+        };
+        let bay = if cliff < 1. && point < 1. {
+            let wide = of(0x51c3_a7e9, 1300.) + 0.45 * of(0x1d0f_62b5, 310.);
+            ramp(wide + 2. * shores.beach - 1., -0.3, 0.35) * (1. - cliff) * (1. - point)
+        } else {
+            0.
+        };
         // Rock that waves cut, high on hard ground and low on every point.
         let cut = cliff.max(0.3 * point);
         let broken = cliff.max(0.7 * point);
         // Gullies cut the edge of a cliff back, and hard ribs stand forward.
-        let ragged = of(0x7c44_01e9, 170.) + 0.6 * of(0x13d8_b52f, 47.);
-        let tall = 0.55 + 0.9 * of(0x59ab_37f1, 900.);
-        let rock = of(0x3390_e7ad, 58.) + 0.3 * of(0x68f1_2c0b, 19.);
-        let bed = 1. - of(0x25e6_9d13, 260.).abs() / 0.045;
-        let row = of(0x41d7_6b99, 70.) + 0.5 * of(0x5cc2_0e35, 26.);
+        let (ragged, tall, rock, heap_m) = if broken > 0. {
+            let ragged = of(0x7c44_01e9, 170.) + 0.6 * of(0x13d8_b52f, 47.);
+            let tall = 0.55 + 0.9 * of(0x59ab_37f1, 900.);
+            let rock = of(0x3390_e7ad, 58.) + 0.3 * of(0x68f1_2c0b, 19.);
+            // Falls are kilometres and lifetimes apart, and lie as fans.
+            let fans = of(0x1f7a_c953, 130.) + 0.5 * of(0x44b6_9e21, 34.);
+            (ragged, tall, rock, 7. * broken * ramp(fans, 0., 0.45))
+        } else {
+            (0., 0., 0., 0.)
+        };
+        let (bar_m, creek_m) = if quiet > 0. {
+            let bar = 0.55 * of(0x0b8e_f217, 83.) + 0.4 * of(0x70d2_4a6b, 27.);
+            let bed = 1. - of(0x25e6_9d13, 260.).abs() / 0.045;
+            (quiet * bar, 1.3 * quiet * ramp(bed, 0., 1.))
+        } else {
+            (0., 0.)
+        };
         // Steep land has no room for dunes.
         let dunes = 7. * bay * (1. - quiet) * (1. - ramp(fall, 0.05, 0.14));
+        let row = if dunes > 0. {
+            of(0x41d7_6b99, 70.) + 0.5 * of(0x5cc2_0e35, 26.)
+        } else {
+            0.
+        };
         Self {
             point,
             cliff_m: CLIFF_M * cut * tall.clamp(0.25, 1.),
@@ -138,15 +165,16 @@ impl Coast {
             wide_m: 2.4 + 12. * lie.steep.min(1.),
             foot_m: 0.6 + 3.4 * ramp(ragged, -0.45, 0.45),
             skerry_m: 15. * broken * ramp(rock, 0.17, 0.42),
-            rib_m: 9. * point * (ragged + 0.35 * of(0x2ee9_a70d, 16.)).clamp(-0.6, 0.8),
-            // Falls are kilometres and lifetimes apart, and lie as fans.
-            heap_m: 7.
-                * broken
-                * ramp(of(0x1f7a_c953, 130.) + 0.5 * of(0x44b6_9e21, 34.), 0., 0.45),
+            rib_m: if point > 0. {
+                9. * point * (ragged + 0.35 * of(0x2ee9_a70d, 16.)).clamp(-0.6, 0.8)
+            } else {
+                0.
+            },
+            heap_m,
             bay,
             quiet,
-            bar_m: quiet * (0.55 * of(0x0b8e_f217, 83.) + 0.4 * of(0x70d2_4a6b, 27.)),
-            creek_m: 1.3 * quiet * ramp(bed, 0., 1.),
+            bar_m,
+            creek_m,
             dunes_m: [
                 dunes * ramp(row, -0.3, 0.3),
                 0.8 * dunes * ramp(-row, -0.25, 0.35),
