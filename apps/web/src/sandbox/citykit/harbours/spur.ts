@@ -130,7 +130,7 @@ function walk(d:Yard){
 const ironFloor=metal.asphalt(0x555957)
 function customs(d:Yard){
   const {mid,fine,box}=d
-  pad(d,1136.5,-181,409,580,-87,14,41,cast,2.66)
+  pad(d,1136.5,-181,409,580,-87,14,40.71,cast,2.66)
   pad(d,1116.5,-202,451,664,6,146,63,d.spine,4.57)
   pad(d,1118,-202,437,648,143,164,58,ink,2.51)
   pad(d,1114,-202,424,639,162,183,57,pewter,1.74)
@@ -148,7 +148,7 @@ function customs(d:Yard){
     for(let i=0;i<6;i++){
       const x=1117+s*(13+i*24)
       box(i%4?ironFloor:d.lip,x,78,129.86,15,i===5?64:95,2.21)
-      box(i%5?d.dim:lamp,x,64,130.81,1.91,31,.31)
+      box(i%5?d.dim:lamp,x,64,130.901,1.91,31,.186)
       if(mid)for(let j=0;j<4;j++)
         box(weld,x,52+j*15,130.86,13,2.84,.27)
     }

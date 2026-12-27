@@ -1,4 +1,4 @@
-name: Capital pillars study
+name: Capital blocks study
 on:
   workflow_dispatch:
 permissions:
@@ -75,10 +75,15 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = "snowport" ];then node tools/capital/summits/glacier.mjs |tee glacier.txt;fi
+      - name: Confirm linked commands
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = "spaceport" ];then node apps/web/scripts/terminal-clearance.mjs --write && node apps/web/scripts/terminal-clearance.mjs --check; fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pillars-${{ matrix.mission }}
+          name: blocks-${{ matrix.mission }}
           retention-days: 2
           path: |
             apps/web/src/sandbox/urban/admiralty/anchorages.json

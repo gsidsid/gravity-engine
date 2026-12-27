@@ -46,7 +46,7 @@ export function cantilever(book:Book) {
     interval(-759,-557,-1214,-594,133,386),
     interval(-1399,-580,-1217,-1056,133,421),
     interval(-1429,-557,-1217,-597,363,454),
-    interval(-1345,-581,-1193,-935,445,497),
+    interval(-1360,-581,-1193,-935,445,497.4),
     interval(-1140,-865,-1193,-919,491,554)
   ],hanger)
   supports(book,-646,'truss bearing',[

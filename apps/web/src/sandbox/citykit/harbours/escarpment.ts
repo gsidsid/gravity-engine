@@ -1,0 +1,94 @@
+import { type V, sub, cross, unit } from '../../vessel/geometry'
+import { type Yard, down } from '../../urban/admiralty/works'
+import { basalt } from '../summits/section'
+import { fracture } from '../summits/glacierRock'
+import { type Book, type Volume, interval } from './plan'
+import { type Bed, type Shelf, buttresses } from './escarpmentPlan'
+
+// Preserve the actual vacancy at street level. A single diagonal around
+// a rock shelf can register across a road that is clear of the whole
+// shelf. Split only bearings whose enclosing radius could reach the road.
+function foundation(rows:Volume[], limits:Shelf, l:number,r:number,b:number,f:number,high:number){
+  const [low,left,right,back,front]=limits
+  const x=(l+r)/2,z=(b+f)/2
+  const road=Math.min(x-left,right-x,z-back,front-z)+9
+  if(Math.hypot(x-l,z-b)<=road || Math.max(r-l,f-b)<9){
+    rows.push(interval(l,r,b,f,low,high))
+  }else if(r-l>f-b){
+    foundation(rows,limits,l,x,b,f,high)
+    foundation(rows,limits,x,r,b,f,high)
+  }else{
+    foundation(rows,limits,l,r,b,z,high)
+    foundation(rows,limits,l,r,z,f,high)
+  }
+}
+
+function noise(i:number,j:number,k:number){
+  let q=Math.imul(i+1931*k,1290541)^Math.imul(j,1777771)
+  q=Math.imul(q^(q>>>16),0x7feb352d)
+  return ((q^(q>>>15))>>>0)/2147483648-1
+}
+
+// A bed follows its own geological strike. The low courses bear directly
+// on terrain. Further up the exposed rock rotates into the deep caisson.
+// Use common section boundaries in every drawing and in the flight book.
+function outcrop({seed,rows}:Bed,solid:Volume[]){
+  const n=18+seed%7
+  const rays=Array.from({length:n},(_,i)=>{
+    const a=(i+.24*noise(i,1,seed))*Math.PI*2/n+seed*.139
+    const s=Math.sin(a),c=Math.cos(a),k=1/Math.sqrt(Math.hypot(s*s,c*c))
+    return {s:s*k,c:c*k,vein:noise(i,101,seed)}
+  })
+  function section(start:Shelf,end:Shelf,j:number,count:number,top:boolean):V[]{
+    return rays.map(({s,c,vein},i)=>{
+      const offset=noise(i,j+1,seed)
+      const p=(j+(j>0 && j<count ? .32*offset : 0))/count
+      const at=(k:number)=>start[k]+(end[k]-start[k])*p
+      const l=at(1),r=at(2),b=at(3),f=at(4)
+      const y=at(0)-(top?Math.min(.15*(end[0]-start[0]),5.6+3.73*vein):0)
+      const drift=.041*Math.sin(.027*y+6*c+seed)+.028*Math.cos(.051*y+12*s)
+      const radius=.829+.074*vein+drift+.026*offset
+      return [(l+r+s*radius*(r-l))*.5,y,(b+f+c*radius*(f-b))*.5]
+    })
+  }
+  const base=rows[0],last=rows.at(-1)!
+  const rings=[section(base,base,0,1,false)]
+  for(let j=1;j<rows.length;j++){
+    const a=rows[j-1],b=rows[j],count=Math.max(2,Math.round((b[0]-a[0])/32))
+    let low=Infinity,high=-Infinity,back=Infinity,front=-Infinity
+    const first=rings.length-1
+    for(let i=1;i<=count;i++)rings.push(section(a,b,i,count,j===rows.length-1&&i===count))
+    for(let i=first;i<rings.length;i++)for(const [x,,z] of rings[i]){
+      low=Math.min(low,x); high=Math.max(high,x)
+      back=Math.min(back,z);front=Math.max(front,z)
+    }
+    if(j===1)foundation(solid,base,low,high,back,front,b[0])
+    else solid.push(interval(low,high,back,front,a[0],b[0]))
+  }
+
+  const heel:V=[(base[1]+base[2])/2,base[0],(base[3]+base[4])/2]
+  const summit:V=[(last[1]+last[2])/2,last[0],(last[3]+last[4])/2]
+  return (d:Yard)=>{
+    const first=rings[0],top=rings.at(-1)!
+    for(let i=0;i<n;i++){
+      const k=(i+1)%n
+      d.t.face([heel,first[k],first[i]],basalt,down,[down,down,down])
+      for(let j=1;j<rings.length;j++){
+        const a=rings[j-1],b=rings[j]
+        fracture(d,a[i],a[k],b[k],b[i],seed*33+i*71+j*13)
+      }
+      const out=unit(cross(sub(top[k],top[i]),sub(summit,top[i])))
+      d.t.face([top[i],top[k],summit],basalt,out,[out,out,out])
+    }
+  }
+}
+
+/** The four faces of the excavation share a below-grade datum and stream
+ * by district. Their natural silhouettes stay intact across detail changes. */
+export function escarpment(book:Book){
+  for(const {name,beds} of buttresses){
+    const solid:Volume[]=[]
+    const draw=beds.map(bed=>outcrop(bed,solid))
+    book(name,solid,d=>{ for(const body of draw)body(d) })
+  }
+}
