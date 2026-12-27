@@ -311,6 +311,18 @@ export function droppedPixels(a,b,c,width,height) {
   return {count,examples}
 }
 
+// Flight uses doubles. A height reconstructed at a mesh vertex can
+// differ from its stored float by a few double operations. Admit contact
+// only if the two heights represent exactly the same float and the mesh
+// actually sampled that vertex. Do not round sloping surface heights.
+export function surfaceClearance(altitude, height) {
+  if (!Number.isFinite(height)) return null
+  const stored = Math.fround(altitude)
+  const error = 512 * Number.EPSILON * Math.max(1, Math.abs(stored))
+  if (Math.fround(height) === stored && Math.abs(height - stored) <= error) return 0
+  return altitude - height
+}
+
 export function summarise(frames){
   const first=(find)=>frames.find(find)?.ms??null
   const samples=frames.filter(f=>f.at>=0)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { analyse, course, delivery, onCourse, droppedPixels, followSurvey, locations, routeObstacles } from '../scripts/flight-paths.mjs'
+import { analyse, surfaceClearance, course, delivery, onCourse, droppedPixels, followSurvey, locations, routeObstacles } from '../scripts/flight-paths.mjs'
 
 import { structures, urbanStructures, obstacleAt } from '../src/sandbox/simulation/sites.ts'
 import { address, building } from '../src/sandbox/urban/chart.ts'
@@ -381,4 +381,16 @@ test('a live target needs every held picture through GPU completion, including a
   frames[40].flash=false
   frames[41].fenceByMs+=50
   assert(!meetsFlightTarget(report(),true))
+})
+
+test('a flight resting on the same stored vertex is in contact, but a slope or a lower float can intersect it', () => {
+  assert.equal(surfaceClearance(164.72757874184754, 164.72758483886582), 0)
+  assert.equal(surfaceClearance(227.51601807121187, 227.51602172851963), 0)
+  assert.equal(surfaceClearance(205.33075272885617, 205.33074951172705), 0)
+  assert.ok(surfaceClearance(164.72756, 164.72758483886582) < 0)
+  assert.ok(surfaceClearance(164.72757874184754, 164.7275788) < 0)
+  assert.ok(surfaceClearance(-164.72757874184754, -164.7275787) < 0)
+  assert.ok(surfaceClearance(1, 1.000000001) < 0)
+  assert.equal(surfaceClearance(3, 1), 2)
+  assert.equal(surfaceClearance(0, undefined), null)
 })
