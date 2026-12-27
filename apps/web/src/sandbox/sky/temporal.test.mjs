@@ -95,8 +95,8 @@ if (process.argv.includes('--gpu'))
             [48, 42, 36, 143],
             [9, 0, 1, 112],
           ]
-          function cross(previous, current, metres) {
-            gl.uniform3f(at('went'), 0, metres / 1000, 0)
+          function cross(previous, current, metres, lateral = 0) {
+            gl.uniform3f(at('went'), lateral / 1000, metres / 1000, 0)
             const inputs = [current[0], previous[0], current[1], previous[1]]
             inputs.forEach((data, i) => {
               gl.activeTexture(gl.TEXTURE0 + i)
@@ -122,7 +122,12 @@ if (process.argv.includes('--gpu'))
             })
           }
           const falling = cross(bank, clear, -81)
+          const sideways = cross(clear, bank, -12, 221)
+          const exit = cross(sideways, clear, -20, 92)
           return {
+            sideways,
+            exit,
+            sideClear: cross(exit, clear, -20, 92),
             distances,
             falling,
             after: cross(falling, clear, -81),
@@ -134,13 +139,14 @@ if (process.argv.includes('--gpu'))
         },
         { shader: keepShader, side: cloudBlock },
       )
+      assert.deepEqual(rows.sideClear, rows.after)
       const [still, slow, fast, globe] = rows.distances
       for (const [i, v] of fast.entries()) {
         assert.equal(v, i % 2 ? 12 : 18)
         assert.ok(v < slow[i] && slow[i] < still[i])
         if (!(i % 2)) assert.equal(globe[i], still[i])
       }
-      for (const [light] of [rows.falling, rows.rising]) {
+      for (const [light] of [rows.falling, rows.rising, rows.sideways, rows.exit]) {
         assert.ok(Math.abs(light[3] - 199) <= 1, JSON.stringify(light))
         assert.ok(Math.abs(light[0] - 24) <= 1)
       }
