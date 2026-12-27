@@ -26,15 +26,15 @@
       "impacts": {
         "history": {
           "basins": {
-            "count": 9,
+            "count": 10,
             "depth_m": 1090.8177680113013,
-            "gather": 0.6803736735506709,
-            "largest_m": 231852.6847333691,
+            "gather": 0.9730078423769017,
+            "largest_m": 231916.6146127796,
             "smallest_m": 81811.3326008476
           },
           "cap": 1.0,
           "cut": 0.0,
-          "dark": 0.62,
+          "dark": 0.72,
           "dimple_m": 0.0,
           "faults": [
             {
@@ -72,7 +72,7 @@
             null
           ],
           "flood": 0.3701325136746476,
-          "flood_m": 1842.6103470839523,
+          "flood_m": 1890.7328226462816,
           "giant_m": 0.0,
           "hues": {
             "bright": [
@@ -119,10 +119,10 @@
           "lanes": null,
           "pale": 0.5,
           "patchy": 0.4,
-          "rays": 0.3,
+          "rays": 0.6,
           "renewed": null,
           "settled": 0.6,
-          "splash": 0.0,
+          "splash": 0.3,
           "stains": [
             null,
             null
