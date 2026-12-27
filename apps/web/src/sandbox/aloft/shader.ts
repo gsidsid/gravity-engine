@@ -586,12 +586,15 @@ void main(){
   float high=9.5/planetKm,kh=high*(2.+high),dh=b*b-(c-kh);
   if(c>kh&&b>0.&&dh>0.){
     float t=(c-kh)/(b+sqrt(dh));
-    vec3 n=normalize(t*d-center),g=fixedOn(n)*planetKm;
-    float slant=max(.05,-dot(d,n)),seen=t*finest*inversesqrt(slant)*planetKm;
-    float veil=.8*(1.-pow(1.-.55*iceAt(g,weatherAt(g,seen),seen),1./max(.3,slant)));
-    // Its edge is thinner than a pixel, so it comes in softly.
-    // Close to the lens the sky draws it with depth.
-    seat.y=bankFade*veil*smoothstep(0.,.003+3.*t*finest,.5*dh)*(1.-handed(t*planetKm*d));
+    // Close to the lens the sky draws this ice with depth.
+    float local=handed(t*planetKm*d);
+    if(local<1.&&bankFade>0.){
+      vec3 n=normalize(t*d-center),g=fixedOn(n)*planetKm;
+      float slant=max(.05,-dot(d,n)),seen=t*finest*inversesqrt(slant)*planetKm;
+      float veil=.8*(1.-pow(1.-.55*iceAt(g,weatherAt(g,seen),seen),1./max(.3,slant)));
+      // Its edge is thinner than a pixel, so it comes in softly.
+      seat.y=bankFade*veil*smoothstep(0.,.003+3.*t*finest,.5*dh)*(1.-local);
+    }
   }
   if(sea>0.){
     vec3 n=normalize(sea*d-center);

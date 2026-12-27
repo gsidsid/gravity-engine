@@ -127,7 +127,7 @@ float sunUnder(vec3 n,float seen){
   vec3 over=normalize(n*planetKm+sun*(FOOT+way)),off=over*(planetKm+FOOT)+center*planetKm;
   float near=handed(off);
   if(near>0.&&cloudBody.z>.01)shade=near*.86*smoothstep(.12,.62,ground(cloudOrigin-advection.xz+off.xz).x);
-  if(near<1.){
+  if(near<1.&&bankFade>0.){
     vec3 p=fixedOn(over)*planetKm;
     Weather w=weatherAt(p,seen);
     float top;
@@ -140,7 +140,7 @@ float sunUnder(vec3 n,float seen){
 vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   at=limit;
   float up=CREST/planetKm,k=up*(2.+up),disc=b*b-(c-k);
-  if(disc<=0.||b<=0.&&c>k)return vec4(0.,0.,0.,1.);
+  if(bankFade==0.||disc<=0.||b<=0.&&c>k)return vec4(0.,0.,0.,1.);
   float root=sqrt(disc),start=max(0.,c>k?(c-k)/(b+root):0.),end=b+root;
   float low=(FOOT-.4)/planetKm,kl=low*(2.+low),dl=b*b-(c-kl);
   if(dl>0.&&b>0.&&c>kl)end=(c-kl)/(b+sqrt(dl));
@@ -150,6 +150,10 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   if(end<=start)return vec4(0.,0.,0.,1.);
   vec3 eye=eyeAt=fixedOn(-center)*planetKm,ray=fixedOn(d),s=fixedOn(sun);
   float from=start*planetKm,way=(end-start)*planetKm;
+  // Every sample (including the edge search) is in [from,from+way].
+  // If even the far end belongs entirely to the local sky, alongAt
+  // gives zero for the whole walk. Leave 100 m for globe subtraction.
+  if(closeBy==1.&&handed(ray*(from+way+.1))==1.)return vec4(0.,0.,0.,1.);
   float wide=(start+.5*(end-start))*pixel*planetKm;
   vec3 mid=eye+ray*(from+.5*way);
   float slant=max(.05,abs(dot(ray,normalize(mid)))),seen=wide*inversesqrt(slant);
