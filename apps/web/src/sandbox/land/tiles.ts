@@ -459,7 +459,7 @@ export function createTiles(
   // Complete the siblings on a fast craft's course before more distant
   // scenery. Use the swept line: a single look-ahead point can jump past a
   // family, notably during a bank or just before a worker stalls.
-  let horizon = 0
+  let horizon = 0, sightX=0, sightZ=0
   function crossing(n: Node) {
     // Refining a family requires the coarser families meeting it,
     // then those meeting them. Their widths sum to size - 1024 m.
@@ -467,10 +467,13 @@ export function createTiles(
     const x=n.x*n.size-pad-last.x,z=n.z*n.size-pad-last.z
     const u=x+n.size+2*pad,v=z+n.size+2*pad
     if(x<=0&&u>0&&z<=0&&v>0)return -.45
-    if (!horizon || (!course.x && (x > 0 || u <= 0)) || (!course.z && (z > 0 || v <= 0))) return Infinity
+    // Keep the families supporting the centre of the visible terrain next
+    // after the craft's swept corridor, including at rest and after a turn.
+    const seen=x<=sightX&&u>sightX&&z<=sightZ&&v>sightZ?-.15:Infinity
+    if (!horizon || (!course.x && (x > 0 || u <= 0)) || (!course.z && (z > 0 || v <= 0))) return seen
     const start = Math.max(0, course.x ? (course.x<0?u:x)/course.x : 0, course.z ? (course.z<0?v:z)/course.z : 0)
     const end = Math.min(horizon, course.x ? (course.x<0?x:u)/course.x : horizon, course.z ? (course.z<0?z:v)/course.z : horizon)
-    return start <= end ? -.4 + .2*start : Infinity
+    return start <= end ? -.4 + .2*start : seen
   }
 
   function flush() {
@@ -526,7 +529,11 @@ export function createTiles(
     issued = waiting
     demand = active = 0
     wanted.length = plan.length = later.length = 0
-    predict = approach(eye, velocity, ground(eye.x, eye.z))
+    const altitude=ground(eye.x,eye.z)
+    predict = approach(eye, velocity, altitude)
+    const look=Math.min(1400,Math.max(0,eye.y-altitude)/Math.max(.15,-gaze.y))
+    sightX=look*gaze.x
+    sightZ=look*gaze.z
     const found: Node[] = []
     covered = true
     for (let z = -1; z < 1; z++)

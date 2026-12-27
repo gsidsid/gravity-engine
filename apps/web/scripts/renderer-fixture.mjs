@@ -25,7 +25,9 @@ const sceneHook = raw`
     globalThis.__afterFlightFrame({
       canvas, scene, sample, lens, camera, lumen, surface, planetScene, t, dt, low,
       sampleLand: (x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)],
-      elev: altitude, focus:[chartE,chartS], distance:lens.range, sunDir,
+      elev: altitude, viewHeight:lens.height, portShare:planetScene?.portShare,
+      share:typeof land!=='undefined'?land?.share:undefined, mapped:typeof mapped!=='undefined'?mapped:undefined,
+      focus:[chartE,chartS], distance:lens.range, sunDir,
       describe: () => ({
         time, t, mission:sample.setup.mission, world:world?.theme, seed:world?.seed,
         place:world?.place, stand:sample.setup.stand, position:[...craft.state.position_m],
@@ -62,7 +64,7 @@ const fixture = {
         code=replace(code,'const render=()=>{', 'const render=()=>{ if(globalThis.__holdFlight) return;')
         code="import {directionOn as auditUp,vectorOn as auditVector} from '../simulation/stations'\n"+code
         code=replace(code,'  const {craft,air}=sample,',
-          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding})??sample\n  const {craft,air}=sample,')
+          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt})??sample\n  const {craft,air}=sample,')
         code=replace(code,'  scene.render()','  scene.render()\n'+sceneHook)
         if(values.native && code.includes('lumen?.setQuality('))
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")

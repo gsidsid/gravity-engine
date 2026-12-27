@@ -246,7 +246,9 @@ test('early contact requests four siblings per level at the actual launch point'
       const group=jobs.slice(k,k+4)
       const step=512*2**level
       assert.ok(group.every(t=>t.level===level))
-      assert.equal(new Set(group.map(t=>[t.x>>1,t.z>>1].join())).size,1)
+      if(level<6)assert.equal(new Set(group.map(t=>[t.x>>1,t.z>>1].join())).size,1)
+      const half=1<<(6-level)
+      assert.ok(group.every(t=>t.x>=-half&&t.x<half&&t.z>=-half&&t.z<half),'out-of-chart opening tile')
       assert.equal(new Set(group.map(t=>[t.x,t.z].join())).size,4)
       assert.ok(group.some(t=>t.x===Math.floor(x/step)&&t.z===Math.floor(z/step)))
     }

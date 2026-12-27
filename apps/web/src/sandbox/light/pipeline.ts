@@ -107,6 +107,8 @@ export const pipelineOf = (scene: Scene) => pipelines.get(scene)
 
 export class Pipeline {
   readonly web: Web
+  /** Complement of the unresolved skyline, only during port reveal. */
+  portShare = 1
   /** Light of lamps and windows in the air. */
   readonly haze: Haze
   veil?: Veil

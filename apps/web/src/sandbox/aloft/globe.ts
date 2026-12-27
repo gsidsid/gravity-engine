@@ -9,11 +9,12 @@ import type {Effect} from '@babylonjs/core/Materials/effect'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS} from '../simulation/body.ts'
 import {arrival} from '../sky/handoff.ts'
+import {chartBuffer,chartWorkers} from '../sky/charts.ts'
 import type {Triple} from '../simulation/schema.ts'
 import {homeSeed} from '../simulation/home.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
 import type {AloftRequest,AloftResult} from './requests.ts'
-import {cellOf,corners,faceOf,faces,grain,layers,levelFor,onFace,side,span,stepOf,wanted,windowAt,type Tile} from './tiles.ts'
+import {cellOf,corners,faceOf,faces,layers,levelFor,onFace,side,span,stepOf,wanted,windowAt,type Tile} from './tiles.ts'
 
 /** Widths of the chart of the whole planet, one after the other. */
 const widths=[256,1024,2048]
@@ -28,15 +29,6 @@ const under=3600
 export const globeUniforms=['globeAxes','faceAxes','charts','bankView','banksDrawn']
 export const globeSamplers=['tileColour','tileRelief','tileShare','baseColour','baseRelief','bankLight','bankPlace']
 
-/** Colour with ice, and height with slopes and the share of land, of a run of samples. */
-function split(bytes:Uint8Array){
- const n=bytes.length/grain,words=new Uint32Array(bytes.buffer,bytes.byteOffset,3*n)
- const colour=new Uint32Array(n),relief=new Uint32Array(2*n)
- for(let i=0;i<n;i++){
-  colour[i]=words[3*i];relief[2*i]=words[3*i+1];relief[2*i+1]=words[3*i+2]
- }
- return {colour:new Uint8Array(colour.buffer),relief:new Uint16Array(relief.buffer)}
-}
 /** The planet as one world, wherever a flight has its chart. */
 function whole(world?:WorldKey):WorldKey{
  if(!world)return {theme:'meadow',seed:homeSeed,port:false,globe:true}
@@ -86,7 +78,10 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  /** What the workers are at, by name, and what waits for a place on the card. */
  const asked=new Set<string>(),arrived:Extract<AloftResult,{pixels:Uint8Array}>[]=[]
  let axes={globe:Array<number>(9).fill(0),face:Array<number>(9).fill(0),charts:Array<number>(4*layers).fill(0)}
- let stage=0,rows:Uint8Array|undefined,left=0
+ let stage=0,rows:ReturnType<typeof chartBuffer>|undefined,left=0
+ // texSubImage3D consumes the source on return, so all tile uploads
+ // can use the same pair of arrays. Whole charts own their backing data.
+ const tile=chartBuffer(side*side)
  const firstChart=arrival()
  let bankFade=0
  let weather:{next:Uint8Array,left:number,seconds:number}|undefined
@@ -99,7 +94,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   // The land around the ship has workers of its own, and the flight one more.
   // This high up those of the land rest, so a computer with many cores lends more.
   const cores=navigator.hardwareConcurrency||4
-  const count=Math.max(1,Math.min(5,cores-(cores>6?3:2)))
+  const count=chartWorkers(cores)
   while(hands.length<count){
    const h={worker:new Worker(new URL('./aloft.worker.ts',import.meta.url),{type:'module'}),busy:0}
    h.worker.onmessage=({data}:MessageEvent<AloftResult>)=>{h.busy--;if(!closed){receive(data);hand()}}
@@ -110,6 +105,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  function hand(){
   if(resting)return
   for(const deep of [0,1])for(const h of hands)if(h.busy===deep){
+   // Cached tiles can arrive much faster than the frame can accept them.
+   // Leave surplus jobs queued so a turn can still reprioritize them.
+   if(arrived.length>=16&&queue[0]?.kind==='tile')return
    const q=queue.shift()
    if(!q)return
    h.busy++
@@ -121,17 +119,24 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   world=next;name=key;turn++
   face=-1;top=undefined;levels.fill(undefined);held=held.map(()=>Array(span*span))
   arrived.length=0;asked.clear();weather=undefined;fresh=NaN;faulty=0
+  // Charts from the previous world must not authorize an early handover.
+  shown=from=to=undefined;mixed=1;bankFade=firstChart(false,0)
   stage=0;queue=[];survey()
  }
  /** The whole planet in bands, at the next width. */
  function survey(){
   const width=widths[stage]
   if(!width||!world)return
-  rows=new Uint8Array(width*width/2*grain);left=width/2
+  rows=chartBuffer(width*width/2);left=width/2
   const bands:AloftRequest[]=[]
   for(let y=0;y<width/2;y+=swath)bands.push({world,kind:'whole',width,from:y,end:Math.min(width/2,y+swath)})
-  // Most of what is looked at lies in the middle.
-  if(stage)queue.push(...bands);else queue.unshift(...bands)
+  // Don't let a backlog of tiles delay the first detailed chart until
+  // the next quarter-second view check. The finest pass can wait.
+  if(!stage)queue.unshift(...bands)
+  else if(stage===1){
+   const firstTile=queue.findIndex(q=>q.kind==='tile')
+   queue.splice(firstTile<0?queue.length:firstTile,0,...bands)
+  }else queue.push(...bands)
  }
  function receive(reply:AloftResult){
   const {ask}=reply
@@ -147,7 +152,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   if(ask.kind==='tile')arrived.push(reply)
   else if(ask.kind==='whole'){
    if(!rows||ask.width!==widths[stage])return
-   rows.set(pixels,ask.from*ask.width*grain)
+   rows.fill(pixels,ask.from*ask.width)
    left-=ask.end-ask.from
    if(!left)spread(ask.width)
   }else if(weather&&ask.seconds===weather.seconds){
@@ -161,7 +166,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   }
  }
  function spread(width:number){
-  const parts=split(rows!)
+  const parts=rows!
   if(!stage)reflect(parts.colour,parts.relief,width)
   base.dispose();heights.dispose()
   base=chart(parts.colour,width,byte,true);heights=chart(parts.relief,width,half,true)
@@ -187,7 +192,8 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   else{sky.dispose();sky=chart(shown,weatherWidth,byte,true);show()}
  }
  function upload(level:number,cell:number,pixels:Uint8Array){
-  const parts=split(pixels),x=cell%span*side,y=Math.floor(cell/span)*side
+  const parts=tile,x=cell%span*side,y=Math.floor(cell/span)*side
+  parts.fill(pixels)
   gl.pixelStorei(gl.UNPACK_ALIGNMENT,4)
   for(const [t,type,data] of [[colour,gl.UNSIGNED_BYTE,parts.colour],[relief,gl.HALF_FLOAT,parts.relief]] as const){
    engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY,t.getInternalTexture(),true)
@@ -225,8 +231,10 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     else held[i].forEach((t,k)=>{if(t&&!inside(t,window))held[i][k]=undefined})
    }
    for(let i=0;i<layers;i++)if(levels[i]!==undefined&&(levels[i]!>level||levels[i]!<=level-layers)){levels[i]=undefined;held[i].fill(undefined)}
-   // A few pieces a frame, so that none of them takes long.
-   for(let n=0;n<3&&arrived.length;){
+   // Flush a warm cache in batches of at most 1.5 MiB, keeping the
+   // original three-tile pace when a driver stalls on the transfer.
+   const began=arrived.length?performance.now():0
+   for(let n=0;n<8&&arrived.length&&(n<3||performance.now()-began<1);){
     const {ask,pixels}=arrived.shift()!
     if(ask.kind!=='tile')continue
     asked.delete(nameOf(ask))
@@ -245,13 +253,17 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     // First a rough planet and its weather, then what is close, then the rest.
     const first=others.filter(q=>q.kind==='sky'||q.kind==='whole'&&q.width<widths[2])
     queue=[...first,...tiles,...others.filter(q=>!first.includes(q))]
-    if(!weather&&stage&&!(Math.abs(seconds-fresh)<spell)){
+    if(!weather&&!(Math.abs(seconds-fresh)<spell)){
      fresh=seconds
      weather={next:new Uint8Array(weatherWidth**2*2),left:weatherWidth/2,seconds:Math.max(0,seconds)}
-     for(let y=0;y<weatherWidth/2;y+=16)queue.unshift({world:world!,kind:'sky',width:weatherWidth,from:y,end:y+16,seconds:weather.seconds})
+     // The first weather strips can run alongside the rough map. Do not
+     // wait on an unrelated tile or a second view check to dispatch them.
+     const sky:AloftRequest[]=[]
+     for(let y=0;y<weatherWidth/2;y+=16)sky.push({world:world!,kind:'sky',width:weatherWidth,from:y,end:y+16,seconds:weather.seconds})
+     queue.splice(stage?0:first.length,0,...sky)
     }
-    hand()
    }
+   if(queue.length)hand()
    if(mixed<1){mixed=Math.min(1,mixed+.05);overcast()}
    // The first chart arrives all at once. Fade the finished light and
    // shadow without uploading a new 512 x 256 map every frame.

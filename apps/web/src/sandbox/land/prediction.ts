@@ -94,12 +94,20 @@ export function nextSurvey(
   middle: Spot,
   east: number,
   south: number,
-  [x, , z]: Triple,
+  [x, y, z]: Triple,
   changing: boolean,
+  clearance?: number,
 ): Spot | undefined {
   const away = (e: number, s: number) => Math.hypot(e - middle[0], s - middle[1])
-  if (!changing && away(east, south) < 1500) return
-  const seconds = Math.min(8, 3000 / Math.max(1, Math.hypot(x, z)))
+  // A fast pass can outrun a cold survey before the usual 1.5 km
+  // threshold. Give it a head start without projecting past touchdown.
+  const speed = Math.hypot(x, z)
+  const landing = y < -1 && clearance !== undefined ? (Math.max(0, clearance) + 30) / -y : Infinity
+  const seconds = Math.min(8, 3000 / Math.max(1, speed), landing)
+  if (!changing && away(east, south) < 1500 && speed * seconds < 2400) return
+  // A steep climb out of the local view can leave a survey obsolete
+  // before it arrives. A real chart transition must still go through.
+  if (!changing && y > 0 && clearance !== undefined && clearance + y * seconds > 18000) return
   const place = (v: number, rate: number) =>
     128 * Math.round(Math.max(-160, Math.min(160, (v + rate * seconds) / 128)))
   const at: Spot = [place(east, x), place(south, z)]

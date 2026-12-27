@@ -22,7 +22,10 @@ export function launchTiles([east,south]:Spot):TileKey[]{
  const path:TileKey[]=[]
  for(let level=top;level>=0;level--){
    const span=2*cell*quads*2**level
-   const x=2*Math.floor(east/span),z=2*Math.floor(south/span)
+   // The chart consists of four roots around (0,0). Unlike all other
+   // sibling groups they do not share a single parent. A regular group
+   // would put three jobs outside the chart and starve the real roots.
+   const x=level===top?-1:2*Math.floor(east/span),z=level===top?-1:2*Math.floor(south/span)
    for(let i=0;i<4;i++)path.push({level,x:x+(i&1),z:z+(i>>1)})
  }
  return path
@@ -35,7 +38,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  const land=first.theme!=='ocean'
  // The chart of the survey. Another one comes with `move`.
  let world=first,newest=0
- const size=land?Math.max(3,Math.min(6,(navigator.hardwareConcurrency||4)-2)):1
+ const size=land?Math.max(3,Math.min(7,(navigator.hardwareConcurrency||4)-2)):1
  const bands=land?2*size:1
  const queue:SurveyRequest[]=[]
  const hands:{worker:Worker,busy:number,paints?:boolean,seating?:boolean}[]=[]
@@ -47,6 +50,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  let seat=emptySeat(land?seating.rows**2:0)
  let unseated=seat.heights.length,moved=false,closed=false,bare=4,covered=false
 
+ // Keep the opening pool for at most one low-flight footprint (about
+ // 380 tiles). Empty queues and high starts release those workers sooner.
+ let opening=contact&&land?384:0
  let stones=0
  function hand(){
    for(let deep=0;deep<(blind?ahead:1);deep++)hands.forEach((h,i)=>{
@@ -57,12 +63,16 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      // Once four roots cover the view, make progress on the forest
      // and nearby stones even if forward motion fills the tile queue.
      const rank=(q:SurveyRequest)=>{
-       if(i&&(i===1||covered)&&q.kind==='seat')return 1.5
+       // Keep one seat worker on a small machine. Larger crews can
+       // sustain up to three strips alongside the live terrain.
+       if(q.kind==='seat'&&i&&(i===1||covered&&(!opening||i===3||i===4)))return 1.5
        if(covered&&i===2&&stones<3&&(q.kind==='rocks'||q.kind==='rubble'||q.kind==='gravel'))return 1.75
        if(q.kind==='tile'){
          if(q.tile.level===top)return 1.25
          if(!q.to&&early.has(nameOf(q.tile)))return 2.4
-         return q.to===newest?1.8:2
+         // The opening jobs were issued before the first chart id (0)
+         // existed. Once claimed they must compete as current work.
+         return (q.to??0)===newest?1.8:2
        }
        return urgency[q.kind]
      }
@@ -116,7 +126,10 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    receive({kind:'terrain',part:0,data:region,made})
  }
  function settle(reply:SurveyResult){
-   if(reply.kind==='tile'&&reply.tile.level===top&&bare&&!--bare)covered=true
+   if(reply.kind==='tile'){
+     if(opening)opening--
+     if(reply.tile.level===top&&bare&&!--bare)covered=true
+   }
    if(reply.kind==='terrain')gather(reply)
    else if(reply.kind==='ground'){
      if(region&&reply.nearby)region.nearby=reply.nearby
@@ -129,7 +142,6 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      unseated-=reply.heights.length
      if(unseated)return
      receive({kind:'seat',from:0,...seat})
-     if(!moved)retire()
    }else if(reply.kind==='tile'&&early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
    else receive(reply)
  }
@@ -152,6 +164,10 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      if(data.kind==='seat')h.seating=false
      if(!h.busy&&leaving.delete(worker))worker.postMessage({kind:'retire'})
      try{settle(data)}catch(error){fail(String(error))}
+     if(!unseated&&hands.length>3&&(!opening||(!queue.length&&hands.every(h=>!h.busy)))){
+       opening=0
+       retire()
+     }
      hand()
    }
    worker.onerror=e=>{if(!closed)fail(e.message||'Terrain worker unavailable')}
@@ -237,8 +253,8 @@ export function foresee(world?:WorldKey,start?:Spot,contact?:Spot){
  }}
 }
 /** Let the crew go that was foreseen for this world, because the ground at hand serves it. */
-export function spare(world?:WorldKey){
- if(waiting&&waiting.key===JSON.stringify(world))foresee()
+export function spare(world?:WorldKey,start?:Spot){
+ if(waiting&&waiting.key===JSON.stringify(world)&&(!start||waiting.start[0]===start[0]&&waiting.start[1]===start[1]))foresee()
 }
 /** The crew that is already at work on this world, or a new one. */
 export function summon(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void,start?:Spot){

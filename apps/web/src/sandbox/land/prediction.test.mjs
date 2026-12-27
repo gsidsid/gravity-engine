@@ -129,3 +129,12 @@ test('fast chart changes get a bounded lead and catch-up does not request a dupl
   assert.ok(nextSurvey(at, 2100, 0, [-1250, 0, 0], false)[0] < 0)
   assert.deepEqual(nextSurvey(middle, 20000, 0, [850, 0, 0], true), [20480, 0])
 })
+
+test('survey lead accounts for early high-speed passage, landing and ascent',()=>{
+  const xy=[0,0]
+  assert.deepEqual(nextSurvey(xy,0,0,[535,0,0],false,440),[2944,0])
+  assert.equal(nextSurvey(xy,0,0,[535,-500,0],false,120),undefined)
+  assert.deepEqual(nextSurvey(xy,2100,0,[535,-500,0],false,120),[2304,0])
+  assert.equal(nextSurvey(xy,2100,0,[535,1400,0],false,14500),undefined)
+  assert.ok(nextSurvey(xy,2100,0,[535,1400,0],true,14500))
+})

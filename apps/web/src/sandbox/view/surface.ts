@@ -357,7 +357,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    }}],e=>onFailure(String(e)))
  }
  /** Ask for the ground ahead once the ship is far from the middle of this one. */
- function advance({setup,craft}:Tick,east:number,south:number,velocity:Triple){
+ function advance({setup,craft,air}:Tick,east:number,south:number,velocity:Triple){
    if(!whole||coming)return
    let next=chart
    if(!sameChart(setup.place,chart.place)){
@@ -365,7 +365,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      [east,south]=offsetOn(next.place,craft.state)
      velocity=chartVelocity(next.place,craft.state)
    }
-   const at=nextSurvey(middle,east,south,velocity,next!==chart)
+   const at=nextSurvey(middle,east,south,velocity,next!==chart,air?craft.altitude_m-air.ground_m:undefined)
    if(!at)return
    coming={at,id:++grounds,world:next}
    workers.move(at,next)
@@ -565,7 +565,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(portShare>=1){sketch.dispose();sketch=undefined}
    }
    if(!active||ocean&&!land)standing=!!data
-   return {weather,sounding,litPort:ported&&!sketch,portShare,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
+   return {weather,sounding,litPort:ported&&!sketch,portShare:ported&&sketch?portShare:1,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
      terrain:active?land?.tiles:undefined,
      ready:standing&&(ported||!close||!!sketch?.stands),whole,detail:!!focus}

@@ -371,9 +371,10 @@ export class PortFinish extends MaterialPluginBase {
         { name: 'portDust', type:'vec4',size:4 },
         { name: 'portTime', type: 'float', size: 1 },
         { name: 'portClimate', type: 'float', size: 1 },
+        { name: 'portShare', type: 'float', size: 1 },
       ],
       vertex: 'uniform float portTime;',
-      fragment: 'uniform float portTime, portClimate; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, '+lampUniforms.join(', ')+';',
+      fragment: 'uniform float portTime, portClimate, portShare; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, '+lampUniforms.join(', ')+';',
     }
   }
   override bindForSubMesh(ubo: UniformBuffer, scene:Scene, engine:AbstractEngine, sub:SubMesh) {
@@ -440,6 +441,7 @@ export class PortFinish extends MaterialPluginBase {
     }
     ubo.updateFloat('portTime', this.field.time)
     ubo.updateFloat('portClimate', this.field.climate)
+    ubo.updateFloat('portShare', pipelineOf(scene)?.portShare ?? 1)
   }
   override getCustomCode(stage: string): Record<string, string> {
     const deck = this.name === 'PortDeck'
@@ -522,6 +524,9 @@ export class PortFinish extends MaterialPluginBase {
           ? street + (site ? '' : access + yardDeposit)
           : ''
       return {
+        // The preview and the real terminal partition the very same pixels.
+        // This also works when a new facade is in front of its old footprint.
+        CUSTOM_FRAGMENT_MAIN_BEGIN: "if(portShare<1.&&fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))>=portShare)discard;",
         CUSTOM_FRAGMENT_DEFINITIONS: functions + deposits + serviceFloor + roadCode + portDefinitions +
           (regional ? '' : '\n#if defined(PORT_FACE) && defined(DIFFUSE)\nvarying vec4 fitted;\n' + legendGLSL + '\n#endif\n'),
         CUSTOM_FRAGMENT_BEFORE_FOG:

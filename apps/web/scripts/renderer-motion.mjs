@@ -7,39 +7,59 @@ import { mkdirSync,writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
-import { course, analyse } from './flight-paths.mjs'
+import { course, analyse, followSurvey, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
 
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,options:{
-  seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str
+  seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,noFilm:{type:"boolean"}
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
 const root=resolve(o.out||'artifacts/motion')
 const speed=+(o.speed||equipment('kestrel').airControl.disengageAboveMps)
 const rate=+(o.rate||30),steps=+(o.steps||300)
 const profile=o.profile||'sweep'
-const settings={seed:+(o.seed||68341),speed,rate,steps,profile}
+const margin=+(o.margin??(profile==='hold'?0:150))
+const repeat=+(o.repeat??1)
+const settings={seed:+(o.seed||68341),speed,rate,steps,profile,margin}
+assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
+assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
+assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
 assert(Number.isInteger(steps)&&steps>=3&&steps<=12000&&speed>0&&rate>0)
-assert(['sweep','climb','entry','orbit','hold','cloud'].includes(profile))
+assert(['sweep','climb','entry','orbit','hold','cloud','return'].includes(profile))
 assert(o.dist)
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(o.dist)},preview:{host:'127.0.0.1',port:0}})
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
 const W=256,H=144
 
-function record({path,warm,W,H,score}){
+function record({path,warm,W,H,score,dropped,fit,speed,margin,film}){
   const frames=[],stills=[],faults=[]
   let prev,prev2,last,origin,at=-1,quiet=0,started=false
   const image=document.createElement('canvas')
   image.width=W;image.height=H
   const screen=image.getContext('2d',{willReadFrequently:true,alpha:false})
-  const telemetry=window.__telemetry={frames,stills,faults}
-  window.__beforeFlightFrame=(sample,{ctrl,radius,spin,directionOn,vectorOn,offsetOn})=>{
+  const sheets=[]
+  const atlas=document.createElement('canvas')
+  atlas.width=W*8;atlas.height=H*8
+  const contact=atlas.getContext('2d',{alpha:false})
+  const telemetry=window.__telemetry={frames,stills,faults,sheets}
+  function saveSheet(){
+    sheets.push(atlas.toDataURL('image/jpeg',.925))
+    contact.clearRect(0,0,W*8,H*8)
+  }
+  window.__beforeFlightFrame=(sample,{radius,spin,directionOn,vectorOn,offsetOn,sounding,soundingAt})=>{
     if(!started||at>=path.length-1)return
     if(!origin){
       const place=sample.setup.place
       origin={sample,time:sample.craft.state.time_s,place,offset:offsetOn(place,sample.craft.state),altitude:sample.craft.altitude_m}
       telemetry.origin={place,offset:origin.offset,altitude:origin.altitude}
+      if(sounding){
+        const survey=(x,z)=>soundingAt(sounding.base?{base:sounding.base,site:sounding.site}:sounding,
+          x+origin.offset[0],z+origin.offset[1])
+        path=fit(path,survey,origin.altitude,speed,margin)
+        for(const p of path)p.ground=survey(p.east,p.south)
+      }
+      telemetry.path=path
     }
     at++
     const p=path[at],q=path[at-1]||path[1]
@@ -57,7 +77,7 @@ function record({path,warm,W,H,score}){
     const craft={...base.craft,state,altitude_m:altitude}
     // Hold meteorology and vehicle attitude fixed, independently of the
     // diagnostic path. No simulated thrust, collision or flight data is saved.
-    const air=base.air&&{...base.air,environment:{...base.air.environment,offset_m:[east,south],relative_air_m_s:airspeed,speed_m_s:Math.hypot(...airspeed)}}
+    const air=base.air&&{...base.air,ground_m:Number.isFinite(p.ground)?p.ground:base.air.ground_m,environment:{...base.air.environment,offset_m:[east,south],relative_air_m_s:airspeed,speed_m_s:Math.hypot(...airspeed)}}
     return {...base,craft,air}
   }
   window.__afterFlightFrame=f=>{
@@ -71,6 +91,11 @@ function record({path,warm,W,H,score}){
     }
     const now=performance.now()
     screen.drawImage(canvas,0,0,W,H)
+    if(film){
+      const i=frames.length%64
+      contact.drawImage(image,i%8*W,Math.floor(i/8)*H)
+      if(i===63)saveSheet()
+    }
     const data=screen.getImageData(0,0,W,H).data
     const gray=new Uint8Array(W*H)
     for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=(data[j]*54+data[j+1]*183+data[j+2]*19)>>8
@@ -84,7 +109,10 @@ function record({path,warm,W,H,score}){
       }
     }
     const ground=focus.every(Number.isFinite)?sampleLand(...focus):[]
-    const r={frame:frames.length,at,ms:now,t:f.t,alt:elev,low,focus,ground,detail:canvas.dataset.detail,whole:!!scene?.whole,
+    const clearance=Number.isFinite(ground[0])?elev-ground[0]:null
+    const r={frame:frames.length,at,ms:now,t:f.t,sim:path[at]?.seconds??null,alt:elev,low,focus,ground,clearance,
+      height:f.viewHeight,share:f.share,mapped:f.mapped,portShare:f.portShare,
+      detail:canvas.dataset.detail,whole:!!scene?.whole,
       active:scene?.auditActive,port:scene?.auditPort,sketch:scene?.auditSketch,chart:scene?.auditChart,coming:scene?.auditComing,
       width:lumen.targets?.w,tiles,mesh:f.scene.meshes.length,draws:f.scene.getEngine()._drawCalls?.current,
       rays:lumen.web.triangles,shadow:lumen.mapped,cloud:scene?.weather?.cloud,eye:camera.globalPosition.asArray(),...dif}
@@ -94,11 +122,27 @@ function record({path,warm,W,H,score}){
       anchors.push([x,z,sampleLand(x,z)[0]])
     }
     const reasons=[]
+    if(prev2){
+      const dot=dropped(prev2.gray,prev.gray,gray,W,H)
+      if(dot.count){
+        last.r.spots=dot
+        if(dot.count>=4){
+          const before=faults.at(-1)
+          if(before?.frame===r.frame-1)before.reasons.push('isolated dark pixels')
+          else faults.push({frame:r.frame-1,at:last.r.at,reasons:['isolated dark pixels'],rank:dot.count})
+        }
+      }
+    }
     if(last){
       const shift=probes.map((h,i)=>Math.abs(h-last.probes[i][2])).filter(Number.isFinite)
       r.rise=shift.length?Math.max(...shift):null
       if(r.rise>2&&JSON.stringify(r.chart)===JSON.stringify(last.r.chart))reasons.push('terrain displacement')
+      if(r.clearance!==null&&r.clearance<0&&(last.r.clearance===null||last.r.clearance>=0))reasons.push('terrain intersection')
       if(r.blacks)reasons.push('black block')
+      if(r.mapped!==last.r.mapped)reasons.push('planet ready state')
+      if(Number.isFinite(r.share)&&Math.abs(r.share-last.r.share)>.06)reasons.push('planet blend discontinuity')
+      if(r.whole&&!last.r.whole)reasons.push('scenery built')
+      if(last.r.active&&r.active&&last.r.tiles?.focused&&!r.tiles?.focused)reasons.push('focus lost')
       if(r.hard>.035||Math.abs(r.mean-last.r.mean)>12)reasons.push('frame jump')
       if(last.r.active===r.active&&r.active&&last.r.tiles?.covered&&!r.tiles?.covered)reasons.push('coverage lost')
       if(r.active!==last.r.active)reasons.push('surface handoff')
@@ -126,6 +170,7 @@ function record({path,warm,W,H,score}){
     prev2=prev;prev=snap;last={probes:anchors,r};frames.push(r)
     if(frames.length===1)telemetry.start=f.describe()
     if(at===path.length-1||frames.length>=path.length+1800){
+      if(film&&frames.length%64)saveSheet()
       telemetry.end=f.describe();telemetry.done=true;window.__holdFlight=true
     }
   }
@@ -141,14 +186,16 @@ async function flight(site,n){
   page.on('pageerror',e=>{if(errors.length<12)errors.push(String(e).slice(0,500))})
   page.on('console',m=>{if(errors.length<12&&(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer/i.test(m.text())))errors.push(m.text().slice(0,500))})
   try{
-    const args=JSON.stringify({path,warm:+(o.warm??12),W,H})
-    await page.addInitScript({content:'('+record.toString()+')({...'+args+',score:'+analyse.toString()+'})'})
+    const args=JSON.stringify({path,warm:+(o.warm??12),W,H,speed,margin,film:!o.noFilm})
+    await page.addInitScript({content:'('+record.toString()+')({...'+args+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',dropped:'+droppedPixels.toString()+'})'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:300000}).catch(e=>{errors.push(String(e))})
     const report=await page.evaluate(()=>window.__telemetry)
     assert(report)
-    const {frames,stills,faults}=report
-    const summary={key,total:frames.length,travel:frames.filter(f=>f.at>=0).length,
+    const {frames,stills,faults,sheets}=report
+    for(const [i,jpeg] of sheets.entries())writeFileSync(join(out,'frames-'+i+'.jpg'),Buffer.from(jpeg.split(',')[1],'base64'))
+    report.sheets={total:sheets.length,width:W,height:H,columns:8,rows:8}
+    const summary={key,...summarise(frames),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
       events:faults.reduce((m,f)=>{for(const kind of f.reasons)m[kind]=(m[kind]||0)+1;return m},{}),
       worstDisplacement:Math.max(0,...frames.map(f=>f.rise??0)),errors}
     console.log(JSON.stringify(summary))
@@ -157,14 +204,17 @@ async function flight(site,n){
       await sharp({create:{width:W*3,height:H,channels:3,background:'#222'}}).composite(input).png().toFile(join(out,still.frame+'.png'))
       delete still.before;delete still.after;delete still.during
     }
-    writeFileSync(join(out,'frames.json'),JSON.stringify({params,...report,summary}))
+    writeFileSync(join(out,'frames.json'),JSON.stringify({params,site,viewport:[width,height],...report,summary}))
     if(errors.length||summary.travel!==path.length||summary.events['coverage lost']||summary.events['black block']||summary.events['one-frame flash'])process.exitCode=1
   }finally{await page.close()}
 }
 try{
-  for(let i=0;i<+(o.repeat??1);i++)for(const site of positionals.length?positionals:['badlands','ice','forest','snowport&stand=F1','dustport&stand=C4'])await flight(site,i)
+  const roam=+(o.roam??0)
+  assert(Number.isInteger(roam)&&roam>=0&&roam<=1000)
+  const sites=[...positionals,...locations(roam,settings.seed)]
+  if(!sites.length)sites.push('badlands','ice','forest','snowport&stand=F1','dustport&stand=C4')
+  for(let i=0;i<repeat;i++)for(const site of sites)await flight(site,i)
 }finally{
   await browser.close()
   await server.close()
 }
-

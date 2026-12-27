@@ -135,7 +135,11 @@ export const settlements = spliced(({ vertexSource, fragmentSource }) => {
     fragmentSource: splice(fragmentSource, [
       varyings,
       before('uniform sampler2D contact;', surfaceOutputs + response),
-      before('void main(){', wear + fixings + facades + helpers),
+      ['void main(){', wear + fixings + facades + helpers + `
+uniform float portShare;
+void main(){
+ if(portShare<1.&&fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))>=portShare)discard;
+`],
       before(' if((built||facade)&&abs(n.y)<.74&&!vehicle){', building),
       before(
         ' vec3 key=sunlight();',

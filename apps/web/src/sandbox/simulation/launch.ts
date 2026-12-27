@@ -11,6 +11,10 @@ export function launchContact(setup:LandingSetup):[number,number]|undefined{
 }
 
 export function initialSurvey(setup: LandingSetup): [number,number] {
+ // The port plan, rail and physical contact share the surveyed origin.
+ // Prefetch landing tiles around the stand without moving the town itself.
+ const world=worldFor(setup)
+ if(world?.port||world?.town||world?.theme==='ocean')return [0,0]
  const start=standApproach(setup)??approachFor(setup.mission,setup.height)
  if(Math.hypot(start.east,start.south)<1500)return [0,0]
  const [x,,z]=start.velocity

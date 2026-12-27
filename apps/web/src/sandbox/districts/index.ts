@@ -364,12 +364,15 @@ export function* buildDistricts(
         'visibility',
         'sun',
         'clockSeconds',
+        'portShare',
         'signalPaint',
         'season',
       ],
       samplers: ['contact', ...(guide ? ['guideways'] : [])],
     },
   )
+  const light = pipelineOf(scene)
+  if (light) material.onBindObservable.add(() => material.getEffect()?.setFloat('portShare', light.portShare))
   const finishMaterials = districtFinish(scene, material, plan)
   const relight = castBuildings(guide, plan)
   const unregister =

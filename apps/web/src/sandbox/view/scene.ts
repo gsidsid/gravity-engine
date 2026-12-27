@@ -622,6 +622,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const portSpan=world?.theme==='ice'?7750:world?.theme==='badlands'?6930:6490
   if(lumen){
     const frame=lumen.frame
+    lumen.portShare=planetScene?.portShare??1
     frame.site=planetScene?.apron??(port.root.isEnabled()?port.root:undefined)
     frame.ground=planetScene?.fixed
     frame.sunward.copyFrom(sun.direction).scaleInPlace(-1).normalize()
