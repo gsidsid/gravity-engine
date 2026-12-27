@@ -81,6 +81,9 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   // Crowns are not in the traced scene. They hide most of the sky from the soil,
   // its light as well as its mirror image in wet ground.
   gAo*=1.-.55*sat(1.3*biome.w);
+  // Painted crowns are leaves like those of the trees before them. Fresh snow
+  // would else bury a far wood like turf.
+  if(wood.cover*open_>.5)gKind=3.;
   grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);`,
       ],
     ]),
