@@ -62,7 +62,7 @@ fn hill(seed: u32, radius_m: f64, c: [i64; 3], groups: &dyn Fn(V) -> f64) -> Opt
         reach_m,
         high_m: reach_m * (0.1 + 0.13 * tall) * (1. + 0.45 * peak),
         along: mul(along, 1. / dot(along, along).sqrt()),
-        slim: 1.2 + 0.7 * slim,
+        slim: 1.45 + 0.45 * slim,
         head: [steep + 0.14, steep - 0.2],
         peak,
         bed: 0.95 + 0.4 * bed,
