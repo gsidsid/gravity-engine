@@ -14,12 +14,15 @@ export function intake(b: Site, x: number, y: number, z: number, w: number, h: n
   t.loft(
     p.frame,
     [
-      [-0.43, w * 0.5 + 0.41, h * 0.5 + 0.49, 0.42],
+      [-1.05, w * 0.5 + 0.41, h * 0.5 + 0.49, 0.42],
       [0.94, w * 0.5, h * 0.5, 0.42],
     ],
     [x, y + h * 0.5, z],
     [Z, X, Y],
   )
+  // The screen clips into the duct on two continuous return flanges.
+  for (const u of [l + 0.48, r - 0.48])
+    t.box(b.zinc, [u, y + h * 0.5, z + 0.936], [0.17, h - 0.76, 0.123])
   g.sheet(
     tile.vent,
     0xc7c9c7,
@@ -43,6 +46,10 @@ export function intake(b: Site, x: number, y: number, z: number, w: number, h: n
       [Z, X, Y],
     )
     t.box(b.fire, [x, y + h - 1.22, z + 4.4], [w - 1.26, 0.31, 0.63])
+    // Carry the trace heater on stub brackets at both sides of the
+    // aperture, including on the intermediate-distance housing.
+    for (const s of both)
+      t.box(p.frame, [x + s * (w * 0.5 - 1.07), y + h + 0.41, z + 0.29], [0.91, 3.44, 2.44], 0.12)
     if (!fine) return
     for (const s of both) {
       const u = x + s * (w * 0.5 - 0.4)
