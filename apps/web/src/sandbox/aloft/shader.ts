@@ -1,3 +1,4 @@
+import {settlementShader} from './settlementShader.ts'
 import {clouds} from '../sky/cloudscape.ts'
 import {cloudShift} from '../sky/approach.ts'
 import {cloudsAloft} from './clouds.ts'
@@ -278,6 +279,25 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
     float white=smoothstep(.0,.25,share-(.125+.25*crumb*close)*(1.-share))*(1.-.76*smoothstep(.72,1.15,steep+.5*crumb*close));
     albedo=mix(albedo,vec3(.72,.745,.78),white*snowFade);
   }
+  #ifdef ORBITAL_SETTLEMENTS
+  // Linear coverage from the actual leases. At orbital scale their roofs
+  // and streets survive the ground handoff. Keep the climate, cloud and
+  // mountain shadows of the same place, including a seasonal snow coat.
+  vec3 city=streetsAt(g,onGlobe(sun),wide*planetKm)*dry;
+  if(city.x>0.){
+    float density=clamp(city.y/max(city.x,.001),0.,1.);
+    float winter=snowFade*smoothstep(.0,.54,h-snowFrom(g));
+    // Corridors and unroofed yards stay darker than the exposed
+    // roof sheet. Keep some dust or snow from the same surface.
+    float roofs=smoothstep(.06,.88,density);
+    vec3 stone=mix(vec3(.067,.058,.054),vec3(.26,.217,.192),roofs);
+    vec3 yard=mix(stone,albedo,.26);
+    yard=mix(yard,vec3(.56,.59,.63),winter*(.78-.43*density));
+    // A single shaded road does not darken a whole desert pixel.
+    albedo=mix(albedo,yard,city.x*(1.+.42*(1.-city.x)));
+    lean*=1.-.72*city.x;
+  }
+  #endif
   vec3 facing=normalize(n-lean*max(dry,.0));
   float up=dot(n,sun),face=dot(facing,sun);
   vec3 beam=sunAt(max(0.,h),up);
@@ -301,9 +321,34 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   }
   // Land and sea under a cloud keep the light of the sky.
   lit*=bankSeat.z;
+  #ifdef ORBITAL_SETTLEMENTS
+  lit*=1.-.89*city.z;
+  // Street canyons see less of the sky than surrounding soil.
+  sky*=1.-.32*city.x-.33*city.z;
+  #endif
   // Loose and leafy ground is rough: it stays bright towards the edge.
   float soft=max(0.,face)*(.82+.18*sqrt(slant));
   vec3 land=albedo*(beam*soft*lit+sky*shaded)*.318;
+  #ifdef ORBITAL_SETTLEMENTS
+  // Add windows and road lights before atmospheric attenuation, on the
+  // dark side only. Mip levels conserve their energy across altitude.
+  if(up<.07&&city.x>0.){
+    // Only a small fraction of the walls project above the roof plan.
+    // Tall business centres stay brighter than widely spaced low roofs.
+    // Vary occupancy on stable world patches. Filter lights and their
+    // warm/cool balance to the same mean as they approach a pixel.
+    float kmSeen=wide*planetKm;
+    float district=around(g,.76,kmSeen);
+    float quarter=around(g.yzx,.175,kmSeen);
+    float mixed=.65*district+.35*quarter;
+    float windows=city.y*(.10+1.45*smoothstep(.09,.64,city.y));
+    float streets=max(0.,city.x-1.42*city.y);
+    vec3 lightColour=mix(vec3(.017,.029,.043),vec3(.053,.037,.023),smoothstep(.37,.64,mixed));
+    vec3 lamps=vec3(.003,.004,.005)*streets;
+    land+=(lightColour*windows*(.21+1.21*smoothstep(.37,.64,quarter))+lamps)
+      *(1.-smoothstep(-.14,.07,up));
+  }
+  #endif
   if(dry>=1.)return land;
   vec3 water=ice>=1.?vec3(0.):seaLight(n,d,max(0.,max(-h,-.02*side))+.02*wide*planetKm,vec3(.42,.37,.25),beam*lit,sky,wide);
   if(ice>0.)water=mix(water,vec3(.62,.69,.74)*(.9+.35*crumb*close+.3*around(g.yzx,19.,wide*planetKm))*(beam*max(0.,up)*lit+sky*shaded)*.318,ice);
@@ -425,6 +470,7 @@ float sat(float x){return clamp(x,0.,1.);}
 float snowFrom(vec3 g){
   return 6.-8.*textureLod(skyMap,vec2(atan(g.y,g.x)*.159154943+.5,asin(clamp(g.z,-1.,1.))*.318309886+.5),0.).a;
 }
+${settlementShader}
 ${planetView}
 void main(){
   vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
@@ -440,7 +486,7 @@ void main(){
   rest=vec4(behind,ground?1.:0.);
 }`
 /** What of it to set, beside what `lend` of the globe does. */
-export const planetOnlyUniforms=['center','sun','height','planetKm','snowFade','covered','globeAxes','faceAxes','charts','wayView','wayDrawn','bankView','banksDrawn']
+export const planetOnlyUniforms=['districtShare','center','sun','height','planetKm','snowFade','covered','globeAxes','faceAxes','charts','wayView','wayDrawn','bankView','banksDrawn']
 
 // One pixel of four is new in a frame. The others are where the last picture had
 // that place, unless something else covered it there.

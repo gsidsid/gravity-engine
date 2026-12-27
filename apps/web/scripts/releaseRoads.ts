@@ -7,6 +7,8 @@ import type { Plugin } from 'vite'
 import { approaches, siteFor, worldFor } from '../src/sandbox/simulation/worlds.ts'
 import { packRoads } from '../src/sandbox/simulation/roadEncoding.ts'
 import { packageKey } from '../src/sandbox/simulation/roadPlan.ts'
+import { ports } from '../src/sandbox/simulation/home.ts'
+import { districtMip, districtPixels } from './cityFootprint.ts'
 
 type Planner = typeof import('../src/pkg/gravity.js')
 type Checks = { revision: string; raw: string; roads: string; city: string }
@@ -138,6 +140,84 @@ export function developmentRoads(): Plugin {
         }]]
       }))
       return 'export default ' + JSON.stringify(plans)
+    },
+  }
+}
+
+
+// The planetary pass needs only filtered land use and rooftop density.
+// Build the layers in the order of home.places, independent of the order
+// in which the worker happened to generate its site packages.
+export function releaseDistricts(): Plugin {
+  let root = '', build = false, bakeSites = false
+  return {
+    name: 'flight:district-coverage',
+    enforce: 'pre',
+    configResolved(config) {
+      root = config.root
+      build = config.command === 'build'
+      const release = process.env.npm_lifecycle_event === 'build' && !process.env.CI
+      bakeSites = build && config.mode === 'production' && !config.build.watch &&
+        (process.env.GRAVITY_PACKAGE_ROADS ?? (release ? '1' : '0')) === '1'
+    },
+    async transform(source, id) {
+      if (!id.endsWith('/sandbox/aloft/districtPlans.ts')) return
+      const input = inputs(resolve(root, 'src/sandbox/simulation/releasePlans.ts'))
+      if (!input || !ports.length) return
+      const sites = ports.map(port => input.sites.find(site => site.theme === port.layout))
+      if (!sites.every((s):s is Site => !!s)) return
+      const dir = resolve(root, 'artifacts/port-packages')
+      const names = ['district-overview.bin',...sites.map(s=>'district-cover-'+s.theme+'.bin')]
+      const version = createHash('sha256')
+        .update(sites.map(s => s.revision).join(','))
+        .update(source)
+        .update(readFileSync(resolve(root, 'scripts/cityFootprint.ts')))
+        .update(readFileSync(resolve(root, 'src/sandbox/urban/chart.ts')))
+        .digest('hex')
+      const cache = resolve(dir, 'district-cover.json')
+      let files:Buffer[] | undefined
+      try {
+        const entry = JSON.parse(readFileSync(cache,'utf8'))
+        if (entry.version === version) {
+          const known = names.map(name=>readFileSync(resolve(dir,name)))
+          if (known.every((file,i)=>digest(file)===entry.signatures[i])) files=known
+        }
+      } catch { /* No complete set yet. */ }
+      if (!files) {
+        const overview:Uint8Array[]=[], detail:Buffer[]=[]
+        let api: Planner | undefined
+        for (const site of sites) {
+          let data = cached(site)
+          if (!data) {
+            if (!bakeSites) return
+            if (!api) {
+              api = await import(input.url.href) as Planner
+              api.initSync({ module: input.module })
+            }
+            data = cached(site) ?? bake(site,api)
+          }
+          const layer = districtPixels(data.city,data.roads)
+          overview.push(districtMip(layer))
+          detail.push(gzipSync(layer,{level:6}))
+        }
+        files=[gzipSync(Buffer.concat(overview),{level:6}),...detail]
+        const commit = (path:string, data:string|Buffer) => {
+          const staging = path+'.'+randomUUID()
+          writeFileSync(staging,data)
+          renameSync(staging,path)
+        }
+        try {
+          files.forEach((file,i)=>commit(resolve(dir,names[i]),file))
+          commit(cache,JSON.stringify({version,signatures:files.map(digest)}))
+        } catch {
+          if (!build) return
+        }
+      }
+      const [overview,...detail] = files.map((source,i)=>build
+        ? 'import.meta.ROLLUP_FILE_URL_' + this.emitFile({ type:'asset',name:names[i],source })
+        : JSON.stringify('/artifacts/port-packages/' + names[i] + '?v=' + version))
+      return source.replace('districts: Plan | undefined = undefined',
+        'districts: Plan | undefined = {overview:' + overview + ', sites:[' + detail.join(',') + ']}')
     },
   }
 }

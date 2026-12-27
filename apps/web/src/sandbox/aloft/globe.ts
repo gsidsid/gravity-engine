@@ -1,3 +1,4 @@
+import {settlements} from './settlements'
 import {Constants} from '@babylonjs/core/Engines/constants'
 import type {Engine} from '@babylonjs/core/Engines/engine'
 import {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
@@ -47,6 +48,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  const report=(s:string)=>console.error(s)
  const engine=scene.getEngine() as Engine,gl=engine._gl as WebGL2RenderingContext
  const {TEXTUREFORMAT_RGBA:rgba,TEXTUREFORMAT_R:red,TEXTURETYPE_HALF_FLOAT:half,TEXTURETYPE_UNSIGNED_BYTE:byte}=Constants
+ const cities=settlements(scene)
  const wide=side*span
  const array=(name:string,size:number,format:number,type:number)=>{
   const t=new RawTexture2DArray(null,size,size,layers,format,scene,false,false,Constants.TEXTURE_BILINEAR_SAMPLINGMODE,type)
@@ -220,6 +222,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   update({flight,frame:[east,up,south],below,height,pixel,look,cone,seconds,now}:{flight?:WorldKey,frame:readonly [Triple,Triple,Triple],
     below:Triple,height:number,pixel:number,look?:Triple,cone?:number,seconds:number,now:number}){
    const next=whole(flight),key=JSON.stringify(next)
+   cities.update(!!next.globe&&next.seed===homeSeed,!!flight?.port||height*RADIUS>800,now,below,height*RADIUS,RADIUS,pixel)
    // Close to the ground nothing of this shows, and its workers need the time.
    const idle=resting=height*RADIUS<under
    if(!idle){
@@ -309,7 +312,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   },
   /** The heights that are on screen, for another shader, and with `all` the colours too. */
   lend(effect:Effect,all=false){
-   if(all){effect.setTexture('tileColour',colour);effect.setTexture('baseColour',base)}
+   if(all){cities.bind(effect);effect.setTexture('tileColour',colour);effect.setTexture('baseColour',base)}
    effect.setTexture('tileRelief',relief);effect.setTexture('tileShare',share);effect.setTexture('baseRelief',heights)
    effect.setArray3('globeAxes',axes.globe).setArray3('faceAxes',axes.face).setArray4('charts',axes.charts)
   },
@@ -325,6 +328,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   get weather(){return {axes:turned.flatMap(v=>v.asArray()),sky,bankFade}},
   dispose(){
    closed=true
+   cities.dispose()
    for(const h of hands)h.worker.terminate()
    for(const t of [colour,relief,share,base,heights,mirror,sky])t.dispose()
   },
