@@ -3,14 +3,23 @@ import {unpackRoads} from './roadEncoding.ts'
 import {pieceName,pieces} from './pieces.ts'
 import type {WorldKey} from './worlds.ts'
 
+// A replacement stops both files. Each file also keeps its own timeout,
+// including on WebKit versions that predate AbortSignal.any.
+function transfer(cancel?:AbortSignal){
+ const controller=new AbortController()
+ if(cancel?.aborted)controller.abort()
+ else cancel?.addEventListener('abort',()=>controller.abort(),{once:true})
+ return controller
+}
+
 /** Reads the road plan that came with this release, if the port has one. It
  * waits only briefly once `ready` is through, as planning takes a second.
  * Contact uses this plan, so the decoded doubles are checked against the exact
  * output of the release's own planner. */
-export async function releasedRoads(key:string,ready:Promise<unknown>){
+export async function releasedRoads(key:string,ready:Promise<unknown>,cancel?:AbortSignal){
  const entry=plans?.[key]
  if(!entry||!globalThis.crypto?.subtle||typeof DecompressionStream==='undefined')return
- const controller=new AbortController()
+ const controller=transfer(cancel)
  const pending=fetch(entry.url,{redirect:'error',signal:controller.signal})
    .then(r=>r.ok?r.arrayBuffer():undefined).catch(()=>undefined)
  await ready
@@ -18,7 +27,7 @@ export async function releasedRoads(key:string,ready:Promise<unknown>){
  const timer=setTimeout(()=>controller.abort(),180)
  try{
    const bytes=await pending
-   if(!bytes)return
+   if(!bytes||cancel?.aborted)return
    const stream=new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'))
    const data=unpackRoads(new Uint8Array(await new Response(stream).arrayBuffer()))
    const hash=await crypto.subtle.digest('SHA-256',data)
@@ -32,10 +41,10 @@ export async function releasedRoads(key:string,ready:Promise<unknown>){
  * release data in parallel with WASM and roads. If it is unavailable or has
  * changed, the flight worker can reconstruct the same city procedurally.
  */
-export async function releasedCity(key: string, ready: Promise<unknown>) {
+export async function releasedCity(key: string, ready: Promise<unknown>, cancel?: AbortSignal) {
   const entry = plans?.[key]?.city
   if (!entry || !globalThis.crypto?.subtle || typeof DecompressionStream === 'undefined') return
-  const controller = new AbortController()
+  const controller = transfer(cancel)
   const pending = fetch(entry.url, { redirect: 'error', signal: controller.signal })
     .then((r) => r.ok ? r.arrayBuffer() : undefined).catch(() => undefined)
   await ready
@@ -43,9 +52,9 @@ export async function releasedCity(key: string, ready: Promise<unknown>) {
   const timer = setTimeout(() => controller.abort(), 30_000)
   try {
     const bytes = await pending
-    if (!bytes) return
+    if (!bytes || cancel?.aborted) return
     const hash = await crypto.subtle.digest('SHA-256', bytes)
-    if (btoa(String.fromCharCode(...new Uint8Array(hash))) !== entry.digest) return
+    if (cancel?.aborted || btoa(String.fromCharCode(...new Uint8Array(hash))) !== entry.digest) return
     const stream = new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'))
     return new Uint8Array(await new Response(stream).arrayBuffer())
   } catch {

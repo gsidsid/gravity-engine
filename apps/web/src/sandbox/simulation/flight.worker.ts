@@ -23,10 +23,12 @@ import {treesNear,row,stood,type Trees} from './trees.ts'
 import {collide} from './solid.ts'
 import type {HullShape} from '../vessel/shape.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
-import {releasedCity,releasedRoads,storeRoads,takeRoads} from './releasedRoads.ts'
-import {packageKey,roadSite} from './roadPlan.ts'
+import {storeRoads,takeRoads} from './releasedRoads.ts'
+import {roadSite} from './roadPlan.ts'
+import {arrivalRoads,type Packet} from './arrivalRoads.ts'
 
 const ready=init()
+const incoming=arrivalRoads(ready)
 // A slow port download must not let subsequent controls run before reset.
 let pending=Promise.resolve()
 let looked=''
@@ -338,8 +340,8 @@ function predict(t:Tick,spec:NodeSpec,revision:number):Reply {
  // The forecast never renders or returns exterior finish. Skip the
  // independent frost / wetness simulation, keeping every force, actuator,
  // thermal damage and contact step identical to the live pilot.
- const advance:Step=(from,dt,power,nose)=>pilot(from,{kind:'pilot',dt,axes:zero,assist:spec.assist??true,throttle:power,samples:false},nose,true)
- if(spec.path)return flyPreview(t,spec,revision,(from,command)=>pilot(from,command,undefined,true))
+ const advance:Step=(from,dt,power,nose)=>previewPilot(from,{kind:'pilot',dt,axes:zero,assist:spec.assist??true,throttle:power,samples:false},nose)
+ if(spec.path)return flyPreview(t,spec,revision,previewPilot)
  if(spec.scope==='local')return neighborhood(t,spec,revision,advance)
  const {setup,craft}=t
  const {flight:f,entered}=coast(setup,craft,delay)
@@ -430,7 +432,16 @@ function reachOf(frame:Airframe){
  if(!reach)reaches.set(frame,reach=Math.max(...frame.parts.flatMap(p=>p.points_m.map(v=>mag(v as Triple)))))
  return reach
 }
-function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
+function previewPilot(t:Tick,command:Pilot,trialNose?:Triple):Tick{
+ const step=pilot(t,command,trialNose,true).next()
+ if(!step.done)throw Error('A forecast cannot request a city')
+ return step.value
+}
+function install({key,city,roads}:Packet){
+ if(city)try{lay_city(key,city)}catch{/* Unsupported charts are rebuilt on demand. */}
+ if(roads)lay_roads(key,roads)
+}
+function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Generator<Promise<void>,Tick> {
  const q={...command}
  if(command.instruments!==undefined&&!validInstrument(command.instruments))throw Error('Invalid flight controls')
  const instant=command.instruments??{}
@@ -453,6 +464,13 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
  do{
   const previous=turn,initial=next.state,reading=air
   const seated=reseat(setup,initial,next.altitude_m,air?.ground_m===undefined?undefined:next.altitude_m-air.ground_m)
+  if(!preview&&seated!==setup){
+    // Pause only at an actual crossing, before the first atmosphere or
+    // contact query. Resume the same physical interval without replaying
+    // any actuator input, even when one long coast crosses several charts.
+    const survey=incoming.take(seated,setup)
+    if(survey)yield survey.then(install)
+  }
   if(felled&&seated!==setup)felled=felledOn(setup.place,seated.place,felled)
   setup=seated
   q.throttle=command.throttle*(parts?.thrust_fraction??1)
@@ -637,7 +655,7 @@ function newRoads(setup:Setup){
  return world?{world,numbers:planned_roads(key),terrain:terrain_plan(key),site:site_plan(key),
    upperDeck:at?.port?upperDeck(setup):undefined}:undefined
 }
-function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
+async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
  const flight=q.kind==='restore'?q.save:q.kind==='reset'||q.kind==='setup'?q.setup:q.kind==='plan'&&q.snapshot?q.snapshot.setup:now?.setup
  goTo(flight)
  boundary=bodyOf(flight)===ringed?-1:120000
@@ -651,6 +669,12 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
    if(!validSave(q.save))throw Error('Invalid flight checkpoint')
    const {station,complete,air,mission}=q.save
    const setup=checkpointSetup(q.save)
+   if(setup.globe&&!setup.place&&air&&mag(q.save.craft.position_m)-RADIUS<=boundary){
+     // The first sensor reading of an unseated checkpoint makes exactly
+     // this query. Preserve its recorded setup until the pilot moves.
+     const survey=incoming.take(reseat(setup,q.save.craft,0))
+     if(survey)install(await survey)
+   }
    if(setup.stand&&worldFor(setup)?.port)checkArrival(setup)
    const pose=q.save.pose??worldPose(setup,q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
    const craft=settle(setup,q.save.craft,pose,air,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined)
@@ -670,7 +694,12 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
    if(!now)throw Error('Start a flight first')
    if(q.kind==='plan')return predict(now,q.spec,q.revision)
    if(q.kind==='systems')now=configure(now,q)
-   else if(q.kind==='pilot')now=pilot(now,q)
+   else if(q.kind==='pilot'){
+     const flight=pilot(now,q)
+     let step=flight.next()
+     while(!step.done){await step.value;step=flight.next()}
+     now=step.value
+   }
    else if(now.systems&&q.kind==='step')throw Error('Use pilot commands for a fitted craft')
    else{
      // Legacy reference-frame commands drive the independent comparison suite.
@@ -692,25 +721,26 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
 async function roadsFor(q:Exclude<Request,{kind:'trees'}>){
  const setup=q.kind==='reset'?q.setup:q.kind==='restore'?q.save:undefined
  if(!setup)return ready
+ incoming.reset()
  const world=roadSite(worldFor(setup)),key=world?JSON.stringify(world):''
- if(!world||key===looked){looked=key;return ready}
- const baked=packageKey(world)
- const [city,roads]=await Promise.all([releasedCity(baked,ready),releasedRoads(baked,ready),ready])
- if(city){
-   try{lay_city(key,city)}catch{/* Unsupported charts are rebuilt on demand. */}
- }
- const plan=roads??await takeRoads(world)
- if(plan)lay_roads(key,plan)
+ if(!world||key===looked&&(paved===key||paved==='near'+key)){looked=key;return ready}
+ const [packet]=await Promise.all([incoming.take(setup),ready])
+ const roads=packet?.roads??await takeRoads(world)
+ install({key,city:packet?.city,roads})
  looked=key
 }
-self.onmessage=({data:q}:MessageEvent<Request>)=>{
+self.onmessage=({data:q}:MessageEvent<Request|{kind:'cancel-load'}>)=>{
+ if(q.kind==='cancel-load'){incoming.reset();return}
  if(q.kind==='trees'){trees=q;regrown=true;return}
  pending=pending.then(async()=>{
    await roadsFor(q)
-   const reply=apply(q)
+   const reply=await apply(q)
    if(reply.kind==='tick'&&reply.roads)void storeRoads(reply.roads.world,reply.roads.numbers)
    self.postMessage(reply)
-   if(reply.kind==='tick')watchAhead()
+   if(reply.kind==='tick'){
+     watchAhead()
+     void incoming.watch(reply.tick)
+   }
  }).catch(e=>{self.postMessage({kind:'error',message:String(e)} satisfies Reply)})
  return pending
 }

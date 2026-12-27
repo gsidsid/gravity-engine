@@ -25,7 +25,12 @@ export function simulator(accept:(reply:Reply)=>void, lands=false) {
         if(!pending)pending=q
         return true
       }
-      if(q.kind==='reset'||q.kind==='restore'){ pending=q; preview=undefined; superseded=true }
+      if(q.kind==='reset'||q.kind==='restore'){
+        // The old reply is already superseded. Interrupt only a package
+        // transfer. Keep the normal one-reply queue and atomic reset.
+        if(!superseded)worker.postMessage({kind:'cancel-load'})
+        pending=q; preview=undefined; superseded=true
+      }
       else preview=q
       return true
     }
