@@ -17,7 +17,11 @@ function sheet(d: Yard, s: number, x: number, z: number, a: number, b: number, c
     strip(u, v, w, h, c, finish.optic)
     d.g.lamp([s * u, 0.027, v], c, size, beat)
   }
-  return { strip, line, lamp, draw: () => plate.render(d.g) }
+  return { strip, line, lamp, draw: () => plate.render(d.g,0,d.ice?(u,v)=>{
+    // Copper heat loops follow passengers, tugs and the two threshold bars.
+    const q=Math.abs(u)
+    return q<30||Math.abs(q-196)<33||Math.abs(v-191)<11||Math.abs(q-96)<6.5&&v<239
+  }:undefined) }
 }
 
 function receiving(d: Yard, s: number) {
@@ -183,7 +187,8 @@ export function surface(d: Yard) {
   for (const s of sides) {
     receiving(d, s)
     approach(d, s)
-    landing(d, s)
+    if(d.ice)d.g.heatedFloor(()=>landing(d,s))
+    else landing(d,s)
     const { strip, line, draw } = sheet(d, s, 325, 356, 11, 118, p.road)
     strip(315, 356, 0.802, 236, p.gold)
     strip(334.875, 356, 0.933, 236, rubber, finish.drainage)
