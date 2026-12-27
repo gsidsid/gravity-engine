@@ -13,7 +13,7 @@ import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
 import { iceLight } from '../sky/approach'
 import { film } from '../aloft/shader'
-import { cloudFace } from '../sky/cloudscape'
+import { cloudFace, cloudOnto } from '../sky/cloudscape'
 
 const head = `
 precision highp float;
@@ -682,8 +682,9 @@ uniform highp sampler2D depthMap;
 uniform sampler2D cloudLight,cloudAway;
 uniform mat4 cloudView;
 uniform vec3 sunward;
+uniform float aloft;
 ${iceLight}
-${cloudFace}
+${cloudOnto}
 void main(){
   float z=texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).r;
   if(z>=1.)discard;
@@ -696,16 +697,11 @@ void main(){
     +textureLod(cloudLight,spot+side,0.)+textureLod(cloudLight,spot-side,0.));
   vec3 far=.25*(textureLod(cloudAway,spot+rim,0.).rgb+textureLod(cloudAway,spot-rim,0.).rgb
     +textureLod(cloudAway,spot+side,0.).rgb+textureLod(cloudAway,spot-side,0.).rgb);
-  // The ice high above stands behind every mountain.
-  bank=vec4(bank.rgb-far.g*iceLight(sunward.y),bank.a+far.g);
-  float body=1.-bank.a;
+  // From below the ice stands behind every mountain.
+  vec4 seen=cloudOnto(bank,far,iceLight(sunward.y),ray.y,aboveIce(aloft),length(ray)*.001);
+  float body=1.-seen.a;
   if(body<.004)discard;
-  // A slope that rises into a cloud sinks into it softly.
-  float before=cloudBefore(far,body,length(ray)*.001);
-  // Inside a cloud the ship stays in sight of a lens that follows it.
-  before*=smoothstep(.08,.6,length(ray)*.001);
-  if(before<=0.)discard;
-  outColor=vec4(adopt(sqrt(max(bank.rgb,vec3(0.))/body)),body*before);
+  outColor=vec4(adopt(sqrt(max(seen.rgb,vec3(0.))/body)),body);
 }`
 
 /** The planet over the drawn ground, where that gives way to it. Ships and other

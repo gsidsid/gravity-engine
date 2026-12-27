@@ -630,6 +630,23 @@ float cloudBefore(vec3 far,float body,float at){
   return 1.-exp(-1.3*max(0.,at-front)/max(.04+.01*front,far.r/body-front));
 }`
 
+/** What of the picture of the clouds lies before something at a distance. */
+export const cloudOnto = `
+${cloudFace}
+// Their light and how much passes them, at \`at\` km. \`ice\` is the light of the
+// ice high up, which lies before everything as far as the lens is above it. The
+// picture holds the clouds dimmed by it wherever it looks down.
+vec4 cloudOnto(vec4 bank,vec3 far,vec3 ice,float up,float above,float at){
+  float much=far.g,kept=up<0.?1.-much:1.,body=1.-bank.a-much;
+  // A slope that rises into a cloud sinks into it softly.
+  float before=body>.002?cloudBefore(far,body/max(.01,kept),at):0.;
+  // Inside a cloud the ship stays in sight of a lens that follows it.
+  before*=smoothstep(.08,.6,at);
+  vec4 low=vec4(max(bank.rgb-much*ice,vec3(0.)),body)*before;
+  if(up<0.)low+=vec4(ice,1.)*much*above;
+  return vec4(low.rgb,1.-low.a);
+}`
+
 // Few of the points are new in a frame. The others are found again where
 // they were in the frame before, and kept if the new ones around them agree.
 const keepShader = `

@@ -9,8 +9,10 @@ import { createWanderers, wandererUniforms, wandererView } from '../aloft/wander
 import type { Triple } from '../simulation/schema'
 import type { WorldKey } from '../simulation/worlds'
 import { turbulentClouds } from '../sky/turbulence'
+import { response } from '../light/glsl'
 import { approach, cloudBank, highIce } from '../sky/approach'
 import {
+  cloudOnto,
   clouds,
   cloudSamplers,
   cloudUniforms,
@@ -89,6 +91,8 @@ ${approach}
 // Reflections do without the snow of the season.
 float snowFrom(vec3 g){return 99.;}
 ${planetView}
+${response}
+${cloudOnto}
 // Most frames find it all in a picture that was drawn before.
 uniform float planetDrawn;
 void main(){
@@ -112,18 +116,31 @@ void main(){
     vec3 behind;
     bool ground;
     vec3 light;
+    float land=0.;
     if(planetDrawn>.5){
       vec4 there=bankView*vec4(d,0.);
       vec2 seat=there.xy/there.w*.5+.5;
       vec4 rest=textureLod(bankPlace,seat,0.);
-      light=textureLod(bankLight,seat,0.).rgb;
+      vec4 lit=textureLod(bankLight,seat,0.);
+      light=lit.rgb;land=planetKm/max(1e-5,lit.a);
       behind=rest.rgb;ground=rest.a>.5;
     } else light=planetLight(d,b,c,h,pixel,behind,ground);
     color=film(light);
     float low=lowShare();
     if(low>0.){
-      vec4 near=lowClouds(d,angular);
-      color=mix(color,sqrt(max(vec3(0.),near.rgb+color*color*near.a)),low);
+      vec4 near=lowClouds(d,angular),at=cloudView*vec4(d,0.);
+      vec3 both=sqrt(max(vec3(0.),near.rgb+color*color*near.a));
+      if(ground&&land>0.&&cloudDrawn>.5&&at.w>0.){
+        // Mountains of the planet hide what drifts behind them, and the two mix, as
+        // over drawn ground. Or one frame would change it all where that ends.
+        vec2 spot=at.xy/at.w*.5+.5,rim=.5/vec2(textureSize(wayMap,0)),side=rim*vec2(1.,-1.);
+        vec3 far=.25*(textureLod(wayMap,spot+rim,0.).rgb+textureLod(wayMap,spot-rim,0.).rgb
+          +textureLod(wayMap,spot+side,0.).rgb+textureLod(wayMap,spot-side,0.).rgb);
+        near=cloudOnto(near,far,iceLight(sun.y),d.y,aboveIce(km),land);
+        float body=1.-near.a;
+        both=body<.004?color:pack(toneCurve(unpack(mix(adopt(color),adopt(sqrt(near.rgb/body)),body))));
+      }
+      color=mix(color,both,low);
     }
     visibility=ground?0.:dot(behind,vec3(.2,.6,.2));
     vec4 moonlit=visibility>0.&&mode<.5?moonLook(d,sun,pixel):vec4(0.);
@@ -416,6 +433,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       const ready = all.draw(camera, placeOf(axes), (effect) => {
         effect.setVector3('center', middleOf).setVector3('sun', toSun)
         effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000)
+        // A tenth is left, so that nothing comes into view undrawn on the way up.
+        effect.setFloat('covered', ground === undefined ? 0 : (0.9 * reachOf(ground)[0] * 1000) / RADIUS)
         globe.lend(effect, true)
         effect.setTexture('skyMap', chart)
         effect.setFloat('wayDrawn', way ? 1 : 0).setTexture('wayMap', way?.texture ?? noise)
@@ -494,6 +513,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       if (!here) return
       effect?.setMatrix('cloudView', picture.toScreen)
       effect?.setTexture('cloudPicture', picture.texture)
+      // With the planet drawn beforehand nobody asks for the way, and no unit is free.
+      if (wholeHere) effect?.setFloat('wayDrawn', 0).setTexture('wayMap', picture.away)
     })
   }
   shader.setFloat('grain', 0.006)
