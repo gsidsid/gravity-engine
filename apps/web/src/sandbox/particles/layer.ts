@@ -45,6 +45,7 @@ uniform sampler2D bodyMap,wayMap,bedMap,landMap,toneMap;
 uniform sampler3D eddies;
 uniform vec4 before; // the middle one step ago, seconds, height of the scene origin
 uniform vec4 turn;   // which of the two ways starts again, clock, share of steam
+uniform vec4 ride;   // progress of the two ways, seeds of their patterns
 ` +
   place +
   airflowGLSL +
@@ -77,6 +78,13 @@ void main(){
   // Wind is slower near the ground, so what rises runs ahead.
   vec2 push=.5*(low.xz*mix(.5+.5*smoothstep(0.,7.,thick),1.,low.w)+high.xz*mix(.6+.4*smoothstep(0.,9.,thick),1.,high.w));
   float ruled=max(low.w,high.w);
+  // Exhaust is never even. It comes in surges, tens of metres across, that run
+  // outward with it and swing to the side, so nothing stands still under it.
+  vec2 fade=1.-abs(2.*ride.xy-1.);
+  vec3 surge=(textureLod(eddies,vec3((site-way.xy+ride.z*37.)*.019,turn.z*.09),0.).rgb*fade.x
+    +textureLod(eddies,vec3((site-way.zw+ride.w*53.)*.019,turn.z*.09+.37),0.).rgb*fade.y)/(fade.x+fade.y);
+  float beat=smoothstep(.3,.7,surge.g);
+  push=mix(push,push*(.5+beat)+vec2(-push.y,push.x)*(surge.r-.5)*1.3,ruled);
   vec2 v=mix(body.zw,push,1.-exp(-dt*mix(.9,3.,ruled)));
   if(amount<1e-4)v=push;
 
@@ -96,6 +104,11 @@ void main(){
     amount=mix(amount,around.x,mixing);
     thick=mix(thick,max(.3,around.y),mixing*step(1e-3,around.x));
     v=mix(v,around.zw,mixing*.5);
+    // Where fast air runs into slow air the pattern would be squeezed into
+    // upright rows. It gives way sideways instead.
+    vec4 beside=.25*(textureLod(wayMap,(from+e)/SPAN,0.)+textureLod(wayMap,(from-e)/SPAN,0.)
+      +textureLod(wayMap,(from+e.yx)/SPAN,0.)+textureLod(wayMap,(from-e.yx)/SPAN,0.));
+    way=mix(way,beside,min(.6,dt*9.));
   }
   // A tall pile rolls over and falls back instead of growing on.
   float squeeze=exp(-dt*clamp(spread,-1.1,2.5)*(spread<0.?1.-smoothstep(4.,13.,thick):1.));
@@ -111,8 +124,11 @@ void main(){
   vec3 slip=foot.xyz-airWind.xyz;
   float rush=length(slip.xz);
   float over=clamp((rush*rush)/(land.z*land.z)-1.,0.,7.)*step(.2,foot.w);
-  float patches=textureLod(eddies,vec3(site*.031,turn.z*.05),0.).g*.7+textureLod(eddies,vec3(site*.11,turn.z*.21),0.).r*.6;
-  float torn=dt*.022*over*land.y*max(0.,1.-gone)*(.25+1.4*patches*patches);
+  // Where it tears hardest runs along with the air as well. Fixed to the
+  // ground, the sheet would show the same blobs in the same places.
+  float patches=dot(vec2(textureLod(eddies,vec3((site-way.xy+ride.z*37.)*.047,turn.z*.13),0.).r,
+    textureLod(eddies,vec3((site-way.zw+ride.w*53.)*.047,turn.z*.13+.5),0.).r),fade)/(fade.x+fade.y)*1.25;
+  float torn=dt*.022*over*land.y*max(0.,1.-gone)*(.25+1.4*patches*patches)*(.15+1.7*beat*beat);
   if(land.w>0.)gone=min(1.,gone+torn/land.w);
   torn*=cover.a;
   // Exhaust is water vapour. Over cold ground it turns white.
@@ -127,8 +143,9 @@ void main(){
   }
   if(amount<2e-4){amount=0.;thick=.45;tone=cover.rgb;}
 
-  // The pattern lags fast air, or it would be squeezed into rows.
-  way+=vec4(v,v)*dt/(1.+pow(length(v)/16.,1.5));
+  // The pattern goes with the air. Only the fastest is held back a little, or
+  // it would be drawn out into rows.
+  way+=vec4(v,v)*dt/(1.+pow(length(v)/60.,2.));
   way*=1.-turn.xxyy;
   outBody=vec4(min(amount,30.),clamp(thick,.3,18.),v);
   outWay=clamp(way,-400.,400.);
@@ -147,7 +164,7 @@ uniform mat4 observer;
 uniform vec4 lens,bounds; // projection | height of the scene origin, lowest and highest ground, frame
 uniform vec4 turn;        // progress of the two ways, seeds of their patterns
 uniform vec3 sunward,sunLight,skyLight,flameAt,flameLight,airTint;
-uniform float fog;
+uniform float fog,churn;  // churn: how far the billows have rolled upward, m
 ` +
   place +
   String.raw`
@@ -157,12 +174,19 @@ vec2 mapAt(vec2 p){return (p-middle.zw+middle.xy)/SPAN;}
 float billow(vec3 p,vec2 q,float up,vec4 way,bool fine){
   vec2 w=1.-abs(2.*turn.xy-1.);
   vec2 a=q-way.xy+turn.z*37.,b=q-way.zw+turn.w*53.;
-  float rise=up*1.5-bounds.w*.02;
+  float rise=up*1.5-churn;
   vec4 A=textureLod(eddies,vec3(a.x,rise,a.y)*.034,0.),B=textureLod(eddies,vec3(b.x,rise,b.y)*.034,0.);
   float n=(A.g*w.x+B.g*w.y);
   if(!fine)return smoothstep(.2,.8,n);
   vec4 C=textureLod(eddies,vec3(a.x,rise*1.3,a.y)*.121+A.r*.16,0.),D=textureLod(eddies,vec3(b.x,rise*1.3,b.y)*.121+B.r*.16,0.);
-  return smoothstep(.22,.78,n*.62+(C.g*w.x+D.g*w.y)*.26+(C.b*w.x+D.b*w.y)*.12);
+  // Squeezed together, fine detail would turn into rows of specks. There it
+  // gives way to its own mean.
+  vec2 m=mapAt(p.xz);
+  vec4 s=way-textureLod(wayMap,m-vec2(CELL/SPAN,0.),0.),t=way-textureLod(wayMap,m-vec2(0.,CELL/SPAN),0.);
+  vec2 tight=sqrt(vec2(dot(s.xy,s.xy)+dot(t.xy,t.xy),dot(s.zw,s.zw)+dot(t.zw,t.zw)))/CELL;
+  vec2 k=w*(1.-smoothstep(.35,1.2,tight));
+  float rest=.5*(1.-k.x-k.y);
+  return smoothstep(.22,.78,n*.62+(C.g*k.x+D.g*k.y+rest)*.26+(C.b*k.x+D.b*k.y+rest)*.12);
 }
 // Share of the layer at a height, and the share above it.
 float profile(float h){return exp(-h*h*1.1)*1.18;}
@@ -250,10 +274,10 @@ export function createLayer(scene: Scene) {
   const quad = new EffectRenderer(engine)
   const wrap = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>
     new EffectWrapper({ engine, name, fragmentShader, uniformNames, samplerNames })
-  const stepping = wrap('Dust layer • step', stepShader, ['middle', 'before', 'turn', ...airUniforms],
+  const stepping = wrap('Dust layer • step', stepShader, ['middle', 'before', 'turn', 'ride', ...airUniforms],
     ['bodyMap', 'wayMap', 'bedMap', 'landMap', 'toneMap', 'eddies'])
   const seeing = wrap('Dust layer • view', seeShader,
-    ['middle', 'lens', 'bounds', 'turn', 'observer', 'sunward', 'sunLight', 'skyLight', 'flameAt', 'flameLight', 'airTint', 'fog'],
+    ['middle', 'lens', 'bounds', 'turn', 'observer', 'sunward', 'sunLight', 'skyLight', 'flameAt', 'flameLight', 'airTint', 'fog', 'churn'],
     ['bodyMap', 'wayMap', 'bedMap', 'landMap', 'surfaceGuide', 'eddies'])
 
   let maps: RenderTargetWrapper[] | undefined, cloud: RenderTargetWrapper | undefined, now = 0
@@ -268,7 +292,7 @@ export function createLayer(scene: Scene) {
   const landMap = sheet(land), toneMap = sheet(tone), eddies = turbulenceOf(scene)
   const middle: [number, number] = [0, 0], before: [number, number] = [1e9, 1e9]
   let origin: Triple = [0, 0, 0], due = 0, clock = 0, frame = 0, row = 0, low = 0, high = 0
-  const period = 2.4, phase = [0, 0.5], seeds = [0, 1]
+  const period = 2, phase = [0, 0.5], seeds = [0, 1]
   let look: (() => void) | undefined
 
   function run(effect: EffectWrapper, target: RenderTargetWrapper, bind: (e: Effect) => void) {
@@ -407,6 +431,7 @@ export function createLayer(scene: Scene) {
         e.setTexture('toneMap', toneMap)
         e.setFloat4('before', before[0], before[1], dt, origin[1])
         e.setFloat4('turn', restart[0], restart[1], clock % 600, steam)
+        e.setFloat4('ride', phase[0], phase[1], seeds[0], seeds[1])
         air.bind(e)
       })
       now = 1 - now
@@ -446,6 +471,7 @@ export function createLayer(scene: Scene) {
           e.setVector3('skyLight', light.sky)
           e.setVector3('airTint', light.tint)
           e.setFloat('fog', scene.fogMode ? scene.fogDensity : 0)
+          e.setFloat('churn', (clock % 3600) * 2.2)
           e.setFloat3('flameAt', flame?.at.x ?? 0, flame?.at.y ?? 0, flame?.at.z ?? 0)
           e.setFloat3('flameLight', flame?.light.x ?? 0, flame?.light.y ?? 0, flame?.light.z ?? 0)
         })

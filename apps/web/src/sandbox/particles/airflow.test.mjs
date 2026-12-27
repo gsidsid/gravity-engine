@@ -47,6 +47,20 @@ test('lower and harder means more wind on the ground', () => {
   assert.ok(at(20, 2e5) > at(20, 5e4))
 })
 
+test('two jets side by side blow with the momentum of both', () => {
+  const air = new Airflow(), two = { ...burn, thrust_n: burn.thrust_n / 2 }
+  for (const p of [[25, 0.5, 0], [0, 4, 60], [0, burn.at[1] - 8, 0]]) {
+    air.update({ ...calm, jets: [burn] })
+    const one = speed(air.at(p))
+    air.update({ ...calm, jets: [two, two] })
+    assert.ok(Math.abs(speed(air.at(p)) - one) < 0.02 * one, `${speed(air.at(p))} against ${one}`)
+  }
+  air.update({ ...calm, jets: [burn] })
+  const alone = air.peak
+  air.update({ ...calm, jets: [two, two] })
+  assert.ok(Math.abs(air.peak - alone) < 0.01 * alone)
+})
+
 test('no air, no wind from exhaust; sideways exhaust misses the ground', () => {
   const air = new Airflow()
   air.update({ ...calm, density_kg_m3: 0, jets: [burn] })
