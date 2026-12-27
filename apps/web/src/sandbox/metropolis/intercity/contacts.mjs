@@ -1,5 +1,7 @@
 // Run from the checkout root with Node 24 and the current game WASM:
-// node apps/web/src/sandbox/metropolis/intercity/contacts.mjs [--check] [--globe|--legacy]
+// node apps/web/src/sandbox/metropolis/intercity/contacts.mjs [--check] [--globe|--legacy] [--jobs=3]
+// Each job builds a complete city in its own instance. Use up to six on a
+// build host with spare memory. Verification always evaluates fresh terrain.
 // Optionally set HARBOR_ATLAS to a file prefix for the input terrain and
 // city surveys. Rebuild WASM after baking to embed the new contact charts.
 // After changing horizontal alignments, first run with --rights and
@@ -7,6 +9,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
+import { parentPort, Worker, workerData } from 'node:worker_threads'
 import * as game from '../../../pkg/gravity.js'
 
 const hooks = registerHooks({
@@ -63,7 +66,8 @@ else
     'Stale rail reservations. Run --rights and rebuild WASM.',
   )
 if (onlyRights) process.exit(0)
-game.initSync({ module: readFileSync(new URL('../../../pkg/gravity_bg.wasm', import.meta.url)) })
+const module = workerData?.module ??
+  new WebAssembly.Module(readFileSync(new URL('../../../pkg/gravity_bg.wasm', import.meta.url)))
 function bake(mission, world) {
   // The planet owns the heights, including the fine grid used to seat the
   // piers. Change the seed only when passing the survey to the transit team.
@@ -155,31 +159,64 @@ const rounded = (_, n) =>
 const globeOnly = process.argv.includes('--globe')
 const legacyOnly = process.argv.includes('--legacy')
 assert.ok(!(globeOnly && legacyOnly), 'Choose either --globe or --legacy')
-const results = []
-const errors = []
-for (const globe of globeOnly ? [true] : legacyOnly ? [false] : [true, false]) {
-  const file = new URL(globe ? './globe-contact.json' : './contact.json', import.meta.url)
-  const entries = []
-  for (const mission of missions) {
-    const world = worldFor(globe ? { mission, ...siteFor(mission) } : { mission })
-    assert.ok(world.port && !!world.globe === globe, mission + ' is missing its port chart')
-    // Match Town::interchanges exactly. Two planets can share an alignment
-    // and a layout without sharing a single support elevation.
-    const id = globe ? [world.theme, world.seed, ...world.place].join('/') : world.theme
-    try {
-      const bundle = bake(mission, world)
-      entries.push('  ' + JSON.stringify(id) + ': ' + JSON.stringify(bundle, rounded))
-    } catch (error) {
-      console.error(id, error)
-      errors.push(id)
+const jobs = Number(process.argv.find(s => s.startsWith('--jobs='))?.slice(7) ?? 1)
+assert.ok(Number.isInteger(jobs) && jobs >= 1 && jobs <= 6, 'Use --jobs=1 through --jobs=6')
+
+// Send a compiled module and an immutable world key. Each worker recreates
+// the authoritative site, roads, contacts and fine heights in fresh memory.
+// The parent alone compares or writes charts, always in their original order.
+function isolated(mission, world) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL(import.meta.url), { workerData: { module, mission, world } })
+    let answer
+    worker.once('message', result => { answer = result })
+    worker.once('error', reject)
+    worker.once('exit', code => {
+      if (code === 0 && answer) resolve(answer)
+      else reject(Error('Incomplete survey of ' + mission + ' (worker exit ' + code + ')'))
+    })
+  })
+}
+
+async function survey() {
+  const charts = (globeOnly ? [true] : legacyOnly ? [false] : [true, false]).map(globe => ({
+    file: new URL(globe ? './globe-contact.json' : './contact.json', import.meta.url),
+    entries: missions.map(mission => {
+      const world = worldFor(globe ? { mission, ...siteFor(mission) } : { mission })
+      assert.ok(world.port && !!world.globe === globe, mission + ' is missing its port chart')
+      // Match Town::interchanges exactly. Two worlds can share horizontal
+      // alignments without sharing a single support elevation.
+      const id = globe ? [world.theme, world.seed, ...world.place].join('/') : world.theme
+      return { mission, world, id }
+    }),
+  }))
+  const errors = []
+  const queue = charts.flatMap(chart => chart.entries)
+  async function run() {
+    for (let item; (item = queue.shift());) {
+      const { mission, world, id } = item
+      try {
+        const bundle = jobs === 1 ? bake(mission, world) : await isolated(mission, world)
+        item.text = '  ' + JSON.stringify(id) + ': ' + JSON.stringify(bundle, rounded)
+      } catch (error) {
+        console.error(id, error)
+        errors.push(id)
+      }
     }
   }
-  results.push({ file, source: '{\n' + entries.join(',\n') + '\n}\n' })
+  if (jobs === 1) game.initSync({ module })
+  await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, run))
+  // Keep both previous bundles intact if a single route fails validation.
+  assert.equal(errors.length, 0, 'Invalid rail surveys for ' + errors.join(', '))
+  for (const { file, entries } of charts) {
+    const source = '{\n' + entries.map(e => e.text).join(',\n') + '\n}\n'
+    if (check)
+      assert.ok(readFileSync(file, 'utf8') === source, 'Stale transit contacts in ' + file.pathname)
+    else writeFileSync(file, source)
+  }
 }
-// Keep the previous bundle intact if a single route fails validation.
-assert.equal(errors.length, 0, 'Invalid rail surveys for ' + errors.join(', '))
-for (const { file, source } of results) {
-  if (check)
-    assert.ok(readFileSync(file, 'utf8') === source, 'Stale transit contacts in ' + file.pathname)
-  else writeFileSync(file, source)
-}
+
+if (parentPort && workerData?.world) {
+  game.initSync({ module })
+  parentPort.postMessage(bake(workerData.mission, workerData.world))
+} else await survey()
