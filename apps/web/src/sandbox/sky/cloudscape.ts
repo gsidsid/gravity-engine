@@ -76,7 +76,10 @@ export function createCloudscape(scene: Scene): Cloudscape {
   const target = (size: number, depth: number) =>
     engine.createRenderTargetTexture(depth ? { width: size, height: size, depth } : size, {
       generateDepthBuffer: false,
-      generateMipMaps: true,
+      // Rebinding a layer resolves the previous one. Allocate the pyramid
+      // now, but build it only after every slice of the volume is drawn.
+      createMipMaps: true,
+      generateMipMaps: false,
       type: Constants.TEXTURETYPE_UNSIGNED_BYTE,
       format: Constants.TEXTUREFORMAT_RGBA,
       samplingMode: Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,
@@ -93,7 +96,6 @@ export function createCloudscape(scene: Scene): Cloudscape {
     return texture
   })
   const made: Cloudscape = { base, fine, map, ready: false }
-  const gl = (engine as unknown as { _gl: WebGL2RenderingContext })._gl
   wrapper.effect.executeWhenCompiled(() => {
     targets.forEach(([t, depth], kind) => {
       for (let i = 0; i < Math.max(1, depth); i++) {
@@ -104,11 +106,8 @@ export function createCloudscape(scene: Scene): Cloudscape {
         wrapper.effect.setFloat('kind', kind)
         quad.draw()
       }
-      engine.unBindFramebuffer(t, true)
-      const shape = depth ? gl.TEXTURE_3D : gl.TEXTURE_2D
-      engine._bindTextureDirectly(shape, t.texture!, true)
-      gl.generateMipmap(shape)
-      engine._bindTextureDirectly(shape, null, true)
+      t.texture!.generateMipMaps = true
+      engine.unBindFramebuffer(t)
     })
     quad.restoreStates()
     quad.dispose()
