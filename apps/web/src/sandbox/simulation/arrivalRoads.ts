@@ -28,7 +28,7 @@ export type Packet = { key: string, city?: Uint8Array, roads?: Float64Array }
  * world or replaces the simulator's one-shot LAID and READY slots. */
 export function arrivalRoads(ready: Promise<unknown>) {
   type Entry = { key: string, cancel: AbortController, data: Promise<Packet> }
-  let held: Entry | undefined, check = 0, until = 0
+  let held: Entry | undefined, check = 0, until = 0, trialled = ''
   function release() {
     held?.cancel.abort()
     held = undefined
@@ -46,10 +46,29 @@ export function arrivalRoads(ready: Promise<unknown>) {
     ]).then(([city,roads]) => ({ key, city, roads }))
     return held = { key, cancel, data }
   }
+  function consume(site: WorldKey) {
+    const entry = request(site)
+    return entry?.data.then(packet => {
+      if (entry.cancel.signal.aborted) throw new DOMException('Arrival cancelled', 'AbortError')
+      held = undefined
+      return packet
+    })
+  }
   return {
     reset() {
       release()
       check = 0
+      trialled = ''
+    },
+    /** A dedicated predictor gets snapshots, never a reset or the live
+     * worker's WASM state. Keep only its last port key between trials. */
+    trial(t: Tick) {
+      if (!plans) return
+      const port = roadSite(worldFor(t.setup)) ?? (t.setup.globe ? approaching(t) : undefined)
+      const key = port ? JSON.stringify(port) : ''
+      if (key === trialled) return
+      trialled = key
+      if (port) return consume(port)
     },
     watch(t: Tick) {
       if (!plans || !t.setup.globe) return
@@ -77,12 +96,7 @@ export function arrivalRoads(ready: Promise<unknown>) {
       const site = roadSite(worldFor(setup))
       if (!site) return
       if (previous && JSON.stringify(roadSite(worldFor(previous))) === JSON.stringify(site)) return
-      const entry = request(site)
-      return entry?.data.then(packet => {
-        if (entry.cancel.signal.aborted) throw new DOMException('Arrival cancelled', 'AbortError')
-        held = undefined
-        return packet
-      })
+      return consume(site)
     },
   }
 }

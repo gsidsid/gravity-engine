@@ -659,7 +659,15 @@ async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
  const flight=q.kind==='restore'?q.save:q.kind==='reset'||q.kind==='setup'?q.setup:q.kind==='plan'&&q.snapshot?q.snapshot.setup:now?.setup
  goTo(flight)
  boundary=bodyOf(flight)===ringed?-1:120000
- if(q.kind==='plan'&&q.snapshot)return predict(q.snapshot,q.spec,q.revision)
+ if(q.kind==='plan'&&q.snapshot){
+   // Only the separate trial worker should lay forecasts in WASM. A
+   // preview on the live worker must not replace an inbound pilot survey.
+   if(!now&&(q.spec.scope==='local'||q.spec.path)){
+     const packet=await incoming.trial(q.snapshot)
+     if(packet)install(packet)
+   }
+   return predict(q.snapshot,q.spec,q.revision)
+ }
  if(q.kind==='setup'){
    const {craft,range}=make(q.setup)
    return {kind:'forecast',craft,range}

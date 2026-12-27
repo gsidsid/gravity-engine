@@ -66,6 +66,22 @@ test('a descending orbit predicts the port without advancing the ship or setting
   assert.equal(work.take(seat(frost),seat(frost)), undefined)
 })
 
+test('standalone forecasts without a reset take one release pair per approaching or seated port', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async url => new Response(responses.get(url)))
+  const work = arrivalRoads(Promise.resolve())
+  const tick = descent(frost)
+  const cold = await work.trial(tick)
+  assert.equal(cold.key,JSON.stringify(frost))
+  assert.equal(work.trial({...tick,setup:seat(frost)}),undefined)
+  assert.equal(fetch.mock.callCount(),2)
+  const next = await work.trial({...tick,setup:seat(copper)})
+  assert.deepEqual([...next.city],[2,2,3,4])
+  assert.equal(fetch.mock.callCount(),4)
+  work.reset()
+  assert.equal((await work.trial(descent(frost))).key,cold.key)
+  assert.equal(fetch.mock.callCount(),6)
+})
+
 test('a time jump can wait for its exact port, a replacement cancels the transfer and ignores its late reply', async t => {
   let aborted = 0
   t.mock.method(globalThis, 'fetch', async (url,{signal}) => {
