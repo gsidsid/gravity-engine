@@ -40,8 +40,8 @@ import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
 import {offsetOn,sameChart} from '../simulation/stations'
-import {sunOver} from '../simulation/sun'
-import type {WorldKey} from '../simulation/worlds'
+import {sunAt,sunOver} from '../simulation/sun'
+import {orbitsGlobe,type WorldKey} from '../simulation/worlds'
 import {createSurface,surfaceLens} from './surface'
 import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
@@ -228,8 +228,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    sample?.setup.mission==='landing'?'land':sample?.setup.mission==='entry'?'reentry':surfaceView()
  /** Towards the sun. A place has the sun of its latitude and season. In a
   * development build `window.__sun` sets another. */
- const daylight=(horizon:ReturnType<typeof local>,world:WorldKey|undefined,light:number,time=0)=>world||sample?.setup.mission==='rings'?from(import.meta.env.DEV&&(window as unknown as {__sun?:Triple}).__sun||(world?sunOver(world,time):horizon.project(ringSun))).normalize():
-   V.Lerp(from(horizon.project([-.17844,.63086,.7551])),new V(.55,.68,-.48),light).normalize()
+ const daylight=(horizon:ReturnType<typeof local>,world:WorldKey|undefined,light:number,time=0)=>world&&!orbitsGlobe(sample!.setup.mission)||sample?.setup.mission==='rings'?from(import.meta.env.DEV&&(window as unknown as {__sun?:Triple}).__sun||(world?sunOver(world,time):horizon.project(ringSun))).normalize():
+   V.Lerp(from(horizon.project([-.17844,.63086,.7551])),world||sample?.setup.globe&&light<1?from(world?sunOver(world,time):sunAt(Math.asin(clamp(horizon.up[2],-1,1)),time)):new V(.55,.68,-.48),light).normalize()
  const enter=(lens:Lens)=>{
     camera.inertialRadiusOffset=camera.inertialAlphaOffset=camera.inertialBetaOffset=0
     camera.alpha=lens.alpha;camera.beta=lens.beta

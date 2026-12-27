@@ -53,7 +53,7 @@ function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,p
  return JSON.parse(descent(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:dryOf(setup,worn),
   airframe:rig?{attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
    lost:gone(worn),inertia_kg_m2:inertia(dryOf(setup,worn)+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
-  shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
+  shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup.place?setup:reseat(setup,craft,0)),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
 }
 const texts=new WeakMap<Airframe,string>()
 function partsText(hull?:HullShape){
@@ -229,7 +229,10 @@ function make(setup:Setup):Tick {
  let craft=solve(setup)
  const fixed=solve({mission:'station',pod:'freight',fuel:1,...setup.globe?{globe:true}:{}})
  const r=fixed.state.position_m[0],v=fixed.state.velocity_m_s[1]
- let station=solve(setup,{time_s:0,position_m:[r-175,1040,845],velocity_m_s:[-1040*v/r,v+.16,-.36],fuel_kg:0})
+ // The same drift past each other on every planet, for one lap takes as long as
+ // its orbit does.
+ const turn=v/r
+ let station=solve(setup,{time_s:0,position_m:[r-175,1040,845],velocity_m_s:[-1040*turn,v+142*turn,-319*turn],fuel_kg:0})
  if(setup.mission==='rings'){
   // Over the pieces and as fast as they are, with the station far ahead.
   const {position_m:[far],velocity_m_s:[,speed]}=craft.state,[s,c]=[Math.sin(.02),Math.cos(.02)]
@@ -237,8 +240,8 @@ function make(setup:Setup):Tick {
   station=solve(setup,{time_s:0,position_m:[far*c,far*s,900],velocity_m_s:[-speed*s,speed*c,0],fuel_kg:0})
  }
  const land=setup.mission==='landing',entry=setup.mission==='entry'
- if(setup.mission==='rescue')craft=solve(setup,{...craft.state,velocity_m_s:[-85,v-152,0]})
- if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,spin*craft.state.position_m[0],0]:[-700,7600,0]})
+ if(setup.mission==='rescue')craft=solve(setup,{...craft.state,velocity_m_s:[-60,v-250,0]})
+ if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,spin*craft.state.position_m[0],0]:[-265,2915,0]})
  const world=worldFor(setup),arrival=standApproach(setup)
  if(world){
    const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission,setup.height)
@@ -253,14 +256,14 @@ function make(setup:Setup):Tick {
  const pose=systems?.active?horizonPose(craft.state):worldPose(setup,craft.state,!!arrival||MISSIONS[setup.mission].aim==='radial-out',entry||!!world)
  const kit=systems&&setup.vehicle?support(setup.vehicle,pose,systems):undefined
  const air=land||entry||world?atmosphere(setup,craft.state,body(pose).nose,0,0,undefined,undefined,kit):undefined
- return {...assemble(setup,craft,station,false,pose,air),...systems?{systems}:{}}
+ return {...assemble(reseat(setup,craft.state,craft.altitude_m),craft,station,false,pose,air),...systems?{systems}:{}}
 }
 function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin,preview=false):Tick{
  const a=craft.state,b=station.state
  const range=mag(sub(a.position_m,b.position_m)),relativeSpeed=mag(sub(a.velocity_m_s,b.velocity_m_s))
  const objectives:Partial<Record<Setup['mission'],boolean>>={
-  station:range<300&&relativeSpeed<2,raise:craft.apoapsis_m!==null&&craft.apoapsis_m>=1500000&&craft.periapsis_m>=300000,
-  rescue:craft.periapsis_m>=180000,escape:craft.apoapsis_m===null&&craft.state.fuel_kg>=500,
+  station:range<300&&relativeSpeed<2,raise:craft.apoapsis_m!==null&&craft.apoapsis_m>=1500000&&craft.periapsis_m>=150000,
+  rescue:craft.periapsis_m>=140000,escape:craft.apoapsis_m===null&&craft.state.fuel_kg>=500,
   entry:craft.altitude_m<30000&&!air?.failed,landing:!!air?.landed
  }
  const met=objectives[setup.mission]??!!air?.landed
