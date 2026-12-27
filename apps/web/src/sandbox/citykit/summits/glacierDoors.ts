@@ -1,5 +1,6 @@
 import type { Yard } from '../../urban/admiralty/works'
 import { type Lane, slab } from './glacierPlan'
+import { workingLeaf } from './glacierLatches'
 import { hood, runner, screen, throat } from './duct'
 import { basalt, chalk, coat, cold, marine, nickel, pier, rescue, seal, seat, sodium, trench, web } from './section'
 
@@ -55,34 +56,8 @@ function leaf(d:Yard,l:Lane,s:number,back:number,b:number,h:number) {
   runner(d,rack,b+7,h-7,z,z+4.61,7.07,id===2?d.hull:nickel)
   runner(d,v,b+27,h-27,z,z+6.31,9.31,id===1?rescue:d.lip)
   const top=h-15
-  if(id===3){
-    screen(d,c,h-36,a*.57,38,z-.59,z+7,basalt)
-    coat(d,d.spine,[c-a*.31,c+a*.31,b+53,h-61,z-.26,z+2.74],4.37)
-    hood(d,c,b+50,z,a*.56)
-  }else if(id===2){
-    const q=c+s*27.74
-    coat(d,trench,[q-13,q+13,b+35,h-15,z-.31,z+3.17],4.83)
-    coat(d,d.lip,[q-7.16,q+7.16,b+42,h-21,z+2.83,z+5.46],3.28)
-    runner(d,c-s*22.61,b+45,h-24,z,z+3.66,11.53,basalt)
-    for(let i=0;i<4;i++){
-      const y=b+57+i*(h-b-94)/3
-      coat(d,marine,[q-11.23,q+11.23,y-6.08,y+6.08,z+3.04,z+6.64],2.36)
-      coat(d,i===0?rescue:d.spine,[q-7.3,q+7.3,y-2.14,y+2.14,z+6.36,z+7.29])
-    }
-  }else{
-    for(let i=0;i<3;i++){
-      const y=b+54+(top-b-59)*i/2
-      coat(d,trench,[c-a*.394,c+a*.394,y-8.52,y+8.52,z-.52,z+2.99],3.8)
-      coat(d,i===0?marine:d.spine,[c-a*.384,c+a*.384,y-5.95,y+5.95,z+2.73,z+5.68],1.82)
-      if(!d.mid)continue
-      for(const sign of [-1,1]){
-        const q=c+a*.295*sign
-        coat(d,basalt,[q-6,q+6,y-6.42,y+6.42,z+5.36,z+6.64],1.83)
-        coat(d,nickel,[q-3,q+3,y-1.1,y+1.1,z+6.42,z+6.81])
-      }
-    }
-  }
-  airlock(d,c,z,id===3?68:39,s)
+  workingLeaf(d,l,s,z,b,h,c,a)
+  airlock(d,c,z,id===3?68:id===1?56.89:39,s)
   if(!d.mid)return
   // Hard enamel running marks applied to the seam beside each runner.
   const m=x+s*13.7

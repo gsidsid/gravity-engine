@@ -63,6 +63,8 @@ for(const theme of Object.keys(campaigns))for(const lod of [0,1,2]) {
     issues.push('missing grab rail')
   if(!parts.some(p=>p.low[0]<-6.72&&p.high[0]>-6.72&&p.low[2]<.473&&p.high[2]>.473&&
     close(p.low[1],0)&&p.high[1]>1.45))issues.push('missing reader')
+  if(!parts.some(p=>close(p.low[0],5.246)&&close(p.high[0],6.042)&&
+    close(p.low[2],-1.1665)&&close(p.high[1],1.9135)))issues.push('missing illuminated street-side cab')
   const ads=g.flats.filter(([at,n])=>n===4&&uv[2*at+1]<=-40).map(([at])=>at)
   const signs=[[2.833,1.367,-1.027,-1],[3.821,1.379,-.799,1]]
   if(ads.length!==2)issues.push('poster count '+ads.length)
@@ -85,6 +87,7 @@ for(const theme of Object.keys(campaigns))for(const lod of [0,1,2]) {
     if(!groups.has(root))groups.set(root,[])
     groups.get(root).push(p)
   }
+  if(groups.size!==5)issues.push('expected three independent seats, a reader, and a shelter')
   for(const group of groups.values())if(!group.some(p=>p.low[1]<.00012)) {
     issues.push('detached '+group.length+' '+group.slice(0,2).map(where).join(' + '))
   }

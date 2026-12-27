@@ -2,6 +2,7 @@ import type { Yard } from '../../urban/admiralty/works'
 import { X, Y, Z, cross, mul, sub, type V, type Coating } from '../../vessel/geometry'
 import { basalt, trench, marine, seal, nickel, rescue, cold, sodium, coat, seat, chalk } from './section'
 import { type Lane, slab } from './glacierPlan'
+import { sidePlant } from './glacierWall'
 
 type Fold=[z:number,e:number,m:Coating]
 
@@ -78,7 +79,7 @@ function rib(d:Yard,l:Lane,z:number,j:number) {
 // A low service passage, high return panel and two continuous rails
 // sit behind the projecting feet of the structure.
 function lining(d:Yard,l:Lane,s:number,b:number,f:number,index:number) {
-  const {x,u,head,id}=l
+  const {x,u,head}=l
   const block=(m:Coating,a:number,r:number,lo:number,hi:number,v:number,w:number,k=0)=>{
     const p=x+s*(u+a),q=x+s*(u+r)
     const h=(hi-lo)/2,depth=(w-v)/2
@@ -100,13 +101,11 @@ function lining(d:Yard,l:Lane,s:number,b:number,f:number,index:number) {
   block(nickel,7.28,9,slab+2.97,slab+4.42,b+2,f-2,.68)
   block(cold,7.8,8.22,slab+1.26,slab+2.49,b+3.55,f-3.55)
   block(trench,18.6,36.55,y+1.3,y+14.7,z-2.8,z+2.8,1.78)
+  sidePlant(d,l,s,b,f,index,block)
   if(!d.mid)return
   const edge=z+(h-14.32)*s
   block(seal,22.47,24,y+29,top-12,edge-1.82,edge+1.82,.83)
   block(rescue,22.08,22.82,y+30,top-14,edge-1.19,edge+1.19)
-  const bottom=y+37,high=top-21
-  const m=id===1?marine:id===3?basalt:d.service
-  block(m,21.86,23.41,bottom,high,b+20,f-20,4.84)
   block(seal,21.1,25.58,slab+13,slab+28,z-6,z+6,1.04)
   // Side transfer hatch has its own lower sill, separate from the
   // strip lighting along the runway.
@@ -120,11 +119,6 @@ function lining(d:Yard,l:Lane,s:number,b:number,f:number,index:number) {
     block(d.dim,24.48,24.99,slab+17.9,slab+21,a-.29,a+.29)
     const g=z+side*4.06
     block(basalt,20.17,20.61,slab+16.7,slab+22.42,g-.84,g+.84,.29)
-  }
-  const vents=index===0?8:4
-  for(let j=0;j<vents;j++){
-    const e=high-6-j*2.71
-    block(j===0?nickel:trench,21.51,22.22,e-.45,e+.45,b+25,f-25)
   }
 }
 
