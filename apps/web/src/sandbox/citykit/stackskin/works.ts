@@ -157,7 +157,9 @@ function freight(r:Workshop,w:number,d:number,h:number,n:number) {
     const beams=Math.min(9,Math.ceil(w/1.848))
     for(let j=0;j<beams;j++){
       const u=w*.893*((j+.5)/beams-.5)
-      block(alloy,u,d*.371,.106,d*.061,underside+.085,y-.03)
+      // On the closed Ice hood each retainer laps the .4015 d skin
+      // by 24.5 mm and stands proud of the heated access frame.
+      block(alloy,u,ice ? d*.4015+.055 : d*.371,.106,ice ? .159 : d*.061,underside+.085,y-.03)
     }
     block(site.paper,x,d*.31,width*.436,.116,underside-.594,underside-.448)
   }

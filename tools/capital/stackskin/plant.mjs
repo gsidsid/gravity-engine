@@ -5,7 +5,7 @@ import { capture } from '../terrace/check.mjs'
 import { skins } from '../terrace/skins.mjs'
 import { islands } from '../infrastructure/contact.mjs'
 import { deepStrictEqual } from 'node:assert'
-const { address, block } = await library('../urban/stacks/frame.ts')
+const { address, block, face } = await library('../urban/stacks/frame.ts')
 const { roof } = await library('../urban/stacks/roof.ts')
 const { reservation } = await library('../urban/stacks/rooftop.ts')
 const { roofPlan } = await library('../urban/roofs.ts')
@@ -17,6 +17,7 @@ const { Y } = await library('../vessel/geometry.ts')
 const { tile } = await library('../port/kit.ts')
 const streets = process.argv.includes('--street')
 const street = streets ? await library('stackskin/arcade.ts') : null
+const elevation = streets ? (await library('../urban/stacks/elevation.ts')).elevation : null
 const gridFor = streets ? (await library('../urban/promenade/openings.ts')).stackBays : null
 const args = process.argv.slice(2).filter(a=>a!=='--street').map(Number)
 const families = args.length ? args : Array.from({length:16},(_,i)=>52+i)
@@ -122,6 +123,41 @@ function intersects(A,B){
   return ![0,1,2].some(i=>A.high[i]<=B.low[i]||A.low[i]>=B.high[i])
 }
 let gate=Infinity,streetGlass=0,streetLength=0
+const measured={homes:[0,0,0,0],mill:[0,0,0,0]}
+// Draw a single real front on the tallest residential and mill run of
+// each site. Count balcony ribbons separately from the wall openings.
+function sampleFront({s,w},kind,tag) {
+  const m=s.masses.filter(q=>q[0]===kind).sort((a,b)=>b[2]-b[1]-a[2]+a[1])[0]
+  if(!m)return
+  const b=block(s,m), foot=b.ring(b.lo), high=b.ring(b.head)
+  for (let i=0;i<foot.length;i++){
+    const j=(i+1)%foot.length
+    const f=face(b,foot[i],foot[j],high[i],high[j])
+    if(!f.front||f.shoulder||f.span<4.38)continue
+    elevation(f)
+    const total=measured[kind]
+    total[0]++
+    total[1]+=f.span*(f.head-f.lo)
+    for(const t of w.faces)if([tile.glazing,tile.windows,tile.offices,tile.ribbon].includes(t.id)){
+      const [a,r,c,d]=t.p
+      if(Math.abs(a[1]-r[1])+Math.abs(c[1]-d[1])+Math.abs(a[0]-d[0])+Math.abs(a[2]-d[2])>1e-5)report(tag,kind,'lean',t.p)
+      const area=Math.hypot(a[0]-r[0],a[2]-r[2])*(a[1]-d[1])
+      if(a[2]<=m[6]+.0001)total[2]+=area
+      else total[3]++
+    }
+    const {pos:p,norm:n,idx}=w.g
+    for(let k=0;k<idx.length;k+=3){
+      const a=idx[k]*3,b=idx[k+1]*3,c=idx[k+2]*3
+      const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2]
+      const u=p[c]-p[a],v=p[c+1]-p[a+1],d=p[c+2]-p[a+2]
+      if(!((y*d-z*v)*n[a]+(z*u-x*d)*n[a+1]+(x*v-y*u)*n[a+2] < -1e-10)){
+        report(tag,kind,'winding',k/3,p.slice(a,a+3))
+        break
+      }
+    }
+    return
+  }
+}
 function measureStreet({w,s,done},tag){
   const x=s.u-.398,z=s.v-.193
   const t=s.g.g, grid=gridFor(s.index,x,s.theme)
@@ -185,7 +221,10 @@ for(const family of families)for(const theme of climates)for(const lod of [0,1,2
     return {w,s,done}
   }
   const {s,done}=batch()
-  if(streets)measureStreet(batch(),tag)
+  if(streets){
+    measureStreet(batch(),tag)
+    for(const kind of Object.keys(measured))sampleFront(batch(),kind,tag)
+  }
   const crown=s.masses.map(m=>block(s,m)).find(b=>b.crown)
   roof(crown)
   measure(s,crown,tag+' crown',done(),'crown')
@@ -211,5 +250,7 @@ for(const family of families)for(const theme of climates)for(const lod of [0,1,2
 const range=a=>!a.length?'-':Math.min(...a)+'-'+Math.max(...a)+' avg '+Math.round(a.reduce((a,b)=>a+b,0)/a.length)
 for(const [i,r] of record.entries())console.log(names[i],'crown',range(r.crown),'secondary',range(r.terrace),'street',range(r.arcade))
 if(streets)console.log({minimumGateMargin:mark(gate),mezzanineGlass:mark(streetGlass/streetLength)})
+if(streets)for(const [name,[draws,total,glass,outer]] of Object.entries(measured))
+  if(draws)console.log(name,{draws,glassRatio:mark(glass/total),externalPanes:outer})
 console.log({crowns:families.length*9,plots,signs,openings,minimumPadClearance:mark(padClear),minimumApronInset:mark(walk),bad})
 if(!args.length)deepStrictEqual([plots,signs],[81,108])
