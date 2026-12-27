@@ -723,7 +723,31 @@
   "weather": {
    "rain": 0,
    "snowfall": 0,
-   "wind": 5
+   "wind": [4, 0, 3]
+  }
+ },
+ {
+  "flight": "meadow",
+  "on": "land",
+  "above": true,
+  "fov": 0.95,
+  "wait": 4,
+  "name": "lake-young",
+  "world": "globe=1&at=0.4553,-93.1308,300",
+  "eye": [
+   180,
+   300,
+   880
+  ],
+  "at": [
+   0,
+   0,
+   -60
+  ],
+  "weather": {
+   "rain": 0,
+   "snowfall": 0,
+   "wind": [4, 0, 3]
   }
  }
 ]
