@@ -6,6 +6,9 @@ import { supports } from './piles'
 import { scrubbers } from './scrubbers'
 import { coupling } from './coupling'
 import { hull } from './hull'
+import { railhead, railheadBoxes } from './railhead'
+import { returnWall } from './reveal'
+import { ballast } from './ballast'
 import { dockmouth } from './dockmouth'
 import { caisson } from './stopgate'
 import { derrick } from './derrick'
@@ -32,8 +35,9 @@ export function basin(book:Book) {
     book(s<0?'ballast wall':'outlet wall',[
       interval(x-88.5,x+88.5,-618,400,-342,12),
       interval(x-79,x+79,358,407,-325,-20),
-      interval(x-s*95-10,x-s*95+10,-497,361,-342,-11)
+      s<0?interval(x+84,x+127,-477,327,-342,-11):interval(x-105,x-85,-497,361,-342,-11)
     ],d=>abutment(d,x,s))
+    book(s<0?'repair depot':'drum depot',railheadBoxes(x,s),d=>railhead(d,x,s))
   }
   book('stop gate',[
     interval(-1735,-1156,-618,-479,-342,38),
@@ -103,6 +107,7 @@ function abutment(d:Yard,x:number,s:number){
   pad(d,x,-126.5,176,983,-342,-18,25,d.spine,3.24)
   pad(d,x,-109,171,1013,-21,12,22,mud,1.7)
   dockmouth(d,x,s)
+  if(s<0)return ballast(returnWall(d,x+88,-74,1))
   for(let j=0;j<8;j++){
     const z=-427+101*j,x1=x-s*86
     const wall=s<0?iron:coal
