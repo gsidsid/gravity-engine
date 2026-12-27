@@ -8,6 +8,8 @@ import { Workshop } from './admiralty/workshop'
 import { shellBaked } from '../vessel/upload'
 import { advance, patient } from '../view/slices'
 import type {Daylight} from './daylight'
+import { copyPlacement,type Placements } from './placements'
+import { grain } from '../view/detail'
 import { fall } from '../land/curve'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
@@ -34,6 +36,7 @@ export type Prototype = {
   built:boolean
   dirty:boolean
   transient:boolean
+  placements?:Placements
 }
 const empty=new Float32Array(0)
 const put=(p:Prototype,rows:Float32Array,i:number)=>{
@@ -53,12 +56,7 @@ const put=(p:Prototype,rows:Float32Array,i:number)=>{
     if(k===16)return
     p.dirty=true
   }
-  for(let k=0;k<16;k+=4){
-    data[j+k]=rows[i+k]
-    data[j+k+1]=rows[i+k+1]
-    data[j+k+2]=rows[i+k+2]
-    data[j+k+3]=rows[i+k+3]
-  }
+  copyPlacement(data,j,rows,i)
 }
 
 export function place(out:Float32Array,k:number,x:number,y:number,z:number,c:number,s:number,sx=1,sy=1,sz=1,grade=0){
@@ -82,6 +80,7 @@ export class Streets {
   private planes?:Plane[]
   private ox=0
   private curve=0
+  private pixel=0
   private oy=0
   private oz=0
   private xx=1
@@ -93,6 +92,8 @@ export class Streets {
   private last={x:Infinity,y:Infinity,z:Infinity}
   private tick=0
   private changed=false
+  private cut=false
+  get newView(){return this.cut}
   private dockVisible=false
   private backlog:Prototype[]=[]
   private refresh=false
@@ -110,6 +111,14 @@ export class Streets {
     this.daylight=sky
     this.root=root
     root.onDisposeObservable.addOnce(()=>this.terminal.dispose())
+    // A partial WebGL update does not keep a recoverable copy in Babylon's
+    // vertex buffer. The complete matrix arrays still live on the survey.
+    const restored=root.getScene().getEngine().onContextRestoredObservable
+    const observer=restored.add(()=>{
+      for(const part of this.models.values())part.built=part.dirty=false
+      this.refresh=true
+    })
+    root.onDisposeObservable.addOnce(()=>restored.remove(observer))
     // shellMesh can yield before colour, normals or instance matrices
     // are ready. Never expose a partially uploaded model at the origin.
     this.workshop=new TransformNode('Urban • assembly',root.getScene())
@@ -230,8 +239,8 @@ export class Streets {
     const basis=camera.getViewMatrix().m
     camera.getProjectionMatrix()
     const clip=camera.getTransformationMatrix()
-    let change=rotated||dockVisible!==this.dockVisible||
-      Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)>streetMotion
+    const motion=Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)
+    let change=rotated||dockVisible!==this.dockVisible||Math.abs(grain()-this.pixel)>.05*this.pixel||motion>streetMotion
     // Moving traffic also queries the current lens between surveys.
     const halfZ=scene.getEngine().isNDCHalfZRange
     if(!this.planes)this.planes=Frustum.GetPlanes(clip,halfZ)
@@ -248,22 +257,27 @@ export class Streets {
     }
     a[16]=basis[2];a[17]=basis[6];a[18]=basis[10]
     a[19]=camera.minZ;a[20]=camera.maxZ
-    for(let j=0;j<20;j+=4)if(
-      (a[j]-b[j])**2+(a[j+1]-b[j+1])**2+(a[j+2]-b[j+2])**2>.048**2||
-      Math.abs(a[j+3]-b[j+3])>1
-    )change=true
+    // A camera cut replaces most of the list. Refill its existing storage
+    // directly instead of moving those houses twice, out and back in.
+    this.cut=motion>4096
+    for(let j=0;j<20;j+=4){
+      const turn=(a[j]-b[j])**2+(a[j+1]-b[j+1])**2+(a[j+2]-b[j+2])**2
+      if(turn>.048**2||Math.abs(a[j+3]-b[j+3])>1)change=true
+      if(turn>.65**2)this.cut=true
+    }
     if(Math.abs(a[20]-b[20])>1)change=true
     this.changed=this.refresh||change
     if(!this.changed)return false
     this.refresh=false
     this.dockVisible=dockVisible
     this.curve=fall(1)
+    this.pixel=grain()
     this.last.x=eye.x;this.last.y=eye.y;this.last.z=eye.z
     b.set(a)
     this.tick++
     this.backlog.length=0
     for(const part of this.models.values()){
-      part.count=0
+      if(!part.placements)part.count=0
       // A landing pilot may visit thousands of different platforms.
       // Only bespoke slabs and close-range furniture age out. The shared
       // city silhouettes and approaches must always stay resident.
@@ -312,6 +326,7 @@ export class Streets {
       // Babylon uploads only the active prefix. Growing the draw after
       // updating it would expose stale placements from the previous view.
       mesh.thinInstanceCount=count/16
+      part.placements?.publish(mesh)
       if(part.dirty){
         mesh.thinInstanceBufferUpdated('matrix')
         part.dirty=false

@@ -3,7 +3,8 @@ import type {Eye} from '../metropolis/intercity'
 import type {Works} from '../port/kit'
 import {metal} from '../port/metalwork'
 import type {Capital} from './chart'
-import type {Prototype,Streets} from './batches'
+import {place,type Prototype,type Streets} from './batches'
+import {Placements,residency} from './placements'
 import type {districts} from './horizon'
 import {order,unit,type Line,type Order} from './galleries/program'
 import {section,type Section} from './galleries/section'
@@ -65,7 +66,11 @@ export function* galleries(streets:Streets, sectors:ReturnType<typeof districts>
   // Do not retain an object for each bay on the continent. Only the
   // near streets are broken down into storeys and working equipment.
   const data=new Float32Array(pairs.length*8)
-  const floor=streets.part('collector slab',structure)
+  const {previous,seen,finish}=residency(pairs.length)
+  const floor=new Placements(streets.part('collector slab',structure),(out,offset,i)=>{
+    const j=i*8,level=data[j+6],depth=level-data[j+7],seam=seen[i]===2?7.8:3
+    place(out,offset,data[j],level-seam,data[j+1],data[j+4],data[j+5],data[j+2],depth-seam,data[j+3])
+  },new Uint32Array(pairs.length))
   const walls=streets.part('gallery abutments',lining)
   for(let i=0;i<pairs.length;i++){
     const [a,b]=pairs[i]
@@ -133,7 +138,7 @@ export function* galleries(streets:Streets, sectors:ReturnType<typeof districts>
       }
     }
   }
-  return (indices:readonly number[],eye:Eye)=>{
+  function draw(indices:readonly number[],eye:Eye){
     for(const i of indices){
       const j=i*8,x=data[j],z=data[j+1],u=data[j+2],v=data[j+3]
       const c=data[j+4],s=data[j+5],level=data[j+6],bottom=data[j+7]
@@ -142,9 +147,18 @@ export function* galleries(streets:Streets, sectors:ReturnType<typeof districts>
       const distance2=dx*dx+dz*dz+dy*dy
       if(distance2>440**2&&!streets.visible(x,level-h,z,Math.sqrt(u*u+v*v+h*h)))continue
       const near=distance2<1600**2&&Math.hypot(Math.max(0,Math.abs(dx*c-dz*s)-u),Math.max(0,Math.abs(dx*s+dz*c)-v),dy)<1230
-      const seam=near?7.8:3
-      streets.stand(floor,x,level-seam,z,c,s,u,depth-seam,v)
+      // A near passage lowers its slab to make room for the complete
+      // lining. Preserve that same seam on both entry and departure.
+      seen[i]=near?2:1
       if(near)passage(i,eye)
     }
+  }
+  return {
+    draw,
+    clear(){previous.fill(0);floor.clear()},
+    finish:()=>finish(i=>floor.set(i,false),i=>{
+      if(previous[i])floor.set(i,false)
+      floor.set(i,true)
+    }),
   }
 }

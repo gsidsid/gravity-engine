@@ -21,6 +21,7 @@ export const forms = {
     { name: 'roof, deck and planters', until: end },
   ], 'paving with planted beds'),
   pavement: single('Promenade', 'street and district surface'),
+  ward: cover('City blocks', 'street walls', 5, 'surveyed roofs and walls', 'district skyline and pavement'),
   rail: chain('Rail yards', [
     { name: 'fasteners', until: 54 },
     { name: 'track and wagons', until: 10 },

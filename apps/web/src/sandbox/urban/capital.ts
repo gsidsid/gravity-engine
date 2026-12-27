@@ -25,6 +25,9 @@ import type { Eye, Facilities } from '../metropolis/intercity'
 import type { Road, UrbanLot } from '../simulation/sites'
 import { address, building,type Capital } from './chart'
 import { Streets,type Prototype,place } from './batches'
+import { Placements, residency } from './placements'
+import { reach } from '../view/detail'
+import { forms } from '../view/forms'
 import { drawStreet } from '../view/streetModels'
 import { bayCover } from '../view/citySight'
 import { docks } from './docks'
@@ -64,7 +67,11 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const sectors=districts()
   const count=houses.length+(city.frontage?.length??0)
   const mass:Prototype[]=[]
-  const horizon:Prototype[]=[]
+  const horizon:(Placements|undefined)[]=[]
+  const sizes:number[]=[]
+  const slots=new Uint32Array(count)
+  const landmarks=new Uint8Array(wards.length)
+  const {previous,seen,finish}=residency(wards.length)
   const roofBook: (Study|undefined)[]=[]
   const asset=(f:number,k:number,lod:number)=>{
     const key=lod?'street wall '+f+'/'+k+'/'+lod:'profile '+f+'/'+k
@@ -73,8 +80,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     return model
   }
   const stakes=new Float32Array(count*16)
-  const horizonBase=streets.part('distant street',g=>horizonBench(g,theme))
   const datum=new Float32Array(wards.length*16)
+  const horizonBase=new Placements(streets.part('distant street',g=>horizonBench(g,theme)),datum,new Uint32Array(wards.length))
   const tallest=new Float32Array(wards.length)
   const blocks=new Float32Array(wards.length*32)
   const skylineLots:UrbanLot[]=[]
@@ -103,10 +110,14 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         if(construction)profiles[type]=constructionProfile(f)
         if(sky&&!landmark)roofBook[type]=roofStudy(f,k,width,depth,h)
         mass[type]=asset(f,k,0)
-        horizon[type]=landmark?mass[type]:
-          streets.part('distant '+f+'/'+k,g=>silhouette(g,theme,f,k,width,depth,h,profiles[type]=[],sky?.paper,
+        sizes[type]=Math.max(width*2,depth*2,h)
+        if(!landmark){
+          const model=streets.part('distant '+f+'/'+k,g=>silhouette(g,theme,f,k,width,depth,h,profiles[type]=[],sky?.paper,
             sky ? archived?.profiles[type] ?? undefined : undefined))
+          horizon[type]=new Placements(model,stakes,slots)
+        }
       }
+      if(!horizon[type])landmarks[j]=1
       place(stakes,i*16,lot[0],lot[4],lot[1],lot[6],lot[7])
     }
     sectors.at(x,y,z,d,tallest[j]).streets.push(j)
@@ -196,11 +207,20 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     }
   }
   function populate(eye:Eye,covered?:ReturnType<typeof bayCover>){
+    if(streets.newView){
+      previous.fill(0)
+      horizonBase.clear()
+      for(const model of horizon)model?.clear()
+      lower.clear()
+    }
     freight.begin()
     streetLife.begin()
     walkers.begin()
     signs.begin()
     const vicinity=sectors.visible(eye,streets)
+    // The survey origin is at the foot of each house. Include the building
+    // itself in its reach so a tall facade does not simplify at its base.
+    const wall=reach(1,forms.ward.forms[0].until)+1
     for(const sector of vicinity)for(const i of sector.streets){
       const ward=wards[i],x=ward[0],z=ward[1],u=ward[2],v=ward[3],y=ward[4],d=ward[5]
       const r2=(x-eye.x)**2+(z-eye.z)**2
@@ -210,10 +230,16 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       if(plaza)project(plaza,Math.hypot(Math.max(0,Math.sqrt(r2)-58),Math.max(0,y-eye.y,eye.y-plaza.y)))
       if(covered?.(x-eye.x,z-eye.z,Math.sqrt(u*u+v*v),y-d,y+high))continue
       if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>7300**2){
-        streets.add(horizonBase,datum,i*16)
-        for(let j=start;j<start+count;j++)if(!plaza||!retired(plaza,j))streets.add(horizon[templates[j]],stakes,j*16)
+        seen[i]=2
+        if(landmarks[i])for(let j=start;j<start+count;j++){
+          if(plaza&&retired(plaza,j))continue
+          const type=templates[j]
+          if(!horizon[type])streets.add(mass[type],stakes,j*16)
+        }
         continue
       }
+      seen[i]=1
+      if(previous[i]===2)horizonBase.set(i,false)
       const a=eye.x-x,b=eye.z-z,c=ward[6],s=ward[7],use=ward[10]
       const distance=r2<2400**2?Math.hypot(Math.max(0,Math.abs(a*c-b*s)-u),Math.max(0,Math.abs(a*s+b*c)-v), Math.max(0,eye.y-y,y-d-eye.y)):Math.sqrt(r2)
       deck(i,use,distance,eye)
@@ -224,24 +250,46 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       }
       for(let j=start;j<start+count;j++){
         if(plaza&&retired(plaza,j))continue
+        const type=templates[j],far=horizon[type],p=j*16
+        if(far){
+          // Keep every footprint, even below two pixels. A projected-size
+          // transition replaces just the wall model with its surveyed roof.
+          const range=Math.max(1640,sizes[type]*wall)
+          const distant=(eye.x-stakes[p+12])**2+(eye.z-stakes[p+14])**2+(eye.y-stakes[p+13])**2>range*range
+          far.set(j,distant)
+          if(distant)continue
+        }
         if(r2<1640**2){
-          const p=j*16,[,,u,v,h]=address(city,j)
+          const [,,u,v,h]=address(city,j)
           const a=eye.x-stakes[p+12],b=eye.z-stakes[p+14],level=eye.y-stakes[p+13]
           const dx=Math.max(0,Math.abs(stakes[p]*a+stakes[p+2]*b)-u)
           const dz=Math.max(0,Math.abs(stakes[p+8]*a+stakes[p+10]*b)-v)
           const dist=Math.hypot(dx,dz,Math.max(0,level-h,-level))
           if(dist<Math.min(954,396+2.4*h)&&near(j,dist))continue
         }
-        streets.add(mass[templates[j]],stakes,j*16)
+        streets.add(mass[type],stakes,j*16)
       }
     }
+    // Retire exactly those wards that left the view or went behind a closed
+    // bay. A stationary distant ward never revisits its individual addresses.
+    finish((i,level)=>{
+      if(level===2)horizonBase.set(i,false)
+      const w=wards[i],end=w[8]+w[9]
+      for(let j=w[8];j<end;j++)if(slots[j])horizon[templates[j]]!.set(j,false)
+    },(i,level)=>{
+      if(level!==2)return
+      horizonBase.set(i,true)
+      const w=wards[i],end=w[8]+w[9],plaza=plazas.at.get(w)
+      for(let j=w[8];j<end;j++)if(!plaza||!retired(plaza,j))horizon[templates[j]]?.set(j,true)
+    })
     streetLife.draw()
     signs.draw()
     for(const sector of vicinity){
-      lower(sector.galleries,eye)
+      lower.draw(sector.galleries,eye)
       transfers(sector.galleries,eye)
       roads(eye,sector.bridges)
     }
+    lower.finish()
     express.draw(eye)
     aerial.draw(eye)
     terminal?.draw(eye)

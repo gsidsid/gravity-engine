@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Scene } from '@babylonjs/core/scene.js'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
+import { Placements, residency } from '../src/sandbox/urban/placements.ts'
+import { finish } from '../src/sandbox/view/slices.ts'
+import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
+
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
+      if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name))
+        name += existsSync(new URL(name + '.ts', context.parentURL)) ? '.ts' : '/index.ts'
+    }
+    return next(name, context)
+  },
+})
+const { Streets, place } = await import('../src/sandbox/urban/batches.ts')
+const { galleries } = await import('../src/sandbox/urban/galleries.ts')
+const { districts } = await import('../src/sandbox/urban/horizon.ts')
+hooks.deregister()
+
+function survey(t) {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const root = new TransformNode('capital', scene)
+  scene.activeCamera = new FreeCamera('approach', Vector3.Zero(), scene)
+  scene.activeCamera.maxZ = 52000
+  const streets = new Streets(root, { material: new StandardMaterial('port', scene) })
+  t.after(() => { scene.dispose(); engine.dispose() })
+  return { engine, root, streets }
+}
+
+test('only wards which actually leave the view relinquish their slots', () => {
+  const { previous, seen, finish } = residency(12)
+  const gone = [], arrivals = []
+  const record = (i, level) => gone.push([i, level])
+  const enter = (i, level) => arrivals.push([i, level])
+  seen[0] = seen[1] = 2
+  seen[11] = 1
+  finish(record, enter)
+  assert.equal(previous[0], 2)
+  assert.equal(seen[0], 0)
+  seen[0] = 1
+  seen[11] = 2
+  finish(record, enter)
+  assert.deepEqual(gone, [[1, 2]])
+  finish(record, enter)
+  finish(record, enter)
+  assert.deepEqual(gone, [[1, 2], [0, 1], [11, 2]])
+  assert.deepEqual(arrivals, [[0, 2], [1, 2], [11, 1], [0, 1], [11, 2]])
+})
+
+test('retained houses survive unordered eviction, growth, resize and context restoration', t => {
+  const { engine, streets } = survey(t)
+  const lens = seen()
+  t.after(() => adopt(lens))
+  const count = 1400, slots = new Uint32Array(count), source = new Float32Array(count * 16)
+  for (let i = 0; i < count; i++) place(source, i * 16, i, i % 17, -i, 0, 1, 3, 2, 4)
+  let rows = 0, created = 0
+  const designs = [0, 1].map(id => {
+    const model = streets.part('house ' + id, g => g.box(0x476a51, [0, 0, 0], [1, 2, 1]))
+    const houses = new Placements(model, source, slots)
+    finish(streets.load(model))
+    const { mesh } = model
+    // Mirror the actual GPU prefix. A single wrong unit in a partial upload
+    // can otherwise leave one district drawing another district's houses.
+    let memory
+    const install = mesh.thinInstanceSetBuffer.bind(mesh)
+    t.mock.method(mesh, 'thinInstanceSetBuffer', (kind, data, ...args) => {
+      created++
+      memory = data.slice()
+      install(kind, data, ...args)
+      t.mock.method(mesh._thinInstanceDataStorage.matrixBuffer, 'updateDirectly', (part, offset) => {
+        rows += part.length / 16
+        memory.set(part, offset)
+      })
+    })
+    return { model, houses, check() {
+      if (!model.count) return assert(!mesh.isVisible && !mesh.isEnabled())
+      assert(mesh.isVisible && mesh.isEnabled())
+      assert.equal(model.count, mesh.thinInstanceCount * 16)
+      assert.deepEqual(memory.subarray(0, model.count), model.data.subarray(0, model.count))
+      for (let i = 0; i < model.count; i += 16) {
+        const address = memory[i + 12]
+        assert.equal(address % 2, id)
+        assert.equal(slots[address], i / 16 + 1)
+      }
+    } }
+  })
+  const eye = { x: 0, y: 0, z: 0 }
+  function frame(keep) {
+    if (keep) eye.x += 12
+    assert(streets.begin(eye))
+    if (keep) {
+      let visible = 0
+      for (let i = 0; i < count; i++) {
+        const show = keep(i)
+        designs[i % 2].houses.set(i, show)
+        assert.equal(!!slots[i], show)
+        visible += +show
+      }
+      assert.equal(designs[0].model.count + designs[1].model.count, 16 * visible)
+    }
+    streets.end()
+    for (const design of designs) design.check()
+  }
+  frame(i => i < 1000)
+  frame(i => i < 1000)
+  assert.equal(rows, 0)
+  frame(i => i < 1000 && i !== 300 && i !== 501)
+  assert(rows > 0 && rows < 200)
+  frame(i => i % 3 === 0)
+  frame(() => false)
+  frame(() => true)
+  frame(i => i % 11 !== 0)
+  for (const { houses } of designs) houses.clear()
+  assert(slots.every(row => !row))
+  frame(i => i >= 900)
+  assert.equal(streets.begin(eye), false)
+  look(.8, 2160)
+  frame()
+  assert.equal(streets.begin(eye), false)
+  const before = created
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  frame()
+  assert.equal(created, before + 2)
+})
+
+test('a collector stays under both passages and returns at the correct seam', t => {
+  const { streets, root } = survey(t)
+  const city = {
+    wards: [[0, 0, 150, 50, 400, 160, 1, 0, 0, 0, 6, 42],
+      [0, 145, 150, 50, 450, 260, 1, 0, 0, 0, 6, 17]],
+    galleries: [[0, 1]],
+  }
+  const lower = finish(galleries(streets, districts(), city, 'ice', { line() {} }, () => {}))
+  const floor = streets.part('collector slab', () => assert.fail('missing collector'))
+  finish(streets.load(floor))
+  function frame(z, seam) {
+    const eye = { x: 0, y: 382, z }
+    root.position.set(0, -eye.y, -z)
+    assert(streets.begin(eye))
+    if (seam) lower.draw([0], eye)
+    lower.finish()
+    streets.end()
+    assert.equal(floor.count, seam ? 16 : 0)
+    if (seam) {
+      assert.equal(floor.data[13], Math.fround(382 - seam))
+      assert.equal(floor.data[5], Math.fround(382 - 190 - seam))
+    }
+  }
+  frame(-8000, 3)
+  frame(-70, 7.8)
+  frame(-9000, 3)
+  frame(-18000, 0)
+  frame(-100, 7.8)
+})
