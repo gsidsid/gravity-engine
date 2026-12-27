@@ -1,7 +1,7 @@
 import { type Yard, ink, rib, sides, zinc } from '../../../urban/admiralty/works'
 import { metal } from '../../../port/metalwork'
 import { type Coating, type V, Y, Z, X } from '../../../vessel/geometry'
-import { legend, pad, slab, weld } from '../../fabric/armour'
+import { legend, slab, weld } from '../../fabric/armour'
 
 export const basalt = metal.grit(0x555a57)
 export const oxide = metal.enamel(0x7b4736)
@@ -33,7 +33,7 @@ export function riser(d: Yard, x: number, z: number, bottom: number, top: number
 export function receiver(d: Yard, x: number, y: number, z: number, h: number,
   r: number, coat: Coating, jacket: Coating) {
   const { t, box, mid, fine } = d
-  const n = fine ? 28 : mid ? 16 : 10
+  const n = fine ? 40 : mid ? 20 : 12
   const at: V = [x, y, z]
   t.turn(coat, at, [
     [0, 0], [0, .71 * r], [.29 * r, r], [h - .46 * r, r],
@@ -45,44 +45,54 @@ export function receiver(d: Yard, x: number, y: number, z: number, h: number,
     if (mid) t.pipe(nickel, [x, a - .036 * r, z], [x, a + .036 * r, z], r * 1.099, n)
   }
   if (!mid) return
-  const v = y + h * .485
-  t.pipe(shade, [x, v, z + .83 * r], [x, v, z + 1.205 * r], r * .351, n)
-  t.pipe(jacket, [x, v, z + 1.17 * r], [x, v, z + 1.254 * r], .297 * r, n)
+  // Bearing shoe and two external tension rails. The middle belt is
+  // split either side of the manhole for a hinged removal clearance.
+  t.pipe(rib,[x,y+.097*r,z],[x,y+.284*r,z],1.036*r,n)
+  t.pipe(weld,[x,y+.21*r,z],[x,y+.249*r,z],1.066*r,n)
+  const v = y + h*.485
   for (const s of sides) {
-    box(rib, x + .667 * r * s, v, z + .727 * r, .128 * r, h * .774, r * .189, .3)
-    box(d.lip, x + .667 * r * s, v, z + .809 * r, .049 * r, h * .467, r * .071)
+    box(rib, x + .667*r*s, v, z + .727*r, .128*r, h*.774, r*.189, .3)
+    box(d.lip, x + .667*r*s, v, z + .809*r, .049*r, h*.467, r*.071)
+    for (const u of [.312, .684]) {
+      const a = y+u*h
+      box(jacket, x+.667*r*s, a, z+.799*r, .204*r, .137*r, .17*r, .247)
+      if (fine) t.pipe(zinc,[x+.667*r*s,a,z+.859*r],[x+.667*r*s,a,z+.916*r],.043*r,6)
+    }
+    if (!fine) continue
+    const a = x+s*.924*r
+    t.pipe(d.dry ? brass : trace,[a,y+.208*h,z+.386*r],[a,y+.774*h,z+.386*r],.066*r,10)
+    for (const u of [.284, .512, .709]) {
+      const z0 = z+.386*r
+      t.pipe(weld,[a,y+u*h-.057*r,z0],[a,y+u*h+.057*r,z0],.095*r,10)
+    }
+  }
+  // Removable head with a bolted flange, a deep valve seat and a
+  // differently protected service plug on each operating line.
+  const atPort: V = [x,v,z]
+  t.pipe(shade,[x,v,z+.84*r],[x,v,z+1.219*r],.443*r,n)
+  t.band(jacket,atPort,1.106*r,1.274*r,.488*r,.298*r,.028*r,fine ? 36 : 24,[Z,X,Y])
+  t.pipe(d.dry ? rib : trace,[x,v,z+1.179*r],[x,v,z+1.254*r],.286*r,n)
+  if (d.dry) {
+    t.band(amber,atPort,1.235*r,1.322*r,.267*r,.204*r,.011*r,24,[Z,X,Y])
+    for (let j=-2; j<=2; j++)
+      box(weld,x,v+j*.071*r,z+1.316*r,(j%2 ? .461 : .442)*r,.033*r,.088*r)
+  } else if (d.ice) {
+    t.pipe(porcelain,[x,v,z+1.232*r],[x,v,z+1.342*r],.24*r,n,.185*r)
+    box(trace,x,v,z+1.361*r,.25*r,.082*r,.076*r)
+    box(quartz,x+.061*r,v,z+1.413*r,.064*r,.047*r,.046*r)
+  } else {
+    t.pipe(nickel,[x,v,z+1.204*r],[x,v,z+1.337*r],.188*r,8)
+    box(amber,x,v+.125*r,z+1.356*r,.111*r,.422*r,.081*r,.17)
   }
   if (!fine) return
-  for (let i = 0; i < 10; i++) {
-    const u = x + r * .246 * Math.cos(i * Math.PI / 5)
-    const a = v + r * .246 * Math.sin(i * Math.PI / 5)
-    t.pipe(zinc, [u, a, z + 1.221 * r], [u, a, z + 1.291 * r], r * .024, 6)
+  for (let i=0; i<10; i++) {
+    const u = x+r*.39*Math.cos(i*Math.PI/5)
+    const a = v+r*.39*Math.sin(i*Math.PI/5)
+    t.pipe(zinc,[u,a,z+1.245*r],[u,a,z+1.321*r],r*.048,6)
   }
-}
-
-// Oil interrupter: two bus terminals, insulating skirts and cooling
-// plates bolted to the tank. Its base straddles the rack top by 0.4 m.
-export function breaker(d: Yard, x: number, y: number, z: number, shell: Coating) {
-  const { box, t, mid, fine } = d
-  pad(d, x, z, 19.1, 26.3, y - .42, y + 2.42, 1.72, shade, .27)
-  pad(d, x, z, 16.2, 23.7, y + 1.97, y + 17.42, 1.93, shell, .43)
-  for (const s of sides) {
-    const u = x + s * 4.63
-    t.pipe(ink, [u, y + 16.72, z], [u, y + 25.683, z], 1.486, mid ? 12 : 7)
-    t.pipe(brass, [u, y + 25.253, z], [u, y + 27.449, z], 1.957, mid ? 12 : 7)
-    if (!mid) continue
-    for (let k = 0; k < 5; k++) {
-      const a = y + 18.66 + k * 1.275
-      t.pipe(porcelain, [u, a, z], [u, a + .571, z], 2.296, fine ? 16 : 9, 1.956)
-    }
-    for (let i = 0; i < 8; i++)
-      box(i % 2 ? rib : weld, x + 8.267 * s, y + 8.013, z + 2.43 * (i - 3.5),
-        3.226, 10.274, .742)
-  }
-  if (fine) {
-    slab(d, [x, y + 7.442, 8.12, 9.73, 1.157], z + 11.318, z + 12.266, rib, .154)
-    for (const j of [-1, 0, 1]) box(j === 0 ? amber : nickel, x, y + 7.373 + 1.433 * j,
-      z + 12.246, 5.391, .721, .236)
+  for (const a of [.348, .623]) {
+    const u = y+a*h
+    t.pipe(jacket,[x,u-.034*r,z],[x,u+.034*r,z],1.016*r,n)
   }
 }
 
@@ -109,13 +119,25 @@ export function pallet(d: Yard, x: number, y: number, z: number, coat: Coating, 
   box(coat, x, y + 5.36, z, 9.337, 8.692, 20.394, .656)
   if (!mid) return
   for (const s of sides) {
+    // Twist-lock rails, latches and lifting eyes have separate metal
+    // stock from the replaceable panels. Keep the top stacking plane.
+    box(shade, x+4.379*s, y+9.437, z, 1.083, .944, 20.63)
+    box(sealed ? amber : nickel, x+4.717*s, y+7.493, z, .357, .928, 19.814)
     for (const k of sides) box(weld, x + 4.406 * k, y + 5.417, z + s * 9.944,
       .797, 9.266, .949, .154)
     box(rib, x, y + 5.436, z + s * 10.05, 8.196, 7.894, .681, .198)
     if (sealed) box(d.lip, x, y + 5.512, z + s * 10.377, 7.461, 5.264, .342)
     if (!fine) continue
-    for (const q of sides) box(nickel, x + q * 2.836, y + 5.444, z + s * 10.481,
-      .176, 6.475, .323)
+    for (const q of sides) {
+      box(nickel, x+q*2.836, y+5.444, z+s*10.481, .276, 6.475, .323)
+      box(amber, x+q*2.836, y+4.38, z+s*10.674, 1.736, .687, .412)
+      box(ink, x+q*2.615, y+9.724, z+s*6.85, 2.473, .348, 1.426)
+    }
+    if (sealed) {
+      box(shade, x-.378, y+6.611, z+s*10.589, 3.618, 1.592, .372)
+      box(porcelain, x-.944, y+6.732, z+s*10.804, 1.57, .818, .248)
+    }
+    box(weld,x,y+9.547,z+s*1.558,8.14,.737,.801)
     for (let i = -2; i <= 2; i++) {
       if (!sealed) box(coat, x + 1.36 * i, y + 5.522, z + s * 10.458, .99, 6.613, .389, .089)
       box(i % 2 ? alloyPost : coat, x + s * 4.623, y + 5.41, z + i * 3.33, .496, 7.716, .757)

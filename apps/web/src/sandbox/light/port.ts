@@ -176,7 +176,15 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       else if(coatId<3.5||coatId>7.5&&coatId<8.5){
         kindOut=2.;rough=.035;albedo=vec3(.012,.016,.018);
         glow=vec3(.02,.024,.026)*smoothstep(.1,.6,q.y);
+        // Only the road-window slots carry a projection from vehicleFinish.
+        // Their U sign names the flank. Applying the generic seam to that
+        // signed code would classify the entire pane as an opaque gasket.
         float seal=1.-smoothstep(.012,.02+px,seam);
+        if(roadWindow.a>=0.){
+          seal=1.-roadWindow.a;
+          glow=roadWindow.rgb;
+          rough=.069;
+        }
         if(seal>.5){kindOut=1.;rough=.7;albedo=vec3(.015);}
       }else glow=unpack(adopt(color.rgb))*2.5;
       if(coatId<2.5)albedo*=1.-.6*(1.-smoothstep(.004,.008+px,seam))*(1.-smoothstep(.02,.09,px));

@@ -6,10 +6,16 @@ import { belts } from './traction'
 // illuminated seams stay attached during turns. Positive V is the site atlas.
 export const finish = String.raw`
 #ifdef DIFFUSE
+  // Linear transmitted light and coverage for the deferred plate. The
+  // regular pass keeps the same projection beneath its reflected sky.
+  vec4 roadWindow=vec4(0.,0.,0.,-1.);
   if(vDiffuseUV.y< -3.5 && vDiffuseUV.y> -23.08){
     float band= -vDiffuseUV.y-4.;
     float coatId=floor(.5*band+.025);
     vec2 q=vec2((abs(vDiffuseUV.x)-.018)/.192,band-2.*coatId);
+    float cabKey=(abs(vDiffuseUV.x)-.25)*32.;
+    bool roadPane=coatId==3.&&cabKey>0.&&cabKey<8.;
+    if(roadPane)q.x=(fract(cabKey)-.0625)/.875;
     vec2 edgeDist=min(q,1.-q);
     float seam=max(.0,min(edgeDist.x,edgeDist.y));
     float pixel=max(.00001,length(fwidth(q)));
@@ -56,7 +62,85 @@ export const finish = String.raw`
       glazing+=min(vec3(.738),finalSpecular*1.112)*mirror;
       glazing*=1.+(.117*wash+.044*grit*fine)*closeSkin;
       float seal=1.-smoothstep(.007,.015+pixel,seam);
-      if(vDiffuseUV.x<0.){
+      if(roadPane){
+        // Side and end panes use the same body datum across the mullions.
+        // The two fixed works-yard placements may already be in a larger
+        // Works assembly. Use their own pane coordinates in that case.
+        vec3 transmitted=vec3(.065,.103,.117)+vec3(.07,.064,.049)*(1.-q.y);
+        float reach=1.-smoothstep(.042,.24,pixel);
+        #ifdef MOTOR_TRACTION
+        if(reach>0.){
+          // Sash, head, half width, cabin offset. The second vector
+          // is rear/front extent, seat station and seat half-spacing.
+          // Stations match bodyworkCab, cab fittings and the two camp cabs.
+          int job=int(floor(cabKey));
+          vec4 frame=vec4(.776,1.311,.776,0.);
+          vec4 cabin=vec4(-1.62,.99,.11,.337);
+          if(job==1){frame=vec4(.933,2.136,.843,0.);cabin=vec4(.11,1.77,.34,.15);}
+          if(job==2){frame=vec4(1.09,2.017,.669,-.284);cabin=vec4(.45,2.65,.66,.115);}
+          if(job==3){frame=vec4(.953,2.294,.977,0.);cabin=vec4(-2.57,2.57,1.98,.524);}
+          if(job==4){frame=vec4(.779,1.621,.801,0.);cabin=vec4(-2.08,1.15,.11,.337);}
+          if(job==5){frame=vec4(1.087,2.152,.897,0.);cabin=vec4(.41,2.67,.64,.153);}
+          if(job==6){frame=vec4(1.238,1.926,.876,0.);cabin=vec4(-.5,1.01,-.159,.394);}
+          if(job==7){frame=vec4(1.538,2.614,.973,-.107);cabin=vec4(.37,2.84,.718,.394);}
+          bool flank=vDiffuseUV.x<0.;
+          bool coach=job==3;
+          bool compact=job==0||job==4;
+          bool single=job==1||job==2||job==5;
+          float mid=.5*(cabin.x+cabin.y),len=.5*(cabin.y-cabin.x);
+          float h=frame.y-frame.x,extent=flank?len:frame.z;
+          float depth=flank?frame.z:len;
+          vec3 pt=componentP-vec3(frame.w,frame.x,mid);
+          vec2 origin=vec2(flank?pt.z:pt.x,pt.y);
+          float hand=sign(flank?pt.x:pt.z);
+          vec3 face=vec3(normalW.x,0.,normalW.z);
+          face/=max(.25,length(face));
+          vec3 across=vec3(face.z,0.,-face.x)*(flank?-hand:hand);
+          vec2 delta=vec2(dot(-viewDirectionW,across),-viewDirectionW.y)/
+            max(.26,abs(dot(viewDirectionW,face)));
+          float aa=clamp(pixel*.47,.006,.11);
+          // Read through to the far glass, clipped at the roof and lower
+          // belt rail. Trucks have a metal bulkhead behind the driver.
+          vec2 opposite=origin+2.*depth*delta;
+          float aperture=max(abs(opposite.x)-extent+.09,abs(opposite.y-.5*h)-.5*h+.081);
+          float back=1.-smoothstep(-aa,aa,aperture);
+          if(!flank&&hand>0.&&job!=0&&job!=3&&job!=4)back=0.;
+          if(flank){
+            float stepSize=coach?.765:compact?1.046:1.132;
+            back*=smoothstep(.028,.047+aa,abs(fract(opposite.x/stepSize+.5)-.5));
+          }
+          vec3 interior=mix(vec3(.058,.072,.079),vec3(.267,.357,.395),.79*back);
+          // Trace the dashboard and overhead tracks at their own depths.
+          vec2 controls=origin+delta*(flank?frame.z-.14:depth-hand*(len-.49));
+          if(!coach){
+            float lateral=flank?controls.x-len+.49:controls.x+cabin.w;
+            float dash=max(abs(lateral)-.189,abs(controls.y-.206)-.038);
+            interior+=vec3(.119,.34,.329)*(1.-smoothstep(-aa,aa,dash));
+          }else{
+            vec2 rail=origin+delta*(flank?frame.z-.507:depth-.923);
+            float post=flank?abs(abs(rail.x)-.923):abs(rail.x-.507);
+            interior=mix(interior,vec3(.315,.294,.237),1.-smoothstep(.015,.027+aa,post));
+            float strip=abs(origin.y+delta.y*depth-h+.058);
+            interior+=vec3(.537,.614,.558)*(1.-smoothstep(.012,.035+aa,strip));
+          }
+          // Seats and separate headrests are empty. The sight line targets
+          // the nearest complete seat, including offset single-seat cabs.
+          float desk=coach?hand*cabin.z:cabin.z-mid;
+          float chairDepth=flank?frame.z-(single?-hand:1.)*cabin.w:depth-hand*desk;
+          vec2 chair=origin+delta*chairDepth;
+          float acrossSeat=flank?(coach?abs(chair.x):chair.x+mid)-cabin.z:
+            (single?chair.x+cabin.w:abs(chair.x)-cabin.w);
+          float shoulder=compact?.362:job>=6?.475:.645;
+          float seat=max(abs(acrossSeat)-(flank?.079:.206),chair.y-shoulder);
+          float rest=max(abs(acrossSeat)-(flank?.057:.128),abs(chair.y-shoulder-.069)-.057);
+          interior=mix(interior,vec3(.045,.053,.058),1.-smoothstep(-aa,aa,min(seat,rest)));
+          transmitted=mix(transmitted,interior,reach);
+        }
+        #endif
+        float through=(1.-graze)*(1.-.63*seal);
+        glazing=glazing*(1.-.52*through)+transmitted*(.91*through);
+        roadWindow=vec4(transmitted*transmitted*through,1.-seal*closeSkin);
+      }else if(vDiffuseUV.x<0.){
         // Project two cabin depths through each real saloon window. Use
         // car-space metres across the mullions, so the seat backs and
         // continuous ceiling rails move coherently as the viewer walks by.

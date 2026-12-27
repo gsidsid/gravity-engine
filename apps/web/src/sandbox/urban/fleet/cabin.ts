@@ -2,7 +2,7 @@ import { type V, add, sub, mul, Y, Z, X } from '../../vessel/geometry'
 import { hardpoints } from './bodyworkCab'
 import { footwell } from './bodyworkInterior'
 import { header } from './bodyworkWeather'
-import { glass, saloonGlass } from '../../motorpool/shop'
+import { glass } from '../../motorpool/shop'
 import { type Car, sides, alloy, iron, steel, seal, leather, fibre, rear } from './schedule'
 
 type Window = [V, V, V, V]
@@ -19,8 +19,22 @@ export type Cab = {
 }
 const mix = (a: V, b: V, u: number) => add(mul(a, 1 - u), mul(b, u))
 
-function glazing(b: Car, side: V, outline: Window, occupied: boolean, vent: boolean) {
-  const { t, rig, fine } = b
+// Road windows use eight reserved subranges between the train's laminate
+// (|U| <= .21) and the port stock table (U < -.5). Sign distinguishes a
+// side pane from a windscreen. V retains the normal glass coating ID.
+// Keep a 1/16 margin at each end of a slot through float interpolation.
+export function roadPane(b: Car, pane: V[], side: V, flank: boolean, model = b.model) {
+  const { uv } = b.t.content()
+  const start = uv.length
+  b.rig.skin(0x234452, pane, side, glass)
+  for (let k = start; k < uv.length; k += 2) {
+    const u = (uv[k] - 0.018) / 0.192
+    uv[k] = (flank ? -1 : 1) * (0.25 + (model + 0.0625 + 0.875 * u) / 32)
+  }
+}
+
+function glazing(b: Car, side: V, outline: Window, flank: boolean, vent: boolean) {
+  const { t, fine } = b
   const point = (u: number, v: number, d: number) =>
     add(mix(mix(outline[0], outline[1], u), mix(outline[3], outline[2], u), v), mul(side, d))
   const edge = (u: number, v: number, d: number): Window => [
@@ -47,9 +61,11 @@ function glazing(b: Car, side: V, outline: Window, occupied: boolean, vent: bool
     band(edge(dx + 0.023, dy + 0.04, -0.035), iron)
   }
   const q = prior
-  const lowered = fine && vent
+  // Only a temperate service cab drops its quarter pane. The refrigerated
+  // and grit-filtered cabins keep their full pressure seal.
+  const lowered = fine && vent && b.theme === 'alpine' && b.model !== 5
   const pane = lowered ? [mix(q[0], q[3], 0.65), mix(q[1], q[2], 0.65), q[2], q[3]] : q
-  rig.skin(0x234452, pane, side, occupied && !lowered ? saloonGlass : glass)
+  roadPane(b, pane, side, flank)
   if (!fine) return
   // From the open quarter light the observer sees the inside of the
   // opposite door and its smoked inner pane, never the back of a decal.
@@ -65,7 +81,7 @@ function glazing(b: Car, side: V, outline: Window, occupied: boolean, vent: bool
     t.face(reveal, fibre, inner)
   }
   if (lowered) t.beam(steel, pane[0], pane[1], 0.017, 0.019)
-  if (!occupied) {
+  if (!flank) {
     for (const [u, v] of [
       [0.11, 0.44],
       [0.52, 0.85],

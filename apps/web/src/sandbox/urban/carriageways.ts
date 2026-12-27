@@ -15,6 +15,19 @@ import { controls } from './signals/controls'
 const limits = [242, 35, 5]
 const tau = Math.PI * 2
 
+// Orient the body on the compound fall of a surveyed A1 approach.
+// The wheel chord fixes pitch. Bank about that chord for the crossfall.
+function seat(out:Float32Array,k:number,p:Passing['p'] & {bank?:number}){
+  place(out,k,p.x,p.y,p.z,p.dz,p.dx,1,1,1,p.grade)
+  if(!p.bank)return
+  const c=1/Math.hypot(1,p.bank),s=c*p.bank
+  for(let i=k;i<k+3;i++){
+    const a=out[i],b=out[i+4]
+    out[i]=a*c+b*s
+    out[i+4]=b*c-a*s
+  }
+}
+
 function* batch(
   garage: TransformNode,
   root: TransformNode,
@@ -46,7 +59,7 @@ function* batch(
   const [radius, track] = rolling[id]
   function submit({ p, number }: Passing) {
     const index = count++
-    place(matrix, 16 * index, p.x, p.y, p.z, p.dz, p.dx, 1, 1, 1, p.grade)
+    seat(matrix,16*index,p)
     const i = 4 * index
     phase[i] = ((p.wheel + track * p.yaw) / radius) % tau
     phase[i + 1] = ((p.wheel - track * p.yaw) / radius) % tau
@@ -56,7 +69,7 @@ function* batch(
     demand[i + 3] = number * 2 + p.brake
   }
   function cast({ p }: Passing) {
-    if (shadow && casts < 12) place(shadow, 16 * casts++, p.x, p.y, p.z, p.dz, p.dx, 1, 1, 1, p.grade)
+    if (shadow && casts < 12) seat(shadow,16*casts++,p)
   }
   function commit() {
     mesh.isVisible = count > 0

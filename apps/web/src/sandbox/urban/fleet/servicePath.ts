@@ -16,6 +16,7 @@ const portStop = -112, shieldHalf = 64
 export type Alignment = Pick<Route, 'x' | 'z' | 'dx' | 'dz' | 'length'>
 const lowerRun = liftX - streetMouth
 const streetSeconds = 5.1, streetDwell = 0.86, roadDwell = 0.91
+export const mouthSpeed = 2 * lowerRun / streetSeconds
 const incoming = streetSeconds + streetDwell
 const wrap = (t: number, period: number) => t - Math.floor(t / period) * period
 const clamp = (t: number) => Math.min(1, Math.max(0,t))
@@ -128,14 +129,14 @@ function lanePlan(line: Route, grade: Grade, side: number, lane: number, seed: n
     return mix[wrap(value^(value>>>13),mix.length)]
   }
 
-  function platform(at: number, time: number): Run {
+  function platform(at: number, time: number, period=cycle, phase=offset): Run {
     const h=rise[at], duration=travel[at]
     let progress: number
     if(at===origin) {
-      const t=wrap(time-offset,cycle)
-      progress=smooth((t-clear)/duration)-smooth((t-cycle+duration+roadDwell)/duration)
+      const t=wrap(time-phase,period)
+      progress=smooth((t-clear)/duration)-smooth((t-period+duration+roadDwell)/duration)
     } else {
-      const t=wrap(time-offset-road.duration,cycle)
+      const t=wrap(time-phase-road.duration,period)
       progress=smooth((t-roadDwell)/duration)-smooth((t-roadDwell-duration-incoming)/duration)
     }
     const pose=bayPose(mode,at===0 ? lane : n-1-lane,h,progress)
@@ -146,8 +147,7 @@ function lanePlan(line: Route, grade: Grade, side: number, lane: number, seed: n
     }
   }
 
-  function vehicle(i: number, age: number): Run {
-    const model=kind(i)
+  function vehicle(i: number, age: number, model=kind(i)): Run {
     const number=wrap(i+seed,4096)
     const common={model,z:side,facing:direction,number}
     if(age<0||age>road.duration) {

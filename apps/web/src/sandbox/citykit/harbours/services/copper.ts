@@ -1,8 +1,9 @@
 import { type Yard, ink, rib, sides, zinc } from '../../../urban/admiralty/works'
 import { legend, pad, slab, weld } from '../../fabric/armour'
 import { returnWall } from '../reveal'
+import { breaker } from './switchgear'
 import { type Book, interval } from '../plan'
-import { amber, basalt, brass, breaker, inspection, nickel, oxide, pallet, receiver, riser, shade, tag, walk } from './plant'
+import { amber, basalt, brass, inspection, nickel, oxide, pallet, receiver, riser, shade, tag, walk } from './plant'
 
 export function millPlant(book: Book) {
   book('Copper return line', [
