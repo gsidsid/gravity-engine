@@ -1,11 +1,9 @@
 import { fitPreview, type Focus } from './preview.ts'
 import { fall } from './curve.ts'
-import { cell, corners, quads, skirt, top, type TileKey } from './tile.ts'
+import { cell, corners, coverage, quads, skirt, top, type TileKey } from './tile.ts'
 
 const side = quads + 1,
-  count = side * side,
-  half = 1 << top,
-  width = half * 2
+  count = side * side
 // Do not keep an entire detour through finer meshes for sub-millimetre
 // differences in a level apron, flat seabed or the roundoff of curvature.
 function differs(a: Float32Array, b: Float32Array) {
@@ -30,19 +28,6 @@ type Patch<T extends Block> = Range & {
   start?: Float32Array
   velocity?: Float32Array
   age: number
-}
-
-// A 128 by 128 grid tells which drawn tile covers a contact tile. It is
-// rebuilt only on a change of topology, never from requests still in flight.
-function coverage<T extends Block>(tiles: Iterable<T>) {
-  const grid = new Array<T>(width * width)
-  for (const t of tiles) {
-    const size = 1 << t.level
-    let k = (half + t.z * size) * width + half + t.x * size
-    for (let j = 0; j < size; j++, k += width) grid.fill(t, k, k + size)
-  }
-  return (x: number, z: number) =>
-    x >= -half && x < half && z >= -half && z < half ? grid[(z + half) * width + x + half] : undefined
 }
 
 function sample(h: Float32Array, u: number, v: number, sag: number) {
@@ -101,10 +86,12 @@ export function project(tile: TileKey, source: TileKey, heights: Float32Array, v
  * row would turn the formerly exposed skirt into a one-cell cliff. Rebuild
  * two coarser cells of that same hill from aligned values of the fine grid.
  * A corner contributes to both adjacent edges, including across a sibling. */
-function shoulder(h: Float32Array, out: Float32Array, edge: number, gap: number, level: number) {
-  const stride = 1 << gap,
+function shoulder(h: Float32Array, out: Float32Array, edge: number, gap: number, fineLevel: number) {
+  // The widest port cell can span several entire contact tiles. Only
+  // sample this tile’s own knots here; stitch() samples the exact edge.
+  const stride = Math.min(quads, 1 << gap),
     span = Math.min(16, 2 * stride),
-    sag = fall(cell << level)
+    sag = fall((cell << fineLevel) * stride)
   const west = edge === 0 || edge === 4 || edge === 6,
     east = edge === 1 || edge === 5 || edge === 7
   const north = edge === 2 || edge === 4 || edge === 5,
@@ -141,7 +128,8 @@ function shoulder(h: Float32Array, out: Float32Array, edge: number, gap: number,
  * neighbours already have their own borders stitched when sampled here. */
 function stitch<T extends Block>(
   tile: T,
-  at: ReturnType<typeof coverage<T>>,
+  at: ReturnType<typeof coverage<T>>['at'],
+  limit: number,
   done: Map<T, Goal<T>>,
   old?: Goal<T>,
 ): Goal<T> {
@@ -173,11 +161,11 @@ function stitch<T extends Block>(
   if (!edges.some(Boolean)) return { tile, heights, neighbours, low, high }
   // Apply each level in order so two siblings agree even at a corner
   // touching differently sized neighbours.
-  for (let level = tile.level + 2; level <= top; level++)
+  for (let level = tile.level + 2; level <= limit; level++)
     for (let e = 0; e < 8; e++) {
       if (edges[e]?.tile.level !== level) continue
       if (heights === tile.heights) heights = heights.slice()
-      shoulder(tile.heights!, heights, e, level - tile.level, level)
+      shoulder(tile.heights!, heights, e, level - tile.level, tile.level)
     }
   const rank = new Uint8Array(4)
   function match(n: Goal<T>, i: number, j: number) {
@@ -223,7 +211,7 @@ function velocity<T extends Block>(p: Patch<T>) {
 /** Keep the source mesh for a retreat, or subdivide the exact triangles
  * already visible on approach. Only topology changes allocate new grids.
  * Worker heights remain immutable and authoritative for contact. */
-export function transitions<T extends Block>() {
+export function transitions<T extends Block>(limit = top) {
   let goals = new Map<T, Goal<T>>()
   let shown = new Map<T, Patch<T>>()
   let moving = new Set<Patch<T>>()
@@ -236,11 +224,11 @@ export function transitions<T extends Block>() {
     fold = false
     anchor=focus
     const base = new Map<T, Goal<T>>()
-    const target = coverage(tiles)
+    const target = coverage(tiles, limit).at
     for (const t of tiles.slice().sort((a, b) => b.level - a.level))
-      base.set(t, stitch(t, target, base, goals.get(t)))
+      base.set(t, stitch(t, target, limit, base, goals.get(t)))
     const next=fit(base,focus)
-    const old = coverage(shown.keys())
+    const old = coverage(shown.keys(), limit).at
     const smaller = new Map<T, Patch<T>[]>()
     for (const p of shown.values()) {
       const t = p.tile,

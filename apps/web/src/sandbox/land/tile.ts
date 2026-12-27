@@ -147,6 +147,39 @@ export function besideCoarser(tiles: Iterable<TileKey>, others = tiles, limit = 
     }
   return seen
 }
+/** Two-level address table in contact-tile coordinates. A city has 512²
+ * possible cells, but only a few small areas have fine children. The large
+ * tiles cover whole blocks, so no dense per-frame city grid is necessary.
+ * During balancing a parent may replace its descendants, never the reverse. */
+export function coverage<T extends TileKey>(tiles: Iterable<T>, limit: number) {
+  const shift = Math.min(3, limit),
+    block = 1 << shift,
+    mask = block - 1,
+    half = 1 << limit,
+    width = (2 * half) >> shift
+  const broad = new Array<T>(width * width)
+  const small = new Array<T[]>(width * width)
+  const address = (x: number, z: number) => ((z + half) >> shift) * width + ((x + half) >> shift)
+  function at(x: number, z: number) {
+    if (x < -half || x >= half || z < -half || z >= half) return
+    const k = address(x, z)
+    return broad[k] ?? small[k]?.[(z & mask) * block + (x & mask)]
+  }
+  function draw(t: T) {
+    const x = t.x << t.level, z = t.z << t.level
+    const k = address(x, z)
+    if (t.level >= shift) {
+      const size = 1 << (t.level - shift)
+      for (let j = k; j < k + size * width; j += width) broad.fill(t, j, j + size)
+    } else {
+      const row = (small[k] ??= new Array<T>(block * block))
+      const size = 1 << t.level, start = (z & mask) * block + (x & mask)
+      for (let j = start; j < start + size * block; j += block) row.fill(t, j, j + size)
+    }
+  }
+  for (const t of tiles) draw(t)
+  return { at, draw }
+}
 /** A tile can inherit material channels from just its immediate parent.
  * During loading, collapse a complete branch when it would otherwise meet
  * a tile two or more levels coarser. Keep the finer cover if the parent
@@ -158,47 +191,41 @@ export function stepped<T extends TileKey>(
   limit = top,
 ): T[] {
   if (!tiles.length) return tiles
-  const half=(1<<limit)+1,width=2*half
-  const grid=new Array<T|undefined>(width*width)
-  const first=(t:T)=>(half+(t.z<<t.level))*width+half+(t.x<<t.level)
-  const draw=(t:T)=>{
-    const n=1<<t.level
-    let k=first(t)
-    for(let j=0;j<n;j++,k+=width)grid.fill(t,k,k+n)
+  const { at, draw } = coverage(tiles, limit)
+  // Dyadic alignment means a coarser neighbour on a side also reaches
+  // its first corner. Include the four diagonals explicitly.
+  function steep(t: T) {
+    const n = 1 << t.level, x = t.x * n, z = t.z * n
+    const threshold = t.level + 2
+    return (
+      (at(x - 1, z - 1)?.level ?? 0) >= threshold ||
+      (at(x, z - 1)?.level ?? 0) >= threshold ||
+      (at(x + n, z - 1)?.level ?? 0) >= threshold ||
+      (at(x - 1, z)?.level ?? 0) >= threshold ||
+      (at(x + n, z)?.level ?? 0) >= threshold ||
+      (at(x - 1, z + n)?.level ?? 0) >= threshold ||
+      (at(x, z + n)?.level ?? 0) >= threshold ||
+      (at(x + n, z + n)?.level ?? 0) >= threshold
+    )
   }
-  for(const t of tiles)draw(t)
-  // Dyadic alignment means that a coarser neighbour on a side also
-  // reaches its first corner. Include the four diagonals explicitly.
-  function steep(t:T){
-    const n=1<<t.level,k=first(t),last=k+n*width
-    const threshold=t.level+2
-    return (grid[k-width-1]?.level??0)>=threshold||
-      (grid[k-width]?.level??0)>=threshold||
-      (grid[k-width+n]?.level??0)>=threshold||
-      (grid[k-1]?.level??0)>=threshold||
-      (grid[k+n]?.level??0)>=threshold||
-      (grid[last-1]?.level??0)>=threshold||
-      (grid[last]?.level??0)>=threshold||
-      (grid[last+n]?.level??0)>=threshold
-  }
-  let drawn:Set<T>|undefined,again=true
-  while(again){
-    again=false
-    for(const t of drawn??tiles){
-      if(t.level>=limit-1||grid[first(t)]!==t||!steep(t))continue
-      const parent=loaded(t.level+1,t.x>>1,t.z>>1)
-      if(!parent)continue
-      drawn??=new Set(tiles)
-      const n=1<<parent.level
-      let k=first(parent)
-      for(let j=0;j<n;j++,k+=width)
-        for(let i=k;i<k+n;i++)if(grid[i])drawn.delete(grid[i]!)
+  let drawn: Set<T> | undefined, again = true
+  while (again) {
+    again = false
+    for (const t of drawn ?? tiles) {
+      if (t.level >= limit - 1 || at(t.x << t.level, t.z << t.level) !== t || !steep(t)) continue
+      const parent = loaded(t.level + 1, t.x >> 1, t.z >> 1)
+      if (!parent) continue
+      drawn ??= new Set(tiles)
+      for (const piece of drawn) {
+        const d = parent.level - piece.level
+        if (d > 0 && piece.x >> d === parent.x && piece.z >> d === parent.z) drawn.delete(piece)
+      }
       drawn.add(parent)
       draw(parent)
-      again=true
+      again = true
     }
   }
-  return drawn?[...drawn]:tiles
+  return drawn ? [...drawn] : tiles
 }
 
 /** Unpack the ground that the contact lattice sent for one tile. */

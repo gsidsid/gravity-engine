@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fall } from './curve.ts'
-import { cell, quads, decode } from './tile.ts'
+import { cell, quads, decode, surveyLevel } from './tile.ts'
 import { patchHeight, project, transitions, writeHeights } from './morph.ts'
 
 const side = quads + 1
@@ -228,4 +228,33 @@ test('the landing patch follows the moving terrain only in its outer ring', () =
     close(patchHeight(180, outside, 90, 294, bounds), 180)
     close(patchHeight(180, outside, 0, 384, bounds), 180)
   }
+})
+
+test('a port projects all four roots at their own coordinates and never reads past a contact tile', () => {
+  const level = surveyLevel(true), track = transitions(level)
+  const relief = (x, z) => 200 + x * 0.0006 + z * 0.0004
+  const roots = [-1, 0].flatMap((x) => [-1, 0].map((z) => tile(level, x, z, relief)))
+  track.choose(roots)
+  const children = roots.map((root) => split(root, () => 15))
+  track.choose(children.flat())
+  for (const [i, family] of children.entries())
+    for (const child of family)
+      assert.deepEqual(
+        track.shown.get(child).heights,
+        project(child, roots[i], roots[i].heights),
+      )
+  track.dispose()
+
+  const left = tile(0, -1, 193, relief)
+  const right = tile(level, 0, 0, relief)
+  const gap = transitions(level)
+  gap.choose([left, right])
+  const h = gap.shown.get(left).heights
+  assert.ok(h.every(Number.isFinite))
+  for (let j = 0; j <= quads; j++) {
+    const z = (left.z * quads + j) * cell
+    const frac = z / (cell << level) % 1
+    close(h[j * side + quads], relief(0, z) - fall(cell << level) * frac * (1 - frac))
+  }
+  gap.dispose()
 })

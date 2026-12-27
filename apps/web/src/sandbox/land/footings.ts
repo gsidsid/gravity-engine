@@ -5,19 +5,20 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
-import { below, chart, corner, height, slotting, span, width } from './footing'
-import { quads, type TileKey } from './tile'
+import { below, chart, corner, slotting, width } from './footing'
+import { quads, surveyLevel, type TileKey } from './tile'
 
 /** A tile with its heights, row by row. */
 export type Drawn = TileKey & { heights: Float32Array; source?: [number, number] }
 export type Footings = ReturnType<typeof footings>
 /** The heights that plants and stones stand on, 12 MB on the graphics card. */
-export function footings(scene: Scene) {
+export function footings(scene: Scene, port = false) {
+  const span = 2 << surveyLevel(port)
   const engine = scene.getEngine() as Engine
   const texture = RawTexture.CreateRTexture(
     null as never,
     width,
-    height,
+    below + span,
     scene,
     false,
     false,
