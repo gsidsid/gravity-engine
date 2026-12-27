@@ -7,6 +7,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { grain } from '../src/sandbox/simulation/survey.ts'
 import { inSight, sight } from '../src/sandbox/land/footprint.ts'
 import { gravelBed, litterTexels, strew } from '../src/sandbox/land/gravel.ts'
 import {
@@ -87,8 +88,8 @@ test('only a glacier needs 512 m roots, including ice on a non-polar chart', () 
   const icy = iceFields(chart)
   assert.ok(icy(-3, -3) && icy(-2, -2))
   assert.ok(!icy(0, 0))
-  const cover = new Uint8Array(9 * 24)
-  cover[4 * 24 + 17] = 255
+  const cover = new Uint8Array(9 * grain)
+  cover[4 * grain + 17] = 255
   const fine = iceFields({ ...chart, at: [1910, -900], seat: { step: 8, heights: new Float32Array(9), cover } })
   assert.ok(fine(3, -2))
 })
