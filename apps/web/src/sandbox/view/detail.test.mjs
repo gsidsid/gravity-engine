@@ -35,12 +35,17 @@ test('a thing goes by its size on the screen', () => {
   }
 })
 
-test('zoom brings detail back, a finer screen costs nothing', () => {
+test('the output lens controls detail through zoom, Retina and a hidden tab', () => {
   const wide = reach(1)
   look(0.4, 1080)
   assert.ok(reach(1) > 2 * wide)
   look(0.8, 2160)
-  near(reach(1), wide)
+  near(reach(1), 2 * wide)
+  look(0.8, 0)
+  look(0, 720)
+  look(3.2, 720)
+  look(NaN, 720)
+  near(reach(1), 2 * wide)
   look(0.8, 540)
   near(reach(1), wide / 2)
 })

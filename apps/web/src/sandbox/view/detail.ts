@@ -12,21 +12,23 @@ export const fading = { from: 4, to: 2 } as const
 /** One form hands over to the next while its size falls from this many times
  * the limit to the limit. */
 const blend = 1.5
-/** The picture has at most this many lines when sizes are counted, so that a
- * finer screen doesn't cost more triangles. */
-const lines = 1080
+// This is a single engineering budget, not a renderer mode. It does not
+// track frame time, supersampling, temporal jitter or internal framebuffer size.
+export const flightSharpness = 1 / 3
 
 const lens = {
   /** Angle of one pixel. */
-  pixel: (2 * Math.tan(0.4)) / lines,
+  pixel: (2 * Math.tan(0.4)) / 1080,
   /** 1 follows the sizes above. Half of it lets everything go at twice the size,
    * and so at half the distance. */
-  sharpness: 1 / 3,
+  sharpness: flightSharpness,
 }
 
 /** Tell the rule about the lens, once a frame. `fov` is the whole vertical angle. */
 export function look(fov: number, height: number) {
-  lens.pixel = (2 * Math.tan(fov / 2)) / Math.min(lines, Math.max(1, height))
+  // A zero-size canvas during a tab move must not evict a whole world.
+  if (Number.isFinite(height) && height > 0 && fov > 0 && fov < Math.PI)
+    lens.pixel = (2 * Math.tan(fov / 2)) / height
 }
 /** The one setting for slower and faster machines. */
 export function sharpen(sharpness: number) {
@@ -37,7 +39,8 @@ export const sharpness = () => lens.sharpness
 
 export const seen = () => ({ ...lens })
 export function adopt(other: ReturnType<typeof seen>) {
-  Object.assign(lens, other)
+  if (other.pixel > 0 && Number.isFinite(other.pixel)) lens.pixel = other.pixel
+  sharpen(other.sharpness)
 }
 
 /** Angle that counts as one pixel, with the setting in it. Shaders get this number. */
@@ -55,8 +58,16 @@ function smooth(low: number, high: number, x: number) {
   return t * t * (3 - 2 * t)
 }
 
+/** Identical threshold on either side of a handover. Use an interval
+ * [low,high) for each form, so adjacent forms never both reject a pixel. */
+export const detailMask = `
+float detailThreshold(vec2 pixel){
+  return fract(52.982*fract(dot(floor(pixel),vec2(.06711056,.00583715))));
+}
+`
+
 /** The same for shaders. `detailGrain` holds `grain()`, see `follow`. */
-export const detailGLSL = `
+export const detailGLSL = detailMask + `
 uniform float detailGrain;
 float covers(float size,float away){return size/max(1e-6,away*detailGrain);}
 float stays(float size,float away){return smoothstep(${fading.to.toFixed(1)},${fading.from.toFixed(1)},covers(size,away));}
@@ -79,11 +90,11 @@ export type Form = { name: string; until: number }
 /** Forms from near to far, and what stands there after the last one.
  * `const van = chain('van', [{ name: 'full', until: 40 }, { name: 'box', until: 2 }], 'nothing: too small')` */
 export function chain(name: string, forms: readonly Form[], after: string) {
-  if (!forms.length || !after) throw new Error(name + ' needs a form and something that follows it')
+  if (!forms.length || !after.trim()) throw new Error(name + ' needs a form and something that follows it')
   forms.forEach((f, i) => {
     // Each has to stand alone for a while between two blends.
     const room = i === forms.length - 1 ? fading.from : f.until * blend
-    if (!(f.until > 0) || (i && forms[i - 1].until < room))
+    if (!f.name.trim() || !Number.isFinite(f.until) || !(f.until > 0) || (i && forms[i - 1].until < room))
       throw new Error(`${name}: ${f.name} must be drawn to a much smaller size than the form before it`)
   })
   const last = forms[forms.length - 1]
@@ -105,6 +116,15 @@ export function chain(name: string, forms: readonly Form[], after: string) {
       k ? reach(size, forms[k - 1].until * (mixed ? blend : 1)) : 0,
       reach(size, forms[k].until),
     ],
+    /** Complementary coverage for the material. Return the empty
+     * interval for an absent form. No allocation on the per-instance path. */
+    bounds(k: number, size: number, distance: number, out: Float32Array) {
+      const px = covers(size, distance)
+      const held = (i: number) => smooth(forms[i].until, forms[i].until * blend, px)
+      out[0] = k ? held(k - 1) : 0
+      out[1] = k === forms.length - 1 ? smooth(fading.to, fading.from, px) : held(k)
+      return out
+    },
     /** How much of a form is there, 0 to 1. The last one fades out, and before
      * that all shares together make 1. Shaders have `holds` for it. */
     share(k: number, size: number, distance: number) {

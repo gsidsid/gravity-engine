@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  root: string, out: string, native: flag, rays: flag, stages: flag, fullTrace: flag,
+  root: string, out: string, sharpness: string, native: flag, rays: flag, stages: flag, fullTrace: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
@@ -83,6 +83,11 @@ const fixture = {
         code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,')
         break
       case 'view/scene.ts':
+        if(values.sharpness){
+          const scale=Number(values.sharpness)
+          assert(Number.isFinite(scale)&&scale>=.1&&scale<=4)
+          code=replace(code,' sharpen(flightSharpness)',' sharpen('+scale+')')
+        }
         code=replace(code,'const render=()=>{', 'const render=()=>{ if(globalThis.__holdFlight) return;')
         code="import {directionOn as auditUp,vectorOn as auditVector} from '../simulation/stations'\n"+code
         if(plans)code="import * as auditSites from '../simulation/sites'\nimport * as auditCity from '../urban/chart'\n"+code
