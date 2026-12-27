@@ -41,8 +41,15 @@ export function airportExpress(book:Book,theme:PortTheme) {
     for(let i=0;i<sections-2;i++)interline(stationFrame(d.g,x+32+64*i,y,z),theme,d.lod,4)
     for(const seat of wells)interlinePier(stationFrame(d.g,x+seat,y,z),theme,d.lod,4,depth)
   })
+  const centre=end-64,street=y-depth
   const head:Volume[]=[
-    interval(shield,end,z-43,z+43,y-depth,y),
+    // The full station footprint remains reserved for foundations. At
+    // street level a pedestrian can enter from either bank, walk through
+    // the lobby, or turn into either island lift without crossing a wall.
+    interval(shield,end,z-43,z+43,street-.3,street),
+    interval(shield,end,z-43,z+43,street+3.2,y),
+    interval(shield,centre-21,z-43,z+43,street,street+3.2),
+    interval(centre+21,end,z-43,z+43,street,street+3.2),
     interval(shield,end,z-43,z+43,y+7.01,y+68),
     interval(shield+1.9,end-2,z-5.25,z+5.25,y-.5,y+1.45),
     interval(shield+36,shield+43,z-3.18,z+3.18,y+1,y+8),
@@ -52,6 +59,9 @@ export function airportExpress(book:Book,theme:PortTheme) {
   for(const a of [14,64,114])head.push(interval(shield+a-1,shield+a+1,z-3,z+3,y+4.9,y+8))
   for(const side of [-1,1]){
     const edge=z+side*28.02
+    const a=centre+side*12.85
+    head.push(interval(a-8.15,a+8.15,z-43,z-1.25,street,street+3.2),
+      interval(a-8.15,a+8.15,z+1.25,z+43,street,street+3.2))
     head.push(interval(shield,end,edge-14.98,edge+14.98,y-2,y+10))
   }
   book('P1 city transfer',head,d=>{

@@ -7,6 +7,7 @@ import { eccentricity as shift, type Span } from './survey'
 import { offset, type Mark } from './alignment'
 import { elevation, grade, halfWidth, side } from './grade'
 import { warren } from './warren'
+import { radialCut } from '../mobility/interlock.ts'
 
 const tar=metal.asphalt(0x383d40)
 const track=metal.wheelpath(0x34393c)
@@ -126,7 +127,34 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
       for(const sign of sides){
         const outward=mul(width,sign),inward=mul(width,-sign)
         const exit=sign<0&&a.opening
-        if(!exit){
+        const gap=radialCut(a,sign)
+        if(gap){
+          // A1 cuts a single shoulder. Keep the full surveyed tar face
+          // and the opposite rail. The mitres follow each original end
+          // section, including where the opening crosses several spans.
+          const at=(f:number,z:number,h:number):V=>{
+            const p=cut(a,sign*z,h),q=cut(end,sign*z,h)
+            return add(p,mul(sub(q,p),f))
+          }
+          for(const [l,r] of [[0,gap.from],[gap.to,1]]){
+            if(r-l<1e-8)continue
+            const course=(m:Coating,u:number,h:number,v:number,k:number,n:V)=>
+              surface(g,m,at(l,u,h),at(r,u,h),at(r,v,k),at(l,v,k),n)
+            course(t.rib,5.96,0,6.084,1.276,inward)
+            course(t.frame,6.084,1.276,6.4,1.276,Y)
+            course(t.flank,6.4,1.276,6.4,-.64,outward)
+            if(lod)course(black,5.983,.44,6.027,.9,inward)
+            mark(sign<0?stripe:yellow,l*a.length,.012,sign<0?-5.786:5.665,(r-l)*a.length,.121)
+          }
+          const cap=(f:number,d:number)=>{
+            const n:V=[a.dx*d,0,a.dz*d]
+            b.face([at(f,5.96,0),at(f,6.084,1.276),at(f,6.4,1.276),at(f,6.4,0)],t.frame,n)
+          }
+          if(gap.first)cap(gap.from,1)
+          if(gap.last)cap(gap.to,-1)
+          surface(g,t.flank,at(gap.from,6.4,0),at(gap.to,6.4,0),
+            at(gap.to,6.4,-.64),at(gap.from,6.4,-.64),outward)
+        }else if(!exit){
           face(t.rib,sign*5.96,0,sign*6.084,1.276,inward)
           face(t.frame,sign*6.084,1.276,sign*6.4,1.276)
           face(t.flank,sign*6.4,1.276,sign*6.4,-.64,outward)
@@ -140,11 +168,12 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
         const count=Math.max(1,Math.round(a.length/12)),step=a.length/count
         for(let i=0;i<count;i++)mark(stripe,(i+.35)*step,.012,sign*1.88-.069,.3*step,.138)
         if(!exit){
-          face(black,sign*5.983,.44,sign*6.027,.9,inward)
+          if(!gap)face(black,sign*5.983,.44,sign*6.027,.9,inward)
           if(fine){
             const every=Math.max(1,Math.round(a.length/7))
             for(let i=0;i<every;i++){
               const f=(i+.5)/every,p=cut(a,sign*6.01,.829),q=cut(end,sign*6.01,.829)
+              if(gap&&f>=gap.from-.51/a.length&&f<=gap.to+.51/a.length)continue
               const c=add(p,mul(sub(q,p),f))
               b.box(zinc,c,[.61,.184,.16],0,[[a.dx,0,a.dz],Y,width])
               b.box(studs,add(c,mul(inward,.083)),[.28,.084,.05],0,[[a.dx,0,a.dz],Y,width])

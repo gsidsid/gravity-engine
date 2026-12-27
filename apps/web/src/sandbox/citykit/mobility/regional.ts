@@ -6,9 +6,12 @@ import { place, type Prototype, type Streets } from '../../urban/batches'
 import { interline } from '../interline'
 import { bay } from '../interline/bay'
 import { interlinePier } from '../interline/piers'
+import { forecourt } from '../transfers/forecourt'
 import { approach } from '../transfers/approach'
 import { transfer } from '../transfers'
 import { lines, localPoint, pointOn } from './lines'
+import { airport } from './arterial'
+import { junctions } from './highway'
 import { sections } from './survey'
 
 export type Stock=(distance:number)=>Prototype
@@ -34,11 +37,13 @@ export function supplies(streets:Streets) {
 export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
   const stock=supplies(streets)
   const matrix=new Float32Array(16)
-  const services=lines(city).map(line=>{
+  const motorway=airport(city)
+  const install=junctions(motorway,theme,streets,stock)
+  const services=[...lines(city),...motorway.roads].map(line=>{
     const {dx,dz,length,mode,profile,level}=line
     const deck=stock('chord '+mode,(g,l)=>interline(g,theme,l,mode))
     const path=sections(line)
-    const terminals=[0,1].map(end=>{
+    const terminals=line.from<0?[]:[0,1].map(end=>{
       const [x,y,z]=pointOn(line,end*length)
       const w=city.wards[end?line.to:line.from]
       const [hx,hz]=localPoint(w,-59,-40)
@@ -47,6 +52,7 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
       const hall=stock('ticket office '+[line.purpose,mode,end],(g,l)=>{
         transfer(g,theme,l,purpose)
         approach(g,theme,l,line.purpose,mode,end)
+        forecourt(g,theme,l,line.purpose,mode,end)
       })
       const shaft=stock('exchange '+mode+'/'+height,(g,l)=>bay(g,theme,l,mode,height))
       return {x,y,z,hx,hz,w,hall,shaft,height,sign}
@@ -60,6 +66,7 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
     return {line,dx,dz,deck,path,terminals,supports}
   })
   return (eye:Eye)=>{
+    install(eye)
     for(const {line,dx,dz,deck,path,terminals,supports} of services){
       const {x,z,length}=line
       const relative=(eye.x-x)*dx+(eye.z-z)*dz
@@ -71,7 +78,7 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
           const distance=Math.hypot(x-eye.x,z-eye.z,Math.max(0,eye.y-y,w[4]-eye.y))
           streets.stand(shaft(distance),x,y,z,sign*dx,-sign*dz)
         }
-        if(streets.visible(hx,w[4]+21,hz,56))
+        if(streets.visible(hx,w[4]+21,hz,70))
           streets.stand(hall(Math.hypot(hx-eye.x,hz-eye.z,w[4]-eye.y)),hx,w[4],hz,w[6],w[7])
       }
       for(const p of supports){
