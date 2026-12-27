@@ -1,5 +1,5 @@
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
-import { VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
@@ -22,16 +22,25 @@ import {
   quads,
   stepped,
   tileIndices,
+  tileLattice,
   surveyLevel,
   type Covers,
   type TileData,
   type TileKey,
 } from './tile'
 
-/** Position and UV are five floats, the other twelve attributes four bytes each.
- * Include all four fade channels. Excavated grids have their own index buffers.
- * Leave room for the live view before reserving any projected families. */
-const vertexBytes = 5 * 4 + 12 * 4,
+// Babylon attempts to rebuild each geometry's buffers on context restore.
+// All the regular geometries borrow this one buffer. Recreate it only once
+// in the same handler as the shared index buffer.
+class Lattice extends Buffer {
+  override _rebuild() {}
+  restore() { super._rebuild() }
+}
+
+/** UV and twelve packed channels including the four fade channels.
+ * Clipped grids have their own positions and indices. */
+const surfaceBytes = 2 * 4 + 12 * 4,
+  positionBytes = 3 * 4,
   budget = 160 * 1024 * 1024,
   reserve = 128
 /** The shader lowers far ground. A box must hold it wherever the ship is. */
@@ -89,8 +98,9 @@ export function createTiles(
   const top = surveyLevel(survey?.port)
   const engine = scene.getEngine()
   const indices = tileIndices()
-  const tileBytes = vertexBytes * corners
-  let gpuBytes = indices.byteLength, resident = 0
+  const grid = ledger?.texture ? new Lattice(engine, tileLattice(), false, 3) : undefined
+  const tileBytes = (surfaceBytes + (grid ? 0 : positionBytes)) * corners
+  let gpuBytes = indices.byteLength + (grid ? corners * positionBytes : 0), resident = 0
   let index = engine.createIndexBuffer(indices)
   const nodes = new Map<string, Node>()
   const morph = transitions<Node>(top)
@@ -154,7 +164,7 @@ export function createTiles(
     const effect = material.getEffect(),
       n = byMesh.get(mesh)
     if (!effect) return
-    const source = n && !n.position && n.drawn?.heights !== n.heights ? n.drawn?.source : undefined
+    const source = n && !n.position ? n.drawn?.source : undefined
     effect.setFloat2?.('surfaceAt', source?.[0] ?? -1, source?.[1] ?? -1)
     if (!n?.border) return void effect.setFloat4('eased', 0, 0, 0, 0)
     const [a, b, c, d] = n.border
@@ -241,7 +251,9 @@ export function createTiles(
     n.high = d.high
     const hole = open(n, d)
     const count = hole?.columns.position ? hole.columns.position.length / 3 : corners
-    const cost = hole && !hole.indices.length ? 0 : count * vertexBytes + (hole?.indices.byteLength ?? 0)
+    const cost = hole
+      ? hole.indices.length ? count * (surfaceBytes + positionBytes) + hole.indices.byteLength : 0
+      : tileBytes
     // Responses can arrive between frames. Reserve their actual cost
     // (including clipped triangles) before allocating any graphics buffers.
     if (gpuBytes + cost > budget) {
@@ -290,11 +302,13 @@ export function createTiles(
     // renderer alone owns the mutable copy used for geometry transitions.
     // An ordinary grid renders straight from the shared height texture.
     // A cut through a foundation has extra, non-lattice vertices.
-    if (hole || !ledger?.texture) n.position = position.slice()
-    shape.setVerticesBuffer(
-      new VertexBuffer(engine, n.position ?? position, 'position', { updatable: !!n.position }),
-      count,
-    )
+    if (!hole && grid) {
+      // This view does not own the buffer. Evicting a tile must not free it.
+      shape.setVerticesBuffer(new VertexBuffer(engine, grid, 'position', { size: 3 }), count)
+    } else {
+      n.position = position.slice()
+      shape.setVerticesBuffer(new VertexBuffer(engine, n.position, 'position', { updatable: true }), count)
+    }
     shape.setVerticesBuffer(
       new VertexBuffer(engine, exposure(position), 'uv', { updatable: false }),
       count,
@@ -648,6 +662,7 @@ export function createTiles(
   // Babylon restores raw CPU indices itself. For setIndexBuffer it rebuilds
   // an empty placeholder, so replace it with one shared grid on restoration.
   const restored = engine.onContextRestoredObservable.add(() => {
+    grid?.restore()
     const lost = index
     index = engine.createIndexBuffer(indices)
     for (const n of nodes.values()) {
@@ -705,6 +720,7 @@ export function createTiles(
       wanted.length = plan.length = later.length = 0
       covered = focused = false
       waiting = prefetch = 0
+      grid?.dispose()
       engine._releaseBuffer(index)
       gpuBytes = 0
       material.onBindObservable.remove(bound)

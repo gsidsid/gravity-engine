@@ -8,7 +8,8 @@ import { cell, quads, surveyLevel } from './tile.ts'
 const side = quads + 1
 /** Tiles in one row of the texture, and rows of tiles. */
 export const across = 32,
-  down = 20
+  // At 56 bytes per vertex the 160 MiB budget fits 668 complete grids.
+  down = 21
 export const slots = across * down
 /** Cells of the finest level along one side of the whole ground. */
 export const span = 2 << surveyLevel()

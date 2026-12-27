@@ -6,7 +6,7 @@ import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
-import { morphGLSL, quads, skirt } from './tile'
+import { morphGLSL, quads } from './tile'
 import { footing } from './footing'
 import { rimWidth } from './morph'
 import { crag } from './crag'
@@ -57,9 +57,8 @@ void main(){
   // Reuse the exact elevations already sent for plants. The regular grid
   // needs no second position upload. Excavated vertices use the CPU path.
   if(surfaceAt.x>=0.){
-    vec2 q=round((position.xz-tileAt.xy)*(${quads}.0/tileAt.z));
-    vertex.y=texelFetch(terrain,ivec2(surfaceAt+q),0).r;
-    if(gl_VertexID>=${(quads + 1) ** 2})vertex.y-=tileAt.z*${skirt / quads};
+    vertex.xz=tileAt.xy+position.xz*(tileAt.z/${quads}.0);
+    vertex.y=texelFetch(terrain,ivec2(surfaceAt+position.xz),0).r+position.y*(tileAt.z/${quads}.0);
   }
 #elif defined(CONTACT_GROUND)
   // Keep the 25 cm landing footprint untouched, even when the outer edge
@@ -77,7 +76,7 @@ void main(){
   // The tile sinks away below it, from its first corner inside that rim on. To
   // cut it out in the pixels would cost far more: a graphics chip can't tell
   // what hides what while a shader may still drop a pixel.
-  vec2 inside=min(position.xz-aperture.xy,aperture.zw-position.xz);
+  vec2 inside=min(vertex.xz-aperture.xy,aperture.zw-vertex.xz);
   sunk.y-=clamp(2.*(min(inside.x,inside.y)-tileAt.z/${quads.toFixed(1)}),0.,40.);
 #endif
 #ifdef SHORE
@@ -108,7 +107,7 @@ void main(){
   // A tile takes on the covers and slopes of the coarser one before they meet.
   float far_=coarser(255.*farState.w,length(cameraPosition-(world*vec4(vertex,1.)).xyz));
   // It does the same for a moment when it is new, and beside one that still loads.
-  vec2 across=clamp((position.xz-tileAt.xy)/max(1.,tileAt.z),0.,1.);
+  vec2 across=clamp((vertex.xz-tileAt.xy)/max(1.,tileAt.z),0.,1.);
   far_=max(far_,mix(mix(eased.x,eased.y,across.x),mix(eased.z,eased.w,across.x),across.y));
   side=mix(side,farNormal,far_);green=mix(green,farPasture,far_);dry=mix(dry,farArid,far_);
   biome.x=mix(biome.x,farState.x,far_);lasting.yz=mix(lasting.yz,farState.yz,far_);

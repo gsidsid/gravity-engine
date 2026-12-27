@@ -9,7 +9,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { soilBytes } from '../simulation/survey.ts'
 import { bed } from '../berths/foundations.ts'
 import { row, side, stride } from './rubble.ts'
-import { cell, corners, decode, detail, quads, top } from './tile.ts'
+import { cell, corners, decode, detail, quads, top, surveyLevel } from './tile.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -20,6 +20,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
+const { footings } = await import('./footings.ts')
 const { createTiles } = await import('./tiles.ts')
 const { createBoulders } = await import('./boulders.ts')
 hooks.deregister()
@@ -128,7 +129,7 @@ const id = (k) => [k.level, k.x, k.z].join(':')
 const parent = (k) => id({ level: k.level + 1, x: k.x >> 1, z: k.z >> 1 })
 
 // Give each level a distinct elevation to expose any premature change of surface.
-const packed = Array.from({ length: top + 1 }, (_, level) => {
+const packed = Array.from({ length: surveyLevel(true) + 1 }, (_, level) => {
   const n = (quads + 1) ** 2
   const bytes = new Uint8Array(12 + (24 + soilBytes) * n)
   const view = new DataView(bytes.buffer)
@@ -138,11 +139,15 @@ const packed = Array.from({ length: top + 1 }, (_, level) => {
 })
 const sample = (key) => decode(packed[key.level], key, () => 0)
 
-function replay(t, cuts = [], ledger, terrain = sample) {
+function replay(t, cuts = [], ledger, terrain = sample, survey) {
   const engine = new NullEngine()
   const scene = new Scene(engine)
   const root = new TransformNode('terrain', scene)
   const material = new StandardMaterial('terrain', scene)
+  if (ledger === 'atlas') {
+    engine.updateTextureData = () => {}
+    ledger = footings(scene, survey?.port)
+  }
   const requested = [],
     queue = []
   const tiles = createTiles(
@@ -161,6 +166,7 @@ function replay(t, cuts = [], ledger, terrain = sample) {
     },
     cuts,
     ledger,
+    survey,
   )
   const eye = new Vector3(32, 410, 96)
   const answer = (k) => {
@@ -171,7 +177,7 @@ function replay(t, cuts = [], ledger, terrain = sample) {
   }
   function coverage() {
     // No gaps or overlaps, including after a large jump or a delayed sibling.
-    const width = 2 << top
+    const width = 2 << surveyLevel(survey?.port)
     const mask = new Uint8Array(width * width)
     for (const mesh of scene.meshes) {
       if (!mesh.isEnabled()) continue
@@ -538,4 +544,71 @@ test('moving grids use the same elevations as plants without reuploading vertex 
   const b = sample()
   assert.ok(a > b && b > 180 + child.level * 8)
   assert.equal(uploads, 0)
+})
+
+test('all regular grids borrow one exact lattice, including skirts and restoration', (t) => {
+  const { tiles, queue, scene, eye, answer, engine } = replay(t, [], 'atlas')
+  tiles.update(eye)
+  const roots = queue.filter((k) => k.level === top)
+  roots.forEach(answer)
+  tiles.update(eye)
+  const positions = () => scene.meshes.map((m) => m.getVertexBuffer('position'))
+  const grid = positions()[0].getData()
+  for (const k of roots) {
+    const step = cell * 2 ** k.level
+    const d = sample(k).position
+    for (let i = 0; i < grid.length; i += 3) {
+      assert.equal((k.x * quads + grid[i]) * step, d[i])
+      assert.equal(180 + 8 * k.level + grid[i + 1] * step, d[i + 1])
+      assert.equal((k.z * quads + grid[i + 2]) * step, d[i + 2])
+    }
+  }
+  const original = positions()[0].getBuffer()
+  assert.ok(original && positions().every((p) => p.getBuffer() === original))
+  for (const mesh of scene.meshes) mesh.geometry._rebuild()
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  const restored = positions()[0].getBuffer()
+  assert.notEqual(restored, original)
+  assert.ok(restored && positions().every((p) => p.getBuffer() === restored))
+  const release = engine._releaseBuffer.bind(engine)
+  let frees = 0
+  t.mock.method(engine, '_releaseBuffer', (b) => {
+    if (b === restored) frees++
+    return release(b)
+  })
+  tiles.dispose()
+  assert.equal(frees, 1)
+})
+
+test('a stationary port view finishes without requesting the same full-budget packets forever', (t) => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = { port: true, axis: new Float64Array([-32, 32]), vertices: new Float32Array(16) }
+  const { tiles, eye, answer, queue, requested, coverage } = replay(t, [], 'atlas', sample, survey)
+  // The F1 chase camera while hovering, then a low orbit across distant suburbs.
+  for (const [x, y, z] of [[844, 586, -2098], [6, 185, 20], [9124, 218, -12808], [-56000, 205, 68500]]) {
+    eye.set(x, y, z)
+    let stable = 0
+    for (let i = 0; i < 156 && stable < 3; i++) {
+      now += 50
+      tiles.update(eye)
+      for (const key of queue.slice()) answer(key)
+      const state = tiles.stats
+      assert.ok(state.gpuBytes <= 160 * 1024 * 1024)
+      stable = state.settled && !state.moving && !state.waiting ? stable + 1 : 0
+    }
+    assert.equal(stable, 3, 'blocked at ' + [x, y, z] + ': ' + JSON.stringify(tiles.stats))
+    // Reducing the split radius can meet the budget but collapse the
+    // neighbour chain keeping the sharp ground in front of the ship.
+    assert.ok(tiles.stats.shown >= 350)
+    coverage()
+    const count = requested.length
+    for (let i = 0; i < 30; i++) {
+      now += 50
+      tiles.update(eye)
+    }
+    assert.equal(requested.length, count)
+    assert.ok(tiles.stats.focused, 'not focused at ' + [x, y, z] + JSON.stringify(tiles.stats))
+    t.diagnostic(JSON.stringify({ x, z, count, ...tiles.stats }))
+  }
 })

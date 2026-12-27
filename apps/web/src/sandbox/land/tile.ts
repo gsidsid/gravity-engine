@@ -53,6 +53,21 @@ function rim(k: number) {
   return e === 0 ? i : e === 1 ? i * side + quads : e === 2 ? side * side - 1 - i : (quads - i) * side
 }
 
+// One lattice for every regular tile in the scene. The Y component
+// holds only the skirt offset in cells. All surveyed heights are read
+// from the same texture that the vegetation and stones already use.
+export function tileLattice() {
+  const grid = new Float32Array(3 * corners)
+  for (let i = 0; i < corners; i++) {
+    const edge = i >= side * side
+    const k = edge ? rim(i - side * side) : i
+    grid[3 * i] = k % side
+    grid[3 * i + 1] = edge ? -skirt : 0
+    grid[3 * i + 2] = Math.floor(k / side)
+  }
+  return grid
+}
+
 /** The survey axes are irregular, but the tile lattice repeats the same
  * column and row coordinates. Search each axis just once per grid line.
  * Extra vertices introduced by excavation have individual coordinates. */

@@ -46,7 +46,8 @@ const side = quads + 1,
 const allowance = 160 * 1024 * 1024;
 const rating = equipment("kestrel").airControl.disengageAboveMps;
 const key = (t) => [t.level, t.x, t.z].join(":");
-const vertexBytes = corners * (3 * 4 + 2 * 4 + 12 * 4);
+const vertexBytes = corners * (2 * 4 + 12 * 4);
+const gridBytes = corners * 3 * 4;
 const indexBytes = tileIndices().byteLength;
 
 // Shared dyadic points have identical elevations. The three frequencies
@@ -188,7 +189,7 @@ function replay(t, packets, samples, survey, cold = false) {
   const cover = new Array(span * span);
   const resident = () => {
     const bytes = tiles.stats.gpuBytes;
-    assert.equal(bytes, indexBytes + scene.meshes.length * vertexBytes);
+    assert.equal(bytes, indexBytes + gridBytes + scene.meshes.length * vertexBytes);
     out.peakBytes = Math.max(out.peakBytes, bytes);
     out.peakMeshes = Math.max(out.peakMeshes, scene.meshes.length);
   };
@@ -227,12 +228,9 @@ function replay(t, packets, samples, survey, cold = false) {
         n.source[1],
       );
       material.onBindObservable.notifyObservers(mesh);
-      if (source !== undefined) assert.equal(source, slot);
+      assert.equal(source, slot);
       const k = (frame * 1223) % count;
-      const y =
-        source === undefined
-          ? mesh.getVertexBuffer("position").getData()[3 * k + 1]
-          : slots.get(slot)[k];
+      const y = slots.get(slot)[k];
       assert.equal(
         y,
         n.heights[k],
