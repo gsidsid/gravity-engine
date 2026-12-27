@@ -61,8 +61,10 @@ jobs:
       - name: Check what changed
         run: tools/ci.sh changed "$BASE"
 
-  # Into the cockpit and out, a climb and a landing, without a graphics card.
+  # Into the cockpit and out, a climb and the start of a landing, without a
+  # graphics card. The client job of ci.yml flies the landings to the ground.
   flight:
+    name: flight, without touchdown
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
