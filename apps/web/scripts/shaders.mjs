@@ -9,6 +9,8 @@ const server = await createServer({ configFile: false, root: process.cwd(), serv
 const L = '/src/sandbox/light/'
 const drifts = await server.ssrLoadModule(L + 'drifts.ts'), snow = await server.ssrLoadModule(L + 'snow.ts'), rain = await server.ssrLoadModule(L + 'rain.ts')
 const lawn = await server.ssrLoadModule('/src/sandbox/genesis/lawn.ts')
+// The planet's curve, as the game hands it to everything on the ground.
+const bend = (await server.ssrLoadModule('/src/sandbox/land/curve.ts')).bend().replace('#define ', '')
 const low = []
 {
   const growth = await server.ssrLoadModule(L + 'growth.ts')
@@ -23,12 +25,20 @@ const low = []
     if (made.vertexSource === plain.vertexSource) throw Error('No snow on ' + name)
     low.push([name, made])
   }
+  // The trees in all their forms. An edit that no longer fits is only logged.
+  const [far, spray, leaf, meadow] = await Promise.all(['farview', 'spray', 'leafview', 'stock'].map((n) => server.ssrLoadModule(`/src/sandbox/genesis/${n}.ts`)))
+  const say = console.error
+  console.error = (fault) => { throw fault }
+  const wood = far.burden(spray.sprays(growth.boughs({ vertexSource: trees.treeVertex, fragmentSource: trees.treeFragment })))
+  low.push(['near wood', wood], ['near leaves', leaf.leaves(8192)(wood)], ['branches', far.limbs(wood)], ['near plants', spray.barkless(wood)], ['meadow plants', meadow.stocked(spray.barkless(wood))])
+  low.push(['crowns', far.crowns(growth.cards({ vertexSource: cards.vertexSource, fragmentSource: cards.fragmentSource }))])
+  console.error = say
 }
 const lit = (await server.ssrLoadModule(L + 'ground.ts')).ground(await server.ssrLoadModule('/src/sandbox/land/ground.ts'))
 // What the renderer does to a material before it compiles it.
 const modern = (s, defines) =>
   v3(defines.map((d) => `#define ${d}\n`).join('') + 'precision highp float;\nprecision highp int;\nprecision highp sampler3D;\nlayout(location=0) out vec4 glFragColor;\n' + s.replace(/\bvarying\b/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace(/texture2D/g, 'texture'))
-const planted = (s) => modern(s.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out'), ['TILED']).replace('layout(location=0) out vec4 glFragColor;\n', '')
+const planted = (s) => modern(s.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out'), ['TILED', bend]).replace('layout(location=0) out vec4 glFragColor;\n', '')
 const v3 = (s) => '#version 300 es\n' + s
 const jobs = [
   ['drifts vertex', 0, v3(drifts.vertexSource.replace(/attribute/g, 'in').replace(/varying/g, 'out'))],
@@ -45,7 +55,7 @@ const jobs = [
   ...Object.entries({ ...snow, ...rain }).filter(([, s]) => typeof s === 'string' && /void main/.test(s)).map(([k, s]) => [k, 1, v3(s.trimStart())]),
 ]
 await server.close()
-const browser = await chromium.launch({ args: process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER, args: process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
 const page = await browser.newPage()
 const found = await page.evaluate((jobs) => {
   const gl = document.createElement('canvas').getContext('webgl2')
@@ -57,8 +67,11 @@ const found = await page.evaluate((jobs) => {
     const lines = source.split('\n')
     return [name, ok, log, [...log.matchAll(/ERROR: 0:(\d+)/g)].slice(0, 5).map((m) => m[1] + ': ' + lines[m[1] - 1])]
   })
-  const p = gl.createProgram(); gl.attachShader(p, made['drifts vertex']); gl.attachShader(p, made['drifts fragment']); gl.linkProgram(p)
-  r.push(['drifts link', gl.getProgramParameter(p, gl.LINK_STATUS), gl.getProgramInfoLog(p), []])
+  for (const name of Object.keys(made).filter((n) => n.endsWith(' vertex')).map((n) => n.slice(0, -7))) {
+    if (!made[name + ' fragment']) continue
+    const p = gl.createProgram(); gl.attachShader(p, made[name + ' vertex']); gl.attachShader(p, made[name + ' fragment']); gl.linkProgram(p)
+    r.push([name + ' link', gl.getProgramParameter(p, gl.LINK_STATUS), gl.getProgramInfoLog(p), []])
+  }
   return r
 }, jobs)
 for (const [name, ok, log, lines] of found) console.log(ok ? 'ok   ' + name : 'FAIL ' + name + '\n' + log + '\n' + lines.join('\n'))
