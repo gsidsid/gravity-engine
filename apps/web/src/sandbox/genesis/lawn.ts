@@ -16,6 +16,7 @@ import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
+import { fading } from '../view/detail'
 import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
 import { drying } from '../land/sere'
@@ -135,7 +136,14 @@ float profile(float kind,float t,float own){
 }
 void main(){
   vec2 foot=plotAt(place.xy),tile=(world[3].xyz-site).xz;
+#ifdef AFAR
+  // One record draws up to three blades. Those beside the first stand up to half
+  // the way to the next record.
+  float t=position.y,rows=1.,mate=position.z,cast_=6.2831853*fract(turn.z*37.+mate*.382);
+  foot+=min(1.,mate)*(.3+.2*fract(turn.w*51.+mate*.618))*ring.x/64.*vec2(cos(cast_),sin(cast_));
+#else
   float t=position.y,rows=position.z;
+#endif
   // The horizontal distance is a lower bound on range. Reject only ranks
   // outside even the unfaded share, with room for rounding in pow().
   vec2 flatEye=cameraPosition.xz-(tile+foot)-site.xz;
@@ -165,17 +173,24 @@ void main(){
   if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
 #ifdef AFAR
   // As wide as the blades nearby have become, and never less than a pixel. One
-  // that is no taller than a pixel is the colour of the ground.
+  // too low to see is the colour of the ground.
   float grain=ring.w*range;
   float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here)*${f(12 ** 0.16)};
-  here*=smoothstep(1.,3.,size/grain);
+  // Low turf needs more of them to hide the ground.
+  here*=smoothstep(${f(fading.to)},${f(fading.from)},size/grain)*(1.-smoothstep(.75,1.,size*mate/.55));
   if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   float wide=max(turn.y*turn.y*${f(widest)}*12.,1.6*grain)*here;
 #else
   float swell=min(12.,2.24*pow(${f(thinning.most)}/share,.75));
   float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here)*pow(swell,.16),wide=turn.y*turn.y*${f(widest)}*swell*here;
 #endif
-  float way=6.2831853*turn.z;
+#ifdef AFAR
+  size*=1.-.13*mate;
+  float way=6.2831853*fract(turn.z+mate*.31);
+  float faint=clamp(turn.y*turn.y*${f(widest)}*8./(1.6*grain),.2,1.);
+#else
+  float way=6.2831853*turn.z,faint=1.;
+#endif
   vec2 ahead=vec2(cos(way),sin(way))*size;
   float rise=groundAt(base.xz+ahead,tile).x-base.y;
   float under=buried(base,size);
@@ -231,7 +246,8 @@ void main(){
   p+=across*position.x*broad+n*fold*.55*abs(position.x)*broad;
   bladeN=n;bladeS=across*(.25+.5*fold)*-position.x;
   float dead=sat((t-(1.12-1.25*age))*5.)*sat(age*6.);
-  if(kind>.25)dead=sat(.45+dead);
+  // A stalk thinner than a pixel is drawn wider than it is, so it stands out less.
+  if(kind>.25)dead=sat(.45+dead)*faint;
   vec3 straw=vec3(.56,.44,.26)*(.72+.5*fract(own*13.1));
   tone=mix(mix(ink*(.82+.3*t),vec3(.24,.24,.12),.33*(1.-smoothstep(0.,.22,t))),straw,dead);
   if(age>.998)tone=ink;

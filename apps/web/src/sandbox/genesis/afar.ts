@@ -9,6 +9,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { canopyOf } from '../light/canopy'
 import { airflowOf } from '../particles/airflow'
+import { fading, seen } from '../view/detail'
 import { bladeBytes, channels, longest, ringEnd, rings, type Expanse, type Plot } from './pasture'
 
 // Grass beyond the lawn, to where a blade is no taller than a pixel. It grows by
@@ -19,6 +20,8 @@ import { bladeBytes, channels, longest, ringEnd, rings, type Expanse, type Plot 
  * milliseconds of it. */
 const patience = 0.05,
   most = 50
+/** Blades that one record draws, see `farVertex` in lawn.ts. */
+const mates = [0, 1, 2]
 /** Metres to a road below which the space between samples is read more finely. */
 const finer = 4
 
@@ -103,8 +106,11 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     mesh.position.set(p.i * side, 0, p.j * side)
     mesh.material = materials[p.ring]
     mesh.metadata = { skipRadiance: true }
-    mesh.setVerticesData('position', [-1, 0, 1, 1, 0, 1, 0, 1, 1])
-    mesh.setIndices([0, 1, 2])
+    mesh.setVerticesData(
+      'position',
+      mates.flatMap((k) => [-1, 0, k, 1, 0, k, 0, 1, k]),
+    )
+    mesh.setIndices(mates.flatMap((k) => [3 * k, 3 * k + 1, 3 * k + 2]))
     const buffer = (p.buffer = new Buffer(
       engine,
       new Uint8Array(plot.blades),
@@ -191,9 +197,10 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
   /** `x`, `y`, `z`: the camera in site metres. Gives what the worker should sow. */
   function update(x: number, y: number, z: number, growing: boolean, send: Send) {
     const camera = scene.activeCamera
-    const pixel = (2 * Math.tan((camera?.fov ?? 0.8) / 2)) / Math.max(1, engine.getRenderHeight())
-    // The tallest grass is lost in a pixel from here on.
-    const sight = (2 * longest) / pixel
+    // The measure of `detailGLSL` for one real pixel, since a blade is as thin.
+    const { pixel } = seen()
+    // The tallest grass can't be seen from here on.
+    const sight = (1.5 * longest) / (fading.to * pixel)
     const above = growing ? Math.max(0, y - height(x, z)) : Infinity
     const air = airflowOf(scene),
       snow = canopyOf(scene)
@@ -238,7 +245,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           p.mesh.forcedInstanceCount = count
           if (camera?.isInFrustum(p.mesh)) {
             stats.draws++
-            stats.blades += count
+            stats.blades += count * mates.length
           }
         }
     })
