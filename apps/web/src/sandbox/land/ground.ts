@@ -8,6 +8,7 @@ import { lighting, air } from './atmosphere'
 import { palette } from './palette'
 import { morphGLSL } from './tile'
 import { crag } from './crag'
+import { mereGLSL } from './mere'
 import { desertGLSL } from './desert'
 import { volcanicGLSL } from './volcanic'
 import { heathGLSL } from './heath'
@@ -31,6 +32,7 @@ attribute vec4 normal;
 attribute vec2 uv;
 attribute vec4 climate,pasture,arid,earth,state,burnt;
 #ifdef TILED
+attribute vec4 shape;
 attribute vec4 farNormal,farPasture,farArid,farState;
 uniform vec3 tileAt;uniform vec4 eased;
 #endif
@@ -38,6 +40,7 @@ varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 // Iron, paleness, grain, depth. Dried clay, glacier ice, blown sand, yearly mean.
 varying vec4 soil,lasting;
+varying float pooled;
 // Young lava, how blocky it is, loose cinders, warm ground.
 varying vec4 fired;
 void main(){
@@ -59,7 +62,10 @@ void main(){
 #ifdef TILED
   side=normal;
   biome=vec4(climate.xy,200.+127.5*climate.z,climate.w);
+  // Depth of still water in metres, -0.5 where none is near.
+  pooled=2.*shape.w-.5;
 #else
+  pooled=-.5;
   side=vec4(normal.xyz,0.);
   biome=climate;
 #endif
@@ -92,6 +98,7 @@ ${chartGLSL}
 #endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry,soil,lasting,fired;
+varying float pooled;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
@@ -246,6 +253,7 @@ float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
 }
 
 ` +
+  mereGLSL +
   arcticGLSL +
   crevasseGLSL +
   heathGLSL +
@@ -797,6 +805,8 @@ void main(){
     float reach=rise+.22*(mid.z-.5)+.1*(fine.z-.5)+.3*(broad.w-.5);
     // How far the last waves ran. The light stage darkens what is wet.
     soaked=1.-smoothstep(.18,.52,reach);
+    // A flat has no time to dry between two tides.
+    soaked=max(soaked,.85*smoothstep(-.48,-.36,pooled));
     // Hollows as wide as a step down to single grains, for an eye that stands
     // on it. The scanned grain is of soil with roots in it and won't do.
     vec4 dent=vec4(0.),speck=vec4(0.);
@@ -899,6 +909,11 @@ void main(){
     float limit=.31+.2*sat(kept)-.17*sat(-kept)+.05*lee;
     float sheds=1.-smoothstep(limit-.035,limit+.035,mix(grade,ledge,.6)+broken*.25);
     float edge=supply*1.25+.34*kept+broken-.42;
+#ifdef GLOBE
+    // Under the snow of a glacier is more ice, however steep it is.
+    float firm=smoothstep(.45,.85,lasting.y)*(1.-smoothstep(.55,.75,grade));
+    sheds=max(sheds,firm);edge=mix(edge,max(edge,.6),firm);
+#endif
     // Sharp nearby. Far away a pixel holds snow and rock side by side.
     float soft=.025+.12*smoothstep(400.,6000.,range);
     // It fills the low parts of the rock first. So a field ends in a dusting
@@ -942,7 +957,8 @@ void main(){
     blue=smoothstep(-.012-.1*footing,.012+.1*footing,clear-.35*tongue+.04*(fine.z-.5)*near)*(1.-smoothstep(.25,.6,grade));
     if(blue>0.){
       iceTone=blueIce(p.xz,v,footing,iceRough,iceLean);
-      float dusty=smoothstep(.03,.34,grime(home.p,flowing(home.p,downhill),footing)+.9*smoothstep(.02,.4,dry.w))*(.6+.4*smoothstep(262.,272.,biome.z));
+      // Stones that fall on an icefall are gone down its cracks.
+      float dusty=smoothstep(.03,.34,grime(home.p,flowing(home.p,downhill),footing)+.9*smoothstep(.02,.4,dry.w)*(1.-.85*smoothstep(.02,.06,grade)))*(.6+.4*smoothstep(262.,272.,biome.z));
       iceTone=mix(iceTone,mix(vec3(.17,.15,.125),vec3(.075,.064,.052),dusty),.85*dusty);
       iceRough=mix(iceRough,.8,dusty);
       // The sun has turned the rims to a crust of white grains.
@@ -993,6 +1009,25 @@ void main(){
   verge*=smoothstep(.25,.75,broad.w+.7*(mid.w-.5)+.4*(mid.z-.5));
   ground=mix(ground,mix(soil,gravel*.86,.5),.6*verge);
 #endif
+
+  Mere mere=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
+  if(pooled>-.45){
+    float still=1.-wood.cover,salt=0.;
+#ifdef SHORE
+    // What stands on the flats is what the tide left.
+    salt=1.-smoothstep(1.6,2.2,rise);
+#endif
+    mere=mereAt(p.xz,pooled,footing,range,smoothstep(279.,285.,biome.z),sat(biome.w),clamp(prevailing.w*.12,.05,1.),salt);
+    mere.water*=still;mere.mud*=still*(1.-snow)*(1.-salt);mere.mound*=still;
+    // Peat, black where water stands in it.
+    ground=mix(ground,vec3(.17,.135,.095)*(.8+.4*mid.z+.4*fleck.x),.9*mere.mud);
+    ground=mix(ground,mix(vec3(.17,.22,.08),vec3(.33,.36,.15),sat(.5+fleck.x+.6*(fine.z-.5))),.85*mere.mound);
+    ground=mix(ground,sqrt(mere.tone)*.8,mere.water);
+    grad.xz=mix(grad.xz,grad.xz*.5,mere.mud);
+    grad.xz+=mere.lean*mere.mound;
+    living*=1.-max(mere.water,.8*mere.mud);
+    snow*=1.-mere.water;rock*=1.-mere.water;scree*=1.-mere.water;pebbles*=1.-max(mere.water,mere.mud);
+  }
 
   // Everything above is the surface. Below is its light.
   vec3 soilLight=vec3(dryLight,0.);
@@ -1052,6 +1087,7 @@ void main(){
   slick=max(slick*(1.-sandy),max(strand,.75*sandy*soaked));
 #endif
   slick=max(slick,.6*soilLight.z);
+  slick=max(slick,max(mere.water*(1.-mere.raft),.7*mere.mud));
   float glint=pow(sat(dot(n,normalize(sun+v))),mix(31.,118.,wet));
   color+=beamTint()*beam*(.024*rock+.155*slick+.07*snow)*glint;
   color+=vec3(.062,.117,.163)*slick*pow(1.-sat(dot(n,v)),2.);

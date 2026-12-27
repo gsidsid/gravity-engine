@@ -4,7 +4,7 @@
 //! Held retrograde brakes to inertial rest. At rest it uses just enough thrust
 //! to oppose gravity up to the commanded limit. Insufficient authority allows
 //! radial descent, and exhaustion resumes free fall.
-use crate::pull::Pull;
+use crate::pull::{Centre, Pull};
 use gravity_dynamics::{Body, Field, PointMass, basis, coast, integrate};
 use gravity_spatial::{Rotation, Vec3};
 use serde::{Deserialize, Serialize};
@@ -71,6 +71,8 @@ struct Input {
     /// Over the globe, which is smaller than the planet of the older flights.
     #[serde(default)]
     globe: bool,
+    /// Around another planet altogether.
+    centre: Option<Centre>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
@@ -98,7 +100,7 @@ struct Report {
 
 impl Input {
     fn initial(&self) -> Result<State, String> {
-        let pull = Pull::of(self.globe);
+        let pull = Pull::around(self.centre, self.globe);
         if let Aim::Inertial(axis) = self.aim
             && !near_unit(axis)
         {
@@ -114,6 +116,7 @@ impl Input {
             || !(0.0..=300.).contains(&self.step_s)
             || !(0.0..=1.).contains(&self.throttle)
             || self.samples > 256
+            || self.centre.is_some_and(|c| !c.valid())
         {
             return Err("sandbox mass, orbit, time, throttle or samples outside limits".into());
         }
@@ -362,7 +365,7 @@ fn braking_step(
 
 fn advance(q: &Input) -> Result<(State, bool), String> {
     let start = q.initial()?;
-    let pull = Pull::of(q.globe);
+    let pull = Pull::around(q.centre, q.globe);
     let mut b = start.body(q.dry_kg);
     let mut impact = b.r_m.norm() <= pull.r + SURFACE_EPS;
     let commanded = MAX_THRUST * q.throttle;
@@ -469,7 +472,7 @@ fn advance(q: &Input) -> Result<(State, bool), String> {
 /// Sample the osculating conic by angle. This is renderer geometry, not a
 /// second simulation. Arc clipping uses the future inbound surface root.
 fn report(q: &Input, state: State, impact: bool) -> Result<Report, String> {
-    let pull = Pull::of(q.globe);
+    let pull = Pull::around(q.centre, q.globe);
     let b = state.body(q.dry_kg);
     let r = b.r_m.norm();
     let speed = b.v_m_s.norm();
@@ -712,6 +715,7 @@ mod tests {
             aim: Aim::Prograde,
             samples: 0,
             globe: false,
+            centre: None,
         }
     }
 

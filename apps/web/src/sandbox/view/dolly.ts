@@ -41,10 +41,11 @@ export function frameAbove(view:{eye:V,nose:V,roof:V},fov:number,fraction:number
 
 // One reversible optical path. Use metres in the local chart for both lenses
 // and only change units at the GPU boundary. `ground` is the height of the land
-// at an offset east and south of the ship, from the same origin as the lens. Map orientation is inertial, so
+// at an offset east and south of the ship, from the same origin as the lens. `tip`
+// turns the view from outside to another up than away from the planet. Map orientation is inertial, so
 // a new flight sample or a change in time acceleration cannot turn the globe.
 export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:number,clearance:number,target:V,aspect:number,
- levelHorizon=false, ground?:(x:number,z:number)=>number) {
+ levelHorizon=false, ground?:(x:number,z:number)=>number, tip?:Q) {
  const panel=1-smooth(.025,1,level)
  const seat=1-smooth(1.04,1.38,level)
  const reveal=smooth(1.225,1.405,level)
@@ -86,7 +87,8 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
    level<=4?logLerp(closest,mapRange,(level-lenses.nearOrbit)/(4-lenses.nearOrbit)):
    mapRange*Math.exp(4.1*(level-4))
  if(ground&&level>1.2&&level<=3&&alt<8500)avoidTerrain(near,range,ground)
- const away=orientation(near,V.Up(),levelHorizon?0:track.roll)
+ const upright=orientation(near,V.Up(),levelHorizon||tip?0:track.roll)
+ const away=tip?tip.multiply(upright):upright
  const outer=outward(globe)
  const eciBack:Triple=[outer.z,outer.x,outer.y]
  const scope=orientation(v(h.project(eciBack)),v(h.project([0,0,1])))
