@@ -15,6 +15,8 @@ const float = (v: number) => {
 }
 const array = (type: string, name: string, rows: number[][]) =>
   `const ${type} ${name}[${rows.length}]=${type}[${rows.length}](${rows.map((r) => (r.length > 1 ? `${type}(${r.map(float).join(',')})` : float(r[0]))).join(',')});\n`
+/** Needles wear a pale wax, which makes them bluer than the green under it. */
+export const wax = [1, 0.95, 1.35] as const
 const inks = natives.map((s) => palette(s.genome, child(s.key, 998)))
 const col = (pick: (i: (typeof inks)[number]) => P) => inks.map(pick)
 
@@ -39,7 +41,7 @@ export const kindsGLSL =
   array(
     'vec3',
     'kindLeaf',
-    col((i) => i.leaf),
+    natives.map((s, i) => (s.tree && s.leaf === organs.needles ? inks[i].leaf.map((v, q) => v * wax[q]) : inks[i].leaf)),
   ) +
   array(
     'vec3',

@@ -1,3 +1,4 @@
+import { wax } from './kinds.ts'
 import { at, child, draw, root, smooth, type P } from './exact.ts'
 import { fallGLSL, falls } from './fall.ts'
 import { grown, natives, organs } from './natives.ts'
@@ -85,7 +86,7 @@ const cold = 236,
 function foliage(species: number): P {
   const s = natives[species]
   if (species < grown) return [[0.053, 0.08, 0.042], [0.053, 0.08, 0.042], [0.127, 0.123, 0.038], [0.131, 0.145, 0.042]][species] as P
-  const own = palette(s.genome, child(s.key, 998)).leaf,
+  const own = palette(s.genome, child(s.key, 998)).leaf.map((v, k) => (s.tree && s.leaf === organs.needles ? v * wax[k] : v)) as P,
     cone = s.form === 'boughs' && s.leaf === organs.needles && s.genome.apical > 0.7
   const c = s.tree && !cone ? own.map((v, k) => v * [0.84, 0.84, 0.76][k]) : own
   if (s.give < 0.05) return c.map((v) => v * 0.9) as P

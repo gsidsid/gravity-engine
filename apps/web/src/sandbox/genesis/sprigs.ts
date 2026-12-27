@@ -218,8 +218,8 @@ function shoots(sheet: Sheet, key: Key, thick: number) {
   for (const { h, n } of all) {
     const x = ((n % cells) + 0.5 + 0.8 * (h[1] - 0.5)) * cell,
       y = (Math.floor(n / cells) + 0.5 + 0.8 * (h[2] - 0.5)) * cell
-    const L = (long ? 1.05 : 1.2) * (0.8 + 0.4 * h[3]),
-      a = 1.3 * (h[4] - 0.5)
+    const L = (long ? 1.05 : 1.45) * (0.8 + 0.4 * h[3]),
+      a = (long ? 1.3 : 0.9) * (h[4] - 0.5)
     // Foot, way, length and half width of every shoot.
     const parts = [[-0.5 * L * Math.sin(a), -0.5 * L * Math.cos(a), a, L, thick]]
     for (let i = 0; i < (long ? 2 : 6); i++) {
@@ -229,9 +229,51 @@ function shoots(sheet: Sheet, key: Key, thick: number) {
         (t - 0.5) * L * Math.sin(a),
         (t - 0.5) * L * Math.cos(a),
         turn,
-        L * (1 - t) * (long ? 0.75 : 0.62) * (0.8 + 0.4 * draw(key, n * 16 + 13 - i)),
+        L * (1 - t) * (long ? 0.75 : 0.7) * (0.8 + 0.4 * draw(key, n * 16 + 13 - i)),
         thick * 0.9,
       ])
+    }
+    // Long needles stand apart and spread from the stem, so a shoot ends in
+    // points at any size. As one soft shape it would look like a broad leaf.
+    if (long) {
+      parts.forEach(([fx, fy, turn, l], p) => {
+        const row = Math.round(l * 30)
+        for (let k = -4; k < row; k++) {
+          const e = [0, 1, 2, 3].map((m) => chance[(k * 4 + m + p * 211 + n * 457 + 64) & 4095])
+          // The first is the stem, and the last few make its tip.
+          const stem = k === -4,
+            t = stem ? 0 : k < 0 ? 0.97 : (k + e[0]) / row,
+            lean = stem ? 0 : (k % 2 ? -1 : 1) * (0.95 - 0.6 * t * t) * (0.45 + 0.75 * e[1]),
+            size = stem ? l : (0.34 + 0.2 * e[2]) * Math.min(1, 0.6 + t * 2),
+            [s, c] = [Math.sin(turn + lean), Math.cos(turn + lean)],
+            X = x + fx + t * l * Math.sin(turn),
+            Y = y + fy + t * l * Math.cos(turn)
+          const foot = 0.5 * texel,
+            wide = stem ? 0.02 : 0.019,
+            [a0, a1] = [X, X + size * s].sort((a, b) => a - b),
+            [b0, b1] = [Y, Y + size * c].sort((a, b) => a - b)
+          for (let J = Math.floor(b0 / texel) - 1; J <= Math.ceil(b1 / texel) + 1; J++)
+            for (let I = Math.floor(a0 / texel) - 1; I <= Math.ceil(a1 / texel) + 1; I++) {
+              const u = (I + 0.5) * texel - X,
+                v = (J + 0.5) * texel - Y,
+                along = u * s + v * c,
+                off = Math.abs(u * c - v * s)
+              if (off > wide + 2 * foot || along < -foot || along > size + foot) continue
+              const w = wide * (1 - 0.6 * (along / size))
+              put(
+                sheet,
+                I,
+                J,
+                Math.min(1, w / foot) * clamp((Math.max(w, foot) - off) / (2 * foot) + 0.5),
+                off - w,
+                stem ? 0.34 : 0.3 + 0.24 * e[3] + 0.22 * (along / size) + (0.08 * t) / l,
+                0.5 + (0.5 * (x - X - u)) / far.leaf,
+                0.5 + (0.5 * (y - Y - v)) / far.leaf,
+              )
+            }
+        }
+      })
+      continue
     }
     parts.forEach(([fx, fy, turn, l, wide], p) => {
       const [s, c] = [Math.sin(turn), Math.cos(turn)],
@@ -248,11 +290,11 @@ function shoots(sheet: Sheet, key: Key, thick: number) {
             v = Y - y - fy
           const along = u * s + v * c,
             off = u * c - v * s,
-            w = wide * Math.min(1, 0.5 + (l + 0.7 * wide - along) / (1.6 * wide)),
+            w = wide * Math.min(1, 0.4 + (l + 0.7 * wide - along) / (4 * wide)),
             e = Math.abs(off) / Math.max(w, 1e-3)
           if (along < -0.4 * wide || along > l + 0.7 * wide || e > 1.1) continue
           // Needles lean forward, and each ends where it likes.
-          const q = (along - Math.abs(off) * 1.3) * (long ? 17 : 21) + 9 * h[5],
+          const q = (along - Math.abs(off) * 1.3) * 21 + 9 * h[5],
             own = chance[(Math.floor(q) * 2 + (off > 0 ? 1 : 0) + p * 97 + n * 131) & 4095]
           const line = clamp(1.5 * (0.52 - 0.2 * e - Math.abs(fract(q) - 0.5 + 0.3 * (own - 0.5))) * 3)
           const cover = Math.max(e < 0.16 ? 1 : 0, line * step(1, 0.86, e / (0.6 + 0.45 * own)))

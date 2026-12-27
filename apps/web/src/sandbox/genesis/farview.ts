@@ -234,7 +234,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     vec3 rel=vec3(mid.x/width_,broad?(mid.y-.6)/.45:.5*(mid.y-.4),mid.z/width_)/(broad?1.:max(.2,1.1-mid.y));
     float rim=min(1.,length(rel));
     leafLight=vec4(broad?.26+.24*rim*rim:.14+.3*rim*rim,(broad?.36:.4*rim)*rel*min(1.,1.2/max(.01,length(rel))));
-    treeNormal=normalize(treeNormal*.55+rel/max(.3,length(rel))+vec3(0.,.25,0.)+.8*(across*uv.x+along*uv.y));
+    treeNormal=normalize(treeNormal*.55+rel/max(.3,length(rel))+vec3(0.,.25,0.)+(broad?.8:.35)*(across*uv.x+along*uv.y));
     // Within a bough the outer and upper sprays shade the others.
     leafLight*=broad?.76+.34*share_:.45+.9*share_*share_*(.6+.4*e.w);
     leafLight=mix(leafLight,vec4(1.,0.,0.,0.),.75*leafAway);
