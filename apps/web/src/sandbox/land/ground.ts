@@ -313,13 +313,20 @@ void main(){
   form.cracked*=1.-.85*packed;
   if(form.cracked>0.)form.dry=smoothstep(-.12,.16,swell(p.xz/90.+1.).x+.6*(.5-biome.x)+.3*side.w);
   Home home=Home(p.xz,vec2(1.,0.),1e9,vec2(0.),sown);
-  if(yearly()<277.||dry.y>.05)home=homeAt(p.xz);
+  // Frozen ground looks for its station and for the low places of the land. Both
+  // are dear, so a slope or a snow field leaves that until something needs them.
+  vec2 spot=p.xz;
+  float marshy=0.,knolls=yearly()<277.?(1.-packed)*(1.-smoothstep(.03,.12,1.-n.y)):0.;
+  bool found=form.cracked>0.||knolls>0.&&mounded(biome.x,0.)>0.,placed=found||dry.y>.05||oldIce>.01||yearly()<277.&&max(fired.x,lasting.x)>0.;
+  if(placed)home=homeAt(spot);
   if(form.cracked>.01)form.crack=wedgeAt(home);
-  float marshy=form.cracked>.01||yearly()<272.?lowland(p.xz,biome.x,1.-side.y/length(side.xyz)):0.;
-  form.dry*=1.-smoothstep(-.1,.2,marshy-.68);
-  form.cracked*=1.-smoothstep(-.8,.8,lake(home.p,marshy));
+  if(found&&yearly()<272.)marshy=lowland(spot,biome.x,1.-side.y/length(side.xyz));
+  if(form.cracked>0.){
+    form.dry*=1.-smoothstep(-.1,.2,marshy-.68);
+    form.cracked*=1.-smoothstep(-.8,.8,lake(home.p,marshy));
+  }
   form.home=home;
-  if(yearly()<277.)form.mound=mounded(biome.x,marshy)*(1.-packed)*(1.-smoothstep(.03,.12,1.-n.y));
+  if(knolls>0.)form.mound=mounded(biome.x,marshy)*knolls;
   float shaded=1.;
   if(form.snow+form.cracked+form.mound>.01){
     form.full=1.-smoothstep(26.,48.,range);
@@ -581,17 +588,20 @@ void main(){
   // Deep snow and bare walls hide everything that lies or grows on the soil. It
   // is dear to work out, so they come first. Neither may let any of it through:
   // not a pond in the trough of a crack, nor a shore, which shines when it is wet.
-  bool hidden=lain.x>=1.&&lain.y>=.3&&(marshy<=.5||biome.z<271.&&trough<.01);
+  bool snowed=lain.x>=1.&&lain.y>=.3,walled=rock>=1.&&grade>.4,hidden=pooled<=-.45;
 #ifdef GLOBE
-  hidden=hidden||rock>=1.&&grade>.4&&fired.x<=.02;
-#else
-  hidden=hidden||rock>=1.&&grade>.4;
+  walled=walled&&fired.x<=.02;
 #endif
 #ifdef SHORE
   float rise=p.y-SHORE;
   hidden=hidden&&rise>14.;
 #endif
-  hidden=hidden&&pooled<=-.45;
+  // Grown ground that is cold, and thawing snow, may hold a pond after all.
+  if(!found&&yearly()<277.&&living>0.&&!(hidden&&(walled||snowed&&biome.z<271.))){
+    if(!placed)home=homeAt(spot);
+    if(yearly()<272.)marshy=lowland(spot,biome.x,1.-side.y/length(side.xyz));
+  }
+  hidden=hidden&&(walled||snowed&&(marshy<=.5||biome.z<271.&&trough<.01));
   // What lies on the soil: how much of each, and what it does to the light.
   vec3 ground=stone,matted=vec3(1.);
   vec4 brush=vec4(0.);
