@@ -1246,7 +1246,7 @@ impl Volcanoes {
 
         let wide = foot * (0.24 + 0.2 * draw(2));
         let rim = m.high * (1. - wide / foot);
-        let floor = (rim - 0.38 * wide * (0.6 + 0.6 * draw(3))).max(0.05 * m.high);
+        let floor = (rim - 0.62 * wide * (0.6 + 0.6 * draw(3))).max(0.05 * m.high);
         let mut q = p;
         for (k, (wave, by)) in [(0.55, 0.16), (0.21, 0.05), (0.08, 0.016)]
             .into_iter()
@@ -1288,28 +1288,38 @@ impl Volcanoes {
             let cut = rib.shift(-0.4).times(wall).times(r);
             bowl = bowl.plus(cut.scale(-0.42 / turns * shown));
         }
-        // Spatter and lava that welded stand as broken ledges above the scree.
+        // Spatter and lava that welded stand as broken ledges above the scree. The
+        // first is the great wall below the rim, which only slides interrupt.
         let mut rock: f64 = 0.;
-        for k in 0..3_u32 {
+        let welded = 0.55 + 0.45 * part(seed, 71);
+        let spurs = rib(seed ^ 0x5e, way, 13., up)
+            .plus(rib(seed ^ 0x5f, way, 31., up).scale(0.5 * shown(0.03 * wide, spacing)))
+            .shift(-0.5);
+        for k in 0..4_u32 {
             let salt = seed ^ mix(0x60 + k);
             let turns = 1.1 + 0.9 * part(salt, 0);
             let n = noise(salt, [way[0].v * turns, way[1].v * turns, 0.5]);
             let g = add(mul(way[0].g, n.g[0] * turns), mul(way[1].g, n.g[1] * turns));
             let there = Grad { v: n.v, g };
-            let whole = there.fade(-0.12, 0.18);
-            let tall = deep * (0.1 + 0.13 * part(salt, 1));
+            let (whole, tall) = if k == 0 {
+                (there.fade(-0.42, -0.05), 0.25 + 0.17 * part(salt, 1))
+            } else {
+                (there.fade(-0.12, 0.18), 0.1 + 0.1 * part(salt, 1))
+            };
+            let tall = deep * welded * tall;
             let shown = shown(2. * tall, spacing);
             if shown == 0. || whole.v == 0. {
                 continue;
             }
-            let from = [0.42, 0.66, 0.86][k as usize] + 0.1 * (part(salt, 2) - 0.5);
+            let from = [0.5, 0.26, 0.76, 0.92][k as usize] + 0.1 * (part(salt, 2) - 0.5);
             let [bite, _] = pair(salt ^ 0x17, q, 0.12 * foot);
             let at = up
                 .shift(-from)
                 .plus(there.scale(0.25))
-                .plus(bite.scale(0.12));
+                .plus(bite.scale(0.08))
+                .plus(spurs.scale(-0.05));
             let at = at.scale(deep / tall);
-            let face = at.fade(0., 0.6);
+            let face = at.fade(0., if k == 0 { 0.62 } else { 0.7 });
             bowl = bowl.plus(face.times(whole).scale(tall * shown));
             let band = fade((at.v + 0.12) / 0.15) * fade((0.8 - at.v) / 0.2);
             rock = rock.max(band * whole.v * shown);
