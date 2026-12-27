@@ -63,7 +63,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));
 #ifdef CHARTED
   // Its share first: far away, and under rock and snow, none of it shows.
-  float shown_=(1.-max(mere.water,.85*mere.mud))*(1.-pan)*(1.-.95*raw)*(1.-.8*floor_)*(1.-trodden)*(1.-claimed)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
+  float shown_=(1.-max(mere.water,.85*mere.mud))*(1.-pan)*(1.-.95*raw)*(1.-.8*floor_)*(1.-trodden)*(1.-claimed)*(1.-smoothstep(120.,400.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
 #ifdef SHORE
   shown_*=(1.-sandy)*smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
 #endif
@@ -78,6 +78,8 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       if(stands>0.)turfy=mix(turfy,upright(p.xz,v,.17*rich*(1.-.6*biome.w),narrow),stands);
     }
     vec3 cover_=low.rgb*weave*turfy*matted;
+    // Blades pass light on to each other, see leaf.ts.
+    cover_*=1.+.3*rich*leafThin(cover_);
     if(low.a>0.&&biome.w>.01)cover_=fallen(cover_,p.xz,.9*sat(biome.w)*(.2+.8*smoothstep(.05,.5,shade))*(1.-.5*smoothstep(.5,.9,biome.x)),biome.x,min(coarse,1.6*sqrt(coarse*narrow)));
     gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
     gAo=mix(gAo,sat(illumination.g*(1.-.5*shade))*mattedLight.y,low.a);gCrease=mix(gCrease,1.,low.a);

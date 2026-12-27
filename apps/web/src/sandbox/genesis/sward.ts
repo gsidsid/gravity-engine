@@ -534,8 +534,9 @@ function blend(t: Turf, list: Species[], shares: number[], x: number, z: number,
 
 /** For a caller that thins and widens blades itself as the view moves:
  * `share` is the part of the blades it can use, and what grows here is read
- * once per square of side `cell`. `thatch` is the part of the dead blades. */
-export type Thin = { share: number; cell: number; thatch: number }
+ * once per square of side `cell`. `thatch` is the part of the dead blades.
+ * With `apart`, one blade stands for each square of that many tufts. */
+export type Thin = { share: number; cell: number; thatch: number; apart?: number }
 /** Grass of the squares i0..i1, j0..j1 (each `tuft` wide). */
 export function* grass(
   t: Turf,
@@ -566,8 +567,17 @@ export function* grass(
   // Far off most squares keep no blade at all, which their first draws tell.
   // `lying` is more than a square ever holds of dead ones.
   const lying = 120 * (thin?.thatch ?? 1) + 1
-  for (let j = j0; j < j1; j++)
-    for (let i = i0; i < i1; i++) {
+  const apart = thin?.apart ?? 1,
+    chosen = child(t.key, 16)
+  for (let b = j0; b < j1; b += apart)
+    for (let a = i0; a < i1; a += apart) {
+      let i = a,
+        j = b
+      if (apart > 1) {
+        const one = at(chosen, a, b)
+        i += Math.floor(apart * draw(one, 0))
+        j += Math.floor(apart * draw(one, 1))
+      }
       const k = at(k0, i, j)
       if (thin && thin.share * lying < 1) {
         const stays = draw(k, 12) < Math.sqrt(thin.share)
@@ -595,9 +605,10 @@ export function* grass(
       const fresh = wan(greens(h, how), summer(s), turning(t, x, z))
       fresh[0] *= hue
       if (grows) {
-        const many = Math.round(
-          clamp(g.stems * (0.35 + 0.65 * vigour) * mix(0.6, 1.3, draw(k, 6)), 5, 34),
-        )
+        const many =
+          apart > 1
+            ? 1
+            : Math.round(clamp(g.stems * (0.35 + 0.65 * vigour) * mix(0.6, 1.3, draw(k, 6)), 5, 34))
         const wide = tuft * (0.18 + 0.35 * draw(k, 7))
         const way0 = TAU * draw(k, 8)
         const first = draw(k, 12)
