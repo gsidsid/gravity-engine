@@ -56,6 +56,10 @@ import { openWeb, type Web } from './web'
 export type Veil = { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
 export type LightFrame = {
   site?: TransformNode
+  /** A still-hidden port beneath a converging flight. Only the static
+   * visibility maps may use this transform. Never move the sun, sky,
+   * fuselage or currently displayed terrain into its local frame. */
+  incoming?: TransformNode
   /** Height of the preview datum while the full terminal is disabled. */
   apronLevel?: number
   /** Fixed to the world where there is no site, so that land and sea keep their
@@ -691,7 +695,7 @@ export class Pipeline {
     effect.setFloat4('fall', wet, rain, most, time % 3600)
     effect.setFloat4('pile', most ? snowDepth / most : 0, most ? Math.min(1, high / most) : 0, from, full)
     effect.setFloat3('tide', ...tide, 0.5 / RADIUS)
-    effect._bindTexture('roof', this.roof?.texture ?? this.engine.emptyTexture)
+    effect._bindTexture('roof', (this.frame.site && this.roof?.texture) ?? this.engine.emptyTexture)
   }
   private rain() {
     const { engine, web } = this
@@ -700,7 +704,8 @@ export class Pipeline {
     this.soaked = false
     this.canopy()
     const { ice } = this.frame
-    if (!this.frame.site || !web.hasStatic) {
+    const survey = this.frame.site ?? this.frame.incoming
+    if (!survey || !web.hasStatic) {
       // A moving ship in the wilderness needs weather and its own frost,
       // but no site-sized shelter or solar cache from a previous port.
       this.roof?.dispose()
@@ -711,7 +716,7 @@ export class Pipeline {
     // Open country can show rain and the seasonal snow line on the first
     // frame. Roof maps and fitted coats need the actual traced scene.
     const traced = web.usable
-    if (traced && this.frame.site && web.hasStatic && (!this.roof || this.roofed !== web.staticRevision)) {
+    if (traced && survey && web.hasStatic && (!this.roof || this.roofed !== web.staticRevision)) {
       this.roof ??= engine.createRenderTargetTexture(
         { width: 2048, height: 2048 },
         {
@@ -898,8 +903,13 @@ export class Pipeline {
 
   /** Continue the map of sunlight, or start again when the sun has moved. */
   private charts() {
-    if (!this.web.usable || !this.frame.site || !this.web.hasStatic) return
-    const sun = Vector3.TransformNormal(this.frame.sunward, this.toSite).normalize()
+    const {site, incoming} = this.frame
+    if (!this.web.usable || !(site || incoming) || !this.web.hasStatic) return
+    // Fill the same static visibility map as the pilot descends. Retain
+    // its site-space direction test at handoff and on every subsequent
+    // frame. A turn, a new root or a sun change still invalidates it.
+    const basis = site ? this.toSite : Matrix.Invert(incoming!.computeWorldMatrix(true))
+    const sun = Vector3.TransformNormal(this.frame.sunward, basis).normalize()
     const [x, y, z] = this.sunPlane?.toward ?? [0, 0, 0]
     if (sun.y < 0.05) this.sunPlane = undefined
     else if (sun.x * x + sun.y * y + sun.z * z < 0.999999) {
@@ -932,7 +942,7 @@ export class Pipeline {
     this.sunTile++
   }
   get mapped() {
-    return !!this.sunPlane && this.sunTile >= sunMapTiles[0] * sunMapTiles[1]
+    return !!this.frame.site && !!this.sunPlane && this.sunTile >= sunMapTiles[0] * sunMapTiles[1]
   }
   private towardSun(effect: Effect) {
     const p = this.sunPlane
@@ -964,7 +974,7 @@ export class Pipeline {
     this.charts()
     const canvas = engine.getRenderingCanvas()
     if (canvas) {
-      const status = !enabled || this.sunPlane && !this.mapped ? 'loading' : 'ready'
+      const status = !enabled || frame.site && this.sunPlane && !this.mapped ? 'loading' : 'ready'
       if (canvas.dataset.shadows !== status) canvas.dataset.shadows = status
     }
     let effect = this.bind('trace', t.paths)
@@ -973,7 +983,7 @@ export class Pipeline {
     effect.setFloat('sunMapped', flag(this.mapped))
     effect._bindTexture('sunMap', this.sunMap?.texture ?? engine.emptyTexture)
     effect.setFloat4('plan', ...plan)
-    effect._bindTexture('roof', this.roof?.texture ?? engine.emptyTexture)
+    effect._bindTexture('roof', (frame.site && this.roof?.texture) ?? engine.emptyTexture)
     this.surfaces(effect)
     this.see(effect)
     effect.setFloat('frame', this.count)
@@ -1259,7 +1269,7 @@ export class Pipeline {
       effect.setFloat3('skyLight', fog.r * 0.5, fog.g * 0.5, fog.b * 0.5)
       light(effect, this.lamps, camera.globalPosition)
       airflowOf(scene).bind(effect)
-      effect._bindTexture('roof', this.roof?.texture ?? engine.emptyTexture)
+      effect._bindTexture('roof', (frame.site && this.roof?.texture) ?? engine.emptyTexture)
       effect._bindTexture('depthMap', this.targets!.depth)
       effect._bindTexture('meter', this.targets!.meter.texture!)
     })

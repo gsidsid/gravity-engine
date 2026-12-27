@@ -498,7 +498,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       throttle:flight?power:0,thrust_n:power*engineSet.mainN,weight_n:mass*around.gravity_m_s2,
       lift:gas?.lift?{thrust_n:gas.lift*engineSet.liftN,speed_m_s:engineSet.liftExhaust,vanes:gas.vanes}:undefined,
       failed:flight&&!!air?.failed,near:low&&!stationView&&!!relief&&clearance<400,
-      heightAt:around.heightAt,heatAt:site?undefined:surface?.heatAt,
+      heightAt:around.heightAt,heatAt:site||!low||stationView||!relief?undefined:surface?.heatAt,
       groundAt:(e,s)=>{
         const ground=lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,soil,
           sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)})
@@ -643,6 +643,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     lumen.portShare=planetScene?.portShare??1
     frame.apronLevel=planetScene?.apronLevel
     frame.site=planetScene?.apron??(port.root.isEnabled()?port.root:undefined)
+    frame.incoming=planetScene?.incoming
     frame.ground=planetScene?.fixed??(inFlight&&sample.setup.mission==='rings'?scene.getTransformNodeByName(atRest)??undefined:undefined)
     frame.sunward.copyFrom(sun.direction).scaleInPlace(-1).normalize()
     frame.sun.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleToRef(hangar?2.2:5.6,frame.sun)
