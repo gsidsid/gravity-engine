@@ -18,6 +18,7 @@ const float = (v: number) => {
 // A zoomed-in observer can resolve a plant further off. Keep at least the
 // existing view of its own branches. The close grove holds roots to 47 m.
 const branchPixels = forms.shrub.forms[0].until
+export const plantFrames = 10
 export const shrubReach = (species: number, height: number) =>
   Math.min(47, Math.max(16, height * Math.max(1, 2 * spread[species]) *
     Math.max(45, 1 / (branchPixels * grain()))))
@@ -154,7 +155,7 @@ vec3 kindSere(vec3 hue,float species,float seed){float turn_=kindTurn(species,se
 bool kindTree(float species,float height){return kindGrown(species)?kindForm[kindAt(species)].w>.5:species<3.5&&height>=4.5;}
 /** How far off a smaller plant is drawn from its own shape. */
 uniform float detailGrain,plantFrame;
-float plantArrival(float first){return smoothstep(0.,10.,plantFrame-first);}
+float plantArrival(float first){return smoothstep(0.,${float(plantFrames)},plantFrame-first);}
 float plantSpan(float species,float height){return height*max(1.,2.*kindForm[kindAt(species)].x);}
 float kindSeen(float species,float height){
   float scale=detailGrain>0.?max(45.,1./(${float(branchPixels)}*detailGrain)):45.;

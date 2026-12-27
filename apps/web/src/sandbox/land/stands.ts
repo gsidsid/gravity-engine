@@ -394,7 +394,7 @@ export function* stands(
     const mat = new ShaderMaterial(name, scene, change(source), {
       ...common,
       attributes,
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', ...canopyUniforms, ...airUniforms],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', 'meadowLayer', ...canopyUniforms, ...airUniforms],
       samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
     })
     mat.setTexture('cover', cover).setVector3('extent', sheet).setFloat('layer', 6)
@@ -437,18 +437,18 @@ export function* stands(
   const herb40 = trees && hire ? own('Grown plants further off', 100, 220, false) : undefined
   if (herb40) yield
   // Every tree beyond them, from its own branches and then its own outline.
-  // Flowers, ferns and reeds: at most 90,000 triangles in two more draws.
+  // Flowers, ferns and reeds, including the first tufts before workers answer.
   const friends = hire && company(data)
   const shelf = hire && stock(scene, (mesh) => {
     mesh.parent = root
     return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], (s) => stocked(barkless(s)))
   }, 4101, hire, dry)
   yield
-  const crowd = { plants: [] as (Float32Array | number[])[], x: Infinity, y: 0, z: 0 }
+  const crowd = { plants: [] as (Float32Array | number[])[], reeds: new Set<ArrayLike<number>>(), x: Infinity, y: 0, z: 0 }
   function gather(x: number, y: number, z: number, fresh = false) {
-    if (!shelf || (!fresh && Math.hypot(x - crowd.x, y - crowd.y, z - crowd.z) < 1.5)) return
+    if (!shelf || (!fresh && !shelf.refresh && Math.hypot(x - crowd.x, y - crowd.y, z - crowd.z) < 1.5)) return
     Object.assign(crowd, { x, y, z })
-    shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
+    shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds)
   }
   const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry) : undefined
   if (wild) {
@@ -705,6 +705,7 @@ export function* stands(
     mantle?.([fine])
     if (shelf) {
       crowd.plants = [...plants.flowers, ...plants.reeds, ...(floor ? [floor.bracken] : [])]
+      crowd.reeds = new Set(plants.reeds)
       gather(here.x, here.y, here.z, true)
     } else {
       flowers?.([visible(plants.flowers, 39)])
