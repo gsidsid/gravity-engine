@@ -162,7 +162,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    }
    if(coming&&world.theme==='ocean'){
      change(coming,d)
-     ocean?.setSeabed(undefined,d.sea,true);ocean?.setSeabed(d,d.sea)
+     ocean?.setSeabed(undefined,d.sea,true);ocean?.setSeabed(d,d.sea,false,chart.place)
    }else if(coming){
      coming.data=d;coming.land=lay(d,coming.at,coming.id,reply.kind==='terrain'?reply.made:undefined)
      coming.land.root.setEnabled(false)
@@ -243,7 +243,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const {east,south,vertices}=d,middle_=4*(Math.floor(south.length/2)*east.length+Math.floor(east.length/2))
    ocean=createOcean(scene,world.globe&&own===seas.ocean?inClimate(own,vertices[middle_+3]):own)
    if(closeup&&focus)ocean.setSeabed(closeup,d.sea,true)
-   ocean.setSeabed(d,d.sea)
+   ocean.setSeabed(d,d.sea,false,chart.place)
    if(land?.heights)ocean.setGround(land.heights)
  }
  let moved:{list:readonly Felled[],from?:Place,to?:Place,on:readonly Felled[]}|undefined
@@ -340,7 +340,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(digs(data))(excavate=excavation(land.root,portTheme(world.theme)))()
      if(wings){wings.parent=land.root;settle()}
      if(sketch)sketch.root.parent=land.root
-     ocean?.setSeabed(focus?closeup:undefined,data.sea,true);ocean?.setSeabed(data,data.sea)
+     ocean?.setSeabed(focus?closeup:undefined,data.sea,true);ocean?.setSeabed(data,data.sea,false,chart.place)
      if(land.heights)ocean?.setGround(land.heights)
      airlight?.dispose();airlight=undefined
      land.root.position.copyFrom(old.root.position);land.root.setEnabled(old.root.isEnabled())
