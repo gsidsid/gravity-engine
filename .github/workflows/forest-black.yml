@@ -3,7 +3,7 @@
 name: Black forest
 on:
   push:
-    branches: [work/forest-black]
+    branches: [work/forest-first]
 permissions:
   contents: read
 concurrency:
@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         commit: ["fa13498078cb683616765b85a1d854b6bc0962e5", "d8a0f4926c1f6ae34fd5f0c25b0f854b41160200"]
-        part: [forest, forest-again]
+        part: [forest]
     env:
       GRAVITY_BROWSER: chromium
     steps:
