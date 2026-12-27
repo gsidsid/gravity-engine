@@ -36,14 +36,19 @@ vec4 outcropVaried(vec2 uv,vec2 dx,vec2 dy,float k){
 mat2 turnOf(float e){float a=.35*sin(2.1*e);return mat2(cos(a),sin(a),-sin(a),cos(a));}
 vec4 upright(vec4 c,mat2 turn){return vec4((c.xy-.5)*turn+.5,c.zw);}
 
+// How far, in tiles.
+const float JAG=.007;
+
 // The side of a rock face. f runs along it and up, b counts the beds.
 void face(vec2 f,vec2 fx,vec2 fy,float size,float part,float k,mat2 t0,mat2 t1,mat2 t2,out vec4 low,out vec4 mid,out vec4 high){
   float s=pow(5.,-size);
   high=upright(outcropVaried(t0*f*s+size*.37,t0*fx*s,t0*fy*s,k),t0);
   s*=.2;
-  mid=upright(outcropAt(t1*f*s+(size+1.)*.37,t1*fx*s,t1*fy*s),t1);
+  // A large block is drawn with many pixels to a texel, so its edge would be a
+  // soft bend. The smaller blocks on it break that edge up.
+  mid=upright(outcropAt(t1*f*s+(size+1.)*.37+(high.xy-.5)*JAG,t1*fx*s,t1*fy*s),t1);
   s*=.2;
-  low=upright(outcropAt(t2*f*s+(size+2.)*.37,t2*fx*s,t2*fy*s),t2);
+  low=upright(outcropAt(t2*f*s+(size+2.)*.37+(mid.xy+high.xy-1.)*JAG,t2*fx*s,t2*fy*s),t2);
 }
 
 // Where the eye meets the blocks around p. A flat picture seen at a low angle is
