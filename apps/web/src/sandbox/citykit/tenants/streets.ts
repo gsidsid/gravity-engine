@@ -5,6 +5,7 @@ import { type Coating, type V, X, Y, Z } from '../../vessel/geometry'
 import { adPane } from '../companies/aperture'
 import { loading, platform } from './receiving'
 import { serviceBay } from './repairs'
+import { counter } from './counters'
 
 // Drawing origin is the host wall, prior to the quarter turn of the whole
 // installation. The two dimensions are clear image area, in metres.
@@ -173,6 +174,7 @@ export function shelterSigns(g: Works, theme: PortTheme, type: number, lod: numb
 export function pavilionSigns(g: Works, theme: PortTheme, name: string, lod: number) {
   streetPosters(g, theme, 'pavilion ' + name, lod)
   serviceBay(g, theme, name, lod)
+  counter(g, theme, name, lod)
 }
 
 export function shopSign(g: Works, theme: PortTheme, id: string, close: boolean) {

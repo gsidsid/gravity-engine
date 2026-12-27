@@ -9,6 +9,7 @@ import { skins } from '../terrace/skins.mjs'
 import { islands } from '../infrastructure/contact.mjs'
 const { inventory }=await library('../urban/fittings.ts')
 const { serviceBay }=await library('tenants/repairs.ts')
+const { counter }=await library('tenants/counters.ts')
 const { loading, platform }=await library('tenants/receiving.ts')
 const { streetPosters }=await library('tenants/streets.ts')
 const { cross,sub,dot }=await library('../vessel/geometry.ts')
@@ -24,7 +25,8 @@ const doors={
  'shopfront-shard-kiln':[-1.97,-2.113],
 }
 const names=['pavilion TOOL HIRE','pavilion CHARGE','pavilion FLEET WASH',
-  'shelter 0','shelter 1','shelter 2','shelter 3',...Object.keys(doors)].filter(id=>match.test(id))
+  'pavilion BROTH','pavilion BATHS','pavilion STEAM PRESS',
+ 'shelter 0','shelter 1','shelter 2','shelter 3',...Object.keys(doors)].filter(id=>match.test(id))
 assert(names.length>0)
 const fmt=v=>v.map(x=>+x.toFixed(5))
 const within=(a,b)=>Math.abs(a-b)<1e-7
@@ -37,6 +39,9 @@ function checkSeat(id,x,y,z){
    const [cx,wall]=doors[id]
    return Math.abs(x-cx)<.70&&y<2.682&&z<wall-.08&&(y>2.25||Math.abs(x-cx)>.447)
  }
+ if(id==='pavilion BROTH')return x> -1.67&&x<.714&&z>1.13&&z<1.489&&y>3.744
+ if(id==='pavilion BATHS')return x< -2.041&&z> -1.573&&z< -.137&&y<2.697
+ if(id==='pavilion STEAM PRESS')return x>.306&&x<3.214&&z>1.131&&z<1.53&&y>2.557
  if(id==='pavilion TOOL HIRE')return x>2.791&&x<4.032&&y>1.96&&z>-1.259&&z<-.49
  if(id==='pavilion CHARGE')return z>-1.213&&z<1.213&&x< -1.548&&(x< -1.91||y<2.62)
  if(id==='pavilion FLEET WASH')return x>2.5&&x<3.851&&z>.42&&z<2.84
@@ -111,7 +116,10 @@ for(const theme of climates.split(',')){
      const w=new Works(),g=w.g,done=capture(w)
      if(id in doors)loading(w,theme,id,lod)
      else if(id.startsWith('shelter'))platform(w,theme,Number(id.slice(8)),lod)
-     else serviceBay(w,theme,id.slice(9),lod)
+     else {
+       serviceBay(w,theme,id.slice(9),lod)
+       counter(w,theme,id.slice(9),lod)
+     }
      const parts=done(),cost=g.idx.length/3,tag=[theme,id,lod].join(' / ')
      const fail=(label,...info)=>{issues++;console.log(tag,label,...info)}
      assert(cost>0&&cost<([1000,3500,7000][lod]),tag+' triangles '+cost)
