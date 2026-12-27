@@ -38,11 +38,11 @@ export function pilaster(d:Yard, x:number, z:number, a:number, b:number,
     }
     if(!mid)continue
     if(i)for(const s of sides){
-      const u=x+s*(.298*w-.148*depth)
+      const u=x+s*(.304*w-.17*depth)
       box(weld,u,k-.5*pitch,q,.348*w-.34*depth,.83,.72)
       box(ink,u,k-.5*pitch+.46,q+.27*facing,.33*w-.34*depth,.229,.29)
       if(fine)for(const e of sides){
-        box(zinc,u+e*.061*w,k-.5*pitch,q+.32*facing,.47,1.73,.51)
+        box(zinc,u+e*.21*(.348*w-.34*depth),k-.5*pitch,q+.26*facing,.47,1.73,.66)
       }
     }
     for(const s of sides)box(d.spine,x+s*.105*w,k-pitch*.14,q-.112*depth*facing,

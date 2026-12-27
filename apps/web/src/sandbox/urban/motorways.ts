@@ -15,6 +15,7 @@ import { haunch } from './motorways/haunch'
 import { reach, stroke, offset } from '../citykit/lifts/survey'
 import { threshold, street, guides, carriage, tie } from '../citykit/lifts/steel'
 import { ladder } from '../citykit/lifts/machinery'
+import { loadTower } from '../citykit/lifts/tower'
 import { roadLighting } from '../citykit/roadlights/install'
 import { expressLoops } from '../citykit/orbits/install'
 import { paving } from '../citykit/orbits/alignment'
@@ -57,6 +58,7 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
     signs = stock('direction', gantry),
     mast = stock('pylon', tower)
   const normal = stock('shaft', (g, t, lod) => pier(g, t, false, lod))
+  const terminal = stock('lift abutment',loadTower)
   const heavy = stock('bearing', (g, t, lod) => pier(g, t, true, lod))
   const lift = stock('street portal', intake)
   const tension = stock('lower chord', tendon)
@@ -120,7 +122,8 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
                 const hand = a > 0 ? -1 : 1
                 const streetLevel = Math.hypot(eye.x - x, eye.z - z, eye.y - w[4])
                 streets.stand(lift(streetLevel), x + s * a, w[4], z + c * a, hand * c, hand * s)
-                streets.stand(normal(base), x + s * a, y - 2, z + c * a, c, s, 1, (rise - 8.5) / 100, 1)
+                const column=role===2&&p.lifts?terminal:normal
+                streets.stand(column(base), x + s * a, y - 2, z + c * a, c, s, 1, (rise - 8.5) / 100, 1)
                 streets.stand(mast(d), x + s * a, y, z + c * a, c, s)
                 streets.stand(lights.cap(d), x + s * a, y, z + c * a, hand * c, hand * s)
               }

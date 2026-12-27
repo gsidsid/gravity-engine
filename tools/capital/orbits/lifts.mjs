@@ -5,10 +5,10 @@ import {capture,separated} from '../terrace/check.mjs'
 import {skins} from '../terrace/skins.mjs'
 const {tie,street,carriage,guides,threshold}=await library('lifts/steel.ts')
 const {ladder}=await library('lifts/machinery.ts')
+const {loadTower}=await library('lifts/tower.ts')
 const {side,offset,pocket,stroke,dock,groundEnd}=await library('lifts/survey.ts')
 let faces=0,bad=0,loose=0,overlap=0,miss=0,blocked=0,models=0
 let wall=Infinity,heel=Infinity,throat=Infinity,lead=Infinity
-const origin=[0,0,0]
 function intersects(b,low,high){
   return low.every((x,i)=>b.high[i]>x+1e-6&&b.low[i]<high[i]-1e-6)
 }
@@ -59,6 +59,11 @@ for(const theme of ['alpine','ice','badlands'])for(const lod of [0,1,2]){
    loose+=clusters.length
  }
  if(lod)check('fixed',plates.concat(lift(regular,[0,33,0]),lift(service,[0,45,0]),lift(rungs,[0,39,0])))
+ const tower=stock('tower',loadTower,p=>{
+   if(p.low[0]<-3.4||p.high[0]>3.4||p.low[1]<-100||p.high[1]>0||p.low[2]<-3.2||
+      p.high[2]>3.2)error('outside pier permit',p)
+ })
+ check('tower',lift(tower,[0,100,0]))
  const upper=stock('threshold',threshold,p=>{
    for(const a of [-1,1]){
      if(intersects(p,[stroke-pocket,-14,a*offset-side],[stroke+pocket,2,a*offset+side]))

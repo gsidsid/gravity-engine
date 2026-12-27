@@ -1,4 +1,4 @@
-name: Capital stages views
+name: Capital triad study
 on:
   workflow_dispatch:
 permissions:
@@ -9,24 +9,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  photographs:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: ["spaceport", "snowport", "dustport"]
-    runs-on: macos-15
-    timeout-minutes: 28
-    env:
-      GRAVITY_BROWSER: chromium
-      MISSION: ${{ matrix.mission }}
-      W: 1440
-      H: 810
-      VIEWS: district,apron,dayroom,slip,east-bank,west-bank,east-bay,west-bay,lowline
-      FRAMES: 30
-      LIFTS: "add"
-      QUERY: ""
-      TOUR: ""
-      PLAZAS: ""
+  study:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,35 +21,46 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52082892120
-          name: capital-worker
-          path: apps/web/src/pkg
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52082892120
-          name: flight-plans
-          path: tools/capital/plans
-      - name: Prepare flight client
+      - name: Prepare geometry and types
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-      - name: Visit the capital
-        run: |
-          cd tools/capital
-          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
+      - name: Survey the three gates
+        if: success() || failure()
         shell: bash
-      - name: Keep flight plates
-        uses: actions/upload-artifact@v7
+        run: |
+          node apps/web/scripts/terminal-clearance.mjs --write
+          node apps/web/scripts/terminal-clearance.mjs --check
+      - name: Shape checks
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/harbours/smith.mjs | tee smith.txt
+      - name: Copper spine
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/summits/copper.mjs|tee copper.txt
+      - name: Wings
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/tenants/terminals.mjs|tee terminals.txt
+      - name: Landing clearance
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/orbits/lifts.mjs|tee lifts.txt
+      - name: Type pass
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ matrix.mission }}
-          path: |
-            tools/capital/${{ matrix.mission }}
-            tools/capital/${{ matrix.mission }}.log
-          if-no-files-found: warn
+          name: triad
           retention-days: 2
+          path: |
+            apps/web/src/sandbox/urban/admiralty/headroom.json
+            *.txt

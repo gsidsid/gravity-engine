@@ -10,7 +10,7 @@ const cool=metal.optic(0x94bdc5)
 // through the centre at forty-five degrees and terminate in a raised
 // safety receiver. Neither door is a projected rectangle.
 function door(d:Station,x:number,half:number,y:number,h:number,z:number,code:string){
-  const {front:f,seal,dark,steel,edge,leg,hull,mid,fine,glow}=d
+  const {front:f,seal,dark,steel,edge,leg,mid,fine,glow}=d
   const l=x-half,r=x+half,b=y+.61,t=h-1.92,m=(t+b)*.5
   const k=Math.min(7.721,(t-b)*.246)
   const outline:Point[]=[[l+k,b],[r,b],[r,t-k],[r-k,t],[l,t],[l,b+k]]
@@ -19,13 +19,13 @@ function door(d:Station,x:number,half:number,y:number,h:number,z:number,code:str
   plate(f,inner,z+1.083,z+1.816,dark,leg,.313,leg)
   const part:Point[]=[[x-k*.692,b+1.324],[x-k*.692,m-k*.692],[x+k*.692,m+k*.692],[x+k*.692,t-1.173]]
   rail(f,part,2.141,z+1.74,z+2.499,steel,gasket)
-  rail(f,part,.398,z+2.468,z+2.684,seal,leg)
+  rail(f,part,.398,z+2.499,z+2.684,seal,leg)
   const pad=Math.min((r-l)*.17,11.462)
   for(const s of sides){
     const a=x+s*(half-pad*.69),e=x+s*pad
     const stops:Point[]=[[a,b+k+1.703],[a,t-k-1.816]]
     rail(f,stops,2.78,z+1.72,z+3.149,leg,seal)
-    rail(f,stops,.737,z+3.093,z+3.371,s===1?glow:cool,gasket)
+    rail(f,stops,.737,z+3.149,z+3.371,s===1?glow:cool,gasket)
     if(!mid)continue
     const w=(half-2.272*pad)*.494
     const q=x+s*(pad+w)

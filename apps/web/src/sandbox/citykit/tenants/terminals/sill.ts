@@ -31,7 +31,7 @@ export function marking(d:Station,x:number,y:number,z:number,width:number,h:numb
 // Fixed screed with a centre sill. A full seam, steel side stops,
 // sheltered lighting and weather receivers survive the flight profile.
 function lock(d:Station,x:number,z:number,span:number,index:number){
-  const {front:f,yard:y,ice,hull,edge,steel,seal,dark,leg,mid,fine,glow,stripe}=d
+  const {front:f,yard:y,ice,hull,steel,seal,dark,leg,mid,fine,glow,stripe}=d
   const h=ice?18.696:21.035,l=x-span,r=x+span
   const k=ice?6.07:3.584
   const opening:Point[]=[[l,0],[l,h-k],[l+k,h],[r-k,h],[r,h-k],[r,0]]
@@ -50,7 +50,7 @@ function lock(d:Station,x:number,z:number,span:number,index:number){
   const top=h-2.162
   const leaf=(a:number,b:number)=>f.applique(tile.shutter,ice?0x627581:0x645045,a,b,.139,top,z+.398,.54)
   leaf(l+1.872,centre-.129);leaf(centre+.129,r-1.872)
-  rail(f,[[centre,.033],[centre,top]],.866,z-.184,z+1.147,steel,seal)
+  rail(f,[[centre,.033],[centre,top+.093]],.866,z-.184,z+1.147,steel,seal)
   for(const s of sides){
     const q=x+s*(span+.474)
     plate(f,rect(q-.966,q+.966,.028,6.472,.571),z+4.551,z+5.813,leg,seal,.232,steel)
@@ -99,7 +99,7 @@ export function sill(yard:Yard,east:boolean){
   for(const s of sides){
     const a=2.979*s,b=259.647*s
     rail(f,[[a,deck-1.218],[b,deck-1.218]],1.751,z-.183,z+5.443,ice?edge:steel,seal)
-    rail(f,[[a,deck-1.629],[b,deck-1.629]],.322,z+5.413,z+5.691,glow,dark)
+    rail(f,[[a+.419*s,deck-1.629],[b-.441*s,deck-1.629]],.322,z+5.413,z+5.691,glow,dark)
     if(mid)guard(d,f,Math.min(a,b)+.813,Math.max(a,b)-.813,deck-.358,z+4.736)
     if(!fine)continue
     for(let j=0;j<16;j++){

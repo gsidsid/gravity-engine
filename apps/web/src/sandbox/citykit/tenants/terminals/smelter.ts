@@ -137,7 +137,7 @@ function skip(d:Station,x:number,z:number,y:number,beam:number){
     }
     const side:Point[]=[[x+s*6.831,y+1.734],[x+s*23.416,y+18.319],[x+s*23.416,h-3.741]]
     rail(f,side,2.114,z+18.483,z+20.271,s<0?oil:firebrick,iron)
-    if(mid)rail(f,side,.331,z+20.243,z+20.412,edge,seal)
+    if(mid)rail(f,side,.331,z+20.271,z+20.412,edge,seal)
   }
   plate(f,rect(x-34.319,x+34.319,beam-4.891,beam+2.482,2.281),
     z-19.885,z+19.197,firebrick,iron,.629,steel,dark)
@@ -174,9 +174,9 @@ function exchange(d:Station){
       plate(top,q,y-.228,beam+1.522,leg,iron,1.447,oil)
       const web:Point[]=[[x,z>0?y+4.751:y+6.751],[x,beam-22.75],[x+sign*23.27,beam+.52]]
       rail(f,web,8.194,z-12.733,z+22.178,oxide,dark,iron)
-      rail(f,web,2.814,z+21.884,z+23.447,steel,iron)
+      rail(f,web,2.814,z+22.178,z+23.447,steel,iron)
       if(!mid)continue
-      rail(f,web,.558,z+23.136,z+23.854,stripe,iron)
+      rail(f,web,.558,z+23.447,z+23.854,stripe,iron)
       for(const s of sides){
         const a=x+s*8.636
         t.pipe(steel,[a,y-.089,z+21.267],[a,beam+.147,z+21.267],1.437,fine?12:7)
