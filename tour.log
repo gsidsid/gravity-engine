@@ -1,0 +1,22 @@
+meadow&at=5.2835,165.955,300 ready after 41.0 s
+meadow&at=5.2835,165.955,300 has no light map
+meadow&at=5.2835,165.955,300 ERROR webglcontextlost after 107.7 s
+jungle-2-air still waits for ground, stones or grass
+jungle-2-air median 83.4 ms, best 19.2 ms, load 20
+meadow&at=47.3424,-150.0388,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+meadow&at=0.9311,79.1615,300 ready after 21.9 s
+meadow&at=0.9311,79.1615,300 has no light map
+meadow&at=0.9311,79.1615,300 ERROR webglcontextlost after 84.2 s
+grassland-2-ground still waits for ground, stones or grass
+grassland-2-ground median 42.1 ms, best 0.8 ms, load 6
+grassland-2-air still waits for ground, stones or grass
+grassland-2-air median 82.4 ms, best 1.1 ms, load 3
+alpine&at=-49.7959,-93.5714,300 ready after 30.7 s
+alpine&at=-49.7959,-93.5714,300 has no light map
+forest-1-air median 156.5 ms, best 147.4 ms, load 4
+alpine&at=45.7457,132.6398,300 ready after 19.3 s
+alpine&at=45.7457,132.6398,300 has no light map
+forest-2-air median 123.6 ms, best 110.9 ms, load 5
