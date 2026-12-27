@@ -9,7 +9,7 @@ import { portCoverage, surfaceOutputs } from './glsl'
 import { sheets } from './ledger'
 import { packDeposit, type Deposit } from './matter'
 import { sheetRead, snowNoise, snowRead, type SnowSheets } from './snow'
-import { gridCells, ringPlaces, rings, sinks } from './rings'
+import { bankReach, gridCells, ringPlaces, rings, sinks } from './rings'
 
 // Snow deep enough to stand out is ground of its own: a mesh around the lens
 // that rises where the snow sheets say so. Banks and drifts then hide what is
@@ -32,7 +32,8 @@ vec2 driftAt(vec2 p,float k){
   if(k<1.&&holdsSnow(wideTiles,p,WIDEPIECE,${sheets.wide.texel * 0.5}))drift=textureLod(wideBed,p/WIDE,0.).ag;
   if(k>0.)drift=mix(drift,textureLod(nearBed,p/NEAR,0.).ag,k);
   // Sink the geometry gradually into the matching surface relief.
-  return drift*wideSnow(p,eyeAt);
+  float view=length(vec3(p-eyeAt.xz,eyeAt.y-drift.x));
+  return drift*wideSnow(p,eyeAt)*stays(drift.x,view);
 }
 `
 
@@ -169,7 +170,7 @@ export class Drifts {
       },
       {
         attributes: ['position'],
-        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'portShare', 'deposit', 'nearTiles', 'wideTiles'],
+        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'portShare', 'deposit', 'nearTiles', 'wideTiles', 'snowShare', 'detailGrain'],
         samplers: ['nearBed', 'wideBed', 'snowGrain'],
       },
     )
@@ -184,10 +185,13 @@ export class Drifts {
   /** Before the scene is drawn. `site` carries the snow; without it there is none. */
   update(site: TransformNode | undefined, depth: number, matter: Deposit, sunward: Vector3, lens: Vector3, pixel: number, share: number) {
     if (!site?.isEnabled() || depth <= 0.02) return void this.mesh.setEnabled(false)
-    this.mesh.setEnabled(true)
-    if (this.mesh.parent !== site) this.mesh.parent = site
     const back = Matrix.Invert(site.computeWorldMatrix(true)),
       eye = Vector3.TransformCoordinates(lens, back)
+    // The sheet at an upper landing pad is still useful up here, but
+    // this mesh belongs to the ground at the foot of the terminal.
+    if (Math.abs(eye.y) >= bankReach('wide')) return void this.mesh.setEnabled(false)
+    if (this.mesh.parent !== site) this.mesh.parent = site
+    this.mesh.setEnabled(true)
     this.material
       .setArray4('places', ringPlaces(eye.x, eye.y, eye.z))
       .setVector3('eyeAt', eye)

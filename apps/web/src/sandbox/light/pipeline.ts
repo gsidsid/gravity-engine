@@ -33,7 +33,8 @@ import {
   shrinkShader,
   traceShader,
 } from './passes'
-import { calmWeather, deepest, roofShader, soakShader, type Weather } from './rain'
+import { deepest, mantle, uncovered } from './climate'
+import { calmWeather, roofShader, soakShader, type Weather } from './rain'
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
@@ -147,6 +148,11 @@ export class Pipeline {
   private sunPlane?: SunPlane
   private sunTile = 0
   private soaked = false
+  private buried = uncovered
+  /** Only this draw's weather can retire the terrain underneath it. */
+  get mantle() {
+    return this.drawing ? this.buried : uncovered
+  }
   private snow?: SnowSheets
   private drifts?: Drifts
   private flakes?: Flakes
@@ -238,7 +244,7 @@ export class Pipeline {
       soak: stage(
         'rain on surfaces',
         soakShader,
-        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'portShare', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind'],
+        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'portShare', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind', 'snowShare', 'detailGrain'],
         ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof', 'nearHeights', 'nearBed', 'wideHeights', 'wideBed', 'shipHeights', 'shipBed', 'coatHeights', 'coatBed', 'snowGrain', 'frostFern'],
       ),
       grain: stage('snow grain', grainShader, [], []),
@@ -544,6 +550,7 @@ export class Pipeline {
 
   private prepare(camera: Camera) {
     const { engine, scene, frame, last } = this
+    this.buried = frame.site ? uncovered : mantle(frame.weather, camera.minZ)
     const width = engine.getRenderWidth(true),
       height = engine.getRenderHeight(true)
     const canvas = engine.getRenderingCanvas()

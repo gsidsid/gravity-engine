@@ -52,6 +52,7 @@ for (const [name, sheet] of Object.entries(sheets)) {
         settle: [p],
       } = l.next(jump, -jump, 0, 0, 1)
       published.add([p.x, p.z].join())
+      assert.equal(l.active, published.size)
       for (const q of wanted(sheet, jump, -jump))
         assert.equal(visible(l.tiles, q.x, q.z), published.has([q.x, q.z].join()))
     }
@@ -113,16 +114,16 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   const uniforms = {}
   const effect = {
     _bindTexture: noop,
-    setFloat: noop,
-    setFloat2: noop,
+    setFloat(name, value) { uniforms[name] = value },
+    setFloat2(name, ...values) { uniforms[name] = values },
     setFloatArray4: noop,
     setFloat4(name, ...values) {
       uniforms[name] = values
     },
   }
   const web = { root: 40, texture: { uniqueId: 0 } }
-  function step(y) {
-    snow.advance(() => effect, noop, web, { x: 1, y, z: 1 }, 0.2, 1, deposits.snow)
+  function step(y, x = 1, z = 1) {
+    snow.advance(() => effect, noop, web, { x, y, z }, 0.2, 1, deposits.snow)
     snow.lend(effect)
     const { nearTiles, wideTiles } = uniforms
     delete uniforms.nearTiles
@@ -132,11 +133,15 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
     assert.deepEqual(uniforms.wideTiles, wideTiles)
   }
   for (let i = 0; i < 40; i++) step(10)
+  assert.ok(uniforms.detailGrain > 0)
+  assert.deepEqual(uniforms.snowShare, [1, 1])
   assert.deepEqual(uniforms.nearTiles, [-3, -3, ...full])
   step(261)
+  assert.deepEqual(uniforms.snowShare, [0, 1])
   assert.deepEqual(uniforms.nearTiles, [0, 0, 0, 0])
   assert.deepEqual(uniforms.wideTiles, [-3, -3, ...full])
   step(10)
+  assert.ok(uniforms.snowShare[0] > 0 && uniforms.snowShare[0] < 1)
   assert.deepEqual(uniforms.nearTiles, [-3, -3, ...full])
   assert(snow.matches(web.root, web.texture))
   assert(!snow.matches(web.root + 1, web.texture))
@@ -161,10 +166,25 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   assert.deepEqual(uniforms.nearTiles.slice(2), [0, 0])
   assert.deepEqual(uniforms.wideTiles.slice(2), [0, 0])
   for (let i = 0; i < 40; i++) step(10)
+  step(1800)
+  assert.deepEqual(uniforms.snowShare, [0, 0])
+  for (const z of [-196, 196]) {
+    let previous = 0
+    for (let i = 0; i < 40; i++) {
+      step(813, -744, z)
+      const next = uniforms.snowShare[0]
+      assert.ok(next >= previous && next - previous <= 1 / 8)
+      previous = next
+    }
+    assert.deepEqual(uniforms.snowShare, [1, 1])
+    assert.deepEqual(uniforms.nearTiles.slice(2), full)
+    assert.deepEqual(uniforms.wideTiles.slice(2), full)
+  }
   restore()
   assert(!snow.matches(web.root, web.texture, 4))
   assert(!snow.matches(web.root, web.texture))
   snow.lend(effect)
+  assert.deepEqual(uniforms.snowShare, [0, 0])
   assert.deepEqual(uniforms.nearTiles, [0, 0, 0, 0])
   assert.deepEqual(uniforms.wideTiles, [0, 0, 0, 0])
   snow.dispose()

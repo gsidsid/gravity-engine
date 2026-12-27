@@ -1,4 +1,5 @@
 import { chartGLSL } from '../genesis/lawn'
+import { heldSlope } from './climate'
 import { leafGLSL } from './leaf'
 import { before, finish, splice, spliced, surface } from './splice'
 
@@ -8,6 +9,7 @@ import { before, finish, splice, spliced, surface } from './splice'
 const glimpsed = `
 // Sunlight on a white surface, and light of the sky. Zero outside that picture.
 uniform vec4 glimpse;
+uniform vec4 mantle;
 vec4 seenAround(){
   vec3 n=normalize(mat3(world)*gN);
   vec3 light=gTone*(glimpse.rgb*max(0.,dot(n,sun))*gSun+glimpse.a*(.6+.4*n.y)*gAo);
@@ -27,6 +29,27 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       before(
         'varying vec3 landPoint,eye;',
         surface + glimpsed + leafGLSL + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
+      ),
+      // Only retire soil detail once this draw's weather pass is certain
+      // to hide it. The slope over a whole bank still shapes its light.
+      before(
+        '  // Grass that a dry season turned to straw',
+        `  vec3 bankNormal=n;
+  float buried=0.;
+  if(mantle.x+mantle.y>0.&&glimpse.a<=0.&&biome.w<.02&&oldIce<=.01&&dry.z<=.02*(1.-.65*dry.w)&&pooled<=-.45){
+    float height=(world*vec4(p,1.)).y-range*range*mantle.w-2.;
+    float full=max(mantle.x,mantle.y*smoothstep(mantle.z,mantle.z+28.,height));
+    vec3 tilt=grad*.5+face.lean*mix(mix(.2,.75,scree),1.1,rock);
+    bankNormal=normalize(n+tilt-dot(n,tilt)*n);
+    float steep=length(bankNormal.xz)/max(bankNormal.y,.01);
+    buried=full*(1.-stays(.79,range))*(1.-smoothstep(.14,${heldSlope.toFixed(4)},steep));
+    if(buried>=1.){
+      gN=bankNormal;gTone=vec3(.69,.71,.735);
+      grow();gl_FragColor=vec4(0.);
+      return;
+    }
+  }
+`,
       ),
       // The ground counts as solid, but the leaves of far woods also pass light on.
       before('crowns=mix(crowns,vec3(.8,.86,.91)', 'crowns*=1.+.7*leafThin(crowns);\n    '),
@@ -119,6 +142,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     // trees over them hide.
     gRough=max(gRough,.5);
   }
+  if(buried>0.)gN=normalize(mix(gN,bankNormal,buried));
   grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);`,
       ],
     ]),

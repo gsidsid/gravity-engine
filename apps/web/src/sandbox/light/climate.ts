@@ -1,6 +1,7 @@
 // From what the simulation reports to what the surfaces show. No drawing and no
 // memory: the same moment always looks the same, however it was reached.
 import type { Weather } from './rain'
+import { deposits } from './matter.ts'
 
 /** Air at the craft. The optional values come with the storm model. */
 export type Air = {
@@ -29,6 +30,36 @@ const mean = (l: number[]) => (l.length ? l.reduce((a, b) => a + b, 0) / l.lengt
 /** Snow is laid out anew when its depth changes, so it changes in steps. */
 export const depthStep = 0.005
 const stepped = (m: number) => Math.round(m / depthStep) * depthStep
+
+/** The deepest snow in view. Land that high above the craft is rare. */
+export const deepest = ({ snowDepth, pack }: Pick<Weather, 'snowDepth' | 'pack'>) =>
+  Math.max(snowDepth, pack[1] < 2000 ? pack[0] : 0)
+
+// The weather pass can hide the ground only in open country. Smoothed gradient
+// noise around .5 is bounded by .78 * sqrt(.5), so a slab varies by at most
+// 1.11 times its amplitude. Leave room for the .24 edge and .05 grain there.
+export const heldSlope = deposits.snow.holds - 1.11 * deposits.snow.varies - .31
+type Mantle = [base: number, high: number, above: number, depthError: number]
+export const uncovered: Mantle = [0, 0, 0, 0]
+
+/** How much ground texture to retire under snow. The two shares apply at
+ * every height and above the snow line. Never assume that a port is exposed. */
+export function mantle(weather: Pick<Weather, 'snowDepth' | 'pack' | 'deposit' | 'yard'>, near: number): Mantle {
+  if (weather.yard >= -.5 || weather.deposit !== deposits.snow || !(near > 0)) return uncovered
+  const most = deepest(weather)
+  // Even a whole thin pack lets rock and tussocks through. At heldSlope the
+  // tallest exposed bank in rain.ts is under .14 m. Fade through the next 3 cm.
+  const enough = Math.max(.15, most * .5)
+  if (!(most > enough)) return uncovered
+  const [pack, from, full] = weather.pack
+  const high = full > from ? Math.min(pack, most) : 0
+  // Invert the same smoothstep as the snow line. The terrain knows its true
+  // elevation, the entering weather pass reconstructs it from rounded depth.
+  const above = high > enough
+    ? from + (full - from) * (.5 - Math.sin(Math.asin(1 - 2 * enough / high) / 3))
+    : 0
+  return [ease(enough, enough + .03, weather.snowDepth), ease(enough, enough + .03, high), above, 1.5e-7 / near]
+}
 
 /** Rain and snow in mm of water per hour. */
 export function falls(air: Air) {

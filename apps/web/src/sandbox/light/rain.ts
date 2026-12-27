@@ -60,10 +60,6 @@ export const calmWeather = (): Weather => ({
   tide: [0, 0],
 })
 
-/** The deepest snow in view. Land that high above the craft is rare. */
-export const deepest = ({ snowDepth, pack }: Pick<Weather, 'snowDepth' | 'pack'>) =>
-  Math.max(snowDepth, pack[1] < 2000 ? pack[0] : 0)
-
 const head = `
 precision highp float;
 precision highp int;
@@ -158,17 +154,24 @@ vec3 bankSlope(vec2 p){
   vec2 s=vec2(mix(b-a,h-c,t.y),mix(c-a,h-b,t.x));
   return vec3(s*d,mix(mix(a,b,t.x),mix(c,h,t.x),t.y));
 }
-vec3 windRelief(vec2 p,float px){
+vec3 windRelief(vec2 p,float distanceM){
+  float broad=stays(42.,distanceM);
+  if(broad<=0.)return vec3(0.);
   vec2 wind=dot(snowWind,snowWind)>.01?normalize(snowWind):vec2(1.,0.);
   mat2 axes=mat2(wind,vec2(-wind.y,wind.x));
   vec2 w=p*axes;
+  // Larger banks keep their slope in the light after a lip and its
+  // self-shadow merge into one pixel. The last shape leaves the mean tone.
+  vec3 billow=bankSlope(w*vec2(.029,.056));
+  vec3 drift=vec3(axes*(billow.xy*vec2(.009,.018)),(billow.z-.5)*.39)*broad;
+  float large=stays(22.2,distanceM),small=stays(8.33,distanceM);
+  if(large<=0.)return drift;
   vec2 bend=vec2(value(p*.068+9.),value(p*.107+17.));
   vec3 swell=bankSlope(w*vec2(.117,.284)+bend*1.3);
   mat2 twist=mat2(.9272,.3746,-.3746,.9272);
   vec3 crest=bankSlope((w*twist)*vec2(.27,.79)+bend*2.7);
-  float large=1.-smoothstep(1.4,4.1,px),small=1.-smoothstep(.38,1.6,px);
   vec2 dip=large*swell.xy*vec2(.023,.063)+twist*(small*crest.xy*vec2(.027,.081));
-  return vec3(axes*dip,large*(swell.z-.5)*.59+small*(crest.z-.5)*.41);
+  return drift+vec3(axes*dip,large*(swell.z-.5)*.59+small*(crest.z-.5)*.41);
 }
 // Rings from drops that landed in a cell at different times.
 vec2 rings(vec2 p,float t,float amount){
@@ -219,6 +222,11 @@ vec2 rivulets(float lane,float along,float px,float amount){
 vec3 spot(ivec2 q){return worldAt((vec2(q)+.5)/full,metres(texelFetch(depthMap,q,0).r));}
 // The flat face under a pixel, without the relief its material painted on.
 vec3 face(ivec2 p,vec3 P,vec3 N,vec3 V){
+  // With distance, one depth step grows quadratically. A normal computed
+  // across single pixels then tips from one step to another. Return to the
+  // authored slope before the stairs show in snow, roofs or wet pavement.
+  float steps=length(P-observer[3].xyz)*6e-8/clip.x*full.y/(2.*lens.y);
+  if(steps>=.08)return N;
   ivec2 top=ivec2(full)-1;
   vec3 a=spot(min(p+ivec2(1,0),top))-P,b=P-spot(max(p-ivec2(1,0),ivec2(0)));
   vec3 c=spot(min(p+ivec2(0,1),top))-P,d=P-spot(max(p-ivec2(0,1),ivec2(0)));
@@ -226,7 +234,7 @@ vec3 face(ivec2 p,vec3 P,vec3 N,vec3 V){
   vec3 g=cross(x,y);float k=dot(g,g);
   if(k<1e-16)return N;
   g*=inversesqrt(k);if(dot(g,V)<0.)g=-g;
-  return dot(g,N)>.6?g:N;
+  return normalize(mix(N,g,smoothstep(.6,.7,dot(g,N))*(1.-smoothstep(.02,.08,steps))));
 }
 // The form of a surface: its normals averaged over a hand's breadth, so that
 // neither facets nor painted seams show through what lies on it.
@@ -323,15 +331,19 @@ void main(){
   // Deep snow has done all this for itself.
   if(kind==0||(kind>3&&kind!=${heatedFloorKind}))return;
   float depth=metres(texelFetch(depthMap,p,0).r);
-  bool far=depth>9000.;
-  if(far&&(kind==3||fall.z<=0.))return;
+  bool far=depth>9000.&&stays(42.,depth)<=0.;
+  if(far&&(kind==3||fall.z<=0.||kind==${heatedFloorKind}))return;
   float px=depth*lens.y*2./full.y;
   vec3 P=worldAt((vec2(p)+.5)/full,depth),N=normalOf(outNormal);
+  vec3 site=(toSite*vec4(P,1.)).xyz;
+  // Swept lanes, sheltered decks and paved port surfaces retain their
+  // exposure, even when seen from orbit.
+  if(far&&yard>-.5&&all(lessThan(abs(site.xz-plan.xy-.5*plan.zw),.5*plan.zw)))far=false;
   if(far){
     // Only the snow on the land still shows from here.
-    vec3 g=mat3(toSite)*N,at=(toSite*vec4(P,1.)).xyz;
+    vec3 g=mat3(toSite)*N;
     float share=max(pile.x,pile.y*smoothstep(pile.z,pile.w,P.y+fallen(P)));
-    float lies=smoothstep(-.1,.12,limit(at.xz)-length(g.xz)/max(g.y,.2))*step(.25,g.y)*smoothstep(.0,.25,share-.125*(1.-share));
+    float lies=smoothstep(-.1,.12,deposit[2].x-length(g.xz)/max(g.y,.2))*step(.25,g.y)*smoothstep(.0,.25,share-.125*(1.-share));
     if(lies<=0.)return;
     vec3 base=outBase.rgb*outBase.rgb,tone=mix(deposit[0].rgb*mix(vec3(1.),sqrt(base+.02),.55),deposit[0].rgb,smoothstep(.0,.014,fall.z*share*lies));
     outBase=vec4(sqrt(clamp(mix(base,tone,lies),0.,1.)),mix(outBase.a,deposit[0].a,lies));
@@ -339,7 +351,7 @@ void main(){
     return;
   }
   vec3 V=normalize(observer[3].xyz-P);
-  vec3 site=(toSite*vec4(P,1.)).xyz;
+  float distanceM=length(observer[3].xyz-P);
   mat3 turn=mat3(toSite);
   vec3 n=turn*N;
   // 1 is the ship, higher numbers are vehicles that move about on the site.
@@ -408,6 +420,7 @@ void main(){
         // the sun. Include distortion (up to 3.3 texels), filtering and
         // its .6-pixel slope samples before accepting an entire footprint.
         vec3 lensSite=(toSite*observer[3]).xyz;
+        lensSite.y-=site.y;
         fineMix=nearSnow(site.xz,lensSite);
         wideMix=wideSnow(site.xz,lensSite);
         if(fineMix>0.&&holdsSnow(nearTiles,site.xz,NEARPIECE,max(5.1,.3+.6*px))){
@@ -564,7 +577,7 @@ void main(){
   if(settled&&share>.02){
     vec3 v=axes*V,l=axes*sunward;
     bool groundOnly=(sheet==0||(below||vague)&&!low)&&!ship;
-    bool fringe=sheet==4&&wideMix<1.;
+    bool fringe=sheet>=3&&wideMix<1.;
     Snow background=o;
     if(groundOnly||fringe){
       // Too far for a sheet, or not laid out yet: the same rules, without depth.
@@ -586,7 +599,7 @@ void main(){
         // Join the orbital snow line before the detailed pass ends.
         if(depth>4500.){
           float high=smoothstep(4500.,9000.,depth);
-          float lies=smoothstep(-.1,.12,limit(at.xz)-length(g.xz)/max(g.y,.2))*step(.25,g.y)*smoothstep(.0,.25,share-.125*(1.-share));
+          float lies=smoothstep(-.1,.12,slope-length(g.xz)/max(g.y,.2))*step(.25,g.y)*smoothstep(.0,.25,share-.125*(1.-share));
           o.cover=mix(o.cover,lies,high);
           o.deep=mix(o.deep,fall.z*share*lies,high);
         }
@@ -674,13 +687,14 @@ void main(){
   }
   if(o.cover>0.){
     vec3 tone=mix(deposit[0].rgb,deposit[1].rgb,o.crust*.8);
-    tone*=.9+.13*smoothed(o.at*.37)+.07*smoothed(o.at*2.3);
+    float banks=stays(8.1,distanceM),grains=stays(1.3,distanceM);
+    if(banks>0.)tone*=1.+.13*banks*(smoothed(o.at*.37)-.5)+.07*grains*(smoothed(o.at*2.3)-.5);
     // Keep wind relief visible from a ship on the exposed upper apron
     // and around a port where deep drifts hand off to this surface.
-    float relief=sheet==0?1.:sheet==4?1.-wideMix:0.;
-    if(yard>.5&&!ship&&!rides&&relief>0.&&g.y>.7&&px<4.1){
-      float amount=relief*smoothstep(.02,.16,o.deep)*smoothstep(.7,.95,g.y);
-      vec3 bank=windRelief(site.xz,px)*amount;
+    float relief=sheet==0?1.:sheet>=3?1.-wideMix:0.;
+    if((yard>.5||wild)&&!ship&&!rides&&relief>0.&&g.y>.7&&deposit[2].w>0.){
+      float amount=deposit[2].w*relief*smoothstep(.02,.16,o.deep)*smoothstep(.7,.95,g.y);
+      vec3 bank=windRelief(site.xz,distanceM)*amount;
       o.n=normalize(o.n-vec3(bank.x,0.,bank.y));
       tone*=1.+.14*bank.z;
       o.ao*=1.+min(0.,.31*bank.z);

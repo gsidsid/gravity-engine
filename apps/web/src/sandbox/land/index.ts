@@ -104,7 +104,8 @@ export function createLand(
   exp.name = 'Basin • skylight'
   exp.wrapU = exp.wrapV = Texture.CLAMP_ADDRESSMODE
   const size = reliefSize
-  const rays = !!pipelineOf(scene)
+  const pipeline = pipelineOf(scene)
+  const rays = !!pipeline
   const skinMap = RawTexture.CreateRGBATexture(
     paint.skin,
     size,
@@ -312,6 +313,7 @@ export function createLand(
       'aperture',
       'focus',
       'detailGrain',
+      'mantle',
       'lay',
       'season',
       'homes',
@@ -391,6 +393,7 @@ export function createLand(
       .setFloat('smallest', 0.015)
     // No cover is charted until the plants are there.
     if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
+    if (pipeline) slopes.onBindObservable.add(() => slopes.getEffect()?.setFloat4('mantle', ...pipeline.mantle))
     return follow(slopes)
   }
   const slopes = geology('Mountain ecology', !!ask, !ask)

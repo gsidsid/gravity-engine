@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { climate, depthStep, falls } from './climate.ts'
+import { climate, deepest, depthStep, falls, heldSlope, mantle, uncovered } from './climate.ts'
+import { deposits } from './matter.ts'
 
 const show = (...a) => { const w = {}; climate(w, 10, ...a); return w }
 const mild = { temperature_k: 288, precipitation: 0, wind_m_s: [3, 0, 1] }
@@ -48,4 +49,43 @@ test('snow of the cold season is given in heights of the scene', () => {
   assert.deepEqual(w.pack, [0.4, -900, -300])
   assert.equal(w.snowDepth, 0)
   assert.equal(show(0).pack[0], 0)
+})
+
+test('no port, thin winter cover or alternate deposit retires the ground', () => {
+  const weather = { snowDepth: .22, pack: [0, 0, 1], yard: -1, deposit: deposits.snow }
+  const visible = mantle(weather, .2)
+  assert.equal(visible[0], 1)
+  for (const change of [{ yard: 0 }, { yard: 1 }, { deposit: deposits.sand }, { snowDepth: .03 }, { snowDepth: .14 }])
+    assert.equal(mantle({ ...weather, ...change }, .2), uncovered)
+  // The very same draw's weather governs the fast path, including thaw.
+  const shares = [.15, .16, .17, .18].map(snowDepth => mantle({ ...weather, snowDepth }, .2)[0])
+  assert.ok(shares.every((v, i) => !i || v > shares[i - 1]))
+  assert.equal(shares[0], 0)
+  assert.equal(shares.at(-1), 1)
+})
+
+test('the seasonal shortcut never uncovers the soil at the worst clod, bank and rounded height', () => {
+  let masked = 0
+  for (const snowDepth of [0, .03, .16, .22, .7])
+    for (const high of [0, .13, .16, .22, .6])
+      for (const [from, full] of [[-800, -300], [600, 1400], [2001, 2300]])
+        for (const near of [.05, 1, 15]) {
+          const w = { snowDepth, pack: [high, from, full], yard: -1, deposit: deposits.snow }
+          const [base, upper, above, bias] = mantle(w, near)
+          const most = deepest(w)
+          for (const distance of [200, 1700, 9800])
+            for (let y = -1600; y <= 3600; y += 31) {
+              if (base <= 0 && (upper <= 0 || y - distance * distance * bias - 2 <= above)) continue
+              const low = y - distance * distance * 6e-8 / near
+              const t = Math.min(1, Math.max(0, (low - from) / (full - from)))
+              const depth = Math.max(snowDepth, Math.min(high, most) * t * t * (3 - 2 * t))
+              const share = depth / most
+              const up = 1 / Math.hypot(1, heldSlope)
+              const relief = .047 + .079 * (.5 + .78 * Math.SQRT1_2) + .09 * (1 - up)
+              assert.ok(depth >= relief && depth > .014 && share - .25 * (1 - share) >= .25)
+              assert.ok(w.deposit.holds - w.deposit.varies * 1.11 - heldSlope - .05 >= .24)
+              masked++
+            }
+        }
+  assert.ok(masked > 10000)
 })

@@ -43,6 +43,8 @@ export class Ledger {
   /** Unwrapped low corner in piece coordinates, then two 18-bit masks for
    * the six by six inner pieces. Each number fits exactly in a shader float. */
   readonly tiles: [number, number, number, number] = [0, 0, 0, 0]
+  /** Current footprints, excluding the beds still cached across a jump. */
+  active = 0
   private complete?: number
   constructor(sheet: Sheet) {
     this.sheet = sheet
@@ -61,6 +63,7 @@ export class Ledger {
   }
   hide() {
     this.complete = undefined
+    this.active = 0
     this.tiles.fill(0)
   }
   clear() {
@@ -96,10 +99,12 @@ export class Ledger {
     this.tiles[0] = left
     this.tiles[1] = top
     this.tiles[2] = this.tiles[3] = 0
+    this.active = 0
     let ready = 0
     for (const p of supported) {
       const held = this.beds.get(this.key(p))
       if (held?.x !== p.x || held.z !== p.z) continue
+      this.active++
       if (held.bed === bed) ready++
       const bit = (p.z - top) * 6 + (p.x - left)
       this.tiles[bit < 18 ? 2 : 3] |= 1 << (bit % 18)

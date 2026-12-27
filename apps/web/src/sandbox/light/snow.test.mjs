@@ -45,7 +45,26 @@ test('snow settles only where all neighbours have heights, and work ends', () =>
   assert.equal(moved.trace.length, 8)
 })
 
-const { across, gridCells, ringPlaces, rings } = await import('./rings.ts')
+const { across, bankReach, bedClearance, gridCells, ringPlaces, rings, windSize } = await import('./rings.ts')
+const { adopt, covers, look, seen } = await import('../view/detail.ts')
+
+test('the last wind banks follow the output lens and the Frost deck has its own clearance', t => {
+  const old = seen()
+  t.after(() => adopt(old))
+  look(.8, 1080)
+  const far = bankReach('wide')
+  for (const layer of ['near', 'wide']) assert.ok(Math.abs(covers(windSize[layer], bankReach(layer)) - 2) < 1e-6)
+  assert.ok(bankReach('near') < 260)
+  assert.equal(bedClearance({ x: -744, y: 812, z: -196 }, 1), 2)
+  assert.equal(bedClearance({ x: -744, y: 808, z: 196 }, 1), 2)
+  assert.equal(bedClearance({ x: -744, y: 812, z: -196 }, 0), 812)
+  assert.equal(bedClearance({ x: -200, y: 812, z: 1500 }, 1), 812)
+  look(.8, 2160)
+  assert.equal(bankReach('wide'), 2 * far)
+  const rings = ringPlaces(2.1, 0, -4.3)
+  assert.ok(rings.at(-1) > 147)
+  for (const y of [17.999, 18, 35.999, 36, 140]) assert.deepEqual(ringPlaces(2.1, y, -4.3), rings)
+})
 
 test('nested grids of snow meet in shared points and leave no gap', () => {
   for (const [x, y, z] of [[0, 2, 0], [-203.37, 1.7, -1152.91], [811.2, 140, 33.3]]) {

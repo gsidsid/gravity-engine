@@ -5,6 +5,8 @@ import type { InternalTexture } from '@babylonjs/core/Materials/Textures/interna
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import { bankLimit, Ledger, sheets, slotOf, type Piece, type Sheet } from './ledger'
+import { bankReach, bedClearance, windSize } from './rings'
+import { detailGLSL, grain } from '../view/detail.ts'
 import { depositGLSL, packDeposit, type Deposit } from './matter'
 import { traversal } from './trace'
 
@@ -54,8 +56,9 @@ void main(){
 
 // See Ledger.tiles. The requested footprint can cross a seam in either
 // direction. Check its rows together, before wrapping any texture coordinate.
-export const sheetRead = String.raw`
+export const sheetRead = detailGLSL + String.raw`
 uniform vec4 nearTiles,wideTiles;
+uniform vec2 snowShare;
 const float NEAR=${(sheets.near.size * sheets.near.texel).toFixed(1)},WIDE=${(sheets.wide.size * sheets.wide.texel).toFixed(1)};
 const float NEARPIECE=${(sheets.near.piece * sheets.near.texel).toFixed(1)},WIDEPIECE=${(sheets.wide.piece * sheets.wide.texel).toFixed(1)};
 // The six active pieces are centred on a rounded piece coordinate. At
@@ -63,10 +66,12 @@ const float NEARPIECE=${(sheets.near.piece * sheets.near.texel).toFixed(1)},WIDE
 // filter and shadow footprint before that side can move. The lens moves
 // continuously, in contrast with the address of the rolling texture.
 float nearSnow(vec2 p,vec3 eye){
-  return (1.-smoothstep(215.,260.,eye.y))*(1.-smoothstep(23.,35.,length(p-eye.xz)));
+  vec2 d=p-eye.xz;
+  return snowShare.x*stays(${windSize.near.toFixed(2)},length(vec3(d,eye.y)))*(1.-smoothstep(23.,35.,length(d)));
 }
 float wideSnow(vec2 p,vec3 eye){
-  return 1.-smoothstep(105.,147.,length(p-eye.xz));
+  vec2 d=p-eye.xz;
+  return snowShare.y*stays(${windSize.wide.toFixed(2)},length(vec3(d,eye.y)))*(1.-smoothstep(105.,147.,length(d)));
 }
 int snowRow(vec4 tiles,int row){return int(row<3?tiles.z:tiles.w)>>((row%3)*6);}
 bool holdsSnow(vec4 tiles,vec2 p,float width,float radius){
@@ -337,7 +342,10 @@ void main(){
   if(!object){
     float level=1.-smoothstep(1.,2.2,h);
     // The rule is the same on both sides of an eave, or its line would show.
-    float shelter=housed(t,at);
+    // A narrow roof can be smaller than the nine-metre wind survey. Keep
+    // the lower mesh out of its interior, even when snow gets round its rim.
+    bool inside=h>1.2&&H(t+ivec2(1,0))>1.2&&H(t-ivec2(1,0))>1.2&&H(t+ivec2(0,1))>1.2&&H(t-ivec2(0,1))>1.2;
+    float shelter=inside?1.:housed(t,at);
     s=worked(s,at,level,crust)*mix(1.,1.-shelter,level);
     ground=s;
     if(h>1.2){
@@ -559,6 +567,7 @@ export class SnowSheets {
   private depth = 0
   private scarred = ''
   private blow = [0.917, 0.399]
+  private readonly share = { near: 0, wide: 0 }
   private matter?: Deposit
   readonly scars: number[] = new Array(24).fill(0)
   constructor(engine: Engine) {
@@ -586,6 +595,7 @@ export class SnowSheets {
     return this.sourceId !== undefined && this.root === root && this.sourceId === texture?.uniqueId
   }
   private clearBeds() {
+    this.share.near = this.share.wide = 0
     this.pairs.near.ledger.clear()
     this.pairs.wide.ledger.clear()
     this.coats.forEach((c) => (c.h.dispose(), c.bed.dispose()))
@@ -653,18 +663,29 @@ export class SnowSheets {
       effect.setFloatArray4('deposit', packDeposit(matter))
       effect.setFloatArray4('scars', object ? new Array(24).fill(0) : this.scars)
     }
+    const clearance = bedClearance(eye, yard)
     for (const name of ['near', 'wide'] as const) {
       const { h, bed, ledger } = this.pairs[name],
         { texel, piece } = ledger.sheet
       // Wilderness reads only the analytic layer and the ship's own coat.
       // Don't trace unused sheets, including before the first web exists.
-      if (yard < -0.5 || web.root < 0 || (name === 'near' && eye.y > 260)) {
+      // Prepare before the first optical contribution. Zooming changes
+      // the same reach on the CPU and in both receivers.
+      if (yard < -0.5 || web.root < 0 || clearance > bankReach(name) * 1.2) {
+        this.share[name] = 0
         ledger.hide()
         continue
       }
       // After a jump the ground around the lens comes first.
-      const rush = ledger.beds.size < 30 || !ledger.settled({ x: Math.floor(eye.x / (piece * texel)), z: Math.floor(eye.z / (piece * texel)) }, this.bed) ? 6 : name === 'near' ? 2 : 1
-      const work = ledger.next(eye.x, eye.z, this.bed, rush, rush)
+      const centre = { x: Math.floor(eye.x / (piece * texel)), z: Math.floor(eye.z / (piece * texel)) }
+      const rush = ledger.active < 30 || !ledger.settled(centre, this.bed)
+      // A height takes one vertical ray. A settlement includes all the
+      // gusts round a wall. Bound those expensive steps even after a cut.
+      const pace = name === 'near' ? 2 : 1
+      const work = ledger.next(eye.x, eye.z, this.bed, rush ? 6 : pace, rush ? (name === 'near' ? 2 : 3) : pace)
+      // Let a new survey take over from wind relief over several draws,
+      // without waiting for every surrounding piece or holding up flight.
+      this.share[name] = ledger.active ? Math.min(1, this.share[name] + .125) : 0
       const place = (p: Piece) => {
         const { i, j } = slotOf(ledger.sheet, p)
         engine.enableScissor(i * piece, j * piece, piece, piece)
@@ -732,6 +753,8 @@ export class SnowSheets {
   }
   /** What the mesh of deep snow reads. */
   lend(effect: Effect) {
+    effect.setFloat('detailGrain', grain())
+    effect.setFloat2('snowShare', this.share.near, this.share.wide)
     effect.setFloat4('nearTiles', ...this.pairs.near.ledger.tiles)
     effect.setFloat4('wideTiles', ...this.pairs.wide.ledger.tiles)
     effect._bindTexture('nearBed', this.pairs.near.bed.texture!)
