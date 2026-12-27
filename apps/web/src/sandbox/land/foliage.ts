@@ -130,7 +130,8 @@ void main(){
         // contact surface on sloping ground, even when looking straight down.
         vec2 foot=p.xz+axis*(spread*width*height);
         p.y=landPoint(vec3(foot.x,p.y,foot.y)).y;
-        p.xz+=height*vertical*(.86+.544*seed)*vec2(-axis.y,axis.x);
+        // Short tufts spread to cover the ground, tall stems stand up.
+        p.xz+=height*vertical*mix(.86+.544*seed,.18+.25*seed,smoothstep(.2,.55,origin.w))*vec2(-axis.y,axis.x);
       }else if(layer>1.5)p.xz-=horizontal*above*width*height*vertical*.59;
 #endif
     } else {
@@ -190,7 +191,7 @@ vec2 stalks(float x,float y,float foot,float own){
   const float pitch=.052;
   float lit=0.,hold=0.;
   for(int i=0;i<4;i++){
-    float k=float(i),lean=(fract(own*7.3+k*.37)-.5)*.5;
+    float k=float(i),lean=(fract(own*7.3+k*.37)-.5)*.4;
     float q=(x-lean*pow(y,1.6))/pitch+k*.27+own*19.,cell=floor(q);
     vec2 dice=fract(vec2(.7548,.5698)*(cell+31.*k)+own*vec2(3.7,9.1)+.13*sin(cell*vec2(12.9,7.7)));
     // Ragged at the top and lower at both ends.
@@ -234,7 +235,7 @@ void main(){
       threshold+=nearLimb*(.07+.46*(1.-smoothstep(.035,.119,light.y)));
     }
     if(clump.z>.0){
-      threshold=mix(.5,.08+.84*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),smoothstep(.1,.5,foot/.052));
+      threshold=mix(.5,.08+.84*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),smoothstep(.25,.9,foot/.052));
     }
 #ifdef WOODLAND
     // Measure the pixel before the alpha test. A distant tussock covering
