@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
-import { wait } from './slices.ts'
+import { resumeOnReply, wait } from './slices.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -736,14 +736,57 @@ test('idle work respects short deadlines and is cancelled on context loss or dis
   v.frame()
   spare.run(2)
   assert.equal(n, 1)
-  v.frame()
+  v.frame(8)
   assert.equal(spare.size(), 1)
   v.lose()
   assert.equal(spare.size(), 0)
-  v.frame()
+  v.frame(8)
   assert.equal(spare.size(), 1)
   v.dispose()
   assert.equal(spare.size(), 0)
   assert.equal(finished, true)
+  v.idle()
+})
+
+test('a real worker reply can use the gap on a slow display without polling or presenting', (t) => {
+  const v = view(t)
+  const queue = new Map()
+  let id = 0, wake, done = false, shown = false, pieces = 0
+  t.mock.method(globalThis, 'setTimeout', (f) => { queue.set(++id, f); return id })
+  t.mock.method(globalThis, 'clearTimeout', (k) => queue.delete(k))
+  v.run([{
+    idle: true,
+    *work() {
+      yield wait
+      wake = resumeOnReply()
+      yield wait
+      assert(done)
+      for (;;) { pieces++; v.spend(4); yield }
+    },
+    show() { shown = true },
+  }])
+  v.frame()
+  v.frame(42)
+  assert.equal(queue.size, 0)
+  assert.equal(resumeOnReply(), undefined)
+  done = true
+  wake()
+  wake()
+  assert.equal(queue.size, 1)
+  // Give the browser one turn and then interrupt the next task.
+  const [ticket, task] = queue.entries().next().value
+  queue.delete(ticket)
+  task()
+  assert.equal(pieces, 1)
+  assert.equal(queue.size, 1)
+  v.lose()
+  assert.equal(queue.size, 0)
+  v.frame(33)
+  assert.equal(pieces, 3)
+  assert.equal(queue.size, 1)
+  v.dispose()
+  wake()
+  assert.equal(queue.size, 0)
+  assert.equal(shown, false)
   v.idle()
 })

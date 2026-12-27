@@ -107,11 +107,15 @@ export function reveal(
     trying: Slices<void> | undefined
 
   let idle: number | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let lastFrame = 0, spareUntil = 0, left = 0
   let waiting = false
   const pause = () => { waiting = true }
   function cancelIdle() {
     if (idle !== undefined) cancelIdleCallback(idle)
-    idle = undefined
+    if (timer !== undefined) clearTimeout(timer)
+    idle = timer = undefined
+    left = 0
   }
   function reset() {
     cancelIdle()
@@ -189,8 +193,8 @@ export function reveal(
       if (!work && part.when && !part.when()) return
       const since = (start ??= scene.getUniqueId())
       work ??= part.work()
-      // A worker wait must last until at least the next frame.
-      if (!advance(work, until - performance.now(), pause) || stopped) return
+      // Only an actual worker reply can end a wait before the next frame.
+      if (!advance(work, until - performance.now(), pause, resume) || stopped) return
       work = undefined
       if (!part.show) {
         coming.shift()
@@ -210,26 +214,37 @@ export function reveal(
     }
   }
 
-  // A slow GPU can leave a substantial gap after the JS work for the
-  // frame. Borrow up to two short idle slices. Never poll a blocked
-  // worker here or run through a pending camera/visibility trial.
-  function borrow(turns: number) {
-    if (!turns || !work || waiting || trying || stopped ||
-        typeof requestIdleCallback !== 'function' ||
+  // An idle callback may never run with a continuously submitted frame.
+  // If the last presentation took more than a refresh, release the event
+  // loop and use at most three short tasks. A new frame owns the queue,
+  // cancels outstanding tasks and re-evaluates its own budget.
+  function resume() {
+    if (!waiting || stopped) return
+    waiting = false
+    borrow()
+  }
+  function borrow() {
+    if (!left || !work || waiting || trying || stopped || idle !== undefined || timer !== undefined ||
         !coming.find(stage => !stage.snapshot)?.part.idle) return
-    idle = requestIdleCallback(deadline => {
-      idle = undefined
-      if (stopped || !work || deadline.didTimeout) return
-      const spare = Math.min(4, deadline.timeRemaining() - 2)
-      if (spare < 1) return
+    const task = (spare: number) => {
+      idle = timer = undefined
+      if (spare < 1 || stopped || !work || !left || waiting || !standing()) return
+      if (typeof document !== 'undefined' && document.hidden) return
+      left--
       try {
         build(performance.now() + spare, false, true)
-        borrow(turns - 1)
+        borrow()
       } catch (e) {
         stop()
         fail(e)
       }
-    })
+    }
+    if (spareUntil > performance.now() + 2) {
+      // Give browser input and worker messages a turn before more assembly.
+      timer = setTimeout(() => task(Math.min(4, spareUntil - performance.now())), 0)
+    } else if (typeof requestIdleCallback === 'function') {
+      idle = requestIdleCallback(d => task(d.didTimeout ? 0 : Math.min(4, d.timeRemaining() - 2)))
+    }
   }
 
   const lost = engine.onContextLostObservable.add(reset)
@@ -246,6 +261,8 @@ export function reveal(
       const lifting = !seen && stands && !veiled()
       const budget = seen ? visible : lifting ? firstPicture : loading
       const startFrame = performance.now()
+      const interval = lastFrame ? startFrame - lastFrame : 0
+      lastFrame = startFrame
       if (stands && !lifting) {
         // Building gets half the turn when it can make progress. Once it
         // reaches a marker or runs out of work, give continued validation
@@ -257,7 +274,12 @@ export function reveal(
       if (!stopped && coming.length) {
         prepare(startFrame + budget / 2)
         build(startFrame + budget, stands && !lifting)
-        if (seen && stands) borrow(2)
+        if (seen && stands) {
+          const spare = Math.min(15, Math.max(0, interval - 19))
+          left = spare > 10 ? 3 : 2
+          spareUntil = performance.now() + spare
+          borrow()
+        }
       }
       if (!coming.length) stop()
     } catch (e) {

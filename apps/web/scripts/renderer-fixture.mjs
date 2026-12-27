@@ -66,14 +66,14 @@ const fixture = {
             total:parts.length,id:parts.indexOf(p),event,delta,
             now:performance.now(),meshes:scene.meshes.length,frame:scene.getFrameId()
           })
-          const step=(p, work, spare, blocked)=>{
-            const at=performance.now(), done=advance(work,spare,blocked)
+          const step=(p, work, spare, blocked, notify)=>{
+            const at=performance.now(), done=advance(work,spare,blocked,notify)
             report(p,done?'built':'slice',performance.now()-at)
             return done
           }
           const shaders = new Set<string>()`)
         code=replace(code,'work ??= part.work()', "if(!work)report(part,'start',0)\n      work ??= part.work()")
-        code=replace(code,'advance(work, until - performance.now(), pause)','step(part, work, until - performance.now(), pause)')
+        code=replace(code,'advance(work, until - performance.now(), pause, resume)','step(part, work, until - performance.now(), pause, resume)')
         code=replace(code,'head.part.show!()', "head.part.show!()\n    report(head.part,'show',0)")
         code=replace(code,'checking ??= check(scene, head.snapshot, shaders)',"if(!checking)report(head.part,'check',0)\n    checking ??= check(scene, head.snapshot, shaders)")
         break

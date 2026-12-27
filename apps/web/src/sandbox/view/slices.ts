@@ -2,18 +2,24 @@
  * pieces of it. The result is the same however the pieces are spread. */
 export type Slices<T> = Generator<void | typeof wait, T, void>
 /** Yielded instead of nothing by work that has to wait for another thread.
- * The next piece is then tried after the next frame. */
+ * Retry on the next frame or when the worker sends its result. */
 export const wait = 'wait'
 let waits = false
+let signal: (() => void) | undefined
+/** A worker may let the current scheduler know its result has arrived.
+ * Capture the callback only for the duration of a real wait. */
+export const resumeOnReply = () => signal
 /** Whether the work that runs now is done in pieces and so may wait. */
 export const patient = () => waits
-function next<T>(work: Slices<T>, may: boolean) {
-  const before = waits
+function next<T>(work: Slices<T>, may: boolean, notify?: () => void) {
+  const before = waits, previous = signal
+  signal = notify
   waits = may
   try {
     return work.next()
   } finally {
     waits = before
+    signal = previous
   }
 }
 
@@ -30,10 +36,10 @@ export function finish<T>(work: Slices<T>): T {
 }
 
 /** Do pieces until `spare` milliseconds have passed. True once all is done. */
-export function advance(work: Slices<unknown>, spare: number, waiting?: () => void): boolean {
+export function advance(work: Slices<unknown>, spare: number, waiting?: () => void, notify?: () => void): boolean {
   const end = performance.now() + spare
   do {
-    const piece = next(work, true)
+    const piece = next(work, true, notify)
     if (piece.done) return true
     if (piece.value === wait) {
       waiting?.()
