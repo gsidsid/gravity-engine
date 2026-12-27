@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import init,{landscape,landscape_share,site_plan,lay_terrain,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
-import {decodeSite} from '../simulation/sites.ts'
+import {decodeSite,supplyPerimeter} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
 import {grid,type LandData} from '../land/field.ts'
@@ -88,6 +88,7 @@ async function pave(q:Extract<SurveyRequest,{kind:'roads'}>){
  if(q.terrain&&q.blocks){
    lay_terrain(key,q.terrain)
    const plan=decodeSite(q.blocks)
+   if(q.perimeter)supplyPerimeter(plan,q.perimeter)
    // WASM retains only one graded terrain. Its JS perimeter and the
    // derivative clearance tables must travel with that same survey.
    plans.clear();towns.clear();sites.clear()
@@ -149,7 +150,7 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
       goTo(q.world)
       const site=q.world.port?plans.get(JSON.stringify(q.world))??q.data.site:q.data.site
       const town=townOf(q.world)
-      const data={...groundOf(q.world,q.data,q.at,town),site}
+      const data={...groundOf(q.world,site?{...q.data,site}:q.data,q.at,town),site}
       const geometry=grid(data)
       // A paved site came from this crew's main thread. Its perimeter can
       // be 60,000 arrays, and that thread still has the original addresses.

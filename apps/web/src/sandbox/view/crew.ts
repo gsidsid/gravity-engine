@@ -1,5 +1,5 @@
 import {designSeed} from '../simulation/home.ts'
-import {decodeSite,type SitePlan} from '../simulation/sites.ts'
+import {paving as drawingOf} from './paving.ts'
 import {planAirTraffic} from '../simulation/aviation.ts'
 import {emptySeat,grain,soilBytes,seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import {cell,quads,surveyLevel,type TileKey} from '../land/tile.ts'
@@ -134,9 +134,10 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    }
    if(data.site)region.site=data.site
    if(--missing)return
-   if(world.port&&site&&matches(world))region.site=site
+   if(world.port&&drawing&&matches(world))region.site=drawing.site
    if(region.site&&!moved)region.flights=planAirTraffic(region.site,region,designSeed(world))
-   if(land)queue.push({world,kind:'ground',data:{...region,site:region.site?{...region.site,capital:undefined}:undefined,flights:undefined},at:centre})
+   // The worker already has the matching perimeter, roads and districts.
+   if(land)queue.push({world,kind:'ground',data:{...region,site:region.site&&region.site!==drawing?.site?{...region.site,capital:undefined}:undefined,flights:undefined},at:centre})
    else receive({kind:'terrain',part:0,data:region})
  }
  /** The survey goes on once all that is drawn of it is prepared. */
@@ -157,7 +158,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
        // A paving worker only has the ward perimeters. Keep that packet
        // small and rejoin the flight's addresses on this side. The crew
        // can be moved to a chart whose port is a different settlement.
-       region.nearby=site&&matches(roadSite(world))?site:reply.nearby
+       region.nearby=drawing&&matches(roadSite(world))?drawing.site:reply.nearby
      }
      geometry=reply.geometry;pass()
    }
@@ -205,15 +206,13 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  }
  // Only the flight worker needs the lease book and every tower. Terrain
  // workers need the surveyed perimeter of each block for foliage and rubble.
- let site:SitePlan|undefined
+ let drawing:ReturnType<typeof drawingOf>
  function pavingFor(plan:ReturnType<typeof roadsOf>|null):SurveyRequest{
-   site=plan?.site&&plan.terrain?decodeSite(plan.site):undefined
-   const capital=site?.capital
-   const blocks=site?JSON.stringify(capital?{...site,capital:{...capital,houses:[],frontage:[],bearings:[],vaults:[],plinths:[],
-     wards:capital.wards.map(row=>[...row.slice(0,8),0,0,row[10],row[11]])}}:site):undefined
+   drawing=plan?drawingOf(plan):undefined
    // A complete cut already carries every road. Keep the independent
    // numbers only for older flight workers which lack the recipe.
-   return {world:source??world,kind:'roads',plan:blocks?null:plan?plan.numbers:plan,terrain:plan?.terrain,blocks}
+   return {world:source??world,kind:'roads',plan:drawing?null:plan?plan.numbers:plan,terrain:plan?.terrain,
+     blocks:drawing?.blocks,perimeter:drawing?.perimeter}
  }
  let paving=source&&(roads||blind)?pavingFor(roads):undefined
  // An IndexedDB write stays open until its byte count callback runs.
@@ -334,7 +333,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     // Flight has already selected the authoritative roads for the tick
     // that moved us. Lay those cuts before dispatching any new survey.
     const port=roadSite(chart)
-    if(port&&(!site||!matches(port))){
+    if(port&&(!drawing||!matches(port))){
       const plan=roadsOf(port)
       if(plan?.terrain&&plan.site){
         source=port

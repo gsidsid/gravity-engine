@@ -1,11 +1,11 @@
 import {validGate} from '../urban/admiralty/survey.ts'
-import { familyLimit } from '../urban/estates/ledger.ts'
 import { section } from '../urban/galleries/section.ts'
-import {address,capitalBoxes,hallBoxes,dimensions,validBasin,type Capital,type Hall,type Range,type Ward} from '../urban/chart.ts'
+import {address,capitalBoxes,hallBoxes,dimensions,fitsFrontage,validBasin,type Capital,type Hall,type Range,type Ward} from '../urban/chart.ts'
 import {isCable} from '../urban/viaducts/cableway.ts'
 import stands from '../headhouses/urban/survey.json' with { type: 'json' }
 import stock from '../urban/stock.json' with { type: 'json' }
 import type { Theme } from './worlds.ts'
+import { indexPerimeter, verge, type Perimeter } from './perimeter.ts'
 
 // Tangent chart in metres. The fifth value is clearance above the shared
 // slab. Stored building heights never include the district's MSL datum.
@@ -135,7 +135,8 @@ function records(rows: number[][] | undefined, width: number, limit: number, rot
   if (rows === undefined) return true
   if (!Array.isArray(rows) || rows.length > limit) return false
   for (const row of rows) {
-    if (!Array.isArray(row) || row.length !== width || !row.every(Number.isFinite)) return false
+    if (!Array.isArray(row) || row.length !== width) return false
+    for(let i=0;i<width;i++)if(!Number.isFinite(row[i]))return false
     if (
       rotation !== undefined &&
       (Math.abs(row[0]) > 1e6 ||
@@ -206,24 +207,22 @@ function validCapital(q:Capital){
     const site=q.wards[owner]
     if(!site||site[10]<4||site[11]%2!==1||Math.abs(x)+16>site[2]||Math.abs(z)+16>site[3])return false
   }
-  if(q.frontage!==undefined){
-    if(!Array.isArray(q.frontage)||q.frontage.length>1_600_000)return false
-    for(const word of q.frontage){
-      if(!Number.isInteger(word)||word<16*2**21||word>=familyLimit*2**21||!dimensions(word>>>21,0))return false
-    }
-  }
+  if(q.frontage!==undefined&&(!Array.isArray(q.frontage)||q.frontage.length>1_600_000))return false
   const total=q.houses.length+(q.frontage?.length??0)
   let next=0
   for(const [,,u,v,,d,,,first,count,use] of q.wards){
     if(first!==next||!Number.isInteger(count)||count<0||count>160||first+count>total||
        !Number.isInteger(use)||use<0||(use>7&&use!==12)||d<=(use>=4?32:12)||u<=0||v<=0||u>334||v>178)return false
     next+=count
-    for(let i=first;i<next;i++){
-      const [x,z,w,l,h,family,variant,turn]=address(q,i)
+    const end=Math.min(q.houses.length,next)
+    for(let i=first;i<end;i++){
+      const [x,z,w,l,h,family,variant,turn]=q.houses[i]
       const size=dimensions(family,variant)
       if(!size||size[0]!==w||size[1]!==l||size[2]!==h||!Number.isInteger(turn)||turn<0||turn>3||
          Math.abs(x)+(turn%2?l:w)>u||Math.abs(z)+(turn%2?w:l)>v)return false
     }
+    for(let i=Math.max(first,end);i<next;i++)
+      if(!fitsFrontage(q.frontage![i-q.houses.length],u,v))return false
   }
   return next===total &&
     q.walks.every(([x,y,z,bx,by,bz,w,mode])=>{
@@ -495,12 +494,21 @@ export function obstacleAt(plan: SitePlan | undefined, east: number, south: numb
 
 // Reuse one sampler per road network. Trees feather over at most 189 m,
 // and the 17 m crown setback also clears stairs, verges and side alleys.
-const verge = (n:number)=>Math.floor(n/448)
 const margins=new WeakMap<SitePlan,(x:number,z:number)=>number>()
+const perimeters=new WeakMap<SitePlan,Perimeter>()
+export function supplyPerimeter(plan: SitePlan, data: Perimeter) {
+  perimeters.set(plan,data)
+}
 export function urbanClearance(plan?: SitePlan) {
   if (!plan) return
   const known=margins.get(plan)
   if(known)return known
+  const packed=perimeters.get(plan)
+  if(packed) {
+    const sample=indexPerimeter(packed)
+    margins.set(plan,sample)
+    return sample
+  }
   const cells: Cells = new Map()
   for (const { box } of urbanStructures(plan,true)) {
     const [x, z, u, v, , , c, s] = box

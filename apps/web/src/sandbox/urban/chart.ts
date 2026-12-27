@@ -7,7 +7,7 @@ import { plazaPlan } from '../citykit/projectors/survey.ts'
 import { plazaBoxes, retired } from '../citykit/projectors/plan.ts'
 import basins from './basins.json' with {type:'json'}
 import commissions from './commissions.json' with {type:'json'}
-import {clients, estateIndex, firstAddition} from './estates/ledger.ts'
+import {clients, estateIndex, familyLimit, firstAddition} from './estates/ledger.ts'
 import citadels from './citadels.json' with {type:'json'}
 import strata from './strata.json' with {type:'json'}
 import stacks from './stacks.json' with {type:'json'}
@@ -59,12 +59,24 @@ export function dimensions(f:number,k:number) {
 // Continuation of the address book. The survey uses a 9-bit local south
 // coordinate and 10-bit east, two quarter-turn bits, then the catalogue
 // index. The relief workers never receive individual frontages.
+const frontX=(word:number)=>((word>>>9)&1023)-512
+const frontZ=(word:number)=>(word&511)-256
+const frontTurn=(word:number)=>(word>>>19)&3
+/** Validate a continuation without unpacking a disposable address or
+ * looking up the same catalogue entry again for its dimensions. */
+export function fitsFrontage(word:number,u:number,v:number){
+  if(!Number.isInteger(word)||word<16*2**21||word>=familyLimit*2**21)return false
+  const size=dimensions(word>>>21,0)
+  if(!size)return false
+  const side=frontTurn(word)&1
+  return Math.abs(frontX(word))+size[side]<=u&&Math.abs(frontZ(word))+size[1-side]<=v
+}
 export function address(city:Capital,j:number):Address {
   if(j<city.houses.length)return city.houses[j]
   const word=city.frontage![j-city.houses.length]
   const family=word>>>21
   const [u,v,h]=dimensions(family,0)!
-  return [((word>>>9)&1023)-512,(word&511)-256,u,v,h,family,0,(word>>>19)&3]
+  return [frontX(word),frontZ(word),u,v,h,family,0,frontTurn(word)]
 }
 export function validBasin([,,,d,,,id,a,b,depth]:Basin){
   const layout=basins[id]?.site

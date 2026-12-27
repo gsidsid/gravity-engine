@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { crew } from '../src/sandbox/view/crew.ts'
+import { paving } from '../src/sandbox/view/paving.ts'
+import { decodeSite, supplyPerimeter, urbanClearance } from '../src/sandbox/simulation/sites.ts'
 import { keepRoads, roadSite } from '../src/sandbox/simulation/roadPlan.ts'
 import { seating } from '../src/sandbox/simulation/survey.ts'
 import { siteFor, worldFor } from '../src/sandbox/simulation/worlds.ts'
@@ -9,6 +11,48 @@ const chart = place => worldFor({ mission:'entry', globe:true, place })
 const wilderness = chart([0,0])
 const ice = chart(siteFor('snowport').place), dust = chart(siteFor('dustport').place)
 const fallback = { base: 232 }
+
+function largePlan(spacing) {
+  const wards = Array.from({length:1024},(_,i) =>
+    [(i%32-16)*spacing, (Math.floor(i/32)-16)*spacing, 100, 63, 160, 45, .8, .6, 0, 0, 0, 0])
+  const capital = { wards, basins:[], houses:[], quays:[],
+    walks:[[-320,160,-121,433,180,-269,4,0],[420,180,1000,445,181,2190,6,0]] }
+  const site = { version:2, base:160, central:[], districts:[], roads:[], capital,
+    urban:[[2100,1400,20,20,160,18,.6,.8,0,0,0,44,0,0]] }
+  return { world:roadSite(ice), site:JSON.stringify(site), terrain:'cuts', numbers:new Float64Array() }
+}
+
+test('packed footprints keep exact curb, walkway and verge distances on both sides of a cell boundary', () => {
+  const plan = largePlan(300)
+  const expected = urbanClearance(decodeSite(plan.site))
+  const ready = paving(plan)
+  assert.equal(paving(plan),ready)
+  assert.notEqual(paving({...plan}),ready)
+  assert.equal(ready.site.capital.wards.length,1024)
+  const copy = decodeSite(ready.blocks)
+  assert.equal(copy.capital,undefined)
+  assert.equal(ready.perimeter.boxes.length,1027*6)
+  supplyPerimeter(copy,structuredClone(ready.perimeter))
+  const main = urbanClearance(ready.site), worker = urbanClearance(copy)
+  assert.equal(worker,urbanClearance(copy))
+  for(let i=-15; i<=15; i++)for(let j=-15; j<=15; j++) {
+    for(const delta of [-.001,0,.001,73,183]) {
+      const x=i*448+delta, z=j*448-delta
+      assert.equal(main(x,z),expected(x,z))
+      assert.equal(worker(x,z),expected(x,z))
+    }
+  }
+})
+
+test('a sparse chart keeps the old footprint path instead of allocating empty cells across a continent', () => {
+  const plan = largePlan(40_000)
+  const ready = paving(plan)
+  assert.equal(ready.perimeter,undefined)
+  const copy = decodeSite(ready.blocks)
+  assert.equal(copy.capital.wards.length,1024)
+  assert.equal(urbanClearance(copy)(-640_000,-640_000),-17)
+})
+
 function arriving(port, base) {
   const site = { version:2, base, central:[], districts:[], roads:[], capital:{
     basins:[], walks:[], quays:[],
