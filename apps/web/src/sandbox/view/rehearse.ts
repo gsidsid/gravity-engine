@@ -22,6 +22,17 @@ function bringOne(mesh: Mesh) {
   }
 }
 
+/** Request the thin-instance program even if the scene's asynchronous
+ * onNewMeshAdded observer has not yet attached the readiness wrapper. */
+export function readyAsCopies(mesh: Mesh, whole?: boolean, ask = mesh.isReady) {
+  const back = mesh.hasThinInstances ? undefined : bringOne(mesh)
+  try {
+    return ask.call(mesh, whole, true)
+  } finally {
+    back?.()
+  }
+}
+
 /** Babylon takes a mesh whose copies are all out of sight for a single one. Asked
  * whether that is ready, it prepares a second set of shaders, with which nothing
  * is ever drawn. For a port those were half of its largest shaders. */
@@ -34,12 +45,7 @@ export function askForCopies(mesh: Mesh) {
     // a real matrix buffer before it can issue a draw.
     if (!idle(mesh) && !(mesh.metadata?.streetInstances && !mesh.hasThinInstances))
       return ask.call(mesh, whole, copies)
-    const back = bringOne(mesh)
-    try {
-      return ask.call(mesh, whole, true)
-    } finally {
-      back()
-    }
+    return readyAsCopies(mesh, whole, ask)
   }
 }
 

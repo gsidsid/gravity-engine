@@ -4,6 +4,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Prepared } from '../port/prepared'
+import { readyAsCopies } from '../view/rehearse'
 import type { Prototype } from './batches'
 import { Placements } from './placements'
 
@@ -80,6 +81,10 @@ export function facades(
     texture.name = 'City • Surveyed silhouettes'
     for (const { model } of groups.values()) model.mesh!.metadata.cityShapes = texture
     root.onDisposeObservable.addOnce(() => texture.dispose())
+    // Only now does the material know these use a vertex atlas. Start its
+    // one shared program while the other city work is still in flight.
+    const first = groups.values().next().value
+    if (first) readyAsCopies(first.model.mesh!, true)
     groups.clear()
     parts.length = 0
   }

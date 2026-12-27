@@ -76,7 +76,17 @@ test('the three shared silhouettes keep positions, UVs, baked paint, lighting pr
     }
   }
   finish(streets.prepare())
+  let probes = 0
+  for (const { mesh } of models) if (mesh) t.mock.method(mesh, 'isReady', (whole, copies) => {
+    assert.equal(mesh.metadata.cityShapes, book)
+    assert.equal(mesh.hasThinInstances, true)
+    assert.equal(whole && copies, true)
+    probes++
+    return false // Asynchronous compile must not block the builder.
+  })
   shared.publish()
+  assert.equal(probes, 1)
+  assert.equal(models[0].mesh.hasThinInstances, false)
   assert.equal(new Set(horizon).size, 3)
   assert.equal(models.filter(m => m.mesh).length, 3)
   const { pixels, width, height } = book
