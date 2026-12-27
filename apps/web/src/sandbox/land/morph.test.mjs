@@ -306,3 +306,35 @@ test('a port projects all four roots at their own coordinates and never reads pa
   }
   gap.dispose()
 })
+
+test('a real sibling replaces a fixed survey at the same spacing, including after a recenter', () => {
+  const ridge = (x,z) => 440 + 23 * Math.sin((x + z) / 64)
+  const temporary = (x,z) => 330 + 37 * Math.cos((x - z) / 130)
+  const rough = split(tile(3,-1,0), temporary).map(t => ({ ...t, provisional: true }))
+  const exact = split(tile(3,-1,0), ridge)
+  const current = transitions(), fresh = transitions()
+  current.choose(rough)
+  const source = current.shown.get(rough[0]).heights.slice()
+  current.choose([exact[0], ...rough.slice(1)])
+  assert.deepEqual(current.shown.get(exact[0]).heights, source)
+  const check = (chart, left, right) => {
+    const h = chart.shown.get(left).heights, g = chart.shown.get(right).heights
+    for (let i = 0; i < side; i++) close(h[i * side + quads], g[i * side])
+  }
+  for (let i = 0; i < 6; i++) {
+    current.advance(1 / 45)
+    check(current, exact[0], rough[1])
+    check(current, rough[2], rough[3])
+  }
+  fresh.choose(exact)
+  fresh.inherit(current.shown)
+  for (let k = 0; k < exact.length; k++)
+    assert.deepEqual(fresh.shown.get(exact[k]).heights, current.shown.get(k ? rough[k] : exact[0]).heights)
+  current.dispose()
+  for (let i = 0; i < 60; i++) {
+    fresh.advance(1 / 30)
+    check(fresh, exact[0], exact[1])
+    check(fresh, exact[2], exact[3])
+  }
+  for (const t of exact) assert.deepEqual(fresh.shown.get(t).heights, t.heights)
+})

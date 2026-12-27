@@ -8,9 +8,9 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Material } from '@babylonjs/core/Materials/material'
 import type { Scene } from '@babylonjs/core/scene'
 import { fall } from './curve'
-import { surveyPreview, type Survey } from './preview'
+import { provisionalTile, surveyPreview, type Survey, type SurveyGrid } from './preview'
 import { approach, priority } from './prediction'
-import { transitions, writeHeights } from './morph'
+import { project, transitions, writeHeights } from './morph'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
 import {
@@ -61,6 +61,7 @@ function weight({ now }: Corner) {
 
 type Node = TileKey & {
   name: string
+  provisional?: boolean
   size: number
   low: number
   high: number
@@ -94,6 +95,7 @@ export function createTiles(
   dug: Cut[] = [],
   ledger?: Footings,
   survey?: Survey & {port?: boolean},
+  geometry?: SurveyGrid,
 ) {
   const top = surveyLevel(survey?.port)
   const engine = scene.getEngine()
@@ -247,6 +249,13 @@ export function createTiles(
       dispatch()
       return
     }
+    install(n, d)
+    dispatch()
+    const heights = n.heights
+    if (n.level === 0 && heights) return (x: number, z: number) => within(n, heights, x, z)
+  }
+
+  function install(n: Node, d: TileData) {
     n.low = d.low
     n.high = d.high
     const hole = open(n, d)
@@ -266,7 +275,6 @@ export function createTiles(
       if (gpuBytes + cost > budget) {
         // The packet remains in the CPU cache. Keep the live cover and
         // retry once a retreat has completed.
-        dispatch()
         return
       }
     }
@@ -336,15 +344,15 @@ export function createTiles(
     }
     // Excavated vertices use the interpolated attributes above. In particular
     // the level read by exp2 must stay a real level even at a cut edge.
-    const coarse = hole ? undefined : nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers
+    const coarse = hole || n.provisional ? undefined : nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers
     fade(coarse)
     // Several threads make the tiles, so a fine one can come before the coarse one.
-    if (!coarse && !hole && n.level < top)
+    if (!coarse && !hole && !n.provisional && n.level < top)
       n.join = (parent) => {
         fade(parent)
         n.join = undefined
       }
-    if (n.level > 0) {
+    if (n.level > 0 && !n.provisional) {
       const { normal, pasture, arid, climate, state } = d
       n.covers = { normal, pasture, arid, climate, state }
       for (let k = 0; k < 4; k++)
@@ -369,23 +377,55 @@ export function createTiles(
     byMesh.set(mesh, n)
     n.bytes = cost
     gpuBytes += n.bytes
-    resident++
-    dispatch()
+    if (!n.provisional) resident++
     const heights = (n.heights = new Float32Array((quads + 1) ** 2))
     for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
     n.drawn = { level: n.level, x: n.x, z: n.z, heights }
-    if (n.level === 0) {
-      return (x: number, z: number) => within(n, heights, x, z)
-    }
   }
 
   function drop(n: Node) {
     gpuBytes -= n.bytes ?? 0
-    if (n.mesh) resident--
+    if (n.mesh && !n.provisional) resident--
     byMesh.delete(n.mesh)
     n.mesh?.dispose()
     if (n.drawn) ledger?.release(n.drawn)
-    nodes.delete(n.name)
+    if (n.provisional) provisional.delete(n.name)
+    else nodes.delete(n.name)
+  }
+
+  // At a low launch the first complete cover can still be 256–512 m
+  // between knots, even though the survey already resolves the ridge.
+  // Split just the visible family once, fixed to this chart. These leaves
+  // have their own lifetime and can never satisfy a real packet request.
+  const provisional = new Map<string, Node>()
+  const substitute = new Map<string, Node[]>()
+  const first = 2 // 32 m. At most 13 leaves in an ordinary wilderness.
+  function seed(under: Node, x: number, z: number, data: Survey, field: SurveyGrid) {
+    if (under.level <= first || !under.heights || gpuBytes + tileBytes * (3 * (under.level - first) + 1) > budget)
+      return
+    const spacing = cell << under.level, heights = under.heights
+    const divide = (parent: TileKey): Node[] => {
+      const level = parent.level - 1, size = quads * (cell << level)
+      const leaves: Node[] = []
+      for (let k = 0; k < 4; k++) {
+        const i = 2 * parent.x + (k & 1), j = 2 * parent.z + (k >> 1)
+        if (level > first && Math.floor(x / size) === i && Math.floor(z / size) === j) {
+          leaves.push(...divide({ level, x: i, z: j }))
+          continue
+        }
+        const name = nameOf(level, i, j)
+        const tile: Node = {
+          level, x: i, z: j, name, size, provisional: true, low: 0, high: 0, asked: false, used: frame,
+        }
+        const coarse = project(tile, under, heights)
+        install(tile, provisionalTile(tile, data, field, coarse, spacing))
+        provisional.set(name, tile)
+        leaves.push(tile)
+      }
+      substitute.set(nameOf(parent.level, parent.x, parent.z), leaves)
+      return leaves
+    }
+    divide(under)
   }
 
   type Request = { n: Node; rank: number }
@@ -582,10 +622,25 @@ export function createTiles(
       ? Math.min(quads * cell / speed, Math.max(0, eye.y - altitude - 80) / 1700, 1)
       : 0
     const x = eye.x + lead * velocity.x, z = eye.z + lead * velocity.z
-    const ahead = lead > 0 && out.find(
+    // A hidden replacement chart inherits the current surface at handoff.
+    // It needs neither provisional meshes nor an extra upload.
+    if (!shown.size && !focused && under && survey && geometry && !dug.length && !survey.port &&
+        root.isEnabled() && eye.y - altitude < detail * ((quads * cell) << first) &&
+        preview?.(under, eye.x, eye.z)) {
+      const forward = Math.floor((eye.x + sightX) / under.size) === under.x &&
+        Math.floor((eye.z + sightZ) / under.size) === under.z
+      seed(under, forward ? eye.x + sightX : eye.x, forward ? eye.z + sightZ : eye.z, survey, geometry)
+    }
+    const visual = provisional.size ? out.flatMap(n => substitute.get(n.name) ?? n) : out
+    const current = visual === out ? under : visual.find(
+      n => Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z,
+    )
+    const ahead = lead > 0 && visual.find(
       (n) => Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z,
     )
-    morph.choose(out, preview?.(focused ? undefined : ahead || under, ahead ? x : eye.x, ahead ? z : eye.z))
+    const focus = focused ? undefined : ahead || current
+    morph.choose(visual, preview?.(focus, ahead ? x : eye.x, ahead ? z : eye.z,
+      focus?.provisional && under ? cell << under.level : undefined))
     flush()
     const next = new Set(morph.shown.keys())
     // A retreat retains the old fine mesh until its last vertex lies on
@@ -598,6 +653,13 @@ export function createTiles(
     const before = shown
     shown = next
     if (!same) border(before)
+    if (provisional.size) {
+      for (const n of provisional.values()) if (!next.has(n)) drop(n)
+      // A true descendant has taken over. Retreats must never reintroduce
+      // an old survey or a partially retired family.
+      for (const [name, leaves] of substitute)
+        if (leaves.some(n => !provisional.has(n.name))) substitute.delete(name)
+    }
 
     wanted.sort(order)
     plan.sort((a,b) => Number(b.intercept) - Number(a.intercept) || order(a,b))
@@ -680,7 +742,7 @@ export function createTiles(
     grid?.restore()
     const lost = index
     index = engine.createIndexBuffer(indices)
-    for (const n of nodes.values()) {
+    for (const n of [...nodes.values(), ...provisional.values()]) {
       if (n.drawn) ledger?.release(n.drawn)
       const shape = n.mesh?.geometry
       if (!shape || shape.getIndices()?.length) continue
@@ -712,7 +774,8 @@ export function createTiles(
     displayedHeight(x: number, z: number) {
       for (let level = 0; level <= top; level++) {
         const size = quads * cell * 2 ** level
-        const n = nodes.get(nameOf(level, Math.floor(x / size), Math.floor(z / size)))
+        const name = nameOf(level, Math.floor(x / size), Math.floor(z / size))
+        const n = provisional.get(name) ?? nodes.get(name)
         if (n?.drawn && shown.has(n)) return within(n, n.drawn.heights, x, z)
       }
     },
@@ -738,7 +801,8 @@ export function createTiles(
       if (disposed) return
       disposed = true
       restored.remove()
-      for (const n of [...nodes.values()]) drop(n)
+      for (const n of [...nodes.values(), ...provisional.values()]) drop(n)
+      substitute.clear()
       shown.clear()
       morph.dispose()
       eases.clear()

@@ -24,6 +24,7 @@ import {
   tileIndices,
 } from "./tile.ts";
 import { fall } from "./curve.ts";
+import { grid as surveyed } from "./field.ts";
 import { below, width } from "./footing.ts";
 
 const loader = registerHooks({
@@ -181,6 +182,7 @@ function replay(t, packets, samples, survey, cold = false) {
     [],
     ledger,
     survey,
+    survey?.geometry,
   );
   const disposed = scene.onMeshRemovedObservable.add((mesh) => {
     if (mesh.isEnabled()) out.loss++;
@@ -335,7 +337,7 @@ function replay(t, packets, samples, survey, cold = false) {
       }
       if (tiles.height(eye.x, eye.z) !== undefined) out.firstContact ??= frame;
       if (tiles.stats.focused) out.firstFocus ??= frame;
-      if (tiles.stats.covered && frame % 7 === 0) seams();
+      if (tiles.stats.covered && (survey?.geometry || frame % 7 === 0)) seams();
       if (measure) {
         out.frames++;
         if (eye.y < base + 2 * detail * size) {
@@ -381,6 +383,30 @@ function replay(t, packets, samples, survey, cold = false) {
   assert.ok(out.seam < 0.003, "visible boundary " + out.seam);
   return out;
 }
+
+test("a fixed survey grid survives a turn and retires without a visible seam", (t) => {
+  // An uneven survey and a different packet surface ensure a true
+  // same-level edge never happens to agree with its temporary neighbour.
+  const axis = Float64Array.from({ length: 225 }, (_, i) =>
+    (i - 112) * (16 + Math.abs(i - 112) * 0.024) - 1024);
+  const south = Float64Array.from(axis, (x) => x + 1152);
+  const vertices = Float32Array.from({ length: 4 * axis.length ** 2 }, (_, k) => {
+    if (k % 4) return k % 4 === 3 ? 288 : 0.4;
+    const x = axis[(k / 4) % axis.length], z = south[Math.floor(k / 4 / axis.length)];
+    return 180 + 53 * Math.sin(x * 0.0021 + z * 0.0012) + 27 * Math.sin(z * 0.0073 + x * 0.003);
+  });
+  const survey = { axis, south, vertices, theme: "badlands", seed: 2026 };
+  const samples = Array.from({ length: 126 }, (_, k) => ({
+    p: [-1800, 690, 160 + Math.max(-10, Math.min(k, 26 - k)) * 20],
+    v: [0, 0, k < 13 ? 800 : k < 36 ? -800 : 0],
+    dt: 1 / 40,
+    limit: k < 2 ? 4 : k < 36 ? 1 : 6,
+  }));
+  const run = replay(t, ridge(), samples, { ...survey, geometry: surveyed(survey) });
+  assert.equal(run.firstCover, 0);
+  assert.ok(run.firstFocus > run.firstCover);
+  assert.ok(run.evictions >= 10, "the initial survey meshes should all retire");
+});
 
 function* track(speed, limit) {
   const dt = 0.05,

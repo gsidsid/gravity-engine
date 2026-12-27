@@ -302,31 +302,25 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
       const grove = clamp((0.186 * c(0) + 1.23 * c(1) + 0.72 * c(2) + 0.067 * c(4)) / 255)
       climate[4 * k + 3] = 255 * woods(x, z, h, up, wet / 255, rock / 255, grove)
     }
+  return rimmed(step, { position, normal, crest, shape, pasture, arid, climate, earth, state, burnt, low, high })
+}
+
+/** Both the streamed and initial survey grids share the same skirt. */
+export function rimmed(step: number, tile: TileData) {
+  const { position, normal, pasture, arid, climate, earth, state, burnt, shape } = tile
   // Where levels meet, an edge can stand above its neighbour's. On the most
   // broken land that is 2.7 cells for one level and 4 for two.
   const drop = step * skirt
   for (let k = 0; k < ring; k++) {
     const a = rim(k),
-      b = n + k
+      b = side * side + k
     position.copyWithin(3 * b, 3 * a, 3 * a + 3)
     position[3 * b + 1] -= drop
     for (const channel of [normal, pasture, arid, climate, earth, state, burnt, shape])
       channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
   }
-  return {
-    position,
-    normal,
-    crest,
-    shape,
-    pasture,
-    arid,
-    climate,
-    earth,
-    state,
-    burnt,
-    low: low - drop,
-    high,
-  }
+  tile.low -= drop
+  return tile
 }
 
 export type Covers = Pick<TileData, 'normal' | 'pasture' | 'arid' | 'climate' | 'state'>

@@ -1,6 +1,6 @@
 import { locate } from './detail.ts'
-import { smooth, triangle, type LandData } from './field.ts'
-import { cell, quads, type TileKey } from './tile.ts'
+import { clamp, smooth, triangle, type grid, type LandData } from './field.ts'
+import { cell, corners, quads, rimmed, type TileKey } from './tile.ts'
 
 export type Survey = Pick<LandData, 'axis' | 'south' | 'vertices'>
 export type Focus<T> = { tile:T; x:number; z:number; height:number; weight:number }
@@ -10,13 +10,15 @@ export type Focus<T> = { tile:T; x:number; z:number; height:number; weight:numbe
  * don't drag a bump along with every tiny movement of the camera. */
 export function surveyPreview<T extends TileKey>({axis, south=axis, vertices}:Survey) {
   let anchor:Focus<T>|undefined
-  return (tile:T|undefined,x:number,z:number) => {
+  return (tile:T|undefined,x:number,z:number,sourceStep?:number) => {
     if(!tile || tile.level===0 || x<axis[0] || x>axis[axis.length-1] || z<south[0] || z>south[south.length-1]) return anchor=undefined
     const step=cell<<tile.level
     if(anchor?.tile===tile && (x-anchor.x)**2+(z-anchor.z)**2 < Math.max(cell, step*.04)**2) return anchor
     const i=locate(axis,x), j=locate(south,z)
     const dx=axis[i+1]-axis[i], dz=south[j+1]-south[j]
-    const ratio=Math.max(dx,dz)/step
+    // A synthetic subdivision still borrows support from the original
+    // coarse grid around its edge. Preserve the launch alignment there.
+    const ratio=Math.max(dx,dz)/(sourceStep ?? step)
     if(!(ratio<1) || !(dx>0 && dz>0)) return anchor=undefined
     const height=triangle(vertices, axis.length, j*axis.length+i,(x-axis[i])/dx,(z-south[j])/dz,0)
     if(!Number.isFinite(height)) return anchor=undefined
@@ -92,4 +94,65 @@ export function fitPreview<T extends TileKey,G extends Grid<T>>() {
     }
     return out
   }
+}
+
+export type SurveyGrid = ReturnType<typeof grid>
+
+/** Fill a visual grid once, on the same fixed lattice and diagonals as the
+ * worker. Where survey spacing widens beyond the original packet, keep its
+ * projected triangles. The grid never supplies contact or worker cache data. */
+export function provisionalTile(
+  tile: TileKey,
+  { axis, south = axis, vertices }: Survey,
+  geometry: SurveyGrid,
+  coarse: Float32Array,
+  spacing: number,
+) {
+  const n = axis.length, step = cell << tile.level, side = quads + 1
+  const position = new Float32Array(3 * corners),
+    normal = new Int8Array(4 * corners),
+    crest = new Int8Array(side * side),
+    shape = new Uint8Array(4 * corners),
+    pasture = new Uint8Array(4 * corners),
+    arid = new Uint8Array(4 * corners),
+    climate = new Uint8Array(4 * corners),
+    earth = new Uint8Array(4 * corners),
+    state = new Uint8Array(4 * corners),
+    burnt = new Uint8Array(4 * corners)
+  // The survey has nonuniform axes. Resolve each coordinate only once.
+  const line = (axis: Float64Array, index: number) => Array.from({ length: side }, (_, k) => {
+    const x = (index * quads + k) * step, i = locate(axis, x), width = axis[i + 1] - axis[i]
+    const u = (x - axis[i]) / width
+    return { x, i, u: clamp(u), weight: u < 0 || u > 1 ? 0 : smooth(2 * (1 - width / spacing)) }
+  })
+  const east = line(axis, tile.x), down = line(south, tile.z)
+  let low = Infinity, high = -Infinity
+  for (let j = 0, k = 0; j < side; j++)
+    for (let i = 0; i < side; i++, k++) {
+      const x = east[i], z = down[j], u = x.u, v = z.u
+      const row = z.i * n + x.i, diagonal = u + v > 1
+      const a = diagonal ? row + n + 1 : row, b = row + 1, c = row + n
+      const wb = diagonal ? 1 - v : u, wc = diagonal ? 1 - u : v, wa = 1 - wb - wc
+      const h = wa * vertices[4 * a] + wb * vertices[4 * b] + wc * vertices[4 * c]
+      const y = coarse[k] + Math.min(x.weight, z.weight) * (h - coarse[k])
+      position[3 * k] = x.x
+      position[3 * k + 1] = y
+      position[3 * k + 2] = z.x
+      low = Math.min(low, y)
+      high = Math.max(high, y)
+      const g = geometry.normal
+      for (let q = 0; q < 3; q++)
+        normal[4 * k + q] = Math.round(127 * (wa * g[3 * a + q] + wb * g[3 * b + q] + wc * g[3 * c + q]))
+      for (let q = 0; q < 4; q++) {
+        const p = 4 * k + q, r = 4 * a + q, s = 4 * b + q, t = 4 * c + q
+        const f = geometry.climate, l = wa * f[r] + wb * f[s] + wc * f[t]
+        climate[p] = Math.round(q === 2 ? 255 * clamp((l - 200) / 127.5) : 255 * clamp(l))
+        pasture[p] = Math.round(255 * (wa * geometry.grass[r] + wb * geometry.grass[s] + wc * geometry.grass[t]))
+        arid[p] = Math.round(255 * (wa * geometry.mineral[r] + wb * geometry.mineral[s] + wc * geometry.mineral[t]))
+        earth[p] = Math.round(255 * (wa * geometry.earth[r] + wb * geometry.earth[s] + wc * geometry.earth[t]))
+        state[p] = Math.round(255 * (wa * geometry.state[r] + wb * geometry.state[s] + wc * geometry.state[t]))
+        burnt[p] = Math.round(255 * (wa * geometry.burnt[r] + wb * geometry.burnt[s] + wc * geometry.burnt[t]))
+      }
+    }
+  return rimmed(step, { position, normal, crest, shape, pasture, arid, climate, earth, state, burnt, low, high })
 }

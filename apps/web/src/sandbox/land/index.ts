@@ -408,7 +408,7 @@ export function createLand(
   const coordinate = [along(data.axis), along(data.south ?? data.axis)] as const
   const tiles =
     ask &&
-    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data)
+    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data, geometry)
   const stoneOptions = ledger
     ? {
         ...common,

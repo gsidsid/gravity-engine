@@ -11,7 +11,12 @@ function differs(a: Float32Array, b: Float32Array) {
   for (let i = 0; i < count; i++) if (Math.abs(a[i] - b[i]) > 0.0002) return true
   return false
 }
-type Block = TileKey & { heights?: Float32Array; low?: number; high?: number }
+type Block = TileKey & { provisional?: boolean; heights?: Float32Array; low?: number; high?: number }
+// For equal spacing stitch the survey to the worker, independent of
+// the completion order. This also applies to a recentered chart.
+function coarseFirst(a: Block, b: Block) {
+  return b.level - a.level || Number(!!a.provisional) - Number(!!b.provisional)
+}
 type Range = { low: number; high: number }
 type Surface = Range & { heights: Float32Array }
 type Lattice<T> = ReadonlyMap<T, Surface>
@@ -141,7 +146,10 @@ function stitch<T extends Block>(
     z = tile.z * size
   const neighbour = (i: number, j: number) => {
     const n = at(i, j)
-    return n && n.level > tile.level ? done.get(n) : undefined
+    // A survey grid must also follow a true neighbour at its own
+    // spacing. The worker has the authoritative shared heights.
+    return n && (n.level > tile.level || (tile.provisional && !n.provisional && n.level === tile.level))
+      ? done.get(n) : undefined
   }
   const edges = [
     neighbour(x - 1, z),
@@ -229,7 +237,7 @@ export function transitions<T extends Block>(limit = top) {
     anchor=focus
     const base = new Map<T, Goal<T>>()
     const target = coverage(tiles, limit).at
-    for (const t of tiles.slice().sort((a, b) => b.level - a.level))
+    for (const t of tiles.slice().sort(coarseFirst))
       base.set(t, stitch(t, target, limit, base, goals.get(t)))
     const next=fit(base,focus)
     const old = coverage(shown.keys(), limit).at
@@ -288,7 +296,7 @@ export function transitions<T extends Block>(limit = top) {
         for (const p of children) visible.delete(p.tile)
       }
       const from = old(t.x << t.level, t.z << t.level)
-      draw(t, goal, from && from.level > t.level ? shown.get(from) : undefined)
+      draw(t, goal, from && from !== t && from.level >= t.level ? shown.get(from) : undefined)
     }
     shown = visible
     moving = active
@@ -335,7 +343,7 @@ export function transitions<T extends Block>(limit = top) {
           out.heights[j * side + i] = old.heights[(j * stride - b) * side + i * stride - a]
     }
     const done = new Map<T, Goal<T>>()
-    for (const [t, p] of [...shown].sort(([a], [b]) => b.level - a.level)) {
+    for (const [t, p] of [...shown].sort(([a], [b]) => coarseFirst(a,b))) {
       const n = before(t.x << t.level, t.z << t.level)
       if (!n) continue
       const old = previous.get(n)!
