@@ -14,18 +14,39 @@ use super::{V, mul, noise, ramp};
 /// Highest cliff, in metres.
 const CLIFF_M: f64 = 42.;
 /// Height above the liquid beyond which nothing changes.
-const FAR_M: f64 = 6. + 2.6 * CLIFF_M;
+const FAR_M: f64 = 19. + 2.6 * CLIFF_M;
+/// The same for the rock of a point.
+const POINT_M: f64 = 45.;
 
 /// How the land lies where it meets the liquid, before the waves came.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Lie {
     /// Slope of the whole coast, not that of one valley floor or one side of a
     /// dune.
     pub fall: f64,
-    /// Slope of the land right there.
+    /// Slope of the land around, as a rise over a run.
     pub steep: f64,
-    /// 1 on the crest of a spur, -1 in the bed of a gully.
+    /// Above 0 on a spur, below 0 in a bend or a valley, as a slope.
     pub crest: f64,
+}
+impl Lie {
+    /// How far to each side the land is looked at, and the size of the forms
+    /// that this leaves out, in metres.
+    pub const REACH_M: f64 = 90.;
+    pub const COARSE_M: f64 = 30.;
+
+    /// Add a share of another place.
+    pub fn add(&mut self, other: Self, share: f64) {
+        self.fall += share * other.fall;
+        self.steep += share * other.steep;
+        self.crest += share * other.crest;
+    }
+    /// Learn slope and crest from the height here and at `REACH_M` to the east,
+    /// west, north and south.
+    pub fn look(&mut self, here: f64, [e, w, n, s]: [f64; 4]) {
+        self.steep = (e - w).hypot(n - s) / (2. * Self::REACH_M);
+        self.crest = (here - 0.25 * (e + w + n + s)) / Self::REACH_M;
+    }
 }
 
 /// The slow fields at one place.
@@ -33,6 +54,8 @@ struct Coast {
     /// 1 where a spur runs out into the liquid and the waves keep it bare.
     point: f64,
     cliff_m: f64,
+    /// How far the land rises inland over the width of the cliff.
+    wide_m: f64,
     /// Height of the bench of rock at the foot of a cliff.
     foot_m: f64,
     /// Height of a rock that stands in the water.
@@ -55,7 +78,7 @@ fn bump(x: f64) -> f64 {
 }
 
 impl Coast {
-    fn at(shores: &Shores, seed: u32, field: V, lie: Lie) -> Self {
+    fn at(shores: &Shores, seed: u32, field: V, above: f64, lie: Lie) -> Self {
         let fall = lie.fall;
         let of = |salt: u32, metres: f64| noise(seed ^ salt, mul(field, 1. / metres)).v;
         let hard = of(0x2b7d_90c1, 5200.) + 0.35 * of(0x6e02_1fb3, 1100.);
@@ -67,8 +90,10 @@ impl Coast {
         // Waves bend towards the points and strip them to the rock. What they
         // break off comes to rest as sand in the bends between.
         let steep = ramp(lie.steep, 0.15, 0.45);
-        let uneven = 0.5 * of(0x3fa8_61c5, 43.);
-        let point = steep * ramp(lie.crest + uneven, 0., 0.5);
+        let uneven = 0.05 * of(0x3fa8_61c5, 43.);
+        let point = steep
+            * ramp(lie.crest + uneven, -0.02, 0.05)
+            * (1. - ramp(above, 0.4 * POINT_M, POINT_M));
         let quiet = ramp(calm, 0.06, 0.2).max(spent)
             * (1. - cliff)
             * (1. - ramp(fall, 0.08, 0.2))
@@ -88,6 +113,8 @@ impl Coast {
         Self {
             point,
             cliff_m: CLIFF_M * cut * tall.clamp(0.25, 1.),
+            // No cliff is steeper than the mesh of 8 m can draw.
+            wide_m: 2.4 + 12. * lie.steep.min(1.),
             foot_m: 0.6 + 3.4 * ramp(ragged, -0.45, 0.45),
             skerry_m: 15. * broken * ramp(rock, 0.17, 0.42),
             rib_m: 9. * point * (ragged + 0.35 * of(0x2ee9_a70d, 16.)).clamp(-0.6, 0.8),
@@ -108,7 +135,7 @@ impl Coast {
 
     /// Height over the liquid of land that stood `above` it.
     fn form(&self, shores: &Shores, above: f64) -> f64 {
-        let above = above + self.rib_m * bump(above / 16.);
+        let above = above + self.rib_m * bump(above / shores.depth_m);
         let level = |share: f64, up: f64, down: f64| {
             let far = above / if above > 0. { up } else { down };
             let open = (1. - far * far).max(0.);
@@ -126,7 +153,7 @@ impl Coast {
             h += dune * bump((h - 4.6 - 3.8 * k as f64) / 2.1);
         }
         if self.cliff_m > 0. {
-            let top = self.foot_m + 2.4;
+            let top = self.foot_m + self.wide_m;
             h += self.heap_m * bump((above - self.foot_m) / 3.2);
             h += self.cliff_m
                 * ramp(above, self.foot_m, top)
@@ -155,7 +182,7 @@ impl Shores {
                 flat: 0.,
             };
         }
-        let c = Coast::at(self, seed, field, lie);
+        let c = Coast::at(self, seed, field, above, lie);
         let h = c.form(self, above);
         let grade = (c.form(self, above + 0.2) - c.form(self, above - 0.2)) / 0.4;
         let patch = noise(seed ^ 0x77b1_04cd, mul(field, 1. / 23.)).v;
@@ -260,7 +287,7 @@ mod tests {
                 .filter(|&f| SEA.carve(7, f, 14., lie).sand > 0.5)
                 .count()
         };
-        let (spur, gully) = (sand(1.), sand(-1.));
+        let (spur, gully) = (sand(0.15), sand(-0.15));
         assert!(spur < 6 && gully > 100, "{spur} {gully} of 600");
     }
 
