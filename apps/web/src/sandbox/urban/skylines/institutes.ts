@@ -1,52 +1,11 @@
-import { type Coating, type V, X, Y, Z, add, mul } from '../../vessel/geometry'
-import { tile, tau } from '../../port/kit'
+import { type V, X, Y, Z } from '../../vessel/geometry'
+import { tile } from '../../port/kit'
 import { core } from '../../headhouses/section'
 import { facade } from '../../port/fabrication'
 import { metal } from '../../port/metalwork'
 import { type Site, alloy, beam, canopy, copper, lumen, plant, rooms, shadow, sides } from './stock'
 import { letters } from './entry'
-
-// EON. A spectral collector in an octagonal gimbal carried by two clean
-// room towers. The entire field behind the lens remains open to the sky.
-function concentrator(b:Site) {
-  const {g,frame,dry,cold,ink}=b
-  const center:V=[0,249,0]
-  const rim=(m:Coating,profile:[number,number][])=>g.g.turn(m,center,profile,8,[Z,X,Y],0,tau,true)
-  const at=(a:number,r:number,z:number):V=>[r*Math.cos(a),249+r*Math.sin(a),z]
-  if(!b.detail) {
-    rim(frame,[[-19,37],[-16,44],[-11,47],[13,47],[17,41],[17,31],[12,28],[-12,28],[-19,34],[-19,37]])
-    rim(dry?copper:alloy,[[14.8,42],[18.5,40.1],[18.5,38],[16.2,37]])
-    rim(metal.glass(cold?0x28679c:dry?0x36767b:0x323d79),[[-14,0],[-12,17],[-7,29],[8,29],[13,17],[16,0]])
-    for(let j=0;j<8;j++){
-      const a=j*tau/8,c=(j+1)*tau/8
-      const point=(f:number,r:number):V=>add(mul(at(a,r,17.11),1-f),mul(at(c,r,17.11),f))
-      g.sheet(tile.ice,ink,[point(.21,35),point(.79,35),point(.79,34),point(.21,34)],Z)
-      if(j%2===1)g.lamp(point(.5,34),ink,4.29,-1)
-    }
-    for(const k of sides){
-      // The clevises grip the rim on both faces and enter the abutments
-      // without crossing the clear aperture.
-      for(const t of sides){
-        const y=249+t*31
-        beam(b,b.paint,[k*55,y,0],[k*30,y,0],6.82,19)
-      }
-      beam(b,copper,[k*59,249,0],[k*42,249,0],15,24)
-    }
-    return
-  }
-  rim(alloy,[[-13,46],[-11,48],[-8,48],[-7,46]])
-  rim(b.paint,[[2,46],[4,49],[6,49],[7,46]])
-  for(let j=0;j<8;j++){
-    const a=tau*j/8
-    g.g.beam(copper,at(a,44.8,-14),at(a,44.8,14),5.6,4.57,.53)
-    g.g.beam(frame,at(a,27.61,7.38),at(a,16.45,12.97),.66,.71,.11)
-    for(const k of sides){
-      const p=at(a+k*.044,39.04,18.31)
-      g.g.pipe(shadow,p,add(p,[0,0,.98]),.83,10)
-      g.g.pipe(alloy,p,add(p,[0,0,1.12]),.52,6)
-    }
-  }
-}
+import { collector } from './collector'
 
 export function institute(b:Site){
   const {g,h,base,dry,detail,shell,basalt,frame,paint}=b
@@ -93,7 +52,7 @@ export function institute(b:Site){
   }
   letters(b,0,121,42.4,11.4)
   lumen(b,0,113,42.51,22,.27)
-  concentrator(b)
+  collector(b)
 }
 
 // VEIL. The optical baseline is the spacing between two plumb piers.
