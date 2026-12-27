@@ -39,14 +39,14 @@ fn bump(x: f64) -> f64 {
 }
 
 impl Coast {
-    fn at(shores: &Shores, seed: u32, field: V, slope: f64) -> Self {
+    fn at(shores: &Shores, seed: u32, field: V, fall: f64) -> Self {
         let of = |salt: u32, metres: f64| noise(seed ^ salt, mul(field, 1. / metres)).v;
         let hard = of(0x2b7d_90c1, 5200.) + 0.35 * of(0x6e02_1fb3, 1100.);
         let cliff = ramp(hard, 0.05, 0.22);
         let calm = of(0x4a91_c36d, 6400.) + 0.25 * of(0x0f5e_88d7, 1500.);
         // Where the land is almost level, waves are spent before they arrive.
-        let spent = 1. - ramp(slope, 0.012, 0.03);
-        let quiet = ramp(calm, 0.06, 0.2).max(spent) * (1. - cliff) * (1. - ramp(slope, 0.08, 0.2));
+        let spent = 1. - ramp(fall, 0.018, 0.034);
+        let quiet = ramp(calm, 0.06, 0.2).max(spent) * (1. - cliff) * (1. - ramp(fall, 0.08, 0.2));
         let wide = of(0x51c3_a7e9, 1300.) + 0.45 * of(0x1d0f_62b5, 310.);
         let bay = ramp(wide + 2. * shores.beach - 1., -0.3, 0.35) * (1. - cliff);
         // Gullies cut the edge of a cliff back, and hard ribs stand forward.
@@ -105,11 +105,16 @@ impl Coast {
 }
 
 impl Shores {
-    /// The land at `field` that stood at `height_m` with a slope of `slope`
-    /// before the waves and the wind came.
-    pub fn carve(&self, seed: u32, field: V, height_m: f64, slope: f64) -> Strand {
+    /// Whether the sea shapes land at this height.
+    pub fn reaches(&self, height_m: f64) -> bool {
+        (-self.depth_m..FAR_M).contains(&(height_m - self.level_m))
+    }
+    /// The land at `field` that stood at `height_m` before the waves and the
+    /// wind came. `fall` is the slope of the whole coast there, not that of one
+    /// valley floor or one side of a dune.
+    pub fn carve(&self, seed: u32, field: V, height_m: f64, fall: f64) -> Strand {
         let above = height_m - self.level_m;
-        if !(-self.depth_m..FAR_M).contains(&above) {
+        if !self.reaches(height_m) {
             return Strand {
                 height_m,
                 slope: 1.,
@@ -118,7 +123,7 @@ impl Shores {
                 flat: 0.,
             };
         }
-        let c = Coast::at(self, seed, field, slope);
+        let c = Coast::at(self, seed, field, fall);
         let h = c.form(self, above);
         let grade = (c.form(self, above + 0.2) - c.form(self, above - 0.2)) / 0.4;
         let patch = noise(seed ^ 0x77b1_04cd, mul(field, 1. / 23.)).v;
@@ -189,6 +194,21 @@ mod tests {
             assert_eq!(at(140.), 140.);
             assert_eq!(at(-4.), -4.);
         }
+    }
+
+    #[test]
+    fn a_level_coast_has_more_tidal_flats() {
+        let flats = |fall: f64| {
+            places()
+                .filter(|&f| SEA.carve(7, f, 14., fall).flat > 0.5)
+                .count()
+        };
+        let (level, sloping, steep) = (flats(0.01), flats(0.05), flats(0.25));
+        assert!(
+            level > 2 * sloping && sloping > steep,
+            "{level} {sloping} {steep}"
+        );
+        assert_eq!(steep, 0);
     }
 
     #[test]

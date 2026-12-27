@@ -864,7 +864,25 @@ impl Planet {
         };
         let height = d.relief_m * share;
         let strand = shape.shores.map(|s| match d.globe {
-            Some(_) => s.carve(d.seed, field, height, g.height.slope()),
+            Some(_) => {
+                // How the coast falls as a whole, not this side of a dune or the
+                // floor of this valley.
+                let fall = if s.reaches(height) {
+                    let here = (land.plain)(field);
+                    let away = if n.z.abs() < 0.9 {
+                        Vec3::z()
+                    } else {
+                        Vec3::x()
+                    };
+                    let e = n.cross(&away).normalize();
+                    let u = n.cross(&e);
+                    let rise = |t: Vec3| (land.plain)(((n * d.radius_m) + t * 400.).into()) - here;
+                    rise(e).hypot(rise(u)) / 400.
+                } else {
+                    1.
+                };
+                s.carve(d.seed, field, height, fall)
+            }
             None => s.wear(d.seed, field, height),
         });
         let height = strand.map_or(height, |s| s.height_m);
