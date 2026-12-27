@@ -660,7 +660,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   radiance?.update(time,(near&&lens.reveal>0&&lens.range<600||seated)&&!stationView,mode()+ (following?'Follow':'')+(planetScene?.whole?'Whole':'Building')+(planetScene?.litPort?'Lit':'')+[sunDir.x,sunDir.y,sunDir.z,planetScene?.weather?.cloud??0].map(v=>Math.round(v*20)),
     planetScene?.ground??(terrain?.root.isEnabled()?terrain.root:undefined),
     following?eye.add(lens.view.nose.scale(lens.range)):
-    planetScene?.ground&&eye.lengthSquared()>94*94?eye:undefined)
+    planetScene?.ground&&eye.lengthSquared()>94*94?eye:undefined,
+    flight&&planetScene?.ground&&air?clearance:0)
   captureHorizon(scene,center,sunDir,meridian,sky,latitude)
   const portSpan=world?.theme==='ice'?7750:world?.theme==='badlands'?6930:6490
   if(lumen){

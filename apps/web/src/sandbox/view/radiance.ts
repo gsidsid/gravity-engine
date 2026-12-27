@@ -1,3 +1,4 @@
+import { probeTravel } from '../renderer/probeTravel'
 import { needsLandingCapture } from '../renderer/landing'
 import { ReflectionProbe } from '@babylonjs/core/Probes/reflectionProbe'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -26,7 +27,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
  horizon.alwaysSelectAsActiveMesh=true
  horizon.isVisible=false
  horizon.layerMask=0
- const seen=Vector3.Zero(),previous=Vector3.Zero(),now=Vector3.Zero()
+ const seen=Vector3.Zero(),now=Vector3.Zero(),travel=probeTravel()
  const focusAt=Vector3.Zero()
  scene.metadata??={}
  scene.metadata.gravityRadianceTarget='vessel'
@@ -92,19 +93,15 @@ export function createRadiance(scene:Scene,station:TransformNode){
    lastView=''
    last=-Infinity
  })
- function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3){
+ function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3,clearance=0){
    scene.metadata.gravityRadianceTarget=active?'vessel':'none'
    if(!active){off();lastView='';last=-Infinity;return}
    if(!warmed&&sky.isReady(true)){warmed=true;last=-Infinity;lastView=''}
    if(focus)now.copyFrom(focus)
    else now.setAll(0)
    if(ground)now.subtractInPlace(ground.position)
-   // At 535 m/s a quarter-second between scheduled captures is 134 m.
-   // Detect jumps between consecutive frames in terrain space. Comparing
-   // two captures instead forced all six faces on every ordinary flight.
-   const instant=!warmed||!scene.metadata.gravityRadiance||lastView!==view||root!==ground||
-     Vector3.DistanceSquared(previous,now)>64**2||needsLandingCapture(ground)
-   previous.copyFrom(now)
+   const reset=!warmed||!scene.metadata.gravityRadiance||lastView!==view||root!==ground||needsLandingCapture(ground)
+   const {jump:instant,period}=travel(time,now,clearance,reset)
    root=ground
    lastView=view
    // Keep the requested frame moving with the translated chart. The
@@ -112,7 +109,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
    if(!instant&&write.field.pending)return
    const lumen=!!pipelineOf(scene)
    const moved=focus?Vector3.DistanceSquared(focusAt,focus)>(lumen?50*50:8*8):focusAt.lengthSquared()>0
-   if(!instant&&!moved&&Math.abs(time-last)<=(ground?.25:.8))return
+   if(!instant&&!moved&&Math.abs(time-last)<=(ground?period:.8))return
    if(scene.metadata.gravityRadiance===write.rtt){
      off()
      write=write===a?b:a
