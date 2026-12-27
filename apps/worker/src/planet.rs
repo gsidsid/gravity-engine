@@ -1530,7 +1530,7 @@ mod tests {
         }
         assert_eq!(&grid[7..43], expected);
         let seats = seat(&input(port), 2, 4, 0, 9, [0.; 2]).unwrap();
-        assert_eq!(seats.len(), 81 * 28);
+        assert_eq!(seats.len(), 81 * (4 + 27));
         assert_eq!(grid.len(), 43 + 81);
         for (k, h) in grid[43..].iter().enumerate() {
             assert_eq!(&seats[k * 4..k * 4 + 4], &h.to_le_bytes());
