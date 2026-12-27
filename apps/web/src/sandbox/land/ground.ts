@@ -442,8 +442,9 @@ void main(){
   stone*=mix(vec3(.94,.98,1.04),vec3(1.06,.99,.9),rust);
   stone*=.86+.28*broad.w;
 #ifdef GLOBE
-  // Ledges in a slope are low and old: sun and lichen have bleached them.
-  stone=mix(stone,mix(rockHigh,vec3(.6,.58,.53),.45)*(.62+.6*tone),.75*max(gentle,sere_)*(1.-.6*sat(1.4*biome.w)));
+  // Ledges in a slope are low and old: sun and lichen have bleached them, and dust
+  // from the plain below keeps them near its colour.
+  stone=mix(stone,mix(rockHigh,vec3(.47,.42,.35),.55)*(.5+.5*tone),.75*max(gentle,sere_)*(1.-.6*sat(1.4*biome.w)));
 #endif
 
   // Loose stones run down the slope in bands, coarse beside fine.
