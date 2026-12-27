@@ -572,9 +572,10 @@ void main(){
   bool plain=true;
 #endif
 #ifdef SHORE
-  plain=plain&&p.y-SHORE>14.;
+  float rise=p.y-SHORE;
+  plain=plain&&rise>14.;
 #endif
-  hidden=hidden||rock>=1.&&grade>.4&&plain;
+  hidden=(hidden||rock>=1.&&grade>.4&&plain)&&pooled<=-.45;
   // What lies on the soil: how much of each, and what it does to the light.
   vec3 ground=stone,matted=vec3(1.);
   vec4 brush=vec4(0.);
@@ -862,7 +863,6 @@ void main(){
     trough*=1.-pond;grad*=1.-pond;
   }
 #ifdef SHORE
-  float rise=p.y-SHORE;
   sandy=smoothstep(.3,.62,dry.y+.5*(mid.w-.5)+.35*(fine.z-.5)+.25*fleck.x)*(1.-smoothstep(9.,14.,rise));
   strand=(1.-smoothstep(-.1,1.8,rise+1.1*(fine.z-.5)+.7*(mid.z-.5)))*(1.-sandy);
 #ifdef GLOBE
