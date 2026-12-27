@@ -126,7 +126,10 @@ for(const lod of [0,1,2]) {
     const method=parts[at].method
     // Five- to eighteen-sided round stock shades using radial rather than
     // facet normals. cos(pi/5) = .809 for a five-sided cage rod.
-    const min=method==='face'?.894:method==='turn'||method==='pipe'?.805:.9999
+    // band() calls turn() with a closed bore. The smallest draw has
+    // 24 radial steps. Its vertex normals turn half a sector at each edge.
+    const min=method==='band'?Math.cos(Math.PI/24)-1e-6:
+      method==='face'?.894:method==='turn'||method==='pipe'?.805:.9999
     if(!(k>1e-8)||idx.slice(i,i+3).some(j=>(x*n[3*j]+y*n[3*j+1]+z*n[3*j+2])/k>-min)){
       winding++;defects.add('winding '+label(parts[at]))
     }

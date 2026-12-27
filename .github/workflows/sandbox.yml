@@ -68,7 +68,8 @@ jobs:
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/harbours/siting.mjs "spaceport" drydock/surveys drydock/regional|tee sits.txt
+          cd drydock
+          node ../tools/capital/harbours/siting.mjs spaceport surveys regional|tee ../sits.txt
       - name: Types
         if: success() || failure()
         shell: bash

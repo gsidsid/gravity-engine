@@ -1,6 +1,6 @@
 import { metal } from '../../port/metalwork'
 import { type Yard, ink, sides, zinc } from '../../urban/admiralty/works'
-import { type Coating, type V, Y } from '../../vessel/geometry'
+import { type V, Y } from '../../vessel/geometry'
 import { lamp, pad } from '../fabric/armour'
 import { paint } from './sill'
 
