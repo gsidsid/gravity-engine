@@ -20,6 +20,7 @@ mod drain;
 mod dunes;
 mod fault;
 mod glacier;
+mod hill;
 mod hue;
 mod impact;
 mod nature;
@@ -1043,61 +1044,46 @@ impl Land<'_> {
         (height, water, base)
     }
 
-    /// Old land under a dry sky, by the height and slope that water alone would
-    /// give it, how much steeper it is than before, and how much it is worn.
+    /// Old land under a dry sky, by the height and slope that water would give it,
+    /// and by the share `up` of the full height that its valleys leave. Also tells
+    /// how much is left of them, and how much the land is worn.
     ///
     /// Where the crust no longer rises, slopes wear back and leave a plain that
-    /// leans gently towards them. With little rain no valley cuts into that plain
-    /// again. What the slopes have not reached yet keeps its height: single
-    /// peaks, or a piece of high land with a steep edge, and more of them where
-    /// the rock is hard. Mountains that still rise keep their shape.
-    fn planed(&self, field: V, height: Grad) -> (Grad, f64, f64) {
+    /// leans gently. With little rain no valley cuts into that plain again. Only
+    /// single hills of hard rock still stand on it. Mountains that still rise keep
+    /// their shape.
+    fn planed(&self, field: V, up: Grad, height: Grad, spacing: f64) -> (Grad, f64, f64) {
         let Some(globe) = self.globe.filter(|_| self.dry > 0.) else {
             return (height, 1., 0.);
         };
         let gain = globe.gain(self.seed, self.radius_m, field);
-        let gain = self.places.gain(field, self.radius_m, gain);
-        let rises = ramp(gain.v, 0.2, 0.5) * globe.young(self.seed, self.radius_m, field);
+        let gain = self.places.gain(field, self.radius_m, gain).v;
+        let rises = ramp(gain, 0.2, 0.5) * globe.young(self.seed, self.radius_m, field);
         let old = self.dry * (1. - rises);
         if old == 0. {
             return (height, 1., 0.);
         }
-        // Height as a share of what the mountains of this place could reach.
-        let one = 1. / (gain.v * self.relief_m);
-        let share = Grad {
-            v: height.v * one,
-            g: add(mul(height.g, one), mul(gain.g, -height.v * one / gain.v)),
-        };
-        // The plain ends equally gentle everywhere, however high the mountains
-        // were. High ones are steep already, and their edges wear back wider.
-        let low = PLANED / (1. + 2. * gain.v);
-        let edge = 0.06 + 0.26 * gain.v;
-        let left = 1. - 0.45 * ramp(gain.v, 0.1, 0.6);
-        let over = share
-            .plus(globe.hard(self.seed, field).scale(0.2))
-            .shift(-0.35);
-        let stands = over.fade(0., edge).scale(left - low);
-        let part = share
-            .times(stands.shift(low))
-            .times(gain)
-            .scale(self.relief_m);
-        let worn = height.scale(1. - old).plus(part.scale(old));
-        // How much steeper a slope is that climbs the hill straight up.
-        let t = (over.v / edge).clamp(0., 1.);
-        let climbs = 6. * t * (1. - t) / edge * (left - low);
-        let k = 1. + old * (low + stands.v + share.v * climbs - 1.);
-        (worn, k, old)
+        // The plain is equally gentle everywhere, however high the mountains were.
+        let low = PLANED / (1. + 3. * gain);
+        let smooth = up.scale(self.relief_m);
+        let gullies = height.plus(smooth.scale(-1.));
+        let hard = |at: V| globe.hard(self.seed, at);
+        let hills = hill::hills(self.seed, self.radius_m, field, spacing, &hard);
+        let plain = smooth.scale(low).plus(gullies.scale(0.4 * low));
+        let worn = plain.plus(hills.scale(0.7 + 0.6 * gain.min(1.)));
+        let left = 1. - old + old * low;
+        (height.scale(1. - old).plus(worn.scale(old)), left, old)
     }
 
     /// Everything that shapes the land on a large scale, before rivers.
     fn rough(&self, memo: &mut Memo, field: V, plain: f64, spacing: f64) -> Rough {
         let s = self.shape;
         let (height, water, mut base) = self.watered(memo, field, spacing);
-        let (mut height, steeper, worn) = self.planed(field, height);
-        let mut crest = water.crest * steeper.min(1.);
+        let (mut height, left, worn) = self.planed(field, base.up, height, spacing);
+        let mut crest = water.crest * left;
         if worn > 0. {
-            base.up = base.up.scale(steeper);
-            base.flank *= steeper;
+            base.up = base.up.scale(left);
+            base.flank *= left;
         }
         let mut carved = None;
         if let Some(glaciers) = &s.glaciers {
@@ -1761,8 +1747,8 @@ impl Land<'_> {
             // than themselves, and fill that up. The bed of a glacier, the
             // flank of a volcano and ground under plants hold none.
             let wide = 2. * dunes.largest_m;
-            let land = self.watered(memo, field, wide).0;
-            let mut land = self.planed(field, land).0;
+            let (land, _, large) = self.watered(memo, field, wide);
+            let mut land = self.planed(field, large.up, land, wide).0;
             let mut supply = open * (1. - ramp(lava, 0., 0.05 * self.relief_m));
             let mut fine = old;
             if let Some((_, carved)) = &carved {
