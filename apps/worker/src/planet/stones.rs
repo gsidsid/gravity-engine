@@ -60,6 +60,8 @@ struct Land<'a> {
     /// Below this a glacier ends in the sea.
     sea_m: f64,
 }
+/// Side of the triangles that the ground is drawn with.
+const DRAWN_M: f64 = 8.;
 impl<'a> Land<'a> {
     fn new(w: &World, patch: &'a Patch) -> Self {
         Self {
@@ -88,19 +90,20 @@ impl<'a> Land<'a> {
         all.extend(seracs::standing(f.lot, self, ice, low, high, least));
         all
     }
-    /// Height of the drawn 8 m triangles and the way they face.
-    fn broad(&self, x: f64, z: f64) -> (f64, P) {
-        let h = |x: f64, z: f64| {
-            self.patch
-                .direction(x, z)
-                .and_then(|d| self.patch.contact(d))
-                .map_or(0., |c| c.height_m)
-        };
-        let e = 1.5;
-        (
-            h(x, z),
-            unit([h(x - e, z) - h(x + e, z), 2. * e, h(x, z - e) - h(x, z + e)]),
-        )
+    /// Height of the drawn 8 m triangles.
+    fn broad(&self, x: f64, z: f64) -> f64 {
+        self.patch
+            .direction(x, z)
+            .and_then(|d| self.patch.contact(d))
+            .map_or(0., |c| c.height_m)
+    }
+    /// Both slopes need the flanks alone. The centre is already known.
+    fn facing(&self, x: f64, z: f64, e: f64) -> P {
+        unit([
+            self.broad(x - e, z) - self.broad(x + e, z),
+            2. * e,
+            self.broad(x, z - e) - self.broad(x, z + e),
+        ])
     }
 }
 impl Lie for Land<'_> {
@@ -125,7 +128,7 @@ impl Lie for Land<'_> {
         else {
             return none;
         };
-        let normal = self.broad(x, z).1;
+        let normal = self.facing(x, z, 1.5);
         if s.site.is_some() || s.height_m <= 0. {
             return Ground {
                 height: s.height_m,
@@ -133,18 +136,21 @@ impl Lie for Land<'_> {
                 ..none
             };
         }
+        // One triangle can be steep and the next one not. Stones that went by
+        // that would end in a line along its edge.
+        let even = self.facing(x, z, DRAWN_M)[1];
         // Frost and roots lift pieces out of bare rock. A lone piece slides off
         // at 35 degrees. Snow, sand and soil cover what is thin.
-        let lone = ((normal[1] - 0.82) / 0.1).clamp(0., 1.) * (1. - s.cover.snow);
-        let rests = ((normal[1] - 0.72) / 0.12).clamp(0., 1.);
+        let lone = ((even - 0.82) / 0.1).clamp(0., 1.) * (1. - s.cover.snow);
+        let rests = ((even - 0.72) / 0.12).clamp(0., 1.);
         // Broken rock heaps up a little steeper, to about 45 degrees. What falls
         // on a steeper face goes on to its foot.
-        let heaps = 0.3 * ((normal[1] - 0.69) / 0.05).clamp(0., 1.);
+        let heaps = 0.3 * ((even - 0.69) / 0.05).clamp(0., 1.);
         // Where it is warm and wet and the land is gentle, soil has grown deep over
         // what ice and water once left, and few stones still show.
         let soil = ((s.moisture - 0.3) / 0.25).clamp(0., 1.)
             * ((s.temperature_k - 275.) / 8.).clamp(0., 1.)
-            * ((normal[1] - 0.92) / 0.05).clamp(0., 1.);
+            * ((even - 0.92) / 0.05).clamp(0., 1.);
         let thin = (0.05 * (1. - 0.88 * soil) + 0.3 * s.cover.stone + 0.1 * s.rock) * self.buried;
         let snow = 1. - 0.75 * s.cover.snow;
         // Lava that moved on under its own crust tore it to blocks. Smooth lava
@@ -567,7 +573,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
         return Err("too many stones".into());
     }
     found.sort_by(|a, b| b.half.total_cmp(&a.half).then(a.key.cmp(&b.key)));
-    let base = [low[0], land.broad(low[0], low[1]).0, low[1]];
+    let base = [low[0], land.broad(low[0], low[1]), low[1]];
     let mut rows: Vec<f32> = Vec::with_capacity(found.len() * ROW);
     let mut out = Pieces::default();
     let mut span = [f64::INFINITY, f64::NEG_INFINITY];
@@ -575,7 +581,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
     for stone in &found {
         let c = stone.centre;
         let ground = land.ground(c[0], c[2]);
-        let (broad, _) = land.broad(c[0], c[2]);
+        let broad = land.broad(c[0], c[2]);
         let (m, size, cell_m) = shape(stone, least);
         let axes = stone.axes();
         // Height of a point of the stone above the slope it lies on.
@@ -757,6 +763,19 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     const WORLD: &str = r#"{"theme":"alpine","seed":7,"port":false}"#;
+
+    #[test]
+    fn stones_do_not_end_along_a_triangle() {
+        let w = read(WORLD).unwrap();
+        let land = Land::new(&w, w.land.as_ref().unwrap());
+        // The largest jump of the slope within 4 cm, on a line of 800 m.
+        let jump = |e: f64| {
+            let at = |i: i32| land.facing(f64::from(i) * 0.04, 3., e)[1];
+            (0..20_000).fold(0_f64, |most, i| most.max((at(i + 1) - at(i)).abs()))
+        };
+        let (one, wide) = (jump(0.05), jump(DRAWN_M));
+        assert!(wide < 0.01 && one > 5. * wide, "{one} {wide}");
+    }
 
     #[test]
     fn loose_rock_stays_cheap() {

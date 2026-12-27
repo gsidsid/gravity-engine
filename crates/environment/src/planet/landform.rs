@@ -34,6 +34,7 @@ mod unit;
 mod vent;
 mod volcano;
 use super::{fire::Fire, globe::Globe, place::Places};
+pub use coast::Lie;
 pub use coat::{Lanes, Stain};
 pub use dunes::{Dunes, Sand};
 pub use fault::Faults;
@@ -498,6 +499,8 @@ pub struct Land<'a> {
     pub plain: &'a dyn Fn(V) -> f64,
     /// How dry the place is that is asked for, 0 to 1. See [`Land::planed`].
     pub dry: f64,
+    /// The same at any place, as nature left it.
+    pub dry_at: &'a dyn Fn(V) -> f64,
 }
 
 /// The large form at one place, before water.
