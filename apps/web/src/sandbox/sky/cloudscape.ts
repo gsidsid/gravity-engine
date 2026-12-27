@@ -553,10 +553,22 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
  * of the picture, `lens` a place along them in the unit of the distances. */
 export type CloudPlace = { axes?: readonly (readonly number[])[]; lens: readonly number[] }
 
-/** Points of each block of four, one a frame, then again a little beside them. */
-const turns = [[0, 0], [1, 1], [1, 0], [0, 1]] as const
+/** Points across a block. One point of each block is new in a frame. */
+const block = 4
+/** Their order, far from each other in turn, then again a little beside them. */
+const turns = Array.from({ length: block * block }, (_, i) => {
+  const [a, b] = [i & 3, i >> 2],
+    x = [0, 1, 1, 0],
+    y = [0, 1, 0, 1]
+  return [2 * x[a] + x[b], 2 * y[a] + y[b]] as const
+})
+/** Golden steps along the rays, spread evenly over the frames in which a point is
+ * new, and those of its neighbours between them. */
+export const paced = (count: number) => Math.floor(count / turns.length) + (count % turns.length) / turns.length / 0.61803399
+/** Points of a whole picture at most. Larger screens share them. */
+const most = 2.1e6
 
-// Only a quarter of the points is new in a frame. The others are found again where
+// Few of the points are new in a frame. The others are found again where
 // they were in the frame before, and kept if the new ones around them agree.
 const keepShader = `
 precision highp float;precision highp int;
@@ -569,16 +581,34 @@ uniform mat3 turned;
 uniform vec3 went;
 uniform ivec2 turn;
 uniform float known,veiled;
+// Catmull-Rom through bilinear looks, without its corners. Straight lines between
+// the points would blur the picture a little more in every frame.
+vec4 oldAt(vec2 seat){
+  vec2 size=vec2(textureSize(oldLight,0)),p=seat*size,c=floor(p-.5)+.5,f=p-c;
+  vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f);
+  vec2 w=w1+w2,a=(c-1.)/size,b=(c+w2/w)/size,d=(c+2.)/size;
+  vec4 s=textureLod(oldLight,b,0.)*w.x*w.y+textureLod(oldLight,vec2(b.x,a.y),0.)*w.x*w0.y+textureLod(oldLight,vec2(a.x,b.y),0.)*w0.x*w.y
+    +textureLod(oldLight,vec2(d.x,b.y),0.)*w3.x*w.y+textureLod(oldLight,vec2(b.x,d.y),0.)*w.x*w3.y;
+  return s/(w.x*w.y+w.x*(w0.y+w3.y)+w.y*(w0.x+w3.x));
+}
 void main(){
-  ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(newLight,0),s=clamp(p/2,ivec2(0),size-1);
-  bool fresh=p-2*s==turn;
-  vec2 at=(.5*vec2(p-turn)+.5)/vec2(size);
+  ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(newLight,0),s=clamp(p/${block},ivec2(0),size-1);
+  bool fresh=p-${block}*s==turn;
+  vec2 at=(vec2(p-turn)/${block}.+.5)/vec2(size);
   light=fresh?texelFetch(newLight,s,0):textureLod(newLight,at,0.);
   beside=fresh?texelFetch(newBeside,s,0):textureLod(newBeside,at,0.);
   if(known<.5)return;
   vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
-  // Clear sky is infinitely far away, and only turns.
-  float body=1.-light.a-veiled*beside.g,closer=body>.002?body/max(1e-6,beside.r):0.;
+  // Clear sky is infinitely far away, and only turns. Beside a cloud it goes along
+  // with it, or the rim would break off in blocks.
+  float body=1.-light.a-veiled*beside.g,closer=0.;
+  ivec2 corner=ivec2(floor(at*vec2(size)-.5));
+  for(int i=0;i<4;i++){
+    ivec2 q=clamp(corner+ivec2(i&1,i>>1),ivec2(0),size-1);
+    vec2 n=texelFetch(newBeside,q,0).rg;
+    float much=1.-texelFetch(newLight,q,0).a-veiled*n.g;
+    if(much>.02)closer=max(closer,much/max(1e-6,n.r));
+  }
   vec4 was=before*vec4(turned*normalize(far.xyz/far.w)+went*closer,0.);
   vec2 seat=was.xy/max(1e-6,was.w);
   if(was.w<=0.||max(abs(seat.x),abs(seat.y))>=1.)return;
@@ -589,7 +619,7 @@ void main(){
     vec4 v=texelFetch(newLight,clamp(middle+ivec2(x,y),ivec2(0),size-1),0);
     low=min(low,v);high=max(high,v);
   }
-  vec4 room=.12*(high-low)+.002,old=textureLod(oldLight,seat,0.),kept=clamp(old,low-room,high+room);
+  vec4 room=.12*(high-low)+.002,old=oldAt(seat),kept=clamp(old,low-room,high+room);
   float agree=1.-smoothstep(.02,.2,abs(old.a-kept.a)),share=fresh?.5:1.;
   vec4 there=textureLod(oldBeside,seat,0.);
   // Distances are told apart from the cover before they are mixed.
@@ -600,7 +630,7 @@ void main(){
   beside.r=far_*max(0.,1.-light.a-veiled*beside.g);
 }`
 
-/** Draws the clouds of one view at half size, for the sky to look up. `second`
+/** Draws the clouds of one view, for the sky to look up. `second`
  * is the format of what the shader says beside their light, first the distance
  * times the share that they cover. With `veiled` there is also ice in the light,
  * whose distance is not in that, and whose share comes second. */
@@ -667,11 +697,14 @@ export function createCloudPicture(
     /** World directions to the picture, as it was drawn. */ toScreen,
     draw(camera: Camera, place: CloudPlace, set: (effect: Effect) => void) {
       if (!wrapper.effect.isReady() || !keeper.effect.isReady()) return false
-      const [w, h] = [engine.getRenderWidth(true), engine.getRenderHeight(true)].map((v) => Math.max(4, Math.ceil(v / 4)))
+      const wide = engine.getRenderWidth(true),
+        high = engine.getRenderHeight(true),
+        share = Math.min(1, Math.sqrt(most / (wide * high))) / block
+      const [w, h] = [wide, high].map((v) => Math.max(4, Math.ceil(v * share)))
       if (part?.width !== w || part.height !== h) {
         release()
         part = target(w, h)
-        whole = [target(2 * w, 2 * h), target(2 * w, 2 * h)]
+        whole = [0, 1].map(() => target(block * w, block * h))
         seen = undefined
       }
       const frame = scene.getFrameId()
@@ -679,15 +712,15 @@ export function createCloudPicture(
       before.copyFrom(toScreen)
       camera.getViewMatrix().getRotationMatrixToRef(toScreen)
       toScreen.multiplyToRef(camera.getProjectionMatrix(), toScreen)
-      const turn = turns[count & 3],
-        beside = count & 4 ? 0.5 : -0.5
+      const turn = turns[count % turns.length],
+        beside = count % (2 * turns.length) < turns.length ? 0.5 : -0.5
       const m = toScreen.asArray()
-      const nudge = turn.map((v, i) => 1 - 2 * v + (i ? -beside : beside))
+      const nudge = turn.map((v, i) => block - 1 - 2 * v + (i ? -beside : beside))
       for (let i = 0; i < 16; i += 4)
         aside.setRowFromFloats(
           i / 4,
-          m[i] + (nudge[0] * m[i + 3]) / (2 * w),
-          m[i + 1] + (nudge[1] * m[i + 3]) / (2 * h),
+          m[i] + (nudge[0] * m[i + 3]) / (block * w),
+          m[i + 1] + (nudge[1] * m[i + 3]) / (block * h),
           m[i + 2],
           m[i + 3],
         )

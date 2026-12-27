@@ -12,6 +12,7 @@ import {
   cloudSamplers,
   cloudUniforms,
   createCloudPicture,
+  paced,
   type CloudCover,
   createCloudscape,
   setCloudCover,
@@ -271,9 +272,6 @@ function cumulus(scene: Scene) {
   return volume
 }
 const steps = 72
-/** Each point of the cloud pictures is new in every fourth frame. This spreads
- * its golden steps evenly then, and those of its neighbours between them. */
-const paced = (count: number) => (count >> 2) + 0.4045085 * (count & 3)
 // Quarters of a pixel of the small picture, in the units of the screen.
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
@@ -438,7 +436,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
           effect.setArray3('globeAxes', axes).setVector2('cloudOrigin', origin)
           effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000).setFloat('tick', paced(count))
           // A little finer than its own pixels, which the film adds up.
-          effect.setFloat('finest', (2.8 * Math.tan(camera.fov / 2)) / scene.getEngine().getRenderHeight(true))
+          effect.setFloat('finest', (1.6 * Math.tan(camera.fov / 2)) / scene.getEngine().getRenderHeight(true))
           effect.setFloat('closeBy', low && themed ? 1 - k * k * (3 - 2 * k) : 0)
           effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudKind', kind)
           effect.setTexture('cloudBase', scape.base)
