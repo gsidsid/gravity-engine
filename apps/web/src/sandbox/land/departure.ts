@@ -222,6 +222,13 @@ export function skyline(
       for (let i = stopped ? .5 : 1; i <= (stopped ? 1 : 2); i += .5)
         add(-1, -i * fine * cosine, i * fine * across)
     }
+    if (stopped) {
+      // The nearer half of this shoulder can sit on the other side of
+      // the origin. Its central family is too close for either bank ray.
+      add(-1, 0, side * .5 * fine)
+      const width = cell * quads
+      add(2, 5 * width, side * 6 * width)
+    }
     add(-1, 0, side * fine)
     add(0, 0, side * 2 * fine)
     add(1, fine, side * 3.25 * fine)

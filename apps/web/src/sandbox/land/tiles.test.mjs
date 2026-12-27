@@ -584,6 +584,7 @@ test('a close turn around a coarse corner keeps the opposite 8 m bank visible', 
 test('from a standstill under trees, both sides of the first corner and the skyline are resident', t => {
   const {eye, draw, check} =
     coldCorner(t, [36,196,-40], [-.629,-.326,.706], Vector3.Zero(), 280)
+  check(-100,-100,2)
   // Turn away from the camera and cross the next 2 m corner with
   // no worker responses after the panel hands over to the pilot.
   // Allow the farther meshes time for their ordinary LOD morphs.
@@ -594,6 +595,7 @@ test('from a standstill under trees, both sides of the first corner and the skyl
   check(-100,-300,2)
   check(100,-300,2)
   check(-1200,-1200,8)
+  check(-3200,-200,16)
   check(-6000,200,32)
   check(-12500,400,64)
 })
