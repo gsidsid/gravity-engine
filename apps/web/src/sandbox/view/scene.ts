@@ -47,6 +47,7 @@ import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
 import {createShadows} from './shadows'
 import {createPlanet} from './planet'
+import {ringSun} from '../aloft/ringed'
 import {createRadiance} from './radiance'
 import {calm} from './reader'
 import {bindNavigation,navigation,smooth,type Band} from './navigation'
@@ -66,6 +67,8 @@ import {body,clamp,local,mag,rendezvous,scale,spin,sub,surfaceVelocity,unit,zero
 import {RADIUS,type Triple,type Tick,type Forecast,type Pod,type View} from '../simulation/schema'
 
 const plainAir=new Color3()
+/** Among rings, up is out of their plane and not away from the planet. */
+const outOfRings=Quaternion.RotationAxis(new Vector3(1,0,0),-Math.PI/2)
 
 export type Camera='track'|'chase'|'station'|'range'|'pilot'
 export type Controls={surfacePin?:SurfaceMark,placePin?:(pin:SurfaceMark)=>void,pathPlot?:Plot,hull?:Tick['setup']['hull'],view:View,local?:boolean,camera:Camera,pod:Pod,power:number,throttle?:number,assist?:boolean,steering?:boolean,align?:boolean,forecast?:Forecast,cue?:Cue,running:boolean,shield:number}
@@ -225,7 +228,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    sample?.setup.mission==='landing'?'land':sample?.setup.mission==='entry'?'reentry':surfaceView()
  /** Towards the sun. A place has the sun of its latitude and season. In a
   * development build `window.__sun` sets another. */
- const daylight=(horizon:ReturnType<typeof local>,world:WorldKey|undefined,light:number,time=0)=>world?from(import.meta.env.DEV&&(window as unknown as {__sun?:Triple}).__sun||sunOver(world,time)).normalize():
+ const daylight=(horizon:ReturnType<typeof local>,world:WorldKey|undefined,light:number,time=0)=>world||sample?.setup.mission==='rings'?from(import.meta.env.DEV&&(window as unknown as {__sun?:Triple}).__sun||(world?sunOver(world,time):horizon.project(ringSun))).normalize():
    V.Lerp(from(horizon.project([-.17844,.63086,.7551])),new V(.55,.68,-.48),light).normalize()
  const enter=(lens:Lens)=>{
     camera.inertialRadiusOffset=camera.inertialAlphaOffset=camera.inertialBetaOffset=0
@@ -376,7 +379,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
         return (Number.isFinite(h)?Math.max(h,survey.sea??-Infinity):survey.sea??NaN)-altitude-foot
        }
       : undefined
-  const lens=dolly(level,track,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering,landBehind)
+  const amongRings=sample.setup.mission==='rings'
+  // Low over the ring, so that the planet stands over it.
+  if(amongRings)track={...track,beta:Math.min(track.beta+.31,3)}
+  const lens=dolly(level,track,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering,landBehind,amongRings?outOfRings:undefined)
   // Fixed viewpoints for picture tests, in metres from the ship.
   const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number,/** The sky and the planet follow the eye, too. */aloft?:boolean}}).__lens:undefined
   if(fixed){
@@ -543,7 +549,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const meridian=phi-time*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
   planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
-   {from:craft.state.position_m,project:horizon.project})
+   {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings'})
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
   if(toGlass!==projected){
