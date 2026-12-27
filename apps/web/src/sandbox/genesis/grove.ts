@@ -32,8 +32,11 @@ const least = 0.011
 export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots: number, room: number, fine: boolean, world: number, hire: Gardener, dry: Dryness = () => 0, foliage?: Foliage) {
   const engine = scene.getEngine()
   const buffer = new Buffer(engine, new Float32Array((slots * room * 4 * stride) / 4), true, stride / 4)
+  // Every position is zero until the first grove arrives. Use one of them
+  // for the initial bounds, rather than unpack the entire interleaved buffer.
+  // setIndices below sets the full vertex count for dynamic draws.
   const part = (kind: string, offset: number, count: number, type: number, normal: boolean) =>
-    mesh.setVerticesBuffer(new VertexBuffer(engine, buffer, kind, true, false, stride, false, offset, count, type, normal, true))
+    mesh.setVerticesBuffer(new VertexBuffer(engine, buffer, kind, true, false, stride, false, offset, count, type, normal, true), false, 1)
   part('position', 0, 3, VertexBuffer.FLOAT, false)
   part('trait', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
   part('treeNormal', 16, 3, VertexBuffer.BYTE, true)
@@ -42,7 +45,15 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
   // is hidden before its needles are worked out.
   const indices = new Uint32Array(slots * room * 6),
     order = new Uint32Array(slots * room * 6)
-  for (let q = 0; q < slots * room; q++) order.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6)
+  for (let q = 0, k = 0; q < slots * room; q++) {
+    const v = q * 4
+    order[k++] = v
+    order[k++] = v + 1
+    order[k++] = v + 2
+    order[k++] = v
+    order[k++] = v + 2
+    order[k++] = v + 3
+  }
   mesh.setIndices(indices, slots * room * 4, true)
   const table = new Float32Array(slots * 3 * 4)
   const roots = new RawTexture(table, slots, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)

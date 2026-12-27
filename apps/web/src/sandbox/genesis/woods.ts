@@ -17,6 +17,7 @@ import { glance, type Eye } from './order'
 import { inSight } from '../land/footprint'
 import { sprigmap } from './sprigmap'
 import type { Dryness } from './grove'
+import { finish } from '../view/slices'
 
 // Keeps the forest around the camera in memory: a body for each of the nearest
 // few thousand trees, and the branches of those nearer still. What is missing
@@ -31,7 +32,11 @@ const limbRoom = 1536,
 export const forest = (species: number, height: number) => wooded(species, height)
 
 export type Woods = ReturnType<typeof woods>
-export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0) {
+export function woods(...args: Parameters<typeof growingWoods>) {
+  return finish(growingWoods(...args))
+}
+
+export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0) {
   const engine = scene.getEngine() as Engine
   const picture = (data: Uint8Array, w: number, h: number, format: number, mode: number) => {
     const t = new RawTexture(data, w, h, format, scene, false, false, mode, Constants.TEXTURETYPE_UNSIGNED_BYTE)
@@ -44,12 +49,14 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const common = picture(firstHabits(), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
   common.name = 'Woods • habits'
   painted.setTexture('bodies', bodies).setTexture('habits', common)
+  yield
   const limbs = new RawTexture(new Uint32Array(most * limbRoom * 4), most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
   limbs.name = 'Woods • branches'
   const table = new Float32Array(limbRoom * 3 * 4)
   const roots = new RawTexture(table, limbRoom, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   roots.name = 'Woods • roots'
 
+  yield
   // One card for each tree, in the order of the plant records.
   const first: number[] = []
   let total = 0
@@ -63,11 +70,25 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const rows = Math.max(1, Math.ceil(total / across)),
     all_ = new Float32Array(rows * across * 8),
     places = new Float32Array(total * 4)
-  stands.forEach((s, i) => all_.set(s.trees, first[i] * 8))
-  for (let i = 0; i < total; i++) for (let c = 0; c < 4; c++) places[i * 4 + c] = all_[i * 8 + c]
-  for (let k = 0; k < total * 8; k += 8) all_[k + 7] += dry(all_[k + 7], all_[k], all_[k + 2])
+  let copied = 0
+  for (let i = 0; i < stands.length; i++) {
+    const trees = stands[i].trees, start = first[i]
+    all_.set(trees, start * 8)
+    for (let j = start; j < start + trees.length / 8; j++) {
+      const k = 8 * j
+      for (let c = 0; c < 4; c++) places[j * 4 + c] = all_[k + c]
+      all_[k + 7] += dry(all_[k + 7], all_[k], all_[k + 2])
+    }
+    copied += trees.length
+    if (copied >= 131072) {
+      copied = 0
+      yield
+    }
+  }
+  yield
   const records = new RawTexture(all_, across * 2, rows, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   records.name = 'Woods • records'
+  yield
   const plot = new Uint16Array(rows * across * 2)
   const plots = new RawTexture(plot, across, rows, Constants.TEXTUREFORMAT_RG_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_SHORT)
   plots.name = 'Woods • slots'
@@ -78,6 +99,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   // One is enough to prepare the shader. The first view brings the others.
   canopy.forcedInstanceCount = Math.min(1, total)
   canopy.setEnabled(total > 0)
+  yield
   const sorter = new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
   // The cards shrink to nothing at 3860 m, where the roof of forest.ts has taken over.
   const far = 3900

@@ -570,7 +570,8 @@ export function createLand(
   function* plant(seat: LandData['seat']) {
     data.seat = seat
     const before = new Set(root.getChildMeshes())
-    const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture)
+    const sun = last.lengthSquared() ? { x: last.x, y: last.y, z: last.z } : undefined
+    const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture, sun)
     yield
     if (seat?.cover && data.globe) sunken = yield* createDeadwood(root, data, common, skinMap, coordinate, rays)
     yield

@@ -16,7 +16,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { lawn } = await import('./lawn.ts')
+const { lawn, nearbyTrees, feet, crowns, shedders } = await import('./lawn.ts')
 const { lawned } = await import('../land/stands.ts')
 hooks.deregister()
 
@@ -124,4 +124,23 @@ test('grass follows climate and sampler support, ignoring the old mode switch', 
   globalThis.location.search = ''
   caps.maxVertexTextureImageUnits--
   assert.ok(!lawned(scene, warm, 'meadow'))
+})
+
+test('lazy roots, crown cover and litter match the full survey across patch edges and revisits', () => {
+  const patch = (x, z, trees) => ({ x, z, trees: Float32Array.from(trees.flatMap(
+    ([a, b, h, kind]) => [a, 30, b, h, 0, 0, 0, kind])) })
+  const woods = [
+    patch(-192, -192, [[-1, -0.25, 22, 0], [-10, -7, 18, 1]]),
+    patch(192, 192, [[2, 3, 23, 1], [383.999999, 2, 18, 2]]),
+    patch(576, 192, [[384.5, 1, 28, 0]]),
+  ]
+  const local = nearbyTrees(woods), all = [feet(woods), crowns(woods), shedders(woods)]
+  assert.ok(local.feet(2, 3) > 0)
+  assert.ok(local.crowns(2, 3) > 0)
+  for (const x of [-0.1, 0, 1, 383, 384.25, ...Array.from({ length: 22 }, (_, i) => i * 193), -0.1, 384])
+    for (const z of [-1, 0.1, 4, 12]) {
+      assert.equal(local.feet(x, z), all[0](x, z))
+      assert.equal(local.crowns(x, z), all[1](x, z))
+      assert.deepEqual(local.shedders(x, z), all[2](x, z))
+    }
 })

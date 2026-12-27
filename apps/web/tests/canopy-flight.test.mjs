@@ -184,6 +184,8 @@ test('near slots change with the draw list, skipping obsolete replies and sharin
     ask(o, done) { pending.push(() => done({ ...o, data: new ArrayBuffer(4 * 28), quads: 1, reach: 0.2 })) },
   })
   t.after(() => plot.dispose())
+  assert.equal(mesh.getTotalVertices(), 2 * 4 * 4)
+  assert.equal(mesh.subMeshes[0].verticesCount, 2 * 4 * 4)
   let roots = 0, writes = 0
   texture.get('roots').update = () => roots++
   engine.updateDynamicVertexBuffer = () => writes++

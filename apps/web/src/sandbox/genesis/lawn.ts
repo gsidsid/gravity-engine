@@ -503,8 +503,7 @@ function above(woods: readonly { trees: Float32Array }[]) {
   }
 }
 /** Which trees drop their leaves on a place: kind and share, in pairs. */
-export function shedders(woods: readonly { trees: Float32Array }[]) {
-  const trees = above(woods)
+export function shedders(woods: readonly { trees: Float32Array }[], trees = above(woods)) {
   return (x: number, z: number) => {
     const sum = new Map<number, number>()
     let all = 0
@@ -517,12 +516,41 @@ export function shedders(woods: readonly { trees: Float32Array }[]) {
 }
 /** How closed the crowns over a place are, 0 to 1. The survey knows a wood
  * only as a share of a wide square, and its glades lie between real trees. */
-export function crowns(woods: readonly { trees: Float32Array }[]) {
-  const trees = above(woods)
+export function crowns(woods: readonly { trees: Float32Array }[], trees = above(woods)) {
   return (x: number, z: number) => {
     let sum = 0
     trees(x, z, (near) => (sum += near))
     return 1 - Math.exp(-3 * sum)
+  }
+}
+
+/** Only ground within walking distance needs individual roots and leaves.
+ * A whole survey can hold a million plants. Index the patches crossing a
+ * queried square, retaining the 16 m halo and original tree order at seams. */
+export function nearbyTrees(woods: readonly { x?: number; z?: number; trees: Float32Array }[]) {
+  const side = 128
+  function index(i: number, j: number) {
+    const x = (i + 0.5) * side, z = (j + 0.5) * side
+    const reach = side / 2 + 192 + 16
+    const near = woods.filter((p) => p.x === undefined || p.z === undefined ||
+      (Math.abs(p.x - x) <= reach && Math.abs(p.z - z) <= reach))
+    const canopy = above(near)
+    return { foot: feet(near), cover: crowns(near, canopy), leaves: shedders(near, canopy) }
+  }
+  const held = new Map<number, ReturnType<typeof index>>()
+  const at = (x: number, z: number) => {
+    const i = Math.floor(x / side), j = Math.floor(z / side), key = i * 65536 + j
+    let local = held.get(key)
+    if (!local) {
+      if (held.size >= 16) held.delete(held.keys().next().value!)
+      held.set(key, local = index(i, j))
+    }
+    return local
+  }
+  return {
+    feet: (x: number, z: number) => at(x, z).foot(x, z),
+    crowns: (x: number, z: number) => at(x, z).cover(x, z),
+    shedders: (x: number, z: number) => at(x, z).leaves(x, z),
   }
 }
 
@@ -669,8 +697,9 @@ export function lawn(
   const soil = reading(data),
     mounded = mounds(data)
   const level = (x: number, z: number) => drawn.height?.(x, z) ?? elevation(data, x, z)
-  const at = habitat(data, climate, level, feet(woods), crowns(woods))
-  const trees = shedders(woods)
+  const local = nearbyTrees(woods)
+  const at = habitat(data, climate, level, local.feet, local.crowns)
+  const trees = local.shedders
   const world = sowing(data) >>> 0
   const each = steps + 1
   const table = RawTexture.CreateRGBATexture(

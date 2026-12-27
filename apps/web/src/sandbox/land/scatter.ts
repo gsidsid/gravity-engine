@@ -75,7 +75,7 @@ const lot = (seed: number, i: number, j: number, k: number) =>
 
 /** The same, with a pause after each row of plots. Distances count from the
  * middle of the survey: farther out fewer of the same plants are kept. */
-export function* scattering(data: LandData, climate: Float32Array) {
+export function* scattering(data: LandData, climate: Float32Array, lane = 0, lanes = 1) {
   const { axis, south = axis, seat, seed, sea = -Infinity } = data,
     n = axis.length
   const [midX, midZ] = data.at ?? [0, 0]
@@ -84,6 +84,15 @@ export function* scattering(data: LandData, climate: Float32Array) {
     frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const patches = new Map<number, Patch>()
+  // The seed belongs to the plot. Workers can take alternate bands of rows
+  // independently, provided the records are reunited in their original order.
+  const records: (Omit<Patch, 'trees'> & { trees: Float32Array })[] = []
+  const bands: { row: number; start: number }[] = []
+  let rows = 0
+  function pack() {
+    for (const patch of patches.values()) records.push({ ...patch, trees: new Float32Array(patch.trees) })
+    patches.clear()
+  }
   const reach = seat ? (seat.step * (Math.sqrt(seat.heights.length) - 1)) / 2 : Infinity
   const size = 2048,
     shade = new Uint8Array(size * size * 4)
@@ -187,6 +196,14 @@ export function* scattering(data: LandData, climate: Float32Array) {
       return corners === 5 ? 2 : corners ? 1 : 0
     }
     for (let j = row; j <= row + count; j++) {
+      if (lanes > 1) {
+        const band = Math.floor(rows++ / 16)
+        if (band % lanes !== lane) continue
+        if (bands.at(-1)?.row !== band) {
+          pack()
+          bands.push({ row: band, start: records.length })
+        }
+      }
       yield
       for (let i = column; i <= column + count; i++) {
         const X = (i + 0.5) * plotSide,
@@ -460,14 +477,8 @@ export function* scattering(data: LandData, climate: Float32Array) {
       }
     }
   }
-  return {
-    patches: [...patches.values()].map((p) => ({
-      ...p,
-      trees: new Float32Array(p.trees),
-    })),
-    shade,
-    size,
-  }
+  pack()
+  return { patches: records, shade, size, bands }
 }
 
 // Mid-distance clumps follow broad moisture streaks, with a short reach

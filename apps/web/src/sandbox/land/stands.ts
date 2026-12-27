@@ -7,7 +7,8 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { bedSide, castingCrowns, scattering, undergrowth, coverExtent } from './scatter'
+import { bedSide, castingCrowns, undergrowth, coverExtent } from './scatter'
+import { sow, type Sun } from './sowing'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
 import { clumpReach, vertexSource, fragmentSource } from './foliage'
@@ -23,7 +24,7 @@ import { barkless, sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
 import { frost, lawn } from '../genesis/lawn'
 import { burden, crowns, limbs, type Source } from '../genesis/farview'
-import { woods } from '../genesis/woods'
+import { growingWoods } from '../genesis/woods'
 import { longest, tipped } from '../genesis/fallen'
 import type { Felled } from '../simulation/schema'
 import { stood } from '../simulation/trees'
@@ -99,9 +100,20 @@ export function* stands(
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
   /** Heights of the drawn tiles, from `footings.ts`. */
   drawn?: RawTexture,
+  initial?: Sun,
 ) {
   const scene = root.getScene()
-  const { patches, shade, size } = yield* scattering(data, climate)
+  const forest = alive(data), atlasSide = 1536
+  const crop = yield* sow(
+    data, climate, initial, forest && !crownPixels ? atlasSide : 0,
+    () => new Worker(new URL('./sowing.worker.ts', import.meta.url), { type: 'module' }),
+    (stop) => {
+      const observer = root.onDisposeObservable.addOnce(stop)
+      return () => root.onDisposeObservable.remove(observer)
+    },
+  )
+  const { patches, shade, size } = crop
+  crownPixels ??= crop.atlas
   const held = shading(data)
   yield
   // A warm station can still have no woody plants. Its grass, flowers,
@@ -134,9 +146,8 @@ export function* stands(
   shadows.name = 'Basin • ground contact'
   shadows.wrapU = shadows.wrapV = Texture.CLAMP_ADDRESSMODE
   const focus = new Vector4(0, 0, maskExtent, 0)
-  const forest = alive(data)
   const trees = forest && woodland
-  const atlasSize = trees ? 1536 : 1
+  const atlasSize = trees ? atlasSide : 1
   const phyllo = forest ? 512 : 1
   yield
   const shoots = RawTexture.CreateRGBATexture(
@@ -437,7 +448,7 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
   }
-  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry) : undefined
+  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry) : undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root
@@ -573,12 +584,12 @@ export function* stands(
   }
   yield
   const local = nursery(data, friends)
-  const light = Vector3.Up(),
+  const light = initial ? new Vector3(initial.x, initial.y, initial.z) : Vector3.Up(),
     ahead = Vector3.Forward(true)
   let close = '',
     previous = '',
     below = false,
-    lightDirty = false
+    lightDirty = !!initial
   yield
   const clumps = trees ? inView(undergrowth(data, !hire), bedSide, clumpReach) : undefined
   /** Plants that are on their way, and where the camera is meanwhile. */
@@ -734,6 +745,10 @@ export function* stands(
       finish(this.shading(x, y, z))
     },
     *shading(x: number, y: number, z: number) {
+      if (initial) {
+        initial = undefined
+        if (light.equalsToFloats(x, y, z)) return
+      }
       light.set(x, y, z)
       lightDirty = true
       if (!woodland) return
