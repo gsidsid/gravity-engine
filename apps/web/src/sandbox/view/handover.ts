@@ -28,7 +28,7 @@ export function createHandover(){
   // During the single opaque launch, nothing has been shown yet.
   // Start on the local survey directly. A slow first draw must not
   // expose a remnant of a planet that has no maps below the clouds.
-  else if(preparing&&wanted<1)share=mapped?wanted:0
+  else if(preparing)share=mapped||wanted===1?wanted:0
   else if(wanted>share){if(mapped||height>=ceiling)share=Math.min(wanted,share+step)}
   else share=Math.max(wanted,share-step)
   return {ground:range<gone&&Math.min(wanted,share)<1,share}
