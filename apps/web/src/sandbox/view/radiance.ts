@@ -1,3 +1,4 @@
+import { needsLandingCapture } from '../renderer/landing'
 import { ReflectionProbe } from '@babylonjs/core/Probes/reflectionProbe'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -102,7 +103,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
    // Detect jumps between consecutive frames in terrain space. Comparing
    // two captures instead forced all six faces on every ordinary flight.
    const instant=!warmed||!scene.metadata.gravityRadiance||lastView!==view||root!==ground||
-     Vector3.DistanceSquared(previous,now)>64**2
+     Vector3.DistanceSquared(previous,now)>64**2||needsLandingCapture(ground)
    previous.copyFrom(now)
    root=ground
    lastView=view

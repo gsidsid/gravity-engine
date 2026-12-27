@@ -1,3 +1,4 @@
+import { prepareLanding } from '../renderer/landing'
 import { cloudCoverOf } from '../sky/cloudscape'
 import type { Felled } from '../simulation/schema'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -361,6 +362,7 @@ export function createLand(
   contact.setVector4('aperture', new Vector4())
   surface.material = slopes
   patch.material = contact
+  if (ledger && rays) prepareLanding(root, contact)
   /** Where the survey's own pictures hold a coordinate of one of its axes. */
   const along = (axis: Float64Array) => (v: number) => {
     const i = locate(axis, v)
