@@ -13,6 +13,7 @@ import { fleet, rolling } from '../fleet'
 import { campFleet, campRolling } from './bodyworkCamp'
 import { railStock } from './serviceStock'
 import { serviceLight } from './serviceLight'
+import { liftSchedule } from './rampSeats'
 import {
   type Alignment, type Run, cab, orient, pickup, platen, portService, saloon, timetable, truck,
 } from './servicePath'
@@ -114,7 +115,7 @@ const roadSight=2240, stationSight=3270, railSight=5170
 export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: Facilities,
   streets: Streets, lines: readonly Route[], express?: PortRail) {
   const routes:Service[]=lines.filter(p=>p.mode>=1 && p.mode<=3 && p.length>0 && p.profile.length>1)
-    .map(timetable)
+    .map((line,i)=>liftSchedule.get(line)??timetable(line,i))
   if (express && express.length>0) routes.push(portService(express))
   const garage=new TransformNode('Regional • assembly',root.getScene())
   garage.parent=root
