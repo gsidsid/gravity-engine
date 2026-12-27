@@ -34,6 +34,7 @@ export function* growTree(boxes: Bounds, leaf = LEAF_SIZE, portion = 60000): Sli
   const sizes = new Uint32Array(BINS)
   const bin = new Float64Array(BINS * 6)
   const range = new Float64Array(6)
+  const slots = new Uint8Array(n)
 
   function bounds(first: number, end: number, out: Float64Array, centres = false) {
     out[0] = out[1] = out[2] = Infinity
@@ -48,11 +49,22 @@ export function* growTree(boxes: Bounds, leaf = LEAF_SIZE, portion = 60000): Sli
       }
     }
   }
-  const area = (b: Float64Array, o = 0) => {
+  const area = (b: Float64Array | Bounds, o = 0) => {
     const x = b[o + 3] - b[o],
       y = b[o + 4] - b[o + 1],
       z = b[o + 5] - b[o + 2]
     return x < 0 ? 0 : x * y + y * z + z * x
+  }
+  function grow(from: number) {
+    const k = from * 6
+    for (let a = 0; a < 3; a++) {
+      range[a] = Math.min(range[a], bin[k + a])
+      range[a + 3] = Math.max(range[a + 3], bin[k + a + 3])
+    }
+  }
+  function clear() {
+    range[0] = range[1] = range[2] = Infinity
+    range[3] = range[4] = range[5] = -Infinity
   }
   // Returns the split position, or -1 when a leaf costs less.
   function split(first: number, end: number) {
@@ -64,65 +76,69 @@ export function* growTree(boxes: Bounds, leaf = LEAF_SIZE, portion = 60000): Sli
     const low = range[axis],
       extent = range[axis + 3] - low
     if (extent < 1e-9) return size <= leaf ? -1 : first + (size >> 1)
+    // Two distinct centres necessarily occupy opposite end bins. The
+    // only candidate costs the sum of the two surface areas.
+    if (size === 2) {
+      const a = order[first] * 6, b = order[first + 1] * 6
+      if (size <= leaf) {
+        bounds(first, end, range)
+        const together = area(range)
+        if (area(boxes, a) + area(boxes, b) + together >= 2 * together) return -1
+      }
+      if (boxes[a + axis] + boxes[a + axis + 3] > boxes[b + axis] + boxes[b + axis + 3]) {
+        const t = order[first]
+        order[first] = order[first + 1]
+        order[first + 1] = t
+      }
+      return first + 1
+    }
     const scale = (BINS * 0.99999) / extent
     sizes.fill(0)
-    for (let i = 0; i < BINS; i++) {
-      bin.fill(Infinity, i * 6, i * 6 + 3)
-      bin.fill(-Infinity, i * 6 + 3, i * 6 + 6)
-    }
-    const slot = (id: number) =>
-      Math.min(
-        BINS - 1,
-        Math.floor(((boxes[id * 6 + axis] + boxes[id * 6 + axis + 3]) / 2 - low) * scale),
-      )
     for (let i = first; i < end; i++) {
-      const id = order[i],
-        s = slot(id)
-      sizes[s]++
+      const id = order[i], k = id * 6
+      const s = Math.min(BINS - 1, Math.floor(((boxes[k + axis] + boxes[k + axis + 3]) / 2 - low) * scale))
+      slots[id] = s
+      const o = s * 6
+      if (!sizes[s]++) {
+        for (let a = 0; a < 6; a++) bin[o + a] = boxes[k + a]
+        continue
+      }
       for (let a = 0; a < 3; a++) {
-        if (boxes[id * 6 + a] < bin[s * 6 + a]) bin[s * 6 + a] = boxes[id * 6 + a]
-        if (boxes[id * 6 + a + 3] > bin[s * 6 + a + 3]) bin[s * 6 + a + 3] = boxes[id * 6 + a + 3]
+        if (boxes[k + a] < bin[o + a]) bin[o + a] = boxes[k + a]
+        if (boxes[k + a + 3] > bin[o + a + 3]) bin[o + a + 3] = boxes[k + a + 3]
       }
     }
-    const grow = (from: number) => {
-      for (let a = 0; a < 3; a++) {
-        range[a] = Math.min(range[a], bin[from * 6 + a])
-        range[a + 3] = Math.max(range[a + 3], bin[from * 6 + a + 3])
-      }
-    }
-    const clear = () => {
-      range[0] = range[1] = range[2] = Infinity
-      range[3] = range[4] = range[5] = -Infinity
-    }
+    // Empty bins repeat the same split as the next occupied bin. The
+    // right-to-left search already prefers the latter on ties.
     clear()
     let total = 0
-    for (let i = 0; i < BINS - 1; i++) {
+    for (let i = 0; i < BINS; i++) {
+      if (!sizes[i]) continue
+      cost[i] = total * area(range)
       grow(i)
       total += sizes[i]
-      cost[i] = total * area(range)
     }
+    const together = area(range)
     clear()
     total = 0
     let best = -1,
       least = Infinity
     for (let i = BINS - 1; i > 0; i--) {
+      if (!sizes[i]) continue
       grow(i)
       total += sizes[i]
-      const c = cost[i - 1] + total * area(range)
+      const c = cost[i] + total * area(range)
       if (total && total < size && c < least) {
         least = c
         best = i
       }
     }
     if (best < 0) return size <= leaf ? -1 : first + (size >> 1)
-    if (size <= leaf) {
-      for (let i = 0; i < BINS; i++) grow(i)
-      if (least + area(range) >= size * area(range)) return -1
-    }
+    if (size <= leaf && least + together >= size * together) return -1
     let i = first,
       j = end - 1
     while (i <= j) {
-      if (slot(order[i]) < best) i++
+      if (slots[order[i]] < best) i++
       else {
         const t = order[i]
         order[i] = order[j]

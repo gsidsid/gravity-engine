@@ -86,6 +86,16 @@ test('handles nothing, one item and identical boxes', () => {
   traceTree(buildTree(same), [0, 9, 0], [0, -1, 0], (_f, c) => ((n += c), Infinity))
   assert.equal(n, 100)
 })
+test('sparse bins and the final pair keep the original area split and tie order', () => {
+  const boxes = (x) => Float32Array.from(x.flatMap(v => [v - .25, 0, 0, v + .25, 1, 1]))
+  // A short row of buildings and two distant islands leave many bins empty.
+  const tree = buildTree(boxes([0, 5000, 0, 1, 4999, 2, 18, 22, 7, 8, 3000, 2]))
+  assert.equal(tree.count, 7)
+  assert.deepEqual([...tree.order], [0, 2, 3, 5, 11, 8, 9, 6, 7, 10, 1, 4])
+  for (const leaf of [1, 4]) assert.deepEqual([...buildTree(boxes([30, 2]), leaf).order], [1, 0])
+  assert.deepEqual([...buildTree(boxes([3, 2])).order], [0, 1])
+  assert.deepEqual([...buildTree(boxes([3, 2]), 1).order], [1, 0])
+})
 test('transformed boxes contain the transformed corners', () => {
   const m = [0, 2, 0, 0, -1, 0, 0, 0, 0, 0, 3, 0, 5, 6, 7, 1]
   const out = new Float32Array(6)
