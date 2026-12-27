@@ -1,6 +1,6 @@
 import { type Yard, sides, ink, rib } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
-import { pad, weld, lamp } from '../fabric/armour'
+import { pad } from '../fabric/armour'
 import { type Book, interval } from './plan'
 import { supports } from './piles'
 import { scrubbers } from './scrubbers'
@@ -8,6 +8,7 @@ import { coupling } from './coupling'
 import { hull } from './hull'
 import { railhead, railheadBoxes } from './railhead'
 import { returnWall } from './reveal'
+import { freightBoxes, stevedore } from './stevedore'
 import { ballast } from './ballast'
 import { dockmouth } from './dockmouth'
 import { caisson } from './stopgate'
@@ -35,7 +36,7 @@ export function basin(book:Book) {
     book(s<0?'ballast wall':'outlet wall',[
       interval(x-88.5,x+88.5,-618,400,-342,12),
       interval(x-79,x+79,358,407,-325,-20),
-      s<0?interval(x+84,x+127,-477,327,-342,-11):interval(x-105,x-85,-497,361,-342,-11)
+      ...(s<0?[interval(x+84,x+127,-477,327,-342,-11)]:freightBoxes(x-88))
     ],d=>abutment(d,x,s))
     book(s<0?'repair depot':'drum depot',railheadBoxes(x,s),d=>railhead(d,x,s))
   }
@@ -103,35 +104,9 @@ function bowl(d:Yard){
 }
 
 function abutment(d:Yard,x:number,s:number){
-  const {box,mid,fine}=d
   pad(d,x,-126.5,176,983,-342,-18,25,d.spine,3.24)
   pad(d,x,-109,171,1013,-21,12,22,mud,1.7)
   dockmouth(d,x,s)
-  if(s<0)return ballast(returnWall(d,x+88,-74,1))
-  for(let j=0;j<8;j++){
-    const z=-427+101*j,x1=x-s*86
-    const wall=s<0?iron:coal
-    // Rail keys and reaction shoes project into the cut, always below
-    // the spreader. Tall risers break the outer face at each pump bay.
-    box(wall,x1,-173,z,18,290,94,5.4)
-    box(ink,x1-s*9,-163,z,2.19,254,67)
-    for(const k of sides){
-      box(d.lip,x1-s*12,-164,z+k*34,10,274,7,.96)
-      if(mid)for(let i=0;i<8;i++)box(i===4?d.light:weld,x1-s*17,-279+i*32,z+k*34,2.67,7.81,8.44)
-    }
-    if(s>0&&j%3===1){
-      for(let i=0;i<8;i++){
-        box(d.service,x1-s*10,-254+i*26,z,10,19,57,1.11)
-        box(i===6?lamp:d.glass,x1-s*15,-249+i*26,z,1.87,5.14,53)
-      }
-    }else{
-      for(let j=-1;j<=1;j++){
-        const r=z+j*15.37
-        d.t.pipe(j===0?d.lip:ore,[x1-s*10,-294,r],[x1-s*10,-35,r],6.24,fine?18:10)
-        if(mid)for(let i=0;i<5;i++)box(weld,x1-s*11,-267+i*48,r,15.23,4.41,14.18)
-      }
-    }
-    box(ink,x+s*86.34,-181,z,3.92,256,64)
-    for(const k of sides)box(ore,x+s*86.35,-184,z+k*26,4.26,269,9.83)
-  }
+  if(s<0)ballast(returnWall(d,x+88,-74,1))
+  else stevedore(returnWall(d,x-88,-74,-1))
 }

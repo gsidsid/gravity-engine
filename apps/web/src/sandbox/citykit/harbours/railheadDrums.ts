@@ -132,7 +132,7 @@ function cabin(d:Yard,x:number) {
   legend(d,'RELAY',x,29.95,-321.46,13.91,2.8,chalk)
   hood(d,x,33.21,-318.61,17.31)
   seat(d,ore,[x-8,x+8,35.53,39.01,-354.22,-342.61],2.1)
-  beacon(d,x,-348,38.78,1.51)
+  beacon(d,x,38.78,-348,1.51)
 }
 
 export function drums(d:Yard,x:number) {

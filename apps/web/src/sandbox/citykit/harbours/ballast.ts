@@ -20,7 +20,7 @@ export function ballast(d:Yard) {
     t.pipe(iron,[x-4.14,-48,17],[x+4.14,-48,17],7.81,steps(d))
     if(mid){
       t.pipe(safety,[x-1.79,-48,17],[x+1.79,-48,17],8.19,steps(d))
-      box(day,x,-34.68,17.85,8,1.66,2.42)
+      box(day,x,-34.68,19.39,8,1.66,2.42)
     }
   }
   // The three pumping wells are separately isolated. Large access panels
@@ -109,7 +109,7 @@ function valveRoom(d:Yard){
     const u=j*Math.PI*.25
     screw(d,x+15.72*Math.cos(u),y+15.72*Math.sin(u),31.81,.79)
   }
-  box(iron,x,-293.19,20.24,121,8.33,20.18,1.91)
+  box(iron,x,-293.19,21.61,121,8.33,22.9,1.15)
   walk(d,x-53,x+53,-289.17,30.83,1)
   box(blue,x,-308,14.39,87,23.83,6.79,1.74)
   legend(d,'BALLAST',x,-307.62,17.81,68,10.46,liner)

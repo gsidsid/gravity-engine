@@ -7,6 +7,7 @@ const {landing,stone}=await library('../urban/admiralty/apron/landings.ts')
 const {finish}=await library('../frontage/stock.ts')
 const themes=['alpine','ice','badlands']
 const grids=[]
+const guides=new Map()
 let errors=0
 for(const theme of themes)for(const level of [0,1,2])for(const side of [-1,1]){
   const w=new Works(),d=commandYard(w,theme,level),x=side*196,z=356
@@ -43,7 +44,10 @@ for(const theme of themes)for(const level of [0,1,2])for(const side of [-1,1]){
     }
     assert.deepEqual(bars.sort((a,b)=>a-b).map(z=>+z.toFixed(2)),side<0?[28.82]:[28.82,35.34])
     // Independently recover the original orbital survey from its chords.
-    const n=d.ice?(level?48:32):d.dry?24:32,r=112/Math.cos(Math.PI/n)+.675
+    const n=d.ice?48:d.dry?24:32,r=112/Math.cos(Math.PI/n)+.675
+    // In flight the guide batch persists at the distant survey positions.
+    if(!level)guides.set(theme+side,w.lamps)
+    else assert.deepEqual(w.lamps,guides.get(theme+side),'lens or chase drift after LOD change')
     assert.equal(w.lamps.length,n)
     assert.equal(lenses.length,n)
     for(const [i,{at,color,mode,size}] of w.lamps.entries()){

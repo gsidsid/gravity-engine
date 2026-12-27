@@ -1,4 +1,4 @@
-name: Capital reach study
+name: Capital starboard study
 on:
   workflow_dispatch:
 permissions:
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: reach-${{ matrix.mission }}
+          name: starboard-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

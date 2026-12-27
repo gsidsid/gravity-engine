@@ -96,7 +96,7 @@ function workshop(d:Yard,x:number) {
     coat(d,dark,[a-5.1,a+5.1,14.63,20.16,174.56,175.94],1.2)
     coat(d,amber,[a-3.72,a+3.72,19.15,19.78,175.81,176.32],.24)
   }
-  seat(d,wear,[x-17.81,x+17.81,28.32,29.38,165.12,177.16],1.31)
+  seat(d,wear,[x-17.81,x+17.81,28.51,29.38,165.12,177.16],1.31)
 }
 
 // Spare bogie equaliser in a separate repressing jig on the city side.
@@ -120,7 +120,7 @@ function testStand(d:Yard,x:number) {
       }
     }
   }
-  for(const p of [x-14.32,x+14.32])beacon(d,p,-322.41,13.68,.45)
+  for(const p of [x-14.32,x+14.32])beacon(d,p,13.68,-322.41,.45)
 }
 
 export function repair(d:Yard,x:number) {
@@ -128,8 +128,8 @@ export function repair(d:Yard,x:number) {
   pit(d,bay)
   roof(d,bay)
   workshop(d,bay)
-  fireCabinet(d,bay+11.8,12.065,123,1)
-  tug(d,bay,12.064,321,true)
+  fireCabinet(d,bay+11.8,tread-.019,123,1)
+  tug(d,bay,tread-.02,321,true)
   testStand(d,x-55)
-  tug(d,x-55,12.064,-285,true)
+  tug(d,x-55,tread-.02,-285,true)
 }
