@@ -169,6 +169,10 @@ impl Substance {
         } else {
             self.over_liquid
         };
+        // The fit for water turns over half a kelvin above absolute zero.
+        if b + c <= 0. {
+            return 0.;
+        }
         self.triple_pa * (a * c / (b + c)).exp()
     }
 

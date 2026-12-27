@@ -39,6 +39,7 @@ pub struct Deck {
     /// Share of the light that a thick cloud sends back.
     pub hue: Light,
     /// Whether what falls from it reaches the ground before it is vapour again.
+    /// What lies there is always the condensate of the `Medium`.
     pub lands: bool,
 }
 

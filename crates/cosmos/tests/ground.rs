@@ -639,3 +639,15 @@ fn what_a_world_is_rich_in_makes_its_sky_and_its_seas() {
         assert!(s.height_m == 0. && red > 4. * blue);
     }
 }
+
+#[test]
+fn no_substance_boils_near_absolute_zero() {
+    for of in [
+        Substance::WATER,
+        Substance::NITROGEN,
+        Substance::SULFURIC_ACID,
+    ] {
+        let near = [0., 0.4, 0.6, 5.].map(|k| of.vapour_pa(k));
+        assert!(near.iter().all(|p| (0. ..1e-9).contains(p)), "{near:?}");
+    }
+}

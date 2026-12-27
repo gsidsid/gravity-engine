@@ -26,7 +26,6 @@ pub struct Impacts {
     pub history: Option<History>,
 }
 
-/// What billions of years do to a world of craters.
 /// The liquid of a sea.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,6 +36,7 @@ pub struct Brine {
     pub freezes_k: f64,
 }
 
+/// What billions of years do to a world of craters.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct History {
