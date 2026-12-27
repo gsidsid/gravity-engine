@@ -4,7 +4,7 @@ import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
 import { commandYard } from '../citykit/fabric/command'
 import { range } from './admiralty/range'
-import { shelf } from './admiralty/shelf'
+import { polarGate } from '../citykit/summits'
 import { gantry } from './admiralty/gantry'
 
 /** Port command. All three levels are complete metre-scale models,
@@ -12,7 +12,7 @@ import { gantry } from './admiralty/gantry'
 export function admiralty(g: Works, theme: PortTheme, lod: 0 | 1 | 2) {
   const d = commandYard(g, theme, lod)
   if (theme === 'alpine') range(d)
-  else if (theme === 'ice') shelf(d)
+  else if (theme === 'ice') polarGate(d)
   else gantry(d)
   hall(d)
   rampart(d)
