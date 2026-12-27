@@ -128,6 +128,7 @@ const fixture = {
           // by the time the canvas is read. Record heights submitted now.
           globalThis.__probeLand?.({
             focus:[chartE,chartS], low, chart:planetScene?.auditChart,
+            observer:planetScene?.ground?eye.subtract(planetScene.ground.position).asArray():undefined,
             patches:planetScene?.auditGrid, aperture:planetScene?.auditContact, radius:RADIUS, grain:auditGrain(),
             active:planetScene?.auditActive, survey:planetScene?.auditSurvey,
             sampleLand:(x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)]

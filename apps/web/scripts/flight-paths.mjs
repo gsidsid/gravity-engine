@@ -572,3 +572,17 @@ export function meetsFlightTarget(stats, realtime) {
   return !!audit?.fromUpdate && audit.share === 1 && audit.maxWorkMs <= stats.budget &&
     !audit.unknownMs && !stats.late && stats.passes.every(p => p.pictureShare === 1)
 }
+
+// The visible grid follows the lens in the local chart. A chase camera
+// over a hill can need finer cells than the craft over the valley below.
+// Keep the ship measurement for old fixtures without observer coordinates.
+export function lensGrid(observer, below, viewHeight, shipGround, grain, metres) {
+  const sampled = observer && Number.isFinite(below)
+  const ground = sampled ? below : shipGround
+  const height = (sampled ? observer[1] : viewHeight) - (ground ?? 0)
+  const four = Math.min(512, 8 / (6 * grain))
+  const required = metres !== undefined && Number.isFinite(ground)
+    ? height < four / 2 ? 2 : height < four ? 4 : height < 1.9 * 1024 ? 8 : 0
+    : 0
+  return {height, required}
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { analyse, surfaceClearance, course, delivery, onCourse, droppedPixels, followSurvey, locations, routeObstacles } from '../scripts/flight-paths.mjs'
+import { analyse, lensGrid, surfaceClearance, course, delivery, onCourse, droppedPixels, followSurvey, locations, routeObstacles } from '../scripts/flight-paths.mjs'
 
 import { structures, urbanStructures, obstacleAt } from '../src/sandbox/simulation/sites.ts'
 import { address, building } from '../src/sandbox/urban/chart.ts'
@@ -393,4 +393,16 @@ test('a flight resting on the same stored vertex is in contact, but a slope or a
   assert.ok(surfaceClearance(1, 1.000000001) < 0)
   assert.equal(surfaceClearance(3, 1), 2)
   assert.equal(surfaceClearance(0, undefined), null)
+})
+
+test('chase grid uses the active chart under the lens independently of contact under the ship', () => {
+  const grain = .002
+  const position = [16, 660, -55]
+  assert.deepEqual(lensGrid(position, 475, 659, 50, grain, 8), {height:185, required:2})
+  assert.deepEqual(lensGrid(position, 280, 659, 550, grain, 8), {height:380, required:4})
+  assert.deepEqual(lensGrid(position, 0, 659, 550, grain, 2), {height:660, required:8})
+  assert.deepEqual(lensGrid(position, 475, 659, 50, grain, undefined), {height:185, required:0})
+  assert.deepEqual(lensGrid(undefined, undefined, 659, 50, grain, 8), {height:609, required:8})
+  assert.deepEqual(lensGrid(position, undefined, 659, 550, grain, 8), {height:109, required:2})
+  assert.equal(surfaceClearance(600, 550), 50)
 })
