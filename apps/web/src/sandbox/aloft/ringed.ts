@@ -108,7 +108,9 @@ float specks(vec2 q,float round_,vec2 fore,float low,float dot_){
 // The sheet beyond the pieces. A slab, because the eye may be inside it.
 vec4 sheetLook(vec3 d,float until,float pixel){
   float dn=dot(d,axis),half_=sheet.z,h=sheet.w;
-  float a=(-half_-h)/dn,b=(half_-h)/dn;
+  // Keep both the slab and its grain finite on a parallel ray through the midplane.
+  float slope=abs(dn)<1e-8?1.:dn,crossing=-h/slope;
+  float a=(-half_-h)/slope,b=(half_-h)/slope;
   if(abs(dn)<1e-8){a=abs(h)<half_?-1e9:1e9;b=1e9;}
   float near=max(0.,min(a,b)),end=min(max(a,b),until);
   // The steps are the same beside the planet and in front of it, or its edge would show.
@@ -127,13 +129,13 @@ vec4 sheetLook(vec3 d,float until,float pixel){
   // Countless pieces, as points that melt away with distance. They are taken once, in the
   // middle of the slab: at every step they would draw ripples.
   vec3 outward=cross(along,axis);
-  float deep=clamp(-h/dn,first,end),low=max(.03,abs(dn));
+  float deep=clamp(crossing,first,end),low=max(.03,abs(dn));
   vec2 flat_=vec2(dot(d,along),dot(d,outward)),q=(below+flat_*deep/unit)/3.5;
   float wide=deep/unit*pixel/3.5,level=clamp(log2(max(wide*9.,.06)),-4.,3.99),step_=exp2(-floor(level));
   vec2 fore=normalize(flat_+1e-6);
   float grain=mix(specks(q*step_,4096.*step_,fore,low,wide*step_),specks(q*step_*.5,2048.*step_,fore,low,wide*step_*.5),fract(level));
   // A way that never crosses the middle has none.
-  grain*=smoothstep(8.*unit,16.*unit,-h/dn)*smoothstep(.03,.12,abs(dn))*(1.-smoothstep(1.,2.,wide));
+  grain*=smoothstep(8.*unit,16.*unit,crossing)*smoothstep(.03,.12,abs(dn))*(1.-smoothstep(1.,2.,wide));
   float clear=1.,from=first,steps=last/first>1.02?14.:1.,grow=pow(last/first,1./steps);
   for(float i=0.;i<14.;i++){
     if(i>=steps||clear<.004||from>=end)break;
