@@ -1,6 +1,6 @@
 import { locate } from './detail.ts'
 import { clamp, smooth, triangle, type grid, type LandData } from './field.ts'
-import { cell, corners, quads, rimmed, type TileKey } from './tile.ts'
+import { cell, corners, quads, rimmed, spacing, type TileKey } from './tile.ts'
 
 export type Survey = Pick<LandData, 'axis' | 'south' | 'vertices'>
 export type Focus<T> = { tile:T; x:number; z:number; height:number; weight:number }
@@ -11,7 +11,7 @@ export type Focus<T> = { tile:T; x:number; z:number; height:number; weight:numbe
 export function surveyPreview<T extends TileKey>({axis, south=axis, vertices}:Survey) {
   let anchor:Focus<T>|undefined
   return (tile:T|undefined,x:number,z:number,sourceStep?:number) => {
-    if(!tile || tile.level===0 || x<axis[0] || x>axis[axis.length-1] || z<south[0] || z>south[south.length-1]) return anchor=undefined
+    if(!tile || tile.level<=0 || x<axis[0] || x>axis[axis.length-1] || z<south[0] || z>south[south.length-1]) return anchor=undefined
     const step=cell<<tile.level
     if(anchor?.tile===tile && (x-anchor.x)**2+(z-anchor.z)**2 < Math.max(cell, step*.04)**2) return anchor
     const i=locate(axis,x), j=locate(south,z)
@@ -49,7 +49,7 @@ export function fitPreview<T extends TileKey,G extends Grid<T>>() {
     if(Math.abs(delta)<.001) return base
     let s=step,left=0,north=0,right=0,south=0
     const intersects=(n:T)=>{
-      const size=quads*(cell<<n.level)
+      const size=quads*spacing(n.level)
       return n.x*size<right && (n.x+1)*size>left && n.z*size<south && (n.z+1)*size>north
     }
     let coarse=tile.level
@@ -60,7 +60,7 @@ export function fitPreview<T extends TileKey,G extends Grid<T>>() {
       right=left+3*s
       south=north+3*s
       for(const n of base.keys()) if(intersects(n)) {
-        if(n.level===0) return base
+        if(n.level<=0) return base
         coarse=Math.max(coarse,n.level)
       }
     } while(s!==cell<<coarse)
@@ -75,7 +75,7 @@ export function fitPreview<T extends TileKey,G extends Grid<T>>() {
       if(!intersects(n)) continue
       let fitted=adjusted.get(g)
       if(!fitted) {
-        const h=cell<<n.level, w=s/h
+        const h=spacing(n.level), w=s/h
         const a=left/h-n.x*quads,b=north/h-n.z*quads
         const heights=g.heights.slice()
         const ramp=(d:number)=>Math.min(1,d/w,3-d/w)

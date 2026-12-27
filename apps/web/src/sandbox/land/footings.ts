@@ -5,7 +5,7 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
-import { below, chart, corner, slotting, width, type Shown } from './footing'
+import { below, chart, corner, insetColumn, insets, insetStride, insetWidth, slotting, width, type Shown } from './footing'
 import { quads, surveyLevel, type TileKey } from './tile'
 
 /** A tile with its heights, row by row. */
@@ -29,6 +29,7 @@ export function footings(scene: Scene, port = false) {
   const held = slotting<Drawn>()
   const side = quads + 1
   const map = new Float32Array(span * span)
+  const fine = insets(span)
   let complete = false
   const write = (data: Float32Array, x: number, y: number, w: number, h = w) =>
     engine.updateTextureData(texture.getInternalTexture()!, data, x, y, w, h)
@@ -36,7 +37,7 @@ export function footings(scene: Scene, port = false) {
   return {
     texture,
     release(tile: Drawn) {
-      if (tile.source) {
+      if (tile.source && tile.level >= 0) {
         const x = (tile.x << tile.level) + span / 2, z = (tile.z << tile.level) + span / 2
         // Releasing a live slot (including context loss) requires a full
         // rewrite even if the new allocator returns exactly the same codes.
@@ -61,11 +62,17 @@ export function footings(scene: Scene, port = false) {
       // squares need relabelling. Upload their enclosing rows directly
       // from the retained map, without copying a 1 MiB port chart.
       const changed: Shown[] = []
+      fine.parents.clear()
       let first = span, end = 0, area = 0
       for (const t of tiles) {
         const slot = held.of.get(t)
         if (slot === undefined) {
           t.source = undefined
+          continue
+        }
+        if (t.level < 0) {
+          fine.add(t, slot)
+          area += 4 ** t.level
           continue
         }
         const size = 1 << t.level, x = t.x * size + span / 2, z = t.z * size + span / 2
@@ -77,12 +84,23 @@ export function footings(scene: Scene, port = false) {
       }
       if (!complete || area !== map.length) {
         const shown = tiles.map(t => ({ level: t.level, x: t.x, z: t.z, slot: held.of.get(t) ?? -1 }))
-        write(chart(shown, map), 0, below, span)
+        chart(shown, map)
+        first = 0
+        end = span
         complete = area === map.length
-      } else if (changed.length) {
-        chart(changed, map, false)
-        write(map.subarray(first * span, end * span), 0, below + first, span, end - first)
+      } else if (changed.length) chart(changed, map, false)
+      if (fine.parents.size) {
+        for (const [key, table] of fine.parents) {
+          if (map[key] === -1 - table) continue
+          map[key] = -1 - table
+          const z = Math.floor(key / span)
+          first = Math.min(first, z)
+          end = Math.max(end, z + 1)
+        }
+        const rows = Math.ceil(fine.parents.size / insetStride)
+        write(fine.labels.subarray(0, rows * insetWidth), insetColumn, below, insetWidth, rows)
       }
+      if (first < end) write(map.subarray(first * span, end * span), 0, below + first, span, end - first)
     },
   }
 }

@@ -1,6 +1,6 @@
 import { fitPreview, type Focus } from './preview.ts'
 import { fall } from './curve.ts'
-import { cell, corners, coverage, quads, skirt, top, type TileKey } from './tile.ts'
+import { cell, corners, coverage, finest, fraction, quads, spacing, skirt, top, type TileKey } from './tile.ts'
 
 const side = quads + 1,
   count = side * side
@@ -60,7 +60,7 @@ export function project(tile: TileKey, source: TileKey, heights: Float32Array, v
   const scale = 2 ** (tile.level - source.level)
   const left = (tile.x * scale - source.x) * quads,
     north = (tile.z * scale - source.z) * quads
-  const sag = velocity ? 0 : fall(cell * (1 << source.level))
+  const sag = velocity ? 0 : fall(spacing(source.level))
   // Most updates move one level. Read each triangle once for a quarter
   // of the grid, handling the final shared row and column explicitly.
   if (scale === 0.5) {
@@ -98,7 +98,7 @@ function shoulder(h: Float32Array, out: Float32Array, edge: number, gap: number,
   // sample this tile’s own knots here; stitch() samples the exact edge.
   const stride = Math.min(quads, 1 << gap),
     span = Math.min(16, 2 * stride),
-    sag = fall((cell << fineLevel) * stride)
+    sag = fall(spacing(fineLevel) * stride)
   const west = edge === 0 || edge === 4 || edge === 6,
     east = edge === 1 || edge === 5 || edge === 7
   const north = edge === 2 || edge === 4 || edge === 5,
@@ -141,7 +141,7 @@ function stitch<T extends Block>(
   old?: Goal<T>,
   source?: Surface,
 ): Goal<T> {
-  const size = 1 << tile.level,
+  const size = 2 ** tile.level,
     x = tile.x * size,
     z = tile.z * size
   const neighbour = (i: number, j: number) => {
@@ -152,13 +152,13 @@ function stitch<T extends Block>(
       ? done.get(n) : undefined
   }
   const edges = [
-    neighbour(x - 1, z),
+    neighbour(x - fraction, z),
     neighbour(x + size, z),
-    neighbour(x, z - 1),
+    neighbour(x, z - fraction),
     neighbour(x, z + size),
-    neighbour(x - 1, z - 1),
-    neighbour(x + size, z - 1),
-    neighbour(x - 1, z + size),
+    neighbour(x - fraction, z - fraction),
+    neighbour(x + size, z - fraction),
+    neighbour(x - fraction, z + size),
     neighbour(x + size, z + size),
   ]
   const neighbours = edges.map((n) => n?.heights)
@@ -179,14 +179,14 @@ function stitch<T extends Block>(
       if (heights === tile.heights) heights = heights.slice()
       shoulder(tile.heights!, heights, e, level - tile.level, tile.level)
     }
-  const rank = new Uint8Array(4)
+  const rank = new Int8Array(4).fill(finest - 1)
   function match(n: Goal<T>, i: number, j: number) {
     const corner = (i === quads ? 1 : 0) + (j === quads ? 2 : 0)
     if ((i === 0 || i === quads) && (j === 0 || j === quads)) {
       if (rank[corner] >= n.tile.level) return
       rank[corner] = n.tile.level
     }
-    const scale = 1 << n.tile.level
+    const scale = 2 ** n.tile.level
     const u = (x * quads + i * size) / scale - n.tile.x * quads
     const v = (z * quads + j * size) / scale - n.tile.z * quads
     const y = Math.fround(sample(n.heights, u, v, fall(cell * scale)))
@@ -244,7 +244,7 @@ export function transitions<T extends Block>(limit = top) {
     const smaller = new Map<T, Patch<T>[]>()
     for (const p of shown.values()) {
       const t = p.tile,
-        n = target(t.x << t.level, t.z << t.level)
+        n = target(t.x * 2 ** t.level, t.z * 2 ** t.level)
       if (!n || n.level <= t.level) continue
       const set = smaller.get(n)
       if (set) set.push(p)
@@ -295,7 +295,7 @@ export function transitions<T extends Block>(limit = top) {
         if (children.some((p) => active.has(visible.get(p.tile)!))) continue
         for (const p of children) visible.delete(p.tile)
       }
-      const from = old(t.x << t.level, t.z << t.level)
+      const from = old(t.x * 2 ** t.level, t.z * 2 ** t.level)
       draw(t, goal, from && from !== t && from.level >= t.level ? shown.get(from) : undefined)
     }
     shown = visible
@@ -308,10 +308,10 @@ export function transitions<T extends Block>(limit = top) {
   function fits(previous: Lattice<T>, x: number, z: number) {
     const here = coverage(shown.keys(), limit).at
     for (const t of previous.keys()) {
-      const n = here(t.x << t.level, t.z << t.level)
+      const n = here(t.x * 2 ** t.level, t.z * 2 ** t.level)
       if (!n) return false
       if (n.level <= t.level) continue
-      const pad = 256 + (cell << n.level), size = quads * (cell << t.level)
+      const pad = 256 + spacing(n.level), size = quads * spacing(t.level)
       if (x >= t.x * size - pad && x <= (t.x + 1) * size + pad &&
           z >= t.z * size - pad && z <= (t.z + 1) * size + pad) return false
     }
@@ -327,7 +327,7 @@ export function transitions<T extends Block>(limit = top) {
     const here = coverage(shown.keys(), limit).at
     const coarse = new Map<T, Surface>()
     for (const [t, old] of previous) {
-      const n = here(t.x << t.level, t.z << t.level)
+      const n = here(t.x * 2 ** t.level, t.z * 2 ** t.level)
       if (!n || n.level <= t.level) continue
       let out = coarse.get(n)
       if (!out) {
@@ -344,7 +344,7 @@ export function transitions<T extends Block>(limit = top) {
     }
     const done = new Map<T, Goal<T>>()
     for (const [t, p] of [...shown].sort(([a], [b]) => coarseFirst(a,b))) {
-      const n = before(t.x << t.level, t.z << t.level)
+      const n = before(t.x * 2 ** t.level, t.z * 2 ** t.level)
       if (!n) continue
       const old = previous.get(n)!
       const source = coarse.get(t) ?? {
@@ -384,7 +384,7 @@ export function transitions<T extends Block>(limit = top) {
     const radius = 224, metresPerFrame = 1.7
     for (const p of moving) {
       const { tile, heights, end, velocity: v } = p
-      const step = cell << tile.level
+      const step = spacing(tile.level)
       const left = x / step - tile.x * quads,
         north = z / step - tile.z * quads,
         pad = radius / step
@@ -495,7 +495,7 @@ export function patchHeight(
 /** Update just the visible vertices. The extra clipped ones lie on the
  * original triangles and each skirt vertex follows its top. */
 export function writeHeights(tile: TileKey, position: Float32Array, heights: Float32Array) {
-  const step = cell * (1 << tile.level)
+  const step = spacing(tile.level)
   for (let i = 0; i < count; i++) position[3 * i + 1] = heights[i]
   const drop = skirt * step
   for (let i = 0; i < quads; i++) {

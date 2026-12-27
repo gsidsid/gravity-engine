@@ -9,6 +9,7 @@ import type { Material } from '@babylonjs/core/Materials/material'
 import type { Scene } from '@babylonjs/core/scene'
 import { provisionalTile, surveyPreview, type Survey, type SurveyGrid } from './preview'
 import { approach, priority } from './prediction'
+import { nearby, supported } from './nearby'
 import { project, transitions, writeHeights } from './morph'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
@@ -18,7 +19,9 @@ import {
   coarsened,
   corners,
   detail,
+  finest,
   quads,
+  spacing,
   stepped,
   tileIndices,
   tileLattice,
@@ -45,6 +48,8 @@ const surfaceBytes = 2 * 4 + 12 * 4,
 /** Jobs on their way at any moment, and starts across one render interval. */
 const flying = 8,
   batch = 16
+// Twenty sibling groups cost 19.2 MiB of the same 160 MiB allowance.
+const closeFamilies = 20
 // At very high time acceleration, wall time alone would keep an entire
 // flight's discarded detail in the atlas. Finish a retreat over at most
 // 2.4 km of travel, still limiting the change in any one render step.
@@ -81,8 +86,8 @@ type Node = TileKey & {
   used: number
 }
 
-/** Ground in square tiles around the camera. Every level takes its vertices
- * from the contact lattice. The finest level is the contact mesh itself. */
+/** Ground in square tiles around the camera. With a measured lens the two
+ * closest levels also sample the relief used by landing gear. */
 export function createTiles(
   scene: Scene,
   root: TransformNode,
@@ -93,6 +98,7 @@ export function createTiles(
   ledger?: Footings,
   survey?: Survey & {port?: boolean},
   geometry?: SurveyGrid,
+  lens?: () => number,
 ) {
   const top = surveyLevel(survey?.port)
   const engine = scene.getEngine()
@@ -126,8 +132,12 @@ export function createTiles(
   function ease(eye: Vector3) {
     const travel = Number.isFinite(previousEye.x) ? Vector3.Distance(eye, previousEye) : 0
     previousEye.copyFrom(eye)
+    // More than one batch beyond the live target is a long trail of
+    // retiring meshes. Halve its distance before memory pressure can
+    // block an approaching family. Every shared edge keeps one clock.
+    const trail = four + two > 4 * closeFamilies + batch ? traversal / 2 : traversal
     const t = performance.now(),
-      step = Math.min(0.1, Math.max((t - clock) / 1000, travel / traversal)) / settle
+      step = Math.min(0.1, Math.max((t - clock) / 1000, travel / trail)) / settle
     clock = t
     morph.advance(step * settle, preview ? -root.position.x : undefined, -root.position.z)
     if (!easing) return
@@ -352,7 +362,7 @@ export function createTiles(
         fade(parent)
         n.join = undefined
       }
-    if (n.level > 0 && !n.provisional) {
+    if (n.level > (lens ? finest : 0) && !n.provisional) {
       const { normal, pasture, arid, climate, state } = d
       n.covers = { normal, pasture, arid, climate, state }
       for (let k = 0; k < 4; k++)
@@ -464,7 +474,7 @@ export function createTiles(
   // Build speculative nodes for the chosen families after ranking, never
   // for an entire second quadtree.
   function foresee(n: Node, parentTime = 0) {
-    if (!predict || !n.mesh || !n.level) return
+    if (!predict || !n.mesh || n.level <= 0) return
     const at = predict(n, n.size * detail)
     if (!Number.isFinite(at)) return
     const rank = Math.max(at, parentTime)
@@ -538,14 +548,85 @@ export function createTiles(
     return true
   }
 
+  // Ordinary 8 m coverage takes precedence, even in a backlog. Refine
+  // complete families only, with a small allowance for the ground ahead.
+  // Old meshes stay visible throughout a retreat or a missed prediction.
+  let resolution = 0, metres = 0, four = 0, two = 0
+  function refine(base: Node[], eye: Vector3) {
+    if (!(resolution > 0)) return base
+    const { four, two } = nearby(resolution)
+    const capacity = resident + Math.floor((budget - gpuBytes) / tileBytes)
+    // Reserve the live retreat as well as the target. A 4× turn can
+    // otherwise fill the atlas with several kilometres of hidden detail
+    // before the approaching 8 m families can get their first slot.
+    let room = capacity - active - batch
+    for (const n of shown) if (n.visited !== frame) room--
+    let families = closeFamilies
+    const split = new Map<Node, Node[]>()
+    const candidates: Request[] = []
+    function consider(n: Node) {
+      if (!supported(n.level, n.x, n.z, !!survey?.port)) return
+      const reach = n.level === 0 ? four : two
+      const gap = distance(n, eye)
+      // A moving observer approaches a new family before all four
+      // packets can arrive. Use the same bounded sweep as the base.
+      const arrival = gap > reach ? predict?.(n, reach) ?? Infinity : 0
+      // One batch at two completions every 50 ms under load.
+      if (arrival > 0.4) return
+      const ahead = crossing(n, 0)
+      const rank = ahead <= -0.2 && horizon
+        ? ahead + (n.level === 0 ? 0.21 : 0.41)
+        : 0.05 + gap / reach + arrival
+      candidates.push({ n, rank })
+    }
+    for (const n of base) if (!n.level) consider(n)
+    while (families > 0 && candidates.length) {
+      candidates.sort(order)
+      const { n, rank } = candidates.shift()!
+      const children: Node[] = []
+      let cost = 4
+      for (let k = 0; k < 4; k++) {
+        const existing = nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))
+        if (existing && shown.has(existing)) cost--
+      }
+      if (cost && room < cost) continue
+      room -= cost
+      families--
+      for (let k = 0; k < 4; k++) {
+        const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
+        child.visited = frame
+        active++
+        if (child.mesh) children.push(child)
+        else {
+          demand++
+          if (!child.asked) wanted.push({ n: child, rank })
+        }
+      }
+      if (children.length !== 4) continue
+      split.set(n, children)
+      if (!n.level) for (const child of children) consider(child)
+    }
+    if (!split.size) return base
+    const out: Node[] = []
+    for (const n of base) {
+      const children = split.get(n)
+      if (!children) out.push(n)
+      else for (const t of children) {
+        const leaves = split.get(t)
+        if (leaves) out.push(...leaves)
+        else out.push(t)
+      }
+    }
+    return out
+  }
+
   // Complete the siblings on a fast craft's course before more distant
   // scenery. Use the swept line: a single look-ahead point can jump past a
   // family, notably during a bank or just before a worker stalls.
   let horizon = 0, sightX=0, sightZ=0
-  function crossing(n: Node) {
+  function crossing(n: Node, pad = n.size - 2 * quads * cell) {
     // Refining a family requires the coarser families meeting it,
     // then those meeting them. Their widths sum to size - 1024 m.
-    const pad = n.size-2*quads*cell
     const x=n.x*n.size-pad-last.x,z=n.z*n.size-pad-last.z
     const u=x+n.size+2*pad,v=z+n.size+2*pad
     if(x<=0&&u>0&&z<=0&&v>0)return -.45
@@ -589,8 +670,10 @@ export function createTiles(
       scene.activeCamera?.getDirectionToRef(forward, direction)
       gaze = direction
     }
+    const grain = lens?.() ?? 0
     if (
       !stale &&
+      grain === resolution &&
       !morph.folding &&
       Vector3.DistanceSquared(eye, last) < 9 &&
       Vector3.DistanceSquared(velocity, course) < 1 &&
@@ -598,6 +681,7 @@ export function createTiles(
     )
       return flush()
     const moved = covered && Vector3.DistanceSquared(eye, last) > 9
+    resolution = grain
     lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
     course.copyFrom(velocity)
@@ -626,14 +710,14 @@ export function createTiles(
       for (let x = -1; x < 1; x++) covered = visit(node(top, x, z), eye, found) && covered
     if (arriving && !dive && !demand) arriving = false
     // The orbital backdrop must never be replaced by a partial world.
-    const out = covered ? stepped(found, (level,x,z)=>{
+    const out = covered ? stepped(refine(found, eye), (level,x,z)=>{
       const n=nodes.get(nameOf(level,x,z))
       return n?.mesh?n:undefined
-    }, top, arriving) : []
+    }, top, arriving, speed > cell * quads) : []
     const under = out.find(
       (n) => Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z,
     )
-    focused = !!under && (under.level === 0 || distance(under, eye) >= detail * under.size)
+    focused = !!under && (under.level <= 0 || distance(under, eye) >= detail * under.size)
     // While the survey is standing in for a coarse tile, aim the moving
     // correction into the flight path. Keep the initial anchor and the
     // landing footprint directly beneath the eye.
@@ -664,7 +748,14 @@ export function createTiles(
     const next = new Set(morph.shown.keys())
     // A retreat retains the old fine mesh until its last vertex lies on
     // the coarser triangle. Reserve those slots before looking ahead.
-    for (const n of next) if (n.used !== frame) active++
+    four = two = metres = 0
+    for (const n of next) {
+      if (n.used !== frame) active++
+      if (n.level === -1) four++
+      if (n.level === -2) two++
+      if (Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z)
+        metres = spacing(n.level)
+    }
     for (const n of shown) if (!next.has(n)) n.mesh?.setEnabled(false)
     for (const n of next) if (!shown.has(n)) n.mesh?.setEnabled(true)
     const same = next.size === shown.size && [...next].every((n) => shown.has(n))
@@ -733,9 +824,12 @@ export function createTiles(
   }
   /** Whether the ground here is drawn from every contact vertex. */
   function fine(x: number, z: number) {
-    const size = quads * cell
-    const n = nodes.get(nameOf(0, Math.floor(x / size), Math.floor(z / size)))
-    return !!n && shown.has(n)
+    for (let level = lens ? finest : 0; level <= 0; level++) {
+      const size = quads * spacing(level)
+      const n = nodes.get(nameOf(level, Math.floor(x / size), Math.floor(z / size)))
+      if (n && shown.has(n)) return true
+    }
+    return false
   }
   /** Contact height from the finest tiles, or nothing where none is loaded. */
   function height(x: number, z: number) {
@@ -813,7 +907,7 @@ export function createTiles(
     // The displayed node can still be a coarse ancestor while one of
     // four finer siblings loads. Reuse the exact active contact lattice.
     displayedHeight(x: number, z: number) {
-      for (let level = 0; level <= top; level++) {
+      for (let level = lens ? finest : 0; level <= top; level++) {
         const size = quads * cell * 2 ** level
         const name = nameOf(level, Math.floor(x / size), Math.floor(z / size))
         const n = provisional.get(name) ?? nodes.get(name)
@@ -823,6 +917,9 @@ export function createTiles(
     get stats() {
       return {
         shown: shown.size,
+        metres,
+        four,
+        two,
         kept: nodes.size,
         gpuBytes,
         waiting,

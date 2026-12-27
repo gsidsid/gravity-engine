@@ -20,12 +20,14 @@ import {
   decode,
   detail,
   quads,
+  spacing,
   surveyLevel,
   tileIndices,
 } from "./tile.ts";
 import { fall } from "./curve.ts";
 import { grid as surveyed } from "./field.ts";
-import { across, below, chart, width } from "./footing.ts";
+import { across, below, chart, insetColumn, insetWidth, width } from "./footing.ts";
+import { grain } from "../view/detail.ts";
 
 const loader = registerHooks({
   resolve(name, context, next) {
@@ -60,7 +62,7 @@ function ridge() {
   view.setFloat32(4, 80, true);
   view.setFloat32(8, 280, true);
   return (t) => {
-    const step = cell << t.level;
+    const step = spacing(t.level);
     for (let j = 0, k = 12; j < side; j++)
       for (let i = 0; i < side; i++, k += 4) {
         const x = (t.x * quads + i) * step,
@@ -79,7 +81,7 @@ function ridge() {
 // Sample a world-fixed point of the *drawn* triangle, including the
 // quadratic sag baked into its vertex positions, without camera motion.
 function visible(t, x, z) {
-  const step = cell << t.level,
+  const step = spacing(t.level),
     h = t.heights;
   const u = x / step - t.x * quads,
     v = z / step - t.z * quads;
@@ -144,7 +146,7 @@ test("terrain atlas updates only changed rows and rebuilds all rows after contex
   show(roots, [span]);
 });
 
-function replay(t, packets, samples, survey, cold = false) {
+function replay(t, packets, samples, survey, cold = false, lens = grain) {
   const half = 1 << surveyLevel(survey?.port), span = half * 2;
   const engine = new NullEngine(),
     scene = new Scene(engine),
@@ -165,6 +167,9 @@ function replay(t, packets, samples, survey, cold = false) {
     peakMoving: 0,
     waiting: 0,
     near: 0,
+    four: 0,
+    two: 0,
+    peakDetail: 0,
     missedFine: 0,
     afterFocus: 0,
     focusDelay: 0,
@@ -184,13 +189,20 @@ function replay(t, packets, samples, survey, cold = false) {
   const queue = [],
     flight = new Set(),
     slots = new Map();
-  let grid,
+  let grid, insets,
     drawn = [],
     frame = 0;
   // Observe the real height atlas writes and per-draw shader address,
   // instead of accepting a "covered" flag or a quadtree key as a draw.
   engine.updateTextureData = (_, data, x, y, w, h) => {
     if (y >= below) {
+      if (x === insetColumn) {
+        assert.equal(w, insetWidth);
+        assert.equal(data.length, w * h);
+        assert.equal(y, below);
+        insets = data.slice();
+        return;
+      }
       grid ??= new Float32Array(span * span);
       assert.equal(x, 0);
       assert.equal(w, span);
@@ -236,6 +248,7 @@ function replay(t, packets, samples, survey, cold = false) {
     ledger,
     survey,
     survey?.geometry,
+    lens,
   );
   const disposed = scene.onMeshRemovedObservable.add((mesh) => {
     if (mesh.isEnabled()) out.loss++;
@@ -271,12 +284,17 @@ function replay(t, packets, samples, survey, cold = false) {
         n?.source && mesh.geometry && !mesh.isDisposed(),
         "enabled ground has no live height slot",
       );
-      const s = 1 << n.level,
+      const s = 2 ** n.level,
         x = half + n.x * s,
         z = half + n.z * s;
       const slot = n.source[1] * width + n.source[0];
-      const code = grid[z * span + x] - 1;
-      assert.equal(code >> 10, n.level);
+      const index = Math.floor(z) * span + Math.floor(x);
+      const label = grid[index];
+      const subcell = (u, v) => ((v * 4) & 3) * 4 + ((u * 4) & 3);
+      const code = (label < 0
+        ? insets[16 * (-1 - label) + subcell(x,z)]
+        : label) - 1;
+      assert.equal((code >> 10) - (label < 0 ? 2 : 0), n.level);
       assert.equal(((code & 1023) * side) % width, n.source[0]);
       assert.equal(
         Math.floor(((code & 1023) * side) / width) * side,
@@ -291,22 +309,37 @@ function replay(t, packets, samples, survey, cold = false) {
         n.heights[k],
         "resident vertex differs from the submitted height",
       );
-      for (let j = z; j < z + s; j++)
-        for (let i = x; i < x + s; i++) {
-          const k = j * span + i;
-          if (cover[k]) out.overlap++;
-          cover[k] = n;
-        }
+      if (n.level < 0) {
+        const patch = cover[index] ??= new Array(16).fill(undefined);
+        assert.ok(Array.isArray(patch));
+        for (let j = z; j < z + s; j += 0.25)
+          for (let i = x; i < x + s; i += 0.25) {
+            const k = subcell(i,j);
+            if (patch[k]) out.overlap++;
+            patch[k] = n;
+            assert.equal(insets[16 * (-1 - label) + k], code + 1);
+          }
+      } else {
+        for (let j = z; j < z + s; j++)
+          for (let i = x; i < x + s; i++) {
+            const k = j * span + i;
+            if (cover[k]) out.overlap++;
+            cover[k] = n;
+          }
+      }
     }
-    if (cover.some((n) => !n)) out.holes++;
+    if (cover.some((n) => !n || (Array.isArray(n) && n.includes(undefined)))) out.holes++;
   }
-  const at = (x, z) =>
-    cover[(half + Math.floor(z / size)) * span + half + Math.floor(x / size)];
+  const at = (x, z) => {
+    const n = cover[(half + Math.floor(z / size)) * span + half + Math.floor(x / size)];
+    return Array.isArray(n) ?
+      n[(Math.floor(z / 128) & 3) * 4 + (Math.floor(x / 128) & 3)] : n;
+  };
   function seams() {
     // Check both new and retained topology. Only the finer side can
     // contribute extra vertices, so inspect the border from there.
     for (const n of drawn) {
-      const l = size << n.level,
+      const l = size * 2 ** n.level,
         x = n.x * l,
         z = n.z * l;
       for (let edge = 0; edge < 4; edge++) {
@@ -322,7 +355,7 @@ function replay(t, packets, samples, survey, cold = false) {
         const q = at(a - (edge === 0 ? 0.5 : 0), b - (edge === 2 ? 0.5 : 0));
         if (!q || q.level < n.level || (q.level === n.level && edge & 1))
           continue;
-        const step = cell << n.level;
+        const step = spacing(n.level);
         for (let i = 0; i <= quads; i++) {
           const u = edge < 2 ? a : x + i * step,
             v = edge < 2 ? z + i * step : b;
@@ -357,7 +390,7 @@ function replay(t, packets, samples, survey, cold = false) {
     );
   let missed = 0;
   try {
-    for (const { p, v, dt, limit, measure = true, base = 180 } of samples) {
+    for (const { p, v, dt, limit, measure = true, base = 180, expected } of samples) {
       now += dt * 1000;
       const eye = new Vector3(...p),
         velocity = new Vector3(...v);
@@ -389,10 +422,19 @@ function replay(t, packets, samples, survey, cold = false) {
         out.packetJump = Math.max(out.packetJump, delta(eased, probes(eye)));
       }
       if (tiles.height(eye.x, eye.z) !== undefined) out.firstContact ??= frame;
+      if (expected) {
+        assert.equal(tiles.stats.metres, expected);
+        assert.equal(spacing(at(eye.x, eye.z).level), expected);
+        assert.ok(tiles.fine(eye.x, eye.z));
+      }
       if (tiles.stats.focused) out.firstFocus ??= frame;
       if (tiles.stats.covered && (survey?.geometry || frame % 7 === 0)) seams();
       if (measure) {
         out.frames++;
+        const n = at(eye.x, eye.z);
+        if (n?.level === -1) out.four++;
+        if (n?.level === -2) out.two++;
+        out.peakDetail = Math.max(out.peakDetail, tiles.stats.four + tiles.stats.two);
         if (eye.y < base + 2 * detail * size) {
           const y = tiles.displayedHeight(eye.x, eye.z);
           if (y !== undefined) {
@@ -436,6 +478,22 @@ function replay(t, packets, samples, survey, cold = false) {
   assert.ok(out.seam < 0.003, "visible boundary " + out.seam);
   return out;
 }
+
+test("the same stationary eye can refine and retire both close meshes without a seam", (t) => {
+  let pixel;
+  function* zoom() {
+    for (const [height, expected] of [[180,8], [360,4], [1080,2], [360,4], [180,8]]) {
+      pixel = 6 * Math.tan(.4) / height;
+      for (let i = 0; i < 84; i++) yield {
+        p: [-250,390,-245], v: [0,0,0], dt: .05, limit: 8,
+        measure: i > 70, expected: i > 70 ? expected : undefined,
+      };
+    }
+  }
+  const run = replay(t, ridge(), zoom(), undefined, false, () => pixel);
+  assert.ok(run.two && run.four);
+  assert.equal(run.missedFine, 0);
+});
 
 test("a fixed survey grid survives a turn and retires without a visible seam", (t) => {
   // An uneven survey and a different packet surface ensure a true
@@ -499,6 +557,8 @@ for (const [name, speed, limit] of [
       const result = replay(t, ridge(), track(speed, limit));
       assert.ok(result.near > 170);
       assert.equal(result.missedFine, 0, "missed contact frames");
+      if (speed <= rating) assert.equal(result.two, result.near, "missing 2 m detail");
+      else assert.ok(result.two + result.four >= result.near * .9, "late close families");
     },
   );
 }
@@ -531,6 +591,7 @@ test("time compression never leaves more retreating geometry than fits in the ch
   const result = replay(t, ridge(), accelerated());
   assert.ok(result.evictions > 0);
   assert.equal(result.missedFine, 0);
+  assert.ok(result.two + result.four >= result.near * .9);
 });
 
 function* reentry() {

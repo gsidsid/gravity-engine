@@ -6,6 +6,10 @@ export { woodland }
 /** Quads along one side of a drawn tile, and metres between contact vertices. */
 export const quads = 64
 export const cell = 8
+/** Levels -1 and -2 subsample the ship’s contact relief at 4 m and 2 m. */
+export const finest = -2
+export const spacing = (level: number) => 2 << (level - finest)
+export const fraction = 2 ** finest
 /** Four tiles of this level cover 65.536 km. */
 export const top = 6
 // The ports have a larger contact chart. Retain the same 8 m cells and
@@ -128,6 +132,8 @@ export function tileIndices() {
 export const detail = 1.9
 export const morphGLSL = `
 float coarser(float level,float away){
+  // The signed close levels occupy codes 9 and 10. Keep 0..8 stable.
+  if(level>8.5)level=8.-level;
   float ends=${(detail * quads * cell * 2).toFixed(1)}*exp2(level);
   return smoothstep(.87,1.,away/ends);
 }`
@@ -135,31 +141,20 @@ float coarser(float level,float away){
  * "level:x:z", counted in tiles of that level. While tiles load this happens far
  * closer than the distance at which they fade. */
 export function besideCoarser(tiles: Iterable<TileKey>, others = tiles, limit = top) {
-  // Rasterize the non-overlapping tiles onto the active chart’s contact tile grid.
-  // One empty cell on every edge makes all four neighbours addressable.
-  // Each corner then takes four byte reads instead of searching every level.
-  const half = (1 << limit) + 1,
-    width = 2 * half,
-    levels = new Uint8Array(width * width)
-  const at = (x: number, z: number, level: number) =>
-    (half + (z << level)) * width + half + (x << level)
-  for (const t of others) {
-    if (!t.level) continue
-    const size = 1 << t.level
-    let i = at(t.x, t.z, t.level)
-    for (let j = 0; j < size; j++, i += width) levels.fill(t.level, i, i + size)
-  }
+  const { at } = coverage(others, limit)
   const seen = new Map<string, boolean>()
-  for (const t of tiles)
+  const level = (x: number, z: number) => at(x, z)?.level ?? finest
+  for (const t of tiles) {
+    const size = 2 ** t.level
     for (let k = 0; k < 4; k++) {
-      const x = t.x + (k & 1),
-        z = t.z + (k >> 1),
-        name = `${t.level}:${x}:${z}`
+      const i = t.x + (k & 1), j = t.z + (k >> 1), name = `${t.level}:${i}:${j}`
       if (seen.has(name)) continue
-      const i = at(x, z, t.level)
-      const coarse = Math.max(levels[i], levels[i - 1], levels[i - width], levels[i - width - 1])
+      const x = i * size, z = j * size
+      const coarse = Math.max(level(x, z), level(x - fraction, z),
+        level(x, z - fraction), level(x - fraction, z - fraction))
       seen.set(name, coarse > t.level)
     }
+  }
   return seen
 }
 /** Two-level address table in contact-tile coordinates. A city has 512²
@@ -173,23 +168,36 @@ export function coverage<T extends TileKey>(tiles: Iterable<T>, limit: number) {
     half = 1 << limit,
     width = (2 * half) >> shift
   const broad = new Array<T>(width * width)
-  const small = new Array<T[]>(width * width)
+  const small = new Array<(T | T[])[]>(width * width)
   const address = (x: number, z: number) => ((z + half) >> shift) * width + ((x + half) >> shift)
-  function at(x: number, z: number) {
+  function at(x: number, z: number): T | undefined {
     if (x < -half || x >= half || z < -half || z >= half) return
-    const k = address(x, z)
-    return broad[k] ?? small[k]?.[(z & mask) * block + (x & mask)]
+    const i = Math.floor(x), j = Math.floor(z)
+    const k = address(i, j)
+    const t = broad[k] ?? small[k]?.[(j & mask) * block + (i & mask)]
+    return Array.isArray(t) ? t[(Math.floor(4 * z) & 3) * 4 + (Math.floor(4 * x) & 3)] : t
   }
   function draw(t: T) {
-    const x = t.x << t.level, z = t.z << t.level
+    const x = t.level < 0 ? t.x >> -t.level : t.x << t.level
+    const z = t.level < 0 ? t.z >> -t.level : t.z << t.level
     const k = address(x, z)
     if (t.level >= shift) {
       const size = 1 << (t.level - shift)
       for (let j = k; j < k + size * width; j += width) broad.fill(t, j, j + size)
     } else {
-      const row = (small[k] ??= new Array<T>(block * block))
-      const size = 1 << t.level, start = (z & mask) * block + (x & mask)
-      for (let j = start; j < start + size * block; j += block) row.fill(t, j, j + size)
+      const row = (small[k] ??= new Array<T | T[]>(block * block))
+      const start = (z & mask) * block + (x & mask)
+      if (t.level < 0) {
+        // Allocate 16 subcells only inside an 8 m family near the lens.
+        const current = row[start]
+        const fine = Array.isArray(current) ? current : (row[start] = new Array<T>(16))
+        const size = 1 << (t.level - finest)
+        const first = ((t.z * size) & 3) * 4 + ((t.x * size) & 3)
+        for (let j = first; j < first + size * 4; j += 4) fine.fill(t, j, j + size)
+      } else {
+        const size = 1 << t.level
+        for (let j = start; j < start + size * block; j += block) row.fill(t, j, j + size)
+      }
     }
   }
   for (const t of tiles) draw(t)
@@ -207,30 +215,34 @@ export function stepped<T extends TileKey>(
   loaded: (level:number,x:number,z:number)=>T | undefined,
   limit = top,
   arriving = false,
+  sprint = false,
 ): T[] {
   if (!tiles.length) return tiles
   const { at, draw } = coverage(tiles, limit)
   // Dyadic alignment means a coarser neighbour on a side also reaches
   // its first corner. Include the four diagonals explicitly.
   function steep(t: T) {
-    const n = 1 << t.level, x = t.x * n, z = t.z * n
-    const threshold = t.level + (arriving ? 4 : 2)
+    const n = 2 ** t.level, x = t.x * n, z = t.z * n
+    // At speed a missing outer sibling must not collapse all four
+    // close tiles under the eye. One extra level fits inside the
+    // existing stitched shoulder. Keep the ordinary survey unchanged.
+    const threshold = t.level + (arriving ? 4 : sprint && t.level < 0 ? 3 : 2)
     return (
-      (at(x - 1, z - 1)?.level ?? 0) >= threshold ||
-      (at(x, z - 1)?.level ?? 0) >= threshold ||
-      (at(x + n, z - 1)?.level ?? 0) >= threshold ||
-      (at(x - 1, z)?.level ?? 0) >= threshold ||
-      (at(x + n, z)?.level ?? 0) >= threshold ||
-      (at(x - 1, z + n)?.level ?? 0) >= threshold ||
-      (at(x, z + n)?.level ?? 0) >= threshold ||
-      (at(x + n, z + n)?.level ?? 0) >= threshold
+      (at(x - fraction, z - fraction)?.level ?? finest) >= threshold ||
+      (at(x, z - fraction)?.level ?? finest) >= threshold ||
+      (at(x + n, z - fraction)?.level ?? finest) >= threshold ||
+      (at(x - fraction, z)?.level ?? finest) >= threshold ||
+      (at(x + n, z)?.level ?? finest) >= threshold ||
+      (at(x - fraction, z + n)?.level ?? finest) >= threshold ||
+      (at(x, z + n)?.level ?? finest) >= threshold ||
+      (at(x + n, z + n)?.level ?? finest) >= threshold
     )
   }
   let drawn: Set<T> | undefined, again = true
   while (again) {
     again = false
     for (const t of drawn ?? tiles) {
-      if (t.level >= limit - 1 || at(t.x << t.level, t.z << t.level) !== t || !steep(t)) continue
+      if (t.level >= limit - 1 || at(t.x * 2 ** t.level, t.z * 2 ** t.level) !== t || !steep(t)) continue
       const parent = loaded(t.level + 1, t.x >> 1, t.z >> 1)
       if (!parent) continue
       drawn ??= new Set(tiles)
@@ -263,7 +275,7 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
     earth = new Uint8Array(4 * corners),
     state = new Uint8Array(4 * corners),
     burnt = new Uint8Array(4 * corners)
-  const step = cell * 2 ** key.level
+  const step = spacing(key.level)
   const slopes = 12 + 4 * n,
     covers = slopes + 4 * n,
     airs = covers + 8 * n,
@@ -334,12 +346,13 @@ export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
   // Roots, early arrivals and excavated tiles use their own attributes.
   // Excavation changes the vertex count, so use the actual channel length.
   const farState = new Uint8Array(own.state.length)
+  const code = key.level < 0 ? 8 - key.level : key.level
   if (!parent) {
     for (let k = 0; k < farState.length; k += 4) {
       farState[k] = own.climate[k]
       farState[k + 1] = own.state[k + 1]
       farState[k + 2] = own.state[k + 2]
-      farState[k + 3] = key.level
+      farState[k + 3] = code
     }
     return { farNormal: own.normal, farPasture: own.pasture, farArid: own.arid, farState }
   }
@@ -367,7 +380,7 @@ export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
     farState[k] = (climate[a] + climate[b] + climate[c] + climate[d] + 2) >> 2
     for (let n = 1; n <= 2; n++)
       farState[k + n] = (state[a + n] + state[b + n] + state[c + n] + state[d + n] + 2) >> 2
-    farState[k + 3] = key.level
+    farState[k + 3] = code
   }
   return { farNormal, farPasture, farArid, farState }
 }

@@ -1,4 +1,4 @@
-import { cell, quads, surveyLevel } from './tile.ts'
+import { cell, finest, quads, spacing, surveyLevel } from './tile.ts'
 
 // The heights of every loaded ground tile, and which tile is drawn at each
 // place, in one texture. Whatever grows or lies on the ground reads its height
@@ -17,8 +17,35 @@ export const width = across * side
 /** The rows below the tiles say which tile is drawn, one value per cell. */
 export const below = down * side
 export const height = below + span
+// Unused columns to the right of both chart sizes accommodate one 4x4
+// table per detailed parent. Keep the large map at its old resolution.
+export const insetWidth = 1024
+export const insetColumn = width - insetWidth
+export const insetStride = insetWidth / 16
 
 export type Shown = { level: number; x: number; z: number; slot: number }
+
+/** Negative labels in the coarse map point to a 4x4 table of 128 m
+ * squares. Its labels are ordinary atlas slots measured from level -2. */
+export function insets(span: number) {
+  const parents = new Map<number, number>()
+  const labels = new Float32Array(Math.ceil(slots / insetStride) * insetWidth)
+  function add(t: Pick<Shown, 'level' | 'x' | 'z'>, slot: number) {
+    const x = (t.x >> -t.level) + span / 2, z = (t.z >> -t.level) + span / 2
+    const parent = x + z * span
+    let table = parents.get(parent)
+    if (table === undefined) {
+      table = parents.size
+      parents.set(parent, table)
+      labels.fill(0, table * 16, table * 16 + 16)
+    }
+    const level = t.level - finest, size = 1 << level
+    const first = 16 * table + ((t.x * size) & 3) + ((t.z * size) & 3) * 4
+    for (let i = first; i < first + size * 4; i += 4)
+      labels.fill(1 + slot + level * 1024, i, i + size)
+  }
+  return { add, parents, labels }
+}
 
 /** What the shader finds for each cell: nothing, or one more than the slot
  * with the level from bit 10 upwards. */
@@ -26,7 +53,7 @@ export function chart(tiles: Iterable<Shown>, out = new Float32Array(span * span
   const span = Math.sqrt(out.length)
   if (clear) out.fill(0)
   for (const t of tiles) {
-    if (t.slot < 0) continue
+    if (t.slot < 0 || t.level < 0) continue
     const n = 2 ** t.level,
       x = t.x * n + span / 2,
       z = t.z * n + span / 2
@@ -95,10 +122,19 @@ float drawnGround(vec2 at,float given){
   ivec2 place=ivec2(floor(at/${(cell * quads).toFixed(1)}));
   ivec2 spot=place+span/2;
   if(min(spot.x,spot.y)<0||max(spot.x,spot.y)>=span)return given;
-  int code=int(texelFetch(terrain,ivec2(spot.x,${below}+spot.y),0).r+.5)-1;
-  if(code<0)return given;
+  int label=int(texelFetch(terrain,ivec2(spot.x,${below}+spot.y),0).r);
+  float cell=${cell.toFixed(1)};
+  if(label<0){
+    int page=-1-label;
+    place=ivec2(floor(at/${(spacing(finest) * quads).toFixed(1)}));
+    int i=16*(page%${insetStride})+(place.x&3)+4*(place.y&3);
+    label=int(texelFetch(terrain,ivec2(${insetColumn}+i,${below}+page/${insetStride}),0).r);
+    cell=${spacing(finest).toFixed(1)};
+  }
+  if(label==0)return given;
+  int code=label-1;
   int level=code>>10,slot=code&1023;
-  vec2 q=at/(${cell.toFixed(1)}*float(1<<level))-vec2((place>>level)*${quads});
+  vec2 q=at/(cell*float(1<<level))-vec2((place>>level)*${quads});
   ivec2 a=clamp(ivec2(floor(q)),ivec2(0),ivec2(${quads - 1}));
   return onTriangle(terrain,ivec2(slot%${across},slot/${across})*${side}+a,q-vec2(a));
 }

@@ -139,7 +139,7 @@ pub fn ground_seat(
 /// One tile of the ground to draw, on the vertices that contact uses.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 #[wasm_bindgen]
-pub fn ground_tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
+pub fn ground_tile(input: &str, level: i32, x: i32, z: i32) -> Result<Vec<u8>, String> {
     planet::tile(input, level, x, z)
 }
 

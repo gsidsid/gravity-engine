@@ -1093,13 +1093,12 @@ const TILE: i32 = 64;
 /// (8 x u8), moisture, bare rock, temperature above 200 K, site (4 x u8), share
 /// of the range's height, scarp face, fallen rock, still water (4 x u8), and `earth`
 /// (12 x u8).
-pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
+pub fn tile(input: &str, level: i32, x: i32, z: i32) -> Result<Vec<u8>, String> {
     let w = drawing(input)?;
-    let top=w.key.terrain_top();
-    if level > top {
+    let top = i32::from(w.key.terrain_top());
+    if !(-2..=top).contains(&level) {
         return Err("invalid ground tile".into());
     }
-    let stride = 1_i32 << level;
     let edge = 1_i32 << (top - level);
     let side = -edge..edge;
     if !side.contains(&x) || !side.contains(&z) {
@@ -1107,17 +1106,31 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     }
     let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
     let row = (TILE + 3) as usize;
-    let mut samples = Vec::with_capacity(row * row);
-    let mut memo = w.memo.borrow_mut();
-    for j in -1..=TILE + 1 {
-        for i in -1..=TILE + 1 {
-            let at = |tile: i32, i: i32| (tile * TILE + i) * stride;
-            samples.push(
-                land.vertex(&mut memo, at(x, i), at(z, j), stride as u32)
-                    .ok_or("no even lattice")?,
-            );
+    let span = CELL_M * 2_f64.powi(level);
+    let samples = if level < 0 {
+        // Subsample the actual 25 cm landing surface at 4 m and 2 m.
+        // Keep its wavelengths and phases, including the one-vertex rim
+        // used to compute the same normal on both sides of a tile seam.
+        let half = TILE / 2 + 1;
+        let step = (span / SPACING_M) as i32;
+        let offsets: Vec<_> = (-half..=half).map(|i| i * step).collect();
+        let center = [x, z].map(|i| f64::from(i * TILE + TILE / 2) * span);
+        land.relief(SPACING_M, RELIEF_M)?.window_at(center, &offsets)?.samples
+    } else {
+        let stride = 1_i32 << level;
+        let mut samples = Vec::with_capacity(row * row);
+        let mut memo = w.memo.borrow_mut();
+        for j in -1..=TILE + 1 {
+            for i in -1..=TILE + 1 {
+                let at = |tile: i32, i: i32| (tile * TILE + i) * stride;
+                samples.push(
+                    land.vertex(&mut memo, at(x, i), at(z, j), stride as u32)
+                        .ok_or("no even lattice")?,
+                );
+            }
         }
-    }
+        samples
+    };
     let count = ((TILE + 1) * (TILE + 1)) as usize;
     let mut out = Vec::with_capacity(12 + count * 32);
     let inner =
@@ -1133,7 +1146,6 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     for k in inner() {
         out.extend((samples[k].height_m as f32).to_le_bytes());
     }
-    let span = CELL_M * f64::from(stride);
     let signed = |v: f64| ((v * 127.).round().clamp(-127., 127.) as i8).to_le_bytes();
     for k in inner() {
         let h = |k: usize| samples[k].height_m;
@@ -1631,6 +1643,45 @@ mod tests {
         ] {
             assert!(survey.chart(key).unwrap().is_none());
         }
+    }
+
+    #[test]
+    fn fine_tiles_use_the_same_relief_as_landing_and_match_the_next_tile() {
+        let key = json!({"theme":"badlands","seed":39,"port":false}).to_string();
+        let w = drawing(&key).unwrap();
+        let land = w.land.as_ref().unwrap();
+        let relief = land.relief(SPACING_M, RELIEF_M).unwrap();
+        let height = |data: &[u8], i: usize, j: usize| {
+            let k = 12 + 4 * (j * 65 + i);
+            f32::from_le_bytes(data[k..k + 4].try_into().unwrap())
+        };
+        let near = tile(&key, -2, -1, 0).unwrap();
+        let east = tile(&key, -2, 0, 0).unwrap();
+        let mid = tile(&key, -1, -1, 0).unwrap();
+        for j in 0..=64 {
+            assert_eq!(height(&near, 64, j), height(&east, 0, j));
+            let normal = |bytes: &[u8], i| {
+                let k = 12 + 4 * (65 * 65 + j * 65 + i);
+                <[u8; 4]>::try_from(&bytes[k..k + 4]).unwrap()
+            };
+            assert_eq!(normal(&near, 64), normal(&east, 0));
+            for i in 0..=64 {
+                if i % 2 == 0 && j % 2 == 0 {
+                    assert_eq!(height(&near, i, j), height(&mid, 32 + i / 2, j / 2));
+                }
+                if i % 7 == 0 && j % 7 == 0 {
+                    let x = 2. * i as f64 - 128.;
+                    let z = 2. * j as f64;
+                    let y = relief.contact(land.direction(x, z).unwrap()).unwrap().height_m;
+                    assert_eq!(height(&near, i, j), y as f32);
+                }
+            }
+        }
+        for level in [-3, 7, 255] {
+            assert!(tile(&key, level, 0, 0).is_err());
+        }
+        assert!(tile(&key, -2, 256, 0).is_err());
+        assert!(tile(&key, -1, 100, 0).is_err());
     }
 
     #[test]

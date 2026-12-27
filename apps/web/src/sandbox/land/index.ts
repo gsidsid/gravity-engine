@@ -19,6 +19,7 @@ import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandDat
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
+import { grain } from '../view/detail'
 import { patchHeight, rimWidth } from './morph'
 import { createDeadwood } from './deadwood'
 import { bend } from './curve'
@@ -408,7 +409,7 @@ export function createLand(
   const coordinate = [along(data.axis), along(data.south ?? data.axis)] as const
   const tiles =
     ask &&
-    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data, geometry)
+    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data, geometry, grain)
   const stoneOptions = ledger
     ? {
         ...common,
