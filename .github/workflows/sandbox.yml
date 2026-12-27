@@ -1,4 +1,4 @@
-name: Capital casework views
+name: Capital firnline views
 on:
   workflow_dispatch:
 permissions:
@@ -19,10 +19,10 @@ jobs:
     env:
       GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
-      W: 1536
-      H: 864
-      VIEWS: gauge,claims,tap,conveyor,return-belt,carousel,drop-hatch,scan,document-check,transfer-desk,bag-scale,wayfinding,cargo-train,cargo-rear,west-screen,first-light,pier-near
-      FRAMES: 33
+      W: 1648
+      H: 927
+      VIEWS: district,crosswind,grand,across-deck,forecourt,vaults,diagonal,command,portico-west,lantern,high-slot,insill,underspan,bearing-sill,pilot-view,massif,eaves,cyclone,snow-room,ice-glass,storm-eye,ridgeline,gorge,cutwater,pump,heat-gallery,snow-bridge,catch,goliath,trusswork,west-leg,climber,heavylift,pilot-lattice,cableways,assembly,return-belt,gauge,claims,transfer-desk
+      FRAMES: 31
       QUERY: ""
       TOUR: ""
       PLAZAS: ""

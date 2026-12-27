@@ -6,14 +6,15 @@ import { casting } from '../summits/copperCast'
 import { inscription } from '../../urban/estates/front'
 import { amber, blue, brass, carbon, enamel, machined, oxide, soot, walk, wear, webSteel, z0 } from './derrickStock'
 import { interval } from './plan'
+import { lower } from './derrickLift'
 
 // The power track runs under the forward chord on the inside face.
 // The suspended operator cabin is in front of it, main falls behind.
 const z=z0+49
 const trolleys=[-1519,-1465,-1412,-1363,-1318,-1276,-1238,-1205,-1176,-1151,-1131]
 export const festoonBoxes=[
-  interval(-1525,-1124,z-4,z+4,215,246),
-  interval(-1525,-1513,z-3,z+11,230,242),
+  interval(-1525,-1124,z-4,z+4,lower+215,lower+246),
+  interval(-1525,-1513,z-3,z+11,lower+230,lower+242),
 ]
 
 // The two faces of this flat insulated cable share a centre curve.
@@ -62,14 +63,14 @@ export function festoon(d:Yard) {
   coat(d,brass,[-1134,-1128,234.17,235.56,z+2.14,z+2.71],.49)
 }
 
-function plate(d:Yard) {
+export function plate(d:Yard) {
   const x=-1579,y=315.39,f=z+16.31
   casting(d,oxide,x,y-7.16,y+7.16,72.2,z+13.76,f,3.26,.79)
   coat(d,carbon,[x-33.86,x+33.86,y-5.91,y+5.91,f-.22,f+.42],1.87)
   // The working load is the rating of all four grabs together.
   const front=f+.45
-  inscription(d.g,'SWL',[x-19,y,front],23.6,9.3,enamel,true,true)
-  inscription(d.g,'KT',[x+23,y,front],14.9,9.5,enamel,true,true)
+  inscription(d.g,'SWL',[x-19,y,front],23.6,9.3,enamel,true,true,.43)
+  inscription(d.g,'KT',[x+23,y,front],14.9,9.5,enamel,true,true,.43)
   for(const j of [-1,1]){
     const u=x+5.1+j*5.24
     for(const k of [-1,1]){
@@ -107,5 +108,4 @@ export function inspection(d:Yard) {
     coat(d,wear,[x-2.04,x+2.04,y+.09,y+4.27,rear-.11,rear+.74],.52)
     coat(d,amber,[x-1.3,x+1.3,y+4.35,y+4.81,z+13.52,z+13.94],.13)
   }
-  plate(d)
 }

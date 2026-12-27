@@ -128,6 +128,14 @@ const plans=[
  gate('grand',[-1412,1037,3556],[21,74,-472],.688),
  gate('panorama',[1926,754,2282],[52,137,-529],.811),
  ...(tag==='ice'?[
+    deckView('massif',[-1941,353,763],[-1196,248,-1120],.83),
+    deckView('eaves',[-1472,435,-673],[-1575,458,-1121],.687),
+    deckView('cyclone',[-1747,544,-849],[-1557,467,-1098],.874),
+    deckView('snow-room',[-1649,462,-965],[-1598,472,-1089],.682),
+    deckView('ice-glass',[-1589.1,463,-1033],[-1596.52,471,-1097],.806),
+    deckView('storm-eye',[-1697,425,-997],[-1669.08,425,-1051],.712),
+    deckView('ridgeline',[-2586,751,-151],[-1313,444,-1328],.809),
+    deckView('gorge',[-2268,507,-2113],[-1475,268,-1513],.838),
     deckView('pressure',[35,529,263],[-9,529,51],.69),
     deckView('seal',[-141,512.3,145],[-70,525,56],.806),
     deckView('relief',[-15,544,176],[-9,543.9,13],.63),
@@ -182,6 +190,13 @@ const plans=[
     point('flight-lock',[-2234,925,950],[-2695,961,1096],1.01),
     gate('court',[-1322,169,1090],[-807,71,-1067],.73)
   ]:tag==='alpine'?[
+    deckView('portico-west',[-257,521,1327],[-2,397,17],.888),
+    deckView('lantern',[-23,472,747],[0,477,17],.753),
+    deckView('high-slot',[112,432,387],[-22,490,0],.832),
+    deckView('insill',[-21,385,226],[5,583,0],.847),
+    deckView('underspan',[47,535,4],[21,603,-37],.969),
+    deckView('bearing-sill',[6,377,-44],[57,296,25],.822),
+    deckView('pilot-view',[0,442,-162],[7,429,700],.849),
     gate('liftshop',[-1035,162,-526],[-1178,176,-832],.73),
     gate('arrivals',[-935,161,-578],[-789,174,-818],.78),
     gate('arrest',[-987,165,-653],[-988,215,-1058],.84),
@@ -232,6 +247,13 @@ const plans=[
     gate('quench',[410,411,520],[146,393,62],.858),
     gate('shuttle',[-84,85,223],[-94,79,133],.682),
     gate('hoist',[33,256,276],[-147,269,46],.943),
+    deckView('goliath',[-1302,604,1118],[-1445,538,-135],.82),
+    deckView('trusswork',[-1370,648,150],[-1525,681,-82],.907),
+    deckView('west-leg',[-2164,377,144],[-1819,398,-137],.884),
+    deckView('climber',[-1892,441,35],[-1820,454,-33],.81),
+    deckView('heavylift',[-2066,656,1037],[-1445,310,-99],.947),
+    deckView('pilot-lattice',[-1445,678,180],[-1445,678,-160],.914),
+    deckView('cableways',[-1157,810,-791],[-1431,539,-131],1.069),
     gate('landing-crane',[-231,88,312],[-134,149,97],.854),
     gate('feeders',[141,305,239],[134,259,78],.863),
     gate('furnace',[52,108,278],[135,136,84],.811),
@@ -270,6 +292,8 @@ const plans=[
  gate('west-bay',[-544,66,279],[-620,41,-3],.842),
  gate('estuary',[1260,1038,3870],[40,153,-343],.701),
  gate('lowline',[-413,-281,1285],[-548,-282,-530],.816),
+ gate('crosswind',[-849,743,2472],[-281,360,-413],.727),
+ gate('across-deck',[1610,504,1312],[95,312,-334],.819),
  gate('district',[643,625,1895],[1,278,20],.834),
  gate('apron',[168,214,763],[58,74,85],.936),
  gate('command',[108,93,546],[-66,114,78],.672),
@@ -391,6 +415,12 @@ try {
  `)
  // These studies isolate architecture. Leave the independent street
  // population system out of the private preview.
+ // Private same-camera comparison for distant-deck breakup. No change to production files.
+ if(process.env.HIDE_BELTS==='1'&&id.endsWith('/sandbox/urban/motorways.ts')){
+   if(!src.includes('orbital.draw(eye)'))throw Error('missing belt pass')
+   console.log('Comparison, orbital deck suppressed')
+   return src.replace('orbital.draw(eye)','/* comparison only */')
+ }
  if(id.endsWith('/sandbox/urban/capital.ts'))src=src.split('\n').filter(row=>!row.includes('promenade/walkers')&&!row.includes('walkers.')&&!row.includes('const walkers=')).join('\n').replace('const seats=streetLife.visit(i,eye)','streetLife.visit(i,eye)')
  if(id.endsWith('/sandbox/urban/capital.ts'))return src.replace('const halls=showroomPlan(city)',`const halls=showroomPlan(city)
  globalThis.__cityRoot=root
@@ -449,7 +479,8 @@ try {
  const eye=V.TransformCoordinates`).replace('scene.render()',`scene.render()
  if(globalThis.__cityN){
    globalThis.__cityFrame=[globalThis.__cityN,scene.meshes.length,scene.getActiveIndices(),engine.getGlInfo().renderer]
-   if(globalThis.__citySave){
+   if(globalThis.__citySave||globalThis.__cityN>=globalThis.__cityTarget){
+     globalThis.__cityTarget=Infinity
      globalThis.__citySave=false
      globalThis.__currentCam=[eye.x-gx,eye.y+altitude+foot,eye.z-gz]
      globalThis.__liftSaved=globalThis.__liftProof&&{...globalThis.__liftProof}
@@ -616,12 +647,18 @@ try {
  const pending=[]
  const frameSummary=[]
  for (const cam of list){
-   const n=await page.evaluate(v=>{globalThis.__cityReview=v;return globalThis.__cityN},cam)
+   const n=await page.evaluate(([v,k])=>{
+     globalThis.__cityReview=v
+     if(k)globalThis.__cityTarget=globalThis.__cityN+k
+     return globalThis.__cityN
+   },[cam,software?+(process.env.FRAMES||6)+1:0])
    const time=Date.now()
-   await page.waitForFunction(target=>globalThis.__cityN>=target,n+(software?+(process.env.FRAMES||6):(cam.wait||+(process.env.FRAMES||32))),{timeout:software?600000:90000})
-   if(Date.now()-time<1300)await page.waitForTimeout(1300-(Date.now()-time))
-   await page.evaluate(()=>{globalThis.__citySave=true})
-   await page.waitForFunction(()=>globalThis.__cityFile,{timeout:software?240000:60000})
+   if(!software){
+     await page.waitForFunction(target=>globalThis.__cityN>=target,n+(cam.wait||+(process.env.FRAMES||32)),{timeout:90000})
+     if(Date.now()-time<1300)await page.waitForTimeout(1300-(Date.now()-time))
+     await page.evaluate(()=>{globalThis.__citySave=true})
+   }
+   await page.waitForFunction(()=>globalThis.__cityFile,{timeout:software?750000:60000})
    const out=await page.evaluate(()=>{const f=globalThis.__cityFile;globalThis.__cityFile=null;return f})
    if(process.env.FOOTPRINT){
      const footprint=await page.evaluate(()=>globalThis.__streetBytes?.())

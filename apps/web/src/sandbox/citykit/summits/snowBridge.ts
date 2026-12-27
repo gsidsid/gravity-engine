@@ -15,7 +15,7 @@ export function snowBridge(d:Yard) {
 
 // Six flats and a turned lip on the crown. A smooth interpolated
 // normal on a fastener this large reads as a cylinder on approach.
-function locknut(d:Yard,x:number,y:number,z:number,r:number) {
+export function locknut(d:Yard,x:number,y:number,z:number,r:number) {
   d.t.turn(nickel,[x,y,z],[
     [-.36*r,0],[-.36*r,r],[.49*r,r],[.67*r,.82*r],[.67*r,0]
   ],6,[Z,X,Y],0,2*Math.PI,true)

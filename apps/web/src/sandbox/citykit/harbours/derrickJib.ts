@@ -4,14 +4,15 @@ import { interval } from './plan'
 import { coat, pier, seat, web } from '../summits/section'
 import { hood } from '../summits/duct'
 import { warning } from '../summits/copperCast'
+import { lift, upper } from './derrickLift'
 import { armour, blue, brass, carbon, machined, oxide, soot, steps, studs, wear, wheel } from './derrickStock'
 
 const x=-1073,z=-49,t=-1272
 export const jibBoxes=[
-  interval(-1108,-997,-107,-18,320,401),
-  interval(-1338,-1044,-64,-34,355,398),
-  interval(t-17,t+17,z-14,z+14,345,371),
-  interval(t-8,t+8,z-3,z+3,206,358),
+  interval(-1108,-997,-107,-18,upper+320,upper+401),
+  interval(-1338,-1044,-64,-34,upper+355,upper+398),
+  interval(t-17,t+17,z-14,z+14,upper+345,upper+371),
+  interval(t-8,t+8,z-3,z+3,206,upper+358),
   interval(t-12,t+13,z-8,z+8,176,218),
 ]
 
@@ -69,14 +70,14 @@ function arm(d:Yard) {
   warning(d,-1328.34,z+8.72,385.54,7.63,.93)
 }
 
-function tackle(d:Yard) {
-  seat(d,wear,[t-15.82,t+15.82,354.73,362.84,z-12.36,z+12.36],2.63)
-  coat(d,oxide,[t-12.64,t+12.64,346.51,356.84,z-7.74,z+7.74],2.13)
-  hood(d,t,352.63,z+7.74,13.64)
+function tackle(d:Yard,top:Yard) {
+  seat(top,wear,[t-15.82,t+15.82,354.73,362.84,z-12.36,z+12.36],2.63)
+  coat(top,oxide,[t-12.64,t+12.64,346.51,356.84,z-7.74,z+7.74],2.13)
+  hood(top,t,352.63,z+7.74,13.64)
   wheel(d,t,209.13,z,5.38,false,carbon)
   for(const s of [-1,1]){
     const u=t+s*5.34,a=z+s*4.71
-    d.t.pipe(soot,[u,208.62,z],[u,349.78,z],.46,12)
+    d.t.pipe(soot,[u,208.62,z],[u,upper+349.78,z],.46,12)
     coat(d,brass,[t-8.22,t+8.22,201.23,216.31,a-1.13,a+1.13],2.63)
     if(d.mid)d.t.pipe(machined,[t,209.13,a],[t,209.13,a+s*2.1],3.42,steps(d))
   }
@@ -90,7 +91,8 @@ function tackle(d:Yard) {
 }
 
 export function jib(d:Yard) {
-  pedestal(d)
-  arm(d)
-  tackle(d)
+  const top=lift(d,upper)
+  pedestal(top)
+  arm(top)
+  tackle(d,top)
 }

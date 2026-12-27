@@ -1,6 +1,8 @@
 import { metal } from '../../port/metalwork'
 import type { Coating } from '../../vessel/geometry'
 import { type Yard, sides, ink, zinc, rib } from '../../urban/admiralty/works'
+import { inscription } from '../../urban/estates/front'
+import { alphabet } from '../market/signs'
 import { type Bench, bench } from '../tenants/workbench'
 import { pad, cast, recess, weld } from './armour'
 
@@ -29,6 +31,42 @@ const stops={
 // booth centre, so the two service faces share the same belt and jamb cuts.
 type Route='RETURN'|'DISPATCH'|'LOAD'|'LOCKERS'
 const counters={RETURN:'BAG RETURN',DISPATCH:'BAG DROP',LOAD:'TRANSFER',LOCKERS:'CHECK IN'}
+
+// The station signs use the same heavy channel type as the terminal.
+// Press both faces from the same die. The back of the zinc enters the
+// panel by 17 mm and the diffuser projects 62 mm, even on approach.
+function header(b:Bench,word:string,stock:Coating,y:number,z:number) {
+  const {t,g,at,view:[n,u]}=b
+  const face:typeof t.face=(points,m,[a,h,r])=>
+    t.face(points.map(([i,j,k])=>at(i,j,k)),m,[a*u[0]+r*n[0],h,a*u[2]+r*n[2]])
+  const die:typeof t=Object.create(t,{face:{value:face}})
+  const press:typeof g=Object.create(g,{g:{value:die}})
+  inscription(press,word,[0,y,z+.024],5.83,.524,stock,true,true,.038)
+}
+
+// Retain the fine stencil and its numeric glyphs on the equipment.
+// The ordinary shop stamp stands only 2.4 mm off the bed. Give these
+// aprons machined metal returns and a separate, raised reading surface.
+function nameplates(b:Bench):Bench['stamp'] {
+  const {at,t,view:[n,u]}=b
+  return (word,stock,x,y,z,height)=>{
+    if(!b.lod&&height<.4)return
+    const size=height/8,depth=Math.min(.059,Math.max(.01,.108*height))
+    for(let i=0;i<word.length;i++){
+      const a=x+(i-(word.length-1)*.5)*size*7.1
+      for(const {rim,start,end} of alphabet[word[i]]??[]){
+        const layer=(r:number)=>rim.map(([h,k])=>at(a+h*size,y+k*size,z+r))
+        const face=layer(depth),back=layer(-.004)
+        t.face(face,stock,n)
+        for(let j=0;j<4;j++){
+          if(j===1&&!end||j===3&&!start)continue
+          const k=(j+1)%4,dx=rim[k][0]-rim[j][0],dy=rim[k][1]-rim[j][1]
+          t.face([face[j],face[k],back[k],back[j]],dx>0?cast:weld,[dy*u[0],-dx,dy*u[2]])
+        }
+      }
+    }
+  }
+}
 
 // Soft case and hard flight case. The ticket wraps the forward corner of
 // the webbing. Both feet of the handle are let into the shell.
@@ -312,7 +350,7 @@ function delivery(d:Yard,b:Bench,route:Route) {
   pan(d.service,0,3.414,3.369,5.821,1.162,2.091,.243)
   pan(ink,0,3.609,4.426,6.566,.742,.23,.129)
   box(d.light,0,2.925,4.422,4.763,.073,.131)
-  stamp(route,d.light,0,3.614,4.541,.468)
+  header(b,route,d.light,3.614,4.541)
   if(route==='LOCKERS')lockers(d,b)
   else belt(d,b,route)
 }
@@ -777,7 +815,7 @@ function claims(d:Yard,b:Bench) {
 }
 
 function counter(d:Yard,b:Bench,s:number,route:Route) {
-  const {box,pan,stamp,at,t,lod,fine}=b
+  const {box,pan,at,t,lod,fine}=b
   // Real setback between the edge of the hood and the glazing. The
   // sill and the light shelf both return to the pressure bulkhead.
   pan(ink,0,2.267,3.213,6.447,2.933,.342,.271)
@@ -793,7 +831,7 @@ function counter(d:Yard,b:Bench,s:number,route:Route) {
   }
   pan(d.service,0,3.751,3.915,6.861,.87,1.608,.272)
   pan(ink,0,3.769,4.718,6.372,.656,.161,.13)
-  stamp(counters[route],d.light,0,3.772,4.7985,.455)
+  header(b,counters[route],d.light,3.772,4.7985)
   box(d.light,0,4.228,4.874,7.092,.144,.057)
   if(route==='LOAD')transfer(d,b)
   else if(route==='LOCKERS') {
@@ -997,7 +1035,11 @@ function cap(d:Yard,x:number,z:number,s:number) {
 export function dispatchBooth(d:Yard,s:number,z:number) {
   const x=s*24.815
   const route:Route=s<0?(z<230?'DISPATCH':'RETURN'):(z<230?'LOAD':'LOCKERS')
-  const wall=(a:number,c:number)=>bench(d.g,d.theme,d.lod,[x,0,z],[a,0,c])
+  const wall=(a:number,c:number)=>{
+    const b=bench(d.g,d.theme,d.lod,[x,0,z],[a,0,c])
+    b.stamp=nameplates(b)
+    return b
+  }
   pad(d,x,z,8.533,9.024,0,.438,.779,rib,.101)
   // Shorten the centre of the booth on both ends. The front recess
   // receives the desk and the deeper rear notch houses the baggage bed.
