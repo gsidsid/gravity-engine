@@ -37,6 +37,8 @@ export type Capital = {
   /** Each contiguous group has one surveyed interchange. */
   districts?: [line:number,first:number,count:number,station:number,purpose:number,mode:number][]
   /** Outward and inward blocks, line mode, outward purpose, survey in ASL metres. */
+  /** Sample i is 32*(i+1) metres beyond the outer P1 station wall. */
+  arterial?: [obstruction:number,ground:number,free:number][]
   trunks?: [from:number,to:number,mode:number,purpose:number,profile:[rail:number,ground:number,free:number][]][]
   houses: Address[]
   frontage?:number[]

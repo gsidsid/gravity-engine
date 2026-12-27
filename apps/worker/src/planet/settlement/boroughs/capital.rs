@@ -4,6 +4,7 @@
 //! Outer streets issue a shared, bounded earthworks plan for flight and terrain.
 mod galleries;
 mod gate;
+mod gateway;
 pub(super) use gate::{approaches, low_ground};
 pub(in crate::planet::settlement) use gate::footprint;
 mod inner;
@@ -38,6 +39,9 @@ pub(super) struct Capital {
     // the guideway [ASL running face, ground, free for a support].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     trunks: Vec<(usize, usize, usize, usize, Vec<[i32; 3]>)>,
+    // A1 survey every 32 m beyond P1 [obstruction ASL, ground, free].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    arterial: Vec<[i32; 3]>,
     // Ward index and the local metre offsets of each tower supporting
     // a suspended upper street. Unsuspended blocks have a full basement.
     bearings: Vec<[i32; 3]>,
@@ -394,7 +398,8 @@ pub(super) fn build(
     province::build(site, &plan, &lib, land, grid, street)?;
     let terraces = site.benches(land.planet.definition().relief_m);
     motorways::build(&mut site.town, land, key, terraces)?;
-    province::outward::survey(&mut site.town, land)
+    province::outward::survey(&mut site.town, land)?;
+    gateway::survey(&mut site.town, land)
 }
 
 // Transmit a compact immutable drawing of the civil works to the ground
