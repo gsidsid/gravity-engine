@@ -3,8 +3,6 @@ import { grown, natives, spread } from '../genesis/natives.ts'
 import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { plots, type Plot } from '../simulation/stations.ts'
 import { frost } from './frost.ts'
-import { meadows } from '../genesis/sward.ts'
-import { child, root } from '../genesis/exact.ts'
 import { reading } from './reading.ts'
 import { drying } from './sere.ts'
 import {
@@ -15,7 +13,6 @@ import {
   lattice,
   random,
   smooth,
-  sowing,
   sown,
   parched,
   floored,
@@ -588,8 +585,6 @@ function banks(data: LandData) {
   const frosted = frost(data)
   const land = (x: number, z: number) => elevation(data, x, z)
   const field = lattice(data.seed ^ 0xa381)
-  // The blades near the eye stand tall in the same drifts, see genesis/pasture.ts.
-  const meadow = data.globe ? meadows(child(root(sowing(data) >>> 0), 72)) : () => 0
   const pitch = 1.48
   /** Cells that start in square `k`, along one axis. */
   const first = (k: number) => Math.ceil((k * bedSide) / pitch)
@@ -612,11 +607,9 @@ function banks(data: LandData) {
         const density = smooth((streak - 0.284) * 2.68)
         const vitality = smooth(green * 2.47) * (1 - smooth((h - 1430) / 341)) * (1 - clamp(rock))
         // Clumps crowd in patches with open ground between, large ones in the middle.
-        const wooded = smooth((read.cover(1) - 0.15) / 0.4)
-        const tall = vitality * (1 - wooded) * meadow(east, south, 0.7 * smooth(read.depth() / 0.3), read.moist(), read.kelvin())
-        if (seed() > Math.max(1.4 * vitality * density * density, 1.3 * tall)) continue
+        if (seed() > 1.4 * vitality * density * density) continue
         if (seeded(data.seed, east, south) < Math.max(barren(data, east, south, read.cover(7)), frosted(read, land, east, south))) continue
-        const height = Math.max(0.184 + 0.386 * density, 0.78 * tall) * (0.72 + 0.588 * seed())
+        const height = (0.184 + 0.386 * density) * (0.72 + 0.588 * seed())
         // The shader reads how dry it stands from the fraction of its kind.
         const straw = 0.4 * strawy(read)
         list.push(east, h, south, height, read.at.s, read.at.t, seed(), (seed() < 0.34 ? 9 : 8) + straw)

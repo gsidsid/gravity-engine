@@ -289,6 +289,8 @@ void main(){
 #endif
   // Taken before the colour of the soil gets the name.
   float gritty=soil.z;
+  // Iron and paleness of what the generator laid here.
+  vec2 ore_=soil.xy;
   sown=uint(landed);
   vec3 n=normalize(side.xyz);
   float range=length(eye);
@@ -329,7 +331,9 @@ void main(){
   form.full=1.;
   Rift rift=Rift(0.,vec3(0.),vec2(0.),1.,1.,0.);
   vec2 downhill=vec2(dot(n.xz,home.turn),dot(n.xz,vec2(-home.turn.y,home.turn.x)))/n.y;
-  if(oldIce>.02&&footing<4.)rift=riftAt(home,downhill,v,n,oldIce*strained(home.p,length(downhill),side.w),footing);
+  // Ice that thins out over rock has no depth to crack.
+  float thick_=smoothstep(.5,.92,oldIce);
+  if(thick_>.02&&footing<4.)rift=riftAt(home,downhill,v,n,thick_*strained(home.p,length(downhill),side.w),footing);
   vec2 lie=vec2(0.),bulk=vec2(0.),grain=vec2(0.),fleck=vec2(0.),ragged=vec2(0.);
   // Lumps with sharp dark seams, as grass that grows in tufts has.
   float tufted=0.;
@@ -478,8 +482,9 @@ void main(){
   stone*=mix(vec3(.94,.98,1.04),vec3(1.06,.99,.9),rust);
   stone*=.86+.28*broad.w;
 #ifdef GLOBE
-  // Ledges in a slope are low and old: sun and lichen have bleached them.
-  stone=mix(stone,mix(rockHigh,vec3(.47,.44,.39),.6)*(.62+.6*tone),.7*max(gentle,sere_)*(1.-.6*sat(1.4*biome.w)));
+  // Ledges in a slope are low and old: sun and lichen have bleached them, and dust
+  // from the plain below keeps them near its colour.
+  stone=mix(stone,mix(rockHigh,vec3(.47,.42,.35),.55)*(.5+.5*tone),.75*max(gentle,sere_)*(1.-.6*sat(1.4*biome.w)));
 #endif
 
   // Loose stones run down the slope in bands, coarse beside fine.
@@ -565,7 +570,7 @@ void main(){
   float worn=supply>.02?sat(living)*(1.-smoothstep(.25,.6,supply))*(1.-smoothstep(.05,.3,footing)):0.;
 #ifdef GLOBE
   // Under the snow of a glacier is more ice, however steep it is.
-  float firm=smoothstep(.45,.85,lasting.y)*(1.-smoothstep(.55,.75,grade));
+  float firm=smoothstep(.45,.85,lasting.y)*(1.-smoothstep(.3,.5,grade+.12*(mid.z-.5)));
 #else
   const float firm=0.;
 #endif
@@ -736,12 +741,16 @@ void main(){
   if(raw>.01){
     // Linear colours. Fresh glass is black and bluish, clinker brown, and hot
     // cinders rusted red. With the years all of it goes grey, then green.
-    float old=smoothstep(.03,.2,soil.y),rusty=smoothstep(.3,.8,soil.x);
+    float old=smoothstep(.03,.2,ore_.y),rusty=smoothstep(.25,.85,ore_.x+(.3*(broad.w-.5)+.35*(mid.w-.5)+.22*fleck.x)*sat(4.*ore_.x*(1.-ore_.x)));
     float ashy=smoothstep(.3,.7,fired.z+.5*(mid.w-.5)*step(.01,fired.z)),block=smoothstep(.38,.6,fired.y+.25*(broad.w-.5)+.2*fleck.x);
+    vec3 rills=vec3(0.);
+    if(ashy>.01)rills=ashy*rillsAt(home.p,downhill,footing);
+    // Red cinders slid down among the black ones.
+    rusty=sat(rusty+(.12+1.6*rusty*(1.-rusty)+.3*rusty)*rills.x);
     vec3 skin_=mix(vec3(.026,.0265,.029),vec3(.058,.054,.049),old);
     vec3 clinker=mix(vec3(.037,.031,.028),vec3(.082,.066,.053),old);
     // Glass in old cinders turns to yellow and brown clay, more in some places.
-    vec3 cinder=mix(vec3(.025,.0245,.026),mix(vec3(.082,.07,.058),vec3(.15,.1,.052),sat(.25+7.*(soil.y-.11)+.25*fleck.y+.5*(broad.z-.5)+.5*(mid.y-.5)+.6*(fine.y-.5))),old);
+    vec3 cinder=mix(vec3(.025,.0245,.026),mix(vec3(.082,.07,.058),vec3(.15,.1,.052),sat(.25+7.*(ore_.y-.11)+.25*fleck.y+.5*(broad.z-.5)+.5*(mid.y-.5)+.6*(fine.y-.5))),old);
     Bed o=level();o.whole=1.;vec3 tone_=vec3(0.);
     if(ashy<.99){
       Bed a=level(),b=level();
@@ -751,10 +760,10 @@ void main(){
     }
     if(ashy>.01){
       Bed c=cinderAt(home.p,.5+.6*(broad.w-.5)+.5*(mid.w-.5),footing,vHome,sunHome);
-      c.tone*=cinder;c.whole=ashy;o=laid(o,c);
+      c.tone*=cinder*max(.3,1.+.6*rills.x);c.lean-=.42*rills.yz;c.open*=1.+.4*min(0.,rills.x);c.whole=ashy;o=laid(o,c);
     }
     // Washed furrows and the backs between them keep their own shade.
-    tone_=o.tone*mix(1.,mix(1.3,.72,smoothstep(.05,.2,soil.y)),ashy*old);
+    tone_=o.tone*mix(1.,mix(1.3,.72,smoothstep(.05,.2,ore_.y)),ashy*old);
     // Where cinders lie thin on a slope, the layers of the pile show.
     float beds_=smoothstep(.02,.12,fired.z)*(1.-smoothstep(.86,.97,fired.z+.14*(mid.w-.5)))*smoothstep(.1,.24,grade);
     // Fans of loose cinders bury them in places.
@@ -766,8 +775,8 @@ void main(){
       o.open*=1.+.45*beds_*min(0.,beds.w);
     }
     float bright=dot(tone_,vec3(.33));
-    tone_=mix(tone_,bright*vec3(3.4,1.12,.62)*1.25,rusty*(.55+.45*ashy)*(1.-.6*beds_));
-    tone_=mix(tone_,vec3(.19,.165,.125)*(.4+1.1*fine.z),.7*smoothstep(.26,.5,soil.y+.2*(mid.z-.5)));
+    tone_=mix(tone_,bright*mix(vec3(2.2,1.02,.76),vec3(2.9,1.05,.6),sat(.5+.9*(broad.z-.5)+1.1*(mid.y-.5)+.6*rills.x)),rusty*(.5+.35*ashy)*(1.-.6*beds_));
+    tone_=mix(tone_,vec3(.19,.165,.125)*(.4+1.1*fine.z),.7*smoothstep(.26,.5,ore_.y+.2*(mid.z-.5)));
     // Lichen takes the first hold, in pale crusts on the high parts.
     float crust_=0.;
     if(old>0.){
@@ -876,7 +885,7 @@ void main(){
   sandy=smoothstep(.3,.62,dry.y+.5*(mid.w-.5)+.35*(fine.z-.5)+.25*fleck.x)*(1.-smoothstep(9.,14.,rise));
   strand=(1.-smoothstep(-.1,1.8,rise+1.1*(fine.z-.5)+.7*(mid.z-.5)))*(1.-sandy);
 #ifdef GLOBE
-  ground=mix(ground,mix(vec3(.075,.075,.077),vec3(.17,.14,.1),smoothstep(.08,.2,soil.y)),.8*strand);
+  ground=mix(ground,mix(vec3(.075,.075,.077),vec3(.17,.14,.1),smoothstep(.08,.2,ore_.y)),.8*strand);
 #else
   ground=mix(ground,vec3(.17,.14,.1),.8*strand);
 #endif
@@ -910,7 +919,7 @@ void main(){
     grains=mix(grains,vec3(.15,.115,.075),.75*sat(wrack)*smoothstep(.55,.68,loose+.35*(mid.z-.5)));
 #ifdef GLOBE
     // Lava ground by the waves makes black sand, with a few pale shells in it.
-    float black=1.-smoothstep(.08,.2,soil.y+.05*(mid.z-.5));
+    float black=1.-smoothstep(.08,.2,ore_.y+.05*(mid.z-.5));
     grains*=mix(vec3(1.),vec3(.3,.31,.33)*(.9+.35*speck.y),black);
 #endif
     ground=mix(ground,grains,sandy);living*=1.-sandy;
@@ -991,6 +1000,19 @@ void main(){
     ground=mix(ground,mix(vec3(.27,.36,.41),vec3(.62,.72,.76),tone),ice*.5);
   }
   ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow*(1.-.35*lip));
+  // A glacier that breaks off shows its inside: old snow in layers of about two
+  // metres, each with the dust of its summer on top.
+  float cliff=thick_*smoothstep(.12,.3,grade)*(1.-snow);
+  if(cliff>.01){
+    float at=(p.y+2.5*swell(home.p/170.).x+.35*swell(home.p/9.).y)/1.9,year=floor(at),in_=at-year,much=fract(sin(year*12.9898)*43758.5453);
+    float thin=max(footing/1.9,1e-3)*max(.3,sqrt(1.-n.y*n.y)),width=max(.03+.09*much*much,1.2*thin);
+    float line=(1.-smoothstep(width*.3,width,in_))*min(1.,(.03+.09*much*much)/width);
+    float sheet_=(scattered(vec2(at*.37,.31+.004*(p.x+p.z)),vec2(thin*.37,0.),vec2(0.,thin*.1)).z-.5)*(1.-smoothstep(.05,.2,thin));
+    float fresh=sat(.35+1.6*(broad.w-.5)+1.2*(mid.z-.5)+.9*sheet_);
+    vec3 wall_=mix(vec3(.72,.76,.78),vec3(.33,.52,.59),fresh)*(.86+.28*mid.z)*mix(1.,.8+.4*fine.z,near);
+    ground=mix(ground,mix(wall_,vec3(.36,.35,.33),line*(.15+.6*much*much)),cliff);
+    rock*=1.-cliff;living*=1.-cliff;scree*=1.-cliff;
+  }
   // Where the wind has swept old ice bare, thin tongues of snow still lie on it.
   float blue=0.,iceRough=.3;vec2 iceLean=vec2(0.);vec3 iceTone=vec3(0.);
   if(clear>-.12){

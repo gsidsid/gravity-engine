@@ -70,13 +70,11 @@ export const ranges = {
 export const longest = 1.4,
   widest = 0.03
 
-/** What the grass of a world grows from. */
-export const turfKey = (world: number) => child(root(world), 72)
 const cache = new Map<number, { key: Key; turf: sward.Turf; from: litter.Shedder[] }>()
 function flora(world: number) {
   let f = cache.get(world)
   if (!f) {
-    const key = turfKey(world)
+    const key = child(root(world), 72)
     const share = [0.12, 0.08, 0.2, 0.6]
     f = {
       key,
