@@ -44,7 +44,9 @@ A new package or profile also needs a place in the coverage map and in `tools/va
 
 - Test on your own machine first. Start a run only for what it cannot do.
 - Take the smallest run that answers your question, and have one at a time for each thread of work. Cancel it if you no longer need the answer. Cancel only your own.
-- A branch keeps its own copy of the workflows. An older copy may still start runs on a push, so merge `origin/main` into the branch and take the files in `.github/workflows` from there before you push again.
+- A newer run of the same workflow on a branch stops the older one. On a shared branch that may be somebody else's, so look first: `gh run list --branch work/TASK`.
+- A branch keeps its own copy of the workflows, and a push starts whatever that copy says. Before you push again, merge `origin/main` into the branch, take its files in `.github/workflows` and delete those that `main` lacks. `grep -nE '^ +(push|pull_request|schedule):' .github/workflows/*` must find nothing.
+- GitHub starts a workflow by hand only if `main` has a file of that name. For a run of your own, change an existing one on your branch, such as `tour.yml`, and start it with `--ref work/TASK`.
 
 If your machine cannot run steps 2 and 3, let GitHub do both, and name the branch that yours goes into. Leave out `-f` to compare with `main`:
 
