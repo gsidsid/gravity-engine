@@ -374,7 +374,8 @@ pub(super) fn build(
     let lib = leases::read()?;
     inner::build(site, &plan, key, &lib, land, grid, street)?;
     province::build(site, &plan, &lib, land, grid, street)?;
-    motorways::build(&mut site.town, land)
+    let terraces = site.benches(land.planet.definition().relief_m);
+    motorways::build(&mut site.town, land, key, terraces)
 }
 
 // Transmit a compact immutable drawing of the civil works to the ground

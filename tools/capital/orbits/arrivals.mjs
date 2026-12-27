@@ -91,12 +91,18 @@ for(const [theme,survey] of Object.entries(limit))for(const lod of [0,1,2]){
   }
   // All six upper landing noses and both operating car sills must be
   // exactly present. No avatar-size approximation of a working deck.
+  const sill=[]
   for(const x of [-shaftAxis,shaftAxis]){
-    for(const y of levels)assert.ok(parts.some(t=>Math.abs(t.high[1]-y)<1e-6&&Math.abs(t.high[2]-143.928)<1e-6&&t.low[0]<x-5&&t.high[0]>x+5),'landing')
-    assert.ok(parts.some(t=>Math.abs(t.high[1]-levels[loaded(x)])<1e-6&&t.low[2]===144&&t.high[2]===152&&t.low[0]<x-4&&t.high[0]>x+4),'car sill')
+    for(const y of levels){
+      const deck=(t)=>Math.abs(t.high[1]-y)<1e-6&&t.low[0]<x-5&&t.high[0]>x+5
+      const casting=parts.find(t=>deck(t)&&Math.abs(t.high[2]-143.798)<1e-6)
+      const lip=parts.find(t=>deck(t)&&Math.abs(t.high[2]-143.928)<1e-6)
+      if(!lip||!casting||Math.abs(lip.low[2]-casting.high[2])>1e-6)sill.push({x,y,lip:!!lip,casting:!!casting})
+    }
+    if(!parts.some(t=>Math.abs(t.high[1]-levels[loaded(x)])<1e-6&&t.low[2]===144&&t.high[2]===152&&t.low[0]<x-4&&t.high[0]>x+4))sill.push({x,car:true})
   }
   const loose=detached.map(P=>[P.length,pretty(P[0])])
-  const errors={travel,access,bad,buried,roof,overlap,loose}
+  const errors={travel,access,sill,bad,buried,roof,overlap,loose}
   const count=Object.fromEntries(Object.entries(errors).map(([k,v])=>[k,v.length]))
   console.log(theme,lod,'gallery windows',rooms.length,'added triangles',idx.length/3,'total hall',h.g.idx.length/3,JSON.stringify(count))
   for(const [k,v] of Object.entries(errors))if(v.length){

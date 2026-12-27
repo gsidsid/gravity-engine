@@ -4,6 +4,7 @@
 //! Every pylon foot stands on a reserved return of a real street wall.
 use super::{Land, Rect, Town};
 
+mod clearance;
 mod survey;
 use survey::{Offer, offers};
 
@@ -194,7 +195,13 @@ fn record(t: &mut Town, rows: Road) {
     t.capital.motorways.push(rows);
 }
 
-pub(super) fn build(town: &mut Town, land: &mut Land<'_>) -> Result<(), String> {
+pub(super) fn build(
+    town: &mut Town,
+    land: &mut Land<'_>,
+    key: super::WorldKey,
+    benches: Vec<[i32; 7]>,
+) -> Result<(), String> {
+    let mut surface = clearance::Approach::new(key, land, benches)?;
     // At least 1,454 m per accepted corridor. Concentrate elevated
     // traffic on the two interchange belts and the principal feeders.
     // Sweeping a 5 km oblique road and its shoulders through the 128 m
@@ -293,6 +300,11 @@ pub(super) fn build(town: &mut Town, land: &mut Land<'_>) -> Result<(), String> 
         // before buying a span. No motorway modifies the terrain.
         if !survey::clear(land, wards, a, n, level)?
             || pair && !survey::clear(land, wards, b, n, level)?
+        {
+            continue;
+        }
+        if !surface.fits(wards, &outward)
+            || returning.as_ref().is_some_and(|road| !surface.fits(wards, road))
         {
             continue;
         }

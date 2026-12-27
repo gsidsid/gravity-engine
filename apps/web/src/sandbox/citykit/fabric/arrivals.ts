@@ -43,8 +43,10 @@ function well(d: Yard, x: number, floor: number) {
   }
   for (const y of landings) {
     const here = y===floor
-    box(cast,x,y-.406,142.078,12.632,.812,3.5)
-    box(zinc,x,y-.153,143.863,10.845,.204,.13)
+    // The tread and its support meet at z=143.798. Their upper faces
+    // share an edge at floor level; wheels see no step into the car.
+    box(cast,x,y-.406,142.063,12.632,.812,3.47)
+    box(zinc,x,y-.102,143.863,10.845,.204,.13)
     slab(d,[x,y+2.139,9.647,4.967,.632],142.123,142.521,lip,.119)
     slab(d,[x,y+2.069,8.595,4.177,.425],142.364,142.695,ink,.073)
     for (const s of sides)
