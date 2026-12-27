@@ -554,7 +554,7 @@ export function* stands(
     previous = '',
     below = false,
     lightDirty = false
-  const clumps = inView(undergrowth(data, !hire), bedSide, clumpReach)
+  const clumps = inView(undergrowth(data, !hire, !turf), bedSide, clumpReach)
   /** Plants that are on their way, and where the camera is meanwhile. */
   let planting: ReturnType<typeof plant> | undefined
   const here = { x: 0, y: 0, z: 0 }

@@ -40,6 +40,7 @@ import {
   type Plot,
   type Strewn,
 } from './pasture'
+import { afar } from './afar'
 import { buriedGLSL, canopyGLSL, canopyOf, canopyUniforms } from '../light/canopy'
 import { bladesGLSL } from './kinds'
 import { grown, natives, organs } from './natives'
@@ -65,6 +66,24 @@ uniform vec3 extent;
 uniform highp sampler2D table;
 varying vec3 lawnEye;
 // Height of the drawn ground, and where the site's light map is read there.
+#ifdef AFAR
+// Side of a plot, where its ring starts and is full, and the width of a pixel
+// one metre away. Then the same two distances for the next ring.
+uniform vec4 ring;
+uniform vec2 ringNext;
+// First place in the table, and its entries per metre, east and south.
+uniform vec4 grid;
+vec2 plotAt(vec2 e){return e*(ring.x+1.)-.5;}
+vec3 groundAt(vec2 xz,vec2 tile){
+  vec3 point=vec3(xz.x,-2e4,xz.y);
+  vec2 q=clamp((xz-grid.xy)*grid.zw,0.,float(textureSize(table,0).x)-1.001),i=floor(q);
+  q-=i;
+  return vec3(rooted(point,point+site).y,
+    mix(texelFetch(table,ivec2(i.x,0),0).x,texelFetch(table,ivec2(i.x+1.,0),0).x,q.x),
+    mix(texelFetch(table,ivec2(i.y,0),0).y,texelFetch(table,ivec2(i.y+1.,0),0).y,q.y));
+}
+#else
+vec2 plotAt(vec2 e){return e*${f(span + 1)}-.5;}
 // The table has the samples of each plot, and wraps round.
 vec3 groundAt(vec2 xz,vec2 tile){
   ivec2 first=((ivec2(floor(tile/SPAN+.5))%WRAP)+WRAP)%WRAP*EACH;
@@ -77,7 +96,7 @@ vec3 groundAt(vec2 xz,vec2 tile){
   g.x=rooted(point,point+site).y;
   return g;
 }
-vec2 plotAt(vec2 e){return e*${f(span + 1)}-.5;}
+#endif
 void lit(vec3 p,vec2 grid){
   lawnEye=cameraPosition-p-site;
   illuminate(p,grid);
@@ -97,7 +116,8 @@ const shared = splice('#define CLOSE_GROWTH\n' + lighting + planting, [
   ['vec3 p=(world*vec4(local,1.)).xyz;', 'vec3 p=local+site;'],
 ])
 
-export const bladeVertex =
+const bladesOf = (far: boolean) =>
+  (far ? '#define AFAR\n' : '') +
   shared +
   airflowGLSL +
   canopyGLSL +
@@ -120,19 +140,41 @@ void main(){
   // outside even the unfaded share, with room for rounding in pow().
   vec2 flatEye=cameraPosition.xz-(tile+foot)-site.xz;
   float flatSq=dot(flatEye,flatEye),rank=rest.x*sown;
+#ifdef AFAR
+  if(flatSq*rank>ring.y*ring.y*1.01||flatSq>ringNext.y*ringNext.y){
+    gl_Position=vec4(2.,2.,2.,1.);return;
+  }
+#else
   if(flatSq*rank>${f(thinning.most * thinning.from ** 2 + 0.001)}||flatSq>${f(thinning.reach ** 2 + 1)}){
     gl_Position=vec4(2.,2.,2.,1.);return;
   }
+#endif
   vec3 lie=groundAt(tile+foot,tile);
   vec3 base=vec3(tile.x+foot.x,lie.x,tile.y+foot.y);
   float range=length(cameraPosition-base-site);
   // Blades leave by rank and the others widen, as far as single ones show.
+#ifdef AFAR
+  if(lie.x<-1e4){gl_Position=vec4(2.,2.,2.,1.);return;}
+  float share=min(1.,pow(ring.y/max(range,.001),2.));
+  float stays=share*smoothstep(ring.y,ring.z,range)*(1.-smoothstep(ringNext.x,ringNext.y,range));
+#else
   float share=${f(thinning.most)}*min(1.,pow(${f(thinning.from)}/max(range,.001),2.));
   float stays=share*(1.-smoothstep(${f(thinning.reach * 0.6)},${f(thinning.reach)},range));
+#endif
   float here=sat((stays-rank)/(.25*stays+1e-6));
   if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+#ifdef AFAR
+  // As wide as the blades nearby have become, and never less than a pixel. One
+  // that is no taller than a pixel is the colour of the ground.
+  float grain=ring.w*range;
+  float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here)*${f(12 ** 0.16)};
+  here*=smoothstep(1.,3.,size/grain);
+  if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  float wide=max(turn.y*turn.y*${f(widest)}*12.,1.6*grain)*here;
+#else
   float swell=min(12.,2.24*pow(${f(thinning.most)}/share,.75));
   float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here)*pow(swell,.16),wide=turn.y*turn.y*${f(widest)}*swell*here;
+#endif
   float way=6.2831853*turn.z;
   vec2 ahead=vec2(cos(way),sin(way))*size;
   float rise=groundAt(base.xz+ahead,tile).x-base.y;
@@ -202,6 +244,9 @@ void main(){
   gl_Position=worldViewProjection*vec4(local-vec3(tile.x,0.,tile.y),1.);
 }
 `.replace('attribute vec3 position;', 'attribute vec3 position;\n' + ground)
+export const bladeVertex = bladesOf(false)
+/** Blades of the wide plots past the lawn, see `afar.ts`. */
+export const farVertex = bladesOf(true)
 // The worker stores linear reflectance. Match the display-space pigments
 // of bracken and its two-sided sunlight, wet sheen and cooler sky fill.
 const forward = String.raw`
@@ -701,7 +746,7 @@ export function lawn(
           'extent',
           'site',
           ...canopyUniforms,
-          ...(air ? ['sown', ...airUniforms] : []),
+          ...(air ? ['sown', 'ring', 'ringNext', 'grid', ...airUniforms] : []),
         ],
         samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'table'],
       },
@@ -730,7 +775,24 @@ export function lawn(
     ['place', 'facing', 'ink', 'trim'],
     false,
   )
-  const materials = [...bladed, litter]
+  const fields = afar({
+    root,
+    material: (k) =>
+      make(
+        'Lawn afar ' + k,
+        farVertex,
+        blades,
+        ['position', 'place', 'turn', 'form', 'rest'],
+        true,
+      ).setFloat('sown', 1),
+    world,
+    sample: at,
+    height: level,
+    room: (x, z) => clearance(data, x, z, true),
+    grid: [axis, down],
+    chart: chartU,
+  })
+  const materials = [...bladed, litter, ...fields.materials]
   // One strip for each number of steps, which narrows to a point.
   const strips = levels.map(({ rows }) => {
     const positions: number[] = [],
@@ -803,11 +865,11 @@ export function lawn(
   function pump() {
     while (waiting.size < flying && wanted.length) wanted.shift()!.go()
   }
-  const sample = (x0: number, z0: number, side: number) => {
-    const g = new Float32Array((steps + 1) ** 2 * channels)
-    for (let j = 0; j <= steps; j++)
-      for (let i = 0; i <= steps; i++)
-        at(x0 + (i * side) / steps, z0 + (j * side) / steps, g, (j * (steps + 1) + i) * channels)
+  const sample = (x0: number, z0: number, side: number, n = steps) => {
+    const g = new Float32Array((n + 1) ** 2 * channels)
+    for (let j = 0; j <= n; j++)
+      for (let i = 0; i <= n; i++)
+        at(x0 + (i * side) / n, z0 + (j * side) / n, g, (j * (n + 1) + i) * channels)
     return g
   }
 
@@ -995,7 +1057,7 @@ export function lawn(
     if (reach) {
       const air = airflowOf(scene)
       const snow = canopyOf(scene)
-      for (const m of materials) {
+      for (const m of [...bladed, litter]) {
         m.setVector3('site', root.position)
         snow.bind(m)
       }
@@ -1101,6 +1163,15 @@ export function lawn(
         stats.triangles += p.still.tris
       }
     }
+    wanted.push(
+      ...fields.update(x, y, z, !paved, (task, done) => {
+        const id = turn++
+        ask({ afar: { ...task, id } }, id, ({ plot }) => done(plot!))
+      }),
+    )
+    stats.draws += fields.stats.draws
+    stats.triangles += fields.stats.blades
+    stats.bytes += fields.stats.bytes
     // The chart follows in whole squares, and wraps round in its texture.
     const surveying = !paved && above < 500
     chartAt.set(x, z, surveying ? 1 : 0, above)
@@ -1124,8 +1195,12 @@ export function lawn(
                 squares[slot] = key
                 const id = turn++
                 draw(u, v + scale * wide, new Uint8Array(block * block * 4))
+                // Samples no more than 16 m apart, or woods would lose their edge.
+                const n = Math.max(steps, side / 16)
                 ask(
-                  { survey: { id, world, scale, i, j, ground: sample(i * side, j * side, side) } },
+                  {
+                    survey: { id, world, scale, i, j, n, ground: sample(i * side, j * side, side, n) },
+                  },
                   id,
                   (r) => {
                     if (squares[slot] === key) draw(u, v + scale * wide, r.chart!.pixels)
@@ -1140,7 +1215,7 @@ export function lawn(
     pump()
     stats.plots = plots.size
     stats.waiting = wanted.length
-    stats.whole = !wanted.length && !waiting.size
+    stats.whole = !wanted.length && !waiting.size && fields.stats.whole
   }
   function draw(u: number, v: number, square: Uint8Array) {
     const texture = chart.getInternalTexture()
@@ -1149,7 +1224,7 @@ export function lawn(
   }
   if (import.meta.env?.DEV)
     Object.assign(globalThis, {
-      __lawn: { stats, root, height: level, at },
+      __lawn: { fields, stats, root, height: level, at },
     })
   return {
     materials,
@@ -1163,9 +1238,10 @@ export function lawn(
       worker?.terminate()
       for (const p of plots.values()) clear(p)
       plots.clear()
+      fields.dispose()
       chart.dispose()
       table.dispose()
-      for (const m of materials) m.dispose()
+      for (const m of [...bladed, litter]) m.dispose()
     },
   }
 }
