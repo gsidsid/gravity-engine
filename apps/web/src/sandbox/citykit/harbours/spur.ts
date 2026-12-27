@@ -178,4 +178,3 @@ function customs(d:Yard){
   inspectionBack(d)
 }
 const stress=metal.satin(0x75817a)
-

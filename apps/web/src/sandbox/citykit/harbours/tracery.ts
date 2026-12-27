@@ -63,14 +63,22 @@ export function stack(d:Yard,x:number,z:number,a:number,b:number,w:number,
     const y=a+(i+.5)*h
     const plant=(i+key)%5===0
     const v=z+face*4.13
-    box(plant?cast:d.glass,x,y,v,w-.65,.93*h,1.28)
+    // Behind a positive-facing arcade, keep the opaque wall behind the
+    // *deepest* recess. The old backing passed through every pane.
+    const glazed=!plant&&!back
+    box(plant?cast:glazed?rib:d.glass,x,y,glazed?v-.572:v,w-.65,.93*h,glazed?.906:1.28)
     box(spine,x,y-h*.421,v+face*1.17,w+.5,.202*h,4.13)
-    if(!plant&&i%3!==0)box(i%2?d.dim:lamp,x+(i%2-.5)*w*.23,y+.16*h,v+face*.632,w*.58,.76,.33)
+    if(glazed){
+      // Keep the sill and the large panes when the fine mullions retire.
+      // The window has a continuous bearing at the head and foot.
+      const top=y+.1745*h, bottom=y-.2505*h
+      box(spine,x,top+.047*h,v+.594,w-.86,.105*h,2.141)
+      box(cast,x,bottom-.055*h,v+.388,w-.81,.129*h,2.364)
+      rooms(d,x,y-.038*h,v+1.36,w-3,h*.425,i*17+key)
+      if(i%3!==0)box(i%2?d.dim:lamp,x+(i%2-.5)*w*.23,top+.046*h,v+1.632,w*.58,.48,.216)
+    }else if(!plant&&i%3!==0)box(i%2?d.dim:lamp,x+(i%2-.5)*w*.23,y+.16*h,v+face*.632,w*.58,.76,.33)
     if(!mid)continue
-    if(!back){
-      if(plant)intake(d,x,y+.071*h,v+.66,w-3,h*.647,11)
-      else rooms(d,x,y-.038*h,v+.931,w-3,h*.425,i*17+key)
-    }
+    if(!back&&plant)intake(d,x,y+.071*h,v+.66,w-3,h*.647,11)
     const count=fine?6:3
     for(let j=1;j<count;j++)box(d.lip,x+w*(j/count-.5),y,v+face*.92,.55,.92*h,.89)
     box(d.lip,x,y+.467*h,v+face*.622,w-.42,.84,1.96)
