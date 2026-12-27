@@ -2,6 +2,7 @@ import { type Yard, ink, rib, sides, zinc } from '../../../urban/admiralty/works
 import { metal } from '../../../port/metalwork'
 import { cast, intake, jamb, legend, pad, screw, slab, weld } from '../../fabric/armour'
 import { inland, returnWall } from '../reveal'
+import { paint } from '../sill'
 import type { LocalPad } from './locations'
 import { legs, power } from './turbine'
 
@@ -12,6 +13,99 @@ const nickel=metal.turned(0xabaca0)
 const hot=metal.optic(0xf1bd78)
 const caution=metal.amber(0xb77a39)
 const canvas=metal.cord(0x696158)
+const amber=metal.stripe(0xc29754)
+const step=metal.grate(0x4d5456)
+const way=metal.stripe(0xd4d6bc)
+
+// Airstairs and a low boarding lift are part of the parked tender. Both
+// stay inside its registered +/-18 m envelope in plan. Their guides are
+// outside the hatch clear width and well between the two fan cassettes.
+function airstairs(d:Yard,p:LocalPad) {
+  const {x,y,z}=p,{box,t,mid,fine}=d
+  const sill=4.39,run=.315,rise=sill/25,head=x+8.726,toe=head+24*run
+  const landing=x+7.881
+  box(graphite,landing,y+sill-.193,z,1.692,.363,3.39,.088)
+  box(step,landing,y+sill-.027,z,1.657,.054,3.232)
+  box(rib,toe+.739,y+.049,z,1.488,.114,3.707,.031)
+  for(let j=0;j<24;j++){
+    const u=head+(j+.5)*run,h=(24-j)*rise
+    box(step,u,y+h-.088,z,run-.003,.176,2.893)
+    box(j%6===5?amber:way,u+.117,y+h-.008,z,.069,.03,2.862)
+    if(mid&&j%3===0)for(const s of sides)
+      box(d.fire,u+.155,y+h-.093,z+s*1.143,.037,.041,.331)
+  }
+  for(const s of sides) {
+    const q=z+s*1.421
+    t.beam(graphite,[head-.432,y+4.271,q],[toe-.179,y+.151,q],.267,.352)
+    t.pipe(brush,[x+7.243,y+5.477,q],[head+.081,y+5.477,q],.055,fine?10:6)
+    t.pipe(brush,[head,y+5.477,q],[toe+.157,y+1.175,q],.059,fine?10:6)
+    box(d.lip,landing,y+4.857,q,.124,1.213,.115)
+    box(ink,toe-.085,y+.632,q,.261,1.283,.318,.039)
+    box(d.light,toe-.068,y+1.257,q,.219,.161,.241)
+    for(let i=0;i<=4;i++){
+      const u=head+run*6*i
+      const h=5.477-(u-head)*4.302/(toe+.157-head)
+      box(i%2?d.lip:d.service,u,y+h-.649,q,.133,1.339,.114)
+      if(fine)t.pipe(nickel,[u,y+h-1.252,q],[u,y+h-1.252,q+s*.221],.064,8)
+    }
+    if(mid){
+      t.beam(d.service,[head,y+4.709,q],[toe,y+.478,q],.097,.116)
+      t.pipe(nickel,[head,y+5.023,q],[toe+.064,y+.783,q],.037,8)
+    }
+  }
+}
+
+function boardingLift(d:Yard,p:LocalPad) {
+  const {x,y,z}=p,{box,t,mid,fine}=d
+  const centre=x-9.189
+  pad(d,centre,z,4.217,3.52,y-.021,y+.149,.249,step,.029)
+  box(amber,x-11.158,y+.155,z,.128,.029,2.953)
+  box(graphite,x-7.675,y+4.159,z,1.797,.418,3.718,.124)
+  box(weld,x-7.92,y+4.363,z,1.362,.051,3.414)
+  for(const s of sides) {
+    const q=z+s*1.702, a=x-8.883
+    box(rib,a,y+2.879,q,.863,5.773,.559,.075)
+    box(d.feature,a-.371,y+2.877,q,.237,5.423,.367)
+    box(ink,a-.481,y+2.869,q,.213,5.122,.204)
+    box(d.fire,a-.521,y+5.123,q,.275,.306,.246)
+    box(brush,a-.072,y+.792,q,.973,1.447,.842,.091)
+    box(d.service,centre-.894,y+.367,q-s*.167,2.482,.619,.154)
+    box(weld,x-11.072,y+.737,q-s*.166,.166,1.237,.133)
+    t.pipe(nickel,[x-11.137,y+1.229,q-s*.166],[a,y+1.229,q-s*.166],.053,fine?12:6)
+    t.beam(d.lip,[x-6.334,y+3.783,q],[a,y+3.174,q],.309,.323)
+    if(mid){
+      t.pipe(brush,[a-.552,y+.849,q],[a-.552,y+5.141,q],.112,10)
+      t.pipe(rib,[a-.552,y+.851,q],[a-.552,y+1.965,q],.157,10)
+      box(amber,centre-.943,y+.587,q-s*.238,1.286,.085,.086)
+    }
+    if(fine)for(let j=0;j<4;j++)
+      box(nickel,a-.183,y+1.856+j*.903,q+s*.277,.277,.135,.124,.022)
+  }
+  const wall=returnWall(d,x-8.572,z,-1)
+  slab(wall,[0,y+4.914,3.32,1.047,.116],-.092,.134,graphite,.057)
+  wall.box(d.light,0,y+5.19,.132,2.871,.117,.087)
+  legend(wall,'LIFT',0,y+4.806,.154,2.126,.423,d.alum)
+}
+
+// Both pedestrian paths turn behind the nozzles before crossing in to
+// the doors. All guidance outside the tender is below the 160 mm datum.
+function approach(d:Yard,p:LocalPad) {
+  const {x,y,z}=p
+  for(const s of sides){
+    const u=x+s*19.679
+    const lead=s>0?way:amber
+    paint(d,lead,u,y+.144,z-21.607,.397,43.214)
+    paint(d,lead,x+s*11.421,y+.144,z-43.017,16.117,.397)
+    paint(d,lead,x+s*3.361,y+.145,z-48.429,.397,10.798)
+    paint(d,lead,x+s*(s>0?18.755:15.49),y+.145,z,s>0?2.205:8.748,.397)
+    for(let j=0;j<7;j++){
+      const k=z-3.17-j*5.621
+      paint(d,j%3?lead:d.fire,u+s*.753,y+.152,k,.264,j%3?1.71:2.17)
+    }
+    if(!d.mid)continue
+    for(let j=0;j<5;j++)paint(d,way,u,y+.156,z-1.26-j*.379,2.881,.178)
+  }
+}
 
 function hatch(d:Yard,y:number) {
   const {box,mid,fine}=d
@@ -28,6 +122,14 @@ function hatch(d:Yard,y:number) {
   box(d.light,0,y+8.991,.528,2.64,.161,.17)
   box(ink,0,y+4.13,.295,4.37,.52,1.422,.091)
   box(caution,0,y+4.173,.991,3.877,.194,.13)
+  for(const s of sides){
+    box(rib,s*1.547,y+5.719,.401,.31,.857,.129,.031)
+    box(d.fire,s*1.551,y+5.902,.473,.174,.173,.047)
+    if(!mid)continue
+    box(nickel,s*.143,y+5.658,.487,.071,.791,.184)
+    if(fine)for(const q of sides)
+      box(brush,s*.146,y+5.658+q*.318,.416,.143,.059,.166)
+  }
 }
 
 // Vertical pressure windows sit between the door posts. Each inset
@@ -135,6 +237,11 @@ export function tender(d:Yard,p:LocalPad) {
   bridge(d,p)
   power(d,p)
   stores(d,p)
+  d.g.heatedFloor(()=>{
+    airstairs(d,p)
+    boardingLift(d,p)
+    approach(d,p)
+  })
   const rear=inland(d,x,z-14.82)
   slab(rear,[0,y+6.61,10.756,6.318,.996],-.643,1.114,d.lip,.312)
   intake(rear,0,y+7.62,1.116,7.811,2.71,6)

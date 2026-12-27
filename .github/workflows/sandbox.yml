@@ -1,4 +1,4 @@
-name: Capital ferrules study
+name: Capital airframes study
 on:
   workflow_dispatch:
 permissions:
@@ -52,6 +52,7 @@ jobs:
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           node tools/capital/harbours/smith.mjs port "$name" > manufacture.txt 2>&1 || echo review-fit
           node tools/capital/harbours/junctions.mjs "$name" primary > joints.txt 2>&1 || echo review-joints
+          node tools/capital/dispatch/airberths.mjs "$name" >airberths.txt 2>&1 || tail -12 airberths.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -60,7 +61,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ferrules-${{ matrix.mission }}
+          name: airframes-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

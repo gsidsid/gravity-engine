@@ -12,6 +12,10 @@ const brass=metal.tactile(0xb08c48)
 const threshold=metal.footway(0x84837d)
 const closed=metal.optic(0xeaa352)
 const open=metal.optic(0x8fd4c7)
+const mat=metal.elastic(0x2f393a)
+const seam=metal.grate(0x343e40)
+const drain=metal.satin(0x656e70)
+const frost=metal.ceramic(0xb4c4c9)
 
 export function passageSurvey({x,y,z}:LocalPad,start:number) {
   return [
@@ -49,6 +53,121 @@ function door(d:Yard,p:LocalPad,start:number,i:number) {
   legend(d,p.id.slice(0,2),x-4.17,y+12.55,z+1.439,7.15,4.45,d.alum)
   box(rib,x,y+7.49,z+2.291,10.93,.81,.951,.081)
   box(status,x,y+7.43,z+2.784,9.62,.35,.57)
+  // The roof hides the outside designator when approaching from the pad.
+  // A second board hangs from the inner lintel above the sliding leaves.
+  const front=z+3.449
+  for(const s of sides){
+    box(weld,x+s*3.37,y+6.978,z+3.012,.212,1.413,.789)
+    box(ink,x+s*5.436,y+1.487,z+2.219,.503,1.153,.477,.071)
+    box(d.alum,x+s*5.436,y+1.601,z+2.468,.389,.733,.129)
+    box(status,x+s*5.436,y+1.699,z+2.529,.261,.153,.047)
+  }
+  slab(d,[x,y+5.991,8.23,1.651,.277],z+2.798,front,ink,.077,weld)
+  stationNumber(d,i+1,x+2.736,y+5.963,front,1.112)
+  if(mid)legend(d,p.occupied?'BOARD':'ARRIVAL',x-.908,y+5.953,front+.016,5.207,.912,d.fire)
+  else box(d.fire,x-.9,y+5.927,front,4.21,.268,.132)
+  if(!fine)return
+  for(const s of sides) {
+    const a=x+s*1.082
+    box(weld,a,y+1.389,z+2.179,.123,1.12,.178)
+    for(const k of sides)
+      box(zinc,a,y+1.424+k*.397,z+2.241,.259,.097,.157)
+    box(rib,a,y+1.414,z+2.346,.069,.884,.162)
+  }
+}
+
+// The centre remains a continuous clear run for passenger and baggage
+// traffic. The tactile edges change to transverse bars at the airlock.
+function walkway(d:Yard,p:LocalPad,start:number,front:number,index:number){
+  const {x,y}=p,{mid,fine}=d
+  const len=front-start, a=(front+start)*.5
+  const pitch=len/Math.max(4,Math.round(len/(d.ice?4.18:5.54)))
+  const count=Math.round(len/pitch)
+  const colour=p.occupied ? closed : open
+  d.g.heatedFloor(()=>{
+    d.box(threshold,x,y-.32,a,18.92,.64,len)
+    paint(d,d.dry?seam:mat,x,y+.023,a,5.928,len-.082)
+    paint(d,drain,x,y+.029,a,.286,len-.11)
+    for(const s of sides) {
+      paint(d,brass,x+s*6.73,y+.043,a,1.078,len-.077)
+      paint(d,white,x+s*5.69,y+.061,a,.346,len-.128)
+      paint(d,d.ice?frost:d.service,x+s*3.13,y+.038,a,.245,len-.158)
+      paint(d,seam,x+s*4.177,y+.042,a,.787,len-.203)
+      for(let i=0;i<count;i++){
+        const b=start+(i+.5)*pitch
+        paint(d,i%3===index?colour:drain,x+s*4.177,y+.077,b,.287,pitch*.516)
+        if(mid){
+          if(s>0)paint(d,ink,x,y+.049,b,11.03,.058)
+          paint(d,white,x+s*2.683,y+.054,b,.125,pitch*.639)
+          for(let j=0;j<(fine?5:2);j++) {
+            const c=b+pitch*((j+.5)/(fine?5:2)-.5)
+            paint(d,ink,x+s*6.721,y+.073,c,.828,.077)
+          }
+        }
+      }
+      if(mid)for(let j=0;j<5;j++)
+        paint(d,brass,x+s*1.602,y+.092,start+1.207+j*.253,2.488,.104)
+    }
+    stationNumber(d,index+1,x,y+.104,front-4.67,2.37,true)
+  })
+}
+
+// Modules are fixed to the inner web. Nothing projects across the tactile
+// walking edge. Broad climate equipment is present in the cruise profile.
+function equipment(d:Yard,p:LocalPad,s:1|-1,back:number,end:number,index:number) {
+  const {x,y}=p,{box,t,mid,fine}=d
+  const len=end-back, a=(end+back)/2
+  const edge=x+s*8.11, near=x+s*7.779
+  const count=Math.max(2,Math.ceil(len/11.8))
+  const step=(len-1.8)/count
+  const rail=d.ice?frost:d.dry?brass:zinc
+  // The continuous handrail runs out to the first and last bracket.
+  t.pipe(rail,[near,y+1.108,back+.8],[near,y+1.108,end-.8],.063,fine?12:6)
+  box(ink,edge,y+.267,a,.571,.323,len-.763)
+  for(let j=0;j<=count;j++){
+    const u=back+.9+j*step
+    box(weld,edge,y+1.023,u,.781,.19,.242)
+    if(j===count)break
+    const b=u+step*.5
+    const special=j===(index+(s>0?1:0))%count
+    box(special?d.fire:d.dim,x+s*7.837,y+.28,b,.075,.093,step*.691)
+    if(d.ice){
+      // Radiant skirting, heated return headers and accessible isolators.
+      box(d.service,edge,y+.646,b,.433,.552,step-.57,.053)
+      box(drain,x+s*7.891,y+.651,b,.063,.34,step-.79)
+      if(mid)for(const k of sides)
+        box(k===1?frost:weld,x+s*7.856,y+.652+k*.082,b,.063,.059,step-1.013)
+      if(fine&&special){
+        const v=b-step*.32
+        box(ink,x+s*7.79,y+.663,v,.193,.43,.516,.041)
+        box(d.feature,x+s*7.702,y+.676,v,.068,.227,.317)
+      }
+    }else if(d.dry){
+      // Open-sided dust baffles and a raised scavenging-air intake.
+      box(ink,edge,y+.658,b,.419,.39,step-.507)
+      if(mid)for(let k=-1;k<=1;k++)
+        box(d.lip,x+s*7.897,y+.651+k*.119,b,.083,.036,step-.617)
+      if(special)for(const k of sides)
+        box(d.feature,x+s*8.824,y+4.192,b+k*.535,.639,4.577,.304)
+    }else{
+      // The valley walk has a waist-high luggage shelf with a drip lip.
+      box(d.service,x+s*7.904,y+.718,b,.898,.172,step-.413,.042)
+      box(zinc,x+s*7.481,y+.774,b,.11,.125,step-.494)
+      if(mid)for(const k of sides)
+        t.beam(rib,[x+s*8.297,y+.425,b+k*.323*step],[x+s*7.594,y+.691,b+k*.323*step],.105,.159)
+    }
+    if(!special)continue
+    // Floor-mounted emergency call point and a small flush reader.
+    const support=x+s*7.239
+    box(rib,support,y+.104,b,.571,.284,.844,.058)
+    box(d.service,support,y+.778,b,.407,1.48,.593,.063)
+    box(ink,support,y+1.422,b,.51,.421,.728,.088)
+    box(d.fire,support,y+1.54,b+.361,.36,.071,.048)
+    if(mid){
+      box(zinc,support,y+1.354,b+.358,.391,.164,.084)
+      box(d.feature,support,y+1.348,b+.411,.158,.076,.049)
+    }
+  }
 }
 
 export function passage(d:Yard,p:LocalPad,start:number,index:number) {
@@ -60,15 +179,14 @@ export function passage(d:Yard,p:LocalPad,start:number,index:number) {
   box(d.spine,x,y-1.99,centre,21.86,3.74,length-.22,.37)
   // This flush strip starts at the edge of the departure floor and
   // ends at the edge of the wear plate. None of the three overlap.
-  box(threshold,x,y-.32,(front+start)/2,18.92,.64,front-start)
+  walkway(d,p,start,front,index)
   const b=front-2.14, span=b-back, a=(back+b)/2
   box(d.service,x,y+8.51,a,21.27,1.69,span,.58)
   box(d.hull,x,y+9.48,a,22.96,.97,span-.17,.33)
   box(ink,x,y+9.95,a,17.3,.47,span-2.14)
   const count=Math.max(2,Math.round(span/(d.dry?8.17:6.2)))
-  for(const s of sides){
-    paint(d,brass,x+s*6.73,y+.043,a,1.078,span-.71)
-    paint(d,white,x+s*5.69,y+.061,a,.346,span-.58)
+  for(const s of [-1,1] as const){
+    equipment(d,p,s,start+.283,b-.69,index)
     const q=x+s*9.34
     box(rib,q,y+.791,a,2.21,2.1,span-.81,.28)
     box(zinc,q,y+1.901,a,1.68,.48,span-.63)
@@ -95,6 +213,18 @@ export function passage(d:Yard,p:LocalPad,start:number,index:number) {
         const k=(j+.5-count*.5)*span/count
         side.box(j===index ? d.light : zinc,k,y+1.041,1.33,span/count*.58,.24,.19)
       }
+    }
+  }
+  // Flush removable ceiling trays in the service lane. The two outboard
+  // chase covers leave a narrow, dark reveal between pressing and light.
+  for(let j=0;j<count;j++){
+    const u=back+(j+.5)*span/count,k=span/count
+    box(j%4===2?d.lip:rib,x,y+7.657,u,5.87,.282,k-.139)
+    if(mid){
+      box(ink,x,y+7.519,u,4.277,.107,k*.553)
+      for(const h of sides)box(h===1&&j%3===0?d.dim:weld,x+h*1.703,y+7.478,u,.348,.114,k*.365)
+      if(fine&&j%3===1)for(let a=-3;a<=3;a++)
+        box(zinc,x,y+7.462,u+.208*a,2.438,.084,.076)
     }
   }
   if(mid)for(let i=0;i<count;i++) {
