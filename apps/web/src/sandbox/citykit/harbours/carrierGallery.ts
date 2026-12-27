@@ -45,7 +45,9 @@ function trunking(d:Yard,s:number) {
   const a=range+s*220.81
   // Bronze feeder on the freight side. The air change circuit in the
   // arrivals wing uses a single large return and a separate dry main.
-  const pipes=s===1?[[267.749,8.841],[248.398,4.753]]:[[272.54,5.717],[259.821,5.173],[248.184,4.216]]
+  // Separate the outer diameters of all three double-collared unions
+  // by at least half a metre, including their polished clamping rings.
+  const pipes=s===1?[[267.749,8.841],[248.398,4.753]]:[[273.616,5.717],[259.821,5.173],[247.873,4.216]]
   for(const [i,[y,r]] of pipes.entries()){
     const skin=i===0?(s<0?antique:d.lip):i===1?d.spine:weld
     const n=fine?16:mid?12:8

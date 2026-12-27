@@ -154,6 +154,7 @@ function spine(d:Yard) {
     seat(d,z<0?patch:bone,[a-38,a+38,-124,-119.71,z-4.2,z+4.2],2.7)
     seat(d,ash,[a-9,a+9,-120.33,-117.4,z-3.3,z+3.3],2.11)
     seat(d,yardLight,[a-6.44,a+6.44,-117.62,-116.87,z-.92,z+.92],.45)
+    d.g.lamp([a,-116.84,z],yardLight[0],3.48)
   }
   if(d.mid){
     d.t.pipe(copper,[a,-134,-29.2],[a,-134,78.8],3.48,d.fine?14:10)

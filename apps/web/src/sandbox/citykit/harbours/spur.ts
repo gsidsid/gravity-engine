@@ -1,7 +1,7 @@
 import { baggage, headshunt } from './headshunt'
 import { inspection } from './inspection'
 import type { Yard } from '../../urban/admiralty/works'
-import { ink, sides, rib, zinc } from '../../urban/admiralty/works'
+import { ink, sides, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
 import { pad, slab, beacon, cast, lamp, weld } from '../fabric/armour'
 import { lining, stack } from './tracery'
@@ -41,7 +41,7 @@ export function spur(book:Book){
     interval(1325,1541,-512,-33,-87,171),
     interval(932,1341,-471,128,-87,22),
     interval(928,1340,-420,81,181,322),
-    interval(960,1230,-397,34,316,582),
+    interval(957,1233,-397,34,316,582),
     interval(980,1182,-359,-113,574,653),
     interval(1220,1364,-366,-100,315,380)
   ],customs)

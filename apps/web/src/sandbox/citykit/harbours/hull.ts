@@ -32,7 +32,8 @@ export function hull():Contract {
   for(const z of shoes){
     mark(-128,128,z-12.3,z+12.3,-336,-307)
     for(const s of flank){
-      mark(s*85-24,s*85+24,z-17,z+17,-342,-333)
+      // The two outboard anchor nuts stand proud of each shoe at y=-331.4.
+      mark(s*85-24,s*85+24,z-17,z+17,-342,-331.3)
       const x=s*(z>100?70:95)
       mark(x-22,x+22,z-12.3,z+12.3,-318,-272)
     }

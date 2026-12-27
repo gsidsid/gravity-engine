@@ -42,10 +42,10 @@ export function headshunt(d:Yard){
     box(blackout,s*2.43,259.27,15,4.5,78.71,11.23,.71)
     box(s>0?signal:d.light,s*2.43,259.45,20.52,1.67,49.28,.96)
     const u=114.67*s
-    pilaster(end,u,2.84,209,330,21.71,20.1,d.service,1,true)
+    pilaster(end,u,2.84,209,330,21.71,16.48,d.service,1,true)
     for(const k of sides){
       const h=267+k*40.13
-      slab(end,[u,h,23.45,20.94,4.4],21.24,31.35,copper,1.67)
+      slab(end,[u,h,23.45,20.94,4.4],17.84,31.35,copper,1.67)
       box(ink,u,h,31.49,13.29,12.27,1.15)
       t.pipe(weld,[u,h,31.74],[u,h,34.3],4.61,mid?16:8)
       t.pipe(gasket,[u,h,34.27],[u,h,35.06],2.89,mid?16:8)

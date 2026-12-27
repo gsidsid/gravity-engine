@@ -68,7 +68,7 @@ function jacket(d:Yard,x:number,y:number,s:number) {
       if(d.mid){
         panel(d,lining,at(60.37,209.2),t,u,23.18,31.4,4.72,.77,.31)
         for(let k=0;k<4;k++)
-          panel(d,raw,at(61.14,198.3+k*7.2),t,u,18.2,3.4,1.16,1.7,.42)
+          panel(d,raw,at(61.14,202.14+k*6.15),t,u,18.2,3.4,1.16,1.7,.42)
         panel(d,i===2?ochre:pump,at(58,162.8),t,u,36.14,10.4,3.1,.58,.22)
       }
     }else{
@@ -107,4 +107,5 @@ export function drive(d:Yard,s:number) {
     turn(lining,[[227.4,7.8],[217.9,7.8],[214,3.9],[214,0]])
   }
   coat(d,lamp,[v-8,v+8,y-1.1,y+1.1,199.5,200.6],.76)
+  d.g.lamp([v,y,200.65],lamp[0],3.9)
 }

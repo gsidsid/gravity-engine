@@ -19,7 +19,7 @@ export function receivers(d:Yard) {
     const rail=range+s*gauge
     for(const [z,w] of [[-1039,25],[-920,12],[-893,12],[-721,19]]){
       const c=range+99*s
-      pad(d,c,z,116,w,134,134.305,3.75,ink,.096)
+      pad(d,c,z,116,w,134,134.338,3.75,ink,.096)
       pad(d,range+87*s,z,84,w-2.17,134.149,134.393,2.73,tread,.078)
       pad(d,rail,z,31.31,w-1.87,134.096,134.425,1.38,serrated,.081)
       box(weld,rail,134.429,z,8.891,.192,w-1.73)
@@ -67,7 +67,7 @@ function number(d:Yard,s:number) {
 }
 
 // Replaceable elastomer blocks sit on telescoping steel dampers. The
-// nose remains eight metres behind the ends of the visible rail paint.
+// nose remains over ten metres behind the ends of the visible rail paint.
 function ram(d:Yard,x:number) {
   const {t,mid,fine,box}=d
   const n=fine?20:mid?14:10
