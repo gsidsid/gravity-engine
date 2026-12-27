@@ -32,6 +32,6 @@ jobs:
       - run: |
           cd apps/web
           node scripts/stand-time.mjs new | tee time.log
-          git checkout f5143dba76cab015b41c1408e5b90a0fb8c20990 -- src/sandbox
+          git checkout d37ba3f178cc261259d35e3724a9f46e3e56f9d7 -- src/sandbox
           node scripts/stand-time.mjs old | tee -a time.log
           echo "::notice title=stands::$(tr '\n' ';' < time.log)"
