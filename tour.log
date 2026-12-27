@@ -1,0 +1,92 @@
+marsh&at=47.272,-12.531,300 ready after 47.2 s
+marsh&at=47.272,-12.531,300 has no light map
+swamp-1-ground median 142.7 ms, best 130.6 ms, load 44
+swamp-1-air median 128.6 ms, best 120.9 ms, load 39
+marsh&at=-52.3806,-98.3074,300 ERROR webglcontextlost after 19.4 s
+marsh&at=-52.3806,-98.3074,300 ERROR webglcontextrestored after 21.1 s
+marsh&at=-52.3806,-98.3074,300 ERROR webglcontextlost after 39.5 s
+marsh&at=-52.3806,-98.3074,300 did not finish its scenery
+marsh&at=-52.3806,-98.3074,300 ready after 259.5 s
+marsh&at=-52.3806,-98.3074,300 has no light map
+swamp-2-ground still waits for ground, stones or grass
+swamp-2-ground median 83.5 ms, best 22.7 ms, load 3
+swamp-2-air still waits for ground, stones or grass
+swamp-2-air median 83.7 ms, best 0.9 ms, load 2
+badlands&at=28.4408,134.8758,300 ERROR webglcontextlost after 13.6 s
+badlands&at=28.4408,134.8758,300 ERROR webglcontextrestored after 15.2 s
+badlands&at=28.4408,134.8758,300 ERROR webglcontextlost after 33.7 s
+badlands&at=28.4408,134.8758,300 did not finish its scenery
+badlands&at=28.4408,134.8758,300 ready after 253.7 s
+badlands&at=28.4408,134.8758,300 has no light map
+desert-1-ground still waits for ground, stones or grass
+desert-1-ground median 33.5 ms, best 9.4 ms, load 2
+desert-1-air still waits for ground, stones or grass
+desert-1-air median 24.3 ms, best 0.7 ms, load 2
+badlands&at=22.7214,-134.2857,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+badlands&at=-25.8649,-134.1226,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+dune&at=15.4412,-133.1677,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+dune&at=-19.1929,127.3758,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+meadow&at=-4.0379,-20.031,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+meadow&at=-6.1472,-89.6894,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+ice&at=67.7313,178.191,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+ice&at=-65.6787,125.3029,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+ice&at=81.7229,30.0932,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+ice&at=72.9893,130.4037,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+meadow&at=-40.6359,62.8805,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+meadow&at=-6.3393,100.3416,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+alpine&at=61.1933,11.1491,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+alpine&at=-46.365,146.056,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+alpine&at=67.8576,40.6832,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+alpine&at=-39.7608,-62.2282,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+meadow&at=38.5294,53.5093,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
