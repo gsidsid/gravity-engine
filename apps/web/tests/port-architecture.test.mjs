@@ -449,10 +449,10 @@ test('equipment LOD swaps exactly once, fan outlets remain attached in chart coo
     const matrices = rotor.getVertexBuffer('world0').getData()
     const active = (part) => meshes.find((m) => m.name.endsWith(part.name))?.thinInstanceCount ?? 0
     // The tender's height decides where each form takes over. At the end it is
-    // a few boxes, which shrink onto the ground and never vanish while large.
+    // a rough cast, which shrinks onto the ground and never vanishes while large.
     const [detailed, plain, boxes] = [16, 6, 2].map((pixels) => reach(2.5, pixels))
     const last = meshes.find((m) => m.name.endsWith(fittings.distantVan.name + ' • far'))
-    assert.ok(last.getTotalIndices() / 3 < 200)
+    assert.ok(last.getTotalIndices() / 3 < 900)
     const tall = last.getVertexBuffer('world0').getData()
     let height = Infinity
     for (const distance of [plain + 1, reach(2.5, 4) + 1, reach(2.5, 3), reach(2.5, 2.2), boxes - 0.5]) {

@@ -3,6 +3,8 @@
 // are dropped. Attributes come from an existing vertex, so codes kept in
 // texture coordinates stay valid.
 
+import type { Slices } from '../view/slices'
+
 export type Soup = { index: Uint32Array; source: Uint32Array }
 
 export function coarsen(
@@ -19,7 +21,11 @@ export function coarsen(
   const middle = [0, 0, 0]
   for (let i = 0; i < position.length; i++) middle[i % 3] += (3 * position[i]) / position.length
   const reach = (i: number) =>
-    Math.hypot(position[i * 3] - middle[0], position[i * 3 + 1] - middle[1], position[i * 3 + 2] - middle[2])
+    Math.hypot(
+      position[i * 3] - middle[0],
+      position[i * 3 + 1] - middle[1],
+      position[i * 3 + 2] - middle[2],
+    )
   const place = (i: number) => {
     if (to[i] >= 0) return to[i]
     const [x, y, z] = [0, 1, 2].map((a) => Math.round(position[i * 3 + a] / cell))
@@ -48,7 +54,11 @@ export function coarsen(
     const [p, q, r] = [a, b, c].map((v) => source[v] * 3)
     const u = [0, 1, 2].map((k) => position[q + k] - position[p + k]),
       v = [0, 1, 2].map((k) => position[r + k] - position[p + k])
-    const area = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+    const area = Math.hypot(
+      u[1] * v[2] - u[2] * v[1],
+      u[2] * v[0] - u[0] * v[2],
+      u[0] * v[1] - u[1] * v[0],
+    )
     if (area < cell * cell * 0.02) continue
     const low = Math.min(a, b, c)
     const key = low === a ? `${a},${b},${c}` : low === b ? `${b},${c},${a}` : `${c},${a},${b}`
@@ -80,7 +90,8 @@ export function lump(
   }
   const middle = low.map((x, a) => (x + high[a]) / 2),
     step = low.map((x, a) => Math.max(1e-6, Math.min(cell, 0.75 * (high[a] - x))))
-  const reach = (v: number) => Math.hypot(at(v, 0) - middle[0], at(v, 1) - middle[1], at(v, 2) - middle[2])
+  const reach = (v: number) =>
+    Math.hypot(at(v, 0) - middle[0], at(v, 1) - middle[1], at(v, 2) - middle[2])
   const corner: number[] = []
   for (let v = 0; v < of.length; v++) {
     const key = [0, 1, 2].map((a) => Math.round((at(v, a) - middle[a]) / step[a])).join()
@@ -107,7 +118,9 @@ export function lump(
       old = kept.get(key)
     if (!old || size > old.size) kept.set(key, { t, size })
   }
-  const source = Uint32Array.from([...kept.values()].flatMap(({ t }) => [index[t], index[t + 1], index[t + 2]]))
+  const source = Uint32Array.from(
+    [...kept.values()].flatMap(({ t }) => [index[t], index[t + 1], index[t + 2]]),
+  )
   return { index: Uint32Array.from(source.keys()), source, place: source.map((v) => corner[of[v]]) }
 }
 
@@ -118,4 +131,125 @@ export function gather(data: ArrayLike<number>, size: number, source: Uint32Arra
     for (let k = 0; k < size; k++) out[i * size + k] = data[v * size + k]
   })
   return out
+}
+
+// Where the paint of a triangle is sampled, as weights of its corners.
+const samples = [
+  [1, 1, 1],
+  [4, 1, 1],
+  [1, 4, 1],
+  [1, 1, 4],
+  [3, 3, 1],
+  [1, 3, 3],
+  [3, 1, 3],
+].map((w) => w.map((x) => x / (w[0] + w[1] + w[2])))
+
+/** For each corner of a lump, a vertex with the paint that an eye in front of
+ * its triangle would mostly see. The largest triangle nearby, which `lump`
+ * takes, may as well be the floor inside. `code` tells paints apart. Thousands
+ * of triangles take a tenth of a second, so this pauses. */
+export function* paintOf(
+  at: ArrayLike<number>,
+  index: ArrayLike<number>,
+  form: Soup & { place: Uint32Array },
+  cell: number,
+  code: (vertex: number) => string | number,
+): Slices<Uint32Array> {
+  // Twice the area along the normal, the middle, and the distance from there
+  // to the furthest corner.
+  const side = (a: number, b: number, c: number) => {
+    const u = [0, 1, 2].map((k) => at[b + k] - at[a + k]),
+      v = [0, 1, 2].map((k) => at[c + k] - at[a + k]),
+      m = [0, 1, 2].map((k) => (at[a + k] + at[b + k] + at[c + k]) / 3)
+    return [
+      u[1] * v[2] - u[2] * v[1],
+      u[2] * v[0] - u[0] * v[2],
+      u[0] * v[1] - u[1] * v[0],
+      ...m,
+      Math.max(...[a, b, c].map((p) => Math.hypot(at[p] - m[0], at[p + 1] - m[1], at[p + 2] - m[2]))),
+    ]
+  }
+  const count = index.length / 3,
+    old = new Float32Array(count * 7),
+    key = Array.from({ length: count }, (_, t) => code(index[t * 3]))
+  for (let t = 0; t < count; t++)
+    old.set(side(index[t * 3] * 3, index[t * 3 + 1] * 3, index[t * 3 + 2] * 3), t * 7)
+  const paint = form.source.slice(),
+    { place } = form,
+    top = new Float64Array(samples.length),
+    first = new Int32Array(samples.length),
+    points = new Float64Array(samples.length * 3),
+    meet = new Float64Array(3)
+  /** Whether the place in `meet` lies outside the edge from e to f. */
+  const beyond = (k: number, e: number, f: number) => {
+    const ex = at[f] - at[e],
+      ey = at[f + 1] - at[e + 1],
+      ez = at[f + 2] - at[e + 2],
+      gx = meet[0] - at[e],
+      gy = meet[1] - at[e + 1],
+      gz = meet[2] - at[e + 2]
+    return (
+      (ey * gz - ez * gy) * old[k] +
+        (ez * gx - ex * gz) * old[k + 1] +
+        (ex * gy - ey * gx) * old[k + 2] <
+      0
+    )
+  }
+  for (let i = 0; i < place.length; i += 3) {
+    if (i % 96 === 0) yield
+    const corners = [place[i] * 3, place[i + 1] * 3, place[i + 2] * 3]
+    const [x, y, z, a, b, c, wide] = side(corners[0], corners[1], corners[2])
+    const size = Math.hypot(x, y, z)
+    samples.forEach((w, n) => {
+      for (let k = 0; k < 3; k++)
+        points[n * 3 + k] =
+          w[0] * at[corners[0] + k] + w[1] * at[corners[1] + k] + w[2] * at[corners[2] + k]
+    })
+    // Look along the normal from one cell further out, since a roof over a floor
+    // is another surface. What is met first hides the rest.
+    top.fill(-3 * cell)
+    first.fill(-1)
+    for (let t = 0; t < count; t++) {
+      const k = t * 7
+      const facing = (old[k] * x + old[k + 1] * y + old[k + 2] * z) / size
+      if (!(facing > 0)) continue
+      const u = old[k + 3] - a,
+        v = old[k + 4] - b,
+        w = old[k + 5] - c
+      const away = (u * x + v * y + w * z) / size
+      const round = old[k + 6]
+      if (away - round > 3 * cell || away + round < -cell) continue
+      if (u * u + v * v + w * w - away * away > (wide + round) ** 2) continue
+      const p = index[t * 3] * 3,
+        q = index[t * 3 + 1] * 3,
+        r = index[t * 3 + 2] * 3
+      for (let n = 0; n < samples.length; n++) {
+        const ox = points[n * 3],
+          oy = points[n * 3 + 1],
+          oz = points[n * 3 + 2]
+        // Triangles are wound so that this normal points inwards.
+        const out =
+          -((at[p] - ox) * old[k] + (at[p + 1] - oy) * old[k + 1] + (at[p + 2] - oz) * old[k + 2]) /
+          facing
+        if (out > cell || out <= top[n]) continue
+        meet[0] = ox - (out * x) / size
+        meet[1] = oy - (out * y) / size
+        meet[2] = oz - (out * z) / size
+        if (beyond(k, p, q) || beyond(k, q, r) || beyond(k, r, p)) continue
+        top[n] = out
+        first[n] = t
+      }
+    }
+    const votes = new Map<string | number, { t: number; sum: number }>()
+    for (const t of first) {
+      if (t < 0) continue
+      const one = votes.get(key[t])
+      if (one) one.sum++
+      else votes.set(key[t], { t, sum: 1 })
+    }
+    let best = { t: -1, sum: 0 }
+    for (const one of votes.values()) if (one.sum > best.sum) best = one
+    if (best.t >= 0) for (let k = 0; k < 3; k++) paint[i + k] = index[best.t * 3 + k]
+  }
+  return paint
 }
