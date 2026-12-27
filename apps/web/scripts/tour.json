@@ -1,53 +1,70 @@
 [
- {
-  "name": "plants-flowers",
-  "flight": "meadow&globe=1&at=46.6424,145.0388",
-  "on": "land",
-  "eye": [
-   0,
-   1.7,
-   0
-  ],
-  "at": [
-   20,
-   0.5,
-   -20
-  ],
-  "above": true,
-  "wait": 15
- },
- {
-  "name": "plants-flowers-high",
-  "flight": "meadow&globe=1&at=46.6424,145.0388",
-  "on": "land",
-  "eye": [
-   0,
-   6,
-   0
-  ],
-  "at": [
-   30,
-   0,
-   -30
-  ],
-  "above": true,
-  "wait": 15
- },
- {
-  "name": "plants-snow",
-  "flight": "meadow&globe=1&at=-46.365,146.056",
-  "on": "land",
-  "eye": [
-   0,
-   1.7,
-   0
-  ],
-  "at": [
-   20,
-   1,
-   10
-  ],
-  "above": true,
-  "wait": 15
- }
+  {
+    "name": "plants-sav",
+    "flight": "meadow&globe=1&at=9.5797,-96.0370&day=78",
+    "on": "land",
+    "eye": [
+      160,
+      1.6,
+      80
+    ],
+    "at": [
+      172,
+      0.4,
+      88
+    ],
+    "above": true,
+    "wait": 1
+  },
+  {
+    "name": "plants-sav-high",
+    "flight": "meadow&globe=1&at=9.5797,-96.0370&day=78",
+    "on": "land",
+    "eye": [
+      160,
+      30,
+      80
+    ],
+    "at": [
+      260,
+      0,
+      150
+    ],
+    "above": true,
+    "wait": 1
+  },
+  {
+    "name": "plants-mead",
+    "flight": "meadow&globe=1&at=46.6424,145.0388",
+    "on": "land",
+    "eye": [
+      0,
+      1.7,
+      0
+    ],
+    "at": [
+      20,
+      0.5,
+      20
+    ],
+    "above": true,
+    "wait": 1
+  },
+  {
+    "name": "plants-mead-high",
+    "flight": "meadow&globe=1&at=46.6424,145.0388",
+    "on": "land",
+    "eye": [
+      0,
+      30,
+      0
+    ],
+    "at": [
+      120,
+      0,
+      120
+    ],
+    "above": true,
+    "wait": 1
+  }
 ]

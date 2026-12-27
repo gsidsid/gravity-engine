@@ -14,7 +14,7 @@ import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
 import { prevailing } from '../simulation/weather'
-import { roofSize, tints } from '../genesis/forest'
+import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, portSite, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
@@ -160,7 +160,7 @@ export function createLand(
   crowns.anisotropicFilteringLevel = 4
   const kinds = RawTexture.CreateRGBATexture(
     paint.climates,
-    2 * tints,
+    2 * seasons * tints,
     tints,
     scene,
     false,

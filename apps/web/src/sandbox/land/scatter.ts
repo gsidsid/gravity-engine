@@ -2,6 +2,7 @@ import { finish } from '../view/slices.ts'
 import { grown, natives, spread } from '../genesis/natives.ts'
 import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { plots, type Plot } from '../simulation/stations.ts'
+import type { Shading } from './company.ts'
 import { overtopping } from './crownLight.ts'
 import { frost } from './frost.ts'
 import { reading } from './reading.ts'
@@ -533,6 +534,7 @@ export function* castingCrowns(
   y: number,
   z: number,
   [east, south]: readonly [number, number] = [0, 0],
+  held: Shading = () => null,
 ) {
   const scale = size / coverExtent
   const dx = -x / Math.max(0.145, y),
@@ -541,6 +543,7 @@ export function* castingCrowns(
   if (y <= 0) return
   for (const { trees } of patches) {
     yield
+    const left = held(trees)
     for (let k = 0; k < trees.length; k += 8) {
       const a = (trees[k] - east) * scale + 0.5 * (size - 1),
         b = (trees[k + 2] - south) * scale + 0.5 * (size - 1)
@@ -559,7 +562,8 @@ export function* castingCrowns(
               : shape === 4
                 ? 0.68
                 : 0.224)
-      const opacity = Math.min(1, h / 0.98)
+      const leafy = left ? left[k / 8] : 1,
+        opacity = Math.min(1, h / 0.98) * leafy
       const x0 = Math.max(0, Math.ceil(Math.min(a, a + vx) - r)),
         x1 = Math.min(size - 1, Math.floor(Math.max(a, a + vx) + r))
       const z0 = Math.max(0, Math.ceil(Math.min(b, b + vz) - r)),
@@ -575,7 +579,7 @@ export function* castingCrowns(
           const strength = clamp(1 - (s * s + q * q) / (width * width))
           const at = 4 * (iy * size + ix)
           shade[at] = Math.max(shade[at], strength * (0.81 - 0.31 * t) * opacity * 255)
-          shade[at + 2] = Math.max(shade[at + 2], (Math.min(1, 2 * strength) * t * trees[k + 3] * 255) / overtopping)
+          shade[at + 2] = Math.max(shade[at + 2], (Math.min(1, 2 * strength) * leafy * t * trees[k + 3] * 255) / overtopping)
         }
     }
   }

@@ -30,12 +30,14 @@ let events = fray.step(&drift, elapsed_s + 0.02, &guests)?;          // knocks a
 - **Motion.** The belt is cut into lanes. A lane goes round as one, at the speed of its middle. Lanes slip past each other slowly.
 - **Crowds.** A belt has dense stretches of about 40 km with empty space between them. `Drift::crowded` finds them. A ring has bands and gaps instead.
 - **Density.** A real belt is so empty that a ship would never see a stone. These are crowded on purpose. Rings have the cover that the settings give.
-- **Breaking.** A hit breaks a piece when its energy per kilogram nears the strength of rock or ice at that size, from Benz and Asphaug (1999). The largest rest follows from the same law. Mass and momentum are kept, in the parts and in the dust.
+- **Breaking.** A hit breaks a piece when its energy per kilogram nears the strength of rock or ice at that size, from Benz and Asphaug (1999). Ice counts as frozen grains with 0.12 of the strength of clear ice, a value chosen for slow blows. The largest rest follows from the same law. Mass and momentum are kept, in the parts and in the dust.
 - **Limits.** A break leaves at most 8 solid parts. Parts of parts break too, three times at most. Parts under 0.25 m are dust, and above 256 loose pieces the smallest turn to dust. These are rules, not measurements of speed, so a replay gives the same result.
 
 ## In the game
 
 The flight "Rings of Saturn" (`/sandbox.html?flight=rings`) begins 65 m over a dense band. `worlds/rings.json` holds the settings, written by the example `rings`. In `apps/web/src/sandbox/aloft`, `ringed.ts` draws every piece near the ship from `Drift::seen`, and further out one sheet with the cover of the same bands (`Drift::cover`). A piece ends at 150 times the largest radius of its size, where it is about a hundredth as wide as it is far, and the sheet takes over size by size. Up on the screen is out of the rings.
+
+A ship collides with the outlines that are drawn, part by part, in `apps/worker/src/rings/knocks.rs`. The flight worker asks it after each step near the ring (`simulation/ringed.ts`). Hits push, turn and damage the ship as rocks on the ground do. What was moved or broken goes with the flight and its save as `loosened`. Whatever is 4 km behind the ship is forgotten, and the ring is whole there again. With the usual ship, pushes at 5 m/s leave dents, ice starts to break at about 14 m/s, and 30 m/s destroys the ship.
 
 ## Cost
 
@@ -48,7 +50,8 @@ One core of a cloud machine, at the busiest places of our solar system:
 
 ## Not yet
 
-- A ship in the sandbox does not touch the pieces yet, it passes through them. A ship is a ball here. The host gets `Knock` with place and push, and has to apply it to the real ship.
+- In `Fray::step` a ship is a ball. A host that knows its true shape moves on with `follow` and reports blows with `hit`, as the game does.
+- Someone who skips ahead of time gets steps of up to a second, which can pass a small piece by.
 - Pieces collide as balls and do not rub, so hits do not change their spin.
 - Loose pieces fly straight, seen from a point that falls with the belt. That is good for a few kilometres and minutes.
 - Two things that cross their two radii together within one step can pass through each other. Use shorter steps for fast ships.

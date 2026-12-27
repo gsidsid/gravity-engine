@@ -567,7 +567,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       ['sun)),5.)*trait.x;', 'sun)),5.)*leafy;'],
       [
         'reachOf(species)*fullness,species<2.5?1.:0.):vec2(1.);',
-        '(genes?habit.x:reachOf(species))*fullness,genes?max(0.,habit.y):species<2.5?1.:0.):vec2(1.);if(genes&&habit.y<-.5)bough=vec2(1.,mix(1.,trait.y*1.604,.6));if(leafy<.5)bough=max(bough,vec2(.28,.5));',
+        '(genes?habit.x:reachOf(species))*fullness,genes?max(0.,habit.y):species<2.5?1.:0.):vec2(1.);if(genes&&habit.y<-.5)bough=vec2(1.,mix(1.,trait.y*1.604,.6));if(leafy<.5)bough=mix(max(bough,vec2(.28,.5)),vec2(1.),.7*kindBare(species,seed));',
       ],
       ['float fullness=.665+.691*fract(72.347*seed);', 'float fullness=form.x;'],
       // The foot lies on the ground under it, not on a plane through the stem.

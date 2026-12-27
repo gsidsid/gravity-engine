@@ -8,7 +8,7 @@ mod home;
 mod roads;
 mod seracs;
 mod settlement;
-mod solid;
+pub(crate) mod solid;
 mod stones;
 mod sweep;
 use gravity_environment::planet::{

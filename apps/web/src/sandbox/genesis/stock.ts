@@ -9,30 +9,22 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { splice, spliced } from '../light/splice'
-import { furthest, seenTo } from '../land/reach'
 import type { Dryness, Gardener } from './grove'
-import { fading, seen } from '../view/detail'
 import { stride } from './pack'
 
 // Flowers, ferns and reeds stand by the hundred, too many to grow each one. A
 // stock of grown plants, several of each kind, sits in a texture. Every place
 // takes one of them, turns it, and gives its leaves a pattern of its own. The
-// vertex shader fetches the corners, so all of them are three draws.
+// vertex shader fetches the corners, so all of them are two draws.
 
 /** Different plants of one kind. */
 export const each = 7
-/** Plants held, and the quads of one close up, further off, and as far as it
- * can be seen. `to` is in metres, for a plant of the usual height or less. */
-const held = 84,
-  usual = 0.4
+/** Plants held, and the quads of one close up and further off. */
+const held = 84
 export const sizes = [
-  { name: 'Meadow plants', quads: 220, fine: true, to: 12, most: 90 },
-  { name: 'Meadow plants further off', quads: 60, fine: false, to: 34, most: 360 },
-  { name: 'Meadow plants far off', quads: 12, fine: false, to: furthest, most: 1500 },
+  { quads: 220, fine: true, to: 12, most: 90 },
+  { quads: 60, fine: false, to: 34, most: 420 },
 ] as const
-/** Call `show` again after so many metres, or after a turn by that angle. */
-export const step = 1.5,
-  turn = 0.15
 /** Texels of four numbers for each corner. */
 const texels = 2
 
@@ -41,7 +33,7 @@ export const stocked = spliced(({ vertexSource, fragmentSource }) => ({
   vertexSource: splice(vertexSource, [
     [
       'attribute vec3 position,treeNormal;',
-      'uniform highp usampler2D stock;uniform float sight;attribute vec4 origin,detail;attribute float plot;vec3 position,treeNormal;vec4 trait;',
+      'uniform highp usampler2D stock;attribute vec4 origin,detail;attribute float plot;vec3 position,treeNormal;vec4 trait;',
     ],
     ['attribute vec4 trait;', ''],
     ['attribute vec4 own;uniform sampler2D roots;vec4 origin,detail,form;', 'vec4 own,form;'],
@@ -62,7 +54,7 @@ export const stocked = spliced(({ vertexSource, fragmentSource }) => ({
       'form=vec4(1.,0.,0.,0.);',
     ],
     ['float angle=0.;', 'float angle=6.283185*fract(61.7*seed);'],
-    ['float near_=kindSeen(species,origin.w);', `float near_=min(${furthest.toFixed(1)},origin.w/(${fading.to.toFixed(1)}*sight))*(.55+.45*fract(detail.z*97.3));`],
+    ['float near_=kindSeen(species,origin.w);', `float near_=${sizes[1].to.toFixed(1)};`],
   ]),
   fragmentSource,
 }))
@@ -77,9 +69,9 @@ export function stock(
   dry: Dryness = () => 0,
 ) {
   const engine = scene.getEngine() as Engine
-  const layers = sizes.map(({ name, quads, fine, most }) => {
+  const layers = sizes.map(({ quads, fine, most }) => {
     const width = quads * 4 * texels
-    const mesh = new Mesh(name, scene)
+    const mesh = new Mesh(fine ? 'Meadow plants' : 'Meadow plants further off', scene)
     // Babylon wants positions. The shader reads its own from the texture.
     mesh.setVerticesData('position', new Float32Array(quads * 12))
     const index = new Uint16Array(quads * 6)
@@ -179,33 +171,21 @@ export function stock(
       y: number,
       z: number,
       height: (species: number) => number,
-      /** Where the camera looks, and half the angle it sees, corners included. */
-      gaze?: { x: number; y: number; z: number; cone: number },
     ) {
       clock++
-      const near: { list: ArrayLike<number>; k: number; far: number; form: number }[] = []
-      const pixel = seen().pixel,
-        // A little wider than the picture, for a turn until the next call.
-        edge = gaze ? Math.cos(Math.min(Math.PI, gaze.cone + turn * 1.5)) : -1
+      const near: { list: ArrayLike<number>; k: number; far: number }[] = []
+      const reach = sizes[1].to
       for (const list of plants)
         for (let k = 0; k < list.length; k += 8) {
-          const u = list[k] - x,
-            v = list[k + 1] - y,
-            w = list[k + 2] - z,
-            far = Math.hypot(u, v, w)
-          // Those at the feet stay, their shade reaches into the picture.
-          if (far > seenTo(list[k + 3], list[k + 6], pixel) + step) continue
-          if (gaze && far > 6 && u * gaze.x + v * gaze.y + w * gaze.z < edge * far) continue
-          // A tall one is as large as a small one that stands nearer.
-          const like = far / Math.max(1, list[k + 3] / usual)
-          near.push({ list, k, far: like, form: sizes.findIndex((s) => like < s.to) })
+          const far = Math.hypot(list[k] - x, list[k + 1] - y, list[k + 2] - z)
+          if (far < reach) near.push({ list, k, far })
         }
       near.sort((a, b) => a.far - b.far)
       const count = layers.map(() => 0)
-      for (const { list, k, form } of near) {
+      for (const { list, k, far } of near) {
         const species = list[k + 7],
           n = Math.min(each - 1, Math.floor(list[k + 6] * each))
-        for (let i = form < 0 ? layers.length - 1 : form; i < layers.length; i++) {
+        for (let i = far < sizes[0].to && count[0] < sizes[0].most ? 0 : 1; i < layers.length; i++) {
           const l = layers[i]
           if (count[i] >= l.most) continue
           const slot = find(l, species, n, height(species))
@@ -218,7 +198,6 @@ export function stock(
         }
       }
       layers.forEach((l, i) => {
-        ;(l.mesh.material as ShaderMaterial).setFloat('sight', pixel)
         l.mesh.setEnabled(count[i] > 0)
         if (!count[i]) return
         l.stream.updateDirectly(l.list.subarray(0, count[i] * 9), 0, count[i], false)

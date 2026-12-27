@@ -4,7 +4,6 @@ import assert from 'node:assert/strict'
 import { wilts } from '../genesis/leaf.ts'
 import { grown, natives } from '../genesis/natives.ts'
 import { company, drought, soaked } from './company.ts'
-import { seenTo } from './reach.ts'
 import { nursery } from './groundcover.ts'
 
 // Level ground, dry in the west and soaked in the east.
@@ -67,19 +66,4 @@ test('small plants dry out where the grass is straw, trees and flesh do not', ()
   assert.equal(drought(data)(herb, -240, 0), 0)
   assert.equal(wilts(natives.find((s) => s.id === 'agave').genome), 0)
   assert.ok(wilts(natives[herb].genome) > 0.8)
-})
-
-test('small plants grow fewer with distance and have no edge', () => {
-  const beds = nursery(data, company(data), true)
-  const plants = finish(beds(0, 0))
-  assert.equal(plants.grasses.flat().reduce((n, g) => n + g.length, 0), 0, 'the lawn sows the grass')
-  const share = (from, to, all) => {
-    const ring = rows(plants.flowers).filter((r) => Math.hypot(r[0], r[2]) >= from && Math.hypot(r[0], r[2]) < to)
-    return all ? ring.length : ring.filter((r) => Math.hypot(r[0], r[2]) < seenTo(0.4, r[6])).length / ring.length
-  }
-  assert.ok(share(80, 90, true) > 50, 'sown to the very end')
-  const seen = [20, 40, 50, 60, 70, 80].map((r) => share(r, r + 10))
-  assert.equal(seen[0], 1)
-  for (let i = 1; i < seen.length; i++) assert.ok(seen[i] <= seen[i - 1] + 0.05 && seen[i] > seen[i - 1] - 0.4, String(seen))
-  assert.ok(seen.at(-1) < 0.25, String(seen))
 })

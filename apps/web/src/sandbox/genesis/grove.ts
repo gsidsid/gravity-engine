@@ -11,6 +11,7 @@ import { corners, piece, wide } from './leafage'
 import { sprigmap } from './sprigmap'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { spread } from './natives'
+import { bareness, falls } from './fall'
 import { stride, type Grown, type Order } from './pack'
 
 // The trees around the camera, each with a body of its own. All of them share
@@ -100,7 +101,7 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
         asked.set(n.id, oldest)
         const seed = r[k + 6]
         const whole = 72.347 * seed
-        hire.ask({ id: n.id, species: r[k + 7], x: r[k], z: r[k + 2], height: r[k + 3], fullness: 0.665 + 0.691 * (whole - Math.floor(whole)), fine, slot: oldest, quads: room, world, leaves: foliage?.room }, (g) => {
+        hire.ask({ id: n.id, species: r[k + 7], x: r[k], z: r[k + 2], height: r[k + 3], fullness: 0.665 + 0.691 * (whole - Math.floor(whole)), fine, slot: oldest, quads: room, world, leaves: foliage?.room, bare: falls[r[k + 7]] ? bareness(2.5 * dry(r[k + 7], r[k], r[k + 2]), seed) : 0 }, (g) => {
           asked.delete(n.id)
           const old = held[g.slot]
           if (old.id >= 0) where.delete(old.id)

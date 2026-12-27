@@ -15,8 +15,8 @@ import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
-import { step, stock, stocked, turn } from '../genesis/stock'
-import { company, drought } from './company'
+import { stock, stocked } from '../genesis/stock'
+import { company, drought, shading } from './company'
 import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
 import { leaves as foliage } from '../genesis/leafview'
 import { barkless, sprays } from '../genesis/spray'
@@ -104,6 +104,7 @@ export function* stands(
 ) {
   const scene = root.getScene()
   const { patches, shade, size } = yield* scattering(data, climate)
+  const held = shading(data)
   yield
   const cover = new RawTexture(
     shade,
@@ -169,6 +170,7 @@ export function* stands(
           data,
           patches,
           (projected ??= opacity({ pixels: crownPixels, size: atlasSize })),
+          held,
         )
       : undefined
   const fastLight = cascade
@@ -371,7 +373,7 @@ export function* stands(
     const mat = new ShaderMaterial(name, scene, change(source), {
       ...common,
       attributes,
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'sight', ...canopyUniforms, ...airUniforms],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...canopyUniforms, ...airUniforms],
       samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
     })
     mat.setTexture('cover', cover).setVector3('extent', sheet).setFloat('layer', 6)
@@ -409,23 +411,17 @@ export function* stands(
     herb10 = hire && own('Grown plants', slots.herbs, 2400, true),
     herb40 = hire && own('Grown plants further off', 100, 220, false)
   // Every tree beyond them, from its own branches and then its own outline.
-  // Flowers, ferns and reeds: at most 119,000 triangles in three more draws.
+  // Flowers, ferns and reeds: at most 90,000 triangles in two more draws.
   const friends = hire && company(data)
   const shelf = hire && stock(scene, (mesh) => {
     mesh.parent = root
     return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], (s) => stocked(barkless(s)))
   }, 4101, hire, dry)
-  const crowd = { plants: [] as (Float32Array | number[])[], x: Infinity, y: 0, z: 0, gaze: { x: 0, y: 0, z: 0, cone: 0 } }
+  const crowd = { plants: [] as (Float32Array | number[])[], x: Infinity, y: 0, z: 0 }
   function gather(x: number, y: number, z: number, fresh = false) {
-    if (!shelf) return
-    const camera = scene.activeCamera!,
-      to = camera.getDirection(Vector3.Forward(true)),
-      cone = Math.atan(Math.tan(camera.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(camera))),
-      was = crowd.gaze
-    const turned = to.x * was.x + to.y * was.y + to.z * was.z < Math.cos(turn) || Math.abs(cone - was.cone) > turn / 2
-    if (!fresh && !turned && Math.hypot(x - crowd.x, y - crowd.y, z - crowd.z) < step) return
-    Object.assign(crowd, { x, y, z, gaze: { x: to.x, y: to.y, z: to.z, cone } })
-    shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.gaze)
+    if (!shelf || (!fresh && Math.hypot(x - crowd.x, y - crowd.y, z - crowd.z) < 1.5)) return
+    Object.assign(crowd, { x, y, z })
+    shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
   }
   const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry) : undefined
   if (wild) {
@@ -561,7 +557,7 @@ export function* stands(
       ].map((name, i) => layer(name, i + 9))
     : []
   yield
-  const local = nursery(data, friends, !!turf)
+  const local = nursery(data, friends)
   const light = Vector3.Up(),
     ahead = Vector3.Forward(true)
   let close = '',
@@ -724,7 +720,7 @@ export function* stands(
     *shading(x: number, y: number, z: number) {
       light.set(x, y, z)
       lightDirty = true
-      yield* castingCrowns(patches, shade, size, x, y, z, data.at)
+      yield* castingCrowns(patches, shade, size, x, y, z, data.at, held)
       yield
       cover.update(shade)
     },

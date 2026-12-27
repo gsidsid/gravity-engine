@@ -217,6 +217,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
         const { r, k } = read(id)
         engine.updateTextureData(limbs.getInternalTexture()!, g.table, 0, slot, most, 1)
         for (let q = 0; q < 8; q++) table[((q >> 2) * limbRoom + slot) * 4 + (q & 3)] = r[k + q]
+        table[(limbRoom + slot) * 4 + 3] += dry(r[k + 7], r[k], r[k + 2])
         table[(2 * limbRoom + slot) * 4] = fullness(r[k + 6])
         table[(2 * limbRoom + slot) * 4 + 1] = g.leaf
         shaped[slot] = shapeOf(r[k + 7], g.count, g.table[3] >>> 16)
