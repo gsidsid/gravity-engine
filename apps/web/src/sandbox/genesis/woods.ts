@@ -11,9 +11,10 @@ import type { Scene } from '@babylonjs/core/scene'
 import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, bundles, grownBit, handover, quadsFrom, tile } from './farview'
-import { natives, organs, wooded } from './natives'
+import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
-import { glance, type Eye } from './order'
+import { ahead, frameEdges, glance, inFrame, shrubSpan, turn, type Eye } from './order'
+import { grain } from '../view/detail'
 import { inSight } from '../land/footprint'
 import { sprigmap } from './sprigmap'
 import type { Dryness } from './grove'
@@ -69,7 +70,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   // and holds a margin around the picture.
   const rows = Math.max(1, Math.ceil(total / across)),
     all_ = new Float32Array(rows * across * 8),
-    places = new Float32Array(total * 4)
+    places = new Float32Array(total * 4),
+    spans = new Uint8Array(total)
   let copied = 0
   for (let i = 0; i < stands.length; i++) {
     const trees = stands[i].trees, start = first[i]
@@ -77,6 +79,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     for (let j = start; j < start + trees.length / 8; j++) {
       const k = 8 * j
       for (let c = 0; c < 4; c++) places[j * 4 + c] = all_[k + c]
+      const kind = all_[k + 7]
+      if (kind >= firstGrown && natives[kind]?.tree === false) spans[j] = shrubSpan(all_[k + 3], spread[kind])
       all_[k + 7] += dry(all_[k + 7], all_[k], all_[k + 2])
     }
     copied += trees.length
@@ -103,18 +107,22 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   const sorter = new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
   // The cards shrink to nothing at 3860 m, where the roof of forest.ts has taken over.
   const far = 3900
-  sorter.postMessage({ trees: places, far } satisfies Ask, [places.buffer])
+  // One byte per plant also stays on this thread for synchronous cuts.
+  sorter.postMessage({ trees: places, spans, far } satisfies Ask, [places.buffer])
   const latest: Eye = { x: 0, y: 0, z: 0, gaze: { x: 0, y: 0, z: 0 }, cone: 0 }
+  const edges = new Float64Array(12)
   let sorting: Eye | undefined, ordered: Eye | undefined, preview: Eye | undefined
-  const margin = 0.35
-  function covers(from: Eye, distance: number, turn: number) {
+  const margin = 0.35, zoom = 1.125
+  function covers(from: Eye, distance = ahead, rotation = margin, allowance = turn) {
     const g = latest.gaze
-    const room = turn - Math.max(0, latest.cone - from.cone)
-    return room > 0 && g.x * from.gaze.x + g.y * from.gaze.y + g.z * from.gaze.z > Math.cos(room) &&
+    const room = rotation - Math.max(0, latest.cone - from.cone)
+    return (from.pixel ?? 0) <= (latest.pixel ?? 0) * zoom &&
+      inFrame(from, latest, allowance) &&
+      room > 0 && g.x * from.gaze.x + g.y * from.gaze.y + g.z * from.gaze.z > Math.cos(room) &&
       (from.x - latest.x) ** 2 + (from.y - latest.y) ** 2 + (from.z - latest.z) ** 2 < distance ** 2
   }
-  const snapshot = (): Eye => ({ ...latest, gaze: { ...latest.gaze } })
-  const withMargin = (eye: Eye) => ({ ...eye, cone: eye.cone + margin })
+  const snapshot = (): Eye => ({ ...latest, gaze: { ...latest.gaze }, edges: latest.edges?.slice() })
+  const withMargin = (eye: Eye) => ({ ...eye, cone: eye.cone + margin, pixel: (eye.pixel ?? 0) / zoom })
   function draw(data: Float32Array) {
     if (data.length) listed.updateDirectly(data, 0, undefined, true)
     canopy.forcedInstanceCount = stats.drawn = data.length
@@ -124,19 +132,20 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     if (!total) return
     // A late reply for the previous heading must never hide the new view.
     // Whole stands cover a cut without submitting the entire forest.
-    if (ordered && !covers(ordered, 24, margin)) ordered = undefined
-    if (!ordered && (!preview || !covers(preview, 24, margin))) {
+    if (ordered && !covers(ordered)) ordered = undefined
+    if (!ordered && (!preview || !covers(preview))) {
       preview = snapshot()
-      const n = glance(stands, first, withMargin(preview), far, list)
+      const n = glance(stands, first, withMargin(preview), far, list, spans)
       draw(list.subarray(0, n))
     }
-    if (sorting || (ordered && covers(ordered, 12, 0.12))) return
+    if (sorting || (ordered && covers(ordered, ahead / 2, 0.12, turn / 2)
+      && (latest.pixel ?? 0) <= (ordered.pixel ?? 0) * zoom)) return
     sorting = snapshot()
     stats.sorting = true
     sorter.postMessage({ eye: withMargin(sorting) } satisfies Ask)
   }
   sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer>>) => {
-    if (sorting && covers(sorting, 24, margin)) {
+    if (sorting && covers(sorting)) {
       ordered = sorting
       preview = undefined
       draw(data)
@@ -415,7 +424,14 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
         survey(x, y, z)
         changed = true
       }
-      Object.assign(latest, { x, y, z, cone })
+      Object.assign(latest, { x, y, z, cone, pixel: grain() })
+      const camera = scene.activeCamera
+      if (camera?.mode === Constants.PERSPECTIVE_CAMERA) {
+        // getTransformationMatrix uses the cached projection. Refresh it
+        // for the current zoom before taking the four clip edges.
+        camera.getProjectionMatrix()
+        latest.edges = frameEdges(camera.getTransformationMatrix().m, edges)
+      } else latest.edges = undefined
       // Babylon vectors have component accessors on their prototype.
       latest.gaze.x = gaze.x
       latest.gaze.y = gaze.y

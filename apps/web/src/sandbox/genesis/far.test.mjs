@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { boughs, habits, held, levels, most, pack, person, pieces, sides } from './far.ts'
 import { grow } from './grow.ts'
 import { natives } from './natives.ts'
-import { glance, order } from './order.ts'
+import { ahead, frameEdges, glance, groups, inFrame, order, shrubSpan } from './order.ts'
 import { variety } from './variety.ts'
 
 const world = 4101
@@ -113,6 +113,59 @@ test('a first glance holds every tree in the picture, and few others', () => {
   assert.ok(shown.length < trees.length / 4 / 2)
   const away = (i) => Math.hypot(trees[4 * i] - eye.x, trees[4 * i + 2] - eye.z)
   assert.ok(away(shown[0]) < away(shown.at(-1)))
+})
+
+test('only small plants beyond both the last pixel and the moving close range leave a list', () => {
+  const eye = { x: 0, y: 0, z: 0, gaze: { x: 0, y: 0, z: 1 }, cone: 0.8, pixel: 0.002 }
+  const trees = Float32Array.from([
+    0, 0, 1800, 12, // full tree, no density thinning
+    0, 0, 1600, 0.5, // shrub below an effective pixel
+    0, 0, 125 + ahead, 0.5, // crosses two pixels as the eye advances
+    0, 0, 47 + ahead, 0.02, // close geometry still possible
+    0, 300, 700, 1, // broad shrub on a changeable slope
+  ])
+  const spans = Uint8Array.from([0, shrubSpan(0.5, 0.1), shrubSpan(0.5, 0.1), shrubSpan(0.02, 0.2), shrubSpan(1, 1.4)])
+  assert.deepEqual([...order(trees, eye, 3900, spans)], [3, 2, 4, 0])
+  assert.deepEqual([...order(trees, { ...eye, pixel: 0.0001 }, 3900, spans)], [...order(trees, eye, 3900)])
+  assert.equal(shrubSpan(100, 1), 0)
+})
+
+test('the four screen edges follow a bank and retain trees near the moving corners', () => {
+  // Camera facing along z, with horizontal slope 1 and vertical slope 0.5.
+  const frame = (angle) => {
+    const c = Math.cos(angle), s = Math.sin(angle)
+    return frameEdges([c, -2 * s, 0, 0, s, 2 * c, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0])
+  }
+  const eye = { x: 0, y: 0, z: 0, gaze: { x: 0, y: 0, z: 1 }, cone: 1.2, edges: frame(0) }
+  const bank = { ...eye, edges: frame(Math.PI / 2) }
+  assert.ok(inFrame(eye, { ...eye, edges: frame(0.075) }))
+  assert.ok(!inFrame(eye, bank))
+  assert.ok(!inFrame(eye, { ...eye, edges: undefined }))
+  assert.equal(frameEdges(new Float32Array(16)), undefined)
+  const trees = Float32Array.from([1800, 0, 2000, 8, 0, 1800, 2000, 8, 2015, 1040, 2000, 20])
+  assert.deepEqual([...order(trees, eye, 3900)], [0, 2])
+  assert.deepEqual([...order(trees, bank, 3900)], [1])
+  // A plant a few metres behind the old view can be in front by the
+  // next frame. The two-pixel test and clip edges leave room for that.
+  assert.deepEqual([...order(Float32Array.of(0, 0, -10, 1), eye, 3900)], [0])
+})
+
+test('skipping groups preserves every record and the exact order across partial end groups', () => {
+  const n = 6219, trees = new Float32Array(4 * n), spans = new Uint8Array(n)
+  for (let i = 0; i < n; i++) {
+    const row = i >> 7, tall = i % 5 ? 4 + i % 19 : 0.8
+    trees.set([(row % 7 - 3) * 830 + i % 64, 100 + i % 40, (Math.floor(row / 7) - 2) * 730 + i % 32, tall], i * 4)
+    if (tall < 2) spans[i] = shrubSpan(tall, 0.7)
+  }
+  const bounds = groups(trees)
+  for (let i = 0; i < 24; i++) {
+    const a = i / 4, c = Math.cos(a), s = Math.sin(a)
+    const eye = { x: i * 10, y: 50, z: -75, gaze: { x: s, y: 0, z: c }, cone: 1, pixel: 0.002 }
+    for (const edges of [undefined, frameEdges([c, 0, 0, s, 0, 2, 0, 0, -s, 0, 1, c, 0, 0, 0, 0])]) {
+      const view = { ...eye, edges }
+      assert.deepEqual(order(trees, view, 3900, spans, bounds), order(trees, view, 3900, spans))
+    }
+  }
 })
 
 test('a distant tree has room for every bend of its trunk and its branches', () => {

@@ -4,6 +4,8 @@ import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { firstHabits, habits, levels, most, pack } from '../src/sandbox/genesis/far.ts'
 import { across, burden, crowns, limbs } from '../src/sandbox/genesis/farview.ts'
 import { natives } from '../src/sandbox/genesis/natives.ts'
@@ -232,6 +234,58 @@ test('cuts reject late lists and never load the whole forest while waiting for s
   trees.update(-25, 6, 0, { x: 1, y: 0, z: 0 }, 0.8)
   assert.deepEqual(streams.at(-1), [0])
   assert.equal(roots, 48)
+})
+
+test('a bank or zoom immediately replaces a stale forest list even with a stationary gaze', (t) => {
+  const { engine, scene, mesh, material } = chart(t)
+  const original = globalThis.Worker, workers = new Map(), lens = seen()
+  globalThis.Worker = class {
+    sent = []
+    constructor(url) { workers.set(url.pathname.split('/').at(-1), this) }
+    postMessage(job) { this.sent.push(job) }
+    terminate() {}
+  }
+  t.after(() => {
+    adopt(lens)
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  const heath = natives.findIndex((s) => s.id === 'heath')
+  const stands = [[0, 0, 1200, 0.5, heath], [0, 0, 1500, 14, 0], [1600, 0, 2400, 12, 0]].map(
+    ([x, y, z, h, kind]) => ({ x, z, yMin: y, yMax: y + h, trees: Float32Array.of(x, y, z, h, 0, 0, 0.2, kind) }),
+  )
+  const forest = woods(scene, stands, mesh, material, () => material, world)
+  t.after(() => forest.dispose())
+  const eye = new FreeCamera('Eye', Vector3.Zero(), scene)
+  scene.activeCamera = eye
+  const sorter = workers.get('order.worker.ts')
+  const { trees, spans, far } = sorter.sent.shift()
+  const reply = () => sorter.onmessage({ data: order(trees, sorter.sent.shift().eye, far, spans) })
+  const cards = []
+  engine.updateDynamicVertexBuffer = (_, data) => { if (data instanceof Float32Array) cards.push([...data]) }
+  const face = (roll, fov) => {
+    eye.rotation.z = roll
+    eye.fov = fov
+    eye.getViewMatrix(true)
+    look(fov, 1080)
+    forest.update(0, 0, 0, { x: 0, y: 0, z: 1 }, Math.atan(Math.tan(fov / 2) * Math.hypot(1, engine.getAspectRatio(eye))))
+  }
+  face(0, 0.8)
+  assert.ok(!cards.at(-1).includes(0))
+  face(Math.PI / 2, 0.8)
+  const bank = cards.length
+  reply()
+  assert.equal(cards.length, bank, 'old roll must not replace the current preview')
+  assert.equal(sorter.sent.length, 1)
+  face(Math.PI / 2, 0.05)
+  assert.ok(cards.at(-1).includes(0), 'zoom must bring back the distant shrub before sorting')
+  const close = cards.length
+  reply()
+  assert.equal(cards.length, close, 'the old pixel size is stale')
+  reply()
+  assert.deepEqual(cards.at(-1), [0, 1])
+  face(Math.PI / 2, 0.05)
+  assert.equal(sorter.sent.length, 0, 'a settled camera should need no more sorting')
 })
 
 test('near slots change with the draw list, skipping obsolete replies and sharing one root upload', (t) => {
