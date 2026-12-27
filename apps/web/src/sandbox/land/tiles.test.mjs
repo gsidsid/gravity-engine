@@ -677,6 +677,41 @@ test('a vertical departure covers a fast first bank without a measured heading',
   }
 })
 
+test('a moving glance sees both 8 m shoulders at the split even while the queue is full', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
+  const {eye, tiles, root, queue, answer} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .0011)
+  const gaze = new Vector3(-.2, -.27, -.89).normalize()
+  const draw = velocity => {
+    root.position.set(-eye.x, 16 - eye.y, 41 - eye.z)
+    tiles.update(eye, velocity, gaze)
+  }
+  eye.set(435, 750, 120)
+  for (let i = 0; i < 25; i++) {
+    now += 16
+    draw(Vector3.Zero())
+    for (let j = 0; j < 8; j++) answer(queue[0])
+  }
+  draw(Vector3.Zero())
+  const velocity = new Vector3(-170, 70, -500)
+  // Reach the 8 m split in a little under one second. The camera
+  // still looks across two parent cells on opposite sides of x=0.
+  for (let i = 0; i < 30; i++) {
+    now += 33
+    answer(queue[0])
+    eye.addInPlace(velocity.scale(.033))
+    draw(velocity)
+    assert.ok(tiles.stats.covered && tiles.stats.focused)
+  }
+  for (const x of [-180, 200]) {
+    const patch = [...tiles.handoff.shown.keys()].find(n =>
+      Math.floor(x / n.size) === n.x && Math.floor(-2200 / n.size) === n.z)
+    assert.ok(patch && patch.level <= 0, 'late shoulder at x=' + x)
+  }
+})
+
 test('a climb facing back over a valley loads the visible 16 m slopes during a contact backlog', t => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)

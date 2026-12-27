@@ -620,6 +620,13 @@ export function createTiles(
     if (!predict) return
     const at = predict(n, n.size * detail)
     if (!Number.isFinite(at)) return
+    // An approaching flank enters the visible band before the flight
+    // line intersects it. Put the next second of visible splits ahead
+    // of filler while leaving the direct and landing chains first.
+    if (!parentTime && horizon === 1 && at <= horizon && !approachView && !stationary &&
+        survey && !survey.port && resolution && n.level <= 3 && inView(n, .73, .69) &&
+        crossing(n, Math.min(128, .125 * n.size), 2) > -.2)
+      requestFamily(n, -.12 + .02 * at + .001 * n.level)
     if (horizon > 1) {
       const direct = crossing(n, 0)
       if (direct <= -.2) {
@@ -738,11 +745,15 @@ export function createTiles(
       return true
     // Don't let a wide speculative plan or a full background queue
     // suppress this family. It is ready for, but still outside, the draw.
+    requestFamily(n, Math.max(-.37, start))
+    return false
+  }
+
+  function requestFamily(n: Node, rank: number) {
     for (let k=0; k<4; k++) {
       const child = node(n.level-1,2*n.x+(k&1),2*n.z+(k>>1),n)
-      if (!child.mesh && !child.asked) wanted.push({ n:child, rank:Math.max(-.37,start) })
+      if (!child.mesh && !child.asked) wanted.push({ n:child, rank })
     }
-    return false
   }
 
   // Order complete sibling groups behind the flight corridor and the
