@@ -1,4 +1,4 @@
-name: Capital vestibule study
+name: Capital shoplamps study
 on:
   workflow_dispatch:
 permissions:
@@ -32,21 +32,21 @@ jobs:
           run-id: 52105427449
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Entry
+      - name: check
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/frontdoors.mjs|tee entry.txt
-      - name: Approach
+          node tools/capital/terrace/check.mjs market shopfront-relay-service |tee check.txt
+      - name: skins
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/arrivals.mjs|tee wells.txt
-      - name: Clear
+          node tools/capital/terrace/skins.mjs market shopfront-relay-service |tee skins.txt
+      - name: contact
         if: success() || failure()
         shell: bash
         run: |
-          node apps/web/scripts/terminal-clearance.mjs --write |tee boxes.txt
+          node tools/capital/terrace/contact.mjs market shopfront-relay-service |tee contact.txt
       - name: Types
         if: success() || failure()
         shell: bash
@@ -55,9 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: vestibule
+          name: shoplamps
           retention-days: 2
           path: |
             *.txt
-            apps/web/src/sandbox/urban/admiralty/headroom.json
-            apps/web/src/sandbox/urban/admiralty/anchorages.json
