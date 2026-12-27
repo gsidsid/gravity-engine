@@ -1,9 +1,15 @@
 # Views of loose stones, on this branch and on main. For looking at only: never
 # quote the frame times of these machines.
-name: Stone pictures
+name: Tour
 on:
-  push:
-    branches: [work/far-stones-pictures]
+  workflow_dispatch:
+    inputs:
+      only:
+        description: First letters of the names of the views
+        default: stones-
+      sides:
+        description: Which sides to take
+        default: '["after"]'
 permissions:
   contents: write
 concurrency:
@@ -16,12 +22,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [after, before]
+        side: ${{ fromJSON(inputs.sides) }}
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
       CARGO_TERM_COLOR: never
       GRAVITY_BROWSER: chromium
+      ONLY: ${{ inputs.only }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,7 +56,7 @@ jobs:
           curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
           GRAVITY_WASM_PROFILE=release tools/wasm.sh
       - name: Take the views
-        run: cp apps/web/scripts/stones/* apps/web/scripts/ && cd apps/web && node scripts/trees.mjs artifacts/views --only stones- --size 1600x900 --query quality=high
+        run: cp apps/web/scripts/stones/* apps/web/scripts/ && cd apps/web && node scripts/trees.mjs artifacts/views --only "$ONLY" --size 1600x900 --query quality=high
       - name: Publish the pictures on their own branch
         if: always()
         env:
