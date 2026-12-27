@@ -2,6 +2,7 @@
 // hooks never enter a player's bundle. A reference checkout can be older than
 // the test, including versions with no terrain or lighting telemetry.
 import { build } from 'vite'
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
@@ -13,6 +14,7 @@ const { values } = parseArgs({ options: {
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
 const outDir = resolve(values.out)
+const plans = ['simulation/sites.ts','urban/chart.ts'].every(file => existsSync(resolve(root, 'src/sandbox', file)))
 assert(![root, resolve(root,'dist')].includes(outDir))
 const seen = new Set()
 const raw = String.raw
@@ -83,8 +85,11 @@ const fixture = {
       case 'view/scene.ts':
         code=replace(code,'const render=()=>{', 'const render=()=>{ if(globalThis.__holdFlight) return;')
         code="import {directionOn as auditUp,vectorOn as auditVector} from '../simulation/stations'\n"+code
+        if(plans)code="import * as auditSites from '../simulation/sites'\nimport * as auditCity from '../urban/chart'\n"+code
         code=replace(code,'  const {craft,air}=sample,',
-          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt})??sample\n  const {craft,air}=sample,')
+          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt'+
+          (plans?',readers:{structures:auditSites.structures,urbanStructures:auditSites.urbanStructures,address:auditCity.address,building:auditCity.building}':'')+
+          '})??sample\n  const {craft,air}=sample,')
         code=replace(code,'  scene.render()',`
           // The after-render builder can already have adopted a new survey
           // by the time the canvas is read. Record heights submitted now.

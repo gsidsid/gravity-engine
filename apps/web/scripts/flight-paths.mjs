@@ -170,19 +170,96 @@ export function analyse(previous,current,width,height,before,now){
     hard:unmatched/overlap,severe:severe/overlap}
   return result
 }
+/** Sweep the fixed chase corridor over authored structure envelopes once,
+ * before replay. A narrow tower can lie entirely between two 4× samples.
+ * Index the short course instead of expanding a city's million addresses.
+ * The fixture supplies the application's plan readers, never live meshes. */
+export function routeObstacles(path, offset, site, readers, radius = 64) {
+  const roofs = new Float64Array(path.length).fill(-Infinity)
+  const segments = roofs.slice()
+  const points = path.map(p => [p.east + offset[0], p.south + offset[1]])
+  function branch(start, end) {
+    const b = { start, end, west: Infinity, north: Infinity, east: -Infinity, south: -Infinity }
+    for (let i = start; i <= end; i++) {
+      const [x,z] = points[i]
+      b.west = Math.min(b.west, x)
+      b.north = Math.min(b.north, z)
+      b.east = Math.max(b.east, x)
+      b.south = Math.max(b.south, z)
+    }
+    if (end - start > 6) {
+      const middle = (start + end) >> 1
+      b.left = branch(start, middle)
+      b.right = branch(middle, end)
+    }
+    return b
+  }
+  const tree = branch(0, path.length - 1)
+  let crossed = 0
+  function visit(x, z, w, l, top, c = 1, s = 0) {
+    const u = w + radius, v = l + radius
+    const dx = Math.abs(c)*u + Math.abs(s)*v, dz = Math.abs(c)*v + Math.abs(s)*u
+    let hit = false
+    function scan(b) {
+      if (x+dx < b.west || x-dx > b.east || z+dz < b.north || z-dz > b.south) return
+      if (b.left) {
+        scan(b.left)
+        scan(b.right)
+        return
+      }
+      for (let i = b.start + 1; i <= b.end; i++) {
+        const [a,d] = points[i-1], [e,f] = points[i]
+        const mx = (a+e)/2 - x, mz = (d+f)/2 - z
+        const vx = (e-a)/2, vz = (f-d)/2
+        const m = c*mx - s*mz, n = s*mx + c*mz
+        const p = c*vx - s*vz, q = s*vx + c*vz
+        // Separating axes of an oriented rectangle and a line segment.
+        if (Math.abs(m) > u + Math.abs(p) || Math.abs(n) > v + Math.abs(q) ||
+            Math.abs(m*q-n*p) > u*Math.abs(q)+v*Math.abs(p)) continue
+        hit = true
+        // Lifting both ends clears the entire leg, even when the closest
+        // approach is at an unsampled point. Keep true terrain separate.
+        roofs[i-1] = Math.max(roofs[i-1], top)
+        roofs[i] = Math.max(roofs[i], top)
+        segments[i] = Math.max(segments[i], top)
+      }
+    }
+    scan(tree)
+    if (hit) crossed++
+    return hit
+  }
+  const { structures, urbanStructures, address, building } = readers
+  const {base, central, districts, services} = site
+  for (const { base: datum, block: [x,z,u,v,h] } of structures({base, central, districts, services}))
+    visit(x, z, u, v, datum + h)
+  for (const [x,z,u,v,,h] of site.terraces ?? []) visit(x, z, u, v, base + h)
+  function box([x,z,u,v,y,h,c,s]) {
+    return visit(x,z,u,v,y+h,c,s)
+  }
+  // The same grouped wards used by obstacleAt, including elevated civic
+  // buildings, bridge spans, receiving halls and regional station hardware.
+  for (const structure of urbanStructures(site, false, undefined, true)) {
+    if (!box(structure.box) || !structure.ward) continue
+    const ward = structure.ward, first = ward[8], end = first + ward[9]
+    for (let i = first; i < end; i++) box(building(ward, address(site.capital, i)))
+  }
+  return { roofs, segments, crossed, radius }
+}
+
 /** Compute the altitude curve ONCE from the initial survey, before flight.
  * Following the currently drawn triangles instead would hide precisely the
  * errors we want to find. Keep the path and real clearance in the evidence.
  * A course can still intersect a sub-grid peak. Report those separately.
  */
-export function followSurvey(path,ground,height,speed,margin){
+export function followSurvey(path,ground,height,speed,margin,roofs){
   if(!margin)return path
   let distance=0
   const metric=path.map((p,i)=>{
     const a=path[i-1]??p
     distance+=Math.hypot(p.east-a.east,p.south-a.south)
     const surface=ground(p.east,p.south)
-    const floor=Number.isFinite(surface)?surface-height+margin:-Infinity
+    const top=Math.max(Number.isFinite(surface)?surface:-Infinity,roofs?.[i]??-Infinity)
+    const floor=top-height+margin
     return {distance,floor}
   })
   // Raise the approach to a ridge in advance and come down gradually.

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { analyse, course, droppedPixels, followSurvey, locations } from '../scripts/flight-paths.mjs'
+import { analyse, course, droppedPixels, followSurvey, locations, routeObstacles } from '../scripts/flight-paths.mjs'
+
+import { structures, urbanStructures, obstacleAt } from '../src/sandbox/simulation/sites.ts'
+import { address, building } from '../src/sandbox/urban/chart.ts'
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`)
 const length = (p, q) => Math.hypot(p.east - q.east, p.south - q.south, p.up - q.up)
@@ -123,4 +126,71 @@ test('black tiles and transient isolated pixels survive motion classification', 
   b[35 * width + 75] = 0
   assert.deepEqual(droppedPixels(a, b, a, width, height), { count: 1, examples: [[75, 35]] })
   assert.equal(droppedPixels(a, b, b, width, height).count, 0)
+})
+
+// A corridor excerpt from the surveyed F1 globe chart, seed 2026. Keep
+// the original station rotation and the two towers near the 4× pull-up.
+// Only house indices/counts have been rebased to these two addresses.
+const f1 = {
+  base: 180, theme: 'ice', central: [], districts: [],
+  stationBoxes: [[3520,2890,67.72,25.14,215.0306,29.572,0.64279745,-0.76603619]],
+  capital: {
+    basins: [], quays: [], walks: [],
+    wards: [
+      [-14694.774097440031,370.0552949355682,228,172,535,362,-0.1548899338321629,-0.9879317326604447,0,0,7,3892196522],
+      [-18256.105646310883,549.0783252557458,252,132,519.0006804837028,289.0006804837028,-0.1548899338321629,-0.9879317326604447,0,1,5,10624991156],
+      [-18035.520822385537,1195.3577304047033,313,172,661.5,449.5,-0.1548899338321629,-0.9879317326604447,1,1,5,922023504],
+    ],
+    houses: [[212,-62,47,26,121,157,0,3],[-92,66,79,51,154,88,0,2]],
+  },
+}
+const readers = { structures, urbanStructures, address, building }
+for (const speed of [535, 2140]) test(`an orbital pass at ${speed} m/s clears the F1 city without hiding its historical collision`, () => {
+  const path = course({ seed: 68341, steps: 1250, speed, profile: 'orbit' })
+  const origin = [838, -2115], altitude = 505, margin = 150
+  const ground = () => 180
+  const old = followSurvey(path, ground, altitude, speed, margin)
+  const forecast = routeObstacles(path, origin, f1, readers)
+  const raised = followSurvey(path, ground, altitude, speed, margin, forecast.roofs)
+  assert.deepEqual(forecast, routeObstacles(path, origin, f1, readers))
+  assert.deepEqual(old, followSurvey(path, ground, altitude, speed, margin))
+  assert.deepEqual(raised[0], old[0])
+  assert.ok(raised.at(-1).up > old.at(-1).up)
+  assert.equal(Math.max(...raised.map(p => p.up)), 155000)
+  if (speed === 2140) {
+    close(forecast.segments[1245], 640.0006804837028)
+    close(forecast.segments[1249], 815.5)
+  }
+  let conflict = false
+  for (let i=1; i<path.length; i++) {
+    const a = raised[i-1], b = raised[i]
+    assert.equal(b.east, path[i].east)
+    assert.equal(b.south, path[i].south)
+    close(length(a,b), speed * (b.seconds - a.seconds))
+    const top = forecast.segments[i]
+    if (altitude + Math.min(old[i-1].up,old[i].up) < top) conflict = true
+    assert.ok(altitude + Math.min(a.up,b.up) >= top + margin - 1e-6)
+    if (i < 1200) continue
+    for (let k=0; k<=80; k++) {
+      const x = origin[0] + a.east + k*(b.east-a.east)/80
+      const z = origin[1] + a.south + k*(b.south-a.south)/80
+      const y = altitude + a.up + k*(b.up-a.up)/80
+      assert.ok(y >= obstacleAt(f1,x,z) + margin - 1e-6)
+    }
+  }
+  assert.ok(conflict)
+})
+
+test('rotated station hardware between samples is swept even when both endpoints are clear', () => {
+  const path = [-200,-100,100,200].map((east,i) => ({east,south:0,up:0,seconds:i}))
+  const offset = [3520,2890]
+  const { roofs, segments } = routeObstacles(path, offset, f1, readers, 0)
+  close(segments[2], 244.6026)
+  assert.equal(segments[1], -Infinity)
+  assert.equal(segments[3], -Infinity)
+  for (const p of path) assert.equal(obstacleAt(f1,offset[0]+p.east,offset[1]), -Infinity)
+  assert.equal(followSurvey(path, () => 180, 200, 535, 0, roofs), path)
+  const safe = followSurvey(path, () => 180, 200, 535, 12, roofs)
+  close(safe[1].up, 56.6026)
+  close(safe[2].up, 56.6026)
 })
