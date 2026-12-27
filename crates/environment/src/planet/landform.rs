@@ -152,12 +152,28 @@ fn hash(seed: u32, i: i64, j: i64, k: i64) -> u32 {
 }
 /// Three numbers in -1..1 from one hash.
 fn spread(h: u32) -> V {
-    const S: f64 = 2. / 1023.;
-    [
-        f64::from(h & 1023) * S - 1.,
-        f64::from((h >> 10) & 1023) * S - 1.,
-        f64::from((h >> 20) & 1023) * S - 1.,
-    ]
+    // Eight corners per noise sample, three ten-bit components per corner.
+    // Keep the original f64 rounding and build the 8 KiB table at compile time.
+    static OFFSET: [f64; 1024] = {
+        let mut out = [0.; 1024];
+        let mut i = 0;
+        while i < 1024 {
+            out[i] = (i as f64) * (2. / 1023.) - 1.;
+            i += 1;
+        }
+        out
+    };
+    [0, 10, 20].map(|i| OFFSET[((h >> i) & 1023) as usize])
+}
+
+#[test]
+fn each_gradient_component_matches_the_original_rounding() {
+    for i in 0..1024_u32 {
+        let values = [i, 1023 - i, (i + 521) & 1023];
+        let h = values[0] | (values[1] << 10) | (values[2] << 20) | (3 << 30);
+        let want = values.map(|v| f64::from(v) * (2. / 1023.) - 1.);
+        assert_eq!(spread(h).map(f64::to_bits), want.map(f64::to_bits));
+    }
 }
 
 /// Three numbers in -1..1 for the `at`-th of some things.
@@ -866,7 +882,7 @@ impl Land<'_> {
         // everywhere would print a pattern on the mountain.
         let vary = |salt: u32, reach: f64| {
             let salt = mix(salt + 16 * octave as u32);
-            noise(self.seed ^ salt, mul(centre, 1. / reach)).v
+            value(self.seed ^ salt, mul(centre, 1. / reach))
         };
         let steep = ramp(slope, 0., 0.2 + 0.2 * self.shape.wear) * done.calm;
         let s = if self.shape.ridged {
