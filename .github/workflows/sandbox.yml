@@ -1,4 +1,4 @@
-name: Capital skyline study
+name: Capital northquay views
 on:
   workflow_dispatch:
 permissions:
@@ -9,9 +9,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
+  photographs:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: ["spaceport", "dustport"]
+    runs-on: macos-15
+    timeout-minutes: 28
+    env:
+      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1760
+      H: 990
+      VIEWS: grand,forecourt,quayside,incoming,reciprocal,radome,horizon,inland,freight-sill,crew-stop,baggage,belt,embankment,ferry,crewcar,terminal-rear,turbines,return,line,liner,certification,diagonal,trench,mouth,bridge,drums,freight-lift,assembly,engines,ballast,bulkhead,c4-front,crane-return
+      FRAMES: 40
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,50 +35,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52104456588
+          name: capital-worker
+          path: apps/web/src/pkg
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52104456588
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52102565025
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Load shore
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52102565025
-          name: shore-spaceport
-          path: shore
-      - name: Dry
-        if: success() || failure()
-        shell: bash
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          node tools/capital/harbours/smith.mjs assemblies alpine|tee smith.txt
-      - name: Fits
-        if: success() || failure()
+          cd tools/capital
+          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          node tools/capital/harbours/junctions.mjs alpine primary|tee joins.txt
-      - name: Contracts
-        if: success() || failure()
-        shell: bash
-        run: |
-          node apps/web/src/sandbox/citykit/harbours/survey.mjs --write
-          AS_BUILT=tools/capital/as-built.json node tools/capital/harbours/siting.mjs spaceport shore/surveys shore/regional|tee sits.txt
-      - name: Types
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: skyline
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
-            apps/web/src/sandbox/urban/admiralty/anchorages.json
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2
