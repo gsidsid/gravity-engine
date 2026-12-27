@@ -138,7 +138,11 @@ export function* galleries(streets:Streets, sectors:ReturnType<typeof districts>
       }
     }
   }
-  function draw(indices:readonly number[],eye:Eye){
+  function draw(indices:readonly number[],eye:Eye,whole=false){
+    if(whole){
+      for(const i of indices)seen[i]=1
+      return
+    }
     for(const i of indices){
       const j=i*8,x=data[j],z=data[j+1],u=data[j+2],v=data[j+3]
       const c=data[j+4],s=data[j+5],level=data[j+6],bottom=data[j+7]
