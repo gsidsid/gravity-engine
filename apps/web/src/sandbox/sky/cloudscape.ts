@@ -564,6 +564,8 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
     float w=lensAt(p),s=lensAt(p+way*1.1);
     // Moist and dry layers of air show as plates one above the other.
     w*=.86+.14*sin(26.*w+2.);
+    // They are few, and small beside the land that a lens high above them sees.
+    w*=(1.-smoothstep(18.,40.,t))*(1.-smoothstep(.5,4.,origin.y-H));
     vec4 lens=sheetLight(w,s,5.,.6,cosine,sunC,skyC,floorC,t,fade);
     mid=vec4(lens.rgb+lens.a*mid.rgb,lens.a*mid.a);
   }
@@ -647,27 +649,23 @@ void main(){
   vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
   // Clear sky is infinitely far away, and only turns. Beside a cloud it goes along
   // with it, or the rim would break off in blocks.
-  float body=1.-light.a-veiled*beside.g,closer=0.,clear=1.;
-  ivec2 corner=ivec2(floor(at*vec2(size)-.5));
-  for(int i=0;i<4;i++){
-    ivec2 q=clamp(corner+ivec2(i&1,i>>1),ivec2(0),size-1);
+  float body=1.-light.a-veiled*beside.g,closer=0.;
+  vec4 low=light,high=light;
+  ivec2 middle=ivec2(floor(at*vec2(size)));
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    ivec2 q=clamp(middle+ivec2(x,y),ivec2(0),size-1);
+    vec4 v=texelFetch(newLight,q,0);
     vec3 n=texelFetch(newBeside,q,0).rgb;
-    float through=texelFetch(newLight,q,0).a,much=1.-through-veiled*n.g;
-    clear=min(clear,through);
+    low=min(low,v);high=max(high,v);
+    float much=1.-v.a-veiled*n.g;
     if(much>.02)closer=max(closer,1./(veiled>.5?cloudFace(n,much):max(1e-6,n.r/much)));
   }
   // Most of a clear sky ends here.
-  if(clear>.9995&&textureLod(oldLight,vUV,0.).a>.9995)return;
+  if(low.a>.9995&&textureLod(oldLight,vUV,0.).a>.9995)return;
   vec4 was=before*vec4(turned*normalize(far.xyz/far.w)+went*closer,0.);
   vec2 seat=was.xy/max(1e-6,was.w);
   if(was.w<=0.||max(abs(seat.x),abs(seat.y))>=1.)return;
   seat=seat*.5+.5;
-  vec4 low=light,high=light;
-  ivec2 middle=ivec2(floor(at*vec2(size)));
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-    vec4 v=texelFetch(newLight,clamp(middle+ivec2(x,y),ivec2(0),size-1),0);
-    low=min(low,v);high=max(high,v);
-  }
   // Points that rush past a moving lens are never found twice at the same place.
   vec4 still=before*vec4(turned*normalize(far.xyz/far.w),0.);
   float rush=length((seat*2.-1.-still.xy/max(1e-6,still.w))*.5*vec2(textureSize(oldLight,0)));
