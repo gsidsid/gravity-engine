@@ -1,4 +1,4 @@
-name: Capital riven views
+name: Capital cairns views
 on:
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mission: ["snowport", "dustport", "spaceport"]
+        mission: ["snowport"]
     runs-on: macos-15
     timeout-minutes: 28
     env:
@@ -21,7 +21,7 @@ jobs:
       MISSION: ${{ matrix.mission }}
       W: 1648
       H: 927
-      VIEWS: district,crosswind,grand,overstreet,lower-name,dock-long,soffit,below,pump,heat-gallery,side-return,reservoir,cutwater,eaves,ridgeline,snow-room,storm-eye,snow-bridge,catch,massif,vaults,freight,gorge
+      VIEWS: district,crosswind,grand,dock-long,freight,massif,vaults,pump,heat-gallery,side-return,reservoir,cutwater,eaves,cyclone,ridgeline,snow-room,guardwalk,ice-glass,met,storm-eye,optic-hood,snow-bridge,catch,gorge,quarry,far-bank
       FRAMES: 31
       QUERY: ""
       TOUR: ""
