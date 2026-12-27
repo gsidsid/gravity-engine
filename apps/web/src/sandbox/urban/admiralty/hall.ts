@@ -160,6 +160,8 @@ export function hall(d: Yard) {
       box(hull, a, 0.473, 144.955, 6.217, 0.115, 0.872, 0.041)
       box(d.sheen, a, 1.489, 144.31, 6.103, 2.187, 0.12)
       box(lip, a, 2.601, 144.31, 6.233, 0.123, 0.166)
+      // Continuous hanger spanning the five uprights behind the seat backs.
+      box(steel, a, 0.861, 144.401, 5.676, 0.216, 0.114)
       for (let i = -2; i <= 2; i++) {
         box(service, a + 1.178 * i, 0.526, 144.961, 1.112, 0.082, 0.787, 0.021)
         box(hull, a + 1.178 * i, 0.977, 144.493, 1.118, 0.794, 0.138, 0.035)
