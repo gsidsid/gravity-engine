@@ -199,7 +199,9 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
 vec2 cityLevels(vec2 pos,vec4 page,float row) {
   vec2 uv=(pos-page.xy)*page.z+.5;
   if(max(abs(uv.x-.5),abs(uv.y-.5))>.498)return vec2(-512.);
-  vec4 h=texture2D(citySurvey,vec2(uv.x,(uv.y+row)/3.));
+  // A single bilinear survey page. Adjacent rays stop at different
+  // buildings, so no implicit screen gradient exists inside the march.
+  vec4 h=textureLod(citySurvey,vec2(uv.x,(uv.y+row)/3.),0.);
   return vec2(dot(h.rg,vec2(6528.,25.5)),dot(h.ba,vec2(6528.,25.5)))-512.;
 }
 float cityCover(vec2 levels,float height,float softness){
