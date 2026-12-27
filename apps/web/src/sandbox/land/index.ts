@@ -34,7 +34,7 @@ import { footings } from './footings'
 import { cell, quads, tileUV, type TileData, type TileKey } from './tile'
 import { lawned, stands } from './stands'
 import type { Built } from '../view/slices'
-import { coverExtent } from './scatter'
+import { coverExtent, type Patch } from './scatter'
 import { seasonOf } from './sere'
 import { maskExtent } from './groundcover'
 import { bedSize } from './duff'
@@ -535,11 +535,11 @@ export function createLand(
   }
 
   /** Build the plants out of sight, piece by piece. The heights under them join the survey. */
-  function* plant(seat: LandData['seat']) {
+  function* plant(seat: LandData['seat'], inherited?: readonly Patch[]) {
     data.seat = seat
     const before = new Set(root.getChildMeshes())
     const sun = last.lengthSquared() ? { x: last.x, y: last.y, z: last.z } : undefined
-    const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture, sun)
+    const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture, sun, inherited)
     yield
     if (seat?.cover && data.globe) sunken = yield* createDeadwood(root, data, common, skinMap, coordinate, rays)
     yield

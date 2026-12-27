@@ -410,7 +410,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const atmosphere=airlight
    let transfer:(()=>void)|undefined
    next.stop=reveal(scene,settled,()=>false,[{*work(){
-       yield* fresh.plant({step:seating.step,heights,cover})
+       yield* fresh.plant({step:seating.step,heights,cover},next.world===chart?land?.plants:undefined)
        if(atmosphere&&next.world===chart)transfer=yield* atmosphere.prepare(next.data!)
      },
      meshes:()=>fresh.root.getChildMeshes(),
