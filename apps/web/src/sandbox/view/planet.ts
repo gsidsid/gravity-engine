@@ -445,7 +445,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       [...globeSamplers, 'wayMap', 'cloudVolume'],
       Constants.TEXTUREFORMAT_RGBA,
       false,
-      { name: 'planet picture', keep: planetKept, fine: 1 },
+      { name: 'planet picture', keep: planetKept, block: 2 },
     )
     scene.onDisposeObservable.addOnce(() => all.dispose())
     drawWhole = (camera, way) => {

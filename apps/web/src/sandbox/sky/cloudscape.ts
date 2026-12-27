@@ -564,18 +564,19 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
  * of the picture, `lens` a place along them in the unit of the distances. */
 export type CloudPlace = { axes?: readonly (readonly number[])[]; lens: readonly number[] }
 
-/** Points across a block. One point of each block is new in a frame. */
-const block = 4
-/** Their order, far from each other in turn, then again a little beside them. */
-const turns = Array.from({ length: block * block }, (_, i) => {
-  const [a, b] = [i & 3, i >> 2],
-    x = [0, 1, 1, 0],
-    y = [0, 1, 0, 1]
-  return [2 * x[a] + x[b], 2 * y[a] + y[b]] as const
-})
+/** Points across a block of clouds. One point of each block is new in a frame. */
+const cloudBlock = 4
+/** The order of the points in a block of 2 or 4, far from each other in turn. */
+const turnsOf = (block: number) =>
+  Array.from({ length: block * block }, (_, i) => {
+    const [a, b] = [i & 3, i >> 2],
+      x = [0, 1, 1, 0],
+      y = [0, 1, 0, 1]
+    return block > 2 ? ([2 * x[a] + x[b], 2 * y[a] + y[b]] as const) : ([x[a], y[a]] as const)
+  })
 /** Golden steps along the rays, spread evenly over the frames in which a point is
  * new, and those of its neighbours between them. */
-export const paced = (count: number) => Math.floor(count / turns.length) + (count % turns.length) / turns.length / 0.61803399
+export const paced = (count: number, all = cloudBlock * cloudBlock) => Math.floor(count / all) + (count % all) / all / 0.61803399
 /** Points of a whole picture at most. Larger screens share them. */
 const most = 2.1e6
 
@@ -620,9 +621,9 @@ vec4 oldAt(vec2 seat){
   return s/(w.x*w.y+w.x*(w0.y+w3.y)+w.y*(w0.x+w3.x));
 }
 void main(){
-  ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(newLight,0),s=clamp(p/${block},ivec2(0),size-1);
-  bool fresh=p-${block}*s==turn;
-  vec2 at=(vec2(p-turn)/${block}.+.5)/vec2(size);
+  ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(newLight,0),s=clamp(p/${cloudBlock},ivec2(0),size-1);
+  bool fresh=p-${cloudBlock}*s==turn;
+  vec2 at=(vec2(p-turn)/${cloudBlock}.+.5)/vec2(size);
   light=fresh?texelFetch(newLight,s,0):textureLod(newLight,at,0.);
   beside=fresh?texelFetch(newBeside,s,0):textureLod(newBeside,at,0.);
   if(known<.5)return;
@@ -665,7 +666,7 @@ void main(){
  * is the format of what the shader says beside their light, first the distance
  * times the share that they cover. With `veiled` there is also ice in the light,
  * whose distance is not in that, and whose share comes second. Another `keep`
- * brings its own way to carry the rest over, for a picture of 1/`fine` the size. */
+ * brings its own way to carry the rest over, one point of each `block` being new. */
 export function createCloudPicture(
   scene: Scene,
   fragmentShader: string,
@@ -673,8 +674,9 @@ export function createCloudPicture(
   samplers: string[],
   second: number = Constants.TEXTUREFORMAT_R,
   veiled = false,
-  { name = 'cloud picture', keep = keepShader, fine = 2 } = {},
+  { name = 'cloud picture', keep = keepShader, block = cloudBlock } = {},
 ) {
+  const turns = turnsOf(block)
   const engine = scene.getEngine()
   const quad = new EffectRenderer(engine)
   const wrapper = new EffectWrapper({
@@ -730,14 +732,10 @@ export function createCloudPicture(
     /** World directions to the picture, as it was drawn. */ toScreen,
     draw(camera: Camera, place: CloudPlace, set: (effect: Effect) => void) {
       if (!wrapper.effect.isReady() || !keeper.effect.isReady()) return false
-<<<<<<< HEAD
       const wide = engine.getRenderWidth(true),
         high = engine.getRenderHeight(true),
         share = Math.min(1, Math.sqrt(most / (wide * high))) / block
       const [w, h] = [wide, high].map((v) => Math.max(4, Math.ceil(v * share)))
-=======
-      const [w, h] = [engine.getRenderWidth(true), engine.getRenderHeight(true)].map((v) => Math.max(4, Math.ceil(v / (2 * fine))))
->>>>>>> origin/main
       if (part?.width !== w || part.height !== h) {
         release()
         part = target(w, h)
