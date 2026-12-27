@@ -1,3 +1,4 @@
+import { GroundBounds } from '../land/bounds.ts'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 
@@ -28,6 +29,25 @@ export function faces(x: number, y: number, z: number, radius: number) {
   )
 }
 
+// A terrain tile's general-purpose sphere includes the fall of the
+// planet at the farthest possible chart edge. A 512 m tile can then
+// intersect all six faces. Instead use the actual bent tile, including
+// its skirt, the moving survey and the landing patch. The shore's
+// extra depth is along the observation ray so it preserves the face.
+export function groundFaces(
+  x0:number, y0:number, z0:number, x1:number, y1:number, z1:number,
+) {
+  // For +X the box intersects the square frustum iff its largest X
+  // reaches the nearest possible |Y| and |Z|. Keep one metre of overlap
+  // for shader rounding, including the cases exactly on a cube edge.
+  const dx = Math.max(0,x0,-x1), dy = Math.max(0,y0,-y1), dz = Math.max(0,z0,-z1)
+  const x = Math.max(dy,dz)-1
+  const y = Math.max(dx,dz)-1
+  const z = Math.max(dx,dy)-1
+  return (x1>=x?1:0) | (-x0>=x?2:0) | (-y0>=y?4:0) |
+         (y1>=y?8:0) | (-z0>=z?16:0) | (z1>=z?32:0)
+}
+
 // Terrain and port placements (including camera rebases) are
 // translation-only at the root. Keep unknown transforms unculled.
 export function translated(m: ArrayLike<number>) {
@@ -40,7 +60,12 @@ export function faceMask(mesh: AbstractMesh, x: number, y: number, z: number, wa
   const data = instances(mesh)
   if (!data) {
     if (mesh.alwaysSelectAsActiveMesh || mesh.hasThinInstances) return wanted
-    const { centerWorld: c, radiusWorld } = mesh.getBoundingInfo().boundingSphere
+    const info = mesh.getBoundingInfo()
+    if (info instanceof GroundBounds && translated(transform)) {
+      const {minimumWorld:a,maximumWorld:b} = info.boundingBox
+      return groundFaces(a.x-x,info.terrainFloor-y,a.z-z,b.x-x,b.y-y,b.z-z)&wanted
+    }
+    const { centerWorld: c, radiusWorld } = info.boundingSphere
     return faces(c.x - x, c.y - y, c.z - z, radiusWorld + 0.5) & wanted
   }
   if (!translated(transform)) return wanted

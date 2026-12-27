@@ -10,6 +10,7 @@ import { Observable } from '@babylonjs/core/Misc/observable.js'
 import { GroundBounds } from '../src/sandbox/land/bounds.ts'
 import { cell, tileIndices, decode, quads, corners } from '../src/sandbox/land/tile.ts'
 import { fall } from '../src/sandbox/land/curve.ts'
+import { faceMask, groundFaces } from '../src/sandbox/illumination/bounds.ts'
 import { capture } from '../src/sandbox/illumination/probe.ts'
 import { tiles } from '../src/sandbox/illumination/tiles.ts'
 
@@ -191,4 +192,49 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
     scene.dispose()
     engine.dispose()
   }
+})
+
+
+test('reflected terrain keeps all six seams through relief, skirts and changing altitude', () => {
+  // Compare with a separate side-plane rejection for each cubic camera.
+  // Coordinates match Babylon right-handed probe order.
+  const axes=[[1,0,0],[-1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]]
+  let seed=935
+  const sample=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/2**32
+  let count=0
+  for(let trial=0;trial<2400;trial++){
+    const size=128*2**(trial%10)
+    const x=(sample()-.5)*6*size,z=(sample()-.5)*6*size
+    const high=(sample()-.55)*3*size
+    const low=high-40-4.5*size/quads-sample()*size-fall(Math.hypot(Math.abs(x)+size,Math.abs(z)+size))
+    const bits=groundFaces(x,low,z,x+size,high,z+size)
+    for(let i=0;i<6;i++)if(!(bits&(1<<i))){
+      const dir=axes[i]
+      const corners=[]
+      for(const u of [x,x+size])for(const v of [low,high])for(const w of [z,z+size])corners.push([u,v,w])
+      assert.ok(corners.every(c=>c.reduce((s,v,j)=>s+dir[j]*v,0)<0) ||
+        axes.some(side=>side.some((k,j)=>k&&!dir[j]) &&
+        corners.every(c=>c.reduce((s,v,j)=>s+(dir[j]-side[j])*v,0)<0)))
+    }
+    for(let i=0;i<6;i++)if(bits&(1<<i))count++
+  }
+  assert.ok(count<2400*3.5, 'the ground should not visit every face')
+  assert.equal(groundFaces(1,1,1,1,1,1)&(1|8|32),1|8|32)
+  assert.equal(groundFaces(-1,-1,-1,-1,-1,-1)&(2|4|16),2|4|16)
+  assert.equal(groundFaces(-1,-1,-1,1,1,1),63)
+})
+
+test('a tile reuses the conservative curved floor after a rebase and honors the active pair',()=>{
+  const engine=new NullEngine(),scene=new Scene(engine),mesh=new Mesh('Ground 0:0:0',scene)
+  try{
+    mesh.setBoundingInfo(new GroundBounds(mesh,{x:0,z:0,size:512},-36,2))
+    for(const [x,y,z,mask] of [[3000,0,0,1],[-3000,0,0,2],[0,-3000,0,4],[0,3000,0,8],[0,0,-3000,16],[0,0,3000,32]]){
+      mesh.position.set(x,y,z)
+      mesh.computeWorldMatrix(true)
+      assert.equal(faceMask(mesh,0,0,0,63),mask)
+      assert.equal(faceMask(mesh,0,0,0,63^mask),0)
+    }
+    mesh.alwaysSelectAsActiveMesh=true
+    assert.equal(faceMask(mesh,0,0,0,63),63)
+  }finally{scene.dispose();engine.dispose()}
 })
