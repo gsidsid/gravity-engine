@@ -1,6 +1,6 @@
 // Contact sheets on the remote capture host use the lots the game just
 // populated. No fixed map coordinates or substitution of display models.
-export function tour({halls,works,prints}){
+export function tour({halls,works,prints,stacks,notes,life}){
   const views=[]
   function shot(lot,name,eye,target,fov,wait=60){
     const [x,z,,,base,,c,s]=lot
@@ -8,6 +8,25 @@ export function tour({halls,works,prints}){
     const from=point(eye),at=point(target)
     if(![...from,...at].every(Number.isFinite)||Math.hypot(...from.map((a,i)=>a-at[i]))<1)throw Error('Bad position for '+name)
     views.push({name,from,at,fov,wait,metric:true})
+  }
+  if(life){
+    for(const lot of stacks){
+      const [,,u,v,,h,,,f]=lot
+      if(f===61)shot(lot,'nine-yards',[29,210,40],[-6.1,205,19],.95,40)
+      else if(f===52)shot(lot,'sluice',[6,78,31],[-16,72,13.4],1.03,41)
+      else shot(lot,'residential-'+f,[u*.63,h*.57,v+16],[-u*.2,h*.46,v-6],1.048,38)
+    }
+    for(const lot of works){
+      const [,,u,v,,h,,,f]=lot
+      shot(lot,'build-'+f,[u*.89,h+9,v+10],f===110?[-31,92,1]:f===103?[-25,118,12]:[-22,171,-6],1.08,44)
+    }
+    for(const {loc,name} of notes) {
+       const [,,u,v,,h]=loc
+       const r=Math.max(4,u*1.66,h*1.6)
+       shot(loc,'street-'+name,[Math.min(3.17,u*.71),name==='roof'?h+1.92:Math.min(4.17,Math.max(1.78,h*.52)),v+Math.min(15,r)],
+         [0,Math.max(1,h*.42),v*.21],.974,42)
+    }
+    return views
   }
   const names={3:'pelagos',5:'long-arc',6:'solstice'}
   if(halls.length!==3)throw Error('Expected 3 showroom allocations, got '+halls.length)
