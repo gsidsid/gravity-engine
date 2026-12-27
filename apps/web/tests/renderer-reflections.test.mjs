@@ -31,6 +31,19 @@ test('landing trials exercise both target layouts without a real patch or a sing
   let linked=false
   t.mock.method(trial,'isReady',()=>linked)
   assert.ok(!needsLandingCapture(root))
+  assert.ok(!trial.isEnabled())
+  for(let n=0;n<3;n++)scene.onAfterRenderObservable.notifyObservers(scene)
+  assert.ok(trial.isEnabled())
+  assert.ok(trial.metadata.skipRadiance)
+  linked=true
+  assert.ok(!needsLandingCapture(root))
+  engine.currentRenderPassId=scene.activeCamera.renderPassId
+  trial.onBeforeDrawObservable.notifyObservers(trial)
+  scene.onAfterRenderObservable.notifyObservers(scene)
+  assert.ok(!trial.metadata.skipRadiance)
+  assert.ok(!trial.isDisposed())
+  linked=false
+  assert.ok(!needsLandingCapture(root))
   linked=true
   root.setEnabled(false)
   assert.ok(!needsLandingCapture(root))
@@ -39,11 +52,6 @@ test('landing trials exercise both target layouts without a real patch or a sing
   scene.metadata.portCapture=true
   trial.onBeforeDrawObservable.notifyObservers(trial)
   assert.ok(!needsLandingCapture(root))
-  scene.onAfterRenderObservable.notifyObservers(scene)
-  assert.ok(!trial.isDisposed())
-  scene.metadata.portCapture=false
-  engine.currentRenderPassId=scene.activeCamera.renderPassId
-  trial.onBeforeDrawObservable.notifyObservers(trial)
   scene.onAfterRenderObservable.notifyObservers(scene)
   assert.ok(trial.isDisposed())
   assert.ok(!needsLandingCapture(root))
