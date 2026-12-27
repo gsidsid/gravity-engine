@@ -1,4 +1,4 @@
-import { mapRoofs, roofStudy } from './daylight/relief'
+import { roofStudy } from './daylight/relief'
 import { elevations } from '../view/elevations'
 import type { Study } from './daylight/roofs'
 import {hallFor,showroomPlan} from '../citykit/showrooms/survey'
@@ -25,7 +25,7 @@ import type { Eye, Facilities } from '../metropolis/intercity'
 import type { Road, UrbanLot } from '../simulation/sites'
 import { address, building,type Capital } from './chart'
 import { Streets,type Prototype,place } from './batches'
-import { addressModel } from './models'
+import { drawStreet } from '../view/streetModels'
 import { docks } from './docks'
 import { farPodium,farFoundation,podium,foundation } from './podium'
 import {crossings} from './viaducts/spans'
@@ -65,13 +65,12 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const mass:Prototype[]=[]
   const horizon:Prototype[]=[]
   const roofBook: (Study|undefined)[]=[]
-  const asset=(f:number,k:number,lod:number)=>streets.part(
-    lod?'street wall '+f+'/'+k+'/'+lod:'profile '+f+'/'+k,g=>{
-      addressModel(g,theme,f,k,lod)
-      const sheet=roofBook[f*4+k]
-      if(sheet)mapRoofs(g,sheet,lod)
-    },
-  )
+  const asset=(f:number,k:number,lod:number)=>{
+    const key=lod?'street wall '+f+'/'+k+'/'+lod:'profile '+f+'/'+k
+    const model=streets.part(key,g=>drawStreet(g,model.street!))
+    model.street??={theme,family:f,variant:k,level:lod,roof:roofBook[f*4+k]}
+    return model
+  }
   const stakes=new Float32Array(count*16)
   const horizonBase=streets.part('distant street',g=>horizonBench(g,theme))
   const datum=new Float32Array(wards.length*16)

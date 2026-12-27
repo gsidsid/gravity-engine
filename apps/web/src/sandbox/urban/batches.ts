@@ -1,4 +1,7 @@
 import { bakeWorks, installWorks, worksMesh } from '../port/upload'
+import type { Prepared } from '../port/prepared'
+import type { StreetModel } from '../view/streetModels'
+import { StreetQueue } from '../view/streetQueue'
 import type { Drawing } from './admiralty/drawing'
 import { Workshop } from './admiralty/workshop'
 import { shellBaked } from '../vessel/upload'
@@ -20,6 +23,7 @@ export type Prototype = {
   key:string
   make:Model
   drawing?:Drawing
+  street?:StreetModel
   mesh?:Mesh
   sources?:Float32Array
   data:Float32Array
@@ -109,9 +113,9 @@ export class Streets {
     if(works.g.idx.length===0)throw Error('Empty city prototype '+model.key)
     return works
   }
-  *load(model:Prototype,prepared?:Works){
+  *load(model:Prototype,prepared?:Works,assembly?:Prepared){
     if(model.mesh)return
-    const built=!prepared&&model.drawing?yield* this.terminal.build(model.drawing):undefined
+    const built=assembly??(!prepared&&model.drawing?yield* this.terminal.build(model.drawing):undefined)
     if(this.root.isDisposed())return
     const name='Urban • '+model.key
     let mesh:Mesh
@@ -139,19 +143,36 @@ export class Streets {
     // Shape a few streets ahead while the workers bake them. These models
     // can be large, so bound the queue well below the port's. Only the
     // next model in registration order can install a mesh or its lights.
-    const queue:{model:Prototype,works:Works}[]=[]
-    for(const model of this.models.values()){
-      if(model.mesh)continue
-      const works=yield* this.shape(model)
-      bakeWorks(works)
-      queue.push({model,works})
-      yield
-      if(queue.length>=4||queue.length>1&&shellBaked(queue[0].works.g)){
-        const first=queue.shift()!
-        yield* this.load(first.model,first.works)
+    const designs:StreetModel[]=[]
+    for(const {street,mesh} of this.models.values())if(street&&!mesh)designs.push(street)
+    const lane=new StreetQueue(designs)
+    const dispose=this.root.onDisposeObservable.addOnce(()=>lane.dispose())
+    const queue:{model:Prototype,works?:Works}[]=[]
+    const next=function*(this:Streets){
+      const {model,works}=queue.shift()!
+      const part=!works&&model.street?yield* lane.take(model.street):undefined
+      yield* this.load(model,works,part)
+    }.bind(this)
+    try{
+      for(const model of this.models.values()){
+        if(this.root.isDisposed())return
+        if(model.mesh)continue
+        let works:Works|undefined
+        if(!lane.claim(model.street)){
+          works=yield* this.shape(model)
+          bakeWorks(works)
+        }
+        queue.push({model,works})
+        yield
+        const first=queue[0]
+        const ready=first.works?shellBaked(first.works.g):lane.ready(first.model.street)
+        if(queue.length>=4||queue.length>1&&ready)yield* next()
       }
+      while(queue.length)yield* next()
+    }finally{
+      this.root.onDisposeObservable.remove(dispose)
+      lane.dispose()
     }
-    for(const {model,works} of queue)yield* this.load(model,works)
   }
   /** Queue prototypes lazily. A prototype ordered midflight can finish on
    * a subsequent tick without rendering the proxy and full model together. */

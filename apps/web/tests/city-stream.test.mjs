@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
@@ -14,7 +15,9 @@ const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name)) name += '.ts'
+      if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
+      if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name))
+        name += existsSync(new URL(name + '.ts', context.parentURL)) ? '.ts' : '/index.ts'
     }
     return next(name, context)
   },
@@ -24,7 +27,129 @@ const { Workshop } = await import('../src/sandbox/urban/admiralty/workshop.ts')
 const { drawSection } = await import('../src/sandbox/urban/admiralty/drawing.ts')
 const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
+const { dimensions } = await import('../src/sandbox/urban/chart.ts')
+const { roofStudy } = await import('../src/sandbox/urban/daylight/relief.ts')
+const { drawStreet } = await import('../src/sandbox/view/streetModels.ts')
+const { StreetQueue } = await import('../src/sandbox/view/streetQueue.ts')
 hooks.deregister()
+
+function crews(t) {
+  const previous = globalThis.Worker
+  const jobs = [], threads = []
+  const machine = { cores: 8, jobs, threads }
+  t.mock.getter(navigator, 'hardwareConcurrency', () => machine.cores)
+  globalThis.Worker = class {
+    constructor(url) {
+      assert(url.pathname.endsWith('/streetModels.worker.ts'))
+      threads.push(this)
+    }
+    postMessage({ id, design }) {
+      const { onmessage } = this
+      jobs.push({ id, design, reply: part => onmessage({ data: { id, part } }) })
+    }
+    terminate() { this.closed = true }
+  }
+  t.after(() => {
+    if (previous === undefined) delete globalThis.Worker
+    else globalThis.Worker = previous
+  })
+  return machine
+}
+
+test('street walls publish in order with identical roofs, lighting and material attributes', t => {
+  const { jobs, threads } = crews(t)
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const root = new TransformNode('capital', scene)
+  const streets = new Streets(root, { material: new StandardMaterial('port metal', scene) })
+  t.after(() => { scene.dispose(); engine.dispose() })
+  const catalogue = [16, 52, 82].map((family, i) => {
+    const roof = roofStudy(family, 0, ...dimensions(family, 0))
+    const design = { theme: 'ice', family, variant: 0, level: +(i === 0), roof }
+    const reference = streets.part('ordinary ' + i, g => drawStreet(g, design))
+    finish(streets.load(reference))
+    const building = streets.part('shared ' + i, () => assert.fail('drawing prepared twice'))
+    building.street = design
+    return { reference, building }
+  })
+  const prepare = streets.prepare()
+  let signals = 0
+  const run = () => advance(prepare, Infinity, undefined, () => signals++)
+  assert.equal(run(), false)
+  assert.equal(threads.length, 1)
+  const send = ({ design, reply }) => {
+    const g = new Works()
+    drawStreet(g, design)
+    reply(structuredClone(finish(prepareWorks(g, false, true))))
+  }
+  send(jobs[1])
+  assert.equal(signals, 0)
+  assert.equal(run(), false)
+  assert.equal(root.getChildMeshes().length, catalogue.length)
+  send(jobs[0])
+  assert.equal(signals, 1)
+  assert.equal(root.getChildMeshes().length, catalogue.length)
+  send(jobs[2])
+  assert.equal(signals, 1)
+  assert(run())
+  assert(threads[0].closed)
+  assert.deepEqual(root.getChildMeshes().slice(3).map(m => m.name), catalogue.map(x => x.building.mesh.name))
+  for (const { reference, building } of catalogue) {
+    assert.equal(building.mesh.isVisible, false)
+    assert.deepEqual(Array.from(building.mesh.getIndices()), Array.from(reference.mesh.getIndices()))
+    for (const kind of reference.mesh.getVerticesDataKinds()) {
+      assert.deepEqual(building.mesh.getVerticesData(kind), reference.mesh.getVerticesData(kind))
+    }
+  }
+})
+
+test('street preparation bounds lookahead, leaves busy orders to ordinary bakers and survives teardown', t => {
+  const machine = crews(t)
+  const { jobs, threads } = machine
+  const designs = Array.from({ length: 30 }, (_, family) => ({ family, level: 0 }))
+  function start() {
+    let result
+    function* open() { result = new StreetQueue(designs) }
+    assert(advance(open(), Infinity))
+    t.after(() => result.dispose())
+    return result
+  }
+  machine.cores = 4
+  assert(!start().claim(designs[0]))
+  machine.cores = 8
+  assert(!new StreetQueue(designs).claim(designs[0]), 'synchronous callers never wait')
+  assert.equal(threads.length, 0)
+  const queue = start()
+  assert(!start().claim(designs[0]), 'an overlapping district cannot start a second lane')
+  assert.equal(threads.length, 1)
+  assert(!queue.claim(designs[4]))
+  for (const job of jobs) job.reply({ name: job.id })
+  assert.equal(jobs.length, 8)
+  assert(!jobs.some(job => job.id === 4))
+  assert.deepEqual(finish(queue.take(designs[0])), { name: 0 })
+  assert.equal(jobs.length, 9)
+  const pending = jobs.at(-1)
+  let result = 'pending'
+  function* receive() { result = yield* queue.take(pending.design) }
+  const work = receive()
+  let signals = 0
+  assert(!advance(work, Infinity, undefined, () => signals++))
+  threads[0].onerror()
+  assert(threads[0].closed)
+  assert.equal(signals, 1)
+  pending.reply({ name: 'stale' })
+  assert.equal(signals, 1)
+  assert(advance(work, Infinity))
+  assert.equal(result, undefined)
+  const next = start()
+  assert(next.claim(designs[0]))
+  const abandoned = next.take(designs[0])
+  assert(!advance(abandoned, Infinity, undefined, () => signals++))
+  abandoned.return()
+  jobs[9].reply({ name: 'cancelled' })
+  assert.equal(signals, 1)
+  next.dispose()
+  assert(threads[1].closed)
+})
 
 test('a near street waits for worker lighting and never exposes a partial model', t => {
   const previous = globalThis.Worker
