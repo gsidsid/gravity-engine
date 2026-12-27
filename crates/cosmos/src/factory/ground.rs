@@ -173,7 +173,7 @@ impl Made {
                 _ if crust == Crust::Sulfur => 0.25,
                 // Lava plains on the Moon send back half as much light as the
                 // highlands. Photos often show more.
-                _ => 0.62,
+                _ => 0.72,
             },
             // Wind and frost cover bright rays.
             rays: match () {
@@ -181,7 +181,7 @@ impl Made {
                 () if ground_kg_m3 > 0. => 0.,
                 () if cracked(body) => 0.08,
                 // Clean ice or rock from below shows best on dark ground.
-                () if body.kind == Kind::Rock => 0.3,
+                () if body.kind == Kind::Rock => 0.6,
                 () => 0.5 * (0.9 - body.albedo).max(0.2),
             },
             swell: 1.,
@@ -209,6 +209,9 @@ impl Made {
                 // again on open walls: Callisto.
                 let warm = ((body.mean_k - 65.) / 45.).clamp(0., 1.);
                 (0.4 + 0.5 * warm) * (1. - 1.5 * body.albedo).max(0.)
+            } else if matches!(body.kind, Kind::Rock | Kind::Iron) && ground_kg_m3 == 0. {
+                // Sunlight darkens bare rock, so fresh rubble stands out.
+                0.3
             } else {
                 0.
             },
@@ -368,8 +371,12 @@ impl Made {
             .and_then(|l| l.impacts.as_mut()?.history.as_mut())
         {
             history.flood = flood;
-            // Basins hold their lava deep down.
-            let share = if history.basins.is_some() { 0.35 } else { 0.6 };
+            // Basins hold it deep down, stiff ice deeper than lava.
+            let share = match history.basins {
+                Some(_) if history.dark < 0. => 0.35,
+                Some(_) => 0.45,
+                None => 0.6,
+            };
             history.flood_m = heights[(heights.len() as f64 * share) as usize];
         }
         if let Some(air) = air {
@@ -475,11 +482,11 @@ impl Made {
         let mut dice = chance(self.settings.seed, body.id, "basins");
         Some(Basins {
             // Later ones wiped out most of them.
-            count: if ice { 2 } else { dice.gen_range(9..=12) },
+            count: if ice { 2 } else { dice.gen_range(10..=12) },
             largest_m: dice.gen_range(0.75..1.0) * radius_m,
             smallest_m: 0.3 * radius_m,
             depth_m: 0.5 * land_m,
-            gather: dice.gen_range(0.4..1.0),
+            gather: dice.gen_range(0.6..1.0),
         })
     }
 
