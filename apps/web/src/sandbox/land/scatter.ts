@@ -295,6 +295,8 @@ export function* scattering(data: LandData, climate: Float32Array) {
           0.18 * noise((X - Z) * 0.008, Z * 0.009)
         const rich = crowded(kelvin, moist, still) * read.cover(1),
           thick = rich * (1 - smooth((d - 350) / 900))
+        // The banks of a swamp have no dry season, so trees stand close.
+        const bank = thick * smooth((still + 0.5) / 0.03)
         const cohorts = 1 - (1 - smooth((ridge - 0.317) / 0.381)) * (1 - 0.7 * rich)
         const alive = smooth((kelvin - 252) / 12) * bare
         const bush = alive * (1 - smooth((d - 980) / 2260)) * 2.3 * smooth((ridge - 0.471) / 0.226)
@@ -325,7 +327,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
           life * (bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp) + 0.42 * margin + 1.1 * thick)
         const density =
           life *
-          (0.66 * stand * stand * (1 + 0.7 * thick) * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + 0.07 * margin * (1 - open) + rare + watered)
+          (0.66 * stand * stand * (1 + 0.7 * thick + 1.3 * bank) * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + 0.07 * margin * (1 - open) + rare + watered)
         /** Rain and soil decide how high trees get. */
         const thrive = (0.55 + 0.45 * smooth((moist - 0.25) / 0.35)) * (0.7 + 0.3 * smooth(read.depth() / 0.5))
         let tall: ReturnType<typeof rivals> | undefined, wide: typeof tall, roof: typeof tall, low: typeof tall, shrub: typeof tall, below: typeof tall
