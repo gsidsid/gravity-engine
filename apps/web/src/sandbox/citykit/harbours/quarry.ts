@@ -1,3 +1,4 @@
+import { condenser } from './condenser'
 import { type Book, type Volume, interval } from './plan'
 import { slipways } from './slipways'
 import { supports } from './piles'
@@ -88,11 +89,8 @@ function cut(d:Yard) {
 function way(d:Yard,l:Lane,v:number,low:number,base:number) {
   const {x,u,id}=l
   const k=u+44,n=v-lip,z=(lip+v)*.5
-  const {box,t,mid,fine}=d
-  // Heat exchanger beams sit below a sealed shoe, leaving one complete
-  // walkable level between those beams and the freight bed.
-  pad(d,x,z-21,k*2-77,n-50.2,base,low+.71,37,trench,2.77)
-  pad(d,x,z,k*2,n,low,floor-7.64,31,d.spine,2.7)
+  const {box,mid}=d
+  condenser(d,l,v,low,base)
   d.g.heatedFloor(()=>pad(d,x,z,k*2-5.8,n-.18,floor-8.08,floor,29.3,deck))
   // Bridge the relief at the entrance with a flush tongue to the shelf.
   box(basalt,x,floor-4.69,lip+.045,2*k-69,9.38,.09)
@@ -117,25 +115,6 @@ function way(d:Yard,l:Lane,v:number,low:number,base:number) {
     box(marine,a,floor+11.8,v-36.62,16,10.14,1.13)
     box(d.light,a,floor+11.32,v-36.02,11.54,2.36,.71)
     d.g.lamp([a,floor+11.3,v-35.48],cold[0],3.47,3.31)
-    // Large side pipes run straight to the pocket under the caisson.
-    for(let j=0;j<3;j++){
-      const y=low-11-j*11
-      const p=x+s*(k-44.8)
-      t.pipe(j===1?weld:d.service,[p,y,lip+5],[p,y,v-64],4.66,fine?18:10)
-      const num=Math.ceil(n/85)
-      for(let i=0;i<num;i++){
-        const f=lip+20+i*(n-112)/(num-1)
-        box(j===1?d.lip:basalt,p,y,f,11.86,10.74,4.13)
-      }
-    }
-    const edge=x+s*(k-.83)
-    box(marine,edge,low+18,z,1.84,25,n-78)
-    const stations=Math.round(n/34)
-    if(mid)for(let i=0;i<stations;i++){
-      const q=z+(n-96)*((i+.5)/stations-.5)
-      box(i%4?basalt:chalk,edge+s*.414,low+19,q,1.93,14,(n-98)/stations*.9)
-      if(fine)box(d.lip,edge+s*.87,low+18,q,2.14,4.63,17.2)
-    }
   }
 }
 

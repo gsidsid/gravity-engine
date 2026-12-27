@@ -211,7 +211,7 @@ function hangar(d:Yard){
   const {box,mid,fine}=d
   for(const s of sides){
     const x=s<0?-1330:-655
-    pad(d,x,-900.5,183,585,133.42,385,33,d.spine,1.99)
+    pad(d,x,-900,183,584,133.42,385,33,d.spine,1.99)
     pilaster(d,x,-609,148,368,98,10,quartz)
     const edge=s<0?-1240:-745
     for(let i=0;i<5;i++){

@@ -1,11 +1,12 @@
 import { type Yard, sides, ink, rib } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
-import { pad, intake, weld, cast, slab, lamp, rooms, jamb } from '../fabric/armour'
+import { pad, intake, weld, cast, slab, lamp, jamb } from '../fabric/armour'
 import { type Book, interval } from './plan'
 import { supports } from './piles'
 import { scrubbers } from './scrubbers'
 import { coupling } from './coupling'
 import { hull } from './hull'
+import { caisson } from './stopgate'
 import { derrick } from './derrick'
 import { lining } from './tracery'
 import { prow, paint } from './sill'
@@ -129,20 +130,4 @@ function abutment(d:Yard,x:number,s:number){
     box(ink,x+s*86.34,-181,z,3.92,256,64)
     for(const k of sides)box(ore,x+s*86.35,-184,z+k*26,4.26,269,9.83)
   }
-}
-
-function caisson(d:Yard){
-  pad(d,-1445.5,-550,574,136,-342,38,14,mud,1.6)
-  for(const s of sides){
-    const x=-1445+s*132
-    slab(d,[x,-158,264,336,16],-485,-481.63,iron,1.34)
-    for(let i=0;i<10;i++){
-      const y=-298+i*31.24
-      d.box(i%4?d.lip:ore,x,y,-482,231,23,1.98)
-      if(d.mid)d.box(d.spine,x,y,-481.74,210,11,1.42)
-    }
-  }
-  pad(d,-1445,-565.5,476,103,36,76,19,cast,1.52)
-  rooms(d,-1445,58,-514.12,385,23,78)
-  d.box(manganese,-1445,78,-566,427,6.38,89,2.14)
 }

@@ -18,7 +18,7 @@ export function skyline(book:Book){
   book('approach array',[
     interval(1256,1392,-844,-539,363,395),
     interval(1268,1379,-782,-627,393,419),
-    interval(1277,1363,-769,-649,417,478),
+    interval(1277,1363,-769,-648.8,417,478),
     interval(1292,1347,-765,-722,469,542)
   ],array)
   book('brake cooling',[
@@ -28,7 +28,7 @@ export function skyline(book:Book){
   book('storm gallery',[
     interval(1884,2029,-851,-530,363,389),
     interval(1904,2012,-822,-562,385,412),
-    interval(1914,1975,-658,-572,407,449)
+    interval(1914,1975,-659,-572,407,449)
   ],watch)
 }
 
@@ -67,7 +67,7 @@ function array(d:Yard){
   for(const s of sides){
     const x=1320+s*21
     box(green,x,442,-650.43,16,46,2.33)
-    box(d.light,x,453,-649.82,2.4,15,.86)
+    box(d.light,x,453,-649.43,2.4,15,.86)
   }
 }
 

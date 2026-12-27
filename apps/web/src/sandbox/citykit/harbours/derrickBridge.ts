@@ -1,5 +1,6 @@
 import type { Yard } from '../../urban/admiralty/works'
 import { interval, type Volume } from './plan'
+import { festoonBoxes, festoon, inspection } from './derrickPower'
 import { coat, seat, web, pier } from '../summits/section'
 import { hood, screen } from '../summits/duct'
 import { casting, warning } from '../summits/copperCast'
@@ -16,7 +17,7 @@ export function bridgeBoxes() {
     const p=s<0?-1852:-1036
     out.push(interval(p-37,p+37,z0-68,z0+69,245,362))
   }
-  return out
+  return [...out,...festoonBoxes]
 }
 
 // Chord centres and loading points are on a 62.5 m square grid. Cut
@@ -127,4 +128,6 @@ export function bridge(d:Yard) {
   span(d,-1);span(d,1)
   endHouse(d,-1852,false)
   endHouse(d,-1036,true)
+  inspection(d)
+  festoon(d)
 }
