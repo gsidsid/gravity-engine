@@ -23,7 +23,6 @@ import { blocks } from '../genesis/blocks'
 import { frost, lawn } from '../genesis/lawn'
 import { burden, crowns, limbs, type Source } from '../genesis/farview'
 import { woods } from '../genesis/woods'
-import { lone } from '../genesis/order'
 import { longest, tipped } from '../genesis/fallen'
 import type { Felled } from '../simulation/schema'
 import { stood } from '../simulation/trees'
@@ -411,7 +410,7 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
   }
-  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101, (trees) => lone(trees, data.axis, data.south ?? data.axis, climate)) : undefined
+  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101, { axis: data.axis, south: data.south ?? data.axis, wood: Float32Array.from({ length: climate.length >> 2 }, (_, k) => climate[4 * k + 3]) }) : undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root

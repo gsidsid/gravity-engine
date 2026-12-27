@@ -12,9 +12,10 @@ export const leaving = { metres: 230, fade: 0.8, buried: 0.02 } as const
 export const leaves = (i: number, height: number, alone = 0) =>
   (leaving.metres * Math.sqrt(height / (((Math.imul(i, 0x9e3779b1) >>> 8) + 1) / 16777216))) / (1 - alone)
 /** How little of the ground at each tree is painted as wood, in eighths up to 7.
- * `climate` has the share of wood fourth at every corner of the survey. Shrubs
+ * `wood` has the share of wood at every corner of the survey. Shrubs
  * are too low to be missed. The list of `order` holds the eighths behind the point. */
-export function lone(trees: Float32Array, axis: ArrayLike<number>, south: ArrayLike<number>, climate: Float32Array) {
+export type Cover = { axis: ArrayLike<number>; south: ArrayLike<number>; wood: ArrayLike<number> }
+export function lone(trees: Float32Array, { axis, south, wood }: Cover) {
   const below = (line: ArrayLike<number>, v: number) => {
     let a = 0,
       b = line.length - 1
@@ -29,13 +30,13 @@ export function lone(trees: Float32Array, axis: ArrayLike<number>, south: ArrayL
     if (trees[i * 4 + 3] < 3) return 0
     const x = below(axis, trees[i * 4]),
       z = below(south, trees[i * 4 + 2])
-    let wood = 0
+    let here = 0
     for (let k = 0; k < 4; k++) {
       const p = x.a + (k & 1),
         q = z.a + (k >> 1)
-      wood += (k & 1 ? x.u : 1 - x.u) * (k >> 1 ? z.u : 1 - z.u) * climate[4 * (q * axis.length + p) + 3]
+      here += (k & 1 ? x.u : 1 - x.u) * (k >> 1 ? z.u : 1 - z.u) * wood[q * axis.length + p]
     }
-    return Math.max(0, Math.min(7, Math.round(8 * (1 - 1.3 * wood))))
+    return Math.max(0, Math.min(7, Math.round(8 * (1 - 1.3 * here))))
   })
 }
 /** `trees` holds x, y, z and height of each. Beyond `far` metres none is drawn,

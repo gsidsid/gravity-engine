@@ -90,9 +90,9 @@ test('single trees of a plain stay in view, and most of a wood gives way to the 
   const n = 600, trees = new Float32Array(n * n * 4), axis = [-1600, 0, 1600]
   for (let i = 0; i < n * n; i++) trees.set([(i % n) * 5 - 1500, 0, Math.floor(i / n) * 5 - 1500, 12], i * 4)
   // Wood on the ground west of the middle, thinning out to none in the east.
-  const climate = new Float32Array(9 * 4)
-  for (let k = 0; k < 9; k++) climate[4 * k + 3] = k % 3 === 2 ? 0 : 1
-  const alone = lone(trees, axis, axis, climate), eye = { x: 0, y: 5, z: 0, gaze: { x: 0, y: 0, z: 1 }, cone: 4 }
+  const wood = new Float32Array(9)
+  for (let k = 0; k < 9; k++) wood[k] = k % 3 === 2 ? 0 : 1
+  const alone = lone(trees, { axis, south: axis, wood }), eye = { x: 0, y: 5, z: 0, gaze: { x: 0, y: 0, z: 1 }, cone: 4 }
   const seen = Array.from(order(trees, eye, 3900, alone)), kept = new Set(seen.map(Math.floor))
   const share = (from, to) => {
     let all = 0, some = 0
