@@ -897,8 +897,11 @@ export function createTiles(
     // vector is useful for prefetch but the first picture comes first.
     stationary = !horizon || (!moved && !lensReady && speed < cell * quads / 2)
     departure = stationary && reach && clearance > reach.two ? Math.max(4 * cell * quads, 2 * clearance) : 0
+    // Reserve the normal 8 m support first. A low stationary eye can
+    // otherwise fill the queue with neighbours several levels out before
+    // its centre has even reached the first complete contact family.
     shoulder = 2 * cell * quads
-    if (stationary && reach && clearance < reach.four)
+    if (focused && stationary && reach && clearance < reach.four)
       shoulder = (clearance < reach.two ? .5 : 1) * cell * quads
     predict = approach(eye, velocity, altitude)
     // One second spans a contact tile on a steep 1× Kestrel descent.
