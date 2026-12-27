@@ -17,7 +17,7 @@ const amber=metal.optic(0xe0ad71)
 const jade=metal.optic(0xb2ddd1)
 
 function sign(d:Yard,id:string,x:number,y:number,z:number,w:number,h:number,m:Coating,bold=false){
-  inscription(d.g,id,[x,y,z+.022],w,h,m,true,bold)
+  inscription(d.g,id,[x,y,z+.022],w,h,m,true,bold,bold ? .224 : .111)
 }
 
 // A lookout over the transfer route. The upper concrete beam has real

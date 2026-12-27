@@ -120,7 +120,7 @@ function headers(d: Yard, x: number) {
   slab(d,[x,5.157,16.839,3.693,[.579,.579,1.024,1.024]],153.214,155.934,service,.182,alum)
   slab(d,[x,5.207,15.752,2.709,.549],155.852,156.193,ink,.094)
   // Essential orientation on first approach, including the first streamed mesh.
-  inscription(d.g,goods?'RECLAIM':'EXPRESS',[x,5.257,156.219],13.707,2.041,light,true,true)
+  inscription(d.g,goods?'RECLAIM':'EXPRESS',[x,5.257,156.219],13.707,2.041,light,true,true,.083)
   box(light,x,3.782,155.987,10.618,.134,.192)
   if (goods) {
     slab(d,[x,1.576,10.493,2.771,.441],153.243,154.067,recess,.091)

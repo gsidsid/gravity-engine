@@ -49,7 +49,7 @@ function doors(d: Yard, x: number, m: number) {
   box(hull, x, 10.81, z - 4.009, width + 5.72, 1.67, 17.83)
   box(feature, x, 10.39, z + 4.887, width + 5.58, 0.483, 0.276)
   signTray(d, x, z, width)
-  inscription(g, labels[m], [x, 7.503, z + 0.81], width * 0.643, 1.268, light, true, true)
+  inscription(g, labels[m], [x, 7.503, z + 0.81], width * 0.643, 1.268, light, true, true, .069)
   seal(d, x - width * 0.404, 7.472, z + 0.805, 1.92)
   if (!mid) return
   for (const side of sides) {

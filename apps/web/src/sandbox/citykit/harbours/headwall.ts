@@ -7,6 +7,7 @@ import { throat, hood } from '../summits/duct'
 import { walk } from './derrickStock'
 import { type Yard } from '../../urban/admiralty/works'
 import { clampHouse, circuit, shoulder } from './headwallService'
+import { fixedPlant } from './c4Plant'
 
 // Both fore and aft bearings face away from the moving roof in local
 // +Z. The packed end of a moving leaf reaches 13.73 m beyond its shaft.
@@ -27,6 +28,7 @@ export function headwall(g:Works,c:Capital) {
     shoulder(d,c,s)
     circuit(d,c,x,s)
     clampHouse(d,c,s)
+    if(d.dry)fixedPlant(d,s,u,y)
     // The hoist bridge is tied to fixed end frames, leaving the service
     // lane below it usable all the way along this retaining apron.
     const q=s*421

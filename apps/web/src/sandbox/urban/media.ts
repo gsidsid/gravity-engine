@@ -77,7 +77,7 @@ export function* cityMedia(
   const atlas=RawTexture.CreateRGBATexture(print.data,print.width,print.height,scene,true,false)
   atlas.name='City • campaigns on glass'
   if(city)printing.set(city,atlas)
-  const airLight=afterglow(root,lights,plazas,print)
+  const airLight=afterglow(root,lights,plazas,print,theme)
   atlas.wrapU=atlas.wrapV=Texture.CLAMP_ADDRESSMODE
   atlas.anisotropicFilteringLevel=4
   const glass=optics(scene,'City • luminous glass',screenVertex,screenFragment,['posters'])
