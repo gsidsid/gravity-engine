@@ -1,6 +1,11 @@
 //! From a body of the factory to ground that a ship can stand on.
-use gravity_cosmos::factory::{AirSettings, Climate, Gas, Kind, Made, Settings, Wish};
-use gravity_environment::planet::{Biome, Memo, Planet, Surface};
+use gravity_cosmos::factory::{
+    AirSettings, BodySettings, Climate, Gas, Kind, Liquid, Made, Settings, Stock, Wish,
+};
+use gravity_environment::{
+    medium::Substance,
+    planet::{Biome, Memo, Planet, Surface, Veil},
+};
 use gravity_spatial::Vec3;
 
 fn sol() -> Made {
@@ -30,12 +35,12 @@ fn slope(planet: &Planet, up: Vec3, at: Surface, step: f64) -> f64 {
 }
 
 #[test]
-fn every_airless_and_thin_body_gets_ground_and_the_others_say_no() {
+fn every_body_but_the_giants_gets_ground() {
     let made = sol();
     let mut done = 0;
     for body in &made.bodies {
         let ground = made.ground(body);
-        if !matches!(body.climate, Climate::Airless | Climate::Thin) {
+        if !body.kind.has_ground() {
             assert!(ground.unwrap_err().contains(&body.name));
             continue;
         }
@@ -71,7 +76,7 @@ fn other_star_systems_get_ground_too() {
             .and_then(|s| s.make())
             .unwrap();
         for body in &made.bodies {
-            if matches!(body.climate, Climate::Airless | Climate::Thin) {
+            if body.kind.has_ground() {
                 let built = made.ground(body).and_then(|d| d.build());
                 let planet = built.unwrap_or_else(|e| panic!("{seed} {}: {e}", body.name));
                 let top = 0.7 * planet.definition().relief_m;
@@ -139,7 +144,7 @@ fn a_trace_of_air_on_a_small_body_is_no_trouble() {
         }
         let made = set.make().unwrap();
         for body in &made.bodies {
-            if matches!(body.climate, Climate::Airless | Climate::Thin) {
+            if body.kind.has_ground() {
                 let built = made.ground(body).and_then(|d| d.build());
                 built.unwrap_or_else(|e| panic!("{pressure_pa} Pa: {e}"));
             }
@@ -552,5 +557,97 @@ fn bodies_have_the_colours_of_what_they_are_made_of() {
     }
     for (name, (_, _, spread)) in &seen {
         assert!(*spread > 0.04, "{name} has one tint: {spread}");
+    }
+}
+
+/// Light that comes up from a planet at noon, with its mean clouds.
+fn seen(veil: &Veil) -> [f64; 3] {
+    veil.over([0.1; 3], [1., 1.], |i| veil.decks[i].cover)
+}
+
+#[test]
+fn the_skies_of_our_own_system_follow_from_their_gases() {
+    let made = sol();
+    let veil = |name: &str| {
+        let body = made.bodies.iter().find(|b| b.name == name).unwrap();
+        made.ground(body).unwrap().veil
+    };
+    assert!(veil("Moon").is_none() && veil("Mars").is_none());
+    // Water clouds from about a kilometre up, over a blue sky.
+    let earth = veil("Earth").unwrap();
+    let low = earth.decks[0];
+    assert!(low.substance == Substance::WATER && low.lands);
+    assert!((400. ..2500.).contains(&low.base_m), "{}", low.base_m);
+    assert!((0.4..0.75).contains(&low.cover) && earth.haze.is_none());
+    assert!((0.08..0.12).contains(&earth.scatters[1]));
+    // Venus: a closed sky of acid whose lowest clouds hang 48 km up.
+    let venus = veil("Venus").unwrap();
+    let acid = venus.decks.last().unwrap();
+    assert!(acid.substance == Substance::SULFURIC_ACID && !acid.lands);
+    assert!(acid.cover > 0.95 && (4e4..6.5e4).contains(&acid.base_m));
+    // Titan: few methane clouds under orange smoke.
+    let titan = veil("Titan").unwrap();
+    assert!(titan.decks[0].substance == Substance::METHANE && titan.decks[0].cover < 0.3);
+    let [red, green, blue] = seen(&titan);
+    assert!(
+        red > 1.15 * green && green > 1.3 * blue,
+        "{red} {green} {blue}"
+    );
+}
+
+#[test]
+fn what_a_world_is_rich_in_makes_its_sky_and_its_seas() {
+    // A planet like the Earth without water, at another place.
+    let world = |stock: Option<Stock>, distance_km: f64| {
+        let mut set = sol().settings;
+        let old = set.planets.iter().find(|p| p.name == "Earth").unwrap();
+        let mut orbit = old.orbit;
+        orbit.distance_km = distance_km;
+        set.planets = vec![BodySettings {
+            name: "New".into(),
+            orbit,
+            mass_earth: 1.,
+            water: Some(0.),
+            stock,
+            ..Default::default()
+        }];
+        set.belts.clear();
+        let made = set.make().unwrap();
+        let ground = made.ground(&made.bodies[0]).unwrap();
+        (made.bodies[0].clone(), ground)
+    };
+    let blue = |stock| {
+        let [_, green, blue] = seen(&world(stock, 1.8e8).1.veil.unwrap());
+        blue / green
+    };
+    // Methane swallows red light and chlorine blue.
+    let hydrogen = world(Some(Stock::Hydrogen), 1.8e8).1.veil.unwrap();
+    assert!(hydrogen.swallows[0] > 5. * hydrogen.swallows[2]);
+    let (chlorine, usual) = (blue(Some(Stock::Chlorine)), blue(None));
+    assert!(chlorine < 0.85 * usual, "{chlorine} {usual}");
+
+    // Seas are flat, of their own colour, and as wide as the body says.
+    let (body, ground) = world(Some(Stock::Sulfur), 1.1e8);
+    assert_eq!(body.liquid, Some(Liquid::Sulfur), "{} K", body.mean_k);
+    let planet = ground.build().unwrap();
+    let all: Vec<Surface> = (around(400).map(|up| planet.surface(up).unwrap())).collect();
+    let sea: Vec<_> = all.iter().filter(|s| s.biome == Biome::Ocean).collect();
+    let wet = sea.len() as f64 / all.len() as f64;
+    assert!((wet - body.sea).abs() < 0.08, "{wet} for {}", body.sea);
+    for s in sea {
+        let [red, _, blue] = s.soil.light();
+        assert!(s.height_m == 0. && red > 4. * blue);
+    }
+}
+
+#[test]
+fn no_substance_boils_near_absolute_zero() {
+    for of in [
+        Substance::WATER,
+        Substance::NITROGEN,
+        Substance::SULFURIC_ACID,
+    ] {
+        let near = [0., 0.4, 0.6, 5.].map(|k| of.vapour_pa(k));
+        assert!(near.iter().all(|p| (0. ..1e-9).contains(p)), "{near:?}");
     }
 }

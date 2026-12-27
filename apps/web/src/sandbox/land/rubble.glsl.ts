@@ -84,6 +84,8 @@ void main(){
   inBox=position;own=normal;turnOf=s.turn;sides=s.sides;face=chart;
   // Height over the ground in widths, snow around, the width, water around.
   rest=vec4(dot(p-s.foot,s.up)/s.name.w,s.air.x,s.name.w,s.air.y);
+  // No water wets a tower of ice. How level it stands takes that place.
+  if(frozen>.5)rest.w=s.up.y;
   seenFrom=cameraPosition-(world*vec4(p-s.sunk,1.)).xyz;
   illuminate(p,s.air.zw);
   gl_Position=s.size<=0.?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p-s.sunk,1.);
@@ -163,16 +165,16 @@ void main(){
     float up=rest.x*rest.z,wave=texture2D(grit,local.xz*.0021).b+.25*texture2D(grit,local.zx*.011).b;
     float at=(up+4.*wave)/1.9,year=floor(at),in_=at-year,much=fract(sin(year*12.9898)*43758.5453);
     float steep=1.-smoothstep(.45,.8,n.y),thin=fwidth(at);
-    float width=max(.06+.12*much,1.2*thin),line=(1.-smoothstep(width*.3,width,in_))*min(1.,(.06+.12*much)/width);
+    float width=max(.02+.09*much*much,1.2*thin),line=(1.-smoothstep(width*.3,width,in_))*min(1.,(.02+.09*much*much)/width);
     // Between the summers lie thinner sheets, some clear and some white.
     float sheet_=texture2D(grit,vec2(at*.37,.31+.01*side.x)).b-.5;
     sheet_*=1.-smoothstep(.05,.2,thin);
     float deep_=1.-smoothstep(.0,.5,rest.x+.2*(relief-.5));
     float fresh=smoothstep(.5,.62,coarseOf(side*.7+3.));
-    float blue=sat(.75*deep_*(1.-.5*max(n.y,0.))+steep*(.42*fresh+.8*sheet_));
-    tone=mix(vec3(.66,.70,.725),mix(vec3(.49,.61,.665),vec3(.22,.41,.49),blue),blue);
+    float blue=sat(.75*deep_*(1.-.5*max(n.y,0.))+steep*(.32*fresh+.8*sheet_));
+    tone=mix(vec3(.69,.72,.735),mix(vec3(.56,.65,.69),vec3(.25,.42,.49),blue),blue);
     tone*=(.74+.4*relief);
-    tone=mix(tone,vec3(.30,.29,.27),steep*line*(.2+.6*much)*(.5+relief));
+    tone=mix(tone,vec3(.30,.29,.27),steep*line*(.12+.6*much*much)*(.5+relief));
     n=normalize(n+vec3(0.,1.4*steep*sheet_,0.));
     rough=mix(.75,.35,max(deep_,.7*fresh*steep));
     // Close by, the sun has melted hollows as wide as a hand into some of it.
@@ -208,7 +210,7 @@ void main(){
     // Snow lies thick on the tops and has drifted into the furrows.
     float lies=smoothstep(.52,.74,round.y+.22*(relief-.5)),fill=1.-smoothstep(.2,1.5,rest.x*rest.z+1.2*(coarseOf(local.xz*.6)-.5));
     // A wide block juts out over falling ground, and its side shows there.
-    fill*=smoothstep(-.35,-.05,rest.x*rest.z);lies=max(lies,fill);
+    fill*=smoothstep(-.35,-.05,rest.x*rest.z)*smoothstep(.955,.99,rest.w);lies=max(lies,fill);
     tone=mix(tone,vec3(.86,.89,.92),lies);n=normalize(mix(n,round,.75*lies));rough=mix(rough,.8,lies);
     hold=1.;
   }
