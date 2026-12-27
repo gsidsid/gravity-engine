@@ -35,7 +35,7 @@ function pass(b: Bench) {
     [-w*.5+.199,h2,.127,.038],[w*.5-.093,h2,.127,.038],
     [w*.5,h2-.041,.09,.025,.021,-.037]],at(0,level,.142),across)
   const mid=level-h2
-  box(seal,0,mid+.022,.16,w-.35,.126,.209)
+  box(seal,0,mid+.022,.16,w-.35,.118,.209)
   strip(b,0,mid-.068,.055,w-.447,lamp)
   box(accent,0,mid-.046,.261,w-.372,.054,.029)
   if (dry) {

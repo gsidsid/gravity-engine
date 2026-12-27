@@ -1,7 +1,7 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import type { V } from '../../vessel/geometry'
-import { type Bench, bench, edge, ember, glass, linen, oxide, pair, seal, soot, strip, zinc } from './workbench'
+import { type Bench, bench, diffuser, edge, ember, glass, linen, oxide, pair, seal, soot, strip, zinc } from './workbench'
 
 const back: V=[0,0,-1]
 
@@ -33,7 +33,7 @@ export function loading(g: Works, theme: PortTheme, id: string, lod: number) {
   box(seal,0,2.55,z+.002,.773,.132,.009)
   stamp(goods,linen,0,2.55,z+.0065,.091)
   box(soot,0,2.414,d*.37,.914,.113,d*.68)
-  box(lamp,0,2.398,d*.717,.768,.039,.011)
+  diffuser(b,0,2.398,d*.71,.768,lamp)
   box(zinc,0,2.446,d*.71,.876,.029,d*.361)
   // A separate release box is entirely outside the opening. The feed
   // comes down the fixed jamb on the opposite side from the door shoe.

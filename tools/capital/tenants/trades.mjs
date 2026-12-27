@@ -33,7 +33,7 @@ const within=(a,b)=>Math.abs(a-b)<1e-7
 const point=(p,i)=>p.slice(3*i,3*i+3)
 const tagged=t=>t.flats.filter(([k,n])=>n===4&&t.content().uv[k*2+1]<=-40)
 const maxcost=[0,0,0], signatures=new Map()
-let runs=0,issues=0,panes=0
+let runs=0,issues=0,panes=0,minWash=Infinity
 function checkSeat(id,x,y,z){
  if(id in doors){
    const [cx,wall]=doors[id]
@@ -141,16 +141,25 @@ for(const theme of climates.split(',')){
      if(seen.has(hash))fail('same climate mesh')
      seen.add(hash);signatures.set(key,seen)
      const tris=new Set()
+     const outward=id==='pavilion FLEET WASH'||id==='pavilion BATHS'?[-1,0,0]:
+       id==='pavilion CHARGE'?[1,0,0]:id.startsWith('pavilion ')?[0,0,1]:[0,0,-1]
+     let down=0
      for(let i=0;i<g.idx.length;i+=3){
        const ix=g.idx.slice(i,i+3)
        const [a,b,c]=ix.map(k=>point(g.pos,k)),normal=cross(sub(b,a),sub(c,a))
        if(Math.hypot(...normal)<1e-10||ix.some(k=>dot(normal,point(g.norm,k))>=0)){
          fail('winding',fmt(a),fmt(b),fmt(c));break
        }
+       if(g.content().finish[2*ix[0]+1]===70){
+         const n=point(g.norm,ix[0])
+         if(within(n[1],-Math.SQRT1_2)&&within(dot(outward,n),Math.SQRT1_2))down+=Math.hypot(...normal)*.5
+       }
        const key=[a,b,c].map(q=>q.map(x=>Math.round(x*1e6)).join(',')).sort().join('/')
        if(tris.has(key)){fail('duplicate',fmt(a));break}
        tris.add(key)
      }
+     minWash=Math.min(minWash,down)
+     if(down<.008)fail('no downward wash',down)
      const host=new Works(),single=new Works()
      if(lod)item.build(host,lod===2)
      else item.far(host)
@@ -173,6 +182,6 @@ for(const theme of climates.split(',')){
      runs++
    }
  }
- console.log(theme,{runs,maxcost,panes,issues})
+ console.log(theme,{runs,maxcost,panes,minWash,issues})
 }
 if(issues)process.exitCode=1
