@@ -41,12 +41,14 @@ jobs:
 
   views:
     needs: engine
+    permissions:
+      contents: write
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        style: [climb, after, before]
+        style: [climb, after]
     env:
       GRAVITY_BROWSER: chromium
     steps:
@@ -87,26 +89,13 @@ jobs:
           name: clouds-${{ matrix.style }}
           path: apps/web/artifacts/clouds
           retention-days: 7
-
-  publish:
-    needs: views
-    if: always()
-    permissions:
-      contents: write
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: clouds-*
-          path: clouds
-          merge-multiple: true
       - name: Publish the pictures on their own branch
         env:
           TOKEN: ${{ github.token }}
+          STYLE: ${{ matrix.style }}
         run: |
-          cd clouds
+          cd apps/web/artifacts/clouds
           git init -q -b pictures
           git add -A
           git -c user.name=tour -c user.email=actions@users.noreply.github.com commit -qm "Views of $GITHUB_SHA"
-          git push -q "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/work/tour-$GITHUB_RUN_ID"
+          git push -q "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/work/tour-$GITHUB_RUN_ID-$STYLE"
