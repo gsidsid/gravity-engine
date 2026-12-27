@@ -250,14 +250,14 @@ function* assemble(
   if (!whole || !size || form !== whole.forms.length - 2) return show
   // The last form of a whole object: a few boxes in place of its parts.
   const [{ block, dimensions, embedded }] = lots
-  const far = distant(
+  const far = yield* distant(
     mesh,
     [
       dimensions?.[0] ?? block[2],
       (block[4] + (embedded ? 3.42 : 0)) / 2,
       dimensions?.[1] ?? block[3],
     ].map((v) => v / radius),
-    size / 2.4,
+    size / 8,
   )
   far.thinInstanceSetBuffer('matrix', matrices.slice(), 16, false)
   far.thinInstanceSetBuffer('stamp', marks.slice(), 4, false)

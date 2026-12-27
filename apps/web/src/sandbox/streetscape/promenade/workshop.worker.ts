@@ -28,7 +28,11 @@ self.onmessage = ({ data }: MessageEvent<Order | Cast>) => {
   for (const venue of queue) {
     const parts = fabricate(venue, data.weather)
     pieces.set(venue, { pos: parts.pos.slice(), idx: parts.idx.slice() })
-    for (let form = furniture.forms.length - 1; form; form--) send(form, reduce(parts, form))
-    send(0, parts)
+    // The last form shows a place at once, then a visitor nearby needs everything.
+    // The forms between are made from it, so it leaves as a copy.
+    const last = furniture.forms.length - 1
+    send(last, reduce(parts, last))
+    self.postMessage({ form: 0, parts } satisfies Delivery)
+    for (let form = 1; form < last; form++) send(form, reduce(parts, form))
   }
 }

@@ -86,8 +86,18 @@ fn window(planet: &Planet, up: Vec3, wide_m: f64) -> Vec<Option<(f64, [f64; 3])>
                 let mut light = 0.96 * normal.dot(&sun).max(0.) + 0.04 * normal.dot(&up).max(0.);
                 let mut tone = o.soil.light();
                 if o.biome == Biome::Ocean {
-                    let half = (sun + up).normalize().dot(&n).max(0.);
-                    tone = tone.map(|c| c + 0.5 * half.powi(500));
+                    // The waves of a wind spread the picture of the sun: Cox
+                    // and Munk, 1954. The wind is not the same everywhere.
+                    let half = (sun + up).normalize().dot(&n).max(0.1);
+                    let wave = |k: f64, a: f64| {
+                        (k * n.x + a).sin() * (k * n.y - a).cos() * (k * n.z).sin()
+                    };
+                    let gusts = 1. + 0.9 * wave(6., 1.) + 0.6 * wave(17., 2.) + 0.4 * wave(41., 3.);
+                    let wind =
+                        planet.definition().climate.gust_m_s.clamp(1., 15.) * gusts.max(0.15);
+                    let steep = 0.003 + 0.0051 * wind;
+                    let away = (1. / (half * half) - 1.) / steep;
+                    tone = tone.map(|c| c + (0.0045 / steep).min(0.6) * (-away).exp());
                 }
                 if let Some(veil) = veil {
                     // Slopes show less through thick air, which lights them from

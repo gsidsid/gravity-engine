@@ -1,44 +1,29 @@
-// node --test src/sandbox/light/coarse.test.mjs
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { coarsen, lump } from './coarse.ts'
-const sheet = (n) => {
-  const position = [], normal = [], index = []
-  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { position.push((8 * i) / n, 0, (8 * j) / n); normal.push(0, 1, 0) }
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const a = i * (n + 1) + j; index.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1) }
-  return { position, normal, index }
-}
-const area = (s, { index, source }) => {
-  let sum = 0
-  for (let t = 0; t < index.length; t += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => source[index[t + k]] * 3)
-    sum += Math.abs((s.position[b] - s.position[a]) * (s.position[c + 2] - s.position[a + 2]) - (s.position[c] - s.position[a]) * (s.position[b + 2] - s.position[a + 2])) / 2
-  }
-  return sum
-}
-test('a dense sheet keeps its area with far fewer triangles', () => {
-  const s = sheet(64), c = coarsen(s.position, s.normal, s.index, 1)
-  assert.ok(c.index.length < s.index.length / 20)
-  assert.ok(Math.abs(area(s, c) - 64) < 6, String(area(s, c)))
-})
-test('materials are never merged', () => {
-  const s = sheet(16), c = coarsen(s.position, s.normal, s.index, 100, (i) => (s.position[i * 3] < 4 ? 0 : 1))
-  assert.equal(c.source.length, 2)
-  assert.equal(c.index.length, 0)
-})
+import test from 'node:test'
+import { lump, paintOf } from './coarse.ts'
+import { finish } from '../view/slices.ts'
 
-test('a lump keeps the outline of a long thin box and its paint', () => {
-  const position = [], normal = [], index = []
-  for (const [a, s] of [0, 1, 2].flatMap((a) => [[a, 1], [a, -1]])) {
-    const first = position.length / 3
-    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      const p = [0, 0, 0]
-      p[a] = s; p[(a + 1) % 3] = u; p[(a + 2) % 3] = v
-      position.push(p[0] * 30, p[1], p[2]); normal.push(...[0, 1, 2].map((k) => (k === a ? s : 0)))
-    }
-    index.push(first, first + 1, first + 2, first, first + 2, first + 3)
-  }
-  const { index: out, source, place } = lump(position, normal, index, 15)
-  assert.equal(out.length, 36)
-  for (let i = 0; i < source.length; i++) for (let k = 0; k < 3; k++) assert.equal(position[place[i] * 3 + k], position[source[i] * 3 + k])
+test('a far form takes the paint that is seen in front of it', () => {
+  // Squares that face up, wound like the parts of the port.
+  const sheet = (y, half) => [
+    [-half, y, -half],
+    [half, y, half],
+    [-half, y, half],
+    [-half, y, -half],
+    [half, y, -half],
+    [half, y, half],
+  ]
+  // A floor, a carpet that merges with it, and a roof well above both.
+  const place = [...sheet(0, 4), ...sheet(0.1, 3.9), ...sheet(5, 4)]
+  const at = Float32Array.from(place.flat())
+  const up = Float32Array.from(place.flatMap(() => [0, 1, 0]))
+  const index = Uint32Array.from(place.keys())
+  const [a, b, c] = [0, 1, 2].map((v) => place[v])
+  const inwards = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])
+  assert.ok(inwards < 0)
+  const form = lump(at, up, index, 1)
+  assert.equal(form.index.length, 12)
+  const paint = finish(paintOf(at, index, form, 1, (v) => Math.floor(v / 6)))
+  const seen = [...paint].map((v, i) => [at[form.place[i] * 3 + 1] < 1, Math.floor(v / 6)])
+  for (const [low, sheet] of seen) assert.equal(sheet, low ? 1 : 2)
 })

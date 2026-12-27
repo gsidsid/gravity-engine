@@ -102,7 +102,9 @@ vec2 localShade(vec3 p,vec3 n){
   float shade=0.;
   vec2 q=st*512.-.5,weight=fract(q),ll=floor(q);
   if(max(abs(st.x-.5),abs(st.y-.5))<.497){
-    float bias=.019+.058*(1.-abs(dot(n,sun)));
+    // The coarse forms further out lie up to a cell beside the surface that cast
+    // this page. A cell grows with the distance at which its form is shown.
+    float bias=max(.019+.058*(1.-abs(dot(n,sun))),.003*length(eye));
     for(int j=0;j<2;j++)for(int i=0;i<2;i++){
       vec2 tap=vec2(i,j);
       vec2 a=texture2D(castPage,(ll+tap+.5)/512.).rg;
