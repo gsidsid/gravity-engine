@@ -66,9 +66,9 @@ impl Coast {
         let wide = of(0x51c3_a7e9, 1300.) + 0.45 * of(0x1d0f_62b5, 310.);
         // Waves bend towards the points and strip them to the rock. What they
         // break off comes to rest as sand in the bends between.
-        let steep = ramp(lie.steep, 0.12, 0.35);
+        let steep = ramp(lie.steep, 0.15, 0.45);
         let uneven = 0.5 * of(0x3fa8_61c5, 43.);
-        let point = steep * ramp(lie.crest + uneven, -0.35, 0.25);
+        let point = steep * ramp(lie.crest + uneven, 0., 0.5);
         let quiet = ramp(calm, 0.06, 0.2).max(spent)
             * (1. - cliff)
             * (1. - ramp(fall, 0.08, 0.2))
