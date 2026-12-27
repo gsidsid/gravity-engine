@@ -1,7 +1,7 @@
 // node --test src/sandbox/light/bvh.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildTree, traceTree, transformBounds, triangleBounds } from './bvh.ts'
+import { buildTree, linkTree, traceTree, transformBounds, triangleBounds } from './bvh.ts'
 
 function random(seed) {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647
@@ -91,4 +91,24 @@ test('transformed boxes contain the transformed corners', () => {
   const out = new Float32Array(6)
   transformBounds([-1, -2, -3], [1, 2, 3], m, 0, out, 0)
   assert.deepEqual([...out], [3, 4, -2, 7, 8, 16])
+})
+
+test('leaves far into the shared texture keep their exact address and count', () => {
+  const { p, idx } = soup(2000, 5)
+  const tree = buildTree(triangleBounds(p, idx))
+  // 2.6 million texels in, eight times the address no longer fits a float.
+  const at = 2600001,
+    items = at + tree.count * 4
+  const out = new Float32Array(items * 4)
+  linkTree(tree, out, at, items, 3)
+  for (let i = 0; i < tree.count; i++)
+    for (const side of [3, 7]) {
+      const ref = tree.nodes[i * 16 + side],
+        k = at * 4 + i * 16 + side
+      if (ref >= 0) assert.equal(out[k], at + ref * 4)
+      else {
+        assert.equal(-out[k] - 1, items + ((-ref - 1) >> 3) * 3)
+        assert.equal(out[k + 8], (-ref - 1) & 7)
+      }
+    }
 })

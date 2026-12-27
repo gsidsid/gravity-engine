@@ -87,9 +87,34 @@ pub struct Soil {
     /// Warm ground with steam and sulfur.
     #[serde(default)]
     pub heat: f64,
+    /// The colour of bare ground on a world without weather, in linear light and
+    /// with a brightness of 1. Without it, `iron` and `sulfur` tell the colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hue: Option<[f64; 3]>,
 }
 
 impl Soil {
+    /// Share of sunlight that dry ground without plants sends back, as linear red,
+    /// green and blue. Worlds without `hue` are grey rock, rust and sulfur.
+    pub fn light(&self) -> [f64; 3] {
+        let bare = 1. - 0.3 * self.sand;
+        if let Some(hue) = self.hue {
+            let pale = 0.03 + self.pale * (0.9 + 0.1 * self.pale);
+            // Nothing sends back more than it gets.
+            let most = hue.iter().fold(1f64, |a, c| a.max(bare * pale * c));
+            return hue.map(|c| bare * pale * c / most);
+        }
+        let tone = bare * (0.3 + 1.4 * self.pale);
+        let (grey, rust) = ([0.74, 0.72, 0.7], [0.85, 0.47, 0.27]);
+        let sulfur = [0.95, 0.8, 0.38];
+        std::array::from_fn(|c| {
+            let rock = grey[c] + (rust[c] - grey[c]) * self.iron;
+            let on = self.sulfur * (1. - self.iron).max(0.);
+            let shown = tone * (rock + (sulfur[c] - rock) * on);
+            shown * shown
+        })
+    }
+
     pub(super) fn mix(all: [Self; 3], part: impl Fn(f64, f64, f64) -> f64) -> Self {
         let [a, b, c] = all;
         let of = |f: fn(&Self) -> f64| part(f(&a), f(&b), f(&c));
@@ -107,6 +132,7 @@ impl Soil {
             rough: of(|s| s.rough),
             ash: of(|s| s.ash),
             heat: of(|s| s.heat),
+            hue: None,
         }
     }
 }
@@ -117,6 +143,7 @@ impl Soil {
 pub enum Region {
     Sea,
     SeaIce,
+    Lake,
     Beach,
     Glacier,
     SnowField,
@@ -296,6 +323,18 @@ impl Globe {
         fade((at - 0.02) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
     }
 
+    /// How much hard rock lies below a place, 0 to 1. Most have little of it.
+    pub(super) fn hard(self, seed: u32, field: V) -> f64 {
+        let at = wave(seed, 40, field, 41_000.).v + 0.5 * wave(seed, 41, field, 13_000.).v;
+        fade((at + 0.05) / 0.6)
+    }
+
+    /// How much the crust of a place still rises, 0 to 1. Mountains stand for a
+    /// long time after that.
+    pub(super) fn young(self, seed: u32, radius_m: f64, field: V) -> f64 {
+        fade((wave(seed, 42, field, 0.37 * radius_m).v + 0.09) / 0.2)
+    }
+
     /// How much iron the rock holds.
     pub(super) fn iron(self, seed: u32, radius_m: f64, field: V) -> f64 {
         fade(
@@ -338,6 +377,12 @@ impl Globe {
     /// takes more water back.
     pub fn need(kelvin: f64) -> f64 {
         (0.45 + 0.0115 * (kelvin - 287.)).clamp(0.3, 0.68)
+    }
+
+    /// Whether the mean day of the coldest season stays far from frost, where a
+    /// summer day has a mean of `summer` and the year one of `year`.
+    pub(super) fn frostless(summer: f64, year: f64) -> bool {
+        2. * year - summer > 288.
     }
 
     /// Ground cover by climate. `stand` breaks woods and open land into groves.
@@ -399,6 +444,8 @@ impl super::Surface {
             }
         }
         let need = Globe::need(k);
+        // The kinds that no frost ever reaches need a warm winter too.
+        let warm = k >= 297. && Globe::frostless(k, s.yearly_k);
         let most = |v: f64| v > 0.5;
         if most(s.ice) {
             Glacier
@@ -410,6 +457,16 @@ impl super::Surface {
             SandSea
         } else if most(s.pan) {
             ClayPan
+        } else if self.pool_m > 1.1 {
+            Lake
+        } else if self.pool_m > -0.3 {
+            if k < 279. {
+                WetTundra
+            } else if k < 286. {
+                Bog
+            } else {
+                Swamp
+            }
         } else if most(c.stone) {
             if s.iron > 0.6 && m < 0.35 {
                 RedBeds
@@ -441,7 +498,7 @@ impl super::Surface {
         } else if c.forest > 0.45 {
             if k < 286.5 {
                 if m > need + 0.4 { Bog } else { BorealForest }
-            } else if k < 297. {
+            } else if !warm {
                 if m > 0.82 {
                     ConiferRainforest
                 } else {
@@ -455,7 +512,7 @@ impl super::Surface {
         } else if c.desert > 0.2 {
             SemiDesert
         } else if c.forest > 0.12 {
-            if k < 297. { ForestSteppe } else { Savanna }
+            if !warm { ForestSteppe } else { Savanna }
         } else if c.scrub > 0.3 {
             Shrubland
         } else if c.meadow > 0.4 {

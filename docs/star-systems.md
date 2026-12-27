@@ -10,6 +10,16 @@ cargo run --release -p gravity-cosmos --example system -- seed:7 home settings >
 
 The first prints our solar system as a table. The second makes a system with a planet for life. The third writes its settings file. `json` in place of `settings` prints every derived value.
 
+## What seeds reach
+
+`census` counts the kinds of bodies and the features of the ground over many seeds:
+
+```sh
+cargo run --release -p gravity-cosmos --example census -- 150
+```
+
+A feature of our own system with a count of 0 hangs on a value set by hand. So the generator also makes small frozen dwarfs beyond the giants, some with a twin (Pluto and Charon), a giant that others flung outwards (Neptune), dwarfs that a giant caught and that now run backwards (Triton), and planets with deep seas that formed among the ice and drifted in.
+
 ## The steps
 
 | Step | Takes | Gives | Where |
@@ -98,8 +108,11 @@ Not yet: drawing them in the game, clouds that drift, flight into the air.
 
 | Process | Follows from |
 | --- | --- |
-| Craters | `craters` of the body. The largest are a fifth of its radius. Air burns up the small ones. Rims never cross: a larger crater keeps its surroundings clear, and only much smaller ones may lie on its floor |
-| Lava plains | `activity`, on rock. In some regions lava filled the low land, and only later craters mark it |
+| Craters | `craters` of the body. The largest are a fifth of its radius. Air burns up the small ones. Wide ones are rare and most are worn. Ice slumps sooner than rock, so its craters are shallow (6 km wide ones begin to on Charon, 2.5 km on Ganymede). Rims never cross: a larger crater keeps its surroundings clear, and only much smaller ones may lie on its floor |
+| Old basins | On rock with old ground, and on ice so cold that nitrogen lies on it. The widest impacts of all, gathered on one side (`Basins`). Lava or nitrogen ice filled them, so those plains are low, smooth and young: the dark plains of the Moon, the bright heart of Pluto. Lava also ran over the rims into the land between and into old craters at its shore, in many flows with different shares of iron. Nitrogen ice is stiff and stays in its bowl |
+| A renewed side | Meltwater, mud, lava or snow made half of the ground anew (`Renewed`): on ice moons that were molten once, where rivers ran, and on ice that still moves. It lies lower and has few craters |
+| A torn belt | The sea inside a once molten ice moon grew as it froze, and the crust tore open along the edge of its renewed side: Charon |
+| Lava plains | `activity`, on rock without basins. In some regions lava filled the low land, and only later craters mark it |
 | Bright rays | Young craters without wind or frost |
 | Volcanoes | `activity` over 0.2. Io has many and no craters, Mars a few great shields with lava flows, the Moon none |
 | Faults | Kind and `activity`: canyons with ledges and side canyons on Mars, wrinkles and winding lava channels on the Moon, scarps on Mercury, long cracks between double ridges on Europa, the same under frost on Triton, bright cliffs on Dione. Each is a line of its own with two ends |
@@ -112,7 +125,8 @@ Not yet: drawing them in the game, clouds that drift, flight into the air.
 | Stains | Red tar in a belt on such a planet, and at the poles of its moon: Pluto, Charon. Dark dust on the side that flies ahead, on an outer moon of a giant: Iapetus. Sulfur salts on the side that trails, close to one: Europa. Dark red poles on Io |
 | Lava lakes | `activity` over 0.6: dark lakes with rings of red and white fallout on ground covered in sulfur: Io |
 | Polar caps | Thin air on a body that could keep water, where the mean of the year stays under 191.5 K. Wind that carries dust cuts troughs into it: at one pole they wind around it and a canyon cuts in, at the other a smaller cap has a few wide ones side by side. Loose frost and dark sand lie around the ice. Air too thin for that, as on Triton, leaves pinkish frost with a ragged edge and dark streaks |
-| Colours | Rust under thin air, sulfur on Io, salt in the cracks of Europa, and regions of different rock |
+| Units | Ground of another colour is mostly ground of another kind. Bright regions are younger, so they are higher and their craters fainter (`varied`). Dust from outside is the exception and only tints, unless it is so thick (`Stain::thick_m`) that it buries craters |
+| Colours | Materials with hues measured on NASA photos in natural colour (`factory/hue.rs`): two that make ground dark, two that make it bright, each in regions of its own, and one each for fresh ice or rock, frost and fallout. Warm ice near a giant turns brown with clay, less so where nothing new came up. Far out methane becomes red tar, unless new frost covers it. Also lava with and without titanium, rust, salt, sulfur in four forms, soot. `Soil::light` gives the result |
 | Dunes and dust storms | Air dense enough for its strongest wind to lift sand: Mars, not Pluto |
 | Old gullies | Thin air on a rocky body that could keep water |
 | Mountain chains | None. The land swells and sinks over a third of the radius, by less than a hundredth of it |
