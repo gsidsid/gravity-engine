@@ -104,6 +104,18 @@ export function approachFor(mission:string,height?:number){
  }
 }
 
+/** Middle of the first ground that is drawn for a flight, metres east and south.
+ * The ship should still be near it when all of that ground stands, or the page
+ * makes a second ground at once. A port is always in the middle of its own. */
+export function middleFor(mission:string,world:WorldKey,height?:number):[number,number]{
+ if(world.port||world.town||world.theme==='ocean')return [0,0]
+ const {east,south,velocity:[x,,z]}=approachFor(mission,height)
+ const settled=20
+ const at=[east+settled*x,south+settled*z]
+ // Most flights cross the middle of their chart by then.
+ return Math.hypot(...at)<1000?[0,0]:[Math.round(at[0]/128)*128,Math.round(at[1]/128)*128]
+}
+
 /** How far a port shows, about 60 km in millionths of a degree. */
 const sight=540000,sight_m=60000
 const upAt=([lat,lon]:Place)=>{

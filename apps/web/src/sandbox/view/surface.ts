@@ -30,7 +30,7 @@ import {highest_m,liftsSand,liftsSnow} from '../light/creep'
 import {stir,toneOf,type Soils} from '../light/dust'
 import {reading} from '../land/reading'
 import {emptySeat,grain,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
-import {portSeen,worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
+import {middleFor,portSeen,worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
 import {felledOn,offsetOn,sameChart,between} from '../simulation/stations'
 import {spare,summon} from './crew'
 import {spread} from '../genesis/natives'
@@ -74,7 +74,7 @@ const mist:Record<Theme,Triple>={
 // the old producer before accepting a different seed. A late reply from that
 // worker can never replace the new planet or invalidate a checkpoint.
 // A flight changes its chart every 10 km or so. Then only the ground is new.
-function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>void){
+function region(scene:Scene,camera:Camera,world:WorldKey,start:Spot,onFailure:(s:string)=>void){
  // Ground stands as soon as its survey is here. The port and plants follow.
  let whole=world.theme==='ocean',standing=false,ported=false
  // A port's deck is solid from the start. A ship close above it must see it,
@@ -89,7 +89,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  // Plants stand around the middle of a survey. When the ship has come some way
  // from there, a second ground around the ship is made out of sight, with the
  // same plants wherever the two overlap, and takes the place of the first.
- let middle:Spot=[0,0],grounds=0
+ let middle=start,grounds=0
  let coming:{at:Spot,id:number,world:WorldKey,data?:Region,land?:ReturnType<typeof createLand>,seat?:Seat,stop?:()=>void}|undefined
  /** The world on the chart that the ground lies on, and how often that changed. */
  let chart=world,turns=0
@@ -365,7 +365,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  const parts=scenery()
  const conceal=reveal(scene,()=>standing,()=>close&&!ported&&!sketch?.stands,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
- const workers=summon(world,receive,onFailure)
+ const workers=summon(world,receive,onFailure,start)
  const send=(q:SurveyRequest)=>workers.ask(q)
  function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false){
    const {air,craft}=sample
@@ -552,10 +552,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
 export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void){
  let current:ReturnType<typeof region>|undefined
  const set=(t:Tick)=>{
+   const world=worldFor(t.setup),start:Spot=world?middleFor(t.setup.mission,world,t.setup.height):[0,0]
    if(!current?.serves(t)){
-     const world=worldFor(t.setup)
-     current?.dispose();current=world?region(scene,camera,world,report):undefined
-   }else spare(worldFor(t.setup))
+     current?.dispose();current=world?region(scene,camera,world,start,report):undefined
+   }else spare(world,start)
    return current
  }
  return {set,dispose(){current?.dispose();current=undefined}}

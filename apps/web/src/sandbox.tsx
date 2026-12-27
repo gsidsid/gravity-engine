@@ -20,7 +20,7 @@ import {HullEditor} from './sandbox/shipyard'
 import {display,type Camera,type Display} from './sandbox/view/scene'
 import {cabin} from './sandbox/view/sound'
 import {foresee} from './sandbox/view/crew'
-import {worldFor} from './sandbox/simulation/worlds'
+import {middleFor,worldFor} from './sandbox/simulation/worlds'
 import {goTo} from './sandbox/simulation/body'
 import {simulator} from './sandbox/simulation/client'
 import {instrument} from './sandbox/view/navball'
@@ -42,7 +42,7 @@ const {FlightReadout,WaypointHud,FlightSystems,Editor,ScannerTools,OrbitalEditor
 const {setup:initial,band:firstView}=launchParameters(window.location.search,deck.vehicle)
 const destination=worldFor(initial)
 goTo(initial)
-if(destination)foresee(destination)
+if(destination)foresee(destination,middleFor(initial.mission,destination,initial.height))
 const axes=['KeyE','KeyQ','KeyA','KeyD','KeyS','KeyW']
 // Each of these comes with a sound or needs an answer, so it is also in words.
 const notices={reserve:'Orbit ended · reserve for next lap too low',vectors:'Arrival vectors received',released:'Clearance released',gear:'Gear locked near ground',missed:'Window missed',saved:'Checkpoint saved',complete:'Maneuver complete',goal:'Goal reached',window:'Burn window',atmosphere:'Atmosphere',lost:'Approach disengaged · paused',fault:'Could not do that'}
@@ -263,7 +263,7 @@ function App(){
    if(reload){loaded.current=false;show(false)}
    // The flight worker plans for seconds before it names the new world.
    const land=worldFor(s)
-   if(reload&&JSON.stringify(land)!==JSON.stringify(worldFor(setup)))foresee(land)
+   if(reload&&JSON.stringify(land)!==JSON.stringify(worldFor(setup)))foresee(land,land&&middleFor(s.mission,land,s.height))
    configure(s);edit(s);speed(1)
    adjust(onApproach(s)?100:65);restarting.current=true
    history.replaceState(history.state,'',flightAddress(location.href,s))
