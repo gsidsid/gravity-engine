@@ -134,7 +134,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    }
    if(data.site)region.site=data.site
    if(--missing)return
-   if(world.port&&site)region.site=site
+   if(world.port&&site&&matches(world))region.site=site
    if(region.site&&!moved)region.flights=planAirTraffic(region.site,region,designSeed(world))
    if(land)queue.push({world,kind:'ground',data:{...region,site:region.site?{...region.site,capital:undefined}:undefined,flights:undefined},at:centre})
    else receive({kind:'terrain',part:0,data:region})
@@ -157,9 +157,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
        // A paving worker only has the ward perimeters. Keep that packet
        // small and rejoin the flight's addresses on this side. The crew
        // can be moved to a chart whose port is a different settlement.
-       const near=roadSite(world)
-       region.nearby=site&&source&&near&&source.theme===near.theme&&source.seed===near.seed&&
-         source.globe===near.globe&&sameChart(source.place,near.place)?site:reply.nearby
+       region.nearby=site&&matches(roadSite(world))?site:reply.nearby
      }
      geometry=reply.geometry;pass()
    }
@@ -198,8 +196,13 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    if(!closed&&!opening&&!unseated&&!departing)retire()
  }
  const leaving=new Set<Worker>()
- const source=roadSite(first)
+ let source=roadSite(first)
  const roads=source?roadsOf(source):undefined
+ const waiting=!roads
+ function matches(port?:WorldKey){
+   return !!source&&!!port&&source.theme===port.theme&&source.seed===port.seed&&
+     source.globe===port.globe&&source.day===port.day&&sameChart(source.place,port.place)
+ }
  // Only the flight worker needs the lease book and every tower. Terrain
  // workers need the surveyed perimeter of each block for foliage and rubble.
  let site:SitePlan|undefined
@@ -208,7 +211,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    const capital=site?.capital
    const blocks=site?JSON.stringify(capital?{...site,capital:{...capital,houses:[],frontage:[],bearings:[],vaults:[],plinths:[],
      wards:capital.wards.map(row=>[...row.slice(0,8),0,0,row[10],row[11]])}}:site):undefined
-   return {world:source??world,kind:'roads',plan:plan?plan.numbers:plan,terrain:plan?.terrain,blocks}
+   // A complete cut already carries every road. Keep the independent
+   // numbers only for older flight workers which lack the recipe.
+   return {world:source??world,kind:'roads',plan:blocks?null:plan?plan.numbers:plan,terrain:plan?.terrain,blocks}
  }
  let paving=source&&(roads||blind)?pavingFor(roads):undefined
  // An IndexedDB write stays open until its byte count callback runs.
@@ -306,7 +311,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
   meet(){
     if(!blind)return
     blind=false
-    if(source&&!roads){
+    if(source&&waiting){
       paving=pavingFor(roadsOf(source)??null)
       // A retiring worker may still be waiting for the road plan of a cache miss.
       for(const worker of [...hands.map(h=>h.worker),...leaving])
@@ -325,6 +330,18 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     }
     early.clear()
     world=chart
+    // A crew can begin over wilderness and later enter a port province.
+    // Flight has already selected the authoritative roads for the tick
+    // that moved us. Lay those cuts before dispatching any new survey.
+    const port=roadSite(chart)
+    if(port&&(!site||!matches(port))){
+      const plan=roadsOf(port)
+      if(plan?.terrain&&plan.site){
+        source=port
+        paving=pavingFor(plan)
+        for(const h of hands)h.worker.postMessage(paving)
+      }
+    }
     moved=true;region=undefined;missing=bands
     seat=emptySeat(land?seating.rows**2:0);unseated=seat.heights.length
     survey(at);hand()

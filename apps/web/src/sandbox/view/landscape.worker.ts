@@ -70,18 +70,27 @@ function siteOf(key:string,world:SurveyRequest['world']){
  return site
 }
 /** Open while the road plan of a port may still come. */
-let laid:Promise<void>|undefined,settle=()=>{},paved=false
+let laid:Promise<void>|undefined,settle=()=>{},paved=false,province=''
 // A blind crew starts loading artwork immediately. Wait for the flight
 // survey before touching the terrain so every worker uses identical cuts.
 async function pave(q:Extract<SurveyRequest,{kind:'roads'}>){
  const key=JSON.stringify(q.world)
- laid??=new Promise<void>(done=>{settle=done})
+ // The next town can be on a different coast from the first survey.
+ // A moving crew sends a complete recipe before the new chart's jobs.
+ if(province!==key||paved&&q.terrain&&!plans.has(key)){
+   province=key
+   paved=false
+   laid=new Promise<void>(done=>{settle=done})
+ }
  if(q.plan===undefined)return
  await ready
- if(paved)return
+ if(paved||province!==key)return
  if(q.terrain&&q.blocks){
    lay_terrain(key,q.terrain)
    const plan=decodeSite(q.blocks)
+   // WASM retains only one graded terrain. Its JS perimeter and the
+   // derivative clearance tables must travel with that same survey.
+   plans.clear();towns.clear();sites.clear()
    plans.set(key,plan)
    // Other charts know the port by its theme and seed alone.
    if(!q.world.globe)plans.set(JSON.stringify({theme:q.world.theme,seed:q.world.seed,port:true}),plan)
