@@ -2,8 +2,6 @@
 # find land with less detail than the rest. See apps/web/scripts/anywhere.mjs.
 name: Anywhere
 on:
-  push:
-    branches: [work/world-sampler-pictures]
   workflow_dispatch:
 permissions:
   contents: read

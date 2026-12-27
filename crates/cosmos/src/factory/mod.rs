@@ -11,10 +11,11 @@ mod hue;
 mod planet;
 mod scale;
 mod season;
+mod sky;
 mod star;
 mod tides;
 
-pub use air::{Air, Gas, Liquid};
+pub use air::{Air, Gas, Liquid, Stock};
 pub use generate::Wish;
 pub use planet::{Body, Climate, Kind, Limits, Place, Spin, Zone};
 pub use scale::{Field, Placed, Scale};
@@ -95,6 +96,9 @@ pub struct BodySettings {
     pub radius_km: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub air: Option<AirSettings>,
+    /// What it has more of than usual. Air that is given wins over it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stock: Option<Stock>,
     /// Water as a share of the whole mass. The Earth has 0.00023.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<f64>,

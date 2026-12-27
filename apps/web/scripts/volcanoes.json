@@ -644,5 +644,86 @@
    40,
    0
   ]
+ },
+ {
+  "flight": "meadow",
+  "on": "land",
+  "above": true,
+  "fov": 0.95,
+  "wait": 4,
+  "name": "cone-in",
+  "world": "globe=1&at=30.5544,-77.7527,300",
+  "eye": [
+   -250,
+   70,
+   300
+  ],
+  "at": [
+   50,
+   -30,
+   -60
+  ]
+ },
+ {
+  "flight": "meadow",
+  "on": "land",
+  "above": true,
+  "fov": 0.95,
+  "wait": 4,
+  "name": "lake-air",
+  "world": "globe=1&at=33.1266,-144.9407,300",
+  "eye": [
+   180,
+   290,
+   830
+  ],
+  "at": [
+   0,
+   0,
+   -60
+  ]
+ },
+ {
+  "flight": "meadow",
+  "on": "land",
+  "above": true,
+  "fov": 0.95,
+  "wait": 4,
+  "name": "lake-rim",
+  "world": "globe=1&at=33.1266,-144.9407,300",
+  "eye": [
+   -40,
+   5,
+   560
+  ],
+  "at": [
+   60,
+   0,
+   -150
+  ]
+ },
+ {
+  "flight": "meadow",
+  "on": "land",
+  "above": true,
+  "fov": 0.95,
+  "wait": 4,
+  "name": "lake-wet",
+  "world": "globe=1&at=4.4106,-169.3779,300",
+  "eye": [
+   180,
+   300,
+   880
+  ],
+  "at": [
+   0,
+   0,
+   -60
+  ],
+  "weather": {
+   "rain": 0,
+   "snowfall": 0,
+   "wind": 5
+  }
  }
 ]

@@ -12,6 +12,7 @@ import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
 import { iceLight } from '../sky/approach'
+import { film } from '../aloft/shader'
 import { cloudFace } from '../sky/cloudscape'
 
 const head = `
@@ -591,8 +592,9 @@ void main(){
   // is a glancing one.
   float nv=clamp(dot(N,V),kind==3?.5:.02,1.),nl=max(0.,dot(N,sunward));
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
-  float sun=b.a*meta.g;
-  if(sun>0.)sun*=cloudShade(cloudLens+(P-eye)*.001,sunward);
+  float open_=b.a;
+  if(open_>0.)open_*=cloudShade(cloudLens+(P-eye)*.001,sunward);
+  float sun=open_*meta.g;
   vec3 H=normalize(V+sunward);
   float nh=max(0.,dot(N,H)),vh=clamp(dot(V,H),0.,1.),a=rough*rough,a2=max(1e-5,a*a);
   // Specular antialiasing by the normal's screen-space spread is done by the
@@ -611,6 +613,8 @@ void main(){
   vec3 solar=sunLight*sun*(kind==3?leafSun(N,V,sunward,body,rough):nl*(body*(1.-F)*.3183+min(D*G,60.)*F));
   light+=solar;
   if(kind==3){
+    // Other leaves pass on some of the sun and the sky that they keep from this one.
+    light+=leafDeep(body)*(sunLight*open_*(1.-meta.g)*max(.15,sunward.y+.2)+3.1416*b.rgb*(1.-ao));
     // The sky shines through as well. Seen from below, a leaf is lit by what
     // falls on its other face.
     if(skyMips>0.)light+=body*b.rgb*ao*ao*leafThin(body)*.5*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
@@ -702,6 +706,30 @@ void main(){
   before*=smoothstep(.08,.6,length(ray)*.001);
   if(before<=0.)discard;
   outColor=vec4(adopt(sqrt(max(bank.rgb,vec3(0.))/body)),body*before);
+}`
+
+/** The planet over the drawn ground, where that gives way to it. Ships and other
+ * things that move keep their place before it. */
+export const landOverShader =
+  head +
+  response +
+  camera +
+  String.raw`
+layout(location=0) out vec4 outColor;
+uniform highp sampler2D depthMap;
+uniform sampler2D surfaceMeta,landLight;
+uniform mat4 landView;
+uniform vec3 landReach;
+${film}
+void main(){
+  ivec2 q=ivec2(gl_FragCoord.xy);
+  float z=texelFetch(depthMap,q,0).r;
+  if(z>=1.||int(texelFetch(surfaceMeta,q,0).a*255.+.5)>=8)discard;
+  vec3 ray=worldAt(vUV,metres(z))-observer[3].xyz;
+  float share=landReach.z*smoothstep(landReach.x,landReach.y,length(ray)*.001);
+  vec4 there=landView*vec4(ray,0.);
+  if(share<=.002||there.w<=0.)discard;
+  outColor=vec4(adopt(film(textureLod(landLight,there.xy/there.w*.5+.5,0.).rgb)),share);
 }`
 
 /** Temporal supersampling from the render size to the canvas size. */
