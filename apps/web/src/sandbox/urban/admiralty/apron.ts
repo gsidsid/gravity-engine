@@ -1,10 +1,11 @@
 import type { PortTheme } from '../../berths/reserve'
+import { finish } from '../../view/slices'
 import type { Works } from '../../port/kit'
 import { commandYard } from '../../citykit/fabric/command'
 import { receiving } from '../../citykit/receiving/index'
 import { response } from '../../citykit/response/index'
 import { quayGuard } from '../../citykit/tenants/quayguard'
-import { surface } from './apron/surface'
+import { surfaceSteps } from './apron/surface'
 import { edge } from './apron/edge'
 import { boarding } from './apron/boarding'
 import { service } from './apron/service'
@@ -15,14 +16,26 @@ import { crosslights } from './apron/crosslights'
  * touchdown geometry is a partition at y=0. clearance.json gives the
  * flight envelope of each raised assembly, from canopy to rescue stand. */
 export function royalApron(g: Works, theme: PortTheme, lod: 0 | 1 | 2) {
+  finish(royalApronSteps(g, theme, lod))
+}
+
+export function* royalApronSteps(g: Works, theme: PortTheme, lod: 0 | 1 | 2) {
   const d = commandYard(g, theme, lod)
-  surface(d)
+  yield* surfaceSteps(d)
+  yield
   edge(d)
+  yield
   portals(d)
+  yield
   boarding(d)
+  yield
   crosslights(d)
+  yield
   service(d)
+  yield
   response(d)
+  yield
   receiving(d)
+  yield
   quayGuard(d)
 }

@@ -1,43 +1,42 @@
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../../berths/reserve'
 import type { Eye } from '../../metropolis/intercity'
-import type { Works } from '../../port/kit'
 import type { Streets } from '../batches'
-import { admiralty } from '../admiralty'
-import { royalApron } from './apron'
-import { commandYard } from '../../citykit/fabric/command'
 import { undercity } from './undercity'
-import { transfer,span } from './transfer'
-import { foundation, supports } from './foundry'
-import { wing } from './wing'
+import { span } from './transfer'
+import { drawSection, type Section } from './drawing'
 import { guideLights } from './optics'
 import type { Gate } from './survey'
 import foundations from './foundations.json' with { type: 'json' }
 
 type Level = 0 | 1 | 2
-type Drawing = (g: Works, theme: PortTheme, lod: Level) => void
 
 /** The terminal is a single operation, but independent jobs stream its
  * concourses, tower and underside. Flying under the plate never orders
  * every model in the headquarters at full interior resolution. */
 export function command(root: TransformNode, site: Gate, theme: PortTheme, streets: Streets) {
   const [x, z, y, rise, c, s] = site
-  const { feet, wings } = foundations[theme]
+  const { wings } = foundations[theme]
   const guides = guideLights(root, site)
   const jobs: ((eye: Eye) => void)[] = []
   function part(
-    label: string, a: number, b: number, floor: number, u: number, v: number, lo: number, hi: number, make: Drawing, fx=0, fz=0
+    section: Section, a: number, b: number, floor: number, u: number, v: number, lo: number, hi: number, fx=0, fz=0
   ) {
     const wx=x+c*a+s*b, wz=z-s*a+c*b
     const base=y+floor
     const cx=wx+c*fx+s*fz, cz=wz-s*fx+c*fz
-    const key='Terminal '+label
-    const distant=streets.part(key,g=>{
-      make(g,theme,0)
-      guides.record(g.lamps,a,b,floor,make===royalApron)
+    const key='Terminal '+(typeof section==='number'?'transfer '+section:section)
+    const distant=streets.part(key,function* (g){
+      yield* drawSection(g,{section,theme,level:0,rise})
+      guides.record(g.lamps,a,b,floor,section==='apron')
     })
     const radius=Math.hypot(u,v,(hi-lo)*.5)
-    const get=(level:Level)=>streets.part(key+'/'+level,g=>make(g,theme,level),level===2)
+    const get=(level:Level)=>{
+      const drawing={section,theme,level,rise}
+      const model=streets.part(key+'/'+level,g=>drawSection(g,drawing),level===2)
+      model.drawing??=drawing
+      return model
+    }
     jobs.push((eye)=>{
       if(!streets.visible(cx,base+(hi+lo)*.5,cz,radius))return
       const dx=eye.x-cx,dz=eye.z-cz,dy=eye.y-base
@@ -55,16 +54,16 @@ export function command(root: TransformNode, site: Gate, theme: PortTheme, stree
       streets.stand(model,wx,base,wz,c,s)
     })
   }
-  part('command',0,0,0,336,160,0,930,admiralty)
-  part('apron',0,0,0,336,538,-48,28,royalApron)
-  part('spine',0,0,0,986,538,-174,0,(g,site,lod)=>foundation(commandYard(g,site,lod),wings))
-  part('bearings',0,0,0,935,508,-rise,-80,(g,site,lod)=>supports(commandYard(g,site,lod),feet,rise))
+  part('command',0,0,0,336,160,0,930)
+  part('apron',0,0,0,336,538,-48,28)
+  part('spine',0,0,0,986,538,-174,0)
+  part('bearings',0,0,0,935,508,-rise,-80)
   for(const [a,b,u,v,h,top] of wings) {
-    part(a>0?'exchange':'freight',a,b,h,u,v,0,top,(g,site,lod)=>wing(g,site,a>0?1:-1,lod))
+    part(a>0?'exchange':'freight',a,b,h,u,v,0,top)
   }
   undercity(theme).forEach((row,i)=>{
     const {x,z,u,v,low,high}=span(row)
-    part('transfer '+i,0,0,0,u,v,low,high,(g,site,lod)=>transfer(g,site,lod,row,i),x,z)
+    part(i,0,0,0,u,v,low,high,x,z)
   })
   return {
     draw(eye: Eye) {

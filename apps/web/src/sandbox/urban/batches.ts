@@ -1,6 +1,8 @@
-import { bakeWorks, worksMesh } from '../port/upload'
+import { bakeWorks, installWorks, worksMesh } from '../port/upload'
+import type { Drawing } from './admiralty/drawing'
+import { Workshop } from './admiralty/workshop'
 import { shellBaked } from '../vessel/upload'
-import { inAdvance, patient } from '../view/slices'
+import { advance, patient } from '../view/slices'
 import type {Daylight} from './daylight'
 import { fall } from '../land/curve'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
@@ -13,10 +15,11 @@ import { Works } from '../port/kit'
 import type { Pose } from '../port/fabrication'
 import { roadSwitch } from '../citykit/roadlights/switch'
 
-export type Model = (g:Works)=>void
+export type Model = (g:Works)=>void|Generator<void,void>
 export type Prototype = {
   key:string
   make:Model
+  drawing?:Drawing
   mesh?:Mesh
   sources?:Float32Array
   data:Float32Array
@@ -74,6 +77,7 @@ export class Streets {
   private readonly lights: ReturnType<typeof streetLighting>
   private readonly utility=roadSwitch()
   private readonly workshop:TransformNode
+  private readonly terminal=new Workshop()
   private readonly root:TransformNode
   private readonly kit:Facilities
   private readonly placeOne=new Float32Array(16)
@@ -81,6 +85,7 @@ export class Streets {
   constructor(root:TransformNode,kit:Facilities,sky?:Daylight){
     this.daylight=sky
     this.root=root
+    root.onDisposeObservable.addOnce(()=>this.terminal.dispose())
     // shellMesh can yield before colour, normals or instance matrices
     // are ready. Never expose a partially uploaded model at the origin.
     this.workshop=new TransformNode('Urban • assembly',root.getScene())
@@ -97,22 +102,32 @@ export class Streets {
     }
     return model
   }
-  private shape(model:Prototype){
+  private *shape(model:Prototype){
     const works=new Works()
-    model.make(works)
+    const scope=model.make(works)
+    if(scope)yield* scope
     if(works.g.idx.length===0)throw Error('Empty city prototype '+model.key)
     return works
   }
   *load(model:Prototype,prepared?:Works){
     if(model.mesh)return
-    const works=prepared??this.shape(model)
-    const mesh=yield* worksMesh(works, this.kit.material,this.workshop,'Urban • '+model.key)
+    const built=!prepared&&model.drawing?yield* this.terminal.build(model.drawing):undefined
+    if(this.root.isDisposed())return
+    const name='Urban • '+model.key
+    let mesh:Mesh
+    if(built){
+      mesh=installWorks(built,this.kit.material,this.workshop,name)
+      model.sources=this.lights?sources(mesh,built.lamps):undefined
+    }else{
+      const works=prepared??(yield* this.shape(model))
+      mesh=yield* worksMesh(works,this.kit.material,this.workshop,name)
+      model.sources=this.lights?sources(mesh,works.lamps):undefined
+    }
     mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,daylight:this.daylight}
     mesh.alwaysSelectAsActiveMesh=true
     mesh.doNotSyncBoundingInfo=true
     mesh.isVisible=false
     mesh.parent=this.root
-    model.sources=this.lights?sources(mesh,works.lamps):undefined
     model.mesh=mesh
     this.utility.install(model)
   }
@@ -124,17 +139,19 @@ export class Streets {
     // Shape a few streets ahead while the workers bake them. These models
     // can be large, so bound the queue well below the port's. Only the
     // next model in registration order can install a mesh or its lights.
-    const models=this.models.values()
-    const next=inAdvance(()=>{
-      for(let item=models.next();!item.done;item=models.next()){
-        const model=item.value
-        if(model.mesh)continue
-        const works=this.shape(model)
-        bakeWorks(works)
-        return {model,works}
+    const queue:{model:Prototype,works:Works}[]=[]
+    for(const model of this.models.values()){
+      if(model.mesh)continue
+      const works=yield* this.shape(model)
+      bakeWorks(works)
+      queue.push({model,works})
+      yield
+      if(queue.length>=4||queue.length>1&&shellBaked(queue[0].works.g)){
+        const first=queue.shift()!
+        yield* this.load(first.model,first.works)
       }
-    },({works})=>shellBaked(works.g),1,3)
-    for(let item=yield* next();item;item=yield* next())yield* this.load(item.model,item.works)
+    }
+    for(const {model,works} of queue)yield* this.load(model,works)
   }
   /** Queue prototypes lazily. A prototype ordered midflight can finish on
    * a subsequent tick without rendering the proxy and full model together. */
@@ -245,13 +262,12 @@ export class Streets {
         this.loading=p
         this.pending=this.load(p)
       }
-      const step=this.pending.next()
-      if(step.value==='wait')break
-      if(step.done){
-        this.loading=undefined
-        this.pending=undefined
-        this.refresh=true
-      }
+      // Keep the same worker-enabled execution context used at arrival.
+      // A direct .next() would bake all close-up lighting on this thread.
+      if(!advance(this.pending,2.1-(performance.now()-start)))break
+      this.loading=undefined
+      this.pending=undefined
+      this.refresh=true
     }
   }
 }

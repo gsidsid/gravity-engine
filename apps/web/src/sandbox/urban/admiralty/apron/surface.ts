@@ -216,14 +216,18 @@ function spine(d: Yard) {
 
 // Touchdown cells occupy x=[78,314] on each half; the narrow outside
 // lanes carry the weather and field-light plant, never the passengers.
-export function surface(d: Yard) {
+export function* surfaceSteps(d: Yard) {
   const p = stone(d)
   spine(d)
   for (const s of sides) {
+    yield
     receiving(d, s)
+    yield
     approach(d, s)
+    yield
     if(d.ice)d.g.heatedFloor(()=>landing(d,s))
     else landing(d,s)
+    yield
     const { strip, line, draw } = sheet(d, s, 325, 356, 11, 118, p.road)
     strip(315, 356, 0.802, 236, p.gold)
     strip(334.875, 356, 0.933, 236, rubber, finish.drainage)
