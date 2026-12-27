@@ -30,6 +30,7 @@ mod shore;
 mod vent;
 mod volcano;
 use super::{fire::Fire, globe::Globe, place::Places};
+pub use coast::Lie;
 pub use coat::{Lanes, Stain};
 pub use dunes::{Dunes, Sand};
 pub use fault::Faults;

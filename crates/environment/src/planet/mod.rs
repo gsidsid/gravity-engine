@@ -34,7 +34,7 @@ use fire::Fire;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
-    Cold, Crust, Dunes, Faults, Glaciers, History, Ice, Impacts, Lanes, Magma, Memo, Nature,
+    Cold, Crust, Dunes, Faults, Glaciers, History, Ice, Impacts, Lanes, Lie, Magma, Memo, Nature,
     Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes,
 };
 use landform::{HIGH_M, Land};
@@ -881,7 +881,12 @@ impl Planet {
                 } else {
                     1.
                 };
-                s.carve(d.seed, field, height, fall)
+                let lie = Lie {
+                    fall,
+                    steep: g.height.slope(),
+                    crest: g.crest,
+                };
+                s.carve(d.seed, field, height, lie)
             }
             None => s.wear(d.seed, field, height),
         });
