@@ -3,10 +3,10 @@
 //! is immutable, but its unused mouths are available to the province.
 
 mod cable;
+mod towns;
 use super::super::{Grid, Land, Point, Rect, Town, axis_point};
 use super::{Block, Theme};
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::HashMap;
 
 const RANGE: f64 = 320.;
 const ROAD: f64 = 9.8;
@@ -241,72 +241,6 @@ struct Contract {
     deck: Rect,
 }
 
-// Buy from occupied street mouths outwards. A plateau which would be
-// cheap in isolation still needs an uninterrupted series of commissioned
-// links. Applying one price to the side streets of a district keeps the
-// fringe in ribbons along the trunk, leaving the unserved valleys open.
-fn commission(
-    plots: &[Bench],
-    contracts: &[Contract],
-    blocks: &[Block],
-    served: &[bool],
-    theme: Theme,
-) -> Vec<bool> {
-    let prior = plots.len() - blocks.len();
-    let area = |p: &Bench| 4. * p.r.u * p.r.v;
-    let inner: f64 = plots[..prior].iter().map(area).sum();
-    let viable: f64 = plots[prior..]
-        .iter()
-        .zip(&served[prior..])
-        .filter_map(|(p, &ok)| ok.then(|| area(p)))
-        .sum();
-    // Limits are on the area of the actual purchased streets. Retain
-    // part of the dry shelf at Ice for the broken coast and inlets.
-    let budget = match theme {
-        Theme::Alpine => 1515e6 - inner,
-        Theme::Ice => (viable - 400e6_f64.min(viable * 0.33)).min(1850e6 - inner),
-        _ => 1795e6 - inner,
-    };
-    let mut selected = vec![false; plots.len()];
-    selected[..prior].fill(true);
-    let mut neighbors = vec![Vec::new(); plots.len()];
-    for edge in contracts {
-        let [i, j] = edge.streets;
-        neighbors[i].push(j);
-        neighbors[j].push(i);
-    }
-    let mut offered = selected.clone();
-    let mut next = BinaryHeap::new();
-    let mut extend = |i: usize, queue: &mut BinaryHeap<Reverse<(i64, usize)>>| {
-        for &j in &neighbors[i] {
-            if offered[j] {
-                continue;
-            }
-            offered[j] = true;
-            let b = blocks[j - prior];
-            let terrain = (b.fit.depth - 104.).max(0.) * 12.;
-            let bank = f64::from(b.district.wrapping_mul(0x89d9_2c73) >> 16) / 65535.;
-            let distance = b.reach * if b.front { 0.62 } else { 1. };
-            let price = distance + terrain + 4600. * bank;
-            queue.push(Reverse(((price * 10.).round() as i64, j)));
-        }
-    };
-    for i in 0..prior {
-        extend(i, &mut next);
-    }
-    let mut available = budget;
-    while let Some(Reverse((_, i))) = next.pop() {
-        let cost = area(&plots[i]);
-        if cost > available {
-            continue;
-        }
-        available -= cost;
-        selected[i] = true;
-        extend(i, &mut next);
-    }
-    selected
-}
-
 struct Junctions<'a> {
     plots: Vec<Bench>,
     routes: Network,
@@ -389,6 +323,7 @@ pub(super) fn link(
     street: &Grid,
     land: &mut Land,
     theme: Theme,
+    angle: f64,
 ) -> Result<(), String> {
     let prior = town.capital.wards.len();
     let n = prior + blocks.len();
@@ -600,21 +535,12 @@ pub(super) fn link(
             links.reserve(span, mode, true);
         }
     }
-    // Preserve purchase order: motorways rely on coherent adjacent
-    // leases. The deployment index is local to this pass. No address or
-    // obstruction is allocated before the connectivity decision.
-    served.fill(false);
-    for i in 0..prior {
-        served[links.routes.component(i)] = true;
-    }
-    let eligible: Vec<_> = (0..n).map(|i| served[links.routes.component(i)]).collect();
-    let selected = commission(&links.plots, &links.contracts, blocks, &eligible, theme);
-    let mut id = prior;
-    blocks.retain(|_| {
-        let keep = selected[id];
-        id += 1;
-        keep
-    });
+    // Local access remains a prerequisite. Interurban passengers can
+    // transfer at a regional station instead of buying a strip of housing
+    // from the port to every settlement in the valley.
+    let (selected, districts) =
+        towns::commission(&links.plots, &links.contracts, blocks, theme, angle);
+    town.capital.districts = districts;
     for entry in links.contracts {
         let [i, j] = entry.streets;
         if !selected[i] || !selected[j] {
