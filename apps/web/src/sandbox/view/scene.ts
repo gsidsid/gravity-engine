@@ -284,7 +284,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const lost=(e:Event)=>{e.preventDefault();canvas.dataset.state='lost'}
  const restored=()=>{ready=false;forceFocus=true}
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored)
- let touched=NaN,rested=0,lastPreparation=-Infinity
+ let touched=NaN,rested=0,lastPreparation=-Infinity,hiddenTurns=0
  const render=()=>{
   // The event for lost graphics comes later than the loss itself.
   if(document.hidden||engine._gl.isContextLost())return
@@ -577,12 +577,16 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     // A settlement already shown to the hidden camera is expensive to
     // shade. Spend those turns on the next neighbourhood and its BVHs.
     const interval=world?.port?(planetScene.litPort?224:128):65
-    if(now-lastPreparation<interval){
+    // A slow first-use draw can consume the entire interval by itself.
+    // Still give the builder three turns without another frame submission.
+    const service=world?.port&&lastPreparation>=0&&++hiddenTurns<4
+    if(service||now-lastPreparation<interval){
       planetScene.assemble()
       if(planetScene.litPort)lumen?.web.stageForLaunch(8)
       return
     }
     lastPreparation=now
+    hiddenTurns=0
   }
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
