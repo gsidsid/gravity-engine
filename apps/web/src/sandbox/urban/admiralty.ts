@@ -4,7 +4,7 @@ import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
 import { commandYard } from '../citykit/fabric/command'
 import { range } from './admiralty/range'
-import { polarGate } from '../citykit/summits'
+import { polarGate } from '../citykit/summits/index'
 import { gantry } from './admiralty/gantry'
 
 /** Port command. All three levels are complete metre-scale models,
