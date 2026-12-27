@@ -1,8 +1,5 @@
 name: Deployment package
 on:
-  push:
-    branches: [main]
-    paths: ["deploy/**", ".dockerignore", "Cargo.toml", "Cargo.lock", "crates/**", "apps/**", "!apps/web/**", "examples/**", "tools/__init__.py", "tools/notices/**", "LICENSE", "NOTICE", ".github/workflows/deploy.yml"]
   workflow_dispatch:
 permissions:
   contents: read

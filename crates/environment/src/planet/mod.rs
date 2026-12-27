@@ -25,6 +25,7 @@ pub mod season;
 pub mod skin;
 mod sky;
 mod storm;
+pub mod veil;
 pub mod water;
 mod weather;
 
@@ -34,8 +35,9 @@ use fire::Fire;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
-    Basins, Cold, Crust, Dunes, Faults, Glaciers, History, Hues, Ice, Impacts, Lanes, Magma, Memo,
-    Nature, Renewed, Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes, brightness,
+    Basins, Brine, Cold, Crust, Dunes, Faults, Glaciers, History, Hues, Ice, Impacts, Lands, Lanes,
+    Magma, Memo, Nature, Renewed, Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes,
+    brightness,
 };
 use landform::{HIGH_M, Land};
 pub use layers::{Layers, Middle};
@@ -58,6 +60,7 @@ pub use season::Season;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 pub use storm::{Chance, Ground, Pack, Placed, Storm, Strike, Systems, downburst};
+pub use veil::{Deck, Haze, Veil};
 pub use weather::{Climate, Cloud, Inclemency, Weather};
 
 pub const VERSION: u16 = 1;
@@ -122,6 +125,10 @@ pub struct Definition {
     /// Tilt and orbit. Without them the seasons are those of the Earth.
     #[serde(default)]
     pub seasons: Option<Season>,
+    /// Clouds of several substances, haze and the colour of the gas. Without it
+    /// they are those of the Earth.
+    #[serde(default)]
+    pub veil: Option<Veil>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -375,6 +382,9 @@ impl Definition {
         if self.seasons.is_some_and(|s| !s.validate()) {
             return Err("invalid seasons".into());
         }
+        if let Some(veil) = &self.veil {
+            veil.validate()?;
+        }
         let mut ids = std::collections::BTreeSet::new();
         self.grades.sort_by_key(|g| (g.priority, g.id));
         let mut charts = Vec::with_capacity(self.grades.len());
@@ -559,10 +569,41 @@ impl Planet {
             return 0.5 + g.shelf(d.seed, d.radius_m, (n * d.radius_m).into()) - d.sea_fraction;
         }
         let land = &self.land;
+        if let Some(lands) = d.landform.and_then(|s| s.impacts?.history?.lands) {
+            return self.lands(lands, n) - d.sea_fraction;
+        }
         let continental = 0.50
             + 0.46 * noise(land, n * 2.45 + Vec3::new(1.87, 3.1, -0.28))
             + 0.16 * noise(land, n * 8.73 + Vec3::new(0.23, -4.7, 1.52));
         continental - self.spec.sea_fraction
+    }
+    /// Height of the land over the whole world, mostly 0 to 1.
+    fn lands(&self, of: Lands, n: Vec3) -> f64 {
+        let (land, wet) = (&self.land, &self.moisture);
+        let p = n * of.many + Vec3::new(1.87, 3.1, -0.28);
+        let bend = Vec3::new(
+            noise(wet, p * 0.9),
+            noise(wet, p * 0.9 + Vec3::repeat(5.3)),
+            noise(wet, p * 0.9 + Vec3::repeat(-9.1)),
+        );
+        let p = p + bend * (1.1 * of.bent);
+        let round = noise(land, p);
+        // Two fields cross zero together along one line, which becomes the
+        // crest of a chain or the middle of a strait. Its width changes.
+        let line = noise(land, p * 0.8 + Vec3::new(4.4, -2.9, 6.1));
+        let wide = 0.16 + 0.12 * noise(wet, p * 1.3 + Vec3::repeat(2.2));
+        let crest = 1. - 3. * line * line / (line * line + wide * wide);
+        let long = 0.22 * crest * of.chains.signum() + 0.4 * round * (1. - of.chains.abs());
+        let long_share = of.chains.abs();
+        let mut sum = 0.5 + 0.46 * round * (1. - long_share) + long * long_share;
+        let (mut wave, mut size) = (2.7, 0.06 + 0.16 * of.ragged);
+        for i in 0..5 {
+            let at = p * wave + Vec3::new(0.23, -4.7, 1.52) * f64::from(i + 1);
+            sum += size * noise(land, at);
+            wave *= 2.3;
+            size *= 0.3 + 0.24 * of.ragged;
+        }
+        sum + 0.4 * n.dot(&Vec3::from(of.lean))
     }
     fn warp(&self, n: Vec3) -> Vec3 {
         let (wet, land) = (&self.moisture, &self.land);
@@ -1169,6 +1210,7 @@ impl Planet {
         let temperature =
             (plain_k - climate.lapse_k_per_km * height * 0.001 + self.patchy_k(n) + 2.1 * broken)
                 .max(1.);
+        let brine = || d.landform.and_then(|s| s.impacts?.history?.sea);
         let natural = if ice > 0.5 {
             Biome::Glacier
         } else if d.air.layers.is_empty() {
@@ -1176,7 +1218,15 @@ impl Planet {
         } else if height == 0. && !self.drained() && (shelf <= 0. || d.landform.is_some()) {
             let packed = match d.globe {
                 Some(_) => Globe::packed(self.yearly_k(n, temperature, plain_k)) > 0.5,
-                None => temperature < 271.,
+                None => match brine() {
+                    // Wind and currents break the edge of the ice.
+                    Some(s) => {
+                        let rough = [(11., 2.4), (37., 1.6), (120., 0.7), (390., 0.4)];
+                        let own = |(wave, k): (f64, f64)| k * noise(&self.moisture, n * wave);
+                        temperature + rough.map(own).iter().sum::<f64>() < s.freezes_k
+                    }
+                    None => temperature < 271.,
+                },
             };
             if packed { Biome::SeaIce } else { Biome::Ocean }
         } else if sand > 0.5 || self.barren() && outcrop < 0.5 {
@@ -1355,16 +1405,34 @@ impl Planet {
                     cover,
                     moisture,
                 );
-                match tint {
+                let sea = match natural {
+                    Biome::Ocean | Biome::SeaIce => brine(),
+                    _ => None,
+                };
+                match (tint, sea) {
+                    (Some(_), Some(sea)) if natural == Biome::SeaIce => sea.frozen(soil),
+                    (Some(tint), Some(sea)) => {
+                        let floor = Soil {
+                            pale: tint.pale,
+                            iron: tint.iron,
+                            sulfur: tint.sulfur,
+                            hue: tint.hue,
+                            ..soil
+                        };
+                        let deep_m = d.landform.map_or(0., |s| {
+                            -d.relief_m * self.footing(base, shelf, fire.swell, s)
+                        });
+                        sea.over(floor, deep_m)
+                    }
                     // Dust settles on old flows, and the young ones are dark.
-                    Some(tint) => Soil {
+                    (Some(tint), None) => Soil {
                         pale: tint.pale * (1. - 0.45 * crust.lava * (0.75 - crust.age).max(0.)),
                         iron: tint.iron,
                         sulfur: tint.sulfur,
                         hue: tint.hue,
                         ..soil
                     },
-                    None => soil,
+                    (None, _) => soil,
                 }
             },
             site,
