@@ -506,6 +506,13 @@ vec3 organTint(float code,float species,float seed){
 }
 `
 export type Source = { vertexSource: string; fragmentSource: string }
+/** Small plants have stems a few millimetres thick, too thin for plates and
+ * cracks. Without them their shader is a fraction of the length, which counts
+ * for every leaf of a meadow. */
+export const barkless = spliced(({ vertexSource, fragmentSource }) => ({
+  vertexSource,
+  fragmentSource: splice(fragmentSource, [[skinned, 'if(organ.z>0.)variation=(.76+.26*plate+.18*speck)*(1.-.3*organRind.x*organRind.y);']]),
+}))
 /** The last bits of the place on a stem ride above the slot, see `quads.ts`. */
 export const finer = 'vec2 finer=vec2(ivec2(slot>>8,slot>>12)&15)/4080.;slot&=255;'
 /** Turns the shader of the shared near trees into one for grown trees. */
