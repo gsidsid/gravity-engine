@@ -827,7 +827,7 @@ impl Planet {
         n: Vec3,
         [base, shelf, swell]: [f64; 3],
         shape: Shape,
-        [open, bedded, arid, spare, sheet]: [f64; 5],
+        [open, bedded, arid, spare, sheet, dry]: [f64; 6],
         spacing: f64,
         memo: &mut Memo,
     ) -> Terrain {
@@ -840,6 +840,7 @@ impl Planet {
             radius_m: d.radius_m,
             globe: d.globe,
             places: &self.places,
+            dry,
             // The plain at another place. Only rivers look away from here.
             plain: &|at| {
                 let n = Vec3::from(at) / d.radius_m;
@@ -1096,9 +1097,11 @@ impl Planet {
                         (rain - need - 0.12).min(0.05 * (plain_k - 273.)),
                         // A cold place set by hand gets snow, not a sheet of ice.
                         Globe::sheet(self.natural_k(n)),
+                        // Frost breaks rock and fills the valleys of cold land.
+                        (1. - fade((rain - need + 0.2) / 0.2)) * fade((plain_k - 277.) / 8.),
                     ]
                 }
-                None => [open, 1., 0., 0., 0.],
+                None => [open, 1., 0., 0., 0., 0.],
             };
             self.eroded(n, [base, shelf, fire.swell], shape, kind, spacing, memo)
         } else {
@@ -1192,7 +1195,11 @@ impl Planet {
             Biome::Dune
         } else if moisture < 0.47 {
             Biome::Steppe
-        } else if temperature > 295. && moisture > 0.74 {
+        } else if temperature > 295.
+            && moisture > 0.74
+            && (d.globe.is_none()
+                || Globe::frostless(temperature, self.yearly_k(n, temperature, plain_k)))
+        {
             Biome::Rainforest
         } else {
             Biome::Woodland
@@ -1400,6 +1407,7 @@ mod tests {
             globe: None,
             places: &Places::default(),
             plain: &|_| 0.,
+            dry: 0.,
         };
         // A long walk over new land fills a memo past its limit.
         let mut heavy = 0;
