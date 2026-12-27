@@ -23,6 +23,10 @@ export function reviewIndex(frames, faults, realtime, budget) {
       add(f.frame,'GPU completion unconfirmed at deadline')
     if (realtime && held>=100) add(f.frame,'hold over 100 ms')
     for(const reason of f.issues??[]) add(f.frame,reason)
+    if(f.contactEdge?.suspect){
+      add(f.frame,'possible contact seam')
+      marks[i]={cell:f.contactEdge.best.cell,offset:0}
+    }
     if(f.grid?.worst)marks[i]={cell:f.grid.worst.cell,offset:0}
     const fault = depthFault(f.depth)
     if (!fault) continue
@@ -50,7 +54,7 @@ export function replayIndex(dir,caption='Synthetic flight using the production r
     const folder=x.name
     const src=join(dir,folder,'frames.json')
     if(!existsSync(src))continue
-    const {site,params,frames,summary,viewport,faults,sheets}=JSON.parse(readFileSync(src,'utf8'))
+    const {site,params,frames,summary,viewport,devicePixelRatio,faults,sheets}=JSON.parse(readFileSync(src,'utf8'))
     if(!frames?.length||!sheets?.total)continue
     if(sheets.total!==Math.ceil(frames.length/64))throw Error('Incomplete recording in '+folder)
     for(let i=0;i<sheets.total;i++)if(!existsSync(join(dir,folder,'frames-'+i+'.jpg')))throw Error('Missing sheet '+i)
@@ -62,9 +66,9 @@ export function replayIndex(dir,caption='Synthetic flight using the production r
       d.audit=audit?.summary ?? null
       d.phases=flightIntervals(frames,start,d.budget,audit)
     }
-    flights.push({caption,folder,site,params,viewport,faults:alerts,counts,summary,
-      frames:frames.map(({frame,at,ms,frameBeganMs,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth,grid},i)=>({
-        mark:marks[i],assessment:depth?.assessment,
+    flights.push({caption,folder,site,params,viewport,devicePixelRatio,faults:alerts,counts,summary,
+      frames:frames.map(({frame,at,ms,frameBeganMs,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth,grid,gpuMs,width,internalHeight,output,outputWidth},i)=>({
+        mark:marks[i],gpuMs,width,internalHeight,output,outputWidth,assessment:depth?.assessment,
         grid:grid&&{tested:grid.tested,short:grid.short,worst:grid.worst},
         frame,at,ms,frameBeganMs,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,
         tiles:tiles&&{covered:tiles.covered,metres:tiles.metres,focused:tiles.focused}

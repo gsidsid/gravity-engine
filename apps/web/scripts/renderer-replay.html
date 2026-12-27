@@ -99,6 +99,11 @@ async function go(i){
  const max=r.frames.length-1
  step=Math.min(max,Math.max(0,i))
  const at=step,f=r.frames[step]
+ const scale=r.devicePixelRatio??r.params.dpr
+ label($('source'),[r.caption,r.viewport.join(' × ')+' CSS px',scale?'DPR '+scale:'',
+    f.outputWidth?f.outputWidth+' × '+f.output+' output':'',
+    f.internalHeight?f.width+' × '+f.internalHeight+' scene':'',
+    Number.isFinite(f.gpuMs)?'GPU commands '+fmt(f.gpuMs,2)+' ms':''].filter(Boolean).join(' · '))
  $('scrub').value=step;label($('seq'),'Frame '+step+' / '+max)
  label($('finding'),r.faults.filter(x=>x.frame===step).flatMap(x=>x.reasons).join(' · ')||'No alert on this frame')
  for(const node of $('events').children)node.classList.toggle('active',Number(node.dataset.i)===step)
@@ -169,7 +174,7 @@ function choose(index,i){
  $('scrub').max=r.frames.length-1
  $('raw').href=r.folder+'/frames.json'
  label($('subtitle'),title(r));label($('summary'),(r.params.realtime?'Wall clock':'One waypoint per frame')+' · Seed '+r.params.seed+' · '+r.frames.length+' frames')
- label($('source'),r.caption+'  '+r.viewport.join(' × ')+' source pixels.')
+
  label($('counts'),[r.summary.travel+' in flight',r.summary.underGround+' below terrain',(r.summary.events['black block']||0)+' black block alerts',r.summary.errors.length+' browser errors'].join(' · '))
  const delivery=r.summary.delivery
  $('legs').replaceChildren()

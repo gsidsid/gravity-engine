@@ -382,6 +382,7 @@ export function issues(f, port, pixels) {
     if (f.grid?.unavailable) faults.push('missing terrain depth')
     if (f.grid?.short) faults.push('visible coarse terrain')
     if (f.blacks) faults.push('black block')
+    if (f.contactEdge?.suspect) faults.push('possible contact seam')
     if (f.spots?.count >= 4) faults.push('isolated dark pixels')
     if (f.flash) faults.push('flash')
     if (f.jump) faults.push('unexplained change')
@@ -501,6 +502,7 @@ export function flightIntervals(frames, start, budget, audit, contiguous=false) 
 // Budget by wall time. A frozen display cannot improve this score by
 // contributing one sample instead of all the pictures it failed to show.
 export function delivery(frames, {port=false, pixels=false, budget=1000/30, ...capture}={}) {
+  if (pixels) markContactEdges(frames)
   const problems = {}, times = []
   let onTimeMs = 0, breakMs = 0, longestBreakMs = 0
   let lost = 0, missed = 0, longestGap = 0, gap = 0, farthest = 0, unflaggedSubmissions = 0
@@ -585,4 +587,147 @@ export function lensGrid(observer, below, viewHeight, shipGround, grain, metres)
     ? height < four / 2 ? 2 : height < four ? 4 : height < 1.9 * 1024 ? 8 : 0
     : 0
   return {height, required}
+}
+
+// Optional timing for the real GL commands between a flight update and
+// its capture. The callback and readings run in the recording page. The
+// GPU may return the result several frames later, or invalidate an entire
+// batch on a clock change. Do not wait, or count missing samples as zero.
+export function flightTimer(gl, report, limit = 12) {
+  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2')
+  Object.assign(report, {supported: !!ext, measured: 0, skipped: 0, invalid: 0, outstanding: 0})
+  if (!ext) return
+  const queued = [], pool = []
+  let running
+  function recycle() {
+    // WebGL only makes a query available after returning to the browser.
+    // Test before reading the result so the flight never waits on the GPU.
+    let ready = 0
+    while (ready < queued.length && gl.getQueryParameter(queued[ready].query, gl.QUERY_RESULT_AVAILABLE))
+      ready++
+    if (gl.getParameter(ext.GPU_DISJOINT_EXT)) {
+      report.invalid += queued.length
+      for (const {query} of queued) gl.deleteQuery(query)
+      queued.length = 0
+    }
+    for (let i = 0; i < ready && queued.length; i++) {
+      const {query, frame} = queued.shift()
+      const ns = gl.getQueryParameter(query, gl.QUERY_RESULT)
+      if (Number.isFinite(ns) && ns >= 0) {
+        frame.gpuMs = ns / 1e6
+        report.measured++
+      } else report.invalid++
+      pool.push(query)
+    }
+  }
+  return {
+    begin() {
+      recycle()
+      if (queued.length < limit) running = pool.pop() ?? gl.createQuery()
+      if (!running) { report.skipped++; return }
+      gl.beginQuery(ext.TIME_ELAPSED_EXT, running)
+    },
+    end(frame) {
+      if (!running) return
+      gl.endQuery(ext.TIME_ELAPSED_EXT)
+      if (frame) queued.push({query: running, frame})
+      else { gl.deleteQuery(running); report.invalid++ }
+      running = undefined
+    },
+    close() {
+      this.end()
+      recycle()
+      report.outstanding = queued.length
+      for (const {query} of queued) gl.deleteQuery(query)
+      for (const query of pool) gl.deleteQuery(query)
+      queued.length = pool.length = 0
+    },
+  }
+}
+
+// A persistent rectangular material seam can fool motion and height checks.
+// Reproject the actual boundary used in this frame. At a crossing, compare
+// a two-pixel colour step to the slopes immediately beside it. Keep the
+// sign relative to the *inside*, so a constant gradient contributes little.
+// This is a review cue, not proof that a coast, path or wall is wrong.
+export function contactEdge(frame, rgba, depth, width, height) {
+  const {aperture: box, depthEye: eye, view: v, projection: p} = frame
+  if (!box || !eye || !depth || !rgba || !(box[2] > box[0] && box[3] > box[1])) return
+  const n = width * height, mask = new Uint8Array(n)
+  for (let j = 0, k = 0; j < height; j++) {
+    const down = (1 - 2*(j+.5)/height + p[9]) / p[5]
+    for (let i = 0; i < width; i++, k++) {
+      const z = depth[k]
+      if (!(z > 0 && z < 1000)) continue // ship, sky or distant mountains
+      const right = (2*(i+.5)/width - 1 + p[8]) / p[0]
+      const x = eye[0] + (v[0]*right + v[1]*down - v[2])*z
+      const y = eye[2] + (v[8]*right + v[9]*down - v[10])*z
+      mask[k] = x < box[0] ? 1 : y < box[1] ? 2 : x > box[2] ? 3 : y > box[3] ? 4 : 5
+    }
+  }
+  let tested = 0, best
+  const groups = new Map()
+  function crossing(k, step, along, axis) {
+    const side = mask[k-step]
+    if (!side || side === 5 || mask[k+step] !== 5 || mask[k-2*step] !== side) return
+    const z = depth[k]
+    if (Math.abs(depth[k-step] - z) > z*.05 ||
+        Math.abs(depth[k+step] - depth[k-2*step]) > z*.12) return
+    tested++
+    // Two overlapping windows, each covering 32 adjacent scan lines.
+    // Tally each side and scan direction separately, once per line.
+    const score = []
+    for (let c = 0; c < 3; c++) {
+      const i = 4*k+c, s = step*4
+      const a = rgba[i-2*s], b = rgba[i-s], d = rgba[i], e = rgba[i+s]
+      score[c] = Math.max(-64, Math.min(64, d-b-.5*((b-a)+(e-d))))
+    }
+    const slot = Math.floor(along/16)
+    for (const bin of [slot, slot+1]) {
+      const key = (axis*8+side)*width*height + bin
+      let g = groups.get(key)
+      if (!g) {
+        g = {seen:0, n:0, side, sum:[0,0,0]}
+        groups.set(key, g)
+      }
+      const bit = 1 << (along & 31)
+      if (g.seen & bit) continue
+      g.seen |= bit
+      g.n++
+      if (g.n === 8) g.cell = [Math.max(0,k%width-4), Math.max(0,Math.floor(k/width)-4)]
+      for (let c = 0; c < 3; c++) g.sum[c] += score[c]
+    }
+  }
+  for (let j = 2; j < height-2; j++) for (let i = 2; i < width-2; i++) {
+    const k = j*width+i
+    if (mask[k] !== 5) continue
+    if (mask[k-1] !== 5) crossing(k,1,j,0)
+    if (mask[k+1] !== 5) crossing(k,-1,j,0)
+    if (mask[k-width] !== 5) crossing(k,width,i,1)
+    if (mask[k+width] !== 5) crossing(k,-width,i,1)
+  }
+  for (const {n, side, sum, cell} of groups.values()) {
+    if (n < 16) continue
+    const contrast = Math.max(...sum.map(Math.abs)) / Math.max(24,n)
+    if (!best || contrast > best.contrast) best = {contrast, side, lines:n, cell}
+  }
+  return {tested, best}
+}
+
+// Follow the same side of the contact patch for three submissions. A
+// single bright reed or a passing shadow is not a sustained boundary.
+// Retain the raw per-frame evidence for comparisons against a control.
+export function markContactEdges(frames) {
+  let prior = 0, streak = 0
+  for (let i = 0; i < frames.length; i++) {
+    const row = frames[i], edge = row.contactEdge
+    if (edge) delete edge.suspect
+    const side = edge?.best?.contrast > 20 ? edge.best.side : 0
+    if (!side || side !== prior || row.frame !== frames[i-1]?.frame+1 ||
+        JSON.stringify(row.chart) !== JSON.stringify(frames[i-1]?.chart)) streak = 0
+    prior = side
+    if (!side || ++streak < 3) continue
+    edge.suspect = true
+    if (streak === 3) frames[i-1].contactEdge.suspect = frames[i-2].contactEdge.suspect = true
+  }
 }

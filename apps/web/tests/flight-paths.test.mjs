@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { analyse, lensGrid, surfaceClearance, course, delivery, onCourse, droppedPixels, followSurvey, locations, routeObstacles } from '../scripts/flight-paths.mjs'
+import { markContactEdges, flightTimer, contactEdge, analyse, lensGrid, surfaceClearance, course, delivery, onCourse, droppedPixels, followSurvey, locations, routeObstacles } from '../scripts/flight-paths.mjs'
 
 import { structures, urbanStructures, obstacleAt } from '../src/sandbox/simulation/sites.ts'
 import { address, building } from '../src/sandbox/urban/chart.ts'
@@ -405,4 +405,75 @@ test('chase grid uses the active chart under the lens independently of contact u
   assert.deepEqual(lensGrid(undefined, undefined, 659, 50, grain, 8), {height:609, required:8})
   assert.deepEqual(lensGrid(position, undefined, 659, 550, grain, 8), {height:109, required:2})
   assert.equal(surfaceClearance(600, 550), 50)
+})
+
+test('flight GPU timer follows the original frame, bounds its queue and discards disjoint samples', () => {
+  let available = false, disjoint = false, active, disposed = 0
+  const ext = {TIME_ELAPSED_EXT:1, GPU_DISJOINT_EXT:2}
+  const gl = {
+    QUERY_RESULT_AVAILABLE:3, QUERY_RESULT:4, getExtension:()=>ext,
+    createQuery:()=>({}), deleteQuery:()=>disposed++,
+    beginQuery:(_,q)=>{assert.ok(!active); active=q},
+    endQuery:()=>{assert.ok(active); active=null},
+    getParameter:()=>disjoint,
+    getQueryParameter:(_,key)=>{
+      if(key===3)return available
+      assert.equal(key,4)
+      assert.ok(available && !disjoint)
+      return 3750000
+    },
+  }
+  const report={}, first={}, second={}, third={}
+  const timer=flightTimer(gl,report,1)
+  timer.begin();timer.end(first)
+  timer.begin();timer.end(second)
+  assert.equal(report.skipped,1)
+  assert.equal(first.gpuMs,undefined)
+  available=true;timer.begin();timer.end(third)
+  assert.equal(first.gpuMs,3.75)
+  assert.equal(second.gpuMs,undefined)
+  disjoint=true;timer.begin();timer.end({})
+  assert.equal(third.gpuMs,undefined)
+  disjoint=available=false;timer.close()
+  assert.equal(disposed,2)
+  assert.deepEqual(report,{supported:true,measured:1,invalid:1,outstanding:1,skipped:1})
+  const missing={}
+  assert.equal(flightTimer({getExtension:()=>null},missing),undefined)
+  assert.equal(missing.supported,false)
+})
+
+test('a constant contact seam needs neither a moving camera nor a height change', () => {
+  const w=96,h=64,n=w*h
+  const depth=new Float32Array(n).fill(100)
+  const frame={view:[1,0,0,0,0,0,-1,0,0,1,0,0,0,0,0,1],
+    projection:[1,0,0,0,0,1,0,0,0,0,0,-1,0,0,0,0],aperture:[0,-200,200,200],depthEye:[0,150,0]}
+  const color=new Uint8Array(4*n)
+  const examine=()=>contactEdge(frame,color,depth,w,h)
+  for(let k=0;k<n;k++) color[4*k]=50+k%w
+  assert.equal(examine().best.contrast,0)
+  for(let k=0;k<n;k++)if(k%w>=w/2)color[4*k+1]=48
+  const seam=examine()
+  assert.equal(seam.best.contrast,48)
+  assert.equal(seam.best.side,1)
+  assert.ok(seam.best.lines>=24)
+  frame.depthEye[0]=32
+  assert.equal(examine().best.contrast,0)
+  frame.depthEye[0]=0
+  for(let k=0;k<n;k++)if(k%w<w/2)depth[k]=30
+  assert.equal(examine().tested,0)
+  depth.fill(-100)
+  assert.equal(examine().tested,0)
+  delete frame.aperture
+  assert.equal(examine(),undefined)
+})
+
+test('a contact edge must persist on one side of the same active chart', () => {
+  const f=[2,2,1,1,1,1,3,3,3,1,1,1].map((side,frame)=>({
+    frame, chart:[frame<7?0:1,0], contactEdge:{best:{side,contrast:frame===10?7:24}},
+  }))
+  markContactEdges(f)
+  assert.deepEqual(f.filter(x=>x.contactEdge.suspect).map(x=>x.frame),[2,3,4,5])
+  f[3].contactEdge=undefined
+  markContactEdges(f)
+  assert.ok(f.every(x=>!x.contactEdge?.suspect))
 })

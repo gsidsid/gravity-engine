@@ -11,16 +11,18 @@ import {replayIndex} from './renderer-report.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { flightCapture } from './flight-capture.mjs'
 import { compareDepth, depthReader, depthSummary } from './flight-depth.mjs'
-import { lensGrid, surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
+import { contactEdge, flightTimer, lensGrid, surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
 import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
   depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},
-  camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
+  gpu:{type:'boolean'},dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
+const dpr=+(o.dpr??1),timeGPU=!!o.gpu
+assert(dpr>=.5&&dpr<=4,'Use --dpr between 0.5 and 4')
 const root=resolve(o.out||'artifacts/motion')
 const speed=+(o.speed||equipment('kestrel').airControl.disengageAboveMps)
 const rate=+(o.rate||30),steps=+(o.steps||300)
@@ -48,7 +50,7 @@ assert(!plates.length||(!realtime&&pixels&&plates.length<=32&&plates.every(i=>Nu
   'Use at most 32 comma-separated waypoint indices in a fixed-step picture run')
 const cameraMode=o.camera??'default'
 assert(['default','chase'].includes(cameraMode),'Use --camera default or --camera chase')
-const settings={cameraMode,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+const settings={cameraMode,dpr,timeGPU,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -59,9 +61,9 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
 const W=256,H=144
 
-function record({cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
+function record({edgeCheck,timer,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
-  let preflight,frameBeganMs,clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
+  let gpuTime,preflight,frameBeganMs,clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
   const image=document.createElement('canvas')
   image.width=W;image.height=H
   const screen=image.getContext('2d',{willReadFrequently:true,alpha:false})
@@ -69,7 +71,7 @@ function record({cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dr
   const atlas=document.createElement('canvas')
   atlas.width=W*8;atlas.height=H*8
   const contact=atlas.getContext('2d',{alpha:false})
-  const telemetry=window.__telemetry={frames,stills,faults,sheets,plates:[]}
+  const telemetry=window.__telemetry={frames,stills,faults,sheets,plates:[],devicePixelRatio:window.devicePixelRatio}
   // A restored device can resume submitting apparently healthy frames.
   // Charge the interruption to the picture that was still on display.
   addEventListener('webglcontextlost',e=>{
@@ -118,6 +120,7 @@ function record({cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dr
       return
     }
     if(at>=path.length-1)return
+    gpuTime?.begin()
     if(!origin){
       const place=sample.setup.place
       origin={sample,time:sample.craft.state.time_s,place,offset:offsetOn(place,sample.craft.state),altitude:sample.craft.altitude_m}
@@ -193,12 +196,15 @@ function record({cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dr
     // Match the camera position passed to the live tile scheduler. The
     // active chart may have changed since positioning the ship.
     const below=on&&observer?sampleLand(observer[0],observer[2])[0]:undefined
-    terrain={probes,anchors,survey,sampleGrid,observer,below,ground:on?sampleLand(...focus):[]}
+    terrain={probes,anchors,survey,sampleGrid,aperture:on&&depth?aperture?.slice():undefined,observer,below,ground:on?sampleLand(...focus):[]}
   }
   window.__afterFlightFrame=f=>{
     if(telemetry.done||finished)return
     const {canvas,planetScene:scene,lumen,focus,low,elev,camera}=f
-    if(canvas.dataset.state!=='ready')return
+    if(canvas.dataset.state!=='ready')return gpuTime?.end()
+    if(timer&&!telemetry.gpu)gpuTime=timer(f.scene.getEngine()._gl,telemetry.gpu={})
+    const r={}
+    gpuTime?.end(r)
     const tiles=scene?.auditTiles
     if(!started){
       quiet=scene?.whole&&(!tiles||tiles.settled)&&lumen.web.ready?quiet+1:0
@@ -211,19 +217,19 @@ function record({cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dr
     const clearance=contactGap(elev,ground[0])
     const {height,required}=measureGrid(terrain.observer,terrain.below,f.viewHeight,ground[0],
       f.detailGrain||6*Math.tan(camera.fov*.5)/canvas.height,tiles?.metres)
-    const r={frame:frames.length,at,ms:now,frameBeganMs,t:f.t,sim:pose?.seconds??null,alt:elev,low,focus,ground,clearance,rawClearance:clearance===null?null:elev-ground[0],
+    Object.assign(r,{frame:frames.length,at,ms:now,frameBeganMs,t:f.t,sim:pose?.seconds??null,alt:elev,low,focus,ground,clearance,rawClearance:clearance===null?null:elev-ground[0],
       metresTravelled:travelled,lighting:!!lumen.web.usable&&canvas.dataset.shadows==='ready',
       lightComplete:lumen.web.complete,lightReady:lumen.web.ready,
       revision:lumen.web.revision,staticRevision:lumen.web.staticRevision,
-      cameraHeight:height,cameraGround:terrain.below,fov:camera.fov,output:canvas.height,
+      cameraHeight:height,cameraGround:terrain.below,fov:camera.fov,output:canvas.height,outputWidth:canvas.width,
       sun:lumen.frame.sunward.asArray(),sunTiles:lumen.sunTile,site:!!lumen.frame.site,preparingSite:!!lumen.frame.incoming,
       requiredMetres:required,
       height:f.viewHeight,share:f.share,mapped:f.mapped,portShare:f.portShare,
       detail:canvas.dataset.detail,whole:!!scene?.whole,
       survey,active:scene?.auditActive,port:scene?.auditPort,sketch:scene?.auditSketch,chart:scene?.auditChart,coming:scene?.auditComing,
-      width:lumen.targets?.w,tiles,mesh:f.scene.meshes.length,draws:f.scene.getEngine()._drawCalls?.current,
+      width:lumen.targets?.w,internalHeight:lumen.targets?.h,tiles,mesh:f.scene.meshes.length,draws:f.scene.getEngine()._drawCalls?.current,
       rays:lumen.web.triangles,shadow:lumen.mapped,cloud:scene?.weather?.cloud,eye:camera.globalPosition.asArray(),
-      view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m)}
+      view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m)})
     if(at>=0&&(submitted?.r.at??-1)<0&&corridor&&!telemetry.obstacles.forecastDuringStartup)r.obstacleForecastMs=telemetry.obstacles.forecastMs
     const roof=corridor?.segments[leg]
     if(Number.isFinite(roof)){
@@ -235,7 +241,10 @@ function record({cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dr
     frames.push(r)
     if(frames.length===1)telemetry.start=f.describe()
     const groundMatrix=depth&&r.active&&scene?.ground?.getWorldMatrix().m
-    if(groundMatrix)r.depthEye=r.eye.map((p,i)=>p-groundMatrix[i+12])
+    if(groundMatrix){
+      r.depthEye=r.eye.map((p,i)=>p-groundMatrix[i+12])
+      r.aperture=terrain.aperture
+    }
     if(buffered){
       const broken=reason=>{
         window.__holdFlight=true
@@ -261,6 +270,7 @@ function record({cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dr
         if(count!==frames.length)telemetry.captureError='Missing pictures in flight sequence'
         if(film&&frames.length%64)saveSheet()
         Promise.all(encodes).then(results=>{
+          gpuTime?.close()
           const error=results.find(Boolean)
           if(error)telemetry.captureError=error
           telemetry.done=true
@@ -336,6 +346,7 @@ function record({cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dr
       const begin=performance.now()
       snap.depth=heights
       if(sampleGrid)r.grid=sampleGrid(r,heights,W,H)
+      if(r.aperture)r.contactEdge=edgeCheck(r,data,heights,W,H)
       const evidence=prev?compare({frame:last.r,gray:prev.gray,depth:prev.depth},
         {frame:r,gray,depth:snap.depth},W,H):{unavailable:'first frame'}
       r.depth={...evidence,ms:performance.now()-begin+readMs}
@@ -363,10 +374,10 @@ function record({cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dr
 async function flight(site,n){
   const params={...settings,seed:settings.seed+n}
   const path=course(params)
-  const key=[site.replace(/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')
+  const key=[site.replace(/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(timeGPU?'-gpu':'')
   const out=join(root,key)
   mkdirSync(out,{recursive:true})
-  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1})
+  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
   const errors=[]
   page.on('pageerror',e=>{
     if(errors.length<12)errors.push(String(e).slice(0,500))
@@ -378,8 +389,8 @@ async function flight(site,n){
   try{
     const port=!!portOf(site.split('&')[0])
     const args=JSON.stringify({cameraMode,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
-    const hooks=(depth?',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
-      (buffered?',capture:'+flightCapture.toString():'')
+    const hooks=(depth?',edgeCheck:'+contactEdge.toString()+',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
+      (buffered?',capture:'+flightCapture.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
@@ -402,7 +413,9 @@ async function flight(site,n){
     if (frames.at(-1)?.at !== path.length-1 || (!realtime && frames.filter(f=>f.at>=0).length !== path.length))
       errors.push('Flight ended before covering the complete route')
     const stats=delivery(frames,{pixels,port,budget:1000/target,buffered,depth,realtime,errors})
-    const summary={key,delivery:stats,obstacles:report.obstacles,...summarise(frames),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
+    const gpu=frames.map(f=>f.gpuMs).filter(Number.isFinite).sort((a,b)=>a-b)
+    if(gpu.length)Object.assign(report.gpu,{medianMs:gpu[Math.floor(gpu.length*.5)],p95Ms:gpu[Math.floor(gpu.length*.95)]})
+    const summary={key,delivery:stats,gpu:report.gpu,obstacles:report.obstacles,...summarise(frames),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
       depth:depth?depthSummary(frames,faults):undefined,
       events:faults.reduce((m,f)=>{for(const kind of f.reasons)m[kind]=(m[kind]||0)+1;return m},{}),
       worstDisplacement:Math.max(0,...frames.map(f=>f.rise??0)),errors}
