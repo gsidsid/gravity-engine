@@ -10,8 +10,8 @@ use gravity_environment::{
     column::{Column, Layer},
     medium::{self, Medium},
     planet::{
-        self, Biome, Definition, Dunes, Faults, History, Impacts, Lanes, Magma, Nature, Sand,
-        Shape, Stain, Systems,
+        self, Basins, Biome, Definition, Dunes, Faults, History, Impacts, Lanes, Magma, Nature,
+        Renewed, Sand, Shape, Stain, Systems,
     },
 };
 use gravity_spatial::Vec3;
@@ -117,7 +117,13 @@ impl Made {
                     0.
                 },
                 largest_m: (0.2 * radius_m).max(i.smallest_m),
-                simple_m: (i.simple_m * small).max(100.),
+                simple_m: if body.kind == Kind::Ice || cracked(body) {
+                    // Ice slumps far sooner than rock: at 2.5 km on Ganymede and
+                    // 6 km on Charon.
+                    (2500. * (1.43 / g).powf(0.55) * small).max(100.)
+                } else {
+                    (i.simple_m * small).max(100.)
+                },
                 history: None,
                 ..i
             };
@@ -163,7 +169,11 @@ impl Made {
                 _ if crust == Crust::Salt => -0.8,
                 _ if ground_kg_m3 > 0. => 0.3,
                 Kind::Iron => 0.3,
-                _ => 1.,
+                // Flows of sulfur are no darker than what they cover.
+                _ if crust == Crust::Sulfur => 0.25,
+                // Lava plains on the Moon send back half as much light as the
+                // highlands. Photos often show more.
+                _ => 0.62,
             },
             // Wind and frost cover bright rays.
             rays: match () {
@@ -172,7 +182,7 @@ impl Made {
                 () if cracked(body) => 0.08,
                 // Clean ice or rock from below shows best on dark ground.
                 () if body.kind == Kind::Rock => 0.3,
-                () => (0.9 - body.albedo).max(0.2),
+                () => 0.5 * (0.9 - body.albedo).max(0.2),
             },
             swell: 1.,
             iron,
@@ -195,16 +205,24 @@ impl Made {
             },
             pale: bright,
             splash: if body.kind == Kind::Ice && ground_kg_m3 == 0. {
-                0.8 * (1. - 1.5 * body.albedo).max(0.)
+                // Where the ground gets warm, ice leaves dark dirt and freezes
+                // again on open walls: Callisto.
+                let warm = ((body.mean_k - 65.) / 45.).clamp(0., 1.);
+                (0.4 + 0.5 * warm) * (1. - 1.5 * body.albedo).max(0.)
             } else {
                 0.
             },
-            stains: self.stains(body),
+            stains: self.stains(body, small),
+            basins: self.basins(body, radius_m, land_m),
+            renewed: self.renewed(body, land_m),
+            settled: 0.6,
+            // Bright ice is fresh ice. On rock dust hides most of it.
+            varied: if body.kind == Kind::Ice { 0.8 } else { 0.4 },
             hues: Some(self.hues(body, crust)),
             lanes: lanes(body, radius_m),
             // Blobs of soft ice that rose through the crust, 35 km apart.
             dimple_m: if soft(body) { 35e3 * small } else { 0. },
-            faults: faults(body, small, iron, &self.marks(body)),
+            faults: faults(body, small, iron, &self.marks(body), self.torn(body)),
         };
         let mut impacts = Impacts {
             history: Some(history),
@@ -334,12 +352,12 @@ impl Made {
         // Lava filled the low land of rocky bodies while they were warm. What
         // heat is left tells how much of them.
         let flood = if frosted(body) && !soft(body) {
-            // Nitrogen ice has filled the lowest land: Pluto.
+            // Nitrogen ice has filled the lowest basins: Pluto.
             0.3
         } else if body.kind == Kind::Ice || cracked(body) {
             0.
         } else if self.crust(body) == Crust::Sulfur {
-            0.3
+            0.22
         } else {
             (0.2 + body.activity).min(0.6)
         };
@@ -350,7 +368,9 @@ impl Made {
             .and_then(|l| l.impacts.as_mut()?.history.as_mut())
         {
             history.flood = flood;
-            history.flood_m = heights[heights.len() * 3 / 5];
+            // Basins hold their lava deep down.
+            let share = if history.basins.is_some() { 0.35 } else { 0.6 };
+            history.flood_m = heights[(heights.len() as f64 * share) as usize];
         }
         if let Some(air) = air {
             // Dry worlds have no sea level. What the body gives holds at the
@@ -403,8 +423,68 @@ impl Made {
         }
     }
 
+    /// The pole of the belt in which the crust of an ice moon tore open. A sea
+    /// inside grew as it froze. That takes a moon that was molten once: one
+    /// a third as wide as what it orbits was born in a great impact, as Charon was, and
+    /// tides have warmed others.
+    fn torn(&self, body: &Body) -> Option<[f64; 3]> {
+        let parent = self.bodies.iter().find(|b| Some(b.id) == body.parent)?;
+        let molten = body.radius_m > 0.3 * parent.radius_m || (0.1..0.7).contains(&body.kneaded);
+        (body.kind == Kind::Ice && !cracked(body) && molten && body.radius_m > 3e5).then(|| {
+            let mut dice = chance(self.settings.seed, body.id, "torn");
+            lean(&mut dice, 0.7)
+        })
+    }
+
+    /// Where ground was made anew on one whole side.
+    fn renewed(&self, body: &Body, land_m: f64) -> Option<Renewed> {
+        let mut dice = chance(self.settings.seed, body.id, "renewed");
+        if let Some(axis) = self.torn(body) {
+            // Water came up through the torn crust and froze into plains.
+            return Some(Renewed {
+                axis: axis.map(|v| -v),
+                edge: dice.gen_range(0.0..0.15),
+                drop_m: 0.18 * land_m,
+                ragged: dice.gen_range(0.12..0.3),
+                left: 0.1,
+                pale: 0.08,
+            });
+        }
+        // Where rivers once ran, mud and lava filled the low half: Mars.
+        let wet = body.climate == Climate::Thin && body.limits.water && body.kind == Kind::Rock;
+        // Nitrogen snow falls on one side and leaves the other: Triton.
+        (wet || soft(body)).then(|| {
+            let axis = lean(&mut dice, 0.6);
+            Renewed {
+                axis: if soft(body) { axis.map(|v| -v) } else { axis },
+                edge: dice.gen_range(0.05..0.25),
+                drop_m: if wet { 0.25 * land_m } else { 0. },
+                ragged: 0.6,
+                left: 0.3,
+                pale: if wet { -0.04 } else { 0.14 },
+            }
+        })
+    }
+
+    /// The widest old impacts. Ground that is made anew all over has none left.
+    fn basins(&self, body: &Body, radius_m: f64, land_m: f64) -> Option<Basins> {
+        let ice = body.kind == Kind::Ice;
+        if hot(body) || cracked(body) || body.craters < 0.2 || (ice && !frosted(body)) {
+            return None;
+        }
+        let mut dice = chance(self.settings.seed, body.id, "basins");
+        Some(Basins {
+            // Later ones wiped out most of them.
+            count: if ice { 2 } else { dice.gen_range(9..=12) },
+            largest_m: dice.gen_range(0.75..1.0) * radius_m,
+            smallest_m: 0.3 * radius_m,
+            depth_m: 0.5 * land_m,
+            gather: dice.gen_range(0.4..1.0),
+        })
+    }
+
     /// What came from outside or froze out of thin gas.
-    fn stains(&self, body: &Body) -> [Option<Stain>; 2] {
+    fn stains(&self, body: &Body, small: f64) -> [Option<Stain>; 2] {
         let parent = body
             .parent
             .and_then(|id| self.bodies.iter().find(|b| b.id == id));
@@ -416,11 +496,12 @@ impl Made {
             axis: [0., 0., 1.],
             edge: 0.2,
             belt: true,
-            pale: 0.1,
+            pale: 0.2,
             iron: 0.6,
             hue: Some(marks.tar),
             cover: 0.95,
             ragged: 0.45,
+            thick_m: 0.,
         });
         // Such a planet loses gas, which freezes to the winter poles of its
         // moon and turns red there: Charon.
@@ -433,8 +514,10 @@ impl Made {
                 pale: 0.13,
                 iron: 0.6,
                 hue: Some(marks.tar),
-                cover: 0.92,
-                ragged: 0.5,
+                cover: 0.95,
+                ragged: 0.35,
+                // Over billions of winters it has buried all but wide craters.
+                thick_m: 1500. * small,
             });
         // Far out around a giant, dust from small caught moons falls inwards and
         // hits the side that flies ahead. Dark ground there gets warm, and its
@@ -448,6 +531,7 @@ impl Made {
             hue: Some(marks.dust),
             cover: 1.,
             ragged: 0.6,
+            thick_m: 0.,
         });
         // Close to a giant with a strong field, sulfur from its volcanic moon
         // hits the side that trails: Europa.
@@ -467,6 +551,7 @@ impl Made {
                 hue: Some(marks.sulfur),
                 cover: 0.65,
                 ragged: 1.,
+                thick_m: 0.,
             });
         if self.crust(body) == Crust::Molten && body.spin == Spin::Locked {
             // The side that always sees its star is lava under a thin black skin.
@@ -480,6 +565,7 @@ impl Made {
                     hue: Some(hue::CRUST),
                     cover: 0.95,
                     ragged: 0.9,
+                    thick_m: 0.,
                 }),
                 None,
             ];
@@ -496,6 +582,7 @@ impl Made {
                     hue: Some(hue::SULFUR_POLE),
                     cover: 0.6,
                     ragged: 0.8,
+                    thick_m: 0.,
                 })
             });
         }
@@ -537,6 +624,13 @@ impl Made {
             layers: layers.collect(),
         }
     }
+}
+
+/// A direction near the north pole. `far` is how much it can lean.
+fn lean(dice: &mut impl Rng, far: f64) -> [f64; 3] {
+    let [x, y] = [0; 2].map(|_| dice.gen_range(-far..far));
+    let k = 1. / (1. + x * x + y * y).sqrt();
+    [k * x, k * y, k]
 }
 
 /// Sine of the latitude from which water frost lasts all year in thin air.
@@ -605,7 +699,13 @@ fn soft(body: &Body) -> bool {
 }
 
 /// Where the crust of a body broke. Lengths are true ones, made smaller.
-fn faults(body: &Body, small: f64, iron: f64, marks: &Marks) -> [Option<Faults>; 3] {
+fn faults(
+    body: &Body,
+    small: f64,
+    iron: f64,
+    marks: &Marks,
+    torn: Option<[f64; 3]>,
+) -> [Option<Faults>; 3] {
     let radius_km = body.radius_m * 1e-3;
     let k = 1e3 * small;
     // Depth, width, distance and length.
@@ -636,6 +736,7 @@ fn faults(body: &Body, small: f64, iron: f64, marks: &Marks) -> [Option<Faults>;
         iron,
         hue: None,
         around: None,
+        belt: None,
     };
     let crack = |dark| Faults {
         twin: 1.,
@@ -722,15 +823,27 @@ fn faults(body: &Body, small: f64, iron: f64, marks: &Marks) -> [Option<Faults>;
         ],
         // Water froze inside and burst the crust: Tethys, Charon.
         Kind::Ice => [
-            line(
-                [4., 0.1 * radius_km, 1.4 * radius_km, radius_km],
-                0.3,
-                rift(0.7),
-            ),
+            if torn.is_some() {
+                line(
+                    [5., 0.075 * radius_km, 0.17 * radius_km, 0.9 * radius_km],
+                    1.,
+                    Faults {
+                        belt: torn,
+                        loose: 0.05,
+                        ..rift(1.)
+                    },
+                )
+            } else {
+                line(
+                    [4., 0.1 * radius_km, 1.4 * radius_km, radius_km],
+                    0.3,
+                    rift(0.7),
+                )
+            },
             // Where it stayed warm longer, cliffs of clean ice stand along the
             // cracks: Dione.
             if body.kneaded > 0.2 {
-                let deep = [1., 0.035 * radius_km, 0.3 * radius_km, 1.1 * radius_km];
+                let deep = [1., 0.016 * radius_km, 0.12 * radius_km, 0.9 * radius_km];
                 let clean = Faults {
                     dark: -0.9,
                     hue: Some(hue::ICE),
