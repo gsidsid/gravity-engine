@@ -186,14 +186,18 @@ test('wet beds keep roots and age at a survey handoff, including the trailing ed
     return { root, update: () => wood.update(eye), wood, coordinate, far, rows }
   }
   const first = survey(0, 0)
+  // The replacement starts out of range. It will be over these very
+  // beds before its first picture, as on a rapid descent or reversal.
+  eye.x = 8000
   first.update()
   assert.equal(lanes[0].message.beds.length / 3, 36)
   lanes[0].finish()
+  const incoming = survey(256, 128)
+  eye.x = 0
   first.update()
   const original = first.rows()
   assert.ok(original.length > 1000 * 18)
   frame += 24
-  const incoming = survey(256, 128)
   incoming.update()
   assert.equal(lanes[1].message.beds.length / 3, 16, 'the 20 common beds are not generated again')
   const kept = incoming.rows()
@@ -228,6 +232,21 @@ test('wet beds keep roots and age at a survey handoff, including the trailing ed
   changed.update()
   assert.equal(lanes[2].message.beds.length / 3, 36)
   assert.equal(changed.far.isEnabled(), false, 'an unrelated world must wait for its own rows')
+  terrain.owner = changed.root
+  changed.update()
+  const ahead = survey(256, 128, 19)
+  ahead.update()
+  lanes[3].finish()
+  frame += 4
+  lanes[2].finish()
+  terrain.owner = ahead.root
+  changed.wood.dispose()
+  ahead.update()
+  const crossed = ahead.rows()
+  assert.ok(crossed.length)
+  for (let i = 9; i < crossed.length; i += 18) {
+    assert.equal(crossed[i], frame, 'a hidden survey finishing first cannot advance the visible one’s fade')
+  }
 })
 
 test('a rolling camera keeps every in-frame trunk through turns and travel inside the reuse margin', (t) => {

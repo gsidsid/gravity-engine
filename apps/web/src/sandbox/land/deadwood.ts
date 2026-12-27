@@ -295,7 +295,7 @@ type Block = { bed: Bed; plants: Float32Array; first: number; y: number; radius:
 // A survey can be building behind the current one for many frames. Publish
 // only the active owner's completed beds, including empty ones. A replacement
 // can read arrivals up to the actual switch without changing a live row.
-const standing = new WeakMap<TransformNode, { data: LandData; blocks: Block[]; eye: { x: number; y: number; z: number } }>()
+const standing = new WeakMap<TransformNode, { data: LandData; blocks: Block[] }>()
 function sameBeds(a: LandData, b: LandData) {
   if (!a.seat || !b.seat || a.seat.step !== b.seat.step || a.seat.heights.length !== b.seat.heights.length ||
     a.seed !== b.seed || a.theme !== b.theme || a.sea !== b.sea || !sameChart(a.place, b.place)) return false
@@ -432,7 +432,6 @@ export function* createDeadwood(
   const grow = harvest(data)
   const available: Block[] = []
   const completed: Block[] = []
-  const observer = { x: 0, y: 0, z: 0 }
   const planes = new Float64Array(12)
   let edges: Float64Array | undefined
   let siteX = root.position.x, siteZ = root.position.z
@@ -462,25 +461,24 @@ export function* createDeadwood(
     changed = true
   }
   // Do not keep a chain of retired surveys. Only beds in this survey are
-  // published again. The outgoing edge can still be on screen behind a
-  // fast craft, so keep its resolvable rows for this crossing too.
+  // published again. Keep the outgoing edge until the next crossing.
+  // The true draw pose can be kilometres from the staging pose, so leave
+  // both range and frustum tests to the current camera in update().
   const bySite = prior && new Map(areas.map((bed, i) => [bed.x + ':' + bed.z, i]))
   let copied = 0
-  function carry(x: number, y: number, z: number) {
+  function carry() {
     if (prior && bySite) {
       const [east, down] = data.at ?? [0, 0]
       const half = (Math.sqrt(data.seat!.heights.length) - 1) * data.seat!.step / 2
-      const end = forms.wood.span(1, 1)[1]
       for (; copied < prior.blocks.length; copied++) {
         const b = prior.blocks[copied]
         const i = bySite.get(b.bed.x + ':' + b.bed.z)
         if (i === undefined) {
-          if (!b.plants.length || Math.max(Math.abs(b.bed.x - east), Math.abs(b.bed.z - down)) < half ||
-            Math.hypot(x - b.bed.x, y - b.y, z - b.bed.z) > end * b.size + margin + b.radius) continue
+          if (!b.plants.length || Math.max(Math.abs(b.bed.x - east), Math.abs(b.bed.z - down)) < half) continue
         } else if (drawn[i]) {
-          // Replies for the two windows can cross. Preserve the earlier
-          // arrival even if our own worker answered after theirs.
-          if (b.first < drawn[i].first) {
+          // Replies for the two windows can cross. The visible bed owns
+          // the fade in either order, even if ours was prepared earlier.
+          if (b.first !== drawn[i].first) {
             drawn[i].first = b.first
             lens = Infinity
           }
@@ -498,7 +496,7 @@ export function* createDeadwood(
       }
     }
     if (rolling && terrain.owner === root && !standing.has(root)) {
-      standing.set(root, { data, blocks: completed, eye: observer })
+      standing.set(root, { data, blocks: completed })
       prior = undefined
       bySite?.clear()
     }
@@ -517,7 +515,7 @@ export function* createDeadwood(
   if (prior) {
     // Distribute the visible rows across the existing plant slices.
     // Unseen beds can remain shared until a camera turns toward them.
-    carry(prior.eye.x, prior.eye.y, prior.eye.z)
+    carry()
     let count = 0
     for (const block of available) if (block.seen) {
       relight(block)
@@ -570,10 +568,7 @@ export function* createDeadwood(
     if (closed) return
     const { x, z, y = 0 } = eye, frame = scene.getFrameId()
     material.setFloat('detailGrain', grain()).setFloat('woodPixel', seen().pixel).setFloat('woodFrame', frame)
-    observer.x = x
-    observer.y = y
-    observer.z = z
-    carry(x, y, z)
+    carry()
     if (!Number.isFinite(atX)) start(x, z)
     const travelling = Math.hypot(x - atX, y - atY, z - atZ) >= margin || grain() !== lens
     if (cursor < work.length && travelling) {
