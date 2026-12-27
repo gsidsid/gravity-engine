@@ -40,10 +40,12 @@ if (process.argv.includes('--gpu'))
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
         gl.useProgram(program)
         const at = (name) => gl.getUniformLocation(program, name)
-        gl.uniformMatrix4fv(at('observer'), false, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+        // Look down through the high ice.
+        gl.uniformMatrix4fv(at('observer'), false, [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1])
         for (const name of ['cloudView', 'landView'])
-          gl.uniformMatrix4fv(at(name), false, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0, 0, 1])
+          gl.uniformMatrix4fv(at(name), false, [1, 0, 0, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0, 0, 0, 1])
         gl.uniform3f(at('sunward'), 0, 1, 0)
+        gl.uniform1f(at('planetKm'), 1000)
         gl.enable(gl.BLEND)
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
         gl.clearColor(0.12, 0.22, 0.31, 1)
@@ -55,16 +57,17 @@ if (process.argv.includes('--gpu'))
             gl.texParameteri(gl.TEXTURE_2D, key, gl.NEAREST)
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array(values))
         }
-        input('landLight', 0, [0.01, 0.02, 0.03, 1])
+        input('landLight', 0, [0.01, 0.02, 0.03, 1000 / 9])
         // 30% local cloud and 28% high ice.
         input('cloudLight', 1, [0.03 + 0.28 * 0.724, 0.04 + 0.28 * 0.812, 0.05 + 0.28 * 0.929, 0.42])
         input('cloudAway', 2, [0.135, 0.28, 0.03, 0])
-        function draw(share, code = 0, clouds = true, metres = 9000, z = 0) {
+        function draw(share, code = 0, clouds = true, metres = 9000, z = 0, aloft = 9) {
           input('surfaceMeta', 3, [0, 0, 0, code / 255])
           input('depthMap', 4, [z, 0, 0, 1])
           gl.uniform2f(at('clip'), metres, 80000)
           gl.uniform3f(at('landReach'), 1.62, 3.6, share)
           gl.uniform1f(at('cloudy'), Number(clouds))
+          gl.uniform1f(at('aloft'), aloft)
           gl.clear(gl.COLOR_BUFFER_BIT)
           gl.drawArrays(gl.TRIANGLES, 0, 3)
           const pixel = new Uint8Array(4)
@@ -72,8 +75,9 @@ if (process.argv.includes('--gpu'))
           if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL draw failed')
           return [...pixel.slice(0, 3)]
         }
-        return {
+        const rows = {
           near: draw(0),
+          belowIce: draw(0, 0, true, 7000, 0, 7),
           half: draw(0.5),
           globe: draw(1),
           dry: draw(1, 0, false),
@@ -81,10 +85,13 @@ if (process.argv.includes('--gpu'))
           close: draw(1, 0, true, 60),
           sky: draw(1, 0, true, 9000, 1),
         }
+        // A peak can hide a bank even if the local mesh lies farther away.
+        input('cloudAway', 2, [4.5, 0.28, 4.2, 0])
+        rows.peak = draw(1, 0, true, 14000, 0, 7)
+        return rows
       }, cloudsOverShader)
 
-      // Same order of operations as view/planet.ts, with the film response
-      // applied to the planet before combining cloud radiance.
+      // The sky and ground mix cloud and terrain colours in light buffer units.
       const adopt = (v) => {
         const y = v ** 2.2,
           a = 2.51 - 2.43 * y,
@@ -104,13 +111,15 @@ if (process.argv.includes('--gpu'))
       close(rows.close, rows.sky)
       close(rows.ship, rows.near)
       close(
-        rows.near,
+        rows.belowIce,
         [0.03, 0.04, 0.05].map((x, i) => 0.7 * rows.sky[i] + 0.3 * adopt(Math.sqrt(x / 0.3))),
       )
+      close(rows.near, bank.map((v, i) => 0.42 * rows.sky[i] + 0.58 * adopt(Math.sqrt(v / 0.58))))
       close(rows.dry, film.map(adopt))
+      close(rows.peak, rows.dry)
       close(
         rows.globe,
-        film.map((v, i) => adopt(Math.sqrt(bank[i] + 0.42 * v * v))),
+        film.map((v, i) => 0.42 * adopt(v) + 0.58 * adopt(Math.sqrt(bank[i] / 0.58))),
       )
       close(
         rows.half,
