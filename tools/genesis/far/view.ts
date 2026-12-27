@@ -211,7 +211,9 @@ const painted = material('Canopy', studio(crowns(cards({ vertexSource, fragmentS
 painted.setFloat('layer', 0)
 canopy.material = painted
 const world = 4101
-const far = woods(scene, patches, canopy, painted, () => material('Woods', studio(limbs(growing), 1), ['corner', 'plot']).setFloat('layer', 6), world)
+/** `dry=1` shows small plants as they stand among straw. */
+const dry = (species: number) => (species < 8 || natives[species].tree ? 0 : 0.4 * +(query.get('dry') ?? 0))
+const far = woods(scene, patches, canopy, painted, () => material('Woods', studio(limbs(growing), 1), ['corner', 'plot']).setFloat('layer', 6), world, dry)
 const hire = gardener()
 const nearMesh = new Mesh('Near', scene)
 nearMesh.alwaysSelectAsActiveMesh = true
@@ -222,7 +224,7 @@ const leafRoom = fine ? 32768 : 8192
 const leafMesh = new Mesh('Leaves', scene)
 leafMesh.alwaysSelectAsActiveMesh = true
 const leafMaterial = material('Leaves', studio(leaves(leafRoom)(growing), 0), ['sheaf']).setFloat('layer', 6)
-const close = grove(scene, nearMesh, nearMaterial, slots, +(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire, { mesh: leafMesh, material: leafMaterial, room: leafRoom, most: +(query.get('most') ?? 200000) })
+const close = grove(scene, nearMesh, nearMaterial, slots, +(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire, dry, { mesh: leafMesh, material: leafMaterial, room: leafRoom, most: +(query.get('most') ?? 200000) })
 leafMesh.material = leafMaterial
 nearMesh.material = nearMaterial
 

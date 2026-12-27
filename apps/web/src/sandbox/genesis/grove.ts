@@ -18,6 +18,8 @@ import { stride, type Grown, type Order } from './pack'
 // thread grows them. Until one is ready the caller draws its shared stand-in.
 
 export type Near = { id: number; record: ArrayLike<number>; at: number; far: number }
+/** A fraction for the kind of a plant: how dry it stands, see `company.ts`. */
+export type Dryness = (species: number, x: number, z: number) => number
 type Slot = { id: number; quads: number; used: number; leaves?: { count: number; total: number; size: number; bounds: Float32Array }; at?: readonly [number, number, number, number] }
 /** Where the leaves of these trees are drawn. `room`: leaves that a slot holds,
  * `most`: how many are drawn in all, whatever stands around. */
@@ -26,7 +28,7 @@ export type Foliage = { mesh: Mesh; material: ShaderMaterial; room: number; most
  * and larger ones. */
 const least = 0.011
 
-export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots: number, room: number, fine: boolean, world: number, hire: Gardener, foliage?: Foliage) {
+export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots: number, room: number, fine: boolean, world: number, hire: Gardener, dry: Dryness = () => 0, foliage?: Foliage) {
   const engine = scene.getEngine()
   const buffer = new Buffer(engine, new Float32Array((slots * room * 4 * stride) / 4), true, stride / 4)
   const part = (kind: string, offset: number, count: number, type: number, normal: boolean) =>
@@ -106,6 +108,7 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
           if (g.leaves && crown) crown.put(g.slot, g.leaves.table)
           where.set(g.id, g.slot)
           for (let q = 0; q < 8; q++) table[(q >> 2) * slots * 4 + g.slot * 4 + (q & 3)] = r[k + q]
+          table[(slots + g.slot) * 4 + 3] += dry(r[k + 7], r[k], r[k + 2])
           table[2 * slots * 4 + g.slot * 4] = g.reach / spread[r[k + 7]]
           tip(g.slot, g.id)
           roots.update(table)
