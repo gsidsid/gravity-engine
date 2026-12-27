@@ -16,10 +16,10 @@ import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
 import { stock, stocked } from '../genesis/stock'
-import { company } from './company'
+import { company, drought } from './company'
 import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
 import { leaves as foliage } from '../genesis/leafview'
-import { sprays } from '../genesis/spray'
+import { barkless, sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
 import { frost, lawn } from '../genesis/lawn'
 import { burden, crowns, limbs, type Source } from '../genesis/farview'
@@ -365,6 +365,7 @@ export function* stands(
   // Near trees with a body of their own. The shared shapes above stand in
   // for a tree that has not been grown yet.
   const laden: ShaderMaterial[] = []
+  const dry = drought(data)
   function grown(name: string, attributes: string[], table: string[], change = (s: Source) => s) {
     const source = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
     const mat = new ShaderMaterial(name, scene, change(source), {
@@ -393,18 +394,18 @@ export function* stands(
     const mesh = blank(name),
       crown = leaves && blank(name + ' • leaves')
     const shown = crown && { mesh: crown, material: grown(crown.name, ['sheaf'], ['leafage', 'sprigs'], foliage(leaves[0])), room: leaves[0], most: leaves[1] }
-    const mat = grown(name, ['position', 'own', 'trait', 'treeNormal'], [])
-    const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, shown)
+    const mat = grown(name, ['position', 'own', 'trait', 'treeNormal'], [], leaves ? undefined : barkless)
+    const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, dry, shown)
     mesh.material = mat
     if (shown) shown.mesh.material = shown.material
     return plot
   }
   type Plot = ReturnType<typeof grove>
-  // At most 645,000 triangles when every slot is full: 340 for the leaves of
+  // At most 595,000 triangles when every slot is full: 290 for the leaves of
   // trees, about 110 for their wood, 67 and 44 for the plants below them.
   const slots = { trees: 8, herbs: 14 }
   const close20 = hire && own('Grown trees', slots.trees, 6144, true, [32768, 48000]),
-    close55 = hire && own('Grown trees further off', 100, 1200, false, [8192, 50000]),
+    close55 = hire && own('Grown trees further off', 100, 1200, false, [8192, 25000]),
     herb10 = hire && own('Grown plants', slots.herbs, 2400, true),
     herb40 = hire && own('Grown plants further off', 100, 220, false)
   // Every tree beyond them, from its own branches and then its own outline.
@@ -412,15 +413,15 @@ export function* stands(
   const friends = hire && company(data)
   const shelf = hire && stock(scene, (mesh) => {
     mesh.parent = root
-    return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], stocked)
-  }, 4101, hire)
+    return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], (s) => stocked(barkless(s)))
+  }, 4101, hire, dry)
   const crowd = { plants: [] as (Float32Array | number[])[], x: Infinity, y: 0, z: 0 }
   function gather(x: number, y: number, z: number, fresh = false) {
     if (!shelf || (!fresh && Math.hypot(x - crowd.x, y - crowd.y, z - crowd.z) < 1.5)) return
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
   }
-  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101) : undefined
+  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry) : undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root

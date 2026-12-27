@@ -500,12 +500,19 @@ vec3 organTint(float code,float species,float seed){
   // Small plants have thinner, duller leaves than a crown in full light.
   if(kindForm[k].w<.5)mean=.84*mix(vec3(dot(mean,vec3(.25,.6,.15))),mean,.82);
   if(show>4.5&&show<5.5)return kindSpine[k];
-  if(show>5.5&&show<6.5)return kindPetal[k];
+  if(show>5.5&&show<6.5)return mix(kindPetal[k],vec3(.3,.2,.11),.75*kindDry(species,seed));
   if(show>6.5)return kindSeed[k];
-  return age>2.5?vec3(.2,.13,.065):mix(mean,kindOld[k]*.75,age*.33);
+  return age>2.5?vec3(.2,.13,.065):kindSere(mix(mean,kindOld[k]*.75,age*.33),species,seed);
 }
 `
 export type Source = { vertexSource: string; fragmentSource: string }
+/** Small plants have stems a few millimetres thick, too thin for plates and
+ * cracks. Without them their shader is a fraction of the length, which counts
+ * for every leaf of a meadow. */
+export const barkless = spliced(({ vertexSource, fragmentSource }) => ({
+  vertexSource,
+  fragmentSource: splice(fragmentSource, [[skinned, 'if(organ.z>0.)variation=(.76+.26*plate+.18*speck)*(1.-.3*organRind.x*organRind.y);']]),
+}))
 /** The last bits of the place on a stem ride above the slot, see `quads.ts`. */
 export const finer = 'vec2 finer=vec2(ivec2(slot>>8,slot>>12)&15)/4080.;slot&=255;'
 /** Turns the shader of the shared near trees into one for grown trees. */

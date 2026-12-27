@@ -10,6 +10,16 @@ cargo run --release -p gravity-cosmos --example system -- seed:7 home settings >
 
 The first prints our solar system as a table. The second makes a system with a planet for life. The third writes its settings file. `json` in place of `settings` prints every derived value.
 
+## What seeds reach
+
+`census` counts the kinds of bodies and the features of the ground over many seeds:
+
+```sh
+cargo run --release -p gravity-cosmos --example census -- 150
+```
+
+A feature of our own system with a count of 0 hangs on a value set by hand. So the generator also makes small frozen dwarfs beyond the giants, some with a twin (Pluto and Charon), a giant that others flung outwards (Neptune), dwarfs that a giant caught and that now run backwards (Triton), and planets with deep seas that formed among the ice and drifted in.
+
 ## The steps
 
 | Step | Takes | Gives | Where |
@@ -99,7 +109,7 @@ Not yet: drawing them in the game, clouds that drift, flight into the air.
 | Process | Follows from |
 | --- | --- |
 | Craters | `craters` of the body. The largest are a fifth of its radius. Air burns up the small ones. Wide ones are rare and most are worn. Ice slumps sooner than rock, so its craters are shallow (6 km wide ones begin to on Charon, 2.5 km on Ganymede). Rims never cross: a larger crater keeps its surroundings clear, and only much smaller ones may lie on its floor |
-| Old basins | On rock with old ground, and on ice so cold that nitrogen lies on it. The widest impacts of all, gathered on one side (`Basins`). Lava or nitrogen ice filled them, so those plains are low, smooth and young: the dark plains of the Moon, the bright heart of Pluto |
+| Old basins | On rock with old ground, and on ice so cold that nitrogen lies on it. The widest impacts of all, gathered on one side (`Basins`). Lava or nitrogen ice filled them, so those plains are low, smooth and young: the dark plains of the Moon, the bright heart of Pluto. Lava also ran over the rims into the land between and into old craters at its shore, in many flows with different shares of iron. Nitrogen ice is stiff and stays in its bowl |
 | A renewed side | Meltwater, mud, lava or snow made half of the ground anew (`Renewed`): on ice moons that were molten once, where rivers ran, and on ice that still moves. It lies lower and has few craters |
 | A torn belt | The sea inside a once molten ice moon grew as it froze, and the crust tore open along the edge of its renewed side: Charon |
 | Lava plains | `activity`, on rock without basins. In some regions lava filled the low land, and only later craters mark it |

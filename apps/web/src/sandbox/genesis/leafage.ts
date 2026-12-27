@@ -15,7 +15,7 @@ import { draw } from './swift.ts'
 export const entry = { leaf: 0, stick: 1, shoot: 2 } as const
 /** Texels of the table in a row, and entries drawn as one piece. */
 export const wide = 2048,
-  piece = 256
+  piece = 64
 /** Heights of the tree that a position can name. */
 export const box = { side: 1.1, low: -0.1, high: 1.35 } as const
 /** Entries stand in blocks that are each a fair sample. Within a block each
