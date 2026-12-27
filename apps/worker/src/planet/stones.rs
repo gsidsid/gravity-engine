@@ -151,6 +151,8 @@ impl Lie for Land<'_> {
         // is one piece, and cinders bury what is large.
         let torn =
             0.5 * s.soil.lava * ((s.soil.rough - 0.35) / 0.3).clamp(0., 1.) * (1. - s.soil.ash);
+        // Each eruption throws lumps of rock far out over the ash.
+        let thrown = 0.1 * s.soil.lava * s.soil.ash;
         // Sand that the wind moves buries every stone, and none gets to the
         // middle of a clay pan.
         // Mud under still water and on a tidal flat has swallowed them.
@@ -163,7 +165,7 @@ impl Lie for Land<'_> {
             crest: s.crest,
             face: s.face.max(s.loose),
             loose: (s.loose * rests.max(heaps) * snow)
-                .max((thin * (1. - 0.8 * s.soil.lava)).max(torn) * lone)
+                .max((thin * (1. - 0.8 * s.soil.lava)).max(torn).max(thrown) * lone)
                 * open,
         }
     }

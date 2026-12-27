@@ -25,6 +25,7 @@ mod hill;
 mod hue;
 mod impact;
 mod nature;
+mod plains;
 mod recent;
 mod river;
 mod scarp;
@@ -40,6 +41,7 @@ pub use glacier::{Cold, Glaciers, Ice};
 pub use hue::{Hues, brightness};
 pub use impact::{Brine, History, Impacts, Lands};
 pub use nature::Nature;
+pub use plains::Plains;
 pub use river::Rivers;
 pub use scarp::Scarps;
 use serde::{Deserialize, Serialize};
@@ -343,7 +345,8 @@ pub struct Ground {
     pub till: f64,
     /// Share of the ground under blown sand, 0 to 1.
     pub sand: f64,
-    /// Height of the dunes in metres, part of the height.
+    /// Height of dunes and of what lava and ash laid on a plain, in metres, part
+    /// of the height.
     pub piled: f64,
     /// How much this is the face of a scarp, 0 to 1.
     pub face: f64,
@@ -518,6 +521,8 @@ struct Rough {
     /// Depth of lava.
     lava: f64,
     crust: Crust,
+    /// Ash and lava between the volcanoes.
+    plains: Option<Plains>,
     tint: Option<Tint>,
     carved: Option<glacier::Carved>,
     /// How much dry air and time have worn it to a plain.
@@ -1132,13 +1137,25 @@ impl Land<'_> {
         let old = height;
         let mut lava = 0.;
         let mut crust = Crust::default();
+        let mut plains = None;
         if let Some(volcanoes) = &s.volcanoes {
             let fire = |at: V| {
                 self.globe
                     .map_or(Fire::default(), |g| g.fire(self.seed, self.radius_m, at))
             };
-            let fire: Option<&dyn Fn(V) -> Fire> = self.globe.is_some().then_some(&fire);
-            let raised = volcanoes.raise(self.seed, self.radius_m, field, spacing, fire);
+            let ask: Option<&dyn Fn(V) -> Fire> = self.globe.is_some().then_some(&fire);
+            let raised = match self.globe {
+                Some(_) => {
+                    let here = fire(field);
+                    plains = Plains::at(self.seed, field, here);
+                    if here.near {
+                        volcanoes.raise(self.seed, self.radius_m, field, spacing, ask)
+                    } else {
+                        volcano::Raised::default()
+                    }
+                }
+                None => volcanoes.raise(self.seed, self.radius_m, field, spacing, ask),
+            };
             crust = raised.crust;
             height = raised.bury(height, self.relief_m);
             height.g = tangent(base.n, height.g);
@@ -1153,6 +1170,7 @@ impl Land<'_> {
             crest,
             lava,
             crust,
+            plains,
             tint,
             carved: carved.map(|(_, work)| work),
             worn,
@@ -1706,6 +1724,7 @@ impl Land<'_> {
             mut crest,
             lava,
             crust,
+            plains,
             tint,
             carved,
             worn,
@@ -1899,6 +1918,20 @@ impl Land<'_> {
             height = height.plus(fine.times(filled)).plus(piled);
             height.g = tangent(base.n, height.g);
             (sand, dune) = (share, piled.v);
+        }
+        if let Some(plains) = plains {
+            // Cones stand on their plain and bury it. It lies on the clay of a
+            // dry basin as dunes do.
+            let left = (1. - valley.floor.v) * (1. - sand) * (1. - ramp(ice.depth, 0., 4.));
+            let left = left / (1. + lava / 15.);
+            if left > 0. {
+                let by = plains.relief(self.seed, field, spacing).scale(left);
+                height = height.plus(Grad {
+                    v: by.v,
+                    g: tangent(base.n, by.g),
+                });
+                dune += by.v;
+            }
         }
         // Rock breaks off steep slopes, runs down the gullies and rests where
         // the ground is less steep than 38 degrees.
