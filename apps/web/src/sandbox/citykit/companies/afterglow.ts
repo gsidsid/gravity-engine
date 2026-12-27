@@ -1,6 +1,7 @@
 import type {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import type {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
 import type {Capital} from '../../urban/chart'
+import type {PortTheme} from '../../berths/reserve'
 import type {Batch} from '../../urban/media/optics'
 import type {Projector} from '../projectors/survey'
 import {pipelineOf} from '../../light/pipeline'
@@ -19,7 +20,7 @@ const colour=(id:number)=>{
 // Give the air solver actual finite areas, so an intervening house
 // cuts off the far halo and wet ground receives the same colour. Each
 // emitter is stored once in the local coordinate system of the street.
-export function afterglow(root:TransformNode,b:Batch,sites:readonly Projector[],plate:Edition){
+export function afterglow(root:TransformNode,b:Batch,sites:readonly Projector[],plate:Edition,theme:PortTheme='alpine'){
   const pipeline=pipelineOf(root.getScene())
   if(!pipeline)return
   const records:number[]=[]
@@ -31,7 +32,11 @@ export function afterglow(root:TransformNode,b:Batch,sites:readonly Projector[],
     // Broad low-intensity panels merge along the vertical axis. The
     // signed bank at the foot receives the most concentrated emission.
     for(let i=0;i<5;i++) {
-      const power=area*(i===0?27:i===4?12:21)
+      // The cold shelf already returns a lot of light from the snow.
+      // The unshielded bases run at lower power here. Keep the optics
+      // and illuminated words overhead at their original brightness.
+      const output=theme==='ice'?(id==='vaulsh'?.46:.68):1
+      const power=area*(i===0?27:i===4?12:21)*output
       records.push(x,y+span*(i+.5),z,...luminous(red,green,blue,power),Math.min(.48*span,.18*width),0,0,0,0)
     }
   }

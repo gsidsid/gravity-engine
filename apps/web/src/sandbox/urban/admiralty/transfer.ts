@@ -1,6 +1,7 @@
 import type { Works } from '../../port/kit'
 import type { PortTheme } from '../../berths/reserve'
 import { commandYard } from '../../citykit/fabric/command'
+import { abutment } from '../../citykit/harbours/abutment'
 import { mast } from '../../citykit/fabric/mast'
 import { arcade } from '../../citykit/fabric/transom'
 import { plan } from '../../citykit/spine/plan'
@@ -90,6 +91,10 @@ export function transfer(g:Works,theme:PortTheme,lod:number,part:Transfer,id:num
    break
   case 'fork': {
    const {width:w,lower:a,crown:b}=part
+   if(theme==='alpine'){
+     abutment(yard,a,b,w)
+     break
+   }
    strut(yard,a,b,w*.729,w*.693,hull)
    // Cast sockets bridge the change from a straight member to the
    // faceted passenger core. The brace enters well past the weather lip.
@@ -132,4 +137,3 @@ export function transfer(g:Works,theme:PortTheme,lod:number,part:Transfer,id:num
   }
  }
 }
-

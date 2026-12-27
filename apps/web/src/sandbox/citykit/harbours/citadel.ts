@@ -1,13 +1,58 @@
 import { type Yard, ink, rib, zinc, sides } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
-import { pad, slab, jamb, intake, beacon, rooms, legend, cast, weld, lamp } from '../fabric/armour'
+import { roll } from '../../vessel/geometry'
+import { pad, slab, jamb, intake, beacon, rooms, cast, weld, lamp } from '../fabric/armour'
 import { pilaster, stack, lining } from './tracery'
 import { horizon } from './horizon'
+import { apronWatch, controllerPlate } from './apronWatch'
 
 const shale=metal.grit(0x555f60)
 const kaolin=metal.grit(0x8c9086)
 const basalt=metal.carbon(0x303938)
 const chalk=metal.ceramic(0xb6b8a9)
+const bronze=metal.satin(0x916c48)
+
+// The rain separators seat in the lower wall at z=78.5. The pilaster's
+// inner chamfer starts at |x|=150.2. Leave the full channel and light
+// clear and keep every projecting part in the |x|=120..150 survey bay.
+function rainSeparator(d:Yard,s:number) {
+  const x=s*135,{box,mid,fine}=d
+  slab(d,[x,161.5,25.738,69.583,[2.82,2.82,5.4,5.4]],77.958,80.177,ink)
+  jamb(d,[x,161.5,27,71,[3.17,3.17,5.934,5.934]],77.84,9.472,2.736,kaolin)
+
+  // Two banks of folded rain blades. The shortened head blade fits the
+  // clipped return. The two vertical supports seat in the liner.
+  const pitch=roll(Math.PI/4)
+  for(const q of sides)box(cast,x+q*7.572,169.931,82.531,.852,43.891,4.978)
+  for(const [lo,count] of [[150.087,6],[175.299,5]]) {
+    for(let i=0;i<count;i++){
+      const y=lo+i*3.861,w=y>190?16.883:21.815
+      d.t.box(i===0?d.lip:d.spine,[x,y,82.79],[w,.56,3.58],0,pitch)
+      if(mid)box(weld,x,y-1.195,84.064,w-.71,.423,.394)
+    }
+  }
+  slab(d,[x,172.292,22.11,1.892,.413],79.917,85.439,basalt,.168,d.lip)
+  slab(d,[x,146.193,22.62,2.878,.583],79.785,86.429,cast,.31,weld)
+  box(bronze,x,146.563,86.51,20.33,.786,.652)
+
+  // Sludge collects in a clean-out drawer beneath the common sill.
+  // The outer guide also carries the bronze downlead from the high tray.
+  slab(d,[x,136.744,19.842,13.782,[2.163,2.163,.96,.96]],79.89,85.612,basalt,.518,d.lip)
+  if(!mid)return
+  const u=x+s*7.572
+  box(bronze,u,159.599,85.085,.517,25.736,.411)
+  slab(d,[x,136.811,17.944,11.834,[1.498,1.498,.624,.624]],85.394,86.322,d.service,.322,weld)
+  box(ink,x,137.487,86.333,9.434,2.087,.46)
+  box(d.lip,x,137.92,86.631,7.321,.494,.493)
+  if(!fine)return
+  for(const y of [151.377,164.452])box(d.lip,u,y,85.114,1.017,.866,.746)
+  for(const q of sides){
+    const p=x+q*6.993
+    box(cast,p,136.836,86.446,1.193,8.314,.746)
+    for(const y of [133.83,139.618])
+      box(zinc,p,y,86.812,1.469,.789,.492)
+  }
+}
 
 // The mountain control building is a deep wall pierced through the long
 // axis of the approach. The two abutments and the lintel are structural.
@@ -29,6 +74,7 @@ export function citadel(d:Yard) {
     pad(d,s*181,-9,43,117,107.4,534,10,basalt,1.22)
     pad(d,s*185,-9,28.71,102,531.7,602,7,weld,1.63)
     pilaster(d,s*174.2,49,96,519,48,39,kaolin)
+    rainSeparator(d,s)
     pilaster(d,s*149,59.5,515,744,38,22,d.hull)
     pilaster(d,s*76,62.7,233,651,39,31,chalk,1,true)
     pilaster(d,s*77,-77,210,651,35,20,shale,-1,true)
@@ -64,7 +110,6 @@ export function citadel(d:Yard) {
       for(let i=0;i<8;i++){
         box(weld,s*189.47,632+i*3,-8,5.22,1.62,74.4)
       }
-      for(let i=0;i<4;i++)intake(d,s*163,146+i*12.08,87.67,22.7,9.26,6)
     }
     // Cabling and vent slits continue over the setback into the head.
     box(ink,q,700,58,42,80,5.2)
@@ -99,10 +144,9 @@ export function citadel(d:Yard) {
   // A recessed vertical register above the arrivals porch.
   slab(d,[0,169,183,176,[12,12,31,31]],72,92,basalt,2.66,lip)
   jamb(d,[0,168,177,171,[11,11,30,30]],90,13,8,kaolin)
-  stack(d,0,92,154,229,109,5,2)
+  apronWatch(d)
   lining(d,0,121,92,145,41,5,service,7)
-  slab(d,[0,125,102,25,4],94.05,96.2,cast,.41)
-  legend(d,'CONTROL',0,125,96.218,79,11,d.alum)
+  controllerPlate(d)
   // A narrow shadow band cuts off the weather hood from the concrete
   // at every viewing distance. The mast foot sits on solid roof steel.
   pad(d,0,-7,304,122,751,778,11,basalt,2.3)

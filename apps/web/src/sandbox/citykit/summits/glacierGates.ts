@@ -1,6 +1,5 @@
-import { inscription } from '../../urban/estates/front'
 import { type Yard, sides } from '../../urban/admiralty/works'
-import { type Coating } from '../../vessel/geometry'
+import { type Coating, type V, Z } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { type Lane, slab } from './glacierPlan'
 import { basalt, marine, nickel, chalk, rescue, cold, sodium, trench, seal, coat, seat, web } from './section'
@@ -11,20 +10,174 @@ const tow=metal.satin(0xae825c)
 const ice=metal.ceramic(0xb6c1bc)
 const heat=metal.enamel(0x477780)
 const frost=metal.optic(0xb5dfe5)
+const zinc=metal.satin(0x859599)
+const soot=metal.grit(0x3b4349)
 
-// Retain the numbered staves on the gallery. These much larger hinged
-// plates identify the process from an inbound flight. Each plate projects
-// from a physical bearer with a return at the lower edge.
-function plate(d:Yard,x:number,y:number,z:number,w:number,word:string,m:Coating,edge:Coating) {
-  coat(d,edge,[x-w*.5,x+w*.5,y-15.1,y+15.1,z-2.34,z+1.32],5.38)
-  coat(d,trench,[x-w*.5+1.42,x+w*.5-1.42,y-13.91,y+13.91,z+.81,z+2.73],4.42)
-  inscription(d.g,word,[x,y+.19,z+2.753],w-12.77,21.43,m,true,true)
-  if(!d.mid)return
-  const u=w*.5-4.64
+// Patterns for the gate foundry. Straight stems are 5½ m across on
+// the 28 m casting. The counters of R and O stay open at every distance.
+// Outside outlines run counterclockwise from the apron, holes clockwise.
+type Point = [x:number,y:number]
+const dies:Record<string,Point[][]>={
+  F:[[[0,0],[5.5,0],[5.5,11.5],[16.5,11.5],[16.5,17],[5.5,17],[5.5,22.5],[19,22.5],[19,28],[0,28]]],
+  L:[[[0,1.5],[1.5,0],[17,0],[17,5.5],[5.5,5.5],[5.5,28],[0,28]]],
+  I:[[[0,0],[6,0],[6,28],[0,28]]],
+  G:[[[0,5],[5,0],[18.5,0],[23,4.5],[23,16],[12,16],[12,11],[17.5,11],[17.5,7],
+    [16,5.5],[7.5,5.5],[5.5,7.5],[5.5,20.5],[7.5,22.5],[23,22.5],[23,24.5],[19.5,28],[5,28],[0,23]]],
+  H:[[[0,0],[5.5,0],[5.5,11.5],[16.5,11.5],[16.5,0],[22,0],[22,28],[16.5,28],
+    [16.5,17],[5.5,17],[5.5,28],[0,28]]],
+  T:[[[8.25,0],[13.75,0],[13.75,22.5],[22,22.5],[22,28],[0,28],[0,22.5],[8.25,22.5]]],
+  E:[[[0,0],[20,0],[20,5.5],[5.5,5.5],[5.5,11.5],[17,11.5],[17,17],[5.5,17],
+    [5.5,22.5],[20,22.5],[20,28],[0,28]]],
+  R:[[[0,0],[5.5,0],[5.5,10],[9,10],[19,0],[22,0],[22,4.5],[15,11.5],[18.5,11.5],
+    [22,15],[22,23.5],[17.5,28],[0,28]],[[5.5,16.5],[5.5,22.5],[15,22.5],[16.5,21],[16.5,18],[15,16.5]]],
+  C:[[[0,5],[5,0],[18,0],[22,4],[22,5.5],[7.5,5.5],[5.5,7.5],[5.5,20.5],[7.5,22.5],
+    [22,22.5],[22,24],[18,28],[5,28],[0,23]]],
+  Y:[[[8.25,0],[13.75,0],[13.75,10.25],[22,18.5],[22,28],[16.5,28],[16.5,20.5],[11,15],
+    [5.5,20.5],[5.5,28],[0,28],[0,18.5],[8.25,10.25]]],
+  O:[[[0,5],[5,0],[18,0],[23,5],[23,23],[18,28],[5,28],[0,23]],
+    [[5.5,7.5],[5.5,20.5],[7.5,22.5],[15.5,22.5],[17.5,20.5],[17.5,7.5],[15.5,5.5],[7.5,5.5]]],
+}
+
+// Split the diffuser at each change of section. A band crosses one or
+// more disjoint strokes. Only the outer contour and counters need a
+// zinc wall, so there are no coincident returns under the crossbars.
+function casting(d:Yard,paths:Point[][],x:number,y:number,z:number,k:number,raise:number,m:Coating){
+  const pt=(a:number,b:number,v=raise):V=>[x+a*k,y+(b-14)*k,z+v]
+  const edges=paths.flatMap(p=>p.map(([a,b],i)=>{
+    const [c,h]=p[(i+1)%p.length]
+    const n:V=[h-b,a-c,0]
+    const wall=(back:number,front:number,stock:Coating)=>
+      d.t.face([pt(a,b,back),pt(c,h,back),pt(c,h,front),pt(a,b,front)],stock,n)
+    if(d.mid)wall(-.19,.79,trench)
+    wall(d.mid?.79:-.19,raise,n[1]<0?soot:zinc)
+    return {b,h,at:(v:number)=>a+(v-b)*(c-a)/(h-b)}
+  }))
+  const levels=[...new Set(edges.map(e=>e.b))].sort((a,b)=>a-b)
+  for(let i=1;i<levels.length;i++){
+    const lo=levels[i-1],hi=levels[i],v=(lo+hi)/2
+    const spans=edges.filter(e=>(e.h>v)!==(e.b>v)).sort((a,b)=>a.at(v)-b.at(v))
+    for(let j=0;j<spans.length;j+=2){
+      const a=spans[j].at(lo),b=spans[j+1].at(lo)
+      const c=spans[j+1].at(hi),h=spans[j].at(hi)
+      const face=[pt(a,lo)]
+      if(a<b)face.push(pt(b,lo))
+      face.push(pt(c,hi))
+      if(c>h)face.push(pt(h,hi))
+      d.t.face(face,m,Z)
+    }
+  }
+}
+
+// z is the front of the black bed. Keep the full return at all three
+// detail levels. The flight register is read from well beyond 2 km.
+function plate(d:Yard,x:number,y:number,z:number,word:'FLIGHT'|'FREIGHT'|'CRYO',
+    k:number,raise:number,m:Coating) {
+  const gap=5.8
+  const letters=[...word].map(c=>({paths:dies[c],w:Math.max(...dies[c][0].map(p=>p[0]))}))
+  const span=k*letters.reduce((w,c)=>w+c.w+gap,-gap)
+  let a=x-span*.5
+  for(const letter of letters){
+    casting(d,letter.paths,a,y,z,k,raise,m)
+    a+=k*(letter.w+gap)
+  }
+}
+
+// The freight board rides on the box girder. Long caps and two
+// replaceable skids take knocks from the traversing crane. Each skew
+// cheek has a captive pin above a recessed release shoe.
+function girderPlate(d:Yard,x:number,h:number,z:number,n:number){
+  coat(d,oxide,[x-90.8,x+90.8,h-18.65,h+18.68,z+35.41,z+42.22],4.37)
+  coat(d,seal,[x-89.15,x+89.15,h-17.12,h+17.13,z+41.58,z+44.34],3.31)
+  plate(d,x,h,z+44.34,'FREIGHT',.99,5.73,sodium)
+  coat(d,tow,[x-93.43,x+93.43,h+16.51,h+20.11,z+36.87,z+53.92],1.32)
+  coat(d,trench,[x-89.73,x+89.73,h-19.22,h-16.39,z+36.27,z+51.83],1.17)
   for(const s of sides){
-    coat(d,edge,[x+u*s-.71,x+u*s+.71,y-7,y+7,z+2.41,z+3.14])
-    if(d.fine)for(const h of [y-4.31,y+4.31])
-      coat(d,seal,[x+u*s-.33,x+u*s+.33,h-.36,h+.36,z+3,z+3.29])
+    const pin=x+95.24*s
+    const p:Point[]=[[86.62,-20.27],[95.93,-20.27],[103.64,-12.56],[103.64,15.28],
+      [99.56,19.36],[86.62,19.36]]
+    const shoe=p.map(([a,b]):Point=>[x+s*a,h+b])
+    web(d,oxide,s>0?shoe:shoe.reverse(),z+34.42,z+52.97,tow)
+    d.t.pipe(trench,[pin,h+8.19,z+52.17],[pin,h+8.19,z+55.12],5.83,n)
+    d.t.pipe(nickel,[pin,h+8.19,z+54.83],[pin,h+8.19,z+56.64],3.36,n)
+    coat(d,soot,[pin-4.71,pin+4.71,h-12.71,h-.53,z+52.61,z+54.98],1.97)
+    const c=x+57.64*s
+    coat(d,basalt,[c-26.84,c+26.84,h-21.17,h-17.23,z+38.54,z+54.45],1.42)
+    if(!d.mid)continue
+    coat(d,tow,[pin-3.77,pin+3.77,h-10.11,h-5.74,z+54.43,z+56.3],.91)
+    coat(d,basalt,[pin-1.53,pin+1.53,h+7.44,h+8.94,z+56.11,z+57.21])
+    for(const k of sides){
+      const a=c+k*19.43
+      coat(d,zinc,[a-4.24,a+4.24,h-20.92,h-17.62,z+54.27,z+55.92],.87)
+      if(d.fine)for(const b of sides)
+        d.t.pipe(seal,[a+b*2.347,h-19.11,z+55.47],[a+b*2.347,h-19.11,z+56.47],.567,12)
+    }
+  }
+}
+
+// The central register spans the two guidance shoulders. A deep visor
+// shades its entire width. Three graduated, unlit witness bars on each
+// side continue the bearing marks of the jambs above the clear opening.
+function register(d:Yard,x:number,h:number,z:number){
+  coat(d,basalt,[x-82.14,x+82.14,h-18.78,h+18.91,z+39.63,z+44.29],4.16)
+  coat(d,seal,[x-78.64,x+78.64,h-17.81,h+17.78,z+43.81,z+46.12],3.76)
+  plate(d,x,h,z+46.12,'FLIGHT',1.065,5.83,cold)
+  coat(d,marine,[x-116.65,x+116.65,h+17.43,h+21.93,z+33.26,z+56.39],1.85)
+  coat(d,ice,[x-81.17,x+81.17,h-21.72,h-17.29,z+34.62,z+54.14],1.87)
+  for(const s of sides){
+    const p:Point[]=[[76.12,-21.93],[99.67,-21.93],[118.31,-3.29],[118.31,15.64],
+      [114.48,19.47],[76.12,19.47]]
+    const cheek=p.map(([a,b]):Point=>[x+s*a,h+b])
+    web(d,ice,s>0?cheek:cheek.reverse(),z+29.71,z+46.87,nickel)
+    const b=x+95.97*s
+    coat(d,trench,[b-16.33,b+16.33,h-13.76,h+14.19,z+46.44,z+49.27],5.41)
+    for(let j=0;j<3;j++){
+      const a=b+s*9.61*(j-1),r=11.21-j*2.48
+      coat(d,j===1?rescue:chalk,[a-2.43,a+2.43,h-r,h+r,z+48.53,z+52.48],1.11)
+      if(d.mid)for(const k of sides){
+        const v=h+(r-.69)*k
+        coat(d,d.lip,[a-3.14,a+3.14,v-.92,v+.92,z+49.11,z+53.18],.59)
+        if(d.fine)d.t.pipe(nickel,[a,v,z+53.03],[a,v,z+53.76],.48,12)
+      }
+    }
+    if(!d.mid)continue
+    const u=x+s*72.86
+    coat(d,zinc,[u-13.48,u+13.48,h+17.76,h+21.17,z+55.84,z+57.53],1.27)
+    coat(d,marine,[u-5.68,u+5.68,h-21.36,h-18.12,z+53.97,z+55.49],1.08)
+  }
+}
+
+// The cryogenic cabinet is plumbed into the feed pair on its rear.
+// Twin jacketed legs run into a low insulated trap. The three removable
+// covers under its copper heel stay clear of the rolling door.
+function coldTrap(d:Yard,x:number,h:number,z:number,n:number){
+  coat(d,marine,[x-57.38,x+57.38,h-17.33,h+17.41,z+47.11,z+49.76],6.13)
+  coat(d,seal,[x-54.89,x+54.89,h-15.77,h+15.79,z+49.32,z+51.38],3.92)
+  plate(d,x,h,z+51.38,'CRYO',.93,5.03,frost)
+  coat(d,ice,[x-70.83,x+70.83,h+15.42,h+20.47,z+42.53,z+57.17],2.16)
+  coat(d,heat,[x-69.19,x+69.19,h-22.18,h-15.48,z+40.65,z+54.69],2.94)
+  coat(d,tow,[x-25.16,x+25.16,h-24.72,h-19.41,z+43.45,z+55.19],1.83)
+  for(const s of sides){
+    const a=x+s*62.53
+    coat(d,trench,[a-6.11,a+6.11,h-18.96,h+19.12,z+38.94,z+49.64],3.41)
+    d.t.pipe(heat,[a,h-17.18,z+51.31],[a,h+16.04,z+51.31],3.23,n)
+    for(const k of sides){
+      const y=h+k*11.64
+      d.t.pipe(nickel,[a,y-2.28,z+51.31],[a,y+2.28,z+51.31],4.62,n)
+      if(d.mid)d.t.pipe(marine,[a,y-.78,z+51.31],[a,y+.78,z+51.31],4.98,n)
+    }
+    if(d.mid){
+      coat(d,basalt,[a-4.62,a+4.62,h-2.84,h+2.89,z+48.71,z+55.86],1.07)
+      coat(d,tow,[a-3.87,a+3.87,h-.92,h+.91,z+55.63,z+56.49])
+    }
+  }
+  if(!d.mid)return
+  for(let i=-1;i<=1;i++){
+    const a=x+i*13.87
+    coat(d,trench,[a-5.89,a+5.89,h-24.19,h-20.21,z+54.88,z+56.38],1.43)
+    if(d.fine)for(const s of sides){
+      const u=a+4.16*s
+      d.t.pipe(zinc,[u,h-22.12,z+56.14],[u,h-22.12,z+56.91],.61,12)
+    }
   }
 }
 
@@ -63,7 +216,7 @@ function freight(d:Yard,{x,u,head:y,lip:z}:Lane) {
     coat(d,d.service,[a-2.43,a+2.43,y+21.33,y+44.07,z+30.48,z+36.78])
     if(mid)coat(d,tow,[a-1.31,a+1.31,y+22.81,y+42.36,z+36.56,z+37.17])
   }
-  plate(d,x-63,y+33.8,z+37.34,153,'FREIGHT',sodium,tow)
+  girderPlate(d,x-71,y+33.72,z,n)
 
   // A service brake on one drum, gearmotor on the other end. The two
   // pairs of ropes are hooked through the spreader's inboard head blocks.
@@ -125,14 +278,9 @@ function flight(d:Yard,{x,u,head:y,lip:z}:Lane) {
     coat(d,basalt,[q-17.29,q+17.29,y+26.13,y+53.37,z+30.74,z+38.5],5.29)
     coat(d,ice,[q-13.47,q+13.47,y+30.57,y+49.03,z+38.05,z+40.64],3.79)
     hood(d,q,y+37.36,z+40.64,16.38,s===1)
-    for(let j=0;j<3;j++){
-      const p=x+s*(81.2+12.94*j)
-      coat(d,d.service,[p-3.83,p+3.83,y+24.9,y+52.71,z+12.73,z+38.73],2.74)
-      coat(d,j===1?rescue:chalk,[p-2.14,p+2.14,y+27.97,y+49.68,z+38.43,z+40.84])
-    }
   }
   coat(d,marine,[x-77,x+77,y+23.69,y+54.17,z+13.74,z+40.83],6.62)
-  plate(d,x,y+39.1,z+41.18,136,'FLIGHT',cold,ice)
+  register(d,x,y+34.16,z)
 }
 
 // III. A vacuum-jacketed feed pair emerges from a large insulated
@@ -172,7 +320,7 @@ function cryo(d:Yard,{x,u,head:y,lip:z}:Lane) {
   }
   const c=x+63.4
   coat(d,heat,[c-58,c+58,y+13.73,y+53.83,z+26.7,z+48.42],7.13)
-  plate(d,c,y+33.82,z+48.68,101,'CRYO',frost,nickel)
+  coldTrap(d,c,y+33.82,z,n)
 }
 
 export function gateMachinery(d:Yard,l:Lane) {
