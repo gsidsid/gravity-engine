@@ -570,7 +570,7 @@ void main(){
   if(kind==3){
     // The sky shines through as well. Seen from below, a leaf is lit by what
     // falls on its other face.
-    if(skyMips>0.)light+=body*b.rgb*ao*ao*leafThin*.5*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
+    if(skyMips>0.)light+=body*b.rgb*ao*ao*leafThin(body)*.5*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
   }
   if(pooled>.5){
     // Buildings have the light of their own lamps baked in, natural ground and
