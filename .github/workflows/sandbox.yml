@@ -39,7 +39,7 @@ jobs:
           name: capital-worker
           path: apps/web/src/pkg
       - name: Prepare drawing tools
-        run: python3 -m pip install --user --only-binary=:all: pillow --break-system-packages
+        run: "python3 -m pip install --user --only-binary=:all: pillow --break-system-packages"
       - name: Plot near airspace
         if: success() || failure()
         run: |
