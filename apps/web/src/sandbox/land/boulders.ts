@@ -50,6 +50,7 @@ export function createBoulders(
   coordinate: readonly [(v: number) => number, (v: number) => number],
   fine: (x: number, z: number) => boolean,
   ask: (key: RubbleKey) => void,
+  port=false,
 ) {
   const scene = root.getScene(),
     engine = scene.getEngine()
@@ -233,6 +234,8 @@ export function createBoulders(
   const wanted: { n: Node; rank: number }[] = []
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[]): boolean {
+    const low=port?-131072:-20000,high=port?131072:19900
+    if(n.x*n.size<low||n.x*n.size>=high||n.z*n.size<low||n.z*n.size>=high)return true
     const d = distance(n, eye)
     if (d > widest / smallest(detail)) return true
     if (!n.ready && !n.asked) wanted.push({ n, rank: d / n.size })

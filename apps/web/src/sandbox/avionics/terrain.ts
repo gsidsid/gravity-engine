@@ -425,7 +425,7 @@ export function renderSurvey(
     for (const {
       base,
       block: [x, z, u, v, h],
-    } of structures({ ...map.site, services: undefined }))
+    } of structures({ ...map.site, services: undefined },{x:sx,z:sz,radius}))
       slab(x, z, base, base + h, u, v, 0, 'roof')
   }
 }

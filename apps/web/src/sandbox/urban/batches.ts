@@ -1,0 +1,237 @@
+import { worksMesh } from '../port/upload'
+import type {Daylight} from './daylight'
+import { fall } from '../land/curve'
+import { Frustum } from '@babylonjs/core/Maths/math.frustum'
+import type { Plane } from '@babylonjs/core/Maths/math.plane'
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import type { Facilities, Eye } from '../metropolis/intercity'
+import { sources, streetLighting } from './illuminance'
+import { Works } from '../port/kit'
+import type { Pose } from '../port/fabrication'
+import { roadSwitch } from '../citykit/roadlights/switch'
+
+export type Model = (g:Works)=>void
+export type Prototype = {
+  key:string
+  make:Model
+  mesh?:Mesh
+  sources?:Float32Array
+  data:Float32Array
+  count:number
+  used:number
+  distance:number
+  built:boolean
+  transient:boolean
+}
+const empty=new Float32Array(0)
+const put=(p:Prototype,rows:Float32Array,i:number)=>{
+  const j=p.count
+  if(j+16>p.data.length){
+    const d=new Float32Array(Math.max(64,p.data.length*2))
+    d.set(p.data)
+    p.data=d
+    p.built=false
+  }
+  for(let k=0;k<16;k++)p.data[j+k]=rows[i+k]
+  p.count+=16
+}
+
+export function place(out:Float32Array,k:number,x:number,y:number,z:number,c:number,s:number,sx=1,sy=1,sz=1,grade=0){
+  const inv=1/Math.sqrt(1+grade*grade)
+  out[k]=c*sx;out[k+1]=0;out[k+2]=-s*sx;out[k+3]=0
+  out[k+4]=-s*grade*inv*sy;out[k+5]=inv*sy;out[k+6]=-c*grade*inv*sy;out[k+7]=0
+  out[k+8]=s*inv*sz;out[k+9]=grade*inv*sz;out[k+10]=c*inv*sz;out[k+11]=0
+  out[k+12]=x;out[k+13]=y;out[k+14]=z;out[k+15]=1
+}
+
+export function incline(out:Float32Array,index:number,pose:Pose){
+  const [x,y,z,a=0,u=1,h=1,v=1,,,]=pose
+  place(out,index,x,y,z,Math.cos(a*Math.PI/2),Math.sin(a*Math.PI/2),u,h,v,pose[8])
+}
+
+/** Arrays of addresses live on the survey. GPU buffers only contain streets in
+ * the current field of view. A model selected for closer inspection replaces
+ * its full distant silhouette in a single update, never a half-built shell. */
+export class Streets {
+  private models=new Map<string,Prototype>()
+  private planes?:Plane[]
+  private ox=0
+  private oy=0
+  private oz=0
+  private xx=1
+  private xz=0
+  private zx=0
+  private zz=1
+  private turn=new Float64Array(16)
+  private last={x:Infinity,y:Infinity,z:Infinity}
+  private tick=0
+  private changed=false
+  private backlog:Prototype[]=[]
+  private refresh=false
+  private readonly lights: ReturnType<typeof streetLighting>
+  private readonly utility=roadSwitch()
+  private readonly workshop:TransformNode
+  private readonly root:TransformNode
+  private readonly kit:Facilities
+  private readonly placeOne=new Float32Array(16)
+  private readonly daylight?:Daylight
+  constructor(root:TransformNode,kit:Facilities,sky?:Daylight){
+    this.daylight=sky
+    this.root=root
+    // shellMesh can yield before colour, normals or instance matrices
+    // are ready. Never expose a partially uploaded model at the origin.
+    this.workshop=new TransformNode('Urban • assembly',root.getScene())
+    this.workshop.parent=root
+    this.workshop.setEnabled(false)
+    this.lights=streetLighting(root)
+    this.kit=kit
+  }
+  part(key:string,make:Model,transient=false){
+    let model=this.models.get(key)
+    if(!model){
+      model={key,make,transient,data:empty,count:0,used:0,distance:Infinity,built:false}
+      this.models.set(key,model)
+    }
+    return model
+  }
+  *load(model:Prototype){
+    if(model.mesh)return
+    const works=new Works()
+    model.make(works)
+    if(works.g.idx.length===0)throw Error('Empty city prototype '+model.key)
+    const mesh=yield* worksMesh(works, this.kit.material,this.workshop,'Urban • '+model.key)
+    mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,daylight:this.daylight}
+    mesh.alwaysSelectAsActiveMesh=true
+    mesh.doNotSyncBoundingInfo=true
+    mesh.isVisible=false
+    mesh.parent=this.root
+    model.sources=this.lights?sources(mesh,works.lamps):undefined
+    model.mesh=mesh
+    this.utility.install(model)
+  }
+  *prepare(){
+    for(const model of this.models.values()){
+      yield* this.load(model)
+    }
+  }
+  /** Queue prototypes lazily. A prototype ordered midflight can finish on
+   * a subsequent tick without rendering the proxy and full model together. */
+  request(part:Prototype,distance=0){
+    if(part.mesh)return true
+    if(part.used!==this.tick){
+      this.backlog.push(part)
+      part.distance=distance
+      part.used=this.tick
+    }else part.distance=Math.min(part.distance,distance)
+    return false
+  }
+  add(part:Prototype,source:Float32Array,offset=0){
+    put(part,source,offset)
+  }
+  stand(part:Prototype,x:number,y:number,z:number,c:number,s:number,sx=1,sy=1,sz=1,grade=0){
+    place(this.placeOne,0,x,y,z,c,s,sx,sy,sz,grade)
+    put(part,this.placeOne,0)
+  }
+  begin(eye:Eye){
+    const scene=this.root.getScene()
+    const camera=scene.activeCamera
+    if(!camera)return false
+    const world=this.root.computeWorldMatrix(true).m
+    this.ox=world[12]
+    this.oy=world[13]
+    this.oz=world[14]
+    // On an adjoining chart the port is yawed as well as translated.
+    // Cache both horizontal world columns once for every culling test.
+    const rotated=this.xx!==world[0]||this.xz!==world[2]||
+      this.zx!==world[8]||this.zz!==world[10]
+    this.xx=world[0];this.xz=world[2]
+    this.zx=world[8];this.zz=world[10]
+    camera.getViewMatrix()
+    camera.getProjectionMatrix()
+    const clip=camera.getTransformationMatrix()
+    const m=clip.m
+    let change=rotated||Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)>6
+    // Translation is tracked above, leaving camera angle and field of view.
+    for(let i=0;i<12;i++)if(Math.abs(m[i]-this.turn[i])>.032)change=true
+    this.changed=this.refresh||change
+    if(!this.changed)return false
+    this.refresh=false
+    this.last.x=eye.x;this.last.y=eye.y;this.last.z=eye.z
+    this.turn.set(m)
+    const halfZ=scene.getEngine().isNDCHalfZRange
+    if(!this.planes)this.planes=Frustum.GetPlanes(clip,halfZ)
+    else Frustum.GetPlanesToRef(clip,this.planes,halfZ)
+    this.tick++
+    this.backlog.length=0
+    for(const part of this.models.values()){
+      part.count=0
+      // A landing pilot may visit thousands of different platforms.
+      // Only bespoke slabs and close-range furniture age out. The shared
+      // city silhouettes and approaches must always stay resident.
+      if(part.transient&&this.tick-part.used>180&&part!==this.loading){
+        part.mesh?.dispose(false,false)
+        this.models.delete(part.key)
+      }
+    }
+    return true
+  }
+  visible(x:number,y:number,z:number,radius:number){
+    if(!this.planes)return true
+    const a=x*this.xx+z*this.zx+this.ox,c=x*this.xz+z*this.zz+this.oz
+    const b=y+this.oy-fall(Math.hypot(a,c))
+    const margin=radius+35+.055*Math.hypot(x-this.last.x,y-this.last.y,z-this.last.z)
+    for(const plane of this.planes){
+      const n=plane.normal
+      if(n.x*a+n.y*b+n.z*c+plane.d < -margin)return false
+    }
+    return true
+  }
+  light(sun:number){
+    // A horizon crossing can happen while the camera is stationary.
+    if(this.utility.update(sun))this.lights?.survey(this.models.values(),this.last)
+    this.lights?.update(sun)
+  }
+  end(){
+    this.daylight?.blocks(this.models)
+    this.lights?.survey(this.models.values(),this.last)
+    // A shared mesh may be ordered by a hundred windows. Its closest
+    // instance wins, independent of which neighbourhood was surveyed last.
+    this.backlog.sort((a,b)=>b.distance-a.distance)
+    for(const part of this.models.values()){
+      const {mesh,data,count}=part
+      if(!mesh)continue
+      mesh.isVisible=count>0
+      if(!count)continue
+      part.used=this.tick
+      if(!part.built){
+        mesh.thinInstanceSetBuffer('matrix',data,16,false)
+        part.built=true
+      }else mesh.thinInstanceBufferUpdated('matrix')
+      mesh.thinInstanceCount=count/16
+    }
+  }
+  private loading?:Prototype
+  private pending?:Generator<void|'wait',void,void>
+  /** Generation itself yields between the same small steps used by port
+   * fabrication. No high-resolution model for an unseen street is built. */
+  stream(){
+    const start=performance.now()
+    while(performance.now()-start<2.1){
+      if(!this.pending){
+        const p=this.backlog.pop()
+        if(!p)break
+        if(p.mesh)continue
+        this.loading=p
+        this.pending=this.load(p)
+      }
+      const step=this.pending.next()
+      if(step.value==='wait')break
+      if(step.done){
+        this.loading=undefined
+        this.pending=undefined
+        this.refresh=true
+      }
+    }
+  }
+}

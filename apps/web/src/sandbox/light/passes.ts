@@ -50,6 +50,7 @@ layout(location=2) out vec4 guide;` +
   String.raw`
 uniform sampler2D bouncePast,guidePast;
 uniform float sparing,kindled;
+uniform vec4 pathSample;
 uniform vec3 sunward,sunLight,ambientGain;
 uniform samplerCube sky;
 uniform float skyMips,sunSpread;
@@ -149,14 +150,12 @@ vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
 }
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
-  int turnIndex=int(mod(frame,4.));
-  ivec2 o=turnIndex==0?ivec2(0,0):turnIndex==1?ivec2(1,1):turnIndex==2?ivec2(1,0):ivec2(0,1);
-  ivec2 q=min(p*2+o,ivec2(full)-1);
+  ivec2 q=min(p*2+ivec2(pathSample.xy),ivec2(full)-1);
   float z=texelFetch(depthMap,q,0).r;
   vec4 meta=texelFetch(surfaceMeta,q,0);
   int code=int(meta.a*255.+.5),kind=code&7;
   bounce=vec4(0.);mirror=vec4(0.);guide=vec4(0.);
-  if(z>=.9999995||kind==0||texelFetch(emission,q,0).a>.5)return;
+  if(z==farDepth||kind==0||texelFetch(emission,q,0).a>.5)return;
   float depth=metres(z);
   vec2 uv=(vec2(q)+.5)/full;
   vec3 eye=observer[3].xyz,P=worldAt(uv,depth),V=normalize(eye-P);
@@ -184,7 +183,7 @@ void main(){
   bool rest=false;
   if(sparing>.5&&((p.x+p.y+int(mod(frame,4096.))/4)&1)==0){
     vec4 c=before(P,aboard(code));
-    ivec2 size=textureSize(guidePast,0),t=ivec2(floor((c.xy/c.w*.5+.5)*vec2(size)));
+    ivec2 size=textureSize(guidePast,0),t=ivec2(floor((c.xy/c.w*.5+.5)*vec2(size)+pathSample.zw));
     if(c.w>0.&&t.x>0&&t.y>0&&t.x<size.x-1&&t.y<size.y-1){
       vec4 old=texelFetch(guidePast,t,0);
       rest=old.z!=0.&&(old.z<0.)==aboard(code)&&abs(abs(old.z)-c.w)<.015*c.w+.03&&dot(octDecode(old.xy),N)>.93&&texelFetch(bouncePast,t,0).a>15.;
@@ -199,7 +198,7 @@ void main(){
   if(grounded>.5&&!aboard(code)&&nearby(P+N*lift,d,clamp(.09*depth,1.5,14.),clamp(.05*depth,.4,7.),8,stratum(gl_FragCoord.xy,6.).x))light*=.12;
   // Light that enters foam and water in the open spreads below the surface and
   // comes out again in the shade of a ship.
-  if(kind>4)light=mix(light,skyward(N,skyMips-1.)*skyGain,kind==6?.5:.35);
+  if(kind==5||kind==6)light=mix(light,skyward(N,skyMips-1.)*skyGain,kind==6?.5:.35);
   // Below zero, the smoothing would divide by nothing.
   light=max(light,vec3(0.));light*=min(1.,6./max(.001,luminance(light)));
   bounce=vec4(light,far);
@@ -236,7 +235,8 @@ layout(location=2) out vec4 guide;` +
   String.raw`
 uniform sampler2D bounceNow,mirrorNow,guideNow,bouncePast,mirrorPast,guidePast,surfaceBase;
 uniform vec2 full;
-uniform float frame,reset,moving;
+uniform vec4 pathSample;
+uniform float reset,moving;
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
   vec4 g=texelFetch(guideNow,p,0),b=texelFetch(bounceNow,p,0),m=texelFetch(mirrorNow,p,0);
@@ -244,9 +244,7 @@ void main(){
   guide=g;bounce=vec4(b.rgb,1.);mirror=m;
   if(g.z==0.)return;
   vec4 lentB=vec4(0.),lentM=vec4(0.);
-  int k=int(mod(frame,4.));
-  ivec2 o=k==0?ivec2(0,0):k==1?ivec2(1,1):k==2?ivec2(1,0):ivec2(0,1);
-  ivec2 q=min(p*2+o,ivec2(full)-1);
+  ivec2 q=min(p*2+ivec2(pathSample.xy),ivec2(full)-1);
   float rough=texelFetch(surfaceBase,q,0).a;
   vec3 P=worldAt((vec2(q)+.5)/full,abs(g.z)),N=octDecode(g.xy);
   vec4 c=before(P,g.z<0.);
@@ -270,7 +268,7 @@ void main(){
   }
   vec4 sumB=vec4(0.),sumM=vec4(0.);float sumS=0.,w=0.;
   if(reset<.5&&c.w>0.&&all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
-    vec2 at=uv*size-.5-(vec2(o)-.5)*.5,f=fract(at);
+    vec2 at=uv*size+pathSample.zw-.5,f=fract(at);
     ivec2 i=ivec2(floor(at));
     for(int j=0;j<4;j++){
       ivec2 s=ivec2(j&1,j>>1),t=clamp(i+s,ivec2(0),ivec2(size)-1);
@@ -532,7 +530,7 @@ void main(){
     vec3 light=adopt(drawn.rgb);
     // Heavy snow, rain or dust also hides the sky. In clear air it has its haze.
     float thick=murk()-.25;
-    bool open=kind==0&&far>=.999999;
+    bool open=kind==0&&far==farDepth;
     // The sky knows the hour. Everything else here is painted for daylight and
     // has the haze of a clear day.
     if(!open)light=pack(unpack(light)*shown);
@@ -682,6 +680,7 @@ uniform highp sampler2D depthMap;
 uniform sampler2D cloudLight,cloudAway;
 uniform mat4 cloudView;
 uniform vec3 sunward;
+uniform float aboveCity;
 uniform float aloft;
 ${iceLight}
 ${cloudOnto}
@@ -701,7 +700,9 @@ void main(){
   vec4 seen=cloudOnto(bank,far,iceLight(sunward.y),ray.y,aboveIce(aloft),length(ray)*.001);
   float body=1.-seen.a;
   if(body<.004)discard;
-  outColor=vec4(adopt(sqrt(max(seen.rgb,vec3(0.))/body)),body);
+  // High cloud and distant weather retain their measured coverage.
+  float veil=1.-.177*aboveCity*(1.-smoothstep(.65,3.8,length(ray)*.001));
+  outColor=vec4(adopt(sqrt(max(seen.rgb,vec3(0.))/body)),body*veil);
 }`
 
 /** The planet over the drawn ground, where that gives way to it. Ships and other
@@ -788,7 +789,7 @@ void main(){
   vec2 at=vUV*full;                 // unjittered position in render pixels
   ivec2 centre=ivec2(floor(at)),top=ivec2(full)-1;
   vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.);
-  float w=0.,nearest=1.,close=0.,blown=0.;ivec2 front=clamp(centre,ivec2(0),top);
+  float w=0.,nearest=farDepth,close=0.,blown=0.;ivec2 front=clamp(centre,ivec2(0),top);
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
     vec4 there=texelFetch(lit,t,0);
@@ -798,11 +799,11 @@ void main(){
     sum+=c*k;w+=k;close=max(close,k);
     mean+=c;square+=c*c;
     float z=texelFetch(depthMap,t,0).r;
-    if(z<nearest){nearest=z;front=t;}
+    if(closer(z,nearest)){nearest=z;front=t;}
   }
   vec3 now=sum/w;
   mean/=9.;square=sqrt(max(vec3(0.),square/9.-mean*mean));
-  float depth=metres(min(nearest,.9999999));
+  float depth=metres(nearest);
   int code=int(texelFetch(surfaceMeta,front,0).a*255.+.5);
   bool ship=code/8==1||depth<shipDepth;
   int body=code/8-2;
@@ -810,7 +811,7 @@ void main(){
   vec3 P=worldAt((vec2(front)+.5)/full,depth);
   // Clouds lie over the ground too, but not over a ship close by.
   float solid=distance(P,observer[3].xyz);
-  bool open=nearest>=.9999995,veiled=false;
+  bool open=nearest==farDepth,veiled=false;
   float apart=0.;
   if(open||cloudy>.5&&solid>600.){
     vec3 ray=(P-observer[3].xyz)/solid;

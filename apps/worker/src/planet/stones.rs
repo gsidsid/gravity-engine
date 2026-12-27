@@ -6,7 +6,7 @@
 //! stones that would be a few pixels wide there and draws the rest with fewer
 //! triangles. Each stone stands on the ground that ships touch.
 use super::{
-    RELIEF_M, SPACING_M, World, read,
+    RELIEF_M, SPACING_M, World, drawing,
     seracs::{self, ICE},
 };
 use gravity_contact::strike::{Isometry, Obstacle, SharedShape};
@@ -229,7 +229,7 @@ fn air(w: &World, patch: &Patch) -> Result<Air, String> {
 }
 /// The rocks of a place and what weathers them, as JSON for the browser.
 pub fn rocks(input: &str) -> Result<String, String> {
-    let w = read(input)?;
+    let w = drawing(input)?;
     let patch = w.land.as_ref().ok_or("no ground mesh at sea")?;
     let a = air(&w, patch)?;
     Ok(serde_json::json!({
@@ -491,9 +491,9 @@ const MAP_M: f64 = 3.;
 /// place: the colour of the rock here (3 x u8, as the screen shows it) and the
 /// share of the ground that they cover (u8). `x` and `z` count texels.
 pub fn gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
-    let w = read(input)?;
+    let w = drawing(input)?;
     let patch = w.land.as_ref().ok_or("no ground mesh at sea")?;
-    if x.abs().max(z.abs()) > 6400 {
+    if x.unsigned_abs().max(z.unsigned_abs()) > if w.key.port { 43592 } else { 6400 } {
         return Err("invalid place for gravel".into());
     }
     let land = Land::new(&w, patch);
@@ -542,10 +542,11 @@ const ROW: usize = 24;
 pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     let size = TILE_M * f64::from(1_u32 << level.min(TOP));
     let low = [f64::from(x) * size, f64::from(z) * size];
-    if level > TOP || low.iter().any(|v| !(-20_000. ..19_900.).contains(v)) {
+    let w=drawing(input)?;
+    let bounds=if w.key.port {-131_072. ..131_072.} else {-20_000. ..19_900.};
+    if level > TOP || low.iter().any(|v| !bounds.contains(v)) {
         return Err("invalid stone tile".into());
     }
-    let w = read(input)?;
     let patch = w.land.as_ref().ok_or("no ground mesh at sea")?;
     let land = Land::new(&w, patch);
     let mut nest = w.nest.borrow_mut();
@@ -869,7 +870,7 @@ mod tests {
     const GLACIER: &str =
         r#"{"theme":"ice","seed":2026,"port":false,"globe":true,"place":[69815000,-157142800]}"#;
     fn towers(low: [f64; 2], side: f64, least: f64) -> Vec<Stone> {
-        let w = read(GLACIER).unwrap();
+        let w = super::super::read(GLACIER).unwrap();
         let mut found = around(&w, low, low.map(|v| v + side), least).unwrap();
         found.retain(|s| s.rock == ICE);
         found.sort_by_key(|s| s.key);
@@ -879,7 +880,7 @@ mod tests {
     fn an_icefall_stands_in_towers_that_are_rooted() {
         let all = towers([-2650., 150.], 300., 4.);
         assert!(all.len() > 150, "{}", all.len());
-        let w = read(GLACIER).unwrap();
+        let w = super::super::read(GLACIER).unwrap();
         let land = Land::new(&w, w.land.as_ref().unwrap());
         let mut high = 0_f64;
         for s in &all {

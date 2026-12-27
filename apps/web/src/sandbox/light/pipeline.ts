@@ -1,3 +1,4 @@
+import { cityAir } from '../citykit/glazing/air'
 import { RADIUS } from '../simulation/body'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.multiRender'
@@ -174,6 +175,7 @@ export class Pipeline {
   private wide = false
   private lit = false
   private readonly jitter = [0, 0]
+  private readonly pathSample = [0, 0, 0, 0]
   private readonly drawn = Matrix.Identity()
   private readonly lens = [1, 1, 0, 0]
   private readonly toSite = Matrix.Identity()
@@ -239,7 +241,7 @@ export class Pipeline {
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
       landOver: stage('planet over the ground', landOverShader, [...eye, 'landView', 'landReach'], ['depthMap', 'surfaceMeta', 'landLight']),
-      cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView', 'sunward', 'aloft'], ['depthMap', 'cloudLight', 'cloudAway']),
+      cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView', 'sunward', 'aboveCity', 'aloft'], ['depthMap', 'cloudLight', 'cloudAway']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
       roof: stage('roofs', roofShader, ['roots', 'plan'], ['web']),
@@ -257,13 +259,13 @@ export class Pipeline {
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'pathSample', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
         'history',
         gatherShader,
-        [...eye, 'siteBefore', 'shipBefore', 'full', 'frame', 'reset', 'moving'],
+        [...eye, 'siteBefore', 'shipBefore', 'full', 'pathSample', 'reset', 'moving'],
         ['bounceNow', 'mirrorNow', 'guideNow', 'bouncePast', 'mirrorPast', 'guidePast', 'surfaceBase'],
       ),
       smooth: stage(
@@ -343,7 +345,10 @@ export class Pipeline {
         // The sky is a small sphere around the lens. Push it behind everything.
         const gl = this.engine._gl as WebGL2RenderingContext
         const before = mesh.onBeforeRenderObservable.add(() => {
-          if (this.drawing && this.ordered) gl.depthRange(1, 1)
+          if (this.drawing && this.ordered) {
+            const far = this.engine.useReverseDepthBuffer ? 0 : 1
+            gl.depthRange(far, far)
+          }
         })
         const after = mesh.onAfterRenderObservable.add(() => gl.depthRange(0, 1))
         this.release.push(() => {
@@ -415,9 +420,11 @@ export class Pipeline {
       const c = scene.clearColor
       gl.clearBufferfv(gl.COLOR, 0, [c.r, c.g, c.b, 1])
       for (let i = 1; i < 4; i++) gl.clearBufferfv(gl.COLOR, i, [0, 0, 0, 0])
-      gl.clearBufferfv(gl.DEPTH, 0, [1])
+      gl.clearBufferfv(gl.DEPTH, 0, [engine.useReverseDepthBuffer ? 0 : 1])
       gl.drawBuffers(one)
       engine.wipeCaches(true)
+      // Babylon resets the comparison to LEQUAL when it wipes the cache.
+      if (engine.useReverseDepthBuffer) engine.depthCullingState.depthFunc = gl.GEQUAL
       this.wide = false
       this.drawing = true
       this.lit = false
@@ -541,6 +548,12 @@ export class Pipeline {
     }
     const { w, h } = this.targets
     this.count++
+    // One ray per 2x2 block, cycling through its four corners. The previous
+    // guide's texel centres include both its corner and its own lens jitter.
+    const sample = this.pathSample, phase = this.count & 3
+    for (let i = 0; i < 2; i++) sample[i + 2] = (0.5 + this.jitter[i] - sample[i]) * 0.5
+    sample[0] = phase === 1 || phase === 2 ? 1 : 0
+    sample[1] = phase & 1
     const step = 1 + (this.count % 32)
     this.jitter[0] = halton(step, 2) - 0.5
     this.jitter[1] = halton(step, 3) - 0.5
@@ -575,7 +588,9 @@ export class Pipeline {
       2,
       straight.m[8] - (2 * this.jitter[0]) / w,
       straight.m[9] - (2 * this.jitter[1]) / h,
-      straight.m[10],
+      // Compute the small reverse-Z coefficient directly. Converting an
+      // already rounded [-1, 1] projection can move the far plane by kilometres.
+      engine.useReverseDepthBuffer ? camera.minZ / (camera.maxZ - camera.minZ) : straight.m[10],
       straight.m[11],
     )
     this.lens[0] = 1 / straight.m[0]
@@ -920,6 +935,8 @@ export class Pipeline {
     this.surfaces(effect)
     this.see(effect)
     effect.setFloat('frame', this.count)
+    const [x, y, dx, dy] = this.pathSample
+    effect.setFloat4('pathSample', x, y, dx, dy)
     effect.setFloat4('roots', this.web.root, 0, this.web.moving, flag(enabled))
     effect._bindTexture('web', this.web.texture?.getInternalTexture() ?? engine.emptyTexture)
     effect.setTexture('sky', sky?.isReady() ? sky : null)
@@ -948,7 +965,7 @@ export class Pipeline {
     effect.setMatrix('siteBefore', this.siteBefore)
     effect.setMatrix('shipBefore', this.shipBefore)
     effect.setFloat2('full', t.w, t.h)
-    effect.setFloat('frame', this.count)
+    effect.setFloat4('pathSample', x, y, dx, dy)
     effect.setFloat('reset', flag(this.reset))
     effect.setFloat('moving', flag(this.moving))
     this.draw()
@@ -995,12 +1012,16 @@ export class Pipeline {
     effect.setFloat('kindled', frame.kindled)
     effect._bindTexture('sky', frame.sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
-    effect.setFloat4('airMass', ...frame.haze)
+    // Keep the street layer low. Rain, dust storms and the flight
+    // instruments still use the physical weather at this position.
+    const city = frame.haze[0] && !this.view ? cityAir(this.scene) : 0
+    const clear = city * (1 - .75 * Math.min(1, frame.haze[1]))
+    effect.setFloat4('airMass', frame.haze[0] * (1 - .087 * clear), frame.haze[1], frame.haze[2], frame.haze[3])
     effect.setMatrix('toSite', this.toSite)
     this.creeping(effect)
-    effect.setFloat4('dust', frame.dust.loss_per_km, 1 / dustDepth, frame.dust.run[0], frame.dust.run[1])
+    effect.setFloat4('dust', frame.dust.loss_per_km * (1 - .11 * clear), (1 + .21 * clear) / dustDepth, frame.dust.run[0], frame.dust.run[1])
     effect.setFloat4('dustTone', ...frame.dust.tone, frame.dust.foot)
-    effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km, 1 / frame.dust.fog_m)
+    effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km * (1 - .156 * clear), (1 + .34 * clear) / frame.dust.fog_m)
     effect.setArray4('whirls', frame.dust.whirls)
     effect.setArray4('whirlTurn', frame.dust.turns)
     effect.setFloat('view', this.view)
@@ -1036,6 +1057,7 @@ export class Pipeline {
       effect.setTexture('cloudLight', cover!.view!.light)
       effect.setTexture('cloudAway', cover!.view!.away)
       effect.setMatrix('cloudView', cover!.view!.toScreen)
+      effect.setFloat('aboveCity', clear)
       effect.setVector3('sunward', frame.sunward)
       effect.setFloat('aloft', cover!.lens.y)
       engine.setAlphaMode(Constants.ALPHA_COMBINE)

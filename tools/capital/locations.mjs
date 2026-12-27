@@ -1,0 +1,34 @@
+// Contact sheets on the remote capture host use the lots the game just
+// populated. No fixed map coordinates or substitution of display models.
+export function tour({halls,works,prints}){
+  const views=[]
+  function shot(lot,name,eye,target,fov,wait=60){
+    const [x,z,,,base,,c,s]=lot
+    const point=([a,y,b])=>[x+a*c+b*s,base+y,z-a*s+b*c]
+    const from=point(eye),at=point(target)
+    if(![...from,...at].every(Number.isFinite)||Math.hypot(...from.map((a,i)=>a-at[i]))<1)throw Error('Bad position for '+name)
+    views.push({name,from,at,fov,wait,metric:true})
+  }
+  const names={3:'pelagos',5:'long-arc',6:'solstice'}
+  if(halls.length!==3)throw Error('Expected 3 showroom allocations, got '+halls.length)
+  for(const {hall,lot} of halls){
+    const {x,z,floor,soffit,id}=hall,name=names[id]
+    const clear=soffit-floor
+    // Front three-quarter, then move through the glass to the clear
+    // concourse beyond both the exhibition plinth and the instrument trays.
+    shot(lot,name+'-terrace',[-x*.79,floor+clear*.89,z+1.52*x],[0,floor+.24*clear,0],.886)
+    shot(lot,name+'-gallery',[-x*.395,floor+4.4,z-4.6],[0,floor+6.03,0],.93,76)
+    shot(lot,name+'-prospect',[x*.445,floor+4.73,-z+6],[-8,floor+7.8,z*.21],1.07,35)
+  }
+  for(const lot of works){
+    const [,,u,v,,h,,,f]=lot
+    const b=Math.max(u,v)
+    shot(lot,'construction-'+f,[-u*.67,h+49,v+1.83*b],[0,h*.72,0],.898)
+  }
+  for(const [i,{lot,slot}] of prints.entries()){
+    const [x,y,z,w,h]=slot
+    const scale=Math.max(h,w*.59)
+    shot(lot,'display-'+(i+1),[x+.44*scale,y-.28*scale,z-1.36*scale],[x,y,z],1.02)
+  }
+  return views
+}

@@ -1,3 +1,6 @@
+import {designSeed} from '../simulation/home.ts'
+import {decodeSite,type SitePlan} from '../simulation/sites.ts'
+import {surveyLevel} from '../land/tile.ts'
 import {planAirTraffic} from '../simulation/aviation.ts'
 import {emptySeat,grain,soilBytes,seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import type {Groundwork} from '../land/groundwork.ts'
@@ -61,7 +64,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  }
  function prepare(){
    for(const [x,z] of tops){
-     const tile={level:6,x,z}
+     const tile={level:surveyLevel(world.port),x,z}
      early.set(nameOf(tile),'asked');queue.push({world,kind:'tile',tile})
    }
  }
@@ -79,8 +82,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    }
    if(data.site)region.site=data.site
    if(--missing)return
-   if(region.site&&!moved)region.flights=planAirTraffic(region.site,region,world.seed)
-   if(land)queue.push({world,kind:'ground',data:region,at:centre})
+   if(world.port&&site)region.site=site
+   if(region.site&&!moved)region.flights=planAirTraffic(region.site,region,designSeed(world))
+   if(land)queue.push({world,kind:'ground',data:{...region,site:region.site?{...region.site,capital:undefined}:undefined,flights:undefined},at:centre})
    else receive({kind:'terrain',part:0,data:region})
  }
  /** The survey goes on once all that is drawn of it is prepared. */
@@ -91,7 +95,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    receive({kind:'terrain',part:0,data:region,made})
  }
  function settle(reply:SurveyResult){
-   if(reply.kind==='tile'&&reply.tile.level===6&&!--bare)covered=true
+   if(reply.kind==='tile'&&reply.tile.level===surveyLevel(world.port)&&!--bare)covered=true
    if(reply.kind==='terrain')gather(reply)
    else if(reply.kind==='ground'){geometry=reply.geometry;pass()}
    else if(reply.kind==='paint'){paint=reply.paint;pass()}
@@ -114,6 +118,17 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  }
  const leaving=new Set<Worker>()
  const roads=first.port?roadsOf(first):undefined
+ // Only the flight worker needs the lease book and every tower. Terrain
+ // workers need the surveyed perimeter of each block for foliage and rubble.
+ let site:SitePlan|undefined
+ function pavingFor(plan:ReturnType<typeof roadsOf>|null):SurveyRequest{
+   site=plan?.site&&plan.terrain?decodeSite(plan.site):undefined
+   const capital=site?.capital
+   const blocks=site?JSON.stringify(capital?{...site,capital:{...capital,houses:[],frontage:[],bearings:[],vaults:[],plinths:[],
+     wards:capital.wards.map(row=>[...row.slice(0,8),0,0,row[10],row[11]])}}:site):undefined
+   return {world,kind:'roads',plan:plan?plan.numbers:plan,terrain:plan?.terrain,blocks}
+ }
+ const paving=first.port&&(roads||blind)?pavingFor(roads):undefined
  for(let i=0;i<size;i++){
    const worker=new Worker(new URL('./landscape.worker.ts',import.meta.url),{type:'module'})
    const h:typeof hands[number]={worker,busy:0}
@@ -126,7 +141,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      hand()
    }
    worker.onerror=e=>{if(!closed)fail(e.message||'Terrain worker unavailable')}
-   if(roads||blind&&world.port)worker.postMessage({world,kind:'roads',plan:roads} satisfies SurveyRequest)
+   if(paving)worker.postMessage(paving)
  }
  function survey(at?:Spot){
    centre=at
@@ -144,8 +159,8 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     if(!blind)return
     blind=false
     if(world.port&&!roads){
-      const plan=roadsOf(world)??null
-      for(const h of hands)h.worker.postMessage({world,kind:'roads',plan} satisfies SurveyRequest)
+      const plan=pavingFor(roadsOf(world)??null)
+      for(const h of hands)h.worker.postMessage(plan)
     }
   },
   /** Another survey, around a new place, maybe on another chart of the same

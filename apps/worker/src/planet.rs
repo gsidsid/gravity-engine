@@ -12,7 +12,7 @@ pub(crate) mod solid;
 mod stones;
 mod sweep;
 use gravity_environment::planet::{
-    Climate, Cold, Definition, Dunes, Glaciers, Ice, Magma, Memo, Nature, Patch, Planet, SEA_M,
+    Bench, Climate, Cold, Definition, Dunes, Glaciers, Ice, Magma, Memo, Nature, Patch, Planet, Rivers, SEA_M,
     Sand, Shape, Shores, Soil, Storm, Systems, VERSION, Volcanoes,
     globe::SPIN_RAD_S,
     terra,
@@ -77,7 +77,7 @@ pub(crate) struct Seat {
 
 impl Seat {
     fn new([lat, lon]: [i32; 2]) -> Result<Self, String> {
-        if lat.abs() > 90_000_000 || lon.abs() > 180_000_000 {
+        if lat.unsigned_abs() > 90_000_000 || lon.unsigned_abs() > 180_000_000 {
             return Err("landing site outside the planet".into());
         }
         let [(z, r), (s, c)] = [lat, lon].map(|v| (f64::from(v) * 1e-6).to_radians().sin_cos());
@@ -109,7 +109,44 @@ pub(crate) struct World {
     nest: RefCell<Option<stones::Field>>,
 }
 
+/// A drawing worker can cross between two stations during one flight.
+/// They belong to this particular survey, even if a replacement has the
+/// same seed. Never put their empty contact sites in the simulation cache.
+struct DrawingSurvey {
+    port: Rc<World>,
+    stations: Vec<Rc<World>>,
+}
+
+impl DrawingSurvey {
+    fn chart(&mut self, key: WorldKey) -> Result<Option<Rc<World>>, String> {
+        if self.port.key == key {
+            return Ok(Some(self.port.clone()));
+        }
+        if key.port || key.seed != self.port.key.seed || key.globe != self.port.key.globe
+            || key.theme == Theme::Ocean || (key.town && key.place.is_none())
+            || (!key.globe && !key.town)
+        {
+            return Ok(None);
+        }
+        if let Some(i) = self.stations.iter().position(|w| w.key == key) {
+            self.stations[..=i].rotate_right(1);
+            return Ok(Some(self.stations[0].clone()));
+        }
+        if key.visible_port(self.port.planet.definition().radius_m)? != Some(self.port.key) {
+            return Ok(None);
+        }
+        // Same graded planet and excavations, different chart and lattice.
+        let chart = key.world(self.port.planet.clone(), settlement::Site::empty(key.theme))?;
+        self.stations.insert(0, chart.clone());
+        self.stations.truncate(2);
+        Ok(Some(chart))
+    }
+}
+
 thread_local! {
+    // A drawing worker receives the exact signed-off terrain, including
+    // graded roads and excavations. It never owns the contact authority.
+    static SURVEY: RefCell<Option<DrawingSurvey>> = const { RefCell::new(None) };
     /// The latest first. Two, because a flight that changes to another station
     /// asks for both for a while.
     static LAST: RefCell<Vec<Rc<World>>> = const { RefCell::new(Vec::new()) };
@@ -121,7 +158,40 @@ const RADIUS_M: f64 = crate::pull::Pull::OLDER.r;
 /// Contact cells. Every tile on screen takes its vertices from this lattice.
 const CELL_M: f64 = 8.;
 /// Cells from the site to the edge of the landing patch, 20.544 km.
+// Keep the original civil survey resolution around the current location.
+// A port flight may cross several such surveys without leaving the physical
+// world. Lattice vertices are lazy and shared by collision and drawing.
 const HALF: i32 = 2568;
+const PROVINCE: i32 = 16384;
+impl WorldKey {
+    fn up(self) -> Result<Vec3, String> {
+        Ok(self.place.map(Seat::new).transpose()?.map_or(Vec3::x(), |s| s.up))
+    }
+
+    /// A globe station sees the closest named port regardless of its own
+    /// climate or town flag. The planet seed stays distinct from the layout seed.
+    fn visible_port(self, radius_m: f64) -> Result<Option<Self>, String> {
+        if self.globe {
+            Ok(home::port_near(self.up()?, radius_m)?.map(|p| Self {
+                theme: p.layout,
+                port: true,
+                town: false,
+                place: Some(p.at),
+                ..self
+            }))
+        } else {
+            Ok((self.port || self.town).then_some(Self {
+                port: true,
+                town: false,
+                place: None,
+                ..self
+            }))
+        }
+    }
+
+    fn extent(self) -> i32 {if self.port {PROVINCE} else {HALF}}
+    fn terrain_top(self) -> u8 {if self.port {8} else {6}}
+}
 
 impl WorldKey {
     /// How age, water and rock have shaped each kind of land.
@@ -200,8 +270,17 @@ impl WorldKey {
             glaciers,
             volcanoes,
             dunes,
-            rivers: None,
-            // Too dry or too cold for open water.
+            rivers: if matches!(self.theme, Theme::Meadow | Theme::Marsh) {
+                Rivers::of(Nature {
+                    radius_m: RADIUS_M,
+                    gravity_m_s2,
+                    air_kg_m3: 1.22,
+                    liquid: climate.humidity,
+                    age: wear,
+                })?
+            } else {
+                None
+            },
             drained: self.sea_level_m().is_none(),
             // Reeds and mud hold the edge of a marsh. Elsewhere waves reach it.
             shores: self
@@ -308,115 +387,107 @@ impl WorldKey {
             if self.town && (self.port || self.place.is_none()) {
                 return Err("a port is seen from another station".into());
             }
-            let seat = self.place.map(Seat::new).transpose()?;
-            let axis: Vec<_> = (-HALF..=HALF).map(|i| f64::from(i) * CELL_M).collect();
             let mut recipe = self.recipe()?;
-            // On the globe the land around a port is level from wherever it is
-            // seen, whatever the flight is.
-            let port = if self.globe {
-                let up = seat.map_or(Vec3::x(), |s| s.up);
-                home::port_near(up, recipe.radius_m)?.map(|p| Self {
-                    theme: p.layout,
-                    port: true,
-                    town: false,
-                    place: Some(p.at),
-                    ..self
-                })
-            } else {
-                (self.port || self.town).then_some(Self {
-                    port: true,
-                    town: false,
-                    place: None,
-                    ..self
-                })
-            };
+            let port = self.visible_port(recipe.radius_m)?;
             if self.port && port != Some(self) {
                 return Err("no spaceport of this kind stands here".into());
             }
             let (facilities, planet) = match port {
                 Some(port) if self.port => {
                     let plan = settlement::Plan::of(port)?;
-                    let laid = LAID.take().filter(|(key, _)| *key == self);
-                    let laid = laid.map(|(_, roads)| roads);
-                    let site = settlement::Site::design(&plan, &mut recipe, &axis, laid)?;
-                    (site, recipe.build()?)
+                    let axis: Vec<_> = (-HALF..=HALF).map(|i| f64::from(i) * CELL_M).collect();
+                    let roads = LAID.take().filter(|(key, _)| *key == port).map(|(_, roads)| roads);
+                    let mut site = settlement::Site::design(&plan, &mut recipe, &axis, roads)?;
+                    let planet = recipe.build()?;
+                    site.grow(port, &planet)?;
+                    let planet = site.with_basins(planet, port)?;
+                    let cuts = site.benches(planet.definition().relief_m);
+                    (site, excavate(port, planet, cuts)?)
                 }
                 Some(port) => {
-                    let planet = port.resolve()?.planet.definition().clone().build()?;
-                    (settlement::Site::none(), planet)
+                    // Keep the surveyed benches as well as the graded land.
+                    // Contacts stay on the port's chart, never the neighbour's.
+                    let planet = port.resolve()?.planet.clone();
+                    (settlement::Site::empty(self.theme), planet)
                 }
-                None => (settlement::Site::none(), recipe.build()?),
+                None => (settlement::Site::empty(self.theme), recipe.build()?),
             };
-            let land = if self.theme == Theme::Ocean {
-                None
-            } else {
-                Some(planet.lattice(seat.map_or(Vec3::x(), |s| s.up), CELL_M, HALF as u32)?)
-            };
-            // Away from the coast there is no sea to think of.
-            let sea = self
-                .sea_level_m()
-                .filter(|&mean| land.as_ref().is_none_or(|p| p.height_bounds_m()[0] < mean));
-            let sea = if let Some(mean_m) = sea {
-                let sea = Sea {
-                    mean_m,
-                    gravity_m_s2: 9.81,
-                    waves: [
-                        [29.0_f64, 0.31, 126.2, 4.81],
-                        [38.0_f64, 0.41, 86.4, 0.67],
-                        [17.0_f64, 0.38, 62.7, 2.25],
-                        [53.0_f64, 0.305, 52.3, 5.89],
-                        [-7.0_f64, 0.21, 48.9, 2.73],
-                        [107.0_f64, 0.28, 39.2, 0.14],
-                        [42.0_f64, 0.245, 32.8, 4.26],
-                        [-32.0_f64, 0.212, 27.1, 3.19],
-                        [83.0_f64, 0.177, 22.7, 1.43],
-                        [61.0_f64, 0.119, 18.4, 5.48],
-                        [-44.0_f64, 0.101, 14.1, 0.36],
-                        [-13.0_f64, 0.079, 11.4, 2.18],
-                        [119.0_f64, 0.067, 8.93, 4.08],
-                        [8.0_f64, 0.044, 6.73, 5.98],
-                        [-63.0_f64, 0.031, 5.31, 3.74],
-                        [-25.0_f64, 0.019, 3.37, 1.79],
-                    ]
-                    .map(|[angle, amplitude_m, wavelength_m, phase_rad]| {
-                        let (south, east) = angle.to_radians().sin_cos();
-                        Wave {
-                            east,
-                            south,
-                            amplitude_m: amplitude_m
-                                * match self.theme {
-                                    Theme::Ocean => 1.,
-                                    Theme::Marsh if !self.globe => 0.14,
-                                    // Sheltered by the land around it.
-                                    _ => 0.3,
-                                },
-                            wavelength_m,
-                            phase_rad,
-                        }
-                    })
-                    .to_vec(),
-                };
-                sea.validate()?;
-                Some(sea)
-            } else {
-                None
-            };
-            let result = Rc::new(World {
-                memo: RefCell::default(),
-                nest: RefCell::default(),
-                facilities,
-                key: self,
-                seat,
-                planet,
-                land,
-                sea,
-            });
+            let result = self.world(planet, facilities)?;
             let mut worlds = slot.borrow_mut();
             worlds.insert(0, result.clone());
             // The two charts of a crossing, and a port that both may see.
             worlds.truncate(3);
             Ok(result)
         })
+    }
+
+    fn world(self, planet: Planet, facilities: settlement::Site) -> Result<Rc<World>, String> {
+        let seat = self.place.map(Seat::new).transpose()?;
+        let land = if self.theme == Theme::Ocean {
+            None
+        } else {
+            Some(planet.lattice(seat.map_or(Vec3::x(), |s| s.up), CELL_M, self.extent() as u32)?)
+        };
+        // Away from the coast there is no sea to think of.
+        let sea = self
+            .sea_level_m()
+            .filter(|&mean| land.as_ref().is_none_or(|p| p.height_bounds_m()[0] < mean));
+        let sea = if let Some(mean_m) = sea {
+            let sea = Sea {
+                mean_m,
+                gravity_m_s2: 9.81,
+                waves: [
+                    [29.0_f64, 0.31, 126.2, 4.81],
+                    [38.0_f64, 0.41, 86.4, 0.67],
+                    [17.0_f64, 0.38, 62.7, 2.25],
+                    [53.0_f64, 0.305, 52.3, 5.89],
+                    [-7.0_f64, 0.21, 48.9, 2.73],
+                    [107.0_f64, 0.28, 39.2, 0.14],
+                    [42.0_f64, 0.245, 32.8, 4.26],
+                    [-32.0_f64, 0.212, 27.1, 3.19],
+                    [83.0_f64, 0.177, 22.7, 1.43],
+                    [61.0_f64, 0.119, 18.4, 5.48],
+                    [-44.0_f64, 0.101, 14.1, 0.36],
+                    [-13.0_f64, 0.079, 11.4, 2.18],
+                    [119.0_f64, 0.067, 8.93, 4.08],
+                    [8.0_f64, 0.044, 6.73, 5.98],
+                    [-63.0_f64, 0.031, 5.31, 3.74],
+                    [-25.0_f64, 0.019, 3.37, 1.79],
+                ]
+                .map(|[angle, amplitude_m, wavelength_m, phase_rad]| {
+                    let (south, east) = angle.to_radians().sin_cos();
+                    Wave {
+                        east,
+                        south,
+                        amplitude_m: amplitude_m
+                            * match self.theme {
+                                Theme::Ocean => 1.,
+                                Theme::Marsh if !self.globe => 0.14,
+                                // Sheltered by the land around it.
+                                _ => 0.3,
+                            },
+                        wavelength_m,
+                        phase_rad,
+                    }
+                })
+                .to_vec(),
+            };
+            sea.validate()?;
+            Some(sea)
+        } else {
+            None
+        };
+        let result = Rc::new(World {
+            memo: RefCell::default(),
+            nest: RefCell::default(),
+            facilities,
+            key: self,
+            seat,
+            planet,
+            land,
+            sea,
+        });
+        Ok(result)
     }
 }
 
@@ -559,7 +630,7 @@ impl World {
         let [east, south] = offset;
         // A low trajectory cannot be silently extrapolated over missing
         // terrain triangles. It has to change to a closer station before.
-        if local.x <= 0. || east.abs().max(south.abs()) > CELL_M * f64::from(HALF) {
+        if local.x <= 0. || east.abs().max(south.abs()) > CELL_M * f64::from(self.key.extent()) {
             if r.norm() < d.radius_m + d.relief_m + 25. {
                 return Err("exit from active landing patch below safe handoff altitude".into());
             }
@@ -722,6 +793,60 @@ pub fn site_plan(input: &str) -> Result<String, String> {
     serde_json::to_string(&w.facilities).map_err(|e| e.to_string())
 }
 
+fn excavate(key: WorldKey, planet: Planet, cuts: Vec<[i32; 7]>) -> Result<Planet, String> {
+    let metres=|v:i32| f64::from(v)/10.;
+    let rows=cuts.into_iter().map(|[x,z,u,v,turn,lo,hi]|Bench{
+        centre_m:[metres(x),metres(z)],half_extent_m:[metres(u),metres(v)],
+        yaw_rad:f64::from(turn)/1e6,levels_m:[metres(lo),metres(hi)],
+    });
+    planet.with_benches(key.up()?, rows)
+}
+
+/// One immutable drawing recipe per flight. The definition contains the
+/// final grading of the ground, so no landscape thread has to lay out a
+/// city, sample sites, or allocate hundreds of thousands of collision boxes.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn terrain_plan(input: &str) -> Result<String, String> {
+    let w = read(input)?;
+    let d=w.planet.definition();
+    serde_json::to_string(&(w.key, d, w.facilities.benches(d.relief_m))).map_err(|e| e.to_string())
+}
+
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn lay_terrain(input: &str, plan: &str) -> Result<(), String> {
+    if input.len() > 128 || plan.len() > 12 * 1024 * 1024 {
+        return Err("invalid terrain plan".into());
+    }
+    let key: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let (source, d, cuts): (WorldKey, Definition, Vec<[i32;7]>) =
+        serde_json::from_str(plan).map_err(|e| e.to_string())?;
+    if key != source || !key.port || key.theme == Theme::Ocean
+        || d.seed != key.seed || d.globe.is_some() != key.globe
+        || key.visible_port(d.radius_m)? != Some(key)
+    {
+        return Err("terrain plan belongs to another site".into());
+    }
+    let port = key.world(excavate(key, d.build()?, cuts)?, settlement::Site::empty(key.theme))?;
+    SURVEY.set(Some(DrawingSurvey { port, stations: Vec::new() }));
+    Ok(())
+}
+
+/// Only terrain drawing jobs use this cache. Simulation and radar obstacle
+/// queries always resolve the complete site, even in the same WASM instance.
+fn drawing(input: &str) -> Result<Rc<World>, String> {
+    if input.len() > 128 {
+        return Err("invalid planet request".into());
+    }
+    let key: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    if let Some(w) = SURVEY.with_borrow_mut(|slot| match slot {
+        Some(survey) => survey.chart(key),
+        None => Ok(None),
+    })? {
+        return Ok(w);
+    }
+    key.resolve()
+}
+
 /// The road plan of a port as numbers, for `lay_roads` in another thread.
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn planned_roads(input: &str) -> Result<Vec<f64>, String> {
@@ -799,9 +924,9 @@ pub fn road_plan(input: &str, axis: &[f64], heights: &[f32]) -> Result<String, S
 
 /// Lattice address of the middle of a survey, `at` metres east and south of the
 /// site. It lies on a vertex, inside the landing patch.
-fn middle(at: [f64; 2]) -> Result<[i32; 2], String> {
+fn middle(at: [f64; 2], extent: i32) -> Result<[i32; 2], String> {
     let [x, z] = at.map(|v| v / CELL_M);
-    let fits = |v: f64| v.abs() <= f64::from(HALF) && v == v.trunc();
+    let fits = |v: f64| v.abs() <= f64::from(extent) && v == v.trunc();
     if !fits(x) || !fits(z) {
         return Err("invalid survey centre".into());
     }
@@ -863,9 +988,9 @@ pub fn seat(
     {
         return Err("invalid ground grid".into());
     }
-    let w = read(input)?;
+    let w = drawing(input)?;
     let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
-    let [x, z] = middle(at)?;
+    let [x, z] = middle(at,w.key.extent())?;
     let (half, step) = (half as i32, stride as i32);
     let mut memo = w.memo.borrow_mut();
     let count = (2 * half as usize + 1) * (to - from) as usize;
@@ -911,10 +1036,56 @@ fn overview() -> Vec<i32> {
         .collect()
 }
 
+// The widest gap to a neighbour tells what this place can show.
+// The interpolated ground in a transport plan must use the same spacing
+// as the terrain viewed from the cockpit, including at the patch edges.
+fn separation(steps: &[i32], k: usize) -> u32 {
+    let to = |a: usize, b: usize| steps[b] - steps[a];
+    to(k.saturating_sub(1), k).max(to(k, (k + 1).min(steps.len() - 1))) as u32
+}
+
+/// A site-centred survey for support and clearance queries. Skip climate,
+/// vegetation and soil while retaining both of the drawn grids. The first
+/// float is the width n of the coarse map. Then n coordinates in metres,
+/// n*n elevations, then (2*half+1)^2 elevations at the requested stride.
+/// Like landscape and ground_seat the rows run from north to south.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn survey_heights(input: &str, stride: u32, half: u32) -> Result<Vec<f32>, String> {
+    if !(1..=16).contains(&stride) || !(1..=320).contains(&half) {
+        return Err("invalid ground grid".into());
+    }
+    let w = drawing(input)?;
+    height_grids(&w, &overview(), stride, half as i32)
+}
+
+fn height_grids(w: &World, steps: &[i32], stride: u32, half: i32) -> Result<Vec<f32>, String> {
+    let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
+    let mut memo = w.memo.borrow_mut();
+    let mut ask = |x, z, gap| {
+        land.vertex_height(&mut memo, x, z, gap)
+            .map(|h| h as f32)
+            .ok_or("no even lattice")
+    };
+    let n = steps.len();
+    let mut grid = Vec::with_capacity(1 + n + n * n + (2 * half as usize + 1).pow(2));
+    grid.push(n as f32);
+    grid.extend(steps.iter().map(|&x| (f64::from(x) * CELL_M) as f32));
+    for (j, &z) in steps.iter().enumerate() {
+        let across = separation(steps, j);
+        for (i, &x) in steps.iter().enumerate() {
+            grid.push(ask(x, z, across.max(separation(steps, i)))?);
+        }
+    }
+    for j in -half..=half {
+        for i in -half..=half {
+            grid.push(ask(i * stride as i32, j * stride as i32, stride)?);
+        }
+    }
+    Ok(grid)
+}
+
 /// Quads along one side of a drawn tile.
 const TILE: i32 = 64;
-/// Level whose tiles are 32.768 km wide. Four of them cover the view.
-const TOP: u8 = 6;
 /// One drawn tile: the lattice vertices at a stride of 2^level, with normals
 /// from the same vertices and one ring around them. Little endian: vertex
 /// count, lowest and highest ground, then per channel for all vertices height
@@ -923,16 +1094,17 @@ const TOP: u8 = 6;
 /// of the range's height, scarp face, fallen rock, still water (4 x u8), and `earth`
 /// (12 x u8).
 pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
-    if level > TOP {
+    let w = drawing(input)?;
+    let top=w.key.terrain_top();
+    if level > top {
         return Err("invalid ground tile".into());
     }
     let stride = 1_i32 << level;
-    let edge = 1_i32 << (TOP - level);
+    let edge = 1_i32 << (top - level);
     let side = -edge..edge;
     if !side.contains(&x) || !side.contains(&z) {
         return Err("invalid ground tile".into());
     }
-    let w = read(input)?;
     let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
     let row = (TILE + 3) as usize;
     let mut samples = Vec::with_capacity(row * row);
@@ -1004,7 +1176,7 @@ fn band(
     rows: std::ops::Range<usize>,
     at: [f64; 2],
 ) -> Result<Vec<u8>, String> {
-    let [x, z] = middle(at)?;
+    let [x, z] = middle(at,w.key.extent())?;
     let steps = overview();
     let axis = |from: i32| -> Vec<_> {
         let line = steps.iter().map(|&i| f64::from(from + i) * CELL_M);
@@ -1012,14 +1184,9 @@ fn band(
     };
     let mut samples = Vec::with_capacity(steps.len() * rows.len());
     let mut memo = w.memo.borrow_mut();
-    // The widest gap to a neighbour tells what this place can show.
-    let gap = |k: usize| {
-        let to = |a: usize, b: usize| steps[b] - steps[a];
-        to(k.saturating_sub(1), k).max(to(k, (k + 1).min(steps.len() - 1)))
-    };
     for b in rows {
         for (a, &i) in steps.iter().enumerate() {
-            let gap = gap(a).max(gap(b)) as u32;
+            let gap = separation(&steps, a).max(separation(&steps, b));
             let s = land.vertex(&mut memo, x + i, z + steps[b], gap);
             samples.push(s.ok_or("no even lattice")?);
         }
@@ -1034,7 +1201,7 @@ pub fn share(input: &str, part: u32, parts: u32, at: [f64; 2]) -> Result<Vec<u8>
     if !(1..=64).contains(&parts) || part >= parts {
         return Err("invalid survey share".into());
     }
-    let w = read(input)?;
+    let w = drawing(input)?;
     let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
     let rows = overview().len();
     let edge = |k: u32| rows * k as usize / parts as usize;
@@ -1046,7 +1213,7 @@ pub fn share(input: &str, part: u32, parts: u32, at: [f64; 2]) -> Result<Vec<u8>
 /// These observations have no authority over support or touchdown.
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn regional_scan(input: &str) -> Result<Vec<u8>, String> {
-    let w = read(input)?;
+    let w = drawing(input)?;
     let radius = w.planet.definition().radius_m;
     let axis: Vec<f64> = (-96..=96)
         .map(|i| {
@@ -1075,7 +1242,7 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
     if !east.is_finite() || !south.is_finite() {
         return Err("invalid surface origin".into());
     }
-    let w = read(input)?;
+    let w = drawing(input)?;
     if let Some(land) = &w.land {
         if detail {
             let grid = land.relief(SPACING_M, RELIEF_M)?.window_at(
@@ -1313,6 +1480,160 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
+    fn drawing_survey_follows_stations_and_replaces_their_cuts() {
+        LAST.take();
+        let port = WorldKey {
+            theme: Theme::Badlands,
+            seed: 39,
+            port: true,
+            town: false,
+            place: None,
+            globe: false,
+            day: 0,
+        };
+        let station = |lon| WorldKey {
+            port: false,
+            town: true,
+            place: Some([0, lon]),
+            ..port
+        };
+        let input = |key: WorldKey| serde_json::to_string(&key).unwrap();
+        // One bench suffices to distinguish two surveys of the same world.
+        // Don't run the city generator to test the drawing cache.
+        let mut d = port.recipe().unwrap();
+        d.grades.clear();
+        d.landform = None;
+        let plan = |level: i32| {
+            let cuts = [[0, 0, 800, 800, 0, level, level]];
+            serde_json::to_string(&(port, &d, cuts)).unwrap()
+        };
+        let height = |w: &World| {
+            w.planet.view(Vec3::x(), CELL_M, &mut Memo::default()).unwrap().height_m
+        };
+        let visit = |lon| drawing(&input(station(lon))).unwrap();
+        lay_terrain(&input(port), &plan(1730)).unwrap();
+        let home = drawing(&input(port)).unwrap();
+        let a = visit(90_000);
+        assert_eq!(height(&home), 173.);
+        // The light transport survey shares the contact lattice and the
+        // coarse spacing of the actual terrain. Cover the grade and its rim.
+        let steps = [-24, -9, -8, 0, 7, 21];
+        let grid = height_grids(&home, &steps, 2, 4).unwrap();
+        assert_eq!(&grid[..7], &[6., -192., -72., -64., 0., 56., 168.]);
+        let mut expected = Vec::new();
+        let land = home.land.as_ref().unwrap();
+        let mut memo = Memo::default();
+        for (z, dz) in steps.into_iter().zip([15, 15, 8, 8, 14, 14]) {
+            for (x, dx) in steps.into_iter().zip([15, 15, 8, 8, 14, 14]) {
+                expected.push(land.vertex(&mut memo, x, z, dx.max(dz)).unwrap().height_m as f32);
+            }
+        }
+        assert_eq!(&grid[7..43], expected);
+        let seats = seat(&input(port), 2, 4, 0, 9, [0.; 2]).unwrap();
+        assert_eq!(seats.len(), 81 * (4 + 27));
+        assert_eq!(grid.len(), 43 + 81);
+        for (k, h) in grid[43..].iter().enumerate() {
+            assert_eq!(&seats[k * 4..k * 4 + 4], &h.to_le_bytes());
+        }
+        assert!(survey_heights(&input(port), 0, 2).is_err());
+        assert!(survey_heights(&input(port), 2, 321).is_err());
+        assert_eq!(height(&a), height(&home));
+        assert_eq!(a.key, station(90_000));
+        assert_ne!(
+            a.land.as_ref().unwrap().direction(0., 0.).unwrap(),
+            home.land.as_ref().unwrap().direction(0., 0.).unwrap()
+        );
+        let b = visit(100_000);
+        assert!(Rc::ptr_eq(&a, &visit(90_000)));
+        let _c = visit(110_000);
+        assert!(Rc::ptr_eq(&a, &visit(90_000)));
+        assert!(!Rc::ptr_eq(&b, &visit(100_000)));
+        assert!(Rc::ptr_eq(&home, &drawing(&input(port)).unwrap()));
+
+        let other = WorldKey { seed: 40, ..port };
+        assert!(lay_terrain(&input(other), &plan(2710)).is_err());
+        assert!(Rc::ptr_eq(&a, &visit(90_000)));
+        lay_terrain(&input(port), &plan(2710)).unwrap();
+        let fresh = visit(90_000);
+        assert!(!Rc::ptr_eq(&a, &fresh));
+        assert_eq!(height(&fresh), 271.);
+        assert_eq!(height(&a), 173.);
+        assert!(LAST.with_borrow(Vec::is_empty));
+        SURVEY.take();
+    }
+
+    #[test]
+    fn drawing_survey_matches_only_valid_charts_of_its_own_port() {
+        let town = WorldKey {
+            theme: Theme::Ice,
+            seed: 50,
+            port: false,
+            town: true,
+            place: Some([0, 90_000]),
+            globe: false,
+            day: 0,
+        };
+        let key = town.visible_port(RADIUS_M).unwrap().unwrap();
+        let planet = key.recipe().unwrap().build().unwrap();
+        let port = key.world(planet, settlement::Site::empty(key.theme)).unwrap();
+        let mut survey = DrawingSurvey { port, stations: Vec::new() };
+        for other in [
+            WorldKey { seed: 51, ..town },
+            WorldKey { theme: Theme::Alpine, ..town },
+            WorldKey { town: false, ..town },
+            WorldKey { port: true, ..town },
+            WorldKey { globe: true, ..town },
+            WorldKey { place: None, ..town },
+        ] {
+            assert!(survey.chart(other).unwrap().is_none());
+        }
+        assert!(survey.chart(WorldKey { place: Some([i32::MIN, 0]), ..town }).is_err());
+        assert!(survey.stations.is_empty());
+    }
+
+    #[test]
+    fn drawing_survey_uses_the_named_ports_axis_and_home_seed() {
+        LAST.take();
+        let mut ports = home::places().unwrap().iter()
+            .filter(|p| p.kind == "spaceport")
+            .map(|p| p.at.map(|v| (v * 1e6).round() as i32));
+        let at = ports.next().unwrap();
+        let other = ports.next().unwrap();
+        let nearby = WorldKey {
+            theme: Theme::Meadow,
+            seed: 2026,
+            port: false,
+            town: false,
+            place: Some([at[0] + 90_000, at[1]]),
+            globe: true,
+            day: 0,
+        };
+        let d = nearby.recipe().unwrap();
+        let port = nearby.visible_port(d.radius_m).unwrap().unwrap();
+        assert_eq!(port.place, Some(at));
+        assert_eq!(port.seed, nearby.seed);
+        let input = |key: WorldKey| serde_json::to_string(&key).unwrap();
+        let cuts = [[0, 0, 800, 800, 0, 1730, 1730]];
+        let plan = serde_json::to_string(&(port, &d, cuts)).unwrap();
+        lay_terrain(&input(port), &plan).unwrap();
+
+        let station = drawing(&input(nearby)).unwrap();
+        let height = station.planet.view(port.up().unwrap(), CELL_M, &mut Memo::default()).unwrap();
+        assert_eq!(height.height_m, 173.);
+        assert!(Rc::ptr_eq(&station, &drawing(&input(nearby)).unwrap()));
+        assert!(LAST.with_borrow(Vec::is_empty));
+        let mut survey = SURVEY.take().unwrap();
+        for key in [
+            WorldKey { place: Some(other), ..nearby },
+            WorldKey { seed: nearby.seed + 1, ..nearby },
+            WorldKey { globe: false, town: true, ..nearby },
+            WorldKey { theme: Theme::Ocean, ..nearby },
+        ] {
+            assert!(survey.chart(key).unwrap().is_none());
+        }
+    }
+
+    #[test]
     fn a_road_plan_from_another_thread_gives_the_same_ground() {
         let key = json!({"theme":"ice","seed":50,"port":true}).to_string();
         let see = || (site_plan(&key).unwrap(), tile(&key, 3, 2, 1).unwrap());
@@ -1342,7 +1663,7 @@ mod tests {
         let bytes = seat(&key, 2, half as u32, 0, row as u32, at).unwrap();
         let w = read(&key).unwrap();
         let land = w.land.as_ref().unwrap();
-        let [x, z] = middle(at).unwrap();
+        let [x, z] = middle(at, w.key.extent()).unwrap();
         let mut memo = Memo::default();
         // On a bank or in the water: what a tree has to know.
         let (mut all, mut wrong, mut missed) = (0, 0, 0);

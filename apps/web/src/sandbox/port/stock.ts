@@ -1,3 +1,5 @@
+import { streetWear } from '../urban/pavement/wear'
+
 // This fragment only runs on explicitly finished fittings. The coating
 // comes from the shop profile, not a colour threshold or a grid projected
 // onto the building. Profile normals include folded edges and turned bores.
@@ -35,7 +37,11 @@ export const finishedStock = String.raw`
       vec2 address=vec2(mod(graphic,2.),floor(graphic*.5)) + local*vec2(.987,.958)+vec2(.0065,.021);
       if(stock<80.)address=vec2(-4.);
       vec4 plate=legendPaint(address*vec2(512.,128.),address/vec2(2.,8.));
-      if(stock>=80.){
+      bool leaf=stock==74.&&abs(fitted.w-.532)<.001&&vDiffuseUV.y< -57.99&&vDiffuseUV.y> -59.01&&vDiffuseUV.x< -5.99;
+      if(leaf){
+        float through=max(0.,-dot(portStar.xyz,n));
+        color.rgb=baseColor.rgb*(.32+.55*direct+vec3(.29,.52,.18)*through*through);
+      }else if(stock>=80.){
         vec3 ink=pow(plate.rgb/max(plate.a,.01),vec3(1./2.2));
         float light=fitted.w;
         float damage=macro*smoothstep(.29,.51,speck)*salt;
@@ -86,11 +92,19 @@ export const finishedStock = String.raw`
           }
         }
         if(stock==74.)color.rgb*=1.+(.53*speck+.41*(pits-.5))*macro;
+        if(stock>=76. && stock<=79. && n0.y>.76){
+          int coat=int(stock);
+          float coating=fitted.w,span=pixel,brightness=1.,depression=1.,surface=rough;
+          vec2 at=siteP.xz,slope=vec2(0.);
+          ${streetWear}
+          color.rgb*=sqrt(max(.01,brightness*depression));
+          color.rgb+=irradiance*.087*(1.-surface)*max(0.,dot(slope,r.xz));
+        }
       }
       // Localised weathering follows discontinuities of the underlying
       // metal. Moisture collects above seals and leaves streaks beneath
       // exposed fasteners. The top of a foot plate is much more worn.
-      if(stock!=70.&&stock<80.){
+      if(!leaf&&stock!=70.&&stock<80.){
         float scar=smoothstep(.47,.72,.319*grain+.427*pits+.254*dustFilm+.169*speck);
         float flake=edgeTrace.y*scar;
         float rivulet=edgeTrace.z*smoothstep(.418,.893,.616*grain+.364*dustFilm+.137*rain);

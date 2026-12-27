@@ -12,7 +12,10 @@ import {approaches,orbitsGlobe,portOf,worldFor,type Place} from './worlds.ts'
 const rowsOn=()=>Math.round(RADIUS*Math.PI/2/10007.5)
 /** Metres from a station at which a ship looks for a closer one. The furthest
  * place from every station is 7.1 km away. A port keeps its own for longer. */
-const reach=8000,harbour=18000
+const reach=8000
+// All approaches and their surveyed terraces share a 131 km chart. Return
+// before the first outer wards even on a reciprocal, near-ground flight.
+const harbour=126000,returning=117000
 /** A chart ends 20.5 km from its station. */
 const edge=19000
 /** Height at which a flight from orbit gets its first chart, a little above the air. */
@@ -103,10 +106,10 @@ export function reseat<S extends Seated>(setup:S,state:State,altitude_m:number,c
  const base=setup.globe?portOf(setup.mission)?.place:undefined
  const based=!setup.globe||base?sameChart(setup.place,base):false
  const near=away(setup.place)<(altitude_m>lofty?300000:based?home:reach)
- const back=!based&&(!setup.globe||!!base)&&away(base)<home*.8
+ const back=!based&&(!setup.globe||!!base)&&away(base)<(port?returning:home*.8)
  // Its buildings are solid on that chart only, so a ship that comes in low
  // changes too, unless it is about to touch the ground.
- if(clearance_m<(port&&back?6:40)&&away(setup.place)<edge)return setup
+ if(clearance_m<(port&&back?6:40)&&away(setup.place)<(port&&based?130000:edge))return setup
  if(near&&!(port&&back))return setup
  const {place:_,...rest}=setup
  if(back)return {...rest,...base?{place:base}:{}} as S

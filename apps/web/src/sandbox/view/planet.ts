@@ -68,7 +68,11 @@ varying vec3 sight;
 void main(){
   sight=position;
   gl_Position=worldViewProjection*vec4(position,1.);
+#ifdef USE_REVERSE_DEPTHBUFFER
+  gl_Position.z=0.;
+#else
   gl_Position.z=.999999*gl_Position.w;
+#endif
 }`
 const fragmentSource = `
 #extension GL_OES_standard_derivatives : enable

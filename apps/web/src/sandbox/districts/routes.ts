@@ -1,7 +1,7 @@
 import { destinations } from '../headhouses/termini.ts'
 import { serviceLanes } from '../berths/connections.ts'
 import { smooth, type LandData } from '../land/field.ts'
-import type { District, Road } from '../simulation/sites'
+import { urbanClearance, type District, type Road, type SitePlan } from '../simulation/sites.ts'
 import { courtyard, standApproach } from './courtyard.ts'
 import { settlementAtlas } from '../settlementLight/atlas.ts'
 import { reserve } from '../berths/reserve.ts'
@@ -29,7 +29,9 @@ const networks = new WeakMap<object, Network>()
 function bin(v: number) {
   return Math.floor((v + halfSpan) / metres)
 }
-function build(data: LandData) {
+type SurveyedLand = LandData & {site?: SitePlan}
+function build(data: SurveyedLand) {
+  const town = urbanClearance(data.site)
   const apron = reserve(data.theme, data.districts)
   // The plots of the outer halls are mostly open ground, the halls are not.
   const hall = reserve(data.theme, data.districts, true)
@@ -81,7 +83,7 @@ function build(data: LandData) {
     return near
   }
   const clearance = (x: number, z: number, low = false) =>
-    Math.min((low ? hall : apron)(x, z), roadClearance(x, z))
+    Math.min((low ? hall : apron)(x, z), roadClearance(x, z), town?.(x, z) ?? Infinity)
   /** Height of the road at a place on it. Where roads meet, the closest one
    * decides, as it does in the contact ground. */
   function deck(x: number, z: number) {
@@ -129,9 +131,9 @@ function build(data: LandData) {
   return { clearance, roadClearance, deck, packing, sections, courts }
 }
 
-export function routes(data: LandData) {
+export function routes(data: SurveyedLand) {
   // Several surveys of one site share its plan, so they share the network.
-  const plan = data.roads ?? data.districts ?? data
+  const plan = data.site ?? data.roads ?? data.districts ?? data
   let map = networks.get(plan)
   if (!map) {
     map = build(data)

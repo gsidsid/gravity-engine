@@ -1,0 +1,186 @@
+// A private Vite preview of the current sandbox. Only the camera is
+// positioned for these photographs. The game owns streaming, weather,
+// materials and detail selection. All files and cache stay beside this script.
+import {tour} from './locations.mjs'
+import {createServer} from '../../apps/web/node_modules/vite/dist/node/index.js'
+import {chromium} from '../../apps/web/node_modules/playwright/index.mjs'
+import {fileURLToPath} from 'node:url'
+import {mkdirSync,readFileSync,writeFileSync,existsSync} from 'node:fs'
+import {resolve} from 'node:path'
+const root=fileURLToPath(new URL('../../apps/web',import.meta.url))
+const [mission='dustport',folder='test']=process.argv.slice(2)
+const tag=mission==='dustport'?'badlands':mission==='snowport'?'ice':'alpine'
+const site=JSON.parse(readFileSync('plans/atlas11-'+mission+'.json')).site.capital
+const [east,south,deck,,c,s]=site.gate
+const [W,H]=[+(process.env.W||1440),+(process.env.H||810)]
+const linux=process.platform==='linux'
+const software=linux || process.env.SWIFTSHADER==='1'
+const view=([a,b,p])=>[east+a*c+p*s,b+deck,south-a*s+p*c]
+const point=(name,from,at,fov=.81)=>({name,from,at,fov})
+const gate=(name,from,at,fov)=>point(name,view(from),view(at),fov)
+function motorway(r){
+  const [[x,y,z,id],[X,Y,Z]]=r
+  const w=site.wards[id-1],base=w[4]
+  const place=([a,b,p])=>[x+a*w[6]+p*w[7],y+b,z-a*w[7]+p*w[6]]
+  return [
+    point('viaduct',place([187,53,74]),place([5,-16,0]),.85),
+    point('upper-gate',place([70,7.11,5]),place([7,3,1]),.631),
+    point('car-lifts',place([32,base-y+11,.2]),place([6.9,base-y+12,1]),1.132)
+  ]
+}
+const pick=site.motorways.filter(a=>a[0][4]===2&&a[0][1]-site.wards[a[0][3]-1][4]>54).sort((a,b)=>Math.hypot(a[0][0],a[0][2])-Math.hypot(b[0][0],b[0][2]))[0]
+const plans=[
+ gate('district',[643,625,1895],[1,278,20],.834),
+ gate('apron',[168,214,763],[58,74,85],.936),
+ gate('command',[108,93,546],[-66,114,78],.672),
+ gate('handover',[-72,16,337],[-131,6,220],.444),
+ gate('board',[-36,8.6,392],[.5,8,293],.644),
+ gate('east',[305,114,541],[560,15,92],.804),
+ gate('freight',[-221,96,543],[-543,4,104],.767),
+ gate('below',[487,-198,925],[145,-107,99],.946),
+ ...(pick?motorway(pick):[]),
+ ...(mission==='dustport'?[
+   point('drive',[-540,849,-2773],[-845,794.386,-2719],.779),
+   point('ampoules',[3240,966,-164],[3103.53,917,130.575],.749),
+   point('city',[1665,968,3119],[1562,765,3985],.821)
+ ]:[])
+]
+let list=process.env.VIEWS?process.env.VIEWS.split(',').map(v=>plans.find(p=>p.name===v)).filter(Boolean):plans
+if(process.env.PLAN)list=JSON.parse(readFileSync(process.env.PLAN))
+if(!list.length||list.some(cam=>!cam?.from||!cam.at))throw Error('Unavailable camera. Check the requested mission and view names.')
+const stamp=Date.now(), log=(...a)=>console.log(Math.round((Date.now()-stamp)/1000),...a)
+mkdirSync(folder,{recursive:true})
+writeFileSync(folder+'/camera.json',JSON.stringify({tag,W,H,gate:site.gate,motorway:pick?.[0],list},null,2))
+let server,browser
+try {
+ server=await createServer({root,cacheDir:resolve('.cache'),server:{fs:{allow:[resolve('../..')]},port:0,strictPort:false,host:'127.0.0.1',hmr:false,watch:null},logLevel:'error',
+ plugins:[{name:'city-review',enforce:'pre',transform(src,id){
+ if(id.endsWith('/sandbox/view/reveal.ts'))return src.replace('fail(e)',"console.error('REVEAL',e.stack||e);globalThis.__failure=String(e);fail(e)")
+ if(id.endsWith('/sandbox/urban/media.ts'))return src.replace('const plazas=city?projectors(city,theme):[]',`const plazas=city?projectors(city,theme):[]
+ globalThis.__reviewPrints=sites.flatMap(({lot})=>(posters[lot[8]]??[]).map(slot=>({lot,slot})))
+ `)
+ if(id.endsWith('/sandbox/urban/capital.ts'))return src.replace('const halls=showroomPlan(city)',`const halls=showroomPlan(city)
+ globalThis.__cityRoot=root
+ globalThis.__actualHalls=halls.sites
+ globalThis.__worksAt=()=>{
+   const found=new Map()
+   for(const w of city.wards){
+     for(const i of worksites){
+       if(i<w[8]||i>=w[8]+w[9])continue
+       const lot=building(w,address(city,i)),f=lot[8]
+       const radial=a=>Math.hypot(a[0]-city.gate[0],a[1]-city.gate[1])
+       if(!found.has(f)||radial(lot)<radial(found.get(f)))found.set(f,lot)
+     }
+   }
+   return [...found.values()]
+ }
+ globalThis.__actualPlazas=plazas.sites
+ globalThis.__studyCity=city
+ globalThis.__modelAt=(f,k)=>{
+  const list=[]
+  for(const w of city.wards)for(let n=w[8];n<w[8]+w[9];n++){
+   const a=address(city,n)
+   if(a[5]===f&&(k===undefined||a[6]===k))list.push(building(w,a))
+   if(list.length>900)return list
+  }
+  return list
+ }`)
+ if(!id.endsWith('/sandbox/view/scene.ts'))return
+ if(!src.includes('const eye=V.TransformCoordinates')||!src.includes('scene.render()'))throw Error('Scene camera anchor changed')
+ log('camera anchored')
+ return src.replace('const eye=V.TransformCoordinates',`const frameView=globalThis.__cityReview
+ if(frameView&&sample.air?.environment){
+   const {at,from,fov}=frameView
+   const [a,b]=sample.air.environment.offset_m??[0,0]
+   const vec=([x,y,z])=>{
+     if(!frameView.metric||!globalThis.__cityRoot)return new V(x-a,y-altitude-foot,z-b)
+     const p=V.TransformCoordinates(new V(x,y,z),globalThis.__cityRoot.computeWorldMatrix(true))
+     p.y-=(p.x*p.x+p.z*p.z)/(2*RADIUS)
+     return p
+   }
+   camera.seat=undefined;camera.bank=0;camera.lowerRadiusLimit=.005;camera.upperRadiusLimit=55000;camera.lowerBetaLimit=.01;camera.upperBetaLimit=3.13
+   camera.minZ=Math.max(.071,Math.min(.87,.00048*V.Distance(vec(at),vec(from))));camera.fov=fov
+   camera.setTarget(vec(at));camera.setPosition(vec(from));camera.targetScreenOffset.set(0,0)
+   camera.getViewMatrix(true)
+   globalThis.__cityN=(globalThis.__cityN||0)+1
+ }
+ const eye=V.TransformCoordinates`).replace('scene.render()',`scene.render()
+ if(globalThis.__cityN){
+   globalThis.__cityFrame=[globalThis.__cityN,scene.meshes.length,scene.getActiveIndices(),engine.getGlInfo().renderer]
+   if(globalThis.__citySave){
+     globalThis.__citySave=false
+     globalThis.__currentCam=[eye.x-gx,eye.y+altitude+foot,eye.z-gz]
+     globalThis.__cityFile=canvas.toDataURL('image/jpeg',.961)
+   }
+ }`)
+ }}]})
+ await server.listen()
+ log('listening',server.resolvedUrls.local[0],mission)
+ browser=await chromium.launch({channel:'chromium',headless:true,timeout:120000,args:[...(software?['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--no-sandbox']:[]),'--disable-gpu-watchdog','--mute-audio','--disable-background-networking','--disable-extensions','--no-first-run','--disable-component-update','--disable-sync']})
+ const page=await browser.newPage({viewport:{width:W,height:H},deviceScaleFactor:1})
+ page.setDefaultTimeout(240000)
+ page.on('console',e=>{if(e.type()==='error'||/WebGL|GPU|error/i.test(e.text()))log(e.type(),e.text().slice(0,e.text().includes('REVEAL')?975:230))})
+ page.on('pageerror',e=>log('ERROR',e.stack?.slice(0,465)))
+ page.on('response',e=>{if(e.status()>=400)log('HTTP',e.status(),e.url().slice(0,170))})
+ await page.addInitScript(cam=>{globalThis.__cityReview=cam},list[0])
+ await page.goto(server.resolvedUrls.local[0]+'sandbox.html?flight='+mission+(process.env.QUERY||''),{waitUntil:'domcontentloaded'})
+ log('modules loaded')
+ const summary=()=>page.evaluate(()=>{const c=document.querySelector('#space');return [c?.dataset.state,c?.dataset.surface,c?.dataset.scenery,c?.width,c?.height,globalThis.__cityFrame,(!c||c.dataset.state!=='ready')?document.body.innerText.slice(0,150):'']})
+ let ready=false
+ for(let n=0;n<140;n++){
+  const data=await summary()
+  if(n%6===0)log('stream',JSON.stringify(data))
+  if(data[6]?.includes('no spaceport'))throw Error('Flight requires matching world definitions and worker')
+  if(await page.evaluate(()=>globalThis.__failure)){log('failure',await page.evaluate(()=>globalThis.__failure));break}
+  if(data[0]==='ready'&&data[5]&&data[2]==='whole'){ready=true;break}
+  await page.waitForTimeout(4000)
+ }
+ if(!ready){await page.screenshot({path:folder+'/stalled.jpg'});throw Error('Scene did not become ready. '+JSON.stringify(await summary()))}
+ log('ready',JSON.stringify(await summary()))
+ const anchors=await page.evaluate(()=>{
+   const c=globalThis.__studyCity
+   if(!c)return null
+   const r=[...c.motorways].sort((a,b)=>Math.hypot(a[0][0],a[0][2])-Math.hypot(b[0][0],b[0][2]))[0]
+   const w=c.wards[r[0][3]-1]
+   const shots=globalThis.__reviewPrints??[]
+   const prints=[shots.find(a=>a.slot[3]>a.slot[4]),shots.find(a=>a.slot[3]<a.slot[4])].filter(Boolean)
+   return {gate:c.gate,wards:c.wards.length,r,w,plazas:globalThis.__actualPlazas,
+     halls:globalThis.__actualHalls,works:globalThis.__worksAt(),prints}
+ })
+ if(anchors) {
+  log('placements',JSON.stringify([anchors.wards,anchors.gate,anchors.r[0],anchors.plazas.map(p=>[p.id,p.x,p.y,p.z])]))
+  writeFileSync(folder+'/anchors.json',JSON.stringify(anchors))
+  if(process.env.TOUR){
+    if(process.env.TOUR==='only')list=[]
+    list.push(...tour(anchors))
+  }
+  if(process.env.PLAZAS) {
+    if(process.env.PLAZAS==='only')list=[]
+    for(const {x,y,z,s,c,height,id,base} of anchors.plazas) {
+      const at=(a,b,h)=>[x+a*c+h*s,b,z-a*s+h*c]
+      list.push({...point(id,at(-51,y+.535*height,668),at(0,y+.407*height,0),1.03),wait:54})
+      list.push({...point(id+'-works',at(-10,y+56,169),at(1,base+54,0),.966),wait:31})
+      list.push({...point(id+'-ring',at(3,base+24.7,43),at(36,base+25.02,20),.909),wait:24})
+    }
+    const {r,w}=anchors, [x,y,z]=r[0]
+    const at=(a,b,h)=>[x+a*w[6]+h*w[7],b,z-a*w[7]+h*w[6]]
+    list.push({...point('gatehouse',at(82,y+17,17),at(4,y+3,0),.782),wait:44})
+    list.push({...point('loading',at(36,w[4]+4,.9),at(6,w[4]+7,6),.964),wait:41})
+  }
+ }
+ if((process.env.PLAZAS||process.env.TOUR)&&!anchors)throw Error('The game did not return a live city survey')
+ writeFileSync(folder+'/itinerary.json',JSON.stringify({mission,W,H,list},null,2))
+ for (const cam of list){
+   const n=await page.evaluate(v=>{globalThis.__cityReview=v;return globalThis.__cityN},cam)
+   const time=Date.now()
+   await page.waitForFunction(target=>globalThis.__cityN>=target,n+(cam.wait||+(process.env.FRAMES||32)),{timeout:90000})
+   if(Date.now()-time<1300)await page.waitForTimeout(1300-(Date.now()-time))
+   await page.evaluate(()=>{globalThis.__citySave=true})
+   await page.waitForFunction(()=>globalThis.__cityFile,{timeout:60000})
+   const out=await page.evaluate(()=>{const f=globalThis.__cityFile;globalThis.__cityFile=null;return f})
+   const buffer=Buffer.from(out.split(',')[1],'base64')
+   if(buffer.length<W*H*.015)throw Error('Capture is blank '+cam.name)
+   writeFileSync(folder+'/'+cam.name+'.jpg',buffer)
+   log(cam.name,'want',cam.from,'actual',await page.evaluate(()=>globalThis.__currentCam),'drawn',JSON.stringify(await summary()))
+ }
+} finally {await browser?.close();await server?.close()}

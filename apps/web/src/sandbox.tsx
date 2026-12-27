@@ -25,8 +25,8 @@ import {goTo} from './sandbox/simulation/body'
 import {simulator} from './sandbox/simulation/client'
 import {instrument} from './sandbox/view/navball'
 import {EntryLab} from './sandbox/view/entryLab'
-import {launchParameters,flightAddress,nextSetup,onApproach} from './sandbox/simulation/launch'
-import {airAt,clock,pretty,rangeLabel,saveFrame,setupOf,validSave,type Setup,type Tick,type View,type Forecast,type Triple,type NodeSpec} from './sandbox/simulation/schema'
+import {checkpointSetup,launchParameters,flightAddress,nextSetup,onApproach} from './sandbox/simulation/launch'
+import {airAt,clock,pretty,rangeLabel,saveFrame,validSave,type Setup,type Tick,type View,type Forecast,type Triple,type NodeSpec} from './sandbox/simulation/schema'
 import {clamp,mag,rendezvous,surfaceVelocity,zero} from './sandbox/simulation/frames'
 import {elapsed,stopped} from './sandbox/simulation/burn'
 import {advanceProgram,guide,loadProgram,nextPulse,pointingError,rates,stepRate,type Program} from './sandbox/simulation/guidance'
@@ -259,11 +259,12 @@ function App(){
    ui.current?.navigate(stops.ship,true)
    setView('flight');expand(false);setCam('track');sas(true)
    fail('');signal(null);cinema(false)
-   const reload=setup.mission!==s.mission||setup.seed!==s.seed||setup.globe!==s.globe||setup.day!==s.day||String(setup.place)!==String(s.place)
+   const land=worldFor(s)
+   const newWorld=JSON.stringify(land)!==JSON.stringify(worldFor(setup))
+   const reload=setup.mission!==s.mission||setup.seed!==s.seed||setup.globe!==s.globe||String(setup.place)!==String(s.place)||setup.day!==s.day||newWorld
    if(reload){loaded.current=false;show(false)}
    // The flight worker plans for seconds before it names the new world.
-   const land=worldFor(s)
-   if(reload&&JSON.stringify(land)!==JSON.stringify(worldFor(setup)))foresee(land)
+   if(newWorld)foresee(land)
    configure(s);edit(s);speed(1)
    adjust(onApproach(s)?100:65);restarting.current=true
    history.replaceState(history.state,'',flightAddress(location.href,s))
@@ -276,7 +277,7 @@ function App(){
  }
  function restore(){
   if(!saved)return
-  wipe(setupOf(saved));pause(true)
+  wipe(checkpointSetup(saved));pause(true)
   worker.current?.send({kind:'restore',save:saved})
  }
  function remember(){
@@ -813,7 +814,7 @@ function App(){
    {(flight||map)&&tick&&!hit&&!panel&&<FlightReadout data={deck.sample(tick)} alerts={alerts} local={local} silence={silence}/>}
    {(flying||map)&&tick&&!hit&&!panel&&<WaypointHud tick={tick} map={map} surface={surfaceMap} pin={surfacePin}
       center={position=>ui.current?.plot.center(position)} clear={()=>placePin(undefined)}/>}
-   {flying&&<Arrivals setup={setup} tick={tick} open={panel==='ports'} automatic={coupled}
+   {flying&&<Arrivals setup={restarting.current?setup:tick?.setup??setup} tick={tick} open={panel==='ports'} automatic={coupled}
      toggle={()=>popup('ports')} start={reset} land={autoLand} request={clearanceTo}/>}
    {flying&&tick?.systems&&!panel&&!hit&&<FlightSystems t={tick} stopped={hit} open={systemsPage} setOpen={openSystems}
      change={changeSystems} vertical={changeLift} latched={latched} toggle={switchBurn}/>}

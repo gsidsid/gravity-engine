@@ -21,6 +21,12 @@
 .arrivals,.arrivals.terraces div{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
 .arrivals.terraces{grid-template-columns:1fr}
 .arrivals.pads{grid-template-columns:repeat(5,1fr)}
+.approach-board .passenger-level{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.passenger-level span{color:var(--ice);letter-spacing:.04em}
+.arrivals.upper{grid-template-columns:repeat(2,1fr)}
+.arrivals.upper button{display:flex;align-items:center;justify-content:center;gap:9px}
+.arrivals.upper i{width:12px;height:2px;background:currentColor}
+.arrivals.upper i[data-bars="2"]{box-shadow:0 4px;transform:translateY(-2px)}
 .arrivals button{background:#8ca5ab12;min-height:35px;border:1px solid #c7edf32c;letter-spacing:.04em;font-size:.78rem}
 .approach-board button:hover{color:var(--ice);background:#a2eee81f}
 .arrivals button[aria-pressed=true],.approach-board .launch-route{color:#061415;background:var(--ice);border-color:transparent}

@@ -1,4 +1,4 @@
-import {MISSIONS,preset,type Mission,type Setup} from './schema.ts'
+import {MISSIONS,preset,type Mission,type Save,type Setup} from './schema.ts'
 import {selectedStand,type LandingSetup} from '../berths/operations.ts'
 import {siteFor,worldFor,validWorld,type Place} from './worlds.ts'
 
@@ -36,6 +36,22 @@ export function launchParameters(query:string,vehicle?:Setup['vehicle']){
  const camera=url.get('camera')
  const band=camera==='cockpit'||camera==='maneuver'||camera==='orbit'?camera:'ship'
  return {setup,band} as const
+}
+
+// Restoring a chart away from a port retains the assignment for a later
+// return. Keep the page URL, terrain prefetch and worker on the same chart.
+export function checkpointSetup(saved:Save):Setup{
+ const {pod,fuel,mission,vehicle,stand,hull,seed,place,globe,height,shield}=saved
+ const setup:Setup={pod,fuel,mission}
+ if(vehicle)setup.vehicle=vehicle
+ if(stand!==undefined)setup.stand=stand
+ if(hull)setup.hull=hull
+ if(seed!==undefined)setup.seed=seed
+ if(place)setup.place=place
+ if(globe)setup.globe=globe
+ if(typeof height==='number'&&height>=0&&height<=20000)setup.height=height
+ if(shield!==undefined)setup.shield=shield
+ return setup
 }
 
 export function nextSetup(previous:Setup,mission:Mission,seed?:number):Setup{

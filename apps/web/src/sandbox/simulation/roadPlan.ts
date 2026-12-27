@@ -1,14 +1,34 @@
 import type { WorldKey } from './worlds'
 
-/** Roads of a port as the simulation planned them. Planning takes about a
- * second, so the flight worker does it once and the landscape workers reuse it. */
-export type RoadPlan = { world: WorldKey; numbers: Float64Array }
+/** The flight worker is the sole author of roads, buildings and excavations.
+ * A saved recipe also avoids a city worth of collision data per drawing worker. */
+export type RoadPlan = {
+  world: WorldKey
+  numbers: Float64Array
+  terrain?: string
+  site?: string
+  /** ASL metres, only after contact on both passenger platforms has been verified. */
+  upperDeck?: number
+}
 
 let latest: RoadPlan | undefined
 export function keepRoads(plan: RoadPlan) {
   latest = plan
 }
-export function roadsOf({ theme, seed, port }: WorldKey) {
+export function roadsOf(world: WorldKey) {
   const w = latest?.world
-  return w?.theme === theme && w.seed === seed && w.port === port ? latest!.numbers : undefined
+  // lay_terrain checks the entire source key. Omitted flags and day zero
+  // have the same meaning as their explicit defaults in the engine.
+  if (
+    w &&
+    w.theme === world.theme &&
+    w.seed === world.seed &&
+    w.port === world.port &&
+    !!w.globe === !!world.globe &&
+    !!w.town === !!world.town &&
+    w.place?.[0] === world.place?.[0] &&
+    w.place?.[1] === world.place?.[1] &&
+    (w.day ?? 0) === (world.day ?? 0)
+  )
+    return latest
 }

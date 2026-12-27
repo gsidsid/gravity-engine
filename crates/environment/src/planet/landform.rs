@@ -372,8 +372,11 @@ const OCTAVES: usize = 6;
 const REACH: f64 = 1.17;
 /// Depth of the gullies between branching valleys, against those of folds.
 const SMALL: f64 = 0.55;
-/// Patches to remember before starting afresh.
-const REMEMBER: usize = 1 << 16;
+/// Each finer wave surveys coarser waves for its fall line. A long sweep
+/// across the smallest cells must not evict those shared watersheds.
+/// More room for the denser layers, all allocated on demand. Seven times
+/// a power of two fits a hash table without an extra capacity doubling.
+const REMEMBER: [usize; OCTAVES] = [7 << 8, 7 << 9, 7 << 10, 7 << 10, 7 << 11, 7 << 11];
 /// Patches that a memo may hold between single queries.
 const LIGHT: usize = 1 << 14;
 
@@ -410,11 +413,37 @@ impl Hasher for Mixer {
     }
 }
 
+/// One queue per wavelength. On a miss retire one cell in insertion order.
+/// Hits need no bookkeeping. The recursive survey only enters larger waves,
+/// so it cannot insert this key between the miss and its return.
+#[derive(Debug, Default)]
+struct Swaths {
+    cells: HashMap<[u64; 2], Swath, BuildHasherDefault<Mixer>>,
+    order: Vec<[u64; 2]>,
+    oldest: usize,
+}
+impl Swaths {
+    fn remember(&mut self, key: [u64; 2], s: Swath, limit: usize) {
+        if self.order.len() == limit {
+            let expired = std::mem::replace(&mut self.order[self.oldest], key);
+            self.cells.remove(&expired);
+            self.oldest += 1;
+            if self.oldest == limit {
+                self.oldest = 0;
+            }
+        } else {
+            self.order.push(key);
+        }
+        let previous = self.cells.insert(key, s);
+        debug_assert!(previous.is_none());
+    }
+}
+
 /// Patches worked out so far. A memo only saves time: a fresh one gives the
 /// same land.
 #[derive(Debug, Default)]
 pub struct Memo {
-    all: HashMap<[u64; 2], Swath, BuildHasherDefault<Mixer>>,
+    swaths: [Swaths; OCTAVES],
     /// The patches around the last place, by octave. Samples come in rows, so
     /// most need no search.
     near: [Around; OCTAVES],
@@ -436,7 +465,7 @@ impl Memo {
     }
     /// Small enough to keep between queries. A planet keeps a few of them.
     pub(super) fn is_light(&self) -> bool {
-        self.all.len() <= LIGHT
+        self.swaths.iter().map(|s| s.cells.len()).sum::<usize>() <= LIGHT
             && self.paths.is_light()
             && self.rivers.is_light()
             && self.scars.is_light()
@@ -786,13 +815,13 @@ impl Land<'_> {
     }
 
     /// The patch of waves in one cell of an octave's lattice.
-    fn swath(&self, memo: &mut Memo, octave: usize, cell: [i64; 3]) -> Swath {
+    fn swath(&self, memo: &mut Memo, octave: usize, cell: [i64; 3], p: V) -> Option<Swath> {
         let key = [
             ((cell[0] as u64) << 32) | u64::from(cell[1] as u32),
             ((cell[2] as u64) << 32) | octave as u64,
         ];
-        if let Some(s) = memo.all.get(&key) {
-            return *s;
+        if let Some(s) = memo.swaths[octave].cells.get(&key) {
+            return Some(*s);
         }
         let wave = self.wave(octave);
         let h = hash(
@@ -803,6 +832,13 @@ impl Land<'_> {
         );
         let o = spread(h);
         let centre: V = std::array::from_fn(|a| cell[a] as f64 + 0.5 + 0.42 * o[a]);
+        // The cell bound permits centres anywhere in the jitter interval.
+        // Test the actual centre before recursively surveying its watershed.
+        // A later sample in this cell can still fall inside this same wave.
+        let d = add(p, mul(centre, -1.));
+        if 1. - dot(d, d) * (1. / REACH) <= 0. {
+            return None;
+        }
         let n = mul(centre, 1. / dot(centre, centre).sqrt().max(1e-12));
         // A large gully cannot turn within a narrow crest, so it follows the
         // slope of a form that is worn to its own size.
@@ -847,11 +883,8 @@ impl Land<'_> {
                 lean: 0.,
             }
         };
-        if memo.all.len() >= REMEMBER {
-            memo.all.clear();
-        }
-        memo.all.insert(key, s);
-        s
+        memo.swaths[octave].remember(key, s, REMEMBER[octave]);
+        Some(s)
     }
 
     /// Ripples across the fall line: the wave, its slope, and its strength.
@@ -891,7 +924,9 @@ impl Land<'_> {
                             c[2] + k as i64 - 1,
                         ];
                         // This looks at larger waves only, never at this octave.
-                        let s = self.swath(memo, octave, cell);
+                        let Some(s) = self.swath(memo, octave, cell, p) else {
+                            continue;
+                        };
                         memo.near[octave].swaths[at] = s;
                         memo.near[octave].known |= 1 << at;
                     }
@@ -1917,4 +1952,49 @@ impl Land<'_> {
             crest: crest.clamp(-1., 1.),
         }
     }
+}
+
+#[test]
+fn fine_swath_eviction_preserves_heights_and_parent_cells() {
+    use super::{Vec3, terra};
+
+    // Keep the six waves but leave the independent drainage networks out.
+    let mut d = terra(37, Default::default()).unwrap();
+    d.globe = None;
+    let shape = d.landform.as_mut().unwrap();
+    shape.ridged = false;
+    shape.glaciers = None;
+    shape.rivers = None;
+    shape.volcanoes = None;
+    shape.dunes = None;
+    shape.shores = None;
+    let planet = d.build().unwrap();
+    let read = |memo: &mut Memo| {
+        [0.17, 0.21, 0.35].map(|x| {
+            planet
+                .view(Vec3::new(1., x, -0.4).normalize(), 2., memo)
+                .unwrap()
+                .height_m
+                .to_bits()
+        })
+    };
+    let mut memo = Memo::default();
+    let before = read(&mut memo);
+    let parents = memo.swaths[0].order.clone();
+    assert!(!parents.is_empty());
+    let fine = &mut memo.swaths[OCTAVES - 1];
+    // Use the current working set as a tiny limit. Two complete turns
+    // should leave only the second turn, and no old nearby-cell shortcut.
+    let n = fine.order.len();
+    assert!(n > 0);
+    for i in 0..2 * n {
+        fine.remember([i as u64, u64::MAX], Swath::default(), n);
+    }
+    assert_eq!(fine.cells.len(), n);
+    for i in n..2 * n {
+        assert!(fine.cells.contains_key(&[i as u64, u64::MAX]));
+    }
+    memo.near = Default::default();
+    assert_eq!(read(&mut memo), before);
+    assert_eq!(memo.swaths[0].order, parents);
 }

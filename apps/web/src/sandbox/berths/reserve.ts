@@ -63,8 +63,11 @@ export function reserve(theme: string, districts?: readonly District[], roads = 
   }
 }
 
+// One or two white bars behind the bird mark on the passenger flight deck.
+export const upperIds = ['U1', 'U2'] as const
 export function hasStand(theme:string,id:unknown){
   if(typeof id!=='string')return false
+  if(Object.hasOwn(airfields,theme)&&upperIds.some(code=>code===id))return true
   const {bays,pads,terraces,prefix,capital}=field(theme)
   if(capital&&id===prefix+(bays.length+1))return true
   return pads.some((_,i)=>id==='P'+(i+1))||bays.some((_,i)=>id===prefix+(i+1))||

@@ -1,0 +1,165 @@
+import { portPaint } from '../port/sheets'
+import { worksMesh } from '../port/upload'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import type { PortTheme } from '../berths/reserve'
+import type { Eye, Facilities } from '../metropolis/intercity'
+import { Works } from '../port/kit'
+import { webOf } from '../light/web'
+import { place, type Streets } from './batches'
+import type { Capital } from './chart'
+import { fleet, rolling, spec } from './fleet'
+import { dispatch, type Passing } from './carriageways/dispatch'
+import { spill } from './carriageways/lighting'
+import { controls } from './signals/controls'
+
+const limits = [242, 35, 5]
+const tau = Math.PI * 2
+
+function* batch(
+  garage: TransformNode,
+  root: TransformNode,
+  theme: PortTheme,
+  kit: Facilities,
+  id: number,
+  lod: number,
+) {
+  const g = new Works()
+  fleet(g, theme, id, lod)
+  const mesh = yield* worksMesh(g, kit.material, garage, 'Urban • traffic ' + id + '/' + lod)
+  mesh.metadata = { gravityMobile: true, skipRadiance: true, city: true }
+  mesh.alwaysSelectAsActiveMesh = true
+  mesh.doNotSyncBoundingInfo = true
+  mesh.isVisible = false
+  mesh.parent = root
+  const matrix = new Float32Array(16 * limits[lod])
+  const phase = new Float32Array(4 * limits[lod]),
+    demand = new Float32Array(phase.length)
+  mesh.thinInstanceSetBuffer('matrix', matrix, 16, false)
+  mesh.thinInstanceSetBuffer('motorPhase', phase, 4, false)
+  mesh.thinInstanceSetBuffer('motorDemand', demand, 4, false)
+  let count = 0,
+    casts = 0
+  const web = lod === 0 ? webOf(root.getScene()) : undefined
+  const shadow = web ? new Float32Array(12 * 16) : undefined
+  if (web && shadow)
+    mesh.onDisposeObservable.addOnce(web.follow(mesh, shadow, () => casts, portPaint(mesh)))
+  const [radius, track] = rolling[id]
+  function submit({ p, number }: Passing) {
+    const index = count++
+    place(matrix, 16 * index, p.x, p.y, p.z, p.dz, p.dx, 1, 1, 1, p.grade)
+    const i = 4 * index
+    phase[i] = ((p.wheel + track * p.yaw) / radius) % tau
+    phase[i + 1] = ((p.wheel - track * p.yaw) / radius) % tau
+    demand[i] = track
+    demand[i + 1] = p.bend
+    demand[i + 2] = p.signal
+    demand[i + 3] = number * 2 + p.brake
+  }
+  function cast({ p }: Passing) {
+    if (shadow && casts < 12) place(shadow, 16 * casts++, p.x, p.y, p.z, p.dz, p.dx, 1, 1, 1, p.grade)
+  }
+  function commit() {
+    mesh.isVisible = count > 0
+    mesh.thinInstanceCount = count
+    if (count) {
+      mesh.thinInstanceBufferUpdated('matrix')
+      mesh.thinInstanceBufferUpdated('motorPhase')
+      mesh.thinInstanceBufferUpdated('motorDemand')
+    }
+  }
+  return {
+    submit,
+    cast,
+    commit,
+    begin() {
+      count = casts = 0
+    },
+    dispose() {
+      mesh.dispose(false, false)
+    },
+  }
+}
+
+/** Distinct vehicles share a single draw per class and detail level.
+ * The city geometry can stay cached while traffic advances every frame. */
+export function* carriageways(
+  root: TransformNode,
+  city: Capital,
+  theme: PortTheme,
+  hardware: Facilities,
+  streets: Streets,
+  masks?: readonly number[],
+) {
+  const traffic = yield* dispatch(city, theme, streets, masks)
+  yield
+  // Works.build yields between creating a mesh and finishing its optical
+  // attributes. Keep partially built vehicles out of the live scene.
+  const garage = new TransformNode('Urban • Vehicle assembly', root.getScene())
+  garage.parent = root
+  garage.setEnabled(false)
+  function* prepare(id: number, lod: number) {
+    return yield* batch(garage, root, theme, hardware, id, lod)
+  }
+  type Batch = ReturnType<typeof batch> extends Generator<unknown, infer T, unknown> ? T : never
+  const models: Batch[][] = []
+  for (let i = 0; i < spec.length; i++) {
+    const base = yield* prepare(i, 0)
+    const mid = yield* prepare(i, 1)
+    models.push([base, mid])
+  }
+  const glow = spill(root)
+  const posts = yield* controls(root, garage, theme, hardware)
+  let pending: ReturnType<typeof batch> | undefined,
+    loading = -1
+  return {
+    update(time: number, eye: Eye, express?: readonly Passing[]) {
+      if (pending) {
+        const step = pending.next()
+        if (step.done) {
+          models[loading].push(step.value)
+          pending = undefined
+        }
+      }
+      posts.begin(time)
+      const visible = traffic(time, eye, posts.visit)
+      posts.finish()
+      // The two road classes share the nearest-first fleet, shadows and lights.
+      if (express?.length) {
+        visible.push(...express)
+        visible.sort((a, b) => a.range - b.range)
+      }
+      for (const list of models) for (const part of list) part.begin()
+      let close = 0,
+        mid = 0,
+        far = 0
+      for (const car of visible) {
+        const { range, id } = car
+        const [distant, street, detail] = models[id]
+        if (range < 188 ** 2) distant.cast(car)
+        if (range < 58 ** 2 && !detail && !pending) {
+          loading = id
+          pending = prepare(id, 2)
+        }
+        if (range < 47 ** 2 && detail && close < limits[2]) {
+          detail.submit(car)
+          close++
+        } else if (range < 196 ** 2 && mid < limits[1]) {
+          street.submit(car)
+          mid++
+        } else if (far < limits[0]) {
+          distant.submit(car)
+          far++
+        }
+      }
+      for (const list of models) for (const part of list) part.commit()
+      glow?.update(visible)
+    },
+    dispose() {
+      pending = undefined
+      garage.dispose(false, false)
+      glow?.dispose()
+      posts.dispose()
+      for (const list of models) for (const part of list) part.dispose()
+    },
+  }
+}

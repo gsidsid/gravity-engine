@@ -10,12 +10,12 @@ import type { Scene } from '@babylonjs/core/scene'
 import { fall } from './curve'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
-import { besideCoarser, cell, coarsened, corners, detail, quads, stepped, tileIndices, top, type Covers, type TileData, type TileKey } from './tile'
+import { besideCoarser, cell, coarsened, corners, detail, quads, stepped, tileIndices, surveyLevel, type Covers, type TileData, type TileKey } from './tile'
 
 /** Tiles kept on the graphics card, about 140 MB. */
 const keep = 800
 /** The shader lowers far ground. A box must hold it wherever the ship is. */
-const deepest = () => fall(75_000)
+const deepest = () => fall(128_000)
 /** Requests on their way at any moment. */
 const flying = 8
 /** Seconds ahead of the ship whose ground is loaded once all that is in view
@@ -53,7 +53,9 @@ export function createTiles(
   ask: (key: TileKey) => void,
   dug: Cut[] = [],
   ledger?: Footings,
+  port = false,
 ) {
+  const top = surveyLevel(port)
   const engine = scene.getEngine()
   const index = engine.createIndexBuffer(tileIndices())
   const nodes = new Map<string, Node>()

@@ -19,7 +19,7 @@ export function equipment(){
       const hot=heat>=.5,broken=damage>1e-6
       if(!show||(!hot&&!broken)){el.hidden=true;continue}
       const p=inside?{x:w*.18+16*(3-index),y:h*.27+index*18,z:0}:project(locations[part])
-      if(p.z>=1||p.x<0||p.x>w||p.y<0||p.y>h){el.hidden=true;continue}
+      if(p.z<0||p.z>=1||p.x<0||p.x>w||p.y<0||p.y>h){el.hidden=true;continue}
       el.hidden=false
       el.dataset.hot=String(hot);el.dataset.damaged=String(broken)
       el.style.setProperty('--heat',clamp(heat)*100+'%')

@@ -261,6 +261,15 @@ impl Patch {
             Mesh::Even(l) => Some(l.sample(memo, i, j, stride)),
         }
     }
+    /// Exact height of `vertex`, using its lattice direction and detail.
+    /// This leaves the memo's view spacing untouched, just as `vertex` does.
+    pub fn vertex_height(&self, memo: &mut Memo, i: i32, j: i32, stride: u32) -> Option<f64> {
+        match &self.mesh {
+            Mesh::Stored { .. } => None,
+            Mesh::Even(l) => Some(l.sample_height(memo, i, j, stride)),
+        }
+    }
+
     /// Relief that a swamp would have there, over its water. It takes a
     /// small share of the time of a vertex.
     pub fn mire(&self, i: i32, j: i32, stride: u32) -> Option<f64> {

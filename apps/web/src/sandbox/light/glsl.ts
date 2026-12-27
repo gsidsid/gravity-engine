@@ -22,6 +22,10 @@ vec3 adopt(vec3 shown){
 float luminance(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 `
 
+/** An opaque surface with active snow melt. Kind uses three bits below
+ * the moving body index, so a lift can keep its own motion history. */
+export const heatedFloorKind = 7
+
 /** An eye opens under thick cloud and in deep shade, but by less than the light
  * fell, so a dull day still looks dull. Bright views stay as they are. `glare`
  * is the smallest glow picture, `open` how far the eye may open, 0 to 1. */
@@ -46,9 +50,9 @@ vec2 lumenOct(vec3 n){
   return n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);
 }
 // kind: 1 opaque, 2 glazing, 3 thin foliage, 4 under snow, 5 a liquid, whose
-// metal is its reflectance seen from straight above, 6 froth. frame: 0 the site, 1 the
-// ship, 2 to 30 a moving body with a number from Pipeline.motion, 31 a body
-// that moves without saying how far.
+// metal is its reflectance seen from straight above, 6 froth, 7 heated opaque floor.
+// frame: 0 the site, 1 the ship, 2 to 30 a moving body with a number from
+// Pipeline.motion, 31 a body that moves without saying how far.
 void lumenSurface(vec3 n,vec3 albedo,float rough,float metal,float sunlit,float ao,float kind,float frame){
   vec2 o=clamp(lumenOct(n)*.5+.5,0.,1.)*65535.;
   vec2 hi=floor(o/256.),lo=o-hi*256.;
@@ -65,7 +69,15 @@ export const camera = String.raw`
 uniform vec4 lens;
 uniform vec2 clip;
 uniform mat4 observer;
-float metres(float z){return clip.x*clip.y/(clip.y-z*(clip.y-clip.x));}
+#ifdef USE_REVERSE_DEPTHBUFFER
+const float farDepth=0.;
+bool closer(float z,float other){return z>other;}
+float metres(float z){return clip.x*clip.y/(clip.x+z*(clip.y-clip.x));}
+#else
+const float farDepth=1.;
+bool closer(float z,float other){return z<other;}
+float metres(float z){return clip.x*clip.y/(clip.y*(1.-z)+clip.x*z);}
+#endif
 vec3 viewRay(vec2 uv){
   vec2 ndc=uv*2.-1.;
   return vec3((ndc.x+lens.z)*lens.x,(ndc.y+lens.w)*lens.y,-1.);

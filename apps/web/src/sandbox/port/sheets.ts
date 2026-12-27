@@ -508,6 +508,7 @@ export const cellMean = new Float32Array(32 * 4)
 export function portPaint(mesh: Mesh): Painter {
   const color = mesh.getVerticesData('color'),
     uv = mesh.getVerticesData('uv')!
+  const fitted = mesh.getVerticesData('portFace')
   const metals = [0, 0, 0.75, 0.95, 0, 0, 0, 0]
   const rough = [0.85, 0.42, 0.45, 0.35, 0.9, 0.7, 0.06, 0.45]
   return (t, index, out) => {
@@ -526,7 +527,13 @@ export function portPaint(mesh: Mesh): Painter {
     }
     const u = uv[a * 2],
       v = uv[a * 2 + 1]
-    if (u < -0.5) {
+    const type = fitted?.[a * 4 + 2] ?? 0
+    if (fitted && type >= 64) {
+      const finish = fitted[a * 4 + 3]
+      out.metal = type === 65 ? 0.85 : type === 66 ? 0.95 : 0
+      out.rough = type >= 80 ? 0.42 : finish
+      out.glow = type === 70 ? 4.1 : type >= 80 ? finish * 2.5 : 0
+    } else if (u < -0.5) {
       const s = Math.min(7, Math.floor(-u - 0.5))
       out.metal = metals[s]
       out.rough = rough[s]

@@ -80,6 +80,19 @@ export class Works {
   readonly lamps: Lamp[] = []
   readonly faces: Elevation[] = []
   readonly uniforms: [number, number, number, number][] = []
+  heated?: [number, number][]
+  /** Optional secondary mapping for ordinary stock. Called once with the
+   * finished vertex positions in metres and the four portFace channels.
+   * The first two channels of raw material have no sheet coordinates. */
+  chartStock?: (positions: ArrayLike<number>, faces: Float32Array) => void
+  /** Local to the lift or landing inlay, so motion and instancing carry the
+   * melt system along with the paving, its paint and inset guidance lamps. */
+  heatedFloor(create: () => void) {
+    const first = this.g.pos.length / 3
+    create()
+    const end = this.g.pos.length / 3
+    if (end > first) (this.heated ??= []).push([first, end])
+  }
   /** Use the blank part of atlas cell zero for a small local vertex mask.
    * The mask only touches the newly built member and does not require an
    * additional GPU attribute on every building in the terminal. */
@@ -182,6 +195,8 @@ export class Works {
   /** Let go of the shapes and keep the lamps. */
   clear() {
     this.geometry = new Fabric(true)
+    this.heated = undefined
+    this.chartStock = undefined
     this.fitted = undefined
   }
 }

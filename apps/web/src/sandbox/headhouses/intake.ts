@@ -82,8 +82,8 @@ function lane(g:Works,use:Use,close:boolean){
     const crossover=s<0&&use!=='terminal'
     paving(stripe,-31,crossover?-27.81:-23,.074,.074,.088,s*5.56)
     paving(stripe,crossover?-18.78:-23,-14,.074,.074,.088,s*(crossover?7.81:5.56),s*10.36)
-    paving(yellow,-31,-17,.064,.064,.089,s*.14)
-    paving(yellow,-14,-4,.064,.064,.089,s*5.2)
+    paving(yellow,-31,use==='terminal'?-21:-17,.064,.064,.089,s*.14)
+    if(use!=='terminal')paving(yellow,-14,-4,.064,.064,.089,s*5.2)
     t.loft(flags,[[-14,0.32,3,.074],[-13.4,.32,3.6,.074,.0,.6],[.06,.32,4.1,.074,.0,1.1]],[13.6*s,-.08,0],[[0,0,1],[0,1,0],[s,0,0]])
     t.beam(zinc,[s*10.69,.214,-13.92],[s*10.69,.214,-.18],.075,.141)
     t.beam(seam,[s*10.45,.093,-13.86],[s*10.45,.093,-2.2],.025,.21)
@@ -96,11 +96,30 @@ function lane(g:Works,use:Use,close:boolean){
     // A raised landing extends across the whole entrance. No vehicle
     // climbs the kerb or drives into an entrance door.
     web(g,flags,0,21.2,[[-.19,-9.15],[.21,-9.15],[.24,-8.5],[.24,.16],[-.19,.16]])
-    paving(stripe,-12.1,-11.84,5.32,5.32,.093)
+    // Passenger cars pull past the shelter and leave on the opposite
+    // side of a low splitter island. Tangent flares join the two lanes.
+    const bend=-17.737
+    const p=(a:number,r:number,h:number):V=>[r*Math.cos(a),h,bend+r*Math.sin(a)]
+    const count=close?42:14
+    for(let k=1;k<=count;k++){
+      const a=(k-1)*Math.PI/count,b=k*Math.PI/count
+      t.face([p(a,1.842,.091),p(b,1.842,.091),p(b,2.031,.091),p(a,2.031,.091)],yellow,[0,1,0])
+      t.face([p(a,1.62,.079),p(b,1.62,.079),p(b,1.544,.244),p(a,1.544,.244)],flags,[Math.cos(a),.267,Math.sin(a)])
+      t.face([[0,.244,bend],p(a,1.544,.244),p(b,1.544,.244)],flags,[0,1,0])
+    }
+    for(const s of limbs){
+      paving(yellow,-21,bend,.064,.095,.091,s*.14,s*1.936)
+      t.face([[0,.244,bend],p(s>0?0:Math.PI,1.544,.244),[0,.244,-20.44]],flags,[0,1,0])
+      t.face([[0,.244,-20.44],[0,.08,-20.49],[s*1.62,.079,bend],[s*1.544,.244,bend]],flags,[s,.15,-.27])
+      for(let i=0;i<4;i++){
+        const x=s*(6.621+i*.827)
+        paving(stripe,-12.331,-10.552,.194,.194,.092,x,x)
+      }
+    }
     for(let i=-8;i<=8;i++)paving(yellow,-9.88,-9.59,.19,.19,.092,i*1.2,i*1.2+.23)
     paving(yellow,-8.93,-8.66,10.4,10.4,.249)
   } else paving(stripe,-6.14,-5.81,5.32,5.32,.094)
-  if(close)for(let i=0;i<4;i++){
+  if(close)for(let i=use==='terminal'?1:0;i<4;i++){
     const z=-19.55-i*2.91
     for(const s of limbs)paving(yellow,z,z-1.06,.099,.099,.092,s*3.48,s*2.46)
   }

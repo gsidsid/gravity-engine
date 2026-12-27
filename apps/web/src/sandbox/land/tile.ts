@@ -8,6 +8,10 @@ export const quads = 64
 export const cell = 8
 /** Four tiles of this level cover 65.536 km. */
 export const top = 6
+// The ports have a larger contact chart. Retain the same 8 m cells and
+// grow only the two outer quadtree levels, never the occupied street.
+export const surveyLevel = (port = false) => port ? 8 : top
+export const surveyReach = (port = false) => port ? 131072 : 20480
 const side = quads + 1
 const ring = 4 * quads
 /** How far a tile hangs down at its edges, in its own cells. */
@@ -88,7 +92,11 @@ float coarser(float level,float away){
 export function besideCoarser(tiles: Iterable<TileKey>, others = tiles) {
   const drawn = new Set<string>(),
     seen = new Map<string, boolean>()
-  for (const t of others) drawn.add(`${t.level}:${t.x}:${t.z}`)
+  let roof = 0
+  for (const t of others) {
+    drawn.add(`${t.level}:${t.x}:${t.z}`)
+    roof = Math.max(roof, t.level)
+  }
   for (const t of tiles)
     for (let k = 0; k < 4; k++) {
       const x = t.x + (k & 1),
@@ -97,7 +105,7 @@ export function besideCoarser(tiles: Iterable<TileKey>, others = tiles) {
       if (seen.has(name)) continue
       let coarse = false
       for (let q = 0; q < 4 && !coarse; q++)
-        for (let up = 1; t.level + up <= top && !coarse; up++)
+        for (let up = 1; t.level + up <= roof && !coarse; up++)
           coarse = drawn.has(`${t.level + up}:${(x - (q & 1)) >> up}:${(z - (q >> 1)) >> up}`)
       seen.set(name, coarse)
     }
@@ -108,15 +116,19 @@ export function besideCoarser(tiles: Iterable<TileKey>, others = tiles) {
  * that is two levels coarser. Then its parent is drawn for it, if `loaded` has that. */
 export function stepped<T extends TileKey>(tiles: readonly T[], loaded: (level: number, x: number, z: number) => T | undefined) {
   const drawn = new Map<string, T>()
-  for (const t of tiles) drawn.set(`${t.level}:${t.x}:${t.z}`, t)
+  let roof = 0
+  for (const t of tiles) {
+    drawn.set(`${t.level}:${t.x}:${t.z}`, t)
+    roof = Math.max(roof, t.level)
+  }
   const steep = (t: T) => {
     for (let k = 0; k < 9; k++)
-      for (let up = 2; t.level + up <= top; up++)
+      for (let up = 2; t.level + up <= roof; up++)
         if (drawn.has(`${t.level + up}:${(t.x + (k % 3) - 1) >> up}:${(t.z + Math.floor(k / 3) - 1) >> up}`)) return true
     return false
   }
   // The finest first: what takes their place can be too fine as well.
-  for (let level = 0; level < top - 1; level++)
+  for (let level = 0; level < roof - 1; level++)
     for (const t of [...drawn.values()]) {
       if (t.level !== level || !drawn.has(`${t.level}:${t.x}:${t.z}`) || !steep(t)) continue
       const up = loaded(level + 1, t.x >> 1, t.z >> 1)

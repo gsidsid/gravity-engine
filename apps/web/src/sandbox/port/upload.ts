@@ -102,11 +102,22 @@ export function* worksMesh(
       }
     }
   }
+  if (works.heated) {
+    // A negative width is reserved for heated walking faces. Keep UVs
+    // and stock/roughness intact, and leave measured elevations alone.
+    panel ??= new Float32Array(paint.length)
+    for (const [first, end] of works.heated)
+      for (let v = first; v < end; v++)
+        if (works.g.norm[3 * v + 1] > 0.7 && panel[4 * v] === 0) panel[4 * v] = -1
+  }
   if (optical) {
-    if (optical * 4 !== paint.length) throw Error('Glazing must have its own draw order')
+    if (optical * 4 !== paint.length) throw Error('Glazing must have its own draw order in ' + name)
     mesh.hasVertexAlpha = true
   }
-  if (panel) mesh.setVerticesData('portFace', panel, false, 4)
+  if (panel) {
+    works.chartStock?.(local, panel)
+    mesh.setVerticesData('portFace', panel, false, 4)
+  }
   mesh.setVerticesData('uv2', secondary)
   mesh.setVerticesData('color', paint)
   mesh.isPickable = false

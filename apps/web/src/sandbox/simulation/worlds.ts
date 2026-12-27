@@ -104,8 +104,9 @@ export function approachFor(mission:string,height?:number){
  }
 }
 
-/** How far a port shows, about 60 km in millionths of a degree. */
-const sight=540000,sight_m=60000
+/** A 112 km province and the overlap with a neighbouring terrain chart.
+ * Legacy station coordinates are millionths of a degree on the larger planet. */
+const sight=1_306_000,sight_m=145_000
 const upAt=([lat,lon]:Place)=>{
  const [a,b]=[lat,lon].map(v=>v*1e-6*Math.PI/180)
  return [Math.cos(a)*Math.cos(b),Math.cos(a)*Math.sin(b),Math.sin(a)]
@@ -120,7 +121,8 @@ export function portSeen(world:WorldKey):WorldKey|undefined{
  if(!world.town)return
  if(!world.globe)return {theme:world.theme,seed:world.seed,port:true}
  const port=portNear(world.place!)!
- return {theme:port.layout,seed:world.seed,port:true,place:port.place,globe:true}
+ // Match visible_port in the engine and the serialized key sent by worldFor.
+ return {theme:port.layout,seed:world.seed,port:true,place:port.place,globe:true,...world.day?{day:world.day}:{}}
 }
 type Site={mission:string,seed?:number,place?:Place,globe?:true,day?:number}
 /** The engine takes no later start than this. */

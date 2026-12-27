@@ -76,6 +76,7 @@ export function createLand(
   dug?: Cut[],
   small?: (x: number, z: number) => void,
   made = prepare(data),
+  settlement?: { guide?: RawTexture },
 ) {
   const { geometry, paint } = made
   const root = new TransformNode('Basin • ' + data.theme, scene)
@@ -218,10 +219,9 @@ export function createLand(
     ],
     samplers: ['exposure', ...(cover ? ['cloudMap'] : []), ...(forestFloor ? ['crownLight'] : [])],
   }
-  // The town and the port read this map as well, so the next ground takes it over.
-  let guide = scene.textures.find(
-    (t) => t.name === routeMapName && data.districts && t.metadata?.districts === data.districts,
-  ) as RawTexture | undefined
+  // A city outlives each of the landscape windows. District shadows,
+  // walkways and both sides of a rebase sample exactly the same texture.
+  let guide = site ? settlement?.guide : undefined
   if (!guide && site && data.districts?.length && scene.getEngine().getCaps().textureFloat) {
     const { pixels, rows } = routes(data).packing()
     guide = RawTexture.CreateRGBATexture(
@@ -235,11 +235,9 @@ export function createLand(
       Constants.TEXTURETYPE_FLOAT,
     )
     guide.name = routeMapName
-    guide.metadata = { districts: data.districts, grounds: 0 }
+    guide.metadata = { districts: data.districts }
+    if (settlement) settlement.guide = guide
   }
-  // Kept here, because a texture that was disposed of has no metadata.
-  const sharing = guide?.metadata as { grounds: number } | undefined
-  if (sharing) sharing.grounds++
   function substrate(maps: NonNullable<typeof paint.soil>) {
     const load = (name: string, pixels: Uint8Array) => {
       const t = RawTexture.CreateRGBATexture(
@@ -436,9 +434,10 @@ export function createLand(
       ask,
       dug,
       ledger,
+      data.port,
     )
   const boulders =
-    loose && createBoulders(root, common, aperture, coordinate, (x, z) => !!tiles?.fine(x, z), loose)
+    loose && createBoulders(root, common, aperture, coordinate, (x, z) => !!tiles?.fine(x, z), loose, data.port)
   // Loose rock came off the rock around: what the middle of the chart is made of.
   const loam = typical(geometry.earth, geometry.position, 4),
     parched = typical(geometry.mineral, geometry.position, 4)
@@ -569,7 +568,7 @@ export function createLand(
       z = Math.round(eye.z / step) * 16
     // From high up the ground's own colour is all there is to see.
     const high = eye.y - (tiles?.height(eye.x, eye.z) ?? -Infinity) > 300
-    if (!small || waiting || high || asked === x + ' ' + z || Math.max(Math.abs(x), Math.abs(z)) > 6400)
+    if (!small || waiting || high || asked === x + ' ' + z || Math.max(Math.abs(x), Math.abs(z)) > (data.port ? 43592 : 6400))
       return
     asked = x + ' ' + z
     waiting = true
@@ -681,7 +680,7 @@ export function createLand(
       root.dispose()
       for (const material of materials) material.dispose()
       exp.dispose()
-      if (sharing && !--sharing.grounds) guide?.dispose()
+      if (!settlement) guide?.dispose()
       tile.dispose()
       duff?.litter.dispose()
       duff?.loam.dispose()

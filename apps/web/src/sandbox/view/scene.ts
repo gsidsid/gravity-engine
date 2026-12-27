@@ -111,7 +111,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const {frame:createCockpit,scope:createManeuverScreen,computers:createShipComputers,regions:pilotRegions}=deck
  const params=new URLSearchParams(location.search)
  const modern=traced(params)
- const engine=new Engine(canvas,!modern,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
+ const engine=new Engine(canvas,!modern,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance',useNDCHalfZRange:modern})
+ // Keep centimetre-scale paint distinct across the port. Reversing the
+ // floating-point buffer needs the full [0, 1] clip range (EXT_clip_control).
+ engine.useReverseDepthBuffer=engine.isNDCHalfZRange
  // Pictures are unpacked on another thread. The map of the planet held the page
  // for over a second otherwise.
  engine._features.forceBitmapOverHTMLImageElement=true

@@ -19,7 +19,7 @@ export function capitalDock(yard:Yard,theme:PortTheme,state:ReturnType<typeof re
   extractorBanks(yard,stand,lift)
   transport(yard,name,c,p,lift)
   caisson(yard,name,c,p)
-  yard.order(name+'sump',g=>slab(g,carbon,[0,-9.5,0],[u*2+69,7.82,v*2+62],1),[x,-depth,z])
+  yard.order(name+'sump',g=>g.heatedFloor(()=>slab(g,carbon,[0,-9.5,0],[u*2+69,7.82,v*2+62],1)),[x,-depth,z])
   for(let j=0;j<c.leaves;j++){
     const pack=name+'retracting bridge '+(j+1)
     const steps=[-1,1].map((s):Motion=>()=>[x+s*displacement(c,j,lane().open),track(c,j),z,s>0?0:2])

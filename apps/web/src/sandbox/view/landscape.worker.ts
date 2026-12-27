@@ -1,11 +1,10 @@
 /// <reference lib="webworker" />
-import init,{landscape,landscape_share,site_plan,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
+import init,{landscape,landscape_share,site_plan,lay_terrain,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
 import {grid,type LandData} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
-import {releasedRoads,takeRoads} from '../simulation/releasedRoads.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
 import {portSeen,type Theme} from '../simulation/worlds.ts'
 import {goTo} from '../simulation/body.ts'
@@ -37,6 +36,7 @@ const arrays=(v:unknown):ArrayBuffer[]=>ArrayBuffer.isView(v)?[v.buffer as Array
 // and trees on the chart. A flight uses two charts for a while.
 type Site={wood:ReturnType<typeof woodland>,clear:ReturnType<typeof offSite>}
 const sites=new Map<string,Site>()
+const plans=new Map<string,ReturnType<typeof decodeSite>>()
 const towns=new Map<string,LandData['town']>()
 /** The port that this land was levelled for, if it shows from here. */
 function townOf(world:SurveyRequest['world']){
@@ -45,18 +45,21 @@ function townOf(world:SurveyRequest['world']){
  const key=JSON.stringify(port),{theme,seed,place}=port
  let data=towns.get(key)
  if(!data){
-  const {districts,roads}=decodeSite(site_plan(key))
-  towns.set(key,data={theme:theme as LandData['theme'],seed,port:true,place,districts,roads})
+  // A neighbouring chart sees the same settlement. Reuse the perimeter
+  // supplied by flight instead of asking this worker to build the city.
+  const site=plans.get(key)??decodeSite(site_plan(key))
+  const nearby={theme:theme as LandData['theme'],seed,port:true as const,place,site,districts:site.districts,roads:site.roads}
+  towns.set(key,data=nearby)
  }
  return data
 }
 function siteOf(key:string,world:SurveyRequest['world']){
  let site=sites.get(key)
  if(!site){
-  const plan=world.port?decodeSite(site_plan(key)):undefined
+  const plan=world.port?plans.get(key)??decodeSite(site_plan(key)):undefined
   const town=townOf(world)
   const data={theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,place:world.place,globe:world.globe,town,
-   districts:plan?.districts,roads:plan?.roads}
+   site:plan,districts:plan?.districts,roads:plan?.roads}
   if(sites.size>3)sites.clear()
   sites.set(key,site={wood:woodland(data),clear:world.port||town?offSite(data):undefined})
  }
@@ -64,17 +67,22 @@ function siteOf(key:string,world:SurveyRequest['world']){
 }
 /** Open while the road plan of a port may still come. */
 let laid:Promise<void>|undefined,settle=()=>{},paved=false
-/** Without a plan in the message, look for one that came with the release or
- * was kept. The flight worker sends its own if there is none, and `null` means
- * that nobody has one, so it is planned here. */
-async function pave(world:SurveyRequest['world'],plan?:Float64Array|null){
- const key=JSON.stringify(world)
+// A blind crew starts loading artwork immediately. Wait for the flight
+// survey before touching the terrain so every worker uses identical cuts.
+async function pave(q:Extract<SurveyRequest,{kind:'roads'}>){
+ const key=JSON.stringify(q.world)
  laid??=new Promise<void>(done=>{settle=done})
- if(plan===undefined)plan=await releasedRoads(key,ready)??await takeRoads(world)
+ if(q.plan===undefined)return
  await ready
- if(paved||plan===undefined)return
+ if(paved)return
+ if(q.terrain&&q.blocks){
+   lay_terrain(key,q.terrain)
+   const plan=decodeSite(q.blocks)
+   plans.set(key,plan)
+   // Other charts know the port by its theme and seed alone.
+   if(!q.world.globe)plans.set(JSON.stringify({theme:q.world.theme,seed:q.world.seed,port:true}),plan)
+ }else if(q.plan)lay_roads(key,q.plan)
  paved=true
- if(plan)lay_roads(key,plan)
  settle()
 }
 /** What is made here, one piece after another. Several jobs wait in this worker,
@@ -84,10 +92,23 @@ let line=Promise.resolve()
 self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
  let name:string|undefined
  try{
-    if(q.kind==='roads'){goTo(q.world);await pave(q.world,q.plan);return}
+    if(q.kind==='roads'){goTo(q.world);await pave(q);return}
     name=nameOf(q)
     const known=name?await kept.take<SurveyResult>(name):undefined
     if(known){
+      // A saved section may omit the capital because flight had supplied it.
+      // Its last part still needs to wait for the current survey to arrive.
+      if(known.kind==='terrain'&&q.world.port){
+        await laid
+        // A survey-less launch can reuse the heights, but still needs the
+        // lease book when the saved terrain was built by a blind crew.
+        const key=JSON.stringify(q.world)
+        if(plans.has(key))known.data.site=undefined
+        else if(!known.part&&!known.data.site){
+          await ready
+          known.data.site=decodeSite(site_plan(key))
+        }
+      }
       // It was kept with the ground that asked for it then.
       if(known.kind==='tile'||known.kind==='rubble'||known.kind==='gravel'||known.kind==='region')known.to='to' in q?q.to:undefined
       self.postMessage(known,{transfer:[...new Set(arrays(known))]})
@@ -107,8 +128,13 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
     }
     if(q.kind==='ground'){
       if(q.world.town)await ready
+      if(q.world.port||q.world.town)await laid
+      // Crew omits the capital from this job. The local perimeter still
+      // keeps trees off the terraces in the coarse ground, just as on tiles.
       goTo(q.world)
-      const geometry=grid(groundOf(q.world,q.data,q.at,townOf(q.world)))
+      const site=q.world.port?plans.get(JSON.stringify(q.world))??q.data.site:q.data.site
+      const data={...groundOf(q.world,q.data,q.at,townOf(q.world)),site}
+      const geometry=grid(data)
       await send({kind:q.kind,geometry},arrays(geometry))
       return
     }
@@ -121,7 +147,7 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
       const {part,parts}=q
       const packed=parts>1?landscape_share(key,part,parts,...(q.at??[0,0]) as [number,number]):landscape(key,false,0,0)
       const data=unpack(packed,parts>1?q:undefined)
-      if(q.world.port&&!part)data.site=decodeSite(site_plan(key))
+      if(q.world.port&&!part&&!plans.has(key))data.site=decodeSite(site_plan(key))
       await send({kind:q.kind,part,data},[packed.buffer],name)
     }else if(q.kind==='seat'){
       const {heights,cover}=unseat(ground_seat(key,seating.step/8,seating.half,q.from,q.end,...(q.at??[0,0]) as [number,number]))

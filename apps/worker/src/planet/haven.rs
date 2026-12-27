@@ -1,5 +1,5 @@
 //! The nearest ground that can hold a ship, read from the contact ground.
-use super::{CELL_M, HALF, World};
+use super::{CELL_M, World};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, rc::Rc};
@@ -108,7 +108,7 @@ pub(super) struct Spot {
 
 impl World {
     pub(super) fn spot(&self, [east, south]: [f64; 2]) -> Option<Spot> {
-        if east.abs().max(south.abs()) >= CELL_M * f64::from(HALF) {
+        if east.abs().max(south.abs()) >= CELL_M * f64::from(self.key.extent()) {
             return None;
         }
         let up = self.on_planet(Vec3::new(self.planet.definition().radius_m, east, -south));

@@ -16,6 +16,13 @@ export const metal = {
   cord: (rgb=0x232626):Coating=>[rgb,.642,73],
   clear: (rgb=0x3d6778):Coating=>[rgb,.039,75],
   grit: (rgb=0x60615e):Coating=>[rgb,.79,74],
+  // PortFace 76–79 are the last four substrate numbers before the sign atlas.
+  asphalt: (rgb=0x363d40):Coating=>[rgb,.801,76],
+  wheelpath: (rgb=0x3c4246):Coating=>[rgb,.593,76],
+  stripe: (rgb=0xd8ceb0):Coating=>[rgb,.487,77],
+  footway: (rgb=0x909182):Coating=>[rgb,.728,78],
+  tactile: (rgb=0xb29d66):Coating=>[rgb,.563,79],
+  grate: (rgb=0x353a3c):Coating=>[rgb,.361,79],
 }
 export type Lip = [depth:number,width:number,height:number,radius:number,finish?:Coating,offsetX?:number,offsetY?:number]
 const length=(a:V)=>Math.hypot(...a)

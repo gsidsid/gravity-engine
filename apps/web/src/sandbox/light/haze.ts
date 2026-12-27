@@ -278,7 +278,7 @@ layout(location=1) out vec4 outWay;   // direction times brightness, brightness
 void main(){
   ivec2 q=min(ivec2(gl_FragCoord.xy)*COARSE+COARSE/2,ivec2(full)-1);
   float far=texelFetch(depthMap,q,0).r;
-  if(far>=.999999)discard;
+  if(far==farDepth)discard;
   vec3 P=worldAt((vec2(q)+.5)/full,metres(far)),L=vAt-P;
   float d2=dot(L,L),d=sqrt(d2);
   if(d>=vSpan.y)discard;
@@ -379,6 +379,9 @@ type Table = { texture: RawTexture; data: Float32Array; count: number; limit: nu
 
 /** Finds the light sources of a site and draws the light they leave in the air. */
 export class Haze {
+  /** Locally streamed assemblies keep their own origins. A city can
+   * update its storefronts without rebuilding the static airfield. */
+  readonly local = new Set<{root:TransformNode,data:Float32Array,count:number}>()
   /** Switches for measuring and comparing. */
   on = true
   halos = true
@@ -546,6 +549,21 @@ export class Haze {
     let n = 0
     for (const { mesh, toSite } of this.moving)
       if (mesh.isEnabled()) this.lamps(mesh, toSite, (v) => n < HALOS && this.live.data.set(v, n++ * EMBER))
+    if(this.local.size){
+      const inverse=Matrix.Invert(this.site)
+      for(const {root,data,count} of this.local){
+        if(!count||!root.isEnabled())continue
+        const m=root.computeWorldMatrix(true).multiply(inverse).m
+        for(let i=0;i<count&&n<HALOS;i++){
+          const at=i*EMBER,j=n++*EMBER,d=this.live.data
+          for(let t=3;t<EMBER;t++)d[j+t]=data[at+t]
+          for(let t=0;t<3;t++){
+            d[j+t]=m[t]*data[at]+m[t+4]*data[at+1]+m[t+8]*data[at+2]+m[t+12]
+            d[j+t+8]=m[t]*data[at+8]+m[t+4]*data[at+9]+m[t+8]*data[at+10]
+          }
+        }
+      }
+    }
     this.live.count = n
     if (n) this.live.texture.update(this.live.data)
   }
