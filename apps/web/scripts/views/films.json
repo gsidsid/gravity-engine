@@ -763,42 +763,72 @@
     ]
   },
   "landing-slope": {
-    "flight": "forest",
+    "flight": "dune",
     "start": {
-      "east": -640,
-      "south": -2440,
+      "east": 204,
+      "south": -474,
       "height": 170,
-      "velocity": [0, 0, 0]
+      "velocity": [
+        0,
+        0,
+        0
+      ]
     },
     "films": [
       {
         "name": "slope",
         "on": "land",
-        "eye": [-594, 9, -2404],
-        "at": [-640, 5, -2440],
+        "eye": [
+          171,
+          10,
+          -425
+        ],
+        "at": [
+          204,
+          6,
+          -474
+        ],
         "seconds": 22,
-        "hover": [[0, 14], [7, 9], [13, 90]],
+        "hover": [
+          [
+            0,
+            13
+          ],
+          [
+            9,
+            -3
+          ]
+        ],
         "stage": {
-          "times": [0, 1, 8, 16],
+          "times": [
+            0,
+            1,
+            2,
+            14
+          ],
           "env": {
-            "precipitation": 0.4,
-            "snow_mm_h": 2.5,
+            "cloud": 0.35,
+            "precipitation": 0,
             "rain_mm_h": 0,
-            "cloud": 1,
-            "visibility_m": 4000,
-            "temperature_k": 262,
-            "humidity": 0.95,
-            "wind_m_s": [7, 0, 3],
-            "snow_kg_m3": 0.0004
+            "snow_mm_h": 0,
+            "visibility_m": 60000,
+            "dust_kg_m3": 0,
+            "temperature_k": 301,
+            "humidity": 0.1,
+            "wind_m_s": [
+              -4,
+              0,
+              -2
+            ]
           },
           "ground": {
             "wet": 0,
             "water_mm": 0,
-            "snow_m": 0.25
+            "snow_m": 0
           },
           "coat": {
             "ice_m": 0,
-            "snow_m": 0.03,
+            "snow_m": 0,
             "wet": 0
           }
         },

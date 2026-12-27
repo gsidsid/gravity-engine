@@ -214,8 +214,15 @@ void main(){
     if(t>=t1||clear<.02)break;
     vec3 p=eye+d*t;
     vec2 uv=mapAt(p.xz);
-    vec4 body=textureLod(bodyMap,uv,0.);
     float up=p.y+bounds.x-textureLod(landMap,uv,0.).x;
+    // Eddies fold the edge of a cloud in and out. On the map it is a smooth
+    // line, which would look cut off where the eye looks along it.
+    if(up<30.){
+      vec2 q=uv*SPAN;
+      vec3 fold=textureLod(eddies,vec3(q.x,up-churn,q.y)*.045,0.).rgb-.5;
+      uv+=fold.xz*(4.+7.*smoothstep(0.,6.,up))/SPAN;
+    }
+    vec4 body=textureLod(bodyMap,uv,0.);
     float thick=max(.45,body.y),top=thick*2.8,stride=1.4+.035*t*unit;
     if(body.x<.0015||up>top){
       // Nothing here. Go on, faster the further the layer is below.
