@@ -1,7 +1,8 @@
 import { type Yard, ink, sides, zinc, rib } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
 import { paint } from './sill'
-import { pad, slab, jamb, legend, screw, cast, lamp, weld, safety } from '../fabric/armour'
+import { inscription } from '../../urban/estates/front'
+import { pad, slab, jamb, screw, cast, lamp, weld, safety } from '../fabric/armour'
 
 export const range=-988
 export const antique=metal.grit(0x836649)
@@ -10,6 +11,18 @@ export const amber=metal.optic(0xe29b5a)
 const stopLight=metal.optic(0xf07148)
 const tread=metal.wheelpath(0x383d3f)
 const serrated=metal.grate(0x22292c)
+
+// The street font is a thin inlay. At a kilometre its 41 mm return
+// can disappear in the backing plate. Form real deep letters from the
+// same cut paths without increasing the point count or changing Works.
+export function placard(d:Yard,text:string,x:number,y:number,z:number,w:number,h:number){
+  const relief=Math.min(.873,h*.089)
+  const face:typeof d.t.face=(points,m,n)=>d.t.face(
+    points.map(([a,b,c])=>[a,b,z+(c<0?c:relief)]),m,n)
+  const cut:typeof d.t=Object.create(d.t,{face:{value:face}})
+  const tool:typeof d.g=Object.create(d.g,{g:{value:cut}})
+  inscription(tool,text,[x,y,0],w,h,lamp,true,true)
+}
 
 // The rails are at 67.4% of the 211 m gauge. Cross-bed teeth stop
 // 38 m short of the centre line so the registration marks remain intact.
@@ -58,7 +71,7 @@ export function receivers(d:Yard) {
 }
 
 // The sliding door has a separate illuminated identifier on each leaf.
-// Both emblems are made of the same deep return as the light casings:
+// Both emblems have the same deep return as the light casings. The
 // zero has an open counter, four is a folded diagonal, foot and downstroke.
 function number(d:Yard,s:number) {
   const x=range+s*34.24,y=293.42
@@ -124,7 +137,7 @@ export function stop(d:Yard) {
     const q=range+s*131.237
     slab(d,[q,293.42,129.12,20.83,s===1?[1,7,7,1]:[7,1,1,7]],
       -1058.485,-1057.301,rib,.465,d.spine)
-    legend(d,s===1?'ARRIVALS':'DISPATCH',q,293.52,-1057.272,117.182,13.421,lamp)
+    placard(d,s===1?'ARRIVALS':'DISPATCH',q,293.52,-1057.301,117.182,13.421)
     number(d,s)
     ram(d,range+s*gauge)
     slab(d,[range+s*51.716,140.75,69.717,13.5,3.454],-1071.353,-1059.437,d.spine,mid?1.27:0,cast)

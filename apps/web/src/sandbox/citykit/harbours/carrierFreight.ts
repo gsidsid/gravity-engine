@@ -1,9 +1,9 @@
 import { type Yard, sides, zinc, ink, rib } from '../../urban/admiralty/works'
-import { pad, slab, jamb, weld, lamp, safety, legend, beacon, cast, intake } from '../fabric/armour'
+import { pad, slab, jamb, weld, lamp, safety, beacon, cast, intake } from '../fabric/armour'
 import { arcade } from '../fabric/transom'
-import { clamp } from './sill'
+import { clamp, paint } from './sill'
 import { tug, fireCabinet } from './slipwayFleet'
-import { range, antique, fennel, amber } from './carrierStop'
+import { range, antique, fennel, amber, placard } from './carrierStop'
 
 const floor=135.423
 
@@ -120,7 +120,7 @@ function lift(d:Yard,x:number,z:number) {
     box(lamp,x+e*7.946,h+7.114,v+1.103,.511,23.825,.414)
   }
   box(d.feature,x,h+17.473,v,14.261,6.862,3.742)
-  legend(d,'LIFT',x,h+17.288,v+1.894,12.323,3.581,lamp)
+  placard(d,'LIFT',x,h+17.288,v+1.871,12.323,3.581)
   for(let j=0;j<3;j++){
     const a=h-16.774+j*11.57
     slab(d,[x,a,12.419,8.719,1.646],v-1.35,v+.691,ink,.36,weld)
@@ -137,6 +137,28 @@ function lift(d:Yard,x:number,z:number) {
     const y=146.187+j*10.354
     box(d.lip,p+.082,y,z,1.493,1.149,30.161)
     if(fine)box(ink,p-.486,y-.563,z,.603,.47,28.858)
+  }
+}
+
+// Locking shoes hold the transfer loads. The two dark running bands
+// under the powered units line up with all six tyre contact patches.
+function berth(d:Yard,x:number,z:number,truck:boolean) {
+  const {box,mid,fine}=d
+  const length=truck?42.51:30.682
+  paint(d,cast,x,floor+.033,z,truck?17.791:16.98,length)
+  for(const s of sides){
+    const a=x+s*(truck?5.563:5.733)
+    paint(d,ink,a,floor+.064,z,truck?4.172:2.952,length-1.776)
+    if(!mid)continue
+    for(const e of sides){
+      const q=truck?z+e*16.417:z+e*13.743
+      const b=truck?a:a+s*1.039
+      box(weld,b,floor+.189,q,3.879,.443,1.472)
+      box(safety,b,floor+.478,q,3.242,.532,.824,.137)
+      if(fine)box(ink,b,floor+.741,q,1.173,.213,.732)
+    }
+    for(let j=-3;j<=3;j++)
+      box(rib,x+s*2.089,floor+.029,z+3.679*j,1.172,.147,2.617)
   }
 }
 
@@ -164,14 +186,18 @@ export function cargoFloor(d:Yard,s:number) {
   if(s<0){
     pallets(d,x,-909.177)
     spreader(d)
+    berth(d,x+7.617,-842.966,true)
     tug(vehicles,x+7.617,floor-.077,-842.966,false)
+    berth(d,x+1.188,-782.143,false)
     parcel(d,x+1.188,floor-.083,-782.143,1)
     pallets(d,x,-731.618)
     fireCabinet(vehicles,x-3.289,floor-.078,-657.482,s)
   }else{
     groundPower(d,x,-911.711)
     lift(d,x+1.729,-811.893)
+    berth(d,x-5.372,-724.787,true)
     tug(vehicles,x-5.372,floor-.088,-724.787,true)
+    berth(d,x+6.304,-666.73,false)
     parcel(d,x+6.304,floor-.061,-666.73,0)
   }
 }

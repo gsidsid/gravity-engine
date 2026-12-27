@@ -61,6 +61,7 @@ function guidance(j:Jig){
   // the two rails at the exact approach spacing through to the catches.
   bar(0,-89,16,58,p.road,finish.carrier)
   bar(0,-89,2.64,58,p.gold)
+  if(d.mid)bar(0,-67,9.44,.84,p.plate,finish.machined)
   for(const s of sides){
     bar(27*s,91,4,54,p.rubber,finish.edge)
     bar(27*s,93,3.31,50,p.bone)
@@ -70,7 +71,6 @@ function guidance(j:Jig){
     if(d.mid){
       bar(31.2*s,91,1.56,43,p.rubber,finish.drainage)
       for(let i=0;i<4;i++)bar(35*s,75+i*9,5.7,1.38,i===0?p.gold:p.bone)
-      bar(0,-67,9.44,.84,p.plate,finish.machined)
     }
     // Asymmetric coupling stations at the far end. Separate the double
     // lock into two replaceable cartridges in the freight stand.

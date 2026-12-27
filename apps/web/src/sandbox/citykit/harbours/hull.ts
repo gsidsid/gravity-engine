@@ -2,6 +2,7 @@ import { interval, type Contract, type Volume } from './plan'
 import { axis, flank } from './hullStock'
 import { stations, frames } from './hullFrames'
 import { deck } from './hullDeck'
+import { gallery } from './hullGallery'
 import { drive } from './hullDrive'
 import { shoes, slip } from './hullSlip'
 
@@ -18,7 +19,7 @@ export function hull():Contract {
   mark(-74,74,-183,-171,-273,-177)
   for(const z of stations)mark(-110,110,z-8,z+8,-202,-151)
   mark(-119,119,-173,108,-305,-141)
-  mark(-72,72,-156,120,-151,-116)
+  mark(-72,72,-156,120,-171,-116)
   for(const s of flank){
     const side=(i:number,j:number,z0:number,z1:number,y0:number,y1:number)=>{
       mark(s<0?-j:i,s<0?-i:j,z0,z1,y0,y1)
@@ -53,6 +54,7 @@ export function hull():Contract {
     slip(d)
     frames(d)
     deck(d)
+    gallery(d)
     for(const s of flank)drive(d,s)
   }}
 }

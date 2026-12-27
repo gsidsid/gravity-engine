@@ -1,6 +1,7 @@
 import type { Yard } from '../../urban/admiralty/works'
 import { type V, Z, tau, mul, add, cross } from '../../vessel/geometry'
 import { coat } from '../summits/section'
+import { liner } from './hullLiner'
 import { axis, waist, shell, bone, patch, ash, pump, raw, lining, forged, copper, stain,
   ochre, lamp, hoop, panel, mandrel } from './hullStock'
 
@@ -13,8 +14,7 @@ function bell(d:Yard,x:number,y:number) {
   turn(forged,[[219,31.9],[224,36.9],[238,36.9],[246,28.9],[254,28.9]])
   turn(copper,[[254,28.9],[258,32.9],[264,32.9],[282,50.9],[292,50.9]])
   turn(raw,[[292,50.9],[294,52.9],[298,52.9],[300,50.9],[314,50.9],[317,53.9],[323,53.9]])
-  turn(forged,[[323,53.9],[327,49.9],[327,45.8],[324.2,43]])
-  turn(ash,[[324.2,43],[305,43],[304,44],[294,44],[271,21],[266,21]])
+  liner(d,x,y,n)
   turn(copper,[[266,21],[266,17.4],[261.6,17.4],[261.6,14.5]])
   turn(lining,[[261.6,14.5],[259,14.5],[259,0]])
   // Bearing rings are separate lathe sections, buried into the barrel.

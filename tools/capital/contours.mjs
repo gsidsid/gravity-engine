@@ -17,7 +17,7 @@ const local=(a,b)=>[(a-x)*c-(b-z)*s,(a-x)*s+(b-z)*c]
 const heights=(a,b)=>Math.round(elevation(map,x+a*c+b*s,z-a*s+b*c)-y)
 const mass=[],streets=[],pads=[],profile=[]
 const round=q=>Math.round(q*100)/100
-for(const {base,block:[a,b,u,v,h]} of structures(site,range)){
+for(const {base,block:[a,b,u,v,h]} of structures({...site,capital:undefined},range)){
  const [p,q]=local(a,b)
  if(Math.abs(p)-v>4050||q-u>1240||q+u< -4330)continue
  mass.push([p,q,v,u,base-y,base+h-y].map(round))

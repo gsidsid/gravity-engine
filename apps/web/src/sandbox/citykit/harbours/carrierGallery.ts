@@ -1,7 +1,7 @@
 import { type Yard, sides, zinc, ink, rib } from '../../urban/admiralty/works'
-import { slab, jamb, intake, rooms, legend, safety, weld, lamp, cast, screw } from '../fabric/armour'
+import { slab, jamb, intake, rooms, safety, weld, lamp, cast, screw } from '../fabric/armour'
 import { arcade } from '../fabric/transom'
-import { range, amber, antique, fennel } from './carrierStop'
+import { range, amber, antique, fennel, placard } from './carrierStop'
 import { cargoFloor } from './carrierFreight'
 
 // The old 84 m pier pitch is repeated in these haunches. Each one carries
@@ -74,6 +74,27 @@ function trunking(d:Yard,s:number) {
   }
 }
 
+// A removable intake in the end cabin. The vanes sit behind the two
+// vertical lock bars. On the arrivals side there is room for twin cells.
+function grille(d:Yard,x:number,y:number,z:number,s:number) {
+  const {box,t,mid,fine}=d
+  const n=s===1?2:1
+  const w=n===2?21.661:28.327
+  for(let j=0;j<n;j++) {
+    const q=z+(j-(n-1)*.5)*(w+1.47)
+    t.loft(rib,[[-.407,8.721,w*.5,2.471],[.407,8.721,w*.5,2.471]],[x,y,q])
+    box(ink,x-.519*s,y,q,.433,13.862,w-2.783)
+    if(!mid)continue
+    for(let i=-2;i<=2;i++)
+      box(i===-2?d.lip:weld,x-.788*s,y+i*2.494,q,.532,1.279,w-3.92)
+    for(const e of sides) {
+      const a=q+e*w*.329
+      box(d.spine,x-.961*s,y,a,.857,14.118,1.359)
+      if(fine)for(const k of sides)box(zinc,x-1.361*s,y+k*5.199,a,.347,1.538,.773)
+    }
+  }
+}
+
 // The public side is a two-storey glazed arrivals lounge. Its waiting
 // floor and projecting inspection cabin face the approach. Actual room
 // sheets remain plumb and in the same place in the three detail modes.
@@ -105,7 +126,8 @@ function lounge(d:Yard) {
   jamb(d,[u,203.482,42.17,22.182,4.991],-644.337,6.893,2.653,d.alum)
   rooms(d,u,203.429,-641.824,37.701,17.872,16,false)
   slab(d,[u,189.222,34.428,7.181,1.587],-644.182,-638.592,rib,.427,cast)
-  legend(d,'CUSTOMS',u,189.162,-638.564,30.766,4.847,lamp)
+  placard(d,'CUSTOMS',u,189.162,-638.592,30.766,4.847)
+  grille(d,u-24.4245,202.723,-674.915,1)
   box(lamp,u,215.501,-643.343,25.227,1.348,1.117)
   d.g.lamp([u,215.502,-642.569],lamp[0],3.11)
 }
@@ -139,7 +161,8 @@ function loadingBeam(d:Yard) {
   jamb(d,[c,207.1,33.823,15.781,3.711],-663.681,6.417,2.287,rib)
   rooms(d,c,207.178,f-4.037,29.879,11.657,7)
   slab(d,[c,194.219,28.435,7.877,1.473],-663.771,f,fennel,.661,cast)
-  legend(d,'LIFT',c,194.113,f+.023,21.446,5.972,lamp)
+  placard(d,'LIFT',c,194.113,f,21.446,5.972)
+  grille(d,c+19.887,203.273,-685.139,-1)
   box(amber,c,216.779,-663.13,24.821,1.639,1.31)
   d.g.lamp([c,216.781,-661.91],amber[0],3.21)
   if(mid)for(const e of sides)
