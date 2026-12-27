@@ -169,11 +169,31 @@ export function* paintOf(
       Math.max(...[a, b, c].map((p) => Math.hypot(at[p] - m[0], at[p + 1] - m[1], at[p + 2] - m[2]))),
     ]
   }
+  // Small triangles are listed by the box that holds their middle, so that only
+  // those around a place are tried. Wide ones are always tried.
   const count = index.length / 3,
     old = new Float32Array(count * 7),
-    key = Array.from({ length: count }, (_, t) => code(index[t * 3]))
-  for (let t = 0; t < count; t++)
-    old.set(side(index[t * 3] * 3, index[t * 3 + 1] * 3, index[t * 3 + 2] * 3), t * 7)
+    small = 2 * cell,
+    wides: number[] = []
+  const low = [Infinity, Infinity, Infinity],
+    high = [-Infinity, -Infinity, -Infinity]
+  for (let t = 0; t < count; t++) {
+    const one = side(index[t * 3] * 3, index[t * 3 + 1] * 3, index[t * 3 + 2] * 3)
+    old.set(one, t * 7)
+    if (one[6] > small) wides.push(t)
+    for (let k = 0; k < 3; k++) {
+      low[k] = Math.min(low[k], one[3 + k])
+      high[k] = Math.max(high[k], one[3 + k])
+    }
+  }
+  const box = (x: number, k: number) => Math.floor((x - low[k]) / small),
+    many = high.map((x, k) => box(x, k) + 1),
+    boxes: (number[] | undefined)[] = Array(many[0] * many[1] * many[2])
+  for (let t = 0; t < count; t++) {
+    if (old[t * 7 + 6] > small) continue
+    const [i, j, l] = [0, 1, 2].map((k) => box(old[t * 7 + 3 + k], k))
+    ;(boxes[(i * many[1] + j) * many[2] + l] ??= []).push(t)
+  }
   const paint = form.source.slice(),
     { place } = form,
     top = new Float64Array(samples.length),
@@ -209,17 +229,17 @@ export function* paintOf(
     // is another surface. What is met first hides the rest.
     top.fill(-3 * cell)
     first.fill(-1)
-    for (let t = 0; t < count; t++) {
+    const look = (t: number) => {
       const k = t * 7
       const facing = (old[k] * x + old[k + 1] * y + old[k + 2] * z) / size
-      if (!(facing > 0)) continue
+      if (!(facing > 0)) return
       const u = old[k + 3] - a,
         v = old[k + 4] - b,
         w = old[k + 5] - c
       const away = (u * x + v * y + w * z) / size
       const round = old[k + 6]
-      if (away - round > 3 * cell || away + round < -cell) continue
-      if (u * u + v * v + w * w - away * away > (wide + round) ** 2) continue
+      if (away - round > 3 * cell || away + round < -cell) return
+      if (u * u + v * v + w * w - away * away > (wide + round) ** 2) return
       const p = index[t * 3] * 3,
         q = index[t * 3 + 1] * 3,
         r = index[t * 3 + 2] * 3
@@ -240,12 +260,28 @@ export function* paintOf(
         first[n] = t
       }
     }
+    wides.forEach(look)
+    const [from, to] = [0, 1, 2].reduce<number[][]>(
+      ([from, to], k) => {
+        const inwards = [x, y, z][k] / size,
+          ends = corners.map((v) => at[v + k])
+        const deep = [-cell * inwards, 3 * cell * inwards]
+        from.push(Math.max(0, box(Math.min(...ends) + Math.min(...deep) - small, k)))
+        to.push(Math.min(many[k] - 1, box(Math.max(...ends) + Math.max(...deep) + small, k)))
+        return [from, to]
+      },
+      [[], []],
+    )
+    for (let i = from[0]; i <= to[0]; i++)
+      for (let j = from[1]; j <= to[1]; j++)
+        for (let l = from[2]; l <= to[2]; l++) boxes[(i * many[1] + j) * many[2] + l]?.forEach(look)
     const votes = new Map<string | number, { t: number; sum: number }>()
     for (const t of first) {
       if (t < 0) continue
-      const one = votes.get(key[t])
+      const key = code(index[t * 3]),
+        one = votes.get(key)
       if (one) one.sum++
-      else votes.set(key[t], { t, sum: 1 })
+      else votes.set(key, { t, sum: 1 })
     }
     let best = { t: -1, sum: 0 }
     for (const one of votes.values()) if (one.sum > best.sum) best = one
