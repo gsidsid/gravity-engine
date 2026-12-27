@@ -1,21 +1,60 @@
-import { smooth } from './field.ts'
+import { smooth, type LandData } from './field.ts'
+import type { reading } from './reading.ts'
 
 // How far the grass of a place has turned to straw. Land under grass is land
 // with too little water for trees, and the more it lacks, the longer grass
-// stands dead there. Thin soil holds less rain and dries out first.
+// stands dead there. Thin soil holds less rain and dries out first. In the
+// tropics the rains follow the sun, so savannas are green in their summer and
+// golden in their winter. Further off, frost takes the green out of the grass.
 
-/** Water that a place is short of for a closed wood, as `Globe::need` has it. */
-const lack = (kelvin: number, moist: number, depth: number) =>
-  Math.min(0.68, Math.max(0.3, 0.45 + 0.0115 * (kelvin - 287))) - moist + 0.35 * (0.6 - depth)
+/** Time of the year at a latitude: moisture that it adds to the mean, and how
+ * far into its summer the place is, from 1 to -1, as `summerOver` has it. The
+ * engine says the same with `Planet::season_at`. */
+export function seasonAt(latitude_deg: number, summer: number): [rains: number, summer: number] {
+  const far = Math.abs(Math.sin((latitude_deg * Math.PI) / 180))
+  return [0.14 * summer * smooth((far - 0.05) / 0.12) * (1 - smooth((far - 0.3) / 0.15)), summer]
+}
 
 /** 0 green, 1 all straw. Cold grass is olive and never quite dries. */
-export const sere = (kelvin: number, moist: number, depth: number) =>
-  smooth((lack(kelvin, moist, depth) + 0.08) / 0.32) * smooth((kelvin - 279) / 10)
+export function sere(
+  kelvin: number,
+  moist: number,
+  depth: number,
+  yearly = kelvin,
+  [rains, summer] = [0, 1],
+) {
+  // Water that it is short of for a closed wood, as `Globe::need` has it. Roots of
+  // grass are shallow and feel the rains twice as much.
+  const need = Math.min(0.68, Math.max(0.3, 0.45 + 0.0115 * (kelvin - 287)))
+  const lack = need - moist - 2 * rains * smooth(moist / 0.3) + 0.35 * (0.6 - depth)
+  const cooled = Math.max(0, kelvin - yearly) * (1 - summer)
+  return Math.max(
+    smooth((lack + 0.08) / 0.32) * smooth((kelvin - 279) / 10),
+    0.6 * smooth(cooled / 14) * smooth((284 - kelvin + cooled) / 10),
+  )
+}
+
+/** The same wherever a survey is read, on the globe. The small worlds have none. */
+export function drying(data: Pick<LandData, 'globe' | 'place' | 'summer'>) {
+  const season = seasonOf(data)
+  return (at: Pick<ReturnType<typeof reading>, 'kelvin' | 'moist' | 'depth' | 'yearly'>) => {
+    if (!data.globe) return 0
+    const kelvin = at.kelvin(),
+      yearly = at.yearly()
+    // A survey without a yearly mean reads as 200 K.
+    return sere(kelvin, at.moist(), at.depth(), yearly > 200 ? yearly : kelvin, season)
+  }
+}
+export const seasonOf = ({ globe, place, summer = 1 }: Pick<LandData, 'globe' | 'place' | 'summer'>) =>
+  globe && place ? seasonAt(place[0] / 1e6, summer) : seasonAt(90, 1)
 
 /** The same for the ground. uneven_: crowns are dry sooner and hollows later. */
 export const sereGLSL = `
-float sereAt(float kelvin,float moist,float depth,float uneven_){
-  float lack=clamp(.45+.0115*(kelvin-287.),.3,.68)-moist+.35*(.6-depth);
-  return smoothstep(-.08,.24,lack+uneven_)*smoothstep(279.,289.,kelvin);
+uniform vec2 season;
+float sereAt(float kelvin,float moist,float depth,float yearly_,float uneven_){
+  float lack=clamp(.45+.0115*(kelvin-287.),.3,.68)-moist-2.*season.x*smoothstep(0.,.3,moist)+.35*(.6-depth);
+  float cooled=max(0.,kelvin-yearly_)*(1.-season.y);
+  return max(smoothstep(-.08,.24,lack+uneven_)*smoothstep(279.,289.,kelvin),
+    .6*smoothstep(0.,14.,cooled)*smoothstep(0.,10.,284.-kelvin+cooled+20.*uneven_));
 }
 `

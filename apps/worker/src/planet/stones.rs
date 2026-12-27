@@ -5,11 +5,14 @@
 //! block in its own frame, fixed to the ground. A coarser tile leaves out
 //! stones that would be a few pixels wide there and draws the rest with fewer
 //! triangles. Each stone stands on the ground that ships touch.
-use super::{RELIEF_M, SPACING_M, World, read};
+use super::{
+    RELIEF_M, SPACING_M, World, read,
+    seracs::{self, ICE},
+};
 use gravity_contact::strike::{Isometry, Obstacle, SharedShape};
 use gravity_environment::planet::{
     Patch, Shape, Soil,
-    bedrock::{P, Rock, child, dot, unit},
+    bedrock::{Key, P, Rock, child, dot, unit},
     mesh::{Block, EVEN, Grid, Mesh, Sample, UPRIGHT, Vertex, mesh},
     rubble::{Ground, Lie, Nest, Rest, Rubble, Stone},
     skin::{self, Air, Make, Place, Weather, add, bare, blend, clamp, piece, rise},
@@ -26,6 +29,8 @@ const LARGEST_M: f64 = 9.;
 
 pub(super) struct Field {
     rubble: Rubble,
+    /// Names the ice towers of this site.
+    lot: Key,
     nest: Nest,
     /// Constants of the surface, for each of the three rocks and for lava.
     paints: [(u32, Make, Weather); 4],
@@ -36,7 +41,9 @@ pub(super) struct Field {
 /// Place of basalt after the rocks of the land. Stones on lava are pieces of it.
 const LAVA: usize = 3;
 fn made_of(rock: usize, soil: &Soil, key: u32) -> usize {
-    if soil.lava > 0.1 + 0.3 * skin::draw(key, 41) {
+    if rock == ICE {
+        ICE
+    } else if soil.lava > 0.1 + 0.3 * skin::draw(key, 41) {
         LAVA
     } else {
         rock
@@ -55,6 +62,25 @@ impl<'a> Land<'a> {
             patch,
             buried: (w.planet.definition().climate.humidity / 0.3).clamp(0.25, 1.),
         }
+    }
+    /// Share of glacier ice, 0 to 1.
+    fn ice(&self, x: f64, z: f64) -> f64 {
+        self.patch
+            .relief(SPACING_M, RELIEF_M)
+            .and_then(|r| r.stand(x, z))
+            .map_or(0., |s| {
+                if s.site.is_some() || s.height_m <= 0. {
+                    return 0.;
+                }
+                s.soil.ice
+            })
+    }
+    /// Loose stones and ice towers with their middle in a rectangle.
+    fn lying(&self, f: &mut Field, low: [f64; 2], high: [f64; 2], least: f64) -> Vec<Stone> {
+        let mut all = f.rubble.lying(&mut f.nest, self, low, high, least);
+        let ice = |x, z| self.ice(x, z);
+        all.extend(seracs::standing(f.lot, self, ice, low, high, least));
+        all
     }
     /// Height of the drawn 8 m triangles and the way they face.
     fn broad(&self, x: f64, z: f64) -> (f64, P) {
@@ -203,7 +229,7 @@ pub fn rocks(input: &str) -> Result<String, String> {
     let patch = w.land.as_ref().ok_or("no ground mesh at sea")?;
     let a = air(&w, patch)?;
     Ok(serde_json::json!({
-        "names": beds(&w).iter().map(|b| b.0).chain(["basalt"]).collect::<Vec<_>>(),
+        "names": beds(&w).iter().map(|b| b.0).chain(["basalt", "ice"]).collect::<Vec<_>>(),
         "air": {
             "pressure_pa": a.pressure_pa, "oxygen": a.oxygen, "liquid_m_y": a.liquid_m_y,
             "dust": a.dust, "dust_tone": a.dust_tone, "life": a.life,
@@ -260,6 +286,7 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
     });
     Ok(Field {
         rubble: Rubble::new(lot, &beds.map(|b| b.1), LARGEST_M),
+        lot,
         nest: Nest::default(),
         paints,
         tones,
@@ -270,7 +297,9 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
 /// Larger stones get more cells, though not in proportion.
 fn shape(stone: &Stone, least: f64) -> (Mesh, f64, f64) {
     let wide = 2. * stone.half;
-    let across = 2.2 * (wide / least).max(1.).powf(0.6);
+    // An ice tower gets no more of them than the widest rock, so that a ship can
+    // meet it without a pause.
+    let across = 2.2 * (wide.min(LARGEST_M) / least).max(1.).powf(0.6);
     let cell_m = wide / across;
     let half = (stone.reach() / cell_m).ceil() as i32;
     let size = f64::from(half) * cell_m;
@@ -522,17 +551,12 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
     if nest.is_none() {
         *nest = Some(field(&w, patch)?);
     }
-    let Some(Field {
-        rubble,
-        nest,
-        paints,
-        ..
-    }) = nest.as_mut()
-    else {
+    let Some(field) = nest.as_mut() else {
         return Err("no loose rock".into());
     };
     let least = LEAST_M * f64::from(1_u32 << level);
-    let mut found = rubble.lying(nest, &land, low, low.map(|v| v + size), least);
+    let mut found = land.lying(field, low, low.map(|v| v + size), least);
+    let paints = &field.paints;
     if found.len() > usize::from(u16::MAX) {
         return Err("too many stones".into());
     }
@@ -583,7 +607,10 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
             |t| t.iter().any(|&q| over(q) > deep),
             |v, q| {
                 let h = over(q);
-                let rock = &paints[made];
+                // The browser paints ice by itself.
+                let Some(rock) = paints.get(made) else {
+                    return [205, 222, 234, 150];
+                };
                 colour(
                     rock,
                     stone,
@@ -699,7 +726,7 @@ pub(super) fn boulders(
     let near = |c: &[f64; 3]| (c[0] - at[0]).hypot(c[1] - at[1]) < reach + c[2];
     let round = |s: &Stone| [s.centre[0], s.centre[2], s.half];
     // The middle of a rock may lie outside, with its side within reach.
-    let far = reach + LARGEST_M / 2.;
+    let far = reach + LARGEST_M.max(seracs::WIDEST_M) / 2.;
     let found = around(w, at.map(|v| v - far), at.map(|v| v + far), least)?;
     Ok(found.iter().map(round).filter(near).collect())
 }
@@ -713,10 +740,10 @@ fn around(w: &World, low: [f64; 2], high: [f64; 2], least: f64) -> Result<Vec<St
     if nest.is_none() {
         *nest = Some(field(w, patch)?);
     }
-    let Some(Field { rubble, nest, .. }) = nest.as_mut() else {
+    let Some(field) = nest.as_mut() else {
         return Ok(vec![]);
     };
-    Ok(rubble.lying(nest, &land, low, high, least))
+    Ok(land.lying(field, low, high, least))
 }
 
 #[cfg(test)]
@@ -835,5 +862,58 @@ mod tests {
             }
             assert!(count > 20, "{theme} {seed}: only {count} stones");
         }
+    }
+
+    /// A glacier that drops off its plateau.
+    const GLACIER: &str =
+        r#"{"theme":"ice","seed":2026,"port":false,"globe":true,"place":[67317600,21787800]}"#;
+    fn towers(low: [f64; 2], side: f64, least: f64) -> Vec<Stone> {
+        let w = read(GLACIER).unwrap();
+        let mut found = around(&w, low, low.map(|v| v + side), least).unwrap();
+        found.retain(|s| s.rock == ICE);
+        found.sort_by_key(|s| s.key);
+        found
+    }
+    #[test]
+    fn an_icefall_stands_in_towers_that_are_rooted() {
+        let all = towers([-200., 1600.], 300., 4.);
+        assert!(all.len() > 200, "{}", all.len());
+        let w = read(GLACIER).unwrap();
+        let land = Land::new(&w, w.land.as_ref().unwrap());
+        let mut high = 0_f64;
+        for s in &all {
+            let ground = land.height(s.centre[0], s.centre[2]);
+            high = high.max(s.centre[1] + 0.8 * s.half - ground);
+            assert!(s.centre[1] - 0.7 * s.half < ground, "a tower floats");
+            assert!(2. * s.half <= seracs::WIDEST_M);
+        }
+        assert!(high > 6., "{high}");
+        // Level ice stays whole.
+        for s in towers([-1200., -400.], 400., 1.) {
+            let up = land.broad(s.centre[0], s.centre[2]).1;
+            assert!(up[0].hypot(up[2]) / up[1] > 0.24);
+        }
+    }
+    #[test]
+    fn every_tile_finds_the_same_towers() {
+        let whole = towers([-128., 1664.], 128., 3.);
+        let mut parts: Vec<_> = (0..64)
+            .flat_map(|k| {
+                let at = [k % 8, k / 8].map(|v| f64::from(v) * 16.);
+                towers([at[0] - 128., at[1] + 1664.], 16., 3.)
+            })
+            .collect();
+        parts.sort_by_key(|s| s.key);
+        let keys = |v: &[Stone]| v.iter().map(|s| s.key).collect::<Vec<_>>();
+        assert!(whole.len() > 50);
+        assert_eq!(keys(&whole), keys(&parts));
+    }
+    #[test]
+    fn a_ship_meets_the_tower_that_is_drawn() {
+        let tower = towers([-128., 1664.], 128., 16.).remove(0);
+        let start = std::time::Instant::now();
+        let hull = Lump(tower).obstacle();
+        println!("a wide tower is solid after {:?}", start.elapsed());
+        assert!(hull.is_ok());
     }
 }

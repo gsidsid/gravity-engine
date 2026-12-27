@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bend, curve, fall } from './curve.ts'
 import { globe, goTo, older } from '../simulation/body.ts'
-import { besideCoarser, coarsened, corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
+import { besideCoarser, coarsened, corners, decode, cell, detail, quads, skirt, stepped, tileIndices, top, woodland } from './tile.ts'
 import { elevation } from './field.ts'
 
 const side = quads + 1
@@ -208,4 +208,35 @@ test('corners know whether a coarser tile touches them', () => {
   assert.equal(besideCoarser([{ level: 0, x: 0, z: 0 }, { level: 2, x: -1, z: -1 }]).get('0:0:0'), true)
   // New ground starts as the coarse tile that it replaces.
   assert.ok([...besideCoarser(fine, [{ level: 1, x: 0, z: 0 }]).values()].every(Boolean))
+})
+
+test('ground that still loads never meets ground two levels coarser', () => {
+  const key = (level, x, z) => ({ level, x, z })
+  const four = (level, x, z) => [0, 1, 2, 3].map((k) => key(level, 2 * x + (k & 1), 2 * z + (k >> 1)))
+  // One quarter of a wide tile is down to the finest level, beside one that is not.
+  const tiles = [key(3, 1, 0), key(3, 0, 1), key(3, 1, 1), key(2, 0, 0), key(2, 0, 1), key(2, 1, 1), ...four(0, 3, 0), ...[0, 1, 3].flatMap((k) => four(1, 1, 0).filter((_, i) => i === (k === 1 ? 2 : k)))]
+  const out = stepped(tiles, key)
+  const drawn = new Set(out.map((t) => `${t.level}:${t.x}:${t.z}`))
+  for (const t of out)
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1]])
+      for (let up = 2; up < 4; up++) assert.ok(!drawn.has(`${t.level + up}:${(t.x + dx) >> up}:${(t.z + dz) >> up}`))
+  // It covers the same land once.
+  assert.equal(out.reduce((sum, t) => sum + 4 ** t.level, 0), 4 * 4 ** 3)
+  // Without the coarser tile the fine one stays.
+  assert.equal(stepped(tiles, () => undefined).length, tiles.length)
+})
+
+test('ground that is all there keeps its detail', () => {
+  for (const [ex, up, ez] of [[0, 20, 0], [700, 450, -300], [-3210, 2500, 1999], [90, 6000, 5]]) {
+    const out = []
+    const visit = (level, x, z) => {
+      const size = quads * cell * 2 ** level
+      const gap = (v, a) => Math.max(a - v, v - a - size, 0)
+      if (level > 0 && Math.hypot(gap(ex, x * size), up, gap(ez, z * size)) / size < detail)
+        for (let k = 0; k < 4; k++) visit(level - 1, 2 * x + (k & 1), 2 * z + (k >> 1))
+      else out.push({ level, x, z })
+    }
+    for (let k = 0; k < 4; k++) visit(top, (k & 1) - 1, (k >> 1) - 1)
+    assert.equal(stepped(out, (level, x, z) => ({ level, x, z })).length, out.length)
+  }
 })

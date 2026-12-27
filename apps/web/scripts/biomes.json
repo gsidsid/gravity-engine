@@ -21,8 +21,8 @@
   {"name": "tundra-1-air", "flight": "ice", "land": "WetTundra 1", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
   {"name": "tundra-2-ground", "flight": "ice", "land": "DryTundra 1", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
   {"name": "tundra-2-air", "flight": "ice", "land": "DryTundra 1", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
-  {"name": "arctic-1-ground", "flight": "ice", "land": "Glacier 1", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
-  {"name": "arctic-1-air", "flight": "ice", "land": "Glacier 1", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
+  {"name": "arctic-1-ground", "flight": "ice", "land": "Glacier 4", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
+  {"name": "arctic-1-air", "flight": "ice", "land": "Glacier 4", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
   {"name": "arctic-2-ground", "flight": "ice", "land": "SnowField 1", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
   {"name": "arctic-2-air", "flight": "ice", "land": "SnowField 1", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
   {"name": "grassland-1-ground", "flight": "meadow", "land": "Prairie 1", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
@@ -42,5 +42,9 @@
   {"name": "coast-2-ground", "flight": "meadow", "land": "Shore 2", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
   {"name": "coast-2-air", "flight": "meadow", "land": "Shore 2", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
   {"name": "coast-3-ground", "flight": "meadow", "land": "Shore 3", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
-  {"name": "coast-3-air", "flight": "meadow", "land": "Shore 3", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "sea": 12, "wait": 4}
+  {"name": "coast-3-air", "flight": "meadow", "land": "Shore 3", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
+  {"name": "volcanic-1-ground", "flight": "badlands", "land": "LavaField 1", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
+  {"name": "volcanic-1-air", "flight": "badlands", "land": "LavaField 1", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
+  {"name": "volcanic-2-ground", "flight": "alpine", "land": "AshField 1", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
+  {"name": "volcanic-2-air", "flight": "alpine", "land": "AshField 1", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4}
 ]

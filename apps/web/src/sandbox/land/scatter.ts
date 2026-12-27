@@ -4,7 +4,7 @@ import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { plots, type Plot } from '../simulation/stations.ts'
 import { frost } from './frost.ts'
 import { reading } from './reading.ts'
-import { sere } from './sere.ts'
+import { drying } from './sere.ts'
 import {
   barren,
   beach,
@@ -421,6 +421,7 @@ export function undergrowth(data: LandData, dead = true) {
   const { theme, seed, sea = -Infinity } = data
   const noise = lattice(seed + 539),
     read = reading(data),
+    strawy = drying(data),
     frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const floor = floored(data)
@@ -440,7 +441,7 @@ export function undergrowth(data: LandData, dead = true) {
     )
     const dry = parched(data, read.moist())
     if (dry && !dead) return list
-    const straw = data.globe ? sere(read.kelvin(), read.moist(), read.depth()) : 0
+    const straw = strawy(read)
     const density = life * (1 - clamp(read.rock())) * (1 - read.cover(6)) * (dry ? 0.021 : 0.098)
     const count = Math.min(100, Math.floor(rand() + bedSide * bedSide * density))
     for (let q = 0; q < count; q++) {
@@ -548,6 +549,7 @@ export function* castingCrowns(
 // seed, separate from the survey grid and the camera's active window.
 function banks(data: LandData) {
   const read = reading(data)
+  const strawy = drying(data)
   const frosted = frost(data)
   const land = (x: number, z: number) => elevation(data, x, z)
   const field = lattice(data.seed ^ 0xa381)
@@ -577,7 +579,7 @@ function banks(data: LandData) {
         if (seeded(data.seed, east, south) < Math.max(barren(data, east, south, read.cover(7)), frosted(read, land, east, south))) continue
         const height = (0.184 + 0.386 * density) * (0.72 + 0.588 * seed())
         // The shader reads how dry it stands from the fraction of its kind.
-        const straw = data.globe ? 0.4 * sere(read.kelvin(), read.moist(), read.depth()) : 0
+        const straw = 0.4 * strawy(read)
         list.push(east, h, south, height, read.at.s, read.at.t, seed(), (seed() < 0.34 ? 9 : 8) + straw)
       }
   }

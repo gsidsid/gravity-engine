@@ -56,7 +56,7 @@ impl Coast {
         let bed = 1. - of(0x25e6_9d13, 260.).abs() / 0.045;
         let row = of(0x41d7_6b99, 70.) + 0.5 * of(0x5cc2_0e35, 26.);
         // Steep land has no room for dunes.
-        let dunes = 7. * bay * (1. - quiet) * (1. - ramp(slope, 0.05, 0.14));
+        let dunes = 7. * bay * (1. - quiet) * (1. - ramp(fall, 0.05, 0.14));
         Self {
             cliff_m: CLIFF_M * cliff * tall.clamp(0.25, 1.),
             foot_m: 0.6 + 3.4 * ramp(ragged, -0.45, 0.45),
