@@ -54,7 +54,7 @@ function range(d:Yard){
   }
   slab(d,[0,31.65,83.4,12.73,[2.51,2.51,.61,.61]],141.55,149.82,green,.53,d.lip)
   jamb(d,[0,31.68,82.47,11.78,[2.46,2.46,.59,.59]],149.49,.83,.53,bronze)
-  sign(d,'RANGE',-.16,32.37,149.82,43.67,7.41,bone,true)
+  sign(d,'RANGE',-.16,32.53,149.82,43.67,6.94,bone,true)
   sign(d,'FLIGHT OPERATIONS',0,27.83,149.82,31.16,1.51,jade)
   for(const s of sides) {
     // Paired reliefs side by side give the sign its silhouette at dusk.

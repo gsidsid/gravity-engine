@@ -17,7 +17,7 @@ export function awning(d:Yard,side:number){
     const h=ice?14.253:dry?13.671:13.185
     const foot=11.266
     pad(d,x,centre,w,depth,foot,h-.15,1.17,d.spine,.144)
-    slab(d,[x,(foot+h)*.5,w-.344,h-foot,.448],nose-2.44,nose+.174,dry?d.hull:ice?d.alum:patina,.124,d.lip)
+    slab(d,[x,(foot+h)*.5+.017,w-.344,h-foot-.017,.448],nose-2.44,nose+.174,dry?d.hull:ice?d.alum:patina,.124,d.lip)
     box(ink,x,11.626,nose+.184,w-1.47,.244,.143)
     for(let i=0;i<n;i++){
       const q=side*(a+w*(i+.5)/n)
