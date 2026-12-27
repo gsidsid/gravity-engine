@@ -1,14 +1,17 @@
 /** Ice on a liquid: plates that drift, press and part. Where two of them press
  * together the rim breaks and slabs pile up into a ridge. Where they part a lead
  * opens, and a thin dark skin grows on it. Needs `hash`, `value`, `saturate`,
- * the uniform `ice` and the way of the wind. Lengths are metres. */
+ * `iced`, the uniform `ice` and the way of the wind. Lengths are metres. */
 export const iceGLSL = `
 struct Floe{float depth;float id;vec2 inward;float pair;float gap;};
+// Waves and neighbours wear the corners off a floe that has room to turn. In
+// widths of a floe.
+float worn_=0.;
 // Distance inside the nearest edge, a number for the floe, the way from that
 // edge into the floe, and a number that both floes at the edge share.
 Floe floeAt(vec2 p,float size,float gap){
   vec2 q=p/size,c=floor(q),f=q-c,near=vec2(0.),home=vec2(0.);
-  float best=9.;
+  float best=9.,rim=9.;
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     vec2 g=vec2(x,y),h=vec2(hash(c+g),hash(c+g+71.7)),r=g+.12+.76*h-f;
     float d=dot(r,r);
@@ -21,14 +24,20 @@ Floe floeAt(vec2 p,float size,float gap){
     vec2 n=normalize(d);
     float e=dot(.5*(near+r),n);
     if(e<o.depth){o.depth=e;o.inward=-n;o.pair=hash(floor(2.*c+home+g)+5.3);}
+    float h=max(worn_-abs(rim-e),0.);
+    rim=min(rim,e)-(worn_>0.?.25*h*h/worn_:0.);
   }
-  o.depth*=size;
+  o.depth=min(o.depth,rim)*size;
   return o;
 }
 vec2 torn(vec2 p){
   return p+vec2(value(p*.09),value(p*.09+31.))*7.+vec2(value(p*.7),value(p*.7+31.))*.9+vec2(value(p*3.1),value(p*3.1+31.))*.22;
 }
-float density(vec2 p){return saturate(ice.x+.5*(value(p*.0031)-.5)*(1.-ice.x)*4.*ice.x);}
+// Wind and currents tear the edge of the pack into tongues and lone fields.
+float density(vec2 p){
+  float x=iced(p),far=value(p*.00031+vec2(value(p*.00083),value(p*.00083+31.))*1.4)-.5;
+  return saturate(x+(1.5*far+.5*(value(p*.0031)-.5))*(1.-x)*4.*x);
+}
 // The large plates. Close pack is pressed at some borders and open at others.
 Floe plateAt(vec2 p,float dense){
   Floe o=floeAt(torn(p)+14.*vec2(value(p*.021),value(p*.021+57.)),190.,0.);
@@ -55,14 +64,15 @@ vec2 iceAt(vec2 p,Floe plate,float dense){
   // Some plates are whole, others have broken up into pieces of any size.
   if(a.y>mix(.42,.93,smoothstep(.75,.97,dense))){
     Floe b=floeAt(bent,a.y>.75?27.:58.,0.);
-    a=vec2(min(a.x,b.depth-(a.y>.75?gap*.7:gap)),b.id);
+    float e=b.depth-(a.y>.75?gap*.7:gap),k=max(.01,(a.y>.75?16.:34.)*worn_),m=max(k-abs(a.x-e),0.);
+    a=vec2(min(a.x,e)-.25*m*m/k,b.id);
   }
   if(a.x<0.&&dense>.08){
     Floe b=floeAt(bent*mat2(.8,.6,-.6,.8),6.5,0.);
     b.depth-=mix(2.2,.12,dense);
     // Wide leads are young, and few pieces have drifted into them.
-    if(b.id>mix(dense,.22,smoothstep(8.,26.,plate.gap)*smoothstep(.7,.85,dense)))b.depth=-1.;
-    a=vec2(b.depth,b.id+2.);
+    if(b.id>mix(1.087*(dense-.08),.22,smoothstep(8.,26.,plate.gap)*smoothstep(.7,.85,dense)))b.depth=-9.;
+    a=b.depth>a.x?vec2(b.depth,b.id+2.):a;
   }
   return a;
 }
@@ -107,12 +117,16 @@ float drift(vec2 p,vec2 down,float px){
   float a=value(w*vec2(.05,.13)+3.),b=value(w*vec2(.23,.7)+2.*a),h=.34*a+.2*b;
   float k=b*3.6;
   h+=.05*(floor(k)+smoothstep(0.,.45,fract(k))-k)*(1.-smoothstep(.2,.6,px));
+  // Ice that broke once and froze together again is full of lumps.
+  float broken=smoothstep(.48,.74,value(p*.037+9.))*(1.-smoothstep(.4,1.4,px));
+  if(broken>0.)h+=broken*(.42*value(p*.71)+.2*value(p*1.9+4.));
   if(px<.3)h+=.045*value(w*vec2(1.1,3.4)+3.*b)*(1.-smoothstep(.1,.3,px));
   return h;
 }
 Pack seeIce(vec2 chart,vec3 v,vec3 toSun,vec2 down,float pixel){
   Pack o=Pack(0.,vec3(0.,1.,0.),vec3(0.),.9,1.,1.,0.);
-  float dense=density(chart),board=ice.y*.13,up=max(.05,v.y);
+  float dense=density(chart),board=ice.w*.13,up=max(.05,v.y);
+  worn_=.42*(1.-smoothstep(.35,.9,dense));
   Floe plate=plateAt(chart,dense);
   float force=pressed(chart,plate,dense);
   // Ridges first: slabs stand up to two metres above the ice beside them.
@@ -154,11 +168,14 @@ Pack seeIce(vec2 chart,vec3 v,vec3 toSun,vec2 down,float pixel){
     }
   }
   vec2 floe=iceAt(at,plate,dense),foot=iceAt(chart,plate,dense);
+  // How the depth grows on the surface, from the pixels beside this one.
+  vec2 ax=dFdx(at),ay=dFdy(at),inward=vec2(ay.y*dFdx(floe.x)-ax.y*dFdy(floe.x),ax.x*dFdy(floe.x)-ay.x*dFdx(floe.x))/max(1e-9,abs(ax.x*ay.y-ax.y*ay.x))*sign(ax.x*ay.y-ax.y*ay.x);
+  inward/=max(1.,length(inward));
   float soft=max(.02,.7*pixel),on=smoothstep(-soft,soft,floe.x),wall=smoothstep(-soft,soft,foot.x)*(1.-on);
-  o.under=saturate(1.+foot.x/(1.2*ice.y+.2));
+  o.under=saturate(1.+foot.x/min(1.2*ice.w+.2,1.2));
   bool small=floe.y>1.5;
   float cloud=value(at*.9);
-  vec3 bare=mix(vec3(.16,.37,.44),vec3(.44,.60,.65),saturate(ice.y*.4+.4*cloud));
+  vec3 bare=mix(vec3(.16,.37,.44),vec3(.44,.60,.65),saturate(ice.w*.4+.4*cloud));
   if(max(on,wall)<=.5){
     // On still water a skin grows, dark while it is thin and grey later. It
     // cracks and slides over itself in fingers.
@@ -175,12 +192,21 @@ Pack seeIce(vec2 chart,vec3 v,vec3 toSun,vec2 down,float pixel){
   }
   o.on=1.;
   if(on<=.5){
-    // The wall: clear blue ice, dark where the water wets it.
-    o.n=normalize(vec3(v.x,.35,v.z));o.tone=bare*vec3(.62,.86,.95);o.rough=.22;o.ao=.75;
+    // The side: snow above, and below it clear ice that the water has worn and
+    // still wets.
+    float tall=saturate(foot.x/max(.001,foot.x-floe.x)),lump=value(at*2.1+7.)-.5,small_=value(vec2(at.x+at.y,at.x-at.y)*4.7)-.5;
+    float white_=smoothstep(.42,.58,tall+.45*lump+.2*small_*(1.-smoothstep(.1,.4,pixel)));
+    o.n=normalize(vec3(v.x,.35+.5*tall*tall,v.z)+vec3(lump+small_,0.,small_-lump)*.7);
+    o.tone=mix(bare*vec3(.55,.76,.82)*(.6+.5*tall),vec3(.60,.64,.67),white_);
+    o.rough=mix(.24,.85,white_);o.ao=mix(.55,.95,tall);
     return o;
   }
   float e=max(.05,pixel),h=drift(at,down,pixel);
   vec2 lean=vec2(drift(at+vec2(e,0.),down,pixel)-h,drift(at+vec2(0.,e),down,pixel)-h)/e;
+  // Floes that rub against each other push up a rim of slush.
+  float rub=(small?.12:.3)*(.3+value(at*.33))*(1.-smoothstep(.3,1.2,pixel))*(1.-.7*smoothstep(.8,1.,dense)),out_=floe.x-(small?.25:.7);
+  float rim=rub*exp(-out_*out_/(small?.05:.5));
+  lean-=inward*rim*2.*out_/(small?.05:.5);h+=.6*rim;
   // Where the wind has swept it the ice shows, blue and scratched. Rims are wet.
   float lies=h+.12*floe.y*(small?0.:1.)-.17-.05*value(at*.6);
   float snow=smoothstep(-.02,.05,lies)*smoothstep(.02,small?.22:.38,floe.x+.3*(value(at*2.3)-.5));

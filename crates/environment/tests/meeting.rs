@@ -185,6 +185,8 @@ impl World {
             medium: None,
             globe: None,
             places: vec![],
+            seasons: None,
+            veil: None,
         }
         .build()
         .unwrap()
@@ -436,7 +438,7 @@ fn a_place_with_every_landform_has_the_same_bits_in_any_order() {
     }
     // The same on every machine. A change here moves every stored world that
     // has these landforms.
-    assert_eq!(digest, 17_631_913_433_858_091_106);
+    assert_eq!(digest, 5_969_078_600_837_610_986);
 }
 
 /// A planet remembers land between questions about its weather. Neither that

@@ -3,14 +3,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bend, curve, fall } from './curve.ts'
 import { globe, goTo, older } from '../simulation/body.ts'
-import { besideCoarser, coarsened, corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
+import { besideCoarser, coarsened, corners, decode, cell, detail, quads, skirt, stepped, tileIndices, top, woodland } from './tile.ts'
 import { elevation } from './field.ts'
 
 const side = quads + 1
 /** A tile as the contact lattice sends it, for a plane that rises to the east. */
 function packed(rise = 1) {
   const n = side * side
-  const bytes = new Uint8Array(12 + 32 * n),
+  const bytes = new Uint8Array(12 + 36 * n),
     view = new DataView(bytes.buffer)
   view.setUint32(0, n, true)
   view.setFloat32(4, 100, true)
@@ -20,7 +20,7 @@ function packed(rise = 1) {
     bytes[12 + 8 * n + 8 * k + 1] = 255
     view.setInt8(12 + 4 * n + 4 * k + 3, (k % side) - 32)
     bytes[12 + 20 * n + 4 * k + 2] = k % 251
-    for (let c = 0; c < 8; c++) bytes[12 + 24 * n + 8 * k + c] = 10 * c + (k % 7)
+    for (let c = 0; c < 12; c++) bytes[12 + 24 * n + 12 * k + c] = 10 * c + (k % 7)
   }
   return bytes
 }
@@ -52,7 +52,7 @@ test('a tile keeps the contact heights and hangs its skirt below them', () => {
   for (let k = side * side; k < corners; k++) assert.ok(d.position[3 * k + 1] >= d.low - 1e-3)
   assert.equal(d.climate[3], 127)
   assert.deepEqual([d.crest[0], d.crest[side - 1], d.crest.length], [-32, 32, side * side])
-  assert.deepEqual([d.shape[2], d.shape[4 * 9 + 2], d.shape.length], [0, 9, 4 * side * side])
+  assert.deepEqual([d.shape[2], d.shape[4 * 9 + 2], d.shape.length], [0, 9, 4 * corners])
   assert.deepEqual([...d.earth.slice(4 * 9, 4 * 10)], [2, 12, 22, 32])
   assert.deepEqual([...d.state.slice(4 * 9, 4 * 10)], [42, 52, 62, 72])
   assert.throws(() => decode(packed().subarray(0, 100), key, () => 0))
@@ -102,7 +102,8 @@ test('trees keep off steep ground, high ground and graded sites', () => {
 
 test('woods close over their share of the land and leave the rest open', () => {
   const woods = woodland({ theme: 'meadow', seed: 7 })
-  for (const share of [0.1, 0.3, 0.6]) {
+  // Fire and grazing keep land open that has water for few trees.
+  for (const [share, left] of [[0.1, 0.02], [0.3, 0.3], [0.6, 0.6]]) {
     let dense = 0,
       thin = 0
     for (let j = 0; j < 100; j++)
@@ -111,7 +112,7 @@ test('woods close over their share of the land and leave the rest open', () => {
         if (w > 0.8) dense++
         else if (w > 0.2) thin++
       }
-    assert.ok(Math.abs((dense + thin / 2) / 1e4 - share) < 0.07, `${dense} and ${thin} for ${share}`)
+    assert.ok(Math.abs((dense + thin / 2) / 1e4 - left) < 0.07, `${dense} and ${thin} for ${share}`)
     assert.ok(thin < 1.1 * dense + 300, `${thin} thin places by ${dense} dense ones`)
   }
   assert.equal(woods(97, 97, 300, 1, 0.5, 0, 0.02), 0)
@@ -132,17 +133,18 @@ test('what grows asks the even grid, not a far vertex of the survey', () => {
   const axis = Float64Array.of(-100, 0, 100)
   const vertices = Float32Array.from({ length: 36 }, (_, k) => [50, 0.2, 1, 290][k % 4])
   const biomes = Float32Array.from({ length: 72 }, (_, k) => Number(k % 8 === 7))
-  const ground = [102, 0, 160, 0, 0, 255, 0, 0, 0, 0, 0, 0, 51, 0, 0, 0, 255, 0, 0, 0]
+  const ground = [102, 0, 160, 0, 0, 255, 0, 0, 0, 0, 0, 0, 51, 0, 0, 0, 255, 0, 0, 0, 102, 0, 0, 51]
   const seat = {
     step: 16,
     heights: new Float32Array(25).fill(10),
-    cover: Uint8Array.from({ length: 500 }, (_, k) => ground[k % 20]),
+    cover: Uint8Array.from({ length: 600 }, (_, k) => ground[k % 24]),
   }
   const read = reading({ theme: 'alpine', seed: 1, axis, vertices, biomes, seat })
   assert.ok(read.go(5, -9))
   assert.deepEqual([read.moist(), read.rock(), read.kelvin()], [0.4, 0, 280])
   assert.deepEqual([read.cover(1), read.cover(7)], [1, 0])
   assert.deepEqual([read.iron(), read.depth(), read.pan(), read.yearly()], [0.2, 0, 1, 200])
+  assert.deepEqual([read.lava(), read.heat()], [0.4, 0.2])
   assert.ok(read.go(60, 0))
   assert.deepEqual([read.rock(), read.cover(1), read.cover(7)], [1, 0, 1])
   // Beyond the survey its rim is read, not the place that was asked before.
@@ -207,4 +209,35 @@ test('corners know whether a coarser tile touches them', () => {
   assert.equal(besideCoarser([{ level: 0, x: 0, z: 0 }, { level: 2, x: -1, z: -1 }]).get('0:0:0'), true)
   // New ground starts as the coarse tile that it replaces.
   assert.ok([...besideCoarser(fine, [{ level: 1, x: 0, z: 0 }]).values()].every(Boolean))
+})
+
+test('ground that still loads never meets ground two levels coarser', () => {
+  const key = (level, x, z) => ({ level, x, z })
+  const four = (level, x, z) => [0, 1, 2, 3].map((k) => key(level, 2 * x + (k & 1), 2 * z + (k >> 1)))
+  // One quarter of a wide tile is down to the finest level, beside one that is not.
+  const tiles = [key(3, 1, 0), key(3, 0, 1), key(3, 1, 1), key(2, 0, 0), key(2, 0, 1), key(2, 1, 1), ...four(0, 3, 0), ...[0, 1, 3].flatMap((k) => four(1, 1, 0).filter((_, i) => i === (k === 1 ? 2 : k)))]
+  const out = stepped(tiles, key)
+  const drawn = new Set(out.map((t) => `${t.level}:${t.x}:${t.z}`))
+  for (const t of out)
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1]])
+      for (let up = 2; up < 4; up++) assert.ok(!drawn.has(`${t.level + up}:${(t.x + dx) >> up}:${(t.z + dz) >> up}`))
+  // It covers the same land once.
+  assert.equal(out.reduce((sum, t) => sum + 4 ** t.level, 0), 4 * 4 ** 3)
+  // Without the coarser tile the fine one stays.
+  assert.equal(stepped(tiles, () => undefined).length, tiles.length)
+})
+
+test('ground that is all there keeps its detail', () => {
+  for (const [ex, up, ez] of [[0, 20, 0], [700, 450, -300], [-3210, 2500, 1999], [90, 6000, 5]]) {
+    const out = []
+    const visit = (level, x, z) => {
+      const size = quads * cell * 2 ** level
+      const gap = (v, a) => Math.max(a - v, v - a - size, 0)
+      if (level > 0 && Math.hypot(gap(ex, x * size), up, gap(ez, z * size)) / size < detail)
+        for (let k = 0; k < 4; k++) visit(level - 1, 2 * x + (k & 1), 2 * z + (k >> 1))
+      else out.push({ level, x, z })
+    }
+    for (let k = 0; k < 4; k++) visit(top, (k & 1) - 1, (k >> 1) - 1)
+    assert.equal(stepped(out, (level, x, z) => ({ level, x, z })).length, out.length)
+  }
 })

@@ -1,4 +1,5 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Node } from '@babylonjs/core/node'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -56,16 +57,32 @@ function bringOut(mesh: Mesh, node: TransformNode) {
   }
 }
 
+/** Starts the shaders of a few meshes, and more of them each time it is asked
+ * once those are done. True when all can be drawn. Dozens at once keep the
+ * graphics process busy for seconds, in which no picture comes. */
+export function warm(meshes: readonly AbstractMesh[], few = 3) {
+  const open = new Set<string>()
+  for (const mesh of meshes) {
+    if (!mesh.subMeshes?.length || mesh.isReady(true)) continue
+    // Copies have shaders of their own.
+    open.add(`${mesh.material?.uniqueId} ${mesh.hasThinInstances}`)
+    if (open.size >= few) break
+  }
+  return !open.size
+}
+
 /** A graphics driver finishes a shader when something is first drawn with it.
  * Showing a whole port at once makes it do all of them in one frame. This draws
  * one hidden mesh for each shader as a speck, one in each frame, so that nothing
- * is new once the node is shown. Every `yield` must last until the next frame. */
-export function* rehearse(node: TransformNode): Slices<void> {
+ * is new once the node is shown. What is still built under `except` is left out.
+ * Every `yield` must last until the next frame. */
+export function* rehearse(node: TransformNode, except?: TransformNode): Slices<void> {
   const scene = node.getScene()
   const known = new Set<Effect>()
   const stars: Mesh[] = [],
     cast: Mesh[] = []
   for (const mesh of node.getChildMeshes<Mesh>()) {
+    if (except && mesh.isDescendantOf(except)) continue
     if (!mesh.material || !mesh.getTotalVertices()) continue
     if (mesh.isVisible) cast.push(mesh)
     // Some only cast shadows, and no camera ever sees them. One that can't be made

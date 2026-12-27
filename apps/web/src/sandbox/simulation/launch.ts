@@ -10,7 +10,7 @@ export function launchParameters(query:string,vehicle?:Setup['vehicle']){
  const value=url.get('seed'),counted=!!value&&/^\d{1,10}$/.test(value)
  // Wild flights land on the one planet with every climate. `globe=0`, or an old
  // address with a seed, lands on the small world that a flight had before.
- const older=url.get('globe')==='0'||counted&&url.get('globe')!=='1'
+ const older=!!siteFor(setup.mission)&&(url.get('globe')==='0'||counted&&url.get('globe')!=='1')
  if(setup.globe&&older){
   delete setup.globe
   delete setup.place
@@ -27,6 +27,10 @@ export function launchParameters(query:string,vehicle?:Setup['vehicle']){
    if(at[2]>=0&&at[2]<=20000)setup.height=at[2]
   }
  }
+ // `day=78` starts that many turns of the planet after midsummer in the north.
+ // A year has 156 of them.
+ const day=url.get('day')
+ if(day&&/^\d{1,6}$/.test(day)&&Number(day)&&validWorld({...setup,day:Number(day)}))setup.day=Number(day)
  const stand=url.get('stand')
  if(stand&&selectedStand({...setup,stand}))setup.stand=stand
  const camera=url.get('camera')
@@ -38,6 +42,7 @@ export function nextSetup(previous:Setup,mission:Mission,seed?:number):Setup{
  const setup=preset(mission)
  if(previous.vehicle)setup.vehicle=previous.vehicle
  if(previous.hull)setup.hull=previous.hull
+ if(previous.day&&setup.globe&&worldFor(setup))setup.day=previous.day
  // On the globe another number means another place, not another planet.
  const site=seed===undefined?undefined:siteFor(mission,seed)
  if(site)Object.assign(setup,site)
@@ -60,11 +65,12 @@ export function flightAddress(address:string,setup:LandingSetup){
  else url.searchParams.delete('stand')
  if(setup.seed===undefined)url.searchParams.delete('seed')
  else url.searchParams.set('seed',String(setup.seed))
- if(setup.globe)url.searchParams.set('globe','1')
- else if(siteFor(setup.mission))url.searchParams.set('globe','0')
+ if(siteFor(setup.mission))url.searchParams.set('globe',setup.globe?'1':'0')
  else url.searchParams.delete('globe')
  if(setup.place)url.searchParams.set('at',[...setup.place.map(v=>v/1e6),...setup.height===undefined?[]:[setup.height]].join(','))
  else url.searchParams.delete('at')
+ if(setup.day)url.searchParams.set('day',String(setup.day))
+ else url.searchParams.delete('day')
  return url
 }
 

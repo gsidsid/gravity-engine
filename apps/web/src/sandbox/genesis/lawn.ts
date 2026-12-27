@@ -18,6 +18,7 @@ import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
 import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
+import { drying } from '../land/sere'
 import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
@@ -155,7 +156,7 @@ void main(){
   ink*=ink;
   float lean=${spread(ranges.lean)}turn.w,bend=${spread(ranges.bend)}form.x,twist=${spread(ranges.twist)}form.y;
   float veer=1.6*(fract(own*7.31)-.5),fold=.25+.5*fract(own*3.7),age=rest.y;
-  vec3 push=airBend(airAt(base+site+vec3(0.,.6*size,0.)).xyz,6.);
+  vec3 push=airBend(airAt(base+site+vec3(0.,.6*size,0.)).xyz,6.+10.*sat(size*2.-.2));
   // The same walk as trail() in sward.ts: equal steps, so nothing stretches.
   vec3 p=vec3(0.,lean>1.3?.005*own:-.002,0.),d=vec3(0.,1.,0.),e=d;
   float stride=size/rows,give=1.5*clamp(size/.12,.12,1.2);
@@ -163,7 +164,7 @@ void main(){
   for(int i=0;i<4;i++){
     if(float(i)>=rows||i>last)break;
     float s=(float(i)+.5)/rows;
-    float down=lean+bend*s*(.5+.5*s)+drop*.6*smoothstep(snap-.2,snap+.2,s);
+    float down=lean+bend*s*s*(.4+.75*s)+drop*.6*smoothstep(snap-.2,snap+.2,s);
     float w=way+veer*s;
     vec3 n=vec3(cos(w)*sin(down),cos(down),sin(w)*sin(down));
     n+=vec3(push.x,(push.y-.5*length(push.xz))*.6,push.z)*give*(.15+s);
@@ -537,6 +538,7 @@ export function habitat(
   const { axis, south: down = axis, biomes, theme } = data
   const n = axis.length,
     ground = reading(data),
+    strawy = drying(data),
     frosted = hold(data)
   const bare = { alpine: 0, meadow: 0, marsh: 0, dune: 1, badlands: 2, ice: 3 }[theme]
   const soils = [
@@ -573,8 +575,7 @@ export function habitat(
     // In a glade there is light, and little falls. Wet ground turns what fell
     // to soil within the year, so moss and grass come through.
     const roof = room <= 0 || !wood ? 0 : wood * (0.2 + 0.8 * crown(x, z))
-    // Halfway between desert and wood a summer lasts longer than the water, and
-    // grass turns gold. The small worlds were surveyed wetter.
+    // The small worlds were surveyed wetter.
     const drunk = data.globe ? 0.02 + 1.1 * c(wet) : 0.3 + 0.85 * c(wet)
     const water = c((drunk + 0.12 * share(2)) * (1 - 0.72 * dry))
     // Needles sour the soil of cold woods, also between the trees. Moss and low
@@ -583,7 +584,8 @@ export function habitat(
     const rots = 1 - 0.5 * eased((water - 0.5) / 0.4)
     const top = height(x, z)
     // Waves turn the sand of a beach over and take what falls on it.
-    const settled = 1 - beach(data, top, share(5))
+    // Turf drowns where water stands all year.
+    const settled = (1 - beach(data, top, share(5))) * (1 - eased((ground.pool() + 0.2) / 0.16))
     out.set(
       [
         top,
@@ -599,7 +601,7 @@ export function habitat(
             sown(data, x, z, share(5), wet, ground.laid()) *
             (1 - buried) *
             (1 - 0.85 * rock) *
-            (1 - 0.6 * dry) *
+            (1 - (data.globe ? 0.85 : 0.6) * dry) *
             (1 - 0.5 * near) *
             (1 - 0.82 * sour) *
             (verge ? 1 - 0.7 * worn : 1),
@@ -611,6 +613,7 @@ export function habitat(
         c(0.2 + 0.7 * dry),
         0.35,
         ...soils,
+        data.globe ? strawy(ground) : eased((kelvin - 285) / 12) * (1 - eased((water - 0.5) / 0.32)),
       ],
       at,
     )

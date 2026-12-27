@@ -5,13 +5,17 @@
 //! that a smaller world keeps its light, warmth, air and gravity.
 mod air;
 mod generate;
+mod giant;
 mod ground;
+mod hue;
 mod planet;
 mod scale;
 mod season;
+mod sky;
 mod star;
+mod tides;
 
-pub use air::{Air, Gas, Liquid};
+pub use air::{Air, Gas, Liquid, Stock};
 pub use generate::Wish;
 pub use planet::{Body, Climate, Kind, Limits, Place, Spin, Zone};
 pub use scale::{Field, Placed, Scale};
@@ -20,6 +24,7 @@ pub use star::{Stage, Star, StarClass};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use tides::Kin;
 
 pub const G: f64 = 6.674_30e-11;
 pub const AU_KM: f64 = 1.495_978_707e8;
@@ -91,6 +96,9 @@ pub struct BodySettings {
     pub radius_km: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub air: Option<AirSettings>,
+    /// What it has more of than usual. Air that is given wins over it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stock: Option<Stock>,
     /// Water as a share of the whole mass. The Earth has 0.00023.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<f64>,
@@ -191,7 +199,8 @@ impl Settings {
             if i >= 60 || planet.moons.len() > 60 {
                 return Err(around("more than 60 planets or moons".into()));
             }
-            let made = Body::of(planet, &star, &place, None, self.seed, id).map_err(around)?;
+            let made = Body::of(planet, &star, &place, (None, Kin::default()), self.seed, id)
+                .map_err(around)?;
             let parent = bodies.len();
             bodies.push(made);
             for (j, moon) in planet.moons.iter().enumerate() {
@@ -200,8 +209,16 @@ impl Settings {
                     return Err(around("a moon has no moons or rings".into()));
                 }
                 let id = id + 1 + j as u16;
-                let made = Body::of(moon, &star, &place, Some(&bodies[parent]), self.seed, id)
-                    .map_err(around)?;
+                let kin = Kin::of(&planet.moons, j, &bodies[parent]);
+                let made = Body::of(
+                    moon,
+                    &star,
+                    &place,
+                    (Some(&bodies[parent]), kin),
+                    self.seed,
+                    id,
+                )
+                .map_err(around)?;
                 bodies.push(made);
             }
         }

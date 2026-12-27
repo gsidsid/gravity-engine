@@ -34,6 +34,16 @@ pub struct Faults {
     pub dark: f64,
     /// Grey to rust red, for what lies on that floor.
     pub iron: f64,
+    /// The colour of that floor, on a body with [`super::Hues`].
+    #[serde(default)]
+    pub hue: Option<V>,
+    /// The place around which they lie side by side, as a direction. Without it
+    /// they lie in regions all over the world.
+    #[serde(default)]
+    pub around: Option<V>,
+    /// The pole of a great circle. They then lie in one belt along it.
+    #[serde(default)]
+    pub belt: Option<V>,
 }
 
 /// Lines in one cell at most.
@@ -53,6 +63,10 @@ struct Line {
     half: f64,
     /// How far its ends lie to one side.
     bow: f64,
+    /// How far it swings to the other side on its way.
+    swing: f64,
+    /// How it follows weak rock, in two patterns that differ from place to place.
+    wild: [f64; 2],
     /// Share of the full width and depth.
     size: f64,
 }
@@ -88,16 +102,27 @@ impl Faults {
             .iter()
             .all(|v| (0. ..=1.).contains(v))
             && (-1. ..=1.).contains(&self.dark)
+            && self.hue.as_ref().is_none_or(super::hue::valid)
+            && [self.around, self.belt]
+                .iter()
+                .flatten()
+                .all(|a| (dot(*a, *a) - 1.).abs() < 1e-6)
     }
 
     fn cell(&self, seed: u32, radius_m: f64, id: [i64; 3], out: &mut Vec<Line>) {
         // As many as lie `spacing_m` apart at their usual length.
         let count = (self.length_m / (0.7 * self.spacing_m)).min(MOST);
-        let axis = unit(spread(mix(seed ^ 0x77e1)));
+        let mut axis = unit(spread(mix(seed ^ 0x77e1)));
+        if let Some(at) = self.around {
+            axis = unit(add(axis, mul(at, -dot(axis, at))));
+        }
+        axis = self.belt.unwrap_or(axis);
         for n in 0..count.ceil() as u32 {
             let h = hash(seed ^ mix(0x3b07 + n), id[0], id[1], id[2]);
             let more = mix(h ^ 0x5bd1_e995);
             let part = |shift: u32| f64::from((more >> shift) & 1023) * (1. / 1023.);
+            let other = mix(more ^ 0x2c1b);
+            let own = |shift: u32| f64::from((other >> shift) & 1023) * (1. / 1023.);
             if part(0) > count - f64::from(n) {
                 continue;
             }
@@ -112,11 +137,15 @@ impl Faults {
             // The noise lies between -0.6 and 0.6 for most places.
             let level = 0.55 - 1.1 * self.share;
             let region = mul(up, 1.7);
-            let open = ramp(
-                noise(seed ^ mix(0x91f3), region).v,
-                level - 0.05,
-                level + 0.25,
-            );
+            let open = match (self.around, self.belt) {
+                (Some(at), _) => ramp(dot(up, at), 0.8, 0.9),
+                (_, Some(pole)) => 1. - ramp(dot(up, pole).abs(), 0.1, 0.26),
+                _ => ramp(
+                    noise(seed ^ mix(0x91f3), region).v,
+                    level - 0.05,
+                    level + 0.25,
+                ),
+            };
             if open == 0. {
                 continue;
             }
@@ -133,7 +162,9 @@ impl Faults {
                 along,
                 across: cross(up, along),
                 half,
-                bow: half * 0.35 * (part(20) - 0.5),
+                bow: half * 0.5 * (part(20) - 0.5),
+                swing: half * 0.5 * (own(0) - 0.5),
+                wild: [own(10), own(20)].map(|w| 2.6 * (w - 0.5)),
                 size: (0.35 + 0.65 * open) * (0.5 + 0.5 * part(10)),
             });
         }
@@ -179,8 +210,8 @@ impl Faults {
             }
         };
         // Lines of one family wind alike. This is only asked for near one.
-        let stray = 0.05 * self.length_m + 3. * self.winding * self.width_m;
-        let mut wind: Option<Grad> = None;
+        let stray = 0.11 * self.length_m + 3. * self.winding * self.width_m;
+        let mut wind: Option<[Grad; 4]> = None;
         let mut bites: Option<Grad> = None;
         for line in lines.iter() {
             let s = dot(field, line.along);
@@ -188,27 +219,50 @@ impl Faults {
             if e.abs() >= 1. || dot(field, line.up) <= 0. {
                 continue;
             }
-            let x = dot(field, line.across) - line.bow * e * e;
+            // A bend that does not repeat: its middle and both ends stay put.
+            let turn = e * (1. - e * e);
+            let x = dot(field, line.across) - line.bow * e * e - 2. * line.swing * turn;
             if x.abs() > REACH * wide + stray {
                 continue;
             }
-            let wind = *wind.get_or_insert_with(|| {
-                let slow = wave(0x1d35, 0.45 * self.length_m, 0.05 * self.length_m);
+            let [all, one, two, swell] = *wind.get_or_insert_with(|| {
+                let slow = wave(0x1d35, 0.45 * self.length_m, 0.04 * self.length_m);
                 let ends = wave(0x1d36, 5. * self.width_m, 0.6 * self.width_m);
                 let river = 3. * self.winding * self.width_m;
-                slow.plus(ends).plus(wave(0x1d37, 9. * self.width_m, river))
+                let bends = |salt: u32| {
+                    wave(salt, 0.3 * self.length_m, 0.05 * self.length_m)
+                        .plus(wave(salt + 1, 0.11 * self.length_m, 0.022 * self.length_m))
+                        .plus(wave(salt + 2, 0.04 * self.length_m, 0.007 * self.length_m))
+                };
+                [
+                    slow.plus(ends).plus(wave(0x1d37, 9. * self.width_m, river)),
+                    bends(0x1d41),
+                    bends(0x1d51),
+                    wave(0x1d61, 0.13 * self.length_m, 1.),
+                ]
             });
+            let wind = all
+                .plus(one.scale(line.wild[0]))
+                .plus(two.scale(line.wild[1]));
             let x = Grad {
                 v: x + wind.v,
                 g: add(
-                    add(line.across, mul(line.along, -2. * line.bow * e / line.half)),
+                    add(
+                        line.across,
+                        mul(
+                            line.along,
+                            -2. * (line.bow * e + line.swing * (1. - 3. * e * e)) / line.half,
+                        ),
+                    ),
                     wind.g,
                 ),
             };
             // It narrows and gets shallow towards both ends.
             let end = (1. - e * e) * line.size;
             let half = wide * (0.25 + 0.75 * end);
+            // Wide and narrow stretches follow each other.
             let mut u = x.scale(x.v.signum() / half);
+            u = u.plus(swell.scale(0.7).times(u));
             if u.v > REACH {
                 continue;
             }
@@ -314,6 +368,9 @@ mod tests {
             twin: 0.,
             dark: 0.3,
             iron: 0.5,
+            hue: None,
+            around: None,
+            belt: None,
         };
         for twin in [0., 1.] {
             let faults = Faults { twin, ..faults };

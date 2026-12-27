@@ -3,6 +3,19 @@
 #[cfg(feature = "surface")]
 use gravity_environment::planet::globe;
 
+/// Any other planet in the middle of a flight that stays in open space.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Centre {
+    pub radius_m: f64,
+    pub mu_m3_s2: f64,
+}
+impl Centre {
+    pub fn valid(self) -> bool {
+        (1e4..=1e9).contains(&self.radius_m) && (1e6..=1e20).contains(&self.mu_m3_s2)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Pull {
     /// Radius of the sphere that heights are measured from, in metres.
@@ -24,6 +37,18 @@ impl Pull {
         mu: globe::GRAVITY_M_S2 * globe::RADIUS_M * globe::RADIUS_M,
         spin: globe::SPIN_RAD_S,
     };
+    /// Of a flight in open space, around the planet that it names or else over
+    /// the globe or the older world.
+    pub fn around(centre: Option<Centre>, globe: bool) -> Self {
+        centre.map_or_else(
+            || Self::of(globe),
+            |c| Self {
+                r: c.radius_m,
+                mu: c.mu_m3_s2,
+                spin: 0.,
+            },
+        )
+    }
     pub fn of(globe: bool) -> Self {
         #[cfg(feature = "surface")]
         if globe {

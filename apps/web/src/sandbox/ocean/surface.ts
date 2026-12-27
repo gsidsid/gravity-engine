@@ -43,7 +43,8 @@ float shoreDepth(vec2 at){
 varying vec3 location;
 varying vec3 worldPoint;
 varying vec4 blow;
-uniform vec2 ice;          // share of the surface under ice, thickness in metres
+uniform vec4 ice;          // share of the surface under ice, its growth per metre, thickness in metres
+float iced(vec2 chart){return clamp(ice.x+dot(chart,ice.yz),0.,1.);}
 float saturate(float x){return clamp(x,0.,1.);}
 float hash(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 float value(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -207,7 +208,7 @@ void main(){
   float away=smoothstep(14.,70.,r);
   Shore s=shoreAt(plane);
   float depth=shoreDepth(plane);
-  float longest=grown(s.fetch_*(1.-.97*ice.x));
+  float longest=grown(s.fetch_*(1.-.97*iced(plane+shoreOrigin)));
   vec2 e=vec2(gap,0.);
   if(away>0.){
     y+=away*patchwork(long_,0,${patches[0].metres}.,plane,e,e.yx).z*smoothstep(8.,60.,longest)*(1.-smoothstep(9.,30.,gap));
@@ -306,7 +307,7 @@ void main(){
     still-=min(.34,2.6*slant+.05)*lumps*(1.-smoothstep(.2,1.5,still));
   }
   float depth=still+location.y;
-  float longest=grown(s.fetch_*(1.-.97*ice.x));
+  float icy=iced(chart),longest=grown(s.fetch_*(1.-.97*icy));
 
   // Gusts darken the water in cat's paws. Films gathered in rows along the
   // wind calm it. Both reach the horizon, where single waves no longer show.
@@ -343,10 +344,19 @@ void main(){
 
   float damp=smoothstep(-.1,1.2,still/max(.1,surf.y));
   // Ice takes the short waves out of the water between the floes.
-  slope*=mix(.25,1.,damp)*(1.-.65*ice.x);
+  slope*=mix(.25,1.,damp)*(1.-.65*icy);
   vec4 wave=vec4(0.);
   if(still<14.*max(surf.y,s.tall)+1.){
     wave=breaker(p,s,still);
+    // Over a flat a wave spends itself long before it reaches dry land.
+    // The banks of its creeks are steep, so the slope is that over forty metres.
+    vec2 landward=s.toward/max(1e-4,length(s.toward));
+    float shoal=smoothstep(.016,.004,(shoreDepth(p-40.*landward)-still)/40.);
+    wave*=vec4(1.,1.,mix(1.,.25*smoothstep(.08,.6,still),shoal),1.-shoal);
+    // Its crest breaks up into short pieces there, or the crests would draw the
+    // lines of a map around every bank.
+    vec2 q=p+shoreOrigin;
+    wave.xy*=mix(1.,smoothstep(.45,.66,.6*value(q*.024+.013*t)+.4*value(q*.09-.02*t)),shoal);
     slope+=wave.y*s.toward;
   }
 
@@ -406,6 +416,16 @@ void main(){
   // It is a hand wide, and small waves leave gaps in it.
   float ashore=depth/slant,scraps=.6*value(chart*.43+t*.02)+.4*value(chart*2.3);
   foam=max(foam,.75*smoothstep(.0,.02,wave.w)*smoothstep(.7,.1,ashore)*smoothstep(.07,.015,depth)*smoothstep(.62-.5*smoothstep(.1,.8,surf.y),.75-.4*smoothstep(.1,.8,surf.y),scraps));
+  // A cliff leaves a wave no beach to run up. It strikes the rock, and the
+  // backwash churns the water white for some metres around, in turns.
+  float wall=smoothstep(.45,1.3,slant)*smoothstep(.12,.7,s.tall);
+  if(wall>.01){
+    // The bank of a creek is steep too, but no wave gets there.
+    wall*=smoothstep(1.2,3.,shoreDepth(p-8.*s.toward/max(1e-4,length(s.toward))));
+    float off_=max(0.,still)/slant,beat=t/surf.x+1.3*value(chart*.027)+.4*value(chart*.11);
+    float struck=.5+.5*sin(6.2831853*beat),lace=.5*value(chart*.37+t*.06)+.3*value(chart*1.3-t*.09)+.2*value(chart*4.1);
+    foam=max(foam,wall*exp(-off_/(1.2+(1.5+2.6*struck)*s.tall))*(.55+.6*struck)*(.35+1.3*lace));
+  }
   if(surf.w<.1)foam*=.15;
   vec2 fp=chart+.35*slope;
   vec4 weave=mix(texture2D(pattern,fp*.23),texture2D(pattern,mat2(.8,.6,-.6,.8)*fp*.61),.38);
@@ -463,7 +483,12 @@ void main(){
     vec2 toward=s.toward/max(1e-4,length(s.toward));
     float ridges=.5+.5*sin(dot(b,toward)*27.+19.*value(b*.33)+9.*value(b*1.3)+3.*value(b*4.1));
     vec3 ground=bed*(.62+.6*grain)*mix(1.,.9+.16*ridges*smoothstep(.35,.65,value(b*.21+5.)),(1.-smoothstep(.02,.2,pixel))*smoothstep(.1,.4,depth));
-    ground*=mix(1.,.55,smoothstep(.55,.8,value(b*.11)*.7+value(b*.53)*.3)*smoothstep(.3,1.6,below));
+    // Weed grows in beds of all sizes, on some shores and not on others.
+    vec2 weedy=b*.035+1.7*vec2(value(b*.019),value(b*.019+7.));
+    float weed=.5*value(weedy)+.3*value(b*.13+3.*weedy)+.2*value(b*.61)+.35*(value(b*.0061+3.)-.5);
+    ground*=mix(1.,.5,smoothstep(.5,.72,weed)*smoothstep(.3,1.6,below));
+    // What goes down steeply is rock.
+    ground=mix(ground,vec3(.42,.4,.36)*dot(ground,vec3(.33)),smoothstep(.35,.8,slant));
     // At the edge it is the wet sand of the beach. Deeper, light that the water
     // scatters back fills the gaps between the grains.
     ground*=mix(1.,.6,smoothstep(.1,.22,bed.g)*(1.-smoothstep(.0,.8,below)));
@@ -505,7 +530,7 @@ void main(){
   vec3 white=mix(vec3(.76,.79,.79),vec3(.88,.9,.9),fresh)*mix(.62+.2*fresh,1.,thick)*mix(1.,mix(.3+1.1*smoothstep(.12,.8,grain),.74+.4*smoothstep(.12,.7,grain),fresh),smoothstep(.02,.3,cover));
   float film2=smoothstep(0.,.06,depth);
   float veil=saturate(thick*1.15);
-  if(ice.x>0.){
+  if(icy>0.){
     Pack pack=seeIce(chart,v,sun,down,pixel);
     if(pack.on>.5){
       lumenSurface(pack.n,pack.tone,pack.rough,0.,pack.sun,pack.ao,1.,0.);

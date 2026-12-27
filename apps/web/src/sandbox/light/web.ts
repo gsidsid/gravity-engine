@@ -7,7 +7,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Kindling, luminanceOf } from './embers'
 import type { Slices } from '../view/slices'
-import { buildTree, growTree, transformBounds, triangleBounds, type Tree } from './bvh'
+import { buildTree, growTree, linkTree, transformBounds, triangleBounds, type Tree } from './bvh'
 
 const WIDTH = 2048
 // The first rows are rewritten every frame. Vehicles, cranes, shuttles and
@@ -52,9 +52,8 @@ export class Web {
   private readonly waiting: Slices<() => void>[] = []
   private readonly late: Slices<() => void>[] = []
   private readonly arrived: (() => void)[] = []
-  private hidden?: TransformNode
-  private readonly backstage: (() => Slices<() => void>)[] = []
-  private readonly entrances: (() => void)[] = []
+  /** What waits under each hidden node: trees to build, and built ones to let in. */
+  private readonly hidden = new Map<TransformNode, { builds: (() => Slices<() => void>)[]; entrances: (() => void)[] }>()
   private data = new Float32Array(0)
   private stale = false
   private stillRoot = 0
@@ -73,20 +72,30 @@ export class Web {
 
   /** Rays miss what is built under this node until `show`. */
   hide(node: TransformNode) {
-    this.hidden = node
+    this.hidden.set(node, { builds: [], entrances: [] })
   }
-  /** Build the trees of what is hidden, a few milliseconds at a time. */
-  *prepare(): Slices<void> {
-    for (let build = this.backstage.shift(); build; build = this.backstage.shift()) {
-      this.entrances.push(yield* build())
+  /** Build the trees of what is hidden under it, a few milliseconds at a time. */
+  *prepare(node: TransformNode): Slices<void> {
+    const stage = this.hidden.get(node)
+    for (let build = stage?.builds.shift(); build; build = stage!.builds.shift()) {
+      stage!.entrances.push(yield* build())
       yield
     }
   }
-  /** Let rays meet all that was hidden, in one step. */
-  show() {
-    this.hidden = undefined
-    for (const build of this.backstage.splice(0)) this.waiting.push(build())
-    for (const enter of this.entrances.splice(0)) enter()
+  /** Let rays meet all that was hidden under it, in one step. */
+  show(node: TransformNode) {
+    const stage = this.hidden.get(node)
+    this.hidden.delete(node)
+    for (const build of stage?.builds ?? []) this.waiting.push(build())
+    for (const enter of stage?.entrances ?? []) enter()
+  }
+  /** Where a mesh waits if it is hidden. One hidden node can lie in another. */
+  private stageOf(mesh: AbstractMesh) {
+    if (this.hidden.size)
+      for (let node = mesh.parent; node; node = node.parent) {
+        const stage = this.hidden.get(node as TransformNode)
+        if (stage) return stage
+      }
   }
 
   private shape(mesh: AbstractMesh, paint: Painter, done: (id: number) => void, solid?: Solid) {
@@ -134,8 +143,9 @@ export class Web {
         this.stale = true
       }
     }.bind(this)
+    const stage = solid ? undefined : this.stageOf(mesh)
     if (solid) this.late.push(build())
-    else if (this.hidden && mesh.isDescendantOf(this.hidden)) this.backstage.push(build)
+    else if (stage) stage.builds.push(build)
     else this.waiting.push(build())
   }
 
@@ -288,21 +298,6 @@ export class Web {
     else for (let q = 0; q < 6; q++) box[b + q] = m[o + 12 + (q % 3)]
   }
 
-  // Tree references become absolute texel addresses.
-  private static link(tree: Tree, out: Float32Array, at: number, items: number, stride: number) {
-    out.set(tree.nodes, at * 4)
-    for (let i = 0; i < tree.count; i++)
-      for (const side of [3, 7]) {
-        const k = at * 4 + i * 16 + side
-        const v = out[k]
-        if (v >= 0) out[k] = at + v * 4
-        else {
-          const code = -v - 1
-          out[k] = -((items + (code >> 3) * stride) * 8 + (code & 7)) - 1
-        }
-      }
-  }
-
   private pack() {
     let texels = LIVE_ROWS * WIDTH
     const total = this.still.reduce((n, p) => n + p.count(), 0)
@@ -327,11 +322,11 @@ export class Web {
     this.shapes.forEach((s, i) => {
       const at = shapeAt[i],
         tri = at + s.tree.count * 4
-      Web.link(s.tree, data, at, tri, 3)
+      linkTree(s.tree, data, at, tri, 3)
       Web.fill(s, data, tri)
     })
     top.order.forEach((id, i) => data.set(raw.subarray(id * 16, id * 16 + 16), (items + i * 4) * 4))
-    Web.link(top, data, this.stillRoot, items, 4)
+    linkTree(top, data, this.stillRoot, items, 4)
     this.texture?.dispose()
     this.data = data
     this.texture = new RawTexture(
@@ -383,7 +378,7 @@ export class Web {
       top.order.forEach((id, i) =>
         this.data.set(this.liveRaw.subarray(id * 16, id * 16 + 16), (items + i * 4) * 4),
       )
-      Web.link(top, this.data, 0, items, 4)
+      linkTree(top, this.data, 0, items, 4)
       this.send(0, top.count * 4)
       this.send(items, n * 4)
     }
@@ -391,7 +386,8 @@ export class Web {
   }
   dispose() {
     this.texture?.dispose()
-    this.late.length = this.arrived.length = this.waiting.length = this.backstage.length = this.entrances.length = 0
+    this.late.length = this.arrived.length = this.waiting.length = 0
+    this.hidden.clear()
     this.movers.clear()
     this.still.length = 0
     this.shapes.length = 0

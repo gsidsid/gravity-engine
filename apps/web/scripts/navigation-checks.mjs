@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { initSync } from '../src/pkg/gravity.js'
 import { mag, sub, zero, local, dot } from '../src/sandbox/simulation/frames.ts'
-import { saveFrame, preset, setupOf, validSave } from '../src/sandbox/simulation/schema.ts'
+import { MISSIONS, saveFrame, preset, setupOf, validSave } from '../src/sandbox/simulation/schema.ts'
+import { bodyOf } from '../src/sandbox/simulation/body.ts'
 import { relativeFrame } from '../src/sandbox/simulation/neighborhood.ts'
 
 initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
@@ -31,6 +32,16 @@ const forecast = (snapshot, at, dv, throttle = 1, scope = 'local') =>
   send({ kind: 'plan', snapshot, spec: { dv, at, delay: 0, scope, throttle }, revision: 5 })
 const near = (value, target, tolerance = 1e-8) =>
   assert.ok(Math.abs(value - target) < tolerance, JSON.stringify({ value, target, tolerance }))
+
+test('the station is in orbit around the planet of the flight', async () => {
+  for (const mission of ['station', 'dune']) {
+    const t = await reset(mission)
+    const { radius_m, mu } = bodyOf(t.setup)
+    const { position_m, velocity_m_s } = t.station.state
+    near(mag(position_m) - radius_m, MISSIONS.station.alt, 1000)
+    near(mag(velocity_m_s), Math.sqrt(mu / mag(position_m)), 3)
+  }
+})
 
 test('a moving station trajectory uses the station frame and leaves both live bodies untouched', async () => {
   const t = await reset('station')
@@ -92,7 +103,7 @@ test('surface trials finish at real contact and use vertical vehicle thrust incl
 
 test('free flight displays real gravitational departure from the moving tangent', async () => {
   const t = await reset('raise')
-  const f = await forecast(t, 5, [0.01, 0, 0.09], 0.1)
+  const f = await forecast(t, 6, [0.01, 0, 0.09], 0.1)
   assert.equal(f.track.kind, 'inertial')
   near(mag(f.track.coast[0].p), 0)
   assert.ok(f.track.node[1] < -100)

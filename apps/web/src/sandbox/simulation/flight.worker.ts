@@ -1,11 +1,12 @@
 /// <reference lib="webworker" />
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
-import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
+import init,{sandbox,steer,descent,hardware,skin,outlook,ground_ahead,seek_haven,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,dryOf,RADIUS,setupOf,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
-import {goTo} from './body.ts'
+import {bodyOf,goTo,ringed} from './body.ts'
 import {attitudeOn,directionOn,felledOn,reseat,seatOf,vectorOn} from './stations.ts'
-import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
+import {sunOver} from './sun.ts'
+import {approachFor,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
 import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
 import {engines,equipment,knownVehicle} from '../avionics/vehicle.ts'
@@ -38,7 +39,8 @@ let now:Tick|undefined
 function solve(setup:Setup,state?:State,step_s=0,throttle=0,aim:Aim|{inertial:Triple}='prograde',samples=160,coating=setup.shield??0){
  const m=MISSIONS[setup.mission]
  return JSON.parse(sandbox(JSON.stringify({drive:driveFor(setup),state,step_s,throttle,aim,samples,altitude_m:m.alt,
-  eccentricity:m.e,dry_kg:PODS[setup.pod].dry+coating,fuel_kg:setup.fuel,globe:!!setup.globe}))) as Flight
+  eccentricity:m.e,dry_kg:PODS[setup.pod].dry+coating,fuel_kg:setup.fuel,globe:!!setup.globe,
+  ...setup.mission==='rings'?{centre:{radius_m:RADIUS,mu_m3_s2:mu}}:{}}))) as Flight
 }
 type Rig={pose:Pose,stick:Triple,flaps_rad?:number[]}
 /** Parts that broke off, by their place in the airframe. */
@@ -51,7 +53,7 @@ function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,p
  return JSON.parse(descent(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:dryOf(setup,worn),
   airframe:rig?{attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
    lost:gone(worn),inertia_kg_m2:inertia(dryOf(setup,worn)+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
-  shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
+  shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup.place?setup:reseat(setup,craft,0)),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
 }
 const texts=new WeakMap<Airframe,string>()
 function partsText(hull?:HullShape){
@@ -117,9 +119,10 @@ function outside(setup:Setup,craft:State,pose:Pose,parts:Hardware,prior?:Skin):S
  if(!world)return
  const step_s=prior?craft.time_s-prior.time_s:0
  if(prior&&step_s<.0999)return prior
+ const sun=sunOver(world,craft.time_s)
  const reply=JSON.parse(skin(JSON.stringify({world,position_m:craft.position_m,velocity_m_s:craft.velocity_m_s,
   time_s:craft.time_s,attitude_xyzw:pose.attitude_xyzw,omega_rad_s:pose.omega_rad_s,
-  sun_w_m2:scale(unit(morning[world.theme]),SUNLIGHT),step_s:Math.min(60,step_s),patches:skinOf(setup.hull),
+  sun_w_m2:scale(sun,sun[1]>0?SUNLIGHT:0),step_s:Math.min(60,step_s),patches:skinOf(setup.hull),
   inner_k:skinParts.map(k=>parts[k].temp_k),backing_w_m2_k:5,frost:prior?.frost})))
  return {...reply,time_s:craft.time_s} as Skin
 }
@@ -132,7 +135,7 @@ function groundOf(setup:Setup,craft:State):Ground|undefined{
  if(!world||mag(craft.position_m)>RADIUS+30000)return
  const time_s=10*Math.floor(Math.max(0,craft.time_s)/10),key=JSON.stringify([world,time_s])
  if(below?.key!==key)below={key,ground:JSON.parse(outlook(JSON.stringify({world,position_m:craft.position_m,time_s,
-  reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,unit(morning[world.theme])[1])}))).ground}
+  reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,sunOver(world,time_s)[1])}))).ground}
  return below.ground
 }
 // How far a ship looks for a place to land. The place stays where it is, so
@@ -172,6 +175,23 @@ function aside(){
   }else if(seeking)setTimeout(aside)
  }catch(e){seeking=undefined;lost=e}
 }
+// A step that comes to new ground waits for a whole block of it. So the blocks
+// on the way are worked out between the steps, one at a time. It changes no result.
+const AHEAD=2
+let coming=false
+function lookAhead(){
+ coming=false
+ const world=now&&worldFor(now.setup),craft=now?.craft.state
+ if(!world||!craft||now?.air?.landed||mag(craft.position_m)>RADIUS+30000||mag(surfaceVelocity(craft))>1500)return
+ try{
+  if(ground_ahead(JSON.stringify({world,position_m:craft.position_m,velocity_m_s:craft.velocity_m_s,time_s:craft.time_s,ahead_s:AHEAD})))watchAhead()
+ }catch(e){lost=e}
+}
+function watchAhead(){
+ if(coming)return
+ coming=true
+ setTimeout(lookAhead)
+}
 /** The place to land for a slow ship. A new flight has it at once. */
 function havenOf(t:Tick,fresh:boolean):Haven|null|undefined{
  if(lost){const e=lost;lost=undefined;throw e}
@@ -192,6 +212,11 @@ function havenOf(t:Tick,fresh:boolean):Haven|null|undefined{
 }
 /** The first attitude of a flight, on any chart. */
 function worldPose(setup:Setup,s:State,landing:boolean,entry:boolean):Pose{
+ if(setup.mission==='rings'){
+  // The roof points out of the rings: a quarter turn about the way that it flies.
+  const pose=initialPose(s,landing,entry),[x,y,z,w]=pose.attitude_xyzw,k=Math.SQRT1_2
+  return {...pose,attitude_xyzw:[k*(x-z),k*(y-w),k*(z+x),k*(w+y)]}
+ }
  if(!setup.place)return initialPose(s,landing,entry)
  const {up,east,north}=seatOf(setup.place),v=surfaceVelocity(s),r:Triple=[mag(s.position_m),0,0]
  const pose=initialPose({...s,position_m:r,velocity_m_s:add(cross([0,0,spin],r),[dot(v,up),dot(v,east),dot(v,north)])},landing,entry)
@@ -202,12 +227,22 @@ function make(setup:Setup):Tick {
  if(!validWorld(setup)||setup.height!==undefined&&!(setup.height>=0&&setup.height<=20000)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
  setup.fuel<1||setup.fuel>PODS[setup.pod].fuel||!(setup.shield===undefined||setup.shield>=0&&setup.shield<=500))throw Error('Invalid vehicle')
  let craft=solve(setup)
- const fixed=solve({mission:'station',pod:'freight',fuel:1})
+ const fixed=solve({mission:'station',pod:'freight',fuel:1,...setup.globe?{globe:true}:{}})
  const r=fixed.state.position_m[0],v=fixed.state.velocity_m_s[1]
- const station=solve(setup,{time_s:0,position_m:[r-175,1040,845],velocity_m_s:[-1040*v/r,v+.16,-.36],fuel_kg:0})
+ // The same drift past each other on every planet, for one lap takes as long as
+ // its orbit does.
+ const turn=v/r
+ let station=solve(setup,{time_s:0,position_m:[r-175,1040,845],velocity_m_s:[-1040*turn,v+142*turn,-319*turn],fuel_kg:0})
+ if(setup.mission==='rings'){
+  // Over the pieces and as fast as they are, with the station far ahead.
+  const {position_m:[far],velocity_m_s:[,speed]}=craft.state,[s,c]=[Math.sin(.02),Math.cos(.02)]
+  craft=solve(setup,{...craft.state,position_m:[far,0,65]})
+  station=solve(setup,{time_s:0,position_m:[far*c,far*s,900],velocity_m_s:[-speed*s,speed*c,0],fuel_kg:0})
+ }
  const land=setup.mission==='landing',entry=setup.mission==='entry'
- if(setup.mission==='rescue')craft=solve(setup,{...craft.state,velocity_m_s:[-85,v-152,0]})
- if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,7.292115e-5*craft.state.position_m[0],0]:[-700,7600,0]})
+ if(setup.mission==='rescue')craft=solve(setup,{...craft.state,velocity_m_s:[-60,v-250,0]})
+ // An entry comes back from a high orbit, faster than a low one.
+ if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,spin*craft.state.position_m[0],0]:[-600,3500,0]})
  const world=worldFor(setup),arrival=standApproach(setup)
  if(world){
    const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission,setup.height)
@@ -222,21 +257,22 @@ function make(setup:Setup):Tick {
  const pose=systems?.active?horizonPose(craft.state):worldPose(setup,craft.state,!!arrival||MISSIONS[setup.mission].aim==='radial-out',entry||!!world)
  const kit=systems&&setup.vehicle?support(setup.vehicle,pose,systems):undefined
  const air=land||entry||world?atmosphere(setup,craft.state,body(pose).nose,0,0,undefined,undefined,kit):undefined
- return {...assemble(setup,craft,station,false,pose,air),...systems?{systems}:{}}
+ return {...assemble(reseat(setup,craft.state,craft.altitude_m),craft,station,false,pose,air),...systems?{systems}:{}}
 }
 function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin,preview=false):Tick{
  const a=craft.state,b=station.state
  const range=mag(sub(a.position_m,b.position_m)),relativeSpeed=mag(sub(a.velocity_m_s,b.velocity_m_s))
  const objectives:Partial<Record<Setup['mission'],boolean>>={
-  station:range<300&&relativeSpeed<2,raise:craft.apoapsis_m!==null&&craft.apoapsis_m>=1500000&&craft.periapsis_m>=300000,
-  rescue:craft.periapsis_m>=180000,escape:craft.apoapsis_m===null&&craft.state.fuel_kg>=500,
+  station:range<300&&relativeSpeed<2,raise:craft.apoapsis_m!==null&&craft.apoapsis_m>=1500000&&craft.periapsis_m>=150000,
+  rescue:craft.periapsis_m>=140000,escape:craft.apoapsis_m===null&&craft.state.fuel_kg>=500,
   entry:craft.altitude_m<30000&&!air?.failed,landing:!!air?.landed
  }
  const met=objectives[setup.mission]??!!air?.landed
  const hardware=parts??condition(setup,undefined,a,a,pose,air,air)
  return {setup,craft,station,pose,air,hardware,skin:preview?undefined:outside(setup,a,pose,hardware,prior),ground:preview?undefined:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
 }
-const boundary=120000
+/** Height of the air, which only the home planet has. */
+let boundary=120000
 const radial=(s:State)=>dot(s.velocity_m_s,unit(s.position_m))
 
 // In a 300 s free-flight arc outside Earth, a negative-to-positive radial
@@ -560,7 +596,9 @@ function newRoads(setup:Setup){
  return world&&key?{world,numbers:planned_roads(key)}:undefined
 }
 function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
- goTo(q.kind==='restore'?q.save:q.kind==='reset'||q.kind==='setup'?q.setup:q.kind==='plan'&&q.snapshot?q.snapshot.setup:now?.setup)
+ const flight=q.kind==='restore'?q.save:q.kind==='reset'||q.kind==='setup'?q.setup:q.kind==='plan'&&q.snapshot?q.snapshot.setup:now?.setup
+ goTo(flight)
+ boundary=bodyOf(flight)===ringed?-1:120000
  if(q.kind==='plan'&&q.snapshot)return predict(q.snapshot,q.spec,q.revision)
  if(q.kind==='setup'){
    const {craft,range}=make(q.setup)
@@ -622,6 +660,7 @@ self.onmessage=async({data:q}:MessageEvent<Request>)=>{
    const reply=apply(q)
    if(reply.kind==='tick'&&reply.roads)void storeRoads(reply.roads.world,reply.roads.numbers)
    self.postMessage(reply)
+   if(reply.kind==='tick')watchAhead()
  }
  catch(e){self.postMessage({kind:'error',message:String(e)} satisfies Reply)}
 }

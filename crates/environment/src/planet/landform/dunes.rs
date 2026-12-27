@@ -363,6 +363,7 @@ impl Dunes {
             under,
             supply,
             even,
+            full,
         } = bed;
         let n = mul(field, 1. / dot(field, field).sqrt());
         let far = |salt: u32, reach: f64| noise(seed ^ mix(0x5d1e + salt), mul(field, 1. / reach));
@@ -387,6 +388,7 @@ impl Dunes {
             sea,
             slope: under,
             even,
+            full,
         };
         let out = self.stack(&at, 0, Grad::default(), 1.);
         let sandy = ramp(sea, 0.1, 0.9).max(ramp(out.v / self.smallest_m, 0., 0.02));
@@ -410,9 +412,12 @@ impl Dunes {
         } else {
             sea - 0.8 + (0.95 - sea).max(0.5) * on
         };
-        // Not every place has dunes of every size.
+        // Not every place has dunes of every size. Where sand is deep one size
+        // or another must stand on it, or a sea of sand would be a plain.
+        let deep = if at.full { ramp(sea, 0.2, 0.9) } else { 0. };
         let cover = cover
-            + 1.1
+            + 0.45 * deep
+            + (1.1 - 0.55 * deep)
                 * noise(
                     at.seed ^ mix(0x5d3e + size),
                     mul(at.field, 1. / (9. * width)),
@@ -431,7 +436,10 @@ impl Dunes {
                 // where it turns about, across it where it does not, and none
                 // in between. Small ones follow the last season.
                 let t = f.turning;
-                let (across, along) = if size == 0 {
+                let (across, along) = if size == 0 && at.full {
+                    // One wind rules a field, so there is no need for a gap.
+                    if t < 0.42 { (1., 0.) } else { (0., 1.) }
+                } else if size == 0 {
                     (1. - ramp(t, 0.3, 0.42), ramp(t, 0.42, 0.55))
                 } else {
                     (1., 0.)
@@ -619,6 +627,9 @@ pub(super) struct Bed {
     /// Whether dunes keep edges out of the slope that smaller ones stand on.
     /// Sand from before that has a few small steps, and stays as it is.
     pub even: bool,
+    /// Whether every sea of sand stands in dunes. On the small worlds of before
+    /// half of them are flat, and stay so.
+    pub full: bool,
 }
 
 /// What all sizes of dunes at one place share.
@@ -633,6 +644,7 @@ struct Place {
     /// Slope of the ground below the sand.
     slope: V,
     even: bool,
+    full: bool,
 }
 
 /// Dunes under one wind.
@@ -694,6 +706,7 @@ mod tests {
             under,
             supply,
             even: true,
+            full: false,
         }
     }
     fn bare(d: &Dunes, seed: u32, radius_m: f64, x: f64, y: f64, spacing: f64) -> (Grad, f64) {
@@ -701,6 +714,7 @@ mod tests {
             under: [0.; 3],
             supply: 1.,
             even: false,
+            full: false,
         };
         d.pile(seed, radius_m, place(radius_m, x, y), spacing, bed)
     }

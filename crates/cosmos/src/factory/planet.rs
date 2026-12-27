@@ -1,10 +1,12 @@
 //! The planet step, used for every round body a player can go to. Star and orbit
 //! give [`Place`]. Place and mass give [`Limits`]. A body is made within them.
 use super::air::{ground_k, thermostat_pa};
+use super::tides::{Kin, heat_w_m2 as tide_w_m2};
 use super::{
     AU_KM, Air, BodySettings, EARTH_KG, EARTH_M, G, GY_S, Gas, Liquid, RingSettings, SUN_KG,
-    Seasons, Star, chance, season,
+    Seasons, Star, Stock, chance, season,
 };
+use gravity_environment::planet::polar;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -44,7 +46,7 @@ impl Kind {
         }
     }
     /// Radius for a mass, both in Earths.
-    fn radius(self, mass: f64, bare_k: f64) -> f64 {
+    pub(super) fn radius(self, mass: f64, bare_k: f64) -> f64 {
         let stone = if mass > 0.05 {
             mass.powf(0.27)
         } else {
@@ -85,6 +87,8 @@ pub enum Climate {
     Temperate,
     /// Air over frozen water.
     Frozen,
+    /// Seas of something else than water, though it is not very cold.
+    Foreign,
     /// So cold that methane or nitrogen is the liquid.
     Cryogenic,
 }
@@ -239,12 +243,15 @@ pub struct Body {
     /// From the coldest to the warmest hour of a day.
     pub swing_k: f64,
     pub air: Option<Air>,
+    pub stock: Option<Stock>,
     pub liquid: Option<Liquid>,
     /// Share of the ground under that liquid, and under ice.
     pub sea: f64,
     pub ice: f64,
     pub life: bool,
     pub activity: f64,
+    /// How far tides once split its crust, 0 to 1. The moon may be cold today.
+    pub kneaded: f64,
     /// Share of the craters of the Moon that wind, rain and lava left.
     pub craters: f64,
     pub rings: Option<RingSettings>,
@@ -269,7 +276,7 @@ impl Body {
         set: &BodySettings,
         star: &Star,
         place: &Place,
-        parent: Option<&Body>,
+        (parent, kin): (Option<&Body>, Kin),
         seed: u64,
         id: u16,
     ) -> Result<Self, String> {
@@ -421,17 +428,22 @@ impl Body {
             .unwrap_or_else(|| season::tilt(kind, spin, drawn_tilt, seed, id));
         let seasons = Seasons::of(set, star, parent, tilt_deg, distance_m, (seed, id));
 
-        // Heat from below: what is left of the start, and tides. The 0.015 is
-        // k2 / Q of a soft, half molten moon like Io. A cold one, which counts for
-        // locking above, is stiffer.
-        let tide = 10.5 * 0.015 / G
-            * (turn / orbit_s).powi(5)
-            * radius_m.powi(5)
-            * set.orbit.eccentricity.powi(2)
-            / (2. * turn * radius_m * radius_m);
+        // Heat from below: what is left of the start, and tides. A cold moon, which
+        // counts for locking above, is stiffer.
+        let tide = tide_w_m2(orbit_s, radius_m, set.orbit.eccentricity);
+        // Ice gives way at a third of the heat that rock needs.
+        let soft = if kind == Kind::Ice { 2. * tide } else { 0. };
         let left = 0.09 * set.mass_earth.powf(0.46) * (0.17 * (4.57 - star.age_gy)).exp();
+        // A large moon that runs backwards was caught, and the tides that made its
+        // orbit round melted it not long ago: Triton. That heat has left the ground
+        // but still moves it.
+        let caught = parent.is_some() && set.orbit.inclination_deg > 90. && radius_m > 5e5;
+        let caught = if caught { 0.1 } else { 0. };
         let heat_w_m2 = if kind.has_ground() { left + tide } else { 0. };
-        let activity = set.activity.unwrap_or(heat_w_m2 / (heat_w_m2 + 0.06));
+        let activity = set.activity.unwrap_or({
+            let moves = heat_w_m2 + caught + soft;
+            moves / (moves + 0.06)
+        });
 
         // Air, water and warmth.
         let water = set.water.unwrap_or(match kind {
@@ -500,6 +512,10 @@ impl Body {
                     )
                 };
             }
+            if let Some(stock) = set.stock {
+                let (usual_pa, gases) = stock.air(cold);
+                return (usual_pa * thick * set.mass_earth.min(4.), all(gases));
+            }
             match place.zone {
                 Zone::Hot => (
                     9e6 * set.mass_earth * thick,
@@ -553,40 +569,76 @@ impl Body {
             k if !k.has_ground() => 0.33,
             _ if haze => 0.75,
             Kind::Ice if pressure_pa > 1e4 => 0.25,
-            Kind::Ice => 0.35,
+            // Frost of nitrogen and methane comes back every winter.
+            Kind::Ice if pressure_pa > 0. && place.bare_k < 65. => 0.65,
+            // Old ice is dark with dust. Heat from below and snow from a sister
+            // moon make it bright again.
+            Kind::Ice => {
+                let luck = chance(seed, id, "albedo").gen_range(0.7..1.3);
+                let fresh = 0.75 * (activity - 0.25).max(0.) + 0.2 * kin.kneaded;
+                (luck * 0.14 + fresh + 0.45 * kin.snow).min(0.82)
+            }
+            _ if set.water.is_some_and(|w| w > 0.02) && place.bare_k < 200. && activity > 0.4 => {
+                0.6
+            }
             _ if pressure_pa < 100. => 0.12,
             _ if pressure_pa < 5000. => 0.25,
             _ => 0.3,
         });
         let bare_k = guess(albedo);
-        let model = |pressure_pa: f64| {
+        let model = |pressure_pa: f64, gases: &BTreeMap<Gas, f64>| {
             if kind.has_ground() {
-                ground_k(bare_k, pressure_pa, &gases, gravity_m_s2, cover)
+                ground_k(bare_k, pressure_pa, gases, gravity_m_s2, cover)
             } else {
                 // Heat from within, at the 1 bar level.
                 (1.5 * bare_k).max(65.)
             }
         };
-        let mean = |pressure_pa: f64| set.mean_k.unwrap_or_else(|| model(pressure_pa));
-        let make_air =
-            |pressure_pa, mean_k| Air::of(pressure_pa, gases.clone(), mean_k, gravity_m_s2);
+        let mean = |pressure_pa: f64, gases: &BTreeMap<Gas, f64>| {
+            set.mean_k.unwrap_or_else(|| model(pressure_pa, gases))
+        };
+        let make_air = |pressure_pa, mean_k, gases: &BTreeMap<Gas, f64>| {
+            Air::of(pressure_pa, gases.clone(), mean_k, gravity_m_s2)
+        };
+        if set.air.is_none() && set.stock.is_some() && kind.has_ground() && pressure_pa > 0. {
+            // What is too much for this warmth snows out and lies on the ground.
+            for _ in 0..30 {
+                let k = mean(pressure_pa, &gases);
+                let held: BTreeMap<Gas, f64> = gases
+                    .iter()
+                    .map(|(gas, share)| {
+                        let most = gas
+                            .freezes()
+                            .map_or(f64::INFINITY, |s| 0.8 * s.vapour_pa(k));
+                        (*gas, (share * pressure_pa).min(most))
+                    })
+                    .collect();
+                let sum: f64 = held.values().sum();
+                if sum > 0.999 * pressure_pa || sum <= 0. {
+                    break;
+                }
+                // Half way, so that it settles.
+                pressure_pa = 0.5 * (pressure_pa + sum);
+                gases = held.into_iter().map(|(g, p)| (g, p / sum)).collect();
+            }
+        }
         if set.air.is_none() && pressure_pa > 0. {
             // Ships can fly in no denser air than this.
             for _ in 0..20 {
-                let dense = make_air(pressure_pa, mean(pressure_pa)).density_kg_m3;
+                let dense = make_air(pressure_pa, mean(pressure_pa, &gases), &gases).density_kg_m3;
                 if dense > MOST_KG_M3 {
                     pressure_pa *= 0.95 * MOST_KG_M3 / dense;
                 }
             }
         }
-        let mean_k = mean(pressure_pa);
+        let mean_k = mean(pressure_pa, &gases);
         if let Some(k) = set.mean_k {
-            let usual = model(pressure_pa);
+            let usual = model(pressure_pa, &gases);
             if !(0.75..=1.35).contains(&(k / usual)) {
                 outside.push(format!("a mean of {k} K where about {usual:.0} K follows"));
             }
         }
-        let air = (pressure_pa > 0.).then(|| make_air(pressure_pa, mean_k));
+        let air = (pressure_pa > 0.).then(|| make_air(pressure_pa, mean_k, &gases));
 
         // The more air, the more even: from pole to equator and from day to night.
         let even = (pressure_pa / 600.).sqrt();
@@ -599,7 +651,8 @@ impl Body {
             slow
         };
         let swing_k = (noon_k - night_k.min(0.8 * noon_k)) * (day / (day + even));
-        let spread = mean_k * 0.24 * seasons.contrast() * 8. / (8. + (even / 13.).powi(2));
+        // The Earth comes out at 300 K and 257 K, as in the balance of North.
+        let spread = mean_k * 0.24 * seasons.contrast() / (1. + 0.0036 * even * even);
         let (equator_k, pole_k) = (mean_k + 0.35 * spread, mean_k - 0.65 * spread);
 
         let liquid = if !kind.has_ground() {
@@ -610,7 +663,11 @@ impl Body {
             Some(Liquid::Water)
         } else {
             [
+                (Liquid::Ammonia, Gas::Ammonia),
+                (Liquid::CarbonDioxide, Gas::CarbonDioxide),
+                (Liquid::Sulfur, Gas::SulfurDioxide),
                 (Liquid::Methane, Gas::Methane),
+                (Liquid::Ethane, Gas::Methane),
                 (Liquid::Nitrogen, Gas::Nitrogen),
             ]
             .into_iter()
@@ -623,14 +680,22 @@ impl Body {
         // Seas freeze from the poles.
         // On a world that lies on its side, from the equator.
         let cold_k = pole_k.min(equator_k);
-        let frozen = ((271. - cold_k) / (equator_k - pole_k).abs().max(1.)).clamp(0., 1.);
+        let on = |ice: &dyn Fn(f64, f64) -> f64| seasons.over([equator_k, pole_k], ice);
+        let (floes, sheets) = (
+            on(&|k, _| polar::pack(k).share),
+            on(&|k, warmest| polar::sheet(k, warmest)),
+        );
         let (sea, ice) = match liquid {
-            Some(Liquid::Water) => (cover, 0.3 * frozen),
+            Some(Liquid::Water) => (cover, cover * floes + (1. - cover) * sheets),
             Some(Liquid::Rock) => (0.6, 0.),
             // Little of it lies in the open on Titan.
-            Some(_) => (0.02 * thick, 1.),
+            Some(_) if set.stock.is_none() => (0.02 * thick, 1.),
+            Some(_) => {
+                let sea = chance(seed, id, "sea").gen_range(0.08..0.7);
+                (sea, if kind == Kind::Ice { 1. } else { 0. })
+            }
             None if kind == Kind::Ice => (0., 1.),
-            None if limits.water && cold_k < 271. => (0., cover * frozen),
+            None if limits.water && cold_k < 271. => (0., cover * floes),
             None => (0., 0.),
         };
         let climate = match liquid {
@@ -639,6 +704,7 @@ impl Body {
             _ if pressure_pa < 0.01 => Climate::Airless,
             _ if pressure_pa < 5000. && liquid.is_none() => Climate::Thin,
             Some(Liquid::Water) => Climate::Temperate,
+            Some(_) if mean_k > 190. => Climate::Foreign,
             Some(_) => Climate::Cryogenic,
             None if mean_k > 330. => Climate::Greenhouse,
             None if mean_k < 130. => Climate::Cryogenic,
@@ -654,7 +720,7 @@ impl Body {
             None => 1. / (1. + (pressure_pa / 3000.).sqrt()),
         };
         let craters = if kind.has_ground() {
-            wear * (1. - activity).powi(2)
+            wear * (1. - activity).powi(2) * (1. - 0.4 * kin.kneaded)
         } else {
             0.
         };
@@ -707,11 +773,13 @@ impl Body {
             pole_k,
             swing_k,
             air,
+            stock: set.stock,
             liquid,
             sea,
             ice,
             life,
             activity,
+            kneaded: kin.kneaded,
             craters,
             rings: set.rings,
             exceptions,

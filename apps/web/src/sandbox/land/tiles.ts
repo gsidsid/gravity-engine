@@ -10,7 +10,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { fall } from './curve'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
-import { besideCoarser, cell, coarsened, corners, detail, quads, tileIndices, top, type Covers, type TileData, type TileKey } from './tile'
+import { besideCoarser, cell, coarsened, corners, detail, quads, stepped, tileIndices, top, type Covers, type TileData, type TileKey } from './tile'
 
 /** Tiles kept on the graphics card, about 140 MB. */
 const keep = 800
@@ -151,6 +151,8 @@ export function createTiles(
           arid: four(d.arid),
           earth: four(d.earth),
           state: four(d.state),
+          shape: four(d.shape),
+          burnt: four(d.burnt),
         },
         indices: tileIndices(),
       },
@@ -187,6 +189,8 @@ export function createTiles(
           normalized: true,
           useBytes: true,
           stride: 4,
+          // Or nobody frees it when the tile goes.
+          takeBufferOwnership: true,
         } as never),
         count,
       )
@@ -198,6 +202,8 @@ export function createTiles(
     bytes(cut('arid', d.arid), 'arid', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('earth', d.earth), 'earth', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('state', d.state), 'state', VertexBuffer.UNSIGNED_BYTE)
+    bytes(cut('shape', d.shape), 'shape', VertexBuffer.UNSIGNED_BYTE)
+    bytes(cut('burnt', d.burnt), 'burnt', VertexBuffer.UNSIGNED_BYTE)
     const fade = (parent?: Covers) => {
       const far = coarsened(n, d, parent)
       // A tile with a hole has other vertices. It keeps its own covers.
@@ -296,8 +302,12 @@ export function createTiles(
     last.copyFrom(eye)
     frame++
     wanted.length = 0
-    const out: Node[] = []
-    for (let z = -1; z < 1; z++) for (let x = -1; x < 1; x++) visit(node(top, x, z), eye, out)
+    const found: Node[] = []
+    for (let z = -1; z < 1; z++) for (let x = -1; x < 1; x++) visit(node(top, x, z), eye, found)
+    const out = stepped(found, (level, x, z) => {
+      const n = nodes.get(nameOf(level, x, z))
+      return n?.mesh ? n : undefined
+    })
     const next = new Set(out)
     for (const n of shown) if (!next.has(n)) n.mesh?.setEnabled(false)
     for (const n of next) if (!shown.has(n)) n.mesh?.setEnabled(true)
