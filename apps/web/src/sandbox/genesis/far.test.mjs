@@ -101,5 +101,7 @@ test('single trees of a plain stay in view, and most of a wood gives way to the 
   }
   assert.ok(share(-1500, -1000) < 0.4, `wood ${share(-1500, -1000)}`)
   assert.ok(share(1450, 1500) > 0.97, `plain ${share(1450, 1500)}`)
+  // Snow buries the crowns that are painted on the ground, so all trees stay.
+  assert.equal(order(trees, { ...eye, snow: 0.05 }, 3900, alone).length, n * n)
   for (const v of seen.slice(0, 2000)) assert.equal((v % 1) * 8, alone[Math.floor(v)])
 })

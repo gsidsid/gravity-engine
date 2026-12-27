@@ -73,10 +73,12 @@ No picture of a species stands in for a tree. Each form is made from the same ke
 | Distance | Form | Cost of a tree |
 | --- | --- | --- |
 | to 47 m | grown in full | `grove.ts` |
-| 38 to 118 m | every branch from a table, with sprays drawn by formula. Fewer and wider sprays further off | 3 KB, 350 to 1150 triangles |
-| 38 to 330 m, form `fronds` or `stems` | the same table holds long leaves, bunches of small ones and stems, measured on the grown plant | 3 KB, 350 to 1150 triangles |
+| 38 to 118 m | every branch from a table, with sprays drawn by formula. Fewer and wider sprays further off | 3 KB, 150 to 1150 triangles |
+| 38 to 330 m, form `fronds` or `stems` | the same table holds long leaves, bunches of small ones and stems, measured on the grown plant | 3 KB, 140 to 700 triangles |
 | from 92 m | one quad. The shader looks up the crown where the line of sight lies deepest in it, in a small body: reach and cover for 16 sides and 24 heights | 900 bytes, 2 triangles |
 | beyond the 4536 nearest | the same quad. The body is the habit of the species with noise from the seed | 4 bytes, 2 triangles |
+
+Trees made from the table are drawn in five rings of distance, and in each ring in six shapes with room for more or fewer branches (`woods.ts`). A corner with nothing to show still costs its time, so a tree goes to the smallest shape that holds all it has.
 
 On broad crowns the leaves of each bough form a rounded heap that leans, shades itself and leaves a dark gap before the next (`heaps()`). A crown with few boughs that reach far is open to look through (`thin()`, `sprays()`). Both fade out as a pixel nears their size.
 
@@ -88,7 +90,7 @@ Two forms share one grain while they change over, so each pixel shows exactly on
 
 ## Far forest
 
-From 320 m on `land/ground.ts` draws the roof of the wood on the ground itself, in full from 1150 m. It costs no triangles. Single trees leave one by one in front of it, each at a distance of its own that grows with its height (`leaves` in `order.ts`), so about as many stand in each part of the picture at any distance. Trees on open land have no roof below them and stay (`lone`). None is left beyond 3.9 km.
+From 320 m on `land/ground.ts` draws the roof of the wood on the ground itself, in full from 1150 m. It costs no triangles. Single trees leave one by one in front of it, each at a distance of its own that grows with its height (`leaves` in `order.ts`), so about as many stand in each part of the picture at any distance. Trees on open land have no roof below them and stay (`lone`). So do all trees in snow, which buries the roof. None is left beyond 3.9 km.
 
 - Where: the tree cover from `woodland()` in `land/field.ts`, which ground tiles and the single trees of `scatter.ts` both ask. Land that the climate calls forest is mostly wooded, and woods open into glades as the climate gets less sure.
 - Shape: `roof()` makes one relief of about 14,000 crowns in 768 m. The shader steps along the line of sight until it meets a crown, so crowns hide what is behind them, edges stand up, and gaps are dark. Two more lookups towards the sun give the shade on crowns and on the ground beyond an edge.

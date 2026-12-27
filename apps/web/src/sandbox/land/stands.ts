@@ -730,7 +730,7 @@ export function* stands(
       }
       const lens = scene.activeCamera!
       const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
-      wild?.update(x, y, z, lens.getDirection(ahead), cone)
+      wild?.update(x, y, z, lens.getDirection(ahead), cone, canopyOf(scene).laden.w)
       const low = () => {
         if (!below) return
         // More time after a jump, when hundreds of squares are missing.

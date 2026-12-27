@@ -8,9 +8,17 @@ const BEFORE_NOON = 0.62
 
 /** Seconds since midsummer in the north, `time_s` into a flight. */
 const sinceMidsummer = (world: WorldKey, time_s: number) => ((world.day ?? 0) * 2 * Math.PI) / globe.spin_rad_s + time_s
+/** Angle on the orbit from its point nearest to the sun (Kepler), as in season.rs. */
+function angleAt(time_s: number) {
+  const e = globe.eccentricity
+  const turns = time_s / globe.year_s - globe.near_phase
+  const mean = 2 * Math.PI * (turns - Math.round(turns))
+  let a = mean
+  for (let i = 0; i < 12; i++) a -= (a - e * Math.sin(a) - mean) / (1 - e * Math.cos(a))
+  return 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(a / 2), Math.sqrt(1 - e) * Math.cos(a / 2))
+}
 /** Sine of the latitude over which the sun stands. */
-const leanAt = (time_s: number) =>
-  Math.sin(globe.tilt_deg * DEG) * Math.cos((2 * Math.PI * time_s) / globe.year_s)
+const leanAt = (time_s: number) => Math.sin(globe.tilt_deg * DEG) * Math.cos(angleAt(time_s) - angleAt(0))
 
 /** How far into its summer a place is: 1 in the middle of it, -1 in the middle
  * of winter, about 0 at the equator. Leaves and grass that change with the year

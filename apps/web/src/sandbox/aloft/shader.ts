@@ -328,6 +328,8 @@ float toLand(vec3 d,float b,float c,float pixel,float sea,float limit,out bool m
   return met?t:-1.;
 }
 
+// One over the way to what shows along a ray, in radii, and 0 for the open sky.
+float nearness=0.;
 /** The planet, its clouds and its air, over what lies behind them. */
 vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out bool ground){
   float disc=b*b-c;
@@ -355,6 +357,8 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   behind=vec3(1.);
   if(wideAir<=0.||b<0.&&c>k)return vec3(0.);
   float far=b+sqrt(wideAir),near=c>k?(c-k)/far:0.;
+  // The air at the edge is thickest where the ray comes closest to the ground.
+  nearness=1./max(1e-5,thick>.5?at:met?t:b>0.?b:1e5);
   vec3 light=vec3(0.),passes;
   float end=closed?at:met?t:far;
   if(met&&disc>.02)airSteps=6.;
@@ -384,6 +388,90 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   return (light*passes+haze)*mix(vec3(1.36,1.33,1.35),vec3(1.1),smoothstep(7.,40.,h*planetKm));
 }
 `
+
+/** The planet with its clouds and air as a picture of its own. The first output
+ * is its light and `nearness`, the second how much passes from behind and
+ * whether there is ground. */
+export const planetOnly=`
+precision highp float;precision highp int;
+layout(location=0) out vec4 light;
+layout(location=1) out vec4 rest;
+varying vec2 vUV;
+uniform mat4 fromScreen;
+uniform vec3 center,sun;
+uniform float height,planetKm;
+uniform highp sampler3D cloudVolume;
+const vec3 rayleigh=vec3(.005802,.013558,.0331);
+float sat(float x){return clamp(x,0.,1.);}
+${planetView}
+void main(){
+  vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec3 d=normalize(p.xyz/p.w),behind;
+  float h=height*.001/planetKm;
+  bool ground;
+  // One of these is two pixels of the screen wide.
+  vec3 seen=planetLight(d,dot(center,d),h*(2.+h),h,max(.000001,.5*length(dFdy(d))),behind,ground);
+  light=vec4(seen,nearness);
+  rest=vec4(behind,ground?1.:0.);
+}`
+/** What of it to set, beside what `lend` of the globe does. */
+export const planetOnlyUniforms=['center','sun','height','planetKm','globeAxes','faceAxes','charts','wayView','wayDrawn','bankView','banksDrawn']
+
+// One pixel of four is new in a frame. The others are where the last picture had
+// that place, unless something else covered it there.
+export const planetKept=`
+precision highp float;precision highp int;
+layout(location=0) out vec4 light;
+layout(location=1) out vec4 beside;
+varying vec2 vUV;
+uniform highp sampler2D newLight,newBeside,oldLight,oldBeside;
+uniform mat4 fromScreen,before;
+uniform mat3 turned;
+uniform vec3 went;
+uniform ivec2 turn;
+uniform float known;
+// Without its corners, this filter of Catmull and Rom takes five looks. It keeps
+// the picture sharp where a plain one would blur it a little in every frame.
+vec3 sharply(vec2 seat){
+  vec2 size=vec2(textureSize(oldLight,0)),on=seat*size,i=floor(on-.5)+.5,f=on-i;
+  vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f);
+  vec2 w=w1+w2,mid=(i+w2/w)/size,low=(i-1.)/size,high=(i+2.)/size;
+  vec4 sum=vec4(textureLod(oldLight,mid,0.).rgb,1.)*w.x*w.y;
+  sum+=vec4(textureLod(oldLight,vec2(low.x,mid.y),0.).rgb,1.)*w0.x*w.y;
+  sum+=vec4(textureLod(oldLight,vec2(high.x,mid.y),0.).rgb,1.)*w3.x*w.y;
+  sum+=vec4(textureLod(oldLight,vec2(mid.x,low.y),0.).rgb,1.)*w.x*w0.y;
+  sum+=vec4(textureLod(oldLight,vec2(mid.x,high.y),0.).rgb,1.)*w.x*w3.y;
+  return sum.rgb/sum.a;
+}
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(newLight,0),s=clamp(p/2,ivec2(0),size-1);
+  bool fresh=p-2*s==turn;
+  vec2 at=(.5*vec2(p-turn)+.5)/vec2(size);
+  light=fresh?texelFetch(newLight,s,0):textureLod(newLight,at,0.);
+  beside=fresh?texelFetch(newBeside,s,0):textureLod(newBeside,at,0.);
+  if(known<.5)return;
+  vec4 low=light,high=light;
+  ivec2 middle=ivec2(floor(at*vec2(size)));
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    vec4 v=texelFetch(newLight,clamp(middle+ivec2(x,y),ivec2(0),size-1),0);
+    low=min(low,v);high=max(high,v);
+  }
+  vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec3 way=turned*normalize(far.xyz/far.w)+went*light.a;
+  vec4 was=before*vec4(way,0.);
+  vec2 seat=was.xy/max(1e-6,was.w);
+  if(was.w<=0.||max(abs(seat.x),abs(seat.y))>=1.)return;
+  seat=seat*.5+.5;
+  // How near the last picture had what it shows there, told as of now.
+  float near=texelFetch(oldLight,ivec2(seat*vec2(textureSize(oldLight,0))),0).a*length(way);
+  if(near<.93*low.a-.01||near>1.07*high.a+.01)return;
+  // Fine things lie between the new pixels, so the old may go beyond those.
+  vec3 room=high.rgb-low.rgb+.004;
+  vec3 old=clamp(sharply(seat),low.rgb-room,high.rgb+room);
+  float share=fresh?.5:1.;
+  light.rgb=mix(light.rgb,old,share);
+  beside=mix(beside,textureLod(oldBeside,seat,0.),share);
+}`
 
 /** The clouds of the planet alone. The first output is their light and the share
  * that passes, the second how far they are in radii times the share they cover,
@@ -420,7 +508,8 @@ void main(){
     float slant=max(.05,-dot(d,n)),seen=t*finest*inversesqrt(slant)*planetKm;
     float veil=.8*(1.-pow(1.-.55*iceAt(g,weatherAt(g,seen),seen),1./max(.3,slant)));
     // Its edge is thinner than a pixel, so it comes in softly.
-    seat.y=veil*smoothstep(0.,.003+3.*t*finest,.5*dh);
+    // Close to the lens the sky draws it with depth.
+    seat.y=veil*smoothstep(0.,.003+3.*t*finest,.5*dh)*(1.-handed(t*planetKm*d));
   }
   if(sea>0.){
     vec3 n=normalize(sea*d-center);

@@ -1,13 +1,14 @@
 /** Which trees to draw and in which order: nearest first, so that a hidden
  * crown is rejected before its shader runs, and only those near the picture. */
-export type Eye = { x: number; y: number; z: number; gaze: { x: number; y: number; z: number }; /** Half angle around the gaze, radians. */ cone: number }
+export type Eye = { x: number; y: number; z: number; gaze: { x: number; y: number; z: number }; /** Half angle around the gaze, radians. */ cone: number; /** Metres of snow. */ snow?: number }
 const steps = 256
 /** Far off the ground itself is painted with crowns (forest.ts), and full from
  * 1150 m. Until then and beyond, trees leave one by one, the low ones first:
  * tree `i` is gone at this many metres. About as many stay for each part of the
  * picture at any distance. The ground carries only real woods, so a tree that
- * stands `alone` (0 to 1) stays for longer or for good. */
-export const leaving = { metres: 230, fade: 0.8 } as const
+ * stands `alone` (0 to 1) stays for longer or for good. Snow buries the painted
+ * crowns with the ground, so from `buried` metres of it on every tree stays. */
+export const leaving = { metres: 230, fade: 0.8, buried: 0.02 } as const
 export const leaves = (i: number, height: number, alone = 0) =>
   (leaving.metres * Math.sqrt(height / (((Math.imul(i, 0x9e3779b1) >>> 8) + 1) / 16777216))) / (1 - alone)
 /** How little of the ground at each tree is painted as wood, in eighths up to 7.
@@ -46,6 +47,7 @@ export function order(trees: Float32Array, eye: Eye, far: number, alone?: Uint8A
   const open = eye.cone < 3 ? Math.cos(eye.cone) : -2,
     wide = Math.sin(Math.min(1.5, eye.cone))
   const { gaze } = eye
+  const drift = Math.min(1, (eye.snow ?? 0) / leaving.buried)
   for (let i = 0; i < n; i++) {
     const h = trees[i * 4 + 3],
       x = trees[i * 4] - eye.x,
@@ -53,7 +55,7 @@ export function order(trees: Float32Array, eye: Eye, far: number, alone?: Uint8A
       z = trees[i * 4 + 2] - eye.z
     const d = Math.sqrt(x * x + y * y + z * z)
     // A tree reaches less than its height in any direction.
-    if (d > far || d > leaves(i, h, (alone?.[i] ?? 0) / 8) + 0.5 * h + ahead || x * gaze.x + y * gaze.y + z * gaze.z < open * d - wide * h - h) {
+    if (d > far || d > leaves(i, h, Math.max(drift, (alone?.[i] ?? 0) / 8)) + 0.5 * h + ahead || x * gaze.x + y * gaze.y + z * gaze.z < open * d - wide * h - h) {
       slot[i] = 0
       continue
     }
