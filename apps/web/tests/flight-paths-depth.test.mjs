@@ -1,0 +1,154 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { analyse } from '../scripts/flight-paths.mjs'
+import { assessDepth, compareDepth, depthReader, depthSummary } from '../scripts/flight-depth.mjs'
+
+const width = 256, height = 144
+// Serialize exactly as the in-page probe. This floor rises steeply to
+// the right. A suspended deck hides different ground on the two passes.
+const compare = Function('return (' + compareDepth.toString() + ')')()
+function draw(east, deck = true) {
+  const frame = {
+    active: true, chart: [1, 1], focus: [east, 0], height: 72, eye: [0, 0, 0], depthEye: [east, 72, 0],
+    ground: [.39 * east],
+    view: [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1],
+    projection: [height / width, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, -1, 0],
+  }
+  const depth = new Float32Array(width * height)
+  const gray = new Uint8Array(depth.length)
+  for (let i = 0; i < depth.length; i++) {
+    const u = (i % width + .5 - width / 2) / 72
+    const v = (Math.floor(i / width) + .5 - height / 2) / 72
+    const roof = deck && Math.abs(east + u * 32) < 12 && Math.abs(v * 32) < 19
+    const d = roof ? 32 : (72 - .39 * east) / (1 + .39 * u + .09 * v)
+    const x = east + u * d, z = v * d
+    depth[i] = d
+    gray[i] = roof ? 74 + 31 * Math.sin(x + z) :
+      153 + 40 * Math.cos(.81 * x + .25 * z) + 36 * Math.sin(.5 * z - .19 * x)
+  }
+  frame.mean = analyse(gray, gray, width, height).mean
+  return { frame, depth, gray }
+}
+
+const a = draw(0)
+function pair(a, b) {
+  const raw = analyse(a.gray, b.gray, width, height, a.frame, b.frame)
+  const depth = compare(a, b, width, height)
+  return { raw, depth }
+}
+
+test('measured relief distinguishes parallax and newly exposed ground from a jump', () => {
+  const { raw, depth } = pair(a, draw(18))
+  assert.ok(raw.hard > .035)
+  assert.ok(!raw.motion?.likely)
+  assert.equal(assessDepth(depth, a.frame, raw), 'parallax supported')
+  for (const view of [depth.forward, depth.backward]) {
+    assert.ok(view.occluded > 80)
+    assert.ok(view.overlap > 5000)
+    assert.equal(view.gap, 0)
+    assert.ok(view.aligned < .5 * view.fixed)
+  }
+})
+
+test('disappearance and appearance of an entire deck are not ordinary occlusion', () => {
+  const b = draw(18, false)
+  const missing = pair(a, b).depth
+  const arriving = pair(b, a).depth
+  assert.equal(missing.forward.gap, 16)
+  assert.ok(missing.forward.missing > 400)
+  assert.deepEqual(arriving.backward, missing.forward)
+  assert.equal(missing.backward.gap, 0)
+  for (const pair of [missing, arriving])
+    assert.equal(assessDepth(pair, a.frame, b.frame), 'geometry discrepancy')
+})
+
+test('a tile hole inside a fast pass is detected even when its colour is unchanged', () => {
+  const b = draw(18)
+  for (let y = 31; y < 39; y++) b.depth.fill(0, y * width + 151, y * width + 159)
+  const { depth } = pair(a, b)
+  assert.equal(assessDepth(depth, a.frame, b.frame), 'geometry discrepancy')
+  assert.ok(depth.forward.gap >= 5)
+  const f = { ...b.frame, jump: true, depth: { ...depth, ms: 1 } }
+  const summary = depthSummary([a.frame, f])
+  assert.equal(summary.motion.supportedJumps, 1)
+  assert.deepEqual(summary.flagged, { 'geometry discrepancy': 1 })
+  assert.equal(f.jump, true)
+})
+
+test('depth agreement cannot excuse a missing texture, dropped black block or trailing flash', () => {
+  for (const shade of [255, 0]) {
+    const b = draw(18)
+    for (let y = 32; y < 40; y++) b.gray.fill(shade, y * width + 152, y * width + 160)
+    const { raw, depth } = pair(a, b)
+    if (shade === 0) assert.equal(raw.blacks, 1)
+    assert.equal(depth.backward.gap, 0)
+    assert.equal(assessDepth(depth, a.frame, raw), 'image discrepancy')
+  }
+  const { raw, depth } = pair(a, draw(18))
+  for (const fault of [{ blacks: 1 }, { flash: true }, { rise: 5 }, { spots: { count: 1 } },
+    { issues: ['terrain coverage'] }, { mean: a.frame.mean + 13 }])
+    assert.equal(assessDepth(depth, a.frame, { ...raw, ...fault }), 'other fault')
+})
+
+test('inadequate evidence remains explicit and raw jump flags survive the separate diagnosis', () => {
+  const b = draw(18)
+  for (const invalid of [{ ...b, depth: undefined }, { ...b, frame: { ...b.frame, chart: [7, 8] } },
+    { ...b, frame: { ...b.frame, depthEye: [0, NaN, 0] } }])
+    assert.equal(assessDepth(compare(a, invalid, width, height), a.frame, b.frame), 'unavailable')
+  const empty = { ...b, depth: new Float32Array(width * height) }
+  assert.equal(assessDepth(compare(empty, empty, width, height), b.frame, b.frame), 'inconclusive')
+  const { raw, depth } = pair(a, b)
+  const f = { ...raw, jump: true, issues: ['unexplained change'], depth: { ...depth, ms: 3 } }
+  const summary = depthSummary([a.frame, f])
+  assert.deepEqual(summary.flagged, { 'parallax supported': 1 })
+  assert.deepEqual(f.issues, ['unexplained change'])
+  assert.equal(f.jump, true)
+  assert.equal(f.motion.likely, false)
+  assert.equal(f.hard, raw.hard)
+  const faults = [{ frame: 1, reasons: ['frame jump', 'planet blend discontinuity'] }]
+  const retained = depthSummary([a.frame, { ...f, frame: 1 }], faults)
+  assert.deepEqual(retained.flagged, { 'other fault': 1 })
+  assert.deepEqual(faults[0].reasons, ['frame jump', 'planet blend discontinuity'])
+})
+
+// GRAVITY_BROWSER=chromium node tests/flight-paths-depth.test.mjs --gpu
+if (process.argv.includes('--gpu'))
+  test('WebGL readback follows the current temporal buffer, preserves depth signs and restores state', async () => {
+    const { chromium } = await import('playwright')
+    const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER || 'chrome' })
+    try {
+      const page = await browser.newPage()
+      const sample = await page.evaluate(code => {
+        const gl = document.createElement('canvas').getContext('webgl2')
+        gl.getExtension('EXT_color_buffer_float')
+        const image = [0, 1].map(delta => {
+          const fb = gl.createFramebuffer()
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+          gl.bindRenderbuffer(gl.RENDERBUFFER, gl.createRenderbuffer())
+          gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA16F, 6, 6)
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER,
+            gl.getParameter(gl.RENDERBUFFER_BINDING))
+          gl.enable(gl.SCISSOR_TEST)
+          for (let i = 0; i < 3; i++) {
+            gl.scissor(0, i * 2, 6, 2)
+            gl.clearBufferfv(gl.COLOR, 0, [1, 2, 3, [-49, 0, 2512][i] + delta])
+          }
+          return { _framebuffer: fb, width: 6, height: 6 }
+        })
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, image[0]._framebuffer)
+        const saved = gl.getParameter(gl.RENDERBUFFER_BINDING)
+        const read = Function('return (' + code + ')')()(gl, 3, 3)
+        const frames = [2, 3].map(count => Array.from(read({ count, targets: { image } })))
+        return { frames, restored: gl.isEnabled(gl.SCISSOR_TEST) &&
+          gl.getParameter(gl.RENDERBUFFER_BINDING) === saved &&
+          gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) === image[0]._framebuffer &&
+          gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) === image[1]._framebuffer, error: gl.getError() }
+      }, depthReader.toString())
+      assert.equal(sample.error, 0)
+      assert.ok(sample.restored)
+      assert.deepEqual(sample.frames[0], [2512, 2512, 2512, 0, 0, 0, -49, -49, -49])
+      assert.deepEqual(sample.frames[1], [2512, 2512, 2512, 1, 1, 1, -48, -48, -48])
+    } finally {
+      await browser.close()
+    }
+  })
