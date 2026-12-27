@@ -1,4 +1,4 @@
-name: Capital firnline views
+name: Capital riven views
 on:
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mission: ["spaceport", "snowport", "dustport"]
+        mission: ["snowport", "dustport", "spaceport"]
     runs-on: macos-15
     timeout-minutes: 28
     env:
@@ -21,7 +21,7 @@ jobs:
       MISSION: ${{ matrix.mission }}
       W: 1648
       H: 927
-      VIEWS: district,crosswind,grand,across-deck,forecourt,vaults,diagonal,command,portico-west,lantern,high-slot,insill,underspan,bearing-sill,pilot-view,massif,eaves,cyclone,snow-room,ice-glass,storm-eye,ridgeline,gorge,cutwater,pump,heat-gallery,snow-bridge,catch,goliath,trusswork,west-leg,climber,heavylift,pilot-lattice,cableways,assembly,return-belt,gauge,claims,transfer-desk
+      VIEWS: district,crosswind,grand,overstreet,lower-name,dock-long,soffit,below,pump,heat-gallery,side-return,reservoir,cutwater,eaves,ridgeline,snow-room,storm-eye,snow-bridge,catch,massif,vaults,freight,gorge
       FRAMES: 31
       QUERY: ""
       TOUR: ""

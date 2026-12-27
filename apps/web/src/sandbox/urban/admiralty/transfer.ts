@@ -116,7 +116,9 @@ export function transfer(g:Works,theme:PortTheme,lod:number,part:Transfer,id:num
    box(service,x,y,z-11,w*1.098,34.85,22,2.94)
    box(ink,x,y,z-.735,w*1.029,30.42,2.489,.931)
    box(lip,x,y-16.2,z-1.27,w*1.071,1.684,6.43,.492)
-   inscription(g,part.name,[x,y,z+.535],w*.931,26.9,light,true,true)
+   // Keep the zinc returns inset in the reader board. At flight range
+   // the old 25 mm offset shared a depth sample with the backing plate.
+   inscription(g,part.name,[x,y,z+.531],w*.957,29.45,light,true,true,1.42)
    if(!mid)break
    for(const j of sides){
      box(hull,x+j*w*.519,y,z-.263,2.21,30.143,2.85,.263)

@@ -117,20 +117,51 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
     float grain=(skin.height-.5)*(1.-smoothstep(.09,.52,px));
     float vein=shale+.42*flake+.26*grain-.17*fold;
     float wind=.58*fold+.22*shale+.32*flake+.19*grain;
-    float frost=smoothstep(.126,.725,drift+.39*wind*keep)*keep;
+    // A scarp has a sequence of ledges across the bedding. Joints
+    // interrupt it vertically. The ragged edge and the cleft share a
+    // displacement so that each drift ends on the lip of a real bed.
+    // Work in metres and fade out within a pixel of the narrow cuts.
+    float scarp=0., seam=0., glaze=0., scour=0., ripple=0.;
+    if(fine>.001){
+      vec2 joint=vec2(strike-.302*dip,dip+.097*strike);
+      float shear=lumenPick(joint*vec2(.173,.047)+vec2(.61,.93)*shale)-.5;
+      float fleck=lumenPick(joint*vec2(.48,.744)+vec2(1.68,.738)*shear)-.5;
+      float stepM=dip+14.*fold+3.1*shale+1.82*shear+.46*fleck;
+      // Fractures change the local spacing. A light edge above a
+      // dark reveal is visible only along the broken part of a course.
+      float strata=stepM*.183+.35*shear;
+      float ledge=(fract(strata+.5)-.5)*5.464;
+      float band=max(.035,.73*px);
+      float jointEnd=smoothstep(-.19,.19,shear+.54*flake+.15*fold)*fine;
+      float heel=1.-smoothstep(.07,.205+band,abs(ledge+.17));
+      float lip=1.-smoothstep(.04,.126+band,abs(ledge-.133));
+      seam=jointEnd*.26/(.26+band)*(lip-.982*heel);
+      scarp=jointEnd*(.138*sign(ledge)*smoothstep(.03,.36+band,abs(ledge))*
+        (1.-smoothstep(.6,2.4,abs(ledge)))+.074*fleck);
+      glaze=smoothstep(.11,.41,shear-.43*shale+.22*fleck)*fine;
+      // Snow drags in long, low ribs across a bed. Use a second
+      // direction on the shoulders where a vertical projection pinches.
+      float gust=dot(p,vec3(.345,.591,.914))+.83*shale+1.38*fold+.36*fleck;
+      ripple=(lumenPick(vec2(.093*strike+.23*fold,1.54*gust))-.5)*(1.-smoothstep(.09,.62,px));
+      scour=(.367*shear+.226*fleck+.247*ripple+.142*grain)*fine;
+    }
+    float cover=drift+(.53*wind+scour+.37*scarp+.121*seam)*keep;
+    float frost=smoothstep(.128+.153*fine,.73-.192*fine,cover)*keep;
     float stone=keep*(1.-frost);
     float cut=(1.-smoothstep(-.45,-.21,vein))*smoothstep(-.28,.26,fold+.53*flake)*stone;
     float quartz=smoothstep(.273,.463,vein)*stone;
-    float iron=smoothstep(.18,.46,fold-.22*vein)*stone;
+    float iron=smoothstep(.18,.46,fold-.22*vein+.16*glaze)*stone;
     albedo*=vec3(1.)+quartz*vec3(.18,.174,.191)+iron*vec3(.132,.022,-.095);
-    albedo*=max(.39,1.+stone*(.42*fold+.48*vein+.55*flake+.46*grain)-.29*cut);
+    albedo*=max(.28,1.+stone*(.5*fold+.55*vein+.64*flake+.48*grain+
+        .73*seam+scarp+.25*glaze)-.32*cut);
     // Fresh snow bridges the fractures. A packed cornice carries
     // wind ripples but no exposed shale normal, occlusion or stain.
-    albedo=mix(albedo,vec3(.514,.612,.719)*(1.+.37*wind),frost);
-    ao*=1.-.172*cut;
-    rough-=.124*quartz;
-    bump+=vec3(.139,1.,-.223)*(.116*cut+.26*flake*stone)+
-      vec3(.57,-.103,.583)*(.31*grain+.107*shale*fine*stone);
+    albedo=mix(albedo,vec3(.514,.612,.719)*(1.+.37*wind+.32*scour+.084*ripple),frost);
+    ao*=1.-.172*cut+.17*min(0.,seam)*stone;
+    rough-=.124*quartz+.066*glaze;
+    bump+=vec3(.139,1.,-.223)*(.116*cut+(.26*flake+.243*seam-.372*scarp)*stone)+
+      vec3(.57,-.103,.583)*(.31*grain+.107*shale*fine*stone)+
+      vec3(.345,.591,.914)*(.129*ripple+.074*scour)*frost;
   }
 }else if (vDiffuseUV.y>4. && vDiffuseUV.y<7. && vDiffuseUV.x<-.5 && stockRough>=0.) {
   vec3 ca,cb;

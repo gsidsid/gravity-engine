@@ -158,6 +158,19 @@ function slice(a:Section,b:Section,t:number,lane?:Lane):Slice {
       nose=Math.max(-1197,Math.min(-1091+9*joints,nose))
     if(x>=-825&&x<=-548&&y>=177&&y<=267)
       nose=Math.max(-1163,Math.min(-1127+6*joints,nose))
+    // The heat main climbs to the right of the freight cut. It leans
+    // into the mountain between its two hard elbows, so the cut deepens
+    // with height. Feather the shoulders past the jambs. A rectangular
+    // clamp here can leave a tongue of rock in front of the upper fan.
+    const offset=Math.abs(x+1114)
+    if(offset<187&&y>256&&y<664){
+      const band=sat((187-offset)/88)*sat((y-256)/55)*sat((664-y)/123)
+      const groove=-1097-.87*Math.min(149,y-304)+5.8*joints
+      const stop=mix(nose,Math.min(nose,groove),band)
+      // Bury the toe of each return pipe in the heated plinth.
+      const footing=sat((338-y)/14)*sat((y-263)/44)*sat((89-offset)/32)
+      nose=mix(stop,Math.max(stop,-1103+2.12*joints),footing)
+    }
     if(cutFace)nose=Math.min(recess===weatherCut?-1136:-1197,nose)
     front.push([x,y,nose])
     back.push([x,by,bz])

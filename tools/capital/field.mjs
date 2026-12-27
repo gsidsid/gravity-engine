@@ -124,6 +124,9 @@ const plans=[
  gate('hangar-high',[1149,1181,-1136],[80,222,-105],.885),
  gate('apron-high',[27,499,524],[23,0,334],.78),
  gate('end-berth',[4,13,481],[-199,8,232],.984),
+ deckView('overstreet',[-129,-283,843],[0,-304,291],.723),
+ deckView('lower-name',[46,-307,tag==='alpine'?443:703],[0,-318,tag==='alpine'?255:510],.753),
+ deckView('dock-long',[440,173,2340],[0,146,143],.702),
  gate('soffit',[-24,-198,645],[52,-127,302],.84),
  gate('grand',[-1412,1037,3556],[21,74,-472],.688),
  gate('panorama',[1926,754,2282],[52,137,-529],.811),
@@ -598,12 +601,42 @@ try {
    try{lifts=globalThis.__liftLens?.(null,globalThis.__liftTime??0)}catch(e){console.error('LIFT PROBE',e.message)}
    return {gate:c.gate,wards:c.wards.length,r,w,plazas:globalThis.__actualPlazas,
      lifts,notes:globalThis.__placemarks?.(),
+     estates:[16,17,23].map(i=>globalThis.__modelAt(i).sort((a,b)=>
+        Math.hypot(a[0]-c.gate[0],a[1]-c.gate[1])-Math.hypot(b[0]-c.gate[0],b[1]-c.gate[1]))[0]).filter(Boolean),
      stacks:[52,61,55,60,64,67].map(i=>globalThis.__modelAt(i)[0]).filter(Boolean),
      halls:globalThis.__actualHalls,works:globalThis.__worksAt(),prints}
  })
  if(anchors) {
   log('placements',JSON.stringify([anchors.wards,anchors.gate,anchors.r[0],anchors.plazas.map(p=>[p.id,p.x,p.y,p.z])]))
   writeFileSync(folder+'/anchors.json',JSON.stringify(anchors))
+  if(process.env.ESTATES) {
+    if(process.env.ESTATES==='only')list=[]
+    for(const [x,z,u,v,lo,h,c,s,f]of anchors.estates) {
+      const p=([a,b,d])=>[x+a*c+d*s,b+lo,z-a*s+d*c]
+      const frame=(id,eye,at,fov)=>list.push({...point(id,p(eye),p(at),fov),metric:true})
+      if(f===16){
+        frame('dovecote',[-2,31,34],[-13,28.5,13],1.004)
+        frame('dovecote-west',[-28,34.7,26],[-13.5,34,13],.89)
+        frame('dovecote-terrace',[17,58,65],[0,26,5],.86)
+      }
+      if(f===17){
+        frame('fold',[-6,23,18],[-4,32,-8],.91)
+        frame('fold-court',[13.5,45,34],[-22,37,1],1.054)
+        frame('fold-wing',[12,47,44],[32,49,17],.984)
+        frame('fold-overlook',[-16,87,98],[-2,36,0],.857)
+      }
+      if(f===23){
+        frame('lockside',[3,44,42],[10,38,7],1.037)
+        frame('lock-office',[15.5,46,23],[12,43,8],.986)
+        frame('lock-yard',[40,81,81],[1,41,0],.995)
+      }
+    }
+    for(const lot of anchors.stacks.filter(l=>[64,67].includes(l[8]))){
+      const [x,z,u,v,lo,h,c,s,f]=lot
+      const a=([w,k,d])=>[x+w*c+d*s,k+lo,z-w*s+d*c]
+      list.push({...point('residential-'+f,a([u*.63,h*.57,v+16]),a([-u*.2,h*.46,v-6]),1.048),metric:true})
+    }
+  }
   if(liftViews&&anchors.lifts){
     if(process.env.LIFTS==='only')list=[]
     list.push(...liftViews(anchors))
