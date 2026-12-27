@@ -26,7 +26,7 @@ import { barkless, sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
 import { frost, lawn } from '../genesis/lawn'
 import { burden, crowns, limbs, type Source } from '../genesis/farview'
-import { growingWoods } from '../genesis/woods'
+import { growingWoods, studyWoods } from '../genesis/woods'
 import { longest, tipped } from '../genesis/fallen'
 import type { Felled } from '../simulation/schema'
 import { stood } from '../simulation/trees'
@@ -106,7 +106,8 @@ export function* stands(
   initial?: Sun,
 ) {
   const scene = root.getScene()
-  const forest = alive(data), atlasSide = 1536
+  const forest = alive(data), atlasSide = 1536, phyllo = forest ? 512 : 1
+  const lively = !!pipelineOf(scene) && forest
   const crop = yield* sow(
     data, climate, initial, forest && !crownPixels ? atlasSide : 0,
     () => new Worker(new URL('./sowing.worker.ts', import.meta.url), { type: 'module' }),
@@ -114,17 +115,23 @@ export function* stands(
       const observer = root.onDisposeObservable.addOnce(stop)
       return () => root.onDisposeObservable.remove(observer)
     },
+    forest && !sprayPixels ? phyllo : 0,
+    lively ? () => { void drawSprigs() } : undefined,
   )
   const { patches, shade, size } = crop
   crownPixels ??= crop.atlas
+  sprayPixels ??= crop.shoots
+  projected ??= crop.alpha
   const held = shading(data)
   yield
   // A warm station can still have no woody plants. Its grass, flowers,
   // and litter use their own shapes, never the tree cards or their shadows.
   const woodland = patches.length > 0
-  // Start the shared sheets once we know a grove needs them, while its
-  // shadows and other textures are still being prepared.
-  if (forest && woodland && pipelineOf(scene)) void drawSprigs()
+  // If there were no workers, start the shared sheets here instead.
+  // Begin the branch survey while the light and meshes are assembled.
+  if (lively && woodland) void drawSprigs()
+  const study = lively && woodland ? studyWoods(4101) : undefined
+  const stop = study && root.onDisposeObservable.addOnce(study.stop)
   const cover = new RawTexture(
     woodland ? shade : new Uint8Array(4),
     woodland ? size : 1,
@@ -154,7 +161,6 @@ export function* stands(
   const focus = new Vector4(0, 0, maskExtent, 0)
   const trees = forest && woodland
   const atlasSize = trees ? atlasSide : 1
-  const phyllo = forest ? 512 : 1
   yield
   const shoots = RawTexture.CreateRGBATexture(
     phyllo > 1 ? (sprayPixels ??= yield* shootMap(phyllo)) : new Uint8Array(8),
@@ -168,8 +174,7 @@ export function* stands(
   yield
   shoots.name = 'Basin • needle and leaf sprays'
   shoots.wrapU = shoots.wrapV = Texture.CLAMP_ADDRESSMODE
-  const lively = !!pipelineOf(scene) && forest,
-    hire = lively ? gardener() : undefined
+  const hire = lively ? gardener() : undefined
   const album = trees && lively && !hire ? portraits(scene, shoots) : undefined
   const atlas = RawTexture.CreateRGBATexture(
     atlasSize > 1 ? (crownPixels ??= yield* canopy(atlasSize)) : new Uint8Array(4),
@@ -455,7 +460,7 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds, horizon)
   }
-  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry) : undefined
+  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry, study) : undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root
@@ -869,6 +874,7 @@ export function* stands(
       low()
     },
     dispose() {
+      if (stop) root.onDisposeObservable.remove(stop)
       for (const buffer of streams) buffer.dispose()
       clearTimeout(due)
       hire?.dispose()

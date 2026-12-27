@@ -136,8 +136,8 @@ export function stock(
     mesh.isPickable = false
     mesh.alwaysSelectAsActiveMesh = true
     mesh.metadata = { skipRadiance: true }
-    const rows = fixed ? natives.length : held, data = new Uint32Array(width * rows * 4)
-    if (fixed) natives.forEach(({ tree }, i) => {
+    const rows = fixed ? natives.length : held, data = fixed ? new Uint32Array(width * rows * 4) : null
+    if (data) natives.forEach(({ tree }, i) => {
       if (tree) return
       const base = tuft(i, false, quads)
       const row = data.subarray(i * width * 4)

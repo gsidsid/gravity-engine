@@ -7,6 +7,11 @@ import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { ahead, frameEdges, groups, inFrame, order, passage, shrubSpan } from '../src/sandbox/genesis/order.ts'
+import { canopy, shootMap } from '../src/sandbox/land/canopy.ts'
+import { opacity } from '../src/sandbox/land/crownLight.ts'
+import { grid } from '../src/sandbox/land/field.ts'
+import { combine, prepare, sow } from '../src/sandbox/land/sowing.ts'
+import { advance, finish } from '../src/sandbox/view/slices.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -17,7 +22,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { woods } = await import('../src/sandbox/genesis/woods.ts')
+const { woods, studyWoods } = await import('../src/sandbox/genesis/woods.ts')
 hooks.deregister()
 
 const pixel = 2 * Math.tan(0.4) / (1080 * (2 / 3))
@@ -106,4 +111,99 @@ test('a worker result covers the following frame without a second upload or a st
   assert.equal(worker.sent.length, 0)
   draw(-230)
   assert.ok(writes > before + 1, 'the cut triggers a fresh synchronous cover')
+})
+
+test('a measured silhouette survives survey changes in the same world, never a cancelled or different world', (t) => {
+  const original = globalThis.Worker
+  globalThis.Worker = class {
+    closed = 0
+    postMessage(job) { this.request = job }
+    terminate() { this.closed++ }
+  }
+  t.after(() => {
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  const first = studyWoods(40)
+  const data = { habits: Uint8Array.of(12, 34), ids: [], grown: [], ms: 0 }
+  assert.equal(first.worker.request.measured, false)
+  first.worker.onmessage({ data })
+  assert.equal(first.habits, data.habits)
+  first.stop()
+  first.stop()
+  assert.equal(first.worker.closed, 1)
+  const other = studyWoods(41)
+  assert.equal(other.habits, undefined)
+  other.stop()
+  other.worker.onmessage({ data })
+  const next = studyWoods(40)
+  assert.equal(next.habits, data.habits)
+  assert.equal(next.worker.request.measured, true)
+  next.stop()
+})
+
+test('the two sowing lanes deliver exact shared colours and silhouette opacity', () => {
+  const axis = Float64Array.from({ length: 11 }, (_, i) => (i - 5) * 160)
+  const vertices = new Float32Array(121 * 4), biomes = new Float32Array(121 * 8)
+  for (let i = 0; i < 121; i++) {
+    vertices.set([120, 0.71, 0.1, 285], i * 4)
+    biomes.set([0.12, 0.79, 0.09, 0, 0, 0, 0, 0], i * 8)
+  }
+  const seat = { step: 16, heights: new Float32Array(81 ** 2).fill(120) }
+  const data = { theme: 'meadow', seed: 444, axis, vertices, biomes, seat, at: [73, -28] }
+  const input = { data, climate: grid(data).climate, lanes: 2 }
+  const a = finish(prepare({ ...input, lane: 0, shoots: 64 }))
+  const b = finish(prepare({ ...input, lane: 1, atlas: 256 }))
+  const crop = finish(combine([a, b]))
+  const pixels = finish(canopy(256))
+  assert.ok(crop.patches.length)
+  assert.deepEqual(crop.atlas, pixels)
+  assert.deepEqual(crop.alpha, opacity({ size: 256, pixels }))
+  assert.deepEqual(crop.shoots, finish(shootMap(64)))
+})
+
+test('the first actual stand starts the sheets once, and only a live wait can wake the scheduler', (t) => {
+  const original = globalThis.Worker
+  globalThis.Worker = class {}
+  t.after(() => {
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  const site = { seat: { cover: Uint8Array.of(0, 0, 150) } }
+  let starts = 0, wakes = 0, cancel
+  const wake = () => wakes++
+  const begin = () => {
+    const jobs = []
+    const create = () => {
+      const job = { postMessage(request) { this.request = request }, terminate() { this.closed = true } }
+      jobs.push(job)
+      return job
+    }
+    const task = sow(site, new Float32Array(), undefined, 1536, create,
+      stop => { cancel = stop; return () => {} }, 512, () => starts++)
+    assert.equal(advance(task, 1000, undefined, wake), false)
+    assert.equal(jobs.filter(job => job.request.shoots).length, 1)
+    assert.equal(jobs.filter(job => job.request.atlas).length, 1)
+    return { jobs, task }
+  }
+  const stale = begin()
+  cancel()
+  const tree = { data: { patches: [{}] } }
+  for (const job of stale.jobs) job.onmessage(tree)
+  stale.task.return()
+  assert.deepEqual([starts, wakes], [0, 0])
+  const current = begin()
+  for (const job of current.jobs) {
+    assert.equal(wakes, 0)
+    job.onmessage(tree)
+    assert.equal(job.closed, true)
+    assert.equal(starts, 1)
+  }
+  assert.equal(wakes, 1)
+  current.task.return()
+  const failed = begin()
+  failed.jobs[0].onerror()
+  for (const job of failed.jobs) job.onmessage(tree)
+  assert.deepEqual([starts, wakes], [1, 2])
+  failed.task.return()
 })

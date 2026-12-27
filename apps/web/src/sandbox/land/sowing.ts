@@ -1,18 +1,20 @@
 import { grain } from '../simulation/survey.ts'
 import type { SitePlan } from '../simulation/sites.ts'
 import type { Capital } from '../urban/chart.ts'
-import { patient, wait, type Built, type Slices } from '../view/slices.ts'
-import { canopy } from './canopy.ts'
+import { patient, resumeOnReply, wait, type Built, type Slices } from '../view/slices.ts'
+import { canopy, shootMap } from './canopy.ts'
+import { opacity } from './crownLight.ts'
 import { shading } from './company.ts'
 import type { LandData } from './field.ts'
 import { castingCrowns, scattering } from './scatter.ts'
 
 export type Sun = { x: number; y: number; z: number }
 type Survey = LandData & { site?: SitePlan }
-type Crop = Built<typeof scattering> & { atlas?: Uint8Array }
+type Crop = Built<typeof scattering> & { atlas?: Uint8Array; alpha?: Uint8Array; shoots?: Uint8Array }
 export type Request = {
   data: Survey
   atlas?: number
+  shoots?: number
   climate: Float32Array
   sun?: Sun
   lane: number
@@ -58,14 +60,19 @@ export function* survey(data: Survey) {
   return { ...data, site: { ...site, capital } }
 }
 
-export function* prepare({ data, climate, sun, lane, lanes, atlas }: Request) {
+export function* prepare({ data, climate, sun, lane, lanes, atlas, shoots }: Request): Slices<Crop> {
   const crop = yield* scattering(data, climate, lane, lanes)
   // Casting uses only horizontal position, species, growth and height above
   // the roots. Settling the roots on finer ground later cannot change it.
   if (crop.patches.length && sun)
     yield* castingCrowns(crop.patches, crop.shade, crop.size, sun.x, sun.y, sun.z, data.at, shading(data))
-  if (atlas && crop.patches.length) return { ...crop, atlas: yield* canopy(atlas) }
-  return crop
+  const result: Crop = crop
+  if (atlas && crop.patches.length) {
+    result.atlas = yield* canopy(atlas)
+    result.alpha = opacity({ size: atlas, pixels: result.atlas })
+  }
+  if (shoots) result.shoots = yield* shootMap(shoots)
+  return result
 }
 
 /** Keep patch insertion order and every tree index, including those used by
@@ -123,7 +130,7 @@ export function* combine(crops: Crop[]): Generator<void, Crop, void> {
       }
     }
   }
-  return { patches, size, shade, bands: [], atlas: crops[1].atlas }
+  return { patches, size, shade, bands: [], atlas: crops[1].atlas, alpha: crops[1].alpha, shoots: crops[0].shoots }
 }
 
 /** Cold sites with no canopy cost less to scan in slices than to copy and
@@ -142,6 +149,8 @@ export function* sow(
   atlas: number,
   create: () => Worker,
   onDispose: (stop: () => void) => () => void,
+  shoots = 0,
+  onForest?: () => void,
 ): Slices<Crop> {
   if (patient() && data.seat?.cover && busy(data.seat.cover) && typeof Worker !== 'undefined') {
     // City workers also index the perimeter. Bound copies of both it and the
@@ -149,9 +158,10 @@ export function* sow(
     const cores = globalThis.navigator?.hardwareConcurrency ?? 4
     const lanes = Math.max(1, Math.min(data.port || data.town ? 2 : 3, Math.floor(cores / 3)))
     const workers: Worker[] = [], crops: Crop[] = []
-    let done = 0, failed = false
+    let done = 0, failed = false, resume: ReturnType<typeof resumeOnReply>
     const stop = () => {
       failed = true
+      resume = undefined
       for (const worker of workers) worker.terminate()
     }
     const detach = onDispose(stop)
@@ -161,15 +171,32 @@ export function* sow(
         const worker = create()
         workers.push(worker)
         worker.onmessage = (event: MessageEvent<Crop>) => {
+          if (failed) return
           crops[lane] = event.data
           done++
           worker.terminate()
+          // Reuse this worker's place as soon as a real stand is known.
+          // The other lanes can still be drawing its atlas and shadows.
+          if (onForest && event.data.patches.length) {
+            onForest()
+            onForest = undefined
+          }
+          if (done === lanes) resume?.()
         }
-        worker.onerror = worker.onmessageerror = stop
-        worker.postMessage({ data: request, climate, sun, lane, lanes, atlas: lane === Math.min(1, lanes - 1) ? atlas : 0 } satisfies Request)
+        worker.onerror = worker.onmessageerror = () => {
+          const wake = resume
+          stop()
+          wake?.()
+        }
+        worker.postMessage({ data: request, climate, sun, lane, lanes,
+          atlas: lane === Math.min(1, lanes - 1) ? atlas : 0, shoots: lane ? 0 : shoots } satisfies Request)
         yield
       }
-      while (patient() && !failed && done < lanes) yield wait
+      while (patient() && !failed && done < lanes) {
+        resume = resumeOnReply()
+        yield wait
+        resume = undefined
+      }
     } catch {
       // The platform can refuse another worker or reject a clone.
     } finally {

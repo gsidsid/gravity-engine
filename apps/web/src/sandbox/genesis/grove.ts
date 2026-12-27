@@ -193,7 +193,8 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
 function crowns(scene: Scene, { mesh, material, room, most }: Foliage, slots: number, roots: RawTexture) {
   const engine = scene.getEngine() as Engine
   const rows = Math.ceil(room / wide)
-  const table = new RawTexture(new Uint32Array(wide * rows * slots * 4), wide, rows * slots, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
+  // A slot becomes drawable only after its leaves have been uploaded.
+  const table = new RawTexture(null, wide, rows * slots, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
   table.name = 'Grove • leaves'
   material.setTexture('leafage', table).setTexture('sprigs', sprigmap(scene)).setTexture('roots', roots)
   mesh.setVerticesData('position', new Float32Array(piece * 4 * 3))

@@ -9,6 +9,7 @@ const sheets = new WeakMap<Scene, { map: RawTexture2DArray; first: number }>()
 // Drawn once for the whole visit, whatever scenes come and go.
 type Sheet = Uint8Array<ArrayBuffer>
 let drawn: Promise<Sheet | undefined> | undefined
+let ready: Sheet | undefined
 /** Settles once the sheets are drawn. */
 export const draw = () =>
   (drawn ??= new Promise<Sheet | undefined>((done) => {
@@ -28,6 +29,7 @@ export const draw = () =>
   }).then((data) => {
     // Leave the crown intact on failure. A later site can retry.
     if (!data) drawn = undefined
+    ready = data
     return data
   }))
 
@@ -44,8 +46,10 @@ export function sprigCover(scene: Scene) {
 export function sprigmap(scene: Scene) {
   const known = sheets.get(scene)
   if (known) return known.map
+  // If the shared worker finished before these meshes, build mip levels
+  // once from the actual pixels instead of allocating a blank first set.
   const map = new RawTexture2DArray(
-    null,
+    ready ?? null,
     side,
     side,
     depth,
@@ -58,10 +62,10 @@ export function sprigmap(scene: Scene) {
   map.name = 'Trees • leaves and needles'
   map.wrapU = map.wrapV = Texture.WRAP_ADDRESSMODE
   map.anisotropicFilteringLevel = 2
-  const sheet = { map, first: Infinity }
+  const sheet = { map, first: ready ? scene.getFrameId() : Infinity }
   sheets.set(scene, sheet)
   map.onDisposeObservable.addOnce(() => sheets.delete(scene))
-  void draw().then((data) => {
+  if (!ready) void draw().then((data) => {
     if (data && sheets.get(scene) === sheet) {
       map.update(data)
       sheet.first = scene.getFrameId()

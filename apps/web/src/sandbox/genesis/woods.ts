@@ -33,26 +33,58 @@ const limbRoom = 1536,
   batch = 24
 export const forest = (species: number, height: number) => wooded(species, height)
 
+// A mean silhouette costs hundreds of milliseconds to measure but only a
+// few KiB to keep. Neither the atlas nor the worker belongs to the cache.
+let measured: { world: number; pixels: Uint8Array } | undefined
+export function studyWoods(world: number) {
+  const worker = new Worker(new URL('./far.worker.ts', import.meta.url), { type: 'module' })
+  let stopped = false
+  const study = {
+    worker,
+    habits: measured?.world === world ? measured.pixels : undefined,
+    receive: undefined as ((data: Reply) => void) | undefined,
+    stop() {
+      if (stopped) return
+      stopped = true
+      study.receive = undefined
+      worker.terminate()
+    },
+  }
+  worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+    if (stopped) return
+    if (data.habits) {
+      measured = { world, pixels: data.habits }
+      study.habits = data.habits
+    }
+    study.receive?.(data)
+  }
+  worker.postMessage({ world, trees: [], measured: !!study.habits } satisfies Request)
+  return study
+}
+
 export type Woods = ReturnType<typeof woods>
 export function woods(...args: Parameters<typeof growingWoods>) {
   return finish(growingWoods(...args))
 }
 
-export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0) {
+export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0, study = studyWoods(world)) {
   const engine = scene.getEngine() as Engine
-  const picture = (data: Uint8Array, w: number, h: number, format: number, mode: number) => {
+  const picture = (data: Uint8Array | null, w: number, h: number, format: number, mode: number) => {
     const t = new RawTexture(data, w, h, format, scene, false, false, mode, Constants.TEXTURETYPE_UNSIGNED_BYTE)
     t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE
     return t
   }
+  // Empty slots are never sampled until their first subimage upload.
+  // Reserve zeroed WebGL storage without copying a second blank atlas.
   const W = tile.wide * tile.across,
-    bodies = picture(new Uint8Array(W * tile.high * tile.down * 2), W, tile.high * tile.down, Constants.TEXTUREFORMAT_RG, Texture.BILINEAR_SAMPLINGMODE)
+    bodies = picture(null, W, tile.high * tile.down, Constants.TEXTUREFORMAT_RG, Texture.BILINEAR_SAMPLINGMODE)
   bodies.name = 'Woods • bodies'
-  const common = picture(firstHabits(), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
+  const firstMean = study.habits
+  const common = picture(firstMean ?? firstHabits(), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
   common.name = 'Woods • habits'
   painted.setTexture('bodies', bodies).setTexture('habits', common)
   yield
-  const limbs = new RawTexture(new Uint32Array(most * limbRoom * 4), most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
+  const limbs = new RawTexture(null, most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
   limbs.name = 'Woods • branches'
   const table = new Float32Array(limbRoom * 3 * 4)
   const roots = new RawTexture(table, limbRoom, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
@@ -233,7 +265,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   const near = slots(limbRoom),
     all = slots(bodyRoom)
   const asked = new Map<number, true>()
-  const worker = new Worker(new URL('./far.worker.ts', import.meta.url), { type: 'module' })
+  const { worker } = study
   const stats = { drawn: Math.min(1, total), sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0 }
   let clock = 1,
     cursor = 0,
@@ -321,9 +353,9 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     }
     stats.waiting = asked.size
   }
-  // Taking the mean of every species needs about 200 ms, so the worker does it.
-  worker.postMessage({ world, trees: [] } satisfies Request)
-  worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+  // The reply can land between any two slices of the builder.
+  if (study.habits && study.habits !== firstMean) common.update(study.habits)
+  study.receive = (data) => {
     if (data.habits) common.update(data.habits)
     stats.grown += data.ids.length
     stats.ms += data.ms
@@ -504,7 +536,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       if (canopy.material) canopy.material.uniqueId = scene.getUniqueId()
     },
     dispose() {
-      worker.terminate()
+      study.stop()
       sorter.terminate()
       listed.dispose()
       for (const r of rings) r.stream.dispose()
