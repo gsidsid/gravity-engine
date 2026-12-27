@@ -10,6 +10,7 @@ import { Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 type Trial = { mesh: Mesh; main: boolean; reflected: boolean }
 const trials = new WeakMap<TransformNode, Trial>()
 const seedHeads = new WeakMap<TransformNode, { mesh?: Mesh; finished: boolean }>()
+const rockFaces = new WeakSet<TransformNode>()
 
 export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
   const scene = root.getScene(), canvas = scene.getEngine().getRenderingCanvas()
@@ -116,12 +117,36 @@ export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (m
   })
 }
 
+/** A rock face has its own framebuffer pipeline. Give the last geometry
+ * trial an entire launch submission before issuing these raw GL draws. */
+export function prepareRockFace(root: TransformNode, bake: () => boolean) {
+  const scene = root.getScene(), flags = scene.getEngine().getRenderingCanvas()?.dataset
+  if (flags?.launch !== 'preparing' || rockFaces.has(root)) return
+  rockFaces.add(root)
+  let staged = false
+  const finish = () => {
+    rockFaces.delete(root)
+    disposed.remove(true)
+    end.remove(true)
+  }
+  const disposed = root.onDisposeObservable.addOnce(finish)
+  const end = scene.onAfterRenderObservable.add(() => {
+    if (flags.launch !== 'preparing') return finish()
+    if (!root.isEnabled() || flags.scenery !== 'whole' || flags.shadows !== 'ready') return
+    const landing = trials.get(root), seed = seedHeads.get(root)
+    if (landing && (!landing.main || (!landing.reflected && scene.metadata?.gravityRadianceTarget === 'vessel'))) return
+    if (seed && !seed.finished) return
+    if (staged && bake()) return finish()
+    staged = true
+  })
+}
+
 // A launch starts its final fence only after the active observation has
 // exercised the relevant layouts. Inactive charts and views without a
 // vessel do not need a reflected draw and must never block departure.
 export function landingPending(root: TransformNode | undefined) {
   const seed = root && seedHeads.get(root)
-  if (root && seed && !seed.finished && root.isEnabled()) {
+  if (root && ((seed && !seed.finished) || rockFaces.has(root)) && root.isEnabled()) {
     // Also cover the frame between the last reflection and installation
     // of the main-only trial, before the final launch fence can start.
     const flags = root.getScene().getEngine().getRenderingCanvas()?.dataset
