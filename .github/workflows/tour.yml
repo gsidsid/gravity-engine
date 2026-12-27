@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tree: [new]
+        tree: [light, new]
     runs-on: macos-15
     timeout-minutes: 60
     env:
@@ -40,11 +40,11 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Use the engine of main
-        if: matrix.tree == 'old'
+      - name: Use the engine with only the new light
+        if: matrix.tree == 'light'
         run: |
           cp apps/web/scripts/tour.json /tmp/tour.json
-          git checkout -q origin/main -- apps/web/src worlds crates
+          git checkout -q origin/work/plant-light -- apps/web/src worlds crates
           cp /tmp/tour.json apps/web/scripts/tour.json
       - name: Prepare tools
         run: |
