@@ -1,4 +1,4 @@
-name: Capital plates study
+name: Capital plates views
 on:
   workflow_dispatch:
 permissions:
@@ -9,9 +9,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
+  photographs:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: ["spaceport", "snowport", "dustport"]
+    runs-on: macos-15
+    timeout-minutes: 28
+    env:
+      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1656
+      H: 932
+      VIEWS: grand
+      FRAMES: 45
+      CITYLIFE: "only"
+      FOOTPRINT: "1"
+      PICK: "build-105,assembly-105,build-110,assembly-110,lift-form,build-103,assembly-103,street-service,street-counter,platform-back,platform-west,platform-east"
+      HOLD_CAMERA: "1"
+      BOOT_SMALL: "1"
+      SERIAL_GL: "1"
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,21 +41,41 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52118176776
+          name: capital-worker
+          path: apps/web/src/pkg
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52118176776
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Gallery
-        if: success() || failure()
-        shell: bash
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/review/audit.mjs 2>&1 |tee findings.txt
-      - uses: actions/upload-artifact@v7
+          cd tools/capital
+          # A shared Apple GPU can lose its Metal device at program link time.
+          # Only boot failure is retried. Every real scene error still fails.
+          if ! node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"; then
+            if ! grep -q 'Error: Graphics context unavailable while assembling' "$MISSION.log"; then exit 1; fi
+            mv "$MISSION.log" "$MISSION/first-launch.log"
+            node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
+          fi
+        shell: bash
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: plates
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            paths.txt
-            findings.txt
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2
