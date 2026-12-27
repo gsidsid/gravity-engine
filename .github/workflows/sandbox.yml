@@ -1,4 +1,4 @@
-name: Capital keels study
+name: Capital yard study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -32,37 +38,49 @@ jobs:
           run-id: 52086998452
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Survey the three gates
+      - name: Load legacy
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52080839325
+          name: legacy-${{ matrix.mission }}
+          path: legacy
+      - name: Measure
         if: success() || failure()
         shell: bash
         run: |
-          node apps/web/scripts/terminal-clearance.mjs --write
-          node apps/web/scripts/terminal-clearance.mjs --check
-      - name: Wings
+          node apps/web/src/sandbox/citykit/harbours/survey.mjs --write && node apps/web/src/sandbox/citykit/harbours/survey.mjs
+      - name: Check spaces
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/tenants/terminals.mjs|tee terminals.txt
-      - name: Plate response
+          node tools/capital/harbours/siting.mjs "$MISSION" legacy | tee siting.txt
+      - name: Inspect
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/anneal.mjs | tee floors.txt
+          case "$MISSION" in
+          spaceport) SITE=alpine;;
+          snowport) SITE=ice;;
+          dustport) SITE=badlands;;
+          esac
+          node tools/capital/harbours/smith.mjs assemblies "$SITE" | tee smith.txt
       - name: Types
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
-      - name: Soffit
+          if [ "$MISSION" = "spaceport" ]; then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt; fi
+      - name: Reopen
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/orbits/coffer.mjs |tee coffer.txt
+          if [ "$MISSION" = "spaceport" ]; then node tools/capital/tenants/terminals.mjs|tee wings.txt;node apps/web/scripts/terminal-clearance.mjs --write && node apps/web/scripts/terminal-clearance.mjs --check;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: keels
+          name: yard-${{ matrix.mission }}
           retention-days: 2
           path: |
-            apps/web/src/sandbox/urban/admiralty/headroom.json
+            apps/web/src/sandbox/urban/admiralty/anchorages.json
             *.txt
+            apps/web/src/sandbox/urban/admiralty/headroom.json

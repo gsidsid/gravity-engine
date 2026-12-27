@@ -3,6 +3,7 @@ import { station } from '../../freightwing/station'
 import { type Station, type Point, tile, metal, plate, rail, rect,
   pocket, marking, sides, guard, beacon } from './sill'
 import { grove } from './larch'
+import { escalator } from './flight'
 
 const chalk = metal.ceramic(0xdcd5bc)
 const limestone = metal.grit(0xbcb8a1)
@@ -239,7 +240,7 @@ function terrace(d: Station,l: number,r: number,y: number,z: number,upper: boole
   const k=y-3.387
   rail(f,[[l+8.134,k],[r-8.169,k]],1.976,z-.278,z+1.307,deep,dark)
   rail(f,[[l+10.628,k-.368],[r-10.64,k-.368]],.542,z+1.238,z+1.624,warm,seal)
-  guard(d,f,l+8.252,r-8.534,y,z-2.043)
+  guard(d,f,l+8.252,r-(upper?8.534:16.643),y,z-2.043)
   grove(d,l+10.633,r-10.337,y,z-16.673,upper?5:4,upper?13.173:19.468,upper?31:24)
   if(!mid)return
   const n=fine?9:5
@@ -284,6 +285,7 @@ export function conservatory(yard: Yard) {
   }
   ramp(-75.184,75.184,116.716,4.921)
   ramp(-176.147,178.083,-22.411,-1.471)
+  escalator(d,y,80.482)
   // Landscaped approach. Leave generous walkways to the lift banks
   // and a clear central sight-line from the Transfer sign.
   grove(d,-164.147,-90.732,y,60.674,4,24.421,8)

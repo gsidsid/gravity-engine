@@ -26,6 +26,38 @@ function fan(d: Station, root: V, a: number, r: number, w: number, lift: number,
   return centre
 }
 
+// Each layer is a thick, off-centre spray of needles. Bright tips
+// and shaded lower lobes make a continuous crown at approach range.
+// Seeded tilt and unequal droop separate the silhouette from a cone.
+function foliage(d: Station,root: V,seed: number,r: number,h: number,depth: number) {
+  const [x,y,z]=root
+  const n=d.fine?11:d.mid?9:7
+  const a=seed*1.62
+  const lean=.293*Math.cos(a),dx=Math.cos(seed)*.313,dz=Math.sin(seed)*.248
+  const peak:V=[x+r*dx,y+h,z+depth*dz]
+  const tint=Math.floor(1.84+1.218*Math.sin(seed*2.79))
+  const row=Array.from({length:n},(_,i):V=>{
+    const b=2*Math.PI*i/n+a
+    const k=(.97+.214*Math.sin(3*b+seed)+.115*Math.cos(6*b+seed))
+    const u=k*Math.cos(b)+dx*.527,v=k*Math.sin(b)+dz*.441
+    return [x+r*u,y+h*(.341+.16*Math.cos(seed+3.11*b)+.33*v*lean),z+depth*v]
+  })
+  for(let i=0;i<n;i++){
+    const p=row[i],q=row[(i+1)%n]
+    const m=needles[Math.min(4,tint+(i%4===1?2:1))]
+    d.t.face([root,q,p],needles[Math.max(0,tint-1)],shade)
+    if(!d.mid||i%3!==0) {
+      d.t.face([p,q,peak],m,Y)
+      continue
+    }
+    const b=2*Math.PI*(i+.5)/n+a
+    const tip:V=[x+r*(dx*.414+1.193*Math.cos(b)),y+h*.514,z+depth*(dz*.318+1.225*Math.sin(b))]
+    d.t.face([p,tip,peak],m,Y)
+    d.t.face([tip,q,peak],needles[Math.min(4,tint+1)],Y)
+    d.t.face([p,q,tip],needles[tint],shade)
+  }
+}
+
 // The neighbouring trees grew towards different openings in the roof.
 // Their primary branches are preserved through every distance band.
 function larch(d: Station, x: number,y: number,z: number,h: number,seed: number) {
@@ -33,7 +65,13 @@ function larch(d: Station, x: number,y: number,z: number,h: number,seed: number)
   const point=(u:number):V=>[x+vx*u,y+h*u,z+vz*u]
   const {t,fine,mid}=d
   t.pipe(bark,point(-.019),point(.959),h*.0261,mid?7:5,h*.0062)
-  const n=fine?34:mid?23:13
+  const skirt=h*(.367+.064*Math.sin(1.776*seed))
+  for(let j=0;j<4;j++){
+    const u=.166+.171*j
+    const r=skirt*(1-j*.139)
+    foliage(d,point(u),seed+2.214*j,r,h*(.349+.017*j),r*.859)
+  }
+  const n=fine?29:mid?17:8
   for (let i=0; i<n; i++) {
     const f=(((i*8)%13)+.307+Math.floor(i/13)*.368)/13
     const a=i*2.39996+seed+.18*Math.cos(5.83*i)
@@ -68,8 +106,11 @@ export function grove(d: Station,l: number,r: number,y: number,z: number,n: numb
     const x=l+2.823+stride*(i+.5+.082*Math.cos(k*2.604))
     const v=z+3.141*Math.sin(k*7.648)
     larch(d,x,level,v,h*(.854+.176*Math.cos(k*1.842)),k)
+    const width=Math.min(7.9,stride*.424)
+    const a=l+2.823+stride*(i+.643)
+    foliage(d,[a,level-.13,z+1.271],k+6.632,width,4.524+1.614*Math.sin(k),5.163)
     if(!mid)continue
-    const a=x+stride*.317
+    foliage(d,[a-stride*.362,level-.14,z-2.861],k+17.32,width*.813,3.981+1.765*Math.cos(k),3.774)
     for(let j=0;j<(fine?10:5);j++){
       const p=k+j*2.3996
       fan(d,[a,level-.036,z-3.62*Math.sin(k*5.734)],p,3.17+Math.cos(p),1.141,2.414+1.315*Math.sin(p*3.89),1+j%3)
