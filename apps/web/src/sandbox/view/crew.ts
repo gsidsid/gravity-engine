@@ -1,5 +1,6 @@
 import {planAirTraffic} from '../simulation/aviation.ts'
 import {emptySeat,grain,soilBytes,seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {cell,quads,top,type TileKey} from '../land/tile.ts'
 import type {Groundwork} from '../land/groundwork.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
 import {sameChart} from '../simulation/stations.ts'
@@ -14,12 +15,23 @@ const swath=48
 /** Jobs that each worker holds before anyone looks at the results. The page is
  * busy for seconds then and can't hand out the next one in time. */
 const ahead=4
-const tops=[[-1,-1],[0,-1],[-1,0],[0,0]]
+// Prime complete sibling groups. The renderer can only split when all
+// four children are ready. Generating just the tile under the ship cannot
+// advance a level. Keep this bounded to one path through the quadtree.
+export function launchTiles([east,south]:Spot):TileKey[]{
+ const path:TileKey[]=[]
+ for(let level=top;level>=0;level--){
+   const span=2*cell*quads*2**level
+   const x=2*Math.floor(east/span),z=2*Math.floor(south/span)
+   for(let i=0;i<4;i++)path.push({level,x:x+(i&1),z:z+(i>>1)})
+ }
+ return path
+}
 
 /** Several landscape workers behind the face of one. It asks for the survey by
  * itself, shares it out in bands, and sends each result on when it is whole.
  * The bands meet at the contact vertices, so who made which never shows. */
-export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void,start?:Spot,blind=false){
+export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void,start?:Spot,blind=false,contact?:Spot){
  const land=first.theme!=='ocean'
  // The chart of the survey. Another one comes with `move`.
  let world=first,newest=0
@@ -33,7 +45,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  let region:Region|undefined,missing=bands,centre:Spot|undefined
  let paint:Groundwork['paint']|undefined,geometry:Groundwork['geometry']|undefined
  let seat=emptySeat(land?seating.rows**2:0)
- let unseated=seat.heights.length,moved=false,closed=false,bare=tops.length,covered=false
+ let unseated=seat.heights.length,moved=false,closed=false,bare=4,covered=false
 
  let stones=0
  function hand(){
@@ -47,7 +59,12 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      const rank=(q:SurveyRequest)=>{
        if(i&&(i===1||covered)&&q.kind==='seat')return 1.5
        if(covered&&i===2&&stones<3&&(q.kind==='rocks'||q.kind==='rubble'||q.kind==='gravel'))return 1.75
-       return urgency[q.kind]-(q.kind==='tile'&&q.to===newest ? .2 : 0)
+       if(q.kind==='tile'){
+         if(q.tile.level===top)return 1.25
+         if(!q.to&&early.has(nameOf(q.tile)))return 2.4
+         return q.to===newest?1.8:2
+       }
+       return urgency[q.kind]
      }
      let best=-1
      queue.forEach((q,k)=>{
@@ -67,8 +84,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    })
  }
  function prepare(){
-   for(const [x,z] of tops){
-     const tile={level:6,x,z}
+   const path=launchTiles(contact??start??[0,0])
+   for(const tile of path){
+     if(!contact&&tile.level<top)break
      early.set(nameOf(tile),'asked');queue.push({world,kind:'tile',tile})
    }
  }
@@ -98,7 +116,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    receive({kind:'terrain',part:0,data:region,made})
  }
  function settle(reply:SurveyResult){
-   if(reply.kind==='tile'&&reply.tile.level===6&&!--bare)covered=true
+   if(reply.kind==='tile'&&reply.tile.level===top&&bare&&!--bare)covered=true
    if(reply.kind==='terrain')gather(reply)
    else if(reply.kind==='ground'){
      if(region&&reply.nearby)region.nearby=reply.nearby
@@ -165,6 +183,13 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    * world. Only once the one before is whole. */
   move(at:Spot,chart=world){
     if(closed||missing||unseated)throw Error('A survey is still under way')
+    // Future charts own their own request IDs. Release unrequested
+    // prefetch results and withdraw pending guesses for this window.
+    for(let i=queue.length-1;i>=0;i--){
+      const job=queue[i]
+      if(job.kind==='tile'&&early.has(nameOf(job.tile)))queue.splice(i,1)
+    }
+    early.clear()
     world=chart
     moved=true;region=undefined;missing=bands
     seat=emptySeat(land?seating.rows**2:0);unseated=seat.heights.length
@@ -173,7 +198,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
   ask(q:SurveyRequest){
     if(closed)return
     if(q.kind==='tile')newest=Math.max(newest,q.to??0)
-    if(q.kind==='tile'&&sameChart(q.world.place,first.place)){
+    if(q.kind==='tile'&&!q.to&&sameChart(q.world.place,first.place)){
       const name=nameOf(q.tile),known=early.get(name)
       if(known){
         early.delete(name)
@@ -195,13 +220,13 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
 let waiting:{key:string,start:Spot,team:ReturnType<typeof crew>,meet(receive:(reply:SurveyResult)=>void,fail:(message:string)=>void):void}|undefined
 /** Start on a world as soon as its name is known, long before there is a scene
  * to put it in. The results wait for `summon`. Without a world, what waits is let go. */
-export function foresee(world?:WorldKey,start?:Spot){
+export function foresee(world?:WorldKey,start?:Spot,contact?:Spot){
  waiting?.team.dispose()
  waiting=undefined
  if(!world)return
  const held:SurveyResult[]=[],faults:string[]=[]
  let receive=(reply:SurveyResult)=>{held.push(reply)},fail=(message:string)=>{faults.push(message)}
- const team=crew(world,reply=>receive(reply),message=>fail(message),start,true)
+ const team=crew(world,reply=>receive(reply),message=>fail(message),start,true,contact)
  waiting={key:JSON.stringify(world),start:start??[0,0],team,meet(to,report){
    // Whoever asks for the crew has yet to be told of it.
    queueMicrotask(()=>{

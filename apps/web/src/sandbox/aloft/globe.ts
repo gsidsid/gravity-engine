@@ -8,6 +8,7 @@ import type {Scene} from '@babylonjs/core/scene'
 import type {Effect} from '@babylonjs/core/Materials/effect'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS} from '../simulation/body.ts'
+import {arrival} from '../sky/handoff.ts'
 import type {Triple} from '../simulation/schema.ts'
 import {homeSeed} from '../simulation/home.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
@@ -86,6 +87,8 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  const asked=new Set<string>(),arrived:Extract<AloftResult,{pixels:Uint8Array}>[]=[]
  let axes={globe:Array<number>(9).fill(0),face:Array<number>(9).fill(0),charts:Array<number>(4*layers).fill(0)}
  let stage=0,rows:Uint8Array|undefined,left=0
+ const firstChart=arrival()
+ let bankFade=0
  let weather:{next:Uint8Array,left:number,seconds:number}|undefined
  let shown:Uint8Array|undefined,from:Uint8Array|undefined,to:Uint8Array|undefined,mixed=1,fresh=NaN
  let queue:AloftRequest[]=[],checked=-1,faulty=0,closed=false,resting=true
@@ -250,6 +253,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     hand()
    }
    if(mixed<1){mixed=Math.min(1,mixed+.05);overcast()}
+   // The first chart arrives all at once. Fade the finished light and
+   // shadow without uploading a new 512 x 256 map every frame.
+   bankFade=firstChart(!!shown,now)
    // How much of each piece shows.
    let changed=false
    for(let i=0;i<layers;i++){
@@ -275,18 +281,19 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    axes={globe:turned.flatMap(v=>v.asArray()),face:lying.flatMap(v=>v.asArray()),charts:Array.from(forms)}
    shader.setArray3('globeAxes',axes.globe).setArray3('faceAxes',axes.face).setArray4('charts',axes.charts)
   },
-  /** The heights that are on screen, for another shader. */
-  lend(effect:Effect){
+  /** The heights that are on screen, for another shader, and with `all` the colours too. */
+  lend(effect:Effect,all=false){
+   if(all){effect.setTexture('tileColour',colour);effect.setTexture('baseColour',base)}
    effect.setTexture('tileRelief',relief);effect.setTexture('tileShare',share);effect.setTexture('baseRelief',heights)
    effect.setArray3('globeAxes',axes.globe).setArray3('faceAxes',axes.face).setArray4('charts',axes.charts)
   },
   /** For tests and pictures: whether all that is wanted now is on screen. */
   get settled(){
-   return resting||stage>=2&&!!shown&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size
+   return resting||stage>=2&&bankFade>=1&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size
   },
   get level(){return top??0},
   /** For the clouds, which have a pass of their own. */
-  get weather(){return {axes:turned.flatMap(v=>v.asArray()),sky}},
+  get weather(){return {axes:turned.flatMap(v=>v.asArray()),sky,bankFade}},
   dispose(){
    closed=true
    for(const h of hands)h.worker.terminate()

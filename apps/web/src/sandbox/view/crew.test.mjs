@@ -7,7 +7,7 @@ import { grid } from '../land/field.ts'
 import { groundOf, mix } from '../land/groundwork.ts'
 import { keepRoads } from '../simulation/roadPlan.ts'
 import { emptySeat, seating, unpack, unseat } from '../simulation/survey.ts'
-import { crew, foresee, summon } from './crew.ts'
+import { crew, foresee, summon, launchTiles } from './crew.ts'
 
 initSync({ module: readFileSync(new URL('../../pkg/gravity_bg.wasm', import.meta.url)) })
 const same = (a, b) =>
@@ -234,4 +234,21 @@ test('a retiring worker still gets the road plan for its last missing band', (t)
   assert.ok(all.slice(3).every(w => w.retiring && !w.gone))
   team.dispose()
   assert.ok(all.slice(0,3).every(w => w.gone))
+})
+
+
+test('early contact requests four siblings per level at the actual launch point', () => {
+  for (const [x,z] of [[0,0],[-1800,160],[-640,-2440],[10050,1412],[-32767,-37]]) {
+    const jobs=launchTiles([x,z])
+    assert.equal(jobs.length,28)
+    for (let k=0; k<jobs.length; k+=4) {
+      const level=6-k/4
+      const group=jobs.slice(k,k+4)
+      const step=512*2**level
+      assert.ok(group.every(t=>t.level===level))
+      assert.equal(new Set(group.map(t=>[t.x>>1,t.z>>1].join())).size,1)
+      assert.equal(new Set(group.map(t=>[t.x,t.z].join())).size,4)
+      assert.ok(group.some(t=>t.x===Math.floor(x/step)&&t.z===Math.floor(z/step)))
+    }
+  }
 })

@@ -1,3 +1,4 @@
+import { grain, soilBytes } from '../simulation/survey.ts'
 import { clearance, type LandData } from './field.ts'
 
 // Loose rock comes in square tiles, as triangles that Rust made from the same
@@ -12,11 +13,43 @@ export const least = 0.12
 /** A tile gives way to four finer ones closer than this many of its sides:
  * the most, and the least that a slope full of stones is drawn with. */
 export const split = [1.8, 0.4] as const
-// In crates/environment/src/planet/rubble.rs the largest width is 0.8
-// times the first pitch. A 512 m tile excludes even that width, so the
-// first useful requests are for its 256 m children.
+// A 512 m tile excludes ordinary rock (0.8 times the first pitch).
+// Only glaciers have larger pieces, the towers in planet/seracs.rs.
 export const largest = 9 * 0.8
+export const widest = 22
 export const coarsest = Math.min(top, Math.floor(Math.log2(largest / least)))
+/** Mark the 512 m roots in which ice towers can stand. Themes describe
+ * scenery, not the soil. Include the fine survey and a whole root around
+ * every trace of ice so a narrow icefall can cross a coarse sample edge. */
+export function iceFields(data: LandData) {
+  const size = side * 2 ** top
+  const icy = new Set<number>()
+  const key = (x: number, z: number) => x + 65536 * z
+  const mark = (x: number, z: number) => icy.add(key(Math.floor(x / size), Math.floor(z / size)))
+  const { axis, south = axis, soils, seat } = data
+  if (soils) {
+    for (let k = 5; k < soils.length; k += soilBytes) {
+      if (!soils[k]) continue
+      const i = (k - 5) / soilBytes
+      mark(axis[i % axis.length], south[Math.floor(i / axis.length)])
+    }
+  }
+  if (seat?.cover) {
+    const [east, down] = data.at ?? [0, 0]
+    const n = Math.round(Math.sqrt(seat.heights.length)), half = (n - 1) / 2
+    for (let k = 12 + 5; k < seat.cover.length; k += grain) {
+      if (!seat.cover[k]) continue
+      const i = (k - 17) / grain
+      mark(east + (i % n - half) * seat.step, down + (Math.floor(i / n) - half) * seat.step)
+    }
+  }
+  if (!icy.size) return !soils && data.theme === 'ice' ? () => true : undefined
+  const margin = new Set<number>()
+  for (const id of icy)
+    for (let z = -1; z <= 1; z++)
+      for (let x = -1; x <= 1; x++) margin.add(id + key(x, z))
+  return (x: number, z: number) => margin.has(key(x, z))
+}
 /** A stone sinks away when it looks smaller than this, width over distance.
  * The tile that leaves it out is never closer, so no stone ever pops. */
 export const smallest = (split: number) => least / (side * split)

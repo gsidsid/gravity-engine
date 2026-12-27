@@ -23,7 +23,9 @@ const sceneHook = raw`
     const {frame, web, targets} = lumen
     const actual = camera.getProjectionMatrix()
     globalThis.__afterFlightFrame({
-      canvas, scene, sample, lens, camera, lumen, surface, planetScene, t, dt,
+      canvas, scene, sample, lens, camera, lumen, surface, planetScene, t, dt, low,
+      sampleLand: (x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)],
+      elev: altitude, focus:[chartE,chartS], distance:lens.range, sunDir,
       describe: () => ({
         time, t, mission:sample.setup.mission, world:world?.theme, seed:world?.seed,
         place:world?.place, stand:sample.setup.stand, position:[...craft.state.position_m],
@@ -54,12 +56,13 @@ const fixture = {
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
     switch(name){
       case 'view/surface.ts':
-        code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditRubble:land?.rubble,')
+        code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,')
         break
       case 'view/scene.ts':
         code=replace(code,'const render=()=>{', 'const render=()=>{ if(globalThis.__holdFlight) return;')
+        code="import {directionOn as auditUp,vectorOn as auditVector} from '../simulation/stations'\n"+code
         code=replace(code,'  const {craft,air}=sample,',
-          '  globalThis.__beforeFlightFrame?.(sample, ctrl, dt)\n  const {craft,air}=sample,')
+          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding})??sample\n  const {craft,air}=sample,')
         code=replace(code,'  scene.render()','  scene.render()\n'+sceneHook)
         if(values.native && code.includes('lumen?.setQuality('))
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")

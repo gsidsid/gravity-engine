@@ -2,7 +2,9 @@ type Size = { width: number; height: number }
 
 // Limit the number of distinct allocations. The final display, picking,
 // overlays and camera aspect always use the original canvas rectangle.
-const levels = [455000, 590000, 760000, 980000, 1270000, 1650000, 2150000, 2800000, Infinity]
+// Maintain at least a 720p surface on desktop and at least 60% per
+// axis on high-DPI canvases. Hold small views at native resolution.
+const levels = [921600, 1080000, 1270000, 1510000, 1810000, 2150000, 2800000, Infinity]
 
 export function frameBudget() {
   const size = { width: 1, height: 1 }
@@ -11,7 +13,7 @@ export function frameBudget() {
   const quarter = { width: 1, height: 1 }
   const eighth = { width: 1, height: 1 }
   const window: number[] = []
-  let level = 3
+  let level = 2
   let stable = 0
   let last = 0
   let previous = 0
@@ -50,7 +52,7 @@ export function frameBudget() {
       pressure++
       stable = 0
       if (level > min && (mean > 25 || pressure >= 2)) {
-        level = Math.max(min, level - (mean > 32 ? 2 : 1))
+        level = Math.max(min, level - (mean > 36 ? 2 : 1))
         reset()
       }
     } else {
@@ -72,7 +74,7 @@ export function frameBudget() {
   function update(w: number, h: number, ms: number, dynamic: boolean, stable = true) {
     const width = Math.max(1, Math.floor(w)), height = Math.max(1, Math.floor(h))
     const area = width * height
-    const min = levels.findIndex((n) => n >= area * .20)
+    const min = levels.findIndex((n) => n >= area * .36)
     const max = Math.max(min, levels.findIndex((n) => n >= area))
     const demand = dynamic
     if (last !== width || previous !== height) {

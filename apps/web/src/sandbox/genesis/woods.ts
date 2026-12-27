@@ -8,10 +8,10 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
-import { firstHabits, fullness, levels, most, sides, type Far, type Tree } from './far'
+import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
-import { across, bodyRoom, handover, share, tile } from './farview'
-import { natives, wooded } from './natives'
+import { across, bodyRoom, bunches, handover, share, tile } from './farview'
+import { natives, organs, wooded } from './natives'
 import type { Ask } from './order.worker'
 import { glance, type Eye } from './order'
 import { inSight } from '../land/footprint'
@@ -129,13 +129,33 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const lengths = new Uint16Array(limbRoom)
 
   // Near, middle and far share one table and differ in how many sprays and
-  // bends they can show.
-  const reaches = [58, 84, handover.open[1]]
-  const rings = reaches.map((_, i) => {
-    const mesh = new Mesh('Woods ' + i, scene)
+  // bends they can show. A tree fern has 30 branches and a spruce 170, so each
+  // comes in several sizes: a corner costs time where it has nothing to show too.
+  const reaches = [58, 84, 130, 200, handover.open[1]]
+  type Rows = (from: number, second?: boolean) => number
+  const shapes: Rows[] = [
+    () => 36,
+    () => 66,
+    () => few,
+    // As many fans, which have no second card.
+    (_, second) => (second ? 0 : few),
+    // Stems and small leaves in bunches, as on bamboo.
+    (d, second) => (second && !bunches(d, true) ? 0 : stalks + 1 + Math.ceil((few - stalks) * bunches(d, second))),
+    (d, second) => Math.min(most, Math.ceil(most * share(d, second)) + 1),
+  ]
+  const shapeOf = (species: number, count: number, stems: number) => {
+    const { form, leaf } = natives[species]
+    if (count <= 66) return count <= 36 ? 0 : 1
+    if (form === 'boughs') return 5
+    if (leaf === organs.fan || leaf === organs.none) return 3
+    // Bunches thin out behind the stems, so there must be room for all of those.
+    return leaf === organs.frond || stems > stalks ? 2 : 4
+  }
+  const rings = reaches.flatMap((_, i) => shapes.map((shape, of) => {
+    const mesh = new Mesh('Woods ' + i + ' ' + of, scene)
     const from = i ? reaches[i - 1] : handover.near[0]
-    const branches = Math.min(most, Math.ceil(most * share(from)) + 1),
-      doubled = Math.ceil(most * share(from, true)) + 1
+    const branches = shape(from),
+      doubled = shape(from, true)
     const corner: number[] = [],
       index: number[] = []
     // Plant records have variable branch counts. Each branch
@@ -163,7 +183,8 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     mesh.setVerticesBuffer(new VertexBuffer(engine, stream, 'plot', true, false, 2, true, 0, 1, VertexBuffer.UNSIGNED_SHORT, false, true))
     mesh.setEnabled(false)
     return { mesh, list, stream, ends, longest: 0, dirty: false, previous: 0, shown: 0 }
-  })
+  }))
+  const shaped = new Uint8Array(limbRoom)
   const material = make(rings[0].mesh)
   for (const r of rings) r.mesh.material = material
   material.setTexture('limbs', limbs).setTexture('roots', roots)
@@ -233,6 +254,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
         for (let q = 0; q < 8; q++) table[((q >> 2) * limbRoom + slot) * 4 + (q & 3)] = r[k + q]
         table[(2 * limbRoom + slot) * 4] = fullness(r[k + 6])
         table[(2 * limbRoom + slot) * 4 + 1] = g.leaf
+        shaped[slot] = shapeOf(r[k + 7], g.count, g.table[3] >>> 16)
         lengths[slot] = g.table[3] & 65535
         rootMin = Math.min(rootMin, slot)
         rootMax = Math.max(rootMax, slot + 1)
@@ -327,7 +349,8 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       const h = r[k + 3], mid = dy + 0.5 * h
       const along = dx * gaze.x + mid * gaze.y + dz * gaze.z
       if (!inSight(view, along, dx * dx + mid * mid + dz * dz, 0.75 * h)) continue
-      const ring = rings[d < reaches[0] + 7 ? 0 : d < reaches[1] + 7 ? 1 : 2]
+      const at = reaches.findIndex((to) => d < to + 7)
+      const ring = rings[(at < 0 ? reaches.length - 1 : at) * shapes.length + shaped[slot]]
       // Bit 15 tells the shader a nearer form is actually being drawn.
       const entry = slot | (close ? 32768 : 0)
       if (ring.list[ring.shown] !== entry) ring.dirty = true

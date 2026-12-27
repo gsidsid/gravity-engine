@@ -83,6 +83,7 @@ uniform vec3 groundHaze;
 uniform sampler2D cloudPicture;
 uniform mat4 cloudView;
 uniform float cloudDrawn;
+uniform float cloudReady;
 #endif
 
 // Single scattering in two exponential layers, with the light evaluated
@@ -120,6 +121,7 @@ vec4 lowClouds(vec3 d,float angle){
     float shift=cloudShift(),much;
     bank=withIce(bankAt(d,shift),d,shift,much);
   }
+  bank=mix(vec4(0.,0.,0.,1.),bank,cloudReady);
 #else
   float much;
   bank=withIce(bank,d,.5,much);

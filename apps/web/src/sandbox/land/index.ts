@@ -428,7 +428,7 @@ export function createLand(
   const coordinate = [along(data.axis), along(data.south ?? data.axis)] as const
   const tiles =
     ask &&
-    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger)
+    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data)
   const stoneOptions = ledger
     ? {
         ...common,
@@ -443,9 +443,10 @@ export function createLand(
       stoneOptions,
       aperture,
       coordinate,
-      (x, z) => !!tiles?.fine(x, z),
+      (x, z, towers) => !!tiles?.fine(x, z) || (!!ledger && towers && tiles?.displayedHeight(x, z) !== undefined),
       loose,
       (x, z) => tiles?.height(x, z) ?? elevation(data, x, z),
+      data,
     )
   // Loose rock came off the rock around: what the middle of the chart is made of.
   const loam = typical(geometry.earth, geometry.position, 4),

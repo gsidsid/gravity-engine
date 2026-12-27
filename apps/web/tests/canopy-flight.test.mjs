@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { Scene } from '@babylonjs/core/scene.js'
+import { firstHabits, habits, levels, most, pack } from '../src/sandbox/genesis/far.ts'
+import { across, burden, crowns, limbs } from '../src/sandbox/genesis/farview.ts'
+import { natives } from '../src/sandbox/genesis/natives.ts'
+import { order } from '../src/sandbox/genesis/order.ts'
+import { sprays } from '../src/sandbox/genesis/spray.ts'
+import { vertexSource, fragmentSource } from '../src/sandbox/land/foliage.ts'
+import { treeVertex, treeFragment } from '../src/sandbox/land/tree.ts'
+
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
+    }
+    return next(name, context)
+  },
+})
+const { woods } = await import('../src/sandbox/genesis/woods.ts')
+const { grove } = await import('../src/sandbox/genesis/grove.ts')
+const growth = await import('../src/sandbox/light/growth.ts')
+hooks.deregister()
+
+const world = 4101
+const palm = natives.findIndex((s) => s.id === 'palm')
+const record = (x) => [x, 0, 0, 12, 0, 0, 0.42, palm]
+
+test('standing trees have crowns before the worker measures the site', () => {
+  const quick = firstHabits(), measured = habits(world)
+  assert.equal(quick.length, measured.length)
+  let width = 0, mass = 0, missingWidth = 0, missingMass = 0
+  natives.forEach(({ tree, id }, i) => {
+    let volume = 0
+    for (let h = 0; h < levels; h++) {
+      const k = (h * natives.length + i) * 4
+      volume += quick[k] * quick[k + 2]
+      width += Math.abs(quick[k] - measured[k])
+      mass += Math.abs(quick[k + 2] - measured[k + 2])
+      missingWidth += measured[k]
+      missingMass += measured[k + 2]
+    }
+    assert.equal(volume > 0, tree, id)
+  })
+  assert.ok(width < missingWidth / 2)
+  assert.ok(mass < missingMass / 3)
+})
+
+test('each shader yields pixels only to a live replacement and keeps the outer forest fade', () => {
+  const cards = crowns(growth.cards({ vertexSource, fragmentSource }))
+  const trees = limbs(burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment }))))
+  assert.match(cards.vertexSource, /height\*=1\.-smoothstep\(2900\.,3860\.,range\)/)
+  assert.match(cards.vertexSource, /float H=.*plot\.y<\.5\?0\.:plot\.y>1\.5.*\?height:0\.;/)
+  assert.match(cards.fragmentSource, /crownOwn\.y<\.5\?1\.:crownOwn\.y>1\.5\?smoothstep/)
+  assert.match(trees.vertexSource, /int slot=int\(plot\+\.5\)&32767;/)
+  assert.match(trees.vertexSource, /turns=vec2\(plot>32767\.\?1\.-smoothstep\(38\.0,47\.0,d\):0\./)
+})
+
+function chart(t) {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const mesh = new Mesh('Canopy', scene)
+  const texture = new Map()
+  const material = {
+    setTexture(name, value) {
+      texture.set(name, value)
+      return this
+    },
+  }
+  t.after(() => {
+    scene.dispose()
+    engine.dispose()
+  })
+  return { engine, scene, mesh, material, texture }
+}
+
+test('cuts reject late lists and never load the whole forest while waiting for sorted trees', (t) => {
+  const { engine, scene, mesh, material, texture } = chart(t)
+  const workers = new Map()
+  const original = globalThis.Worker
+  globalThis.Worker = class {
+    sent = []
+    constructor(url) { workers.set(url.pathname.split('/').at(-1), this) }
+    postMessage(request) { this.sent.push(request) }
+    terminate() {}
+  }
+  const stand = (x, xs) => ({ x, z: 0, yMin: 0, yMax: 12, trees: Float32Array.from(xs.flatMap(record)) })
+  const trees = woods(scene, [stand(0, [16]), stand(1200, [1200]), stand(-1200, [-1200, -1210])], mesh, material, () => material, world)
+  t.after(() => {
+    trees.dispose()
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  const cards = [], streams = []
+  engine.updateDynamicVertexBuffer = (_, data) => (data instanceof Float32Array ? cards : streams).push([...data])
+  let roots = 0, plots = 0
+  const flags = new Uint16Array(across * 2)
+  engine.updateTextureData = (tex, data, x, y) => {
+    if (tex === texture.get('plots').getInternalTexture()) {
+      flags.set(data, (y * across + x) * 2)
+      plots += data.byteLength
+    }
+    if (tex === texture.get('roots').getInternalTexture()) roots += data.byteLength
+  }
+  const sorter = workers.get('order.worker.ts')
+  const prepare = workers.get('far.worker.ts')
+  const { trees: places, far } = sorter.sent.shift()
+  const sort = () => sorter.onmessage({ data: order(places, sorter.sent.shift().eye, far) })
+  const face = (x) => trees.update(0, 6, 0, { x, y: 0, z: 0 }, 0.8)
+
+  assert.equal(mesh.forcedInstanceCount, 1)
+  face(1)
+  face(-1)
+  assert.deepEqual(cards, [[0, 1], [0, 2, 3]])
+  sort()
+  assert.equal(cards.length, 2, 'the late forward reply must not replace the westward preview')
+  assert.equal(sorter.sent.length, 1, 'the current view goes straight to the worker')
+  sort()
+  assert.deepEqual(cards.at(-1), [0, 2, 3])
+  face(1)
+  sort()
+  assert.equal(flags[1], 0, 'the nearby palm uses its card until another form is actually shown')
+  trees.close([0])
+  face(1)
+  assert.equal(flags[1], 2, 'a grown tree can arrive before the branch worker')
+  trees.close([])
+  face(1)
+  assert.equal(flags[1], 0)
+
+  const [{ id, tree }] = prepare.sent.find((r) => r.trees.length).trees
+  const g = pack(tree, world)
+  prepare.onmessage({ data: { ids: [id], grown: [g], ms: 0 } })
+  face(1)
+  assert.equal(flags[1], 1)
+  assert.equal(roots, 3 * 4 * Float32Array.BYTES_PER_ELEMENT)
+  assert.equal(plots, 12)
+  assert.deepEqual(streams.at(-1), [0])
+  const count = g.table[3] & 65535
+  assert.ok(count > 1 && count < most)
+  assert.equal(trees.stats.triangles, 8 + 6 * (count - 1))
+  const before = streams.length
+  face(1)
+  assert.equal(streams.length, before, 'a still view reuses its submitted prefix')
+  trees.close([0])
+  face(1)
+  assert.equal(flags[1], 2)
+  assert.equal(trees.stats.branches, 0)
+  trees.update(-25, 6, 0, { x: 1, y: 0, z: 0 }, 0.8)
+  assert.equal(flags[1], 1)
+  assert.deepEqual(streams.at(-1), [32768], 'both forms share pixels in the 38–47 m transition')
+  trees.close([])
+  trees.update(-25, 6, 0, { x: 1, y: 0, z: 0 }, 0.8)
+  assert.deepEqual(streams.at(-1), [0])
+  assert.equal(roots, 48)
+})
+
+test('near slots change with the draw list, skipping obsolete replies and sharing one root upload', (t) => {
+  const { engine, scene, mesh, material, texture } = chart(t)
+  const pending = []
+  const plot = grove(scene, mesh, material, 2, 4, false, world, {
+    ask(o, done) { pending.push(() => done({ ...o, data: new ArrayBuffer(4 * 28), quads: 1, reach: 0.2 })) },
+  })
+  t.after(() => plot.dispose())
+  let roots = 0, writes = 0
+  texture.get('roots').update = () => roots++
+  engine.updateDynamicVertexBuffer = () => writes++
+  const show = (...ids) => {
+    plot.want(ids.map((id) => ({ id, record: record(id), at: 0, far: id })))
+    plot.show(ids)
+  }
+  show(1, 2)
+  pending.splice(0).forEach((f) => f())
+  assert.equal(roots + writes, 0)
+  show(1, 2)
+  assert.equal(roots, 1)
+  assert.equal(writes, 2)
+  assert.equal(mesh.subMeshes[0].indexCount, 12)
+  show(3, 4)
+  pending.splice(0).forEach((f) => f())
+  assert.ok(plot.has(1) && plot.has(2))
+  show(1, 2)
+  assert.equal(roots, 1)
+  assert.equal(writes, 2)
+  assert.equal(pending.length, 0)
+  assert.ok(!plot.has(3) && !plot.has(4))
+})

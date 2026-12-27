@@ -25,7 +25,7 @@ import {goTo} from './sandbox/simulation/body'
 import {simulator} from './sandbox/simulation/client'
 import {instrument} from './sandbox/view/navball'
 import {EntryLab} from './sandbox/view/entryLab'
-import {initialSurvey,launchParameters,flightAddress,nextSetup,onApproach} from './sandbox/simulation/launch'
+import {launchContact,initialSurvey,launchParameters,flightAddress,nextSetup,onApproach} from './sandbox/simulation/launch'
 import {airAt,clock,pretty,rangeLabel,saveFrame,setupOf,validSave,type Setup,type Tick,type View,type Forecast,type Triple,type NodeSpec} from './sandbox/simulation/schema'
 import {clamp,mag,rendezvous,surfaceVelocity,zero} from './sandbox/simulation/frames'
 import {elapsed,stopped} from './sandbox/simulation/burn'
@@ -42,7 +42,7 @@ const {FlightReadout,WaypointHud,FlightSystems,Editor,ScannerTools,OrbitalEditor
 const {setup:initial,band:firstView}=launchParameters(window.location.search,deck.vehicle)
 const destination=worldFor(initial)
 goTo(initial)
-if(destination)foresee(destination,initialSurvey(initial))
+if(destination)foresee(destination,initialSurvey(initial),launchContact(initial))
 const axes=['KeyE','KeyQ','KeyA','KeyD','KeyS','KeyW']
 // Each of these comes with a sound or needs an answer, so it is also in words.
 const notices={reserve:'Orbit ended · reserve for next lap too low',vectors:'Arrival vectors received',released:'Clearance released',gear:'Gear locked near ground',missed:'Window missed',saved:'Checkpoint saved',complete:'Maneuver complete',goal:'Goal reached',window:'Burn window',atmosphere:'Atmosphere',lost:'Approach disengaged · paused',fault:'Could not do that'}
@@ -263,7 +263,7 @@ function App(){
    if(reload){loaded.current=false;show(false)}
    // The flight worker plans for seconds before it names the new world.
    const land=worldFor(s)
-   if(reload&&JSON.stringify(land)!==JSON.stringify(worldFor(setup)))foresee(land,initialSurvey(s))
+   if(reload&&JSON.stringify(land)!==JSON.stringify(worldFor(setup)))foresee(land,initialSurvey(s),launchContact(s))
    configure(s);edit(s);speed(1)
    adjust(onApproach(s)?100:65);restarting.current=true
    history.replaceState(history.state,'',flightAddress(location.href,s))

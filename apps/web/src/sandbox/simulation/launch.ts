@@ -4,6 +4,12 @@ import {approachFor,siteFor,worldFor,validWorld,type Place} from './worlds.ts'
 
 // Match the streaming grid at first contact. Starting at the chart
 // origin can cause an immediate second survey while the first still loads.
+export function launchContact(setup:LandingSetup):[number,number]|undefined{
+ const start=standApproach(setup)??approachFor(setup.mission,setup.height)
+ if(start.height>7500)return
+ return [start.east,start.south]
+}
+
 export function initialSurvey(setup: LandingSetup): [number,number] {
  const start=standApproach(setup)??approachFor(setup.mission,setup.height)
  if(Math.hypot(start.east,start.south)<1500)return [0,0]

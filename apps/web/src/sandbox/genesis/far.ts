@@ -25,7 +25,9 @@ export type Bough = { foot: P; middle: P; tip: P; length: number; key: Key }
 /** Most branches of a tree that are kept. */
 export const most = 192
 /** Fewer for plants told in pieces, which then need not be thinned out. */
-const few = 120
+export const few = 120
+/** Most of these that are stems, where small leaves count as bunches. */
+export const stalks = 44
 /** Sides and heights of a body. */
 export const sides = 16,
   levels = 24
@@ -222,7 +224,7 @@ export function pieces(t: Tree, world: number) {
   }
   // Thick stems first, then as many leaves as fit, which grow to keep the cover.
   const room = few - 1,
-    held = stems.slice(0, leaves.length ? Math.max(room - leaves.length, Math.min(room >> 1, s.leaf === organs.strap ? 24 : 44)) : room),
+    held = stems.slice(0, leaves.length ? Math.max(room - leaves.length, Math.min(room >> 1, s.leaf === organs.strap ? 24 : stalks)) : room),
     left = room - held.length,
     step = Math.max(1, leaves.length / left)
   const chosen: Piece[] = []

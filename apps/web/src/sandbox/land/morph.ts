@@ -1,3 +1,4 @@
+import { fitPreview, type Focus } from './preview.ts'
 import { fall } from './curve.ts'
 import { cell, corners, quads, skirt, top, type TileKey } from './tile.ts'
 
@@ -228,13 +229,17 @@ export function transitions<T extends Block>() {
   let moving = new Set<Patch<T>>()
   let fold = false
   const changed = new Set<T>()
-  function choose(tiles: T[]) {
-    if (!fold && goals.size === tiles.length && tiles.every((t) => goals.has(t))) return
+  const fit=fitPreview<T,Goal<T>>()
+  let anchor:Focus<T>|undefined
+  function choose(tiles: T[],focus?:Focus<T>) {
+    if (!fold && focus===anchor && goals.size === tiles.length && tiles.every((t) => goals.has(t))) return
     fold = false
-    const next = new Map<T, Goal<T>>()
+    anchor=focus
+    const base = new Map<T, Goal<T>>()
     const target = coverage(tiles)
     for (const t of tiles.slice().sort((a, b) => b.level - a.level))
-      next.set(t, stitch(t, target, next, goals.get(t)))
+      base.set(t, stitch(t, target, base, goals.get(t)))
+    const next=fit(base,focus)
     const old = coverage(shown.keys())
     const smaller = new Map<T, Patch<T>[]>()
     for (const p of shown.values()) {
@@ -295,7 +300,7 @@ export function transitions<T extends Block>() {
     }
     shown = visible
     moving = active
-    goals = next
+    goals = base
   }
   function advance(seconds: number) {
     if (!(seconds > 0) || !moving.size) return

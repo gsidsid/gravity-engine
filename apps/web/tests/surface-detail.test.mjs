@@ -11,6 +11,7 @@ import { inSight, sight } from '../src/sandbox/land/footprint.ts'
 import { gravelBed, litterTexels, strew } from '../src/sandbox/land/gravel.ts'
 import {
   coarsest,
+  iceFields,
   largest,
   least,
   row,
@@ -20,6 +21,7 @@ import {
   stonePrefix,
   stride,
   top,
+  widest,
 } from '../src/sandbox/land/rubble.ts'
 import {
   bladeBytes,
@@ -70,6 +72,73 @@ test('the first useful width comes from the same pitch and cutoff as the flight 
   assert.equal(splitFor(0.004), 1)
   assert.equal(splitFor(0), 1)
   assert.ok(splitFor(1e-6) <= 2)
+})
+
+test('only a glacier needs 512 m roots, including ice on a non-polar chart', () => {
+  const source = readFileSync(new URL('../../worker/src/planet/seracs.rs', import.meta.url), 'utf8')
+  assert.equal(widest, Number(source.match(/const WIDEST_M: f64 = ([\d.]+);/)[1]))
+  assert.ok(widest >= least * 2 ** top)
+  const axis = Float64Array.of(-1440, 0, 1440)
+  const soils = new Uint8Array(9 * 12)
+  const chart = { axis, theme: 'ice', soils }
+  assert.equal(iceFields(chart), undefined, 'tundra has no glacial ice')
+  chart.theme = 'meadow'
+  soils[5] = 1
+  const icy = iceFields(chart)
+  assert.ok(icy(-3, -3) && icy(-2, -2))
+  assert.ok(!icy(0, 0))
+  const cover = new Uint8Array(9 * 24)
+  cover[4 * 24 + 17] = 255
+  const fine = iceFields({ ...chart, at: [1910, -900], seat: { step: 8, heights: new Float32Array(9), cover } })
+  assert.ok(fine(3, -2))
+})
+
+test('a 22 m serac stays grounded where the finest terrain ends', (t) => {
+  const engine = new NullEngine({ renderWidth: 1920, renderHeight: 1080 })
+  const scene = new Scene(engine)
+  const root = new TransformNode('Icefall', scene)
+  const eye = new Vector3(256, 2150, 256)
+  const lens = (scene.activeCamera = new FreeCamera('Cockpit', eye, scene))
+  lens.fov = fov
+  lens.setTarget(eye.add(new Vector3(0.01, -1, 0)))
+  lens.getViewMatrix(true)
+  const pending = []
+  const field = createBoulders(
+    root,
+    { defines: [], samplers: [], uniforms: [] },
+    new Vector4(),
+    [(v) => v, (v) => v],
+    (_x, _z, towers) => towers,
+    (k) => pending.push(k),
+    () => 0,
+    { axis: Float64Array.of(0, 512), soils: new Uint8Array(4 * 12).fill(255) },
+  )
+  t.after(() => { field.dispose(); scene.dispose(); engine.dispose() })
+  field.update(eye, pixel)
+  assert.ok(pending.length && pending.length <= 3)
+  for (let lap = 0; lap < 50 && !field.complete; lap++) {
+    for (const key of pending.splice(0)) {
+      const { x, z, level } = key
+      assert.equal(level, top)
+      const under = x === 0 && z === 0
+      const stones = new Float32Array(under ? row : 0)
+      if (under) stones[11] = widest
+      field.receive(key, {
+        origin: [x * 512, 0, z * 512],
+        low: 0,
+        high: 22,
+        stones,
+        vertices: new Uint8Array(under ? 3 * stride : 0),
+        indices: under ? Uint32Array.of(0, 1, 2) : new Uint32Array(),
+        ranges: under ? Uint32Array.of(0, 3) : new Uint32Array(),
+        casting: 0,
+      })
+    }
+    field.update(eye, pixel)
+  }
+  assert.ok(field.complete)
+  assert.equal(field.stats.triangles, 1)
+  assert.equal([...field.around(256, 256, 1)].length, 1)
 })
 
 test('a lens retains the corners of a plot, even across its guard on turns', () => {

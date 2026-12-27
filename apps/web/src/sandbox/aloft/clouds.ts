@@ -1,3 +1,5 @@
+import { bankWalk } from '../sky/handoff.ts'
+
 /** Clouds as seen from above their tops: banks with a height of their own, the
  * light on them, and their shadows. Lengths are km. A place is a vector from the
  * middle of the planet along the axes that turn with it, so a pattern stays
@@ -12,7 +14,8 @@ export const cloudsAloft = `
 #define CREST 5.
 // How much the clouds of the low sky take over close to the eye. They are the
 // same that a landing ship meets, so none changes its shape on the way down.
-float handed(vec3 off){return closeBy*(1.-smoothstep(40.,60.,length(off)));}
+float handed(vec3 off){return closeBy*localCloud(length(off));}
+${bankWalk}
 struct Weather{float cover;float heaped;float ice;vec3 bend;};
 vec4 grown(vec3 g,float period,float seen){return textureLod(cloudBase,g/period,max(0.,log2(seen*128./period)));}
 // The noise as so many times its usual spread from its mean.
@@ -101,7 +104,7 @@ float blunt=0.;
 float waterAt(vec3 g,float z,Weather w,float seen){
   if(z>CREST)return 0.;
   float top,inside=bankOver(g,w,seen,top);
-  return filled(inside,w.heaped,seen)*smoothstep(top+.12+.4*blunt,top-.25-blunt,z)*smoothstep(FOOT-.15-.5*blunt,FOOT+.1+.3*blunt,z);
+  return filled(inside,w.heaped,seen)*(1.-smoothstep(top-.25-blunt,top+.12+.4*blunt,z))*smoothstep(FOOT-.15-.5*blunt,FOOT+.1+.3*blunt,z);
 }
 vec3 eyeAt;
 // The same on a ray, between the weather at its two ends.
@@ -125,7 +128,7 @@ float sunUnder(vec3 n,float seen){
     vec3 p=fixedOn(over)*planetKm;
     Weather w=weatherAt(p,seen);
     float top;
-    if(w.cover>.02)shade+=(1.-near)*.86*filled(bankOver(p,w,max(seen,.4),top),w.heaped,seen)*mix(.8,1.,w.heaped);
+    if(w.cover>.02)shade+=bankFade*(1.-near)*.86*filled(bankOver(p,w,max(seen,.4),top),w.heaped,seen)*mix(.8,1.,w.heaped);
   }
   return 1.-shade*smoothstep(.01,.12,up);
 }
@@ -153,8 +156,9 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   if(max(near.cover,far.cover)<.02)return vec4(0.,0.,0.,1.);
   // Heights smaller than a pixel need no walk.
   // A ray that grazes the layer stays in it for long.
-  int steps=slant<.22?24:seen>3.5?5:seen>1.?9:14;
-  float step=way/float(steps),shift=mix(cloudShift(),.5,smoothstep(.05,.3,seen));
+  float samples=bankSamples(seen,slant);
+  int steps=int(ceil(samples));
+  float step=way/samples,shift=mix(cloudShift(),.5,smoothstep(.05,.3,seen));
   // A shape shorter than a step would show as a comb of slices.
   seen=max(seen,.45*step);
   // The rims are as soft as a step is high, or they show the steps.
@@ -164,10 +168,13 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   float passes=1.,hit=-1.,before=0.,mean=0.;
   Weather w=near;
   for(int i=0;i<steps&&passes>.03;i++){
-    float t=(float(i)+shift)*step;
+    // As a sample enters, integrate just the remaining length. The
+    // preceding samples stay put at an integer boundary.
+    float fraction=min(1.,samples-float(i));
+    float t=(float(i)+shift*fraction)*step;
     float water=alongAt(eye+ray*(from+t),t/way,near,far,seen,w);
     // On the long steps of a flat ray even thin vapour counts, or its edge is cut.
-    if(water*step<=.002){before=t;continue;}
+    if(water*step*fraction<=.002){before=t;continue;}
     if(hit<0.){
       // The place where the ray went in, for a clear edge between two steps.
       float a=before,e=t;
@@ -177,7 +184,7 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
       }
       hit=e;
     }
-    float share=passes*(1.-exp(-water*min(step,1.5)*mix(1.6,4.5,w.heaped)));
+    float share=passes*(1.-exp(-water*fraction*min(step,1.5)*mix(1.6,4.5,w.heaped)));
     mean+=share*max(t,hit);passes-=share;
   }
   if(hit<0.)return vec4(0.,0.,0.,1.);

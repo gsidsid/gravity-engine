@@ -12,6 +12,7 @@ import { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import {
   coarsest,
+  iceFields,
   largest,
   least,
   row,
@@ -21,9 +22,12 @@ import {
   splitFor,
   stonePrefix,
   stride,
+  top,
+  widest,
   type RubbleData,
   type RubbleKey,
 } from './rubble'
+import type { LandData } from './field'
 import { inSight, sight } from './footprint'
 import { createFaces, type Faces, type Rocks } from './rockface'
 import type { Seen } from '../genesis/patches'
@@ -36,8 +40,6 @@ import { pipelineOf } from '../light/pipeline'
 const keep = 260
 /** Triangles kept around the camera. About a quarter are in view. */
 const budget = 800_000
-/** Width of the widest piece, an ice tower. seracs.rs must use the same. */
-const widest = 22
 /** How far stones sink at most when the camera is far from the ship. */
 const deepest = () => fall(16_000)
 
@@ -68,10 +70,12 @@ export function createBoulders(
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
   aperture: Vector4,
   coordinate: readonly [(v: number) => number, (v: number) => number],
-  fine: (x: number, z: number) => boolean,
+  fine: (x: number, z: number, towers: boolean) => boolean,
   ask: (key: RubbleKey) => void,
   height?: (x: number, z: number) => number,
+  data?: LandData,
 ) {
+  const icy = data ? iceFields(data) : undefined
   const scene = root.getScene(),
     engine = scene.getEngine()
   const attributes = ['position', 'stone', 'normal', 'chart', 'paint'],
@@ -254,9 +258,11 @@ export function createBoulders(
     part('chart', 11, 1, VertexBuffer.UNSIGNED_BYTE, false)
     part('paint', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
     shape.setIndices(d.indices)
+    // Rows are widest first. A tower can overhang even an entire fine tile.
+    const pad = Math.max(n.size * 0.02 + 3, d.stones[11])
     const bounds = new BoundingInfo(
-      new Vector3((n.x - 0.02) * n.size - 3, d.low - deepest(), (n.z - 0.02) * n.size - 3),
-      new Vector3((n.x + 1.02) * n.size + 3, d.high, (n.z + 1.02) * n.size + 3),
+      new Vector3(n.x * n.size - pad, d.low - deepest(), n.z * n.size - pad),
+      new Vector3((n.x + 1) * n.size + pad, d.high, (n.z + 1) * n.size + pad),
     )
     n.meshes = materials.map((material) => {
       const mesh = new Mesh(material.name + ' ' + n.name, scene)
@@ -308,7 +314,7 @@ export function createBoulders(
     }
   }
   /** Collect what to draw below a node. False if part of it is missing. */
-  function visit(n: Node, eye: Vector3, out: Node[], group?: number, measured = true): boolean {
+  function visit(n: Node, eye: Vector3, out: Node[], limitWidth: number, group?: number, measured = true): boolean {
     // planet/stones.rs accepts origins in [-20000, 19900) on both axes.
     // A western or northern parent can start outside yet have valid children.
     const first = Math.min(n.x, n.z) * n.size
@@ -333,7 +339,7 @@ export function createBoulders(
       )
         range = 0.7
     }
-    const reach = largest / smallest(range)
+    const reach = limitWidth / smallest(range)
     if (d > reach) return true
     // Let the family under the ship refine before the farthest roots.
     // Finer siblings share one rank because none can replace the parent
@@ -359,7 +365,7 @@ export function createBoulders(
       let whole = true
       for (let k = 0; k < 4; k++) {
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1))
-        whole = visit(child, eye, out, priority, measured && (n.ready || partial)) && whole
+        whole = visit(child, eye, out, limitWidth, priority, measured && (n.ready || partial)) && whole
       }
       if (whole) return true
       // Until all four quarters are here the coarse tile stays.
@@ -371,15 +377,15 @@ export function createBoulders(
     return true
   }
 
-  /** Stones stand on the finest ground. Coarse ground, there while a place
-   * loads, cuts the corners of a mountain and would leave them in the air. */
+  /** Small stones wait for fine ground. Ice towers reach further and use
+   * the same drawn triangle as the shader when a coarser tile is visible. */
   function stand() {
     const advance = Math.min(50, Math.max(1, engine.getDeltaTime())) / 180
     for (const n of shown) {
       if (!n.data) continue
-      const on = fine((n.x + 0.5) * n.size, (n.z + 0.5) * n.size)
+      const on = fine((n.x + 0.5) * n.size, (n.z + 0.5) * n.size, n.data.stones[11] > largest)
       if (on && !n.on && !n.from) {
-        n.from = largest + 1
+        n.from = widest + 1
         n.growth = 0
       }
       if (on && n.growth < 1) n.growth = Math.min(1, n.growth + advance)
@@ -468,19 +474,30 @@ export function createBoulders(
     frame++
     issued = waiting
     wanted.length = 0
-    const out: Node[] = [],
-      size = side * 2 ** coarsest,
-      reach = largest / smallest(detail)
-    const from = (v: number) => Math.floor((v - reach) / size),
-      to = (v: number) => Math.floor((v + reach) / size)
-    for (let z = from(eye.z); z <= to(eye.z); z++)
-      for (let x = from(eye.x); x <= to(eye.x); x++) visit(node(coarsest, x, z), eye, out)
+    const out: Node[] = []
+    // Ordinary roots start one level lower. Never request or draw both
+    // a glacier root and its rock-only children as independent families.
+    const family = 2 ** (top - coarsest)
+    function roots(level: number, width: number) {
+      const size = side * 2 ** level, reach = width / smallest(detail)
+      const from = (v: number) => Math.floor((v - reach) / size),
+        to = (v: number) => Math.floor((v + reach) / size)
+      for (let z = from(eye.z); z <= to(eye.z); z++)
+        for (let x = from(eye.x); x <= to(eye.x); x++) {
+          if (level === top) {
+            if (!icy?.(x, z)) continue
+          } else if (icy?.(Math.floor(x / family), Math.floor(z / family))) continue
+          visit(node(level, x, z), eye, out, width)
+        }
+    }
+    roots(coarsest, largest)
+    if (icy) roots(top, widest)
     const next = new Set(out)
     for (const n of out) {
       if (!n.data || shown.has(n)) continue
       let u = n.x,
         v = n.z
-      for (let level = n.level + 1; level <= coarsest; level++) {
+      for (let level = n.level + 1; level <= top; level++) {
         u = Math.floor(u / 2)
         v = Math.floor(v / 2)
         const above = nodes.get(level + ':' + u + ':' + v)
@@ -570,8 +587,8 @@ export function createBoulders(
       for (const n of shown)
         if (
           n.data &&
-          Math.abs((n.x + 0.5) * n.size - east) < reach + n.size / 2 + 5 &&
-          Math.abs((n.z + 0.5) * n.size - south) < reach + n.size / 2 + 5
+          Math.abs((n.x + 0.5) * n.size - east) < reach + n.size / 2 + Math.max(5, n.data.stones[11]) &&
+          Math.abs((n.z + 0.5) * n.size - south) < reach + n.size / 2 + Math.max(5, n.data.stones[11])
         )
           yield n.data
     },

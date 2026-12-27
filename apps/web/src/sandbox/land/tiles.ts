@@ -8,6 +8,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Material } from '@babylonjs/core/Materials/material'
 import type { Scene } from '@babylonjs/core/scene'
 import { fall } from './curve'
+import { surveyPreview, type Survey } from './preview'
 import { approach, priority } from './prediction'
 import { transitions, writeHeights } from './morph'
 import { excavate, type Cut } from '../berths/foundations'
@@ -83,6 +84,7 @@ export function createTiles(
   ask: (key: TileKey) => void,
   dug: Cut[] = [],
   ledger?: Footings,
+  survey?: Survey,
 ) {
   const engine = scene.getEngine()
   const indices = tileIndices()
@@ -91,6 +93,7 @@ export function createTiles(
   let index = engine.createIndexBuffer(indices)
   const nodes = new Map<string, Node>()
   const morph = transitions<Node>()
+  const preview = survey && surveyPreview<Node>(survey)
   let frame = 0,
     waiting = 0,
     prefetch = 0,
@@ -531,13 +534,11 @@ export function createTiles(
       const n=nodes.get(nameOf(level,x,z))
       return n?.mesh?n:undefined
     }) : []
-    focused = out.some(
-      (n) =>
-        Math.floor(eye.x / n.size) === n.x &&
-        Math.floor(eye.z / n.size) === n.z &&
-        (n.level === 0 || distance(n, eye) >= detail * n.size),
+    const under = out.find(
+      (n) => Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z,
     )
-    morph.choose(out)
+    focused = !!under && (under.level === 0 || distance(under, eye) >= detail * under.size)
+    morph.choose(out, preview?.(focused ? undefined : under, eye.x, eye.z))
     flush()
     const next = new Set(morph.shown.keys())
     // A retreat retains the old fine mesh until its last vertex lies on

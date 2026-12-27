@@ -521,8 +521,11 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   }
   vessel.update(elapsed,flight&&!down&&!lostShip?power:0,flight?sample.air?.airframe?.flaps_rad:undefined,wounds,dt,undefined,flight?around:undefined,shed)
   port.update(t)
-  scene.fogMode=low?Scene.FOGMODE_EXP2:Scene.FOGMODE_NONE
-  scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)
+  // Babylon recompiles every fog-aware material when the mode changes. The
+  // planet, ship and sky can all be missing for the first frames above the
+  // atmosphere. Keep one program and reach vacuum through its density.
+  scene.fogMode=Scene.FOGMODE_EXP2
+  scene.fogColor.set(.73,.795,.832);scene.fogDensity=low?.000188*clamp((7500-lens.height)/3000):0
   const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated)
   sounding=planetScene?.sounding
   if(night)scene.fogColor.set(.045,.079,.118)

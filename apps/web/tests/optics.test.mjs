@@ -82,6 +82,15 @@ test('stable viewports use a bounded pool and do not change the presentation dim
   }
 })
 
+test('a slow flight cannot push surface detail below the desktop floor',()=>{
+  for(const [width,height] of [[1280,720],[1920,1080],[2560,1304],[800,540]]){
+    const b=frameBudget()
+    for(let i=0;i<500;i++)b.update(width,height,100,true)
+    assert.ok(b.size.width*b.size.height>=Math.min(width*height,921600)-width-height)
+    assert.ok(b.size.width>=width*.6-1 && b.size.height>=height*.6-1)
+  }
+})
+
 function harness(){
   const textures=[]
   const engine={

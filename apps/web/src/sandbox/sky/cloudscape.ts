@@ -10,6 +10,7 @@ import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Scene } from '@babylonjs/core/scene'
 import { cloudGround } from './shade'
+import { region } from './handoff.ts'
 
 // Noise that repeats without a seam, drawn once by the graphics processor.
 const noise = `
@@ -157,6 +158,7 @@ export const setCloudCover = (scene: Scene, cover: CloudCover) => covers.set(sce
 // Kilometres throughout. `origin` is the lens in the chart that the wind moves,
 // its y the height above the sea.
 export const clouds = `${cloudGround}
+${region}
 uniform highp sampler3D cloudBase,cloudFine;
 uniform float cloudSteps,tick;
 uniform vec4 cloudLook;    // firm, shear, glow, shade
@@ -236,8 +238,8 @@ float densityAt(vec3 q,float h,vec3 g,float lod,float t){
     // Heads above, shreds below.
     float carve=mix(n.g,1.-n.r,smoothstep(.04,.24,h));
     if(t<20.)carve=mix(carve,mix(1.-textureLod(cloudFine,q*5.3,f+1.).r,carve,.62),1.-smoothstep(8.,20.,t));
-    crease-=.5*(1.-.6*g.z)*(carve-.5)*smoothstep(24.,6.,t);
-    d-=cloudStyle.z*(1.-.5*g.z)*(1.-smoothstep(.0,.75,d))*carve*mix(.9,2.1,smoothstep(24.,5.,t));
+    crease-=.5*(1.-.6*g.z)*(carve-.5)*(1.-smoothstep(6.,24.,t));
+    d-=cloudStyle.z*(1.-.5*g.z)*(1.-smoothstep(.0,.75,d))*carve*mix(.9,2.1,(1.-smoothstep(5.,24.,t)));
   }
   return clamp(d*mix(5.5,3.2,smoothstep(1.,12.,t))*mix(.2,1.5,cloudLook.x),0.,1.);
 }
@@ -310,7 +312,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     if(spread&&trans<.75)walk*=2.;
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
     float rho=0.;
-    float kept=1.-lofty*smoothstep(40.,60.,length(d.xz)*t);
+    float kept=mix(1.,localCloud(t),lofty);
     if(kept>0.&&(g.x>0.||g.z>0.))rho=kept*densityAt(q,h,g,lod,t);
     if(rho<=0.){
       // Between the low heads of a storm and its ice there is nothing to miss.
@@ -542,6 +544,9 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
     mid=vec4(lens.rgb+lens.a*mid.rgb,lens.a*mid.a);
   }
   cloudGap*=mid.a;
+  // A ray grazing the middle sheet can reach the 240 km limit while
+  // the haze still lets a sizeable part of the bank through.
+  mid=mix(mid,vec4(0.,0.,0.,1.),smoothstep(190.,240.,t));
   bool over=origin.y>H&&d.y<0.;
   float first=(1.-low.a)*(over?mid.a:1.),second=(1.-mid.a)*(over?1.:low.a);
   away=(away*first+t*second)/max(1e-4,first+second);
@@ -603,7 +608,8 @@ void main(){
 /** Draws the clouds of one view at half size, for the sky to look up. `second`
  * is the format of what the shader says beside their light, first the distance
  * times the share that they cover. With `veiled` there is also ice in the light,
- * whose distance is not in that, and whose share comes second. */
+ * whose distance is not in that, and whose share comes second. Another `keep`
+ * brings its own way to carry the rest over, for a picture of 1/`fine` the size. */
 export function createCloudPicture(
   scene: Scene,
   fragmentShader: string,
@@ -611,12 +617,13 @@ export function createCloudPicture(
   samplers: string[],
   second: number = Constants.TEXTUREFORMAT_R,
   veiled = false,
+  { name = 'cloud picture', keep = keepShader, fine = 2 } = {},
 ) {
   const engine = scene.getEngine()
   const quad = new EffectRenderer(engine)
   const wrapper = new EffectWrapper({
     engine,
-    name: 'cloud picture',
+    name,
     fragmentShader,
     uniformNames: [...uniforms, 'fromScreen'],
     samplerNames: samplers,
@@ -624,8 +631,8 @@ export function createCloudPicture(
   })
   const keeper = new EffectWrapper({
     engine,
-    name: 'cloud picture, kept',
-    fragmentShader: keepShader,
+    name: `${name}, kept`,
+    fragmentShader: keep,
     uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known', 'veiled'],
     samplerNames: ['newLight', 'newBeside', 'oldLight', 'oldBeside'],
     useShaderStore: false,
@@ -655,7 +662,7 @@ export function createCloudPicture(
         types: [Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTURETYPE_HALF_FLOAT],
         formats: [Constants.TEXTUREFORMAT_RGBA, second],
         samplingModes: [Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURE_BILINEAR_SAMPLINGMODE],
-        label: 'cloud picture',
+        label: name,
       },
       false,
     )
@@ -667,7 +674,7 @@ export function createCloudPicture(
     /** World directions to the picture, as it was drawn. */ toScreen,
     draw(camera: Camera, place: CloudPlace, set: (effect: Effect) => void) {
       if (!wrapper.effect.isReady() || !keeper.effect.isReady()) return false
-      const [w, h] = [engine.getRenderWidth(true), engine.getRenderHeight(true)].map((v) => Math.max(4, Math.ceil(v / 4)))
+      const [w, h] = [engine.getRenderWidth(true), engine.getRenderHeight(true)].map((v) => Math.max(4, Math.ceil(v / (2 * fine))))
       if (part?.width !== w || part.height !== h) {
         release()
         part = target(w, h)
