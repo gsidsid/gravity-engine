@@ -142,7 +142,12 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
       const town=townOf(q.world)
       const data={...groundOf(q.world,q.data,q.at,town),site}
       const geometry=grid(data)
-      await send({kind:q.kind,geometry,nearby:town?.site},arrays(geometry))
+      // A paved site came from this crew's main thread. Its perimeter can
+      // be 60,000 arrays, and that thread still has the original addresses.
+      // Self-planned ports must send their survey back as before.
+      const near=town&&portSeen(q.world)
+      const nearby=near&&plans.get(JSON.stringify(near))===town.site?undefined:town?.site
+      await send({kind:q.kind,geometry,nearby},arrays(geometry))
       return
     }
     await ready

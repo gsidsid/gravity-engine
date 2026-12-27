@@ -153,7 +153,14 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    }
    if(reply.kind==='terrain')gather(reply)
    else if(reply.kind==='ground'){
-     if(region&&reply.nearby)region.nearby=reply.nearby
+     if(region&&world.town){
+       // A paving worker only has the ward perimeters. Keep that packet
+       // small and rejoin the flight's addresses on this side. The crew
+       // can be moved to a chart whose port is a different settlement.
+       const near=roadSite(world)
+       region.nearby=site&&source&&near&&source.theme===near.theme&&source.seed===near.seed&&
+         source.globe===near.globe&&sameChart(source.place,near.place)?site:reply.nearby
+     }
      geometry=reply.geometry;pass()
    }
    else if(reply.kind==='paint'){paint=reply.paint;pass()}
