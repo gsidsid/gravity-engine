@@ -107,15 +107,24 @@ export function capture(
     -1,
     true,
   )
+  const banks: { endReflection(): void }[] = []
+  function endBanks() {
+    while (banks.length) banks.pop()!.endReflection()
+  }
   const select: NonNullable<typeof target.getCustomRenderList> = (face, list, count) => {
     const origin = scene.metadata?.gravityRadianceOrigin
     if (!origin || !list || !drawing()) return null
     if (face === 0) {
+      endBanks()
       for (const bucket of buckets) bucket.length = 0
       for (let i = 0; i < count; ++i) {
         const mesh = list[i]
         if (!mesh.isVisible || !mesh.isEnabled()) continue
-        const mask = faceMask(mesh, origin.x, origin.y, origin.z, bits)
+        const bank = mesh.metadata?.snowReflection
+        const mask = bank
+          ? bank.reflect(origin, target.getSize?.().width ?? 0) & bits
+          : faceMask(mesh, origin.x, origin.y, origin.z, bits)
+        if (bank) banks.push(bank)
         for (let j = 0; j < 6; ++j) if (mask & (1 << j)) buckets[j].push(mesh)
       }
     }
@@ -141,11 +150,13 @@ export function capture(
   const faceEnd = target.onAfterRenderObservable.add(restoreFace)
   const after = target.onAfterUnbindObservable.add(() => {
     restoreFace()
+    endBanks()
     restoreOrigin()
     target.skipInitialClear = false
     if ((left || queued) && drawing()) target.resetRefreshCounter()
   })
   return () => {
+    endBanks()
     restoreOrigin()
     streamed?.restore()
     prefix.restore()

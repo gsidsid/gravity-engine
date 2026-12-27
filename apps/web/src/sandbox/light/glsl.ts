@@ -41,6 +41,18 @@ uniform highp sampler2D meter;
 float opened(){return texelFetch(meter,ivec2(0),0).r;}
 `
 
+// The cube stores the skyward() response of a lit surface. Applying one
+// curve at peak intensity keeps the hue of both rock and bright snow.
+export const reflectedSurface = `
+uniform vec4 glimpse;
+vec3 reflectedTone(vec3 tone, float direct, float openSky){
+  vec3 light=tone*(glimpse.rgb*direct+glimpse.a*openSky);
+  float m=max(light.r,max(light.g,light.b))+1e-5;
+  light*=(2.51*m+.03)/(m*(2.43*m+.59)+.14);
+  return pow(max(vec3(0.),light),vec3(1./2.2));
+}
+`
+
 /** Outputs a surface adds when the light stage shades it. */
 export const surfaceOutputs = String.raw`
 layout(location=1) out vec4 lumenNormal;

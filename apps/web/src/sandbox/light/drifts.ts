@@ -5,11 +5,12 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { Scene } from '@babylonjs/core/scene'
-import { portCoverage, surfaceOutputs } from './glsl'
+import { groundFaces } from '../illumination/bounds'
+import { portCoverage, reflectedSurface, surfaceOutputs } from './glsl'
 import { sheets } from './ledger'
 import { packDeposit, type Deposit } from './matter'
 import { sheetRead, snowNoise, snowRead, type SnowSheets } from './snow'
-import { bankReach, gridCells, ringPlaces, rings, sinks } from './rings'
+import { across, bankCount, bankReach, bankStart, finest, gridCells, ringPlaces, rings, sinks } from './rings'
 
 // Snow deep enough to stand out is ground of its own: a mesh around the lens
 // that rises where the snow sheets say so. Banks and drifts then hide what is
@@ -24,6 +25,7 @@ import { bankReach, gridCells, ringPlaces, rings, sinks } from './rings'
 const reading = sheetRead + String.raw`
 uniform vec4 places[${rings}];  // origin x and z, cell, half width, all in metres
 uniform vec3 eyeAt;
+uniform int firstBank;
 // Thickness and crust. Neighbouring samples, including the shadow walk,
 // may leave either window even when the central sample is valid.
 vec2 driftAt(vec2 p,float k){
@@ -53,7 +55,7 @@ uniform vec3 lensAt;
   reading +
   String.raw`
 void main(){
-  vec4 grid=places[int(position.z)];
+  vec4 grid=places[int(position.z)+firstBank];
   cellOf=grid.z;
   vec2 p=grid.xy+position.xy*grid.z,d=abs(p-eyeAt.xz)/grid.w;
   float turn=smoothstep(.72,.92,max(d.x,d.y));
@@ -78,6 +80,7 @@ uniform float pixel;       // width of a pixel one metre away
 ` +
   snowNoise +
   snowRead +
+  reflectedSurface +
   surfaceOutputs +
   portCoverage +
   reading +
@@ -87,7 +90,7 @@ void main(){
   if(!commissioned(gl_FragCoord.xy))discard;
   vec2 q=site.xz;
   // A finer grid has the word inside its own square.
-  for(int i=0;i<${rings - 1};i++){
+  for(int i=firstBank;i<${rings - 1};i++){
     vec4 g=places[i];
     vec2 d=abs(q-g.xy);
     if(max(d.x,d.y)<g.w-.001&&g.z<cellOf-.001)discard;
@@ -139,8 +142,9 @@ void main(){
     rough=mix(rough,.16,glint);
     n=normalize(n+glint*.5*(facet.xyz*2.-1.));
   }
-  lumenSurface(normalize(mat3(world)*n),tone,rough,0.,lit,ao,4.,0.);
-  gl_FragColor=vec4(0.);
+  vec3 normal=normalize(mat3(world)*n);
+  lumenSurface(normal,tone,rough,0.,lit,ao,4.,0.);
+  gl_FragColor=glimpse.a>0.?vec4(reflectedTone(tone,max(0.,dot(n,toSun))*lit,(.6+.4*normal.y)*ao),1.):vec4(0.);
 }`
 
 function grids(scene: Scene) {
@@ -159,6 +163,8 @@ function grids(scene: Scene) {
 export class Drifts {
   readonly mesh: Mesh
   private readonly material: ShaderMaterial
+  private readonly centre = Vector3.Zero()
+  private ceiling = 0
   constructor(scene: Scene, sheetsOf: () => SnowSheets | undefined) {
     this.mesh = grids(scene)
     this.material = new ShaderMaterial(
@@ -170,7 +176,7 @@ export class Drifts {
       },
       {
         attributes: ['position'],
-        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'portShare', 'deposit', 'nearTiles', 'wideTiles', 'snowShare', 'detailGrain'],
+        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'glimpse', 'firstBank', 'portShare', 'deposit', 'nearTiles', 'wideTiles', 'snowShare', 'detailGrain'],
         samplers: ['nearBed', 'wideBed', 'snowGrain'],
       },
     )
@@ -179,8 +185,34 @@ export class Drifts {
       const effect = this.material.getEffect()
       if (effect) sheetsOf()?.lend(effect)
     })
+    this.material.setInt('firstBank', 0)
     this.mesh.material = this.material
+    this.mesh.metadata = { snowReflection: this }
     this.mesh.setEnabled(false)
+  }
+
+  // Raw mesh coordinates are grid addresses. Only the shader knows where
+  // they lie. Bound its five snapped squares in site space and transform
+  // the box into the ship's cube frame once, before selecting any faces.
+  reflect(origin: Vector3, pixels: number) {
+    const world = this.mesh.computeWorldMatrix(true)
+    const m = world.m
+    const half = (across / 2 + 1) * finest * 2 ** (rings - 1)
+    const up = (this.ceiling + sinks) / 2
+    const c = Vector3.TransformCoordinates(this.centre, world).subtractInPlace(origin)
+    const x = half * (Math.abs(m[0]) + Math.abs(m[8])) + up * Math.abs(m[4])
+    const y = half * (Math.abs(m[1]) + Math.abs(m[9])) + up * Math.abs(m[5])
+    const z = half * (Math.abs(m[2]) + Math.abs(m[10])) + up * Math.abs(m[6])
+    const mask = groundFaces(c.x-x, c.y-y, c.z-z, c.x+x, c.y+y, c.z+z)
+    const first = bankStart(pixels, Math.abs(c.y) - y)
+    this.mesh.subMeshes[0].indexCount = bankCount(first)
+    this.material.setInt('firstBank', first)
+    return mask
+  }
+
+  endReflection() {
+    this.mesh.subMeshes[0].indexCount = bankCount(0)
+    this.material.setInt('firstBank', 0)
   }
   /** Before the scene is drawn. `site` carries the snow; without it there is none. */
   update(site: TransformNode | undefined, depth: number, matter: Deposit, sunward: Vector3, lens: Vector3, pixel: number, share: number) {
@@ -190,6 +222,10 @@ export class Drifts {
     // The sheet at an upper landing pad is still useful up here, but
     // this mesh belongs to the ground at the foot of the terminal.
     if (Math.abs(eye.y) >= bankReach('wide')) return void this.mesh.setEnabled(false)
+    // Includes wind loads, plough banks, jet lips and the sheet's
+    // hysteresis on depth changes. Keep a large margin above the pack.
+    this.ceiling = 16 + depth * 24
+    this.centre.set(eye.x, (this.ceiling - sinks) / 2, eye.z)
     if (this.mesh.parent !== site) this.mesh.parent = site
     this.mesh.setEnabled(true)
     this.material

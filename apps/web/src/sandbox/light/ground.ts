@@ -1,3 +1,4 @@
+import { reflectedSurface } from './glsl'
 import { chartGLSL } from '../genesis/lawn'
 import { heldSlope } from './climate'
 import { leafGLSL } from './leaf'
@@ -6,18 +7,11 @@ import { before, finish, splice, spliced, surface } from './splice'
 // The light stage takes the light of everything far away from one small picture
 // of the surroundings. The ground has to be lit in there: half of what falls on
 // a steep slope comes from the land below it.
-const glimpsed = `
-// Sunlight on a white surface, and light of the sky. Zero outside that picture.
-uniform vec4 glimpse;
+const glimpsed = reflectedSurface + `
 uniform vec4 mantle;
 vec4 seenAround(){
   vec3 n=normalize(mat3(world)*gN);
-  vec3 light=gTone*(glimpse.rgb*max(0.,dot(n,sun))*gSun+glimpse.a*(.6+.4*n.y)*gAo);
-  // Stored as skyward() in passes.ts reads it: the film's curve for the
-  // brightest channel, which carries the others along and keeps the hue.
-  float m=max(light.r,max(light.g,light.b))+1e-5;
-  light*=(2.51*m+.03)/(m*(2.43*m+.59)+.14);
-  return vec4(haze(pow(light,vec3(1./2.2))),1.);
+  return vec4(haze(reflectedTone(gTone,max(0.,dot(n,sun))*gSun,(.6+.4*n.y)*gAo)),1.);
 }
 `
 

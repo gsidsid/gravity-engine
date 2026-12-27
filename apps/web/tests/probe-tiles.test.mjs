@@ -279,3 +279,45 @@ test('the reflection lens only thins subpixel grids and retains nearby broken re
   assert.equal(probeStride(256,512,1600,48),2)
   assert.equal(probeStride(0,512,5000,48),1)
 })
+
+test('a snow sheet selects faces once per capture and restores the camera even on disposal', () => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const origin = Vector3.Zero()
+  scene.metadata = { gravityRadianceOrigin: origin }
+  let first = 0, selected = 0, restored = 0
+  const mesh = new Mesh('Banks and drifts of snow', scene)
+  mesh.metadata = { snowReflection: {
+    reflect(p, pixels) {
+      assert.equal(p, origin)
+      assert.equal(pixels, 128)
+      assert.equal(first, 0)
+      first = 3
+      ++selected
+      return 4
+    },
+    endReflection() { ++restored; first = 0 },
+  } }
+  const target = {
+    renderList: [mesh], getSize: () => ({ width: 128 }),
+    onBeforeBindObservable: new Observable(),
+    onAfterRenderObservable: new Observable(),
+    onAfterUnbindObservable: new Observable(),
+    resetRefreshCounter() {},
+  }
+  const stop = capture(scene, target, () => true, { draw: () => true, restore() {} })
+  target.onBeforeBindObservable.notifyObservers(target)
+  for (let face = 0; face < 6; ++face) {
+    const draw = target.getCustomRenderList(face, target.renderList, 1)
+    assert.equal(draw.length, face === 2 ? 1 : 0)
+    assert.equal(first, 3)
+    target.onAfterRenderObservable.notifyObservers(face)
+  }
+  target.onAfterUnbindObservable.notifyObservers(target)
+  assert.deepEqual([first, selected, restored], [0, 1, 1])
+  target.onBeforeBindObservable.notifyObservers(target)
+  target.getCustomRenderList(0, target.renderList, 1)
+  stop()
+  assert.deepEqual([first, selected, restored], [0, 2, 2])
+  scene.dispose()
+  engine.dispose()
+})

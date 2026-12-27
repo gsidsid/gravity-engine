@@ -11,6 +11,23 @@ export const sinks = 0.05
 /** Smallest cell in metres, close to the ground. */
 export const finest = 0.125
 
+// gridCells stores one complete centre, followed by identical annuli.
+// The probe can therefore draw a prefix of the ordinary index buffer
+// and address the same length of the outer end of the places array.
+const hole = across / 2 - 6
+export function bankCount(first: number) {
+  return 6 * (across ** 2 + (rings - first - 1) * (across ** 2 - hole ** 2))
+}
+
+// Scale on a 90 degree cube face. Even the nearest snow must fit the
+// selected step inside a reflection texel. Never thin the eye or shadow.
+export function bankStart(pixels: number, clearance: number) {
+  if (!(pixels > 0 && clearance > 0)) return 0
+  let first = 0
+  while (first + 1 < rings && finest * 2 ** (first + 1) * pixels <= 2 * clearance) first++
+  return first
+}
+
 // Metres across a wind lip and a bank. The last geometry sinks into the
 // surface relief before that relief itself gives way to distant streaks.
 export const windSize = { near: 1, wide: 3.2 }
@@ -33,8 +50,8 @@ export function gridCells() {
   const side = across + 1,
     half = across / 2,
     positions = new Float32Array(rings * side * side * 3),
-    indices: number[] = []
-  let k = 0
+    indices = new Uint32Array(bankCount(0))
+  let k = 0, t = 0
   for (let r = 0; r < rings; r++)
     for (let j = 0; j < side; j++)
       for (let i = 0; i < side; i++) {
@@ -45,11 +62,16 @@ export function gridCells() {
         // The next finer grid covers the middle, but not to the last cell.
         const x = Math.abs(i + 0.5 - half),
           z = Math.abs(j + 0.5 - half)
-        if (r && Math.max(x, z) < half / 2 - 3) continue
+        if (r && Math.max(x, z) < hole / 2) continue
         const a = (r * side + j) * side + i
-        indices.push(a, a + side, a + 1, a + 1, a + side, a + side + 1)
+        indices[t++] = a
+        indices[t++] = a + side
+        indices[t++] = a + 1
+        indices[t++] = a + 1
+        indices[t++] = a + side
+        indices[t++] = a + side + 1
       }
-  return { positions, indices: new Uint32Array(indices) }
+  return { positions, indices }
 }
 
 /** The outer rim already exceeds the 147 m bed. Keep the same tessellation

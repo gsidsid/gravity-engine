@@ -45,7 +45,7 @@ test('snow settles only where all neighbours have heights, and work ends', () =>
   assert.equal(moved.trace.length, 8)
 })
 
-const { across, bankReach, bedClearance, gridCells, ringPlaces, rings, windSize } = await import('./rings.ts')
+const { across, bankCount, bankReach, bankStart, bedClearance, gridCells, ringPlaces, rings, windSize } = await import('./rings.ts')
 const { adopt, covers, look, seen } = await import('../view/detail.ts')
 
 test('the last wind banks follow the output lens and the Frost deck has its own clearance', t => {
@@ -83,4 +83,30 @@ test('nested grids of snow meet in shared points and leave no gap', () => {
   }
   const { positions, indices } = gridCells()
   assert.ok(indices.every((i) => i < positions.length / 3))
+})
+
+test('a reflected bank draws a full centre and unbroken outer rings with the original indices', () => {
+  const { positions, indices } = gridCells()
+  const cells = across ** 2 - (across / 2 - 6) ** 2
+  assert.equal(bankCount(0), 911520)
+  for (let first = 0; first < rings; ++first) {
+    const counts = Array(rings).fill(0)
+    for (let i = 0; i < bankCount(first); i += 6) {
+      const offset = 3 * indices[i]
+      const r = positions[offset + 2] + first
+      assert.ok(r >= first && r < rings)
+      const x = positions[offset], z = positions[offset + 1]
+      assert.ok(x >= -across / 2 && z >= -across / 2 && x < across / 2 && z < across / 2)
+      if (r > first) assert.ok(Math.max(Math.abs(x + .5), Math.abs(z + .5)) >= across / 4 - 3)
+      ++counts[r]
+    }
+    assert.deepEqual(counts, counts.map((_, r) => r < first ? 0 : r === first ? across ** 2 : cells))
+  }
+  assert.equal(bankStart(0, 1000), 0)
+  assert.equal(bankStart(128, -1), 0)
+  assert.equal(bankStart(128, 15.99), 0)
+  assert.equal(bankStart(128, 16), 1)
+  assert.equal(bankStart(128, 64), 3)
+  assert.equal(bankStart(64, 64), 4)
+  assert.equal(bankStart(128, 1000), 4)
 })
