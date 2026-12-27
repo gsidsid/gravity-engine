@@ -442,6 +442,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         ground.root.position.copyFrom(land.root.position)
         if(ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course))excavate?.()
         ground.update(time,weather,sun)
+        ground.mantle.fromArray(pipelineOf(scene)?.mantle??[1e9,0,0,0])
       }
       if(clearance<roaming.height)advance(sample,east,south,[x,y,z])
       if(!standing)close=docked&&clearance<60

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { climate, depthStep, falls } from './climate.ts'
+import { climate, deepest, depthStep, falls, mantle } from './climate.ts'
+import { deposits } from './matter.ts'
 
 const show = (...a) => { const w = {}; climate(w, 10, ...a); return w }
 const mild = { temperature_k: 288, precipitation: 0, wind_m_s: [3, 0, 1] }
@@ -48,4 +49,28 @@ test('snow of the cold season is given in heights of the scene', () => {
   assert.deepEqual(w.pack, [0.4, -900, -300])
   assert.equal(w.snowDepth, 0)
   assert.equal(show(0).pack[0], 0)
+})
+
+test('the ground counts on snow only where the snow stage covers it whole', () => {
+  const step = (a, b, x) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+  let places = 0
+  for (const snowDepth of [0, 0.01, 0.03, 0.2])
+    for (const high of [0, 0.01, 0.05, 0.6])
+      for (const [from, full] of [[-300, 400], [900, 1500], [2500, 3000]]) {
+        const weather = { snowDepth, pack: [high, from, full], yard: -1, deposit: deposits.snow }
+        const [above] = mantle(weather),
+          most = deepest(weather)
+        assert.equal(mantle({ ...weather, yard: 0 })[0], 1e9)
+        for (let y = -1000; y < 4000; y += 50) {
+          if (y < above) continue
+          places++
+          // As in `soakShader`: the share of the depth, and the cover at its worst grain.
+          const share = Math.max(snowDepth / most, Math.min(1, high / most) * step(from, full, y))
+          assert.ok(share - 0.25 * (1 - share) >= 0.25 && most * share >= 0.014, `${snowDepth} ${high} ${from} at ${y}`)
+        }
+      }
+  assert.ok(places > 500)
 })

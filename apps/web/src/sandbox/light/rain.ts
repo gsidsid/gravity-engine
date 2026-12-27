@@ -57,10 +57,6 @@ export const calmWeather = (): Weather => ({
   tide: [0, 0],
 })
 
-/** The deepest snow in view. Land that high above the craft is rare. */
-export const deepest = ({ snowDepth, pack }: Pick<Weather, 'snowDepth' | 'pack'>) =>
-  Math.max(snowDepth, pack[1] < 2000 ? pack[0] : 0)
-
 const head = `
 precision highp float;
 precision highp int;
@@ -199,7 +195,11 @@ vec3 face(ivec2 p,vec3 P,vec3 N,vec3 V){
   vec3 g=cross(x,y);float k=dot(g,g);
   if(k<1e-16)return N;
   g*=inversesqrt(k);if(dot(g,V)<0.)g=-g;
-  return dot(g,N)>.6?g:N;
+  // Depth is stored in steps that grow with the square of the distance, and a face
+  // from steps as long as a pixel is wide leans any way at all. Before that the
+  // surface's own normal takes over.
+  float away=length(P-observer[3].xyz),steps=away*6e-8/clip.x*full.y/(2.*lens.y);
+  return dot(g,N)>.6?normalize(mix(g,N,smoothstep(.02,.08,steps))):N;
 }
 // The form of a surface: its normals averaged over a hand's breadth, so that
 // neither facets nor painted seams show through what lies on it.

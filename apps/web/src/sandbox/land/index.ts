@@ -214,6 +214,7 @@ export function createLand(
       'viewDistance',
       ...(cover ? ['cloudBody', 'cloudStyle', 'cloudKind'] : []),
       'glimpse',
+      'mantle',
       ...(forestFloor ? ['crownFrame'] : []),
     ],
     samplers: ['exposure', ...(cover ? ['cloudMap'] : []), ...(forestFloor ? ['crownLight'] : [])],
@@ -410,6 +411,8 @@ export function createLand(
   // sampled height. This keeps the outer 4m cells free of depth stripes.
   contact.zOffsetUnits = -2
   slopes.setVector4('aperture', aperture)
+  const mantle = new Vector4(1e9, 0, 0, 0)
+  for (const m of [slopes, contact]) m.setVector4('mantle', mantle)
   contact.setVector4('aperture', new Vector4())
   surface.material = slopes
   patch.material = contact
@@ -634,6 +637,8 @@ export function createLand(
     root,
     data,
     update,
+    /** Where snow will hide the ground whole, see `mantle` in light/climate.ts. */
+    mantle,
     setDetail,
     displayedHeight,
     plant,
