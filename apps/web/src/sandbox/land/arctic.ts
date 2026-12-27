@@ -253,9 +253,14 @@ float reliefAt(vec2 p,Hewn r,float px){
 vec2 meet(vec2 p,vec3 v,vec3 n,Hewn r,float px){
   float down=max(.05,dot(v,n)/n.y),far=min(1.1*r.full/down,14.),before=0.,hit=far,over=0.,under=0.;
   // The finest steps of the snow are for the light alone.
+  float stridePx=max(px,.01);
   px=max(px,.36);
-  for(int i=1;i<=11;i++){
-    float t=far*float(i)/11.;t*=.3+.7*t/far;
+  // At the outer edge even a full traverse can be subpixel. Keep
+  // three intersection refinements, and shorten only the initial walk.
+  float travel=far*length(v.xz);
+  int steps=int(clamp(3.+travel/stridePx*3.,4.,11.));
+  for(int i=1;i<=steps;i++){
+    float t=far*float(i)/float(steps);t*=.3+.7*t/far;
     float gap=reliefAt(p-v.xz*t,r,px)+down*t;
     if(gap>0.){hit=t;under=gap;break;}
     before=t;over=gap;

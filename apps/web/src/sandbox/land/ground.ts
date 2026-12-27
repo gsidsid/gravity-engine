@@ -356,7 +356,12 @@ void main(){
   if(knolls>0.)form.mound=mounded(biome.x,marshy)*knolls;
   float shaded=1.;
   if(form.snow+form.cracked+form.mound>.01){
-    form.full=1.-smoothstep(26.,48.,range);
+    // Use the measured width of this trough. Wind crust and hummocks
+    // keep their own spacing. Only retire the intersection search, leaving
+    // the same grain, heave, illumination and shadow on the surface.
+    float width_=max(form.snow>.01?.38:0.,form.mound>.01?.64:0.);
+    if(form.cracked>.01)width_=max(width_,form.crack.wide);
+    form.full=stays(width_,range);
     if(form.full>0.){
       p.xz=meet(p.xz,v,n,form,footing);
       shaded=past(p.xz,n,form,footing);
@@ -452,13 +457,13 @@ void main(){
 #else
   const float heaped=0.;
 #endif
-  Rock face=Rock(vec3(0.),0.,0.,.5);
+  Rock face=Rock(vec3(0.),0.,0.,.5,0.);
   if(bare>0.){
     face=rockAt(p,n,v,ddx,ddy,range,bare,broad,mid);
     // Flat pictures of blocks turn into streaks where the eye skims over them.
     // Real ones hide the gaps behind each other there and look even.
     // At the feet of the viewer every block is large enough to be seen.
-    float clear_=mix(mix(.85,.22,smoothstep(15.,120.,range)),1.,smoothstep(.04,.42,dot(n,v)));
+    float clear_=mix(max(mix(.22,.85,stays(.26,range)),.7*face.deep),1.,smoothstep(.04,.42,dot(n,v)));
     face.lean*=bare*clear_;face.high*=bare*clear_;face.tone*=bare*clear_;
     plain_*=mix(1.,clear_,bare);
   }
