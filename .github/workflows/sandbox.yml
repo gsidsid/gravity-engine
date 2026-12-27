@@ -1,4 +1,4 @@
-name: Capital keels study
+name: Capital bed study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -32,37 +38,19 @@ jobs:
           run-id: 52086998452
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Survey the three gates
+      - name: Cross-check seats
         if: success() || failure()
         shell: bash
         run: |
-          node apps/web/scripts/terminal-clearance.mjs --write
-          node apps/web/scripts/terminal-clearance.mjs --check
-      - name: Wings
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/tenants/terminals.mjs|tee terminals.txt
-      - name: Plate response
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/orbits/anneal.mjs | tee floors.txt
-      - name: Types
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
-      - name: Soffit
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/orbits/coffer.mjs |tee coffer.txt
+          node tools/capital/contours.mjs "$MISSION" > range.txt
+          node tools/capital/contours.mjs "$MISSION" regional > other.txt
+          node tools/capital/outcrop.mjs "$MISSION" |tee seats.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: keels
+          name: bed-${{ matrix.mission }}
           retention-days: 2
           path: |
-            apps/web/src/sandbox/urban/admiralty/headroom.json
+            surveys/
+            regional/
             *.txt
