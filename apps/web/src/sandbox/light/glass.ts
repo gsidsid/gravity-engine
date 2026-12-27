@@ -110,8 +110,10 @@ class Glazing extends MaterialPluginBase {
         CUSTOM_VERTEX_MAIN_END: `
           #ifdef PANES
           paneFace=vec3(pane.w,length(pane.xyz),length(paneRise));
-          paneAcross=normalize(mat3(finalWorld)*pane.xyz);
-          paneUp=normalize(mat3(finalWorld)*paneRise);
+          // A helper lane beside a wall can sample the neighbouring atlas
+          // sheet. Never feed normalize(0) into the roughness derivatives.
+          paneAcross=pane.w>0.?normalize(mat3(finalWorld)*pane.xyz):vec3(0.);
+          paneUp=pane.w>0.?normalize(mat3(finalWorld)*paneRise):vec3(0.,1.,0.);
           #ifdef THIN_INSTANCES
           paneFace.yz=vec2(length(mat3(world0.xyz,world1.xyz,world2.xyz)*pane.xyz),length(mat3(world0.xyz,world1.xyz,world2.xyz)*paneRise));
           paneFace.x+=mod(mod(floor(world3.x+.5),211.)*13.+mod(floor(world3.y+world3.z+.5),199.)*29.,401.);
