@@ -29,6 +29,8 @@ ${cloudShift}
 `
 /** Ice high up, in strands that fall and trail behind the wind. */
 export const iceLight = `
+// Its lowest strands, km.
+const float iceFrom=8.8;
 // Light of the ice, by the height of the sun.
 vec3 iceLight(float up){return vec3(.724,.812,.929)*smoothstep(-.14,.15,up)+vec3(.25,.058,.016)*exp(-abs(up+.031)*14.)*smoothstep(-.16,-.04,up);}
 `
@@ -46,7 +48,7 @@ float iceOver(vec3 d,float shift){
   float away=flat_>0.?2.*abs(middle)/(abs(e)+sqrt(flat_)):60.;
   float warp=1.36*fbm((from+d.xz*min(away,190.))*vec2(.092,.292)*2.8),all=0.;
   for(int i=0;i<4;i++){
-    float H=8.8+.35*(float(i)+shift),rise=H-altitude,bent=e*e+2.*rise/planetKm;
+    float H=iceFrom+.35*(float(i)+shift),rise=H-altitude,bent=e*e+2.*rise/planetKm;
     if(bent<=0.||rise<0.&&e>=0.)continue;
     // Where the ray meets this height, over a round planet.
     float t=2.*abs(rise)/max(1e-4,(rise>0.?e:-e)+sqrt(bent));
