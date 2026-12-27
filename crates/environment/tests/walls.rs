@@ -190,6 +190,28 @@ fn a_raised_seabed_stays_below_the_tide_on_the_flight_chart() {
     }
 }
 
+/// The flight mesh may filter a far cliff. Its observation must never set the
+/// elevation chosen for permanent provincial streets, in either query order.
+#[test]
+fn a_permanent_grade_keeps_the_full_shore_section() {
+    let (first, second) = (globe(), globe());
+    let (mut a, mut b) = (Memo::default(), Memo::default());
+    let (s, c) = 34.54823_f64.to_radians().sin_cos();
+    let (y, x) = (-84.20233_f64).to_radians().sin_cos();
+    let chart = first.lattice(Vec3::new(c * x, c * y, s), 8., 8192).unwrap();
+    let step = 512. * 0.43;
+    for (i, j, expected) in [(3, 4, 0.), (5, 3, 55.555250)] {
+        let n = chart
+            .direction(f64::from(i) * 512., f64::from(j) * 512.)
+            .unwrap();
+        let flight = first.view_height(n, step, &mut a).unwrap();
+        let works = first.planning_height(n, step, &mut a).unwrap();
+        assert_eq!(second.planning_height(n, step, &mut b).unwrap(), works);
+        assert_eq!(second.view_height(n, step, &mut b).unwrap(), flight);
+        assert!((works - expected).abs() < 0.001);
+    }
+}
+
 /// A server and a browser come to a shore by different ways and must stand on the
 /// same ground, to the last bit.
 #[test]

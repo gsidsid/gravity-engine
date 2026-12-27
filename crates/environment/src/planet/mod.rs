@@ -576,6 +576,19 @@ impl Planet {
         Ok(self.sample_height(up, spacing_m, memo))
     }
 
+    /// Choose permanent street grades and earthworks on the original shore.
+    /// A wide survey still filters the terrain at its own spacing, but the
+    /// width of a cliff is measured even beyond the flight mesh's reach.
+    pub fn planning_height(
+        &self,
+        direction: Vec3,
+        spacing_m: f64,
+        memo: &mut Memo,
+    ) -> Result<f64, String> {
+        let up = self.view_direction(direction, spacing_m, memo)?;
+        Ok(self.elevation(up, spacing_m, memo, true))
+    }
+
     fn view_direction(
         &self,
         direction: Vec3,
@@ -1402,6 +1415,10 @@ impl Planet {
     /// out both roads and later bench cuts. Subsequent shoulders still
     /// blend into it.
     fn sample_height(&self, n: Vec3, spacing: f64, memo: &mut Memo) -> f64 {
+        self.elevation(n, spacing, memo, false)
+    }
+
+    fn elevation(&self, n: Vec3, spacing: f64, memo: &mut Memo, full: bool) -> f64 {
         let mut grades = self.grades_at(n);
         if grades.peek().is_some_and(|&(_, distance)| distance == 0.) {
             // The first blend has zero weight on the previous elevation.
@@ -1411,7 +1428,7 @@ impl Planet {
             }
             return height;
         }
-        self.survey(n, spacing, memo, grades).terrain.height
+        self.survey(n, spacing, memo, grades, full).terrain.height
     }
 
     /// Finish all elevation changes before shading or assigning vegetation.
@@ -1421,6 +1438,7 @@ impl Planet {
         spacing: f64,
         memo: &mut Memo,
         grades: impl Iterator<Item = (&'a Grade, f64)>,
+        full: bool,
     ) -> Survey {
         let d = &self.spec;
         let land = &self.land;
@@ -1471,7 +1489,7 @@ impl Planet {
                 kind,
                 spacing,
                 memo,
-                false,
+                full,
             )
         } else {
             self.ridged(w, base, shelf_gain, field, broken)
@@ -1537,7 +1555,7 @@ impl Planet {
             fire,
             plain_k,
             rain,
-        } = self.survey(n, spacing, memo, self.grades_at(n));
+        } = self.survey(n, spacing, memo, self.grades_at(n), false);
         let d = &self.spec;
         let wet = &self.moisture;
         let land = &self.land;

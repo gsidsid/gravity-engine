@@ -38,7 +38,7 @@ impl Survey<'_, '_> {
             CONTOUR * i as f64,
             CONTOUR * j as f64,
         );
-        let h = planet.view_height(up, CONTOUR * 0.43, &mut self.land.memo)?;
+        let h = planet.planning_height(up, CONTOUR * 0.43, &mut self.land.memo)?;
         self.samples.insert((i, j), h);
         Ok(h)
     }
