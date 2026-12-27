@@ -170,6 +170,7 @@ export class Pipeline {
   private hull?: ReturnType<typeof shapeOf>
   private readonly toShip = Matrix.Identity()
   private reset = true
+  private freshPaths = true
   private historyAge = 0
   private solidRevision = -1
   private hadSky = false
@@ -498,7 +499,9 @@ export class Pipeline {
     return Object.values(this.stages).every((s) => s.effect.isReady())
   }
 
-  private allocate(width: number, height: number) {
+  private allocate(width: number, height: number, output?: {
+    meter: RenderTargetWrapper, image: RenderTargetWrapper[], glow: RenderTargetWrapper[], wide: RenderTargetWrapper[],
+  }) {
     const { engine } = this
     const w = Math.max(2, Math.round(this.budget.size.width / 2) * 2)
     const h = Math.max(2, Math.round(this.budget.size.height / 2) * 2)
@@ -532,11 +535,14 @@ export class Pipeline {
     const main = many('surfaces', size, [HALF, BYTE, BYTE, BYTE], true)
     // The depth attachment is appended after the colour targets.
     const depth = main.textures![4]
-    const glow: RenderTargetWrapper[] = [],
-      wide: RenderTargetWrapper[] = []
+    // Resolution feedback only resizes the surface and light buffers.
+    // Resolve history, the exposure meter and both glare chains use
+    // physical output pixels, independent of this frame's inner size.
+    const glow: RenderTargetWrapper[] = output?.glow ?? [],
+      wide: RenderTargetWrapper[] = output?.wide ?? []
     let gw = width,
       gh = height
-    for (let i = 0; i < 6; i++) {
+    if (!output) for (let i = 0; i < 6; i++) {
       gw = Math.max(2, gw >> 1)
       gh = Math.max(2, gh >> 1)
       glow.push(single('glare', { width: gw, height: gh }))
@@ -551,7 +557,7 @@ export class Pipeline {
       depth,
       soak: undefined as RenderTargetWrapper | undefined,
       air: undefined as RenderTargetWrapper | undefined,
-      meter: single('exposure', { width: 1, height: 1 }),
+      meter: output?.meter ?? single('exposure', { width: 1, height: 1 }),
       lit: single('lit', size),
       hazy: single('hazy', size),
       halo: single('halos', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
@@ -560,19 +566,23 @@ export class Pipeline {
       paths: many('paths', half, [HALF, HALF, HALF]),
       past: [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
       wave: [0, 1].map(() => many('wavelet', half, [HALF, HALF])),
-      image: [0, 1].map(() => single('supersampled', { width, height })),
+      image: output?.image ?? [0, 1].map(() => single('supersampled', { width, height })),
       glow,
       wide,
     }
   }
-  private free() {
+  private free(width = 0, height = 0) {
     const t = this.targets
     if (!t) return
     t.soak?.dispose()
     t.air?.dispose()
-    for (const x of [t.main, t.meter, t.lit, t.hazy, t.halo, t.core, t.pool, t.paths, ...t.past, ...t.wave, ...t.image, ...t.glow, ...t.wide])
+    for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.pool, t.paths, ...t.past, ...t.wave])
       x.dispose()
     this.targets = undefined
+    this.freshPaths = true
+    const {meter, image, glow, wide} = t
+    if (width === t.width && height === t.height) return {meter, image, glow, wide}
+    for (const x of [meter, ...image, ...glow, ...wide]) x.dispose()
     this.reset = true
   }
 
@@ -587,8 +597,8 @@ export class Pipeline {
     const stable = canvas?.dataset.state === 'ready' && canvas.dataset.scenery !== 'loading'
     const changed = this.budget.update(width, height, engine.getDeltaTime(), true, stable)
     if (changed || this.targets?.width !== width || this.targets.height !== height) {
-      this.free()
-      this.targets = this.allocate(width, height)
+      const output = this.free(width, height)
+      this.targets = this.allocate(width, height, output)
       if (canvas) {
         canvas.dataset.renderSize = this.targets.w + 'x' + this.targets.h
         canvas.dataset.optics = 'temporal'
@@ -1041,7 +1051,7 @@ export class Pipeline {
     effect.setVector3('sunward', frame.sunward)
     effect.setColor3('sunLight', frame.sun)
     effect.setFloat('sunSpread', 0.0068)
-    effect.setFloat('sparing', flag(!this.reset))
+    effect.setFloat('sparing', flag(!this.reset && !this.freshPaths))
     effect.setFloat('kindled', frame.kindled)
     effect.setFloat('grounded', 1)
     effect.setMatrix('siteBefore', this.siteBefore)
@@ -1061,7 +1071,7 @@ export class Pipeline {
     effect.setMatrix('shipBefore', this.shipBefore)
     effect.setFloat2('full', t.w, t.h)
     effect.setFloat('frame', this.count)
-    effect.setFloat('reset', flag(this.reset))
+    effect.setFloat('reset', flag(this.reset || this.freshPaths))
     effect.setFloat('moving', flag(this.moving))
     this.draw()
 
@@ -1280,6 +1290,7 @@ export class Pipeline {
     engine.setDepthWrite(true)
     this.scene.resetCachedMaterial()
     this.reset = false
+    this.freshPaths = false
     this.projected++
   }
 

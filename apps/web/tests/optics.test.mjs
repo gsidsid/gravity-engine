@@ -319,6 +319,7 @@ const loader=registerHooks({
 const {flow}=await import('../src/sandbox/extraction/flow.ts')
 const {stands,serviceFrame,apronDatum,rise}=await import('../src/sandbox/berths/operations.ts')
 const {lensLight,sceneOptics}=await import('../src/sandbox/view/lensLight.ts')
+const {Pipeline}=await import('../src/sandbox/light/pipeline.ts')
 const {airFor,valleyAir}=await import('../src/sandbox/view/weather.ts')
 const {lighting}=await import('../src/sandbox/land/atmosphere.ts')
 const {fragmentSource}=await import('../src/sandbox/land/slopes.ts')
@@ -548,4 +549,37 @@ test('a new weather survey can be cancelled or handed over without an airless fr
     assert.deepEqual(changes,[[0,48,0,255]])
     assert.equal(air.prepare({...region(600,2),site:{base:2}}).next().value,undefined)
   }finally{air.dispose();scene.dispose();engine.dispose()}
+})
+
+test('inner resolution changes keep every output texture but invalidate the half-scale ray paths',()=>{
+  const allocated=new Set()
+  const create=(_,options)=>{
+    const t={textures:Array(options.textureCount??1), dispose(){
+      assert.ok(allocated.delete(t),'a target was freed twice')
+    }}
+    allocated.add(t)
+    return t
+  }
+  const p=Object.create(Pipeline.prototype)
+  p.engine={createMultipleRenderTarget:create,createRenderTargetTexture:create}
+  p.budget=frameBudget()
+  p.budget.update(1920,1080,16,true)
+  const next=()=>p.targets=p.allocate(1920,1080,p.free(1920,1080))
+  const initial=next(),live=allocated.size
+  p.reset=p.freshPaths=false
+  for(let i=0;i<100;i++)p.budget.update(1920,1080,32,true)
+  const low=next()
+  assert.ok(low.w<initial.w)
+  for(const key of ['image','meter','glow','wide'])assert.equal(low[key],initial[key])
+  assert.notEqual(low.main,initial.main)
+  assert.notEqual(low.past,initial.past)
+  assert.equal(p.reset,false)
+  assert.equal(p.freshPaths,true)
+  assert.equal(allocated.size,live)
+  assert.equal(p.free(1918,1080),undefined)
+  assert.equal(p.reset,true)
+  assert.equal(allocated.size,0)
+  next()
+  p.free()
+  assert.equal(allocated.size,0)
 })
