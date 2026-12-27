@@ -645,6 +645,32 @@ export function createTiles(
     return true
   }
 
+  // Do not spend the altitude margin twice. A rising ridge or a banking
+  // descent can cross a split while the linear intercept still misses it.
+  // Ask for the direct siblings now and begin mixing a transition before
+  // the eye reaches them. One narrow swept strip shares the normal slots.
+  function leadFamily(n: Node, range: number) {
+    if (!n.mesh || !resolution || !horizon || stationary || n.level > 4 ||
+        range < detail || range > detail + 2 || n.level < 1) return false
+    const span = 2
+    const fall = Math.max(0, span * (-course.y + .5 * arc.drop * span))
+    const edge = detail * n.size
+    if (last.y - n.high > edge + fall + 64) return false
+    const margin = Math.min(128, .125 * n.size)
+    const start = crossing(n, margin, span)
+    if (start > -.2) return false
+    const lead = settle * Math.max(0, -course.y + .5 * settle * arc.drop)
+    if (start <= -.33 && range < 1.22 * detail && last.y - n.high < edge + lead)
+      return true
+    // Don't let a wide speculative plan or a full background queue
+    // suppress this family. It is ready for, but still outside, the draw.
+    for (let k=0; k<4; k++) {
+      const child = node(n.level-1,2*n.x+(k&1),2*n.z+(k>>1),n)
+      if (!child.mesh && !child.asked) wanted.push({ n:child, rank:Math.max(-.37,start) })
+    }
+    return false
+  }
+
   let prioritizeView = false
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[], rank = -1): boolean {
@@ -659,7 +685,7 @@ export function createTiles(
     // mesh along the actual flight line even while its base is in transit.
     if (!n.level && closeHorizon && (horizon > 1 || closeHorizon >= 1) &&
         crossing(n, 0, Math.max(horizon, closeHorizon)) <= -.2) approaching.push(n)
-    if (n.level > 0 && (range < detail || keepRelief(n, range))) {
+    if (n.level > 0 && (range < detail || keepRelief(n, range) || leadFamily(n, range))) {
       const at = out.length
       // The child and all three siblings must arrive together. Keep the
       // coarser chain ahead of them and protect a ship behind the camera.
