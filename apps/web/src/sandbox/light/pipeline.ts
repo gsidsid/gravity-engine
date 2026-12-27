@@ -32,7 +32,8 @@ import {
   smoothShader,
   traceShader,
 } from './passes'
-import { calmWeather, deepest, roofShader, soakShader, type Weather } from './rain'
+import { deepest, mantle } from './climate'
+import { calmWeather, roofShader, soakShader, type Weather } from './rain'
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
@@ -159,6 +160,10 @@ export class Pipeline {
   private sunPlane?: SunPlane
   private sunTile = 0
   private soaked = false
+  /** Where the snow of the last frame hid the land whole, see `mantle`. */
+  get mantle() {
+    return this.soaked ? mantle(this.frame.weather) : undefined
+  }
   private snow?: SnowSheets
   private drifts?: Drifts
   private flakes?: Flakes

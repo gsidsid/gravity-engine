@@ -1,5 +1,6 @@
 import { chartGLSL } from '../genesis/lawn'
 import { leafGLSL } from './leaf'
+import { slabs, snowNoise } from './snow'
 import { before, finish, splice, spliced, surface } from './splice'
 
 // The light stage takes the light of everything far away from one small picture
@@ -19,6 +20,21 @@ vec4 seenAround(){
 }
 `
 
+// The snow of the season falls on the finished picture of the land (rain.ts). The
+// ground asks here whether it will hide a place whole, with some room to spare.
+// mantle: from what height in the scene, the slopes that hold it, how these vary.
+const covered = snowNoise + slabs + `
+uniform vec4 mantle;
+// Both its relief and the bare triangle, "side", must be flat enough: where they
+// differ much, the snow goes by the triangle.
+bool mantled(vec3 p,vec3 n,vec3 lean,vec3 side){
+  if(p.y+world[3].y<mantle.x)return false;
+  vec3 m=n+lean-dot(n,lean)*n;
+  float steep=max(length(m.xz)/max(m.y,.01),length(side.xz)/max(abs(side.y),1e-6));
+  return m.y>0.&&steep<mantle.y+mantle.z*slabs(p.xz)-.27;
+}
+`
+
 /** Hands the ground of land/ground.ts to the light stage as a surface. */
 export const ground = spliced(({ vertexSource, fragmentSource }) => {
   return {
@@ -26,7 +42,23 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     fragmentSource: splice(fragmentSource, [
       before(
         'varying vec3 landPoint,eye;',
-        surface + glimpsed + leafGLSL + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
+        surface + glimpsed + leafGLSL + covered + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
+      ),
+      // Under it only the relief of the land counts, so nothing else is worked out.
+      // Close by the soil still shapes the snow. The picture of the surroundings has
+      // none, crowns stand out of it, and glaciers and older snow have forms of
+      // their own.
+      before(
+        '  // Grass that a dry season turned to straw, first on crowns',
+        `  if(range>120.&&glimpse.a<=0.&&biome.w<.02&&oldIce<=.01&&dry.z<=.02*(1.-.65*dry.w)&&pooled<=-.45){
+    vec3 lean=grad*.5+face.lean*mix(mix(.2,.75,scree),1.1,rock);
+    if(mantled(p,n,lean,cross(ddx,ddy))){
+      gN=normalize(n+lean-dot(n,lean)*n);gTone=vec3(.69,.71,.735);
+      grow();gl_FragColor=vec4(0.);
+      return;
+    }
+  }
+`,
       ),
       // The ground counts as solid, but the leaves of far woods also pass light on.
       before('crowns=mix(crowns,vec3(.8,.86,.91)', 'crowns*=1.+.7*leafThin(crowns);\n    '),

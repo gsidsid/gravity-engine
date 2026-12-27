@@ -72,3 +72,25 @@ export function climate(
   into.shipSnow = mean(upper.map((c) => c.snow_m))
   into.shipWet = upper.length ? clamp(mean(upper.map((c) => c.wet))) : into.wet * (rain > 0 ? 1 : 0)
 }
+
+/** The deepest snow in view. Land that high above the craft is rare. */
+export const deepest = ({ snowDepth, pack }: Pick<Weather, 'snowDepth' | 'pack'>) =>
+  Math.max(snowDepth, pack[1] < 2000 ? pack[0] : 0)
+
+/** Where this snow hides the land whole, for the shader of the ground: the height
+ * in the scene from which it is deep enough, and the slopes that hold it. Ports are
+ * swept and have roofs, so there it says nowhere. */
+export function mantle(weather: Pick<Weather, 'snowDepth' | 'pack' | 'deposit' | 'yard'>) {
+  const { snowDepth, pack, deposit, yard } = weather,
+    [high, from, full] = pack,
+    most = deepest(weather),
+    { holds, varies } = deposit
+  // Half of the greatest depth, and two centimetres, are full cover in `soakShader`.
+  const enough = Math.max(0.5 * most, 0.02),
+    rise = most && enough / Math.min(most, high)
+  let above = Infinity
+  if (yard < 0 && snowDepth >= enough) above = -1e9
+  // Where the smooth step from one height to the other has risen that far.
+  else if (yard < 0 && rise > 0 && rise < 1) above = from + (full - from) * (0.5 - Math.sin(Math.asin(1 - 2 * rise) / 3))
+  return [Math.min(above, 1e9), holds, varies, 0]
+}

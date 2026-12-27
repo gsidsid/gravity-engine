@@ -87,10 +87,14 @@ float swept(vec2 p,float yard){
 }
 `
 
+/** Snow lets go in slabs, so the steepest slope that holds it wanders, by -1 to 1. */
+export const slabs = `
+float slabs(vec2 w){return 2.*(.34*smoothed(w*.09+9.)+.34*smoothed(w*.37+3.)+.32*smoothed(w*1.1)-.5);}
+`
 /** Steepest slope that keeps a deposit, needs `value` and `deposit`. */
-const holds = `
-// Steepest slope that holds snow. It lets go in slabs, so the limit wanders.
-float limit(vec2 w){return deposit[2].x+deposit[2].y*2.*(.34*smoothed(w*.09+9.)+.34*smoothed(w*.37+3.)+.32*smoothed(w*1.1)-.5);}
+const holds = slabs + `
+// Steepest slope that holds snow.
+float limit(vec2 w){return deposit[2].x+deposit[2].y*slabs(w);}
 // Lanes with a ragged edge: how far cleared, and how much lies pushed beside.
 vec2 lanes(vec2 at,float yard){
   float lane=swept(at,yard);
