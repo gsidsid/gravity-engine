@@ -33,6 +33,8 @@ export type Capital = {
   plinths?:[bearing:number,style:number,turn:number,centimetres:number][]
   bearings?:[ward:number,dx:number,dz:number][]
   wards: Ward[]
+  /** Each contiguous group has one surveyed interchange. */
+  districts?: [line:number,first:number,count:number,station:number,purpose:number,mode:number][]
   houses: Address[]
   frontage?:number[]
   galleries?:[lower:number,higher:number][]

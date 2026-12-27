@@ -3,6 +3,7 @@
 //! A second row can only grow out of an occupied court with a side passage.
 mod basins;
 mod capital;
+pub(super) use capital::footprint;
 mod markets;
 mod package;
 use super::{CELL_M, Section, Site, Stream, Theme, WorldKey, airfield, apron, centre};
@@ -434,6 +435,7 @@ fn arrivals(
         _ => property.alpine,
     };
     let hash = |p: Point| p.map(|v| (v + 0.).to_bits());
+    let approaches = capital::approaches(key.theme)?;
     let incoming: HashSet<_> = site.roads.iter().map(|r| hash(r.b)).collect();
     let town = &mut site.town;
     for section in &site.roads {
@@ -481,7 +483,7 @@ fn arrivals(
             v: 63.,
             ..bearing.shift(0., -125.)
         };
-        if grid.blocked(q.expanded(6.))
+        if approaches.blocked(q) || grid.blocked(q.expanded(6.))
             || town
                 .landings
                 .iter()

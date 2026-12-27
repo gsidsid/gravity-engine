@@ -234,7 +234,7 @@ pub(super) fn build(
     drop(survey);
     let town = &mut site.town;
     grading::agree(&mut blocks);
-    junctions::link(&mut blocks, town, grid, street, land, plan.theme)?;
+    junctions::link(&mut blocks, town, grid, street, land, plan.theme, plan.angle)?;
     let first = town.capital.wards.len();
     let book = frontage::library(lib);
     for b in blocks {
