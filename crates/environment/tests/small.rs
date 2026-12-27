@@ -119,3 +119,46 @@ fn gentle_land_is_cut_as_finely_as_real_land() {
         );
     }
 }
+
+/// Water gathers in the small valleys, so their floors are moister than the
+/// rises, but the land as a whole is no moister than without them. Seen from
+/// afar it has the same mean, or it would change colour on the way down.
+#[test]
+fn small_valleys_are_moister_than_the_land_around() {
+    let (with, without) = (globe(1.), globe(0.));
+    let mut gain = 0.;
+    for at in &PLACES[1..3] {
+        let (mut a, mut b, mut c) = (Memo::default(), Memo::default(), Memo::default());
+        let (mut low, mut high, mut far) = (vec![], vec![], 0.);
+        for i in 0..1600 {
+            let [x, y] = [i % 40, i / 40].map(|k| f64::from(k) * 31. - 620.);
+            let n = beside(&with, *at, x, y);
+            let old = without.view(n, 4., &mut a).unwrap();
+            let new = with.view(n, 4., &mut b).unwrap();
+            let more = new.moisture - old.moisture;
+            // How far the valleys have cut here.
+            if new.height_m - old.height_m < -1.5 {
+                low.push(more);
+            } else if new.height_m - old.height_m > -0.4 {
+                high.push(more);
+            }
+            gain += more / 3200.;
+            far += (with.view(n, 256., &mut c).unwrap().moisture - new.moisture) / 1600.;
+        }
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        assert!(
+            low.len() > 40 && high.len() > 40,
+            "{} {}",
+            low.len(),
+            high.len()
+        );
+        assert!(
+            mean(&low) > mean(&high) + 0.08,
+            "{} {}",
+            mean(&low),
+            mean(&high)
+        );
+        assert!(far.abs() < 0.04, "{at:?} {far}");
+    }
+    assert!(gain.abs() < 0.025, "{gain}");
+}

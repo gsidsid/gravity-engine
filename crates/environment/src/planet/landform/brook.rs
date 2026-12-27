@@ -33,6 +33,11 @@ const STEEP: f64 = 0.16;
 const WATER: f64 = 3.;
 /// Depth of the bed against the size of its valley.
 const TRENCH: f64 = 0.013;
+/// How wet the ground is around a bed of each size, and the mean over the land.
+/// Samples too far apart for the beds see that mean, so no land turns greener
+/// or drier with the distance.
+const SEEPS: [f64; LEVELS] = [0.7, 0.45, 0.25];
+const MEAN: f64 = 0.2;
 /// Ways in which beds wander, as length and size in metres.
 const WANDER: [[f64; 2]; 2] = [[240., 46.], [71., 13.]];
 const NODES: usize = 7 << 11;
@@ -123,7 +128,7 @@ fn node(land: &Land, net: &mut Network, form: Form, level: usize, c: Cell) -> Op
         let real: V = std::array::from_fn(|a| at[a] - bend[a].v);
         let mut high = form(real, 0.6 * size(level));
         if level > 0 {
-            high += carve(land, net, form, real, level, 0.).v;
+            high += carve(land, net, form, real, level, 0.).0.v;
         }
         Node { at, high }
     });
@@ -241,7 +246,8 @@ fn block(land: &Land, net: &mut Network, form: Form, level: usize, c: Cell) -> A
     all
 }
 
-/// What the first `levels` sizes of these valleys take from the land.
+/// What the first `levels` sizes of these valleys take from the land, and how
+/// much wetter than the land around the ground is there.
 pub(super) fn carve(
     land: &Land,
     net: &mut Network,
@@ -249,10 +255,10 @@ pub(super) fn carve(
     field: V,
     levels: usize,
     spacing: f64,
-) -> Grad {
-    let mut out = Grad::default();
+) -> (Grad, f64) {
+    let (mut out, mut damp) = (Grad::default(), 0.);
     if shown(0.6 * WIDE_M, spacing) == 0. {
-        return out;
+        return (out, damp);
     }
     let bend = wander(land, field);
     let bent: V = std::array::from_fn(|a| field[a] + bend[a].v);
@@ -274,7 +280,7 @@ pub(super) fn carve(
         let (hold, round, bed) = (HOLD * size, ROUND * size, BED * size);
         let fine = shown(2.5 * bed, spacing);
         // Fourth powers: the deepest bed counts, and no edge stands between two.
-        let (mut sum, mut slope) = (0., [0.; 3]);
+        let (mut sum, mut slope, mut wet) = (0., [0.; 3], 0.);
         for b in beds.iter() {
             let gap = add(bent, mul(b.from, -1.));
             let part = (dot(gap, b.along) * b.inverse).clamp(0., 1.);
@@ -293,6 +299,10 @@ pub(super) fn carve(
             let at = |ends: [f64; 2]| ends[0] + (ends[1] - ends[0]) * share;
             let (deep, cut) = (at(b.deep), at(b.cut));
             let v = deep * wide + cut * thin;
+            // The ground stays wet beside a bed where enough water has met.
+            let met = cut / (TRENCH * size);
+            let w = wide * met / (met + 0.2);
+            wet += w * w * w * w;
             // Change with the distance, over the distance.
             let turn =
                 -2. * left / (soft * (full - round)) * deep - 4. * near * fine / (bed * bed) * cut;
@@ -302,6 +312,7 @@ pub(super) fn carve(
             sum += cube * v;
             slope = add(slope, mul(g, cube));
         }
+        damp += SEEPS[level] * seen * (wet.sqrt().sqrt().min(1.) - MEAN);
         if sum > 1e-12 {
             let all = sum.sqrt().sqrt();
             out.v -= all * seen;
@@ -313,5 +324,5 @@ pub(super) fn carve(
         out.g = add(out.g, mul(b.g, flat[a]));
     }
     out.g = tangent(mul(field, 1. / dot(field, field).sqrt()), out.g);
-    out
+    (out, damp)
 }

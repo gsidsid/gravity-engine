@@ -357,6 +357,8 @@ pub struct Ground {
     /// Height above the nearest river, in metres, up to 60. Below zero is
     /// under its water.
     pub above_m: f64,
+    /// How much wetter small valleys leave the ground than the land around, -1 to 1.
+    pub damp: f64,
 }
 
 /// Crest lines per range length.
@@ -1737,6 +1739,7 @@ impl Land<'_> {
         // Larger ledges and blocks read the land without its small shapes, or they
         // would come and go with every step.
         let broad = old;
+        let mut damp = 0.;
         if let Some(small) = self.globe.map(|g| g.small).filter(|s| *s > 0.) {
             let bare = small * (1. - ramp(lava, 0., 0.01 * self.relief_m));
             let lies = height.slope();
@@ -1747,7 +1750,7 @@ impl Land<'_> {
                 .places
                 .lifts_near(field, self.radius_m, 40_000.)
                 .then(|| net.wild.take().unwrap_or_default());
-            let by = {
+            let (by, wet) = {
                 let memo = own.as_deref_mut().unwrap_or(memo);
                 let seen = std::mem::take(&mut memo.valleys.asked_m);
                 let mut form = |at: V, spacing: f64| {
@@ -1764,6 +1767,7 @@ impl Land<'_> {
                 memo.valleys.asked_m = seen;
                 by
             };
+            damp = wet * bare;
             if own.is_some() {
                 net.wild = own;
             }
@@ -1996,6 +2000,7 @@ impl Land<'_> {
             },
             height,
             crest: crest.clamp(-1., 1.),
+            damp,
         }
     }
 }

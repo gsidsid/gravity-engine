@@ -43,6 +43,8 @@ use landform::{HIGH_M, Land};
 pub use layers::{Layers, Middle};
 
 /// How high a hot spot lifts the floor of the sea, as a share of the relief.
+/// How much moister the floor of a small valley is than the land around it.
+const SEEP: f64 = 0.36;
 const RISE: f64 = -0.02;
 /// Height of clay pans above the mean of a plain, in metres.
 const PAN_M: f64 = 0.;
@@ -251,6 +253,8 @@ struct Terrain {
     face: f64,
     loose: f64,
     above: f64,
+    /// How much wetter small valleys leave the ground, see `Ground`.
+    damp: f64,
     crust: Crust,
     pan: f64,
     pool: f64,
@@ -265,6 +269,7 @@ impl Terrain {
     fn settle(&mut self, keep: f64) {
         for v in [
             &mut self.crest,
+            &mut self.damp,
             &mut self.ice,
             &mut self.till,
             &mut self.sand,
@@ -522,6 +527,7 @@ impl Planet {
             face: 0.,
             loose: 0.,
             above: HIGH_M,
+            damp: 0.,
             crust: Crust::default(),
             pan: 0.,
             pool: marsh::DRY_M,
@@ -1110,6 +1116,7 @@ impl Planet {
             sand,
             face: g.face,
             above: g.above_m,
+            damp: g.damp * (1. - buried),
             crust: if height > 0. {
                 g.crust.fade(1. - buried)
             } else {
@@ -1241,6 +1248,7 @@ impl Planet {
             face,
             mut loose,
             above,
+            damp,
             pool,
             ebb,
             mut crust,
@@ -1250,8 +1258,9 @@ impl Planet {
         // Roots reach the water under a valley floor.
         let seep = 0.12 * (1. - fade(above / 35.));
         let rain = if self.barren() { -1. } else { rain };
-        let moisture =
-            (rain + 0.23 * bank + 0.23 * (stand - 0.5) + seep - 0.21 * relief).clamp(0., 1.);
+        let moisture = (rain + 0.23 * bank + 0.23 * (stand - 0.5) + seep + SEEP * damp
+            - 0.21 * relief)
+            .clamp(0., 1.);
         let temperature =
             (plain_k - climate.lapse_k_per_km * height * 0.001 + self.patchy_k(n) + 2.1 * broken)
                 .max(1.);
