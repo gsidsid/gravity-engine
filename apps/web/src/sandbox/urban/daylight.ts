@@ -1,5 +1,6 @@
 import { printing } from '../citykit/companies/afterglow'
 import { bindSpill } from './media/spill'
+import { contact } from './daylight/contact'
 import {album,size,pages} from './daylight/roofs'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
@@ -20,7 +21,9 @@ export type Daylight=NonNullable<ReturnType<typeof daylight>>
  * been plotted, so a camera move can't drag a shadow along the pavement. */
 export function daylight(root:TransformNode,city:Capital,profiles:Profile[],templates:Uint16Array,archived?:Uint8Array){
   const scene=root.getScene()
-  if(!pipelineOf(scene)||!city.wards.length)return
+  const lighting=pipelineOf(scene)
+  if(!lighting||!city.wards.length)return
+  const shadows=contact(root,lighting.frame.sunward)
   const paper=archived??album()
   let roofs:RawTexture|undefined
   const data=new Uint8Array(4*cells*steps.length)
@@ -33,12 +36,14 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
   const engine=scene.getEngine()
   return {
     paper,
+    blocks:shadows.blocks,
     publish(){
       roofs=RawTexture.CreateRGBATexture(paper,size,size*pages,scene,true,false,Texture.TRILINEAR_SAMPLINGMODE)
       roofs.name='City • Roofs and elevations'
       roofs.wrapU=roofs.wrapV=Texture.CLAMP_ADDRESSMODE
     },
     update(eye:Eye){
+      shadows.update(eye)
       // A jump to another port or a flight across a province may invalidate
       // work in flight. Prefer a new view to finishing a page no longer seen.
       if(job&&Math.max(Math.abs(job.field.x-eye.x),Math.abs(job.field.z-eye.z))>job.field.unit*width*.29)job=undefined
@@ -70,6 +75,7 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
       }while(performance.now()<until)
     },
     bind(ubo:UniformBuffer){
+      shadows.bind(ubo,texture)
       bindSpill(city,ubo)
       // Each commissioned terminal is across its runway (±90 degrees).
       const g=city.gate
@@ -84,6 +90,6 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
         else ubo.updateFloat4(layers[i],0,0,0,0)
       }
     },
-    dispose(){job=undefined;texture.dispose();roofs?.dispose()}
+    dispose(){job=undefined;texture.dispose();roofs?.dispose();shadows.dispose()}
   }
 }

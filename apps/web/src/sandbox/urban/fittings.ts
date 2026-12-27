@@ -1,7 +1,9 @@
+import { forecourt } from '../citykit/layers/forecourt'
 import { shopSign } from '../citykit/tenants/streets'
 import { profile, silhouette } from './promenade/profiles'
 import { population } from '../citykit/population/index'
 import { occupy } from '../citykit/population/place'
+import { serviceLayers, layerSeats, roofCircuit } from '../citykit/layers'
 import { frontage, receiving } from './promenade/access'
 import { neighbors, porches } from './promenade/porches'
 import { equipment } from './promenade/equipment'
@@ -200,8 +202,10 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
   const addresses = districts(theme, entries)
   const porchesByUse = porches(theme, entries)
   const courts = population(theme, entries)
+  const layers = serviceLayers(theme, entries)
   return {
     theme,
+    layers,
     courts,
     roofs,
     plant: equipment(roofs),
@@ -272,7 +276,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
       // Keep the equipment inside the signed building height. The pad
       // survey additionally guarantees open sky for the access clearance.
       const key = seed ^ ((j - start) * 1973) ^ (Math.floor(y / 24) * 23) ^ (socket++ * 6731)
-      const run = choose(kit.plant, key, (r) => r.u <= half && r.v <= deep && y + r.height <= height)
+      const run = roofCircuit(kit.layers, kit.plant, w, j, half, deep, height - y, key, seats)
       if (!run) continue
       const t = (turn + angle) % 4
       const cx = x + cos[turn] * dx + sin[turn] * dz
@@ -537,6 +541,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
       }
     }
   occupy(kit.theme, w, kit.courts, lots, shoulder, cross, seats, ground)
+  layerSeats(kit.layers, w, lots, shoulder, cross, seats, ground)
   return seats
 }
 
@@ -613,15 +618,25 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
             ? d < Math.min(114, 36 + span * 9.5)
             : d < 183
       if (active && budget > 0 && bodies++ < 43) {
-        const body = streets.part('fixture ' + p.id, (g) => p.build(g, false), true)
-        if (streets.request(body, d + (p.floor && d < 24 ? 1 : 5))) chosen = body
+        const body = streets.part('fixture ' + p.id, (g) => {
+          p.build(g, false)
+          forecourt(g, theme, p, false)
+        }, true)
+        // A close empty outline can otherwise wait behind an entire
+        // terminal's medium drawings after a landing or camera change.
+        // Resolve just the nearest few bodies before those upgrades.
+        const priority = !chosen && outline && bodies <= 4 && d < 24 ? d - 348 : d + (p.floor && d < 24 ? 1 : 5)
+        if (streets.request(body, priority)) chosen = body
         if (
           p.inspect !== false &&
           hardware > 0 &&
           d < Math.min(outline && p.floor ? 18 : 57, 13 + span * 2.4) &&
           inspections++ < 4
         ) {
-          const detail = streets.part('hardware ' + p.id, (g) => p.build(g, true), true)
+          const detail = streets.part('hardware ' + p.id, (g) => {
+            p.build(g, true)
+            forecourt(g, theme, p, true)
+          }, true)
           if (streets.request(detail, d + (p.floor && d < 9 ? 9 : 12))) {
             const cost = detail.mesh!.getTotalIndices() / 3
             if (cost <= hardware || (inspections === 1 && d < 8 && cost < budget * 0.61)) {

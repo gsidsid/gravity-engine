@@ -18,7 +18,7 @@ fn eligible(w: Ward, first: usize) -> bool {
         && lease >= first as f64
         && u >= 109.
         && v >= 80.
-        && (5600. ..=52000.).contains(&x.hypot(z))
+        && (5600. ..=31000.).contains(&x.hypot(z))
         && (x.abs() > 770. || z.abs() > 10500.)
 }
 
@@ -43,6 +43,9 @@ fn opposite(w: Ward, b: Ward) -> bool {
 
 pub(super) fn offers(city: &Capital) -> Vec<Offer> {
     let w = &city.wards;
+    let climate = city.gate.map_or(1, |g| g[6] as usize);
+    let inner = [12_200., 12_600., 12_800.][climate];
+    let outer = [16_400., 17_400., 17_700.][climate];
     let mut count = vec![0_usize; w.len()];
     let mut origins = HashMap::<_, Vec<usize>>::new();
     let mut bids = Vec::new();
@@ -83,7 +86,23 @@ pub(super) fn offers(city: &Capital) -> Vec<Offer> {
             let seed = ((a[11] as u64 >> 2) as u32).wrapping_mul(0x72ba61f9);
             let bias =
                 if b != i { 2800. } else { 0. } + if a[11] as u64 & 2 != 0 { 950. } else { 0. };
-            let score = chainage - seed as f64 * 0.00000052 - u * 1.17 - bias;
+            // A usable transfer requires a flat, tangent approach on
+            // the first or last block, outside both launch reservations.
+            // Prefer through streets that can reach both belts. The
+            // browser still tests the exact curves against every lease.
+            let first = r.x.hypot(r.z);
+            let last = end[0].hypot(end[1]);
+            let lo = first.min(last);
+            let hi = first.max(last);
+            let transfer = ((lo - inner).abs() + (hi - outer).abs()).min(8200.);
+            let tangent = (r.x * r.c - r.z * r.s).abs() / first;
+            let landing = r.u.min(end[2]) >= 158.;
+            let through = landing && tangent < 0.84 && lo > 9100. && hi < 20700.;
+            let score = 0.68 * chainage + 0.47 * transfer
+                - seed as f64 * 0.00000052
+                - u * 1.17
+                - bias
+                - if through { 1850. } else { 0. };
             bids.push(Offer {
                 a: i,
                 b,
