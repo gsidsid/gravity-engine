@@ -3,6 +3,7 @@ import { type Coating, type V, cross, sub, dot, unit, add, mul, Z } from '../../
 import type { Yard } from '../../urban/admiralty/works'
 import { slab, lanes, box, type Lane, type GlacierBox } from './glacierPlan'
 import { snowBridge } from './snowBridge'
+import { snowWatch, weatherCut, weatherVolumes } from './snowWatch'
 import { basalt, trench, marine, seal, nickel, rescue, sodium } from './section'
 
 // The quarry is a series of surveyed vertical sections through the same
@@ -12,21 +13,23 @@ type Section = [x:number, spring:number, nose:number, high:number, fore:number, 
 const [west,centre,east]=lanes
 const cut=(lane:Lane,x:number,h:number,a:number,b:number):Section=>[x,lane.roof,lane.rock,h,a,b]
 const sections:Section[]=[
-  [-1940,22,-1156,176,-1357,-1518],
-  cut(west,west.left,271,-1382,-1543),
-  cut(west,-1744,362,-1331,-1508),
-  cut(west,-1639,345,-1345,-1472),
-  cut(west,-1556,432,-1327,-1522),
-  cut(west,west.right,487,-1317,-1540),
-  [-1334,214,-983,448,-1237,-1512],
-  cut(centre,centre.left,528,-1291,-1532),
-  cut(centre,-1157,605,-1341,-1508),
-  cut(centre,-1071,620,-1372,-1471),
-  cut(centre,-971,554,-1277,-1522),
-  cut(centre,centre.right,481,-1292,-1526),
-  [-812,163,-1008,392,-1344,-1488],
-  cut(east,east.left,423,-1385,-1586),
-  cut(east,-652,345,-1347,-1493),
+  // The long western shoulder rises out of the two gorge walls. The
+  // freestanding weather ledge is hewn into it, above the freight lock.
+  [-1940,22,-1156,377,-1357,-1518],
+  cut(west,west.left,551,-1382,-1543),
+  cut(west,-1744,701,-1331,-1508),
+  cut(west,-1639,753,-1345,-1472),
+  cut(west,-1556,712,-1327,-1522),
+  cut(west,west.right,799,-1317,-1540),
+  [-1334,214,-983,705,-1237,-1512],
+  cut(centre,centre.left,807,-1291,-1532),
+  cut(centre,-1157,861,-1341,-1508),
+  cut(centre,-1071,920,-1372,-1471),
+  cut(centre,-971,772,-1277,-1522),
+  cut(centre,centre.right,654,-1292,-1526),
+  [-812,163,-1008,457,-1344,-1488],
+  cut(east,east.left,471,-1385,-1586),
+  cut(east,-652,399,-1347,-1493),
   cut(east,-561,388,-1403,-1519),
   cut(east,-476,305,-1453,-1559),
   cut(east,east.right,257,-1419,-1592),
@@ -36,8 +39,9 @@ const sections:Section[]=[
 // The rise is sampled independently of lithology. A vein can traverse
 // the entire mountain on a bias, a bed of talus ends at a fracture, and
 // snow only collects where the resulting slope will carry it.
-const steps=22
-const returnAir={left:-1157,right:-1071,lo:13,hi:18,base:433,top:503,wall:-1344}
+const steps=33
+const returnAir={left:-1157,right:-1071,lo:14,hi:21,base:433,top:503,wall:-1344}
+const excavations=[returnAir,weatherCut]
 const foot=[
   [0,0],[.132,7],[.253,15],[.328,6],
   [.46,2],[.61,14],[.73,19],[.89,4],
@@ -98,11 +102,11 @@ function shoulder(base:V,peak:V) {
 function slice(a:Section,b:Section,t:number,lane?:Lane):Slice {
   const at=(j:number)=>a[j]+(b[j]-a[j])*t
   const x=at(0),spring=at(1),z=at(2)
-  const q=returnAir, recess=x>=q.left&&x<=q.right
+  const recess=excavations.find(q=>x>=q.left&&x<=q.right)
   const scale=field(x/117,2.71), rake=field(x/41,-4.173)
   const crown=at(3)+46*scale+23*rake+9.3*field(x/16,5.94)-38*fault(x,at(3))
-  const high=Math.min(628.6+field(x*.07,1.1),Math.max(recess?556:spring+78,crown))
-  const near=Math.max(recess?532:spring+29,high-47-32*field(x/74,-2.41))
+  const high=Math.min(925+2.7*field(x*.07,1.1),Math.max(recess?recess.top+104:spring+78,crown))
+  const near=Math.max(recess?recess.top+52:spring+29,high-47-32*field(x/74,-2.41))
   const far=Math.max(spring+25,high-69-39*field(x/112,7.44))
   const front:V[]=[],back:V[]=[]
   const heel=-1740+13*scale+9*rake
@@ -131,6 +135,7 @@ function slice(a:Section,b:Section,t:number,lane?:Lane):Slice {
     const s=(j+(j && j<steps ? .31*hash(px,-j) : 0))/steps
     let y=mix(spring,near,v)
     if(recess){
+      const q=recess
       if(j<=q.lo)y=mix(spring,q.base,j/q.lo)
       else if(j<=q.hi)y=mix(q.base,q.top,(j-q.lo)/(q.hi-q.lo))
       else y=mix(q.top,near,(j-q.hi)/(steps-q.hi))
@@ -145,8 +150,16 @@ function slice(a:Section,b:Section,t:number,lane?:Lane):Slice {
     const rear=mix(turn,at(5),s)+Math.min(1,s*7)*(43*field((x-by*.23)/83,by/89)+16*field(x/34,by/61))
     const bz=Math.max(-1774.3,Math.min(-1414,rear))
     const fz=tip+Math.min(1,v*6)*relief
-    const cutFace=recess&&j>=q.lo&&j<=q.hi
-    front.push([x,y,Math.min(-898,Math.max(cutFace?-1270:bz+49,fz))])
+    const cutFace=recess&&j>=recess.lo&&j<=recess.hi
+    // Keep a solid ledge behind the visible fasteners. The mounting
+    // plane retreats above the anchors instead of covering their faces.
+    let nose=Math.min(-898,Math.max(cutFace?-1270:bz+49,fz))
+    if(x>=-1654&&x<=-1397&&y>=206&&y<=301)
+      nose=Math.max(-1197,Math.min(-1091+9*joints,nose))
+    if(x>=-825&&x<=-548&&y>=177&&y<=267)
+      nose=Math.max(-1163,Math.min(-1127+6*joints,nose))
+    if(cutFace)nose=Math.min(recess===weatherCut?-1136:-1197,nose)
+    front.push([x,y,nose])
     back.push([x,by,bz])
   }
   const crest:V=[x,high,mix(front[end][2],back[end][2],.43+.18*rake)]
@@ -297,10 +310,10 @@ export function fracture(d:Yard,a:V,b:V,c:V,e:V,key:number) {
   }
 }
 
-// The heat-recovery gallery occupies a real pocket, opened through five
-// rock intervals. Floors, end returns and ceiling follow its exact mouth.
-function scar(d:Yard,a:Slice,b:Slice) {
-  const q=returnAir, lo=foot.length+q.lo, hi=foot.length+q.hi
+// Carve a separate depth for the heat plant and the weather station.
+// Floors, end returns and ceilings each follow the actual rock mouth.
+function scar(d:Yard,a:Slice,b:Slice,q:typeof returnAir) {
+  const lo=foot.length+q.lo, hi=foot.length+q.hi
   const rear=(p:V):V=>[p[0],p[1],q.wall]
   const A=a.front[lo],B=b.front[lo],C=b.front[hi],D=a.front[hi]
   d.t.face([rear(A),rear(B),rear(C),rear(D)],trench,Z)
@@ -390,14 +403,14 @@ export function bedrock(d:Yard) {
   for(const [k,{row,lane}] of strips().entries()){
     for(let i=1;i<row.length;i++){
       const a=row[i-1],b=row[i],key=(k*137+i*73)|0
-      const open=a.x>=returnAir.left&&b.x<=returnAir.right
+      const open=excavations.find(q=>a.x>=q.left&&b.x<=q.right)
       for(let j=0;j<end;j++) {
-        const missing=open&&j>=foot.length+returnAir.lo&&j<foot.length+returnAir.hi
+        const missing=open&&j>=foot.length+open.lo&&j<foot.length+open.hi
         if(!missing&&(j>=foot.length||!lane))
           fracture(d,a.front[j],b.front[j],b.front[j+1],a.front[j+1],key+j*5)
         fracture(d,b.back[j],a.back[j],a.back[j+1],b.back[j+1],key+j*13)
       }
-      if(open)scar(d,a,b)
+      if(open)scar(d,a,b,open)
       for(let j=1;j<a.ridge.length;j++)
         fracture(d,a.ridge[j-1],b.ridge[j-1],b.ridge[j],a.ridge[j],key+j*11)
       if(lane){
@@ -418,6 +431,7 @@ export function bedrock(d:Yard) {
     }
   }
   recovery(d)
+  snowWatch(d)
   snowBridge(d)
 }
 
@@ -427,7 +441,7 @@ export function* rockBoxes():Iterable<GlacierBox> {
   for(const {row,lane} of strips()){
     const l=row[0].x,r=row[row.length-1].x
     let first=0
-    for(const last of [foot.length,foot.length+6,foot.length+13,foot.length+18,foot.length+21,end]){
+    for(const last of [foot.length,foot.length+8,foot.length+14,foot.length+21,foot.length+28,end]){
       let low=Infinity,high=-Infinity,back=Infinity,front=-Infinity
       for(const col of row)for(let j=first;j<=last;j++){
         const [ ,y,z]=col.front[j],by=col.back[j][1]
@@ -439,4 +453,10 @@ export function* rockBoxes():Iterable<GlacierBox> {
     }
   }
   yield box(-1156,-1072,428,493,-1354,-1137)
+  // A steep cleared rock face can recede behind the service gear.
+  // Keep the anchors in the survey even on an exposed bank.
+  yield box(-1632,-1411,219,275,-1229,-1054)
+  yield box(-805,-565,193,243,-1242,-1086)
+  yield box(-1166,-1062,319,430,-1259,-1085)
+  yield* weatherVolumes()
 }

@@ -74,7 +74,7 @@ function raster([x, z, u, v, base, rise]) {
     Math.max(back, Z + j * pitch),
     Math.min(front, Z + (j + h) * pitch),
   ]
-  function add({ pos: p, idx }, slab = false) {
+  function add({ pos: p, idx }, slab = false, checkPassage = false) {
     const dx = slab ? 0 : x,
       dy = slab ? -base : 0,
       dz = slab ? 0 : z
@@ -108,6 +108,16 @@ function raster([x, z, u, v, base, rise]) {
       const i1 = Math.min(width - 1, Math.max(i0, Math.ceil((r - X) / pitch) - 1))
       const j1 = Math.min(depth - 1, Math.max(j0, Math.ceil((t - Z) / pitch) - 1))
       const point = (n) => [p[n] + dx, p[n + 1] + dy, p[n + 2] + dz]
+      // Range has a through opening. Verify the whole face, including
+      // sloping inner returns whose corners lie outside the opening.
+      if (checkPassage && peak >= 312 && r >= -74 && l <= 74) {
+        let section = [point(a), point(b), point(c)]
+        section = clip(section, 1, 312, 1)
+        section = clip(section, 1, 568, -1)
+        section = clip(section, 0, -74, 1)
+        section = clip(section, 0, 74, -1)
+        assert.equal(section.length, 0, 'Geometry in the Range tower opening at ' + section[0])
+      }
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
           const index = j * width + i
@@ -242,7 +252,7 @@ function bake(theme) {
       if (!i) admiralty(g, theme, lod)
       else wing(g, theme, Math.sign(parts[i][0]), lod)
       count += g.g.idx.length / 3
-      field.add(g.g)
+      field.add(g.g, false, theme === 'alpine' && i === 0)
       field.add(foot.g, true)
     }
   }
@@ -370,7 +380,31 @@ if (mode !== '--preview') {
       )
     for (const [x, z, u, v, top] of table[theme]) {
       const level = wings.find(([a, , w]) => Math.abs(x - a) <= w)?.[4] ?? 0
-      assert.ok(has([x, z, u, v, level, top]), theme + ' missing survey projection at ' + [x, z])
+      const check = (row) => assert.ok(has(row), theme + ' missing survey projection at ' + row)
+      const l = x - u, r = x + u
+      if (theme !== 'alpine' || top <= 315 || r <= -72 || l >= 72) {
+        check([x, z, u, v, level, top])
+        continue
+      }
+      // A single height-map column can straddle a pier and the opening.
+      // Independently verify every resulting interval in the rotated chart.
+      const edges = [l, ...[-72, 72].filter((q) => q > l && q < r), r]
+      for (let i = 1; i < edges.length; i++) {
+        const a = (edges[i] + edges[i - 1]) / 2, half = (edges[i] - edges[i - 1]) / 2
+        if (Math.abs(a) >= 72) check([a, z, half, v, level, top])
+        else {
+          check([a, z, half, v, level, 315])
+          if (top > 565) check([a, z, half, v, 565, top])
+        }
+      }
+    }
+    if (theme === 'alpine') {
+      for (const [a, b, u, v, h, t] of all) {
+        if (h >= y + 565 || h + t <= y + 315) continue
+        const x = (a - cx) * c - (b - cz) * s
+        const z = (a - cx) * s + (b - cz) * c
+        assert.ok(Math.abs(x) >= u + 72 || Math.abs(z) >= v + 160, 'Range aperture blocked')
+      }
     }
     for (const [x, z, u, v, level] of wings)
       assert.ok(has([x, z, u, v, -148, level]), theme + ' missing wing slab at ' + [x, z])

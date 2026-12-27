@@ -4,6 +4,8 @@ import { interval, type Volume } from './plan'
 import { seat, coat, web, pier } from '../summits/section'
 import { hood } from '../summits/duct'
 import { casting } from '../summits/copperCast'
+import { lower, lift } from './derrickLift'
+import { trestle, trestleBoxes } from './derrickPiers'
 import { armour, blue, brass, carbon, machined, oxide, run, side, steps, studs, soot, wear, webSteel,
   wheel, white, z0 } from './derrickStock'
 
@@ -16,11 +18,12 @@ export function baseBoxes() {
     for(const s of [-1,1]){
       const z=station(s)
       out.push(interval(x-16.6,x+16.6,z-34,z+34,15.56,54))
-      out.push(interval(x-25,x+25,z-23,z+23,38,222))
+      out.push(interval(x-25,x+25,z-23,z+23,38,lower+222))
     }
     // Keep the service route under the end truck clear between its legs.
     out.push(interval(x-22,x+22,z0-79,z0+79,128,219))
-    out.push(interval(x-61,x+61,z0-95,z0+95,197,253))
+    out.push(...trestleBoxes(x))
+    out.push(interval(x-61,x+61,z0-95,z0+95,lower+197,lower+253))
   }
   return out
 }
@@ -108,6 +111,7 @@ function leg(d:Yard,x:number,z:number,fixed:boolean) {
 }
 
 function rigid(d:Yard,x:number) {
+  const head=lift(d,lower)
   // Full-depth V braces leave a real opening for vehicles at grade.
   seat(d,carbon,[x-14.33,x+14.33,128.41,139.97,z0-76.11,z0+76.11],3.61)
   for(const s of [-1,1]){
@@ -124,20 +128,21 @@ function rigid(d:Yard,x:number) {
     for(const t of [-1,1]){
       const a=x+t*10
       const path:[number,number][]=[[a,197.48],[a+t*9,197.48],[a+t*48,236.48],[a,236.48]]
-      web(d,webSteel,t>0?path:path.reverse(),z-11.04,z+11.04)
+      web(head,webSteel,t>0?path:path.reverse(),z-11.04,z+11.04)
     }
   }
-  seat(d,blue,[x-48.27,x+48.27,218.18,248.27,z0-93.11,z0+93.11],8.64)
+  seat(head,blue,[x-48.27,x+48.27,218.18,248.27,z0-93.11,z0+93.11],8.64)
   for(const s of [-1,1]){
     const v=x+s*38.21
-    seat(d,wear,[v-4.74,v+4.74,246.33,251.93,z0-76.83,z0+76.83],1.37)
+    seat(head,wear,[v-4.74,v+4.74,246.33,251.93,z0-76.83,z0+76.83],1.37)
   }
 }
 
-function rocker(d:Yard,x:number) {
+function rocker(base:Yard,x:number) {
   // Thermal expansion of the long bridge is taken at this end. The
   // gudgeon pins have their own races, thrust pads and retaining keys.
-  seat(d,webSteel,[x-17.12,x+17.12,169.13,184.7,z0-73,z0+73],3.73)
+  seat(base,webSteel,[x-17.12,x+17.12,169.13,184.7,z0-73,z0+73],3.73)
+  const d=lift(base,lower)
   for(const s of [-1,1]){
     const v=z0+s*61.18
     const path:[number,number][]=[[x-16.11,197.51],[x+16.11,197.51],[x+28.33,209.73],
@@ -167,6 +172,7 @@ export function towers(d:Yard) {
       bogie(d,x,z)
       leg(d,x,z,x===run[0])
     }
+    trestle(d,x)
     if(x===run[0])rigid(d,x)
     else rocker(d,x)
   }
