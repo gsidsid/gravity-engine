@@ -1,5 +1,5 @@
-# Views of loose stones, on this branch and on main. For looking at only: never
-# quote the frame times of these machines.
+# The views in apps/web/scripts/views, taken of any commits. For looking at only:
+# never quote the frame times of these machines.
 name: Tour
 on:
   workflow_dispatch:
@@ -7,9 +7,9 @@ on:
       only:
         description: First letters of the names of the views
         default: stones-
-      sides:
-        description: Which sides to take
-        default: '["after"]'
+      commits:
+        description: Commits to take them of, as a list in JSON
+        required: true
 permissions:
   contents: write
 concurrency:
@@ -22,24 +22,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: ${{ fromJSON(inputs.sides) }}
+        commit: ${{ fromJSON(inputs.commits) }}
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
       CARGO_TERM_COLOR: never
       GRAVITY_BROWSER: chromium
       ONLY: ${{ inputs.only }}
+      COMMIT: ${{ matrix.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Go back to main, with the views of this branch
-        if: matrix.side == 'before'
+      - name: Go to the commit, with the views of this branch
         run: |
-          cp -r apps/web/scripts/stones "$RUNNER_TEMP/stones"
-          git checkout --detach c30bc8bcee506b89a39a13eb5108445f47153144
-          cp -r "$RUNNER_TEMP/stones" apps/web/scripts/stones
+          cp -r apps/web/scripts/views "$RUNNER_TEMP/views"
+          git checkout --detach "$COMMIT"
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -56,7 +55,7 @@ jobs:
           curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
           GRAVITY_WASM_PROFILE=release tools/wasm.sh
       - name: Take the views
-        run: cp apps/web/scripts/stones/* apps/web/scripts/ && cd apps/web && node scripts/trees.mjs artifacts/views --only "$ONLY" --size 1600x900 --query quality=high
+        run: cp "$RUNNER_TEMP"/views/* apps/web/scripts/ && cd apps/web && node scripts/trees.mjs artifacts/views --only "$ONLY" --size 1920x1080 --query quality=high
       - name: Publish the pictures on their own branch
         if: always()
         env:
@@ -65,5 +64,5 @@ jobs:
           cd apps/web/artifacts/views
           git init -q -b pictures
           git add -A
-          git -c user.name=views -c user.email=actions@users.noreply.github.com commit -qm "Views of $GITHUB_SHA"
-          git push -q "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/work/stone-views-$GITHUB_RUN_ID-${{ matrix.side }}"
+          git -c user.name=views -c user.email=actions@users.noreply.github.com commit -qm "Views of $COMMIT"
+          git push -q "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/work/stone-views-$GITHUB_RUN_ID-$COMMIT"

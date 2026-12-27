@@ -1,0 +1,396 @@
+[
+ {
+  "name": "leaf-wood",
+  "flight": "meadow",
+  "on": "land",
+  "above": true,
+  "wait": 5,
+  "fov": 0.95,
+  "wood": true,
+  "ahead": [
+   22,
+   38
+  ],
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "cost": false
+ },
+ {
+  "on": "land",
+  "flight": "meadow&at=-47.272,133.6569,300",
+  "above": true,
+  "wait": 12,
+  "fov": 0.95,
+  "stones": true,
+  "ahead": [
+   28,
+   70
+  ],
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "name": "stones-lava",
+  "eye": [
+   60,
+   1.8,
+   60
+  ],
+  "at": [
+   160,
+   -8,
+   20
+  ],
+  "cost": false
+ },
+ {
+  "on": "land",
+  "flight": "meadow&at=-47.272,133.6569,300",
+  "above": true,
+  "wait": 12,
+  "fov": 0.95,
+  "stones": true,
+  "ahead": [
+   28,
+   70
+  ],
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "name": "stones-lava-high",
+  "eye": [
+   60,
+   40,
+   60
+  ],
+  "at": [
+   260,
+   -10,
+   -20
+  ],
+  "cost": false
+ },
+ {
+  "on": "land",
+  "flight": "meadow&at=-47.272,133.6569,300",
+  "above": true,
+  "wait": 12,
+  "fov": 0.95,
+  "stones": true,
+  "ahead": [
+   28,
+   70
+  ],
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "name": "stones-lava-film",
+  "eye": [
+   60,
+   6,
+   60
+  ],
+  "at": [
+   160,
+   -4,
+   20
+  ],
+  "film": {
+   "step": 1.5,
+   "frames": 16
+  },
+  "cost": false
+ },
+ {
+  "on": "land",
+  "flight": "meadow&at=-56.7462,-10.3959,300",
+  "above": true,
+  "wait": 12,
+  "fov": 0.95,
+  "stones": true,
+  "ahead": [
+   28,
+   70
+  ],
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "name": "stones-alpine",
+  "eye": [
+   60,
+   1.8,
+   60
+  ],
+  "at": [
+   160,
+   -8,
+   20
+  ],
+  "cost": false
+ },
+ {
+  "on": "land",
+  "flight": "meadow&at=-56.7462,-10.3959,300",
+  "above": true,
+  "wait": 12,
+  "fov": 0.95,
+  "stones": true,
+  "ahead": [
+   28,
+   70
+  ],
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "name": "stones-alpine-high",
+  "eye": [
+   60,
+   40,
+   60
+  ],
+  "at": [
+   260,
+   -10,
+   -20
+  ],
+  "cost": false
+ },
+ {
+  "on": "land",
+  "flight": "meadow&at=-56.7462,-10.3959,300",
+  "above": true,
+  "wait": 12,
+  "fov": 0.95,
+  "stones": true,
+  "ahead": [
+   28,
+   70
+  ],
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "name": "stones-alpine-film",
+  "eye": [
+   60,
+   6,
+   60
+  ],
+  "at": [
+   160,
+   -4,
+   20
+  ],
+  "film": {
+   "step": 1.5,
+   "frames": 16
+  },
+  "cost": false
+ },
+ {
+  "on": "land",
+  "flight": "meadow&at=28.4408,134.8758,300",
+  "above": true,
+  "wait": 12,
+  "fov": 0.95,
+  "stones": true,
+  "ahead": [
+   28,
+   70
+  ],
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "name": "stones-desert",
+  "eye": [
+   60,
+   1.8,
+   60
+  ],
+  "at": [
+   160,
+   -8,
+   20
+  ],
+  "cost": false
+ },
+ {
+  "on": "land",
+  "flight": "meadow&at=28.4408,134.8758,300",
+  "above": true,
+  "wait": 12,
+  "fov": 0.95,
+  "stones": true,
+  "ahead": [
+   28,
+   70
+  ],
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "name": "stones-desert-high",
+  "eye": [
+   60,
+   40,
+   60
+  ],
+  "at": [
+   260,
+   -10,
+   -20
+  ],
+  "cost": false
+ },
+ {
+  "on": "land",
+  "flight": "meadow&at=-39.7608,-62.2282,300",
+  "above": true,
+  "wait": 12,
+  "fov": 0.95,
+  "stones": true,
+  "ahead": [
+   28,
+   70
+  ],
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "name": "stones-rock",
+  "eye": [
+   60,
+   1.8,
+   60
+  ],
+  "at": [
+   160,
+   -8,
+   20
+  ],
+  "cost": false
+ },
+ {
+  "on": "land",
+  "flight": "meadow&at=-39.7608,-62.2282,300",
+  "above": true,
+  "wait": 12,
+  "fov": 0.95,
+  "stones": true,
+  "ahead": [
+   28,
+   70
+  ],
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "name": "stones-rock-high",
+  "eye": [
+   60,
+   40,
+   60
+  ],
+  "at": [
+   260,
+   -10,
+   -20
+  ],
+  "cost": false
+ },
+ {
+  "flight": "meadow&globe=1&at=35.0711,120.1691",
+  "on": "land",
+  "above": true,
+  "wait": 20,
+  "fov": 0.95,
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "ahead": [
+   38,
+   140
+  ],
+  "name": "leaf-birch",
+  "crown": 17
+ },
+ {
+  "flight": "meadow&globe=1&at=35.0711,120.1691",
+  "on": "land",
+  "above": true,
+  "wait": 20,
+  "fov": 0.95,
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "ahead": [
+   38,
+   140
+  ],
+  "name": "leaf-birch-wood",
+  "wood": true
+ },
+ {
+  "flight": "meadow&globe=1&at=35.0711,120.1691",
+  "on": "land",
+  "above": true,
+  "wait": 20,
+  "fov": 0.95,
+  "weather": {
+   "sky": {
+    "cloud": 0,
+    "visibility_m": 60000
+   }
+  },
+  "ahead": [
+   38,
+   140
+  ],
+  "name": "leaf-birch-low",
+  "eye": [
+   0,
+   1.7,
+   0
+  ],
+  "at": [
+   60,
+   6,
+   30
+  ]
+ }
+]
