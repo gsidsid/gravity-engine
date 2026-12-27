@@ -112,15 +112,8 @@ export function baggage(d:Yard){
     for(let j=0;j<(s>0?4:2);j++){
       const x=(s>0?1413:1728)+j*66,h=j===0?29:37
       box(ink,x,207.31,z,64,7.14,38,1.31)
-      box(j>0?dark:enamel,x,210+h*.5,z,60,h,43,4.11)
+      box(j>0?dark:enamel,x,210+h*.5,z,60,h,j?43:41.36,4.11)
       for(const e of sides){
-        const a=z+21.12*e
-        box(j?d.lip:stone,x,212+h*.54,a,51,h*.61,2.41,.78)
-        if(!j){
-          box(glass,x,230,a+e*1.47,49,9.44,2.28)
-          box(lamp,x+e*15,222,a+e*1.74,14,1.29,1.5)
-        }else if(mid)for(let k=-3;k<=3;k++)
-          box(k===-2?enamel:cast,x+k*7,230,a+e*1.07,3.82,18,2.1)
         if(fine)for(let k=-2;k<=2;k++)
           box(weld,x+k*11,209.21,z+e*18.72,3.01,5.17,2.34)
       }

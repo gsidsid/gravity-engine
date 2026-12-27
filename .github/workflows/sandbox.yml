@@ -1,4 +1,4 @@
-name: Capital vestibule study
+name: Capital archway study
 on:
   workflow_dispatch:
 permissions:
@@ -46,16 +46,22 @@ jobs:
         if: success() || failure()
         shell: bash
         run: |
-          node apps/web/scripts/terminal-clearance.mjs --write |tee boxes.txt
+          node apps/web/scripts/terminal-clearance.mjs |tee boxes.txt
       - name: Types
         if: success() || failure()
         shell: bash
         run: |
           apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
+      - name: Platform
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/harbours/smith.mjs assemblies alpine |tee smith.txt
+          node tools/capital/harbours/junctions.mjs alpine primary|tee joins.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: vestibule
+          name: archway
           retention-days: 2
           path: |
             *.txt

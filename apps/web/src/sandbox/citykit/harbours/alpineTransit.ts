@@ -12,13 +12,41 @@ const stripe=metal.stripe(0xc1894d)
 const drain=metal.grate(0x2a3232)
 const walk=metal.footway(0x73796f)
 const centre=-692
+const start=1264.875,end=1969.125,inside=13.435,cut=1.18
+const midX=(start+end)*.5
+
+// Leave a real hole in each of the old paint courses. The high seam
+// was only 38 mm under the asphalt and bled through at grazing angles.
+// Retain the short end infills under the two chamfered lock thresholds.
+export function berthDeck(d:Yard,iron:typeof grip) {
+  const left=start+cut,right=end-cut
+  function plate(m:typeof grip,x:number,y:number,w:number,length:number) {
+    const a=x-w*.5,b=x+w*.5
+    if(a>=right||b<=left){
+      paint(d,m,x,y,centre,w,length)
+      return
+    }
+    for(const s of sides)
+      paint(d,m,x,y,centre+s*(length*.25+inside*.5),w,length*.5-inside)
+    if(a<left)paint(d,m,(a+left)*.5,y,centre,left-a,inside*2)
+    if(b>right)paint(d,m,(b+right)*.5,y,centre,b-right,inside*2)
+  }
+  for(let i=0;i<5;i++) {
+    const x=1316+i*155
+    plate(iron,x,191.127,153,209)
+    if(d.mid)for(let j=-2;j<=2;j++){
+      plate(d.spine,x+j*27,191.186,24.5,178)
+      plate(d.lip,x+j*27,191.249,1.56,172)
+    }
+  }
+}
 
 // The vehicle lift travels down inside the western bearing. To the east
 // the lanes feed separate airlock doors. The stop lines face each other.
 // Black wheel runs follow the two door centres at +/− 5.64 m.
 function lanes(d:Yard) {
   const {mid,fine}=d
-  pad(d,1617,centre,704.25,26.87,190.83,191.287,1.18,grip)
+  pad(d,midX,centre,end-start,inside*2,190.83,191.287,cut,grip)
   const heading=(x:number,z:number,s:number)=>{
     paint(d,enamel,x,191.347,z,6.92,.494)
     for(const e of sides) {
@@ -29,10 +57,10 @@ function lanes(d:Yard) {
   }
   for(const s of sides) {
     const z=centre+s*5.64
-    paint(d,stripe,1617,191.341,centre+s*11.95,695,.39)
-    paint(d,drain,1617,191.336,centre+s*12.936,694,.814)
+    paint(d,stripe,midX,191.341,centre+s*11.95,695,.39)
+    paint(d,drain,midX,191.336,centre+s*12.936,694,.814)
     if(mid)for(const k of sides)
-      paint(d,polish,1617,191.313,z+k*1.554,684,1.636)
+      paint(d,polish,midX,191.313,z+k*1.554,684,1.636)
     const stop=s>0?1283:1950
     paint(d,enamel,stop,191.354,z,1.38,10.09)
     heading(stop+14*s,z,-s)
@@ -94,7 +122,7 @@ export function alpineTransit(d:Yard) {
   lanes(d)
   for(const s of sides){
     const z=centre+s*17.61
-    pad(d,1617,z,693.28,6.627,190.821,191.676,.841,walk,.134)
+    pad(d,midX,z,693.28,6.627,190.821,191.676,.841,walk,.134)
     for(const [a,b] of [[1271.3,1338.39],[1345.61,1892.39],[1899.61,1964.23]])curb(d,s,a,b)
     const l=s>0?1376:1682,r=s>0?1454:1836
     for(const [a,b] of [[1273,1337.78],[1346.4,l],[r,1891.4],[1900.4,1961]])

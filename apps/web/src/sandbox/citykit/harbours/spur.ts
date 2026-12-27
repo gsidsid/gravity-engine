@@ -9,7 +9,7 @@ import { pad, slab, beacon, cast, lamp, weld } from '../fabric/armour'
 import { lining, stack } from './tracery'
 import { type Book, interval } from './plan'
 import { supports } from './piles'
-import { paint } from './sill'
+import { berthDeck } from './alpineTransit'
 
 const pewter=metal.grit(0x7f8582)
 const mica=metal.grit(0x8b8f81)
@@ -71,15 +71,8 @@ function walk(d:Yard){
   // Bridge interiors between the transfer girders. Light from the sky
   // reaches the floor through the two rows of open 45 degree knees.
   headshunt(d)
+  berthDeck(d,ironFloor)
   baggage(d)
-  for(let i=0;i<5;i++){
-    const x=1316+i*155
-    paint(d,ironFloor,x,191.127,-692,153,209)
-    if(mid)for(let j=-2;j<=2;j++){
-      paint(d,d.spine,x+j*27,191.186,-692,24.5,178)
-      paint(d,d.lip,x+j*27,191.249,-692,1.56,172)
-    }
-  }
   for(const s of sides){
     const z=s===1?-538:-845
     box(deep,1644,207,z,829,34.61,64,2.12)
