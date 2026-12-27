@@ -1244,11 +1244,18 @@ impl Land<'_> {
             let bays = part(0x2e11, 1.1 * self.radius_m, 1.)
                 .plus(part(0x2e12, 0.3 * self.radius_m, 0.4))
                 .plus(part(0x2e13, 0.08 * self.radius_m, 0.13));
+            let lava = history.dark >= 0.;
             // The noise lies between -0.6 and 0.6 for most places.
             let least = 0.55 - 1.1 * history.flood;
             let rise = if history.basins.is_some() {
                 // The crust is thinnest under a basin, so lava came up there.
-                let there = bays.scale(0.6).plus(bowl.inside).shift(-0.45);
+                // Where much of it rose, lava ran over the rims into the land
+                // between. Ice is stiff and stays in the bowl.
+                let there = if lava {
+                    bays.plus(bowl.inside).shift(-0.08)
+                } else {
+                    bays.scale(0.6).plus(bowl.inside).shift(-0.45)
+                };
                 there.fade(-0.6, 0.15)
             } else {
                 bays.fade(least - 0.12, least + 0.12)
@@ -1257,6 +1264,10 @@ impl Land<'_> {
             let mut long = 0.13 * self.radius_m;
             let broken = if history.basins.is_some() { 0.1 } else { 0.055 };
             let mut high = broken * history.swell * self.relief_m;
+            if let Some(basins) = history.basins.as_ref().filter(|_| lava) {
+                // Each impact threw heaps of rubble over the land around it.
+                (long, high) = (0.24 * self.radius_m, 0.3 * basins.depth_m);
+            }
             for octave in 0..6_u32 {
                 let seen = shown(0.5 * long, spacing);
                 if seen == 0. {
@@ -1270,9 +1281,9 @@ impl Land<'_> {
             }
             // Outside of them it came up less high. How far it then runs is up
             // to the land.
-            let least_m = history
-                .basins
-                .map_or(0.5 * self.relief_m, |b| 1.6 * b.depth_m);
+            let least_m = history.basins.map_or(0.5 * self.relief_m, |b| {
+                b.depth_m * if lava { 0.9 } else { 1.6 }
+            });
             let gap = rise
                 .shift(-1.)
                 .scale(least_m)
@@ -1286,6 +1297,21 @@ impl Land<'_> {
             let near = own(0x2e31, 0.05 * self.radius_m) + own(0x2e32, 0.017 * self.radius_m);
             let thin = history.basins.map_or(41., |b| 0.35 * b.depth_m) * (0.5 + 0.8 * near);
             dark = mare * (0.45 + 0.55 * ramp(deep, 0., thin.max(41.)));
+            if lava && history.basins.is_some() {
+                // It came up in many flows over a billion years, each with
+                // its own share of iron and titanium and with a front of its own.
+                let flow = |salt: u32, long: f64| {
+                    let long = long * self.radius_m;
+                    ramp(
+                        own(salt, long) + 0.3 * own(salt + 1, 0.17 * long),
+                        -0.04,
+                        0.04,
+                    )
+                };
+                let kinds = 0.5 * flow(0x2e41, 0.5) + 0.3 * flow(0x2e43, 0.27);
+                let dust = own(0x2e45, 0.1 * self.radius_m) + own(0x2e46, 0.03 * self.radius_m);
+                dark *= (0.68 + 0.5 * kinds + 0.13 * dust).clamp(0., 1.);
+            }
             let mut by = gap.scale(0.5 * (1. + gap.v / root));
             by.v = 0.5 * (gap.v + root);
             by.g = tangent(n, by.g);
