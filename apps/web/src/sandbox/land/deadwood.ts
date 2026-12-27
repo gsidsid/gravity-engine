@@ -13,6 +13,7 @@ import { beds, harvest, row, variants, wetSurvey, type Bed, type Harvest } from 
 import { detailGLSL, detailMask, grain, seen } from '../view/detail.ts'
 import { forms } from '../view/forms.ts'
 import { emptySeat, grain as channels, type Seat } from '../simulation/survey.ts'
+import { sameChart } from '../simulation/stations.ts'
 import { before, finish, splice, spliced, surface } from '../light/splice.ts'
 
 // Dead wood that stands and lies in still water: knees that swamp trees push
@@ -289,6 +290,20 @@ const step = 18, margin = 24
 // Room for a change in any edge normal while reusing an instance list.
 const swing = 0.13
 type Form = { size: number; sticks: Stick[]; trunks: number }
+type Block = { bed: Bed; plants: Float32Array; first: number; y: number; radius: number; size: number; relight?: boolean; seen?: boolean }
+
+// A survey can be building behind the current one for many frames. Publish
+// only the active owner's completed beds, including empty ones. A replacement
+// can read arrivals up to the actual switch without changing a live row.
+const standing = new WeakMap<TransformNode, { data: LandData; blocks: Block[]; eye: { x: number; y: number; z: number } }>()
+function sameBeds(a: LandData, b: LandData) {
+  if (!a.seat || !b.seat || a.seat.step !== b.seat.step || a.seat.heights.length !== b.seat.heights.length ||
+    a.seed !== b.seed || a.theme !== b.theme || a.sea !== b.sea || !sameChart(a.place, b.place)) return false
+  // An eight-cell bed must have exactly the same world bounds in both
+  // surveys. A change of roads or a settlement can also change clearance.
+  const width = a.seat.step * 8
+  return [0, 1].every(i => ((a.at?.[i] ?? 0) - (b.at?.[i] ?? 0)) % width === 0)
+}
 
 /** Reuse the instance list and the GPU allocation through a moving flight.
  * The two forms share the root, survey coordinates and first visible frame. */
@@ -351,8 +366,9 @@ export function* createDeadwood(
   data: LandData,
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
   grit: BaseTexture,
-  _coordinate: readonly [(v: number) => number, (v: number) => number],
+  coordinate: readonly [(v: number) => number, (v: number) => number],
   traced: boolean,
+  terrain?: { owner: TransformNode },
 ) {
   const scene = root.getScene()
   const material = new ShaderMaterial('Dead wood', scene, traced ? lit(shader) : shader, {
@@ -401,7 +417,10 @@ export function* createDeadwood(
   }
   while (!strip.done) { yield; strip = survey.next() }
   const areas = strip.value
-  if (!areas.length) return { material, update() {}, dispose() {} }
+  const rolling = terrain && !data.port && !data.town && !data.districts?.length && !data.roads?.length
+  let prior = rolling && terrain.owner !== root ? standing.get(terrain.owner) : undefined
+  if (prior && !sameBeds(data, prior.data)) prior = undefined
+  if (!areas.length && !prior) return { material, update() {}, dispose() {} }
   yield
   // A single quad, instanced once for each visible length of wood.
   const flat = new Mesh('Distant dead wood', scene)
@@ -411,20 +430,25 @@ export function* createDeadwood(
   flat.setIndices([0, 1, 2, 2, 3, 0])
   const far = build(flat)
   const grow = harvest(data)
-  type Block = { bed: Bed; plants: Float32Array; first: number; y: number; radius: number; size: number }
   const available: Block[] = []
+  const completed: Block[] = []
+  const observer = { x: 0, y: 0, z: 0 }
   const planes = new Float64Array(12)
   let edges: Float64Array | undefined
   let siteX = root.position.x, siteZ = root.position.z
-  const drawn = new Uint8Array(areas.length)
+  const drawn: (Block | undefined)[] = new Array(areas.length)
+  const work: number[] = []
   let worker: Worker | undefined, closed = false, cursor = 0, changed = false
   let atX = Infinity, atZ = Infinity, atY = Infinity, lens = Infinity
   let presented = 0
   const receive = (i: number, plants: Float32Array, first: number) => {
     if (drawn[i]) return
-    drawn[i] = 1
-    if (!plants.length) return
     const bed = areas[i]
+    if (!plants.length) {
+      const block = drawn[i] = { bed, plants, first, y: 0, radius: 0, size: 0 }
+      if (rolling) completed.push(block)
+      return
+    }
     let low = Infinity, high = -Infinity, size = 0
     for (let j = 0; j < plants.length; j += row) {
       low = Math.min(low, plants[j + 1])
@@ -432,8 +456,75 @@ export function* createDeadwood(
       size = Math.max(size, plants[j + 4] * formsAt[plants[j + 8]].size)
     }
     const radius = Math.hypot(1.42 * bed.half, (high - low) / 2)
-    available.push({ bed, plants, first, y: (low + high) / 2, radius, size })
+    const block = drawn[i] = { bed, plants, first, y: (low + high) / 2, radius, size }
+    if (rolling) completed.push(block)
+    available.push(block)
     changed = true
+  }
+  // Do not keep a chain of retired surveys. Only beds in this survey are
+  // published again. The outgoing edge can still be on screen behind a
+  // fast craft, so keep its resolvable rows for this crossing too.
+  const bySite = prior && new Map(areas.map((bed, i) => [bed.x + ':' + bed.z, i]))
+  let copied = 0
+  function carry(x: number, y: number, z: number) {
+    if (prior && bySite) {
+      const [east, down] = data.at ?? [0, 0]
+      const half = (Math.sqrt(data.seat!.heights.length) - 1) * data.seat!.step / 2
+      const end = forms.wood.span(1, 1)[1]
+      for (; copied < prior.blocks.length; copied++) {
+        const b = prior.blocks[copied]
+        const i = bySite.get(b.bed.x + ':' + b.bed.z)
+        if (i === undefined) {
+          if (!b.plants.length || Math.max(Math.abs(b.bed.x - east), Math.abs(b.bed.z - down)) < half ||
+            Math.hypot(x - b.bed.x, y - b.y, z - b.bed.z) > end * b.size + margin + b.radius) continue
+        } else if (drawn[i]) {
+          // Replies for the two windows can cross. Preserve the earlier
+          // arrival even if our own worker answered after theirs.
+          if (b.first < drawn[i].first) {
+            drawn[i].first = b.first
+            lens = Infinity
+          }
+          continue
+        }
+        const block = { ...b, relight: true }
+        if (i !== undefined) {
+          drawn[i] = block
+          completed.push(block)
+        }
+        if (b.plants.length) {
+          available.push(block)
+          changed = true
+        }
+      }
+    }
+    if (rolling && terrain.owner === root && !standing.has(root)) {
+      standing.set(root, { data, blocks: completed, eye: observer })
+      prior = undefined
+      bySite?.clear()
+    }
+  }
+  // Only exposure coordinates change. Project privately so even an
+  // abandoned replacement leaves its source intact.
+  function relight(block: Block) {
+    const copy = block.plants.slice()
+    for (let i = 0; i < copy.length; i += row) {
+      copy[i + 5] = coordinate[0](copy[i])
+      copy[i + 6] = coordinate[1](copy[i + 2])
+    }
+    block.plants = copy
+    block.relight = false
+  }
+  if (prior) {
+    // Distribute the visible rows across the existing plant slices.
+    // Unseen beds can remain shared until a camera turns toward them.
+    carry(prior.eye.x, prior.eye.y, prior.eye.z)
+    let count = 0
+    for (const block of available) if (block.seen) {
+      relight(block)
+      block.seen = false
+      count += block.plants.length
+      if (count >= 2048 * row) { count = 0; yield }
+    }
   }
   const stop = () => {
     worker?.terminate()
@@ -442,9 +533,10 @@ export function* createDeadwood(
   function start(x: number, z: number) {
     const packet = transfer
     transfer = undefined
-    if (!packet || !data.seat || areas.length < 16) {
+    for (let i = 0; i < areas.length; i++) if (!drawn[i]) work.push(i)
+    if (!packet || !data.seat || work.length < 16) {
       const d = (b: Bed) => (b.x - x) ** 2 + (b.z - z) ** 2
-      areas.sort((a, b) => d(a) - d(b))
+      work.sort((a, b) => d(areas[a]) - d(areas[b]))
       return
     }
     try {
@@ -454,9 +546,9 @@ export function* createDeadwood(
       lane.onmessage = ({ data: batch }: MessageEvent<Harvest[]>) => {
         if (closed || worker !== lane) return
         const frame = scene.getFrameId()
-        for (const { i, plants } of batch) receive(i, plants, frame)
+        for (const { i, plants } of batch) receive(work[i], plants, frame)
         received += batch.length
-        if (received === areas.length) stop()
+        if (received === work.length) stop()
       }
       lane.onerror = stop
       lane.onmessageerror = stop
@@ -464,11 +556,12 @@ export function* createDeadwood(
       habitat.seat = { ...packet, step: data.seat.step }
       // Ship one flat buffer. Thousands of individual beds are expensive to
       // clone on the first frame, and the worker can sort them itself.
-      const beds = new Float64Array(3 * areas.length)
-      for (let i = 0; i < areas.length; i++) {
-        beds[i * 3] = areas[i].x
-        beds[i * 3 + 1] = areas[i].z
-        beds[i * 3 + 2] = areas[i].half
+      const beds = new Float64Array(3 * work.length)
+      for (let i = 0; i < work.length; i++) {
+        const bed = areas[work[i]]
+        beds[i * 3] = bed.x
+        beds[i * 3 + 1] = bed.z
+        beds[i * 3 + 2] = bed.half
       }
       lane.postMessage({ data: habitat, beds, x, z }, [beds.buffer, packet.cover.buffer, packet.heights.buffer])
     } catch { stop() }
@@ -477,9 +570,13 @@ export function* createDeadwood(
     if (closed) return
     const { x, z, y = 0 } = eye, frame = scene.getFrameId()
     material.setFloat('detailGrain', grain()).setFloat('woodPixel', seen().pixel).setFloat('woodFrame', frame)
+    observer.x = x
+    observer.y = y
+    observer.z = z
+    carry(x, y, z)
     if (!Number.isFinite(atX)) start(x, z)
     const travelling = Math.hypot(x - atX, y - atY, z - atZ) >= margin || grain() !== lens
-    if (cursor < areas.length && travelling) {
+    if (cursor < work.length && travelling) {
       // A fast craft never waits for the survey worker under its feet.
       // Above the beds, leave them to that worker until they're in reach.
       for (let i = 0; i < areas.length; i++) {
@@ -492,11 +589,11 @@ export function* createDeadwood(
         receive(i, grow(bed), -12)
       }
     }
-    if (!worker && cursor < areas.length) {
+    if (!worker && cursor < work.length) {
       const until = performance.now() + 0.65
-      while (cursor < areas.length && performance.now() < until) {
-        if (!drawn[cursor]) receive(cursor, grow(areas[cursor]), frame)
-        cursor++
+      while (cursor < work.length && performance.now() < until) {
+        const i = work[cursor++]
+        if (!drawn[i]) receive(i, grow(areas[i]), frame)
       }
     }
     const now = cameraEdges(scene.activeCamera, planes)
@@ -517,7 +614,8 @@ export function* createDeadwood(
     lens = grain()
     const full = forms.wood.span(0, 1)[1], end = forms.wood.span(1, 1)[1]
     for (let b = moved ? 0 : presented; b < available.length; b++) {
-      const { bed, plants, first, radius, size: maximum, y: center } = available[b]
+      const block = available[b]
+      const { bed, first, radius, size: maximum, y: center } = block
       // A stationary camera appends each arriving block exactly once.
       const dx = bed.x - atX, dy = center - atY, dz = bed.z - atZ
       const distance = dx * dx + dy * dy + dz * dz
@@ -530,6 +628,9 @@ export function* createDeadwood(
       const bend = fall(Math.hypot(bed.x + siteX, bed.z + siteZ) + pad)
       if (edges && misses(edges, dx, dy, dz, pad + bend + swing * Math.sqrt(distance))) continue
       const close = distance <= (maximum * full + margin + radius) ** 2
+      if (block.relight) relight(block)
+      block.seen = true
+      const plants = block.plants
       for (let i = 0; i < plants.length; i += row) {
         const variant = plants[i + 8], { size, sticks, trunks } = formsAt[variant]
         const scale = plants[i + 4], extent = size * scale
@@ -554,6 +655,8 @@ export function* createDeadwood(
     update,
     dispose() {
       closed = true
+      standing.delete(root)
+      prior = undefined
       stop()
       for (const draw of near) draw.dispose()
       far.dispose()
