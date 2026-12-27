@@ -458,10 +458,13 @@ export function createLand(
     latest = input
     fit()
   }
-  /** Draw the latest piece as soon as its tiles stand, and none without them. */
+  /** Draw the latest piece as soon as its tiles stand, and none without them.
+   * Tells whether that changed the drawn one. */
   function fit() {
     const next = [latest, latest && laid].find((piece) => piece && carried(piece))
-    if (next !== laid) lay((laid = next))
+    if (next === laid) return false
+    lay((laid = next))
+    return true
   }
   function lay(input?: LandDetail) {
     if (!input) {
@@ -633,14 +636,16 @@ export function createLand(
     plant,
     unveil,
     /** Choose tiles for a camera in site metres, and for where it will be soon.
-     * `pixel` is the angle of one. */
+     * `pixel` is the angle of one. Tells whether another piece lies around the
+     * craft now, whose triangles still cover the pits of a port. */
     follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
       tiles?.update(eye, velocity)
-      fit()
+      const relaid = fit()
       boulders?.update(eye, pixel)
       litter(eye)
       pebble(eye)
       sunken?.update(eye)
+      return relaid
     },
     receive(key: TileKey, tile: TileData) {
       const height = tiles?.receive(key, tile)
