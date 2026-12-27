@@ -797,9 +797,11 @@ fn growth(s: &Surface) -> [u8; 24] {
 
 /// Heights of every `stride`-th lattice vertex, `half` strides to each side of
 /// a place `at` metres east and south of the site, in rows `from..to`. Plants and
-/// rocks stand on it. Behind the heights (f32) come 24 bytes for each vertex:
+/// rocks stand on it. Behind the heights (f32) come 27 bytes for each vertex:
 /// moisture, bare rock, temperature above 200 K, still water, eight covers and twelve of
-/// `earth`, as in a tile. The coarse survey is too wide away from the site to say what grows.
+/// `earth`, as in a tile, then the still water half a stride to the east, to the south and
+/// to both, since a creek is narrower than a stride. The coarse survey is too wide away from
+/// the site to say what grows.
 pub fn seat(
     input: &str,
     stride: u32,
@@ -818,14 +820,25 @@ pub fn seat(
     let (half, step) = (half as i32, stride as i32);
     let mut memo = w.memo.borrow_mut();
     let count = (2 * half as usize + 1) * (to - from) as usize;
-    let mut out = Vec::with_capacity(24 * count);
-    let mut ground = Vec::with_capacity(24 * count);
+    let mut out = Vec::with_capacity(31 * count);
+    let mut ground = Vec::with_capacity(27 * count);
     for j in from as i32 - half..to as i32 - half {
         for i in -half..=half {
             let s = land.vertex(&mut memo, x + i * step, z + j * step, stride);
             let s = s.ok_or("no even lattice")?;
             out.extend((s.height_m as f32).to_le_bytes());
             ground.extend(growth(&s));
+            let own = pool(&s);
+            let mut between = [own; 3];
+            // Dry land has no creeks, and only swamps take the time to look.
+            if own > 0 && step % 2 == 0 {
+                let half = step / 2;
+                for (to, [a, b]) in between.iter_mut().zip([[half, 0], [0, half], [half, half]]) {
+                    let s = land.vertex(&mut memo, x + i * step + a, z + j * step + b, stride / 2);
+                    *to = pool(&s.ok_or("no even lattice")?);
+                }
+            }
+            ground.extend(between);
         }
     }
     out.extend(ground);
@@ -1292,8 +1305,8 @@ mod tests {
                 for i in 4..row {
                     let (a, b) = (j * row + i, (j + 2) * row + i - 4);
                     assert_eq!(here[4 * a..4 * a + 4], moved[4 * b..4 * b + 4]);
-                    let (a, b) = (4 * row * row + 24 * a, 4 * row * row + 24 * b);
-                    assert_eq!(here[a..a + 24], moved[b..b + 24]);
+                    let (a, b) = (4 * row * row + 27 * a, 4 * row * row + 27 * b);
+                    assert_eq!(here[a..a + 27], moved[b..b + 27]);
                 }
             }
             assert!(seat(&key, 16, half, 0, 1, [3., 0.]).is_err());

@@ -19,11 +19,12 @@ export type Region={
  * 16 m, every second contact vertex, `rows` to a side. */
 export const seating={step:16,half:288,rows:577}
 export type Seat={heights:Float32Array,
- /** For each vertex moisture, bare rock, temperature from 200 to 327.5 K, nothing,
-  * the eight covers in the order of `LandData`, then `earth` and `state` of a tile. */
+ /** For each vertex moisture, bare rock, temperature from 200 to 327.5 K, still water,
+  * the eight covers in the order of `LandData`, then `earth` and `state` of a tile, then
+  * the still water half a step to the east, to the south and to both. */
  cover:Uint8Array}
 /** Bytes that a seat holds for each vertex. */
-export const grain=24
+export const grain=27
 /** Bytes that say what the ground of one vertex is made of. */
 export const soilBytes=12
 export const emptySeat=(count:number):Seat=>({heights:new Float32Array(count),cover:new Uint8Array(grain*count)})

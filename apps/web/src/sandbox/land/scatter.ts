@@ -53,8 +53,11 @@ export function scatter(data: LandData, climate: Float32Array) {
 /** Side of the squares of ground that plants are drawn by lot in. They lie on
  * the site's own grid, so a survey around another place finds the same plants. */
 const plotSide = 32
-/** Deepest still water that a kind stands in, metres. */
-const drowns = (species: number) => 0.3 * smooth((natives[species].genome.wet - 0.6) / 0.25)
+/** Deepest still water that a kind stands in, metres. The drawn rim is ragged, so
+ * whatever needs firm ground keeps well up the bank. Few trees breathe through
+ * their foot and can stand at the water's edge. */
+const drowns = (species: number) =>
+  natives[species].tree ? (natives[species].genome.wet > 0.92 ? 0.12 : -0.3) : -0.2
 /** Of the trees that could live here, those that also stand in the water there is. */
 const standing = (list: ReturnType<typeof rivals>, pool: number) =>
   pool > -0.15 ? list.filter((r) => r.species >= grown && drowns(r.species) > pool) : list
@@ -116,7 +119,9 @@ export function* scattering(data: LandData, climate: Float32Array) {
     if (h < sea - 0.6) return
     // Few trees bear water around their feet all year, and none of the shrubs.
     const pool = read.pool()
-    if (pool > (wading || species === 7 ? 0.75 : -0.08) && !(species >= grown && natives[species].tree && drowns(species) > pool)) return
+    if (pool > (wading || species === 7 ? 0.75 : species >= grown ? drowns(species) : -0.3)) return
+    // Even those stand in water only here and there.
+    if (!wading && pool > -0.3 && species >= grown && natives[species].tree && seeded(seed ^ 0x6d21, east, south) > 0.2) return
     const washed = beach(data, h, read.cover(5))
     if (washed && seeded(seed ^ 0x3b1, east, south) < washed) return
     // A sloping cell can span the entire flooded margin. Use the individual
