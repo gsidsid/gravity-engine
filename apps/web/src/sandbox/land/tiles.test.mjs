@@ -424,9 +424,12 @@ test('late parent replaces the fade buffers and disposal explicitly releases eve
   tiles.update(eye)
   const child = queue.find((k) => k.level === top - 1)
   answer(child)
-  assert.equal(allocated.size, 13)
+  // Position, UV, eight material channels (including marsh depth) and
+  // the four parent attributes used through the blend.
+  const streams = 2 + 8 + 4
+  assert.equal(allocated.size, streams)
   answer(queue.find((k) => id(k) === parent(child)))
-  assert.equal(allocated.size, 26, 'the four temporary parent attributes must be released')
+  assert.equal(allocated.size, 2 * streams, 'the four temporary parent attributes must be released')
   tiles.dispose()
   assert.equal(allocated.size, 0)
 })
