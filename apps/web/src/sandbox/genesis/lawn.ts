@@ -529,8 +529,9 @@ export function feet(woods: readonly { trees: Float32Array }[]) {
   }
 }
 
-/** Trees that drop their leaves on a place, each with how near it is, 0 to 1. */
-function above(woods: readonly { trees: Float32Array }[]) {
+/** Trees over a place, each with how near it is, 0 to 1. `sheds`: only those
+ * that drop leaves which lie as litter. */
+function above(woods: readonly { trees: Float32Array }[], sheds: boolean) {
   const side = 16,
     cells = new Map<number, number[]>()
   const cell = (i: number, j: number) => (i + 32768) * 65536 + j + 32768
@@ -539,7 +540,7 @@ function above(woods: readonly { trees: Float32Array }[]) {
       const kind = trees[k + 7],
         tall = trees[k + 3]
       const { tree, leaf } = natives[kind]
-      if (tall < 3 || !tree || (leaf !== organs.leaves && leaf !== organs.needles)) continue
+      if (tall < 3 || !tree || (sheds && leaf !== organs.leaves && leaf !== organs.needles)) continue
       const key = cell(Math.floor(trees[k] / side), Math.floor(trees[k + 2] / side))
       const held = cells.get(key)
       if (held) held.push(trees[k], trees[k + 2], tall, kind)
@@ -562,7 +563,7 @@ function above(woods: readonly { trees: Float32Array }[]) {
 }
 /** Which trees drop their leaves on a place: kind and share, in pairs. */
 export function shedders(woods: readonly { trees: Float32Array }[]) {
-  const trees = above(woods)
+  const trees = above(woods, true)
   return (x: number, z: number) => {
     const sum = new Map<number, number>()
     let all = 0
@@ -576,7 +577,7 @@ export function shedders(woods: readonly { trees: Float32Array }[]) {
 /** How closed the crowns over a place are, 0 to 1. The survey knows a wood
  * only as a share of a wide square, and its glades lie between real trees. */
 export function crowns(woods: readonly { trees: Float32Array }[]) {
-  const trees = above(woods)
+  const trees = above(woods, false)
   return (x: number, z: number) => {
     let sum = 0
     trees(x, z, (near) => (sum += near))
@@ -638,7 +639,11 @@ export function habitat(
     const near = room <= 0 ? 0 : foot(x, z)
     // In a glade there is light, and little falls. Wet ground turns what fell
     // to soil within the year, so moss and grass come through.
-    const roof = room <= 0 || !wood ? 0 : wood * (0.2 + 0.8 * crown(x, z))
+    // In a wood that never sheds, the crowns around close over a gap, and
+    // seedlings and broad leaves take what light it has.
+    const green = lush(kelvin, wet),
+      open = 0.8 - 0.55 * green
+    const roof = room <= 0 || !wood ? 0 : wood * (1 - open + open * crown(x, z))
     // The small worlds were surveyed wetter.
     const drunk = data.globe ? 0.02 + 1.1 * c(wet) : 0.3 + 0.85 * c(wet)
     const water = c((drunk + 0.12 * share(2)) * (1 - 0.72 * dry))
@@ -655,7 +660,7 @@ export function habitat(
         top,
         water,
         // Under leaves that never fall it is too dark for grass.
-        (1 - (0.55 + 0.4 * Math.max(lush(kelvin, wet), sour)) * roof) * (1 - 0.45 * near),
+        (1 - (0.55 + 0.4 * Math.max(green, sour)) * roof) * (1 - 0.45 * near),
         room <= 0
           ? 0
           : 0.7 *

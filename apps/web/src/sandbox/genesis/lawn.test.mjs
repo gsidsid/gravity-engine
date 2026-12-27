@@ -16,7 +16,8 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { lawn } = await import('./lawn.ts')
+const { crowns, lawn, shedders } = await import('./lawn.ts')
+const { natives } = await import('./natives.ts')
 const { lawned } = await import('../land/stands.ts')
 hooks.deregister()
 
@@ -124,4 +125,14 @@ test('classic lawn is limited to vegetated sites and available sampler slots', (
   globalThis.location.search = ''
   caps.maxVertexTextureImageUnits--
   assert.ok(!lawned(scene, warm, 'meadow'))
+})
+
+test('palms and tree ferns shade the ground but drop no leaves on it', () => {
+  for (const id of ['treefern', 'palm']) {
+    const kind = natives.findIndex((s) => s.id === id)
+    const woods = [{ trees: Float32Array.of(0, 0, 0, 6, 0, 0, 0.5, kind) }]
+    assert.ok(crowns(woods)(1, 0) > 0.8, id)
+    assert.ok(crowns(woods)(12, 0) < 0.01, id)
+    assert.deepEqual(shedders(woods)(1, 0), [], id)
+  }
 })
