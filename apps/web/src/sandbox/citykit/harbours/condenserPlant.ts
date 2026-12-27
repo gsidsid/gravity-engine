@@ -83,8 +83,10 @@ function brace(d:Yard,b:Span,s:number,a:number,z:number,k:number,w:number) {
     const skin=id===1?d.lip:marine
     t.beam(skin,[x,foot,center-v],[x,head,center+v],8.418,14.744)
     if(mid){
-      const u=x+s*7.249
-      t.beam(basalt,[u,foot,center-v],[u,head,center+v],3.79,1.718)
+      // Leave a step at each end of the wear strip so its closure
+      // plate does not share the cut face of the structural member.
+      const u=x+s*7.249,inset=Math.sign(v)*.323
+      t.beam(basalt,[u,foot+.323,center-v+inset],[u,head-.323,center+v-inset],3.79,1.718)
       if(fine)t.beam(nickel,[u+s*.911,foot+.551,center-v+Math.sign(v)*.551],
         [u+s*.911,head-.551,center+v-Math.sign(v)*.551],1.117,.437)
     }

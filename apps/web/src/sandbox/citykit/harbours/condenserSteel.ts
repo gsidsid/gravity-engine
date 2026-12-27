@@ -33,7 +33,7 @@ function access(d:Yard,s:number,a:number,y:number,z:number,width:number,h:number
   for(const e of sides){
     const p=z+e*w
     box(basalt,u-s*.821,y,p,4.632,height+3.12,4.711)
-    if(mid)box(weld,u+s*1.413,y,p,.899,height-1.46,1.712)
+    if(mid)box(weld,u+s*1.413,y,p,.899,height-2.243,1.712)
   }
 }
 

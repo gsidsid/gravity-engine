@@ -1,4 +1,4 @@
-name: Capital spur study
+name: Capital leadline study
 on:
   workflow_dispatch:
 permissions:
@@ -104,7 +104,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: spur-${{ matrix.mission }}
+          name: leadline-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

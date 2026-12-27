@@ -1,11 +1,12 @@
 import { type Yard, sides, ink, rib } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
-import { pad, intake, weld, cast, slab, lamp, jamb } from '../fabric/armour'
+import { pad, weld, lamp } from '../fabric/armour'
 import { type Book, interval } from './plan'
 import { supports } from './piles'
 import { scrubbers } from './scrubbers'
 import { coupling } from './coupling'
 import { hull } from './hull'
+import { dockmouth } from './dockmouth'
 import { caisson } from './stopgate'
 import { derrick } from './derrick'
 import { lining } from './tracery'
@@ -30,7 +31,7 @@ export function basin(book:Book) {
     const x=s<0?-1821:-1070
     book(s<0?'ballast wall':'outlet wall',[
       interval(x-88.5,x+88.5,-618,400,-342,12),
-      interval(x-79,x+79,398,407,-318,-29),
+      interval(x-79,x+79,358,407,-325,-20),
       interval(x-s*95-10,x-s*95+10,-497,361,-342,-11)
     ],d=>abutment(d,x,s))
   }
@@ -99,11 +100,9 @@ function bowl(d:Yard){
 
 function abutment(d:Yard,x:number,s:number){
   const {box,mid,fine}=d
-  pad(d,x,-109,176,1018,-342,-18,25,d.spine,3.24)
+  pad(d,x,-126.5,176,983,-342,-18,25,d.spine,3.24)
   pad(d,x,-109,171,1013,-21,12,22,mud,1.7)
-  slab(d,[x,-175,147,283,[27,27,12,12]],397,403,cast,2,iron)
-  jamb(d,[x,-175,137,271,[24,24,9,9]],402,4.72,7.71,ore)
-  for(let i=0;i<5;i++)intake(d,x,-260+i*45,403.16,99,36,8,manganese)
+  dockmouth(d,x,s)
   for(let j=0;j<8;j++){
     const z=-427+101*j,x1=x-s*86
     const wall=s<0?iron:coal
