@@ -251,13 +251,13 @@ impl Drift {
     /// What to draw from a place: large pieces far out and small ones only near,
     /// so that none is worth less than a pixel or so. A class of radius `a` is
     /// listed as far as `sight * a`.
-    pub fn seen(&self, position_m: Vec3, sight: f64, elapsed_s: f64) -> Vec<Piece> {
+    pub fn seen(&self, position_m: Vec3, sight: f64, elapsed_s: f64) -> Vec<(Id, Piece)> {
         (0..CLASSES)
             .flat_map(|class| {
                 let size = self.radius(class);
                 let near = self.near(position_m, sight * size, size, elapsed_s, 4_000_000);
-                let own = move |p: &Piece| p.radius_m <= size && p.radius_m > 0.6 * size;
-                near.pieces.into_iter().map(|p| p.1).filter(own)
+                let own = move |(_, p): &(Id, Piece)| p.radius_m <= size && p.radius_m > 0.6 * size;
+                near.pieces.into_iter().filter(own)
             })
             .collect()
     }
@@ -493,6 +493,9 @@ const THROW: f64 = 0.1;
 pub struct Loose {
     pub piece: Piece,
     pub depth: u8,
+    /// It can't reach a quiet piece before this time.
+    #[serde(default)]
+    pub free_s: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -534,6 +537,15 @@ pub struct Events {
     pub cut: bool,
 }
 
+/// What a piece is called: a quiet one by its place in the belt, a loose one by
+/// its number in [`Fray::loose`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Name {
+    Quiet(Id),
+    Loose(u64),
+}
+pub type Found = (Name, Piece);
+
 /// The disturbed part of a belt around some guests. Save it whole. Pieces fly
 /// straight between hits, seen from `anchor`, a point that coasts with the belt.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -548,8 +560,12 @@ pub struct Fray {
     at_s: f64,
 }
 
+/// Strength of frozen grains against clear ice.
+const GRAINY: f64 = 0.12;
 /// Energy per kilogram that leaves half of a body in its largest part (Benz and
-/// Asphaug, 1999: basalt at 3 km/s, ice at 0.5 km/s).
+/// Asphaug, 1999: basalt at 3 km/s, ice at 0.5 km/s). Ice of rings and belts is no
+/// clear block but frost and grains that froze together, and slow blows break
+/// such bodies with much less energy (Stewart and Leinhardt, 2009).
 pub fn strength_j_kg(radius_m: f64, ice: bool) -> f64 {
     let cm = 100. * radius_m;
     let (q, a, b, c, density) = if ice {
@@ -557,7 +573,8 @@ pub fn strength_j_kg(radius_m: f64, ice: bool) -> f64 {
     } else {
         (3.5e7, -0.38, 0.3, 1.36, 2.7)
     };
-    1e-4 * (q * cm.powf(a) + b * density * cm.powf(c))
+    let whole = if ice { GRAINY } else { 1. };
+    1e-4 * whole * (q * cm.powf(a) + b * density * cm.powf(c))
 }
 /// Share of the mass in the largest rest, for energy over [`strength_j_kg`].
 fn rest(x: f64) -> f64 {
@@ -601,6 +618,107 @@ impl Fray {
         near
     }
 
+    /// The clock of the pieces.
+    pub fn at_s(&self) -> f64 {
+        self.at_s
+    }
+
+    /// All pieces that reach into a ball, disturbed or not.
+    pub fn around(&self, drift: &Drift, at_m: Vec3, reach_m: f64, least_m: f64) -> Vec<Found> {
+        let quiet = self.quiet(drift, at_m, reach_m, least_m, 100_000).pieces;
+        let quiet = quiet
+            .into_iter()
+            .map(|(id, piece)| (Name::Quiet(id), piece));
+        let loose = self.loose.iter().map(|(n, l)| (Name::Loose(*n), l.piece));
+        let near = |p: &Piece| {
+            (p.position_m - at_m).norm() < reach_m + p.radius_m && p.radius_m >= least_m
+        };
+        quiet.chain(loose.filter(|(_, p)| near(p))).collect()
+    }
+
+    /// Something that the caller moves has hit a piece with its true shape.
+    /// `piece` is that piece at the time of the clock, `impulse_n_s` is on it, and
+    /// `energy_j` what it must take. Gives the number of the piece if it is whole.
+    pub fn hit(
+        &mut self,
+        name: Name,
+        piece: Piece,
+        impulse_n_s: Vec3,
+        energy_j: f64,
+    ) -> (Events, Option<u64>) {
+        let mut events = Events::default();
+        let number = match name {
+            Name::Loose(number) => match self.loose.get_mut(&number) {
+                Some(l) => {
+                    l.piece = piece;
+                    number
+                }
+                None => return (events, None),
+            },
+            Name::Quiet(id) => {
+                if !self.taken.insert(id) {
+                    return (events, None);
+                }
+                self.add(Loose {
+                    piece,
+                    depth: 0,
+                    free_s: 0.,
+                });
+                self.next - 1
+            }
+        };
+        self.strike(number, impulse_n_s, energy_j, &mut events);
+        let whole = events.broken.is_empty().then_some(number);
+        (events, whole)
+    }
+
+    /// Moves on without guests, however long that takes. After a time in which
+    /// all that was loose has spread out, it is gone.
+    pub fn follow(&mut self, drift: &Drift, elapsed_s: f64) -> Result<Vec<Puff>, String> {
+        /// Steps of a tenth of a second.
+        const MOST: f64 = 300.;
+        let wait_s = elapsed_s - self.at_s;
+        if !(0.0..=1e12).contains(&wait_s) {
+            return Err("the clock of a belt runs forwards".into());
+        }
+        if self.loose.is_empty() || wait_s > 0.1 * MOST {
+            self.loose.clear();
+            // The middle goes round meanwhile.
+            let r = self.anchor_m.xy().norm().max(1.);
+            let turn = (drift.look.mu_m3_s2 / r.powi(3)).sqrt() * wait_s % TAU;
+            let (s, c) = turn.sin_cos();
+            let a = self.anchor_m;
+            let at_m = Vec3::new(c * a.x - s * a.y, s * a.x + c * a.y, a.z);
+            let on = Self::new(drift, at_m, elapsed_s);
+            self.anchor_m = on.anchor_m;
+            (self.anchor_m_s, self.at_s) = (on.anchor_m_s, on.at_s);
+            return Ok(vec![]);
+        }
+        let mut dust = vec![];
+        let steps = (wait_s / 0.1).ceil();
+        let from_s = self.at_s;
+        for i in 1..=steps as u32 {
+            let at_s = from_s + wait_s * f64::from(i) / steps;
+            if at_s - self.at_s >= 1e-6 {
+                dust.extend(self.step(drift, at_s, &[])?.dust);
+            }
+        }
+        Ok(dust)
+    }
+
+    /// Leaves what is further than `far_m` from a place to itself: loose pieces
+    /// there are gone, and gaps are filled again. The middle comes along, so that
+    /// all near the place fall as it does.
+    pub fn stay(&mut self, drift: &Drift, position_m: Vec3, far_m: f64) {
+        let near = |p: &Piece| (p.position_m - position_m).norm() < far_m;
+        let at_s = self.at_s;
+        self.loose.retain(|_, l| near(&l.piece));
+        self.taken
+            .retain(|id| drift.raw(*id, at_s).as_ref().is_some_and(near));
+        let on = Self::new(drift, position_m, at_s);
+        (self.anchor_m, self.anchor_m_s) = (on.anchor_m, on.anchor_m_s);
+    }
+
     /// Moves everything on to `elapsed_s` on the clock of [`Drift::near`], at most
     /// a tenth of a second, and handles what touches. Guests move by the host: it
     /// passes where they are at that time.
@@ -637,22 +755,51 @@ impl Fray {
         self.at_s = elapsed_s;
 
         // Wake what a guest or a loose piece is about to touch.
-        let movers: Vec<_> = guests
-            .iter()
-            .map(|g| (g.position_m, g.velocity_m_s, g.radius_m))
-            .chain(self.loose.values().map(|l| {
-                let p = &l.piece;
-                (p.position_m, p.velocity_m_s, p.radius_m)
-            }))
-            .collect();
-        for (at, speed, radius) in movers {
-            let near = self.quiet(drift, at, radius, PEBBLE * radius, 100_000);
+        let mut wake = vec![];
+        for g in guests {
+            let least = PEBBLE * g.radius_m;
+            let near = self.quiet(drift, g.position_m, g.radius_m, least, 100_000);
+            events.cut |= near.cut;
+            wake.extend(near.pieces.into_iter().filter(|(_, piece)| {
+                (piece.velocity_m_s - g.velocity_m_s).dot(&(piece.position_m - g.position_m)) < 0.
+            }));
+        }
+        let mut free = vec![];
+        for (&number, l) in self.loose.iter().filter(|(_, l)| l.free_s <= elapsed_s) {
+            let p = &l.piece;
+            // It looks a little further, so that it need not look at each step.
+            let mut gap = 0.5 + 0.5 * p.radius_m;
+            let reach = p.radius_m + gap;
+            let near = self.quiet(drift, p.position_m, reach, PEBBLE * p.radius_m, 100_000);
             events.cut |= near.cut;
             for (id, piece) in near.pieces {
-                if (piece.velocity_m_s - speed).dot(&(piece.position_m - at)) < 0. {
-                    self.taken.insert(id);
-                    self.add(Loose { piece, depth: 0 });
+                let between = piece.position_m - p.position_m;
+                let far = between.norm() - piece.radius_m - p.radius_m;
+                if far > 0. {
+                    gap = gap.min(far);
+                } else {
+                    gap = 0.;
+                    if (piece.velocity_m_s - p.velocity_m_s).dot(&between) < 0. {
+                        wake.push((id, piece));
+                    }
                 }
+            }
+            let around = Vec3::new(-p.position_m.y, p.position_m.x, 0.)
+                * (drift.look.mu_m3_s2 / p.position_m.xy().norm().max(1.).powi(3)).sqrt();
+            // Quiet pieces pass each other at a few centimetres per second.
+            let past = (p.velocity_m_s - around).norm() + 0.1;
+            free.push((number, elapsed_s + gap / past));
+        }
+        for (number, free_s) in free {
+            self.loose.get_mut(&number).unwrap().free_s = free_s;
+        }
+        for (id, piece) in wake {
+            if self.taken.insert(id) {
+                self.add(Loose {
+                    piece,
+                    depth: 0,
+                    free_s: 0.,
+                });
             }
         }
 
@@ -759,6 +906,7 @@ impl Fray {
             return;
         };
         l.piece.velocity_m_s += impulse / l.piece.mass_kg;
+        l.free_s = 0.;
         let (p, depth) = (l.piece, l.depth);
         let x = energy_j / p.mass_kg / strength_j_kg(p.radius_m, p.ice);
         // Below this it only chips.
@@ -826,6 +974,7 @@ impl Fray {
             self.add(Loose {
                 piece,
                 depth: depth + 1,
+                free_s: 0.,
             });
         }
     }
