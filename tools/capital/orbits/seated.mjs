@@ -12,6 +12,7 @@ const {lanes,slab}=await library('summits/glacierPlan.ts')
 const plans=process.argv.slice(2).map(directory=>[directory,JSON.parse(readFileSync(directory+'/snowport.json'))])
 assert.ok(plans.length,'Pass legacy or surveys regional')
 const w=new Works(), d=commandYard(w,'ice',0),g=w.g, parts=[]
+const shoes=new Works(),concrete=commandYard(shoes,'ice',0),supports=[]
 function record(name,start,end){
   const low=[Infinity,Infinity,Infinity],high=low.map(v=>-v)
   for(let i=3*start;i<3*end;i++){
@@ -21,6 +22,16 @@ function record(name,start,end){
   parts.push({name,start,end,low,high})
 }
 quarry((name,solid,draw)=>{
+  if(/^quarry abutment [12456]$/.test(name)){
+    const p=shoes.g.pos,start=p.length
+    draw(concrete)
+    const points=[]
+    for(let i=start;i<p.length;i+=3)points.push(p.slice(i,i+3))
+    const [x,z,r,,low]=solid[0],high=Math.max(...points.map(a=>a[1]))
+    supports.push({name,x,z,r,cap:points.filter(a=>a[1]===high),
+      foot:points.filter(a=>a[1]===low).concat([[x,low,z]])})
+    return
+  }
   if(name!=='cut face'&&!/^slip [123]$/.test(name))return
   const start=g.pos.length/3
   draw(d)
@@ -63,6 +74,29 @@ escarpment((name,volumes,draw)=>{
   assert.equal(parts.length-previous,beds.length)
 })
 islands(g,parts)
+// The low bed of the quarry stops at a transverse step. Test every
+// upper shoe corner against the actual bevelled underside triangles.
+const underside=parts.find(p=>p.name==='cut face').tris.filter(t=>t.n[1]>0&&
+  t.high[1]-t.low[1]<1e-5)
+function meets([x,y,z],tri){
+  const depth=y-tri.a[1]
+  if(depth<.1||depth>4)return false
+  return [[tri.a,tri.b],[tri.b,tri.c],[tri.c,tri.a]].every(([a,b])=>
+    (b[2]-a[2])*(x-a[0])-(b[0]-a[0])*(z-a[2])>=-1e-5)
+}
+let clearance=Infinity,caps=0
+assert.equal(supports.length,5)
+for(const [i,a] of supports.entries()){
+  for(const b of supports.slice(i+1))
+    clearance=Math.min(clearance,Math.max(Math.abs(a.x-b.x),Math.abs(a.z-b.z))-a.r-b.r)
+  assert.ok(a.cap.length>=4&&a.foot.length>=5,a.name+' missing cap')
+  for(const p of a.cap){
+    assert.ok(underside.some(t=>meets(p,t)),a.name+' exposed cap at '+p)
+    caps++
+  }
+}
+console.log({piers:supports.length,caps,clearance})
+assert.ok(clearance>0)
 function root(p){while(parts[p.root]!==p)p=parts[p.root];return p}
 const terminals=new Set([...anchors].map(root))
 const bodies=parts.filter(p=>!anchors.has(p))
@@ -87,6 +121,8 @@ for(const [key,{profile}] of plans){
     return row(j)*(1-v+j)+row(j+1)*(v-j)
   }
   const distance=([x,y,z])=>y-terrain(x,z)
+  const footingDepth=Math.min(...supports.flatMap(s=>s.foot.map(p=>-distance(p))))
+  assert.ok(footingDepth>0,key+' exposed pier toe '+footingDepth)
   let embed=Infinity, level=Infinity, crown=Infinity, samples=0,headroom=Infinity
   let joins=0,crossings=0,minWidth=Infinity
   for(const {name,x,z,y,top,current} of footings){
@@ -140,6 +176,6 @@ for(const [key,{profile}] of plans){
     }
   }
   console.log(key,{samples,minimumTerrain:level,minimumEmbedment:embed,minimumOutcrop:crown,
-    headroom,joins,crossings,minWidth})
+    headroom,joins,crossings,minWidth,footingDepth})
 }
 assert.equal(errors,0)

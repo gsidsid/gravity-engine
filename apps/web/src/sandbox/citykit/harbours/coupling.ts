@@ -93,10 +93,10 @@ function freight(d:Yard,east:boolean){
   intake(d,x,(low+high)*.5,dz+.043,25.8,14.7,8)
   if(mid)for(const e of sides){
     const q=x+e*15
-    box(yellow,q,(low+high)*.5,dz-.33,2.57,high-low-4,1.71)
+    box(yellow,q,(low+high)*.5,dz-.33,2.57,high-low-5.6,1.71)
   }
   pad(d,x,z,36,14,high+17.47,high+22.81,2.84,cast,.48)
   beacon(d,x+s*12,high+22.59,z,.94,1.17)
   box(ink,x-s*7,high+23.02,z,14.89,3.34,8.16,.31)
-  if(mid)legend(d,east?'ASH':'DOCK',x,high+23.41,z+4.105,8.97,1.46,d.fire)
+  if(mid)legend(d,east?'ASH':'DOCK',x-s*7,high+23.41,z+4.105,8.97,1.46,d.fire)
 }
