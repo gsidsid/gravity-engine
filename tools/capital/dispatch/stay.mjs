@@ -121,7 +121,7 @@ for(const profile of profiles)for(const digit of detail){
     }
   }
   add('bay',()=>bay(w,theme,lod,1,depth,true))
-  add('pier',()=>interlinePier(w,theme,lod,1,pierDepth),span,rise)
+  add('pier',()=>interlinePier(w,theme,lod,1,pierDepth),span,rise,1,0,profile.flip??1)
   // Split the actual road at the change of grade and shear each 64 m
   // section along its longitudinal basis as the production renderer does.
   const contacts=['bay','pier','road']
@@ -150,9 +150,11 @@ for(const profile of profiles)for(const digit of detail){
     p.method='stay '+p.method
     if(p.low.some((v,i)=>v<limit.low[i]-eps||p.high[i]>limit.high[i]+eps))issues.add('outside '+label(p))
     const members=boxes.filter(b=>near(p,b))
+    p.covered=(x,y,z)=>members.some(b=>x>=b.low[0]-eps&&x<=b.high[0]+eps&&
+      y>=b.low[1]-eps&&y<=b.high[1]+eps&&z>=b.low[2]-eps&&z<=b.high[2]+eps)
     for(let j=p.start;j<p.end;j++){
       const v=at(pos,j)
-      if(!members.some(b=>v.every((u,k)=>u>=b.low[k]-eps&&u<=b.high[k]+eps))){
+      if(!p.covered(...v)){
         issues.add('uncovered '+label(p)+' vertex '+key(v))
         break
       }
@@ -170,6 +172,15 @@ for(const profile of profiles)for(const digit of detail){
     const signature=v.map(key).sort().join('/')
     if(seen.has(signature))issues.add('repeat '+label(p))
     seen.add(signature)
+    // The ends of a cable can register against its anchorage even if
+    // the middle of the cable is missing from the contact survey.
+    const center=v[0].map((a,k)=>(a+v[1][k]+v[2][k])/3)
+    if(!p.covered(...center))issues.add('uncovered interior '+label(p)+' '+key(center))
+    for(let j=0;j<3;j++){
+      const a=v[j],b=v[(j+1)%3]
+      if(!p.covered((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2))
+        issues.add('uncovered edge '+label(p))
+    }
     for(const b of p.zones)if(enters(v,n,b))issues.add(b.name+' strike '+label(p))
   }
   const overlap=skins(g,all).filter(h=>h.includes('stay '))
