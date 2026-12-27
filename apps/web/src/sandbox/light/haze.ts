@@ -403,6 +403,7 @@ export class Haze {
   private moving: { mesh: AbstractMesh; toSite: Matrix }[] = []
   private hidden: AbstractMesh[] = []
   private readonly site = Matrix.Identity()
+  private readonly inverse = Matrix.Identity()
   private tick = 0
   private threshold = 0.008
   private readonly sums: RawTexture
@@ -454,18 +455,19 @@ export class Haze {
       this.hearth = undefined
     }
     this.place = site.uniqueId
-    this.search = this.survey(site, meshes)
+    this.search = this.survey(meshes)
   }
   /** A large port takes much longer than one frame. What was found before stays
    * until all of it is known. */
-  private *survey(site: TransformNode, meshes: AbstractMesh[]): Slices<void> {
-    const back = Matrix.Invert(site.computeWorldMatrix(true)),
-      list: number[] = [],
+  private *survey(meshes: AbstractMesh[]): Slices<void> {
+    const list: number[] = [],
       hidden: AbstractMesh[] = [],
       moving: { mesh: AbstractMesh; toSite: Matrix }[] = []
     for (const mesh of meshes) {
-      if (mesh.isDisposed()) continue
-      const toSite = mesh.computeWorldMatrix(true).multiply(back)
+      // A departing settlement can stay resident while the new one opens.
+      // Keep the buildings that are individually culled by their detail level.
+      if (mesh.isDisposed() || mesh.parent?.isEnabled() === false) continue
+      const toSite = mesh.computeWorldMatrix(true).multiply(this.inverse)
       if (mesh.material!.name === optics) {
         hidden.push(mesh)
         if (mesh.getVertexBuffer('position')?.isUpdatable()) moving.push({ mesh, toSite })
@@ -526,7 +528,13 @@ export class Haze {
   /** Before the scene is drawn: choose what to draw from this place. */
   prepare(site: TransformNode | undefined, eye: Vector3) {
     const active = this.on && !!site?.isEnabled() && this.web.usable && this.ready
-    if (active && this.tick++ % 30 === 0) this.look(site!)
+    if (active) {
+      // A survey spans frames. Each mesh must use the same origin and
+      // orientation as its world matrix, including during a fast turn.
+      this.site.copyFrom(site!.computeWorldMatrix(true))
+      this.site.invertToRef(this.inverse)
+      if (this.tick++ % 30 === 0 || this.place !== site!.uniqueId) this.look(site!)
+    }
     const now = performance.now(),
       gap = now - this.last
     this.last = now
@@ -535,8 +543,7 @@ export class Haze {
     for (const mesh of this.hidden) mesh.isVisible = !active
     this.active = active && !!this.hearth
     if (!this.active) return
-    this.site.copyFrom(site!.computeWorldMatrix(true))
-    const at = Vector3.TransformCoordinates(eye, Matrix.Invert(this.site))
+    const at = Vector3.TransformCoordinates(eye, this.inverse)
     // A few metres change nothing for a far group, but near ones split. In
     // fast flight the two lists take turns.
     for (const [kind, fine, turn] of [['halo', 0.03, 0], ['core', 0.0015, 4]] as const) {
@@ -550,10 +557,9 @@ export class Haze {
     for (const { mesh, toSite } of this.moving)
       if (mesh.isEnabled()) this.lamps(mesh, toSite, (v) => n < HALOS && this.live.data.set(v, n++ * EMBER))
     if(this.local.size){
-      const inverse=Matrix.Invert(this.site)
       for(const {root,data,count} of this.local){
         if(!count||!root.isEnabled())continue
-        const m=root.computeWorldMatrix(true).multiply(inverse).m
+        const m=root.computeWorldMatrix(true).multiply(this.inverse).m
         for(let i=0;i<count&&n<HALOS;i++){
           const at=i*EMBER,j=n++*EMBER,d=this.live.data
           for(let t=3;t<EMBER;t++)d[j+t]=data[at+t]
