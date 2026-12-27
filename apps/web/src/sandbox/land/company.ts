@@ -39,6 +39,8 @@ export function company(data: LandData) {
       moist: ground.moist(),
       rock: ground.rock(),
       kelvin: ground.kelvin(),
+      // A survey without a yearly mean reads as 200 K.
+      yearly: ground.yearly() > 200 ? ground.yearly() : undefined,
       shade: biomes ? ground.cover(1) : 0.3,
       slope: 0,
       marsh: biomes ? ground.cover(2) : undefined,
