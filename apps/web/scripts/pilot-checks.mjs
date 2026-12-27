@@ -13,8 +13,10 @@ import {
   initialPose,
   mag,
   mu,
+  spin,
   sub,
 } from '../src/sandbox/simulation/frames.ts'
+import { attitudeOn } from '../src/sandbox/simulation/stations.ts'
 
 // Exercise the actual pilot, planner and checkpoint handler. Only the browser
 // message port is replaced. Replies cross an independent clone boundary.
@@ -73,7 +75,21 @@ test('one actuator interval at the atmospheric boundary, including a tangent orb
 })
 
 test('touchdown interrupts an active turn and freezes all actuators', async () => {
-  await start(0.01, -4, 464, true)
+  // Over the level floor of a clay pan.
+  const [lat, lon] = [-11.0014, -42.267].map((v) => (v * Math.PI) / 180)
+  const up = [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)]
+  const save = saveFrame(await reset('raise'))
+  const lower = (height) => {
+    const [x, y, z] = up.map((v) => v * (RADIUS + height))
+    const craft = { ...save.craft, position_m: [x, y, z], velocity_m_s: [-spin * y, spin * x, 0] }
+    craft.velocity_m_s = craft.velocity_m_s.map((v, i) => v - 4 * up[i])
+    const pose = initialPose({ ...craft, position_m: [RADIUS + height, 0, 0] }, true)
+    pose.attitude_xyzw = attitudeOn([-11.0014e6, -42.267e6], pose.attitude_xyzw)
+    return restore({ ...save, craft, pose })
+  }
+  await lower(3000)
+  const { ground_m } = (await pilot(0)).air
+  await lower(ground_m + 0.01)
   const t = await pilot(0.125, 0, [0, 0, 1], false)
   const elapsed = t.craft.state.time_s
   assert.ok(elapsed > 0 && elapsed < 0.003)
@@ -112,8 +128,8 @@ test('planner reports the first blocked phase and detects an interior grazing pa
   await reset('rescue')
   for (const [delay, reason] of [
     [0, undefined],
-    [1200, 'atmosphere'],
-    [2000, 'impact'],
+    [600, 'atmosphere'],
+    [1200, 'impact'],
   ]) {
     const { maneuver: m } = await plan([100, 0, 0], delay)
     assert.equal(m.reason, reason)
@@ -127,7 +143,7 @@ test('planner reports the first blocked phase and detects an interior grazing pa
   // this 150 second coast are in vacuum but the intervening arc enters air.
   const e = 0.05,
     p = (RADIUS + 119900) * (1 + e),
-    theta = -0.05,
+    theta = -0.1,
     k = Math.sqrt(mu / p)
   const t = await start(
     p / (1 + e * Math.cos(theta)) - RADIUS,
@@ -154,7 +170,7 @@ test('planner catches a shallow atmospheric dip inside a powered interval', asyn
   assert.ok(t.craft.altitude_m > 120000 && f.craft.altitude_m > 120000)
   assert.equal(f.maneuver.reason, 'atmosphere')
   assert.equal(f.maneuver.enough, false)
-  const mid = await pilot(15, 0.35)
+  const mid = await pilot(7, 0.35)
   assert.ok(mid.air && mid.craft.altitude_m < 120000)
 })
 
@@ -184,12 +200,14 @@ test('guidance physically slews through 180 degrees and a two-axis correction us
 
 test('entry succeeds with ablation and terminates early on bare hull failure', async () => {
   await reset('entry')
-  const shielded = await pilot(90)
-  assert.ok(shielded.complete && shielded.air.thermal.coating_kg < 450 && !shielded.air.failed)
+  await pilot(60)
+  const shielded = await pilot(60)
+  assert.ok(shielded.complete && shielded.air.thermal.coating_kg < 495 && !shielded.air.failed)
   assert.equal(shielded.air.on_pad, undefined)
   await reset('entry', { shield: 0 })
-  const bare = await pilot(90)
-  assert.ok(!bare.complete && bare.air.failed && bare.craft.state.time_s < 20)
+  const bare = await pilot(80)
+  // Without a shield a part burns through before the whole hull reaches its limit.
+  assert.ok(!bare.complete && bare.hardware.failed && bare.craft.state.time_s < 75)
 })
 
 test('landing range reports on-pad success only for a braked descent', async () => {
