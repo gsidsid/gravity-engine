@@ -44,10 +44,17 @@ export function lay(
   u = 0,
   v = 0,
   throat = false,
+  ice = false,
+  dry = false,
 ) {
+  // Use the same roughness for each pour of the walking course. The three
+  // aggregate finishes identify the actual joint pattern to both shaders.
+  // Non-city footways retain the standard .728 finish.
+  const paver: typeof metal.grit = (rgb = 0x909182) => [rgb, ice ? .793 : dry ? .778 : .753, 78]
   for (const { points, color, treatment } of d.cells) {
     const shape: Plan[] = points.map(([x, z]) => [dx * x, dz * z])
-    const material = materials[treatment] ?? metal.grit
+    const material = leases && (treatment === finish.plate || treatment === finish.nonslip)
+      ? paver : materials[treatment] ?? metal.grit
     if (!leases || material === metal.optic) {
       fill(g, shape, color, material)
       continue

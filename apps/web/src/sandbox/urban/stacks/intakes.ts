@@ -1,114 +1,82 @@
-import { type V, Y, sub } from '../../vessel/geometry'
-import { metal } from '../../port/metalwork'
+import type { Workshop } from '../../citykit/stackskin/workshop'
+import { seal, soot, sides } from '../../citykit/stackskin/workshop'
+import { type V, Y } from '../../vessel/geometry'
 import { tile } from '../../port/kit'
-import type { Block } from './frame'
-import { rebate, louvers, panel } from './rebates'
 
-// The narrow fold at the top of a plant house includes one line of
-// extraction or daylight and a solid bay over the drive. The bay is
-// always outside the actual opening, even on a short tapered shed.
-export function headlight(b: Block, a: V[], c: V[], bay: number) {
-  const { site, work, crown, garden, publicHall } = b
-  const { g, p, fine, ice, copper, eaves, rock, cheek, chalk, accent, paper } = site
-  const t = g.g
-  const width = Math.hypot(...sub(a[2], c[2])),
-    depth = Math.hypot(...sub(a[2], a[3]))
-  const q: [V, V, V, V] = [a[2], c[2], c[3], a[3]]
-  const raised = crown || (width > 12.722 && depth > 2.21)
-  if (width < 5.724 || depth < 1.74 || !raised) {
-    if (fine) g.sheet(tile.rib, work ? 0x777e7a : 0xb9b7ad, q, Y)
-    else t.face(q, work ? p.frame : rock, Y)
+// Every drive has two solid, level end plates. Keep at least the outer
+// fifth of the span intact for the paired optical mounts. A cut through
+// the middle exposes the machinery without raising the flight datum.
+export function headlight(r: Workshop, x: number, z: number, width: number,
+  depth: number, sill: number, h: number, bay: number) {
+  const { site, t, at, u, v, p, ice, copper, lod, fine, block, jacket, ink, alloy } = r
+  const a=width/2, d=depth/2
+  const cut=Math.min(.312,d*.211,a*.112)
+  const P=(dx:number,dz:number,y=h) => at(x+dx,y,z+dz)
+  const ring=(y:number)=>[
+    P(-a+cut,-d,y),P(a-cut,-d,y),P(a,cut-d,y),P(a,d-cut,y),
+    P(a-cut,d,y),P(cut-a,d,y),P(-a,d-cut,y),P(-a,cut-d,y),
+  ]
+  const upper=ring(h), low=ring(sill-.044)
+  const end=ice ? p.frame : copper ? site.cheek : site.style.pier
+  const air=ice ? site.chalk : copper ? soot : jacket
+  for(let i=0;i<8;i++){
+    const j=(i+1)%8
+    const n:V = i===0 ? [-v[0],0,-v[2]] : i===4 ? v : i<4 ? u : [-u[0],0,-u[2]]
+    t.face([low[i],low[j],upper[j],upper[i]],i%2 ? alloy : i===4 ? p.frame : end,n)
+  }
+  const q=a*(ice?.473:copper?.548:.514)
+  const k=d*(ice?.561:copper?.717:.667)
+  const cap=(l:number,w:number,b:number,f:number,y:number)=>[P(l,b,y),P(w,b,y),P(w,f,y),P(l,f,y)]
+  t.face([upper[0],P(-q,-d),P(-q,d),upper[5],upper[6],upper[7]],bay%2 ? air : ink,Y)
+  t.face([P(q,-d),upper[1],upper[2],upper[3],upper[4],P(q,d)],bay%2 ? ink : air,Y)
+  t.face(cap(-q,q,-d,-k,h),air,Y)
+  t.face(cap(-q,q,k,d,h),air,Y)
+  if (!lod) {
+    t.face(cap(-q,q,-k,k,h),seal,Y)
     return
   }
-  const drive = (bay + site.index) % 2 === 0
-  const shed = work || b.shaft || (copper && !garden)
-  const dark = work ? p.frame : rock
-  const l = drive ? 0.167 : 0.063,
-    r = drive ? 0.943 : 0.817
-  const cut = Math.min(0.592, depth * 0.138)
-  const at = rebate(
-    t,
-    q,
-    [dark, drive ? cheek : accent, ice ? chalk : rock, drive ? accent : cheek],
-    eaves,
-    cut,
-    l,
-    r,
-    0.143,
-    0.866,
-  )
-  if (shed) {
-    t.face(panel(at, 0, 1, 0, 1, cut), eaves, Y)
-    // Inclined louvres stand within the cowl, leaving a free gap on the
-    // discharge side. The transverse angle bars tie into both end returns.
-    const n = fine ? Math.min(11, Math.ceil(depth / 0.456)) : 3
-    for (let j = 0; j < n; j++)
-      t.face(
-        panel(at, 0, 1, (j + 0.074) / n, (j + 0.698) / n, cut * 0.162, cut * 0.695),
-        j === 0 ? p.rib : cheek,
-        Y,
-      )
-    if (fine)
-      for (const u of [0.129, 0.851])
-        t.beam(p.rib, at(u, -0.021, 0.122), at(u, 1.021, 0.122), 0.124, 0.15)
-  } else {
-    louvers(t, at, cut, garden && depth > 2.8 ? 2 : 1, ice, p.glass, ice ? chalk : cheek)
-    const n = fine ? Math.min(9, Math.ceil(width / 3.98)) : 2
-    for (let j = 1; j < n; j++) {
-      const u = j / n
-      t.face(panel(at, u - 0.104 / width, u + 0.104 / width, 0, 1, 0.052), p.rib, Y)
-      if (fine) t.beam(p.frame, at(u, 0, 0.146), at(u, 1, 0.146), 0.225, 0.142)
-    }
+
+  const floor=h-Math.min(.528,depth*.144,(h-sill)*.359)
+  const lip=cap(-q,q,-k,k,h), inner=cap(-q,q,-k,k,floor)
+  const normals:V[]=[v,[-u[0],0,-u[2]],[-v[0],0,-v[2]],u]
+  for(let i=0;i<4;i++){
+    const j=(i+1)%4
+    t.face([lip[i],lip[j],inner[j],inner[i]],i%2 ? soot : alloy,normals[i])
   }
-  if (!fine) return
-  const runs = Math.max(1, Math.min(5, Math.floor(width / 5.17)))
-  const pipe = metal.turned(copper ? 0xa48052 : 0x92a09a)
-  t.pipe(pipe, at(-0.023, 0.109, cut * 0.226), at(1.027, 0.109, cut * 0.226), 0.039, 6)
-  for (let j = 0; j < runs; j++) {
-    const u = (j + 0.5) / runs
-    t.beam(eaves, at(u, 0.066, 0.076), at(u, 0.299, 0.076), 0.081, 0.115)
-    if (garden || publicHall) {
-      const v = cut * 0.227
-      t.beam(eaves, at(u, 0.851, v), at(u, 1.008, v), 0.088, 0.417)
-      t.beam(
-        paper,
-        at(u - 0.391 / width, 0.844, v - 0.037),
-        at(u + 0.391 / width, 0.844, v - 0.037),
-        0.039,
-        0.129,
-      )
+  t.face(inner,seal,Y)
+  if(ice) {
+    // Flush removable heater cassettes with a single exposed return slot.
+    const n=Math.min(fine?6:3,Math.max(2,Math.ceil(q/1.72)))
+    for(let i=0;i<n;i++){
+      const w=q*2/n
+      block(i===0 ? ink : p.rib,x-q+(i+.5)*w,z-k*.159,w*.867,k*1.442,floor-.023,h-.049)
     }
+    if(fine)block(site.accent,x,z+k*.798,q*1.916,k*.159,floor-.036,h-.076)
+  } else if(copper) {
+    // Sand trap. Stubby cross-blades sit below the replaceable leading edge.
+    const n=fine?Math.min(14,Math.ceil(q*1.684)):4
+    for(let i=0;i<n;i++) {
+      block(i===n-1 ? ink : p.rib,x+q*((i+.5)*2/n-1),z,q*.858/n,k*1.833,floor-.016,h-.083)
+    }
+  } else {
+    // Two drain channels down the long sides of a removable strainer.
+    for(const sign of sides)block(alloy,x,z+sign*k*.618,q*1.91,k*.272,floor-.02,h-.031)
+    if (fine) for (const sign of sides)
+      block(jacket,x+sign*q*.642,z,.114,k*1.784,floor-.06,h-.017)
   }
 }
 
-// Break the inclined screen into a top rain hood, a ribbon and a tray.
-// No duplicate panel behind the light. All three follow the same slope.
-export function leeward(b: Block, a: V[], c: V[], front: V) {
-  const { site, garden, work, crown } = b
-  const { p, ice, copper, g, fine } = site
-  const t = g.g
-  const glass = garden || ice || b.publicHall || b.housing
-  if (!(crown || fine || garden)) {
-    t.face([a[3], a[4], c[4], c[3]], glass ? p.glass : site.cheek, front)
-    return
-  }
-  const at = (u: number, s: number): V => {
-    const point = (q: V[], i: number) => q[3][i] + s * (q[4][i] - q[3][i])
-    const v = (i: number) => point(a, i) * (1 - u) + point(c, i) * u
-    return [v(0), v(1), v(2)]
-  }
-  const l = glass ? 0.157 : 0.298,
-    r = glass ? 0.876 : 0.72
-  t.face([a[3], c[3], at(1, l), at(0, l)], ice ? site.chalk : work ? p.rib : site.accent, front)
-  t.face([at(0, l), at(1, l), at(1, r), at(0, r)], glass ? p.glass : site.eaves, front)
-  t.face([at(0, r), at(1, r), c[4], a[4]], copper ? site.cheek : p.flank, front)
+// Louver cartridges sit above the low transfer plenum, on a vertical
+// face. Their casing returns into the wall behind, including at the ends.
+export function leeward(r: Workshop, x: number, z: number, w: number, sill: number, h: number) {
+  const { ice, copper, site, fine, panel, block, alloy, ink } = r
+  const height=h-sill
+  const l=w*.727
+  const y=sill+height*.183, top=h-height*.226
+  panel(tile.vent,ice?0x838b8f:copper?0x8a7462:0x687977,x,z+.059,l,y,top,.078)
+  block(ink,x,z+.072,l+.271,.228,top-.039,top+.107)
   if (!fine) return
-  const pull = (u: number, s: number): V => {
-    const q = at(u, s)
-    return [q[0] + front[0] * 0.044, q[1], q[2] + front[2] * 0.044]
-  }
-  t.beam(p.rib, pull(0.017, l), pull(0.983, l), 0.104, 0.131)
-  if (garden || b.publicHall) t.beam(site.paper, pull(0.066, r), pull(0.837, r), 0.067, 0.094)
-  else if (!glass)
-    for (const s of [0.431, 0.574]) t.beam(site.cheek, pull(0.036, s), pull(0.954, s), 0.104, 0.102)
+  const n=Math.min(7,Math.max(2,Math.ceil(l/(copper?2.65:3.79))))
+  for(let j=1;j<n;j++)block(alloy,x+l*(j/n-.5),z+.078,.115,.214,y-.061,top+.018)
+  if(ice)block(site.paper,x-.261*l,z+.193,l*.342,.067,top+.008,top+.072)
 }

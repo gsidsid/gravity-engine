@@ -3,7 +3,8 @@
 //! works can take a whole frontage, leaving shorter rows for neighbours.
 use super::super::{
     Plan, Stream, Theme, Town,
-    leases::{Library, StockPlan, let_frontage},
+    inner::{Street, View},
+    leases::{Fronts, Library, StockPlan, let_frontage},
     ramp,
 };
 use super::Block;
@@ -57,6 +58,8 @@ struct Letting<'a> {
     die: Stream,
     block: Block,
     history: [i32; 9],
+    fronts: Fronts,
+    street: Street,
     industry: i32,
     use_code: usize,
     pressure: f64,
@@ -70,9 +73,11 @@ impl Letting<'_> {
         depth: i32,
         target: i32,
         first: bool,
-        main: bool,
+        arm: u8,
         kind: usize,
+        view: &View,
     ) -> Option<StockPlan> {
+        let main = arm != 0;
         let mut mark = f64::NEG_INFINITY;
         let mut pick = None;
         // A factory line never becomes a row of random silos. Use whole
@@ -128,9 +133,15 @@ impl Letting<'_> {
             if main {
                 score += (h as f64 / 115.).min(2.) * (self.pressure - 0.18)
             }
+            if !self.fronts.available(model, arm) {
+                continue;
+            }
             if self.history.contains(&family) {
                 score -= 3.28
+            } else if self.fronts.already_here(model) {
+                score -= 2.63
             }
+            let score = view.bid(model, score, mark);
             if score > mark {
                 mark = score;
                 pick = Some(model)
@@ -148,8 +159,15 @@ impl Letting<'_> {
             (a, b, q.u as i32 - 9, q.v as i32 - 9)
         };
         let (start, mut line) = if corner { (15, 13) } else { (13, 15) };
+        let turn = match (corner, t > 0) {
+            (false, false) => 0,
+            (true, false) => 1,
+            (false, true) => 2,
+            (true, true) => 3,
+        };
         let mut course = 0;
         while back - line >= 36 {
+            let arm = Fronts::arm(course == 0, corner, s);
             let mut left = start;
             let mut deepest = 0;
             let mut target = if course == 0 && back - line >= 88 && self.die.word() % 3 != 0 {
@@ -161,13 +179,15 @@ impl Letting<'_> {
             while front - left >= 52 {
                 let reserved = anchor.filter(|_| course == 0 && left == start);
                 let Some(model) = reserved.or_else(|| {
+                    let view = self.street.view(left, line, s, t, turn);
                     self.choose(
                         front - left,
                         back - line,
                         target,
                         left == start,
-                        course == 0,
+                        arm,
                         kind,
+                        &view,
                     )
                 }) else {
                     break;
@@ -175,12 +195,14 @@ impl Letting<'_> {
                 let [u, v, _] = model.size;
                 let col = left + u;
                 let dep = line + v;
-                let (x, z, turn) = if corner {
-                    (dep * t, col * s, if t > 0 { 3 } else { 1 })
+                let (x, z) = if corner {
+                    (dep * t, col * s)
                 } else {
-                    (col * s, dep * t, if t > 0 { 2 } else { 0 })
+                    (col * s, dep * t)
                 };
                 let_frontage(self.town, self.block.fit, model, x, z, turn);
+                self.street.record(model, x, z, turn);
+                self.fronts.record(model, arm);
                 self.history.rotate_right(1);
                 self.history[0] = model.family;
                 deepest = deepest.max(v * 2);
@@ -203,7 +225,10 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
     let q = b.fit.lot;
     let mut district = Stream(b.district);
     let mut die = Stream(b.seed);
-    let value = 1. - ramp(14500., 50300., b.reach);
+    let value = 1. - match plan.theme {
+        Theme::Alpine => ramp(11500., 29500., b.reach),
+        _ => ramp(13500., 36900., b.reach),
+    };
     let pressure =
         (value + if b.front { 0.17 } else { 0. } + district.range(-0.22, 0.15)).clamp(0., 1.);
     let express = b.front && pressure > 0.57;
@@ -233,12 +258,15 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
         66. + 147. * pressure + die.range(0., 35.)
     };
     let initial = town.capital.frontage.len();
+    let street = Street::new(town, b.fit, lib, b.district);
     let mut agent = Letting {
         town,
         book,
         die,
         block: b,
         history: [-1; 9],
+        fronts: Fronts::new(),
+        street,
         industry,
         use_code,
         pressure,

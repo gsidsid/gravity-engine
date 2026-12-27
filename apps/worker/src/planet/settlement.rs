@@ -437,6 +437,7 @@ struct GravingDock {
     depth: f64,
     wing: f64,
     end: f64,
+    leaves: u8,
 }
 
 #[derive(Deserialize)]
@@ -581,6 +582,18 @@ impl Airfield {
                     end,
                     dock.roof + 17.,
                 ]);
+                // The third retracting leaf rides above the concrete cap.
+                // Only the strip from the sill to the last guide is higher.
+                // The two lanes retain their full vertical clearance.
+                if dock.leaves == 3 {
+                    solids.push([
+                        dock.x,
+                        dock.z + s * (dock.v + 25.),
+                        dock.wing - 68.,
+                        25.,
+                        dock.roof + 23.,
+                    ]);
+                }
                 // The projector housings above the end bearings have
                 // individual footprints and leave the full throat clear.
                 for k in [-1., 1.] {
