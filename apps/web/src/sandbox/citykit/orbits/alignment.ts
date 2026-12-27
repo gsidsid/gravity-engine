@@ -236,6 +236,44 @@ function elevation(land:District,nodes:Node[],grade:number){
   return {marks:p,length}
 }
 
+/** A straight reach can fall over the centre of a protected avenue.
+ * Shift its free portion towards a nearby return, using a pair of
+ * tangential reversals. Leave the fixed ramps and 160 m beyond their
+ * tangents alone. Re-run the complete grade and clearance survey. */
+export function moveReach(land:District,loop:Loop,start:number,gap:number,hand:number):Loop|undefined{
+  const {marks,length,joints}=loop
+  const separation=(a:number,b:number)=>{
+    const q=Math.abs(a-b)
+    return Math.min(q,length-q)
+  }
+  let center=0,width=0
+  for(const f of [.5,.32,.68]){
+    const s=(start+f*gap)%length
+    let room=Math.min(825,gap*.63)
+    for(const a of marks)if(a.junction)room=Math.min(room,separation(a.station,s)-160)
+    if(room>width){center=s;width=room}
+  }
+  if(width<318)return
+  const tangent=marks.reduce((a,b)=>separation(a.station,center)<separation(b.station,center)?a:b)
+  const drift=Math.min(44,width*.066)*hand
+  let grade=.097
+  const line=marks.map((a,i):Node=>{
+    if(Math.abs(marks[(i+1)%marks.length].y-a.y)>.09701*a.length)grade=.112
+    const d=separation(a.station,center)
+    if(d>=width)return {x:a.x,z:a.z,t:a.t,junction:a.junction,cover:a.cover}
+    const h=drift*.5*(1+Math.cos(pi*d/width))
+    return {x:a.x-tangent.dz*h,z:a.z+tangent.dx*h}
+  })
+  const points:Node[]=[]
+  for(const [i,a] of line.entries()){
+    const b=line[(i+1)%line.length]
+    points.push(a)
+    if(distance(a,b)>124.0001)points.push(between(a,b,.5))
+  }
+  const route=elevation(land,points,grade)
+  if(route.marks&&route.length)return {marks:route.marks,length:route.length,joints}
+}
+
 export function alignment(city:Capital,land:District,outer:boolean,shared?:ReadonlySet<number>,shift=0):Loop|undefined {
   const region=city.gate?.[6]??1
   const target=(outer?[16400,17400,17700][region]:[12200,12600,12800][region])+shift

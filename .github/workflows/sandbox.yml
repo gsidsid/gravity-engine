@@ -1,4 +1,4 @@
-name: Capital parapet study
+name: Capital phase study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -25,22 +31,47 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Survey the three gates
+      - name: Read flight worker
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52082892120
+          name: capital-worker
+          path: apps/web/src/pkg
+      - name: Regrade
         if: success() || failure()
         shell: bash
         run: |
-          node apps/web/scripts/terminal-clearance.mjs --write
-          node apps/web/scripts/terminal-clearance.mjs --check
-      - name: Shape checks
+          node tools/capital/orbits/network.mjs "$MISSION" live globe json | tee network.txt
+          node tools/capital/orbits/extent.mjs live.json | tee extent.txt
+          node tools/capital/orbits/supports.mjs "$MISSION" saved globe | tee supports.txt
+          node tools/capital/stackskin/rhythm.mjs live.json |tee rhythm.txt
+      - name: Lifts
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/harbours/smith.mjs | tee smith.txt
+          if [ "$MISSION" = "spaceport" ];then node tools/capital/orbits/lifts.mjs|tee lifts.txt; fi
+      - name: Entrances
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = "snowport" ]; then node tools/capital/tenants/terminals.mjs|tee terminals.txt;fi
+      - name: Contact
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/orbits/contact.mjs "$MISSION" saved globe |tee contact.txt
+          node tools/capital/orbits/interchange.mjs live.json |tee motions.txt
+          node tools/capital/orbits/seam.mjs "$MISSION" saved globe | tee seam.txt
+      - name: Types
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = "dustport" ]; then apps/web/node_modules/.bin/tsc --noEmit -p apps/web |tee types.txt; fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: parapet
+          name: phase-${{ matrix.mission }}
           retention-days: 2
           path: |
-            apps/web/src/sandbox/urban/admiralty/headroom.json
-            smith.txt
+            *.txt

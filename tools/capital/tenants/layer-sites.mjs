@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {library,root} from '../terrace/load.mjs'
 const {initSync,site_plan}=await import(new URL('../pkg/gravity.js',root))
-const {worldFor,siteFor}=await library('../simulation/worlds.ts')
+const {worldFor}=await library('../simulation/worlds.ts')
 const {streetPlan}=await library('projectors/plan.ts')
 const {lowerSeat}=await library('layers/lower.ts')
 const {roofPlan}=await library('../urban/roofs.ts')
@@ -18,7 +18,7 @@ initSync({module:readFileSync(new URL('../pkg/gravity_bg.wasm',root))})
 const mission=process.argv[2]
 const theme={snowport:'ice',spaceport:'alpine',dustport:'badlands'}[mission]
 assert(theme)
-const city=streetPlan(JSON.parse(site_plan(JSON.stringify(worldFor({mission,...siteFor(mission)})))).capital)
+const city=streetPlan(JSON.parse(site_plan(JSON.stringify(worldFor({mission})))).capital)
 const kit=inventory(theme),control={...kit,layers:{...kit.layers,programs:[]}}
 const [east,south]=city.gate??[0,0]
 const cos=[1,0,-1,0],sin=[0,1,0,-1]

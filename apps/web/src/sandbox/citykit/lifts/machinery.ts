@@ -112,7 +112,7 @@ export function crosshead(g:Works,theme:PortTheme,lod:number,service:boolean){
     q.box(black,[0,.013,2.352*s],[3.181,.471,.064])
     q.box(service?white:light,[0,.104,2.383*s],[service?1.242:.571,.136,.056])
     if(service){
-      q.loft(t.rib,[[-.242,1.498,.42,.194],[.242,1.498,.42,.194]],[0,-.684,z],side)
+      q.loft(t.rib,[[-.263,1.498,.42,.194],[.263,1.498,.42,.194]],[0,-.684,z],side)
       q.box(black,[0,-.699,s*2.236],[2.399,.48,.089])
       if(theme==='ice'){
         for(const a of pair)q.box(t.flank,[a*.741,-.668,s*2.296],[1.336,.419,.092])
@@ -178,7 +178,7 @@ export function receivingBay(g:Works,theme:PortTheme,lod:number,s:number){
   if(!lod)return
   q.box(black,[11.588,4.386,z],[.819,.171,3.259])
   q.box(white,[11.582,4.313,z],[.371,.086,2.872])
-  q.box(t.frame,[12.373,5.248,z],[3.244,.243,4.187])
+  q.box(t.frame,[12.459,5.248,z],[3.072,.243,4.187])
   q.box(seal,[12.394,5.359,z],[2.462,.204,3.554])
   for(let k=-2;k<=2;k++)q.box(t.flank,[12.408+.429*k,5.455,z],[.321,.167,3.301])
 }

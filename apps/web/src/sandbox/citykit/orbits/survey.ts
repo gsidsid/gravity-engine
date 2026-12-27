@@ -1,7 +1,7 @@
 import type { Capital, Range, Ward } from '../../urban/chart'
 import type { StationBox } from '../../simulation/sites'
 import type { Road } from '../../urban/motorways/section'
-import { alignment, between, exchange, type Junction, type Loop, type Mark } from './alignment.ts'
+import { alignment, between, exchange, moveReach, type Junction, type Loop, type Mark } from './alignment.ts'
 import { district, type District } from './land.ts'
 import { crossings, eccentricity, intermediate, stemAxes } from './seats.ts'
 
@@ -57,30 +57,49 @@ function structure(path:Loop,land:District) {
   return {...path,posts,spans,lamps}
 }
 
+function crossingGap(route:Orbit){
+  let start=0,length=0
+  for(const [i,p] of route.posts.entries()){
+    const next=route.posts[i+1]?.station??route.posts[0].station+route.length
+    const gap=next-p.station
+    if(gap>length){start=p.station;length=gap}
+  }
+  return {start,length}
+}
+
 function surveyBelt(city:Capital,land:District,outer:boolean,trunks?:ReadonlySet<number>){
-  let chosen:Orbit|undefined,score=Infinity,clearSpan=Infinity
+  let chosen:Orbit|undefined,score=Infinity
   // A long flight across an empty support aisle can often be avoided
   // by taking the adjacent bench. Retain the existing cuts, slope and
   // airfield checks on each proposal. Stop at the first well-supported
   // line with the common arterial whenever one is available.
-  for(const shift of [0,-640,765,345]){
-    // Only split the distance to the outer bench where all ordinary
-    // solutions would still need a very long unsupported crossing.
-    if(shift===345&&(!outer||!chosen||clearSpan<=1140))break
+  for(const shift of [0,-640,765]){
     const course=alignment(city,land,outer,trunks,shift)
     if(!course)continue
     const route=structure(course,land)
     if(!route.posts.length)continue
-    let longest=0
-    for(const [i,p] of route.posts.entries()){
-      const next=route.posts[i+1]?.station??route.posts[0].station+route.length
-      longest=Math.max(longest,next-p.station)
-    }
+    const longest=crossingGap(route).length
     const common=!outer||route.joints.some(g=>trunks?.has(g.road))
     const cost=Math.max(0,longest-1090)/125+(common?0:2)+
       Math.max(0,3-route.joints.length)*2-.12*Math.min(10,route.joints.length)
-    if(cost<score){score=cost;chosen=route;clearSpan=longest}
+    if(cost<score){score=cost;chosen=route}
     if(longest<=1090&&common&&route.joints.length>=3)break
+  }
+  if(chosen){
+    const gap=crossingGap(chosen)
+    if(gap.length>1090){
+      const original=chosen
+      let clear=gap.length
+      for(const hand of [-1,1,-.5,.5]){
+        const path=moveReach(land,original,gap.start,gap.length,hand)
+        if(!path)continue
+        const trial=structure(path,land)
+        if(!trial.posts.length)continue
+        const next=crossingGap(trial).length
+        if(next<clear){clear=next;chosen=trial}
+        if(clear<=1090)break
+      }
+    }
   }
   return chosen
 }
