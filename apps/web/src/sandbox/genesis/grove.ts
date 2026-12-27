@@ -159,7 +159,21 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
       if (moved) roots.update(table)
     },
     /** Only these are drawn, in this order. */
-    show(ids: readonly number[]) {
+    show(ids: readonly number[], planted?: ReadonlyMap<number, number>) {
+      // A herb cannot be felled. Use a negative tipping angle for the
+      // first frame it shares with its card, unchanged across slot moves.
+      if (planted) {
+        let moved = false
+        for (const id of ids) {
+          const slot = where.get(id), first = planted.get(id)
+          if (slot === undefined || first === undefined) continue
+          const k = (2 * slots + slot) * 4 + 3
+          if (table[k] === -1 - first) continue
+          table[k] = -1 - first
+          moved = true
+        }
+        if (moved) roots.update(table)
+      }
       list(ids)
     },
     /** Leaves drawn at the moment. */

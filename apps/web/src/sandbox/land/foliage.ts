@@ -69,12 +69,14 @@ uniform sampler2D relief,cover;
 uniform vec3 extent;
 attribute vec4 origin,detail;
 varying vec3 clump;
+varying vec2 cardCover;
 varying vec3 coordinates;
 varying vec3 hue;
 varying vec3 light,wood;
 uniform float layer;
 uniform vec2 direction;
 void main(){
+  cardCover=vec2(-1.,1.);
   float seed=detail.z, kind=detail.w;
   bool bankGrass=kind>7.5;
   clump=vec3(position.xy,bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.);
@@ -110,7 +112,7 @@ void main(){
     if(layer>1.5)height*=smoothstep(19.,47.,range);
 #endif
 
-    vec2 horizontal=v.xz/max(.00001,length(v.xz));
+    vec2 horizontal=dot(v.xz,v.xz)>.000001?normalize(v.xz):vec2(cos(rotation),sin(rotation));
     vec2 right=vec2(horizontal.y,-horizontal.x);
     float above=smoothstep(.5,.99,v.y);
     vec2 axis=right;
@@ -184,12 +186,15 @@ uniform sampler2D atlas,relief;
 uniform float layer;
 varying vec3 coordinates,hue,light,wood;
 varying vec3 clump;
+varying vec2 cardCover;
 void main(){
   vec3 color;
   {
     vec4 branch=texture2D(atlas,coordinates.xy);
     float threshold=mix(.492,.143,smoothstep(120.,1690.,coordinates.z));
-    if(layer<1.5)threshold=mix(1.28,threshold,smoothstep(24.,41.,coordinates.z));
+    // A grown plant with its own coverage interval must remain visible even
+    // at arm's length while its individual mesh is still on the way.
+    if(layer<1.5&&cardCover.x<0.)threshold=mix(1.28,threshold,smoothstep(24.,41.,coordinates.z));
 #ifdef WOODLAND
     // At a few pixels across, the grass mask stores area coverage in
     // its mipmaps. A leaf-scale threshold erased entire banks of blades.

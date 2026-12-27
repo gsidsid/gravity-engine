@@ -66,6 +66,7 @@ export const burden = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
       before('void main(){', pushed + 'varying vec3 ladenAt,ladenEye;\n'),
+      before('if(form.w>0.)grow=shown=1.;', 'if(!tall&&form.w<0.)shown*=plantArrival(-1.-form.w);\n  '),
       ['h*h*direction*bend;', 'h*h*(direction*bend+habit.z*airPush((world*vec4(p,1.)).xyz,origin.w,seed));'],
       ['  pLocal=p;', '  pLocal=p;ladenAt=(world*vec4(p,1.)).xyz;ladenEye=eye;'],
     ]),
@@ -564,9 +565,24 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
       hue=kindSere(kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33)),kind,seed);
       wood=kindBark[kindAt(kind)]*.78;
     }`],
-      // Shrubs get a card, and smaller plants are not seen from this far.
-      ['float breadth=kind<2.5?.647:kind<3.5?.784:1.63;', 'if(genes&&!tree_){float to=kindSeen(kind,origin.w);height*=origin.w<.6?0.:smoothstep(.75*to,to,range);}float breadth=genes?2.*habit.x:kind<2.5?.647:kind<3.5?.784:1.63;'],
-      ['hue=leafTint(kind,seed);', 'hue=genes?kindSere(kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7)),kind,seed):leafTint(kind,seed);'],
+      // The same record owns both the close plant and the far card. The
+      // size stays fixed. Only pixels belonging to a live mesh transfer.
+      ['float breadth=kind<2.5?.647:kind<3.5?.784:1.63;', `if(genes&&!tree_){
+      float to=kindSeen(kind,origin.w),close_=1.-smoothstep(.75*to,to,range);
+      float arrived=plot.y>2.5?plantArrival(plot.x+65536.*(plot.y-3.)):step(1.5,plot.y);
+      cardCover=vec2(arrived*close_,max(close_,plantCover(kind,origin.w,range)));
+      if(height<=0.||cardCover.y<=cardCover.x){gl_Position=vec4(2.,2.,2.,1.);return;}
+    }
+    float breadth=genes?2.*habit.x:kind<2.5?.647:kind<3.5?.784:1.63;`],
+      before('vec2 lean=.094*vec2(seed-.5,fract(seed*23.21)-.5);',
+        'if(genes&&!tree_)bend+=habit.z*vertical*vertical*airPush((world*vec4(p,1.)).xyz,origin.w,seed);\n    '),
+      ['hue=leafTint(kind,seed);', `hue=leafTint(kind,seed);
+    if(genes&&!tree_){
+      // The same measured leaf pigment and seasonal variation as organTint.
+      vec3 mean=kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));
+      hue=kindSere(.84*mix(vec3(dot(mean,vec3(.25,.6,.15))),mean,.82),kind,seed);
+      ladenAt=(world*vec4(p,1.)).xyz;
+    }`],
       ['wood=barkTint(kind);', 'wood=genes?kindBark[kindAt(kind)]:barkTint(kind);'],
       ['vec2(kind,floor(4.*variety))', 'vec2(genes?4.:kind,floor(4.*variety))'],
       ['float H=layer<.5&&range>32.?origin.w:0.;', `float H=layer<.5&&range>(plot.y<.5?0.:plot.y>1.5?${handover.near[0].toFixed(1)}:crownKind.y<-.5?${handover.open[0].toFixed(1)}:${handover.far[0].toFixed(1)})?height:0.;`],
@@ -613,6 +629,17 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     fragmentSource: splice(fragmentSource.slice(0, from) + crown + fragmentSource.slice(to), [
       ['varying vec3 lookAt;\n', 'varying vec3 lookAt;varying float crownTree;\n'],
       ['if(crownForm.z>1.5){pose();', 'if(crownTree>.5){pose();'],
+      before('vec4 branch=texture2D(atlas,coordinates.xy);', `if(cardCover.x>=0.){
+      float sample_=grainAt(gl_FragCoord.xy);
+      if(sample_<cardCover.x||sample_>=cardCover.y)discard;
+    }
+    `),
+      before('color=albedo*lit*(.581+.789*detail.r);', `if(cardCover.x>=0.){
+      // Match the dimmer understory pigment on individually lit organs.
+      gTone=albedo*(.62+.74*detail.r)*.56;
+      if(laden.x+laden.y>.002&&snowPlant(ladenAt,gN,leaf,.4,.6*sat(1.-gAo),gTone,gRough,gN)>.6)gKind=1.;
+    }
+    `),
     ]),
   }
 })

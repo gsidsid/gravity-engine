@@ -18,7 +18,8 @@ import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
 import { stock, stocked } from '../genesis/stock'
 import { company, drought, shading } from './company'
-import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
+import { grown as genes, like, natives, wooded } from '../genesis/natives'
+import { shrubReach } from '../genesis/kinds'
 import { leaves as foliage } from '../genesis/leafview'
 import { barkless, sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
@@ -34,7 +35,7 @@ import { airflowOf, airUniforms } from '../particles/airflow'
 import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
 import { advance, finish } from '../view/slices'
-import { seen as outputLens } from '../view/detail'
+import { grain, seen as outputLens } from '../view/detail'
 import type { refine } from './detail'
 import { alive, elevation as heightOf, floored, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
@@ -267,7 +268,7 @@ export function* stands(
         ...(traits ? ['trait'] : []),
         ...(normals ? ['treeNormal'] : []),
       ],
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own ? [...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own ? ['detailGrain', 'plantFrame', ...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
       samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots'] : lively ? ['crownTone', 'crownShape'] : [])],
     })
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
@@ -393,7 +394,7 @@ export function* stands(
     const mat = new ShaderMaterial(name, scene, change(source), {
       ...common,
       attributes,
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...canopyUniforms, ...airUniforms],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', ...canopyUniforms, ...airUniforms],
       samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
     })
     mat.setTexture('cover', cover).setVector3('extent', sheet).setFloat('layer', 6)
@@ -496,6 +497,7 @@ export function* stands(
     for (const plot of [close20, close55]) if (plot) plot.lean(poses)
   }
   const last: [number, number, number, number | null] = [0, 0, 0, null]
+  let planted = new Map<number, number>()
   if (hire) (window as unknown as { __grove: unknown }).__grove = hire.stats
   // Trees that arrive together are taken up together.
   let due = 0
@@ -536,7 +538,9 @@ export function* stands(
           continue
         }
         if (hire && kind >= genes) {
-          if (far < seen(kind, tall) ** 2) herbs.push({ id, record: p.trees, at: i, far })
+          // The selection centre moves on an 8 m grid. Bring in the next
+          // strip before a root crosses the shader's fade interval.
+          if (far < (shrubReach(kind, tall) + 8) ** 2) herbs.push({ id, record: p.trees, at: i, far })
           continue
         }
         const bucket = trees[like(kind)]
@@ -552,7 +556,7 @@ export function* stands(
     }
     if (close20 && close55) {
       /** The nearest in full, the rest in fewer quads. */
-      const share = (list: Near[], fine: Plot, coarse: Plot, to: number, slots: number) => {
+      const share = (list: Near[], fine: Plot, coarse: Plot, to: number, slots: number, small = false) => {
         list.sort((a, b) => a.far - b.far)
         const first = list.filter((n) => n.far < to * to).slice(0, slots)
         fine.want(first)
@@ -560,16 +564,22 @@ export function* stands(
         const other = list.filter((n) => !full.has(n.id))
         coarse.want(other)
         const live = other.filter((n) => coarse.has(n.id)).map((n) => n.id)
-        fine.show([...full])
-        coarse.show(live)
-        return new Set([...full, ...live])
+        const ids = [...full, ...live]
+        if (small) {
+          const frame = scene.getFrameId()
+          planted = new Map(ids.map((id) => [id, planted.get(id) ?? frame]))
+        }
+        fine.show([...full], small ? planted : undefined)
+        coarse.show(live, small ? planted : undefined)
+        return new Set(ids)
       }
       const grown = share(near, close20, close55, 22, slots.trees)
-      if (wild) wild.close(grown)
+      if (herb10 && herb40)
+        for (const id of share(herbs, herb10, herb40, 12, slots.herbs, true)) grown.add(id)
+      if (wild) wild.close(grown, planted)
       else for (const n of near)
         if (!grown.has(n.id) && !down.has(n.id) && natives[n.record[n.at + 7]].form === 'boughs')
           for (let k = 0; k < 8; k++) trees[like(n.record[n.at + 7])].push(n.record[n.at + k])
-      if (herb10 && herb40) share(herbs, herb10, herb40, 12, slots.herbs)
     }
     timber.forEach((draw, i) => draw([trees[i]]))
   }
@@ -609,6 +619,7 @@ export function* stands(
         close20?.show([])
         close55?.show([])
         wild?.close([])
+        planted.clear()
         herb10?.show([])
         herb40?.show([])
         shelf?.show([], x, y, z, () => 0)
@@ -784,13 +795,16 @@ export function* stands(
       for (const mat of windy) airflowOf(scene).bind(mat)
       for (const mat of dusted) canopyOf(scene).bind(mat)
       for (const mat of laden) {
+        mat.setFloat('detailGrain', grain()).setFloat('plantFrame', scene.getFrameId())
         canopyOf(scene).bind(mat)
         airflowOf(scene).bind(mat)
       }
       approaches(x, y, z)
       ground(x, y, z)
-      wild?.update(x, y, z, lens.getDirection(ahead), cone)
       if (close) gather(x, y, z)
+      // Upload the list of live replacements in the same frame as the
+      // close meshes, including removals when leaving the ground.
+      wild?.update(x, y, z, lens.getDirection(ahead), cone)
       turf?.update(x, y, z, outputLens().pixel)
       if (!branches || !grass || !clumps) return
       const i = Math.round(x / 77),

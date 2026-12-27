@@ -4,6 +4,8 @@ import { child, smooth, type P } from './exact.ts'
 import { palette } from './grow.ts'
 import { edgeOf, leafletOf, outline, wilts } from './leaf.ts'
 import { grown, natives, organs, spread } from './natives.ts'
+import { fading, grain } from '../view/detail.ts'
+import { forms } from '../view/forms.ts'
 
 // The table of kinds for shaders: colours and shapes from the genes, by the
 // species number of a plant record. Functions of the number only, so near
@@ -13,6 +15,12 @@ const float = (v: number) => {
   const s = (Math.round(v * 1e4) / 1e4).toString()
   return /[.e]/.test(s) ? s : s + '.'
 }
+// A zoomed-in observer can resolve a plant further off. Keep at least the
+// existing view of its own branches. The close grove holds roots to 47 m.
+const branchPixels = forms.shrub.forms[0].until
+export const shrubReach = (species: number, height: number) =>
+  Math.min(47, Math.max(16, height * Math.max(1, 2 * spread[species]) *
+    Math.max(45, 1 / (branchPixels * grain()))))
 const array = (type: string, name: string, rows: number[][]) =>
   `const ${type} ${name}[${rows.length}]=${type}[${rows.length}](${rows.map((r) => (r.length > 1 ? `${type}(${r.map(float).join(',')})` : float(r[0]))).join(',')});\n`
 const inks = natives.map((s) => palette(s.genome, child(s.key, 998)))
@@ -145,7 +153,17 @@ vec3 kindSere(vec3 hue,float species,float seed){float turn_=kindTurn(species,se
 /** Drawn as a tree, with a crown of its own. */
 bool kindTree(float species,float height){return kindGrown(species)?kindForm[kindAt(species)].w>.5:species<3.5&&height>=4.5;}
 /** How far off a smaller plant is drawn from its own shape. */
-float kindSeen(float species,float height){return clamp(45.*height*max(1.,2.*kindForm[kindAt(species)].x),16.,47.);}
+uniform float detailGrain,plantFrame;
+float plantArrival(float first){return smoothstep(0.,10.,plantFrame-first);}
+float plantSpan(float species,float height){return height*max(1.,2.*kindForm[kindAt(species)].x);}
+float kindSeen(float species,float height){
+  float scale=detailGrain>0.?max(45.,1./(${float(branchPixels)}*detailGrain)):45.;
+  return clamp(scale*plantSpan(species,height),16.,47.);
+}
+float plantCover(float species,float height,float d){
+  float px=plantSpan(species,height)/max(.000001,detailGrain*d);
+  return smoothstep(${float(forms.shrub.forms[1].until)},${float(fading.from)},px);
+}
 bool kindBroad(float species){return species>2.5&&!(kindGrown(species)&&(${natives
     .map((s, i) => (i >= grown && s.leaf === organs.needles ? `kindAt(species)==${i}` : ''))
     .filter(Boolean)

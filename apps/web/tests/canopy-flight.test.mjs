@@ -7,6 +7,8 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { firstHabits, habits, levels, most, pack } from '../src/sandbox/genesis/far.ts'
 import { across, burden, crowns, limbs } from '../src/sandbox/genesis/farview.ts'
 import { natives } from '../src/sandbox/genesis/natives.ts'
+import { shrubReach } from '../src/sandbox/genesis/kinds.ts'
+import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
 import { order } from '../src/sandbox/genesis/order.ts'
 import { depth, side } from '../src/sandbox/genesis/sprigs.ts'
 import { sprays } from '../src/sandbox/genesis/spray.ts'
@@ -208,4 +210,64 @@ test('near slots change with the draw list, skipping obsolete replies and sharin
   assert.equal(writes, 2)
   assert.equal(pending.length, 0)
   assert.ok(!plot.has(3) && !plot.has(4))
+})
+
+test('a small shrub keeps its full card until live branches share the same arrival frame', (t) => {
+  const { engine, scene, mesh, material, texture } = chart(t)
+  const original = globalThis.Worker
+  globalThis.Worker = class { postMessage() {} terminate() {} }
+  const heath = natives.findIndex((s) => s.id === 'heath')
+  const record = new Float32Array([2, 0, 0, 0.42, 0, 0, 0.11, heath])
+  const cards = woods(scene, [{ x: 0, z: 0, yMin: 0, yMax: 1, trees: record }], mesh, material, () => material, world)
+  const branches = new Mesh('Heath', scene)
+  let ready
+  const plot = grove(scene, branches, material, 2, 4, false, world, {
+    ask(o, done) { ready = () => done({ ...o, data: new ArrayBuffer(4 * 28), quads: 1, reach: 0.2 }) },
+  })
+  t.after(() => {
+    cards.dispose()
+    plot.dispose()
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  let uploads = 0, table
+  texture.get('roots').update = (data) => { table = data.slice(); uploads++ }
+  const flags = new Uint16Array(across * 2)
+  engine.updateTextureData = (tex, data, x, y) => {
+    if (tex === texture.get('plots').getInternalTexture()) flags.set(data, (y * across + x) * 2)
+  }
+  const face = () => cards.update(0, 0.8, 0, { x: 1, y: 0, z: 0 }, 0.8)
+  const near = [{ id: 0, record, at: 0, far: 2 }]
+  plot.want(near)
+  face()
+  assert.equal(mesh.forcedInstanceCount, 1)
+  assert.equal(flags[1], 0)
+  ready()
+  assert.equal(plot.has(0), false, 'a pending response cannot retire the only visible shape')
+  plot.want(near)
+  const first = 70000, arrived = new Map([[0, first]])
+  plot.show([0], arrived)
+  cards.close([0], arrived)
+  face()
+  assert.ok(branches.isEnabled())
+  assert.equal(table[2 * 2 * 4 + 3], -1 - first)
+  assert.equal(flags[0] + 65536 * (flags[1] - 3), first)
+  const count = uploads
+  plot.show([0], arrived)
+  assert.equal(uploads, count, 'the shader can advance without per-frame root uploads')
+  cards.close([])
+  plot.show([])
+  face()
+  assert.equal(flags[0] + flags[1], 0)
+  assert.equal(branches.isEnabled(), false)
+})
+
+test('zoom admits more distant branches without going beyond the close grove', (t) => {
+  const prior = seen(), heath = natives.findIndex((s) => s.id === 'heath')
+  t.after(() => adopt(prior))
+  look(1.1, 720)
+  const ordinary = shrubReach(heath, 0.42)
+  look(0.16, 1080)
+  assert.ok(ordinary >= 16 && shrubReach(heath, 0.42) > ordinary)
+  assert.equal(shrubReach(heath, 1.6), 47)
 })

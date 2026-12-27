@@ -445,14 +445,22 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       changed = false
     },
     /** Close meshes that are live, not merely wanted or being grown. */
-    close(ids: Iterable<number>) {
+    close(ids: Iterable<number>, planted?: ReadonlyMap<number, number>) {
       const next = new Set(ids)
       for (const id of grown) if (!next.has(id)) {
+        const i = first[Math.floor(id / 65536)] + (id % 65536)
+        if (plot[2 * i + 1] >= 3) mark(id, 0, 0)
         if (!branches.has(id)) mark(id, 1, 0)
         changed = true
       }
       for (const id of next) if (!grown.has(id)) {
-        if (!branches.has(id)) mark(id, 1, 2)
+        const frame = planted?.get(id)
+        if (frame !== undefined) {
+          // Only trees have a body slot. On smaller plants these two
+          // unsigned shorts carry the frame the individual first appeared.
+          mark(id, 0, frame & 65535)
+          mark(id, 1, 3 + (frame >>> 16))
+        } else if (!branches.has(id)) mark(id, 1, 2)
         changed = true
       }
       grown = next
