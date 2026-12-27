@@ -3,7 +3,7 @@ import { metal } from '../../port/metalwork'
 import { cast, intake, jamb, lamp, legend, pad, rooms, screw, slab, weld } from '../fabric/armour'
 import { returnWall } from './reveal'
 import { lining, pilaster } from './tracery'
-import { paint } from './sill'
+import { alpineTransit } from './alpineTransit'
 
 const trachyte=metal.grit(0x78847f)
 const copper=metal.turned(0xaf8050)
@@ -13,7 +13,6 @@ const glass=metal.glass(0x183339)
 const blackout=metal.elastic(0x0e1619)
 const stone=metal.ceramic(0xc4c3ab)
 const dark=metal.grit(0x414b4d)
-const grip=metal.asphalt(0x3a3f43)
 
 // The free end of the baggage bridge doubles as a pressure dock. The
 // umbilical retracts flush with the local railhead and leaves two return
@@ -79,7 +78,7 @@ export function headshunt(d:Yard){
 const gasket=metal.elastic(0x262c2e)
 
 // Two widely separated tracks under a single bridge. Heavy equipment
-// rides the rear track. The near track has two blue baggage tractors
+// rides the rear track. The near track has a crew shuttle
 // coupled to sealed bins. The door hardware registers with the curb.
 export function baggage(d:Yard){
   const {mid,box,t,fine}=d
@@ -127,9 +126,5 @@ export function baggage(d:Yard){
       }
     }
   }
-  for(let i=0;i<8;i++){
-    const x=1295+i*89
-    paint(d,grip,x,191.29,-692,87.62,43.7)
-    paint(d,stone,x,191.32,-692,44.58,2.14)
-  }
+  alpineTransit(d)
 }

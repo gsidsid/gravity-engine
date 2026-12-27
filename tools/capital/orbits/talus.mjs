@@ -1,16 +1,19 @@
 // After contours.mjs snowport and contours.mjs snowport regional.
 // Retain all lower streets, concrete, launch works and non-ward lots.
+// 'corridors' uses the bare ledger for a new pre-reservation. Apartments
+// are negotiable, but active roads, launch strips and pads are fixed.
 import {readFileSync} from 'node:fs'
 import {library,root} from '../terrace/load.mjs'
 const {address,building}=await library('../urban/chart.ts')
 const json=p=>JSON.parse(readFileSync(p))
 const contracts=json(new URL('urban/admiralty/anchorages.json',root)).ice
 const plans=[]
+const corridors=process.argv.includes('corridors')
+const inland=process.argv.includes('inland')
 for(const [dir,file] of [['surveys','live'],['regional','alternate']]){
-  const plan=json(dir+'/snowport.json')
+  const plan=json((process.env.LEDGER||'.')+'/'+dir+'/snowport.json')
   plans.push(plan)
-  if(process.argv.includes('lower'))continue
-  const city=json(file+'.json').capital
+  if(corridors||process.argv.includes('lower'))continue
   const [x,z,y,_,C,S]=plan.gate
   const rounded=a=>a.map(x=>Math.round(100*x)).join('/')
   const count=new Map()
@@ -19,6 +22,8 @@ for(const [dir,file] of [['surveys','live'],['regional','alternate']]){
     const i=plan.mass.findIndex(a=>a.every((v,j)=>Math.abs(p[j]-v)<.007))
     if(i>=0)plan.mass.splice(i,1)
   }
+  if(inland)continue
+  const city=json(file+'.json').capital
   function remove([a,b,u,v,base,h,c,s]){
     const e=(a-x)*C-(b-z)*S,f=(a-x)*S+(b-z)*C
     remember([e,f,Math.abs(s)*u+Math.abs(c)*v,Math.abs(c)*u+Math.abs(s)*v,base-y,base+h-y])
@@ -38,8 +43,9 @@ for(const [dir,file] of [['surveys','live'],['regional','alternate']]){
   })
   console.log(dir,'removed',before-plan.mass.length,'ward volumes')
 }
-const all=plans.flatMap(p=>p.mass),roads=plans.flatMap(p=>p.streets),pads=plans.flatMap(p=>p.pads)
-const pitch=12,x0=-2748,z0=-2640,w=235,h=180
+const all=corridors?[]:plans.flatMap(p=>p.mass),roads=plans.flatMap(p=>p.streets),pads=plans.flatMap(p=>p.pads)
+const pitch=12,x0=inland?-1920:corridors?-2400:-2748,z0=inland?-2304:corridors?-2328:-2640
+const w=inland?180:corridors?140:235,h=inland?128:corridors?174:180
 const grid=Array.from({length:h},()=>Array(w).fill('.'))
 const height=(p,x,z)=>p.profile[Math.round((z+4200)/24)][Math.round((x+3960)/24)]
 function mark(l,r,b,f,call){
@@ -59,6 +65,23 @@ for(const [a,b,c,d,r] of roads){
   })
 }
 for(const [x,z,r] of pads)mark(x-r-26,x+r+26,z-r-26,z+r+26,()=>'P')
+if(corridors||inland){
+  // Each line is one 12 m north/south interval. Directly list the
+  // usable east/west extents to allow a fault to follow a diagonal.
+  let previous=''
+  for(let j=0;j<h;j++){
+    const row=grid[j],runs=[]
+    let a=-1
+    for(let i=0;i<=w;i++){
+      if(row[i]==='.'){if(a<0)a=i;continue}
+      if(a>=0&&i-a>=5)runs.push([x0+a*pitch,x0+i*pitch].join('..'))
+      a=-1
+    }
+    if(previous!==runs.join(' '))console.log('z',z0+j*pitch,runs.join(' '))
+    previous=runs.join(' ')
+  }
+  if(!inland)console.log('pads',JSON.stringify(pads.filter(([x,z,r])=>x-r< -640&&z-r< -130)))
+}
 const levels=Array(w).fill(0),options=[]
 for(let j=0;j<h;j++){
   const stack=[]
@@ -87,10 +110,12 @@ for(const q of options.sort((a,b)=>b.score-a.score)){
   }
   console.log(l,r,b,f,low,high)
   selected.push(q)
-  if(selected.length>=64)break
+  if(selected.length>=(corridors?105:64))break
 }
+if(!corridors&&!inland){
 console.log('near west pillar')
 for(const [x,z,u,v,l,t] of all)if(x+u> -2200&&x-u< -1700&&z+v> -1600&&z-v< -1030)
   console.log('block',x,z,u,v,l,t)
 for(const [a,b,c,d,r,g,t] of roads)if(Math.max(a,c)>-2200&&Math.min(a,c)<-1700&&
   Math.max(b,d)>-1600&&Math.min(b,d)<-1030)console.log('road',a,b,c,d,r,g,t)
+}
