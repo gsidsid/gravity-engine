@@ -58,6 +58,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const count=houses.length+(city.frontage?.length??0)
   const mass:Prototype[]=[]
   const horizon:Prototype[]=[]
+  const ranges:number[]=[]
   const roofBook: (Study|undefined)[]=[]
   const asset=(f:number,k:number,lod:number)=>streets.part(
     lod?'street wall '+f+'/'+k+'/'+lod:'profile '+f+'/'+k,g=>{
@@ -97,6 +98,9 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         const landmark=f>=9&&f<=15||f>=46&&f<=51||construction||!!hallFor(f,k)
         if(construction)profiles[type]=constructionProfile(f)
         if(sky&&!landmark)roofBook[type]=roofStudy(f,k,width,depth,h)
+        // A twenty metre house becomes a handful of pixels well
+        // before a terminal or a tower on the same street does.
+        ranges[type]=Math.min(7300,Math.max(2380,39*Math.max(h,width*2,depth*2)))
         mass[type]=asset(f,k,0)
         horizon[type]=landmark?mass[type]:
           streets.part('distant '+f+'/'+k,g=>silhouette(g,theme,f,k,width,depth,h,profiles[type]=[],sky?.paper))
@@ -141,16 +145,20 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const traffic=yield* carriageways(root,city,theme,hardware,streets,masks)
   const signs=yield* beacons(root,streets,frontage,theme)
   const media=yield* cityMedia(root.getScene(),root,skylineLots,theme,city,hardware.material,halls.sites)
-  const near=(i:number,distance:number)=>{
-    const [,,,,h,f]=address(city,i),k=templates[i]&3
+  const near=(i:number,h:number,f:number,distance:number,visible:boolean,projected:number)=>{
+    const k=templates[i]&3
+    const priority=visible ? projected : distance+197
+    const close=visible?projected:distance
     const use=(level:number)=>{
       const mesh=asset(f,k,level)
-      if(!streets.request(mesh,distance+(level===2?3:0)))return false
+      // A missed asset stays on its survey drawing. Queue the final
+      // visible one before intermediate drawings on the far side.
+      if(!streets.request(mesh,priority+(level===2?0:23)))return false
       streets.add(mesh,stakes,i*16)
       return true
     }
     const commission=f>=9&&f<=15&&!hallFor(f,k)
-    return (distance<(commission?260:Math.max(96,h*.47))&&use(2))||(!commission&&use(1))
+    return (close<(commission?260:Math.max(96,h*.47))&&use(2))||(!commission&&use(1))
   }
   function roads(eye:Eye,spansHere:readonly number[]){
     for(const i of spansHere){
@@ -188,6 +196,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     streetLife.begin()
     signs.begin()
     const vicinity=sectors.visible(eye,streets)
+    const zoom=streets.magnification
+    const focus=Math.min(4850,1640*zoom)
     for(const sector of vicinity)for(const i of sector.streets){
       const [x,z,u,v,y,d,c,s,start,count,use]=wards[i]
       const r2=(x-eye.x)**2+(z-eye.z)**2
@@ -195,7 +205,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       if(r2>440**2&&!streets.visible(x,y+(high-d)*.5,z,Math.sqrt(u*u+v*v+((high+d)*.5)**2)))continue
       const plaza=plazas.at.get(wards[i])
       if(plaza)project(plaza,Math.hypot(Math.max(0,Math.sqrt(r2)-58),Math.max(0,y-eye.y,eye.y-plaza.y)))
-      if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>7300**2){
+      const range2=r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2
+      if(range2>7300**2){
         streets.add(horizonBase,datum,i*16)
         for(let j=start;j<start+count;j++)if(!plaza||!retired(plaza,j))streets.add(horizon[templates[j]],stakes,j*16)
         continue
@@ -207,17 +218,28 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         streetLife.visit(i,eye)
         signs.visit(i,eye)
       }
+      const projectedRange=Math.max(0,Math.sqrt(range2)-u-v)/zoom
       for(let j=start;j<start+count;j++){
         if(plaza&&retired(plaza,j))continue
-        if(r2<1640**2){
-          const p=j*16,[,,u,v,h]=address(city,j)
+        const type=templates[j]
+        if(projectedRange>ranges[type]){
+          streets.add(horizon[type],stakes,j*16)
+          continue
+        }
+        if(r2<focus*focus){
+          const p=j*16,[,,u,v,h,f]=address(city,j)
           const a=eye.x-stakes[p+12],b=eye.z-stakes[p+14],level=eye.y-stakes[p+13]
           const dx=Math.max(0,Math.abs(stakes[p]*a+stakes[p+2]*b)-u)
           const dz=Math.max(0,Math.abs(stakes[p+8]*a+stakes[p+10]*b)-v)
           const dist=Math.hypot(dx,dz,Math.max(0,level-h,-level))
-          if(dist<Math.min(954,396+2.4*h)&&near(j,dist))continue
+          const visible=streets.inView(stakes[p+12],stakes[p+13],stakes[p+14],u,h,v,stakes[p],stakes[p+8],dist)
+          // Nearby off-camera structures still cast onto the street and
+          // contribute light in the windows and reflective metal.
+          if(!visible&&dist>278)continue
+          const apparent=visible?dist/zoom:dist
+          if(apparent<Math.min(954,396+2.4*h)&&near(j,h,f,dist,visible,apparent))continue
         }
-        streets.add(mass[templates[j]],stakes,j*16)
+        streets.add(mass[type],stakes,j*16)
       }
     }
     streetLife.draw()

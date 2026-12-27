@@ -2,6 +2,7 @@ import { shopSign } from '../citykit/tenants/streets'
 import { profile, silhouette } from './promenade/profiles'
 import { population } from '../citykit/population/index'
 import { occupy } from '../citykit/population/place'
+import { serviceLayers, layerSeats, roofCircuit } from '../citykit/layers'
 import { frontage, receiving } from './promenade/access'
 import { neighbors, porches } from './promenade/porches'
 import { equipment } from './promenade/equipment'
@@ -200,8 +201,10 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
   const addresses = districts(theme, entries)
   const porchesByUse = porches(theme, entries)
   const courts = population(theme, entries)
+  const layers = serviceLayers(theme, entries)
   return {
     theme,
+    layers,
     courts,
     roofs,
     plant: equipment(roofs),
@@ -272,7 +275,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
       // Keep the equipment inside the signed building height. The pad
       // survey additionally guarantees open sky for the access clearance.
       const key = seed ^ ((j - start) * 1973) ^ (Math.floor(y / 24) * 23) ^ (socket++ * 6731)
-      const run = choose(kit.plant, key, (r) => r.u <= half && r.v <= deep && y + r.height <= height)
+      const run = roofCircuit(kit.layers, kit.plant, w, j, half, deep, height - y, key, seats)
       if (!run) continue
       const t = (turn + angle) % 4
       const cx = x + cos[turn] * dx + sin[turn] * dz
@@ -537,6 +540,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
       }
     }
   occupy(kit.theme, w, kit.courts, lots, shoulder, cross, seats, ground)
+  layerSeats(kit.layers, w, lots, shoulder, cross, seats, ground)
   return seats
 }
 

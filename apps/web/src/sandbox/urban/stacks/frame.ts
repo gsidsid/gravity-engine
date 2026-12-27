@@ -1,4 +1,5 @@
 import { section } from './windows'
+import { courses } from '../../citykit/stackskin/cladding'
 import { type PlanPoint, mitredPlan, shoulderNormals } from '../../citykit/stackskin/returns'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
@@ -18,14 +19,11 @@ export function address(g: Works, theme: PortTheme, index: number, lod: number) 
   const p = stock[theme],
     ice = theme === 'ice',
     copper = theme === 'badlands'
-  const rock = metal.grit(ice ? 0xb7bbbe : copper ? 0x92705b : 0xb0b0a3)
-  const cheek = metal.grit(ice ? 0x7c898c : copper ? 0x705446 : 0x768181)
   const deck = ice ? metal.grit(0x78868d) : copper ? metal.grit(0x755343) : slate
   const eaves = metal.carbon(ice ? 0x3d434c : copper ? 0x483534 : 0x343e40)
-  const accent = copper ? metal.amber(0xb87333) : ice ? metal.enamel(0x9c5630) : metal.enamel(0x416e62)
-  const chalk = ice ? metal.grit(0xd0ceca) : copper ? metal.grit(0xb79368) : metal.ceramic(0xdbd9ca)
   const paper = metal.optic(ice ? 0xf2bc79 : copper ? 0xffa35c : 0x8ecdd1)
   const style = section(theme, plan.name)
+  const facade = courses(theme, style.use)
   // The opening shader reads paint as the slab behind the light, including
   // at subpixel scale. Give the residential ribbon a weathered zinc reveal.
   if (style.walk) style.frame = ice ? 0x929ea9 : copper ? 0x92746a : 0x83918b
@@ -45,12 +43,13 @@ export function address(g: Works, theme: PortTheme, index: number, lod: number) 
     copper,
     lod,
     fine: lod === 2,
-    rock,
-    cheek,
+    facade,
+    rock: facade.rock,
+    cheek: facade.cheek,
     deck,
     eaves,
-    accent,
-    chalk,
+    accent: facade.accent,
+    chalk: facade.chalk,
     paper,
     base: masses[0][1],
   }

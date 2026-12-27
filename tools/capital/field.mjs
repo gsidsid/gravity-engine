@@ -9,6 +9,7 @@ import {mkdirSync,readFileSync,writeFileSync,existsSync} from 'node:fs'
 import {resolve} from 'node:path'
 const root=fileURLToPath(new URL('../../apps/web',import.meta.url))
 const [mission='dustport',folder='test']=process.argv.slice(2)
+const {liftLens,liftViews}=process.env.LIFTS?await import('./liftviews.mjs'):{}
 const tag=mission==='dustport'?'badlands':mission==='snowport'?'ice':'alpine'
 const site=JSON.parse(readFileSync('plans/atlas11-'+mission+'.json')).site.capital
 const [east,south,deck,,c,s]=site.gate
@@ -30,6 +31,8 @@ function motorway(r){
 }
 const pick=site.motorways.filter(a=>a[0][4]===2&&a[0][1]-site.wards[a[0][3]-1][4]>54).sort((a,b)=>Math.hypot(a[0][0],a[0][2])-Math.hypot(b[0][0],b[0][2]))[0]
 const plans=[
+ gate('estuary',[1260,1038,3870],[40,153,-343],.701),
+ gate('lowline',[-413,-281,1285],[-548,-282,-530],.816),
  gate('district',[643,625,1895],[1,278,20],.834),
  gate('apron',[168,214,763],[58,74,85],.936),
  gate('command',[108,93,546],[-66,114,78],.672),
@@ -56,6 +59,13 @@ try {
  server=await createServer({root,cacheDir:resolve('.cache'),server:{fs:{allow:[resolve('../..')]},port:0,strictPort:false,host:'127.0.0.1',hmr:false,watch:null},logLevel:'error',
  plugins:[{name:'city-review',enforce:'pre',transform(src,id){
  if(id.endsWith('/sandbox/view/reveal.ts'))return src.replace('fail(e)',"console.error('REVEAL',e.stack||e);globalThis.__failure=String(e);fail(e)")
+ if(liftLens&&id.endsWith('/sandbox/urban/motorways.ts')) {
+   const marker='const links = interchange(paths,chunks,registration)'
+   if(!src.includes(marker)||!src.includes('const cars = moving(time, eye)'))throw Error('Traffic anchors changed')
+   return "import {stop as reviewStop} from '../citykit/lifts/ride.ts'\n"+src.replace(marker,marker+
+     '\n globalThis.__liftLens=(cam,time)=>('+liftLens.toString()+')(cam,time,paths,links,chunks,reviewStop)\n'
+   ).replace('const cars = moving(time, eye)','globalThis.__liftTime=time;const cars = moving(time, eye)')
+ }
  if(id.endsWith('/sandbox/urban/media.ts'))return src.replace('const plazas=city?projectors(city,theme):[]',`const plazas=city?projectors(city,theme):[]
  globalThis.__reviewPrints=sites.flatMap(({lot})=>(posters[lot[8]]??[]).map(slot=>({lot,slot})))
  `)
@@ -90,7 +100,7 @@ try {
  log('camera anchored')
  return src.replace('const eye=V.TransformCoordinates',`const frameView=globalThis.__cityReview
  if(frameView&&sample.air?.environment){
-   const {at,from,fov}=frameView
+   const {at,from,fov}=frameView.lift&&globalThis.__liftLens?globalThis.__liftLens(frameView,t+rested):frameView
    const [a,b]=sample.air.environment.offset_m??[0,0]
    const vec=([x,y,z])=>{
      if(!frameView.metric||!globalThis.__cityRoot)return new V(x-a,y-altitude-foot,z-b)
@@ -110,6 +120,7 @@ try {
    if(globalThis.__citySave){
      globalThis.__citySave=false
      globalThis.__currentCam=[eye.x-gx,eye.y+altitude+foot,eye.z-gz]
+     globalThis.__liftSaved=globalThis.__liftProof&&{...globalThis.__liftProof}
      globalThis.__cityFile=canvas.toDataURL('image/jpeg',.961)
    }
  }`)
@@ -119,8 +130,10 @@ try {
  browser=await chromium.launch({channel:'chromium',headless:true,timeout:120000,args:[...(software?['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--no-sandbox']:[]),'--disable-gpu-watchdog','--mute-audio','--disable-background-networking','--disable-extensions','--no-first-run','--disable-component-update','--disable-sync']})
  const page=await browser.newPage({viewport:{width:W,height:H},deviceScaleFactor:1})
  page.setDefaultTimeout(240000)
- page.on('console',e=>{if(e.type()==='error'||/WebGL|GPU|error/i.test(e.text()))log(e.type(),e.text().slice(0,e.text().includes('REVEAL')?975:230))})
- page.on('pageerror',e=>log('ERROR',e.stack?.slice(0,465)))
+ let compilation=''
+ page.on('console',e=>{if(e.type()==='error'&&/SHADER ERROR|Offending line|Unable to compile effect/i.test(e.text()))compilation=e.text().slice(0,440);if(e.type()==='error'||/WebGL|GPU|error/i.test(e.text()))log(e.type(),e.text().slice(0,e.text().includes('REVEAL')?975:230))})
+ let failed=''
+ page.on('pageerror',e=>{failed=String(e);log('ERROR',failed.slice(0,600),e.stack?.slice(0,650))})
  page.on('response',e=>{if(e.status()>=400)log('HTTP',e.status(),e.url().slice(0,170))})
  await page.addInitScript(cam=>{globalThis.__cityReview=cam},list[0])
  await page.goto(server.resolvedUrls.local[0]+'sandbox.html?flight='+mission+(process.env.QUERY||''),{waitUntil:'domcontentloaded'})
@@ -129,6 +142,9 @@ try {
  let ready=false
  for(let n=0;n<140;n++){
   const data=await summary()
+  if(compilation)throw Error(compilation)
+  if(failed&&!data[0])throw Error(failed)
+  if(!data[0]&&n>=16)throw Error('Missing renderer '+JSON.stringify(data))
   if(n%6===0)log('stream',JSON.stringify(data))
   if(data[6]?.includes('no spaceport'))throw Error('Flight requires matching world definitions and worker')
   if(await page.evaluate(()=>globalThis.__failure)){log('failure',await page.evaluate(()=>globalThis.__failure));break}
@@ -144,23 +160,31 @@ try {
    const w=c.wards[r[0][3]-1]
    const shots=globalThis.__reviewPrints??[]
    const prints=[shots.find(a=>a.slot[3]>a.slot[4]),shots.find(a=>a.slot[3]<a.slot[4])].filter(Boolean)
+   let lifts
+   try{lifts=globalThis.__liftLens?.(null,globalThis.__liftTime??0)}catch(e){console.error('LIFT PROBE',e.message)}
    return {gate:c.gate,wards:c.wards.length,r,w,plazas:globalThis.__actualPlazas,
+     lifts,
      halls:globalThis.__actualHalls,works:globalThis.__worksAt(),prints}
  })
  if(anchors) {
   log('placements',JSON.stringify([anchors.wards,anchors.gate,anchors.r[0],anchors.plazas.map(p=>[p.id,p.x,p.y,p.z])]))
   writeFileSync(folder+'/anchors.json',JSON.stringify(anchors))
+  if(liftViews&&anchors.lifts){
+    if(process.env.LIFTS==='only')list=[]
+    list.push(...liftViews(anchors))
+  }
   if(process.env.TOUR){
     if(process.env.TOUR==='only')list=[]
     list.push(...tour(anchors))
   }
   if(process.env.PLAZAS) {
     if(process.env.PLAZAS==='only')list=[]
+    const metricPoint=(...args)=>({...point(...args),metric:true})
     for(const {x,y,z,s,c,height,id,base} of anchors.plazas) {
       const at=(a,b,h)=>[x+a*c+h*s,b,z-a*s+h*c]
-      list.push({...point(id,at(-51,y+.535*height,668),at(0,y+.407*height,0),1.03),wait:54})
-      list.push({...point(id+'-works',at(-10,y+56,169),at(1,base+54,0),.966),wait:31})
-      list.push({...point(id+'-ring',at(3,base+24.7,43),at(36,base+25.02,20),.909),wait:24})
+      list.push({...metricPoint(id,at(-37,y+.578*height,547),at(0,y+.452*height,0),1.106),wait:54})
+      list.push({...metricPoint(id+'-works',at(-10,y+56,169),at(1,base+54,0),.966),wait:31})
+      list.push({...metricPoint(id+'-ring',at(3,base+24.7,43),at(36,base+25.02,20),.909),wait:24})
     }
     const {r,w}=anchors, [x,y,z]=r[0]
     const at=(a,b,h)=>[x+a*w[6]+h*w[7],b,z-a*w[7]+h*w[6]]
@@ -168,7 +192,7 @@ try {
     list.push({...point('loading',at(36,w[4]+4,.9),at(6,w[4]+7,6),.964),wait:41})
   }
  }
- if((process.env.PLAZAS||process.env.TOUR)&&!anchors)throw Error('The game did not return a live city survey')
+ if((process.env.PLAZAS||process.env.TOUR||liftViews)&&!anchors)throw Error('The game did not return a live city survey')
  writeFileSync(folder+'/itinerary.json',JSON.stringify({mission,W,H,list},null,2))
  for (const cam of list){
    const n=await page.evaluate(v=>{globalThis.__cityReview=v;return globalThis.__cityN},cam)
@@ -181,6 +205,13 @@ try {
    const buffer=Buffer.from(out.split(',')[1],'base64')
    if(buffer.length<W*H*.015)throw Error('Capture is blank '+cam.name)
    writeFileSync(folder+'/'+cam.name+'.jpg',buffer)
+   if(cam.lift) {
+     const proof=await page.evaluate(()=>globalThis.__liftSaved)
+     log(cam.name,JSON.stringify(proof))
+     writeFileSync(folder+'/'+cam.name+'.json',JSON.stringify(proof,null,2))
+   }
    log(cam.name,'want',cam.from,'actual',await page.evaluate(()=>globalThis.__currentCam),'drawn',JSON.stringify(await summary()))
  }
+ if(compilation||failed)throw Error(compilation||failed)
+ if (liftViews&&!anchors?.lifts)throw Error('No lift camera available')
 } finally {await browser?.close();await server?.close()}

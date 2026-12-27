@@ -17,7 +17,8 @@ export function tour({halls,works,prints}){
     // Front three-quarter, then move through the glass to the clear
     // concourse beyond both the exhibition plinth and the instrument trays.
     shot(lot,name+'-terrace',[-x*.79,floor+clear*.89,z+1.52*x],[0,floor+.24*clear,0],.886)
-    shot(lot,name+'-gallery',[-x*.395,floor+4.4,z-4.6],[0,floor+6.03,0],.93,76)
+    const [sx,sy,sz,ax,ay,az,fov]=id===3?[-20.3,10.9,31.6,-.8,5.9,1.1,.93]:id===5?[21.7,9.8,41.9,1.3,6.4,.8,.82]:[-23.4,10.1,32.9,-1.4,6.6,.1,.93]
+    shot(lot,name+'-gallery',[sx,floor+sy,sz],[ax,floor+ay,az],fov,76)
     shot(lot,name+'-prospect',[x*.445,floor+4.73,-z+6],[-8,floor+7.8,z*.21],1.07,35)
   }
   for(const lot of works){

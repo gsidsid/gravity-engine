@@ -55,7 +55,7 @@ function fitted(f: Wall) {
   const { site, b } = f
   if (b.shaft || b.use === 'market') return site
   const program = b.housing ? 'flats' : b.work ? 'mill' : b.use === 'office' ? 'office' : 'court'
-  const g = occupied(site.g, site.theme, site.lod, site.index, program)
+  const g = occupied(site.g, site.theme, site.lod, site.index, program, site.facade)
   return { ...site, g }
 }
 function distant(
@@ -176,11 +176,15 @@ function surround(f: Wall) {
   g.g.face(quad(left, right, high, head), b.publicHall ? site.style.rail : edge, normal)
   const aperture = quad(left, right, sill, high)
   const glass = quad(a, c, sill, high, depth)
+  // Keep the window at its signed station. Fold the outer shoulder at
+  // exactly 45°, then return square to the pane over the remaining depth.
+  const neck = quad(a, c, sill, high, flare)
   const hints: V[] = [down, [-f.right[0], 0, -f.right[2]], Y, f.right]
   const bands = [eaves, cheek, p.rib, edge]
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4
-    g.g.face([aperture[i], glass[i], glass[j], aperture[j]], bands[i], hints[i])
+    g.g.face([aperture[i], neck[i], neck[j], aperture[j]], bands[i], hints[i])
+    g.g.face([neck[i], glass[i], glass[j], neck[j]], i === 2 ? edge : eaves, hints[i])
   }
   if (b.shaft && back) g.g.face(glass, p.glass, normal)
   else if (b.shaft && !front) g.sheet(id, 0x877f75, glass, normal)
