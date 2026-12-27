@@ -1,6 +1,6 @@
 import { type Yard, sides, ink, zinc, rib } from '../../urban/admiralty/works'
-import { pad, slab, jamb, intake, beacon, legend, weld } from '../fabric/armour'
-import { trench, nickel, cold, sodium, marine, chalk, rescue } from '../summits/section'
+import { pad, slab, intake, beacon, legend, weld } from '../fabric/armour'
+import { trench, nickel, cold, sodium, marine, rescue } from '../summits/section'
 import { tug, freight, fireCabinet } from './slipwayFleet'
 
 // Physical half-width, half-depth and crown above the slab. Bookings
@@ -8,7 +8,7 @@ import { tug, freight, fireCabinet } from './slipwayFleet'
 export const clearance = {
   fire:[8.7,9.5,10.44], freight:[10.86,24.4,15.28],
   tug:[9.67,22.4,8.837], tender:[10.68,23.9,10.664],
-  cooler:[10.94,19.2,13.267], press:[11.67,22.27,17.75], reel:[11.4,19.84,13.976]
+  cooler:[10.94,19.2,13.416], press:[11.67,22.27,17.75], reel:[11.4,19.84,13.976]
 } as const
 export type Fitting = keyof typeof clearance
 
@@ -24,8 +24,8 @@ export function station(d:Yard,x:number,y:number,z:number,s:number,kind:Fitting)
   else press(d,x,b,z,s)
 }
 
-// Paired cable drums under a grating. The three large longitudinal
-// castings carry both bearing axles. The brake drum clears the deck.
+// Paired cable drums held between long cheek castings. Both bearing
+// axles meet the same cheeks, leaving the brake drum clear of the deck.
 function winch(d:Yard,x:number,y:number,z:number) {
   const {t,box,mid,fine}=d
   const n=fine?20:mid?14:10
@@ -122,7 +122,7 @@ export function receiver(d:Yard,x:number,y:number,z:number,id:number) {
     t.pipe(d.lip,[a,y+6.391,q+.941],[a,y+6.391,q+3.427],3.317,n)
     t.pipe(rib,[a,y+6.391,q+3.22],[a,y+6.391,q+5.691],2.598,n)
     box(d.hull,a,y+6.391,q+5.732,2.773,.688,.394)
-    beacon(d,x+s*14.276,y+15.68,z-1.484,.528,s===1?1:1.334)
+    beacon(d,x+s*14.276,y+15.68,z-1.484,.437,s===1?1:1.334)
     if(!mid)continue
     for(const u of sides){
       const b=x+s*9.332+u*3.372

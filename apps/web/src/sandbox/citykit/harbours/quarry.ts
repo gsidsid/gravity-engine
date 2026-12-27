@@ -1,4 +1,5 @@
 import { type Book, type Volume, interval } from './plan'
+import { slipways } from './slipways'
 import { supports } from './piles'
 import { type Yard, ink, rib, sides, zinc } from '../../urban/admiralty/works'
 import { pad, slab, jamb, intake, legend, beacon, lamp, weld, rooms } from '../fabric/armour'
@@ -16,6 +17,7 @@ const berths=[-96,-229,-355]
 const bowls=[-244,-263,-231]
 const beds=[-340,-382,-332]
 export function quarry(book:Book){
+  slipways(book)
   book('halls',[...glacierBoxes()],glacier)
   book('cut face',[
     interval(-1940,-252,-1776,lip+6,-292,floor),

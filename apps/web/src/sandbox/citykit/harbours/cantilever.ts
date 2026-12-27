@@ -1,5 +1,5 @@
 import { metal } from '../../port/metalwork'
-import { type Yard, ink, rib, zinc, sides } from '../../urban/admiralty/works'
+import { type Yard, ink, zinc, sides } from '../../urban/admiralty/works'
 import { type Coating } from '../../vessel/geometry'
 import { pad, slab, jamb, weld, cast, beacon, intake, legend, lamp, rooms, screw } from '../fabric/armour'
 import { stack, pilaster, lining } from './tracery'

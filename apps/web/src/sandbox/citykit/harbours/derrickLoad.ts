@@ -16,7 +16,8 @@ export function loadBoxes() {
     interval(x+17,x+75,z+55,z+101,214,252),
   ]
   for(const u of sheaves)for(const v of falls){
-    out.push(interval(u-10,u+10,v-7,v+7,81,98))
+    // Include the two short ferrules just above each lower block.
+    out.push(interval(u-10,u+10,v-7,v+7,81,100.66))
     // Two separate falls. Collision never closes the space between
     // widely spaced blocks, including at the corners of the plate.
     for(const s of [-1,1]){

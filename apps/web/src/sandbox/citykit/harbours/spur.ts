@@ -1,7 +1,7 @@
 import type { Yard } from '../../urban/admiralty/works'
 import { ink, sides, rib, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
-import { pad, slab, jamb, beacon, cast, lamp, weld, legend, intake, screw } from '../fabric/armour'
+import { pad, slab, jamb, beacon, cast, lamp, weld, legend, intake } from '../fabric/armour'
 import { pilaster, lining, stack } from './tracery'
 import { type Book, interval } from './plan'
 import { supports } from './piles'

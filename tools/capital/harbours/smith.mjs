@@ -25,7 +25,7 @@ const label=p=>p.method+' '+p.low.map((v,i)=>((v+p.high[i])/2).toFixed(3)).join(
 const val=x=>+x.toFixed(4)
 
 function fail(...args){
-  if(errors++<32)console.log(...args)
+  if(errors++<500)console.log(...args)
   process.exitCode=1
 }
 function meets(a,b){
@@ -100,7 +100,7 @@ for(const lod of [0,1,2]) {
     b!==a&&b.high[1]>b.low[1]&&b.high[1]-slab<=a.low[1]&&a.low[1]+slab-b.high[1]<=.41&&
     [0,2].every(k=>a.low[k]>=b.low[k]&&a.high[k]<=b.high[k]))
   const loose=groups.filter(row=>!row.every(printed))
-  if(hits.length)fail(lod,'overlap',hits.length,hits.slice(0,64))
+  if(hits.length)fail(lod,'overlap',hits.length,hits.slice(0,135))
   if(loose.length)fail(lod,'detached',loose.length,loose.slice(0,50).map(group=>[group.length,label(group[0])]))
   const {pos:p,norm:n,idx,uv}=g,points=[],defects=new Set()
   for(let i=0;i<p.length/3;i++){
@@ -135,7 +135,7 @@ for(const lod of [0,1,2]) {
       outside++;defects.add('outside survey '+label(parts[at]))
     }
   }
-  if(defects.size)fail(lod,'geometry',defects.size,[...defects].slice(0,24))
+  if(defects.size)fail(lod,'geometry',defects.size,[...defects].slice(0,96))
   const panes=w.faces.filter(f=>glassWall(f.id))
   if(!lod)schedule=JSON.stringify(panes.map(f=>f.p))
   if(schedule!==JSON.stringify(panes.map(f=>f.p)))console.log(lod,'glazing schedule',panes.length)
