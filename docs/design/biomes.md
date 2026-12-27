@@ -71,9 +71,9 @@ The vertex attributes are `earth`, `state` and `burnt`. The surveys carry the sa
 | Savanna | 9% | Warm, wet part of the year | Red soil | Tall grass, single trees, groves | Thunder |
 | Dry woodland | 4% | Warm, more water than savanna | Red soil | Open crowns over grass | Thunder |
 | Tropical forest | 2% | Warm, moisture above 0.72 | Deep red clay | Closed crowns, several layers | Heavy rain |
-| Swamp | 3% | Still water in low ground, above 286 K | Dark water, mud, tussocks | Cypress and mangrove in groves, reeds, duckweed, lilies, dead wood | Rain, mist |
+| Swamp | 4% | Still water in low ground, above 286 K | Dark water, mud, tussocks | Cypress and mangrove in groves, reeds, duckweed, lilies, dead wood | Rain, mist |
 | Bog | 2% | The same, 279 to 286 K | Dark water, peat | Alder, reeds, sedge | Mist |
-| Lake | 4% | Still water deeper than 1.1 m | Open water | Reeds at the rim | As around it |
+| Lake | 3% | Still water deeper than 1.1 m | Open water | Reeds at the rim | As around it |
 | Semi-desert | 1% | Edge of the deserts | Gravel and sand | Shrubs far apart | Dust |
 | Stony desert | 20% | Dry | Gravel pavement, bare rock | Nearly none, a few in dry beds | Dust haze |
 | Sand sea | 6% | Dry provinces with sand | Dunes, ripples | None on dunes | Blown sand, dust haze |
