@@ -8,34 +8,12 @@ import { roads, mouth } from './road'
 import { type Footprint, setback } from './survey'
 import { course, lay } from './finish'
 import { service } from './utilities'
+import { mouths } from './loading'
+import { dropped } from './dropped'
+import { yards } from './yards'
 import type { PortTheme } from '../../berths/reserve'
 import type { Approach } from '../promenade/returns'
-
-// Set the dressed stone into the street mesh, including the line of
-// drainage and the ends of the path. Never float a second surface
-// over an existing floor. An installed court has already reserved the
-// complete route to the cross street or the outer walk (or both).
-function returnWalk(d:Inlay,p:Paint,dx:number,dz:number,sites:readonly Approach[]) {
-  for(const {pad,walk,utility} of sites){
-    if(pad.x*dx<=0 || pad.z*dz<=0)continue
-    const x=dx*pad.x, z=dz*pad.z, a=dx*walk.x,b=dz*walk.z
-    const tint=utility?mix(p.asphalt,p.paver,.39):mix(p.walk,p.trim,.25)
-    d.cut(octagon(x,z,pad.u,pad.v,1.34),mix(tint,p.shade,.45),finish.drainage)
-    d.cut(octagon(x,z,pad.u-.19,pad.v-.19,1.25),tint,finish.nonslip)
-    d.cut(octagon(a,b,walk.u,walk.v,.43),mix(tint,p.seam,.38),finish.nonslip)
-    d.cut(octagon(a,b,walk.u-.185,walk.v-.185,.31),tint,finish.nonslip)
-    const along=walk.u>walk.v
-    const stripe=(q:number,r:number):[number,number]=>along?[a+q,b+r]:[a+r,b+q]
-    const center=along?x-a:z-b
-    const width=(along?pad.u:pad.v)-1.33
-    d.stroke(stripe(center-width,1.138),stripe(center+width,1.138),.197,p.trim,course.stud)
-    // Recessed wayfinding lights mark only the two corners of a venue.
-    for(const k of hands) {
-      const at=center+width*k
-      d.stroke(stripe(at-k*1.18,1.138),stripe(at,1.138),.114,utility?p.caution:p.lamp,finish.guide)
-    }
-  }
-}
+import { returnWalk } from './gardens'
 
 // A foundation is shaded by its own building. Splitting at both edges of
 // the shaded band prevents a dark wash from spreading across an open court.
@@ -49,7 +27,8 @@ function foundations(d: Inlay, p: Paint, lots: Footprint[], tint: number) {
 function thresholds(d: Inlay, p: Paint, lots: Footprint[], street: number, cross: number, use: number) {
   const industrial = use === 3
   const width = industrial ? 4.61 : 3.16
-  for (const { x, z, u, v } of lots) {
+  for (const { x, z, u, v, access } of lots) {
+    if (access) continue
     const sill = z - v,
       flank = x - u
     // Serve the inward-facing bank first. Never send a path through a
@@ -234,10 +213,12 @@ function court(
       )
     }
   }
-  returnWalk(d,p,dx,dz,sites)
   apronJoints(d, p, street, end, phase)
   thresholds(d, p, leases, street, cross, use)
+  yards(d, p, dx, dz, lots, u, v)
+  returnWalk(g, d, p, dx, dz, sites)
   service(d, p, theme, dx * dz < 0, street, phase === 1)
+  const gaps = mouths(lots, dx, dz)
   if (link === 2) {
     const edge = u - 14.36 + (14.36 * (way - 5.72)) / (8.94 - 5.72)
     d.cut(
@@ -249,13 +230,14 @@ function court(
       p.asphalt,
       course.traffic,
     )
-    mouth(d, p, u, 1)
+    mouth(d, p, u, 1, gaps)
   }
-  kerb(g, d, p, dx, dz, u, link, phase)
-  lay(g, d, dx, dz, leases, u, v, link === 2)
+  if (gaps.length) dropped(g, d, p, dx, dz, u, link, phase, gaps)
+  else kerb(g, d, p, dx, dz, u, link, phase)
+  lay(g, d, dx, dz, leases, u, v, link === 2, theme === 'ice', theme === 'badlands')
 }
 
-function plaza(g: Works, p: Paint, u: number, v: number, lots: readonly Footprint[]) {
+function plaza(g: Works, p: Paint, u: number, v: number, lots: readonly Footprint[], theme: PortTheme) {
   const d = new Inlay(boundary(u, v), p.paver)
   foundations(d, p, [...lots], p.paver)
 
@@ -304,7 +286,7 @@ function plaza(g: Works, p: Paint, u: number, v: number, lots: readonly Footprin
     }
   }
   // A single ground contact field under the civic anchor.
-  lay(g, d, 1, 1, lots, u, v)
+  lay(g, d, 1, 1, lots, u, v, false, theme === 'ice', theme === 'badlands')
 }
 
 export function paving(
@@ -320,9 +302,9 @@ export function paving(
   sites: readonly Approach[] = [],
 ) {
   const p = palette(theme)
-  if (civic) return plaza(g, p, u, v, lots)
+  if (civic) return plaza(g, p, u, v, lots, theme)
   const { street, cross } = setback(lots)
-  roads(g, p, u, v, mask, !!(seed & 2), street)
+  roads(g, p, u, v, mask, !!(seed & 2), street, lots)
   for (const hand of hands) {
     const link = (mask >> (hand < 0 ? 2 : 0)) & 3
     for (const side of hands)

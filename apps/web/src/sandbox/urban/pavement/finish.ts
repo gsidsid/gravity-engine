@@ -2,6 +2,7 @@ import { type Inlay, type Plan } from '../../frontage/inlay'
 import { finish } from '../../frontage/stock'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
+import { eaves } from './awning'
 import { fill } from './surface'
 import type { Footprint } from './survey'
 
@@ -44,12 +45,22 @@ export function lay(
   u = 0,
   v = 0,
   throat = false,
+  ice = false,
+  dry = false,
 ) {
-  for (const { points, color, treatment } of d.cells) {
+  const shelter = ice && leases ? eaves(g, leases, dx, dz) : undefined
+  // Use the same roughness for each pour of the walking course. The three
+  // aggregate finishes identify the actual joint pattern to both shaders.
+  // Non-city footways retain the standard .728 finish.
+  const paver: typeof metal.grit = (rgb = 0x909182) => [rgb, ice ? .793 : dry ? .778 : .753, 78]
+  for (const { points, color, treatment, bounds } of d.cells) {
+    const first = g.g.idx.length
     const shape: Plan[] = points.map(([x, z]) => [dx * x, dz * z])
-    const material = materials[treatment] ?? metal.grit
+    const material = leases && (treatment === finish.plate || treatment === finish.nonslip)
+      ? paver : materials[treatment] ?? metal.grit
     if (!leases || material === metal.optic) {
       fill(g, shape, color, material)
+      shelter?.(first, bounds)
       continue
     }
     const r = (color >> 16) & 255,
@@ -62,7 +73,13 @@ export function lay(
     // The flared road surface forwards the same de-icing flag as
     // the traffic lanes. The adjacent outdoor terrace can hold snow.
     if (throat && points.every(([x, z]) => z <= 8.94 + ((x - u) * (8.94 - 5.72)) / 14.36 + 0.0001))
-      g.heatedFloor(() => fill(g, shape, tint, material))
-    else fill(g, shape, tint, material)
+      g.heatedFloor(() => {
+        fill(g, shape, tint, material)
+        shelter?.(first, bounds)
+      })
+    else {
+      fill(g, shape, tint, material)
+      shelter?.(first, bounds)
+    }
   }
 }
