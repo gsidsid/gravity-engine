@@ -2,6 +2,7 @@ import { undercity,transferBounds } from './undercity.ts'
 import type { Range } from '../chart'
 import type { StationBox } from '../../simulation/sites'
 import foundations from './foundations.json' with { type: 'json' }
+import anchorages from './anchorages.json' with { type: 'json' }
 import headroom from './headroom.json' with { type: 'json' }
 import obstacles from './apron/clearance.json' with { type: 'json' }
 
@@ -19,7 +20,7 @@ export function validGate(gate:Gate){
 
 export function* gateBoxes(gate:Gate,range?:Range){
   const [x,z,y,rise,c,s,role]=gate
-  if(range&&Math.max(Math.abs(range.x-x),Math.abs(range.z-z))>range.radius+1080)return
+  if(range&&Math.max(Math.abs(range.x-x),Math.abs(range.z-z))>range.radius+2400)return
   const theme=climates[role]
   const point=(a:number,b:number,u:number,v:number,floor:number,top:number):StationBox=>
     [x+a*c+b*s,z-a*s+b*c,u,v,y+floor,top-floor,c,s]
@@ -35,6 +36,13 @@ export function* gateBoxes(gate:Gate,range?:Range){
   for(const [a,b,u,v,top]of headroom[theme]){
     const level=a < -336?west:a > 336?east:0
     yield {box:point(a,b,u,v,level,top)}
+  }
+  // Preserve the real clearances below carrier decks and inside the
+  // mountain, including the track bed below an entering ship.
+  for(const [a,b,u,v,low,high] of anchorages[theme]){
+    if(range&&(Math.abs(x+a*c+b*s-range.x)>range.radius+v ||
+        Math.abs(z-a*s+b*c-range.z)>range.radius+u))continue
+    yield {box:point(a,b,u,v,low,high)}
   }
   for(const [a,b,u,v,h]of obstacles)yield {box:point(a,b,u,v,0,h)}
   for (const part of undercity(theme)) {
