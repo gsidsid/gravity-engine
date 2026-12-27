@@ -179,23 +179,27 @@ for (const mission of ['forest', 'meadow', 'badlands'])
     assert.ok(landed >= 5, `${landed}`)
   })
 
-test('a new search goes on between the steps of a flight', async () => {
+test('a new search goes on between the steps of a flight', async (t) => {
   const setup = preset('forest')
   const world = worldFor(setup)
   const plant = (list) => port.onmessage({ data: { kind: 'trees', world, list } })
   const { list } = growth(world)
   const from = await reset(setup)
-  const [x0, z] = from.air.environment.offset_m
-  // A place where the ground alone would offer a landing among the trees.
-  let [x, bare, clear] = [x0]
-  for (let k = 1; k <= 12 && isDeepStrictEqual(bare, clear); k++) {
-    x = x0 + 200 * k
+  const [x0, z0] = from.air.environment.offset_m
+  // A place where the ground alone would offer a landing among the trees. It
+  // may lie anywhere around the start, because land and woods still change.
+  let [x, z, bare, clear] = [x0, z0]
+  for (let k = 0; k < 96 && isDeepStrictEqual(bare, clear); k++) {
+    const [away, turn] = [200 * (1 + Math.floor(k / 8)), (k % 8) * (Math.PI / 4)]
+    x = x0 + away * Math.cos(turn)
+    z = z0 + away * Math.sin(turn)
     await plant(list)
     clear = (await hover(from, x, z, 60)).haven
     await plant(new Float32Array())
     bare = (await hover(from, x, z, 60)).haven
   }
   assert.notDeepEqual(bare, clear)
+  t.diagnostic(`trees decide at ${Math.round(x - x0)}, ${Math.round(z - z0)} m from the start`)
   await plant(list)
   // The step does not wait for the answer. The old place stands until then.
   const step = async () => (await send({ kind: 'systems' }, 'tick')).tick.haven

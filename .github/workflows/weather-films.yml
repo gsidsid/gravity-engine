@@ -1,14 +1,5 @@
-# Films the weather acting on ports, ships, plants and water, for people who judge
-# the look: a clip and a row of stills for each scene. Start it by hand, or push
-# a branch that changes the scenes.
 name: Weather films
 on:
-  push:
-    branches: ['work/snow-*']
-    paths:
-      - apps/web/scripts/films.mjs
-      - apps/web/scripts/views/films.json
-      - .github/workflows/weather-films.yml
   workflow_dispatch:
     inputs:
       groups:

@@ -11,6 +11,7 @@ import { lampsGLSL } from './lamps'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
 import { iceLight } from '../sky/approach'
+import { film } from '../aloft/shader'
 import { cloudFace } from '../sky/cloudscape'
 
 const head = `
@@ -705,6 +706,30 @@ void main(){
   before*=smoothstep(.08,.6,length(ray)*.001);
   if(before<=0.)discard;
   outColor=vec4(adopt(sqrt(max(bank.rgb,vec3(0.))/body)),body*before);
+}`
+
+/** The planet over the drawn ground, where that gives way to it. Ships and other
+ * things that move keep their place before it. */
+export const landOverShader =
+  head +
+  response +
+  camera +
+  String.raw`
+layout(location=0) out vec4 outColor;
+uniform highp sampler2D depthMap;
+uniform sampler2D surfaceMeta,landLight;
+uniform mat4 landView;
+uniform vec3 landReach;
+${film}
+void main(){
+  ivec2 q=ivec2(gl_FragCoord.xy);
+  float z=texelFetch(depthMap,q,0).r;
+  if(z>=1.||int(texelFetch(surfaceMeta,q,0).a*255.+.5)>=8)discard;
+  vec3 ray=worldAt(vUV,metres(z))-observer[3].xyz;
+  float share=landReach.z*smoothstep(landReach.x,landReach.y,length(ray)*.001);
+  vec4 there=landView*vec4(ray,0.);
+  if(share<=.002||there.w<=0.)discard;
+  outColor=vec4(adopt(film(textureLod(landLight,there.xy/there.w*.5+.5,0.).rgb)),share);
 }`
 
 /** Temporal supersampling from the render size to the canvas size. */

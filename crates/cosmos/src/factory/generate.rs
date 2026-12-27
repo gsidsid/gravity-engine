@@ -2,7 +2,7 @@
 //! the file: nothing downstream knows who wrote it.
 use super::{
     AU_KM, BeltSettings, BodySettings, EARTH_KG, OrbitSettings, RingSettings, SUN_KG, Scale,
-    Settings, Star, StarSettings, chance,
+    Settings, Star, StarSettings, Stock, chance,
 };
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
@@ -71,6 +71,8 @@ impl Settings {
         // Any closer, and tides would tear them apart.
         au = au.max(clear_au).max(0.011 * made.mass_sun.cbrt());
         let count = dice.gen_range(4..=9);
+        // Some clouds had more carbon than oxygen.
+        let carbon = chance(seed, 0, "carbon").gen_bool(0.1);
         let mut planets: Vec<BodySettings> = vec![];
         let mut belts = vec![];
         let (mut giants, mut home) = (0, !wish.home);
@@ -139,6 +141,20 @@ impl Settings {
                 && chance(seed, 100 * (n + 1), "drift").gen_bool(0.3)
             {
                 planet.water = Some(between(&mut chance(seed, 100 * (n + 1), "sea"), 0.01, 0.4));
+            }
+            if !here && (0.1..2.5).contains(&mass_earth) {
+                let mut dice = chance(seed, 100 * (n + 1), "stock");
+                let boils = au < made.water_au[0];
+                planet.stock = match dice.gen_range(0..100) {
+                    // The whole system formed from the same cloud.
+                    _ if carbon && dice.gen_bool(0.7) => Some(Stock::Carbon),
+                    0..14 if mass_earth > 0.9 && !boils => Some(Stock::Hydrogen),
+                    14..26 => Some(Stock::Sulfur),
+                    26..36 if !icy => Some(Stock::Chlorine),
+                    36..48 if !boils => Some(Stock::Ammonia),
+                    48..62 if boils => Some(Stock::Steam),
+                    _ => None,
+                };
             }
             if here {
                 planet.orbit.eccentricity *= 0.3;
