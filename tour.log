@@ -1,0 +1,46 @@
+The hook for the sun found no place
+meadow&at=-47.272,133.6569,300 ready after 43.0 s
+meadow&at=-47.272,133.6569,300 world {"theme":"meadow","seed":2026,"port":false,"place":[-47272000,133656900],"globe":true}
+meadow&at=-47.272,133.6569,300 has no light map
+stones-lava stones {"tiles":153,"triangles":330491,"kept":436,"waiting":0,"wanted":0,"detail":1,"near":28,"drawn":0,"gravel":1,"inView":236521}
+stones-lava trees 14422 in all, cards drawn 621 in all, cards drawn  in all, cards drawn 2
+stones-lava median 119.5 ms, best 106.8 ms, load 34
+stones-lava-high stones {"tiles":93,"triangles":114350,"kept":356,"waiting":0,"wanted":0,"detail":1,"near":5,"drawn":0,"gravel":1,"inView":66710}
+stones-lava-high trees 14422 in all, cards drawn 618 in all, cards drawn  in all, cards drawn 2
+stones-lava-high median 121.8 ms, best 120.5 ms, load 28
+stones-lava-film stones {"tiles":153,"triangles":330491,"kept":436,"waiting":0,"wanted":0,"detail":1,"near":17,"drawn":0,"gravel":1,"inView":219398}
+stones-lava-film trees 14422 in all, cards drawn 622 in all, cards drawn  in all, cards drawn 2
+stones-lava-film filmed 16 steps of 1.5 m
+The hook for the sun found no place
+meadow&at=-56.7462,-10.3959,300 ready after 30.4 s
+meadow&at=-56.7462,-10.3959,300 world {"theme":"meadow","seed":2026,"port":false,"place":[-56746200,-10395900],"globe":true}
+meadow&at=-56.7462,-10.3959,300 has no light map
+stones-alpine stones {"tiles":147,"triangles":70201,"kept":416,"waiting":0,"wanted":0,"detail":1,"near":4,"drawn":0,"gravel":1,"inView":34557}
+stones-alpine trees 171752 in all, cards drawn 47074 in all, cards drawn  in all, cards drawn 2
+stones-alpine median 118.8 ms, best 117.0 ms, load 22
+stones-alpine-high stones {"tiles":111,"triangles":47509,"kept":364,"waiting":0,"wanted":0,"detail":1,"near":2,"drawn":0,"gravel":1,"inView":21915}
+stones-alpine-high trees 171752 in all, cards drawn 48934 in all, cards drawn  in all, cards drawn 2
+stones-alpine-high median 127.5 ms, best 124.3 ms, load 18
+stones-alpine-film stones {"tiles":144,"triangles":67766,"kept":416,"waiting":0,"wanted":0,"detail":1,"near":3,"drawn":0,"gravel":1,"inView":30115}
+stones-alpine-film trees 171752 in all, cards drawn 47066 in all, cards drawn  in all, cards drawn 2
+stones-alpine-film filmed 16 steps of 1.5 m
+The hook for the sun found no place
+meadow&at=28.4408,134.8758,300 ready after 25.2 s
+meadow&at=28.4408,134.8758,300 world {"theme":"meadow","seed":2026,"port":false,"place":[28440800,134875800],"globe":true}
+meadow&at=28.4408,134.8758,300 has no light map
+stones-desert stones {"tiles":138,"triangles":33652,"kept":436,"waiting":0,"wanted":0,"detail":1,"near":3,"drawn":0,"gravel":1,"inView":24073}
+stones-desert trees 17 in all, cards drawn 5 in all, cards drawn  in all, cards drawn 2
+stones-desert median 86.4 ms, best 81.4 ms, load 28
+stones-desert-high stones {"tiles":81,"triangles":9401,"kept":356,"waiting":0,"wanted":0,"detail":1,"near":0,"drawn":0,"gravel":1,"inView":4331}
+stones-desert-high trees 17 in all, cards drawn 5 in all, cards drawn  in all, cards drawn 2
+stones-desert-high median 95.2 ms, best 91.7 ms, load 24
+The hook for the sun found no place
+meadow&at=-39.7608,-62.2282,300 ready after 27.7 s
+meadow&at=-39.7608,-62.2282,300 world {"theme":"meadow","seed":2026,"port":false,"place":[-39760800,-62228200],"globe":true}
+meadow&at=-39.7608,-62.2282,300 has no light map
+stones-rock stones {"tiles":35,"triangles":3043,"kept":388,"waiting":0,"wanted":0,"detail":1,"near":0,"drawn":0,"gravel":1,"inView":1305}
+stones-rock trees 169115 in all, cards drawn 80011 in all, cards drawn  in all, cards drawn 2
+stones-rock median 117.0 ms, best 110.6 ms, load 18
+stones-rock-high stones {"tiles":36,"triangles":3271,"kept":376,"waiting":0,"wanted":0,"detail":1,"near":0,"drawn":0,"gravel":1,"inView":2066}
+stones-rock-high trees 169115 in all, cards drawn 79592 in all, cards drawn  in all, cards drawn 2
+stones-rock-high median 125.5 ms, best 118.7 ms, load 16
