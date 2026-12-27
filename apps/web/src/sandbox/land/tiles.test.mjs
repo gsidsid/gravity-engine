@@ -318,6 +318,41 @@ test('a delayed first turn retains both 2 m families at the approaching diagonal
   }
 })
 
+test('a banking descent holds the next 4 m and 2 m grids through a worker pause', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const floor = k => decode(packed[0], k, () => 0)
+  for (const metres of [4, 2]) {
+    const { tiles, eye, root, queue, answer } = replay(t, [], 'atlas', floor, undefined, () => .002)
+    const split = 180 + 128 * metres
+    const speed = 490, rate = .17
+    function bank(seconds) {
+      const a = rate * seconds
+      eye.set(20 + speed * Math.sin(a) / rate,
+        split + 160 - 16 * seconds - 44 * seconds ** 2,
+        32 + speed * (1 - Math.cos(a)) / rate)
+      root.position.copyFrom(eye).scaleInPlace(-1)
+      tiles.update(eye, new Vector3(speed * Math.cos(a), -16 - 88 * seconds, speed * Math.sin(a)))
+    }
+    for (let frame = 0; frame < 48; frame++) {
+      now += 16
+      bank(0)
+      for (const k of queue.slice()) answer(k)
+    }
+    // The last packet arrives a second before we cross the split.
+    // Extra samples must stay hidden until the normal close range.
+    for (let frame = 1; frame <= 40; frame++) {
+      now += 50
+      if (frame <= 14) for (const k of queue.slice(0, 3)) answer(k)
+      bank(frame / 20)
+      const s = tiles.stats
+      assert.ok(s.covered && s.gpuBytes <= 160 * 1024 * 1024)
+      if (frame <= 12) assert.ok(s.metres > metres, 'premature split at ' + frame)
+      if (eye.y <= split) assert.equal(s.metres, metres, 'coarse grid at ' + frame)
+    }
+  }
+})
+
 test('a low departure can turn across the second 2 m family during an interrupted survey', (t) => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)

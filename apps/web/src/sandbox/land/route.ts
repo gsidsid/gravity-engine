@@ -1,26 +1,30 @@
 import type { Triple } from '../simulation/schema.ts'
 import type { Region, Spot } from '../simulation/survey.ts'
 
-type Track = { x: number; z: number }
+type Track = { x: number; z: number; y?: number }
 
 /** The first two seconds of a sustained bank, in four half-second chords.
  * Derive elapsed flight time from travel, not frame cadence. A paused
  * picture, a chart jump or a reversal cannot start an artificial turn. */
 export function flightArc() {
   const legs = Array.from({length:4}, () => ({x:0, z:0, dx:0, dz:0}))
-  let rate = 0
+  let rate = 0, drop = 0
   function follow(previous: Track, next: Track, distance: number) {
     const from = Math.hypot(previous.x, previous.z), to = Math.hypot(next.x, next.z)
     const dt = 2 * distance / (from + to)
     const angle = Math.atan2(previous.x * next.z - previous.z * next.x,
       previous.x * next.x + previous.z * next.z)
     if (!(from > 256 && to > 256 && dt > 0 && dt < .5 && Math.abs(angle) < .25)) {
-      rate = 0
+      rate = drop = 0
       return false
     }
     // Blend heading over a fifth of a second. The simulation can emit
     // several samples of one bearing followed by a single larger delta.
     rate = (.2 * rate + angle) / (.2 + dt)
+    // Measure the downward acceleration over the same window. Bound a
+    // sudden control change like a bank at the maximum predicted rate.
+    const sink = (previous.y ?? 0) - (next.y ?? 0)
+    drop = Math.max(0, Math.min(.5 * to, (.2 * drop + sink) / (.2 + dt)))
     if (Math.abs(rate) < .01 || Math.abs(rate) > .5) return false
     const c = Math.cos(.5 * rate), s = Math.sin(.5 * rate)
     const along = s / rate, side = (1 - c) / rate
@@ -49,7 +53,7 @@ export function flightArc() {
     }
     return Infinity
   }
-  return { follow, entry }
+  return { follow, entry, get drop() { return drop } }
 }
 
 /** The 257 × 257 contact window spans 128 m on each side. Its outer

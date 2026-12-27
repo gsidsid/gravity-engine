@@ -695,12 +695,28 @@ export function createTiles(
     for (const n of shown) if (n.visited !== frame) room--
     let families = closeFamilies
     const split = new Map<Node, Node[]>()
-    const candidates: Request[] = []
+    const candidates: (Request & { standby: boolean })[] = []
     // A bank beyond the first second of flight can carry the lens over
     // a neighbouring 256 m boundary. Allow up to one quarter-width of
     // uncertainty. At high speeds the shorter direct path comes first.
     const margin = Math.max(0, closeHorizon - 1) * cell * quads / 8
     const corridor = (n: Node) => crossing(n, 0, Math.max(horizon, closeHorizon))
+    // A banking descent can reach the 4 m or 2 m split while an entire
+    // batch is still in flight. Trace only the families on that arc.
+    // Keep speculative packets out of the draw until the usual split.
+    const speed = Math.hypot(course.x, course.z)
+    const descent = speed > cell * quads / 2 && horizon === 1 &&
+      course.y < -32 && course.y > -cell * quads
+    function inbound(n: Node, reach: number) {
+      if (!descent || eye.y < n.high + two) return Infinity
+      const x = n.x * n.size - eye.x, z = n.z * n.size - eye.z
+      const at = entry(x, z, x + n.size, z + n.size, 2)
+      if (!(at > 0 && at <= 2)) return Infinity
+      // Allow up to one family width after entry, capped by the forecast.
+      const until = Math.min(2, at + n.size / speed)
+      const low = eye.y + until * (course.y - .5 * arc.drop * until)
+      return low < n.high + reach ? -.34 + .04 * at : Infinity
+    }
     function consider(n: Node) {
       if (!supported(n.level, n.x, n.z, !!survey?.port)) return
       const reach = n.level === 0 ? four : two
@@ -715,7 +731,9 @@ export function createTiles(
       const ahead = direct <= -.2 || !margin || !n.level || !nearLens ? direct : crossing(n, margin, closeHorizon)
       const rush = n.level === 0 ? closeHorizon : nearLens
       const parked = departure && !n.level && gap < 2.5 * reach && eye.y - n.high < reach
-      if (!parked && arrival > settle && !(rush && ahead <= -.2 && eye.y-n.high < reach)) return
+      const planned = inbound(n, reach)
+      const standby = !parked && arrival > settle && !(rush && ahead <= -.2 && eye.y-n.high < reach)
+      if (standby && !Number.isFinite(planned)) return
       // A stationary launch can already resolve the landing mesh. Complete
       // its path and the 4 m neighbours needed to support the 2 m split
       // before work in front of a camera that has not started moving yet.
@@ -727,13 +745,13 @@ export function createTiles(
       // the pilot cannot wait for every 4 m family a kilometre ahead.
       else if (rush && (horizon > 1 || closeHorizon >= 1) && direct <= -.2) rank = direct + .01
       else if (ahead <= -.2 && horizon) rank = ahead + (n.level === 0 ? .21 : .41)
-      candidates.push({ n, rank })
+      candidates.push({ n, rank: Math.min(planned, rank), standby })
     }
     for (const n of base) if (!n.level) consider(n)
     for (const n of approaching) if (!base.includes(n)) consider(n)
     while (families > 0 && candidates.length) {
       candidates.sort(order)
-      const { n, rank } = candidates.shift()!
+      const { n, rank, standby } = candidates.shift()!
       const children: Node[] = []
       let complete = true
       let cost = 4
@@ -758,9 +776,9 @@ export function createTiles(
       // Dispatch the next family in parallel, but do not draw it until
       // all four parents are resident. A late parent supplies its covers.
       // A standby family stays hidden until its actual split.
-      if (complete && !(departure && !n.level && distance(n, eye) > four)) split.set(n, children)
+      if (complete && !standby && !(departure && !n.level && distance(n, eye) > four)) split.set(n, children)
       if (!n.level) for (const child of children)
-        if (complete || nearLens && crossing(child, margin, Math.max(horizon, closeHorizon)) <= -.2) consider(child)
+        if (complete || descent || nearLens && crossing(child, margin, Math.max(horizon, closeHorizon)) <= -.2) consider(child)
     }
     if (!split.size) return base
     const out: Node[] = []
@@ -797,14 +815,15 @@ export function createTiles(
     // Keep the families supporting the centre of the visible terrain next
     // after the craft's swept corridor, including at rest and after a turn.
     const seen=x<=sightX&&u>sightX&&z<=sightZ&&v>sightZ?-.15:Infinity
-    if (turning && seconds) {
-      const at = arc.entry(x, z, u, v, seconds)
-      return at < Infinity ? -.4 + .2 * at / Math.max(1, seconds) : seen
-    }
-    if (!seconds || (!course.x && (x > 0 || u <= 0)) || (!course.z && (z > 0 || v <= 0))) return seen
+    const at = entry(x, z, u, v, seconds)
+    return at < Infinity ? -.4 + .2 * at / Math.max(1, seconds) : seen
+  }
+  function entry(x: number, z: number, u: number, v: number, seconds: number) {
+    if (turning && seconds) return arc.entry(x, z, u, v, seconds)
+    if (!seconds || (!course.x && (x > 0 || u <= 0)) || (!course.z && (z > 0 || v <= 0))) return Infinity
     const start = Math.max(0, course.x ? (course.x<0?u:x)/course.x : 0, course.z ? (course.z<0?v:z)/course.z : 0)
     const end = Math.min(seconds, course.x ? (course.x<0?x:u)/course.x : seconds, course.z ? (course.z<0?z:v)/course.z : seconds)
-    return start <= end ? -.4 + .2*start/Math.max(1,seconds) : seen
+    return start <= end ? start : Infinity
   }
 
   function flush() {
