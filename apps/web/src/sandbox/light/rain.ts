@@ -3,6 +3,9 @@ import { bankLimit, sheets } from './ledger'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
 import { sheetRead, snowNoise, snowRead } from './snow'
 import { traversal } from './trace'
+import foundations from '../urban/admiralty/foundations.json' with { type: 'json' }
+
+const [gateX, gateZ, deckY, gateCos, gateSin] = foundations.ice.axis.map(v => v.toFixed(1))
 
 /** What the weather does to surfaces and to the air in front of the lens.
  * All values come from the simulation, so a seek shows the same state. */
@@ -133,7 +136,7 @@ uniform vec2 full;
 uniform mat4 toSite,toShip,toCoat;
 uniform vec4 fall;       // wet, rain mm/h, open snow depth m, seconds
 uniform vec4 pile;       // shares of that depth: everywhere, high up, and the heights between
-uniform vec4 chill;      // hoar frost on the site, snow on the ship in m, wet ship
+uniform vec4 chill;      // hoar frost, ship snow in m, wet hull, apron datum offset
 uniform vec3 tide;       // sea level, reach of the wash above it, bend of the planet
 // How far the drawn ground has sunk with the planet.
 float fallen(vec3 at){return dot(at.xz,at.xz)*tide.z;}
@@ -142,6 +145,28 @@ uniform vec3 sunward;
 uniform vec4 shipSheet,coatSheet;
 uniform vec4 liquid;      // soaked reflectance, gloss
 uniform float ice,most,yard;
+uniform vec2 snowWind;
+// Low wind-cut ridges persist beyond the simulated bed. Value and both
+// derivatives come from the same four samples, in metres on the site.
+vec3 bankSlope(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  vec2 t=f*f*f*(f*(f*6.-15.)+10.),d=30.*f*f*(1.-f)*(1.-f);
+  float a=hash(i),b=hash(i+vec2(1.,0.)),c=hash(i+vec2(0.,1.)),h=hash(i+1.);
+  vec2 s=vec2(mix(b-a,h-c,t.y),mix(c-a,h-b,t.x));
+  return vec3(s*d,mix(mix(a,b,t.x),mix(c,h,t.x),t.y));
+}
+vec3 windRelief(vec2 p,float px){
+  vec2 wind=dot(snowWind,snowWind)>.01?normalize(snowWind):vec2(1.,0.);
+  mat2 axes=mat2(wind,vec2(-wind.y,wind.x));
+  vec2 w=p*axes;
+  vec2 bend=vec2(value(p*.068+9.),value(p*.107+17.));
+  vec3 swell=bankSlope(w*vec2(.117,.284)+bend*1.3);
+  mat2 twist=mat2(.9272,.3746,-.3746,.9272);
+  vec3 crest=bankSlope((w*twist)*vec2(.27,.79)+bend*2.7);
+  float large=1.-smoothstep(1.4,4.1,px),small=1.-smoothstep(.38,1.6,px);
+  vec2 dip=large*swell.xy*vec2(.023,.063)+twist*(small*crest.xy*vec2(.027,.081));
+  return vec3(axes*dip,large*(swell.z-.5)*.59+small*(crest.z-.5)*.41);
+}
 // Rings from drops that landed in a cell at different times.
 vec2 rings(vec2 p,float t,float amount){
   vec2 sum=vec2(0.);
@@ -260,6 +285,29 @@ vec2 hangOver(highp sampler2D heights,vec2 at,float texel,vec2 s){
   up=mix(up,s,smoothstep(.4,.8,abs(up-s)));down=mix(down,s,smoothstep(.4,.8,abs(down-s)));
   return vec2(.3,length(.5*(up+down)));
 }
+// The frost apron and its coarse approach mesh share a single heat
+// footprint. Heat diffuses beyond the copper loops. The last few metres
+// are broken by world-fixed patches of packed snow and meltwater.
+float apronHeat(vec2 p,float px){
+  vec2 q=mat2(${gateCos},${gateSin},-${gateSin},${gateCos})*(p-vec2(${gateX},${gateZ}));
+  q.x=abs(q.x);
+  if(q.x>337.||q.y<159.||q.y>539.)return -1.;
+  vec2 aim=q-vec2(196.,356.);
+  float loop=min(length(aim)-111.7,abs(aim.x)-33.);
+  loop=min(loop,min(q.x-30.,abs(q.y-191.)-11.));
+  loop=min(loop,max(abs(q.x-96.)-6.5,q.y-239.));
+  vec2 id=abs(q-vec2(141.62,516.05))-vec2(17.8,15.4);
+  loop=min(loop,max(id.x,id.y));
+  float broken=6.2*(smoothed(p*.147)-.5)+3.6*(smoothed(p*.54+5.)-.5);
+  broken+=1.4*(value(p*1.9)-.5)*(1.-smoothstep(.2,1.,px));
+  float spread_=3.2+min(2.,px*.54);
+  return 1.-smoothstep(-spread_,spread_,loop+broken);
+}
+Snow mergeSnow(Snow coarse,Snow fine,float k){
+  return Snow(mix(coarse.cover,fine.cover,k),mix(coarse.deep,fine.deep,k),
+    mix(coarse.crust,fine.crust,k),normalize(mix(coarse.n,fine.n,k)),
+    mix(coarse.sun,fine.sun,k),mix(coarse.ao,fine.ao,k),mix(coarse.at,fine.at,k));
+}
 vec2 facePlane(vec3 p,vec3 n){vec3 w=abs(n);return w.x>w.y&&w.x>w.z?p.zy:w.y>w.z?p.xz:p.xy;}
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
@@ -308,6 +356,21 @@ void main(){
   // The heated inlay can still get wet. Keep markings visible even when
   // the elevation sheets omit an enclosed shaft or its moving doors.
   bool deiced=kind==${heatedFloorKind};
+  float heat=deiced?1.:0.;
+  if(yard>.5&&!ship&&!rides&&n.y>.88&&abs(site.y-chill.w-${deckY})<.24+min(.55,px*.1)){
+    float loops=apronHeat(site.xz,px);
+    if(loops>=0.){
+      heat=loops;
+      if(deiced&&heat<1.)kind=1;
+      deiced=heat>=1.;
+      // Wet worn areas still catch reflections under a clearing sky.
+      float stain=.64*smoothed(site.xz*.101+3.)+.36*value(site.xz*.48);
+      float moist=heat*smoothstep(.0,.05,fall.z)*smoothstep(.21,.75,stain);
+      albedo*=1.-moist*.20;
+      rough=mix(rough,max(.24,rough*.64),moist);
+    }
+  }
+  float fineMix=0.,wideMix=0.;
   bool settled=fall.z>0.&&kind!=3&&!deiced;
   bool frosty=!deiced&&(chill.x>0.||ice>0.);
   if(settled||frosty){
@@ -338,10 +401,13 @@ void main(){
         // A layer reaches 2.4 m along the view and another 1.6 towards
         // the sun. Include distortion (up to 3.3 texels), filtering and
         // its .6-pixel slope samples before accepting an entire footprint.
-        if(holdsSnow(nearTiles,site.xz,NEARPIECE,max(4.5,.3+.6*px))){
+        vec3 lensSite=(toSite*observer[3]).xyz;
+        fineMix=nearSnow(site.xz,lensSite);
+        wideMix=wideSnow(site.xz,lensSite);
+        if(fineMix>0.&&holdsSnow(nearTiles,site.xz,NEARPIECE,max(5.1,.3+.6*px))){
           ivec2 t=ivec2(floor(site.xz/${sheets.near.texel}));
           sheet=3;skyline=texelFetch(nearHeights,t&${sheets.near.size - 1},0).r;
-        }else if(holdsSnow(wideTiles,site.xz,WIDEPIECE,max(6.,2.+.6*px))){
+        }else if(wideMix>0.&&holdsSnow(wideTiles,site.xz,WIDEPIECE,max(6.,2.+.6*px))){
           ivec2 t=ivec2(floor(site.xz/${sheets.wide.texel}));
           sheet=4;skyline=texelFetch(wideHeights,t&${sheets.wide.size - 1},0).r;
         }
@@ -491,7 +557,10 @@ void main(){
   share*=shade;
   if(settled&&share>.02){
     vec3 v=axes*V,l=axes*sunward;
-    if((sheet==0||(below||vague)&&!low)&&!ship){
+    bool groundOnly=(sheet==0||(below||vague)&&!low)&&!ship;
+    bool fringe=sheet==4&&wideMix<1.;
+    Snow background=o;
+    if(groundOnly||fringe){
       // Too far for a sheet, or not laid out yet: the same rules, without depth.
       float bare=!wild&&site.y<1.8?lanes(site.xz,yard).x:0.;
       vec4 grit=grainAt(at.xz,px);
@@ -516,14 +585,26 @@ void main(){
           o.deep=mix(o.deep,fall.z*share*lies,high);
         }
       }
-    }else if(g.y>.3&&!rides&&(abs(gap)<=slack||blind||low)){
+      if(fringe&&!groundOnly){
+        Snow blank=background;
+        background=o;
+        o=blank;
+      }
+    }
+    if(!groundOnly){
+    if(g.y>.3&&!rides&&(abs(gap)<=slack||blind||low)){
       vec2 lean=-form.xz/max(form.y,.25);
       const vec4 TOP=vec4(1.,0.,0.,0.);vec4 pick=low?vec4(0.,0.,0.,1.):TOP;
       if(sheet==1)layer(shipBed,TOP,hangOn(shipBed,(at.xz-shipSheet.xy)/shipSheet.z,.6/shipSheet.z,lean),share,shipSheet.xy,shipSheet.z,at,form,v,l,px,most*share,o);
       else if(sheet==2)layer(coatBed,TOP,hangOn(coatBed,(at.xz-coatSheet.xy)/coatSheet.z,.6/coatSheet.z,lean),1.,coatSheet.xy,coatSheet.z,at,form,v,l,px,most,o);
-      else if(sheet==3){layer(nearBed,pick,hangOver(nearHeights,at.xz,${sheets.near.texel},lean),share,vec2(0.),NEAR,at,form,v,l,px,most*share,o);if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));}
       else{
-        layer(wideBed,pick,hangOver(wideHeights,at.xz,${sheets.wide.texel},lean),share,vec2(0.),WIDE,at,form,v,l,px,most,o);
+        // Resolve both resolutions only in the narrow transition band.
+        Snow fine=o;
+        if(sheet==3)layer(nearBed,pick,hangOver(nearHeights,at.xz,${sheets.near.texel},lean),share,vec2(0.),NEAR,at,form,v,l,px,most*share,fine);
+        if(sheet==4||(fineMix<1.&&holdsSnow(wideTiles,site.xz,WIDEPIECE,max(6.,2.+.6*px)))){
+          layer(wideBed,pick,hangOver(wideHeights,at.xz,${sheets.wide.texel},lean),share,vec2(0.),WIDE,at,form,v,l,px,most,o);
+          if(sheet==3)o=mergeSnow(o,fine,fineMix);
+        }else o=fine;
         if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));
       }
     }else if(g.y>.3&&(gap>slack||rides)){
@@ -572,12 +653,14 @@ void main(){
         o.ao=o.cover>.5?1.-.45*u*u:mix(1.,.55,smoothstep(-.3,.0,over)*smoothstep(.05,.2,s));
       }
     }
+    if(fringe)o=mergeSnow(background,o,wideMix);
+    }
   }
   // At a covered deck the sheet may resolve a rim or a lower layer before
   // it resolves the roof. Apply shelter once to every static fallback too.
   // Fitted coats have their own exposure. Roving bodies are not in the roof.
   if(o.cover>0.&&!wild&&!ship&&!rides&&sheet!=2){
-    float exposed=smoothstep(.1,.8,open(site+n*.3));
+    float exposed=(1.-heat)*smoothstep(.1,.8,open(site+n*.3));
     o.cover*=exposed;
     o.deep*=exposed;
     o.ao=mix(1.,o.ao,exposed);
@@ -586,6 +669,16 @@ void main(){
   if(o.cover>0.){
     vec3 tone=mix(deposit[0].rgb,deposit[1].rgb,o.crust*.8);
     tone*=.9+.13*smoothed(o.at*.37)+.07*smoothed(o.at*2.3);
+    // Keep wind relief visible from a ship on the exposed upper apron
+    // and around a port where deep drifts hand off to this surface.
+    float relief=sheet==0?1.:sheet==4?1.-wideMix:0.;
+    if(yard>.5&&!ship&&!rides&&relief>0.&&g.y>.7&&px<4.1){
+      float amount=relief*smoothstep(.02,.16,o.deep)*smoothstep(.7,.95,g.y);
+      vec3 bank=windRelief(site.xz,px)*amount;
+      o.n=normalize(o.n-vec3(bank.x,0.,bank.y));
+      tone*=1.+.14*bank.z;
+      o.ao*=1.+min(0.,.31*bank.z);
+    }
     // The last centimetre lets the ground through.
     tone=mix(tone*mix(vec3(1.),sqrt(albedo+.02),.55),tone,smoothstep(.0,.014,o.deep));
     N=normalize(mix(axes*N,o.n,o.cover)*axes);
@@ -616,7 +709,7 @@ void main(){
     float zone=textureLod(frostFern,far_,max(2.,log2(max(1.,px*1024./3.7)))).a*.4+.6*value(q*.9+7.);
     float rim=smoothstep(.08,.5,1.-meta.b);
     // It starts at edges and seams and creeps inwards as the cold lasts.
-    float grown=chill.x*(.45+.75*rim+.35*zone+.15*max(0.,g.y));
+    float grown=(1.-heat)*chill.x*(.45+.75*rim+.35*zone+.15*max(0.,g.y));
     // Close by one sees single needles, from further off only how dense they are.
     float close=1.-smoothstep(.0012,.005,px);
     float there=mix(smoothstep(.15,1.,grown),smoothstep(-.25,.25,grown-2.4*(1.-fern.a)),close);

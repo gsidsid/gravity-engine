@@ -317,3 +317,56 @@ test('mover capacity protects shape rows and reactivating a slot reads the curre
   assert.equal(calls.image[2048 * 4 * 4 + 3], 5)
   assert.deepEqual(calls.image, web.data)
 })
+
+test('a streamed district only uploads the changed tail and invalidates a reused roof address', (t) => {
+  const { web, node, calls } = rig(t)
+  // Large enough to exercise the production allocator instead of the
+  // compact, tiny-scene path. The tests observe actual uploaded bytes.
+  const matte = (_i, _index, out) => { out.r = out.g = out.b = .6 }
+  const hill = node('permanent concourse', null, 26000)
+  web.fix(hill, pose(0), matte)
+  const craft = node('ship')
+  const poseA = pose(81)
+  const depart = web.follow(craft, poseA, () => 1, matte)
+  assert(web.update(Infinity))
+  const original = web.texture, base = web.data, revision = web.staticRevision
+  const id = web.nearestMover(81, 0, 0, 1, 20).id
+  let block = node('district', null, 32)
+  web.fix(block, pose(10), matte)
+  web.thin(craft, () => true)
+  assert(web.update(Infinity))
+  assert.equal(web.data, base)
+  assert.equal(web.texture, original)
+  assert.equal(web.staticRevision, revision + 1)
+  const address = web.root
+  assert.deepEqual(calls.image, web.data)
+  assert.equal(calls.uploads, 1)
+  assert(calls.writes.reduce((v,[,,w,h]) => v + w*h*16, 0) < web.data.byteLength / 8)
+
+  // Different material and pose, identical sizes. A numeric root or GL
+  // object alone cannot be used as a generation counter.
+  block.dispose()
+  block = node('replacement district', null, 32)
+  web.fix(block, pose(35), paint)
+  web.thin(craft)
+  assert(web.update(Infinity))
+  assert.equal(web.texture, original)
+  assert.equal(web.root, address)
+  assert.equal(web.staticRevision, revision + 2)
+  assert.deepEqual(calls.image, web.data)
+  assert.equal(web.nearestMover(81, 0, 0, 1, 20).id, id)
+
+  // A vehicle can arrive without rebuilding all stationary snow and light.
+  const car = web.follow(node('rover'), pose(38), () => 1, matte)
+  assert(web.update(Infinity))
+  assert.equal(web.staticRevision, revision + 2)
+  assert.equal(web.moving, 2)
+  assert.deepEqual(calls.image, web.data)
+  car()
+  depart()
+  hill.dispose()
+  assert(web.update(Infinity))
+  assert(web.data.byteLength < base.byteLength / 8)
+  assert.notEqual(web.texture, original)
+  assert.deepEqual(calls.image, web.data)
+})

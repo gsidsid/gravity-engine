@@ -35,6 +35,7 @@ type Shape = {
   high: [number, number, number]
   triangles: Float32Array
   root: number
+  dirtyEdges?: boolean
   /** Lamps and lit windows of the shape, for the light they leave in the air. */
   embers: Float32Array
   /** Marks triangles that rays pass, by their place in the index. */
@@ -62,6 +63,11 @@ export class Web {
   private readonly hidden = new Map<TransformNode, Set<Job>>()
   private data = new Float32Array(0)
   private stale = false
+  private changedRoof = false
+  /** The same texture and numeric root can carry a new set of solids.
+   * Roof and sunlight maps only depend on stationary placements. */
+  revision = 0
+  staticRevision = 0
   private stillRoot = 0
   texture?: RawTexture
   moving = 0
@@ -179,6 +185,7 @@ export class Web {
         entry = { shape, ...placement }
         entries.add(entry)
         this.shapes.add(shape)
+        if (!placement.mesh) this.changedRoof = true
         this.triangles += n
         this.stale = true
       }
@@ -199,6 +206,7 @@ export class Web {
       }
       if (!entries.delete(entry)) return
       this.shapes.delete(entry.shape)
+      if (!placement.mesh) this.changedRoof = true
       this.triangles -= entry.shape.triangles.length / 12
       entry = undefined
       this.stale = true
@@ -235,7 +243,10 @@ export class Web {
     for (const { mesh: own, shape: s } of this.movers) {
       if (own !== mesh) continue
       s.gone = gone
-      if (!this.texture || this.stale || !s.root) continue
+      if (!this.texture || this.stale || !s.root) {
+        s.dirtyEdges = true
+        continue
+      }
       const at = s.root + s.tree.count * 4
       // A caller can reuse a predicate after mutating the set of missing parts.
       // Only write triangles whose edges actually changed.
@@ -364,15 +375,34 @@ export class Web {
   }
 
   private pack() {
-    let texels = LIVE_ROWS * WIDTH
-    let total = 0
-    for (const p of this.still) total += p.count()
-    const box = new Float32Array(total * 6),
-      raw = new Float32Array(total * 16)
+    // The bottom-level trees dwarf the placement tree. Assign each a
+    // persistent texel address. Appending a district then only overwrites
+    // the old placement table and uploads the new tail of the texture.
+    const first = LIVE_ROWS * WIDTH
+    let compact = first, retained = first, fresh = 0, total = 0
     for (const s of this.shapes) {
+      const size = s.tree.count * 4 + s.triangles.length / 4
+      compact += size
+      if (s.root) retained = Math.max(retained, s.root + size)
+      else fresh += size
+    }
+    for (const p of this.still) total += p.count()
+    // There are at most as many four-texel nodes as placements (plus
+    // the empty root). A relocation also reclaims every abandoned gap.
+    const capacity = this.data.length / 4
+    const need = compact + total * 8 + 4
+    const reuse = !!this.texture && capacity >= 32 * WIDTH &&
+      need >= capacity * .63 && retained + fresh + total * 8 + 4 <= capacity
+
+    let texels = reuse ? retained : first
+    for (const s of this.shapes) {
+      if (reuse && s.root) continue
       s.root = texels
       texels += s.tree.count * 4 + s.triangles.length / 4
     }
+
+    const box = new Float32Array(total * 6),
+      raw = new Float32Array(total * 16)
     let k = 0
     for (const p of this.still)
       for (let i = 0; i < p.count(); i++, k++) this.record(p, i, raw, k * 16, box, k * 6)
@@ -381,33 +411,53 @@ export class Web {
     texels += total * 4
     this.stillRoot = texels
     texels += top.count * 4
-    const rows = Math.ceil(texels / WIDTH)
-    const data = new Float32Array(rows * WIDTH * 4)
+
+    // Grow large scenes by at most 24 MiB. A small/empty port immediately
+    // releases that slack. Never use spare capacity beyond the device limit.
+    const maxRows = Math.min(8192, this.scene.getEngine().getCaps().maxTextureSize)
+    const extra = texels >= 32 * WIDTH ? Math.min(768 * WIDTH, Math.ceil(texels * .2)) : 0
+    const rows = Math.max(Math.ceil(texels / WIDTH), Math.min(maxRows, Math.ceil((texels + extra) / WIDTH)))
+    const data = reuse ? this.data : new Float32Array(rows * WIDTH * 4)
     for (const s of this.shapes) {
       const tri = s.root + s.tree.count * 4
-      linkTree(s.tree, data, s.root, tri, 3)
-      data.set(s.triangles, tri * 4)
-      if (s.gone) Web.edges(s, data, tri)
+      if (reuse && s.root < retained) {
+        if (s.dirtyEdges) {
+          const [begin, end] = Web.edges(s, data, tri)
+          if (end > begin) this.send(tri + begin * 3, (end - begin) * 3)
+        }
+      } else {
+        linkTree(s.tree, data, s.root, tri, 3)
+        data.set(s.triangles, tri * 4)
+        if (s.gone) Web.edges(s, data, tri)
+      }
+      s.dirtyEdges = false
     }
     top.order.forEach((id, i) => data.set(raw.subarray(id * 16, id * 16 + 16), (items + i * 4) * 4))
     linkTree(top, data, this.stillRoot, items, 4)
-    this.texture?.dispose()
-    this.data = data
-    // Upload a complete first image once. Babylon also uses this exact buffer
-    // to rebuild a RawTexture after context loss, including subsequent edits.
-    this.refreshMovers(true)
-    this.texture = new RawTexture(
-      data,
-      WIDTH,
-      rows,
-      Constants.TEXTUREFORMAT_RGBA,
-      this.scene,
-      false,
-      false,
-      Texture.NEAREST_SAMPLINGMODE,
-      Constants.TEXTURETYPE_FLOAT,
-    )
-    this.texture.name = 'Light • solid geometry'
+    if (reuse) {
+      if (texels > retained) this.send(retained, texels - retained)
+      this.refreshMovers(false)
+    } else {
+      this.texture?.dispose()
+      this.data = data
+      // Babylon retains these same bytes for context restoration.
+      this.refreshMovers(true)
+      this.texture = new RawTexture(
+        data,
+        WIDTH,
+        rows,
+        Constants.TEXTUREFORMAT_RGBA,
+        this.scene,
+        false,
+        false,
+        Texture.NEAREST_SAMPLINGMODE,
+        Constants.TEXTURETYPE_FLOAT,
+      )
+      this.texture.name = 'Light • solid geometry'
+    }
+    this.revision++
+    if (this.changedRoof) this.staticRevision++
+    this.changedRoof = false
     this.stale = false
   }
 
@@ -425,7 +475,7 @@ export class Web {
         // and the shape, even if the total actor count stayed the same.
         const at = n * 16,
           src = i * 16
-        let dirty = packing || n >= this.moving || this.liveRaw[at + 12] !== p.shape.root
+        let dirty = packing || n >= this.moving || this.liveRaw[at + 12] !== p.shape.root || this.liveRaw[at + 13] !== p.shape.id
         for (let k = 0; k < 16; k++) {
           if ((k & 3) === 3) continue
           const value = p.matrices[src + k]
@@ -499,6 +549,9 @@ export class Web {
     this.texture = undefined
     this.data = new Float32Array(0)
     this.stillRoot = this.moving = 0
+    this.revision++
+    if (this.changedRoof) this.staticRevision++
+    this.changedRoof = false
     this.stale = false
   }
   dispose() {

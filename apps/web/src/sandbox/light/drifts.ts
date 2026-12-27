@@ -24,17 +24,15 @@ import { gridCells, ringPlaces, rings, sinks } from './rings'
 const reading = sheetRead + String.raw`
 uniform vec4 places[${rings}];  // origin x and z, cell, half width, all in metres
 uniform vec3 eyeAt;
-float fineness(vec2 p){
-  vec2 d=abs(p-eyeAt.xz);
-  return eyeAt.y>260.?0.:1.-smoothstep(34.,46.,max(d.x,d.y));
-}
 // Thickness and crust. Neighbouring samples, including the shadow walk,
 // may leave either window even when the central sample is valid.
 vec2 driftAt(vec2 p,float k){
   if(k>0.&&!holdsSnow(nearTiles,p,NEARPIECE,${sheets.near.texel * 0.5}))k=0.;
   vec2 drift=vec2(0.);
   if(k<1.&&holdsSnow(wideTiles,p,WIDEPIECE,${sheets.wide.texel * 0.5}))drift=textureLod(wideBed,p/WIDE,0.).ag;
-  return k>0.?mix(drift,textureLod(nearBed,p/NEAR,0.).ag,k):drift;
+  if(k>0.)drift=mix(drift,textureLod(nearBed,p/NEAR,0.).ag,k);
+  // Sink the geometry gradually into the matching surface relief.
+  return drift*wideSnow(p,eyeAt);
 }
 `
 
@@ -59,7 +57,7 @@ void main(){
   vec2 p=grid.xy+position.xy*grid.z,d=abs(p-eyeAt.xz)/grid.w;
   float turn=smoothstep(.72,.92,max(d.x,d.y));
   p-=mod(position.xy,2.)*grid.z*turn;
-  float deep=driftAt(p,fineness(p)).x;
+  float deep=driftAt(p,nearSnow(p,eyeAt)).x;
   float y=deep-${sinks.toFixed(3)};
   site=vec3(p.x,y,p.y);
   vec4 at=world*vec4(site,1.);
@@ -91,8 +89,8 @@ void main(){
     vec2 d=abs(q-g.xy);
     if(max(d.x,d.y)<g.w-.001&&g.z<cellOf-.001)discard;
   }
-  float px=length(away)*pixel,k=fineness(q);
-  float cell_=mix(${sheets.wide.texel.toFixed(3)},${sheets.near.texel.toFixed(4)},step(.5,k));
+  float px=length(away)*pixel,k=nearSnow(q,eyeAt),relief=wideSnow(q,eyeAt);
+  float cell_=mix(${sheets.wide.texel.toFixed(3)},${sheets.near.texel.toFixed(4)},k);
   float e=max(cell_*.9,px);
   vec2 drift=driftAt(q,k);
   float s=drift.x,crust=drift.y;
@@ -107,7 +105,7 @@ void main(){
   lump/=max(1.,length(lump)/1.2);
   vec4 grit=grainAt(q,px);
   float rough_=(1.-smoothstep(.012,.09,px))*deposit[2].z;
-  vec3 n=normalize(vec3(-dip-lump-grit.rg*rough_,1.).xzy);
+  vec3 n=normalize(vec3(-dip-(lump+grit.rg*rough_)*relief,1.).xzy);
   // Hollows see less sky, small ones and those between two banks.
   float w=1.4;
   float ring1=.25*(a+b+c+d)-s;
@@ -126,7 +124,8 @@ void main(){
   vec3 tone=mix(deposit[0].rgb,deposit[1].rgb,crust*.55);
   // Old snow that the wind has pressed is greyer than what fell last.
   float old=smoothstep(.38,.62,smoothed(q*vec2(.047,.083)+17.)*.6+smoothed(q*.29+4.)*.4);
-  tone*=.86+.12*smoothed(q*.37)+.06*smoothed(q*2.3)-.09*old;
+  float broad=smoothed(q*.37),fine=smoothed(q*2.3);
+  tone*=mix(.9+.13*broad+.07*fine,.86+.12*broad+.06*fine-.09*old,relief);
   // Grit from the road lies in what the plough threw up.
   float soil=smoothstep(.12,.6,crust)*smoothstep(.42,.72,smoothed(q*1.3+3.)*.55+smoothed(q*5.1)*.45);
   tone=mix(tone,vec3(.23,.21,.19),.55*soil);

@@ -55,6 +55,8 @@ import { openWeb, type Web } from './web'
 export type Veil = { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
 export type LightFrame = {
   site?: TransformNode
+  /** Height of the preview datum while the full terminal is disabled. */
+  apronLevel?: number
   /** Fixed to the world where there is no site, so that land and sea keep their
    * place in the past pictures while the ship flies over them. */
   ground?: TransformNode
@@ -140,7 +142,6 @@ export class Pipeline {
   /** Roof heights of the current site, renewed when its solids change. */
   private roof?: RenderTargetWrapper
   private roofed = -1
-  private roofSource?: RawTexture
   /** Sunlight on the fixed solids, filled piece by piece. */
   private sunMap?: RenderTargetWrapper
   private sunPlane?: SunPlane
@@ -158,7 +159,7 @@ export class Pipeline {
   private readonly toShip = Matrix.Identity()
   private reset = true
   private historyAge = 0
-  private solidSource?: RawTexture
+  private solidRevision = -1
   private hadSky = false
   private drawing = false
   private wide = false
@@ -237,7 +238,7 @@ export class Pipeline {
       soak: stage(
         'rain on surfaces',
         soakShader,
-        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit'],
+        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind'],
         ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof', 'nearHeights', 'nearBed', 'wideHeights', 'wideBed', 'shipHeights', 'shipBed', 'coatHeights', 'coatBed', 'snowGrain', 'frostFern'],
       ),
       grain: stage('snow grain', grainShader, [], []),
@@ -431,7 +432,7 @@ export class Pipeline {
       if (!lens) return
       // Its first beds come from the frame before.
       const tall = this.targets?.h ?? engine.getRenderHeight(true)
-      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture()) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall)
+      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture(), this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall)
     })
     const restored = engine.onContextRestoredObservable.add(() => {
       this.projected = 0
@@ -685,7 +686,7 @@ export class Pipeline {
       // A moving ship in the wilderness needs weather and its own frost,
       // but no site-sized shelter or solar cache from a previous port.
       this.roof?.dispose()
-      this.roof = this.roofSource = undefined
+      this.roof = undefined
       this.sunMap?.dispose()
       this.sunMap = this.sunPlane = undefined
     }
@@ -693,7 +694,7 @@ export class Pipeline {
     // frame. Roof maps and fitted coats need the actual traced scene.
     const traced = web.usable
     if (this.frame.site && !traced) return
-    if (this.frame.site && web.hasStatic && (!this.roof || this.roofed !== web.root || this.roofSource !== web.texture)) {
+    if (this.frame.site && web.hasStatic && (!this.roof || this.roofed !== web.staticRevision)) {
       this.roof ??= engine.createRenderTargetTexture(
         { width: 2048, height: 2048 },
         {
@@ -705,8 +706,7 @@ export class Pipeline {
           generateMipMaps: false,
         },
       )
-      this.roofed = web.root
-      this.roofSource = web.texture
+      this.roofed = web.staticRevision
       this.sunPlane = undefined
       const effect = this.bind('roof', this.roof)
       // Movers do not shelter anything for long.
@@ -742,7 +742,7 @@ export class Pipeline {
         (name, target) => this.bind(name, target),
         () => this.draw(),
         traced
-          ? { root: web.root, texture: web.texture!.getInternalTexture()! }
+          ? { root: web.root, texture: web.texture!.getInternalTexture()!, revision: web.staticRevision }
           : { root: -1, texture: engine.emptyTexture },
         eye,
         Math.max(snowDepth, shipSnow),
@@ -765,7 +765,8 @@ export class Pipeline {
     snow.bind(effect, parked)
     effect.setMatrix('toCoat', this.toCoat)
     effect.setVector3('sunward', this.frame.sunward)
-    effect.setFloat4('chill', hoar, shipSnow, shipWet, 0)
+    effect.setFloat4('chill', hoar, shipSnow, shipWet, this.frame.site?.isEnabled() ? 0 : this.frame.apronLevel ?? 0)
+    effect.setFloat2('snowWind', weather.blow[0], weather.blow[1])
     effect.setFloat4('liquid', ...liquid.soaks, liquid.gloss)
     effect.setFloat('ice', ice)
     effect.setFloat('yard', yard)
@@ -936,8 +937,8 @@ export class Pipeline {
     const skyMips = sky ? Math.log2(Math.max(2, sky.getSize().width)) : 0
     const now = this.count & 1
     const enabled = this.web.usable
-    if (this.solidSource !== this.web.texture || this.hadSky !== !!sky) {
-      this.solidSource = this.web.texture
+    if (this.solidRevision !== this.web.revision || this.hadSky !== !!sky) {
+      this.solidRevision = this.web.revision
       this.hadSky = !!sky
       this.reset = true
     }

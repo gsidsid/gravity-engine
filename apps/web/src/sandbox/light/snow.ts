@@ -58,6 +58,16 @@ export const sheetRead = String.raw`
 uniform vec4 nearTiles,wideTiles;
 const float NEAR=${(sheets.near.size * sheets.near.texel).toFixed(1)},WIDE=${(sheets.wide.size * sheets.wide.texel).toFixed(1)};
 const float NEARPIECE=${(sheets.near.piece * sheets.near.texel).toFixed(1)},WIDEPIECE=${(sheets.wide.piece * sheets.wide.texel).toFixed(1)};
+// The six active pieces are centred on a rounded piece coordinate. At
+// worst only 2.5 pieces remain on one side. Leave room for the complete
+// filter and shadow footprint before that side can move. The lens moves
+// continuously, in contrast with the address of the rolling texture.
+float nearSnow(vec2 p,vec3 eye){
+  return (1.-smoothstep(215.,260.,eye.y))*(1.-smoothstep(23.,35.,length(p-eye.xz)));
+}
+float wideSnow(vec2 p,vec3 eye){
+  return 1.-smoothstep(105.,147.,length(p-eye.xz));
+}
 int snowRow(vec4 tiles,int row){return int(row<3?tiles.z:tiles.w)>>((row%3)*6);}
 bool holdsSnow(vec4 tiles,vec2 p,float width,float radius){
   vec2 lo=(p-radius)/width-tiles.xy,hi=(p+radius)/width-tiles.xy;
@@ -543,6 +553,7 @@ export class SnowSheets {
   private fern?: RenderTargetWrapper
   private root = -1
   private sourceId?: number
+  private revision?: number
   private readonly detach: () => void
   private bed = 0
   private depth = 0
@@ -567,8 +578,11 @@ export class SnowSheets {
     })
     this.detach = () => engine.onContextRestoredObservable.remove(restored)
   }
-  /** A rebuilt scene may reuse the same numeric root in a different texture. */
-  matches(root: number, texture?: InternalTexture | null) {
+  /** An append may reuse both texture and root. Conversely, changing
+   * only the movers can relocate a completely unchanged static tree. */
+  matches(root: number, texture?: InternalTexture | null, revision?: number) {
+    if (revision !== undefined) return this.sourceId !== undefined && this.revision === revision && !!texture
+    if (this.revision !== undefined) return false
     return this.sourceId !== undefined && this.root === root && this.sourceId === texture?.uniqueId
   }
   private clearBeds() {
@@ -590,7 +604,7 @@ export class SnowSheets {
   advance(
     stage: (name: 'grain' | 'fern' | 'skyline' | 'outline' | 'settle', target: RenderTargetWrapper) => Effect,
     draw: () => void,
-    web: { root: number; texture: InternalTexture },
+    web: { root: number; texture: InternalTexture; revision?: number },
     eye: { x: number; y: number; z: number },
     depth: number,
     yard: number,
@@ -612,7 +626,8 @@ export class SnowSheets {
         engine._bindTextureDirectly(gl.TEXTURE_2D, null)
       }
     }
-    if (!this.matches(web.root, web.texture)) {
+    if (!this.matches(web.root, web.texture, web.revision)) {
+      this.revision = web.revision
       this.sourceId = web.texture.uniqueId
       this.root = web.root
       this.clearBeds()

@@ -445,7 +445,7 @@ export class Haze {
     // One search ends before the next begins, unless its site is gone.
     if (this.search && this.place === site.uniqueId) return
     const meshes = this.scene.meshes.filter((m) => m.material && (m.material.name === optics || m.material.name === finishes))
-    const signature = site.uniqueId + '/' + this.web.root + '/' + meshes.length
+    const signature = site.uniqueId + '/' + this.web.staticRevision + '/' + meshes.length
     if (signature === this.signature) return
     this.signature = signature
     if (this.place !== site.uniqueId) {

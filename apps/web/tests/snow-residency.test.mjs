@@ -146,7 +146,23 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   assert.deepEqual(uniforms.nearTiles.slice(2), [0, 0])
   assert.deepEqual(uniforms.wideTiles.slice(2), [0, 0])
   for (let i = 0; i < 40; i++) step(10)
+  web.revision = 3
+  for (let i = 0; i < 40; i++) step(10)
+  // Moving actors can relocate a site while leaving its deposits intact.
+  web.root += 32
+  web.texture = { uniqueId: 2 }
+  assert(snow.matches(web.root, web.texture, 3))
+  step(10)
+  assert.deepEqual(uniforms.nearTiles, [-3, -3, ...full])
+  // A replacement of identical size at the same address must invalidate.
+  web.revision++
+  assert(!snow.matches(web.root, web.texture, 4))
+  step(10)
+  assert.deepEqual(uniforms.nearTiles.slice(2), [0, 0])
+  assert.deepEqual(uniforms.wideTiles.slice(2), [0, 0])
+  for (let i = 0; i < 40; i++) step(10)
   restore()
+  assert(!snow.matches(web.root, web.texture, 4))
   assert(!snow.matches(web.root, web.texture))
   snow.lend(effect)
   assert.deepEqual(uniforms.nearTiles, [0, 0, 0, 0])
@@ -160,7 +176,7 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
 if (process.argv.includes('--gpu'))
   test('the WebGL shader rejects every incomplete filter footprint', async () => {
     const { chromium } = await import('playwright')
-    const browser = await chromium.launch({ channel: 'chrome' })
+    const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER || 'chrome' })
     try {
       const page = await browser.newPage()
       const cases = []
