@@ -1,0 +1,10 @@
+meadow&globe=1&at=46.6424,145.0388 ready after 39.5 s
+meadow&globe=1&at=46.6424,145.0388 has no light map
+plants-mead median 111.9 ms, best 81.5 ms, load 40
+plants-mead-down median 130.5 ms, best 123.8 ms, load 35
+plants-mead-high median 105.4 ms, best 100.2 ms, load 28
+meadow&globe=1&at=9.5797,-96.0370&day=78 ready after 22.6 s
+meadow&globe=1&at=9.5797,-96.0370&day=78 has no light map
+plants-sav median 74.5 ms, best 67.1 ms, load 48
+plants-sav-down median 101.6 ms, best 96.4 ms, load 36
+plants-sav-high median 119.6 ms, best 113.3 ms, load 28
