@@ -9,9 +9,13 @@ import type { V } from '../../vessel/geometry'
 import { busiest, grade, survey, type Neighbourhood } from './survey'
 import { rooms } from './rooms'
 import { lay } from './paving'
+import { reach } from '../../view/detail'
 import { kerbVertex, kerbFragment } from './finish'
 
-type Task = { block: Neighbourhood; work?: ReturnType<typeof lay>; mesh?: Mesh }
+/** Metres. A footway is about as wide as this, and it ends when that is small. */
+const footway = 3
+
+type Task = { block: Neighbourhood; work?: ReturnType<typeof lay>; mesh?: Mesh; away: number }
 
 export function createPromenade(root: TransformNode, data: LandData, fronts: Fronts) {
   const scene = root.getScene()
@@ -19,7 +23,7 @@ export function createPromenade(root: TransformNode, data: LandData, fronts: Fro
     (t) => t.name === routeMapName && t.metadata?.districts === data.districts,
   )
   const ground = grade(data)
-  const tasks: Task[] = survey(data, fronts, ground).map((block) => ({ block }))
+  const tasks: Task[] = survey(data, fronts, ground).map((block) => ({ block, away: Infinity }))
   const defines: string[] = []
   if (guide) defines.push('#define STREETS')
   if (data.theme === 'ice') defines.push('#define ICE')
@@ -90,31 +94,33 @@ export function createPromenade(root: TransformNode, data: LandData, fronts: Fro
   const chart = new Vector3()
   return {
     update(eye: V, sun: Vector3, time: number, wind: readonly number[]) {
-      let nearest = 442,
+      const end = reach(footway)
+      let nearest = 1.14 * end,
         work: Task | undefined
       for (const task of tasks) {
         const d = task.block.site
         const x = Math.max(0, Math.abs(eye[0] - d.x) - d.halfX)
         const z = Math.max(0, Math.abs(eye[2] - d.z) - d.halfZ)
         const distance = Math.hypot(x, eye[1] - d.base + 3, z)
-        if (distance > 597) {
+        task.away = distance
+        if (distance > 1.53 * end) {
           task.mesh?.dispose()
           task.mesh = undefined
           task.work = undefined
         }
-        if (task.mesh) task.mesh.setEnabled(distance < 389)
+        if (task.mesh) task.mesh.setEnabled(distance < end)
         else if (distance < nearest) {
           work = task
           nearest = distance
         }
       }
       if (work) {
-        const first = work.block.features[0]
-        if (first) garden.warm(first.use)
         updateSurface(work)
       }
+      // Nearby, furniture waits for the pavement that it stands on.
       for (const task of tasks)
-        if (task.mesh) for (const feature of task.block.features) garden.hit(feature, eye)
+        if (task.mesh || task.away > end)
+          for (const feature of task.block.features) garden.hit(feature, eye)
       garden.update(eye, sun, wind, time, asphalt)
       if (asphalt)
         asphalt
