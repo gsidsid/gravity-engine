@@ -8,6 +8,31 @@ import { Works } from './kit'
 import { instanceBounds } from './instanceBounds'
 import { uploadWorks } from './upload'
 
+// Adjacent rows usually belong to the same installed building. Keep the
+// survey order, including ties at the 3,900 fitting limit.
+function groups(survey: Opening[], radius: number) {
+  const blocks = []
+  for (let first = 0; first < survey.length; first += 64) {
+    const end = Math.min(first + 64, survey.length)
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]
+    for (let i = first; i < end; i++) {
+      const { center, normal: n, side: s, up: u, width, height } = survey[i]
+      // The exact test measures projections onto these three axes. Under
+      // nonuniform scale they can be skew. Bound the squared projection
+      // length from below using 2|ab| <= a²+b² on every cross term.
+      const least = Math.min(dot(n,n), dot(s,s), dot(u,u))
+        - Math.abs(dot(s,u)) - Math.abs(dot(n,s)) - Math.abs(dot(n,u))
+      const reach = least > 0 ? (radius + .5 * Math.hypot(width,height)) / Math.sqrt(least) + .01 : Infinity
+      for (let j = 0; j < 3; j++) {
+        lo[j] = Math.min(lo[j], center[j] - reach)
+        hi[j] = Math.max(hi[j], center[j] + reach)
+      }
+    }
+    blocks.push({ first, end, lo, hi })
+  }
+  return blocks
+}
+
 /** Draws the window frames, louvres and doors nearest to the camera. */
 export class Fronts {
   private survey:Opening[]=[]
@@ -25,6 +50,7 @@ export class Fronts {
     const restored=scene.getEngine().onContextRestoredObservable.add(()=>{prior.x=Infinity})
     root.onDisposeObservable.addOnce(()=>restored.remove())
     const radius=155
+    const blocks=groups(this.survey,radius)
     const frames=this.survey.map(face=>({face, distance:0}))
     function cull(f:Opening){
       const v:V=[eye.x-f.center[0],eye.y-f.center[1],eye.z-f.center[2]]
@@ -40,9 +66,13 @@ export class Fronts {
       if(Vector3.DistanceSquared(eye,prior)<1)return
       prior.copyFrom(eye)
       near.length=0
-      for(const row of frames){
-        row.distance=cull(row.face)
-        if(row.distance<radius)near.push(row)
+      for(const {first,end,lo,hi} of blocks){
+        if(eye.y<lo[1]||eye.y>hi[1]||eye.x<lo[0]||eye.x>hi[0]||eye.z<lo[2]||eye.z>hi[2])continue
+        for(let i=first;i<end;i++){
+          const row=frames[i]
+          row.distance=cull(row.face)
+          if(row.distance<radius)near.push(row)
+        }
       }
       if(!near.length&&!stock.size)return
       near.sort((a,b)=>a.distance-b.distance)
