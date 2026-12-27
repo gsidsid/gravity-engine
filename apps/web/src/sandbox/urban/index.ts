@@ -37,7 +37,7 @@ function premises(yard:Yard, lot:UrbanLot, theme:PortTheme){
 
 /** One survey for buildings, planted courtyards, rail transfers, public
  * decks and satellite stands. All coordinates are metres above sea level. */
-export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,theme:PortTheme,hardware:Facilities){
+export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,theme:PortTheme,hardware:Facilities,port?:TransformNode){
   const root=new TransformNode('City streets',scene)
   root.parent=parent
   const works=new Works()
@@ -67,7 +67,8 @@ export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,t
   arcades(yard,site.halls??[],theme,site.roads)
   if(site.capital)quays(yard,site.capital.quays,theme)
   const standing = yield* raise(yard, root,hardware)
-  const city=site.capital?yield* metropolis(root,site.capital,theme,hardware,site.roads):undefined
+  const dock=port&&site.districts.some(d=>d.openGround)?port:undefined
+  const city=site.capital?yield* metropolis(root,site.capital,theme,hardware,site.roads,dock):undefined
   const lights=signals(scene,root,works)
   return {
     update(time:number,eye:Eye,sun:Vector3,wind:readonly number[]){

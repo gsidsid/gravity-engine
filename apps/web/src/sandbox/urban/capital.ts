@@ -26,6 +26,7 @@ import type { Road, UrbanLot } from '../simulation/sites'
 import { address, building,type Capital } from './chart'
 import { Streets,type Prototype,place } from './batches'
 import { drawStreet } from '../view/streetModels'
+import { bayCover } from '../view/citySight'
 import { docks } from './docks'
 import { farPodium,farFoundation,podium,foundation } from './podium'
 import {crossings} from './viaducts/spans'
@@ -41,7 +42,7 @@ import {beacons} from './beacons'
 /** The upper streets have one shared survey for all levels of detail.
  * Contract a district into its silhouette at distance. Only addresses
  * within walking range request the full ground-floor shop and trim. */
-export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hardware:Facilities,roadsBelow:readonly Road[]=[]){
+export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hardware:Facilities,roadsBelow:readonly Road[]=[],dock?:TransformNode){
   const profiles:Profile[]=[]
   const templates=new Uint16Array(city.houses.length+(city.frontage?.length??0))
   const select=commissionsForStreet()
@@ -194,7 +195,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       streets.add((t?foundations:podiums)[use],blocks,offset)
     }
   }
-  function populate(eye:Eye){
+  function populate(eye:Eye,covered?:ReturnType<typeof bayCover>){
     freight.begin()
     streetLife.begin()
     walkers.begin()
@@ -207,6 +208,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       if(r2>440**2&&!streets.visible(x,y+(high-d)*.5,z,Math.sqrt(u*u+v*v+((high+d)*.5)**2)))continue
       const start=ward[8],count=ward[9],plaza=plazas.at.get(ward)
       if(plaza)project(plaza,Math.hypot(Math.max(0,Math.sqrt(r2)-58),Math.max(0,y-eye.y,eye.y-plaza.y)))
+      if(covered?.(x-eye.x,z-eye.z,Math.sqrt(u*u+v*v),y-d,y+high))continue
       if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>7300**2){
         streets.add(horizonBase,datum,i*16)
         for(let j=start;j<start+count;j++)if(!plaza||!retired(plaza,j))streets.add(horizon[templates[j]],stakes,j*16)
@@ -250,9 +252,11 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       const sun=light.y
       column.update(eye)
       sky?.update(eye)
-      if(streets.begin(eye)){
+      const scene=root.getScene()
+      const installed=dock&&!dock.isDisposed()&&dock.isEnabled()&&!scene.activeCameras?.length&&!scene.activeCamera?.cameraRigMode
+      if(streets.begin(eye,installed)){
         heat.begin(eye)
-        populate(eye)
+        populate(eye,installed?bayCover(theme,dock.position.y,eye):undefined)
         heat.publish()
         streets.end()
       }

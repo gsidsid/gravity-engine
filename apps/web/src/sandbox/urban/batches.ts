@@ -2,6 +2,7 @@ import { bakeWorks, installWorks, worksMesh } from '../port/upload'
 import type { Prepared } from '../port/prepared'
 import type { StreetModel } from '../view/streetModels'
 import { StreetQueue } from '../view/streetQueue'
+import { streetMotion } from '../view/citySight'
 import type { Drawing } from './admiralty/drawing'
 import { Workshop } from './admiralty/workshop'
 import { shellBaked } from '../vessel/upload'
@@ -91,6 +92,7 @@ export class Streets {
   private last={x:Infinity,y:Infinity,z:Infinity}
   private tick=0
   private changed=false
+  private dockVisible=false
   private backlog:Prototype[]=[]
   private refresh=false
   private readonly lights: ReturnType<typeof streetLighting>
@@ -208,7 +210,7 @@ export class Streets {
     place(this.placeOne,0,x,y,z,c,s,sx,sy,sz,grade)
     put(part,this.placeOne,0)
   }
-  begin(eye:Eye){
+  begin(eye:Eye,dockVisible=false){
     const scene=this.root.getScene()
     const camera=scene.activeCamera
     if(!camera)return false
@@ -226,12 +228,14 @@ export class Streets {
     camera.getProjectionMatrix()
     const clip=camera.getTransformationMatrix()
     const m=clip.m
-    let change=rotated||Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)>6
+    let change=rotated||dockVisible!==this.dockVisible||
+      Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)>streetMotion
     // Translation is tracked above, leaving camera angle and field of view.
     for(let i=0;i<12;i++)if(Math.abs(m[i]-this.turn[i])>.032)change=true
     this.changed=this.refresh||change
     if(!this.changed)return false
     this.refresh=false
+    this.dockVisible=dockVisible
     this.curve=fall(1)
     this.last.x=eye.x;this.last.y=eye.y;this.last.z=eye.z
     this.turn.set(m)

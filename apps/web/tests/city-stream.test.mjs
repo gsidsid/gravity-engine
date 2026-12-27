@@ -31,6 +31,12 @@ const { dimensions } = await import('../src/sandbox/urban/chart.ts')
 const { roofStudy } = await import('../src/sandbox/urban/daylight/relief.ts')
 const { drawStreet } = await import('../src/sandbox/view/streetModels.ts')
 const { StreetQueue } = await import('../src/sandbox/view/streetQueue.ts')
+const { bayCover, streetMotion } = await import('../src/sandbox/view/citySight.ts')
+const { lining } = await import('../src/sandbox/dockworks/index.ts')
+const { caisson } = await import('../src/sandbox/berths/caisson.ts')
+const { finishes } = await import('../src/sandbox/berths/markings.ts')
+const { flightStands } = await import('../src/sandbox/berths/operations.ts')
+const { fall } = await import('../src/sandbox/land/curve.ts')
 hooks.deregister()
 
 function crews(t) {
@@ -151,6 +157,80 @@ test('street preparation bounds lookahead, leaves busy orders to ordinary bakers
   assert(threads[1].closed)
 })
 
+function wallPanels(theme, stand) {
+  // Read the actual box dimensions and poses from both ship yards.
+  const panels = []
+  function collect(build, poses) {
+    const works = new Works()
+    const box = works.box.bind(works)
+    works.box = (colour, [x, y, z], [w, h, l], cut) => {
+      if (!cut && h >= 90 && Math.max(w, l) >= 120) {
+        for (const [px, py, pz, turn] of poses) {
+          const sign = turn === 2 ? -1 : 1
+          const u = px - stand.x + sign * x, v = pz - stand.z + sign * z
+          panels.push([[u-w/2, y+py-h/2, v-l/2], [u+w/2, y+py+h/2, v+l/2]])
+        }
+      }
+      box(colour, [x, y, z], [w, h, l], cut)
+    }
+    build(works)
+  }
+  if (stand.capital) caisson({
+    order(name, draw, ...poses) {
+      if (name === 'engine halls' || name === 'end bearings') collect(draw, poses)
+    },
+    detail() {},
+  }, '', stand.capital, finishes[theme])
+  else collect(w => lining(w, finishes[theme]), [[stand.x, 0, stand.z]])
+  assert.equal(panels.length, 4)
+  return panels
+}
+
+function crosses([lo, hi], start, end) {
+  let first = 0, last = 1
+  for (let k = 0; k < 3; k++) {
+    const a = (lo[k] - start[k]) / (end[k] - start[k])
+    const b = (hi[k] - start[k]) / (end[k] - start[k])
+    first = Math.max(first, Math.min(a, b))
+    last = Math.min(last, Math.max(a, b))
+  }
+  return first < last
+}
+
+test('an installed bay hides only entire wards behind a single physical steel panel', () => {
+  const level = 180
+  for (const [theme, id] of [['ice', 'F1'], ['ice', 'F4'], ['badlands', 'C4']]) {
+    const stand = flightStands(theme).find(s => s.id === id)
+    const panels = wallPanels(theme, stand)
+    const eye = { x: stand.x + 7, y: level + stand.deck + 19, z: stand.z - 12 }
+    const covered = bayCover(theme, level, eye)
+    assert(covered)
+    assert(!covered(520, 0, 42, level, level + 24), 'local emitters')
+    assert(!covered(0, -1200, 80, level, level + 2500), 'open sky')
+    assert(!covered(0, 1400, 80, level - 1500, level), 'below the panel')
+    assert(!bayCover(theme, level, { ...eye, y: level + 600 }))
+    assert(!bayCover(theme, level, { ...eye, x: eye.x + 1310 }))
+    let hidden = 0, clear = 0
+    for (let t = 0; t < 128; t++) {
+      const dx = Math.sin(t * Math.PI / 64) * 4700, dz = Math.cos(t * Math.PI / 64) * 4700
+      const r = 80
+      if (!covered(dx, dz, r, level, level + 211)) { clear++; continue }
+      hidden++
+      const rays = []
+      for (const x of [-r, r]) for (const z of [-r, r]) for (const height of [0, 211]) {
+        const end = [7 + dx + x, height - fall(Math.hypot(dx + x, dz + z)), -12 + dz + z]
+        for (const a of [-streetMotion, streetMotion]) for (const b of [-streetMotion, streetMotion])
+          for (const c of [-streetMotion, streetMotion])
+            rays.push([[7 + a, eye.y - level + b, -12 + c], end])
+      }
+      assert(panels.some(panel => rays.every(([start, end]) => crosses(panel, start, end))), id + ' ray ' + t)
+    }
+    assert(hidden > 76 && clear > 0, id + ' keeps the seams open')
+  }
+  const upper = flightStands('ice').find(s => s.id === 'U1')
+  assert(!bayCover('ice', level, { ...upper, y: level + upper.deck + 8 }))
+})
+
 test('a changing field of view uploads newly visible instances and reuses unchanged placements', t => {
   const engine = new NullEngine(), scene = new Scene(engine)
   const root = new TransformNode('capital', scene)
@@ -189,6 +269,9 @@ test('a changing field of view uploads newly visible instances and reuses unchan
   assert.equal(writes, 2)
   assert.equal(uploaded[0], 3)
   assert.equal(uploaded[44], 8)
+  assert.equal(streets.begin({ x, y: 0, z: 0 }), false)
+  assert.equal(streets.begin({ x, y: 0, z: 0 }, true), true)
+  assert.equal(streets.begin({ x, y: 0, z: 0 }, false), true)
 })
 
 test('a near street waits for worker lighting and never exposes a partial model', t => {
