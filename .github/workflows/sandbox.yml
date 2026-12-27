@@ -1,4 +1,4 @@
-name: Capital wintergardens views
+name: Capital oldseat views
 on:
   workflow_dispatch:
 permissions:
@@ -19,11 +19,12 @@ jobs:
     env:
       GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
-      W: 1392
-      H: 783
+      W: 1536
+      H: 864
       VIEWS: district
       FRAMES: 33
       ESTATES: "only"
+      PICK: "fold-bay,fold-returns,fold-low,lock-bay,lock-bay-outer,lock-bay-close,trefoil,trefoil-foot,trefoil-east,trefoil-side,trefoil-court"
       QUERY: ""
       TOUR: ""
       PLAZAS: ""

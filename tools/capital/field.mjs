@@ -136,6 +136,9 @@ const plans=[
     deckView('cyclone',[-1747,544,-849],[-1557,467,-1098],.874),
     deckView('snow-room',[-1649,462,-965],[-1598,472,-1089],.682),
     deckView('ice-glass',[-1589.1,463,-1033],[-1596.52,471,-1097],.806),
+    deckView('met',[-1548,405,-986],[-1576,418,-1065],.755),
+    deckView('guardwalk',[-1512,446,-1042],[-1490.4,443.5,-1098],.58),
+    deckView('optic-hood',[-1640,431,-994],[-1669.27,422.5,-1052],.582),
     deckView('storm-eye',[-1697,425,-997],[-1669.08,425,-1051],.712),
     deckView('ridgeline',[-2586,751,-151],[-1313,444,-1328],.809),
     deckView('gorge',[-2268,507,-2113],[-1475,268,-1513],.838),
@@ -149,6 +152,9 @@ const plans=[
     gate('trap',[-393,37,-807],[-486,59.8,-966],.746),
     deckView('cutwater',[-1356,401,-493],[-1268,293,-1111],.85),
     deckView('reservoir',[-1054,377,-911],[-1114,399,-1123],.731),
+    deckView('air-riser',[-1034,444,-910],[-1110,430,-1150],.758),
+    deckView('intake-roof',[-1586,565,-991],[-1646.5,529,-1061],.789),
+    deckView('ledge-west',[-1524,471,-1063],[-1623,474,-1092],.677),
     deckView('side-return',[-924,464,-1041],[-1110,446,-1197],.675),
     deckView('heat-gallery',[-1078,452,-995],[-1114,458,-1167],.632),
     deckView('catch',[-1532,294,-776],[-1547,245,-1102],.795),
@@ -601,7 +607,7 @@ try {
    try{lifts=globalThis.__liftLens?.(null,globalThis.__liftTime??0)}catch(e){console.error('LIFT PROBE',e.message)}
    return {gate:c.gate,wards:c.wards.length,r,w,plazas:globalThis.__actualPlazas,
      lifts,notes:globalThis.__placemarks?.(),
-     estates:[16,17,23].map(i=>globalThis.__modelAt(i).sort((a,b)=>
+     estates:[16,17,23,31].map(i=>globalThis.__modelAt(i).sort((a,b)=>
         Math.hypot(a[0]-c.gate[0],a[1]-c.gate[1])-Math.hypot(b[0]-c.gate[0],b[1]-c.gate[1]))[0]).filter(Boolean),
      stacks:[52,61,55,60,64,67].map(i=>globalThis.__modelAt(i)[0]).filter(Boolean),
      halls:globalThis.__actualHalls,works:globalThis.__worksAt(),prints}
@@ -620,15 +626,28 @@ try {
         frame('dovecote-terrace',[17,58,65],[0,26,5],.86)
       }
       if(f===17){
+        frame('fold-bay',[59,46,20],[44,49,5.5],.94)
+        frame('fold-returns',[52,50,8],[42,46,4.5],1.006)
+        frame('fold-low',[5.5,18.8,19],[29,14.6,21],.945)
         frame('fold',[-6,23,18],[-4,32,-8],.91)
         frame('fold-court',[13.5,45,34],[-22,37,1],1.054)
         frame('fold-wing',[12,47,44],[32,49,17],.984)
         frame('fold-overlook',[-16,87,98],[-2,36,0],.857)
       }
       if(f===23){
+        frame('lock-bay',[45,50,7],[28,47,-1],.92)
+        frame('lock-bay-outer',[43,52,-16],[28,44.6,0],.994)
+        frame('lock-bay-close',[38,47,4.5],[28,46,-1],.948)
         frame('lockside',[3,44,42],[10,38,7],1.037)
         frame('lock-office',[15.5,46,23],[12,43,8],.986)
         frame('lock-yard',[40,81,81],[1,41,0],.995)
+      }
+      if(f===31){
+        frame('trefoil',[-20,21,49],[-21,21,23],1.03)
+        frame('trefoil-foot',[-31,10,34],[-26.7,12,24],.915)
+        frame('trefoil-east',[6,15,48],[-17,21,22],1.09)
+        frame('trefoil-side',[-48,62,15],[-34,63,-2],1.006)
+        frame('trefoil-court',[-14,54,39],[-18,43,18],.938)
       }
     }
     for(const lot of anchors.stacks.filter(l=>[64,67].includes(l[8]))){
