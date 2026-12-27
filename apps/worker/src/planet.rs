@@ -3,6 +3,7 @@
 //! switches LOD or requests another forecast from the same seed.
 mod aloft;
 mod body;
+mod field;
 mod haven;
 mod home;
 mod roads;
@@ -985,6 +986,18 @@ pub fn seat(
     to: u32,
     at: [f64; 2],
 ) -> Result<Vec<u8>, String> {
+    plant(input, stride, half, from, to, at, false)
+}
+
+fn plant(
+    input: &str,
+    stride: u32,
+    half: u32,
+    from: u32,
+    to: u32,
+    at: [f64; 2],
+    drawing_rows: bool,
+) -> Result<Vec<u8>, String> {
     if !(1..=16).contains(&stride) || !(1..=320).contains(&half) || from >= to || to > 2 * half + 1
     {
         return Err("invalid ground grid".into());
@@ -995,14 +1008,19 @@ pub fn seat(
     let (half, step) = (half as i32, stride as i32);
     let mut memo = w.memo.borrow_mut();
     let count = (2 * half as usize + 1) * (to - from) as usize;
-    let mut out = Vec::with_capacity(31 * count);
+    let extra = if drawing_rows { field::EXTRA * count } else { 0 };
+    let mut out = Vec::with_capacity(31 * count + extra);
     let mut ground = Vec::with_capacity(27 * count);
+    let mut edges = Vec::with_capacity(extra);
     for j in from as i32 - half..to as i32 - half {
         for i in -half..=half {
             let s = land.vertex(&mut memo, x + i * step, z + j * step, stride);
             let s = s.ok_or("no even lattice")?;
             out.extend((s.height_m as f32).to_le_bytes());
             ground.extend(growth(&s));
+            if drawing_rows {
+                field::record(&mut edges, &s);
+            }
             let own = pool(&s);
             let mut between = [own; 3];
             // Dry land has no creeks. In a swamp the depth beside a vertex differs
@@ -1020,6 +1038,7 @@ pub fn seat(
         }
     }
     out.extend(ground);
+    out.extend(edges);
     Ok(out)
 }
 
@@ -1095,6 +1114,16 @@ const TILE: i32 = 64;
 /// of the range's height, scarp face, fallen rock, still water (4 x u8), and `earth`
 /// (12 x u8).
 pub fn tile(input: &str, level: i32, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    drawn_tile(input, level, x, z, None)
+}
+
+fn drawn_tile(
+    input: &str,
+    level: i32,
+    x: i32,
+    z: i32,
+    field: Option<field::Rows<'_>>,
+) -> Result<Vec<u8>, String> {
     let w = drawing(input)?;
     let top = i32::from(w.key.terrain_top());
     if !(-2..=top).contains(&level) {
@@ -1116,7 +1145,12 @@ pub fn tile(input: &str, level: i32, x: i32, z: i32) -> Result<Vec<u8>, String> 
         let step = (span / SPACING_M) as i32;
         let offsets: Vec<_> = (-half..=half).map(|i| i * step).collect();
         let center = [x, z].map(|i| f64::from(i * TILE + TILE / 2) * span);
-        land.relief(SPACING_M, RELIEF_M)?.window_at(center, &offsets)?.samples
+        land.relief(SPACING_M, RELIEF_M)?
+            .window_at(center, &offsets)?
+            .samples
+            .iter()
+            .map(field::Knot::of)
+            .collect()
     } else {
         let stride = 1_i32 << level;
         let mut samples = Vec::with_capacity(row * row);
@@ -1124,16 +1158,21 @@ pub fn tile(input: &str, level: i32, x: i32, z: i32) -> Result<Vec<u8>, String> 
         for j in -1..=TILE + 1 {
             for i in -1..=TILE + 1 {
                 let at = |tile: i32, i: i32| (tile * TILE + i) * stride;
-                samples.push(
-                    land.vertex(&mut memo, at(x, i), at(z, j), stride as u32)
-                        .ok_or("no even lattice")?,
-                );
+                let knot = match field.as_ref().and_then(|r| r.knot(samples.len())) {
+                    Some(s) => s,
+                    None => field::Knot::of(
+                        &land
+                            .vertex(&mut memo, at(x, i), at(z, j), stride as u32)
+                            .ok_or("no even lattice")?,
+                    ),
+                };
+                samples.push(knot);
             }
         }
         samples
     };
     let count = ((TILE + 1) * (TILE + 1)) as usize;
-    let mut out = Vec::with_capacity(12 + count * 32);
+    let mut out = Vec::with_capacity(12 + count * 36);
     let inner =
         || (1..=TILE as usize + 1).flat_map(|j| (1..=TILE as usize + 1).map(move |i| j * row + i));
     let (mut low, mut high) = (f64::INFINITY, 0.0_f64);
@@ -1147,37 +1186,30 @@ pub fn tile(input: &str, level: i32, x: i32, z: i32) -> Result<Vec<u8>, String> 
     for k in inner() {
         out.extend((samples[k].height_m as f32).to_le_bytes());
     }
-    let signed = |v: f64| ((v * 127.).round().clamp(-127., 127.) as i8).to_le_bytes();
     for k in inner() {
         let h = |k: usize| samples[k].height_m;
         let gx = (h(k + 1) - h(k - 1)) / (2. * span);
         let gz = (h(k + row) - h(k - row)) / (2. * span);
         let bend = (h(k + 1) + h(k - 1) + h(k + row) + h(k - row) - 4. * h(k)) / span;
         let up = 1. / (1. + gx * gx + gz * gz).sqrt();
-        out.extend(
-            [-gx * up, -gz * up, -bend, samples[k].crest]
-                .into_iter()
-                .flat_map(signed),
-        );
+        out.extend([-gx * up, -gz * up, -bend].map(field::signed));
+        out.push(samples[k].crest);
     }
     for k in inner() {
-        out.extend(samples[k].cover.layers().map(unit));
+        out.extend_from_slice(&samples[k].growth[4..12]);
     }
     for k in inner() {
         let s = &samples[k];
-        out.extend([
-            unit(s.moisture),
-            unit(s.rock),
-            unit((s.temperature_k - 200.) / 127.5),
-            u8::from(s.site.is_some()) * 255,
-        ]);
+        out.extend_from_slice(&s.growth[..3]);
+        out.push(s.site);
     }
     for k in inner() {
         let s = &samples[k];
-        out.extend([unit(s.uplift), unit(s.face), unit(s.loose), pool(s)]);
+        out.extend(s.shape);
+        out.push(s.growth[3]);
     }
     for k in inner() {
-        out.extend(earth(&samples[k].soil));
+        out.extend_from_slice(&samples[k].growth[12..]);
     }
     Ok(out)
 }

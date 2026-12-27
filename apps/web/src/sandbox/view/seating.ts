@@ -1,4 +1,5 @@
 import {surveyReach} from '../land/tile.ts'
+import {copyField} from './seatTiles.ts'
 import {grain,seating,type Seat,type SeatBand,type Spot} from '../simulation/survey.ts'
 
 const {step,half,rows}=seating
@@ -18,6 +19,7 @@ export function seatGrid({at=[0,0],from,end,strip}:Job):[number,number,number,nu
 function copy(next:Seat,to:number,src:Seat,start:number,count:number){
  next.heights.set(src.heights.subarray(start,start+count),to)
  next.cover.set(src.cover.subarray(grain*start,grain*(start+count)),grain*to)
+ copyField(next,to,src,start,count)
 }
 
 export function putSeat(next:Seat,band:SeatBand&Seat){

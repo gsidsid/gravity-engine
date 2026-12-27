@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import init,{landscape,landscape_share,site_plan,lay_terrain,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
+import init,{landscape,landscape_share,site_plan,lay_terrain,lay_roads,ground_seat,planting_rows,planted_tile,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite,supplyPerimeter} from '../simulation/sites.ts'
 import {gridTile,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
@@ -12,6 +12,7 @@ import {portSeen,type Theme} from '../simulation/worlds.ts'
 import {goTo} from '../simulation/body.ts'
 import {unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import {seatGrid} from './seating.ts'
+import {splitPlanting} from './seatTiles.ts'
 
 const ready=init()
 // Both the engine and this file make the pieces, and both have the hash of what
@@ -135,7 +136,7 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest|{kind:'retire'}|{kind:'
  const task=q
  line=line.then(()=>make(task,name))
 }
-async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
+async function make(q:Exclude<SurveyRequest,{kind:'roads'}>&{planting?:Uint8Array},name?:string){
  try{
     // These two need no engine.
     if(q.kind==='paint'){
@@ -173,8 +174,16 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
       if(q.world.port&&!part&&!plans.has(key))data.site=decodeSite(site_plan(key))
       await send({kind:q.kind,part,data},[packed.buffer],name)
     }else if(q.kind==='seat'){
-      const {heights,cover}=unseat(ground_seat(key,...seatGrid(q)))
-      await send({kind:q.kind,from:q.from,strip:q.strip,heights,cover},[heights.buffer as ArrayBuffer],name)
+      const [stride,half,start,end,x,z]=seatGrid(q)
+      if(stride!==2||x%16||z%16){
+        const {heights,cover}=unseat(ground_seat(key,stride,half,start,end,x,z))
+        await send({kind:q.kind,from:q.from,strip:q.strip,heights,cover},[heights.buffer as ArrayBuffer],name)
+        return
+      }
+      const {heights,cover,field}=splitPlanting(planting_rows(key,half,start,end,x,z))
+      const message={kind:q.kind,from:q.from,strip:q.strip,heights,cover}
+      if(name)await writer.keep(name,message)
+      self.postMessage({...message,field},{transfer:[heights.buffer as ArrayBuffer,field.buffer]})
     }else if(q.kind==='rocks'){
       await send({kind:q.kind,rocks:JSON.parse(ground_rocks(key))},[],name)
     }else if(q.kind==='gravel'){
@@ -186,7 +195,8 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
       await send({kind:q.kind,tile:q.tile,data,to:q.to},[...new Set(arrays(data))],name)
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
-      const data=gridTile(ground_tile(key,level,x,z),q.tile,siteOf(key,q.world).wood)
+      const bytes=level===1&&q.planting?planted_tile(key,x,z,q.planting):ground_tile(key,level,x,z)
+      const data=gridTile(bytes,q.tile,siteOf(key,q.world).wood)
       await send({kind:q.kind,tile:q.tile,data,to:q.to},[...new Set(arrays(data))],name)
     }else{
       const packed=q.kind==='region'?regional_scan(key):landscape(key,true,q.east,q.south)

@@ -3,6 +3,7 @@ import {paving as drawingOf} from './paving.ts'
 import {planAirTraffic} from '../simulation/aviation.ts'
 import {emptySeat,soilBytes,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import {putSeat,seatBands} from './seating.ts'
+import {plantingAt} from './seatTiles.ts'
 import {cell,quads,surveyLevel,type TileKey} from '../land/tile.ts'
 import type {Groundwork} from '../land/groundwork.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
@@ -58,6 +59,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  let paint:Groundwork['paint']|undefined,geometry:Groundwork['geometry']|undefined
  let seat=emptySeat(land?seating.rows**2:0)
  let carry:(()=>boolean)|undefined
+ let copying:{seat:Seat,at?:Spot}|undefined
  let unseated=seat.heights.length,moved=false,closed=false,bare=4,covered=false
 
  // A moving launch can replace a third of its initial footprint before
@@ -154,6 +156,16 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
        if(job.tile.level<=0)h.short++
      }
      h.busy++;h.paints=job.kind==='paint'
+     // The opening survey can be built by foresee() from an equivalent
+     // world object. A chart change may reuse the same tile addresses.
+     if(job.kind==='tile'&&job.tile.level===1&&
+       (job.world===world||!moved&&JSON.stringify(job.world)===JSON.stringify(world))){
+       const planting=plantingAt(seat,centre,job.tile)??(copying&&plantingAt(copying.seat,copying.at,job.tile))
+       if(planting){
+         h.worker.postMessage({...job,planting},[planting.buffer])
+         return
+       }
+     }
      h.worker.postMessage(job)
    })
  }
@@ -194,7 +206,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    receive({kind:'terrain',part:0,data:region,made})
  }
  function settle(reply:SurveyResult){
-   if(carry?.())carry=undefined
+   if(carry?.()){carry=undefined;copying=undefined}
    if(reply.kind==='tile'){
      if(opening)opening--
      if(reply.tile.level===surveyLevel(world.port)&&bare&&!--bare)covered=true
@@ -214,7 +226,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      putSeat(seat,reply)
      unseated-=reply.heights.length
      if(unseated)return
-     receive({kind:'seat',from:0,...seat})
+     receive({kind:'seat',from:0,heights:seat.heights,cover:seat.cover})
    }else if(reply.kind==='tile'){
      for(const [job,targets] of pending){
        if(job.to!==reply.to||!sameTile(job.tile,reply.tile))continue
@@ -314,7 +326,10 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    if(!land)return
    const plan=seatBands(seat,at,world.port,job=>queue.push({world,kind:'seat',...job}),previous,before)
    unseated=plan.missing;carry=plan.carry
-   if(!unseated)receive({kind:'seat',from:0,...seat})
+   // Until its last row has moved, the old grid can still answer the
+   // first requests over the overlap. Its lifetime is the same as carry.
+   copying=carry&&previous?{seat:previous,at:before}:undefined
+   if(!unseated)receive({kind:'seat',from:0,heights:seat.heights,cover:seat.cover})
  }
  survey(start)
  if(land){prepare();queue.push({world,kind:'paint'})}
