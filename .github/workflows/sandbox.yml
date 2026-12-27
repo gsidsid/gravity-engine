@@ -1,4 +1,4 @@
-name: Capital horizon study
+name: Capital hauler study
 on:
   workflow_dispatch:
 permissions:
@@ -25,6 +25,13 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
+      - name: Read flight worker
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52102565025
+          name: capital-worker
+          path: apps/web/src/pkg
       - name: Crews
         if: success() || failure()
         shell: bash
@@ -40,11 +47,23 @@ jobs:
         shell: bash
         run: |
           apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
+      - name: Cargo
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/harbours/smith.mjs assemblies badlands |tee smith.txt
+          node --max-old-space-size=6200 tools/capital/harbours/junctions.mjs badlands primary |tee joins.txt
+      - name: Anchors
+        if: success() || failure()
+        shell: bash
+        run: |
+          node apps/web/src/sandbox/citykit/harbours/survey.mjs --write
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: horizon
+          name: hauler
           retention-days: 2
           path: |
             *.txt
             apps/web/src/sandbox/urban/admiralty/headroom.json
+            apps/web/src/sandbox/urban/admiralty/anchorages.json

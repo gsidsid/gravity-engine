@@ -6,6 +6,7 @@ import { supports } from './piles'
 import { scrubbers } from './scrubbers'
 import { coupling } from './coupling'
 import { hull } from './hull'
+import { slipwayStores } from './slipwayStores'
 import { railhead, railheadBoxes } from './railhead'
 import { returnWall } from './reveal'
 import { freightBoxes, stevedore } from './stevedore'
@@ -60,6 +61,7 @@ export function basin(book:Book) {
   derrick(book)
   const vessel=hull()
   book(vessel.name,vessel.solid,vessel.draw)
+  slipwayStores(book)
 }
 
 function filtration(d:Yard){

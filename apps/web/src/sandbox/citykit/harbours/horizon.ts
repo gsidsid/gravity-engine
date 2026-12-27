@@ -24,7 +24,7 @@ export function horizon(t:Yard) {
     // shoulder keeps a vertical joint between the weather face and stair.
     slab(d,[x,703,26.6,91,[7,7,3,3]],65.43,74.21,d.spine,1.2,d.lip)
     slab(d,[x,704,18.78,80,3],73.93,74.82,ink)
-    box(d.hull,x+5.41*s,705,76.2,5.22,76.36,4.54,.66)
+    box(d.hull,x+5.41*s,705,76.17,5.22,76.36,4.54,.66)
     box(verdigris,x-4.37*s,706.96,75.57,7.14,71.16,3.17,.47)
     box(nav,x-4.37*s,721.22,77.23,1.48,29.23,.62)
     if(mid){
