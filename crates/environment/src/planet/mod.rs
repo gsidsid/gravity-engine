@@ -1016,8 +1016,16 @@ impl Planet {
 
     /// How the coast lies around a place. It changes slowly, so near by it is
     /// worked out on a lattice, once for each corner.
-    fn lie(&self, land: &Land, memo: &mut Memo, field: Vec3, spacing: f64) -> Lie {
-        const STEP: f64 = 60.;
+    fn lie(
+        &self,
+        land: &Land,
+        memo: &mut Memo,
+        field: Vec3,
+        spacing: f64,
+        section: f64,
+        slope: f64,
+    ) -> Lie {
+        const STEP: f64 = 2. * Lie::COARSE_M;
         let direct = spacing > 0.5 * STEP;
         // Drainage further limits the scale at which the five heights are
         // read. A contact mesh and a distant view can have different limits.
@@ -1041,6 +1049,10 @@ impl Planet {
                 fall: rise(e).hypot(rise(u)) / 400.,
                 ..Lie::default()
             };
+            if section == 0. {
+                lie.steep = slope;
+                return lie;
+            }
             // The heights around tell a spur from a bend. What the land knows of
             // its crests and beds changes at once from one valley to the next,
             // and heights do not. Dunes and beds of rock play no part.
@@ -1065,8 +1077,18 @@ impl Planet {
             lie
         };
         if direct {
+            // Only a whole cross-section belongs to this point. The ground
+            // slope and the section visible depend on the caller's spacing.
+            if section == 0. {
+                return look(field);
+            }
             let point = std::array::from_fn(|i| field[i].to_bits());
-            return self.lies.at(ShorePoint::Exact(point, seen), || look(field));
+            let mut lie = self.lies.at(ShorePoint::Exact(point, seen), || look(field));
+            if section < 1. {
+                lie.steep = lie.steep * section + slope * (1. - section);
+                lie.crest *= section;
+            }
+            return lie;
         }
         let at = field / STEP;
         let low = at.map(f64::floor);
@@ -1090,14 +1112,16 @@ impl Planet {
     }
 
     /// Land shaped by water, impacts and time. See `landform`.
+    #[allow(clippy::too_many_arguments)]
     fn eroded(
         &self,
         n: Vec3,
         [base, shelf, swell]: [f64; 3],
         shape: Shape,
-        [open, bedded, arid, spare, sheet, dry]: [f64; 6],
+        mix @ [open, bedded, arid, spare, sheet, dry]: [f64; 6],
         spacing: f64,
         memo: &mut Memo,
+        full: bool,
     ) -> Terrain {
         let d = &self.spec;
         let land = Land {
@@ -1141,12 +1165,21 @@ impl Planet {
             share.max(0.)
         };
         let height = d.relief_m * share;
+        let gradient = g.height.slope();
+        let mut filtered = false;
         let strand = shape.shores.map(|s| match d.globe {
             Some(_) => {
                 // How the coast falls as a whole, not this side of a dune or the
                 // floor of this valley.
                 let lie = if s.reaches(height) {
-                    self.lie(&land, memo, n * d.radius_m, spacing)
+                    let section = if full {
+                        1.
+                    } else {
+                        s.section(d.seed, field, height, spacing)
+                    };
+                    filtered = section < 1.;
+                    let slope = if height > s.level_m { gradient } else { 0. };
+                    self.lie(&land, memo, n * d.radius_m, spacing, section, slope)
                 } else {
                     Lie::default()
                 };
@@ -1157,7 +1190,7 @@ impl Planet {
         let height = strand.map_or(height, |s| s.height_m);
         // Loose stone and soil cannot rest above their angle of repose. Spurs
         // are swept bare a little earlier, hollows fill first.
-        let slope = if height > 0. { g.height.slope() } else { 0. };
+        let slope = if height > 0. { gradient } else { 0. };
         let slope = strand.map_or(slope, |s| slope * s.slope);
         // Water brings fine clay to the lowest ground of a dry plain and leaves
         // it there, level, when it dries. The level hardly changes over a day's
@@ -1238,6 +1271,29 @@ impl Planet {
             slope *= 1. - buried;
             // What stood in the hollows is part of the ice.
             pool = marsh::DRY_M + (pool - marsh::DRY_M) * (1. - buried);
+        }
+        // Clay, marsh and ice can raise deep ground back through the tide.
+        // Read the whole section there and wherever works will move it.
+        // The second reading cannot be filtered.
+        if filtered
+            && (shape
+                .shores
+                .is_some_and(|s| (height - s.level_m).abs() < 4.)
+                || self.grades_at(n).next().is_some()
+                || self
+                    .places
+                    .at(n)
+                    .any(|(p, _)| !matches!(p.ground, None | Some(place::Shaped::Mountain { .. })))
+                || self
+                    .roads
+                    .as_ref()
+                    .is_some_and(|r| r.build(n, height).is_some())
+                || self
+                    .benches
+                    .as_ref()
+                    .is_some_and(|b| b.level(n, height).is_some()))
+        {
+            return self.eroded(n, [base, shelf, swell], shape, mix, spacing, memo, true);
         }
         let g = landform::Ground {
             crest: g.crest * (1. - buried),
@@ -1408,7 +1464,15 @@ impl Planet {
                 }
                 None => [open, 1., 0., 0., 0., 0.],
             };
-            self.eroded(n, [base, shelf, fire.swell], shape, kind, spacing, memo)
+            self.eroded(
+                n,
+                [base, shelf, fire.swell],
+                shape,
+                kind,
+                spacing,
+                memo,
+                false,
+            )
         } else {
             self.ridged(w, base, shelf_gain, field, broken)
         };

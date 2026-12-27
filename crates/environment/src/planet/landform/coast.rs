@@ -93,12 +93,17 @@ fn bump(x: f64) -> f64 {
     open * open
 }
 
+fn cliff(seed: u32, field: V) -> f64 {
+    let hard = noise(seed ^ 0x2b7d_90c1, mul(field, 1. / 5200.)).v
+        + 0.35 * noise(seed ^ 0x6e02_1fb3, mul(field, 1. / 1100.)).v;
+    ramp(hard, 0.05, 0.22)
+}
+
 impl Coast {
     fn at(shores: &Shores, seed: u32, field: V, above: f64, lie: Lie) -> Self {
         let fall = lie.fall;
         let of = |salt: u32, metres: f64| noise(seed ^ salt, mul(field, 1. / metres)).v;
-        let hard = of(0x2b7d_90c1, 5200.) + 0.35 * of(0x6e02_1fb3, 1100.);
-        let cliff = ramp(hard, 0.05, 0.22);
+        let cliff = cliff(seed, field);
         let calm = of(0x4a91_c36d, 6400.) + 0.25 * of(0x0f5e_88d7, 1500.);
         // Where the land is almost level, waves are spent before they arrive.
         let spent = 1. - ramp(fall, 0.018, 0.034);
@@ -181,6 +186,32 @@ impl Coast {
 }
 
 impl Shores {
+    /// Share of the 90 m cross-section that a mesh can resolve. Keep it all
+    /// at contact and across the tide line, where a spur can break the water.
+    /// Farther inland a coarse mesh keeps the cliff, using the slope the
+    /// terrain already knows for its width. The broad fall never changes.
+    pub(in crate::planet) fn section(&self, seed: u32, field: V, height: f64, spacing: f64) -> f64 {
+        if spacing <= Lie::COARSE_M || self.depth_m > 14. {
+            return 1.;
+        }
+        let above = height - self.level_m;
+        if above < -9. {
+            // Below the skerries, taper the ribs down to the deep bed.
+            return ramp(above, -11.5, -9.);
+        }
+        if spacing <= 64. {
+            // Above the spurs, only hard rock depends on the width. Include
+            // the two 20 cm offsets used to measure the grade.
+            return if above <= POINT_M + 0.2 || cliff(seed, field) > 0. {
+                1.
+            } else {
+                0.
+            };
+        }
+        let far = ramp(spacing, 64., 352.);
+        1. - ramp(above, POINT_M - 33. * far, POINT_M + 15. - 38. * far)
+    }
+
     /// Whether the sea shapes land at this height.
     pub fn reaches(&self, height_m: f64) -> bool {
         (-self.depth_m..FAR_M).contains(&(height_m - self.level_m))
@@ -258,6 +289,36 @@ mod tests {
     };
     fn places() -> impl Iterator<Item = V> {
         (0..600).map(|i| [f64::from(i) * 397.3, 6.1e6, f64::from(i) * -141.7])
+    }
+
+    #[test]
+    fn the_cross_section_keeps_every_skerry_and_the_near_cliffs() {
+        let (mut rock, mut plain) = (0, 0);
+        for field in places() {
+            let section = |above, step| SEA.section(7, field, SEA.level_m + above, step);
+            for step in [0.25, 8., 16., Lie::COARSE_M] {
+                for above in [-12., -5., 13., 80.] {
+                    assert_eq!(section(above, step), 1.);
+                }
+            }
+            for step in [32., 64., 128., 256., 512., 2048.] {
+                assert_eq!(section(-12., step), 0.);
+                assert!((0.01..0.99).contains(&section(-10., step)));
+                for above in [-9., -7., -3., 0., 4., 12.] {
+                    assert_eq!(section(above, step), 1.);
+                }
+            }
+            if section(60., 64.) == 1. {
+                rock += 1;
+            } else {
+                plain += 1;
+                // Above a soft shore the cliff width changes nothing.
+                let at = |steep| SEA.carve(7, field, SEA.level_m + 60., Lie { steep, ..LOW });
+                assert_eq!(at(0.).height_m, at(1.).height_m);
+                assert_eq!(at(0.).slope, at(1.).slope);
+            }
+        }
+        assert!(rock > 0 && plain > 0);
     }
 
     #[test]

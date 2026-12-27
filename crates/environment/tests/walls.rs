@@ -154,7 +154,7 @@ fn a_parent_tile_and_its_children_can_visit_the_coast_in_either_order() {
         for i in -8..=8 {
             let offset = east * (32. * f64::from(i));
             let at = (up * first.definition().radius_m + offset).normalize();
-            let levels = [256., 64., 32., 16., 8., 0.25];
+            let levels = [512., 256., 128., 64., 32., 16., 8., 0.25];
             let descent = levels.map(|step| first.view(at, step, &mut a).unwrap());
             for (step, expected) in levels.into_iter().zip(descent).rev() {
                 assert_eq!(second.view(at, step, &mut b).unwrap(), expected);
@@ -164,6 +164,29 @@ fn a_parent_tile_and_its_children_can_visit_the_coast_in_either_order() {
                 );
             }
         }
+    }
+}
+
+/// At both chart vertices the raw sea floor is deep, but the climate brings
+/// it close to the tide. Filtering the bed alone created a dry island.
+#[test]
+fn a_raised_seabed_stays_below_the_tide_on_the_flight_chart() {
+    let planet = globe();
+    let mut memo = Memo::default();
+    for ([lat, lon], stride, x, z, height) in [
+        ([-36_068_400, -170_201_800], 64, 53, -33, 11.535623),
+        ([17_182_500, 94_060_600], 16, 23, 40, 11.449449),
+    ] {
+        let [(s, c), (y, x0)] = [lat, lon].map(|i| (f64::from(i) * 1e-6).to_radians().sin_cos());
+        let up = Vec3::new(c * x0, c * y, s).normalize();
+        let chart = planet.lattice(up, 8., 8192).unwrap();
+        let (i, j) = (x * stride, z * stride);
+        let p = chart.vertex(&mut memo, i, j, stride as u32).unwrap();
+        assert!((p.height_m - height).abs() < 0.001, "{lat} {lon}: {p:?}");
+        assert_eq!(
+            chart.vertex_height(&mut memo, i, j, stride as u32).unwrap(),
+            p.height_m
+        );
     }
 }
 
