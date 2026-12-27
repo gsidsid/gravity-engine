@@ -404,7 +404,8 @@ export class Pipeline {
     const camera = () => scene.activeCamera!
     const begin = scene.onBeforeDrawPhaseObservable.add(() => {
       if (!this.ready()) return
-      this.web.update()
+      const launching = engine.getRenderingCanvas()?.dataset.launch === 'preparing'
+      this.web.update(launching ? 26 : 6, launching)
       this.prepare(camera())
       this.haze.prepare(this.frame.site, camera().globalPosition)
       const t = this.targets!

@@ -24,6 +24,7 @@ import type {createPort} from '../port'
 import {distantPort,nearbyPort} from '../port/distant'
 import {neighborOf} from './neighbor'
 import {webOf} from '../light/web'
+import {substances} from '../light/substance'
 import {createOcean} from '../ocean'
 import {inClimate,seas,type Sea} from '../ocean/liquids'
 import {shoreline} from '../ocean/inView'
@@ -308,8 +309,14 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const site=wings=new TransformNode('Settlement',scene)
    site.setEnabled(false)
    web?.hide(site)
-   sketch=distantPort(scene,world)
-   sketch.root.setEnabled(false)
+   // Both port models used to be constructed and drawn behind the opaque
+   // launch screen. In flight the lighter one remains the immediate view.
+   const preparing=scene.getEngine().getRenderingCanvas()?.dataset.launch==='preparing'
+   if(preparing)substances(scene)
+   else{
+     sketch=distantPort(scene,world)
+     sketch.root.setEnabled(false)
+   }
    let skies:TransformNode|undefined
    let belt:Built<typeof buildDistricts>
    // The order matters. A port finds the roads of its surroundings in the scene
@@ -361,6 +368,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      // Keep the airborne approach live while the regional street library
      // arrives, using the same survey as the physical settlement.
      idle:true,
+     // During first assembly the worker queue can start on the street
+     // library while flight hardware finishes linking shaders. The
+     // terminal snapshot and the final drawable sweep still guard it.
+     ...(preparing?{show(){},meshes:()=>[]}:{}),
      when:()=>!!city&&(!town?.stationBoxes?.length||seated>=seat.heights.length),
      *work(){
        const plan=town!
@@ -633,7 +644,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const share=sketch?portShare:1
    if(active&&land&&a&&docked)approach?.update(sample,time,sun.y,panel,share)
    if(!active||ocean&&!land)standing=!!data
-   return {weather,sounding,litPort:ported&&(!sketch||fieldSeen),portShare:share,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
+   return {weather,sounding,assemble:conceal.prepare,litPort:ported&&(!sketch||fieldSeen),portShare:share,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
      apronLevel:active&&chart.port?sketch?.root.position.y??port?.root.position.y??town?.base:undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
      terrain:active?land?.tiles:undefined,

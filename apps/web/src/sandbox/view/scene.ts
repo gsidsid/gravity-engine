@@ -113,6 +113,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // Pictures are unpacked on another thread. The map of the planet held the page
  // for over a second otherwise.
  engine._features.forceBitmapOverHTMLImageElement=true
+ // Only the initial opaque launch panel covers this work. Never enter
+ // preparation on a change of altitude, focus, lens or surface chart.
+ canvas.dataset.launch='preparing'
  takeTurns(engine,()=>canvas.dataset.state==='ready')
  const scene=new Scene(engine)
  scene.useRightHandedSystem=true
@@ -281,7 +284,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const lost=(e:Event)=>{e.preventDefault();canvas.dataset.state='lost'}
  const restored=()=>{ready=false;forceFocus=true}
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored)
- let touched=NaN,rested=0
+ let touched=NaN,rested=0,lastPreparation=-Infinity
  const render=()=>{
   // The event for lost graphics comes later than the loss itself.
   if(document.hidden||engine._gl.isContextLost())return
@@ -567,6 +570,16 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   groundReady=!!planetScene?.ready
   mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
    {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings',loosened:sample.loosened},low&&!stationView?land.share:undefined)
+  if(canvas.dataset.launch==='preparing'&&flight&&low&&planetScene&&!planetScene.whole){
+    // The initial panel is opaque. Service the camera, streaming queues
+    // and shader compiler on every turn, without shading hundreds of
+    // invisible full-screen images while geometry is being assembled.
+    if(now-lastPreparation<65){
+      planetScene.assemble()
+      return
+    }
+    lastPreparation=now
+  }
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
   if(toGlass!==projected){
@@ -685,7 +698,14 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   pane?.update(sample,seated?lens.seat*(1-smooth(.005,.22,lens.panel)):0,lane?.inside?1:0,sunDir,cockpit?.root)
   scene.render()
   if(seated&&lens.seat>=.99&&lens.panel<.025)faces?.draw()
-  if(!ready&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady())){
+  // The simulation starts on the first exposed picture. Let the flight
+  // builder finish its initial visible layers while controls are locked.
+  // Idle tasks, speculative work and worker queue lengths never enter here.
+  const departure=canvas.dataset.launch==='preparing'&&flight&&!!world&&low
+  const prepared=!departure||planetScene?.whole&&(!planetScene.terrain||planetScene.terrain.focused)&&
+    (!lumen||lumen.web.complete&&canvas.dataset.shadows==='ready')
+  if(!ready&&prepared&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady())){
+    delete canvas.dataset.launch
     canvas.dataset.state='ready'
     ready=true
   }

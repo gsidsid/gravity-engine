@@ -790,3 +790,25 @@ test('a real worker reply can use the gap on a slow display without polling or p
   assert.equal(shown, false)
   v.idle()
 })
+
+
+test('initial preparation runs to completion behind the panel, without a live trial', (t) => {
+  const { canvas, run, frame, idle, mesh, spend } = view(t)
+  canvas.dataset.state = 'loading'
+  canvas.dataset.launch = 'preparing'
+  const order = []
+  const target = mesh(false)
+  run([{
+    *work() { for (let i = 0; i < 20; i++) { spend(1); yield }; order.push('built') },
+    meshes: () => [target],
+    *trial() { assert.fail('the flight is still hidden') },
+    show() { order.push('shown') },
+  }, { *work() { order.push('done') } }])
+  frame()
+  frame()
+  assert.deepEqual(order, ['built'])
+  target.ready = true
+  for (let i = 0; i < 4; i++) frame()
+  assert.deepEqual(order, ['built', 'shown', 'done'])
+  idle()
+})

@@ -348,7 +348,14 @@ function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1
   })
   const draw = scene.onBeforeRenderObservable.add(() => {
     if (!wrapper.effect.isReady()) return
-    const { layer: i, from, rows } = strips.shift()!
+    const { layer: i, from, rows: first } = strips.shift()!
+    // An opaque initial panel needs no interleaving with visible frames.
+    // Render a whole layer with the identical pixel coordinates in one
+    // pass. Once flying retain the normal bounded strip workload.
+    let rows = first
+    if (engine.getRenderingCanvas()?.dataset.launch === 'preparing') {
+      while (strips[0]?.layer === i) rows += strips.shift()!.rows
+    }
     const frame = gl.createFramebuffer()
     const handle = (t: BaseTexture) => t.getInternalTexture()!._hardwareTexture!.underlyingResource as WebGLTexture
     engine._bindUnboundFramebuffer(frame)

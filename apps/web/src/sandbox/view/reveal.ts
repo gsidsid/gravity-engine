@@ -6,6 +6,7 @@ import { advance, wait, type Slices } from './slices'
 /** Milliseconds of main-thread work after a frame. A slow draw must never
  * entitle the builder to a longer turn. The last indivisible piece can overrun. */
 const simultaneous = 3,
+  assembling = 32,
   visible = 8,
   loading = 16,
   firstPicture = 2
@@ -43,6 +44,7 @@ const ready = (mesh: AbstractMesh) => mesh.isDisposed() || !mesh.subMeshes?.leng
 /** Start every shader, then poll only those still compiling. A successful
  * sweep must cover the entire finished part, never an in-progress build. */
 function* check(scene: Scene, snapshot: () => readonly AbstractMesh[], shaders: Set<string>): Slices<void> {
+  const preflight = scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing'
   const meshes = snapshot()
   // Walking a large settlement subtree counts against this same turn.
   yield
@@ -54,7 +56,7 @@ function* check(scene: Scene, snapshot: () => readonly AbstractMesh[], shaders: 
       const mesh = pending[i]
       // Bound new shader compilations across preparation and final validation.
       // Poll only unfinished meshes. Starts for the same instancing variant share a slot.
-      while (shaders.size >= simultaneous) yield wait
+      while (shaders.size >= (preflight ? 16 : simultaneous)) yield wait
       if (ready(mesh)) continue
       shaders.add(variant(mesh))
       // A terminal compile error must reach the caller rather than strand the
@@ -168,7 +170,8 @@ export function reveal(
   function prepare(until: number) {
     prepared.clear()
     warm = Math.min(warm, scene.meshes.length)
-    while (warm < scene.meshes.length && shaders.size < simultaneous && performance.now() < until) {
+    const limit = canvas?.dataset.launch === 'preparing' ? 16 : simultaneous
+    while (warm < scene.meshes.length && shaders.size < limit && performance.now() < until) {
       const mesh = scene.meshes[warm++]
       if (!mesh.material || !mesh.subMeshes?.length || mesh.isDisposed()) continue
       // A row of buildings often shares one material. Start its shader on
@@ -226,6 +229,7 @@ export function reveal(
   function borrow() {
     if (!left || !work || waiting || trying || stopped || idle !== undefined || timer !== undefined ||
         !coming.find(stage => !stage.snapshot)?.part.idle) return
+    const preparing = canvas?.dataset.launch === 'preparing'
     const task = (spare: number) => {
       idle = timer = undefined
       if (spare < 1 || stopped || !work || !left || waiting || !standing()) return
@@ -239,7 +243,12 @@ export function reveal(
         fail(e)
       }
     }
-    if (spareUntil > performance.now() + 2) {
+    if (preparing) {
+      // Geometry workers may reply hundreds of times while the initial
+      // scene is hidden. Resume on the reply instead of making every
+      // batch wait for an expensive render. Each task still yields.
+      timer = setTimeout(() => task(10), 0)
+    } else if (spareUntil > performance.now() + 2) {
       // Give browser input and worker messages a turn before more assembly.
       timer = setTimeout(() => task(Math.min(4, spareUntil - performance.now())), 0)
     } else if (typeof requestIdleCallback === 'function') {
@@ -249,7 +258,7 @@ export function reveal(
 
   const lost = engine.onContextLostObservable.add(reset)
   const dispose = scene.onDisposeObservable.add(stop)
-  const after = scene.onAfterRenderObservable.add(() => {
+  function frame() {
     if (stopped) return
     try {
       cancelIdle()
@@ -258,8 +267,11 @@ export function reveal(
       const stands = standing(),
         seen = !canvas || canvas.dataset.state === 'ready'
       // Let the first visible picture through before a trial or handoff.
-      const lifting = !seen && stands && !veiled()
-      const budget = seen ? visible : lifting ? firstPicture : loading
+      // There is no preview or rehearsal to show under the initial panel.
+      // Keep shader checks and ordered visibility commits running there too.
+      const preparing = !seen && canvas?.dataset.launch === 'preparing'
+      const lifting = !seen && !preparing && stands && !veiled()
+      const budget = seen ? visible : preparing ? assembling : lifting ? firstPicture : loading
       const startFrame = performance.now()
       const interval = lastFrame ? startFrame - lastFrame : 0
       lastFrame = startFrame
@@ -274,7 +286,10 @@ export function reveal(
       if (!stopped && coming.length) {
         prepare(startFrame + budget / 2)
         build(startFrame + budget, stands && !lifting)
-        if (seen && stands) {
+        if (preparing && stands) {
+          left = 8
+          borrow()
+        } else if (seen && stands) {
           const spare = Math.min(15, Math.max(0, interval - 19))
           left = spare > 10 ? 3 : 2
           spareUntil = performance.now() + spare
@@ -286,6 +301,11 @@ export function reveal(
       stop()
       fail(e)
     }
+  }
+  const after = scene.onAfterRenderObservable.add(frame)
+  return Object.assign(stop, {
+    prepare() {
+      if (canvas?.dataset.launch === 'preparing') frame()
+    },
   })
-  return stop
 }

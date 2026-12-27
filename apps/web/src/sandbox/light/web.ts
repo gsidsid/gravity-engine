@@ -81,6 +81,11 @@ export class Web {
   get ready() {
     return this.usable && !this.waiting.size && !this.prepared.size
   }
+  /** The first exposed frame also needs late solids. In flight the
+   * previous complete tree carries the view while a new batch arrives. */
+  get complete() {
+    return this.ready && !this.late.size && !this.arrived.size
+  }
   get root() {
     return this.stillRoot
   }
@@ -540,11 +545,11 @@ export class Web {
   /** Advance construction by a few milliseconds, then refresh the movers.
    * A late tower must never make an existing ship or roof disappear from
    * the light and weather passes while its tree is being built. */
-  update(budget = 6) {
+  update(budget = 6, populate = false) {
     if (this.waiting.size || this.late.size) {
       const start = performance.now()
       this.advance(this.waiting, start + budget)
-      if (!this.waiting.size) this.advance(this.late, start + 4)
+      if (!this.waiting.size) this.advance(this.late, start + (populate ? budget : 4))
     }
     if (!this.waiting.size) {
       if (this.prepared.size) this.install(this.prepared)
