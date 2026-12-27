@@ -296,10 +296,12 @@ impl Globe {
         fade((at - 0.02) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
     }
 
-    /// How well the rock of a place withstands wear, 0 to 1. Little of it does.
-    pub(super) fn hard(self, seed: u32, field: V) -> f64 {
-        let at = wave(seed, 40, field, 19_000.).v + 0.5 * wave(seed, 41, field, 7300.).v;
-        fade((at - 0.05) / 0.5)
+    /// How well the rock of a place withstands wear, 0 to 1. Little of it does, in
+    /// lumps of a kilometre or two.
+    pub(super) fn hard(self, seed: u32, field: V) -> Grad {
+        wave(seed, 40, field, 21_000.)
+            .plus(wave(seed, 41, field, 3900.).scale(0.9))
+            .fade(0., 0.75)
     }
 
     /// How much the crust of a place still rises, 0 to 1. Mountains stand for a

@@ -1050,25 +1050,30 @@ impl Land<'_> {
         if old == 0. {
             return (height, 1., 0.);
         }
-        let full = gain.v * self.relief_m;
+        // Height as a share of what the mountains of this place could reach.
+        let one = 1. / (gain.v * self.relief_m);
         let share = Grad {
-            v: height.v / full,
-            g: [1., 0., 0.],
+            v: height.v * one,
+            g: add(mul(height.g, one), mul(gain.g, -height.v * one / gain.v)),
         };
         // The plain ends equally gentle everywhere, however high the mountains
         // were. High ones are steep already, and their edges wear back wider.
         let low = PLANED / (1. + 2. * gain.v);
-        let least = 0.32 - 0.17 * globe.hard(self.seed, field);
         let edge = 0.06 + 0.26 * gain.v;
         let left = 1. - 0.45 * ramp(gain.v, 0.1, 0.6);
-        let stands = share.fade(least, least + edge).scale(left - low);
-        let part = share.times(stands.shift(low));
-        let k = 1. + old * (part.g[0] - 1.);
-        let lost = old * self.relief_m * (part.v - share.v * part.g[0]);
-        let worn = Grad {
-            v: height.v + old * (full * part.v - height.v),
-            g: add(mul(height.g, k), mul(gain.g, lost)),
-        };
+        let over = share
+            .plus(globe.hard(self.seed, field).scale(0.2))
+            .shift(-0.35);
+        let stands = over.fade(0., edge).scale(left - low);
+        let part = share
+            .times(stands.shift(low))
+            .times(gain)
+            .scale(self.relief_m);
+        let worn = height.scale(1. - old).plus(part.scale(old));
+        // How much steeper a slope is that climbs the hill straight up.
+        let t = (over.v / edge).clamp(0., 1.);
+        let climbs = 6. * t * (1. - t) / edge * (left - low);
+        let k = 1. + old * (low + stands.v + share.v * climbs - 1.);
         (worn, k, old)
     }
 
