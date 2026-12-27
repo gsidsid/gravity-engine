@@ -40,6 +40,7 @@ import { bedSize } from './duff'
 import { prepare, reliefSize, wooded, type Groundwork } from './groundwork'
 import { sharedSurvey } from './shared'
 import * as groundSource from './ground'
+import type { Climate } from './climate.ts'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
 import { homes, numberOf } from '../simulation/stations'
@@ -74,6 +75,7 @@ function typical(values: Float32Array, position: Float32Array, wide: number) {
 
 type Terrain = {
   owner: TransformNode
+  program?: { climate: Climate; used: boolean }
   ledger: ReturnType<typeof footings>
   tiles: ReturnType<typeof createTiles>
 }
@@ -228,7 +230,7 @@ export function createLand(
   ).flat()
   const numbers = Array.from({ length: 8 }, (_, i) => around[i]?.[4] ?? 0)
   /** `cut`: leaves a hole for the finer piece around the craft. Tiles sink there. */
-  function geology(name: string, tiled = false, cut = false) {
+  function geology(name: string, tiled = false, cut = false, climate?: Climate) {
     const uniforms = [
       ...common.uniforms,
       'extent',
@@ -259,6 +261,7 @@ export function createLand(
         ...common,
         defines: [
           ...defines,
+          ...(climate ? ['#define ' + climate] : []),
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
           ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
           ...(cut ? ['#define CUT'] : []),
@@ -324,12 +327,33 @@ export function createLand(
     return follow(slopes, () => scene.metadata?.reflectionGrain || grain())
   }
   const slopes = geology('Mountain ecology', !!ask, !ask)
+  // At most one shorter version of the tiled shader per chart. The
+  // central climate only chooses which one to compile. The complete
+  // vertex arrays, including parent covers, decide where it is safe.
+  let program = reuse?.program
+  if (!reuse && rays && ask && data.globe && data.soils &&
+      scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
+    const middle = 4 * Math.floor(geometry.state.length / 8)
+    const warm = geometry.state[middle + 3] >= 155 / 255 && geometry.mineral[middle + 2] === 0
+    program = { climate: warm ? 'WARM_TILE' : 'NO_DESERT_TILE', used: false }
+  }
+  const variant = program
+  const alternate = variant && {
+    climate: variant.climate,
+    material: geology('Mountain ecology', true, false, variant.climate),
+    // Never ask for an unseen shader after control has been released.
+    available: () => variant.used || scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing',
+  }
+  if (alternate && variant) alternate.material.onBindObservable.addOnce(() => { variant.used = true })
+  const tileMaterials = alternate ? [slopes, alternate.material] : [slopes]
   const contact = geology('Contact ecology')
   // Prefer the fine surface at coplanar overlap without displacing any
   // sampled height. This keeps the outer 4m cells free of depth stripes.
   contact.zOffsetUnits = -2
-  slopes.setVector4('aperture', aperture)
-  slopes.metadata = { ...slopes.metadata, aperture }
+  for (const material of tileMaterials) {
+    material.setVector4('aperture', aperture)
+    material.metadata = { ...material.metadata, aperture }
+  }
   contact.setVector4('aperture', new Vector4())
   surface.material = slopes
   patch.material = contact
@@ -340,11 +364,11 @@ export function createLand(
   }
   const coordinate = [along(data.axis), along(data.south ?? data.axis)] as const
   const tiles = reuse?.tiles ?? (ask &&
-    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data, geometry, grain))
-  const terrain: Terrain | undefined = reuse ?? (tiles && ledger ? { owner: root, tiles, ledger } : undefined)
+    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data, geometry, grain, alternate))
+  const terrain: Terrain | undefined = reuse ?? (tiles && ledger ? { owner: root, tiles, ledger, program } : undefined)
   function takeTerrain() {
     if (!terrain || terrain.owner === root) return
-    terrain.tiles.recenter(root, slopes, data, geometry)
+    terrain.tiles.recenter(root, slopes, data, geometry, alternate)
     terrain.owner = root
     if (growth) terrain.tiles.settled(growth.settle)
   }
@@ -406,7 +430,7 @@ export function createLand(
       contactShare = 0
       growth?.place()
       patch.setEnabled(false)
-      slopes.setVector4('aperture', aperture.setAll(0))
+      aperture.setAll(0)
       return
     }
     const high = (fine = refine(data, geometry, input, tiles?.height))
@@ -423,10 +447,7 @@ export function createLand(
     growth?.place(high)
     // Retain only a narrow overlap at the shared, undisplaced edge.
     const overlap = Math.min(0.19, (east[1] - east[0]) * 0.5)
-    slopes.setVector4(
-      'aperture',
-      aperture.set(east[0] + overlap, south[0] + overlap, east[end] - overlap, south[end] - overlap),
-    )
+    aperture.set(east[0] + overlap, south[0] + overlap, east[end] - overlap, south[end] - overlap)
     patch.setEnabled(true)
   }
 
@@ -446,7 +467,7 @@ export function createLand(
         .setVector4('cloudKind', cover.kind)
     if (forestFloor) material.setTexture('crownLight', open).setVector4('crownFrame', new Vector4())
   }
-  light(slopes)
+  for (const material of tileMaterials) light(material)
   light(contact)
   boulders?.materials.forEach(light)
   // The moving contact window first arrives high above the ground. Bring
@@ -532,13 +553,13 @@ export function createLand(
     if (!growth) return
     for (const mesh of hidden) mesh.isVisible = true
     hidden = []
-    for (const material of [slopes, contact]) {
+    for (const material of [...tileMaterials, contact]) {
       material.setTexture('shadows', growth.shadows)
       material.setVector4('focus', growth.focus)
       if (growth.turf)
         material.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
     }
-    for (const material of [slopes, contact, ...(boulders?.materials ?? [])]) {
+    for (const material of [...tileMaterials, contact, ...(boulders?.materials ?? [])]) {
       material.setTexture('cover', growth.cover)
       if (growth.fastLight)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
@@ -548,7 +569,7 @@ export function createLand(
     waiting = false
   /** Ask for the gravel around the camera, again after every 48 m. */
   function pebble(eye: Vector3) {
-    if (boulders) for (const m of [slopes, contact]) m.setFloat('smallest', boulders.smallest)
+    if (boulders) for (const m of [...tileMaterials, contact]) m.setFloat('smallest', boulders.smallest)
     const step = 16 * mapMetres
     const x = Math.round(eye.x / step) * 16,
       z = Math.round(eye.z / step) * 16
