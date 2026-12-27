@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import init,{landscape,landscape_share,site_plan,lay_terrain,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite,supplyPerimeter} from '../simulation/sites.ts'
-import {decode,woodland} from '../land/tile.ts'
+import {gridTile,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
 import {grid,type LandData} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
@@ -186,7 +186,7 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
       await send({kind:q.kind,tile:q.tile,data,to:q.to},[...new Set(arrays(data))],name)
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
-      const data=decode(ground_tile(key,level,x,z),q.tile,siteOf(key,q.world).wood)
+      const data=gridTile(ground_tile(key,level,x,z),q.tile,siteOf(key,q.world).wood)
       await send({kind:q.kind,tile:q.tile,data,to:q.to},[...new Set(arrays(data))],name)
     }else{
       const packed=q.kind==='region'?regional_scan(key):landscape(key,true,q.east,q.south)

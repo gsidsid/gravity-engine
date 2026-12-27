@@ -11,10 +11,13 @@ import {
   detail,
   corners,
   decode,
+  gridTile,
+  midpointLoss,
   quads,
   skirt,
   stepped,
   tileIndices,
+  tilePositions,
   tileUV,
   top,
   woodland,
@@ -39,6 +42,32 @@ function packed(rise = 1) {
   }
   return bytes
 }
+
+test('streamed grids keep exact survey knots, cumulative errors and the full site skirt', () => {
+  const indices = tileIndices()
+  for (const level of [-2,-1,0,1,6,8]) {
+    const key = {level,x:-1,z:0}, raw = packed()
+    const heights = new Float32Array(raw.buffer,12,side*side)
+    for (let i=0;i<heights.length;i++) heights[i]=100+Math.sin(i/13)*41.37
+    const tile = gridTile(raw,key,()=>.375)
+    assert.equal(tile.position,undefined)
+    assert.deepEqual(tile.heights,heights)
+    assert.equal(3*4*corners-tile.heights.byteLength,36872)
+    const two=midpointLoss(heights),four=two+midpointLoss(heights,2)
+    assert.deepEqual(tile.loss,{two,four,eight:four+midpointLoss(heights,4)})
+    const position = tilePositions(key,structuredClone(tile)), step=cell*2**level
+    const expected = new Float32Array(3*corners)
+    for(let i=0;i<corners;i++){
+      const edge=i>=side*side, j=edge?indices[6*(quads*quads+i-side*side)]:i
+      expected[3*i]=(j%side-quads)*step
+      expected[3*i+1]=heights[j]-(edge?skirt*step:0)
+      expected[3*i+2]=Math.floor(j/side)*step
+    }
+    assert.deepEqual(position,expected)
+    position.fill(0)
+    assert.deepEqual(tile.heights,heights)
+  }
+})
 
 test('every tile index is used and the skirt closes around the rim', () => {
   const index = tileIndices()
@@ -114,6 +143,8 @@ test('a tile takes the covers of the coarser one along the rim they share', () =
 
 test('all four child quadrants, signed normals and skirts use the same rounded parent samples', () => {
   const parent = decode(packed(), { level: 2, x: -1, z: -1 }, () => 0)
+  // An older cache can have a signed channel at an unaligned offset.
+  parent.normal = new Int8Array(parent.normal.length+1).subarray(1)
   for (const [c, kind] of ['normal', 'climate', 'pasture', 'arid', 'state'].entries()) {
     const bytes = parent[kind]
     for (let i = 0; i < bytes.length; i++) bytes[i] = Math.imul(117, i + 13 * c)

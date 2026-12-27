@@ -31,6 +31,7 @@ import {
   stepped,
   tileIndices,
   tileLattice,
+  tilePositions,
   surveyLevel,
   type Covers,
   type TileData,
@@ -240,7 +241,7 @@ export function createTiles(
     return excavate(
       {
         vertices: {
-          position: { data: d.position, width: 3 },
+          position: { data: tilePositions(n, d), width: 3 },
           normal: four(d.normal),
           climate: four(d.climate),
           pasture: four(d.pasture),
@@ -362,11 +363,11 @@ export function createTiles(
       // This view does not own the buffer. Evicting a tile must not free it.
       shape.setVerticesBuffer(new VertexBuffer(engine, grid, 'position', { size: 3 }), count)
     } else {
-      n.position = position.slice()
+      n.position = position?.slice() ?? tilePositions(n, d)
       shape.setVerticesBuffer(new VertexBuffer(engine, n.position, 'position', { updatable: true }), count)
     }
     if (!ledger?.axis) shape.setVerticesBuffer(
-      new VertexBuffer(engine, exposure(position), 'uv', { updatable: false }),
+      new VertexBuffer(engine, exposure(position ?? n.position ?? tilePositions(n, d)), 'uv', { updatable: false }),
       count,
     )
     const own = {
@@ -421,16 +422,16 @@ export function createTiles(
     n.bytes = cost
     gpuBytes += n.bytes
     if (!n.provisional) resident++
-    const heights = (n.heights = new Float32Array((quads + 1) ** 2))
-    for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
+    const heights = (n.heights = d.heights ?? new Float32Array((quads + 1) ** 2))
+    if (d.position) for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
     n.drawn = { level: n.level, x: n.x, z: n.z, heights }
     // Keep the original pointer and the actual drawing separate. A
     // transition or a restitched edge may be sampling other heights.
     if (!hole && !n.provisional && ledger) {
-      const two = residual(n)
-      const four = two + midpointLoss(heights, 2)
+      const two = n.error = d.loss?.two ?? residual(n)
+      const four = d.loss?.four ?? two + midpointLoss(heights, 2)
       mesh.metadata = { ...mesh.metadata, relief: {
-        heights, drawn: n.drawn, two, four, eight: four + midpointLoss(heights, 4),
+        heights, drawn: n.drawn, two, four, eight: d.loss?.eight ?? four + midpointLoss(heights, 4),
       } }
     }
   }

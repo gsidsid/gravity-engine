@@ -8,7 +8,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { soilBytes } from '../simulation/survey.ts'
 import { bed, excavate } from '../berths/foundations.ts'
-import { tileIndices } from './tile.ts'
+import { gridTile, tileIndices } from './tile.ts'
 import { coverage as reach } from '../visibility/tiles.ts'
 import { Plane } from '@babylonjs/core/Maths/math.plane.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
@@ -231,6 +231,33 @@ function replay(t, cuts = [], ledger, terrain = sample, survey, lens) {
   })
   return { eye, tiles, queue, answer, scene, requested, coverage, engine, root }
 }
+
+test('streamed heights survive clipped, legacy and shared meshes and retain the relief marker', (t) => {
+  const site = {axis:new Float64Array([-20480,0,20480]),vertices:new Float32Array(36)}
+  for (const ledger of [undefined,'atlas','mapped']) for (const cut of [false,true]) {
+    const cuts = cut ? [bed(433.75,611.25,187.5,297.75,19.5)] : []
+    const packets=new Map()
+    const read=k=>{
+      const data=gridTile(packed[k.level],k,()=>0)
+      packets.set(id(k),data)
+      return data
+    }
+    const {eye,tiles,queue,answer,scene}=replay(t,cuts,ledger,read,site)
+    tiles.update(eye)
+    const key=queue.find(k=>k.level===top&&k.x===0&&k.z===0)
+    answer(key)
+    const mesh=scene.getMeshByName('Ground '+id(key)),packet=packets.get(id(key))
+    if (cut) assert.ok(mesh.getTotalVertices()>corners)
+    if (!ledger&&!cut) assert.deepEqual(mesh.getVerticesData('position'),sample(key).position)
+    if (ledger&&!cut) {
+      const {heights,drawn,two,four,eight}=mesh.metadata.relief
+      assert.equal(heights,packet.heights)
+      assert.equal(drawn.heights,heights)
+      assert.deepEqual({two,four,eight},packet.loss)
+    }
+    assert.equal(packet.position,undefined)
+  }
+})
 
 test('launch readiness follows the mesh drawn under the lens before distant work settles', (t) => {
   const floor = key => decode(packed[Math.max(0, key.level)], key, () => 0)
