@@ -150,7 +150,7 @@ const server = await createServer({
         if (!code.includes(get)) return void console.log('no marks for the cockpit')
         return code.replace(get, 'rehearsal??=(window.__fit=performance.now(),fitOut()),clamp((now-lastly)/3,4,40))){rehearsed=true;window.__fitted=performance.now()}')
       }
-      if (/simulation\/worlds\.ts/.test(id)) { if (!head.test(code)) throw Error('The start is set elsewhere now'); return code.replace(head, (f) => f + `return ${JSON.stringify(start)} as never;`) }
+      if (/simulation\/worlds\.ts/.test(id)) { if (!/^(forest|dustport)$/.test(flight)) return; if (!head.test(code)) throw Error('The start is set elsewhere now'); return code.replace(head, (f) => f + `return ${JSON.stringify(start)} as never;`) }
     },
   }],
 })
