@@ -16,16 +16,22 @@ function transfer(cancel?:AbortSignal){
  * belong to the worker module. The server supplies only their matching hashes. */
 export async function prepareRelease(entry: Preparation, signal: AbortSignal): Promise<Release | undefined> {
   if (!globalThis.crypto?.subtle || typeof DecompressionStream === 'undefined') return
+  // A cold survey may take tens of seconds. Losing the dev server during
+  // that work must still leave the procedural planner able to start.
+  const controller = transfer(signal)
+  const timer = setTimeout(() => controller.abort(), 120_000)
   try {
-    const response = await fetch(entry.prepare, { redirect: 'error', signal })
+    const response = await fetch(entry.prepare, { redirect: 'error', signal: controller.signal })
     if (!response.ok) return
     const { revision, roads, city } = await response.json()
     const checksum = (s: unknown) => typeof s === 'string' && /^[a-z0-9+/]{43}=$/i.test(s)
-    if (revision === entry.revision && checksum(roads) && checksum(city)) {
+    if (!controller.signal.aborted && revision === entry.revision && checksum(roads) && checksum(city)) {
       return { url: entry.url, digest: roads, city: { url: entry.city.url, digest: city } }
     }
   } catch {
     // An unavailable cache leaves this worker's own planner in charge.
+  } finally {
+    clearTimeout(timer)
   }
 }
 

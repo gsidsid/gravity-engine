@@ -157,3 +157,23 @@ test('an invalid preparation response cannot authorize even a syntactically comp
   request.mock.mockImplementation(async () => new Response(null, { status: 503 }))
   assert.equal(await prepareRelease(entry, signal), undefined)
 })
+
+test('a silent development server eventually yields to local planning without cancelling the flight', async t => {
+  const { prepareRelease } = await import('../src/sandbox/simulation/releasedRoads.ts')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const flight = new AbortController()
+  let interrupted = false
+  t.mock.method(globalThis, 'fetch', (url, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => {
+      interrupted = true
+      reject(signal.reason)
+    }, { once: true })
+  }))
+  const waiting = prepareRelease({ prepare: '/prepare' }, flight.signal)
+  t.mock.timers.tick(119_999)
+  assert.equal(interrupted, false)
+  t.mock.timers.tick(1)
+  assert.equal(interrupted, true)
+  assert.equal(await waiting, undefined)
+  assert.equal(flight.signal.aborted, false)
+})
