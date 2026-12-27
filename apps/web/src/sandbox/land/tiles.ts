@@ -606,6 +606,13 @@ export function createTiles(
     return n.error = error
   }
 
+  function inView(n: Node, cone: number, pad: number) {
+    const x = (n.x + .5) * n.size - last.x, y = .5 * (n.low + n.high) - last.y,
+      z = (n.z + .5) * n.size - last.z
+    const ahead = x * lastGaze.x + y * lastGaze.y + z * lastGaze.z
+    return ahead + pad * n.size >= cone * Math.hypot(x, y, z)
+  }
+
   // A ridge or an excavated rim can still move by many pixels as the
   // camera crosses the ordinary split radius. Retain up to four already
   // drawn groups in front of the lens. Never start new work for a retreat.
@@ -613,10 +620,7 @@ export function createTiles(
   function keepRelief(n: Node, range: number) {
     if (!resolution || n.level > 2 || !n.mesh || range >= 1.4 * detail || retained >= 4 || shown.has(n))
       return false
-    const x = (n.x + .5) * n.size - last.x, y = .5 * (n.low + n.high) - last.y,
-      z = (n.z + .5) * n.size - last.z
-    const ahead = x * lastGaze.x + y * lastGaze.y + z * lastGaze.z
-    if (ahead + .71 * n.size < .75 * Math.hypot(x, y, z)) return false
+    if (!inView(n, .75, .71)) return false
     let error = 0
     for (let k = 0; k < 4; k++) {
       const child = nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))
@@ -628,6 +632,7 @@ export function createTiles(
     return true
   }
 
+  let prioritizeView = false
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[], rank = -1): boolean {
     active++
@@ -656,8 +661,12 @@ export function createTiles(
       const early = opening && sprint && contains(eye.x + lead * course.x, eye.z + lead * course.z)
       const here = contains(eye.x, eye.z) || contains(-root.position.x, -root.position.z)
       const stand = departure && n.level <= 3 ? departureRank(n) : Infinity
+      // Once the eye is served, put the 8 m families filling the picture
+      // immediately after the flight corridor and the nearer descent jobs.
+      const front = prioritizeView && n.level === 1 && inView(n, .82, .32)
+        ? -.12 + .03 * range / detail : Infinity
       const group = early ? -0.51 : here ? -0.5 :
-        Math.min(stand, crossing(n), Math.max(rank, priority(n, eye, range, lastGaze)))
+        Math.min(stand, front, crossing(n), Math.max(rank, priority(n, eye, range, lastGaze)))
       let whole = true
       for (let k = 0; k < 4; k++) {
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
@@ -890,6 +899,9 @@ export function createTiles(
     // would otherwise displace the live contact chain.
     const sweep = !nearLens && speed > 2 * cell * quads ? 2 : 1
     horizon = speed > 1 ? sweep * Math.min(1, 4 * cell * quads / speed) : 0
+    // A normal pass crosses one full contact family each second.
+    // Longer sweeps need the available slots for support along the arc.
+    prioritizeView = lensReady && !!reach && horizon === 1 && speed > cell * quads
     const margin = horizon > 1 && course.y <= 0 ? 1.5 : 1
     closeHorizon = reach && speed > cell * quads / 2 && clearance < margin * reach.four
       ? Math.min(nearLens ? 2 : 1.25, (nearLens ? 2 : 3) * cell * quads / speed) : 0
