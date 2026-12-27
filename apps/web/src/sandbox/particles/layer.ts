@@ -80,11 +80,12 @@ void main(){
   float ruled=max(low.w,high.w);
   // Exhaust is never even. It comes in surges, tens of metres across, that run
   // outward with it and swing to the side, so nothing stands still under it.
+  // The wind does the same more gently, so the front between them wanders.
   vec2 fade=1.-abs(2.*ride.xy-1.);
   vec3 surge=(textureLod(eddies,vec3((site-way.xy+ride.z*37.)*.019,turn.z*.09),0.).rgb*fade.x
     +textureLod(eddies,vec3((site-way.zw+ride.w*53.)*.019,turn.z*.09+.37),0.).rgb*fade.y)/(fade.x+fade.y);
   float beat=smoothstep(.3,.7,surge.g);
-  push=mix(push,push*(.5+beat)+vec2(-push.y,push.x)*(surge.r-.5)*1.3,ruled);
+  push=mix(push,push*(.5+beat)+vec2(-push.y,push.x)*(surge.r-.5)*1.3,mix(.4,1.,ruled));
   vec2 v=mix(body.zw,push,1.-exp(-dt*mix(.9,3.,ruled)));
   if(amount<1e-4)v=push;
 
@@ -99,7 +100,7 @@ void main(){
     spread=(E.z-W.z+S.w-N.w)/(2.*CELL);
     // Eddies as large as the layer is thick mix it sideways, most of all where
     // two winds meet, so nothing stands there like a wall.
-    float mixing=min(.6,dt*(.5+.12*length(v)+1.5*max(0.,-spread)*CELL)*min(thick,8.)*4./(CELL*CELL));
+    float mixing=min(.6,dt*(.5+.12*length(v)+1.5*max(0.,-spread)*CELL)*clamp(thick,2.5,8.)*4./(CELL*CELL));
     vec4 around=.25*(E+W+S+N);
     amount=mix(amount,around.x,mixing);
     thick=mix(thick,max(.3,around.y),mixing*step(1e-3,around.x));
