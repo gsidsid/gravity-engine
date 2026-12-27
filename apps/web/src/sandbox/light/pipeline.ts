@@ -356,7 +356,11 @@ export class Pipeline {
 
   /** Metres from the eye to the near side of a part. */
   private near(part: SubMesh) {
-    const { centerWorld: c, radiusWorld } = part.getBoundingInfo().boundingSphere,
+    // Visibility can shorten a whole-mesh draw to an index prefix. During
+    // that draw Babylon no longer treats it as global, but it never created
+    // a separate bound for it. The owning volume still encloses the prefix.
+    const bounds = part.getBoundingInfo() ?? part.getMesh().getBoundingInfo()
+    const { centerWorld: c, radiusWorld } = bounds.boundingSphere,
       eye = this.scene.activeCamera!.globalPosition
     return Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z) - radiusWorld
   }

@@ -31,7 +31,7 @@ import {createWreckage} from '../particles/wreckage'
 import {airColumn} from '../particles/airflow'
 import {lay,paved} from '../particles/ground'
 import {landingRange,snowAt,soundingAt,type Sounding} from '../simulation/relief'
-import {lensLight} from './lensLight'
+import {lensLight,sceneVisibility} from './lensLight'
 import {Pipeline} from '../light/pipeline'
 import {adaptation,thicknessFor,thicknessOf} from '../light/haze'
 import {fogOf,sightWithout,withoutDust} from '../light/dust'
@@ -171,6 +171,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const shadows=createShadows(scene,sun,vessel.root,port.root)
  const surfaces=createSurface(scene,camera,fault)
  if(lumen)lumen.frame.ship=vessel.root
+ const releaseVisibility=lumen?sceneVisibility(scene,camera,true):undefined
  const glass=lumen?undefined:lensLight(scene,camera)
  // The light stage has its own glass.
  const pane=lumen?undefined:windscreen(scene,camera)
@@ -799,7 +800,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    faces?.dispose()
    presentation.dispose()
    engine.stopRenderLoop();observer.disconnect()
-   pane?.dispose();glass?.dispose();lumen?.dispose();radiance?.dispose();shadows.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();effects?.dispose();thrusters.dispose();gear.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
+   pane?.dispose();glass?.dispose();releaseVisibility?.();lumen?.dispose();radiance?.dispose();shadows.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();effects?.dispose();thrusters.dispose();gear.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
   }
  }
 }

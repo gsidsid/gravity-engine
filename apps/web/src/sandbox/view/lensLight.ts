@@ -40,6 +40,20 @@ export function sceneFormat(scene: Scene) {
 const shaders={transport,gather,highlight,spread,temporal,finish,direct}
 for(const [name,source] of Object.entries(shaders)) Effect.ShadersStore['gravity_'+name+'FragmentShader']=source
 
+// The light pipeline supplies its own draw order and its own ground
+// batches. Both paths still need the same conservative bounds and cube
+// face selection. Restore every shortened draw before the next pass.
+export function sceneVisibility(scene: Scene, camera: Camera, deferred: boolean) {
+  const release = fixedPlacements(scene)
+  const visibility = installVisibility(scene, camera, { order: !deferred, ground: !deferred })
+  const illumination = installIllumination(scene, camera)
+  return () => {
+    illumination.dispose()
+    visibility.dispose()
+    release()
+  }
+}
+
 export function lensLight(scene:Scene,camera:Camera) {
   const engine=scene.getEngine(), format=sceneFormat(scene)
   const canvas=engine.getRenderingCanvas()
@@ -51,10 +65,8 @@ export function lensLight(scene:Scene,camera:Camera) {
   // low resolution as the atmosphere itself. The original scene remains
   // untouched until the joint depth-aware reconstruction.
   const incidence={...view.size}
-  const releasePlacements=fixedPlacements(scene)
-  const visibility=installVisibility(scene,camera)
+  const releaseVisibility=sceneVisibility(scene,camera,false)
   const ridges=installRidges(scene,camera)
-  const illumination=installIllumination(scene,camera)
   const make=(label:string, shader:keyof typeof shaders, size:typeof budget.size, uniforms:string[]=[], samplers:string[]=[], defines='')=>{
     const pass=new PostProcess(label,'gravity_'+shader,{
       uniforms:['pitch','strength','surface',...uniforms],samplers,size,
@@ -229,10 +241,8 @@ export function lensLight(scene:Scene,camera:Camera) {
       targets.dispose()
       advanced?.dispose()
       for(const stage of basic)stage.dispose()
-      releasePlacements()
-      visibility.dispose()
+      releaseVisibility()
       ridges.dispose()
-      illumination.dispose()
       if(canvas){
         delete canvas.dataset.renderSize
         delete canvas.dataset.optics
