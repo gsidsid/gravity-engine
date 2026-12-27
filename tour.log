@@ -1,0 +1,12 @@
+meadow&globe=1&at=30.5788,-77.4784,300 ERROR webglcontextlost after 29.5 s
+meadow&globe=1&at=30.5788,-77.4784,300 ERROR webglcontextrestored after 30.9 s
+meadow&globe=1&at=30.5788,-77.4784,300 PAGE ERROR rock shader: 
+
+meadow&globe=1&at=30.5788,-77.4784,300 ERROR webglcontextlost after 47.9 s
+meadow&globe=1&at=30.5788,-77.4784,300 did not finish its scenery
+meadow&globe=1&at=30.5788,-77.4784,300 ready after 262.2 s
+meadow&globe=1&at=30.5788,-77.4784,300 has no light map
+open-air still waits for ground, stones or grass
+open-air median 82.3 ms, best 7.6 ms, load 5
+open-ground still waits for ground, stones or grass
+open-ground median 79.9 ms, best 0.8 ms, load 3
