@@ -407,11 +407,12 @@ export function createLand(
         ...common,
         defines: [...defines, ...(tiled ? ['#define TILED'] : [])],
         attributes: slopes.options.attributes,
-        uniforms: [...common.uniforms, 'extent', 'aperture'],
+        uniforms: [...common.uniforms, 'extent', 'aperture', 'season'],
         samplers: [...common.samplers, 'cover', 'forest', 'forestKinds'],
       })
       plain.backFaceCulling = false
       plain.setTexture('cover', open).setVector3('extent', sheet)
+      plain.setVector2('season', new Vector2(...seasonOf(data)))
       plain.setTexture('forest', crowns).setTexture('forestKinds', kinds)
       // Drawn in its place by view/radiance.ts.
       slopes.metadata = { afar: plain }

@@ -57,7 +57,7 @@ void main(){
   float parched=sat(.5+.7*(.5-biome.x)+.8*crest);
   parched=mix(parched,smoothstep(.3,.7,parched),.3);
 #ifdef GLOBE
-  float straw=sereAt(biome.z,biome.x,soil.w,.12*crest);
+  float straw=sereAt(biome.z,biome.x,soil.w,yearly,.12*crest);
 #else
   const float straw=0.;
 #endif
