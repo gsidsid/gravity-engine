@@ -430,6 +430,7 @@ export function createLand(
   }
   function lay(input?: LandDetail) {
     if (!input) {
+      ledger?.placeWater()
       fine = undefined
       contactShare = 0
       growth?.place()
@@ -444,6 +445,7 @@ export function createLand(
       // Keep the precomputed normals, plant heights and collision records.
       // The vertex shader combines raw Y with the currently visible base.
       limits = [east[0], south[0], east[end], south[end]]
+      ledger.placeWater(east[0], south[0])
       contact.setVector4('contactBounds', Vector4.FromArray(limits))
       for (let k = 0; k < high.heights.length; k++) high.position[3 * k + 1] = input.vertices[4 * k]
     }

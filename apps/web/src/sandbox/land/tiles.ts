@@ -424,7 +424,7 @@ export function createTiles(
     if (!n.provisional) resident++
     const heights = (n.heights = d.heights ?? new Float32Array((quads + 1) ** 2))
     if (d.position) for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
-    n.drawn = { level: n.level, x: n.x, z: n.z, heights }
+    n.drawn = { level: n.level, x: n.x, z: n.z, heights, shape: d.shape }
     // Keep the original pointer and the actual drawing separate. A
     // transition or a restitched edge may be sampling other heights.
     if (!hole && !n.provisional && ledger) {

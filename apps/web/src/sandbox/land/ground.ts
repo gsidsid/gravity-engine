@@ -1,3 +1,4 @@
+import { contactWaterGLSL } from '../renderer/contactWater'
 import { arcticGLSL } from './arctic'
 import { crevasseGLSL } from './crevasse'
 import { streets } from '../districts/streets'
@@ -55,7 +56,7 @@ varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 // Iron, paleness, grain, depth. Dried clay, glacier ice, blown sand, yearly mean.
 varying vec4 soil,lasting;
-varying float pooled;
+varying float tilePool;
 // Young lava, how blocky it is, loose cinders, warm ground.
 varying vec4 fired;
 void main(){
@@ -106,9 +107,9 @@ void main(){
   side=normal;
   biome=vec4(climate.xy,200.+127.5*climate.z,climate.w);
   // Depth of still water in metres, -0.5 where none is near.
-  pooled=2.*shape.w-.5;
+  tilePool=2.*shape.w-.5;
 #else
-  pooled=-.5;
+  tilePool=-.5;
   side=vec4(normal.xyz,0.);
   biome=climate;
 #endif
@@ -142,7 +143,10 @@ ${chartGLSL}
 #endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry,soil,lasting,fired;
-varying float pooled;
+varying float tilePool;
+#ifdef CONTACT_GROUND
+${contactWaterGLSL}
+#endif
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
@@ -317,6 +321,11 @@ float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
   `
 void main(){
   vec3 p=landPoint;
+#ifdef CONTACT_GROUND
+  float pooled=contactDepth(p.xz);
+#else
+  float pooled=tilePool;
+#endif
 #ifdef CUT
   if(p.x>aperture.x&&p.x<aperture.z&&p.z>aperture.y&&p.z<aperture.w)discard;
 #endif

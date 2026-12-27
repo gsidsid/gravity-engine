@@ -1,3 +1,4 @@
+import { contactWater, type PoolTile } from '../renderer/contactWater'
 import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture'
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -6,10 +7,10 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
 import { axisColumn, axisWidth, type surveyAxis, below, chart, corner, insetColumn, insets, insetStride, insetWidth, slotting, width, type Shown } from './footing'
-import { quads, surveyLevel, type TileKey } from './tile'
+import { quads, surveyLevel } from './tile'
 
 /** A tile with its heights, row by row. */
-export type Drawn = TileKey & { heights: Float32Array; source?: [number, number] }
+export type Drawn = PoolTile & { heights: Float32Array; source?: [number, number] }
 export type Footings = ReturnType<typeof footings>
 /** The heights that plants and stones stand on, 12 MB on the graphics card. */
 export function footings(scene: Scene, port = false, axis?: ReturnType<typeof surveyAxis>) {
@@ -33,7 +34,9 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
   let complete = false
   const write = (data: Float32Array, x: number, y: number, w: number, h = w) =>
     engine.updateTextureData(texture.getInternalTexture()!, data, x, y, w, h)
+  const water = contactWater(write)
   const restoreAxis = () => {
+    water.restore()
     if (axis) write(axis.values, axisColumn, below, axisWidth, axis.values.length / axisWidth)
   }
   restoreAxis()
@@ -42,6 +45,7 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
     texture,
     axis,
     restoreAxis,
+    placeWater: water.place,
     release(tile: Drawn) {
       if (tile.source && tile.level >= 0) {
         const x = (tile.x << tile.level) + span / 2, z = (tile.z << tile.level) + span / 2
@@ -59,6 +63,7 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
     },
     /** Says which tiles are drawn from now on. */
     show(tiles: readonly Drawn[]) {
+      water.show(tiles)
       for (const t of held.take(tiles)) {
         t.source = corner(held.of.get(t)!)
         write(t.heights, ...t.source, side)
