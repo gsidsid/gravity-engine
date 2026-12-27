@@ -23,6 +23,10 @@ pub struct Stain {
     pub cover: f64,
     /// 0 for a soft clean edge, 1 for one that breaks up into patches.
     pub ragged: f64,
+    /// How thick it lies. Dust only tints the ground. A thick layer buries all
+    /// craters and dimples that are shallower.
+    #[serde(default)]
+    pub thick_m: f64,
 }
 
 impl Stain {
@@ -30,6 +34,7 @@ impl Stain {
         (dot(self.axis, self.axis) - 1.).abs() < 1e-6
             && (-1. ..=1.).contains(&self.edge)
             && self.hue.as_ref().is_none_or(hue::valid)
+            && (0. ..=1e5).contains(&self.thick_m)
             && [self.pale, self.iron, self.cover, self.ragged]
                 .iter()
                 .all(|v| (0. ..=1.).contains(v))
@@ -229,6 +234,7 @@ mod tests {
             hue: None,
             cover: 1.,
             ragged: 1.,
+            thick_m: 0.,
         };
         // Few worlds have one so far out, so look at many.
         let far = (0..400_000_u32).filter(|i| {
