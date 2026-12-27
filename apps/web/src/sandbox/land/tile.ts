@@ -409,6 +409,15 @@ function average(p: Uint32Array, a: number, b: number, c: number, d: number, bia
   const hi = ((A >>> 8) & mask) + ((B >>> 8) & mask) + ((C >>> 8) & mask) + ((D >>> 8) & mask) + 0x20002
   return ((lo >>> 2 & mask) | (hi >>> 2 & mask) << 8) ^ bias
 }
+
+// Along an edge the four samples repeat the same two endpoints.
+// OR minus half the differing bits gives their mean rounded up.
+// Each byte of the OR is at least that large, so no borrow crosses
+// a lane. Bias signed normals exactly as in the four-way case.
+function half(x: number, y: number, bias: number) {
+  const a = x ^ bias, b = y ^ bias
+  return ((a | b) - (((a ^ b) >>> 1) & 0x7f7f7f7f)) ^ bias
+}
 /** What the next coarser tile has at the vertices of this one: normal and crest,
  * eight covers, then its moisture, glacier ice and blown sand, and the level. Every
  * second vertex is one of that tile, the others lie between two or four. */
@@ -435,10 +444,8 @@ export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
   const slope = words(farNormal), meadow = words(farPasture), dry = words(farArid)
   const { climate, state } = parent
   const offset = ((key.x & 1) + (key.z & 1) * side) * quads / 2
-  for (let q = 0; q < corners; q++) {
-    const index = q < side * side ? q : rim(q - side * side)
-    const i = index % side,
-      j = (index - i) / side
+  for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
+    const q = j * side + i
     const a = offset + (i >> 1) + (j >> 1) * side,
       b = a + (i & 1), c = a + (j & 1) * side, d = c + (i & 1)
     const k = q * 4
@@ -452,6 +459,16 @@ export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
       farState[k + 3] = code
       continue
     }
+    if (a === b || a === c) {
+      slope[q] = half(normal[a], normal[d], 0x80808080)
+      meadow[q] = half(pasture[a], pasture[d], 0)
+      dry[q] = half(arid[a], arid[d], 0)
+      farState[k] = (climate[4*a] + climate[4*d] + 1) >> 1
+      farState[k + 1] = (state[4*a + 1] + state[4*d + 1] + 1) >> 1
+      farState[k + 2] = (state[4*a + 2] + state[4*d + 2] + 1) >> 1
+      farState[k + 3] = code
+      continue
+    }
     slope[q] = average(normal, a, b, c, d, 0x80808080)
     meadow[q] = average(pasture, a, b, c, d, 0)
     dry[q] = average(arid, a, b, c, d, 0)
@@ -459,6 +476,15 @@ export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
     for (let n = 1; n <= 2; n++)
       farState[k + n] = (state[4*a + n] + state[4*b + n] + state[4*c + n] + state[4*d + n] + 2) >> 2
     farState[k + 3] = code
+  }
+  // The skirt repeats the finished boundary, including its corners.
+  const surface = words(farState)
+  for (let q = side * side; q < corners; q++) {
+    const i = rim(q - side * side)
+    slope[q] = slope[i]
+    meadow[q] = meadow[i]
+    dry[q] = dry[i]
+    surface[q] = surface[i]
   }
   return { farNormal, farPasture, farArid, farState }
 }

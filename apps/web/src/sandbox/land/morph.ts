@@ -34,7 +34,26 @@ type Patch<T extends Block> = Range & {
   heights: Float32Array
   start?: Float32Array
   velocity?: Float32Array
+  sparse?: Uint16Array
   age: number
+}
+
+// A new neighbour can move only a thin seam. Record at most a perimeter
+// of changing vertices once, including any velocity carried by a turn.
+// All other vertices stay at the exact same height for the entire spring.
+function changes(start: Float32Array, end: Float32Array, v?: Float32Array) {
+  // Test an interior sample off the parent knots to reject most dense
+  // updates cheaply. A sparse patch must still check every sample.
+  const middle = (quads / 2 - 1) * (side + 1)
+  if (start[middle] !== end[middle] || v?.[middle]) return
+  const indices = new Uint16Array(4 * quads)
+  let used = 0
+  for (let i = 0; i < count; i++) {
+    if (start[i] === end[i] && (!v || v[i] === 0) && !Object.is(start[i], -0)) continue
+    if (used === indices.length) return
+    indices[used++] = i
+  }
+  return indices.subarray(0, used)
 }
 
 function sample(h: Float32Array, u: number, v: number, sag: number) {
@@ -360,6 +379,7 @@ export function transitions<T extends Block>(limit = top) {
       if (!p.start && !displaced) continue
       p.age = 0
       p.velocity = undefined
+      p.sparse = undefined
       if (displaced) {
         p.low = Math.min(start.low, p.goal.low)
         p.high = Math.max(start.high, p.goal.high)
@@ -427,6 +447,7 @@ export function transitions<T extends Block>(limit = top) {
         start = p.start!,
         v = p.velocity,
         end = p.end
+      if (!p.age) p.sparse = changes(start, end, v)
       p.age += dt
       changed.add(p.tile)
       if (p.age >= 0.8) {
@@ -435,6 +456,7 @@ export function transitions<T extends Block>(limit = top) {
         p.low = p.goal.low
         p.high = p.goal.high
         p.velocity = undefined
+        p.sparse = undefined
         moving.delete(p)
         if (p.goal.tile !== p.tile) fold = true
         continue
@@ -443,8 +465,33 @@ export function transitions<T extends Block>(limit = top) {
         decay = Math.exp(-t * frequency),
         a = (1 + t * frequency) * decay,
         b = t * decay
-      if (v) for (let i = 0; i < count; i++) h[i] = end[i] + a * (start[i] - end[i]) + b * v[i]
-      else for (let i = 0; i < count; i++) h[i] = end[i] + a * (start[i] - end[i])
+      if (p.sparse) {
+        for (let k = 0; k < p.sparse.length; k++) {
+          const i = p.sparse[k]
+          const y = end[i] + a * (start[i] - end[i])
+          h[i] = v ? y + b * v[i] : y
+        }
+        continue
+      }
+      // The regular grid has 4n + 1 vertices. Work four at a time on
+      // dense patches, keeping each sample's original arithmetic order.
+      if (v) {
+        for (let i = 0; i < count - 1; i += 4) {
+          h[i] = end[i] + a * (start[i] - end[i]) + b * v[i]
+          h[i+1] = end[i+1] + a * (start[i+1] - end[i+1]) + b * v[i+1]
+          h[i+2] = end[i+2] + a * (start[i+2] - end[i+2]) + b * v[i+2]
+          h[i+3] = end[i+3] + a * (start[i+3] - end[i+3]) + b * v[i+3]
+        }
+        h[count-1] = end[count-1] + a * (start[count-1] - end[count-1]) + b * v[count-1]
+      } else {
+        for (let i = 0; i < count - 1; i += 4) {
+          h[i] = end[i] + a * (start[i] - end[i])
+          h[i+1] = end[i+1] + a * (start[i+1] - end[i+1])
+          h[i+2] = end[i+2] + a * (start[i+2] - end[i+2])
+          h[i+3] = end[i+3] + a * (start[i+3] - end[i+3])
+        }
+        h[count-1] = end[count-1] + a * (start[count-1] - end[count-1])
+      }
     }
   }
   return {
