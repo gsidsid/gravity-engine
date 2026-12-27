@@ -1,5 +1,6 @@
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import { departureFamilies } from './departure.ts'
 import { packedFields } from './tileFields.ts'
 import { GroundBounds } from './bounds.ts'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -452,6 +453,30 @@ export function createTiles(
   let arriving = false, touch = 0, follow = 0
   let opening = true, sprint = false, previewedAhead = false
   let poised = false, departure = 0
+  let runway:ReturnType<typeof departureFamilies> | undefined
+
+  // While the single launch panel is opaque, use idle flight slots
+  // for entire departure families. They are ordinary resident tiles,
+  // so playback needs neither a cache copy nor an extra GPU upload.
+  function prime(eye:Vector3,gaze:Vector3,clearance:number,fine:number) {
+    if(!survey?.port || !lensReady || !stationary ||
+        engine.getRenderingCanvas()?.dataset?.launch!=='preparing') {
+      runway=undefined
+      return
+    }
+    runway??=departureFamilies(eye,gaze,clearance,fine)
+    let extra=0
+    for(const p of runway) {
+      if(extra+4>reserve)break
+      const parent=nodes.get(nameOf(p.level,p.x,p.z))
+      const rank=-.345+.000011*Math.max(0,p.rank)
+      for(let k=0;k<4;k++){
+        const n=node(p.level-1,2*p.x+(k&1),2*p.z+(k>>1),parent)
+        if(n.visited!==frame)extra++
+        if(!n.mesh&&!n.asked)wanted.push({n,rank})
+      }
+    }
+  }
 
   // Refill between frames. Bound even a chain of immediate cache hits so
   // the next render can replace the unsent queue after a turn or a jump.
@@ -936,6 +961,7 @@ export function createTiles(
         previous = n
       }
     }
+    prime(eye,gaze,clearance,reach?.four??0)
     wanted.sort(order)
     plan.sort((a,b) => b.priority - a.priority || order(a,b))
     const keep = resident + Math.floor((budget - gpuBytes) / tileBytes)
