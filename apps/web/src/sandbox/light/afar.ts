@@ -4,6 +4,7 @@ import { sereGLSL } from '../land/sere'
 import { vertexSource } from '../land/ground'
 import { forestGLSL } from '../genesis/forest'
 import { glimpsed } from './ground'
+import { leafGLSL } from './leaf'
 import { tones } from './splice'
 
 // The ground as the small picture of the surroundings shows it. A pixel there
@@ -31,6 +32,7 @@ float gSun,gAo;
 ` +
     tones +
     glimpsed +
+    leafGLSL +
     `
 void main(){
   vec3 p=landPoint;
@@ -124,7 +126,8 @@ void main(){
   if(woods>.015){
     roof=sat(1.3*woods-.05);
     vec3 crowns=.86*mix(forestKind(biome.xz,0.).rgb,forestKind(biome.xz,1.).rgb,.5);
-    ground=mix(ground,ground*vec3(.6,.7,.52),sat(1.3*woods)*(1.-snow));
+    crowns*=1.+.7*leafThin(crowns);
+    ground=mix(ground,ground*vec3(.85,.95,.7),sat(1.3*woods)*(1.-snow));
     ground=mix(ground,mix(crowns,vec3(.8,.86,.91),.25*snow),roof);
     rock*=1.-roof;scree*=1.-roof;snow*=1.-roof;living*=1.-roof;
   }
@@ -136,8 +139,9 @@ void main(){
   float shade=(1.-smoothstep(.455,.5,max(abs(g.x-.5),abs(g.y-.5))))*(1.-smoothstep(2370.,5390.,range))*sat(leaves.g*.718+leaves.r)*(1.-.6*smoothstep(.04,.31,grade));
   shade*=1.-.7*roof;
   gN=n;
-  gSun=illumination.r*(1.-.91*shade);
-  gAo=sat(illumination.g*(1.-.5*shade))*(1.-.55*sat(1.3*biome.w));
+  float mingled=smoothstep(60.,450.,range);
+  gSun=illumination.r*(1.-mix(.91,.66,mingled)*shade);
+  gAo=sat(illumination.g*(1.-mix(.5,.22,mingled)*shade))*(1.-mix(.55,.15,mingled)*sat(1.3*biome.w));
   gTone=natural(ground);
   gTone=mix(gTone,weathered(gTone),max(rock,scree)*(1.-snow));
   gTone=mix(gTone,vec3(.62,.647,.683),snow);
