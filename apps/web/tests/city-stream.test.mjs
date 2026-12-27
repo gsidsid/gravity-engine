@@ -231,6 +231,40 @@ test('an installed bay hides only entire wards behind a single physical steel pa
   assert(!bayCover('ice', level, { ...upper, y: level + upper.deck + 8 }))
 })
 
+test('angular reuse keeps approaching streets inside the original field-of-view guard', t => {
+  const engine = new NullEngine({ renderWidth: 1280, renderHeight: 720 }), scene = new Scene(engine)
+  const root = new TransformNode('capital', scene)
+  const camera = scene.activeCamera = new FreeCamera('approach', Vector3.Zero(), scene)
+  camera.minZ = .16
+  camera.maxZ = 52000
+  const streets = new Streets(root, { material: new StandardMaterial('port', scene) })
+  t.after(() => { scene.dispose(); engine.dispose() })
+  const eye = { x: 0, y: 0, z: 0 }
+  for (const fov of [.4, .881, 1.35]) {
+    camera.rotation.setAll(0)
+    camera.maxZ = 52000
+    camera.fov = fov
+    assert(streets.begin(eye))
+    const half = Math.atan(Math.tan(fov / 2) * 1280 / 720)
+    // Rays on the next frame's outermost edge must already be available.
+    for (const distance of [100, 1500, 47000]) for (const side of [-1, 1]) {
+      const x = side * Math.sin(half + .047) * distance
+      const z = Math.cos(half + .047) * distance
+      assert(streets.visible(x, fall(distance), z, 0))
+    }
+    camera.rotation.y = .047
+    assert.equal(streets.begin(eye), false)
+    camera.rotation.y = .06
+    assert(streets.begin(eye))
+    camera.fov = fov + .002
+    assert.equal(streets.begin(eye), false)
+    camera.fov = fov + .14
+    assert(streets.begin(eye))
+    camera.maxZ = 9000
+    assert(streets.begin(eye))
+  }
+})
+
 test('a changing field of view uploads newly visible instances and reuses unchanged placements', t => {
   const engine = new NullEngine(), scene = new Scene(engine)
   const root = new TransformNode('capital', scene)

@@ -164,11 +164,12 @@ export function levels(streets:Streets,city:Capital,theme:PortTheme,blocks:Float
  const outer=[0,1,2,3].map(k=>streets.part('arcade '+k,g=>parapet(g,theme,k,0)))
  const surface=avenues(streets,theme,city)
  const stops=[false,true].map(broad=>streets.part('stair '+broad,g=>terminal(g,theme,broad,false)))
+ const railing=streets.part('parapet false',g=>barrier(g,theme,false))
  function edge(w:Ward,mask:number,distance:number){
    const [x,z,u,v,y,,c,s]=w
    const fine=distance<112
-   const rail=streets.part('parapet '+fine,g=>barrier(g,theme,fine))
-   const ready=streets.request(rail,distance+24)
+   const detail=fine&&streets.part('parapet true',g=>barrier(g,theme,true))
+   const rail=detail&&streets.request(detail,distance+24)?detail:railing
    for(let k=0;k<4;k++){
      const [a,b]=directions[k],along=k<2
      const entry=(mask>>(k*2))&3
@@ -179,7 +180,6 @@ export function levels(streets:Streets,city:Capital,theme:PortTheme,blocks:Float
        const model=fine?streets.part('stair close '+along,g=>terminal(g,theme,along,true)):gate
        streets.stand(streets.request(model,distance)?model:gate,east,y,south,dx,dz)
      }
-     if(!ready)continue
      const r=entry===2?9.8:entry===1?4.55:w[10]===12?0:along?7.7:5.65
      const span=(along?v*96/102:u*162/168)-r
      const piece=Math.max(1,Math.round(span/77))

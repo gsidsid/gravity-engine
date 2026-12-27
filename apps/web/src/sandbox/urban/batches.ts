@@ -88,7 +88,8 @@ export class Streets {
   private xz=0
   private zx=0
   private zz=1
-  private turn=new Float64Array(16)
+  private turn=new Float64Array(21)
+  private lens=new Float64Array(21)
   private last={x:Infinity,y:Infinity,z:Infinity}
   private tick=0
   private changed=false
@@ -224,24 +225,39 @@ export class Streets {
       this.zx!==world[8]||this.zz!==world[10]
     this.xx=world[0];this.xz=world[2]
     this.zx=world[8];this.zz=world[10]
-    camera.getViewMatrix()
+    const basis=camera.getViewMatrix().m
     camera.getProjectionMatrix()
     const clip=camera.getTransformationMatrix()
-    const m=clip.m
     let change=rotated||dockVisible!==this.dockVisible||
       Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)>streetMotion
-    // Translation is tracked above, leaving camera angle and field of view.
-    for(let i=0;i<12;i++)if(Math.abs(m[i]-this.turn[i])>.032)change=true
+    // Moving traffic also queries the current lens between surveys.
+    const halfZ=scene.getEngine().isNDCHalfZRange
+    if(!this.planes)this.planes=Frustum.GetPlanes(clip,halfZ)
+    else Frustum.GetPlanesToRef(clip,this.planes,halfZ)
+    // Measure turns and zoom by the actual change of each clipping
+    // plane. A unit normal moving by .048 can change the classification
+    // by at most 4.8% of range, inside visible()'s 5.5% guard. Depth uses
+    // the view axis directly to avoid far-plane cancellation in float32.
+    const a=this.lens,b=this.turn
+    for(let i=0;i<4;i++){
+      const p=this.planes[i+2],n=p.normal,j=i*4
+      a[j]=n.x;a[j+1]=n.y;a[j+2]=n.z
+      a[j+3]=p.dotCoordinate(camera.globalPosition)
+    }
+    a[16]=basis[2];a[17]=basis[6];a[18]=basis[10]
+    a[19]=camera.minZ;a[20]=camera.maxZ
+    for(let j=0;j<20;j+=4)if(
+      (a[j]-b[j])**2+(a[j+1]-b[j+1])**2+(a[j+2]-b[j+2])**2>.048**2||
+      Math.abs(a[j+3]-b[j+3])>1
+    )change=true
+    if(Math.abs(a[20]-b[20])>1)change=true
     this.changed=this.refresh||change
     if(!this.changed)return false
     this.refresh=false
     this.dockVisible=dockVisible
     this.curve=fall(1)
     this.last.x=eye.x;this.last.y=eye.y;this.last.z=eye.z
-    this.turn.set(m)
-    const halfZ=scene.getEngine().isNDCHalfZRange
-    if(!this.planes)this.planes=Frustum.GetPlanes(clip,halfZ)
-    else Frustum.GetPlanesToRef(clip,this.planes,halfZ)
+    b.set(a)
     this.tick++
     this.backlog.length=0
     for(const part of this.models.values()){
