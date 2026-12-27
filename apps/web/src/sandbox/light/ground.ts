@@ -29,7 +29,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
         surface + glimpsed + leafGLSL + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
       ),
       // The ground counts as solid, but the leaves of far woods also pass light on.
-      before('crowns=mix(crowns,vec3(.8,.86,.91)', 'crowns*=1.+leafThin(crowns);\n    '),
+      before('crowns=mix(crowns,vec3(.8,.86,.91)', 'crowns*=1.+.7*leafThin(crowns);\n    '),
       [
         'vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));',
         'vec3 color=ground;',

@@ -11,9 +11,14 @@
  *
  * leafThin: colour of the light that comes through, as a share of the body. A
  * dead leaf has no green left, and what passes it is brown and weaker.
+ *
+ * leafDeep: what a leaf in the shade of others sends to the eye for one unit of
+ * the light that those have caught. They pass part of it on, yellower than it
+ * came, so the inside of a wood is warm and not blue like the shade of a wall.
  */
 export const leafGLSL = String.raw`
-vec3 leafThin(vec3 body){return mix(vec3(.58,.52,.36),vec3(.84,1.04,.36),smoothstep(.85,1.15,body.g/max(body.r,1e-4)));}
+vec3 leafThin(vec3 body){return mix(vec3(.58,.52,.36),vec3(.89,1.04,.36),smoothstep(.85,1.15,body.g/max(body.r,1e-4)));}
+vec3 leafDeep(vec3 body){vec3 both=body*(1.+leafThin(body));return both*both*.5*.3183;}
 vec3 leafSun(vec3 N,vec3 V,vec3 L,vec3 body,float rough){
   float l=dot(N,L),front=max(0.,l),toward=max(0.,-dot(V,L));
   vec3 H=normalize(V+L+1e-4*N);
