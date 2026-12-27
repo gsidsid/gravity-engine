@@ -28,6 +28,7 @@ quarry((name,solid,draw)=>{
 })
 assert.equal(parts.length,4)
 const anchors=new Set(parts)
+const footings=[]
 let strikes=0,solids=0,buried=0
 escarpment((name,volumes,draw)=>{
   const {beds}=buttresses.find(row=>row.name===name)
@@ -43,7 +44,10 @@ escarpment((name,volumes,draw)=>{
   starts.forEach((a,i)=>record(name+' '+beds[i].seed,a,starts[i+1]??hi))
   for(const [x,z,u,v,y,top] of volumes){
     solids++
-    if(y< -810)buried++
+    if(y< -810){
+      buried++
+      footings.push({name,x,z,y,top})
+    }
     for(const lane of lanes)if(y<lane.head&&top>slab&&Math.abs(lane.x-x)<lane.u+u&&
       z+v>lane.stop&&z-v< -832)strikes++
   }
@@ -57,7 +61,15 @@ console.log({bodies:bodies.length,solids,buried,strikes,loose})
 let errors=loose.length+strikes
 for(const [key,{profile}] of plans){
   const floor=(x,z)=>profile[Math.round((z+4200)/24)][Math.round((x+3960)/24)]
-  let embed=Infinity, level=Infinity, crown=Infinity, samples=0
+  let embed=Infinity, level=Infinity, crown=Infinity, samples=0,headroom=Infinity
+  for(const {name,x,z,y,top} of footings){
+    const grade=floor(x,z)
+    headroom=Math.min(headroom,top-grade)
+    if(!(grade>=y&&grade<=top)){
+      console.log(key,'unseated',name,{x,z,y,top,grade})
+      errors++
+    }
+  }
   for(const body of bodies){
     let bite=Infinity,high=-Infinity
     for(let i=body.start;i<body.end;i++){
@@ -76,6 +88,6 @@ for(const [key,{profile}] of plans){
       errors++
     }
   }
-  console.log(key,{samples,minimumTerrain:level,minimumEmbedment:embed,minimumOutcrop:crown})
+  console.log(key,{samples,minimumTerrain:level,minimumEmbedment:embed,minimumOutcrop:crown,headroom})
 }
 assert.equal(errors,0)

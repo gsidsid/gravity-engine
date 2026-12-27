@@ -23,7 +23,17 @@ for(const key of process.argv.slice(3)){
    checked++
    if(lo< -rise) {
      buried++
-     if(ground(x,z)<lo||ground(x,z)>hi)throw Error('pier misses grade '+name)
+     const grade=ground(x,z)
+     if(grade<lo||grade>hi) {
+       const linked=solid.filter(([a,b,w,h])=>Math.abs(a-x)<=w+.0001&&Math.abs(b-z)<=h+.0001)
+         .map(([, , , ,g,t])=>[g,t]).sort((a,b)=>a[0]-b[0])
+       let connected=hi
+       for(const [a,b] of linked)if(a<=connected+.000001)connected=Math.max(connected,b)
+       console.log('ground crossing',key,name,[x,z,u,v],lo,grade,hi,connected)
+       if(grade<lo||grade>connected||!Number.isFinite(grade)) {
+         console.log('pier misses finished grade',name,x,z,linked);process.exitCode=1
+       }
+     }
    }
    if(Math.abs(east+x*c+z*s)<224+v)throw Error('runway obstruction '+name)
    for(const [a,b,r]of pads)if(Math.abs(x-a)<r+u+12&&Math.abs(z-b)<r+v+12)throw Error('pad '+[a,b,r]+' '+name)

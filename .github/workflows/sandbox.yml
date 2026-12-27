@@ -1,4 +1,4 @@
-name: Capital loadline study
+name: Capital rooted study
 on:
   workflow_dispatch:
 permissions:
@@ -68,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: loadline-${{ matrix.mission }}
+          name: rooted-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
