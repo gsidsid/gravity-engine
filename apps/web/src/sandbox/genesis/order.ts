@@ -11,12 +11,32 @@ export type Eye = {
   pixel?: number
   /** Inward unit normals of the four edges of a perspective view. */
   edges?: Float64Array
+  /** Motion allowed around the centre of an ordered view. */
+  travel?: number
+  swing?: number
 }
 const steps = 256
 /** Metres a view can move while using an earlier order. */
 export const ahead = 24
 /** Maximum change in an edge normal between pictures sharing a list. */
 export const turn = 0.11
+/** Sort halfway into a continuing flight. The list is still valid at the
+ * requesting pose and is checked against the actual lens at every draw.
+ * A late reply, an abrupt turn or an unprojected view still uses glance. */
+export function passage(eye: Eye, last?: Eye): Eye {
+  if (!last?.edges || !eye.edges || !inFrame(last, eye)) return eye
+  const x = eye.x - last.x, y = eye.y - last.y, z = eye.z - last.z
+  const step = Math.sqrt(x * x + y * y + z * z)
+  // A jump says nothing about the following frame. Never widen a list
+  // indefinitely or turn a rebase into a long-range prediction.
+  if (step > 176) return eye
+  return {
+    ...eye,
+    x: eye.x + x / 2, y: eye.y + y / 2, z: eye.z + z / 2,
+    travel: Math.max(ahead, step * 0.65 + 12),
+    swing: inFrame(last, eye, 0.018) ? 0.045 : turn,
+  }
+}
 /** Actual clip edges. Roll, off-centre projections and lens changes
  * matter here. A degenerate projection falls back to the wider cone. */
 export function frameEdges(m: ArrayLike<number>, out = new Float64Array(12)) {
@@ -51,13 +71,13 @@ export function shrubSpan(height: number, spread: number) {
   const code = Math.ceil(8 * height * Math.max(1, 2 * spread + 0.0002))
   return code > 0 && code < 256 ? code : 0
 }
-function shrubRanges(pixel: number) {
+function shrubRanges(pixel: number, travel = ahead) {
   const metres = 1 / (8 * forms.shrub.forms[1].until * pixel)
   const ranges = new Float64Array(256)
   ranges[0] = Infinity
   // No shrub gives up its close shape before 47 m. Keep a metre for
   // rounding plus the whole allowance for motion between replies.
-  for (let i = 1; i < ranges.length; i++) ranges[i] = (Math.max(47, i * metres) + ahead + 1) ** 2
+  for (let i = 1; i < ranges.length; i++) ranges[i] = (Math.max(47, i * metres) + travel + 1) ** 2
   return ranges
 }
 // Records from a stand are already adjacent and broadly in survey order.
@@ -96,13 +116,15 @@ export function order(trees: Float32Array, eye: Eye, far: number, spans?: Uint8A
     size = new Uint32Array(steps + 1)
   const open = eye.cone < 3 ? Math.cos(eye.cone) : -2,
     wide = Math.sin(Math.min(1.5, eye.cone))
-  const { gaze, edges } = eye, ranges = spans && eye.pixel ? shrubRanges(eye.pixel) : undefined
+  const { gaze, edges, travel = ahead, swing = turn } = eye
+  const ranges = spans && eye.pixel ? shrubRanges(eye.pixel, travel) : undefined
+  const endOfView = far + travel - ahead
   for (let start = 0, at = 0; start < n; start += batch, at += 5) {
     if (bounds) {
       const x = bounds[at] - eye.x, y = bounds[at + 1] - eye.y, z = bounds[at + 2] - eye.z
       const d = Math.sqrt(x * x + y * y + z * z), r = bounds[at + 3], h = bounds[at + 4]
-      if (d > far + r || (!edges && x * gaze.x + y * gaze.y + z * gaze.z < open * d - 2 * r - wide * h - h)) continue
-      if (edges && misses(edges, x, y, z, r + turn * (d + r) + ahead + 2.5 * h + 48)) continue
+      if (d > endOfView + r || (!edges && x * gaze.x + y * gaze.y + z * gaze.z < open * d - 2 * r - wide * h - h)) continue
+      if (edges && misses(edges, x, y, z, r + swing * (d + r) + travel + 2.5 * h + 48)) continue
     }
     const end = Math.min(n, start + batch)
     for (let i = start; i < end; i++) {
@@ -114,11 +136,11 @@ export function order(trees: Float32Array, eye: Eye, far: number, spans?: Uint8A
       // distance is a safe lower bound on the distance it will measure.
       if (ranges && x * x + z * z > ranges[spans![i]]) continue
       const d = Math.sqrt(x * x + y * y + z * z)
-      if (d > far || (!edges && x * gaze.x + y * gaze.y + z * gaze.z < open * d - wide * h - h)) continue
+      if (d > endOfView || (!edges && x * gaze.x + y * gaze.y + z * gaze.z < open * d - wide * h - h)) continue
       // The dot product with an edge normal can change by at most
-      // turn*d plus translation. Leave room for a broad swaying crown
+      // swing*d plus translation. Leave room for a broad swaying crown
       // and three survey cells of height correction at its foot.
-      if (edges && misses(edges, x, y, z, turn * d + ahead + 2.5 * h + 48)) continue
+      if (edges && misses(edges, x, y, z, swing * d + travel + 2.5 * h + 48)) continue
       // Finer steps close by, where a tree hides more.
       const s = 1 + Math.min(steps - 2, Math.floor((steps - 2) * Math.sqrt(d / far)))
       slot[i] = s

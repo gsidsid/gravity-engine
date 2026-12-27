@@ -13,7 +13,7 @@ import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, bundles, grownBit, handover, quadsFrom, tile } from './farview'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
-import { ahead, glance, inFrame, shrubSpan, turn, type Eye } from './order'
+import { ahead, glance, inFrame, passage, shrubSpan, turn, type Eye } from './order'
 import { cameraEdges } from './sight'
 import { grain } from '../view/detail'
 import { inSight } from '../land/footprint'
@@ -112,9 +112,9 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   sorter.postMessage({ trees: places, spans, far } satisfies Ask, [places.buffer])
   const latest: Eye = { x: 0, y: 0, z: 0, gaze: { x: 0, y: 0, z: 0 }, cone: 0 }
   const edges = new Float64Array(12)
-  let sorting: Eye | undefined, ordered: Eye | undefined, preview: Eye | undefined
+  let requested: Eye | undefined, sorting: Eye | undefined, ordered: Eye | undefined, preview: Eye | undefined
   const margin = 0.35, zoom = 1.125
-  function covers(from: Eye, distance = ahead, rotation = margin, allowance = turn) {
+  function covers(from: Eye, distance = from.travel ?? ahead, rotation = margin, allowance = from.swing ?? turn) {
     const g = latest.gaze
     const room = rotation - Math.max(0, latest.cone - from.cone)
     return (from.pixel ?? 0) <= (latest.pixel ?? 0) * zoom &&
@@ -139,9 +139,13 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       const n = glance(stands, first, withMargin(preview), far, list, spans)
       draw(list.subarray(0, n))
     }
-    if (sorting || (ordered && covers(ordered, ahead / 2, 0.12, turn / 2)
+    // Refresh from the last real camera, not the predicted centre. The
+    // worker can answer between frames even when the camera has stopped.
+    if (sorting || (ordered && requested && covers(requested, ahead / 2, 0.12, turn / 2)
       && (latest.pixel ?? 0) <= (ordered.pixel ?? 0) * zoom)) return
-    sorting = snapshot()
+    const now = snapshot()
+    sorting = passage(now, requested)
+    requested = now
     stats.sorting = true
     sorter.postMessage({ eye: withMargin(sorting) } satisfies Ask)
   }
