@@ -1,4 +1,7 @@
 import { type V, add, sub, mul, Y, Z, X } from '../../vessel/geometry'
+import { hardpoints } from './bodyworkCab'
+import { footwell } from './bodyworkInterior'
+import { header } from './bodyworkWeather'
 import { glass, saloonGlass } from '../../motorpool/shop'
 import { type Car, sides, alloy, iron, steel, seal, leather, fibre, rear } from './schedule'
 
@@ -104,11 +107,7 @@ function seat(b: Car, x: number, y: number, z: number, s: number) {
 function interior(b: Car, c: Cab) {
   const { t, id } = b
   const { offset: x, base: y, rail: r, posts } = c
-  const a = posts[0][0],
-    d = posts.at(-1)![0]
-  // Real interior fittings sit behind a partially lowered curb pane.
-  // The moulded door trim returns to the seat pedestal under the sill.
-  t.box(fibre, [x, y + 0.062, (d + a) * 0.5], [r * 1.82, 0.11, d - a - 0.31], 0.037)
+  footwell(b, c)
   if (id === 0) {
     for (const q of sides) {
       // The seat bases lie below the sash on a passenger car.
@@ -120,14 +119,12 @@ function interior(b: Car, c: Cab) {
     for (const s of sides) for (const q of sides) seat(b, x + 0.524 * s, y + 0.047, q * 1.817, -q)
     for (const z of [-0.931, 0.923])
       t.pipe(alloy, [x + 0.507, y, z], [x + 0.507, c.top - 0.061, z], 0.026, 10)
-  } else seat(b, x - r * 0.19, y + 0.044, a + 0.453, 1)
-  const dash = d - (id === 0 ? 0.43 : 0.27)
-  t.box(iron, [x, y + 0.124, dash], [r * 1.77, 0.174, 0.315], 0.055)
-  t.box(steel, [x, y + 0.193, dash - 0.137], [r * 0.64, 0.091, 0.08], 0.014)
+  } else seat(b, x - r * 0.19, y + 0.044, posts[0][0] + 0.453, 1)
 }
 
 // Glass, roof seals and pillars meet along the same raked intersections.
-export function cabin(b: Car, c: Cab) {
+export function cabin(b: Car) {
+  const c = hardpoints(b)
   const { t, fine, id } = b
   const { offset: x, base: y, half: w, top: h, rail: r, posts } = c
   const crown = h - 0.103
@@ -153,6 +150,21 @@ export function cabin(b: Car, c: Cab) {
   }
   const z0 = posts[0][1],
     z1 = posts.at(-1)![1]
+  header(b, c)
+  if (!b.mid) {
+    t.loft(
+      b.ink,
+      [
+        [z0 - 0.061, r - 0.054, 0.033, 0],
+        [z0 + 0.09, r + 0.024, 0.062, 0],
+        [z1 - 0.09, r + 0.024, 0.062, 0],
+        [z1 + 0.057, r - 0.046, 0.032, 0],
+      ],
+      [x, h - 0.062, 0],
+      [Z, X, Y],
+    )
+    return
+  }
   t.loft(
     b.ink,
     [

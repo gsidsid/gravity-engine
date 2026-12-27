@@ -411,22 +411,29 @@ export function armature(w: Works, theme: PortTheme, close: boolean) {
     dust = theme === 'badlands'
   const stripe = metal.enamel(colours[theme])
   const stem = metal.satin(ice ? 0x939d9f : dust ? 0x715d52 : 0x69726d)
-  const n = close ? 18 : 8
   anchor(w, stripe, close)
-  g.pipe(stem, [0, 0.18, 0], [0, 4.59, 0], 0.162, n, 0.109)
-  formedTube(
-    g,
-    stem,
-    [
-      [0, 4.521, 0],
-      [0, 6.07, 0],
-      [0, 6.07, -5.104],
-    ],
-    0.106,
-    ice ? 0.35 : dust ? 0.521 : 0.786,
-    n,
-  )
-  g.pipe(brace, [0, 6.07, -5.193], [0, 6.07, -5.048], 0.123, n)
+  // Swaged joints carry a 45 degree knee, with the flexible electrical
+  // lead behind it. All three frames share the same optical datum.
+  const leg = ice ? .316 : dust ? .452 : .586
+  const spring = 6.07 - leg
+  const a: V = [0, spring + .033, -.033]
+  const b: V = [0, 6.037, -leg + .033]
+  // Share the spun shoulder where the two vertical tubes meet and
+  // omit buried end caps. A sealed casting closes the optical end.
+  const n = close ? 18 : 6
+  g.turn(stem, [0, 0, 0], [[.18, .162], [4.59, .109], [spring - .036, .106]], n, upper)
+  g.turn(stem, a, [[0, .102], [(leg - .066) * Math.SQRT2, .102]], n, along(a, b))
+  g.turn(stem, [0, 6.07, 0], [[-5.048, .106], [-leg - .036, .106]], n, [Z, X, Y])
+  g.turn(brace, [0, 6.07, 0], [
+    [-5.193, 0], [-5.193, .123], [-5.048, .123], [-5.048, .106],
+  ], n, [Z, X, Y])
+  for (const [y, z] of [[spring, 0], [6.07, -leg]]) {
+    g.box(brace, [0, y, z], [.254, .264, .268], close ? .041 : 0)
+    if (close) {
+      g.pipe(stripe, [-.137, y, z], [.137, y, z], .083, 12)
+      g.pipe(bolt, [-.146, y, z], [.146, y, z], .049, 6)
+    }
+  }
   for (const z of [-4.96, -3.98]) {
     g.box(brace, [0, 5.914, z], [0.142, 0.362, 0.083], close ? 0.015 : 0)
     if (close) g.pipe(bolt, [0, 6.07, z - 0.064], [0, 6.07, z + 0.064], 0.136, 18)

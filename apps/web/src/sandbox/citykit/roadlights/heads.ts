@@ -54,6 +54,21 @@ export function cartridge(g: Works, lod: number, x: number, y: number, z: number
   }
   t.face(top, dark, Y)
   if (lod < 2) return
+  // Removable pressure clips hold the glass between two passive outer
+  // rails. Counterbored screws sit outside the entire optical aperture.
+  // Keep the emitting plate continuous for the daylight switch.
+  const throwDepth = Math.min(.056, .074 * depth)
+  const rail = Math.min(.073, .051 * w)
+  for (const side of [-1, 1]) {
+    const u = x + w * .432 * side
+    t.box(aluminium, [u, y - throwDepth * .348, z], [rail, throwDepth * 1.824, depth * .608],
+      throwDepth * .271)
+    t.box(gasket, [u, y - throwDepth * 1.243, z], [rail * .67, throwDepth * .346, depth * .304])
+    for (const end of [-1, 1]) {
+      const dz = z + end * depth * .217
+      t.pipe(dark, [u, y - throwDepth * 1.148, dz], [u, y - throwDepth * 1.527, dz], rail * .284, 6)
+    }
+  }
   // The driver sits on the spine. Narrow folded cooling ribs stand on
   // either side clear of the crown mounting.
   const width = Math.min(w * .071, .073)
@@ -82,6 +97,11 @@ export function flood(g: Works, theme: PortTheme, lod: number) {
     if (!lod) continue
     t.beam(p.flank, [x, 12.433, 2.472], [x, 11.48, 1.519], .177, .183)
     if (lod === 2) {
+      // A suspended service conduit crosses each hinge. The outboard
+      // lug meets both the tilted return arm and the shoulder girder.
+      t.box(aluminium, [x, 12.147, 2.142], [.414, .364, .298], .065)
+      t.pipe(dark, [x - .242, 12.144, 2.142], [x + .242, 12.144, 2.142], .118, 12)
+      t.pipe(aluminium, [x - .275, 12.144, 2.142], [x + .275, 12.144, 2.142], .071, 6)
       t.box(aluminium, [x + .481, 12.549, 2.564], [.242, .087, .469], .032)
       t.box(dark, [x - .523, 12.565, 2.74], [.187, .122, .251], .026)
     }
