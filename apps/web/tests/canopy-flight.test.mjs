@@ -7,7 +7,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { firstHabits, habits, levels, most, pack } from '../src/sandbox/genesis/far.ts'
 import { across, burden, crowns, limbs } from '../src/sandbox/genesis/farview.ts'
 import { natives } from '../src/sandbox/genesis/natives.ts'
-import { shrubReach } from '../src/sandbox/genesis/kinds.ts'
+import { plantFrames, shrubReach } from '../src/sandbox/genesis/kinds.ts'
 import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
 import { order } from '../src/sandbox/genesis/order.ts'
 import { depth, side } from '../src/sandbox/genesis/sprigs.ts'
@@ -26,6 +26,9 @@ const hooks = registerHooks({
 })
 const { woods } = await import('../src/sandbox/genesis/woods.ts')
 const { grove } = await import('../src/sandbox/genesis/grove.ts')
+// A separate visit for the shared sheet. The other tests deliberately
+// keep their drawing worker pending to exercise asynchronous arrivals.
+const { draw, sprigmap, sprigCover } = await import('../src/sandbox/genesis/sprigmap.ts?visit')
 const growth = await import('../src/sandbox/light/growth.ts')
 hooks.deregister()
 
@@ -61,6 +64,9 @@ test('each shader yields pixels only to a live replacement and keeps the outer f
   assert.match(cards.fragmentSource, /crownOwn\.y<\.5\?1\.:crownOwn\.y>1\.5\?smoothstep/)
   assert.match(trees.vertexSource, /int slot=int\(plot\+\.5\)&32767;/)
   assert.match(trees.vertexSource, /turns=vec2\(plot>32767\.\?1\.-smoothstep\(38\.0,47\.0,d\):0\./)
+  assert.match(trees.vertexSource, /turns\*=1\.-sprigCover/)
+  assert.match(cards.vertexSource, /sprigCover>0\.\)H=height/)
+  assert.match(cards.fragmentSource, /\(1\.-visible_\).*1\.-sprigCover/)
 })
 
 function chart(t) {
@@ -87,6 +93,55 @@ function chart(t) {
   })
   return { engine, scene, mesh, material, texture }
 }
+
+test('moving crowns stay complete until their sheet uploads, then share ten frames with live leaves', async (t) => {
+  const { scene } = chart(t)
+  const workers = [], original = globalThis.Worker
+  globalThis.Worker = class {
+    constructor() { workers.push(this) }
+    postMessage() {}
+    terminate() { this.ended = true }
+  }
+  t.after(() => {
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  let frame = 17
+  scene.getFrameId = () => frame
+  const failed = sprigmap(scene)
+  const first = draw()
+  workers[0].onerror()
+  await first
+  assert.equal(workers[0].ended, true)
+  assert.equal(sprigCover(scene), 1)
+  failed.dispose()
+  const retry = draw()
+  const old = sprigmap(scene)
+  old.update = () => assert.fail('late sheet reached a disposed map')
+  old.dispose()
+  const current = sprigmap(scene)
+  assert.equal(current, sprigmap(scene))
+  assert.equal(workers.length, 2)
+  let uploads = 0
+  current.update = () => { uploads++ }
+  frame += 27
+  assert.equal(sprigCover(scene), 1)
+  workers[1].onmessage({ data: new Uint8Array(depth * side * side * 4) })
+  await retry
+  assert.equal(uploads, 1)
+  assert.equal(workers[1].ended, true)
+  let left = sprigCover(scene)
+  assert.equal(left, 1)
+  for (let i = 1; i <= plantFrames; i++) {
+    frame++
+    const next = sprigCover(scene)
+    assert.ok(next < left && left - next < 0.15)
+    assert.equal(next, sprigCover(scene))
+    left = next
+  }
+  assert.equal(left, 0)
+  assert.equal(uploads, 1)
+})
 
 test('cuts reject late lists and never load the whole forest while waiting for sorted trees', (t) => {
   const { engine, scene, mesh, material, texture } = chart(t)

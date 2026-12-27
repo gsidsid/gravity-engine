@@ -17,6 +17,8 @@ test('every kind with leaves or needles has a sheet of its own sort', () => {
 })
 
 test('sheets are neither empty nor full, and meet at their edges', () => {
+  for (const size of [side, side * finer])
+    assert.equal(size & (size - 1), 0, 'sheet wrapping requires power-of-two sides')
   layers.forEach((layer, n) => {
     let sum = 0,
       seam = 0,

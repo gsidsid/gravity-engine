@@ -48,8 +48,15 @@ export const bundles = (d: number, second = false) =>
 export const burden = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', swayGLSL + cornerHeapGLSL + 'varying vec3 ladenAt;varying float ladenHeap;\n'),
-      before('if(form.w>0.)grow=shown=1.;', 'if(!tall&&form.w<0.)shown*=plantArrival(-1.-form.w);\n  '),
+      before('void main(){', swayGLSL + cornerHeapGLSL + 'uniform float sprigCover;varying vec3 ladenAt;varying float ladenHeap;\n'),
+      before('if(form.w>0.)grow=shown=1.;', `if(!tall&&form.w<0.)shown*=plantArrival(-1.-form.w);
+  // A tree keeps its own moving crown while its leaf sheets are drawn.
+  // Palms and other open plants do not use the sheets.
+  if(tall&&habit.y>-.5&&form.w<=0.){
+    if(sprigCover>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
+    shown*=1.-sprigCover;
+  }
+  `),
       // A felled tree lies still.
       ['q.xz+=h*h*direction*bend;', `vec3 rest=q;
   if(form.w<=0.)sway(q,(world*vec4(p,1.)).xyz,origin.w,seed,habit.z);
@@ -312,7 +319,9 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
       ['void main(){', kindFar + fields + 'flat varying float organSlim;void main(){'],
       before('bulge=normalize(', lighted),
       ['organTint(code,species,seed)', 'organTint(code>7.5&&code<8.5?0.:code,species,seed)'],
-      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `turns=vec2(plot>${grownBit - 1}.?1.-smoothstep(${range(handover.near)},d):0.,tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(${range(handover.far)},d));grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
+      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `turns=vec2(plot>${grownBit - 1}.?1.-smoothstep(${range(handover.near)},d):0.,tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(${range(handover.far)},d));
+  if(habit.y>-.5)turns*=1.-sprigCover;
+  grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
     ]),
     fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + 'flat varying vec4 organCut;\n' + cuts.replace('vec4 organAt(', 'uniform highp sampler2DArray sprigs;varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;' + bunches + bunch + 'vec4 organAt(').replace('if(organKind<.5)return twigAt(uv,species);', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)return bunch(n);') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
       // Plates of bark are smaller than a pixel here: their mean, as in `rind`.
@@ -331,6 +340,7 @@ const crown =
   plantSnowGLSL +
   String.raw`
 uniform sampler2D bodies,habits;
+uniform float sprigCover;
 varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;varying vec3 ladenAt;
 // Share of its leaves that lie on the ground.
 flat varying float crownBare;
@@ -431,7 +441,8 @@ void pose(){
   // Only yield a pixel to a form that is actually drawn in this view.
   float visible_=crownOwn.y<.5?1.:crownOwn.y>1.5?smoothstep(${range(handover.near)},crownAt.z):
     crownKind.y<-.5?smoothstep(${range(handover.open)},crownAt.z):smoothstep(${range(handover.far)},crownAt.z);
-  if(grain<1.-visible_)discard;
+  float passed=(1.-visible_)*(crownKind.y<-.5?1.:1.-sprigCover);
+  if(grain<passed)discard;
   vec3 right=normalize(vec3(lookAt.z,0.,-lookAt.x)+vec3(1e-5,0.,0.)),up=cross(lookAt,right),dir=-lookAt;
   vec3 q=vec3(0.,crownSpan.y,0.)+right*crownAt.x+up*crownAt.y;
   crownKey=uint(crownForm.w+.5)*40503u;
@@ -554,7 +565,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
   if (from < 0 || to < 0) throw Error('Shader of the distant cards changed')
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', kindsGLSL + swayGLSL + 'uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;flat varying float crownBare;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;\n'),
+      before('void main(){', kindsGLSL + swayGLSL + 'uniform float sprigCover;uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;flat varying float crownBare;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;\n'),
       // Which tree this is comes in, so that the order can change every few steps.
       ['attribute vec4 origin,detail;', 'attribute float pick;uniform highp sampler2D records;uniform highp usampler2D plots;vec4 origin,detail;vec2 plot;'],
       ['void main(){', `void main(){
@@ -592,7 +603,8 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     }`],
       ['wood=barkTint(kind);', 'wood=genes?kindBark[kindAt(kind)]:barkTint(kind);'],
       ['vec2(kind,floor(4.*variety))', 'vec2(genes?4.:kind,floor(4.*variety))'],
-      ['float H=layer<.5&&range>32.?origin.w:0.;', `float H=layer<.5&&range>(plot.y<.5?0.:plot.y>1.5?${handover.near[0].toFixed(1)}:crownKind.y<-.5?${handover.open[0].toFixed(1)}:${handover.far[0].toFixed(1)})?height:0.;`],
+      ['float H=layer<.5&&range>32.?origin.w:0.;', `float H=layer<.5&&range>(plot.y<.5?0.:plot.y>1.5?${handover.near[0].toFixed(1)}:crownKind.y<-.5?${handover.open[0].toFixed(1)}:${handover.far[0].toFixed(1)})?height:0.;
+    if(layer<.5&&crownKind.y>-.5&&sprigCover>0.)H=height;`],
       [
         'p=middle+H*(right*position.x*0.60*full+up*(position.y-.5)*1.20);',
         `float reach=min(${(widest * 1.08).toFixed(3)},reach_*full_*1.62+(genes?.1:.03));

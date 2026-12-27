@@ -146,17 +146,20 @@ function put(
   a: number,
   b: number,
 ) {
-  const n = (((j % size) + size) % size) * size + (((i % size) + size) % size),
+  // Both sheet sizes are powers of two. Wrap negative coordinates too.
+  const mask = size - 1,
+    n = (j & mask) * size + (i & mask),
     k = n * 4
   // Beside a leaf the texels already name it, so its soft edge does as well.
   if (cover <= 0 && (data[k] || dist <= near[n])) return
   near[n] = dist
   const was = data[k] / 255
-  data[k] = Math.round(255 * (1 - (1 - was) * (1 - cover)))
+  // Typed byte writes already truncate. All four channels are unsigned.
+  data[k] = 0.5 + 255 * (1 - (1 - was) * (1 - cover))
   if (cover > 0.3 || !was) {
-    data[k + 1] = Math.round(255 * clamp(tone))
-    data[k + 2] = Math.round(255 * clamp(a))
-    data[k + 3] = Math.round(255 * clamp(b))
+    data[k + 1] = 0.5 + 255 * clamp(tone)
+    data[k + 2] = 0.5 + 255 * clamp(a)
+    data[k + 3] = 0.5 + 255 * clamp(b)
   }
 }
 
@@ -174,7 +177,9 @@ function leaves(sheet: Sheet, key: Key, hand: number, cut: Outline) {
       flat = 0.4 + 0.6 * Math.sqrt(h[4]),
       [s, c] = [Math.sin(2 * Math.PI * h[5]), Math.cos(2 * Math.PI * h[5])],
       [ws, wc] = [Math.sin(2 * Math.PI * h[6]), Math.cos(2 * Math.PI * h[6])]
-    const reach = Math.ceil((0.62 * size) / texel)
+    const reach = Math.ceil((0.62 * size) / texel),
+      ribs = [h[7], h[8], h[9], h[3]],
+      foot = texel / (size * (0.5 + 0.5 * flat))
     for (let j = -reach; j <= reach; j++)
       for (let i = -reach; i <= reach; i++) {
         const I = Math.floor(x / texel) + i,
@@ -188,8 +193,7 @@ function leaves(sheet: Sheet, key: Key, hand: number, cut: Outline) {
         v = (v + ws * more) / size
         const across = u * c - v * s,
           along = u * s + v * c + 0.5
-        const [d, rib] = inside(across, along, hand, cut, [h[7], h[8], h[9], h[3]])
-        const foot = texel / (size * (0.5 + 0.5 * flat))
+        const [d, rib] = inside(across, along, hand, cut, ribs)
         const vein =
           1 - step(0.1, 0.3, Math.abs(fract((along - Math.abs(across) * 0.8) * (6 + 3 * h[7])) - 0.5))
         put(
@@ -236,17 +240,23 @@ function shoots(sheet: Sheet, key: Key, thick: number) {
     parts.forEach(([fx, fy, turn, l, wide], p) => {
       const [s, c] = [Math.sin(turn), Math.cos(turn)],
         reach = Math.ceil((0.5 * l + wide) / texel) + 1
-      const mx = x + fx + 0.5 * l * s,
-        my = y + fy + 0.5 * l * c
-      for (let j = -reach; j <= reach; j++)
-        for (let i = -reach; i <= reach; i++) {
-          const I = Math.floor(mx / texel) + i,
-            J = Math.floor(my / texel) + j
+      const mx = Math.floor((x + fx + 0.5 * l * s) / texel),
+        my = Math.floor((y + fy + 0.5 * l * c) / texel)
+      // Intersect each row with a strip around the shoot. The detailed
+      // tiles have millions of empty texels outside these narrow strips.
+      const margin = 1.1 * wide / Math.abs(c), x0 = x + fx
+      for (let J = my - reach; J <= my + reach; J++) {
+        const Y = (J + 0.5) * texel, v = Y - y - fy
+        let left = mx - reach, right = mx + reach
+        if (Math.abs(c) > 1e-6) {
+          const center = x0 + (v * s) / c
+          left = Math.max(left, Math.floor((center - margin) / texel - 0.5))
+          right = Math.min(right, Math.ceil((center + margin) / texel - 0.5))
+        }
+        for (let I = left; I <= right; I++) {
           const X = (I + 0.5) * texel,
-            Y = (J + 0.5) * texel,
             u = X - x - fx,
-            v = Y - y - fy
-          const along = u * s + v * c,
+            along = u * s + v * c,
             off = u * c - v * s,
             w = wide * Math.min(1, 0.5 + (l + 0.7 * wide - along) / (1.6 * wide)),
             e = Math.abs(off) / Math.max(w, 1e-3)
@@ -267,6 +277,7 @@ function shoots(sheet: Sheet, key: Key, thick: number) {
             0.5 + (0.5 * (y - Y)) / far.leaf,
           )
         }
+      }
     })
   }
 }
@@ -307,34 +318,38 @@ function needles(sheet: Sheet, key: Key, { lean, dense, thick }: Needles, view: 
       l = Math.max(1e-3, Math.hypot(x, y)),
       long = (0.75 + 0.35 * h[3]) * l
     const [tx, ty] = [(x / l) * long, (y / l) * long]
-    const u0 = at * sa
-    for (let j = Math.floor((Math.min(0, ty) - 0.04) / dv); j <= (Math.max(0, ty) + 0.04) / dv; j++)
-      for (let i = Math.floor((Math.min(0, tx) - 0.04) / du); i <= (Math.max(0, tx) + 0.04) / du; i++) {
-        const I = Math.floor(u0 / du) + i,
-          J = side / 2 + j,
-          u = (I + 0.5) * du - u0,
-          v = (j + 0.5) * dv
-        const along = (u * x + v * y) / l,
-          off = Math.abs(u * y - v * x) / l
+    const u0 = at * sa,
+      center = Math.floor(u0 / du),
+      left = center + Math.floor((Math.min(0, tx) - 0.04) / du),
+      right = center + (Math.max(0, tx) + 0.04) / du,
+      light = 0.34 + 0.26 * h[4] + 0.14 * s
+    for (let j = Math.floor((Math.min(0, ty) - 0.04) / dv); j <= (Math.max(0, ty) + 0.04) / dv; j++) {
+      const J = side / 2 + j, v = (j + 0.5) * dv
+      for (let I = left; I <= right; I++) {
+        const u = (I + 0.5) * du - u0,
+          along = (u * x + v * y) / l
         if (along < 0 || along > long) continue
-        const w = Math.max(thick * (1 - (0.7 * along) / long), 0.5 * foot)
+        const w = Math.max(thick * (1 - (0.7 * along) / long), 0.5 * foot),
+          off = Math.abs(u * y - v * x) / l
         put(
           sheet,
           I,
           J,
           clamp((w - off) / foot + 0.5),
           w - off,
-          (0.34 + 0.26 * h[4] + 0.14 * s) * (0.5 + (0.6 * along) / long),
+          light * (0.5 + (0.6 * along) / long),
           0.5 + (0.5 * u) / sa / far.needle,
           0.5 + 0.5 * c,
         )
       }
+    }
   }
 }
 
+const empty = new Uint32Array(Uint8Array.of(0, 110, 128, 128).buffer)[0]
 function blank(size: number, data = new Uint8Array(size * size * 4)): Sheet {
   // Where nothing is near the middle of a leaf is far, and a needle is none.
-  for (let k = 0; k < size * size; k++) data.set([0, 110, 128, 128], k * 4)
+  new Uint32Array(data.buffer, data.byteOffset, size * size).fill(empty)
   return { data, near: new Float32Array(size * size).fill(-1e9), size }
 }
 /** All layers, one after another, four bytes a texel. */
