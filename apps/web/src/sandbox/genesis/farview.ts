@@ -299,7 +299,7 @@ const crown =
   plantSnowGLSL +
   String.raw`
 uniform sampler2D bodies,habits;
-varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 ladenAt;
+varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;varying vec3 ladenAt;
 // Needles or leaves; a cone, a ball or neither; reach; 0 old kind, 1 grown, 2 with a green stem.
 varying vec4 crownKind;
 // Height of the highest leaf, of the middle of the card, and fronds around the top.
@@ -490,7 +490,7 @@ void pose(){
   vec2 body=told?vec2(.8+.2*out_,.6+.4*out_):crownLightAt(here/vec3(1.),sun,crownKind.z*crownForm.x,cone?1.:0.);
   float shade=underneath*(1.-smoothstep(.08,.72,h));
   if(laden.x+laden.y>.002&&snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:-.2)+.62*shelf+.5*max(0.,lookAt.y),bulge.z)),stem?0.:.7,stem?.3:told?.85:conifer?.62:.4,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
-  gSun=illumination.r*body.x*(1.-.57*shade)*(1.+.8*shelf)*(1.+crownMass*.22-.62*gap);gAo=illumination.g*body.y*(1.-.18*shade)*(1.-.45*deep)*(1.+.45*shelf)*(1.+crownMass*.2-.5*gap);
+  gSun=illumination.r*body.x*(1.-.57*shade)*mix(mix(neighbours.x,neighbours.y,sat((h-.25)/.3)),neighbours.z,sat((h-.55)/.3))*(1.+.8*shelf)*(1.+crownMass*.22-.62*gap);gAo=illumination.g*body.y*(1.-.18*shade)*(1.-.45*deep)*(1.+.45*shelf)*(1.+crownMass*.2-.5*gap);
 }
 `
 
@@ -501,13 +501,13 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
   if (from < 0 || to < 0) throw Error('Shader of the distant cards changed')
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', kindsGLSL + pushed + 'uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;\n'),
+      before('void main(){', kindsGLSL + pushed + 'uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;\n'),
       // Which tree this is comes in, so that the order can change every few steps.
       ['attribute vec4 origin,detail;', 'attribute float pick;uniform highp sampler2D records;uniform highp usampler2D plots;vec4 origin,detail;vec2 plot;'],
       ['void main(){', `void main(){
   int pick_=int(pick+.5);ivec2 at_=ivec2(pick_%${across},pick_/${across});
   origin=texelFetch(records,ivec2(at_.x*2,at_.y),0);detail=texelFetch(records,ivec2(at_.x*2+1,at_.y),0);plot=vec2(texelFetch(plots,at_,0).rg);
-  crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;ladenAt=vec3(0.);`],
+  crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;neighbours=vec3(1.);ladenAt=vec3(0.);`],
       ['bool bankGrass=kind>7.5;', `vec4 habit=kindForm[kindAt(kind)];bool genes=kindGrown(kind),tree_=kindTree(kind,origin.w),bankGrass=false;`],
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
       ['if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){', `if(layer>-.5&&layer<1.5&&tree_){
@@ -554,7 +554,8 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     broad_=mix(wide_.x,wide_.y,position.y);
     p=middle+H*(right*position.x*2.*broad_+up*(position.y*2.-1.)*tall);
     vec2 mask_=crownShade(origin.xz,texture2D(cover,(origin.xz-extent.xy)/extent.z+.5).rg);
-    underneath=sat(mask_.r+.27*mask_.g);`,
+    underneath=sat(mask_.r+.27*mask_.g);
+    neighbours=vec3(overtopped(cover,origin.xz,extent,sun,.25*origin.w,origin.w),overtopped(cover,origin.xz,extent,sun,.55*origin.w,origin.w),overtopped(cover,origin.xz,extent,sun,.85*origin.w,origin.w));`,
       ],
       ['crownAt=vec3(position.x*2.,position.y*2.-1.,range);', 'crownAt=vec3(position.x*2.*broad_,(position.y*2.-1.)*tall,range);'],
       ['crownForm=vec4(full,kind,2.,6.28318*seed);', 'crownForm=vec4(full,kind,1.,floor(seed*65535.+.5));crownTree=1.;'],

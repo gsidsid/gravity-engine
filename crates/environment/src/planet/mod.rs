@@ -570,7 +570,11 @@ impl Planet {
         }
         let land = &self.land;
         if let Some(lands) = d.landform.and_then(|s| s.impacts?.history?.lands) {
-            return self.lands(lands, n) - d.sea_fraction;
+            let s = self.lands(lands, n) - d.sea_fraction;
+            // Where most land is under the sea, what is left still has heights
+            // of its own. The slope has no edge at the coast.
+            let over = s.max(0.);
+            return s + 2.5 * d.sea_fraction * over * over / (over + 0.05);
         }
         let continental = 0.50
             + 0.46 * noise(land, n * 2.45 + Vec3::new(1.87, 3.1, -0.28))
@@ -586,7 +590,17 @@ impl Planet {
             noise(wet, p * 0.9 + Vec3::repeat(5.3)),
             noise(wet, p * 0.9 + Vec3::repeat(-9.1)),
         );
-        let p = p + bend * (1.1 * of.bent);
+        // Bays and capes are younger than the bends, which would draw them out
+        // into brush strokes.
+        let young = p + bend * (0.15 * of.bent);
+        let p = p + bend * (0.75 * of.bent);
+        // Bends within the bends, or all lines would curl alike.
+        let small = p * 3.7;
+        let p = p + Vec3::new(
+            noise(wet, small),
+            noise(wet, small + Vec3::repeat(5.3)),
+            noise(wet, small + Vec3::repeat(-9.1)),
+        ) * (0.06 + 0.08 * of.bent);
         let round = noise(land, p);
         // Two fields cross zero together along one line, which becomes the
         // crest of a chain or the middle of a strait. Its width changes.
@@ -596,12 +610,20 @@ impl Planet {
         let long = 0.22 * crest * of.chains.signum() + 0.4 * round * (1. - of.chains.abs());
         let long_share = of.chains.abs();
         let mut sum = 0.5 + 0.46 * round * (1. - long_share) + long * long_share;
-        let (mut wave, mut size) = (2.7, 0.06 + 0.16 * of.ragged);
-        for i in 0..5 {
-            let at = p * wave + Vec3::new(0.23, -4.7, 1.52) * f64::from(i + 1);
+        let (mut wave, mut size) = (2.7, 0.12 + 0.12 * of.ragged);
+        // Turned from wave to wave, or the grid of the noise shows as square bays.
+        let mut young = young;
+        for i in 0..6 {
+            let [x, y, z]: [f64; 3] = young.into();
+            young = Vec3::new(
+                2. * x - y + 2. * z,
+                2. * x + 2. * y - z,
+                2. * z + 2. * y - x,
+            ) / 3.;
+            let at = young * wave + Vec3::new(0.23, -4.7, 1.52) * f64::from(i + 1);
             sum += size * noise(land, at);
             wave *= 2.3;
-            size *= 0.3 + 0.24 * of.ragged;
+            size *= 0.45 + 0.13 * of.ragged;
         }
         sum + 0.4 * n.dot(&Vec3::from(of.lean))
     }
@@ -1436,7 +1458,12 @@ impl Planet {
                         let deep_m = d.landform.map_or(0., |s| {
                             -d.relief_m * self.footing(base, shelf, fire.swell, s)
                         });
-                        sea.over(floor, deep_m)
+                        // Rivers and waves stir up the floor in some places, and
+                        // currents carry water of other colours.
+                        let drift = |wave: f64| noise(&self.moisture, w * 0.4 + n * wave);
+                        let stir = (0.45 + drift(9.) + 0.6 * drift(31.)).clamp(0., 1.);
+                        let own = 1. + 0.3 * drift(3.) + 0.2 * drift(14.);
+                        sea.over(floor, deep_m, [stir, own])
                     }
                     // Dust settles on old flows, and the young ones are dark.
                     (Some(tint), None) => Soil {
