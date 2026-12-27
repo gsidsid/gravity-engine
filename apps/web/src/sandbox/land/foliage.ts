@@ -2,6 +2,8 @@ import { lighting, air } from './atmosphere.ts'
 import { curve } from './curve.ts'
 import { footing } from './footing.ts'
 import { branchReach } from './branchLayers.ts'
+import { settling } from './standing.ts'
+import { detailMask } from '../view/detail.ts'
 
 /** Needs `world` from `lighting`. Plants bend down with far ground. */
 export const planting = curve + footing + `uniform vec4 bounds;
@@ -74,7 +76,8 @@ varying vec2 cardCover;
 varying vec3 coordinates;
 varying vec3 hue;
 varying vec3 light,wood;
-uniform float layer,planting;
+uniform float layer;
+uniform vec2 planting;
 uniform vec2 direction;
 void main(){
   cardCover=vec2(-1.,1.);
@@ -86,16 +89,21 @@ void main(){
   if(bankGrass)kind=kind>8.5?7.:5.;
   else if(kind<7.5)kind=floor(kind+.5);
   float height=origin.w;
-  // A negative exposure U is only used on new ranks of a carried stand.
-  // The live stand stays full-size. Each addition has its own onset.
-  if(layer<1.5&&detail.x<0.)height*=smoothstep(.65*seed,.65*seed+.35,planting);
+  // A complete exposure interval [0,1] between tags keeps both edges.
+  // Only newly available stems change coverage. Never scale their form.
+  vec2 tag=layer<1.5?floor(detail.xy*.5):vec2(0.);
+  if(tag.x>0.){
+    float age=tag.x==1.?planting.x:1.+(planting.y-tag.x+1.)/${settling}.;
+    cardCover.y=smoothstep(.65*seed,.65*seed+.35,age);
+    if(cardCover.y<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  }
   vec3 p=landPoint(origin.xyz);
   vec3 eye=cameraPosition-(world*vec4(p,1.)).xyz;
   float range=length(eye);
-  if(layer<.5&&detail.y>=1.){
-    float edge=floor(detail.y)*16.;
-    height*=1.-smoothstep(edge-320.,edge,range);
-    if(height<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  if(layer<.5&&tag.y>0.){
+    float edge=tag.y*16.;
+    cardCover.y*=1.-smoothstep(edge-320.,edge,range);
+    if(cardCover.y<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   }
   vec3 v=eye/max(.01,range);
   float rotation=6.28318*seed;
@@ -177,7 +185,7 @@ void main(){
     light=vec3(.5+edge,vertical,rim);
     coordinates=vec3((vec2(position.x+.5,position.y)+vec2(kind,floor(4.*variety)))*vec2(.125,.25),range);
   }
-  illuminate(p,layer<1.5?vec2(abs(detail.x),fract(detail.y)):detail.xy);
+  illuminate(p,detail.xy-tag*2.);
 #ifdef WOODLAND
   if(layer>1.5 || kind>3.5){
     vec2 shade=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
@@ -189,7 +197,7 @@ void main(){
 }
 `
 export const fragmentSource =
-  air +
+  air + detailMask +
   `
 uniform sampler2D atlas,relief;
 uniform float layer;
@@ -198,6 +206,7 @@ varying vec3 clump;
 varying vec2 cardCover;
 void main(){
   vec3 color;
+  if(cardCover.x<0.&&cardCover.y<1.&&detailThreshold(gl_FragCoord.xy)>=cardCover.y)discard;
   {
     vec4 branch=texture2D(atlas,coordinates.xy);
     float threshold=mix(.492,.143,smoothstep(120.,1690.,coordinates.z));

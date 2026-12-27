@@ -6,7 +6,7 @@ import type { Shading } from './company.ts'
 import { overtopping } from './crownLight.ts'
 import { frost } from './frost.ts'
 import { reading } from './reading.ts'
-import { retained, type Standing } from './standing.ts'
+import { retained, type Ranks, type Standing } from './standing.ts'
 import { drying } from './sere.ts'
 import {
   barren,
@@ -30,14 +30,12 @@ export const coverExtent = 9100
 
 // Partition the basin into contiguous patches. A tree has one permanent
 // record, shared by the distant canopy and its close-range branch geometry.
-export type Patch = {
+export type Patch = Ranks & {
   x: number
   z: number
   yMin: number
   yMax: number
   trees: Float32Array
-  /** First newly resolved root in an existing stand, in records. */
-  added?: number
   /** Outer radius in 16 m units for individual stems in a reed bed. */
   bank?: Uint8Array
 }
@@ -154,8 +152,9 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
     for (const p of inherited.patches) {
       let yMin = Infinity, yMax = -Infinity
       const t = p.trees, bank = p.bank
-      let used = 0
+      let used = 0, group = 0
       for (let k = 0; k < t.length; k += 8) {
+        while (p.advancing?.[group]?.start === k / 8) p.advancing[group++].start = used / 8
         const x = t[k], z = t[k + 2]
         if (k % 32768 === 32760) yield
         // Dense reed ranks have a fixed world-space visibility radius.
@@ -230,7 +229,7 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
     let patch = patches.get(key)
     if (!patch) {
       patch = { x: (a + 0.5) * 384, z: (b + 0.5) * 384, yMin: h, yMax: h, trees: [] }
-      if (overlap) patch.added = 0
+      if (inherited) patch.added = 0
       patches.set(key, patch)
     }
     patch.yMin = Math.min(patch.yMin, h)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { grid } from '../src/sandbox/land/field.ts'
 import { reading } from '../src/sandbox/land/reading.ts'
-import { established, fill, portion, standing } from '../src/sandbox/land/standing.ts'
+import { established, fill, portion, rankTag, resolved, settling, standing } from '../src/sandbox/land/standing.ts'
 import { branchLayers } from '../src/sandbox/land/branchLayers.ts'
 import { combine, prepare } from '../src/sandbox/land/sowing.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
@@ -91,7 +91,7 @@ test('an approach restores unresolved ranks once, even after a reversal and a la
   // Shared cards mark only the additional stem for a gradual handoff.
   const cards = branchLayers(8, true)([dense], 154, 1001, { x: 0, y: -1, z: 0 }, 1)
   assert.equal(cards[4], a[4])
-  assert.equal(cards[12], -c[4])
+  assert.equal(cards[12], Math.fround(c[4] + 2))
   assert.equal(dense.trees[20], c[4])
   const old = [dense]
   established(old, site(0, 0, 148))
@@ -101,6 +101,50 @@ test('an approach restores unresolved ranks once, even after a reversal and a la
   assert.notEqual(copy.bank.buffer, dense.bank.buffer)
   assert.equal(copy.added, undefined)
   assert.equal(finish(fill([copy, prop([...c, ...b, ...a], [91, 0, 104])])), copy)
+})
+
+test('interrupted coverage intervals keep their reveal frame across repeated opposite handoffs', () => {
+  const data = site(0, 0, 148)
+  const previous = [reeds()[0]]
+  previous[0].added = 1
+  established(previous, data).shown = 17
+  const first = standing(previous, 1, 1, 24)
+  const middle = finish(portion(first, 0, 1, [])).patches
+  assert.deepEqual(middle[0].advancing, [{ start: 1, left: 25 }])
+  middle[0].trees = Float32Array.of(...middle[0].trees, 141, 148, 972, 12, 1, 0, .1, 0)
+  middle[0].added = 2
+  established(middle, data, first.window).shown = 27
+  const second = standing(middle, -2, 3, 31)
+  const final = finish(portion(second, 0, 1, [])).patches
+  const p = final[0]
+  assert.deepEqual(p.advancing, [{ start: 1, left: 18 }, { start: 2, left: 28 }])
+  for (let frame = 31; frame < 70; frame++) {
+    assert.ok(resolved(p, 0, 0, frame - 31))
+    assert.equal(resolved(p, 1, 0, frame - 31), resolved(previous[0], 1, (frame - 17) / settling, 0))
+    assert.equal(resolved(p, 2, 0, frame - 31), resolved(middle[0], 2, (frame - 27) / settling, frame - 24))
+  }
+  established(final, data, second.window).shown = 41
+  const last = finish(portion(standing(final, 0, 0, 60), 0, 1, [])).patches
+  assert.equal(last[0].advancing, undefined)
+})
+
+test('both endpoints of exposure UVs survive card tagging at every interrupted age and reed radius', () => {
+  for (const channel of [0, .5, 1]) {
+    for (const period of [0, 1, 3, 17, 32]) {
+      const item = { ...reeds()[0], added: 1, advancing: [{ start: 0, left: period }] }
+      item.trees[4] = item.trees[5] = channel
+      const cards = branchLayers(8, false)([item], 154, 1001, { x: 0, y: -1, z: 0 }, 1)
+      const tag = Math.floor(cards[4] * .5)
+      assert.equal(tag, rankTag(item, 0))
+      assert.equal(cards[4] - 2 * tag, channel)
+      assert.equal(Math.floor(cards[12] * .5), 1)
+      for (const code of [0, 74, 235, 255]) {
+        const v = Math.fround(channel + 2 * code)
+        assert.equal(Math.floor(v * .5), code)
+        assert.equal(v - 2 * code, channel)
+      }
+    }
+  }
 })
 
 test('only unresolved distant reed ranks can retire, preserving the taller tree at their feet', () => {

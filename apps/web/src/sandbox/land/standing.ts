@@ -3,8 +3,12 @@ import type { Patch } from './scatter.ts'
 
 /** A whole 384 m stand belongs to exactly one survey. A new survey can
  * replace the lighting and ground under it without reseeding its roots. */
-type Site = { east: number; south: number; span: number; eyeX: number; eyeZ: number }
-export type Window = Site & { x: number; z: number }
+type Site = {
+  east: number; south: number; span: number; eyeX: number; eyeZ: number
+  /** Frame numbers in this scene, independent of worker and survey clocks. */
+  sampled?: number; shown?: number
+}
+export type Window = Site & { x: number; z: number; frame?: number }
 export type Standing = { window: Window; patches: readonly Patch[] }
 const sites = new WeakMap<readonly Patch[], Site>()
 
@@ -16,7 +20,9 @@ export function established(patches: readonly Patch[], data: LandData, from?: Wi
   if (!seat?.cover) return
   const [east, south] = data.at ?? [0, 0]
   const span = seat.step * (Math.round(Math.sqrt(seat.heights.length)) - 1) / 2 - 192 - 64
-  sites.set(patches, { east, south, span, eyeX: from?.x ?? east, eyeZ: from?.z ?? south })
+  const site: Site = { east, south, span, eyeX: from?.x ?? east, eyeZ: from?.z ?? south, sampled: from?.frame }
+  sites.set(patches, site)
+  return site
 }
 
 /** The earlier chart may extend along the visible horizon beyond the new
@@ -27,13 +33,51 @@ export function retained(w: Window, east: number, south: number) {
     (east - w.x) ** 2 + (south - w.z) ** 2 <= 4730 ** 2
 }
 
-export function standing(previous: readonly Patch[] | undefined, x: number, z: number): Standing | undefined {
+export function standing(previous: readonly Patch[] | undefined, x: number, z: number, frame?: number): Standing | undefined {
   if (!previous) return
   const site = sites.get(previous)
   if (!site || !Number.isFinite(x + z)) return
-  const window = { ...site, x, z }
-  const patches = previous.filter((p) => retained(window, p.x, p.z))
+  const window = { ...site, x, z, frame }
+  // Carry visible roots even at a partially surveyed edge. Unlike complete
+  // stands these never suppress planting the uncovered side of their cell.
+  const rim = { ...window, span: window.span + 512 }
+  const patches = previous.filter((p) => retained(rim, p.x, p.z))
   return { window, patches }
+}
+
+export const settling = 32
+export type Ranks = { added?: number; advancing?: { start: number; left: number }[] }
+
+/** Each rank interval has one clock. Only the few intervals interrupted
+ * by another handoff survive, for at most 32 frames. */
+function passing(p: Ranks, w: Window) {
+  const { frame, shown, sampled } = w
+  if (frame === undefined) return
+  const next: Ranks['advancing'] = []
+  if (p.advancing && sampled !== undefined)
+    for (const { start, left } of p.advancing)
+      if (left > frame - sampled) next.push({ start, left: left - (frame - sampled) })
+  if (p.added !== undefined && shown !== undefined && frame - shown < settling)
+    next.push({ start: p.added, left: settling - (frame - shown) })
+  if (next.length) return next
+}
+
+/** One integer tag above the closed [0,1] exposure interval. Tag 1 uses
+ * the new stand's reveal clock, higher tags name an interrupted interval. */
+export function rankTag(p: Ranks, i: number) {
+  if (p.added !== undefined && i >= p.added) return 1
+  if (p.advancing) for (let k = p.advancing.length - 1; k >= 0; k--) {
+    const a = p.advancing[k]
+    if (i >= a.start) return 1 + a.left
+  }
+  return 0
+}
+
+export function resolved(p: Ranks & { trees: Float32Array }, i: number, arrival: number, elapsed: number) {
+  const tag = rankTag(p, i)
+  if (!tag) return true
+  const age = tag === 1 ? arrival : 1 + (elapsed - tag + 1) / settling
+  return age >= .65 * p.trees[8 * i + 6] + .35
 }
 
 /** The old stand is still being drawn. Copy each record only once across
@@ -48,6 +92,8 @@ export function* portion(source: Standing, lane: number, lanes: number, transfer
     const trees = p.trees.slice()
     transfer.push(trees.buffer)
     const next: Patch = { x: p.x, z: p.z, yMin: p.yMin, yMax: p.yMax, trees }
+    const advancing = passing(p, source.window)
+    if (advancing) next.advancing = advancing
     if (p.bank) {
       next.bank = p.bank.slice()
       transfer.push(next.bank.buffer as ArrayBuffer)

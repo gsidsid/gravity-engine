@@ -1,4 +1,4 @@
-import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
@@ -8,7 +8,7 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
-import { established, standing } from './standing'
+import { established, resolved, settling, standing } from './standing'
 import { sow, type Sun } from './sowing'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
@@ -112,7 +112,7 @@ export function* stands(
   const forest = alive(data), atlasSide = 1536, phyllo = forest ? 512 : 1
   const lively = !!pipelineOf(scene) && forest
   let source = standing(inherited, (scene.activeCamera?.globalPosition.x ?? 0) - root.position.x,
-    (scene.activeCamera?.globalPosition.z ?? 0) - root.position.z)
+    (scene.activeCamera?.globalPosition.z ?? 0) - root.position.z, scene.getFrameId())
   const crop = yield* sow(
     data, climate, initial, forest && !crownPixels ? atlasSide : 0,
     () => new Worker(new URL('./sowing.worker.ts', import.meta.url), { type: 'module' }),
@@ -126,7 +126,7 @@ export function* stands(
   )
   inherited = undefined
   const { patches, shade, size } = crop
-  established(patches, data, source?.window)
+  const site = established(patches, data, source?.window)
   source = undefined
   crownPixels ??= crop.atlas
   sprayPixels ??= crop.shoots
@@ -252,9 +252,9 @@ export function* stands(
   if (turf) materials.push(...turf.materials)
   yield
   const streams = new Set<Buffer>()
-  const cards: ShaderMaterial[] = []
-  let arrival = hire && patches.some((p) => p.added !== undefined) ? 0 : 1
-  let plantedAt: number | undefined
+  let arrival = hire && site && patches.some((p) => p.added !== undefined) ? 0 : 1
+  let elapsed = hire && site && patches.some((p) => p.advancing) ? 0 : settling
+  const progress = new Vector2(arrival, elapsed)
   let painted: { mesh: Mesh; mat: ShaderMaterial } | undefined
   function layer(name: string, index: number, species = 0) {
     const mesh = new Mesh(name, scene)
@@ -294,7 +294,7 @@ export function* stands(
     })
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
     if (own) painted = { mesh, mat }
-    if (index === 0 || index === 1) cards.push(mat.setFloat('planting', arrival))
+    if (index === 0 || index === 1) mat.setVector2('planting', progress)
     if (airy) windy.push(mat)
     if (snowed) dusted.push(mat)
     if (index >= 9) follow(mat).setTexture('shadows', shadows).setVector4('focus', focus)
@@ -548,7 +548,7 @@ export function* stands(
       if (Math.abs(p.x - x) > 272 || Math.abs(p.z - z) > 272) continue
       for (let i = 0; i < p.trees.length; i += 8) {
         if (p.trees[i + 7] === 7) continue
-        if (p.added !== undefined && i >= p.added * 8 && arrival < .65 * p.trees[i + 6] + .35) continue
+        if ((arrival < 1 || elapsed < settling) && !resolved(p, i / 8, arrival, elapsed)) continue
         const dx = p.trees[i] - x,
           dy = p.trees[i + 1] - y,
           dz = p.trees[i + 2] - z
@@ -845,12 +845,13 @@ export function* stands(
       const lens = scene.activeCamera!
       // Survey work can lead the camera by several seconds. Advance only
       // after this stand is actually unveiled, never during preparation.
-      if (arrival < 1 && painted?.mesh.isVisible && root.isEnabled()) {
+      if ((arrival < 1 || elapsed < settling) && site && painted?.mesh.isVisible && root.isEnabled()) {
         const frame = scene.getFrameId()
-        plantedAt ??= frame
-        arrival = Math.min(1, (frame - plantedAt) / 32)
-        for (const mat of cards) mat.setFloat('planting', arrival)
-        if (arrival === 1 && focus.w) groves(...last)
+        site.shown ??= frame
+        if (arrival < 1) arrival = Math.min(1, (frame - site.shown) / settling)
+        if (elapsed < settling) elapsed = Math.min(settling, frame - (site.sampled ?? frame))
+        progress.set(arrival, elapsed)
+        if (arrival === 1 && elapsed === settling && focus.w) groves(...last)
       }
       const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
       const low = () => {
@@ -874,7 +875,7 @@ export function* stands(
       if (close || horizon) gather(x, y, z)
       // Upload the list of live replacements in the same frame as the
       // close meshes, including removals when leaving the ground.
-      wild?.update(x, y, z, lens.getDirection(ahead), cone, arrival)
+      wild?.update(x, y, z, lens.getDirection(ahead), cone, arrival, elapsed)
       turf?.update(x, y, z, outputLens().pixel)
       if (!branches || !grass || !clumps) return
       const i = Math.round(x / branchStep),

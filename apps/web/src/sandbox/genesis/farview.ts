@@ -606,7 +606,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
       ['float breadth=kind<2.5?.647:kind<3.5?.784:1.63;', `if(genes&&!tree_){
       float to=kindSeen(kind,origin.w),close_=1.-smoothstep(.75*to,to,range);
       float arrived=plot.y>2.5?plantArrival(plot.x+65536.*(plot.y-3.)):step(1.5,plot.y);
-      cardCover=vec2(arrived*close_,max(close_,plantCover(kind,origin.w,range)));
+      cardCover=vec2(arrived*close_,min(cardCover.y,max(close_,plantCover(kind,origin.w,range))));
       if(height<=0.||cardCover.y<=cardCover.x){gl_Position=vec4(2.,2.,2.,1.);return;}
     }
     float breadth=genes?2.*habit.x:kind<2.5?.647:kind<3.5?.784:1.63;`],
