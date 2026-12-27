@@ -1,11 +1,15 @@
 import { metal } from '../../port/metalwork'
 import { type Yard, down } from '../../urban/admiralty/works'
 import { type V, type Coating, Y, cross, sub } from '../../vessel/geometry'
-import { alloy, binder, bloom, brick, casting, ember, fired, oil, slag } from './copperCast'
-import { throat } from './duct'
+import { alloy, binder, bloom, brick, casting, fired, oil, slag } from './copperCast'
+import { dock, throat } from './duct'
 import { basalt, coat, nickel, rescue, seal, seat, trench, web } from './section'
 
-const heat = metal.optic(0xff832d)
+const heat = metal.optic(0xe3631a)
+const embers = metal.optic(0x8e2e0e)
+const slate = metal.carbon(0x364245)
+const signal = metal.optic(0xffbc71)
+const ceramic = metal.ceramic(0xa8a08b)
 const scale = metal.carbon(0x372f2c)
 const sides = [-1, 1]
 
@@ -74,30 +78,137 @@ function billet(d:Yard, x:number, y:number, top:boolean) {
   fold(1.42,0,bloom)
   fold(5.17,0,top?slag:fired)
   fold(6.22,1.05,brick)
-  fold(7.06,1.05,ember)
-  fold(top?8.18:8.96,1.05,heat)
-  fold(9.36,1.05,ember)
+  fold(7.34,1.05,embers)
+  fold(top?8.23:8.42,1.05,heat)
+  fold(9.36,1.05,embers)
   fold(10.41,0,fired)
   fold(14,0,top?fired:scale)
   fold(15.42,1.42,bloom)
   t.face(prev,slag,Y)
-  if (!d.mid) return
-  const z=top?32.14:33.64
-  const a=x+(top?-14.08:3.51), b=x+(top?5.61:-12.76)
-  web(d,scale,[[a,y+3.69],[a+7.82,y+3.69],[a+7.82,y+7.23],
-    [a+6.58,y+8.47],[a+2.86,y+8.47],[a,y+5.61]],z-1.17,z+.27,slag)
-  web(d,slag,[[b,y+10.17],[b+2.35,y+7.82],[b+5.41,y+7.82],
-    [b+5.41,y+12.67],[b,y+12.67]],z-1.19,z+.16,scale)
+  screens(d,x,y,top?32.14:33.64,top)
 }
 
-// The black pressure bar has a real pocket. The four replaceable
-// orange keys sit below its raised steel lip, visible from the apron.
-function indicator(d:Yard,x:number) {
-  const z=throat(d,x,474.75,33.16,8.48,44.13,46.84,1.86,1.17,bloom,seal)
-  for (const s of sides) for (const offset of [.13,5.93]) {
-    const a=x+s*offset, b=a+s*2.76
-    const path:[number,number][]=[[a,472.27],[b,472.27],[b+s*4.96,477.23],[a+s*4.96,477.23]]
-    web(d,rescue,s>0?path:path.reverse(),z-.12,46.19,fired)
+// Each bloom rides inside an insulated tray. Only the broken slot
+// between the upper and lower banks of refractory tiles exposes hot
+// metal. Stagger the tile joints across the slit to stop heat loss.
+function screens(d:Yard,x:number,y:number,z:number,top:boolean) {
+  const {mid,fine,t}=d
+  const r=top?13.78:14.51
+  for (const s of sides) {
+    const hi=s>0
+    const n=hi?6:7,step=2*r/n
+    const base=hi?12.85:2.46
+    const frame=hi?oil:scale
+    coat(d,frame,[x-r-.16,x+r+.16,y+base-1,y+base+.94,z-.31,z+.43],.34)
+    for(let i=0;i<n;i++){
+      const l=x-r+i*step+.064, b=l+step-.128, k=(i*5+(top?3:0)+(hi?2:0))%7
+      const edge=y+7.77+s*(.37+.135*(k%3)+.71*(k===2||k===6?1:0))
+      const lo=hi?edge:y+base+.156, h=hi?y+base-.086:edge
+      const out=z+.56+(k%3)*.087
+      const m=k===2?brick:k===5?slag:(i+Number(top))%3===0?fired:scale
+      casting(d,m,(l+b)/2,lo,h,b-l,z-1.14,out,hi?.44:.34,.188)
+      if (!mid)continue
+      const v=y+base+s*.062
+      coat(d,bloom,[l+.281,b-.27,v-.542,v+.46,z+.314,z+.836],.239)
+      // Iron clamp and a bolted retention bar below the face of each tile.
+      const u=l+.86
+      coat(d,oil,[u-.295,u+.295,v-.63,v+.514,z+.693,z+1.027],.092)
+      if(!fine)continue
+      for(const j of [u,b-.811]) {
+        const bolt=j===u?z+.98:z+.762
+        t.pipe(alloy,[j,v,bolt],[j,v,bolt+.224],.193,12)
+        t.pipe(scale,[j,v,bolt+.185],[j,v,bolt+.261],.092,12)
+      }
+      if(k===4||k===1){
+        const at=edge+1.03*s
+        coat(d,brick,[l+.48,b-.62,at-.258,at+.148,out-.077,out+.061],.076)
+      }
+    }
+  }
+  // Two hooked skid rails retain the refractory tiles at the ends.
+  for(const s of sides){
+    const q=x+(r+.45)*s
+    seat(d,slag,[q-.643,q+.643,y+1.312,y+14.193,z-1.017,z+1.26],.286)
+    if(mid)for(const a of [y+3.7,y+11.69])
+      coat(d,alloy,[q-.787,q+.787,a-.532,a+.533,z+1.038,z+1.617],.252)
+  }
+}
+
+// A narrow inspection gallery clips to the crosshead. Side cylinders,
+// grease ports and fasteners follow the bearings on the guide shoes.
+// A stencilled car number can be read from a transfer bridge.
+function gallery(d:Yard,x:number) {
+  const {mid,fine,t,lip}=d
+  const backing=throat(d,x,475.97,37.66,5.87,44.28,46.09,1.19,.528,bloom,seal)
+  const foot=471.115
+  seat(d,oil,[x-24.81,x+24.81,470.19,foot,43.77,48.186],.61)
+  seat(d,bloom,[x-24.8,x+24.8,foot-.092,foot+.144,44.12,48.212],.32)
+  if(mid)dock(d,x,475.91,backing+.022,3.61,true)
+  for(const s of sides) {
+    const u=x+s*10.61
+    // Split plenum. Three slats per panel seat in the rack back.
+    coat(d,slag,[u-7.124,u+7.124,473.948,477.995,backing-.114,44.872],.349)
+    for (let j=-1;j<=1;j++) {
+      const v=475.97+1.234*j
+      coat(d,j===1?d.lip:oil,[u-6.511,u+6.511,v-.43,v+.381,44.78,45.392],.269)
+      if(fine)coat(d,alloy,[u-6.34,u+6.34,v+.218,v+.346,45.283,45.474])
+    }
+    // Warning marks flank the access deck clear of the moving bearing.
+    const q=x+s*21.334
+    coat(d,scale,[q-1.819,q+1.819,473.243,476.152,44.12,45.13],.39)
+    for(const a of [-1.62,-.24]){
+      const b=q+a
+      web(d,rescue,[[b,474.07],[b+.686,474.07],[b+1.938,475.322],[b+1.252,475.322]],45.038,45.298,fired)
+    }
+    for(let k=0;k<4;k++) {
+      const a=x+s*(3.1+6.224*k)
+      coat(d,slate,[a-.511,a+.511,469.514,470.55,42.493,47.688],.261)
+    }
+    if(!mid)continue
+    for(const a of [-4.68,.89,4.861]){
+      const v=u+a
+      coat(d,basalt,[v-.32,v+.32,473.82,478.032,45.063,45.638],.149)
+      if(fine)for(const y of [474.29,477.561])
+        t.pipe(alloy,[v,y,45.53],[v,y,45.794],.118,12)
+    }
+    const rod=x+s*13.71
+    for(const y of [483.1,499.26]) {
+      t.pipe(oil,[rod,y-.56,37.14],[rod,y+.52,37.14],1.782,16)
+      t.pipe(alloy,[rod,y-.112,37.14],[rod,y+.175,37.14],1.86,16)
+    }
+    // The hydraulic pipe breaks into the outer bracket at each end.
+    const line=x+s*20.54
+    t.pipe(bloom,[line,479.18,42.163],[line,521.89,42.163],.351,12)
+    for(const y of [481.683,498.115,518.776]) {
+      const v=x+s*21.667
+      coat(d,oil,[v-1.821,v+1.821,y-.517,y+.504,41.26,43.86],.349)
+      coat(d,bloom,[v-.911,v+.911,y-.328,y+.31,43.702,44.18],.107)
+    }
+  }
+  if(!mid)return
+  const outer=47.973
+  const post=foot+1.506
+  // A full height safety rail at the front edge continues around the
+  // guide cheeks and terminates on the fixed edge of the press.
+  for(const h of [foot+.824,post]){
+    coat(d,h===post?alloy:slate,[x-24.41,x+24.41,h-.071,h+.071,outer-.085,outer+.085])
+    for (const s of sides){
+      const q=x+24.32*s
+      seat(d,lip,[q-.081,q+.081,h-.064,h+.064,44.162,outer+.034])
+    }
+  }
+  for(let j=-9;j<=9;j++) {
+    const u=x+j*(24.32/9)
+    seat(d,j%3===0?alloy:oil,[u-.088,u+.088,foot+.066,post+.013,outer-.0855,outer+.0865])
+    if(fine&&j%3===0) {
+      coat(d,bloom,[u-.232,u+.232,foot-.686,foot+.316,outer-.286,outer+.374],.098)
+      t.pipe(alloy,[u,foot-.22,outer+.249],[u,foot-.22,outer+.474],.103,12)
+    }
+  }
+  for(const j of [-2,-1,0,1,2]) {
+    const u=x+8.54*j
+    coat(d,oil,[u-2.71,u+2.71,472.727,473.283,44.117,45.67],.217)
+    coat(d,j===0?signal:ceramic,[u-1.99,u+1.99,472.84,473.088,45.611,45.741],.047)
   }
 }
 
@@ -131,7 +242,7 @@ function portal(d:Yard, x:number, z:number) {
     }
   }
   if (!front) return
-  indicator(d,x)
+  gallery(d,x)
   casting(d,scale,x,419.79,428.97,36.29,44.26,46.21,1.81,.74)
   for (const s of sides) {
     const u=x+s*10.28

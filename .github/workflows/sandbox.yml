@@ -1,4 +1,4 @@
-name: Capital watchroom views
+name: Capital hotmetal views
 on:
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mission: ["spaceport", "snowport", "dustport"]
+        mission: ["dustport"]
     runs-on: macos-15
     timeout-minutes: 28
     env:
@@ -21,7 +21,7 @@ jobs:
       MISSION: ${{ matrix.mission }}
       W: 1536
       H: 864
-      VIEWS: grand,district,dock-long,crosswind,apron,command,outboard,outboard-east,storm-lock,dispatch-front,control-square,landing-control,high-catch,duty-control,review-walk,approach-control,lineup,control-incline,ice-axis,headworks,drains,inlet,pressure,pressure-back,copper-transfer,press-rim,skip-shoe,slot-distance,billets,quench,guide-wheels
+      VIEWS: district,dock-long,guide-wheels,copper-transfer,slot-distance,billets,access-line,press-rim,skip-shoe,ceramic-trays,crosshead,quench
       FRAMES: 30
       SCOUT_NEAR: "1"
       QUERY: ""
