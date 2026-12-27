@@ -42,6 +42,9 @@ uniform float cloudHigh;
 float iceOver(vec3 d,float shift){
   float altitude=height*.001,e=d.y,cloud=sat(climate.x),rain=sat(climate.y);
   if(cloudHigh==0.||altitude>44.||rain>=1.&&altitude<8.)return 0.;
+  // The horizon fade is zero for a downward look below 4 km. Above
+  // the last strand every upward sample lies behind the observer.
+  if(altitude<=4.&&e<=0.||altitude>=10.2&&e>=0.)return 0.;
   // Nothing of it shows through the ground.
   if(altitude<8.&&e<0.&&e*e*planetKm>2.*altitude)return 0.;
   vec2 from=cloudOrigin-advection.xz*1.37;
@@ -136,19 +139,19 @@ vec4 lowClouds(vec3 d,float angle){
 // whole planet on the way up.
 float lowShare(){return theme>.5&&mode<.5&&cloudSteps>0.?1.-smoothstep(28.,44.,height*.001):0.;}
 
-vec3 approach(vec3 d,float angle,float pixel){
+// The sky reaches below eye level, down to where the planet curves away.
+bool underHaze(float e,float km){
+  return e<=-sqrt(2.*max(0.,km)/planetKm)&&km<=cloudDeck.x;
+}
+vec3 approach(vec3 d,float angle,float pixel,vec4 bank){
   bool arid=theme>1.5&&theme<2.5||theme>5.5&&theme<6.5;
   bool badlands=theme>5.5&&theme<6.5;
   bool marsh=theme>6.5;
   float cloud=sat(climate.x);
   float rain=sat(climate.y);
   float range=max(.3,climate.z);
-  float altitude=height*.001;
   float e=d.y;
-  float bottom=cloudDeck.x;
-  // The sky reaches below eye level, down to where the planet curves away.
-  float dip=sqrt(2.*max(0.,altitude)/planetKm);
-  if(e<=-dip&&altitude<=bottom)return groundHaze;
+  if(underHaze(e,height*.001))return groundHaze;
   float day=smoothstep(-.14,.15,sun.y);
   float dusk=exp(-abs(sun.y+.031)*14.)*smoothstep(-.16,-.04,sun.y);
   float wet=sat(.67*cloud*cloud+.66*rain);
@@ -161,7 +164,6 @@ vec3 approach(vec3 d,float angle,float pixel){
   float skyward=max(.0,e);
   vec3 ambient=vec3(.066,.107,.179)+.24*haze;
 
-  vec4 bank=lowClouds(d,angle);
   vec3 sky=vec3(0.);
   if(day>0.){
     sky=mix(clearAir(skyward,mu,tint),ambient,.59*wet)*day;

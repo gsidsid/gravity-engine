@@ -110,8 +110,14 @@ void main(){
   float visibility=1.;
   float orbit=mode<.5?smoothstep(.019,.05,h)*(1.-smoothstep(.13,.28,h)):0.;
   float weatherMix=(theme>.5&&mode<.5)?1.-smoothstep(3.8,10.6,km):0.;
+  // In the handoff the low sky and the orbital composite see the same
+  // ray at the same tick. Keep its original optical depth and solar gap.
+  // Only the orbital copy may be cut short by a mountain.
+  float low=lowShare();
+  vec4 bank=vec4(0.,0.,0.,1.);
+  if((weatherMix>0.&&!underHaze(d.y,km))||(weatherMix<1.&&low>0.))bank=lowClouds(d,angular);
   if(weatherMix>=1.){
-    color=approach(d,angular,pixel);
+    color=approach(d,angular,pixel,bank);
   } else if(mode>1.5){
     color=mix(vec3(.008,.015,.024),vec3(.064,.094,.126),sat(.4+.36*d.y));
     color+=vec3(.042,.061,.085)*pow(max(0.,dot(d,normalize(vec3(.12,.2,-1.)))),3.);
@@ -129,9 +135,8 @@ void main(){
       behind=rest.rgb;ground=rest.a>.5;
     } else light=planetLight(d,b,c,h,pixel,behind,ground);
     color=film(light);
-    float low=lowShare();
     if(low>0.){
-      vec4 near=lowClouds(d,angular),at=cloudView*vec4(d,0.);
+      vec4 near=bank,at=cloudView*vec4(d,0.);
       vec3 both=sqrt(max(vec3(0.),near.rgb+color*color*near.a));
       if(ground&&land>0.&&cloudDrawn>.5&&at.w>0.){
         // Mountains of the planet hide what drifts behind them, and the two mix, as
@@ -165,7 +170,7 @@ void main(){
     }
     // The low sky knows no land. It only lies over that at the horizon.
     if(ground)weatherMix*=1.-smoothstep(0.,.14,sqrt(max(0.,b*b-c)))*smoothstep(3.8,5.4,km);
-    if(weatherMix>0.)color=mix(color,approach(d,angular,pixel),weatherMix);
+    if(weatherMix>0.)color=mix(color,approach(d,angular,pixel,bank),weatherMix);
   }
   color+=vec3((hash(gl_FragCoord.xy)-.5)*grain);
   gl_FragColor=vec4(color,1.);
