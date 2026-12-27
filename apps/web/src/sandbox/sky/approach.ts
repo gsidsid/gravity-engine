@@ -183,7 +183,8 @@ vec3 approach(vec3 d,float angle,float pixel,vec4 bank){
   float ice=cloudKind.z*smoothstep(-.01,.12,e);
   if(ice>.004){
     float ring=angle*57.2958-21.8;
-    vec3 bow=exp(-pow(vec3(ring,ring-.35,ring-.8)/vec3(.55,.6,.9),vec3(2.)))+.35*exp(-max(0.,ring)*.22)*step(0.,ring);
+    vec3 offset=vec3(ring,ring-.35,ring-.8)/vec3(.55,.6,.9);
+    vec3 bow=exp(-offset*offset)+.35*exp(-max(0.,ring)*.22)*step(0.,ring);
     float thick=ice*(.75+.5*fbm((cloudOrigin-advection.xz*1.37)*.03+d.xz/(e+.12)*.35))*mix(1.5,.8,smoothstep(0.,.5,e));
     vec3 milk=(vec3(.62,.7,.8)+1.1*exp(-angle*7.)+.22*exp(-angle*2.)+.2*bow*smoothstep(-.02,.1,sun.y))*day+warm*.4;
     sky=mix(sky,milk,sat(.62*thick));
