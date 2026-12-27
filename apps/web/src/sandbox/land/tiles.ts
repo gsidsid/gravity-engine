@@ -807,9 +807,7 @@ export function createTiles(
     // Crossing a bank can repeatedly reorder a busy queue between
     // siblings. Completing the last one unlocks the whole 4 m or 8 m
     // surface. The first corner is submitted first within each family.
-    if (resolution && !survey?.port && horizon === 1 && lensReady && !stationary &&
-        course.x * course.x + course.z * course.z > (cell * quads / 2) ** 2 &&
-        n.level >= 0 && n.level <= 1 && relative <= 1.6 && inView(n, .62, 1)) {
+    if (lowPass && lensReady && n.level >= 0 && n.level <= 1 && relative <= 1.6 && inView(n, .62, 1)) {
       const first = nodes.get(nameOf(n.level - 1, 2 * n.x, 2 * n.z))
       if (first?.mesh || first?.asked) return (n.level ? -.29 : -.28) + .016 * relative
       if (!n.level) return -.18 + .015 * relative
@@ -868,7 +866,7 @@ export function createTiles(
       // meshes. Otherwise they can arrive before it and remain hidden.
       let path = horizon
       if (n.level === 1 && closeHorizon > horizon) {
-        if (!survey?.port && horizon === 1) path = Math.max(1.4, closeHorizon)
+        if (lowPass) path = Math.max(1.4, closeHorizon)
         else if (!nearLens) path = 1.4
       }
       const group = early ? -0.51 : here ? -0.5 :
@@ -1055,6 +1053,7 @@ export function createTiles(
   // Complete the siblings on a fast craft's course before more distant
   // scenery. Use the swept line: a single look-ahead point can jump past a
   // family, notably during a bank or just before a worker stalls.
+  let lowPass = false
   let horizon = 0, closeHorizon=0, nearLens=false, sightX=0, sightZ=0, shoulder=2*cell*quads, stationary=false
   const arc = flightArc()
   let turning = false
@@ -1160,6 +1159,11 @@ export function createTiles(
     // would otherwise displace the live contact chain.
     const sweep = !nearLens && speed > 2 * cell * quads ? 2 : 1
     horizon = speed > 1 ? sweep * Math.min(1, 4 * cell * quads / speed) : 0
+    // Reserve the uncertain first heading for direct contact. Give the
+    // visible sides a turn once motion is established and the 4 m band
+    // extends well beyond the footprint of the aircraft.
+    lowPass = !!reach && !survey?.port && !poised && horizon === 1 &&
+      speed > cell * quads / 2 && clearance < .75 * reach.four
     const margin = horizon > 1 && course.y <= 0 ? 1.5 : 1
     closeHorizon = reach && speed > cell * quads / 2 && clearance < margin * reach.four
       ? Math.min(nearLens ? 2 : 1.25, (nearLens ? 2 : 3) * cell * quads / speed) : 0
