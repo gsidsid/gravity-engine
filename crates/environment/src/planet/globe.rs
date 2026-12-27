@@ -28,6 +28,10 @@ pub struct Globe {
     pub sand: f64,
     /// How much land has young volcanoes.
     pub fire: f64,
+    /// How much small water, frost and thin beds of rock shape the ground. Worlds
+    /// that were stored without it stay as smooth as they were.
+    #[serde(default)]
+    pub small: f64,
 }
 
 impl Default for Globe {
@@ -36,6 +40,7 @@ impl Default for Globe {
             ranges: 0.28,
             sand: 0.38,
             fire: 0.3,
+            small: 1.,
         }
     }
 }

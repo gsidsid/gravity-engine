@@ -15,6 +15,7 @@
 /// Height above water beyond which it no longer matters, in metres.
 pub(super) const HIGH_M: f64 = 60.;
 
+mod brook;
 mod coast;
 mod coat;
 mod drain;
@@ -423,6 +424,7 @@ pub struct Memo {
     valleys: drain::Network,
     scars: impact::Scars,
     lines: fault::Lines,
+    brooks: brook::Network,
 }
 impl Memo {
     /// Tells how far apart the places lie that a view asks for. Fields that no
@@ -469,6 +471,8 @@ pub struct Land<'a> {
     pub plain: &'a dyn Fn(V) -> f64,
     /// How dry the place is that is asked for, 0 to 1. See [`Land::planed`].
     pub dry: f64,
+    /// The same for any place. Small valleys look around.
+    pub dry_at: &'a dyn Fn(V) -> f64,
 }
 
 /// The large form at one place, before water.
@@ -589,6 +593,8 @@ const LEDGE: f64 = 0.17;
 const PLANED: f64 = 0.22;
 /// Height of one hard and one soft bed on the slopes of worn land, in metres.
 const LEDGES_M: f64 = 26.;
+/// The same for the thin beds of gentle land.
+const BENCH_M: f64 = 10.;
 /// How large the same crests are on the highest ground, against low hills.
 const HORNS: f64 = 1.2;
 
@@ -1036,6 +1042,33 @@ impl Land<'_> {
             v: height.v + k * step * thick_m,
             g: mul(height.g, 1. + k * (6. * t * (1. - t) * steep - 1.)),
         }
+    }
+
+    /// What a melting sheet of ice left on low ground: heaps and hollows without
+    /// any order, in some places close together and in others none.
+    fn drift(&self, field: V, cold: f64, lies: f64, spacing: f64) -> Grad {
+        let mut out = Grad::default();
+        let own = noise(self.seed ^ 0x71d4, mul(field, 1. / 2700.)).v;
+        let share = cold * ramp(own, -0.12, 0.3) * (1. - ramp(lies, 0.15, 0.4));
+        if share == 0. {
+            return out;
+        }
+        for (i, wave) in [210., 97., 44., 21.].into_iter().enumerate() {
+            let seen = shown(0.6 * wave, spacing);
+            if seen == 0. {
+                break;
+            }
+            let q = noise(self.seed ^ mix(0x71d5 + i as u32), mul(field, 1. / wave));
+            let q = Grad {
+                v: q.v,
+                g: mul(q.g, 1. / wave),
+            };
+            // Heaps are rounder than the hollows between them.
+            let heap = q.plus(q.soft_abs(0.05).scale(-0.5));
+            out = out.plus(heap.scale(0.017 * wave * share * seen));
+        }
+        out.g = tangent(mul(field, 1. / dot(field, field).sqrt()), out.g);
+        out
     }
 
     /// Land that water made, without rubble, beds or impacts.
@@ -1685,7 +1718,7 @@ impl Land<'_> {
         memo: &mut Memo,
         field: V,
         plain: f64,
-        [open, bedded]: [f64; 2],
+        [open, bedded, cold]: [f64; 3],
         spacing: f64,
     ) -> Ground {
         let s = self.shape;
@@ -1701,6 +1734,39 @@ impl Land<'_> {
             carved,
             worn,
         } = self.rough(memo, field, plain, spacing);
+        // Larger ledges and blocks read the land without its small shapes, or they
+        // would come and go with every step.
+        let broad = old;
+        if let Some(small) = self.globe.map(|g| g.small).filter(|s| *s > 0.) {
+            let bare = small * (1. - ramp(lava, 0., 0.01 * self.relief_m));
+            let lies = height.slope();
+            let mut net = std::mem::take(&mut memo.brooks);
+            let seen = std::mem::take(&mut memo.valleys.asked_m);
+            let mut form = |at: V, spacing: f64| {
+                let plain = (self.plain)(at);
+                let there = Land {
+                    dry: (self.dry_at)(at),
+                    ..*self
+                };
+                there.rough(memo, at, plain, spacing).height.v + plain
+            };
+            let by = brook::carve(self, &mut net, &mut form, field, 3, spacing);
+            memo.valleys.asked_m = seen;
+            memo.brooks = net;
+            let mut by = by.plus(self.drift(field, cold, lies, spacing));
+            // Where thin hard beds lie between soft ones, a gentle slope is a
+            // flight of low steps that follow the hill at one height.
+            let thin = brook::bedded(self, field) * ramp(lies, 0.04, 0.12);
+            let thin = thin * (1. - ramp(lies, 0.4, 0.8)) * (1. - ramp(spacing, 8., 16.));
+            if thin > 0. {
+                let now = height.plus(by);
+                let steps = self.beds(field, now, BENCH_M, 2.3, 0.42 * thin);
+                by = by.plus(steps.plus(now.scale(-1.)));
+            }
+            let by = by.scale(bare);
+            height = height.plus(by);
+            old = old.plus(by);
+        }
         let carved = s.glaciers.as_ref().zip(carved);
         let up = base.up;
         let mut valley = river::Valley::default();
@@ -1729,7 +1795,7 @@ impl Land<'_> {
         let level = height;
         let slope_at = |now: &Grad| {
             if s.volcanoes.is_some() {
-                old.slope()
+                broad.slope()
             } else {
                 now.slope()
             }

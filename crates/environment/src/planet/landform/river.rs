@@ -827,6 +827,7 @@ mod tests {
             radius_m,
             plain: &|_| 100.,
             dry: 0.,
+            dry_at: &|_| 0.,
         }
     }
     /// Earth, a moon with methane rain, and one that is only a few ranges

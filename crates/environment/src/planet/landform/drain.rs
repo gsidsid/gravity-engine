@@ -187,14 +187,14 @@ fn size(land: &Land, level: usize) -> f64 {
 pub(super) fn least(land: &Land) -> f64 {
     size(land, LEVELS - 1)
 }
-fn key(level: usize, c: Cell) -> [u64; 2] {
+pub(super) fn key(level: usize, c: Cell) -> [u64; 2] {
     [
         ((c[0] as u64) << 32) | u64::from(c[1] as u32),
         ((c[2] as u64) << 32) | level as u64,
     ]
 }
 /// The place in a cell, or none if the ground does not pass through its middle.
-fn place(land: &Land, level: usize, size: f64, c: Cell) -> Option<(V, V)> {
+pub(super) fn place(land: &Land, level: usize, size: f64, c: Cell) -> Option<(V, V)> {
     let own = spread(hash(
         land.seed ^ mix(0x4d2c + level as u32),
         c[0],
@@ -216,7 +216,7 @@ fn place(land: &Land, level: usize, size: f64, c: Cell) -> Option<(V, V)> {
     Some((mul(at, land.radius_m / long), luck))
 }
 /// Calls `each` for the cells near a cube that the ground may pass through.
-fn cells(land: &Land, size: f64, c: Cell, by: i64, mut each: impl FnMut(Cell)) {
+pub(super) fn cells(land: &Land, size: f64, c: Cell, by: i64, mut each: impl FnMut(Cell)) {
     let radius = land.radius_m / size;
     let (low, high) = ((radius - 1.2).max(0.), radius + 1.2);
     let (low, high) = (low * low, high * high);
@@ -590,6 +590,7 @@ mod tests {
             radius_m,
             plain: &|_| 0.,
             dry: 0.,
+            dry_at: &|_| 0.,
         }
     }
     fn spot(land: &Land, x: f64, y: f64) -> V {

@@ -605,6 +605,11 @@ impl Planet {
         }
         sum + 0.4 * n.dot(&Vec3::from(of.lean))
     }
+    /// How far a dry sky lets old mountains wear down to a plain, by the warmth and
+    /// the rain beyond what the air takes back.
+    fn worn(plain_k: f64, spare: f64) -> f64 {
+        (1. - fade((spare + 0.2) / 0.2)) * fade((plain_k - 277.) / 8.)
+    }
     fn warp(&self, n: Vec3) -> Vec3 {
         let (wet, land) = (&self.moisture, &self.land);
         let p = n * (self.spec.radius_m / self.spec.range_m);
@@ -868,7 +873,7 @@ impl Planet {
         n: Vec3,
         [base, shelf, swell]: [f64; 3],
         shape: Shape,
-        [open, bedded, arid, spare, sheet, dry]: [f64; 6],
+        [open, bedded, arid, spare, sheet, dry, cold]: [f64; 7],
         spacing: f64,
         memo: &mut Memo,
     ) -> Terrain {
@@ -882,6 +887,11 @@ impl Planet {
             globe: d.globe,
             places: &self.places,
             dry,
+            dry_at: &|at| {
+                let n = Vec3::from(at) / d.radius_m;
+                let plain_k = self.plain_k(n);
+                Self::worn(plain_k, self.rain(n, self.warp(n)) - Globe::need(plain_k))
+            },
             // The plain at another place. Only rivers look away from here.
             plain: &|at| {
                 let n = Vec3::from(at) / d.radius_m;
@@ -894,7 +904,13 @@ impl Planet {
         // highest peak of any seed keeps its shape and is not cut flat.
         let ground = self.footing(base, shelf, swell, shape);
         let field = (n * d.radius_m).into();
-        let mut g = land.ground(memo, field, d.relief_m * ground, [open, bedded], spacing);
+        let mut g = land.ground(
+            memo,
+            field,
+            d.relief_m * ground,
+            [open, bedded, cold],
+            spacing,
+        );
         let share = ground + g.height.v / d.relief_m;
         let over = (share - 0.7).max(0.) / 0.3;
         let share = share.min(0.7) + 0.3 * over / (1. + over);
@@ -1139,10 +1155,12 @@ impl Planet {
                         // A cold place set by hand gets snow, not a sheet of ice.
                         Globe::sheet(self.natural_k(n)),
                         // Frost breaks rock and fills the valleys of cold land.
-                        (1. - fade((rain - need + 0.2) / 0.2)) * fade((plain_k - 277.) / 8.),
+                        Self::worn(plain_k, rain - need),
+                        // Ice lay here not long ago, and frost still works the soil.
+                        1. - fade((plain_k - 276.) / 8.),
                     ]
                 }
-                None => [open, 1., 0., 0., 0., 0.],
+                None => [open, 1., 0., 0., 0., 0., 0.],
             };
             self.eroded(n, [base, shelf, fire.swell], shape, kind, spacing, memo)
         } else {
@@ -1476,6 +1494,7 @@ mod tests {
             places: &Places::default(),
             plain: &|_| 0.,
             dry: 0.,
+            dry_at: &|_| 0.,
         };
         // A long walk over new land fills a memo past its limit.
         let mut heavy = 0;
@@ -1485,7 +1504,7 @@ mod tests {
             let c = (1. - z * z).sqrt();
             let at = [c * q.cos(), c * q.sin(), z].map(|x| x * land.radius_m);
             let light = kept.lend(|memo| {
-                land.ground(memo, at, 0., [1., 1.], FINE_M);
+                land.ground(memo, at, 0., [1., 1., 0.], FINE_M);
                 memo.is_light()
             });
             heavy += usize::from(!light);
