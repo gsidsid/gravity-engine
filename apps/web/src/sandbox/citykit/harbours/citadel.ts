@@ -2,6 +2,7 @@ import { type Yard, ink, rib, zinc, sides } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
 import { pad, slab, jamb, intake, beacon, rooms, legend, cast, weld, lamp } from '../fabric/armour'
 import { pilaster, stack, lining } from './tracery'
+import { horizon } from './horizon'
 
 const shale=metal.grit(0x555f60)
 const kaolin=metal.grit(0x8c9086)
@@ -108,6 +109,7 @@ export function citadel(d:Yard) {
   pad(d,0,-7,282,113,777.4,797,12,kaolin,1.42)
   pad(d,-27,-7,209,104,796,837,11,d.spine,1.7)
   pad(d,-62,-7,135,96,836,874,10,d.hull,1.8)
+  horizon(d)
   stack(d,-27,44.8,798,834,174,3,2)
   lining(d,-62,848,41,107,17,4,d.lip,1)
   for(const s of sides){
