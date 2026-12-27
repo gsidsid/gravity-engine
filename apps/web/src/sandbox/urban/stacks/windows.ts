@@ -128,7 +128,7 @@ export function windows(
     const landing = !service && (hall || (!hoist && !flank))
     const apron = y + Math.min(0.83, (roof - y) * 0.21)
     const ceiling = roof - Math.min(1.06, (roof - y) * 0.18)
-    const shift = upper * 1.06
+    const shift = upper
     glass(bottom, y, j === 0 ? frame : shadow)
     bottom = roof
     if (!lod) {
@@ -191,21 +191,14 @@ export function windows(
       [a, l, u, other],
       [b, r, v, side],
     ] as const) {
-      t.face(
-        [point(x, y, depth), point(w, foot, reach), point(w, apron, reach), point(d, apron, back)],
-        p.frame,
-        n,
-      )
-      t.face(
-        [
-          point(x, roof, depth),
-          point(w, cap, front),
-          point(w, ceiling, front),
-          point(d, ceiling, back),
-        ],
-        p.frame,
-        n,
-      )
+      // The cover changes plane at the nose. Each side of the fold
+      // needs its own normal, including the deep return to the jamb.
+      const heel = point(x, y, depth), toe = point(w, apron, reach)
+      const neck = point(x, roof, depth), nose = point(w, ceiling, front)
+      t.face([heel, point(w, foot, reach), toe], p.frame, n)
+      t.face([heel, toe, point(d, apron, back)], p.frame, n)
+      t.face([neck, point(w, cap, front), nose], p.frame, n)
+      t.face([neck, nose, point(d, ceiling, back)], p.frame, n)
     }
     if (walk || (court && landing)) {
       const y1 = Math.min(apron + 1.04, ceiling - 0.44)

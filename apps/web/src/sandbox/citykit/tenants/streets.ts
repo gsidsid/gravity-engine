@@ -3,6 +3,9 @@ import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { type Coating, type V, X, Y, Z } from '../../vessel/geometry'
 import { adPane } from '../companies/aperture'
+import { loading, platform } from './receiving'
+import { serviceBay } from './repairs'
+import { counter } from './counters'
 
 // Drawing origin is the host wall, prior to the quarter turn of the whole
 // installation. The two dimensions are clear image area, in metres.
@@ -153,15 +156,30 @@ function display(
   }
 }
 
+// The glass survey is independent of the task lighting, apertures and
+// machinery. Collect it once per host, before any of the service fittings.
+export function streetPosters(g: Works, theme: PortTheme, id: string, lod: number) {
+  if (id.startsWith('shelter ')) {
+    for (const mount of shelters[Number(id.slice(8))] ?? []) display(g, theme, lod, mount, 0.059)
+  } else if (id.startsWith('pavilion ')) {
+    for (const mount of pavilions[id.slice(9)] ?? []) display(g, theme, lod, mount, 0.054)
+  } else if (shops[id]) display(g, theme, lod, shops[id], 0.044)
+}
+
 export function shelterSigns(g: Works, theme: PortTheme, type: number, lod: number) {
-  for (const mount of shelters[type] ?? []) display(g, theme, lod, mount, 0.059)
+  streetPosters(g, theme, 'shelter ' + type, lod)
+  platform(g, theme, type, lod)
 }
 
 export function pavilionSigns(g: Works, theme: PortTheme, name: string, lod: number) {
-  for (const mount of pavilions[name] ?? []) display(g, theme, lod, mount, 0.054)
+  streetPosters(g, theme, 'pavilion ' + name, lod)
+  serviceBay(g, theme, name, lod)
+  counter(g, theme, name, lod)
 }
 
 export function shopSign(g: Works, theme: PortTheme, id: string, close: boolean) {
-  const mount = shops[id]
-  if (mount) display(g, theme, close ? 2 : 1, mount, 0.044)
+  const lod = close ? 2 : 1
+  streetPosters(g, theme, id, lod)
+  loading(g, theme, id, lod)
 }
+

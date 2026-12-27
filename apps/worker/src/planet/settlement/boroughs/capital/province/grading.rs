@@ -18,10 +18,10 @@ impl Plate {
     fn street(i: usize, b: &Block) -> Self {
         let f = b.fit;
         let area = f.lot.u * f.lot.v;
-        let cut = 1. - ramp(17500., 52000., b.reach);
+        let cut = 1. - ramp(13500., 32500., b.reach);
         let priority = if b.front { 1. } else { 0. };
-        let below = 14. + cut * (88. + priority * 44.);
-        let above = 28. + cut * (89. + priority * 57.);
+        let below = 14. + cut * (66. + priority * 37.);
+        let above = 25. + cut * (69. + priority * 43.);
         Self {
             representative: i,
             area,
