@@ -1,0 +1,329 @@
+import {Buffer} from '@babylonjs/core/Buffers/buffer'
+import {Constants} from '@babylonjs/core/Engines/constants'
+import {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
+import {ShaderMaterial} from '@babylonjs/core/Materials/shaderMaterial'
+import type {BaseTexture} from '@babylonjs/core/Materials/Textures/baseTexture'
+import {Vector2,Vector3,Vector4} from '@babylonjs/core/Maths/math.vector'
+import {Mesh} from '@babylonjs/core/Meshes/mesh'
+import type {Scene} from '@babylonjs/core/scene'
+import rings from '../../../../../worlds/rings.json' with {type:'json'}
+import type {Triple} from '../simulation/schema.ts'
+import {along,levels,outlines,row,sorted} from './drift.ts'
+import {starrySky} from './stars.ts'
+
+// A flight through the rings of a planet: every piece near the ship as a body of
+// its own, the same rings as a sheet further out, and the planet with its clouds.
+// All of it is one recipe, `gravity_cosmos::debris`, so the sheet has the bands and
+// gaps that the pieces have.
+
+export type RingAsk={kind:'pieces',from:Triple,sight:number,time_s:number}|
+ {kind:'shape',outline:number,level:number}|{kind:'cover',count:number}|{kind:'planet',width:number}
+export type RingAnswer={ask:RingAsk,rows:Float32Array}|{ask:RingAsk,corners:Float32Array}|
+ {ask:RingAsk,pixels:Uint8Array}|{ask:RingAsk,fault:string}
+
+/** Towards the sun, on the axes that do not turn. The rings lie in x and y. */
+export const ringSun:Triple=[.3,.78,.42].map((v,_,a)=>v/Math.hypot(...a)) as Triple
+/** Pieces are listed as far as this many times the largest radius of their size. */
+const sight=150
+const {largest_m,thick_m,inner_m,outer_m}=rings.look,R=rings.radius_m
+
+// Sunlight on ice and rock, shared by the sheet and the pieces.
+const light=`
+const vec3 ice=vec3(.80,.74,.66),stone=vec3(.21,.18,.155);
+vec3 film(vec3 l){
+  vec3 v=pow(1.-exp(-2.3*max(l,vec3(0.))),vec3(1./2.2));
+  return mix(v,v*v*(3.-2.*v),.55);
+}
+// How much sun is left at a place, in radii from the middle of the planet.
+float sunlit(vec3 p){
+  float far=dot(p,sun);
+  return far>0.?1.:smoothstep(.997,1.004,length(p-sun*far));
+}
+`
+const skyVertex=`
+precision highp float;
+attribute vec3 position;
+uniform mat4 worldViewProjection;
+varying vec3 sight;
+void main(){
+  sight=position;
+  gl_Position=worldViewProjection*vec4(position,1.);
+  gl_Position.z=.999999*gl_Position.w;
+}`
+const skyFragment=`
+precision highp float;
+varying vec3 sight;
+uniform vec3 eye,axis,prime,sun,cameraAxis;
+uniform vec4 sheet; // inner and outer edge and half the height in radii, height of the eye over the middle
+uniform vec2 below; // how far the eye has come over the rings, in metres along and out, modulo one tile
+uniform vec3 along;
+uniform sampler2D noiseMap,ringCover,planetMap;
+${starrySky}
+${light}
+float coverAt(float r){
+  float t=(r-sheet.x)/(sheet.y-sheet.x);
+  return t>0.&&t<1.?texture2D(ringCover,vec2(t,.5)).r:0.;
+}
+// Light of the planet, and how much of the sky it covers.
+vec4 globeLook(vec3 d,float pixel,out float far){
+  float b=dot(eye,d),c=dot(eye,eye)-1.,h=b*b-c;
+  far=1e9;
+  // The distance of the closest place from the edge, over the size of a pixel.
+  float miss=sqrt(max(0.,dot(eye,eye)-b*b));
+  float on=b<0.?smoothstep(1.,-1.,(miss-1.)/(pixel*-b)):0.;
+  if(on<=0.)return vec4(0.);
+  far=-b-sqrt(max(0.,h));
+  vec3 n=normalize(eye+d*far),side=cross(axis,prime);
+  vec3 q=vec3(dot(n,prime),dot(n,side),dot(n,axis));
+  vec2 uv=vec2(atan(q.y,q.x)/6.2831853+.5,asin(clamp(q.z,-1.,1.))/3.1415927+.5);
+  vec3 tone=textureLod(planetMap,uv,0.).rgb;
+  tone*=tone;
+  float day=dot(n,sun),rim=max(0.,-dot(n,d));
+  // The rings throw their shadow on the clouds.
+  float up=dot(sun,axis),t=-dot(n,axis)/up;
+  float shade=t>0.?1.-coverAt(length(n+sun*t)):1.;
+  float lit=pow(max(0.,smoothstep(-.06,1.,day)),.8)*mix(.25,1.,shade);
+  // Rings shine on the night side.
+  float glow=.012*smoothstep(.3,-.2,day)*(1.-.6*abs(q.z));
+  return vec4(tone*(lit*(.35+.65*pow(rim,.35))+glow),1.)*on;
+}
+// Single pieces in front of the dark between them, 0 on average.
+float speck(vec2 q){return .55*(smoothstep(.5,.8,noise(q))+smoothstep(.55,.8,noise(q*1.7+5.))-.5);}
+// The sheet beyond the pieces. A slab, because the eye may be inside it.
+vec4 sheetLook(vec3 d,float until,float pixel){
+  float dn=dot(d,axis),half_=sheet.z,h=sheet.w;
+  float a=(-half_-h)/dn,b=(half_-h)/dn;
+  if(abs(dn)<1e-8){a=abs(h)<half_?-1e9:1e9;b=1e9;}
+  float near=max(0.,min(a,b)),end=min(max(a,b),until);
+  end=min(end,3.*sheet.y);
+  if(end<=near)return vec4(0.);
+  float unit=${(1/R).toExponential(6)};
+  float first=max(near,8.*unit);
+  if(end<=first)return vec4(0.);
+  vec3 sum=vec3(0.);
+  // Countless pieces, as specks a few pixels wide that melt away with distance. They
+  // are taken once, in the middle of the slab: at every step they would draw ripples.
+  vec3 outward=cross(along,axis);
+  float deep=clamp(-h/dn,first,end);
+  vec2 q=(below+vec2(dot(d,along),dot(d,outward))*deep/unit)/3.5;
+  float wide=deep/unit*pixel/(3.5*max(.05,abs(dn)));
+  float level=clamp(log2(max(wide*2.4,.06)),-4.,2.99),low=exp2(-floor(level));
+  float grain=mix(speck(q*low),speck(q*low*.5+17.),fract(level))*(1.-smoothstep(1.5,7.,wide));
+  float clear=1.,from=first,steps=end/first>1.02?14.:1.,grow=pow(end/first,1./steps);
+  for(float i=0.;i<14.;i++){
+    if(i>=steps||clear<.004)break;
+    float to=from*grow,t=sqrt(from*to);
+    vec3 p=eye+d*t;
+    float r=length(p-axis*dot(p,axis)),cover=coverAt(r);
+    if(cover>0.){
+      // Close by, only the sizes that are no longer drawn one by one.
+      float left=clamp(1.-log2(${(sight*largest_m).toFixed(1)}*unit/t)/6.,0.,1.);
+      float thick=-log(1.-min(.996,cover))*left*(to-from)/(2.*half_);
+      float stops=1.-exp(-thick);
+      // Seen from the dark side, only what comes through.
+      float same=sign(h)*sign(dot(sun,axis));
+      float through=mix(.62*(1.-cover)+.08,1.,.5+.5*same*smoothstep(0.,1.,abs(h)/half_));
+      // Pieces hide their own shadows when the sun is behind the eye.
+      // Pieces near the lit face shade those below. From afar only the top is seen.
+      float up=(h+dn*t)/half_*sign(dot(sun,axis));
+      through*=mix(1.,mix(.2,1.,smoothstep(-.8,.9,up)),exp(-t/(60.*half_)));
+      through*=max(0.,1.+1.5*grain);
+      float back=max(0.,dot(d,-sun));
+      float bright=(.3+.35*pow(back,8.)+.3*pow(max(0.,-dot(d,-sun)),6.))*through;
+      vec3 tone=mix(ice*vec3(.8,.66,.5),ice,smoothstep(.15,.95,cover))*(.75+.5*texture2D(noiseMap,vec2(r*90.,.37)).r);
+      sum+=clear*stops*tone*bright*mix(.015,1.,sunlit(p));
+      clear*=1.-stops;
+    }
+    from=to;
+  }
+  // From outside, its far edge is a line: soften that over a pixel.
+  float edge=abs(h)>half_?smoothstep(-.6*pixel,.6*pixel,-dn*sign(h)-.6*pixel):1.;
+  return vec4(sum,1.-clear)*edge;
+}
+void main(){
+  vec3 d=normalize(sight);
+  float pixel=max(.000001,length(dFdy(d))),angular=length(d-sun),far;
+  vec4 globe=globeLook(d,pixel,far),ring=sheetLook(d,far,pixel);
+  vec3 lit=ring.rgb+globe.rgb*(1.-ring.a);
+  float open=(1.-ring.a)*(1.-globe.a);
+  vec3 color=film(lit)+cosmos(d,pixel)*open*.55;
+  float streak=abs(dot(d-sun,cameraAxis));
+  vec3 fire=vec3(1.,.93,.8)*(.05*exp(-angular*5.)+.25*exp(-angular*25.)+.95*exp(-angular*90.));
+  fire+=vec3(1.,.8,.6)*exp(-streak*550.)*exp(-angular*7.)*.2;
+  // From here the sun is small.
+  fire+=vec3(5.)*(1.-smoothstep(.0035-pixel,.0035+pixel,angular));
+  color+=fire*open*(1.-.5*ring.a);
+  color+=vec3((hash(gl_FragCoord.xy)-.5)*.006);
+  gl_FragColor=vec4(color,1.);
+}`
+
+const pieceVertex=`
+precision highp float;
+attribute vec3 position,normal;
+attribute vec4 place,motion,turning,kind;
+uniform mat4 viewProjection;
+uniform vec3 east,north,axis,shift;
+uniform float since,deep;
+varying vec3 vNormal,vAt,vOwn,vOwnNormal;
+varying vec4 vKind;
+varying float vOpen;
+vec3 turned(vec3 v,vec3 k,float a){float c=cos(a);return v*c+cross(k,v)*sin(a)+k*dot(k,v)*(1.-c);}
+vec3 shown(vec3 v){return east*v.x+north*v.y+axis*v.z;}
+void main(){
+  float a=kind.x+turning.w*since;
+  vec3 middle=shown(place.xyz+motion.xyz*since)+shift;
+  // Each size ends at its own distance. There the sheet has taken over.
+  float size=${largest_m.toFixed(3)}*exp2(ceil(log2(place.w/${largest_m.toFixed(3)})-.001));
+  float grown=1.-smoothstep(.8,.98,length(middle)/(${sight.toFixed(1)}*size));
+  vNormal=shown(turned(normal,turning.xyz,a));
+  vAt=middle+shown(turned(position,turning.xyz,a))*place.w*grown;
+  vOwn=position*place.w;vOwnNormal=normal;
+  // Those above keep the light from those below.
+  vOpen=mix(.3,1.,smoothstep(-14.,12.,dot(vAt,axis)+deep));
+  vKind=vec4(kind.y,motion.w,kind.w,place.w);
+  gl_Position=viewProjection*vec4(vAt,1.);
+}`
+const pieceFragment=`
+precision highp float;
+varying vec3 vNormal,vAt,vOwn,vOwnNormal;
+varying vec4 vKind;
+varying float vOpen;
+uniform vec3 sun,axis,eyeAt,planetWay;
+uniform float day,planetLight;
+uniform sampler2D noiseMap;
+${light}
+float grain(vec2 p){return texture2D(noiseMap,p*(1./256.)).r;}
+// The same on all sides of a piece, without stretching.
+float skin(vec3 p,vec3 w){return w.x*grain(p.yz)+w.y*grain(p.zx+37.)+w.z*grain(p.xy+71.);}
+void main(){
+  vec3 n=normalize(vNormal),d=normalize(vAt-eyeAt);
+  if(dot(n,d)>0.)n=-n;
+  vec3 w=abs(vOwnNormal);w/=w.x+w.y+w.z;
+  vec3 p=vOwn+vKind.z*100.;
+  float far=length(vAt-eyeAt),wide=far*.0012;
+  float coarse=skin(p*2.6/max(.3,vKind.w)*3.,w),mid=skin(p*9.,w),fine=skin(p*47.,w);
+  float seen1=1.-smoothstep(.02,.12,wide),seen2=1.-smoothstep(.004,.02,wide);
+  float rough=coarse+.6*(mid-.5)*seen1+.45*(fine-.5)*seen2;
+  // Pits and grit tilt the surface.
+  vec3 px=dFdx(vAt),py=dFdy(vAt);
+  float high=.05*vKind.w*coarse+.035*mid*seen1+.007*fine*seen2;
+  vec3 r1=cross(py,n),r2=cross(n,px);
+  float det=dot(px,r1);
+  vec3 lean=sign(det)*(dFdx(high)*r1+dFdy(high)*r2);
+  n=normalize(abs(det)*n-lean*step(1e-12,abs(det)));
+  float dirt=smoothstep(.35,.85,coarse+.35*(vKind.y-.5));
+  // Clean ice is a little blue, most has the tan of the ring.
+  vec3 own=mix(ice*vec3(1.05,.98,.88),ice*vec3(1.,1.04,1.1),smoothstep(.72,.95,vKind.z));
+  vec3 tone=mix(stone*(.6+.8*vKind.y),mix(own,ice*vec3(.72,.58,.43),dirt*.8),vKind.x)*(.62+.6*rough);
+  float day=day*vOpen,lit=max(0.,dot(n,sun))*day;
+  // Ice lets some light in and out again beside the edge of the shade.
+  float soft=.12*vKind.x*max(0.,.5+.5*dot(n,sun))*day;
+  float glint=vKind.x*(1.-dirt)*.35*pow(max(0.,dot(reflect(d,n),sun)),28.)*day;
+  // The rest comes from the planet and from all the ice around, in the plane.
+  float around=.05*(1.-abs(dot(n,axis)))*day+.004;
+  vec3 back=vec3(1.,.86,.62)*planetLight*max(0.,.25+.75*dot(n,planetWay));
+  gl_FragColor=vec4(film(tone*(lit*1.15+soft+around+back)+glint),1.);
+}`
+
+export function createRinged(scene:Scene,noise:BaseTexture){
+ const engine=scene.getEngine()
+ const material=new ShaderMaterial('Rings',scene,{vertexSource:skyVertex,fragmentSource:skyFragment},{
+  attributes:['position'],uniforms:['worldViewProjection','eye','axis','prime','sun','cameraAxis','sheet','below','along'],samplers:['noiseMap','ringCover','planetMap'],
+ })
+ material.backFaceCulling=false;material.disableDepthWrite=true
+ const solid=new ShaderMaterial('Ring pieces',scene,{vertexSource:pieceVertex,fragmentSource:pieceFragment},{
+  attributes:['position','normal','place','motion','turning','kind'],
+  uniforms:['viewProjection','east','north','axis','shift','since','deep','sun','eyeAt','planetWay','day','planetLight'],samplers:['noiseMap'],
+ })
+ solid.backFaceCulling=false
+ for(const m of [material,solid]){m.setTexture('noiseMap',noise);m.onError=(_,why)=>console.error(why)}
+ const texture=(data:Uint8Array,wide:number,high:number,format:number)=>{
+  const t=new RawTexture(data,wide,high,format,scene,false,false,Constants.TEXTURE_BILINEAR_SAMPLINGMODE)
+  t.wrapU=high>1?Constants.TEXTURE_WRAP_ADDRESSMODE:Constants.TEXTURE_CLAMP_ADDRESSMODE;t.wrapV=Constants.TEXTURE_CLAMP_ADDRESSMODE
+  return t
+ }
+ let map=texture(new Uint8Array([190,170,130,255,190,170,130,255]),2,1,Constants.TEXTUREFORMAT_RGBA)
+ material.setTexture('planetMap',map)
+ material.setTexture('ringCover',texture(new Uint8Array(4),4,1,Constants.TEXTUREFORMAT_R))
+ const meshes:{mesh:Mesh,buffer?:Buffer}[]=Array.from({length:outlines*levels},(_,i)=>{
+  const mesh=new Mesh('Ring pieces '+i,scene)
+  mesh.material=solid;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;mesh.metadata={skipRadiance:true}
+  mesh.setEnabled(false)
+  return {mesh}
+ })
+ const worker=new Worker(new URL('./rings.worker.ts',import.meta.url),{type:'module'})
+ const lists=new Worker(new URL('./rings.worker.ts',import.meta.url),{type:'module'})
+ let waiting=false,shapes=0,asked:{from:Triple,time_s:number}|undefined,shown:typeof asked
+ const accept=({data}:MessageEvent<RingAnswer>)=>{
+  const {ask}=data
+  if('fault' in data){console.error('The rings could not be made: '+data.fault);return}
+  if('corners' in data&&ask.kind==='shape'){
+   const {mesh}=meshes[ask.outline*levels+ask.level],count=data.corners.length/6
+   const buffer=new Buffer(engine,data.corners,false,6)
+   mesh.setVerticesBuffer(buffer.createVertexBuffer('position',0,3))
+   mesh.setVerticesBuffer(buffer.createVertexBuffer('normal',3,3))
+   mesh.setIndices(Uint32Array.from({length:count},(_,i)=>i),count)
+   shapes++
+  }else if('pixels' in data&&ask.kind==='cover')material.setTexture('ringCover',texture(data.pixels,ask.count,1,Constants.TEXTUREFORMAT_R))
+  else if('pixels' in data&&ask.kind==='planet'){
+   const old=map
+   material.setTexture('planetMap',map=texture(data.pixels,ask.width,ask.width/2,Constants.TEXTUREFORMAT_RGBA));old.dispose()
+  }else if('rows' in data&&ask.kind==='pieces'){
+   waiting=false;shown=ask
+   sorted(data.rows).forEach((rows,i)=>{
+    const m=meshes[i],count=rows.length/row
+    m.buffer?.dispose();m.buffer=undefined
+    m.mesh.setEnabled(count>0)
+    if(!count)return
+    m.buffer=new Buffer(engine,rows,false,row,false,true)
+    for(const [k,name] of ['place','motion','turning','kind'].entries())m.mesh.setVerticesBuffer(m.buffer.createVertexBuffer(name,4*k,4))
+    m.mesh.forcedInstanceCount=count
+   })
+  }
+ }
+ worker.onmessage=lists.onmessage=accept
+ const ask=(q:RingAsk,to=worker)=>to.postMessage(q)
+ for(let level=0;level<levels;level++)for(let outline=0;outline<outlines;outline++)ask({kind:'shape',outline,level})
+ ask({kind:'cover',count:4096});ask({kind:'planet',width:512});ask({kind:'planet',width:2048})
+ const close=()=>{worker.terminate();lists.terminate()}
+ scene.onDisposeObservable.addOnce(close)
+ const v=()=>new Vector3(),[eye,axis,prime,east,north,shift,way,own]=[v(),v(),v(),v(),v(),v(),v(),v()]
+ const sheet=new Vector4(),below=new Vector2()
+ scene.onBeforeCameraRenderObservable.add(camera=>solid.setVector3('eyeAt',own.copyFrom(camera.globalPosition)))
+ return {
+  material,
+  /** The ship at `from`, in metres from the planet on axes that do not turn, and the
+   * middle of the planet as the eye sees it, in radii on the axes of the picture.
+   * `project` gives east, up and south of the picture. */
+  update(from:Triple,center:Vector3,time_s:number,project:(v:Triple)=>Triple,sun:Vector3,cameraAxis:Vector3){
+   const shot=import.meta.env.DEV&&(window as unknown as {__from?:Triple}).__from
+   if(shot)from=shot
+   axis.set(...project([0,0,1]))
+   const spin=2*Math.PI*time_s/13000
+   if(shot)eye.set(...project(from)).scaleInPlace(1/R)
+   else center.scaleToRef(-1,eye)
+   material.setVector3('eye',eye).setVector3('axis',axis)
+    .setVector3('prime',prime.set(...project([Math.cos(spin),Math.sin(spin),0]))).setVector3('sun',sun).setVector3('cameraAxis',cameraAxis)
+   // The grain drifts with the rings, or it would stream past at the speed of the orbit.
+   const far0=Math.hypot(from[0],from[1]),tile=3.5*4096,wrap=(v:number)=>v-tile*Math.floor(v/tile)
+   const gone=wrap(far0*(Math.atan2(from[1],from[0])-time_s*Math.sqrt(rings.mu_m3_s2/rings.start_m**3)))
+   material.setVector2('below',below.set(gone,wrap(far0))).setVector3('along',way.set(...project([-from[1]/far0,from[0]/far0,0])))
+   material.setVector4('sheet',sheet.set(inner_m/R,outer_m/R,.5*thick_m/R,Vector3.Dot(eye,axis)))
+   // A new list before the ship has gone a fifth of the way that the smallest are seen.
+   const moved=asked?Math.hypot(...along(asked.from,time_s-asked.time_s).at.map((v,i)=>v-from[i])):Infinity
+   if(!waiting&&shapes===outlines*levels&&(moved>3||Math.abs(time_s-asked!.time_s)>4)){
+    waiting=true;asked={from:[...from],time_s}
+    ask({kind:'pieces',from,sight,time_s},lists)
+   }
+   if(!shown)return
+   const since=time_s-shown.time_s,{turn,at}=along(shown.from,since),[s,c]=[Math.sin(turn),Math.cos(turn)]
+   const far=Math.hypot(...from),behind=from[0]*ringSun[0]+from[1]*ringSun[1]+from[2]*ringSun[2]
+   const aside=Math.sqrt(Math.max(0,far*far-behind*behind))/R
+   solid.setVector3('east',east.set(...project([c,s,0]))).setVector3('north',north.set(...project([-s,c,0]))).setVector3('axis',axis)
+    .setVector3('shift',shift.set(...project([at[0]-from[0],at[1]-from[1],at[2]-from[2]]))).setFloat('since',since).setFloat('deep',from[2]).setVector3('sun',sun)
+    .setFloat('day',behind>0?1:Math.min(1,Math.max(0,(aside-.997)/.007)))
+    .setVector3('planetWay',way.set(...project(from)).scaleInPlace(-1/far)).setFloat('planetLight',.16*Math.max(0,.5+.5*behind/far))
+  },
+  hide(){for(const {mesh} of meshes)mesh.setEnabled(false);asked=shown=undefined;waiting=false},
+ }
+}

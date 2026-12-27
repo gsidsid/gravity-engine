@@ -261,6 +261,15 @@ impl Patch {
             Mesh::Even(l) => Some(l.sample(memo, i, j, stride)),
         }
     }
+    /// Works out a part of the ground within `wide` metres of the way from `a`
+    /// to `b`, so that a later question there need not wait. It never changes an
+    /// answer. False once all of it is known.
+    pub fn prepare(&self, a: [f64; 2], b: [f64; 2], wide: f64) -> bool {
+        match &self.mesh {
+            Mesh::Stored { .. } => false,
+            Mesh::Even(l) => l.prepare(a, b, wide),
+        }
+    }
     pub fn offset(&self, direction: Vec3) -> Option<[f64; 2]> {
         self.chart.offset(direction)
     }

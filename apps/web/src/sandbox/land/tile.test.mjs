@@ -52,7 +52,7 @@ test('a tile keeps the contact heights and hangs its skirt below them', () => {
   for (let k = side * side; k < corners; k++) assert.ok(d.position[3 * k + 1] >= d.low - 1e-3)
   assert.equal(d.climate[3], 127)
   assert.deepEqual([d.crest[0], d.crest[side - 1], d.crest.length], [-32, 32, side * side])
-  assert.deepEqual([d.shape[2], d.shape[4 * 9 + 2], d.shape.length], [0, 9, 4 * side * side])
+  assert.deepEqual([d.shape[2], d.shape[4 * 9 + 2], d.shape.length], [0, 9, 4 * corners])
   assert.deepEqual([...d.earth.slice(4 * 9, 4 * 10)], [2, 12, 22, 32])
   assert.deepEqual([...d.state.slice(4 * 9, 4 * 10)], [42, 52, 62, 72])
   assert.throws(() => decode(packed().subarray(0, 100), key, () => 0))
@@ -102,7 +102,8 @@ test('trees keep off steep ground, high ground and graded sites', () => {
 
 test('woods close over their share of the land and leave the rest open', () => {
   const woods = woodland({ theme: 'meadow', seed: 7 })
-  for (const share of [0.1, 0.3, 0.6]) {
+  // Fire and grazing keep land open that has water for few trees.
+  for (const [share, left] of [[0.1, 0.02], [0.3, 0.3], [0.6, 0.6]]) {
     let dense = 0,
       thin = 0
     for (let j = 0; j < 100; j++)
@@ -111,7 +112,7 @@ test('woods close over their share of the land and leave the rest open', () => {
         if (w > 0.8) dense++
         else if (w > 0.2) thin++
       }
-    assert.ok(Math.abs((dense + thin / 2) / 1e4 - share) < 0.07, `${dense} and ${thin} for ${share}`)
+    assert.ok(Math.abs((dense + thin / 2) / 1e4 - left) < 0.07, `${dense} and ${thin} for ${share}`)
     assert.ok(thin < 1.1 * dense + 300, `${thin} thin places by ${dense} dense ones`)
   }
   assert.equal(woods(97, 97, 300, 1, 0.5, 0, 0.02), 0)

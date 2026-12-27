@@ -2,6 +2,7 @@ import { grown, natives, organs } from '../genesis/natives.ts'
 import { heightOf, rivals, settle, type Room } from '../genesis/settle.ts'
 import { smooth, sowing, type LandData } from './field.ts'
 import { reading } from './reading.ts'
+import { drying } from './sere.ts'
 
 // Which kind the small plants between grass are: flowers, ferns, low wood and
 // what stands in water. The place decides, by warmth, water, soil and shade.
@@ -38,6 +39,8 @@ export function company(data: LandData) {
       moist: ground.moist(),
       rock: ground.rock(),
       kelvin: ground.kelvin(),
+      // A survey without a yearly mean reads as 200 K.
+      yearly: ground.yearly() > 200 ? ground.yearly() : undefined,
       shade: biomes ? ground.cover(1) : 0.3,
       slope: 0,
       marsh: biomes ? ground.cover(2) : undefined,
@@ -63,5 +66,17 @@ export function company(data: LandData) {
       return settle(list, seed, x, z)
     },
     height: (species: number, age: number, x: number, z: number) => heightOf(species, age, seed, x, z),
+  }
+}
+
+/** What to add to the kind of a small plant so that shaders know how dry it
+ * stands: 0 on fresh ground, 0.4 where all grass is straw. */
+export function drought(data: LandData) {
+  const ground = reading(data),
+    sere = drying(data)
+  return (species: number, x: number, z: number) => {
+    if (!data.globe || species < grown || natives[species].tree) return 0
+    ground.go(x, z)
+    return 0.4 * sere(ground)
   }
 }
