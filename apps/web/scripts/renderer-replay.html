@@ -174,9 +174,11 @@ function choose(index,i){
  const delivery=r.summary.delivery
  $('legs').replaceChildren()
  label($('startup'),delivery&&r.params.realtime?'First control '+fmt(delivery.startMs/1000,2)+' s · '+(delivery.audit?(delivery.audit.fromUpdate?'Update to GPU poll p95 ':'Submit to GPU poll p95 ')+fmt(delivery.audit.p95WorkMs??delivery.audit.p95FenceMs)+' ms · '+fmt(delivery.audit.unknownMs/1000,2)+' s ungraded · ':'')+(delivery.pixels?'Image and scene checks':'Scene checks only')+' · '+fmt(delivery.budget,1)+' ms budget · Select a section to jump to its longest hold':'')
- if(r.params.realtime)for(const part of delivery?.phases??[]){
+ const legs=delivery?.passes??delivery?.phases??[]
+ if(r.params.realtime)for(const part of legs){
    const button=add($('legs'),'button','')
-   add(button,'b',part.name)
+   const repeats=legs.filter(p=>p.name===part.name)
+   add(button,'b',part.name+(repeats.length>1?' · pass '+(1+repeats.indexOf(part)) : ''))
    add(button,'span',fmt(part.ms/1000,1)+' s of flight')
    add(button,'strong',part.pictureShare==null?'—':fmt(part.pictureShare*100,1)+'%')
    add(button,'span',part.pictureShare==null?'Incomplete timing evidence':'in budget with image and GPU checks')

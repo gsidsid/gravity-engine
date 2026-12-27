@@ -319,7 +319,7 @@ export function summarise(frames){
     firstVisibleMs:first(()=>true),coveredMs:first(f=>f.active&&f.tiles?.covered),
     focusedMs:first(f=>f.active&&f.tiles?.focused),
     portMs:first(f=>f.port),portCompleteMs:first(f=>f.port&&f.portShare===1),
-    settledMs:first(f=>f.active&&f.tiles?.settled),wholeMs:first(f=>f.whole),
+    wholeMs:first(f=>f.whole),
     mappedMs:first(f=>f.mapped),flightSeconds:samples.at(-1)?.sim??null,
     samples:tracked.length,underGround:tracked.filter(f=>f.clearance<0).length,
     largestRise:Math.max(0,...tracked.map(f=>f.rise||0)),
@@ -438,20 +438,27 @@ export function auditPictures(frames, start, budget, {buffered, depth, realtime,
 // Summarise intervals between submissions, including the full duration
 // of long frames. Crossing a boundary during a freeze still belongs to the
 // last visible view. Heights are metres above sea level, like the altimeter.
-export function flightIntervals(frames, start, budget, audit) {
+export function flightIntervals(frames, start, budget, audit, contiguous=false) {
   const groups = new Map()
+  let part = 0, previous
   for (let i = start; i + 1 < frames.length; i++) {
     const f = frames[i], next = frames[i+1]
     const ms = next.ms - f.ms
     const name = f.alt >= 100000 ? 'Orbit' : f.alt >= 16500 ? 'Upper atmosphere' :
       f.alt >= 4500 ? next.alt >= f.alt ? 'Climb' : 'Re-entry' : 'Low flight'
-    let group = groups.get(name)
+    // Keep outbound and returning intervals separate in the replay. An
+    // approach to a new location has no opportunity to reuse launch data.
+    if (name !== previous) part++
+    previous = name
+    const key = contiguous ? part : name
+    let group = groups.get(key)
     if (!group) {
       group = {name, from:f.frame, count:0, ms:0, problems:{}, firstIssue:null, incompleteMs:0,
         overBudgetMs:0, missedMs:0, onTimeMs:0, longest:0, worst:f.frame, intervals:[]}
-      groups.set(name,group)
+      groups.set(key,group)
     }
     group.count++
+    group.to = next.frame
     if (audit) group.withinMs = (group.withinMs ?? 0) + (audit.intervals[i] ? ms : 0)
     group.ms += ms
     group.intervals.push(ms)
@@ -484,7 +491,7 @@ export function flightIntervals(frames, start, budget, audit) {
 export function delivery(frames, {port=false, pixels=false, budget=1000/30, ...capture}={}) {
   const problems = {}, times = []
   let onTimeMs = 0, breakMs = 0, longestBreakMs = 0
-  let lost = 0, missed = 0, longestGap = 0, gap = 0, farthest = 0, delivered = 0
+  let lost = 0, missed = 0, longestGap = 0, gap = 0, farthest = 0, unflaggedSubmissions = 0
   let longestStall = 0, longestStallFrame = null, incomplete = 0, late = 0
   const first = frames.findIndex(f => f.at >= 0)
   if (first < 0) return null
@@ -528,17 +535,28 @@ export function delivery(frames, {port=false, pixels=false, budget=1000/30, ...c
     }
     if (previous.issues.length) missed += dt
     else missed += Math.max(0, dt - budget)
-    if (!f.issues.length && dt <= budget) delivered++
+    if (!f.issues.length && dt <= budget) unflaggedSubmissions++
   }
   times.sort((a,b)=>a-b)
   const q = p => times[Math.max(0,Math.ceil(p*times.length)-1)] ?? null
   const audit = pixels ? auditPictures(frames,start,budget,capture) : null
   const phases = flightIntervals(frames,start,budget,audit)
+  const passes = flightIntervals(frames,start,budget,audit,true)
   return { audit:audit?.summary ?? null, budget, pixels, checks:pixels?'image and scene':'scene only', onTimeMs, longestBreakMs,
     unflaggedOnTime:span>0?onTimeMs/span:null,
-    phases, frames: times.length + 1, startMs: begin, elapsedMs: span,
+    phases, passes, frames: times.length + 1, startMs: begin, elapsedMs: span,
     p50Ms: q(.5), p95Ms: q(.95), p99Ms: q(.99), longestStall, longestStallFrame,
     farthest, late, incomplete, incompleteMs: lost, longestIncompleteMs: longestGap, problems,
-    rawFps: span > 0 ? 1000 * times.length/span : null, delivered,
+    rawFps: span > 0 ? 1000 * times.length/span : null, unflaggedSubmissions,
     flaggedOrLateMs: missed, observedOnBudget: span > 0 ? 1 - missed/span : null }
+}
+
+// A visual regression run can inspect a fixed sequence. A live run needs
+// evidence for every interval, from the update through GPU completion.
+export function meetsFlightTarget(stats, realtime) {
+  if (!stats?.pixels || stats.incomplete || !(stats.elapsedMs > 0)) return false
+  if (!realtime) return true
+  const audit = stats.audit
+  return !!audit?.fromUpdate && audit.share === 1 && audit.maxWorkMs <= stats.budget &&
+    !audit.unknownMs && !stats.late && stats.passes.every(p => p.pictureShare === 1)
 }

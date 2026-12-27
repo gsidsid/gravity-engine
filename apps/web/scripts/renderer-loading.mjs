@@ -1,5 +1,6 @@
-// Pair with renderer-fixture.mjs --stages. Each sample is an actual
-// delivered frame. The paused pilot never advances the clock or camera.
+// Pair with renderer-fixture.mjs --stages. Record CPU submissions under
+// the launch cover and stop at the first unlocked picture. Use the moving
+// flight probe for film, terrain and GPU evidence after control passes.
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { resolve } from 'node:path'
@@ -67,7 +68,7 @@ function observe(stalls){
       }
     }
   }
-  let previous,begin,prior=0,good=0
+  let previous,begin,prior=0
   window.__beforeFlightFrame=()=>{begin=performance.now()}
   window.__afterFlightFrame=({canvas,lumen,planetScene,scene,describe})=>{
     const t=performance.now(),g=planetScene?.auditTiles,c=canvas.dataset
@@ -82,13 +83,10 @@ function observe(stalls){
     mark('port',planetScene?.auditPort)
     mark('retired',planetScene?.auditPort&&!planetScene?.auditSketch)
     const ready=mark('ready',c.state==='ready')
-    const whole=mark('whole',planetScene?.whole)
-    const terrain=mark('terrain',g?.settled&&!g.moving&&!g.waiting)
-    const shadows=mark('shadows',planetScene?.auditPort&&lumen.web.ready&&(!lumen.sunPlane||lumen.mapped))
-    const settled=ready&&whole&&terrain&&(!planetScene?.auditPort||shadows)
-    if(settled)good++;else good=0
-    if(good===48){
-      p.fullyDrawn=describe()
+    mark('whole',planetScene?.whole)
+    mark('shadows',planetScene?.auditPort&&lumen.web.ready&&(!lumen.sunPlane||lumen.mapped))
+    if(ready){
+      p.firstControl=describe()
       window.__holdFlight=true
     }
   }
@@ -104,17 +102,17 @@ try{
     try{
       await page.addInitScript(observe,!!values.stalls)
       await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+flight,{waitUntil:'domcontentloaded'})
-      await page.waitForFunction(()=>window.times?.fullyDrawn||document.querySelector('.fault'),null,{timeout})
+      await page.waitForFunction(()=>window.times?.firstControl||document.querySelector('.fault'),null,{timeout})
     }catch(e){
       errors.push(e.message)
     }finally{
       const p=await page.evaluate(()=>window.times).catch(()=>undefined)
-      if(!p?.fullyDrawn||!p.stages.length||errors.length)process.exitCode=1
+      if(!p?.firstControl||!p.stages.length||errors.length)process.exitCode=1
       const stages=p?.stages?.map(q=>[q.total,q.id,q.start,q.built,q.check,q.show,Math.round(q.cpu),Math.round(q.longest),q.steps])
       console.log(flight,JSON.stringify(p?.marks),'Errors',errors.length,errors[0]??'')
       console.log('total/id/start/built/check/show/cpu/longest/slices',JSON.stringify(stages))
-      const frames=p?.frames.filter(x=>x.t>=p.marks.ready).sort((a,b)=>b.dt-a.dt)
-      console.log('five longest frames [time,interval,cpu,mesh count]',JSON.stringify(frames?.slice(0,5).map(f=>[Math.round(f.t),Math.round(f.dt),Math.round(f.cpu),f.meshes])))
+      const frames=p?.frames.slice().sort((a,b)=>b.dt-a.dt)
+      console.log('five longest startup submissions [time,interval,cpu,mesh count]',JSON.stringify(frames?.slice(0,5).map(f=>[Math.round(f.t),Math.round(f.dt),Math.round(f.cpu),f.meshes])))
       run.results.push({flight,...p,errors})
       writeFileSync(values.out,JSON.stringify(run,null,2)+'\n')
       await page.close()

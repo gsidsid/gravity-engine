@@ -11,7 +11,7 @@ import {replayIndex} from './renderer-report.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { flightCapture } from './flight-capture.mjs'
 import { compareDepth, depthReader, depthSummary } from './flight-depth.mjs'
-import { course, onCourse, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
+import { course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
 import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
@@ -59,7 +59,7 @@ const W=256,H=144
 
 function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
-  let frameBeganMs,clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
+  let preflight,frameBeganMs,clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
   const image=document.createElement('canvas')
   image.width=W;image.height=H
   const screen=image.getContext('2d',{willReadFrequently:true,alpha:false})
@@ -102,7 +102,19 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     // Include the CPU work that built this exact picture. A short queue
     // delay alone cannot certify a long-running frame.
     frameBeganMs=performance.now()
-    if(!started||at>=path.length-1)return
+    // A city has hundreds of thousands of possible obstacles. Run the
+    // diagnostic envelope scan once behind the initial cover. Its elapsed
+    // time stays in startup. Never give its results to the game scheduler.
+    if(!started){
+      if(!preflight&&sounding?.site&&readers&&Object.values(readers).every(x=>typeof x==='function')){
+        const offset=offsetOn(sample.setup.place,sample.craft.state)
+        const begin=performance.now()
+        const route=forecast(path,offset,sounding.site,readers)
+        preflight={site:sounding.site,offset,route,ms:performance.now()-begin}
+      }
+      return
+    }
+    if(at>=path.length-1)return
     if(!origin){
       const place=sample.setup.place
       origin={sample,time:sample.craft.state.time_s,place,offset:offsetOn(place,sample.craft.state),altitude:sample.craft.altitude_m}
@@ -114,9 +126,12 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
         if(sounding.site){
           if(readers&&Object.values(readers).every(x=>typeof x==='function')){
             const start=performance.now()
-            corridor=forecast(path,origin.offset,sounding.site,readers)
+            const same=preflight?.site===sounding.site&&preflight.offset.every((v,i)=>v===origin.offset[i])
+            corridor=same?preflight.route:forecast(path,origin.offset,sounding.site,readers)
             Object.assign(audit,{status:'checked',accounted:obstacles==='avoid',radius:corridor.radius,
-              crossed:corridor.crossed,forecastMs:performance.now()-start})
+              crossed:corridor.crossed,forecastMs:same?preflight.ms:performance.now()-start,
+              forecastDuringStartup:!!same})
+            preflight=undefined
           }else audit.status='missing fixture readers'
         }
         path=fit(path,survey,origin.altitude,speed,margin,audit.accounted?corridor.roofs:undefined)
@@ -207,7 +222,7 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
       width:lumen.targets?.w,tiles,mesh:f.scene.meshes.length,draws:f.scene.getEngine()._drawCalls?.current,
       rays:lumen.web.triangles,shadow:lumen.mapped,cloud:scene?.weather?.cloud,eye:camera.globalPosition.asArray(),
       view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m)}
-    if(at>=0&&(submitted?.r.at??-1)<0&&corridor)r.obstacleForecastMs=telemetry.obstacles.forecastMs
+    if(at>=0&&(submitted?.r.at??-1)<0&&corridor&&!telemetry.obstacles.forecastDuringStartup)r.obstacleForecastMs=telemetry.obstacles.forecastMs
     const roof=corridor?.segments[leg]
     if(Number.isFinite(roof)){
       r.obstacleRoof=roof
@@ -399,7 +414,7 @@ async function flight(site,n){
     const failures=['coverage lost','black block','one-frame flash','terrain intersection','terrain displacement','isolated dark pixels']
     const audit=summary.obstacles
     const unsafe=obstacles==='avoid'&&(audit?.shortfall||audit?.status?.startsWith('missing'))
-    if(o.strict&&(!stats||stats.incomplete||realtime&&buffered&&depth&&(!stats.audit?.fromUpdate||stats.audit.share!==1||stats.audit.maxWorkMs>stats.budget)))process.exitCode=1
+    if(o.strict&&!meetsFlightTarget(stats,realtime))process.exitCode=1
     if(unsafe||errors.length||failures.some(name=>summary.events[name]))process.exitCode=1
   }finally{await page.close()}
 }
