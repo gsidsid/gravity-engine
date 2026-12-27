@@ -1,4 +1,6 @@
-import { worksMesh } from '../port/upload'
+import { bakeWorks, worksMesh } from '../port/upload'
+import { shellBaked } from '../vessel/upload'
+import { inAdvance, patient } from '../view/slices'
 import type {Daylight} from './daylight'
 import { fall } from '../land/curve'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
@@ -95,11 +97,15 @@ export class Streets {
     }
     return model
   }
-  *load(model:Prototype){
-    if(model.mesh)return
+  private shape(model:Prototype){
     const works=new Works()
     model.make(works)
     if(works.g.idx.length===0)throw Error('Empty city prototype '+model.key)
+    return works
+  }
+  *load(model:Prototype,prepared?:Works){
+    if(model.mesh)return
+    const works=prepared??this.shape(model)
     const mesh=yield* worksMesh(works, this.kit.material,this.workshop,'Urban • '+model.key)
     mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,daylight:this.daylight}
     mesh.alwaysSelectAsActiveMesh=true
@@ -111,9 +117,24 @@ export class Streets {
     this.utility.install(model)
   }
   *prepare(){
-    for(const model of this.models.values()){
-      yield* this.load(model)
+    if(!patient()||typeof Worker==='undefined'){
+      for(const model of this.models.values())yield* this.load(model)
+      return
     }
+    // Shape a few streets ahead while the workers bake them. These models
+    // can be large, so bound the queue well below the port's. Only the
+    // next model in registration order can install a mesh or its lights.
+    const models=this.models.values()
+    const next=inAdvance(()=>{
+      for(let item=models.next();!item.done;item=models.next()){
+        const model=item.value
+        if(model.mesh)continue
+        const works=this.shape(model)
+        bakeWorks(works)
+        return {model,works}
+      }
+    },({works})=>shellBaked(works.g),1,3)
+    for(let item=yield* next();item;item=yield* next())yield* this.load(item.model,item.works)
   }
   /** Queue prototypes lazily. A prototype ordered midflight can finish on
    * a subsequent tick without rendering the proxy and full model together. */
