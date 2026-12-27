@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   wait:
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
@@ -23,13 +23,13 @@ jobs:
       - name: Build the engine
         run: |
           rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-aarch64-apple-darwin
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
           mkdir -p .local
           curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
           GRAVITY_WASM_PROFILE=release tools/wasm.sh
       - name: Measure
         run: |
-          uptime; sysctl -n hw.ncpu
+          uptime; nproc
           node tools/soft.mjs "$PWD/apps/web/src/pkg/gravity.js"
           for speed in 60 250 250 600; do node tools/wait.mjs "$PWD/apps/web/src/pkg/gravity.js" $speed; done
           uptime
