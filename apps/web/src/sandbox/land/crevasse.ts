@@ -100,8 +100,8 @@ Rift riftAt(Home home,vec2 down,vec3 v,vec3 n,float pull,float px){
     // Winters of snow stay in the wall as pale and clear layers.
     vec4 layer=swell(vec2(along.x/7.+b.id*30.,z*1.3+.35*swell(along/2.3).x)),rough_=swell(along*vec2(.9,1.1)+7.);
     float wide_=min(half_,1.8),d=max(0.,z+min(1.,1.4*wide_)*(.45*layer.x+.3*rough_.x));
-    vec3 tone=mix(vec3(.12,.40,.60),vec3(.62,.72,.77),exp(-d/(.05+.75*wide_)));
-    tone=mix(vec3(.012,.085,.25),tone,exp(-d/(.7+2.4*wide_)));
+    vec3 tone=mix(vec3(.19,.42,.54),vec3(.62,.72,.77),exp(-d/(.05+.75*wide_)));
+    tone=mix(vec3(.03,.115,.2),tone,exp(-d/(.7+2.4*wide_)));
     tone*=1.+.5*layer.y+.4*rough_.y;
     r.tone=tone*(1.-.6*smoothstep(.75,1.,z/deep));
     r.lean=mix(lean,-across*s*2.2+.35*rough_.z*side_,r.share);

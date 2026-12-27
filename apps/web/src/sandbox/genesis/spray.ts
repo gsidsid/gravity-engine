@@ -429,9 +429,9 @@ vec3 organTint(float code,float species,float seed){
   // Small plants have thinner, duller leaves than a crown in full light.
   if(kindForm[k].w<.5)mean=.84*mix(vec3(dot(mean,vec3(.25,.6,.15))),mean,.82);
   if(show>4.5&&show<5.5)return kindSpine[k];
-  if(show>5.5&&show<6.5)return kindPetal[k];
+  if(show>5.5&&show<6.5)return mix(kindPetal[k],vec3(.3,.2,.11),.75*kindDry(species,seed));
   if(show>6.5)return kindSeed[k];
-  return age>2.5?vec3(.2,.13,.065):mix(mean,kindOld[k]*.75,age*.33);
+  return age>2.5?vec3(.2,.13,.065):kindSere(mix(mean,kindOld[k]*.75,age*.33),species,seed);
 }
 `
 export type Source = { vertexSource: string; fragmentSource: string }
@@ -476,6 +476,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         `if(genes&&!tall){illumination.r*=1.-.86*sat(canopyMask.r+.37*canopyMask.g);illumination.g*=1.-.42*canopyMask.g;groundShade=0.;}
   illumination.r*=1.-.57*groundShade;`,
       ],
+      ['illumination.r*=min(1.,mix(1.,overtopped(', 'if(!genes||tall)illumination.r*=min(1.,mix(1.,overtopped('],
       [
         'vec3 wood=barkTint(species);',
         'vec3 wood=genes?kindBark[kindAt(species)]*1.15:barkTint(species);',

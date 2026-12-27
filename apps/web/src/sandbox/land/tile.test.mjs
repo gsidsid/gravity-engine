@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bend, curve, fall } from './curve.ts'
 import { globe, goTo, older } from '../simulation/body.ts'
+import { grain } from '../simulation/survey.ts'
 import { besideCoarser, coarsened, corners, decode, cell, detail, quads, skirt, stepped, tileIndices, top, woodland } from './tile.ts'
 import { elevation } from './field.ts'
 
@@ -102,7 +103,8 @@ test('trees keep off steep ground, high ground and graded sites', () => {
 
 test('woods close over their share of the land and leave the rest open', () => {
   const woods = woodland({ theme: 'meadow', seed: 7 })
-  for (const share of [0.1, 0.3, 0.6]) {
+  // Fire and grazing keep land open that has water for few trees.
+  for (const [share, left] of [[0.1, 0.02], [0.3, 0.3], [0.6, 0.6]]) {
     let dense = 0,
       thin = 0
     for (let j = 0; j < 100; j++)
@@ -111,7 +113,7 @@ test('woods close over their share of the land and leave the rest open', () => {
         if (w > 0.8) dense++
         else if (w > 0.2) thin++
       }
-    assert.ok(Math.abs((dense + thin / 2) / 1e4 - share) < 0.07, `${dense} and ${thin} for ${share}`)
+    assert.ok(Math.abs((dense + thin / 2) / 1e4 - left) < 0.07, `${dense} and ${thin} for ${share}`)
     assert.ok(thin < 1.1 * dense + 300, `${thin} thin places by ${dense} dense ones`)
   }
   assert.equal(woods(97, 97, 300, 1, 0.5, 0, 0.02), 0)
@@ -132,11 +134,11 @@ test('what grows asks the even grid, not a far vertex of the survey', () => {
   const axis = Float64Array.of(-100, 0, 100)
   const vertices = Float32Array.from({ length: 36 }, (_, k) => [50, 0.2, 1, 290][k % 4])
   const biomes = Float32Array.from({ length: 72 }, (_, k) => Number(k % 8 === 7))
-  const ground = [102, 0, 160, 0, 0, 255, 0, 0, 0, 0, 0, 0, 51, 0, 0, 0, 255, 0, 0, 0, 102, 0, 0, 51]
+  const ground = [102, 0, 160, 0, 0, 255, 0, 0, 0, 0, 0, 0, 51, 0, 0, 0, 255, 0, 0, 0, 102, 0, 0, 51, 0, 255, 0]
   const seat = {
     step: 16,
     heights: new Float32Array(25).fill(10),
-    cover: Uint8Array.from({ length: 600 }, (_, k) => ground[k % 24]),
+    cover: Uint8Array.from({ length: 25 * grain }, (_, k) => ground[k % grain]),
   }
   const read = reading({ theme: 'alpine', seed: 1, axis, vertices, biomes, seat })
   assert.ok(read.go(5, -9))
@@ -144,6 +146,13 @@ test('what grows asks the even grid, not a far vertex of the survey', () => {
   assert.deepEqual([read.cover(1), read.cover(7)], [1, 0])
   assert.deepEqual([read.iron(), read.depth(), read.pan(), read.yearly()], [0.2, 0, 1, 200])
   assert.deepEqual([read.lava(), read.heat()], [0.4, 0.2])
+  // A creek runs along the middle between two rows, and no vertex lies in it.
+  read.go(5, -8)
+  assert.equal(read.pool(), 0.25)
+  read.go(0, -8)
+  assert.equal(read.pool(), 1.5)
+  read.go(5, 0)
+  assert.equal(read.pool(), -0.5)
   assert.ok(read.go(60, 0))
   assert.deepEqual([read.rock(), read.cover(1), read.cover(7)], [1, 0, 1])
   // Beyond the survey its rim is read, not the place that was asked before.

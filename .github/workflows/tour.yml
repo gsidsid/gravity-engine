@@ -4,8 +4,6 @@
 # Never quote the frame times of these machines.
 name: Tour
 on:
-  push:
-    branches: [work/wet-tour]
   workflow_dispatch:
     inputs:
       only:

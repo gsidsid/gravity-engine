@@ -115,10 +115,19 @@ try {
       addEventListener('webglcontextlost', () => setTimeout(() => lens.restoreContext(), 300), { capture: true, once: true })
       lens.loseContext()
     })
+  // The engine runs at a few percent, so that the ship stays above its pad.
+  await page.keyboard.press('x')
+  await page.keyboard.press('Shift')
+  await page.keyboard.press('Shift')
+  await page.keyboard.press('Enter')
+  await until('engine switched on', (s) => s.latched === 'true')
   await interrupt()
   const held = await until('graphics lost', (s) => s.scene !== 'ready' && s.status === 'Paused')
   await until('graphics back', (s) => s.scene === 'ready', 240)
-  await until('clock runs again', (s) => +s.clock > +held.clock + 0.2)
+  const on = await until('clock runs again', (s) => +s.clock > +held.clock + 0.2)
+  assert.equal(on.latched, 'true', 'the engine went off with the graphics')
+  await page.keyboard.press('Enter')
+  await until('engine switched off', (s) => s.latched === 'false')
 
   // A flight that the pilot paused stays paused through the same loss.
   await page.keyboard.press('p')
