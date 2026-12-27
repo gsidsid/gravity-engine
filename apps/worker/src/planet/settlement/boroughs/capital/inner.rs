@@ -23,6 +23,7 @@ const STACKS: usize = TOWNS + 27;
 
 fn protected(site: &Site, key: WorldKey) -> Result<Grid, String> {
     let mut sky = Grid::default();
+    super::gate::reserve(&site.town.capital, &mut sky)?;
     let (x, z, u, v, _) = apron(key.theme);
     sky.add(Rect::flat(x, z, u + 9., v + 9.), 1.);
     let field = airfield(key.theme)?;

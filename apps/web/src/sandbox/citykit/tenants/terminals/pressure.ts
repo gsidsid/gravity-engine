@@ -1,6 +1,8 @@
 import { type Station, type Point, tile, plate, rect, offset, rail, marking,
   pocket, guard, beacon, sides, metal } from './sill'
 
+import { hydraulic, docking, coldDock, extractor, gutter } from './hydraulic'
+
 const frost=metal.grit(0xb1b7b8)
 const gasket=metal.elastic(0x16222b)
 const bronze=metal.turned(0x8d7664)
@@ -89,11 +91,12 @@ function cooler(d:Station,x:number,half:number,y:number,z:number,b:number){
 }
 
 // An insulated collar spans between a closed pressure wall and the
-// exterior opening. Its entry cavity is 48–55 metres deep. The larger
+// exterior opening. The transfer lock is 94 metres deep. The larger
 // return is on the side facing the prevailing drift.
 function lock(d:Station,l:number,r:number,y:number,h:number,back:number,z:number,
   front:number,a:number,b:number,title:string){
   const {front:f,steel,hull,seal,leg,dark,edge,mid,fine}=d
+  const transfer=title==='TRANSFER'
   const shell:Point[]=[[l,y-.131],[l,h-a],[l+a,h],[r-b,h],[r,h-b],[r,y-.131]]
   const body=offset(shell,4.916).reverse()
   body[0][1]=body[body.length-1][1]=y-.361
@@ -106,7 +109,13 @@ function lock(d:Station,l:number,r:number,y:number,h:number,back:number,z:number
   rail(f,layer(-8.476,y+.119),1.314,z+.131,front-4.112,dark,seal,leg)
   rail(f,layer(-8.459,y+.874),.511,front-4.276,front-3.921,cool,steel)
   const x=(l+r)*.5
-  door(d,x,(r-l)*.5-Math.max(a,b)-13.977,y,h-10.714,z,title)
+  d.g.heatedFloor(()=>{
+    if(transfer)hydraulic(d,x,y,z)
+    else {
+      door(d,x,(r-l)*.5-Math.max(a,b)-13.977,y,h-10.714,z,'SEALED')
+      docking(d,x,y,z,front)
+    }
+  })
   // Shelter panel ribs run across the actual shoulder and soffit.
   if(mid){
     const n=fine?8:4
@@ -136,7 +145,12 @@ function lock(d:Station,l:number,r:number,y:number,h:number,back:number,z:number
     rail(d.top,[[q,-front+5.173],[q,-z-4.58]],1.941,roof+.771,roof+1.52,leg,seal)
   }
   if(mid)guard(d,f,L+9.245,R-8.74,roof+.921,front-7.52)
-  cooler(d,(L+R)*.5,(R-L)*.5,h+4.916,(back+z)*.5,(z-back)*.5-7.484)
+  const start=transfer?L:L+52.662
+  d.g.heatedFloor(()=>{
+    cooler(d,(start+R)*.5,(R-start)*.5,h+4.916,(back+z)*.5,(z-back)*.5-7.484)
+    gutter(d,L,R,roof+.921,front,z)
+    if(!transfer)extractor(d,L+25.411,-48.512,h+4.916,true)
+  })
   pocket(d,d.back,-R,-L,y+6.331,h-6.114,-back,tile.vent,3.121,mid?8:2)
 }
 // Recirculation headers visible in the gap between the two roofs.
@@ -188,7 +202,10 @@ function coldStore(d:Station){
   drain(d,-30.116,base,-59.514,-141.009,27.055)
   const locks=[[-176,66.16,'GRAIN'],[-4.21,62.499,'MEDICAL'],[159.8,54.08,'VAULT']] as const
   for(const [x,w,label] of locks){
-    door(d,x,w,base,74.574,z,label)
+    d.g.heatedFloor(()=>{
+      door(d,x,w,base,74.574,z,'CLOSED')
+      coldDock(d,x,w,base,label)
+    })
     const q=x-w-9.375,r=x+w+9.375
     for(const s of sides){
       const a=s===1?r:q
@@ -203,7 +220,8 @@ function coldStore(d:Station){
   }
   const t=81.409
   plate(top,rect(-246.417,232.319,-11.923,49.666,6.433),t-.223,t+2.821,hull,steel,.844,frost)
-  for(const x of [-196,-27,143]){
+  d.g.heatedFloor(()=>extractor(d,-23.27,-20.173,t+2.821,false))
+  for(const x of [-196,143]){
     const cap=rect(x-43.192,x+43.192,-3.158,40.277,5.994)
     plate(top,cap,t+2.711,t+6.944,dark,leg,1.042,steel)
     pocket(d,top,x-36.521,x+36.521,2.176,35.583,t+6.944,tile.vent,2.496,mid?5:1)
@@ -216,16 +234,6 @@ export function pressure(d:Station,east:boolean){
   if(!east){coldStore(d);return}
   const y=39.62
   lock(d,-262,-58,y,96.12,-123.02,24.328,78.879,17.439,31.813,'AIRLOCK')
-  lock(d,16,265,y,112.34,-121.12,9.673,64.522,27.651,13.197,'TRANSFER')
-  drain(d,-20.83,y,89.626,-123,27.918)
-  // Separated threshold plates, dark melt grooves, running lights.
-  for(const [l,r,z] of [[-247,-73,84.513],[31,249,72.332]]){
-    const q=rect(l,r,-114.38,-z,3.721)
-    plate(d.top,q,y-.131,y+.671,d.steel,d.seal,.213,d.edge)
-    const n=d.fine?10:4
-    for(let i=0;i<n;i++){
-      const x=l+7.273+(r-l-14.546)*i/(n-1)
-      rail(d.top,[[x,-110.32],[x,-z-3.813]],.911,y+.479,y+.837,i===0||i===n-1?d.glow:d.dark,d.leg)
-    }
-  }
+  lock(d,16,265,y,112.34,-121.12,-29.907,64.522,27.651,13.197,'TRANSFER')
+  d.g.heatedFloor(()=>drain(d,-20.83,y,89.626,-123,27.918))
 }

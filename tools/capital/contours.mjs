@@ -6,10 +6,10 @@ const {unpack}=await library('../simulation/survey.ts')
 const {elevation}=await library('../simulation/relief.ts')
 const {structures}=await library('../simulation/sites.ts')
 initSync({module:readFileSync(new URL('../pkg/gravity_bg.wasm',root))})
-const mission=process.argv[2],key=JSON.stringify(worldFor({mission,...siteFor(mission)}))
+const mission=process.argv[2],region=process.argv[3]==='regional',key=JSON.stringify(worldFor(region?{mission}:{mission,...siteFor(mission)}))
 const site=JSON.parse(site_plan(key)),city=site.capital
 console.log('Live globe',key,'wards',city.wards.length)
-writeFileSync('live.json',JSON.stringify({capital:city}))
+writeFileSync(region?'alternate.json':'live.json',JSON.stringify({capital:city}))
 const map=unpack(landscape(key,false,0,0))
 const [x,z,y,l,c,s]=city.gate
 const range={x,z,radius:5520}
@@ -44,5 +44,6 @@ for(let q=-3200;q<=800;q+=200){
  for(let a=-3000;a<=3000;a+=200)line+=String(Math.round(Math.max(box(a,q,100,100),heights(a,q))/100)).padStart(3)
  console.log(q,line)
 }
-mkdirSync('surveys',{recursive:true})
-writeFileSync('surveys/'+mission+'.json',JSON.stringify({gate:city.gate,mass,streets,pads,profile}))
+const destination=region?'regional':'surveys'
+mkdirSync(destination,{recursive:true})
+writeFileSync(destination+'/'+mission+'.json',JSON.stringify({gate:city.gate,mass,streets,pads,profile}))

@@ -1,28 +1,156 @@
 // PortMetal uses one shared program for structures, marked pavement,
-// vehicles and equipment. Only the broad, tagged faces in buildingWorks
-// have this UV contract. Reuse the sampled grain maps for ageing.
-// The profile is filtered separately along each axis, including in a
-// foreshortened view down a facade.
+// vehicles and equipment. Only terminalFloor and buildingWorks supply the
+// two charts below. Use the actual inlay coordinates and the grain sample
+// already fetched by PortMetal. No extra material or texture per building.
 export const buildingFinish = String.raw`
 #if defined(PORT_FACE) && defined(DIFFUSE)
-if (vDiffuseUV.y>4. && vDiffuseUV.y<7. && vDiffuseUV.x<-.5 && stockRough>=0.) {
+if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDiffuseUV.y> -38.5 && n.y>.7) {
+  // Station survey in metres. Each load circle sits in a 236 m square
+  // parcel, with an access lane either side of the boarding spine.
+  vec2 p=lumenP.xz;
+  vec2 pad=vec2(abs(p.x)-196.,p.y-356.);
+  float radius=length(pad);
+  float lane=abs(abs(p.x)-52.), crossLane=abs(p.y-191.);
+  vec2 spanM=max(vec2(.0001),abs(dpx.xz)+abs(dpy.xz));
+  float px=min(spanM.x,spanM.y), wide=max(spanM.x,spanM.y);
+  bool frozen=fitted.y> -9.5 && fitted.y< -8.5, arid=fitted.y< -9.5;
+  int processId=int(floor(.5-vDiffuseUV.y));
+  float patchField=lumenPick(p*vec2(.039,.058)+p.yx*vec2(.013,-.017));
+  float chips=lumenPick(p*vec2(.27,.196)+patchField*.76);
+  chips=mix(chips,.5,smoothstep(.72,3.8,wide));
+  if(frozen) {
+    // The blanket ends at the last extrusion outside the lamp race.
+    // Connected heating loops keep the threshold, tugs, central cart,
+    // passenger walk and stand stencil readable through heavy snowfall.
+    float edge=min(radius-116.6,abs(pad.x)-33.6);
+    edge=min(edge,min(abs(p.x)-30.6,crossLane-11.6));
+    edge=min(edge,max(abs(abs(p.x)-96.)-7.1,p.y-239.65));
+    edge=min(edge,max(abs(abs(p.x)-141.62)-13.65,abs(p.y-516.05)-11.45));
+    edge=min(edge,lane-7.42);
+    edge-=.87*(patchField-.5)+.53*(chips-.5);
+    deiced=edge<0. || stock==70 || processId==38;
+    float brine=smoothstep(-5.4,-.14,edge)*(.36+.57*patchField);
+    if(stock!=70 && processId!=38 && processId!=28) {
+      albedo=mix(albedo,vec3(.41,.49,.56),.61*brine);
+      rough=mix(rough,.775,brine);
+    }
+  }
+  // Race lights retain the stock lens response. The flush phosphor bar
+  // sits below that intensity. Leave both out of the blast and tyre masks.
+  if(processId==38) {
+    glow+=albedo*.34;
+  }else if(stock!=70 && px<7.5){
+    bool ink=processId==28 || processId==32;
+    float keep=1.-smoothstep(2.8,7.5,px);
+    float nearPlate=1.-smoothstep(.22,1.38,wide);
+    // Radial scoring is dragged outwards by the jet. The two stands see
+    // different traffic and prevailing wind despite sharing their layout.
+    vec2 radial=pad/max(10.,radius);
+    float plume=lumenPick(radial*11.+vec2(.018*radius,p.x<0.?3.:7.)+.56*patchField);
+    float soot=1.-smoothstep(18.,74.,radius+12.*(patchField-.5)+pad.x*(arid?.14:-.064));
+    soot*=.46+.45*plume+.18*chips;
+    float blast=soot*(.46+.54*smoothstep(4.,25.,radius));
+    float joint=min(min(abs(radius-55.),abs(radius-91.63)),min(abs(radius-104.61),abs(radius-112.)));
+    float trap=(1.-smoothstep(.02,1.54+px,joint))*(.72+.28*chips);
+    // Paired wheel paths polish the service lanes. Drainage intercepts
+    // debris at the lane edge, including the return across the head road.
+    float route=min(lane,max(78.-abs(p.x),crossLane));
+    float track=abs(route-1.36);
+    float tyres=(1.-smoothstep(.28,.98+px,track))*(1.-smoothstep(.42,2.6,px));
+    float trail=1.-smoothstep(1.4,5.8,route);
+    float gutter=1.-smoothstep(.04,1.08+px,min(abs(lane-8.36),abs(crossLane-11.8)));
+    gutter*=1.-smoothstep(1.2,3.5,px);
+    // Isolated replacement castings outside the annular load plates.
+    // Butt joints break at alternate courses. Integrate kerfs away when
+    // looking down the apron removes their width.
+    float face=1.-smoothstep(50.,55.,radius)+smoothstep(114.,117.,radius);
+    vec2 grid=(p-vec2(0.,160.))/vec2(9.75,12.6);
+    grid.x+=.5*mod(floor(grid.y),2.);
+    vec2 seam=abs(fract(grid+.5)-.5)*vec2(9.75,12.6);
+    vec2 cut=(1.-smoothstep(vec2(.018),.066+spanM*.67,seam))*min(vec2(1.),.099/spanM);
+    float score=max(cut.x,cut.y)*face;
+    float recast=(lumenHash(floor(grid))-.5)*face*(1.-smoothstep(.67,3.35,wide));
+    float grime=(ink?.38:1.)*keep;
+    float scar=(.14+.16*chips)*trap+.29*tyres+.098*trail+.26*gutter+.49*blast;
+    float rub=clamp(scar*(.83+.29*patchField),0.,.69);
+    albedo*=max(.21,1.+grime*(.23*recast+.22*(patchField-.5)+.17*(chips-.5)-.54*score-rub));
+    if(!ink){
+      vec3 deposit=arid?vec3(.23,.097,.045):frozen?vec3(.29,.36,.415):vec3(.046,.059,.048);
+      float drift=(arid?.28:frozen?.13:.18)*smoothstep(.42,.85,.53*patchField+.47*chips+.23*trap);
+      albedo=mix(albedo,deposit,drift*keep);
+    }
+    rough=clamp(rough+grime*(.19*blast+.15*trap-.27*tyres-.14*trail+.15*recast),.14,.955);
+    ao*=1.-.31*score-.15*trap*keep;
+    metal*=1.-.61*grime*rub;
+    bump+=vec3(cut.x,0.,cut.y)*sign(vec3(fract(grid.x)-.5,0.,fract(grid.y)-.5))*(.28*nearPlate*face);
+  }
+}else if (vDiffuseUV.y>4. && vDiffuseUV.y<7. && vDiffuseUV.x<-.5 && stockRough>=0.) {
   vec3 ca,cb;
   lumenFrame(dpx,dpy,duv*vec2(-1.25,1.25),duw*vec2(-1.25,1.25),ca,cb);
   vec2 extent=clamp(vec2(length(ca),length(cb)),.05,800.);
   vec2 mm=vec2((fract(-vDiffuseUV.x+.5)-.1)*1.25,(fract(vDiffuseUV.y)-.1)*1.25)*extent;
   vec2 sampleM=max(vec2(.00001),(abs(duv)+abs(duw))*1.25*extent);
   float px=min(sampleM.x,sampleM.y);
-  if (px<2.4) {
+  if (px<7.5) {
     float family=floor(vDiffuseUV.y)-4.;
     bool frozen=family==1., arid=family==2.;
-    bool roof=n.y>.69, poured=stock==74;
+    bool roof=n.y>.69, soffit=n.y<-.68, poured=stock==74;
     bool press=!poured && (stock==65 || stock==72 || stock==69);
     bool folded=roof && !poured && stock!=68;
+    // A casing is built in lifts well above the scale of its individual
+    // sheets. The milling below disappears first. Keep replacement runs,
+    // contact shadows and accumulated runoff at flight distance. Work in
+    // the survey frame so adjacent buildings never start at the same stain.
+    vec2 broad=vec2(max(extent.x,extent.y),min(extent.x,extent.y));
+    float resolved=(1.-smoothstep(2.75,7.5,px))*smoothstep(7.,24.,broad.x)*smoothstep(2.,6.,broad.y);
+    if(resolved>0.){
+      vec2 rim=max(vec2(0.),min(mm,extent-mm));
+      float crossM=dot(siteP.xz,vec2(siteN.z,-siteN.x))/max(.01,length(siteN.xz));
+      vec2 chart=roof||soffit ? siteP.xz+siteP.y*vec2(.62,.32) :
+        vec2(crossM,siteP.y)+siteP.xz*.057;
+      float cloud=lumenPick(chart*vec2(.033,.051)+chart.yx*vec2(-.009,.005));
+      vec2 rate=soffit?vec2(.062,.178):roof?vec2(.133,.053):
+        arid?vec2(.147,.047):frozen?vec2(.252,.069):vec2(.218,.028);
+      float veil=lumenPick(chart*rate+.49*cloud);
+      veil=mix(veil,cloud,smoothstep(.19,.86,max(sampleM.x*rate.x,sampleM.y*rate.y)));
+      // Keep the collecting lip against the actual perimeter. Water runs
+      // down from the head; only resident silt reaches an overhead return.
+      float head=soffit||roof?min(rim.x,rim.y):extent.y-mm.y;
+      float bleed=1.-smoothstep(.13,2.4+8.3*veil+px,head);
+      vec2 toe=(1.-smoothstep(vec2(.018),vec2(1.18)+.78*sampleM,rim))*min(vec2(1.),1.74/sampleM);
+      float lip=max(toe.x,toe.y);
+      float seam=0.,repair=0.;
+      if(!roof){
+        // A deep underside has separate service covers. On vertical
+        // faces, cast lifts and replaceable folded jackets age differently.
+        vec2 pitch=soffit?vec2(9.75,18.6):poured?vec2(23.7,10.44):
+          press?vec2(11.8,20.4):vec2(15.8,14.45);
+        vec2 course=mm/pitch;
+        if(poured||soffit)course.x+=.5*mod(floor(course.y),2.);
+        vec2 line=abs(fract(course+.5)-.5)*pitch;
+        vec2 shadow=(1.-smoothstep(vec2(.036),vec2(.24)+.68*sampleM,line))*min(vec2(1.),.42/sampleM);
+        float clear=1.-smoothstep(.11,.42,max(sampleM.x/pitch.x,sampleM.y/pitch.y));
+        seam=max(shadow.x,shadow.y)*clear;
+        float casting=lumenHash(floor(course)+vec2(float(stock),family)*5.61);
+        repair=(casting-.5)*clear*(poured?.113:.208);
+      }
+      float runoff=smoothstep(.42,.865,.39*cloud+.61*veil+.19*bleed+.18*lip+.16*seam);
+      float wash=resolved*runoff;
+      vec3 deposit=soffit?vec3(.119,.115,.106):arid?vec3(.264,.121,.064):
+        frozen?vec3(.293,.353,.417):vec3(.061,.074,.062);
+      float residue=soffit?.23:arid?.228:frozen?.173:.152;
+      float dark=soffit?.097:arid?.24:frozen?.21:.35;
+      albedo*=1.+resolved*(repair+.211*(cloud-.5)+.173*(veil-.5)-.31*lip-.36*seam);
+      albedo=mix(albedo,deposit,wash*residue)*(1.-wash*dark);
+      rough=clamp(rough+resolved*(.39*repair+.091*seam)+wash*(soffit||arid?.116:frozen?.069:-.185),.084,.975);
+      metal*=1.-.38*wash;
+      ao*=1.-resolved*(.16*lip+.13*seam);
+    }
     // Roof membranes have physical drains and movement joints. A second
     // screen of "tiles" even a few metres apart obliterates those features.
     // Runoff follows the long fall of the roof. Sediment collects in laps,
     // recedes from hotter exposed patches, and breaks up at aggregate scale.
-    if (roof && (poured || stock==68)) {
+    if (roof && (poured || stock==68) && px<2.4) {
       vec2 r=extent.x>extent.y?mm:mm.yx;
       vec2 fall=vec2(max(extent.x,extent.y),min(extent.x,extent.y));
       vec2 edge=min(r,fall-r);
@@ -37,11 +165,12 @@ if (vDiffuseUV.y>4. && vDiffuseUV.y<7. && vDiffuseUV.x<-.5 && stockRough>=0.) {
       float tide=smoothstep(.43,.86,trace+.19*toe);
       vec3 silt=arid?vec3(.25,.12,.054):frozen?vec3(.239,.294,.344):vec3(.059,.068,.046);
       float wet=(frozen?.28:arid?.19:.81)*smoothstep(.49,.72,trace+.08*toe);
-      albedo=mix(albedo,silt,(arid?.32:.19)*tide);
-      albedo*=1.+.153*(cloud-.5)+wide*(.093*(fine-.5)+.067*(streak-.5)-.104*toe)-.145*wet;
-      rough=clamp(rough+.183*(trace-.5)-.31*wet,.19,.95);
+      float scaleM=1.-smoothstep(.53,2.4,px);
+      albedo=mix(albedo,silt,(arid?.32:.19)*tide*scaleM);
+      albedo*=1.+scaleM*(.153*(cloud-.5)+wide*(.093*(fine-.5)+.067*(streak-.5)-.104*toe)-.145*wet);
+      rough=clamp(rough+scaleM*(.183*(trace-.5)-.31*wet),.19,.95);
       ao*=1.-.072*toe*wide;
-    }else{
+    }else if(!soffit && px<.68){
       // Folded sheets have longitudinal ribs. Poured walls only show sparse
       // formwork lifts. Filter small joints out before the eye can read a grid.
       vec2 target=roof ? vec2(.83,12.4) :
@@ -62,7 +191,7 @@ if (vDiffuseUV.y>4. && vDiffuseUV.y<7. && vDiffuseUV.x<-.5 && stockRough>=0.) {
       vec2 direction=sign(.5-f);
       float joint=max(coverage.x,coverage.y);
       float reveal=max(falloff.x*retain.x,falloff.y*retain.y);
-      float keep=1.-smoothstep(.4,2.4,px);
+      float keep=1.-smoothstep(.21,.68,px);
       float grain=lumenHash(id+floor(extent*.87)+family*41.);
       // Replaced sheets retain their own mill shade and specular response.
       // A narrow raised seam on the pan roof. A recess in stone or tile.

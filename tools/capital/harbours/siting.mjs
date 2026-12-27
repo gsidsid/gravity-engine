@@ -8,6 +8,15 @@ for(const key of process.argv.slice(3)){
  const {mass,pads,streets,gate,profile}=JSON.parse(readFileSync(key+'/'+mission+'.json'))
  const [east,south,y,rise,c,s]=gate
  const ground=(x,z)=>profile[Math.round((z+4200)/24)][Math.round((x+3960)/24)]
+ if(key==='surveys'||key==='regional') {
+   // Remove each volume emitted by this port exactly once. Retain any
+   // coincident development, even an identically measured building.
+   for(const row of rows)for(const p of row.solid){
+     const k=mass.findIndex(a=>a.every((v,j)=>Math.abs(p[j]-v)<.007))
+     if(k<0)throw Error('missing survey '+row.name+' '+p)
+     mass.splice(k,1)
+   }
+ }
  const contacts=new Set(),traffic=new Set()
  let checked=0,buried=0,fail=0
  for(const {name,solid}of rows)for(const [x,z,u,v,lo,hi] of solid){
