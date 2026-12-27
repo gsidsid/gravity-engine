@@ -85,11 +85,35 @@ export function stopWear(d: Lines, p: Paint) {
   }
 }
 
+// A service joint runs along the centre of the pedestrian path.
+// All strips replace the underlying slab. The four split lenses remain
+// in the original gutter at either landing.
+function seam(g: Works, p: Paint, ice: boolean, dust: boolean) {
+  const casing = ice ? .143 : dust ? .179 : .159
+  const k = casing - .035
+  const bed = ice ? metal.satin : metal.grate
+  const cap = ice ? metal.enamel : dust ? metal.grate : metal.satin
+  for (const s of hands) {
+    strip(g, s * centre, s * casing, -throat, throat, mix(p.seam, p.walk, .31), metal.satin)
+    strip(g, s * casing, s * k, -throat, throat, p.seam, metal.elastic)
+  }
+  let from = -throat
+  for (const i of [-4, -2, 0, 2, 4]) {
+    const a = at(i) - .159, b = at(i) + .159
+    strip(g, -k, k, from, a, ice ? p.shade : p.seam, bed)
+    strip(g, -k, k, a, a + .038, p.shade, metal.carbon)
+    strip(g, -k, k, a + .038, b - .038, ice ? p.trim : dust ? p.seam : p.walk, cap)
+    strip(g, -k, k, b - .038, b, p.shade, metal.carbon)
+    from = b
+  }
+  strip(g, -k, k, from, throat, ice ? p.shade : p.seam, bed)
+}
+
 export function ladder(g: Works, p: Paint) {
   const ice = p === palette('ice'),
     dust = p === palette('badlands')
   const white = mix(p.paint, p.track, ice ? 0.139 : dust ? 0.21 : 0.184)
-  strip(g, -centre, centre, -throat, throat, p.seam, metal.asphalt)
+  seam(g, p, ice, dust)
   for (const s of hands) {
     threshold(g, p, s)
     // Each edge is shared by adjacent pieces. Snow lanes direct melt
