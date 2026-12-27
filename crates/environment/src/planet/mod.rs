@@ -60,7 +60,7 @@ pub use season::Season;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 pub use storm::{Chance, Ground, Pack, Placed, Storm, Strike, Systems, downburst};
-pub use veil::{Deck, Haze, Veil};
+pub use veil::{Aloft, Aurora, Deck, Dust, Flow, Haze, Veil};
 pub use weather::{Climate, Cloud, Inclemency, Weather};
 
 pub const VERSION: u16 = 1;
@@ -129,6 +129,27 @@ pub struct Definition {
     /// they are those of the Earth.
     #[serde(default)]
     pub veil: Option<Veil>,
+    /// For a planet that always turns the same side to its star.
+    #[serde(default)]
+    pub facing: Option<Facing>,
+}
+
+/// Warmth of a planet whose star stands still in the sky, over the place where
+/// the first axis comes out: no longitude and no latitude.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Facing {
+    /// Below the star, and on the side that never sees it.
+    pub noon_k: f64,
+    pub night_k: f64,
+}
+
+impl Facing {
+    /// `sun` is the sine of the star's height in the sky.
+    pub fn at(&self, sun: f64) -> f64 {
+        // Winds carry warmth a little way past the edge of the night.
+        self.night_k + (self.noon_k - self.night_k) * fade((sun + 0.5) / 1.5)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -381,6 +402,12 @@ impl Definition {
         }
         if self.seasons.is_some_and(|s| !s.validate()) {
             return Err("invalid seasons".into());
+        }
+        if let Some(f) = &self.facing {
+            let warm = |k: f64| (1. ..=10_000.).contains(&k);
+            if !warm(f.noon_k) || !warm(f.night_k) || f.night_k > f.noon_k {
+                return Err("invalid warmth of day and night".into());
+            }
         }
         if let Some(veil) = &self.veil {
             veil.validate()?;
@@ -678,6 +705,9 @@ impl Planet {
     /// Mean of a summer day at the height of the plains.
     fn natural_k(&self, n: Vec3) -> f64 {
         let (d, c) = (&self.spec, &self.spec.climate);
+        if let Some(f) = d.facing {
+            return f.at(n.x);
+        }
         let cold = match d.globe {
             Some(g) => g.cold(d.seed, d.radius_m, (n * d.radius_m).into()),
             None => n.z * n.z,
@@ -806,6 +836,9 @@ impl Planet {
     fn yearly_k(&self, n: Vec3, kelvin: f64, plain_k: f64) -> f64 {
         if let Some(s) = self.spec.seasons {
             return kelvin - s.summer(n.z);
+        }
+        if self.spec.facing.is_some() {
+            return kelvin;
         }
         let c = &self.spec.climate;
         let cold = ((c.equator_k - plain_k) / (c.equator_k - c.pole_k).max(1.)).clamp(0., 1.);
@@ -1463,7 +1496,20 @@ impl Planet {
                         let drift = |wave: f64| noise(&self.moisture, w * 0.4 + n * wave);
                         let stir = (0.45 + drift(9.) + 0.6 * drift(31.)).clamp(0., 1.);
                         let own = 1. + 0.3 * drift(3.) + 0.2 * drift(14.);
-                        sea.over(floor, deep_m, [stir, own])
+                        let crack = if sea.glows_k > 0. {
+                            // Where it is hottest no crust lasts. Towards the shore of
+                            // the cold side plates close it.
+                            let hot = (temperature / sea.freezes_k - 1.) / 0.35 + 0.5 * drift(5.);
+                            let wide = 0.05 + 0.75 * fade(hot).powi(2);
+                            let edge = |k: f64| {
+                                let bent = n * k + w * (0.06 * k);
+                                1. - (noise(&self.moisture, bent).abs() / wide).min(1.)
+                            };
+                            edge(13.).max(0.8 * edge(37.)).max(0.6 * edge(90.))
+                        } else {
+                            0.
+                        };
+                        sea.over(floor, deep_m, [stir, own, crack])
                     }
                     // Dust settles on old flows, and the young ones are dark.
                     (Some(tint), None) => Soil {

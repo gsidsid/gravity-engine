@@ -15,6 +15,7 @@
       "wind_east_m_s": -0.0,
       "wind_north_m_s": 0.0
     },
+    "facing": null,
     "globe": null,
     "grades": [],
     "landform": {

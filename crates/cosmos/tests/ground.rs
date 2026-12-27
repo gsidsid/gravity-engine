@@ -562,7 +562,7 @@ fn bodies_have_the_colours_of_what_they_are_made_of() {
 
 /// Light that comes up from a planet at noon, with its mean clouds.
 fn seen(veil: &Veil) -> [f64; 3] {
-    veil.over([0.1; 3], [1., 1.], |i| veil.decks[i].cover)
+    veil.over([0.1; 3], [1., 1.], |i| veil.decks[i].cover, [0., 1.])
 }
 
 #[test]
@@ -644,6 +644,98 @@ fn what_a_world_is_rich_in_makes_its_sky_and_its_seas() {
         let [red, _, blue] = s.soil.light();
         assert!(red > 4. * blue, "{red} {blue}");
     }
+}
+
+#[test]
+fn a_star_that_never_moves_keeps_one_side_open_and_the_other_frozen() {
+    let world = |mean_k: Option<f64>, distance_km: f64, water: f64| {
+        let mut set = sol().settings;
+        let old = set.planets.iter().find(|p| p.name == "Earth").unwrap();
+        let mut orbit = old.orbit;
+        orbit.distance_km = distance_km;
+        set.planets = vec![BodySettings {
+            name: "New".into(),
+            orbit,
+            mass_earth: 1.,
+            water: Some(water),
+            // A day as long as the year.
+            spin_h: Some(8766.15 * (distance_km / 1.496e8).powf(1.5)),
+            mean_k,
+            ..Default::default()
+        }];
+        set.belts.clear();
+        let made = set.make().unwrap();
+        let ground = made.ground(&made.bodies[0]).unwrap();
+        (made.bodies[0].clone(), ground)
+    };
+    let (body, ground) = world(Some(275.), 1.5e8, 0.0005);
+    assert_eq!(body.liquid, Some(Liquid::Water));
+    let facing = ground.facing.unwrap();
+    assert!(facing.noon_k > 280. && facing.night_k < 262., "{facing:?}");
+    let planet = ground.clone().build().unwrap();
+    let share = |day: bool, biome: Biome| {
+        let side: Vec<_> = (around(400))
+            .filter(|n| if day { n.x > 0.6 } else { n.x < -0.6 })
+            .map(|n| planet.surface(n).unwrap().biome)
+            .collect();
+        side.iter().filter(|b| **b == biome).count() as f64 / side.len() as f64
+    };
+    assert!(share(true, Biome::Ocean) > 0.6 && share(true, Biome::SeaIce) == 0.);
+    assert!(share(false, Biome::Ocean) == 0. && share(false, Biome::SeaIce) > 0.4);
+    // Moist air rises under the star.
+    let veil = ground.veil.unwrap();
+    let over = |x: f64| {
+        let all: Vec<_> = (around(2000))
+            .filter(|n| (n.x - x).abs() < 0.2)
+            .map(|n| veil.cloudy(7, n, 0))
+            .collect();
+        all.iter().sum::<f64>() / all.len() as f64
+    };
+    assert!(over(0.9) > over(-0.3) + 0.3, "{} {}", over(0.9), over(-0.3));
+
+    // Close to the star rock melts on one side, and the other keeps its crust.
+    let (body, ground) = world(None, 2.5e6, 0.);
+    assert_eq!(body.liquid, Some(Liquid::Rock), "{} K", body.mean_k);
+    let planet = ground.build().unwrap();
+    let heat = |day: bool| {
+        (around(600))
+            .filter(|n| if day { n.x > 0.6 } else { n.x < -0.9 })
+            .map(|n| planet.surface(n).unwrap().soil.heat)
+            .fold(0., f64::max)
+    };
+    assert!(
+        heat(true) > 0.7 && heat(false) < 0.2,
+        "{} {}",
+        heat(true),
+        heat(false)
+    );
+}
+
+#[test]
+fn winds_order_clouds_and_smoke_without_changing_how_much_there_is() {
+    let made = sol();
+    let veil = |name: &str| {
+        let body = made.bodies.iter().find(|b| b.name == name).unwrap();
+        made.ground(body).unwrap().veil.unwrap()
+    };
+    let (earth, titan) = (veil("Earth"), veil("Titan"));
+    let mean = |of: &dyn Fn(gravity_spatial::Vec3) -> f64| {
+        let all: Vec<_> = around(3000).map(of).collect();
+        assert!(all.iter().all(|v| v.is_finite() && *v >= 0.));
+        all.iter().sum::<f64>() / all.len() as f64
+    };
+    let clouds = mean(&|n| earth.cloudy(7, n, 0).min(1.));
+    let cover = earth.decks[0].cover;
+    assert!((clouds - cover).abs() < 0.2, "{clouds} for {cover}");
+    let smoke = mean(&|n| titan.hazy(n));
+    assert!((0.7..1.5).contains(&smoke), "{smoke}");
+    // Six belts on the Earth, and a flow from pole to pole on slow Titan.
+    let belts = [&earth, &titan].map(|v| v.flow.unwrap().belts);
+    assert!((5. ..7.).contains(&belts[0]) && belts[1] < 2.5, "{belts:?}");
+    // The Earth has a core that turns, and oxygen to shine green.
+    let [red, green, blue] = earth.aurora.unwrap().glow;
+    assert!(green > 1.3 * red && green > 1.3 * blue);
+    assert!(titan.haze.unwrap().aloft.is_some() && earth.dust.is_none());
 }
 
 #[test]

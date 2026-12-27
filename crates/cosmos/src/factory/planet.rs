@@ -6,7 +6,7 @@ use super::{
     AU_KM, Air, BodySettings, EARTH_KG, EARTH_M, G, GY_S, Gas, Liquid, RingSettings, SUN_KG,
     Seasons, Star, Stock, chance, season,
 };
-use gravity_environment::planet::polar;
+use gravity_environment::planet::{Facing, polar};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -92,6 +92,9 @@ pub enum Climate {
     /// So cold that methane or nitrogen is the liquid.
     Cryogenic,
 }
+
+/// From this warmth at a star on, air holds the vapour of sodium and potassium.
+pub(super) const HOT_AIR_K: f64 = 750.;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -567,6 +570,8 @@ impl Body {
         let haze = gases.get(&Gas::CarbonDioxide).copied().unwrap_or(0.) * pressure_pa > 1e6;
         let albedo = set.albedo.unwrap_or(match kind {
             k if !k.has_ground() => 0.33,
+            // Metal vapour keeps hot air dark, and no droplet lasts there.
+            _ if haze && place.bare_k > HOT_AIR_K => 0.15,
             _ if haze => 0.75,
             Kind::Ice if pressure_pa > 1e4 => 0.25,
             // Frost of nitrogen and methane comes back every winter.
@@ -655,11 +660,15 @@ impl Body {
         let spread = mean_k * 0.24 * seasons.contrast() / (1. + 0.0036 * even * even);
         let (equator_k, pole_k) = (mean_k + 0.35 * spread, mean_k - 0.65 * spread);
 
+        // One side that always sees the star can hold a sea while the rest is frozen.
+        let facing = (spin == Spin::Locked && parent.is_none())
+            .then(|| super::ground::noon_and_night(mean_k, swing_k));
+        let warmest_k = facing.map_or(equator_k.max(pole_k), |f| f[0]);
         let liquid = if !kind.has_ground() {
             None
-        } else if mean_k > 1400. {
+        } else if mean_k > 1400. || warmest_k > 1650. {
             Some(Liquid::Rock)
-        } else if cover > 0. && Liquid::Water.stays(equator_k.max(pole_k), pressure_pa) {
+        } else if cover > 0. && Liquid::Water.stays(warmest_k, pressure_pa) {
             Some(Liquid::Water)
         } else {
             [
@@ -680,7 +689,15 @@ impl Body {
         // Seas freeze from the poles.
         // On a world that lies on its side, from the equator.
         let cold_k = pole_k.min(equator_k);
-        let on = |ice: &dyn Fn(f64, f64) -> f64| seasons.over([equator_k, pole_k], ice);
+        let on = |ice: &dyn Fn(f64, f64) -> f64| match facing {
+            // Every slice of a ball across its axis has the same area.
+            Some([noon_k, night_k]) => {
+                let slices = (0..40).map(|i| f64::from(i) / 20. - 0.975);
+                let warm = slices.map(|x| Facing { noon_k, night_k }.at(x));
+                warm.map(|k| ice(k, k)).sum::<f64>() / 40.
+            }
+            None => seasons.over([equator_k, pole_k], ice),
+        };
         let (floes, sheets) = (
             on(&|k, _| polar::pack(k).share),
             on(&|k, warmest| polar::sheet(k, warmest)),

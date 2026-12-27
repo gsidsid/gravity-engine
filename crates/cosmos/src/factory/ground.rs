@@ -11,8 +11,8 @@ use gravity_environment::{
     column::{Column, Layer},
     medium::{self, Medium},
     planet::{
-        self, Basins, Biome, Brine, Definition, Dunes, Faults, History, Impacts, Lands, Lanes,
-        Magma, Nature, Renewed, Sand, Shape, Stain, Systems,
+        self, Basins, Biome, Brine, Definition, Dunes, Facing, Faults, History, Impacts, Lands,
+        Lanes, Magma, Nature, Renewed, Sand, Shape, Stain, Systems,
     },
 };
 use gravity_spatial::Vec3;
@@ -194,6 +194,11 @@ impl Made {
                 hue,
                 // Salt keeps it open a little longer.
                 freezes_k: 0.992 * liquid.substance().melt_k,
+                glows_k: if liquid == Liquid::Rock {
+                    body.mean_k
+                } else {
+                    0.
+                },
             }),
             lands: self.lands(body),
             flood: 0.,
@@ -405,6 +410,7 @@ impl Made {
             medium: None,
             globe: None,
             veil: self.veil(body),
+            facing: facing(body),
             places: vec![],
             seasons: None,
         };
@@ -652,6 +658,39 @@ impl Made {
                 None,
             ];
         }
+        // Water, and in greater cold the air itself, freezes out on the night side
+        // and never comes back.
+        let share = |gas| body.air.as_ref().and_then(|a| a.gases.get(&gas));
+        let freezes_k = if body.limits.water && body.liquid != Some(Liquid::Water) {
+            Some(262.)
+        } else {
+            share(super::Gas::CarbonDioxide)
+                .filter(|s| **s > 0.1)
+                .map(|_| 165.)
+        };
+        if let (Some(f), Some(k)) = (facing(body), freezes_k)
+            && body.kind != Kind::Ice
+            && body.liquid.is_none_or(|l| l == Liquid::Water)
+            && f.night_k < k
+        {
+            // Where `Planet::natural_k` reaches that cold.
+            let warm = ((k - f.night_k) / (f.noon_k - f.night_k).max(1.)).clamp(0., 1.);
+            let t = 0.5 - ((1. - 2. * warm).asin() / 3.).sin();
+            return [
+                Some(Stain {
+                    axis: [-1., 0., 0.],
+                    edge: (0.5 - 1.5 * t).clamp(-0.6, 0.98),
+                    belt: false,
+                    pale: 0.82,
+                    iron: 0.02,
+                    hue: None,
+                    cover: 0.97,
+                    ragged: 0.7,
+                    thick_m: 600. * small,
+                }),
+                None,
+            ];
+        }
         if self.crust(body) == Crust::Sulfur {
             // Sulfur breaks down where fewer volcanoes cover it: Io.
             return [1., -1.].map(|z| {
@@ -723,6 +762,10 @@ fn lean(dice: &mut impl Rng, far: f64) -> [f64; 3] {
 /// Sine of the latitude from which water frost lasts all year in thin air.
 fn cap(body: &Body) -> f64 {
     const LASTS_K: f64 = 191.5;
+    // Its cold side is the far one, not a pole.
+    if sky::faces_star(body) {
+        return 1.;
+    }
     // Under thick air snow falls, and lasts where the year stays cold enough.
     let snows = body.liquid == Some(Liquid::Water) || body.climate == Climate::Frozen;
     if snows && body.ice > 0.01 && body.kind != Kind::Ice {
@@ -734,6 +777,19 @@ fn cap(body: &Body) -> f64 {
     }
     let share = (body.equator_k - LASTS_K) / (body.equator_k - body.pole_k);
     share.clamp(0.25, 1.).sqrt()
+}
+
+/// Warmth right under a star that never moves, and on the side it never sees.
+pub(super) fn noon_and_night(mean_k: f64, swing_k: f64) -> [f64; 2] {
+    // Bare ground right under a star gets four times its mean light.
+    let noon = (mean_k + 0.42 * swing_k).min(1.42 * mean_k);
+    [noon, mean_k - 0.58 * swing_k].map(|k| k.clamp(20., 9_000.))
+}
+
+/// Day and night of a planet that keeps one side to its star.
+fn facing(body: &Body) -> Option<Facing> {
+    let [noon_k, night_k] = noon_and_night(body.mean_k, body.swing_k);
+    sky::faces_star(body).then_some(Facing { noon_k, night_k })
 }
 
 /// Spirals in polar ice take dust and air that can carry it: Mars, not Triton.
