@@ -9,6 +9,8 @@ import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { corners, quads, tileIndices } from '../land/tile.ts'
 import { coverage } from '../visibility/tiles.ts'
+import { GroundBounds } from '../land/bounds.ts'
+import { probeGrid, probeStride } from './probeGrid.ts'
 import { translated } from './bounds.ts'
 
 const full = 6 * (quads * quads + 4 * quads)
@@ -19,7 +21,14 @@ const band = (center: number) => Math.round(center / 6)
 // either side of a cut. Keep skirts with the adjacent cell and winding intact.
 function diagonals(engine: ThinEngine) {
   const source = tileIndices()
-  const ordered = new Uint16Array(2 * full)
+  const double = probeGrid(2), quarter = probeGrid(4)
+  const ordered = new Uint16Array(2 * full + double.length + quarter.length)
+  ordered.set(double, 2 * full)
+  ordered.set(quarter, 2 * full + double.length)
+  const ranges = {
+    2: { start: 2 * full, count: double.length },
+    4: { start: 2 * full + double.length, count: quarter.length },
+  }
   const rank = new Uint8Array(full / 6)
   const bins = band(2 * quads) + 2
   const cuts = [new Uint16Array(bins), new Uint16Array(bins)]
@@ -42,7 +51,7 @@ function diagonals(engine: ThinEngine) {
       for (let i = 0; i < 6; i++) ordered[start + i] = source[k + i]
     }
   }
-  return { cuts, buffer: engine.createIndexBuffer(ordered) }
+  return { cuts, ranges, buffer: engine.createIndexBuffer(ordered) }
 }
 
 // Off-screen and camera draws can reuse a tile's diagonal index order.
@@ -146,14 +155,17 @@ export function tiles(scene: Scene, camera: Camera) {
     const first = positiveX ? grid.cuts[d][band(edge)] : 0
     const end = positiveX ? full : grid.cuts[d][band(2 * quads - edge) + 1]
     if (end - first === full) return
+    submit(mesh, sub, grid.buffer, d * full + first, end - first)
+  }
+  function submit(mesh:Mesh, sub:SubMesh, buffer:DataBuffer, start:number, count:number) {
     let draw = slots.get(mesh)
     if (!draw || draw.sub !== sub || draw.geometry !== mesh.geometry) {
       draw?.dispose()
-      draw = slot(engine, mesh, grid.buffer)
+      draw = slot(engine, mesh, buffer)
       slots.set(mesh, draw)
     }
-    draw.start = d * full + first
-    draw.count = end - first
+    draw.start = start
+    draw.count = count
     active[used++] = draw
   }
   const removed = scene.onMeshRemovedObservable.add((mesh) => {
@@ -189,12 +201,30 @@ export function tiles(scene: Scene, camera: Camera) {
   const after = scene.onAfterDrawPhaseObservable.add(restore)
 
   return {
-    draw(source: AbstractMesh, face: number, origin: Vector3) {
+    draw(source: AbstractMesh, face: number, origin: Vector3, pixels = 0) {
       const mesh = source as Mesh
-      if (face === 2 || face === 3 || !eligible(mesh)) return true
-      const { centerWorld: c, extendSize: half } = mesh.getBoundingInfo().boundingBox
+      if (!eligible(mesh)) return true
+      const info = mesh.getBoundingInfo()
+      const { centerWorld: c, extendSize: half, minimumWorld:a, maximumWorld:b } = info.boundingBox
       const width = half.x * 2
       if (!(width > 0) || half.z !== half.x) return true
+      // Do not change any camera, shadow, excavated or arbitrary mesh.
+      // Measure cube depth to the nearest possible part of this tile,
+      // including terrain curvature, its skirt and the contact depression.
+      if (pixels>0 && info instanceof GroundBounds && mesh.getTotalIndices()===full &&
+          mesh.getTotalVertices()===corners && mesh.getIndices()?.length===0) {
+        const floor=info.terrainFloor
+        const nearest=Math.max(a.x-origin.x, origin.x-b.x, a.z-origin.z, origin.z-b.z,
+          floor-origin.y, origin.y-b.y)
+        const stride=probeStride(pixels,width,nearest,b.y-floor)
+        if (stride!==1) {
+          grid ??= diagonals(engine)
+          const {start,count}=grid.ranges[stride]
+          submit(mesh,mesh.subMeshes[0],grid.buffer,start,count)
+          return true
+        }
+      }
+      if (face === 2 || face === 3) return true
       const x = c.x - origin.x,
         z = c.z - origin.z
       // A horizontal face needs forward >= |side|. Clip against the

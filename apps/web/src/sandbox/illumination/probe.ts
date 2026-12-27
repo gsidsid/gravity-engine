@@ -122,9 +122,10 @@ export function capture(
     target.skipInitialClear = !(bits & (1 << face))
     const bucket = buckets[face]
     const clip = scene.getTransformMatrix()
+    const pixels = target.getSize?.().width ?? 0
     let n = 0
     for (const mesh of bucket) {
-      if (streamed && mesh.name.startsWith('Ground ') && !streamed.draw(mesh, face, origin)) continue
+      if (streamed && mesh.name.startsWith('Ground ') && !streamed.draw(mesh, face, origin, pixels)) continue
       const visible = land && mesh === lastGround ? land.draw(face, origin) : prefix.draw(mesh, clip)
       if (visible) bucket[n++] = mesh
     }

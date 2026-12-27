@@ -10,6 +10,7 @@ import { Observable } from '@babylonjs/core/Misc/observable.js'
 import { GroundBounds } from '../src/sandbox/land/bounds.ts'
 import { cell, tileIndices, decode, quads, corners } from '../src/sandbox/land/tile.ts'
 import { fall } from '../src/sandbox/land/curve.ts'
+import { probeGrid, probeStride } from '../src/sandbox/illumination/probeGrid.ts'
 import { faceMask, groundFaces } from '../src/sandbox/illumination/bounds.ts'
 import { capture } from '../src/sandbox/illumination/probe.ts'
 import { tiles } from '../src/sandbox/illumination/tiles.ts'
@@ -237,4 +238,44 @@ test('a tile reuses the conservative curved floor after a rebase and honors the 
     mesh.alwaysSelectAsActiveMesh=true
     assert.equal(faceMask(mesh,0,0,0,63),63)
   }finally{scene.dispose();engine.dispose()}
+})
+
+
+test('reflection grids cover each patch once, with the original rim and every skirt triangle',()=>{
+  for(const step of [2,4]){
+    const grid=probeGrid(step)
+    const full=tileIndices()
+    const skirt=quads*4*6
+    assert.deepEqual(grid.slice(-skirt),full.slice(-skirt))
+    assert.ok(grid.length < full.length/2)
+    const edges=new Set()
+    let area=0
+    const row=quads+1
+    for(let k=0;k<grid.length-skirt;k+=3){
+      const a=grid[k],b=grid[k+1],c=grid[k+2]
+      const determinant=(b%row-a%row)*(Math.floor(c/row)-Math.floor(a/row))-
+        (c%row-a%row)*(Math.floor(b/row)-Math.floor(a/row))
+      assert.ok(determinant>0 && Math.max(a,b,c)<row*row)
+      area+=determinant
+      for(const [u,v] of [[a,b],[b,c],[c,a]]){
+        if(!edges.delete(v*corners+u)){
+          assert.ok(!edges.has(u*corners+v))
+          edges.add(u*corners+v)
+        }
+      }
+    }
+    assert.equal(area,quads*quads*2)
+    for(let k=full.length-skirt;k<full.length;k+=6)assert.ok(edges.delete(full[k]*corners+full[k+2]))
+    assert.equal(edges.size,0)
+  }
+})
+
+test('the reflection lens only thins subpixel grids and retains nearby broken relief',()=>{
+  assert.equal(probeStride(128,512,0,48),1)
+  assert.equal(probeStride(128,512,700,48),1)
+  assert.equal(probeStride(128,512,800,48),2)
+  assert.equal(probeStride(128,512,800,300),1)
+  assert.equal(probeStride(128,512,1600,48),4)
+  assert.equal(probeStride(256,512,1600,48),2)
+  assert.equal(probeStride(0,512,5000,48),1)
 })
