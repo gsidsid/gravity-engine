@@ -20,7 +20,7 @@ export function breastwork(d:Yard,x:number,s:number) {
   const line=west?[-450,-251,-58,178,304,450]:[-450,-211,20,205,450]
   if(!west){
     // Full registration land behind the three freight transom keys.
-    slab(wall,[-98,-66,217.47,67.21,4.33],-1.27,9.6,silt)
+    slab(wall,[-98,-67,217.47,65.2,4.33],-1.27,9.6,silt)
   }
   for(const [i,p] of line.entries()) {
     post(wall,p,west,i)
@@ -49,7 +49,7 @@ function post(d:Yard,x:number,west:boolean,i:number){
     box(west&&i===1?oxide:rod,x,y,7.51,18.64,14.71,3.67,1.7)
     if(mid)box(j?day:safety,x,y,9.31,11.06,2.74,.54)
     if(fine)for(const s of sides)
-      box(iron,x+6.43*s,y,9.16,1.41,7.47,.61)
+      box(iron,x+6.43*s,y,9.27,1.41,7.47,.61)
   }
   if(mid)for(const s of sides)
     box(rod,x+s*5.72,-182,9.11,1.12,183.31,.71)

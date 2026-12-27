@@ -20,7 +20,7 @@ function gate(d:Yard,x:number,lift:boolean) {
   if(lift){
     for(const e of sides) {
       const p=x+2.271*e
-      slab(d,[p,195.874,4.406,7.924,.48],9.149,9.873,shutter,.172)
+      slab(d,[p,195.874,4.406,7.924,.48],9.149,9.873,shutter,mid?.172:0)
       box(cast,p,196.86,9.951,3.517,1.353,.391)
       box(d.glass,p,196.86,10.119,3.114,.926,.319)
       if(mid)for(let j=0;j<3;j++)
@@ -65,8 +65,8 @@ function vestibule(d:Yard,lift:boolean){
   for(const s of sides) {
     gate(d,s*5.64,lift)
     const x=s*17.86
-    slab(d,[x,196.128,9.548,9.728,1.04],8.372,10.228,cast,.38)
-    slab(d,[x,196.132,8.21,8.983,.641],9.87,10.561,d.spine,.309)
+    slab(d,[x,196.128,9.548,9.728,1.04],8.372,10.228,cast,mid?.38:0)
+    slab(d,[x,196.132,8.21,8.983,.641],9.87,10.561,d.spine,mid?.309:0)
     box(ink,x,197.585,10.679,7.496,2.661,.596)
     box(d.sheen,x,197.546,10.959,7.025,2.227,.312)
     box(s<0?lamp:cold,x,199.467,10.694,7.38,.394,.67)
@@ -77,7 +77,7 @@ function vestibule(d:Yard,lift:boolean){
       for(let k=-1;k<=1;k++)box(rib,x+k*1.835,193.686,10.821,1.616,2.476,.233)
     }
     const q=s*31.72
-    slab(d,[q,197.059,16.304,9.893,1.774],8.341,9.728,d.lip,.593)
+    slab(d,[q,197.059,16.304,9.893,1.774],8.341,9.728,d.lip,mid?.593:0)
     intake(d,q,197.117,9.781,14.258,7.922,9,rib)
     box(d.feature,q,203.121,8.846,12.88,1.153,1.271)
     if(fine)for(const a of sides)
@@ -85,7 +85,7 @@ function vestibule(d:Yard,lift:boolean){
     // A pair of impact shoes protect the lock at wheel height.
     for(const u of [11.069,24.457]){
       const h=u<15?2.397:3.35
-      box(cast,u*s,191+h*.5,12.534,1.282,h+.328,2.143,.233)
+      box(cast,u*s,191+h*.5,12.534,1.282,h+.328,2.143,mid?.233:0)
       box(safety,u*s,191+h*.716,13.619,1.012,h*.331,.35)
     }
   }
@@ -103,7 +103,7 @@ function hanger(d:Yard) {
     box(d.light,e*35.966,328.281,10.449,1.726,11.062,.861)
     for(const s of sides) {
       const x=e*(66+14*s)
-      box(ink,x,325.19,7.413,11.64,19.457,3.81,.93)
+      box(ink,x,325.19,7.413,11.64,19.457,3.81,mid?.93:0)
       t.pipe(d.lip,[x,318.43,9.186],[x,318.43,14.585],3.277,mid?14:8)
       if(mid){
         box(zinc,x,329.54,9.436,7.821,5.168,.762)

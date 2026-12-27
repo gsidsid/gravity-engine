@@ -1,9 +1,11 @@
 import { type Yard, ink, rib, sides, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
-import { cast, intake, jamb, lamp, legend, rooms, screw, slab, weld } from '../fabric/armour'
+import { cast, intake, jamb, lamp, rooms, screw, slab, weld } from '../fabric/armour'
 import { inland, returnWall } from './reveal'
 import { lining, pilaster, stack } from './tracery'
 import { X, Y, Z } from '../../vessel/geometry'
+import { placard } from './carrierStop'
+import { exchangeWalk, extractionWalk, freightWalk } from './alpineTransitEdge'
 
 const stone=metal.grit(0x858780)
 const carbon=metal.carbon(0x353a3d)
@@ -12,7 +14,6 @@ const copper=metal.turned(0xb08258)
 const teal=metal.enamel(0x30554d)
 const pilot=metal.optic(0xfeb276)
 const shale=metal.grit(0x606866)
-const crest=metal.ceramic(0xc1bda7)
 
 // Twin impellers and a full-size plenum behind square, mitred weather
 // returns. The intake sits in shadow, far behind the leading sill.
@@ -46,6 +47,7 @@ function blower(d:Yard,x:number,y:number,c:number){
 // Bleed station facing the mountains. The stair inside the return is
 // shielded by a second wall. Only the service landings see the valley.
 export function intakeHouse(parent:Yard){
+  extractionWalk(parent)
   const d=inland(parent,-13,-1011)
   const {mid,box,fine,t}=d
   for(const s of sides){
@@ -84,7 +86,7 @@ export function intakeHouse(parent:Yard){
     const x=i*147
     const a=[0,1,2,1,0][i+2]
     box(a?carbon:d.spine,x,287,2.88,141,12.28,14.21,1.33)
-    if(i===0)legend(d,'EXTRACT',0,287,10.018,85,9.97,crest)
+    if(i===0)placard(d,'EXTRACT',0,287,10.006,85,9.97)
     else if(mid)for(const s of sides)box(i===s?d.dim:satin,x+s*33,288,10.11,58,3.96,.93)
   }
 }
@@ -93,6 +95,7 @@ export function intakeHouse(parent:Yard){
 // slot runs to the western elevator. Through-service ducts turn into it
 // at the three pressure breaks rather than ending against a blank wall.
 export function exchangeReturn(parent:Yard){
+  exchangeWalk(parent)
   const d=inland(parent,900,-878)
   const {t,box,mid,fine}=d
   const level=226.5
@@ -165,6 +168,7 @@ export function inspectionBack(parent:Yard){
 // Retain a broad solid wall around the pressure door. The middle bay is
 // a full-depth panel backed by a two-storey mechanical observation room.
 export function carrierBack(parent:Yard){
+  freightWalk(parent)
   const d=inland(parent,-990,-1193)
   const {box,mid,t}=d
   slab(d,[0,248,521,193,[31,31,13,13]],-.71,6.84,carbon,1.53)
@@ -188,6 +192,6 @@ export function carrierBack(parent:Yard){
       }
     }
     slab(d,[s*127,181,179,14,4],6.42,13.87,rib,.66)
-    legend(d,s<0?'WEST':'FREIGHT',s*127,181,13.893,113,12.66,d.fire)
+    placard(d,s<0?'WEST':'FREIGHT',s*127,181,13.893,113,12.66)
   }
 }

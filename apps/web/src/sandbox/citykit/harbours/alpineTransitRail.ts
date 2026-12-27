@@ -15,11 +15,11 @@ function buffers(d:Yard,z:number){
   const {box,t,mid}=d
   for(const s of sides){
     const x=s>0?1967.94:1263.65
-    box(d.service,x,202.393,z,9.977,2.226,26.737,.322)
+    box(d.service,x,202.393,z,9.977,2.226,26.737,mid?.322:0)
     for(const e of sides){
       const p=z+e*12.71
-      box(rib,x,202.814,p,9.457,3.437,6.134,.591)
-      box(safety,x-s*4.919,203.382,p,2.274,2.881,5.692,.401)
+      box(rib,x,202.814,p,9.457,3.437,6.134,mid?.591:0)
+      box(safety,x-s*4.919,203.382,p,2.274,2.881,5.692,mid?.401:0)
       box(ink,x-s*6.164,203.006,p,1.131,2.471,4.627)
       if(mid)for(const q of sides)
         t.pipe(zinc,[x-1,204.394,p+q*2.335],[x-1,204.938,p+q*2.335],.358,6)
@@ -62,7 +62,7 @@ function crew(parent:Yard){
   // the trailer. They sit under its sill, clear of the twin rails.
   for(let i=0;i<4;i++){
     const x=-25.38+i*16.913
-    box(cast,x,196.494,-11.587,14.276,8.663,6.444,.424)
+    box(cast,x,196.494,-11.587,14.276,8.663,6.444,mid?.424:0)
     box(adaptor,x,201.228,-11.583,12.707,1.292,6.328)
     if(fine)for(const s of sides)
       box(zinc,x+s*4.493,201.97,-11.923,.793,.326,4.347)
@@ -87,14 +87,14 @@ function handover(d:Yard){
   for(let j=-1;j<=1;j++) {
     const q=x+j*42.63
     const load=j!==0
-    slab(d,[q,197.274,38.766,7.728,.945],-718.83,-717.417,load?d.service:padlock,.361)
+    slab(d,[q,197.274,38.766,7.728,.945],-718.83,-717.417,load?d.service:padlock,mid?.361:0)
     if(!load) {
       slab(d,[q,197.376,34.14,5.79,.785],-717.842,-716.994,ink)
       placard(d,'BAGGAGE',q,197.384,-716.97,30.547,4.771)
     }else{
       intake(d,q,197.331,-717.359,35.84,5.329,6)
     }
-    box(d.spine,q,201.647,-718.523,40.067,1.747,5.876,.257)
+    box(d.spine,q,201.647,-718.523,40.067,1.747,5.876,mid?.257:0)
     box(j?d.dim:lamp,q,201.461,-715.474,35.77,.417,.698)
     if(mid) {
       for(const e of sides) {
@@ -113,7 +113,7 @@ function handover(d:Yard){
 function carriage(d:Yard,x:number,z:number,head:boolean){
   const {box,mid,fine}=d
   const top=head?239:247
-  pad(d,x-1.82,z,43.567,29.326,top-.111,top+.538,3.66,rib,.116)
+  pad(d,x-1.82,z,43.567,29.326,top-.111,top+.538,3.66,rib,mid?.116:0)
   if(head){
     pad(d,x+5,z,22.192,26.718,top+.307,top+4.317,2.942,d.service,.592)
     box(hatch,x+5,top+4.345,z,17.226,.538,19)

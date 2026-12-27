@@ -6,6 +6,12 @@ import { skins } from '../terrace/skins.mjs'
 import { islands } from '../infrastructure/contact.mjs'
 import assert from 'node:assert/strict'
 
+import {readFileSync} from 'node:fs'
+import {root} from '../terrace/load.mjs'
+const {site_plan,initSync}=await import(new URL('../pkg/gravity.js',root))
+const {worldFor,siteFor}=await library('../simulation/worlds.ts')
+initSync({module:readFileSync(new URL('../pkg/gravity_bg.wasm',root))})
+
 const {headwall}=await library('harbours/headwall.ts')
 const {caisson}=await library('../berths/caisson.ts')
 const {carriage,track}=await library('../berths/carriage.ts')
@@ -80,6 +86,24 @@ for(const site of ['badlands','ice']){
   const built=end().map(t=>({...t,method:(3*t.start<pos.length?'wall.':'lining.')+t.method}))
   const joins=skins(dock.g,built).filter(s=>s.includes('wall.')&&s.includes('lining.'))
   const rail=built.filter(t=>t.method.startsWith('lining.')).reduce((a,b)=>a.high[1]>b.high[1]?a:b)
+  // Independent of the Rust construction recipe. Verify every axle face
+  // against the returned static blocks on both ends in the real flight plan.
+  const mission=site==='ice'?'snowport':'dustport'
+  const {central}=JSON.parse(site_plan(JSON.stringify(worldFor({mission,...siteFor(mission)}))))
+  const bearing=central.filter(([x,z,u,v])=>Math.abs(x-c.x)<=u+c.wing&&Math.abs(z-c.z)<=v+c.end)
+  for(const [x,z,u,v] of bearing){
+    assert.ok(Math.abs(x-c.x)>=c.u+u||Math.abs(z-c.z)>=c.v+v,'shaft obstructed '+[x,z,u,v])
+  }
+  for(const s of [-1,1]){
+    for(const t of built.filter(t=>t.high[1]>c.roof+17)){
+      for(let k=t.start;k<t.end;k++){
+        const x=c.x+dock.g.pos[k*3]*s,h=dock.g.pos[k*3+1],z=c.z+s*(c.v+dock.g.pos[k*3+2])
+        const hit=bearing.some(([a,b,u,v,H])=>Math.abs(x-a)<=u+.0001&&Math.abs(z-b)<=v+.0001&&h<=H+.0001)
+        assert.ok(hit,'uncapped guide '+[x,z,h])
+      }
+    }
+  }
+  console.log(site,'measured high guides accounted for, inside lane open')
   const metres=n=>n.toFixed(3)
   console.log(site,'guide top',metres(rail.high[1]),'roof +',metres(rail.high[1]-c.roof),
     'end allowance',metres(c.roof+17),'guide half-width',metres(rail.high[0]),

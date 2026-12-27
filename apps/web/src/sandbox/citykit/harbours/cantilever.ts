@@ -7,6 +7,8 @@ import { deck, paint, track, prow } from './sill'
 import { type Book, interval } from './plan'
 import { supports } from './piles'
 import { carrierBack, intakeHouse } from './windward'
+import { gravingEdge } from './alpineTransitEdge'
+import { bleedSill, freightSill } from './alpineTransitEdgeSills'
 import { carrier } from './carrier'
 import { spur } from './spur'
 
@@ -90,7 +92,7 @@ function trunk(d:Yard) {
   const {box,mid,fine,service}=d
   pad(d,3.5,-811,929,278,-126,-70,36,cast,2)
   pad(d,3,-809,1056,382,-75,49,54,iron,3.63)
-  pad(d,-2,-814,1122,482,48,110,54,quartz,3.51)
+  bleedSill(d,quartz)
   pad(d,-1,-813,1110,474,109.4,134,52,deck,2.72)
   for(const s of sides){
     const x=s*364
@@ -184,8 +186,9 @@ function promontory(d:Yard){
   const {box,mid}=d
   pad(d,-1004,-890.5,624,521,-157,-91.86,54,iron,3.41)
   pad(d,-987,-898.5,734,683,-95,21,71,quartz,3)
-  pad(d,-992.5,-899,879,792,20,109,62,iron,1.61)
+  freightSill(d,iron)
   pad(d,-993,-900,870,788,107.44,134,57,deck,2.8)
+  gravingEdge(d)
   // The carrier bed advances between the sidewalls of the gantry.
   pad(d,-988,-401,554,274,64,124,41,d.spine,1.42)
   pad(d,-988,-399,541,266,123.53,133.986,39,deck)
