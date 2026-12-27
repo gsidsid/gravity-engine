@@ -397,7 +397,7 @@ impl Stone {
             let bow = 0.45 * h;
             let swing = noise(child(k, 31), [q[0] / bow, q[1] / (2.5 * bow), q[2] / bow]);
             d += 0.1 * h * (1. - drifts) * swing;
-            let wide = 2.6 * self.snow;
+            let wide = 2.6 * self.snow + 0.3 * h;
             d += 0.45 * self.snow * drifts * noise(child(k, 30), [q[0] / wide, 0.5, q[2] / wide]);
         }
         // Breaks within breaks. A rough surface is steeper the closer you look.
