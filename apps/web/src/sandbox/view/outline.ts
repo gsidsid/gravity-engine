@@ -2,6 +2,7 @@
 // bays outside the original terminal and the district belt. Make a few shared
 // silhouettes immediately, while the terminal worker builds the authored hulls.
 import type { District, Envelope, SitePlan } from '../simulation/sites.ts'
+import { gateBoxes, type Gate } from '../urban/admiralty/survey.ts'
 import type { Theme } from '../simulation/worlds.ts'
 import type { Block } from '../port/skyline'
 import { Shell, X, Y, type Axes, type Coating } from '../vessel/geometry.ts'
@@ -146,4 +147,13 @@ export function outline(plan: SitePlan, theme: Theme) {
     })
   }
   return { terminal: group(terminal), arrivals: group(arrivals), districts: group(belt) }
+}
+
+/** A denied or late refinement worker still leaves the actual upper deck,
+ * supports and headroom on screen. The caller supplies the real gate pose. */
+export function passengerOutline([, , , rise, , , role]: Gate, theme: Theme): Block {
+  const batches: Batches = new Map()
+  for (const { box: [x, z, u, v, y, h] } of gateBoxes([0, 0, 0, rise, 1, 0, role]))
+    place(batches, 'bridge', x, z, u, v, y, h)
+  return { ...model('bridge', theme), matrix: Float32Array.from(batches.get('bridge')!) }
 }

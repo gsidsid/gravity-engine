@@ -331,7 +331,11 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      },
      meshes:()=>site.getChildMeshes(false,mesh=>!skies||!mesh.isDescendantOf(skies)),
      trial:()=>rehearse(site,skies),
-     show(){ported=true;sketch?.dispose();sketch=undefined;settle()},
+     show(){
+       ported=true
+       if(!sketch?.retireField()){sketch?.dispose();sketch=undefined}
+       settle()
+     },
    },{
      *work(){if(web)yield* web.prepare(site)},
      show(){web?.show(site)},
@@ -358,6 +362,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
          yield
        }
        boroughs=yield* city!.neighbourhoods(scene,site,plan,theme,hub!.hardware)
+       sketch?.dispose();sketch=undefined
      },
    }]
  }
