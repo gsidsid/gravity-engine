@@ -238,7 +238,7 @@ test('no cadence credit for incomplete imagery or frozen frames, even at high av
   const timed=delivery(samples,{port:true,budget:34})
   assert.equal(timed.incomplete,0)
   assert.equal(timed.flaggedOrLateMs,1966)
-  assert.equal(timed.delivered,3)
+  assert.equal(timed.unflaggedSubmissions,3)
 })
 
 test('a smooth orbit cannot dilute an incomplete low pass or a freeze at re-entry', () => {
@@ -257,6 +257,12 @@ test('a smooth orbit cannot dilute an incomplete low pass or a freeze at re-entr
   assert.equal(phase('Low flight').firstIssue,0)
   assert.equal(phase('Low flight').problems['black block'],40)
   close(d.phases.reduce((t,p)=>t+p.ms,0),d.elapsedMs)
+  assert.deepEqual(d.passes.map(p=>[p.name,p.from,p.to]),[
+    ['Low flight',0,1],['Climb',1,2],['Upper atmosphere',2,3],
+    ['Orbit',3,4],['Re-entry',4,5],['Low flight',5,7]
+  ])
+  assert.equal(d.passes.at(-1).firstIssue,5)
+  assert.equal(d.passes.at(-1).incompleteMs,40)
   close(d.phases.reduce((t,p)=>t+p.missedMs,0),d.flaggedOrLateMs)
   close(d.phases.reduce((t,p)=>t+p.incompleteMs,0),d.incompleteMs)
 })
@@ -326,4 +332,53 @@ test('a fast queue of unconfirmed pictures earns zero, even with a mapped orbit'
   assert.equal(d.audit.unknownMs,0)
   assert.equal(d.audit.longest,1000)
   assert.equal(d.phases[0].pictureShare,0)
+})
+
+test('fast submissions cannot hide CPU work, slow lighting, or a dropped image', () => {
+  const settings={pixels:true,realtime:true,depth:true,buffered:true,budget:33}
+  const frames=Array.from({length:6},(_,frame)=>({
+    frame, at:frame-1, frameBeganMs:20*frame, ms:20*frame+19, fenceByMs:20*frame+34,
+    mean:100, alt:100000, mapped:true, lighting:true, active:false,
+  }))
+  const d=delivery(frames,settings)
+  assert.equal(d.rawFps,50)
+  assert.equal(d.audit.fromUpdate,true)
+  assert.equal(d.audit.maxFenceMs,15)
+  assert.equal(d.audit.maxWorkMs,34)
+  assert.equal(d.audit.overMs,0)
+  assert.equal(d.audit.overWorkMs,100)
+  assert.equal(d.audit.share,0)
+  for (const f of frames) f.fenceByMs -= 5
+  frames[3].lighting=false
+  assert.equal(delivery(frames,settings).audit.share,.8)
+  for (const t of [undefined,null,40,NaN,80]) {
+    frames[3].frameBeganMs=t
+    assert.equal(delivery(frames,settings).audit,null)
+  }
+  frames[3].frameBeganMs=60
+  frames[4].imageMissing=true
+  assert.equal(delivery(frames,settings).audit,null)
+})
+
+test('a live target needs every held picture through GPU completion, including arrival', async () => {
+  const { meetsFlightTarget } = await import('../scripts/flight-paths.mjs')
+  const settings = { pixels:true, realtime:true, depth:true, buffered:true, budget:33 }
+  const frames=Array.from({length:42},(_,frame)=>({
+    frame, at:frame-1, frameBeganMs:16*frame, ms:16*frame+3, fenceByMs:16*frame+11,
+    mean:100, alt:frame===0||frame>=40?3000:100000, mapped:true, lighting:true, active:false,
+  }))
+  const report = options => delivery(frames,{...settings,...options})
+  assert(meetsFlightTarget(report(),true))
+  for (const key of ['buffered','pixels','depth','realtime']) {
+    assert(!meetsFlightTarget(report({[key]:false}),true))
+  }
+  frames[40].flash=true
+  const missing=report()
+  assert.equal(missing.rawFps,62.5)
+  assert.equal(missing.passes[0].pictureShare,1)
+  assert.equal(missing.passes.at(-1).pictureShare,0)
+  assert(!meetsFlightTarget(missing,true))
+  frames[40].flash=false
+  frames[41].fenceByMs+=50
+  assert(!meetsFlightTarget(report(),true))
 })

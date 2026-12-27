@@ -179,6 +179,7 @@ test('hardware, transfer texture and optical glass keep their own channels', (t)
   const hull = uploadShell(craft.g, 'hull', root, scene, null, true)
   for (const kind of ['plate', 'bent', 'transfer'])
     assert.equal(hull.getVerticesData(kind).length, craft.g.pos.length)
+  assert(hull.getVerticesData('plate').every(value => value === 0))
   const wall = new Works()
   wall.box(0x918888, [0, 1, 0], [1, 2, 0.2])
   wall.relief = { width: 2, height: 2, top: 1, bottom: -1 }

@@ -787,11 +787,15 @@ void main(){
   // never contribute the previous cloud again on the next frame.
   float body=max(0.,1.-light.a-beside.g);
   beside.a=body;
-  if(known<1.||abs(went.y)<=.025||length(went)>=.24||beside.g>.001||beside.b>.06*body)return;
+  // Sideways travel through the ragged edge has the same effect as
+  // dropping through its base. Only a cloud within one close sample of
+  // the lens may span exposures. A camera cut still clears immediately.
+  float path=length(went);
+  if(known<1.||path<=.025||path>=.33||beside.g>.001||beside.b>.06*body)return;
   vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
   vec3 d=normalize(p.xyz/p.w);
   vec4 prior=before*vec4(turned*d,0.);
-  if(abs(d.y)<=.4||prior.w<=0.)return;
+  if(prior.w<=0.)return;
   // Avoid dragging streaks through a turn, an ice layer or a distant bank.
   float swing=length(.5*prior.xy/prior.w+.5-vUV);
   if(swing>=.025)return;
@@ -801,9 +805,10 @@ void main(){
   vec4 old=textureLod(oldLight,vUV,0.);
   float was=max(.001,1.-old.a-there.g);
   float front=max(beside.b/max(.001,body),there.b/was);
+  float drop=smoothstep(.025,.07,abs(went.y))*smoothstep(.4,.6,abs(d.y));
   float exposure=.5*smoothstep(.03,.16,change)*(1.-smoothstep(.015,.06,front))
-    *smoothstep(.025,.07,abs(went.y))*(1.-smoothstep(.18,.24,length(went)))
-    *smoothstep(.4,.6,abs(d.y))*(1.-smoothstep(.008,.025,swing));
+    *max(drop,smoothstep(.035,.085,path))*(1.-smoothstep(.25,.33,path))
+    *(1.-smoothstep(.008,.025,swing));
   float scale=there.a/was;
   light=mix(light,vec4(scale*old.rgb,1.-there.a),exposure);
   beside.rgb=mix(beside.rgb,scale*there.rgb,exposure);

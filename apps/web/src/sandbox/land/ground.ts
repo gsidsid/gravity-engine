@@ -345,7 +345,11 @@ void main(){
   Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.),0u));
   float oldIce=glacial(),clear=-1.;
   if(oldIce>.01)clear=swept(p.xz,dot(n.xz,lay)*3.,side.w)-.12-.5*(1.-oldIce)+.8*(1.-smoothstep(.2,.8,dry.z));
+#ifdef WARM_TILE
+  const float packed=0.;
+#else
   float packed=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
+#endif
   form.snow=packed;form.cracked*=1.-smoothstep(1.5,6.,footing);
   form.cracked*=1.-.85*packed;
   if(form.cracked>0.)form.dry=smoothstep(-.12,.16,swell(p.xz/90.+1.).x+.6*(.5-biome.x)+.3*side.w);
@@ -585,10 +589,14 @@ void main(){
   // and on the side that sees little sun. Crests are blown bare and steep
   // faces shed it. So the snow line reaches far down a gully and ends high up
   // on a rib.
+#ifdef WARM_TILE
+  const float supply=0.;
+#else
   float supply=dry.z;
   // Bare stone takes its share of a steep place. What counts for the snow is how
   // much of the rest is white.
   supply/=1.-.65*dry.w;
+#endif
   float snow=0.,lip=0.,kept=0.,lee=0.,broken=0.,soft=0.,relief=0.;vec3 drift=vec3(0.);
   if(supply>.02){
     float gully=sat(-crest*1.5),rib=sat(crest*1.5),lean=smoothstep(.02,.2,grade);
@@ -718,11 +726,15 @@ void main(){
   }
   // Lava and cinders that no soil covers yet. A flow ends in a front, so the
   // border is sharp, however smoothly the numbers of its corners change.
-#ifdef GLOBE
+#if defined(GLOBE) && !defined(NO_DESERT_TILE)
   raw=fired.x>.02?smoothstep(.36,.64,fired.x+(.42*(1.-.6*fired.z)*fleck.x+.3*(mid.w-.5))*4.*fired.x*(1.-fired.x)):0.;
 #endif
   // Clay that dried on level ground, and floors of stone where the wind took
   // the sand away.
+#ifdef NO_DESERT_TILE
+  uint chart_=sown;
+  const float dune=0.,parting=0.;
+#else
   float parting=dry.y*(1.-sat(living))*(1.-raw);
 #ifdef GLOBE
   // From far off only the largest flecks are left, and would lie there as spots.
@@ -869,6 +881,7 @@ void main(){
   }
 #endif
   sown=chart_;
+#endif
   // Fields with cracks of ice between them, and what grows on them.
   if(form.cracked>.01){
     Wedge w=form.crack;
@@ -984,6 +997,20 @@ void main(){
   ground=mix(ground,gravel,sat(scree));
   ground=mix(ground,mix(gravel,soil,.4*smoothstep(.45,.7,mid.w)*smoothstep(.2,.9,1.-trodden)),trodden);
   ground=mix(ground,stone,rock);
+#ifdef SHORE
+  if(rise<5.&&sandy<1.){
+    // Life sorts itself by how long the tide leaves it dry: weed at the water,
+    // pale barnacles above it, then a black film as far up as the spray keeps
+    // the rock damp. Each band climbs where the waves strike harder.
+    float up=rise+1.3*(broad.w-.5)+.9*(mid.z-.5)+.5*(fine.z-.5),hold=max(rock,scree)*(1.-sandy);
+    float spray=1.-smoothstep(1.4,3.2,up);
+    ground=mix(ground,ground*vec3(.5,.51,.54),hold*spray);
+    float shells=smoothstep(.2,.6,up)*(1.-smoothstep(.9,1.5,up))*smoothstep(.45,.75,fine.w+.6*(mid.w-.5)+.3*fleck.x);
+    ground=mix(ground,vec3(.5,.48,.43)*(.8+.4*fine.z),.55*hold*shells);
+    float weed=(1.-smoothstep(.15,.65,up))*smoothstep(.3,.6,mid.w+.5*(fine.w-.5));
+    ground=mix(ground,mix(vec3(.12,.1,.045),vec3(.2,.21,.07),fine.z),.8*hold*weed);
+  }
+#endif
   // Stones too small for triangles, thicker around the large ones.
   if(range<290.&&pebbledFrame.w>0.){
     vec4 bed=pebbledAt(p.xz);

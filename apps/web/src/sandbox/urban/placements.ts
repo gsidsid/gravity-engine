@@ -18,13 +18,27 @@ export function copyPlacement(data: Float32Array, j: number, rows: Float32Array,
 /** Zero means out of view. Release missing addresses, including entire
  * culled sectors, then install new arrivals and changes of level. */
 export function residency(size: number) {
-  const previous = new Uint8Array(size), seen = new Uint8Array(size)
+  // Most streets keep their old state. Compare four at a time and
+  // revisit just the changed groups, still in original survey order.
+  const words = Math.ceil(size / 4)
+  const before = new Uint32Array(words), after = new Uint32Array(words)
+  const previous = new Uint8Array(before.buffer, 0, size), seen = new Uint8Array(after.buffer, 0, size)
+  const changed = new Uint32Array(words)
   function finish(leave: (i: number, level: number) => void, enter: (i: number, level: number) => void) {
     // Remove before adding so a camera turn needs room for only one view.
-    for (let i = 0; i < size; i++) if (previous[i] && !seen[i]) leave(i, previous[i])
-    for (let i = 0; i < size; i++) if (seen[i] && seen[i] !== previous[i]) enter(i, seen[i])
-    previous.set(seen)
-    seen.fill(0)
+    let count = 0
+    for (let j = 0; j < words; j++) {
+      if (before[j] === after[j]) continue
+      changed[count++] = j
+      const end = Math.min(size, j * 4 + 4)
+      for (let i = j * 4; i < end; i++) if (previous[i] && !seen[i]) leave(i, previous[i])
+    }
+    for (let k = 0; k < count; k++) {
+      const j = changed[k], end = Math.min(size, j * 4 + 4)
+      for (let i = j * 4; i < end; i++) if (seen[i] && seen[i] !== previous[i]) enter(i, seen[i])
+    }
+    before.set(after)
+    after.fill(0)
   }
   return { previous, seen, finish }
 }

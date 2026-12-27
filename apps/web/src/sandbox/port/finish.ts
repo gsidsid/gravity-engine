@@ -1,3 +1,4 @@
+import { bindWalls, wallVertex } from '../renderer/walls'
 import { bend, curve } from '../land/curve'
 import type { Daylight } from '../urban/daylight'
 import { cityDefinitions, cityApply } from '../urban/daylight/shading'
@@ -374,7 +375,7 @@ export class PortFinish extends MaterialPluginBase {
   override getUniforms() {
     return {
       ubo: [
-        ...['partSpan','apronEye','lockLens','lockAngle','lockBay','citySun','cityFrame','streetFloor','streetCentre','streetAcross','streetVertical','streetTowards','terminalOrigin','canopyNear','canopyMid','canopyFar','projectionA','projectionB','projectionC',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
+        ...['cityEye','partSpan','apronEye','lockLens','lockAngle','lockBay','citySun','cityFrame','streetFloor','streetCentre','streetAcross','streetVertical','streetTowards','terminalOrigin','canopyNear','canopyMid','canopyFar','projectionA','projectionB','projectionC',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
         { name: 'legendGrid', type:'vec4',size:4 },
         { name: 'legendPlace', type:'vec4',size:4 },
         { name: 'portFocus', type:'vec4',size:4 },
@@ -384,7 +385,7 @@ export class PortFinish extends MaterialPluginBase {
         { name: 'portClimate', type: 'float', size: 1 },
         { name: 'portShare', type: 'float', size: 1 },
       ],
-      vertex: 'uniform float portTime;',
+      vertex: 'uniform float portTime; uniform vec4 cityEye;',
       fragment: 'uniform float portTime, portClimate, portShare; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, citySun, cityFrame, streetFloor, streetCentre, streetAcross, streetVertical, streetTowards, terminalOrigin, canopyNear, canopyMid, canopyFar, projectionA, projectionB, projectionC, '+lampUniforms.join(', ')+';',
     }
   }
@@ -463,7 +464,10 @@ export class PortFinish extends MaterialPluginBase {
       if(light){
         light.bind(ubo)
         const shapes=mesh.metadata?.cityShapes
-        if(shapes)ubo.setTexture('cityShapes',shapes)
+        if(shapes){
+          ubo.setTexture('cityShapes',shapes)
+          bindWalls(ubo,scene,mesh)
+        }
       }
       ubo.setTexture('grainMap', this.surfaces.grain)
       ubo.setTexture('finishMap', this.surfaces.finish)
@@ -501,20 +505,7 @@ export class PortFinish extends MaterialPluginBase {
           rotateDrive +
           String.raw`
           #if defined(CITY_SHAPES) && defined(THIN_INSTANCES)
-          int row=int(cityDrawing+.5);
-          vec4 corner=texelFetch(cityShapes,ivec2(gl_VertexID*2,row),0);
-          vec4 paint=texelFetch(cityShapes,ivec2(gl_VertexID*2+1,row),0);
-          positionUpdated=corner.xyz;
-          #ifdef VERTEXCOLOR
-            colorUpdated.rgb=paint.rgb;
-          #endif
-          #ifdef UV1
-            uvUpdated=vec2(corner.w,paint.w);
-          #endif
-          #ifdef UV2
-            int strip=textureSize(cityShapes,0).x*2/3;
-            uv2Updated=texelFetch(cityShapes,ivec2(gl_VertexID+strip,row),0).xy;
-          #endif
+          ${wallVertex}
           #endif
           #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL)
           if(uv.y < -1.87 && uv.y > -3.45){

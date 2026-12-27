@@ -2,6 +2,7 @@ import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { departureFamilies, firstView, skyline } from './departure.ts'
 import { packedFields } from './tileFields.ts'
+import { permits, type Climate } from './climate.ts'
 import { GroundBounds } from './bounds.ts'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
@@ -72,6 +73,7 @@ type Node = TileKey & {
   low: number
   high: number
   mesh?: Mesh
+  climate?: Climate
   bytes?: number
   border?: [Corner, Corner, Corner, Corner]
   /** Heights at the vertices, row by row. */
@@ -105,6 +107,7 @@ export function createTiles(
   survey?: Survey & {port?: boolean},
   geometry?: SurveyGrid,
   lens?: () => number,
+  alternate?: { climate: Climate, material: Material, available(): boolean },
 ) {
   const top = surveyLevel(survey?.port)
   const engine = scene.getEngine()
@@ -180,8 +183,8 @@ export function createTiles(
   }
   const byMesh = new Map<unknown, Node>()
   const bind = (mesh: unknown) => {
-    const effect = material.getEffect(),
-      n = byMesh.get(mesh)
+    const n = byMesh.get(mesh)
+    const effect = (n?.mesh?.material ?? material).getEffect()
     if (!effect) return
     const source = n && !n.position ? n.drawn?.source : undefined
     effect.setFloat2?.('surfaceAt', source?.[0] ?? -1, source?.[1] ?? -1)
@@ -191,6 +194,10 @@ export function createTiles(
     effect.setFloat4('eased', weight(a), weight(b), weight(c), weight(d))
   }
   let bound = material.onBindObservable.add(bind)
+  let seasonal = alternate?.material.onBindObservable.add(bind)
+  function surface(n: Node) {
+    return alternate && n.climate === alternate.climate ? alternate.material : material
+  }
 
   const nameOf = (level: number, x: number, z: number) => `${level}:${x}:${z}`
   function node(level: number, x: number, z: number, parent?: Node) {
@@ -277,6 +284,15 @@ export function createTiles(
     if (n.level === 0 && heights) return (x: number, z: number) => within(n, heights, x, z)
   }
 
+  // A return to the last landing spot crosses a 2 m family in 120 ms
+  // at full speed. Evict its last four contact families after other idle
+  // meshes. They get no extra slots and still yield to active coverage.
+  let restX = Infinity, restZ = Infinity
+  function atRest(n: Node) {
+    return n.level === -2 && Math.abs(n.x + .5 - restX) < 2 && Math.abs(n.z + .5 - restZ) < 2
+  }
+  const oldest = (a: Node, b: Node) => Number(atRest(a)) - Number(atRest(b)) || a.used - b.used
+
   function install(n: Node, d: TileData) {
     n.low = d.low
     n.high = d.high
@@ -289,7 +305,7 @@ export function createTiles(
     // (including clipped triangles) before allocating any graphics buffers.
     if (gpuBytes + cost > budget) {
       const spare = [...nodes.values()].filter(old => old.mesh && old.visited !== frame && !shown.has(old))
-      spare.sort((a,b)=>a.used-b.used)
+      spare.sort(oldest)
       for (const old of spare) {
         drop(old)
         if (gpuBytes + cost <= budget) break
@@ -364,7 +380,16 @@ export function createTiles(
       burnt: cut('burnt', d.burnt),
     }
     fields(own)
-    const fade = (parent?: Covers) => fields(coarsened(n, own, parent))
+    const fade = (parent?: Covers) => {
+      const far = coarsened(n, own, parent)
+      fields(far)
+      // An early child cannot speak for a parent that has not arrived.
+      // Keep the outer bands on the general shader throughout the flight.
+      if (parent && n.level < 4 && alternate?.available() && permits(alternate.climate, own, far))
+        n.climate = alternate.climate
+      else n.climate = undefined
+      mesh.material = surface(n)
+    }
     // Excavated vertices use the interpolated attributes above. In particular
     // the level read by exp2 must stay a real level even at a cut edge.
     const coarse = hole || n.provisional ? undefined : nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers
@@ -468,7 +493,8 @@ export function createTiles(
     predict: ReturnType<typeof approach>
   let arriving = false, touch = 0, follow = 0
   let opening = true, sprint = false, previewedAhead = false
-  let poised = false, departure = 0
+  let poised = false, departure = 0, approachView = false
+  const openingRank = -.146
   let departureMissing=0
   let runway:ReturnType<typeof departureFamilies> | undefined
   const ringRank = (distance: number) => -.32 + .05 * distance
@@ -490,7 +516,17 @@ export function createTiles(
       runway = survey.port
         ? departureFamilies(eye,gaze,clearance,fine)
         : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0)
-      if (!survey.port && horizon) skyline(runway, eye, gaze, clearance, fine)
+      const stopped = !horizon && course.y === 0
+      if (!survey.port) skyline(runway, eye, gaze, clearance, fine, !horizon && course.y < 0, stopped)
+      // The low lateral forecasts reach beyond the current 4 m disk.
+      // Complete their parent chain under the same reserve so a worker
+      // pause cannot leave a resident 2 m family hidden by an 8 m mesh.
+      if (!survey.port && (approachView || stopped) && clearance < fine / 8) for (const n of runway) {
+        if (n.level >= 0) continue
+        const x = n.x >> 1, z = n.z >> 1
+        if (!runway.some(p => p.level === 0 && p.x === x && p.z === z))
+          runway.push({level: 0, x, z, rank: 0})
+      }
     }
     // Leave room for a bank across the course. Cover one family width
     // around a high eye, or half the diagonal at landing height where
@@ -502,7 +538,7 @@ export function createTiles(
       const parent=nodes.get(nameOf(p.level,p.x,p.z))
       // Leave the near contact ring (-.149 to -.147) ahead of the
       // projected view if the pilot can still bank in any direction.
-      const rank = !survey.port && poised && horizon ? -.146 : Math.min(flank,-.345+.000011*Math.max(0,p.rank))
+      const rank = !survey.port && poised && horizon ? openingRank : Math.min(flank,-.345+.000011*Math.max(0,p.rank))
       for(let k=0;k<4;k++){
         const n=node(p.level-1,2*p.x+(k&1),2*p.z+(k>>1),parent)
         if(n.visited!==frame) {
@@ -542,6 +578,9 @@ export function createTiles(
       // first measured bearing, which may be behind the launch camera.
       const idle = lensReady && !survey?.port && horizon === 1 ? 3 : flying - 4
       if (!survey?.port && !horizon && runway?.length && !departureMissing && waiting >= 2) return
+      // The last visible siblings are already in flight. Leave the
+      // spare workers available for the first live turn.
+      if (poised && !survey?.port && runway?.length && departureMissing && (!next || next.rank > openingRank)) return
       if (poised && waiting >= idle && (!next || next.rank > -.15)) {
         if (stale && lensReady) return
         if (!survey?.port && next && (next.n.level < 0 || lensReady && horizon === 1)) return
@@ -591,6 +630,13 @@ export function createTiles(
     if (!predict) return
     const at = predict(n, n.size * detail)
     if (!Number.isFinite(at)) return
+    // An approaching flank enters the visible band before the flight
+    // line intersects it. Put the next second of visible splits ahead
+    // of filler while leaving the direct and landing chains first.
+    if (!parentTime && horizon === 1 && at <= horizon && !approachView && !stationary &&
+        survey && !survey.port && resolution && n.level <= 3 && inView(n, .73, .69) &&
+        crossing(n, Math.min(128, .125 * n.size), 2) > -.2)
+      requestFamily(n, -.12 + .02 * at + .001 * n.level)
     if (horizon > 1) {
       const direct = crossing(n, 0)
       if (direct <= -.2) {
@@ -678,6 +724,18 @@ export function createTiles(
     return true
   }
 
+  // In a fast climb the lens can see the next split over a ridge before
+  // the aircraft's route intersects it. Reserve only a narrow strip at
+  // the future sightline, with the direct contact corridor still first.
+  function sightline(n: Node) {
+    if (horizon <= 1 || survey?.port || !resolution || n.level < 2 || n.level > 4) return Infinity
+    const reach = .85 * detail * n.size
+    const x = last.x + 1.25 * course.x + lastGaze.x * reach - (n.x + .5) * n.size
+    const z = last.z + 1.25 * course.z + lastGaze.z * reach - (n.z + .5) * n.size
+    if (Math.max(Math.abs(x), Math.abs(z)) > .75 * n.size) return Infinity
+    return -.25 + .015 * Math.hypot(x, z) / n.size
+  }
+
   // Do not spend the altitude margin twice. A rising ridge or a banking
   // descent can cross a split while the linear intercept still misses it.
   // Ask for the direct siblings now and begin mixing a transition before
@@ -690,18 +748,22 @@ export function createTiles(
     const edge = detail * n.size
     if (last.y - n.high > edge + fall + 64) return false
     const margin = Math.min(128, .125 * n.size)
-    const start = crossing(n, margin, span)
+    const start = Math.min(crossing(n, margin, span), sightline(n))
     if (start > -.2) return false
     const lead = settle * Math.max(0, -course.y + .5 * settle * arc.drop)
     if (start <= -.33 && range < 1.22 * detail && last.y - n.high < edge + lead)
       return true
     // Don't let a wide speculative plan or a full background queue
     // suppress this family. It is ready for, but still outside, the draw.
+    requestFamily(n, Math.max(-.37, start))
+    return false
+  }
+
+  function requestFamily(n: Node, rank: number) {
     for (let k=0; k<4; k++) {
       const child = node(n.level-1,2*n.x+(k&1),2*n.z+(k>>1),n)
-      if (!child.mesh && !child.asked) wanted.push({ n:child, rank:Math.max(-.37,start) })
+      if (!child.mesh && !child.asked) wanted.push({ n:child, rank })
     }
-    return false
   }
 
   // Order complete sibling groups behind the flight corridor and the
@@ -713,6 +775,17 @@ export function createTiles(
     // bands before the next ordinary survey. Give those slopes a longer
     // sweep. Leave the more expensive fine groups to the flight corridor.
     const fast = horizon > 1
+    // Build the visible shoulders in parallel with the contact grid
+    // while the launch view is stationary. The direct chain still wins.
+    if (approachView && !lensReady && n.level >= 0 && relative <= 1.2) {
+      // At the corner of a coarse grid, an unseen diagonal can force
+      // stepped() to withdraw visible siblings on both adjoining sides.
+      if (n.level >= 4 && relative <= .18) return -.43
+      // A near-hover can pivot in any direction. Keep the 4 m ring and
+      // its immediate 8 m support ahead of invisible distant neighbours.
+      const pivot = course.x * course.x + course.z * course.z < cell * cell
+      if (pivot && (!n.level || n.level === 1 && relative <= .55) || inView(n, .82, .5)) return -.43
+    }
     if (!resolution || horizon < 1 || relative > 1.5 ||
         (fast ? n.level < 2 || n.level > 4 : n.level > 3)) return Infinity
     // At rest the next bearing is unknown. Support turns on both sides
@@ -761,7 +834,7 @@ export function createTiles(
       const early = opening && sprint && contains(eye.x + lead * course.x, eye.z + lead * course.z)
       const here = contains(eye.x, eye.z) || contains(-root.position.x, -root.position.z)
       const stand = departure && n.level <= 3 ? departureRank(n) : Infinity
-      const front = viewRank(n, range / detail, detail * n.size)
+      const front = Math.min(viewRank(n, range / detail, detail * n.size), sightline(n))
       // A bank can cross both axes just after the finest grid arrives.
       // Give its larger 8 m support family an extra packet turnaround.
       const path = n.level === 1 && !nearLens && closeHorizon > horizon ? 1.4 : horizon
@@ -845,16 +918,24 @@ export function createTiles(
     // batch is still in flight. Trace only the families on that arc.
     // Keep speculative packets out of the draw until the usual split.
     const speed = Math.hypot(course.x, course.z)
-    const descent = speed > cell * quads / 2 && horizon === 1 &&
+    const steep = !survey?.port && horizon > 1 && course.y < -cell * quads / 2
+    const descent = steep || speed > cell * quads / 2 && horizon === 1 &&
       course.y < -32 && course.y > -cell * quads
     function inbound(n: Node, reach: number) {
-      if (!descent || eye.y < n.high + two) return Infinity
+      if (!descent || eye.y < n.high + two || steep && !n.level) return Infinity
       const x = n.x * n.size - eye.x, z = n.z * n.size - eye.z
       const at = entry(x, z, x + n.size, z + n.size, 2)
       if (!(at > 0 && at <= 2)) return Infinity
       // Allow up to one family width after entry, capped by the forecast.
       const until = Math.min(2, at + n.size / speed)
       const low = eye.y + until * (course.y - .5 * arc.drop * until)
+      // On a steep crossing the broad 4 m path is already in flight.
+      // Reserve the finer ground where the climbing terrain meets the
+      // descending lens, excluding grids beyond projected touchdown.
+      if (steep) {
+        if (at > 1.25 || eye.y + course.y * at < n.low - reach || low > n.high + reach) return Infinity
+        return -.39 + .04 * at
+      }
       return low < n.high + reach ? -.34 + .04 * at : Infinity
     }
     function consider(n: Node) {
@@ -1025,6 +1106,8 @@ export function createTiles(
     last.copyFrom(eye)
     course.copyFrom(velocity)
     const speed = Math.hypot(course.x,course.z)
+    const preparing = engine.getRenderingCanvas()?.dataset?.launch === 'preparing'
+    approachView = preparing && !!survey && !survey.port && resolution > 0 && speed > 1 && speed < cell * quads / 2
     frame++
     issued = waiting
     demand = active = 0
@@ -1034,6 +1117,10 @@ export function createTiles(
     // On launch, reserve that shoulder even when the velocity is zero.
     const reach = resolution > 0 ? nearby(resolution) : undefined
     const clearance = eye.y - altitude
+    if (survey && !survey.port && reach && clearance < reach.two && (preparing || speed <= 1)) {
+      restX = 2 * Math.round(eye.x / (cell * quads / 2))
+      restZ = 2 * Math.round(eye.z / (cell * quads / 2))
+    }
     nearLens = !!reach && speed > cell*quads/2 && clearance < reach.two
     // At 4× flight speed cover four 1,024 m families along the curved
     // path. Keep the shorter lead at landing height, where 2 m grids
@@ -1065,7 +1152,9 @@ export function createTiles(
     // A stop or a repeated end pose can erase the forecast in one frame.
     // Keep the current shoulder until its ordinary neighbours catch up.
     const braking = !starting && speed <= 1
-    sprint ||= braking || !dive && speed > quads * cell && (opening || starting || !focused)
+    // Use the same stitched edges during the opening as on the first
+    // moving frame. The wider retreat can finish behind the lens.
+    sprint ||= approachView || braking || !dive && speed > quads * cell && (opening || starting || !focused)
     touch = dive ? Math.min(22, Math.max(0, eye.y - altitude) / -course.y) : 0
     follow = speed > 1 ? Math.min(11, 2 * cell * quads / speed) : 0
     const look=Math.min(1400,Math.max(0,eye.y-altitude)/Math.max(.15,-gaze.y))
@@ -1080,7 +1169,7 @@ export function createTiles(
     if (!demand) sprint = false
     // Draw the complete wings before release with the same stitched
     // edges as the first moving frame, even if a rear neighbour lags.
-    else if (!survey?.port && runway?.length && lensReady && !departureMissing) sprint = true
+    else if (approachView && focused || !survey?.port && runway?.length && lensReady && !departureMissing) sprint = true
     // A craft pitching over a ridge loses horizontal speed, but crosses
     // the detail boundary just as fast. Keep the stitched 2 m shoulder.
     const fast = Math.hypot(speed, course.y) > cell * quads
@@ -1129,7 +1218,6 @@ export function createTiles(
       (n) => Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z,
     )
     const focus = focused ? undefined : ahead || current
-    const preparing = engine.getRenderingCanvas()?.dataset?.launch === 'preparing'
     morph.choose(visual, preview?.(focus, ahead ? x : eye.x, ahead ? z : eye.z,
       focus?.provisional && under ? cell << under.level : undefined), preparing)
     flush()
@@ -1212,7 +1300,7 @@ export function createTiles(
     // in flight needs space. Keep warm neighbours until those slots fill.
     if (resident + waiting > keep || gpuBytes > budget) {
       const old = [...nodes.values()].filter((n) => n.used < frame && !n.asked && !shown.has(n))
-      old.sort((a, b) => a.used - b.used)
+      old.sort(oldest)
       for (const n of old) {
         if (resident + waiting <= keep && gpuBytes <= budget) break
         drop(n)
@@ -1294,11 +1382,14 @@ export function createTiles(
     // Same physical chart, same excavation, same axis profile. Retain all
     // sibling groups (including retiring ones), the live morph and atlas
     // slots, and every request in flight. Only the light survey moved.
-    recenter(next: TransformNode, slopes: Material, window: NonNullable<typeof survey>, field: SurveyGrid) {
+    recenter(next: TransformNode, slopes: Material, window: NonNullable<typeof survey>, field: SurveyGrid, local?: typeof alternate) {
       if (!ledger?.axis || disposed || provisional.size) throw Error('Cannot reparent this terrain')
       material.onBindObservable.remove(bound)
       root = next
       material = slopes
+      seasonal?.remove()
+      alternate = local
+      seasonal = alternate?.material.onBindObservable.add(bind)
       bound = material.onBindObservable.add(bind)
       survey = window
       geometry = field
@@ -1306,7 +1397,7 @@ export function createTiles(
       for (const n of nodes.values()) {
         if (!n.mesh) continue
         n.mesh.parent = root
-        n.mesh.material = material
+        n.mesh.material = surface(n)
       }
     },
     get movable() { return !disposed && !!ledger?.axis && !provisional.size && !opening },
@@ -1392,6 +1483,7 @@ export function createTiles(
       grid?.dispose()
       engine._releaseBuffer(index)
       gpuBytes = 0
+      seasonal?.remove()
       material.onBindObservable.remove(bound)
     },
   }

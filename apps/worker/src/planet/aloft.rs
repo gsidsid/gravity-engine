@@ -359,11 +359,16 @@ pub(super) fn chart(
     let [wide, _] = view.size();
     let radius = planet.definition().radius_m;
     let mut memo = Memo::default();
-    let mut look = |x: f64, y: f64| -> Result<Spot, String> {
+    let mut look = |x: f64, y: f64, centre: bool| -> Result<Spot, String> {
         let (n, step) = view.sample(x, y);
         // Near a pole the samples of a row crowd together, those of a column
         // don't.
-        let s = planet.view(n, step[0].max(step[1]) * radius, &mut memo)?;
+        let spacing = step[0].max(step[1]) * radius;
+        let s = if centre {
+            planet.view(n, spacing, &mut memo)?
+        } else {
+            planet.chart_coverage(n, spacing, &mut memo)?
+        };
         let over = s.height_m - sea.unwrap_or(0.);
         let wet = sea.is_some() && over < 0.;
         let mut spot = Spot {
@@ -379,9 +384,9 @@ pub(super) fn chart(
         Ok(spot)
     };
     // One sample more on every side, for the slopes.
-    let line = |y: i64, look: &mut dyn FnMut(f64, f64) -> Result<Spot, String>| {
+    let line = |y: i64, look: &mut dyn FnMut(f64, f64, bool) -> Result<Spot, String>| {
         (-1..=wide)
-            .map(|x| look(x as f64, y as f64))
+            .map(|x| look(x as f64, y as f64, true))
             .collect::<Result<Vec<_>, _>>()
     };
     let mut before = line(from - 1, &mut look)?;
@@ -407,7 +412,7 @@ pub(super) fn chart(
                 // The mean of what lies in this sample.
                 let (mut sum, mut frozen, mut above, mut count) = ([0.; 3], 0., 0., 0.);
                 for [u, v] in places {
-                    let s = look(x as f64 + u, y as f64 + v)?;
+                    let s = look(x as f64 + u, y as f64 + v, false)?;
                     if s.height_m >= 0. {
                         sum = std::array::from_fn(|i| sum[i] + s.colour[i]);
                         above += 1.;
@@ -482,6 +487,24 @@ mod tests {
             .flat_map(|&(a, b)| whole(GLOBE, 64, a, b).unwrap())
             .collect();
         assert!(all == bands);
+    }
+
+    #[test]
+    fn a_coverage_sample_does_not_submerge_the_chart_centre() {
+        let key = GLOBE.replace("2026", "2025");
+        let p = planet(&key).unwrap().1;
+        let (n, [_, step]) = View::Whole { width: 96 }.sample(66., 24.);
+        let spacing = step * p.definition().radius_m;
+        let mut memo = Memo::default();
+        // A shallower shore estimate here can uncover a 658 m drop.
+        p.chart_coverage(n, spacing, &mut memo).unwrap();
+        let centre = p.view(n, spacing, &mut memo).unwrap().height_m;
+        let exact = p.planning_height(n, spacing, &mut memo).unwrap();
+        assert_eq!(centre, exact);
+        assert!((12.0..13.0).contains(&exact));
+        let row = whole(&key, 96, 24, 25).unwrap();
+        let recorded = 1000. * number(&row[66 * SAMPLE + 4..]) + 12.;
+        assert!((recorded - exact).abs() < 0.001);
     }
 
     #[test]

@@ -827,6 +827,7 @@ mod tests {
             radius_m,
             plain: &|_| 100.,
             dry: 0.,
+            dry_at: &|_| 0.,
         }
     }
     /// Earth, a moon with methane rain, and one that is only a few ranges
@@ -840,7 +841,12 @@ mod tests {
     }
     fn valley(land: &Land, memo: &mut Memo, at: V) -> Valley {
         let mut net = std::mem::take(&mut memo.rivers);
-        let form = |at: V| land.rough(memo, at, 100., CELL * land.range_m).height.v + 100.;
+        let form = |at: V| {
+            land.rough(memo, at, 100., CELL * land.range_m, None)
+                .height
+                .v
+                + 100.
+        };
         let out = land
             .shape
             .rivers

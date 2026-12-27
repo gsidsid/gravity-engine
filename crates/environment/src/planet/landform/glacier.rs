@@ -502,7 +502,7 @@ impl Glaciers {
 
     /// The floor of the main valleys, rising into the high ground, and how
     /// mountainous the country is, 0 to 1.
-    fn sole(&self, land: &Land, field: V) -> (Grad, Grad) {
+    fn sole(&self, land: &Land, field: V, prior: Option<Grad>) -> (Grad, Grad) {
         // The broadest part of the same swell that raises the mountains.
         let up = wave(land, 0x3c6e_f372, field, 0.41)
             .scale(0.66)
@@ -518,16 +518,26 @@ impl Glaciers {
             return (floor, massif);
         };
         // Low country has neither high floors nor mountains between them.
-        let gain = globe.gain(land.seed, land.radius_m, field);
-        let gain = land.places.gain(field, land.radius_m, gain);
+        let gain = prior.unwrap_or_else(|| {
+            let g = globe.gain(land.seed, land.radius_m, field);
+            land.places.gain(field, land.radius_m, g)
+        });
         (floor.times(gain), massif.times(gain.fade(0.12, 0.5)))
     }
 
     /// The main valley near a place, and the form `up` with that valley cut.
-    fn main(&self, land: &Land, n: V, field: V, past: f64, up: Grad) -> (Trough, Grad) {
+    fn main(
+        &self,
+        land: &Land,
+        n: V,
+        field: V,
+        past: f64,
+        up: Grad,
+        prior: Option<Grad>,
+    ) -> (Trough, Grad) {
         let deep = self.deep(land);
         let long = 1.9 * land.range_m;
-        let (floor, massif) = self.sole(land, field);
+        let (floor, massif) = self.sole(land, field, prior);
         let low = Self::reach(land, past);
         let share = ramp(floor.v, low, low + 1.2 * deep) * ramp(massif.v, 0., 0.4);
         if share == 0. {
@@ -594,7 +604,7 @@ impl Glaciers {
             let n = mul(at, 1. / land.radius_m);
             let past = Self::snow_line(land, self.past_m, n);
             let up = form(at);
-            let (main, cut) = self.main(land, n, at, past, up);
+            let (main, cut) = self.main(land, n, at, past, up, None);
             let cut = if main.share > 0. { cut } else { up };
             (main, tangent(n, cut.g), cut.v, past)
         };
@@ -791,7 +801,7 @@ impl Glaciers {
         land: &Land,
         memo: &mut Paths,
         field: V,
-        up: Grad,
+        (up, prior): (Grad, Option<Grad>),
         spacing: f64,
         form: impl FnMut(V) -> Grad,
     ) -> Carved {
@@ -824,7 +834,7 @@ impl Glaciers {
             wide,
             ..Carved::default()
         };
-        let (main, cut) = self.main(land, n, field, past, up);
+        let (main, cut) = self.main(land, n, field, past, up, prior);
         let cut = if main.share > 0. { cut } else { up };
         let mut now = cut;
         if main.share > 0. {

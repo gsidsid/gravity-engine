@@ -100,7 +100,13 @@ fn bed(t: f64) -> [f64; 2] {
     [t * (0.45 + 0.55 * t), 0.45 + 1.1 * t]
 }
 impl Valley {
-    fn view(&self, at: V, steep: f64) -> Option<View> {
+    /// Keep the first valley on ties. The bed rises towards the head, then
+    /// the sides and the outer rim only add to its cost for positive slopes.
+    /// Check those bounds before paying for the slope of a losing valley.
+    fn view(&self, at: V, steep: f64, limit: f64) -> Option<View> {
+        if self.bed >= limit && steep >= 0. {
+            return None;
+        }
         let from = add(at, mul(self.mouth, -1.));
         let [part, turn] = along(dot(from, self.along) * self.inverse);
         let off = add(from, mul(self.along, -part));
@@ -119,6 +125,9 @@ impl Valley {
         let mut across = steep * bends;
         let [share, run] = bed(part);
         let mut cost = self.bed + self.fall * share + steep * climb;
+        if cost >= limit {
+            return None;
+        }
         if lost > 0. {
             let part = lost * lost * (3. - 2. * lost);
             // Its depth is measured at its head. Elsewhere the land may stand higher
@@ -126,6 +135,9 @@ impl Valley {
             let last = part * part * part;
             let last = last * last;
             cost += self.depth * part + ABOVE * last * part;
+            if cost >= limit {
+                return None;
+            }
             let turn = 6. * lost * (1. - lost) / (self.size * (HOLD[1] - HOLD[0]));
             across += (self.depth + 7. * ABOVE * last) * turn;
         }
@@ -388,9 +400,7 @@ fn lowest(
     let mut best: Option<(View, Valley)> = None;
     for l in 0..level {
         for v in block(land, net, l, at) {
-            if let Some(view) = v.view(at, lie.steep.v)
-                && best.is_none_or(|b| view.cost < b.0.cost)
-            {
+            if let Some(view) = v.view(at, lie.steep.v, best.map_or(f64::INFINITY, |b| b.0.cost)) {
                 best = Some((view, *v));
             }
         }
@@ -531,9 +541,7 @@ pub(super) fn high(
     let wide = round.max(worn);
     for (_, block) in net.last[..levels].iter().flatten() {
         for v in block.iter() {
-            if let Some(view) = v.view(at, lie.steep.v)
-                && view.cost < low + wide
-            {
+            if let Some(view) = v.view(at, lie.steep.v, low + wide) {
                 low = low.min(view.cost);
                 views.push(view);
             }
@@ -590,6 +598,7 @@ mod tests {
             radius_m,
             plain: &|_| 0.,
             dry: 0.,
+            dry_at: &|_| 0.,
         }
     }
     fn spot(land: &Land, x: f64, y: f64) -> V {
@@ -597,6 +606,28 @@ mod tests {
         mul(at, land.radius_m / dot(at, at).sqrt())
     }
     const ROUND: [f64; 2] = [0.02, 0.08];
+
+    #[test]
+    fn a_cost_limit_only_drops_losing_valleys() {
+        let land = land(6_371_000., 90);
+        let mut net = Network::default();
+        let mut count = 0;
+        for i in 0..40 {
+            let at = spot(&land, f64::from(i * 719), f64::from(i * 1237));
+            for v in block(&land, &mut net, 0, at) {
+                for steep in [-0.01, 0., 0.7] {
+                    let Some(full) = v.view(at, steep, f64::INFINITY) else {
+                        continue;
+                    };
+                    count += 1;
+                    assert!(v.view(at, steep, full.cost).is_none());
+                    let kept = v.view(at, steep, full.cost.next_up()).unwrap();
+                    assert_eq!((kept.cost, kept.slope), (full.cost, full.slope));
+                }
+            }
+        }
+        assert!(count > 100);
+    }
 
     #[test]
     fn valleys_do_not_depend_on_who_asked_before() {

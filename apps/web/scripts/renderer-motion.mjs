@@ -11,7 +11,7 @@ import {replayIndex} from './renderer-report.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { flightCapture } from './flight-capture.mjs'
 import { compareDepth, depthReader, depthSummary } from './flight-depth.mjs'
-import { course, onCourse, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
+import { course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
 import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
@@ -59,11 +59,11 @@ const W=256,H=144
 
 function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
-  let clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
+  let preflight,frameBeganMs,clock,pose,leg,travelled=0,prev,prev2,last,origin,corridor,at=-1,quiet=0,started=false
   const image=document.createElement('canvas')
   image.width=W;image.height=H
   const screen=image.getContext('2d',{willReadFrequently:true,alpha:false})
-  const sheets=[]
+  const sheets=[],encodes=[]
   const atlas=document.createElement('canvas')
   atlas.width=W*8;atlas.height=H*8
   const contact=atlas.getContext('2d',{alpha:false})
@@ -77,11 +77,44 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     losses.push({ms:performance.now(),frame:held?.frame??null,message:e.statusMessage})
   },true)
   function saveSheet(){
-    sheets.push(atlas.toDataURL('image/jpeg',.925))
+    // Snapshot the atlas before clearing. Synchronous whole-sheet JPEG
+    // compression would manufacture a stall on every 64th picture.
+    const slot = encodes.length
+    encodes.push(new Promise(resolve=>{
+      atlas.toBlob(blob=>{
+        if (!blob) return resolve('Could not encode atlas '+slot)
+        const reader = new FileReader()
+        reader.onerror=()=>resolve('Could not read atlas '+slot)
+        reader.onload=()=>{sheets[slot]=reader.result;resolve()}
+        reader.readAsDataURL(blob)
+      },'image/jpeg',.925)
+    }))
     contact.clearRect(0,0,W*8,H*8)
   }
+  const previous=document.createElement('canvas')
+  previous.width=W;previous.height=H
+  const small=previous.getContext('2d',{alpha:false,willReadFrequently:true})
+  function jpeg(item){
+    small.putImageData(new ImageData(item.rgb,W,H),0,0)
+    return previous.toDataURL('image/jpeg',.96)
+  }
   window.__beforeFlightFrame=(sample,{radius,spin,directionOn,vectorOn,offsetOn,sounding,soundingAt,readers})=>{
-    if(!started||at>=path.length-1)return
+    // Include the CPU work that built this exact picture. A short queue
+    // delay alone cannot certify a long-running frame.
+    frameBeganMs=performance.now()
+    // A city has hundreds of thousands of possible obstacles. Run the
+    // diagnostic envelope scan once behind the initial cover. Its elapsed
+    // time stays in startup. Never give its results to the game scheduler.
+    if(!started){
+      if(!preflight&&sounding?.site&&readers&&Object.values(readers).every(x=>typeof x==='function')){
+        const offset=offsetOn(sample.setup.place,sample.craft.state)
+        const begin=performance.now()
+        const route=forecast(path,offset,sounding.site,readers)
+        preflight={site:sounding.site,offset,route,ms:performance.now()-begin}
+      }
+      return
+    }
+    if(at>=path.length-1)return
     if(!origin){
       const place=sample.setup.place
       origin={sample,time:sample.craft.state.time_s,place,offset:offsetOn(place,sample.craft.state),altitude:sample.craft.altitude_m}
@@ -93,9 +126,12 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
         if(sounding.site){
           if(readers&&Object.values(readers).every(x=>typeof x==='function')){
             const start=performance.now()
-            corridor=forecast(path,origin.offset,sounding.site,readers)
+            const same=preflight?.site===sounding.site&&preflight.offset.every((v,i)=>v===origin.offset[i])
+            corridor=same?preflight.route:forecast(path,origin.offset,sounding.site,readers)
             Object.assign(audit,{status:'checked',accounted:obstacles==='avoid',radius:corridor.radius,
-              crossed:corridor.crossed,forecastMs:performance.now()-start})
+              crossed:corridor.crossed,forecastMs:same?preflight.ms:performance.now()-start,
+              forecastDuringStartup:!!same})
+            preflight=undefined
           }else audit.status='missing fixture readers'
         }
         path=fit(path,survey,origin.altitude,speed,margin,audit.accounted?corridor.roofs:undefined)
@@ -173,8 +209,9 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
     const limit=Math.min(512,8/(6*(f.detailGrain||6*Math.tan(camera.fov*.5)/canvas.height)))
     const required=tiles?.metres!==undefined&&ground.length&&Number.isFinite(ground[0])
       ?height<limit/2?2:height<limit?4:height<1.9*1024?8:0:0
-    const r={frame:frames.length,at,ms:now,t:f.t,sim:pose?.seconds??null,alt:elev,low,focus,ground,clearance,
+    const r={frame:frames.length,at,ms:now,frameBeganMs,t:f.t,sim:pose?.seconds??null,alt:elev,low,focus,ground,clearance,
       metresTravelled:travelled,lighting:!!lumen.web.usable&&canvas.dataset.shadows==='ready',
+      lightComplete:lumen.web.complete,lightReady:lumen.web.ready,
       revision:lumen.web.revision,staticRevision:lumen.web.staticRevision,
       cameraHeight:f.viewHeight-(ground[0]??0),fov:camera.fov,output:canvas.height,
       sun:lumen.frame.sunward.asArray(),sunTiles:lumen.sunTile,site:!!lumen.frame.site,preparingSite:!!lumen.frame.incoming,
@@ -185,7 +222,7 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
       width:lumen.targets?.w,tiles,mesh:f.scene.meshes.length,draws:f.scene.getEngine()._drawCalls?.current,
       rays:lumen.web.triangles,shadow:lumen.mapped,cloud:scene?.weather?.cloud,eye:camera.globalPosition.asArray(),
       view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m)}
-    if(at>=0&&(submitted?.r.at??-1)<0&&corridor)r.obstacleForecastMs=telemetry.obstacles.forecastMs
+    if(at>=0&&(submitted?.r.at??-1)<0&&corridor&&!telemetry.obstacles.forecastDuringStartup)r.obstacleForecastMs=telemetry.obstacles.forecastMs
     const roof=corridor?.segments[leg]
     if(Number.isFinite(roof)){
       r.obstacleRoof=roof
@@ -221,7 +258,11 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
       const end=count=>{
         if(count!==frames.length)telemetry.captureError='Missing pictures in flight sequence'
         if(film&&frames.length%64)saveSheet()
-        telemetry.done=true
+        Promise.all(encodes).then(results=>{
+          const error=results.find(Boolean)
+          if(error)telemetry.captureError=error
+          telemetry.done=true
+        })
       }
       if(recorder)recorder.finish(end)
       else end(frames.length)
@@ -305,13 +346,15 @@ function record({path,plates,warm,W,H,score,dropped,fit,advance,realtime,pixels,
         const where=stills.findIndex(a=>Math.abs(a.frame-r.frame)<4)
         if(where===-1||rank>stills[where].rank){
           if(where>=0)stills.splice(where,1)
-          stills.push({frame:r.frame,rank,reasons,before:prev.png,during:image.toDataURL('image/jpeg',.96)})
+          stills.push({frame:r.frame,rank,reasons,before:jpeg(prev),during:image.toDataURL('image/jpeg',.96)})
           stills.sort((a,b)=>b.rank-a.rank)
           stills.length=Math.min(10,stills.length)
         }
       }
     }
-    if(pixels)snap.png=image.toDataURL('image/jpeg',.96)
+    // Keep the previous colour view until the next score is known.
+    // The recorder reuses its buffer immediately after this callback.
+    if(pixels)snap.rgb=data.slice()
     prev2=prev;prev=snap;last={probes:anchors,r}
   }
 }
@@ -371,7 +414,7 @@ async function flight(site,n){
     const failures=['coverage lost','black block','one-frame flash','terrain intersection','terrain displacement','isolated dark pixels']
     const audit=summary.obstacles
     const unsafe=obstacles==='avoid'&&(audit?.shortfall||audit?.status?.startsWith('missing'))
-    if(o.strict&&(!stats||stats.incomplete||realtime&&buffered&&depth&&stats.audit?.share!==1))process.exitCode=1
+    if(o.strict&&!meetsFlightTarget(stats,realtime))process.exitCode=1
     if(unsafe||errors.length||failures.some(name=>summary.events[name]))process.exitCode=1
   }finally{await page.close()}
 }

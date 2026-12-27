@@ -2,7 +2,8 @@ import { chartPalette, type TerrainPalette } from './terrainPalette.ts'
 import { clamp } from '../simulation/frames.ts'
 import { elevation, soundingAt, type Elevations, type Sounding } from '../simulation/relief.ts'
 import type { Triple } from '../simulation/schema.ts'
-import { obstacleAt, structures } from '../simulation/sites.ts'
+import { obstacleAt, structures, type SitePlan } from '../simulation/sites.ts'
+import { capitalBoxes } from '../urban/chart.ts'
 import { divisions, maxRange, type Metric } from '../maneuver/lens.ts'
 
 export type Survey = Metric & {
@@ -39,7 +40,30 @@ export function unproject(view: Survey, x: number, y: number, depth: number): Tr
 }
 
 type Vertex = { x: number; y: number; d: number; h: number; inside: boolean }
-type Face = 'terrain' | 'sea' | 'deck' | 'roof' | 'wall'
+type Face = 'terrain' | 'sea' | 'deck'
+
+// City addresses have range-dependent silhouettes, but a port's central
+// facilities and outlying stations never change. Keep the two static runs
+// on the same sides of the capital in the depth pass as in structures().
+function envelopes(plan: SitePlan) {
+  const values: number[] = []
+  for (const { base, block: [x, z, u, v, h] } of structures(plan))
+    values.push(x, z, base, base + h, u, v)
+  return Float64Array.from(values)
+}
+const returns = new WeakMap<SitePlan, { before: Float64Array; after: Float64Array }>()
+function echoes(plan: SitePlan) {
+  const cached = returns.get(plan)
+  if (cached) return cached
+  const { version, theme, base, central, districts, halls } = plan
+  const center: SitePlan = { version, theme, base, central: [], districts: [], roads: [] }
+  const result = {
+    before: envelopes({ ...center, central, districts, halls }),
+    after: envelopes({ ...plan, ...center, services: undefined, halls: undefined, capital: undefined }),
+  }
+  returns.set(plan, result)
+  return result
+}
 
 // Reject complete tiles in world space before projecting vertices. The
 // incoming survey buffers are immutable, so compute height bounds once.
@@ -108,6 +132,8 @@ export function renderSurvey(
   } = view
   const c = Math.cos(view.az),
     s = Math.sin(view.az)
+  const absC = Math.abs(c),
+    absS = Math.abs(s)
   const rise = Math.sin(view.el),
     down = Math.cos(view.el)
   const sea = map.sea ?? -Infinity
@@ -149,17 +175,70 @@ export function renderSurvey(
     return
   }
 
-  function project(east: number, h: number, south: number): Vertex {
+  const vertex = (): Vertex => ({ x: 0, y: 0, d: 0, h: 0, inside: false })
+  function project(east: number, h: number, south: number, out: Vertex) {
     const x = east - cx,
       y = h - cy,
       z = south - cz
     const forward = s * x + c * z
-    return {
-      x: view.x + factor * (c * x - s * z),
-      y: view.y + factor * (rise * forward - down * y),
-      d: down * forward + rise * y,
-      h,
-      inside: (east - sx) ** 2 + (south - sz) ** 2 < 0.88 * radiusSquared,
+    out.x = view.x + factor * (c * x - s * z)
+    out.y = view.y + factor * (rise * forward - down * y)
+    out.d = down * forward + rise * y
+    out.h = h
+    out.inside = (east - sx) ** 2 + (south - sz) ** 2 < 0.88 * radiusSquared
+  }
+
+  // The same half-open spans and depth interpolation as terrain. Roofs and
+  // walls never carry contours or a survey cut, so keep their many tiny
+  // triangles out of the slope and coastline calculations.
+  function structure(a: Vertex, b: Vertex, q: Vertex, color: TerrainPalette['wall']) {
+    if ((a.x < 0 && b.x < 0 && q.x < 0) || (a.x > width && b.x > width && q.x > width)) return
+    const first = Math.max(0, Math.ceil(Math.min(a.y, b.y, q.y) - 0.5))
+    const end = Math.min(height, Math.ceil(Math.max(a.y, b.y, q.y) - 0.5))
+    if (first >= end) return
+    const ax = b.x - a.x,
+      ay = b.y - a.y,
+      bx = q.x - a.x,
+      by = q.y - a.y
+    const area = ax * by - bx * ay
+    if (Math.abs(area) < 0.00001) return
+    const ddx = ((b.d - a.d) * by - (q.d - a.d) * ay) / area
+    const ddy = ((q.d - a.d) * ax - (b.d - a.d) * bx) / area
+    const dx = ax / ay,
+      ex = bx / by,
+      fx = (q.x - b.x) / (q.y - b.y)
+    const inside = a.inside && b.inside && q.inside
+    const lightStep = (0.42 * ddx) / extent
+    for (let row = first; row < end; row++) {
+      const y = row + 0.5
+      const ab = a.y > y !== b.y > y,
+        aq = a.y > y !== q.y > y
+      const x1 = ab ? a.x + dx * (y - a.y) : b.x + fx * (y - b.y)
+      const x2 = aq ? a.x + ex * (y - a.y) : b.x + fx * (y - b.y)
+      const start = Math.max(0, Math.ceil(Math.min(x1, x2) - 0.5))
+      const stop = Math.min(width, Math.ceil(Math.max(x1, x2) - 0.5))
+      if (start >= stop) continue
+      const v = (y - view.y) * metres
+      let d = a.d + ddy * (y - a.y) + ddx * (start + 0.5 - a.x)
+      let fade = 0.8 + (0.42 * d) / extent
+      for (let x = start, k = start + row * width; x < stop; x++, k++, d += ddx, fade += lightStep) {
+        if (d <= depth[k]) continue
+        let alpha = 202
+        if (!inside) {
+          const u = (x + 0.5 - view.x) * metres,
+            along = rise * v + down * d
+          const range = (u + shiftX) ** 2 + (along + shiftZ) ** 2
+          if (range > radiusSquared) continue
+          alpha *= clamp(9 * (1 - range / radiusSquared))
+        }
+        const light = 0.55 + 0.45 * clamp(fade)
+        depth[k] = d
+        const j = 4 * k
+        image[j] = color[0] * light
+        image[j + 1] = color[1] * light
+        image[j + 2] = color[2] * light
+        image[j + 3] = alpha
+      }
     }
   }
   let cut: Elevations | undefined
@@ -187,15 +266,7 @@ export function renderSurvey(
     // Green is a slope hint, not clearance. Avoid suggesting landing sites
     // on water, rooftops or the coarse regional survey.
     const flat = land ? surveyed * clamp((0.15 - grade) * 14) : 0
-    const base = wet
-      ? colors.water
-      : face === 'wall'
-        ? colors.wall
-        : face === 'deck'
-          ? colors.deck
-          : face === 'roof'
-            ? colors.rooftop
-            : colors.shadow
+    const base = wet ? colors.water : face === 'deck' ? colors.deck : colors.shadow
     const lit = land ? clamp(0.42 + 0.58 * light) * (1 - flat) : 0
     const red = base[0] + (colors.sunlit[0] - base[0]) * lit + (colors.gentle[0] - base[0]) * flat
     const green = base[1] + (colors.sunlit[1] - base[1]) * lit + (colors.gentle[1] - base[1]) * flat
@@ -207,7 +278,9 @@ export function renderSurvey(
       south = cut?.south
     const inside = a.inside && b.inside && q.inside
     const constant = slope < 0.000001
-    const local = !east && !south && inside && constant && (wet || face === 'deck' || land)
+    const local = !cut && inside && constant
+    const coast = sea > -Infinity && land && slope > 0.000001
+    const contours = land && slope > 0.000001 && (major > 0 || minor > 0)
     const lightStep = (0.42 * ddx) / extent
     for (let row = first; row < end; row++) {
       // Half-open intersections make the shared diagonal cover each
@@ -219,6 +292,7 @@ export function renderSurvey(
       const x2 = aq ? a.x + ex * (y - a.y) : b.x + fx * (y - b.y)
       const start = Math.max(0, Math.ceil(Math.min(x1, x2) - 0.5))
       const stop = Math.min(width, Math.ceil(Math.max(x1, x2) - 0.5))
+      if (start >= stop) continue
       const v = (y - view.y) * metres,
         heightAtZero = cy - down * v
       let d = a.d + ddy * (y - a.y) + ddx * (start + 0.5 - a.x)
@@ -243,33 +317,40 @@ export function renderSurvey(
       let fade = 0.8 + (0.42 * d) / extent
       for (let x = start, k = start + row * width; x < stop; x++, k++, d += ddx, fade += lightStep) {
         if (d <= depth[k]) continue
-        const u = (x + 0.5 - view.x) * metres,
-          along = rise * v + down * d
-        const range = inside ? 0 : (u + shiftX) ** 2 + (along + shiftZ) ** 2
-        if (range > radiusSquared) continue
-        if (east && south) {
-          const e = cx + c * u + s * along,
-            z = cz - s * u + c * along
-          if (
-            e >= east[0] &&
-            e <= east[east.length - 1] &&
-            z >= south[0] &&
-            z <= south[south.length - 1]
-          )
-            continue
+        let taper = 1
+        if (!inside || cut) {
+          const u = (x + 0.5 - view.x) * metres,
+            along = rise * v + down * d
+          if (!inside) {
+            const range = (u + shiftX) ** 2 + (along + shiftZ) ** 2
+            if (range > radiusSquared) continue
+            taper = clamp(9 * (1 - range / radiusSquared))
+          }
+          if (east && south) {
+            const e = cx + c * u + s * along,
+              z = cz - s * u + c * along
+            if (
+              e >= east[0] &&
+              e <= east[east.length - 1] &&
+              z >= south[0] &&
+              z <= south[south.length - 1]
+            )
+              continue
+          }
         }
-        const h = heightAtZero + rise * d
         let ink = 0
-        if (land && slope > 0.000001) {
-          const n = h / interval,
-            closest = Math.round(n),
-            bold = closest % 5 === 0
-          const away = Math.abs(n - closest) * spacing
-          ink = bold ? major * clamp(1.26 - away) : minor * 0.73 * clamp(0.99 - away)
-          if (sea > -Infinity) ink = Math.max(ink, clamp(1.45 - Math.abs(h - sea) / slope))
+        if (contours || coast) {
+          const h = heightAtZero + rise * d
+          if (contours) {
+            const n = h / interval,
+              closest = Math.round(n)
+            const away = Math.abs(n - closest) * spacing
+            if (away < 1.26)
+              ink = closest % 5 === 0 ? major * clamp(1.26 - away) : minor * 0.73 * clamp(0.99 - away)
+          }
+          if (coast) ink = Math.max(ink, clamp(1.45 - Math.abs(h - sea) / slope))
         }
         const light = 0.55 + 0.45 * clamp(fade)
-        const taper = clamp(9 * (1 - range / radiusSquared))
         depth[k] = d
         const j = 4 * k
         image[j] = (red + (rLine - red) * ink) * light
@@ -315,6 +396,9 @@ export function renderSurvey(
         source === map.regional ? 0 : clamp((200 - Math.max(Math.abs(dx), Math.abs(dz))) / 110),
       )
     }
+    // Keep the preceding strip only until both triangles of the next
+    // strip have read its corners.
+    const lines = [Array.from({ length: block + 1 }, vertex), Array.from({ length: block + 1 }, vertex)]
     let k = 0
     for (const group of rows) {
       const z0 = south[group[0]],
@@ -328,12 +412,16 @@ export function renderSurvey(
           x1 = east[cols[cols.length - 1]]
         const u = (x1 - x0) * 0.5,
           x = x0 + u - cx
-        if (Math.abs(x + cx - sx) > radius + u || Math.abs(z + cz - sz) > radius + v) continue
+        // Clamp the observer to the nearest point in this axis-aligned
+        // block. Reject whole corners of the square outside the scan.
+        const ex = Math.max(0, Math.abs(x + cx - sx) - u)
+        const ez = Math.max(0, Math.abs(z + cz - sz) - v)
+        if (ex * ex + ez * ez > (radius + 1) ** 2) continue
         const left = view.x + factor * (c * x - s * z)
-        const half = factor * (Math.abs(c) * u + Math.abs(s) * v)
+        const half = factor * (absC * u + absS * v)
         if (left < -half || left > width + half) continue
         const top = view.y + factor * (rise * (s * x + c * z) - down * ((low + high) * 0.5 - cy))
-        const pad = factor * (rise * (Math.abs(s) * u + Math.abs(c) * v) + down * (high - low) * 0.5)
+        const pad = factor * (rise * (absS * u + absC * v) + down * (high - low) * 0.5)
         if (top < -pad - 2 || top > height + pad + 2) continue
         cut = undefined
         if (finer) {
@@ -346,18 +434,25 @@ export function renderSurvey(
         for (let j = 0; j < group.length; j++) {
           const row = group[j],
             z = south[row]
-          const line = cols.map((i) => {
+          const line = lines[j & 1]
+          for (let jx = 0; jx < cols.length; jx++) {
+            const i = cols[jx]
             const h = vertices[4 * (i + east.length * row)]
-            return project(east[i], map.range ? Math.max(0, h) : h, z)
-          })
+            project(east[i], map.range ? Math.max(0, h) : h, z, line[jx])
+          }
           if (previous) {
             const dz = z - south[group[j - 1]]
-            for (let i = 1; i < line.length; i++) {
+            for (let i = 1; i < cols.length; i++) {
               const a = previous[i - 1],
                 b = previous[i],
                 q = line[i - 1],
                 r = line[i]
               const dx = east[cols[i]] - east[cols[i - 1]]
+              if (!a.inside && !r.inside) {
+                const nearX = Math.max(0, east[cols[i - 1]] - sx, sx - east[cols[i]])
+                const nearZ = Math.max(0, south[group[j - 1]] - sz, sz - z)
+                if (nearX * nearX + nearZ * nearZ > (radius + 1) ** 2) continue
+              }
               soil(a, b, q, dx, dz)
               soil(r, q, b, -dx, -dz)
             }
@@ -372,6 +467,8 @@ export function renderSurvey(
   if (map.detail) layer(map.detail)
   cut = undefined
 
+  const roof = Array.from({ length: 8 }, vertex),
+    feet = Array.from({ length: 8 }, vertex)
   function slab(
     x: number,
     z: number,
@@ -380,38 +477,77 @@ export function renderSurvey(
     u: number,
     v: number,
     bevel: number,
-    face: Face,
+    face: 'sea' | 'deck' | 'roof',
     cos = 1,
     sin = 0,
   ) {
     if (Math.abs(x - sx) > radius + u + v || Math.abs(z - sz) > radius + v + u) return
-    const outline = bevel
-      ? [
-          [-u + bevel, -v],
-          [u - bevel, -v],
-          [u, -v + bevel],
-          [u, v - bevel],
-          [u - bevel, v],
-          [-u + bevel, v],
-          [-u, v - bevel],
-          [-u, -v + bevel],
-        ]
-      : [
-          [-u, -v],
-          [u, -v],
-          [u, v],
-          [-u, v],
-        ]
-    const corners = (height: number) =>
-      outline.map(([i, j]) => project(x + i * cos + j * sin, height, z + j * cos - i * sin))
-    const roof = corners(top)
-    for (let i = 1; i + 1 < roof.length; i++) triangle(roof[0], roof[i], roof[i + 1], face)
+    if (!bevel && cos === 1 && sin === 0 && face === 'roof') {
+      // A narrow return can fall entirely between two pixel centres.
+      // Leave a small rounding margin on both sides of the interval.
+      const middle = view.x + factor * (c * (x - cx) - s * (z - cz))
+      const half = factor * (absC * u + absS * v) + 1e-6
+      const start = Math.max(0, Math.ceil(middle - half - 0.5))
+      if (start >= width || start + 0.5 > middle + half) return
+      const dx = Math.max(0, Math.abs(x - sx) - u)
+      const dz = Math.max(0, Math.abs(z - sz) - v)
+      if (dx * dx + dz * dz > (radius + 1) ** 2) return
+      const vertical =
+        view.y + factor * (rise * (s * (x - cx) + c * (z - cz)) - down * ((top + base) * 0.5 - cy))
+      const pad =
+        factor * (Math.abs(rise) * (absS * u + absC * v) + Math.abs(down * (top - base)) * 0.5) + 1e-6
+      const first = Math.max(0, Math.ceil(vertical - pad - 0.5))
+      if (first >= height || first + 0.5 > vertical + pad) return
+    }
+    // Reuse the same corners for the thousands of rectangular returns
+    // a fast approach brings into view. A bevel adds a vertex on each side.
+    const count = bevel ? 8 : 4
+    function corner(k: number, i: number, j: number) {
+      const east = x + i * cos + j * sin,
+        south = z + j * cos - i * sin
+      const dx = east - cx,
+        dz = south - cz
+      const forward = s * dx + c * dz
+      const upper = roof[k],
+        lower = feet[k]
+      upper.x = lower.x = view.x + factor * (c * dx - s * dz)
+      upper.inside = lower.inside = (east - sx) ** 2 + (south - sz) ** 2 < 0.88 * radiusSquared
+      upper.y = view.y + factor * (rise * forward - down * (top - cy))
+      upper.d = down * forward + rise * (top - cy)
+      if (top !== base) {
+        lower.y = view.y + factor * (rise * forward - down * (base - cy))
+        lower.d = down * forward + rise * (base - cy)
+      }
+    }
+    if (bevel) {
+      corner(0, -u + bevel, -v)
+      corner(1, u - bevel, -v)
+      corner(2, u, -v + bevel)
+      corner(3, u, v - bevel)
+      corner(4, u - bevel, v)
+      corner(5, -u + bevel, v)
+      corner(6, -u, v - bevel)
+      corner(7, -u, -v + bevel)
+    } else {
+      corner(0, -u, -v)
+      corner(1, u, -v)
+      corner(2, u, v)
+      corner(3, -u, v)
+    }
+    for (let i = 1; i + 1 < count; i++) {
+      if (face === 'roof') structure(roof[0], roof[i], roof[i + 1], colors.rooftop)
+      else triangle(roof[0], roof[i], roof[i + 1], face)
+    }
     if (top === base) return
-    const feet = corners(base)
-    for (let i = 0; i < roof.length; i++) {
-      const j = (i + 1) % roof.length
-      triangle(feet[i], feet[j], roof[i], 'wall')
-      triangle(roof[i], feet[j], roof[j], 'wall')
+    for (let i = 0; i < count; i++) {
+      const j = (i + 1) % count
+      // A vertical edge projects to a single x. Both triangles of this
+      // wall therefore span the very same columns.
+      const left = roof[i].x,
+        right = roof[j].x
+      if (Math.ceil(Math.min(left, right) - 0.500001) + 0.5 > Math.max(left, right) + 1e-6) continue
+      structure(feet[i], feet[j], roof[i], colors.wall)
+      structure(roof[i], feet[j], roof[j], colors.wall)
     }
   }
   if (map.sea !== undefined) slab(sx, sz, sea, sea, radius, radius, 0, 'sea')
@@ -422,10 +558,23 @@ export function renderSurvey(
     // envelope would incorrectly block a landing beside a diagonal cart.
     for (const [x, z, u, v, y, h, cos, sin] of map.site.services ?? [])
       slab(x, z, map.site.base + y, map.site.base + y + h, u, v, 0, 'roof', cos, sin)
-    for (const {
-      base,
-      block: [x, z, u, v, h],
-    } of structures({ ...map.site, services: undefined },{x:sx,z:sz,radius}))
-      slab(x, z, base, base + h, u, v, 0, 'roof')
+    function fixed(rows: Float64Array) {
+      for (let k = 0; k < rows.length; k += 6)
+        slab(rows[k], rows[k + 1], rows[k + 2], rows[k + 3], rows[k + 4], rows[k + 5], 0, 'roof')
+    }
+    const { before, after } = echoes(map.site)
+    fixed(before)
+    if (map.site.capital) {
+      for (const { box } of capitalBoxes(map.site.capital, false, { x: sx, z: sz, radius })) {
+        // Identical axis-aligned envelope to structures(), kept between
+        // the district halls and the outlying station lots.
+        const c = Math.abs(box[6]),
+          s = Math.abs(box[7])
+        const u = c * box[2] + s * box[3],
+          v = s * box[2] + c * box[3]
+        slab(box[0], box[1], box[4], box[4] + box[5], u, v, 0, 'roof')
+      }
+    }
+    fixed(after)
   }
 }

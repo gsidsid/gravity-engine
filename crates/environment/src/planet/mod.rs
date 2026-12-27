@@ -38,7 +38,7 @@ pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
     Basins, Brine, Cold, Crust, Dunes, Faults, Glaciers, History, Hues, Ice, Impacts, Lands, Lanes,
-    Magma, Memo, Nature, Renewed, Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes,
+    Lie, Magma, Memo, Nature, Renewed, Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes,
     brightness,
 };
 use landform::{HIGH_M, Land};
@@ -355,6 +355,14 @@ impl Terrain {
     }
 }
 
+// A coarse tile and each of its children share exact directions. Keep those
+// apart from the nearby lattice, with the same bound for both sets together.
+#[derive(Clone, Copy, Eq, PartialEq, Hash)]
+enum ShorePoint {
+    Corner([i64; 3], u64),
+    Exact([u64; 3], u64),
+}
+
 #[derive(Clone)]
 pub struct Planet {
     spec: Definition,
@@ -365,6 +373,7 @@ pub struct Planet {
     kept: Kept,
     /// Dusty ground by region, for the weather.
     loose: Known<[i64; 3], [f64; 2]>,
+    lies: Known<ShorePoint, Lie>,
     /// Biomes, or the odds that a climate gives, where storms were born.
     births: Known<[u64; 3], Biome>,
     odds: Known<[u64; 3], Option<storm::Odds>>,
@@ -514,6 +523,7 @@ impl Definition {
             kept: Kept::default(),
             benches: None,
             loose: Known::default(),
+            lies: Known::default(),
             births: Known::default(),
             odds: Known::default(),
             broad: Known::default(),
@@ -522,6 +532,15 @@ impl Definition {
             roads,
         })
     }
+}
+
+/// How a coast is used by the query. Only coverage samples can trade a
+/// fraction of a texel for a wider footprint at the tide line.
+#[derive(Clone, Copy, PartialEq)]
+enum ShoreRead {
+    Surface,
+    Coverage,
+    Full,
 }
 
 impl Planet {
@@ -554,6 +573,20 @@ impl Planet {
         Ok(self.sample(up, spacing_m, memo))
     }
 
+    /// A subpixel contributes colour, ice and a fraction of land to one
+    /// chart texel. The centre is still surveyed by view for depth and slope.
+    pub fn chart_coverage(
+        &self,
+        direction: Vec3,
+        spacing_m: f64,
+        memo: &mut Memo,
+    ) -> Result<Surface, String> {
+        let up = self.view_direction(direction, spacing_m, memo)?;
+        Ok(self
+            .classify_section(up, spacing_m, memo, ShoreRead::Coverage)
+            .0)
+    }
+
     /// The exact elevation returned by `view`, without constructing the
     /// vegetation, soil, biome or atmospheric properties of that surface.
     pub fn view_height(
@@ -564,6 +597,19 @@ impl Planet {
     ) -> Result<f64, String> {
         let up = self.view_direction(direction, spacing_m, memo)?;
         Ok(self.sample_height(up, spacing_m, memo))
+    }
+
+    /// Choose permanent street grades and earthworks on the original shore.
+    /// A wide survey still filters the terrain at its own spacing, but the
+    /// width of a cliff is measured even beyond the flight mesh's reach.
+    pub fn planning_height(
+        &self,
+        direction: Vec3,
+        spacing_m: f64,
+        memo: &mut Memo,
+    ) -> Result<f64, String> {
+        let up = self.view_direction(direction, spacing_m, memo)?;
+        Ok(self.elevation(up, spacing_m, memo, ShoreRead::Full))
     }
 
     fn view_direction(
@@ -732,6 +778,11 @@ impl Planet {
         }
         sum + 0.4 * n.dot(&Vec3::from(of.lean))
     }
+    /// How far a dry sky lets old mountains wear down to a plain, by the warmth and
+    /// the rain beyond what the air takes back.
+    fn worn(plain_k: f64, spare: f64) -> f64 {
+        (1. - fade((spare + 0.2) / 0.2)) * fade((plain_k - 277.) / 8.)
+    }
     fn warp(&self, n: Vec3) -> Vec3 {
         let (wet, land) = (&self.moisture, &self.land);
         let p = n * (self.spec.radius_m / self.spec.range_m);
@@ -800,14 +851,16 @@ impl Planet {
 
     /// Water that falls here, before the shape of the land moves it.
     fn rain(&self, n: Vec3, w: Vec3) -> f64 {
+        self.places.moist(n, self.natural_rain(n, w))
+    }
+    fn natural_rain(&self, n: Vec3, w: Vec3) -> f64 {
         let (d, wet) = (&self.spec, &self.moisture);
-        let natural = match d.globe {
+        match d.globe {
             Some(g) => {
                 self.brought(g, n) + 0.05 * noise(wet, n * 23.) + 0.05 * noise(wet, w * 0.34)
             }
             None => d.climate.humidity + 0.29 * noise(wet, n * 4.79) + 0.21 * noise(wet, w * 0.34),
-        };
-        self.places.moist(n, natural)
+        }
     }
 
     /// What the wind brings to a place. It changes over whole regions, so it
@@ -997,16 +1050,113 @@ impl Planet {
         }
     }
 
+    /// How the coast lies around a place. It changes slowly, so near by it is
+    /// worked out on a lattice, once for each corner.
+    fn lie(
+        &self,
+        land: &Land,
+        memo: &mut Memo,
+        field: Vec3,
+        [spacing, support]: [f64; 2],
+        section: f64,
+        slope: f64,
+    ) -> Lie {
+        const STEP: f64 = 2. * Lie::COARSE_M;
+        let direct = spacing > 0.5 * STEP;
+        // Drainage further limits the scale at which the five heights are
+        // read. A contact mesh and a distant view can have different limits.
+        let seen = memo.seen_m().min(support).to_bits();
+        let mut look = |at: Vec3| {
+            let n = at.normalize();
+            let away = if n.z.abs() < 0.9 {
+                Vec3::z()
+            } else {
+                Vec3::x()
+            };
+            let e = n.cross(&away).normalize();
+            let u = n.cross(&e);
+            let to = |t: Vec3| -> [f64; 3] {
+                ((n * land.radius_m + t).normalize() * land.radius_m).into()
+            };
+            let centre = to(Vec3::zeros());
+            let here = (land.plain)(centre);
+            let rise = |t: Vec3| (land.plain)(to(t * 400.)) - here;
+            let mut lie = Lie {
+                fall: rise(e).hypot(rise(u)) / 400.,
+                ..Lie::default()
+            };
+            if section == 0. {
+                lie.steep = slope;
+                return lie;
+            }
+            // The heights around tell a spur from a bend. What the land knows of
+            // its crests and beds changes at once from one valley to the next,
+            // and heights do not. Dunes and beds of rock play no part.
+            let mut high = |at, plain: f64| {
+                // Kept for whoever comes next, so nothing may come from the place
+                // that asked first.
+                let there = Land {
+                    dry: (land.dry_at)(at),
+                    ..*land
+                };
+                plain + there.ground(memo, at, plain, [0., 0.], support).height.v
+            };
+            let around = [e, -e, u, -u].map(|t| {
+                let at = to(t * Lie::REACH_M);
+                high(at, (land.plain)(at))
+            });
+            lie.measure(around, direct, || high(centre, here));
+            lie
+        };
+        if direct {
+            // Only a whole cross-section belongs to this point. The ground
+            // slope and the section visible depend on the caller's spacing.
+            if section == 0. {
+                return look(field);
+            }
+            let point = std::array::from_fn(|i| field[i].to_bits());
+            let mut lie = self.lies.at(ShorePoint::Exact(point, seen), || look(field));
+            if section < 1. {
+                lie.steep = lie.steep * section + slope * (1. - section);
+                lie.crest *= section;
+            }
+            return lie;
+        }
+        let at = field / STEP;
+        let low = at.map(f64::floor);
+        let part = (at - low).map(fade);
+        let mut mean = Lie::default();
+        for k in 0..8 {
+            let side = Vec3::new(f64::from(k & 1), f64::from(k >> 1 & 1), f64::from(k >> 2));
+            let share: f64 = (0..3)
+                .map(|i| if side[i] > 0. { part[i] } else { 1. - part[i] })
+                .product();
+            if share > 0. {
+                let corner = low + side;
+                let key = std::array::from_fn(|i| corner[i] as i64);
+                let at = self
+                    .lies
+                    .at(ShorePoint::Corner(key, seen), || look(corner * STEP));
+                mean.add(at, share);
+            }
+        }
+        mean
+    }
+
     /// Land shaped by water, impacts and time. See `landform`.
+    #[allow(clippy::too_many_arguments)]
     fn eroded(
         &self,
         n: Vec3,
-        [base, shelf, swell]: [f64; 3],
+        (base, shelf, fire): (f64, f64, Fire),
         shape: Shape,
-        [open, bedded, arid, spare, sheet, dry]: [f64; 6],
+        mix @ [open, bedded, arid, spare, sheet, dry]: [f64; 6],
+        sampled: Option<landform::Ground>,
         spacing: f64,
         memo: &mut Memo,
+        reading: ShoreRead,
     ) -> Terrain {
+        let full = reading == ShoreRead::Full;
         let d = &self.spec;
         let land = Land {
             seed: d.seed,
@@ -1017,6 +1167,14 @@ impl Planet {
             globe: d.globe,
             places: &self.places,
             dry,
+            dry_at: &|at| {
+                let n = Vec3::from(at) / d.radius_m;
+                let plain_k = self.natural_k(n);
+                Self::worn(
+                    plain_k,
+                    self.natural_rain(n, self.warp(n)) - Globe::need(plain_k),
+                )
+            },
             // The plain at another place. Only rivers look away from here.
             plain: &|at| {
                 let n = Vec3::from(at) / d.radius_m;
@@ -1027,9 +1185,21 @@ impl Planet {
         };
         // Near the limit of the relief the ground bends towards it, so the
         // highest peak of any seed keeps its shape and is not cut flat.
-        let ground = self.footing(base, shelf, swell, shape);
+        let ground = self.footing(base, shelf, fire.swell, shape);
         let field = (n * d.radius_m).into();
-        let mut g = land.ground(memo, field, d.relief_m * ground, [open, bedded], spacing);
+        // A second look at the shore can change the waves' reach, never the
+        // rock under them. Keep the unmodified sample for that call only.
+        let rock = sampled.unwrap_or_else(|| {
+            land.ground_at(
+                memo,
+                field,
+                d.relief_m * ground,
+                [open, bedded],
+                spacing,
+                Some(fire),
+            )
+        });
+        let mut g = rock;
         let share = ground + g.height.v / d.relief_m;
         let over = (share - 0.7).max(0.) / 0.3;
         let share = share.min(0.7) + 0.3 * over / (1. + over);
@@ -1041,32 +1211,50 @@ impl Planet {
             share.max(0.)
         };
         let height = d.relief_m * share;
+        let gradient = g.height.slope();
+        // From orbit a single chart sample can span tens of kilometres. A
+        // 30 m section there would reconstruct whole drainage networks for
+        // each of its unrelated neighbours. Keep every flight-mesh section
+        // and permanent grade, then widen the support of a distant view.
+        // Internal surveys (no view spacing) always retain the original.
+        let extra = if full || shape.shores.is_none_or(|s| s.depth_m > 14.) {
+            0.
+        } else {
+            (spacing.min(memo.seen_m()) - 512.).clamp(0., d.radius_m)
+        };
+        let support = Lie::COARSE_M + extra;
+        let mut filtered = false;
         let strand = shape.shores.map(|s| match d.globe {
             Some(_) => {
                 // How the coast falls as a whole, not this side of a dune or the
                 // floor of this valley.
-                let fall = if s.reaches(height) {
-                    let here = (land.plain)(field);
-                    let away = if n.z.abs() < 0.9 {
-                        Vec3::z()
+                let lie = if s.reaches(height) {
+                    let section = if full {
+                        1.
                     } else {
-                        Vec3::x()
+                        s.section(d.seed, field, height, spacing)
                     };
-                    let e = n.cross(&away).normalize();
-                    let u = n.cross(&e);
-                    let rise = |t: Vec3| (land.plain)(((n * d.radius_m) + t * 400.).into()) - here;
-                    rise(e).hypot(rise(u)) / 400.
+                    filtered = section < 1. || extra > 0.;
+                    let slope = if height > s.level_m { gradient } else { 0. };
+                    self.lie(
+                        &land,
+                        memo,
+                        n * d.radius_m,
+                        [spacing, support],
+                        section,
+                        slope,
+                    )
                 } else {
-                    1.
+                    Lie::default()
                 };
-                s.carve(d.seed, field, height, fall)
+                s.carve(d.seed, field, height, lie)
             }
             None => s.wear(d.seed, field, height),
         });
         let height = strand.map_or(height, |s| s.height_m);
         // Loose stone and soil cannot rest above their angle of repose. Spurs
         // are swept bare a little earlier, hollows fill first.
-        let slope = if height > 0. { g.height.slope() } else { 0. };
+        let slope = if height > 0. { gradient } else { 0. };
         let slope = strand.map_or(slope, |s| slope * s.slope);
         // Water brings fine clay to the lowest ground of a dry plain and leaves
         // it there, level, when it dries. The level hardly changes over a day's
@@ -1147,6 +1335,46 @@ impl Planet {
             slope *= 1. - buried;
             // What stood in the hollows is part of the ice.
             pool = marsh::DRY_M + (pool - marsh::DRY_M) * (1. - buried);
+        }
+        // Clay, marsh and ice can raise deep ground back through the tide.
+        // Read the whole section there and wherever works will move it.
+        // The second reading cannot be filtered. The metre-scale tide band
+        // still matters on a chart: crossing it can expose the deep plain.
+        // A subpixel cannot move the bed. Far above, retain a quarter metre
+        // for its share of the tide and all four metres at the centre.
+        let tide = if reading == ShoreRead::Coverage {
+            4. - 3.75 * fade(extra / 512.)
+        } else {
+            4.
+        };
+        if filtered
+            && (shape
+                .shores
+                .is_some_and(|s| (height - s.level_m).abs() < tide)
+                || self.grades_at(n).next().is_some()
+                || self
+                    .places
+                    .at(n)
+                    .any(|(p, _)| !matches!(p.ground, None | Some(place::Shaped::Mountain { .. })))
+                || self
+                    .roads
+                    .as_ref()
+                    .is_some_and(|r| r.build(n, height).is_some())
+                || self
+                    .benches
+                    .as_ref()
+                    .is_some_and(|b| b.level(n, height).is_some()))
+        {
+            return self.eroded(
+                n,
+                (base, shelf, fire),
+                shape,
+                mix,
+                Some(rock),
+                spacing,
+                memo,
+                ShoreRead::Full,
+            );
         }
         let g = landform::Ground {
             crest: g.crest * (1. - buried),
@@ -1255,6 +1483,10 @@ impl Planet {
     /// out both roads and later bench cuts. Subsequent shoulders still
     /// blend into it.
     fn sample_height(&self, n: Vec3, spacing: f64, memo: &mut Memo) -> f64 {
+        self.elevation(n, spacing, memo, ShoreRead::Surface)
+    }
+
+    fn elevation(&self, n: Vec3, spacing: f64, memo: &mut Memo, reading: ShoreRead) -> f64 {
         let mut grades = self.grades_at(n);
         if grades.peek().is_some_and(|&(_, distance)| distance == 0.) {
             // The first blend has zero weight on the previous elevation.
@@ -1264,7 +1496,9 @@ impl Planet {
             }
             return height;
         }
-        self.survey(n, spacing, memo, grades).terrain.height
+        self.survey(n, spacing, memo, grades, reading)
+            .terrain
+            .height
     }
 
     /// Finish all elevation changes before shading or assigning vegetation.
@@ -1274,6 +1508,7 @@ impl Planet {
         spacing: f64,
         memo: &mut Memo,
         grades: impl Iterator<Item = (&'a Grade, f64)>,
+        reading: ShoreRead,
     ) -> Survey {
         let d = &self.spec;
         let land = &self.land;
@@ -1290,7 +1525,8 @@ impl Planet {
         };
         let base = self.base(shelf, w);
         let fire = self.fire(n);
-        let plain_k = self.plain_k(n);
+        let natural_k = self.natural_k(n);
+        let plain_k = self.places.kelvin(n, natural_k);
         let rain = self.rain(n, w);
         let mut t = if let Some(shape) = d.landform {
             let open = if d.air.layers.is_empty() {
@@ -1310,14 +1546,23 @@ impl Planet {
                         // Water that never thaws is ice, not a pool.
                         (rain - need - 0.12).min(0.05 * (plain_k - 273.)),
                         // A cold place set by hand gets snow, not a sheet of ice.
-                        Globe::sheet(self.natural_k(n)),
+                        Globe::sheet(natural_k),
                         // Frost breaks rock and fills the valleys of cold land.
-                        (1. - fade((rain - need + 0.2) / 0.2)) * fade((plain_k - 277.) / 8.),
+                        Self::worn(plain_k, rain - need),
                     ]
                 }
                 None => [open, 1., 0., 0., 0., 0.],
             };
-            self.eroded(n, [base, shelf, fire.swell], shape, kind, spacing, memo)
+            self.eroded(
+                n,
+                (base, shelf, fire),
+                shape,
+                kind,
+                None,
+                spacing,
+                memo,
+                reading,
+            )
         } else {
             self.ridged(w, base, shelf_gain, field, broken)
         };
@@ -1371,6 +1616,16 @@ impl Planet {
 
     /// The surface, and the biome that would be there without paving.
     fn classify(&self, n: Vec3, spacing: f64, memo: &mut Memo) -> (Surface, Biome) {
+        self.classify_section(n, spacing, memo, ShoreRead::Surface)
+    }
+
+    fn classify_section(
+        &self,
+        n: Vec3,
+        spacing: f64,
+        memo: &mut Memo,
+        reading: ShoreRead,
+    ) -> (Surface, Biome) {
         let Survey {
             terrain: t,
             site,
@@ -1382,7 +1637,7 @@ impl Planet {
             fire,
             plain_k,
             rain,
-        } = self.survey(n, spacing, memo, self.grades_at(n));
+        } = self.survey(n, spacing, memo, self.grades_at(n), reading);
         let d = &self.spec;
         let wet = &self.moisture;
         let land = &self.land;
@@ -1837,6 +2092,7 @@ mod tests {
             places: &Places::default(),
             plain: &|_| 0.,
             dry: 0.,
+            dry_at: &|_| 0.,
         };
         // A long walk over new land fills a memo past its limit.
         let mut heavy = 0;

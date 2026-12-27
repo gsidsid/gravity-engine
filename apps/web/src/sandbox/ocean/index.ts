@@ -377,6 +377,14 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const mesh = sheet(scene, root)
   const light = pipelineOf(scene),
     rays = !!light
+  // A sea can leave the frustum or the chart for many kilometres.
+  // Keep a disabled sheet from wetting the next mountain or hangar.
+  function dry() {
+    if (light) light.frame.weather.tide = [0, 0]
+  }
+  if (light) root.onEnabledStateChangedObservable.add((enabled) => {
+    if (!enabled) dry()
+  })
   const water = new ShaderMaterial(
     'Swell and whitecaps',
     scene,
@@ -419,6 +427,10 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       ],
     },
   )
+  // A linked shader can still compile its first Metal pipeline on draw.
+  // Track the sheet itself, so worker progress cannot complete the trial.
+  let drawn = false
+  mesh.onAfterRenderObservable.addOnce(() => { drawn = true })
   mesh.material = water
   water.backFaceCulling = false
   const spray = createSpray(scene, root)
@@ -548,7 +560,10 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       surf.set(near + (long - near) * far, height, sea.gravity, sea.foams)
       water.setFloat('roller', roller)
       // Where there is land, the wash keeps its edge wet.
-      light!.frame.weather.tide = [root.getAbsolutePosition().y, ashore ? 0.12 + 1.1 * Math.max(surf.y, 0.75 * roller) : 0]
+      // Sea level has no parent. Read the position set for this submission.
+      // Its absolute transform is still at the origin on the first frame
+      // and can be a full frame behind during a fast vertical manoeuvre.
+      light!.frame.weather.tide = [root.position.y, ashore ? 0.12 + 1.1 * Math.max(surf.y, 0.75 * roller) : 0]
       // The air at the ship tells how cold it is at the water, as long as the
       // ship flies low enough for one lapse rate.
       if (state.ice) frozen.set(...state.ice)
@@ -583,6 +598,8 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   return {
     root,
     anchor,
+    get drawn() { return drawn },
+    tint,
     update,
     /** Heights of the ground tiles that are drawn, from `land/footings.ts`. */
     setGround(heights: BaseTexture, higher?: typeof above) {
@@ -603,6 +620,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       shore?.set(base, mean)
     },
     dispose() {
+      dry()
       anchor.dispose()
       coast.dispose()
       hull?.dispose()

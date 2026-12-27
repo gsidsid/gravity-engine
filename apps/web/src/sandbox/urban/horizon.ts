@@ -15,14 +15,15 @@ import { addressModel } from './models'
 // on roads, marked parcels, the district plan or the construction survey.
 const width=1536
 const steps=18
-type Sector={x:number,z:number,low:number,high:number,streets:number[],bridges:number[],galleries:number[]}
+type Sector={x:number,z:number,low:number,high:number,streets:number[],special:number[],
+  bridges:number[],galleries:number[],nearest:number,whole:boolean}
 export function districts(){
  const squares=new Map<number,Sector>()
  function at(x:number,y:number,z:number,lo:number,hi:number){
    const col=Math.floor(x/width),row=Math.floor(z/width),key=col*65536+row
    let zone=squares.get(key)
    if(!zone){
-     zone={x:(col+.5)*width,z:(row+.5)*width,low:y-lo,high:y+hi,streets:[],bridges:[],galleries:[]}
+     zone={x:(col+.5)*width,z:(row+.5)*width,low:y-lo,high:y+hi,streets:[],special:[],bridges:[],galleries:[],nearest:0,whole:false}
      squares.set(key,zone)
    }
    zone.low=Math.min(zone.low,y-lo)
@@ -39,7 +40,13 @@ export function districts(){
      const h=(low+high)*.5
      // Half-diagonal of a zone plus an entire cantilever at either end.
      const extent=Math.sqrt(1495**2+((high-low)*.5)**2)
-     if(r<extent**2||streets.visible(x,h,z,extent))seen.push(zone)
+     if(r>=extent**2&&!streets.visible(x,h,z,extent))continue
+     // Retain a metre on all sides for the float survey of the galleries.
+     const half=width*.5+1
+     const dx=Math.max(0,Math.abs(x-eye.x)-half),dz=Math.max(0,Math.abs(z-eye.z)-half)
+     zone.nearest=Math.sqrt(dx*dx+dz*dz)
+     zone.whole=zone.nearest>1600&&streets.contains(x,h,z,half,(high-low)*.5+1,zone.nearest)
+     seen.push(zone)
    }
    return seen
  }

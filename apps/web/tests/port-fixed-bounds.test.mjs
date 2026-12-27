@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
+import { Frustum } from '@babylonjs/core/Maths/math.frustum.js'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import { Scene } from '@babylonjs/core/scene.js'
+
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name)) name += '.ts'
+    }
+    return next(name, context)
+  },
+  load(url, context, next) {
+    if (url.endsWith('/sandbox/port/layout.json'))
+      return { format: 'module', shortCircuit: true, source: 'export default ' + readFileSync(new URL(url), 'utf8') }
+    return next(url, context)
+  },
+})
+const { Works, tile } = await import('../src/sandbox/port/kit.ts')
+const { Yard } = await import('../src/sandbox/port/fabrication.ts')
+const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
+const { Fronts } = await import('../src/sandbox/port/fronts.ts')
+const { instanceBounds } = await import('../src/sandbox/port/instanceBounds.ts')
+const { uploadWorks } = await import('../src/sandbox/port/upload.ts')
+const { openWeb } = await import('../src/sandbox/light/web.ts')
+const { fixedPlacements } = await import('../src/sandbox/optics/placements.ts')
+hooks.deregister()
+
+function setup(t) {
+  const engine = new NullEngine(), scene = new Scene(engine), root = new TransformNode('yard', scene)
+  const camera = new FreeCamera('eye', new Vector3(0, 2, 8), scene)
+  scene.activeCamera = camera
+  camera.getViewMatrix(true)
+  camera.getProjectionMatrix(true)
+  t.after(() => {
+    scene.dispose()
+    engine.dispose()
+  })
+  return { camera, root, scene }
+}
+
+// Use Babylon itself as the reference, including the transformed sphere
+// consulted by the reflection and shadow passes and the camera frustum.
+function verify(mesh, camera, rebase = true) {
+  if (rebase) mesh.computeWorldMatrix(true)
+  const planes = Frustum.GetPlanes(camera.getTransformationMatrix())
+  const read = () => {
+    const { boundingBox: b, boundingSphere: s } = mesh.getBoundingInfo()
+    return [
+      ...b.minimum.asArray(), ...b.maximum.asArray(),
+      ...b.minimumWorld.asArray(), ...b.maximumWorld.asArray(),
+      ...s.centerWorld.asArray(), s.radiusWorld, +mesh.isInFrustum(planes),
+    ]
+  }
+  const actual = read()
+  assert(actual.every(Number.isFinite), mesh.name)
+  Mesh.prototype.thinInstanceRefreshBoundingInfo.call(mesh, false)
+  assert.deepEqual(actual, read(), mesh.name)
+}
+
+function countWalks(mesh) {
+  let walks = 0
+  mesh.thinInstanceRefreshBoundingInfo = function (...args) {
+    walks++
+    return Mesh.prototype.thinInstanceRefreshBoundingInfo.apply(this, args)
+  }
+  return () => walks
+}
+
+const plain = { material: null, street: null, apron: null }
+const body = g => g.box(0x777777, [1, 6, 3], [24, 19, 32])
+
+test('turning and rebasing a port transforms the existing cluster, including the separate shadow outline', t => {
+  const { root, camera, scene } = setup(t)
+  const yard = new Yard(new Works())
+  const poses = Array.from({ length: 180 }, (_, i) =>
+    [i * 5, i % 7, 21 * (i % 13), i * .067, 1 + i * .007, .8, 1.6, .15, -.04])
+  yard.order('Arcades', body, ...poses)
+  yard.order('Surface • service lanes', body, ...poses)
+  openWeb(scene).hide(root)
+  const live = raiseAtOnce(yard, root, plain)
+  const release = fixedPlacements(scene)
+  live.update(0)
+  const lots = root.getChildMeshes().filter(mesh => mesh.hasThinInstances)
+  assert.equal(lots.length, 3)
+  assert.equal(lots.filter(m => m.metadata?.shadowOnly).length, 1)
+  const walks = lots.map(countWalks)
+  for (let i = 0; i < 20; i++) {
+    root.rotation.set(.006 * i, .34 * i, -.01 * i)
+    root.position.set(1520 - 73 * i, -80 + i, 10 * i)
+    root.scaling.set(1.1, .8, 1.7)
+    camera.rotation.y = i * .26
+    camera.getViewMatrix(true)
+    live.update(i)
+    for (const m of lots) verify(m, camera)
+  }
+  assert.deepEqual(walks.map(read => read()), [0, 0, 0])
+  release()
+})
+
+test('a shorter unchanged prefix, a new pose and a restored buffer get the exact local bounds', t => {
+  const { root, camera, scene } = setup(t)
+  const yard = new Yard(new Works())
+  yard.motion('train', body, time => [100 + time, 0, 0], () => [310, 0, 0])
+  yard.detail('train', body, 15)
+  const live = raiseAtOnce(yard, root, plain)
+  const mesh = scene.meshes.find(m => m.name.startsWith('train'))
+  const view = (x, time) => {
+    camera.position.x = x
+    camera.getViewMatrix(true)
+    live.update(time)
+    for (const part of root.getChildMeshes()) if (part.isVisible && part.hasThinInstances) verify(part, camera)
+  }
+  view(0, 0)
+  const walks = countWalks(mesh)
+  view(310, 0)
+  assert.equal(mesh.thinInstanceCount, 1)
+  assert.equal(walks(), 1)
+  view(310, 0)
+  assert.equal(walks(), 1)
+  view(0, 0)
+  assert.equal(mesh.thinInstanceCount, 2)
+  assert.equal(walks(), 2)
+  view(0, 17)
+  assert.equal(walks(), 3)
+  mesh.getVertexBuffer('world0')._rebuild()
+  view(0, 17)
+  assert.equal(walks(), 4)
+})
+
+test('window fittings keep exact bounds through storage growth, disappearance and revisits', t => {
+  const { root, camera, scene } = setup(t)
+  const fronts = new Fronts()
+  fronts.collect([0, 290].map((x, i) => ({
+    id: tile.glazing, at: 0, normal: [0, 0, 1],
+    p: [[x, 18, 0], [x + 18 + i * 147, 18, 0], [x + 18 + i * 147, 0, 0], [x, 0, 0]],
+  })))
+  const update = fronts.build(root, new StandardMaterial('frames', scene))
+  const view = (x) => {
+    camera.position.x = x
+    camera.getViewMatrix(true)
+    update()
+    const visible = root.getChildMeshes().filter(m => m.isVisible && m.hasThinInstances)
+    for (const mesh of visible) verify(mesh, camera)
+    return visible
+  }
+  const first = view(5)
+  assert(first.length > 0)
+  const walks = first.map(countWalks)
+  for (let i = 0; i < 10; i++) view(5)
+  assert(walks.every(read => read() === 0))
+  const count = first.reduce((n, m) => n + m.thinInstanceCount, 0)
+  assert.equal(view(-200).length, 0)
+  assert(view(300).reduce((n, m) => n + m.thinInstanceCount, 0) > count)
+  const jamb = first.find(mesh => mesh.name.includes('jamb'))
+  let writes = 0
+  const upload = jamb.thinInstanceBufferUpdated.bind(jamb)
+  jamb.thinInstanceBufferUpdated = kind => { writes++; upload(kind) }
+  scene._rebuildGeometries()
+  scene.getEngine().onContextRestoredObservable.notifyObservers(scene.getEngine())
+  view(300)
+  assert.equal(writes, 1)
+  view(300)
+  assert.equal(writes, 1)
+  assert.equal(view(5).reduce((n, m) => n + m.thinInstanceCount, 0), count)
+})
+
+test('affine extrema match every transformed corner with shear, reflections and mixed prefixes', t => {
+  const { root, camera } = setup(t)
+  const piece = new Works()
+  body(piece)
+  const mesh = uploadWorks(piece, null, root, 'service')
+  const data = new Float32Array(16 * 250)
+  for (let i = 0; i < data.length; i += 16) data[i + 15] = 1
+  mesh.thinInstanceSetBuffer('matrix', data, 16, false)
+  const update = instanceBounds(mesh), walks = countWalks(mesh)
+  for (let step = 0; step < 40; step++) {
+    mesh.thinInstanceCount = 8 + (step * 79) % 242
+    for (let i = 0; i < data.length; i += 16) {
+      for (let k = 0; k < 15; k++) {
+        if (k % 4 === 3) continue
+        data[i + k] = Math.sin((step + i + 1) * (k + .56)) * (k >= 12 ? 4700 : 1.7)
+      }
+    }
+    root.rotation.set(.003 * step, .24 * step, .008 * step)
+    root.position.set(-170 * step, 0, 32)
+    update(true)
+    verify(mesh, camera)
+  }
+  assert.equal(walks(), 0)
+  // The same prefix can return after the tier spent a survey at zero.
+  const count = mesh.thinInstanceCount
+  mesh.thinInstanceCount = 0
+  root.position.x += 103
+  mesh.computeWorldMatrix(true)
+  mesh.thinInstanceCount = count
+  update(false)
+  verify(mesh, camera, false)
+  // Future projective placements must go through Babylon's homogeneous division.
+  data[3] = .001
+  update(true)
+  verify(mesh, camera)
+  assert.equal(walks(), 1)
+})

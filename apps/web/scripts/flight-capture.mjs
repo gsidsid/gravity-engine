@@ -2,9 +2,13 @@
 // Capture colour and signed depth together, issue one fence, and read into
 // JavaScript only after both copies finish. Never replay or skip a picture.
 export function flightCapture(gl, width, height, accept, fail) {
-  const free = [], pending = []
+  // Bound the number of blocking GPU-process copies without batching
+  // observations. Every submitted frame still gets its own fence and
+  // timestamp, even across the change from local depth to orbit.
+  const batchSize = 4
+  const free = [], pending = [], batches = []
   const area = width * height
-  let image, distance, final, timer, closed = false, sequence = 0
+  let image, distance, filling, final, timer, closed = false, sequence = 0
   function make(type) {
     const framebuffer = gl.createFramebuffer(), buffer = gl.createRenderbuffer()
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, framebuffer)
@@ -18,11 +22,10 @@ export function flightCapture(gl, width, height, accept, fail) {
   function release() {
     closed = true
     clearTimeout(timer)
-    for (const {slot, ticket} of pending) {
-      gl.deleteSync(ticket)
-      free.push(slot)
-    }
-    for (const slot of free) gl.deleteBuffer(slot.buffer)
+    for (const {ticket} of pending) gl.deleteSync(ticket)
+    for (const slot of [...free, ...batches]) gl.deleteBuffer(slot.buffer)
+    batches.length = 0
+    filling = undefined
     for (const side of [image, distance]) if (side) {
       gl.deleteFramebuffer(side.framebuffer)
       gl.deleteRenderbuffer(side.buffer)
@@ -39,7 +42,7 @@ export function flightCapture(gl, width, height, accept, fail) {
     if (closed) return
     try {
       while (pending.length) {
-        const {slot, ticket, item, deep, start} = pending[0]
+        const {slot, ticket, item, start} = pending[0]
         const state = gl.clientWaitSync(ticket, 0, 0)
         const now = performance.now()
         if (state === gl.WAIT_FAILED || now - start > 10000 || gl.isContextLost())
@@ -49,27 +52,39 @@ export function flightCapture(gl, width, height, accept, fail) {
         // A poll gives only an upper bound on completion. This is not a
         // compositor presentation timestamp, in particular across stalls.
         item.r.fenceByMs = now
+        gl.deleteSync(ticket)
+        pending.shift()
+        slot.ready++
+      }
+      while (batches.length) {
+        const slot = batches[0]
+        if (slot.ready !== slot.items.length || (slot === filling && !final)) break
         const previous = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING)
+        const read = performance.now()
         try {
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.buffer)
-          gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, slot.image)
-          if (deep) gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, area*4, slot.depth)
+          gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, slot.data, 0, slot.bytes)
         } finally {
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previous)
         }
-        let heights
-        if (deep) {
-          heights = new Float32Array(area)
-          for (let i = 0; i < area; i++) {
-            const value = slot.depth[i*4+3]
-            if (!Number.isFinite(value)) throw Error('Invalid depth at frame ' + item.r.frame)
-            heights[i] = value
+        if (gl.isContextLost()) throw Error('Context lost during capture')
+        slot.items.at(-1).item.r.readBatchMs = performance.now() - read
+        for (const {item, deep, offset} of slot.items) {
+          const image = new Uint8ClampedArray(slot.data.buffer, offset, area*4)
+          let heights
+          if (deep) {
+            const depth = new Float32Array(slot.data.buffer, offset+area*4, area*4)
+            heights = new Float32Array(area)
+            for (let i = 0; i < area; i++) {
+              const value = depth[i*4+3]
+              if (!Number.isFinite(value)) throw Error('Invalid depth at frame ' + item.r.frame)
+              heights[i] = value
+            }
           }
+          accept(item, image, heights)
         }
-        gl.deleteSync(ticket)
-        pending.shift()
-        free.push(slot)
-        accept(item, slot.image, heights)
+        slot.items.length = slot.ready = slot.bytes = 0
+        free.push(batches.shift())
       }
       if (pending.length) timer = setTimeout(poll, 4)
       else if (final) {
@@ -95,12 +110,15 @@ export function flightCapture(gl, width, height, accept, fail) {
       if (target && !target._framebuffer) throw Error('Missing signed depth')
       if (scissor) gl.disable(gl.SCISSOR_TEST)
       for (let i=0; i<pack.length; i++) if (saved[i]) gl.pixelStorei(pack[i], 0)
-      const slot = free.pop() ?? {buffer:gl.createBuffer(), image:new Uint8ClampedArray(area*4), bytes:0}
-      const bytes = area * (target ? 20 : 4)
+      if (!filling) {
+        filling = free.pop() ?? {buffer:gl.createBuffer(), items:[], bytes:0, ready:0}
+        batches.push(filling)
+      }
+      const slot = filling, offset = slot.bytes
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.buffer)
-      if (slot.bytes < bytes) {
-        gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ)
-        slot.bytes = bytes
+      if (!slot.data) {
+        slot.data = new Uint8Array(area * batchSize * 20)
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, slot.data.byteLength, gl.STREAM_READ)
       }
       function copy(source, w, h, to, filter, format, offset) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source)
@@ -110,15 +128,17 @@ export function flightCapture(gl, width, height, accept, fail) {
         gl.readPixels(0, 0, width, height, gl.RGBA, format, offset)
       }
       image ??= make(gl.RGBA8)
-      copy(null, gl.drawingBufferWidth, gl.drawingBufferHeight, image, gl.LINEAR, gl.UNSIGNED_BYTE, 0)
+      copy(null, gl.drawingBufferWidth, gl.drawingBufferHeight, image, gl.LINEAR, gl.UNSIGNED_BYTE, offset)
       if (target) {
         distance ??= make(gl.RGBA16F)
-        slot.depth ??= new Float32Array(area*4)
-        copy(target._framebuffer, target.width, target.height, distance, gl.NEAREST, gl.FLOAT, area*4)
+        copy(target._framebuffer, target.width, target.height, distance, gl.NEAREST, gl.FLOAT, offset+area*4)
       }
       const ticket = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
       if (!ticket) throw Error('No flight capture fence')
-      pending.push({slot, ticket, item, deep:!!target, start})
+      slot.items.push({item, deep:!!target, offset})
+      slot.bytes += area * (target ? 20 : 4)
+      if (slot.items.length === batchSize) filling = undefined
+      pending.push({slot, ticket, item, start})
       item.r.captureBacklog = pending.length
       if (timer === undefined) timer = setTimeout(poll, 4)
     } catch (e) { error(e) }

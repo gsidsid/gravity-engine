@@ -385,6 +385,24 @@ export class Streets {
     }
     return true
   }
+  // Prove visible() for every centre in a sector. Bound the horizontal
+  // columns after chart rotation and the additional drop of the furthest
+  // corner. The smallest possible range gives the least generous margin.
+  contains(x:number,y:number,z:number,half:number,height:number,nearest:number){
+    if(!this.planes)return true
+    const a=x*this.xx+z*this.zx+this.ox,c=x*this.xz+z*this.zz+this.oz
+    const b=y+this.oy-this.curve*(a*a+c*c)
+    const u=half*(Math.abs(this.xx)+Math.abs(this.zx))
+    const v=half*(Math.abs(this.xz)+Math.abs(this.zz))
+    const drop=Math.abs(this.curve)*(u*(2*Math.abs(a)+u)+v*(2*Math.abs(c)+v))
+    const margin=34+.055*nearest
+    for(const plane of this.planes){
+      const n=plane.normal
+      const extent=Math.abs(n.x)*u+Math.abs(n.y)*(height+drop)+Math.abs(n.z)*v
+      if(n.x*a+n.y*b+n.z*c+plane.d<extent-margin)return false
+    }
+    return true
+  }
   visible(x:number,y:number,z:number,radius:number){
     if(!this.planes)return true
     const a=x*this.xx+z*this.zx+this.ox,c=x*this.xz+z*this.zz+this.oz

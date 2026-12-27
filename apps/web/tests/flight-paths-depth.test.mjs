@@ -204,13 +204,17 @@ if (process.argv.includes('--gpu'))
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER,pack)
         gl.pixelStorei(gl.PACK_ROW_LENGTH,150)
         gl.pixelStorei(gl.PACK_SKIP_PIXELS,6)
-        const seen=[]
+        let copies=0
+        const original=gl.getBufferSubData.bind(gl)
+        gl.getBufferSubData=(...args)=>{copies++;return original(...args)}
+        const seen=[], times=[]
         const count=await new Promise((done,fail)=>{
           const reader=capture(gl,8,4,({r},pixels,depth)=>{
             if(gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING)!==pack)throw Error('Pack binding lost')
+            times.push(r.fenceByMs)
             seen.push([r.frame,...pixels.slice(0,3),...pixels.slice(-4,-1),depth?.[0]??null,depth?.at(-1)??null])
           },fail)
-          for(let frame=0;frame<8;frame++){
+          for(let frame=0;frame<11;frame++){
             gl.bindFramebuffer(gl.FRAMEBUFFER,null)
             gl.enable(gl.SCISSOR_TEST)
             gl.scissor(0,0,32,8)
@@ -230,11 +234,13 @@ if (process.argv.includes('--gpu'))
           }
           reader.finish(done)
         })
-        return {count,seen,error:gl.getError()}
+        return {count,seen,copies,times,error:gl.getError()}
       },flightCapture.toString())
       assert.equal(result.error,0)
-      assert.equal(result.count,8)
-      assert.deepEqual(result.seen,Array.from({length:8},(_,i)=>
+      assert.equal(result.count,11)
+      assert.equal(result.copies,3)
+      assert.ok(result.times.every((t,i,a)=>Number.isFinite(t)&&(!i||t>=a[i-1])))
+      assert.deepEqual(result.seen,Array.from({length:11},(_,i)=>
         [i,i+2,0,255,0,i,0,i===4?null:i-4,i===4?null:i+300]))
     } finally { await browser.close() }
   })

@@ -74,9 +74,11 @@ export function contactTarget(
   east: number, south: number, velocity: Triple, threshold: number, delay: number, limit: number,
 ): Spot {
   const [x,,z] = velocity
-  // Leave room for the worker rounding its centre to a 4 m boundary.
   const seconds = threshold <= 6 ? 0 :
     Math.max(0, Math.min(.12, delay, (threshold-3) / Math.max(1, Math.abs(x), Math.abs(z))))
-  const target = (v: number, rate: number) => Math.max(-limit, Math.min(limit, v + seconds*rate))
+  // The worker snaps the centre to the nearest 4 m, then samples 128 m
+  // farther out. Keep the last full window while a new chart is arriving.
+  const bound = 4 * Math.floor(limit / 4)
+  const target = (v: number, rate: number) => Math.max(-bound, Math.min(bound, v + seconds*rate))
   return [target(east,x),target(south,z)]
 }

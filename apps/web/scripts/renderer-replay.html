@@ -56,7 +56,7 @@ small .dot{margin-left:9px}#facts{padding-top:15px;border-top:1px solid #2d3843}
 <p id="finding"></p><small id="counts"></small>
 </aside></div>
 <section id="facts"><h2>How to read this flight</h2><p id="source"></p>
-<p>The flight sections use height above sea level. Low flight extends to 4.5 km. Climb and re-entry cover 4.5–16.5 km. Orbit begins at 100 km. The percentage counts only intervals with a clean sample, applicable ground checks, an on-time submission and a signal that both image and depth copies finished within budget. A late poll can miss a deadline even if the GPU finished earlier. These timings include capture overhead. The browser does not provide display timestamps. The 256 × 144 samples can miss small defects. Select a section to see its longest hold.</p>
+<p>The flight sections use height above sea level. Low flight extends to 4.5 km. Climb and re-entry cover 4.5–16.5 km. Orbit begins at 100 km. The percentage counts time between on-time submissions only if the picture passed the scene, image and applicable depth checks and a GPU fence was observed within budget. New recordings start the GPU deadline at the flight update. Older ones start it at submission, excluding CPU work. A late poll can miss a deadline even if the GPU finished earlier. These timings include capture overhead. The browser does not provide display timestamps. The 256 × 144 samples can miss small defects. Select a section to see its longest hold.</p>
 <p>Holds over 100 ms and missing detail appear in the event list. Depth checks compare the same part of the world in both directions between frames. An orange outline shows where to inspect. A discrepancy costs the entire time that image was held, even if camera motion explains most of the image change. A close match elsewhere cannot prove that every detail is right.</p>
 <p>Each frame is a 256 × 144 sample of the game canvas. Use it for timing and continuity. Use full-size captures for sharpness. The slider and arrow keys step through all recorded frames, including loading. Recorded timing includes stalls between frames. Fixed-rate playback steps through frames for inspection.</p>
 <p>Orange measures the percentage of image blocks that still changed substantially after a local search for the same detail in the preceding frame. Purple marks the largest shift in ground height at the same world coordinates. A scene change is a lead for inspection. Fast motion and passing through cloud can also produce large changes.</p>
@@ -108,12 +108,12 @@ async function go(i){
  label($('elapsed'),fmt(relative,2)+' s from controls  ·  '+(held==null?'Last frame':'next submission in '+fmt(held)+' ms'))
  const flags=[...(f.issues??[])]
  if(r.params.realtime&&held>r.summary.delivery?.budget)flags.push('late submission')
- if(r.params.realtime&&f.fenceByMs-f.ms>r.summary.delivery?.budget)flags.push('GPU completion unconfirmed at deadline')
+ if(r.params.realtime&&f.fenceByMs-(f.frameBeganMs??f.ms)>r.summary.delivery?.budget&&!flags.includes('GPU completion unconfirmed at deadline'))flags.push('GPU completion unconfirmed at deadline')
  if(f.assessment&&!flags.includes(f.assessment))flags.push('depth check · '+f.assessment)
  label($('quality'),flags.join(' · ')||(f.issues?'No issue flagged by the active probes':''))
  $('region').hidden=!f.mark
  $('metrics').replaceChildren()
- for(const [name,value] of [['Altitude',fmt(f.alt)+' m'],['Clearance',Number.isFinite(f.clearance)?fmt(f.clearance)+' m':'—'],['Image change',fmt(100*(f.hard||0),2)+'%'],['Ground movement',Number.isFinite(f.rise)?fmt(f.rise,2)+' m':'—'],['Simulated flight',f.at<0?'Preparing':fmt(f.sim,2)+' s'],['GPU signaled by',Number.isFinite(f.fenceByMs)?fmt(f.fenceByMs-f.ms,1)+' ms':'—'],['Since load',fmt(f.ms/1000,2)+' s'],['Local ground',f.active?(f.tiles?.metres?f.tiles.metres+' m grid':f.tiles?.focused?'Focused':f.tiles?.covered?'Covered':'Pending'):'Off'],['Coarse ground samples',f.grid?.tested?f.grid.short+' of '+f.grid.tested:'—'],['Largest grid miss',f.grid?.worst?f.grid.worst.step+' m vs '+f.grid.worst.required+' m':'—'],['Planet blend',Number.isFinite(f.share)?fmt(f.share*100)+'%':'—']]){
+ for(const [name,value] of [['Altitude',fmt(f.alt)+' m'],['Clearance',Number.isFinite(f.clearance)?fmt(f.clearance)+' m':'—'],['Image change',fmt(100*(f.hard||0),2)+'%'],['Ground movement',Number.isFinite(f.rise)?fmt(f.rise,2)+' m':'—'],['Simulated flight',f.at<0?'Preparing':fmt(f.sim,2)+' s'],['GPU signaled by',Number.isFinite(f.fenceByMs)?fmt(f.fenceByMs-(f.frameBeganMs??f.ms),1)+' ms':'—'],['Since load',fmt(f.ms/1000,2)+' s'],['Local ground',f.active?(f.tiles?.metres?f.tiles.metres+' m grid':f.tiles?.focused?'Focused':f.tiles?.covered?'Covered':'Pending'):'Off'],['Coarse ground samples',f.grid?.tested?f.grid.short+' of '+f.grid.tested:'—'],['Largest grid miss',f.grid?.worst?f.grid.worst.step+' m vs '+f.grid.worst.required+' m':'—'],['Planet blend',Number.isFinite(f.share)?fmt(f.share*100)+'%':'—']]){
   const div=add($('metrics'),'div','');add(div,'span',name);add(div,'b',value)
  }
  timeLine()
@@ -173,10 +173,12 @@ function choose(index,i){
  label($('counts'),[r.summary.travel+' in flight',r.summary.underGround+' below terrain',(r.summary.events['black block']||0)+' black block alerts',r.summary.errors.length+' browser errors'].join(' · '))
  const delivery=r.summary.delivery
  $('legs').replaceChildren()
- label($('startup'),delivery&&r.params.realtime?'First control '+fmt(delivery.startMs/1000,2)+' s · '+(delivery.audit?'GPU poll p95 '+fmt(delivery.audit.p95FenceMs)+' ms · '+fmt(delivery.audit.unknownMs/1000,2)+' s ungraded · ':'')+(delivery.pixels?'Image and scene checks':'Scene checks only')+' · '+fmt(delivery.budget,1)+' ms budget · Select a section to jump to its longest hold':'')
- if(r.params.realtime)for(const part of delivery?.phases??[]){
+ label($('startup'),delivery&&r.params.realtime?'First control '+fmt(delivery.startMs/1000,2)+' s · '+(delivery.audit?(delivery.audit.fromUpdate?'Update to GPU poll p95 ':'Submit to GPU poll p95 ')+fmt(delivery.audit.p95WorkMs??delivery.audit.p95FenceMs)+' ms · '+fmt(delivery.audit.unknownMs/1000,2)+' s ungraded · ':'')+(delivery.pixels?'Image and scene checks':'Scene checks only')+' · '+fmt(delivery.budget,1)+' ms budget · Select a section to jump to its longest hold':'')
+ const legs=delivery?.passes??delivery?.phases??[]
+ if(r.params.realtime)for(const part of legs){
    const button=add($('legs'),'button','')
-   add(button,'b',part.name)
+   const repeats=legs.filter(p=>p.name===part.name)
+   add(button,'b',part.name+(repeats.length>1?' · pass '+(1+repeats.indexOf(part)) : ''))
    add(button,'span',fmt(part.ms/1000,1)+' s of flight')
    add(button,'strong',part.pictureShare==null?'—':fmt(part.pictureShare*100,1)+'%')
    add(button,'span',part.pictureShare==null?'Incomplete timing evidence':'in budget with image and GPU checks')

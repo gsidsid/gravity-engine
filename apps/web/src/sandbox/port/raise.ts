@@ -13,6 +13,7 @@ import { shellBaked } from '../vessel/upload'
 import { earthContact } from './contact'
 import { pitch, type Yard } from './fabrication'
 import { Fronts } from './fronts'
+import { instanceBounds } from './instanceBounds'
 import { Works } from './kit'
 import { portPaint } from './sheets'
 import { bakeWorks, installWorks, uploadWorks, worksMesh } from './upload'
@@ -45,7 +46,7 @@ function placements(mesh: Mesh, matrix: Float32Array, phase?: Float32Array, dema
       if (current && used <= valid) {
         let i = 0
         while (i < used && last[i] === words[i]) i++
-        if (i === used) return
+        if (i === used) return false
       }
       mesh.thinInstanceBufferUpdated(kind)
       // Babylon writes a matrix prefix and whole motor attributes. Retain
@@ -54,15 +55,17 @@ function placements(mesh: Mesh, matrix: Float32Array, phase?: Float32Array, dema
       if (sent === words.length) last.set(words)
       else for (let i = 0; i < sent; i++) last[i] = words[i]
       valid = Math.max(valid, sent)
+      return true
     }
   }
   const pose = stream('matrix', matrix, 16)
+  const bounds = instanceBounds(mesh)
   const wheels = phase && stream('motorPhase', phase, 4)
   const lamps = demand && stream('motorDemand', demand, 4)
   return () => {
     const count = mesh.thinInstanceCount
     if (!count) return
-    pose(count)
+    bounds(pose(count))
     wheels?.(count)
     lamps?.(count)
   }

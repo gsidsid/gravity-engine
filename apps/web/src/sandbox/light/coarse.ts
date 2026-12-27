@@ -7,6 +7,31 @@ import type { Slices } from '../view/slices'
 
 export type Soup = { index: Uint32Array; source: Uint32Array }
 
+// Most fittings occupy a few dozen cells. Pack those integer tuples into
+// exact JS numbers, falling back to strings for long spans and custom paints.
+// 3 × 8 bits of position, 3 for facing, 26 for a signed paint index.
+function cellKey(x: number, y: number, z: number, side = 0, paint = 0) {
+  if (x >= -128 && x < 128 && y >= -128 && y < 128 && z >= -128 && z < 128 &&
+      Number.isInteger(paint) && paint >= -33554432 && paint < 33554432)
+    return ((((x + 128) * 256 + y + 128) * 256 + z + 128) * 8 + side) * 67108864 + (paint + 33554432)
+  return `${x},${y},${z},${side},${paint}`
+}
+
+function triangleKey(a: number, b: number, c: number, side = 0) {
+  return a < 65536 && b < 65536 && c < 65536
+    ? ((a * 65536 + b) * 65536 + c) * 8 + side
+    : `${a},${b},${c},${side}`
+}
+
+function area(p: ArrayLike<number>, a: number, b: number, c: number) {
+  a *= 3
+  b *= 3
+  c *= 3
+  const x = p[b] - p[a], y = p[b + 1] - p[a + 1], z = p[b + 2] - p[a + 2]
+  const u = p[c] - p[a], v = p[c + 1] - p[a + 1], w = p[c + 2] - p[a + 2]
+  return Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u)
+}
+
 export function coarsen(
   position: ArrayLike<number>,
   normal: ArrayLike<number>,
@@ -14,7 +39,7 @@ export function coarsen(
   cell: number,
   code: (vertex: number) => number = () => 0,
 ): Soup {
-  const map = new Map<string, number>(),
+  const map = new Map<string | number, number>(),
     source: number[] = [],
     to = new Int32Array(position.length / 3).fill(-1)
   // The outermost vertex speaks for its cell, which keeps the outline.
@@ -28,7 +53,9 @@ export function coarsen(
     )
   const place = (i: number) => {
     if (to[i] >= 0) return to[i]
-    const [x, y, z] = [0, 1, 2].map((a) => Math.round(position[i * 3 + a] / cell))
+    const x = Math.round(position[i * 3] / cell)
+    const y = Math.round(position[i * 3 + 1] / cell)
+    const z = Math.round(position[i * 3 + 2] / cell)
     let side = 0,
       most = 0
     for (let a = 0; a < 3; a++) {
@@ -38,7 +65,7 @@ export function coarsen(
         side = a * 2 + (n > 0 ? 1 : 0)
       }
     }
-    const key = `${x},${y},${z},${side},${code(i)}`
+    const key = cellKey(x, y, z, side, code(i))
     let at = map.get(key)
     if (at === undefined) map.set(key, (at = source.push(i) - 1))
     else if (reach(i) > reach(source[at])) source[at] = i
@@ -46,22 +73,14 @@ export function coarsen(
   }
   for (let i = 0; i < index.length; i++) place(index[i])
   const out: number[] = [],
-    seen = new Set<string>()
+    seen = new Set<string | number>()
   for (let t = 0; t < index.length; t += 3) {
     const a = to[index[t]],
       b = to[index[t + 1]],
       c = to[index[t + 2]]
-    const [p, q, r] = [a, b, c].map((v) => source[v] * 3)
-    const u = [0, 1, 2].map((k) => position[q + k] - position[p + k]),
-      v = [0, 1, 2].map((k) => position[r + k] - position[p + k])
-    const area = Math.hypot(
-      u[1] * v[2] - u[2] * v[1],
-      u[2] * v[0] - u[0] * v[2],
-      u[0] * v[1] - u[1] * v[0],
-    )
-    if (area < cell * cell * 0.02) continue
+    if (area(position, source[a], source[b], source[c]) < cell * cell * 0.02) continue
     const low = Math.min(a, b, c)
-    const key = low === a ? `${a},${b},${c}` : low === b ? `${b},${c},${a}` : `${c},${a},${b}`
+    const key = low === a ? triangleKey(a, b, c) : low === b ? triangleKey(b, c, a) : triangleKey(c, a, b)
     if (seen.has(key)) continue
     seen.add(key)
     out.push(a, b, c)
@@ -80,7 +99,7 @@ export function lump(
   cell: number,
 ): Soup & { place: Uint32Array } {
   const at = (v: number, a: number) => position[v * 3 + a]
-  const cells = new Map<string, number>(),
+  const cells = new Map<string | number, number>(),
     of = new Int32Array(position.length / 3)
   const low = [Infinity, Infinity, Infinity],
     high = [-Infinity, -Infinity, -Infinity]
@@ -94,34 +113,42 @@ export function lump(
     Math.hypot(at(v, 0) - middle[0], at(v, 1) - middle[1], at(v, 2) - middle[2])
   const corner: number[] = []
   for (let v = 0; v < of.length; v++) {
-    const key = [0, 1, 2].map((a) => Math.round((at(v, a) - middle[a]) / step[a])).join()
+    const key = cellKey(
+      Math.round((at(v, 0) - middle[0]) / step[0]),
+      Math.round((at(v, 1) - middle[1]) / step[1]),
+      Math.round((at(v, 2) - middle[2]) / step[2]),
+    )
     let id = cells.get(key)
     if (id === undefined) cells.set(key, (id = corner.push(v) - 1))
     else if (reach(v) > reach(corner[id])) corner[id] = v
     of[v] = id
   }
-  const area = (p: number, q: number, r: number) => {
-    const u = [0, 1, 2].map((a) => at(q, a) - at(p, a)),
-      w = [0, 1, 2].map((a) => at(r, a) - at(p, a))
-    return Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
-  }
-  const kept = new Map<string, { t: number; size: number }>()
+  const kept = new Map<string | number, { t: number; size: number }>()
   for (let t = 0; t < index.length; t += 3) {
-    const v = [index[t], index[t + 1], index[t + 2]],
-      c = v.map((i) => of[i])
-    if (c[0] === c[1] || c[1] === c[2] || c[2] === c[0]) continue
-    if (area(corner[c[0]], corner[c[1]], corner[c[2]]) < cell * cell * 1e-4) continue
-    const n = [0, 1, 2].map((a) => normal[v[0] * 3 + a]),
-      side = n.reduce((m, x, a) => (Math.abs(x) > Math.abs(n[m]) + 1e-4 ? a : m), 0)
-    const key = [...c].sort((x, y) => x - y).join() + (n[side] > 0 ? '+' : '-') + side
-    const size = area(v[0], v[1], v[2]),
+    const p = index[t], q = index[t + 1], r = index[t + 2]
+    const a = of[p], b = of[q], c = of[r]
+    if (a === b || b === c || c === a) continue
+    if (area(position, corner[a], corner[b], corner[c]) < cell * cell * 1e-4) continue
+    let side = p * 3
+    if (Math.abs(normal[p * 3 + 1]) > Math.abs(normal[side]) + 1e-4) side = p * 3 + 1
+    if (Math.abs(normal[p * 3 + 2]) > Math.abs(normal[side]) + 1e-4) side = p * 3 + 2
+    const first = Math.min(a, b, c), last = Math.max(a, b, c)
+    const key = triangleKey(first, a + b + c - first - last, last, (side - p * 3) * 2 + (normal[side] > 0 ? 1 : 0))
+    const size = area(position, p, q, r),
       old = kept.get(key)
     if (!old || size > old.size) kept.set(key, { t, size })
   }
-  const source = Uint32Array.from(
-    [...kept.values()].flatMap(({ t }) => [index[t], index[t + 1], index[t + 2]]),
-  )
-  return { index: Uint32Array.from(source.keys()), source, place: source.map((v) => corner[of[v]]) }
+  const source = new Uint32Array(kept.size * 3)
+  const sequence = new Uint32Array(source.length), place = new Uint32Array(source.length)
+  let i = 0
+  for (const { t } of kept.values()) {
+    for (let k = 0; k < 3; k++, i++) {
+      source[i] = index[t + k]
+      sequence[i] = i
+      place[i] = corner[of[source[i]]]
+    }
+  }
+  return { index: sequence, source, place }
 }
 
 /** Vertex data of the merged soup, for every attribute of the original. */

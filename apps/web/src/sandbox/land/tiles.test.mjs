@@ -426,6 +426,21 @@ function forestDeparture(t, grain, initial) {
   }
 }
 
+test('the first kilometre of a cold treetop bank can fly entirely on resident ground', t => {
+  const draw = forestDeparture(t, .00112, 312)
+  // A recorded climb with the chase camera facing back across the
+  // course. Withhold every worker reply during the first two seconds.
+  for (const pose of [
+    [20,-606,40,-2490,0,-62,313,-430], [230,-619,99,-2580,0,-67,313,-429],
+    [450,-635,156,-2682,0,-85,24,-528], [590,-648,156,-2756,0,-93,1,-527],
+    [770,-664,157,-2847,0,-98,1,-526], [940,-681,157,-2940,0,-101,1,-525],
+    [1120,-698,158,-3031,0,-106,1,-524], [1250,-713,158,-3102,0,-109,1,-524],
+    [1380,-727,158,-3168,0,-112,1,-523], [1580,-750,160,-3272,0,-117,34,-521],
+    [1690,-763,178,-3331,0,-119,170,-493], [1780,-773,191,-3373,0,-122,174,-491],
+    [1920,-790,214,-3441,0,-124,182,-488], [2000,-801,228,-3484,0,-127,187,-485],
+  ]) draw(pose)
+})
+
 test('a cold forest departure can bank out of view with only one slow family in flight', t => {
   // Rounded eye, height above ground, packet quotas and flight velocity
   // from a 535 m/s forest climb. The camera looks across the course.
@@ -503,8 +518,86 @@ test('a wilderness launch reserves only visible ground inside the survey', () =>
   const before = low.filter(n => n.level === 0).length
   skyline(low, forest, gaze, 35, 512)
   assert.ok(low.some(n => n.level === 0 && n.x === -3 && n.z === -7))
+  assert.ok(low.some(n => n.level === -1 && n.x === -4 && n.z === -12))
+  for (const z of [-3,-4]) assert.ok(low.some(n => n.level === 1 && n.x === -3 && n.z === z))
   assert.ok(low.filter(n => n.level === 0).length <= before + 2)
   assert.equal(new Set(low.map(id)).size, low.length)
+})
+
+test('the contact disk is ready for an immediate turn away from the opening 4 m view', () => {
+  const eye = {x:-1799, y:641, z:100}
+  for (const gaze of [new Vector3(-.017, -.217, .976), new Vector3(.892, -.194, .408)]) {
+    const plan = firstView(eye, gaze, 461, 512, () => 180)
+    skyline(plan, eye, gaze, 461, 512)
+    const near = plan.filter(n => n.level === 0)
+    assert.deepEqual(near.map(n => [n.x, n.z]).sort(), [[-4,-1],[-4,0]])
+  }
+})
+
+function coldCorner(t, start, bearing, velocity, budget) {
+  let now = 1000, paid = 0
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
+  const {eye, tiles, root, queue, answer, engine} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00112)
+  const canvas = {dataset:{launch:'preparing'}}
+  t.mock.method(engine, 'getRenderingCanvas', () => canvas)
+  eye.set(...start)
+  const gaze = new Vector3(...bearing).normalize()
+  const draw = (v, dt) => {
+    now += dt
+    root.position.set(36 - eye.x, 16 - eye.y, -40 - eye.z)
+    tiles.update(eye, v, gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  for (let i = 0; i < 64; i++) {
+    draw(velocity, 16)
+    if (tiles.stats.lensReady && !tiles.stats.departureMissing) break
+    for (const key of queue.slice()) {
+      answer(key)
+      paid++
+    }
+  }
+  assert.ok(tiles.stats.lensReady && !tiles.stats.departureMissing)
+  assert.ok(paid <= budget, 'unbounded departure ' + paid)
+  const check = (x, z, step) => {
+    const patch = [...tiles.handoff.shown.keys()].find(n =>
+      Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z)
+    assert.ok(patch && cell * 2 ** patch.level <= step, 'coarse bank at ' + [x,z,patch?.level])
+  }
+  delete canvas.dataset.launch
+  return {eye, queue, answer, draw, check}
+}
+
+test('a close turn around a coarse corner keeps the opposite 8 m bank visible', t => {
+  const {eye, queue, answer, draw, check} =
+    coldCorner(t, [-1799,641,100], [-.017,-.217,.976], new Vector3(94,-6,-8), 212)
+  const velocity = new Vector3(-77,2,-529)
+  for (let i = 1; i <= 35; ++i) {
+    eye.addInPlace(velocity.scale(.025))
+    if (i % 2 === 0 && queue.length) answer(queue[0])
+    draw(velocity, 25)
+  }
+  check(-800,250,8)
+})
+
+test('from a standstill under trees, both sides of the first corner and the skyline are resident', t => {
+  const {eye, draw, check} =
+    coldCorner(t, [36,196,-40], [-.629,-.326,.706], Vector3.Zero(), 280)
+  check(-100,-100,2)
+  // Turn away from the camera and cross the next 2 m corner with
+  // no worker responses after the panel hands over to the pilot.
+  // Allow the farther meshes time for their ordinary LOD morphs.
+  for (let i = 1; i <= 10; ++i) {
+    eye.set(36 - 3.7*i, 196 + 13.9*i, -40 - 24.4*i)
+    draw(new Vector3(-80,0,-525), 47)
+  }
+  check(-100,-300,2)
+  check(100,-300,2)
+  check(-1200,-1200,8)
+  check(-3200,-200,16)
+  check(-6000,200,32)
+  check(-12500,400,64)
 })
 
 test('a cold marsh departure holds the first two close bands through the bank', t => {
@@ -538,14 +631,22 @@ test('a cold marsh departure holds the first two close bands through the bank', 
   assert.ok(gated && tiles.stats.lensReady && !tiles.stats.departureMissing)
   assert.ok(paid <= 264, 'too much launch work: ' + paid)
   delete canvas.dataset.launch
-  // Three points from the upper left of the chase view. The farthest
-  // lies outside the contact lattice, still inside the visible chart.
+  // Check both halves and the intervening diagonal. The outer samples
+  // lie beyond the contact lattice, still inside the visible chart.
   const checkHorizon = () => {
-    for (const [x,z,step] of [[-1295,-6052,32],[-4060,-13981,64],[-3889,-23387,128]]) {
+    for (const [x,z,step] of [
+      [-1295,-6052,32],[-4060,-13981,64],[-3889,-23387,128],
+      [5000,-5700,32],[7400,-11800,64],[18800,-20700,128],
+    ]) {
       const mesh = [...tiles.handoff.shown.keys()].find(n =>
         Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z)
       assert.ok(mesh && cell * 2 ** mesh.level <= step, 'coarse skyline at ' + [x,z])
     }
+  }
+  for (const z of [960, 1400]) {
+    const flank = [...tiles.handoff.shown.keys()].find(n =>
+      Math.floor(1140 / n.size) === n.x && Math.floor(z / n.size) === n.z)
+    assert.ok(flank && flank.level <= -1, 'coarse ground at the first marsh turn ' + z)
   }
   const start = now
   // Measured eye, ground clearance and packet counts during a 535 m/s
@@ -573,6 +674,31 @@ test('a cold marsh departure holds the first two close bands through the bank', 
   }
 })
 
+test('a relief crossing in a climb brings its complete contact chain before the first bank', () => {
+  const eye = {x:-11, y:243, z:41}, gaze = {x:.237, y:-.382, z:-.893}
+  const over = height => firstView(eye, gaze, 120, 512,
+    (x,z) => x < 0 && z < -2200 ? height : 123, true)
+  const ridge = over(1200), valley = over(500)
+  assert.ok(!valley.some(n => n.level < 0 && n.z < -8))
+  assert.ok(ridge.some(n => n.level < 0 && n.x === -3 && n.z === -14))
+  assert.ok(ridge.some(n => n.level < 0 && n.x === -2 && n.z === -13))
+  assert.ok(ridge.some(n => n.level < 0 && n.x === -1 && n.z === -1))
+  for (const n of ridge.filter(n => n.level < 0 && n.z < -8)) {
+    const parent = ridge.find(p => p.level === 0 && p.x === n.x >> 1 && p.z === n.z >> 1)
+    assert.ok(parent && ridge.indexOf(parent) < ridge.indexOf(n))
+  }
+  assert.ok(ridge.filter(n => n.level < 0).length <= 12)
+  skyline(ridge, eye, gaze, 120, 512, true)
+  // A glance straight ahead between both banks crosses the centre
+  // column of the 4, 8 and 16 m bands. Both sides of the skyline
+  // straddle the grid origin even before a heading is known.
+  for (const level of [0,1,2])
+    assert.ok(ridge.some(n => n.level === level && n.x === 0 && n.z === -3))
+  for (const level of [4,5]) for (const x of [-1,0])
+    assert.ok(ridge.some(n => n.level === level && n.x === x && n.z === -2))
+  assert.equal(new Set(ridge.map(id)).size, ridge.length)
+})
+
 test('a vertical departure covers a fast first bank without a measured heading', t => {
   let now = 1000, paid = 0
   t.mock.method(performance, 'now', () => now)
@@ -592,6 +718,14 @@ test('a vertical departure covers a fast first bank without a measured heading',
   const onRidge = firstView(eye, gaze, 118, 512, () => 180, true)
   assert.ok(onRidge.length > onPlain.length)
   assert.ok(onRidge.some(n => n.x < 0 && n.level < 0) && onRidge.some(n => n.x > 0 && n.level < 0))
+  for (const plan of [onPlain, onRidge]) {
+    skyline(plan, eye, gaze, 118, 512, true)
+    for (const x of [-1,0])
+      assert.ok(plan.some(n => n.level === 3 && n.x === x && n.z === -3))
+    for (const n of plan.filter(n => n.level <= 0))
+      assert.ok(plan.some(p => p.level === n.level + 1 && p.x === (n.x >> 1) && p.z === (n.z >> 1)))
+  }
+  for (const z of [-2,-4]) assert.ok(onPlain.some(n => n.level === 1 && !n.x && n.z === z))
   for (let i = 0; i < 90; i++) {
     now += 16
     draw(new Vector3(0,-9,0))
@@ -614,6 +748,41 @@ test('a vertical departure covers a fast first bank without a measured heading',
     draw(new Vector3(-310 - 80*time, 440*time, -2100))
     assert.ok(tiles.stats.covered && tiles.stats.focused && tiles.stats.metres <= 8,
       'coarse shore at ' + time + ': ' + tiles.stats.metres)
+  }
+})
+
+test('a moving glance sees both 8 m shoulders at the split even while the queue is full', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
+  const {eye, tiles, root, queue, answer} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .0011)
+  const gaze = new Vector3(-.2, -.27, -.89).normalize()
+  const draw = velocity => {
+    root.position.set(-eye.x, 16 - eye.y, 41 - eye.z)
+    tiles.update(eye, velocity, gaze)
+  }
+  eye.set(435, 750, 120)
+  for (let i = 0; i < 25; i++) {
+    now += 16
+    draw(Vector3.Zero())
+    for (let j = 0; j < 8; j++) answer(queue[0])
+  }
+  draw(Vector3.Zero())
+  const velocity = new Vector3(-170, 70, -500)
+  // Reach the 8 m split in a little under one second. The camera
+  // still looks across two parent cells on opposite sides of x=0.
+  for (let i = 0; i < 30; i++) {
+    now += 33
+    answer(queue[0])
+    eye.addInPlace(velocity.scale(.033))
+    draw(velocity)
+    assert.ok(tiles.stats.covered && tiles.stats.focused)
+  }
+  for (const x of [-180, 200]) {
+    const patch = [...tiles.handoff.shown.keys()].find(n =>
+      Math.floor(x / n.size) === n.x && Math.floor(-2200 / n.size) === n.z)
+    assert.ok(patch && patch.level <= 0, 'late shoulder at x=' + x)
   }
 })
 
@@ -1253,6 +1422,34 @@ test('a fast port return preserves its landing strip and warm contact history th
     const { x, z } = at(i / 20)
     assert.ok(Math.abs(tiles.height(x, z) - 180) < 1e-6, 'discarded the return track at ' + [x, z])
   }
+})
+
+test('an ascent preserves the last landing footprint through an atlas eviction', t => {
+  let now = 1000, peak = 0
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
+  const {eye, tiles, root, scene, queue, answer} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00112)
+  const draw = velocity => {
+    now += 40
+    root.position.copyFrom(eye).scaleInPlace(-1)
+    tiles.update(eye, velocity)
+    for (const key of queue.slice()) answer(key)
+    peak = Math.max(peak, tiles.stats.gpuBytes)
+    assert.ok(peak <= 160 * 1024 * 1024)
+  }
+  eye.set(-11, 298, 41)
+  for (let i = 0; i < 44; i++) draw(Vector3.Zero())
+  const original = scene.getMeshByName('Ground -2:-1:0')
+  assert.ok(original?.isEnabled())
+  const velocity = new Vector3(320, 130, -1800)
+  for (let i = 0; i < 176; i++) {
+    eye.addInPlace(velocity.scale(.04))
+    draw(velocity)
+    assert.ok(tiles.stats.covered)
+  }
+  assert.ok(peak > 157 * 1024 * 1024, 'test must reach eviction pressure')
+  assert.ok(scene.getMeshByName('Ground -2:-1:0') === original, 'landing mesh was evicted')
 })
 
 function reentry(t, cadence) {

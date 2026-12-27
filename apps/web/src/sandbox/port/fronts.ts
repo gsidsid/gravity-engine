@@ -5,6 +5,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { dot, type V } from '../vessel/geometry'
 import { fittings, measuredFace, parts, type Elevation, type Opening, type Part } from './fenestration'
 import { Works } from './kit'
+import { instanceBounds } from './instanceBounds'
 import { uploadWorks } from './upload'
 
 /** Draws the window frames, louvres and doors nearest to the camera. */
@@ -18,7 +19,11 @@ export class Fronts {
   build(root:TransformNode,material:StandardMaterial){
     if(!this.survey.length||!material)return
     const scene=root.getScene(), world=Matrix.Identity(), eye=new Vector3(), prior=new Vector3(Infinity,0,0)
-    const stock=new Map<Part,{mesh:Mesh, data:Float32Array, count:number}>()
+    const stock=new Map<Part,{mesh:Mesh, data:Float32Array, count:number, bounds:ReturnType<typeof instanceBounds>}>()
+    // Refill dynamic prefixes after a device rebuild even if the pilot
+    // hasn't moved the metre normally needed to choose new fittings.
+    const restored=scene.getEngine().onContextRestoredObservable.add(()=>{prior.x=Infinity})
+    root.onDisposeObservable.addOnce(()=>restored.remove())
     const radius=155
     const frames=this.survey.map(face=>({face, distance:0}))
     function cull(f:Opening){
@@ -56,7 +61,7 @@ export class Fronts {
             mesh.receiveShadows=true
             mesh.alwaysSelectAsActiveMesh=true
             mesh.metadata={gravityMobile:true,skipRadiance:true}
-            stock.set(kind,part={mesh,data:new Float32Array(0),count:0})
+            stock.set(kind,part={mesh,data:new Float32Array(0),count:0,bounds:instanceBounds(mesh)})
           }
           const i=(part.count++)*16
           if(i>=part.data.length){
@@ -75,10 +80,13 @@ export class Fronts {
           a[i+15]=1
         })
       }
-      for(const {mesh,count} of stock.values()){
+      for(const {mesh,count,bounds} of stock.values()){
         mesh.isVisible=!!count
         mesh.thinInstanceCount=count
-        if(count)mesh.thinInstanceBufferUpdated('matrix')
+        if(count){
+          mesh.thinInstanceBufferUpdated('matrix')
+          bounds(true)
+        }
       }
     }
   }

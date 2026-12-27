@@ -125,7 +125,9 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       if(!horizon[type])landmarks[j]=1
       place(stakes,i*16,lot[0],lot[4],lot[1],lot[6],lot[7])
     }
-    sectors.at(x,y,z,d,tallest[j]).streets.push(j)
+    const sector=sectors.at(x,y,z,d,tallest[j])
+    sector.streets.push(j)
+    if(plaza||landmarks[j])sector.special.push(j)
     if((j&255)===255)yield
   }
   const outward=new Float32Array(walks.length*4)
@@ -228,53 +230,60 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     // The survey origin is at the foot of each house. Include the building
     // itself in its reach so a tall facade does not simplify at its base.
     const wall=reach(1,forms.ward.forms[0].until)+1
-    for(const sector of vicinity)for(const i of sector.streets){
-      const ward=wards[i],x=ward[0],z=ward[1],u=ward[2],v=ward[3],y=ward[4],d=ward[5]
-      const r2=(x-eye.x)**2+(z-eye.z)**2
-      const high=tallest[i]
-      if(r2>440**2&&!streets.visible(x,y+(high-d)*.5,z,Math.sqrt(u*u+v*v+((high+d)*.5)**2)))continue
-      const start=ward[8],count=ward[9],plaza=plazas.at.get(ward)
-      if(plaza)project(plaza,Math.hypot(Math.max(0,Math.sqrt(r2)-58),Math.max(0,y-eye.y,eye.y-plaza.y)))
-      if(covered?.(x-eye.x,z-eye.z,Math.sqrt(u*u+v*v),y-d,y+high))continue
-      if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>7300**2){
-        seen[i]=2
-        if(landmarks[i])for(let j=start;j<start+count;j++){
+    for(const sector of vicinity){
+      // A wholly visible remote street only contributes its two persistent
+      // placements. Preserve the order of plaza and landmark draws. From
+      // inside a bay, each street still needs its own panel test.
+      const remote=sector.whole&&sector.nearest>7300&&!covered
+      if(remote)for(const i of sector.streets)seen[i]=2
+      for(const i of remote?sector.special:sector.streets){
+        const ward=wards[i],x=ward[0],z=ward[1],u=ward[2],v=ward[3],y=ward[4],d=ward[5]
+        const r2=(x-eye.x)**2+(z-eye.z)**2
+        const high=tallest[i]
+        if(!sector.whole&&r2>440**2&&!streets.visible(x,y+(high-d)*.5,z,Math.sqrt(u*u+v*v+((high+d)*.5)**2)))continue
+        const start=ward[8],count=ward[9],plaza=plazas.at.get(ward)
+        if(plaza)project(plaza,Math.hypot(Math.max(0,Math.sqrt(r2)-58),Math.max(0,y-eye.y,eye.y-plaza.y)))
+        if(covered?.(x-eye.x,z-eye.z,Math.sqrt(u*u+v*v),y-d,y+high))continue
+        if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>7300**2){
+          seen[i]=2
+          if(landmarks[i])for(let j=start;j<start+count;j++){
+            if(plaza&&retired(plaza,j))continue
+            const type=templates[j]
+            if(!horizon[type])streets.house(mass[type],stakes,j*16)
+          }
+          continue
+        }
+        seen[i]=1
+        if(previous[i]===2)horizonBase.set(i,false)
+        const a=eye.x-x,b=eye.z-z,c=ward[6],s=ward[7],use=ward[10]
+        const distance=r2<2400**2?Math.hypot(Math.max(0,Math.abs(a*c-b*s)-u),Math.max(0,Math.abs(a*s+b*c)-v), Math.max(0,eye.y-y,y-d-eye.y)):Math.sqrt(r2)
+        deck(i,use,distance,eye)
+        if(use>=4&&distance<530&&eye.y>=y-48){
+          const seats=streetLife.visit(i,eye)
+          walkers.visit(i,eye,seats)
+          signs.visit(i,eye)
+        }
+        for(let j=start;j<start+count;j++){
           if(plaza&&retired(plaza,j))continue
-          const type=templates[j]
-          if(!horizon[type])streets.house(mass[type],stakes,j*16)
+          const type=templates[j],far=horizon[type],p=j*16
+          if(far){
+            // Keep every footprint, even below two pixels. A projected-size
+            // transition replaces just the wall model with its surveyed roof.
+            const range=Math.max(1640,sizes[type]*wall)
+            const distant=(eye.x-stakes[p+12])**2+(eye.z-stakes[p+14])**2+(eye.y-stakes[p+13])**2>range*range
+            far.set(j,distant)
+            if(distant)continue
+          }
+          if(r2<1640**2){
+            const [,,u,v,h]=address(city,j)
+            const a=eye.x-stakes[p+12],b=eye.z-stakes[p+14],level=eye.y-stakes[p+13]
+            const dx=Math.max(0,Math.abs(stakes[p]*a+stakes[p+2]*b)-u)
+            const dz=Math.max(0,Math.abs(stakes[p+8]*a+stakes[p+10]*b)-v)
+            const dist=Math.hypot(dx,dz,Math.max(0,level-h,-level))
+            if(dist<Math.min(954,396+2.4*h)&&near(j,dist))continue
+          }
+          streets.house(mass[type],stakes,j*16)
         }
-        continue
-      }
-      seen[i]=1
-      if(previous[i]===2)horizonBase.set(i,false)
-      const a=eye.x-x,b=eye.z-z,c=ward[6],s=ward[7],use=ward[10]
-      const distance=r2<2400**2?Math.hypot(Math.max(0,Math.abs(a*c-b*s)-u),Math.max(0,Math.abs(a*s+b*c)-v), Math.max(0,eye.y-y,y-d-eye.y)):Math.sqrt(r2)
-      deck(i,use,distance,eye)
-      if(use>=4&&distance<530&&eye.y>=y-48){
-        const seats=streetLife.visit(i,eye)
-        walkers.visit(i,eye,seats)
-        signs.visit(i,eye)
-      }
-      for(let j=start;j<start+count;j++){
-        if(plaza&&retired(plaza,j))continue
-        const type=templates[j],far=horizon[type],p=j*16
-        if(far){
-          // Keep every footprint, even below two pixels. A projected-size
-          // transition replaces just the wall model with its surveyed roof.
-          const range=Math.max(1640,sizes[type]*wall)
-          const distant=(eye.x-stakes[p+12])**2+(eye.z-stakes[p+14])**2+(eye.y-stakes[p+13])**2>range*range
-          far.set(j,distant)
-          if(distant)continue
-        }
-        if(r2<1640**2){
-          const [,,u,v,h]=address(city,j)
-          const a=eye.x-stakes[p+12],b=eye.z-stakes[p+14],level=eye.y-stakes[p+13]
-          const dx=Math.max(0,Math.abs(stakes[p]*a+stakes[p+2]*b)-u)
-          const dz=Math.max(0,Math.abs(stakes[p+8]*a+stakes[p+10]*b)-v)
-          const dist=Math.hypot(dx,dz,Math.max(0,level-h,-level))
-          if(dist<Math.min(954,396+2.4*h)&&near(j,dist))continue
-        }
-        streets.house(mass[type],stakes,j*16)
       }
     }
     // Retire exactly those wards that left the view or went behind a closed
@@ -292,9 +301,9 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     streetLife.draw()
     signs.draw()
     for(const sector of vicinity){
-      lower.draw(sector.galleries,eye)
+      lower.draw(sector.galleries,eye,sector.whole)
       transfers(sector.galleries,eye)
-      roads(eye,sector.bridges)
+      if(sector.nearest<=20000)roads(eye,sector.bridges)
     }
     lower.finish()
     express.draw(eye)

@@ -1033,7 +1033,7 @@ impl Site {
             |x, z, detail_m| {
                 let n = plan.direction(recipe.radius_m, x, z);
                 graded
-                    .view_height(n, detail_m.max(super::CELL_M), &mut memo)
+                    .planning_height(n, detail_m.max(super::CELL_M), &mut memo)
                     .unwrap_or(f64::NAN)
             },
         ))
