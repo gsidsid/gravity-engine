@@ -1,6 +1,6 @@
 //! What lies on a world without weather: stains that came from outside or
 //! froze out of thin gas, and bright lanes where ice split and rose.
-use super::{Grad, V, dot, mix, mul, noise, ramp, shown, spread, tangent, turn};
+use super::{Grad, V, dot, hue, mix, mul, noise, ramp, shown, spread, tangent, turn};
 use serde::{Deserialize, Serialize};
 
 /// Dust or tar on one side, at one pole or in a belt.
@@ -16,16 +16,25 @@ pub struct Stain {
     /// How bright and how red it is, both 0 to 1.
     pub pale: f64,
     pub iron: f64,
+    /// Its colour, on a body with [`super::Hues`].
+    #[serde(default)]
+    pub hue: Option<V>,
     /// Share of the ground that it covers inside.
     pub cover: f64,
     /// 0 for a soft clean edge, 1 for one that breaks up into patches.
     pub ragged: f64,
+    /// How thick it lies. Dust only tints the ground. A thick layer buries all
+    /// craters and dimples that are shallower.
+    #[serde(default)]
+    pub thick_m: f64,
 }
 
 impl Stain {
     pub(super) fn validate(&self) -> bool {
         (dot(self.axis, self.axis) - 1.).abs() < 1e-6
             && (-1. ..=1.).contains(&self.edge)
+            && self.hue.as_ref().is_none_or(hue::valid)
+            && (0. ..=1e5).contains(&self.thick_m)
             && [self.pale, self.iron, self.cover, self.ragged]
                 .iter()
                 .all(|v| (0. ..=1.).contains(v))
@@ -222,8 +231,10 @@ mod tests {
             belt: false,
             pale: 0.1,
             iron: 0.5,
+            hue: None,
             cover: 1.,
             ragged: 1.,
+            thick_m: 0.,
         };
         // Few worlds have one so far out, so look at many.
         let far = (0..400_000_u32).filter(|i| {
