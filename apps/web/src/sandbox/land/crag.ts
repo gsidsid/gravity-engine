@@ -18,7 +18,8 @@ const float bedded=.55;
 #endif
 // lean: the way the surface tips, along the ground and up. high: how far it
 // stands out. tone: a shade for every block. edge: how far a ledge juts out.
-struct Rock{vec3 lean;float high;float tone;float hard;};
+// deep: how much of the relief below the picture shows, from none to all.
+struct Rock{vec3 lean;float high;float tone;float hard;float deep;};
 
 vec4 outcropAt(vec2 uv,vec2 dx,vec2 dy){return textureGrad(crags,vec3(uv,0.),dx,dy);}
 // The finest size would show its repeat. Copies shifted by a slow noise meet
@@ -45,12 +46,33 @@ void face(vec2 f,vec2 fx,vec2 fy,float size,float part,float k,mat2 t0,mat2 t1,m
   low=upright(outcropAt(t2*f*s+(size+2.)*.37,t2*fx*s,t2*fy*s),t2);
 }
 
-// Where the eye meets the blocks of the two larger sizes around p. A flat picture
-// seen at a low angle is only squeezed into streaks. In relief the blocks in front
-// hide the gaps behind them, and their edges stand against the next ones.
-vec3 deeper(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,vec3 way,float size,vec3 share,mat2 t1,mat2 t2,float depth){
-  float s1=pow(5.,-size-1.),s2=.2*s1;
-  vec2 f,g,fx,fy;
+// Where the eye meets the blocks around p. A flat picture seen at a low angle is
+// only squeezed into streaks. In relief the blocks in front hide the gaps behind
+// them, and their edges stand against the next ones. No distance ends it: it fades
+// where it would shift the picture by less than a pixel. dot_ is the width of one.
+vec3 deeper(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,vec3 way,float level,float range,float k,out float deep){
+  deep=0.;
+  vec3 skim=v-n*dot(n,v);
+  float dot_=min(length(px),length(py));
+  // Two sides that show alike would shift apart, so there it stays flat.
+  float clear_=smoothstep(.5,.7,max(way.x,max(way.y,way.z)));
+  // At most TALL metres stand out, and half of that to either side.
+  const float TALL=14.;
+  if(clear_<=0.||.42*TALL*length(skim)<dot_)return p;
+  // Nearby the two larger of the three sizes stand out, far away the two
+  // smaller ones, whose ledges are as high as real ones. From 60 to 300 m the
+  // sizes stay the same, so the rock keeps its shape while the eye comes closer.
+  float at_=level+1.-clamp(log(max(range,1.)/60.)*.62133,0.,1.);
+  float size=floor(at_),part=at_-size;
+  // About a third of the height the picture stands for. At full height the blocks
+  // swim, because the outline of the land stays flat. One size hands over to the
+  // next with the distance, or a step in height would follow the viewer around.
+  float s1=pow(5.,-size),s2=.2*s1,h1=.1*(1.-part)/s1,h2=.1*part/s2;
+  float low=min(1.,TALL/(h1+h2));
+  deep=clear_*smoothstep(1.,3.,.42*low*(h1+h2)*length(skim)/dot_);
+  if(deep<=0.)return p;
+  h1*=low*deep;h2*=low*deep;
+  float top=.42*(h1+h2);
   vec2 from=vec2(0.);
   vec3 a=vec3(1.,0.,0.),b=vec3(0.,1.,0.);
   // The side that shows most decides. Its axes are those of rockAt.
@@ -58,20 +80,17 @@ vec3 deeper(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,vec3 way,float size,vec3 share,
   else if(way.z>way.y){a=vec3(.83,0.,-.56);b=vec3(.56,0.,.83);from.y=173.;}
   else from.x=371.;
   // One metre of height moves what is seen this far along the ground.
-  vec3 along=(v-n*dot(n,v))/max(dot(n,v),.2);
-  f=vec2(dot(p,a),dot(p,b))+from;g=vec2(dot(along,a),dot(along,b));
-  fx=vec2(dot(px,a),dot(px,b));fy=vec2(dot(py,a),dot(py,b));
-  // Two sides that show alike would shift apart, so there it stays flat.
-  depth*=smoothstep(.5,.7,max(way.x,max(way.y,way.z)));
-  // About a third of the height the picture stands for. At full height the blocks
-  // swim, because the outline of the land stays flat. One size hands over to the
-  // next with the distance, or a step in height would follow the viewer around.
-  float h1=.1*share.z*depth/s1,h2=.1*share.x*depth/s2,top=.42*(h1+h2);
-  mat2 m1=t1*s1,m2=t2*s2;
-  float o1=(size+1.)*.37,o2=(size+2.)*.37;
+  vec3 along=skim/max(dot(n,v),.2);
+  vec2 f=vec2(dot(p,a),dot(p,b))+from,g=vec2(dot(along,a),dot(along,b));
+  vec2 fx=vec2(dot(px,a),dot(px,b)),fy=vec2(dot(py,a),dot(py,b));
+  mat2 m1=turnOf(size)*s1,m2=turnOf(size+1.)*s2;
+  vec2 o1=vec2(size*.37),o2=vec2((size+1.)*.37);
+  // The finest size is drawn from shifted copies. Take the one that shows.
+  if(size==floor(level))o1+=sin(vec2(3.,7.)*floor(7.*k+.5));
   float gap=0.,was=0.,at=top;
-  // The more slanted the view, the more there is to cross.
-  int many=int(mix(6.,19.,min(1.,.4*length(g))));
+  // The more slanted the view, the more there is to cross. Steps finer than a
+  // pixel would show nothing.
+  int many=int(min(mix(6.,19.,min(1.,.4*length(g))),4.+2.*top*length(skim)/dot_));
   float step_=2.*top/float(many-1);
   for(int i=0;i<many;i++){
     vec2 q=f+g*at;
@@ -98,10 +117,10 @@ Rock rockAt(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,float range,float bare,vec4 bro
   float flat_=smoothstep(.4,.6,n.y*n.y+.25*(patchy.y-.5));
   float east=smoothstep(.36,.64,turn.x/max(1e-6,turn.x+turn.y)+.25*(patchy.z-.5));
   vec3 way=vec3(east*(1.-flat_),(1.-east)*(1.-flat_),flat_);
-  float depth=1.-smoothstep(60.,160.,range);
-  if(depth>0.&&bare>.05)p=deeper(p,n,v,px,py,way,size,share,t1,t2,depth);
   vec4 low=vec4(0.),mid=low,high=low,l,m,h;
   Rock o;
+  o.deep=0.;
+  if(bare>.05)p=deeper(p,n,v,px,py,way,level,range,k,o.deep);
   o.lean=vec3(0.);
   if(way.x>.01){
     face(p.zy,px.zy,py.zy,size,part,k,t0,t1,t2,l,m,h);
