@@ -8,7 +8,7 @@ import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { grain } from '../src/sandbox/simulation/survey.ts'
-import { fading, flightSharpness, look, reach } from '../src/sandbox/view/detail.ts'
+import { fading, flightSharpness, look, reach, sharpen } from '../src/sandbox/view/detail.ts'
 import { inSight, sight } from '../src/sandbox/land/footprint.ts'
 import { gravelBed, litterTexels, strew } from '../src/sandbox/land/gravel.ts'
 import {
@@ -94,11 +94,25 @@ test('only a glacier needs 512 m roots, including ice on a non-polar chart', () 
   assert.ok(fine(3, -2))
 })
 
-test('a 22 m serac stays grounded where the finest terrain ends', (t) => {
+for (const [name, sharpness, outside] of [
+  ['a 22 m serac stays grounded where the finest terrain ends', 1 / 3, true],
+  ['a glacier keeps its towers past the close split of the flight lens', flightSharpness, true],
+  ['at 2150 m the current lens resolves ice children without losing their tower', flightSharpness, false],
+]) test(name, (t) => {
+  look(fov, 1080)
+  sharpen(sharpness)
+  t.after(() => sharpen(flightSharpness))
   const engine = new NullEngine({ renderWidth: 1920, renderHeight: 1080 })
   const scene = new Scene(engine)
   const root = new TransformNode('Icefall', scene)
-  const eye = new Vector3(256, 2150, 256)
+  // Keep the original 2150 m crossing. At twice the projected reach
+  // that same altitude now resolves the next family. Check both sides
+  // of the physical split, allowing for the conservative ground bounds.
+  const radius = reach(least * 2 ** top)
+  const altitude = outside ? Math.max(2150, radius + 100) : 2150
+  assert.equal(altitude > radius, outside)
+  assert.ok(reach(22) > altitude)
+  const eye = new Vector3(256, altitude, 256)
   const lens = (scene.activeCamera = new FreeCamera('Cockpit', eye, scene))
   lens.fov = fov
   lens.setTarget(eye.add(new Vector3(0.01, -1, 0)))
@@ -117,15 +131,22 @@ test('a 22 m serac stays grounded where the finest terrain ends', (t) => {
   t.after(() => { field.dispose(); scene.dispose(); engine.dispose() })
   field.update(eye, pixel)
   assert.ok(pending.length && pending.length <= 3)
+  const levels = new Set()
   for (let lap = 0; lap < 50 && !field.complete; lap++) {
     for (const key of pending.splice(0)) {
       const { x, z, level } = key
-      assert.equal(level, top)
-      const under = x === 0 && z === 0
+      levels.add(level)
+      if (outside) assert.equal(level, top)
+      const size = side * 2 ** level
+      const under = x === Math.floor(eye.x / size) && z === Math.floor(eye.z / size)
       const stones = new Float32Array(under ? row : 0)
-      if (under) stones[11] = widest
+      if (under) {
+        stones[0] = eye.x - x * size
+        stones[2] = eye.z - z * size
+        stones[11] = 22
+      }
       field.receive(key, {
-        origin: [x * 512, 0, z * 512],
+        origin: [x * size, 0, z * size],
         low: 0,
         high: 22,
         stones,
@@ -136,8 +157,10 @@ test('a 22 m serac stays grounded where the finest terrain ends', (t) => {
       })
     }
     field.update(eye, pixel)
+    assert.ok(pending.length <= 3)
   }
   assert.ok(field.complete)
+  assert.deepEqual([...levels].sort(), outside ? [top] : [coarsest, top])
   assert.equal(field.stats.triangles, 1)
   assert.equal([...field.around(256, 256, 1)].length, 1)
 })
@@ -247,6 +270,7 @@ test('empty coarse packets respect altitude and a lone valley rock never hides a
   const fine = scene.meshes.find((m) => m.isEnabled() && m.metadata.node.level === 0)
   assert.ok(fine, 'nearest real rock is present below the ship')
   assert.ok(rocks.stats.kept < 450)
+  assert.equal(rocks.smallest, smallest(splitFor()), 'retain the full flight lens on sparse ground')
   for (let i = 0; i < 16; i++) update()
   assert.equal(fine.metadata.node.growth, 1)
   // An internal resolution change alone must leave the output lens alone.
@@ -256,6 +280,83 @@ test('empty coarse packets respect altitude and a lone valley rock never hides a
   look(fov, 400)
   for (let i = 0; i < 16; i++) update()
   assert.ok(rocks.smallest > old)
+})
+
+test('a pull-up holds the refined family while waiting for a skipped parent', (t) => {
+  look(fov, 1080)
+  const engine = new NullEngine({ renderWidth: 1920, renderHeight: 1080 })
+  const scene = new Scene(engine)
+  const root = new TransformNode('Slope', scene)
+  const eye = new Vector3(0, 190, 0)
+  const lens = (scene.activeCamera = new FreeCamera('Cockpit', eye, scene))
+  lens.fov = fov
+  const pending = [],
+    sent = new Set()
+  const rocks = createBoulders(
+    root,
+    { defines: [], samplers: [], uniforms: [] },
+    new Vector4(),
+    [(x) => x, (z) => z],
+    () => true,
+    (key) => pending.push(key),
+    () => 180,
+  )
+  t.after(() => {
+    rocks.dispose()
+    scene.dispose()
+    engine.dispose()
+  })
+  const target = new Vector3(140, 180, 60)
+  function update() {
+    lens.setTarget(target)
+    lens.getViewMatrix(true)
+    rocks.update(eye, pixel)
+    assert.ok(pending.length <= 3)
+  }
+  function deliver() {
+    for (const key of pending.splice(0)) {
+      const { x, z, level } = key
+      const size = side * 2 ** level
+      const inside = x === Math.floor(target.x / size) && z === Math.floor(target.z / size)
+      // The first packet only contains the largest rock. Closer ones
+      // include the second, already clearly visible through the climb.
+      const count = !inside ? 0 : 2.4 >= least * 2 ** level ? 2 : 1
+      if (inside) sent.add(level)
+      const stones = new Float32Array(count * row)
+      for (let i = 0; i < count; i++) {
+        stones[i * row] = target.x - x * size + 2 * i
+        stones[i * row + 2] = target.z - z * size + i
+        stones[i * row + 11] = 4.8 / (i + 1)
+      }
+      rocks.receive(key, {
+        origin: [x * size, 180, z * size],
+        low: 180,
+        high: 183,
+        stones,
+        vertices: new Uint8Array(count * 3 * stride),
+        indices: Uint32Array.of(0, 1, 2, 3, 4, 5).slice(0, count * 3),
+        ranges: Uint32Array.of(0, 3, 3, 3).slice(0, count * 2),
+        casting: 0,
+      })
+    }
+  }
+  update()
+  for (let i = 0; i < 240 && !rocks.complete; i++) {
+    deliver()
+    update()
+  }
+  assert.ok(rocks.complete)
+  assert.equal(rocks.stats.triangles, 2)
+  assert.ok(!sent.has(3), 'the intermediate form was not needed during approach')
+  eye.y = 465
+  // Freeze replies through the pull-up, then allow the missed parent.
+  for (let i = 0; i < 240; i++) {
+    if (i > 8) deliver()
+    update()
+    assert.equal(rocks.stats.triangles, 2, 'lost or duplicated a rock at step ' + i)
+    if (rocks.complete) break
+  }
+  assert.ok(rocks.complete && sent.has(3))
 })
 
 test('gravel packs repeatable concave slopes in the gaps of the existing texture', () => {
