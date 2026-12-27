@@ -1,6 +1,6 @@
 import type { Yard } from '../../urban/admiralty/works'
 import { X, Y, Z, cross, mul, sub, type V, type Coating } from '../../vessel/geometry'
-import { basalt, trench, marine, seal, nickel, rescue, cold, sodium, coat, seat } from './section'
+import { basalt, trench, marine, seal, nickel, rescue, cold, sodium, coat, seat, chalk } from './section'
 import { type Lane, slab } from './glacierPlan'
 
 type Fold=[z:number,e:number,m:Coating]
@@ -11,7 +11,7 @@ type Fold=[z:number,e:number,m:Coating]
 function frame(d:Yard,l:Lane,profile:Fold[]) {
   const ring=(z:number,e:number):V[]=>{
     const a=l.x-l.u-14-e,b=l.x+l.u+14+e,y=l.head+14+e
-    const k=20+(2-Math.SQRT2)*e
+    const k=(l.id===1?13:l.id===2?21:18)+(2-Math.SQRT2)*e
     return [[a,slab,z],[a,y-k,z],[a+k,y,z],[b-k,y,z],[b,y-k,z],[b,slab,z]]
   }
   let [v,r]=profile[0],low=ring(v,r)
@@ -29,6 +29,18 @@ function frame(d:Yard,l:Lane,profile:Fold[]) {
 // weather strip projects past the soft inner seal to shield it from ice.
 function nose(d:Yard,l:Lane) {
   const {lip,id}=l,f=lip+16,a=lip-86
+  if(id===2){
+    // A second insulated channel behind the exposed flight alignment
+    // blade. A broken shoulder guards its full 319-metre clear height.
+    frame(d,l,[
+      [a,4,basalt],[a,40,trench],[lip+17.6,40,marine],[lip+24.6,33,nickel],
+      [lip+24.6,24,d.hull],[lip+16.6,16,d.service],[lip+16.6,14,seal],
+      [lip+27.7,14,marine],[lip+32.7,9,chalk],[lip+32.7,1.8,chalk],
+      [lip+29,-1.9,nickel],[lip+9.84,-1.9,d.service],[lip+4.94,3,seal],
+      [lip-21,3,d.lip],[lip-25,7,basalt],[a+7,7,trench],
+    ])
+    return
+  }
   frame(d,l,[
     [a,4,basalt],[a,40,trench],[f-9,40,d.spine],[f,31,nickel],[f,23,id===3?marine:d.hull],
     [f-2,21,d.service],[f-6,21,seal],[f-6,16,trench],[f-1,11,d.lip],[f-1,8,marine],

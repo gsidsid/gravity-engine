@@ -1,6 +1,7 @@
 import { type Yard, ink, rib, sides, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
 import { inscription } from '../../urban/estates/front'
+import { bench } from '../tenants/workbench'
 import { jamb, lamp, slab, weld } from '../fabric/armour'
 
 const line=metal.optic(0x99e4d9)
@@ -95,8 +96,41 @@ function route(d:Yard) {
   }
 }
 
+// From the road the line name on the timetable is small. A lit cab
+// outline and two rails identify the stop across the carriageway.
+// The lamp tray and hinged service cover share the map's outer wall.
+function identification(d:Yard) {
+  const b=bench(d.g,d.theme,d.lod,[5.644,0,-.9545],[0,0,-1])
+  const {pan,box,t,at,accent,coat,bolt,wear}=b
+  const glow=d.dry?gold:d.ice?pearl:line
+  pan(iron,0,1.417,.047,1.437,1.798,.121,.127)
+  pan(coat,0,1.629,.111,1.348,1.264,.066,.102)
+  pan(ink,0,1.632,.149,1.217,1.154,.069,.077)
+  pan(glow,0,1.623,.189,.796,.581,.046,.11)
+  pan(iron,0,1.701,.211,.687,.278,.039,.053)
+  box(glow,0,1.706,.225,.041,.334,.037)
+  box(glow,0,2.028,.184,.616,.053,.043)
+  for(const s of sides) {
+    box(glow,s*.152,1.966,.191,.053,.151,.044)
+    box(ink,s*.216,1.456,.213,.138,.055,.037)
+    t.beam(glow,at(s*.199,1.349,.188),at(s*.394,1.154,.188),.064,.052)
+  }
+  pan(d.service,0,.785,.099,1.236,.316,.069,.041)
+  box(iron,-.232,.785,.138,.671,.207,.046)
+  box(accent,.338,.789,.139,.279,.112,.047)
+  if(!d.mid)return
+  for(let j=0;j<3;j++)box(weld,-.221,.722+j*.06,.161,.575,.031,.024)
+  for(const s of sides) {
+    box(weld,s*.608,1.649,.147,.068,.571,.037)
+    box(zinc,s*.469,.923,.135,.119,.067,.038)
+    for(const y of [1.447,1.865])bolt(s*.608,y,.1655,.021)
+  }
+  wear(0,.903,.1335,.994,.052,9,73)
+}
+
 export function routeBoards(d:Yard,bearing:number){
   lineName(d,bearing)
   departures(d)
   route(d)
+  identification(d)
 }

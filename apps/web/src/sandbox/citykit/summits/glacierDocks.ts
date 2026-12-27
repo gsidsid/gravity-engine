@@ -3,7 +3,8 @@ import { X, Y, Z } from '../../vessel/geometry'
 import { type Lane, cells, slab } from './glacierPlan'
 import { hood, runner, screen } from './duct'
 import { staves } from './glacierDoors'
-import { basalt, chalk, coat, cold, marine, nickel, pier, rescue, seal, seat, sodium, trench, web } from './section'
+import { basalt, chalk, coat, marine, nickel, pier, rescue, seal, seat, sodium, trench, web } from './section'
+import { gateMachinery } from './glacierGates'
 
 // Forced ventilation for the sealed chambers. A turned throat and
 // bearing housing surround a recessed rotor. The unlit plenum continues
@@ -110,33 +111,14 @@ function bridge(d:Yard,l:Lane) {
   staves(d,x-u+.78,y+72.37,v,id,.84)
   const t=x+u-1.74
   screen(d,t,y+72.56,31.23,23.1,v-.37,v+6.65,id===1?rescue:d.lip)
-  const f=z+16
+  gateMachinery(d,l)
   for(const s of [-1,1]){
-    // The leading facets are eight metres wide. Back the short lights
-    // into this station rather than spanning the recessed inner seal.
-    const a=x+s*u*.647
-    hood(d,a,y+41,f,37.61,s<0)
-    const b=x+s*(u+41)
-    coat(d,s===-1?marine:d.service,[b-3.6,b+3.6,slab+8,y-12,f-.37,f+2.65],2.63)
-    coat(d,s===-1?cold:sodium,[b-1.07,b+1.07,slab+14,y-26,f+2.31,f+2.91])
     const c=x+s*(u+26.46)
     seat(d,trench,[c-19.2,c+19.2,slab,slab+24,z-8,z+41.86],5.62)
     seat(d,d.lip,[c-17,c+17,slab+23.16,slab+26,z-3,z+39.68],4.72)
     coat(d,d.service,[c-12.1,c+12.1,slab+2.13,slab+21.65,z+41.27,z+45.43],2.13)
     hood(d,c,slab+18.2,z+45.43,17)
     if(!d.mid)continue
-    // Positive locking teeth and a separate heel plate hold open the
-    // full-height leaves at the shoulder of the portal.
-    const n=id===2?6:4
-    for(let i=0;i<n;i++){
-      const h=slab+48.89+(y-slab-94)*i/(n-1)
-      coat(d,trench,[b-4.39,b+4.39,h-3.6,h+3.6,f+2.39,f+4.08],.91)
-      coat(d,i===0?rescue:nickel,[b-3.68,b+3.68,h-1.41,h+1.41,f+3.87,f+4.32])
-      if(d.fine)for(const q of [-1,1]){
-        const j=b+2.61*q
-        coat(d,seal,[j-.48,j+.48,h-.68,h+.68,f+4.18,f+4.47],.2)
-      }
-    }
     // The frost apron is fixed to the lintel by short, plumb brackets.
     for(let i=1;i<=3;i++){
       const t=x+s*u*i*.238
