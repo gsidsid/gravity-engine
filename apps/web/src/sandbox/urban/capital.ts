@@ -40,6 +40,7 @@ import {railwaySteps} from '../citykit/mobility/metro'
 import {interchangeSteps} from '../citykit/mobility/interchanges'
 import {portRail} from '../citykit/mobility/portway'
 import {regionalFleet} from './fleet/service'
+import {airport} from '../citykit/mobility/arterial'
 import {regionals} from '../citykit/mobility/regional'
 import {lines} from '../citykit/mobility/lines'
 import {orbitSteps} from '../citykit/orbits/survey'
@@ -174,7 +175,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   }
   const express=yield* motorways(root,city,theme,hardware,streets)
   const regional=regionals(city,theme,streets)
-  const regionalTraffic=yield* regionalFleet(root,theme,hardware,streets,lines(city),portRail(city))
+  const regionalTraffic=yield* regionalFleet(root,theme,hardware,streets,[...lines(city),...airport(city).roads],portRail(city))
   yield* streets.prepare()
   shared?.publish()
   const distantModels=new Set(horizon)

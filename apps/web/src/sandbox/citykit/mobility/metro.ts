@@ -60,7 +60,15 @@ export function* railwaySteps(city:Capital):Generator<void,Railway> {
   // Run one high-capacity line from the gantry to the nearest stations
   // on its outward bearing. All city services change at real headhouses.
   const c=city.gate?.[4]??1,s=city.gate?.[5]??0
-  let last=0
+  // The photographed P1 shuttle runs between the port island and a
+  // second island directly below A1. Pass through that transfer before
+  // the protected onward reservation bends towards the first city stop.
+  const head=portRail(city)!
+  const portal=stops.length
+  const at:Position=[head.x+(head.length-64)*head.dx,head.y+1.35,head.z+(head.length-64)*head.dz]
+  stops.push({at,ward:-2,region:0,services:[],main:true})
+  join(0,portal,'P1','express')
+  let last=portal
   for(const reach of [1550,3650,5900,8200]){
     let best=Infinity,choice=-1
     for(const i of core){
@@ -79,11 +87,12 @@ export function* railwaySteps(city:Capital):Generator<void,Railway> {
   }
   if(!main.length&&core.length){
     const closest=core.reduce((i,j)=>span(0,i)<=span(0,j)?i:j)
-    join(0,closest,'P1','express')
+    join(portal,closest,'P1','express')
     main.push(closest);spine.add(closest)
   }
   yield
   if(main.length){
+    main.unshift(portal)
     const centre=stops[main[0]].at
     const bearing=role===2?-.149:role===1?.653:.327
     const count=role===2?7:role===1?8:9
