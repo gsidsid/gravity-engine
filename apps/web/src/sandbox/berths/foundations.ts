@@ -1,7 +1,6 @@
 import { field, type PortTheme } from './reserve.ts'
 import { backing, formation } from './formation.ts'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 
 // Clip the render triangles, not the height survey. A z-bias flips under
 // a grazing lens and a raised platform alone still exposes ground inside
@@ -170,24 +169,21 @@ export function excavate({vertices,indices}:Grid,all:Cut[]){
   return {indices:Uint32Array.from(draw),columns}
 }
 
-export function excavation(root:TransformNode,cuts:Cut[]){
-  const built=new WeakMap<Mesh,ArrayLike<number>>()
-  return ()=>{
-    for(const mesh of root.getChildMeshes(true) as Mesh[]){
-      if(!mesh.isVerticesDataPresent('arid')||!mesh.isVerticesDataPresent('pasture'))continue
-      const indices=mesh.getIndices()
-      if(!indices||built.get(mesh)===indices)continue
-      const column=(k:string)=>({data:mesh.getVerticesData(k)!,width:mesh.getVertexBuffer(k)!.getSize()})
-      const vertices:Surface={position:column('position')}
-      for(const kind of mesh.getVerticesDataKinds())vertices[kind]=column(kind)
-      const result=excavate({vertices,indices},cuts)
-      if(result){
-        for(const [kind,data] of Object.entries(result.columns)){
-          mesh.setVerticesData(kind,data,false,vertices[kind].width)
-        }
-        mesh.setIndices(result.indices)
-      }
-      built.set(mesh,mesh.getIndices()!)
-    }
+// The legacy survey and close contact patch are authored as float grids.
+// Cut these before upload, never by walking the scene. Streamed grids already
+// cut their own holes before packing attributes and may have no CPU positions.
+type Authored = Record<'position'|'normal'|'climate'|'grass'|'mineral'|'earth'|'state'|'burnt'|'uv',Float32Array>
+export function bindSurface(mesh:Mesh,source:Authored & {indices:Uint32Array},cuts?:Cut[]){
+  const four=(data:Float32Array)=>({data,width:4})
+  const vertices={
+    position:{data:source.position,width:3},
+    normal:{data:source.normal,width:3},
+    climate:four(source.climate),pasture:four(source.grass),arid:four(source.mineral),
+    earth:four(source.earth),state:four(source.state),burnt:four(source.burnt),
+    uv:{data:source.uv,width:2},
   }
+  const cut=cuts?.length?excavate({vertices,indices:source.indices},cuts):undefined
+  for(const [kind,{data,width}] of Object.entries(vertices))
+    mesh.setVerticesData(kind,cut?.columns[kind]??data,false,width)
+  mesh.setIndices(cut?.indices??source.indices)
 }

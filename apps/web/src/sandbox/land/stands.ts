@@ -102,10 +102,13 @@ export function* stands(
   const scene = root.getScene()
   const { patches, shade, size } = yield* scattering(data, climate)
   yield
+  // A warm station can still have no woody plants. Its grass, flowers,
+  // and litter use their own shapes, never the tree cards or their shadows.
+  const woodland = patches.length > 0
   const cover = new RawTexture(
-    shade,
-    size,
-    size,
+    woodland ? shade : new Uint8Array(4),
+    woodland ? size : 1,
+    woodland ? size : 1,
     Constants.TEXTUREFORMAT_RGBA,
     scene,
     true,
@@ -114,6 +117,7 @@ export function* stands(
   )
   cover.name = 'Basin • canopy shadows'
   cover.wrapU = cover.wrapV = Texture.CLAMP_ADDRESSMODE
+  yield
   const traces = new Uint8Array(maskSize * maskSize * 2)
   const shadows = new RawTexture(
     traces,
@@ -129,8 +133,10 @@ export function* stands(
   shadows.wrapU = shadows.wrapV = Texture.CLAMP_ADDRESSMODE
   const focus = new Vector4(0, 0, maskExtent, 0)
   const forest = alive(data)
-  const atlasSize = forest ? 1536 : 1
-  const phyllo = atlasSize > 1 ? 512 : 1
+  const trees = forest && woodland
+  const atlasSize = trees ? 1536 : 1
+  const phyllo = forest ? 512 : 1
+  yield
   const shoots = RawTexture.CreateRGBATexture(
     phyllo > 1 ? (sprayPixels ??= yield* shootMap(phyllo)) : new Uint8Array(8),
     phyllo,
@@ -143,9 +149,9 @@ export function* stands(
   yield
   shoots.name = 'Basin • needle and leaf sprays'
   shoots.wrapU = shoots.wrapV = Texture.CLAMP_ADDRESSMODE
-  const lively = !!pipelineOf(scene) && atlasSize > 1,
+  const lively = !!pipelineOf(scene) && forest,
     hire = lively ? gardener() : undefined
-  const album = lively && !hire ? portraits(scene, shoots) : undefined
+  const album = trees && lively && !hire ? portraits(scene, shoots) : undefined
   const atlas = RawTexture.CreateRGBATexture(
     atlasSize > 1 ? (crownPixels ??= yield* canopy(atlasSize)) : new Uint8Array(4),
     atlasSize,
@@ -160,7 +166,7 @@ export function* stands(
   atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
   const shadowFrame = new Vector4()
   const cascade =
-    floored(data) && crownPixels
+    trees && floored(data) && crownPixels
       ? crownProjection(
           data,
           patches,
@@ -210,6 +216,7 @@ export function* stands(
       ? lawn(root, data, climate, common, cover, sheet, terrain, lively, patches)
       : undefined
   if (turf) materials.push(...turf.materials)
+  yield
   const streams = new Set<Buffer>()
   let painted: { mesh: Mesh; mat: ShaderMaterial } | undefined
   function layer(name: string, index: number, species = 0) {
@@ -296,17 +303,21 @@ export function* stands(
     }
   }
   // Unique trees bring their own table of records, in `woods.ts`.
-  if (forest) layer('Canopy', 0)(hire ? [] : patches.map((p) => p.trees))
-  const branches = forest ? layer('Branch layers', 1) : undefined
-  const grass = forest ? layer('Understory', 2) : undefined
+  if (trees) layer('Canopy', 0)(hire ? [] : patches.map((p) => p.trees))
+  const branches = trees ? layer('Branch layers', 1) : undefined
+  const grass = trees ? layer('Understory', 2) : undefined
+  if (trees) yield
   const blades = forest ? layer('Sward', 3) : undefined
+  if (blades) yield
   const mantle = forest ? layer('Close tussocks', 8) : undefined
+  if (mantle) yield
   const leaves = forest ? layer('Grass blades', 7) : undefined
+  if (leaves) yield
   const flowers = forest ? layer('Wildflower colonies', 4) : undefined
   const reeds = forest ? layer('Sedge and sage', 5) : undefined
   const species = ['Spruce', 'Fir', 'Larch', 'Aspen', 'Juniper', 'Sagebrush']
   const timber: ReturnType<typeof layer>[] = []
-  if (forest)
+  if (trees)
     for (const [i, name] of species.entries()) {
       yield
       timber.push(layer(name, 6, i === 5 ? 6 : i))
@@ -391,10 +402,15 @@ export function* stands(
   type Plot = ReturnType<typeof grove>
   // At most 450,000 triangles when every slot is full: 98, 240, 67 and 44.
   const slots = { trees: 8, herbs: 14 }
-  const close20 = hire && own('Grown trees', slots.trees, 6144, true),
-    close55 = hire && own('Grown trees further off', 100, 1200, false),
-    herb10 = hire && own('Grown plants', slots.herbs, 2400, true),
-    herb40 = hire && own('Grown plants further off', 100, 220, false)
+  yield
+  const close20 = trees && hire ? own('Grown trees', slots.trees, 6144, true) : undefined
+  if (close20) yield
+  const close55 = trees && hire ? own('Grown trees further off', 100, 1200, false) : undefined
+  if (close55) yield
+  const herb10 = trees && hire ? own('Grown plants', slots.herbs, 2400, true) : undefined
+  if (herb10) yield
+  const herb40 = trees && hire ? own('Grown plants further off', 100, 220, false) : undefined
+  if (herb40) yield
   // Every tree beyond them, from its own branches and then its own outline.
   // Flowers, ferns and reeds: at most 90,000 triangles in two more draws.
   const friends = hire && company(data)
@@ -402,6 +418,7 @@ export function* stands(
     mesh.parent = root
     return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], stocked)
   }, 4101, hire, dry)
+  yield
   const crowd = { plants: [] as (Float32Array | number[])[], x: Infinity, y: 0, z: 0 }
   function gather(x: number, y: number, z: number, fresh = false) {
     if (!shelf || (!fresh && Math.hypot(x - crowd.x, y - crowd.y, z - crowd.z) < 1.5)) return
@@ -535,17 +552,13 @@ export function* stands(
   yield
   const groundLayer =
     floored(data) ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends) : undefined
-  const brush = groundLayer
-    ? [
-        'Turf and leaves',
-        'Grassy banks',
-        'Ferns',
-        'Root systems',
-        'Fallen wood',
-        'Heath',
-        'Bilberry shoots',
-      ].map((name, i) => layer(name, i + 9))
-    : []
+  const brush: typeof timber = []
+  if (groundLayer) {
+    for (const name of ['Turf and leaves', 'Grassy banks', 'Ferns', 'Root systems', 'Fallen wood', 'Heath', 'Bilberry shoots']) {
+      yield
+      brush.push(layer(name, brush.length + 9))
+    }
+  }
   yield
   const local = nursery(data, friends)
   const light = Vector3.Up(),
@@ -554,7 +567,8 @@ export function* stands(
     previous = '',
     below = false,
     lightDirty = false
-  const clumps = inView(undergrowth(data, !hire), bedSide, clumpReach)
+  yield
+  const clumps = trees ? inView(undergrowth(data, !hire), bedSide, clumpReach) : undefined
   /** Plants that are on their way, and where the camera is meanwhile. */
   let planting: ReturnType<typeof plant> | undefined
   const here = { x: 0, y: 0, z: 0 }
@@ -710,6 +724,7 @@ export function* stands(
     *shading(x: number, y: number, z: number) {
       light.set(x, y, z)
       lightDirty = true
+      if (!woodland) return
       yield* castingCrowns(patches, shade, size, x, y, z, data.at)
       yield
       cover.update(shade)
@@ -732,7 +747,7 @@ export function* stands(
       const lens = scene.activeCamera!
       const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
       const low = () => {
-        if (!below) return
+        if (!below || !clumps) return
         // More time after a jump, when hundreds of squares are missing.
         clumps.advance(x, z, Math.min(6, 1 + clumps.waiting / 60))
         const list = clumps.show(x, y, z, lens.getDirection(ahead), cone)
@@ -749,7 +764,7 @@ export function* stands(
       wild?.update(x, y, z, lens.getDirection(ahead), cone)
       if (close) gather(x, y, z)
       turf?.update(x, y, z, (2 * Math.tan(lens.fov / 2)) / scene.getEngine().getRenderHeight())
-      if (!branches || !grass) return
+      if (!branches || !grass || !clumps) return
       const i = Math.round(x / 77),
         j = Math.round(z / 77),
         h = Math.round(y / 77)

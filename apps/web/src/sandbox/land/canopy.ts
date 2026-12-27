@@ -69,7 +69,7 @@ function grass(stroke: Mark, rand: () => number, reed: boolean) {
     }
   }
 }
-function crown(stroke: Mark, kind: number, variation: number, rand: () => number) {
+function* crown(stroke: Mark, kind: number, variation: number, rand: () => number) {
   const { limbs, sprays } = branchSystem(kind, variation)
   const width = breadth(kind)
   const x = (p: Point) => 0.5 + p[0] / width,
@@ -79,7 +79,9 @@ function crown(stroke: Mark, kind: number, variation: number, rand: () => number
   }
   const broad = kind >= 3
   sprays.sort((a, b) => a.tip[2] - b.tip[2])
+  let batch = 0
   for (const s of sprays) {
+    if (++batch % 32 === 0) yield
     const a = x(s.base),
       b = y(s.base),
       u = x(s.tip),
@@ -118,7 +120,7 @@ export function* canopy(size: number) {
       const offset = kind * w + variation * h * size
       const mark = painter(out, size, offset, w, h)
       if (kind === 5 || kind === 7) grass(mark, rand, kind === 7)
-      else crown(mark, kind, variation, rand)
+      else yield* crown(mark, kind, variation, rand)
       yield
     }
   return out

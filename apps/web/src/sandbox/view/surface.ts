@@ -2,7 +2,7 @@ import {designSeed} from '../simulation/home.ts'
 import type {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
 import type {approachLights} from '../approachLights'
 import type {signalOptics} from '../berths/signal'
-import {excavation,foundation,foundations} from '../berths/foundations'
+import {foundation,foundations} from '../berths/foundations'
 import type {createStreetscape} from '../streetscape'
 import type {extraction} from '../extraction'
 import {portTheme} from '../berths/reserve'
@@ -12,7 +12,7 @@ import {valleyAir} from './weather'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import {createLand,portHalfExtents} from '../land'
-import {canReplace,chartVelocity,nextSurvey} from '../land/prediction'
+import {canReplace,chartVelocity,nextSurvey,surveyMotion} from '../land/prediction'
 import {groundOf as groundData,type Groundwork} from '../land/groundwork'
 import type {Rocks} from '../land/rockface'
 import {surveyReach,type TileData,type TileKey} from '../land/tile'
@@ -119,7 +119,6 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let flights:Built<typeof airTraffic>|undefined
  let districts:Built<typeof buildDistricts>|undefined
  let sounding:Sounding|undefined
- let excavate:(()=>void)|undefined
  let streetscape:ReturnType<typeof createStreetscape>|undefined
  let approach:ReturnType<typeof approachLights>|undefined
  let warning:ReturnType<typeof signalOptics>|undefined
@@ -166,7 +165,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      closeup=d
      if(sounding)sounding.detail=d
      ocean?.setSeabed(d,d.sea,true)
-     land?.setDetail(d);excavate?.();working=false
+     land?.setDetail(d);working=false
      return
    }
    if(coming&&world.theme==='ocean'){
@@ -244,8 +243,6 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(world.theme!=='ocean'){
       land=lay(d,middle,current,made)
       send({world,kind:'rocks'})
-      const cuts=digs(d)
-      if(cuts)excavate=excavation(land.root,cuts)
    }
    else flood(d)
    sounding=sound(d)
@@ -383,9 +380,6 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const data=next.data!
      land=fresh;change(next,data)
      if(focus&&closeup)land.setDetail(closeup)
-     const cuts=digs(data)
-     excavate=cuts?excavation(land.root,cuts):undefined
-     excavate?.()
      if(wings){wings.parent=land.root;settle()}
      if(sketch)sketch.root.parent=land.root
      ocean?.setSeabed(focus?closeup:undefined,data.sea,true);ocean?.setSeabed(data,data.sea)
@@ -395,15 +389,17 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      land.unveil();tellTrees();old.dispose()
    }}],e=>onFailure(String(e)))
  }
+ const moving=surveyMotion()
  /** Ask for the ground ahead once the ship is far from the middle of this one. */
  function advance({setup,craft,air}:Tick,east:number,south:number,velocity:Triple){
+   const travel=moving(middle,east,south,velocity,craft.state.time_s)
    if(!whole||coming)return
    let next=chart
    if(!sameChart(setup.place,chart.place)){
      next=sameChart(setup.place,world.place)?world:worldFor(setup)!;
      [east,south]=offsetOn(next.place,craft.state)
      velocity=chartVelocity(next.place,craft.state)
-   }
+   }else if(!travel)return
    const at=nextSurvey(middle,east,south,velocity,next!==chart,air?.ground_m===undefined?undefined:craft.altitude_m-air.ground_m,surveyReach(next.port))
    if(!at)return
    coming={at,id:++grounds,world:next}
@@ -513,7 +509,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         ground.root.position.set(-x,-altitude,-z)
         observer.set(eye.x+x,eye.y+altitude,eye.z+z)
         course.set(...(other?chartVelocity(other.place,craft.state):velocity))
-        if(ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course))excavate?.()
+        ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course)
         ground.update(time,weather,sun)
       }
       if(clearance<roamingHeight)advance(sample,east,south,velocity)

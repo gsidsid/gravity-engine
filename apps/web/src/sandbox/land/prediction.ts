@@ -1,7 +1,7 @@
 import { RADIUS, spin } from '../simulation/body.ts'
 import { dot, mag, scale, sub, surfaceVelocity } from '../simulation/frames.ts'
 import type { State, Triple } from '../simulation/schema.ts'
-import type { Spot } from '../simulation/survey.ts'
+import { seating, type Spot } from '../simulation/survey.ts'
 import { seatOf } from '../simulation/stations.ts'
 import type { Place } from '../simulation/worlds.ts'
 
@@ -85,6 +85,25 @@ export function canReplace(fresh?: Coverage, current?: Coverage) {
   return (
     !!fresh?.covered && fresh.focused && (fresh.settled || fresh.shown >= 0.9 * (current?.shown ?? 0))
   )
+}
+
+/** A launch stand can already be kilometres from the port's origin. Replaying
+ * the same instant (even with a nonzero velocity) needs no replacement while
+ * the pilot has a full tile of landing data on every side. Actual displacement
+ * also counts for externally supplied paths that hold the simulation clock. */
+export function surveyMotion() {
+  let time: number | undefined, x = 0, z = 0
+  const safe = seating.half * seating.step - 512
+  return (middle: Spot, east: number, south: number, velocity: Triple, seconds: number) => {
+    const moving = time !== undefined && (
+      Math.abs(east - x) > 0.001 || Math.abs(south - z) > 0.001 ||
+      (seconds !== time && Math.hypot(...velocity) > 0.1)
+    )
+    time = seconds
+    x = east
+    z = south
+    return moving || Math.max(Math.abs(east - middle[0]), Math.abs(south - middle[1])) >= safe
+  }
 }
 
 /** Choose a new survey on its own chart. The landing patch around the ship

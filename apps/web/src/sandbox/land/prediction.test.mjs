@@ -3,7 +3,7 @@ import test from 'node:test'
 import { goTo, RADIUS, spin } from '../simulation/body.ts'
 import { add, cross, scale } from '../simulation/frames.ts'
 import { directionOn, offsetOn, vectorOn } from '../simulation/stations.ts'
-import { approach, canReplace, chartVelocity, nextSurvey, priority } from './prediction.ts'
+import { approach, canReplace, chartVelocity, nextSurvey, priority, surveyMotion } from './prediction.ts'
 
 test('both the current chart and its successor follow ground travel, including at the pole', () => {
   try {
@@ -144,4 +144,30 @@ test('a port survey follows the ship across its wider region and stops at the ch
   const next = (east, south, x, z) => nextSurvey([0, 0], east, south, [x, 0, z], true, undefined, reach)
   assert.deepEqual(next(74_000, -70_000, 850, 0), [77_056, -70_016])
   assert.deepEqual(next(-131_000, 131_000, -850, 850), [-reach, reach])
+})
+
+test('a paused F1 pilot stays on the port survey until flight begins, even during warmup', () => {
+  const moving = surveyMotion()
+  const middle = [0, 0]
+  const f1 = [838, -2115]
+  const velocity = [94, -5, 0]
+  assert.ok(nextSurvey(middle, ...f1, velocity, false))
+  for (let i = 0; i < 1200; i++) assert.equal(moving(middle, ...f1, velocity, 0), false)
+  assert.ok(moving(middle, ...f1, velocity, 0.01))
+  assert.equal(moving(middle, ...f1, [0, 0, 0], 0.02), false)
+  assert.ok(moving(middle, f1[0] + 1, f1[1], velocity, 0.02))
+  assert.ok(moving(middle, 4096, 0, [0, 0, 0], 0.02))
+  assert.ok(moving(middle, 4096, 0, [0, 0, 0], 0.02))
+})
+
+test('an early fast pass gets its full lead on the first moving sample and on reversal', () => {
+  for (const speed of [535, 1605, 2140]) {
+    const moving = surveyMotion()
+    const middle = [0, 0]
+    const forecast = (x, v, time) => moving(middle, x, 0, [v, 0, 0], time) &&
+      nextSurvey(middle, x, 0, [v, 0, 0], false)
+    assert.equal(forecast(0, speed, 0), false)
+    assert.ok(forecast(speed / 60, speed, 1 / 60)[0] >= 2944)
+    assert.ok(forecast(0, -speed, 2 / 60)[0] <= -2944)
+  }
 })

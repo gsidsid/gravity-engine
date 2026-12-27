@@ -26,7 +26,7 @@ import { createBoulders } from './boulders'
 import { bedTexels, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
 import type { RubbleData, RubbleKey } from './rubble'
 import type { Rocks } from './rockface'
-import type { Cut } from '../berths/foundations'
+import { bindSurface, type Cut } from '../berths/foundations'
 import { footings } from './footings'
 import { cell, quads, tileUV, type TileData, type TileKey } from './tile'
 import { lawned, stands } from './stands'
@@ -88,33 +88,8 @@ export function createLand(
   patch.parent = root
   patch.isPickable = false
   patch.setEnabled(false)
-  type Shape = Pick<
-    typeof geometry,
-    | 'position'
-    | 'normal'
-    | 'uv'
-    | 'grass'
-    | 'mineral'
-    | 'earth'
-    | 'state'
-    | 'burnt'
-    | 'climate'
-    | 'indices'
-  >
-  function bind(mesh: Mesh, source: Shape) {
-    mesh.setVerticesData('position', source.position)
-    mesh.setVerticesData('normal', source.normal)
-    mesh.setVerticesData('climate', source.climate, false, 4)
-    mesh.setVerticesData('pasture', source.grass, false, 4)
-    mesh.setVerticesData('arid', source.mineral, false, 4)
-    mesh.setVerticesData('earth', source.earth, false, 4)
-    mesh.setVerticesData('state', source.state, false, 4)
-    mesh.setVerticesData('burnt', source.burnt, false, 4)
-    mesh.setVerticesData('uv', source.uv)
-    mesh.setIndices(source.indices)
-  }
   if (ask) surface.setEnabled(false)
-  else bind(surface, geometry)
+  else bindSurface(surface, geometry, dug)
   const n = data.axis.length
   const exp = RawTexture.CreateRGBATexture(
     geometry.illumination,
@@ -270,7 +245,7 @@ export function createLand(
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
   /** Stumps and logs in still water. */
-  let sunken: ReturnType<typeof createDeadwood> | undefined
+  let sunken: Built<typeof createDeadwood> | undefined
   let hidden: AbstractMesh[] = []
   // Ground without plants has no shade of theirs.
   const open = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false)
@@ -500,7 +475,7 @@ export function createLand(
       contact.setVector4('contactBounds', Vector4.FromArray(limits))
       for (let k = 0; k < high.heights.length; k++) high.position[3 * k + 1] = input.vertices[4 * k]
     }
-    bind(patch, high)
+    bindSurface(patch, high, dug)
     growth?.place(high)
     // Retain only a narrow overlap at the shared, undisplaced edge.
     const overlap = Math.min(0.19, (east[1] - east[0]) * 0.5)
@@ -591,7 +566,9 @@ export function createLand(
     data.seat = seat
     const before = new Set(root.getChildMeshes())
     const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture)
-    if (seat?.cover && data.globe) sunken = createDeadwood(root, data, common, skinMap, coordinate, rays)
+    yield
+    if (seat?.cover && data.globe) sunken = yield* createDeadwood(root, data, common, skinMap, coordinate, rays)
+    yield
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
     if (sunken) for (const mesh of hidden) if (mesh.material === sunken.material) mesh.isVisible = false
     growth = grown

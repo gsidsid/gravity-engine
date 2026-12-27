@@ -236,7 +236,7 @@ const reach = 170,
   row = 8
 
 /** Keeps the dead wood around the camera. */
-export function createDeadwood(
+export function* createDeadwood(
   root: TransformNode,
   data: LandData,
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
@@ -253,8 +253,10 @@ export function createDeadwood(
   })
   material.backFaceCulling = false
   material.setTexture('grit', grit)
-  const meshes = kinds.flatMap((kind, i) =>
-    Array.from({ length: variants }, (_, v) => {
+  const meshes: Mesh[] = []
+  for (const [i, kind] of kinds.entries()) {
+    for (let v = 0; v < variants; v++) {
+      yield
       const mesh = new Mesh('Dead wood ' + kind + ' ' + v, scene),
         shape = new VertexData(),
         { at, uv, index } = deadwood(kind, 7919 * (i + 1) + 104729 * v)
@@ -268,9 +270,9 @@ export function createDeadwood(
       mesh.alwaysSelectAsActiveMesh = true
       mesh.metadata = { skipRadiance: true }
       mesh.setEnabled(false)
-      return mesh
-    }),
-  )
+      meshes.push(mesh)
+    }
+  }
   const streams: (Buffer | undefined)[] = []
   let atX = Infinity,
     atZ = Infinity
