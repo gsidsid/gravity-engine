@@ -525,7 +525,7 @@ export class Haze {
 
   /** Before the scene is drawn: choose what to draw from this place. */
   prepare(site: TransformNode | undefined, eye: Vector3) {
-    const active = this.on && !!site?.isEnabled() && this.web.ready && this.ready
+    const active = this.on && !!site?.isEnabled() && this.web.usable && this.ready
     if (active && this.tick++ % 30 === 0) this.look(site!)
     const now = performance.now(),
       gap = now - this.last

@@ -156,6 +156,47 @@ test('hidden roots prepare independently, transfer unfinished jobs and discard a
   assert(!web.update(Infinity))
 })
 
+test('a pending city batch keeps the last valid roof, shadows and moving ship', (t) => {
+  const { web, node, calls } = rig(t)
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const ship = node('ship')
+  const matrix = pose(2)
+  web.follow(ship, matrix, () => 1, paint)
+  const roof = node('old roof')
+  web.fix(roof, pose(6), paint)
+  assert(web.update(Infinity))
+  const committed = web.texture
+  const root = web.root
+  const finish = (...args) => {
+    paint(...args)
+    now += 2
+  }
+  const gone = node('abandoned block')
+  web.fix(gone, pose(13), finish)
+  web.fix(node('new tower'), pose(8), finish)
+  matrix[12] = 3
+  assert(!web.update(1))
+  assert(web.usable && !web.ready && web.hasStatic)
+  assert.equal(web.texture, committed)
+  assert.equal(web.root, root)
+  assert.equal(web.triangles, 2)
+  assert.equal(calls.uploads, 1)
+  assert.ok(calls.writes.length > 0, 'the ship still moves in the active texture')
+  gone.dispose()
+  assert(web.update(Infinity))
+  assert(web.ready && web.usable)
+  assert.equal(web.triangles, 3)
+  assert.notEqual(web.texture, committed)
+  assert.equal(calls.uploads, 2)
+  // An explicitly retired roof must not continue to shadow empty ground.
+  roof.dispose()
+  assert(!web.usable)
+  assert(web.update(Infinity))
+  assert(web.usable && web.ready)
+  assert.equal(web.triangles, 2)
+})
+
 test('late fragments enter together and can retire while waiting for their batch', (t) => {
   const { web, node, calls } = rig(t)
   let clock = 0

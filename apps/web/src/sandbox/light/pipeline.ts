@@ -427,7 +427,7 @@ export class Pipeline {
       if (!lens) return
       // Its first beds come from the frame before.
       const tall = this.targets?.h ?? engine.getRenderHeight(true)
-      this.drifts.update(this.web.ready && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture()) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall)
+      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture()) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall)
     })
     const restored = engine.onContextRestoredObservable.add(() => {
       this.projected = 0
@@ -687,7 +687,7 @@ export class Pipeline {
     }
     // Open country can show rain and the seasonal snow line on the first
     // frame. Roof maps and fitted coats need the actual traced scene.
-    const traced = web.ready
+    const traced = web.usable
     if (this.frame.site && !traced) return
     if (this.frame.site && web.hasStatic && (!this.roof || this.roofed !== web.root || this.roofSource !== web.texture)) {
       this.roof ??= engine.createRenderTargetTexture(
@@ -875,7 +875,7 @@ export class Pipeline {
 
   /** Continue the map of sunlight, or start again when the sun has moved. */
   private charts() {
-    if (!this.web.ready || !this.frame.site || !this.web.hasStatic) return
+    if (!this.web.usable || !this.frame.site || !this.web.hasStatic) return
     const sun = Vector3.TransformNormal(this.frame.sunward, this.toSite).normalize()
     const [x, y, z] = this.sunPlane?.toward ?? [0, 0, 0]
     if (sun.y < 0.05) this.sunPlane = undefined
@@ -931,7 +931,7 @@ export class Pipeline {
     const sky = frame.sky?.isReady() ? frame.sky : undefined
     const skyMips = sky ? Math.log2(Math.max(2, sky.getSize().width)) : 0
     const now = this.count & 1
-    const enabled = this.web.ready
+    const enabled = this.web.usable
     if (this.solidSource !== this.web.texture || this.hadSky !== !!sky) {
       this.solidSource = this.web.texture
       this.hadSky = !!sky

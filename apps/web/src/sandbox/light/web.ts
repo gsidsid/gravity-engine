@@ -54,6 +54,9 @@ export class Web {
   private readonly still = new Set<Placement>()
   private readonly movers = new Set<Placement>()
   private readonly waiting = new Set<Job>()
+  // A batch only becomes part of the ray scene once its last shape is
+  // ready. Until then shaders can use the previous complete texture.
+  private readonly prepared = new Set<Job>()
   private readonly late = new Set<Job>()
   private readonly arrived = new Set<Job>()
   private readonly hidden = new Map<TransformNode, Set<Job>>()
@@ -66,8 +69,11 @@ export class Web {
   constructor(scene: Scene) {
     this.scene = scene
   }
+  get usable() {
+    return !!this.texture && !this.stale
+  }
   get ready() {
-    return !!this.texture && !this.waiting.size && !this.stale
+    return this.usable && !this.waiting.size && !this.prepared.size
   }
   get root() {
     return this.stillRoot
@@ -186,6 +192,7 @@ export class Web {
       if (!entry) {
         queue.delete(job)
         this.waiting.delete(job)
+        this.prepared.delete(job)
         this.arrived.delete(job)
         job.enter = undefined
         return
@@ -453,29 +460,31 @@ export class Web {
         const piece = job.work.next()
         if (!piece.done) continue
         if (!queue.delete(job)) break
-        if (queue === this.waiting) piece.value()
-        else {
-          job.enter = piece.value
-          this.arrived.add(job)
-        }
+        job.enter = piece.value
+        const batch = queue === this.waiting ? this.prepared : this.arrived
+        batch.add(job)
       }
     }
   }
-  /** Advance construction by a few milliseconds, then refresh the movers. */
+  private install(batch: Set<Job>) {
+    for (const job of batch) {
+      job.enter!()
+      job.enter = undefined
+    }
+    batch.clear()
+  }
+  /** Advance construction by a few milliseconds, then refresh the movers.
+   * A late tower must never make an existing ship or roof disappear from
+   * the light and weather passes while its tree is being built. */
   update(budget = 6) {
     if (this.waiting.size || this.late.size) {
       const start = performance.now()
       this.advance(this.waiting, start + budget)
-      if (this.waiting.size) return false
-      // They enter together, so that the texture is made anew only once.
-      this.advance(this.late, start + 4)
+      if (!this.waiting.size) this.advance(this.late, start + 4)
     }
-    if (!this.late.size && this.arrived.size) {
-      for (const job of this.arrived) {
-        job.enter!()
-        job.enter = undefined
-      }
-      this.arrived.clear()
+    if (!this.waiting.size) {
+      if (this.prepared.size) this.install(this.prepared)
+      if (!this.late.size && this.arrived.size) this.install(this.arrived)
     }
     if (!this.shapes.size) {
       if (this.stale || this.texture) this.release()
@@ -483,7 +492,7 @@ export class Web {
     }
     if (this.stale) this.pack()
     else this.refreshMovers(false)
-    return true
+    return this.ready
   }
   private release() {
     this.texture?.dispose()
@@ -495,6 +504,7 @@ export class Web {
   dispose() {
     this.release()
     this.late.clear()
+    this.prepared.clear()
     this.arrived.clear()
     this.waiting.clear()
     for (const jobs of this.hidden.values()) jobs.clear()
