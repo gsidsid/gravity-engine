@@ -277,7 +277,10 @@ export type Lighting = { sky: Vector3; tint: Vector3 }
 
 export function createLayer(scene: Scene) {
   const pipeline = pipelineOf(scene), engine = scene.getEngine() as Engine
-  if (!pipeline) return
+  // Exhaust still has its ordinary particles on engines without the
+  // three simultaneous half-float maps (including the headless engine).
+  if (!pipeline || typeof engine.createMultipleRenderTarget !== 'function' ||
+      !engine.getCaps().textureHalfFloatRender || !engine.getCaps().textureHalfFloatLinearFiltering) return
   const half = Constants.TEXTURETYPE_HALF_FLOAT
   const quad = new EffectRenderer(engine)
   const wrap = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>

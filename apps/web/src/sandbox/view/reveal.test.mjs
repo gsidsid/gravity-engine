@@ -645,3 +645,105 @@ test('a real Babylon scene can be disposed and rebuilt on the same engine', () =
     engine.dispose()
   }
 })
+
+function slack(t) {
+  const saved = ['requestIdleCallback', 'cancelIdleCallback'].map((key) =>
+    [key, Object.getOwnPropertyDescriptor(globalThis, key)])
+  t.after(() => {
+    for (const [key, descriptor] of saved)
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else delete globalThis[key]
+  })
+  const queue = new Map()
+  let id = 0
+  globalThis.requestIdleCallback = (f) => {
+    queue.set(++id, f)
+    return id
+  }
+  globalThis.cancelIdleCallback = (key) => queue.delete(key)
+  return {
+    size: () => queue.size,
+    run(ms = 20) {
+      assert.equal(queue.size, 1)
+      const [key, f] = queue.entries().next().value
+      queue.delete(key)
+      f({ didTimeout: false, timeRemaining: () => ms })
+    },
+  }
+}
+
+test('idle construction borrows two bounded slices and only the next frame can present', (t) => {
+  const v = view(t), spare = slack(t)
+  let pieces = 0, shown = false, final = false
+  v.run([{
+    idle: true,
+    *work() {
+      for (let n = 0; n < 4; n++) {
+        pieces++
+        v.spend(4)
+        yield
+      }
+    },
+    show() { shown = true },
+  }, { *work() { final = true } }])
+  assert.equal(v.frame(), 8)
+  assert.equal(pieces, 2)
+  spare.run()
+  assert.equal(pieces, 3)
+  spare.run()
+  assert.equal(pieces, 4)
+  assert.equal(spare.size(), 0)
+  assert.equal(shown || final, false)
+  v.frame()
+  assert.equal(final, false)
+  v.frame()
+  assert.ok(shown && final)
+  v.idle()
+})
+
+test('a worker wait never polls in spare time or starts the next stage', (t) => {
+  const v = view(t), spare = slack(t)
+  const steps = []
+  v.run([{
+    idle: true,
+    *work() {
+      v.spend(8)
+      yield
+      steps.push('waiting')
+      yield wait
+      steps.push('ready')
+    },
+    show() { steps.push('visible') },
+  }, { idle: true, *work() { steps.push('next') } }])
+  v.frame()
+  spare.run()
+  assert.deepEqual(steps, ['waiting'])
+  assert.equal(spare.size(), 0)
+  v.frame()
+  v.frame()
+  assert.deepEqual(steps, ['waiting', 'ready', 'visible', 'next'])
+  v.idle()
+})
+
+test('idle work respects short deadlines and is cancelled on context loss or disposal', (t) => {
+  const v = view(t), spare = slack(t)
+  let n = 0, finished = false
+  v.run([{ idle: true, *work() {
+    try {
+      for (;;) { n++; v.spend(8); yield }
+    } finally { finished = true }
+  } }])
+  v.frame()
+  spare.run(2)
+  assert.equal(n, 1)
+  v.frame()
+  assert.equal(spare.size(), 1)
+  v.lose()
+  assert.equal(spare.size(), 0)
+  v.frame()
+  assert.equal(spare.size(), 1)
+  v.dispose()
+  assert.equal(spare.size(), 0)
+  assert.equal(finished, true)
+  v.idle()
+})

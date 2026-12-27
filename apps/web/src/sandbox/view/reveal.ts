@@ -16,6 +16,9 @@ export type Part = {
   /** Must also ask for an earlier part to be on screen if building needs that. */
   when?: () => boolean
   work: () => Slices<void>
+  /** May advance an already-started, hidden build in idle time between
+   * frames. Trials and visibility changes always stay at the frame boundary. */
+  idle?: boolean
   /** Queried once the ground is in place, to include tiles arriving during
    * construction. By default use meshes made while building this group. */
   meshes?: () => readonly AbstractMesh[]
@@ -103,7 +106,15 @@ export function reveal(
     checking: Slices<void> | undefined,
     trying: Slices<void> | undefined
 
+  let idle: number | undefined
+  let waiting = false
+  const pause = () => { waiting = true }
+  function cancelIdle() {
+    if (idle !== undefined) cancelIdleCallback(idle)
+    idle = undefined
+  }
   function reset() {
+    cancelIdle()
     trying?.return()
     trying = checking = undefined
     tried = false
@@ -166,18 +177,20 @@ export function reveal(
     }
   }
 
-  function build(until: number, presenting: boolean) {
+  function build(until: number, presenting: boolean, spare = false) {
     while (!stopped && performance.now() < until) {
       const next = coming.find((stage) => !stage.snapshot)
       if (!next) return
       const { part } = next
+      // A callback cannot start a stage or cross the final whole marker.
+      if (spare && (!work || !part.idle)) return
       // A final marker (such as "whole") must never run ahead of a reveal.
       if (!part.show && next !== coming[0]) return
       if (!work && part.when && !part.when()) return
       const since = (start ??= scene.getUniqueId())
       work ??= part.work()
       // A worker wait must last until at least the next frame.
-      if (!advance(work, until - performance.now()) || stopped) return
+      if (!advance(work, until - performance.now(), pause) || stopped) return
       work = undefined
       if (!part.show) {
         coming.shift()
@@ -197,11 +210,35 @@ export function reveal(
     }
   }
 
+  // A slow GPU can leave a substantial gap after the JS work for the
+  // frame. Borrow up to two short idle slices. Never poll a blocked
+  // worker here or run through a pending camera/visibility trial.
+  function borrow(turns: number) {
+    if (!turns || !work || waiting || trying || stopped ||
+        typeof requestIdleCallback !== 'function' ||
+        !coming.find(stage => !stage.snapshot)?.part.idle) return
+    idle = requestIdleCallback(deadline => {
+      idle = undefined
+      if (stopped || !work || deadline.didTimeout) return
+      const spare = Math.min(4, deadline.timeRemaining() - 2)
+      if (spare < 1) return
+      try {
+        build(performance.now() + spare, false, true)
+        borrow(turns - 1)
+      } catch (e) {
+        stop()
+        fail(e)
+      }
+    })
+  }
+
   const lost = engine.onContextLostObservable.add(reset)
   const dispose = scene.onDisposeObservable.add(stop)
   const after = scene.onAfterRenderObservable.add(() => {
     if (stopped) return
     try {
+      cancelIdle()
+      waiting = false
       shaders.clear()
       const stands = standing(),
         seen = !canvas || canvas.dataset.state === 'ready'
@@ -220,6 +257,7 @@ export function reveal(
       if (!stopped && coming.length) {
         prepare(startFrame + budget / 2)
         build(startFrame + budget, stands && !lifting)
+        if (seen && stands) borrow(2)
       }
       if (!coming.length) stop()
     } catch (e) {

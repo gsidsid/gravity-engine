@@ -290,6 +290,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  function scenery():Part[]{
    if(world.theme==='ocean')return []
    const plants:Part={
+     idle:true,
      when:()=>!!land&&seated>=seat.heights.length,
      work:()=>land!.plant(seat),
      show(){land!.unveil();tellTrees()},
@@ -316,9 +317,11 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    // stands on levelled land and needn't wait for the ground under plants, only for
    // that on screen, which would come later otherwise.
    return [{
+     idle:true,
      when:()=>!!land&&!!terminal,
      *work(){belt=yield* terminal!.buildDistricts(scene,location,town!.districts,land!.data,site)},
    },{
+     idle:true,
      when:()=>standing,
      *work(){
        hub=yield* world.theme==='ice'?terminal!.createArctic(scene,site):world.theme==='badlands'?terminal!.createCopper(scene,site):terminal!.createPort(scene,world.theme,site)
@@ -338,9 +341,11 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      // Keep the old port while the replacement cannot yet cast shadows.
      show(){},
    },{
+     idle:true,
      *work(){if(web)yield* web.prepare(site)},
      show(){web?.show(site);ported=true;settle()},
    },plants,{
+     idle:true,
      *work(){
        skies=new TransformNode('Air traffic',scene)
        skies.parent=hub!.root;skies.setEnabled(false)
@@ -355,6 +360,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    },{
      // Keep the airborne approach live while the regional street library
      // arrives, using the same survey as the physical settlement.
+     idle:true,
      when:()=>!!city&&(!town?.stationBoxes?.length||seated>=seat.heights.length),
      *work(){
        const plan=town!
