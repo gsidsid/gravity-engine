@@ -126,7 +126,7 @@ pub struct Definition {
     pub seasons: Option<Season>,
     /// Clouds of several substances, haze and the colour of the gas. Without it
     /// they are those of the Earth.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub veil: Option<Veil>,
 }
 
