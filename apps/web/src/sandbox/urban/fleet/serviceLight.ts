@@ -1,17 +1,16 @@
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import type { Route } from '../../citykit/mobility/lines'
 import { EMBER } from '../../light/embers'
 import type { Lamp } from '../../light/lamps'
 import { pipelineOf } from '../../light/pipeline'
 import { lamps } from './schedule'
 import { campLamps } from './bodyworkCampFrame'
-import { type Run, cab, pickup, saloon } from './servicePath'
+import { type Alignment, type Run, cab, pickup, saloon } from './servicePath'
 
 const cabHead = [1.584, 1.981, 10.554, 0] as const
 const beam = [0.87, 1.02, 1.19], stop = [3.96, 0.181, 0.042]
 const limit = 8
-type Light = { line:Route, run:Run, distance:number }
+type Light = { line:Alignment, run:Run, distance:number }
 
 /** Light the track, lift and nearby haze from actual running light mounts.
  * Retain a bounded nearest set even if a dozen routes are in view. */
@@ -27,7 +26,7 @@ export function serviceLight(root: TransformNode) {
   const nearest: Light[] = []
   pipe.haze.local.add(haze)
   for(const light of lights) pipe.lamps.add(light)
-  function submit(line:Route, run:Run, distance:number) {
+  function submit(line:Alignment, run:Run, distance:number) {
     if(distance>186*186 || (run.model>=saloon && run.model!==cab)) return
     let j=nearest.length
     while(j && nearest[j-1].distance>distance) j--

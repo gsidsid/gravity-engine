@@ -1,19 +1,21 @@
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../../berths/reserve'
 import type { Route } from '../../citykit/mobility/lines'
+import type { PortRail } from '../../citykit/mobility/portway'
 import { bayPlaten } from '../../citykit/interline/bay'
 import type { Eye, Facilities } from '../../metropolis/intercity'
+import { webOf } from '../../light/web'
 import { Works } from '../../port/kit'
+import { portPaint } from '../../port/sheets'
 import { worksMesh } from '../../port/upload'
 import type { Streets } from '../batches'
 import { fleet, rolling } from '../fleet'
 import { campFleet, campRolling } from './bodyworkCamp'
-import { shell } from './metroBody'
-import { gear } from './metroGear'
-import { roof } from './metroRoof'
-import { drawing } from './metroStock'
+import { railStock } from './serviceStock'
 import { serviceLight } from './serviceLight'
-import { type Run, cab, orient, pickup, platen, saloon, timetable, truck } from './servicePath'
+import {
+  type Alignment, type Run, cab, orient, pickup, platen, portService, saloon, timetable, truck,
+} from './servicePath'
 
 type Level = 0 | 1 | 2
 const tau = Math.PI*2
@@ -25,15 +27,8 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
   const lift = model>=platen && model<truck
   const name = lift ? 'lift tray' : road ? 'road' : model===truck ? 'bogie' : 'metro'
   if (lift) bayPlaten(g,theme,level,model-platen+1)
-  else if (!road) {
-    const m=drawing(g,theme,level,model===cab)
-    if(model===truck) gear(m,'bogie')
-    else {
-      gear(m,'body')
-      shell(m)
-      roof(m)
-    }
-  } else if (model>=pickup) campFleet(g,theme,model-pickup,level)
+  else if (!road) railStock(g,theme,level,model)
+  else if (model>=pickup) campFleet(g,theme,model-pickup,level)
   else fleet(g,theme,model,level)
   yield
   const mesh=yield* worksMesh(g,hardware.material,garage,'Regional • '+name+' '+model+'/'+level)
@@ -47,6 +42,17 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
   let matrices=new Float32Array(capacity*16)
   let phase=new Float32Array(road ? capacity*4 : 0)
   let demand=new Float32Array(phase.length)
+  // Follow only nearby movers in the ray scene. Use the same distant
+  // silhouette for every visual detail so an approaching cab does not
+  // rebuild the shadow tree at each change of detail.
+  const web=level===0 ? webOf(root.getScene()) : undefined
+  const shadows=web ? new Float32Array((model===truck ? 24 : 12)*16) : undefined
+  let live=0, casts=0
+  if (web && shadows)
+    mesh.onDisposeObservable.addOnce(web.follow(mesh,shadows,()=>live,portPaint(mesh)))
+  function cast(line:Alignment,p:Run) {
+    if(shadows && casts*16<shadows.length) orient(shadows,16*casts++,line,p)
+  }
   function bind() {
     mesh.thinInstanceSetBuffer('matrix',matrices,16,false)
     if(road) {
@@ -55,7 +61,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
     }
   }
   bind()
-  function submit(line: Route, p: Run) {
+  function submit(line: Alignment, p: Run) {
     if (count===capacity) {
       // Density depends on the number of lines in view. Grow the pool
       // when required rather than cutting a consist off halfway.
@@ -82,6 +88,8 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
     count++
   }
   function finish() {
+    live=casts
+    casts=0
     mesh.isVisible=count>0
     mesh.thinInstanceCount=count
     if(count) {
@@ -93,18 +101,21 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
     }
     count=0
   }
-  return {model,level,submit,finish,dispose(){mesh.dispose(false,false)}}
+  return {model,level,submit,cast,finish,dispose(){mesh.dispose(false,false)}}
 }
 
 type Batch = ReturnType<typeof prepare> extends Generator<unknown,infer T,unknown> ? T : never
+type Service = ReturnType<typeof timetable> | ReturnType<typeof portService>
 const roadSight=2240, stationSight=3270, railSight=5170
 
 /** One timetable per physical span. All visible routes share the same
  * rolling stock buffers. Only stock actually issued by a timetable is
  * prepared. Extra detail arrives in slices as the observer approaches. */
 export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: Facilities,
-  streets: Streets, lines: readonly Route[]) {
-  const routes=lines.filter(p=>p.mode>=1 && p.mode<=3 && p.length>0 && p.profile.length>1).map(timetable)
+  streets: Streets, lines: readonly Route[], express?: PortRail) {
+  const routes:Service[]=lines.filter(p=>p.mode>=1 && p.mode<=3 && p.length>0 && p.profile.length>1)
+    .map(timetable)
+  if (express && express.length>0) routes.push(portService(express))
   const garage=new TransformNode('Regional • assembly',root.getScene())
   garage.parent=root
   garage.setEnabled(false)
@@ -112,7 +123,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
   const batches: Batch[]=[]
   const needed=new Set<number>()
   for(const p of routes) {
-    needed.add(platen+p.line.mode-1)
+    if ('mode' in p.line) needed.add(platen+p.line.mode-1)
     for (const lane of p.lanes) for (const model of lane.mix) needed.add(model)
     if(p.trains.length) {needed.add(cab); needed.add(saloon); needed.add(truck)}
   }
@@ -126,7 +137,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
   const lighting = routes.length ? serviceLight(root) : undefined
   let pending: ReturnType<typeof build> | undefined
   let wanted=-1, next:Level=0, priority=Infinity
-  let active:Route, view:Eye
+  let active:Alignment, view:Eye
   const draw=(p:Run)=>{
     const {model}=p
     const lift=model>=platen && model<truck, rail=!lift && model>=saloon
@@ -140,6 +151,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
     const middle=rail ? 543 : lift ? 395 : 227
     const detail=d<near*near ? 2 : d<middle*middle ? 1 : 0
     const choices=fleetByType[model]
+    if (d<188**2) choices[0].cast(active,p)
     if(detail && !choices[detail] && !pending) {
       const rank=d/(near*near)
       if(rank<priority) {
@@ -168,7 +180,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
         const sight=plan.trains.length ? railSight : stationSight
         if(cross>sight+24) continue
         const along=dx*line.dx+dz*line.dz
-        if(along< -sight-39 || along>line.length+sight+39) continue
+        if(along< -sight-156 || along>line.length+sight+39) continue
         if (cross<stationSight+24 && along> -stationSight-39 && along<line.length+stationSight+39)
           for (const lane of plan.lanes)
             lane.sample(time,along-stationSight-39,along+stationSight+39,draw)
@@ -178,10 +190,10 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
           const at=plan.grade.horizontal(train.center(time))
           const x=line.x+at*line.dx-train.s*8*line.dz
           const z=line.z+at*line.dz+train.s*8*line.dx
-          const y=plan.grade.y(at)-11.3
+          const y=plan.grade.y(at)+train.level+2.7
           const d=(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2
           if (d>railSight**2 || (d>108**2 && !streets.visible(x,y,z,48))) continue
-          train.sample(time,0,line.length,draw,draw)
+          train.sample(time,Math.min(0,train.first-44),line.length,draw,draw)
         }
       }
       if(wanted>=0 && !pending) pending=build(wanted,next)

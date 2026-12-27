@@ -1,3 +1,5 @@
+import { entrance } from '../citykit/transfers'
+import { streetEntrance } from '../citykit/mobility/interchanges'
 import { reserves } from '../citykit/mobility/survey'
 import { forecourt } from '../citykit/layers/forecourt'
 import { shopSign } from '../citykit/tenants/streets'
@@ -200,6 +202,12 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
   )
   const utilities = find('suspended-utility-power-festoon', 'suspended-utility-stay-siphon')
   const market = marketParts(entries)
+  const lobby: Piece = {
+    id: 'metro street lift', width: 9, depth: 3.3, height: 4.8, radius: 680,
+    clear: [0.75,0.18,1.6], floor: true,
+    far: g=>entrance(g,theme,0),
+    build: (g,fine)=>entrance(g,theme,fine?2:1),
+  }
   const addresses = districts(theme, entries)
   const porchesByUse = porches(theme, entries)
   const courts = population(theme, entries)
@@ -218,6 +226,7 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
     utilities,
     entries,
     lighting,
+    lobby,
     market,
     districts: addresses,
     porches: porchesByUse,
@@ -349,6 +358,8 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
     seats.push({ x, z, turn, piece: p, y: 0 })
     return true
   }
+  const station=streetEntrance(w,c)
+  if(station&&!station.hall)ground(kit.lobby,station.x,station.z,station.turn)
   if (use < 12) {
     // Alternate the two banks, so every kerb and crossing has a
     // light, and the steam outlets and shop doors keep their headroom.
@@ -557,7 +568,7 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
   const catalogue = new Map<number, Seat[]>()
   const available: Visible[] = []
   const remote = new Map<Piece, Prototype>()
-  for (const p of [kit.lighting, ...kit.shelters, ...kit.flags]) {
+  for (const p of [kit.lighting, kit.lobby, ...kit.shelters, ...kit.flags]) {
     if (p.far) remote.set(p, streets.part('civic silhouette ' + p.id, p.far))
   }
   const outlines = new Map<Piece, Prototype>()
