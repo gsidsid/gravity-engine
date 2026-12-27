@@ -17,6 +17,8 @@ const CLIFF_M: f64 = 42.;
 const FAR_M: f64 = 19. + 2.6 * CLIFF_M;
 /// The same for the rock of a point.
 const POINT_M: f64 = 45.;
+/// Below this slope a spur cannot stand out of the water.
+const POINT_SLOPE: f64 = 0.15;
 
 /// How the land lies where it meets the liquid, before the waves came.
 #[derive(Clone, Copy, Debug, Default)]
@@ -43,9 +45,23 @@ impl Lie {
     }
     /// Learn slope and crest from the height here and at `REACH_M` to the east,
     /// west, north and south.
-    pub fn look(&mut self, here: f64, [e, w, n, s]: [f64; 4]) {
+    pub fn look(&mut self, here: f64, around: [f64; 4]) {
+        self.measure(around, false, || here);
+    }
+    pub(in crate::planet) fn measure(
+        &mut self,
+        [e, w, n, s]: [f64; 4],
+        direct: bool,
+        here: impl FnOnce() -> f64,
+    ) {
         self.steep = (e - w).hypot(n - s) / (2. * Self::REACH_M);
-        self.crest = (here - 0.25 * (e + w + n + s)) / Self::REACH_M;
+        // A gentle corner can still contribute to a steep interpolated slope.
+        // Only a direct reading may leave the central height out.
+        self.crest = if direct && self.steep <= POINT_SLOPE {
+            0.
+        } else {
+            (here() - 0.25 * (e + w + n + s)) / Self::REACH_M
+        };
     }
 }
 
@@ -89,7 +105,7 @@ impl Coast {
         let wide = of(0x51c3_a7e9, 1300.) + 0.45 * of(0x1d0f_62b5, 310.);
         // Waves bend towards the points and strip them to the rock. What they
         // break off comes to rest as sand in the bends between.
-        let steep = ramp(lie.steep, 0.15, 0.45);
+        let steep = ramp(lie.steep, POINT_SLOPE, 0.45);
         let uneven = 0.05 * of(0x3fa8_61c5, 43.);
         let point = steep
             * ramp(lie.crest + uneven, -0.02, 0.05)
@@ -242,6 +258,29 @@ mod tests {
     };
     fn places() -> impl Iterator<Item = V> {
         (0..600).map(|i| [f64::from(i) * 397.3, 6.1e6, f64::from(i) * -141.7])
+    }
+
+    #[test]
+    fn only_a_gentle_direct_slope_can_skip_its_centre() {
+        let mut corner = Lie::default();
+        let mut direct = Lie::default();
+        for rise in [0., 2. * Lie::REACH_M * POINT_SLOPE, 70.] {
+            let around = [rise, 0., 0., 0.];
+            corner.look(46., around);
+            direct.measure(around, true, || {
+                assert!(corner.steep > POINT_SLOPE);
+                46.
+            });
+            assert_ne!(corner.crest, 0.);
+            assert_eq!(corner.steep, direct.steep);
+            for field in places() {
+                let profile = |lie| {
+                    let s = SEA.carve(7, field, 13.3, lie);
+                    [s.height_m, s.slope, s.sand, s.flat, s.loose].map(f64::to_bits)
+                };
+                assert_eq!(profile(corner), profile(direct));
+            }
+        }
     }
 
     #[test]

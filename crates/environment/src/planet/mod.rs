@@ -355,6 +355,14 @@ impl Terrain {
     }
 }
 
+// A coarse tile and each of its children share exact directions. Keep those
+// apart from the nearby lattice, with the same bound for both sets together.
+#[derive(Clone, Copy, Eq, PartialEq, Hash)]
+enum ShorePoint {
+    Corner([i64; 3], u64),
+    Exact([u64; 3], u64),
+}
+
 #[derive(Clone)]
 pub struct Planet {
     spec: Definition,
@@ -365,7 +373,7 @@ pub struct Planet {
     kept: Kept,
     /// Dusty ground by region, for the weather.
     loose: Known<[i64; 3], [f64; 2]>,
-    lies: Known<[i64; 3], Lie>,
+    lies: Known<ShorePoint, Lie>,
     /// Biomes, or the odds that a climate gives, where storms were born.
     births: Known<[u64; 3], Biome>,
     odds: Known<[u64; 3], Option<storm::Odds>>,
@@ -1010,6 +1018,10 @@ impl Planet {
     /// worked out on a lattice, once for each corner.
     fn lie(&self, land: &Land, memo: &mut Memo, field: Vec3, spacing: f64) -> Lie {
         const STEP: f64 = 60.;
+        let direct = spacing > 0.5 * STEP;
+        // Drainage further limits the scale at which the five heights are
+        // read. A contact mesh and a distant view can have different limits.
+        let seen = memo.seen_m().min(Lie::COARSE_M).to_bits();
         let mut look = |at: Vec3| {
             let n = at.normalize();
             let away = if n.z.abs() < 0.9 {
@@ -1022,7 +1034,8 @@ impl Planet {
             let to = |t: Vec3| -> [f64; 3] {
                 ((n * land.radius_m + t).normalize() * land.radius_m).into()
             };
-            let here = (land.plain)(to(Vec3::zeros()));
+            let centre = to(Vec3::zeros());
+            let here = (land.plain)(centre);
             let rise = |t: Vec3| (land.plain)(to(t * 400.)) - here;
             let mut lie = Lie {
                 fall: rise(e).hypot(rise(u)) / 400.,
@@ -1031,9 +1044,7 @@ impl Planet {
             // The heights around tell a spur from a bend. What the land knows of
             // its crests and beds changes at once from one valley to the next,
             // and heights do not. Dunes and beds of rock play no part.
-            let mut high = |t: Vec3| {
-                let at = to(t * Lie::REACH_M);
-                let plain = (land.plain)(at);
+            let mut high = |at, plain: f64| {
                 // Kept for whoever comes next, so nothing may come from the place
                 // that asked first.
                 let there = Land {
@@ -1046,12 +1057,16 @@ impl Planet {
                         .height
                         .v
             };
-            let own = high(Vec3::zeros());
-            lie.look(own, [high(e), high(-e), high(u), high(-u)]);
+            let around = [e, -e, u, -u].map(|t| {
+                let at = to(t * Lie::REACH_M);
+                high(at, (land.plain)(at))
+            });
+            lie.measure(around, direct, || high(centre, here));
             lie
         };
-        if spacing > 0.5 * STEP {
-            return look(field);
+        if direct {
+            let point = std::array::from_fn(|i| field[i].to_bits());
+            return self.lies.at(ShorePoint::Exact(point, seen), || look(field));
         }
         let at = field / STEP;
         let low = at.map(f64::floor);
@@ -1065,7 +1080,10 @@ impl Planet {
             if share > 0. {
                 let corner = low + side;
                 let key = std::array::from_fn(|i| corner[i] as i64);
-                mean.add(self.lies.at(key, || look(corner * STEP)), share);
+                let at = self
+                    .lies
+                    .at(ShorePoint::Corner(key, seen), || look(corner * STEP));
+                mean.add(at, share);
             }
         }
         mean

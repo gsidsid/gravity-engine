@@ -137,6 +137,36 @@ fn no_step_stands_at_the_shore() {
     }
 }
 
+#[test]
+fn a_parent_tile_and_its_children_can_visit_the_coast_in_either_order() {
+    let (first, second) = (globe(), globe());
+    let (mut a, mut b) = (Memo::default(), Memo::default());
+    for (lat, lon) in [
+        (34.54823_f64, -84.20233_f64),
+        (22.72089, -112.25637),
+        (10.09132, -44.71369),
+        (0.6014, -169.5607),
+    ] {
+        let (s, c) = lat.to_radians().sin_cos();
+        let (y, x) = lon.to_radians().sin_cos();
+        let up = Vec3::new(c * x, c * y, s);
+        let east = up.cross(&Vec3::z()).normalize();
+        for i in -8..=8 {
+            let offset = east * (32. * f64::from(i));
+            let at = (up * first.definition().radius_m + offset).normalize();
+            let levels = [256., 64., 32., 16., 8., 0.25];
+            let descent = levels.map(|step| first.view(at, step, &mut a).unwrap());
+            for (step, expected) in levels.into_iter().zip(descent).rev() {
+                assert_eq!(second.view(at, step, &mut b).unwrap(), expected);
+                assert_eq!(
+                    first.view_height(at, step, &mut a).unwrap(),
+                    expected.height_m
+                );
+            }
+        }
+    }
+}
+
 /// A server and a browser come to a shore by different ways and must stand on the
 /// same ground, to the last bit.
 #[test]
