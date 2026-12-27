@@ -106,7 +106,12 @@ const fixture = {
             sampleLand:(x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)]
           })
           scene.render()
-        `+sceneHook)
+        `)
+        // The previous hook ran before the ready latch, omitting the
+        // first exposed frame. Include overlays and the release turn.
+        const marker='  // Populate the flight deck'
+        if(code.includes(marker))code=replace(code,marker,sceneHook+'\n'+marker)
+        else code=replace(code,'          scene.render()','          scene.render()'+sceneHook)
         if(values.native && code.includes('lumen?.setQuality('))
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break

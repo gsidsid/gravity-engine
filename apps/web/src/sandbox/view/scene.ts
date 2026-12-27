@@ -1,3 +1,4 @@
+import {launchFence} from './launch'
 import {nativeGlass} from '../presentation/glass'
 import {propulsionFor} from '../optics/propulsion'
 import {chartPresentation,supportsLighting} from '../presentation'
@@ -116,6 +117,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // Only the initial opaque launch panel covers this work. Never enter
  // preparation on a change of altitude, focus, lens or surface chart.
  canvas.dataset.launch='preparing'
+ const launch=launchFence(engine._gl)
  takeTurns(engine,()=>canvas.dataset.state==='ready')
  const scene=new Scene(engine)
  scene.useRightHandedSystem=true
@@ -282,7 +284,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  }
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize()
  const lost=(e:Event)=>{e.preventDefault();canvas.dataset.state='lost'}
- const restored=()=>{ready=false;forceFocus=true}
+ const restored=()=>{launch.reset();ready=false;forceFocus=true}
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored)
  let touched=NaN,rested=0,lastPreparation=-Infinity,hiddenTurns=0
  const render=()=>{
@@ -570,7 +572,17 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   groundReady=!!planetScene?.ready
   mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
    {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings',loosened:sample.loosened},low&&!stationView?land.share:undefined)
-  if(canvas.dataset.launch==='preparing'&&flight&&low&&planetScene&&!planetScene.whole){
+  const preparing=canvas.dataset.launch==='preparing'
+  if(preparing&&launch.pending()){
+    // Keep worker queues and residency advancing without stacking up
+    // expensive full-screen commands behind the last hidden draw.
+    if(planetScene&&!planetScene.whole){
+      planetScene.assemble()
+      if(planetScene.litPort)lumen?.web.stageForLaunch(8)
+    }
+    return
+  }
+  if(preparing&&flight&&low&&planetScene&&!planetScene.whole){
     // The initial panel is opaque. Service the camera, streaming queues
     // and shader compiler on every turn, without shading hundreds of
     // invisible full-screen images while geometry is being assembled.
@@ -713,7 +725,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const departure=canvas.dataset.launch==='preparing'&&flight&&!!world&&low
   const prepared=!departure||rehearsed&&planetScene?.whole&&(!planetScene.terrain||planetScene.terrain.lensReady)&&
     (!lumen||lumen.web.complete&&canvas.dataset.shadows==='ready')
-  if(!ready&&prepared&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady())){
+  const complete=!!(!ready&&prepared&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
+  if(preparing?launch.submitted(complete):complete){
     delete canvas.dataset.launch
     canvas.dataset.state='ready'
     ready=true
@@ -801,7 +814,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   navigate(level:number,instant=false){route.go(level,instant);if(instant)priorBand=route.band},
   observe(t:Tick){
     if(t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
-      ready=false;canvas.dataset.state='loading'
+      launch.reset();ready=false;canvas.dataset.state='loading'
       forceFocus=true;lumen?.cut();glass?.cut()
     }
     if(t.setup.stand!==sample?.setup.stand&&t.craft.state.time_s===0)forceFocus=true
@@ -828,7 +841,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored)
    faces?.dispose()
    presentation.dispose()
-   engine.stopRenderLoop();observer.disconnect()
+   engine.stopRenderLoop();launch.reset();observer.disconnect()
    pane?.dispose();glass?.dispose();releaseVisibility?.();lumen?.dispose();radiance?.dispose();shadows.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();effects?.dispose();thrusters.dispose();gear.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
   }
  }
