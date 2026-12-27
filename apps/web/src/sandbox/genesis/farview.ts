@@ -573,9 +573,20 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
       before('void main(){', kindsGLSL + swayGLSL + branchGLSL + 'uniform float sprigCover;uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;flat varying float crownBare;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;\n'),
+      // Move a corner a fraction r of its way to the camera. In clip
+      // coordinates the camera has w=0, so dividing by 1-r leaves x,y,w
+      // untouched and adds r/(1-r) times the camera's clip z. Keeping
+      // w preserves the existing interpolation and the painted outline.
+      ['gl_Position=worldViewProjection*vec4(p,1.);', `
+  gl_Position=worldViewProjection*vec4(p,1.);
+  if(crownDepth!=0.){
+    vec3 lens_=(cameraPosition-world[3].xyz)*mat3(world);
+    gl_Position.z+=crownDepth*(worldViewProjection*vec4(lens_,1.)).z;
+  }`],
       // Which tree this is comes in, so that the order can change every few steps.
       ['attribute vec4 origin,detail;', 'attribute float pick;uniform highp sampler2D records,roots;uniform highp usampler2D plots;vec4 origin,detail;vec2 plot;'],
       ['void main(){', `void main(){
+  float crownDepth=0.;
   int pick_=int(pick+.5);ivec2 at_=ivec2(pick_%${across},pick_/${across});
   origin=texelFetch(records,ivec2(at_.x*2,at_.y),0);detail=texelFetch(records,ivec2(at_.x*2+1,at_.y),0);plot=vec2(texelFetch(plots,at_,0).rg);
   crownTree=crownBare=0.;crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;neighbours=vec3(1.);ladenAt=vec3(0.);`],
@@ -645,6 +656,18 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     wide_=min(vec2(reach),wide_+abs(wide_.x-wide_.y)*reach*2.*abs(d.y))+broad_-reach;
     broad_=mix(wide_.x,wide_.y,position.y);
     p=middle+H*(right*position.x*2.*broad_+up*(position.y*2.-1.)*tall);
+    // The front and back of an ellipsoid meet halfway on a tilted
+    // plane. Use its slope in depth, so on a descent a neighbouring
+    // crown can hide the stem while leaving its leader in front.
+    if(H>0.&&crownKind.y>-.5){
+      float a=.4*crownSpan.x,b=clamp(reach_*full_,.065,.65);
+      float side_=length(d.xz);
+      float along_=max(.001,a*a*side_*side_+b*b*d.y*d.y);
+      float slope_=(a*a-b*b)*d.y*side_/along_;
+      float offset_=clamp(slope_*(position.y*2.-1.)*tall,-.55,.55);
+      float shift_=H*offset_*smoothstep(8.*H,18.*H,range);
+      crownDepth=shift_/max(range-shift_,1.);
+    }
     vec2 mask_=crownShade(origin.xz,texture2D(cover,(origin.xz-extent.xy)/extent.z+.5).rg);
     underneath=sat(mask_.r+.27*mask_.g);
     // At a quarter, half and all of its height.
