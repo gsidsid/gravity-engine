@@ -634,7 +634,7 @@ void main(){
   if(raw>.01){
     // Linear colours. Fresh glass is black and bluish, clinker brown, and hot
     // cinders rusted red. With the years all of it goes grey, then green.
-    float old=smoothstep(.03,.2,ore_.y),rusty=smoothstep(.3,.8,ore_.x);
+    float old=smoothstep(.03,.2,ore_.y),rusty=smoothstep(.25,.85,ore_.x+(.3*(broad.w-.5)+.35*(mid.w-.5)+.22*fleck.x)*sat(4.*ore_.x*(1.-ore_.x)));
     float ashy=smoothstep(.3,.7,fired.z+.5*(mid.w-.5)*step(.01,fired.z)),block=smoothstep(.38,.6,fired.y+.25*(broad.w-.5)+.2*fleck.x);
     vec3 rills=vec3(0.);
     if(ashy>.01)rills=ashy*rillsAt(home.p,downhill,footing);
@@ -668,7 +668,7 @@ void main(){
       o.open*=1.+.45*beds_*min(0.,beds.w);
     }
     float bright=dot(tone_,vec3(.33));
-    tone_=mix(tone_,bright*vec3(3.4,1.,.55)*1.1,rusty*(.55+.45*ashy)*(1.-.6*beds_));
+    tone_=mix(tone_,bright*mix(vec3(2.2,1.02,.76),vec3(2.9,1.05,.6),sat(.5+.9*(broad.z-.5)+1.1*(mid.y-.5)+.6*rills.x)),rusty*(.5+.35*ashy)*(1.-.6*beds_));
     tone_=mix(tone_,vec3(.19,.165,.125)*(.4+1.1*fine.z),.7*smoothstep(.26,.5,ore_.y+.2*(mid.z-.5)));
     // Lichen takes the first hold, in pale crusts on the high parts.
     float crust_=0.;
