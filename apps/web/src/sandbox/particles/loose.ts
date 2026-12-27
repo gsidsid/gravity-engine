@@ -1,31 +1,47 @@
-// A dry landing sweeps the apron clean sooner than a deep bed of sand.
-// A fixed window of five-metre squares keeps the cost independent of flight
-// duration. Coordinates distinguish untouched ground after each window wrap.
-const patch = 5,
-  span = 128
+// A moving 640 m window of five-metre patches. Address tags distinguish
+// fresh ground from an exhausted bed after the window wraps. Interpolate
+// the four corners so a plume never paints a square edge across the soil.
+const patch = 5, span = 128
 export class Loose {
-  private readonly gone = new Float32Array(span * span)
+  private readonly swept = new Float32Array(span * span)
   private readonly east = new Int32Array(span * span)
   private readonly south = new Int32Array(span * span)
 
-  /** Share available before lifting one parcel. Snow and wet films have
-   * their own supply, independent of how much dry dust was swept up here. */
+  gone(east: number, south: number) {
+    let sum = 0
+    this.corners(east, south, (i, w, x, z) => {
+      if (this.east[i] === x && this.south[i] === z) sum += w * this.swept[i]
+    })
+    return sum
+  }
+  take(east: number, south: number, stock: number) {
+    if (!Number.isFinite(stock)) return
+    const part = 1 / Math.max(1e-3, stock * patch * patch)
+    this.corners(east, south, (i, w, x, z) => {
+      if (this.east[i] !== x || this.south[i] !== z) {
+        this.east[i] = x
+        this.south[i] = z
+        this.swept[i] = 0
+      }
+      this.swept[i] = Math.min(1, this.swept[i] + part * w)
+    })
+  }
+  /** Wet and snow-covered ground get their supply from weather. */
   lift(east: number, south: number, stock: number | undefined, chance: number) {
     if (chance >= 1) return false
     if (stock === undefined) return true
-    const x = Math.floor(east / patch),
-      z = Math.floor(south / patch)
-    const i = (x & (span - 1)) + span * (z & (span - 1))
-    if (this.east[i] !== x || this.south[i] !== z) {
-      this.east[i] = x
-      this.south[i] = z
-      this.gone[i] = 0
-    }
-    if (chance >= 1 - this.gone[i]) return false
-    this.gone[i] = Math.min(1, this.gone[i] + 1 / (stock * patch * patch))
+    if (chance >= 1 - this.gone(east, south)) return false
+    this.take(east, south, stock)
     return true
   }
   clear() {
-    this.gone.fill(0)
+    this.swept.fill(0)
+  }
+  private corners(east: number, south: number, each: (slot: number, weight: number, x: number, z: number) => void) {
+    const u = east / patch, v = south / patch, x = Math.floor(u), z = Math.floor(v)
+    for (let i = x; i <= x + 1; i++) for (let j = z; j <= z + 1; j++) {
+      const weight = (1 - Math.abs(u - i)) * (1 - Math.abs(v - j))
+      if (weight > 0) each((i & (span - 1)) + span * (j & (span - 1)), weight, i, j)
+    }
   }
 }

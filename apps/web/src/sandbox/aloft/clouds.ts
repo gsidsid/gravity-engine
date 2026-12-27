@@ -16,6 +16,9 @@ export const cloudsAloft = `
 // same that a landing ship meets, so none changes its shape on the way down.
 float handed(vec3 off){return closeBy*localCloud(length(off));}
 ${bankWalk}
+// Every size of shape is turned its own way. Along the same axes the cells of the
+// noise would agree, and banks would end on straight lines.
+const mat3 turnA=mat3(2.,2.,-1.,-1.,2.,2.,2.,-1.,2.)/3.,turnB=mat3(2.,3.,6.,3.,-6.,2.,6.,2.,-3.)/7.;
 struct Weather{float cover;float heaped;float ice;vec3 bend;};
 vec4 grown(vec3 g,float period,float seen){return textureLod(cloudBase,g/period,max(0.,log2(seen*128./period)));}
 // The noise as so many times its usual spread from its mean.
@@ -49,7 +52,7 @@ Weather weatherAt(vec3 g,float seen){
   g=wound(g,2.7);
   // Winds turn around each other. That draws the edges of the weather out into
   // fronts and hooks, where the chart only has smooth spots.
-  vec4 a=grown(g+71.,1500.,seen),b=grown(g.yzx-33.,430.,seen);
+  vec4 a=grown(turnB*g+71.,1500.,seen),b=grown(turnA*g-33.,430.,seen);
   vec3 up=g/planetKm;
   w.bend=cross(up,vec3(a.a,a.r,a.g)-vec3(.5,.42,.36))*210.+cross(up,vec3(b.a,b.r,b.g)-vec3(.5,.42,.36))*62.;
   vec3 at=normalize(g+w.bend);
@@ -65,19 +68,19 @@ float bankOver(vec3 g,Weather w,float seen,out float top){
   // Each size of shape gets its share of one bell curve, so this gate leaves the
   // asked cover. Real cloud has shapes of all sizes at once, from banks as wide
   // as a country to specks.
-  vec4 a=even(grown(q,210.,seen));
+  vec4 a=even(grown(turnA*q,210.,seen));
   float gap=clamp(1.-w.cover,.002,.998),gate=4.91*(pow(gap,.14)-pow(1.-gap,.14));
   // A sheet is broad and torn at its rim, heaps are small and keep apart.
   float broad=mix(.62*a.a+.36*a.r,.42*a.a+.2*a.r,w.heaped);
   float inside=broad-gate;
   top=FOOT;
   if(inside<-2.6)return inside;
-  vec4 m=even(grown(q.yzx+17.,67.,seen));
+  vec4 m=even(grown(turnB*q+17.,67.,seen));
   inside+=mix(.4*m.a+.25*m.r,.45*m.r,w.heaped);
   if(inside<-2.2)return inside;
-  vec4 b=even(grown(q+(a.arg+m.gar)*.35+9.,26.,seen));
+  vec4 b=even(grown(turnB*(turnA*q)+(a.arg+m.gar)*.35+9.,26.,seen));
   inside+=mix(.3*b.r,.5*b.r+.25*b.g,w.heaped);
-  vec4 e=even(grown(g.zxy+b.rgb*.12,8.3,seen));
+  vec4 e=even(grown(turnA*(turnB*g)+b.rgb*.12,8.3,seen));
   inside+=mix(.14*e.r,.4*e.r+.2*e.g,w.heaped);
   float dome=sqrt(clamp(inside*.3,0.,1.));
   // Tops are low beside their width. Only the middle of a deep bank towers, with

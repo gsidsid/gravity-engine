@@ -26,6 +26,7 @@ const { lay } = await import('../src/sandbox/streetscape/promenade/paving.ts')
 const { lightMap } = await import('../src/sandbox/streetscape/promenade/shadow.ts')
 const { project } = await import('../src/sandbox/streetscape/promenade/raster.ts')
 const { fabricate } = await import('../src/sandbox/streetscape/promenade/workshop.ts')
+const { furniture, reduce, tall } = await import('../src/sandbox/streetscape/promenade/forms.ts')
 hooks.deregister()
 
 const stage = (tile, x, z, turn = 0) => ({
@@ -239,6 +240,34 @@ test('the staffed counter, seated customer and tablet fit their measured clearan
     }
   }
   assert.ok(menu === 4 && readers > 0 && staff > 0)
+})
+
+test('far forms of a porch are cheap, stand in its place and keep its paint', () => {
+  const porch = fabricate('porch', 'alpine')
+  const box = ({ pos }) =>
+    [0, 1, 2].flatMap((k) => {
+      let [low, high] = [Infinity, -Infinity]
+      for (let i = k; i < pos.length; i += 3) [low, high] = [Math.min(low, pos[i]), Math.max(high, pos[i])]
+      return [low, high]
+    })
+  const paints = new Set()
+  for (let v = 0; v < porch.uv2.length / 2; v++)
+    paints.add([porch.uv2[v * 2 + 1], ...porch.color.slice(v * 4, v * 4 + 3)].join())
+  let before = porch.idx.length / 3
+  assert.ok(Math.abs(box(porch)[3] - tall.porch) < 0.1, 'the chain knows its height')
+  for (const [form, share] of [
+    [1, 5],
+    [2, 8],
+  ]) {
+    const far = reduce(porch, form),
+      count = far.idx.length / 3
+    assert.ok(count > 100 && count < before / share, `${count} triangles after ${before}`)
+    before = count
+    const cell = (2 * tall.porch) / (3 * furniture.forms[form - 1].until)
+    box(far).forEach((edge, i) => assert.ok(Math.abs(edge - box(porch)[i]) < cell))
+    for (let v = 0; v < far.uv2.length / 2; v++)
+      assert.ok(paints.has([far.uv2[v * 2 + 1], ...far.color.slice(v * 4, v * 4 + 3)].join()))
+  }
 })
 
 test('the crown, shade and basin respect the plot and climate', () => {

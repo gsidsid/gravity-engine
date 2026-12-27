@@ -47,6 +47,20 @@ test('lower and harder means more wind on the ground', () => {
   assert.ok(at(20, 2e5) > at(20, 5e4))
 })
 
+test('two jets side by side blow with the momentum of both', () => {
+  const air = new Airflow(), two = { ...burn, thrust_n: burn.thrust_n / 2 }
+  for (const p of [[25, 0.5, 0], [0, 4, 60], [0, burn.at[1] - 8, 0]]) {
+    air.update({ ...calm, jets: [burn] })
+    const one = speed(air.at(p))
+    air.update({ ...calm, jets: [two, two] })
+    assert.ok(Math.abs(speed(air.at(p)) - one) < 0.02 * one, `${speed(air.at(p))} against ${one}`)
+  }
+  air.update({ ...calm, jets: [burn] })
+  const alone = air.peak
+  air.update({ ...calm, jets: [two, two] })
+  assert.ok(Math.abs(air.peak - alone) < 0.01 * alone)
+})
+
 test('no air, no wind from exhaust; sideways exhaust misses the ground', () => {
   const air = new Airflow()
   air.update({ ...calm, density_kg_m3: 0, jets: [burn] })
@@ -113,4 +127,14 @@ test('in vacuum the air stays at rest, and exhaust presses on the ground below',
   for (let r = 0.05; r < 2500; r += 0.1) sum += near.most_pa * (1 + (r / 25) ** 2) ** (-13 / 2) * 2 * Math.PI * r * 0.1
   assert.ok(sum / 45000 > 0.85 && sum / 45000 < 1, String(sum))
   assert.equal(air.presses({ ...jet, at: [0, 5000, 0] }, 4), undefined)
+})
+test('on a slope the wash runs along the ground, most of it downhill', () => {
+  // The ground falls by 0.5 m for each metre east.
+  const long = Math.hypot(0.5, 1), normal = [0.5 / long, 1 / long, 0], air = new Airflow()
+  air.update({ ...calm, jets: [{ ...burn, normal }] })
+  const ground = (x) => [x, -0.5 * x + 0.3, 0]
+  const down = air.at(ground(24)), up = air.at(ground(-24))
+  for (const v of [down, up]) assert.ok(Math.abs(v[0] * normal[0] + v[1] * normal[1]) < 0.02 * Math.hypot(...v.slice(0, 3)), `parallel: ${v}`)
+  assert.ok(down[0] > 0 && down[1] < 0 && up[0] < 0 && up[1] > 0)
+  assert.ok(down[0] > -1.5 * up[0], `${down[0]} against ${up[0]}`)
 })

@@ -480,25 +480,31 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
   // What changes slowly is looked up now and then, and evenly between.
   float ahead=(start+.25)*grow*grow*grow-.25;
   Middle place,here=placeAt(origin.xz+d.xz*start),next=placeAt(origin.xz+d.xz*ahead);
-  float trans=1.,mean=0.,from=start;
+  float trans=1.,mean=0.,from=start,begin=start,idle=9.;
   cloudFront=1e3;
   vec3 sum=vec3(0.);
-  for(int i=0;i<18;i++){
-    int part=i%3;
-    if(part==0&&i>0){
-      ahead=(from+.25)*grow*grow*grow-.25;
-      here=next;next=placeAt(origin.xz+d.xz*ahead);
+  for(int i=0;i<44&&from<finish;i++){
+    if(from>=ahead){
+      here=next;begin=ahead;
+      ahead=(ahead+.25)*grow*grow*grow-.25;
+      next=placeAt(origin.xz+d.xz*ahead);
     }
-    float to=(from+.25)*grow-.25,walk=to-from,t=from+walk*mix(shift,.5,.8*smoothstep(4.,14.,from));
-    from=to;
-    if(max(here.c,next.c)<=.002)continue;
-    float m=(float(part)+.5)/3.;
+    // Long steps look for a heap, short ones go through it. A long one that lands
+    // in a heap is taken again, or the heap would show the steps as a comb.
+    float walk=(from+.25)*(grow-1.),near_=.07+.035*from;
+    bool close=idle<3.&&i<32;
+    if(close)walk=min(walk,near_);
+    float t=from+walk*mix(shift,.5,.8*smoothstep(4.,14.,from));
+    if(max(here.c,next.c)<=.002){from+=walk;continue;}
+    float m=clamp((t-begin)/(ahead-begin),0.,1.);
     place=Middle(mix(here.c,next.c,m),mix(here.wide,next.wide,m),mix(here.fold,next.fold,m));
     vec3 q=origin+d*t;
     q.y=y+e*t+a*t*t;
     float h=(q.y-bottom)/deep,lod=clamp(log2(max(t*.0022,.2*walk)/max(.1,cloudCell)*56.),0.,7.);
     float w=waterOver(place,q.xz,lod);
-    if(w<=.01)continue;
+    if(w<=.01){from+=walk;idle++;continue;}
+    if(!close&&i<32&&walk>1.3*near_){idle=0.;continue;}
+    from+=walk;idle=0.;
     float small=min(1.4,max(.5,cloudCell));
     // Finer than the steps are long: frames with other steps add up.
     vec4 n=textureLod(cloudBase,q*vec3(.42,.5,.42)/small,clamp(log2(max(walk*12.,t*.25)),0.,5.));
@@ -660,9 +666,9 @@ ${cloudFace}
 // ice high up, which lies before everything as far as the lens is above it. The
 // picture holds the clouds dimmed by it wherever it looks down.
 vec4 cloudOnto(vec4 bank,vec3 far,vec3 ice,float up,float above,float at){
-  float much=far.g,kept=up<0.?1.-much:1.,body=1.-bank.a-much;
+  float much=far.g,body=1.-bank.a-much;
   // A slope that rises into a cloud sinks into it softly.
-  float before=body>.002?cloudBefore(far,body/max(.01,kept),at):0.;
+  float before=body>.002?cloudBefore(far,body,at):0.;
   // Inside a cloud the ship stays in sight of a lens that follows it.
   before*=smoothstep(.08,.6,at);
   vec4 low=vec4(max(bank.rgb-much*ice,vec3(0.)),body)*before;
@@ -731,16 +737,19 @@ void main(){
   // Points that rush past a moving lens are never found twice at the same place.
   vec4 still=before*vec4(turned*normalize(far.xyz/far.w),0.);
   float rush=length((seat*2.-1.-still.xy/max(1e-6,still.w))*.5*vec2(textureSize(oldLight,0)));
+  // The mean of the points around them hides the pattern in which rays are taken.
+  soft/=all;
+  rush=smoothstep(7.,28.,rush)*step(.002,body);
+  light=mix(light,soft,rush);
   vec4 room=.12*(high-low)+.002,old=oldAt(seat),kept=clamp(old,low-room,high+room);
   float agree=1.-smoothstep(.02,.2,abs(old.a-kept.a)),share=fresh?.5:known;
   // What something else covered until now starts soft and sharpens. Held to the
   // new points around it, it would stand there in blocks.
   vec4 apart=abs(old-kept)/vec4(.1+high.rgb,1.);
-  kept=mix(kept,light,min(1.,smoothstep(.02,.2,max(max(apart.r,apart.g),max(apart.b,apart.a)))+.7*smoothstep(4.,20.,rush)*step(.002,body)));
+  kept=mix(kept,light,min(1.,smoothstep(.02,.2,max(max(apart.r,apart.g),max(apart.b,apart.a)))+.7*rush));
   // How far away the ice is, is not known. It is soft enough to do without the past
-  // where the lens moves, and would stand in steps with it.
-  soft/=all;
-  float icy=veiled*beside.g/max(.001,1.-light.a)*smoothstep(.002,.02,length(went));
+  // where the lens moves, and would stand in steps with it. Clouds below it stay crisp.
+  float icy=smoothstep(.5,.95,veiled*beside.g/max(.001,1.-light.a))*smoothstep(.002,.02,length(went));
   kept=mix(kept,soft,icy);light=mix(light,soft,icy);
   vec4 there=textureLod(oldBeside,seat,0.);
   // Distances are told apart from the cover before they are mixed.

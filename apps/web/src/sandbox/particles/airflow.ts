@@ -125,16 +125,17 @@ vec4 airAt(vec3 p){
     float side=dot(q,q)-along*along;
     v+=f.xyz*exp(-side/(w.w*w.w)-along*along/(wide*wide));
   }
-  float rule=0.;
+  // Jets that meet join their momentum: two alike blow 1.4 times as fast as
+  // one, and head on they stop each other.
+  vec3 push=vec3(0.);
   for(int i=0;i<${jetLimit};i++){
     if(airJets[i*3].w<=0.)break;
     vec4 j=airJet(i,p);
-    if(j.w<.01)continue;
-    float c=j.w/(j.w+length(v)+.001);
-    v=mix(v,j.xyz,c);
-    rule=max(rule,j.w/(j.w+14.));
+    push+=j.xyz*j.w;
   }
-  return vec4(v,rule);
+  float s=sqrt(length(push));
+  if(s<.01)return vec4(v,0.);
+  return vec4(mix(v,push/s,s/(s+length(v)+.001)),s/(s+14.));
 }
 // Where a flake or drop ends up that would have been at p without the jets.
 // It is pushed aside by as much as the gas takes up, so none stays inside.
@@ -323,11 +324,12 @@ export class Airflow {
 
   /** Fastest air within reach of the ground, m/s. Leaves there move this fast at most. */
   get peak() {
-    let most = Math.hypot(this.wind.x, this.wind.z) + this.place.w
+    let joined = 0
     for (let i = 0; i < jetLimit * 12; i += 12) {
       const force = this.jets[i + 3], h = this.jets[i + 9]
-      if (force > 0 && h < 1e5) most = Math.max(most, Math.min(this.jets[i + 7], ((1.32 * force) / h) * 3.76))
+      if (force > 0 && h < 1e5) joined = Math.hypot(joined, Math.min(this.jets[i + 7], ((1.32 * force) / h) * 3.76))
     }
+    let most = Math.max(joined, Math.hypot(this.wind.x, this.wind.z) + this.place.w)
     for (let i = 0; i < wakeLimit * 4; i += 4)
       if (this.wake[i + 3] > 0) most = Math.max(most, Math.hypot(this.wakeFlow[i], this.wakeFlow[i + 1], this.wakeFlow[i + 2]))
     return most
@@ -373,7 +375,8 @@ export class Airflow {
       vy += fy * k
       vz += fz * k
     }
-    let rule = 0
+    // Jets that meet join their momentum.
+    let bx = 0, by = 0, bz = 0
     for (let i = 0; i < jetLimit * 12; i += 12) {
       const force = jets[i + 3]
       if (force <= 0) break
@@ -406,14 +409,14 @@ export class Airflow {
         }
       }
       const s = sqrt(jx * jx + jy * jy + jz * jz)
-      if (s < 0.01) continue
-      const c = s / (s + sqrt(vx * vx + vy * vy + vz * vz) + 0.001)
-      vx += (jx - vx) * c
-      vy += (jy - vy) * c
-      vz += (jz - vz) * c
-      rule = max(rule, s / (s + 14))
+      bx += jx * s
+      by += jy * s
+      bz += jz * s
     }
-    return [vx, vy, vz, rule]
+    const s = sqrt(sqrt(bx * bx + by * by + bz * bz))
+    if (s < 0.01) return [vx, vy, vz, 0]
+    const c = s / (s + sqrt(vx * vx + vy * vy + vz * vz) + 0.001)
+    return [vx + (bx / s - vx) * c, vy + (by / s - vy) * c, vz + (bz / s - vz) * c, s / (s + 14)]
   }
 }
 

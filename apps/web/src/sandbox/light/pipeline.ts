@@ -292,10 +292,14 @@ export class Pipeline {
   /** Let a blended material fade where it meets a surface (see softEdge). */
   soften(material: Material) {
     const bound = material.onBindObservable.add(() => {
-      const guide = this.targets?.paths.textures![2]
+      const { guide } = this
       if (guide) material.getEffect()?._bindTexture('surfaceGuide', guide)
     })
     return () => material.onBindObservable.remove(bound)
+  }
+  /** Surfaces of this frame at half the size: z is the depth along the view axis. */
+  get guide() {
+    return this.targets?.paths.textures![2]
   }
 
   /** Learn the shape of the ship again after its parts changed. */
