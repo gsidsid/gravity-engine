@@ -524,10 +524,16 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
     float edge=mix(mix(.45,.3,heapy)*(1.-.4*near),mix(.68,.52,heapy),deck);
     float rho=smoothstep(-.25*deck,edge,body)*smoothstep(0.,mix(.22,.45,deck),h)*(1.-smoothstep(mix(.85,.5,deck),1.,h));
     if(rho<=.003)continue;
-    float over=max(0.,crown-h)*deep/max(.3,toSun.y);
+    // An individual heap ends at its crown. In a continuous deck sunlight
+    // still travels through the water above a thin patch. Integrate a
+    // linearly thinning cap, limiting the depth once it is optically thick.
+    // Using just the density here flashes the entire sky at the upper edge.
+    float cap=max(0.,.96-h);
+    float column=mix(rho*max(0.,crown-h),min(.22,.87*cap*cap),deck);
+    float over=column*deep/max(.3,toSun.y);
     float side=waterOver(place,q.xz+toSun.xz/max(.22,toSun.y)*min(.5*deep,.3*cloudCell),lod);
-    float wet=1.5*thick*rho*(.5*over*w+.35*side*max(0.,crown-h)*deep);
-    float ambient=.55+.6*clamp(h,0.,1.)+.65*deck*(1.-smoothstep(.15,.68,h));
+    float wet=1.5*thick*(.5*over*w+.35*side*column*deep);
+    float ambient=.55+.6*clamp(h,0.,1.)+1.02*deck*(1.-smoothstep(.12,.72,h));
     vec3 light=cloudLook.z*sunC*(.62*forward*exp(-wet*.9)+mix(1.25,.55,wide)*exp(-wet*.24)+mix(.5,.16,wide)/(1.+.4*wet))+mix(1.25,.95,wide)*skyC*ambient+.35*floorC*(1.3-clamp(h,0.,1.));
     // Folds between the heads lie in shade.
     light=settled(light,skyC)*mix(1.,.42+.66*smoothstep(.28,.72,.6*n.b+.4*n.r),.9*heapy*near)*mix(1.,mix(.6,1.,smoothstep(.05,.7,h)),heapy);

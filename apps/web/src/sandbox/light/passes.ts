@@ -685,8 +685,9 @@ void main(){
 }`
 ).replaceAll('COARSE', String(COARSE)).replaceAll('WHIRLS', String(whirlCount))
 
-/** Clouds in front of the ground, as seen from a peak or a ship above them.
- * The sky has them already. Everything it shows here lies over solid things. */
+/** A single overlay over lit geometry. Nearby clouds stop at the surface.
+ * Where the planet takes over, match the sky's full column, including high ice.
+ * Keep the same light when the last local geometry retires. */
 export const cloudsOverShader =
   head +
   response +
@@ -694,57 +695,58 @@ export const cloudsOverShader =
   String.raw`
 layout(location=0) out vec4 outColor;
 uniform highp sampler2D depthMap;
-uniform sampler2D cloudLight,cloudAway;
-uniform mat4 cloudView;
-uniform vec3 sunward;
+uniform sampler2D surfaceMeta,landLight,cloudLight,cloudAway;
+uniform mat4 landView,cloudView;
+uniform vec3 landReach,sunward;
+uniform float cloudy;
+${film}
 ${iceLight}
 ${cloudFace}
 void main(){
-  float z=texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).r;
-  if(z>=1.)discard;
-  vec3 ray=worldAt(vUV,metres(z))-observer[3].xyz;
-  vec4 there=cloudView*vec4(ray,0.);
-  if(there.w<=0.)discard;
-  // Four soft looks, as the sky takes them.
-  vec2 spot=there.xy/there.w*.5+.5,rim=.5/vec2(textureSize(cloudLight,0)),side=rim*vec2(1.,-1.);
-  vec4 bank=.25*(textureLod(cloudLight,spot+rim,0.)+textureLod(cloudLight,spot-rim,0.)
-    +textureLod(cloudLight,spot+side,0.)+textureLod(cloudLight,spot-side,0.));
-  vec3 far=.25*(textureLod(cloudAway,spot+rim,0.).rgb+textureLod(cloudAway,spot-rim,0.).rgb
-    +textureLod(cloudAway,spot+side,0.).rgb+textureLod(cloudAway,spot-side,0.).rgb);
-  // The ice high above stands behind every mountain.
-  bank=vec4(bank.rgb-far.g*iceLight(sunward.y),bank.a+far.g);
-  float body=1.-bank.a;
-  if(body<.004)discard;
-  // A slope that rises into a cloud sinks into it softly.
-  float before=cloudBefore(far,body,length(ray)*.001);
-  // Inside a cloud the ship stays in sight of a lens that follows it.
-  before*=smoothstep(.08,.6,length(ray)*.001);
-  if(before<=0.)discard;
-  outColor=vec4(adopt(sqrt(max(bank.rgb,vec3(0.))/body)),body*before);
-}`
-
-/** The planet over the drawn ground, where that gives way to it. Ships and other
- * things that move keep their place before it. */
-export const landOverShader =
-  head +
-  response +
-  camera +
-  String.raw`
-layout(location=0) out vec4 outColor;
-uniform highp sampler2D depthMap;
-uniform sampler2D surfaceMeta,landLight;
-uniform mat4 landView;
-uniform vec3 landReach;
-${film}
-void main(){
   ivec2 q=ivec2(gl_FragCoord.xy);
   float z=texelFetch(depthMap,q,0).r;
-  if(z>=1.||int(texelFetch(surfaceMeta,q,0).a*255.+.5)>=8)discard;
+  if(z>=1.)discard;
   vec3 ray=worldAt(vUV,metres(z))-observer[3].xyz;
-  float share=landReach.z*smoothstep(landReach.x,landReach.y,length(ray)*.001);
-  vec4 there=landView*vec4(ray,0.);
-  if(share<=.002||there.w<=0.||any(greaterThan(abs(there.xy),vec2(there.w))))discard;
-  outColor=vec4(adopt(film(textureLod(landLight,there.xy/there.w*.5+.5,0.).rgb)),share);
+  float km=length(ray)*.001;
+  if(km<=.08)discard;
+  // Ships and other moving objects never become part of the planet.
+  float share=0.;
+  vec3 planet=vec3(0.);
+  if(landReach.z>0.&&km>landReach.x&&int(texelFetch(surfaceMeta,q,0).a*255.+.5)<8){
+    vec4 there=landView*vec4(ray,0.);
+    if(there.w>0.&&all(lessThanEqual(abs(there.xy),vec2(there.w)))){
+      share=landReach.z*smoothstep(landReach.x,landReach.y,km);
+      planet=film(textureLod(landLight,there.xy/there.w*.5+.5,0.).rgb);
+    }
+  }
+  vec3 colour=vec3(0.);
+  float alpha=0.;
+  if(cloudy>.5){
+    vec4 there=cloudView*vec4(ray,0.);
+    if(there.w>0.){
+      // Four soft looks, as the sky takes them.
+      vec2 spot=there.xy/there.w*.5+.5,rim=.5/vec2(textureSize(cloudLight,0)),side=rim*vec2(1.,-1.);
+      vec4 bank=.25*(textureLod(cloudLight,spot+rim,0.)+textureLod(cloudLight,spot-rim,0.)
+        +textureLod(cloudLight,spot+side,0.)+textureLod(cloudLight,spot-side,0.));
+      if(share>0.)planet=sqrt(max(vec3(0.),bank.rgb+planet*planet*bank.a));
+      if(share<1.&&bank.a<.996){
+        vec3 far=.25*(textureLod(cloudAway,spot+rim,0.).rgb+textureLod(cloudAway,spot-rim,0.).rgb
+          +textureLod(cloudAway,spot+side,0.).rgb+textureLod(cloudAway,spot-side,0.).rgb);
+        // High ice stays behind local mountains. A slope that rises into
+        // a cloud sinks into it softly, and a nearby ship stays in sight.
+        float body=1.-bank.a-far.g;
+        if(body>=.004){
+          alpha=(1.-share)*body*cloudBefore(far,body,km)*smoothstep(.08,.6,km);
+          colour=alpha*adopt(sqrt(max(bank.rgb-far.g*iceLight(sunward.y),vec3(0.))/body));
+        }
+      }
+    }
+  }
+  if(share>0.)colour+=share*adopt(planet);
+  alpha+=share;
+  if(alpha<=0.)discard;
+  // ALPHA_COMBINE applies alpha once, to the sum of both contributions.
+  outColor=vec4(colour/alpha,alpha);
 }`
 
 /** Temporal supersampling from the render size to the canvas size. */
