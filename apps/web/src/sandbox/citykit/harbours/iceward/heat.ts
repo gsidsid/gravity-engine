@@ -1,10 +1,12 @@
-import { type Yard, ink, rib, sides, zinc } from '../../../urban/admiralty/works'
-import { pad, beacon, slab, legend, weld } from '../../fabric/armour'
-import { basalt, chalk, cold, marine, pier, rescue, sodium, trench } from '../../summits/section'
+import { type Yard, rib, sides, zinc } from '../../../urban/admiralty/works'
+import { pad, beacon, slab, weld } from '../../fabric/armour'
+import { basalt, cold, marine, pier, rescue, sodium, trench } from '../../summits/section'
 import { type Book, interval } from '../plan'
 import { inland, returnWall } from '../reveal'
 import { pilaster, lining } from '../tracery'
 import { coil, gallery, shutter, walk } from './works'
+import { heatCaps } from './exchange'
+import { apron, heatDeck } from './heatDeck'
 
 export function thermalWorks(book:Book) {
   // A dry trench below the public gallery, open through to the ground.
@@ -108,9 +110,7 @@ function boiler(d:Yard) {
   gallery(d,3283,232,front-.64,591,41,69)
   if(fine)walk(d,2991,3575,196,front+.33)
   pad(d,3295,-2460,778,618,274,413,43,marine,3.97)
-  for(const x of [3069,3521])shutter(d,x,345,-2151.48,219,93)
-  box(ink,3295,343,-2149,187,52,8.23,2.1)
-  legend(d,'HEAT',3295,343,-2145,134,28,chalk)
+  apron(d)
   pad(d,3287,-2470,589,489,407,498,41,d.hull,4.23)
   gallery(d,3287,460,-2226.02,424,36,41)
   const rear=inland(d,3287,-2714.5)
@@ -123,8 +123,9 @@ function boiler(d:Yard) {
       front:[[500,h-12,'return',14]],rear:[[502,h-12,'return',16]],
     })
     pad(d,x,z,148,319,h-5,h+8,17,marine,1.4)
-    for(const v of [-98,98])beacon(d,x,h+7.68,z+v,3.43)
   }
+  heatCaps(d)
+  heatDeck(d)
   for(const z of [-2389,-2483,-2577]){
     // Two square flanges take the expansion joint across a 45° offset.
     const shell=z===-2483?zinc:d.lip, n=fine?22:12
