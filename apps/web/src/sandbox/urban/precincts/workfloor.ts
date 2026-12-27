@@ -29,7 +29,7 @@ export function workfloor(d: Drawing, a: V, b: V, n: V, height: number, side: nu
   const clear = height - base - cap
   const rows = Math.max(1, Math.round(clear / (relay ? 17 : stores ? 16 : 12.8)))
   const pitch = width / columns, rise = clear / rows
-  const pier = Math.min(pitch * 0.19, ice ? 2.32 : relay ? 1.87 : 1.41)
+  const pier = Math.min(pitch * 0.19, ice ? 2.32 : dry ? (relay ? 2.047 : 1.692) : relay ? 1.87 : 1.41)
   const room = dry ? 1.76 : ice ? 0.81 : 1.23
   const stock = ice ? 0xb3c0c7 : dry ? 0xb09276 : 0x869695
   const long = !(side & 1)
@@ -37,7 +37,6 @@ export function workfloor(d: Drawing, a: V, b: V, n: V, height: number, side: nu
   skin(ice ? p.rib : d.edge, 0, width, height - cap, height)
   for (let j = 0; j <= columns; j++) {
     const x = j * pitch, l = Math.max(0, x - pier), r = Math.min(width, x + pier)
-    const centre = j === 0 || j === columns ? (l + r) / 2 : x
     const gallery = j > 0 && j < columns && (relay || j === Math.floor(columns / 2))
     if (!gallery || !mid) {
       skin(gallery ? d.shade : d.shell, l, r, base, height - cap)
@@ -46,7 +45,7 @@ export function workfloor(d: Drawing, a: V, b: V, n: V, height: number, side: nu
     // A single full-height service chase interrupts the main run. The
     // closed snow return and the exposed rain leaders use the same void.
     const w = (r - l) * (ice ? 0.29 : 0.21)
-    const u = centre - w, v = centre + w, inset = ice ? 0.24 : 0.59
+    const u = x - w, v = x + w, inset = ice ? 0.24 : 0.59
     skin(d.shell, l, u, base, height - cap)
     skin(d.shell, v, r, base, height - cap)
     jamb(u, base, height - cap, 0, inset, true)
@@ -55,7 +54,7 @@ export function workfloor(d: Drawing, a: V, b: V, n: V, height: number, side: nu
     shelf(u, v, height - cap, 0, inset, false)
     skin(d.shade, u, v, base, height - cap, inset)
     if (!fine) continue
-    const c = centre, depth = inset * 0.52
+    const depth = inset * 0.52
     if (ice || dry) {
       for (let k = 0; k < rows; k++) {
         const low = base + rise * k
@@ -64,7 +63,7 @@ export function workfloor(d: Drawing, a: V, b: V, n: V, height: number, side: nu
     } else {
       const radius = Math.min(0.159, w * 0.36)
       for (const shift of [-w * 0.49, w * 0.49]) {
-        const q = c + shift
+        const q = x + shift
         t.pipe(shift < 0 ? zinc : d.rib, point(q, base, depth), point(q, height - cap, depth), radius, 10)
       }
       for (let k = 0; k < rows; k++) {
@@ -118,7 +117,7 @@ export function workfloor(d: Drawing, a: V, b: V, n: V, height: number, side: nu
       } else if (ice) {
         // The sill heater passes under both panes and into the return.
         t.beam(d.rib, point(l, low + 0.09, 0.149), point(r, low + 0.09, 0.149), 0.192, 0.21)
-        t.beam(d.accent, point(l, low + 0.123, 0.044), point(r, low + 0.123, 0.044), 0.048, 0.057)
+        t.beam(d.accent, point(l + 0.291, low + 0.123, 0.044), point(r - 0.291, low + 0.123, 0.044), 0.048, 0.057)
       } else {
         // Rain hoods over the clerestory. Hot-climate screens protect
         // the glazing along its whole height, clear of the centre stud.

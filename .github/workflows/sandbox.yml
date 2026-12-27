@@ -1,4 +1,4 @@
-name: Capital worksteel study
+name: Capital silljoint study
 on:
   workflow_dispatch:
 permissions:
@@ -37,25 +37,10 @@ jobs:
         shell: bash
         run: |
           node tools/capital/dispatch/workbay.mjs|tee work.txt
-      - name: Registry
-        if: success() || failure()
-        shell: bash
-        run: |
-          for city in ice alpine badlands;do node tools/capital/dispatch/workorders.mjs "$city"|tee "$city.txt";done
-      - name: Types
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
-      - name: Contact
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/terrace/halls.mjs 5 2 alpine,ice,badlands runtime-skin-contact|tee hall.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: worksteel
+          name: silljoint
           retention-days: 2
           path: |
             *.txt

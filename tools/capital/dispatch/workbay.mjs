@@ -27,11 +27,14 @@ function inspect(key,draw,box,strict=true){
   for(let i=0;i<idx.length;i+=3){
     const [a,b,c]=idx.slice(i,i+3).map(j=>cut(p,j))
     const t=cross(sub(b,a),sub(c,a)),mag=Math.hypot(...t)
-    if(!(mag>1e-9)||idx.slice(i,i+3).some(j=>dot(cut(n,j),t)>-mag*.73))bad++
+    if(!(mag>1e-9)||idx.slice(i,i+3).some(j=>dot(cut(n,j),t)>-mag*.73)){
+      bad++
+      if(bad<14)console.log(key,'bad face',fmt(parts.find(p=>p.start<=idx[i]&&p.end>idx[i])),mag,...idx.slice(i,i+3).map(j=>+(dot(cut(n,j),t)/mag).toFixed(4)))
+    }
   }
   if(edge+tilt+bad+overlaps.length+loose.length){
     console.log(key,'bad,edge,tilt,overlap,loose',bad,edge,tilt,overlaps.length,loose.length)
-    if(overlaps.length)console.log(overlaps.slice(0,4))
+    if(overlaps.length)console.log(overlaps.slice(0,26))
     if(loose.length)console.log(loose.slice(0,3).map(a=>a.slice(0,2).map(fmt)))
     if(strict)errors++
   }
