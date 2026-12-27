@@ -4,7 +4,7 @@ import {emptySeat,seating} from '../simulation/survey.ts'
 import {keepRoads} from '../simulation/roadPlan.ts'
 import {crew} from './crew.ts'
 
-function flight(t,cores,seed=701) {
+function flight(t,cores,seed=701,preparing=false) {
   const before=globalThis.Worker, workers=[], jobs=[], replies=[]
   const world={theme:'ice',seed,port:true}
   let now=0,peak=0
@@ -31,6 +31,7 @@ function flight(t,cores,seed=701) {
   const plan=Float64Array.of(104)
   keepRoads({world,numbers:plan})
   team.meet()
+  team.departure(preparing)
   function finish(){
     while(jobs.length){
       const {worker,job:q}=jobs.shift()
@@ -118,4 +119,21 @@ test('failure to restart an extra worker leaves the current three answering the 
   f.tick(2500)
   f.team.travel(2140)
   assert.equal(f.active().length,4)
+})
+
+test('retain the same workers for port departure even if a long GPU upload drains all queues',t=>{
+  const f=flight(t,10,706,true)
+  const opening=f.active()
+  assert.equal(opening.length,7)
+  f.tick(5200)
+  for(let j=0;j<450;j++)f.ask(j)
+  f.finish()
+  assert.deepEqual(f.active(),opening)
+  assert.equal(f.replies.filter(r=>r.kind==='tile'&&r.to===1).length,450)
+  f.team.departure(false)
+  f.tick(1300)
+  f.team.departure(false)
+  f.tick(800)
+  assert.equal(f.active().length,3)
+  assert.equal(f.peak(),7)
 })

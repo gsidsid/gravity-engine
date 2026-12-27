@@ -467,7 +467,11 @@ export function createTiles(
   // so playback needs neither a cache copy nor an extra GPU upload.
   function prime(eye:Vector3,gaze:Vector3,clearance:number,fine:number) {
     departureMissing=0
-    if(!survey?.port || !lensReady || !stationary ||
+    // Request the corridor as soon as the chart covers the eye. The
+    // -0.5 contact chain still wins and full lens readiness is required
+    // to expose the frame. Waiting for that chain here serializes two
+    // independent sets of terrain packets.
+    if(!survey?.port || !covered || !stationary ||
         engine.getRenderingCanvas()?.dataset?.launch!=='preparing') {
       runway=undefined
       return

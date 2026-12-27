@@ -63,7 +63,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  // the first quiet frame. Empty queues still release the extra workers.
  const footprint=384,advance=128,paths=2*4*(surveyLevel(first.port)+1)
  let opening=contact&&land?footprint:0
- let passing=false
+ let passing=false,departing=false
  let stones=0
  function hand(){
    for(let deep=0;deep<(blind?ahead:1);deep++)hands.forEach((h,i)=>{
@@ -195,7 +195,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    const left=until-performance.now()
    if(left>0&&!closed){timer=setTimeout(slow,left);return}
    timer=undefined
-   if(!closed&&!opening&&!unseated)retire()
+   if(!closed&&!opening&&!unseated&&!departing)retire()
  }
  const leaving=new Set<Worker>()
  const source=roadSite(first)
@@ -245,7 +245,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      try{settle(data)}catch(error){fail(String(error))}
      if(!unseated&&hands.length>3&&(!opening||(!queue.length&&hands.every(h=>!h.busy)))){
        opening=0
-       if(timer===undefined)retire()
+       if(timer===undefined&&!departing)retire()
      }
      hand()
    }
@@ -263,6 +263,16 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  if(land){prepare();queue.push({world,kind:'paint'})}
  hand()
  return {
+  // The first port camera has a bounded corridor beyond its contact
+  // mesh. Avoid firing, then immediately rebuilding, the opening crew
+  // just as those families arrive. Idle ships still return the threads.
+  departure(preparing:boolean){
+    if(closed||preparing===departing)return
+    departing=preparing
+    if(preparing||hands.length<=3)return
+    until=performance.now()+coast
+    timer??=setTimeout(slow,coast)
+  },
   /** Crossing two 512 m tiles per second saturates three workers before
    * the visible shoulders are ready. Launch at most one extra hand per
    * interval, including after a long stop or a return from orbit. */
