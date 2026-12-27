@@ -714,13 +714,44 @@ export function createTiles(
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
         whole = visit(child, eye, out, group) && whole
       }
-      if (whole) return true
+      if (whole) {
+        // A complete set of children can arrive before the parent.
+        // Ask for that parent on the way out, before a climb or a bank
+        // needs it. Older versions only asked once the split had ended.
+        if (!n.mesh && !n.asked && horizon && n.level < top && (
+          here || range * n.size + 2 * Math.max(0, course.y) >= detail * n.size
+        )) wanted.push({n, rank:here ? -.33 : Math.max(-.2, rank)})
+        return true
+      }
       // Until all four quarters are here the coarse tile stays.
       out.length = at
     } else foresee(n)
     if (!n.mesh) {
       demand++
       if (!n.asked) wanted.push({ n, rank })
+      // A retreat must never discard a complete finer grid just because
+      // its replacement is still in flight. Otherwise one absent child
+      // makes the whole neighbouring region jump back two levels.
+      if (n.level > 0) {
+        const at = out.length
+        for (let k = 0; k < 4; k++) {
+          const child = nodes.get(nameOf(n.level-1, 2*n.x+(k&1), 2*n.z+(k>>1)))
+          if (!child?.mesh) {
+            out.length = at
+            return false
+          }
+          out.push(child)
+        }
+        for (let i = at; i < out.length; i++) {
+          const child = out[i]
+          child.used = frame
+          if (child.visited !== frame) {
+            child.visited = frame
+            active++
+          }
+        }
+        return true
+      }
       return false
     }
     out.push(n)

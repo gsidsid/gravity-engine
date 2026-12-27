@@ -1306,3 +1306,30 @@ test('a lighting survey can move while the physical grid, shader slots and pendi
   assert.ok(tiles.stats.covered && tiles.stats.lensReady)
   coverage()
 })
+
+test('a climb never drops an entire sector when the outgoing 64 m parent is still in flight', t => {
+  const survey={port:true,axis:Float64Array.of(-131072,131072),vertices:new Float32Array(16)}
+  const {eye,root,tiles,queue,answer,coverage}=replay(t,[],'atlas',sample,survey,()=>.0015)
+  const delayed='3:-2:-3'
+  const draw=(altitude,climb=0)=>{
+    eye.set(-7566,altitude,-11656)
+    root.position.copyFrom(eye).scaleInPlace(-1)
+    tiles.update(eye,new Vector3(-620,climb,-900))
+    for(const key of queue.slice())if(id(key)!==delayed)answer(key)
+  }
+  for(let i=0;i<120;i++)draw(5200)
+  const key=queue.find(k=>id(k)===delayed)
+  assert.ok(key && tiles.stats.focused && tiles.stats.metres<=32)
+  // The other three 64 m siblings must not disappear when this one
+  // is missing. Hold the exact finer coverage until it can retire.
+  for(let i=0;i<12;i++){
+    draw(10805+i*90,1800)
+    coverage()
+    assert.ok(tiles.stats.focused && tiles.stats.lensReady,JSON.stringify(tiles.stats))
+    assert.ok(tiles.stats.metres<=32)
+  }
+  answer(key)
+  draw(11800)
+  assert.ok(tiles.stats.focused)
+  coverage()
+})
