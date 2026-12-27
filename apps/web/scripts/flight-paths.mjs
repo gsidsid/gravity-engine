@@ -371,6 +371,45 @@ export function issues(f, port, pixels) {
   return faults
 }
 
+// Summarise what was actually held on screen, including the full duration
+// of long frames. Crossing a boundary during a freeze still belongs to the
+// last visible view. Heights are metres above sea level, like the altimeter.
+export function flightIntervals(frames, start, budget) {
+  const groups = new Map()
+  for (let i = start; i + 1 < frames.length; i++) {
+    const f = frames[i], next = frames[i+1]
+    const ms = next.ms - f.ms
+    const name = f.alt >= 100000 ? 'Orbit' : f.alt >= 16500 ? 'Upper atmosphere' :
+      f.alt >= 4500 ? next.alt >= f.alt ? 'Climb' : 'Re-entry' : 'Low flight'
+    let group = groups.get(name)
+    if (!group) {
+      group = {name, from:f.frame, count:0, ms:0, problems:{}, firstIssue:null, incompleteMs:0,
+        overBudgetMs:0, missedMs:0, longest:0, worst:f.frame, intervals:[]}
+      groups.set(name,group)
+    }
+    group.count++
+    group.ms += ms
+    group.intervals.push(ms)
+    if (ms > group.longest) {
+      group.longest = ms
+      group.worst = f.frame
+    }
+    const excess = Math.max(0,ms-budget)
+    group.overBudgetMs += excess
+    if (f.issues?.length) {
+      group.firstIssue ??= f.frame
+      group.incompleteMs += ms
+      for (const key of f.issues) group.problems[key] = (group.problems[key] ?? 0)+ms
+      group.missedMs += ms
+    } else group.missedMs += excess
+  }
+  return Array.from(groups.values(),({intervals,...group})=>{
+    intervals.sort((a,b)=>a-b)
+    return {...group, p95:intervals[Math.ceil(intervals.length*.95)-1],
+      observedOnBudget:group.ms>0?1-group.missedMs/group.ms:null}
+  })
+}
+
 // Budget by wall time. A frozen display cannot improve this score by
 // contributing one sample instead of all the pictures it failed to show.
 export function delivery(frames, {port=false, pixels=false, budget=1000/30}={}) {
@@ -415,7 +454,7 @@ export function delivery(frames, {port=false, pixels=false, budget=1000/30}={}) 
   }
   times.sort((a,b)=>a-b)
   const q = p => times[Math.max(0,Math.ceil(p*times.length)-1)] ?? null
-  return { budget, pixels, frames: times.length + 1, startMs: begin, elapsedMs: span,
+  return { budget, pixels, phases:flightIntervals(frames,start,budget), frames: times.length + 1, startMs: begin, elapsedMs: span,
     p50Ms: q(.5), p95Ms: q(.95), p99Ms: q(.99), longestStall, longestStallFrame,
     farthest, late, incomplete, incompleteMs: lost, longestIncompleteMs: longestGap, problems,
     rawFps: span > 0 ? 1000 * times.length/span : null, delivered,

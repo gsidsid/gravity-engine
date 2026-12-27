@@ -240,3 +240,23 @@ test('no cadence credit for incomplete imagery or frozen frames, even at high av
   assert.equal(timed.flaggedOrLateMs,1966)
   assert.equal(timed.delivered,3)
 })
+
+test('a smooth orbit cannot dilute an incomplete low pass or a freeze at re-entry', () => {
+  const samples = [0,10,30,40,50,250,290,300].map((ms,frame)=>({
+    ms, at:frame-1, frame, alt:[100,6000,20000,103000,8000,1000,800,700][frame],
+    low:false, active:false, mapped:true, lighting:true
+  }))
+  samples[0].lighting=false
+  samples[5].blacks=1
+  const d=delivery(samples,{budget:20,pixels:true})
+  const phase=name=>d.phases.find(p=>p.name===name)
+  assert.equal(phase('Orbit').observedOnBudget,1)
+  assert.equal(phase('Re-entry').worst,4)
+  assert.equal(phase('Re-entry').longest,200)
+  assert.equal(phase('Low flight').incompleteMs,50)
+  assert.equal(phase('Low flight').firstIssue,0)
+  assert.equal(phase('Low flight').problems['black block'],40)
+  close(d.phases.reduce((t,p)=>t+p.ms,0),d.elapsedMs)
+  close(d.phases.reduce((t,p)=>t+p.missedMs,0),d.flaggedOrLateMs)
+  close(d.phases.reduce((t,p)=>t+p.incompleteMs,0),d.incompleteMs)
+})

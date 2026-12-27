@@ -3,6 +3,7 @@
 import { copyFileSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { flightIntervals } from './flight-paths.mjs'
 
 export function replayIndex(dir,caption='Synthetic flight using the production renderer.'){
   const flights=[]
@@ -15,6 +16,9 @@ export function replayIndex(dir,caption='Synthetic flight using the production r
     if(!frames?.length||!sheets?.total)continue
     if(sheets.total!==Math.ceil(frames.length/64))throw Error('Incomplete recording in '+folder)
     for(let i=0;i<sheets.total;i++)if(!existsSync(join(dir,folder,'frames-'+i+'.jpg')))throw Error('Missing sheet '+i)
+    const d=summary?.delivery
+    if(params.realtime&&d&&!d.phases&&frames.every(f=>Array.isArray(f.issues)))
+      d.phases=flightIntervals(frames,0,d.budget)
     flights.push({caption,folder,site,params,viewport,faults,summary,
       frames:frames.map(({frame,at,ms,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles})=>({
         frame,at,ms,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,

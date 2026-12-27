@@ -31,6 +31,11 @@ small .dot{margin-left:9px}#facts{padding-top:15px;border-top:1px solid #2d3843}
 #triples{width:100%;display:block}.frames{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;font-size:12px;color:#9fb3c6;padding:8px 0}
 #finding{color:#ffcc91}#subtitle{word-break:break-word}.side{min-width:0}
 @media(max-width:830px){.grid{grid-template-columns:auto}#events{height:230px}#metrics{grid-template-columns:repeat(2,1fr)}.side{padding-top:12px}.tools button{font-size:14px}.line label{flex:1}}
+#legs{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 18px}
+#legs button{flex:1 0 145px;line-height:1.55;text-align:left;padding:10px 13px}
+#legs span{display:block;font-size:12px;color:#a9bbcd}
+#legs .flag{color:#fbc08a}#legs strong{font-variant-numeric:tabular-nums;font-size:17px}
+#startup{margin-bottom:0;font-size:14px;color:#bed2e4}
 </style>
 <header><div><div class="eyebrow">Gravity &nbsp; / &nbsp; Renderer diagnostics</div><h1>Flight replay</h1></div><select id="run" aria-label="Select flight"></select></header>
 <div class="line"><div><b id="subtitle"></b> &nbsp; <small id="summary"></small></div><a id="raw">Raw frame data</a></div>
@@ -42,6 +47,7 @@ small .dot{margin-left:9px}#facts{padding-top:15px;border-top:1px solid #2d3843}
 <div class="line"><small> <i class="dot" style="background:#75d7ca"></i>Altitude <i class="dot" style="background:#f6b273"></i>Image change <i class="dot" style="background:#bd9bf7"></i>Ground movement</small><small id="seq"></small></div>
 <div class="tools"><button id="prev" title="Left arrow">← Frame</button><button id="play">Play</button><button id="next" title="Right arrow">Frame →</button><select id="pace" aria-label="Playback rate"><option value="0" selected>Recorded timing</option><option value="3">3 fps</option><option value="10">10 fps</option><option value="30">30 fps</option></select><button id="start">Flight start</button><button id="worst">Largest change</button></div>
 <p id="quality"></p><div id="metrics"></div>
+<p id="startup"></p><div id="legs"></div>
 <h2>One frame on either side</h2>
 <canvas width="768" height="144" id="triples" aria-label="Previous, selected, and following frames"></canvas>
 <div class="frames" id="labels"></div>
@@ -50,6 +56,7 @@ small .dot{margin-left:9px}#facts{padding-top:15px;border-top:1px solid #2d3843}
 <p id="finding"></p><small id="counts"></small>
 </aside></div>
 <section id="facts"><h2>How to read this flight</h2><p id="source"></p>
+<p>The flight sections use height above sea level. Low flight extends to 4.5 km. Climb and re-entry cover 4.5–16.5 km. Orbit begins at 100 km. The percentage credits only unflagged time up to one frame budget per image. It cannot verify every visible detail. Select a section to see its longest hold.</p>
 <p>Each frame is a 256 × 144 sample of the game canvas. Use it for timing and continuity. Use full-size captures for sharpness. The slider and arrow keys step through all recorded frames, including loading. Recorded timing includes stalls between frames. Fixed-rate playback steps through frames for inspection.</p>
 <p>Orange measures the percentage of image blocks that still changed substantially after a local search for the same detail in the preceding frame. Purple marks the largest shift in ground height at the same world coordinates. A scene change is a lead for inspection. Fast motion and passing through cloud can also produce large changes.</p>
 <p>The course moves the real renderer along a simulated flight with fixed attitude and weather. The pilot follows elevations from the starting survey. An intersection with finer terrain is recorded separately. Diagnostic readback makes these timings unsuitable for a gameplay FPS comparison.</p></section>
@@ -151,6 +158,20 @@ function choose(index,i){
  label($('subtitle'),title(r));label($('summary'),(r.params.realtime?'Wall clock':'One waypoint per frame')+' · Seed '+r.params.seed+' · '+r.frames.length+' frames')
  label($('source'),r.caption+'  '+r.viewport.join(' × ')+' source pixels.')
  label($('counts'),[r.summary.travel+' in flight',r.summary.underGround+' below terrain',(r.summary.events['black block']||0)+' black block alerts',r.summary.errors.length+' browser errors'].join(' · '))
+ const delivery=r.summary.delivery
+ $('legs').replaceChildren()
+ label($('startup'),delivery&&r.params.realtime?'First control '+fmt(delivery.startMs/1000,2)+' s · '+fmt(delivery.budget,1)+' ms budget · Select a section to jump to its longest hold':'')
+ if(r.params.realtime)for(const part of delivery?.phases??[]){
+   const button=add($('legs'),'button','')
+   add(button,'b',part.name)
+   add(button,'span',fmt(part.ms/1000,1)+' s of flight')
+   add(button,'strong',fmt(part.observedOnBudget*100,1)+'%')
+   add(button,'span','on time, unflagged')
+   const flag=add(button,'span',fmt(part.incompleteMs/1000,2)+' s flagged')
+   if(part.incompleteMs)flag.className='flag'
+   add(button,'span','p95 '+fmt(part.p95,0)+' ms · max '+fmt(part.longest,0)+' ms')
+   button.onclick=()=>seek(part.worst)
+ }
  $('filter').replaceChildren(new Option('All events',''))
  for(const [name,count] of Object.entries(r.summary.events))$('filter').add(new Option(name+' ('+count+')',name))
  list()
@@ -163,7 +184,7 @@ $('filter').onchange=list
 $('scrub').oninput=e=>seek(+e.target.value)
 $('prev').onclick=()=>seek(step-1)
 $('next').onclick=()=>seek(step+1)
-$('start').onclick=()=>seek(r.frames.findIndex(f=>f.at===0))
+$('start').onclick=()=>seek(Math.max(0,r.frames.findIndex(f=>f.at>=0)-1))
 $('worst').onclick=()=>seek(r.frames.reduce((a,b)=>(a.hard||0)>(b.hard||0)?a:b).frame)
 $('play').onclick=()=>{if(playing){stop();return}if(step===r.frames.length-1)step=-1;playing=true;label($('play'),'Pause');tick()}
 $('timeline').onclick=e=>seek(Math.round(e.offsetX/e.currentTarget.clientWidth*(r.frames.length-1)))
