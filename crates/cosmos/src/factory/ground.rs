@@ -11,8 +11,8 @@ use gravity_environment::{
     column::{Column, Layer},
     medium::{self, Medium},
     planet::{
-        self, Basins, Biome, Brine, Definition, Dunes, Faults, History, Impacts, Lanes, Magma,
-        Nature, Renewed, Sand, Shape, Stain, Systems,
+        self, Basins, Biome, Brine, Definition, Dunes, Faults, History, Impacts, Lands, Lanes,
+        Magma, Nature, Renewed, Sand, Shape, Stain, Systems,
     },
 };
 use gravity_spatial::Vec3;
@@ -57,6 +57,41 @@ impl Crust {
 }
 
 impl Made {
+    /// The shapes of the lands of a body with a sea.
+    fn lands(&self, body: &Body) -> Option<Lands> {
+        body.liquid?;
+        let mut dice = chance(self.settings.seed, body.id, "lands");
+        let plates = folded(body);
+        // Plates gather their light rock into a few lands and grow arcs of
+        // islands along their edges. Where nothing moves, only swells of the
+        // crust rise from the sea, many and small.
+        let few: f64 = dice.gen_range(0.9..2.6);
+        let many: f64 = dice.gen_range(1.8..6.5);
+        let kind: f64 = dice.gen_range(-1.0..1.);
+        let chains = if body.kind == Kind::Ice {
+            // Rain eats ice along its cracks, which leaves a maze of straits.
+            -0.9 * kind.abs()
+        } else {
+            kind * (0.45 + 0.5 * plates * kind.max(0.))
+        };
+        // Most worlds keep more land on one side. Little liquid gathers where
+        // it falls and stays, at the pole with the colder summer, as on Titan.
+        let lean = if body.sea < 0.2 {
+            let side = if dice.gen_bool(0.5) { 0.8 } else { -0.8 };
+            lean(&mut dice, 0.3).map(|v| side * v)
+        } else {
+            [0; 3].map(|_| dice.gen_range(-0.45..0.45))
+        };
+        Some(Lands {
+            many: many + (few - many) * plates,
+            // Rivers and plates cut bays, a still crust has round shores.
+            ragged: (0.4 + 0.4 * plates + dice.gen_range(-0.2..0.4)).clamp(0., 1.),
+            chains,
+            bent: (0.3 + 0.5 * plates + dice.gen_range(-0.2..0.3)).clamp(0., 1.),
+            lean,
+        })
+    }
+
     /// The ground of a body at the size of the game, with its seas and its sky.
     pub fn ground(&self, body: &Body) -> Result<Definition, String> {
         if !body.kind.has_ground() {
@@ -160,6 +195,7 @@ impl Made {
                 // Salt keeps it open a little longer.
                 freezes_k: 0.992 * liquid.substance().melt_k,
             }),
+            lands: self.lands(body),
             flood: 0.,
             flood_m: 0.,
             // The lava of Mercury has little iron, and dust lies on that of
@@ -243,7 +279,13 @@ impl Made {
         // of the radius over hundreds of kilometres.
         // Where plates push, chains of mountains fold up.
         let folded = folded(body);
-        let swell = ((0.3 + 0.3 * folded) * land_m / relief_m).min(1.);
+        // They do not shrink with the size of the world as far as all else, or
+        // a chain on a large one would be a row of hills. Those of the home
+        // globe stand near their true height too.
+        // But from orbit the world must still look round.
+        let plain_m = (0.3 + 0.3 * folded) * land_m;
+        let chains_m = ((0.3 + 1.5 * folded) * land_m).min(0.0026 * radius_m);
+        let swell = (chains_m.max(plain_m) / relief_m).min(1.);
         impacts.history = Some(History { swell, ..history });
 
         let magma = Magma {
