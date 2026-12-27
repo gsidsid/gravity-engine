@@ -348,6 +348,44 @@ test('keep the old chart while the eye lacks its last sibling, then predict with
   coverage()
 })
 
+test('a new survey inherits the old GPU heights without changing contact data', (t) => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const old = replay(t), fresh = replay(t)
+  for (let i = 0; i < 130; i++) {
+    now += 40
+    for (const view of [old, fresh]) {
+      view.tiles.update(view.eye)
+      view.queue.filter(k => view === fresh || id(k) !== '0:1:1').forEach(view.answer)
+    }
+  }
+  const { tiles, eye, scene } = fresh
+  const read = () => tiles.displayedHeight(eye.x, eye.z)
+  const before = old.tiles.displayedHeight(eye.x, eye.z)
+  assert.equal(before, 188)
+  assert.equal(read(), 180)
+  assert.equal(old.tiles.handoff.fits(tiles.handoff), false)
+  assert.ok(tiles.handoff.fits(old.tiles.handoff))
+  const start = process.hrtime.bigint()
+  tiles.handoff.inherit(old.tiles.handoff)
+  t.diagnostic('handoff across ' + tiles.stats.shown + ' grids in ' +
+    (Number(process.hrtime.bigint() - start) / 1e6).toFixed(2) + ' ms on NullEngine')
+  assert.ok(Math.abs(read() - before) < 0.0001)
+  const mesh = scene.getMeshByName('Ground 0:0:0')
+  const k = 3 * (eye.x / cell + (quads + 1) * eye.z / cell) + 1
+  assert.ok(Math.abs(mesh.getVerticesData('position')[k] - before) < 0.0001)
+  assert.equal(tiles.height(eye.x, eye.z), 180)
+  old.tiles.dispose()
+  for (let i = 0; i < 35; i++) {
+    const was = read()
+    now += 30
+    tiles.update(eye)
+    assert.ok(Math.abs(read() - was) < 2)
+    assert.equal(mesh.getVerticesData('position')[k], read())
+  }
+  assert.equal(read(), 180)
+})
+
 test('excavated vertices retain valid fade channels, and recovery restores the grid and footings', (t) => {
   const held = new Set()
   let writes = 0

@@ -445,9 +445,13 @@ export function createLand(
     [east[0], east[east.length - 1]].every((x) =>
       [south[0], south[south.length - 1]].every((z) => tiles.fine(x, z)),
     )
-  function setDetail(input?: LandDetail) {
+  function setDetail(input?: LandDetail, share?: number) {
     latest = input
     fit()
+    if (fine && share !== undefined) {
+      contactShare = share
+      contact.setFloat('contactShare', contactShare)
+    }
   }
   /** Draw the latest piece as soon as its tiles stand, and none without them.
    * Tells whether that changed the drawn one. */
@@ -724,6 +728,8 @@ export function createLand(
     },
     /** Heights of the drawn tiles, for whatever meets the ground. */
     heights: ledger?.texture,
+    handoff: tiles?.handoff,
+    get contactShare() { return contactShare },
     get tiles() {
       return tiles?.stats
     },

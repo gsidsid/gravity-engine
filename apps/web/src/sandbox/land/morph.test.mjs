@@ -230,6 +230,54 @@ test('the landing patch follows the moving terrain only in its outer ring', () =
   }
 })
 
+test('a replacement survey inherits an interrupted transition, including a coarser edge', () => {
+  const mountain = (x, z) => 1200 + 31 * Math.sin(0.007 * x + 0.012 * z) + 18 * Math.cos(0.038 * z)
+  const left = tile(2, -1, 0, mountain), right = tile(2, 0, 0, mountain)
+  const prior = transitions(), next = transitions()
+  const west = split(left, mountain), east = split(right, mountain)
+  prior.choose([left, right])
+  prior.choose([...west, right])
+  prior.advance(0.03)
+  const source = west.map(n => prior.shown.get(n).heights.slice())
+  const rest = east.flatMap(n => split(n, mountain))
+  next.choose([...west, ...rest])
+  assert.ok(next.fits(prior.shown, -50, 418))
+  next.inherit(prior.shown)
+  for (const [k, n] of west.entries()) assert.deepEqual(next.shown.get(n).heights, source[k])
+  for (const n of rest) {
+    const from = project(n, right, prior.shown.get(right).heights)
+    const h = next.shown.get(n).heights
+    for (let k = 0; k < h.length; k++) close(h[k], from[k])
+  }
+  prior.dispose()
+  for (let frame = 0; frame < 60; frame++) {
+    next.advance(1/30, 0, 418)
+    for (const n of rest.filter(t => t.x === 0)) {
+      const w = west.find(t => t.x === -1 && t.z === (n.z >> 1))
+      const near = project({ ...n, x: -1 }, w, next.shown.get(w).heights)
+      for (let j = 0; j < side; j++) close(next.shown.get(n).heights[j * side], near[j * side + quads])
+    }
+  }
+  assert.equal(next.moving, 0)
+})
+
+test('no downgrade in the landing footprint and no missing knots on a distant retreat', () => {
+  const coarse = tile(3, -1, -1, () => 463)
+  const prior = transitions(), next = transitions()
+  const ridge = (x, z) => 183 + x * 0.005 - z * 0.002
+  const children = split(coarse, ridge).flatMap(t => split(t, ridge))
+  prior.choose(children)
+  next.choose([coarse])
+  assert.equal(next.fits(prior.shown, -150, -150), false)
+  assert.equal(next.fits(prior.shown, 125, 75), false)
+  assert.equal(next.fits(prior.shown, 1024, 2000), true)
+  next.inherit(prior.shown)
+  assert.deepEqual(next.shown.get(coarse).heights, tile(3, -1, -1, ridge).heights)
+  for (let i = 0; i < 60; i++) next.advance(1 / 30)
+  assert.equal(next.moving, 0)
+  assert.equal(next.shown.get(coarse).heights, coarse.heights)
+})
+
 test('a port projects all four roots at their own coordinates and never reads past a contact tile', () => {
   const level = surveyLevel(true), track = transitions(level)
   const relief = (x, z) => 200 + x * 0.0006 + z * 0.0004

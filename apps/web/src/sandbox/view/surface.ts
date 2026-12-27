@@ -372,14 +372,23 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const next=coming
    if(!next?.land||!next.seat||next.stop)return
    const fresh=next.land,{heights,cover}=next.seat
-   const settled=()=>canReplace(fresh.tiles,land?.tiles)
+   // Recentring the survey doesn't change the physical tile lattice. A
+   // different planetary chart, however, has different axes and origins.
+   const previous=()=>next.world===chart&&land?.root.isEnabled()?land.handoff:undefined
+   const settled=()=>{
+     if(!canReplace(fresh.tiles,land?.tiles))return false
+     const source=previous()
+     return !source||!!fresh.handoff?.fits(source)
+   }
    next.stop=reveal(scene,settled,()=>false,[{work:()=>fresh.plant({step:seating.step,heights,cover}),
      meshes:()=>fresh.root.getChildMeshes(),
      show(){
      const old=land!
      const data=next.data!
+     const source=previous()
+     if(source)fresh.handoff?.inherit(source)
      land=fresh;change(next,data)
-     if(focus&&closeup)land.setDetail(closeup)
+     if(focus&&closeup)land.setDetail(closeup,old.contactShare)
      if(wings){wings.parent=land.root;settle()}
      if(sketch)sketch.root.parent=land.root
      ocean?.setSeabed(focus?closeup:undefined,data.sea,true);ocean?.setSeabed(data,data.sea,false,chart.place)

@@ -13,6 +13,8 @@ function differs(a: Float32Array, b: Float32Array) {
 }
 type Block = TileKey & { heights?: Float32Array; low?: number; high?: number }
 type Range = { low: number; high: number }
+type Surface = Range & { heights: Float32Array }
+type Lattice<T> = ReadonlyMap<T, Surface>
 const frequency = 19
 
 type Goal<T extends Block> = Range & {
@@ -132,6 +134,7 @@ function stitch<T extends Block>(
   limit: number,
   done: Map<T, Goal<T>>,
   old?: Goal<T>,
+  source?: Surface,
 ): Goal<T> {
   const size = 1 << tile.level,
     x = tile.x * size,
@@ -152,12 +155,13 @@ function stitch<T extends Block>(
   ]
   const neighbours = edges.map((n) => n?.heights)
   if (old && neighbours.every((h, i) => h === old.neighbours[i])) return old
-  let heights = tile.heights!
+  const raw = source?.heights ?? tile.heights!
+  let heights = raw
   // The critically damped response to a succession of target heights
   // is a weighted average with non-negative weights. Include every
   // contributing source in the conservative culling bounds.
-  let low = tile.low ?? 0,
-    high = tile.high ?? 0
+  let low = source?.low ?? tile.low ?? 0,
+    high = source?.high ?? tile.high ?? 0
   if (!edges.some(Boolean)) return { tile, heights, neighbours, low, high }
   // Apply each level in order so two siblings agree even at a corner
   // touching differently sized neighbours.
@@ -180,7 +184,7 @@ function stitch<T extends Block>(
     const y = Math.fround(sample(n.heights, u, v, fall(cell * scale)))
     const k = j * side + i
     if (heights[k] === y) return
-    if (heights === tile.heights) heights = heights.slice()
+    if (heights === raw) heights = heights.slice()
     heights[k] = y
   }
   for (let e = 0; e < 8; e++) {
@@ -290,13 +294,86 @@ export function transitions<T extends Block>(limit = top) {
     moving = active
     goals = base
   }
+  /** A replacement scan may be centred kilometres ahead on the same chart.
+   * Never throw away a finer triangle under the pilot or its immediate rim.
+   * A normal retreat already folds those triangles before releasing them. */
+  function fits(previous: Lattice<T>, x: number, z: number) {
+    const here = coverage(shown.keys(), limit).at
+    for (const t of previous.keys()) {
+      const n = here(t.x << t.level, t.z << t.level)
+      if (!n) return false
+      if (n.level <= t.level) continue
+      const pad = 256 + (cell << n.level), size = quads * (cell << t.level)
+      if (x >= t.x * size - pad && x <= (t.x + 1) * size + pad &&
+          z >= t.z * size - pad && z <= (t.z + 1) * size + pad) return false
+    }
+    return true
+  }
+
+  /** Adopt only the drawn heights. The successor owns separate meshes,
+   * local exposure coordinates and plant charts, and keeps its own targets.
+   * Subdivision projects the exact previously visible triangle. On the
+   * distant retreat read only the old knots aligned with the coarser grid. */
+  function inherit(previous: Lattice<T>) {
+    const before = coverage(previous.keys(), limit).at
+    const here = coverage(shown.keys(), limit).at
+    const coarse = new Map<T, Surface>()
+    for (const [t, old] of previous) {
+      const n = here(t.x << t.level, t.z << t.level)
+      if (!n || n.level <= t.level) continue
+      let out = coarse.get(n)
+      if (!out) {
+        out = { heights: new Float32Array(count), low: old.low, high: old.high }
+        coarse.set(n, out)
+      }
+      out.low = Math.min(out.low, old.low)
+      out.high = Math.max(out.high, old.high)
+      const stride = 1 << (n.level - t.level)
+      const a = (t.x - n.x * stride) * quads, b = (t.z - n.z * stride) * quads
+      for (let j = Math.ceil(b / stride); j * stride <= b + quads; j++)
+        for (let i = Math.ceil(a / stride); i * stride <= a + quads; i++)
+          out.heights[j * side + i] = old.heights[(j * stride - b) * side + i * stride - a]
+    }
+    const done = new Map<T, Goal<T>>()
+    for (const [t, p] of [...shown].sort(([a], [b]) => b.level - a.level)) {
+      const n = before(t.x << t.level, t.z << t.level)
+      if (!n) continue
+      const old = previous.get(n)!
+      const source = coarse.get(t) ?? {
+        low: old.low, high: old.high, heights: project(t, n, old.heights),
+      }
+      // The old shoulders are already drawn. Only stitch the new edges.
+      const start = stitch(t, here, t.level, done, undefined, source)
+      done.set(t, start)
+      const displaced = differs(start.heights, p.end)
+      if (!p.start && !displaced) continue
+      p.age = 0
+      p.velocity = undefined
+      if (displaced) {
+        p.low = Math.min(start.low, p.goal.low)
+        p.high = Math.max(start.high, p.goal.high)
+        p.start = start.heights
+        p.heights = start.heights.slice()
+        moving.add(p)
+      } else {
+        p.start = undefined
+        p.heights = p.end
+        p.low = p.goal.low
+        p.high = p.goal.high
+        moving.delete(p)
+        if (p.goal.tile !== t) fold = true
+      }
+      changed.add(t)
+    }
+  }
   // A common clock keeps shared vertices identical through reversals. On
   // steep ridges the ordinary spring step after a long frame can move the
   // ground by many metres. Limit that step from the actual vertex motion in
   // the craft's footprint, without slowing detail changes on the horizon.
   function stride(dt: number, x: number, z: number) {
     let peak = 0
-    const radius = 160, metresPerFrame = 1.7
+    // Include the previous frame's 128 m footprint on a 2,140 m/s pass.
+    const radius = 224, metresPerFrame = 1.7
     for (const p of moving) {
       const { tile, heights, end, velocity: v } = p
       const step = cell << tile.level
@@ -361,6 +438,8 @@ export function transitions<T extends Block>(limit = top) {
   }
   return {
     choose,
+    fits,
+    inherit,
     advance,
     changed,
     get shown() {

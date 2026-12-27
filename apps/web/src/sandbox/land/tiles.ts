@@ -682,6 +682,16 @@ export function createTiles(
     settled,
     height,
     fine,
+    handoff: {
+      get shown() { return morph.shown },
+      fits(previous: Pick<typeof morph, 'shown'>) {
+        return morph.fits(previous.shown, -root.position.x, -root.position.z)
+      },
+      inherit(previous: Pick<typeof morph, 'shown'>) {
+        morph.inherit(previous.shown)
+        flush()
+      },
+    },
     // The displayed node can still be a coarse ancestor while one of
     // four finer siblings loads. Reuse the exact active contact lattice.
     displayedHeight(x: number, z: number) {
