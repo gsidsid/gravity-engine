@@ -639,14 +639,17 @@ void main(){
   vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
   // Clear sky is infinitely far away, and only turns. Beside a cloud it goes along
   // with it, or the rim would break off in blocks.
-  float body=1.-light.a-veiled*beside.g,closer=0.;
+  float body=1.-light.a-veiled*beside.g,closer=0.,clear=1.;
   ivec2 corner=ivec2(floor(at*vec2(size)-.5));
   for(int i=0;i<4;i++){
     ivec2 q=clamp(corner+ivec2(i&1,i>>1),ivec2(0),size-1);
     vec3 n=texelFetch(newBeside,q,0).rgb;
-    float much=1.-texelFetch(newLight,q,0).a-veiled*n.g;
+    float through=texelFetch(newLight,q,0).a,much=1.-through-veiled*n.g;
+    clear=min(clear,through);
     if(much>.02)closer=max(closer,1./(veiled>.5?cloudFace(n,much):max(1e-6,n.r/much)));
   }
+  // Most of a clear sky ends here.
+  if(clear>.9995&&textureLod(oldLight,vUV,0.).a>.9995)return;
   vec4 was=before*vec4(turned*normalize(far.xyz/far.w)+went*closer,0.);
   vec2 seat=was.xy/max(1e-6,was.w);
   if(was.w<=0.||max(abs(seat.x),abs(seat.y))>=1.)return;
