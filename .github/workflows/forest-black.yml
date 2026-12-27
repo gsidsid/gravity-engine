@@ -2,8 +2,11 @@
 # makes the browser lose its graphics context. Not for main.
 name: Black forest
 on:
-  push:
-    branches: [work/marsh-first]
+  workflow_dispatch:
+    inputs:
+      part:
+        description: forest, marsh or dustport
+        default: forest
 permissions:
   contents: read
 concurrency:
@@ -50,7 +53,7 @@ jobs:
       fail-fast: false
       matrix:
         commit: ["fa13498078cb683616765b85a1d854b6bc0962e5", "d8a0f4926c1f6ae34fd5f0c25b0f854b41160200"]
-        part: [marsh]
+        part: ['${{ inputs.part }}']
     env:
       GRAVITY_BROWSER: chromium
     steps:
