@@ -21,7 +21,7 @@ export function validGate(gate:Gate){
 
 export function* gateBoxes(gate:Gate,range?:Range){
   const [x,z,y,rise,c,s,role]=gate
-  if(range&&Math.max(Math.abs(range.x-x),Math.abs(range.z-z))>range.radius+2400)return
+  if(range&&Math.max(Math.abs(range.x-x),Math.abs(range.z-z))>range.radius+4600)return
   const theme=climates[role]
   const point=(a:number,b:number,u:number,v:number,floor:number,top:number):StationBox=>
     [x+a*c+b*s,z-a*s+b*c,u,v,y+floor,top-floor,c,s]

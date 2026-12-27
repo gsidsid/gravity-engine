@@ -800,6 +800,10 @@ impl Site {
                 ],
             ),
         };
+        // A taxi court may share an address with a warehouse but its
+        // entire approach must be open. Keep these primary pads out of
+        // the air rights of the terminal before committing terrain grades.
+        let approaches = boroughs::footprint(plan.layout, false)?;
         let mut stream = Stream(plan.seed ^ salt);
         // Concentrate the urban fabric on the radial transport corridors
         // of each port. Keep the longitudinal approach and the starting
@@ -817,7 +821,9 @@ impl Site {
             let (z, half_z) = parcel(axis, s * r, stream.range(120., 395.));
             // Adjacent parcels cannot share a support vertex or feather a
             // retaining wall into a neighbor's flat.
-            if x.abs() < half_x + 330.
+            if approaches.iter().any(|&[a, b, u, v]| {
+                (x-a).abs() < half_x + u + 32. && (z-b).abs() < half_z + v + 32.
+            }) || x.abs() < half_x + 330.
                 || ((x - cx).abs() < cw + half_x + 302. && (z - cz).abs() < cd + half_z + 302.)
                 || field.areas.iter().any(|&[u, v, w, h]| {
                     (x - u).abs() < half_x + w + 287. && (z - v).abs() < half_z + h + 287.
@@ -1000,6 +1006,9 @@ impl Site {
         };
         let mut parcels: Vec<_> = field.areas.iter().map(plaza).collect();
         let mut blocked = field.reserved();
+        for [x, z, u, v] in boroughs::footprint(plan.layout, true)? {
+            blocked.push([x, z, u + 14., v + 14.]);
+        }
         for [x, z, r] in boroughs::railway(plan, recipe.globe.is_some())? {
             blocked.push([x, z, r, r]);
         }

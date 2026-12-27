@@ -5,6 +5,7 @@
 mod frontage;
 mod grading;
 mod junctions;
+pub(super) mod outward;
 mod regions;
 mod rows;
 use super::{
@@ -234,8 +235,9 @@ pub(super) fn build(
     drop(survey);
     let town = &mut site.town;
     grading::agree(&mut blocks);
-    junctions::link(&mut blocks, town, grid, street, land, plan.theme)?;
+    junctions::link(&mut blocks, town, grid, street, land, plan.theme, plan.angle)?;
     let first = town.capital.wards.len();
+    outward::reserve(&mut town.capital, &blocks);
     let book = frontage::library(lib);
     for b in blocks {
         frontage::develop(town, plan, b, &book, lib)
