@@ -3,7 +3,7 @@ import type { StationBox } from '../../simulation/sites'
 import type { Road } from '../../urban/motorways/section'
 import { alignmentSteps, between, exchange, type Junction, type Loop, type Mark } from './alignment.ts'
 import { districtSteps, type District } from './land.ts'
-import { crossings, eccentricity, intermediate, stemAxes } from './seats.ts'
+import { crossings, eccentricity, intermediateSteps, stemAxes } from './seats.ts'
 
 export type Lamp = {x:number,z:number,y:number,dx:number,dz:number}
 export { eccentricity }
@@ -14,11 +14,12 @@ export type Plan = { loops:Orbit[], joins:Map<Road,Map<number,Junction>> }
 const cache=new WeakMap<Capital['wards'],Plan>()
 const empty:Plan={loops:[],joins:new Map()}
 
-function structure(path:Loop,land:District) {
+function* structure(path:Loop,land:District) {
   const posts:Support[]=[],spans:Span[]=[],lamps:Lamp[]=[]
   let last=-186,lit=-47
   const points=path.marks
   for(const [i,a] of points.entries()){
+    if((i&127)===127)yield
     const b=points[(i+1)%points.length]
     spans.push({a,b})
     if(!a.opening){
@@ -52,7 +53,7 @@ function structure(path:Loop,land:District) {
       break
     }
   }
-  intermediate(path,land,posts)
+  yield* intermediateSteps(path,land,posts)
   crossings(path.length,posts,spans)
   return {...path,posts,spans,lamps}
 }
@@ -70,7 +71,7 @@ export function* orbitSteps(city:Capital): Generator<void,Plan> {
     const course=yield* alignmentSteps(city,land,outer)
     if(!course)continue
     yield
-    const loop=structure(course,land)
+    const loop=yield* structure(course,land)
     yield
     result.loops.push(loop)
     for(const p of loop.joints){

@@ -3,20 +3,20 @@ import type { Eye } from '../metropolis/intercity'
 import type { Works } from '../port/kit'
 import { lock } from './lock'
 import { harbour } from './harbour'
-import { roots, moorings } from './moorings'
+import { roots, moorings, type DockCut } from './moorings'
 import basins from './basins.json' with {type:'json'}
 import type {Basin} from './chart'
 import type { Streets } from './batches'
 
 /** Continuous terrain contact is independent of the detail level. The
  * footing alone changes height between an exposed ledge and a valley. */
-export function docks(streets:Streets,sites:Basin[],theme:PortTheme){
+export function docks(streets:Streets,sites:Basin[],theme:PortTheme,cuts?:DockCut[]){
   const orders=sites.map(([x,z,y,embed,c,s,id,a,b,depth])=>{
     const {site:[u,v],wings,name}=basins[id]
     const top=Math.max(...wings.map(wing=>wing[4]))
     const foot=streets.part(name+' foundation',g=>roots(g,theme,id))
     const layers=[lock,moorings,harbour].map((draw,index)=>{
-      const base=(g:Works)=>draw(g,theme,id,false)
+      const base=(g:Works)=>draw===moorings?moorings(g,theme,id,false,cuts?.[id]):draw(g,theme,id,false)
       const title=name+[' lower city',' terrace',' docks'][index]
       return {base:streets.part(title,base),title,detail:(g:Works)=>{base(g);draw(g,theme,id,true)}}
     })

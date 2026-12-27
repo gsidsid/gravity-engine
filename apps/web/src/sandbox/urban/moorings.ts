@@ -5,7 +5,7 @@ import type { PortTheme } from '../berths/reserve'
 import { Inlay, octagon, type Plan } from '../frontage/inlay'
 import { finish } from '../frontage/stock'
 import { letters } from '../frontage/sign'
-import { type Works, tile } from '../port/kit'
+import { Works, tile } from '../port/kit'
 import { metal, route, formedTube, gland } from '../port/metalwork'
 import { type V, type Coating, Y } from '../vessel/geometry'
 import { survey, steel, edge, iron, black, rock, brass, sides } from './lock/survey'
@@ -206,10 +206,23 @@ function entrance(d: Inlay, s: Site, row: number[]) {
   }
 }
 
-function promenade(s: Site) {
+export type DockCut = Inlay['cells']
+
+/** The cutout and paint are part of the fixed, level dock. A site's
+ * altitude, orientation and retaining walls are applied separately. */
+export function cutPromenades(theme: PortTheme) {
+  const blank = new Works()
+  return basins.map((_, id) => promenade(station(blank, theme, id, false)).cells)
+}
+
+function promenade(s: Site, cut?: DockCut) {
   const { u, v, id, a, b } = s
   const deck = s.theme === 'badlands' ? 0x897766 : s.theme === 'ice' ? 0x778187 : 0x82847c
   const d = new Inlay(octagon(0, 0, u, v, 0), s.counter[0])
+  if (cut) {
+    d.cells = cut
+    return d
+  }
   d.cut(octagon(0, 0, u - 2.58, v - 2.58, 1.62), deck, finish.nonslip)
   d.cut(octagon(0, 0, u - 3.73, v - 3.73, 0.97), drain, finish.drainage)
   d.cut(octagon(0, 0, u - 4.22, v - 4.22, 0.43), deck, finish.nonslip)
@@ -255,7 +268,7 @@ function promenade(s: Site) {
   // The centre is a real void, including the underside. All painted
   // regions are clipped before emitting a single vertex.
   d.cut(octagon(0, 0, a, b, 0), null)
-  d.render(s.g)
+  return d
 }
 
 // A wall station is measured from the district centre along its local
@@ -651,9 +664,9 @@ export function roots(g: Works, theme: PortTheme, id: number) {
   for (let i = 0; i < 4; i++) retaining(new Wall(s, i), true)
 }
 
-export function moorings(g: Works, theme: PortTheme, id: number, detail: boolean) {
+export function moorings(g: Works, theme: PortTheme, id: number, detail: boolean, cut?: DockCut) {
   const s = station(g, theme, id, detail)
-  if (!detail) promenade(s)
+  if (!detail) promenade(s, cut).render(s.g)
   for (let i = 0; i < 4; i++) {
     const b = new Wall(s, i)
     retaining(b, false)

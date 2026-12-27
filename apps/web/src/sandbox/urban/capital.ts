@@ -50,13 +50,16 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0)
   const streets=new Streets(root,hardware,sky)
   const plazas=plazaPlan(city)
+  yield
   const worksites=constructionPlan(city)
+  yield
   const halls=showroomPlan(city)
+  yield
   const project=projectorDraw(streets,theme,plazas.sites)
   const frontage=streetPlan(city)
   const {wards,houses,walks}=city
   const terminal=city.gate&&command(root,city.gate,theme,streets)
-  const berths=docks(streets,city.basins,theme)
+  const berths=docks(streets,city.basins,theme,archived?.docks)
   const sectors=districts()
   const count=houses.length+(city.frontage?.length??0)
   const mass:Prototype[]=[]
@@ -132,6 +135,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const lower=yield* galleries(streets,sectors,city,theme,freight,heat.offer)
   const aerial=yield* cableways(root,city,outward,theme,hardware,streets)
   const streetLife=furnishings(streets,frontage,theme)
+  yield
   const upper=levels(streets,city,theme,blocks,masks,roadsBelow)
   // These are the occupied street elevations, used in hundreds of
   // different streets. Preload the shared middle distance drawing so
@@ -143,6 +147,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const express=yield* motorways(root,city,theme,hardware,streets)
   yield* streets.prepare()
   sky?.publish()
+  yield
   const arrivals=terminal?.lights()
   const traffic=yield* carriageways(root,city,theme,hardware,streets,masks)
   const walkers=yield* promenade(root,frontage,theme,hardware,streets)

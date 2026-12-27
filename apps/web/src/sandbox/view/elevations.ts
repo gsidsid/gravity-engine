@@ -1,9 +1,10 @@
 import type { PortTheme } from '../berths/reserve'
 import type { Terrace } from '../citykit/skyline/relief'
+import type { DockCut } from '../urban/moorings'
 import { pages, size } from '../urban/daylight/elevations'
 import plans from './atlasPlans.ts'
 
-type Book = { theme: PortTheme, paper: Uint8Array, profiles: (Terrace[] | null)[] }
+type Book = { theme: PortTheme, paper: Uint8Array, profiles: (Terrace[] | null)[], docks: DockCut[] }
 type Asset = { url: string, digest: string }
 const bytes = size * size * pages * 4
 
@@ -16,9 +17,9 @@ export async function readElevations(theme: PortTheme, asset: Asset, signal: Abo
   const stream = new Response(packed).body!.pipeThrough(new DecompressionStream('gzip'))
   const data = await new Response(stream).arrayBuffer()
   if (data.byteLength <= bytes) return
-  const profiles = JSON.parse(new TextDecoder().decode(new Uint8Array(data, bytes)))
-  if (!Array.isArray(profiles)) return
-  return { theme, paper: new Uint8Array(data, 0, bytes), profiles }
+  const { profiles, docks } = JSON.parse(new TextDecoder().decode(new Uint8Array(data, bytes)))
+  if (!Array.isArray(profiles) || !Array.isArray(docks)) return
+  return { theme, paper: new Uint8Array(data, 0, bytes), profiles, docks }
 }
 
 // A slow fetch never delays a frame. A new destination cancels the last

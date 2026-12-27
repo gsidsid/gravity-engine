@@ -18,7 +18,7 @@ export function stemAxes(p:Support){
  * The 9 m blind strip of a ward only gives a sub-metre interval once
  * construction clearances are deducted. Search just the long gaps,
  * preferring an ordinary axial load and a uniform span schedule. */
-export function intermediate(path:Loop,land:District,posts:Support[]){
+export function* intermediateSteps(path:Loop,land:District,posts:Support[]){
   const {marks,length}=path
   const found:Support[]=[]
   const sample=(at:number):Support|undefined=>{
@@ -40,6 +40,7 @@ export function intermediate(path:Loop,land:District,posts:Support[]){
         return {x,y,z,station,hand,...seat,dx:a.dx,dz:a.dz,aligned:true}
     }
   }
+  let tested=0
   for(let i=0;i<posts.length;i++){
     let start=posts[i].station
     const end=posts[i+1]?.station??posts[0].station+length
@@ -49,6 +50,7 @@ export function intermediate(path:Loop,land:District,posts:Support[]){
       const low=start+setback,high=end-setback
       let support:Support|undefined
       for(let step=0;target+step<high||target-step>low;step+=.475){
+        if((++tested & 255)===0)yield
         if(target+step<high)support=sample(target+step)
         if(!support&&step&&target-step>low)support=sample(target-step)
         if(support)break
@@ -60,6 +62,11 @@ export function intermediate(path:Loop,land:District,posts:Support[]){
   }
   posts.push(...found)
   posts.sort((p,q)=>p.station-q.station)
+}
+
+export function intermediate(path:Loop,land:District,posts:Support[]){
+  const work=intermediateSteps(path,land,posts)
+  while(!work.next().done){ /* synchronous placement survey */ }
 }
 
 /** A crossing longer than nearly two normal bays gets twin full-depth

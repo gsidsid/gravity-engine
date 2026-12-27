@@ -18,6 +18,7 @@ const { Works } = await import('../src/sandbox/port/kit.ts')
 const { dimensions } = await import('../src/sandbox/urban/chart.ts')
 const { roofline, silhouette } = await import('../src/sandbox/urban/horizon.ts')
 const { album } = await import('../src/sandbox/urban/daylight/roofs.ts')
+const { cutPromenades, moorings } = await import('../src/sandbox/urban/moorings.ts')
 const { readElevations } = await import('../src/sandbox/view/elevations.ts')
 const { districtSteps } = await import('../src/sandbox/citykit/orbits/land.ts')
 const { orbitSteps, orbits } = await import('../src/sandbox/citykit/orbits/survey.ts')
@@ -32,7 +33,8 @@ for (const [theme, family, variant] of [['ice', 16, 0], ['alpine', 52, 0], ['bad
     const id = 4 * family + variant
     profiles[id] = roofline(...args, paper)
     assert.ok(paper.some(v => v))
-    const data = gzipSync(Buffer.concat([paper, Buffer.from(JSON.stringify(profiles))]))
+    const plans = { profiles, docks: cutPromenades(theme) }
+    const data = gzipSync(Buffer.concat([paper, Buffer.from(JSON.stringify(plans))]))
     const url = 'data:application/octet-stream;base64,' + data.toString('base64')
     const digest = createHash('sha256').update(data).digest('base64')
     const controller = new AbortController()
@@ -44,6 +46,13 @@ for (const [theme, family, variant] of [['ice', 16, 0], ['alpine', 52, 0], ['bad
     assert.deepEqual(actual, expected)
     assert.deepEqual(loaded.g.content(), live.g.content())
     assert.deepEqual(loaded.g.idx, live.g.idx)
+    const dock = variant + 1
+    const fromPackage = new Works(), fromPlan = new Works()
+    moorings(fromPackage, theme, dock, false, book.docks[dock])
+    moorings(fromPlan, theme, dock, false)
+    assert.deepEqual(fromPackage.g.content(), fromPlan.g.content())
+    assert.deepEqual(fromPackage.g.idx, fromPlan.g.idx)
+    assert.deepEqual(fromPackage.uniforms, fromPlan.uniforms)
   })
 }
 

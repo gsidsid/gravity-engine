@@ -29,6 +29,7 @@ const { dimensions } = await import('../src/sandbox/urban/chart.ts')
 const { familyLimit } = await import('../src/sandbox/urban/estates/ledger.ts')
 const { album } = await import('../src/sandbox/urban/daylight/roofs.ts')
 const { roofline } = await import('../src/sandbox/urban/horizon.ts')
+const { cutPromenades } = await import('../src/sandbox/urban/moorings.ts')
 const { hallFor } = await import('../src/sandbox/citykit/showrooms/survey.ts')
 const { isConstruction } = await import('../src/sandbox/citykit/buildsites/survey.ts')
 hooks.deregister()
@@ -56,7 +57,8 @@ for (const theme of ['ice', 'badlands', 'alpine']) {
       views[f * 4 + k] = roofline(theme, f, k, u, v, h, sheet)
     }
   }
-  const data = gzipSync(Buffer.concat([sheet, Buffer.from(JSON.stringify(views))]), { level: 6 })
+  const plans = { profiles: views, docks: cutPromenades(theme) }
+  const data = gzipSync(Buffer.concat([sheet, Buffer.from(JSON.stringify(plans))]), { level: 6 })
   files[theme] = digest(data)
   console.log('Baked', theme, views.filter(Boolean).length, 'skyline profiles, bytes', data.byteLength)
   publish('elevations-' + theme + '.bin', data)
