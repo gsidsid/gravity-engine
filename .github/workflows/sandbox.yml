@@ -1,4 +1,4 @@
-name: Capital casework views
+name: Capital summerflats views
 on:
   workflow_dispatch:
 permissions:
@@ -19,10 +19,11 @@ jobs:
     env:
       GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
-      W: 1536
-      H: 864
-      VIEWS: gauge,claims,tap,conveyor,return-belt,carousel,drop-hatch,scan,document-check,transfer-desk,bag-scale,wayfinding,cargo-train,cargo-rear,west-screen,first-light,pier-near
+      W: 1392
+      H: 783
+      VIEWS: district
       FRAMES: 33
+      ESTATES: "only"
       QUERY: ""
       TOUR: ""
       PLAZAS: ""
