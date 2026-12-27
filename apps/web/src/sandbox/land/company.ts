@@ -1,8 +1,9 @@
 import { grown, natives, organs } from '../genesis/natives.ts'
+import { bareness, coldSeason, falls } from '../genesis/fall.ts'
 import { heightOf, rivals, settle, type Room } from '../genesis/settle.ts'
 import { smooth, sowing, type LandData } from './field.ts'
 import { reading } from './reading.ts'
-import { drying } from './sere.ts'
+import { drying, seasonOf } from './sere.ts'
 
 // Which kind the small plants between grass are: flowers, ferns, low wood and
 // what stands in water. The place decides, by warmth, water, soil and shade.
@@ -70,13 +71,45 @@ export function company(data: LandData) {
 }
 
 /** What to add to the kind of a small plant so that shaders know how dry it
- * stands: 0 on fresh ground, 0.4 where all grass is straw. */
+ * stands: 0 on fresh ground, 0.4 where all grass is straw. For a tree that
+ * drops its leaves, how far the cold season is: 0 in full leaf, 0.4 when bare. */
 export function drought(data: LandData) {
   const ground = reading(data),
-    sere = drying(data)
+    sere = drying(data),
+    [, summer] = seasonOf(data)
   return (species: number, x: number, z: number) => {
-    if (!data.globe || species < grown || natives[species].tree) return 0
+    if (!data.globe) return 0
+    if (falls[species]) {
+      if (summer > 0.95) return 0
+      ground.go(x, z)
+      const yearly = ground.yearly()
+      // A survey without a yearly mean reads as 200 K.
+      return yearly > 200 ? 0.4 * coldSeason(ground.kelvin(), yearly, summer) : 0
+    }
+    if (species < grown || natives[species].tree) return 0
     ground.go(x, z)
     return 0.4 * sere(ground)
   }
 }
+
+/** What the crown of each tree still shades, 0 to 1, for one patch of plant
+ * records, or nothing where all have their leaves. Bare twigs hold back about a third. */
+export function shading(data: LandData) {
+  const dry = drought(data),
+    known = new WeakMap<Float32Array, Float32Array | null>()
+  return (trees: Float32Array) => {
+    let held = known.get(trees)
+    if (held !== undefined) return held
+    held = null
+    for (let k = 0; k < trees.length; k += 8) {
+      if (!falls[trees[k + 7]]) continue
+      const stage = 2.5 * dry(trees[k + 7], trees[k], trees[k + 2])
+      if (stage <= 0) continue
+      held ??= new Float32Array(trees.length / 8).fill(1)
+      held[k / 8] = 1 - 0.7 * bareness(stage, trees[k + 6])
+    }
+    known.set(trees, held)
+    return held
+  }
+}
+export type Shading = ReturnType<typeof shading>

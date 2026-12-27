@@ -1,3 +1,4 @@
+import { falls } from '../../../apps/web/src/sandbox/genesis/fall'
 import { Engine } from '@babylonjs/core/Engines/engine'
 import { Scene } from '@babylonjs/core/scene'
 import { TargetCamera } from '@babylonjs/core/Cameras/targetCamera'
@@ -212,7 +213,8 @@ painted.setFloat('layer', 0)
 canopy.material = painted
 const world = 4101
 /** `dry=1` shows small plants as they stand among straw. */
-const dry = (species: number) => (species < 8 || natives[species].tree ? 0 : 0.4 * +(query.get('dry') ?? 0))
+// `dry`: how far small plants are straw. `fall`: how far trees are into the cold season.
+const dry = (species: number) => 0.4 * +(query.get(natives[species].tree || species < 4 ? 'fall' : species < 8 ? '' : 'dry') ?? 0) * (natives[species].tree || species < 4 ? +falls[species] : 1)
 const far = woods(scene, patches, canopy, painted, () => material('Woods', studio(limbs(growing), 1), ['corner', 'plot']).setFloat('layer', 6), world, dry)
 const hire = gardener()
 const nearMesh = new Mesh('Near', scene)
