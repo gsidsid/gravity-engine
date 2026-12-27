@@ -19,7 +19,7 @@ const frame = (x:number,z:number,u:number,v:number,c:number,s:number,top:number)
 const within = (x:number,z:number,r:number) =>
   x*x+z*z < (24400+r)**2 && (r>4800||x*x+z*z > (4800-r)**2)
 
-export function district(city:Capital) {
+export function* districtSteps(city:Capital) {
   const bins = new Map<number, Tile>()
   const relief=city.gate?.[6]===0?23:57
   function tile(i:number,j:number) {
@@ -37,7 +37,9 @@ export function district(city:Capital) {
   }
   // The ground is lower than the surveyed street plateau. Extend that
   // conservative datum over adjacent narrow alleys and retaining cuts.
+  let count=0
   for(const ward of city.wards) {
+    if((++count&511)===0)yield
     const [x,z,u,v,y,,c,s]=ward
     if(!within(x,z,u+v))continue
     const p=frame(x,z,u,v,c,s,y+37)
@@ -55,6 +57,7 @@ export function district(city:Capital) {
   for(const [x,z,y,,c,s,,a,b] of city.basins??[])store(frame(x,z,a+71,b+71,c,s,y+164))
   for(const [x,z,y,,c,s] of city.quays??[])store(frame(x+102*s,z+102*c,258,221,c,s,y+367))
   for(const [i,j] of city.galleries??[]){
+    if((++count&1023)===0)yield
     const a=city.wards[i]
     if(!within(a[0],a[1],850))continue
     const b=city.wards[j],g=section(a,b)
@@ -68,6 +71,7 @@ export function district(city:Capital) {
   for(const p of plazaPlan(city).sites)
     store(frame(p.x,p.z,p.width*.5+9,p.width*.5+9,p.c,p.s,p.y+p.height))
   for(const [x,y,z,a,b,k,w,kind] of city.walks) {
+    if((++count&1023)===0)yield
     if(!within(x,z,2000))continue
     const dx=a-x,dz=k-z,l=Math.hypot(dx,dz)
     if(l>0)store(frame((x+a)*.5,(z+k)*.5,l*.5+w+3,w+5,dx/l,-dz/l,
@@ -190,5 +194,11 @@ export function district(city:Capital) {
     store(frame(.5*(a.x+b.x),.5*(a.z+b.z),length*.5+1,8,dx/length,-dz/length,high+20))
   }
   return {height,footing,returnSeat,crossing}
+}
+export function district(city:Capital){
+  const work=districtSteps(city)
+  let piece=work.next()
+  while(!piece.done)piece=work.next()
+  return piece.value
 }
 export type District=ReturnType<typeof district>

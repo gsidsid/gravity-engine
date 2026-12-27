@@ -29,15 +29,18 @@ const directions=[[1,0],[-1,0],[0,1],[0,-1]]
 const minusY:V=[0,-1,0]
 const sides=[-1,1]
 
-export function sills({walks,wards}:Capital, outward?:Float32Array){
+export function* sillSteps({walks,wards}:Capital, outward?:Float32Array){
  const ends=new Map<number,number>()
  for(const [j,[x,,z,a,,b,,mode]] of walks.entries()){
+   if((j&1023)===1023)yield
    const type=mode===0?2:1
    // Two bits for the mouth, one for its end, the rest for the span.
    ends.set(spot(x,z),8*j+type)
    ends.set(spot(a,b),8*j+4+type)
  }
- return wards.map(([x,z,u,v,,,c,s,,,use])=>{
+ const masks:number[]=[]
+ for(const [x,z,u,v,,,c,s,,,use] of wards){
+   if((masks.length&1023)===1023)yield
    let mask=0
    if(use>=4&&use<12){
     for(let i=0;i<4;i++){
@@ -53,8 +56,16 @@ export function sills({walks,wards}:Capital, outward?:Float32Array){
       }
     }
    }
-   return mask
- })
+   masks.push(mask)
+ }
+ return masks
+}
+
+export function sills(city:Capital,outward?:Float32Array){
+ const work=sillSteps(city,outward)
+ let piece=work.next()
+ while(!piece.done)piece=work.next()
+ return piece.value
 }
 
 export function parapet(g:Works,theme:PortTheme,program:number,lod:number){

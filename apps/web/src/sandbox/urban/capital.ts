@@ -1,4 +1,5 @@
 import { mapRoofs, roofStudy } from './daylight/relief'
+import { elevations } from '../view/elevations'
 import type { Study } from './daylight/roofs'
 import {hallFor,showroomPlan} from '../citykit/showrooms/survey'
 import {airColumn} from '../citykit/glazing/air'
@@ -29,7 +30,8 @@ import { docks } from './docks'
 import { farPodium,farFoundation,podium,foundation } from './podium'
 import {crossings} from './viaducts/spans'
 import {cableways} from './viaducts/cable'
-import {levels,sills} from './terraces'
+import {levels,sillSteps} from './terraces'
+import {orbitSteps} from '../citykit/orbits/survey'
 import {districts,horizonBench,silhouette} from './horizon'
 import {carriageways} from './carriageways'
 import {furnishings} from './fittings'
@@ -43,7 +45,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const profiles:Profile[]=[]
   const templates=new Uint16Array(city.houses.length+(city.frontage?.length??0))
   const select=commissionsForStreet()
-  const sky=daylight(root,city,profiles,templates)
+  const archived=elevations(theme)
+  const sky=daylight(root,city,profiles,templates,archived?.paper)
   const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0)
   const streets=new Streets(root,hardware,sky)
   const plazas=plazaPlan(city)
@@ -98,7 +101,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         if(sky&&!landmark)roofBook[type]=roofStudy(f,k,width,depth,h)
         mass[type]=asset(f,k,0)
         horizon[type]=landmark?mass[type]:
-          streets.part('distant '+f+'/'+k,g=>silhouette(g,theme,f,k,width,depth,h,profiles[type]=[],sky?.paper))
+          streets.part('distant '+f+'/'+k,g=>silhouette(g,theme,f,k,width,depth,h,profiles[type]=[],sky?.paper,
+            sky ? archived?.profiles[type] ?? undefined : undefined))
       }
       place(stakes,i*16,lot[0],lot[4],lot[1],lot[6],lot[7])
     }
@@ -106,7 +110,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     if((j&255)===255)yield
   }
   const outward=new Float32Array(walks.length*4)
-  const masks=sills(city,outward)
+  const masks=yield* sillSteps(city,outward)
+  // The connector survey needs both belt placements before it can
+  // exclude occupied bays. Build them incrementally before that query.
+  yield* orbitSteps(city)
   const links=yield* surveyConnections(city)
   openSills(links,masks)
   const transfers=connectorDraw(streets,theme,links)

@@ -1,5 +1,5 @@
 import {elevationFace} from './daylight/elevations'
-import { terraces } from '../citykit/skyline/relief'
+import { terraces, type Terrace } from '../citykit/skyline/relief'
 import {roofSurface,survey,type Study} from './daylight/roofs'
 import type {Profile} from './daylight/plan'
 import type { PortTheme } from '../berths/reserve'
@@ -14,6 +14,7 @@ import { addressModel } from './models'
 // A sector only selects streets for drawing. Its boundaries have no effect
 // on roads, marked parcels, the district plan or the construction survey.
 const width=1536
+const steps=18
 type Sector={x:number,z:number,low:number,high:number,streets:number[],bridges:number[],galleries:number[]}
 export function districts(){
  const squares=new Map<number,Sector>()
@@ -73,7 +74,7 @@ export function horizonBench(g:Works,theme:PortTheme){
 // Reduce the real roof survey once per design, including the offset of the
 // penthouse. Thin masts are allowed below the pixel threshold. This never
 // invents an enlarged tower at a distance where its house would be hidden.
-export function silhouette(g:Works,theme:PortTheme,family:number,variant:number,u:number,v:number,h:number,profile?:Profile,paper?:Uint8Array){
+export function roofline(theme:PortTheme,family:number,variant:number,u:number,v:number,h:number,paper?:Uint8Array){
  const section=new Works()
  addressModel(section,theme,family,variant,0)
  const study=paper?roofStudy(family,variant,u,v,h):undefined
@@ -85,7 +86,7 @@ export function silhouette(g:Works,theme:PortTheme,family:number,variant:number,
  const {idx,pos}=section.g
  // Sample downward through the actual triangles. A balcony beneath a
  // tower should not make the top of that tower as wide as the balcony.
- const steps=18,stride=steps*steps,roofs=new Float32Array(stride)
+ const roofs=new Float32Array(steps*steps)
  const dx=2*u/steps,dz=2*v/steps
  for(let j=0;j<idx.length;j+=3){
    const a=idx[j]*3,b=idx[j+1]*3,c=idx[j+2]*3
@@ -106,8 +107,15 @@ export function silhouette(g:Works,theme:PortTheme,family:number,variant:number,
  }
  // Preserve separate towers and voids. From intercity distances the
  // whole prototype is limited to two or three watertight roof footprints.
+ return terraces(roofs,steps,h,h>55||u+v>63?3:2)
+}
+
+/** Use the same surveyed volumes with or without the release atlas. */
+export function silhouette(g:Works,theme:PortTheme,family:number,variant:number,u:number,v:number,h:number,profile?:Profile,paper?:Uint8Array,baked?:Terrace[]){
+ const faces=baked??roofline(theme,family,variant,u,v,h,paper)
+ const study=paper?roofStudy(family,variant,u,v,h):undefined
+ const dx=2*u/steps,dz=2*v/steps
  const paint=palette[theme]
- const faces=terraces(roofs,steps,h,h>55||u+v>63?3:2)
  const windows=(family>=40&&family<=45||family>=76&&family<=81)?tile.workshop:
    (family+variant)%3?tile.offices:tile.ribbon
  for(const [i,{x,z,end,front,base,top}] of faces.entries()){

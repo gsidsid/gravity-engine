@@ -220,7 +220,7 @@ function elevation(land:District,nodes:Node[],grade:number){
   return {marks:p,length}
 }
 
-export function alignment(city:Capital,land:District,outer:boolean):Loop|undefined {
+export function* alignmentSteps(city:Capital,land:District,outer:boolean):Generator<void,Loop|undefined> {
   const region=city.gate?.[6]??1
   const target=outer?[18800,19200,19300][region]:[13800,14100,14350][region]
   let best:Loop|undefined
@@ -228,12 +228,14 @@ export function alignment(city:Capital,land:District,outer:boolean):Loop|undefin
   // line to the next shelf and test the other side of the carriageway
   // before increasing the ruling grade.
   for(const choice of [0,1,2]){
+    yield
     const d=(outer?-1:1)*(choice===2?-1:1)
     const R=target+(!choice?0:outer?380:choice===1?1040:550)
     const list=options(city,land,d,R,choice>0)
     for(const grade of [.097,.112]) {
       const denied=new Set<Junction>()
       for(let attempt=0;attempt<list.length;attempt++) {
+        yield
         const joints:Junction[]=[]
         for(const q of list){
           if(denied.has(q)||joints.some(r=>r.road===q.road||Math.abs(delta(q.bearing,r.bearing))<.289))continue
@@ -252,4 +254,11 @@ export function alignment(city:Capital,land:District,outer:boolean):Loop|undefin
     }
   }
   return best
+}
+
+export function alignment(city:Capital,land:District,outer:boolean){
+  const work=alignmentSteps(city,land,outer)
+  let piece=work.next()
+  while(!piece.done)piece=work.next()
+  return piece.value
 }

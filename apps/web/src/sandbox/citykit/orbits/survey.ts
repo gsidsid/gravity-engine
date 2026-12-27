@@ -1,8 +1,8 @@
 import type { Capital, Range, Ward } from '../../urban/chart'
 import type { StationBox } from '../../simulation/sites'
 import type { Road } from '../../urban/motorways/section'
-import { alignment, between, exchange, type Junction, type Loop, type Mark } from './alignment.ts'
-import { district, type District } from './land.ts'
+import { alignmentSteps, between, exchange, type Junction, type Loop, type Mark } from './alignment.ts'
+import { districtSteps, type District } from './land.ts'
 import { crossings, eccentricity, intermediate, stemAxes } from './seats.ts'
 
 export type Lamp = {x:number,z:number,y:number,dx:number,dz:number}
@@ -60,16 +60,18 @@ function structure(path:Loop,land:District) {
 /** The two belts use opposite hands of the existing arterial roads.
  * A fresh capital has a different terrain profile, street grid, set of
  * supports and lane openings. No road indices survive a new drawing. */
-export function orbits(city:Capital): Plan {
+export function* orbitSteps(city:Capital): Generator<void,Plan> {
   if(!city.motorways?.length||!city.houses?.length)return empty
   const known=cache.get(city.wards)
   if(known)return known
-  const land=district(city)
+  const land=yield* districtSteps(city)
   const result:Plan={loops:[],joins:new Map()}
   for(const outer of [false,true]){
-    const course=alignment(city,land,outer)
+    const course=yield* alignmentSteps(city,land,outer)
     if(!course)continue
+    yield
     const loop=structure(course,land)
+    yield
     result.loops.push(loop)
     for(const p of loop.joints){
       const line=city.motorways[p.road]
@@ -88,8 +90,21 @@ export function orbits(city:Capital): Plan {
       }
     }
   }
+  // A synchronous collision query may have finished while the renderer
+  // yielded. Keep one shared, complete plan in that case.
+  const finished=cache.get(city.wards)
+  if(finished)return finished
   cache.set(city.wards,result)
   return result
+}
+
+export function orbits(city:Capital): Plan {
+  const known=cache.get(city.wards)
+  if(known)return known
+  const work=orbitSteps(city)
+  let piece=work.next()
+  while(!piece.done)piece=work.next()
+  return piece.value
 }
 
 export function* orbitBoxes(city:Capital,range?:Range):Generator<{box:StationBox}> {

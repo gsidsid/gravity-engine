@@ -1,5 +1,7 @@
 import { portPaint } from '../../port/sheets'
-import { worksMesh } from '../../port/upload'
+import { bakeWorks, worksMesh } from '../../port/upload'
+import { inAdvance, patient } from '../../view/slices'
+import { shellBaked } from '../../vessel/upload'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { webOf } from '../../light/web'
@@ -105,7 +107,24 @@ export function* platforms(root: TransformNode, region: RegionTransit, facilitie
         )
       yield
     }
-    for (const { name, g, poses, detail } of yard.parts()) {
+    // Station and trim share a placement buffer. Bake both before
+    // publication and overlap the next few orders with this upload.
+    // The far and near yards still install in their original order.
+    const parts = yard.parts()
+    const next = inAdvance(() => {
+      const step = parts.next()
+      if (step.done) return
+      const part = step.value
+      let close: Works | undefined
+      if (part.detail) part.detail.create(close = new Works())
+      if (patient()) {
+        bakeWorks(part.g)
+        if (close) bakeWorks(close)
+      }
+      return { ...part, close }
+    }, ({g, close}) => shellBaked(g.g) && (!close || shellBaked(close.g)), 3, 8)
+    for (let part = yield* next(); part; part = yield* next()) {
+      const { name, g, poses, detail, close } = part
       const ids = poses.map((p) => yard.assignment.get(p)!)
       const all = transform(poses)
       yield
@@ -119,10 +138,7 @@ export function* platforms(root: TransformNode, region: RegionTransit, facilitie
       }
       const normal = instances(mesh, all)
       let fine: ReturnType<typeof instances> | undefined
-      if (detail) {
-        const close = new Works()
-        detail.create(close)
-        yield
+      if (close) {
         const hero = yield* worksMesh(close, facilities.material, root, name + ' • detail')
         fine = instances(hero, all)
       }

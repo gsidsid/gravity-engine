@@ -18,10 +18,10 @@ export type Daylight=NonNullable<ReturnType<typeof daylight>>
 /** A bounded, camera-following survey, independent of how many wards the
  * planet contains. Pages are published only after the last building has
  * been plotted, so a camera move can't drag a shadow along the pavement. */
-export function daylight(root:TransformNode,city:Capital,profiles:Profile[],templates:Uint16Array){
+export function daylight(root:TransformNode,city:Capital,profiles:Profile[],templates:Uint16Array,archived?:Uint8Array){
   const scene=root.getScene()
   if(!pipelineOf(scene)||!city.wards.length)return
-  const paper=album()
+  const paper=archived??album()
   let roofs:RawTexture|undefined
   const data=new Uint8Array(4*cells*steps.length)
   const page=new Uint8Array(4*cells)
