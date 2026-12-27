@@ -19,7 +19,7 @@ vec3 leafSun(vec3 N,vec3 V,vec3 L,vec3 body,float rough){
   float nh=max(0.,dot(N,H)),vh=max(0.,dot(V,H)),a=max(.2,rough*rough),a2=a*a;
   float dd=nh*nh*(a2-1.)+1.,f=1.-vh,F=.04+.3*f*f*f*f*f;
   // No blade is flat enough to flash like glass.
-  float shine=min(a2/(3.14159*dd*dd)*.25,.9)*F*.3*min(1.,front*4.);
+  float shine=min(a2/(3.14159*dd*dd)*.25,.9)*F*.15*min(1.,front*4.);
   toward*=toward;
   return body*.3183*front*(1.-F)+vec3(shine*front)
     +body*leafThin*.3183*max(0.,-l)*(1.+1.1*toward*toward);

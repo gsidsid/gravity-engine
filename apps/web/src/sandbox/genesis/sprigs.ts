@@ -18,6 +18,10 @@ export const side = 256
 /** Cells of a field along one side, and their size in lengths of a leaf. */
 export const cells = 6,
   cell = 0.72
+/** Close to the eye a needle of the field would be three texels long. Shoots are
+ * kept a second time with this many times the detail, cut into as many tiles
+ * each way. A tile is a layer, and those come after all others. */
+export const finer = 4
 /** Views of a brush of needles, from along its stem to back along it. */
 export const views = 6
 /** Lengths of a needle that a brush repeats after, and its height. */
@@ -73,6 +77,9 @@ export const { layers, field } = (() => {
   })
   return { layers, field }
 })()
+/** Layers that also exist in tiles, in the order of these. */
+export const close = layers.flatMap(({ what }, n) => (what === 'shoots' ? [n] : []))
+export const depth = layers.length + close.length * finer * finer
 
 const clamp = (x: number, low = 0, high = 1) => Math.min(high, Math.max(low, x))
 const step = (a: number, b: number, x: number) => {
@@ -128,10 +135,9 @@ function inside(x: number, y: number, hand: number, cut: Outline, r: number[]): 
 }
 
 /** Four bytes for a texel: cover, tone, and two ways to where it belongs. */
-type Sheet = { data: Uint8Array<ArrayBuffer>; near: Float32Array }
-const wrap = (i: number) => ((i % side) + side) % side
+type Sheet = { data: Uint8Array<ArrayBuffer>; near: Float32Array; size: number }
 function put(
-  { data, near }: Sheet,
+  { data, near, size }: Sheet,
   i: number,
   j: number,
   cover: number,
@@ -140,7 +146,7 @@ function put(
   a: number,
   b: number,
 ) {
-  const n = wrap(j) * side + wrap(i),
+  const n = (((j % size) + size) % size) * size + (((i % size) + size) % size),
     k = n * 4
   // Beside a leaf the texels already name it, so its soft edge does as well.
   if (cover <= 0 && (data[k] || dist <= near[n])) return
@@ -202,7 +208,7 @@ function leaves(sheet: Sheet, key: Key, hand: number, cut: Outline) {
 
 /** Shoots that point up the sheet, each with side shoots in two rows. */
 function shoots(sheet: Sheet, key: Key, thick: number) {
-  const texel = (cells * cell) / side,
+  const texel = (cells * cell) / sheet.size,
     long = thick > 0.2,
     chance = Float32Array.from({ length: 4096 }, (_, k) => draw(key, 9000 + k))
   const all = Array.from({ length: cells * cells }, (_, n) => ({
@@ -326,20 +332,32 @@ function needles(sheet: Sheet, key: Key, { lean, dense, thick }: Needles, view: 
   }
 }
 
+function blank(size: number, data = new Uint8Array(size * size * 4)): Sheet {
+  // Where nothing is near the middle of a leaf is far, and a needle is none.
+  for (let k = 0; k < size * size; k++) data.set([0, 110, 128, 128], k * 4)
+  return { data, near: new Float32Array(size * size).fill(-1e9), size }
+}
 /** All layers, one after another, four bytes a texel. */
 export function sprigs() {
-  const data = new Uint8Array(layers.length * side * side * 4)
+  const data = new Uint8Array(depth * side * side * 4)
   for (const [n, layer] of layers.entries()) {
-    const sheet = {
-      data: data.subarray(n * side * side * 4, (n + 1) * side * side * 4),
-      near: new Float32Array(side * side).fill(-1e9),
-    }
-    // Where nothing is near the middle of a leaf is far, and a needle is none.
-    for (let k = 0; k < side * side; k++) sheet.data.set([0, 110, 128, 128], k * 4)
+    const sheet = blank(side, data.subarray(n * side * side * 4, (n + 1) * side * side * 4))
     const key: Key = [world[0] + n, world[1]]
     if (layer.what === 'leaves') leaves(sheet, key, layer.hand, layer.cut)
     else if (layer.what === 'shoots') shoots(sheet, key, layer.thick)
     else needles(sheet, key, layer.needles, layer.view)
+  }
+  for (const [k, n] of close.entries()) {
+    const large = blank(side * finer)
+    shoots(large, [world[0] + n, world[1]], (layers[n] as { thick: number }).thick)
+    for (let tile = 0; tile < finer * finer; tile++)
+      for (let j = 0; j < side; j++) {
+        const from = ((Math.floor(tile / finer) * side + j) * finer * side + (tile % finer) * side) * 4
+        data.set(
+          large.data.subarray(from, from + side * 4),
+          ((layers.length + k * finer * finer + tile) * side + j) * side * 4,
+        )
+      }
   }
   return data
 }

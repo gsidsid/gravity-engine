@@ -2,7 +2,7 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
-import { layers, side } from './sprigs.ts'
+import { depth, side } from './sprigs.ts'
 
 const sheets = new WeakMap<Scene, RawTexture2DArray>()
 // Drawn once for the whole visit, whatever scenes come and go.
@@ -27,7 +27,7 @@ export function sprigmap(scene: Scene) {
     null,
     side,
     side,
-    layers.length,
+    depth,
     Constants.TEXTUREFORMAT_RGBA,
     scene,
     true,

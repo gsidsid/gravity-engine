@@ -2,7 +2,7 @@ import { before, splice, spliced } from '../light/splice.ts'
 import { box, corners, needleOf, wide } from './leafage.ts'
 import { natives, organs } from './natives.ts'
 import { finer, skinned, type Source } from './spray.ts'
-import { brush, cell, cells, far, field, side, views } from './sprigs.ts'
+import { brush, cell, cells, close, far, field, finer as detail, layers, side, views } from './sprigs.ts'
 
 // Draws the lists of `leafage.ts` with the shader of the grown trees: the same
 // wind, ground, colour and snow. A leaf is a bent plate of its own that points
@@ -150,15 +150,27 @@ vec4 bunch(vec3 n){
   mat2 turn=mat2(ca,sa,-sa,ca);
   vec2 from=z.yz*${(cells * cell).toFixed(2)},f=(turn*p/scale_+from)/${(cells * cell).toFixed(2)};
   vec4 s=texture(sprigs,vec3(f,leafForm.z)),o=texelFetch(sprigs,ivec3(ivec2(fract(f)*${side}.),int(leafForm.z+.5)),0);
+  // Texels of the sheet to a pixel. Where it is magnified, shoots have tiles
+  // with more detail, and each needle keeps its shape.
+  float texels=foot/scale_*${(side / (cells * cell)).toFixed(2)};
+  if(shoot>.5&&texels<.9){
+    vec2 g=fract(f)*${(side * detail).toFixed(1)},q=mod(g,${side}.);
+    ivec2 tile=min(ivec2(g/${side}.),ivec2(${detail - 1}));
+    int sheet_=${close.map((n, k) => `${k < close.length - 1 ? `leafForm.z<${n}.5?` : ''}${layers.length + k * detail * detail}`).join(':')}+tile.y*${detail}+tile.x;
+    s=textureLod(sprigs,vec3(clamp(q,vec2(.5),vec2(${side - 0.5}))/${side}.,float(sheet_)),0.);
+    o=texelFetch(sprigs,ivec3(ivec2(q),sheet_),0);texels*=${detail}.;
+  }
   if(s.r<.02)return vec4(0.);
   // Which leaf this is. One is there as a whole or not at all.
   vec2 off=(o.zw-.5)*${(2 * far.leaf).toFixed(2)},at=transpose(turn)*off*scale_+p;
   ivec2 id=ivec2(floor((turn*at/scale_+from)/${cell}));
   vec4 h=fate(key,uint(id.x*127+id.y*3301+70000));
   float turn_=atan(at.y,at.x),rim=edge*(1.+.28*sin(turn_*2.+6.28*r.x)+.2*sin(turn_*5.+6.28*r.z));
+  // No shoot may reach over the edge of the card, or it ends in a straight cut.
+  if(shoot>.5)rim=min(rim,edge+.05);
   // Near the eye the sheet is drawn larger than it is, and its soft edges would
   // break up into dots. They stay one pixel wide.
-  s.r=clamp((s.r-.4)/clamp(foot/scale_*${(side / (cells * cell)).toFixed(2)},.25,1.)+.4,0.,1.);
+  s.r=clamp((s.r-.4)/clamp(texels,.25,1.)+.4,0.,1.);
   // Thin leaves still hide what is behind them.
   float cover=length(at)>rim+.12?0.:min(1.,s.r*(1.+1.2*smoothstep(.04,.3,foot/scale_)));
   float tone=shoot>.5?s.g-.1+.12*(h.w-.5):s.g+.05+.16*(h.z-.5),own_=h.w;
