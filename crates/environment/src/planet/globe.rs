@@ -634,6 +634,7 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
         globe: Some(Globe::default()),
         places: vec![],
         veil: None,
+        facing: None,
         seasons: Some(Season {
             year_s: YEAR_S,
             ..Season::EARTH

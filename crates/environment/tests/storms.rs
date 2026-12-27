@@ -51,6 +51,7 @@ fn recipe(weather: Option<Systems>) -> Definition {
         places: vec![],
         seasons: None,
         veil: None,
+        facing: None,
     }
 }
 fn turn(v: Vec3, t: i64) -> Vec3 {

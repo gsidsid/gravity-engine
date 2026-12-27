@@ -51,6 +51,7 @@ fn recipe() -> Definition {
         places: vec![],
         seasons: None,
         veil: None,
+        facing: None,
     }
 }
 

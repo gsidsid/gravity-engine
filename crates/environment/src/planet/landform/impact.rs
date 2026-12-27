@@ -35,11 +35,22 @@ pub struct Brine {
     /// blue.
     pub hue: [f64; 3],
     pub freezes_k: f64,
+    /// Temperature of a liquid that is hot enough to shine by itself, or 0.
+    #[serde(default)]
+    pub glows_k: f64,
 }
 
 impl Brine {
     /// The liquid as ice. Bubbles in it make it pale, with a hint of its colour.
+    /// Lava has none, and sets as a dark plain.
     pub(in crate::planet) fn frozen(&self, soil: Soil) -> Soil {
+        if self.glows_k > 0. {
+            return Soil {
+                pale: 0.07,
+                hue: Some([1.12, 0.98, 0.9]),
+                ..soil
+            };
+        }
         let most = self.hue.iter().fold(0.001, |a: f64, b| a.max(*b));
         let light = self.hue.map(|v| (v / most).powf(0.08));
         let mean = brightness(light);
@@ -52,8 +63,13 @@ impl Brine {
 
     /// How the floor of a sea looks through liquid of this depth. `stir` says
     /// how much of the floor floats in it, 0 to 1, and `own` how bright the
-    /// liquid is here against its mean.
-    pub(in crate::planet) fn over(&self, floor: Soil, deep_m: f64, [stir, own]: [f64; 2]) -> Soil {
+    /// liquid is here against its mean. `crack` is 1 where its crust is open.
+    pub(in crate::planet) fn over(
+        &self,
+        floor: Soil,
+        deep_m: f64,
+        [stir, own, crack]: [f64; 3],
+    ) -> Soil {
         let most = self.hue.iter().fold(0.001, |a: f64, b| a.max(*b));
         let below = floor.light();
         let light: [f64; 3] = std::array::from_fn(|c| {
@@ -63,6 +79,7 @@ impl Brine {
             let cloudy = 0.3 * stir * (-deep_m.max(0.) / 700.).exp();
             // Over a shallow floor less light is lost below.
             let deep = self.hue[c] * own * (1. + 0.7 * (-deep_m.max(0.) / 1200.).exp());
+            let deep = deep.min(1.);
             deep + (0.6 * below[c] - deep) * (seen + cloudy * (1. - seen))
         });
         let pale = brightness(light);
@@ -70,6 +87,12 @@ impl Brine {
             // `Soil::light` adds this much to all ground.
             pale: ((pale - 0.03) / 0.9).max(0.),
             hue: Some(light.map(|v| v / pale)),
+            // Plates of crust cool it, and it shines from the cracks between them.
+            heat: if self.glows_k > 0. {
+                (0.08 + 0.92 * crack * (0.8 + 0.4 * stir)).clamp(0., 1.)
+            } else {
+                floor.heat
+            },
             ..floor
         }
     }

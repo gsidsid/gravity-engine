@@ -31,7 +31,7 @@ fn colour(made: &Made, body: &Body) -> Result<[f64; 3], String> {
         let bare = sum.map(|v| v / f64::from(PLACES));
         // Clouds, haze and air at the mean slant of light and sight on a disc.
         return Ok(match &planet.definition().veil {
-            Some(veil) => veil.over(bare, [0.67; 2], |i| veil.decks[i].cover),
+            Some(veil) => veil.over(bare, [0.67; 2], |i| veil.decks[i].cover, [0., 1.]),
             None => bare,
         });
     }
