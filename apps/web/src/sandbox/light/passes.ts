@@ -328,7 +328,7 @@ export const shadeShader = (
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
 uniform samplerCube sky;
-uniform sampler2D pools;
+uniform sampler2D pools,poolWays;
 uniform float pooled;           // whether lamps light the surfaces around them
 uniform float kindled;          // brightness of windows and lamp light
 uniform float skyMips,shown;    // brightness of things painted for daylight
@@ -578,14 +578,20 @@ void main(){
     // snow do not. The brighter of the two is the whole of it.
     ivec2 size=textureSize(pools,0);
     vec2 at=(vec2(q)+.5)/float(COARSE)-.5,f=fract(at);
-    vec3 sum=vec3(0.);float w=1e-5;
+    vec3 sum=vec3(0.);vec4 ways=vec4(0.);float w=1e-5;
     for(int j=0;j<4;j++){
       ivec2 s=ivec2(j&1,j>>1),t=clamp(ivec2(floor(at))+s,ivec2(0),size-1);
       float there=metres(texelFetch(depthMap,min(t*COARSE+COARSE/2,ivec2(full)-1),0).r);
       float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.01)*exp(-24.*abs(there-depth)/depth);
-      sum+=texelFetch(pools,t,0).rgb*k;w+=k;
+      sum+=texelFetch(pools,t,0).rgb*k;ways+=texelFetch(poolWays,t,0)*k;w+=k;
     }
-    light=max(light,sum/w*body*.3183*mix(1.,ao,.5));
+    // The mean of all directions gives the mean slope towards the lamps. Where
+    // they stand on several sides, those behind take nothing away from it.
+    vec3 way=ways.xyz/max(ways.w,1e-6);
+    float facing=max(0.,(dot(N,way)+.1)/1.1)+.12*max(0.,1.-length(way));
+    // The eye gets used to the colour of lamps, so snow under them still looks white.
+    sum=mix(vec3(dot(sum,vec3(.2126,.7152,.0722))),sum,.3);
+    light=max(light,sum/w*facing*body*.3183*mix(1.,ao,.5));
   }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
   // What lamps send here, as a white surface would show it.
