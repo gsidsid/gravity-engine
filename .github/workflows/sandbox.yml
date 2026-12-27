@@ -1,4 +1,4 @@
-name: Capital silljoint study
+name: Capital souks views
 on:
   workflow_dispatch:
 permissions:
@@ -9,9 +9,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
+  photographs:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: ["snowport", "dustport", "spaceport"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 165
+    env:
+      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1152
+      H: 648
+      VIEWS: district
+      FRAMES: 4
+      HOLD_CAMERA: "1"
+      BOOT_SMALL: "1"
+      PREVIEW_WIDTH: "336"
+      MAKERS: "1"
+      ESTATES: "only"
+      PICK: "longarc-counter,longarc-front,solstice-front,solstice-walk,solstice-counter,solstice-receiver,longarc-door,postal-returns,assay,rigging,inspection,filters"
+      SCOUT_NEAR: "1"
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,26 +42,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52150338057
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Industries
-        if: success() || failure()
-        shell: bash
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52150338057
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
-          node tools/capital/dispatch/workbay.mjs|tee work.txt
-      - uses: actions/upload-artifact@v7
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
+        run: |
+          cd tools/capital
+          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
+        shell: bash
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: silljoint
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2
