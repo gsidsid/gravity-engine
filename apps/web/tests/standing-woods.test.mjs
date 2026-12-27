@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { grid } from '../src/sandbox/land/field.ts'
 import { reading } from '../src/sandbox/land/reading.ts'
-import { established, portion, standing } from '../src/sandbox/land/standing.ts'
+import { established, fill, portion, standing } from '../src/sandbox/land/standing.ts'
+import { branchLayers } from '../src/sandbox/land/branchLayers.ts'
 import { combine, prepare } from '../src/sandbox/land/sowing.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
 
@@ -75,4 +76,46 @@ test('standing roots have bounded reach and cannot accumulate on successive jump
   assert.ok(result.patches.every(p => p.yMin === 148), 'outside the new seat the original root elevation is safer')
   established(result.patches, data)
   assert.equal(standing(result.patches, 500, 400).patches.length, 0)
+})
+
+test('an approach restores unresolved ranks once, even after a reversal and a lane split', () => {
+  const patch = reeds()[0]
+  patch.bank = Uint8Array.of(104, 0)
+  const a = patch.trees.slice(0, 8), b = patch.trees.slice(8)
+  const c = Float32Array.of(132, 148, 976, 1.5, .71, .75, .26, 7)
+  const prop = (t, bank) => ({ ...patch, trees: Float32Array.from(t), bank: Uint8Array.from(bank), added: 0 })
+  const dense = finish(fill([patch, prop([...a, ...c], [104, 91]), prop(b, [0])]))
+  assert.deepEqual(dense.trees, Float32Array.of(...a, ...b, ...c))
+  assert.deepEqual(dense.bank, Uint8Array.of(104, 0, 91))
+  assert.equal(dense.added, 2)
+  // Shared cards mark only the additional stem for a gradual handoff.
+  const cards = branchLayers(8, true)([dense], 154, 1001, { x: 0, y: -1, z: 0 }, 1)
+  assert.equal(cards[4], a[4])
+  assert.equal(cards[12], -c[4])
+  assert.equal(dense.trees[20], c[4])
+  const old = [dense]
+  established(old, site(0, 0, 148))
+  const transfer = []
+  const copy = finish(portion(standing(old, 240, 392), 0, 1, transfer)).patches[0]
+  assert.ok(transfer.includes(copy.bank.buffer))
+  assert.notEqual(copy.bank.buffer, dense.bank.buffer)
+  assert.equal(copy.added, undefined)
+  assert.equal(finish(fill([copy, prop([...c, ...b, ...a], [91, 0, 104])])), copy)
+})
+
+test('only unresolved distant reed ranks can retire, preserving the taller tree at their feet', () => {
+  const patch = reeds()[0]
+  patch.bank = Uint8Array.of(75, 0)
+  const old = [patch]
+  established(old, site(0, 0, 148))
+  const source = standing(old, 2600, 0)
+  const inherited = finish(portion(source, 0, 1, []))
+  const data = site(2700, 0, 148)
+  const crop = finish(prepare({ data, climate: grid(data).climate, lane: 0, lanes: 1, inherited }))
+  const expected = patch.trees.slice(8), read = reading(data)
+  read.go(expected[0], expected[2])
+  expected[4] = read.at.s
+  expected[5] = read.at.t
+  assert.deepEqual(crop.patches[0].trees, expected)
+  assert.deepEqual(crop.patches[0].bank, Uint8Array.of(0))
 })

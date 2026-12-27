@@ -26,7 +26,7 @@ import { finish } from '../view/slices'
 // few thousand trees, and the branches of those nearer still. What is missing
 // is asked for, nearest first, and shows as the formula of its seed until then.
 
-type Stand = { x: number; z: number; yMin: number; yMax: number; trees: Float32Array }
+type Stand = { x: number; z: number; yMin: number; yMax: number; trees: Float32Array; added?: number; bank?: Uint8Array }
 const slots = (n: number) => ({
   of: new Map<number, number>(), id: new Int32Array(n).fill(-1), used: new Int32Array(n),
   spare: new Uint16Array(n), count: 0, checked: 0,
@@ -113,10 +113,14 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     kind = new Uint8Array(total)
   let copied = 0
   for (let i = 0; i < stands.length; i++) {
-    const trees = stands[i].trees, start = first[i]
+    const { trees, bank } = stands[i], start = first[i], added = start + (stands[i].added ?? Infinity)
     all_.set(trees, start * 8)
     for (let j = start; j < start + trees.length / 8; j++) {
       const k = 8 * j
+      // The shader reads the sign, then restores U exactly. Do not mark
+      // the source used by collisions and future chart handovers.
+      if (bank) all_[k + 5] += bank[j - start]
+      if (j >= added) all_[k + 4] = -all_[k + 4]
       for (let c = 0; c < 4; c++) places[j * 4 + c] = all_[k + c]
       const species = all_[k + 7]
       if (forest(species, all_[k + 3])) kind[j] = natives[species].form === 'boughs' ? 1 : 2
@@ -419,6 +423,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     ask()
   }
   const hidden = new Set<number>()
+  let planting = 1
   let view = ''
   const frame: Pick<Eye, 'edges'> = {}
   function show(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
@@ -449,6 +454,10 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       if (boughs && frame.edges && d2 > handover.far[1] ** 2 &&
         misses(frame.edges, dx, mid, dz, 2 * h + 24 + 0.03 * Math.sqrt(d2))) continue
       const id = near.id[slot], d = Math.sqrt(d2)
+      if (planting < 1) {
+        const p = stands[Math.floor(id / 65536)], i = id % 65536
+        if (p.added !== undefined && i >= p.added && planting < .65 * p.trees[8 * i + 6] + .35) continue
+      }
       if (hidden.has(id)) continue
       const close = grown.has(id)
       if (close && d < handover.near[0] - 14) continue
@@ -486,7 +495,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     meshes: rings.map((r) => r.mesh),
     stats,
     /** Camera on the site chart, its direction, and half its widest angle. */
-    update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
+    update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1) {
+      if (planting !== progress) { planting = progress; changed = true }
       Object.assign(latest, { x, y, z, cone, pixel: grain() })
       latest.edges = cameraEdges(scene.activeCamera, edges)
       // Babylon vectors have component accessors on their prototype.

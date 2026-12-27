@@ -12,15 +12,16 @@ type Run = { start: number; end: number; x: number; z: number; radius: number; s
 
 /** Mixed stands cache a compact copy on first use. A wholly shared stand
  * keeps receiving new foot heights from the tile scheduler. */
-function shared(trees: Float32Array, firstGrown: number) {
+function shared(trees: Float32Array, firstGrown: number, added = Infinity) {
   let n = 0
   for (let k = 7; k < trees.length; k += 8) if (trees[k] < firstGrown) n += 8
-  if (n === trees.length) return trees
+  if (n === trees.length && added === Infinity) return trees
   const records = new Float32Array(n)
   let at = 0
   for (let k = 0; k < trees.length; k += 8) {
     if (trees[k + 7] >= firstGrown) continue
     for (let i = k; i < k + 8; i++) records[at++] = trees[i]
+    if (k >= added * 8) records[at - 4] *= -1
   }
   return records
 }
@@ -62,12 +63,12 @@ export function branchLayers(firstGrown: number, portraits: boolean) {
   let chosen: ReturnType<typeof group>[] = []
   let room = new Float32Array(0)
   let dx = 0, dy = 0, dz = 0, angle = 0
-  return (stands: readonly {trees: Float32Array}[] | undefined, x: number, z: number, gaze: Direction, cone: number) => {
+  return (stands: readonly {trees: Float32Array; added?: number}[] | undefined, x: number, z: number, gaze: Direction, cone: number) => {
     if (stands) {
-      chosen = stands.map(({trees}) => {
+      chosen = stands.map(({trees, added}) => {
         let plot = cache.get(trees)
         if (!plot) {
-          plot = group(shared(trees, firstGrown), portraits)
+          plot = group(shared(trees, firstGrown, added), portraits)
           cache.set(trees, plot)
         }
         // A heading-only change inside this cell must draw from the same

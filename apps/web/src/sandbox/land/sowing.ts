@@ -7,7 +7,7 @@ import { opacity } from './crownLight.ts'
 import { shading } from './company.ts'
 import type { LandData } from './field.ts'
 import { castingCrowns, scattering } from './scatter.ts'
-import { portion, type Standing } from './standing.ts'
+import { fill, join, portion, type Standing } from './standing.ts'
 
 export type Sun = { x: number; y: number; z: number }
 type Survey = LandData & { site?: SitePlan }
@@ -63,7 +63,8 @@ export function* survey(data: Survey) {
 }
 
 export function* prepare({ data, climate, sun, lane, lanes, atlas, shoots, inherited }: Request): Slices<Crop> {
-  const crop = yield* scattering(data, climate, lane, lanes, inherited)
+  const parts = yield* scattering(data, climate, lane, lanes, inherited)
+  const crop = lanes === 1 && inherited ? yield* combine([parts]) : parts
   // Casting uses only horizontal position, species, growth and height above
   // the roots. Settling the roots on finer ground later cannot change it.
   if (crop.patches.length && sun)
@@ -80,7 +81,7 @@ export function* prepare({ data, climate, sun, lane, lanes, atlas, shoots, inher
 /** Keep patch insertion order and every tree index, including those used by
  * remembered fallen trees. Only the patches crossing bands need a copy. */
 export function* combine(crops: Crop[]): Generator<void, Crop, void> {
-  if (crops.length === 1) return crops[0]
+  if (crops.length === 1 && !crops[0].bands.length) return crops[0]
   const { shade, size } = crops[0]
   const parts = crops.flatMap(({ bands, patches }) =>
     bands.map(({ row, start }, i) => ({ row, records: patches.slice(start, bands[i + 1]?.start) })),
@@ -102,16 +103,13 @@ export function* combine(crops: Crop[]): Generator<void, Crop, void> {
       patches.push(first)
       continue
     }
-    const trees = new Float32Array(chunks.reduce((sum, p) => sum + p.trees.length, 0))
-    let at = 0, yMin = first.yMin, yMax = first.yMax
-    for (const p of chunks) {
-      trees.set(p.trees, at)
-      at += p.trees.length
-      yMin = Math.min(yMin, p.yMin)
-      yMax = Math.max(yMax, p.yMax)
+    if (first.added === undefined && chunks[1].added === 0) {
+      patches.push(yield* fill(chunks))
+      continue
     }
-    patches.push({ ...first, trees, yMin, yMax })
-    copied += trees.length
+    const length = chunks.reduce((sum, p) => sum + p.trees.length, 0)
+    patches.push(join(chunks, length))
+    copied += length
     if (copied >= 262144) {
       copied = 0
       yield
@@ -132,7 +130,7 @@ export function* combine(crops: Crop[]): Generator<void, Crop, void> {
       }
     }
   }
-  return { patches, size, shade, bands: [], atlas: crops[1].atlas, alpha: crops[1].alpha, shoots: crops[0].shoots }
+  return { patches, size, shade, bands: [], atlas: crops[1]?.atlas, alpha: crops[1]?.alpha, shoots: crops[0].shoots }
 }
 
 /** Cold sites with no canopy cost less to scan in slices than to copy and

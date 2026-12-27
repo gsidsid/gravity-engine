@@ -74,7 +74,7 @@ varying vec2 cardCover;
 varying vec3 coordinates;
 varying vec3 hue;
 varying vec3 light,wood;
-uniform float layer;
+uniform float layer,planting;
 uniform vec2 direction;
 void main(){
   cardCover=vec2(-1.,1.);
@@ -86,9 +86,17 @@ void main(){
   if(bankGrass)kind=kind>8.5?7.:5.;
   else if(kind<7.5)kind=floor(kind+.5);
   float height=origin.w;
+  // A negative exposure U is only used on new ranks of a carried stand.
+  // The live stand stays full-size. Each addition has its own onset.
+  if(layer<1.5&&detail.x<0.)height*=smoothstep(.65*seed,.65*seed+.35,planting);
   vec3 p=landPoint(origin.xyz);
   vec3 eye=cameraPosition-(world*vec4(p,1.)).xyz;
   float range=length(eye);
+  if(layer<.5&&detail.y>=1.){
+    float edge=floor(detail.y)*16.;
+    height*=1.-smoothstep(edge-320.,edge,range);
+    if(height<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  }
   vec3 v=eye/max(.01,range);
   float rotation=6.28318*seed;
   {
@@ -169,7 +177,7 @@ void main(){
     light=vec3(.5+edge,vertical,rim);
     coordinates=vec3((vec2(position.x+.5,position.y)+vec2(kind,floor(4.*variety)))*vec2(.125,.25),range);
   }
-  illuminate(p,detail.xy);
+  illuminate(p,layer<1.5?vec2(abs(detail.x),fract(detail.y)):detail.xy);
 #ifdef WOODLAND
   if(layer>1.5 || kind>3.5){
     vec2 shade=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);

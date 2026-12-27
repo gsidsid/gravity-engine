@@ -36,8 +36,12 @@ export type Patch = {
   yMin: number
   yMax: number
   trees: Float32Array
+  /** First newly resolved root in an existing stand, in records. */
+  added?: number
+  /** Outer radius in 16 m units for individual stems in a reed bed. */
+  bank?: Uint8Array
 }
-type Growing = Omit<Patch, 'trees'> & { trees: number[] }
+type Growing = Omit<Patch, 'trees' | 'bank'> & { trees: number[]; bank?: number[] }
 /** Trees with room for a wide crown, or the widest of those that can live there. */
 const spreading = (list: ReturnType<typeof rivals>) => {
   const reach = (r: (typeof list)[number]) => (natives[r.species].form === 'boughs' ? natives[r.species].genome.reach : 0)
@@ -92,7 +96,14 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
   const bands: { row: number; start: number }[] = []
   let rows = 0
   function pack() {
-    for (const patch of patches.values()) records.push({ ...patch, trees: new Float32Array(patch.trees) })
+    for (const { bank, ...patch } of patches.values()) {
+      const p: Patch = { ...patch, trees: new Float32Array(patch.trees) }
+      if (bank) {
+        p.bank = new Uint8Array(p.trees.length / 8)
+        p.bank.set(bank)
+      }
+      records.push(p)
+    }
     patches.clear()
   }
   const reach = seat ? (seat.step * (Math.sqrt(seat.heights.length) - 1)) / 2 : Infinity
@@ -135,16 +146,23 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
       height >= 3 && (species >= grown ? natives[species].tree : species < 4) ? 0.119 * height : 0,
     )
   }
-  // A single lane owns the copy of a retained stand. All lanes skip its
-  // addresses, including empty banks and seedlings from neighbouring plots.
+  // A single lane owns the copy of a retained stand. Across lanes only
+  // additional ranks of its plots, if any, are candidates for planting.
   // Keep chart-space roots and seeds, never the previous exposure UVs.
   if (inherited?.patches.length) {
-    if (lanes > 1) bands.push({ row: lane - lanes, start: 0 })
+    bands.push({ row: lane - lanes, start: 0 })
     for (const p of inherited.patches) {
       let yMin = Infinity, yMax = -Infinity
-      const t = p.trees
+      const t = p.trees, bank = p.bank
+      let used = 0
       for (let k = 0; k < t.length; k += 8) {
         const x = t[k], z = t[k + 2]
+        if (k % 32768 === 32760) yield
+        // Dense reed ranks have a fixed world-space visibility radius.
+        // Retire only invisible ranks, with room for motion and turns.
+        const limit = bank?.[k / 8]
+        if (limit && (x - inherited.window.x) ** 2 + (z - inherited.window.z) ** 2 > (16 * limit + 512) ** 2 &&
+          (x - midX) ** 2 + (z - midZ) ** 2 > (16 * limit) ** 2) continue
         read.go(x, z)
         if (Math.max(Math.abs(x - midX), Math.abs(z - midZ)) < reach)
           t[k + 1] = elevation(data, x, z)
@@ -153,14 +171,23 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
         yMin = Math.min(yMin, t[k + 1])
         yMax = Math.max(yMax, t[k + 1] + t[k + 3])
         imprint(x, z, t[k + 3], t[k + 7])
-        if (k % 32768 === 32760) yield
+        if (used !== k) {
+          for (let c = 0; c < 8; c++) t[used + c] = t[k + c]
+          if (bank) bank[used / 8] = bank[k / 8]
+        }
+        used += 8
+      }
+      if (!used) continue
+      if (used !== t.length) {
+        p.trees = t.slice(0, used)
+        if (bank) p.bank = bank.slice(0, used / 8)
       }
       records.push({ ...p, yMin, yMax })
     }
   }
   // Plants are drawn by lot in the metres of the station that owns the land,
   // and stand where those lie on this chart.
-  let owner: Plot
+  let owner: Plot, present = false
   function emit(
     east: number,
     south: number,
@@ -168,11 +195,13 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
     species: number,
     shape: number,
     wading = false,
+    radius = 0,
   ) {
     const [x, z] = owner.to(east, south)
     const a = Math.floor(x / 384),
       b = Math.floor(z / 384)
-    if (inherited && retained(inherited.window, (a + 0.5) * 384, (b + 0.5) * 384)) return
+    const overlap = inherited && retained(inherited.window, (a + 0.5) * 384, (b + 0.5) * 384)
+    if (present && overlap) return
     if (clearance(data, x, z) <= 0 || !read.go(x, z)) return
     const h = elevation(data, x, z)
     if (h < sea - 0.6) return
@@ -201,10 +230,12 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
     let patch = patches.get(key)
     if (!patch) {
       patch = { x: (a + 0.5) * 384, z: (b + 0.5) * 384, yMin: h, yMax: h, trees: [] }
+      if (overlap) patch.added = 0
       patches.set(key, patch)
     }
     patch.yMin = Math.min(patch.yMin, h)
     patch.yMax = Math.max(patch.yMax, h + height)
+    if (radius) (patch.bank ??= [])[patch.trees.length / 8] = radius
     patch.trees.push(x, h, z, height, read.at.s, read.at.t, shape, species)
     imprint(x, z, height, species)
   }
@@ -250,11 +281,20 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
         // Beyond the seats only the coarse survey is known, and it lies tens of
         // metres off the drawn ground.
         if (d > 6700 || Math.max(Math.abs(x - midX), Math.abs(z - midZ)) + e > reach) continue
+        let earlier = Infinity, inside = false, bankAt = d, oldBank = Infinity
         if (inherited) {
           const u = (Math.floor(x / 384) + .5) * 384, v = (Math.floor(z / 384) + .5) * 384
-          // Even the most distant seedling stays in its parent's stand
-          // here. At the boundary, check each actual root in emit instead.
-          if (Math.max(Math.abs(x - u), Math.abs(z - v)) < 128 && retained(inherited.window, u, v)) continue
+          const w = inherited.window
+          earlier = Math.hypot(x - w.east, z - w.south)
+          // A predicted turn can place the next chart several kilometres
+          // ahead. Budget its metre-high sedge from both the forecast and
+          // the actual pilot, reserving the next 512 m of travel.
+          bankAt = Math.max(d, Math.hypot(x - w.x, z - w.z) - 512)
+          oldBank = Math.max(earlier, Math.hypot(x - w.eyeX, z - w.eyeZ) - 512)
+          // Skip complete plots receding from the next survey. Even a
+          // wayward seedling stays inside this stand's retained interior.
+          inside = Math.max(Math.abs(x - u), Math.abs(z - v)) < 128 && retained(w, u, v)
+          if (inside && d >= earlier && bankAt >= oldBank) continue
         }
         const block = Math.floor(i / 16) * 4096 + Math.floor(j / 16)
         let part = blocks.get(block)
@@ -316,7 +356,7 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
         const sparse = 1 - smooth((d - 1840) / 4150)
         if (
           kelvin > 270 &&
-          d < 3120 &&
+          bankAt < 3120 &&
           ((Math.min(a, b, c, f) < sea + 2.1 && Math.max(a, b, c, f) > sea - 0.6) || (middle > -0.4 && middle < 0.7))
         ) {
           // Emergent sedges follow the actual water contour. Reed beds continue
@@ -326,13 +366,17 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
           const frond = lot(seed + 31, i, j, 0)
           const density = smooth((noise(X * 0.031 + Z * 0.041, Z * 0.021) - 0.168) / 0.531)
           // Farther out a stem more or less does not show.
-          const kept = Math.min(1, (420 / Math.max(1, d)) ** 1.5)
+          const kept = Math.min(1, (420 / Math.max(1, bankAt)) ** 1.5)
           const count = Math.floor(area * 1.627 * density * kept)
+          const before = oldBank < 3120
+            ? Math.floor(area * 1.627 * density * Math.min(1, (420 / Math.max(1, oldBank)) ** 1.5)) : 0
           for (let r = 0; r < count; r++) {
             const xx = (i + frond()) * plotSide,
               zz = (j + frond()) * plotSide
             const tall = frond(),
               shape = frond()
+            present = r < before
+            if (present && inside) continue
             if (!mine(xx, zz)) continue
             const [here, down] = owner.to(xx, zz)
             if (!read.go(here, down)) continue
@@ -349,7 +393,12 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
                 ? settle((wet ??= rivals(site(), 'wet')), seed, xx, zz)
                 : -1
             if (own >= 0 && natives[own].genome.shield > 0.12 && h > sea - 0.1) continue
-            if (own < 0) emit(xx, zz, height, 7, shape)
+            if (own < 0) {
+              // Invert the retention law. A rank that only resolves close
+              // to its bank must not be carried forever after a low pass.
+              const end = Math.min(3120, 420 * (area * 1.627 * density / (r + 1)) ** (2 / 3))
+              emit(xx, zz, height, 7, shape, false, Math.ceil((end + 720) / 16))
+            }
             else emit(xx, zz, heightOf(own, height / 2.3, seed, xx, zz), own, shape, true)
           }
         }
@@ -401,6 +450,7 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
         const start = lot(seed + 47, i, j, 0),
           shrubs = Math.min(400, Math.floor(start() + (area * scrub) / 87)),
           trees = Math.min(400, Math.floor(start() + (area * density) / 87))
+        present = d >= earlier
         for (let t = 0; t < shrubs; t++) {
           const rand = lot(seed + 59, i, j, t)
           // They spread from a few that came first, so they stand in loose groups.
