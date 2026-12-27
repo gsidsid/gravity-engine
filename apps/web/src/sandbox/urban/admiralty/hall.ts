@@ -7,6 +7,7 @@ import { inscription } from '../estates/front'
 import { dispatchFace } from '../../citykit/fabric/dispatchFace'
 import { awning, pier } from '../../citykit/fabric/awning'
 import { vestibule, signTray } from '../../citykit/fabric/vestibule'
+import { streetRoom } from '../../citykit/fabric/streetRooms'
 import {
   type Yard,
   zinc,
@@ -123,7 +124,9 @@ export function hall(d: Yard) {
     for (let j = 0; j < 9; j++) {
       const x = -141.44 + j * 35.36
       const width = s > 0 ? 28.83 : 31.65
-      box(s > 0 ? glass : p.dark, x, 6.824, z + 0.063 * s, width, 13.648, 1.313)
+      const bay = s > 0 && (j === 0 || j === 3 || j === 5 || j === 8) ? j : null
+      if (bay !== null) streetRoom(d, x, bay)
+      else box(s > 0 ? glass : p.dark, x, 6.824, z + 0.063 * s, width, 13.648, 1.313)
       if (!mid) continue
       if (s < 0)
         g.sheet(
@@ -140,7 +143,7 @@ export function hall(d: Yard) {
       for (const a of sides) box(lip, x + a * width * 0.49, 6.8, z + s * 0.791, 1.335, 13.6, 1.588)
       box(p.frame, x, 10.361, z + s * 0.829, width - 0.582, 1.734, 1.573)
       box(light, x, 9.652, z + s * 1.648, width * 0.731, 0.158, 0.083)
-      if (!fine) continue
+      if (!fine || bay !== null) continue
       for (let i = -3; i <= 3; i++) {
         box(zinc, x + i * 3.601, 4.794, z + s * 0.875, 0.157, 9.588, 0.361)
         if (s > 0) box(d.sheen, x + i * 3.601 + 1.77, 3.277, z + 0.762, 3.29, 5.71, 0.094)

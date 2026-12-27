@@ -1,4 +1,4 @@
-name: Capital forgings study
+name: Capital countersills study
 on:
   workflow_dispatch:
 permissions:
@@ -39,21 +39,16 @@ jobs:
           run-id: 52108677803
           name: upland-snowport
           path: upland
-      - name: Kilns
+      - name: Entry
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/summits/copper.mjs |tee copper.txt
-      - name: Ice
+          node tools/capital/orbits/frontdoors.mjs|tee gates.txt
+      - name: Arrivals
         if: success() || failure()
         shell: bash
         run: |
-          case "snowport" in
-          spaceport) SITE=alpine;;
-          snowport) SITE=ice;;
-          dustport) SITE=badlands;;
-          esac
-          node --max-old-space-size=6500 tools/capital/harbours/junctions.mjs "$SITE" primary |tee joins.txt
+          node tools/capital/orbits/arrivals.mjs |tee arrivals.txt
       - name: Types
         if: success() || failure()
         shell: bash
@@ -62,7 +57,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: forgings
+          name: countersills
           retention-days: 2
           path: |
             *.txt
