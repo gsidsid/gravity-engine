@@ -969,6 +969,20 @@ void main(){
   ground=mix(ground,gravel,sat(scree));
   ground=mix(ground,mix(gravel,soil,.4*smoothstep(.45,.7,mid.w)*smoothstep(.2,.9,1.-trodden)),trodden);
   ground=mix(ground,stone,rock);
+#ifdef SHORE
+  if(rise<5.&&sandy<1.){
+    // Life sorts itself by how long the tide leaves it dry: weed at the water,
+    // pale barnacles above it, then a black film as far up as the spray keeps
+    // the rock damp. Each band climbs where the waves strike harder.
+    float up=rise+1.3*(broad.w-.5)+.9*(mid.z-.5)+.5*(fine.z-.5),hold=max(rock,scree)*(1.-sandy);
+    float spray=1.-smoothstep(1.4,3.2,up);
+    ground=mix(ground,ground*vec3(.5,.51,.54),hold*spray);
+    float shells=smoothstep(.2,.6,up)*(1.-smoothstep(.9,1.5,up))*smoothstep(.45,.75,fine.w+.6*(mid.w-.5)+.3*fleck.x);
+    ground=mix(ground,vec3(.5,.48,.43)*(.8+.4*fine.z),.55*hold*shells);
+    float weed=(1.-smoothstep(.15,.65,up))*smoothstep(.3,.6,mid.w+.5*(fine.w-.5));
+    ground=mix(ground,mix(vec3(.12,.1,.045),vec3(.2,.21,.07),fine.z),.8*hold*weed);
+  }
+#endif
   // Stones too small for triangles, thicker around the large ones.
   if(range<290.&&pebbledFrame.w>0.){
     vec4 bed=pebbledAt(p.xz);

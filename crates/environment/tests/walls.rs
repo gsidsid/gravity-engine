@@ -1,15 +1,9 @@
 //! The ground of the globe has slopes and cliffs, but nowhere a step.
 use gravity_environment::column::{Column, Layer};
-use gravity_environment::planet::{Memo, terra};
+use gravity_environment::planet::{Memo, Planet, terra};
 use gravity_spatial::Vec3;
 
-/// Walks tracks over the planet. Wherever the height changes more between two
-/// samples than the slopes beside them explain, it narrows the place down to a
-/// tenth of a millimetre. A slope has vanished by then, and a step has not.
-#[test]
-fn no_step_stands_in_the_ground() {
-    const PLACES: u32 = 1800;
-    const EVERY_M: f64 = 6.;
+fn globe() -> Planet {
     let layer = |height_m, density_kg_m3| Layer {
         height_m,
         density_kg_m3,
@@ -20,7 +14,17 @@ fn no_step_stands_in_the_ground() {
     let air = Column {
         layers: vec![layer(0., 1.22), layer(120_000., 0.)],
     };
-    let planet = terra(2026, air).unwrap().build().unwrap();
+    terra(2026, air).unwrap().build().unwrap()
+}
+
+/// Walks tracks over the planet. Wherever the height changes more between two
+/// samples than the slopes beside them explain, it narrows the place down to a
+/// tenth of a millimetre. A slope has vanished by then, and a step has not.
+#[test]
+fn no_step_stands_in_the_ground() {
+    const PLACES: u32 = 1800;
+    const EVERY_M: f64 = 6.;
+    let planet = globe();
     let radius_m = planet.definition().radius_m;
     let walk = |part: u32| {
         let mut memo = Memo::default();
@@ -75,4 +79,106 @@ fn no_step_stands_in_the_ground() {
     });
     assert!(land > 500, "{land}");
     assert!(steps.is_empty(), "{steps:#?}");
+}
+
+/// The same at shores, where cliffs, points and bends depend on how the land
+/// around lies. Walls of 5 m stood at the first two places once.
+#[test]
+fn no_step_stands_at_the_shore() {
+    let planet = globe();
+    let radius_m = planet.definition().radius_m;
+    let mut memo = Memo::default();
+    for [lat, lon] in [
+        [24.48161, 167.27915_f64],
+        [24.48227, 167.27765],
+        [34.54823, -84.20233],
+        [22.72089, -112.25637],
+        [10.09132, -44.71369],
+        [0.6014, -169.5607],
+        [1.6846, -160.0432],
+    ] {
+        let (lat, lon): (f64, f64) = (f64::to_radians(lat), lon.to_radians());
+        let up = Vec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
+        let east = up.cross(&Vec3::z()).normalize();
+        let north = up.cross(&east);
+        for way in 0..8 {
+            let (sin, cos) = (f64::from(way) * std::f64::consts::PI / 8.).sin_cos();
+            let mut height = |x: f64| {
+                let at = up * radius_m + (east * cos + north * sin) * x;
+                planet
+                    .view(at.normalize(), 0.25, &mut memo)
+                    .unwrap()
+                    .height_m
+            };
+            let mut last = height(-75.);
+            for i in 1..=1000 {
+                let x = -75. + 0.15 * f64::from(i);
+                let next = height(x);
+                if (next - last).abs() > 0.5 {
+                    let (mut from, mut to) = ((x - 0.15, last), (x, next));
+                    while to.0 - from.0 > 1e-4 {
+                        let x = 0.5 * (from.0 + to.0);
+                        let mid = (x, height(x));
+                        if (mid.1 - from.1).abs() > (to.1 - mid.1).abs() {
+                            to = mid;
+                        } else {
+                            from = mid;
+                        }
+                    }
+                    let step = (to.1 - from.1).abs();
+                    assert!(
+                        step < 0.1,
+                        "{step:.2} m, way {way}, {x:.1} m from {lat},{lon}"
+                    );
+                }
+                last = next;
+            }
+        }
+    }
+}
+
+/// A server and a browser come to a shore by different ways and must stand on the
+/// same ground, to the last bit.
+#[test]
+fn a_shore_is_the_same_whoever_looked_first() {
+    const PLACES: u32 = 20_000;
+    let radius_m = globe().definition().radius_m;
+    let differ = |part: u32| {
+        let (first, second) = (globe(), globe());
+        let (mut a, mut b) = (Memo::default(), Memo::default());
+        let (mut shores, mut other) = (0, Vec::new());
+        for i in (part..PLACES).step_by(4) {
+            let z = 0.6 - 1.2 * (f64::from(i) + 0.5) / f64::from(PLACES);
+            let (sin, cos) = (f64::from(i) * 2.399_963).sin_cos();
+            let flat = (1. - z * z).sqrt();
+            let up = Vec3::new(flat * cos, flat * sin, z);
+            let own = first.view(up, 1., &mut a).unwrap().height_m;
+            if !(8. ..20.).contains(&own) {
+                continue;
+            }
+            shores += 1;
+            let side = up.cross(&Vec3::z()).normalize() * 50.;
+            for t in [side, -side] {
+                let at = (up * radius_m + t).normalize();
+                second.view(at, 1., &mut b).unwrap();
+            }
+            let again = second.view(up, 1., &mut b).unwrap().height_m;
+            if own.to_bits() != again.to_bits() {
+                other.push((i, own - again));
+            }
+        }
+        (shores, other)
+    };
+    let (shores, other) = std::thread::scope(|s| {
+        let hands: Vec<_> = (0..4).map(|part| s.spawn(move || differ(part))).collect();
+        hands.into_iter().fold((0, Vec::new()), |mut all, hand| {
+            let (shores, other) = hand.join().unwrap();
+            all.0 += shores;
+            all.1.extend(other);
+            all
+        })
+    });
+    println!("{shores} shores");
+    assert!(shores > 300, "{shores}");
+    assert!(other.is_empty(), "{} of {shores}: {other:?}", other.len());
 }

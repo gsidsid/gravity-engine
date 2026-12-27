@@ -590,6 +590,7 @@ mod tests {
             radius_m,
             plain: &|_| 0.,
             dry: 0.,
+            dry_at: &|_| 0.,
         }
     }
     fn spot(land: &Land, x: f64, y: f64) -> V {

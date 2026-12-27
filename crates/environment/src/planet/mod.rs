@@ -38,7 +38,7 @@ pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
     Basins, Brine, Cold, Crust, Dunes, Faults, Glaciers, History, Hues, Ice, Impacts, Lands, Lanes,
-    Magma, Memo, Nature, Renewed, Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes,
+    Lie, Magma, Memo, Nature, Renewed, Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes,
     brightness,
 };
 use landform::{HIGH_M, Land};
@@ -365,6 +365,7 @@ pub struct Planet {
     kept: Kept,
     /// Dusty ground by region, for the weather.
     loose: Known<[i64; 3], [f64; 2]>,
+    lies: Known<[i64; 3], Lie>,
     /// Biomes, or the odds that a climate gives, where storms were born.
     births: Known<[u64; 3], Biome>,
     odds: Known<[u64; 3], Option<storm::Odds>>,
@@ -514,6 +515,7 @@ impl Definition {
             kept: Kept::default(),
             benches: None,
             loose: Known::default(),
+            lies: Known::default(),
             births: Known::default(),
             odds: Known::default(),
             broad: Known::default(),
@@ -732,6 +734,11 @@ impl Planet {
         }
         sum + 0.4 * n.dot(&Vec3::from(of.lean))
     }
+    /// How far a dry sky lets old mountains wear down to a plain, by the warmth and
+    /// the rain beyond what the air takes back.
+    fn worn(plain_k: f64, spare: f64) -> f64 {
+        (1. - fade((spare + 0.2) / 0.2)) * fade((plain_k - 277.) / 8.)
+    }
     fn warp(&self, n: Vec3) -> Vec3 {
         let (wet, land) = (&self.moisture, &self.land);
         let p = n * (self.spec.radius_m / self.spec.range_m);
@@ -800,14 +807,16 @@ impl Planet {
 
     /// Water that falls here, before the shape of the land moves it.
     fn rain(&self, n: Vec3, w: Vec3) -> f64 {
+        self.places.moist(n, self.natural_rain(n, w))
+    }
+    fn natural_rain(&self, n: Vec3, w: Vec3) -> f64 {
         let (d, wet) = (&self.spec, &self.moisture);
-        let natural = match d.globe {
+        match d.globe {
             Some(g) => {
                 self.brought(g, n) + 0.05 * noise(wet, n * 23.) + 0.05 * noise(wet, w * 0.34)
             }
             None => d.climate.humidity + 0.29 * noise(wet, n * 4.79) + 0.21 * noise(wet, w * 0.34),
-        };
-        self.places.moist(n, natural)
+        }
     }
 
     /// What the wind brings to a place. It changes over whole regions, so it
@@ -997,6 +1006,71 @@ impl Planet {
         }
     }
 
+    /// How the coast lies around a place. It changes slowly, so near by it is
+    /// worked out on a lattice, once for each corner.
+    fn lie(&self, land: &Land, memo: &mut Memo, field: Vec3, spacing: f64) -> Lie {
+        const STEP: f64 = 60.;
+        let mut look = |at: Vec3| {
+            let n = at.normalize();
+            let away = if n.z.abs() < 0.9 {
+                Vec3::z()
+            } else {
+                Vec3::x()
+            };
+            let e = n.cross(&away).normalize();
+            let u = n.cross(&e);
+            let to = |t: Vec3| -> [f64; 3] {
+                ((n * land.radius_m + t).normalize() * land.radius_m).into()
+            };
+            let here = (land.plain)(to(Vec3::zeros()));
+            let rise = |t: Vec3| (land.plain)(to(t * 400.)) - here;
+            let mut lie = Lie {
+                fall: rise(e).hypot(rise(u)) / 400.,
+                ..Lie::default()
+            };
+            // The heights around tell a spur from a bend. What the land knows of
+            // its crests and beds changes at once from one valley to the next,
+            // and heights do not. Dunes and beds of rock play no part.
+            let mut high = |t: Vec3| {
+                let at = to(t * Lie::REACH_M);
+                let plain = (land.plain)(at);
+                // Kept for whoever comes next, so nothing may come from the place
+                // that asked first.
+                let there = Land {
+                    dry: (land.dry_at)(at),
+                    ..*land
+                };
+                plain
+                    + there
+                        .ground(memo, at, plain, [0., 0.], Lie::COARSE_M)
+                        .height
+                        .v
+            };
+            let own = high(Vec3::zeros());
+            lie.look(own, [high(e), high(-e), high(u), high(-u)]);
+            lie
+        };
+        if spacing > 0.5 * STEP {
+            return look(field);
+        }
+        let at = field / STEP;
+        let low = at.map(f64::floor);
+        let part = (at - low).map(fade);
+        let mut mean = Lie::default();
+        for k in 0..8 {
+            let side = Vec3::new(f64::from(k & 1), f64::from(k >> 1 & 1), f64::from(k >> 2));
+            let share: f64 = (0..3)
+                .map(|i| if side[i] > 0. { part[i] } else { 1. - part[i] })
+                .product();
+            if share > 0. {
+                let corner = low + side;
+                let key = std::array::from_fn(|i| corner[i] as i64);
+                mean.add(self.lies.at(key, || look(corner * STEP)), share);
+            }
+        }
+        mean
+    }
+
     /// Land shaped by water, impacts and time. See `landform`.
     fn eroded(
         &self,
@@ -1017,6 +1091,14 @@ impl Planet {
             globe: d.globe,
             places: &self.places,
             dry,
+            dry_at: &|at| {
+                let n = Vec3::from(at) / d.radius_m;
+                let plain_k = self.natural_k(n);
+                Self::worn(
+                    plain_k,
+                    self.natural_rain(n, self.warp(n)) - Globe::need(plain_k),
+                )
+            },
             // The plain at another place. Only rivers look away from here.
             plain: &|at| {
                 let n = Vec3::from(at) / d.radius_m;
@@ -1045,21 +1127,12 @@ impl Planet {
             Some(_) => {
                 // How the coast falls as a whole, not this side of a dune or the
                 // floor of this valley.
-                let fall = if s.reaches(height) {
-                    let here = (land.plain)(field);
-                    let away = if n.z.abs() < 0.9 {
-                        Vec3::z()
-                    } else {
-                        Vec3::x()
-                    };
-                    let e = n.cross(&away).normalize();
-                    let u = n.cross(&e);
-                    let rise = |t: Vec3| (land.plain)(((n * d.radius_m) + t * 400.).into()) - here;
-                    rise(e).hypot(rise(u)) / 400.
+                let lie = if s.reaches(height) {
+                    self.lie(&land, memo, n * d.radius_m, spacing)
                 } else {
-                    1.
+                    Lie::default()
                 };
-                s.carve(d.seed, field, height, fall)
+                s.carve(d.seed, field, height, lie)
             }
             None => s.wear(d.seed, field, height),
         });
@@ -1312,7 +1385,7 @@ impl Planet {
                         // A cold place set by hand gets snow, not a sheet of ice.
                         Globe::sheet(self.natural_k(n)),
                         // Frost breaks rock and fills the valleys of cold land.
-                        (1. - fade((rain - need + 0.2) / 0.2)) * fade((plain_k - 277.) / 8.),
+                        Self::worn(plain_k, rain - need),
                     ]
                 }
                 None => [open, 1., 0., 0., 0., 0.],
@@ -1837,6 +1910,7 @@ mod tests {
             places: &Places::default(),
             plain: &|_| 0.,
             dry: 0.,
+            dry_at: &|_| 0.,
         };
         // A long walk over new land fills a memo past its limit.
         let mut heavy = 0;
