@@ -1,0 +1,17 @@
+import type { Works } from '../../port/kit'
+import type { PortTheme } from '../../berths/reserve'
+import { drawing, hands } from './section'
+import { road } from './road'
+import { gallery } from './gallery'
+
+/** A 64 m continuous viaduct. +X follows the centreline, the surveyed
+ * roadway or standalone rail head is Y=0. Modes 1, 2 and 3 respectively
+ * carry a trunk, a trunk over a metro and the two-lane service road.
+ * Mode 4 places only the same metro gallery on the upper datum. */
+export function interline(g: Works, theme: PortTheme, detail: number, mode: number) {
+  for (const hand of hands) {
+    const d = drawing(g, theme, detail, hand)
+    if (mode !== 4) road(g, d, mode === 3, mode === 2)
+    if (mode === 2 || mode === 4) gallery(d, mode === 2)
+  }
+}
