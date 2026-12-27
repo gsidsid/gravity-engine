@@ -37,6 +37,31 @@ const outlets: Booth[][] = [
   ],
 ]
 
+// Three seven-segment digits sit under the lip of the weighing tray. The
+// scale faces down the market street, so the units run toward negative X.
+const segments = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]
+function readout(d: Hall, x: number, y: number, z: number, bay: number) {
+  const { t } = d
+  t.face(vertical(x, y, z, 0.902, 0.318), dark, back)
+  const led = (u: number, v: number, w: number, h: number) =>
+    t.face(vertical(x + u, y + v, z - 0.009, w, h), menu, back)
+  const weight = [136, 85, 207, 162, 74, 128][bay % 6]
+  for (const [i, divisor] of [100, 10, 1].entries()) {
+    const mask = segments[Math.floor(weight / divisor) % 10]
+    const a = i === 0 ? 0.328 : i === 1 ? 0.109 : -0.057
+    if (mask & 1) led(a, 0.102, 0.102, 0.017)
+    if (mask & 2) led(a - 0.053, 0.051, 0.017, 0.074)
+    if (mask & 4) led(a - 0.053, -0.051, 0.017, 0.074)
+    if (mask & 8) led(a, -0.102, 0.102, 0.017)
+    if (mask & 16) led(a + 0.053, -0.051, 0.017, 0.074)
+    if (mask & 32) led(a + 0.053, 0.051, 0.017, 0.074)
+    if (mask & 64) led(a, 0, 0.102, 0.017)
+  }
+  led(0.222, -0.098, 0.022, 0.022)
+  d.name('KG', x - 0.293, y - 0.051, z - 0.009, 0.211, 0.128, paper)
+  t.face(vertical(x - 0.292, y + 0.079, z - 0.009, 0.193, 0.024), warm, back)
+}
+
 // Cabinets, drawers and a weighing counter seen between the columns.
 function counter(d: Hall, x: number, z: number, w: number, color: Coating, bay: number) {
   const { g, p, box, t, kind } = d
@@ -70,14 +95,15 @@ function counter(d: Hall, x: number, z: number, w: number, color: Coating, bay: 
       [q, y + 0.217, z - 0.243],
       [q, y + 0.398, z - 0.243],
       0.137,
-      5,
+      10,
       0.109,
     )
   }
   const u = x + w * 0.235
   box(p.dark, u, y + 0.339, z + 0.331, w * 0.337, 0.537, 0.109)
-  g.sheet(tile.workshop, 0xcdad82, vertical(u, y + 0.364, z + 0.263, w * 0.327, 0.414), back)
+  readout(d, u, y + 0.339, z + 0.268, bay)
   box(d.stone, u, y + 0.622, z + 0.134, w * 0.356, 0.077, 0.552)
+  box(zinc, u, y + 0.671, z - 0.122, w * 0.356 - 0.023, 0.052, 0.031)
 }
 
 function stall(d: Hall, [x, w, z, h, words, color]: Booth, index: number) {
@@ -158,9 +184,9 @@ function stall(d: Hall, [x, w, z, h, words, color]: Booth, index: number) {
       }
     }
     const c = face(q, 0.482)
-    t.pipe(dark, c, lift(c, -0.437), 0.017, 4)
-    t.pipe(copper, lift(c, -0.316), lift(c, -0.511), 0.078, 6, 0.293)
-    t.pipe(warm, lift(c, -0.503), lift(c, -0.551), 0.222, 6, 0.191)
+    t.pipe(dark, c, lift(c, -0.437), 0.017, 8)
+    t.pipe(copper, lift(c, -0.316), lift(c, -0.511), 0.078, 12, 0.293)
+    t.pipe(warm, lift(c, -0.503), lift(c, -0.551), 0.222, 12, 0.191)
     if (j === 0) g.lamp(lift(c, -0.61), warm[0], 1.19, -1)
   }
 }

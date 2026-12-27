@@ -68,7 +68,7 @@ function arch(b: Vault, f: Basis, x: number, y: number, r: number) {
   t.face([head(0, front), head(n, front), head(n, back), head(0, back)], b.deck, Y)
   gallery(b, f, x, -82.3, 15, 2 * r - 1.8, 8.7, tile.glazing)
   gallery(b, f, x, -68.7, 15, 2 * r - 1.82, 5.68, tile.offices)
-  gallery(b, f, x, -94.26, 15, 2 * r - 1.44, 10.4, tile.workshop)
+  gallery(b, f, x, -94.26, 15, 2 * r - 1.44, 10.4, x < 0 ? tile.shutter : tile.vent)
   if (!fine) return
   f.box(p.frame, x, -75.21, 16.24, 2 * r - 0.34, 1.29, 3.28, 0.18)
   f.box(b.warm, x, -75.84, 17.47, 2 * r - 2.2, 0.14, 0.39)

@@ -1,7 +1,7 @@
 import { tile } from '../../port/kit'
 import { label, legend } from '../../port/legends'
 import { type V, X, Y, Z } from '../../vessel/geometry'
-import { both, hall, battered, ribbon, type Site } from './frame'
+import { both, hall, battered, ribbon, serviceBay, type Site } from './frame'
 import { crane, stage, lettering, lock, bridge } from './rigging'
 import { intake } from './inlets'
 
@@ -236,11 +236,19 @@ export function sluice(b: Site) {
     0.62,
   )
   lock(b, -68, 44, 14.16, 12)
+  // Wall equipment fits between the 12 m frame centres on both tracks.
+  // Put the signal boxes at opposite ends for the two running directions.
+  for (const s of both) {
+    const x = s < 0 ? -47 : 43
+    for (const z of [-25, -13, -1, 11, 23]) {
+      const watch = z === 24 * s - 1 || z === -1
+      serviceBay(b, watch ? 'signal' : 'relay', [x, 5, z - 5.34 * s], [x, 5, z + 5.34 * s], 7, 0.9)
+    }
+  }
   if (!fine) return
   lettering(b, 'FREIGHT', -4, 26, 64, 13.83, 2.41)
   for (const s of both) {
     const x = s < 0 ? -47 : 43
-    ribbon(b, tile.workshop, [x, 5, -s * 31], [x, 5, s * 36], 7, 0.9)
     for (const z of [-43, -31, -19, -7, 5, 17, 29, 41]) {
       const c = x - s * 1.7
       t.box(p.frame, [c, 8.56, z], [4.37, 17.1, 1.08], 0.18)

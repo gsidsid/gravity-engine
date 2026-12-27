@@ -1,6 +1,6 @@
 import { tile } from '../../port/kit'
 import { type V, X, Y, Z } from '../../vessel/geometry'
-import { type Site, both, hall, ribbon } from '../valley/frame'
+import { type Site, both, hall, ribbon, serviceBay } from '../valley/frame'
 import { intake } from '../valley/inlets'
 import { cast, feed, girder, lookout, panes, stage } from './casting'
 import { receiving } from './door'
@@ -126,7 +126,7 @@ export function throat(b: Site) {
   chiller(b, -70.21, 44)
   manifold(b, -61, -25, 1.56, 44)
   manifold(b, 38, 64, 1.56, 44)
-  ribbon(b, tile.workshop, [65, 1.17, 44], [76, 1.17, 44], 5.27, 1.38)
+  serviceBay(b, 'filter', [65, 1.17, 44], [76, 1.17, 44], 5.27, 1.38)
   for (const s of both) {
     for (const x of [36, 54]) intake(b, x * s, 4, 44, 12.47, 7.57)
     const [a, c] = s > 0 ? [29, 69] : [-69, -29]

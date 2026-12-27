@@ -1,7 +1,7 @@
 import { tile } from '../../port/kit'
 import { label, legend } from '../../port/legends'
 import { X, Y, Z } from '../../vessel/geometry'
-import { both, hall, ribbon, type Site } from '../valley/frame'
+import { both, hall, ribbon, serviceBay, type Site } from '../valley/frame'
 import { cast, lookout, panes, stage } from './casting'
 import { office } from './offices'
 import { chiller, manifold } from './works'
@@ -45,13 +45,18 @@ export function rigging(b: Site) {
   )
   chiller(b, 26.13, 39)
   manifold(b, 35, 93, 7.77, 39)
-  ribbon(b, tile.workshop, [34.82, 1.07, 39], [66.34, 1.07, 39], 5.63, 1.25, 10.44)
+  // Fit between the four skid foundations and below the overhang lights.
+  const bearings = [35.61, 45.16, 55.13, 65.38]
+  for (let i = 1; i < bearings.length; i++) {
+    const a = bearings[i - 1] + 0.594, c = bearings[i] - 0.594
+    serviceBay(b, i === 2 ? 'rigging' : 'relay', [a, 1.07, 39], [c, 1.07, 39], 5.17, 1.25)
+  }
   ribbon(b, tile.shutter, [69.69, 0.11, 39], [81.53, 0.11, 39], 6.09, 1.22)
   t.box(p.trim, [75.6, 6.42, 40.11], [13.71, 0.51, 3.42])
   t.box(b.signal, [75.6, 6.31, 41.79], [9.11, 0.12, 0.22])
   chiller(b, 91.08, 39)
   const offset = dry ? 4.67 : ice ? 2.68 : 3.22
-  for (const x of [35.61, 45.16, 55.13, 65.38]) {
+  for (const x of bearings) {
     t.beam(b.zinc, [x, 0.36, 39.28], [x, 7.12, 39 + offset], 0.64, 0.53)
     t.box(b.retaining, [x, 0.57, 39.41], [1.08, 1.11, 1.59], fine ? 0.16 : 0)
   }
