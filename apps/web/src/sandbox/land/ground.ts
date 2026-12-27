@@ -579,18 +579,19 @@ void main(){
   vec3 lain=vec3(0.);
   if(supply>.02&&worn<=0.)lain=lying(supply,kept+1.1*trough,lee,broken,mix(grade,ledge,.6),relief*mix(.22,.5,bare),soft,firm);
   // Deep snow and bare walls hide everything that lies or grows on the soil. It
-  // is dear to work out, so they come first. Neither may let any of it through.
-  bool hidden=lain.x>=1.&&lain.y>=.3&&(biome.z<271.||marshy<=.5);
+  // is dear to work out, so they come first. Neither may let any of it through:
+  // not a pond in the trough of a crack, nor a shore, which shines when it is wet.
+  bool hidden=lain.x>=1.&&lain.y>=.3&&(marshy<=.5||biome.z<271.&&trough<.01);
 #ifdef GLOBE
-  bool plain=fired.x<=.02;
+  hidden=hidden||rock>=1.&&grade>.4&&fired.x<=.02;
 #else
-  bool plain=true;
+  hidden=hidden||rock>=1.&&grade>.4;
 #endif
 #ifdef SHORE
   float rise=p.y-SHORE;
-  plain=plain&&rise>14.;
+  hidden=hidden&&rise>14.;
 #endif
-  hidden=(hidden||rock>=1.&&grade>.4&&plain)&&pooled<=-.45;
+  hidden=hidden&&pooled<=-.45;
   // What lies on the soil: how much of each, and what it does to the light.
   vec3 ground=stone,matted=vec3(1.);
   vec4 brush=vec4(0.);
@@ -964,7 +965,8 @@ void main(){
   }
   }
   if(supply>.02){
-    if(!hidden&&worn>0.){
+    // Turf and ponds are known only now.
+    if(worn>0.||pond>0.){
       worn=sat(living)*(1.-smoothstep(.25,.6,supply))*(1.-smoothstep(.05,.3,footing));
       if(worn>0.)broken=mix(broken,.2*(broad.w-.5)+.42*swell(p.xz/3.1+5.3).x+.2*swell(oblique*p.xz/.83+1.9).x+.05*swell(p.xz/.21).x,worn);
       lain=lying(supply,kept+1.1*trough,lee,broken,mix(grade,ledge,.6),relief*mix(.22*(1.-worn),.5,bare),soft,firm);
