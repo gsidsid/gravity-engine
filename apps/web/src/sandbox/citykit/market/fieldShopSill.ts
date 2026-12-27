@@ -26,9 +26,9 @@ function threshold(b:Bench){
     // Cast end stops engage the sole behind the gutter. The tall indexing
     // block at the back transfers the side frame's load into the shoe.
     g.box(blueing,[x,.062,1.698],[.286,.119,.516],.019)
-    g.box(m.frame,[x,.167,1.573],[.239,.163,.27],.023)
-    web(b,m.trim,x,.163,.024,[[.237,1.572],[.237,1.672],[.106,1.803],[.106,1.89]])
-    bolt(b,[x,.249,1.629],.047,Y)
+    g.box(m.frame,[x,.1705,1.573],[.239,.159,.27],.023)
+    web(b,m.trim,x,.163,.024,[[.249,1.572],[.249,1.672],[.118,1.803],[.118,1.89]])
+    bolt(b,[x,.261,1.629],.047,Y)
     g.box(m.accent,[x,.081,1.951],[.15,.029,.019],.005)
     if(fine)scuffs(b,[x-.066,.081,1.9605],X,Z,.114,.009,143,steel)
   }
@@ -82,7 +82,7 @@ function exchanger(b:Bench){
   tube(brass,[[1.137,.319,1.078],[1.137,.319,1.164],[1.137,.184,1.164],[1.32,.184,1.164],[1.32,.096,1.164]],.022,.047)
   if(fine){
     for(const x of [.164,.926])g.box(steel,[x,.392,1.115],[.021,.273,.024],.005)
-    for(const x of [.204,1.168])bolt(b,[x,.204,1.105],.027,Y)
+    for(const x of [.204,1.168])bolt(b,[x,.233,1.105],.027,Y)
   }
 }
 

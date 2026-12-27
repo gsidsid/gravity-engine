@@ -48,11 +48,11 @@ export function componentLight(b:Bench){
 export function soakLight(b:Bench){
   const {g,w,m,fine}=b
   const x=-1.494
-  const rim:Point[]=[[x-.759,1.729],[x-.759,1.854],[x-.331,2.282],
-    [x+.331,2.282],[x+.759,1.854],[x+.759,1.729]]
-  arch(b,m.inlay,rim,.954,.157,.301)
-  arch(b,m.panel,rim,1.116,.119,.064)
-  arch(b,iron,rim,1.147,.076,.024)
+  const rim=(end:number):Point[]=>[[x-.759,end],[x-.759,1.854],[x-.331,2.282],
+    [x+.331,2.282],[x+.759,1.854],[x+.759,end]]
+  arch(b,m.inlay,rim(1.729),.954,.157,.301)
+  arch(b,m.panel,rim(1.746),1.116,.119,.064)
+  arch(b,iron,rim(1.762),1.147,.076,.024)
   for(const s of sides){
     const u=x+s*.233
     g.box(m.frame,[u,2.526,.929],[.127,.503,.168],.023)
