@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Scene } from '@babylonjs/core/scene.js'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
+import { finish } from '../src/sandbox/view/slices.ts'
+
+const hook = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
+      if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name))
+        name += existsSync(new URL(name + '.ts', context.parentURL)) ? '.ts' : '/index.ts'
+    }
+    return next(name, context)
+  },
+})
+const { Works } = await import('../src/sandbox/port/kit.ts')
+const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
+const { drawStreet } = await import('../src/sandbox/view/streetModels.ts')
+const { paving } = await import('../src/sandbox/urban/pavement/courts.ts')
+const { Streets } = await import('../src/sandbox/urban/batches.ts')
+const { drawSection } = await import('../src/sandbox/urban/admiralty/drawing.ts')
+const original = globalThis.self
+const worker = globalThis.self = {}
+try { await import('../src/sandbox/view/streetModels.worker.ts') } finally {
+  if (original === undefined) delete globalThis.self
+  else globalThis.self = original
+  hook.deregister()
+}
+
+const wall = { theme: 'ice', family: 155, variant: 0, level: 1 }
+const court = ['alpine', 158, 92, 21, false, 1, [{ x: 62, z: 42, u: 27, v: 18 }], 7]
+
+test('one live worker reproduces ordered facades, surveyed paving and terminal elevations', t => {
+  const old = globalThis.self
+  globalThis.self = worker
+  t.after(() => { if (old === undefined) delete globalThis.self; else globalThis.self = old })
+  let received
+  worker.postMessage = (part, options) => { received = structuredClone(part, options) }
+  for (const order of [wall, { paving: court }, { section: 'bearings', level: 1, theme: 'ice', rise: 173 }]) {
+    received = undefined
+    worker.onmessage({ data: structuredClone(order) })
+    const g = new Works()
+    if (order.paving) paving(g, ...order.paving)
+    else if (order.section) finish(drawSection(g, order))
+    else drawStreet(g, order)
+    assert.deepEqual(received, finish(prepareWorks(g, false, true)))
+  }
+})
+
+test('a turn cancels an unneeded worker, and root disposal releases an unclaimed drawing', t => {
+  const before = globalThis.Worker, requests = []
+  globalThis.Worker = class {
+    postMessage(order) { requests.push({ order, reply: this.onmessage, worker: this }) }
+    terminate() { this.closed = true }
+  }
+  const engine = new NullEngine(), scene = new Scene(engine)
+  scene.activeCamera = new FreeCamera('flight', Vector3.Zero(), scene)
+  const root = new TransformNode('capital', scene)
+  const streets = new Streets(root, { material: new StandardMaterial('port', scene) })
+  t.after(() => {
+    scene.dispose()
+    engine.dispose()
+    if (before === undefined) delete globalThis.Worker
+    else globalThis.Worker = before
+  })
+  const local = () => assert.fail('unexpected foreground draw')
+  const first = streets.part('first', local), second = streets.part('second', local, true)
+  first.street = wall
+  second.court = court
+  function visit(x, part) {
+    assert(streets.begin({ x, y: 0, z: 0 }))
+    assert.equal(streets.request(part, 100), false)
+    streets.end()
+    streets.stream()
+  }
+  visit(0, first)
+  visit(18, first)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].order, wall)
+  visit(5000, second)
+  assert.equal(requests[0].worker.closed, true)
+  assert.equal(requests[1].order.paving, court)
+  requests[0].reply({ data: 'stale' })
+  streets.stream()
+  assert.equal(first.mesh, undefined)
+  assert.equal(second.mesh, undefined)
+  requests[1].reply({ data: 'pending install' })
+  root.dispose()
+  assert.equal(requests[1].worker.closed, true)
+  assert.equal(requests[1].worker.onmessage, null)
+  assert.equal(streets.pending, undefined)
+})

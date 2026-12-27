@@ -5,7 +5,7 @@ import { StreetQueue } from '../view/streetQueue'
 import { takeWalls, type Drawing as StaticDrawing } from '../view/streetWarm'
 import { streetMotion } from '../view/citySight'
 import type { Drawing } from './admiralty/drawing'
-import { Workshop } from './admiralty/workshop'
+import { Workshop, type Court } from './admiralty/workshop'
 import { shellBaked } from '../vessel/upload'
 import { advance, patient } from '../view/slices'
 import type {Daylight} from './daylight'
@@ -29,6 +29,7 @@ export type Prototype = {
   make:Model
   drawing?:Drawing
   street?:StreetModel
+  court?:Court
   bounds?:Bounds
   lightPlacements?:{stakes:Float32Array;offsets:number[]}
   early?:StaticDrawing
@@ -119,7 +120,10 @@ export class Streets {
     this.entry=entry
     this.daylight=sky
     this.root=root
-    root.onDisposeObservable.addOnce(()=>this.terminal.dispose())
+    root.onDisposeObservable.addOnce(()=>{
+      this.cancel()
+      this.terminal.dispose()
+    })
     // A partial WebGL update does not keep a recoverable copy in Babylon's
     // vertex buffer. The complete matrix arrays still live on the survey.
     const restored=root.getScene().getEngine().onContextRestoredObservable
@@ -153,7 +157,10 @@ export class Streets {
   }
   *load(model:Prototype,prepared?:Works,assembly?:Prepared){
     if(model.mesh)return
-    const built=assembly??(!prepared&&model.drawing?yield* this.terminal.build(model.drawing):undefined)
+    // Startup has its own ordered stock queue. The single close-up worker
+    // also handles walls and individual courts requested during flight.
+    const order=model.drawing??(this.loading===model?model.street??(model.court&&{paving:model.court}):undefined)
+    const built=assembly??(!prepared&&order?yield* this.terminal.build(order):undefined)
     if(this.root.isDisposed())return
     const name='Urban • '+model.key
     const part=built??(yield* prepareWorks(prepared??(yield* this.shape(model))))
@@ -444,10 +451,18 @@ export class Streets {
   }
   private loading?:Prototype
   private pending?:Generator<void|'wait',void,void>
+  private cancel(){
+    this.pending?.return()
+    this.loading=undefined
+    this.pending=undefined
+  }
   /** Generation itself yields between the same small steps used by port
    * fabrication. No high-resolution model for an unseen street is built. */
   stream(){
     const start=performance.now()
+    // A new survey did not request the active drawing. Release its
+    // worker and any unconsumed reply before starting the next one.
+    if(this.terminal.active&&this.loading?.used!==this.tick)this.cancel()
     while(performance.now()-start<2.1){
       if(!this.pending){
         const p=this.backlog.pop()

@@ -224,7 +224,8 @@ export function levels(streets:Streets,city:Capital,theme:PortTheme,blocks:Float
    if(distance<965&&eye.y>y-38){
      // Contact shade and approaches now belong to specific street
      // addresses. The reusable surveyed avenue stays until this is ready.
-     const top=streets.part('paving '+i,g=>paving(g,theme,u,v,mask,plaza,type,footprints(city,w),w[11]),true)
+     const top=streets.part('paving '+i,g=>paving(g,...top.court!),true)
+     top.court??=[theme,u,v,mask,plaza,type,footprints(city,w),w[11]]
      if(streets.request(top,distance)){
        streets.stand(top,x,y,z,c,s)
        covered=true
