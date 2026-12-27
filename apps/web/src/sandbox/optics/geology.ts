@@ -3,6 +3,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { streets } from '../districts/streets'
 import { air, front, lighting } from '../land/atmosphere'
 import { traceDuff } from '../land/duff'
+import { detailGLSL } from '../view/detail'
 import { fragmentSource as surveyedGround, vertexSource as surveyedVertex } from '../land/slopes'
 
 // In the camera-only ridge mesh w-1 holds the height of the relief
@@ -31,7 +32,7 @@ void main(){
 // Sample folded rock and drainage charts at the survey scale. Use
 // rotated patches where repeated texels are visible on a mountainside,
 // retain the measured leaf bed and its shadows at walking distance.
-const field = air + traceDuff + streets + front + `
+const field = air + detailGLSL + traceDuff + streets + front + `
 varying vec3 landPoint,side,eye;
 varying vec4 biome,green,dry;
 uniform sampler2D relief,cover,shadows,reliefNormal;
@@ -271,10 +272,10 @@ void main(){
   forestLight(p.xz,v,n,range,live,snow,.094*(bed.ag-.5),diffuse,slope,soilLight);
   diffuse*=hummocks(p.xz,v,n,range,live,slope,soilLight);
 #endif
-  vec2 grove=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5,smoothstep(390.,2400.,range)).rg);
-  grove*=1.-smoothstep(.45,.5,max(abs(p.x-extent.x),abs(p.z-extent.y))/extent.z);
-  vec2 roots=texture2D(shadows,(p.xz-focus.xy)/focus.z+.5).rg*focus.w;
-  roots*=1.-smoothstep(27.,48.,range);
+  vec4 under=texture2D(cover,(p.xz-extent.xy)/extent.z+.5,smoothstep(390.,2400.,range));
+  float inside=1.-smoothstep(.45,.5,max(abs(p.x-extent.x),abs(p.z-extent.y))/extent.z);
+  vec2 grove=inside*crownShade(p.xz,under.rg);
+  vec2 roots=rootShade(shadows,focus,p.xz,range,inside*under.a);
   float leaf=sat(grove.r+grove.g*.69)*(1.-smoothstep(1380.,4120.,range))*(1.-.82*smoothstep(.04,.26,grade));
   float beam=illumination.r*daylight*(1.-.91*leaf)*(1.-.92*roots.x)*soilLight.x;
   float ao=illumination.g*(1.-.47*leaf)*(1.-.58*roots.g)*soilLight.y;

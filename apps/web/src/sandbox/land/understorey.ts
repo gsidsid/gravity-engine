@@ -166,19 +166,21 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
     cache = next
     // Wood fibres grow from the very same trunk records, including species,
     // heading and scale, not a second estimate of the forest distribution.
-    if (close)
-      for (const p of groves) {
-        if (Math.abs(p.x - x) > 274 || Math.abs(p.z - z) > 274) continue
-        const trees = p.trees
-        for (let i = 0; i < trees.length; i += 8) {
-          if (!rooted(trees[i + 7])) continue
-          const a = trees[i] - x,
-            b = trees[i + 2] - z,
-            c = trees[i + 1] - y
-          if (a * a + b * b + c * c > 43 * 43 || a * ax + b * az < -11) continue
-          for (let q = i; q < i + 8; q++) roots.push(trees[q])
-        }
+    // Keep the contacts on every side, even when only a turning camera
+    // brings the trunk itself into view. The field blends to the wider
+    // canopy map before this ring ends.
+    const footprint = (0.5 * maskExtent + 8) ** 2
+    for (const p of groves) {
+      if (Math.abs(p.x - x) > 274 || Math.abs(p.z - z) > 274) continue
+      const trees = p.trees
+      for (let i = 0; i < trees.length; i += 8) {
+        if (!rooted(trees[i + 7])) continue
+        const a = trees[i] - x,
+          b = trees[i + 2] - z
+        if (a * a + b * b > footprint) continue
+        for (let q = i; q < i + 8; q++) roots.push(trees[q])
       }
+    }
     return { near, far, bracken, debris, roots, heath, shoots }
   }
 }

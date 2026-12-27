@@ -35,7 +35,7 @@ import { airflowOf, airUniforms } from '../particles/airflow'
 import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
 import { advance, finish } from '../view/slices'
-import { grain, seen as outputLens } from '../view/detail'
+import { follow, grain, seen as outputLens } from '../view/detail'
 import type { refine } from './detail'
 import { alive, elevation as heightOf, floored, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
@@ -268,14 +268,14 @@ export function* stands(
         ...(traits ? ['trait'] : []),
         ...(normals ? ['treeNormal'] : []),
       ],
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own ? ['detailGrain', 'plantFrame', ...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own || index >= 9 ? ['detailGrain'] : []), ...(own ? ['plantFrame', ...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
       samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots'] : lively ? ['crownTone', 'crownShape'] : [])],
     })
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
     if (own) painted = { mesh, mat }
     if (airy) windy.push(mat)
     if (snowed) dusted.push(mat)
-    if (index >= 9) mat.setTexture('shadows', shadows).setVector4('focus', focus)
+    if (index >= 9) follow(mat).setTexture('shadows', shadows).setVector4('focus', focus)
     mat.setTexture('shoots', shoots).setTexture('cover', cover).setVector3('extent', sheet)
     mat
       .setFloat('layer', index === 7 || index === 8 ? 3 : index)

@@ -4,6 +4,9 @@ import { urbanClearance } from '../simulation/sites.ts'
 import { advance, finish } from '../view/slices.ts'
 import { grid } from './field.ts'
 import { combine, prepare, survey, sow } from './sowing.ts'
+import { castCrowns } from './scatter.ts'
+import { maskSize, maskExtent } from './groundcover.ts'
+import { floorContacts, thickets } from './understorey.ts'
 
 function grove() {
   const axis = Float64Array.from({ length: 11 }, (_, i) => (i - 5) * 160)
@@ -27,6 +30,33 @@ test('reordered workers produce the same tree identities, heights and initial su
   assert.deepEqual(result.patches, reference.patches)
   assert.ok(Buffer.from(result.shade.buffer).equals(Buffer.from(reference.shade.buffer)))
   assert.ok(reference.shade.some((value, i) => value && i % 4 === 0))
+  assert.ok(reference.shade.some((value, i) => value && i % 4 === 3), 'trunk contact survives worker assembly')
+  castCrowns(result.patches, result.shade, result.size, 0.6, 0.72, -0.3, request.data.at)
+  for (let k = 3; k < result.shade.length; k += 4)
+    if (result.shade[k] !== reference.shade[k]) assert.fail('a new sun direction moved a tree foot')
+})
+
+test('turning, rising and crossing a planting cell leave contact at the same trunk', () => {
+  const { data } = grove()
+  const trees = Float32Array.of(-20, 120, 3, 9, 0, 0, 0.324, 1, 33, 120, -18, 11, 0, 0, 0.2, 2)
+  const under = thickets(data, [{ x: 0, z: 0, trees }])
+  const map = (x, y, angle) => {
+    const { roots } = finish(under(x, y, 0, angle, false))
+    assert.deepEqual(roots, [...trees])
+    const field = new Uint8Array(maskSize * maskSize * 2)
+    const floor = { near: [], far: [], bracken: [], roots, debris: [], heath: [], shoots: [] }
+    finish(floorContacts(field, floor, x, 0, { x: 0.3, y: 0.75, z: 0.1 }))
+    return field
+  }
+  const forward = map(0, 122, 0), behind = map(0, 185, 13)
+  assert.ok(forward.some((v) => v > 180))
+  assert.deepEqual(behind, forward)
+  const next = map(8, 180, null), shift = 8 * maskSize / maskExtent
+  assert.equal(shift, 48)
+  for (let j = 0; j < maskSize; j++) {
+    const start = 2 * maskSize * j, end = start + 2 * (maskSize - shift)
+    assert.deepEqual(next.subarray(start, end), forward.subarray(start + shift * 2, end + shift * 2))
+  }
 })
 
 test('local capital keeps wards and connecting structures spanning the ground survey', () => {

@@ -1,4 +1,7 @@
 import { clamp, lattice, random, smooth } from './field.ts'
+import { maskExtent, maskSize } from './groundcover.ts'
+import { fading, grain } from '../view/detail.ts'
+import { forms } from '../view/forms.ts'
 
 // One square of forest litter, measured in metres. Raking light needs the
 // shoulders of a stone, the rolled margin of a leaf and the ridge of a
@@ -119,7 +122,31 @@ export function woodlandSoil(seed: number) {
 // The ray origin is the top of a shallow optical layer. Intersect the
 // measured relief of the litter, then test the direct path to the sun.
 // Nothing in this material displaces the survey or writes invented depth.
-export const traceDuff = `
+export const floorDetail = `
+// Both the normal terrain and its lighting pass use the same optical
+// footprint. The survey preview may precede the first lens binding.
+float floorVisible(float metres,float distanceM){
+  if(detailGrain>0.)return stays(metres,distanceM);
+  return smoothstep(${forms.leaves.forms[0].until.toFixed(1)},${fading.from.toFixed(1)},metres/max(.000001,distanceM*${grain().toFixed(9)}));
+}
+float leafVisible(float distanceM){return floorVisible(.085,distanceM);}
+vec2 rootShade(sampler2D field,vec4 frame,vec2 xz,float distanceM,float broad){
+  vec2 mean_=vec2(.71,.84)*broad;
+  if(frame.w<=0.||frame.z<=0.)return mean_;
+  vec2 uv=(xz-frame.xy)/frame.z;
+  float mix_=frame.w*(1.-smoothstep(.35,.48,length(uv)));
+  mix_*=floorVisible(${(forms.foot.forms[0].until * maskExtent / maskSize).toFixed(8)},distanceM);
+  if(mix_<=0.)return mean_;
+#ifdef WEBGL2
+  float lod=log2(max(1.,distanceM*detailGrain*${(maskSize / maskExtent).toFixed(1)}));
+  vec2 contact=textureLod(field,uv+.5,lod).rg;
+#else
+  vec2 contact=texture2D(field,uv+.5).rg;
+#endif
+  return mix(mean_,contact,mix_);
+}
+`
+export const traceDuff = floorDetail + `
 #ifdef FOREST_FLOOR
 uniform sampler2D litter,loam;
 vec4 readBed(sampler2D field,vec2 uv,vec2 dx,vec2 dy){
@@ -135,7 +162,7 @@ vec4 readBed(sampler2D field,vec2 uv,vec2 dx,vec2 dy){
 // height field, never the high-frequency domain warp as a texture footprint.
 float hummocks(vec2 xz,vec3 eye,vec3 slope,float distanceM,float live,
                 inout vec3 gradient,inout vec3 light){
-  float weight=live*smoothstep(4.,19.,distanceM)*(1.-smoothstep(86.,203.,distanceM));
+  float weight=live*(1.-floorVisible(.068,distanceM))*floorVisible(.92,distanceM);
   vec2 dx=dFdx(xz),dy=dFdy(xz);
   if(weight<.002)return 1.;
   mat2 first=mat2(.932,.362,-.362,.932);
@@ -175,8 +202,8 @@ void forestLight(vec2 xz,vec3 eye,vec3 slope,float distanceM,float woods,float f
   mat2 axis=mat2(.819152,.573576,-.573576,.819152);
   vec2 point=axis*xz/${bedSpan.toFixed(5)}+bend;
   vec2 dx=dFdx(point),dy=dFdy(point);
-  float nearby=1.-smoothstep(8.,34.,distanceM);
-  float weight=woods*(1.-frost)*(1.-smoothstep(8.,77.,distanceM));
+  float nearby=floorVisible(.135,distanceM);
+  float weight=woods*(1.-frost)*floorVisible(.36,distanceM);
   if(weight<.001)return;
   vec2 uv=point;
   const float thickness=${(depthMetres / bedSpan).toFixed(7)};
@@ -209,7 +236,7 @@ void forestLight(vec2 xz,vec3 eye,vec3 slope,float distanceM,float woods,float f
   // The same fallen leaves cannot recur every three metres in a
   // clearing. Cross an unrelated scale and heading as individual leaves
   // approach the pixel footprint. Keep the near traced sample coherent.
-  float transition=smoothstep(2.8,21.,distanceM);
+  float transition=1.-leafVisible(distanceM);
   if(transition>.0){
     mat2 other=mat2(.316,.713,-.713,.316);
     vec2 st=other*point+vec2(.294,.735)+bend.yx*1.23;

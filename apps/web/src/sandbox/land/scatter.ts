@@ -96,7 +96,7 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
   const reach = seat ? (seat.step * (Math.sqrt(seat.heights.length) - 1)) / 2 : Infinity
   const size = 2048,
     shade = new Uint8Array(size * size * 4)
-  const stamp = (x: number, z: number, r: number, channel: number) => {
+  const stamp = (x: number, z: number, r: number, foot: number) => {
     const east = x - midX,
       down = z - midZ
     if (Math.abs(east) > coverExtent * 0.5 || Math.abs(down) > coverExtent * 0.5) return
@@ -106,11 +106,18 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
     // Subpixel footprints contribute proportionally. Without that weighting
     // a 20 cm pebble can leave an eight-metre dark spot on a snowy slope.
     const opacity = Math.min(1, ((r * size) / coverExtent / radius) ** 2)
+    const root = foot * size / coverExtent
+    const rootRadius = Math.max(0.77, root), weight = (root / rootRadius) ** 2
     for (let b = Math.max(0, Math.ceil(p - radius)); b <= Math.min(size - 1, p + radius); b++)
       for (let a = Math.max(0, Math.ceil(q - radius)); a <= Math.min(size - 1, q + radius); a++) {
-        const density = clamp(1 - ((a - q) * (a - q) + (b - p) * (b - p)) / (radius * radius))
-        const k = (b * size + a) * 4 + channel
-        shade[k] = Math.max(shade[k], density * opacity * 255)
+        const distance = (a - q) * (a - q) + (b - p) * (b - p)
+        const density = clamp(1 - distance / (radius * radius))
+        const k = (b * size + a) * 4
+        shade[k + 1] = Math.max(shade[k + 1], density * opacity * 255)
+        // The fourth channel is the mean ground contact of actual trunks.
+        // It survives both a new sun angle and a moving close survey.
+        if (distance < rootRadius * rootRadius && foot > 0)
+          shade[k + 3] = Math.max(shade[k + 3], (1 - distance / (rootRadius * rootRadius)) * weight * 255)
       }
   }
   // Plants are drawn by lot in the metres of the station that owns the land,
@@ -169,7 +176,7 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
         : low
           ? height * Math.max(0.4, spread[species])
           : Math.max(1.73, height * 0.31),
-      1,
+      height >= 3 && (species >= grown ? natives[species].tree : species < 4) ? 0.119 * height : 0,
     )
   }
   const far = Math.min(reach, 6700)
@@ -555,8 +562,8 @@ export function undergrowth(data: LandData, dead = true, grassy = true) {
 
 // Project the trees from their actual root positions. Rasterize a continuous,
 // tapered footprint, so a low sun cannot quantize into a row of dark dots.
-// Four bytes a texel: shade of the sun, crowns overhead, and how high above
-// the ground the sunbeam that would end there is cut off (see `overtopped`).
+// Four bytes a texel: shade of the sun, crowns overhead, how high above
+// the ground the sunbeam is cut off, and the mean shade at the foot.
 export function castCrowns(...input: Parameters<typeof castingCrowns>) {
   finish(castingCrowns(...input))
 }

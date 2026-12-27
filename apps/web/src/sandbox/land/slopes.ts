@@ -1,5 +1,6 @@
 import { streets } from '../districts/streets'
 import { traceDuff } from './duff'
+import { detailGLSL } from '../view/detail'
 import { lighting, air, front } from './atmosphere'
 
 export const vertexSource =
@@ -22,6 +23,7 @@ void main(){
 
 export const fragmentSource =
   air +
+  detailGLSL +
   traceDuff +
   streets +
   `
@@ -84,7 +86,7 @@ vec3 tilt(vec3 p,vec3 w){
   vec2 z=texture2D(reliefNormal,p.xy).rg*2.-1.;
   return vec3(0.,x.y,x.x)*w.x + vec3(y.x,0.,y.y)*w.y + vec3(z,0.)*w.z;
 }
-float floorShade(vec2 p,float range,float grade,float woods,out float mulch){
+float floorShade(vec2 p,float range,float grade,float woods,out float mulch,out float footMean){
   vec2 q=(p-extent.xy)/extent.z+.5;
   float fade=1.-smoothstep(.455,.5,max(abs(q.x-.5),abs(q.y-.5)));
   // These are projected silhouettes. A distant rock must not cast a dark
@@ -92,7 +94,9 @@ float floorShade(vec2 p,float range,float grade,float woods,out float mulch){
   // shadow stretches up a slope, leaving resolved nearby contacts intact.
   float distant=smoothstep(370.,2410.,range);
   float face=smoothstep(.041,.31,grade);
-  vec2 ground=crownShade(p,texture2D(cover,q,distant*(1.03+1.07*face)).rg);
+  vec4 under=texture2D(cover,q,distant*(1.03+1.07*face));
+  vec2 ground=crownShade(p,under.rg);
+  footMean=fade*under.a;
   mulch=fade*ground.g;
   float rocks=1.-smoothstep(840.,3380.,range);
   float trees=1.-smoothstep(2370.,5390.,range);
@@ -351,10 +355,9 @@ void main(){
 #endif
   n=normalize(n+(grad-dot(n,grad)*n)*reliefStrength);
   float direct=max(.0,dot(n,sun));
-  float mulch;
-  float coverLight=floorShade(p.xz,range,grade,biome.w,mulch);
-  vec2 roots=texture2D(shadows,(p.xz-focus.xy)/focus.z+.5).rg*focus.w;
-  roots*=1.-smoothstep(27.,48.,range);
+  float mulch,footMean;
+  float coverLight=floorShade(p.xz,range,grade,biome.w,mulch,footMean);
+  vec2 roots=rootShade(shadows,focus,p.xz,range,footMean);
 #ifdef FOREST_FLOOR
   // Small openings in the woodland canopy admit mottled moving light.
   // Accumulate loose needles and woody fragments below actual crowns.

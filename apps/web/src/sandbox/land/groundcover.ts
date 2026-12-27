@@ -229,8 +229,10 @@ export function nursery(data: LandData, company?: Company) {
   }
 }
 export type Groundcover = { grasses: Float32Array[]; flowers: Float32Array[]; reeds: Float32Array[] }
+// A shift of one 8 m planting cell moves the contact field exactly 48
+// texels. The old fractional shift moved shadows under stationary roots.
 export const maskSize = 768,
-  maskExtent = 130
+  maskExtent = 128
 
 // Receiver mask in world metres for nearby pebbles, seed heads and roots.
 // The two channels preserve direct extinction and contact shade separately.

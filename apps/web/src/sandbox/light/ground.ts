@@ -80,10 +80,17 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     vec3 cover_=low.rgb*weave*turfy*matted;
     // Blades pass light on to each other, see leaf.ts.
     cover_*=1.+.3*rich*leafThin(cover_);
-    if(low.a>0.&&biome.w>.01)cover_=fallen(cover_,p.xz,.9*sat(biome.w)*(.2+.8*smoothstep(.05,.5,shade))*(1.-.5*smoothstep(.5,.9,biome.x)),biome.x,min(coarse,1.6*sqrt(coarse*narrow)));
+    if(low.a>0.&&biome.w>.01){
+      float shed_=.9*sat(biome.w)*(.2+.8*smoothstep(.05,.5,shade))*(1.-.5*smoothstep(.5,.9,biome.x));
+      cover_=fallen(cover_,p.xz,shed_,biome.x,min(coarse,1.6*sqrt(coarse*narrow)),
+        vec3(leafVisible(range),floorVisible(.6,range),floorVisible(2.3,range)));
+      // The mean of the leaf layer still scatters light once individual
+      // blades are smaller than a pixel. Wet leaves are a little smoother.
+      gRough=mix(gRough,mix(.91,.72,sat(climateAir.y)),.62*shed_*low.a);
+    }
     gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
-    gAo=mix(gAo,sat(illumination.g*(1.-.5*shade))*mattedLight.y,low.a);gCrease=mix(gCrease,1.,low.a);
-    gSun=mix(gSun,illumination.r*(1.-.91*flecked)*mattedLight.x,low.a);
+    gAo=mix(gAo,sat(illumination.g*(1.-.5*shade))*(1.-.58*roots.y)*mattedLight.y,low.a);gCrease=mix(gCrease,1.,low.a);
+    gSun=mix(gSun,illumination.r*(1.-.91*flecked)*(1.-.92*roots.x)*mattedLight.x,low.a);
     gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));
   }
 #endif
@@ -101,7 +108,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     // Water is one surface, whatever the ground under it is like.
     gTone=mere.tone;gRough=mere.rough;gCrease=1.;
     gN=normalize(vec3(mere.lean.x,1.,mere.lean.y));
-    gAo=sat(illumination.g*(1.-.92*shade));
+    gAo=sat(illumination.g*(1.-.92*shade)*(1.-.024*woodShade));
     if(mere.raft<.5){
       // Between two leaves the water is as smooth as anywhere.
       lumenSurface(normalize(mat3(world)*gN),gTone,min(gRough,.17),.02,clamp(gSun,0.,1.),.25+.75*gAo,5.,0.);

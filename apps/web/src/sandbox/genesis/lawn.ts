@@ -469,11 +469,11 @@ float upright(vec2 p,vec3 v,float tall,float footprint){
 // What fell from the trees and lies about, each leaf cut as its kind is. Three
 // layers lie over each other. Where a pixel holds several leaves, their mean.
 const int shedKinds[5]=int[5](${['aspen', 'maple', 'oak', 'birch', 'willow'].map((id) => natives.findIndex((s) => s.id === id)).join()});
-vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint){
+vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint,vec3 resolved){
   vec2 q=mat2(.8,.6,-.6,.8)*p;
-  float cover=sat(shed*(.62+.9*tuftNoise(p/.6)+.5*tuftNoise(q/2.3)));
+  float cover=sat(shed*(.62+.9*resolved.y*tuftNoise(p/.6)+.5*resolved.z*tuftNoise(q/2.3)));
   float wet=mix(1.,.5,smoothstep(.3,.85,moist));
-  float seen=1.-smoothstep(.02,.05,footprint);
+  float seen=resolved.x;
   vec3 low=vec3(.075,.045,.028)*wet,high=vec3(.36,.225,.13)*wet;
   vec3 far=mix(below,mix(low,high,.35),cover);
   if(seen<=0.||cover<=0.)return far;

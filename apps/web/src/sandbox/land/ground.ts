@@ -3,6 +3,7 @@ import { crevasseGLSL } from './crevasse'
 import { streets } from '../districts/streets'
 import { chartGLSL } from '../genesis/lawn'
 import { traceDuff } from './duff'
+import { detailGLSL } from '../view/detail'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
@@ -118,6 +119,7 @@ void main(){
 
 export const fragmentSource =
   air +
+  detailGLSL +
   traceDuff +
   streets +
   palette +
@@ -1131,6 +1133,7 @@ void main(){
   ground=mix(ground,mix(soil,gravel*.86,.5),.6*verge);
 #endif
 
+  float woodShade=0.;
   Mere mere=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
   if(pooled>-.45){
     float still=1.-wood.cover,salt=0.;
@@ -1144,6 +1147,11 @@ void main(){
     ground=mix(ground,vec3(.17,.135,.095)*(.8+.4*mid.z+.4*fleck.x),.9*mere.mud);
     ground=mix(ground,mix(vec3(.17,.22,.08),vec3(.33,.36,.15),sat(.5+fleck.x+.6*(fine.z-.5))),.85*mere.mound);
     ground=mix(ground,sqrt(mere.tone)*.8,mere.water);
+    // Mean cover and shade of submerged timber below a pixel. Its
+    // distribution follows the same shallow freshwater belt as the logs.
+    float floodwood=still*(1.-salt)*(1.-snow)*smoothstep(-.36,-.23,pooled)*(1.-smoothstep(.82,1.05,pooled));
+    woodShade=floodwood*smoothstep(276.,282.,biome.z)*sat(biome.w+.3*green.z)*(1.-floorVisible(.68,range));
+    ground=mix(ground,vec3(.21,.18,.12),.017*woodShade);
     grad.xz=mix(grad.xz,grad.xz*.5,mere.mud);
     grad.xz+=mere.lean*mere.mound;
     living*=1.-max(mere.water,.8*mere.mud);
@@ -1152,6 +1160,7 @@ void main(){
 
   // Everything above is the surface. Below is its light.
   vec3 soilLight=vec3(dryLight,0.);
+  soilLight.xy*=1.-vec2(.042,.024)*woodShade;
   float wet=climateAir.y;
 // The chart brings leaves of its own.
 #if defined(FOREST_FLOOR)&&!defined(CHARTED)
@@ -1159,7 +1168,7 @@ void main(){
 #ifdef SHORE
   duff*=1.-sandy;
 #endif
-  if(range<77.)forestLight(p.xz,v,n,range,duff,snow,bend*.4,ground,grad,soilLight);
+  forestLight(p.xz,v,n,range,duff,snow,bend*.4,ground,grad,soilLight);
 #endif
 #ifdef FORWARD_CHART
   // Draw the same plants at subpixel scales. The chart stores linear
@@ -1183,13 +1192,15 @@ void main(){
 
   vec2 g=(p.xz-extent.xy)/extent.z+.5;
   float inside=1.-smoothstep(.455,.5,max(abs(g.x-.5),abs(g.y-.5)));
-  float shade=0.;
+  float shade=0.,footMean=0.;
   if(inside>0.){
-    vec2 c=crownShade(p.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);
+    vec4 under=textureLod(cover,g,log2(1.+range*.0011));
+    vec2 c=crownShade(p.xz,under.rg);
+    footMean=under.a*inside*(1.-wood.cover);
     shade=inside*(1.-smoothstep(2370.,5390.,range))*sat(c.g*.718+c.r)*(1.-.6*smoothstep(.04,.31,grade));
   }
   shade=max(shade*(1.-.7*wood.cover),.86*wood.shade);
-  vec2 roots=range<48.?texture2D(shadows,(p.xz-focus.xy)/focus.z+.5).rg*focus.w*(1.-smoothstep(27.,48.,range)):vec2(0.);
+  vec2 roots=rootShade(shadows,focus,p.xz,range,footMean)*(1.-trodden)*(1.-claimed);
   float direct=max(0.,dot(n,sun));
   float flecked=dapple(p,sun,shade);
   // Far off a pixel holds the lit gaps and the glow between the trunks as well.
