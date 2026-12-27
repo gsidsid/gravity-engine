@@ -271,7 +271,7 @@ export class Pipeline {
       smooth: stage(
         'wavelet',
         smoothShader,
-        [...eye, 'full', 'stride', 'level'],
+        [...eye, 'full', 'stride', 'level', 'frame'],
         ['bounceMap', 'mirrorMap', 'guideMap', 'countMap', 'surfaceBase'],
       ),
       shade: stage(
@@ -1030,6 +1030,7 @@ export class Pipeline {
       effect._bindTexture('countMap', t.past[now].textures![0])
       effect._bindTexture('surfaceBase', this.skin(2))
       effect.setFloat2('full', t.w, t.h)
+      effect.setFloat('frame', this.count)
       effect.setFloat('stride', 1 << level)
       effect.setFloat('level', level)
       this.draw()

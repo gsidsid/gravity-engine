@@ -34,6 +34,15 @@ uniform mat4 siteBefore,shipBefore;
 vec4 before(vec3 p,bool ship){return (ship?shipBefore:siteBefore)*vec4(p,1.);}
 `
 
+// The mirror and its guide belong to the same pixel in a 2x2 square.
+// Looking up the material on a fixed diagonal misses thin shores on turns 2 and 3.
+const pathPixel = String.raw`
+ivec2 pathOffset(float sequence){
+  int k=int(mod(sequence,4.));
+  return k==0?ivec2(0,0):k==1?ivec2(1,1):k==2?ivec2(1,0):ivec2(0,1);
+}
+`
+
 export const traceShader =
   head +
   `layout(location=0) out vec4 bounce;
@@ -47,6 +56,7 @@ layout(location=2) out vec4 guide;` +
   shelter +
   sunLookup +
   reproject +
+  pathPixel +
   String.raw`
 uniform sampler2D bouncePast,guidePast;
 uniform float sparing,kindled,shown;
@@ -151,9 +161,7 @@ vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
 }
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
-  int turnIndex=int(mod(frame,4.));
-  ivec2 o=turnIndex==0?ivec2(0,0):turnIndex==1?ivec2(1,1):turnIndex==2?ivec2(1,0):ivec2(0,1);
-  ivec2 q=min(p*2+o,ivec2(full)-1);
+  ivec2 q=min(p*2+pathOffset(frame),ivec2(full)-1);
   traceStatic=commissioned(vec2(q));
   roofPresent=traceStatic;
   float z=texelFetch(depthMap,q,0).r;
@@ -240,6 +248,7 @@ layout(location=1) out vec4 mirror;
 layout(location=2) out vec4 guide;` +
   camera +
   reproject +
+  pathPixel +
   String.raw`
 uniform sampler2D bounceNow,mirrorNow,guideNow,bouncePast,mirrorPast,guidePast,surfaceBase;
 uniform vec2 full;
@@ -251,8 +260,7 @@ void main(){
   guide=g;bounce=vec4(b.rgb,1.);mirror=m;
   if(g.z==0.)return;
   vec4 lentB=vec4(0.),lentM=vec4(0.);
-  int k=int(mod(frame,4.));
-  ivec2 o=k==0?ivec2(0,0):k==1?ivec2(1,1):k==2?ivec2(1,0):ivec2(0,1);
+  ivec2 o=pathOffset(frame);
   ivec2 q=min(p*2+o,ivec2(full)-1);
   float rough=texelFetch(surfaceBase,q,0).a;
   vec3 P=worldAt((vec2(q)+.5)/full,abs(g.z)),N=octDecode(g.xy);
@@ -316,10 +324,11 @@ export const smoothShader =
   `layout(location=0) out vec4 bounce;
 layout(location=1) out vec4 mirror;` +
   camera +
+  pathPixel +
   String.raw`
 uniform sampler2D bounceMap,mirrorMap,guideMap,countMap,surfaceBase;
 uniform vec2 full;
-uniform float stride,level;
+uniform float stride,level,frame;
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(guideMap,0);
@@ -330,7 +339,8 @@ void main(){
   if(g.z==0.)return;
   float count=texelFetch(countMap,p,0).a;
   vec3 N=octDecode(g.xy);
-  float depth=abs(g.z),rough=texelFetch(surfaceBase,min(p*2,ivec2(full)-1),0).a;
+  ivec2 o=pathOffset(frame);
+  float depth=abs(g.z),rough=texelFetch(surfaceBase,min(p*2+o,ivec2(full)-1),0).a;
   float pixel=depth*lens.y*4./full.y;
   float l=lum(b.rgb),loose=mix(4.,1.1,min(1.,count/24.));
   vec4 sb=b*.14,sm=m*.14;float wb=.14,ws=.14,wm=.14,sun=b.a*.14;
@@ -361,7 +371,7 @@ void main(){
     // What a dull surface beside smooth water or metal sends back is not what
     // the smooth one mirrors. It would shine as a pale rim around it.
     if(rough<.3&&v>0.){
-      float other=max(texelFetch(surfaceBase,min(t*2,ivec2(full)-1),0).a,texelFetch(surfaceBase,min(t*2+1,ivec2(full)-1),0).a);
+      float other=texelFetch(surfaceBase,min(t*2+o,ivec2(full)-1),0).a;
       v*=1.-smoothstep(.1,.3,other-rough);
     }
     sm+=r*v;wm+=v;
