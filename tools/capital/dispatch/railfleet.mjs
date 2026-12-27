@@ -7,6 +7,7 @@ import { Works, library } from '../terrace/load.mjs'
 const { timetable, portService, orient, pickup, saloon, cab, platen, streetMouth, noseStop, truck } =
   await library('../urban/fleet/servicePath.ts')
 const { lines } = await library('mobility/lines.ts')
+const { airport } = process.env.WITH_A1 ? await library('mobility/arterial.ts') : {}
 const { portRail } = await library('mobility/portway.ts')
 const { railStock } = await library('../urban/fleet/serviceStock.ts')
 const { liftX } = await library('interline/bayframe.ts')
@@ -286,8 +287,9 @@ function read(file) {
       realPlans++
     }
   }
-  if(!c.trunks)return
-  for(const [index,route] of lines(c).entries()){
+  if(!c.trunks&&!airport)return
+  const roads=airport?airport(c).roads:[]
+  for(const [index,route] of [...lines(c),...roads].entries()){
     check(route,file+'-'+index)
     realPlans++
   }
