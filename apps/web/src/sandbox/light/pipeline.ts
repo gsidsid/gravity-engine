@@ -33,7 +33,7 @@ import {
   shrinkShader,
   traceShader,
 } from './passes'
-import { deepest, mantle, uncovered } from './climate'
+import { deepest, fittedCoat, mantle, uncovered } from './climate'
 import { calmWeather, roofShader, soakShader, type Weather } from './rain'
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
@@ -739,8 +739,15 @@ export class Pipeline {
     }
     const { weather } = this.frame
     const { hoar, shipSnow, shipWet, deposit, liquid, yard } = weather
-    if (!(wet > 0.01 || snowDepth > 0 || ice > 0 || hoar > 0 || shipSnow > 0 || shipWet > 0.01 || tide[1] > 0)) return
     const t = this.targets!
+    const coating = snowDepth > 0 || hoar > 0 || shipSnow > 0
+    const weathered = coating || wet > 0.01 || ice > 0 || shipWet > 0.01 || tide[1] > 0
+    // On a dry departure the first patch of cold air can be seconds
+    // away. Exercise the actual driver variant under the launch cover
+    // without replacing even one pixel of the dry g-buffer.
+    const preparing = !t.soak && this.frame.haze[0] > 0 &&
+      engine.getRenderingCanvas()?.dataset.launch === 'preparing'
+    if (!weathered && !preparing) return
     t.soak ??= engine.createMultipleRenderTarget(
       { width: t.w, height: t.h },
       {
@@ -757,8 +764,10 @@ export class Pipeline {
     const snow = (this.snow ??= new SnowSheets(engine))
     const eye = Vector3.TransformCoordinates(this.scene.activeCamera!.globalPosition, this.toSite)
     const parked = traced && this.frame.site && snowDepth > 0 ? this.parked(eye) : undefined
-    const frosted = snowDepth > 0 || hoar > 0 || ice > 0 || shipSnow > 0
-    if (frosted) {
+    if (!coating && (preparing || ice > 0)) {
+      snow.textures((name, target) => this.bind(name, target), () => this.draw())
+    }
+    if (coating) {
       this.scour(snow)
       snow.advance(
         (name, target) => this.bind(name, target),
@@ -770,7 +779,7 @@ export class Pipeline {
         Math.max(snowDepth, shipSnow),
         yard,
         deposit,
-        traced ? this.shipCoat() : undefined,
+        traced && fittedCoat(shipSnow, snowDepth) ? this.shipCoat() : undefined,
         parked,
         weather.blow,
       )
@@ -793,6 +802,12 @@ export class Pipeline {
     effect.setFloat('ice', ice)
     effect.setFloat('yard', yard)
     effect.setFloat('portShare', this.portShare)
+    if (!weathered) {
+      engine.enableScissor(0, 0, 2, 2)
+      this.draw()
+      engine.disableScissor()
+      return
+    }
     this.draw()
     this.soaked = true
   }

@@ -330,11 +330,17 @@ void main(){
   // A liquid brings its own ripples, foam and ice.
   // Deep snow has done all this for itself.
   if(kind==0||(kind>3&&kind!=${heatedFloorKind}))return;
+  // Ice in the airstream belongs exclusively to the moving hull.
+  // Preserve the original attributes of every other dry fragment.
+  if(code/8!=1&&fall.z<=0.&&fall.x<=.01&&chill.x<=0.&&tide.y<=0.)return;
   float depth=metres(texelFetch(depthMap,p,0).r);
   bool far=depth>9000.&&stays(42.,depth)<=0.;
   if(far&&(kind==3||fall.z<=0.||kind==${heatedFloorKind}))return;
   float px=depth*lens.y*2./full.y;
   vec3 P=worldAt((vec2(p)+.5)/full,depth),N=normalOf(outNormal);
+  // Most fragments below a high seasonal line need no weather work.
+  // Use exactly the same curved datum that later computes the cover.
+  if(code/8!=1&&pile.x<=0.&&fall.x<=.01&&chill.x<=0.&&tide.y<=0.&&P.y+fallen(P)<=pile.z)return;
   vec3 site=(toSite*vec4(P,1.)).xyz;
   // Swept lanes, sheltered decks and paved port surfaces retain their
   // exposure, even when seen from orbit.

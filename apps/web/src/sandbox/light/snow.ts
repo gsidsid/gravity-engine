@@ -555,7 +555,7 @@ const CLAMP = false,
   REPEAT = true
 export class SnowSheets {
   private readonly engine: Engine
-  private readonly pairs: Record<'near' | 'wide', { h: RenderTargetWrapper; bed: RenderTargetWrapper; ledger: Ledger }>
+  private readonly pairs: Record<'near' | 'wide', { h?: RenderTargetWrapper; bed?: RenderTargetWrapper; ledger: Ledger }>
   private readonly coats = new Map<string, { h: RenderTargetWrapper; bed: RenderTargetWrapper; coat: Coat; bedKey: number }>()
   private grain?: RenderTargetWrapper
   private fern?: RenderTargetWrapper
@@ -572,11 +572,7 @@ export class SnowSheets {
   readonly scars: number[] = new Array(24).fill(0)
   constructor(engine: Engine) {
     this.engine = engine
-    const pair = (s: Sheet) => ({
-      h: this.target(s.size, Constants.TEXTURETYPE_FLOAT, Constants.TEXTUREFORMAT_R, 1, REPEAT, 'skyline'),
-      bed: this.target(s.size, Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTUREFORMAT_RGBA, 2, REPEAT, 'snow bed'),
-      ledger: new Ledger(s),
-    })
+    const pair = (s: Sheet) => ({ ledger: new Ledger(s) })
     this.pairs = { near: pair(sheets.near), wide: pair(sheets.wide) }
     const restored = engine.onContextRestoredObservable.add(() => {
       this.sourceId = undefined
@@ -610,18 +606,11 @@ export class SnowSheets {
     this.engine.updateTextureWrappingMode(t.texture!, wrap, wrap)
     return t
   }
-  /** Do a little of the outstanding work. `stage` starts a full-screen pass. */
-  advance(
-    stage: (name: 'grain' | 'fern' | 'skyline' | 'outline' | 'settle', target: RenderTargetWrapper) => Effect,
+  /** The hull can collect airborne ice over dry ground. Its grain
+   * has no dependence on a port, traced roofs or standing snow. */
+  textures(
+    stage: (name: 'grain' | 'fern', target: RenderTargetWrapper) => Effect,
     draw: () => void,
-    web: { root: number; texture: InternalTexture; revision?: number },
-    eye: { x: number; y: number; z: number },
-    depth: number,
-    yard: number,
-    matter: Deposit,
-    ship: Coat | undefined,
-    parked: Placed | undefined,
-    blow: readonly [number, number] = [0.917, 0.399],
   ) {
     const { engine } = this
     if (!this.grain) {
@@ -636,6 +625,22 @@ export class SnowSheets {
         engine._bindTextureDirectly(gl.TEXTURE_2D, null)
       }
     }
+  }
+  /** Do a little of the outstanding work. `stage` starts a full-screen pass. */
+  advance(
+    stage: (name: 'grain' | 'fern' | 'skyline' | 'outline' | 'settle', target: RenderTargetWrapper) => Effect,
+    draw: () => void,
+    web: { root: number; texture: InternalTexture; revision?: number },
+    eye: { x: number; y: number; z: number },
+    depth: number,
+    yard: number,
+    matter: Deposit,
+    ship: Coat | undefined,
+    parked: Placed | undefined,
+    blow: readonly [number, number] = [0.917, 0.399],
+  ) {
+    const { engine } = this
+    this.textures(stage, draw)
     if (!this.matches(web.root, web.texture, web.revision)) {
       this.revision = web.revision
       this.sourceId = web.texture.uniqueId
@@ -665,7 +670,8 @@ export class SnowSheets {
     }
     const clearance = bedClearance(eye, yard)
     for (const name of ['near', 'wide'] as const) {
-      const { h, bed, ledger } = this.pairs[name],
+      const pair = this.pairs[name],
+        { ledger } = pair,
         { texel, piece } = ledger.sheet
       // Wilderness reads only the analytic layer and the ship's own coat.
       // Don't trace unused sheets, including before the first web exists.
@@ -676,6 +682,11 @@ export class SnowSheets {
         ledger.hide()
         continue
       }
+      // These four surfaces total 60 MiB. Neither liquid water,
+      // airborne icing nor analytical wilderness snow reads them.
+      const { size } = ledger.sheet
+      const h = pair.h ??= this.target(size, Constants.TEXTURETYPE_FLOAT, Constants.TEXTUREFORMAT_R, 1, REPEAT, 'skyline')
+      const bed = pair.bed ??= this.target(size, Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTUREFORMAT_RGBA, 2, REPEAT, 'snow bed')
       // After a jump the ground around the lens comes first.
       const centre = { x: Math.floor(eye.x / (piece * texel)), z: Math.floor(eye.z / (piece * texel)) }
       const rush = ledger.active < 30 || !ledger.settled(centre, this.bed)
@@ -757,8 +768,8 @@ export class SnowSheets {
     effect.setFloat2('snowShare', this.share.near, this.share.wide)
     effect.setFloat4('nearTiles', ...this.pairs.near.ledger.tiles)
     effect.setFloat4('wideTiles', ...this.pairs.wide.ledger.tiles)
-    effect._bindTexture('nearBed', this.pairs.near.bed.texture!)
-    effect._bindTexture('wideBed', this.pairs.wide.bed.texture!)
+    effect._bindTexture('nearBed', this.pairs.near.bed?.texture ?? this.engine.emptyTexture)
+    effect._bindTexture('wideBed', this.pairs.wide.bed?.texture ?? this.engine.emptyTexture)
     effect._bindTexture('snowGrain', this.grain?.texture ?? this.engine.emptyTexture)
   }
   bind(effect: Effect, parked: Placed | undefined) {
@@ -766,8 +777,8 @@ export class SnowSheets {
     const ship = this.coats.get('ship'),
       coat = parked && this.coats.get(parked.id)
     this.lend(effect)
-    effect._bindTexture('nearHeights', this.pairs.near.h.texture!)
-    effect._bindTexture('wideHeights', this.pairs.wide.h.texture!)
+    effect._bindTexture('nearHeights', this.pairs.near.h?.texture ?? this.engine.emptyTexture)
+    effect._bindTexture('wideHeights', this.pairs.wide.h?.texture ?? this.engine.emptyTexture)
     effect._bindTexture('shipHeights', ship?.h.texture ?? none)
     effect._bindTexture('shipBed', ship?.bed.texture ?? none)
     effect._bindTexture('coatHeights', coat?.h.texture ?? none)
@@ -783,8 +794,8 @@ export class SnowSheets {
   dispose() {
     this.detach()
     for (const p of Object.values(this.pairs)) {
-      p.h.dispose()
-      p.bed.dispose()
+      p.h?.dispose()
+      p.bed?.dispose()
     }
     this.clearBeds()
     this.grain?.dispose()

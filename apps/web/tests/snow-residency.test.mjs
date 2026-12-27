@@ -93,6 +93,7 @@ for (const [name, sheet] of Object.entries(sheets)) {
 test('weather and drift uniforms agree, hide inactive sheets and reset after replacement or context loss', () => {
   let restore
   const noop = () => {}
+  const allocated = []
   const snow = new SnowSheets({
     onContextRestoredObservable: {
       add(fn) {
@@ -104,7 +105,10 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
         restore = undefined
       },
     },
-    createRenderTargetTexture: () => ({ texture: {}, dispose: noop }),
+    createRenderTargetTexture: (_, { label }) => {
+      allocated.push(label)
+      return { texture: {}, dispose: noop }
+    },
     updateTextureWrappingMode: noop,
     _bindTextureDirectly: noop,
     _gl: { generateMipmap: noop },
@@ -121,6 +125,14 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
       uniforms[name] = values
     },
   }
+  // Freezing airflow needs a fine material, never a ground survey.
+  assert.deepEqual(allocated, [])
+  for (let i = 0; i < 3; i++) snow.textures(() => effect, noop)
+  assert.deepEqual(allocated, ['snow grain', 'frost feathers'])
+  snow.advance(() => effect, noop, { root: -1, texture: {} }, { x: 0, y: 0, z: 0 }, 0.2, -1, deposits.snow)
+  snow.bind(effect)
+  assert.deepEqual(uniforms.snowShare, [0, 0])
+  assert.deepEqual(allocated, ['snow grain', 'frost feathers'])
   const web = { root: 40, texture: { uniqueId: 0 } }
   function step(y, x = 1, z = 1) {
     snow.advance(() => effect, noop, web, { x, y, z }, 0.2, 1, deposits.snow)
@@ -133,6 +145,7 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
     assert.deepEqual(uniforms.wideTiles, wideTiles)
   }
   for (let i = 0; i < 40; i++) step(10)
+  assert.deepEqual(allocated.slice(2), ['skyline', 'snow bed', 'skyline', 'snow bed'])
   assert.ok(uniforms.detailGrain > 0)
   assert.deepEqual(uniforms.snowShare, [1, 1])
   assert.deepEqual(uniforms.nearTiles, [-3, -3, ...full])

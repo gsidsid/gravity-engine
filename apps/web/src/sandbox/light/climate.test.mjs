@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { climate, deepest, depthStep, falls, heldSlope, mantle, uncovered } from './climate.ts'
+import { climate, deepest, fittedCoat, depthStep, falls, heldSlope, mantle, uncovered } from './climate.ts'
 import { deposits } from './matter.ts'
 
 const show = (...a) => { const w = {}; climate(w, 10, ...a); return w }
@@ -88,4 +88,16 @@ test('the seasonal shortcut never uncovers the soil at the worst clod, bank and 
             }
         }
   assert.ok(masked > 10000)
+})
+
+test('seasonal snow on high ridges neither pops at 2 km nor traces an empty hull', () => {
+  const pack = { depth_m: .045, from_m: 3991, full_m: 4784 }
+  for (const altitude of [0, 1852, 1990, 1991, 1992, 3900, 4600, 8000]) {
+    const weather = show(0, mild, { wet: 0, water_mm: 0, snow_m: 0, pack }, [], 0, -altitude)
+    assert.equal(deepest(weather), pack.depth_m)
+    assert.equal(weather.pack[1] + altitude, pack.from_m)
+    assert.equal(fittedCoat(weather.shipSnow, deepest(weather)), false)
+  }
+  assert.equal(fittedCoat(.01, .5), false)
+  assert.equal(fittedCoat(.0101, .5), true)
 })

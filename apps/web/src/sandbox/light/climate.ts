@@ -31,9 +31,16 @@ const mean = (l: number[]) => (l.length ? l.reduce((a, b) => a + b, 0) / l.lengt
 export const depthStep = 0.005
 const stepped = (m: number) => Math.round(m / depthStep) * depthStep
 
-/** The deepest snow in view. Land that high above the craft is rare. */
+// The seasonal pack is fixed to world height. Reject it per surface
+// after reconstructing that height, never by the pilot's altitude. A
+// distant ridge can rise thousands of metres above the current lens.
 export const deepest = ({ snowDepth, pack }: Pick<Weather, 'snowDepth' | 'pack'>) =>
-  Math.max(snowDepth, pack[1] < 2000 ? pack[0] : 0)
+  Math.max(snowDepth, pack[0])
+
+/** The hull receives a fitted bed only if its own accumulation reaches
+ * the shader's two percent coverage threshold. Ice reads just the grain. */
+export const fittedCoat = (shipSnow: number, most: number) =>
+  most > 0 && shipSnow / Math.max(most, .001) > .02
 
 // The weather pass can hide the ground only in open country. Smoothed gradient
 // noise around .5 is bounded by .78 * sqrt(.5), so a slab varies by at most
