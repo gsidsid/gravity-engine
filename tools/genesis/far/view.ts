@@ -18,6 +18,7 @@ import { sprays } from '../../../apps/web/src/sandbox/genesis/spray'
 import { woods } from '../../../apps/web/src/sandbox/genesis/woods'
 import { bend } from '../../../apps/web/src/sandbox/land/curve'
 import { fragmentSource, vertexSource } from '../../../apps/web/src/sandbox/land/foliage'
+import { leafGLSL } from '../../../apps/web/src/sandbox/light/leaf'
 import { castCrowns, coverExtent } from '../../../apps/web/src/sandbox/land/scatter'
 import { treeFragment, treeVertex } from '../../../apps/web/src/sandbox/land/tree'
 import { boughs, cards } from '../../../apps/web/src/sandbox/light/growth'
@@ -137,22 +138,27 @@ const heights = new RawTexture(
 )
 const pixel = (data: number[]) => RawTexture.CreateRGBATexture(new Uint8Array(data), 1, 1, scene, false)
 const size = 2048,
-  shade = new Uint8Array(size * size * 2)
+  shade = new Uint8Array(size * size * 4)
 castCrowns(patches as never, shade, size, sun.x, sun.y, sun.z)
 if (plain) shade.fill(0)
-const cover = new RawTexture(shade, size, size, Constants.TEXTUREFORMAT_RG, scene, true, false, 3)
+const cover = new RawTexture(shade, size, size, Constants.TEXTUREFORMAT_RGBA, scene, true, false, 3)
 const defines = [bend(), '#define WOODLAND']
-const uniforms = ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
+const uniforms = ['lens', 'lensAt', 'frame_', 'world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
 const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', 'roots', 'limbs', 'bodies', 'habits', 'records', 'plots']
 
 const lit = String.raw`
+uniform highp mat4 lens;uniform highp vec3 lensAt;uniform highp vec2 frame_;
 vec3 shown_;
 const vec3 SUN=vec3(3.1,2.8,2.35),SKY=vec3(.30,.40,.56);
 vec3 airy(vec3 c,float d){float k=1.-exp(-d*.00016);return mix(c,vec3(.50,.62,.78),k);}
+${leafGLSL}
 void lumenSurface(vec3 n,vec3 albedo,float rough,float metal,float sunlit,float ao,float kind,float frame){
   float l=dot(n,sun);
-  float direct=kind>2.5?max(0.,l)*.86+.14*max(0.,-l)+.05:max(0.,l);
-  shown_=airy(albedo*(SUN*direct*sunlit+SKY*ao*(.62+.38*n.y)+.05*ao),1./gl_FragCoord.w);
+  // Leaves as in light/passes.ts, on the scale of this plain light.
+  vec4 at_=inverse(lens)*vec4(gl_FragCoord.xy/frame_*2.-1.,gl_FragCoord.z*2.-1.,1.);
+  vec3 V=normalize(lensAt-at_.xyz/at_.w),direct=albedo*max(0.,l),sky=albedo*SKY*ao*(.62+.38*n.y);
+  if(kind>2.5){direct=leafSun(n,V,sun,albedo,rough)*3.14159;sky+=albedo*leafThin(albedo)*.6*SKY*ao*(.62-.38*n.y)+leafDeep(albedo)*3.1416*(SUN*(1.-sunlit)*max(.15,sun.y+.2)+SKY*(1.-ao));}
+  shown_=airy(SUN*direct*sunlit+sky+.05*ao*albedo,1./gl_FragCoord.w);
 }
 `
 const only = 'precision highp float;uniform vec3 only;'
@@ -188,7 +194,7 @@ function material(name: string, source: Source, attributes: string[]) {
   m.setTexture('heightfield', heights)
   for (const s of ['exposure', 'relief']) m.setTexture(s, white)
   for (const s of ['crownLight', 'atlas', 'shoots', 'shadows']) m.setTexture(s, black)
-  m.setTexture('cover', cover).setFloat('extent', coverExtent).setVector4('bounds', slope ? new Vector4(-32, -32, 32, 32) : new Vector4()).setFloat('nested', 0)
+  m.setTexture('cover', cover).setVector3('extent', new Vector3(0, 0, coverExtent)).setVector4('bounds', slope ? new Vector4(-32, -32, 32, 32) : new Vector4()).setFloat('nested', 0)
   m.setVector4('crownFrame', new Vector4()).setVector3('mist', new Vector3(0.6, 0.7, 0.75)).setFloat('viewDistance', 20000)
   materials.push(m)
   return m
@@ -203,13 +209,15 @@ const painted = material('Canopy', studio(crowns(cards({ vertexSource, fragmentS
 painted.setFloat('layer', 0)
 canopy.material = painted
 const world = 4101
-const far = woods(scene, patches, canopy, painted, () => material('Woods', studio(limbs(growing), 1), ['corner', 'plot']).setFloat('layer', 6), world)
+/** `dry=1` shows small plants as they stand among straw. */
+const dry = (species: number) => (species < 8 || natives[species].tree ? 0 : 0.4 * +(query.get('dry') ?? 0))
+const far = woods(scene, patches, canopy, painted, () => material('Woods', studio(limbs(growing), 1), ['corner', 'plot']).setFloat('layer', 6), world, dry)
 const hire = gardener()
 const nearMesh = new Mesh('Near', scene)
 nearMesh.alwaysSelectAsActiveMesh = true
 const nearMaterial = material('Near', studio(growing, 0), ['position', 'own', 'trait', 'treeNormal']).setFloat('layer', 6)
 const fine = query.has('fine')
-const close = grove(scene, nearMesh, nearMaterial, fine ? 14 : 110, +(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire)
+const close = grove(scene, nearMesh, nearMaterial, fine ? 14 : 110, +(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire, dry)
 nearMesh.material = nearMaterial
 
 const floor = ground()
@@ -282,6 +290,7 @@ async function shoot(s: Shot) {
     wind.set(0, 0, (s.time ?? 0) + (f + 0.5) / 61, s.wind ?? 0)
     air.update({ time_s: s.time ?? 0, origin_m: [0, 0, 0], wind_m_s: [s.wind ?? 0, 0, 0.3 * (s.wind ?? 0)], gust_m_s: 0, density_kg_m3: 1.2, movers: [], jets: s.jet ? [{ at: s.jet, along: [0, -1, 0], thrust_n: 900000, speed_m_s: 2800, radius_m: 0.8, ground_m: land(s.jet[0], s.jet[2]) }] : [] })
     for (const m of materials) {
+      m.setMatrix('lens', scene.getTransformMatrix()).setVector3('lensAt', camera.globalPosition).setVector2('frame_', new Vector2(engine.getRenderWidth(), engine.getRenderHeight()))
       m.setVector3('sun', sun).setVector4('prevailing', wind).setVector2('direction', direction).setVector3('climateAir', climate).setVector3('only', alone)
       air.bind(m as never)
       m.setVector4('laden', new Vector4(s.laden ?? 0, 0, 0.2, 0)).setVector4('ladenPlace', new Vector4()).setVector4('ladenTone', new Vector4(0.86, 0.885, 0.92, 0.82)).setArray4('ladenScars', new Array(16).fill(0))

@@ -4,7 +4,7 @@
 //! (Moon, Io, Europa, Ganymede, Iapetus, Titania, Pluto). Which of them a body
 //! has, and how strong, follows from its warmth, its giant and its age.
 use super::{
-    Body, Kind, Made, chance,
+    Body, Gas, Kind, Made, Stock, chance,
     ground::{Crust, cracked},
 };
 use gravity_environment::planet::{Hues, brightness};
@@ -51,6 +51,12 @@ pub(super) const VEIN: Hue = hue(0.62, 1.16);
 pub(super) const CRUST: Hue = hue(1.6, 0.8);
 /// Sulfur that broke down where nothing covers it.
 pub(super) const SULFUR_POLE: Hue = hue(1.75, 0.22);
+const OLIVINE: Hue = hue(0.92, 0.55);
+const VIOLET: Hue = hue(1.55, 1.25);
+/// Leaves under a red, a yellow and a white star.
+const LEAF_DARK: Hue = hue(1.5, 1.1);
+const LEAF: Hue = hue(0.72, 0.42);
+const LEAF_GOLD: Hue = hue(1.6, 0.25);
 /// Rock that glows.
 const MELT: Hue = hue(5.5, 0.06);
 
@@ -125,6 +131,10 @@ impl Made {
             let tan = methane * frost;
             // Where the ground moves, new nitrogen frost covers the tar.
             let tan = if cracked(body) { 0.35 * tan } else { tan };
+            // Under thick air with methane tar rains from the sky: Titan.
+            let gases = body.air.as_ref().filter(|a| a.pressure_pa > 5000.);
+            let smoke = gases.map_or(0., |a| a.gases.get(&Gas::Methane).copied().unwrap_or(0.));
+            let tan = tan.max(ramp(smoke, 0., 0.02));
             return Hues {
                 dark: [
                     blend(blend(ICE, old, weak), TAR, tan),
@@ -147,7 +157,51 @@ impl Made {
             fallout: SOOT,
         };
         let air = body.air.as_ref().map_or(0., |a| a.pressure_pa);
+        if body.life {
+            // Plants take the light that their star gives most of. Under a red
+            // star little is left, and they are nearly black.
+            let star = self.star.surface_k;
+            let leaf = blend(
+                blend(LEAF_DARK, LEAF, ramp(star, 3300., 5200.)),
+                LEAF_GOLD,
+                ramp(star, 6300., 7600.),
+            );
+            return Hues {
+                dark: [near(leaf, SOOT, 0.2), near(leaf, OCHRE, 0.25)],
+                bright: [near(OCHRE, DUST, 0.5), near(OCHRE, leaf, 0.4)],
+                ..rock
+            };
+        }
         match crust {
+            // Without oxygen nothing rusts. Green and black rock stays as it was.
+            Crust::Dust if body.stock == Some(Stock::Hydrogen) => Hues {
+                dark: [near(LAVA_BLUE, SOOT, 0.3), near(OLIVINE, LAVA_BLUE, 0.4)],
+                bright: [near(DUST, OLIVINE, 0.6), near(DUST_FRESH, ICE, 0.4)],
+                fresh: OLIVINE,
+                ..rock
+            },
+            // Ammonia and sunlight make violet and pink tar.
+            Crust::Dust if body.stock == Some(Stock::Ammonia) => Hues {
+                dark: [near(VIOLET, SOOT, 0.4), near(VIOLET, RUSSET, 0.4)],
+                bright: [near(ICE_OLD, VIOLET, 0.3), near(DUST_FRESH, ICE, 0.4)],
+                fresh: ICE,
+                ..rock
+            },
+            // Steam turns rock to pale clay.
+            Crust::Dust if body.stock == Some(Stock::Steam) => Hues {
+                dark: [near(LAVA_BLUE, SOOT, 0.3), near(RUST, SOOT, 0.5)],
+                bright: [near(DUST_FRESH, ICE_OLD, 0.5), near(DUST, OCHRE, 0.3)],
+                ..rock
+            },
+            Crust::Dust if body.stock == Some(Stock::Sulfur) => Hues {
+                dark: [
+                    near(LAVA_BROWN, SULFUR_RED, 0.4),
+                    near(SOOT, LAVA_BLUE, 0.3),
+                ],
+                bright: [near(SULFUR_FROST, SULFUR, 0.4), near(OCHRE, SULFUR, 0.4)],
+                fresh: SULFUR,
+                ..rock
+            },
             Crust::Dust if air > 100. => Hues {
                 // Air and a little water rust what the wind carries.
                 dark: [near(LAVA_BROWN, RUST, 0.25), near(LAVA_BROWN, RUST, 0.75)],

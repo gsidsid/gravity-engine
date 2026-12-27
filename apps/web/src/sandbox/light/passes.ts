@@ -8,11 +8,12 @@ import { COARSE } from './haze'
 import { creepGLSL } from './creep'
 import { whirlCount } from './dust'
 import { lampsGLSL } from './lamps'
+import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
 import { iceLight } from '../sky/approach'
-import { cloudFace } from '../sky/cloudscape'
 import { film } from '../aloft/shader'
+import { cloudFace } from '../sky/cloudscape'
 
 const head = `
 precision highp float;
@@ -363,6 +364,7 @@ export const shadeShader = (
   response +
   hotSkin +
   lampsGLSL +
+  leafGLSL +
   snowNoise +
   cloudGround +
   String.raw`
@@ -590,8 +592,9 @@ void main(){
   // is a glancing one.
   float nv=clamp(dot(N,V),kind==3?.5:.02,1.),nl=max(0.,dot(N,sunward));
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
-  float sun=b.a*meta.g;
-  if(sun>0.)sun*=cloudShade(cloudLens+(P-eye)*.001,sunward);
+  float open_=b.a;
+  if(open_>0.)open_*=cloudShade(cloudLens+(P-eye)*.001,sunward);
+  float sun=open_*meta.g;
   vec3 H=normalize(V+sunward);
   float nh=max(0.,dot(N,H)),vh=clamp(dot(V,H),0.,1.),a=rough*rough,a2=max(1e-5,a*a);
   // Specular antialiasing by the normal's screen-space spread is done by the
@@ -606,16 +609,15 @@ void main(){
   // Hardly anything shines through what lies on a lamp or a window.
   vec3 light=unpack(drawn.rgb)*(kind==4?.04:kindled);
   // The leaves of one spray share a normal here but point every way in truth:
-  // a crown glitters a little and never flashes as one mirror.
-  if(kind==3)D=.3183;
-  vec3 solar=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F*(kind==3?.35:1.));
+  // leafSun spreads their shine, so a crown never flashes as one mirror.
+  vec3 solar=sunLight*sun*(kind==3?leafSun(N,V,sunward,body,rough):nl*(body*(1.-F)*.3183+min(D*G,60.)*F));
   light+=solar;
   if(kind==3){
-    float through=max(0.,-dot(N,sunward));
-    light+=sunLight*sun*through*body*vec3(.9,1.1,.45)*.22;
+    // Other leaves pass on some of the sun and the sky that they keep from this one.
+    light+=leafDeep(body)*(sunLight*open_*(1.-meta.g)*max(.15,sunward.y+.2)+3.1416*b.rgb*(1.-ao));
     // The sky shines through as well. Seen from below, a leaf is lit by what
     // falls on its other face.
-    if(skyMips>0.)light+=body*b.rgb*ao*vec3(.9,1.1,.45)*.4*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
+    if(skyMips>0.)light+=body*b.rgb*ao*ao*leafThin(body)*.5*clamp((brightness(-N)+.02)/(brightness(N)+.02),0.,6.);
   }
   if(pooled>.5){
     // Buildings have the light of their own lamps baked in, natural ground and
@@ -655,7 +657,7 @@ void main(){
     float slope=.7071*rough*rough;
     mirrored=f0+(1.-f0)*pow(1.-nv,5.*exp(-2.69*slope))/(1.+22.7*pow(slope,1.5));
   }
-  light+=m.rgb*mirrored*mix(1.,occluded,kind==5?.2:.8)*(kind==3?.45:1.);
+  light+=m.rgb*mirrored*mix(1.,occluded,kind==5?.2:.8)*(kind==3?.45*ao:1.);
   vec3 seen=pack(light);
   if(view>.5){
     vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);
@@ -752,6 +754,7 @@ vec3 wake(vec3 c){return c/max(.001,1.-max(c.r,max(c.g,c.b)));}
 ${cloudFace}
 // What the sky shows is not all infinitely far away: the ground of the planet from
 // high above, and clouds. In metres.
+float veil=0.; // share that clouds cover
 float skyDepth(vec3 ray){
   float away=1e9;
   if(planet.w>0.){
@@ -763,9 +766,14 @@ float skyDepth(vec3 ray){
   if(cloudy>.5&&there.w>0.&&all(lessThan(abs(spot-.5),vec2(.5)))){
     vec3 far=textureLod(cloudAway,spot,0.).rgb;
     float body=1.-textureLod(cloudLight,spot,0.).a-far.g;
-    if(body>.12)away=min(away,1000.*cloudFace(far,body));
+    if(body>.12){away=min(away,1000.*cloudFace(far,body));veil=body;}
   }
   return away;
+}
+// How far two things on one ray moved apart since the last frame, in points.
+float drift(vec3 p,vec3 q){
+  vec4 a=before(p,false),b=before(q,false);
+  return length((a.xy/a.w-b.xy/b.w)*.5*target);
 }
 vec4 pastAt(vec2 uv){
   // Catmull-Rom through bilinear fetches.
@@ -807,11 +815,18 @@ void main(){
   // Clouds lie over the ground too, but not over a ship close by.
   float solid=distance(P,observer[3].xyz);
   bool open=nearest>=.9999995,veiled=false;
+  float apart=0.;
   if(open||cloudy>.5&&solid>600.){
     vec3 ray=(P-observer[3].xyz)/solid;
     float away=skyDepth(ray);
     veiled=!open&&away<solid;
-    if(open||veiled)P=observer[3].xyz+ray*away;
+    if(veiled){
+      // Ground behind thin cloud moves another way than the cloud. What shows more
+      // is followed, and neither is kept for long, or one would smear the other.
+      vec3 there=observer[3].xyz+ray*away;
+      apart=drift(P,there);
+      if(veil>.5)P=there;
+    }else if(open)P=observer[3].xyz+ray*away;
   }
   vec4 c=body>=0&&body<int(bodies)&&!ship?bodyBefore[body]*vec4(P,1.):before(P,ship);
   // Displacement of the nearest surface, applied to this output pixel.
@@ -834,7 +849,7 @@ void main(){
     vec3 v=history-mean,u=abs(v/max(square*reach,vec3(1e-4)));
     float m=max(u.x,max(u.y,u.z));
     if(m>1.)history=mean+v/m;
-    hold=min(hold,mix(14.,7.,clamp(speed*.1+.8*swaying,0.,1.)));
+    hold=min(hold,mix(mix(14.,7.,clamp(speed*.1+.8*swaying,0.,1.)),1.5,smoothstep(1.,8.,apart)));
   }else{
     // A still picture gathers many frames. Where finer ground, a texture or
     // light has arrived since, those frames show something that is gone.

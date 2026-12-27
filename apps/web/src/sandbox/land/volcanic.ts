@@ -171,6 +171,8 @@ Bed cinderAt(vec2 p,float coarse,float footing,vec3 v,vec3 sun){
   if(footing<.7)mid=(1.-smoothstep(.35,.7,footing))*swell(p/1.7+6.1);
   float many=sat(coarse+.7*mid.x);
   // Bombs that flew as lava and landed as stones.
+  strewPieces(oblique*p+7.,Pieces(1.9,.014*many*many,.7,1.,.5,.2),68u+sown,footing,v,sun,o,left_);
+  strewPieces(p+11.,Pieces(.8,.02*many,.7,1.,.5,.2),69u+sown,footing,v,sun,o,left_);
   strewPieces(p+3.,Pieces(.36,.012*many,.7,1.,.5,.2),70u+sown,footing,v,sun,o,left_);
   strewPieces(p,Pieces(.19,.035*many,.6,1.,.5,.2),71u+sown,footing,v,sun,o,left_);
   strewPieces(oblique*p,Pieces(.055,.5*many*many,.6,.9,.6,.25),72u+sown,footing,v,sun,o,left_);
@@ -184,6 +186,35 @@ Bed cinderAt(vec2 p,float coarse,float footing,vec3 v,vec3 sun){
   o=laid(under,o);
   o.lean-=.05*mid.zw;o.tone*=1.+.12*mid.y;o.rough=.95;o.whole=1.;
   return o;
+}
+/** What rain and sliding draw on a slope of loose cinders: rills, chutes and
+ * tongues of coarser stuff, all of them down the slope. Noise is averaged along
+ * the way down, so the lines turn with the slope and have no seams.
+ * x: how high, -1 to 1, yz: its slope. down: slope downhill, rise over run. */
+vec3 rillsAt(vec2 p,vec2 down,float footing){
+  float steep=length(down),some=smoothstep(.1,.36,steep);
+  vec3 sum=vec3(0.);
+  if(some<=0.)return sum;
+  vec2 way=down/steep,side=vec2(-way.y,way.x);
+  float share=1.;
+  for(int k=0;k<4;k++){
+    float size=k==0?31.:k==1?11.3:k==2?3.9:1.4;
+    float seen=1.-smoothstep(.16,.42,footing/size);
+    if(seen<=0.)break;
+    vec3 line=vec3(0.);
+    for(int i=0;i<5;i++){
+      vec4 s=swell((p+way*(float(i)-2.)*1.15*size)/size+float(k)*5.3);
+      line+=vec3(s.x+.3*s.y,s.zw);
+    }
+    // Few are deep, and they end somewhere.
+    line*=.42;
+    float e=sqrt(line.x*line.x+.004);
+    sum+=seen*share*vec3(2.2*(e-.17),1.6*line.x/e*dot(line.yz,side)*side);
+    share*=.8;
+  }
+  // Fresh slides are plain, and washed parts lie between them.
+  vec4 where_=swell(p/67.+1.9);
+  return some*mix(.22,1.,smoothstep(-.22,.24,where_.x+.6*where_.y))*sum;
 }
 /** Layers in the wall of a crater, one for each time it threw out cinders: black,
  * rust, ochre and grey, thick and thin. rgb: linear colour, w: how far a layer

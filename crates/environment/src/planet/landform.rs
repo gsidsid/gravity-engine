@@ -21,6 +21,7 @@ mod drain;
 mod dunes;
 mod fault;
 mod glacier;
+mod hill;
 mod hue;
 mod impact;
 mod nature;
@@ -37,7 +38,7 @@ pub use dunes::{Dunes, Sand};
 pub use fault::Faults;
 pub use glacier::{Cold, Glaciers, Ice};
 pub use hue::{Hues, brightness};
-pub use impact::{History, Impacts};
+pub use impact::{Brine, History, Impacts, Lands};
 pub use nature::Nature;
 pub use river::Rivers;
 pub use scarp::Scarps;
@@ -466,6 +467,8 @@ pub struct Land<'a> {
     /// Height of the plain that the land stands on, for a place in metres.
     /// Rivers follow it to the sea.
     pub plain: &'a dyn Fn(V) -> f64,
+    /// How dry the place is that is asked for, 0 to 1. See [`Land::planed`].
+    pub dry: f64,
 }
 
 /// The large form at one place, before water.
@@ -517,6 +520,8 @@ struct Rough {
     crust: Crust,
     tint: Option<Tint>,
     carved: Option<glacier::Carved>,
+    /// How much dry air and time have worn it to a plain.
+    worn: f64,
 }
 
 /// Ice at a pole.
@@ -580,6 +585,10 @@ const BLADE: f64 = 0.15;
 const RIBBED: f64 = 0.22;
 /// Height of a ledge on broken rock, as a share of its width.
 const LEDGE: f64 = 0.17;
+/// Slope of the plains that worn land leaves, against that of the hills before.
+const PLANED: f64 = 0.22;
+/// Height of one hard and one soft bed on the slopes of worn land, in metres.
+const LEDGES_M: f64 = 26.;
 /// How large the same crests are on the highest ground, against low hills.
 const HORNS: f64 = 1.2;
 
@@ -1039,11 +1048,47 @@ impl Land<'_> {
         (height, water, base)
     }
 
+    /// Old land under a dry sky, by the height and slope that water would give it,
+    /// and by the share `up` of the full height that its valleys leave. Also tells
+    /// how much is left of them, and how much the land is worn.
+    ///
+    /// Where the crust no longer rises, slopes wear back and leave a plain that
+    /// leans gently. With little rain no valley cuts into that plain again. Only
+    /// single hills of hard rock still stand on it. Mountains that still rise keep
+    /// their shape.
+    fn planed(&self, field: V, up: Grad, height: Grad, spacing: f64) -> (Grad, f64, f64) {
+        let Some(globe) = self.globe.filter(|_| self.dry > 0.) else {
+            return (height, 1., 0.);
+        };
+        let gain = globe.gain(self.seed, self.radius_m, field);
+        let gain = self.places.gain(field, self.radius_m, gain).v;
+        let rises = ramp(gain, 0.2, 0.5) * globe.young(self.seed, self.radius_m, field);
+        let old = self.dry * (1. - rises);
+        if old == 0. {
+            return (height, 1., 0.);
+        }
+        // The plain is equally gentle everywhere, however high the mountains were.
+        let low = PLANED / (1. + 3. * gain);
+        let smooth = up.scale(self.relief_m);
+        let gullies = height.plus(smooth.scale(-1.));
+        let hard = |at: V| globe.hard(self.seed, at);
+        let hills = hill::hills(self.seed, self.radius_m, field, spacing, &hard);
+        let plain = smooth.scale(low).plus(gullies.scale(0.4 * low));
+        let worn = plain.plus(hills.scale(0.7 + 0.6 * gain.min(1.)));
+        let left = 1. - old + old * low;
+        (height.scale(1. - old).plus(worn.scale(old)), left, old)
+    }
+
     /// Everything that shapes the land on a large scale, before rivers.
     fn rough(&self, memo: &mut Memo, field: V, plain: f64, spacing: f64) -> Rough {
         let s = self.shape;
-        let (mut height, water, base) = self.watered(memo, field, spacing);
-        let mut crest = water.crest;
+        let (height, water, mut base) = self.watered(memo, field, spacing);
+        let (mut height, left, worn) = self.planed(field, base.up, height, spacing);
+        let mut crest = water.crest * left;
+        if worn > 0. {
+            base.up = base.up.scale(left);
+            base.flank *= left;
+        }
         let mut carved = None;
         if let Some(glaciers) = &s.glaciers {
             // Paths start from the land that water left, seen from afar.
@@ -1101,6 +1146,7 @@ impl Land<'_> {
             crust,
             tint,
             carved: carved.map(|(_, work)| work),
+            worn,
         }
     }
 
@@ -1244,11 +1290,18 @@ impl Land<'_> {
             let bays = part(0x2e11, 1.1 * self.radius_m, 1.)
                 .plus(part(0x2e12, 0.3 * self.radius_m, 0.4))
                 .plus(part(0x2e13, 0.08 * self.radius_m, 0.13));
+            let lava = history.dark >= 0.;
             // The noise lies between -0.6 and 0.6 for most places.
             let least = 0.55 - 1.1 * history.flood;
             let rise = if history.basins.is_some() {
                 // The crust is thinnest under a basin, so lava came up there.
-                let there = bays.scale(0.6).plus(bowl.inside).shift(-0.45);
+                // Where much of it rose, lava ran over the rims into the land
+                // between. Ice is stiff and stays in the bowl.
+                let there = if lava {
+                    bays.plus(bowl.inside).shift(-0.08)
+                } else {
+                    bays.scale(0.6).plus(bowl.inside).shift(-0.45)
+                };
                 there.fade(-0.6, 0.15)
             } else {
                 bays.fade(least - 0.12, least + 0.12)
@@ -1257,6 +1310,10 @@ impl Land<'_> {
             let mut long = 0.13 * self.radius_m;
             let broken = if history.basins.is_some() { 0.1 } else { 0.055 };
             let mut high = broken * history.swell * self.relief_m;
+            if let Some(basins) = history.basins.as_ref().filter(|_| lava) {
+                // Each impact threw heaps of rubble over the land around it.
+                (long, high) = (0.24 * self.radius_m, 0.3 * basins.depth_m);
+            }
             for octave in 0..6_u32 {
                 let seen = shown(0.5 * long, spacing);
                 if seen == 0. {
@@ -1270,9 +1327,9 @@ impl Land<'_> {
             }
             // Outside of them it came up less high. How far it then runs is up
             // to the land.
-            let least_m = history
-                .basins
-                .map_or(0.5 * self.relief_m, |b| 1.6 * b.depth_m);
+            let least_m = history.basins.map_or(0.5 * self.relief_m, |b| {
+                b.depth_m * if lava { 0.9 } else { 1.6 }
+            });
             let gap = rise
                 .shift(-1.)
                 .scale(least_m)
@@ -1286,6 +1343,21 @@ impl Land<'_> {
             let near = own(0x2e31, 0.05 * self.radius_m) + own(0x2e32, 0.017 * self.radius_m);
             let thin = history.basins.map_or(41., |b| 0.35 * b.depth_m) * (0.5 + 0.8 * near);
             dark = mare * (0.45 + 0.55 * ramp(deep, 0., thin.max(41.)));
+            if lava && history.basins.is_some() {
+                // It came up in many flows over a billion years, each with
+                // its own share of iron and titanium and with a front of its own.
+                let flow = |salt: u32, long: f64| {
+                    let long = long * self.radius_m;
+                    ramp(
+                        own(salt, long) + 0.3 * own(salt + 1, 0.17 * long),
+                        -0.04,
+                        0.04,
+                    )
+                };
+                let kinds = 0.5 * flow(0x2e41, 0.5) + 0.3 * flow(0x2e43, 0.27);
+                let dust = own(0x2e45, 0.1 * self.radius_m) + own(0x2e46, 0.03 * self.radius_m);
+                dark *= (0.68 + 0.5 * kinds + 0.13 * dust).clamp(0., 1.);
+            }
             let mut by = gap.scale(0.5 * (1. + gap.v / root));
             by.v = 0.5 * (gap.v + root);
             by.g = tangent(n, by.g);
@@ -1627,6 +1699,7 @@ impl Land<'_> {
             crust,
             tint,
             carved,
+            worn,
         } = self.rough(memo, field, plain, spacing);
         let carved = s.glaciers.as_ref().zip(carved);
         let up = base.up;
@@ -1670,6 +1743,14 @@ impl Land<'_> {
                 high
             };
             height = self.beds(field, height, s.strata_m, 1.9, high);
+        }
+        if worn > 0. && LEDGES_M > 2. * spacing {
+            // Where the soil is thin on worn slopes, hard beds come out of the
+            // grass as low walls that run side by side.
+            let slope = slope_at(&height);
+            let part = ramp(slope, 0.14, 0.4) * (1. - ramp(slope, 1., 2.2));
+            let part = worn * part * (1. - ramp(lava, 0., 0.01 * self.relief_m));
+            height = self.beds(field, height, LEDGES_M, 2.4, 0.9 * part);
         }
         if let Some(scarps) = s.scarps.filter(|_| base.face > 0.) {
             // A few thick beds make the great walls, thin ones break them up.
@@ -1761,7 +1842,8 @@ impl Land<'_> {
             // than themselves, and fill that up. The bed of a glacier, the
             // flank of a volcano and ground under plants hold none.
             let wide = 2. * dunes.largest_m;
-            let mut land = self.watered(memo, field, wide).0;
+            let (land, _, large) = self.watered(memo, field, wide);
+            let mut land = self.planed(field, large.up, land, wide).0;
             let mut supply = open * (1. - ramp(lava, 0., 0.05 * self.relief_m));
             let mut fine = old;
             if let Some((_, carved)) = &carved {

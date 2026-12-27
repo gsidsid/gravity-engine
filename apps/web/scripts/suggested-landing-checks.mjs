@@ -2,6 +2,7 @@
 // stand. Run under Node 24 after building the same WASM package as the sandbox.
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
+import { isDeepStrictEqual } from 'node:util'
 import { contact, flights, state, upright, worst } from './landing.mjs'
 import { stands } from '../src/sandbox/berths/operations.ts'
 import { suggestion } from '../src/sandbox/maneuver/path.ts'
@@ -178,14 +179,28 @@ for (const mission of ['forest', 'meadow', 'badlands'])
     assert.ok(landed >= 5, `${landed}`)
   })
 
-test('a new search goes on between the steps of a flight', async () => {
+test('a new search goes on between the steps of a flight', async (t) => {
   const setup = preset('forest')
   const world = worldFor(setup)
-  await port.onmessage({ data: { kind: 'trees', world, list: new Float32Array() } })
+  const plant = (list) => port.onmessage({ data: { kind: 'trees', world, list } })
+  const { list } = growth(world)
   const from = await reset(setup)
-  const [x, z] = from.air.environment.offset_m
-  const bare = (await hover(from, x + 200, z, 60)).haven
-  await port.onmessage({ data: { kind: 'trees', world, list: growth(world).list } })
+  const [x0, z0] = from.air.environment.offset_m
+  // A place where the ground alone would offer a landing among the trees. It
+  // may lie anywhere around the start, because land and woods still change.
+  let [x, z, bare, clear] = [x0, z0]
+  for (let k = 0; k < 96 && isDeepStrictEqual(bare, clear); k++) {
+    const [away, turn] = [200 * (1 + Math.floor(k / 8)), (k % 8) * (Math.PI / 4)]
+    x = x0 + away * Math.cos(turn)
+    z = z0 + away * Math.sin(turn)
+    await plant(list)
+    clear = (await hover(from, x, z, 60)).haven
+    await plant(new Float32Array())
+    bare = (await hover(from, x, z, 60)).haven
+  }
+  assert.notDeepEqual(bare, clear)
+  t.diagnostic(`trees decide at ${Math.round(x - x0)}, ${Math.round(z - z0)} m from the start`)
+  await plant(list)
   // The step does not wait for the answer. The old place stands until then.
   const step = async () => (await send({ kind: 'systems' }, 'tick')).tick.haven
   assert.deepEqual(await step(), bare)
@@ -193,8 +208,8 @@ test('a new search goes on between the steps of a flight', async () => {
   while (!replies.length && Date.now() < end) await new Promise((next) => setTimeout(next, 5))
   assert.deepEqual(replies.splice(0), [{ kind: 'landing' }])
   const found = await step()
-  assert.notDeepEqual(found, bare)
-  assert.deepEqual(found, (await hover(from, x + 200, z, 60)).haven)
+  assert.deepEqual(found, clear)
+  assert.deepEqual(found, (await hover(from, x, z, 60)).haven)
 })
 
 test('the forest flight lands on level ground from where it starts', async () => {
