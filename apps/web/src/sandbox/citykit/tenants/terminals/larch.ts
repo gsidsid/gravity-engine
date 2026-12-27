@@ -1,10 +1,20 @@
-import { type V, Y } from '../../../vessel/geometry'
+import { type V, Y, add, sub, cross, mul, dot, unit } from '../../../vessel/geometry'
 import { type Station, metal, plate, rect, rail, sides } from './sill'
 
 const bark = metal.grit(0x60493a), soil = metal.grit(0x323932)
-const needles = [0x274e3a,0x3c6647,0x597c48,0x759956,0x82a96f].map(metal.grit)
+const needles = [0x1b392f,0x294935,0x416543,0x57764a,0x76905b].map(metal.grit)
 const copper = metal.satin(0x9c7956)
 const shade: V = [0,-1,0]
+
+// Supplying leaf normals keeps the building finish from projecting
+// sheet-metal seams across the needles. Bend the needle ends towards
+// the sky while keeping the normal on the visible side of each fold.
+function spray(d:Station,a:V,b:V,c:V,tint:number,side=Y) {
+  const plane=unit(cross(sub(b,a),sub(c,a)))
+  const n=dot(plane,side)<0?mul(plane,-1):plane
+  const toward=unit(add(n,mul(side,.479)))
+  d.t.face([a,b,c],needles[tint],side,[n,toward,unit(add(n,toward))])
+}
 
 // A bough folds at the central rib. Its lower flank is in shade and
 // the lifted tip thins to a single edge. Long side shoots emerge from
@@ -13,48 +23,48 @@ function fan(d: Station, root: V, a: number, r: number, w: number, lift: number,
   const [x,y,z]=root
   const u=Math.cos(a),v=Math.sin(a)
   const node=(k:number,b:number,h:number):V=>[x+r*k*u-w*b*v,y+lift*k+w*h,z+r*k*v+w*b*u]
-  const tip=node(1,.139,.098), centre=node(.516,0,.791)
-  const left=node(.783,-.766,-.258), right=node(.676,.821,-.145)
-  const leaf=needles[stock], dry=needles[stock-1]
-  const {t}=d
-  t.face([root,left,centre],dry,Y)
-  t.face([centre,left,tip],leaf,Y)
-  t.face([root,centre,right],leaf,Y)
-  t.face([centre,tip,right],needles[Math.min(4,stock+1)],Y)
-  t.face([root,tip,left],needles[0],shade)
-  t.face([root,right,tip],dry,shade)
+  const tip=node(1,.097,.247), centre=node(.516,0,.381)
+  const left=node(.796,-.712,-.312), right=node(.636,.795,-.125)
+  spray(d,root,left,centre,stock-1)
+  spray(d,centre,left,tip,stock)
+  spray(d,root,centre,right,stock)
+  spray(d,centre,tip,right,Math.min(4,stock+1))
+  spray(d,root,tip,left,0,shade)
+  spray(d,root,right,tip,stock-1,shade)
   return centre
 }
 
-// Each layer is a thick, off-centre spray of needles. Bright tips
-// and shaded lower lobes make a continuous crown at approach range.
-// Seeded tilt and unequal droop separate the silhouette from a cone.
+// Alternating closed notches and long hanging tips give a broken
+// whorl. A second fold lifts off the outer branches in the foreground.
 function foliage(d: Station,root: V,seed: number,r: number,h: number,depth: number) {
   const [x,y,z]=root
-  const n=d.fine?11:d.mid?9:7
-  const a=seed*1.62
-  const lean=.293*Math.cos(a),dx=Math.cos(seed)*.313,dz=Math.sin(seed)*.248
-  const peak:V=[x+r*dx,y+h,z+depth*dz]
-  const tint=Math.floor(1.84+1.218*Math.sin(seed*2.79))
-  const row=Array.from({length:n},(_,i):V=>{
-    const b=2*Math.PI*i/n+a
-    const k=(.97+.214*Math.sin(3*b+seed)+.115*Math.cos(6*b+seed))
-    const u=k*Math.cos(b)+dx*.527,v=k*Math.sin(b)+dz*.441
-    return [x+r*u,y+h*(.341+.16*Math.cos(seed+3.11*b)+.33*v*lean),z+depth*v]
+  const n=d.fine?7:d.mid?6:5
+  const a=seed*1.62, pitch=2*Math.PI/n
+  const peak:V=[x+r*.162*Math.cos(seed),y+h,z+depth*.143*Math.sin(seed)]
+  const tint=1+Math.floor(1.433+1.212*Math.sin(seed*2.79))
+  const point=(b:number,k:number,v:number):V=>[x+r*k*Math.cos(b),y+h*v,z+depth*k*Math.sin(b)]
+  const fork=Array.from({length:n},(_,i)=>{
+    const b=i*pitch+a
+    return point(b,.537+.111*Math.sin(3.1*b),.314+.123*Math.cos(seed+3.11*b))
   })
   for(let i=0;i<n;i++){
-    const p=row[i],q=row[(i+1)%n]
-    const m=needles[Math.min(4,tint+(i%4===1?2:1))]
-    d.t.face([root,q,p],needles[Math.max(0,tint-1)],shade)
-    if(!d.mid||i%3!==0) {
-      d.t.face([p,q,peak],m,Y)
+    const p=fork[i],q=fork[(i+1)%n]
+    const b=(i+.456+.088*Math.sin(i+seed))*pitch+a
+    const k=1.092+.198*Math.cos(3*b+seed)+.106*Math.sin(7*b)
+    const tip=point(b,k,.224+.145*Math.sin(4.61*b))
+    const sun=Math.min(4,tint+(i%3===1?1:0))
+    spray(d,root,p,tip,0,shade)
+    spray(d,root,tip,q,tint-1,shade)
+    if(!d.mid || (!d.fine&&i%2)) {
+      spray(d,peak,tip,p,sun)
+      spray(d,peak,q,tip,tint)
       continue
     }
-    const b=2*Math.PI*(i+.5)/n+a
-    const tip:V=[x+r*(dx*.414+1.193*Math.cos(b)),y+h*.514,z+depth*(dz*.318+1.225*Math.sin(b))]
-    d.t.face([p,tip,peak],m,Y)
-    d.t.face([tip,q,peak],needles[Math.min(4,tint+1)],Y)
-    d.t.face([p,q,tip],needles[tint],shade)
+    const ridge=point(b,.544*k,.677+.098*Math.sin(3.78*b))
+    spray(d,peak,ridge,p,tint)
+    spray(d,peak,q,ridge,sun)
+    spray(d,p,ridge,tip,sun)
+    spray(d,q,tip,ridge,tint-1)
   }
 }
 
@@ -65,19 +75,19 @@ function larch(d: Station, x: number,y: number,z: number,h: number,seed: number)
   const point=(u:number):V=>[x+vx*u,y+h*u,z+vz*u]
   const {t,fine,mid}=d
   t.pipe(bark,point(-.019),point(.959),h*.0261,mid?7:5,h*.0062)
-  const skirt=h*(.367+.064*Math.sin(1.776*seed))
+  const skirt=h*(.302+.048*Math.sin(1.776*seed))
   for(let j=0;j<4;j++){
     const u=.166+.171*j
     const r=skirt*(1-j*.139)
     foliage(d,point(u),seed+2.214*j,r,h*(.349+.017*j),r*.859)
   }
-  const n=fine?29:mid?17:8
+  const n=fine?24:mid?16:8
   for (let i=0; i<n; i++) {
     const f=(((i*8)%13)+.307+Math.floor(i/13)*.368)/13
     const a=i*2.39996+seed+.18*Math.cos(5.83*i)
-    const r=h*(.164+.179*(1-f)+.033*Math.sin(2.516*a))
-    const w=r*(mid?.441:.613)
-    const lift=h*(.067+.062*f+.037*Math.cos(a*1.443))
+    const r=h*(.109+.233*(1-f)+.057*Math.sin(2.516*a))
+    const w=r*(mid?.369:.54)
+    const lift=h*(.009+.117*f+.064*Math.cos(a*1.443))
     const base=point(.211+f*.702)
     const tint=1+((Math.floor(seed)+i)%3)
     const joint=fan(d,base,a,r,w,lift,tint)

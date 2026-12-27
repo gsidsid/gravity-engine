@@ -1,6 +1,7 @@
 import { type Coating, type V, Y } from '../../vessel/geometry'
 import { tile } from '../../port/kit'
 import { label, legend } from '../../port/legends'
+import { bedKeys } from '../../citykit/harbours/coupling'
 import { soffit } from '../../citykit/fabric/soffit'
 import { type Yard, ink, rib, zinc, sides, lift } from './works'
 
@@ -142,6 +143,7 @@ function shoulder(d:Yard){
 
 export function foundation(d:Yard, wings:number[][]){
   shoulder(d)
+  if(d.dry)bedKeys(d)
   for(const [x,z,u,v,y] of wings){
     const k=Math.sign(x)
     // A lower through-station. The inner end of the hall is borne by

@@ -6,6 +6,13 @@ const {harbours}=await library('harbours/index.ts')
 const {commandYard}=await library('fabric/command.ts')
 const {union}=await library('harbours/plan.ts')
 const site=process.argv[2],list=harbours(site)
+const {foundation}=await library('../urban/admiralty/foundry.ts')
+const {default:surveys}=await library('../urban/admiralty/foundations.json')
+const {wings}=surveys[site]
+if(process.argv.includes('primary')){
+  list.push({name:'concourse',solid:[[0,160,336,378,-132,0],...wings.map(([x,z,u,v,y])=>[x,z,u,v,-148,y])],
+    draw:d=>foundation(d,wings)})
+}
 function meet([x,z,a,b,l,h],[u,v,c,d,m,n]){
  return Math.abs(x-u)<=a+c+.0001&&Math.abs(z-v)<=b+d+.0001&&l<n+.0001&&h>m-.0001
 }
@@ -21,7 +28,7 @@ for(const lod of [0,1,2]){
   const all=done()
   for(;head<all.length;head++)all[head].method=r.name+' '+all[head].method
  }
- const {g}=w,hits=skins(g,done())
+ const {g}=w,hits=skins(g,done()).filter(hit=>hit.split('concourse ').length<3)
  // Test interlocking outer skins of all subassemblies. Preserve empty cuts.
  // The deliberately separated decks each require a continuous route to the
  // ground or a keyed abutment on the primary building.
@@ -35,9 +42,10 @@ for(const lod of [0,1,2]){
  if(loose.length)for(const t of loose.flat()){
   console.log('adjacent to',t.name,adjacent[parts.findIndex(p=>p.name===t.name)].map(i=>parts[i].name))
  }
- if(hits.length||loose.length)process.exitCode=1
+ if(hits.length||loose.length||process.argv.includes('primary')&&setsOfPort(groups)!==1)process.exitCode=1
 }
 
+function setsOfPort(groups){return groups.filter(s=>!s.every(row=>row.name==='subglacial teeth')).length}
 // Spatial sweep of just the triangles of two adjacent work orders.
 // Keep the individual part tests in smith independent of this check.
 function connections(parts,touch,{idx,pos}){

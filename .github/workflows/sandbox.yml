@@ -1,4 +1,4 @@
-name: Capital hoists study
+name: Capital keys study
 on:
   workflow_dispatch:
 permissions:
@@ -57,12 +57,12 @@ jobs:
           snowport) SITE=ice;;
           dustport) SITE=badlands;;
           esac
-          node --max-old-space-size=6500 tools/capital/harbours/junctions.mjs "$SITE" |tee joins.txt
+          node --max-old-space-size=6500 tools/capital/harbours/junctions.mjs "$SITE" primary |tee joins.txt
       - name: Registry
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ]; then node apps/web/src/sandbox/citykit/harbours/survey.mjs --write; fi
+          if [ "$MISSION" = spaceport ]; then node apps/web/src/sandbox/citykit/harbours/survey.mjs --write && node apps/web/src/sandbox/citykit/harbours/survey.mjs; fi
       - name: Glacier
         if: success() || failure()
         shell: bash
@@ -71,10 +71,18 @@ jobs:
           snowport) node tools/capital/summits/glacier.mjs |tee glacier.txt;;
           dustport) apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;;
           esac
+      - name: Frontage
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then
+            node tools/capital/tenants/terminals.mjs alpine 012 E |tee planted.txt
+            node tools/capital/orbits/anneal.mjs |tee optics.txt
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: hoists-${{ matrix.mission }}
+          name: keys-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

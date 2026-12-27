@@ -42,7 +42,7 @@ export function spur(book:Book){
     interval(932,1341,-471,128,-87,22),
     interval(928,1340,-420,81,181,322),
     interval(957,1233,-397,34,316,582),
-    interval(980,1182,-359,-113,574,653),
+    interval(980,1182,-359,-112.25,574,653),
     interval(1220,1364,-366,-100,315,380)
   ],customs)
   supports(book,-646,'east caisson',[

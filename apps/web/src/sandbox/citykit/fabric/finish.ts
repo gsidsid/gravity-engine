@@ -5,7 +5,7 @@
 export const buildingFinish = String.raw`
 #if defined(PORT_FACE) && defined(DIFFUSE)
 if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDiffuseUV.y> -38.5 && n.y>.7) {
-  // Station survey in metres. Each load circle sits in a 236 m square
+  // Station survey in metres. Each load frame sits in a 236 m square
   // parcel, with an access lane either side of the boarding spine.
   vec2 p=lumenP.xz;
   vec2 pad=vec2(abs(p.x)-196.,p.y-356.);
@@ -14,15 +14,20 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
   vec2 spanM=max(vec2(.0001),abs(dpx.xz)+abs(dpy.xz));
   float px=min(spanM.x,spanM.y), wide=max(spanM.x,spanM.y);
   bool frozen=fitted.y> -9.5 && fitted.y< -8.5, arid=fitted.y< -9.5;
+  // The half-spans and 45 degree clips match harbours/plating.ts.
+  // Signed distances are negative inside the load bed and the frame.
+  vec2 shoulder=abs(pad)-(arid?vec2(61.,52.):frozen?vec2(48.,60.):vec2(52.,58.));
+  float bedEdge=max(max(shoulder.x,shoulder.y),(shoulder.x+shoulder.y+((arid||frozen)?10.:12.))*.707107);
+  float frameEdge=max(max(abs(pad.x),abs(pad.y))-115.,(abs(pad.x)+abs(pad.y)-195.)*.707107);
   int processId=int(floor(.5-vDiffuseUV.y));
   float patchField=lumenPick(p*vec2(.039,.058)+p.yx*vec2(.013,-.017));
   float chips=lumenPick(p*vec2(.27,.196)+patchField*.76);
   chips=mix(chips,.5,smoothstep(.72,3.8,wide));
   if(frozen) {
-    // The blanket ends at the last extrusion outside the lamp race.
+    // The blanket ends at the last extrusion outside the lamp blocks.
     // Connected heating loops keep the threshold, tugs, central cart,
     // passenger walk and stand stencil readable through heavy snowfall.
-    float edge=min(radius-116.6,abs(pad.x)-33.6);
+    float edge=min(frameEdge,abs(pad.x)-33.6);
     edge=min(edge,min(abs(p.x)-30.6,crossLane-11.6));
     edge=min(edge,max(abs(abs(p.x)-96.)-7.1,p.y-239.65));
     edge=min(edge,max(abs(abs(p.x)-141.62)-13.65,abs(p.y-516.05)-11.45));
@@ -50,7 +55,7 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
     float soot=1.-smoothstep(18.,74.,radius+12.*(patchField-.5)+pad.x*(arid?.14:-.064));
     soot*=.46+.45*plume+.18*chips;
     float blast=soot*(.46+.54*smoothstep(4.,25.,radius));
-    float joint=min(min(abs(radius-55.),abs(radius-91.63)),min(abs(radius-104.61),abs(radius-112.)));
+    float joint=min(min(abs(bedEdge),abs(bedEdge-4.5)),min(abs(frameEdge),abs(frameEdge+2.)));
     float trap=(1.-smoothstep(.02,1.54+px,joint))*(.72+.28*chips);
     // Paired wheel paths polish the service lanes. Drainage intercepts
     // debris at the lane edge, including the return across the head road.
@@ -60,10 +65,10 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
     float trail=1.-smoothstep(1.4,5.8,route);
     float gutter=1.-smoothstep(.04,1.08+px,min(abs(lane-8.36),abs(crossLane-11.8)));
     gutter*=1.-smoothstep(1.2,3.5,px);
-    // Isolated replacement castings outside the annular load plates.
+    // Isolated replacement castings outside the clamp frames.
     // Butt joints break at alternate courses. Integrate kerfs away when
     // looking down the apron removes their width.
-    float face=1.-smoothstep(50.,55.,radius)+smoothstep(114.,117.,radius);
+    float face=1.-smoothstep(-5.,0.,bedEdge)+smoothstep(-1.,2.,frameEdge);
     vec2 grid=(p-vec2(0.,160.))/vec2(9.75,12.6);
     grid.x+=.5*mod(floor(grid.y),2.);
     vec2 seam=abs(fract(grid+.5)-.5)*vec2(9.75,12.6);

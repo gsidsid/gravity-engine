@@ -4,6 +4,7 @@ import { pad, intake, weld, cast, slab, lamp, rooms, jamb } from '../fabric/armo
 import { type Book, interval } from './plan'
 import { supports } from './piles'
 import { scrubbers } from './scrubbers'
+import { coupling } from './coupling'
 import { hull } from './hull'
 import { derrick } from './derrick'
 import { lining } from './tracery'
@@ -38,8 +39,7 @@ export function basin(book:Book) {
   ],caisson)
   book('settling bed',[
     interval(1000,1770,-621,176.3,-129,-16.948),
-    interval(1032,1742,-610,118,-189,-127),
-    interval(986,1001,-105,85,-121,-42)
+    interval(1032,1742,-610,118,-189,-127)
   ],filtration)
   supports(book,-753,'wet wall',[
     [1602,-101,105,-188],[1075,-601,64,-187],
@@ -48,6 +48,7 @@ export function basin(book:Book) {
     [-1592,315,97,-454],[-1742,145,63,-454],[-1097,-214,42,-454],[-1097,56,42,-454],
     [-1290,-547,50,-454],[-1400,-517,56,-454],[-1824,-562,53,-384],
   ])
+  coupling(book)
   scrubbers(book)
   derrick(book)
   const vessel=hull()
@@ -59,7 +60,6 @@ function filtration(d:Yard){
   pad(d,1387,-246,710,728,-189,-128,42,d.spine,1.71)
   pad(d,1385,-224,770,794,-129,-39,43,mud,2.96)
   pad(d,1385,-224,767,791,-40,-17,42,manganese,.88)
-  box(d.spine,993.5,-81,-10,15,78,190)
   // Galvanic isolation joints between each row of refractory plates.
   if(mid)for(let i=0;i<15;i++){
     paint(d,rib,1057+i*47,-17+.009,-226,.65,694)
