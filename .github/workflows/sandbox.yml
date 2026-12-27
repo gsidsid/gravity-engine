@@ -1,4 +1,4 @@
-name: Capital excavation views
+name: Capital forgings study
 on:
   workflow_dispatch:
 permissions:
@@ -9,23 +9,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  photographs:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: ["snowport"]
-    runs-on: macos-15
-    timeout-minutes: 28
-    env:
-      GRAVITY_BROWSER: chromium
-      MISSION: ${{ matrix.mission }}
-      W: 1760
-      H: 990
-      VIEWS: court,vaults,glacier,stave,west-gate,west-stop,flight-gate,flight-stop,cold-gate,cold-stop,porters,lookout,cryo,pallet,flight-lock,ramp,near,supply,brine,pump,outfall,fan,vanes,backcut,rim,far-bank,moraine,quarry,express-ice,turn-ice,gully,grand,panorama,district,west-heel,tooth
-      FRAMES: 40
-      QUERY: ""
-      TOUR: ""
-      PLAZAS: ""
+  study:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,35 +21,49 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/download-artifact@v8
+      - name: Prepare geometry and types
+        run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+      - name: Read flight worker
+        uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52108677803
           name: capital-worker
           path: apps/web/src/pkg
-      - uses: actions/download-artifact@v8
+      - name: Load upland
+        uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52108677803
-          name: flight-plans
-          path: tools/capital/plans
-      - name: Prepare flight client
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-      - name: Visit the capital
-        run: |
-          cd tools/capital
-          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
+          name: upland-snowport
+          path: upland
+      - name: Kilns
+        if: success() || failure()
         shell: bash
-      - name: Keep flight plates
-        uses: actions/upload-artifact@v7
+        run: |
+          node tools/capital/summits/copper.mjs |tee copper.txt
+      - name: Ice
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "snowport" in
+          spaceport) SITE=alpine;;
+          snowport) SITE=ice;;
+          dustport) SITE=badlands;;
+          esac
+          node --max-old-space-size=6500 tools/capital/harbours/junctions.mjs "$SITE" primary |tee joins.txt
+      - name: Types
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ matrix.mission }}
-          path: |
-            tools/capital/${{ matrix.mission }}
-            tools/capital/${{ matrix.mission }}.log
-          if-no-files-found: warn
+          name: forgings
           retention-days: 2
+          path: |
+            *.txt
+            apps/web/src/sandbox/urban/admiralty/anchorages.json

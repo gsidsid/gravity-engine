@@ -1,7 +1,8 @@
 import type { Yard } from '../../urban/admiralty/works'
 import { basalt, coat, cold, nickel, pier, seal, seat, trench, web } from './section'
 import { hood, screen, runner, throat } from './duct'
-import { alloy, binder, bloom, casting, feed, oil, refractory, shoe, slag, warm, warning } from './copperCast'
+import { alloy, binder, bloom, casting, feed, oil, shoe, slag, warm, warning } from './copperCast'
+import { coils } from './copperCoils'
 
 // The transfer decks tie the two guide walls below and above the open
 // launch track. Keep the central sightline continuous through both faces.
@@ -50,18 +51,8 @@ function cheek(d:Yard,x:number,s:number,upper:boolean) {
   })
   const u=upper?30.16:37.63
   const t=x+s*(upper?66.73:73.08)
-  const f=upper?61.42:77.63
   const y0=upper?622.5:234.7,y1=hi-10.76
-  // Long keyed shell. Two broad closures leave space for inspection at
-  // both ends and a deep dropout over the middle transfer landing.
-  const low=upper?700.2:364.11
-  const high=upper?716.48:389.26
-  casting(d,basalt,t,y0,y1,u+5.13,z-.84,f-8.94,6.27,1.97)
-  refractory(d,t,y0+4,low,u,f-9.72,f-.26,1,upper)
-  refractory(d,t,high,y1-3.7,u,f-9.68,f,3,!upper)
-  const y=(low+high)/2
-  casting(d,oil,t,low+.73,high-.73,u+4.42,f-9.21,f+.11,3.42,1.31)
-  hood(d,t,y,f+.11,u*.64,false)
+  coils(d,t,s,upper,z)
   const c=x+s*(45.14+shift*.32)
   runner(d,c,y0+2,y1-2,z,z+13.15,10.51,nickel)
   // Extraction chambers run down the opposite elevation. The inlet is
@@ -74,15 +65,6 @@ function cheek(d:Yard,x:number,s:number,upper:boolean) {
   for(const e of [-1,1]){
     const q=p+e*u*.19
     feed(d,q,returnZ-3.06,start+2,end-2,1.77,e>0?bloom:alloy,returnZ-1.13)
-  }
-  if(!d.mid)return
-  const i=x+s*(upper?56.45:58.11)
-  const n=upper?3:6,pitch=(y1-y0-24)/n
-  for(let j=0;j<n;j++){
-    const h=y0+12+pitch*(j+.5)
-    coat(d,seal,[i-1.6,i+1.6,h-6.72,h+6.72,z-.72,f-8.04],.93)
-    coat(d,bloom,[i-1.09,i+1.09,h-5.1,h+5.1,f-8.61,f-7.41])
-    if(d.fine)coat(d,alloy,[i-.61,i+.61,h-1.16,h+1.16,f-7.62,f-7.26])
   }
 }
 

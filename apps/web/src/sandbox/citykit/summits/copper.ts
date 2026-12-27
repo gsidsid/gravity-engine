@@ -5,6 +5,7 @@ import { hood } from './duct'
 import { alloy, bloom, casting, oil, slag, warm } from './copperCast'
 import { furnace } from './copperFurnace'
 import { launch } from './copperLaunch'
+import { shuttle } from './copperHoist'
 
 // Keep the surveyed bearings continuous through the working frontage.
 // Only the rear wall and the outboard returns are exposed to the city.
@@ -63,5 +64,6 @@ export function copper(d:Yard,east:Tier,west:Tier) {
   footing(d,-134,west,true)
   launch(d,143)
   furnace(d,-134)
+  shuttle(d)
   exchange(d)
 }

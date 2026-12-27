@@ -2,7 +2,8 @@ import type { Yard } from '../../urban/admiralty/works'
 import { type V, Y, cross, sub } from '../../vessel/geometry'
 import { basalt, nickel, pier, seal, seat, trench } from './section'
 import { hood, screen, runner } from './duct'
-import { alloy, binder, bloom, brick, casting, ember, feed, fired, oil, refractory, slag, warning } from './copperCast'
+import { alloy, binder, bloom, brick, casting, ember, feed, fired, oil, slag, warning } from './copperCast'
+import { hoist } from './copperHoist'
 
 // Open-topped rectangular exhaust. The cap is a folded stack of jackets
 // with a deep charred liner, two heat baffles and a continuous grate.
@@ -62,12 +63,7 @@ function battery(d:Yard,x:number,s:number) {
     [s<0?'west':'east']:[[359,381,'return',7],[428,441,'view',9],[445,453,'office',9]],
     rear:[[389.13,433.64,'return',9],[494.63,505.14,'view',8]],
   })
-  const p=x+s*74.7
-  casting(d,basalt,p,157.46,340.91,56.67,54.11,68.26,8.72,2.32)
-  for(const t of [-1,1]){
-    const q=p+t*13.02
-    refractory(d,q,165.22,331.58,23.68,67.72,77.64,Number(t===s),false)
-  }
+  hoist(d,x+s*74.7,s<0)
   const a1=x+s*65.1
   casting(d,slag,a1,352.36,508.07,54.66,45.68,56.87,10.68,2.27)
   screen(d,a1,472.36,44.41,52.68,55.84,65.48,bloom)
