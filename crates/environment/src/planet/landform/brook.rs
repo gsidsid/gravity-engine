@@ -65,6 +65,8 @@ pub(super) struct Network {
     deep: Recent<[u64; 2], [f64; 2], NODES>,
     blocks: Recent<[u64; 2], Arc<[Bed]>, BLOCKS>,
     last: [Option<(Cell, Arc<[Bed]>)>; LEVELS],
+    /// What was worked out for the land without anything that people changed.
+    pub(super) wild: Option<Box<super::Memo>>,
 }
 
 /// The land before these valleys, at a place and for samples so far apart.
@@ -119,7 +121,7 @@ fn node(land: &Land, net: &mut Network, form: Form, level: usize, c: Cell) -> Op
         // Beds are laid out on land that is bent, so look where this one is.
         let bend = wander(land, at);
         let real: V = std::array::from_fn(|a| at[a] - bend[a].v);
-        let mut high = form(real, 0.3 * size(level));
+        let mut high = form(real, 0.6 * size(level));
         if level > 0 {
             high += carve(land, net, form, real, level, 0.).v;
         }

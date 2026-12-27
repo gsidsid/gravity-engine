@@ -283,6 +283,8 @@ struct Seated {
 pub struct Places {
     all: Arc<[Seated]>,
     cells: Arc<HashMap<[i32; 3], Vec<u32>>>,
+    /// Where people decided how high mountains are, and how far that reaches.
+    lifted: Arc<[(Vec3, f64)]>,
 }
 
 /// Cells along the radius of the planet.
@@ -327,7 +329,13 @@ impl Places {
                 }
             }
         }
+        let lifted = all
+            .iter()
+            .filter(|s| matches!(s.place.ground, Some(Shaped::Mountain { .. })))
+            .map(|s| (s.chart.up, s.place.reach_m()))
+            .collect();
         Ok(Self {
+            lifted,
             all: all.into(),
             cells: Arc::new(cells),
         })
@@ -389,6 +397,14 @@ impl Places {
             }
         }
         out
+    }
+
+    /// Whether mountains of a chosen height begin within `beyond_m` of a place.
+    pub(super) fn lifts_near(&self, field: [f64; 3], radius_m: f64, beyond_m: f64) -> bool {
+        let at = Vec3::from(field);
+        self.lifted
+            .iter()
+            .any(|(up, reach)| (up * radius_m - at).norm() < reach + beyond_m)
     }
 
     /// How high mountains stand, `field` being metres from the middle of the

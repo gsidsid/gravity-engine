@@ -697,14 +697,16 @@ impl Planet {
 
     /// Water that falls here, before the shape of the land moves it.
     fn rain(&self, n: Vec3, w: Vec3) -> f64 {
+        self.places.moist(n, self.natural_rain(n, w))
+    }
+    fn natural_rain(&self, n: Vec3, w: Vec3) -> f64 {
         let (d, wet) = (&self.spec, &self.moisture);
-        let natural = match d.globe {
+        match d.globe {
             Some(g) => {
                 self.brought(g, n) + 0.05 * noise(wet, n * 23.) + 0.05 * noise(wet, w * 0.34)
             }
             None => d.climate.humidity + 0.29 * noise(wet, n * 4.79) + 0.21 * noise(wet, w * 0.34),
-        };
-        self.places.moist(n, natural)
+        }
     }
 
     /// What the wind brings to a place. It changes over whole regions, so it
@@ -911,8 +913,11 @@ impl Planet {
             dry,
             dry_at: &|at| {
                 let n = Vec3::from(at) / d.radius_m;
-                let plain_k = self.plain_k(n);
-                Self::worn(plain_k, self.rain(n, self.warp(n)) - Globe::need(plain_k))
+                let plain_k = self.natural_k(n);
+                Self::worn(
+                    plain_k,
+                    self.natural_rain(n, self.warp(n)) - Globe::need(plain_k),
+                )
             },
             // The plain at another place. Only rivers look away from here.
             plain: &|at| {

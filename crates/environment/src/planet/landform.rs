@@ -1740,18 +1740,33 @@ impl Land<'_> {
         if let Some(small) = self.globe.map(|g| g.small).filter(|s| *s > 0.) {
             let bare = small * (1. - ramp(lava, 0., 0.01 * self.relief_m));
             let lies = height.slope();
+            let wild = Places::default();
             let mut net = std::mem::take(&mut memo.brooks);
-            let seen = std::mem::take(&mut memo.valleys.asked_m);
-            let mut form = |at: V, spacing: f64| {
-                let plain = (self.plain)(at);
-                let there = Land {
-                    dry: (self.dry_at)(at),
-                    ..*self
+            // Land with and without them has gullies of its own to remember.
+            let mut own = self
+                .places
+                .lifts_near(field, self.radius_m, 40_000.)
+                .then(|| net.wild.take().unwrap_or_default());
+            let by = {
+                let memo = own.as_deref_mut().unwrap_or(memo);
+                let seen = std::mem::take(&mut memo.valleys.asked_m);
+                let mut form = |at: V, spacing: f64| {
+                    let plain = (self.plain)(at);
+                    // What people changed at one place must not move a valley beside it.
+                    let there = Land {
+                        places: &wild,
+                        dry: (self.dry_at)(at),
+                        ..*self
+                    };
+                    there.rough(memo, at, plain, spacing).height.v + plain
                 };
-                there.rough(memo, at, plain, spacing).height.v + plain
+                let by = brook::carve(self, &mut net, &mut form, field, 3, spacing);
+                memo.valleys.asked_m = seen;
+                by
             };
-            let by = brook::carve(self, &mut net, &mut form, field, 3, spacing);
-            memo.valleys.asked_m = seen;
+            if own.is_some() {
+                net.wild = own;
+            }
             memo.brooks = net;
             let mut by = by.plus(self.drift(field, cold, lies, spacing));
             // Where thin hard beds lie between soft ones, a gentle slope is a
