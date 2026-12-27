@@ -3,6 +3,8 @@ import { metal } from '../../port/metalwork'
 import { legend, label } from '../../port/legends'
 import { tile } from '../../port/kit'
 import { type Rig, wood, sides, seal, charcoal, zinc } from './rooftop'
+import { batten } from '../estates/setbacks/fixtures'
+import { raincourt, publicRoof } from './raincourt'
 
 // The benches are hung from the back wall. Their feet stay clear of the
 // washing channel and wet deck. The cant on the slats is the drainage fall.
@@ -73,13 +75,32 @@ function basin(f: Rig, l: number, r: number, front: number) {
   if (w > 15.056) {
     const mid = x - w * 0.173
     box(site.rock, mid, 0.303, z, 1.316, 0.281, b + 0.512, 0.051)
-    if (site.fine)
-      for (const side of sides) {
-        const u = mid + side * 0.606
-        box(trim, u, 0.461, z, 0.103, 0.067, b + 0.474)
-        for (const v of [-1, 0, 1]) box(zinc, u, 0.946, z + v * b * 0.447, 0.062, 1.087, 0.076)
-        t.pipe(zinc, at(u, 1.467, z - b * 0.453), at(u, 1.467, z + b * 0.453), 0.043, 6)
+    for (const side of sides) {
+      const u = mid + side * 0.606
+      box(trim, u, 0.461, z, 0.103, 0.067, b + 0.474)
+      const bays = Math.ceil(b / 3.6)
+      for (let i = 0; i <= bays; i++) {
+        const v = z + b * 0.979 * (i / bays - 0.5)
+        box(zinc, u, 0.951, v, 0.069, 1.094, 0.088)
+        if (site.fine) box(seal, u, 0.487, v, 0.138, 0.162, 0.137)
       }
+      if (site.fine)
+        t.pipe(zinc, at(u, 1.493, z - b * 0.495), at(u, 1.493, z + b * 0.495), 0.043, 7)
+      else box(zinc, u, 1.493, z, 0.081, 0.081, b * 0.991)
+      box(trim, u, 0.843, z, 0.041, 0.039, b * 0.984)
+      // Two 148 mm risers and the final bridge step.
+      for (const j of [0, 1])
+        box(
+          site.rock,
+          mid,
+          0.074 * (2 - j) - 0.007,
+          z + side * (b * 0.5 + 0.423 + 0.302 * j),
+          1.37,
+          0.148 * (2 - j) + 0.014,
+          0.297,
+        )
+    }
+    raincourt(f, x, z, w, b)
   }
 }
 
@@ -139,6 +160,11 @@ export function court(f: Rig, l: number, r: number) {
     }
     if (i === spans) continue
     const cx = x0 + pitch * 0.5
+    if (i % 2 === 0 || (site.ice && i === 1)) {
+      const line = end - 0.271
+      box(p.frame, cx, 2.407, line, 1.729, 0.127, 0.353)
+      batten(t, at, cx, 2.344, line, 1.562, site.copper, site.fine)
+    }
     if (site.ice) {
       const screen = foot - 0.369
       if (i === 1) {
@@ -157,21 +183,21 @@ export function court(f: Rig, l: number, r: number) {
       settle(f, cx, rear + 0.006, pitch - 0.794)
       box(site.paper, cx, 2.298, rear + 0.055, pitch - 0.61, 0.049, 0.149)
     } else if (!site.ice) bed(f, cx, rear + 0.497, pitch - 0.704)
-    // Horizontal shades stand above the hot roof. Their bases bear on the
-    // upper pitch and the blade edges stay within the pitched crown.
-    if (site.fine && site.copper) {
-      for (let j = 0; j < 4; j++) {
-        const q = (j + 0.5) * 0.25,
-          z = back - 0.08 + q * (reach - 0.496)
-        box(p.flank, cx, 2.776 + q * (high - 2.744), z, pitch - 0.045, 0.157, 0.215, 0.024)
-      }
-    }
   }
   if (!site.lod) return
+  publicRoof(f, l, r, back, end, high)
   // A physical windbreak closes each end and ties to the last support.
   for (const side of sides) {
     const x1 = x + (width * 0.5 - 0.555) * side
-    box(site.ice ? p.flank : glass, x1, 1.224, back + reach * 0.5 - 0.292, 0.087, 2.499, reach - 1.064)
+    box(
+      site.ice ? p.flank : glass,
+      x1,
+      1.224,
+      back + reach * 0.5 - 0.292,
+      0.087,
+      2.499,
+      reach - 1.064,
+    )
     if (site.fine) box(trim, x1, 0.221, back + reach * 0.5 - 0.307, 0.168, 0.509, reach - 1.073)
   }
   if (pool || 2 * d - reach < 4.417) return

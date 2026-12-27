@@ -1,5 +1,5 @@
 // Secondary roofs are part of the tenant's floor plan. These are signed
-// bearing rectangles, measured between the slanted walls of adjacent wings.
+// bearing rectangles, measured between the plumb walls of adjacent wings.
 // The sheltered space underneath belongs to the room immediately below.
 import { sweep } from '../terminal/profiles'
 import { tile } from '../../port/kit'
@@ -30,7 +30,7 @@ const wards: Lantern[][] = [
   ],
   // Apricot Court. Breakfast terrace, and extraction plant for the kitchen.
   [
-    ['nursery', -21.7, 2.6, 37, 5.5, 4.33],
+    ['nursery', -23.5, 2.6, 37, 5.5, 4.33],
     ['vent', -1, -7, 69, 6.26, 3.55, 1],
   ],
   // Spindle. The dye rooms have their own extract plenum.
@@ -53,7 +53,7 @@ const wards: Lantern[][] = [
     ['vent', -24, 8.6, 55, 4.51, 3],
   ],
   // Weir Studios. Blackout blinds face away from the cutting rooms.
-  [['studio', -10.6, -3.2, 82, 8.6, 4.22, 1]],
+  [['studio', -10.6, -2.7, 82, 8.6, 4.22, 1]],
   // Slipware. Heat from the kiln drives a roof-height drying gallery.
   [['drying', 16, 5, 16, 5.8, 4]],
   // Blue Run. Two rain screens discharge into separate catchment sumps.
@@ -201,8 +201,7 @@ function cover(b: Site, use: Use, y: number, u: number, v: number) {
     const dx = c[2] - a[2],
       dy = c[1] - a[1]
     const normal: V = [0, dx, -dy]
-    if (mid && cover === film) g.sheet(tile.glazing, ice ? 0xccd3dc : 0xb4c6c2, q, normal)
-    else t.face(q, cover, normal)
+    t.face(q, cover, normal)
     for (const s of sides) {
       const x = u * s
       const cheek: V[] = [at(x, j - 1), at(x, j), [x, y, c[2]], [x, y, a[2]]]

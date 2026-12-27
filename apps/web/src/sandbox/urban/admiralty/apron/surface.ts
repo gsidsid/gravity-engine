@@ -17,10 +17,12 @@ function sheet(d: Yard, s: number, x: number, z: number, a: number, b: number, c
     strip(u, v, w, h, c, finish.optic)
     d.g.lamp([s * u, 0.027, v], c, size, beat)
   }
-  return { strip, line, lamp, draw: () => plate.render(d.g,0,d.ice?(u,v)=>{
-    // Copper heat loops follow passengers, tugs and the two threshold bars.
+  return { plate, strip, line, lamp, draw: () => plate.render(d.g,0,d.ice?(u,v)=>{
+    // Copper heat loops follow passengers, tugs, the two threshold bars
+    // and the inboard stencil. Don't let a snow cap erase the stand ID.
     const q=Math.abs(u)
-    return q<30||Math.abs(q-196)<33||Math.abs(v-191)<11||Math.abs(q-96)<6.5&&v<239
+    return q<30||Math.abs(q-196)<33||Math.abs(v-191)<11||
+      (Math.abs(q-96)<6.5&&v<239)||(Math.abs(q-141.62)<13&&Math.abs(v-516.05)<10.8)
   }:undefined) }
 }
 
@@ -91,9 +93,41 @@ function receiving(d: Yard, s: number) {
   draw()
 }
 
+// One reading direction on both sides. The pilot looking down the
+// approach sees U1 to port and U2 to starboard. The dipped corners
+// of the stencil, like its strokes, are cut from the actual pavement.
+function identifier(plate: Inlay, side: number, field: number) {
+  const x = side * 141.62, z = 516.05
+  plate.cut(octagon(x,z,12.74,10.54,1.87),field,finish.thermal)
+  const strip = (a:number,b:number,w:number,h:number) =>
+    plate.cut(octagon(x+a,z+b,w*.5,h*.5,0),bone,finish.signal)
+  const mitre = (...q:[number,number][]) =>
+    plate.cut(q.map(([a,b]):[number,number]=>[x+a,z+b]),bone,finish.signal)
+  // A channel with two cropped corners. Keep the joint at the base
+  // slightly open so the two halves drain across the expansion cut.
+  for (const j of sides) {
+    strip(-5.18+3.36*j,-.995,2.15,11.81)
+    mitre([-5.18+4.435*j,4.91],[-5.18+2.285*j,4.91],
+      [-5.18+1.987*j,5.22],[-5.18+2.103*j,7.27])
+    mitre([-5.18+.18*j,5.22],[-5.18+1.987*j,5.22],
+      [-5.18+2.103*j,7.27],[-5.18+.18*j,7.27])
+  }
+  if (side<0) {
+    strip(6.13,.18,2.33,14.16)
+    mitre([1.82,-4.27],[4.965,-6.9],[4.965,-4.28],[1.82,-1.75])
+    strip(6.13,6.18,7.89,2.16)
+  } else {
+    strip(5.67,-5.824,8.45,2.152)
+    strip(8.82,-2.79,2.15,4.745)
+    strip(5.67,.081,8.45,2.15)
+    strip(2.52,3.301,2.15,4.712)
+    strip(5.67,6.185,8.45,2.15)
+  }
+}
+
 function approach(d: Yard, s: number) {
   const p = stone(d)
-  const { strip, line, lamp, draw } = sheet(d, s, 207, 506, 129, 32, p.field)
+  const { plate, strip, line, lamp, draw } = sheet(d, s, 207, 506, 129, 32, p.field)
   strip(207, 528.3, 258, 19.4, p.road, finish.edge)
   strip(207, 536.4, 258, 1.34, p.gold)
   strip(196, 506.1, 62, 65, p.plate, finish.thermal)
@@ -117,6 +151,7 @@ function approach(d: Yard, s: number) {
     }
   }
   strip(196, 506, 1.123, 64, bone)
+  identifier(plate,s,p.bed)
   if (d.fine) {
     for (let i = 0; i < 20; i++) strip(196, 476.164 + i * 3.06, 1.126, 0.194, p.bed, finish.machined)
     for (const x of [100, 291])

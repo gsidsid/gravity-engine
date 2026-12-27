@@ -1,6 +1,8 @@
 import type { Drawing } from '../../urban/estates/drawing'
-import type { Wing } from '../../urban/estates/sections'
+import type { Crown, Wing } from '../../urban/estates/sections'
 import { leaseOf } from '../../urban/estates/setbacks/allocations'
+import { lantern } from './lantern.ts'
+import { machinery } from './plant.ts'
 import { canteen } from './canteen.ts'
 import { flue } from '../crown/machine.ts'
 import { type Plot, type Rig, rig, iron, sill, trunk } from './service.ts'
@@ -64,6 +66,16 @@ function orchard(d:Rig,nursery:boolean) {
     d.block(d.caution,u,.94,center+.144,.263,.065,.108)
   }
   gallery(d,-.423*L,.423*L,.415*D,Math.min(2.296,aisle*.721))
+}
+
+// This last group of crowns serves named existing leases. The drawing
+// has already removed lift pads, their approaches and other wings.
+export function crownPlant(s:Drawing,f:Plot,rise:number,kind:Crown) {
+  if(rise<=0||f.length<=0||f.width<=0)return false
+  const d=rig(s,f,rise)
+  if(kind==='plant'||kind==='shed')machinery(d)
+  else lantern(d)
+  return true
 }
 
 export function industrialTerrace(s: Drawing, wing:Wing, f:Plot, headroom:number) {

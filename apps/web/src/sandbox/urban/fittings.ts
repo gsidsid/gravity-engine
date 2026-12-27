@@ -1,7 +1,9 @@
+import { shopSign } from '../citykit/tenants/streets'
 import { profile, silhouette } from './promenade/profiles'
 import { population } from '../citykit/population/index'
 import { occupy } from '../citykit/population/place'
-import { frontage } from './promenade/access'
+import { frontage, receiving } from './promenade/access'
+import { neighbors, porches } from './promenade/porches'
 import { equipment } from './promenade/equipment'
 import { setback } from './pavement/survey'
 import { reservePiers } from './motorways/section'
@@ -25,6 +27,8 @@ export type Piece = {
   /** Components sharing this measured foundation and clearance. */
   stock?: readonly string[]
   inspect?: boolean
+  /** Attended position inside a covered site, in customer-facing axes. */
+  visitor?: readonly [x: number, z: number]
   floor?: boolean
   shop?: boolean
   id: string
@@ -73,7 +77,10 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
       clear: placement.clearance,
       floor: placement.mount === 'floor',
       shop: category === 'shopfront',
-      build: (g, close) => product.draw(g, theme, close),
+      build(g, close) {
+        product.draw(g, theme, close)
+        if (category === 'shopfront') shopSign(g, theme, id, close)
+      },
       // Rooftop equipment is read against the sky from the next block.
       // Keep its profile until long after the fittings drop out of view.
       far: remote,
@@ -191,6 +198,7 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
   const utilities = find('suspended-utility-power-festoon', 'suspended-utility-stay-siphon')
   const market = marketParts(entries)
   const addresses = districts(theme, entries)
+  const porchesByUse = porches(theme, entries)
   const courts = population(theme, entries)
   return {
     theme,
@@ -207,6 +215,7 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
     lighting,
     market,
     districts: addresses,
+    porches: porchesByUse,
     streets: [residential, retail, station, service],
     shelters: series('shelter', 16.28, 2.49, 4.3, canopy),
     flags: series('marquee', 4.2, 2.16, 12.7, marquee),
@@ -255,6 +264,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
   for (let j = start; j < start + count; j++) {
     const lot = address(c, j)
     frontage(lots, doors, lot)
+    receiving(doors, lot, kit.theme)
     if (stopsOnly) continue
     const [x, z, , , height, family, , turn] = lot
     let socket = 0
@@ -313,6 +323,12 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
     const q = room(p, x, z, turn)
     if (!clear(q)) return false
     if (p.stock || p.id === 'street-furniture-lookout-viewer') focal.add(p)
+    if (p.id.startsWith('porch ')) {
+      for (const id of p.stock ?? []) {
+        const fitting = kit.entries.get(id)
+        if (fitting) focal.add(fitting)
+      }
+    }
     if (p.id === 'transformer pair' && ++substations >= Math.max(1, Math.round(u / 109))) focal.add(p)
     if (
       /clock|fountain|notice-drum|medical-beacon|tactile-district-map|cycle-service|rail-schedule|index-drum/.test(
@@ -383,6 +399,9 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
       let x = 0,
         z = 0
       const choice = choose(pool, seeds(), (p) => {
+        // A meal, tool kit or parcel needs a tenant. When the anchor
+        // cannot fit, only a self-contained facility can take its place.
+        if (!offset && kitPlan.dependent.has(p)) return false
         const [edge, back, front] = p.clear
         const width = p.width * 0.5 + edge
         const depth = p.depth + back + front
@@ -410,13 +429,17 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
       return !court && place(kitPlan.small[program], 0)
     }
     const trim = scene[(n + 1) % 3]
-    if (!place(trim, direction)) place(trim, -direction)
+    if (!place(trim, direction)) {
+      direction = -direction
+      place(trim, direction)
+    }
     if (court || dice(5) < 3) place(scene[(n + 2) % 3], -direction)
     return true
   }
   const plaza = use === 12
   siteMarket(w, kit.market, lots, shoulder, cross, clear, vacant, seats)
   if (!plaza) {
+    neighbors(w, c, kit.theme, kit.porches, shoulder, cross, ground)
     for (const side of sides) {
       for (const dir of sides) {
         const scenes = kitPlan.scenes[program]

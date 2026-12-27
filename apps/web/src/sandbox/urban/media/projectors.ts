@@ -32,11 +32,13 @@ varying vec3 tone;
 varying vec4 samplePoint;
 void main(){
   if(spec.w<0.){
-    vec3 toEye=eye-position;
+    vec3 toEye=eye-axis;
     float facing=dot(toEye,uv)/max(.01,length(toEye));
-    tone=dye(spec.z)*intensity(position)*spec.x*smoothstep(.09,.34,facing);
+    vec3 labelPoint=position;
+    if(facing<0.)labelPoint.xz=2.*axis.xz-labelPoint.xz;
+    tone=dye(spec.z)*intensity(labelPoint)*spec.x*smoothstep(.09,.34,abs(facing));
     samplePoint=vec4(0.,0.,0.,-1.);
-    gl_Position=projection*inView(position);
+    gl_Position=projection*inView(labelPoint);
     return;
   }
   mat2 turn=rotation(axis);
@@ -94,10 +96,6 @@ void main(){
   p.xy+=normal*across*span;
   float flow=pow(max(0.,.5+.5*cos(6.283185*abs(spec.w)-air.x*1.23)),8.);
   float power=intensity(q+axis)*abs(spec.y)*w/span;
-  if(spec.y<0.) {
-    vec3 toEye=eye-position;
-    power*=smoothstep(.036,.31,dot(toEye,axis)/max(.01,length(toEye)));
-  }
   beam=dye(spec.z)*(.91+flow*.52)*power;
   gl_Position=projection*p;
 }
@@ -165,7 +163,7 @@ export function project(surfaces:Batch,edges:Batch,site:Commission,theme:PortThe
   }
   for(const i of works.g.idx)surfaces.index.push(start+i)
 
-  function strand(points:V[],width:number,gain:number,tint:number,fixed=false,normal?:V){
+  function strand(points:V[],width:number,gain:number,tint:number,fixed=false){
     const rgb=dye(tint)
     const last=points.length-1
     for(let j=0;j<=last;j++){
@@ -176,9 +174,8 @@ export function project(surfaces:Batch,edges:Batch,site:Commission,theme:PortThe
         if(fixed)edges.p.push(q[0],q[1],q[2])
         else edges.p.push(x+q[0]*scale,y+q[1]*scale,z+q[2]*scale)
         edges.uv.push(b[0]-a[0],b[1]-a[1],b[2]-a[2])
-        if(normal)edges.axis.push(normal[0],normal[1],normal[2])
-        else edges.axis.push(x,y,z)
-        edges.spec.push(k*width,normal?-gain:gain,rgb,fixed?-clock:clock)
+        edges.axis.push(x,y,z)
+        edges.spec.push(k*width,gain,rgb,fixed?-clock:clock)
       }
       if(j)edges.index.push(i-2,i-1,i,i,i-1,i+1)
     }

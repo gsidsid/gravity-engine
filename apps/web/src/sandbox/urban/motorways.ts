@@ -15,6 +15,9 @@ import { haunch } from './motorways/haunch'
 import { reach, stroke, offset } from '../citykit/lifts/survey'
 import { threshold, street, guides, carriage, tie } from '../citykit/lifts/steel'
 import { roadLighting } from '../citykit/roadlights/install'
+import { expressLoops } from '../citykit/orbits/install'
+import { paving } from '../citykit/orbits/alignment'
+import { circulate } from '../citykit/orbits/traffic'
 
 type Model = (g: Works, theme: PortTheme, lod: number) => void
 
@@ -35,6 +38,9 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
     }
   }
   const lights = roadLighting(city, streets, stock)
+  const orbital = expressLoops(city, theme, streets, stock, lights.cap)
+  const plus = stock('merge right', (g,t,l) => deck(g,t,l,1))
+  const minus = stock('merge left', (g,t,l) => deck(g,t,l,-1))
   const upper = stock('loading floor', threshold)
   const lower = stock('receiving siding', street)
   const columns = stock('paired guides', guides)
@@ -54,19 +60,23 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
   const open = stock('transfer arch', (g, t, lod) => haunch(g, t, false, lod))
   const closed = stock('crew crossing', (g, t, lod) => haunch(g, t, true, lod))
 
-  return (eye: Eye) => {
+  function draw(eye: Eye) {
+    orbital.draw(eye)
     for (const p of paths) {
       const { road, c, s, x: cx, y, z: cz, half, width } = p
       const dx = eye.x - cx,
         dz = eye.z - cz,
         dy = eye.y - y
-      if (
+      // A visible orbital mouth must still have a road on its other
+      // side. Retain the usual short range for all unrelated routes.
+      const joined=orbital.hosts.has(road)
+      if (!joined && (
         Math.abs(dx * c - dz * s) > half + 16400 ||
         Math.abs(dx * s + dz * c) > width + 16400 ||
         Math.abs(dy) > 16400
-      )
+      ))
         continue
-      if (!streets.visible(cx, y - 113, cz, half + width + 225)) continue
+      if (!joined && !streets.visible(cx, y - 113, cz, half + width + 225)) continue
       for (let i = 0; i < road.length; i++) {
         const [x, , z, owner, role] = road[i]
         if (role) {
@@ -147,35 +157,40 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
         const d = Math.hypot(u - eye.x, v - eye.z, dy)
         lights.span(road, i, c, s, eye)
         const panel = p.panels[i]
-        const n = !panel.drop && d > len * 0.5 + 1070 ? 1 : Math.max(1, Math.round(len / 36))
-        const east = (x - a) / n,
-          south = (z - b) / n
+        const cut = orbital.joins.get(road)?.get(i)
+        const mouth = cut && orbital.openings.has(cut) ? cut : undefined
+        const distant = !panel.drop && d > len * 0.5 + 1070
+        const cuts = mouth && paving(mouth,len,distant)
+        const n = cuts?.length ?? (distant ? 1 : Math.max(1, Math.round(len / 36)))
         for (let k = 0; k < n; k++) {
           // The terminal owns its first 12.8 metres, with a genuine
           // pair of lift shafts. Keep both cuts even on a single far chord.
           const cutStart = p.lifts && i === 1 && k === 0 ? reach : 0
           const cutEnd = p.lifts && i === road.length-1 && k === n-1 ? reach : 0
-          const span = len/n
-          const centre = k + .5 + (cutStart-cutEnd)*.5/span
-          const xx = a + east * centre, zz = b + south * centre
-          if (n > 1 && !streets.visible(xx, y - 16, zz, 38)) continue
+          const lo = cuts ? cuts[k].start : k / n
+          const hi = cuts ? cuts[k].finish : (k+1) / n
+          const east = (x-a)*(hi-lo), south = (z-b)*(hi-lo)
+          const span = len*(hi-lo)
+          const centre = (lo+hi)*.5 + (cutStart-cutEnd)*.5/len
+          const xx = a + (x-a)*centre, zz = b + (z-b)*centre
+          if (n > 1 && !streets.visible(xx, y - 16, zz, Math.max(38,span*.5+22))) continue
           const range = n === 1 ? d : Math.hypot(xx - eye.x, zz - eye.z, dy)
           place(matrix, 0, xx, y, zz, c, s)
           const scale = (1 - (cutStart+cutEnd)/span)/36
           matrix[0] = east * scale
           matrix[2] = south * scale
-          streets.add(girder(range), matrix)
+          const module = mouth && cuts?.[k].open ? (mouth.hand>0?plus:minus) : girder
+          streets.add(module(range),matrix)
           if (!panel.drop) continue
           // Only the wearing deck is cut. The two deep chords run
           // inside the wells, continuously between crossheads.
           if (cutStart || cutEnd) {
             matrix[0] = east / 36
             matrix[2] = south / 36
-            matrix[12] = a + east * (k + 0.5)
-            matrix[14] = b + south * (k + 0.5)
+            matrix[12] = a + (x-a)*(lo+hi)*.5
+            matrix[14] = b + (z-b)*(lo+hi)*.5
           }
-          const start = fall(panel, k / n),
-            end = fall(panel, (k + 1) / n)
+          const start = fall(panel, lo), end = fall(panel, hi)
           const depth = (start + end) * 0.5
           // Shear the lower chord in elevation, preserving both end
           // faces. Each web connects to its centre splice at true depth.
@@ -191,6 +206,7 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
       }
     }
   }
+  return {draw,chunks:orbital.chunks}
 }
 
 /** Six reversible freight-lift shutters at each end share one moving
@@ -209,7 +225,7 @@ export function* motorways(
     paths.push(route(city, road))
     if ((paths.length & 31) === 0) yield
   }
-  const draw = structures(paths, city, theme, streets)
+  const {draw,chunks} = structures(paths, city, theme, streets)
   const g = new Works()
   leaf(g, theme)
   // Upload yields before the thin instances are installed. Keep the
@@ -249,6 +265,7 @@ export function* motorways(
     update(time: number, eye: Eye) {
       count = platforms = 0
       const cars = moving(time, eye)
+      circulate(chunks,streets,time,eye,cars)
       cradle.isVisible = platforms > 0
       cradle.thinInstanceCount = platforms
       if (platforms) cradle.thinInstanceBufferUpdated('matrix')

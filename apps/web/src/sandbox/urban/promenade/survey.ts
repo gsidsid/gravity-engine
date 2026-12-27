@@ -4,6 +4,7 @@ import type { Seat } from '../fittings'
 import { setback, type Footprint } from '../pavement/survey'
 import { way } from '../pavement/surface'
 import { walkTime, walk } from '../signals/cycle'
+import { stops } from '../../citykit/population/stops'
 
 export type Seats = readonly Seat[]
 export type Trip = {
@@ -25,6 +26,17 @@ export type Trip = {
   signal?: number
   purpose?: 'shop' | 'talk' | 'bench' | 'commute' | 'queue'
   tote?: boolean
+  flask?: boolean
+}
+
+// The service courts are assembled by CityKit. Take the real position
+// of an outward-facing kiosk from that drawing, not the middle of its hall.
+const counters = new Map<string, number>()
+for (const stop of stops) {
+  const counter = stop.members.find(
+    (m) => !m.yaw && /kiosk-night-post|kiosk-freight-tare|street-furniture-fare-wings/.test(m.id),
+  )
+  if (counter) counters.set('service court ' + stop.id, counter.at[0])
 }
 
 const hands = [-1, 1]
@@ -68,10 +80,27 @@ export function survey(city: Capital, w: Ward, seats: Seats) {
     turn: number,
     purpose?: Trip['purpose'],
   ) {
-    const scale = range(0.918, 1.045)
+    const scale = range(0.897, 1.068)
     const speed = range(1.01, 1.546)
     const step = Math.max(4, Math.round(length / (scale * range(0.562, 0.672))))
-    const style = use === 7 && choose() < 0.46 ? 2 : Math.floor(4 * choose())
+    const style = use === 7 && choose() < 0.46 ? 2 : Math.floor(5 * choose())
+    const phase = choose(),
+      width = range(0.879, 1.143)
+    // Leave the itinerary random stream intact. Cases and shopping bags
+    // are alternatives. Don't issue the same bag to the whole crossing.
+    const pack =
+      purpose === 'talk' ? false : choose() < (purpose === 'bench' ? 0.48 : length ? 0.214 : 0.27)
+    const chance = purpose === 'shop' || length ? choose() : 1
+    const tote =
+      !pack &&
+      chance < (purpose === 'shop' ? 0.319 : purpose === 'commute' ? 0.134 : busy ? 0.081 : 0.046) &&
+      !(purpose === 'commute' && trips.some((t) => t.purpose === 'commute' && t.tote))
+    const flask =
+      !pack &&
+      !tote &&
+      purpose !== 'bench' &&
+      purpose !== 'commute' &&
+      (purpose === 'talk' ? phase < 0.19 : chance > 0.82 && chance < 0.899)
     trips.push({
       x: east + c * x + s * z,
       z: south - s * x + c * z,
@@ -79,18 +108,14 @@ export function survey(city: Capital, w: Ward, seats: Seats) {
       dx: c * dx + s * dz,
       dz: c * dz - s * dx,
       length,
-      phase: choose(),
+      phase,
       scale,
       speed,
-      width: range(0.93, 1.097),
+      width,
       style,
-      pack: purpose === 'bench' ? choose() < 0.42 : purpose === 'talk' ? false : choose() < 0.36,
-      tote:
-        purpose === 'shop'
-          ? choose() < 0.72
-          : purpose === 'commute'
-            ? choose() < 0.47
-            : !!length && choose() < (busy ? 0.32 : 0.157),
+      pack,
+      tote,
+      flask,
       purpose,
       step,
       pause: stop,
@@ -212,6 +237,16 @@ export function survey(city: Capital, w: Ward, seats: Seats) {
   }
   for (const p of street) {
     const name = p.piece.id
+    const customer = p.piece.visitor
+    if (customer) {
+      if (choose() > (busy ? 0.72 : 0.43)) continue
+      const angle = (p.turn * Math.PI) / 2,
+        dx = Math.sin(angle),
+        dz = Math.cos(angle)
+      const [u, v] = customer
+      seat(p.x + u * dz + v * dx, p.z - u * dx + v * dz, angle + Math.PI, 'queue', p)
+      continue
+    }
     const desk = /kiosk|schedule|district-map|letters-box|index-drum|notice-drum|archive-reader/.test(
       name,
     )
@@ -253,7 +288,7 @@ export function survey(city: Capital, w: Ward, seats: Seats) {
         if (seat(x - side * 0.23, z + 1.994 * half, a + Math.PI + range(-0.39, 0.39))) {
           const first = trips[trips.length - 2],
             second = trips[trips.length - 1]
-          if (second.style === first.style) second.style = (second.style + (side > 0 ? 1 : 3)) % 4
+          if (second.style === first.style) second.style = (second.style + (side > 0 ? 1 : 4)) % 5
           second.pack = false
           break
         }
@@ -261,5 +296,20 @@ export function survey(city: Capital, w: Ward, seats: Seats) {
         trips.pop()
       }
     }
+  // A fare check or parcel pickup uses the operating side. Recheck the
+  // full static reservation after all moving and seated paths are placed.
+  for (const p of street) {
+    const u = counters.get(p.piece.id)
+    if (u === undefined || choose() > 0.81) continue
+    const a = p.turn * Math.PI * 0.5,
+      dx = Math.sin(a),
+      dz = Math.cos(a)
+    const z = p.piece.depth * 0.5 + 0.811
+    if (seat(p.x + u * dz + z * dx, p.z - u * dx + z * dz, a + Math.PI, 'queue')) {
+      const visitor = trips[trips.length - 1]
+      visitor.pack = p.piece.id === 'service court sounder'
+      visitor.tote = p.piece.id === 'service court post'
+    }
+  }
   return trips
 }

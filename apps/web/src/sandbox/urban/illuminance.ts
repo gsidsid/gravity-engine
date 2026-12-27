@@ -121,7 +121,10 @@ export function streetLighting(root:TransformNode){
       for(;k<set.count*EMBER;k+=EMBER){
         const f=set.data
         if(f[k+9]>.4||f[k+3]<250||f[k+7]>2.2)continue
-        lamp.from.set(f[k]+m[12],f[k+1]+m[13],f[k+2]+m[14])
+        // The same horizontal chart rotation as the road and its
+        // atmospheric emitters applies to the wet-surface highlights.
+        const x=f[k],z=f[k+2]
+        lamp.from.set(x*m[0]+z*m[8]+m[12],f[k+1]+m[13],x*m[2]+z*m[10]+m[14])
         lamp.to.copyFrom(lamp.from)
         const down=f[k+9]<-.91&&f[k+7]<.54
         const axis=Math.hypot(f[k+8],f[k+10])
@@ -130,8 +133,10 @@ export function streetLighting(root:TransformNode){
         // angle through quarter turns and the city's placement.
         if(down&&axis>.035){
           const r=f[k+7]/axis
-          lamp.from.x-=f[k+8]*r;lamp.from.z-=f[k+10]*r
-          lamp.to.x+=f[k+8]*r;lamp.to.z+=f[k+10]*r
+          const dx=(m[0]*f[k+8]+m[8]*f[k+10])*r
+          const dz=(m[2]*f[k+8]+m[10]*f[k+10])*r
+          lamp.from.x-=dx;lamp.from.z-=dz
+          lamp.to.x+=dx;lamp.to.z+=dz
         }
         lamp.radius=Math.max(.17,f[k+7]*(down?.67:1))
         lamp.reach=Math.min(22,3+Math.sqrt(f[k+3])*(down?.215:.157))

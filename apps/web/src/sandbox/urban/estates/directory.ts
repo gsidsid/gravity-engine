@@ -1,10 +1,23 @@
 import { exhibits } from './tenants/displays'
+import { trade } from './tenants/traders'
 import { vestibule } from './tenants/doors'
 import { label } from '../../port/legends'
 import { formedTube } from '../../port/metalwork'
 import { type V, Y, Z } from '../../vessel/geometry'
 import { inscription } from './front'
-import { type Room, sides, pane, down, level, seal, pewter, latch, warm, pale, ivory } from './returns'
+import {
+  type Room,
+  sides,
+  pane,
+  down,
+  level,
+  seal,
+  pewter,
+  latch,
+  warm,
+  pale,
+  ivory,
+} from './returns'
 
 // A blade hung perpendicular to the shop catches the long view along the
 // street. Its lantern and double-sided lettering clear the pedestrian line.
@@ -17,7 +30,7 @@ function blade(b: Room, x: number, y: number) {
     : role === 'gallery'
       ? 'ART'
       : market
-        ? 'CAFE'
+        ? trade(b).blade
         : stair
           ? 'UP'
           : role === 'garden'
@@ -64,7 +77,7 @@ export function fascia(b: Room) {
   const depth = market ? -0.836 : garden ? -1.086 : hot ? -0.453 : stair ? -0.44 : -0.692
   const width = w - (hot ? 0.223 : 0.562)
   const end = depth + 0.321
-  if (!fine && !raised) {
+  if (!fine && !raised && !market) {
     t.face(level(x - width * 0.5, x + width * 0.5, y + 0.156, z, depth), p.rib, Y)
     t.face(level(x - width * 0.5, x + width * 0.5, y - 0.141, z, depth), p.dark, down)
     d.flat(band, x, y, depth, width, 0.298)
@@ -93,22 +106,32 @@ export function fascia(b: Room) {
     : stair
       ? 'STAIRS'
       : market
-        ? 'CAFE'
+        ? trade(b).name
         : garden
           ? 'GARDEN'
           : hot
-            ? 'SERVICE'
+            ? b.service
+              ? ice
+                ? 'HEAT'
+                : 'RETURN'
+              : b.host === 'PUMP ROOM'
+                ? 'SPARES'
+                : 'STORES'
             : b.role === 'hall'
               ? 'ENTRY'
               : 'GALLERY'
   const span = Math.min(width - 0.422, dest.length * 0.791 + 0.821)
   const height = stair ? 0.808 : 0.811
   const q = (width - span) * 0.265 * s
-  if (raised || fine) {
+  if (raised || fine || market) {
     box(band, x + q, y, end - 0.226, span + 0.343, height + 0.142, 0.31)
     if (fine) d.flat(p.dark, x + q, y, end - 0.063, span + 0.132, height)
     else
-      t.face(pane(x + q - span * 0.5, x + q + span * 0.5, y - 0.316, y + 0.316, end - 0.063), p.dark, Z)
+      t.face(
+        pane(x + q - span * 0.5, x + q + span * 0.5, y - 0.316, y + 0.316, end - 0.063),
+        p.dark,
+        Z,
+      )
     inscription(
       g,
       dest,
@@ -119,6 +142,44 @@ export function fascia(b: Room) {
       fine && raised,
       true,
     )
+    // The flag beyond the sign reads down the block. Run a gauge down
+    // the pressure header or point out the working bay with chevrons.
+    if (hot && raised && width - span >= 2.612) {
+      const u = x - s * (width * 0.5 - 0.92)
+      const face = depth + 0.019
+      const line = y + 0.067
+      d.flat(p.dark, u, line, face, 1.553, 0.309)
+      if (b.service) {
+        d.flat(pewter, u, line + 0.094, face + 0.006, 1.364, 0.047)
+        for (let i = 0; i < 6; i++) {
+          d.flat(
+            i < 4 ? b.ink : p.flank,
+            u + (i - 2.5) * 0.222,
+            line - 0.052,
+            face + 0.009,
+            0.178,
+            0.126,
+          )
+        }
+      } else {
+        for (const k of [-1, 0, 1]) {
+          const c = u + k * 0.384
+          for (const e of sides) {
+            const h = line + 0.117 * e
+            t.face(
+              [
+                [c, line, face + 0.008],
+                [c + s * 0.141, line, face + 0.008],
+                [c + s * 0.017, h, face + 0.008],
+                [c - s * 0.124, h, face + 0.008],
+              ],
+              b.ink,
+              Z,
+            )
+          }
+        }
+      }
+    }
   }
   if (raised && !hot) {
     const edge = depth - 0.219
@@ -147,10 +208,12 @@ export function fascia(b: Room) {
   box(p.rib, x, y - 0.19, depth - 0.056, width + 0.067, 0.164, 0.221)
   for (const side of sides) {
     const u = side === 1 ? r - 0.982 : l + 0.982
-    if (raised) t.beam(p.flank, [u, y + 0.194, depth - 0.341], [u, y + 0.079, z - 0.047], 0.218, 0.171)
+    if (raised)
+      t.beam(p.flank, [u, y + 0.194, depth - 0.341], [u, y + 0.079, z - 0.047], 0.218, 0.171)
     t.beam(band, [u, y - 0.64, z + 0.242], [u, y - 0.136, depth - 0.968], 0.189, 0.134)
     const v = z + (side < 0 ? 0.445 : 0.793)
-    if (!hot) t.face(level(u - 0.091, u + 0.091, y - 0.245, v, depth - 0.119), ice ? warm : pale, down)
+    if (!hot)
+      t.face(level(u - 0.091, u + 0.091, y - 0.245, v, depth - 0.119), ice ? warm : pale, down)
   }
   if (raised && !hot) blade(b, s > 0 ? l + 0.85 : r - 0.85, market ? 2.822 : 3.043)
   if (!market && !garden) return
@@ -208,8 +271,16 @@ export function stoop(b: Room) {
     for (let k = 0; k < 6; k++) {
       const a = end + 0.318 * k
       const high = h - k * 0.1485
-      t.face(level(x - outer, x + outer, high, a, a + 0.318), k === 0 || k === 5 ? d.stone : pewter, Y)
-      t.face(pane(x - outer, x + outer, high - 0.1485, high, a + 0.318), k === 5 ? band : p.frame, Z)
+      t.face(
+        level(x - outer, x + outer, high, a, a + 0.318),
+        k === 0 || k === 5 ? d.stone : pewter,
+        Y,
+      )
+      t.face(
+        pane(x - outer, x + outer, high - 0.1485, high, a + 0.318),
+        k === 5 ? band : p.frame,
+        Z,
+      )
     }
     for (const q of sides) {
       const x0 = x + q * (outer - 0.102)
@@ -232,7 +303,15 @@ export function stoop(b: Room) {
     for (let k = 0; k < 6; k++) {
       const top = h - k * 0.1485
       const a = end + 0.147 + k * 0.318
-      box(d.stone, x, (top + sill) * 0.5 - 0.009, a, span - 0.016 * (k + 1), top - sill + 0.019, 0.318)
+      box(
+        d.stone,
+        x,
+        (top + sill) * 0.5 - 0.009,
+        a,
+        span - 0.016 * (k + 1),
+        top - sill + 0.019,
+        0.318,
+      )
       box(k === 0 || k === 5 ? band : pewter, x, top - 0.019, a + 0.163, span - 0.255, 0.061, 0.079)
       if (k === 0 || k === 5) d.flat(pale, x, top - 0.026, a + 0.21, span - 0.422, 0.026)
     }

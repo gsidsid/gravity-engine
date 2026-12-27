@@ -1,216 +1,128 @@
-import { bend, type Drawing } from './drawing'
+import { X, Y, Z } from '../../vessel/geometry'
+import { type Drawing, sides, zinc } from './drawing'
 import { wing } from './crown'
 import { foyer } from './foyer'
 
-// Stone steps turn into a hanging orchard over the public winter garden.
-// The upper loop has its own centre, so the afternoon side is much deeper.
+// Stone planters flank the stepped housing above the public nursery.
+// The upper flats share a winter garden and sheltered service deck.
 export function willow(d: Drawing) {
-  wing(
-    d,
-    'homes',
-    bend(-3, -4, 102, 51, 37, 22, [
-      [151, 42],
-      [180, 71],
-      [205, 72],
-      [235, 112],
-      [259, 117],
-      [286, 95],
-      [316, 93],
-      [347, 56],
-      [375, 43],
-    ]),
-  )
-  wing(d, 'exchange', [
-    [-64, 1, -34, 88],
-    [-47, 6, -44, 122],
-    [-5, -8, -42, 128],
-    [19, -13, -32, 108],
-  ])
-  wing(
-    d,
-    'park',
-    bend(-4, -5, 91, 46, 24, 14, [
-      [169, 72, 58],
-      [214, 104, 87],
-      [248, 146, 123],
-      [270, 139, 116],
-      [308, 105, 93],
-      [349, 86, 64],
-      [387, 65, 40],
-    ]),
-  )
-  wing(d, 'atrium', [
-    [45, 36, 10, 57, 0, 40, 63],
-    [72, 43, -5, 72, 0, 67, 58],
-    [95, 22, -8, 61, 0, 91, 45],
-  ])
-  wing(d, 'park', [
-    [-81, 33, 15, 35, 21],
-    [-29, 53, 34, 35, 21],
-    [24, 51, 30, 36, 22],
-    [70, 32, 15, 40, 25],
-  ])
+  wing(d, 'park', -65, 65, -52, 25.2, 0, 36)
+  wing(d, 'homes', -56, 56, -47, 12, 36, 83)
+  wing(d, 'homes', -43, 43, -42, 7, 83, 123)
+  wing(d, 'atrium', -31, 31, -34, -1, 123, d.h, 'relay')
+  for (const s of sides) {
+    const a = s * 85
+    wing(d, 'park', a - 19.32, a + 19.32, -39, 48, 0, 49, 'court')
+    wing(d, 'atrium', s * 48 - 12, s * 48 + 12, 25.62, 43, 0, 26, 'studio')
+  }
   foyer(d, 'WILLOW HALL', 'GARDENS', 'NURSERY', 34, 22, 0)
 }
 
-// The thermal pools face into a protected oval. Two halves of an insulated
-// barrel roof spring from different heights and leave an opening to the sky.
+// Public baths open onto a broad pool deck. Tall paired steam risers
+// serve the rear edge, well clear of the two low changing rooms.
 export function tides(d: Drawing) {
-  wing(
-    d,
-    'atelier',
-    bend(0, -4, 71, 54, 31, 24, [
-      [128, 32],
-      [153, 31],
-      [187, 46],
-      [226, 53],
-      [263, 59],
-      [299, 55],
-      [335, 43],
-      [374, 28],
-      [405, 30],
-    ]),
-  )
-  wing(d, 'atrium', [
-    [-61, 12, -14, 43, 0, -59],
-    [-39, 16, -33, 74, 0, -43],
-    [-14, 12, -44, 82, 0, -12],
-    [7, 11, -38, 79, 0, 10],
-    [36, 4, -22, 49, 0, 45],
-  ])
-  wing(d, 'vault', [
-    [-68, -4, -15, 52, 39, -66, 62],
-    [-42, 7, -34, 88, 70, -48, 81],
-    [-15, 6, -49, 98, 80, -10],
-    [13, 2, -48, 88, 68, 23, 75],
-    [59, -1, -22, 47, 33, 60, 58],
-  ])
-  wing(
-    d,
-    'park',
-    bend(4, 12, 58, 42, 21, 18, [
-      [23, 33, 20],
-      [58, 35, 22],
-      [94, 36, 23],
-      [131, 43, 25],
-      [161, 52, 28],
-    ]),
-  )
-  // Deep blue light well, ringed in warm tile.
-  wing(d, 'span', [
-    [-47, 21, 3, 11],
-    [-26, 34, 1, 17],
-    [13, 32, -3, 21],
-    [42, 19, 0, 13],
-  ])
+  wing(d, 'atrium', -45, 45, -16, 24.18, 0, 31, 'baths')
+  wing(d, 'vault', -68, 68, -55, -16.61, 0, 36)
+  wing(d, 'atelier', -38, 38, -53, -19, 36, 63, 'studio')
+  for (const s of sides) {
+    const a = s * 55
+    wing(d, 'pier', a - 11, a + 11, -52, -22, 36, d.h - 8.32)
+    wing(d, 'park', a - 8.83, a + 8.83, -15, 51, 0, 26, 'court')
+    wing(d, 'vault', s * 37 - 8.57, s * 37 + 8.57, 25.71, 48, 0, 19, 'screen')
+    const y = d.h - 8.32
+    // Pressure-balanced exhaust sleeves. A recessed dark bore separates the
+    // insulation jacket from its machined rim at the obstruction limit.
+    d.box(d.shade, a, y + 0.828, -37, 16.26, 1.736, 21.6, d.mid ? 0.31 : 0)
+    for (const q of sides) {
+      const z = -37 + q * 5.93
+      const m = d.ice ? d.shell : d.rib
+      const steps = d.fine ? 24 : d.mid ? 16 : 8
+      d.t.turn(m, [a, y, z],
+        [[1.532, 3.161], [7.811, 3.161], [8.32, 2.652], [8.32, 2.216], [6.601, 2.216]],
+        steps, [Y, Z, X])
+      d.t.turn(d.p.dark, [a, y, z], [[6.604, 2.246], [6.604, 0]], steps, [Y, Z, X])
+      if (!d.mid) continue
+      for (const h of [2.387, 6.713])
+        d.t.turn(d.ice ? d.accent : zinc, [a, y + h, z],
+          [[0, 3.133], [0, 3.364], [0.219, 3.364], [0.219, 3.134]], steps, [Y, Z, X])
+      if (d.fine) for (let k = -2; k <= 2; k++) {
+        const x = k * 0.667
+        const r = Math.sqrt(2.259 ** 2 - x * x)
+        d.box(d.rib, a + x, y + 7.978, z, 0.083, 0.14, 2 * r)
+      }
+    }
+    d.box(d.p.frame, a, y - 0.38, -21.04, 17.65, 0.561, 2.58)
+    if (!d.mid) continue
+    for (let j = -2; j <= 2; j++) {
+      d.box(d.rib, a + j * 3.41, y - 14, -21.763, 1.665, 26.38, 1.364, 0.356)
+      d.box(d.p.dark, a + j * 3.41, y - 13.27, -21.021, 0.759, 21.325, 0.187)
+    }
+  }
   foyer(d, 'TIDAL BATHS', 'POOLS', 'STEAM', 27, 21, 1)
 }
 
-// The opera's open terraces face the stage. The rehearsal studios on
-// the far side sit behind the scalloped edge of the auditorium.
+// Dark fly towers and shuttered sound locks sit behind the bronze
+// auditorium. Its narrower upper volume houses two rehearsal galleries.
 export function lyre(d: Drawing) {
-  wing(d, 'homes', [
-    [-86, 5, -33, 62],
-    [-69, 1, -52, 83, 0, -61],
-    [-17, -3, -64, 97, 0, -4],
-    [66, -11, -54, 63],
-    [89, 0, -22, 51],
-  ])
-  wing(
-    d,
-    'exchange',
-    bend(1, 1, 93, 61, 34, 24, [
-      [124, 36],
-      [156, 64],
-      [181, 85],
-      [218, 111],
-      [259, 119],
-      [295, 96],
-      [341, 77],
-      [389, 42],
-    ]),
-  )
-  wing(
-    d,
-    'park',
-    bend(1, 2, 66, 46, 18, 20, [
-      [125, 25],
-      [174, 37],
-      [210, 52],
-      [260, 56],
-      [310, 49],
-      [361, 41],
-      [405, 27],
-    ]),
-  )
-  wing(d, 'vault', [
-    [-91, 18, -19, 90, 69, -86, 80],
-    [-66, 34, -42, 117, 88, -52, 101],
-    [-21, 11, -58, 133, 97, 2],
-    [16, 4, -55, 127, 93, 39, 111],
-    [68, 7, -33, 100, 76, 72, 88],
-    [88, 16, -6, 82, 62, 89, 74],
-  ])
-  wing(d, 'span', [
-    [-73, 40, 21, 54, 39, -68],
-    [-15, 60, 43, 53, 34],
-    [27, 55, 28, 55, 37],
-    [76, 36, 12, 49, 28],
-  ])
+  wing(d, 'vault', -58, 58, -60, 30, 0, 54)
+  wing(d, 'atelier', -47, 47, -56, 19, 54, 85)
+  wing(d, 'atrium', -27, 27, -51, 14, 85, 109, 'screen')
+  for (const s of sides) {
+    const a = 76 * s
+    wing(d, 'pier', a - 16.84, a + 16.84, -54, 17, 0, d.h - 6.51)
+    // Motor and sheave housings above the fly rails. Three drums in
+    // independent guides are accessible from either side of each cap.
+    const y = d.h - 6.51
+    d.box(d.shade, a, y + 0.647, -18.5, 24.781, 1.376, 59.14, d.mid ? 0.197 : 0)
+    for (const q of sides) {
+      const x = a + q * 10.36
+      d.box(d.rib, x, y + 3.828, -18.5, 2.973, 5.364, 57.372, d.mid ? 0.276 : 0)
+      d.box(d.accent, x, y + 4.171, 10.211, 2.236, 2.848, 0.811)
+    }
+    for (const z of [-37.61, -18.5, 0.61]) {
+      d.box(d.p.frame, a, y + 3.391, z, 18.437, 4.532, 12.241, d.mid ? 0.493 : 0)
+      if (!d.mid) continue
+      for (const q of sides) {
+        d.box(d.rib, a + q * 6.66, y + 5.734, z, 2.423, 0.433, 11.841, 0.176)
+        d.box(d.accent, a + q * 6.66, y + 5.99, z, 0.831, 0.291, 11.463)
+      }
+      for (let k = -3; k <= 3; k++)
+        d.box(zinc, a, y + 5.792, z + k * 1.376, 8.941, 0.385, 0.446)
+    }
+    wing(d, 'span', s * 44.5 - 20.5, s * 44.5 + 20.5, -41, -15, 93, 102)
+    wing(d, 'atrium', s * 64 - 25, s * 64 + 25, 31, 57, 0, 28, 'court')
+    // Lift channels and counterweight rails are seated against solid end piers.
+    for (const sign of sides) {
+      const x = a + sign * 12.29
+      d.box(d.shade, x, 65, 16.39, 4.75, 122, 1.91)
+      d.box(d.accent, x, 65, 17.345, 3.751, 118, 0.49)
+      if (d.mid) d.box(d.rib, x, 65, 17.526, 0.718, 113, 0.563)
+    }
+  }
   foyer(d, 'LYRE OPERA', 'TICKETS', 'STAGE', 36, 27, 3)
 }
 
-// The Senate overlooks a tall, planted sky court on the spur between
-// the two chambers. Overhead galleries link the public and members' floors.
+// Paired council chambers overlook the public forum from either side
+// of the central archive. Members enter the chambers on two high walks.
 export function assembly(d: Drawing) {
-  wing(
-    d,
-    'homes',
-    bend(-29, -4, 83, 56, 38, 25, [
-      [144, 84],
-      [178, 110],
-      [212, 147],
-      [247, 153],
-      [286, 123],
-      [328, 72],
-    ]),
-  )
-  wing(d, 'pier', [
-    [-94, -9, -34, 127, 0, -88],
-    [-76, -3, -45, 186, 0, -69],
-    [-42, 2, -52, 193, 0, -29],
-    [-21, -12, -43, 163],
-  ])
-  wing(d, 'atrium', [
-    [-66, -3, -21, 183, 143, -69, 174],
-    [-31, 13, -45, 236, 139],
-    [-9, 8, -51, 232, 125, -9, 206],
-    [42, -9, -26, 151, 79, 42, 131],
-  ])
-  wing(
-    d,
-    'exchange',
-    bend(45, -3, 69, 53, 31, 24, [
-      [218, 115],
-      [250, 151],
-      [286, 166],
-      [323, 161],
-      [357, 135],
-      [395, 99],
-      [437, 68],
-    ]),
-  )
-  wing(d, 'park', [
-    [-64, 26, -1, 106, 86],
-    [-33, 43, 17, 106, 89],
-    [27, 44, 11, 113, 91],
-    [94, 18, -9, 118, 94],
-  ])
-  wing(d, 'span', [
-    [-92, 37, 17, 59, 41],
-    [-48, 54, 27, 58, 40],
-    [40, 58, 36, 61, 44],
-    [91, 37, 23, 64, 46],
-  ])
+  wing(d, 'atrium', -55, 55, -58, 31.13, 0, 43)
+  wing(d, 'exchange', -48, 48, -53, 20, 43, 103)
+  wing(d, 'exchange', -41, 41, -49, 16, 103, 174)
+  wing(d, 'vault', -32, 32, -44, 11, 174, 199)
+  wing(d, 'exchange', -26, 26, -39, 6, 199, d.h, 'relay')
+  for (const s of sides) {
+    const x = 85 * s
+    wing(d, 'park', x - 27, x + 27, -51, 55, 0, 32)
+    wing(d, 'vault', x - 24, x + 24, -47, 38, 32, 64)
+    wing(d, 'exchange', x - 22, x + 22, -45, 24, 64, 97, 'court')
+    wing(d, 'span', s * 55 - 11, s * 55 + 11, -28, -8, 73, 85)
+    // One double-height row behind the paired council banners on each side.
+    for (const sign of sides) {
+      const a = x + sign * 14.72
+      d.box(d.accent, a, 49, 36.924, 5.9, 24.6, 2.905)
+      d.box(d.shell, a, 49.331, 38.351, 0.697, 23.083, 0.342)
+      if (d.mid) d.box(d.signal, a, 59.29, 38.507, 3.7, 0.141, 0.281)
+    }
+  }
   foyer(d, 'ASSEMBLY', 'PUBLIC', 'COUNCIL', 44, 28, 2)
 }

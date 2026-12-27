@@ -67,7 +67,30 @@ export function edge(d: Yard) {
           n,
         )
       }
-      reveal(i % 4 === 1 ? d.fire : light, x, -8.06, 9.42, step * 0.78, 0.586)
+      // The threshold can hide the painted bar count at low angles.
+      // Repeat it in the gallery facing the pilot, one or two lit slots
+      // in a setback hood. The housing seats into the clerestory.
+      if (!s && (i === 2 || i === 10)) {
+        const centre = Math.sign(x) * 196
+        const bars = x < 0 ? [0] : [-.641, .641]
+        beam(ink, centre, -8.3, 6.403, 22.7, 3.286, 6.514)
+        beam(lip, centre, -6.622, 6.212, 23.06, .271, 7.44)
+        beam(service, centre, -9.937, 6.224, 22.84, .314, 6.885)
+        for (const b of bars) {
+          beam(rib, centre, -8.302+b, 3.076, 20.578, 1.107, .436)
+          beam(light, centre, -8.302+b, 2.825, 19.355, .777, .127)
+          if (mid) for (let k = -3; k <= 3; k++)
+            beam(zinc,centre+k*2.535,-8.302+b,2.789,.085,.841,.182)
+        }
+        for (const q of sides) {
+          beam(hull, centre+q*10.843, -8.3, 3.014, .895, 3.217, .622)
+          if (fine) {
+            for (const end of sides)
+              t.pipe(zinc,P(centre+q*10.843,-8.3+end*1.041,2.804),
+                P(centre+q*10.843,-8.3+end*1.041,2.588),.098,8)
+          }
+        }
+      } else reveal(i % 4 === 1 ? d.fire : light, x, -8.06, 9.42, step * 0.78, 0.586)
       reveal(i % 3 === 1 ? feature : alum, x, -17.14, 3.73, step * 0.71, 0.695)
       const web = (k: number, y: number, u: number, r: number): V[] => [
         P(pier - u, y, k + r),

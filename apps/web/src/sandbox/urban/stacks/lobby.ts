@@ -1,4 +1,5 @@
 import { flank } from '../flanks'
+import { stackBays } from '../promenade/openings'
 import { rearLane } from '../estates/rear'
 import { tile } from '../../port/kit'
 import { type V, X, Y, Z } from '../../vessel/geometry'
@@ -152,12 +153,7 @@ export function lobby(site: Address) {
     0.414,
     0.452,
   )
-  const span = 9.734 + (index % 3) * 1.357
-  const bays = Math.min(
-    5,
-    Math.max(2, Math.round((x - span) / (copper ? 16.647 : ice ? 14.416 : 18.373))),
-  )
-  const width = (x - span) / bays
+  const { span, bays, width, shutter } = stackBays(index, x, site.theme)
   // Full-depth returns keep the overhead deck solid at both ends.
   for (const s of [-1, 1]) {
     const a = x * s
@@ -180,11 +176,7 @@ export function lobby(site: Address) {
         outer = inner + width
       const center = s * (inner + width / 2)
       const column = s * (k === bays - 1 ? x - 1.467 : outer)
-      const service =
-        (k === bays - 1 && s === site.hand) ||
-        (k === 0 && s !== site.hand && site.masses[0][0] === 'mill') ||
-        (bays === 5 && k === 3 && s !== site.hand) ||
-        (bays === 5 && k === 1 && s === site.hand && site.copper)
+      const service = shutter(s, k)
       const id = service ? tile.shutter : k === 1 && ice ? tile.glazing : tile.transit
       const a = center - width * 0.5,
         c = center + width * 0.5

@@ -80,7 +80,7 @@ export function transfer(g:Works,theme:PortTheme,lod:number,part:Transfer,id:num
    // The command tower model normally starts on the apron. These
    // suspended galleries also need a finished ceiling above the street.
    const [[a,x,z,u,v],[b]]=part.section
-   const foot=plan(yard,part.section[0],0,true)
+   const foot=plan(part.section[0])
    t.face(foot,service,down)
    mast(yard,x,z,[[a,b,u,v]],part.face,id)
    break

@@ -1,3 +1,4 @@
+import { rampart } from '../citykit/fabric/rampart'
 import { hall } from './admiralty/hall'
 import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
@@ -14,4 +15,5 @@ export function admiralty(g: Works, theme: PortTheme, lod: 0 | 1 | 2) {
   else if (theme === 'ice') shelf(d)
   else gantry(d)
   hall(d)
+  rampart(d)
 }

@@ -24,11 +24,11 @@ void main(){
   float pulse=pow(max(.0,cos(air.x*4.+6.28318*fract(mode))),8.);
   float shutter=mix(1.,.086+1.4*pulse,warning);
   float level=visibilityAt(position)*shutter*mix(.24,1.35,air.y);
-  vec4 v=worldView*vec4(position,1.);
+  vec4 v=inView(position);
   float scale=max(.001,-v.z*pixel);
   coord=uv.xy;
   if(line>.5){
-    vec3 d=mat3(worldView)*axis;
+    vec3 d=(inView(position+axis*uv.z).xyz-v.xyz)/uv.z;
     v.xyz+=d*uv.y*uv.z;
     vec2 tangent=d.xy-v.xy*d.z/min(-.1,v.z);
     vec2 n=vec2(-tangent.y,tangent.x)/max(.00001,length(tangent));

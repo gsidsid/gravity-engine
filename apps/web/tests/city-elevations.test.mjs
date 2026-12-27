@@ -2,6 +2,7 @@
 // at each side of a test building. No browser, scene or terrain generation.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import commons from '../src/sandbox/urban/commons.json' with { type: 'json' }
 import { registerHooks } from 'node:module'
 
 const root=new URL('../src/sandbox/',import.meta.url)
@@ -18,6 +19,15 @@ const { Works, tile }=await import('../src/sandbox/port/kit.ts')
 const { metal }=await import('../src/sandbox/port/metalwork.ts')
 const { survey, album, size, pages, roofSurface }=await import('../src/sandbox/urban/daylight/roofs.ts')
 const { elevationFace }=await import('../src/sandbox/urban/daylight/elevations.ts')
+const { mapRoofs, roofStudy, heightOffset }=await import('../src/sandbox/urban/daylight/relief.ts')
+const { roofLight }=await import('../src/sandbox/urban/daylight/lamps.ts')
+const { district, house }=await import('../src/sandbox/urban/commons/district.ts')
+const { lot }=await import('../src/sandbox/urban/commons/roof.ts')
+const { section }=await import('../src/sandbox/urban/roofline/sections.ts')
+const { grand }=await import('../src/sandbox/urban/roofline/grand.ts')
+const { commissionsForStreet, drawing }=await import('../src/sandbox/urban/commons/commission.ts')
+const { commons: issue }=await import('../src/sandbox/urban/commons.ts')
+const { familyLimit }=await import('../src/sandbox/urban/estates/ledger.ts')
 hooks.deregister()
 
 test('each direction sees its own material, glazing and reveals including the last atlas cell',()=>{
@@ -59,12 +69,179 @@ test('each direction sees its own material, glazing and reveals including the la
     assert.equal(at(2)[3],0)
     assert.ok(at(2,.2)[3]>100)
     assert.ok(at(3)[3]>180)
-    assert.deepEqual(at(4),[146,153,103,255])
+    assert.deepEqual(at(4),[146,153,103,0])
     for(let k=0;k<distant.g.idx.length;k+=3){
       const [a,b,c]=distant.g.idx.slice(k,k+3).map(i=>3*i)
       const [x,y,z]=[0,1,2].map(i=>pos[b+i]-pos[a+i])
       const [p,q,r]=[0,1,2].map(i=>pos[c+i]-pos[a+i])
       assert.ok((y*r-z*q)*norm[a]+(z*p-x*r)*norm[a+1]+(x*q-y*p)*norm[a+2]<0)
+    }
+  }
+})
+
+test('all occupied floors use an independent roof cell and preserve real stock and measurements',()=>{
+  const all=new Set()
+  for(let f=0;f<familyLimit;f++)for(let k=0;k<(f<9||f>=82&&f<90?4:1);k++){
+    const item=roofStudy(f,k,30,20,50)
+    assert.ok(item.slot<256&&!all.has(item.slot))
+    all.add(item.slot)
+  }
+  const model=new Works()
+  // A two-level stepped roof with one raised plant room. Its deck is
+  // open at both ends. The adjacent sign and glass keep their own UVs.
+  const sheet=(u,h,d,m)=>model.g.face([[-u,h,-d],[u,h,-d],[u,h,d],[-u,h,d]],m,[0,1,0])
+  sheet(16,20,16,metal.grit())
+  sheet(6,24,6,metal.enamel())
+  sheet(1,25,1,metal.glass())
+  const {finish,uv,pos}=model.g.content(), old=uv.slice()
+  const stock=new Float32Array(pos.length/3*4)
+  for(let j=0;j<finish.length;j+=2){
+    stock[2*j+2]=finish[j+1]
+    stock[2*j+3]=finish[j]
+  }
+  const field=album()
+  const study=roofStudy(82,3,16,16,25)
+  survey(field,model,study)
+  for(const tier of [0,1,2]){
+    const out=stock.slice()
+    mapRoofs(model,study,tier)
+    model.chartStock(pos,out)
+    for(let i=0;i<8;i++){
+      assert.equal(out[i*4+2],stock[i*4+2])
+      assert.equal(out[i*4+3],stock[i*4+3])
+      assert.equal(Math.floor(-out[i*4+1]),2+tier)
+    }
+    assert.deepEqual(out.slice(32),stock.slice(32))
+    assert.deepEqual(uv,old)
+    const read=(u,v)=>{
+      const s=out[0]+(out[4]-out[0])*u
+      const t=-out[1]-2-tier+(out[1]-out[9])*v
+      const p=(Math.floor(t*size*pages)*size+Math.floor(s*size))*4+heightOffset
+      return [(field[p]*256+field[p+1])*.1,field[p+2],field[p+3]]
+    }
+    assert.deepEqual(read(.5,.5),[25,0,255])
+    assert.equal(read(.4,.4)[0],24)
+    assert.equal(read(.30,.5)[0],20)
+    assert.ok(read(.30,.5)[1]>read(.02,.5)[1],'plant room must shelter the edge of the lower roof')
+    const heated=stock.slice()
+    heated[0]=-1
+    model.chartStock(pos,heated)
+    assert.deepEqual(heated.slice(0,16),stock.slice(0,16).map((n,i)=>i===0?-1:n))
+  }
+})
+
+test('a lamp reaches its deck and stops at a higher storey, only occupied glazing lights up',()=>{
+  const study={slot:255,width:14,depth:14,height:22}
+  const light=album(), g=new Works()
+  const face=(m,x,y,z,w,d,normal=1)=>g.g.face(
+    [[x-w,y,z-d],[x+w,y,z-d],[x+w,y,z+d],[x-w,y,z+d]],m,[0,normal,0])
+  const read=(x,z)=>light[4*((size-32+2*z)*size+size-32+2*x)+3]
+  face(metal.grit(),0,15,0,14,14)
+  face(metal.optic(),0,18,0,.55,.26,-1)
+  face(metal.grit(),2,19,0,.49,4)
+  // The light in a closed ground floor shop cannot light the membrane.
+  face(metal.optic(),0,4,-12,4,.25,-1)
+  face(metal.glass(),-8,16,9,2,2)
+  face(metal.glass(),8,16,9,2,2)
+  roofLight(g.g,g.g.pos.length/3-4)
+  survey(light,g,study)
+  assert.ok(read(1,0)>100&&read(-4,0)>0&&read(1,0)>read(-4,0))
+  assert.equal(read(4,0),0)
+  assert.equal(read(2,0),0)
+  assert.equal(read(-8,9),0)
+  assert.ok(read(8,9)>100)
+  assert.equal(read(0,-12),0)
+})
+
+test('street commissions are deterministic, avoid immediate repeats and reserve civic addresses',()=>{
+  function district(seed,use){
+    const order=commissionsForStreet(), w=[7000,-4000,168,102,34,51,1,0,0,5,use,seed]
+    return [-112,0,112].map(x=>order(w,[x,0,44,32,56,82,0,0]))
+  }
+  let institutions=0
+  for(let seed=0;seed<250;seed++){
+    const street=district(seed,4)
+    assert.deepEqual(street,district(seed,4))
+    assert.equal(new Set(street).size,3)
+    assert.ok(street.filter(x=>x===3).length<=1)
+    if(street.includes(3))institutions++
+    for(const use of [7,11]) assert.deepEqual(new Set(district(seed,use)),new Set([0,1,2]))
+  }
+  assert.ok(institutions>20 && institutions<200)
+})
+
+test('each commission keeps its architectural outline, lease and roof across drawing levels',t=>{
+  const full=process.env.ROOF_SURVEY==='1'
+  const families=new Set(), names=new Set()
+  let tested=0, houses=0, roofs=0
+  const peaks=[0,0,0]
+  for(let role=0;role<8;role++){
+    const [u,v,h]=commons[role]
+    for(let edition=0;edition<4;edition++){
+      const plan=drawing(role,edition)
+      assert.ok(!names.has(plan.name))
+      names.add(plan.name)
+      const footprint=JSON.stringify(plan.houses.map(row=>row[3]))
+      assert.ok(!families.has(footprint))
+      families.add(footprint)
+      if(edition)assert.equal(plan.houses.length,plan.roofs.length)
+      houses+=plan.houses.length
+      roofs+=plan.roofs?.filter(Boolean).length??0
+      const versions=full?[0,1,2]:[0]
+      const climates=full?['alpine','badlands','ice']:['alpine']
+      for(const lod of versions)for(const theme of climates){
+        const works=new Works()
+        issue(works,theme,role,lod,edition)
+        const {pos,norm,finish}=works.g.content(),indices=works.g.idx
+        const label=[plan.name,theme,lod].join(' / ')
+        assert.ok(indices.length&&indices.length%3===0&&norm.every(Number.isFinite),label)
+        peaks[lod]=Math.max(peaks[lod],indices.length/3)
+        let high=-Infinity
+        for(let k=0;k<pos.length;k+=3){
+          const x=pos[k],y=pos[k+1],z=pos[k+2]
+          if(!(Math.abs(x)<=u+.001 && Math.abs(z)<=v+.001 && y>=-.18 && y<=h+.001))
+            assert.fail(label+' outside lease '+[x,y,z])
+          if(finish[k/3*2+1]===75)assert.fail(label+' needs a separate transparent pass')
+          high=Math.max(high,y)
+        }
+        assert.ok(high>h*.84,label+' missing principal roof, reached '+high)
+        for(let j=0;j<indices.length;j+=3){
+          const a=indices[j]*3,b=indices[j+1]*3,c=indices[j+2]*3
+          const x=pos[b]-pos[a],y=pos[b+1]-pos[a+1],z=pos[b+2]-pos[a+2]
+          const p=pos[c]-pos[a],q=pos[c+1]-pos[a+1],r=pos[c+2]-pos[a+2]
+          if(!(Math.hypot(y*r-z*q,z*p-x*r,x*q-y*p)>1e-8))
+            assert.fail(label+' collapsed triangle '+j/3)
+        }
+        tested++
+      }
+    }
+  }
+  t.diagnostic(tested+' drawings, '+houses+' wings and '+roofs+' commissioned roofs plus original stock, peak triangles '+peaks.join('/'))
+})
+
+test('large roof uses keep a walkable setback from parapets and the inner lift house',()=>{
+  const full=process.env.ROOF_SURVEY==='1'
+  for(const theme of full?['ice','badlands','alpine']:['alpine'])for(const lod of full?[0,1,2]:[1]){
+    for(const edition of [1,2,3])for(const role of [6,7]){
+      const d=district(new Works(),theme,role,lod,edition)
+      const {pos}=d.t
+      for(const [i,row] of d.plan.houses.entries()){
+        const b=house(d,row,i)
+        if(!b.open)continue
+        const {x,z,w,r,s,c}=lot(b),start=pos.length
+        grand(section(b,w,r))
+        for(let j=start;j<pos.length;j+=3){
+          const u=pos[j],h=pos[j+1],v=pos[j+2]
+          const a=x+u*c+v*s,l=z+v*c-u*s
+          const gap=Math.max(Math.abs(u)-w,Math.abs(v)-r)
+          if(h>b.hi+.001||h<b.top-.055||gap<1.12)assert.fail(d.plan.name+' lift house '+i)
+          for(let k=0;k<b.outline.length;k++){
+            const [p,q]=b.outline[k],[f,g]=b.outline[(k+1)%b.outline.length]
+            const edge=((a-p)*(g-q)-(l-q)*(f-p))/Math.hypot(g-q,f-p)
+            if(edge<1.21)assert.fail(d.plan.name+' parapet '+i+' only '+edge+'m')
+          }
+        }
+      }
     }
   }
 })

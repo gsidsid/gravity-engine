@@ -1,10 +1,11 @@
+import { occupied } from '../../citykit/stackskin/rooms'
 import { facade, slab, zinc } from '../../port/fabrication'
 import { steel, aluminium, tile } from '../../port/kit'
 import { pitched } from '../roofline/patterns'
 import { leaf, lecture } from '../roofline/civic'
 import { type Building, finishes, curtain, fold } from './frame'
 
-// A research hall carried between a heavy archive stair and the splayed
+// A research hall carried between a heavy archive stair and the plumb
 // legs of its reading room. Daylight enters through a single raised monitor
 // facing away from the entrance. The rear terrace serves the air handlers.
 export function institute(b: Building) {
@@ -22,7 +23,7 @@ export function institute(b: Building) {
   const desk = podium + rise * (variant ? 0.49 : 0.13)
   const cap = roof - 1.14
   if (!detail) {
-    curtain(g, 0, -0.81, a, r, podium, cap, 2.41, wall, tile.windows)
+    curtain(occupied(g, theme, 1, 7 + variant, 'office'), 0, -0.81, a, r, podium, cap, 1.37, wall, tile.offices)
     slab(g, frame, [0, roof - 0.58, -0.81], [2 * (a + shade), 1.16, 2 * (r + shade)], 2.89)
     // The upper hall spans a recessed, shaded library. Both its flanking
     // walls return to meet the main building behind the projecting glass.
@@ -36,9 +37,9 @@ export function institute(b: Building) {
         wall,
         [
           [end - 5.38, desk - 0.31],
-          [end - 0.19, desk - 0.31],
+          [end + 0.43, desk - 0.31],
           [end + 0.43, cap + 0.7],
-          [end - 4.93, cap + 0.7],
+          [end - 5.38, cap + 0.7],
         ],
         x - 0.58,
         x + 0.58,
@@ -49,10 +50,10 @@ export function institute(b: Building) {
           g,
           steel,
           [
-            [x - side * 2.74, podium - 0.32],
-            [x - side * 1.61, podium - 0.32],
-            [x + side * 0.51, desk],
-            [x - side * 0.46, desk],
+            [x - 0.55, podium - 0.32],
+            [x + 0.55, podium - 0.32],
+            [x + 0.55, desk],
+            [x - 0.55, desk],
           ],
           end - 2.19,
           end - 0.21,
@@ -63,9 +64,9 @@ export function institute(b: Building) {
       wall,
       [
         [-v + 1.22, podium - 0.46],
-        [v - 2.78, podium - 0.46],
-        [v - 4.81, roof + 1.27],
-        [-v + 3.17, roof + 1.27],
+        [v - 3.78, podium - 0.46],
+        [v - 3.78, roof + 1.27],
+        [-v + 1.22, roof + 1.27],
       ],
       Math.min(spine - s * 2.86, spine + s * 3.44),
       Math.max(spine - s * 2.86, spine + s * 3.44),
@@ -136,7 +137,7 @@ export function gallery(b: Building) {
   const station = (s: number) => pitched(u, v, h, variant, s, theme === 'ice', theme === 'badlands')
   const { depth, eave, valley } = station(1)
   if (!detail) {
-    curtain(g, 0, 0, a, r, podium, eave - 0.95, 1.78, trim, tile.glazing)
+    curtain(occupied(g, theme, 1, 8 + variant, 'office'), 0, 0, a, r, podium, eave - 0.95, 1.21, trim, tile.glazing)
     slab(g, wall, [0, eave - 0.92, 0], [2 * (a + shade), 0.81, 2 * (r + shade)], 1.96)
     g.box(trim, [valley, (podium + eave) * 0.5 - 0.43, 0], [1.12, eave - podium + 0.84, depth * 1.98])
     facade(
@@ -193,10 +194,10 @@ export function gallery(b: Building) {
         g,
         wall,
         [
-          [beam - s * 3.72, podium - 0.21],
-          [beam - s * 0.82, podium - 0.21],
-          [beam + s * 0.72, eave - 0.49],
-          [beam - s * 0.54, eave - 0.49],
+          [beam - s * 1.74, podium - 0.21],
+          [beam + s * 0.52, podium - 0.21],
+          [beam + s * 0.52, eave - 0.49],
+          [beam - s * 1.74, eave - 0.49],
         ],
         -v * 0.57,
         v * 0.73,

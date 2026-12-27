@@ -17,7 +17,7 @@ export const warm = metal.optic(0xfac07c)
 export const reed = metal.grit(0x9d7347)
 export const line = metal.enamel(0xbc5134)
 export const chalk = metal.ceramic(0xd5d3c6)
-const programmes: [string, number][] = [
+export const programmes: [string, number][] = [
   ['River Market', 12],
   ['Hull Works', 15],
   ['Upper Basin', 18],

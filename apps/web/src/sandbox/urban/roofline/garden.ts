@@ -2,6 +2,7 @@ import { add, mul, type V, type Coating, Y } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { zinc, oak, bronze, moss, signs, down } from '../commons/district'
 import { channel, joints, type Section } from './sections'
+import { roofLight } from '../daylight/lamps'
 
 const ochre = metal.grit(0xa29952),
   tip = metal.grit(0x81a762)
@@ -58,6 +59,7 @@ function planter(s: Section, left: number, right: number, z: number, r: number) 
       ],
       [p.rib, cap, s.glass, p.frame],
       p.rib,
+      true,
     )
     if (fine)
       joints(left + 0.215, right - 0.215, 2.6, (u) => {
@@ -355,6 +357,7 @@ export function lantern(s: Section) {
   )
   // The horizontal glass replaces the central band of the roof.
   // Each end is supported inside the cheek of the returning fascia.
+  const firstPane = s.d.t.pos.length / 3
   s.d.t.face(
     [
       point(a + 0.123, tall + 0.106, a0 - 0.033),
@@ -365,6 +368,7 @@ export function lantern(s: Section) {
     glass,
     Y,
   )
+  roofLight(s.d.t, firstPane)
   for (const k of signs)
     pad(
       p.frame,

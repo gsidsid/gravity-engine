@@ -34,7 +34,7 @@ export function districts(theme: PortTheme, entries: Map<string, Piece>) {
         ? kit(/calyx-fountain|dew-still|scrubber-swap|mist-harp|flask-credit|reed-filter/)
         : kit(/orchard|seed-exchange|meadow|night-post|perch|vine-gate|espalier/)
   const calls = kit(
-    /letters-box|kiosk-(district-line|archive-reader|ledger-return|key-depot|night-post|cell-carousel|index-drum)|medical-beacon|tactile-district-map|notice-drum|parcel-sling/,
+    /letters-box|kiosk-(key-depot|night-post|cell-carousel|index-drum)|medical-beacon|tactile-district-map|notice-drum|parcel-sling/,
   )
   const changes = kit(
     /rail-schedule|cycle-service|luggage-scale|kiosk-(take-number|porters-bench|relief-locker|key-depot)|street-furniture-shift-clock/,
@@ -165,12 +165,13 @@ export function districts(theme: PortTheme, entries: Map<string, Piece>) {
     ],
   ]
   return {
+    dependent: new Set([...benches, ...counters, ...tools, ...boxes, ...music, ...household]),
     scenes,
     courts,
     corners,
     bins,
     utility: power,
-    small: [rest, calls, street, tools],
+    small: [rest, calls, street, changes],
     trees,
     grove,
   }

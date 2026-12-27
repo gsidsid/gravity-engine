@@ -12,7 +12,7 @@ export function mast(d:Yard, x:number, z:number, tiers:readonly Tier[], use:Prog
     const [a,b,u,v]=tier
     if (!(a<b && u>0 && v>0) || last && (last[1]!==a || last[2]<u || last[3]<v))
       throw new RangeError('An occupied tier needs a continuous bearing on the floor beneath it')
-    commandSpine(d,[[a,x,z,u,v],[b,x,z,u,v]],use,seed+i*7,true)
+    commandSpine(d,[[a,x,z,u,v],[b,x,z,u,v]],use,seed+i*7)
     last=tier
   }
 }

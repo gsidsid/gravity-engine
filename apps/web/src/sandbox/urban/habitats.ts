@@ -1,12 +1,13 @@
 // Work in the leased rectangle. The finished floor is y=0, the court is
 // at +v. The same section is cut twice, for the shell and its close fittings.
+import { occupied } from '../citykit/stackskin/rooms'
 import { cottage, atrium, arcadeFloor } from './roofline/patterns'
 import { plant, collector, well } from './roofline/dwelling'
 import type { PortTheme } from '../berths/reserve'
 import { type Works, tile } from '../port/kit'
 import { metal, milled } from '../port/metalwork'
 import { legend, label } from '../port/legends'
-import { type Coating, Y, Z } from '../vessel/geometry'
+import { type Coating, type V, Y, Z } from '../vessel/geometry'
 import { limbs, skin, loom, seam, zinc, concrete, warm, cool, web, panel } from '../headhouses/section'
 
 const glass = metal.glass(0x304956)
@@ -27,6 +28,29 @@ type Lot = {
   dark: Coating
 }
 
+type Opening = [centre: number, width: number, sill: number, head: number]
+type Apartment = { front: Opening, outer: Opening, outward: number }
+
+// Cut the full masonry aperture before drawing a recess. Pre-existing
+// balcony plates keep the same room pitch and meet both structural jambs.
+function returnWall(
+  g: Works, m: Coating, l: number, r: number, top: number,
+  [x, w, low, high]: Opening, point: (a: number, h: number) => V, normal: V,
+) {
+  const a = x - w / 2, b = x + w / 2
+  const face = (l: number, r: number, y: number, h: number): V[] =>
+    [point(l, h), point(r, h), point(r, y), point(l, y)]
+  g.g.face(face(l, r, 0, low), m, normal)
+  g.g.face(face(l, r, high, top), m, normal)
+  g.g.face(face(l, a, low, high), m, normal)
+  g.g.face(face(b, r, low, high), m, normal)
+  g.sheet(tile.windows, 0xffffff, face(a, b, low, high), normal)
+}
+
+function flats(p: Lot) {
+  return occupied(p.g, p.ice ? 'ice' : p.dry ? 'badlands' : 'alpine', 1, p.variant, 'housing')
+}
+
 // The slab supplies the bottom. Do not put a second surface under the
 // building. Side and rear curtains can be hung in place of a solid wall.
 function shell(
@@ -39,13 +63,16 @@ function shell(
   y: number,
   side = 0,
   rear = 0,
+  apartment?: Apartment,
 ) {
   const l = x - w / 2,
     r = x + w / 2
   const t = g.g
   for (const s of limbs) {
     const edge = x + (s * w) / 2
-    if (side) g.face(side, edge, y / 2, (a + b) / 2, b - a, y, s)
+    if (apartment && s === apartment.outward)
+      returnWall(g, m, a, b, y, apartment.outer, (z, h) => [edge, h, z], [s, 0, 0])
+    else if (side) g.face(side, edge, y / 2, (a + b) / 2, b - a, y, s)
     else
       t.face(
         [
@@ -70,7 +97,8 @@ function shell(
       m,
       [0, 0, -1],
     )
-  t.face(
+  if (apartment) returnWall(g, m, l, r, y, apartment.front, (x, h) => [x, h, b], Z)
+  else t.face(
     [
       [l, 0, b],
       [r, 0, b],
@@ -200,17 +228,11 @@ function maisonettes(p: Lot) {
     else
       collector(p, x, strip, first, last, tail + slope * (first - back), tail + slope * (last - back))
     if (!detail) {
-      shell(g, high ? white : concrete, x, w, a, b, deck, 0, tile.windows)
-      panel(g, tile.windows, x, deck * 0.5 + 0.222, b + 0.031, w - 0.949, deck - 1.336, 1)
-      g.face(
-        tile.ribbon,
-        s * (Math.abs(x) + w * 0.5 + 0.027),
-        deck * 0.497,
-        (a + b) * 0.5 - 1.314,
-        b - a - 4.388,
-        deck - 0.999,
-        s,
-      )
+      shell(flats(p), high ? white : concrete, x, w, a, b, deck, 0, tile.windows, {
+        front: [x, w - 0.949, 0.89, deck - 0.446],
+        outer: [(a + b) / 2 - 1.314, b - a - 4.388, 0.4995 - deck * 0.003, deck * 0.997 - 0.4995],
+        outward: s,
+      })
       // The folded fascia closes down over the insulated roof.
       if (!high)
         web(g, accent, x, w + 1.771, [
@@ -221,9 +243,9 @@ function maisonettes(p: Lot) {
         ])
       web(g, dark, cheek, 0.684, [
         [0, b - 3.111],
-        [0, b + 0.592],
-        [deck - 0.824, lip - 0.232],
-        [deck - 0.043, lip - 0.232],
+        [0, lip - 0.232],
+        [deck - 0.364, lip - 0.232],
+        [deck - 0.043, lip - 0.553],
         [deck - 0.043, b - 3.111],
       ])
     } else {
@@ -329,9 +351,11 @@ function wintergarden(p: Lot) {
         accent,
       )
     if (!detail) {
-      shell(g, full ? white : dark, x, w, a, b, r, 0, tile.offices)
-      panel(g, tile.windows, x - s * 1.199, r * 0.501, b + 0.047, w - 3.874, r - 1.492, 1)
-      g.face(tile.offices, s * (u - 1.589), r * 0.5, (a + b) * 0.5, b - a - 4.147, r - 2.414, s)
+      shell(flats(p), full ? white : dark, x, w, a, b, r, 0, tile.windows, {
+        front: [x - s * 1.199, w - 3.874, r * 0.001 + 0.746, r * 1.001 - 0.746],
+        outer: [(a + b) / 2, b - a - 4.147, 1.207, r - 1.207],
+        outward: s,
+      })
       if (!full)
         web(g, white, x, w + 1.979, [
           [r - 0.129, a - 0.976],
@@ -339,12 +363,11 @@ function wintergarden(p: Lot) {
           [top - (ice ? 0.454 : 0), edge],
           [top, a - 0.976],
         ])
-      // Project the stair cores past the glass, leaving inclined shoulders
-      // on the two exposed ends instead of a full wall of windows.
+      // Keep stair cheeks plumb, with one short bevel into the coping.
       web(g, full ? dark : accent, s * (u - 2.903), 2.606, [
         [0, b - 3.236],
         [0, b + 0.721],
-        [r - 2.93, edge - 0.268],
+        [r - 0.37, b + 0.721],
         [r - 0.079, b + 0.43],
         [r - 0.079, b - 3.236],
       ])
@@ -355,9 +378,8 @@ function wintergarden(p: Lot) {
         [ledge + 0.031, rear - 0.113],
       ])
     } else {
-      const core = s * (u - 2.903),
-        k = edge - 0.268
-      t.beam(sill, [core, 0.18, b + 0.72], [core, r - 2.89, k], full ? 0.197 : 0.127, 0.783)
+      const core = s * (u - 2.903)
+      t.beam(sill, [core, 0.18, b + 0.72], [core, r - 0.369, b + 0.72], full ? 0.197 : 0.127, 0.783)
       t.box(sill, [x, 0.398, b + 0.018], [w - 0.234, 0.616, 0.169])
       t.box(loom, [x, r - 0.109, edge - 0.337], [w + 1.82, 0.151, 0.401])
       for (let i = 1; i < 5; i++) {
@@ -405,8 +427,8 @@ function wintergarden(p: Lot) {
       web(g, full ? accent : white, rearWall, 2.461, [
         [0, a + 0.414],
         [0, a - 1.187],
-        [r - 1.401, a - 1.677],
-        [r - 0.034, a - 0.108],
+        [r - 0.412, a - 1.187],
+        [r - 0.034, a - 0.809],
         [r - 0.034, a + 0.414],
       ])
     } else {
@@ -417,7 +439,7 @@ function wintergarden(p: Lot) {
       }
       for (const dir of limbs) {
         const ex = rearWall + dir * 0.703
-        t.beam(zinc, [ex, 0.33, a - 1.172], [ex, r - 1.357, a - 1.653], 0.137, 0.166)
+        t.beam(zinc, [ex, 0.33, a - 1.172], [ex, r - 0.473, a - 1.172], 0.137, 0.166)
       }
     }
   }
@@ -442,8 +464,7 @@ function wintergarden(p: Lot) {
   }
 }
 
-// Open ribs run from slab to slab. Keep their four visible faces alone,
-// even when a post splays in both directions up to its bearing.
+// Open ribs run plumb from slab to slab, exposing only their four sides.
 function pier(
   g: Works,
   m: Coating,
@@ -453,8 +474,6 @@ function pier(
   top: number,
   a: number,
   b: number,
-  c = a,
-  d = b,
 ) {
   const l = x - w / 2,
     r = x + w / 2,
@@ -463,8 +482,8 @@ function pier(
     [
       [l, base, b],
       [r, base, b],
-      [r, top, d],
-      [l, top, d],
+      [r, top, b],
+      [l, top, b],
     ],
     m,
     Z,
@@ -473,8 +492,8 @@ function pier(
     [
       [l, base, a],
       [r, base, a],
-      [r, top, c],
-      [l, top, c],
+      [r, top, a],
+      [l, top, a],
     ],
     m,
     [0, 0, -1],
@@ -485,8 +504,8 @@ function pier(
       [
         [edge, base, a],
         [edge, base, b],
-        [edge, top, d],
-        [edge, top, c],
+        [edge, top, b],
+        [edge, top, a],
       ],
       m,
       [s, 0, 0],
@@ -494,7 +513,7 @@ function pier(
   }
 }
 
-// A public arcade carries a staggered stack of set-back terraces. The
+// A public arcade carries a centred stack of set-back terraces. The
 // bottom of each upper room is closed by the slab of the one below.
 function arcade(p: Lot) {
   const { g, u, v, h, variant, dry, ice, detail, white, dark, accent } = p
@@ -513,7 +532,7 @@ function arcade(p: Lot) {
     const x = (i * (u - 3.437)) / 5,
       z = v - 2.294
     if (!detail) {
-      // Each pier splays towards the top of the shop canopy.
+      // The arcade beam sits over the centre of each foot.
       pier(
         g,
         Math.abs(i) === 1 ? accent : white,
@@ -521,14 +540,12 @@ function arcade(p: Lot) {
         1.053,
         0,
         loft,
-        z - 0.59,
-        z + 0.301,
-        z - 1.061,
-        z + 1.014,
+        z - 0.71,
+        z + 0.457,
       )
     } else {
       t.box(concrete, [x, 0.349, z - 0.159], [1.517, 0.691, 1.363])
-      t.beam(sill, [x, 0.419, z + 0.373], [x, loft - 0.039, z + 1.058], 0.169, 0.419)
+      t.beam(sill, [x, 0.419, z + 0.496], [x, loft - 0.039, z + 0.496], 0.169, 0.419)
       t.beam(zinc, [x, 2.68, z - 0.167], [x, loft - 0.12, door + 0.31], 0.19, 0.224)
       t.box(warm, [x, 2.368, z + 0.716], [0.201, 0.497, 0.078])
       const toward = x > 0 ? -1 : 1
@@ -562,10 +579,11 @@ function arcade(p: Lot) {
     const { s, x, w, y, next, soffit, a, b, lip } = arcadeFloor(u, v, h, variant, i, ice, dry)
     const core = x + s * (w / 2 - 1.622)
     if (!detail) {
-      panel(g, tile.offices, x, (y + soffit) / 2, b, w, soffit - y, 1)
-      panel(g, tile.ribbon, x, (y + soffit) / 2, a, w, soffit - y)
+      const rooms = flats(p)
+      panel(rooms, tile.windows, x, (y + soffit) / 2, b, w, soffit - y, 1)
+      panel(rooms, tile.windows, x, (y + soffit) / 2, a, w, soffit - y)
       for (const side of limbs)
-        g.face(tile.glazing, x + (side * w) / 2, (y + soffit) / 2, (a + b) / 2, b - a, soffit - y, side)
+        rooms.face(tile.windows, x + (side * w) / 2, (y + soffit) / 2, (a + b) / 2, b - a, soffit - y, side)
       web(g, i === levels - 1 ? accent : white, x, w + 3.127, [
         [soffit - 0.078, a - 1.319],
         [soffit - 0.078, lip - 0.526],
@@ -696,10 +714,19 @@ function foundry(p: Lot) {
       g.face(tile.ribbon, x + s * (w * 0.5 + 0.037), y - 1.432, (a + b) * 0.5, b - a - 3.207, 1.814, s)
       panel(g, tile.vent, s * 10.771, y * 0.379, a - 0.04, 7.341, 2.053)
     }
-    // The exhaust riser widens to a collector at street level.
+    // The intake chamber carries the riser and leaves a clear service
+    // shelf on either side. A small machined return breaks the leading edge.
     web(g, accent, end, 5.198, [
       [0, slot - 4.872],
       [0, slot + 6.112],
+      [3.995, slot + 6.112],
+      [4.34, slot + 5.767],
+      [4.34, slot - 4.527],
+      [3.995, slot - 4.872],
+    ])
+    web(g, dark, end, 5.164, [
+      [4.34, slot - 2.253],
+      [4.34, slot + 2.253],
       [h - 2.72, slot + 2.253],
       [h - 2.72, slot - 2.253],
     ])
@@ -716,9 +743,11 @@ function foundry(p: Lot) {
       web(g, white, ex, 1.596, [
         [0, b - 0.719],
         [0, b + 0.786],
-        [height + 1.967, v - 1.331],
+        [height + 1.967, b + 0.786],
         [height + 1.967, b - 0.719],
       ])
+      t.beam(dark, [ex, height - 0.454, b + 0.786],
+        [ex, height + 1.967, v - 1.331], 0.546, 0.431)
     }
   } else {
     t.box(sill, [end, h - 2.633, slot], [5.292, 0.337, 4.753])
@@ -732,7 +761,7 @@ function foundry(p: Lot) {
       for (let i = 0; i <= teeth; i++) {
         const z = a + 0.574 + ((b - a - 1.148) * i) / teeth
         t.box(sill, [outer + s * 0.137, y * 0.491, z], [0.496, y * 0.979, 0.392])
-        t.beam(zinc, [outer + s * 0.167, y * 0.412, z], [outer + s * 0.714, y - 0.391, z], 0.12, 0.269)
+        t.beam(zinc, [outer + s * 0.413, y * 0.412, z], [outer + s * 0.413, y - 0.391, z], 0.12, 0.269)
       }
       t.box(loom, [x + s * 9.71, height + 1.867, v - 1.08], [7.375, 0.25, 0.472])
       t.box(warm, [x + s * 9.71, height + 1.736, v - 1.072], [6.885, 0.072, 0.214])
@@ -803,7 +832,7 @@ function depot(p: Lot) {
       [y + 0.391, brim],
       [y + 0.746, b - 0.931],
     ])
-    // Solid service end and a forward glazed cab on an overhanging keel.
+    // The solid service end shares a level beam with the dispatch cab.
     t.box(loom, [x, y + 0.37, (far + near) / 2], [span + 1.139, 0.918, near - far + 1.413])
     t.box(white, [x, (y + ledge + 0.493) / 2, (far + near) / 2], [span, ledge - y - 0.454, near - far])
     panel(g, tile.ribbon, x, (ledge + y + 0.797) / 2, near + 0.049, span - 1.461, ledge - y - 1.088, 1)
@@ -833,7 +862,7 @@ function depot(p: Lot) {
     }
     for (const s of limbs) {
       const end = x + s * (span * 0.5 - 0.213)
-      t.beam(dark, [end, y + 0.627, near + 0.11], [end, ledge, near + 1.205], 0.553, 0.533)
+      t.beam(dark, [end, y + 0.627, near + 0.231], [end, ledge, near + 0.231], 0.553, 0.533)
       t.box(accent, [end, (ledge + y + 0.807) / 2, far + 1.346], [0.723, ledge - y - 0.67, 2.473])
       const column = s * (w / 2 - 0.773)
       t.box(accent, [column, (y - 0.291) / 2, b + 0.192], [0.648, y - 0.379, 0.843])
@@ -853,8 +882,8 @@ function depot(p: Lot) {
     panel(g, tile.door, 0, 1.356, a - 0.077, 2.118, 2.608)
     for (const s of limbs)
       web(g, dark, s * (w * 0.5 - 0.086), 1.297, [
-        [0, a + 2.117],
-        [0, a + 4.238],
+        [0, a + 0.549],
+        [0, a + 3.026],
         [y - 0.118, a + 3.026],
         [y - 0.118, a + 0.549],
       ])

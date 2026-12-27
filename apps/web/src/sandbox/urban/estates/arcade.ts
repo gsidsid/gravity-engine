@@ -1,4 +1,5 @@
 import { counterDisplay, hallDisplay, leaves as leafMass } from './tenants/displays'
+import { stockroom } from './tenants/traders'
 import { tile } from '../../port/kit'
 import { label, legend } from '../../port/legends'
 import { metal } from '../../port/metalwork'
@@ -81,6 +82,10 @@ function bench(b: Room, x: number, z: number, w: number) {
 function stall(b: Room, x: number, w: number) {
   const { d, z, band, sill } = b
   const { p, box, dry, g, fine } = d
+  if (stockroom(b, x, w)) {
+    if (fine && w > 5.1 && b.words) bench(b, x, z + 2.382, Math.min(3.253, w * 0.574))
+    return
+  }
   const lip = z + 1.034
   box(p.rib, x, sill + 0.471, z + 0.453, w, 0.973, 1.137)
   box(dry ? ivory : wood, x, sill + 1.014, z + 0.579, w + 0.077, 0.154, 1.329)

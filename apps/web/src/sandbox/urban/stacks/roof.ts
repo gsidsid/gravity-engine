@@ -2,7 +2,7 @@ import { roofPlan } from '../roofs'
 import { headlight, leeward } from './intakes'
 import { type V, Y } from '../../vessel/geometry'
 import { tile } from '../../port/kit'
-import { metal } from '../../port/metalwork'
+import { discharge } from './discharge'
 import { type Block, bounds } from './frame'
 import { terrace } from './deckhouses'
 import { framing, reservation, zinc } from './rooftop'
@@ -48,7 +48,7 @@ function available(b: Block, rise: number) {
 
 function utility(b: Block, lot: Lot, h: number) {
   const { head, site, crown } = b
-  const { p, g, lod, copper, ice, eaves, accent, chalk, cheek, fine } = site
+  const { p, g, lod, copper, ice, accent, chalk, cheek, fine } = site
   const t = g.g
   const [x, X, z, Z] = lot
   const turn = Z - z > X - x
@@ -126,37 +126,7 @@ function utility(b: Block, lot: Lot, h: number) {
   }
   if (!lod || lane < 4.124) return
   const rack = lane * (ward < 0.5 ? 0.56 : 0.36) + (ward < 0.5 ? pitch : 0)
-  const a0 = width * 0.087,
-    a1 = width * 0.911
-  t.beam(cheek, at(a0, 0.573, rack), at(a1, 0.573, rack), 1.257, 2.933)
-  const vents = Math.min(site.height > 305 ? 4 : 6, Math.max(1, Math.floor((a1 - a0) / 4.38)))
-  for (let j = 0; j < vents; j++) {
-    const u = a0 + ((a1 - a0) * (j + 0.5)) / vents
-    const y = Math.min(2.185, h * 0.761)
-    if (fine && (crown || head < (site.masses.length >= 12 ? 72 : 147))) {
-      t.pipe(p.flank, at(u, 1.164, rack), at(u, y, rack), 1.376, 10, 1.226)
-      t.pipe(eaves, at(u, y - 0.045, rack), at(u, y + 0.063, rack), 1.107, 10)
-      for (let k = -3; k <= 3; k++) {
-        const d = 0.281 * k,
-          w = Math.sqrt(1.21 - d * d)
-        t.beam(p.rib, at(u - w, y + 0.073, rack + d), at(u + w, y + 0.073, rack + d), 0.089, 0.103)
-      }
-      t.pipe(metal.satin(), at(u, 0.644, rack), at(u, 0.644, start + pitch * 0.5), 0.247, 6)
-    } else {
-      const v = 1.108
-      g.sheet(
-        tile.turbine,
-        0xccccbc,
-        [
-          at(u - v, 1.215, rack - v),
-          at(u + v, 1.215, rack - v),
-          at(u + v, 1.215, rack + v),
-          at(u - v, 1.215, rack + v),
-        ],
-        Y,
-      )
-    }
-  }
+  discharge(b, at, n, run, rack, start + pitch * 0.5, h)
 }
 
 export function roof(b: Block) {

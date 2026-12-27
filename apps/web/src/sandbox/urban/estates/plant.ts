@@ -1,5 +1,6 @@
 import { tile } from '../../port/kit'
 import { formedTube } from '../../port/metalwork'
+import { sorter } from './tenants/depot'
 import { label, legend } from '../../port/legends'
 import { type V, X, Y, Z } from '../../vessel/geometry'
 import {
@@ -53,6 +54,7 @@ export function loading(b: Room) {
         )
     }
   }
+  if (b.opening) sorter(b, gate, y)
   if (!fine) {
     d.lens(warm, x, y - 0.121, z + 0.969, gate - 0.728, 0.147)
     return
@@ -66,6 +68,7 @@ export function loading(b: Room) {
   )
   box(p.dark, x, y - 0.192, z + 0.917, gate - 0.272, 0.292, 0.254)
   d.lens(warm, x, y - 0.211, z + 1.052, gate - 0.651, 0.076)
+  if (b.opening) return
   const n = Math.round((y - 0.37) / 0.21)
   const dy = (y - 0.386) / n
   for (let i = 0; i < n; i++) {
@@ -115,6 +118,53 @@ function intake(b: Room, x: number, y: number, r: number) {
   const { t, p, box } = d
   const q = z + 0.578
   const at: V = [x, y, q]
+  if (!d.fine) {
+    t.turn(
+      p.rib,
+      at,
+      [
+        [0, r],
+        [0.19, r * 0.921],
+        [0.19, r * 0.798],
+      ],
+      10,
+      [Z, X, Y],
+    )
+    t.turn(
+      seal,
+      at,
+      [
+        [0.038, r * 0.88],
+        [0.038, 0],
+      ],
+      10,
+      [Z, X, Y],
+    )
+    t.turn(
+      pewter,
+      at,
+      [
+        [0.052, r * 0.28],
+        [0.182, 0],
+      ],
+      8,
+      [Z, X, Y],
+    )
+    for (let k = 0; k < 8; k++) {
+      const angle = (Math.PI * k) / 4
+      const point = (a: number, u: number): V => [
+        x + r * u * Math.cos(angle + a),
+        y + r * u * Math.sin(angle + a),
+        q + 0.099,
+      ]
+      t.face(
+        [point(0, 0.19), point(0.34, 0.84), point(0.754, 0.807), point(0.43, 0.194)],
+        p.flank,
+        Z,
+      )
+    }
+    return
+  }
   box(seal, x, y, z + 0.342, r * 2 + 0.219, r * 2 + 0.212, 0.51)
   t.turn(
     p.rib,
@@ -161,7 +211,13 @@ function intake(b: Room, x: number, y: number, r: number) {
   }
   for (let j = -2; j <= 2; j++) {
     const k = j * r * 0.303
-    t.beam(latch, [x + k, y - r * 0.891, q + 0.223], [x + k, y + r * 0.891, q + 0.223], 0.041, 0.062)
+    t.beam(
+      latch,
+      [x + k, y - r * 0.891, q + 0.223],
+      [x + k, y + r * 0.891, q + 0.223],
+      0.041,
+      0.062,
+    )
   }
 }
 
@@ -175,11 +231,27 @@ export function exchanger(b: Room) {
   const width = w * 0.486
   box(p.frame, u, h * 0.5 + 0.038, z + 0.242, width, h + 0.024, 0.714)
   box(p.dark, x, h - 0.139, z + 0.352, w - 0.631, 0.448, 0.984)
-  if (!fine) return
   const radius = Math.min(1.157, width * 0.423, h * 0.329)
   intake(b, u, h * 0.544, radius)
-  box(p.rib, u, 0.518, z + 0.628, width - 0.217, 0.519, 0.127)
-  legend(t, label.regulator, [u, 0.518, z + 0.698], 1.373, 0.355, 0.145)
+  box(p.rib, u, 0.424, z + 0.628, width - 0.217, 0.426, 0.127)
+  legend(t, label.regulator, [u, 0.424, z + 0.698], 1.373, 0.331, 0.145)
+  if (!fine) {
+    // Carry the duct, inspection cabinet and guard across the LOD swap.
+    // This drawing is often seen at arm's length on a deep tower block.
+    const v = z + 1.061,
+      q = x + w * 0.139
+    t.beam(brass, [l + 0.384, h, v], [r - 0.813, h, v], 0.262)
+    t.beam(p.frame, [l + 0.469, h, z + 0.051], [l + 0.469, h, v + 0.078], 0.311)
+    t.beam(brass, [r - 0.918, h - 0.112, v], [r - 0.918, 0.564, v], 0.254)
+    t.beam(pewter, [r - 0.918, 0.627, z], [r - 0.918, 0.627, v + 0.096], 0.268)
+    box(p.rib, q, 1.748, z + 0.334, 1.434, 2.758, 0.881)
+    d.flat(p.frame, q, 1.972, z + 0.786, 1.311, 1.822)
+    d.lens(warm, q, 2.363, z + 0.795, 0.917, 0.136)
+    const rail = z + 1.827
+    t.beam(p.frame, [l + 0.384, 0.928, rail], [r - 0.378, 0.928, rail], 0.126, 0.121)
+    for (const end of [l + 0.384, q, r - 0.378]) box(p.frame, end, 0.507, rail, 0.166, 0.971, 0.168)
+    return
+  }
   for (const s of sides) {
     const y = h + s * 0.097,
       v = z + (s < 0 ? 0.871 : 1.242)

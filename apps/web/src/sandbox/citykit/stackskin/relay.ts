@@ -114,8 +114,15 @@ export function relay(g: Works, theme: PortTheme, lod: number, at: V, h: number,
   box(iron, -0.755, y, 0.311, 0.747, 2 * y - 1.072, 0.983, 0.064)
   box(trim, -0.736, y, 0.802, 0.637, cold ? 0.611 : 0.41, 0.136, 0.043)
   if (!fine) return
-  g.sheet(tile.equipment, 0xa6a7a5, [p(-1.002, y + 0.158, 0.876), p(-0.472, y + 0.158, 0.876),
-    p(-0.472, y - 0.158, 0.876), p(-1.002, y - 0.158, 0.876)], Z)
+  const panel = (z: number) => [p(-1.002, y + 0.158, z), p(-0.472, y + 0.158, z),
+    p(-0.472, y - 0.158, z), p(-1.002, y - 0.158, z)]
+  const face = panel(0.876), seat = panel(0.869)
+  const out: V[] = [[0, 1, 0], X, [0, -1, 0], [-1, 0, 0]]
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4
+    t.face([face[i], face[j], seat[j], seat[i]], gasket, out[i])
+  }
+  g.sheet(tile.equipment, 0xa6a7a5, face, Z)
   for (const sign of sides) {
     const u = sign * 0.911
     box(gasket, u, 0.137, -0.738, 0.411, 0.334, 0.831, 0.059)
@@ -123,6 +130,15 @@ export function relay(g: Works, theme: PortTheme, lod: number, at: V, h: number,
   }
 }
 
+// Service strips on the lower occupied terraces. Keep every existing
+// crane aisle, projected sign, roof terrace and approach clear through
+// all climate and detail changes. Blank wings retain the full service lane.
+const terraces: Partial<Record<number, [number, number, number, number]>> = {
+  52: [20, 96, 3, 7.3], 53: [33, 182, -6, 10.4], 57: [49, 169, 11, 9.4],
+  59: [-21, 182, -10, 8.93], 60: [49, 161, -12, 8.71], 61: [58, 237, 13, 13.61],
+  62: [-20, 247, 9, 10.37], 64: [-46, 179, 12, 6.9], 65: [63, 258, 14, 8.74],
+  66: [19, 381, -1, 12.26], 67: [-62, 262, 4, 10.43],
+}
 const strata = [
   [66, 82, 10, 9.58], [42, 213, 11.2, 11.33], [24, 147, -12.15, 8.31], [-74, 186, -18.5, 12.51],
   [46, 74, -2.04, 8.32], [51, 238, -12.76, 9.12], [-39, 106, -11.2, 6.72], [57, 154, -14.7, 8.61],
@@ -132,7 +148,11 @@ const strata = [
 // share their specified height with nearby plant. They cannot add height to
 // a building, obstruct a projected sign or change the approach clearance.
 export function cityRelay(g: Works, theme: PortTheme, family: number, variant: number, lod: number) {
-  if (family >= 68 && family < 76) {
+  const strip = terraces[family]
+  if (strip) {
+    const [x, y, z, h] = strip
+    relay(g, theme, lod, [x, y, z], h, family)
+  } else if (family >= 68 && family < 76) {
     const [x, y, z, h] = strata[family - 68]
     relay(g, theme, lod, [x, y, z], h, family)
   } else if (family === 5) {

@@ -4,20 +4,23 @@ import { metal } from '../../port/metalwork'
 import type { UrbanLot } from '../../simulation/sites'
 import { type V, type Coating } from '../../vessel/geometry'
 import { face } from './plate'
+import { house } from '../companies/houses'
+import { hex } from '../companies/layout'
 import { station, type Poster } from './survey'
 
 export const panelDepth=1.61
 
 // Rear service elevations. Everything in the drawing is measured from
 // the blind wall. Positive local z faces the reader on the -Z side.
-export function cabinet(g:Works,theme:PortTheme,lot:UrbanLot,slot:Poster,row:number) {
+export function cabinet(g:Works,theme:PortTheme,lot:UrbanLot,slot:Poster,id:number) {
   const [x,y,z,w,h]=slot
   const t=g.g,first=t.pos.length
   const a=w*.5,b=h*.5,cold=theme==='ice',hot=theme==='badlands'
   const dark=metal.carbon(0x262b2f),rubber=metal.elastic(0x171a1c)
   const steel=metal.satin(cold?0xb7c1c5:hot?0x957765:0x6b7875)
   const outer=metal.enamel(cold?0xadafae:hot?0x7d4935:0x3b5055)
-  const club=metal.enamel([0x296065,0x495863,0x8d4b32,0x68624a,0x94613a,0x713e37][row])
+  // Half-tone enamel on the mounting shoes, darker than the powered ink.
+  const club=metal.enamel(((hex(house(id).accent)&0xfefefe)>>>1)+0x141414)
   const brass=metal.turned(0xa3957a)
   const coldLip=cold?.98:.81
   const pitch=hot?12.5:cold?27:18

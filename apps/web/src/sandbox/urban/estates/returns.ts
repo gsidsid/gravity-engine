@@ -45,8 +45,16 @@ export function district(g: Works, theme: PortTheme, lod: number, h: number, sid
   const floor = metal.grit(ice ? 0x66737e : dry ? 0x795b4e : 0x626860)
   const cladding = ice ? p.shell : dry ? p.rib : p.flank
   const liner = ice ? indigo : dry ? oxide : green
-  const box = (m: Coating, x: number, y: number, z: number, w: number, h: number, d: number, r = 0) =>
-    t.box(m, [x, y, z], [w, h, d], r)
+  const box = (
+    m: Coating,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    r = 0,
+  ) => t.box(m, [x, y, z], [w, h, d], r)
   const flat = (m: Coating, x: number, y: number, z: number, w: number, h: number) =>
     t.face(pane(x - w * 0.5, x + w * 0.5, y - h * 0.5, y + h * 0.5, z), m, Z)
   const lens = (m: Coating, x: number, y: number, z: number, w: number, h: number) => {
@@ -80,7 +88,15 @@ export function district(g: Works, theme: PortTheme, lod: number, h: number, sid
 }
 export type District = ReturnType<typeof district>
 
-export function room(d: District, a: number, c: number, role: Business, words: string, s: number) {
+export function room(
+  d: District,
+  a: number,
+  c: number,
+  role: Business,
+  words: string,
+  s: number,
+  host = '',
+) {
   const { ice, dry, p, liner, h } = d
   const hot = role === 'dock' || role === 'plant'
   const service = role === 'plant'
@@ -89,7 +105,17 @@ export function room(d: District, a: number, c: number, role: Business, words: s
   const garden = role === 'garden'
   const market = role === 'market'
   const tall = h > 6.7
-  const cap = tall ? (hot ? 6.285 : publicHall ? 5.832 : 5.212) : stair ? 4.974 : market ? 4.372 : 4.616
+  const cap = tall
+    ? hot
+      ? 6.285
+      : publicHall
+        ? 5.832
+        : 5.212
+    : stair
+      ? 4.974
+      : market
+        ? 4.372
+        : 4.616
   const recess = stair
     ? 4.681
     : market
@@ -109,22 +135,38 @@ export function room(d: District, a: number, c: number, role: Business, words: s
     r = c - bevel
   const w = r - l,
     x = (l + r) * 0.5
-  const ink = hot ? warm : market ? ivory : garden ? mist : ice ? warm : dry ? pale : mist
-  const stockBand = hot
-    ? dry
-      ? saffron
-      : oxide
-    : garden
-      ? green
+  const ink = service
+    ? mist
+    : hot
+      ? warm
       : market
-        ? ice
-          ? oxide
-          : dry
-            ? indigo
-            : oxide
-        : stair
-          ? p.trim
-          : liner
+        ? ivory
+        : garden
+          ? mist
+          : ice
+            ? warm
+            : dry
+              ? pale
+              : mist
+  const stockBand = service
+    ? ice
+      ? indigo
+      : green
+    : hot
+      ? dry
+        ? saffron
+        : oxide
+      : garden
+        ? green
+        : market
+          ? ice
+            ? oxide
+            : dry
+              ? indigo
+              : oxide
+          : stair
+            ? p.trim
+            : liner
   // Public entrances on a given block can have separate proprietors.
   const key =
     (Math.round(w * 5) + words.length + (words.charCodeAt(0) || 11) + (d.side > 0 ? 1 : 0)) % 5
@@ -139,6 +181,9 @@ export function room(d: District, a: number, c: number, role: Business, words: s
             ? [indigo, green, bark, stockBand, p.frame][key]
             : stockBand
   const sill = 0.044
+  // Anchor workshops receive deliveries along the cross street. The
+  // secondary goods doors remain shut while the main slot is in use.
+  const opening = role === 'dock' && words && w > 7.5 ? Math.min(9.831, w - 2.124) : 0
   return {
     d,
     a,
@@ -150,10 +195,12 @@ export function room(d: District, a: number, c: number, role: Business, words: s
     cap,
     role,
     words,
+    host,
     s,
     w,
     x,
     sill,
+    opening,
     hot,
     service,
     publicHall,
@@ -231,7 +278,16 @@ function directory(u: Room, s: number, end: number, inner: number) {
   t.face(panel(0, 1.683 - h * 0.5, 0.132, width - 0.137, 0.129), u.band, normal)
   t.face(panel(0, 1.41 + h * 0.5, 0.133, width - 0.271, 0.071), ink, normal)
   const plate = stair ? label.stairs : hot ? label.warning : label.transit
-  legend(t, plate, a(0, 1.21 + h * 0.5, 0.136), width - 0.29, (width - 0.29) * 0.211, 0.193, along, Y)
+  legend(
+    t,
+    plate,
+    a(0, 1.21 + h * 0.5, 0.136),
+    width - 0.29,
+    (width - 0.29) * 0.211,
+    0.193,
+    along,
+    Y,
+  )
 }
 
 // Each sill, splayed reveal and ceiling meets the back wall.
@@ -245,7 +301,13 @@ export function reveal(u: Room) {
     : market
       ? tile.transit
       : tile.glazing
-  g.sheet(sheet, hot ? 0xb7b4a7 : 0xf0ede5, pane(l, r, sill, cap, z), Z)
+  if (u.opening) {
+    const a = x - u.opening / 2,
+      c = x + u.opening / 2
+    g.sheet(tile.rib, 0xb7b4a7, pane(l, a, sill, cap, z), Z)
+    g.sheet(tile.rib, 0xb7b4a7, pane(c, r, sill, cap, z), Z)
+    t.face(pane(a, c, cap - 1.186, cap, z), p.frame, Z)
+  } else g.sheet(sheet, hot ? 0xb7b4a7 : 0xf0ede5, pane(l, r, sill, cap, z), Z)
   const sa = a + ((l - a) * 0.28) / -z,
     sc = c + ((r - c) * 0.28) / -z
   t.face(

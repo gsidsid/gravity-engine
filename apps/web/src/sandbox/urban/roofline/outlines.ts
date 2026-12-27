@@ -24,6 +24,17 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
   const glass = metal.glass(ice ? 0x324d61 : dry ? 0x293e3a : 0x27424f)
   const point = (x: number, y: number, z: number): V => [(30 * x) / u, (32 * y) / h, (25 * z) / v]
   const t = g.g
+  // Keep the arcade and reading-room supports on the same axes as
+  // their street drawings. The floor and soffit close both ends.
+  function pier(x: number, w: number, a: number, b: number, foot: number, head: number, m: Coating) {
+    const l = x - w / 2, r = x + w / 2
+    const ring = (y: number) => [point(l, y, b), point(r, y, b), point(r, y, a), point(l, y, a)]
+    const base = ring(foot), cap = ring(head)
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4
+      t.face([cap[i], cap[j], base[j], base[i]], m, [base[i][2] - base[j][2], 0, base[j][0] - base[i][0]])
+    }
+  }
   // Clipped roof inset is a partition, never a decal over a co-planar
   // patch of the roof underneath.
   function shed(
@@ -61,7 +72,22 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
     }
     t.face([at(l, a), at(r, a), point(r, lo, a), point(l, lo, a)], wall, [0, 0, -1])
     const face = [at(l, b), at(r, b), point(r, lo, b), point(l, lo, b)]
-    if (id) g.sheet(id, 0xffffff, face, Z)
+    if (id && (family < 3 || family === 7 || family === 8) && front - lo > 6.13 && w > 6.44) {
+      const home = family < 3
+      const n = Math.max(1, Math.min(3, Math.round(w / (home ? (ice ? 14.8 : dry ? 17.3 : 12.51) : 24.39))))
+      const bay = w / n
+      const width = bay * (home ? (ice ? 0.514 : dry ? 0.548 : 0.594) : (ice ? 0.684 : dry ? 0.702 : 0.766))
+      const span = (a: number, c: number) =>
+        [at(a, b), at(c, b), point(c, lo, b), point(a, lo, b)]
+      let start = l
+      for (let j = 0; j < n; j++) {
+        const x = l + bay * (j + 0.5)
+        t.face(span(start, x - width / 2), wall, Z)
+        g.sheet(home ? tile.windows : id, 0xffffff, span(x - width / 2, x + width / 2), Z)
+        start = x + width / 2
+      }
+      t.face(span(start, r), wall, Z)
+    } else if (id) g.sheet(id, 0xffffff, face, Z)
     else t.face(face, wall, Z)
     if (bottom)
       t.face([point(l, lo, a), point(r, lo, a), point(r, lo, b), point(l, lo, b)], dark, [0, -1, 0])
@@ -116,9 +142,11 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
   if (family === 2) {
     shed(0, 2 * u - 5.56, 1.96 - v, v - 6.54, 0, 5.113, 5.113, dark, grey, tile.glazing)
     shed(0, 2 * u - 0.513, 0.257 - v, v - 0.685, 4.958, 5.944, 5.944, dark, white, 0, undefined, true)
+    for (const i of [-5, -3, -1, 1, 3, 5])
+      pier(i * (u - 3.437) / 5, 1.053, v - 3.004, v - 1.837, 0, 4.958, Math.abs(i) === 1 ? accent : white)
     for (let i = 0; i < k + 2; i++) {
       const q = arcadeFloor(u, v, h, k, i, ice, dry)
-      shed(q.x, q.w, q.a, q.b, q.y, q.soffit, q.soffit, grey, dark, tile.offices)
+      shed(q.x, q.w, q.a, q.b, q.y, q.soffit, q.soffit, grey, dark, tile.windows)
       const last = i === k + 1
       shed(
         q.x,
@@ -192,23 +220,11 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
       undefined,
       true,
     )
-    // Taper the stack to the intake instead of spanning the roof at
-    // full height. Its planted leg is more than twice the throat depth.
+    // Two level solids share the intake shelf with the street drawing.
     const shaft = s * (u - 3.392),
       slot = back + 6.22
-    const cheek = (i: number) => [
-      point(i, 0, slot - 4.872),
-      point(i, 0, slot + 6.112),
-      point(i, h - 2.72, slot + 2.253),
-      point(i, h - 2.72, slot - 2.253),
-    ]
-    const a = cheek(shaft - 2.599),
-      c = cheek(shaft + 2.599)
-    t.face(a, accent, [-1, 0, 0])
-    t.face(c, accent, [1, 0, 0])
-    t.face([a[1], a[2], c[2], c[1]], accent, Z)
-    t.face([a[0], a[3], c[3], c[0]], accent, [0, 0, -1])
-    t.face([a[3], a[2], c[2], c[3]], grey, Y)
+    shed(shaft, 5.198, slot - 4.872, slot + 6.112, 0, 4.34, 4.34, accent, grey)
+    shed(shaft, 5.164, slot - 2.253, slot + 2.253, 4.34, h - 2.72, h - 2.72, dark, grey)
     shed(shaft, 4.372, slot - 1.865, slot + 1.865, h - 2.836, h, h, dark, grey, tile.vent)
     return
   }
@@ -320,6 +336,8 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
       undefined,
       true,
     )
+    if (k) for (const side of limbs)
+      pier(cant + side * bay, 1.1, v - 3.41, v - 1.43, podium, desk - 0.38, grey)
     shed(s * (u - 3.88), 6.3, 1.22 - v, v - 3.78, 0, roof + 1.27, roof + 1.27, white, accent)
     shed(cant, bay * 1.84, rear, end, roof - 0.12, h, roof + 1.31, dark, white, 0, [
       cant,

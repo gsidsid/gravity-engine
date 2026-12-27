@@ -108,14 +108,15 @@ function spectrum(r:Rig){
   for(let i=0;i<count;i++){
     const u=(i+.5)/count-.5
     const group=route.spectrum+(i+.5)/count
-    const z0=306+Math.cos(2.21*i)*24,z1=672-140*Math.abs(u)
+    const z0=306+Math.cos(2.21*i)*24,z1=667-141*Math.abs(u)
     const point=(v:number,t:number):V=>[u*(112+t*213)+v*(12+t*17),25+v*13+u*(21+64*t),z0+(z1-z0)*t]
     const hue=tone(scarlet,glare,.14+.34*Math.cos(u*pi))
-    film(group,2,9,(v,t)=>({p:point(v*2-1,t),rgb:hue,weight:.123*(1-t)}))
-    for(const side of [-1,1])line(group,hue,side===1?4.578:1.933,
+    film(group,2,9,(v,t)=>({p:point(v*2-1,t),rgb:hue,weight:.294*(1-.84*t)}))
+    for(const side of [-1,1])line(group,hue,side===1?8.174:3.519,
       [point(side,0),point(side,.15),point(side,.68),point(side,.96)])
     line(group,i%2?ember:glare,7.172,[point(-1,0),point(1,0)])
-    line(group,i%2?scarlet:ember,4.871,[point(-1,.76),point(1,.76)])
+    line(group,i%2?scarlet:ember,7.832,[point(-1,.76),point(1,.76)])
+    line(group,glare,5.317,[point(-.4,.286),point(-.4,.435)])
   }
 }
 
@@ -124,7 +125,7 @@ export function* vaulsh(e:Exhibition){
   e.feed(scarlet,garnet,105,248)
   const az=.72,el=.94
   const u=Math.sin(az),v=Math.cos(az),s=Math.sin(el),c=Math.cos(el)
-  const r=rig(e,[-17,524,-24],[[v,0,-u],[-s*u,c,-s*v],[c*u,s,c*v]])
+  const r=rig(e,[-17,524,-24],[[v,0,-u],[-s*u,c,-s*v],[c*u,s,c*v]],1.229)
   housing(r)
   yield
   objective(r)

@@ -1,4 +1,4 @@
-import { type Deck, ends, wood, porcelain, seal, stainless, copper, vestibule } from './deck'
+import { type Deck, ends, wood, porcelain, seal, stainless, copper } from './deck'
 import { metal } from '../../../port/metalwork'
 import { Y, type Coating, type V } from '../../../vessel/geometry'
 
@@ -127,91 +127,5 @@ export function dining(d: Deck) {
       0.269,
       0.73,
     )
-  }
-}
-
-// A covered pedestrian gallery with the gradient running away from
-// circulation. On cold sites one side is closed to blown snow.
-export function walk(d: Deck, drying: boolean) {
-  const { t, s, a, b, edge, seat, block, P, floor, h } = d
-  const from = -a + 0.273,
-    to = drying ? a - 0.331 : 0.593 * a
-  const l = to - from,
-    w = Math.min((drying ? 0.671 : 0.568) * b, drying ? 4.986 : 2.712)
-  const z = drying ? 0 : b - w - 0.262,
-    rise = Math.min(h - 0.207, drying ? 3.334 : 3.741)
-  const high = rise,
-    low = rise - Math.min(w * 0.229, rise * 0.164)
-  const n = Math.max(1, Math.round(l / (drying ? 6.221 : 5.286)))
-  const cover = s.hot ? sail : drying ? metal.enamel(0x517269) : s.p.shell
-  floor(s.soffit, (from + to) / 2, 0.019, z, l + 0.138, w * 1.92)
-  for (let i = 0; i < n; i++) {
-    const x = from + ((i + 0.5) * l) / n,
-      L = l / (2 * n) - 0.088
-    const a = x - L,
-      r = x + L,
-      gap = !drying && n >= 4 && i === n - 2
-    if (!gap) {
-      // A slatted drying frame on the louvered west edge, or a ribbed
-      // translucent roof over the public walk. Each end drains into a leg.
-      const blades = s.near && drying ? 11 : s.lod && drying ? 5 : 1
-      const fill = drying ? 0.758 : 0.992
-      for (let k = 0; k < blades; k++) {
-        const A = a + ((r - a) * k) / blades,
-          B = A + ((r - a) * fill) / blades
-        const q = (x: number, j: number, o = 0) => P(x, low + (high - low) * j + o, z + w - 2 * w * j)
-        t.face([q(A, 0), q(B, 0), q(B, 1), q(A, 1)], cover, Y)
-        if (s.lod)
-          t.face(
-            [q(A, 0, -0.061), q(B, 0, -0.061), q(B, 1, -0.061), q(A, 1, -0.061)],
-            s.core,
-            [0, -1, 0],
-          )
-        if (s.near)
-          for (const b of [A, B]) t.beam(stainless, q(b, 0, -0.024), q(b, 1, -0.024), 0.081, 0.07)
-      }
-      if (s.lod) {
-        t.beam(s.p.frame, P(x, high - 0.153, z - w), P(x, low - 0.153, z + w), 0.211, 0.227)
-        edge(s.p.flank, x, L * 2 + 0.14, z + w, low - 0.067, 0.16)
-        edge(s.p.rib, x, L * 2 + 0.128, z - w, high - 0.072, 0.163)
-      }
-      for (const k of ends) {
-        const d = (high + low) / 2 - (high - low) * 0.377 * k
-        const post = s.lod ? d - 0.143 : d
-        block(s.p.frame, x, (post - 0.014) / 2, z + w * k * 0.754, 0.163, post + 0.014, 0.183)
-        if (s.near) {
-          block(s.lining, x, 0.227, z + w * k * 0.754, 0.311, 0.465, 0.308)
-          t.beam(
-            s.p.rib,
-            P(x, d - 0.721, z + w * k * 0.754),
-            P(x, d - 0.115, z + w * k * 0.198),
-            0.081,
-            0.114,
-          )
-        }
-      }
-    }
-    if (s.lod && s.cold && !gap) {
-      // Glass sits in the sill, tucked into the eave. At the break
-      // between gallery spans leave the passage open all the way down.
-      const outer = z + w - 0.127
-      block(s.p.glass, x, (low - 0.084) / 2, outer, L * 2, low - 0.148, 0.131)
-      edge(stainless, x, L * 2 + 0.08, outer, 0.046, 0.112)
-    }
-    if (s.lod && drying) {
-      block(s.p.rib, x, 0.412, z, 2 * L - 0.491, 0.86, 0.832 * w)
-      block(seal, x, 0.836, z, 2 * L - 0.693, 0.028, 0.761 * w)
-      if (s.near) for (const k of ends) edge(copper, x, 2 * L - 0.82, z + k * 0.241 * w, 0.929, 0.173)
-    }
-    if (!drying && i % 2 === 0)
-      seat(x - 0.451 * L, z + Math.min(w * 0.421, w * 0.754 - 0.544), 1.815, -1)
-  }
-  if (!drying && a >= 11) vestibule(d, to + 1.93, Math.min(z, b - 1.76))
-  if (!s.lod) return
-  const path = drying ? w + 0.355 : z - w - 0.378
-  block(s.p.frame, (from + to) / 2, 0.06, path, l, 0.138, 0.111)
-  for (let i = 0; i < n; i++) {
-    const u = from + ((i + 0.18) * l) / n
-    edge(s.p.light, u, 0.633, path, 0.138, 0.04)
   }
 }

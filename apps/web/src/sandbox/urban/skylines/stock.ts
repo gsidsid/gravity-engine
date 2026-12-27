@@ -48,17 +48,15 @@ export type Site=ReturnType<typeof survey>
 // material and never masquerade as rooms. Jambs project past the sill.
 export function rooms(b:Site,x:number,z:number,w:number,d:number,y:number,top:number,id:number,skin:Coating){
   const {g,detail,cold,dry}=b
-  const house=b.role===5
-  const corner=Math.min(w*.245,d*.23,house?(cold?4.72:dry?2.7:3.89):1.73)
-  const foot=house?.41:0,edge=house?.31:0
+  const corner=Math.min(w*.245,d*.23,1.73)
   const sill=Math.min(2.45,(top-y)*.14),cap=Math.min(1.41,(top-y)*.1)
   if(!detail){
-    const room = house ? g : occupied(g,b.theme,b.lod,b.role,b.role===0?'hotel':'office')
+    const room = occupied(g,b.theme,b.lod,b.role,b.role===0?'hotel':b.role===5?'housing':'office')
     core(room,x,z,[
-      [y,w-foot,d-foot,corner,shadow],
+      [y,w,d,corner,shadow],
       [y+sill,w,d,corner,skin],
       [top-cap,w,d,corner,windows(id,id===tile.windows?tile.glazing:id,id,skin)],
-      [top,w+edge,d+edge,corner,skin],
+      [top,w,d,corner,skin],
     ])
     return
   }
@@ -103,11 +101,10 @@ export function beam(b:Site,m:Coating,a:V,c:V,h:number,w=h){
 // access and the lights are located with respect to its actual outer face.
 export function canopy(b:Site,x:number,z:number,w:number,d:number,y:number,depth:number,m:Coating){
   const {g}=b
-  const cut=Math.min(w*.24,d*.21,b.role===5?(b.cold?4.32:2.91):1.83)
-  const inset=b.role===5?Math.min(1.83,depth*.48):0
+  const cut=Math.min(w*.24,d*.21,1.83)
   if(!b.detail){
     core(g,x,z,[
-      [y-depth,w-inset,d-inset,cut,shadow],
+      [y-depth,w,d,cut,shadow],
       [y-depth*.52,w,d,cut,m],
       [y,w,d,cut,b.frame],
     ])
@@ -137,26 +134,23 @@ export function lumen(b:Site,x:number,y:number,z:number,w:number,h:number,sign=1
 // Use the same sheltered penthouse construction on each climate's exposed
 // roof. Retained snow, deep louvers and sun baffles need different setbacks.
 export function plant(b:Site,x:number,z:number,w:number,d:number,y:number,top:number){
-  const {g,cold,dry}=b
-  const house=b.role===5
-  const c=house?Math.min(w,d)*.24:Math.min(Math.min(w,d)*.19,1.41)
-  const r=house?(cold?.94:dry?.68:.81):1
-  const edge=house?.36:0
+  const {g}=b
+  const c=Math.min(Math.min(w,d)*.19,1.41)
   const a=(top-y)*.28
   if(!b.detail){
     core(g,x,z,[
       [y,w,d,c,b.frame],
-      [top-a,w*r,d*r,c,b.basalt],
-      [top-.42,w*r,d*r,c,windows(tile.vent,tile.vent,tile.vent,b.paint)],
-      [top,w*r+edge,d*r+edge,c,b.shell],
+      [top-a,w,d,c,b.basalt],
+      [top-.42,w,d,c,windows(tile.vent,tile.vent,tile.vent,b.paint)],
+      [top,w,d,c,b.shell],
     ])
-    for(const sign of sides)g.lamp([x+sign*(w*r-c),top,z+d*r],0xff4527,3.66,1)
+    for(const sign of sides)g.lamp([x+sign*(w-c),top,z+d],0xff4527,3.66,1)
     return
   }
-  const n=Math.ceil((w*r-c)*2/4.1)
-  const span=w*r-c
+  const n=Math.ceil((w-c)*2/4.1)
+  const span=w-c
   for(const sign of sides){
-    const zz=z+d*r*sign
+    const zz=z+d*sign
     for(let i=0;i<=n;i++){
       const px=x+span*(i/n*2-1)
       g.g.beam(b.frame,[px,top-a,zz],[px,top-.39,zz],.52,.31)

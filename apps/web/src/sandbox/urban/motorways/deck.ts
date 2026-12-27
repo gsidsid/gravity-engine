@@ -16,7 +16,7 @@ const silver = metal.optic(0xc3ecff)
 
 /** Open-ended constant sections. A single transverse cut shared by
  * neighbouring slices keeps all the edges watertight in a skew bend. */
-export function deck(g: Works, theme: PortTheme, lod: number) {
+export function deck(g: Works, theme: PortTheme, lod: number, open = 0) {
   const t = stock[theme],
     b = g.g
   function ribbon(m: Coating, z: number, y: number, v: number, h: number, nz: number, ny: number) {
@@ -48,27 +48,33 @@ export function deck(g: Works, theme: PortTheme, lod: number) {
     for (const a of [-1, 1]) {
       // Traffic barriers have a shallow approach face and a recessed
       // optical head. The busy trunk is kept clear of drift.
-      ribbon(t.rib, a * 12.38, 0, a * 12.65, 1.34, -a, 0)
-      ribbon(t.frame, a * 12.65, 1.34, a * 13.04, 1.34, 0, 1)
-      ribbon(t.flank, a * 13.04, 1.34, a * 13.04, -0.89, a, 0)
+      const merge = open === a
+      if(merge) ribbon(t.flank,a*12.4,0,a*13.04,-.89,a,1)
+      else {
+        ribbon(t.rib, a * 12.38, 0, a * 12.65, 1.34, -a, 0)
+        ribbon(t.frame, a * 12.65, 1.34, a * 13.04, 1.34, 0, 1)
+        ribbon(t.flank, a * 13.04, 1.34, a * 13.04, -0.89, a, 0)
+      }
       ribbon(t.rib, a * 0.44, 0.006, a * 0.22, 1.05, a, 0)
       ribbon(t.dark, a * 0.22, 1.05, 0, 1.05, 0, 1)
       if (!lod) continue
       paint(straw, 0, a * 0.68, 18, 0.083)
-      paint(bone, 0, a * 11.84, 18, 0.091)
-      paint(black, 0, a * 12.21, 18, 0.113)
+      if(!merge) {
+        paint(bone, 0, a * 11.84, 18, 0.091)
+        paint(black, 0, a * 12.21, 18, 0.113)
+      }
       for (let k = 0; k < 3; k++) {
         const z = a * (first + pitch * k)
         if (k < 2) for (let i = -12; i <= 12; i += 12) paint(bone, i, z + pitch * a * 0.5, 1.82, 0.074)
         if (lod > 1) for (const d of [-0.84, 0.84]) paint(track, 0, z + d, 18, 0.235, 0.0045)
       }
-      for (const x of [-9, 9]) {
+      if(!merge)for (const x of [-9, 9]) {
         b.box(black, [x, 0.685, a * 12.46], [1.28, 0.267, 0.14])
         b.box(silver, [x, 0.69, a * 12.374], [1.023, 0.112, 0.051])
       }
       b.box(cat, [0, 0.766, a * 0.292], [0.34, 0.134, 0.043])
       if (lod < 2) continue
-      for (let i = -16; i <= 16; i += 4) {
+      if(!merge)for (let i = -16; i <= 16; i += 4) {
         // Cat's eyes at the tail of a bypass stripe, not at the seam.
         for (const dz of [-1, 1])
           b.box(bone, [i + 0.42 * dz, 0.018, a * 12.21], [0.111, 0.022, 0.18], 0.008)
@@ -81,6 +87,7 @@ export function deck(g: Works, theme: PortTheme, lod: number) {
           b.box(black, [i + 0.99, 0.018, z], [0.093, 0.036, 0.14], 0.009)
           b.box(silver, [i + 0.943, 0.024, z], [0.021, 0.022, 0.098])
         }
+      if(merge)continue
       ribbon(t.dark, a * 12.566, 0.95, a * 12.6, 1.103, -a, 0)
       ribbon(rail, a * 12.636, 1.24, a * 12.652, 1.331, -a, 0)
       for (let k = -16; k <= 16; k += 8) {

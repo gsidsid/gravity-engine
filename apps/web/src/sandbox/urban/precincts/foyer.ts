@@ -12,36 +12,16 @@ import { elevation } from './elevation'
 const soft = metal.optic(0xaaa992)
 const bronze = metal.turned(0xad7847)
 
-// A folded copper valance, a ribbed winter vault, the projecting upper
-// landing of an exchange and a split canopy draining to two rain chains.
+// Keep the station centres of each entrance, its own lintel stock and
+// porch depth. A common elevation carries every panel of an entrance.
 type Eave = [x: number, height: number, projection: number]
-const portals: Eave[][] = [
-  [
-    [-1, 9.7, 3.76],
-    [-0.36, 12.8, 4.9],
-    [0.31, 12, 4.7],
-    [1, 15.9, 3.1],
-  ],
-  [
-    [-1, 10.1, 2.3],
-    [-0.61, 13.9, 3.71],
-    [-0.18, 16.3, 4.9],
-    [0.39, 15.2, 4.44],
-    [1, 9.91, 2.59],
-  ],
-  [
-    [-1, 12.1, 4.26],
-    [-0.21, 17.5, 5.12],
-    [0.76, 13.14, 4.12],
-    [1, 11.29, 2.63],
-  ],
-  [
-    [-1, 14.3, 3.28],
-    [-0.59, 10.23, 4.23],
-    [0.19, 13.92, 5.21],
-    [0.58, 11.11, 4.69],
-    [1, 12.57, 3.25],
-  ],
+const level = (height: number, projection: number, centres: number[]): Eave[] =>
+  centres.map((x) => [x, height, projection])
+const portals = [
+  level(14.4, 4.19, [-1, -0.36, 0.36, 1]),
+  level(15.6, 3.71, [-1, -0.61, 0, 0.61, 1]),
+  level(16.31, 4.81, [-1, -0.31, 0.31, 1]),
+  level(13.66, 4.36, [-1, -0.59, 0, 0.59, 1]),
 ]
 
 function gallery(d: Drawing, w: number, rear: number, form: number) {
@@ -113,8 +93,8 @@ function gallery(d: Drawing, w: number, rear: number, form: number) {
   for (const s of sides) {
     const x = s * (w - 0.891)
     const y = rows[s < 0 ? 0 : last][1]
-    t.beam(ice ? d.shell : d.edge, [x, 0.214, z + 0.56], [x, y + 0.11, z + 1.682], 0.74, 0.71)
-    t.beam(d.rib, [x, 4.222, z + 0.994], [x - s * 2.281, y + 0.511, z + 2.31], 0.311, 0.347)
+    t.beam(ice ? d.shell : d.edge, [x, 0.214, z + 0.56], [x, y + 0.11, z + 0.56], 0.74, 0.71)
+    t.beam(d.rib, [x, y - 2.001, z + 0.661], [x, y + 0.321, z + 2.983], 0.311, 0.347)
     d.box(d.shade, x, 0.314, z + 0.564, 1.256, 0.621, 1.343)
   }
 }

@@ -58,33 +58,59 @@ export function exhibition(site:Projector,theme:PortTheme,body:Batch,wire:Batch)
     const base=body.p.length/3,stride=U+1
     for(let j=0;j<=V;j++)for(let i=0;i<=U;i++)grid.push(at(i/U,j/V))
     for(let j=0;j<=V;j++)for(let i=0;i<=U;i++){
-      const k=j*stride+i,m=base+k
+      const k=j*stride+i
       const du=sub(grid[k+(i<U?1:0)].p,grid[k-(i>0?1:0)].p)
       const dv=sub(grid[k+(j<V?stride:0)].p,grid[k-(j>0?stride:0)].p)
       const q=cross(du,dv)
       const {p,weight,rgb}=grid[k]
       vertex(body,p,unit([q[0]/a,q[1]/b,q[2]/a]),group,weight,rgb)
-      if(i&&j)body.index.push(m-stride-1,m-1,m,m,m-stride,m-stride-1)
+    }
+    // Tight folds can reverse curvature within a single sampling cell. Split
+    // the crease at a tangent discontinuity, retaining the ordered surface
+    // and per-vertex interpolation elsewhere on the smooth membrane.
+    function triangle(i:number,j:number,k:number){
+      const r=grid[i].p
+      const q=cross(sub(grid[k].p,r),sub(grid[j].p,r))
+      const n=unit([q[0]/a,q[1]/b,q[2]/a])
+      const nx=n[0]*c+n[2]*s,nz=n[2]*c-n[0]*s
+      for(const t of [i,j,k]){
+        const v=base+t,h=3*v
+        if(body.uv[h]*nx+body.uv[h+1]*n[1]+body.uv[h+2]*nz>.066)body.index.push(v)
+        else {
+          const cell=grid[t]
+          body.index.push(body.p.length/3)
+          vertex(body,cell.p,n,group,cell.weight,cell.rgb)
+        }
+      }
+    }
+    for(let j=1;j<=V;j++)for(let i=1;i<=U;i++){
+      const m=j*stride+i
+      triangle(m-stride-1,m-1,m)
+      triangle(m,m-stride,m-stride-1)
     }
   }
-  // A second outward-facing plate makes the campaign legible on either
-  // approach. Never mirror the type through the image. The source uses a
-  // separate motion class so the subject can move clear of this baseline.
+  // Share the exact intersections between adjacent print bands. A half
+  // turn at grazing incidence serves the opposite approach from the same
+  // indexed lettering. The subject can move clear of this baseline.
   function title(id:0|1|2){
     const scale=id===0?1.12:1.06
     const z0=id===0?106:119
+    const points=new Map<string,number>()
+    function index(x:number,y:number,rgb:number){
+      const key=rgb+' '+x+' '+y
+      const previous=points.get(key)
+      if(previous!==undefined)return previous
+      const i=body.p.length/3
+      vertex(body,[x*scale,41+y*a/b*scale,z0],[0,0,1],route.type,1.06,rgb)
+      points.set(key,i)
+      return i
+    }
     campaignType(id,(u,v,w,rgb)=>{
       const det=(v[0]-u[0])*(w[1]-u[1])-(v[1]-u[1])*(w[0]-u[0])
       if(Math.abs(det)<1e-8)return
-      for(const k of [-1,1]){
-        const n:V=[s*k,0,c*k]
-        const i=body.p.length/3
-        for(const [x,y] of [u,v,w]){
-          vertex(body,[k*x*scale,41+y*a/b*scale,k*z0],[0,0,k],route.type,1.17,rgb,n)
-        }
-        if(det>0)body.index.push(i,i+2,i+1)
-        else body.index.push(i,i+1,i+2)
-      }
+      const i=index(u[0],u[1],rgb),j=index(v[0],v[1],rgb),k=index(w[0],w[1],rgb)
+      if(det>0)body.index.push(i,k,j)
+      else body.index.push(i,j,k)
     })
   }
 

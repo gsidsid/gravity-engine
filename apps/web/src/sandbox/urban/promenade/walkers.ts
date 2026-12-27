@@ -114,6 +114,7 @@ function* prepare(
     sy: number,
     sz: number,
     cast: boolean,
+    roll = 0,
   ) {
     const c = Math.cos(yaw),
       s = Math.sin(yaw),
@@ -121,11 +122,16 @@ function* prepare(
       b = Math.sin(pitch)
     const k = count++ * 16
     if (cast) casts = count
-    matrices[k] = sx * c
-    matrices[k + 2] = -sx * s
-    matrices[k + 4] = -sy * s * b
-    matrices[k + 5] = sy * a
-    matrices[k + 6] = -sy * c * b
+    // Yaw × pitch × roll, shared with the joint endpoints in pose().
+    // Always refresh entry 1, even when a previously raised arm drops.
+    const u = roll ? Math.cos(roll) : 1,
+      v = roll ? Math.sin(roll) : 0
+    matrices[k] = sx * (c * u - s * b * v)
+    matrices[k + 1] = sx * a * v
+    matrices[k + 2] = -sx * (s * u + c * b * v)
+    matrices[k + 4] = -sy * (c * v + s * b * u)
+    matrices[k + 5] = sy * a * u
+    matrices[k + 6] = sy * (s * v - c * b * u)
     matrices[k + 8] = sz * s * a
     matrices[k + 9] = sz * b
     matrices[k + 10] = sz * c * a
@@ -161,8 +167,8 @@ export function* promenade(
   room.dispose()
   let cast = false,
     shown = false
-  const submit: Submit = (name, x, y, z, yaw, pitch, a, b, c) =>
-    batches[name].set(x, y, z, yaw, pitch, a, b, c, cast)
+  const submit: Submit = (name, x, y, z, yaw, pitch, a, b, c, roll) =>
+    batches[name].set(x, y, z, yaw, pitch, a, b, c, cast, roll)
   return {
     begin: walks.begin,
     visit: walks.visit,

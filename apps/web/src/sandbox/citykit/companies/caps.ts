@@ -1,4 +1,5 @@
 import type { House } from './houses.ts'
+import { wordmark } from './wordmarks.ts'
 export type Letter={d:string; w:number}
 const type=(w:number,d:string):Letter=>({w,d})
 const slab=(...p:number[])=>{
@@ -25,11 +26,13 @@ const iris:Record<string,Letter>={
   I:type(33,'M14 0 L33 0 L19 100 L0 100 Z'),
   N:type(122,'M14 0 L37 0 L92 75 L103 0 L122 0 L108 100 L84 100 L29 25 L19 100 L0 100 Z'),
 }
-// Pelagos uses a low-waisted extended face, Long Arc pairs hairline
-// inscriptions with widely spaced numerals, Solstice has flat terminals.
+// House lettering follows the same 100-unit cap line as the engineering
+// alphabet. Captions and model numbers retain their own drawing.
 export function capital(letter:string,h:House):Letter {
   if(h.type==='industrial'&&kern[letter])return kern[letter]
   if(h.type==='optic'&&iris[letter])return iris[letter]
+  const mark=wordmark(h.type,letter)
+  if(mark)return mark
   const s=h.stem
   const w=83
   const r=w-s,b=100-s

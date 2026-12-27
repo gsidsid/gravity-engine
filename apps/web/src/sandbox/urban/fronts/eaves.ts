@@ -4,36 +4,14 @@ import { type Site, nickel, rubber } from './site'
 
 type Span = [number, number]
 type Limits = [number, number, number, number]
-// Reserve the true position of a leaning or expanding storey at each end
-// of the parapet. Blocking the whole corner also leaves the flashing room
-// to return beneath an overhanging wall.
+// Hold the railing back wherever an upper storey meets this deck.
 function walls(b: Site, course: Course): Limits[] {
   const top = course[6]
   const limits: Limits[] = []
   for (const m of b.plan.courses) {
-    const [, x, r, z, f, y, h, , sx = 0, sz = 0, k = 1] = m
-    const lo = y || b.base
-    if (m === course || h <= top || lo > top + 1.52) continue
-    const x0 = (x + r) * 0.5,
-      z0 = (z + f) * 0.5
-    const at = (level: number): Limits => {
-      const t = (level - lo) / (h - lo),
-        s = t * (k - 1) + 1
-      return [
-        x0 + (x - x0) * s + t * sx,
-        x0 + (r - x0) * s + t * sx,
-        z0 + (z - z0) * s + t * sz,
-        z0 + (f - z0) * s + t * sz,
-      ]
-    }
-    const a = at(Math.max(lo, top)),
-      q = at(Math.min(top + 1.52, h))
-    limits.push([
-      Math.min(a[0], q[0]),
-      Math.max(a[1], q[1]),
-      Math.min(a[2], q[2]),
-      Math.max(a[3], q[3]),
-    ])
+    const [, x, r, z, f, y, h] = m
+    if (m === course || h <= top || (y || b.base) > top + 1.52) continue
+    limits.push([x, r, z, f])
   }
   if (!b.plan.courses.some((q) => q[6] > top)) {
     const [, x, z, u, v] = b.plan.cap
@@ -75,7 +53,7 @@ function runs(a: V, q: V, limits: Limits[]) {
 
 // Each wing owns its top. Fold a recessed drainage channel into the
 // horizontal surface, without laying a second membrane over the same face.
-// Every ring uses the actual splayed corner at the head of the tilted wall.
+// Fold the drainage course through each machined 45 degree return.
 export function coping(b: Site, course: Course, cap: V[]) {
   const { t, p, mid, fine, dry, ice } = b
   const [skin, , , , , , y] = course

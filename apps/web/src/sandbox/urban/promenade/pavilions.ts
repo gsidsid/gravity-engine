@@ -1,6 +1,7 @@
 // Standalone structures for the kit parts that depend on an existing
 // wall, landing or soffit. The whole building reserves one patch of
 // paving. A detail change replaces the contents AND their host together.
+import { pavilionSigns } from '../../citykit/tenants/streets'
 import type { PortTheme } from '../../berths/reserve'
 import { drawCityPlacement, type CityTransform } from '../../citykit'
 import type { Works } from '../../port/kit'
@@ -337,6 +338,7 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number) {
     t.pipe(trim, [-2.075, 0.04, 1.37], [-2.036, 0.042, 1.359], 0.041, 9, 0.044)
     t.pipe(rubber, [-1.998, 0.044, 1.347], [-1.995, 0.044, 1.346], 0.037, 9)
   }
+  pavilionSigns(g, theme, name, lod)
   if (lod === 0) {
     if (meal || press || bath) {
       box(trim, press ? -2.23 : 0, 1.587, 0.079, press ? 4.17 : 3.651, 3.174, 1.948)

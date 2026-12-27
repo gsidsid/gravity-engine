@@ -1,3 +1,4 @@
+import {occupiedBand} from './stack'
 import { tile } from '../../port/kit'
 import type { Coating, V } from '../../vessel/geometry'
 import { up, down, ink, zinc } from '../../urban/admiralty/works'
@@ -83,18 +84,18 @@ function loggia(f: Bay,l: number,r: number,y: number,top: number,z: number) {
   }
 }
 
-/** One clipped structural opening in a tapered bearing. Mitred cheek
+/** One clipped structural opening in an upright bearing. Mitred cheek
  * plates connect eight real edge stations to four rectangular window
  * lands. Trapezoids stay on the concrete, never in the survey atlas. */
 export function gallery(f: Bay,clearance: number) {
   const {d,n,h,left,right,at,station,key,coat,use}=f
-  const {t,dry,ice,mid,fine}=d
+  const {t,dry,ice,mid}=d
   const width=right-left,armour=use==='armour'
   const deep=dry?.089:ice?.063:.081
   const z=Math.min(width*deep,h*.084,dry?6.44:ice?4.74:6.11)
   const seam=Math.min(.163*width,.089*h,armour?4.12:9.74)
-  const l=left+seam*(key%2?1.461:.92)
-  const r=right-seam*(key%2?.913:1.33)
+  const l=left+seam*1.174
+  const r=right-seam*1.174
   const y=Math.min(h*.14,armour?10.72:6.28),top=h-Math.min(h*.138,dry?8.33:6.992)
   const k=Math.min(z,(r-l)*.143,(top-y)*.137)
   const a=l+k,b=r-k,lo=y+k,hi=top-k
@@ -112,15 +113,7 @@ export function gallery(f: Bay,clearance: number) {
       d.quad(i===0?d.lip:i===2?d.p.dark:i===1?coat:d.spine,out[i],out[j],glass[j],glass[i],n)
     }
     if (f.side!==4 || hi-lo<21 || b-a<12 || armour) {
-      f.sheet(type,colour,a,b,lo,hi,z)
-      if (hi-lo>48 && !armour) {
-        const y=lo+(hi-lo)*(key%2?.411:.686)
-        const depth=z*.419,thickness=Math.min(1.693,(hi-lo)*.025)
-        d.quad(d.lip,at(a,y,z),at(b,y,z),at(b,y,depth),at(a,y,depth),up)
-        d.quad(d.p.frame,at(a,y,depth),at(b,y,depth),at(b,y-thickness,z),at(a,y-thickness,z),n)
-        for(const x of [a,b])t.face([at(x,y,z),at(x,y,depth),at(x,y-thickness,z)],
-          d.spine,x===a?f.opposite:f.tangent)
-      }
+      occupiedBand(f,type,colour,a,b,lo,hi,z)
       return
     }
   } else for(let i=0;i<4;i++) {
@@ -135,39 +128,13 @@ export function gallery(f: Bay,clearance: number) {
     t.face([rim[q+1],rim[2*j],glass[j]],d.p.frame,n)
   }
   const w=b-a,span=hi-lo
-  const regular=(y: number,head: number)=>{
-    f.sheet(type,colour,a,b,y,head,z)
-    if(!mid)return
-    const panes=Math.max(1,Math.min(fine?6:3,Math.ceil(w/(fine?17.4:29.7))))
-    for(let j=1;j<panes;j++) {
-      const x=a+w*j/panes
-      const rail=Math.min(w/panes*.129,ice?2.37:1.63)
-      rib(f,[[x,y+.031],[x,head-.032]],z,z*(dry?.791:.541),rail,
-        j%2?d.spine:d.p.frame)
-    }
-    // The upper lip of a shade projects farther than its lower edge.
-    // Fold the return all the way into the wall at both ends.
-    const steps=Math.min(fine?7:3,Math.floor((head-y)/(fine?13.93:24.11)))
-    const step=(head-y)/Math.max(1,steps)
-    for(let i=1;i<steps;i++) {
-      const level=y+i*step
-      const e=Math.min(z*(dry?.78:.412),3.216)
-      const sweep=Math.min(.246*e,.614)
-      const heel=level-Math.min(1.036,.244*e+.271)
-      d.quad(d.lip,at(a,level,z),at(b,level,z),at(b,level,z-e),at(a,level,z-e),up)
-      f.wall(i%3===0?d.service:d.p.frame,a,b,heel+sweep,level,z-e)
-      d.quad(d.p.dark,at(a,heel+sweep,z-e),at(b,heel+sweep,z-e),
-        at(b,heel,z),at(a,heel,z),down)
-      for(const x of [a,b])d.quad(d.spine,at(x,heel,z),at(x,heel+sweep,z-e),
-        at(x,level,z-e),at(x,level,z),x===a?f.opposite:f.tangent)
-    }
-  }
+  const regular=(y: number,head: number)=>occupiedBand(f,type,colour,a,b,y,head,z)
   if (span<21 || w<12 || (armour && key%2===0)) {
     regular(lo,hi)
     return
   }
   const height=Math.min(ice?13.6:dry?14.34:11.87,span*.37)
-  const floor=lo+(span-height)*((key%3===0)?.284:key%3===1?.647:.448)
+  const floor=lo+(span-height)*(use==='core'?.6:.4)
   regular(lo,floor)
   loggia(f,a,b,floor,floor+height,z)
   regular(floor+height,hi)

@@ -95,7 +95,7 @@ export function loom(s: Section) {
       [end, e + 0.059],
       [end, 0],
     ]
-    channel(s, a, c, profile, [iron, glass, i === 1 ? accent : cap, p.frame], dry ? p.flank : iron)
+    channel(s, a, c, profile, [iron, glass, i === 1 ? accent : cap, p.frame], dry ? p.flank : iron, true)
     if (!mid) continue
     pad(p.trim, (a + c) * 0.5, high + 0.029, cusp, w + 0.082, 0.15, 0.273)
     if (fine) {
@@ -142,7 +142,7 @@ export function vault(s: Section) {
   const exposed = arc
     .slice(1)
     .map((_, i) => (i < n * (dry ? 0.357 : 0.21) ? cap : i === n / 2 ? p.frame : m))
-  channel(s, a, c, [[-deep, 0], ...arc, [deep, 0]], [p.frame, ...exposed, p.frame], iron)
+  channel(s, a, c, [[-deep, 0], ...arc, [deep, 0]], [p.frame, ...exposed, p.frame], iron, true)
   if (!mid) return
   const pitch = fine ? 2.437 : 7.02
   joints(a + 0.173, c - 0.173, pitch, (x, i) =>
@@ -205,6 +205,7 @@ export function water(s: Section) {
       profile,
       [k < 0 ? p.frame : iron, k < 0 ? (dry ? accent : cap) : glass, k < 0 ? iron : p.flank],
       p.frame,
+      true,
     )
     if (!mid) continue
     const ridge = k < 0 ? lo : hi,

@@ -1,6 +1,7 @@
 import { type Coating, type V, X, Z } from '../../vessel/geometry'
 import { metal, formedTube } from '../../port/metalwork'
 import { type House, left, plane, zinc, seal } from '../commons/district'
+import { roofLight } from '../daylight/lamps'
 
 // A roof drawing occupies the envelope left by the walls and adjacent
 // parapets. Along the ridge +X is the service end, +Z the sunny eave.
@@ -52,6 +53,7 @@ export function channel(
   profile: Cut[],
   materials: Coating[],
   cheek: Coating,
+  occupied = false,
 ) {
   const {
     point,
@@ -67,11 +69,14 @@ export function channel(
     const [z, y] = profile[i],
       [v, h] = profile[(i + 1) % profile.length]
     if (i === profile.length - 1 && y <= 0 && h <= 0) continue
+    const first = t.pos.length / 3
+    const panel = materials[i] ?? cheek
     t.face(
       [point(x0, y, z), point(x1, y, z), point(x1, h, v), point(x0, h, v)],
-      materials[i] ?? cheek,
+      panel,
       [0, v - z, y - h],
     )
+    if (occupied && panel[2] === 71) roofLight(t, first)
   }
 }
 
@@ -155,7 +160,20 @@ export function landing(s: Section) {
     [iron, p.rib, cap, p.frame],
     p.rib,
   )
-  pad(signal, x, door + 0.125, front, 0.927, 0.063, 0.115)
+  // A shielded downlight behind the drip edge faces the stoop. A
+  // separate narrow pilot identifies the door from beyond the pool.
+  pad(iron, x, door + 0.181, front + 0.191, 1.594, 0.148, 0.427)
+  t.face(
+    [
+      point(x - 0.618, door + 0.103, front + 0.053),
+      point(x + 0.618, door + 0.103, front + 0.053),
+      point(x + 0.618, door + 0.103, front + 0.343),
+      point(x - 0.618, door + 0.103, front + 0.343),
+    ],
+    signal,
+    [0, -1, 0],
+  )
+  at(x - 0.367, x + 0.367, door + 0.144, door + 0.196, front + 0.411, signal)
   if (!fine) return
   pad(iron, x, door * 0.714, z0, 0.91, 0.584, 0.065)
   pad(glass, x, door * 0.714, z0 + 0.033, 0.777, 0.485, 0.038)

@@ -1,5 +1,8 @@
 import { mapRoofs, roofStudy } from './daylight/relief'
 import type { Study } from './daylight/roofs'
+import {hallFor,showroomPlan} from '../citykit/showrooms/survey'
+import {airColumn} from '../citykit/glazing/air'
+import {constructionPlan,constructionProfile,isConstruction} from '../citykit/buildsites/survey'
 import {commissionsForStreet} from './commons/commission'
 import {command} from './admiralty/mount'
 import {motorways} from './motorways'
@@ -41,8 +44,11 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const templates=new Uint16Array(city.houses.length+(city.frontage?.length??0))
   const select=commissionsForStreet()
   const sky=daylight(root,city,profiles,templates)
+  const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0)
   const streets=new Streets(root,hardware,sky)
   const plazas=plazaPlan(city)
+  const worksites=constructionPlan(city)
+  const halls=showroomPlan(city)
   const project=projectorDraw(streets,theme,plazas.sites)
   const frontage=streetPlan(city)
   const {wards,houses,walks}=city
@@ -78,14 +84,17 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     place(datum,j*16,x,y,z,c,s,u/168,d/100,v/102)
     for(let i=start;i<start+n;i++){
       if(plaza&&retired(plaza,i))continue
-      const a=address(city,i),lot=building(w,a),[,,width,depth,h,f]=a,k=select(w,a)
+      const a=address(city,i),lot=building(w,a),[,,width,depth,h,f]=a
+      const k=halls.orders.get(i)??(worksites.has(i)?1:select(w,a))
       if(f===15)skylineLots.push([...lot.slice(0,8),5,0,...lot.slice(10)] as UrbanLot)
       else if(f>=46&&f<=67)skylineLots.push(lot)
       tallest[j]=Math.max(tallest[j],lot[4]+h-y)
       const type=f*4+k
       templates[i]=type
       if(!mass[type]){
-        const landmark=f>=9&&f<=15||f>=46&&f<=51
+        const construction=isConstruction(f,k)
+        const landmark=f>=9&&f<=15||f>=46&&f<=51||construction||!!hallFor(f,k)
+        if(construction)profiles[type]=constructionProfile(f)
         if(sky&&!landmark)roofBook[type]=roofStudy(f,k,width,depth,h)
         mass[type]=asset(f,k,0)
         horizon[type]=landmark?mass[type]:
@@ -131,7 +140,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const traffic=yield* carriageways(root,city,theme,hardware,streets,masks)
   const walkers=yield* promenade(root,frontage,theme,hardware,streets)
   const signs=yield* beacons(root,streets,frontage,theme)
-  const media=yield* cityMedia(root.getScene(),root,skylineLots,theme,city,hardware.material)
+  const media=yield* cityMedia(root.getScene(),root,skylineLots,theme,city,hardware.material,halls.sites)
   const near=(i:number,distance:number)=>{
     const [,,,,h,f]=address(city,i),k=templates[i]&3
     const use=(level:number)=>{
@@ -140,7 +149,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       streets.add(mesh,stakes,i*16)
       return true
     }
-    const commission=f>=9&&f<=15
+    const commission=f>=9&&f<=15&&!hallFor(f,k)
     return (distance<(commission?260:Math.max(96,h*.47))&&use(2))||(!commission&&use(1))
   }
   function roads(eye:Eye,spansHere:readonly number[]){
@@ -228,6 +237,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   return {
     update(time:number,eye:Eye,light:Vector3,wind:readonly number[]){
       const sun=light.y
+      column.update(eye)
       sky?.update(eye)
       if(streets.begin(eye)){
         heat.begin(eye)
@@ -248,6 +258,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     },
     dispose(){
       arrivals?.dispose()
+      column.dispose()
       sky?.dispose()
       express.dispose()
       heat.dispose()

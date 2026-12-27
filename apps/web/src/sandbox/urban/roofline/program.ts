@@ -1,3 +1,5 @@
+import { grand } from './grand'
+import { homeowners } from './commons'
 import { factory } from './factory'
 import { domestic } from './domestic'
 import { civic } from './civic-roofs'
@@ -29,15 +31,18 @@ const programs: readonly (readonly (((s: Section) => void) | null)[])[] = [
   [extraction, null, loom, orchard, lantern, null, kitchen],
 ]
 
-const workshop={ orchard, lantern, vault, loom, water, thermal, kitchen, extraction }
+const workshop = { orchard, lantern, vault, loom, water, thermal, kitchen, extraction }
 
 export function skyline(b: House, w: number, r: number) {
-  const roofs=b.d.plan.roofs, use=roofs?.[b.index]
+  const roofs = b.d.plan.roofs,
+    use = roofs?.[b.index]
   const build = roofs ? (use ? workshop[use] : null) : programs[b.d.role][b.index]
   if (!build) return
   const s = section(b, w, r)
   build(s)
   landing(s)
+  if (b.d.edition === 0) return homeowners(b, w, r)
+  if (b.d.role > 5) return grand(s)
   if (b.d.edition === 1) domestic(b, w, r)
   if (b.d.edition === 2) factory(b, w, r)
   if (b.d.edition === 3) civic(b, w, r)

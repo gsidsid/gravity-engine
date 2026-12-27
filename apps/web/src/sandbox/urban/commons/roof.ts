@@ -4,7 +4,7 @@ import { skyline } from '../roofline/program'
 
 // Intersection of inward half-planes in the local orientation of the
 // long edge. The four corners of the roof cabin share a single scale.
-function lot(b: House) {
+export function lot(b: House) {
   const p = b.outline
   let index = 0,
     run = 0,

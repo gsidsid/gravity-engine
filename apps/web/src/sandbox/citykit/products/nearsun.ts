@@ -1,3 +1,4 @@
+import { clad, crown, wraparound, foil, leading } from './plating'
 import { corporateFace } from '../companies/face'
 import type { Axes, Coating, V } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
@@ -6,8 +7,8 @@ import {
   steel, lip, joint, dark, carbon, glass, brass, ceramic,
 } from './exhibit'
 
-const gold = metal.turned(0xbe8939)
-const graphite = metal.carbon(0x383733)
+const gold = metal.turned(0x906b42)
+const graphite = metal.carbon(0x322f2b)
 const black = metal.glass(0x171514)
 
 /** SOLSTICE. The bus and radiant fins live in the shadow of a folding
@@ -16,25 +17,40 @@ const black = metal.glass(0x171514)
 export function nearsun(p:Vessel){
   const {t,hull,colour,accent,detail}=p
   const c:V=[0,5.61,0]
-  t.loft(graphite,[[-17.611,3.709,2.107,1.43],[-15.07,5.409,2.733,1.686],
+  clad(p,graphite,[[-17.611,3.709,2.107,1.43],[-15.07,5.409,2.733,1.686],
     [-9.812,5.707,3.045,1.765],[6.38,5.707,3.045,1.765],
-    [13.01,4.128,2.894,1.496],[17.694,2.551,2.413,1.22]],c,fore)
-  t.loft(colour,[[-15.841,4.133,1.284,.932],[-13.39,5.527,1.731,1.361],
+    [13.01,4.128,2.894,1.496],[17.694,2.551,2.413,1.22]],c,fore,[
+    {on:[3,4,6,7]}, {on:[3,4,6,7],cuts:[.18,.72]},
+    {on:[3,4,6,7],cuts:[.103,.314,.535,.829],dogs:[4,6]},
+    {on:[0,2,3,4,6,7],cuts:[.33,.81],dogs:[3,7]}, {on:wraparound,cuts:[.59]},
+  ],true)
+  clad(p,colour,[[-15.841,4.133,1.284,.932],[-13.39,5.527,1.731,1.361],
     [-4.563,5.75,1.883,1.268],[.411,5.741,1.573,.963],[5.69,4.954,.914,.721]],
-    [0,7.287,0],fore)
-  t.loft(hull,[[-13.74,2.75,1.051,.662],[-9.294,3.319,1.371,.993],
-    [-2.146,3.19,1.102,.843],[2.819,2.87,.765,.643]],[0,8.843,0],fore)
-  t.loft(glass,[[-8.06,3.089,.973,.79],[-5.971,3.569,1.466,1.011],
+    [0,7.287,0],fore,[
+      {on:crown}, {on:wraparound,cuts:[.23,.507,.74,.87],dogs:[0,2]},
+      {on:wraparound,cuts:[.43,.81]}, {on:crown,cuts:[.41]},
+    ],true)
+  clad(p,hull,[[-13.74,2.75,1.051,.662],[-9.294,3.319,1.371,.993],
+    [-2.146,3.19,1.102,.843],[2.819,2.87,.765,.643]],[0,8.843,0],fore,[
+      {on:crown,cuts:[.31,.8]}, {on:crown,cuts:[.14,.51,.68]}, {on:crown,cuts:[.592]},
+    ],true)
+  clad(p,glass,[[-8.06,3.089,.973,.79],[-5.971,3.569,1.466,1.011],
     [-2.87,3.814,1.414,.799],[2.561,3.007,.87,.561],
-    [5.91,1.701,.434,.29]],[0,9.826,0],fore)
-  t.loft(hull,[[-8.094,1.826,.35,.279],[-6.37,2.416,.672,.561],
+    [5.91,1.701,.434,.29]],[0,9.826,0],fore,[
+      {on:wraparound}, {on:wraparound}, {on:wraparound,cuts:[.45]}, {on:crown,lanes:[.5]},
+    ])
+  clad(p,hull,[[-8.094,1.826,.35,.279],[-6.37,2.416,.672,.561],
     [-3.16,2.843,.682,.518],[1.456,2.411,.309,.23],[3.18,1.862,.184,.137]],
-    [0,10.904,0],fore)
+    [0,10.904,0],fore,[
+      {on:crown}, {on:[0,2]}, {on:crown,cuts:[.29,.81],lanes:[.21,.79]}, {on:crown},
+    ],true)
   louvre(p,0,11.581,-4.936,2.61,2.041,5)
   // The heat exchanger is proud of the pressure vessel. Both rails carry
   // the hinge brackets and continue into the shield frame.
-  t.loft(steel,[[1.691,2.063,.621,.314],[5.213,2.748,1.002,.681],
-    [12.13,2.748,1.002,.681],[15.821,2.429,.671,.547]],[0,8.609,0],fore)
+  clad(p,steel,[[1.691,2.063,.621,.314],[5.213,2.748,1.002,.681],
+    [12.13,2.748,1.002,.681],[15.821,2.429,.671,.547]],[0,8.609,0],fore,[
+    {on:crown}, {on:[0,2,3,7],cuts:[.276,.506,.883]}, {on:crown,cuts:[.425]},
+  ])
   t.box(carbon,[0,9.563,8.983],[3.804,.271,6.86],.077)
   cassette(p,0,9.698,8.632)
   for(const k of pair){
@@ -67,26 +83,43 @@ export function nearsun(p:Vessel){
   }
   // Dense centre module joining the two folding leaves. Its black
   // apodizer masks the telescope without obscuring the broken sight band.
-  t.loft(carbon,[[15.061,2.418,2.986,1.961],[17.912,3.918,4.043,1.911],
-    [19.752,3.707,4.016,1.891],[20.049,3.41,3.719,1.723]],[0,6.807,0],fore)
+  clad(p,carbon,[[15.061,2.418,2.986,1.961],[17.912,3.918,4.043,1.911],
+    [19.752,3.707,4.016,1.891],[20.049,3.41,3.719,1.723]],[0,6.807,0],fore,[
+    {on:wraparound,cuts:[.42]},{on:wraparound},{on:crown},
+  ],true)
   t.loft(hull,[[19.927,3.359,3.692,1.599],[20.357,2.927,3.26,1.429]],[0,6.807,0],fore)
   t.loft(black,[[20.259,2.33,2.251,1.316],[20.548,2.139,2.062,1.239]],[0,6.768,0],fore)
-  objective(p,[0,6.747,20.475],1.826,0x955331)
+  objective(p,[0,6.747,20.475],1.826,0x683e2b)
   t.box(gold,[0,9.502,20.353],[2.631,.273,.213])
   t.box(joint,[0,4.016,20.331],[2.106,.38,.169])
-  if(detail) t.box(accent,[0,4.031,20.411],[1.661,.154,.096])
+  if(detail){
+    t.box(accent,[0,4.031,20.411],[1.661,.154,.096])
+    // Thermal breaks in the instrument head. Bronze shoes press on the
+    // shoulders of the ceramic apodizer without entering the clear bore.
+    for(const s of pair){
+      t.box(graphite,[s*2.467,6.767,20.34],[.446,2.913,.172])
+      for(const j of pair){
+        t.box(gold,[s*2.452,6.767+j*.916,20.414],[.573,.349,.137])
+        if(detail>1)t.box(steel,[s*2.453,6.767+j*.916,20.489],[.352,.166,.097])
+      }
+    }
+  }
 }
 
 function radiators(p:Vessel,k:number){
   const {t,hull,colour,detail,signal,theme}=p
   const frame:Axes=[[k,0,0],[0,1,0],[0,0,1]]
-  t.loft(steel,[[4.343,1.386,1.659,.911],[10.72,.727,1.052,.493,1.743,-2.894],
-    [12.549,.497,.832,.37,1.839,-3.459]],[0,6.001,-4.841],frame)
+  clad(p,steel,[[4.343,1.386,1.659,.911],[10.72,.727,1.052,.493,1.743,-2.894],
+    [12.549,.497,.832,.37,1.839,-3.459]],[0,6.001,-4.841],frame,[
+      {on:foil,cuts:[.34,.722]}, {on:foil},
+    ])
   t.loft(dark,[[4.677,.971,1.346,.633],[12.686,.476,.977,.241,1.493,-4.643]],
     [0,5.537,7.479],frame)
   t.beam(brass,[k*4.884,5.814,7.209],[k*11.672,7.352,-7.167],.372,.614,.061)
-  t.loft(graphite,[[-13.942,.731,.692,.321],[-9.736,.942,1.476,.678],[3.38,.942,1.476,.678],
-    [8.927,.683,.719,.287]],[k*11.78,7.487,0],fore)
+  clad(p,graphite,[[-13.942,.731,.692,.321],[-9.736,.942,1.476,.678],[3.38,.942,1.476,.678],
+    [8.927,.683,.719,.287]],[k*11.78,7.487,0],fore,[
+    {on:crown}, {on:wraparound,cuts:[.14,.357,.64,.864]}, {on:crown,cuts:[.54]},
+  ],true)
   t.loft(hull,[[-14.43,.523,.373,.261],[-11.72,.773,.72,.403],
     [-9.123,.684,.69,.336]],[k*11.78,8.29,0],fore)
   const blades=theme==='ice'?3:theme==='alpine'?4:5
@@ -96,9 +129,9 @@ function radiators(p:Vessel,k:number){
     const z=-7.63+i*(11.73/blades)
     const h=theme==='ice'?1.87:theme==='alpine'?2.69:2.93
     const a=12.42+i*.083,u=15.12+Math.min(i,blades-1-i)*.36
-    t.loft(i===0||i===blades-1?colour:carbon,[[a,.91,1.092,.404],
+    clad(p,i===0||i===blades-1?colour:carbon,[[a,.91,1.092,.404],
       [u,.772,1.041,.357,h*.64,-1.732],[u+1.04,.374,.672,.279,h,-2.394]],
-      [0,7.634,z],frame)
+      [0,7.634,z],frame,[{on:foil,cuts:[.716]},{on:foil}],true)
     t.beam(steel,[k*12.174,8.476,z+.211],[k*u,8.384+h*.64,z-1.612],.306,.821)
     if(detail)t.beam(lip,[k*u,8.318+h*.64,z-1.632],[k*(u+1.014),8.007+h,z-2.293],.179,.714)
   }
@@ -125,7 +158,16 @@ function shield(p:Vessel,k:number) {
   const plate=(m:Coating,l:number,r:number,b:number,c:number,d:number,e:number,proud:number)=>{
     const cell=(x:number,low:number,high:number):[number,number,number,number,number,number]=>
       [x,(high-low)*.5,.23,.119,(high+low)*.5,z(x)+proud]
-    t.loft(m,[cell(l,b,c),cell(r,d,e)],a,frame)
+    const rows=[cell(l,b,c),cell(r,d,e)]
+    // Each half of a heat shield has a distinct replaceable field.
+    // Tapered tips and the narrow band of indicators are single pressings.
+    if(proud<.13||proud>.2||r>16) t.loft(m,rows,a,frame)
+    else {
+      const upper=b>0, inner=l<4, emblem=upper&&k>0&&l>5&&l<8
+      const cuts=inner||emblem?[]:upper?[.643]:[.347,.726]
+      const lanes=emblem?[]:upper?[.313,.753]:[.231,.664]
+      clad(p,m,rows,a,frame,[{on:leading,cuts,lanes}],true)
+    }
   }
   for(let i=0;i<4;i++){
     const [x,h]=heights[i],[q,v]=heights[i+1]
@@ -138,6 +180,22 @@ function shield(p:Vessel,k:number) {
     }
     if(detail) {
       const c=l+(r-l)*.39,m=h+(v-h)*.39
+      // Recessed capture straps bridge the thermal breaks. Upper strap
+      // fasteners stay out of the starboard corporate plate.
+      if(i<3){
+        const q=1/Math.hypot(1,.397),s=.397*q
+        const shoe:Axes=[[k*q,0,-s],[0,1,0],[k*s,0,q]]
+        const u=r-.136
+        for(const f of pair){
+          const y=6.81+f*1.814
+          const w=z(u)+(f>0?.463:.417)
+          t.box(joint,[k*u,y,w],[.728,.346,.169],0,shoe)
+          t.box(steel,[k*(u+.091*s),y,w+.091*q],[.556,.212,.1],0,shoe)
+          if(detail>1)for(const j of pair){
+            t.box(j>0?brass:carbon,[k*(u+.139*s+j*.164*q),y,w+.139*q-j*.164*s],[.096,.12,.067],0,shoe)
+          }
+        }
+      }
       t.beam(carbon,[k*(l+.117),6.81+h-.206,z(l)+.413],
         [k*(r-.117),6.81+v-.206,z(r)+.413],.097,.138)
       t.beam(gold,[k*(l+.149),6.81-h+.57,z(l)+.293],

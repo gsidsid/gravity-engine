@@ -1,3 +1,4 @@
+import { printing } from '../citykit/companies/afterglow'
 import { bindSpill } from './media/spill'
 import {album,size,pages} from './daylight/roofs'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -70,8 +71,13 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
     },
     bind(ubo:UniformBuffer){
       bindSpill(city,ubo)
+      // Each commissioned terminal is across its runway (±90 degrees).
+      const g=city.gate
+      if(g)ubo.updateFloat4('terminalOrigin',g[0],g[2],g[1],g[5])
+      else ubo.updateFloat4('terminalOrigin',0,0,0,0)
       ubo.setTexture('citySurvey',texture)
       if(roofs)ubo.setTexture('cityRoofs',roofs)
+      ubo.setTexture('cityPosters',printing.get(city)??texture)
       for(let i=0;i<steps.length;i++){
         const f=fields[i]
         if(f)ubo.updateFloat4(layers[i],f.x,f.z,1/(width*f.unit),f.unit)

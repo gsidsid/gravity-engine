@@ -1,174 +1,106 @@
-import { bend, type Drawing } from './drawing'
+import type { Drawing } from './drawing'
+import { sides } from './drawing'
 import { wing } from './crown'
 import { foyer } from './foyer'
 
-// The two train sheds diverge to follow the approaches. A hotel and the
-// conductor school are carried on the deep end abutments of a long arch.
+// Two level express tracks pass through open slots between the station,
+// conductor school and hotel. Signal bridges rest on the actual towers.
 export function meridian(d: Drawing) {
-  wing(d, 'homes', [
-    [-130, 12, -26, 71, 0, -127],
-    [-113, 28, -48, 98, 0, -107],
-    [-78, 29, -40, 101, 0, -72],
-    [-63, 2, -26, 61],
-  ])
-  wing(d, 'pier', [
-    [68, 14, -48, 68, 0, 59],
-    [97, 41, -51, 81, 0, 92],
-    [129, 19, -26, 68, 0, 130],
-  ])
-  wing(d, 'exchange', [
-    [-86, -25, -50, 51],
-    [-29, -18, -60, 66],
-    [61, -23, -57, 62, 0, 49],
-    [101, -19, -41, 43],
-  ])
-  wing(d, 'atelier', [
-    [-79, 31, -7, 28],
-    [-56, 45, -6, 34],
-    [44, 46, 7, 31],
-    [87, 28, 1, 23],
-  ])
-  wing(d, 'vault', [
-    [-123, 2, -21, 69, 57, -123, 62],
-    [-77, 5, -27, 98, 74, -77, 91],
-    [-13, 22, -41, 117, 91],
-    [31, 19, -39, 110, 88, 31, 102],
-    [83, 7, -22, 86, 63, 83, 94],
-    [126, 10, -8, 58, 43],
-  ])
-  wing(d, 'span', [
-    [-107, 38, 24, 59, 47],
-    [-67, 48, 29, 63, 46],
-    [-41, 53, 26, 63, 46],
-    [32, 56, 26, 51, 39],
-    [105, 36, 19, 49, 33],
-  ])
+  const { box, p, mid, fine } = d
+  wing(d, 'vault', -61, 61, -58, 35.11, 0, 37)
+  wing(d, 'exchange', -56, 56, -53, 20, 37, 62, 'studio')
+  for (const s of sides) {
+    const x = 107 * s
+    const a = s * 72
+    wing(d, 'atelier', x - 23.68, x + 23.68, -54, 49, 0, 46)
+    wing(d, s < 0 ? 'homes' : 'exchange', x - 19, x + 19, -42, 37, 46, d.h, 'relay')
+    wing(d, 'span', a - 15, a + 15, -22, -1, 18, 27)
+    wing(d, 'span', a - 15, a + 15, 16, 32, 16, 25)
+    box(d.shade, a, 0.373, 0, 14.22, 0.746, 113)
+    for (const sign of sides) {
+      box(p.frame, a + 5.93 * sign, 1.265, 0, 1.318, 1.171, 112.41)
+      box(d.rib, a + 2.541 * sign, 0.97, 0, 0.387, 0.483, 112)
+      if (!mid) continue
+      box(d.accent, a + 5.96 * sign, 1.847, 0, 0.671, 0.161, 112.16)
+      for (const z of [0.466, 33.349]) {
+        const top = z > 1 ? 24.68 : 26.79
+        box(p.frame, a + sign * 6, top - 4.039, z - 0.24, 1.482, 5.731, 1.136)
+        for (let k = 0; k < 3; k++)
+          box(k === (s > 0 ? 1 : 0) ? d.signal : p.dark,
+            a + sign * 6, top - 2.711 - k * 1.303, z + 0.391, 0.638, 0.703, 0.414, fine ? 0.139 : 0)
+      }
+    }
+    if (mid) for (let j = -16; j <= 16; j++)
+      box(d.deck, a, 0.829, j * 3.394, 7.481, 0.206, 0.691)
+  }
   foyer(d, 'MERIDIAN', 'EXPRESS', 'LOCAL', 51, 32, 3)
 }
 
-// A sloping exchange floor bridges an open canyon. The western day market
-// and eastern clearing house share the floating quotation gallery.
+// Markets and clearing meet on a common trading floor. The quotation
+// gallery occupies the dark, recessed course below the office crown.
 export function exchange(d: Drawing) {
-  wing(d, 'exchange', [
-    [-99, 4, -31, 111],
-    [-85, 15, -39, 166, 0, -89],
-    [-56, 23, -40, 169, 0, -49],
-    [-47, 1, -28, 130, 0, -39],
-  ])
-  wing(d, 'pier', [
-    [-69, 6, -19, 164],
-    [-47, 11, -25, 217],
-    [-25, -5, -29, 203, 0, -24],
-  ])
-  wing(d, 'homes', [
-    [13, 2, -27, 93, 0, 4],
-    [29, 14, -39, 141, 0, 24],
-    [76, 20, -41, 148, 0, 64],
-    [99, -1, -20, 86, 0, 93],
-  ])
-  wing(d, 'atrium', [
-    [-61, 10, -18, 161, 126, -61, 146],
-    [-31, 26, -9, 158, 117, -31, 173],
-    [9, 20, -18, 148, 108, 9, 127],
-    [55, 5, -27, 135, 105, 55, 124],
-  ])
-  wing(d, 'park', [
-    [-88, 21, -8, 78, 49],
-    [-22, 38, 10, 69, 42],
-    [28, 30, 4, 62, 38],
-    [93, 19, -1, 59, 42],
-  ])
-  wing(d, 'atelier', [
-    [-92, 30, 5, 27],
-    [-48, 36, -15, 35],
-    [69, 31, -11, 24],
-    [86, 20, 8, 17],
-  ])
+  wing(d, 'atrium', -65, 65, -38, 22.18, 0, 39)
+  wing(d, 'exchange', -49, 49, -35, 19, 39, 145)
+  wing(d, 'vault', -46, 46, -33, 17, 145, 162)
+  wing(d, 'exchange', -43, 43, -31, 15, 162, d.h, 'relay')
+  for (const s of sides) {
+    const x = s * 82
+    wing(d, s < 0 ? 'atelier' : 'exchange', x - 15.43, x + 15.43, -33, 36, 0, 68, 'studio')
+    wing(d, 'span', s * 58 - 13, s * 58 + 13, -21, -6, 46, 55)
+    wing(d, 'park', s * 51 - 13, s * 51 + 13, 23, 38, 0, 28, 'court')
+  }
+  // Perimeter price line is held by paired mechanical cassettes.
+  for (const sign of sides) {
+    d.box(d.p.frame, 0, 153.4, sign * 23.94 - 8, 86.41, 3.616, 3.211)
+    d.box(d.accent, 0, 153.4, sign * 25.547 - 8, 84.18, 2.71, 0.366)
+    if (!d.mid) continue
+    for (let k = -7; k <= 7; k++)
+      d.box(k % 4 ? d.rib : d.signal, k * 5.41, 153.708, sign * 25.731 - 8, 4.738, 0.489, 0.153)
+  }
   foyer(d, 'CIVIC EXCHANGE', 'MARKETS', 'ACCOUNTS', 35, 19, 2)
 }
 
-// Night distribution and the food auction. Wide ventilators cascade
-// above the market floor. Windows under the lip light the end platforms.
+// Night auction. Chilled produce is unloaded under shelter on the two
+// outer courts. The elevated auctioneers see both dispatch aprons.
 export function auction(d: Drawing) {
-  wing(d, 'atelier', [
-    [-137, 6, -19, 41],
-    [-99, 18, -38, 56],
-    [-29, 9, -43, 57],
-    [29, 11, -42, 54],
-    [127, 2, -25, 32],
-  ])
-  wing(d, 'pier', [
-    [64, 8, -39, 56],
-    [87, 21, -44, 87],
-    [113, 12, -34, 81],
-    [134, 3, -19, 55],
-  ])
-  wing(d, 'span', [
-    [-121, 24, 3, 31],
-    [-91, 38, 8, 35],
-    [-49, 34, -9, 32],
-    [75, 40, -4, 27],
-    [132, 23, -4, 18],
-  ])
-  wing(d, 'park', [
-    [-118, 28, 11, 50, 31],
-    [-77, 35, 9, 54, 39],
-    [-22, 39, 13, 54, 43],
-    [41, 37, 12, 47, 34],
-    [82, 31, 3, 43, 25],
-  ])
-  for (const i of [0, 1, 2]) {
-    const x = -104 + i * 52
-    wing(d, 'vault', [
-      [x - 19, 4, -24, 52 + i * 2, 39, x - 13, 60 + i * 2],
-      [x + 14, 21, -29, 72 + i * 4, 49, x + 22, 64 + i * 4],
-      [x + 26, 18, -29, 71 + i * 4, 53, x + 32],
-    ])
+  wing(d, 'atelier', -74, 74, -42, 26.32, 0, 33)
+  wing(d, 'vault', -66, 66, -36, 20, 33, 52)
+  wing(d, 'exchange', -41, 41, -31, 15, 52, d.h, 'relay')
+  for (const s of sides) {
+    const x = s * 105
+    wing(d, 'atelier', x - 29.564, x + 29.564, -41, 2, 0, 53, 'stacks')
+    wing(d, 'pier', x - 28, x - 20, 4, 38, 0, 22)
+    wing(d, 'pier', x + 20, x + 28, 4, 38, 0, 22)
+    wing(d, 'span', x - 27.48, x + 27.48, 4.84, 37.32, 22, 31)
+    for (let j = -1; j <= 1; j++) {
+      const a = x + 11.876 * j
+      d.box(d.shade, a, 0.66, 11, 9.32, 1.32, 18.24)
+      d.box(d.rib, a, 1.418, 11, 9.037, 0.224, 18.042)
+      d.box(d.p.frame, a, 7.83, 1.48, 8.817, 12.68, 3.189)
+      if (d.mid) {
+        for (let i = 0; i < 6; i++)
+          d.box(d.rib, a, 3.16 + i * 1.73, 3.063, 8.216, 1.543, 0.198)
+        d.box(d.accent, a, 13.72, 3.388, 9.485, 0.656, 1.014)
+        d.box(d.signal, a, 13.52, 3.878, 3.641, 0.178, 0.143)
+      }
+    }
   }
   foyer(d, 'NIGHT AUCTION', 'PRODUCE', 'DISPATCH', 55, 23, 0)
 }
 
-// A fan of hangars shelters the museum's collection. Each radial blade
-// bridges the concourse to a different part of the curving archive.
+// The museum collections face inward across two deep restoration courts.
+// Enclosed bridges link tall archive shelves with the climate-controlled vault.
 export function compass(d: Drawing) {
-  wing(
-    d,
-    'atelier',
-    bend(0, 29, 125, 81, 31, 27, [
-      [180, 41],
-      [207, 52],
-      [237, 70],
-      [260, 71],
-      [292, 66],
-      [326, 49],
-      [359, 38],
-    ]),
-  )
-  wing(d, 'exchange', [
-    [-88, 12, -26, 36],
-    [-41, 33, -29, 57],
-    [44, 29, -22, 66],
-    [98, 10, -13, 38],
-  ])
-  wing(d, 'pier', [
-    [-19, 25, -27, 78],
-    [-6, 33, -49, 102],
-    [17, 19, -32, 73],
-  ])
-  for (const [x, bx, y] of [
-    [-63, -107, 79],
-    [-34, -62, 98],
-    [-9, -17, 121],
-    [21, 36, 110],
-    [49, 87, 93],
-  ]) {
-    const z = 38 - Math.abs(x) * 0.26,
-      w = -51 + Math.abs(bx) * 0.26
-    wing(d, 'vault', [
-      [x - 10, z - 8, w + 3, y - 27, 41, bx - 14, y - 17],
-      [x + 3, z, w, y, 57, bx + 3],
-      [x + 11, z - 1, w + 1, y - 9, 48, bx + 12, y - 18],
-    ])
+  wing(d, 'vault', -58, 58, -50, 21.21, 0, 42)
+  wing(d, 'pier', -40, 40, -46, 17, 42, 81)
+  wing(d, 'atrium', -30, 30, -42, 13, 81, d.h, 'relay')
+  for (const s of sides) {
+    const x = s * 97
+    wing(d, 'atelier', x - 26, x + 26, -46, 42, 0, 49)
+    wing(d, 'vault', x - 23, x + 23, -43, 27, 49, 87, 'studio')
+    wing(d, 'span', s * 64 - 12, s * 64 + 12, -18, -1, 25, 39)
+    wing(d, 'span', s * 57 - 21, s * 57 + 21, -40, -23, 61, 73)
+    wing(d, 'park', s * 51 - 15, s * 51 + 15, 22, 46, 0, 28, 'court')
   }
   foyer(d, 'COMPASS MUSEUM', 'COLLECTION', 'ARCHIVE', 32, 18, 1)
 }

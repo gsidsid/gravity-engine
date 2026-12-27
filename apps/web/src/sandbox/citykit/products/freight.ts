@@ -1,166 +1,179 @@
 import type { PortTheme } from '../../berths/reserve'
-import { type Plate, enamel, lamp, line, pearl, resin, steel, vertical } from './plate'
+import { type Axes, type V, X, Y, Z, tau } from '../../vessel/geometry'
+import { type Plate, enamel, face, insert, line, pearl, resin, steel, vertical } from './plate'
+import { objective } from './product-lens'
 
-function seal(p:Plate,x:number,y:number,z:number,side:number) {
-  const {t,cover,path}=p
-  cover(resin,x,y,z,9,15.7,1.72,1.09)
-  cover(steel,x,y+1.9,z+side*.86,7.9,10.83,1.94,1.81)
-  cover(enamel,x,y+2.48,z+side*1.94,5.74,4.03,.91,.93)
-  t.beam(line,[x-3.4,y-3.12,z+side*2.12],[x+3.4,y-3.12,z+side*2.12],2.44,2.24,.31)
-  t.box(lamp,[x,y+3.1,z+side*2.45],[4.2,.78,.48])
-  path([[x-3.5,y-3,z+side*3.26],[x+3.5,y-3,z+side*3.26]],.57,1.32,1)
-}
-function sealCard(p:Plate,x:number,y:number,z:number,d:number) {
-  const {cover,path,t}=p
-  cover(pearl,x,y,z,19.9,14.11,.74,1.46)
-  cover(resin,x,y,z+d*.44,18.76,12.4,.49,1.25)
-  // The restricted-sales emblem is a closed lock, never an open case.
-  cover(enamel,x-3.8*d,y-1.73,z+d*.79,6.9,5.8,.67,.64)
-  const at=x-3.8*d,f=z+d*1.13
-  for(const s of [-1,1])
-    t.box(line,[at+s*2.05,y+2.17,f],[1.18,3.93,.58])
-  t.box(line,[at,y+4.15,f],[5.46,1.13,.61])
-  path([[at-2.05,y+.37,f],[at-2.05,y+4.1,f],[at+2.05,y+4.1,f],[at+2.05,y+.37,f]],.53,1.16)
-  for(let i=0;i<5;i++)
-    t.box(i===4?lamp:pearl,[x+d*(1.62+1.27*i),y,z+d*.904],[i===1?.99:.53,i===0?5.7:8.12,.51])
-}
-function grip(p:Plate,x:number,y:number,z:number,side:number) {
-  const {t,path}=p
-  const a=x+side*2.28
-  t.box(resin,[x,y,z],[2.32,12.87,20.48],.61)
-  for(const k of [-1,1])t.box(steel,[x+side*1.78,y,z+k*7.46],[4.78,7.93,4.26],1.21)
-  t.beam(line,[a,y,z-7.33],[a,y,z+7.33],2.42,3.21,.47)
-  path([[a,y,z-6.57],[a,y,z+6.57]],.57,1.12)
-}
+const sight:Axes=[X,Y,Z]
+const centre:V=[0,0,0]
 
-function casework(p:Plate,theme:PortTheme) {
-  const {t,ribbon,cover,rim,path}=p
-  const polar=theme==='ice',hot=theme==='badlands'
-  t.loft(resin,[[-22,15.64,35.74,4.8],[-18,19.64,39.74,6.66],
-    [8,19.64,39.74,6.66],[9.52,18.12,38.22,6.27]], [0,0,0],vertical)
-  ribbon(line,0,10,0,76,1.7,36,6)
-  ribbon(steel,0,13.44,0,81.94,5.62,39.92,6.33)
-  t.loft(hot?enamel:pearl,[[16.08,19.4,40.68,6],[20.7,14.78,36.06,4.92]], [0,0,0],vertical)
-  ribbon(resin,0,20.86,0,62,1.27,21.99,3.7)
-  // Folded lift bail with two pivot wells and alternating hard stops.
-  if(!hot){
-    for(const side of [-1,1]) {
-      t.box(steel,[side*13.78,21.9,-3.9],[8.7,2.41,6.74],.62)
-      t.pipe(resin,[side*9.23,22.99,-4.2],[side*18.36,22.99,-4.2],1.52,10)
-      t.beam(line,[side*13.78,22.71,-4.2],[side*13.78,22.71,4.4],2.27,2.83,.54)
-    }
-    t.beam(enamel,[-13.78,22.71,4.61],[13.78,22.71,4.61],3.46,2.85,.51)
-    path([[-13.78,23,-4.2],[-13.78,23,4.6],[13.78,23,4.6],[13.78,23,-4.2]],.54,1.19,.51)
+// The return shell of the AX7 ends behind the front shoulder. Its cheek
+// is missing over the relay, exposing the stepped barrel from the side.
+// The two long rails carry the outer collar across the cut.
+function wedge(p:Plate,theme:PortTheme){
+  const {t,path,arc,cover,rim}=p
+  t.loft(resin,[[-38,7.3,9.6,3.5,.5,-3],[-31,11,14.8,5.2,0,-2],
+    [-20,14.4,18.4,6.2,.3],[-14,14.4,18.4,6.2,.3],[-9,12.5,15.8,5.1]])
+  t.loft(steel,[[-39.3,6.1,8.8,2.9],[-37.6,7.6,10.2,3.8]], [0,.5,-3])
+  t.loft(resin,[[-42.8,4.3,5.7,1.8],[-38.7,5.97,7.8,2.4]], [0,.5,-3])
+  t.band(insert,[-41.8,.5,-3],-1.38,-.55,4.9,0,.27,12)
+  arc(-43.21,.5,-3,3.6,0,tau,.43,1.29,.79)
+  t.loft(resin,[[-32,2.6,10.6,1.9,-9.3,-1],[-21,4.8,15.3,3.6,-13.4],
+    [10,4.8,14.1,3.8,-13.4],[18,2.6,8.7,1.8,-12.4]])
+  t.loft(enamel,[[-30.9,1.1,8.1,.7,-12],[-19.2,1.68,11.8,1,-17.7],
+    [6.2,1.68,11.8,1,-17.7],[16,1.1,8.3,.8,-13.2]])
+  t.loft(steel,[[-29,2.1,8.2,1.2,10.2,-1],[-19.1,4.4,13.7,2.8,14.4],
+    [5,4.4,13.7,2.8,14.4],[15,2.49,9.8,1.91,12.3]])
+  t.loft(resin,[[-24,1.13,6.6,.86,16],[-17,1.95,8.6,1.21,18.5],
+    [1,1.95,8.6,1.21,18.5],[4,1.03,6.5,.69,15.5]])
+  for(const s of [-1,1]){
+    path([[-36,-5,9*s-2],[-20,-14.4,12.5*s],[7,-14.4,12.4*s],[15,-12.3,10*s]],.69,1.14,.95)
+    path([[-27,11.6,10*s],[-18,17.4,12.4*s],[5,17.4,12.4*s],[13,13.8,10.8*s]],.42,1.2,.21)
+    path([[-38,1.8,-3+10*s],[-31,2,15*s-2],[-20,2,18.47*s],[-14,2,18.47*s]],.46,1.05,.74)
   }
-  for(const side of [-1,1]){
-    grip(p,39.62*side,-4,0,side)
-    const z=19.47*side
-    cover(steel,0,-5.44,z,52.11,17.51,1.39,2.96)
-    sealCard(p,0,-6.66,20.41*side,side)
-    for(const sign of [-1,1]){
-      const a=sign*12.4
-      t.box(resin,[a,8.2,z],[7.46,6.26,2.84],.58)
-      for(let j=0;j<3;j++)
-        t.box(j===2?lamp:steel,[a+(j-1)*1.73,8.46,z+side*1.43],[.81,3.22,.48])
-      t.box(resin,[a,-13.44,z],[5.53,2.42,2.33],.39)
-      seal(p,sign*23,9.08,side*20.3,side)
-      cover(enamel,sign*14.84,-5.66,20.56*side,4.23,13.86,1.26,1.11)
-      t.beam(line,[sign*31,-17,z],[sign*31,16.11,z],4.96,3.81,.69)
-      path([[sign*31,-16,z+2.44*side],[sign*31,16,z+2.44*side]],.57,1.23,.97)
-    }
-    t.beam(pearl,[-27,21.64,side*9],[27,21.64,side*9],2.63,2.9,.56)
+  // Operator-side scalloped wheel and a flush, slotted optical reader.
+  const disk:V=[-21,1,17]
+  t.band(resin,disk,-1.1,3.57,8.1,0,.62,16,face)
+  t.band(line,disk,3.42,4.19,6.75,4.71,0,16,face)
+  t.band(enamel,disk,3.41,4.9,3.91,0,0,12,face)
+  for(let j=0;j<12;j++){
+    const a=j*tau/12,c=Math.cos(a),s=Math.sin(a)
+    path([[-21+c*5.5,1+s*5.5,21.3],[-21+c*7.9,1+s*7.9,20.5]],.34,j?1:1.68,j?0:1)
   }
-  if(polar){
-    // Insulated skids and a sealed saddle with load-transfer plates.
-    for(const k of [-1,1]){
-      const x=k*30
-      t.loft(pearl,[[-26,22,7,3.1],[-21.4,22,7,3.1],[-16,18,5.5,2.4]],
-        [x,0,0],vertical)
-      for(const s of [-1,1]){
-        t.beam(steel,[x,-21,s*21],[x,18,s*21],6.19,4.8,.81)
-        t.beam(enamel,[x,-20,s*22.86],[x,13,s*22.86],3.31,2.46,.5)
-      }
-      t.beam(steel,[x,21,-19.8],[x,21,19.8],7.23,4.51,.73)
-    }
-  } else if(hot) {
-    // Deep dust lips with discrete impact shoes on the corners.
-    for(const k of [-1,1]){
-      t.beam(steel,[k*33,22,-13],[k*33,22,13],5.97,5.38,.69)
-      for(const s of [-1,1]){
-        const x=k*37.68,z=s*16.36
-        t.beam(enamel,[x,-17,z],[x,13,z],7.22,8.33,1.43)
-        ribbon(steel,x,-19.92,z,11.1,7.12,12.2,3.59)
-      }
-    }
-    for(let i=0;i<6;i++)t.box(steel,[i*8.26-20.65,22.23,0],[4.69,2.82,14.33],.54)
-  } else {
-    // A skeletal sling frame surrounds all four handling points.
-    for(const k of [-1,1]){
-      const x=k*35.2
-      for(const d of [-1,1]){
-        t.beam(steel,[x,-21,d*18],[x,14,d*18],5.17,5.76,.72)
-        t.beam(line,[x,-21,d*19],[x-k*8,-21,d*19],3.58,4.31,.37)
-      }
-      t.beam(enamel,[x,15,19],[x,15,-19],4.61,5.11,.64)
-      t.beam(steel,[x,-22,19],[x,-22,-19],4.22,4.68,.67)
-    }
+  cover(steel,-15,-.77,-17.6,13,14,3,2.65)
+  cover(resin,-16,-.64,-19,8.77,9.81,1.97,1.88)
+  rim(-16,-.64,-20.01,4.37,4.84,1.78,.39,1.13,.86)
+  // Translucent tube and individually seated filter carriers.
+  t.band(insert,centre,-11.3,10.65,8.45,7.07,0,18)
+  for(const x of [-8.16,-1.37,5.35]){
+    t.band(x<0?steel:enamel,centre,x,x+1.91,11.97,8.15,0,20)
+    t.turn(x<0?insert:steel,centre,[[x+.5,7.56],[x+1.64,4.5],[x+1.9,0]],16)
+    arc(x+.65,0,0,12.02,.39,2.71,.48,1.26,x<0?.18:.94)
   }
-  for(const y of [-17,13.94])rim(0,y,0,20.3,41.35,6.6,.68,1.51,y<0?.16:.85,vertical)
+  objective(p,[10.83,0,0],sight,17.8)
+  visor(p,theme)
 }
 
-function locker(p:Plate,theme:PortTheme) {
-  const {t,cover,ribbon,path,rim}=p
-  const hot=theme==='badlands',polar=theme==='ice'
-  // A tall bonded locker, weighing on its own skids. Deep split doors
-  // and inboard grips are separate from the disposable freight seal.
-  ribbon(steel,0,0,0,52,73,38,7)
-  ribbon(resin,0,36.7,0,51,4.6,37,6.6)
-  ribbon(steel,0,39.12,0,40,1.69,26,4.18)
-  for(const k of [-1,1]){
-    t.pipe(resin,[9*k,40.39,-9],[9*k,40.39,9],1.36,10)
-    t.beam(line,[9*k,40.68,-7],[0,40.68,-7],2.37,1.86,.39)
-    t.beam(enamel,[9*k,40.68,7],[0,40.68,7],2.34,1.89,.46)
-  }
-  rim(0,40,0,13,20,4.18,.62,1.19,.17,vertical)
-  for(const d of [-1,1]){
-    t.beam(resin,[d*16,-37,-19.47],[d*16,-37,19.47],8.06,5.87,.72)
-    for(const side of [-1,1]){
-      const x=d*12.28,z=side*19.44
-      cover(polar?pearl:resin,x,0,z,22.98,66,2.27,3.72)
-      cover(steel,x,7.28,z+side*1.36,18.89,43.62,1.97,2.85)
-      for(let j=0;j<4;j++){
-        const v=z+side*2.53
-        t.beam(j===3?line:resin,[d*5.4,-9+j*2.35,v],[d*14,-9+j*2.35,v],1.13,1.47,.31)
-      }
-      cover(resin,d*12.44,16.09,z+2.47*side,5.37,16.39,1.47,1.6)
-      t.beam(line,[d*12.44,10.22,z+3.42*side],[d*12.44,21.96,z+3.42*side],1.98,2.17,.31)
-      t.beam(enamel,[d*18,-24,z+2.32*side],[d*18,26,z+2.32*side],2.88,2.76,.53)
-      for(const y of [-27,26])t.box(line,[d*22.8,y,side*17.11],[5.74,6.3,9.48],.83)
-      path([[x,30,z+side*1.23],[d*20,30,z+side*1.23],[d*22,28,z+side*1.23],
-        [d*22,-30,z+side*1.23]],.74,1.31,.15)
+// Short orders of reflected light are strokes in the field. A clear
+// interval separates the optical glass from the leading edge of each ray.
+function visor(p:Plate,theme:PortTheme){
+  const {t,path,arc}=p
+  const frost=theme==='ice',dry=theme==='badlands'
+  if(frost){
+    // A twin-wall insulated hood, wing clamps and one heated reveal.
+    t.loft(pearl,[[-3,1.6,11.4,1,18],[5,2.4,14.8,1.8,19.8],
+      [17.5,2.4,14.8,1.8,19.8],[23,1.7,10.4,1.02,17.1]])
+    for(const s of [-1,1]){
+      t.beam(steel,[4,19,13*s],[11,10.8,15.1*s],3.11,3.34,.46)
+      path([[4.2,19.2,14.91*s],[17.5,19.2,14.91*s],[22.9,17.7,10.46*s]],.48,1.12,.61)
     }
-    sealCard(p,0,-18,d*21.81,d)
-    seal(p,0,13.02,d*22.29,d)
-    if(polar){
-      for(const y of [-18.6,10.6])cover(pearl,d*25,y,0,10.2,27,32,3.58)
-      t.beam(enamel,[d*29,-26,0],[d*29,22,0],2.56,6.91,.64)
-    } else if(hot) {
-      for(let j=0;j<8;j++)t.box(enamel,[d*26,j*7.47-25,0],[8.12,4.85,28.71],1.03)
-    } else {
-      for(const k of [-1,1]){
-        t.beam(steel,[d*(29+k*.26),8,k*12],[d*(29+k*.26),26,0],3.37,3.36,.77)
-        t.beam(steel,[d*28,-32,k*12],[d*28,30,k*12],5,6.6,.67)
-        t.beam(line,[d*(29+k*.26),-27,k*12],[d*(29+k*.26),-3,-k*12],3.24,3.67,.83)
-      }
+    arc(16.3,0,0,18.51,.75,5.49,.63,1.59,.92)
+  }else if(dry){
+    // Deep sunshade and a slotted return below the cover.
+    t.loft(resin,[[3,1.65,10,1.12,17.7],[10,2.91,13,1.94,18.1],
+      [24,2.91,13,1.94,18.1],[31,1.31,9.91,.86,17.7]])
+    for(let j=0;j<5;j++){
+      const x=11+j*3
+      t.beam(j?steel:enamel,[x-1.4,21,-10],[x+1.4,21,10],1.46,1.53)
     }
+    path([[30,16.4,-10],[30,17.8,-8],[30,17.8,8],[30,16.4,10]],.54,1.46,.95)
+  }else{
+    // A second, offset pickup in an angular shoe above the fast rail.
+    t.loft(resin,[[-7,3.2,3.2,1.8],[4,5.3,4.8,1.9],[10,4.2,4.2,1.6]],[0,14.5,-14.7])
+    t.band(steel,[0,14.5,-14.7],9.6,13,4.5,3.12,0,14)
+    t.pipe(insert,[9,14.5,-14.7],[12.1,14.5,-14.7],3.44,12)
+    arc(13,14.5,-14.7,3.69,0,tau,.51,1.38,.76)
   }
-  for(const y of [-32,33]){
-    ribbon(enamel,0,y,0,55,3.3,44,5.68)
-    rim(0,y,0,22,27.5,5.68,.71,1.48,.98,vertical)
+  const count=frost?5:dry?3:4
+  for(let j=0;j<count;j++){
+    const u=(j+.5)/count-.5
+    const tip=42.61-5.82*Math.abs(u)
+    const v=(x:number,w:number):V=>[x,1.3+u*(x-18)+w,u*(x-11)*.69+w*.24]
+    path([v(27.7,-.74),v(27.7,.74),v(tip,.74)],.59,1.44,j===1?.37:1)
+    path([v(28,-.74),v(tip-2.13,-.74)],.42,.92,.82)
   }
 }
 
-export function locked(p:Plate,theme:PortTheme,vault:boolean){
-  if(vault)locker(p,theme)
-  else casework(p,theme)
+// First light. AX7 optical relay, opened through the elbow. The large
+// upward collector and the offset forward lens read at right angles even
+// during a full revolution. A folded film bridges the two exposed bays.
+function relay(p:Plate,theme:PortTheme){
+  const {t,path,ribbon}=p
+  const frost=theme==='ice',dry=theme==='badlands'
+  const shaft:V=[0,0,-2.4]
+  const ring=(y:number,r:number,l:number,h:number,w:number,tint:number)=>{
+    const n=Math.ceil(24*(h-l)/tau)
+    path(Array.from({length:n+1},(_,j):V=>{
+      const a=l+(h-l)*j/n
+      return [r*Math.sin(a),y,r*Math.cos(a)-2.4]
+    }),w,1.13,tint)
+  }
+  // Dovetailed tail and the black, stepped light trap below the prism.
+  t.loft(resin,[[-39.2,6.6,9.1,2.9,-4.2],[-32,11.8,12.7,5.1,-5],
+    [-22.5,15.4,15.1,6.8,-2.7],[-16.7,15.4,15.1,6.8,-2.7],
+    [-12,12.93,11,4.9]],centre,vertical)
+  ribbon(enamel,0,-32.51,-4,26.7,3.5,23.6,4.8)
+  ribbon(steel,0,-27.33,-3.76,29.7,3.68,26.5,5.68)
+  t.loft(steel,[[-27,2.47,7.1,1.65,-14],[-18,5.34,14.1,3.8,-16],
+    [5,5.34,14.1,3.8,-16],[11,3.4,11.1,2,-13.7]],centre,vertical)
+  for(const s of [-1,1]){
+    path([[9*s,-39.1,-4],[13.5*s,-32.7,-4],[15.5*s,-22.41,-4],[15.5*s,-16,-4]],
+      .63,1.28,.86)
+    path([[8.8*s,-24,-16.5],[12*s,-18,-20.4],[12*s,4,-20.4],[9.5*s,10,-17.1]],
+      .48,1.1,.29)
+  }
+  // One angled half mirror held by its diagonal rails. The centre stays
+  // clear. Both projected beams meet on its face and turn out of the case.
+  const lo:V=[-10.5,-18.9,5.5],hi:V=[-10.5,-2,-11.4]
+  t.face([lo,hi,[10.5,-2,-11.4],[10.5,-18.9,5.5]],insert,[0,1,1])
+  for(const s of [-1,1]){
+    t.beam(enamel,[s*10.5,-18.9,5.5],[s*10.5,-2,-11.4],2.75,2.82)
+    t.beam(resin,[s*11,-17,5],[s*11,-9,11],4.3,4.26,.55)
+    for(const d of [.7,1]){
+      const a=s*6.39*d
+      path([[a,25,-2.4],[a,-11,-2.4],[a,-11,16]],d===1?.68:.34,1.09,d)
+    }
+  }
+  objective(p,[0,-11,10.2],face,14.75,true)
+  // Three open filter seats. Edge tabs carry each seat across to the
+  // exposed side of an asymmetric bearing yoke.
+  const q=(r:number,y:number,a:number):V=>[r*Math.sin(a),y,r*Math.cos(a)-2.4]
+  const tabs=frost?3:dry?5:4
+  for(let k=0;k<tabs;k++){
+    const a=(k+.5)*tau/tabs+.22
+    const d=k===1?20.41:18.3
+    t.beam(k===1?enamel:resin,q(13.4,-15,a),q(d,-3,a),2.7,3.29)
+    t.beam(k%2?steel:resin,q(d,-4,a),q(d,26.4,a),2.8,3.39)
+    path([q(14.4,-14,a),q(d+.82,-3,a),q(d+.82,25.4,a)],.42,1.11,k%2?.92:.29)
+  }
+  for(let j=0;j<3;j++){
+    const y=2+j*7.7,r=j===2?19.14:17.75
+    t.band(j===1?enamel:steel,shaft,y,y+2.5,r,13.1,0,20,vertical)
+    t.turn(insert,shaft,[[y+.71,13.6],[y+.43,9.6],[y-.29,0]],16,vertical)
+    ring(y+1,r+.1,.11+j,4.19+j,.52,j===1?.96:.29)
+  }
+  objective(p,[0,21.6,-2.4],vertical,21.6)
+  if(frost){
+    // An enclosed insulated carrier with three thermal bridges.
+    t.loft(pearl,[[-11,4.1,7,2.3],[-2,5.4,10,3.3],[19,5.4,10,3.3],
+      [27,3.8,6.8,2.3]],[-19.1,0,-3.2],vertical)
+    for(const y of [-1,8.5,18.1])ribbon(enamel,-21.1,y,-3.2,9.5,2.14,16.2,2.8)
+  }else if(dry){
+    // A removable stack of cooling lamellae on the shadowed back.
+    ribbon(resin,0,12,-20.2,20.17,26,6.7,2.8)
+    for(let i=0;i<6;i++)ribbon(i===3?enamel:steel,0,1.6+i*4,-23.15,22.4,1.53,8.88,2.21)
+    path([[-7,1.53,-27.61],[7,1.53,-27.61]],.55,1.23,.73)
+  }else{
+    // Paired wheels and geared journals on either end of the pivot.
+    for(const s of [-1,1]){
+      const x=s*18.5,y=-11,z=-2.7
+      t.pipe(resin,[s*11,y,z],[s*21,y,z],8.31,16)
+      t.band(steel,[x,y,z],s*2.7-1.6,s*2.7+1.6,7.73,4.46,0,16)
+      p.arc(s*22.83,y,z,6.36,.2,5.87,.56,1.29,.76)
+    }
+  }
+}
+
+export function optics(p:Plate,theme:PortTheme,second:boolean){
+  if(second)relay(p,theme)
+  else wedge(p,theme)
 }

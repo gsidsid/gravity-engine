@@ -55,7 +55,7 @@ export function command(root: TransformNode, site: Gate, theme: PortTheme, stree
       streets.stand(model,wx,base,wz,c,s)
     })
   }
-  part('command',0,0,0,280,160,0,930,admiralty)
+  part('command',0,0,0,336,160,0,930,admiralty)
   part('apron',0,0,0,336,538,-48,28,royalApron)
   part('spine',0,0,0,986,538,-174,0,(g,site,lod)=>foundation(commandYard(g,site,lod),wings))
   part('bearings',0,0,0,935,508,-rise,-80,(g,site,lod)=>supports(commandYard(g,site,lod),feet,rise))

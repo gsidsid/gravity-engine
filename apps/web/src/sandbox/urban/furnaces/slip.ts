@@ -121,7 +121,12 @@ export function slip(b: Site) {
       2.71,
       7.61,
     )
-  ribbon(b, tile.offices, [91, 82, 20.21], [-6, 72, 21.94], 5.45, 1.46)
+  // The rail rises continuously. Each of its three control rooms bears on
+  // a separate level sill, looking out over the ship rather than into the jib.
+  for (const [l, r, y] of [[-5, 23, 72], [25, 53, 75.1], [55, 90, 78.08]]) {
+    const z = 22 - (r + 9) / 56
+    ribbon(b, tile.offices, [l, y, z], [r, y, z], 5.45, 1.46)
+  }
   if (!fine) return
   stage(b, -121, -33, 18.51, 49)
   for (const z of [-34, 13]) {

@@ -265,7 +265,12 @@ export function cascade(b: Site) {
     t.box(p.frame, [x, 102, 29.81], [9.56, 6.88, 25.74])
     t.box(b.lamp, [x, 103.22, 42.64], [7.27, 0.46, 0.58])
   }
-  ribbon(b, tile.offices, [-96, 64, 23.389], [-70, 84, 28.444], 8.11, 1.22)
+  // Quench control rooms follow the pressure duct in plan. Independent
+  // level survey lines keep each floor horizontal along the rising duct.
+  for (const [x, y] of [[-96, 64], [-87, 72], [-78, 80]]) {
+    const at = (a: number): V => [a, y, 23 + ((a + 98) * 7) / 36]
+    ribbon(b, tile.offices, at(x), at(x + 7), 8.11, 1.22)
+  }
   lookout(b, -96, 16, 12.41, 44, 6.44)
   for (const x of [-83, -57, -31, -5]) intake(b, x, 2.01, 44, 18.72, 5.62)
   girder(b, [-12, 114, -29], [64, 132, -36], 9.4, 1.47, 8, p.trim)

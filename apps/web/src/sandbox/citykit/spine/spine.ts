@@ -11,7 +11,7 @@ import { plating, riser } from './risers'
 /** Each collar is a real structural landing with a folded sole, a
  * recessed wall, a shadow under the slab and a continuous fascia.
  * The weather datum and all neighbouring deck bearings survive LOD. */
-export function commandSpine(d: Yard,rows: Rise[],use: Program,seed: number,upright=false) {
+export function commandSpine(d: Yard,rows: Rise[],use: Program,seed: number) {
   const {t,lip,alum,hull,spine,p}=d
   const core=use==='core',duct=use==='duct',armour=use==='armour'
   const stations=courses(d,rows,use)
@@ -21,7 +21,7 @@ export function commandSpine(d: Yard,rows: Rise[],use: Program,seed: number,upri
   const port=d.dry?5:d.ice?3:1
   const starboard=d.dry?3:d.ice?7:5
   const through=(j: number)=>!duct && (j===port||((core||armour)&&j===starboard))
-  const outlines=stations.map(v=>plan(d,v,0,upright))
+  const outlines=stations.map(v=>plan(v))
   // The tall carrier picks up several engineering floors on one
   // bearing. Join only collinear edges between original survey datums.
   // Keep the opposite landing stack independent to resist torsion.
@@ -44,7 +44,7 @@ export function commandSpine(d: Yard,rows: Rise[],use: Program,seed: number,upri
   const plate: Coating[]=[spine,lip,side,p.frame,side,spine,side,lip]
   for(let i=1;i<stations.length;i++) {
     const station=stations[i],roof=outlines[i]
-    const {sole,crown,shoulder}=transfer(d,stations[i-1],station,use,i+seed,upright)
+    const {sole,crown,shoulder}=transfer(d,stations[i-1],station)
     for(let j=0;j<8;j++) {
       const k=(j+1)%8,key=i+seed+j
       if(through(j)) {

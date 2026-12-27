@@ -33,10 +33,15 @@ vec3 moving(inout vec3 n,out float intensity){
   intensity=1.;
   trace=vec4(level,phase,mode,h);
   if(mode==2.){
-    vec3 sight=eye-position;
-    intensity=1.27*smoothstep(.09,.45,dot(sight,axis)/max(.001,length(sight)));
+    vec3 sight=eye-axis;
+    float facing=dot(sight,n)/max(.001,length(sight));
+    intensity=1.13*smoothstep(.09,.43,abs(facing));
     trace.x=.5;
-    return position;
+    if(facing<0.){
+      q.xz=-q.xz;
+      n.xz=-n.xz;
+    }
+    return q+axis;
   }
   if(mode==1.){
     intensity=(1.01+.42*sin(47.*level-1.88*clock))*(1.-smoothstep(.1,.19,level)*.33);
@@ -72,7 +77,7 @@ vec3 moving(inout vec3 n,out float intensity){
     az=.473*sin(.224*clock);
     if(mode==11.) {
       float scan=.5+.5*cos(4.173*clock-phase*6.283185-16.*level);
-      intensity=.413+1.17*scan*scan;
+      intensity=.81+1.43*scan*scan;
     }
     if(mode==12.)intensity=1.27+.31*cos(2.72*clock);
   }
@@ -98,7 +103,7 @@ void main(){
   vec3 colour=radiant(spec.z);
   // The pearl sheen runs down the folded film at grazing incidence.
   colour=mix(colour,vec3(1.,.87,.72),.63*rim*rim*membrane);
-  float finish=trace.z==2.?1.19:reverse*bevel;
+  float finish=trace.z==2.?1.04:reverse*bevel;
   tint=colour*(exposureAt(p)*finish*intensity*spec.x);
   gl_Position=projection*inView(p);
 }

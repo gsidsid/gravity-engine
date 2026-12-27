@@ -67,6 +67,7 @@ const capitals: Record<string, number[][]> = {
     [0, 8, 3, 4, 6, 8],
     [3, 3.16, 3, 0],
   ],
+  Z: [[0, 8, 6, 8, 0, 0, 6, 0]],
 }
 // Wider street lettering has its own cut ends. Simply broadening the
 // ordinary strokes would double the ink where a bar meets an upright.

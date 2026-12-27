@@ -1,4 +1,5 @@
 import { flank } from '../flanks'
+import { concourseBays, freight, jambOffset } from '../promenade/openings'
 import { rearLane } from '../estates/rear'
 import { tile } from '../../port/kit'
 import { type V, X, Y, Z } from '../../vessel/geometry'
@@ -137,7 +138,7 @@ function apron(b: District, s: number, start: number, w: number, k: number, z: n
   const { t, g, p, ice, dry, id, fine } = b
   const pier = s * (start + 1.873)
   const x = s * (start + w * 0.5)
-  const service = id === 1 || id === 5 ? k !== 1 : (k === 1 && s > 0) || k === 3
+  const service = freight(id, s, k)
   t.loft(
     service ? p.flank : b.bearing,
     [
@@ -162,7 +163,7 @@ function apron(b: District, s: number, start: number, w: number, k: number, z: n
   t.box(p.dark, [x, 4.334, z + 1.813], [w - 2.614, 0.31, 0.254])
   t.box(b.glow, [x, 4.325, z + 1.943], [w - 3.241, 0.117, 0.041])
   const w0 = w - 5.261
-  const center = x + s * 1.73
+  const center = x + s * jambOffset
   if (service) {
     for (const a of signs) {
       const q = center + a * w0 * 0.5
@@ -260,9 +261,7 @@ export function concourse(b: District) {
   g.sheet(tile.ribbon, 0xd0d8d7, wall(-x, x, h + 0.696, crown, gallery), Z)
   rearLane(g, b.theme, b.lod, b.name, x, z0, 5.693)
   g.sheet(tile.rib, 0x91857b, wall(x, -x, 5.693, y, z0), rear)
-  const gate = 21
-  const bays = Math.round((x - gate) / 18.658)
-  const width = (x - gate) / bays
+  const { gate, bays, width } = concourseBays(x)
   g.sheet(tile.glazing, 0xffffff, wall(-gate, gate, 0, h, z), Z)
   for (const s of signs) {
     const side = (a: number, c: number, d: number): Pane => [

@@ -2,6 +2,8 @@ import type { Capital, Range, Ward } from '../chart'
 import type { StationBox } from '../../simulation/sites'
 import { bank, offset, stroke, groundEnd } from '../../citykit/lifts/survey.ts'
 import { mastBoxes } from '../../citykit/roadlights/survey.ts'
+import { orbits } from '../../citykit/orbits/survey.ts'
+import { exchange } from '../../citykit/orbits/alignment.ts'
 
 export type Station = [x: number, y: number, z: number, support: number, role: number]
 export type Road = readonly Station[]
@@ -62,6 +64,17 @@ export function reservePiers(city: Capital, ward: Ward, vacant: Room[]) {
   let index = grounds.get(city)
   if (!index) {
     index = new Map()
+    // New ring piers use the same reserved furnishing space as the
+    // motorway returns. Only the foot touches this particular street.
+    for (const loop of orbits(city).loops) for (const foot of loop.posts) {
+      const w = foot.ward
+      if (!w) continue
+      const x = (foot.x-w[0])*w[6]-(foot.z-w[1])*w[7]
+      const z = (foot.x-w[0])*w[7]+(foot.z-w[1])*w[6]
+      const slots = index.get(w) ?? []
+      slots.push({ x, z, u:5, v:5 })
+      index.set(w, slots)
+    }
     for (const line of city.motorways) {
       for (const [east, , south, owner, role] of line) {
         if (role === 0) continue
@@ -92,6 +105,7 @@ export function reservePiers(city: Capital, ward: Ward, vacant: Room[]) {
 /** One oriented volume per chord, then individual gates, bents and piers.
  * Keep the interstitial air beneath and between the two flyovers open. */
 export function* motorwayBoxes(city: Capital, range?: Range): Generator<{ box: StationBox }> {
+  const {joins}=orbits(city)
   yield* mastBoxes(city, range)
   for (const road of city.motorways ?? []) {
     const [, , , , , , c, s] = city.wards[road[0][3] - 1]
@@ -109,7 +123,21 @@ export function* motorwayBoxes(city: Capital, range?: Range): Generator<{ box: S
           !range ||
           Math.max(Math.abs(range.x - east), Math.abs(range.z - south)) <= range.radius + u + 14
         ) {
-          yield { box: [east, south, u, 13.18, y - 13, 14.46, (x - a) / len, (b - z) / len] }
+          const mouth=joins.get(road)?.get(i)
+          if(!mouth)yield { box: [east, south, u, 13.18, y - 13, 14.46, (x - a) / len, (b - z) / len] }
+          else {
+            const half=exchange*.5,side=(u-half)*.5
+            for(const h of [-1,1]){
+              const run=h*(half+side)
+              yield {box:[east+c*run,south-s*run,side,13.18,y-13,14.46,c,s]}
+            }
+            // A level, drivable threshold, with solid median and offside
+            // barrier only. No invisible kerb across the exchange.
+            yield {box:[east,south,half,12.4,y-13,13,c,s]}
+            yield {box:[east,south,half,.44,y,1.05,c,s]}
+            const edge=-mouth.hand*12.78
+            yield {box:[east+s*edge,south+c*edge,half,.392,y,1.46,c,s]}
+          }
           // Retain the two open ledges beside the lower chord. The
           // crown of a parabolic panel can lie between its end cuts.
           const panel = panels[i]

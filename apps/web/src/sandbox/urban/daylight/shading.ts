@@ -1,17 +1,88 @@
 import { spillDefinitions } from '../media/spill'
+import { deckDefinitions } from '../admiralty/apron/flood'
 
 export const cityDefinitions=spillDefinitions+String.raw`
 #ifdef CITY_COVER
 uniform sampler2D citySurvey;
 uniform sampler2D cityRoofs;
+uniform sampler2D cityPosters;
+${deckDefinitions}
 
 #ifdef DIFFUSE
+// Keep the spill recorded on the roof plan in step with the window
+// circuit below it. A small pool of light in a dark tar gutter and a
+// bay of frosted glass must not both read as luminous panels.
+vec3 readingLight(vec2 at){
+  float district=siteNoise(at*.0046);
+  float load=.4+.6*smoothstep(.21,.69,district);
+  float cool=portClimate==2.?.28:.07;
+  vec3 lamp=mix(vec3(1.,.632,.346),vec3(.481,.838,1.),cool+.66*smoothstep(.41,.86,district));
+  return lamp*load*(.047+.953*(1.-smoothstep(-.106,.176,citySun.y)));
+}
+void roofBounce(vec2 at,float beam,float glass,float farView,inout vec3 radiance){
+  if(beam<.003)return;
+  vec3 paint=lumenBase.rgb*lumenBase.rgb;
+  vec3 link=.19*paint+vec3(.013+.103*glass);
+  radiance=pack(unpack(radiance)+readingLight(at)*link*beam*farView);
+}
 // Babylon declares the view direction and its fragment output in main.
 void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
   // Structural blocks and rooftop terraces use metric coordinates in
   // the same local frame as the nearby streets. Carry street widths
   // through the handover instead of painting stretched markings on top.
   vec2 px=max(fwidth(street),vec2(.25));
+  // The pane uses the same optical print as its high-rise counterpart.
+  // Explicit derivatives make the lettering stable through its mip levels.
+  vec2 art=vec2((-uv.x-1.06)*2.5,-uv.y-40.);
+  vec2 ax=dFdx(art),ay=dFdy(art);
+  vec2 aperture=vec2((-uv.x-2.)*128.,(-uv.y-47.5)*64.);
+  vec2 ux=dFdx(aperture),uy=dFdy(aperture);
+  if(uv.y< -47.&&uv.y> -48.&&uv.x<-.5){
+    // A translucent safety pane, then baffles on the inner chord. The
+    // long axis follows the actual joists on stepped and turned roofs.
+    vec3 n=normalize(vNormalW);
+    float face=abs(dot(look,n));
+    vec3 ray=look-n*dot(look,n);
+    vec3 east=dFdy(vPositionW)*ux.x-dFdx(vPositionW)*uy.x;
+    vec3 span=cross(n,east);
+    float s=sign(dot(cross(dFdx(vPositionW),dFdy(vPositionW)),n));
+    float rafter=aperture.x-.46*s*dot(ray,span)*inversesqrt(max(1.e-16,dot(span,span)))/max(face,.28);
+    float pitch=2.84;
+    float foot=max(.038,max(abs(ux.x),abs(uy.x)));
+    float line=abs(fract(rafter/pitch+.5)-.5)*pitch;
+    float beam=mix(smoothstep(.076-foot*.5,.143+foot*.5,line),.914,smoothstep(.43,1.51,foot));
+    float well=siteNoise(vec2(rafter*.152,aperture.y*.327));
+    float gradient=.048+.062*well+.024*beam;
+    vec3 bounce=readingLight(at)*gradient*(.38+.62*beam)*(1.-pow(1.-clamp(face,0.,1.),3.));
+    radiance=pack(unpack(radiance)+bounce);
+    lumenBase.a=mix(.157,.249,well);
+    return;
+  }
+  // Fixed gallery lights are evaluated against the article in its own
+  // metric frame once, at assembly. Their irradiance stays on the
+  // display at every instancing distance and on both sides of the glass.
+  if(uv.y< -43.&&uv.y> -46.&&uv.x<-.5){
+    float bank=floor(-uv.y)-43.;
+    float key=fract(-uv.y);
+    vec3 fill=bank<.5?vec3(.79,1.,.95):(bank<1.5?vec3(.94,.916,1.):vec3(1.,.874,.67));
+    vec3 base=lumenBase.rgb;
+    float rim=1.-clamp(abs(dot(normalize(vNormalW),look)),0.,1.);
+    float polished=(1.-lumenBase.a)*lumenMeta.r;
+    vec3 bounce=base*base*(.091+.77*key)+(.008+.094*rim*rim*polished)*key;
+    radiance=pack(unpack(radiance)+fill*bounce);
+    return;
+  }
+  if(art.y>=0.&&art.y<=1.&&uv.x<-.5){
+    vec3 c=textureGrad(cityPosters,art,ax,ay).rgb;
+    float edge=1.-abs(dot(normalize(vNormalW),look));
+    float night=1.-smoothstep(-.12,.18,citySun.y);
+    float power=mix(.47,.78,night)*(1.-.76*pow(clamp(edge,0.,1.),4.));
+    lumenBase.rgb=.037+.18*c;
+    lumenBase.a=.143;
+    lumenMeta.r=.684;
+    radiance=pack(unpack(radiance)+c*c*power);
+    return;
+  }
   // Coordinate bands are disjoint but have identical partial derivatives.
   // Compute them in uniform flow. Limit the mip tail where one texel
   // could otherwise combine a blank utility wall with the next bay.
@@ -36,7 +107,7 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     // Under a suspended walkway or an open corner, never project the
     // silhouette from a higher storey onto the sheltered floor.
     float valid=(1.-smoothstep(1.5,5.8,abs(delta)))*smoothstep(.35,1.4,componentP.y);
-    float shelter=valid*form.b;
+    float shelter=valid*min(1.,2.*form.b);
     float slope=1.-smoothstep(.6,2.9,pixels);
     float grit=siteNoise(at*.137+siteP.y*.032);
     float weather=siteNoise(at*vec2(.034,.066)+grit*.26);
@@ -47,8 +118,8 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     deposit=mix(deposit,vec3(.709,.794,.827),ice);
     // At approach distance retain the real skylights, extractors and
     // planted beds from the more detailed drawing under the same weather.
+    vec4 top=textureGrad(cityRoofs,deck,ddx*keep,ddy*keep);
     if(tier<.5){
-      vec4 top=textureGrad(cityRoofs,deck,ddx*keep,ddy*keep);
       float material=valid*(.53+.32*form.a);
       lumenBase.rgb=mix(lumenBase.rgb,top.rgb,material);
       lumenBase.a=mix(lumenBase.a,.245,valid*form.a);
@@ -59,6 +130,8 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     lumenBase.rgb=pigment*(1.+slope*(.114*(weather-.53)+.077*(grit-.5))-.095*edge);
     lumenBase.a=clamp(lumenBase.a+fade*(residue-.48)*.49,.055,.98);
     lumenMeta.b*=1.-.49*edge;
+    float glazed=tier<.5?smoothstep(.65,.99,form.a):0.;
+    roofBounce(at,top.a*valid,glazed,tier<.5?1.:.74,radiance);
   }else
   #endif
   if(uv.y< -35.9&&uv.y> -36.1&&uv.x<-.5){
@@ -78,12 +151,12 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     float streetKey=siteNoise(at*.0057);
     vec2 circuit=vec2(dot(at,vec2(.047,.054)),siteP.y*.139);
     float live=siteNoise(circuit+streetKey*.53);
-    live=mix(smoothstep(.29,.76,live),.5,smoothstep(7.,23.,broad));
+    live=mix(smoothstep(.242,.708,live),.557,smoothstep(7.,23.,broad));
     float load=.25+.68*live+.24*streetKey;
     vec3 hue=mix(vec3(1.,.67,.36),vec3(.68,.86,1.),smoothstep(.16,.86,streetKey));
     float sky=dot(normalize(vNormalW),look);
     float rim=pow(1.-min(1.,abs(sky)),4.);
-    vec3 light=hue*load*(.014+.065*dusk)*(1.-rim*.81);
+    vec3 light=hue*load*(.016+.073*dusk)*(1.-rim*.81);
     radiance=pack(unpack(radiance)+light*pane);
     // Use continuous coverage in the G-buffer. The same sky, sun,
     // haze, reflected scene and street shadows illuminate near façades.
@@ -93,6 +166,9 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     lumenMeta.b*=.88+.12*pane;
   }else if(uv.y< -31.99&&uv.y> -33.01&&uv.x<-.5){
     vec4 top=textureGrad(cityRoofs,st,ds,dt);
+    vec4 form=textureGrad(cityRoofs,st+vec2(0.,.75),ds,dt);
+    float lightWell=1.-form.b*.376;
+    float glass=smoothstep(.65,.99,form.a);
     // Worn roofing, heat plumes and wind exposure vary over the block,
     // even when two frontages specify matching structures and materials.
     float exposure=siteNoise(at*vec2(.00082,.00133));
@@ -100,12 +176,14 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     float wind=siteNoise(vec2(dot(at,vec2(.014,.008)),dot(at,vec2(-.0016,.0029))));
     vec3 skin=top.rgb*(.77+.22*exposure+.13*local);
     float loose=smoothstep(.31,.79,.39*exposure+.41*local+.2*wind);
-    if(portClimate==1.)skin=mix(skin,vec3(.784,.835,.873),.7*loose*top.a);
+    if(portClimate==1.)skin=mix(skin,vec3(.784,.835,.873),.7*loose*lightWell*(1.-glass));
     else if(portClimate==2.)skin=mix(skin,vec3(.682,.486,.336),.42*loose);
     else skin=mix(skin,vec3(.415,.476,.433),.11*loose);
     lumenBase.rgb=mix(skin,lumenBase.rgb,.15);
-    lumenBase.a=mix(.59,.88,loose);
-    lumenMeta.b*=top.a;
+    lumenBase.a=mix(mix(.59,.88,loose),.20,form.a);
+    lumenMeta.r=mix(.08,.62,form.a);
+    lumenMeta.b*=lightWell;
+    roofBounce(at,top.a,glass,1.,radiance);
   }
 }
 #endif
@@ -181,6 +259,7 @@ export const cityApply=String.raw`
     cityTop(vDiffuseUV,siteP.xz,lumenP.xz,viewDirectionW,gl_FragColor.rgb);
   #endif
   cityLight(siteP,nCity);
+  terminalFlood(siteP,nCity,viewDirectionW,gl_FragColor.rgb);
   projectionSpill(siteP,nCity,viewDirectionW,gl_FragColor.rgb);
 }
 #endif

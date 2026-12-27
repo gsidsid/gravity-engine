@@ -5,8 +5,8 @@ import { type Rig, rig } from './rig'
 const vertical:Axes=[Y,Z,X]
 const centre:V=[0,0,0]
 const ivory=0xffecba, candle=0xffc05f, amber=0xe58b32, alloy=0xaca697, soot=0x535864
-const ceramic=exposure(candle,.357),dark=exposure(soot,.204),burnt=exposure(amber,.118)
-const gold=exposure(amber,.246),titanium=exposure(alloy,.174),flash=exposure(ivory,.319)
+const ceramic=exposure(candle,.309),dark=exposure(soot,.17),burnt=exposure(amber,.118)
+const gold=exposure(amber,.194),titanium=exposure(alloy,.174),flash=exposure(ivory,.319)
 
 function arc(r:Rig,track:number,rgb:number,weight:number,y:number,d:number,l=0,h=tau){
   const n=Math.ceil((h-l)*7.23)

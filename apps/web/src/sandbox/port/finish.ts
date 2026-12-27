@@ -362,13 +362,13 @@ export class PortFinish extends MaterialPluginBase {
   }
   override getSamplers(samplers: string[]) {
     samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
-    if (this.surfaces) samplers.push('grainMap', 'finishMap','citySurvey','cityRoofs')
+    if (this.surfaces) samplers.push('grainMap', 'finishMap','citySurvey','cityRoofs','cityPosters')
     if (this.name !== 'PortMetal') samplers.push('guideways')
   }
   override getUniforms() {
     return {
       ubo: [
-        ...['partSpan','apronEye','lockLens','lockAngle','lockBay','citySun','canopyNear','canopyMid','canopyFar','projectionA','projectionB','projectionC',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
+        ...['partSpan','apronEye','lockLens','lockAngle','lockBay','citySun','terminalOrigin','canopyNear','canopyMid','canopyFar','projectionA','projectionB','projectionC',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
         { name: 'legendGrid', type:'vec4',size:4 },
         { name: 'legendPlace', type:'vec4',size:4 },
         { name: 'portFocus', type:'vec4',size:4 },
@@ -379,7 +379,7 @@ export class PortFinish extends MaterialPluginBase {
         { name: 'portShare', type: 'float', size: 1 },
       ],
       vertex: 'uniform float portTime;',
-      fragment: 'uniform float portTime, portClimate, portShare; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, citySun, canopyNear, canopyMid, canopyFar, projectionA, projectionB, projectionC, '+lampUniforms.join(', ')+';',
+      fragment: 'uniform float portTime, portClimate, portShare; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, citySun, terminalOrigin, canopyNear, canopyMid, canopyFar, projectionA, projectionB, projectionC, '+lampUniforms.join(', ')+';',
     }
   }
   override bindForSubMesh(ubo: UniformBuffer, scene:Scene, engine:AbstractEngine, sub:SubMesh) {

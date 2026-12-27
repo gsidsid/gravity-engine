@@ -1,3 +1,5 @@
+import type { Addressed } from '../citykit/showrooms/survey'
+import { galleryWindows } from './media/showrooms'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -23,9 +25,10 @@ import {
   monumentLineFragment,
 } from './media/monuments'
 import { emit } from './media/spill'
-import { printPosters } from './media/press'
+import { art, printPosters } from './media/press'
+import { afterglow, printing } from '../citykit/companies/afterglow'
 import { project, projectorFragment, projectorVertex, surfaceFragment, surfaceVertex } from './media/projectors'
-import { display, screenFragment, screenVertex } from './media/screens'
+import { campaignRow, display, screenFragment, screenVertex } from './media/screens'
 
 type Eye = { x: number; y: number; z: number }
 type Media = { update(time: number, eye: Eye, sunHeight: number): void; dispose(): void }
@@ -42,23 +45,25 @@ export function* cityMedia(
   theme: PortTheme,
   city?: Capital,
   metal?: StandardMaterial,
+  showrooms:readonly Addressed[]=[],
 ): Slices<Media> {
   const sites=yield* commissions(towers,theme,city)
   const plazas=city?projectors(city,theme):[]
-  if(!sites.length&&!plazas.length)return { update() {}, dispose() {} }
+  if(!sites.length&&!plazas.length&&!showrooms.length&&!city)return { update() {}, dispose() {} }
 
   const root=new TransformNode('City • industrial concessions',scene)
   root.parent=parent
   root.setEnabled(false)
+  const windows=galleryWindows(root,showrooms)
   const lights=new Batch()
   const surfaces=new Batch()
   const edges=new Batch()
   for(const site of sites){
-    const {lot,row,scale}=site
+    const {lot,scale}=site
     const slots=posters[lot[8]]
     if(slots && metal){
       const works=new Works()
-      for(const slot of slots)cabinet(works,theme,lot,slot,row)
+      for(const [i,slot] of slots.entries())cabinet(works,theme,lot,slot,art[campaignRow(site,i)])
       const frame=yield* worksMesh(works,metal,root,'City • service wall '+lot[8])
       frame.isPickable=false
       frame.metadata={city:true,skipRadiance:true}
@@ -70,7 +75,9 @@ export function* cityMedia(
 
   const print=yield* printPosters(theme)
   const atlas=RawTexture.CreateRGBATexture(print.data,print.width,print.height,scene,true,false)
-  atlas.name='City • six commissions on glass'
+  atlas.name='City • campaigns on glass'
+  if(city)printing.set(city,atlas)
+  const airLight=afterglow(root,lights,plazas,print)
   atlas.wrapU=atlas.wrapV=Texture.CLAMP_ADDRESSMODE
   atlas.anisotropicFilteringLevel=4
   const glass=optics(scene,'City • luminous glass',screenVertex,screenFragment,['posters'])
@@ -93,6 +100,7 @@ export function* cityMedia(
   return {
     update(time,eye,sunHeight){
       const night=unit((.19-sunHeight)/.27)
+      airLight?.update(eye,night)
       const haze=pipeline?.frame.haze
       let extinction=scene.fogMode?scene.fogDensity:0
       if(haze&&haze[0]){
@@ -101,6 +109,7 @@ export function* cityMedia(
       }
       air.set(time,night,extinction,.83+night*.56+.11*(pipeline?.frame.kindled??1))
       glass.setVector3('eye',eye).setVector4('air',air)
+      windows?.setVector3('eye',eye).setVector4('air',air)
       body?.setVector3('eye',eye).setVector4('air',air)
       silk?.setVector3('eye',eye).setVector4('air',air)
       if(wire||tracery){
@@ -112,11 +121,14 @@ export function* cityMedia(
     },
     dispose(){
       release?.()
+      airLight?.dispose()
+      if(city&&printing.get(city)===atlas)printing.delete(city)
       root.dispose(false,false)
       tracery?.dispose()
       silk?.dispose()
       wire?.dispose()
       body?.dispose()
+      windows?.dispose()
       glass.dispose()
       atlas.dispose()
     },

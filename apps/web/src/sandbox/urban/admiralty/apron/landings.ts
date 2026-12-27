@@ -75,7 +75,16 @@ function target(d: Yard, p: Palette, x: number, perimeter: Plan[]) {
       }
     }
   }
-  for (let i = 0; i < (x < 0 ? 1 : 2); i++) mark(0, 28.82 + i * 6.52, 19.36, 3.57, bone)
+  for (let i = 0; i < (x < 0 ? 1 : 2); i++) {
+    const z = 28.82 + i * 6.52
+    mark(0, z, 19.36, 3.57, bone)
+    // A phosphor core carries the bar count at night, well below the
+    // intensity of the runway lamps. Wheel loads stay on the same slab.
+    mark(0, z, 17.62, 1.09, p.lens, finish.signal)
+  }
+  for (const s of sides) {
+    for (const q of sides) mark(33.74*s, q*10.43, .87, 7.84, p.lens, finish.signal)
+  }
   mark(0, -43.5, 1.97, 12.26, bone)
   plate.render(d.g)
 }

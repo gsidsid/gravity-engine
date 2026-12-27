@@ -1,5 +1,6 @@
 import {gateBoxes,type Gate} from './admiralty/survey.ts'
 import {motorwayBoxes,type Station} from './motorways/section.ts'
+import { orbitBoxes } from '../citykit/orbits/survey.ts'
 import { section } from './galleries/section.ts'
 import { connectorBoxes } from '../citykit/connectors/survey.ts'
 import { plazaPlan } from '../citykit/projectors/survey.ts'
@@ -140,6 +141,7 @@ export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=
   }
   if(city.gate)yield* gateBoxes(city.gate,range)
   if(!perimeter)yield* motorwayBoxes(city,range)
+  if(!perimeter)yield* orbitBoxes(city,range)
   for(const [i,j] of city.galleries??[]){
     const a=city.wards[i]
     if(range&&beyond(range,a[0],a[1],450))continue

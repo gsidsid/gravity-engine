@@ -1,6 +1,6 @@
 import { metal } from '../../../port/metalwork'
 import { type Coating, type V, Y, unit } from '../../../vessel/geometry'
-import { type Deck, ends, earth, porcelain, seal, wood, stainless, ferrule, vestibule } from './deck'
+import { type Deck, ends, earth, seal, wood, stainless, ferrule } from './deck'
 
 // Sculpt foliage round an inclined branch. Faces share normals but not
 // colour. Larger deciduous leaves give way to silver scrub on hot roofs.
@@ -273,60 +273,4 @@ export function winterGarden(d: Deck) {
     for (const y of [0.347, back - 0.208]) block(p.frame, u, y, rear - 0.072, 0.251, 0.09, 0.168)
   }
   if (s.near) edge(stainless, 0, 2 * e + 0.068, rear - 0.052, back, 0.187)
-}
-
-export function bath(d: Deck) {
-  if (d.s.cold) {
-    orchard(d, true)
-    return
-  }
-  const { P, a, b, t, s, block, panel, floor, pipe, edge } = d
-  const w = Math.min(b * 0.496, 3.705),
-    l = Math.min(14, a * 0.85),
-    z = -b * 0.265
-  const water = metal.glass(s.hot ? 0x32706a : 0x2d666f)
-  const rim = 0.68
-  block(s.soffit, 0, 0.253, z, l * 2 + 0.85, 0.548, w * 2 + 0.92)
-  panel(water, 0, 0.543, z, l * 2, w * 2)
-  for (const k of ends) {
-    block(porcelain, 0, 0.578, z + (w + 0.215) * k, 2 * l + 0.86, 0.204, 0.433)
-    block(porcelain, k * (l + 0.218), 0.578, z, 0.433, 0.204, 2 * w)
-    if (!s.lod) continue
-    edge(seal, 0, 2 * l - 0.08, z + (w + 0.44) * k, 0.574, 0.048)
-    const u = -l + 0.912 + k * 0.301
-    const hand = 1.405
-    pipe(ferrule, u, 0, z + w + 0.274, rim - 0.056, hand, 0.042)
-    pipe(ferrule, u, 0, z + w - 0.382, 0.515, hand, 0.043)
-    t.pipe(ferrule, P(u, hand, z + w + 0.28), P(u, hand, z + w - 0.384), 0.042, 7)
-    if (s.near) edge(s.p.light, 0, 2 * l - 0.973, z + (w - 0.016) * k, 0.572, 0.041)
-  }
-  if (a > 11 && b > 7) vestibule(d, 0.489 * a, Math.min(0.75 * b, b - 1.79))
-  if (!s.lod) return
-  if (s.near)
-    for (let j = 0; j < 4; j++) {
-      const x = l * 0.853 - j * 0.35
-      block(s.p.glass, x, 0.539, z, 0.164, 0.04, 1.999 * w)
-    }
-  // Access steps ascend to the rim; a slot drain runs along their foot.
-  for (let i = 0; i < 3; i++) {
-    const depth = 0.34,
-      h = (3 - i) * 0.17
-    block(s.concrete, 0.626 * l, h * 0.5, z + w + 0.441 + (i + 0.5) * depth, 2.85, h, depth - 0.013)
-  }
-  if (s.near) {
-    const foot = z + w + 1.528
-    block(seal, 0.626 * l, 0.008, foot, 3.121, 0.037, 0.101)
-    for (const k of ends) edge(stainless, 0.626 * l, 3.162, foot + 0.059 * k, 0.023, 0.038)
-  }
-  if (b > 4.5) {
-    floor(wood, 0, 0.037, 0.75 * b, a * 1.91, b * 0.46)
-    const n = Math.min(6, Math.max(2, Math.floor(a / 2.48)))
-    for (let j = 0; j < n; j++) {
-      const x = -0.75 * a + 2.051 * j
-      const v = 0.762 * b
-      for (const k of ends) block(stainless, x + k * 0.311, 0.171, v, 0.064, 0.319, 1.191)
-      block(porcelain, x, 0.365, v - 0.261, 0.827, 0.129, 1.322)
-      t.beam(porcelain, P(x, 0.37, v + 0.387), P(x, 0.712, v + 0.919), 0.118, 0.814)
-    }
-  }
 }

@@ -1,3 +1,4 @@
+import { bays as glazedBays } from '../../citykit/stackskin/rooms'
 import { tile } from '../../port/kit'
 import { add, dot, mul, sub, type Coating, type V, Y } from '../../vessel/geometry'
 import { metre, mix, type Drawing, type Use, down, seal, light, zinc } from './drawing'
@@ -59,8 +60,10 @@ export function elevation(
       flat(frame, 0, 1, 0, 1)
       return
     }
-    const lip = park ? 0.28 : homes ? 0.09 : spans ? 0.3 : 0.15
-    g.sheet(type, skin, panel(0, 1, 0, 1 - lip, 0), n)
+    const lip = Math.min(2.31 / height, park ? 0.28 : homes ? 0.09 : spans ? 0.3 : 0.15)
+    const face = panel(0, 1, 0, 1 - lip, 0)
+    if (homes || clear) glazedBays(g, d.theme, d.lod, d.id, homes ? 'housing' : 'office', type, skin, face, n)
+    else g.sheet(type, skin, face, n)
     flat(frame, 0, 1, 1 - lip, 1)
     return
   }
@@ -107,8 +110,24 @@ export function elevation(
       const l = i + (h * span) / divide,
         r = i + ((h + 1) * span) / divide
       const warm = (k * 3 + h + index) % 5 === 1
-      if (pier && h !== 0) flat((h + index) % 2 ? d.edge : d.shade, l, r, bottom, top, back)
-      else g.sheet(pier ? tile.ribbon : type, warm ? 0xffd8a2 : skin, panel(l, r, bottom, top, back), n)
+      if (pier && h !== 0) {
+        flat((h + index) % 2 ? d.edge : d.shade, l, r, bottom, top, back)
+      } else if ((homes || clear || use === 'vault') && (r - l) * width > 5.16) {
+        // Masonry returns share the same floor pitch as the panes. The
+        // occupied face is removed under each pier, including far detail.
+        const reserve = homes ? (ice ? 0.476 : dry ? 0.431 : 0.361) : clear ? 0.264 : 0.532
+        const inset = (r - l) * reserve / 2
+        const a = l + inset, b = r - inset
+        const proud = back * (ice ? 0.739 : dry ? 0.416 : 0.611)
+        const finish = (h + index) % 3 === 1 ? d.edge : homes ? d.shell : d.rib
+        flat(finish, l, a, bottom, top, proud)
+        flat(finish, b, r, bottom, top, proud)
+        for (const q of [a, b]) t.face(
+          [at(q, bottom, proud), at(q, top, proud), at(q, top, back), at(q, bottom, back)],
+          q === a ? d.shade : p.frame, mul(run, q === a ? 1 : -1),
+        )
+        g.sheet(type, warm ? 0xffd8a2 : skin, panel(a, b, bottom, top, back), n)
+      } else g.sheet(pier ? tile.ribbon : type, warm ? 0xffd8a2 : skin, panel(l, r, bottom, top, back), n)
     }
     if (!k) continue
     const y = bottom,
@@ -143,15 +162,15 @@ export function elevation(
         mul(run, m === l ? -1 : 1),
       )
   }
-  // Cable bracing on civic atria, sun screens over dry-climate apartments
-  // and heavy snow lintels along exposed ranges.
+  // Paired hollow masts carry the atrium rails and snow lintels. These
+  // sit clear of the room glass, with nothing crossing the sky openings.
   if (clear && height > 17 && width > 7) {
     const count = Math.min(4, Math.ceil(width / 24))
     for (let k = 0; k < count; k++) {
-      const rising = (index + k) % 2 === 0
-      const inset = back * (k % 2 === 0 ? 0.112 : 0.183)
-      const A = at(i + (span * k) / count, rising ? sill : head, inset)
-      const B = at(i + (span * (k + 1)) / count, rising ? head : sill, inset)
+      const x = i + (span * (k + 0.5)) / count
+      const inset = back * 0.173
+      const A = at(x, sill, inset)
+      const B = at(x, head, inset)
       t.beam(ice ? d.edge : d.rib, A, B, 0.422, ice ? 0.731 : 0.387)
       if (fine)
         t.pipe(

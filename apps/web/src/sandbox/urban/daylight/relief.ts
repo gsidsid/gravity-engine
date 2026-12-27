@@ -13,7 +13,7 @@ export function roofStudy(family:number, variant:number, width:number, depth:num
   // Only the numbered legacy houses have multiple fixed floor counts.
   // New commissions share a lease, but each has its own footprint.
   const slot = family < 9 ? family * 4 + variant :
-    family >= 82 && family < 88 && variant ? 27 + familyLimit + (family - 82) * 3 + variant - 1 :
+    family >= 82 && family < 90 && variant ? 27 + familyLimit + (family - 82) * 3 + variant - 1 :
     27 + family
   if (slot >= count * count || slot < 0) throw Error('No elevation cell for family ' + family)
   return { width, depth, height, slot }

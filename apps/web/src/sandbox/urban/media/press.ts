@@ -1,167 +1,237 @@
-import { destination } from '../../citykit/products/label'
 import type { PortTheme } from '../../berths/reserve'
-import { commissions, type Ink } from './prints'
+import { posterHeight, posterWidth } from '../../citykit/companies/aperture'
+import { house } from '../../citykit/companies/houses'
+import { figure } from '../../citykit/companies/illustrations'
+import { hex, lockup, type Stamp, word } from '../../citykit/companies/layout'
 
-// The six labels share the city's stock. Light from the product is
-// mixed from the exact two spot colours printed on its cabinet.
-const paper={
-  alpine:['#0a171b','#f3e8d6','#79d2c8','#edb577','#9ec8d9','#e3934c','#bcac85','#df6842',
-    '#97c8b8','#ebc48e','#82bbcf','#d39458','#c7b98c','#d86444'],
-  ice:['#0b141d','#e0e5e3','#91c2d5','#cf9e72','#8ec2e1','#deb471','#a9b3b8','#dd7952',
-    '#89b6bc','#e6ae7b','#aac4d6','#e0ad7b','#c1c7ba','#de7357'],
-  badlands:['#1b1211','#eee2c7','#8fbeb7','#de9253','#d8bf91','#e97840','#bca897','#ed6947',
-    '#88b8b6','#dea66d','#cbaf88','#dd884c','#d5b487','#d56541'],
+// The six airborne products alternate between the same three licensees.
+// Other walls sell the survey launches, freight links and local services.
+export const art = [0,1,2,0,1,2,3,4,5,6,7,0] as const
+const editions = [
+  ['Long after.', 'Continuing care'],
+  ['M90', 'ORBITAL REFIT'],
+  ['AX7', 'NIGHT OPTICS'],
+  ['One more morning.', 'Life sciences'],
+  ['Back in orbit.', 'PARTS EXCHANGE'],
+  ['First light.', 'OPTICAL SYSTEMS'],
+  ['Below the ice.', 'DEEP SOUNDING'],
+  ['Next transfer', 'ORBITAL FREIGHT'],
+  ['A ninth horizon.', 'DEEP SKY SURVEY'],
+  ['Watch the sun.', 'SOLAR OBSERVATORY'],
+  ['Night clinic', 'OPEN ALL HOURS'],
+  ['In your own time.', 'Regenerative care'],
+] as const
+
+// The projector and its concessions share the same pair of spot inks.
+// Keep some local colour in the reflective stock on different worlds.
+export function ink(theme:PortTheme,row:number) {
+  const b=house(art[row])
+  const stock=theme==='badlands'?'#fcb572':theme==='ice'?'#accfe5':'#83cfbb'
+  const mix=(x:number,y:number)=>{
+    const channel=(i:number)=>Math.round(.75*((x>>>i)&255)+.25*((y>>>i)&255))
+    return '#'+((channel(16)<<16)|(channel(8)<<8)|channel(0)).toString(16).padStart(6,'0')
+  }
+  return {dark:b.near,white:b.light,cool:mix(hex(b.light),hex(stock)),warm:b.accent}
 }
 
-export function ink(theme: PortTheme, row: number): Ink {
-  const stock = paper[theme]
-  return { dark: stock[0], white: stock[1], cool: stock[2 + row * 2], warm: stock[3 + row * 2] }
-}
+type Brush=CanvasRenderingContext2D
+const book='"Times New Roman", Times, "Liberation Serif", serif'
+const lead='italic 96px '+book
+const roman='96px '+book
+const mono='600 80px "Courier New", monospace'
+const sans='700 96px Arial, sans-serif'
 
-function campaigns(theme:PortTheme){
-  const [,clinical,repair,security]=destination[theme]
-  return [
-    [clinical,'BIOTECH   /   PHARMA',clinical,'PHARMACY'],
-    [repair,'SHIP DRIVE REPAIR',repair,'DRY DOCK'],
-    [security,'MUNITIONS   /   RESTRICTED',security,'LICENSED SALES'],
-    [clinical,'PRESCRIPTION ONLY',clinical,'PHARMACY'],
-    [repair,'DRIVE COMPONENTS',repair,'SHIP PARTS'],
-    [security,'BONDED SUPPLIES',security,'RESTRICTED'],
-  ]
-}
-
-type Brush = CanvasRenderingContext2D
-
-// Fit the ink, rather than the font's variable em box, to the metal opening.
-function lettering(
-  g: Brush,
-  words: string,
-  x: number,
-  baseline: number,
-  width: number,
-  height: number,
-  color: string,
-  face = '800 96px Arial, sans-serif',
-) {
+function text(g:Brush,words:string,x:number,base:number,w:number,h:number,color:string,face:string) {
   g.save()
-  g.font = face
-  g.textBaseline = 'alphabetic'
-  const box = g.measureText(words)
-  const w = box.actualBoundingBoxRight + box.actualBoundingBoxLeft || box.width
-  g.fillStyle = color
-  g.translate(x, baseline)
-  g.scale(width / Math.max(1, w), height / Math.max(1, box.actualBoundingBoxAscent))
-  g.fillText(words, box.actualBoundingBoxLeft, 0)
+  g.font=face
+  g.textBaseline='alphabetic'
+  const m=g.measureText(words)
+  const top=m.actualBoundingBoxAscent||68
+  const width=m.actualBoundingBoxRight+m.actualBoundingBoxLeft||m.width
+  // Preserve the face's proportions on both WebKit and Chromium.
+  const k=Math.min(w/Math.max(1,width),h/top)
+  g.translate(x,base)
+  g.scale(k,k)
+  g.fillStyle=color
+  g.fillText(words,m.actualBoundingBoxLeft||0,0)
   g.restore()
 }
 
-function insignia(g: Brush, ink: Ink, x: number, y: number, size: number) {
+function marks(g:Brush,dst:Stamp[],cx:number,cy:number,mono?:string) {
+  for(const {path,x,y,w,h,rgb,shear} of dst){
+    g.save()
+    g.translate(cx+x+.5*h*shear,cy+y)
+    g.transform(w*.01,0,-shear*h*.01,h*.01,0,0)
+    g.fillStyle=mono??'#'+rgb.toString(16).padStart(6,'0')
+    g.fill(new Path2D(path),'evenodd')
+    g.restore()
+  }
+}
+function signature(g:Brush,id:number,x:number,y:number,w:number,h:number,mono?:string){
+  marks(g,lockup(id,w,h).dst,x+.5*w,y+.5*h,mono)
+}
+
+function shade(g:Brush,row:number,w:number,h:number,x:number,y:number) {
+  const b=house(art[row])
+  const fill=g.createRadialGradient(x,y,0,x,y,.91*Math.max(w,h))
+  fill.addColorStop(0,row===3?'#fff4de':b.far)
+  fill.addColorStop(.8,row===3?'#d9b1a0':b.near)
+  fill.addColorStop(1,row===3?'#b7897b':b.near)
+  g.fillStyle=fill
+  g.fillRect(0,0,w,h)
+}
+
+function serial(g:Brush,row:number,x:number,y:number,w:number,h:number){
+  const id=art[row],b=house(id)
+  const dst:Stamp[]=[]
+  word(dst,{...b,type:'engineering',stem:id===1?21:15,width:id===1?1.01:1.22},
+    editions[row][0],x+w*.5,y+h*.5,w,h,hex(id===1?b.accent:b.light),id===2?.15:0,5)
+  marks(g,dst,0,0)
+}
+
+function panorama(g:Brush,row:number) {
+  const id=art[row],b=house(id),[title,line]=editions[row]
+  const colour=row===3?'#4d2221':b.light
+  shade(g,row,560,240,row===11?118:415,98)
+  if(id===0){
+    // Full bleed tissue engravings with an intentionally quiet imprint.
+    const left=row===11
+    const x=left?267:29
+    figure(g,row,id,left?104:449,row===3?149:116,row===3?1.28:1.15)
+    if(!row){
+      const dst:Stamp[]=[]
+      word(dst,b,title,0,0,290,63,hex(colour),.15,4)
+      marks(g,dst,170,104)
+    }else if(row===3){
+      text(g,'One more',x,88,229,45,colour,roman)
+      text(g,'morning.',x+33,142,238,44,colour,lead)
+    }else{
+      text(g,title,x,116,271,46,colour,lead)
+    }
+    signature(g,id,x,181,143,34,row===3?colour:undefined)
+    return
+  }
+
+  if(row===1||row===2){
+    figure(g,row,id,417,123,row===1?1.14:1.05)
+    signature(g,id,29,24,row===1?129:173,30)
+    serial(g,row,22,72,265,87)
+    text(g,line,30,198,228,17,row===1?b.light:b.accent,mono)
+    g.fillStyle=b.accent
+    if(row===1)for(let i=0;i<8;i++)g.fillRect(246+5*i,181,3,i<4?17:10)
+    else {
+      g.fillRect(29,214,243,1.3)
+      g.fillRect(207,210,1.3,9)
+    }
+    return
+  }
+  if(row===4){
+    figure(g,row,id,125,116,1.15)
+    signature(g,id,292,34,128,29)
+    text(g,'Back in',289,117,236,39,b.light,sans)
+    text(g,'orbit.',289,164,235,39,b.light,sans)
+    text(g,line,293,204,216,14,b.accent,mono)
+    return
+  }
+  if(row===5){
+    figure(g,row,id,433,122,1.19)
+    text(g,title,26,102,256,51,b.light,lead)
+    text(g,line,28,135,245,13,b.accent,mono)
+    signature(g,id,30,182,180,32)
+    return
+  }
+  if(id===4){
+    figure(g,row,id,126,129,.98)
+    signature(g,id,246,27,251,34)
+    text(g,'NEXT',248,121,221,42,b.accent,sans)
+    text(g,'TRANSFER',248,165,283,42,b.light,sans)
+    text(g,line,249,207,239,13,b.light,mono)
+    return
+  }
+  if(id===7){
+    figure(g,row,id,423,126,1.1)
+    signature(g,id,29,30,157,29)
+    text(g,title,28,136,260,43,b.light,sans)
+    g.fillStyle=b.accent
+    g.fillRect(30,164,21,21)
+    text(g,line,66,182,203,16,b.accent,sans)
+    return
+  }
+  // Bathymetric survey, deep field and eclipse campaigns.
+  const east=id===5,x=east?267:29
+  figure(g,row,id,east?103:428,id===6?129:115,id===6?1.38:1.13)
+  signature(g,id,x,25,202,32)
+  text(g,title,x,137,263,45,b.light,id===3?sans:id===5?roman:lead)
+  text(g,line,x,204,252,13,b.accent,mono)
+}
+
+function portrait(g:Brush,row:number) {
+  const id=art[row],b=house(id),[title,line]=editions[row]
+  const fg=row===3?'#542422':b.light
+  const marker=row===3?'#843a30':b.accent
+  const face=id===0?lead:id===5||id===6?roman:sans
+  shade(g,row,240,944,120,132)
+  // The first 336 texels must tell the full story on the short transit
+  // cases. The long return is visible only on a tower.
+  figure(g,row,id,120,158,id===0?.87:.84)
+  signature(g,id,28,21,184,32,row===3?fg:undefined)
+  if(row===1||row===2)serial(g,row,29,261,182,54)
+  else text(g,title,17,302,206,34,fg,face)
   g.save()
-  g.translate(x, y)
-  g.transform(size, 0, -0.45 * size, size, 0, 0)
-  for (let j = 0; j < 3; j++) {
-    g.fillStyle = j === 0 ? ink.warm : ink.white
-    g.fillRect(0.47 + j * 0.63, 0, 0.41, 1)
+  g.translate(120,627)
+  g.rotate(-Math.PI/2)
+  if(id===0){
+    text(g,title,-252,25,504,90,fg,lead)
+    signature(g,id,-250,55,191,43,row===3?fg:undefined)
+  }else{
+    signature(g,id,-254,-66,508,131)
+    g.fillStyle=marker
+    g.fillRect(-250,86,499,2.3)
+    g.fillRect(-250,79,113,7.1)
   }
   g.restore()
+  text(g,line,19,919,202,15,marker,id===0?roman:mono)
 }
 
-function bed(g: Brush, ink: Ink, w: number, h: number, x: number, y: number) {
-  g.fillStyle = ink.dark
-  g.fillRect(0, 0, w, h)
-  const wash = g.createRadialGradient(x, y, 0, x, y, 272)
-  wash.addColorStop(0, ink.cool + '9d')
-  wash.addColorStop(0.61, ink.cool + '38')
-  wash.addColorStop(1, ink.dark + '00')
-  g.fillStyle = wash
-  g.fillRect(0, 0, w, h)
+function clip(g:Brush,w:number,h:number) {
+  g.beginPath()
+  g.rect(0,0,w,h)
+  g.clip()
 }
 
-/** Six 256-texel rows. Each carries a panorama, a quarter-turned tall poster
- * and two shop legends. Eight quiet texels isolate the mip chains. */
-export function* printPosters(theme: PortTheme) {
-  const canvas = document.createElement('canvas')
-  canvas.width = 2048
-  canvas.height = 256
-  const g = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
-  // Raster each row before yielding. Deferred draw calls would otherwise
-  // all execute in the last slice when the full canvas was read.
-  const width = canvas.width,
-    height = canvas.height * commissions.length
-  const data = new Uint8Array(width * height * 4)
-  const ads = campaigns(theme)
-  const small = '600 64px Arial, sans-serif'
-  for (const [i, draw] of commissions.entries()) {
-    const paint = ink(theme, i)
-    const { dark, cool, warm, white } = paint
-    const [title, line, shop, sign] = ads[i]
-    const face = i%3===1 ? 'italic 900 96px Arial, sans-serif' : i%3===2 ? '900 96px Arial Black, sans-serif' : '700 96px Arial, sans-serif'
-    const wide = Math.min(247, 64 + title.length * 28)
+// Canvas is one row tall. Read back after each row to avoid an end-of-
+// loading burst of deferred canvas draws. Leave quiet edges around the
+// glass, its rotated return, both concession plates and the light probes.
+export function* printPosters(theme:PortTheme){
+  const canvas=document.createElement('canvas')
+  const width=canvas.width=posterWidth,height=posterHeight
+  canvas.height=256
+  const g=canvas.getContext('2d',{alpha:false,willReadFrequently:true})!
+  const data=new Uint8Array(width*height*4)
+  for(const [row,id] of art.entries()){
+    const {dark,cool,warm,white}=ink(theme,row)
+    g.fillStyle=dark
+    g.fillRect(0,0,width,256)
     g.save()
-    g.fillStyle = dark
-    g.fillRect(0, 0, canvas.width, 256)
+    g.translate(8,8)
+    clip(g,560,240)
+    panorama(g,row)
+    g.restore()
     g.save()
-    g.translate(8, 8)
-    g.beginPath()
-    g.rect(0, 0, 560, 240)
-    g.clip()
-    bed(g, paint, 560, 240, 424, 120)
-    insignia(g, paint, 34, 32, 13)
-    lettering(g, destination[theme][0], 75, 44, 67, 9.2, cool, small)
+    g.translate(584,248)
+    g.rotate(-Math.PI/2)
+    clip(g,240,944)
+    portrait(g,row)
+    g.restore()
+    signature(g,id,1553,13,477,77)
+    const line=editions[row][1]
+    text(g,line,1557,175,469,52,id===0?white:cool,id===0?roman:sans)
     g.fillStyle=cool
-    g.fillRect(157,39,118,1.8)
+    g.fillRect(1544,210,244,40)
     g.fillStyle=warm
-    for(let j=0;j<=i;j++)g.fillRect(157+7*j,35,3.3,10)
-    g.fillRect(36,166,47,3.7)
-    g.fillStyle=cool
-    g.fillRect(86,167,193,1.7)
-    lettering(g,i%3===2?'LICENSE REQUIRED':'SERVICE CONCESSION',37,218,134,6.1,cool,small)
-    lettering(g, title, 34, 143, wide, i%3===1?68:60, white, face)
-    lettering(g, line, 36, 194, line.length * 10.6, 12.5, warm, small)
-    g.translate(425, 120)
-    draw(g, paint,theme)
-    g.restore()
-
-    g.save()
-    g.translate(584, 248)
-    g.rotate(-Math.PI / 2)
-    g.beginPath()
-    g.rect(0, 0, 240, 944)
-    g.clip()
-    bed(g, paint, 240, 944, 124, 186)
-    g.save()
-    g.translate(120, 191)
-    g.scale(1.19, 1.19)
-    draw(g, paint,theme)
-    g.restore()
-    g.fillStyle=warm
-    for(let j=0;j<=i;j++)g.fillRect(19+j*9,336,4.3,11)
-    g.fillStyle=cool
-    g.fillRect(18,352,199,2.3)
-    insignia(g, paint, 18, 19, 12)
-    lettering(g, destination[theme][0], 144, 30, 73, 9.2, white, small)
-    g.save()
-    g.translate(0, 880)
-    g.rotate(-Math.PI / 2)
-    lettering(g, title, 0, 191, Math.min(516, title.length * 113), 141, white, face)
-    // Two edge rules read as a continuous optical fibre from a distance.
-    g.fillStyle = cool
-    g.fillRect(0, 216, 495, 2.5)
-    g.fillStyle = warm
-    g.fillRect(0, 216, 137, 2.5)
-    g.restore()
-    lettering(g, line, 27, 924, Math.min(186, 11 * line.length), 12, warm, small)
-    g.restore()
-
-    lettering(g, shop, 1548, 80, 478, 62, cool, small)
-    lettering(g, sign, 1548, 177, 478, 50, white, small)
-    g.fillStyle = cool
-    g.fillRect(1544, 210, 244, 40)
-    g.fillStyle = warm
-    g.fillRect(1796, 210, 244, 40)
-    g.restore()
-    data.set(g.getImageData(0, 0, width, canvas.height).data, i * width * canvas.height * 4)
+    g.fillRect(1796,210,244,40)
+    data.set(g.getImageData(0,0,width,256).data,row*width*256*4)
     yield
   }
-  return { width, height, data }
+  return {width,height,data}
 }

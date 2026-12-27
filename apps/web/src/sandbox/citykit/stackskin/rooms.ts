@@ -93,8 +93,16 @@ export function bays(g: Works, theme: PortTheme, level: number, style: number, k
         // landing, painted separately, protects the leading edge.
         t.box(shadow, at(x, y, -0.42 * z), [Math.abs(w * e[0]) + Math.abs(z * n[0]), 2.86,
           Math.abs(w * e[2]) + Math.abs(z * n[2])])
+        const grille = face(x - w * 0.431, x + w * 0.431, y - 1.01, y + 1.01, -z)
+        // Fold the four edges just through the cassette face at 0.92 z.
+        const seat = face(x - w * 0.431, x + w * 0.431, y - 1.01, y + 1.01, -0.91 * z)
+        const out = [Y, e, down, back]
+        for (let i = 0; i < 4; i++) {
+          const j = (i + 1) % 4
+          t.face([grille[i], grille[j], seat[j], seat[i]], i === 0 ? sill : shadow, out[i])
+        }
         g.sheet(cold ? tile.equipment : dry ? tile.vent : tile.rib,
-          cold ? 0x758186 : dry ? 0x927866 : 0x777e75, face(x - w * 0.431, x + w * 0.431, y - 1.01, y + 1.01, -z), n)
+          cold ? 0x758186 : dry ? 0x927866 : 0x777e75, grille, n)
         if (level === 2) t.beam(sill, at(x - w * 0.504, y + 1.373, -z * 0.97),
           at(x + w * 0.504, y + 1.373, -z * 0.97), 0.12, z * 1.13)
       }

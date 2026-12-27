@@ -59,6 +59,10 @@ export class Streets {
   private ox=0
   private oy=0
   private oz=0
+  private xx=1
+  private xz=0
+  private zx=0
+  private zz=1
   private turn=new Float64Array(16)
   private last={x:Infinity,y:Infinity,z:Infinity}
   private tick=0
@@ -137,11 +141,17 @@ export class Streets {
     this.ox=world[12]
     this.oy=world[13]
     this.oz=world[14]
+    // On an adjoining chart the port is yawed as well as translated.
+    // Cache both horizontal world columns once for every culling test.
+    const rotated=this.xx!==world[0]||this.xz!==world[2]||
+      this.zx!==world[8]||this.zz!==world[10]
+    this.xx=world[0];this.xz=world[2]
+    this.zx=world[8];this.zz=world[10]
     camera.getViewMatrix()
     camera.getProjectionMatrix()
     const clip=camera.getTransformationMatrix()
     const m=clip.m
-    let change=Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)>6
+    let change=rotated||Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)>6
     // Translation is tracked above, leaving camera angle and field of view.
     for(let i=0;i<12;i++)if(Math.abs(m[i]-this.turn[i])>.032)change=true
     this.changed=this.refresh||change
@@ -168,7 +178,8 @@ export class Streets {
   }
   visible(x:number,y:number,z:number,radius:number){
     if(!this.planes)return true
-    const a=x+this.ox,c=z+this.oz,b=y+this.oy-fall(Math.hypot(a,c))
+    const a=x*this.xx+z*this.zx+this.ox,c=x*this.xz+z*this.zz+this.oz
+    const b=y+this.oy-fall(Math.hypot(a,c))
     const margin=radius+35+.055*Math.hypot(x-this.last.x,y-this.last.y,z-this.last.z)
     for(const plane of this.planes){
       const n=plane.normal

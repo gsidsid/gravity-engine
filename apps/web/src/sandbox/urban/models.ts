@@ -1,3 +1,7 @@
+import { showroom } from '../citykit/showrooms'
+import { hallFor } from '../citykit/showrooms/survey'
+import { construction } from '../citykit/buildsites/index'
+import { isConstruction } from '../citykit/buildsites/survey'
 import { cityRelay } from '../citykit/stackskin/relay'
 import { buildingWorks } from '../citykit/fabric/surfaces'
 import { tenants, fitOut } from '../citykit/tenants/leases'
@@ -26,10 +30,13 @@ import commissions from './commissions.json' with {type:'json'}
  * house. It cannot make a new one by stretching glass, stairs or a door. */
 export function addressModel(works:Works,theme:PortTheme,f:number,k:number,lod:number){
   const g=buildingWorks(works,theme)
+  const hall=hallFor(f,k)
+  if(hall&&f!==14)return showroom(g,theme,hall,lod)
+  if(isConstruction(f,k))return construction(g,theme,f,lod)
   const lease=tenants[f]
   if (!lease) {
     issue(g,theme,f,k,lod)
-    if (f === 5 || f === 6 || (f >= 9 && f <= 13) || f === 15 || (f >= 68 && f <= 75))
+    if (f === 5 || f === 6 || (f >= 9 && f <= 13) || f === 15 || (f >= 52 && f <= 75))
       cityRelay(g,theme,f,k,lod)
     return
   }

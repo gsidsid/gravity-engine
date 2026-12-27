@@ -306,7 +306,8 @@ const plans: Record<number, Pad[]> = {
   94: [
     // Coda
     [-19, -10, 40, 4, 3, 0],
-    [9.3, -10, 40, 3.5, 1.96, 3],
+    // Keep the east service margin inboard of the 667 mm ice gutter.
+    [9.1, -10, 40, 3.5, 1.96, 3],
   ],
   95: [
     // Rill Baths

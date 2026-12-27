@@ -66,7 +66,9 @@ export function arcadeFloor(
     loft = 5.113,
     top = h - 1.728
   const s = (variant === 1 ? -1 : 1) * (i % 2 ? -1 : 1)
-  const x = s * (0.807 + i * 0.247),
+  // Alternate the stair cheek. The upper rooms remain on axis and
+  // each bearing retreats 1.734 metres on both ends of the building.
+  const x = 0,
     w = 2 * u - 7.058 - 3.468 * i
   const span = (top - loft - 0.755) / (2 + variant)
   const y = loft + 0.755 + span * i,

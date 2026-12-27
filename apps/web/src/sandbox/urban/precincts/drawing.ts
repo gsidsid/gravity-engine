@@ -61,6 +61,8 @@ export function drawing(g: Works, theme: PortTheme, id: number, lod: number) {
     t,
     p,
     id,
+    theme,
+    lod,
     u,
     v,
     h,
@@ -82,41 +84,3 @@ export function drawing(g: Works, theme: PortTheme, id: number, lod: number) {
 }
 export type Drawing = ReturnType<typeof drawing>
 export type Use = 'homes' | 'exchange' | 'pier' | 'atrium' | 'park' | 'vault' | 'span' | 'atelier'
-
-// A transverse section, from the outside edge to the court. The back of
-// the same section can turn in plan and rise to a different ridge height.
-export type Section = [
-  x: number,
-  front: number,
-  back: number,
-  height: number,
-  foot?: number,
-  backX?: number,
-  ridge?: number,
-]
-export const base = ([x, z, b, , lo = 0, bx = x]: Section, w: number): V => [
-  x + w * (bx - x),
-  lo,
-  z + w * (b - z),
-]
-export const roof = ([x, z, b, h, , bx = x, k = h]: Section, w: number): V => [
-  x + w * (bx - x),
-  h + w * (k - h),
-  z + w * (b - z),
-]
-export function bend(
-  x: number,
-  z: number,
-  rx: number,
-  rz: number,
-  dx: number,
-  dz: number,
-  points: [angle: number, top: number, foot?: number, ridge?: number][],
-): Section[] {
-  return points.map(([a, h, y, r]) => {
-    const q = (a * Math.PI) / 180,
-      c = Math.cos(q),
-      s = Math.sin(q)
-    return [x + rx * c, z + rz * s, z + (rz - dz) * s, h, y, x + (rx - dx) * c, r]
-  })
-}

@@ -1,3 +1,4 @@
+import { occupied } from '../../citykit/stackskin/rooms'
 import { coping } from './eaves'
 import { tile } from '../../port/kit'
 import { type Coating, type V, Y } from '../../vessel/geometry'
@@ -16,8 +17,7 @@ const sheets: Record<Skin, number> = {
   office: tile.offices,
 }
 
-// X on the drawing runs along the lower sill in metres. Both ends of a
-// tilted panel share one cut plane even when the top rail is shorter.
+// The lower and upper rails share the same endpoints in plan.
 function facade(b: Site, skin: Skin, a: V, d: V, c: V, e: V, index: number) {
   const { g, p, t, mid, fine, shade, slab, woodwork, light } = b
   const dx = d[0] - a[0],
@@ -39,9 +39,13 @@ function facade(b: Site, skin: Skin, a: V, d: V, c: V, e: V, index: number) {
   const cover = home ? slab : link ? p.frame : plant ? p.rib : fly ? b.ink : mill ? p.flank : p.shell
   const belt = home ? b.ink : link ? nickel : fly ? p.dark : mill ? p.trim : plant ? shade : p.frame
   const key = sheets[skin]
+  const room = home || publicRoom
+    ? occupied(g, b.ice ? 'ice' : b.dry ? 'badlands' : 'alpine', fine ? 2 : mid ? 1 : 0,
+        b.id, skin === 'hotel' ? 'hotel' : home ? 'housing' : 'office')
+    : g
   if (!mid) {
     if (index === 4 || w < 4.5) t.face([e, c, d, a], cover, out)
-    else g.sheet(key, 0xd3d4ca, [e, c, d, a], out)
+    else room.sheet(key, 0xd3d4ca, [e, c, d, a], out)
     return
   }
   const at = (x: number, y: number, distance = 0): V => {
@@ -121,7 +125,7 @@ function facade(b: Site, skin: Skin, a: V, d: V, c: V, e: V, index: number) {
   jamb(p.rib, r, low, high, z, 0, inward)
   ledge(b.floor, l, r, low, z, 0, Y)
   ledge(shade, l, r, high, z, 0, down)
-  g.sheet(key, plant || mill ? 0xbab6aa : 0xe3e1da, panel(l, r, low, high, z), out)
+  room.sheet(key, plant || mill ? 0xbab6aa : 0xe3e1da, panel(l, r, low, high, z), out)
   const L = r - l,
     H = high - low
   const count = Math.max(1, Math.round(H / (home ? 3.58 : plant ? 5.19 : 4.07)))
@@ -218,36 +222,45 @@ function facade(b: Site, skin: Skin, a: V, d: V, c: V, e: V, index: number) {
   }
 }
 
+
+// These covered walks span a low wing. Transfer legs stand just outside
+// the planters, drying racks and public seats on its deck. The two end-
+// supported trusses at Treadle and Weir span between full height cores.
+const piers: Record<number, [number, number, number[]]> = {
+  5: [19, 13.33, [-22, -3, 16]],
+  6: [19, 14.97, [-14, 16]],
+  7: [15, 12, [25.5]],
+  10: [22, 9.32, [-22.9, -6.6]],
+  11: [21, 16, [-30, -8, 24]],
+}
+
 export function wing(b: Site, m: Course) {
-  const [skin, x, r, z, f, start, top, cut, shift = 0, dz = 0, scale = 1] = m
+  const [skin, x, r, z, f, start, top, cut] = m
   const lo = start || b.base
-  const pts: V[] =
-    cut > 0
-      ? [
-          [x + cut, lo, f],
-          [r, lo, f],
-          [r, lo, z],
-          [x, lo, z],
-          [x, lo, f - cut],
-        ]
-      : [
-          [x, lo, f],
-          [r + cut, lo, f],
-          [r, lo, f + cut],
-          [r, lo, z],
-          [x, lo, z],
-        ]
-  const cap: V[] = pts.map(([a, , d]) => [
-    a * scale + (x + r) * 0.5 * (1 - scale) + shift,
-    top,
-    d * scale + (f + z) * 0.5 * (1 - scale) + dz,
-  ])
+  const pts: V[] = [
+    [x + cut, lo, f], [r - cut, lo, f], [r, lo, f - cut], [r, lo, z + cut],
+    [r - cut, lo, z], [x + cut, lo, z], [x, lo, z + cut], [x, lo, f - cut],
+  ]
+  const cap: V[] = pts.map(([a, , d]) => [a, top, d])
   const { t } = b
   coping(b, m, cap)
-  if (start) t.face(pts, b.shade, down)
-  for (let j = 0; j < 5; j++) {
-    const k = (j + 1) % 5
-    const diagonal = cut > 0 ? 4 : 1
-    facade(b, skin, pts[j], pts[k], cap[k], cap[j], j === diagonal ? 4 : j === 4 ? 1 : j)
+  // An upper room can straddle the joint between two lower roofs. Close
+  // the soffit there and beneath walks, omitting buried faces on full seats.
+  if (start && !b.plan.courses.some(([, l, h, back, front, , y]) =>
+    y === lo && l <= x && h >= r && back <= z && front >= f))
+    t.face(pts, b.shade, down)
+  if (skin === 'link' && piers[b.id]) {
+    const [seat, at, legs] = piers[b.id]
+    for (const centre of legs) {
+      b.box(b.p.frame, centre, (seat + lo) / 2, at, 1.261, lo - seat, 1.189, 0.141)
+      if (!b.mid) continue
+      b.box(b.slab, centre, seat + 0.289, at, 1.831, 0.588, 1.594, 0.21)
+      b.box(b.p.flank, centre, lo - 0.307, at, 2.64, 0.633, 1.573, 0.136)
+      if (b.fine) b.box(b.woodwork, centre, (seat + lo) / 2, at + 0.6, 0.632, lo - seat - 0.72, 0.124)
+    }
+  }
+  for (let j = 0; j < pts.length; j++) {
+    const k = (j + 1) % pts.length
+    facade(b, skin, pts[j], pts[k], cap[k], cap[j], j % 2 ? 4 : j / 2)
   }
 }

@@ -1,7 +1,7 @@
 import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
 import type { V } from '../vessel/geometry'
-import { tenants, type Business } from './estates/tenants'
+import { flankBays } from './promenade/openings'
 import { district, jamb, room, reveal } from './estates/returns'
 import { fascia, stoop } from './estates/directory'
 import { arcade } from './estates/arcade'
@@ -29,18 +29,7 @@ export function flank(
     faces = g.faces.length,
     rings = t.rounds.length
   const d = district(g, theme, lod, h, side)
-  const [role, words, other, inner] = tenants[name][side > 0 ? 1 : 0]
-  const third = span > 37.6
-  const stone = role === 'gallery' || role === 'steps' || role === 'hall'
-  const pier = stone ? 1.352 : role === 'dock' ? 1.241 : 0.948
-  const end = stone ? 1.826 : 1.386
-  const length = span - 2 * end - (third ? 2 : 1) * pier
-  const first = length * (third ? (stone ? 0.437 : 0.411) : stone ? 0.588 : 0.562)
-  const small = third ? length * (role === 'market' ? 0.287 : 0.266) : 0
-  const runs: [Business, number, string][] = [[role, first, words]]
-  if (third) runs.push([inner, small, ''])
-  runs.push([other, length - first - small, ''])
-  if (side > 0) runs.reverse()
+  const { pier, end, runs, words } = flankBays(name, side, span)
   let x = -0.5 * span
   jamb(d, x, x + end, true)
   x += end
@@ -49,7 +38,7 @@ export function flank(
       jamb(d, x, x + pier, false)
       x += pier
     }
-    const b = room(d, x, x + w, use, label, i === 0 ? 1 : -1)
+    const b = room(d, x, x + w, use, label, i === 0 ? 1 : -1, words)
     reveal(b)
     fascia(b)
     if (b.stair) stoop(b)

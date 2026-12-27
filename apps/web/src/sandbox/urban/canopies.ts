@@ -1,3 +1,4 @@
+import { shelterSigns } from '../citykit/tenants/streets'
 import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
 import { label, legend } from '../port/legends'
@@ -885,4 +886,5 @@ export function canopy(g: Works, theme: PortTheme, type: number, lod: number) {
       exchange(b)
       break
   }
+  shelterSigns(g, theme, type, lod)
 }

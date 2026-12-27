@@ -1,4 +1,4 @@
-import { bays } from '../../citykit/stackskin/rooms'
+import { bays as glazedBays } from '../../citykit/stackskin/rooms'
 import { tile } from '../../port/kit'
 import { type V, type Coating, add, mul, Y } from '../../vessel/geometry'
 import {
@@ -55,7 +55,7 @@ function reveals(b: District, use: Use, q: Pane, n: V, main: boolean) {
   const id = schedule[use]
   const paint = (field: Pane, hue: number) => {
     if (use === 'home' || use === 'glass') {
-      bays(g, b.theme, b.lod, b.id, use === 'home' ? 'housing' : 'office', id, hue, field, n)
+      glazedBays(g, b.theme, b.lod, b.id, use === 'home' ? 'housing' : 'office', id, hue, field, n)
     } else g.sheet(id, hue, field, n)
   }
   if (w < 4.19 || h < 3.72 || (!main && docked)) {

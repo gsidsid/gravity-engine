@@ -3,8 +3,22 @@
 import type { PortTheme } from '../berths/reserve'
 import { tile,type Works } from '../port/kit'
 import { metal } from '../port/metalwork'
-import { X,Y,Z,type V } from '../vessel/geometry'
+import { X,Y,Z,type Coating,type V } from '../vessel/geometry'
 import {stock} from './terminal/profiles'
+
+// Fold the four edges of a flush panel back into its substrate. The face
+// stays at the surveyed elevation, including on the two transit approaches.
+export function reveal(g:Works,metal:Coating,[x,y,z]:V,w:number,h:number,depth:number,sign=1){
+  const ring=(r:number):V[]=>[
+    [x-w/2,y+h/2,r],[x+w/2,y+h/2,r],[x+w/2,y-h/2,r],[x-w/2,y-h/2,r],
+  ]
+  const front=ring(z),seat=ring(z-sign*depth)
+  const normals:V[]=[Y,X,[0,-1,0],[-1,0,0]]
+  for(let i=0;i<4;i++){
+    const j=(i+1)%4
+    g.g.face([front[i],front[j],seat[j],seat[i]],metal,normals[i])
+  }
+}
 
 export function transfer(g:Works,theme:PortTheme,u:number,v:number,lod:number){
   const p=stock[theme],s=g.g
@@ -16,6 +30,9 @@ export function transfer(g:Works,theme:PortTheme,u:number,v:number,lod:number){
     s.loft(p.rib,[[-22,b,a,1.1],[-19,b-.36,a-.3,1.1],[-10,b-.8,a-1.1,1.6],[-5.36,b+1.34,a+2.8,1.2]],[x,0,z],up)
     const face=(dx:number,y:number,r:number):V=>[x+dx,y,z+sz*(b+r)]
     g.sheet(tile.transit,0xffffff,[face(-a+2,-8,.9),face(a-2,-8,.9),face(a-2,-18,.9),face(-a+2,-18,.9)],[0,0,sz])
+    // The narrowest pier section is at y=-10. Continue the liners
+    // past its corner chamfers, including on the distant structure.
+    reveal(g,p.dark,face(0,-13,.9),2*a-4,10,2.44,sz)
     if(!lod)continue
     s.box(p.dark,face(0,-18.3,.07),[2*a-2,.68,2.7],.18)
     for(const y of [-17.75,-8.1])s.beam(p.flank,face(1.5-a,y,1.01),face(a-1.5,y,1.01),.24,.35,.064)
@@ -32,10 +49,10 @@ export function transfer(g:Works,theme:PortTheme,u:number,v:number,lod:number){
       s.beam(p.flank,face(dx,-17.85,1),face(dx,-8.12,1),.17,.29,.023)
     }
     for(const dx of [a-3.5,4-a]){
-      const port=face(dx,-20.27,.15)
-      s.box(p.frame,port,[2.8,3.46,1.1],.2)
+      const port=face(dx,-20.26,.15)
+      s.box(p.frame,port,[2.8,3.44,1.1],.2)
       s.box(p.dark,face(dx,-20.54,.75),[2.17,2.95,.2],.054)
-      s.box(p.light,face(dx,-18.84,.773),[2.36,.1,.115],.015)
+      s.box(p.light,face(dx,-18.84,.75),[2.36,.1,.16],.015)
       for(const i of [-1,1])s.box(p.glass,face(dx+i*.52,-20.22,.88),[.93,1.81,.072],.021)
     }
   }

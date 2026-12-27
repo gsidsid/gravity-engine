@@ -1,4 +1,7 @@
 import { secondary, rafter } from './lanterns'
+import { facet, ridge } from './monitors'
+import { entrance, race } from './galleries'
+import { housing, kiln, recovery, filters, collar } from './services'
 import { metal } from '../../port/metalwork'
 import { tile } from '../../port/kit'
 import { type V, X, Y, Z } from '../../vessel/geometry'
@@ -8,25 +11,15 @@ import { type Site, face, deck, wall, left, sides, rear, bronze, green, nickel }
 // terraces and sawtooth workshops. Fractions of depth and total rise.
 const profiles: Record<string, number[][]> = {
   light: [
-    [-1, 0.27],
-    [-0.83, 0.58],
-    [-0.18, 1],
-    [0.81, 0.71],
-    [1, 0.33],
+    [-1, 0.66], [-0.84, 0.66], [-0.66, 1],
+    [0.66, 1], [0.84, 0.66], [1, 0.66],
   ],
   barn: [
-    [-1, 0.13],
-    [-0.91, 0.51],
-    [-0.54, 0.877],
-    [-0.179, 1],
-    [0.213, 0.94],
-    [0.678, 0.663],
-    [1, 0.158],
+    [-1, 0.47], [-0.68, 0.47], [-0.6, 0.91], [-0.5, 1],
+    [0.5, 1], [0.6, 0.91], [0.68, 0.47], [1, 0.47],
   ],
   terrace: [
-    [-1, 0.85],
-    [0.478, 1],
-    [1, 0.743],
+    [-1, 0.82], [-0.858, 1], [0.858, 1], [1, 0.82],
   ],
   saw: [
     [-1, 0.51],
@@ -54,32 +47,38 @@ function folded(
     barn = section === profiles.barn
   const at = (s: number, k: number): V => [
     s,
-    y + section[k][1] * (h - y - (mid ? 0.148 : 0)),
+    y + section[k][1] * (h - y - (mid ? 0.556 : 0)),
     z + section[k][0] * v,
   ]
   const head = at(x, section.length - 1),
     foot = at(x, 0)
   t.face(face(c, a, y, foot[1], foot[2]), b.shade, rear)
-  g.sheet(saw ? tile.rib : tile.glazing, 0xe4dfd4, face(a, c, y, head[1], head[2]), Z)
+  const terrace = section === profiles.terrace
+  const axis = x + (b.id === 8 ? -4.21 : 1.97)
+  const door = b.id === 8 ? 1.272 : 0.776
+  const south = (l: number, r: number, low: number) =>
+    g.sheet(saw ? tile.rib : tile.glazing, 0xe4dfd4, face(l, r, low, head[1], head[2]), Z)
+  if (terrace && mid) {
+    south(a, axis - door, y)
+    south(axis + door, c, y)
+    south(axis - door, axis + door, y + 2.27)
+  } else south(a, c, y)
+  if (terrace) entrance(b, axis, door, y, head[2])
+  if (saw) race(b, x, y, head[2], u, head[1])
   for (let k = 1; k < section.length; k++) {
-    const glass = saw
-      ? k % 2 === 0
-      : barn
-        ? k === 3 || k === 4
-        : !b.dry && section !== profiles.terrace
     const high = at(a, k),
       low = at(a, k - 1)
-    if (glass) g.sheet(tile.glazing, 0xece8dc, [low, at(c, k - 1), at(c, k), high], Y)
-    else t.face([low, at(c, k - 1), at(c, k), high], saw && k % 2 ? b.floor : p.rib, Y)
+    facet(b, k, low, high, c)
     for (const s of sides) {
       const d = x + s * u
       const q: V[] = [at(d, k - 1), at(d, k), [d, y, high[2]], [d, y, low[2]]]
-      if (!saw && k > 1 && k < section.length - 1)
+      if (!saw && k > 1 && k < section.length - 1 && low[1] === high[1])
         g.sheet(tile.glazing, 0xe0e4de, q, s < 0 ? left : X)
       else t.face(q, k % 2 ? slab : b.shade, s < 0 ? left : X)
     }
     if (!mid) continue
-    if (k === section.length - 1 || fine || saw) {
+    if (section[k][1] === 1 && section[k - 1][1] !== 1) ridge(b, a, c, high[2], high[1])
+    else if (k === section.length - 1 || fine || saw) {
       t.beam(k % 2 ? ink : nickel, at(a - 0.08, k), at(c + 0.08, k), 0.242, 0.207)
     }
   }
@@ -108,6 +107,7 @@ function folded(
   const m = Math.max(2, Math.ceil(u * 0.58))
   for (let j = 1; j < m; j++) {
     const q = a + (2 * u * j) / m
+    if (terrace && Math.abs(q - axis) < door + 0.25) continue
     b.box(p.frame, q, (head[1] + y) * 0.5, head[2] + 0.048, 0.122, head[1] - y, 0.172)
   }
 }
@@ -216,10 +216,13 @@ function plant(b: Site, x: number, z: number, u: number, v: number, y: number) {
   t.face(wall(x1, y, top, z0, z1), p.flank, X)
   t.face(face(x1, x0, y, top, z0), shade, rear)
   g.sheet(flue ? tile.rib : tile.vent, 0xcec6b3, face(x0, x1, y, top, z1), Z)
-  if (mid) box(ink, x, top - 0.222, z1 + 0.034, u * 2 + 0.115, 0.216, 0.172)
   const n = flue ? 3 : Math.max(2, Math.round(u / 5.9))
   const radius = Math.min(v * 0.74, (u * 0.803) / n),
     step = (u * 1.87) / n
+  housing(b, x, z, u, v, y, top)
+  if (flue) kiln(b, x, z, u, top, h, radius * 0.698, step)
+  else if (fan) filters(b, x, z, u, v, top)
+  else recovery(b, x, z, u, v, top, radius, n, step)
   for (let j = 0; j < n; j++) {
     const a = x + (j - (n - 1) * 0.5) * step
     const H = j === 0 ? h : flue ? h - j * 0.844 : h - 0.361
@@ -276,6 +279,7 @@ function plant(b: Site, x: number, z: number, u: number, v: number, y: number) {
       k,
       [Y, Z, X],
     )
+    collar(b, a, z, top, H, r, k)
     if (!fine) continue
     t.turn(
       ink,

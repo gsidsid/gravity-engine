@@ -1,4 +1,5 @@
 import { elevations, pages, size } from './elevations'
+import { roofIrradiance } from './lamps'
 import type { Works } from '../../port/kit'
 import type { Coating, V } from '../../vessel/geometry'
 
@@ -40,6 +41,7 @@ export function survey(paper:Uint8Array,model:Works,study:Study) {
     }
   }
   const ox=(slot%count)*side,oz=Math.floor(slot/count)*side
+  const light=roofIrradiance(model,study,height,color)
   const reach=(h:number,j:number,run:number)=>Math.min(1,Math.max(0,height[j]-h)/run)
   const clamp=(v:number)=>Math.min(n-1,Math.max(0,v))
   for(let j=0;j<side;j++){
@@ -51,7 +53,8 @@ export function survey(paper:Uint8Array,model:Works,study:Study) {
       if(shade<0){
         paper.fill(0,relief,relief+4)
         // A light well or an empty corner in the simplified silhouette.
-        paper[q]=50;paper[q+1]=55;paper[q+2]=56;paper[q+3]=126
+        paper[q]=50;paper[q+1]=55;paper[q+2]=56;paper[q+3]=0
+        paper[relief+2]=255
         continue
       }
       let sky=0
@@ -65,11 +68,13 @@ export function survey(paper:Uint8Array,model:Works,study:Study) {
       const level=Math.max(0,Math.min(65535,Math.round(h*10)))
       paper[relief]=level>>8
       paper[relief+1]=level&255
-      paper[relief+2]=Math.round(255*Math.min(1,sky/4))
+      paper[relief+2]=Math.round(255*Math.min(1,sky/8))
       const stock=finish[shade/2+1]
       paper[relief+3]=stock===71?255:stock===65||stock===66?155:stock===72?80:0
       for(let ch=0;ch<3;ch++)paper[q+ch]=Math.round(255*shades[shade+ch])
-      paper[q+3]=Math.round(255-12*sky)
+      // The top alpha is reserved for lamps and occupied glass. Shelter
+      // lives on the height page, including through the mip chain.
+      paper[q+3]=Math.round(255*light[p]/(.48+light[p]))
     }
   }
 }

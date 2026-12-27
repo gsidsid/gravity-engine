@@ -1,5 +1,7 @@
 import { core, windows } from '../../headhouses/section'
-import { type V, Z } from '../../vessel/geometry'
+import { type V, X, Z } from '../../vessel/geometry'
+import { corporateFace } from '../../citykit/companies/face'
+import { reveal } from '../plaza'
 import { tile } from '../../port/kit'
 import { facade } from '../../port/fabrication'
 import { metal, milled, press, captive } from '../../port/metalwork'
@@ -21,13 +23,17 @@ const dies:Record<string,P[][]>={
   V:[[[0,9],[2.4,0],[3.6,0],[6,9]]],
   X:[[[0,9],[6,0]],[[0,0],[6,9]]],
 }
-const names=['ORA','AXIS','EON','VENT','VEIL','NARA']
+const names=['ORA','AXIS','EON','VENT','VEIL']
 function left(a:P,b:P):P{
   const dx=b[0]-a[0],dy=b[1]-a[1]
   const q=1/Math.hypot(dx,dy)
   return [-dy*q,dx*q]
 }
 export function letters(b:Site,x:number,y:number,z:number,height:number){
+  if(b.role===5){
+    if(!b.detail)corporateFace(b.g,3,[x,y,z],X,Z,height*6.2,height,b.lod)
+    return
+  }
   const word=names[b.role],scale=height/10
   for(let col=0;col<word.length;col++){
     const ox=x+(col-(word.length-1)/2)*9.8*scale
@@ -52,17 +58,23 @@ export function letters(b:Site,x:number,y:number,z:number,height:number){
   }
 }
 
+function panel(b:Site,id:number,at:V,width:number,h:number,depth:number){
+  facade(b.g,id,at,width,h,'z',1)
+  reveal(b.g,seal,at,width,h,depth)
+}
+
 function vestibule(b:Site,x:number,z:number){
   const {g,cold,paint}=b
   const center:V=[x,2.17,z]
   const px=cold?3.16:3.62
   if(!b.detail){
-    g.g.box(shadow,center,[px*2+.83,4.34,1.66])
+    g.g.box(shadow,[x,2.15,z],[px*2+.83,4.38,1.66])
     for(const s of sides) {
-      facade(g,tile.door,[x+s*px*.5,1.88,z+.872],px-.032,3.74,'z',1)
-      g.g.beam(paint,[x+s*(px+.21),0,z+1.1],[x+s*(px+.21),4.3,z+1.1],.83,.46)
+      panel(b,tile.door,[x+s*px*.5,1.88,z+.872],px-.032,3.74,.046)
+      g.g.beam(paint,[x+s*(px+.21),-.01,z+1.1],[x+s*(px+.21),4.3,z+1.1],.83,.46)
     }
     lumen(b,x,4.013,z+.89,px*1.87,.113)
+    reveal(g,alloy,[x,4.013,z+.89],px*1.87,.113,.064)
     return
   }
   // Returned pressure reveal, split leaves, retained seals and a key panel.
@@ -89,24 +101,26 @@ export function street(b:Site){
   const port=role===1||role===3
   if(!detail) {
     // A continuous western service core, two occupied street wings and
-    // an inset public entrance. Nothing obstructs the approach from +Z.
+    // an inset public entrance. Stagger their footings 10–80 mm into
+    // the 350 mm transfer deck, keeping the approach from +Z level.
     core(g,0,(z-v+3)*.5,[
-      [0,u-6,(z+v-3)*.5,3.8,shadow],
+      [-.08,u-6,(z+v-3)*.5,3.8,shadow],
       [eave-.7,u-6,(z+v-3)*.5,3.8,windows(tile.offices,tile.windows,0,frame)],
     ])
     for(const s of sides){
       const end=s*(u-2.4),start=x+gap*s,w=Math.abs(end-start)/2
       const depth=(v-z+8-s*1.8)*.5
       core(g,(end+start)*.5,z+depth-10.6,[
-        [0,w,depth,2.2,frame],[.71,w,depth,2.2,paint],
+        [-.06,w,depth,2.2,frame],[.71,w,depth,2.2,paint],
         [eave-.55,w,depth,2.2,windows(tile.glazing,tile.glazing,port?tile.offices:tile.glazing,basalt)],
       ])
       const width=gap-6.78
-      facade(g,tile.glazing,[x+s*(gap-width/2-.41),eave*.42,z+.054],width,eave*.71,'z',1)
+      panel(b,tile.glazing,[x+s*(gap-width/2-.41),eave*.42,z+.054],width,eave*.71,.058)
       const px=x+(gap+1.4)*s
-      g.g.box(frame,[px,.93,v-7.5],[3.16,1.86,3.58])
+      g.g.box(frame,[px,.92,v-7.5],[3.16,1.88,3.58])
       g.g.beam(basalt,[px,1.08,v-7.5],[px+2.2*s,eave-.42,v-3.1],2.54,2.56)
       lumen(b,px,1.41,v-5.68,2.29,.36,1,ink)
+      reveal(g,alloy,[px,1.41,v-5.68],2.29,.36,.034)
     }
     // The extremities of this weather lip are the surveyed building line.
     core(g,0,0,[

@@ -3,6 +3,7 @@ import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { Y, cross, sub, unit, tau, type Coating, type V } from '../../vessel/geometry'
 import type { Part } from './motion'
+import { finishedWorks } from '../../citykit/surface'
 
 const black = metal.elastic(0x182328)
 const leather = metal.carbon(0x594235)
@@ -11,7 +12,7 @@ const steel = metal.satin(0xa7a594)
 const shell = metal.ceramic(0xd4c5ab)
 const slate = metal.grit(0x414f59)
 const twill = metal.grit(0x38434b)
-const vest = metal.grit(0x31515c)
+const vest = metal.grit(0x394853)
 const down: V = [0, -1, 0]
 const hands = [-1, 1]
 type Cut = [height: number, width: number, depth: number, forward?: number, lateral?: number]
@@ -283,17 +284,18 @@ function sleeve(g: Works, part: Part, trim: Coating) {
 
 function coat(g: Works, kind: Part, dye: Coating, trim: Coating, cold: boolean) {
   const t = g.g
+  const fitted = kind === 'mantle'
   const flare = kind === 'cape',
     signal = kind === 'signal'
-  const fallen = flare ? -0.154 : kind === 'liner' ? -0.01 : -0.058
-  const waist = kind === 'liner' ? 0.167 : 0.188
+  const fallen = fitted ? -0.137 : flare ? -0.154 : kind === 'liner' ? 0.016 : -0.058
+  const waist = kind === 'liner' || fitted ? 0.157 : 0.188
   const collar = cold || flare ? 0.664 : 0.622
   pattern(
     g,
     dye,
     [
-      [fallen, 0.196 + (flare ? 0.034 : 0), 0.142, -0.008],
-      [fallen + 0.032, 0.205 + (flare ? 0.034 : 0), 0.148, -0.007],
+      [fallen, 0.196 + (flare ? 0.034 : 0), fitted ? 0.185 : 0.142, -0.008],
+      [fallen + 0.032, 0.205 + (flare ? 0.034 : 0), fitted ? 0.188 : 0.148, -0.007],
       [0.078, 0.195, 0.136],
       [0.13, 0.185, 0.124],
       [0.216, waist, 0.118],
@@ -308,6 +310,56 @@ function coat(g: Works, kind: Part, dye: Coating, trim: Coating, cold: boolean) 
     16,
     0.0023,
   )
+  if (fitted) {
+    // A belted double-breasted city coat. The scarf tucks behind a
+    // crossed pair of revers. Back vent and storm yoke sit over the hips.
+    const weave = metal.grit(cold ? 0xbd8a6f : 0x9b654e)
+    pattern(
+      g,
+      weave,
+      [
+        [0.55, 0.121, 0.121],
+        [0.574, 0.154, 0.13],
+        [0.601, 0.145, 0.126],
+        [0.643, 0.114, 0.114],
+      ],
+      14,
+      0.0034,
+    )
+    for (const side of hands) {
+      const a: V = [0.118 * side, 0.579, 0.082],
+        b: V = [0.034 * side, 0.455, 0.151],
+        c: V = [0.107 * side, 0.493, 0.14]
+      t.face([a, b, c], cord, [0, 0, 1])
+      t.beam(weave, a, b, 0.027, 0.027)
+      for (const y of [0.298, 0.362, 0.426])
+        t.pipe(steel, [0.063 * side, y, 0.102], [0.063 * side, y, 0.143], 0.008, 7)
+      t.beam(cord, [0.138 * side, 0.071, 0.11], [0.176 * side, 0.159, 0.066], 0.023, 0.025)
+    }
+    t.beam(cord, [0, fallen + 0.021, -0.194], [0, 0.099, -0.141], 0.019, 0.017)
+    pattern(
+      g,
+      dye,
+      [
+        [0.401, 0.206, 0.054, -0.112],
+        [0.441, 0.211, 0.054, -0.111],
+        [0.529, 0.205, 0.039, -0.093],
+        [0.567, 0.156, 0.029, -0.082],
+      ],
+      12,
+    )
+    pattern(
+      g,
+      leather,
+      [
+        [0.177, 0.181, 0.131],
+        [0.216, 0.176, 0.132],
+      ],
+      14,
+    )
+    t.box(steel, [0.032, 0.193, 0.134], [0.046, 0.033, 0.01])
+    return
+  }
   if (signal || kind === 'anorak') {
     pattern(
       g,
@@ -569,15 +621,387 @@ function face(g: Works, kind: Part, dye: Coating, trim: Coating, cold: boolean) 
   for (const y of [0.056, 0.068, 0.08]) t.box(steel, [0, y, 0.16], [0.046, 0.004, 0.004])
 }
 
-export function garment(g: Works, part: Part, theme: PortTheme) {
+// Everyday tailoring has a narrower ankle and a plain pressed knee. The
+// two cuts meet on the moving joint rather than stretching a single leg.
+function slacks(g: Works, part: Part, cold: boolean) {
+  const fabric = metal.grit(cold ? 0x4e5961 : 0x51453c)
+  if (part === 'slack') {
+    pattern(
+      g,
+      fabric,
+      [
+        [-0.475, 0.06, 0.059],
+        [-0.432, 0.076, 0.081],
+        [-0.399, 0.075, 0.079],
+        [-0.388, 0.08, 0.083],
+        [-0.251, 0.084, 0.088],
+        [-0.132, 0.101, 0.111],
+        [-0.052, 0.095, 0.112],
+        [0.059, 0.08, 0.094],
+      ],
+      10,
+      0.0016,
+    )
+    g.g.beam(cord, [0, -0.376, 0.084], [0, -0.135, 0.11], 0.008, 0.006)
+  } else {
+    pattern(
+      g,
+      fabric,
+      [
+        [-0.399, 0.075, 0.077],
+        [-0.364, 0.073, 0.078],
+        [-0.351, 0.078, 0.081],
+        [-0.32, 0.069, 0.072],
+        [-0.205, 0.074, 0.084, -0.012],
+        [-0.129, 0.078, 0.088, -0.011],
+        [-0.041, 0.07, 0.072],
+        [0.039, 0.059, 0.063],
+      ],
+      10,
+      0.0021,
+    )
+    pattern(
+      g,
+      cord,
+      [
+        [-0.393, 0.076, 0.078],
+        [-0.374, 0.076, 0.08],
+      ],
+      10,
+    )
+  }
+}
+
+// One cut is close-fitting ribbed wool, the other a roomy leather work
+// sleeve with an overglove and reinforced knuckles.
+function outer(g: Works, part: Part, ice: boolean) {
+  const work = part === 'oilskin' || part === 'gauntlet'
+  const dye = metal.grit(work ? (ice ? 0x9e5837 : 0x865439) : ice ? 0xbcb9ae : 0x716d61)
+  if (part === 'linen' || part === 'oilskin') {
+    const r = work ? 0.084 : 0.072
+    pattern(
+      g,
+      dye,
+      [
+        [-0.35, 0.043, 0.047],
+        [-0.309, 0.062, 0.064],
+        [-0.29, 0.062, 0.064],
+        [-0.213, r - 0.01, r - 0.011],
+        [-0.146, r - 0.005, r + 0.004],
+        [-0.073, r, r + 0.003],
+        [-0.006, r + 0.002, r + 0.009],
+        [0.037, r - 0.015, r - 0.017],
+        [0.067, 0.021, 0.027],
+      ],
+      10,
+      0.0023,
+    )
+    if (work) {
+      pattern(
+        g,
+        cord,
+        [
+          [-0.161, 0.083, 0.09],
+          [-0.096, 0.09, 0.094],
+          [-0.081, 0.088, 0.09],
+        ],
+        10,
+      )
+      pattern(
+        g,
+        shell,
+        [
+          [-0.119, 0.092, 0.096],
+          [-0.106, 0.092, 0.096],
+        ],
+        10,
+      )
+    } else
+      pattern(
+        g,
+        dye,
+        [
+          [-0.32, 0.064, 0.067],
+          [-0.298, 0.068, 0.069],
+          [-0.269, 0.065, 0.066],
+        ],
+        10,
+        0.001,
+      )
+    return
+  }
+  pattern(
+    g,
+    dye,
+    [
+      [-0.246, 0.042, 0.043],
+      [-0.21, 0.055, 0.056],
+      [-0.149, 0.056, 0.062],
+      [-0.09, 0.065, 0.066],
+      [-0.051, 0.067, 0.068],
+      [0.013, 0.061, 0.06],
+      [0.042, 0.037, 0.039],
+    ],
+    10,
+    0.0023,
+  )
+  pattern(
+    g,
+    work ? leather : cord,
+    [
+      [-0.268, 0.036, 0.035],
+      [-0.246, 0.049, 0.052],
+      [-0.217, 0.056, 0.058],
+      [-0.201, 0.057, 0.061],
+    ],
+    10,
+  )
+  const glove = work ? black : leather
+  pattern(
+    g,
+    glove,
+    [
+      [-0.389, 0.017, 0.022, -0.011],
+      [-0.364, 0.031, 0.042, -0.009],
+      [-0.32, 0.035, 0.051],
+      [-0.293, 0.034, 0.044],
+      [-0.254, 0.028, 0.033],
+    ],
+    9,
+  )
+  pattern(
+    g,
+    glove,
+    [
+      [-0.345, 0.013, 0.016, 0.039],
+      [-0.313, 0.016, 0.022, 0.048],
+      [-0.302, 0.013, 0.017, 0.039],
+    ],
+    7,
+  )
+  if (work)
+    for (const side of hands) g.g.box(cord, [side * 0.033, -0.324, -0.007], [0.009, 0.056, 0.055])
+  else
+    pattern(
+      g,
+      steel,
+      [
+        [-0.231, 0.055, 0.057],
+        [-0.224, 0.056, 0.06],
+      ],
+      10,
+    )
+}
+
+function civilian(g: Works, part: Part, dust: boolean) {
+  const t = g.g
+  const knot = part === 'knot',
+    cap = part === 'cap'
+  const skin = metal.grit(knot ? 0x965c41 : cap ? 0xb57854 : 0xc58d6d)
+  const shadow = metal.grit(knot ? 0x643729 : cap ? 0x774536 : 0x925440)
+  const hair = metal.grit(knot ? 0x211a18 : cap ? 0x47372b : 0x60422d)
+  // Offset the jaw, temples, cheekbones and throat separately.
+  pattern(
+    g,
+    skin,
+    [
+      [-0.037, 0.051, 0.053],
+      [0.038, 0.056, 0.056],
+      [0.069, 0.059, 0.051],
+    ],
+    10,
+  )
+  pattern(
+    g,
+    skin,
+    [
+      [0.014, 0.039, 0.039, 0.052],
+      [0.027, 0.059, 0.064, 0.036],
+      [0.071, 0.074, 0.082, 0.021],
+      [0.103, 0.081, 0.098, 0.009],
+      [0.133, 0.081, 0.094, 0.005],
+      [0.178, 0.083, 0.102, 0.003],
+      [0.216, 0.072, 0.078],
+      [0.236, 0.044, 0.052],
+    ],
+    14,
+  )
+  for (const side of hands) {
+    const x = side * 0.081
+    pattern(
+      g,
+      skin,
+      [
+        [0.075, 0.007, 0.012, -0.008, x],
+        [0.096, 0.012, 0.019, -0.004, x],
+        [0.126, 0.012, 0.016, -0.008, x],
+        [0.139, 0.007, 0.011, -0.013, x],
+      ],
+      7,
+    )
+    t.beam(hair, [side * 0.016, 0.145, 0.106], [side * 0.052, 0.141, 0.085], 0.007, 0.009)
+  }
+  // Bridge, philtrum and the two planes of the lower lip.
+  pattern(
+    g,
+    skin,
+    [
+      [0.084, 0.01, 0.01, 0.107],
+      [0.093, 0.017, 0.017, 0.113],
+      [0.132, 0.009, 0.009, 0.097],
+    ],
+    8,
+  )
+  t.beam(shadow, [-0.016, 0.061, 0.104], [0.016, 0.061, 0.104], 0.005, 0.006)
+  t.beam(skin, [-0.012, 0.057, 0.104], [0.012, 0.057, 0.104], 0.004, 0.005)
+  const lens = metal.glass(dust ? 0x4b3325 : 0x283e40)
+  if (dust || cap) {
+    for (const side of hands) {
+      t.beam(black, [side * 0.013, 0.123, 0.119], [side * 0.063, 0.12, 0.086], 0.042, 0.017)
+      t.beam(lens, [side * 0.014, 0.123, 0.123], [side * 0.061, 0.12, 0.092], 0.036, 0.016)
+      t.beam(black, [side * 0.061, 0.12, 0.085], [side * 0.085, 0.127, -0.003], 0.007, 0.009)
+    }
+    t.box(black, [0, 0.127, 0.117], [0.031, 0.009, 0.006])
+  } else
+    for (const side of hands) {
+      t.beam(shadow, [side * 0.017, 0.126, 0.102], [side * 0.051, 0.123, 0.081], 0.012, 0.007)
+      t.beam(black, [side * 0.022, 0.123, 0.103], [side * 0.047, 0.122, 0.086], 0.005, 0.006)
+    }
+  // Sweep the occipital mass below the crown, leaving the forehead clear.
+  pattern(
+    g,
+    hair,
+    [
+      [0.072, 0.046, 0.032, -0.062],
+      [0.134, 0.083, 0.073, -0.033],
+      [0.177, 0.091, 0.096, -0.015],
+      [0.212, 0.084, 0.102, -0.008],
+      [0.244, 0.064, 0.077, -0.008],
+      [0.257, 0.024, 0.043, -0.013],
+    ],
+    14,
+    0.0025,
+  )
+  if (knot) {
+    pattern(
+      g,
+      hair,
+      [
+        [0.154, 0.047, 0.051, -0.102],
+        [0.204, 0.063, 0.063, -0.117],
+        [0.243, 0.058, 0.061, -0.116],
+        [0.268, 0.036, 0.044, -0.107],
+      ],
+      12,
+      0.0034,
+    )
+    pattern(
+      g,
+      leather,
+      [
+        [0.216, 0.066, 0.067, -0.118],
+        [0.226, 0.064, 0.066, -0.117],
+      ],
+      12,
+    )
+    for (const s of hands)
+      t.pipe(steel, [s * 0.082, 0.085, -0.008], [s * 0.094, 0.085, -0.008], 0.009, 7)
+  } else if (cap) {
+    const cotton = metal.grit(dust ? 0xb78b56 : 0x773927)
+    pattern(
+      g,
+      cotton,
+      [
+        [0.157, 0.094, 0.11],
+        [0.193, 0.096, 0.114],
+        [0.241, 0.073, 0.083],
+        [0.263, 0.032, 0.034],
+      ],
+      14,
+      0.0018,
+    )
+    pattern(
+      g,
+      cord,
+      [
+        [0.157, 0.089, 0.073, 0.078],
+        [0.167, 0.092, 0.078, 0.078],
+      ],
+      12,
+    )
+    t.box(shell, [0, 0.197, 0.111], [0.029, 0.027, 0.009])
+  } else {
+    pattern(
+      g,
+      hair,
+      [
+        [0.166, 0.061, 0.03, 0.068, -0.012],
+        [0.209, 0.094, 0.075, 0.033, -0.015],
+        [0.242, 0.077, 0.083, 0.026, -0.014],
+        [0.262, 0.048, 0.057, 0.037, -0.024],
+      ],
+      11,
+      0.003,
+    )
+    for (const s of hands)
+      t.beam(hair, [s * 0.076, 0.136, 0.026], [s * 0.084, 0.19, 0.032], 0.015, 0.021)
+  }
+}
+
+export function garment(works: Works, part: Part, theme: PortTheme) {
+  // The same metre-scale equipment finish used for street hardware keeps
+  // architectural panel seams off clothing, leather and small accessories.
+  const g = finishedWorks(works, theme, 'pedestrian-' + part)
   const cold = theme === 'ice',
     hot = theme === 'badlands'
   const trim = metal.enamel(cold ? 0xe68835 : hot ? 0x57978f : 0xc29547)
   switch (part) {
+    case 'slack':
+    case 'gaiter':
+      return slacks(g, part, cold)
+    case 'wrist':
+    case 'linen':
+    case 'oilskin':
+    case 'gauntlet':
+      return outer(g, part, cold)
     case 'boot':
     case 'calf':
     case 'trouser':
       return legs(g, part)
+    case 'flask': {
+      pattern(
+        g,
+        steel,
+        [
+          [-0.089, 0.032, 0.032, 0.042],
+          [-0.082, 0.038, 0.038, 0.042],
+          [0.069, 0.045, 0.045, 0.042],
+          [0.078, 0.043, 0.043, 0.042],
+        ],
+        10,
+      )
+      pattern(
+        g,
+        trim,
+        [
+          [-0.06, 0.041, 0.041, 0.042],
+          [0.038, 0.046, 0.046, 0.042],
+        ],
+        10,
+      )
+      pattern(
+        g,
+        black,
+        [
+          [0.074, 0.048, 0.048, 0.042],
+          [0.092, 0.048, 0.048, 0.042],
+          [0.103, 0.034, 0.034, 0.042],
+        ],
+        10,
+      )
+      g.g.box(shell, [0, 0.104, 0.07], [0.024, 0.013, 0.014])
+      return
+    }
     case 'tote': {
       const t = g.g
       // The handle meets the palm. It hangs vertically as the elbow
@@ -587,18 +1011,41 @@ export function garment(g: Works, part: Part, theme: PortTheme) {
         t.beam(leather, [0.035, -0.169, a * 0.096], [0, -0.006, a * 0.045], 0.018, 0.022)
       }
       t.box(leather, [0, 0, 0], [0.028, 0.024, 0.111])
-      t.loft(
-        metal.grit(hot ? 0x9e6c46 : cold ? 0xb4ae91 : 0x9f764c),
+      const canvas = metal.grit(hot ? 0x775446 : cold ? 0x847d67 : 0x50655b)
+      pattern(
+        g,
+        canvas,
         [
-          [-0.091, 0.108, 0.119, 0.014],
-          [-0.075, 0.128, 0.15, 0.022],
-          [0.064, 0.122, 0.146, 0.021],
-          [0.075, 0.105, 0.114, 0.012],
+          [-0.38, 0.053, 0.13],
+          [-0.361, 0.071, 0.163],
+          [-0.318, 0.083, 0.157],
+          [-0.238, 0.076, 0.16],
+          [-0.186, 0.058, 0.145],
+          [-0.159, 0.044, 0.143],
         ],
-        [0, -0.266, 0],
+        12,
+        0.004,
       )
-      t.box(black, [-0.003, -0.388, 0], [0.157, 0.043, 0.291], 0.014)
-      t.box(trim, [-0.089, -0.255, 0], [0.012, 0.174, 0.056])
+      pattern(
+        g,
+        cord,
+        [
+          [-0.391, 0.048, 0.126],
+          [-0.374, 0.074, 0.151],
+          [-0.349, 0.078, 0.159],
+        ],
+        12,
+      )
+      pattern(
+        g,
+        leather,
+        [
+          [-0.18, 0.062, 0.151],
+          [-0.16, 0.052, 0.149],
+        ],
+        12,
+      )
+      for (const s of hands) t.box(trim, [0.072 * s, -0.266, 0.046], [0.012, 0.048, 0.064])
       return
     }
     case 'case':
@@ -607,41 +1054,51 @@ export function garment(g: Works, part: Part, theme: PortTheme) {
     case 'cuff':
     case 'upper':
       return sleeve(g, part, trim)
-    case 'mask':
-    case 'cowl':
+    case 'sweep':
+    case 'knot':
     case 'cap':
+      if (!cold) return civilian(g, part, hot)
       return face(
         g,
-        part,
-        part === 'cap' ? metal.grit(cold ? 0x924b36 : hot ? 0xb78b56 : 0x703b36) : vest,
+        part === 'knot' ? 'cowl' : 'cap',
+        metal.grit(part === 'knot' ? 0xad9569 : part === 'sweep' ? 0x536758 : 0x873c2d),
         trim,
-        cold,
+        true,
       )
+    case 'mask':
+    case 'cowl':
+      return face(g, part, vest, trim, cold)
     default: {
       const colour =
-        part === 'liner'
+        part === 'mantle'
           ? cold
-            ? 0x4a697d
+            ? 0x4c4656
             : hot
-              ? 0x904831
-              : 0x467368
-          : part === 'cape'
+              ? 0x563642
+              : 0x454959
+          : part === 'liner'
             ? cold
-              ? 0x895352
+              ? 0x4a697d
               : hot
-                ? 0xb9a585
-                : 0xbcac89
-            : part === 'signal'
+                ? 0x904831
+                : 0x467368
+            : part === 'cape'
               ? cold
-                ? 0xd6cdb1
+                ? 0x895352
                 : hot
-                  ? 0x43595e
-                  : 0xc97939
-              : cold
-                ? 0xc07838
-                : hot
-                  ? 0x58616e
-                  : 0x596578
+                  ? 0xb9a585
+                  : 0xbcac89
+              : part === 'signal'
+                ? cold
+                  ? 0xd6cdb1
+                  : hot
+                    ? 0x43595e
+                    : 0xc97939
+                : cold
+                  ? 0xc07838
+                  : hot
+                    ? 0x58616e
+                    : 0x596578
       return coat(g, part, metal.grit(colour), trim, cold)
     }
   }
