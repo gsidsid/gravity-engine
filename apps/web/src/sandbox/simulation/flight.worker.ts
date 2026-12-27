@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {apronDatum,clearUpper,flightStands,selectedStand,standApproach,upperHeading} from '../berths/operations.ts'
-import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_roads,planned_roads,terrain_plan,site_plan} from '../../pkg/gravity.js'
+import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_city,lay_roads,planned_roads,terrain_plan,site_plan} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {goTo} from './body.ts'
 import {attitudeOn,directionOn,felledOn,reseat,seatOf,vectorOn} from './stations.ts'
@@ -22,20 +22,12 @@ import {treesNear,row,stood,type Trees} from './trees.ts'
 import {collide} from './solid.ts'
 import type {HullShape} from '../vessel/shape.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
-import {releasedRoads,storeRoads,takeRoads} from './releasedRoads.ts'
+import {releasedCity,releasedRoads,storeRoads,takeRoads} from './releasedRoads.ts'
 
 const ready=init()
-/** The port whose kept plan was looked for, or that has one already. */
+// A slow port download must not let subsequent controls run before reset.
+let pending=Promise.resolve()
 let looked=''
-let opening:Promise<unknown>|undefined
-// The simulator and its queued commands share a single initialization.
-async function start(q:Exclude<Request,{kind:'trees'}>){
- const world=q.kind==='reset'&&q.setup?worldFor(q.setup):undefined
- const key=world?.port?JSON.stringify(world):''
- const plan=key?await releasedRoads(key,ready):undefined
- await ready
- if(plan){lay_roads(key,plan);looked=key}
-}
 let now:Tick|undefined
 function solve(setup:Setup,state?:State,step_s=0,throttle=0,aim:Aim|{inertial:Triple}='prograde',samples=160,coating=setup.shield??0){
  const m=MISSIONS[setup.mission]
@@ -635,23 +627,28 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
  now.haven=havenOf(now,q.kind==='reset'||q.kind==='restore')
  return {kind:'tick',tick:now,roads:newRoads(now.setup)}
 }
-// Planning the roads of a port takes about a second. Plans that didn't come
-// with the release are kept.
+// Queue reset, restore and flight operations in request order. The initial
+// survey and both packaged assets are independent of WASM startup.
 async function roadsFor(q:Exclude<Request,{kind:'trees'}>){
  const setup=q.kind==='reset'?q.setup:q.kind==='restore'?q.save:undefined
- const world=setup?worldFor(setup):undefined,key=world?.port?JSON.stringify(world):''
- if(!world||!key||key===looked)return
- looked=key
- const plan=await takeRoads(world)
+ if(!setup)return ready
+ const world=worldFor(setup),key=world?.port?JSON.stringify(world):''
+ if(!world||!key||key===looked){looked=key;return ready}
+ const [city,roads]=await Promise.all([releasedCity(key,ready),releasedRoads(key,ready),ready])
+ if(city){
+   try{lay_city(key,city)}catch{/* Unsupported charts are rebuilt on demand. */}
+ }
+ const plan=roads??await takeRoads(world)
  if(plan)lay_roads(key,plan)
+ looked=key
 }
-self.onmessage=async({data:q}:MessageEvent<Request>)=>{
+self.onmessage=({data:q}:MessageEvent<Request>)=>{
  if(q.kind==='trees'){trees=q;regrown=true;return}
- try{
-   await (opening??=start(q));await roadsFor(q)
+ pending=pending.then(async()=>{
+   await roadsFor(q)
    const reply=apply(q)
    if(reply.kind==='tick'&&reply.roads)void storeRoads(reply.roads.world,reply.roads.numbers)
    self.postMessage(reply)
- }
- catch(e){self.postMessage({kind:'error',message:String(e)} satisfies Reply)}
+ }).catch(e=>{self.postMessage({kind:'error',message:String(e)} satisfies Reply)})
+ return pending
 }

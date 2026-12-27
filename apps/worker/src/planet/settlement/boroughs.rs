@@ -4,6 +4,7 @@
 mod basins;
 mod capital;
 mod markets;
+mod package;
 use super::{CELL_M, Section, Site, Stream, Theme, WorldKey, airfield, apron, centre};
 use gravity_environment::planet::{Memo, Planet};
 use serde::{Deserialize, Serialize};
@@ -44,7 +45,8 @@ struct Stands {
     radius: f64,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
 pub(super) struct Town {
     #[serde(skip_serializing_if = "capital::Capital::empty")]
     capital: capital::Capital,
@@ -803,6 +805,9 @@ impl Town {
 
 impl Site {
     pub(in crate::planet) fn grow(&mut self, key: WorldKey, planet: &Planet) -> Result<(), String> {
+        if self.restore_boroughs(key) {
+            return Ok(());
+        }
         let stock: Vec<Stock> =
             serde_json::from_str(include_str!("../../../../web/src/sandbox/urban/stock.json"))
                 .map_err(|e| e.to_string())?;

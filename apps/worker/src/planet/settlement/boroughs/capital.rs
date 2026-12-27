@@ -9,7 +9,7 @@ mod leases;
 mod motorways;
 mod province;
 use super::{Grid, Land, Point, Rect, Site, Stream, Theme, Town, WorldKey, centre};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
 // The contact query keeps metric boxes. To send a neighbourhood to the
@@ -18,7 +18,8 @@ use std::f64::consts::PI;
 // address: x,z,halfwidth,halfdepth,height,architectural type,variant,turn
 // link: start/end in ASL order x,y,z, then half-width and mode
 // quay: x,z,deck,skirt,c,s,terminal role,group,ordinal
-#[derive(Default, Serialize)]
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
 pub(super) struct Capital {
     pub(super) basins: Vec<[f64; 10]>,
     // Local flight terminal. Centre, deck ASL, height above old apron,
