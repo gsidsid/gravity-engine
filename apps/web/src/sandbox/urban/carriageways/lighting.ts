@@ -4,6 +4,7 @@ import { EMBER } from '../../light/embers'
 import type { Lamp } from '../../light/lamps'
 import { pipelineOf } from '../../light/pipeline'
 import { lamps } from '../fleet/schedule'
+import { lampPair } from '../fleet/rampLamp.ts'
 import type { Passing } from './dispatch'
 
 /** The moving emitters use the same measured lamp positions as the lenses.
@@ -29,6 +30,7 @@ export function spill(root: TransformNode) {
   }
   root.onDisposeObservable.addOnce(dispose)
   const { data } = haze
+  const pair = new Float64Array(6)
   const high = [0.87, 1.02, 1.19],
     low = [3.96, 0.181, 0.042]
   function update(cars: Passing[]) {
@@ -43,17 +45,15 @@ export function spill(root: TransformNode) {
       for (let end = 0; end < 2; end++) {
         const sign = end ? -1 : 1
         const offset = end ? back - 0.085 : front + 0.085
-        const along = (offset - h * p.grade) * pitch
-        const x = p.x + along * p.dx,
-          y = p.y + (h + p.grade * offset) * pitch,
-          z = p.z + along * p.dz
+        lampPair(pair, p, gap, h, offset, pitch)
+        const x = pair[0], y = pair[1], z = pair[2]
         const color = end ? low : high
         const power = end ? 12 + 84 * p.brake : 630
         for (let hand = -1; hand <= 1; hand += 2) {
           let j = EMBER * haze.count++
-          data[j++] = x + hand * gap * p.dz
-          data[j++] = y
-          data[j++] = z - hand * gap * p.dx
+          data[j++] = x + hand * pair[3]
+          data[j++] = y + hand * pair[4]
+          data[j++] = z + hand * pair[5]
           data[j++] = power
           data[j++] = color[0]
           data[j++] = color[1]

@@ -1,8 +1,10 @@
 import { type Yard, ink, rib, sides, zinc } from '../../../urban/admiralty/works'
 import { pad, slab, weld } from '../../fabric/armour'
 import { returnWall } from '../reveal'
+import { brineCassette, coldLock, coldReturn, lockTrack, phaseRack } from './frostline'
+import { breaker } from './switchgear'
 import { type Book, interval } from '../plan'
-import { basalt, brass, breaker, inspection, nickel, pallet, porcelain, quartz, receiver,
+import { basalt, brass, inspection, nickel, pallet, porcelain, quartz, receiver,
   riser, shade, tag, trace, walk } from './plant'
 
 export function coldPlant(book: Book) {
@@ -23,7 +25,7 @@ export function coldPlant(book: Book) {
 }
 
 function separators(d: Yard) {
-  const {box,t,mid,fine}=d
+  const {box,mid}=d
   // The open basal trench and its pipes run through three suspended
   // maintenance bays. Each insulated head bears on the freight keel.
   pad(d,1997,-1187,211,470,-527,-508,21,trace,2.144)
@@ -46,14 +48,9 @@ function separators(d: Yard) {
       box(weld,1997+s*79,-466.549,z+35.455,12.592,10.743,23.455,1.113)
     box(rib,1997,-466,z+45.217,184,6.627,12.3,.833)
     walk(d,1997,-462.8,z+52.614,157)
-    if(fine)for(const u of [-59,0,59])
-      t.pipe(brass,[1997+u,-483,z+44.92],[1997+u,-398,z+44.92],1.54,9)
+    phaseRack(d,z)
   }
-  for(const s of sides){
-    const u=1997+s*93.582
-    t.pipe(nickel,[u,-495,-1407],[u,-495,-965],7.864,fine?24:12)
-    for (const z of [-1384,-1271,-1113,-993]) box(d.service,u,-499.716,z,19.291,24.939,11.193,1.263)
-  }
+  for(const s of sides) coldReturn(d,1997+s*93.582,s)
 }
 
 function freight(d: Yard) {
@@ -63,6 +60,7 @@ function freight(d: Yard) {
     const u=x+s*81
     box(shade,u,-493,-1161,41.55,45.619,467,3.775)
     box(trace,u,-514,-1161,49.114,8.371,463.471,1.384)
+    lockTrack(d,u,s)
     if(mid)box(nickel,u,-518.79,-1161,42.788,5.376,459.791,1.337)
     for(const z of [-1344,-976]) {
       pad(d,u,z,35,66,-409,-377.42,5.991,d.hull,1.636)
@@ -84,7 +82,8 @@ function freight(d: Yard) {
   }
   slab(d,[x,-449,77,26,4.32],-1115,-1109,shade,1.179)
   tag(d,'LOCK',x,-431.39,-1110.1365,32.66,6.72)
-  for(const s of sides) inspection(d,x+s*49.77,-448.33,-1110.1365,12.08)
+  coldLock(d)
+  for(const s of sides) inspection(d,x+s*49.77,-431.39,-1110.1365,12.08)
   if(mid){
     box(quartz,x,-447,-1108.886,58.64,8.81,1.447)
     for(let i=-3;i<=3;i++)box(weld,x+i*7.71,-447,-1108.23,.744,12.636,1.598)
@@ -109,8 +108,19 @@ function traction(d: Yard) {
       riser(d,3210+s*48,z,-501,-366,7.55,s>0?trace:d.lip)
   }
   for(const x of [3060,3113,3170,3227]){
-    for(const z of [-1360,-1284,-1231,-1148]) breaker(d,x,-495,z,x===3113?trace:d.hull)
-    t.pipe(brass,[x-4.63,-468.477,-1374],[x-4.63,-468.477,-1136],1.268,fine?12:6)
+    brineCassette(d,x)
+    for(const z of [-1360,-1284,-1231,-1148])
+      breaker(d,x,-495,z,x===3113?trace:d.hull,z===-1284 ? 'vacuum' : x===3170 ? 'rectifier' : 'oil')
+    // Bring the live jumpers into the crosshead insulators. A bare
+    // conductor through the concrete seat would short both towers.
+    for(const [a,b] of [[-1360,-1336],[-1316,-1284],[-1284,-1231],[-1231,-1194],[-1174,-1148]]) {
+      const u=x+(a===-1284?4.63:-4.63)
+      t.pipe(brass,[u,-468.477,a],[u,-468.477,b],1.065,fine?14:7)
+      if(a===-1284) continue
+      const z=a===-1360||a===-1231?b:a
+      box(trace,u,-466.638,z,8.651,9.654,9.357,1.1)
+      if(mid) t.pipe(porcelain,[u,-468.477,z-6.723],[u,-468.477,z+6.723],2.194,12)
+    }
   }
   if(mid){
     box(d.lip,3250,-426,-1252,31.922,101.384,122.185,3.616)

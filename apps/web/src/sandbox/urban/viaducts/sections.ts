@@ -1,6 +1,7 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
+import { divider, promenade, rail, footway } from '../../citykit/mobility/passage'
 import type { Coating, V } from '../../vessel/geometry'
 
 // The roof pitch, reveal depth and sill line are part of the building code
@@ -96,6 +97,27 @@ function reveal(g: Works, inside: Point[], outside: Point[], rake: number, finis
     }
 }
 
+// Two protected walkways connect the two public promenades. A folded
+// crash wall, drainage channel and tactile strip replace the redundant
+// outer traffic line. Its broad top is visible from the flight path.
+function walkway(s:Section,near:boolean):Fold[]{
+  const {skin,frame,trim,line,glow}=s
+  const wall:Fold[]=[
+    [5.78,0,line],[5.922,0,asphalt],[divider,0,web],[divider,.147,frame],
+    [6.215,.242,skin],[6.215,.718,frame],[6.266,.769,trim],
+    [6.266,.97,edge],[6.328,1.032,skin],[6.59,1.032,frame],[6.652,.97,web],
+    [6.652,.428,edge],[6.605,.381,trim],[6.605,.247,skin],[promenade,.132,frame],
+    [promenade,0,web],[6.992,0,edge],[7.04,0,platform],
+    [7.183,0,warning],[7.415,0,platform],[8.607,0,edge],[8.684,0,web],
+    [rail-.05,0,frame],
+  ]
+  if(near){
+    wall.splice(6,2,[6.266,.769,trim],[6.266,.813,web],[6.24,.839,glow],
+      [6.24,.89,web],[6.266,.916,trim],[6.266,.97,edge])
+  }
+  return wall
+}
+
 function highway(g: Works, s: Section, detail: boolean) {
   const { w, skin, frame, trim, line, glow } = s
   const shoulder = w - 0.86
@@ -111,13 +133,16 @@ function highway(g: Works, s: Section, detail: boolean) {
     lip = s.theme === 'badlands' ? 0.12 : 0.065
   // No weaving across a bridge. The wide section takes three lanes each
   // way, the narrower two, with the same 115 mm solid white divider.
-  const lanes = w > 11 ? 3 : 2
+  if(footway(0,w))deck.push(...walkway(s,detail))
+  const lanes = footway(0,w)?1:w > 11 ? 3 : 2
   for (let j = 1; j < lanes; j++) {
     const centre = 0.2 + ((w - 1.75) * j) / lanes
     deck.push([centre - 0.0575, 0, line], [centre + 0.0575, 0, asphalt])
   }
-  deck.push([w - 1.55, 0, line], [w - 1.39, 0, asphalt])
-  if (detail) deck.push([shoulder - 0.24, 0, rubber], [shoulder - 0.18, 0, web])
+  if(!footway(0,w)){
+    deck.push([w - 1.55, 0, line], [w - 1.39, 0, asphalt])
+    if (detail) deck.push([shoulder - 0.24, 0, rubber], [shoulder - 0.18, 0, web])
+  }
   deck.push(
     [shoulder, 0, frame],
     [shoulder, 0.17, skin],
@@ -152,6 +177,11 @@ function highway(g: Works, s: Section, detail: boolean) {
           m,
           [0, 0, end],
         )
+      if(footway(0,w)){
+        cap(frame,[divider,0],[divider,.147],[6.215,.242],[6.605,.247],[promenade,.132],[promenade,0])
+        cap(skin,[6.215,.242],[6.215,.718],[6.266,.769],[6.652,.769],[6.652,.428],[6.605,.381],[6.605,.247])
+        cap(frame,[6.266,.769],[6.266,.97],[6.328,1.032],[6.59,1.032],[6.652,.97],[6.652,.769])
+      }
       cap(frame, [shoulder, 0], [shoulder, 0.17], [w - 0.14, 0.16], [w - 0.14, 0])
       cap(frame, [shoulder, 0.17], [w - 0.59, h], [w, h], [w, 0.28], [w - 0.14, 0.16])
       cap(
@@ -402,6 +432,10 @@ export function silhouette(g: Works, s: Section) {
   if (kind === 0) {
     roll(g, [
       [0, 0, asphalt],
+      ...(footway(kind,w)?[
+        [5.78,0,s.line],[5.922,0,asphalt],[divider,0,frame],[6.28,1.032,skin],
+        [6.55,1.032,frame],[promenade,0,platform],[rail,0,skin],
+      ] as Fold[]:[]),
       [w - 0.68, 0, skin],
       [w - 0.57, 1.13, frame],
       [w, 1.13, trim],

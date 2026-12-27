@@ -6,8 +6,9 @@ import { type V, type Axes, Y } from '../../vessel/geometry'
 import { cast, intake, lamp, legend, pad, slab } from '../fabric/armour'
 import { inland, returnWall } from '../harbours/reveal'
 import { hands, steel, rim } from '../interline/section'
-import { type Arm, type Gate, shoulder } from './interlock.ts'
-import { coursePoint, courses, head } from './interlockDeck.ts'
+import { type Arm, type Gate } from './interlock.ts'
+import { head } from './interlockDeck.ts'
+import { animated, line, pitch, signals as fixtures } from './rampAspects.ts'
 import { paving } from './interlockPaving'
 
 const green=metal.optic(0x70e8a6)
@@ -62,13 +63,13 @@ function gallery(d:Yard,arm:Arm){
   }
 }
 
-function aspect(d:Yard,base:V,dx:number,dz:number,go:boolean){
+function aspect(d:Yard,base:V,dx:number,dz:number,go?:boolean){
   const {t,mid,fine}=d,[x,y,z]=base
   const axes:Axes=[[dz,0,-dx],Y,[dx,0,dz]]
   const p=(h:number,u:number):V=>[x+dx*u,y+h,z+dz*u]
-  t.box(ink,p(5.128,.193),[1.184,3.198,.598],mid?.097:0,axes)
+  t.box(ink,p(line,.193),[1.184,3.198,.598],mid?.097:0,axes)
   for(let j=-1;j<=1;j++){
-    const k=5.128+j*.928,lit=go?j<0:j>0
+    const k=line+j*pitch,lit=go!==undefined&&(go?j<0:j>0)
     if(mid)t.pipe(rib,p(k,.442),p(k,.642),.407,12)
     t.pipe(lit?(go?green:ruby):cast,p(k,mid?.601:.42),p(k,mid?.69:.559),.332,fine?16:8)
     if(fine)t.box(steel,p(k+.39,.614),[.916,.076,.642],0,axes)
@@ -78,14 +79,11 @@ function aspect(d:Yard,base:V,dx:number,dz:number,go:boolean){
 // Facing +X/-X on each arm. The downstream heads face upstream along
 // the actual belt tangent, including the reversed alternate alignments.
 function signals(d:Yard,gate:Gate,a:Arm){
-  const row=courses(a)[4]
-  for(const s of hands){
-    const p=coursePoint(a,row,s*shoulder,0,.928)
+  for(const {base:p,u,v,arrow} of fixtures(gate,a)){
     const [x,y,z]=p
     pad(d,x,z,.976,1.086,y+.64,y+1.747,.148,d.lip,.057)
     d.t.pipe(cast,[x,y+1.682,z],[x,y+6.837,z],.218,d.mid?12:6)
-    if(s===-a.s)aspect(d,p,a.s,0,false)
-    else aspect(d,p,-gate.tx,-gate.tz,true)
+    aspect(d,p,u,v,animated.has(gate)?undefined:!arrow)
   }
 }
 

@@ -1,4 +1,5 @@
-import { brake, diode, glass, saloonGlass } from '../../motorpool/shop'
+import { brake, diode } from '../../motorpool/shop'
+import { roadPane } from './cabin'
 import { label } from '../../port/legends'
 import { metal } from '../../port/metalwork'
 import { add, mul, type V, X, Y, Z } from '../../vessel/geometry'
@@ -12,7 +13,7 @@ const mix = (a: V, b: V, t: number) => add(mul(a, 1-t), mul(b,t))
 // The two halves of the screen can be replaced separately in the field.
 // A steel retaining strip rolls into the seal around each individual pane.
 function screen(v: Camp, outline: Pane, n: V, flank = false, open = false) {
-  const { t, rig, fine } = v
+  const { t, fine } = v
   const at = (u: number, h: number, d: number) =>
     add(mix(mix(outline[0],outline[1],u),mix(outline[3],outline[2],u),h),mul(n,d))
   let prior = outline
@@ -30,9 +31,9 @@ function screen(v: Camp, outline: Pane, n: V, flank = false, open = false) {
     recess(0.073,0.121,-0.021,seal)
   }
   const p = prior
-  const drop = open && fine
+  const drop = open && fine && v.theme === 'alpine'
   const sheet = drop ? [mix(p[0],p[3],0.516),mix(p[1],p[2],0.516),p[2],p[3]] : p
-  rig.skin(0x24414a,sheet,n,flank && !drop ? saloonGlass : glass)
+  roadPane(v, sheet, n, flank, 6 + v.job)
   if (!fine) return
   if (drop) t.beam(zinc,sheet[0],sheet[1],0.022,0.023)
   if (!flank) {

@@ -4,6 +4,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../berths/reserve'
 import type { Eye, Facilities } from '../metropolis/intercity'
 import { Works } from '../port/kit'
+import { advance } from '../view/slices'
 import { webOf } from '../light/web'
 import { place, type Streets } from './batches'
 import type { Capital } from './chart'
@@ -14,6 +15,19 @@ import { controls } from './signals/controls'
 
 const limits = [242, 35, 5]
 const tau = Math.PI * 2
+
+// Orient the body on the compound fall of a surveyed A1 approach.
+// The wheel chord fixes pitch. Bank about that chord for the crossfall.
+function seat(out:Float32Array,k:number,p:Passing['p'] & {bank?:number}){
+  place(out,k,p.x,p.y,p.z,p.dz,p.dx,1,1,1,p.grade)
+  if(!p.bank)return
+  const c=1/Math.hypot(1,p.bank),s=c*p.bank
+  for(let i=k;i<k+3;i++){
+    const a=out[i],b=out[i+4]
+    out[i]=a*c+b*s
+    out[i+4]=b*c-a*s
+  }
+}
 
 function* batch(
   garage: TransformNode,
@@ -46,7 +60,7 @@ function* batch(
   const [radius, track] = rolling[id]
   function submit({ p, number }: Passing) {
     const index = count++
-    place(matrix, 16 * index, p.x, p.y, p.z, p.dz, p.dx, 1, 1, 1, p.grade)
+    seat(matrix,16*index,p)
     const i = 4 * index
     phase[i] = ((p.wheel + track * p.yaw) / radius) % tau
     phase[i + 1] = ((p.wheel - track * p.yaw) / radius) % tau
@@ -56,7 +70,7 @@ function* batch(
     demand[i + 3] = number * 2 + p.brake
   }
   function cast({ p }: Passing) {
-    if (shadow && casts < 12) place(shadow, 16 * casts++, p.x, p.y, p.z, p.dz, p.dx, 1, 1, 1, p.grade)
+    if (shadow && casts < 12) seat(shadow,16*casts++,p)
   }
   function commit() {
     mesh.isVisible = count > 0
@@ -109,16 +123,21 @@ export function* carriageways(
   }
   const glow = spill(root)
   const posts = yield* controls(root, garage, theme, hardware)
-  let pending: ReturnType<typeof batch> | undefined,
-    loading = -1
+  let loading = -1
+  function* commission() {
+    const id = loading
+    const complete = yield* prepare(id, 2)
+    models[id].push(complete)
+  }
+  let pending: ReturnType<typeof commission> | undefined
   return {
     update(time: number, eye: Eye, express?: readonly Passing[]) {
-      if (pending) {
-        const step = pending.next()
-        if (step.done) {
-          models[loading].push(step.value)
-          pending = undefined
-        }
+      // A direct next() disallows worker tickets. Let the normal scheduler
+      // issue or collect a ticket, at most one slice per frame. If workers
+      // are unavailable, the occlusion fallback still yields each stage.
+      if (pending && advance(pending, 0)) {
+        pending = undefined
+        loading = -1
       }
       posts.begin(time)
       const visible = traffic(time, eye, posts.visit)
@@ -136,9 +155,11 @@ export function* carriageways(
         const { range, id } = car
         const [distant, street, detail] = models[id]
         if (range < 188 ** 2) distant.cast(car)
-        if (range < 58 ** 2 && !detail && !pending) {
+        // Leave 37 m of assembly time before the 47 m exchange. This also
+        // covers a 26-frame software fallback at 31 m/s and 24 frames/s.
+        if (range < 84 ** 2 && !detail && !pending) {
           loading = id
-          pending = prepare(id, 2)
+          pending = commission()
         }
         if (range < 47 ** 2 && detail && close < limits[2]) {
           detail.submit(car)

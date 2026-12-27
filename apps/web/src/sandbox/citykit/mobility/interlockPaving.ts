@@ -3,23 +3,13 @@ import { type Coating, type V, Y } from '../../vessel/geometry'
 import { surface } from '../../urban/terminal/profiles'
 import { hands, ash, ochre, steel, tar, rubber } from '../interline/section'
 import { type Arm, shoulder } from './interlock.ts'
-import { type Course, coursePoint, courses, seamCuts, toe } from './interlockDeck.ts'
+import { type Course, coursePoint, courses, seamCuts, toe, trafficCuts } from './interlockDeck.ts'
 
 const under:V=[0,-1,0]
 
 // Split the actual wearing course into asphalt, contact strips and paint.
 // A stop bar is part of the graded pavement rather than a flat hovering
 // rectangle. Local -s lanes receive cars from the lift and +s return them.
-function cuts(a:Arm,d:Yard) {
-  const half=[0,.079,.246,7.116,7.284,toe,12.54,12.74,shoulder]
-  if(d.mid)for(const lane of [4.5,9.9])for(const s of hands){
-    const x=lane+.867*s
-    half.push(x-.237,x+.237)
-  }
-  const full=half.flatMap(p=>[-p,p]).concat(seamCuts(a)).sort((l,r)=>l-r)
-  return full.filter((x,i)=>!i||x-full[i-1]>1e-6)
-}
-
 function coat(d:Yard,a:Arm,q:number,i:number) {
   const z=Math.abs(q)
   if(i===6&&q*a.s<0&&z>.246&&z<toe)return ash
@@ -52,7 +42,7 @@ function edge(d:Yard,a:Arm,rows:Course[],s:number){
 }
 
 export function paving(d:Yard,arm:Arm){
-  const rows=courses(arm),widths=cuts(arm,d)
+  const rows=courses(arm),widths=trafficCuts(arm,d.mid)
   d.g.heatedFloor(()=>{
     for(let j=1;j<widths.length;j++){
       const l=widths[j-1],r=widths[j]
