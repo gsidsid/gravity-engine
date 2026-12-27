@@ -8,9 +8,9 @@ import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Observable } from '@babylonjs/core/Misc/observable.js'
 import { GroundBounds } from '../src/sandbox/land/bounds.ts'
-import { cell, tileIndices, decode, quads, corners } from '../src/sandbox/land/tile.ts'
+import { cell, tileIndices, decode, midpointLoss, quads, corners } from '../src/sandbox/land/tile.ts'
 import { fall } from '../src/sandbox/land/curve.ts'
-import { probeGrid, probeStride } from '../src/sandbox/illumination/probeGrid.ts'
+import { probeGrid, probeStride, reflectedStride } from '../src/sandbox/illumination/probeGrid.ts'
 import { faceMask, groundFaces } from '../src/sandbox/illumination/bounds.ts'
 import { capture } from '../src/sandbox/illumination/probe.ts'
 import { tiles } from '../src/sandbox/illumination/tiles.ts'
@@ -242,7 +242,7 @@ test('a tile reuses the conservative curved floor after a rebase and honors the 
 
 
 test('reflection grids cover each patch once, with the original rim and every skirt triangle',()=>{
-  for(const step of [2,4]){
+  for(const step of [2,4,8]){
     const grid=probeGrid(step)
     const full=tileIndices()
     const skirt=quads*4*6
@@ -320,4 +320,46 @@ test('a snow sheet selects faces once per capture and restores the camera even o
   assert.deepEqual([first, selected, restored], [0, 2, 2])
   scene.dispose()
   engine.dispose()
+})
+
+test('probe simplification follows measured bends while preserving narrow peaks and the normal fallback', () => {
+  const n=quads+1
+  const plane=Float32Array.from({length:n*n},(_,i)=>(i%n)*4+Math.floor(i/n)*7)
+  const bend=fall(1)
+  const bounds=heights=>{
+    const two=midpointLoss(heights)
+    const four=two+midpointLoss(heights,2)
+    return {two,four,eight:four+midpointLoss(heights,4)}
+  }
+  const flat=bounds(plane)
+  assert.deepEqual(flat,{two:0,four:0,eight:0})
+  assert.equal(reflectedStride(128,512,700,740,undefined,bend),1)
+  assert.equal(reflectedStride(128,512,700,740,flat,bend),2)
+  assert.equal(reflectedStride(128,512,1100,740,flat,bend),4)
+  assert.equal(reflectedStride(128,512,2200,740,flat,bend),8)
+  assert.equal(reflectedStride(128,512,20,740,flat,bend),1)
+  for (const j of [0,1,5,22,63,64])for (const i of [0,1,17,40,63,64]) {
+    if(!(i%2||j%2))continue
+    const rough=plane.slice()
+    rough[j*n+i]+=28
+    const measured=bounds(rough)
+    assert.equal(measured.two,28)
+    assert.equal(reflectedStride(128,512,2200,740,measured,bend),1)
+  }
+})
+
+test('midpoint losses bound each coarser triangle plane, including negative terrain and the last row',()=>{
+  const n=quads+1
+  const h=Float32Array.from({length:n*n},(_,i)=>Math.sin(i*.71)*11+Math.sin(i*.006)*370-55)
+  let error=0
+  for(const step of [2,4,8]) {
+    error+=midpointLoss(h,step/2)
+    for(let z=0;z<=quads;z++)for(let x=0;x<=quads;x++){
+      const a=Math.min(quads-step,x-x%step),b=Math.min(quads-step,z-z%step)
+      const u=(x-a)/step,v=(z-b)/step,k=b*n+a
+      const actual=u+v<=1?h[k]*(1-u-v)+h[k+step]*u+h[k+n*step]*v:
+        h[k+step+n*step]*(u+v-1)+h[k+step]*(1-v)+h[k+n*step]*(1-u)
+      assert.ok(Math.abs(actual-h[z*n+x])<=error+1e-6)
+    }
+  }
 })

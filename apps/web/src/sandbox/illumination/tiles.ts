@@ -10,7 +10,8 @@ import type { Scene } from '@babylonjs/core/scene'
 import { corners, quads, tileIndices } from '../land/tile.ts'
 import { coverage } from '../visibility/tiles.ts'
 import { GroundBounds } from '../land/bounds.ts'
-import { probeGrid, probeStride } from './probeGrid.ts'
+import { fall } from '../land/curve.ts'
+import { probeGrid, reflectedStride } from './probeGrid.ts'
 import { translated } from './bounds.ts'
 
 const full = 6 * (quads * quads + 4 * quads)
@@ -21,11 +22,13 @@ const band = (center: number) => Math.round(center / 6)
 // either side of a cut. Keep skirts with the adjacent cell and winding intact.
 function diagonals(engine: ThinEngine) {
   const source = tileIndices()
-  const double = probeGrid(2), quarter = probeGrid(4)
-  const ordered = new Uint16Array(2 * full + double.length + quarter.length)
+  const double = probeGrid(2), quarter = probeGrid(4), eighth = probeGrid(8)
+  const ordered = new Uint16Array(2 * full + double.length + quarter.length + eighth.length)
   ordered.set(double, 2 * full)
   ordered.set(quarter, 2 * full + double.length)
+  ordered.set(eighth, ordered.length - eighth.length)
   const ranges = {
+    8: { start: ordered.length - eighth.length, count: eighth.length },
     2: { start: 2 * full, count: double.length },
     4: { start: 2 * full + double.length, count: quarter.length },
   }
@@ -216,7 +219,18 @@ export function tiles(scene: Scene, camera: Camera) {
         const floor=info.terrainFloor
         const nearest=Math.max(a.x-origin.x, origin.x-b.x, a.z-origin.z, origin.z-b.z,
           floor-origin.y, origin.y-b.y)
-        const stride=probeStride(pixels,width,nearest,b.y-floor)
+        const loss=mesh.metadata?.relief
+        let stable
+        if (loss && loss.drawn.heights===loss.heights) {
+          // The contact patch lowers its base by up to forty metres in
+          // the vertex shader. Keep that special geometry on its old path.
+          const opening=mesh.material?.metadata?.aperture
+          const box=info.boundingBox
+          if (opening && (opening.x>=opening.z || box.minimum.x>=opening.z ||
+              box.maximum.x<=opening.x || box.minimum.z>=opening.w || box.maximum.z<=opening.y))
+            stable=loss
+        }
+        const stride=reflectedStride(pixels,width,nearest,b.y-floor,stable,fall(1))
         if (stride!==1) {
           grid ??= diagonals(engine)
           const {start,count}=grid.ranges[stride]

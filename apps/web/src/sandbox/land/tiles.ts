@@ -21,6 +21,7 @@ import {
   besideCoarser,
   cell,
   coarsened,
+  midpointLoss,
   corners,
   detail,
   finest,
@@ -398,6 +399,15 @@ export function createTiles(
     const heights = (n.heights = new Float32Array((quads + 1) ** 2))
     for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
     n.drawn = { level: n.level, x: n.x, z: n.z, heights }
+    // Keep the original pointer and the actual drawing separate. A
+    // transition or a restitched edge may be sampling other heights.
+    if (!hole && !n.provisional && ledger) {
+      const two = residual(n)
+      const four = two + midpointLoss(heights, 2)
+      mesh.metadata = { ...mesh.metadata, relief: {
+        heights, drawn: n.drawn, two, four, eight: four + midpointLoss(heights, 4),
+      } }
+    }
   }
 
   function drop(n: Node) {
@@ -635,16 +645,7 @@ export function createTiles(
   // Measure the actual relief that would disappear, once per worker grid.
   function residual(n: Node) {
     if (n.error !== undefined) return n.error
-    const h = n.heights!, side = quads + 1
-    let error = 0
-    for (let j = 0; j <= quads; j++) {
-      for (let i = j & 1 ? 0 : 1; i <= quads; i += j & 1 ? 1 : 2) {
-        const k = j * side + i
-        const d = j & 1 ? side - (i & 1) : 1
-        error = Math.max(error, Math.abs(h[k] - .5 * (h[k - d] + h[k + d])))
-      }
-    }
-    return n.error = error
+    return n.error = midpointLoss(n.heights!)
   }
 
   function inView(n: Node, cone: number, pad: number) {

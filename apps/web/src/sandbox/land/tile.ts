@@ -50,6 +50,23 @@ export type TileData = {
   high: number
 }
 
+// Max loss from dropping every other grid knot, including the diagonals.
+// Both triangulations split each square from upper right to lower left.
+// Their difference is linear per fine triangle, with extrema at its knots.
+export function midpointLoss(h: Float32Array, step = 1) {
+  const row = quads + 1
+  let error = 0
+  for (let j = 0; j <= quads; j += step) {
+    const odd = j & step
+    for (let i = odd ? 0 : step; i <= quads; i += odd ? step : 2 * step) {
+      const k = j * row + i
+      const d = step * (odd ? row - (i & step ? 1 : 0) : 1)
+      error = Math.max(error, Math.abs(h[k] - .5 * (h[k - d] + h[k + d])))
+    }
+  }
+  return error
+}
+
 /** Index order of the rim, once around, so that the skirt is one strip. */
 function rim(k: number) {
   const e = Math.floor(k / quads),

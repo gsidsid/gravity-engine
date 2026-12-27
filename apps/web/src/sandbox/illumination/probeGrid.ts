@@ -13,7 +13,29 @@ export function probeStride(pixels:number,width:number,nearest:number,relief:num
   return span<.35?4:span<.7?2:1
 }
 
-export function probeGrid(step:2|4) {
+// A whole mountain can describe one almost planar slope. Its height
+// range alone overestimates the cost of removing a knot. Use measured
+// deviation for stationary interiors only. A boundary fan can lie on the
+// opposite side of the coarse patch from a fine knot, hence twice the
+// loss. Curvature adds at most the sag over half a cell diagonal.
+type Relief = { two: number; four: number; eight: number }
+export function reflectedStride(pixels:number, width:number, nearest:number, relief:number,
+  loss:Relief | undefined, bend:number) {
+  const base = probeStride(pixels,width,nearest,relief)
+  if (!loss || !(nearest > 0 && pixels > 0 && width > 0)) return base
+  const span = pixels * width / (2 * quads * nearest)
+  const scale = pixels / (2 * nearest)
+  const sag = bend * (width / quads) ** 2 * .5
+  // Leave material and sunlight samples at most two texels apart,
+  // and less than half a texel of projected height loss. No averaging
+  // over the six faces, so an adjacent pair cannot choose another grid.
+  if (span < .25 && (2*loss.eight + 64*sag)*scale < .45) return 8
+  if (span < .5 && (2*loss.four + 16*sag)*scale < .45) return 4
+  if (span < 1 && (2*loss.two + 4*sag)*scale < .45 && base < 2) return 2
+  return base
+}
+
+export function probeGrid(step:2|4|8) {
   const data:number[]=[]
   const row=quads+1
   for(let z=0;z<quads;z+=step)for(let x=0;x<quads;x+=step){

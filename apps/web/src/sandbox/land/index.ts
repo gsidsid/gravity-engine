@@ -329,6 +329,7 @@ export function createLand(
   // sampled height. This keeps the outer 4m cells free of depth stripes.
   contact.zOffsetUnits = -2
   slopes.setVector4('aperture', aperture)
+  slopes.metadata = { ...slopes.metadata, aperture }
   contact.setVector4('aperture', new Vector4())
   surface.material = slopes
   patch.material = contact
