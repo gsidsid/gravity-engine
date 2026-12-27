@@ -185,10 +185,12 @@ async function crew() {
   })
 }
 
+const lost = 'The browser lost its graphics context'
 let browser
 let failed = 0
-try {
-  await server.listen()
+/** One flight in a new browser, with all the films of the group. */
+async function fly() {
+  failed = 0
   browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', args: ['--mute-audio'] })
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })
   page.setDefaultTimeout(240000)
@@ -200,11 +202,12 @@ try {
   })
   await page.addInitScript(clock)
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/sandbox.html?flight=${group.flight}`)
-  await page.waitForSelector('#space[data-state=ready]')
+  await page.waitForFunction(() => window.__dark || document.querySelector('#space[data-state=ready]'))
   await page
-    .waitForFunction(() => !(document.querySelector('[data-scenery]')?.dataset.scenery ?? 'whole').replace('whole', ''), null, { timeout: 120000 })
+    .waitForFunction(() => window.__dark || !(document.querySelector('[data-scenery]')?.dataset.scenery ?? 'whole').replace('whole', ''), null, { timeout: 120000 })
     .catch(() => console.log('did not finish its scenery'))
   await page.waitForFunction(() => !window.__light || __light.mapped, null, { timeout: 30000 }).catch(() => console.log('no light map'))
+  if (await page.evaluate(() => window.__dark)) throw Error(lost)
   await page.evaluate(crew)
   await page.keyboard.press('h')
   await page.evaluate(() => __hold())
@@ -230,7 +233,7 @@ try {
       if (i >= 0) writeFileSync(`${out}/${String(i).padStart(4, '0')}.jpg`, Buffer.from(picture, 'base64'))
       if (i % 48 === 0) {
         // Without a flight or a picture the rest of the film would be black too.
-        const dark = await page.evaluate(() => (window.__dark ? 'The browser lost its graphics context' : __fly.h === undefined ? 'The flight never reported a height' : ''))
+        const dark = await page.evaluate((lost) => (window.__dark ? lost : __fly.h === undefined ? 'The flight never reported a height' : ''), lost)
         if (dark && i >= 48) throw Error(`${film.name} at ${t.toFixed(1)} s: ${dark}`)
         const s = await page.evaluate(() => {
           const { weather: w, airborne: a } = __light.frame
@@ -241,6 +244,21 @@ try {
       }
     }
     console.log(film.name, count, 'frames in', ((Date.now() - began) / 1000).toFixed(0), 's')
+  }
+}
+try {
+  await server.listen()
+  // Graphics cards of hosted computers give up now and then. That says nothing
+  // about the film, so it starts again.
+  for (let left = 4; ; left--) {
+    try {
+      await fly()
+      break
+    } catch (e) {
+      if (!left || !e.message.includes(lost)) throw e
+      console.log(e.message + '. Starting again, ' + left + ' left')
+      await browser?.close()
+    }
   }
 } finally {
   await browser?.close()
