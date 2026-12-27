@@ -2,6 +2,7 @@
 //! `worlds`, which `cargo run -p gravity-cosmos --example planet` writes.
 use super::aloft::{Rgb, View, chart};
 use gravity_environment::planet::{Definition, Planet, Soil};
+use gravity_spatial::Vec3;
 use serde::Deserialize;
 use std::{cell::RefCell, rc::Rc};
 
@@ -55,7 +56,7 @@ pub(super) fn rows(name: &str, width: u32, [from, end]: [u32; 2]) -> Result<Vec<
     if from >= end || end > width / 2 {
         return Err("rows outside the chart".into());
     }
-    let look = |s: &gravity_environment::planet::Surface| colour(&s.soil);
+    let look = |_: Vec3, s: &gravity_environment::planet::Surface| colour(&s.soil);
     let run = [from.into(), end.into()];
     chart(&*planet(name)?, None, look, View::Whole { width }, run)
 }
