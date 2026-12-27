@@ -689,7 +689,7 @@ vec4 cloudOnto(vec4 bank,vec3 far,vec3 ice,float up,float above,float at){
 
 // Few of the points are new in a frame. The others are found again where
 // they were in the frame before, and kept if the new ones around them agree.
-const keepShader = `
+export const keepShader = `
 precision highp float;precision highp int;
 layout(location=0) out vec4 light;
 layout(location=1) out vec4 beside;
@@ -760,13 +760,19 @@ void main(){
   kept=mix(kept,light,min(1.,smoothstep(.02,.2,max(max(apart.r,apart.g),max(apart.b,apart.a)))+.7*rush));
   // How far away the ice is, is not known. It is soft enough to do without the past
   // where the lens moves, and would stand in steps with it. Clouds below it stay crisp.
-  float icy=smoothstep(.5,.95,veiled*beside.g/max(.001,1.-light.a))*smoothstep(.002,.02,length(went));
+  float travel=length(went);
+  float icy=smoothstep(.5,.95,veiled*beside.g/max(.001,1.-light.a))*smoothstep(.002,.02,travel);
   kept=mix(kept,soft,icy);light=mix(light,soft,icy);
   vec4 there=textureLod(oldBeside,seat,0.);
   // Distances are told apart from the cover before they are mixed.
   float gone=1.-old.a-veiled*there.g;
   vec2 far_=body>.002?beside.rb/body:gone>.002?there.rb/gone:vec2(0.);
-  if(body>.002&&gone>.002)far_=mix(far_,there.rb/gone,share*agree);
+  // Reprojection tracks the colour but the old distances still start at
+  // the previous eye. Carrying them through a descent puts alternating
+  // rows of the same bank behind the ground. Trust the current distances
+  // after travelling about one near sample. Only the local pass uses km.
+  float carry=share*agree*(1.-veiled*smoothstep(0.,.012,travel));
+  if(body>.002&&gone>.002)far_=mix(far_,there.rb/gone,carry);
   light=mix(light,kept,share);
   beside=mix(beside,there,share*agree);
   far_*=max(0.,1.-light.a-veiled*beside.g);
