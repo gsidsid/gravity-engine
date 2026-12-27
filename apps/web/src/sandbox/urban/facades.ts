@@ -1,3 +1,4 @@
+import { pairedWalls, wallIndices, wallMiddle } from '../renderer/walls'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -74,12 +75,21 @@ export function facades(
         atlas[at + 7] = uv[2 * i + 1]
         atlas[start + 8 * columns + 4 * i] = uv2[2 * i]
         atlas[start + 8 * columns + 4 * i + 1] = uv2[2 * i + 1]
+        atlas[start + 8 * columns + 4 * i + 2] = wallMiddle(parts[row].data,i)
       }
     }
     const texture = RawTexture.CreateRGBATexture(atlas, width, parts.length, scene, false, false,
       Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
     texture.name = 'City • Surveyed silhouettes'
-    for (const { model } of groups.values()) model.mesh!.metadata.cityShapes = texture
+    const paired = material.backFaceCulling && material.cullBackFaces && parts.every(pairedWalls)
+    for (const { model, first } of groups.values()) {
+      const mesh = model.mesh!
+      mesh.metadata.cityShapes = texture
+      if (paired) {
+        mesh.setIndices(wallIndices(first.data.indices))
+        mesh.metadata.pairedWalls = true
+      }
+    }
     root.onDisposeObservable.addOnce(() => texture.dispose())
     // Only now does the material know these use a vertex atlas. Start its
     // one shared program while the other city work is still in flight.
