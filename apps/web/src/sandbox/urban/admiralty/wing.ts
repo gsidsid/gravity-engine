@@ -2,7 +2,7 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { commandYard } from '../../citykit/fabric/command'
 import { connection } from './wing/framing'
-import { interchange } from './wing/interchange'
+import { conservatory } from '../../citykit/tenants/terminals/conservatory'
 import { exchange } from './wing/exchange'
 import { sidings } from './wing/sidings'
 import { sill } from '../../citykit/tenants/terminals/sill'
@@ -16,7 +16,7 @@ export function wing(g: Works, theme: PortTheme, hand: 1 | -1, lod: 0 | 1 | 2) {
   const u = hand === 1 ? (theme === 'alpine' ? 246 : 325) : 321
   connection(d, hand, u)
   if (theme === 'alpine') {
-    if (hand === 1) interchange(d, u)
+    if (hand === 1) conservatory(d)
     else exchange(d)
     return
   }

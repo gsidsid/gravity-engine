@@ -1,7 +1,7 @@
 import type { Yard } from '../../urban/admiralty/works'
 import { X, Y, Z, type Coating } from '../../vessel/geometry'
 import { interval } from './plan'
-import { coat, pier, seat, seal, trench, web } from '../summits/section'
+import { coat, pier, seat, trench, web } from '../summits/section'
 import { hood, screen } from '../summits/duct'
 import { warning } from '../summits/copperCast'
 import { caliche, cinder, floor, glowing, header, iron, liner, nickel, oxide, residue, scale, steps } from './scrubberLines'

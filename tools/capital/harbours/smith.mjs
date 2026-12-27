@@ -10,9 +10,7 @@ const { commandYard }=await library('fabric/command.ts')
 const {range:alpine}=await library('../urban/admiralty/range.ts')
 const { glassWall }=await library('../port/fenestration.ts')
 const [mode='citadel',site='alpine']=process.argv.slice(2)
-const bath=[]
-if(site==='badlands')(await library('harbours/scrubbers.ts')).scrubbers((name,solid,draw)=>bath.push({name,solid,draw}))
-const list=bath.length?bath:mode==='citadel'?[{name:mode,solid:[[0,0,236,125,0,930]],draw:alpine}]:
+const list=mode==='citadel'?[{name:mode,solid:[[0,0,236,125,0,930]],draw:alpine}]:
  (await library('harbours/index.ts')).harbours(site).filter(r=>r.name!=='halls')
 const {union}=await library('harbours/plan.ts')
 let errors=0

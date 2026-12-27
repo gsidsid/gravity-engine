@@ -2,7 +2,7 @@ import type { Yard } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
 import { X, Y, Z, add, sub, mul, unit, dot, cross, type V, type Coating } from '../../vessel/geometry'
 import { interval, type Volume } from './plan'
-import { seal, trench } from '../summits/section'
+import { coat, seal, seat, trench, web } from '../summits/section'
 
 export const floor=-17
 export const scale=metal.grit(0x594b41)
@@ -70,6 +70,40 @@ const circuits:Circuit[]=[
   [header,8.3,Z,[[1470,31,-55],[1502,31,-55],[1521,12,-55],[1551,12,-55]]],
 ]
 
+// Sliding saddles take the axial expansion load. The first three rest
+// on the primary separator plinth, the last two on the yard itself.
+const supports=[
+  [0,-340,56.88],[1,-364,56.88],[2,-346,56.88],
+  [5,-309,floor],[6,-309,floor],
+].map(([line,z,base])=>{
+  const [,r,,[[x,y]]]=circuits[line]
+  return {x,y,z,r,base}
+})
+
+function saddle(d:Yard,{x,y,z,r,base}:typeof supports[number]) {
+  const t=y-r-1.56,n=steps(d)
+  const a=r*.57
+  seat(d,scale,[x-a-4,x+a+4,base,base+9.31,z-9.44,z+9.44],3.22)
+  seat(d,cinder,[x-a,x+a,base+8.7,t-5.37,z-6.26,z+6.26],1.68)
+  coat(d,iron,[x-a-3,x+a+3,t-10.58,t-2.11,z-6.83,z+6.83],2.31)
+  seat(d,header,[x-r-5.13,x+r+5.13,t-2.38,t+.57,z-7.14,z+7.14],1.37)
+  d.t.pipe(iron,[x,y,z-3.8],[x,y,z+3.8],r+1.66,n)
+  if(d.mid)d.t.pipe(nickel,[x,y,z-1.26],[x,y,z+1.26],r+1.86,n)
+  for(const s of [-1,1]){
+    const p=(a:number,h:number):[number,number]=>[x+s*a,h]
+    const lip=[p(.31,t),p(r+4.2,t),p(r+4.2,y-.28),p(r+1.59,y-.28)]
+    web(d,oxide,s===1?lip:lip.reverse(),z-5.72,z+5.72)
+    if(!d.mid)continue
+    const q=x+s*(r+2.6)
+    coat(d,seal,[q-.72,q+.72,t+2.14,y-1.61,z+5.53,z+6.03],.57)
+    if(d.fine)for(const h of [t+3.26,y-2.74])
+      coat(d,nickel,[q-.39,q+.39,h-.46,h+.46,z+5.9,z+6.37],.14)
+  }
+  if(!d.mid)return
+  coat(d,header,[x-a*.55,x+a*.55,base+11.62,t-12.3,z+6.07,z+7.48],1.14)
+  coat(d,iron,[x-.91,x+.91,base+13.61,t-14.36,z+7.13,z+7.77])
+}
+
 // Survey a bend as separate runs, leaving the road open through the
 // space below the high sections of the transfer lines.
 export function supplyBoxes():Volume[] {
@@ -82,9 +116,12 @@ export function supplyBoxes():Volume[] {
         Math.min(y,b)-e,Math.max(y,b)+e))
     }
   }
+  for(const {x,y,z,r,base} of supports)
+    volumes.push(interval(x-r-5.14,x+r+5.14,z-9.46,z+9.46,base,y+r+1.87))
   return volumes
 }
 
 export function supply(d:Yard) {
   for(const [m,r,u,path] of circuits)pipeway(d,m,path,r,u)
+  for(const support of supports)saddle(d,support)
 }

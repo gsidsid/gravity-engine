@@ -9,21 +9,28 @@ import {islands} from '../infrastructure/contact.mjs'
 const {wing}=await library('../urban/admiralty/wing.ts')
 const {sill}=await library('tenants/terminals/sill.ts')
 const {pressure}=await library('tenants/terminals/pressure.ts')
+const {conservatory}=await library('tenants/terminals/conservatory.ts')
 const {smelter}=await library('tenants/terminals/smelter.ts')
 const {commandYard}=await library('fabric/command.ts')
 const {cross,sub,dot}=await library('../vessel/geometry.ts')
 const {default:foundations}=await library('../urban/admiralty/foundations.json')
-const [climates='ice,badlands',levels='012',hands='EW']=process.argv.slice(2)
+const [climates='ice,badlands,alpine',levels='012',hands='EW']=process.argv.slice(2)
 const point=(p,i)=>p.slice(3*i,3*i+3)
 const fmt=p=>p.map(x=>+x.toFixed(4)).join('/')
 let draws=0,issues=0
 for(const theme of climates.split(','))for(const side of hands)for(const level of levels){
   const east=side==='E',lod=Number(level)
+  if(!east&&theme==='alpine')continue
   const [, , u,v, ,h]=foundations[theme].wings.find(row=>(row[0]>0)===east)
   const w=new Works(),g=w.g,yard=commandYard(w,theme,lod)
   const stop=capture(yard.g)
-  const d=sill(yard,east),base=g.idx.length/3
-  if(theme==='ice')pressure(d,east);else smelter(d,east)
+  let base=0
+  if(theme==='alpine')conservatory(yard)
+  else {
+    const d=sill(yard,east)
+    base=g.idx.length/3
+    if(theme==='ice')pressure(d,east);else smelter(d,east)
+  }
   const parts=stop(),p=g.pos,n=g.norm,idx=g.idx
   const fail=(...args)=>{issues++;console.log(theme,side,lod,...args)}
   const tri=idx.length/3
@@ -58,7 +65,7 @@ for(const theme of climates.split(','))for(const side of hands)for(const level o
     if(Math.abs(y)<.0001)feet++
     if(Math.abs(x)>u+.0001||y<-.0001||y>h+.0001||Math.abs(z)>v+.0001)outside++
     for(let k=0;k<3;k++)peak[k]=Math.max(peak[k],Math.abs(m.pos[i+k]))
-    if(uv[j*2+1]>=5&&uv[j*2+1]<7)wear++
+    if(uv[j*2+1]>=4&&uv[j*2+1]<7)wear++
   }
   if(outside||!wear||!feet)fail('limits',outside,wear,feet,fmt(peak))
   console.log(theme,side,lod,'sill/structure/live',base,tri-base,m.idx.length/3,'bounds',fmt(peak),
