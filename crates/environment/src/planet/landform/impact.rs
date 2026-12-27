@@ -6,6 +6,7 @@ use super::{
     Basins, Faults, Grad, Hues, Lanes, Mixer, Renewed, Stain, V, add, dot, hash, mix, mul, noise,
     ramp, shown, spread, turn,
 };
+use crate::planet::{Soil, brightness};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, hash::BuildHasherDefault, sync::Arc};
 
@@ -24,6 +25,77 @@ pub struct Impacts {
     /// bit for bit as before.
     #[serde(default)]
     pub history: Option<History>,
+}
+
+/// The liquid of a sea.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Brine {
+    /// Share of the light that deep liquid sends back, as linear red, green and
+    /// blue.
+    pub hue: [f64; 3],
+    pub freezes_k: f64,
+}
+
+impl Brine {
+    /// The liquid as ice. Bubbles in it make it pale, with a hint of its colour.
+    pub(in crate::planet) fn frozen(&self, soil: Soil) -> Soil {
+        let most = self.hue.iter().fold(0.001, |a: f64, b| a.max(*b));
+        let light = self.hue.map(|v| (v / most).powf(0.08));
+        let mean = brightness(light);
+        Soil {
+            pale: 0.68,
+            hue: Some(light.map(|v| v / mean)),
+            ..soil
+        }
+    }
+
+    /// How the floor of a sea looks through liquid of this depth.
+    pub(in crate::planet) fn over(&self, floor: Soil, deep_m: f64) -> Soil {
+        let most = self.hue.iter().fold(0.001, |a: f64, b| a.max(*b));
+        let below = floor.light();
+        let light: [f64; 3] = std::array::from_fn(|c| {
+            // The light that the liquid sends back also goes farthest in it.
+            let far_m = 35. + 85. * self.hue[c] / most;
+            let seen = (-deep_m.max(0.) / far_m).exp();
+            self.hue[c] + (0.6 * below[c] - self.hue[c]) * seen
+        });
+        let pale = brightness(light);
+        Soil {
+            // `Soil::light` adds this much to all ground.
+            pale: ((pale - 0.03) / 0.9).max(0.),
+            hue: Some(light.map(|v| v / pale)),
+            ..floor
+        }
+    }
+}
+
+/// How high land and low land lie over a world, and so where its coasts run.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lands {
+    /// Lands along a radius. One of 1 has a single great land, one of 8 a
+    /// thousand islands.
+    pub many: f64,
+    /// Smooth coasts at 0, and bays within bays at 1.
+    pub ragged: f64,
+    /// Round lands at 0. Towards 1 they are long chains, and towards -1 long
+    /// straits part them.
+    pub chains: f64,
+    /// How far pushing plates and flows have bent all of it, 0 to 1.
+    pub bent: f64,
+    /// Lifts the side that this points to over the other, by its length.
+    pub lean: [f64; 3],
+}
+
+impl Lands {
+    fn validate(&self) -> bool {
+        (0.3..=20.).contains(&self.many)
+            && (0. ..=1.).contains(&self.ragged)
+            && (-1. ..=1.).contains(&self.chains)
+            && (0. ..=1.).contains(&self.bent)
+            && self.lean.iter().all(|v| (-1. ..=1.).contains(v))
+    }
 }
 
 /// What billions of years do to a world of craters.
@@ -74,6 +146,12 @@ pub struct History {
     /// The materials of the ground. Without them it is grey, rust and sulfur.
     #[serde(default)]
     pub hues: Option<Hues>,
+    /// What its seas are made of. Without it they are water.
+    #[serde(default)]
+    pub sea: Option<Brine>,
+    /// The shapes of land and sea. Without it all worlds share one kind.
+    #[serde(default)]
+    pub lands: Option<Lands>,
     /// The widest impacts of all, from before everything else.
     #[serde(default)]
     pub basins: Option<Basins>,
@@ -105,6 +183,11 @@ fn middle() -> f64 {
 impl History {
     fn validate(&self, radius_m: f64) -> bool {
         self.basins.is_none_or(|b| b.validate(radius_m))
+            && self.sea.is_none_or(|s| {
+                s.hue.iter().all(|c| (0.001..=1.).contains(c))
+                    && (1. ..=5000.).contains(&s.freezes_k)
+            })
+            && self.lands.is_none_or(|l| l.validate())
             && self.renewed.is_none_or(|r| r.validate(radius_m))
             && self.flood_m.abs() <= 1e6
             && (0. ..=1e7).contains(&self.giant_m)
@@ -728,6 +811,8 @@ mod tests {
             settled: 0.,
             varied: 0.,
             hues: None,
+            sea: None,
+            lands: None,
             lanes: None,
             faults: [None; 3],
         };

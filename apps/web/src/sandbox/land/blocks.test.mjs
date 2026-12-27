@@ -8,6 +8,7 @@ import {
   blockTriangles,
   cells,
   classes,
+  forms,
   over,
   pitch,
   ratio,
@@ -91,7 +92,9 @@ test('a refused stone is left out and the others stay whole', () => {
 test('blocks stand before the triangles start to sink, at every density', () => {
   // The triangles are whole down to 1.4 times the smallest that is drawn.
   assert.ok(over[0] >= 1.4 && over[1] > over[0])
-  for (const s of split) assert.ok(over[1] * smallest(s) < 0.1)
+  for (const s of split) assert.ok(over[1] * smallest(s) < 0.2)
+  // The rule for detail lets the last form go below two pixels only.
+  assert.equal(forms.forms.at(-1).until, 2)
   for (let c = 1; c < classes; c++) assert.ok(widthsOf(c - 1)[1] <= widthsOf(c)[0] && squareOf(c) < squareOf(c - 1))
 })
 

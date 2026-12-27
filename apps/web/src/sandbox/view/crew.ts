@@ -50,7 +50,10 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      queue.forEach((q,k)=>{
        if(i&&q.kind==='detail')return
        // The first worker never makes a new tile of ground wait for rock.
-       if(!i&&(q.kind==='rubble'||q.kind==='blocks'||q.kind==='gravel'))return
+       if(!i&&(q.kind==='rubble'||q.kind==='gravel'))return
+       // Far stones lie on the same ground as the wider ones around them. One
+       // worker makes them all, or each would work that ground out for itself.
+       if(q.kind==='blocks'&&i!==Math.min(2,hands.length-1))return
        if(best<0||rank(q)<rank(queue[best]))best=k
      })
      if(best<0)return

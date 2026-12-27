@@ -10,8 +10,11 @@ export const top = 6
 /** Width of the smallest stone in a tile of level 0. Each level doubles it. */
 export const least = 0.12
 /** A tile gives way to four finer ones closer than this many of its sides:
- * the most, and the least that a slope full of stones is drawn with. */
-export const split = [1, 0.4] as const
+ * the most, for a lens that brings far things close, and the least that a slope
+ * full of stones is drawn with. */
+export const split = [2.5, 0.4] as const
+/** The same for stones with triangles down to this width over distance. */
+export const splitFor = (seen: number) => Math.min(split[0], Math.max(split[1], least / (side * seen)))
 /** A stone sinks away when it looks smaller than this, width over distance.
  * The tile that leaves it out is never closer, so no stone ever pops. */
 export const smallest = (split: number) => least / (side * split)

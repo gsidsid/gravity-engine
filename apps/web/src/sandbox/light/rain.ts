@@ -273,9 +273,21 @@ void main(){
   // Deep snow has done all this for itself.
   if(kind==0||kind>3)return;
   float depth=metres(texelFetch(depthMap,p,0).r);
-  if(depth>9000.)return;
+  bool far=depth>9000.;
+  if(far&&(kind==3||fall.z<=0.))return;
   float px=depth*lens.y*2./full.y;
   vec3 P=worldAt((vec2(p)+.5)/full,depth),N=normalOf(outNormal);
+  if(far){
+    // Only the snow on the land still shows from here.
+    vec3 g=mat3(toSite)*N,at=(toSite*vec4(P,1.)).xyz;
+    float share=max(pile.x,pile.y*smoothstep(pile.z,pile.w,P.y+fallen(P)));
+    float lies=smoothstep(-.1,.12,limit(at.xz)-length(g.xz)/max(g.y,.2))*step(.25,g.y)*smoothstep(.0,.25,share-.125*(1.-share));
+    if(lies<=0.)return;
+    vec3 base=outBase.rgb*outBase.rgb,tone=mix(deposit[0].rgb*mix(vec3(1.),sqrt(base+.02),.55),deposit[0].rgb,smoothstep(.0,.014,fall.z*share*lies));
+    outBase=vec4(sqrt(clamp(mix(base,tone,lies),0.,1.)),mix(outBase.a,deposit[0].a,lies));
+    outMeta=vec4(meta.r*(1.-lies),mix(meta.gb,vec2(1.),smoothstep(.2,.95,lies)),float((lies>.6?4:kind)+code/8*8)/255.);
+    return;
+  }
   vec3 V=normalize(observer[3].xyz-P);
   vec3 site=(toSite*vec4(P,1.)).xyz;
   mat3 turn=mat3(toSite);

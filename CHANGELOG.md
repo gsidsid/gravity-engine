@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Orbits around the globe.** Station approach, entry, high transfer, rescue and breakaway fly around the same planet as every landing. A ship that comes down from orbit gets real land and weather under it, so it can land anywhere. Older saves stay in their own orbits.
+- **No more walls in the ground.** At the ends of some valleys the land stepped up by as much as 44 m at once. Valleys end softly now, and a test walks over the planet to find any step.
 - **Old land wears down.** Mountain belts have an age. Under a dry sky the old ones are long gentle plains with rare hills that stand alone, some pointed and some with a flat top. Jungle, savanna and dry woods need a winter without frost.
 - **A climate with seasons.** The tilt and the orbit of the planet decide where rain falls through the year: a wet equator, savanna, deserts beyond it, and dry land behind mountains. Kinds of land lie in large connected areas, clay pans are rare, and coasts are worn by water. The poles are open sea with pack ice, and polar land lies under ice sheets. Warm wet land has deep soil with few stones. Landing places and the three spaceports have moved. See [One planet with every climate](docs/design/biomes.md).
 - **Volcanic land.** The planet has hot spots with chains of shield volcanoes and arcs of steep cones. Around them lie ropy and blocky lava, ash plains, calderas, cinder cones with rain gullies and layered crater walls, fallen lava tubes, warm ground with steam and black beaches. Old flows turn green. See [One planet with every climate](docs/design/biomes.md).

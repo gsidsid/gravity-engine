@@ -263,7 +263,7 @@ fn every_seed_makes_a_system_that_ships_can_fly_in() {
         assert_eq!(Settings::read(&text).unwrap().make().unwrap(), made);
         assert_eq!(Settings::generate("X", seed, Wish { home }).unwrap(), set);
     }
-    assert_eq!(climates.len(), 9, "{climates:?}");
+    assert_eq!(climates.len(), 10, "{climates:?}");
 }
 
 #[test]

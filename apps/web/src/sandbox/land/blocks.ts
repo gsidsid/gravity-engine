@@ -2,6 +2,7 @@ import { footing } from './footing.ts'
 import { rubbleShader } from './rubble.glsl.ts'
 import { lighting } from './atmosphere.ts'
 import { curve } from './curve.ts'
+import { chain, detailGLSL } from '../view/detail.ts'
 
 // Loose rock too far away for its triangles: the same stones, each as a plain
 // block of 20 triangles that is cut to its shape and has its colour. They come
@@ -21,8 +22,15 @@ export const squareOf = (level: number) => pitch * ratio ** level * cells
 export const widthsOf = (level: number) => [0.8, 0.4].map((v) => v * pitch * ratio ** level)
 /** Bytes per stone. */
 export const blockBytes = 64
-/** A stone is whole when it looks this many pixels wide, and gone at half of it. */
-export const whole = 4
+/** What is drawn of a stone, by its width in pixels. */
+export const forms = chain(
+  'Loose rock',
+  [
+    { name: 'its own triangles', until: 6 },
+    { name: 'a plain block', until: 2 },
+  ],
+  'gravel in the picture of the ground, in the colour of the same rock',
+)
 /** Blocks take over from the triangles while those are still whole, inside
  * them. In widths over distance, as multiples of the smallest with triangles. */
 export const over = [1.45, 1.9] as const
@@ -103,12 +111,12 @@ export const blockTriangles = new Uint16Array(
   }),
 )
 
-const vertex = `${lighting}${curve}${footing}
+const vertex = `${lighting}${curve}${footing}${detailGLSL}
 attribute vec4 corner,place,lie,turn,paint,sides,far0,far1,far2,far3;
 attribute vec2 slope,wet;
 uniform vec3 origin;
 uniform vec4 aperture;
-uniform float smallest,least;
+uniform float smallest;
 flat varying vec4 sheet,turnOf;
 flat varying vec3 sides_;
 flat varying float face;
@@ -135,7 +143,7 @@ void main(){
   float width=place.w,seen=width/max(far,.01);
   // It shrinks into the ground on its way down to the least size. It grows
   // inside of its own triangles before those go.
-  float size=clamp((seen/least-1.),0.,1.)*(1.-smoothstep(${over[0]}*smallest,${over[1]}*smallest,seen));
+  float size=stays(width,far)*(1.-smoothstep(${over[0]}*smallest,${over[1]}*smallest,seen));
   if(size<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   int k=int(corner.w+.5);
   vec4 four=k<4?far0:k<8?far1:k<12?far2:far3;

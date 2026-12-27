@@ -17,12 +17,12 @@ import {
   classes,
   over,
   squareOf,
-  whole,
   widthsOf,
   type BlocksData,
   type BlocksKey,
 } from './blocks'
 import { fall } from './curve'
+import { fading, grain } from '../view/detail'
 
 /** Triangles of all blocks around the camera, of which about a quarter are in
  * view. Where stones lie thicker, all of them go a little sooner. */
@@ -69,7 +69,7 @@ export function createFarStones(
       attributes: ['corner', 'place', 'lie', 'turn', 'slope', 'wet', 'paint', 'sides', ...far],
       uniforms: [
         ...common.uniforms,
-        ...['soil', 'arid', 'origin', 'aperture', 'smallest', 'least', 'extent'],
+        ...['soil', 'arid', 'origin', 'aperture', 'smallest', 'detailGrain', 'extent'],
       ],
       samplers: [...common.samplers, 'terrain', 'cover', 'grit', 'rock_tone', 'rock_form'],
     },
@@ -89,8 +89,7 @@ export function createFarStones(
   let frame = 0,
     waiting = 0,
     stale = true,
-    /** Angle of a pixel, which follows slowly when the picture gets coarser. */
-    angle = 0,
+    /** Above 1 where stones lie too thick to draw them all. */
     strain = 1,
     chosen = 0,
     shown = new Set<Square>()
@@ -172,7 +171,7 @@ export function createFarStones(
   const wanted: { s: Square; rank: number }[] = []
   /** `smallest`: width over distance down to which stones have triangles. */
   function choose(eye: Vector3, smallest: number) {
-    const least = (whole / 2) * angle * strain
+    const least = fading.to * grain() * strain
     if (!stale && Vector3.DistanceSquared(eye, last) < 1 && Math.abs(least / chosen - 1) < 0.05) return
     last.copyFrom(eye)
     chosen = least
@@ -233,16 +232,15 @@ export function createFarStones(
   return {
     material,
     receive,
-    /** `eye` in site metres, `pixel` the angle of one pixel, and the least
-     * width over distance of a stone with triangles. */
-    update(eye: Vector3, pixel: number, smallest: number) {
-      angle = angle ? angle + 0.04 * (pixel - angle) : pixel
+    /** `eye` in site metres, and the least width over distance of a stone that
+     * has its own triangles. */
+    update(eye: Vector3, smallest: number) {
       choose(eye, smallest)
-      material.setFloat('smallest', smallest).setFloat('least', (whole / 2) * angle * strain)
+      material.setFloat('smallest', smallest).setFloat('detailGrain', grain() * strain)
     },
     /** Width over distance of a stone that is half gone. */
     get smallest() {
-      return 0.75 * whole * angle * strain
+      return ((fading.from + fading.to) / 2) * grain() * strain
     },
     get complete() {
       return !stale && !waiting

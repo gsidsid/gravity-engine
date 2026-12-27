@@ -441,7 +441,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       for(const ground of [land,coming?.land]){
         if(!ground)continue
         ground.root.position.copyFrom(land.root.position)
-        ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course)
+        if(ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course))excavate?.()
         ground.update(time,weather,sun)
       }
       if(clearance<roaming.height)advance(sample,east,south,[x,y,z])
@@ -466,7 +466,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const strike=a.water&&(air?.landed||air?.crashed)
      ocean.root.position.set(0,data.sea-craft.altitude_m-foot,0)
      ocean.update({time,offset:[east,south],
-       clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,air_k:a.temperature_k,sun,waves:data.waves,
+       clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,air_k:a.temperature_k,ice:data.ice,sun,waves:data.waves,
        contact:strike?{time:craft.state.time_s,speed:a.speed_m_s}:undefined})
    }
    if(data&&active)airlight??=valleyAir(scene,camera,data,world.theme,sun)

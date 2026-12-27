@@ -20,22 +20,20 @@ fn colour(made: &Made, body: &Body) -> Result<[f64; 3], String> {
             let c = giant.colour(up);
             (0..3).for_each(|i| sum[i] += c[i]);
         }
-    } else if let Ok(ground) = made.ground(body) {
+    } else {
+        let ground = made.ground(body)?;
         let planet = ground.build()?;
         for [x, y, z] in ups {
             let soil = planet.surface(Vec3::new(x, y, z))?.soil;
             let light = soil.light();
             (0..3).for_each(|i| sum[i] += 0.3 * light[i]);
         }
-    } else {
-        // Clouds hide the ground under thick air, and thin the light to cream.
-        return Ok(
-            if body.climate == gravity_cosmos::factory::Climate::Greenhouse {
-                [0.85, 0.75, 0.55]
-            } else {
-                [0.25, 0.32, 0.45]
-            },
-        );
+        let bare = sum.map(|v| v / f64::from(PLACES));
+        // Clouds, haze and air at the mean slant of light and sight on a disc.
+        return Ok(match &planet.definition().veil {
+            Some(veil) => veil.over(bare, [0.67; 2], |i| veil.decks[i].cover),
+            None => bare,
+        });
     }
     Ok(sum.map(|v| v / f64::from(PLACES)))
 }
