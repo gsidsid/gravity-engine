@@ -1,4 +1,4 @@
-name: Capital kerbstamps study
+name: Capital kerbtaxiway study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -37,31 +43,26 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 52196012508
-          name: seatplan-dustport
+          name: seatplan-${{ matrix.mission }}
           path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Facade
+      - name: Paint
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/broadcast.mjs 29,62,73 2>&1|tee broadcast.txt
-      - name: Walls
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/wallCast.mjs seatplan/live.json > walls.txt 2>&1;tail -8 walls.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          THEMES=$name node tools/capital/dispatch/thresholds.mjs 2>&1 |tee thresholds.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbstamps
+          name: kerbtaxiway-${{ matrix.mission }}
           retention-days: 2
           path: |
-            *.txt
             *.jpg
-            *.png
-            depth.png
+            *.txt
+            *.json
