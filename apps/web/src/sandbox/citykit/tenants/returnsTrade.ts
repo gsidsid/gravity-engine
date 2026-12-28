@@ -45,11 +45,13 @@ export function handoff(b:Bay,text:string) {
     for(const s of pair)bolt(x+s*(w*.5-.094),y-.219,d+.04,.012)
     for(let j=0;j<4;j++)box(soot,x-.139+j*.028,y-.174,d+.072,.011,.021,.006)
   }
-  const title=top-.241
-  pan(trim,x,title,.049,w-.042,.359,.131,.057)
-  box(seal,x,title,.119,w-.13,.199,.034)
-  if(lod)stamp(text,linen,x,title,.136,Math.min(.115,(w-.173)/(text.length*.888)))
-  else box(linen,x,title,.136,w*.549,.066,.014)
+  const title=top-(text?.241:.364)
+  if(text){
+    pan(trim,x,title,.049,w-.042,.359,.131,.057)
+    box(seal,x,title,.119,w-.13,.199,.034)
+    if(lod)stamp(text,linen,x,title,.136,Math.min(.115,(w-.173)/(text.length*.888)))
+    else box(linen,x,title,.136,w*.549,.066,.014)
+  }
   const stem=x-w*.322
   const rest=stop+.013
   shelf(b,rest)

@@ -270,7 +270,10 @@ float cityCoat(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 colour,
       trim=cleaner?(line<3||line==4?dark:shell):vec3(.43,.29,.105);belt=field?.763:.819;
     }
     // Preserve the original dies' highlights and the biome undercoat.
-    float face=smoothstep(.035,.161,dot(colour,vec3(.27,.61,.12)));
+    // The dark cobalt estate and pickup primer reaches about .04
+    // linear luminance after the upload's rocker shadow. Graphite and
+    // rubber are separate stock, so retain dye on that shaded primer.
+    float face=smoothstep(estate?.009:.035,estate?.052:.161,dot(colour,vec3(.27,.61,.12)));
     vec3 panel=mix(colour,base*(.89+.17*grain),.77*face);
     vec3 w=abs(n);
     float sides=smoothstep(.75,.96,w.x);

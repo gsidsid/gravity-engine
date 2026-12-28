@@ -5,7 +5,8 @@ import type { ReturnLight } from './returnsPlan'
 import { cabinet } from './returnsJoinery'
 import { serviceWall } from '../fitout/serviceWall'
 import { folded, hanging, recuperator, towels } from './returnsLinen'
-import { broth, cells, cutOff, handoff, recoil, urns } from './returnsTrade'
+import { cells, cutOff, handoff, recoil, urns } from './returnsTrade'
+import { larder } from '../merchants/larder'
 
 // The public returns window uses the opposite face from the attended
 // counter. All parts are measured back from the same glazing stops used by
@@ -28,9 +29,8 @@ export function serviceCase(g:Works,theme:PortTheme,lod:number,p:ReturnLight,tri
       handoff(b[2],'LINEN')
       break
     case 'BROTH':
-      urns(b[0])
-      handoff(b[1],'PICK UP')
-      broth(b[2])
+      handoff(b[1],'')
+      larder(b,theme)
       break
     case 'TOOL HIRE':
       cutOff(b[0])

@@ -22,10 +22,18 @@ export function cabinet(g:Works,theme:PortTheme,lod:number,p:ReturnLight,trim:Co
   const {wall,back,glass,liner,head,sill,span,height,bars}=p
   const d=liner-glass,a=liner-wall,r=liner-back
   const mid=(head+sill)*.5,h=head-sill
-  const linerCoat=p.name==='BATHS'?metal.ceramic(0x708c80):p.name==='BROTH'?linen:ice?frost:dry?sand:wash
+  const linerCoat=p.name==='BATHS'?metal.ceramic(0x708c80):p.name==='BROTH'?(ice?metal.ceramic(0x455965):dry?metal.grit(0x693925):linen):ice?frost:dry?sand:wash
   const width=span+.292
-  box(coat,0,sill*.5,(a+r)*.5,width,sill,r-a)
-  box(coat,0,(height+head)*.5,(a+r)*.5,width,height-head,r-a)
+  // Keep the cabinet load pads between the roof post shoes. The
+  // outer ends of the case clear their backs and the upper flanges.
+  const toe=p.name==='BROTH'?.026:0
+  box(coat,0,(sill+toe)*.5,(a+r)*.5,width,sill-toe,r-a)
+  if(toe)box(soot,0,.03,(a+r)*.5,span-.034,.06,r-a-.037)
+  // Clear the folding shade arms, then bridge the glazing stop to its rebate.
+  const upper=dry&&p.name==='BROTH'?r-.132:r
+  box(coat,0,(height+head-toe)*.5,(a+upper)*.5,width,height-head-toe,upper-a)
+  if(toe)box(seal,0,height-.031,(a+upper)*.5,span-.034,.062,upper-a-.032)
+  if(upper!==r)box(trim,0,head+.093,.104,width-.194,.201,.118)
   box(linerCoat,0,mid,a*.5,width,h,-a)
   for(const s of pair) {
     box(coat,s*(span*.5+.073),mid,r*.5,.146,h,r)

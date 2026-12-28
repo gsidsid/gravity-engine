@@ -4,626 +4,111 @@ import type { Commission } from './commission'
 // the dirty work by the rear lanes. A shared sill across two wings is a
 // deliberate transfer floor with its bearings inside both lower plans.
 export const atelier: readonly Commission[] = [
-  // The flour gate. The mill narrows in two lifts over the stone house.
-  // The bake shop is across the lane from it, leaving the ovens their
-  // own flue and the morning queue a sunny pocket facing the grove.
+  // The stone mill and bakehouse share a rear service alley.
   {
     name: 'Flour Steps',
     ink: 7,
     houses: [
-      [
-        'shop',
-        0,
-        19,
-        [
-          [-42, 32],
-          [-13, 29],
-          [-11, 9],
-          [-44, 3],
-        ],
-        0,
-        'BAKEHOUSE',
-      ],
-      [
-        'long',
-        0,
-        24,
-        [
-          [-42, -4],
-          [-5, -8],
-          [12, -16],
-          [6, -32],
-          [-43, -29],
-        ],
-        0,
-        'STONE MILL',
-      ],
-      [
-        'homes',
-        24,
-        39,
-        [
-          [-39, -8],
-          [-9, -11],
-          [7, -18],
-          [3, -28],
-          [-40, -26],
-        ],
-      ],
-      [
-        'sun',
-        39,
-        56,
-        [
-          [-36, -11],
-          [-15, -14],
-          [-11, -23],
-          [-36, -24],
-        ],
-      ],
-      [
-        'hall',
-        0,
-        32,
-        [
-          [19, 19],
-          [44, 31],
-          [39, -32],
-          [22, -24],
-          [15, 1],
-        ],
-        0,
-        'BREAD SCHOOL',
-      ],
-      [
-        'homes',
-        32,
-        48,
-        [
-          [22, 13],
-          [40, 22],
-          [37, -19],
-          [26, -16],
-          [19, 1],
-        ],
-      ],
+      ['shop', 0, 19, [[-44, 32], [-15, 32], [-15, 7], [-44, 7]], 0, 'BAKEHOUSE'],
+      ['long', 0, 24, [[-43, -4], [10, -4], [10, -32], [-43, -32]], 0, 'STONE MILL'],
+      ['homes', 24, 39, [[-39, -8], [6, -8], [6, -28], [-39, -28]]],
+      ['sun', 39, 56, [[-35, -11], [-9, -11], [-9, -25], [-35, -25]]],
+      ['hall', 0, 32, [[18, 31], [44, 31], [44, -30], [18, -30]], 0, 'BREAD SCHOOL'],
+      ['homes', 32, 48, [[21, 26], [41, 26], [41, -24], [21, -24]]],
     ],
-    courts: [[1.8, 10, 10.5, 'grove']],
+    courts: [[1, 10, 10.9, 'grove']],
+    entry: [0, 'works', 0],
     roofs: ['kitchen', null, null, 'water', null, 'orchard'],
   },
-  // Sailmakers cut cloth upstairs, above the passage linking the fitting
-  // rooms and the loft. The wet work is a low shed with its own recovery
-  // roof at the end of the rinse yard. The north-light floor runs west.
+
+  // The loft and rigging room share one goods gallery across the front of the soaking tanks.
   {
     name: 'Reef and Tack',
     ink: 2,
     houses: [
-      [
-        'shop',
-        0,
-        17,
-        [
-          [-47, 36],
-          [-9, 32],
-          [-14, 14],
-          [-52, 9],
-        ],
-        0,
-        'SAIL LOFT',
-      ],
-      [
-        'hall',
-        0,
-        17,
-        [
-          [11, 42],
-          [43, 44],
-          [52, 30],
-          [47, -10],
-          [19, -6],
-        ],
-        0,
-        'RIGGING',
-      ],
-      [
-        'bridge',
-        17,
-        26,
-        [
-          [-40, 30],
-          [31, 36],
-          [34, 22],
-          [-42, 18],
-        ],
-      ],
-      [
-        'long',
-        17,
-        62,
-        [
-          [20, 13],
-          [45, 16],
-          [44, -6],
-          [23, -3],
-        ],
-      ],
-      [
-        'homes',
-        62,
-        87,
-        [
-          [24, 10],
-          [42, 13],
-          [41, -3],
-          [26, 0],
-        ],
-      ],
-      [
-        'sun',
-        0,
-        36,
-        [
-          [-52, 2],
-          [-22, 7],
-          [-10, -15],
-          [-16, -39],
-          [-45, -44],
-        ],
-        0,
-        'CUTTING ROOM',
-      ],
-      [
-        'long',
-        0,
-        15,
-        [
-          [-5, -20],
-          [42, -16],
-          [50, -39],
-          [4, -44],
-        ],
-        0,
-        'DYE WORKS',
-      ],
+      ['shop', 0, 17, [[-52, 40], [-14, 40], [-14, 12], [-52, 12]], 0, 'SAIL LOFT'],
+      ['hall', 0, 17, [[17, 44], [52, 44], [52, -7], [17, -7]], 0, 'RIGGING'],
+      ['bridge', 17, 26, [[-42, 34], [42, 34], [42, 23], [-42, 23]]],
+      ['long', 17, 62, [[22, 16], [47, 16], [47, -2], [22, -2]]],
+      ['homes', 62, 87, [[25, 13], [44, 13], [44, 1], [25, 1]]],
+      ['sun', 0, 36, [[-50, 3], [-14, 3], [-14, -44], [-50, -44]], 0, 'CUTTING ROOM'],
+      ['long', 0, 15, [[-6, -16], [50, -16], [50, -43], [-6, -43]], 0, 'DYE WORKS'],
     ],
-    courts: [[3, 2, 10.8, 'pool']],
+    courts: [[1, 3, 12.8, 'pool']],
+    entry: [0, 'works', 0],
     roofs: [null, null, null, null, 'lantern', 'loom', 'water'],
   },
-  // Opticians' court. A clipped glass tower west of the public square
-  // steps off the deep grinding floor. The long, quiet calibration room
-  // occupies the north edge and a free-standing repair counter faces
-  // both the street and the small second court around the east corner.
+
+  // The calibration tower has a straight lift axis above the west grinding rooms.
   {
     name: 'Prism Yard',
     ink: 5,
     houses: [
-      [
-        'hall',
-        0,
-        42,
-        [
-          [-58, 23],
-          [-35, 36],
-          [-15, 21],
-          [-20, -20],
-          [-45, -36],
-          [-58, -19],
-        ],
-        0,
-        'LENS GUILD',
-      ],
-      [
-        'sun',
-        42,
-        84,
-        [
-          [-54, 19],
-          [-36, 30],
-          [-19, 18],
-          [-23, -14],
-          [-43, -29],
-          [-54, -15],
-        ],
-      ],
-      [
-        'core',
-        84,
-        103,
-        [
-          [-48, 1],
-          [-28, 8],
-          [-27, -11],
-          [-42, -23],
-          [-49, -13],
-        ],
-      ],
-      [
-        'long',
-        0,
-        23,
-        [
-          [-12, -10],
-          [16, -8],
-          [50, -17],
-          [58, -34],
-          [-10, -36],
-        ],
-        0,
-        'OPTICS LAB',
-      ],
-      [
-        'shop',
-        0,
-        15,
-        [
-          [19, 36],
-          [56, 30],
-          [49, 19],
-          [22, 14],
-        ],
-        0,
-        'LENS REPAIR',
-      ],
-      [
-        'homes',
-        0,
-        51,
-        [
-          [-19, 34],
-          [5, 34],
-          [2, 23],
-          [-10, 21],
-        ],
-        0,
-        'PRISM YARD',
-      ],
+      ['hall', 0, 42, [[-58, 36], [-19, 36], [-19, -36], [-58, -36]], 0, 'LENS GUILD'],
+      ['sun', 42, 84, [[-54, 32], [-23, 32], [-23, -32], [-54, -32]]],
+      ['core', 84, 103, [[-49, 22], [-28, 22], [-28, -27], [-49, -27]]],
+      ['long', 0, 23, [[-11, -12], [58, -12], [58, -35], [-11, -35]], 0, 'OPTICS LAB'],
+      ['shop', 0, 15, [[19, 36], [56, 36], [56, 17], [19, 17]], 0, 'LENS REPAIR'],
+      ['homes', 0, 51, [[-13, 36], [3, 36], [3, 20], [-13, 20]], 0, 'PRISM YARD'],
     ],
-    courts: [
-      [4.5, 7, 9.6, 'forum'],
-      [37, 3, 11, 'grove'],
-    ],
+    courts: [[10, 3, 11.9, 'forum'], [37, 2, 12.3, 'grove']],
+    entry: [0, 'works', 0],
     roofs: [null, null, 'lantern', 'vault', 'extraction', 'orchard'],
   },
-  // A keel shop is long even by the standards of this block. Lay-up
-  // and test run nose to tail under the high glazing down the west side.
-  // The transfer hall bears on both sheds. The east bank is broken into
-  // three short frontages so parts can come through from the service lane.
+
+  // Flats over the test bay shade its shipping lane. The crew rooms face the second court.
   {
     name: 'Keelwrights',
     ink: 1,
     houses: [
-      [
-        'long',
-        0,
-        21,
-        [
-          [-61, 44],
-          [-28, 49],
-          [-22, 36],
-          [-27, 3],
-          [-59, 7],
-        ],
-        0,
-        'KEELWORKS',
-      ],
-      [
-        'hall',
-        0,
-        21,
-        [
-          [-58, -2],
-          [-26, -6],
-          [-16, -42],
-          [-53, -49],
-        ],
-        0,
-        'TEST HALL',
-      ],
-      [
-        'sun',
-        21,
-        39,
-        [
-          [-56, 34],
-          [-29, 38],
-          [-32, -13],
-          [-51, -32],
-        ],
-      ],
-      [
-        'shop',
-        0,
-        14,
-        [
-          [18, 48],
-          [57, 44],
-          [61, 22],
-          [32, 18],
-          [16, 29],
-        ],
-        0,
-        'CHANDLERY',
-      ],
-      [
-        'homes',
-        0,
-        46,
-        [
-          [27, 11],
-          [57, 13],
-          [61, -26],
-          [34, -31],
-          [23, -13],
-        ],
-        0,
-        'CREW HOUSE',
-      ],
-      [
-        'homes',
-        46,
-        76,
-        [
-          [32, 7],
-          [53, 8],
-          [57, -22],
-          [36, -26],
-          [28, -12],
-        ],
-      ],
-      [
-        'long',
-        0,
-        28,
-        [
-          [-14, -17],
-          [15, -11],
-          [27, -35],
-          [21, -49],
-          [-7, -46],
-        ],
-        0,
-        'PROPULSION',
-      ],
+      ['long', 0, 21, [[-61, 49], [-21, 49], [-21, 4], [-61, 4]], 0, 'KEELWORKS'],
+      ['hall', 0, 21, [[-58, -5], [-21, -5], [-21, -49], [-58, -49]], 0, 'TEST HALL'],
+      ['sun', 21, 39, [[-53, 36], [-27, 36], [-27, -33], [-53, -33]]],
+      ['shop', 0, 14, [[26, 48], [59, 48], [59, 20], [20, 20], [20, 42]], 0, 'CHANDLERY'],
+      ['homes', 0, 46, [[22, 10], [61, 10], [61, -40], [22, -40]], 0, 'CREW HOUSE'],
+      ['homes', 46, 76, [[27, 5], [56, 5], [56, -35], [27, -35]]],
+      ['long', 0, 28, [[-13, -16], [14, -16], [14, -47], [-13, -47]], 0, 'PROPULSION'],
     ],
-    courts: [
-      [0, 5, 12.5, 'forum'],
-      [-3, 32, 10.2, 'play'],
-    ],
+    courts: [[0, -0.5, 12.3, 'forum'], [-2, 27, 12.4, 'play']],
+    entry: [1, 'works', 0],
     roofs: [null, null, 'vault', 'lantern', null, 'orchard', 'thermal'],
   },
-  // A seed bank with two cultivation yards. The low east growing room
-  // turns towards the junior plots, leaving a broad diagonal entrance.
-  // Four stepped floors of decreasing area carry the public winter garden
-  // high above the archive, on the opposite side of the irrigation court.
+
+  // Three close setbacks allow maintenance outside the rising propagation chamber.
   {
     name: 'Rootstock',
     ink: 4,
     houses: [
-      [
-        'shop',
-        0,
-        16,
-        [
-          [-67, 41],
-          [-31, 46],
-          [-21, 28],
-          [-55, 17],
-        ],
-        0,
-        'SEED LIBRARY',
-      ],
-      [
-        'hall',
-        0,
-        33,
-        [
-          [-67, 8],
-          [-39, 14],
-          [-13, -5],
-          [-9, -44],
-          [-60, -46],
-        ],
-        0,
-        'ROOTSTOCK',
-      ],
-      [
-        'long',
-        33,
-        76,
-        [
-          [-63, 4],
-          [-40, 9],
-          [-19, -7],
-          [-13, -39],
-          [-56, -42],
-        ],
-      ],
-      [
-        'homes',
-        76,
-        108,
-        [
-          [-55, 1],
-          [-33, -2],
-          [-22, -12],
-          [-20, -35],
-          [-52, -37],
-        ],
-      ],
-      [
-        'sun',
-        108,
-        129,
-        [
-          [-48, -9],
-          [-30, -10],
-          [-25, -30],
-          [-47, -32],
-        ],
-      ],
-      [
-        'long',
-        0,
-        18,
-        [
-          [1, -19],
-          [41, -11],
-          [67, -22],
-          [61, -46],
-          [0, -42],
-        ],
-        0,
-        'PLANT LAB',
-      ],
-      [
-        'sun',
-        0,
-        37,
-        [
-          [33, 28],
-          [65, 45],
-          [67, -13],
-          [47, -5],
-        ],
-        0,
-        'NURSERY',
-      ],
-      [
-        'homes',
-        0,
-        59,
-        [
-          [-14, 43],
-          [17, 41],
-          [12, 24],
-          [-7, 25],
-        ],
-        0,
-        'POLLEN HOUSE',
-      ],
+      ['shop', 0, 16, [[-67, 46], [-26, 46], [-26, 20], [-67, 20]], 0, 'SEED LIBRARY'],
+      ['hall', 0, 33, [[-66, 12], [-15, 12], [-15, -46], [-66, -46]], 0, 'ROOTSTOCK'],
+      ['long', 33, 76, [[-62, 8], [-19, 8], [-19, -42], [-62, -42]]],
+      ['homes', 76, 108, [[-59, 5], [-22, 5], [-22, -39], [-59, -39]]],
+      ['sun', 108, 129, [[-56, 2], [-25, 2], [-25, -36], [-56, -36]]],
+      ['long', 0, 18, [[-5, -15], [67, -15], [67, -44], [-5, -44]], 0, 'PLANT LAB'],
+      ['sun', 0, 37, [[40, 45], [67, 45], [67, -7], [40, -7]], 0, 'NURSERY'],
+      ['homes', 0, 59, [[-16, 42], [7, 42], [12, 37], [12, 23], [-16, 23]], 0, 'POLLEN HOUSE'],
     ],
-    courts: [
-      [3, 2, 13.2, 'pool'],
-      [26, 18, 7.5, 'grove'],
-    ],
+    courts: [[2, 2, 13.2, 'pool'], [25, 11, 10.3, 'grove']],
+    entry: [1, 'works', 0],
     roofs: ['loom', null, null, null, 'orchard', 'water', 'vault', 'kitchen'],
   },
-  // The newspaper building. Copy travels over the west delivery lane
-  // on the editorial floor while the bindery has its own shed opposite.
-  // The print hall anchors the street. A second, quiescent garden is
-  // tucked behind the public reading room, away from the loading route.
+
+  // The press crosses the loading lane at the first roof. The proof room has a straight, uninterrupted bearing line.
   {
     name: 'Proof House',
     ink: 6,
     houses: [
-      [
-        'hall',
-        0,
-        29,
-        [
-          [-72, 47],
-          [-40, 57],
-          [-12, 47],
-          [-15, 14],
-          [-63, 8],
-        ],
-        0,
-        'DAILY PRESS',
-      ],
-      [
-        'long',
-        0,
-        29,
-        [
-          [-67, -11],
-          [-28, -5],
-          [-16, -49],
-          [-64, -57],
-        ],
-        0,
-        'EDITIONS',
-      ],
-      [
-        'bridge',
-        29,
-        42,
-        [
-          [-61, 27],
-          [-42, 31],
-          [-36, -32],
-          [-58, -35],
-        ],
-      ],
-      [
-        'homes',
-        29,
-        64,
-        [
-          [-35, 49],
-          [-17, 44],
-          [-20, 19],
-          [-32, 17],
-        ],
-      ],
-      [
-        'shop',
-        0,
-        19,
-        [
-          [11, 56],
-          [61, 53],
-          [72, 27],
-          [47, 21],
-          [19, 32],
-        ],
-        0,
-        'BOOKBINDERS',
-      ],
-      [
-        'sun',
-        0,
-        34,
-        [
-          [4, 15],
-          [35, 11],
-          [40, -11],
-          [10, -20],
-          [-1, -6],
-        ],
-        0,
-        'READING ROOM',
-      ],
-      [
-        'hall',
-        0,
-        58,
-        [
-          [-13, -29],
-          [28, -21],
-          [65, -29],
-          [67, -57],
-          [-8, -54],
-        ],
-        0,
-        'PROOF HOUSE',
-      ],
-      [
-        'homes',
-        58,
-        95,
-        [
-          [8, -30],
-          [31, -26],
-          [57, -33],
-          [58, -52],
-          [15, -49],
-        ],
-      ],
+      ['hall', 0, 29, [[-72, 57], [-16, 57], [-16, 8], [-72, 8]], 0, 'DAILY PRESS'],
+      ['long', 0, 29, [[-69, -5], [-16, -5], [-16, -57], [-69, -57]], 0, 'EDITIONS'],
+      ['bridge', 29, 42, [[-62, 28], [-46, 28], [-46, -21], [-62, -21]]],
+      ['homes', 29, 64, [[-41, 47], [-21, 47], [-21, 14], [-41, 14]]],
+      ['shop', 0, 19, [[18, 55], [72, 55], [72, 22], [12, 22], [12, 49]], 0, 'BOOKBINDERS'],
+      ['sun', 0, 34, [[-9, 13], [33, 13], [33, -14], [-9, -14]], 0, 'READING ROOM'],
+      ['hall', 0, 58, [[-3, -21], [67, -21], [67, -56], [-10, -56], [-10, -28]], 0, 'PROOF HOUSE'],
+      ['homes', 58, 95, [[8, -25], [60, -25], [60, -52], [8, -52]]],
     ],
-    courts: [
-      [1, 32, 9.6, 'forum'],
-      [54, -1, 13.7, 'grove'],
-    ],
+    courts: [[-1, 32, 12.7, 'forum'], [52, -1, 15.8, 'grove']],
+    entry: [0, 'works', 0],
     roofs: [null, null, null, 'kitchen', 'loom', 'lantern', null, 'thermal'],
   },
 ]

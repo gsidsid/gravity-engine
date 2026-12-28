@@ -1,3 +1,6 @@
+import { commission } from '../../citykit/merchants/shops'
+import { signature,impression } from '../../citykit/merchants/lettering'
+import { finishes } from '../../citykit/merchants/paint'
 import { Y } from '../../vessel/geometry'
 import { label, legend } from '../../port/legends'
 import { inscription } from '../estates/front'
@@ -9,7 +12,10 @@ function lettering(r: Bay, x: number, y: number, z: number, w: number) {
   const { b, face, sign, hot } = r
   const { pos, norm } = b.t,
     start = pos.length
-  inscription(b.g, sign, [x, y, z], w, 0.787, hot ? b.warm : b.cool)
+  const maker=commission(b.theme,sign)
+  if(maker)signature(b.g,maker,[x,y,z+.018],w,.728,.032,2,
+    maker.device==='cross'||r.market?'signature':'name')
+  else inscription(b.g, sign, [x, y, z], w, 0.787, hot ? b.warm : b.cool)
   if (face.turn === 0) return
   for (let i = start; i < pos.length; i += 3) {
     for (const a of [pos, norm]) {
@@ -113,9 +119,11 @@ function cabin(w: Walk) {
   const sign = facade + 1.086
   const ink = hot ? b.red : market ? b.blue : p.flank
   const name = market ? door + 2.11 : door
-  const signWidth = Math.min(span * 0.662, 8.629)
+  const maker=commission(b.theme,r.sign)
+  const signWidth = Math.min(span * 0.662, maker?
+    impression(maker,8,.728,maker.device==='cross'||market?'signature':'name').width+.45:8.629)
   box(ink, name, y + 3.432, sign - 0.104, signWidth + 0.533, 1.113, 0.353)
-  box(black, name, y + 3.432, sign + 0.063, signWidth + 0.273, 0.963, 0.103)
+  box(maker?finishes(maker).field:black, name, y + 3.432, sign + 0.063, signWidth + 0.273, 0.963, 0.103)
   lettering(r, name, y + 3.432, sign + 0.122, signWidth)
   const panel = facade + 0.119
   for (const s of signs) {

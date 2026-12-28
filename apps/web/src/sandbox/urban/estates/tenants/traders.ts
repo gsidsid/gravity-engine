@@ -72,13 +72,6 @@ const concessions: Record<string, string> = {
   AUDITORIUM: 'SCORES',
 }
 type Stock = 'textile' | 'paper' | 'produce' | 'repair' | 'coffee'
-const blade: Record<Stock, string> = {
-  textile: 'LOOM',
-  paper: 'INK',
-  produce: 'FARM',
-  repair: 'DESK',
-  coffee: 'BREW',
-}
 // Match the tenants exactly. A service descriptor like "HOUSE" or "POST"
 // can be in a shop name without identifying its trade.
 const merchandise: Record<string, Stock> = {}
@@ -150,7 +143,7 @@ supply('repair', [
 export function trade(b: Room) {
   const name = b.words || concessions[b.host] || (b.d.ice ? 'TEA' : b.d.dry ? 'WATER' : 'COFFEE')
   const stock = merchandise[name] ?? 'coffee'
-  return { name, stock, blade: blade[stock] }
+  return { name, stock }
 }
 
 const clay = metal.grit(0xbd7134)
@@ -200,14 +193,8 @@ export function stockroom(b: Room, x: number, w: number) {
   // The long plate on the street names the business. The shorter one
   // over the counter identifies a practical service offered inside.
   if (fine) {
-    const service = {
-      textile: 'CUT TO LENGTH',
-      paper: 'BOUND HERE',
-      produce: 'TODAY',
-      repair: 'COLLECT',
-      coffee: 'ORDER',
-    }
-    inscription(g, service[stock], [x, 2.686, v + 0.607], width - 0.524, 0.145, ivory)
+    if(stock==='repair'||stock==='coffee')
+      inscription(g,stock==='repair'?'COLLECT':'ORDER',[x,2.686,v+.607],width-.524,.145,ivory)
     const count = Math.max(2, Math.round(width / 1.117))
     for (let j = 0; j < count; j++) {
       const u = x - width * 0.5 + (width * (j + 0.5)) / count

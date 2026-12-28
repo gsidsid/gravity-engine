@@ -1,8 +1,9 @@
 import type { Site } from '../../urban/fronts/site'
 import type { Unit, Stall } from '../../urban/fronts/plans'
 import type { Coating } from '../../vessel/geometry'
-import { inscription } from '../letterpress/cast.ts'
-import { setLine, standardOf } from '../letterpress/measure.ts'
+import { merchant } from '../merchants/shops'
+import { finishes } from '../merchants/paint'
+import { signature,impression,type Treatment } from '../merchants/lettering'
 import { bench, brass, gun, hands, iron, nickel, porcelain, seal, steel } from './supportsKit.ts'
 import { shelter } from './supportsCaseRoof.ts'
 
@@ -19,14 +20,20 @@ export function casePlan(b:Site,w:number,hand:number,[name,trade]:Unit,inside:bo
   const ticket=kind==='theatre',shop=kind==='stall',fixed=kind==='dispenser'
   const height=inside?(ticket?.881:.799):ticket?1.167:shop?.959:fixed?1.132:1.051
   const type=height-(inside?.213:ticket?.319:.247)
-  const measured=setLine(standardOf(b.g),name,limit-.738,type,true)
+  const maker=merchant(b.ice?'ice':b.dry?'badlands':'alpine',name,trade)
+  // Small counters already identified by the goods in the opening
+  // take a single hanging seal. The main tenant keeps the long mark.
+  const cut:Treatment=trade==='clinic'?'signature':
+    inside&&(/SEEDS|LOCKERS|ORDERS|BINDING|COATS|LINEN|KEYS|EDIT|FITTING/.test(name))?'seal':
+    name==='CRESS'||name==='PHARMACY'||shop&&hand<0?'signature':'name'
+  const measured=impression(maker,limit-.738,type,cut)
   const size=Math.min(limit,Math.max(measured.width+(shop?1.17:1.386),w*(ticket?.809:fixed?.676:shop?.419:.529)))
   const free=(limit-size)*.5,shift=fixed?.772:shop?-.728:kind==='hoist'?.553:kind==='binder'?-.309:0
   const x=hand*shift*free
   const y=inside?(ticket?4.143:4.061):ticket?4.393:fixed?4.346:shop?4.129:4.241
   const reach=inside?.421:b.plan.porch-.668
   const z=reach+(ticket?.211:fixed?.149:kind==='binder'?.046:shop?.078:.112)
-  return {x,y,z,w,hand,kind,name,trade,inside,height,size,type,reach}
+  return {x,y,z,w,hand,kind,name,trade,inside,height,size,type,reach,maker,cut}
 }
 export type Case=ReturnType<typeof casePlan>
 export type Fabrication=ReturnType<typeof bench>&Case&{b:Site;trim:Coating;sign:Coating}
@@ -34,18 +41,29 @@ export type Fabrication=ReturnType<typeof bench>&Case&{b:Site;trim:Coating;sign:
 export function nameCase(b:Site,u:number,w:number,hand:number,tenant:Unit,
                          inside:boolean,trim:Coating,sign:Coating){
   const plan=casePlan(b,w,hand,tenant,inside)
-  const {name,x,y,z,kind,size,height,type}=plan
+  const {name,x,y,z,kind,size,height,type,maker,cut}=plan
+  const paint=finishes(maker)
   const tools=bench(b.t,b.ice?'ice':b.dry?'badlands':'alpine',name+' case',u,0,b.fine)
   const {box}=tools
-  const job={...tools,...plan,b,trim,sign}
+  const job={...tools,...plan,b,trim:kind==='theatre'?paint.bead:trim,sign}
   shelter(job)
   // Both street models carry real rolled edges. The nearest face
   // stands 27 mm proud, keyed 14 mm into the backing plate.
-  box(kind==='dispenser'?porcelain:trim,x,y,z-.217,size,height,.307)
-  box(kind==='stall'?gun:b.p.dark,x,y,z-.058,size-.171,height-.136,.116)
-  if(b.fine||!inside)
-    inscription(b.g,name,[u+x,y,z+(b.fine?.027:.014)],size-.738,type,sign,true,true)
-  else box(sign,x,y,z+.004,size*.571,.111,.028)
+  // Carriers fit the original canopy rails. Keep a folded light box
+  // only on medical/electrical counters. A printed market valance is
+  // tensioned under the saddles. Binder's cloth wraps the exposed rod.
+  const deep=kind==='dispenser'||kind==='hoist'
+  if(deep){
+    box(kind==='dispenser'?porcelain:trim,x,y,z-.217,size,height,.307)
+    box(paint.field,x,y,z-.058,size-.171,height-.136,.116)
+  }else{
+    const delta=kind==='theatre'?.01:kind==='binder'?.059:.031
+    box(paint.wall,x,y,z-.221,size-.058,height-.148,.292)
+    box(paint.field,x,y,z-.052,size-.257,height-delta,.104)
+    if(kind==='binder')box(paint.bead,x,y+height*.5-.029,z-.123,size+.061,.059,.172)
+  }
+  signature(b.g,maker,[u+x,y,z+(b.fine?.027:.014)],size-.792,type-.041,b.fine?.031:.018,
+    b.fine?2:0,cut)
   if(kind==='theatre')theatre(job)
   else if(kind==='hoist')hoist(job)
   else if(kind==='stall')stall(job)

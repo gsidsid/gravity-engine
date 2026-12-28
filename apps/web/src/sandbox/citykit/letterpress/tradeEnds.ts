@@ -15,9 +15,8 @@ const hands = [-1, 1]
 // passenger on either side reads left to right. Side returns keep
 // ordinary castings separate from the optically critical centre strip.
 export function tradeEnds(g: Works, theme: PortTheme, side: number, name: string,
-  ink: Coating, y: number, end: number, station: number, outer: number, lod: number) {
-  const t = g.g, length = outer - station
-  if (length < .155) return
+  ink: Coating, y: number, end: number, shoulder: number, outer: number, lod: number, offset=0) {
+  const t = g.g
   const cold = theme === 'ice', dry = theme === 'badlands', fine = lod === 2
   const at = (x: number, h: number, d: number): V => [side * x, y + h, side * (end + d)]
   const plate = (m: Coating, x: number, h: number, d: number, w: number, b: number, v: number, r=0) =>
@@ -28,6 +27,9 @@ export function tradeEnds(g: Works, theme: PortTheme, side: number, name: string
     t.pipe(frame, at(x,h,d+.004), at(x,h,d+.007), .007, 6)
   }
   for (const hand of hands) {
+    const station = shoulder + hand * offset
+    const length = outer - station
+    if(length < .155)continue
     const x = hand * (station + length * .5)
     const edge = (p: number) => hand * (station + length*p)
     const inside = (u: number) => hand * (station + u)

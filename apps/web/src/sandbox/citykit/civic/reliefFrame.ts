@@ -3,7 +3,8 @@ import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { stock } from '../../urban/terminal/profiles'
 import type { Coating } from '../../vessel/geometry'
-import { inscription } from '../letterpress/cast.ts'
+import { merchant } from '../merchants/shops'
+import { signature } from '../merchants/lettering'
 
 export const hands=[-1,1]
 export const green=metal.enamel(0x176555)
@@ -49,7 +50,9 @@ export function sign(a:Shelter,word:string){
   const trim=ice?ivory:dust?alloy:green
   b(trim,x,y,1.409,w,ice?.507:.461,.237,ice?.039:.018)
   b(tar,x,y,1.535,w-.127,.361,.035,.006)
-  inscription(g,word,[x,y,1.558],w-.282,.296,ink,true,true,0,theme)
+  // Keep the independently lit street cross on every approach. The
+  // short trust name fits the original blade without repeating the icon.
+  signature(g,merchant(theme,word),[x,y,1.568],w-.282,.296,.019,level,'name',undefined,ink)
   for(const s of hands){
     const k=x+s*(w*.5+.026)
     if(ice){

@@ -1,0 +1,165 @@
+import { address, building, type Capital, type Ward } from '../../urban/chart.ts'
+import { commissionsForStreet, drawing } from '../../urban/commons/commission.ts'
+import type { StationBox } from '../../simulation/sites'
+import type { V } from '../../vessel/geometry'
+import { reservePiers } from '../../urban/motorways/section.ts'
+import { reserves } from '../mobility/survey.ts'
+import { plazaPlan } from '../projectors/survey.ts'
+import type { CourtEntry } from './parcels.ts'
+
+// Coordinates are relative to the existing Soundings Registry plot. The
+// door is public. The loading threshold serves the back of the sorting hall.
+// Sockets are on the floor. Only "target" on an interaction is above it.
+export const hallFloor=.119
+export const postApron=.044
+export const postEntries:readonly CourtEntry[]=[
+  {x:11,z:46,c:1,s:0,half:1.9,kind:'walk'},
+  {x:35,z:46,c:1,s:0,half:2.14,kind:'drive'},
+]
+export const postSockets={
+  walk:[11,0,46] as V,
+  door:[11,hallFloor,44.11] as V,
+  desk:[15.4,hallFloor,41.526] as V,
+  staff:[15.4,hallFloor,39.091] as V,
+  service:[8.18,hallFloor,39.221] as V,
+  collection:[8.18,hallFloor,41.378] as V,
+  loading:[31.055,hallFloor,40.25] as V,
+  dock:[33.25,postApron,40.25] as V,
+  loads:[35,postApron,40.762] as V,
+  scale:[16.242,1.119,40.269] as V,
+  dispatch:[28.91,1.056,42.762] as V,
+}
+const p=postSockets
+export const postWalk=[p.walk,p.door,[11,hallFloor,41.526] as V,p.desk]
+export const postService=[p.desk,[15.4,hallFloor,42.13] as V,[8.18,hallFloor,42.13] as V,p.collection]
+export const postTransfer=[p.staff,[23.61,hallFloor,39.091] as V,[23.61,hallFloor,40.25] as V,p.loading,p.dock]
+export type PostalBranch={
+  i:number; ward:number; x:number; y:number; z:number; c:number; s:number
+  cross:boolean; edge:number; transverse:number; preferred:boolean
+  entries:readonly CourtEntry[]
+} & typeof postSockets
+
+type Lease={x:number;z:number;u:number;v:number}
+function clear(city:Capital,ward:Ward,index:number) {
+  const [a,b,,, ,,,turn]=address(city,index)
+  const cross=!!(turn&1),sign=turn<2?1:-1
+  const side=-sign, road=cross?5.22:6.07
+  const edge=side*(cross?a:b)-46
+  const size=ward[cross?3:2]
+  const transverse=(x:number)=>cross?b-x*sign:a+x*sign
+  if(edge<road+2.68)return
+  const reservations:Lease[]=[]
+  reservePiers(city,ward,reservations)
+  const rail=reserves(city,ward)
+  if(rail)reservations.push(...rail)
+  for(let i=ward[8];i<ward[8]+ward[9];i++)if(i!==index){
+    const [x,z,p,q,,,,t]=address(city,i)
+    reservations.push({x,z,u:t%2?q:p,v:t%2?p:q})
+  }
+  for(const entry of postEntries){
+    const u=transverse(entry.x),v=(road+edge)*side*.5
+    if(Math.abs(u)<16||Math.abs(u)>size-12)return
+    const hw=entry.half+1.34,hl=(edge-road)*.5+.024
+    if(reservations.some(o=>Math.abs(o.x-(cross?v:u))<o.u+(cross?hl:hw)&&
+      Math.abs(o.z-(cross?u:v))<o.v+(cross?hw:hl)))return
+  }
+  const meter=transverse(35)
+  const preferred=!cross&&edge>=10.8&&edge<=19&&Math.abs(meter)>24&&Math.abs(meter)<size-44
+  return {edge,cross,transverse:meter,preferred}
+}
+
+// The exact commission walk matters. Repeat the very small public-family
+// subset only and skip replaced plazas. Never promote a four-slot catalogue
+// entry to an invalid fifth elevation or reclaim its neighbours' addresses.
+export function postalOffers(city:Capital){
+  const offers:PostalBranch[]=[],plazas=plazaPlan(city)
+  const select=commissionsForStreet()
+  for(let ward=0;ward<city.wards.length;ward++) {
+    const w=city.wards[ward]
+    if(plazas.at.has(w))continue
+    for(let i=w[8];i<w[8]+w[9];i++){
+      const family=i<city.houses.length?city.houses[i][5]:city.frontage![i-city.houses.length]>>>21
+      if(family<82||family>89)continue
+      const a=address(city,i)
+      const edition=select(w,a)
+      if(family!==86||edition!==3)continue
+      const opening=clear(city,w,i)
+      if(!opening)continue
+      const [x,z,,,y,,c,s]=building(w,a)
+      offers.push({i,ward,x,y,z,c,s,entries:postEntries,...opening,...postSockets})
+    }
+  }
+  return offers
+}
+
+const saved=new WeakMap<Ward[],ReadonlyMap<number,PostalBranch>>()
+export function postalPlan(city:Capital):ReadonlyMap<number,PostalBranch>{
+  const known=saved.get(city.wards)
+  if(known)return known
+  const sites=new Map<number,PostalBranch>()
+  const offers=postalOffers(city)
+  // Anchor one office near arrivals. Fill the next largest gap in
+  // service, preferring a van approach straight from the long road.
+  const x=city.gate?.[0]??0,z=city.gate?.[1]??0
+  while(sites.size<8){
+    let selected:PostalBranch|undefined,best=-Infinity
+    for(const a of offers){
+      if(sites.has(a.i))continue
+      let separation=Infinity
+      for(const b of sites.values())
+        separation=Math.min(separation,Math.hypot(a.x-b.x,a.z-b.z))
+      if(separation<310)continue
+      const priority=a.preferred?2:a.cross?0:1
+      const score=priority*100000+(sites.size?separation:-Math.hypot(x-a.x,z-a.z))
+      if(score>best){selected=a;best=score}
+    }
+    if(!selected)break
+    sites.set(selected.i,selected)
+  }
+  saved.set(city.wards,sites)
+  return sites
+}
+
+export function postalPoint(b:PostalBranch,[x,y,z]:V):V {
+  return [b.x+x*b.c+z*b.s,b.y+y,b.z-x*b.s+z*b.c]
+}
+
+// Keep the whole occupied block at each elevation. Only the genuinely
+// empty courtyard and two door openings are released by a local survey.
+export function* postalBoxes(branch:PostalBranch):Generator<StationBox> {
+  const {x,y,z,c,s}=branch
+  const seat=(a:number,b:number,l:number,r:number,lo:number,hi:number):StationBox=>{
+    const u=(a+b)*.5,v=(l+r)*.5
+    return [x+c*u+s*v,z-s*u+c*v,(b-a)*.5,(r-l)*.5,y+lo,hi-lo,c,s]
+  }
+  for(const [,lo,hi,outline] of drawing(4,3).houses){
+    const us=outline.map(p=>p[0]),vs=outline.map(p=>p[1])
+    yield seat(Math.min(...us),Math.max(...us),Math.min(...vs),Math.max(...vs),lo,hi)
+  }
+  yield seat(6.25,31.26,36.94,44.31,0,hallFloor)
+  yield seat(6.25,31.26,36.94,37.23,hallFloor,4.17)
+  yield seat(6.25,6.57,37.23,44.31,hallFloor,4.17)
+  yield seat(6.57,9.34,44,44.31,hallFloor,4.17)
+  yield seat(12.66,31.26,44,44.31,hallFloor,4.17)
+  yield seat(9.34,12.66,44,44.31,2.934,4.17)
+  yield seat(30.94,31.26,37.23,38.86,hallFloor,4.17)
+  yield seat(30.94,31.26,41.64,44,hallFloor,4.17)
+  yield seat(30.94,31.26,38.86,41.64,3.086,4.17)
+  yield seat(6.11,31.42,36.8,45.766,4.17,5.518)
+  // Service fixtures, counter return, bulk sorter and public terminals.
+  yield seat(7.04,9.32,37.23,38.43,hallFloor,2.374)
+  yield seat(12.48,18.74,39.841,40.701,hallFloor,1.174)
+  yield seat(18.2,18.74,40.701,41.92,hallFloor,1.122)
+  yield seat(19.82,20.08,40.001,44,hallFloor,4.17)
+  yield seat(21.12,30.21,37.23,38.24,hallFloor,2.437)
+  yield seat(21.55,30.1,42.034,43.691,hallFloor,2.806)
+  // The two court gardens, low forum steps and public gate.
+  yield seat(-49.64,-36.36,7.56,11.89,0,3.84)
+  yield seat(-51.86,-34.14,16.15,18.71,0,1.83)
+  for(const a of [-53.97,-32.03])yield seat(a-1.52,a+1.52,16.11,23.37,0,2.45)
+  yield seat(16.64,27.36,18.28,22.18,0,3.84)
+  yield seat(16.12,27.88,23.34,28.66,0,2.48)
+  yield seat(-46.68,-45.732,40.008,44.79,0,4.71)
+  yield seat(-40.268,-39.32,40.008,44.79,0,4.71)
+  yield seat(-47.2,-38.8,40.008,45.16,4.41,5.35)
+}
