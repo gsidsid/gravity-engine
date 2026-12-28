@@ -58,10 +58,11 @@ if (process.argv.includes('--gpu'))
         gl.uniform1f(at('finest'), .0007)
         gl.uniform4f(at('cloudBody'), .88, 4.81, .95, .53)
         gl.uniform4f(at('cloudStyle'), 1.12, 1.04, .36, 9.5)
-        function sample(km, tilt, local, chart, radius) {
+        function sample(km, tilt, local, chart, radius, east = 0) {
           gl.uniform1f(at('planetKm'), radius)
-          gl.uniform1f(at('height'), km * 1000)
-          gl.uniform3f(at('center'), 0, -1 - km / radius, 0)
+          gl.uniform1f(at('height'), 1000 * (Math.hypot(radius + km, east) - radius))
+          gl.uniform3f(at('center'), -east / radius, -1 - km / radius, 0)
+          gl.uniform2f(at('cloudOrigin'), east + 1.55, 0)
           gl.uniform1f(at('closeBy'), local)
           gl.uniform1f(at('bankFade'), chart)
           gl.uniformMatrix4fv(at('fromScreen'), false, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, tilt, -1, 0, 1])
@@ -76,20 +77,42 @@ if (process.argv.includes('--gpu'))
         }
         // At 26 km the two slanted rays reach the low cloud beyond the 40 km
         // handoff. Only the second also meets ice beyond that distance.
-        return [1000, 6371].map(r => [
+        const dense = [1000, 6371].map(r => [
           sample(26, 0, 1, 1, r), sample(26, 1.55, 1, 1, r), sample(26, 2.3, 1, 1, r),
           sample(26, 0, .5, 1, r), sample(26, 0, .5, 0, r),
         ])
+        // A narrow cloud stripe. From sea level the beam crosses the deck
+        // at x = 1.55 - 1.25 + (2.7 + .12) * 4/3 = 4.06 km. Zooming east
+        // and looking back at that same patch of sea must keep it in shade.
+        gl.activeTexture(gl.TEXTURE0)
+        const stripe = new Uint8Array(128 * 4)
+        for (let i = 0; i < 128; i++) stripe.set([i === 8 ? 255 : 0, 128, 255, 0], 4 * i)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 128, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, stripe)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+        gl.uniform3f(at('sun'), .8, .6, 0)
+        gl.uniform3f(at('advection'), 1.25, 0, 0)
+        gl.uniform4f(at('cloudStyle'), 1.1, .85, 0, 20)
+        gl.uniform4f(at('cloudBody'), 2.7, 3.7, .95, .53)
+        const shade = sample(6, 0, 1, 1, 1000)
+        const zoom = sample(11, -5 / 11, 1, 1, 1000, 5)
+        const beside = sample(6, .15, 1, 1, 1000)
+        gl.uniform4f(at('cloudBody'), 1, 2, .95, .53)
+        return { dense, shade, zoom, beside, lower: sample(6, 0, 1, 1, 1000) }
       }, banksOnly)
-      for (const [local, rim, grazing, partial, loading] of samples) {
+      for (const [local, rim, grazing, partial, loading] of samples.dense) {
         assert.equal(local.cloud + local.ice, 0)
-        assert.ok(Math.abs(local.shadow - 255 * .86) < 1)
+        assert.ok(Math.abs(local.shadow - 255 * .78) < 1)
         assert.ok(rim.cloud > 0 && rim.ice === 0)
         assert.ok(grazing.cloud > 0 && grazing.ice > 0)
         assert.ok(partial.cloud > 0 && partial.ice > 0)
         assert.equal(loading.cloud + loading.ice, 0)
         assert.ok(Math.abs(2 * loading.shadow - local.shadow) <= 1)
       }
+      assert.equal(samples.shade.shadow, samples.dense[0][0].shadow)
+      assert.equal(samples.zoom.shadow, samples.shade.shadow)
+      assert.equal(samples.beside.shadow, 0)
+      assert.equal(samples.lower.shadow, 0)
     } finally {
       await browser.close()
     }

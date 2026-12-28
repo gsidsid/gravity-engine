@@ -564,6 +564,7 @@ export class SnowSheets {
   private revision?: number
   private readonly detach: () => void
   private bed = 0
+  private restarting = false
   private depth = 0
   private scarred = ''
   private blow = [0.917, 0.399]
@@ -596,6 +597,14 @@ export class SnowSheets {
     this.pairs.wide.ledger.clear()
     this.coats.forEach((c) => (c.h.dispose(), c.bed.dispose()))
     this.coats.clear()
+  }
+  /** No exhaust or half-settled snow from another launch. Retain the
+   * expensive roof heights and any beds that exactly match the new air. */
+  restart() {
+    this.restarting = true
+    this.scars.fill(0)
+    this.pairs.near.ledger.hide()
+    this.pairs.wide.ledger.hide()
   }
   private target(size: number, type: number, format: number, samplingMode: number, repeat: boolean, label: string, mips = false) {
     const t = this.engine.createRenderTargetTexture(
@@ -649,12 +658,21 @@ export class SnowSheets {
     }
     // A new depth makes new beds, but not for every flake.
     const scarred = this.scars.map((v) => v.toFixed(1)).join()
-    if (Math.abs(depth - this.depth) > 0.12 * this.depth + 0.001 || scarred !== this.scarred || matter !== this.matter || Math.hypot(blow[0] - this.blow[0], blow[1] - this.blow[1]) > 0.02) {
+    const depthStep = this.restarting ? 0 : 0.12 * this.depth + 0.001
+    if (Math.abs(depth - this.depth) > depthStep || scarred !== this.scarred || matter !== this.matter || Math.hypot(blow[0] - this.blow[0], blow[1] - this.blow[1]) > (this.restarting ? 0 : 0.02)) {
       this.blow = [...blow]
       this.matter = matter
       this.depth = depth
       this.scarred = scarred
       this.bed++
+    }
+    if (this.restarting) {
+      this.restarting = false
+      for (const name of ['near', 'wide'] as const) {
+        const { beds } = this.pairs[name].ledger
+        for (const [id, held] of beds) if (held.bed !== this.bed) beds.delete(id)
+        if (!beds.size) this.share[name] = 0
+      }
     }
     const settle = (from: RenderTargetWrapper, to: RenderTargetWrapper, box: number[], texel: number, object: number) => {
       const effect = stage('settle', to)

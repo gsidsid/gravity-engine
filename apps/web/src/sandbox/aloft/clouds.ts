@@ -118,22 +118,26 @@ float alongAt(vec3 p,float m,Weather a,Weather b,float seen,out Weather w){
   return left<=0.?0.:left*waterAt(p*(planetKm/r),r-planetKm,w,seen);
 }
 vec3 fixedOn(vec3 v){return vec3(dot(v,globeAxes[0]),dot(v,globeAxes[1]),dot(v,globeAxes[2]));}
-// Share of the sun that reaches the land at a place, n its direction in the
-// picture.
-float sunUnder(vec3 n,float seen){
+// Share of the sun at the sea, n its normal and toSea in km from the lens.
+float sunUnder(vec3 n,float seen,vec3 toSea){
   float up=dot(n,sun);
-  if(up<=.01)return 1.;
+  if(up<=.01&&(closeBy==0.||sun.y<=.02))return 1.;
   float way=1.1/max(.1,up),shade=0.;
   vec3 over=normalize(n*planetKm+sun*(FOOT+way)),off=over*(planetKm+FOOT)+center*planetKm;
   float near=handed(off);
-  if(near>0.&&cloudBody.z>.01)shade=near*.86*smoothstep(.12,.62,ground(cloudOrigin-advection.xz+off.xz).x);
-  if(near<1.&&bankFade>0.){
+  if(near>0.&&cloudBody.z>.01){
+    // In the overlap, cast from the actual deck. Projecting the orbital
+    // cloud base instead moves the shadow by kilometres under a low sun.
+    vec3 lens=vec3(cloudOrigin.x-advection.x,height*.001,cloudOrigin.y-advection.z);
+    shade=near*(1.-cloudShade(lens+toSea,sun));
+  }
+  if(near<1.&&bankFade>0.&&up>.01){
     vec3 p=fixedOn(over)*planetKm;
     Weather w=weatherAt(p,seen);
     float top;
-    if(w.cover>.02)shade+=bankFade*(1.-near)*.86*filled(bankOver(p,w,max(seen,.4),top),w.heaped,seen)*mix(.8,1.,w.heaped);
+    if(w.cover>.02)shade+=bankFade*(1.-near)*.86*filled(bankOver(p,w,max(seen,.4),top),w.heaped,seen)*mix(.8,1.,w.heaped)*smoothstep(.01,.12,up);
   }
-  return 1.-shade*smoothstep(.01,.12,up);
+  return 1.-shade;
 }
 /** Light from the banks along a ray, and the share that passes them. \`limit\` is
  * the way to the ground in radii, or below zero, and \`at\` the way to the cloud. */

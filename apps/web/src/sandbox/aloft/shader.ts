@@ -600,7 +600,7 @@ void main(){
   }
   if(sea>0.){
     vec3 n=normalize(sea*d-center);
-    seat.z=sunUnder(n,sea*finest*inversesqrt(max(.08,-dot(d,n)))*planetKm);
+    seat.z=sunUnder(n,sea*finest*inversesqrt(max(.08,-dot(d,n)))*planetKm,sea*planetKm*d);
   }
 }`
 /** What of it to set. */

@@ -21,6 +21,10 @@ export function createWreckage(effects: ReturnType<typeof createEffects>, ship: 
     Vector3.TransformNormalFromFloatsToRef(...mark.way, world, way)
   }
   return {
+    restart() {
+      struck = false
+      turn = 0
+    },
     /** `dt` runs on when the flight has ended. `speed_m_s` is that of the blow. */
     update(dt: number, marks: readonly Mark[] = [], speed_m_s: number, carrier?: (part: number) => TransformNode) {
       if (!marks.length) {

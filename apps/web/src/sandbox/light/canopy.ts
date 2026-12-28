@@ -39,6 +39,15 @@ export class Canopy {
   private lay = 0
   private counted = 0
 
+  /** Rebuild the first load from the destination's weather, even when a
+   * checkpoint or stand change reuses the same timestamp. */
+  restart() {
+    this.last = NaN
+    this.lay = this.counted = 0
+    this.laden.x = this.laden.y = this.laden.z = this.laden.w = 0
+    this.scars.fill(0)
+  }
+
   update(e: Exposure, matter: Deposit, hoar: number) {
     const dt = e.time_s - this.last
     this.last = e.time_s
