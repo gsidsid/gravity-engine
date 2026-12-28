@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  root: string, out: string, sharpness: string, native: flag, rays: flag, stages: flag, fullTrace: flag,
+  root: string, out: string, sharpness: string, native: flag, rays: flag, stages: flag, fullTrace: flag, timings: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
@@ -139,6 +139,7 @@ const fixture = {
             active:planetScene?.auditActive, survey:planetScene?.auditSurvey,
             sampleLand:(x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)]
           })
+          ${values.timings ? "globalThis.__flightStage?.('opaque')" : ''}
           scene.render()
         `)
         // The previous hook ran before the ready latch, omitting the
@@ -150,6 +151,17 @@ const fixture = {
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break
       case 'light/pipeline.ts':
+        if(values.timings){
+          // Boundaries in submission order. No extra passes, fences or readbacks.
+          for(const [name,marker] of [
+            ['trace','this.rain()'],
+            ['denoise',"effect = this.bind('gather', t.past[now])"],
+            ['shade',"effect = this.bind('shade', t.lit)"],
+            ['transparent','// Blended meshes continue on the shaded frame'],
+            ['resolve',"effect = this.bind('resolve', t.image[now])"],
+            ['finish','let source = t.image[now]'],
+          ])code=replace(code,marker,`globalThis.__flightStage?.('${name}')\n    ${marker}`)
+        }
         if(values.native && code.includes('this.budget.update('))
           code=replace(code,'engine.getDeltaTime(), true, stable','engine.getDeltaTime(), false, stable')
         // Same world, material passes and path resolution. Trace every
