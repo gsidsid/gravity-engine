@@ -183,9 +183,9 @@ pub(super) fn spread_of(seed: u32, at: u32) -> V {
 
 /// Gradient noise with its exact derivative, about -1..1.
 ///
-/// Ground spends most of its time here. Value and derivative are worked out as
-/// rows of four, which a compiler can do at once, and added corner by corner,
-/// so that the bits do not depend on whether it does.
+/// Add each corner in the same order for the height and for all three slopes.
+/// The slope is the sum of the change of the dot product and the change of its
+/// weight. Keep their products in order so a map and a contact sample agree.
 pub fn noise(seed: u32, p: V) -> Grad {
     sample_noise::<true>(seed, p)
 }
@@ -240,8 +240,6 @@ fn interpolate_noise<const DERIVATIVE: bool>(r: V, corners: &[[[V; 2]; 2]; 2]) -
     // Place, weight and its derivative on both sides of the cell.
     let side = |a: usize| [(r[a], 1. - u[a], -d[a]), (r[a] - 1., u[a], d[a])];
     let (wide, high, deep) = (side(0), side(1), side(2));
-    let row = |a: [f64; 4], b: [f64; 4]| [a[0] * b[0], a[1] * b[1], a[2] * b[2], a[3] * b[3]];
-    let sum = |a: [f64; 4], b: [f64; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
     let mut out = [0.; 4];
     for z in 0..2 {
         let (at_z, w_z, e_z) = deep[z];
@@ -252,14 +250,12 @@ fn interpolate_noise<const DERIVATIVE: bool>(r: V, corners: &[[[V; 2]; 2]; 2]) -
                 let g = corners[z][y][x];
                 let value = dot(g, [at_x, at_y, at_z]);
                 let all = w_x * w_y * w_z;
-                if !DERIVATIVE {
-                    out[0] += value * all;
-                    continue;
+                out[0] += value * all;
+                if DERIVATIVE {
+                    out[1] += g[0] * all + value * e_x * w_y * w_z;
+                    out[2] += g[1] * all + value * w_x * e_y * w_z;
+                    out[3] += g[2] * all + value * w_x * w_y * e_z;
                 }
-                let own = row([value, g[0], g[1], g[2]], [all; 4]);
-                let turn = row([value; 4], [0., e_x, w_x, w_x]);
-                let turn = row(row(turn, [0., w_y, e_y, w_y]), [0., w_z, w_z, e_z]);
-                out = sum(out, sum(own, turn));
             }
         }
     }
@@ -275,6 +271,45 @@ fn scalar_noise_matches_the_value_with_derivatives() {
             for p in [unit, mul(unit, 31521.7), unit.map(f64::floor)] {
                 assert_eq!(value(seed, p).to_bits(), noise(seed, p).v.to_bits());
             }
+        }
+    }
+}
+
+#[test]
+fn each_slope_matches_a_separate_product_rule_at_lattice_edges() {
+    let seed = 2026;
+    for i in 0..512 {
+        let cell = mul(spread_of(seed, i), 10000.).map(f64::floor);
+        for p in [
+            cell,
+            cell.map(f64::next_up),
+            cell.map(f64::next_down),
+            add(cell, [0.125, 0.5, 0.875]),
+        ] {
+            let base = p.map(f64::floor);
+            let delta = add(p, mul(base, -1.));
+            let slope: V = std::array::from_fn(|axis| {
+                let mut sum = 0.;
+                for corner in 0..8 {
+                    let offset: V = std::array::from_fn(|a| f64::from((corner >> a) & 1));
+                    let [x, y, z] = add(base, offset).map(|v| v as i64);
+                    let g = spread(hash(seed, x, y, z));
+                    let weight: V = std::array::from_fn(|a| {
+                        let t = delta[a];
+                        let u = t * t * t * (t * (t * 6. - 15.) + 10.);
+                        if offset[a] == 0. { 1. - u } else { u }
+                    });
+                    let own = g[axis] * (weight[0] * weight[1] * weight[2]);
+                    let t = delta[axis];
+                    let d = 30. * t * t * (t * (t - 2.) + 1.);
+                    let mut turn = weight;
+                    turn[axis] = if offset[axis] == 0. { -d } else { d };
+                    let v = dot(g, add(delta, mul(offset, -1.)));
+                    sum += own + v * turn[0] * turn[1] * turn[2];
+                }
+                sum * 1.35
+            });
+            assert_eq!(noise(seed, p).g.map(f64::to_bits), slope.map(f64::to_bits));
         }
     }
 }
