@@ -142,4 +142,3 @@ export function sortingTrim(a:Shop){
   box(steel,0,.481,.664,.063,.134,.079)
   bolt(0,.477,.7035,.019)
 }
-

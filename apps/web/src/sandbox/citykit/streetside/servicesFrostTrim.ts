@@ -164,4 +164,3 @@ export function jacket(a:Shop){
   box(safety,.737,.37,.391,.354,.059,.041)
   box(frost,.696,.139,.708,.423,.039,.038)
 }
-

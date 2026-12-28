@@ -135,4 +135,3 @@ export function scuffs(p:Base,x:number,y:number,z:number,width:number,seed:numbe
     plate(j%3?silver:iron,u+.08*a,v+.19*b,z+.003,a*.604,b*.525,.004)
   }
 }
-

@@ -177,4 +177,3 @@ export function pulper(a:Shop){
   jacket(a)
   receiver(a)
 }
-

@@ -199,4 +199,3 @@ function cone(a:Shop){
     prev=row
   }
 }
-

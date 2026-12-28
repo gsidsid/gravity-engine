@@ -185,4 +185,3 @@ export function baler(a:Shop){
   pressHead(a)
 }
 const soiled=metal.satin(0x6c6151)
-

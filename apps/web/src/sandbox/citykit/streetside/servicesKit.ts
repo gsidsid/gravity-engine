@@ -93,4 +93,3 @@ export function chute(a:Shop,x:number,y:number,z:number,w:number,h:number,m:Coat
   for(const s of hands)box(iron,x+s*u,y,z+.064,.059,h+.021,.091)
   box(chrome,x,y-h*.456,z+.058,w+.025,.034,.097)
 }
-

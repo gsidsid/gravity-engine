@@ -1,4 +1,4 @@
-name: Capital seals study
+name: Capital cabracks study
 on:
   workflow_dispatch:
 permissions:
@@ -54,7 +54,7 @@ jobs:
         if: success() || failure()
         shell: bash
         run: |
-          THEMES=ice SHEET=1 PITCH=630 STRICT=1 node tools/capital/dispatch/serviceProof.mjs 2>&1|tee service.txt
+          THEMES=alpine,ice,badlands SHEET=1 PITCH=562 STRICT=1 node tools/capital/dispatch/serviceProof.mjs 2>&1|tee service.txt
       - name: Apron
         if: success() || failure()
         shell: bash
@@ -63,8 +63,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: seals
+          name: cabracks
           retention-days: 2
           path: |
             *.txt
-            service-ice.png
+            service-*.png

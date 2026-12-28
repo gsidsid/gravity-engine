@@ -165,4 +165,3 @@ export function pressHead(a:Shop){
   // Aggregate repair at the feed end.
   box(dust,.939,.103,.81,.536,.064,.077)
 }
-

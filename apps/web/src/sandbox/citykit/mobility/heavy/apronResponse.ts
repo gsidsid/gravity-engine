@@ -26,7 +26,7 @@ function roofPanel(r:Rig,c:ApronCell,raised:boolean){
     t.box(alloy,[x0,roof-.024,(z+visor)*.5],[.064,.082,visor-z])
     if(!r.near)continue
     t.box(boot,[x0,roof+.021,(z+visor)*.5],[.03,.029,visor-z-.065])
-    t.box(steel,[x0,head-.027,back],[.093,.118,.169])
+    t.box(steel,[x0,head-.027,back],[.093,.098,.169])
     t.box(boot,[x0,sill+.073,back-.027],[.091,.146,.097])
   }
 }
@@ -125,11 +125,13 @@ export function plowCell(r:Rig,shift:number,lift:number,height:(y:number,z:numbe
   ],[0,floor+base,0],[Z,X,Y])
   t.box(frame,[0,sill-.079,front-.107],[2.124,.177,.299])
   t.box(boot,[0,sill-.25,front+.037],[1.719,.16,.143])
-  const shoulder=roof-floor-.041
+  // The rear header lands inside the tray's shoulder. Its floor return
+  // sits 57 mm above the exposed plate.
+  const heel=floor+.057,shoulder=roof-heel-.041
   t.loft(frame,[
     [z0+.035,.887,.5*shoulder,.096],[z0+.198,1.05,.5*shoulder,.096],
     [c.back+.037,1.05,.5*shoulder,.096],
-  ],[0,floor+.5*shoulder,0],[Z,X,Y])
+  ],[0,heel+.5*shoulder,0],[Z,X,Y])
   sash(r,c)
   roofPanel(r,c,issue===1)
   number(r,c,'D',1.373+shift,1.237)
@@ -152,7 +154,7 @@ export function plowCell(r:Rig,shift:number,lift:number,height:(y:number,z:numbe
     const count=issue===3?3:5
     for(let j=0;j<count;j++){
       const left=.307+.636*j/count,right=left+.537/count
-      for(const u of [left,right])t.box(alloy,[s*u,y,z-.004],[.021,.093,.043])
+      for(const u of [left,right])t.box(alloy,[s*u,y,z-.004],[.015,.093,.043])
       r.strip([s*left,y,z],[s*right,y,z],fore,issue===2?.067:.044,issue===0&&!j?diode:signal)
     }
     const u=s*1.091

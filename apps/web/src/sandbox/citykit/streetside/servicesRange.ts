@@ -169,4 +169,3 @@ export function sorting(a:Shop) {
   for(const x of [-1.588,1.588])box(hose,x,1.371,-.439,.118,.699,.218)
   sortingTrim(a)
 }
-
