@@ -282,8 +282,15 @@ function splitLock(d:Yard,p:Order) {
   // leading edges. Its elbows land in a dry take-off above the sill.
   box(rib,-s*.224,3.611,.921,5.173,.859,2.121)
   box(d.hull,-s*.283,4.094,.642,5.336,.574,1.378)
-  box(blue,-s*.177,3.665,1.968,4.946,.724,.259)
-  inscription(d.g,p.name,[-s*.177,3.677,2.128],4.411,.492,warm,true,true)
+  // Return the nameplate over the outer wind seal and stand its face
+  // clear of the high cabinet when seen obliquely down the street.
+  box(blue,-s*.348,3.665,2.138,4.946,.724,.872)
+  inscription(d.g,p.name,[-s*.348,3.677,2.605],4.411,.492,warm,true,true)
+  for(const k of sides){
+    const q=k*1.493-s*.348
+    box(d.lip,q,3.296,2.167,.216,.183,.762)
+    box(satin,q,3.264,2.513,.168,.116,.141)
+  }
   box(chalk,0,3.125,.955,4.334,.177,2.244)
   box(ink,0,3.021,1.04,3.842,.161,1.787)
   for(let k=0;k<5;k++)box(k===0?warm:zinc,0,2.954,.418+.334*k,3.391,.124,.129)

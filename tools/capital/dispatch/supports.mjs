@@ -7,7 +7,10 @@ import {islands} from '../infrastructure/contact.mjs'
 const {address}=await library('../urban/fronts/site.ts')
 const {buildingWorks}=await library('fabric/surfaces.ts')
 const {arcade}=await library('fitout/supports.ts')
-const {shopJamb,threshold,rainTray}=await library('fitout/supportsStore.ts')
+const {shopJamb,threshold}=await library('fitout/supportsStore.ts')
+const {entryReader,kickPlate}=await library('fitout/supportsWear.ts')
+const {nameCase}=await library('fitout/supportsCase.ts')
+const {setLine,standardOf}=await library('letterpress/measure.ts')
 const {district,jamb}=await library('../urban/estates/returns.ts')
 const {clients,firstAddition,familyLimit}=await library('../urban/estates/ledger.ts')
 const {drawing}=await library('../urban/estates/drawing.ts')
@@ -95,6 +98,20 @@ for(const theme of themes)for(const level of levels)for(let i=0;i<12;i++){
   const {u,v,base,ceiling}=b
   probe(id,key+' passage',w,null,[[-u,u],[0,base+.08],[-v,v]],null,[[-3.2,3.2],[.04,2.48],[-v,v]],Infinity)
   if(!d)continue
+  // The old street case had a canopy loft, an extruded housing, a
+  // backing sheet, the same set of letters and exposed rod fittings.
+  // Charge complete installed names here. shopSigns tests each fitting.
+  for(const s of [-1,1])for(const sheltered of [true,false]){
+    const frame=new Works(),a=address(buildingWorks(frame,theme),theme,i,d)
+    const wide=Math.min(11.81,(sheltered?a.front-a.back:a.edge-a.side)*.396)
+    const label=(sheltered?a.plan.hall:a.plan.street)[s<0?0:1]
+    nameCase(a,0,wide,s,label,sheltered,a.ink,a.light)
+    const {sorts}=setLine(standardOf(a.g),label[0],wide-.148,sheltered?.57:.763,true)
+    const printed=d===1&&sheltered,raised=d===2&&!sheltered
+    const letters=printed?2:sorts.reduce((n,{form:[,xy,,lid]})=>n+lid.length/3+(raised?xy.length:0),0)
+    charge(theme,i+90,d,frame,14+letters+(sheltered?0:60)+(d===2?12:0)+
+      (raised?48+(a.ice||a.dry?Math.floor(wide/1.131)*12:0):0))
+  }
   for(const s of [-1,1])for(const end of [true,false]){
     const w=new Works(),done=capture(w),b=address(buildingWorks(w,theme),theme,i,d)
     arcade(b,s,end)
@@ -113,23 +130,17 @@ for(const theme of themes)for(const level of levels)for(let i=0;i<12;i++){
   for(const s of [-1,1]){
     const w=new Works(),done=capture(w),b=address(buildingWorks(w,theme),theme,i,d)
     // Reuse the installed door stops as parents for new gaskets.
-    for(const r of [-1,1])b.box(b.p.frame,r*1.692,1.516,-.69,.149,3.006,.32)
-    b.box(b.p.flank,0,2.993,-.666,3.517,.216,.361)
-    threshold(b,0,s>0)
-    probe(id+' threshold '+s,key+' threshold',w,done(),[[-1.781,1.781],[0,3.212],[-.941,.147]],null,[[-1.49,1.49],[.084,2.48],[-.431,.161]],340)
-    charge(theme,90+i,d,w,48,2)
-    const frame=new Works(),close=capture(frame),a=address(buildingWorks(frame,theme),theme,i,d)
-    const y=4.324,wide=Math.min(11.81,(a.edge-a.side)*.396),reach=a.plan.porch-.668
-    a.box(a.ink,0,y,reach-.17,wide+.724,1.035,.503)
-    a.box(a.p.frame,0,y-.464,reach,wide+.792,.078,.301)
-    for(const sign of [-1,1]){
-      const x=sign*wide*.369
-      a.t.beam(a.p.rib,[x,y+.081,reach-.418],[x,ceiling-.072,.064],.091)
-      a.t.beam(a.light,[x,y-.214,-.041],[x,y-.231,reach-.412],.103,.083)
+    for(const r of [-1,1]){
+      b.box(b.p.frame,r*1.692,1.516,-.69,.149,3.006,.32)
+      b.box(b.p.frame,r*.822,1.497,-.728,1.642,2.994,.147)
+      kickPlate(b,r*.822,s>0,r)
     }
-    rainTray(a,0,y,wide,reach,s)
-    probe(id+' canopy '+s,key+' canopy',frame,close(),[[-wide/2-.441,wide/2+.441],[3.568,ceiling+.036],[-.159,reach+.168]],null,null,248)
-    charge(theme,90+i,d,frame,72)
+    b.box(b.p.flank,0,2.993,-.666,3.517,.216,.361)
+    b.t.face([[-1.781,0,-.941],[-1.781,3.212,-.941],[-1.781,3.212,0],[-1.781,0,0]],b.p.flank,[1,0,0])
+    entryReader(b,0,s>0)
+    threshold(b,0,s>0)
+    probe(id+' threshold '+s,key+' threshold',w,done(),[[-2.027,1.781],[0,3.212],[-.941,.179]],null,[[-1.49,1.49],[.084,2.48],[-.431,.161]],820)
+    charge(theme,90+i,d,w,114,2)
   }
 }
 function sideWall(theme,d,f,name,side,span,h){

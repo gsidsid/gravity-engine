@@ -1,5 +1,6 @@
 import type { Site } from '../../urban/fronts/site'
 import type { Coating } from '../../vessel/geometry'
+import { sillPlate } from './supportsWear.ts'
 import { bench, brass, felt, gun, hands, iron, nickel, seal, shell, steel } from './supportsKit.ts'
 
 // The back is a full-height masonry return. Set the service riser off
@@ -66,11 +67,11 @@ export function shopJamb(b:Site,q:number,w:number,s:number,trim:Coating,inside:b
 // outside edge finishes within the depth allowed for the push pad.
 export function threshold(b:Site,x:number,stock:boolean) {
   const {box,p}=b
-  box(iron,x,.029,-.411,3.363,.058,.693)
+  box(iron,x,.0325,-.411,3.363,.051,.693)
   box(steel,x,.042,-.492,3.461,.059,.222)
   box(felt,x,.052,-.201,3.319,.034,.357)
   for(let k=0;k<3;k++)box(nickel,x,.066,-.325+.111*k,3.342,.018,.034)
-  box(b.ice?brass:nickel,x,.041,.009,3.454,.064,.191)
+  sillPlate(b,x,stock)
   for(const s of hands){
     const u=x+s*1.703
     box(p.flank,u,.242,-.313,.119,.469,.538)
@@ -81,22 +82,4 @@ export function threshold(b:Site,x:number,stock:boolean) {
   // A drop seal returns up to the closer, under the existing lamp.
   box(p.frame,x,3.097,-.336,3.536,.151,.501)
   box(steel,x,3.037,-.071,3.423,.063,.127)
-}
-
-// The beam already carries the nameboard. Anchor both ends of each
-// tension rod into actual cleats. The exposed lower folded edge catches
-// water, with a replaceable scupper at the lowest end.
-export function rainTray(b:Site,x:number,y:number,w:number,d:number,hand:number) {
-  const {box,p}=b
-  for(const sign of hands){
-    const q=x+sign*w*.369
-    box(iron,q,b.ceiling-.158,.087,.381,.336,.314)
-    box(nickel,q,b.ceiling-.194,.232,.186,.197,.128)
-    box(iron,q,y+.143,d-.437,.362,.412,.287)
-    box(b.dry?brass:steel,q,y-.137,d*.474,.197,.121,d*.949)
-  }
-  const span=w+.724
-  box(p.frame,x,y-.513,d-.161,span+.092,.089,.562)
-  box(b.ice?brass:steel,x,y-.561,d+.082,span+.056,.053,.08)
-  box(gun,x-hand*(span*.5-.183),y-.539,d-.196,.352,.198,.425)
 }

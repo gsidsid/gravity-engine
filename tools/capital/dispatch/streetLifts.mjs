@@ -88,7 +88,7 @@ for(const theme of themes)for(const ch of levels){
     const index=estateIndex(family),house=clients[index]
     const polar=theme==='ice'
     if(!(polar?['porch','split']:['porch','bar']).includes(house.plan))continue
-    const seat=polar?(house.plan==='split'?2.128:2.397):2.332
+    const seat=polar?(house.plan==='split'?2.605:2.397):2.332
     const w=new Works(),g=w.g,z=house.size[1]-2.85
     housing(buildingWorks(w,theme),theme,index,d)
     const letters=[]
