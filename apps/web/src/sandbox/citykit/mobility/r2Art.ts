@@ -1,7 +1,9 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { type Yard, ink, rib, zinc } from '../../urban/admiralty/works'
-import { legend, weld } from '../fabric/armour'
+import { weld } from '../fabric/armour'
+import { routeLegend as legend } from '../interline/portalFixtures'
+import { opal } from '../roadlights/lightbox'
 import { commandYard } from '../fabric/command'
 import { returnWall } from '../harbours/reveal'
 import { paint } from '../harbours/sill'
@@ -25,14 +27,39 @@ function board(d:Yard,x:number,z:number,id:number){
     box(rib,x,-7.085,a,.128,1.259,.139)
     if(mid)box(zinc,x,-7.519,a,.192,.307,.254)
   }
-  box(d.ice?d.lip:d.dry?d.hull:d.feature,x,y,z,.331,1.137,2.492,.126)
+  // Cross-track hangs from the two identical bearing points. The
+  // collector, filter and gutter are wholly inside the 2.492 m width.
+  if(d.ice){
+    box(d.lip,x,y+.031,z,.311,1.075,2.367,.046)
+    for(const k of hands){
+      box(d.hull,x,y,z+k*1.185,.331,.961,.122,.028)
+      if(mid&&k>0)d.t.pipe(zinc,[x,y-.512,z-1.163],[x,y-.512,z+1.163],.052,fine?10:6)
+    }
+  }else if(d.dry){
+    box(d.hull,x,y-.035,z,.284,1.063,2.418)
+    box(weld,x,y+.471,z,.331,.195,2.492)
+    if(mid)for(const k of hands){
+      box(rib,x,y-.021,z+k*1.197,.301,.723,.059)
+      if(fine)for(let i=-2;i<=2;i++)box(steel,x,y+i*.119,z+k*1.232,.317,.053,.025)
+    }
+  }else{
+    box(d.service,x,y,z,.279,1.031,2.489)
+    box(d.feature,x,y+.487,z,.327,.163,2.472)
+    box(alloy,x,y-.511,z,.331,.111,2.318)
+    if(mid)for(const k of hands)box(weld,x,y+.449,z+k*.832,.287,.217,.316)
+  }
   for(const k of hands){
     const a=returnWall(d,x,z,k)
-    a.box(shade,0,y,.168,2.319,.938,.108,.053)
+    a.box(shade,0,y,.168,2.319,.938,.108)
     if(k>0){
       legend(a,'LIFTS',-.264,y,.227,1.419,.468,jade)
       arrow(a,.782,y,.222,.457,2,jade)
-    }else legend(a,'BAY '+id,0,y,.227,1.869,.453,frost)
+    }else legend(a,'BAY '+id,0,y,.227,1.869,.453,opal)
+    if(mid){
+      // Bay-dependent physical locator bars let a passenger match both
+      // faces to one carriage even where the text is seen edge-on.
+      for(let i=0;i<id;i++)a.box(guide,(i-.5*(id-1))*.162,y-.391,.218,.119,.041,.036)
+    }
     if(fine)for(const s of hands)
       a.t.pipe(weld,[.953*s,y+.392,.187],[.953*s,y+.392,.249],.037,6)
   }

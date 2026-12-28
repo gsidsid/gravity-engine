@@ -1,8 +1,10 @@
 import { type Yard, ink, rib, zinc } from '../../urban/admiralty/works'
-import { type V, Y } from '../../vessel/geometry'
+import { type Coating, type V, Y, Z } from '../../vessel/geometry'
+import { castText } from '../letterpress/cast'
+import { opal } from '../roadlights/lightbox'
 import { label, legend as pictogram } from '../../port/legends'
 import { metal } from '../../port/metalwork'
-import { cast, lamp, legend, slab } from '../fabric/armour'
+import { cast, lamp, slab, weld } from '../fabric/armour'
 import { boot, hands, ochre, steel, tie } from './section'
 
 export const blue=metal.enamel(0x285b73)
@@ -10,6 +12,23 @@ export const pearl=metal.ceramic(0xc3c6b9)
 export const jade=metal.optic(0xade5df)
 export const bronze=metal.turned(0xb18a59)
 export const grate=metal.grate(0x424b4e)
+
+// Every reading retains the same city master and exact cap triangles.
+// Between service areas a whole letter can cover less than a pixel.
+// Keep its attached edge then, and return every edge at ordinary range.
+export function routeLegend(d:Yard,text:string,x:number,y:number,z:number,w:number,h:number,m:Coating,
+  rise=Math.min(.63,Math.max(0,(h-1.25)*.038))) {
+  let tab=false
+  const sheet:Pick<typeof d.t,'face'>=d.mid?d.t:{
+    face(p,paint,n,ns,tag){
+      if(p.length===3)tab=true
+      else if(!tab)return
+      else tab=false
+      d.t.face(p,paint,n,ns,tag)
+    },
+  }
+  castText(sheet,d.standard,text,w,h,m,Z,(u,v,k)=>[x+u,y+v,z+rise+k],rise+.041,weld,true)
+}
 
 // An illuminated transfer plate, either on the platform or at street
 // scale. Two clips on the printed margin trap the glazing on its seat.
@@ -42,7 +61,7 @@ export function lift(d:Yard,x:number,y:number,z:number,down:boolean,name?:string
   box(steel,x,y+.021,z+.405,2.787,.042,.777)
   if(name){
     box(ink,x,y+3.277,z+.238,2.354,.527,.231)
-    legend(d,name,x,y+3.281,z+.374,1.998,.388,jade)
+    routeLegend(d,name,x,y+3.281,z+.374,1.998,.388,opal)
   }else wayfinding(d,x,y+3.279,z+.226,down?label.lift:label.transit,1.61)
   if(!mid)return
   const q=x+1.817
@@ -71,9 +90,61 @@ export function windows(d:Yard,x:number,y:number,z:number,w:number,h:number,n:nu
 }
 
 export function board(d:Yard,word:string,x:number,y:number,z:number,w:number,h:number) {
-  slab(d,[x,y,w,h,h*.149],z-.134,z+.292,ink,.077)
-  legend(d,word,x,y,z+.31,w*.866,h*.75,pearl)
-  for(const s of hands)d.box(s>0?lamp:jade,x+s*w*.461,y,z+.278,.17,h*.547,.134)
+  const {box,t,ice,dry,mid,fine}=d
+  const line=word==='CITY LINE'
+  const crown=w>40
+  const post=word==='LIFTS'||word==='SUBWAY'||word==='PLATFORM'
+  if(crown){
+    // The 45 m casing is carried on the concrete edge. Its separate
+    // end boxes contain drivers, not oversize copies of a lift indicator.
+    box(d.spine,x,y,z+.037,w*.938,h*.89,.342)
+    box(ink,x,y,z+.236,w*.898,h*.827,.112)
+    for(const s of hands){
+      const end=x+s*w*.471
+      const v=ice?d.hull:dry?bronze:blue
+      if(ice){
+        // Drainage slots stay below the compression seal.
+        box(v,end,y,z+.077,w*.055,h,.384,.087)
+        box(steel,x,y+s*.442*h,z+.167,w*.902,h*.092,.213)
+        t.pipe(zinc,[x-w*.443,y+s*.42*h,z+.241],[x+w*.443,y+s*.42*h,z+.241],.078,mid?10:6)
+      }else if(dry){
+        box(v,end,y-.031*h,z+.099,w*.057,h*.833,.344)
+        box(rib,x,y+s*.431*h,z+.132,w*.972,h*.067,.216)
+        if(s>0)box(d.alum,x,y+.471*h,z+.194,w*.991,h*.058,.25)
+      }else{
+        slab(d,[end,y,w*.056,h,s<0?[.03,.03,.03,.647]:[.03,.03,.647,.03]],z-.107,z+.262,v,.069)
+        box(d.lip,x,y+s*.438*h,z+.109,w*.897,h*.066,.263)
+      }
+      box(rib,end,y,z+.253,.687,.633*h,.115)
+      box(line?jade:opal,end,y,z+.312,.237,h*(line?.413:.53),.06)
+      if(!mid)continue
+      for(const k of hands){
+        box(weld,end,y+k*.328*h,z+.262,.917,.176,.129)
+        if(fine)for(const a of hands)t.pipe(zinc,[end+a*.292,y+k*.328*h,z+.307],
+          [end+a*.292,y+k*.328*h,z+.34],.052,6)
+      }
+    }
+  }else if(post){
+    // Narrow return with a square heel sits on a concrete lift core.
+    // Both retainer straps are replaceable from the passenger aisle.
+    box(steel,x,y,z+.046,w*.948,h,.36)
+    box(ink,x,y,z+.212,w*.915,h*.903,.16)
+    for(const s of hands){
+      const end=x+s*w*.474
+      box(d.dry?bronze:d.service,end,y,z+.126,.051*w,h*.922,.312)
+      box(opal,end,y,z+.273,.023*w,h*.482,.113)
+      if(fine)for(const k of hands)t.pipe(zinc,[end,y+k*h*.367,z+.261],
+        [end,y+k*h*.367,z+.318],.033,6)
+    }
+  }else{
+    // Corridor and terminus trays expose one lower cable outlet. The
+    // upper LED channel aligns with the framing of the opening below.
+    slab(d,[x,y,w,h,[h*.251,.021,.021,.021]],z-.134,z+.292,ink,.034)
+    box(d.lip,x,y+.445*h,z+.279,w*.983,.082*h,.126)
+    box(d.feature,x+.461*w,y-.007*h,z+.273,h*.175,.757*h,.12)
+    if(mid)box(opal,x-.454*w,y+.006*h,z+.286,.042,.455*h,.097)
+  }
+  routeLegend(d,word,x,y,z+.31,w*.866,h*.75,opal)
 }
 
 // A continuous steel carriage with a folded walking surface. Along X
