@@ -775,7 +775,15 @@ export function createLand(
     above: tiles?.above,
     seabed: ledger && tiles && rays && data.globe && data.theme !== 'ice' &&
       data.sea !== undefined && !data.port && !data.town && !dug?.length
-      ? { root, level: data.sea, below: tiles.below, showing: tiles.showing } : undefined,
+      ? {
+          root, level: data.sea, below: tiles.below, showing: tiles.showing,
+          // A replacement survey can reach the water before this grid
+          // has its supporting tiles. Only the currently laid grid counts.
+          showingDetail: (mesh: Mesh, survey: LandDetail) =>
+            terrain?.owner === root && mesh === patch && patch.material === contact &&
+            laid === survey && contactShare >= 0 && contactShare <= 1 &&
+            patch.position.x === 0 && patch.position.y === 0 && patch.position.z === 0,
+        } : undefined,
     handoff: tiles?.handoff,
     get contactShare() { return contactShare },
     get tiles() {

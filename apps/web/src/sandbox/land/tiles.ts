@@ -736,6 +736,18 @@ export function createTiles(
     return n.error = midpointLoss(n.heights!)
   }
 
+  // A forecast only needs an estimate of the apparent size. Reuse the
+  // measured midpoint loss of a resident grid and give its nearer side
+  // the benefit of the doubt. Never create a tile just to price it.
+  function ridgePixels(level: number, x: number, z: number) {
+    const n = lookup(level, x, z)
+    if (!n?.heights || !resolution) return 0
+    const distance = Math.hypot((x + .5) * n.size - last.x,
+      .5 * (n.high + n.low) - last.y, (z + .5) * n.size - last.z)
+    const range = Math.max(.25 * n.size, distance - .707 * n.size)
+    return residual(n) / (resolution * range)
+  }
+
   function inView(n: Node, cone: number, pad: number) {
     const x = (n.x + .5) * n.size - last.x, y = .5 * (n.low + n.high) - last.y,
       z = (n.z + .5) * n.size - last.z
@@ -1383,7 +1395,7 @@ export function createTiles(
         (turning || clearance > reach.four || Math.abs(course.y) > .125 * speed)) {
       flightPressure(eye, course, lastGaze, reach, turning ? arc.rate : 0, arc.drop, ground,
         (level, x, z, rank) => requestFamily(node(level, x, z), rank),
-        Math.abs(arc.rate) < .01 ? lookup : undefined)
+        Math.abs(arc.rate) < .01 ? lookup : undefined, ridgePixels)
     }
     wanted.sort(order)
     plan.sort((a,b) => b.priority - a.priority || order(a,b))
