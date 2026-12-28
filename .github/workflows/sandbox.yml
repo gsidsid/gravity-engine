@@ -1,4 +1,4 @@
-name: Capital kerbturnstile study
+name: Capital kerbpass study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -38,46 +32,27 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
+          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Homes
+      - name: Sign
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          HOMES=all THEMES=$name node tools/capital/dispatch/streetentries.mjs > entry.txt 2>&1;tail -4 entry.txt
-      - name: Travel
+          node tools/capital/dispatch/authority.mjs 2>&1|tee retail.txt
+      - name: Case
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          FULL=1 THEMES=$name node tools/capital/dispatch/transfertrails.mjs seatplan/live.json 2>&1|tee transfer.txt
-      - name: Cameras
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/hatchview.mjs seatplan/live.json 2>&1|tee views.txt
+          node tools/capital/dispatch/stalls.mjs 2>&1|tee stalls.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbturnstile-${{ matrix.mission }}
+          name: kerbpass
           retention-days: 2
           path: |
             *.txt
-            *.jpg
-            tradewalk.json
-            typewalk.json
-            typeagain.json
-            hatchview.json
-            *.jpg
+            *.png
