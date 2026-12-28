@@ -6,7 +6,7 @@ void displayFit(vec3 o,vec3 d,vec3 inv,vec3 room,vec2 id,int trade,int climate,v
   vec3 steel=vec3(.19,.22,.223),black=vec3(.029,.033,.036);
   float w=room.x,z=room.z,y=room.y;
   float odd=paneHash(id+55.2);
-  float high=trade==4?y-.146:trade==3?min(y-.238,2.319):min(y-.238,2.573);
+  float high=trade<3?stockHeight(y,id):trade==4?y-.146:trade==3?min(y-.238,2.319):min(y-.238,2.573);
   float caseCode=12.+float(trade);
   // The shelf return occupies the last 510 mm. Facing it at an angle
   // reveals the deep side panel as well as the fronts of the cases.
@@ -118,7 +118,7 @@ void displayFit(vec3 o,vec3 d,vec3 inv,vec3 room,vec2 id,int trade,int climate,v
   // angles where the entire rear wall has disappeared from view.
   float edge=d.x>0.?w-.318:.0;
   if(w>3.35&&trade<4&&abs(d.x)>.02){
-    float style=trade==0&&odd<.486?2.:caseCode;
+    float style=trade<3?18.+float(trade):caseCode;
     paneBox(o,inv,vec3(edge,.126,2.44),vec3(edge+.318,high-.052,z-.556),oak,style,h);
   }
 }

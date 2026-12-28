@@ -1,17 +1,19 @@
 import { counterGLSL } from './counters.ts'
 import { retailGLSL } from './rigRetail.ts'
+import { merchGLSL } from './merchRack.ts'
 
 // An ordinary unlit stock pane has no alpha pass. Reconstruct the entire
 // sight line inward, then return transmitted radiance and independently
 // shaded exterior glass to the existing material stage.
 export const displayGLSL = (light: number, share: number) => String.raw`
 #if defined(PORT_FACE) && defined(DIFFUSE) && !defined(CITY_SHAPES)
+${merchGLSL}
 ${counterGLSL}
 ${retailGLSL}
 
 // Fronts and trim are laid out in metres on the object that the ray hit.
 // A handle stays attached to its drawer even at a grazing incidence.
-vec3 displayFinish(Inside h,vec3 q,vec2 marker,vec2 id,float px,out vec3 lamp){
+vec3 displayFinish(Inside h,vec3 q,vec3 d,vec3 room,vec2 marker,vec2 id,float px,out vec3 lamp){
   int code=int(h.shine+.5);
   vec3 paint=h.paint;
   lamp=vec3(0.);
@@ -23,10 +25,10 @@ vec3 displayFinish(Inside h,vec3 q,vec2 marker,vec2 id,float px,out vec3 lamp){
     lamp=vec3(3.37,3.26,3.01)*strip;
   }else if(face){
     vec2 p=vec2(along,q.y);
-    if(code>=12&&code<=17){
+    if((code>=12&&code<=14)||(code>=18&&code<=20)){
+      paint=merchBay(q,h.n,d,room,id,code,px,lamp);
+    }else if(code>=15&&code<=17){
       paint=shopCase(code-12,p-vec2(.09,.078),id,px,lamp);
-    }else if(code==2){
-      paint=roomGoods(p-vec2(.09,.08),id,px,step(.43,paneHash(id+6.1)));
     }else if(code==3){
       float band=fract(q.y/.193)*.193;
       paint*=.72+.36*band/.193-.53*roomLine(band-.015,.011,px);
@@ -102,9 +104,9 @@ vec3 displayView(vec3 o,vec3 d,vec3 room,vec2 id,int tag,vec4 sun,vec3 glow,floa
   vec3 paint=wall;
   float along=abs(h.n.x)>.5?q.z:q.x;
   if(h.t<reach){
-    paint=displayFinish(h,q,marker,id,px,lamp);
+    paint=displayFinish(h,q,d,room,marker,id,px,lamp);
     if(h.n.y<-.5)paint*=.52;
-    if(h.n.z<-.5&&(h.shine==2.||h.shine>=12.))down+=.168;
+    if(h.n.z<-.5&&h.shine>=12.&&h.shine<=20.)down+=.168;
   }else if(h.n.y<-.5){
     paint=retailSoffit(q.xz,room.xz,climate,stock,px,lamp);
   }else if(h.n.y>.5){

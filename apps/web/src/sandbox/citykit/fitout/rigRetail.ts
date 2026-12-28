@@ -2,60 +2,18 @@
 // here is a measured distance into the room or along the surface hit by
 // displayFit. The exterior and the interior have independent normals.
 export const retailGLSL=String.raw`
-// Rear cabinets. The 0.51 m case, top return and side cupboards are
-// separate ray hits. Carry the same joinery around a visible end.
+// Upper commercial floors keep their schedule boards and data racks.
+// Street return cabinets resolve actual objects in merchRack instead.
 vec3 shopCase(int trade,vec2 p,vec2 id,float px,inout vec3 lamp){
   vec3 black=vec3(.022,.026,.029),steel=vec3(.242,.266,.269);
-  float pitch=trade==0?.946:trade==1?.738:trade==2?1.179:trade==4?.588:1.351;
-  float u=p.x/pitch,x=fract(u),y=p.y;
+  float pitch=trade==4?.588:1.351;
+  float u=p.x/pitch,y=p.y;
   float seam=baySpan(u,.029,.971,px/pitch);
   float seed=paneHash(vec2(floor(u),id.x)+id.y);
   float cap=baySpan(u,.018,.037,px/pitch);
   float toe=bayStrip(y,.062,.128,px);
   vec3 paint;
-  if(trade==0){
-    // Supply counter. Rubber catch rail, fitted flight cases with corner
-    // clasps, and a clear band of negative space above the rolled handles.
-    float row=y/.516;
-    float small=paneHash(floor(vec2(u,row))+id);
-    float height=.541+.252*small;
-    float fill=baySpan(row,.12,height,px/.516)*baySpan(u,.074,.926,px/pitch);
-    float rib=baySpan(u*8.,.27,.42,px*8./pitch);
-    float band=baySpan(row,height-.206,height-.152,px/.516);
-    float clasp=baySpan(abs(x-.5),.278,.336,px/pitch)*baySpan(row,height-.216,height-.084,px/.516);
-    float pull=baySpan(u,.402,.598,px/pitch)*baySpan(row,height-.279,height-.202,px/.516);
-    vec3 jacket=mix(vec3(.089,.157,.144),vec3(.365,.204,.084),step(.7,small));
-    jacket=mix(jacket,vec3(.226,.234,.211),step(.736,seed));
-    paint=mix(black,jacket*(1.-.38*band+.17*rib),fill);
-    paint=mix(paint,steel,max(clasp,pull)*fill);
-    paint+=steel*baySpan(row,.0,.081,px/.516);
-  }else if(trade==1){
-    // Gasketed cold rooms. Numbered glass drawers inside each upright
-    // enclosure, condensation collector below and a shielded status LED.
-    float panel=baySpan(u,.094,.906,px/pitch)*bayStrip(y,.431,2.196,px);
-    float tray=baySpan(y/.224,.061,.224,px/.224);
-    float label=baySpan(u,.176,.346,px/pitch)*baySpan(y/.224,.121,.264,px/.224);
-    float vent=bayStrip(y,.158,.314,px)*baySpan(y/.039,.08,.51,px/.039);
-    paint=mix(vec3(.272,.319,.309),vec3(.077,.126,.127),seed);
-    paint=mix(paint,vec3(.039,.076,.073)+steel*(.43*tray+label),panel);
-    paint*=1.-.69*vent;
-    lamp=vec3(.38,.54,.58)*(panel*(.071+.12*tray)+
-      baySpan(u,.73,.84,px/pitch)*bayStrip(y,2.251,2.29,px));
-  }else if(trade==2){
-    // Pressure panel over a rolling tool chest. Unused stations have
-    // blind covers in place of the analogue regulator and bypass.
-    float drawer=bayStrip(y,.116,.973,px),draw=baySpan(y/.184,.036,.119,px/.184);
-    float rail=baySpan(u,.141,.196,px/pitch)+baySpan(u,.782,.833,px/pitch);
-    vec2 a=vec2((x-.491)*pitch,y-1.734);
-    float d=length(a);
-    float dial=step(.218,seed)*(1.-smoothstep(.176,.176+px,d));
-    vec2 dir=normalize(vec2(seed-.448,.219));
-    float needle=roomLine(dot(a,dir.yx*vec2(-1.,1.)),.012,px)*step(.0,dot(a,dir));
-    paint=mix(vec3(.096,.078,.061)+steel*rail,vec3(.321,.117,.037)*(1.-.74*draw),drawer);
-    paint=mix(paint,steel+vec3(.289,.218,.128)-.34*needle,dial);
-    paint+=steel*(roomLine(d-.207,.021,px)+roomLine(y-1.024,.028,px));
-    paint+=vec3(.228,.129,.071)*bayStrip(y,2.018,2.129,px)*baySpan(u*9.,.12,.627,px*9./pitch);
-  }else if(trade==4){
+  if(trade==4){
     // Vertical cable managers between air-cooled dispatch frames.
     float stack=baySpan(u,.131,.924,px/pitch)*bayStrip(y,.169,2.201,px);
     float tray=baySpan(y/.166,.064,.869,px/.166);
