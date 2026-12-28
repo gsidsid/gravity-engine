@@ -1,4 +1,4 @@
-name: Capital kerbbulkhead study
+name: Capital kerbliner study
 on:
   workflow_dispatch:
 permissions:
@@ -32,47 +32,16 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Depth
+      - name: Liner
         if: success() || failure()
         shell: bash
         run: |
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/railClip.mjs depth.png 2>&1|tee depth.txt
-      - name: Relay
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/relay.mjs 2>&1|tee relay.txt
-      - name: Desk
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/desk.mjs desk.jpg 2>&1|tee desk.txt
-      - name: Verify
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/railglass.mjs railglass.jpg 2>&1|tee railglass.txt
-      - name: Fit
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/trunkfit.mjs 2>&1|tee trunkfit.txt
-      - name: Bench
-        if: success() || failure()
-        shell: bash
-        run: |
           node tools/capital/dispatch/bulkhead.mjs bulkhead.jpg 2>&1 |tee bulkhead.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbbulkhead
+          name: kerbliner
           retention-days: 2
           path: |
             *.txt

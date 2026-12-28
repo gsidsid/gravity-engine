@@ -49,7 +49,11 @@ for(const ice of [false,true])for(const near of [true,false])for(const type of r
       assert.equal(mask,marked(i),'mixed pigment')
       assert.equal(floor,tile(i),'mixed checker plate')
       if(mask)assert.equal(v,-1.125-(side<0?.125:0)-(ice?.25:0),'wrong passage code')
-      assert(Math.abs(Math.abs(z)-7.19)<1.25&&y>=1.09&&y<=3.97&&x*side>=-2.14&&x*side<2.54)
+      // Return gasket station ±1.153, width .203. The beam behind it
+      // stops at ±1.222. Neither surface should protrude outside that seal.
+      const end=1.153+.203/2, tolerance=.0001
+      assert(Math.abs(Math.abs(z)-7.19)<=end+tolerance&&y>=1.097-tolerance&&y<=3.952+tolerance&&
+        x*side>=-2.0965-tolerance&&x*side<=2.5345+tolerance,JSON.stringify({ice,type,near,x,y,z,u,v}))
       if(z>0)data.push(x,y,z,...norm.slice(3*i,3*i+3),u,v,...color.slice(4*i,4*i+3))
     }
   }
