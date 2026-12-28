@@ -1,83 +1,19 @@
-name: Matched flight study
-run-name: Matched flight on ${{ github.ref_name }} (${{ github.run_number }})
+name: Flight device isolation
+run-name: Driver and first terrain draw (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
-env:
-  BEFORE: 0a5989e86b542b5da20fdf662fac3d975e9d2f9b
-  GRAVITY_PACKAGE_ROADS: '1'
-  GRAVITY_WASM_PROFILE: release
-  RUSTUP_TOOLCHAIN: 1.90.0
-  CARGO_INCREMENTAL: 0
-
+  actions: read
 jobs:
-  build:
+  isolate:
     if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/cache@v6
-        id: wasm
-        with:
-          path: apps/web/src/pkg
-          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
-      - if: steps.wasm.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
-          mkdir -p .local
-          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          tools/wasm.sh
-      - uses: actions/checkout@v7
-        with:
-          path: .control
-          ref: ${{ env.BEFORE }}
-          persist-credentials: false
-      - name: Use the same engine, dependencies and measurement hooks on both sides
-        run: |
-          diff -qr apps/worker .control/apps/worker
-          diff -qr crates .control/crates
-          for file in Cargo.lock Cargo.toml tools/wasm.sh apps/{web,host}/package-lock.json; do cmp "$file" ".control/$file"; done
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          cp -R apps/web/src/pkg .control/apps/web/src/
-          for app in web host; do ln -s "$PWD/apps/$app/node_modules" ".control/apps/$app/node_modules"; done
-          cp apps/web/scripts/renderer-fixture.mjs .control/apps/web/scripts/
-          mkdir -p built
-      - name: Build main with release roads
-        working-directory: .control/apps/web
-        run: node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built/base"
-      - name: Build candidate with the same road inputs
-        working-directory: apps/web
-        run: |
-          mkdir -p artifacts
-          cp -R "$GITHUB_WORKSPACE/.control/apps/web/artifacts/port-packages" artifacts/
-          node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built/trial"
-          du -sh "$GITHUB_WORKSPACE"/built/*
-      - uses: actions/upload-artifact@v7
-        with:
-          name: paired-builds
-          path: built
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-  flight:
-    needs: build
     runs-on: macos-15
-    timeout-minutes: 65
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        site: [forest, city, dune, recovery]
+        site: [forest,city,dune]
     env:
       SITE: ${{ matrix.site }}
     steps:
@@ -93,27 +29,23 @@ jobs:
         with:
           name: paired-builds
           path: built
-      - name: Verify acceleration
+          run-id: 52197080639
+          github-token: ${{ github.token }}
+      - name: Install the same browser
         working-directory: apps/web
         run: |
           mkdir -p "$GITHUB_WORKSPACE/reports"
           npm ci
           node_modules/.bin/playwright install chromium
+          if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then node_modules/.bin/playwright install chrome; fi
           node scripts/flight-study/device.mjs "$GITHUB_WORKSPACE/reports/device.json"
-      - name: Run paired cold starts, flight, zoom and independent picture controls
-        if: matrix.site != 'recovery'
+      - name: Separate launch waits from GPU draw load
         working-directory: apps/web
-        run: bash scripts/flight-study/paired.sh
-      - name: Interruption and recovery during real loading and flight
-        if: matrix.site == 'recovery'
-        working-directory: apps/web
-        run: |
-          node scripts/flight-study/recovery.mjs --dist "$GITHUB_WORKSPACE/built/trial" --out "$GITHUB_WORKSPACE/reports/recovery.json" --site forest --mode early,final,normal,late,retry --angle metal --width 1280 --height 720
+        run: bash scripts/flight-study/isolate.sh
       - if: always()
         uses: actions/upload-artifact@v7
         with:
           name: reports-${{ matrix.site }}
           path: reports
-          if-no-files-found: warn
-          retention-days: 7
+          retention-days: 5
           compression-level: 1

@@ -12,7 +12,7 @@ import { runRoutes } from './route.mjs'
 const flag={type:'boolean'}, string={type:'string'}
 const {values,positionals:[build,site,directory]}=parseArgs({allowPositionals:true,options:{
   cpu:flag,noise:flag,skip:string,native:flag,plain:flag,steps:string,modes:string,monitor:flag,
-  width:string,warm:string,rate:string,timeout:string,every:string,software:flag,targets:string,radiance:flag,
+  width:string,warm:string,rate:string,timeout:string,every:string,software:flag,targets:string,radiance:flag,channel:string,case:string,
 }})
 if(!directory)throw Error('Expected BUILD SITE NEW_DIR')
 mkdirSync(directory)
@@ -23,7 +23,7 @@ if(values.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftsha
 else if(platform()==='darwin'&&!values.native)args.push('--use-angle=metal')
 let browser,watch
 try{
-  browser=await chromium.launch({channel:'chromium',args})
+  browser=await chromium.launch({channel:values.channel||'chromium',args})
   const width=Number(values.width??1280)
   const page=await browser.newPage({viewport:{width,height:Math.round(width*9/16)},deviceScaleFactor:1})
   const host={cpu:cpus()[0].model,cores:cpus().length,ram:totalmem(),version:browser.version(),args,build,site,values}
@@ -36,6 +36,7 @@ try{
       failures.push(m.text().slice(0,500))
   })
   if(!values.plain)await page.addInitScript(recordProfile,{skip:values.skip})
+  await page.addInitScript((await import('./perturb.mjs')).perturb,values.case||'normal')
   if(values.noise)await page.addInitScript((await import('./terrain-noise.mjs')).terrainNoise)
   if(values.radiance)await page.addInitScript((await import('./terrain-radiance.mjs')).terrainRadiance)
   if(values.targets)await page.addInitScript((await import('./terrain-targets.mjs')).terrainTargets,values.targets)
@@ -91,7 +92,7 @@ try{
     }
     const assets=performance.getEntriesByType('resource').map(({name,startTime,responseEnd,encodedBodySize})=>
       [name.split('/').at(-1),startTime,responseEnd,encodedBodySize])
-    return {...window.__flightStudy,noise:window.__terrainNoise,targets:window.__terrainTargets,radiance:window.__terrainRadiance,assets}
+    return {...window.__flightStudy,diagnostic:window.__startup,noise:window.__terrainNoise,targets:window.__terrainTargets,radiance:window.__terrainRadiance,assets}
   }).catch(e=>({failure:String(e)}))
   save('trace',trace)
   if(trace.failure||values.noise&&(!trace.noise?.replaced||trace.noise.candidates!==trace.noise.replaced))process.exitCode=1
