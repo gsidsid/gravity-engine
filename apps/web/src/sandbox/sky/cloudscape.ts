@@ -330,7 +330,10 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   float distantStart=smoothstep(0.,.24,start);
   t+=(.05+.014*t)*shift*1.6*distantStart;
   int most=int(cloudSteps);
-  float stride=1.+.6*smoothstep(3.,8.,deep);
+  // At a steep angle the fast search can step across a whole bright
+  // edge. Use shorter strides from above within the same step budget.
+  float overhead=smoothstep(.28,.68,-e)*smoothstep(.9,3.5,y);
+  float stride=(1.+.6*smoothstep(3.,8.,deep))*mix(1.,.86,overhead);
   for(int i=0;i<most;i++){
     if(t>=finish||trans<.02)break;
     if(separated>0.&&t>=layer.y){

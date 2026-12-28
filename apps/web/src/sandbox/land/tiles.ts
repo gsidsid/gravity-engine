@@ -14,6 +14,7 @@ import { provisionalTile, surveyPreview, type Survey, type SurveyGrid } from './
 import { approach, priority } from './prediction'
 import { nearby, supported } from './nearby'
 import { flightArc } from './route'
+import { flightPressure } from './pressure.ts'
 import { nextPreview } from './sweep'
 import { project, transitions, writeHeights } from './morph'
 import { excavate, type Cut } from '../berths/foundations'
@@ -1374,6 +1375,11 @@ export function createTiles(
       }
     }
     prime(eye,gaze,clearance,reach?.four??0,preparing)
+    if (reach && !preparing && covered && !opening && !survey?.port && !stationary && speed > 2 * cell * quads &&
+        (turning || clearance > reach.four || Math.abs(course.y) > .125 * speed)) {
+      flightPressure(eye, course, lastGaze, reach, turning ? arc.rate : 0, arc.drop, ground,
+        (level, x, z, rank) => requestFamily(node(level, x, z), rank))
+    }
     wanted.sort(order)
     plan.sort((a,b) => b.priority - a.priority || order(a,b))
     const keep = resident + Math.floor((budget - gpuBytes) / tileBytes)

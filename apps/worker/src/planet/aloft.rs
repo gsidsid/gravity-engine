@@ -364,24 +364,14 @@ pub(super) fn chart(
         // Near a pole the samples of a row crowd together, those of a column
         // don't.
         let spacing = step[0].max(step[1]) * radius;
-        let s = if centre {
-            planet.view(n, spacing, &mut memo)?
-        } else {
-            planet.chart_coverage(n, spacing, &mut memo)?
-        };
-        let over = s.height_m - sea.unwrap_or(0.);
-        let wet = sea.is_some() && over < 0.;
-        let mut spot = Spot {
-            height_m: over,
-            colour: colour(n, &s),
-            ice: s.cover.snow.clamp(0., 1.),
-        };
-        if wet {
-            // The recipe keeps no height below its zero. The plain goes on.
-            spot.height_m = over.min(planet.plain_m(n) - sea.unwrap_or(0.));
-            spot.ice = planet.sea_ice(n)[0];
-        }
-        Ok(spot)
+        let sample = planet.chart_sample(n, spacing, &mut memo, sea, centre)?;
+        Ok(Spot {
+            height_m: sample.height_m,
+            // The packed colour is premultiplied by the share of land.
+            // At a shore only the dry subpixels contribute to that mean.
+            colour: sample.land.as_ref().map_or([0.; 3], |s| colour(n, s)),
+            ice: sample.ice,
+        })
     };
     // One sample more on every side, for the slopes.
     let line = |y: i64, look: &mut dyn FnMut(f64, f64, bool) -> Result<Spot, String>| {
@@ -505,6 +495,53 @@ mod tests {
         let row = whole(&key, 96, 24, 25).unwrap();
         let recorded = 1000. * number(&row[66 * SAMPLE + 4..]) + 12.;
         assert!((recorded - exact).abs() < 0.001);
+    }
+
+    #[test]
+    fn the_chart_omits_only_submerged_land_and_keeps_exact_ice_and_depth() {
+        let (key, p) = planet(GLOBE).unwrap();
+        let sea = key.sea_level_m().unwrap();
+        let mut reference = Memo::default();
+        let mut chart = Memo::default();
+        let mut dry = 0;
+        let mut ocean = 0;
+        let mut frozen = 0;
+        for y in (0..32).step_by(3) {
+            for x in (0..64).step_by(3) {
+                for (centre, offset) in [(true, 0.), (false, 0.375)] {
+                    let (n, step) =
+                        View::Whole { width: 64 }.sample(f64::from(x) + offset, f64::from(y));
+                    let spacing = step[1] * p.definition().radius_m;
+                    let s = if centre {
+                        p.view(n, spacing, &mut reference).unwrap()
+                    } else {
+                        p.chart_coverage(n, spacing, &mut reference).unwrap()
+                    };
+                    let got = p
+                        .chart_sample(n, spacing, &mut chart, Some(sea), centre)
+                        .unwrap();
+                    if s.height_m >= sea {
+                        dry += 1;
+                        assert_eq!(got.height_m, s.height_m - sea);
+                        assert_eq!(got.land, Some(s));
+                        assert_eq!(got.ice, s.cover.snow.clamp(0., 1.));
+                    } else {
+                        ocean += 1;
+                        frozen += usize::from(got.ice > 0.);
+                        assert_eq!(got.land, None);
+                        assert_eq!(got.height_m, (s.height_m - sea).min(p.plain_m(n) - sea));
+                        assert_eq!(got.ice, p.sea_ice(n)[0]);
+                    }
+                    // A point exactly at the waterline is land. A world
+                    // without water cannot lose any part of its surface.
+                    for level in [Some(s.height_m), None] {
+                        let got = p.chart_sample(n, spacing, &mut chart, level, centre).unwrap();
+                        assert_eq!(got.land, Some(s));
+                    }
+                }
+            }
+        }
+        assert!(dry > 0 && ocean > frozen && frozen > 0);
     }
 
     #[test]

@@ -1,3 +1,5 @@
+import { bankShift } from './phase.ts'
+
 // Work in relative radiance here, converting back to the scene's display
 // encoding once, after the cloud, sun and intervening air have been combined.
 /** Needs `tick`. */
@@ -25,7 +27,7 @@ vec4 bankAt(vec3 d,float shift){
   vec3 still=vec3(cloudOrigin.x,altitude,cloudOrigin.y);
   return allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),bankAway);
 }
-${cloudShift}
+${bankShift}
 `
 /** Ice high up, in strands that fall and trail behind the wind. */
 export const iceLight = `
