@@ -155,9 +155,11 @@ export function createTiles(
     // block an approaching family. Every shared edge keeps one clock.
     const trail = four + two > 4 * closeFamilies + batch ? traversal / 2 : traversal
     const t = performance.now(),
-      step = Math.min(0.1, Math.max((t - clock) / 1000, travel / trail)) / settle
+      seconds = Math.max(0, (t - clock) / 1000),
+      distanceStep = travel / trail,
+      step = Math.min(0.1, Math.max(seconds, distanceStep)) / settle
     clock = t
-    morph.advance(step * settle, preview ? -root.position.x : undefined, -root.position.z)
+    morph.advance(seconds, preview ? -root.position.x : undefined, -root.position.z, distanceStep)
     if (!easing) return
     easing = false
     for (const c of eases.values()) {
