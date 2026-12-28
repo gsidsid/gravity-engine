@@ -1,5 +1,5 @@
 name: Matched rendering bounds
-run-name: Calibrate headless callbacks against the actual window with identical motion on one runner (${{ github.run_number }})
+run-name: Compare alternate lighting and exact control histories inside each real flight (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -14,11 +14,11 @@ jobs:
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
-        course: [dune,forest,street]
+        course: [3-dune,3-street,3-forest,4-dune,4-forest,4-street]
     env:
-      LABEL: pair-${{ matrix.course }}
+      LABEL: history-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -48,17 +48,16 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          site="$COURSE"
+          node --test scripts/flight-study/path-pair.test.mjs
+          site="${COURSE#*-}"
+          grid="${COURSE%-*}"
           extra=
-          order="1-window 1-headless 2-headless 2-window"
           if [[ "$site" == street ]];then site=city;extra=--lowStreet;fi
-          if [[ "$site" == forest ]];then order="1-headless 1-window 2-window 2-headless";fi
           bad=0
-          for label in $order;do
+          for mode in timed zoom;do
             opt=
-            if [[ "${label#*-}" == window ]];then opt=--headed;fi
-            echo "$label"
-            node scripts/flight-study/pace.mjs "$dir" "$site" "$out/$label" --channel chrome --n 64 $opt $extra || bad=1
+            if [[ "$mode" == zoom ]];then opt=--zoom;fi
+            node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/path-pair.mjs "$dir" "$site" "$out/$mode" --grid "$grid" --steps 16 --warm 32 --channel chrome $opt $extra || bad=1
           done
           exit "$bad"
       - if: always()
