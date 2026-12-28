@@ -680,10 +680,21 @@ void main(){
     if(below>.3&&mineral<1.){
       vec3 keep=1.-smoothstep(vec3(1.8,.5,.18),vec3(8.,2.7,.9),vec3(pixel));
       vec3 part=vec3(.5,.3,.2);
-      float weed=.5+.35*(grains(b*.0061+3.,pixel*.0061)-.5);
+      // Broad beds follow two oblique currents. Bend the finer runs
+      // with the slower one, so the last visible spots cannot line up
+      // on the chart axes. Its footprint includes this displacement.
+      // The runs finish before the bending field starts to blur.
+      float bank=grains(mat2(.00145,-.00182,.00068,.00354)*b+vec2(17.3,4.8),pixel*.0042)-.5;
+      float run=grains(mat2(.0032,.0057,-.00786,.0035)*b+vec2(1.1,-.9)*bank+9.7,pixel*.021)-.5;
+      // Retain mean coverage after reducing the variance at the threshold.
+      float weed=.5045+.016*keep.x+.154*bank+.096*run;
       if(keep.x>0.){
-        vec2 weedy=b*.035+1.7*vec2(value(b*.019),value(b*.019+7.));
-        weed+=.5*keep.x*(value(weedy)-.5);
+        // Each smaller stand has its own direction. Bend them with
+        // the larger beds, then reuse their shape in the finest fronds.
+        vec2 stand=mat2(.017,.009,-.011,.015)*b+vec2(2.1*run,1.7*bank);
+        float leaf=value(stand)-.5;
+        vec2 weedy=mat2(.026,-.023,.020,.019)*b+vec2(1.4*leaf-2.1*run,1.7*bank+1.1*leaf);
+        weed+=keep.x*(.23*leaf+.36*(value(weedy)-.5));
         if(keep.y>0.)weed+=.3*keep.y*(value(b*.13+3.*weedy)-.5);
         if(keep.z>0.)weed+=.2*keep.z*(value(b*.61)-.5);
       }
