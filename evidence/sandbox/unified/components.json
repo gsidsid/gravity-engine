@@ -1,0 +1,1000 @@
+{
+  "version": 1,
+  "revision": "fc33eb6940114ced1cf9560d0646f7343fe6a2d5",
+  "platform": "Daytona Linux x86-64, Chromium 161, Node 24.22.1, SwiftShader for WebGL 2. Component measurements only.",
+  "globeRadiusM": 1000000,
+  "releaseWasmSha256": "1c1c73abf2b54e477cb84b924c27db3fc882f78f30a9b76549e43c7637f39bb9",
+  "planting": {
+    "revisions": [
+      "30807097",
+      "67c6c753"
+    ],
+    "description": "Each array gives the earlier measurement then the later one. Six alternating rounds. Two workers, eight logical cores exposed, 2 ms slice budget. Each SHA-256 is common to all twelve outputs at this position.",
+    "surveys": [
+      {
+        "n": 0,
+        "request": 0,
+        "cut": 0,
+        "at": [
+          1408,
+          1408
+        ],
+        "roots": 1115725,
+        "hash": "e8ee692c307654572da07e353fd86be3005514caf124b34be8e1110a635bff75",
+        "rawBytes": 65141001
+      },
+      {
+        "n": 1,
+        "request": 50,
+        "cut": 82,
+        "at": [
+          512,
+          -1536
+        ],
+        "roots": 1286785,
+        "hash": "924a9df12ea22060ecac97bba81685a6c197ead94f1460fa732d142d35cca4df",
+        "rawBytes": 59188961
+      },
+      {
+        "n": 2,
+        "request": 131,
+        "cut": 154,
+        "at": [
+          -768,
+          -512
+        ],
+        "roots": 1444820,
+        "hash": "9404b73de94512b692de29766a1c27e565458a7ea61f679fedb4476b8dbcb29e",
+        "rawBytes": 64429745
+      },
+      {
+        "n": 3,
+        "request": 215,
+        "cut": 240,
+        "at": [
+          -2944,
+          2432
+        ],
+        "roots": 1671739,
+        "hash": "eded372bf2590be8a68bbf4899134c72acb26f6071d152f89b0546e57ac152d5",
+        "rawBytes": 71817867
+      }
+    ],
+    "pairs": [
+      {
+        "round": 0,
+        "survey": 0,
+        "advanceMs": [
+          52.27,
+          17.355
+        ],
+        "peakAdvanceMs": [
+          2.995,
+          2.525
+        ],
+        "threadTimeMs": [
+          61.471,
+          26.681
+        ],
+        "wallMs": [
+          2500.655,
+          2508.335
+        ],
+        "processCPUms": [
+          7690.0,
+          7800
+        ]
+      },
+      {
+        "round": 0,
+        "survey": 1,
+        "advanceMs": [
+          74.99,
+          31.68
+        ],
+        "peakAdvanceMs": [
+          24.42,
+          2.675
+        ],
+        "threadTimeMs": [
+          79.156,
+          39.608
+        ],
+        "wallMs": [
+          1196.82,
+          1210.45
+        ],
+        "processCPUms": [
+          4180,
+          4310.0
+        ]
+      },
+      {
+        "round": 0,
+        "survey": 2,
+        "advanceMs": [
+          101.78,
+          45.19
+        ],
+        "peakAdvanceMs": [
+          6.57,
+          6.045
+        ],
+        "threadTimeMs": [
+          108.828,
+          49.873
+        ],
+        "wallMs": [
+          2002.705,
+          1988.595
+        ],
+        "processCPUms": [
+          6610.0,
+          6150.0
+        ]
+      },
+      {
+        "round": 0,
+        "survey": 3,
+        "advanceMs": [
+          79.505,
+          36.27
+        ],
+        "peakAdvanceMs": [
+          18.515,
+          2.59
+        ],
+        "threadTimeMs": [
+          85.357,
+          40.63
+        ],
+        "wallMs": [
+          1829.345,
+          1842.76
+        ],
+        "processCPUms": [
+          5950.0,
+          6020
+        ]
+      },
+      {
+        "round": 1,
+        "survey": 0,
+        "advanceMs": [
+          46.44,
+          16.445
+        ],
+        "peakAdvanceMs": [
+          2.495,
+          2.595
+        ],
+        "threadTimeMs": [
+          56.156,
+          26.556
+        ],
+        "wallMs": [
+          2453.515,
+          2464.01
+        ],
+        "processCPUms": [
+          7510.0,
+          7530
+        ]
+      },
+      {
+        "round": 1,
+        "survey": 1,
+        "advanceMs": [
+          69.795,
+          32.82
+        ],
+        "peakAdvanceMs": [
+          24.82,
+          2.495
+        ],
+        "threadTimeMs": [
+          72.451,
+          39.934
+        ],
+        "wallMs": [
+          1230.775,
+          1203.075
+        ],
+        "processCPUms": [
+          4230,
+          4330
+        ]
+      },
+      {
+        "round": 1,
+        "survey": 2,
+        "advanceMs": [
+          92.4,
+          30.67
+        ],
+        "peakAdvanceMs": [
+          7.315,
+          2.985
+        ],
+        "threadTimeMs": [
+          99.012,
+          35.545
+        ],
+        "wallMs": [
+          2006.12,
+          1993.44
+        ],
+        "processCPUms": [
+          6510,
+          6160.0
+        ]
+      },
+      {
+        "round": 1,
+        "survey": 3,
+        "advanceMs": [
+          72.715,
+          38.635
+        ],
+        "peakAdvanceMs": [
+          13.945,
+          2.845
+        ],
+        "threadTimeMs": [
+          75.667,
+          43.358
+        ],
+        "wallMs": [
+          1804.25,
+          1844.59
+        ],
+        "processCPUms": [
+          5930,
+          6210.0
+        ]
+      },
+      {
+        "round": 2,
+        "survey": 0,
+        "advanceMs": [
+          47.85,
+          15.695
+        ],
+        "peakAdvanceMs": [
+          3.065,
+          2.36
+        ],
+        "threadTimeMs": [
+          57.415,
+          25.684
+        ],
+        "wallMs": [
+          2459.285,
+          2544.325
+        ],
+        "processCPUms": [
+          7420,
+          7740
+        ]
+      },
+      {
+        "round": 2,
+        "survey": 1,
+        "advanceMs": [
+          71.345,
+          34.81
+        ],
+        "peakAdvanceMs": [
+          28.315,
+          2.87
+        ],
+        "threadTimeMs": [
+          74.731,
+          42.549
+        ],
+        "wallMs": [
+          1183.21,
+          1219.525
+        ],
+        "processCPUms": [
+          4190.0,
+          4260.0
+        ]
+      },
+      {
+        "round": 2,
+        "survey": 2,
+        "advanceMs": [
+          106.755,
+          42.3
+        ],
+        "peakAdvanceMs": [
+          11.07,
+          3.355
+        ],
+        "threadTimeMs": [
+          113.802,
+          46.756
+        ],
+        "wallMs": [
+          1966.985,
+          2010.26
+        ],
+        "processCPUms": [
+          6160,
+          6500.0
+        ]
+      },
+      {
+        "round": 2,
+        "survey": 3,
+        "advanceMs": [
+          76.32,
+          38.99
+        ],
+        "peakAdvanceMs": [
+          14.66,
+          3.025
+        ],
+        "threadTimeMs": [
+          80.425,
+          44.036
+        ],
+        "wallMs": [
+          1820.03,
+          1854.29
+        ],
+        "processCPUms": [
+          5760.0,
+          6130.0
+        ]
+      },
+      {
+        "round": 3,
+        "survey": 0,
+        "advanceMs": [
+          51.185,
+          16.465
+        ],
+        "peakAdvanceMs": [
+          2.875,
+          2.48
+        ],
+        "threadTimeMs": [
+          62.734,
+          25.157
+        ],
+        "wallMs": [
+          2600.23,
+          2502.48
+        ],
+        "processCPUms": [
+          7890.0,
+          7560.0
+        ]
+      },
+      {
+        "round": 3,
+        "survey": 1,
+        "advanceMs": [
+          70.52,
+          32.07
+        ],
+        "peakAdvanceMs": [
+          24.905,
+          2.48
+        ],
+        "threadTimeMs": [
+          74.674,
+          39.92
+        ],
+        "wallMs": [
+          1202.635,
+          1202.685
+        ],
+        "processCPUms": [
+          4300.0,
+          4230
+        ]
+      },
+      {
+        "round": 3,
+        "survey": 2,
+        "advanceMs": [
+          99.24,
+          33.975
+        ],
+        "peakAdvanceMs": [
+          6.495,
+          2.97
+        ],
+        "threadTimeMs": [
+          106.544,
+          38.789
+        ],
+        "wallMs": [
+          2051.48,
+          2012.68
+        ],
+        "processCPUms": [
+          6050.0,
+          6560.0
+        ]
+      },
+      {
+        "round": 3,
+        "survey": 3,
+        "advanceMs": [
+          107.62,
+          41.895
+        ],
+        "peakAdvanceMs": [
+          15.93,
+          2.575
+        ],
+        "threadTimeMs": [
+          113.49,
+          47.528
+        ],
+        "wallMs": [
+          1918.615,
+          1918.7
+        ],
+        "processCPUms": [
+          6090,
+          6280.0
+        ]
+      },
+      {
+        "round": 4,
+        "survey": 0,
+        "advanceMs": [
+          49.68,
+          14.36
+        ],
+        "peakAdvanceMs": [
+          3.11,
+          2.28
+        ],
+        "threadTimeMs": [
+          60.179,
+          23.552
+        ],
+        "wallMs": [
+          2546.895,
+          2515.045
+        ],
+        "processCPUms": [
+          7770,
+          7700.0
+        ]
+      },
+      {
+        "round": 4,
+        "survey": 1,
+        "advanceMs": [
+          75.615,
+          31.41
+        ],
+        "peakAdvanceMs": [
+          29.21,
+          2.38
+        ],
+        "threadTimeMs": [
+          79.595,
+          37.478
+        ],
+        "wallMs": [
+          1212.425,
+          1204.985
+        ],
+        "processCPUms": [
+          4350,
+          4340
+        ]
+      },
+      {
+        "round": 4,
+        "survey": 2,
+        "advanceMs": [
+          102.875,
+          31.75
+        ],
+        "peakAdvanceMs": [
+          7.22,
+          2.7
+        ],
+        "threadTimeMs": [
+          111.567,
+          36.266
+        ],
+        "wallMs": [
+          1992.885,
+          2050.535
+        ],
+        "processCPUms": [
+          6220.0,
+          6710.0
+        ]
+      },
+      {
+        "round": 4,
+        "survey": 3,
+        "advanceMs": [
+          72.735,
+          37.055
+        ],
+        "peakAdvanceMs": [
+          14.36,
+          2.575
+        ],
+        "threadTimeMs": [
+          78.336,
+          49.548
+        ],
+        "wallMs": [
+          1840.54,
+          1831.375
+        ],
+        "processCPUms": [
+          5840,
+          6020
+        ]
+      },
+      {
+        "round": 5,
+        "survey": 0,
+        "advanceMs": [
+          50.15,
+          15.405
+        ],
+        "peakAdvanceMs": [
+          3.61,
+          2.455
+        ],
+        "threadTimeMs": [
+          60.19,
+          25.115
+        ],
+        "wallMs": [
+          2620.145,
+          2487.94
+        ],
+        "processCPUms": [
+          8090,
+          7870
+        ]
+      },
+      {
+        "round": 5,
+        "survey": 1,
+        "advanceMs": [
+          68.83,
+          36.57
+        ],
+        "peakAdvanceMs": [
+          24.47,
+          2.75
+        ],
+        "threadTimeMs": [
+          75.873,
+          45.551
+        ],
+        "wallMs": [
+          1275.59,
+          1220.12
+        ],
+        "processCPUms": [
+          4380.0,
+          4480
+        ]
+      },
+      {
+        "round": 5,
+        "survey": 2,
+        "advanceMs": [
+          100.845,
+          30.855
+        ],
+        "peakAdvanceMs": [
+          6.695,
+          2.7
+        ],
+        "threadTimeMs": [
+          105.914,
+          35.201
+        ],
+        "wallMs": [
+          1999.415,
+          2014.75
+        ],
+        "processCPUms": [
+          6160,
+          6230
+        ]
+      },
+      {
+        "round": 5,
+        "survey": 3,
+        "advanceMs": [
+          79.97,
+          77.7
+        ],
+        "peakAdvanceMs": [
+          15.235,
+          3.375
+        ],
+        "threadTimeMs": [
+          86.922,
+          83.824
+        ],
+        "wallMs": [
+          2035.915,
+          1928.09
+        ],
+        "processCPUms": [
+          6440.0,
+          6370.0
+        ]
+      }
+    ]
+  },
+  "reeds": {
+    "revision": "30807097",
+    "viewport": [
+      704,
+      396
+    ],
+    "description": "Actual marsh canopy draws at 535 m/s. Each draw uses the same recorded buffers, camera and uniforms with original and shortened lists. Differs counts changed bytes per colour target.",
+    "draws": [
+      {
+        "frame": 46,
+        "source": "order",
+        "survey": 0,
+        "prior": 382356,
+        "count": 365806,
+        "differs": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "bytes": 7805952
+      },
+      {
+        "frame": 71,
+        "source": "order",
+        "survey": 0,
+        "prior": 344720,
+        "count": 300099,
+        "differs": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "bytes": 7805952
+      },
+      {
+        "frame": 79,
+        "source": "order",
+        "survey": 1,
+        "prior": 357077,
+        "count": 305290,
+        "differs": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "bytes": 7805952
+      },
+      {
+        "frame": 116,
+        "source": "order",
+        "survey": 1,
+        "prior": 386828,
+        "count": 271574,
+        "differs": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "bytes": 7805952
+      },
+      {
+        "frame": 151,
+        "source": "order",
+        "survey": 2,
+        "prior": 403450,
+        "count": 270172,
+        "differs": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "bytes": 7805952
+      },
+      {
+        "frame": 154,
+        "source": "order",
+        "survey": 2,
+        "prior": 411142,
+        "count": 272076,
+        "differs": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "bytes": 7805952
+      },
+      {
+        "frame": 188,
+        "source": "order",
+        "survey": 2,
+        "prior": 483707,
+        "count": 293701,
+        "differs": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "bytes": 7805952
+      },
+      {
+        "frame": 222,
+        "source": "glance",
+        "survey": 2,
+        "prior": 652251,
+        "count": 454218,
+        "differs": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "bytes": 7805952
+      },
+      {
+        "frame": 223,
+        "source": "glance",
+        "survey": 3,
+        "prior": 505237,
+        "count": 444852,
+        "differs": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "bytes": 7805952
+      },
+      {
+        "frame": 245,
+        "source": "glance",
+        "survey": 3,
+        "prior": 459358,
+        "count": 395077,
+        "differs": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "bytes": 7805952
+      }
+    ],
+    "clipChecks": {
+      "views": 39,
+      "testedVertices": 136203984,
+      "unclipped": 0
+    }
+  },
+  "terrain": {
+    "revisions": [
+      "34b561e2",
+      "28f82b63"
+    ],
+    "description": "Same source as fc33eb69 in the five tested terrain files. Actual flight trajectories, modeled packet arrivals. Each pair gives prior and current work. Strict injects survey changes and restorations. Hashes agree within each pair.",
+    "cases": {
+      "same": [
+        {
+          "name": "forest",
+          "frames": 494,
+          "verified": 88329,
+          "requests": 831,
+          "swaps": 0,
+          "restored": 0,
+          "sha": "1f3e51c7b0d37eb63f36615d466e1b1da8e2aa43bf49cb380563c5f04f8ee3b5",
+          "ledger": "2303045ba601f37e84cdb37391a5fec9652a090a667c7073bae9a56ddb177244",
+          "speedMps": 2140,
+          "calls": [
+            44681,
+            37658
+          ],
+          "bytes": [
+            755108900,
+            575538800
+          ]
+        },
+        {
+          "name": "marsh",
+          "frames": 534,
+          "verified": 77137,
+          "requests": 726,
+          "swaps": 0,
+          "restored": 0,
+          "sha": "e1f8ca3a77f44d7e34ae31c73ef71b759d946ef314f08cd3ddabb5dced3da5df",
+          "ledger": "6992e865e7b13f5dda461f1351cc41a159d8ef96fb44200af87287e5229c5b8d",
+          "speedMps": 2140,
+          "calls": [
+            31282,
+            22136
+          ],
+          "bytes": [
+            528665800,
+            333953572
+          ]
+        },
+        {
+          "name": "forest",
+          "frames": 632,
+          "verified": 176825,
+          "requests": 1194,
+          "swaps": 0,
+          "restored": 0,
+          "sha": "7b61d22b12371277cd891a4720a6c9eec9067f72e75443893d4706b8e9af5eb1",
+          "ledger": "995d782fbee5bbd4be23d42ede457345b720eb9d6c14d969c84c85116f0a58f0",
+          "speedMps": 535,
+          "calls": [
+            57597,
+            51763
+          ],
+          "bytes": [
+            973389300,
+            716163960
+          ]
+        },
+        {
+          "name": "marsh",
+          "frames": 702,
+          "verified": 184089,
+          "requests": 1143,
+          "swaps": 0,
+          "restored": 0,
+          "sha": "5c309c9bd84bb0ed75658b3faf1b9185005d3b9117aabac98b5ce8de60f668ce",
+          "ledger": "f76ae228e2f63fc73885cac50de6a30eaa56401cfedb4492bcc120a015ba809b",
+          "speedMps": 535,
+          "calls": [
+            55158,
+            46346
+          ],
+          "bytes": [
+            932170200,
+            647010188
+          ]
+        },
+        {
+          "name": "badlands",
+          "frames": 819,
+          "verified": 281137,
+          "requests": 1402,
+          "swaps": 0,
+          "restored": 0,
+          "sha": "6d16cd89279a9c910ea95c5704531cdb9671ac8130b74e834d1414ff029fbd4f",
+          "ledger": "b0e481bb84256b548e4c551d701b576a08c98e4f4e4037010a8e10efc5987d82",
+          "speedMps": 535,
+          "calls": [
+            86929,
+            81442
+          ],
+          "bytes": [
+            1469100100,
+            1057465704
+          ]
+        }
+      ],
+      "strict": [
+        {
+          "name": "forest",
+          "frames": 494,
+          "verified": 88329,
+          "requests": 831,
+          "swaps": 2,
+          "restored": 1,
+          "sha": "91eae26c78fc942ae9b95300136f7172c7378383542048c2169aa7fae748b521",
+          "ledger": "8194512127c1e233d4bfb0fc9e17d8bc190642b5b421c2fdabf159023c68f1d6",
+          "speedMps": 2140,
+          "calls": [
+            44920,
+            37897
+          ],
+          "bytes": [
+            759148000,
+            579577900
+          ]
+        },
+        {
+          "name": "marsh",
+          "frames": 534,
+          "verified": 77137,
+          "requests": 726,
+          "swaps": 3,
+          "restored": 1,
+          "sha": "f711fdd12c0c6162300813ff2a6b7ebe5bc0e3082f83bf8e5cc646d1fc683beb",
+          "ledger": "f372162865f4c492544c3baa7a2b2fadb85a23d7146cd1938720ca2d66e35770",
+          "speedMps": 2140,
+          "calls": [
+            31445,
+            22299
+          ],
+          "bytes": [
+            531420500,
+            336708272
+          ]
+        },
+        {
+          "name": "forest",
+          "frames": 632,
+          "verified": 176825,
+          "requests": 1194,
+          "swaps": 4,
+          "restored": 1,
+          "sha": "05980e7610c2eae9decd04855c28c4bb0955d90438b6f85d0cd90efbc179f4b0",
+          "ledger": "707b8e3f62b8cb3746dc0ba730c52d451a9378092194de5187353e4d92f0ff23",
+          "speedMps": 535,
+          "calls": [
+            57814,
+            51980
+          ],
+          "bytes": [
+            977056600,
+            719831260
+          ]
+        },
+        {
+          "name": "marsh",
+          "frames": 702,
+          "verified": 184089,
+          "requests": 1143,
+          "swaps": 4,
+          "restored": 1,
+          "sha": "243e9c542522a8fdc0f2a173bdc37308083daec5dcfaeed773f89175413723b1",
+          "ledger": "e459849cfd15aac5a8382969071a4532e5f017647bed106949f817a2ae926a83",
+          "speedMps": 535,
+          "calls": [
+            55333,
+            46521
+          ],
+          "bytes": [
+            935127700,
+            649967688
+          ]
+        },
+        {
+          "name": "badlands",
+          "frames": 819,
+          "verified": 281137,
+          "requests": 1402,
+          "swaps": 5,
+          "restored": 1,
+          "sha": "761f7417be40320912681196c9955672a1034f995ec73c7fc9cea4ba8fed996d",
+          "ledger": "8d0e6d1103f49e772512ee7aa8b9679adcd6aee4eeb4449408600c4561590586",
+          "speedMps": 535,
+          "calls": [
+            87153,
+            81666
+          ],
+          "bytes": [
+            1472885700,
+            1061251304
+          ]
+        }
+      ]
+    }
+  }
+}
