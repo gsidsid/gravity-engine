@@ -10,6 +10,8 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
 import { established, resolved, settling, standing } from './standing'
 import { sow, type Sun } from './sowing'
+import { cameraEdges } from '../genesis/sight'
+import { passingGround } from './motionDetail'
 import { seedAhead, type Ahead } from './seedAhead'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
@@ -675,14 +677,20 @@ export function* stands(
   /** Plants that are on their way, and where the camera is meanwhile. */
   let planting: ReturnType<typeof plant> | undefined
   const here = { x: 0, y: 0, z: 0 }
+  const passage = passingGround(data, 0.48 * maskExtent), edges = new Float64Array(12)
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
-    if (ready && root.isEnabled()) ready.move(x, z, Math.abs(y - h), below)
+    const above = Math.abs(y - h)
+    const passed = above > 59 && above <= 87 && !!turf && !!shelf && !down.size &&
+      passage.outside(x, y, z, cameraEdges(scene.activeCamera, edges))
+    // The outer seed heads, tall grass, tree crowns and shrubs keep
+    // their own selection and continue even when the inner disk misses.
+    if (ready && root.isEnabled()) ready.move(x, z, passed ? Infinity : above, below)
     here.x = x
     here.y = y
     here.z = z
-    distant(x, z, Math.abs(y - h))
-    if (Math.abs(y - h) > 87) {
+    distant(x, z, above)
+    if (above > 87 || passed) {
       if (close) {
         blades?.([])
         leaves?.([])
@@ -794,6 +802,7 @@ export function* stands(
     turf,
     cover,
     shadows,
+    course: passage.course,
     focus,
     fastLight,
     shadowFrame,
