@@ -1,5 +1,5 @@
 name: Graphics stability and repeat controls
-run-name: Paired browser runs and repeated Linux captures (${{ github.run_number }})
+run-name: Isolate a first graphics submission (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -8,16 +8,10 @@ permissions:
 env:
   GRAVITY_BROWSER: chrome
 jobs:
-  asset:
+  capture:
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        topic: [work]
-    env:
-      LABEL: linux-${{ matrix.topic }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,82 +28,29 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 52201440791
-          name: visual-inputs
-          path: apps/web
-      - name: Run one asset group
-        working-directory: apps/web
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/reports"
-          npm ci --prefix ../host
-          bash scripts/flight-study/assets.sh "${{ matrix.topic }}" "$GITHUB_WORKSPACE/reports" 2>&1 | tee "$GITHUB_WORKSPACE/reports/out.log"
-        shell: bash
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: reports-${{ env.LABEL }}
-          path: reports
-          retention-days: 5
-          compression-level: 1
-          if-no-files-found: warn
-
-  screen:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        site: [dune,city,forest]
-        side: [repeat]
-    env:
-      LABEL: linux-${{ matrix.site }}-${{ matrix.side }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - run: |
-          npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52201440791
-          name: built-base
+          name: built-trial
           path: built
-      - name: Record every output frame, independent of the FPS study
-        working-directory: apps/web
-        run: |
-          node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built" "${{ matrix.site }}" "$GITHUB_WORKSPACE/reports" --software --width 320 --warm 6 --steps 16 --rate 4 --modes pictures,zoomPictures --every 1 --probe --monitor --timeout 1550
-      - if: always()
-        uses: actions/upload-artifact@v7
+      - working-directory: apps/web
+        run: node scripts/flight-study/first-gl.mjs capture "$GITHUB_WORKSPACE/built" city "$GITHUB_WORKSPACE/city.gl.gz" --software
+      - uses: actions/upload-artifact@v7
         with:
-          name: reports-${{ env.LABEL }}
-          path: reports
-          retention-days: 5
-          compression-level: 1
-          if-no-files-found: warn
-  bench:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: macos-26
-    timeout-minutes: 38
+          name: captured
+          path: city.gl.gz
+          retention-days: 1
+          compression-level: 0
+
+  replay:
+    needs: capture
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 19
     strategy:
       fail-fast: false
       matrix:
+        os: [macos-15,macos-26]
         browser: [chrome,webkit]
-        site: [forest,city,dune]
-        include:
-          - {browser: watchdog, site: forest}
-          - {browser: watchdog, site: city}
-          - {browser: street, site: city}
     env:
-      SITE: ${{ matrix.site }}
+      LABEL: ${{ matrix.os }}-${{ matrix.browser }}
       BROWSER: ${{ matrix.browser }}
-      LABEL: ${{ matrix.browser }}-${{ matrix.site }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -125,22 +66,19 @@ jobs:
           if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
       - uses: actions/download-artifact@v8
         with:
-          github-token: ${{ github.token }}
-          run-id: 52201440791
-          name: built-base
-          path: built/base
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52201440791
-          name: built-trial
-          path: built/trial
-      - name: Compare the same release artifacts, same machine
+          name: captured
+          path: sample
+      - working-directory: apps/web
+        run: |
+          options=(--channel chrome)
+          if [ "$BROWSER" = webkit ]; then options=(--webkit); fi
+          node scripts/flight-study/first-gl.mjs replay "$GITHUB_WORKSPACE/sample/city.gl.gz" "$GITHUB_WORKSPACE/reports" "${options[@]}" --modes full,link,nodraw,scissor,slices,fenced,full --chunks 16
+      - if: always()
         working-directory: apps/web
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/reports"
-          node scripts/flight-study/device.mjs "$GITHUB_WORKSPACE/reports/device.json"
-          bash scripts/flight-study/cross.sh
+          if [ -d "$GITHUB_WORKSPACE/reports" ]; then
+            /usr/bin/log show --last 16m --style compact --predicate 'eventMessage CONTAINS[c] "MTLCommandBufferError" OR eventMessage CONTAINS[c] "GPU Restart" OR eventMessage CONTAINS[c] "GPU Timeout"' 2>/dev/null | head -60 | cut -c1-220 > "$GITHUB_WORKSPACE/reports/metal.log" || true
+          fi
       - if: always()
         uses: actions/upload-artifact@v7
         with:
