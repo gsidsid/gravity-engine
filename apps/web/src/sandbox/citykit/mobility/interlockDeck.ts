@@ -5,6 +5,7 @@ import { type Arm, type Gate, type Hand, entrance, joint, shoulder, sill } from 
 export type Course={ fraction:number, width:number, reach:number }
 export const toe=12.25
 export const head=66
+export const railHeight=2.062
 
 // The corner splays leave the two central lanes at a constant gauge.
 // First close the wide turning shoulder, then ease the crossfall down
@@ -87,7 +88,7 @@ export function* apronBoxes(gate:Gate,climate=0){
         const [p,h,q]=coursePoint(arm,r,s*shoulder,0,.917)
         const length=Math.hypot(p-x,q-z)
         yield shape(gate,(x+p)*.5,(z+q)*.5,length*.5,.938,
-          Math.min(y,h)-1.47,Math.max(y,h)+1.521,(p-x)/length,(q-z)/length)
+          Math.min(y,h)-1.47,Math.max(y,h)+railHeight,(p-x)/length,(q-z)/length)
       }
     }
     yield shape(gate,arm.s*64,0,29.99,12.97,-10.4,-1.38)
@@ -97,16 +98,20 @@ export function* apronBoxes(gate:Gate,climate=0){
       shape(gate,x*arm.s,z*arm.s,w,h,lo,hi)
     yield socket(head,0,1.67,15.97,6.4,10.64)
     if(climate===2){
+      yield socket(63.937,0,.921,15.943,10.322,13.181)
       yield socket(79.137,0,14.802,16.38,8.872,15.44)
-      for(const s of [-1,1])yield socket(79.33,s*15.476,14.49,1.66,.281,12.91)
+      for(const s of [-1,1])yield socket(78.89,s*15.476,15.058,1.66,.281,12.91)
     }else if(climate===1){
-      yield socket(head,0,1.31,15.83,10.31,13.59)
+      yield socket(head,0,1.61,15.83,10.31,13.59)
       for(const s of [-1,1]){
+        yield socket(head-1.974,s*14.823,1.052,1.019,8.328,13.463)
         yield socket(head,s*15.181,2.107,1.57,.334,13.561)
         yield socket(83.921,s*9.1,9.45,6.49,8.46,11.81)
         for(const u of [78.123,89.243])yield socket(u,s*14.826,1.277,1.093,.431,10.819)
       }
     }else{
+      yield socket(head-2.19,14.803,.917,.731,1.646,11.156)
+      yield socket(head-.855,-14.803,.95,.727,6.594,11.073)
       yield socket(head,14.847,2.179,1.262,.311,18.491)
       // Cut the cable envelope back above the opposite kerb, leaving
       // the triangular opening over the light steel end support.

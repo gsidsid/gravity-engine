@@ -4,6 +4,7 @@ import { inland, returnWall } from '../harbours/reveal'
 import { hands, steel } from '../interline/section'
 import { basalt, bearing, chalk, fluorine, icebox, rust, sand, seal, tendon, watch } from '../interline/headworksStock'
 import type { Arm } from './interlock'
+import { weatherLock, hangers, takeUp } from './reader'
 import { head } from './interlockDeck.ts'
 
 // The underside of the graded pavement is the load surface. Independent
@@ -146,15 +147,19 @@ function hoist(d:Yard){
 
 export function gallery(d:Yard,arm:Arm){
   const wall=arm.s>0?d:inland(d,0,0)
+  const face=returnWall(wall,head,0,-1)
   upperPlate(wall)
   if(d.ice){
     pressure(wall)
     airlock(wall)
+    weatherLock(face)
   }else if(d.dry){
     pumps(wall)
     hoist(wall)
+    takeUp(face)
   }else{
     lookout(wall)
     wire(wall)
+    hangers(face)
   }
 }

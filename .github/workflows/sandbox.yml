@@ -1,4 +1,4 @@
-name: Capital apronline study
+name: Capital gantrydeck study
 on:
   workflow_dispatch:
 permissions:
@@ -63,15 +63,16 @@ jobs:
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           
           for i in interlock rampSurface; do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1;tail -4 $i.txt;done
-      - name: Trails
+      - name: Heads
         if: success() || failure()
         shell: bash
         run: |
-          FULL=1 STRICT=0 node tools/capital/dispatch/transfertrails.mjs seatplan/live.json seatplan/alternate.json >trails.txt 2>&1 || tail -15 trails.txt; tail -6 trails.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          for type in city lab;do args="";if [ "$type" == city ];then args="seatplan/live.json seatplan/alternate.json";fi;THEMES=$name STRICT=0 node tools/capital/dispatch/headworks.mjs $args >$type.txt 2>&1;tail -3 $type.txt;done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: apronline-${{ matrix.mission }}
+          name: gantrydeck-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

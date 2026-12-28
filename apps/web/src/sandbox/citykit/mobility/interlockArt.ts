@@ -3,7 +3,9 @@ import { metal } from '../../port/metalwork'
 import type { PortTheme } from '../../berths/reserve'
 import { type Yard, ink, rib, ruby, yard, zinc } from '../../urban/admiralty/works'
 import { type V, type Axes, Y } from '../../vessel/geometry'
-import { cast, lamp, legend, pad, slab } from '../fabric/armour'
+import { cassette } from './reader'
+import { inscription } from '../../urban/estates/front'
+import { cast, lamp, pad, slab } from '../fabric/armour'
 import { returnWall } from '../harbours/reveal'
 import { hands, steel } from '../interline/section'
 import { type Arm, type Gate } from './interlock.ts'
@@ -44,13 +46,13 @@ function signals(d:Yard,gate:Gate,a:Arm){
 // gantry. The outside terminal has no through arrow beyond the ring.
 function board(d:Yard,x:number,text:'PORT'|'CITY'|'RING',turn:number){
   const {box,t,mid}=d,y=8.381
-  const sign=mid?d:{...d,mid:true}
+  cassette(d,x,y)
   slab(d,[x,y,12.762,3.587,.292],.188,.712,d.service,.115)
   slab(d,[x-4.517,y,2.822,2.856,[.524,.524,.194,.194]],.616,.847,d.feature,.086)
-  legend(sign,'A',x-4.966,y,.867,1.331,2.073,letters)
-  box(letters,x-3.938,y,.855,.216,1.59,.121)
-  box(letters,x-4.042,y+.715,.872,.402,.239,.152)
-  legend(sign,text,x-.389,y,.734,4.388,1.57,lamp)
+  inscription(d.g,'A',[x-4.966,y,.861],1.331,2.073,lamp,true,true,.153)
+  box(lamp,x-3.938,y,.914,.216,1.59,.193)
+  box(lamp,x-4.042,y+.715,.93,.402,.239,.223)
+  inscription(d.g,text,[x-.389,y,.724],4.789,1.733,lamp,true,true,.164)
   const u=x+4.413
   const p=(a:number,b:number):V=>[u+a*(turn||1),y+b,.762]
   const tip=(points:V[])=>{

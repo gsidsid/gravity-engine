@@ -4,7 +4,7 @@ import { surface } from '../../urban/terminal/profiles'
 import { hands, ash, ochre, steel, tar, rubber } from '../interline/section'
 import { type Arm, type Gate, shoulder } from './interlock.ts'
 import { type Course, coursePoint, courses, seamCuts, toe, trafficCuts } from './interlockDeck.ts'
-
+import { returnRail } from './returnRail'
 import { threshold } from './threshold'
 
 const under:V=[0,-1,0]
@@ -74,5 +74,8 @@ export function paving(d:Yard,arm:Arm,gate:Gate){
         coursePoint(arm,q,r,-1.74),coursePoint(arm,q,l,-1.74),[i?arm.s:-arm.s,0,0])
     }
   }
-  for(const s of hands)edge(d,arm,rows,s)
+  for(const s of hands){
+    edge(d,arm,rows,s)
+    returnRail(d,arm,rows,s)
+  }
 }
