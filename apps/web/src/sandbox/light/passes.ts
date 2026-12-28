@@ -380,6 +380,15 @@ void main(){
   mirror=sm/wm;
 }`
 
+// Share of light lost per km near the ground. In rain, snow and fog a dark
+// object is gone at the distance of sight, which takes 3.9 (Koschmieder). Clear
+// air keeps the thinner haze that the views were drawn with.
+const haze = String.raw`
+uniform vec4 airMass;    // haze per km at the ground, wetness, sight in km, ground height
+float murk(){return mix(3.9,1.35,smoothstep(4.,20.,airMass.z))/airMass.z;}
+float skyPath(float up){return 1.35*exp(-max(0.,(observer[3].y-airMass.w)*.00074))/max(.03,up);}
+`
+
 /** Shade the frame. Older materials pass through with their drawn colour. */
 export const shadeShader = (
   head +
@@ -392,6 +401,7 @@ export const shadeShader = (
   leafGLSL +
   snowNoise +
   cloudGround +
+  haze +
   String.raw`
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
@@ -400,16 +410,11 @@ uniform sampler2D pools,poolWays;
 uniform float pooled;           // whether lamps light the surfaces around them
 uniform float kindled;          // brightness of windows and lamp light
 uniform float skyMips,shown;    // brightness of things painted for daylight
-uniform vec4 airMass;    // haze per km at the ground, wetness, sight in km, ground height
 uniform float fogDensity,view;
 uniform vec3 cloudLens;  // the eye in the chart of the clouds, km
 // Light lost and gained between the lens and a surface. Haze thins with
 // height, so a summit stays clearer than the valley floor below it. Blue is
 // scattered out first, and haze near the sun glows.
-// Share of light lost per km near the ground. In rain, snow and fog a dark
-// object is gone at the distance of sight, which takes 3.9 (Koschmieder). Clear
-// air keeps the thinner haze that the views were drawn with.
-float murk(){return mix(3.9,1.35,smoothstep(4.,20.,airMass.z))/airMass.z;}
 // Clear haze has the colour it was painted with. Thick fog is lit from all
 // sides and takes the mean of the sky, so it follows the hour and the clouds.
 vec3 fogLight(vec3 ray){
@@ -562,7 +567,7 @@ void main(){
     // has the haze of a clear day.
     if(!open)light=pack(unpack(light)*shown);
     if(airMass.x>0.&&thick>0.){
-      float lost=thick*(open?1.35*exp(-max(0.,(eye.y-airMass.w)*.00074))/max(.03,-V.y):airPath(P,eye));
+      float lost=thick*(open?skyPath(-V.y):airPath(P,eye));
       light=pack(mix(fogLight(P-eye)+sunLight*.012,unpack(light),exp(-lost)));
     }
     if(airMass.x>0.&&dust.x+fogBank.x>0.)light=pack(throughWhirls(throughDust(unpack(light),P,eye,open),P,eye));
@@ -710,6 +715,7 @@ export const cloudsOverShader =
   head +
   response +
   camera +
+  haze +
   String.raw`
 layout(location=0) out vec4 outColor;
 uniform highp sampler2D depthMap;
@@ -723,7 +729,13 @@ ${cloudOnto}
 void main(){
   ivec2 q=ivec2(gl_FragCoord.xy);
   float z=texelFetch(depthMap,q,0).r;
-  if(z>=1.)discard;
+  bool open=z>=1.;
+  if(open){
+    if(cloudy<.5||airMass.x<=0.||murk()<=.25)discard;
+    // The last row of distant sea can round to far depth. Its material
+    // is still present and must see the same clouds as the next row.
+    open=texelFetch(surfaceMeta,q,0).a==0.;
+  }
   vec3 ray=worldAt(vUV,metres(z))-observer[3].xyz;
   float km=length(ray)*.001;
   if(km<=.08)discard;
@@ -731,7 +743,7 @@ void main(){
   float share=0.;
   vec3 planet=vec3(0.);
   float land=0.;
-  if(landReach.z>0.&&km>landReach.x&&int(texelFetch(surfaceMeta,q,0).a*255.+.5)<8){
+  if(!open&&landReach.z>0.&&km>landReach.x&&int(texelFetch(surfaceMeta,q,0).a*255.+.5)<8){
     vec4 there=landView*vec4(ray,0.);
     if(there.w>0.&&all(lessThanEqual(abs(there.xy),vec2(there.w)))){
       share=landReach.z*smoothstep(landReach.x,landReach.y,km);
@@ -750,6 +762,17 @@ void main(){
       vec4 bank=.25*(textureLod(cloudLight,spot+rim,0.)+textureLod(cloudLight,spot-rim,0.)
         +textureLod(cloudLight,spot+side,0.)+textureLod(cloudLight,spot-side,0.));
       if(bank.a<.996){
+        if(open){
+          // Over geometry, local clouds are lit after the haze. Open sky
+          // already had those clouds when the haze dimmed the whole sky.
+          // Restore only the missing share, retaining the clear gaps.
+          float lost=1.-exp(-skyPath(normalize(ray).y)*(murk()-.25));
+          float body=min(1.,1.-bank.a),missing=body*lost;
+          // Ordinary alpha blending also dims the surviving part.
+          float add=missing/max(.0001,1.-body+missing);
+          outColor=vec4(adopt(sqrt(max(bank.rgb,vec3(0.))/body)),add);
+          return;
+        }
         vec3 far=.25*(textureLod(cloudAway,spot+rim,0.).rgb+textureLod(cloudAway,spot-rim,0.).rgb
           +textureLod(cloudAway,spot+side,0.).rgb+textureLod(cloudAway,spot-side,0.).rgb);
         // Both depths see the same cloud and high ice as the sky. Blend
