@@ -34,8 +34,8 @@ test('Copper railway doors and road traffic cast at the visible height of a shif
   const site = node('hub', town)
   const streets = node('streets', town)
   const rail = node('rail', town)
-  web.aboveSeaLevel(rail)
-  web.aboveSeaLevel(streets)
+  web.aboveSeaLevel(rail, 180)
+  web.aboveSeaLevel(streets, 180)
   const pipeline = Object.assign(Object.create(Pipeline.prototype), { frame: { raySite: site }, toSolids: Matrix.Identity() })
   const actors = []
   function follow(parent, x, y, z) {
@@ -93,7 +93,7 @@ test('a snow query sees current street poses beyond both a clipped row and a ful
   const web = openWeb(scene)
   t.after(() => { web.dispose(); scene.dispose(); engine.dispose() })
   const district = new TransformNode('district', scene)
-  web.aboveSeaLevel(district)
+  web.aboveSeaLevel(district, 180)
   function track(draw, count) {
     const mesh = new TransformNode('fleet', scene)
     mesh.parent = district

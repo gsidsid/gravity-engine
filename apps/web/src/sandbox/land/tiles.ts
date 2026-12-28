@@ -804,6 +804,10 @@ export function createTiles(
     }
   }
 
+  function lookup(level: number, x: number, z: number) {
+    return nodes.get(nameOf(level, x, z))
+  }
+
   // Order complete sibling groups behind the flight corridor and the
   // centre sightline (rank -.15). The chase camera can be looking across
   // or even back along the course. Sweep its view over the next transition
@@ -1378,7 +1382,8 @@ export function createTiles(
     if (reach && !preparing && covered && !opening && !survey?.port && !stationary && speed > 2 * cell * quads &&
         (turning || clearance > reach.four || Math.abs(course.y) > .125 * speed)) {
       flightPressure(eye, course, lastGaze, reach, turning ? arc.rate : 0, arc.drop, ground,
-        (level, x, z, rank) => requestFamily(node(level, x, z), rank))
+        (level, x, z, rank) => requestFamily(node(level, x, z), rank),
+        Math.abs(arc.rate) < .01 ? lookup : undefined)
     }
     wanted.sort(order)
     plan.sort((a,b) => b.priority - a.priority || order(a,b))

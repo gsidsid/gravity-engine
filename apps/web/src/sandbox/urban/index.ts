@@ -43,7 +43,7 @@ function premises(yard:Yard, lot:UrbanLot, theme:PortTheme){
 export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,theme:PortTheme,hardware:Facilities,port?:TransformNode,entry?:{share:number}){
   const root=new TransformNode('City streets',scene)
   root.parent=parent
-  webOf(scene)?.aboveSeaLevel(root)
+  webOf(scene)?.aboveSeaLevel(root,site.base)
   const works=new Works()
   const paths=primePaths(parent,site,theme)
   const yard=new Yard(works,paths?.take)

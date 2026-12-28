@@ -21,7 +21,7 @@ export function* regionalTransit(
   const { network, access, stations } = region
   const root = new TransformNode('Regional transit', scene)
   root.parent = parent
-  webOf(scene)?.aboveSeaLevel(root)
+  webOf(scene)?.aboveSeaLevel(root, site.base)
   root.setEnabled(false)
   // The stations and the rolling stock share one pair of light batches,
   // one for static lamps and one for moving signals.

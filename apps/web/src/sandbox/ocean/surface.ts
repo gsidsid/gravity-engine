@@ -7,6 +7,7 @@ import { bathymetrySource } from './bathymetry'
 import { iceGLSL, iceLook } from './ice'
 import { lakeCount, lakeEdge } from './lake'
 import { heightRange, patches, slopeRange } from './cascades'
+import { patternSize } from './pattern'
 import { span } from './wash'
 import { swellCount, tileSize } from './waves'
 
@@ -571,6 +572,14 @@ void main(){
   if(surf.w<.1)foam*=.15;
   float meanBubble=pixel>.9?textureLod(pattern,vec2(.5),12.).a:0.;
   vec4 weave=vec4(meanBubble),wide=vec4(0.);
+  float bubble=0.;
+  // Keep directional filtering for the two layers shaping a whitecap.
+  // Fine bubbles share one trilinear footprint. Area captures the
+  // orientation of both derivatives and extent limits the sharpening
+  // as a patch goes edge-on.
+  float extent=dot(grainX,grainX)+dot(grainY,grainY);
+  float area=abs(grainX.x*grainY.y-grainX.y*grainY.x);
+  float grainLod=.5*log2(max(1e-10,.16*extent+.45*area))+${Math.log2(patternSize)}.;
   if(pixel<1.6){
     mat2 spin=mat2(.8,.6,-.6,.8)*.61;
     weave=mix(textureGrad(pattern,fp*.23,grainX*.23,grainY*.23),textureGrad(pattern,spin*fp,spin*grainX,spin*grainY),.38);
@@ -582,7 +591,10 @@ void main(){
   }
   // Froth: bubbles of all sizes, drawn out in streaks where exhaust drives it.
   float grain=.5,open=0.;
-  if(foam>.04&&pixel<.4){
+  // A frothy crest can cross several branches within one pixel quad.
+  // Use the gradients from the unbroken surface for all bubble samples.
+  float frothDetail=smoothstep(.04,.08,foam)*(1.-smoothstep(.27,.4,pixel));
+  if(frothDetail>0.){
     float streak=.5;
     float driven=max(gale,wash);
     if(driven>.03){
@@ -603,9 +615,13 @@ void main(){
       // strands with dark water between them, wider the weaker the wind.
       open=smoothstep(.05,.4,driven)*(1.-smoothstep(250.,1500.,blow.w*blow.w))*smoothstep(.7,.3,strand);
     }
-    grain=.5*texture2D(pattern,fp*.83).a+.3*texture2D(pattern,mat2(.6,.8,-.8,.6)*fp*1.9).a+.2*texture2D(pattern,fp.yx*4.3).g;
+    mat2 twist=mat2(.6,.8,-.8,.6)*1.9;
+    bubble=textureLod(pattern,fp*.83,grainLod+log2(.83)).a;
+    grain=.5*bubble+.3*textureLod(pattern,twist*fp,grainLod+log2(1.9)).a
+      +.2*textureLod(pattern,fp.yx*4.3,grainLod+log2(4.3)).g;
     grain=mix(grain,.45*grain+.65*streak,smoothstep(.1,.6,driven));
-    grain=mix(grain,.5,smoothstep(.1,.4,pixel));
+    grain=mix(.5,grain,frothDetail*(1.-smoothstep(.1,.4,pixel)));
+    open*=frothDetail;
   }
   float need=.12+.9*mix(weave.r,wide.r,.35)+.55*(.5-grain)+.62*open;
   float plain=smoothstep(.12,.9,pixel);
@@ -689,18 +705,24 @@ void main(){
   facing*=facing;
   float rough=pow(2.*(hidden+.00012+.0004*ruffle),.25);
   // Grains of froth shade each other and round off the waves below them.
-  if(cover>.02&&pixel<.4){
+  if(cover>.02&&frothDetail>0.){
+    float detail_=frothDetail*smoothstep(.02,.08,cover);
     vec2 e=vec2(max(.012,.3*pixel),0.);
     // Thick froth has no windows, only lumps and hollows.
-    thick=mix(thick,cover*(.62+.5*grain),saturate(1.6*foam-.7));
-    float c=texture2D(pattern,fp*.23).a+.4*texture2D(pattern,fp*.83).a;
-    vec2 relief=vec2(texture2D(pattern,(fp+e)*.23).a+.4*texture2D(pattern,(fp+e)*.83).a-c,
-      texture2D(pattern,(fp+e.yx)*.23).a+.4*texture2D(pattern,(fp+e.yx)*.83).a-c);
+    thick=mix(thick,cover*(.62+.5*grain),detail_*saturate(1.6*foam-.7));
+    // Use the same footprint at all three points of the height
+    // difference. A different filter at the centre adds a false tilt.
+    float c=textureLod(pattern,fp*.23,grainLod+log2(.23)).a+.4*bubble;
+    vec2 relief=vec2(
+      textureLod(pattern,(fp+e)*.23,grainLod+log2(.23)).a+.4*textureLod(pattern,(fp+e)*.83,grainLod+log2(.83)).a-c,
+      textureLod(pattern,(fp+e.yx)*.23,grainLod+log2(.23)).a+.4*textureLod(pattern,(fp+e.yx)*.83,grainLod+log2(.83)).a-c);
     // It fills the ripples it lies on, and light seeps from lump to lump: only
     // steep slopes turn from a low sun, and softly.
-    vec2 tilt=n.xz/n.y;
-    tilt*=mix(1.,1./(1.+length(tilt)*7.),cover*saturate(1.6*foam-.4));
-    n=normalize(vec3(tilt.x-relief.x*(.012/e.x)*cover,1.,tilt.y-relief.y*(.012/e.x)*cover));
+    vec2 tilt=n.xz/max(n.y,.001);
+    float weight=cover*detail_;
+    tilt*=mix(1.,1./(1.+length(tilt)*7.),weight*saturate(1.6*foam-.4));
+    tilt-=relief*(.012/e.x)*weight;
+    n=normalize(vec3(tilt.x,1.,tilt.y));
   }
   // Froth of the surf is fresh: small bubbles, that shade each other little.
   float fresh=smoothstep(.1,.7,wave.z);

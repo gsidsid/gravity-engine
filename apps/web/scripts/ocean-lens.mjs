@@ -129,13 +129,13 @@ function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, patte
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out)
     return out
   }
-  const draw = (pixel, offset = 0) => {
+  const draw = (pixel, offset = 0, normals = false) => {
     gl.uniform1f(at('metres'), pixel / .6)
     gl.uniform1f(at('delta'), offset / .6)
     gl.uniform3f(at('cameraPosition'), 0, 400 * pixel, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
-    const base = read(2), kinds = read(3)
+    const base = read(2), kinds = read(3), normal = normals ? read(1) : undefined
     if (gl.getError() || gl.isContextLost()) throw Error('Water draw failed')
     const luma = new Float32Array(width * height)
     for (let i = 0; i < luma.length; i++) {
@@ -143,7 +143,21 @@ function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, patte
       if (![5, 6].includes(kinds[k + 3])) throw Error('Non-water pixel in controlled sea')
       luma[i] = (.2126 * base[k] ** 2 + .7152 * base[k + 1] ** 2 + .0722 * base[k + 2] ** 2) / 65025
     }
-    return luma
+    return { luma, normal }
+  }
+  // Unfold the octahedral map before measuring the angular change.
+  // Normals on opposite sides of a seam may be almost parallel.
+  function unpack(bytes, k) {
+    let x = (256 * bytes[k] + bytes[k + 2]) * 2 / 65535 - 1
+    let y = (256 * bytes[k + 1] + bytes[k + 3]) * 2 / 65535 - 1
+    const z = 1 - Math.abs(x) - Math.abs(y)
+    if (z < 0) {
+      const oldX = x
+      x = (x < 0 ? -1 : 1) * (1 - Math.abs(y))
+      y = (y < 0 ? -1 : 1) * (1 - Math.abs(oldX))
+    }
+    const length = Math.hypot(x, y, z)
+    return [x / length, y / length, z / length]
   }
   const results = []
   for (const { wind, maps, variance } of water) {
@@ -151,18 +165,22 @@ function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, patte
     gl.uniform4f(at('body'), ...variance, sea.index)
     gl.uniform4f(at('seaState'), 0, 17, Math.hypot(...wind), 0)
     gl.uniform2fv(at('airflow'), wind)
-    const joins = [.7, 6, 40].map(pixel => {
-      const a = draw(pixel, -.001 * pixel), b = draw(pixel, .001 * pixel)
-      let change = 0, count = 0
+    const joins = [.4, .7, .9, 6, 40].map(pixel => {
+      const a = draw(pixel, -.001 * pixel, true), b = draw(pixel, .001 * pixel, true)
+      let change = 0, direction = 0, count = 0
       for (let y = 0; y < height; y += 2) for (let x = 0; x < width; x += 2) {
         const i = y * width + x
-        change += Math.abs(a[i] - b[i])
+        change += Math.abs(a.luma[i] - b.luma[i])
+        const [x0, y0, z0] = unpack(a.normal, 4 * i)
+        const [x1, y1, z1] = unpack(b.normal, 4 * i)
+        const dot = x0 * x1 + y0 * y1 + z0 * z1
+        direction += Math.acos(Math.min(1, Math.max(-1, dot)))
         count++
       }
-      return { pixel, change: change / count }
+      return { pixel, change: change / count, degrees: direction * 180 / (Math.PI * count) }
     })
     const zoom = [.1, 1, 4, 12, 35, 50].map(pixel => {
-      const a = draw(pixel)
+      const { luma: a } = draw(pixel)
       let tone = 0, detail = 0, bright = 0, count = 0
       for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
         const i = y * width + x, value = a[i]
