@@ -831,15 +831,20 @@ void reconstruct(){
   float icy=smoothstep(.5,.95,veiled*beside.g/max(.001,1.-light.a))*smoothstep(.002,.02,travel);
   kept=mix(kept,soft,icy);light=mix(light,soft,icy);
   vec4 there=textureLod(oldBeside,seat,0.);
-  // Distances are told apart from the cover before they are mixed.
-  float gone=1.-old.a-veiled*there.g;
+  // The orbital distance is weighted by cover. Read its divisor through
+  // the same bilinear filter. The sharper old.a invents depth at a rim.
+  float gone=veiled>.5?1.-old.a-there.g:there.a;
   vec2 far_=body>.002?beside.rb/body:gone>.002?there.rb/gone:vec2(0.);
-  // Reprojection tracks the colour but the old distances still start at
-  // the previous eye. Carrying them through a descent puts alternating
-  // rows of the same bank behind the ground. Trust the current distances
-  // after travelling about one near sample. Only the local pass uses km.
-  float carry=share*agree*(1.-veiled*smoothstep(0.,.012,travel));
+  // Reprojection tracks colour but distances start at the previous eye.
+  // Carrying them through a descent puts alternating rows of the same
+  // bank behind the ground. Refresh over one local step in km, or a
+  // sixth of the planet's .0006 radius occlusion tolerance in orbit.
+  float moved=veiled>.5?smoothstep(0.,.012,travel):min(1.,travel*10000.);
+  float carry=share*agree*(1.-moved);
   if(body>.002&&gone>.002)far_=mix(far_,there.rb/gone,carry);
+  // A subpixel rim may survive between fresh rays. Give it the depth
+  // of the nearest bank in this neighbourhood as the eye moves.
+  if(veiled<.5&&body<=.002&&closer>0.)far_.x=mix(far_.x,1./closer,moved);
   light=mix(light,kept,share);
   beside=mix(beside,there,share*agree);
   far_*=max(0.,1.-light.a-veiled*beside.g);
@@ -848,7 +853,7 @@ void reconstruct(){
 }
 void main(){
   reconstruct();
-  if(veiled<.5)return;
+  if(veiled<.5){beside.a=max(0.,1.-light.a);return;}
   // A fast descent can cross the translucent underside of a sheet in
   // a frame or two. Expose the part right at the lens over that interval.
   // Keep its unexposed opacity in the spare channel: a clear frame must

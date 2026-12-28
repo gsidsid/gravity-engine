@@ -78,7 +78,45 @@ if (process.argv.includes('--gpu'))
             if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL draw failed')
             return Array.from(pixels).filter((_, i) => i % 4 === 0 || i % 4 === 2)
           }
-          const distances = [draw(0), draw(-0.006), draw(-0.094), draw(-0.094, false)]
+          const distances = [draw(0), draw(-0.006), draw(-0.094)]
+          // Over the 1,000 km globe, a byte step of weighted distance
+          // spans 3.92 km. Zoom 94 km toward clouds seen from above.
+          function row(unit, ...pixels) {
+            gl.activeTexture(gl.TEXTURE0 + unit)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+            const values = new Uint8Array(pixels.flatMap(([r, a]) => [r, 0, 0, a]))
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, pixels.length, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, values)
+          }
+          const depths = (step) => draw(step, false).filter((_, i) => !(i % 2))
+          row(2, [8, 0])
+          row(3, [32, 255])
+          const descending = [0, -0.00005, -0.0001, -0.094].map(depths)
+          row(2, [32, 0])
+          row(3, [8, 255])
+          const ascending = depths(0.094)
+          // A rim from the previous exposure survives between the new
+          // rays. Its depth must follow the adjacent visible bank.
+          function first(step) {
+            draw(step, false)
+            const pixel = new Uint8Array(4)
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+            return [pixel[0], pixel[3]]
+          }
+          row(0, [0, 255], [0, 0])
+          row(1, [0, 0])
+          row(2, [0, 0], [8, 0])
+          row(3, [32, 255])
+          const rim = first(-0.094)
+          // Across a fractional texel, the bilinear depth weight differs
+          // from the sharp colour weight. The bank itself is flat.
+          row(0, [0, 127])
+          row(1, [0, 255], [0, 255], [0, 0], [0, 255])
+          row(2, [64, 0])
+          row(3, [0, 0], [0, 0], [128, 255], [0, 0])
+          const flat = first(0)
+          row(1, [0, 255])
+          row(3, [0, 0])
           // Look straight down through the last 44% of an overcast deck.
           gl.uniformMatrix4fv(
             at('fromScreen'),
@@ -129,6 +167,10 @@ if (process.argv.includes('--gpu'))
             exit,
             sideClear: cross(exit, clear, -20, 92),
             distances,
+            descending,
+            ascending,
+            rim,
+            flat,
             falling,
             after: cross(falling, clear, -81),
             rising: cross(clear, bank, 81),
@@ -140,12 +182,23 @@ if (process.argv.includes('--gpu'))
         { shader: keepShader, side: cloudBlock },
       )
       assert.deepEqual(rows.sideClear, rows.after)
-      const [still, slow, fast, globe] = rows.distances
+      const [still, slow, fast] = rows.distances
       for (const [i, v] of fast.entries()) {
         assert.equal(v, i % 2 ? 12 : 18)
         assert.ok(v < slow[i] && slow[i] < still[i])
-        if (!(i % 2)) assert.equal(globe[i], still[i])
       }
+      const [held, moving, close, zoom] = rows.descending
+      assert.deepEqual([...new Set(held)].sort((a, b) => a - b), [20, 32])
+      for (const [i, v] of zoom.entries()) {
+        assert.equal(v, 8)
+        assert.equal(close[i], v)
+        assert.ok(v < moving[i] && moving[i] < held[i])
+        assert.equal(rows.ascending[i], 32)
+      }
+      assert.equal(rows.rim[0], 4)
+      assert.ok(Math.abs(rows.rim[1] - 128) <= 1)
+      assert.ok(rows.flat[1] > 96)
+      assert.ok(Math.abs(2 * rows.flat[0] - rows.flat[1]) <= 1)
       for (const [light] of [rows.falling, rows.rising, rows.sideways, rows.exit]) {
         assert.ok(Math.abs(light[3] - 199) <= 1, JSON.stringify(light))
         assert.ok(Math.abs(light[0] - 24) <= 1)
