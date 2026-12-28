@@ -376,7 +376,27 @@ test('a second cold climate on a later cube face defers the port again, then bot
   assert.deepEqual(flushes, [1,3])
 })
 
-test('a contact, sea, single triangle, private pass or already skipped camera cannot consume the deferral', () => {
+test('a real contact grid gets a separate hidden cube frame even after all tile programs are warm', () => {
+  const { engine, warm, scene, calls, draw, camera, probe } = fixture()
+  const tile = {}, patch = {}, flushes = []
+  scene.customRenderTargets.push(probe)
+  engine._currentRenderTarget = probe.renderTarget
+  engine._gl.flush = () => flushes.push(calls.length)
+  for (let turn = 0; turn < 3; turn++) {
+    const end = warm.begin(), finish = warm.capture(probe)
+    draw(tile)
+    for (let face = 0; face < 5; face++) draw(patch, '#define GLOBE\n#define CONTACT_GROUND', 0, 393216)
+    assert.equal(camera._skipRendering, turn < 2)
+    assert.equal(finish(), turn < 2)
+    assert.equal(end(), turn < 2)
+    assert.equal(camera._skipRendering, false)
+  }
+  assert.deepEqual(calls.map(c => c.count), [3,42,3,42,...Array(5).fill(393216)])
+  assert.deepEqual(calls[2].box, [0,0,1,1])
+  assert.deepEqual(flushes, [1,3])
+})
+
+test('sea, single triangle, private pass or already skipped camera cannot consume the deferral', () => {
   const { engine, warm, scene, draw, camera, probe } = fixture()
   engine._currentRenderTarget = probe.renderTarget
   let flushes = 0
@@ -389,7 +409,7 @@ test('a contact, sea, single triangle, private pass or already skipped camera ca
   }
   attempt()
   scene.customRenderTargets.push(probe)
-  attempt('#define CONTACT_GROUND')
+  attempt('#define CONTACT_GROUND_OTHER')
   attempt('#define TILED', 3)
   engine._currentEffect = { defines: '', getUniform: () => ({}), getPipelineContext: () => ({}) }
   const end = warm.begin(), finish = warm.capture(probe)

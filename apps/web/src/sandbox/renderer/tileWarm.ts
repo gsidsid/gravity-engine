@@ -107,15 +107,16 @@ export function tileWarm(scene: Scene, engine: Engine) {
           if (landing) gl.flush()
           draw.call(engine, mode, start, 3)
           if (landing) gl.flush()
-          // Each climate program can be cold on a different cube face.
-          // Combining even the second first use with the first full port
-          // draws can exhaust the virtual Metal watchdog after linking.
+          // The actual contact grid can be the last cold program on the
+          // cube, after the tiled variants. Its first reflected draw can
+          // coincide with the first full pass over the plants. A synthetic
+          // zero-area contact triangle does not need a whole frame.
           // Babylon runs the private observation before the main camera.
           // Yield the whole camera once per reflected program on a frame
           // that already needs a complete retry. The normal launch fence
           // retires this clipped frame without a synchronous wait.
           if (count > 3 && layouts === reflected && cube &&
-              /^#define TILED\s*$/m.test(effect!.defines) && scene.customRenderTargets.includes(cube) &&
+              /^#define (?:TILED|CONTACT_GROUND)\s*$/m.test(effect!.defines) && scene.customRenderTargets.includes(cube) &&
               scene.activeCamera === camera && camera._skipRendering === false &&
               !camera.outputRenderTarget && !scene.customRenderFunction && !scene.frameGraph) {
             gl.flush()
