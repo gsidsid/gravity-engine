@@ -8,6 +8,7 @@ import { groundOf, mix } from '../land/groundwork.ts'
 import { keepRoads } from '../simulation/roadPlan.ts'
 import { emptySeat, seating, unpack, unseat } from '../simulation/survey.ts'
 import { crew, foresee, summon, launchTiles } from './crew.ts'
+import { seatGrid } from './seating.ts'
 
 initSync({ module: readFileSync(new URL('../../pkg/gravity_bg.wasm', import.meta.url)) })
 const same = (a, b) =>
@@ -19,7 +20,7 @@ const same = (a, b) =>
 function answer(worker, q) {
   const data = q.kind === 'terrain' ? {kind:q.kind, part:q.part, data:{
     east:new Float64Array(), vertices:new Float32Array(), biomes:new Float32Array(), soils:new Uint8Array(),
-  }} : q.kind === 'seat' ? {kind:q.kind, from:q.from, ...emptySeat((q.end-q.from)*seating.rows)}
+  }} : q.kind === 'seat' ? {kind:q.kind, from:q.from, strip:q.strip, ...emptySeat((q.end-q.from)*(q.strip?.[1]??seating.rows))}
     : {kind:q.kind, tile:q.tile, geometry:{}, paint:{}}
   worker.onmessage({data})
 }
@@ -97,7 +98,7 @@ class Hand {
       return { kind: q.kind, part: q.part, data }
     }
     if (q.kind === 'seat')
-      return { kind: q.kind, from: q.from, ...unseat(ground_seat(key, 2, seating.half, q.from, q.end, ...(q.at ?? [0, 0]))) }
+      return { kind: q.kind, from: q.from, strip: q.strip, ...unseat(ground_seat(key, ...seatGrid(q))) }
     if (q.kind === 'paint') return { kind: q.kind, paint: mix(q.world.theme, q.world.seed) }
     if (q.kind === 'ground') return { kind: q.kind, geometry: grid(groundOf(q.world, q.data, q.at)) }
     return { kind: q.kind, tile: q.tile, data: {} }
@@ -150,7 +151,14 @@ for (const world of [
     team.move(at)
     assert.throws(() => team.move(at), /under way/)
     while (of('seat').length < 2 || of('terrain').length < 2) await pause(5)
-    same(of('seat')[1].heights, unseat(ground_seat(key, 2, seating.half, 0, seating.rows, ...at)).heights)
+    const moved = unseat(ground_seat(key, 2, seating.half, 0, seating.rows, ...at))
+    same(of('seat')[1].heights, moved.heights)
+    same(of('seat')[1].cover, moved.cover)
+    same(of('seat')[0].cover, seat.cover)
+    const recomputed = Hand.all.flatMap(h=>h.asked)
+      .filter(q=>q.kind==='seat'&&q.at===at)
+      .reduce((n,q)=>n+(q.end-q.from)*(q.strip?.[1]??seating.rows),0)
+    assert.ok(recomputed>0 && recomputed < .17*seating.rows**2)
     const middle = data.east.length >> 1
     // What is drawn of a survey comes with it, and belongs to it.
     const [first, second] = of('terrain')
@@ -310,4 +318,32 @@ test('a survey move leaves a worker serving tile arrivals and never aliases anot
   }
   assert.equal(jobs.length, 2)
   assert.notEqual(results[0].data, results[1].data)
+})
+
+test('travelling across dry and wooded charts equips and retires duff without repeating a paint job', (t) => {
+  const old=globalThis.Worker,jobs=[],paints=[],displayed=[]
+  t.after(()=>{globalThis.Worker=old})
+  globalThis.Worker=class {
+    postMessage(q){ if(q.kind!=='retire')jobs.push([this,q]) }
+    terminate(){}
+  }
+  const world={theme:'badlands',seed:2026,place:[0,0],port:false,globe:true}
+  const team=crew(world,reply=>{if(reply.kind==='terrain')displayed.push(reply.made.paint)},assert.fail)
+  t.after(()=>team.dispose())
+  function drain(){
+    while(jobs.length){
+      const [worker,q]=jobs.shift()
+      if(q.kind==='paint'){
+        paints.push(q.world.theme)
+        worker.onmessage({data:{kind:'paint',paint:{source:q.world.theme}}})
+      }else answer(worker,q)
+    }
+  }
+  drain()
+  for(const theme of ['ice','meadow','alpine','dune','meadow']){
+    team.move([0,0],{...world,theme,place:[0,displayed.length*100000]})
+    drain()
+  }
+  assert.deepEqual(paints,['badlands','meadow'])
+  assert.deepEqual(displayed.map(p=>p.source),['badlands','badlands','meadow','meadow','badlands','meadow'])
 })

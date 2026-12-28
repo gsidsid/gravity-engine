@@ -81,6 +81,9 @@ export class Wash {
     return this.seed / 2147483647
   }
 
+  /** Reinitialize the field at the next frame's actual water coordinates. */
+  restart() { this.last = NaN }
+
   private reset(time: number, [x, z]: Point) {
     this.start = this.last = time
     this.stir[3] = 0

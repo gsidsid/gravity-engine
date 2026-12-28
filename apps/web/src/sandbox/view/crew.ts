@@ -1,9 +1,11 @@
 import {designSeed} from '../simulation/home.ts'
 import {paving as drawingOf} from './paving.ts'
 import {planAirTraffic} from '../simulation/aviation.ts'
-import {emptySeat,grain,soilBytes,seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {emptySeat,soilBytes,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {putSeat,seatBands} from './seating.ts'
+import {plantingAt} from './seatTiles.ts'
 import {cell,quads,surveyLevel,type TileKey} from '../land/tile.ts'
-import type {Groundwork} from '../land/groundwork.ts'
+import {wooded,type Groundwork} from '../land/groundwork.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
 import {sameChart} from '../simulation/stations.ts'
 import {roadSite,roadsOf} from '../simulation/roadPlan.ts'
@@ -12,8 +14,6 @@ import {roadSite,roadsOf} from '../simulation/roadPlan.ts'
  * ground can't be drawn without. Tiles are on screen, the ground under plants
  * can wait, and loose rock waits for both. */
 const urgency={roads:0,detail:0,ground:0,terrain:1,paint:.5,region:4,tile:2,seat:4,rubble:5,rocks:5,gravel:3.5}
-/** Rows of the ground under plants in one job, about 0.15 s of work. */
-const swath=48
 /** Jobs that each worker holds before anyone looks at the results. The page is
  * busy for seconds then and can't hand out the next one in time. */
 const ahead=4
@@ -41,10 +41,12 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  const land=first.theme!=='ocean'
  // The chart of the survey. Another one comes with `move`.
  let world=first,newest=0
+ let traffic:Region['flights']|undefined,trafficAt:WorldKey|undefined
+ let paintWithSoil:Groundwork['paint']|undefined,paintWithoutSoil:Groundwork['paint']|undefined
  const size=land?Math.max(3,Math.min(7,(navigator.hardwareConcurrency||4)-2)):1
  const bands=land?2*size:1
  const queue:SurveyRequest[]=[]
- const hands:{worker:Worker,busy:number,tiles:number,paints?:boolean,seating?:boolean}[]=[]
+ const hands:{worker:Worker,busy:number,tiles:number,short:number,paints?:boolean,seating?:boolean}[]=[]
  // The first tiles are the same for every camera, so they are asked for early.
  const early=new Map<string,Extract<SurveyResult,{kind:'tile'}>|'asked'>()
  const nameOf=({level,x,z}:{level:number,x:number,z:number})=>`${level}:${x}:${z}`
@@ -53,28 +55,52 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  // packet too, just as surface.ts shares packets that have already arrived.
  type TileJob=Extract<SurveyRequest,{kind:'tile'}>
  const pending=new Map<TileJob,Set<number|undefined>>()
+ const current=(q:TileJob)=>(q.to??0)===newest||pending.get(q)?.has(newest)
  const sameTile=(a:TileKey,b:TileKey)=>a.level===b.level&&a.x===b.x&&a.z===b.z
  let region:Region|undefined,missing=bands,centre:Spot|undefined
  let paint:Groundwork['paint']|undefined,geometry:Groundwork['geometry']|undefined
  let seat=emptySeat(land?seating.rows**2:0)
+ let carry:(()=>boolean)|undefined
+ let copying:{seat:Seat,at?:Spot}|undefined
  let unseated=seat.heights.length,moved=false,closed=false,bare=4,covered=false
+ // Foresee and summon can deserialize the same opening world separately.
+ // Only its exact chart may copy sample rows or reuse them in tile work.
+ const sameSurvey=(other:WorldKey)=>other===world||!moved&&JSON.stringify(other)===JSON.stringify(world)
 
  // A moving launch can replace a third of its initial footprint before
  // the first quiet frame. Empty queues still release the extra workers.
  const footprint=384,advance=128,paths=2*4*(surveyLevel(first.port)+1)
  let opening=contact&&land?footprint:0
  let passing=false,departing=false
- let stones=0
+ let stones=0,flightUntil=0,contactUntil=0
+ // Two late 80 ms render frames. A stop or a trip above the contact
+ // surface releases both preferences even if travel stops being called.
+ const recent=160
+ let idle:ReturnType<typeof setTimeout>|undefined
  function hand(){
-   // While the launch screen is up, busy scene uploads can hold replies
-   // on the page. Let a terrain worker start one more tile in that gap.
-   // Take it from the ordinary flight queue and never put it behind a
-   // longer seat, paint or city job. Keep live flight easy to redirect.
-   const depth=blind?ahead:departing?2:1
+   if(!queue.length)return
+   if(idle!==undefined){clearTimeout(idle);idle=undefined}
+   // A worker can finish a close tile during a single scene upload.
+   // First use every free hand, then let each take ONE more requested
+   // tile from the same eight already in flight. Keep the contact hand
+   // immediately redirectable once controls open.
+   const now=performance.now(),flying=now<flightUntil
+   const launching=opening&&covered&&!first.port&&!passing&&!moved
+   // No fine tile can be shown before its opening ancestors. Don't let
+   // the contact worker leapfrog a still-queued coarse sibling. Only
+   // prepare() seeds packets without a pending subscriber set.
+   const parents=launching&&now<contactUntil&&queue.some(q=>q.kind==='tile'&&q.tile.level>0&&!pending.has(q))
+   const depth=blind?ahead:departing||launching||flying?2:1
    for(let deep=0;deep<depth;deep++)hands.forEach((h,i)=>{
      // Nothing waits behind the pictures, which take seconds.
      if(h.busy>deep||h.busy&&h.paints)return
      if(!blind&&h.busy!==h.tiles)return
+     if(!blind&&!departing&&h.busy){
+       // Keep a single unassigned request easy to redirect. A short
+       // tile (2–8 m) will normally finish before a distant one.
+       if(!i||flying&&queue.length<2)return
+       if(!h.short&&hands.some((w,j)=>j&&w.busy===1&&w.short))return
+     }
      // One worker keeps the ground around the ship, so that a new window near
      // the last one is quick.
      // Once four roots cover the view, make progress on the forest
@@ -98,13 +124,21 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
          if(!q.to&&early.has(nameOf(q.tile)))return 2.4
          // The opening jobs were issued before the first chart id (0)
          // existed. Once claimed they must compete as current work.
-         return (q.to??0)===newest||pending.get(q)?.has(newest)?1.8:2
+         return current(q)?1.8:2
        }
        return urgency[q.kind]
      }
      let best=-1
      queue.forEach((q,k)=>{
-       if(!blind&&h.busy&&q.kind!=='tile')return
+       if(!blind&&departing&&h.busy&&q.kind!=='tile')return
+       // A contact patch only extends 120 m. Between its requests use
+       // this worker for short tiles, leaving longer jobs to the others.
+       // During a survey move it can be the ONLY hand on visible tiles.
+       if(!i&&(flying||launching)&&now<contactUntil&&!departing&&hands.length>1){
+         if(q.kind==='tile'){
+           if(parents||(launching||!missing&&!unseated)&&q.tile.level>0)return
+         }else if(q.kind!=='detail'&&q.kind!=='ground')return
+       }
        // Don't queue a second planting strip behind a potentially slow first one.
        if(h.seating&&q.kind==='seat')return
        if(i&&q.kind==='detail')return
@@ -113,11 +147,29 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
        if(best<0||rank(q)<rank(queue[best]))best=k
      })
      if(best<0)return
+     // Respect the same ordering as an idle hand. If the next task is
+     // a survey strip or stones, let the tile finish before dispatching
+     // it. Continually filling the reserve would otherwise starve it.
+     if(!blind&&h.busy){
+       const next=queue[best]
+       if(next.kind!=='tile')return
+       if(!departing&&(!current(next)||!next.to&&early.has(nameOf(next.tile))))return
+     }
      const [job]=queue.splice(best,1)
      if(i===2)stones=job.kind==='rubble'||job.kind==='rocks'||job.kind==='gravel'?stones+1:0
      if(job.kind==='seat')h.seating=true
-     if(job.kind==='tile')h.tiles++
+     if(job.kind==='tile'){
+       h.tiles++
+       if(job.tile.level<=0)h.short++
+     }
      h.busy++;h.paints=job.kind==='paint'
+     if(job.kind==='tile'&&job.tile.level===1&&sameSurvey(job.world)){
+       const planting=plantingAt(seat,centre,job.tile)??(copying&&plantingAt(copying.seat,copying.at,job.tile))
+       if(planting){
+         h.worker.postMessage({...job,planting},[planting.buffer])
+         return
+       }
+     }
      h.worker.postMessage(job)
    })
  }
@@ -143,7 +195,13 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    if(data.site)region.site=data.site
    if(--missing)return
    if(world.port&&drawing&&matches(world))region.site=drawing.site
-   if(region.site&&!moved)region.flights=planAirTraffic(region.site,region,designSeed(world))
+   if(region.site){
+     if(!trafficAt||!sameChart(trafficAt.place,world.place)||trafficAt.theme!==world.theme){
+       trafficAt=world
+       traffic=planAirTraffic(region.site,region,designSeed(world))
+     }
+     region.flights=traffic
+   }
    // The worker already has the matching perimeter, roads and districts.
    if(land)queue.push({world,kind:'ground',data:{...region,site:region.site&&region.site!==drawing?.site?{...region.site,capital:undefined}:undefined,flights:undefined},at:centre})
    else receive({kind:'terrain',part:0,data:region})
@@ -153,9 +211,12 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    if(!region||!geometry||!paint)return
    const made={geometry,paint}
    geometry=undefined
+   // The first contact request can only be made after this result.
+   if(!moved&&opening&&!first.port)contactUntil=performance.now()+recent
    receive({kind:'terrain',part:0,data:region,made})
  }
  function settle(reply:SurveyResult){
+   if(carry?.()){carry=undefined;copying=undefined}
    if(reply.kind==='tile'){
      if(opening)opening--
      if(reply.tile.level===surveyLevel(world.port)&&bare&&!--bare)covered=true
@@ -170,13 +231,17 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      }
      geometry=reply.geometry;pass()
    }
-   else if(reply.kind==='paint'){paint=reply.paint;pass()}
+   else if(reply.kind==='paint'){
+     paint=reply.paint
+     if(world.theme!=='ocean'&&wooded(world.theme))paintWithSoil=paint
+     else paintWithoutSoil=paint
+     pass()
+   }
    else if(reply.kind==='seat'){
-     seat.heights.set(reply.heights,reply.from*seating.rows)
-     seat.cover.set(reply.cover,grain*reply.from*seating.rows)
+     putSeat(seat,reply)
      unseated-=reply.heights.length
      if(unseated)return
-     receive({kind:'seat',from:0,...seat})
+     receive({kind:'seat',from:0,heights:seat.heights,cover:seat.cover})
    }else if(reply.kind==='tile'){
      for(const [job,targets] of pending){
        if(job.to!==reply.to||!sameTile(job.tile,reply.tile))continue
@@ -195,6 +260,21 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      if(h.busy)leaving.add(h.worker)
      else h.worker.postMessage({kind:'retire'})
    }
+ }
+ function rest(afterPause=false){
+   if(closed||unseated||hands.length<=3)return
+   if(opening){
+     if(queue.length||hands.some(h=>h.busy))return
+     // Shared samples can finish a whole family between scene frames.
+     // Let the next visible children arrive before dismissing the
+     // launch crew. A full footprint still releases them immediately.
+     if(!afterPause&&!first.port&&!passing&&!moved&&!blind){
+       idle??=setTimeout(()=>{idle=undefined;rest(true)},recent)
+       return
+     }
+     opening=0
+   }
+   if(timer===undefined&&!departing)retire()
  }
  let until=0,lastStart=-Infinity,timer:ReturnType<typeof setTimeout>|undefined
  const coast=2000
@@ -247,30 +327,36 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
        worker.postMessage({kind:'shelf',port:port2},[port2])
      }catch{} // This worker can still keep pieces locally.
    }
-   const h:typeof hands[number]={worker,busy:0,tiles:0}
+   const h:typeof hands[number]={worker,busy:0,tiles:0,short:0}
    hands.push(h)
    worker.onmessage=({data}:MessageEvent<SurveyResult>)=>{
      if(closed)return
      h.busy--
-     if(data.kind==='tile')h.tiles--
+     if(data.kind==='tile'){
+       h.tiles--
+       if(data.tile.level<=0)h.short--
+     }
      if(data.kind==='seat')h.seating=false
      if(!h.busy&&leaving.delete(worker))worker.postMessage({kind:'retire'})
      try{settle(data)}catch(error){fail(String(error))}
-     if(!unseated&&hands.length>3&&(!opening||(!queue.length&&hands.every(h=>!h.busy)))){
-       opening=0
-       if(timer===undefined&&!departing)retire()
-     }
+     rest()
      hand()
    }
    worker.onerror=e=>{if(!closed)fail(e.message||'Terrain worker unavailable')}
    if(paving)worker.postMessage(paving)
  }
  for(let i=0;i<size;i++)hire()
- function survey(at?:Spot){
+ function survey(at?:Spot,previous?:Seat){
+   const before=centre
    centre=at
    for(let part=0;part<bands;part++)queue.push({world,kind:'terrain',part,parts:bands,at})
-   if(land)for(let from=0;from<seating.rows;from+=swath)
-     queue.push({world,kind:'seat',from,end:Math.min(seating.rows,from+swath),at})
+   if(!land)return
+   const plan=seatBands(seat,at,world.port,job=>queue.push({world,kind:'seat',...job}),previous,before)
+   unseated=plan.missing;carry=plan.carry
+   // Until its last row has moved, the old grid can still answer the
+   // first requests over the overlap. Its lifetime is the same as carry.
+   copying=carry&&previous?{seat:previous,at:before}:undefined
+   if(!unseated)receive({kind:'seat',from:0,heights:seat.heights,cover:seat.cover})
  }
  survey(start)
  if(land){prepare();queue.push({world,kind:'paint'})}
@@ -290,6 +376,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    * the visible shoulders are ready. Launch at most one extra hand per
    * interval, including after a long stop or a return from orbit. */
   travel(speed:number){
+    if(speed>cell*quads)flightUntil=performance.now()+recent
     if(!passing&&speed>cell*quads){
       if(opening)opening+=advance
       passing=true
@@ -337,6 +424,13 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
       if(job.kind==='tile'&&early.has(nameOf(job.tile)))queue.splice(i,1)
     }
     early.clear()
+    let previous=sameSurvey(chart)?seat:undefined
+    if(land&&chart.theme!=='ocean'&&world.theme!==chart.theme){
+      // Duff is a material input, not part of the static geometry. Do
+      // not carry a missing woodland atlas from a dry port into a forest.
+      paint=wooded(chart.theme)?paintWithSoil:paintWithoutSoil
+      if(!paint)queue.push({world:chart,kind:'paint'})
+    }
     world=chart
     // A crew can begin over wilderness and later enter a port province.
     // Flight has already selected the authoritative roads for the tick
@@ -345,17 +439,19 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     if(port&&(!drawing||!matches(port))){
       const plan=roadsOf(port)
       if(plan?.terrain&&plan.site){
+        previous=undefined
         source=port
         paving=pavingFor(plan)
         for(const h of hands)h.worker.postMessage(paving)
       }
     }
     moved=true;region=undefined;missing=bands
-    seat=emptySeat(land?seating.rows**2:0);unseated=seat.heights.length
-    survey(at);hand()
+    seat=emptySeat(land?seating.rows**2:0)
+    survey(at,previous);hand()
   },
   ask(q:SurveyRequest){
     if(closed)return
+    if(q.kind==='detail')contactUntil=performance.now()+recent
     if(q.kind==='tile')newest=Math.max(newest,q.to??0)
     if(q.kind==='tile'&&!q.to&&sameChart(q.world.place,first.place)){
       const name=nameOf(q.tile),known=early.get(name)
@@ -381,6 +477,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
   },
   dispose(){
     closed=true
+    clearTimeout(idle)
     clearTimeout(timer)
     pending.clear()
     for(const w of [...hands.map(h=>h.worker),...leaving])w.terminate()

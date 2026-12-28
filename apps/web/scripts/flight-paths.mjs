@@ -355,6 +355,98 @@ export function onCourse(path, seconds, hint = 0) {
   return { at: time >= path.at(-1).seconds ? path.length - 1 : i, leg: i + 1, point }
 }
 
+// A thin reed can expose a few square pieces of stale colour without
+// moving a significant fraction of any one block. On matched native PNGs
+// look for NEW right angles on the internal sampling grid. A straight
+// horizon, a persistent window frame or a smooth contrast change alone
+// should not trigger this. These counts are review hints, not object IDs.
+function gridCorners(a, b, width, height, sourceWidth, sourceHeight) {
+  const luma = rgb => {
+    const p = new Uint8Array(width * height)
+    for (let i=0, j=0; i<p.length; i++, j+=3)
+      p[i] = Math.round(.299*rgb[j] + .587*rgb[j+1] + .114*rgb[j+2])
+    return p
+  }
+  const before = luma(a), after = luma(b)
+  const length = Math.min(width/sourceWidth, height/sourceHeight) >= 1.4 ? 4 : 3
+  const boundary = (i, source, pixels) =>
+    Math.floor((i-.5)*source/pixels) !== Math.floor((i+.5)*source/pixels)
+  const columns = []
+  for (let x=length; x<=width-length; x++)
+    if (boundary(x, sourceWidth, width)) columns.push(x)
+
+  // Both legs must separate light from dark in the same direction.
+  function corner(p, start, across, down) {
+    const edge = p[start] - p[start-across]
+    if (Math.abs(edge) < 44) return 0
+    const sign = Math.sign(edge)
+    if (sign*(p[start]-p[start-down]) < 44) return 0
+    for (let i=1; i<length; i++) {
+      const x = start + i*across, y = start + i*down
+      if (sign*(p[x]-p[x-down]) < 44 || sign*(p[y]-p[y-across]) < 44) return 0
+    }
+    return sign
+  }
+
+  // Overlap adjacent cells so a cluster crossing a block edge survives.
+  const hits = new Uint32Array(32*18)
+  let count=0, peak=0, cell
+  for (let y=length; y<=height-length; y++) {
+    if (!boundary(y, sourceHeight, height)) continue
+    for (const x of columns) {
+      const i = y*width + x
+      for (let quadrant=0; quadrant<4; quadrant++) {
+        const across = quadrant&1 ? -1 : 1, down = quadrant&2 ? -width : width
+        const start = i - (across<0 ? 1 : 0) - (down<0 ? width : 0)
+        const sign = corner(after, start, across, down)
+        if (!sign || sign === corner(before, start, across, down)) continue
+        count++
+        const u = Math.floor(32*x/width), v = Math.floor(18*y/height)
+        for (let row=Math.max(0,v-1); row<=Math.min(v,16); row++) {
+          for (let col=Math.max(0,u-1); col<=Math.min(u,30); col++) {
+            const n = ++hits[32*row+col]
+            if (n>peak) { peak=n; cell=[8*col,8*row] }
+          }
+        }
+      }
+    }
+  }
+  // Shorter edges also occur on foliage. Demand a denser cluster there.
+  return { count, peak, cell, length, suspect: peak >= (length===4 ? 8 : 18) }
+}
+
+// Compare full-size, RGB-only captures of a single pose on opposite sides
+// of a survey handover. A small visible grove can occupy less than a percent
+// of the picture. Inspect local blocks too. Map the strongest one into the
+// same 256 x 144 preview space as the signed depth and contact probes.
+export function surveyDifference(a,b,width,height,sourceWidth,sourceHeight) {
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<32||height<18||
+      a.length!==3*width*height||a.length!==b.length)throw Error('Expected equally sized RGB survey pictures')
+  let count=0,error=0,peak=0,cell
+  for(let row=0;row<18;row++)for(let col=0;col<32;col++){
+    const l=Math.floor(col*width/32),r=Math.floor((col+1)*width/32)
+    const top=Math.floor(row*height/18),bottom=Math.floor((row+1)*height/18)
+    let hard=0
+    for(let y=top;y<bottom;y++)for(let i=3*(y*width+l),end=3*(y*width+r);i<end;i+=3){
+      const shift=Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])
+      if(shift>=3*32)hard++
+      error+=shift
+    }
+    count+=hard
+    const fraction=hard/((bottom-top)*(r-l))
+    if(fraction>peak){peak=fraction;cell=[col*8,row*8]}
+  }
+  // Review triggers only. On a stationary marsh pass, a same-origin
+  // replacement changed 0.16–0.55% overall and up to 13% locally.
+  // The two reported pops changed 1.74–2.35%, with 25–40% peaks.
+  const ratio=count/(width*height)
+  const result={count,ratio,mean:error/(width*height*3),peak,cell,suspect:ratio>=.01||peak>=.20}
+  if (Number.isSafeInteger(sourceWidth) && sourceWidth>0 &&
+      Number.isSafeInteger(sourceHeight) && sourceHeight>0)
+    result.corners=gridCorners(a,b,width,height,sourceWidth,sourceHeight)
+  return result
+}
+
 // Conservative checks on what the renderer actually submitted, not on the
 // number of jobs still in queues. These are necessary, never sufficient:
 // an on-time frame can still contain a visual flaw outside our probes.
@@ -382,6 +474,9 @@ export function issues(f, port, pixels) {
     if (f.grid?.unavailable) faults.push('missing terrain depth')
     if (f.grid?.short) faults.push('visible coarse terrain')
     if (f.blacks) faults.push('black block')
+    if (f.surveyChange?.suspect) faults.push('survey discontinuity')
+    if (f.surveyChange?.corners?.suspect) faults.push('grid-aligned corners')
+    if (f.contactEdge?.suspect) faults.push('possible contact seam')
     if (f.spots?.count >= 4) faults.push('isolated dark pixels')
     if (f.flash) faults.push('flash')
     if (f.jump) faults.push('unexplained change')
@@ -501,6 +596,7 @@ export function flightIntervals(frames, start, budget, audit, contiguous=false) 
 // Budget by wall time. A frozen display cannot improve this score by
 // contributing one sample instead of all the pictures it failed to show.
 export function delivery(frames, {port=false, pixels=false, budget=1000/30, ...capture}={}) {
+  if (pixels) markContactEdges(frames)
   const problems = {}, times = []
   let onTimeMs = 0, breakMs = 0, longestBreakMs = 0
   let lost = 0, missed = 0, longestGap = 0, gap = 0, farthest = 0, unflaggedSubmissions = 0
@@ -585,4 +681,147 @@ export function lensGrid(observer, below, viewHeight, shipGround, grain, metres)
     ? height < four / 2 ? 2 : height < four ? 4 : height < 1.9 * 1024 ? 8 : 0
     : 0
   return {height, required}
+}
+
+// Optional timing for the real GL commands between a flight update and
+// its capture. The callback and readings run in the recording page. The
+// GPU may return the result several frames later, or invalidate an entire
+// batch on a clock change. Do not wait, or count missing samples as zero.
+export function flightTimer(gl, report, limit = 12) {
+  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2')
+  Object.assign(report, {supported: !!ext, measured: 0, skipped: 0, invalid: 0, outstanding: 0})
+  if (!ext) return
+  const queued = [], pool = []
+  let running
+  function recycle() {
+    // WebGL only makes a query available after returning to the browser.
+    // Test before reading the result so the flight never waits on the GPU.
+    let ready = 0
+    while (ready < queued.length && gl.getQueryParameter(queued[ready].query, gl.QUERY_RESULT_AVAILABLE))
+      ready++
+    if (gl.getParameter(ext.GPU_DISJOINT_EXT)) {
+      report.invalid += queued.length
+      for (const {query} of queued) gl.deleteQuery(query)
+      queued.length = 0
+    }
+    for (let i = 0; i < ready && queued.length; i++) {
+      const {query, frame} = queued.shift()
+      const ns = gl.getQueryParameter(query, gl.QUERY_RESULT)
+      if (Number.isFinite(ns) && ns >= 0) {
+        frame.gpuMs = ns / 1e6
+        report.measured++
+      } else report.invalid++
+      pool.push(query)
+    }
+  }
+  return {
+    begin() {
+      recycle()
+      if (queued.length < limit) running = pool.pop() ?? gl.createQuery()
+      if (!running) { report.skipped++; return }
+      gl.beginQuery(ext.TIME_ELAPSED_EXT, running)
+    },
+    end(frame) {
+      if (!running) return
+      gl.endQuery(ext.TIME_ELAPSED_EXT)
+      if (frame) queued.push({query: running, frame})
+      else { gl.deleteQuery(running); report.invalid++ }
+      running = undefined
+    },
+    close() {
+      this.end()
+      recycle()
+      report.outstanding = queued.length
+      for (const {query} of queued) gl.deleteQuery(query)
+      for (const query of pool) gl.deleteQuery(query)
+      queued.length = pool.length = 0
+    },
+  }
+}
+
+// A persistent rectangular material seam can fool motion and height checks.
+// Reproject the actual boundary used in this frame. At a crossing, compare
+// a two-pixel colour step to the slopes immediately beside it. Keep the
+// sign relative to the *inside*, so a constant gradient contributes little.
+// This is a review cue, not proof that a coast, path or wall is wrong.
+export function contactEdge(frame, rgba, depth, width, height) {
+  const {aperture: box, depthEye: eye, view: v, projection: p} = frame
+  if (!box || !eye || !depth || !rgba || !(box[2] > box[0] && box[3] > box[1])) return
+  const n = width * height, mask = new Uint8Array(n)
+  for (let j = 0, k = 0; j < height; j++) {
+    const down = (1 - 2*(j+.5)/height + p[9]) / p[5]
+    for (let i = 0; i < width; i++, k++) {
+      const z = depth[k]
+      if (!(z > 0 && z < 1000)) continue // ship, sky or distant mountains
+      const right = (2*(i+.5)/width - 1 + p[8]) / p[0]
+      const x = eye[0] + (v[0]*right + v[1]*down - v[2])*z
+      const y = eye[2] + (v[8]*right + v[9]*down - v[10])*z
+      mask[k] = x < box[0] ? 1 : y < box[1] ? 2 : x > box[2] ? 3 : y > box[3] ? 4 : 5
+    }
+  }
+  let tested = 0, best
+  const groups = new Map()
+  function crossing(k, step, along, axis) {
+    const side = mask[k-step]
+    if (!side || side === 5 || mask[k+step] !== 5 || mask[k-2*step] !== side) return
+    const z = depth[k]
+    if (Math.abs(depth[k-step] - z) > z*.05 ||
+        Math.abs(depth[k+step] - depth[k-2*step]) > z*.12) return
+    tested++
+    // Two overlapping windows, each covering 32 adjacent scan lines.
+    // Tally each side and scan direction separately, once per line.
+    const score = []
+    for (let c = 0; c < 3; c++) {
+      const i = 4*k+c, s = step*4
+      const a = rgba[i-2*s], b = rgba[i-s], d = rgba[i], e = rgba[i+s]
+      score[c] = Math.max(-64, Math.min(64, d-b-.5*((b-a)+(e-d))))
+    }
+    const slot = Math.floor(along/16)
+    for (const bin of [slot, slot+1]) {
+      const key = (axis*8+side)*width*height + bin
+      let g = groups.get(key)
+      if (!g) {
+        g = {seen:0, n:0, side, sum:[0,0,0]}
+        groups.set(key, g)
+      }
+      const bit = 1 << (along & 31)
+      if (g.seen & bit) continue
+      g.seen |= bit
+      g.n++
+      if (g.n === 8) g.cell = [Math.max(0,k%width-4), Math.max(0,Math.floor(k/width)-4)]
+      for (let c = 0; c < 3; c++) g.sum[c] += score[c]
+    }
+  }
+  for (let j = 2; j < height-2; j++) for (let i = 2; i < width-2; i++) {
+    const k = j*width+i
+    if (mask[k] !== 5) continue
+    if (mask[k-1] !== 5) crossing(k,1,j,0)
+    if (mask[k+1] !== 5) crossing(k,-1,j,0)
+    if (mask[k-width] !== 5) crossing(k,width,i,1)
+    if (mask[k+width] !== 5) crossing(k,-width,i,1)
+  }
+  for (const {n, side, sum, cell} of groups.values()) {
+    if (n < 16) continue
+    const contrast = Math.max(...sum.map(Math.abs)) / Math.max(24,n)
+    if (!best || contrast > best.contrast) best = {contrast, side, lines:n, cell}
+  }
+  return {tested, best}
+}
+
+// Follow the same side of the contact patch for three submissions. A
+// single bright reed or a passing shadow is not a sustained boundary.
+// Retain the raw per-frame evidence for comparisons against a control.
+export function markContactEdges(frames) {
+  let prior = 0, streak = 0
+  for (let i = 0; i < frames.length; i++) {
+    const row = frames[i], edge = row.contactEdge
+    if (edge) delete edge.suspect
+    const side = edge?.best?.contrast > 20 ? edge.best.side : 0
+    if (!side || side !== prior || row.frame !== frames[i-1]?.frame+1 ||
+        JSON.stringify(row.chart) !== JSON.stringify(frames[i-1]?.chart)) streak = 0
+    prior = side
+    if (!side || ++streak < 3) continue
+    edge.suspect = true
+    if (streak === 3) frames[i-1].contactEdge.suspect = frames[i-2].contactEdge.suspect = true
+  }
 }

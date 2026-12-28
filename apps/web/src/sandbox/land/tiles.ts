@@ -14,6 +14,7 @@ import { provisionalTile, surveyPreview, type Survey, type SurveyGrid } from './
 import { approach, priority } from './prediction'
 import { nearby, supported } from './nearby'
 import { flightArc } from './route'
+import { flightPressure } from './pressure.ts'
 import { nextPreview } from './sweep'
 import { project, transitions, writeHeights } from './morph'
 import { excavate, type Cut } from '../berths/foundations'
@@ -31,6 +32,7 @@ import {
   stepped,
   tileIndices,
   tileLattice,
+  tilePositions,
   surveyLevel,
   type Covers,
   type TileData,
@@ -76,6 +78,7 @@ type Node = TileKey & {
   climate?: Climate
   bytes?: number
   border?: [Corner, Corner, Corner, Corner]
+  retiring?: boolean
   /** Heights at the vertices, row by row. */
   heights?: Float32Array
   drawn?: Drawn
@@ -159,8 +162,10 @@ export function createTiles(
       easing ||= c.now !== c.aim
     }
   }
-  function border(before: Set<Node>, preparing: boolean) {
-    const corners_ = besideCoarser(shown, shown, top),
+  function border(before: Set<Node>, target: Node[], preparing: boolean) {
+    // A retreat retains the fine triangles while their heights settle.
+    // Fade their covers to the intended parent during that same interval.
+    const corners_ = besideCoarser(shown, target, top),
       were = preparing ? corners_ : besideCoarser(shown, before, top)
     for (const name of eases.keys()) if (!corners_.has(name)) eases.delete(name)
     for (const [name, coarse] of corners_) {
@@ -240,7 +245,7 @@ export function createTiles(
     return excavate(
       {
         vertices: {
-          position: { data: d.position, width: 3 },
+          position: { data: tilePositions(n, d), width: 3 },
           normal: four(d.normal),
           climate: four(d.climate),
           pasture: four(d.pasture),
@@ -362,11 +367,11 @@ export function createTiles(
       // This view does not own the buffer. Evicting a tile must not free it.
       shape.setVerticesBuffer(new VertexBuffer(engine, grid, 'position', { size: 3 }), count)
     } else {
-      n.position = position.slice()
+      n.position = position?.slice() ?? tilePositions(n, d)
       shape.setVerticesBuffer(new VertexBuffer(engine, n.position, 'position', { updatable: true }), count)
     }
     if (!ledger?.axis) shape.setVerticesBuffer(
-      new VertexBuffer(engine, exposure(position), 'uv', { updatable: false }),
+      new VertexBuffer(engine, exposure(position ?? n.position ?? tilePositions(n, d)), 'uv', { updatable: false }),
       count,
     )
     const own = {
@@ -390,8 +395,7 @@ export function createTiles(
       else n.climate = undefined
       mesh.material = surface(n)
     }
-    // Excavated vertices use the interpolated attributes above. In particular
-    // the level read by exp2 must stay a real level even at a cut edge.
+    // Excavated vertices use the interpolated attributes above.
     const coarse = hole || n.provisional ? undefined : nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers
     fade(coarse)
     // Several threads make the tiles, so a fine one can come before the coarse one.
@@ -421,16 +425,16 @@ export function createTiles(
     n.bytes = cost
     gpuBytes += n.bytes
     if (!n.provisional) resident++
-    const heights = (n.heights = new Float32Array((quads + 1) ** 2))
-    for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
-    n.drawn = { level: n.level, x: n.x, z: n.z, heights }
+    const heights = (n.heights = d.heights ?? new Float32Array((quads + 1) ** 2))
+    if (d.position) for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
+    n.drawn = { level: n.level, x: n.x, z: n.z, heights, shape: d.shape }
     // Keep the original pointer and the actual drawing separate. A
     // transition or a restitched edge may be sampling other heights.
     if (!hole && !n.provisional && ledger) {
-      const two = residual(n)
-      const four = two + midpointLoss(heights, 2)
+      const two = n.error = d.loss?.two ?? residual(n)
+      const four = d.loss?.four ?? two + midpointLoss(heights, 2)
       mesh.metadata = { ...mesh.metadata, relief: {
-        heights, drawn: n.drawn, two, four, eight: four + midpointLoss(heights, 4),
+        heights, drawn: n.drawn, two, four, eight: d.loss?.eight ?? four + midpointLoss(heights, 4),
       } }
     }
   }
@@ -800,6 +804,10 @@ export function createTiles(
     }
   }
 
+  function lookup(level: number, x: number, z: number) {
+    return nodes.get(nameOf(level, x, z))
+  }
+
   // Order complete sibling groups behind the flight corridor and the
   // centre sightline (rank -.15). The chase camera can be looking across
   // or even back along the course. Sweep its view over the next transition
@@ -826,7 +834,15 @@ export function createTiles(
     if (lowPass && lensReady && n.level >= 0 && n.level <= 1 && relative <= 1.6 && inView(n, .62, 1)) {
       const first = nodes.get(nameOf(n.level - 1, 2 * n.x, 2 * n.z))
       if (first?.mesh || first?.asked) return (n.level ? -.29 : -.28) + .016 * relative
-      if (!n.level) return -.18 + .015 * relative
+      if (!n.level) {
+        // A chase camera looking back across a bank can see the 4 m
+        // hillside while the swept flight line runs away from it. Once
+        // inside the split, give it the same turn as an open family.
+        // Faster passes retain the original direct corridor priority.
+        const across = relative <= 1 && course.x * lastGaze.x + course.z * lastGaze.z < 0 &&
+          course.x * course.x + course.z * course.z <= (2 * quads * cell) ** 2
+        return (across ? -.28 : -.18) + .015 * relative
+      }
       if (relative < .92 && inView(n, .8, .45)) return -.21 + .015 * relative
     }
     if (!resolution || horizon < 1 || relative > 1.5 ||
@@ -1109,7 +1125,8 @@ export function createTiles(
     for (const n of morph.changed) {
       const p = morph.shown.get(n)
       if (!p || !n.drawn) continue
-      const unchanged = p.heights === n.heights && n.drawn.heights === n.heights
+      const previous = n.drawn.heights
+      const unchanged = p.heights === n.heights && previous === n.heights
       n.drawn.heights = p.heights
       if (unchanged) continue
       const low = Math.min(n.low, p.low),
@@ -1123,7 +1140,9 @@ export function createTiles(
         writeHeights(n, n.position, p.heights)
         n.mesh.geometry.updateVerticesData('position', n.position)
       }
-      ledger?.refresh?.(n.drawn)
+      // A retarget or handoff can replace the buffer in this very frame.
+      // Only an ongoing step on the same array can reuse its other texels.
+      ledger?.refresh?.(n.drawn, previous === p.heights ? p.sparse : undefined)
     }
     morph.changed.clear()
   }
@@ -1279,7 +1298,13 @@ export function createTiles(
     // the coarser triangle. Reserve those slots before looking ahead.
     four = two = metres = 0
     lensReady = false
-    for (const n of next) {
+    let changed = false
+    for (const [n, patch] of morph.shown) {
+      const retiring = patch.goal.tile.level > n.level
+      if (retiring !== !!n.retiring) {
+        n.retiring = retiring
+        changed = true
+      }
       if (n.used !== frame) active++
       if (n.level === -1) four++
       if (n.level === -2) two++
@@ -1302,7 +1327,7 @@ export function createTiles(
     if (!same) ledger?.show([...next].map((n) => n.drawn!))
     const before = shown
     shown = next
-    if (!same) border(before, preparing)
+    if (!same || changed) border(before, visual, preparing)
     if (provisional.size) {
       for (const n of provisional.values()) if (!next.has(n)) drop(n)
       // A true descendant has taken over. Retreats must never reintroduce
@@ -1329,6 +1354,12 @@ export function createTiles(
       }
     }
     prime(eye,gaze,clearance,reach?.four??0,preparing)
+    if (reach && !preparing && covered && !opening && !survey?.port && !stationary && speed > 2 * cell * quads &&
+        (turning || clearance > reach.four || Math.abs(course.y) > .125 * speed)) {
+      flightPressure(eye, course, lastGaze, reach, turning ? arc.rate : 0, arc.drop, ground,
+        (level, x, z, rank) => requestFamily(node(level, x, z), rank),
+        Math.abs(arc.rate) < .01 ? lookup : undefined)
+    }
     wanted.sort(order)
     plan.sort((a,b) => b.priority - a.priority || order(a,b))
     const keep = resident + Math.floor((budget - gpuBytes) / tileBytes)
@@ -1456,6 +1487,35 @@ export function createTiles(
     get movable() { return !disposed && !!ledger?.axis && !provisional.size && !opening },
     height,
     fine,
+    showing(mesh: Mesh) {
+      const n = byMesh.get(mesh)
+      return !!n && shown.has(n) && n.mesh === mesh && !!n.drawn?.source &&
+        mesh.position.x === 0 && mesh.position.y === 0 && mesh.position.z === 0
+    },
+    /** Radius of the square known to be deep in the live atlas. Include
+     * the full morph and reject even one unknown slot. */
+    below(x: number, z: number, reach: number, ceiling: number) {
+      if (!covered || !shown.size || disposed) return 0
+      reach = Math.min(reach, quads * cell * 2 ** top - Math.max(Math.abs(x), Math.abs(z)))
+      for (const n of shown) {
+        if (n.drawn?.source && (n.shownHigh ?? n.high) < ceiling) continue
+        const left = n.x * n.size, back = n.z * n.size
+        const gap = Math.max(left - x, back - z, x - left - n.size, z - back - n.size)
+        if (gap >= reach) continue
+        if (n.drawn?.source) {
+          // A stitched edge inherits its whole neighbour's range, even
+          // a distant mountain. Check the actual submitted heights.
+          const h = n.drawn.heights
+          if (h === n.heights && n.high < ceiling) continue
+          let i = 0
+          while (i < h.length && h[i] < ceiling) i++
+          if (i === h.length) continue
+        }
+        reach = gap
+        if (reach <= 0) return 0
+      }
+      return reach
+    },
     /** Whether the entire square samples high ground in the live height
      * texture. Missing tiles, including an exhausted slot map, are unknown. */
     above(x: number, z: number, reach: number, floor: number) {

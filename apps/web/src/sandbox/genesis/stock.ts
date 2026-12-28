@@ -39,6 +39,25 @@ const texels = 2
 const tufts = { quads: tuftQuads, fine: false, most: 768 }
 const tips = { quads: sproutQuads, fine: false, most: 4096 }
 const step = 12
+function instances(mesh: Mesh, list: Float32Array) {
+  const stream = new Buffer(mesh.getScene().getEngine(), list, true, step, false, true)
+  mesh.setVerticesBuffer(stream.createVertexBuffer('origin', 0, 4, step, true))
+  mesh.setVerticesBuffer(stream.createVertexBuffer('detail', 4, 4, step, true))
+  mesh.setVerticesBuffer(stream.createVertexBuffer('plot', 8, 4, step, true))
+  return stream
+}
+
+/** The plant reads its actual corners from stock using gl_VertexID. Equal
+ * dummy positions alone would still draw a real leaf. Repeat index zero so
+ * the three invocations read precisely the same corner in the same row. */
+export function seedHeadTriangle(mesh: Mesh) {
+  mesh.setVerticesData('position', new Float32Array(9))
+  mesh.setIndices(new Uint16Array([0, 0, 0]))
+  const stream = instances(mesh, Float32Array.of(0, 0, 0, 1, 0.5, 0.5, 0, 0, 0, 0, 64, 0))
+  mesh.forcedInstanceCount = 1
+  mesh.onDisposeObservable.addOnce(() => stream.dispose())
+}
+
 // The next gather can be 1.5 m away. Ask ahead and don't release a
 // layer until all pixels in that interval belong to its replacement.
 const margin = 1.5, fineLimit = 17, bedLimit = 38, reedLimit = 53
@@ -165,10 +184,7 @@ export function stock(
     )
     texture.name = 'Meadow • stock'
     const list = new Float32Array(most * step)
-    const stream = new Buffer(engine, list, true, step, false, true)
-    mesh.setVerticesBuffer(stream.createVertexBuffer('origin', 0, 4, step, true))
-    mesh.setVerticesBuffer(stream.createVertexBuffer('detail', 4, 4, step, true))
-    mesh.setVerticesBuffer(stream.createVertexBuffer('plot', 8, 4, step, true))
+    const stream = instances(mesh, list)
     mesh.setEnabled(false)
     const material = make(mesh)
     material.setTexture('stock', texture).setFloat('meadowLayer', layer)

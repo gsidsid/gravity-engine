@@ -8,7 +8,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { soilBytes } from '../simulation/survey.ts'
 import { bed, excavate } from '../berths/foundations.ts'
-import { tileIndices } from './tile.ts'
+import { gridTile, tileIndices } from './tile.ts'
 import { coverage as reach } from '../visibility/tiles.ts'
 import { Plane } from '@babylonjs/core/Maths/math.plane.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
@@ -231,6 +231,33 @@ function replay(t, cuts = [], ledger, terrain = sample, survey, lens) {
   })
   return { eye, tiles, queue, answer, scene, requested, coverage, engine, root }
 }
+
+test('streamed heights survive clipped, legacy and shared meshes and retain the relief marker', (t) => {
+  const site = {axis:new Float64Array([-20480,0,20480]),vertices:new Float32Array(36)}
+  for (const ledger of [undefined,'atlas','mapped']) for (const cut of [false,true]) {
+    const cuts = cut ? [bed(433.75,611.25,187.5,297.75,19.5)] : []
+    const packets=new Map()
+    const read=k=>{
+      const data=gridTile(packed[k.level],k,()=>0)
+      packets.set(id(k),data)
+      return data
+    }
+    const {eye,tiles,queue,answer,scene}=replay(t,cuts,ledger,read,site)
+    tiles.update(eye)
+    const key=queue.find(k=>k.level===top&&k.x===0&&k.z===0)
+    answer(key)
+    const mesh=scene.getMeshByName('Ground '+id(key)),packet=packets.get(id(key))
+    if (cut) assert.ok(mesh.getTotalVertices()>corners)
+    if (!ledger&&!cut) assert.deepEqual(mesh.getVerticesData('position'),sample(key).position)
+    if (ledger&&!cut) {
+      const {heights,drawn,two,four,eight}=mesh.metadata.relief
+      assert.equal(heights,packet.heights)
+      assert.equal(drawn.heights,heights)
+      assert.deepEqual({two,four,eight},packet.loss)
+    }
+    assert.equal(packet.position,undefined)
+  }
+})
 
 test('launch readiness follows the mesh drawn under the lens before distant work settles', (t) => {
   const floor = key => decode(packed[Math.max(0, key.level)], key, () => 0)
@@ -615,6 +642,25 @@ test('the low chase view resolves the 4 m shoulder before banking across the dep
     eye.set(-689 - 4 * i, 211 + Math.min(125, 16 * i), -2440 - 25 * i)
     draw(new Vector3(-101,0,-525), 49)
     if (i >= 20) check(-420,-3110,4)
+  }
+})
+
+test('a chase facing back along a 535 m/s turn keeps the near 4 m slope beside the flight line', t => {
+  // Half-second chords of the forest bank at 152 m clearance. The
+  // flight turns west while the lens keeps looking east. Only one
+  // completion per frame is available to both sides of the chase.
+  const path = [[-3195,-6019],[-3442,-6049],[-3715,-6049],[-3974,-6016],
+    [-4235,-5951],[-4491,-5850],[-4714,-5728]]
+  const {eye,queue,draw,answer,check} =
+    coldCorner(t, [-3195,332,-6019], [.963,-.271,0], new Vector3(3,-.6,0), 380)
+  const rate = 36
+  for (let i=1; i<=rate*3; i++) {
+    const leg = Math.floor((i-1)*2/rate), u = i*2/rate-leg
+    const [x,z] = path[leg], [east,south] = path[leg+1]
+    eye.set(x+(east-x)*u,332,z+(south-z)*u)
+    if (queue.length) answer(queue[0])
+    draw(new Vector3((east-x)*2,0,(south-z)*2),1000/rate)
+    if (i>=2.5*rate) check(-4272,-5580,4)
   }
 })
 

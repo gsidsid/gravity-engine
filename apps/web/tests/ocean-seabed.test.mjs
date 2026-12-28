@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import { Scene } from '@babylonjs/core/scene.js'
+import { seaCover } from '../src/sandbox/visibility/seabed.ts'
+import { coverage } from '../src/sandbox/visibility/tiles.ts'
+import { gridTile, quads, top } from '../src/sandbox/land/tile.ts'
+import { soilBytes } from '../src/sandbox/simulation/survey.ts'
+
+const hook = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
+    }
+    return next(name, context)
+  },
+})
+const { createTiles } = await import('../src/sandbox/land/tiles.ts')
+const { footings } = await import('../src/sandbox/land/footings.ts')
+hook.deregister()
+
+const grid = () => {
+  const east = Float64Array.from({ length: 9 }, (_, i) => 300 * (i - 4))
+  return { east, south: east, vertices: new Float32Array(4 * 81) }
+}
+function flight() {
+  const camera = { globalPosition: new Vector3(32, 14, 4), renderPassId: 1, layerMask: 1 }
+  const engine = { currentRenderPassId: 1 }
+  const projection = Matrix.PerspectiveFovRH(.8, 16/9, .12, 50000)
+  const scene = {
+    activeCamera: camera, getActiveMeshes: () => ({ contains: m => m === sheet }),
+    getRenderId: () => 3, getProjectionMatrix: () => projection, getEngine: () => engine,
+  }
+  const water = { isReadyForSubMesh: () => true }
+  const sea = Matrix.Translation(0, -133, 0), land = Matrix.Translation(0, -145, 0)
+  const sheet = {
+    getWorldMatrix: () => sea, material: water, getScene: () => scene,
+    layerMask: 1, isEnabled: () => true, isVisible: true, visibility: 1,
+    getTotalIndices: () => 300, subMeshes: [{ indexCount: 300, effect: { isReady: () => true } }],
+  }
+  const ground = {
+    root: { getWorldMatrix: () => land }, level: 12, below: () => 800, showing: () => true,
+  }
+  const long = new Uint8Array(4 * 128 ** 2).fill(128), middle = long.slice()
+  const cover = seaCover(sheet, water, long, middle)
+  cover.survey(grid(), 12, false)
+  cover.bind(ground)
+  const frame = { clearance: 133, waves: [[0, 1, .9, 60, 1]], offset: [0, 0] }
+  const zero = { x: 0, y: 0, z: 0 }
+  const update = (ice = zero, wash = 0) => cover.update(frame, .54, .85, ice, wash)
+  update()
+  // Include a very high adjacent mountain in the frustum bounds, as
+  // happens at the seam of two different levels in the approach.
+  function hidden(x = 0, z = 0, parent = ground.root) {
+    const info = {
+      boundingBox: { minimumWorld: new Vector3(x, -3500, z), maximumWorld: new Vector3(x+128, 1120, z+128) },
+      terrainFloor: -1520,
+    }
+    const planes = Array(6).fill({ normal: new Vector3(), d: 1 })
+    return coverage({ parent, getBoundingInfo: () => info }, planes, {}) < 0
+  }
+  return { camera, engine, projection, scene, sheet, water, sea, ground, frame, update, cover, hidden, long, middle }
+}
+
+test('only whole tiles inside the measured square and the live atlas can be hidden', () => {
+  const { ground, cover, update, hidden } = flight()
+  assert.ok(hidden(640, 640))
+  assert.ok(!hidden(768, 0))
+  assert.ok(!hidden(0, 0, {}))
+  let scans = 0
+  ground.below = () => { scans++; return 460 }
+  update()
+  assert.ok(hidden(256, 256))
+  assert.ok(!hidden(384, 0))
+  assert.equal(scans, 1)
+  ground.showing = () => false
+  assert.ok(!hidden())
+  cover.bind()
+  assert.ok(!hidden())
+})
+
+test('the survey, its inverse bins, the contact rim and a changing datum all protect shoals', () => {
+  const { ground, cover, update, hidden } = flight()
+  const shelf = grid()
+  shelf.vertices[4 * (4 * 9 + 6)] = 11.97
+  cover.survey(shelf, 12, false)
+  update()
+  assert.ok(!hidden())
+  cover.bind(ground)
+  update()
+  assert.ok(hidden())
+  // This tile reaches the cell to the west of the high knot.
+  assert.ok(!hidden(256))
+  const contact = grid()
+  contact.vertices[4] = 2.1
+  cover.survey(contact, 12, true)
+  assert.ok(!hidden())
+  update()
+  assert.ok(!hidden())
+  cover.survey(grid(), 13, true)
+  update()
+  assert.ok(!hidden())
+  cover.survey(undefined, 12, true)
+  update()
+  assert.ok(hidden())
+  cover.reset()
+  assert.ok(!hidden())
+})
+
+test('retain terrain on impact, exhaust, ice, storm surge, clipping or uncertain coverage', () => {
+  for (const change of [
+    f => f.frame.contact = { time: 0, speed: 140 },
+    f => f.frame.waves[0][2] = 8,
+    f => f.long[2] = 0,
+    f => f.ground.below = () => 0,
+    f => f.camera.globalPosition.y = -136,
+    f => f.camera.globalPosition.y = -119,
+    f => f.camera.globalPosition.y = 980,
+    f => f.camera.globalPosition.x = 1000,
+    f => f.water.clipPlane = {},
+    f => f.scene.clipPlane6 = {},
+    f => f.scene.metadata = { portCapture: true },
+    f => f.engine.currentRenderPassId++,
+    f => f.scene.getActiveMeshes = () => ({ contains: () => false }),
+    f => f.sheet.subMeshes[0].indexCount = 0,
+    f => f.sheet.getTotalIndices = () => 0,
+    f => f.water.isReadyForSubMesh = () => false,
+    f => f.sheet.isVisible = false,
+    f => f.frame.offset = [400, 0],
+    f => f.sea.m[13] += 3,
+    f => f.projection.m[2] = .7,
+  ]) {
+    const f = flight()
+    assert.ok(f.hidden())
+    change(f)
+    f.update()
+    assert.ok(!f.hidden(), String(change))
+  }
+  const f = flight()
+  f.update({ x: 0, y: .002, z: 0 })
+  assert.ok(!f.hidden())
+  f.update(undefined, 1)
+  assert.ok(!f.hidden())
+  f.update()
+  assert.ok(f.hidden())
+})
+
+test('a marginal depth separation remains visible even when the screen is completely wet', () => {
+  const f = flight()
+  // A large storm trough still fits in the 8 m budget. The near square
+  // has ample depth precision, but the far corner cannot prove ordering.
+  f.long[2] = 81
+  f.camera.globalPosition.y = 80
+  f.update()
+  assert.ok(f.hidden())
+  assert.ok(!f.hidden(-768, -768))
+  // The same samples at low altitude separate in projected depth.
+  f.camera.globalPosition.y = -88
+  f.update()
+  assert.ok(f.hidden(-768, -768))
+})
+
+test('rebinding a survey never borrows the previous water from a different chart', () => {
+  const f = flight(), old = f.ground.root
+  assert.ok(f.hidden())
+  const next = { getWorldMatrix: old.getWorldMatrix }
+  f.cover.survey(grid(), 12, false)
+  f.cover.bind({ ...f.ground, root: next })
+  assert.ok(!f.hidden(0, 0, next))
+  f.update()
+  assert.ok(!f.hidden(0, 0, old))
+  assert.ok(f.hidden(0, 0, next))
+  f.cover.survey(undefined, 14, true)
+  f.update()
+  assert.ok(!f.hidden(0, 0, next))
+})
+
+test('a complete tile cover can surrender one atlas slot without losing any land', t => {
+  const engine = new NullEngine()
+  engine.updateTextureData = () => {}
+  const scene = new Scene(engine)
+  const root = new TransformNode('land', scene)
+  const material = new StandardMaterial('terrain', scene)
+  const ledger = footings(scene, false)
+  let drawn = []
+  const queue = []
+  const tiles = createTiles(scene, root, material, p => new Float32Array(2*p.length/3),
+    k => queue.push(k), [], { ...ledger, show(all) { drawn = all; ledger.show(all) } })
+  t.after(() => { tiles.dispose(); scene.dispose(); engine.dispose() })
+  const eye = new Vector3(20, 150, 30)
+  tiles.update(eye)
+  assert.equal(tiles.below(0, 0, 800, 2), 0)
+  const count = (quads + 1) ** 2
+  const bytes = new Uint8Array(12 + (24 + soilBytes) * count)
+  const view = new DataView(bytes.buffer)
+  view.setUint32(0, count, true)
+  // The range can include a high stitched neighbour while all current
+  // atlas values lie deep. The callback may only read the live values.
+  view.setFloat32(4, -18, true)
+  view.setFloat32(8, 800, true)
+  for (const key of queue.filter(k => k.level === top)) tiles.receive(key, gridTile(bytes, key, () => 0))
+  tiles.update(eye)
+  assert.equal(drawn.length, 4)
+  const original = scene.meshes.map(m => m.getTotalIndices())
+  assert.ok(scene.meshes.some(m => tiles.showing(m)))
+  assert.equal(tiles.below(0, 0, 800, 2), 800)
+  const t0 = drawn[0]
+  t0.heights[47] = 2.25
+  assert.equal(tiles.below(0, 0, 800, 2), 0)
+  t0.heights[47] = 0
+  assert.equal(tiles.below(0, 0, 800, 2), 800)
+  ledger.release(t0)
+  assert.equal(tiles.below(0, 0, 800, 2), 0)
+  assert.deepEqual(scene.meshes.map(m => m.getTotalIndices()), original)
+})

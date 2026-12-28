@@ -116,6 +116,26 @@ function portNear(place:Place){
  const up=upAt(place)
  return ports.find(p=>Math.hypot(...upAt(p.place).map((v,i)=>v-up[i]))*planet.radius_m<sight_m)
 }
+// A home chart has one appearance regardless of which flight brought the
+// ship here. These tags only select local art (mist, ground palette, water).
+// The actual height, biomes and weather are sampled by the globe generator.
+// Keep a surveyed site's art on adjacent grid seats inside its 20.5 km chart.
+const charts=Object.entries(sites).flatMap(([id,places])=>places.map(([lat,lon])=>({
+ up:upAt([lat*1e6,lon*1e6]),theme:approaches[id as keyof typeof approaches].theme,
+})))
+const artCache=new WeakMap<Place,{lat:number,lon:number,theme:Theme}>()
+function landArt(place:Place):Theme{
+ const cached=artCache.get(place)
+ if(cached&&place[0]===cached.lat&&place[1]===cached.lon)return cached.theme
+ const [x,y,z]=upAt(place)
+ let best=1-.5*(20500/planet.radius_m)**2,theme:Theme='meadow'
+ for(const chart of charts){
+   const score=x*chart.up[0]+y*chart.up[1]+z*chart.up[2]
+   if(score>best){best=score;theme=chart.theme}
+ }
+ artCache.set(place,{lat:place[0],lon:place[1],theme})
+ return theme
+}
 /** The world of the port that shows from a station with `town`. */
 export function portSeen(world:WorldKey):WorldKey|undefined{
  if(!world.town)return
@@ -131,8 +151,11 @@ export const mostDays=100_000
 const orbits=['station','entry','raise','rescue','escape']
 export const orbitsGlobe=(mission:string)=>orbits.includes(mission)
 export function worldFor({mission,seed,place,globe,day}:Site):WorldKey|undefined{
-  if(orbitsGlobe(mission)&&globe&&place)
-   return {theme:'meadow',seed:homeSeed,port:false,...portNear(place)?{town:true}:{},place,globe}
+  if(globe&&place&&(seed===undefined||seed===homeSeed)&&(orbitsGlobe(mission)||Object.hasOwn(approaches,mission))){
+   const nearby=portNear(place)
+   const own=!!nearby&&nearby.place[0]===place[0]&&nearby.place[1]===place[1]
+   return {theme:own?nearby!.layout:landArt(place),seed:homeSeed,port:own,...nearby&&!own?{town:true}:{},place,globe,...day?{day}:{}}
+  }
   if(!Object.hasOwn(approaches,mission))return
   const {theme,port}=approaches[mission as keyof typeof approaches]
   if(globe){

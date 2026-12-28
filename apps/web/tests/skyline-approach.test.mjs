@@ -32,7 +32,11 @@ const { nearbyPort, distantPort } = await import('../src/sandbox/port/distant.ts
 hooks.deregister()
 
 const world = worldFor({ mission: 'snowport', ...siteFor('snowport') })
-const town = worldFor({ mission: 'entry', globe: true, place: world.place })
+// At the exact port coordinates an arrival now owns the solid city itself.
+// Exercise the adjoining town chart with a genuine neighbouring station.
+const adjacent = ([lat,lon]) => [lat+500_000,lon]
+const town = worldFor({ mission: 'entry', globe: true, place: adjacent(world.place) })
+assert(town.town && !town.port)
 const plan = {
   version: 2, central: [], districts: [], roads: [], base: 180,
   capital: {
@@ -171,7 +175,7 @@ test('a paved neighbour reuses the decoded plan, while only the small perimeter 
   await step()
   workers.move([13000,0], town)
   await step()
-  const different = worldFor({ mission: 'entry', globe: true, place: siteFor('dustport').place })
+  const different = worldFor({ mission: 'entry', globe: true, place: adjacent(siteFor('dustport').place) })
   workers.move([0,0], different)
   await step()
   assert.equal(views.length, 3)

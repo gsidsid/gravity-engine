@@ -1,7 +1,7 @@
 import { flightCapture } from '../scripts/flight-capture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { analyse, delivery } from '../scripts/flight-paths.mjs'
+import { analyse, delivery, surveyDifference, issues } from '../scripts/flight-paths.mjs'
 import { reviewIndex } from '../scripts/renderer-report.mjs'
 import { assessDepth, compareDepth, depthReader, depthSummary } from '../scripts/flight-depth.mjs'
 
@@ -244,3 +244,37 @@ if (process.argv.includes('--gpu'))
         [i,i+2,0,255,0,i,0,i===4?null:i-4,i===4?null:i+300]))
     } finally { await browser.close() }
   })
+
+test('a local change on a matched survey can be smaller than one percent of the image', () => {
+  // Awkward dimensions put a remainder on both edges. Exercise the final
+  // block in particular, where a rounded-down implementation missed pixels.
+  const w=257,h=145,a=new Uint8Array(w*h*3).fill(80)
+  const b=new Uint8Array(w*h*3).fill(111)
+  const quiet=surveyDifference(a,b,w,h)
+  assert.equal(quiet.suspect,false)
+  assert.equal(quiet.count,0)
+  assert.equal(quiet.mean,31)
+  assert.throws(()=>surveyDifference(a,b,w,h-1), /equally sized/)
+  for(let y=136;y<h;y++)b.fill(112,(w*y+248)*3,(w*y+w)*3)
+  const q=surveyDifference(a,b,w,h)
+  assert.equal(q.count,81)
+  assert.ok(q.ratio<.01)
+  assert.deepEqual(q.cell,[248,136])
+  assert.equal(q.peak,1)
+  assert.ok(q.suspect)
+  const a0={ms:0,frame:0,survey:0},b1={ms:20,frame:1,survey:1,surveyChange:q,mapped:true,lighting:true}
+  assert.deepEqual(issues(b1,false,true),['survey discontinuity'])
+  const {counts,marks}=reviewIndex([a0,b1],[],false)
+  assert.equal(counts['survey replacement'],1)
+  assert.equal(counts['survey discontinuity'],1)
+  assert.deepEqual(marks[1],{cell:[248,136],offset:0})
+  assert.deepEqual(reviewIndex([a0,{...b1,surveyChange:quiet}],[],false).counts,{'survey replacement':1})
+  assert.deepEqual(reviewIndex([{...a0,survey:undefined},{...b1,surveyChange:undefined}],[],false).counts,{})
+})
+
+test('a diffuse survey change can be significant without a single prominent block', () => {
+  const a=new Uint8Array(width*height*3),b=a.slice()
+  for(let i=0;i<width*height;i+=71)b[3*i]=96
+  const q=surveyDifference(a,b,width,height)
+  assert.ok(q.peak<.20 && q.ratio>=.01 && q.suspect)
+})

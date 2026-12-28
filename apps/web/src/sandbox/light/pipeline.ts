@@ -60,6 +60,8 @@ import { openWeb, type Web } from './web'
 export type Veil = { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
 export type LightFrame = {
   site?: TransformNode
+  /** A visible port retained on a neighbouring terrain chart. */
+  raySite?: TransformNode
   /** A still-hidden port beneath a converging flight. Only the static
    * visibility maps may use this transform. Never move the sun, sky,
    * fuselage or currently displayed terrain into its local frame. */
@@ -185,6 +187,8 @@ export class Pipeline {
   private readonly drawn = Matrix.Identity()
   private readonly lens = [1, 1, 0, 0]
   private readonly toSite = Matrix.Identity()
+  /** World to solid coordinates. Shared by ray queries and their moving actors. */
+  readonly toSolids = Matrix.Identity()
   private readonly siteBefore = Matrix.Identity()
   private readonly shipBefore = Matrix.Identity()
   private readonly last = {
@@ -336,6 +340,19 @@ export class Pipeline {
     this.reset = true
   }
 
+  /** Only an accepted flight reset forgets the weather at the old site.
+   * Camera cuts and opening or dismissing the map must keep the snow. */
+  restartWeather() {
+    this.wash.restart()
+    this.snow?.restart()
+    canopyOf(this.scene).restart()
+    this.frame.creep.creep.clear()
+    this.frame.creep.dry = 0
+    this.frame.weather = calmWeather()
+    this.frame.airborne = stillSky()
+    this.frame.dust = clearAir()
+  }
+
   /** Place of a solid in the frame. The graphics chip skips what a finished
    * solid hides, but not behind a surface that may still discard a pixel. The
    * ground has the dearest pixels of all, so plants, stones and buildings hide
@@ -473,6 +490,7 @@ export class Pipeline {
       scene.updateTransformMatrix()
     })
     const before = scene.onBeforeRenderObservable.add(() => {
+      this.web.deckHeight = this.placeSolids()?.position.y ?? 0
       const { weather, site, sunward } = this.frame,
         lens = scene.activeCamera
       if (!this.drifts && !(weather.snowDepth > 0.02 && site)) return
@@ -496,6 +514,16 @@ export class Pipeline {
       end.remove()
       before.remove()
     })
+  }
+
+  /** Run before the vessel and shield copy their poses. Ground and water
+   * carry a separate moving anchor for reprojection and weather. */
+  private placeSolids() {
+    const { site, raySite } = this.frame
+    const root = site?.isEnabled() ? site : raySite?.isEnabled() ? raySite : undefined
+    if (root) root.computeWorldMatrix(true).invertToRef(this.toSolids)
+    else if (!this.toSolids.isIdentity()) Matrix.IdentityToRef(this.toSolids)
+    return root
   }
 
   ready() {
@@ -1049,11 +1077,13 @@ export class Pipeline {
     this.see(effect)
     effect.setFloat('frame', this.count)
     effect.setFloat('shown', frame.shown)
-    effect.setFloat4('roots', this.web.root, 0, this.web.moving, flag(enabled))
+    // A ship over open terrain still has a packed static root, but both
+    // of its children are empty leaves. Only moving solids can be hit.
+    effect.setFloat4('roots', this.web.hasStatic ? this.web.root : -1, 0, this.web.moving, flag(enabled))
     effect._bindTexture('web', this.web.texture?.getInternalTexture() ?? engine.emptyTexture)
     effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('skyMips', skyMips)
-    effect.setMatrix('toSite', this.toSite)
+    effect.setMatrix('toSite', this.toSolids)
     effect.setVector3('sunward', frame.sunward)
     effect.setColor3('sunLight', frame.sun)
     effect.setFloat('sunSpread', 0.0068)

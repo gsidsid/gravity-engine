@@ -6,11 +6,13 @@ import { canopy, shootMap } from './canopy.ts'
 import { opacity } from './crownLight.ts'
 import { shading } from './company.ts'
 import type { LandData } from './field.ts'
-import { castingCrowns, scattering } from './scatter.ts'
+import { castingCrowns, plotSide, scattering, shadeSide } from './scatter.ts'
+import { openWater } from './submerged.ts'
+import { fill, join, portion, type Standing } from './standing.ts'
 
 export type Sun = { x: number; y: number; z: number }
 type Survey = LandData & { site?: SitePlan }
-type Crop = Built<typeof scattering> & { atlas?: Uint8Array; alpha?: Uint8Array; shoots?: Uint8Array }
+export type Crop = Built<typeof scattering> & { atlas?: Uint8Array; alpha?: Uint8Array; shoots?: Uint8Array }
 export type Request = {
   data: Survey
   atlas?: number
@@ -19,7 +21,12 @@ export type Request = {
   sun?: Sun
   lane: number
   lanes: number
+  inherited?: Standing
 }
+/** Lane zero receives one port per other lane, in survey order. The frame
+ * thread sees only the finished crop and early notices for the sheets. */
+export type Job = Request & { inputs?: MessagePort[]; output?: MessagePort }
+export type Reply = Crop | { planted: boolean } | { joined: Crop }
 
 /** Plants only consult capitalBoxes(..., true). Keep its local perimeter,
  * without copying all the addresses, streets and roofs of a 262 km chart.
@@ -60,8 +67,9 @@ export function* survey(data: Survey) {
   return { ...data, site: { ...site, capital } }
 }
 
-export function* prepare({ data, climate, sun, lane, lanes, atlas, shoots }: Request): Slices<Crop> {
-  const crop = yield* scattering(data, climate, lane, lanes)
+export function* prepare({ data, climate, sun, lane, lanes, atlas, shoots, inherited }: Request): Slices<Crop> {
+  const parts = yield* scattering(data, climate, lane, lanes, inherited)
+  const crop = lanes === 1 && inherited ? yield* combine([parts]) : parts
   // Casting uses only horizontal position, species, growth and height above
   // the roots. Settling the roots on finer ground later cannot change it.
   if (crop.patches.length && sun)
@@ -78,7 +86,7 @@ export function* prepare({ data, climate, sun, lane, lanes, atlas, shoots }: Req
 /** Keep patch insertion order and every tree index, including those used by
  * remembered fallen trees. Only the patches crossing bands need a copy. */
 export function* combine(crops: Crop[]): Generator<void, Crop, void> {
-  if (crops.length === 1) return crops[0]
+  if (crops.length === 1 && !crops[0].bands.length) return crops[0]
   const { shade, size } = crops[0]
   const parts = crops.flatMap(({ bands, patches }) =>
     bands.map(({ row, start }, i) => ({ row, records: patches.slice(start, bands[i + 1]?.start) })),
@@ -100,16 +108,13 @@ export function* combine(crops: Crop[]): Generator<void, Crop, void> {
       patches.push(first)
       continue
     }
-    const trees = new Float32Array(chunks.reduce((sum, p) => sum + p.trees.length, 0))
-    let at = 0, yMin = first.yMin, yMax = first.yMax
-    for (const p of chunks) {
-      trees.set(p.trees, at)
-      at += p.trees.length
-      yMin = Math.min(yMin, p.yMin)
-      yMax = Math.max(yMax, p.yMax)
+    if (first.added === undefined && chunks[1].added === 0) {
+      patches.push(yield* fill(chunks))
+      continue
     }
-    patches.push({ ...first, trees, yMin, yMax })
-    copied += trees.length
+    const length = chunks.reduce((sum, p) => sum + p.trees.length, 0)
+    patches.push(join(chunks, length))
+    copied += length
     if (copied >= 262144) {
       copied = 0
       yield
@@ -130,7 +135,7 @@ export function* combine(crops: Crop[]): Generator<void, Crop, void> {
       }
     }
   }
-  return { patches, size, shade, bands: [], atlas: crops[1].atlas, alpha: crops[1].alpha, shoots: crops[0].shoots }
+  return { patches, size, shade, bands: [], atlas: crops[1]?.atlas, alpha: crops[1]?.alpha, shoots: crops[0].shoots }
 }
 
 /** Cold sites with no canopy cost less to scan in slices than to copy and
@@ -193,47 +198,87 @@ export function* sow(
   onDispose: (stop: () => void) => () => void,
   shoots = 0,
   onForest?: () => void,
+  previous?: Standing,
 ): Slices<Crop> {
+  if (!previous?.patches.length && openWater(data, plotSide)) {
+    const crop: Crop = { patches: [], bands: [], size: shadeSide, shade: new Uint8Array(shadeSide * shadeSide * 4) }
+    if (shoots) crop.shoots = yield* shootMap(shoots)
+    return crop
+  }
   if (patient() && data.seat?.cover && busy(data.seat.cover) && typeof Worker !== 'undefined') {
     // City workers also index the perimeter. Bound copies of both it and the
     // terrain survey while other cores stream the ground and nearby buildings.
     const cores = globalThis.navigator?.hardwareConcurrency ?? 4
     const lanes = Math.max(1, Math.min(data.port || data.town ? 2 : 3, Math.floor(cores / 3)))
-    const workers: Worker[] = [], crops: Crop[] = []
+    const workers: Worker[] = [], crops: Crop[] = [], channels: MessageChannel[] = []
     let done = 0, failed = false, resume: ReturnType<typeof resumeOnReply>
     const stop = () => {
       failed = true
       resume = undefined
       for (const worker of workers) worker.terminate()
+      // Some endpoints may still be ours if a copy or launch was cancelled.
+      for (const pair of channels) {
+        pair.port1.close()
+        pair.port2.close()
+      }
+    }
+    const fail = () => {
+      if (failed) return
+      const wake = resume
+      stop()
+      wake?.()
     }
     const detach = onDispose(stop)
     try {
       const request = yield* survey(data)
+      if (typeof MessageChannel !== 'undefined')
+        for (let lane = 1; lane < lanes; lane++) channels.push(new MessageChannel())
       for (let lane = 0; lane < lanes && !failed; lane++) {
         const worker = create()
         workers.push(worker)
-        worker.onmessage = (event: MessageEvent<Crop>) => {
+        worker.onmessage = ({ data }: MessageEvent<Reply>) => {
           if (failed) return
-          crops[lane] = event.data
-          done++
-          worker.terminate()
-          // Reuse this worker's place as soon as a real stand is known.
-          // The other lanes can still be drawing its atlas and shadows.
-          if (onForest && event.data.patches.length) {
+          const planted = 'planted' in data ? data.planted : ('joined' in data ? data.joined : data).patches.length
+          if (onForest && planted) {
             onForest()
             onForest = undefined
           }
+          if ('planted' in data) {
+            // Peers have already transferred their crop. Lane zero still
+            // needs to receive them and run the merge.
+            if (lane) worker.terminate()
+            return
+          }
+          worker.terminate()
+          if ('joined' in data) {
+            crops[0] = data.joined
+            done = lanes
+          } else {
+            crops[lane] = data
+            done++
+          }
           if (done === lanes) resume?.()
         }
-        worker.onerror = worker.onmessageerror = () => {
-          const wake = resume
-          stop()
-          wake?.()
-        }
+        worker.onerror = fail
+        // Chromium can dispatch messageerror without an onmessageerror
+        // property on Worker. Never strand the scheduler on a failed clone.
+        worker.addEventListener?.('messageerror', fail)
         const copy = yield* packet(request, climate)
+        const inherited = previous && (yield* portion(previous, lane, lanes, copy.transfer))
         if (failed) break
-        worker.postMessage({ data: copy.data, climate: copy.climate, sun, lane, lanes,
-          atlas: lane === Math.min(1, lanes - 1) ? atlas : 0, shoots: lane ? 0 : shoots } satisfies Request, copy.transfer)
+        const job: Job = { data: copy.data, climate: copy.climate, sun, lane, lanes, inherited,
+          atlas: lane === Math.min(1, lanes - 1) ? atlas : 0, shoots: lane ? 0 : shoots }
+        const transfer: Transferable[] = copy.transfer
+        if (channels.length) {
+          if (lane) {
+            job.output = channels[lane - 1].port2
+            transfer.push(job.output)
+          } else {
+            job.inputs = channels.map(pair => pair.port1)
+            transfer.push(...job.inputs)
+          }
+        }
+        worker.postMessage(job, transfer)
         yield
       }
       while (patient() && !failed && done < lanes) {
@@ -249,5 +294,6 @@ export function* sow(
     }
     if (done === lanes) return yield* combine(crops)
   }
-  return yield* prepare({ data, climate, sun, lane: 0, lanes: 1 })
+  const inherited = previous && (yield* portion(previous, 0, 1, []))
+  return yield* prepare({ data, climate, sun, lane: 0, lanes: 1, inherited })
 }

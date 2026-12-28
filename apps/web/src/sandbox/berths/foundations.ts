@@ -173,7 +173,7 @@ export function excavate({vertices,indices}:Grid,all:Cut[]){
 // Cut these before upload, never by walking the scene. Streamed grids already
 // cut their own holes before packing attributes and may have no CPU positions.
 type Authored = Record<'position'|'normal'|'climate'|'grass'|'mineral'|'earth'|'state'|'burnt'|'uv',Float32Array>
-export function bindSurface(mesh:Mesh,source:Authored & {indices:Uint32Array},cuts?:Cut[]){
+export function bindSurface(mesh:Mesh,source:Authored & {indices:Uint32Array},cuts?:Cut[],moving=false){
   const four=(data:Float32Array)=>({data,width:4})
   const vertices={
     position:{data:source.position,width:3},
@@ -182,8 +182,27 @@ export function bindSurface(mesh:Mesh,source:Authored & {indices:Uint32Array},cu
     earth:four(source.earth),state:four(source.state),burnt:four(source.burnt),
     uv:{data:source.uv,width:2},
   }
-  const cut=cuts?.length?excavate({vertices,indices:source.indices},cuts):undefined
+  // A moving contact grid has increasing east and south axes. Most passes
+  // over a port miss every pit: reject the whole grid before its triangles.
+  const p=source.position, end=p.length-3
+  const near=cuts?.length&&(!moving||cuts.some(c=>meets(c,p[0],p[end],p[2],p[end+2])))
+  const cut=near?excavate({vertices,indices:source.indices},cuts):undefined
+  // Only an unchanged grid shares topology. Keep buffers and VAOs across
+  // samples, update spatial bounds and retain CPU copies for context restore.
+  const dynamic=moving&&!cut
+  const geometry=mesh.geometry
+  if(dynamic&&geometry&&!geometry.onGeometryUpdated&&mesh.getIndices()===source.indices&&mesh.isVertexBufferUpdatable('position')){
+    // Mesh.updateVerticesData invalidates the layout of every attribute.
+    // Here all layouts are identical; just replace the underlying samples.
+    for(const [kind,{data}] of Object.entries(vertices))mesh.getVertexBuffer(kind)!.update(data)
+    geometry._resetPointsArrayCache()
+    mesh.refreshBoundingInfo()
+    const box=mesh.getBoundingInfo().boundingBox
+    geometry.extend.minimum.copyFrom(box.minimum)
+    geometry.extend.maximum.copyFrom(box.maximum)
+    return
+  }
   for(const [kind,{data,width}] of Object.entries(vertices))
-    mesh.setVerticesData(kind,cut?.columns[kind]??data,false,width)
+    mesh.setVerticesData(kind,cut?.columns[kind]??data,dynamic,width)
   mesh.setIndices(cut?.indices??source.indices)
 }

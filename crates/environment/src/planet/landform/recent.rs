@@ -22,6 +22,9 @@ impl<K, T, const MOST: usize> Default for Recent<K, T, MOST> {
     }
 }
 impl<K: Eq + Hash + Copy, T: Clone, const MOST: usize> Recent<K, T, MOST> {
+    // Let the WASM caller read the fields it needs directly from a hit,
+    // including the common cached absence of a valley in a nearby cell.
+    #[cfg_attr(target_arch = "wasm32", inline(always))]
     pub fn get(&mut self, key: &K) -> Option<T> {
         if let Some(found) = self.young.get(key) {
             return Some(found.clone());

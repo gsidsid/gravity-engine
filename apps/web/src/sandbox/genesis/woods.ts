@@ -11,12 +11,14 @@ import type { Scene } from '@babylonjs/core/scene'
 import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, bundles, grownBit, handover, quadsFrom, tile } from './farview'
+import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
-import { ahead, glance, inFrame, passage, shrubSpan, turn, type Eye } from './order'
+import { ahead, glance, inFrame, misses, passage, reedSpan, shrubSpan, turn, type Eye } from './order'
 import { cameraEdges } from './sight'
 import { grain } from '../view/detail'
 import { inSight } from '../land/footprint'
+import { rankTag, resolved, settling, type Ranks } from '../land/standing'
 import { sprigmap } from './sprigmap'
 import type { Dryness } from './grove'
 import { finish } from '../view/slices'
@@ -25,9 +27,46 @@ import { finish } from '../view/slices'
 // few thousand trees, and the branches of those nearer still. What is missing
 // is asked for, nearest first, and shows as the formula of its seed until then.
 
-type Stand = { x: number; z: number; yMin: number; yMax: number; trees: Float32Array }
-type Slots = { of: Map<number, number>; id: Int32Array; used: Int32Array }
-const slots = (n: number): Slots => ({ of: new Map(), id: new Int32Array(n).fill(-1), used: new Int32Array(n) })
+type Stand = Ranks & { x: number; z: number; yMin: number; yMax: number; trees: Float32Array; bank?: Uint8Array }
+const slots = (n: number) => ({
+  of: new Map<number, number>(), id: new Int32Array(n).fill(-1), used: new Int32Array(n),
+  spare: new Uint16Array(n), count: 0, checked: 0,
+  holes: [] as number[],
+})
+type Slots = ReturnType<typeof slots>
+type Resident = {
+  scene: Scene; world: number; stands: readonly Stand[]; latest: Eye
+  bodies: RawTexture; limbs: RawTexture; all: Slots; near: Slots
+  table: Float32Array; shaped: Uint8Array; lengths: Uint16Array
+  handoff?: () => void
+}
+const residents = new WeakMap<readonly Stand[], Resident>()
+
+/** Retained records keep their order. Retiring out-of-range reeds can
+ * change the offset of a tree within that stand. Reindex only those
+ * stands that contain an actual resident, never an entire survey. */
+function addresses(old: readonly Stand[], next: readonly Stand[]) {
+  const destinations = new Map(next.map((p, i) => [p.x + 1000 * p.z, i]))
+  const moved = new Map<number, Int32Array>()
+  return (id: number) => {
+    const stand = Math.floor(id / 65536), i = id % 65536, p = old[stand]
+    const dest = destinations.get(p.x + 1000 * p.z)
+    if (dest === undefined) return -1
+    const q = next[dest], a = p.trees, b = q.trees, known = q.added ?? b.length / 8
+    if (!known) return -1
+    const same = (u: number, v: number) => a[u] === b[v] && a[u + 2] === b[v + 2] &&
+      a[u + 3] === b[v + 3] && a[u + 6] === b[v + 6] && a[u + 7] === b[v + 7]
+    if (i < known && same(i * 8, i * 8)) return dest * 65536 + i
+    let map = moved.get(stand)
+    if (!map) {
+      map = new Int32Array(a.length / 8).fill(-1)
+      for (let u = 0, v = 0; u < a.length && v < known * 8; u += 8)
+        if (same(u, v)) { map[u / 8] = dest * 65536 + v / 8; v += 8 }
+      moved.set(stand, map)
+    }
+    return map[i]
+  }
+}
 /** Trees made of branches held at once, and requests under way. */
 const limbRoom = 1536,
   batch = 24
@@ -67,7 +106,10 @@ export function woods(...args: Parameters<typeof growingWoods>) {
   return finish(growingWoods(...args))
 }
 
-export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0, study = studyWoods(world)) {
+export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0, study = studyWoods(world), previous?: readonly Stand[]) {
+  let source = previous && residents.get(previous)
+  previous = undefined
+  if (source && (source.world !== world || source.scene !== scene || source.handoff)) source = undefined
   const engine = scene.getEngine() as Engine
   const picture = (data: Uint8Array | null, w: number, h: number, format: number, mode: number) => {
     const t = new RawTexture(data, w, h, format, scene, false, false, mode, Constants.TEXTURETYPE_UNSIGNED_BYTE)
@@ -77,18 +119,19 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   // Empty slots are never sampled until their first subimage upload.
   // Reserve zeroed WebGL storage without copying a second blank atlas.
   const W = tile.wide * tile.across,
-    bodies = picture(null, W, tile.high * tile.down, Constants.TEXTUREFORMAT_RG, Texture.BILINEAR_SAMPLINGMODE)
+    bodies = source?.bodies ?? picture(null, W, tile.high * tile.down, Constants.TEXTUREFORMAT_RG, Texture.BILINEAR_SAMPLINGMODE)
   bodies.name = 'Woods • bodies'
   const firstMean = study.habits
   const common = picture(firstMean ?? firstHabits(), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
   common.name = 'Woods • habits'
   painted.setTexture('bodies', bodies).setTexture('habits', common)
   yield
-  const limbs = new RawTexture(null, most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
+  const limbs = source?.limbs ?? new RawTexture(null, most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
   limbs.name = 'Woods • branches'
   const table = new Float32Array(limbRoom * 3 * 4)
   const roots = new RawTexture(table, limbRoom, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   roots.name = 'Woods • roots'
+  painted.setTexture('roots', roots)
 
   yield
   // One card for each tree, in the order of the plant records.
@@ -104,16 +147,24 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   const rows = Math.max(1, Math.ceil(total / across)),
     all_ = new Float32Array(rows * across * 8),
     places = new Float32Array(total * 4),
-    spans = new Uint8Array(total)
+    spans = new Uint8Array(total),
+    kind = new Uint8Array(total)
   let copied = 0
   for (let i = 0; i < stands.length; i++) {
-    const trees = stands[i].trees, start = first[i]
+    const p = stands[i], { trees, bank } = p, start = first[i]
+    const moving = p.advancing || p.added !== undefined
     all_.set(trees, start * 8)
     for (let j = start; j < start + trees.length / 8; j++) {
       const k = 8 * j
+      // Keep both UV edges unambiguous. Never tag the records used by
+      // collisions, shadows or future chart handovers.
+      if (bank) all_[k + 5] += 2 * bank[j - start]
+      if (moving) all_[k + 4] += 2 * rankTag(p, j - start)
       for (let c = 0; c < 4; c++) places[j * 4 + c] = all_[k + c]
-      const kind = all_[k + 7]
-      if (kind >= firstGrown && natives[kind]?.tree === false) spans[j] = shrubSpan(all_[k + 3], spread[kind])
+      const species = all_[k + 7]
+      if (forest(species, all_[k + 3])) kind[j] = natives[species].form === 'boughs' ? 1 : 2
+      else if (species >= firstGrown && natives[species]?.tree === false) spans[j] = shrubSpan(all_[k + 3], spread[species])
+      else if (bank && bank[j - start]) spans[j] = reedSpan(bank[j - start])
       all_[k + 7] += dry(all_[k + 7], all_[k], all_[k + 2])
     }
     copied += trees.length
@@ -141,7 +192,14 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   // The cards shrink to nothing at 3860 m, where the roof of forest.ts has taken over.
   const far = 3900
   // One byte per plant also stays on this thread for synchronous cuts.
-  sorter.postMessage({ trees: places, spans, far } satisfies Ask, [places.buffer])
+  const plan: Survey = {
+    kind, bodies: bodyRoom - 200, limbs: limbRoom - 2 * batch,
+    stands: stands.map(({ x, z, yMin, yMax }, i) => ({ x, z, yMin, yMax, start: first[i], end: first[i + 1] ?? total })),
+  }
+  // A sparse survey can request its first branches immediately, without
+  // waiting for the card worker. Large surveys keep one copy of the roots.
+  const sparse = total <= 4096 ? branchSurvey(places, plan) : undefined
+  sorter.postMessage({ trees: places, spans, far, survey: sparse ? undefined : plan } satisfies Ask, sparse ? [] : [places.buffer, kind.buffer])
   const latest: Eye = { x: 0, y: 0, z: 0, gaze: { x: 0, y: 0, z: 0 }, cone: 0 }
   const edges = new Float64Array(12)
   let requested: Eye | undefined, sorting: Eye | undefined, ordered: Eye | undefined, preview: Eye | undefined
@@ -179,9 +237,13 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     sorting = passage(now, requested)
     requested = now
     stats.sorting = true
-    sorter.postMessage({ eye: withMargin(sorting) } satisfies Ask)
+    sorter.postMessage({ eye: withMargin(sorting), lead: branchLead(now, sorting) } satisfies Ask)
   }
-  sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer>>) => {
+  sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer> | Selection>) => {
+    if (!(data instanceof Float32Array)) {
+      if (sorting && covers(sorting)) survey(data, sorting)
+      return
+    }
     if (sorting && covers(sorting)) {
       ordered = sorting
       preview = undefined
@@ -269,7 +331,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   const stats = { drawn: Math.min(1, total), sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0 }
   let clock = 1,
     cursor = 0,
-    wanted: { id: number; d: number; branches: boolean }[] = [],
+    wanted: Uint32Array = new Uint32Array(),
     changed = false
   const read = (id: number): { r: Float32Array; k: number } => ({ r: stands[Math.floor(id / 65536)].trees, k: (id % 65536) * 8 })
   const treeOf = (id: number): Tree => {
@@ -289,15 +351,27 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   const take = (s: Slots, id: number, at: 0 | 1) => {
     let slot = -1
     if (s.of.size < s.id.length) {
-      slot = s.of.size
+      slot = s.holes.pop() ?? s.of.size
     } else {
-      let oldest = clock
-      for (let i = 0; i < s.used.length; i++)
-        if (s.used[i] < oldest) {
-          oldest = s.used[i]
-          slot = i
+      // A whole batch usually has the same age. Collect its slots in
+      // reverse so ties still take the lowest index. A new survey can
+      // protect any of them, so never retain this list across a turn.
+      if (s.checked !== clock || !s.count) {
+        s.checked = clock
+        s.count = 0
+        let oldest = clock
+        for (let i = s.used.length - 1; i >= 0; i--) {
+          const age = s.used[i]
+          if (age >= clock || age > oldest) continue
+          if (age < oldest) {
+            s.count = 0
+            oldest = age
+          }
+          s.spare[s.count++] = i
         }
-      if (slot < 0) return -1
+      }
+      if (!s.count) return -1
+      slot = s.spare[--s.count]
       s.of.delete(s.id[slot])
       if (at === 0) mark(s.id[slot], 0, 0)
     }
@@ -307,13 +381,20 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     return slot
   }
   const padded = new Uint8Array(tile.wide * tile.high * 2)
+  const pairs = new Uint16Array(padded.buffer)
   function keep(id: number, g: Far, close: boolean) {
     if (!all.of.has(id)) {
       const slot = take(all, id, 0)
       if (slot >= 0) {
-        for (let l = 0; l < levels; l++)
-          for (let a = 0; a < tile.wide; a++)
-            for (let c = 0; c < 2; c++) padded[(l * tile.wide + a) * 2 + c] = g.body[(l * sides + ((a + sides - 1) % sides)) * 2 + c]
+        // The two bytes of reach and cover move together, including
+        // the repeated first and last sides for bilinear filtering.
+        const source = new Uint16Array(g.body.buffer, g.body.byteOffset, levels * sides)
+        for (let l = 0; l < levels; l++) {
+          const from = l * sides, to = l * tile.wide
+          pairs[to] = source[from + sides - 1]
+          for (let a = 0; a < sides; a++) pairs[to + 1 + a] = source[from + a]
+          pairs[to + sides + 1] = source[from]
+        }
         padded.set(g.body.subarray(levels * sides * 2), levels * tile.wide * 2)
         engine.updateTextureData(bodies.getInternalTexture()!, padded, (slot % tile.across) * tile.wide, Math.floor(slot / tile.across) * tile.high, tile.wide, tile.high)
         mark(id, 0, slot + 1)
@@ -328,6 +409,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
         table[(limbRoom + slot) * 4 + 3] += dry(r[k + 7], r[k], r[k + 2])
         table[(2 * limbRoom + slot) * 4] = fullness(r[k + 6])
         table[(2 * limbRoom + slot) * 4 + 1] = g.leaf
+        table[(2 * limbRoom + slot) * 4 + 2] = scene.getFrameId()
         shaped[slot] = shapeOf(r[k + 7], g.count, g.table[3] >>> 16)
         lengths[slot] = g.table[3] & 65535
         rootMin = Math.min(rootMin, slot)
@@ -336,17 +418,20 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       }
     }
   }
-  const limit = handover.open[1] + 14
-  /** How far the branches of a tree are drawn. */
-  const reachOf = (species: number) => (natives[species].form === 'boughs' ? handover.far : handover.open)[1] + 14
+  function admitted(id: number, lead = 0) {
+    return planting >= 1 && elapsed >= settling ||
+      resolved(stands[Math.floor(id / 65536)], id % 65536, planting + lead / settling, elapsed + lead)
+  }
   function ask() {
+    // Only the visible survey may write to the shared textures.
+    if (source) return
     while (asked.size < batch * 2) {
       const trees: Request['trees'] = []
       while (cursor < wanted.length && trees.length < batch) {
-        const w = wanted[cursor++]
-        if (asked.has(w.id) || (all.of.has(w.id) && (!w.branches || near.of.has(w.id)))) continue
-        asked.set(w.id, true)
-        trees.push({ id: w.id, tree: treeOf(w.id) })
+        const id = wanted[cursor++]
+        if (asked.has(id) || (all.of.has(id) && (!branching.has(id) || near.of.has(id)))) continue
+        asked.set(id, true)
+        trees.push({ id, tree: treeOf(id) })
       }
       if (!trees.length) break
       worker.postMessage({ world, trees } satisfies Request)
@@ -368,61 +453,71 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   }
   /** The nearest trees that are drawn as branches, as many as fit. */
   const branching = new Set<number>()
-  const place = { x: Infinity, y: 0, z: 0 }
-  function survey(x: number, y: number, z: number) {
+  let deferred: { selection: Selection; eye?: Eye } | undefined
+  function survey(selection: Selection, eye?: Eye) {
+    deferred = undefined
     clock++
-    const span = 470
-    const found: typeof wanted = []
-    stands.forEach((s, i) => {
-      if (Math.abs(s.x - x) > span + 192 || Math.abs(s.z - z) > span + 192 || y > s.yMax + span || y < s.yMin - span) return
-      const t = s.trees
-      for (let k = 0; k < t.length; k += 8) {
-        if (!forest(t[k + 7], t[k + 3])) continue
-        // The two vertex shaders measure from the foot. Mid-crown
-        // distance is useful for culling but can differ by 16 m here.
-        const d = Math.sqrt((t[k] - x) ** 2 + (t[k + 1] - y) ** 2 + (t[k + 2] - z) ** 2)
-        if (d < span) found.push({ id: i * 65536 + k / 8, d, branches: false })
-      }
-    })
-    found.sort((a, b) => a.d - b.d)
-    wanted = found.slice(0, bodyRoom - 200)
+    wanted = selection.ids
     cursor = 0
     branching.clear()
-    for (const w of wanted) {
-      const { r, k } = read(w.id)
-      w.branches = w.d <= reachOf(r[k + 7]) && branching.size < limbRoom - 2 * batch
-      if (w.branches) branching.add(w.id)
-    }
-    for (const w of wanted) {
-      const a = all.of.get(w.id)
+    let warming = 0
+    for (let i = 0; i < wanted.length; i++) {
+      const id = wanted[i], a = all.of.get(id)
       if (a !== undefined) all.used[a] = clock
-      const n = w.branches ? near.of.get(w.id) : undefined
+      if (i >= selection.candidates || branching.size >= selection.branches) continue
+      // A partially visible crown still needs its measured body. Reserve
+      // branches only when it can draw them or is within two frames of
+      // doing so. Limit each selection to two batches of early requests.
+      if (!admitted(id)) {
+        deferred ??= { selection, eye }
+        if (warming >= 2 * batch || !admitted(id, 2)) continue
+        warming++
+      }
+      branching.add(id)
+      const n = near.of.get(id)
       if (n !== undefined) near.used[n] = clock
     }
     ask()
   }
   const hidden = new Set<number>()
+  // A sparse inherited view may request its branches during handoff,
+  // before it receives its first live reveal clocks from the land.
+  let planting = source ? 0 : 1, elapsed = source ? 0 : settling
   let view = ''
+  const frame: Pick<Eye, 'edges'> = {}
   function show(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
+    if (latest.edges) (frame.edges ??= new Float64Array(12)).set(latest.edges)
+    else frame.edges = undefined
     const visible = new Set<number>()
+    const pixel = grain()
     const view = { sin: Math.sin(cone), cos: Math.cos(cone) }
     for (const r of rings) {
       r.shown = r.longest = 0
       r.dirty = false
     }
-    for (const w of wanted) {
-      if (w.d > limit) break
-      const slot = near.of.get(w.id)
-      if (slot === undefined || hidden.has(w.id)) continue
-      const { r, k } = read(w.id)
-      if (w.d > reachOf(r[k + 7])) continue
-      const dx = r[k] - x, dy = r[k + 1] - y, dz = r[k + 2] - z
-      const d = Math.sqrt(dx * dx + dy * dy + dz * dz)
-      const close = grown.has(w.id)
-      if (close && d < handover.near[0] - 14) continue
-      const h = r[k + 3], mid = dy + 0.5 * h
+    // Cull the small resident table at the current pose. A turn or a late
+    // order must never remove a live branch before its fallback shows.
+    for (let slot = 0; slot < near.of.size + near.holes.length; slot++) {
+      if (near.id[slot] < 0) continue
+      const k = 4 * slot, h = table[k + 3]
+      const dx = table[k] - x, dy = table[k + 1] - y, dz = table[k + 2] - z
+      const d2 = dx * dx + dy * dy + dz * dz
+      const boughs = shaped[slot] === shapes.length
+      const end = boughs ? branchEnd(h, pixel) : handover.open[1]
+      if (d2 > (end + 14) ** 2) continue
+      const mid = dy + 0.5 * h
       const along = dx * gaze.x + mid * gaze.y + dz * gaze.z
       if (!inSight(view, along, dx * dx + mid * mid + dz * dz, 0.75 * h)) continue
+      // The diagonal cone includes land far below a shallow flight.
+      // Keep a whole tree on either side of the midpoint, plus its
+      // bend, ground error and the motion allowed between list rebuilds.
+      if (boughs && frame.edges && d2 > handover.far[1] ** 2 &&
+        misses(frame.edges, dx, mid, dz, 2 * h + 24 + 0.03 * Math.sqrt(d2))) continue
+      const id = near.id[slot], d = Math.sqrt(d2)
+      if (!admitted(id)) continue
+      if (hidden.has(id)) continue
+      const close = grown.has(id)
+      if (close && d < handover.near[0] - 14) continue
       const at = reaches.findIndex((to) => d < to + 7)
       const ring = rings[(at < 0 ? reaches.length - 1 : at) * sizes + shaped[slot]]
       // Keep all branches until a nearer form is actually being drawn.
@@ -430,8 +525,10 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       if (ring.list[ring.shown] !== entry) ring.dirty = true
       ring.list[ring.shown++] = entry
       ring.longest = Math.max(ring.longest, lengths[slot])
-      visible.add(w.id)
-      if (!branches.has(w.id)) mark(w.id, 1, 1)
+      visible.add(id)
+      // Fronds use the original flag. A bough names its live root so the
+      // crown can read the exact same arrival frame as its leaf sprays.
+      mark(id, 1, boughs ? 3 + slot : 1)
     }
     for (const id of branches) if (!visible.has(id)) mark(id, 1, grown.has(id) ? 2 : 0)
     branches = visible
@@ -450,17 +547,58 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       stats.triangles += r.shown * count / 3
     }
   }
-  return {
+  const resident: Resident = { scene, world, stands, latest, bodies, limbs, all, near, table, shaped, lengths }
+  residents.set(stands, resident)
+  // The old survey keeps growing right up to the handoff. At retirement
+  // only the addresses and chart-dependent root values change. Body and
+  // limb texels, including a partly arrived branch's clock, stay put.
+  function inherit() {
+    if (!source) return
+    const prior = source
+    source = undefined
+    const route = addresses(prior.stands, stands)
+    for (const [from, to] of [[prior.all, all], [prior.near, near]]) {
+      for (let s = from.of.size + from.holes.length - 1; s >= 0; s--) {
+        const id = from.id[s] < 0 ? -1 : route(from.id[s])
+        if (id < 0) { to.holes.push(s); continue }
+        to.id[s] = id
+        to.of.set(id, s)
+        if (to === all) mark(id, 0, s + 1)
+        else {
+          const { r, k } = read(id)
+          table.set(r.subarray(k, k + 4), s * 4)
+          table.set(r.subarray(k + 4, k + 8), (limbRoom + s) * 4)
+          table[(limbRoom + s) * 4 + 3] = prior.table[(limbRoom + s) * 4 + 3]
+          const meta = (2 * limbRoom + s) * 4
+          table.set(prior.table.subarray(meta, meta + 4), meta)
+          shaped[s] = prior.shaped[s]
+          lengths[s] = prior.lengths[s]
+          rootMin = Math.min(rootMin, s)
+          rootMax = Math.max(rootMax, s + 1)
+        }
+      }
+    }
+    stats.bodies = all.of.size
+    for (const id of wanted) {
+      const body = all.of.get(id), limb = near.of.get(id)
+      if (body !== undefined) all.used[body] = clock
+      if (limb !== undefined && branching.has(id)) near.used[limb] = clock
+    }
+    changed = true
+    const { x, y, z, gaze, cone } = prior.latest
+    result.update(x, y, z, gaze, cone, planting, elapsed)
+    ask()
+  }
+  if (source) source.handoff = inherit
+  let disposed = false
+  const result = {
     material,
     meshes: rings.map((r) => r.mesh),
     stats,
     /** Camera on the site chart, its direction, and half its widest angle. */
-    update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
-      if (Math.hypot(place.x - x, place.y - y, place.z - z) > 7) {
-        Object.assign(place, { x, y, z })
-        survey(x, y, z)
-        changed = true
-      }
+    update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1, since = settling) {
+      const reveal = planting !== progress || elapsed !== since
+      if (reveal) { planting = progress; elapsed = since; changed = true }
       Object.assign(latest, { x, y, z, cone, pixel: grain() })
       latest.edges = cameraEdges(scene.activeCamera, edges)
       // Babylon vectors have component accessors on their prototype.
@@ -469,6 +607,13 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       latest.gaze.z = gaze.z
       sort()
       const now = [x / 5, y / 5, z / 5, gaze.x * 9, gaze.y * 9, gaze.z * 9, cone * 9].map(Math.round).join()
+      if (sparse && now !== view) survey(sparse(latest))
+      // Reuse a list while it still covers a steady camera. Its worker
+      // may have sent the branches but still be ordering the cards.
+      else if (reveal && deferred && (!deferred.eye ||
+        ((!sorting || sorting === deferred.eye) && covers(deferred.eye))))
+        survey(deferred.selection, deferred.eye)
+      if (!inFrame(frame, latest, 0.025)) changed = true
       if (now === view && !changed && !touched.size) return
       if (now !== view || changed) {
         view = now
@@ -496,8 +641,10 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       const next = new Set(ids)
       for (const id of grown) if (!next.has(id)) {
         const i = first[Math.floor(id / 65536)] + (id % 65536)
-        if (plot[2 * i + 1] >= 3) mark(id, 0, 0)
-        if (!branches.has(id)) mark(id, 1, 0)
+        if (!branches.has(id)) {
+          if (plot[2 * i + 1] >= 3) mark(id, 0, 0)
+          mark(id, 1, 0)
+        }
         changed = true
       }
       for (const id of next) if (!grown.has(id)) {
@@ -536,11 +683,30 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       if (canopy.material) canopy.material.uniqueId = scene.getUniqueId()
     },
     dispose() {
+      if (disposed) return
+      disposed = true
       study.stop()
+      sorter.onmessage = null
       sorter.terminate()
       listed.dispose()
       for (const r of rings) r.stream.dispose()
-      for (const t of [bodies, common, limbs, roots, records, plots]) t.dispose()
+      residents.delete(stands)
+      if (source) {
+        if (source.handoff === inherit) source.handoff = undefined
+        source = undefined
+      } else if (resident.handoff) {
+        resident.handoff()
+        resident.handoff = undefined
+      } else {
+        bodies.dispose()
+        limbs.dispose()
+      }
+      for (const t of [common, roots, records, plots]) t.dispose()
     },
   }
+  // A cancelled replacement can lose its root while deadwood is being
+  // prepared, before the land has taken ownership of this assembly.
+  // Release the pending claim even when growth.dispose never runs.
+  canopy.onDisposeObservable.addOnce(() => result.dispose())
+  return result
 }

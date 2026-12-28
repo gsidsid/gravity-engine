@@ -168,7 +168,7 @@ vec4 mirrored_(vec3 P,vec3 d,float reach,float shift,int taps,float lit){
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
   ivec2 q=min(p*2+pathOffset(frame),ivec2(full)-1);
-  traceStatic=commissioned(vec2(q));
+  traceStatic=roots.x>=0.&&commissioned(vec2(q));
   roofPresent=traceStatic;
   float z=texelFetch(depthMap,q,0).r;
   vec4 meta=texelFetch(surfaceMeta,q,0);
@@ -834,8 +834,8 @@ export const resolveShader =
   camera +
   reproject +
   String.raw`
-uniform sampler2D lit,past,surfaceMeta;
-uniform highp sampler2D depthMap;
+uniform sampler2D lit,surfaceMeta;
+uniform highp sampler2D depthMap,past;
 uniform vec2 full,target,jitter;
 uniform float age,moving,shipDepth,gale,bodies,cloudy;
 uniform sampler2D cloudLight,cloudAway;
@@ -871,24 +871,55 @@ float drift(vec3 p,vec3 q){
   if(a.w<=1e-5||b.w<=1e-5)return 8.;
   return length((a.xy/a.w-b.xy/b.w)*.5*target);
 }
-vec4 pastAt(vec2 uv){
+vec3 pastAt(vec2 uv,vec4 prior){
   // Catmull-Rom through bilinear fetches.
   vec2 p=uv*target,c=floor(p-.5)+.5,f=p-c;
   vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f);
   vec2 w12=w1+w2,o=w2/w12,a=(c-1.)/target,b=(c+o)/target,d=(c+2.)/target;
-  vec4 s=textureLod(past,vec2(b.x,b.y),0.)*w12.x*w12.y;
+  vec4 mid=textureLod(past,b,0.);
+  vec4 left=textureLod(past,vec2(a.x,b.y),0.),right=textureLod(past,vec2(d.x,b.y),0.);
+  vec4 low=textureLod(past,vec2(b.x,a.y),0.),high=textureLod(past,vec2(b.x,d.y),0.);
+  // Signed depths can change quickly on water at a grazing angle. The
+  // opposite taps sit three pixels apart. Predict the middle and nearest
+  // depths from their slope so smooth banks keep the whole filter.
+  vec2 slope=vec2(right.a-left.a,high.a-low.a)/3.;
+  vec2 bend=abs(vec2(left.a,low.a)+(1.+o)*slope-mid.a);
+  float residual=abs(mid.a-prior.a-dot(o-step(vec2(.5),f),slope));
+  float error=max(residual,max(bend.x,bend.y));
+  float scale=.025+.018*abs(prior.a);
+  if(error>scale){
+    // A bilinear tap can cross a silhouette even though the nearest
+    // sample passed reprojection. Fade mixed taps back to that sample,
+    // keeping motion along the edge within a half-float depth step.
+    float edge=smoothstep(scale,2.*scale,error);
+    float units=2048./max(1.,abs(prior.a));
+    vec4 gap=abs(vec4(left.a,right.a,low.a,high.a)-prior.a);
+    vec4 replace=edge*clamp(gap*units-1.,0.,1.);
+    mid.rgb=mix(mid.rgb,prior.rgb,edge*clamp(abs(mid.a-prior.a)*units-1.,0.,1.));
+    left.rgb=mix(left.rgb,prior.rgb,replace.x);
+    right.rgb=mix(right.rgb,prior.rgb,replace.y);
+    low.rgb=mix(low.rgb,prior.rgb,replace.z);
+    high.rgb=mix(high.rgb,prior.rgb,replace.w);
+  }
+  vec3 s=mid.rgb*w12.x*w12.y;
   float k=w12.x*w12.y;
-  s+=textureLod(past,vec2(b.x,a.y),0.)*w12.x*w0.y;k+=w12.x*w0.y;
-  s+=textureLod(past,vec2(a.x,b.y),0.)*w0.x*w12.y;k+=w0.x*w12.y;
-  s+=textureLod(past,vec2(d.x,b.y),0.)*w3.x*w12.y;k+=w3.x*w12.y;
-  s+=textureLod(past,vec2(b.x,d.y),0.)*w12.x*w3.y;k+=w12.x*w3.y;
-  return max(s/k,vec4(0.));
+  s+=low.rgb*w12.x*w0.y;k+=w12.x*w0.y;
+  s+=left.rgb*w0.x*w12.y;k+=w0.x*w12.y;
+  s+=right.rgb*w3.x*w12.y;k+=w3.x*w12.y;
+  s+=high.rgb*w12.x*w3.y;k+=w12.x*w3.y;
+  return max(s/k,vec3(0.));
 }
 void main(){
   vec2 at=vUV*full;                 // unjittered position in render pixels
   ivec2 centre=ivec2(floor(at)),top=ivec2(full)-1;
   vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.);
   float w=0.,nearest=1.,close=0.,blown=0.,samples=0.;
+  // One box statistic per source pixel let a lone blade validate stale
+  // colour across a 3 by 3 rectangle. Quadratic B-spline weights make
+  // both moments continuous as the output crosses a texel boundary.
+  // The same nine colours still reconstruct the current frame below.
+  vec2 f=fract(at),left=.5*(1.-f)*(1.-f),right=.5*f*f,mid=1.-left-right;
+  vec3 wx=vec3(left.x,mid.x,right.x),wy=vec3(left.y,mid.y,right.y);
   ivec2 front=clamp(centre,ivec2(0),top);
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
@@ -896,19 +927,25 @@ void main(){
     // A single invalid sample must not poison the neighbourhood, the
     // glare pyramid and every subsequent frame. Keep the other taps.
     if(any(isnan(there))||any(isinf(there)))continue;
-    samples+=1.;
+    float tap=wx[x+1]*wy[y+1];
+    samples+=tap;
     vec3 c=toY(calm(clamp(there.rgb,vec3(0.),vec3(64.))));
     blown=max(blown,1.-there.a);
     vec2 d=vec2(centre+ivec2(x,y))+.5-jitter-at;
     float k=exp(-2.4*dot(d,d));
     sum+=c*k;w+=k;close=max(close,k);
-    mean+=c;square+=c*c;
+    mean+=tap*c;square+=tap*c*c;
     float z=texelFetch(depthMap,t,0).r;
     if(z<nearest){nearest=z;front=t;}
   }
   if(w<=0.){outColor=vec4(0.);return;}
   vec3 now=sum/w;
-  mean/=samples;square=sqrt(max(vec3(0.),square/samples-mean*mean));
+  // At a corner four taps can carry all the weight. Invalid colour
+  // samples there must not contaminate the next frame. The narrower
+  // support underestimates variance. Compensate for about three effective
+  // samples instead of nine, preserving the envelope on fine branches.
+  if(samples<.0001){mean=now;square=now*now;samples=1.;}
+  mean/=samples;square=1.15*sqrt(max(vec3(0.),square/samples-mean*mean));
   float depth=metres(nearest);
   int code=int(texelFetch(surfaceMeta,front,0).a*255.+.5);
   bool sky=nearest>=.9999995,ship=!sky&&(code/8==1||depth<shipDepth);
@@ -940,12 +977,12 @@ void main(){
   vec2 shift=c.xy/c.w*.5+.5-(centreUV-jitter/full);
   vec2 uv=vUV+shift;
   if(any(lessThan(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1.))))return;
-  float prior=texelFetch(past,ivec2(uv*target),0).a;
-  if(isnan(prior)||isinf(prior)||sign(prior)!=sign(tag))return;
+  vec4 prior=texelFetch(past,ivec2(uv*target),0);
+  if(isnan(prior.a)||isinf(prior.a)||sign(prior.a)!=sign(tag))return;
   // Reject newly visible surfaces before reading the colour footprint.
-  float error=sky?0.:abs(abs(prior)-min(c.w,65000.))/(.025+.018*c.w);
+  float error=sky?0.:abs(abs(prior.a)-min(c.w,65000.))/(.025+.018*c.w);
   if(error>=2.)return;
-  vec3 old=pastAt(uv).rgb;
+  vec3 old=pastAt(uv,prior);
   if(any(isnan(old))||any(isinf(old)))return;
   float speed=length(shift*target);
   vec3 history=toY(calm(min(old,vec3(64.))));

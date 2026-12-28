@@ -1,0 +1,179 @@
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { Vector4 } from '@babylonjs/core/Maths/math.vector'
+import type { GroundBounds } from '../land/bounds.ts'
+import type { Elevations } from '../simulation/relief.ts'
+import type { OceanFrame } from '../ocean/waves.ts'
+import { heightRange, patches } from '../ocean/cascades.ts'
+
+// Only visibility/tiles' camera pass looks here. Keep every slot, shadow,
+// collision sample, cube face and subsurface view at its ordinary resolution.
+const extent = 800, inset = 8, depth = 10
+
+export type Seabed = {
+  root: TransformNode
+  level: number
+  showing(mesh: Mesh): boolean
+  below(x: number, z: number, reach: number, ceiling: number): number
+}
+const sheets = new WeakMap<object, (tile: Mesh, box: GroundBounds) => boolean>()
+export function submerged(mesh: Mesh, box: GroundBounds) {
+  return mesh.parent && sheets.get(mesh.parent)?.(mesh, box)
+}
+
+// The fragment shader consults both the measured shelf and the height atlas,
+// with a separate contact grid around the craft. A single shallow sample can
+// open a hole. Include both cells touching it and a whole inverse-axis bin.
+function shelfRadius({ east, south, vertices }: Elevations, x: number, z: number, ceiling: number) {
+  const n = east.length, span = east[n - 1] - east[0]
+  if (n < 2 || n !== south.length || south[n - 1] - south[0] !== span) return 0
+  let radius = Math.min(960, x - east[0], z - south[0], east[n - 1] - x, south[n - 1] - z)
+  for (let j = 0; j < n; j++) {
+    const dz = Math.max(j ? south[j - 1] - z : 0, j + 1 < n ? z - south[j + 1] : 0)
+    if (dz >= radius) continue
+    for (let i = 0; i < n; i++) {
+      if (vertices[4 * (j * n + i)] < ceiling) continue
+      radius = Math.min(radius, Math.max(dz, i ? east[i - 1] - x : 0, i + 1 < n ? x - east[i + 1] : 0))
+      if (radius <= 0) return 0
+    }
+  }
+  return radius - span / 4096
+}
+
+// Each sample of patchwork is a unit-length blend of three copies of
+// the same blue channel. Allow a byte of rounding per mip and filter.
+function lift(data: Uint8Array, metres: number) {
+  let peak = 0
+  for (let i = 2; i < data.length; i += 4) peak = Math.max(peak, Math.abs(data[i] - 128))
+  return (peak + 9) * Math.sqrt(3) * heightRange * metres / 127
+}
+
+export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, middle: Uint8Array) {
+  const scene = mesh.getScene(), indices = mesh.getTotalIndices()
+  let ground: Seabed | undefined, shelf: Elevations | undefined, level = NaN
+  let cx = Infinity, cz = Infinity, known = 0, uniform = NaN
+  let contact: { data: Elevations; level: number; deep?: boolean } | undefined
+  let x = 0, z = 0, swell = Infinity, checked = -1, radius = 0
+  let floor = 0, highest = 0, eyeX = 0, eyeY = 0, eyeZ = 0, margin = 0
+
+  function reset() {
+    swell = Infinity
+    checked = -1
+  }
+  function bind(next?: Seabed) {
+    reset()
+    if (ground && sheets.get(ground.root) === hides) sheets.delete(ground.root)
+    ground = next
+    if (next) sheets.set(next.root, hides)
+  }
+  function survey(data: Elevations | undefined, mean: number, detail: boolean) {
+    reset()
+    uniform = mean
+    if (detail) {
+      contact = data && { data, level: mean }
+      return
+    }
+    bind()
+    shelf = data
+    level = mean
+    known = 0
+    cx = Infinity
+  }
+
+  function update(frame: OceanFrame, surf: number, roller: number, ice: Vector4, wash: number) {
+    reset()
+    if (!ground || !shelf || level !== ground.level || level !== uniform || frame.contact ||
+      wash || ice.x || ice.y || ice.z || frame.ice?.[3] ||
+      !(frame.clearance > 10 && frame.clearance < 400 && Math.hypot(surf, roller) <= 1.5)) return
+    x = frame.offset[0]
+    z = frame.offset[1]
+    // max((1-.72 f)(1+.85 f)) < 1.01. The crest and run-up only add
+    // height, at most 3.12 * hypot(surf, roller). No wash, impact or ice.
+    swell = 0
+    for (const wave of frame.waves) swell += 1.01 * Math.abs(wave[2])
+  }
+
+  function measure() {
+    const camera = scene.activeCamera, part = mesh.subMeshes?.[0]
+    if (!ground || !shelf || !camera || !part || mesh.material !== water || !(mesh.layerMask & camera.layerMask) ||
+      !mesh.isEnabled() || !mesh.isVisible || mesh.visibility !== 1 || !indices ||
+      part.indexCount !== indices || mesh.getTotalIndices() !== indices ||
+      !scene.getActiveMeshes().contains(mesh) || water.backFaceCulling || water.disableDepthWrite ||
+      scene.clipPlane || scene.clipPlane2 || scene.clipPlane3 || scene.clipPlane4 || scene.clipPlane5 || scene.clipPlane6 ||
+      water.clipPlane || water.clipPlane2 || water.clipPlane3 || water.clipPlane4 || water.clipPlane5 || water.clipPlane6 ||
+      scene.metadata?.portCapture || scene.getEngine().currentRenderPassId !== camera.renderPassId ||
+      !part.effect?.isReady() || !water.isReadyForSubMesh(mesh, part, false)) return 0
+    const sea = mesh.getWorldMatrix().m, land = ground.root.getWorldMatrix().m
+    if (sea[0] !== 1 || sea[5] !== 1 || sea[10] !== 1 || sea[12] || sea[14] ||
+      sea[1] || sea[2] || sea[4] || sea[6] || sea[8] || sea[9] ||
+      !(Math.abs(land[12] + x) + Math.abs(land[14] + z) + Math.abs(land[13] + level - sea[13]) < .05)) return 0
+    const p = scene.getProjectionMatrix().m, eye = camera.globalPosition, up = eye.y - sea[13]
+    if (!(up > 20 && up < 400 && p[11] === -1 && !p[15] && !p[2] && !p[3] && !p[6] && !p[7] &&
+      p[0] > .5 && p[5] > .5 && p[10] <= -1 &&
+      -p[14] >= .2 && -p[14] < 2 && Math.abs(p[8]) + Math.abs(p[9]) < .1)) return 0
+    // A cached dry or shallow coast can rule out a whole frame without
+    // looking at any live tiles. Shrink by the distance travelled.
+    let moved = Math.max(Math.abs(x - cx), Math.abs(z - cz))
+    if (moved > 128) {
+      known = shelfRadius(shelf, x, z, level - depth)
+      cx = x
+      cz = z
+      moved = 0
+    }
+    const possible = Math.min(extent, known - moved)
+    const required = Math.max(128, Math.abs(eye.x), Math.abs(eye.z))
+    if (!(possible - inset > required)) return 0
+    const inside = Math.min(possible, ground.below(x, z, possible, level - depth)) - inset
+    if (!(inside > required)) return 0
+    // Only inspect a new contact grid once, and only near deep water.
+    if (contact) {
+      if (contact.level !== level) return 0
+      if (contact.deep === undefined) {
+        const heights = contact.data.vertices
+        let i = 0
+        while (i < heights.length && heights[i] < level - depth) i += 4
+        contact.deep = i === heights.length
+      }
+      if (!contact.deep) return 0
+    }
+    const trough = swell + lift(long, patches[0].metres) + 1.4 * lift(middle, patches[1].metres)
+    if (!(trough < 8)) return 0
+
+    // A complete ring of the continuous, two-sided sheet encloses this
+    // 800 m half-square between 1.2 and 1.4 km. There is no lateral chop
+    // beyond 86 m. At 1,000 km radius it bends by <1 m. Even the lowest
+    // trough therefore covers the bed, with >1 m to spare before discard.
+    floor = sea[13] - trough - 1.1
+    highest = sea[13] - depth + .1
+    eyeX = eye.x
+    eyeY = eye.y
+    eyeZ = eye.z
+    margin = 2e-6 * (eyeY - floor) / -p[14]
+    return inside
+  }
+
+  function hides(tile: Mesh, box: GroundBounds) {
+    if (!Number.isFinite(swell)) return false
+    const { minimumWorld: a, maximumWorld: b } = box.boundingBox
+    const far = Math.max(-a.x, b.x, -a.z, b.z)
+    if (far >= extent - inset) return false
+    const id = scene.getRenderId()
+    if (checked !== id) {
+      checked = id
+      radius = measure()
+    }
+    // Every ray stays in the proved square, from above the highest crest
+    // through the entire depth of the bed. For any given horizontal
+    // distance a shallower bed has the smallest projected separation.
+    // Bound that distance by the farthest corner and reserve 1e-6 in z.
+    if (!(far < radius) || !ground?.showing(tile)) return false
+    // below() also proved the submitted vertices of any whole tile in
+    // this square, even when its conservative stitch bounds were wider.
+    const top = Math.min(b.y + .05, highest)
+    const dx = Math.max(eyeX - a.x, b.x - eyeX), dz = Math.max(eyeZ - a.z, b.z - eyeZ)
+    const dy = eyeY - top
+    return (floor - top) ** 2 > margin ** 2 * (dx * dx + dy * dy + dz * dz)
+  }
+  return { bind, survey, update, reset }
+}

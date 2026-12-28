@@ -1,4 +1,4 @@
-import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
@@ -7,7 +7,8 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { bedSide, castingCrowns, undergrowth, coverExtent } from './scatter'
+import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
+import { established, resolved, settling, standing } from './standing'
 import { sow, type Sun } from './sowing'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
@@ -16,7 +17,8 @@ import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
-import { herbRange, stock, stocked } from '../genesis/stock'
+import { herbRange, seedHeadTriangle, stock, stocked } from '../genesis/stock'
+import { prepareSeedHeads } from '../renderer/landing'
 import { company, drought, shading } from './company'
 import { grown as genes, like, natives, wooded } from '../genesis/natives'
 import { shrubReach } from '../genesis/kinds'
@@ -43,6 +45,7 @@ import { treeShape, treeVertex, treeFragment } from './tree'
 import { floorShape, floorVertex, floorFragment } from './bracken'
 import { thickets, floorContacts } from './understorey'
 import { inView } from './inview'
+import { branchLayers, branchStep } from './branchLayers'
 
 // The three crown passes use 0–2,
 // grasses and inflorescences use 3–5, trees use 6, finer blades use 7–8,
@@ -104,10 +107,13 @@ export function* stands(
   /** Heights of the drawn tiles, from `footings.ts`. */
   drawn?: RawTexture,
   initial?: Sun,
+  inherited?: readonly Patch[],
 ) {
   const scene = root.getScene()
   const forest = alive(data), atlasSide = 1536, phyllo = forest ? 512 : 1
   const lively = !!pipelineOf(scene) && forest
+  let source = standing(inherited, (scene.activeCamera?.globalPosition.x ?? 0) - root.position.x,
+    (scene.activeCamera?.globalPosition.z ?? 0) - root.position.z, scene.getFrameId())
   const crop = yield* sow(
     data, climate, initial, forest && !crownPixels ? atlasSide : 0,
     () => new Worker(new URL('./sowing.worker.ts', import.meta.url), { type: 'module' }),
@@ -117,8 +123,11 @@ export function* stands(
     },
     forest && !sprayPixels ? phyllo : 0,
     lively ? () => { void drawSprigs() } : undefined,
+    source,
   )
   const { patches, shade, size } = crop
+  const site = established(patches, data, source?.window)
+  source = undefined
   crownPixels ??= crop.atlas
   sprayPixels ??= crop.shoots
   projected ??= crop.alpha
@@ -243,6 +252,9 @@ export function* stands(
   if (turf) materials.push(...turf.materials)
   yield
   const streams = new Set<Buffer>()
+  let arrival = hire && site && patches.some((p) => p.added !== undefined) ? 0 : 1
+  let elapsed = hire && site && patches.some((p) => p.advancing) ? 0 : settling
+  const progress = new Vector2(arrival, elapsed)
   let painted: { mesh: Mesh; mat: ShaderMaterial } | undefined
   function layer(name: string, index: number, species = 0) {
     const mesh = new Mesh(name, scene)
@@ -277,11 +289,12 @@ export function* stands(
         ...(traits ? ['trait'] : []),
         ...(normals ? ['treeNormal'] : []),
       ],
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own || index >= 9 ? ['detailGrain'] : []), ...(own ? ['plantFrame', 'treeDensity', 'sprigCover', ...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
-      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots'] : lively ? ['crownTone', 'crownShape'] : [])],
+      uniforms: [...common.uniforms, 'layer', 'planting', 'bounds', 'extent', 'nested', 'focus', ...(own || index >= 9 ? ['detailGrain'] : []), ...(own ? ['plantFrame', 'treeDensity', 'sprigCover', ...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
+      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots', 'roots'] : lively ? ['crownTone', 'crownShape'] : [])],
     })
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
     if (own) painted = { mesh, mat }
+    if (index === 0 || index === 1) mat.setVector2('planting', progress)
     if (airy) windy.push(mat)
     if (snowed) dusted.push(mat)
     if (index >= 9) follow(mat).setTexture('shadows', shadows).setVector4('focus', focus)
@@ -299,6 +312,15 @@ export function* stands(
       room = 0
     return (items: (Float32Array | number[])[]) => {
       const count = items.reduce((n, list) => n + list.length, 0)
+      // The second crown pass is already packed. Keep the last complete
+      // upload for context restoration. A restore can shrink the capacity
+      // to that upload, so check the actual buffer before reusing it.
+      if (stream && index === 1 && count && count * 4 <= (stream.getBuffer()?.capacity ?? 0)) {
+        stream.update(items[0] as Float32Array)
+        mesh.setEnabled(true)
+        mesh.forcedInstanceCount = count / 8
+        return
+      }
       // The list of clumps in view changes as the camera turns. Its buffer stays.
       if (stream && index === 2 && count && count <= room && items.length === 1) {
         stream.updateDirectly(items[0] as Float32Array, 0, count / 8)
@@ -314,13 +336,15 @@ export function* stands(
       mesh.setEnabled(count > 0)
       if (!count) return
       room = index === 2 ? Math.ceil(count / 8 / 4096) * 4096 * 8 : count
-      const entries = new Float32Array(room)
-      let at = 0
-      for (const item of items) {
-        entries.set(item, at)
-        at += item.length
+      const entries = index === 1 ? items[0] as Float32Array : new Float32Array(room)
+      if (index !== 1) {
+        let at = 0
+        for (const item of items) {
+          entries.set(item, at)
+          at += item.length
+        }
       }
-      stream = new Buffer(scene.getEngine(), entries, index === 2, 8, false, true)
+      stream = new Buffer(scene.getEngine(), entries, index === 1 || index === 2, 8, false, true)
       streams.add(stream)
       mesh.setVerticesBuffer(stream.createVertexBuffer('origin', 0, 4, 8, true))
       mesh.setVerticesBuffer(stream.createVertexBuffer('detail', 4, 4, 8, true))
@@ -355,17 +379,7 @@ export function* stands(
       yield
       mediumTrees.push(layer(name + ' boughs', 6.5, i))
     }
-  /** Records of the shared shapes alone. */
-  const sorted = new Map<Float32Array, Float32Array>()
-  const old = (trees: Float32Array) => {
-    let out = sorted.get(trees)
-    if (!out) {
-      const keep: number[] = []
-      for (let i = 0; i < trees.length; i += 8) if (trees[i + 7] < genes) for (let k = i; k < i + 8; k++) keep.push(trees[k])
-      sorted.set(trees, (out = keep.length === trees.length ? trees : new Float32Array(keep)))
-    }
-    return out
-  }
+  const sharedBranches = branchLayers(genes, lively)
   let canopyKey = ''
   function approaches(x: number, y: number, z: number) {
     if (!mediumTrees.length) return
@@ -452,6 +466,7 @@ export function* stands(
     mesh.parent = root
     return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], (s) => stocked(barkless(s)))
   }, 4101, hire, dry)
+  if (shelf && data.theme === 'badlands') prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle)
   yield
   const crowd = { plants: [] as (Float32Array | number[])[], reeds: new Set<ArrayLike<number>>(), x: Infinity, y: 0, z: 0 }
   let horizon: Groundcover | undefined
@@ -460,7 +475,8 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds, horizon)
   }
-  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry, study) : undefined
+  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry, study, inherited) : undefined
+  inherited = undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root
@@ -534,6 +550,7 @@ export function* stands(
       if (Math.abs(p.x - x) > 272 || Math.abs(p.z - z) > 272) continue
       for (let i = 0; i < p.trees.length; i += 8) {
         if (p.trees[i + 7] === 7) continue
+        if ((arrival < 1 || elapsed < settling) && !resolved(p, i / 8, arrival, elapsed)) continue
         const dx = p.trees[i] - x,
           dy = p.trees[i + 1] - y,
           dz = p.trees[i + 2] - z
@@ -828,6 +845,16 @@ export function* stands(
         shadowFrame.set(p.x, p.y, p.z * strength, p.w * strength)
       }
       const lens = scene.activeCamera!
+      // Survey work can lead the camera by several seconds. Advance only
+      // after this stand is actually unveiled, never during preparation.
+      if ((arrival < 1 || elapsed < settling) && site && painted?.mesh.isVisible && root.isEnabled()) {
+        const frame = scene.getFrameId()
+        site.shown ??= frame
+        if (arrival < 1) arrival = Math.min(1, (frame - site.shown) / settling)
+        if (elapsed < settling) elapsed = Math.min(settling, frame - (site.sampled ?? frame))
+        progress.set(arrival, elapsed)
+        if (arrival === 1 && elapsed === settling && focus.w) groves(...last)
+      }
       const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
       const low = () => {
         if (!below || !clumps) return
@@ -850,19 +877,20 @@ export function* stands(
       if (close || horizon) gather(x, y, z)
       // Upload the list of live replacements in the same frame as the
       // close meshes, including removals when leaving the ground.
-      wild?.update(x, y, z, lens.getDirection(ahead), cone)
+      wild?.update(x, y, z, lens.getDirection(ahead), cone, arrival, elapsed)
       turf?.update(x, y, z, outputLens().pixel)
       if (!branches || !grass || !clumps) return
-      const i = Math.round(x / 77),
-        j = Math.round(z / 77),
-        h = Math.round(y / 77)
+      const i = Math.round(x / branchStep),
+        j = Math.round(z / branchStep),
+        h = Math.round(y / branchStep)
       const key = i + ' ' + j + ' ' + h
-      if (key === previous) return low()
-      previous = key
-      const near = patches.filter(
+      const near = key === previous ? undefined : patches.filter(
         (p) => Math.hypot(p.x - x, p.z - z, Math.max(0, y - p.yMax, p.yMin - y)) < 795,
       )
-      branches(near.map((p) => old(p.trees)))
+      const batch = sharedBranches(near, i * branchStep, j * branchStep, lens.getDirection(ahead), cone)
+      if (batch) branches([batch])
+      if (!near) return low()
+      previous = key
       const lower = near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )

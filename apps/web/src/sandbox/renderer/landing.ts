@@ -1,0 +1,158 @@
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
+import { Vector4 } from '@babylonjs/core/Maths/math.vector.js'
+
+// ANGLE can defer compiling native pipelines until the first draw against
+// each attachment layout. A ready WebGL program alone does not cover the
+// four surface outputs and a single reflected face. A high launch may not
+// have *any* landing geometry until several minutes into play.
+type Trial = { mesh: Mesh; main: boolean; reflected: boolean }
+const trials = new WeakMap<TransformNode, Trial>()
+const seedHeads = new WeakMap<TransformNode, { mesh?: Mesh; finished: boolean }>()
+const rockFaces = new WeakSet<TransformNode>()
+
+export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
+  const scene = root.getScene(), canvas = scene.getEngine().getRenderingCanvas()
+  if (canvas?.dataset.launch !== 'preparing' || trials.has(root)) return
+
+  // Draw one zero-area triangle using the actual program and exact contact
+  // layout. Identical vertices cannot write a colour, stencil or depth.
+  // The trial owns no survey data and never changes the landing mesh.
+  const mesh = new Mesh('Landing shader trial', scene)
+  mesh.isPickable = false
+  mesh.alwaysSelectAsActiveMesh = true
+  mesh.parent = root
+  mesh.material = material
+  // Give the first terrain draws a chance to drain. Compiling both layouts
+  // with the initial landscape can exceed the Metal watchdog on a cold run.
+  mesh.setEnabled(false)
+  mesh.metadata = { skipRadiance: true }
+  material.setVector4('contactBounds', new Vector4(-1, -1, 1, 1))
+  material.setFloat('contactShare', 0)
+  const zeros = new Float32Array(12)
+  for (const name of ['position','normal','climate','pasture','arid','earth','state','burnt','uv']) {
+    const width = name === 'uv' ? 2 : name === 'position' || name === 'normal' ? 3 : 4
+    const array = zeros.slice(0, width*3)
+    if (name === 'normal') array[1] = array[4] = array[7] = 1
+    mesh.setVerticesData(name, array, true, width)
+  }
+  mesh.setIndices(new Uint32Array([0,1,2]))
+  const trial = { mesh, main: false, reflected: false }
+  trials.set(root, trial)
+  mesh.onBeforeDrawObservable.add(() => {
+    if (scene.metadata?.portCapture) trial.reflected = true
+    else if (scene.getEngine().currentRenderPassId === scene.activeCamera?.renderPassId) trial.main = true
+  })
+  const end = scene.onAfterRenderObservable.add(() => {
+    if (canvas.dataset.launch !== 'preparing' || (trial.main && trial.reflected)) {
+      mesh.dispose()
+      return
+    }
+    // Stage against actual work, not a frame count. One complete view
+    // with scenery and sun precedes the primary trial. The launch fence
+    // retires that view before the trial and again before its reflection.
+    if (canvas.dataset.scenery === 'whole' && canvas.dataset.shadows === 'ready') {
+      if (!mesh.isEnabled(false)) mesh.setEnabled(true)
+      if (trial.main) mesh.metadata.skipRadiance = false
+    }
+  })
+  mesh.onDisposeObservable.addOnce(() => {
+    // Removing the current observer immediately skips the next launch
+    // stage in Babylon's live observer list.
+    end.remove(true)
+    trials.delete(root)
+  })
+}
+
+// Ask once the shader and its textures are ready. The material is drawn in
+// the normal capture list. Do not queue extra cubes while linking, force a
+// camera change, or create an observation when reflections are inactive.
+export function needsLandingCapture(root: TransformNode | undefined) {
+  const trial = root && trials.get(root)
+  return !!trial && trial.main && !trial.reflected && trial.mesh.isEnabled() && trial.mesh.isReady(true)
+}
+
+// Distant seed heads can make their first real draw only after takeoff.
+// Exercise the same instanced pipeline behind the launch panel. The stock
+// never participates in a reflection, and may already have drawn naturally.
+export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (mesh: Mesh) => void) {
+  const scene = root.getScene(), engine = scene.getEngine(), canvas = engine.getRenderingCanvas()
+  if (canvas?.dataset.launch !== 'preparing' || seedHeads.has(root) || !source.material) return
+  const state: { mesh?: Mesh; finished: boolean } = { finished: false }
+  seedHeads.set(root, state)
+  let drawn = false
+  function observe() {
+    if (!scene.metadata?.portCapture && engine.currentRenderPassId === scene.activeCamera?.renderPassId) drawn = true
+  }
+  function finish() {
+    if (state.finished) return
+    state.finished = true
+    real.remove(true)
+    disposed.remove(true)
+    end.remove(true)
+    const mesh = state.mesh
+    state.mesh = undefined
+    if (mesh && !mesh.isDisposed()) mesh.dispose()
+  }
+  const real = source.onBeforeDrawObservable.add(observe)
+  const disposed = source.onDisposeObservable.addOnce(finish)
+  const end = scene.onAfterRenderObservable.add(() => {
+    if (drawn || canvas.dataset.launch !== 'preparing' || !source.material) return finish()
+    if (state.mesh || !root.isEnabled() || canvas.dataset.scenery !== 'whole' || canvas.dataset.shadows !== 'ready') return
+    const landing = trials.get(root)
+    if (landing && (!landing.main || (!landing.reflected && scene.metadata?.gravityRadianceTarget === 'vessel'))) return
+    const mesh = state.mesh = new Mesh('Seed head shader trial', scene)
+    mesh.parent = root
+    mesh.material = source.material
+    mesh.isPickable = false
+    mesh.alwaysSelectAsActiveMesh = true
+    mesh.metadata = { skipRadiance: true }
+    triangle(mesh)
+    mesh.onBeforeDrawObservable.add(observe)
+    mesh.onDisposeObservable.addOnce(() => {
+      state.mesh = undefined
+      finish()
+    })
+  })
+}
+
+/** A rock face has its own framebuffer pipeline. Give the last geometry
+ * trial an entire launch submission before issuing these raw GL draws. */
+export function prepareRockFace(root: TransformNode, bake: () => boolean) {
+  const scene = root.getScene(), flags = scene.getEngine().getRenderingCanvas()?.dataset
+  if (flags?.launch !== 'preparing' || rockFaces.has(root)) return
+  rockFaces.add(root)
+  let staged = false
+  const finish = () => {
+    rockFaces.delete(root)
+    disposed.remove(true)
+    end.remove(true)
+  }
+  const disposed = root.onDisposeObservable.addOnce(finish)
+  const end = scene.onAfterRenderObservable.add(() => {
+    if (flags.launch !== 'preparing') return finish()
+    if (!root.isEnabled() || flags.scenery !== 'whole' || flags.shadows !== 'ready') return
+    const landing = trials.get(root), seed = seedHeads.get(root)
+    if (landing && (!landing.main || (!landing.reflected && scene.metadata?.gravityRadianceTarget === 'vessel'))) return
+    if (seed && !seed.finished) return
+    if (staged && bake()) return finish()
+    staged = true
+  })
+}
+
+// A launch starts its final fence only after the active observation has
+// exercised the relevant layouts. Inactive charts and views without a
+// vessel do not need a reflected draw and must never block departure.
+export function landingPending(root: TransformNode | undefined) {
+  const seed = root && seedHeads.get(root)
+  if (root && ((seed && !seed.finished) || rockFaces.has(root)) && root.isEnabled()) {
+    // Also cover the frame between the last reflection and installation
+    // of the main-only trial, before the final launch fence can start.
+    const flags = root.getScene().getEngine().getRenderingCanvas()?.dataset
+    if (flags?.launch === 'preparing' && flags.scenery === 'whole' && flags.shadows === 'ready') return true
+  }
+  const trial = root && trials.get(root)
+  if (!trial?.mesh.isEnabled()) return false
+  return !trial.main || (!trial.reflected && trial.mesh.getScene().metadata?.gravityRadianceTarget === 'vessel')
+}

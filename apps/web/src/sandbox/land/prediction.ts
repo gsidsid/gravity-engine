@@ -117,6 +117,46 @@ export function surveyMotion() {
   }
 }
 
+const steeringSpeed = 1000
+
+/** Signed turn rate on this chart in radians per simulation second.
+ * Sample every moving frame, including those spent building a survey.
+ * A different chart, clock jump or abrupt reversal starts a new history. */
+export function surveyTurn() {
+  const history: { x: number; z: number; time: number }[] = []
+  const span = 0.35
+  let previousAngle = 0
+  return ([x, , z]: Triple, time: number, changing = false) => {
+    const speed2 = x * x + z * z
+    if (changing || speed2 < steeringSpeed ** 2 || !Number.isFinite(speed2) || !Number.isFinite(time)) {
+      history.length = 0
+      return 0
+    }
+    const last = history.at(-1)
+    if (last) {
+      const dt = time - last.time
+      // Reject changes of one radian per second or more. An abrupt
+      // reversal must not steer the next survey sideways.
+      const angle = Math.atan2(last.x * z - last.z * x, last.x * x + last.z * z)
+      if (dt <= 0 || dt > span || !angle || Math.abs(angle) >= dt) {
+        history.length = 0
+      } else if (angle * previousAngle < 0) {
+        // Start at the last sample when the pilot banks the other way.
+        history.length = 0
+        history.push(last)
+      }
+      previousAngle = angle
+    } else {
+      previousAngle = 0
+    }
+    history.push({ x, z, time })
+    while (history.length > 64 || (history.length > 1 && time - history[1].time >= span)) history.shift()
+    const first = history[0], elapsed = time - first.time
+    if (elapsed < 0.08) return 0
+    return Math.atan2(first.x * z - first.z * x, first.x * x + first.z * z) / elapsed
+  }
+}
+
 /** Choose a new survey on its own chart. The landing patch around the ship
  * reaches 4.6 km in each direction. Limit the lead to 3 km, even in a dive.
  * If the ship is still catching up to the last lead, keep that survey. */
@@ -128,6 +168,7 @@ export function nextSurvey(
   changing: boolean,
   clearance?: number,
   reach = 20_480,
+  turnRate = 0,
 ): Spot | undefined {
   const away = (e: number, s: number) => Math.hypot(e - middle[0], s - middle[1])
   // A fast pass can outrun a cold survey before the usual 1.5 km
@@ -148,5 +189,16 @@ export function nextSurvey(
   // chart change must still be acted on immediately.
   if (!changing && (east-middle[0])*x+(south-middle[1])*z<0 &&
       away(...at)<speed*seconds && away(east,south)<seating.half*seating.step-512) return
-  if (changing || away(...at) >= 1500) return at
+  if (changing) return at
+  if (away(...at) >= 1500) {
+    if (speed >= steeringSpeed && turnRate && Math.abs(turnRate) < 1) {
+      // The chord of a constant turn points halfway through its arc.
+      // Keep the same lead distance and never aim outside the forward cone.
+      const angle = Math.max(-0.7, Math.min(0.7, turnRate * seconds * 0.5))
+      const c = Math.cos(angle), s = Math.sin(angle)
+      const steered: Spot = [place(east, x * c - z * s), place(south, x * s + z * c)]
+      if (away(...steered) >= 1500) return steered
+    }
+    return at
+  }
 }
