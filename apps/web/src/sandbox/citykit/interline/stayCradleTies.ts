@@ -94,8 +94,10 @@ export function lattice(d:Yard,s:number,y:number){
   for(let i=0;i<n;i++){
     const a=y+2.934+i*pitch,dir=(i%2===0?1:-1)*s
     const x=centre+dir*17.16,u=centre-dir*17.16
-    t.beam(rust,[x,a,z],[u,a+pitch,z],2.331,3.376,mid?.216:0)
-    t.beam(saddle,[u,a,s*21.413],[x,a+pitch,s*21.413],1.421,1.563)
+    // Both diagonal shoes terminate inside the vertical bearing;
+    // adjacent cut faces do not overlap at the same pin.
+    t.beam(rust,[x,a+1.152,z],[u,a+pitch-1.127,z],2.331,3.376,mid?.216:0)
+    t.beam(saddle,[u,a+.827,s*21.413],[x,a+pitch-.873,s*21.413],1.421,1.563)
     box(steel,centre,a,z,37.671,2.517,4.737)
     box(sand,centre,a-.429,s*21.874,37.136,.727,.763)
     if(mid){

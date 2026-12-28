@@ -1,10 +1,10 @@
 import { type Yard, ink, rib, sides, zinc, up } from '../../urban/admiralty/works'
-import { intake, legend, pad, slab, weld } from '../fabric/armour'
-import { inland, returnWall } from '../harbours/reveal'
+import { legend, pad, slab, weld } from '../fabric/armour'
+import { inland } from '../harbours/reveal'
 import { lineOne, arrow } from '../transfers/approachMarks'
 import { frost, jade, shade } from '../transfers/finishes'
 import { deice } from './landingDeck'
-import { hands, steel, tie, ochre, rim } from './section'
+import { hands, steel, ochre } from './section'
 
 const bank=-48, face=11.657
 const supports=[-57.471,-38.529]
@@ -87,58 +87,10 @@ function landing(d:Yard,x:number,y:number,z:number) {
   if(fine)t.pipe(zinc,[u,y+1.221,z+.164],[u,y+1.221,z+.196],.069,8)
 }
 
-function core(d:Yard,ground:number){
-  const {box,t,mid,fine,dry,ice}=d
-  const top=ice?33.2:dry?28.6:25.7
-  pad(d,bank,0,21.476,2*face,ground,top,1.941,d.spine,.687)
-  // The core has a continuous, unbroken structural return behind
-  // the public side. Both street and upper openings face away from it.
-  const rear=returnWall(d,-58.738,0,-1)
-  const low=ground+7.71,high=-6.517
-  const m=(low+high)*.5,h=high-low
-  for (const s of hands){
-    const a=bank+s*7.287
-    box(d.service,a,m,face*s,4.897,h,3.934,.664)
-    box(rib,a,m-.061,s*13.78,2.813,h-.546,.838,.137)
-    if(mid)for(const q of sides)t.pipe(weld,[a+q*.83,low+.784,s*14.284],
-      [a+q*.83,high-.187,s*14.284],.209,fine?10:6)
-    rear.box(rib,s*7.993,m,.267,2.419,h+.72,1.948,.324)
-    rear.box(d.lip,s*8.071,m,.922,1.514,h-.78,1.976)
-  }
-  const span=ice?23.8:dry?36.2:31.6,n=Math.ceil(h/span)
-  for(let i=0;i<n;i++){
-    const y=low+(i+.5)*h/n,v=h/n-2.61
-    slab(rear,[0,y,12.15,v,[1.32,1.32,2.76,1.32]],-.321,1.064,i%4===1?d.service:d.hull,.354,d.lip)
-    if(!mid)continue
-    for(const s of sides) {
-      const a=bank+s*7.287
-      box(i%4===0?d.feature:d.lip,a,y,s*13.462,5.624,1.645,2.962,.201)
-      if(fine)for(const q of sides)t.pipe(zinc,[a+q*2.129,y,s*14.796],[a+q*2.129,y,s*15.174],.231,6)
-    }
-    if(ice) {
-      rear.box(ink,0,y,1.193,8.427,v*.791,.632)
-      for(let j=-2;j<=2;j++)rear.box(j?frost:d.feature,j*1.579,y,1.741,1.031,v*.674,1.014)
-    } else if(dry) {
-      rear.box(shade,0,y,1.194,8.441,v*.572,.833)
-      for(let j=-2;j<=2;j++)rear.box(j===1?ochre:d.lip,0,y+v*.112*j,1.692,8.878,1.078,1.071)
-    } else {
-      rear.box(rib,0,y,1.118,7.637,v*.769,.79)
-      rear.box(d.service,0,y,1.562,6.576,v*.682,.539)
-      rear.box(i%5===0?jade:steel,0,y,1.845,1.08,v*.493,.417)
-    }
-  }
-  pad(d,bank,0,23.782,25.886,top-1.51,top+1.419,2.611,d.service,.224)
-  for(const q of sides){
-    pad(d,bank+5.43*q,0,9.443,18.965,top+1.285,top+3.024,1.139,d.hull,.168)
-    if(mid)for(let j=-3;j<=3;j++)box(j===0?d.feature:steel,bank+5.43*q,top+3.106,j*2.181,
-      7.687,.329,1.433,.098)
-  }
-  intake(rear,0,top-7.645,0,13.01,8.674,9)
-}
+
 
 export function tower(d:Yard,ground:number){
   const {box,mid}=d
-  core(d,ground)
   // The two galleries meet the ticket hall at X=-34. The bays supply
   // the carriage floor. No new face crosses the lift or its lower sump.
   deice(d,()=>box(d.spine,bank,-1.914,0,28,3.828,80.632))
@@ -153,7 +105,12 @@ export function tower(d:Yard,ground:number){
     deice(d,()=>box(d.alum,11.124,-1.824,s*29.331,90.248,3.648,22.624))
     box(rib,-.078,-5.744,s*31.819,105.363,6.562,6.914,.818)
     box(d.service,-7.679,-6.118,s*18.993,56.337,5.136,4.682,.783)
-    pad(d,-5.341,s*30.761,9.175,11.441,ground,-3.127,1.713,d.service,.331)
+    // Recessed crossheads join the vehicle lift to the gallery box.
+    // They finish behind the upper sill and clear the two guide tracks.
+    for(const x of [-14.264,9.153])
+      box(d.spine,x,-3.17,s*16.781,4.287,4.617,6.69,.318)
+    // The thermal wall, suspension blades and overhead crane use
+    // different columns under this slab. See the three feeder banks.
     // The transfer roof remains open to the walkway on all sides.
     pad(d,bank,s*26.36,24.78,31.821,6.609,8.557,2.313,d.hull,.433)
     for(const a of supports)box(d.service,a,4.322,s*34.46,2.914,9.131,4.188,.381)
@@ -161,21 +118,7 @@ export function tower(d:Yard,ground:number){
     if(mid)for(const q of sides)
       box(steel,bank+q*8.036,6.695,s*23.601,1.421,.849,22.137)
   }
-  const n=Math.ceil((-ground-25)/66)
-  for(let j=0;j<n;j++){
-    const y=ground+12.2+(j+.5)*(-ground-25)/n
-    for(const s of hands){
-      box(j%3===0?d.feature:d.lip,-1.236,y,s*31.597,84.831,3.581,5.282,.593)
-      box(steel,-37.814,y+.269,s*21.499,4.831,4.842,23.643,.647)
-      if(mid){
-        box(tie,1.371,y-.867,s*34.209,72.419,2.072,.976)
-        for(const x of [-5.341,40.332])
-          d.t.beam(weld,[x-1.052,y+11.448,s*31.138],[x-12.5,y,s*31.138],1.743,2.997,.248)
-        if(d.fine)for(const x of [-12,15,33])
-          d.t.pipe(rim,[x,y-.856,s*34.52],[x,y-.856,s*35.077],.408,6)
-      }
-    }
-  }
+
   // The upper walk ends at a real guard. Both ground entrances are
   // through routes and keep the full 4.62 m approach to the apron.
   for (const s of hands) {

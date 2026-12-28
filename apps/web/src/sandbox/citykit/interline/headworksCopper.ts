@@ -68,7 +68,7 @@ function rack(d:Yard,b:Bay){
       box(cast,3.662,k+.634,q,23.946,2.607,15.128,.443)
       t.beam(d.lip,[11.696,k-pitch*.53,q],[-5.312,k,q],1.721,1.886)
       const low=end>0?-6.418:12.369,high=end>0?12.369:-6.418
-      t.beam(steel,[low,k-pitch*.5,z],[high,k+pitch*.5,z],1.68,1.688)
+      t.beam(steel,[low,k-pitch*.5+.638,z],[high,k+pitch*.5-.696,z],1.68,1.688)
       if(!mid)continue
       box(ink,-1.779,k-.125,s*16.617,37.746,1.429,.422)
       box(d.feature,-1.829,k+.164,s*16.743,29.717,.349,.283)

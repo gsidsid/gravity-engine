@@ -62,7 +62,8 @@ export function* atriumBoxes(x:number,y:number,z:number,dx:number,dz:number,dept
   yield prism(-34,-18.684,-16,16,ground,ground+.044)
   if(!through)yield prism(-34,-33.707,-16,16,ground+.044,ground+4.11)
   yield prism(-9.108,21,-16,16,ground,.067)
-  for(const [a,b,lo,hi] of [[-33.707,-18.684,ground+.044,ground+4.11],[-9.108,21,.067,5.112]]) {
+  const jamb=through?-34:-33.707
+  for(const [a,b,lo,hi] of [[jamb,-18.684,ground+.044,ground+4.11],[-9.108,21,.067,5.112]]) {
     yield prism(a,b,-2.65,2.65,lo,hi)
     for(const s of [-1,1]){
       yield prism(a,b,s*7.2-.938,s*7.2+.938,lo,hi)

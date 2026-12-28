@@ -32,7 +32,7 @@ function rails(frame:Bay,d:Yard){
       const h=ground*(i+.47)/n
       block(alloy,liftX,h,z,9.478,.49,.291)
       if(fine&&i%4===0)for(const q of hands)
-        block(d.feature,liftX+4.038*q,h+.059,z,.739,1.191,.366)
+        block(d.feature,liftX+4.038*q,h+.059,z,.813,1.191,.366)
     }
   }
   // Transverse stop diaphragm. Its face is beyond the top yoke at rest.

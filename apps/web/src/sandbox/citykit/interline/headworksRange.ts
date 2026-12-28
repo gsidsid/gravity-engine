@@ -101,8 +101,9 @@ function crown(d:Yard){
     box(chalk,4.648,2.679,s*15.323,27.457,2.576,2.109)
     box(seal,16.124,3.501,s*15.596,3.018,8.96,2.157)
     for(const x of [3.944,16.108]){
-      tendon(d,[-8.42,h-.75,z],[x,x<8?3.015:7.665,z],.237)
-      if(mid)box(steel,x,x<8?3.063:7.63,z,1.437,1.389,2.307)
+      const line=z+s*(x<8?-.374:.367)
+      tendon(d,[-8.42,h-.75,line],[x,x<8?3.015:7.665,line],.237)
+      if(mid)box(steel,x,x<8?3.063:7.63,line,1.437,1.389,2.307)
     }
     if(!mid)continue
     if(s>0){
