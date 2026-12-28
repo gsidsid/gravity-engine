@@ -450,7 +450,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       scene,
       planetOnly,
       planetOnlyUniforms,
-      [...globeSamplers, 'wayMap', 'cloudVolume', 'skyMap', 'districts', 'closeDistrict'],
+      [...globeSamplers, 'wayMap', 'cloudVolume', 'skyMap', 'districts', 'closeDistrict', 'priorRelief', 'priorColour'],
       Constants.TEXTUREFORMAT_RGBA,
       false,
       { name: 'planet picture', keep: planetKept, block: 2 },
