@@ -1,3 +1,4 @@
+import { apronGrid } from '../citykit/apronGrid'
 import { transfer } from '../citykit/letterpress/transfer'
 import { thresholdPrint } from '../citykit/letterpress/threshold'
 import { polarFloor } from './workFloor'
@@ -490,6 +491,18 @@ export function* iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
   new PortFinish(mat, 'deck', flux)
   const mesh = new Mesh('Frost • landing surface', scene)
   const { p, n, idx, uv, weather } = pressing('ice', 0.012)
+  // Take the ray survey on the compact planar mesh, then bend only the
+  // visible tessellation. Both meshes use the same chart and altitude.
+  const web = webOf(scene)
+  if (web) {
+    mesh.setVerticesData('position', new Float32Array(p))
+    mesh.setIndices(idx)
+    web.fix(mesh, new Float32Array(Matrix.Identity().m), (_t, _index, out) => {
+      out.r = out.g = out.b = 0.32
+      out.rough = 0.8
+    })
+  }
+  const faces = apronGrid(p, idx, [n,3], [uv,2], [weather,3])
   mesh.setVerticesData('position', new Float32Array(p))
   mesh.setVerticesData('normal', new Float32Array(n))
   mesh.setVerticesData('uv', new Float32Array(uv))
@@ -500,14 +513,10 @@ export function* iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
     reliefUV[(i / 3) * 2 + 1] = p[i + 2] / 12.461
   }
   mesh.setVerticesData('uv2', reliefUV)
-  mesh.setIndices(idx)
+  mesh.setIndices(faces)
   mesh.material = mat
   mesh.isPickable = false
   mesh.parent = root
-  webOf(scene)?.fix(mesh, new Float32Array(Matrix.Identity().m), (_t, _index, out) => {
-    out.r = out.g = out.b = 0.32
-    out.rough = 0.8
-  })
   return () => {
     mat.dispose()
     image.dispose()

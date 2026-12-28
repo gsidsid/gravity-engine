@@ -40,6 +40,7 @@ export type Prototype = {
   combine?:(part:Prepared)=>boolean
   mesh?:Mesh
   sources?:Float32Array
+  outlets?:Prepared['outlets']
   data:Float32Array
   count:number
   used:number
@@ -177,6 +178,7 @@ export class Streets {
       return
     }
     const mesh=installWorks(part,this.kit.material,this.workshop,name,surveyed)
+    if(model.street)model.outlets=part.outlets
     model.sources=this.lights?sources(mesh,part.lamps,this.lights.sills):undefined
     if(!surveyed&&(model.street||this.daylight)){
       // Measure the finished local drawings before thin instances can
@@ -288,6 +290,7 @@ export class Streets {
     }
     if(part.bounds&&this.singleView&&!this.inFrame(part.bounds,stakes,offset))return
     put(part,stakes,offset)
+    return part.outlets
   }
   stand(part:Prototype,x:number,y:number,z:number,c:number,s:number,sx=1,sy=1,sz=1,grade=0){
     place(this.placeOne,0,x,y,z,c,s,sx,sy,sz,grade)

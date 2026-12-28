@@ -1,3 +1,4 @@
+import { outlet } from '../effluent/ports.ts'
 import type { Block } from '../../urban/stacks/frame'
 import { type V, Y } from '../../vessel/geometry'
 import { tile } from '../../port/kit'
@@ -27,6 +28,7 @@ export const aprons: Partial<Record<string, Apron>> = {
 function chimney(r: Workshop, x: number, z: number, radius: number, lo: number, hi: number, beacon: boolean) {
   const { t, p, lod, fine, at, block, cast, ice, copper, jacket, ink, alloy } = r
   const center = at(x,0,z)
+  outlet(t.pos,at(x,hi,z),radius*.683,2)
   const ring = (scale: number, y: number) => {
     const a = scale * radius, b = a * (ice ? .747 : copper ? .562 : .429)
     return [[a,b],[b,a],[-b,a],[-a,b],[-a,-b],[-b,-a],[b,-a],[a,-b]]

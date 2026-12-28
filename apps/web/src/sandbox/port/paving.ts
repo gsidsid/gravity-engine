@@ -1,3 +1,4 @@
+import { apronGrid } from '../citykit/apronGrid'
 import { transfer } from '../citykit/letterpress/transfer'
 import { thresholdPrint } from '../citykit/letterpress/threshold'
 import { webOf } from '../light/web'
@@ -510,19 +511,24 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
     if (wholeDeck(x + w / 2, z + h / 2, w / 2, h / 2)) solid.push(...quad)
   }
   const mesh = new Mesh('Apron • landing surface', scene)
+  const web = webOf(scene)
+  if (web) {
+    mesh.setVerticesData('position', new Float32Array(positions))
+    mesh.setIndices(solid)
+    web.fix(mesh, new Float32Array(Matrix.Identity().m), (_t, _index, out) => {
+      out.r = out.g = out.b = 0.56
+      out.rough = 0.8
+    })
+  }
+  const faces = apronGrid(positions, indices, [normals,3], [uv,2], [uv2,2])
   mesh.setVerticesData('position', new Float32Array(positions))
   mesh.setVerticesData('normal', new Float32Array(normals))
   mesh.setVerticesData('uv', new Float32Array(uv))
   mesh.setVerticesData('uv2', new Float32Array(uv2))
-  mesh.setIndices(solid)
+  mesh.setIndices(faces)
   mesh.material = surface
   mesh.parent = root
   mesh.isPickable = false
-  webOf(scene)?.fix(mesh, new Float32Array(Matrix.Identity().m), (_t, _index, out) => {
-    out.r = out.g = out.b = 0.56
-    out.rough = 0.8
-  })
-  mesh.setIndices(indices)
   return () => {
     surface.dispose()
     diffuse.dispose()

@@ -1,3 +1,5 @@
+import { outlet } from '../effluent/ports.ts'
+import { clients } from '../../urban/estates/ledger.ts'
 import { type Coating, type V, Y } from '../../vessel/geometry'
 import { type Shop, cast, charcoal, copper, iron, seal, sides, steel, zinc } from './shop'
 
@@ -26,6 +28,9 @@ export function fins(a: Shop, x: number, y: number, z: number, l: number, h: num
 export function fan(a: Shop, x: number, y: number, z: number, r: number, rise: number,
     blades = 9, grating = true) {
   const { at, g, turn, near, lod, seam, paint, hot, cold } = a
+  // Only the residential condenser banks reverse for defrost. A passing
+  // cycle clears a single warm cell, not the whole row of cold intakes.
+  if(cold&&clients[a.index]?.use===0)outlet(g.pos,at(x,y+rise,z),r*.516,0)
   if (!lod) {
     turn(iron, x, y, z, [[0,r],[rise*.86,r*.935],[rise,0]], 8)
     return
@@ -74,6 +79,8 @@ export function fan(a: Shop, x: number, y: number, z: number, r: number, rise: n
 // Baffles sit below the rim, leaving the throat visibly dark from above.
 export function flue(a:Shop,x:number,y:number,z:number,r:number,h:number,m:Coating) {
   const {turn,near,lod,seam} = a
+  const industrial=clients[a.index]?.use===3
+  if(!a.hot||industrial)outlet(a.g.pos,a.at(x,y+h,z),r*.658,industrial?2:1)
   const count = near ? 24 : lod ? 10 : 7
   if (!lod) {
     turn(m,x,y,z,[[0,r],[h,r*.82],[h,0]], count)

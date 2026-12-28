@@ -43,7 +43,7 @@ import { calmWeather, copyWeather, rainPoints, roofShader, soakShader, weatherTi
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
-import { Drifts } from './drifts'
+import { bankEye, Drifts } from './drifts'
 import { Flakes, stillSky, type Airborne } from './flakes'
 import { cloudCoverOf } from '../sky/cloudscape'
 import { period, places } from './swarm'
@@ -69,6 +69,8 @@ export type LightFrame = {
   incoming?: TransformNode
   /** Height of the preview datum while the full terminal is disabled. */
   apronLevel?: number
+  /** Which graded footprint can carry displaced banks at the apron datum. */
+  snowField?: import('../berths/reserve').PortTheme
   /** Fixed to the world where there is no site, so that land and sea keep their
    * place in the past pictures while the ship flies over them. */
   ground?: TransformNode
@@ -505,7 +507,7 @@ export class Pipeline {
       if (!lens) return
       // Its first beds come from the frame before.
       const tall = this.targets?.h ?? engine.getRenderHeight(true)
-      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture(), this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare)
+      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture(), this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare, this.frame.snowField ?? (weather.yard > .5 ? 'ice' : 'alpine'))
     })
     const restored = engine.onContextRestoredObservable.add(() => {
       this.tiledTarget = undefined
@@ -872,7 +874,8 @@ export class Pipeline {
       false,
     )
     const snow = (this.snow ??= new SnowSheets(engine))
-    const eye = Vector3.TransformCoordinates(this.scene.activeCamera!.globalPosition, this.toSite)
+    const lens = this.scene.activeCamera!.globalPosition
+    const eye = bankEye(lens, this.toSite)
     const parked = traced && this.frame.site && snowDepth > 0 ? this.parked(eye) : undefined
     if (!coating && (preparing || ice > 0)) {
       snow.textures((name, target) => this.bind(name, target), () => this.draw())

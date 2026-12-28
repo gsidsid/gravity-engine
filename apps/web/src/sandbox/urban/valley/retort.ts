@@ -1,3 +1,4 @@
+import { outlet } from '../../citykit/effluent/ports.ts'
 import { tile } from '../../port/kit'
 import { type V, X, Y, Z, mul } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
@@ -15,6 +16,10 @@ const heatShield = metal.ceramic(0x998678)
 function chimney(b: Site, x: number, top: number) {
   const { t, p, mid, fine, ice, dry } = b
   const lip = top - (ice ? 0.42 : dry ? 0 : 5.13), base = 80.12
+  // The Range kiln has a solid rain hood. Only the two open versions
+  // discharge upwards. Each tap lies between the splitter and cheek,
+  // above the louvres, with the shrouded headers clear on both sides.
+  if(ice||dry)for(const side of both)outlet(t.pos,[x+5.441*side,lip,-11],2.154,2)
   const ring = (h: number, u: number, v: number, cut: number): V[] => [
     [x - u + cut, h, v - 11], [x + u - cut, h, v - 11], [x + u, h, v - 11 - cut],
     [x + u, h, -v - 11 + cut], [x + u - cut, h, -v - 11], [x - u + cut, h, -v - 11],

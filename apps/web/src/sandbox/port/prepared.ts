@@ -1,3 +1,4 @@
+import { terminals } from '../citykit/effluent/ports.ts'
 import { cross, dot, sub } from '../vessel/geometry'
 import { shellBuffers } from '../vessel/buffers'
 import type { Built } from '../view/slices'
@@ -86,5 +87,5 @@ export function* prepareWorks(works: Works, pavement = false, transferable = fal
     data.position.length <= 65535 * 3 ? Uint16Array.from(data.indices) : Uint32Array.from(data.indices)
   // Keep lamps and the elevation survey, release large authoring arrays.
   works.clear()
-  return { data: { ...data, indices }, optical, panel, relief: works.relief, lamps: works.lamps, pavement }
+  return { data: { ...data, indices }, optical, panel, relief: works.relief, lamps: works.lamps, pavement, ...terminals(p) }
 }
