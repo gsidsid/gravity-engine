@@ -743,14 +743,14 @@ impl World {
     }
 }
 
-fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8> {
+fn survey_packet(w: &World, east: &[f64], south: &[f64], cells: usize) -> Vec<u8> {
     // LE header: revision, rows, wave count, cover channels, mean water level,
     // the wind, east and south, the ice on the sea, and the volcanoes. The
     // aligned double arrays precede the two packed float textures, and twelve bytes of soil for
     // each vertex come last.
     let sea = w.sea.as_ref();
     let count = sea.map_or(0, |s| s.waves.len());
-    let mut out = Vec::with_capacity(112 + 40 * count + 16 * east.len() + 60 * surface.len());
+    let mut out = Vec::with_capacity(112 + 40 * count + 16 * east.len() + 60 * cells);
     out.extend(
         [5, east.len() as u32, count as u32, 8]
             .into_iter()
@@ -776,18 +776,30 @@ fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8
             .chain(south.iter())
             .flat_map(|v| v.to_le_bytes()),
     );
-    let narrow = |v: f64| (v as f32).to_le_bytes();
-    for s in surface {
-        out.extend(
-            [s.height_m, s.moisture, s.rock, s.temperature_k]
-                .into_iter()
-                .flat_map(narrow),
-        );
+    out.resize(out.len() + 60 * cells, 0);
+    out
+}
+
+/// Each band writes straight into the three output planes. Keeping the
+/// original Surface for every point would cost several MB per worker.
+fn put_surface(packet: &mut [u8], cells: usize, k: usize, s: &Surface) {
+    let start = packet.len() - 60 * cells;
+    let out = &mut packet[start..];
+    let mut floats = |at: usize, values: &[f64]| {
+        for (slot, v) in out[at..].chunks_exact_mut(4).zip(values) {
+            slot.copy_from_slice(&(*v as f32).to_le_bytes());
+        }
+    };
+    floats(16 * k, &[s.height_m, s.moisture, s.rock, s.temperature_k]);
+    floats(16 * cells + 32 * k, &s.cover.layers());
+    out[48 * cells + 12 * k..][..12].copy_from_slice(&earth(&s.soil));
+}
+
+fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8> {
+    let mut out = survey_packet(w, east, south, surface.len());
+    for (k, s) in surface.iter().enumerate() {
+        put_surface(&mut out, surface.len(), k, s);
     }
-    for s in surface {
-        out.extend(s.cover.layers().into_iter().flat_map(narrow));
-    }
-    out.extend(surface.iter().flat_map(|s| earth(&s.soil)));
     out
 }
 /// Static plan in the same chart as the landscape. One upload per site.
@@ -1006,41 +1018,47 @@ fn plant(
     }
     let w = drawing(input)?;
     let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
-    let [x, z] = middle(at,w.key.extent())?;
+    let [x, z] = middle(at, w.key.extent())?;
     let (half, step) = (half as i32, stride as i32);
     let mut memo = w.memo.borrow_mut();
-    let count = (2 * half as usize + 1) * (to - from) as usize;
-    let extra = if drawing_rows { field::EXTRA * count } else { 0 };
-    let mut out = Vec::with_capacity(31 * count + extra);
-    let mut ground = Vec::with_capacity(27 * count);
-    let mut edges = Vec::with_capacity(extra);
-    for j in from as i32 - half..to as i32 - half {
-        for i in -half..=half {
-            let s = land.vertex(&mut memo, x + i * step, z + j * step, stride);
-            let s = s.ok_or("no even lattice")?;
-            out.extend((s.height_m as f32).to_le_bytes());
-            ground.extend(growth(&s));
-            if drawing_rows {
-                field::record(&mut edges, &s);
-            }
-            let own = pool(&s);
-            let mut between = [own; 3];
-            // Dry land has no creeks. In a swamp the depth beside a vertex differs
-            // by its own relief alone, and that is quick to work out.
-            if own > 0 && step % 2 == 0 {
-                let half = step / 2;
-                let (x, z) = (x + i * step, z + j * step);
-                let mire = |a, b, stride| land.mire(x + a, z + b, stride).ok_or("no even lattice");
-                let level = s.pool_m + mire(0, 0, stride)?;
-                for (to, [a, b]) in between.iter_mut().zip([[half, 0], [0, half], [half, half]]) {
-                    *to = depth(level - mire(a, b, stride / 2)?);
-                }
-            }
-            ground.extend(between);
+    let width = 2 * half as usize + 1;
+    let height = (to - from) as usize;
+    let count = width * height;
+    let extra = if drawing_rows {
+        field::EXTRA * count
+    } else {
+        0
+    };
+    let mut out = vec![0; 31 * count + extra];
+    let (heights, rest) = out.split_at_mut(4 * count);
+    let (ground, edges) = rest.split_at_mut(27 * count);
+    field::blocks(width, height, |k, i, j| {
+        let x = x + (i as i32 - half) * step;
+        let z = z + (j as i32 + from as i32 - half) * step;
+        let s = land
+            .vertex(&mut memo, x, z, stride)
+            .ok_or("no even lattice")?;
+        heights[4 * k..][..4].copy_from_slice(&(s.height_m as f32).to_le_bytes());
+        let row = &mut ground[27 * k..][..27];
+        row[..24].copy_from_slice(&growth(&s));
+        if drawing_rows {
+            field::record(&mut edges[field::EXTRA * k..][..field::EXTRA], &s);
         }
-    }
-    out.extend(ground);
-    out.extend(edges);
+        let own = pool(&s);
+        let mut between = [own; 3];
+        // Dry land has no creeks. In a swamp the depth beside a vertex differs
+        // by its own relief alone, and that is quick to work out.
+        if own > 0 && step % 2 == 0 {
+            let half = step / 2;
+            let mire = |a, b, stride| land.mire(x + a, z + b, stride).ok_or("no even lattice");
+            let level = s.pool_m + mire(0, 0, stride)?;
+            for (to, [a, b]) in between.iter_mut().zip([[half, 0], [0, half], [half, half]]) {
+                *to = depth(level - mire(a, b, stride / 2)?);
+            }
+        }
+        row[24..].copy_from_slice(&between);
+        Ok(())
+    })?;
     Ok(out)
 }
 
@@ -1158,28 +1176,18 @@ fn drawn_tile(
         let mut samples = Vec::with_capacity(row * row);
         samples.resize_with(row * row, field::Knot::default);
         let mut memo = w.memo.borrow_mut();
-        // Nearby samples share valleys and noise cells. Finish a small
-        // square before leaving it, but keep row-major indices throughout
-        // for incoming planting rows and the normal ring on all four sides.
-        const BAND: usize = 8;
         let at = |tile: i32, i: usize| (tile * TILE + i as i32 - 1) * stride;
-        for z0 in (0..row).step_by(BAND) {
-            for x0 in (0..row).step_by(BAND) {
-                for j in z0..(z0 + BAND).min(row) {
-                    for i in x0..(x0 + BAND).min(row) {
-                        let k = j * row + i;
-                        samples[k] = match field.as_ref().and_then(|r| r.knot(k)) {
-                            Some(s) => s,
-                            None => field::Knot::of(
-                                &land
-                                    .vertex(&mut memo, at(x, i), at(z, j), stride as u32)
-                                    .ok_or("no even lattice")?,
-                            ),
-                        };
-                    }
-                }
-            }
-        }
+        field::blocks(row, row, |k, i, j| {
+            samples[k] = match field.as_ref().and_then(|r| r.knot(k)) {
+                Some(s) => s,
+                None => field::Knot::of(
+                    &land
+                        .vertex(&mut memo, at(x, i), at(z, j), stride as u32)
+                        .ok_or("no even lattice")?,
+                ),
+            };
+            Ok(())
+        })?;
         samples
     };
     let count = ((TILE + 1) * (TILE + 1)) as usize;
@@ -1232,22 +1240,26 @@ fn band(
     rows: std::ops::Range<usize>,
     at: [f64; 2],
 ) -> Result<Vec<u8>, String> {
-    let [x, z] = middle(at,w.key.extent())?;
+    let [x, z] = middle(at, w.key.extent())?;
     let steps = overview();
     let axis = |from: i32| -> Vec<_> {
         let line = steps.iter().map(|&i| f64::from(from + i) * CELL_M);
         line.collect()
     };
-    let mut samples = Vec::with_capacity(steps.len() * rows.len());
+    let count = steps.len() * rows.len();
+    let mut out = survey_packet(w, &axis(x), &axis(z), count);
+    let gaps: Vec<_> = (0..steps.len()).map(|i| separation(&steps, i)).collect();
     let mut memo = w.memo.borrow_mut();
-    for b in rows {
-        for (a, &i) in steps.iter().enumerate() {
-            let gap = separation(&steps, a).max(separation(&steps, b));
-            let s = land.vertex(&mut memo, x + i, z + steps[b], gap);
-            samples.push(s.ok_or("no even lattice")?);
-        }
-    }
-    Ok(encode(w, &axis(x), &axis(z), &samples))
+    field::blocks(steps.len(), rows.len(), |k, i, j| {
+        let j = j + rows.start;
+        let gap = gaps[i].max(gaps[j]);
+        let s = land
+            .vertex(&mut memo, x + steps[i], z + steps[j], gap)
+            .ok_or("no even lattice")?;
+        put_surface(&mut out, count, k, &s);
+        Ok(())
+    })?;
+    Ok(out)
 }
 
 /// Share `part` of `parts` of the coarse survey, so that several workers can

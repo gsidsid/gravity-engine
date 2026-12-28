@@ -20,11 +20,32 @@ fn shape(s: &Surface) -> [u8; 3] {
 /// Planting otherwise loses the precision that tile normals require.
 /// Site 1 means natural, 2 means paved. Zero is reserved for a sample
 /// outside the survey or one that has not yet arrived.
-pub(super) fn record(out: &mut Vec<u8>, s: &Surface) {
-    out.extend(s.height_m.to_le_bytes());
-    out.push(signed(s.crest));
-    out.push(1 + u8::from(s.site.is_some()));
-    out.extend(shape(s));
+pub(super) fn record(out: &mut [u8], s: &Surface) {
+    out[..8].copy_from_slice(&s.height_m.to_le_bytes());
+    out[8] = signed(s.crest);
+    out[9] = 1 + u8::from(s.site.is_some());
+    out[10..].copy_from_slice(&shape(s));
+}
+
+/// Finish a small square while the same valleys and noise cells are warm.
+/// Tiles and survey strips share this walk, including partial squares at
+/// the ends. Return row-major indices for the actual packet and normal ring.
+pub(super) fn blocks(
+    width: usize,
+    height: usize,
+    mut fill: impl FnMut(usize, usize, usize) -> Result<(), String>,
+) -> Result<(), String> {
+    const BAND: usize = 8;
+    for z in (0..height).step_by(BAND) {
+        for x in (0..width).step_by(BAND) {
+            for j in z..(z + BAND).min(height) {
+                for i in x..(x + BAND).min(width) {
+                    fill(j * width + i, i, j)?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -104,6 +125,16 @@ fn drawing_in_blocks_matches_survey_rows_including_the_normal_ring() {
     let middle = |i: i32| f64::from(i * TILE + TILE / 2) * 16.;
     let half = (TILE / 2 + 1) as u32;
     let mut survey = planting_rows(input, half, 0, 2 * half + 1, middle(x), middle(z)).unwrap();
+    // A transferred strip can begin or finish inside any square. Each
+    // plane has its own origin in the narrower packet.
+    let strip = planting_rows(input, half, 5, 14, middle(x), middle(z)).unwrap();
+    let width = TILE as usize + 3;
+    for (offset, size) in [(0, 4), (4, PLANTS), (4 + PLANTS, EXTRA)] {
+        let first = offset * COUNT + size * width * 5;
+        let start = offset * width * 9;
+        let bytes = size * width * 9;
+        assert!(strip[start..start + bytes] == survey[first..first + bytes]);
+    }
     let rows = &mut survey[4 * COUNT..];
     let expected = super::tile(input, 1, x, z).unwrap();
     assert!(planted_tile(input, x, z, rows).unwrap() == expected);
@@ -115,4 +146,49 @@ fn drawing_in_blocks_matches_survey_rows_including_the_normal_ring() {
         rows[COUNT * PLANTS + k * EXTRA + 9] = 0;
     }
     assert!(planted_tile(input, x, z, rows).unwrap() == expected);
+}
+
+#[test]
+fn a_survey_band_keeps_the_full_axes_and_three_row_major_planes() {
+    use super::{CELL_M, Memo, band, overview, read, separation};
+
+    let w = read(r#"{"theme":"meadow","seed":26,"port":false}"#).unwrap();
+    let land = w.land.as_ref().unwrap();
+    let rows = 173..182;
+    let data = band(&w, land, rows.clone(), [128., -256.]).unwrap();
+    let steps = overview();
+    let n = steps.len();
+    let count = n * rows.len();
+    let head = 112 + 40 * w.sea.as_ref().map_or(0, |s| s.waves.len());
+    let start = head + 16 * n;
+    assert_eq!(data.len(), start + 60 * count);
+    for (axis, at) in [128., -256.].into_iter().enumerate() {
+        for (i, &step) in steps.iter().enumerate() {
+            let k = head + 8 * (axis * n + i);
+            assert_eq!(
+                data[k..k + 8],
+                (at + f64::from(step) * CELL_M).to_le_bytes()
+            );
+        }
+    }
+    let mut memo = Memo::default();
+    for (row, j) in rows.enumerate() {
+        for (i, &step) in steps.iter().enumerate() {
+            let k = row * n + i;
+            let gap = separation(&steps, i).max(separation(&steps, j));
+            let s = land
+                .vertex(&mut memo, step + 16, steps[j] - 32, gap)
+                .unwrap();
+            let floats = |offset: usize, values: &[f64]| {
+                for (c, &value) in values.iter().enumerate() {
+                    let at = start + 4 * (offset + c);
+                    assert_eq!(data[at..at + 4], (value as f32).to_le_bytes());
+                }
+            };
+            floats(4 * k, &[s.height_m, s.moisture, s.rock, s.temperature_k]);
+            floats(4 * count + 8 * k, &s.cover.layers());
+            let at = start + 48 * count + 12 * k;
+            assert_eq!(data[at..at + 12], super::earth(&s.soil));
+        }
+    }
 }
