@@ -1,4 +1,4 @@
-name: Capital flyleaves study
+name: Capital streetpower study
 on:
   workflow_dispatch:
 permissions:
@@ -45,34 +45,34 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Contracts
+      - name: Pickup
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for i in tenderfit airgates gatehall fitoutGlass;do
-           THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || tail -8 $i.txt
-           tail -2 $i.txt
-          done
-          THEMES=$name node tools/capital/dispatch/airberths.mjs "$name" >airberths.txt
-          
-      - name: Graphics
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/cabinetGlass.mjs 2>&1|tee glass.txt
-          fi
+           THEMES=$name CAMP=1 node tools/capital/dispatch/fleetcheck.mjs 0 1 2>&1|tee pickup.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Models
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name SHEET=1 STRICT=0 node tools/capital/dispatch/serviceProof.mjs 2>&1|tee service.txt
+      - name: Micro
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/microprint.mjs 2>&1|tee micro.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: flyleaves-${{ matrix.mission }}
+          name: streetpower-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            service-*.png
