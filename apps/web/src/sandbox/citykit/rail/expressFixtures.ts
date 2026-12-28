@@ -12,7 +12,7 @@ export const soot=metal.grit(0x343532)
 // Brake-formed U channel. The small flange faces, the recessed back
 // and the exposed end grain belong to one section. A square lip reads
 // from the platform even where a radiused bar would lose its shadow.
-export function channel(m:Metro, stock:Coating, p:V, n:V, length:number, h:number,
+export function channel(m:Pick<Metro,'t'>, stock:Coating, p:V, n:V, length:number, h:number,
   depth:number, lip:number) {
   const {t}=m
   const [x,y,z]=p,[a,,b]=n,u=length*.5,v=h*.5

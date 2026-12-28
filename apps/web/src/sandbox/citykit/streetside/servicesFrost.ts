@@ -1,7 +1,7 @@
 import { formedTube, metal } from '../../port/metalwork'
 import { X, Y, Z } from '../../vessel/geometry'
 import { type Shop, bronze, chrome, chute, cutout, dial, ember, frame, gasket,
-  hands, hose, iron, paper, pilot, safety, shoe, slate, zinc } from './servicesKit.ts'
+  hands, hose, iron, pilot, safety, shoe, slate, zinc } from './servicesKit.ts'
 
 const ivory=metal.ceramic(0xc2c8c4), enamel=metal.enamel(0x385f71)
 const soot=metal.carbon(0x4b5357), marine=metal.enamel(0x203e50)
@@ -98,7 +98,7 @@ export function mailbox(a:Shop){
     box(frame,.327+s*.509,.783,.692,.106,.169,.039)
     bolt(.327+s*.509,.783,.7115,.027)
     box(soot,s*.838,.293,.674,.156,.173,.199)
-    box(iron,s*.844,1.461,-.68,.174,1.855,.159)
+    box(iron,s*.844,1.461,-.742,.174,1.855,.159)
   }
   box(zinc,.338,1.173,.616,.523,.044,.074)
   box(ember,.327,2.003,.673,.891,.024,.094)
@@ -151,9 +151,10 @@ export function pulper(a:Shop){
   t.pipe(frame,[.729,1.447,.438],[.729,1.447,.512],.092,16)
   t.pipe(pilot,[.729,1.447,.491],[.729,1.447,.521],.047,13)
   box(soot,.746,1.492,-.678,.41,.704,.109)
-  for(const q of [.636,.841]){
-    formedTube(t,hose,[[q,2.018,-.326],[q,2.309,-.326],[.018,2.309,-.326]],.038,.112,8)
-    t.pipe(bronze,[q,2.049,-.326],[q,2.117,-.326],.056,9)
+  for(const s of hands){
+    const q=.741+s*.101,u=-.23+s*.125
+    formedTube(t,hose,[[q,2.018,u],[q,2.309,u],[-.017,2.309,u]],.038,.112,8)
+    t.pipe(bronze,[q,2.049,u],[q,2.117,u],.056,9)
   }
 }
 

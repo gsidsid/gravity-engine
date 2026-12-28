@@ -12,7 +12,7 @@ const curb=metal.grit(0x767369), wet=metal.carbon(0x454c47)
 export function weir(a:Shop) {
   const {fine,t,box,cover,grille,label,pull,bolt}=a
   box(curb,0,.078,-.024,3.342,.156,1.512)
-  box(wet,0,.203,-.052,3.106,.156,1.301)
+  box(wet,0,.203,-.052,3.167,.156,1.301)
   box(bottle,.577,1.037,-.128,1.907,1.612,1.062)
   box(pine,.574,1.809,-.104,1.963,.138,1.197)
   box(frame,-.957,1.128,-.026,1.192,1.761,1.261)

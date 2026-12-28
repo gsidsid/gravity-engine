@@ -145,7 +145,7 @@ export function baler(a:Shop){
     const x=-.386+s*.618,u=-.397+s*1.103
     box(brick,u,1.425,-.277,.238,2.117,.812)
     t.pipe(frame,[x,2.089,-.029],[x,2.517,-.029],.229,fine?19:8)
-    t.pipe(chrome,[x,1.846,-.029],[x,2.183,-.029],.118,fine?17:7)
+    t.pipe(chrome,[x,1.846,-.029],[x,2.167,-.029],.118,fine?17:7)
     box(iron,u,1.059,.434,.188,1.329,.518)
     if(!fine)continue
     for(const y of [2.141,2.401])

@@ -1,4 +1,4 @@
-name: Capital housings study
+name: Capital traction study
 on:
   workflow_dispatch:
 permissions:
@@ -45,53 +45,27 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Signs
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee curves.txt
-      - name: Routes
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/roadfit.mjs deck gantry orbit 2>&1|tee roadfit.txt
-          node tools/capital/dispatch/guideproof.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee guideproof.txt
-      - name: Contracts
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for i in motorpost;do
-           THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || tail -8 $i.txt
-           tail -2 $i.txt
-          done
-          THEMES=$name node tools/capital/dispatch/airberths.mjs "$name" >airberths.txt
-          for i in border interlock;do THEMES=$name node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -14 $i.txt;done
-      - name: Plate
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/faceDepth.mjs 2>&1 | tee faces.txt
-          fi
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Halls
+      - name: Models
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/cabinetViews.mjs seatplan/live.json halls.json 2>&1|tee halls.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name SHEET=1 STRICT=0 node tools/capital/dispatch/serviceProof.mjs 2>&1|tee service.txt
+      - name: Trunk
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ]; then node tools/capital/dispatch/trunkfit.mjs 2>&1|tee trunkfit.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: housings-${{ matrix.mission }}
+          name: traction-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            halls.json
+            service-*.png

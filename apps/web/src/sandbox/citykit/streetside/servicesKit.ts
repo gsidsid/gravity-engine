@@ -1,7 +1,7 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { formedTube, metal, press } from '../../port/metalwork'
-import { type Coating, type Shell, type V, X, Y, Z } from '../../vessel/geometry'
+import { type Coating, type Shell, X, Y, Z } from '../../vessel/geometry'
 import { exposure } from '../exposure.ts'
 import { inscription } from '../letterpress/cast.ts'
 
