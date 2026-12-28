@@ -282,3 +282,13 @@ export function refine(
   ledger?.done(result)
   return result
 }
+
+/** A fast crossing can leave a window before the next one arrives. The
+ * disabled mesh still owns the ordinary grid's buffers. Drop both axes
+ * (views of the entire worker packet) and never retain a second, excavated
+ * mesh. A refill overwrites every sample before the mesh is enabled. */
+export function spareDetail(detail: ReturnType<typeof refine> | undefined, indices: ArrayLike<number> | null) {
+  if (!detail || detail.indices !== indices) return
+  const { east, south, nested, ...storage } = detail
+  return storage
+}

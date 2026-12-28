@@ -1083,6 +1083,11 @@ export function createTiles(
         const at = n.level === 0 ? crossing(n, cell * quads / 2) : direct
         if (at <= -.2) rank = Math.min(rank, at + .01)
       }
+      // Before the fast stitch takes over, even one 8 m neighbour
+      // collapses the entire 2 m family at the eye. Keep its touching
+      // 4 m supports ahead of speculative work within the same budget.
+      if (!n.level && nearLens && speed <= cell * quads && crossing(n, quads * cell / 2, 0) === -.45)
+        rank = Math.min(rank, -.2)
       candidates.push({ n, rank: Math.min(planned, rank, viewRank(n, gap / reach, reach)), standby })
     }
     for (const n of base) if (!n.level) consider(n)

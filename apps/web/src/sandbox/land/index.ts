@@ -17,7 +17,7 @@ import type { PlanetWeather } from '../view/planet'
 import { prevailing } from '../simulation/weather'
 import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandData } from './field'
-import { refine, type LandDetail } from './detail'
+import { refine, spareDetail, type LandDetail } from './detail'
 import { contactWindow } from './contact'
 import { alpineContact, sandContact } from './contactClimate'
 import { locate } from './detail'
@@ -224,7 +224,7 @@ export function createLand(
   /** Centre, width in metres, and one once the map is there. */
   const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
-  let parked: ReturnType<typeof refine> | undefined
+  let spare: ReturnType<typeof spareDetail>
   let limits: number[] = []
   let contactShare = 0
   const aperture = new Vector4()
@@ -487,15 +487,7 @@ export function createLand(
       if (patch.metadata) delete patch.metadata.contactRows
       eligible = false
       chooseContact()
-      // A disabled mesh still owns its dynamic buffers and index array.
-      // Refill them on re-entry, without exposing old heights to queries.
-      parked = moving && fine?.nested && patch.getIndices() === fine.indices &&
-        patch.isVertexBufferUpdatable('position') ? fine : undefined
-      // The two short views can otherwise pin the entire worker packet.
-      if (parked) {
-        parked.east = parked.east.slice()
-        parked.south = parked.south.slice()
-      }
+      spare = spareDetail(fine, patch.getIndices())
       fine = undefined
       contactShare = 0
       growth?.place()
@@ -503,8 +495,8 @@ export function createLand(
       aperture.setAll(0)
       return
     }
-    const high = (fine = refine(data, geometry, input, tiles?.contactSampler(), fine ?? parked, moving))
-    parked = undefined
+    const high = (fine = refine(data, geometry, input, tiles?.contactSampler(), fine ?? spare, moving))
+    spare = undefined
     const { east, south } = input
     const end = east.length - 1
     if (ledger) {
