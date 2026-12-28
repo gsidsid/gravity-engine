@@ -1,5 +1,6 @@
 import type { PortTheme } from '../../berths/reserve'
 import { drawCityPlacement } from '../../citykit'
+import { relief } from '../../citykit/civic/relief.ts'
 import type { Works } from '../../port/kit'
 import { formedTube, metal } from '../../port/metalwork'
 import type { Coating } from '../../vessel/geometry'
@@ -111,28 +112,33 @@ function draw(g: Works, theme: PortTheme, porch: Porch, level: number) {
   const snow = theme === 'ice'
   const u = width * 0.5,
     v = depth * 0.5
-  const aid = use === 'aid',
-    read = use === 'archive',
+  const read = use === 'archive',
     taps = use === 'refill'
-  const ink = aid ? metal.optic(0x8ffbc3) : taps ? metal.optic(0x91e9ed) : milk
-  const enamel = aid
-    ? metal.enamel(0x176555)
-    : taps
-      ? metal.enamel(0x38616f)
-      : read
-        ? metal.enamel(0x883f32)
-        : p.trim
+  if (use === 'aid') {
+    relief(g, theme, level, sign)
+    for (const [id, x, z] of parts) {
+      if (level) drawCityPlacement(g, { id, at: [x, 0, z], yaw: 0 }, theme, fine)
+      else {
+        const w = id.includes('district') ? 1.31 : .87
+        t.box(iron, [x, 1.192, z], [w, 2.384, .654])
+        t.box(metal.optic(0x8ffbc3), [x, 1.79992, z + .323], [w * .788, .143, .046])
+      }
+    }
+    return
+  }
+  const ink = taps ? metal.optic(0x91e9ed) : milk
+  const enamel = taps ? metal.enamel(0x38616f) : read ? metal.enamel(0x883f32) : p.trim
   const box = (m: Coating, x: number, y: number, z: number, w: number, h: number, d: number, b = 0) =>
     t.box(m, [x, y, z], [w, h, d], fine ? b : 0)
   const back = 0.2 - v,
     post = u - 0.52
-  const head = aid ? 3.37 : taps ? 3.33 : read ? 2.78 : 2.48
+  const head = taps ? 3.33 : read ? 2.78 : 2.48
   const side = fine ? 11 : 6
   // Set the uprights behind the inspection strip and carry the raked
   // outriggers back to a bolted, drained shoe on the curb.
   for (const s of hands) {
     const x = s * post
-    const height = head + (taps ? 0.361 : !read && !aid ? 0.155 : 0.021)
+    const height = head + (taps ? 0.361 : !read ? 0.155 : 0.021)
     box(p.frame, x, height * 0.5, back, 0.177, height, 0.194, 0.024)
     t.beam(p.frame, [x, head - 0.059, back], [x, head - 0.059, v - 0.174], 0.143, 0.154)
     if (level) {
@@ -163,27 +169,6 @@ function draw(g: Works, theme: PortTheme, porch: Porch, level: number) {
         t.beam(brass, [x, head + 0.108, 0.391], [x, head + 0.513, 1.033], 0.048, 0.061)
       }
       box(timber, 0, 0.241, back, 2 * post, 0.469, 0.131, 0.047)
-    }
-  } else if (aid) {
-    // Keep a clear view through to the intercom. A tall beacon stays
-    // visible over stopped traffic from both sides of the boulevard.
-    awning(g, p.shell, enamel, p.rib, 0.153, [
-      [-1.511, head, -3.504, 3.509],
-      [0.99, head, -3.473, 3.454],
-      [1.314, head + 0.137, -3.092, 3.114],
-    ])
-    const x = post
-    box(enamel, x, 2.253, -0.512, 0.323, 4.506, 1.778, 0.077)
-    for (const s of hands) {
-      const a = x + s * 0.166
-      box(ink, a, 3.985, -0.531, 0.029, 0.765, 0.217)
-      for (const k of hands) box(ink, a, 3.985, -0.531 + k * 0.245, 0.029, 0.217, 0.269)
-      if (level) box(nickel, x + s * 0.174, 2.109, -0.361, 0.037, 0.203, 1.332, 0.019)
-    }
-    if (level) {
-      box(iron, x, 1.146, 0.382, 0.291, 1.294, 0.056, 0.023)
-      for (let i = 0; i < 4; i++) box(p.shell, x, 0.738 + i * 0.18, 0.415, 0.147, 0.058, 0.021)
-      box(ink, x, 1.663, 0.416, 0.119, 0.122, 0.023, 0.011)
     }
   } else if (taps) {
     // The chilled water plant runs against the kerb. A lower shelf is
@@ -263,13 +248,13 @@ function draw(g: Works, theme: PortTheme, porch: Porch, level: number) {
     box(milk, x, lightY - 0.037, v - 0.303, 1.41, 0.028, 0.112)
   }
   const signY = head + 0.279
-  const signX = read ? -1.13 : aid ? -0.787 : taps ? 0.712 : 1.047
+  const signX = read ? -1.13 : taps ? 0.712 : 1.047
   const signW = sign.length * 0.31 + 0.47
   const z = v - 0.128
   // Clamp each carrier to the actual height of its weather lip. The
   // winter shelter has a deep snow return above the sign, the refill
   // trough has a low horizontal eave below it.
-  const lip = head + (read ? .438 : taps ? .079 : aid ? .213 : snow ? .72 : .44)
+  const lip = head + (read ? .438 : taps ? .079 : snow ? .72 : .44)
   const rim = read ? 1.041 : taps ? 1.278 : aid ? 1.314 : 1.041
   for (const s of hands) {
     const x = signX + s*(signW*.5-.23)
@@ -285,8 +270,7 @@ function draw(g: Works, theme: PortTheme, porch: Porch, level: number) {
     }
   }
   // Archive letters sit in a narrow folded channel. Utility cabinets
-  // get a spigot and drip lip. The aid marker has a projecting blade
-  // perpendicular to the door, readable from along the pavement.
+  // get a spigot and drip lip.
   box(enamel, signX, signY, z, signW, read ? .407 : .476, .187, taps ? .027 : .008)
   box(iron, signX, signY, z+.082, signW-.148, .357, .076, .006)
   inscription(g, sign, [signX, signY, z+.126], signW-.282, .296, ink, fine, true, 0, theme)
@@ -294,15 +278,6 @@ function draw(g: Works, theme: PortTheme, porch: Porch, level: number) {
     for (const s of hands) {
       box(nickel,signX,signY+.211*s,z+.037,signW+.026,.031,.166,.005)
       if (level) box(brass,signX+s*(signW*.5-.039),signY,z+.1,.055,.389,.036,.003)
-    }
-  } else if (aid) {
-    const x = signX+signW*.5+.011
-    box(enamel,x,signY,z-.095,.133,.469,.366,.008)
-    if (level) for (const s of hands) {
-      const a = x+s*.068
-      box(ink,a,signY,z-.095,.014,.264,.086)
-      for (const hand of hands)
-        box(ink,a,signY,z-.095+hand*.087,.014,.086,.088)
     }
   } else if (taps) {
     box(nickel,signX,signY-.215,z+.093,signW-.036,.027,.066,.004)
