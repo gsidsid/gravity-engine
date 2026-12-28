@@ -1,5 +1,5 @@
 name: Flight and asset comparisons
-run-name: Check foliage admission and reconstructed detail (${{ github.run_number }})
+run-name: Match renderer commits to presentation and check scene work (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [tree,trial]
+        side: [trial]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,11 +43,7 @@ jobs:
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           cd apps/web
-          if [ "${{ matrix.side }}" = tree ]; then
-            node --import ./scripts/flight-study/grove-admission-build.mjs scripts/renderer-fixture.mjs --native --root . --out "$GITHUB_WORKSPACE/built"
-          else
-            node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built"
-          fi
+          node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built"
           du -sh "$GITHUB_WORKSPACE/built"
       - uses: actions/upload-artifact@v7
         with:
@@ -63,11 +59,11 @@ jobs:
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
-        course: [tree-flight,view-dune,view-forest,lens-dune,tree-return,tree-reverse,view-street,lens-forest,tree-zoom,lens-street]
+        course: [fast-forest,hull-proof,blocks-proof,live-dune,live-city,hull-clock,blocks-clock,brake-forest,blocks-flight,blocks-zoom]
     env:
-      LABEL: sight-${{ matrix.course }}
+      LABEL: delivery-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -86,11 +82,6 @@ jobs:
         with:
           name: built-trial
           path: built/trial
-      - if: startsWith(matrix.course, 'tree-')
-        uses: actions/download-artifact@v8
-        with:
-          name: built-tree
-          path: built/tree
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -100,24 +91,42 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{grove-admission,optics-study}.test.mjs
-          site="${COURSE#*-}"
-          opt=
-          if [ "$site" = street ];then opt=--lowStreet;site=city;fi
+          node --test scripts/flight-study/{cadence,presentation,canopy-cost}.test.mjs src/sandbox/genesis/crownBounds.test.mjs tests/{street-pass,terminal-ready,wall-depth}.test.mjs
+          bad=0
+          observe(){
+            DEBUG=pw:browser node --import ./scripts/flight-study/foreground.mjs "scripts/flight-study/$1.mjs" "$dir" "${@:2}" 2> >(grep -Ei 'IOGPU|MTLCommandBuffer|Metal device|command buffer execution failed|watchdog.*(second|hang|timeout)|GpuProcessHost|segmentation fault|gpu_process_host|Out of Memory|gpu_process|memory pressure|GPU process exited|^Error:|^TypeError:|^SyntaxError:' |cut -c1-440 | tee -a "$out/browser.log" >&2) || bad=1
+          }
           case "$COURSE" in
-            tree-*)
-              dir="$GITHUB_WORKSPACE/built/tree"
-              arms=fifo,pause,glide
-              case "$site" in
-                return) opt=--stress;;
-                zoom) opt=--zoom;;
-                reverse) arms=glide,pause,fifo;;
+            hull-*)
+              if [ "$COURSE" = hull-proof ];then
+                observe canopy-cost "$out/compare" --hull --proof --steps 16 --sample 2 --channel chrome
+              else
+                observe canopy-cost "$out/compare" --hull --steps 48 --sample 2 --channel chrome
+              fi;;
+            blocks-*)
+              case "$COURSE" in
+                blocks-proof) opt="--proof --steps 32 --rate 8 --at 16 --warm 18 --rounds 2";;
+                blocks-clock) opt="--trace";;
+                blocks-zoom) opt="--mode zoom --reverse";;
+                blocks-flight) opt=;;
               esac
-              node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/grove-admission.mjs "$dir" "$out/grove" --channel chrome --arms "$arms" $opt;;
+              observe street-pass "$out/compare" --lowStreet --headed --timeout 580 --channel chrome $opt;;
             *)
-              if [[ "$COURSE" = lens-* ]];then opt="$opt --zoom --reverse";fi
-              node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/optics-study.mjs "$dir" "$site" "$out/detail" --channel chrome --steps 16 --rate 15 --sizes 1280,1152,1024,896 $opt;;
+              site="${COURSE#*-}"
+              opt=
+              arms="stock observe two one"
+              if [[ "$COURSE" = brake-* ]];then arms="one two observe stock";fi
+              if [[ "$COURSE" = fast-* || "$COURSE" = brake-* ]];then opt=--entry;fi
+              if [ "$site" = city ];then opt=;fi
+              for arm in $arms; do
+                echo "$arm $(date +%s)" | tee -a "$out/launches.txt"
+                observe cadence "$site" "$out/$arm" --arm "$arm" --channel chrome --trace --timeout 460000 $opt
+              done;;
           esac
+          if [ "$bad" != 0 ];then
+            /usr/bin/log show --last 36m --style compact --predicate '(process == "kernel" OR process == "WindowServer" OR process == "Google Chrome Helper (GPU)") AND (eventMessage CONTAINS[c] "MTLCommandBuffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart" OR eventMessage CONTAINS[c] "GPU timeout" OR eventMessage CONTAINS[c] "GPU Hang" OR eventMessage CONTAINS[c] "PageFault" OR eventMessage CONTAINS[c] "ParavirtualizedGraphics")' 2>/dev/null | cut -c1-430 | tail -120 >"$out/metal.log" || true
+          fi
+          exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
