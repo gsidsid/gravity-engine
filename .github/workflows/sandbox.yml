@@ -1,4 +1,4 @@
-name: Capital kerbunison study
+name: Capital kerbspill views
 on:
   workflow_dispatch:
 permissions:
@@ -9,9 +9,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
+  photographs:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: ["snowport", "spaceport", "dustport"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 355
+    env:
+      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1152
+      H: 648
+      VIEWS: grand
+      FRAMES: 3
+      HOLD_CAMERA: "1"
+      BOOT_SMALL: "1"
+      PREVIEW_WIDTH: "336"
+      OBSERVER: "1"
+      MODEL_LOG: "1"
+      SETTLE: "1"
+      PREFETCH: "1"
+      WET_PASS: "1"
+      QUERY: "&watch=night"
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,52 +43,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Sills
-        if: success() || failure()
-        shell: bash
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52276763862
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
-          node tools/capital/dispatch/sillLight.mjs 2>&1|tee lux.txt
-      - name: Traffic
-        if: success() || failure()
-        shell: bash
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          node tools/capital/dispatch/laneBeams.mjs > lane.txt 2>&1;tail -3 lane.txt
-      - name: Web
-        if: success() || failure()
+          cd tools/capital
+          PLAN="$MISSION-poses.json" node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Trace
-        if: success() || failure()
-        shell: bash
-        run: |
-          node --test apps/web/tests/street-rays.test.mjs 2>&1|tee trace.txt
-      - name: Typeset
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/ribbonfit.mjs 2>&1|tee signs.txt
-      - name: Equipment
-        if: success() || failure()
-        shell: bash
-        run: |
-          for p in serviceProof vergefit tenderRotor;do node tools/capital/dispatch/$p.mjs > $p.txt 2>&1;tail -3 $p.txt;done
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbunison
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2
