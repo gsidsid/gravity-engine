@@ -6,6 +6,9 @@ import { metal, formedTube } from '../../port/metalwork'
 import { type Coating, type V, add, Y } from '../../vessel/geometry'
 import { stock, sweep } from '../terminal/profiles'
 import type { Piece } from '../fittings'
+import { outline } from '../../citykit/finishing/outline.ts'
+import { finishedWorks } from '../../citykit/surface.ts'
+import { promenadeTree } from '../../citykit/arboretum/index.ts'
 const dark = metal.elastic(0x1e2829)
 const zinc = metal.turned(0x959fa0)
 const warm = metal.optic(0xf4bb6c)
@@ -235,88 +238,13 @@ function counter(g: Works, theme: PortTheme, fine: boolean, item: Piece, service
     g.faces[j].p = g.faces[j].p.map((q) => add(q, [0, high, 0]))
 }
 
-// A long stone seat joined to a raised street tree bed. Branch crowns
-// bow toward the pavement. The skirt fits inside the furnishing strip.
+// Both the permanent street silhouette and the inspection piece are
+// cut from the same measured planting bed and branch drawing.
 function grove(g: Works, theme: PortTheme, fine: boolean, variant: number) {
-  const { t, p, box } = setup(g, theme)
-  const dry = theme === 'badlands',
-    snow = theme === 'ice'
-  const twig = metal.grit(0x655140),
-    leaf = metal.grit(dry ? 0x8d864e : snow ? 0x506e65 : 0x407245)
-  const darkLeaf = metal.grit(dry ? 0x565a39 : snow ? 0x344f47 : 0x2a5331)
-  const tips = metal.grit(dry ? 0xb4a666 : snow ? 0xb0bfad : variant ? 0xaa8031 : 0x78a64e)
-  box(iron, 0, 0.109, 0, 4.32, 0.218, 1.334, 0.031)
-  box(p.rib, -0.874, 0.319, -0.044, 2.627, 0.449, 1.287, 0.088)
-  box(dark, -0.899, 0.543, -0.05, 2.436, 0.078, 1.128)
-  box(p.frame, 1.241, 0.353, 0, 1.976, 0.216, 1.124)
-  for (let j = 0; j < 5; j++) box(twig, 1.294, 0.467, 0.417 - j * 0.199, 1.859, 0.049, 0.164)
-  box(iron, 1.299, 0.731, -0.516, 1.794, 0.594, 0.106)
-  box(warm, 1.291, 0.412, 0.546, 1.431, 0.027, 0.049)
-  if (fine) {
-    for (const q of hands) {
-      const x = 1.294 + q * 0.867
-      formedTube(
-        t,
-        zinc,
-        [
-          [x, 0.426, 0.363],
-          [x, 0.681, 0.363],
-          [x, 0.681, -0.372],
-          [x, 0.456, -0.372],
-        ],
-        0.026,
-        0.113,
-        7,
-      )
-      box(twig, x, 0.681, -0.078, 0.084, 0.059, 0.457, 0.018)
-    }
-  }
-  for (let j = 0; j < 3; j++) box(twig, 1.299, 0.639 + j * 0.144, -0.459, 1.813, 0.131, 0.071)
-  const x = -0.81,
-    z = -0.012
-  t.pipe(twig, [x, 0.569, z], [x + 0.103, 2.093, z + 0.047], 0.134, fine ? 9 : 6, 0.094)
-  const limbs = dry ? 6 : 8
-  for (let i = 0; i < limbs; i++) {
-    const a = i * 2.4 + variant * 1.837
-    const b: V = [x + 0.103, 1.44 + 0.153 * i, z + 0.043]
-    const end: V = [x + 0.13 + 0.651 * Math.cos(a), 2.53 + 0.179 * i, 0.367 * Math.sin(a)]
-    const radius = 0.548 - 0.014 * i
-    if (i > 4) t.pipe(twig, [x + 0.102, 1.44 + 0.153 * (i - 1), z + 0.047], b, 0.073, 5, 0.057)
-    t.pipe(twig, b, end, 0.067, 6, 0.037)
-    if (!fine) {
-      t.loft(
-        i % 3 === 0 ? tips : leaf,
-        [
-          [-radius, 0.164, 0.203, 0.095],
-          [0, snow ? 0.51 : 0.371, 0.446, 0.22],
-          [radius, 0.156, 0.158, 0.093],
-        ],
-        end,
-      )
-      continue
-    }
-    for (let j = 0; j < 7; j++) {
-      const th = j * 2.399 + i
-      const pivot = add(end, [0.227 * Math.cos(th), 0.148 * Math.cos(a + th), 0.152 * Math.sin(th)])
-      t.pipe(twig, end, pivot, 0.03, 5, 0.011)
-      for (let k = 0; k < 8; k++) {
-        const q = k * 2.399 + j * 0.214
-        const m = k === 1 ? tips : k % 2 ? leaf : darkLeaf
-        const point = (s: number, h: number, r: number): V =>
-          add(pivot, [r * Math.cos(q) - s * Math.sin(q), h, r * Math.sin(q) + s * Math.cos(q)])
-        const rise = (dry ? 0.16 : snow ? -0.12 : 0.072) + 0.214 * Math.sin(th + q)
-        const top = point(0, rise, 0.301)
-        for (const s of hands) {
-          const rim = point(s * 0.087, rise * 0.54 - 0.025, 0.148)
-          const mid = point(0, rise * 0.55 + 0.086, 0.139)
-          t.face([pivot, rim, mid], m, [Math.cos(q), 1, Math.sin(q)])
-          t.face([top, rim, mid], m, [Math.cos(q), 0.46, Math.sin(q)])
-          t.face([top, rim, pivot], darkLeaf, [0, -1, 0])
-        }
-      }
-    }
-  }
+  const bed = outline(finishedWorks(g, theme, 'shade bench ' + variant), theme, stock[theme])
+  promenadeTree(bed, variant, fine ? 2 : 1)
 }
+
 export function additions(theme: PortTheme, entries: Map<string, Piece>) {
   const stock: Piece[] = []
   function make(

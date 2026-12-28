@@ -1,7 +1,8 @@
 import {readFileSync,writeFileSync} from 'node:fs'
 import {library} from '../terrace/load.mjs'
 const {servicesAt}=await library('access/directory.ts')
-const {portService}=await library('access/port.ts')
+const {portService,apronService}=await library('access/port.ts')
+const {apronSeats}=await library('garages/apronPlan.ts')
 const {portSeats}=await library('garages/portContacts.ts')
 const {airport}=await library('mobility/arterial.ts')
 const {portEV}=await library('garages/portPlan.ts')
@@ -62,6 +63,13 @@ for(const file of process.argv.slice(2)){
      if(walk.length<2||!walk.every(p=>p?.length===3&&p.every(Number.isFinite)))flag('route',row.id)
    }
    return [section,...falls]
+ }
+ const tug=apronService(street,theme)
+ if(!tug)flag('missing airside',name)
+ else{
+   anchors.push(['U1',...tug.vehicle.bay])
+   samples.push({row:tug,label:'U1',boxes:apronSeats})
+   verify({...tug,kind:'airside'},null)
  }
  const pc=portService(street,theme)
  if(!pc)flag('no port',name)

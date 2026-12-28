@@ -23,7 +23,7 @@ export function streetProfile(w:Works,theme:PortTheme,type:StreetProfile,p:Param
     case 'bin':case 'return':case 'bench':case 'table':case 'counter':
     case 'post':case 'clock':case 'machine':case 'drum':
       return furniture(a,type)
-    case 'tree':case 'shade':case 'garden':case 'trellis':case 'nursery':
+    case 'tree':case 'shade':case 'shade-fork':case 'garden':case 'trellis':case 'nursery':
       return planting(a,type)
     case 'shop':case 'repair':case 'stall':case 'shelf':case 'court':
     case 'forum':case 'instrument':
