@@ -1,4 +1,4 @@
-name: Capital abrasion study
+name: Capital impacts study
 on:
   workflow_dispatch:
 permissions:
@@ -45,15 +45,21 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Ride
+      - name: Scars
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for i in fairing interline camber verges; do
-           THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -12 $i.txt
-           tail -4 $i.txt
-          done
+           THEMES=$name node tools/capital/dispatch/scuffs.mjs seatplan/live.json seatplan/alternate.json >scuffs.txt 2>&1 || { tail -23 scuffs.txt; exit 1; }
+          tail -4 scuffs.txt
+      - name: Survey
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then
+          node apps/web/src/sandbox/citykit/harbours/survey.mjs |tee bounds.txt
+          node apps/web/scripts/terminal-clearance.mjs --check |tee ranges.txt
+          fi
       - name: Web
         if: success() || failure()
         shell: bash
@@ -62,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: abrasion-${{ matrix.mission }}
+          name: impacts-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
