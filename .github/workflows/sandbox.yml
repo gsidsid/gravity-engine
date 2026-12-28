@@ -1,25 +1,23 @@
 name: Matched rendering bounds
-run-name: Locate graphics loss and remaining frame work (${{ github.run_number }})
+run-name: Inspect changing storefronts on matched low approaches (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
-env:
-  GRAVITY_BROWSER: chrome
 jobs:
-  measure:
+  screen:
     if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: macos-15
-    timeout-minutes: 54
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 5
       matrix:
-        course: [retire,forest,geometry,street,dune,city]
+        site: [city]
+        side: [trial,base,repeat]
     env:
-      LABEL: event-${{ matrix.course }}
-      COURSE: ${{ matrix.course }}
+      LABEL: depth-${{ matrix.site }}-${{ matrix.side }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,68 +29,21 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - run: |
           npm ci --prefix apps/web
-          if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
-
+          apps/web/node_modules/.bin/playwright install chromium
       - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52217707508
-          name: built-trial
-          path: built/trial
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52217707508
-          name: visual-inputs
-          path: apps/web
-      - name: Check the frame gates and record completion
-        shell: bash
+          name: built-${{ matrix.side == 'repeat' && 'base' || matrix.side }}
+          path: built
+      - name: Record every output frame, independent of the FPS study
         working-directory: apps/web
         run: |
-          set -eu
-          out="$GITHUB_WORKSPACE/reports"
-          mkdir -p "$out"
-          node --check scripts/flight-study/ablate.mjs
-          node --test scripts/flight-study/{retirement,ablate}.test.mjs
-          node scripts/flight-study/device.mjs "$out/device.json"
-          dir="$GITHUB_WORKSPACE/built/trial"
-          bad=0
-          watch_usage() {
-            while true; do
-              date -u +%s
-              ps -Ac -o comm=,rss=,%cpu= | grep -i 'chrome' | cut -c1-110 || true
-              sysctl -n kern.memorystatus_level_vm_pressure_level 2>/dev/null || true
-              sleep 3
-            done
-          }
-          watch_usage > "$out/process.txt" &
-          sampler=$!
-          trap 'kill "$sampler" 2>/dev/null || true' EXIT
-          run_experiment() {
-            local tag="$1" site="$2"
-            shift 2
-            echo "Condition $tag"
-            DEBUG=pw:browser node scripts/flight-study/ablate.mjs "$dir" "$site" "$out/$tag" --channel chrome --warm 18 --steps 60 --timeout 365 "$@" 2>"$RUNNER_TEMP/pw-$tag.log" || bad=1
-            grep -Ei 'GPU process|context lost|SIG[A-Z]+|^Error:|^TypeError:|^ReferenceError:|^TimeoutError:|INVALID_|[Ee]rror:|CONTEXT_LOST|Fatal|Metal|ANGLE' "$RUNNER_TEMP/pw-$tag.log" |cut -c1-420 |tail -42 > "$out/$tag.err" || true
-            tail -4 "$out/$tag.err"
-          }
-          case "$COURSE" in
-            geometry|retire)
-              probes='trace blank main screen'
-              if [ "$COURSE" = retire ];then probes='trace drain read cube';fi
-              for probe in $probes; do
-                run_experiment "$probe" city --modes timed --arms stock,stock,stock --isolate "$probe"
-              done
-              ;;
-            *)
-              scene="$COURSE"
-              args=(--modes timed,zoom --arms stock,traffic,blank,frozen-blank,frozen-lean,frozen,stock)
-              if [ "$COURSE" = street ];then scene=city; args+=(--lowStreet);fi
-              run_experiment forward "$scene" "${args[@]}"
-              run_experiment backward "$scene" "${args[@]}" --reverse
-              ;;
-          esac
-          exit "$bad"
+          extra=
+          if [ "${{ matrix.site }}" = city ]; then extra=--lowStreet; fi
+          node --check scripts/flight-study/arcades.mjs
+          node --check scripts/flight-study/arcades-compare.mjs
+          node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built" "${{ matrix.site }}" "$GITHUB_WORKSPACE/reports" --software --width 480 --warm 24 --steps 16 --rate 4 --modes pictures --arcades --every 1 --plain --syncPhase --timeout 4800 $extra
       - if: always()
         uses: actions/upload-artifact@v7
         with:

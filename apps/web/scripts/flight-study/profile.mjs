@@ -14,13 +14,14 @@ const {values,positionals:[build,site,directory]}=parseArgs({allowPositionals:tr
   cpu:flag,noise:flag,skip:string,native:flag,webkit:flag,plain:flag,steps:string,modes:string,monitor:flag,probe:flag,queues:flag,lowStreet:flag,syncPhase:flag,
   width:string,warm:string,rate:string,speed:string,timeout:string,every:string,software:flag,targets:string,radiance:flag,channel:string,
   submit:string,frontend:flag,settle:flag,openGL:flag,axis:flag,alpine:flag,urbanOcc:flag,reflection:string,families:flag,
-  waits:flag,shadow:flag,blank:flag,
+  waits:flag,shadow:flag,blank:flag,arcades:flag,
 }})
 if(values.submit&&(!['flush','queued','layouts'].includes(values.submit)||!values.plain||values.probe||values.queues||values.monitor))
   throw Error('Use --plain --submit flush|queued|layouts without GL observers')
 if(values.frontend&&(!values.plain||values.probe||values.cpu))throw Error('Use --plain --frontend without other probes')
 if(values.alpine&&values.probe)throw Error('Two sample queries cannot overlap')
 if(values.urbanOcc&&(!values.plain||site!=='city'))throw Error('Use a plain city view for the occlusion study')
+if(values.arcades&&(!values.plain||site!=='city'||values.urbanOcc||values.blank))throw Error('Use a plain city view for --arcades')
 if(values.reflection&&!['stock','freeze','split'].includes(values.reflection))throw Error('Unknown reflection experiment')
 if(values.families&&(values.plain||values.probe))throw Error('Use --families without other GPU instrumentation')
 if(values.shadow&&!values.waits)throw Error('Shadow requires the two-sided wait probe')
@@ -56,6 +57,7 @@ try{
   if(values.axis)await page.addInitScript((await import('./axis-study.mjs')).recordAxis)
   if(values.alpine)await page.addInitScript((await import('./terrain-alpine.mjs')).recordAlpine)
   if(values.urbanOcc)await page.addInitScript((await import('./urban-occ.mjs')).recordUrbanOcclusion,{sample:4})
+  if(values.arcades)await page.addInitScript((await import('./arcades.mjs')).recordArcades)
   if(values.reflection)await page.addInitScript((await import('./reflection-page.mjs')).recordReflection,values.reflection)
   if(values.waits)await page.addInitScript((await import('./gl-wait.mjs')).waitInit(!!values.shadow))
   if(values.blank)await page.addInitScript((await import('./ablate-page.mjs')).recordCuts,(values.modes||'timed,zoom').split(',').map(()=>'blank'))
@@ -117,6 +119,13 @@ try{
   }
   if(values.frontend)save('frontend',await page.evaluate(()=>window.__flightFrontend))
   if(values.axis)save('axis',await page.evaluate(()=>window.__axisStudy))
+  if(values.arcades){
+    const data=await page.evaluate(()=>window.__arcades)
+    save('arcades',data)
+    const summary=(await import('./arcades.mjs')).summarizeArcades(data)
+    console.log('Arcade depth support',JSON.stringify(summary))
+    if(data.errors.length||!summary.exact||data.frames.length!==logs.reduce((n,l)=>n+l.frames.length,0))process.exitCode=1
+  }
   if(values.reflection)save('reflection',await page.evaluate(()=>window.__reflectionStudy))
   if(values.urbanOcc){
     const occ=await page.evaluate(()=>window.__urbanOcclusion)
