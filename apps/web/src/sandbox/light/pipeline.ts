@@ -333,6 +333,19 @@ export class Pipeline {
     this.reset = true
   }
 
+  /** Only an accepted flight reset forgets the weather at the old site.
+   * Camera cuts and opening or dismissing the map must keep the snow. */
+  restartWeather() {
+    this.wash.restart()
+    this.snow?.restart()
+    canopyOf(this.scene).restart()
+    this.frame.creep.creep.clear()
+    this.frame.creep.dry = 0
+    this.frame.weather = calmWeather()
+    this.frame.airborne = stillSky()
+    this.frame.dust = clearAir()
+  }
+
   /** Place of a solid in the frame. The graphics chip skips what a finished
    * solid hides, but not behind a surface that may still discard a pixel. The
    * ground has the dearest pixels of all, so plants, stones and buildings hide

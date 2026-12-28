@@ -839,6 +839,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     if(restart||t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
       launch.reset();clock.reset();preflightDraw.reset();ready=false;canvas.dataset.state='loading'
       if(restart){
+        lumen?.restartWeather()
         surfaces.restart(t,sample?.setup)
         canvas.dataset.launch='preparing';groundReady=false
       }
