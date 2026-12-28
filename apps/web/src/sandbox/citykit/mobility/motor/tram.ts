@@ -1,10 +1,9 @@
+import { headsign, stack, shuttleSill } from './pressworkTram'
 import { shuttleTrack } from './equipment'
 import { heatPump, conduit } from './rooftops'
 import { reversing } from './screenKit'
 import { type Car, sides, iron, steel, alloy } from '../../../urban/fleet/schedule'
 import { Z, X, Y, type V } from '../../../vessel/geometry'
-import { label } from '../../../port/legends'
-import { plate } from '../../../urban/fleet/bodyworkShell'
 import { type Frame,monocoque } from './monocoque'
 import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
@@ -93,8 +92,8 @@ function cab(b:Car) {
   t.box(iron,[0,2.103,2.127],[1.403,.223,.174],mid?.031:0)
   t.box(black,[0,2.106,2.219],[1.32,.163,.055],mid?.017:0)
   if(mid){
-    plate(b,label.transit,[0,2.109,2.251],.652,.141,.81,[1,0,0])
-    for(const s of sides)t.box(cool,[s*.513,2.115,2.249],[.138,.024,.011])
+
+    for(const s of sides)t.box(cool,[s*.513,2.115,2.257],[.138,.024,.011])
   }
 }
 
@@ -218,8 +217,11 @@ export function tram(b:Car) {
   for(const s of sides) {
     signature(b,s)
     sliding(b,s)
+    stack(b,s)
+    shuttleSill(b,s)
   }
   cab(b)
+  headsign(b)
   returnBank(b)
   roof(b)
   conduit(b)

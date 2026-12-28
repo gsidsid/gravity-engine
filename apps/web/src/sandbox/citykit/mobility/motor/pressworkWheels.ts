@@ -10,7 +10,7 @@ const hub = metal.satin(0x817862)
 const key = metal.ceramic(0xc7ac77)
 
 // A dish is a set of real ram-air passages. The leading edge starts at
-// the recess in the brake bell and each vein discharges at the bead.
+// the recess in the brake bell and each vane discharges at the bead.
 // Depth, radius and angle all follow the sprung steering hard point.
 export function roadDish(b: Car, s: number, z: number) {
   const { t, halfTyre: d, r, model, fine } = b
@@ -97,7 +97,7 @@ export function beadLock(b:Car,s:number,z:number) {
     const tangent:V=[0,-Math.sin(a),s*Math.cos(a)]
     const at = (x:number,k:number):V=>[p[0]+s*d*x,r+r*k*radial[1],z+r*k*radial[2]]
     t.box(lock?hub:steel,at(1.069,h-.009),[.013,.024,lock?.068:.035],.003,[axis[0],radial,tangent])
-    if(lock)t.pipe(iron,at(1.089,h-.012),at(1.165,h-.012),.009,6)
+    if(lock)t.pipe(iron,at(1.089,h-.012),at(1.143,h-.012),.009,6)
     if(j===0)t.box(key,at(1.006,.856),[.009,.012,.032],0,[axis[0],radial,tangent])
   }
 }
