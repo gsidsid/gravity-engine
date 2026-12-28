@@ -1,4 +1,4 @@
-name: Capital kerbpulling study
+name: Capital kerbboiler study
 on:
   workflow_dispatch:
 permissions:
@@ -38,61 +38,21 @@ jobs:
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Pilot
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/pilot.mjs pilot.jpg 2>&1|tee pilot.txt
-      - name: Depth
+      - name: Cabs
         if: success() || failure()
         shell: bash
         run: |
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/railClip.mjs depth.png 2>&1|tee depth.txt
-      - name: Relay
+          node tools/capital/dispatch/drawbarGlass.mjs cab.jpg > cab.txt 2>&1;tail -12 cab.txt
+      - name: Glass
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/relay.mjs 2>&1|tee relay.txt
-      - name: Desk
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/desk.mjs desk.jpg 2>&1|tee desk.txt
-      - name: Verify
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/railglass.mjs railglass.jpg 2>&1|tee railglass.txt
-      - name: Fit
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/trunkfit.mjs 2>&1|tee trunkfit.txt
-      - name: Bench
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/bulkhead.mjs bulkhead.jpg 2>&1|tee bulkhead.txt
-      - name: Sections
-        if: success() || failure()
-        shell: bash
-        run: |
-          SHEET=1 node tools/capital/dispatch/drawbar.mjs >drawbar.txt 2>&1;tail -5 drawbar.txt
-      - name: Wheels
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/fleetcheck.mjs 1 2 5 2>&1|tee fleetcheck.txt
-      - name: Bumpers
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/roadpress.mjs 1 2 2>&1|tee roadpress.txt
+          node tools/capital/dispatch/pressfit.mjs 1 2 5 > fit.txt 2>&1;tail -5 fit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbpulling
+          name: kerbboiler
           retention-days: 2
           path: |
             *.txt
