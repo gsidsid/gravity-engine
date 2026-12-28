@@ -43,7 +43,7 @@ function escapeWalk(d:Yard,y:number,start:number,end:number,exposed:boolean) {
   box(floor,door,y-.206,z,w,.412,v)
   box(cast,door,y+head+.132,z,w+.692,.264,v)
   for(const s of sides){
-    box(d.lip,door+(w*.5+.202)*s,y+1.691,z,.372,3.622,v)
+    box(d.lip,door+(w*.5+.189)*s,y+1.691,z,.391,3.622,v)
     box(d.feature,door+1.602*s,y-.017,z,.109,.061,v-.121)
     box(rescue,door+1.911*s,y+.283,z,.199,.052,v-.157)
   }
@@ -72,9 +72,17 @@ function haulage(d:Yard,y:number,start:number,end:number,outer:boolean) {
   const {box,mid,fine}=d
   const [a,b]=cart,w=b-a,x=(a+b)*.5,v=end-start,z=(start+end)*.5
   box(floor,x,y-.248,z,w,.496,v)
-  box(cast,x,y+clear+.238,z,w+1.371,.476,v)
+  box(cast,x,y+clear+.391,z,w+1.371,.476,v)
   const skin=(u:number,p:number,q:number,h:number)=>{
-    box(d.lip,u,y+(clear+h)*.5,(p+q)*.5,.651,clear-h,q-p)
+    const s=u<x?-1:1
+    box(d.lip,u,y+(clear+h)*.5+.067,(p+q)*.5,.651,clear-h+.247,q-p)
+    // A toe plate and a sill angle close the drain at the wall. Keep
+    // the opening above the crosswalk free on the inboard left side.
+    if(h===0){
+      box(rib,x+9.153*s,y-.116,(p+q)*.5,.321,.224,q-p)
+      box(weld,x+9.167*s,y+.337,(p+q)*.5,.27,.736,q-p)
+      box(d.feature,x+9.123*s,y+.555,(p+q)*.5,.208,.107,q-p-.094)
+    }
   }
   skin(b+.524,start,end,0)
   if(outer)skin(a-.524,start,end,0)
@@ -115,7 +123,7 @@ function haulage(d:Yard,y:number,start:number,end:number,outer:boolean) {
   if(outer&&mid) {
     const sign=returnWall(d,b+.215,end-8.057,-1)
     slab(sign,[0,y+4.265,5.736,1.435,.234],-.116,.204,d.service,.076,weld)
-    legend(sign,'BAY 02',0,y+4.265,.207,4.238,.868,d.light)
+    legend(sign,'BAY B',0,y+4.265,.207,4.238,.868,d.light)
   }
 }
 

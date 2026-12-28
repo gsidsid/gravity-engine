@@ -4,6 +4,8 @@ import { cast, pad } from '../fabric/armour'
 import { inland, returnWall } from '../harbours/reveal'
 import { boot, hands, ochre, rim, steel, tie } from './section'
 import { board, flight, jade, lift, wayfinding, windows } from './portalFixtures'
+import { indexSign, waiting } from './portalWaiting'
+import { canopy } from './portalCanopy'
 
 // Both 64 m section tiles retain their glazed outside parapets. Board
 // from the centre instead: 2.810 m from track axis to platform, leaving
@@ -36,19 +38,20 @@ export function island(d:Yard){
   for(const s of hands){
     const a=64+s*24.5
     pad(d,a,0,5,5.36,1.273,7.51,.43,d.service)
-    lift(returnWall(d,a-s*2.5,0,s<0?1:-1),0,1.35,0,true)
+    lift(returnWall(d,a-s*2.5,0,s<0?1:-1),0,1.35,0,true,s<0?'LIFT A':'LIFT B')
     for(const j of hands){
       const side=j>0?d:inland(d,a,0),x=j>0?a:0
       board(side,'LIFTS',x,4.668,2.68,4.01,.923)
       box(j>0?d.light:d.fire,a,3.192,j*2.671,3.17,.148,.162)
     }
   }
+  waiting(d)
+  canopy(d)
   for(const x of [14,64,114]){
     box(ink,x,5.852,0,.4,1.039,4.181)
     for(const s of hands){
       box(steel,x,6.886,s*1.613,.219,1.348,.231)
-      wayfinding(returnWall(d,x+s*.2,0,s),0,5.852,0,
-        x===64?label.transit:s*(x-64)>0?label.lift:label.wayOut,3.197)
+      indexSign(returnWall(d,x+s*.2,0,s),x===64,s*(x-64)>0)
     }
   }
   // Close the entire gallery cut, including the cavity above the way.
@@ -112,7 +115,7 @@ export function transfer(d:Yard){
   for(const s of hands){
     const x=64+32.5*s
     pad(d,x,0,21,16.8,-12.72,-4.903,1.92,d.hull,.39)
-    lift(returnWall(d,x-10.5*s,0,s<0?1:-1),0,-12.31,0,true)
+    lift(returnWall(d,x-10.5*s,0,s<0?1:-1),0,-12.31,0,true,s<0?'LIFT A':'LIFT B')
     const p=x+3.617*s
     for(const j of hands){
       const face=j===1?d:inland(d,p,0)

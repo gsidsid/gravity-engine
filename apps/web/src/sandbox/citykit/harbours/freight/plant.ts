@@ -1,8 +1,8 @@
 import { type Yard, ink, rib, sides, zinc } from '../../../urban/admiralty/works'
 import { metal } from '../../../port/metalwork'
 import { cast, legend, signal, slab, weld } from '../../fabric/armour'
-import { inland,returnWall } from '../reveal'
-import { cart, clear, lower, upper } from './plan'
+import { inland, returnWall } from '../reveal'
+import { cart, lower, upper } from './plan'
 
 const tread=metal.grate(0x474842)
 const track=metal.turned(0x8a8170)
@@ -21,6 +21,7 @@ function lift(d:Yard) {
   for(const s of sides){
     const x=-740+9.39*s
     box(d.spine,x,y+5.977,-29,.471,12.342,18.51)
+    box(ink,-740+9.128*s,y-.146,-29,.273,.286,18.015)
     box(d.feature,x,y+1.277,-29,.491,.183,17.848)
     for(const j of sides){
       const z=-29+8.477*j
@@ -43,8 +44,8 @@ function lift(d:Yard) {
       if(fine) t.pipe(track,[-740+9.097*s,y+1.644,z-.224],[-740+9.097*s,y+1.644,z+.224],.086,10)
     }
   }
-  box(d.hull,-740,y+6,-19.28,18.77,12.168,.566)
-  const end=inland(d,-740,-19.563)
+  box(d.hull,-740,y+6,-19.258,18.77,12.168,.566)
+  const end=inland(d,-740,-19.541)
   slab(end,[0,y+5.933,13.67,8.438,.941],-.063,.237,cast,.128,d.lip)
   slab(end,[0,y+6.118,11.06,3.191,.413],.164,.414,ink,.119,weld)
   legend(end,'FREIGHT',0,y+6.118,.416,9.415,1.844,d.light)
@@ -80,13 +81,27 @@ export function machine(d:Yard) {
   // and the buffer seat. Hoist wires run down the outside of the car.
   for(const s of sides){
     const x=-740+s*10.071
-    box(d.service,x,lower+h*.5-1,-29,.367,h,19.447)
+    box(d.service,x,lower+h*.5-1,-28.62,.367,h,18.674)
+    box(weld,x,upper+15.376,-29,.801,1.41,18.421)
     for(const q of sides){
       const z=-29+q*7.271
       box(rib,x,lower+h*.5-1.12,z,.466,h+.149,1.423)
-      const p=-740+9.244*s
-      t.pipe(track,[p,lower+13.426,z],[p,upper+14.738,z],.089,fine?16:8)
-      t.pipe(cooling,[x-.271,upper+14.791,z],[x+.273,upper+14.791,z],1.234,mid?24:10)
+      // The standing line meets the sheave tangentially. Its axle
+      // reaches the side steel, and the winding side of each rope
+      // drops to a separate drum outside the swept cargo aperture.
+      const p=-740+9.244*s,y=upper+14.791,r=.688
+      const centre=z+q*r,tail=centre+q*r
+      const n=fine?28:mid?18:10
+      box(cast,p,lower+13.622,z,.567,.718,.831)
+      t.pipe(track,[p,lower+13.77,z],[p,y,z],.089,fine?16:8)
+      t.pipe(cooling,[p-.138,y,centre],[p+.138,y,centre],r,n)
+      t.pipe(weld,[p-.237*s,y,centre],[x+.166*s,y,centre],.201,mid?14:8)
+      t.pipe(track,[p,y,tail],[p,y-.944,tail],.089,fine?12:8)
+      t.pipe(cooling,[p-.227*s,y-.944,tail],[x+.113*s,y-.944,tail],.367,n)
+      if(mid)for(const side of sides){
+        const u=p+side*.162
+        t.pipe(d.lip,[u-.048,y,centre],[u+.048,y,centre],r+.094,n)
+      }
       if(!mid)continue
       for(let j=0;j<9;j++){
         const y=lower+1.617+j*14.362

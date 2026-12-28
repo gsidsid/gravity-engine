@@ -1,6 +1,6 @@
 import type { Envelope } from '../../../urban/admiralty/undercity'
 import {
-  type Cell, type Region, cart, decks, exitLeft, exitRight, far, flight, flightRise, flights, head,
+  type Cell, type Region, cart, decks, endWalls, exitLeft, exitRight, far, flight, flightRise, flights, head,
   land, levels, lower, mouths, near, openings, stair, step, steps, upper,
 } from './plan.ts'
 
@@ -37,9 +37,9 @@ function stairs(cells:Cell[]){
   }
   // The car is held at the lower stop. Survey its roof truss and the
   // closed barrier at the other stop, retaining the clear loading bay.
-  cells.push([-764.359,-763.641,near,far,lower,upper+head])
+  cells.push(...endWalls,[-764.359,-763.641,near,far,lower,upper+head])
   cells.push([...cart,lower+12,lower+13.741],
-    [cart[0],cart[1],-38.34,-37.75,upper,upper+12],
+    [cart[0],cart[1],-38.425,-37.75,upper,upper+12],
     [stair[0],stair[1],near,far,upper+2.81,upper+3.17])
 }
 
@@ -53,7 +53,7 @@ export function freightBounds(region:Region,original:Envelope[]):Envelope[]{
   for(const deck of decks){
     if((deck==='lower'?'shaft':'upper')!==region)continue
     const z=mouths[deck],y=levels[deck]
-    cells.push([exitLeft,exitRight,z+.061,z+.211,y,y+1.212])
+    cells.push([exitLeft,exitRight,z+.041,z+.211,y,y+1.212])
   }
   const result=cells.map(([l,r,b,f,y,t]):Envelope=>[(l+r)*.5,(b+f)*.5,(r-l)*.5,(f-b)*.5,y,t])
   saved.set(region,result)

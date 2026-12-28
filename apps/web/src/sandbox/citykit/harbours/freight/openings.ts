@@ -46,7 +46,7 @@ export function girder(l:number,r:number,at:number,alongX:boolean,half:number){
 function header(d:Yard,x:number,y:number,z:number,w:number,h:number,name:string){
   const q=inland(d,x,z)
   slab(q,[0,y,w,h,h*.176],-.113,.296,ink,.053,weld)
-  legend(q,name,0,y,.301,w*.874,h*.711,identity)
+  legend({...q,mid:true},name,0,y,.301,w*.874,h*.711,identity)
   q.box(d.light,0,y+h*.426,.299,w*.823,h*.058,.068)
 }
 
@@ -82,7 +82,7 @@ export function loadingFace(d:Yard,l:number,r:number,b:number,t:number,z:number,
     d.box(d.lip,x,y+h+.351,z-.427,w+1.991,.687,1.413,.089)
     d.box(d.fire,x,y+h+.106,z-1.102,w*.81,.099,.154)
   }
-  header(d,-740,y+14.053,z,17.36,2.304,deck==='lower'?'CARGO 01':'CARGO 02')
+  header(d,-740,y+14.053,z,17.36,2.304,deck==='lower'?'CARGO A':'CARGO B')
   header(d,-766.3,y+4.888,z,4.37,1.039,'EXIT')
   if(!d.mid)return
   for(const x of [-760.88,-757.92,-754.96,-752]){

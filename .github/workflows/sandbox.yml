@@ -1,4 +1,4 @@
-name: Capital freightwell study
+name: Capital cleats study
 on:
   workflow_dispatch:
 permissions:
@@ -45,18 +45,19 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Transfer
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name STRICT=0 node tools/capital/dispatch/portal.mjs >portal.txt 2>&1;tail -4 portal.txt
+          THEMES=$name STRICT=0 node tools/capital/dispatch/landing.mjs seatplan/live.json seatplan/alternate.json >landing.txt 2>&1;tail -4 landing.txt
+          STRICT=0 node tools/capital/dispatch/boarding.mjs seatplan/live.json seatplan/alternate.json >boarding.txt 2>&1;tail -4 boarding.txt
       - name: Cage
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = dustport ];then node tools/capital/dispatch/freight.mjs 2>&1|tee freight.txt;fi
-      - name: Bodies
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/fleetcheck.mjs >fleetcheck.txt 2>&1;tail -4 fleetcheck.txt
-          THEMES=$name node tools/capital/dispatch/roadpress.mjs 2>&1|tee roadpress.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -65,7 +66,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: freightwell-${{ matrix.mission }}
+          name: cleats-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

@@ -2,9 +2,11 @@ import { type Yard, ink, rib, sides, zinc } from '../../../urban/admiralty/works
 import { type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { cast, identity, legend, slab, weld } from '../../fabric/armour'
+import { bench } from '../../market/craft'
+import { letters } from '../../market/signs'
 import { inland } from '../reveal'
 import {
-  approach, exitRight, far, flight, flightRise, flights, head, land, link,
+  approach, endWalls, exitRight, far, flight, flightRise, flights, head, land, link,
   lower, near, rise, stair, step, steps, tread, turn, upper,
 } from './plan'
 
@@ -29,6 +31,9 @@ function lining(d:Yard){
   panel(r,r+.44,approach,link[3],lower+head,upper)
   // A pressure barrier runs down the centre between the flights only.
   panel(-764.359,-763.641,near,far,base,top)
+  for(const q of endWalls)panel(...q)
+  box(cast,-764,top+.115,(approach+turn)*.5,r-l+.747,.292,turn-approach+.343)
+  box(cast,-764,lower-.417,(near+turn)*.5,r-l+.581,.477,turn-near+.316)
   box(rib,-764,upper+2.99,(near+far)*.5,r-l,.36,far-near)
   for(const y of [lower,upper]){
     const sign=inland(d,-766.3,near)
@@ -36,6 +41,10 @@ function lining(d:Yard){
     slab(sign,[0,y+2.554,2.67,.522,.069],-.083,.071,ink,.022,weld)
     legend(sign,'EXIT',0,y+2.554,.073,2.07,.347,rescue)
     box(cast,-766.3,y+2.814,near,3.893,.181,.28)
+    box(cast,-766.3,y+2.811,approach,3.93,.249,.257)
+    slab(d,[-766.3,y+2.532,2.628,.588,.052],approach-.077,approach+.109,ink,.022,weld)
+    legend(d,'EXIT',-766.3,y+2.538,approach+.112,2.183,.359,rescue)
+    box(rescue,-766.3,y+2.897,approach+.114,1.811,.067,.087)
   }
 }
 
@@ -57,7 +66,7 @@ function landing(d:Yard,k:number){
       const face=out<0?d:inland(d,u,rim)
       const x=out<0?u:0,v=out<0?rim:0
       slab(face,[x,y+1.783,1.211,.717,.078],v-.064,v+.136,ink,.026,weld)
-      legend(face,String(k).padStart(2,'0'),x,y+1.783,v+.139,.924,.494,identity)
+      letters(bench(face.g,face.theme,face.fine),String(k).padStart(2,'0'),[x,y+1.783,v+.147],.47,identity)
     }
     box(d.feature,u,y+.102,rim-out*.076,b-a-.03,.307,.221)
   }

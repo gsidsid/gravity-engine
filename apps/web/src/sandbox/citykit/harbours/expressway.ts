@@ -56,6 +56,11 @@ export function airportExpress(book:Book,theme:PortTheme) {
     interval(shield+85,shield+92,z-3.18,z+3.18,y+1,y+8),
     interval(end-4,end,z-43,z+43,y-2,y+10),
   ]
+  head.push(interval(shield+5,shield+123,z-4.21,z+4.21,y+4.89,y+7.06))
+  for(const a of [31,53,75,97])for(const side of [-1,1]){
+    const v=z+side*2.17
+    head.push(interval(shield+a-2.89,shield+a+2.89,v-.74,v+.74,y+1.35,y+3.91))
+  }
   for(const a of [14,64,114])head.push(interval(shield+a-1,shield+a+1,z-3,z+3,y+4.9,y+8))
   for(const side of [-1,1]){
     const edge=z+side*28.02

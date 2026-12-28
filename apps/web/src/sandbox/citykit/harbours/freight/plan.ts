@@ -37,6 +37,12 @@ export function step(k:number,i:number):Cell{
   return [x-1.9,x+1.9,z-tread*.5,z+tread*.5,top-.216,top]
 }
 export const decks:Deck[]=['lower','upper']
+// Nobody can walk off the unused half of the first or last return.
+// The solid stops clear the soffits of the following and preceding runs.
+export const endWalls:Cell[]=[
+  [-763.641,stair[1],near,near+.268,lower,lower+3.53],
+  [stair[0],-764.359,near,near+.268,upper-1.36,upper+head],
+]
 
 export function openings():Cell[]{
   const all:Cell[]=[

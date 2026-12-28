@@ -1,10 +1,10 @@
 import { type Yard, ink, zinc } from '../../urban/admiralty/works'
-import { label } from '../../port/legends'
 import { Y } from '../../vessel/geometry'
 import { cast, lamp, pad, slab } from '../fabric/armour'
 import { inland, returnWall } from '../harbours/reveal'
 import { hands, rim, steel } from './section'
-import { board, bronze, flight, grate, jade, lift, wayfinding, windows } from './portalFixtures'
+import { board, bronze, flight, grate, lift, windows } from './portalFixtures'
+import { stationEntry } from './portalEntry'
 
 // The stairs run between the lower street and the interchange's protected
 // service landing, six metres below the underside of the station. An even
@@ -88,7 +88,7 @@ function pier(d:Yard,s:-1|1,ground:number) {
   const out=returnWall(d,x+s*10.5,0,s)
   const lobby=returnWall(d,x-s*10.5,0,s===1?-1:1)
   for(const axis of [ground,-24]){
-    lift(lobby,0,axis,0,false)
+    lift(lobby,0,axis,0,false,s<0?'LIFT A':'LIFT B')
     board(lobby,'PLATFORM',0,axis+4.617,0,7.93,1.27)
   }
   for(const z of [-8.22,8.22]){
@@ -122,7 +122,7 @@ function pier(d:Yard,s:-1|1,ground:number) {
 function lobby(d:Yard,y:number){
   const {box,t,mid,fine}=d
   const street=inland(d,64,0)
-  t.face([[15,y,-42],[113,y,-42],[113,y,32],[15,y,32]],d.lip,Y)
+  d.g.heatedFloor(()=>t.face([[15,y,-42],[113,y,-42],[113,y,32],[15,y,32]],d.lip,Y))
   for(const s of hands){
     const x=64+s*29
     pad(d,x,-27.2,45,26.4,y,y+8.32,3.17,d.hull,.47)
@@ -132,8 +132,6 @@ function lobby(d:Yard,y:number){
     windows(d,rear,y+3.687,31.5,s<0?12.4:35.438,3.19,s<0?4:9)
     const a=64+s*7.795
     box(d.service,a,y+2.683,-38.713,2.737,5.282,5.64)
-    box(jade,a,y+2.633,-41.564,.298,4.452,.241)
-    wayfinding(street,-s*7.795,y+1.641,41.53,s>0?label.lift:label.transit,1.872)
     if(!mid)continue
     const q=64+s*10.872
     for(const z of [-12.167,8.783]){
@@ -146,7 +144,7 @@ function lobby(d:Yard,y:number){
   pad(d,64,-13.445,110.2,55.97,y+7.99,y+12.67,7.33,d.service,.78)
   pad(d,78.42,20.79,79.15,20.72,y+8.186,y+12.19,4.32,d.alum,.411)
   pad(d,64,-37.84,27.68,7.13,y+5.17,y+9.31,1.11,d.alum,.357)
-  board(street,'METRO LIFTS',0,y+6.731,41.405,20.941,2.583)
+  stationEntry(d,y)
   pad(d,64,22.43,25.24,9.76,y+5.674,y+9.24,1.42,d.hull,.432)
   board(d,'WAY OUT',64,y+6.847,27.31,16.334,1.947)
   for(const u of [-5.41,5.41]){
