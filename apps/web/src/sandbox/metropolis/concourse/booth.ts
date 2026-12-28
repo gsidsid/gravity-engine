@@ -1,6 +1,7 @@
 import { type Works, up } from '../../port/kit'
 import { metal, press, milled, captive, formedTube } from '../../port/metalwork'
-import { outlines } from '../../frontage/sign'
+import { letters } from '../../frontage/sign'
+import { standardOf } from '../../citykit/letterpress/measure'
 import { type Coating, X, Y, Z, type V } from '../../vessel/geometry'
 import {type Mount,finish as m, signs, panel, cast, floor } from './section'
 
@@ -8,10 +9,10 @@ const ink=metal.enamel(0x1c3442),oak=metal.enamel(0x8c4e31)
 const chrome=metal.turned(0xb1aca2)
 
 
-// Route lettering uses the same cut profiles as the arrival halls. Each
-// stamp has its own closed counters and a constant cap height in metres.
+// Keep every key on the same cap line, in the local civic typeface.
+// Lit route keys and painted vehicle plates use different finishes.
 export function text(w:Works,str:string,at:V,h:number,coat:Coating=m.opal) {
- for(const stroke of outlines(str).paths)w.g.face(stroke.map(([u,v]):V=>[at[0]+u*h,at[1]-v*h,at[2]]),coat,Z)
+ letters(w,str,at,X,[0,-1,0],h,coat[0],coat[2]===m.opal[2],standardOf(w))
 }
 function clock(w:Works,x:number,y:number,z:number,close:boolean) {
  const g=w.g,p:V=[x,y,z]

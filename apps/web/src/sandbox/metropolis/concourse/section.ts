@@ -1,3 +1,4 @@
+import { specify, standardOf } from '../../citykit/letterpress/measure'
 import type { Yard, Pose } from '../../port/fabrication'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
@@ -23,10 +24,13 @@ export function placement(b:Interchange,x=0,y=0,z=0,yaw=0,sy=1):Pose {
 
 export function mounts(yard:Yard,site:Interchange,level:'near'|'far'){
  const far=level==='far'
+ const standard=standardOf(yard)
  function part(name:string,make:Creation,poses:Pose[],detail?:Creation,radius=108){
   const tag='Concourse • '+level+' • '+name
-  yard.order(tag,make,...poses)
-  if(detail&&!far)yard.detail(tag,detail,radius)
+  // Yard.parts and the close-detail builder each allocate a fresh Works.
+  // Carry the station's commission into both deferred drawing callbacks.
+  yard.order(tag,w=>make(specify(w,standard)),...poses)
+  if(detail&&!far)yard.detail(tag,w=>detail(specify(w,standard)),radius)
  }
  const pose=(x=0,y=0,z=0,a=0,sy=1)=>placement(site,x,y,z,a,sy)
  return {part, pose, site, far}

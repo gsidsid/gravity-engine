@@ -74,7 +74,7 @@ function works(g: Works, theme: PortTheme, lod: Level) {
   }
   const print = (m: Coating, word: string, x: number, y: number, z: number, w: number, h: number) => {
     const at = t.pos.length
-    inscription(g, word, [x * Math.sign(z), y, Math.abs(z)], w, h, m, false, true)
+    inscription(g, word, [x * Math.sign(z), y, Math.abs(z)], w, h, m, false, true, 0, theme)
     if (z < 0)
       for (let i = at; i < t.pos.length; i += 3) {
         t.pos[i] *= -1

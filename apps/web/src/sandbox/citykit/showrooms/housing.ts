@@ -149,6 +149,8 @@ export function housing(d:Drawing,plinth:number){
     [h.floor-2.36,w-.42,z-.37,cut,face],[h.floor-lip,w-.42,z-.37,cut,iron],
     [h.floor,w-.42,z-.37,cut,coat]
   ])
+  // Long Arc's load-transfer apron and service doors follow the outer frame.
+  if(arc)return
   for(const s of both){
     const end=s*(z-.37)
     const run=2*(w-cut-5)

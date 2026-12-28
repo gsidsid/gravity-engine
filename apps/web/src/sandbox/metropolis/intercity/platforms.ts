@@ -1,3 +1,5 @@
+import { portTheme } from '../../berths/reserve'
+import { specify } from '../../citykit/letterpress/measure'
 import { portPaint } from '../../port/sheets'
 import { bakeWorks, worksMesh } from '../../port/upload'
 import { inAdvance, patient } from '../../view/slices'
@@ -85,7 +87,7 @@ function instances(mesh: Mesh, all: Float32Array) {
   }
 }
 
-export function* platforms(root: TransformNode, region: RegionTransit, facilities: Facilities) {
+export function* platforms(root: TransformNode, region: RegionTransit, facilities: Facilities, theme = 'alpine') {
   const { stations, access } = region
   const scene = root.getScene(),
     web = webOf(scene)
@@ -94,7 +96,7 @@ export function* platforms(root: TransformNode, region: RegionTransit, facilitie
   const draws: ((eye: Eye) => void)[] = []
   const active = new Uint8Array(stations.length)
   for (const level of ['far', 'near'] as const) {
-    const yard = new Terminals(new Works())
+    const yard = specify(new Terminals(new Works()), portTheme(theme))
     for (const [j, site] of stations.entries()) {
       yard.site = j
       concourse(yard, [site], level)

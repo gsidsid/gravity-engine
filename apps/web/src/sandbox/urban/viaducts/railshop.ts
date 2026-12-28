@@ -68,7 +68,7 @@ function transfer(g: Works, s: Section, fine: boolean) {
     }
     t.box(web, [h, -1.719, -3.586], [2.984, 0.897, 0.107], 0.042)
     t.box(trim, [h - k * 1.384, -1.727, -3.523], [0.123, 0.783, 0.046])
-    letters(g, k < 0 ? 'A' : 'B', [h - k * 0.79, -1.728, -3.514], X, down, 0.627, glow[0], true)
+    letters(g, k < 0 ? 'A' : 'B', [h - k * 0.79, -1.728, -3.514], X, down, 0.627, glow[0], true, s.theme)
     legend(t, k < 0 ? label.wayOut : label.transit, [h + k * 0.414, -1.731, -3.518], 1.656, 0.414, 0.54)
     if (!fine) continue
     for (const x of [h - 1.172, h + 1.172]) {
@@ -263,7 +263,7 @@ function machinery(g: Works, s: Section, fine: boolean) {
   if (fine) {
     t.box(frame, [0, -0.143, 5.017], [1.416, 1.059, 0.681], 0.087)
     milled(t, web, [0, -0.126, 5.379], 1.193, 0.913, 0.118, 0.109, 0.042)
-    letters(g, 'RAIL', [0, -0.003, 5.458], X, down, 0.24, glow[0], true)
+    letters(g, 'RAIL', [0, -0.003, 5.458], X, down, 0.24, glow[0], true, s.theme)
     for (let j = 0; j < 4; j++) t.box(steelPlate, [0, -0.291 - 0.049 * j, 5.449], [0.854, 0.017, 0.034])
     g.lamp([0, -0.582, -1.697], glow[0], 1.684, -1)
   }

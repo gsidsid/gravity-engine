@@ -1,3 +1,5 @@
+import { portTheme } from '../../berths/reserve'
+import { specify } from '../../citykit/letterpress/measure'
 import { architecture } from '../../port/sheets'
 import { raise } from '../../port/raise'
 import { worksMesh } from '../../port/upload'
@@ -105,7 +107,7 @@ export function* raiseIntercity(
   const flux = { time: 0, climate: region === 'ice' ? 1 : region === 'badlands' ? 2 : 0 }
   const atlas = facilities ? undefined : architecture(scene, flux)
   const materials = facilities ?? atlas!
-  const yard = new Yard(work)
+  const yard = specify(new Yard(work), portTheme(region))
   const supports = plan.guides.map((guide) => bearings(guide, ground, clear))
   yield
   viaduct(yard, supports)

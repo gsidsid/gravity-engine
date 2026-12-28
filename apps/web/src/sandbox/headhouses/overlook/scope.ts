@@ -1,5 +1,5 @@
 import type { Works } from '../../port/kit'
-import { label, legend } from '../../port/legends'
+import { letters, outlines } from '../../frontage/sign'
 import { metal, milled, formedTube, captive } from '../../port/metalwork'
 import type { PortTheme } from '../../berths/reserve'
 import { X, Y, Z, type V } from '../../vessel/geometry'
@@ -203,6 +203,9 @@ export function scope(g: Works, theme: PortTheme, close: boolean) {
     t.pipe(burnished, [x, 0.044, z], [x, 0.071, z], 0.022, 6)
   }
   milled(t, loom, [0, 0.711, 0.133], 0.283, 0.189, 0.079, 0.031, 0.009)
-  legend(t, label.identity, [0, 0.733, 0.175], 0.212, 0.052, 0.271)
+  // The instrument shares its station number with the overhead fascia.
+  const serial = ice ? 'CL-02' : dry ? 'CL-03' : 'CL-01'
+  const h = Math.min(.048, .211 / outlines(serial, theme).width)
+  letters(g, serial, [0, .733, .177], X, [0, -1, 0], h, 0xdacfb4, false, theme)
   t.box(ice ? warm : cool, [0, 0.661, 0.177], [0.132, 0.012, 0.012])
 }

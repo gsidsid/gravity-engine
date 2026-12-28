@@ -2,6 +2,7 @@ import type { PortTheme } from '../../../berths/reserve'
 import type { Works } from '../../../port/kit'
 import { metal } from '../../../port/metalwork'
 import { type Coating, type V, add, mul, sub } from '../../../vessel/geometry'
+import { specify } from '../../../citykit/letterpress/measure'
 import { inscription } from '../../estates/front'
 import { stock, surface } from '../../terminal/profiles'
 
@@ -34,6 +35,7 @@ export const level = (x: number, y: number, z: number, w: number, h: number): V[
   [x - w / 2, y, z + h / 2],
 ]
 export function setting(g: Works, theme: PortTheme, kind: number, lod: number) {
+  specify(g, theme)
   const p = stock[theme],
     t = g.g
   const ice = theme === 'ice',

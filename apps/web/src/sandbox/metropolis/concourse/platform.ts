@@ -1,3 +1,4 @@
+import {standardOf} from '../../citykit/letterpress/measure'
 import { type Works } from '../../port/kit'
 import { metal, milled, press, formedTube, captive } from '../../port/metalwork'
 import { type V } from '../../vessel/geometry'
@@ -177,7 +178,7 @@ function elevator(w:Works,close:boolean){
     g.pipe(m.zinc,[2.193,y+1.234+s*.091,.296],[2.193,y+1.234+s*.091,.332],.056,16)
     captive(g,[s*2.117,y+2.842,.202],.049)
    }
-   letters(w,'LIFT',[0,y+3.268,.214],[1,0,0],ups,.279,0xeef8fb,true)
+   letters(w,'LIFT',[0,y+3.268,.214],[1,0,0],ups,.279,0xeef8fb,true,standardOf(w))
    formedTube(g,m.iron,[[-2.316,y+.23,.196],[-2.316,y+.878,.419],[-2.316,y+1.171,.198]],.042,.147,10)
   }
   g.box(m.opal,[0,y+3.577,.244],[4.218,.117,.41])

@@ -177,7 +177,8 @@ function keeps(s:Seat,h:number) {
   punch(s,p(0,top,.015),2*x-.023,.028,.006)
   if(frost) {
     g.box(edge,p(0,foot,.013),[2*x+.011,.013,.011],fine?.002:0)
-    if(fine)g.box(gasket,p(0,foot-.006,.006),[2*x-.026,.012,.014],.001)
+    // End the compressible strip 2 mm inside each 33 mm clamp.
+    if(fine)g.box(gasket,p(0,foot-.006,.006),[2*x-.037,.012,.014],.001)
   } else {
     g.pipe(edge,p(-x-.011,foot,.015),p(x+.011,foot,.015),.006,fine?12:7)
   }

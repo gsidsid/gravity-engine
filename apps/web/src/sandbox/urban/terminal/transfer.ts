@@ -247,6 +247,7 @@ export function transfer(p: Terminal) {
           2.201,
           0xf2e4be,
           true,
+          'flight',
         )
         t.box(light, [s * (x + 5.8), y + 0.416, 87.637], [3.022, 0.248, 0.376])
         t.box(trim, [s * (x + 5.8), y - 0.445, 87.637], [3.022, 0.84, 0.373])

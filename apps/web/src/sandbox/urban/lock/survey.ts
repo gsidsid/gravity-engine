@@ -1,3 +1,4 @@
+import { specify } from '../../citykit/letterpress/measure'
 import type { PortTheme } from '../../berths/reserve'
 import { tile, type Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
@@ -54,7 +55,7 @@ export function survey(g: Works, theme: PortTheme, id: number, detail: boolean) 
   const [, , a, b, depth] = basins[id].site
   const code = programmes[id]
   return {
-    g,
+    g: specify(g, theme),
     a,
     b,
     depth,
