@@ -27,6 +27,7 @@ pub(super) fn record(out: &mut Vec<u8>, s: &Surface) {
     out.extend(shape(s));
 }
 
+#[derive(Default)]
 pub(super) struct Knot {
     pub height_m: f64,
     pub crest: u8,
@@ -93,4 +94,25 @@ pub fn planted_tile(input: &str, x: i32, z: i32, rows: &[u8]) -> Result<Vec<u8>,
     }
     let (plants, extra) = rows.split_at(COUNT * PLANTS);
     drawn_tile(input, 1, x, z, Some(Rows { plants, extra }))
+}
+
+#[test]
+fn drawing_in_blocks_matches_survey_rows_including_the_normal_ring() {
+    let input =
+        r#"{"theme":"alpine","seed":2026,"port":false,"place":[49076400,-13617900],"globe":true}"#;
+    let (x, z) = (-2, 1);
+    let middle = |i: i32| f64::from(i * TILE + TILE / 2) * 16.;
+    let half = (TILE / 2 + 1) as u32;
+    let mut survey = planting_rows(input, half, 0, 2 * half + 1, middle(x), middle(z)).unwrap();
+    let rows = &mut survey[4 * COUNT..];
+    let expected = super::tile(input, 1, x, z).unwrap();
+    assert!(planted_tile(input, x, z, rows).unwrap() == expected);
+
+    // Interleave missing and available knots across block boundaries, row
+    // ends and the last partial block on both axes. Poison the missing rows.
+    for k in (0..COUNT).step_by(3) {
+        rows[k * PLANTS..(k + 1) * PLANTS].fill(0xff);
+        rows[COUNT * PLANTS + k * EXTRA + 9] = 0;
+    }
+    assert!(planted_tile(input, x, z, rows).unwrap() == expected);
 }

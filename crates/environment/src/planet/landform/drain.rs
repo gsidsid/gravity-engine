@@ -103,6 +103,9 @@ impl Valley {
     /// Keep the first valley on ties. The bed rises towards the head, then
     /// the sides and the outer rim only add to its cost for positive slopes.
     /// Check those bounds before paying for the slope of a losing valley.
+    // In WASM most calls reject the valley. Inline the bounds so those
+    // paths don't have to return a full optional View through memory.
+    #[cfg_attr(target_arch = "wasm32", inline(always))]
     fn view(&self, at: V, steep: f64, limit: f64) -> Option<View> {
         if self.bed >= limit && steep >= 0. {
             return None;

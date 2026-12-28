@@ -1156,19 +1156,28 @@ fn drawn_tile(
     } else {
         let stride = 1_i32 << level;
         let mut samples = Vec::with_capacity(row * row);
+        samples.resize_with(row * row, field::Knot::default);
         let mut memo = w.memo.borrow_mut();
-        for j in -1..=TILE + 1 {
-            for i in -1..=TILE + 1 {
-                let at = |tile: i32, i: i32| (tile * TILE + i) * stride;
-                let knot = match field.as_ref().and_then(|r| r.knot(samples.len())) {
-                    Some(s) => s,
-                    None => field::Knot::of(
-                        &land
-                            .vertex(&mut memo, at(x, i), at(z, j), stride as u32)
-                            .ok_or("no even lattice")?,
-                    ),
-                };
-                samples.push(knot);
+        // Nearby samples share valleys and noise cells. Finish a small
+        // square before leaving it, but keep row-major indices throughout
+        // for incoming planting rows and the normal ring on all four sides.
+        const BAND: usize = 8;
+        let at = |tile: i32, i: usize| (tile * TILE + i as i32 - 1) * stride;
+        for z0 in (0..row).step_by(BAND) {
+            for x0 in (0..row).step_by(BAND) {
+                for j in z0..(z0 + BAND).min(row) {
+                    for i in x0..(x0 + BAND).min(row) {
+                        let k = j * row + i;
+                        samples[k] = match field.as_ref().and_then(|r| r.knot(k)) {
+                            Some(s) => s,
+                            None => field::Knot::of(
+                                &land
+                                    .vertex(&mut memo, at(x, i), at(z, j), stride as u32)
+                                    .ok_or("no even lattice")?,
+                            ),
+                        };
+                    }
+                }
             }
         }
         samples
