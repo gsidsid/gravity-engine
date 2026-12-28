@@ -213,6 +213,14 @@ export const vertexSource =
   `
 attribute vec3 position;
 uniform mat4 worldViewProjection,world;
+// Above the highest possible contact there is no reason to carry a
+// flat patch of wind sea along under the ship. The solver's support is
+// at most 15 m and the 16 amplitudes sum to at most twice surf.y.
+// Leave another metre of room and keep the contact surface when latched.
+float clearOfHull(){
+  float reach=16.+2.*surf.y;
+  return impact.y>0.?0.:smoothstep(reach,reach+40.,impact.w);
+}
 // A vertex outside the picture may still hold up a visible triangle.
 // Only skip the waves if the whole neighbourhood, including all possible
 // displaced positions, lies beyond a single clip plane.
@@ -226,7 +234,7 @@ bool outOfView(vec2 p,float r){
   // Both the breaking crest and its sheet lift by at most 1.56 times
   // (surf.y+roller). Allow the wash, jet rings and impact as well.
   float lift=1.+6.*surf.y+4.*abs(roller)+abs(stir.w)+abs(impact.y);
-  if(r+side>14.&&gap<30.)lift+=${patchLift}.;
+  if(gap<30.)lift+=${patchLift}.*(r+side>14.?1.:clearOfHull());
   vec4 centre=vec4(p.x,0.,p.y,1.);
   vec2 span=abs((world*centre).xz)+(abs(world[0].xz)+abs(world[2].xz))*width_+abs(world[1].xz)*lift;
   lift+=BEND*dot(span,span);
@@ -258,12 +266,13 @@ void main(){
   }
   // Keep the exact surface of the solver where the ship can touch it.
   float away=smoothstep(14.,70.,r);
+  float longAway=away+(1.-away)*clearOfHull();
   Shore s=shoreAt(plane);
   float depth=shoreDepth(plane);
   float longest=grown(s.fetch_*(1.-.97*iced(plane+shoreOrigin)));
   vec2 e=vec2(gap,0.);
-  if(away>0.&&gap<30.&&longest>8.)
-    y+=away*patchwork(long_,0,${patches[0].metres}.,plane,e,e.yx).z*smoothstep(8.,60.,longest)*(1.-smoothstep(9.,30.,gap));
+  if(longAway>0.&&gap<30.&&longest>8.)
+    y+=longAway*patchwork(long_,0,${patches[0].metres}.,plane,e,e.yx).z*smoothstep(8.,60.,longest)*(1.-smoothstep(9.,30.,gap));
   if(away>0.&&gap<2.6&&longest>1.)
     y+=away*patchwork(middle_,1,${patches[1].metres},plane,e,e.yx).z*smoothstep(1.,7.,longest)*1.4*(1.-smoothstep(.8,2.6,gap));
   float chop=smoothstep(4.,12.,r)*(1.-smoothstep(25.,86.,r));

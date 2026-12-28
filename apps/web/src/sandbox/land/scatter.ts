@@ -58,7 +58,8 @@ export function scatter(data: LandData, climate: Float32Array) {
 
 /** Side of the squares of ground that plants are drawn by lot in. They lie on
  * the site's own grid, so a survey around another place finds the same plants. */
-const plotSide = 32
+export const plotSide = 32
+export const shadeSide = 2048
 /** Deepest still water that a kind stands in, metres. The drawn rim is ragged, so
  * whatever needs firm ground keeps well up the bank. Few trees breathe through
  * their foot and can stand at the water's edge. */
@@ -105,7 +106,7 @@ export function* scattering(data: LandData, climate: Float32Array, lane = 0, lan
     patches.clear()
   }
   const reach = seat ? (seat.step * (Math.sqrt(seat.heights.length) - 1)) / 2 : Infinity
-  const size = 2048,
+  const size = shadeSide,
     shade = new Uint8Array(size * size * 4)
   const stamp = (x: number, z: number, r: number, foot: number) => {
     const east = x - midX,
