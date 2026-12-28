@@ -591,6 +591,7 @@ try {
      if(state&&lumen?.haze){
        const h=lumen.haze
        state.light={active:h.active,usable:lumen.web?.usable,pools:h.pools,on:h.on,count:h.count,
+         moon:[...lumen.evening?.disk||[]],scatter:[...lumen.evening?.scattering||[]],weather:lumen.frame?.air,urban:h.streets?.count,
          view:!!lumen.view,share:lumen.portShare,observer:camera.globalPosition.asArray(),sun:lumen.frame?.sunward?.y,
          lamps:[...lumen.lamps].filter(l=>l.reach>0).slice(0,20).map(l=>[...l.from.asArray(),l.reach,l.radius,...l.color]),
          local:[...h.local].filter(l=>l.count>0).map(l=>[l.root.name,l.root.isEnabled(),l.count,...l.data.slice(0,24)])}
