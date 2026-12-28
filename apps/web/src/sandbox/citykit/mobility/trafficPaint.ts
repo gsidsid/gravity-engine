@@ -225,31 +225,49 @@ float cityCoat(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 colour,
     vec3 dark=vec3(.031,.039,.044),shell=vec3(.46,.455,.391);
     vec3 brass=vec3(.445,.218,.044),cool=vec3(.092,.208,.223);
     vec3 depot=yard==0?vec3(.042,.125,.114):yard==1?vec3(.084,.138,.218):vec3(.249,.083,.033);
-    vec3 base,trim;
+    // Seven production runs, each with three ages in the existing
+    // depot register. Keep the paint identity independent of detail,
+    // steer angle and simulated time. These are linear reflectances.
+    int line=int(mod(5.*unit+float(yard),7.));
+    vec3 zinc=vec3(.337,.364,.362),slate=vec3(.056,.093,.147);
+    vec3 claret=vec3(.218,.043,.026),pine=vec3(.047,.108,.076);
+    vec3 sand=vec3(.359,.259,.149),base,trim;
     float belt=.74;
     if(cab){
       // Hire cars share a dark roof rail and a two-line taximeter stripe.
-      base=seed<.56?mix(brass,vec3(.287,.112,.028),grain*.65):dark*1.48;
-      trim=seed<.56?dark:brass;belt=.696;
+      base=line<3?mix(brass,vec3(.287,.112,.028),grain*.65):
+           line==3?shell:line==4?slate:dark*1.48;
+      trim=line<4?dark:brass;belt=.696;
     }else if(coach){
-      // Enclosed glass, warm upper shell, a continuous municipal skirt.
-      base=mix(depot*(.73+.38*seed),shell,smoothstep(.925,.945,p.y));
-      trim=yard==2?shell:vec3(.434,.309,.105);belt=.802;
+      // Municipal skirt and enamel waist, with a pale sun roof even
+      // on express coaches fitted with a dark wrap at window height.
+      vec3 skirt=line<3?depot:line==3?slate:line==4?claret:line==5?pine:dark*1.63;
+      vec3 upper=line==1||line==3?zinc:line==2?mix(depot,cool,.42):line==6?sand:shell;
+      base=mix(skirt*(.81+.32*seed),upper,smoothstep(.925,.945,p.y));
+      base=mix(base,shell,smoothstep(2.28,2.35,p.y));
+      trim=yard==2||line==2?shell:vec3(.434,.309,.105);belt=.802;
     }else if(estate){
       // No service markings on private cars. Keep the clear coat stable
       // across every door instead of swapping colour behind the driver.
-      base=seed<.19?vec3(.063,.095,.129):seed<.39?vec3(.118,.059,.048):
-           seed<.55?vec3(.342,.366,.337):seed<.79?vec3(.194,.161,.115):dark;
+      base=line==0?slate:line==1?claret:line==2?zinc:line==3?sand:
+           line==4?pine:line==5?vec3(.169,.235,.257):dark;
       trim=vec3(.153,.157,.148);belt=.321;
     }else if(cold){
       // Insulated panels and a cold-chain seal run behind the cab.
-      base=mix(shell*(.9+.19*seed),cool*.82,smoothstep(.334,.358,p.z));
+      vec3 tractorPaint=line<3?cool*.82:line<5?depot:line==5?zinc:claret;
+      base=mix(shell*(.9+.19*seed),tractorPaint,smoothstep(.334,.358,p.z));
       trim=vec3(.145,.323,.359);belt=.833;
     }else{
-      base=cleaner?mix(brass,vec3(.35,.085,.024),seed):
-        field?mix(vec3(.154,.137,.081),vec3(.225,.081,.041),seed):
-        mix(depot,vec3(.171,.177,.157),seed);
-      trim=cleaner?dark:vec3(.43,.29,.105);belt=field?.763:.819;
+      if(field){
+        base=mix(vec3(.154,.137,.081),vec3(.225,.081,.041),seed);
+      }else if(cleaner){
+        base=line<3?mix(brass,vec3(.35,.085,.024),seed):
+             line==3?depot:line==4?shell:line==5?claret:slate;
+      }else{
+        base=line<3?mix(depot,vec3(.171,.177,.157),seed):
+             line==3?pine:line==4?brass:line==5?zinc:vec3(.278,.064,.025);
+      }
+      trim=cleaner?(line<3||line==4?dark:shell):vec3(.43,.29,.105);belt=field?.763:.819;
     }
     // Preserve the original dies' highlights and the biome undercoat.
     float face=smoothstep(.035,.161,dot(colour,vec3(.27,.61,.12)));

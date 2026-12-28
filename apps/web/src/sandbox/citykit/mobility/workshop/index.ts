@@ -32,5 +32,7 @@ export function coachwork(b:Car){
     for(const s of sides)signature(b,s)
   }
   bodywork(b)
-  wheels(b)
+  // The work pickup is ordered with the fleet five-spoke wheel,
+  // complete with its spun centre. Same 343 mm tyres and bearings.
+  wheels(b.model===4 ? {...b,model:0} : b)
 }

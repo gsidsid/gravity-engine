@@ -70,8 +70,8 @@ function hold(b:Car){
     dish(b,[s*1.034,1.568,-2.222],side,iron,.557,.996,.099,.052,stove,.025)
     if(mid){
       vent(b,[s*1.034,1.734,-2.221],side,.418,.494,9,coal)
-      edge(b,[s*1.018,1.274,-2.221],side,b.ink,.351,.193,.023,.029)
-      type(b,[s*1.018,1.274,-2.221],side,s>0?'BAGS':'24 V',.274,.077)
+      edge(b,[s*1.021,1.274,-2.221],side,coal,.363,.187,.034,.027)
+      type(b,[s*1.021,1.274,-2.221],side,s>0?'BAGS':'24 V',.291,.089)
     }
   }
 }
@@ -84,11 +84,19 @@ function doors(b:Car){
     const z=s*.346
     edge(b,[1.061,.827,z],curb,b.ink,.667,.901,.077,.044)
     // Door shoes and kick plates move with their own glazing leaf.
-    dish(b,[1.071,.754,z],curb,iron,.523,.491,.054,.027,glass,.019)
+    dish(b,[1.071,.754,z],curb,iron,.523,.491,.054,.027,coal,.009)
     edge(b,[1.064,.502,z],curb,insertMetal,.61,.061,.048,.017)
     if(mid){
       t.beam(coal,[1.038,1.234,s*.674],[.963,2.277,s*.674],.062,.071)
       t.beam(steel,[1.055,1.26,s*.674],[.982,2.183,s*.674],.018,.026)
+      // Wear shoes flanking the sill. Door locks seat in separate
+      // pin sockets behind the skirt, with no pull across the glass.
+      edge(b,[1.077,.65,z],curb,stove,.419,.163,.027,.026)
+      for(let k=-1;k<=1;k++)edge(b,[1.086,.652+.041*k,z],curb,iron,.341,.019,.023,.009)
+      if(fine){
+        for(const q of sides)pin(b,[1.062,.92,z+.174*q],curb,.015)
+        scrub(b,[1.086,.652,z],curb,.29,.004,567+s)
+      }
       for(const h of [.786,1.135])hinge(b,[1.076,h,s*.681],curb,stove)
       scrub(b,[1.064,.503,z],curb,.537,.046,796+s)
     }
@@ -135,13 +143,23 @@ function glasshouse(b:Car){
     t.beam(b.accent,head(s),toe(s),.089,.108,mid?.022:0)
     const x=.959*s
     t.box(b.ink,[x,1.088,.011],[.113,.335,3.661],mid?.029:0)
-    t.beam(b.ink,[x,1.096,1.569],[x,.953,2.476],.174,.29,mid?.039:0)
+    t.beam(b.ink,[x,1.096,1.569],[x,.953,2.476],.174,.174,mid?.039:0)
     if(!mid)continue
+    t.beam(coal,[s*1.038,1.107,1.671],[s*1.038,.995,2.394],.049,.034)
+    t.beam(insertMetal,[s*1.049,1.112,1.713],[s*1.049,1.018,2.344],.017,.021)
     for(const [z,w] of s>0?[[-1.243,.934],[1.334,.661]]:[[.017,3.361]]){
       edge(b,[s*1.022,1.121,z],flank(s),b.accent,w,.174,.079,.037)
       if(fine)for(const q of sides)pin(b,[s*1.022,1.122,z+q*(w*.5-.043)],flank(s),.013)
     }
     edge(b,[x,2.267,-.249],flank(s),iron,4.297,.096,.081,.027)
+    if(s<0){
+      edge(b,[-1.031,1.126,.024],flank(s),coal,1.528,.153,.039,.018)
+      type(b,[-1.031,1.126,.024],flank(s),'STAFF TRANSFER',1.271,.096)
+      for(const q of sides){
+        edge(b,[-1.038,1.111,.024+q*1.23],flank(s),signal,.273,.043,.032,.011)
+        if(fine)for(const u of sides)pin(b,[-1.022,1.141,.024+q*1.23+u*.203],flank(s),.014)
+      }
+    }
     // Curb camera and low-mounted convex mirror on the armoured post.
     t.beam(iron,[s*.883,1.711,2.226],[s*1.034,1.761,2.132],.057,.069)
     edge(b,[s*1.032,1.79,2.231],end(1),stove,.137,.236,.186,.045)
@@ -157,6 +175,26 @@ function duct(b:Car){
   const front=end(1)
   edge(b,[0,2.326,2.236],front,coal,1.297,.177,.137,.044)
   type(b,[0,2.326,2.236],front,'CREW',.623,.119)
+  // Visible from an overpass, the removable egress hatch has its
+  // own flange, two emergency hand releases and visible hinge pins.
+  dish(b,[0,2.521,-.109],top,steel,.84,1.146,.117,.038,coal,.021)
+  edge(b,[0,2.527,-.109],top,b.ink,.727,1.01,.054,.084)
+  if(b.theme==='badlands'){
+    roll(b,coal,[[2.038,.863,.051,.041,0,2.424],[2.244,.89,.037,.026,0,2.428],
+      [2.469,.752,.018,.016,0,2.396]])
+  }
+  if(mid)for(const q of sides){
+    const z=-.109+q*.377
+    edge(b,[0,2.539,z],top,coal,.307,.104,.034,.026)
+    t.box(signal,[0,2.551,z],[.208,.038,.044],.007)
+    t.pipe(stove,[-.363,2.528,z-.081],[-.363,2.528,z+.081],.019,10)
+    if(b.theme==='ice'){
+      edge(b,[q*.213,2.563,1.606],top,coal,.346,.436,.143,.047)
+      vent(b,[q*.213,2.568,1.546],top,.261,.203,4,stove)
+      t.pipe(steel,[q*.213,2.521,1.734],[q*.213,2.506,1.982],.024,10)
+      t.box(iron,[q*.213,2.475,1.977],[.092,.128,.076],.014)
+    }
+  }
   for(const s of sides){
     const x=s*.678
     // Exchangeable plate coolers on skids. A lower gutter doubles

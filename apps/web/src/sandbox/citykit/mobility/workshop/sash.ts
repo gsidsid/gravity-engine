@@ -47,7 +47,9 @@ export function sash(b:Car,p:Opening,out:V,blind=false,arm=false){
         const normal=nrm(pos(u-.001,v),pos(u+.001,v),pos(u,v+.002),n)
         const i=first+2*k
         uv[i]=(side?-1:1)*(.25+(b.model+.0625+.875*u)/32)
-        uv[i+1]=-10-v
+        // Upper half of glass stock 3. Stay inside its two guard
+        // bands while retaining full vertical extent for the shader.
+        uv[i+1]=-11.0625-.875*v
         for(let q=0;q<3;q++)t.norm[(i*3)/2+q]=normal[q]
       }
     }
