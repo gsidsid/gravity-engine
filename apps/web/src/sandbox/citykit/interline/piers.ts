@@ -4,6 +4,7 @@ import { metal } from '../../port/metalwork'
 import { type Axes, Y, Z, X } from '../../vessel/geometry'
 import { stock } from '../../urban/terminal/profiles'
 import { boot, hands, ochre, rim, steel, tie } from './section'
+import { trestle } from './trestle'
 
 const upright: Axes = [Y, Z, X]
 const cement = metal.grit(0x686e6c)
@@ -158,6 +159,7 @@ function ribMaterial(d: Pier) {
 export function interlinePier(g: Works, theme: PortTheme, detail: number, mode: number, height: number) {
   const d = frame(g, theme, detail, mode, height)
   cap(d)
-  shafts(d)
+  if (mode === 1) trestle(g, theme, detail, d.bottom + 1.812, d.top)
+  else shafts(d)
   foot(d)
 }

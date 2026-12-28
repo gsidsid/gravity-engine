@@ -1,4 +1,4 @@
-name: Capital taperproof study
+name: Capital abutment study
 on:
   workflow_dispatch:
 permissions:
@@ -45,17 +45,25 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Customs
-        if: success() || failure()
-        shell: bash
-        run: |
-          STRICT=0 node tools/capital/dispatch/border.mjs seatplan/live.json seatplan/alternate.json >border.txt 2>&1;tail -4 border.txt
-      - name: Details
+      - name: Piers
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          for i in boardwalk closures fleetcheck roadpress portal;do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || echo review-$i;tail -2 $i.txt;done
+          
+          MODES=1 HEIGHTS=24,35.27,87.41,135.36,315.13,650,1540 THEMES=$name STRICT=0 node tools/capital/dispatch/piers.mjs >piers.txt 2>&1;tail -2 piers.txt
+      - name: Structures
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name STRICT=0 node tools/capital/dispatch/stay.mjs seatplan/live.json seatplan/alternate.json >stay.txt 2>&1;tail -3 stay.txt
+          THEMES=$name STRICT=0 node tools/capital/dispatch/stay.mjs >limits.txt 2>&1;tail -1 limits.txt
+      - name: Shape
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then STATION=1 node tools/capital/dispatch/headworksShape.mjs 2>&1|tee silhouettes.txt;fi
       - name: Web
         if: success() || failure()
         shell: bash
@@ -64,9 +72,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: taperproof-${{ matrix.mission }}
+          name: abutment-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *border.json
             a1-*.png
