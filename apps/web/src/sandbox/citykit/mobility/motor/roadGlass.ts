@@ -12,11 +12,117 @@ export const roadFrame = String.raw`
       #endif
 `
 
+// These are the bearing points used by glasshouse. Each row describes
+// the sill and cant rail in longitudinal, vertical, transverse metres.
+// The short rear bay of the two-door carries a blind intake. Keep that
+// section in the back-light drawing but omit it from the side openings.
+// Shader construction must not pull the mesh builders into the renderer.
+type Rail=[number,number,number,number,number,number]
+const stations:Rail[][]=[
+  [
+    [-1.942,.933,.811, -1.112,1.218,.605],
+    [-1.012,.88624,.81027, -.776,1.312,.651],
+    [-.642,.865,.802, -.552,1.353,.667],
+    [1.158,.826,.811, .404,1.301,.616],
+  ],[
+    [-2.061,1.076,.776, -1.326,1.393,.608],
+    [-1.510,.872,.843, -.991,1.511,.673],
+    [-.184,.888,.828, -.221,1.599,.734],
+    [.944,.895,.831, .537,1.589,.706],
+    [1.611,.848,.798, .878,1.486,.632],
+  ],[
+    [-2.017,1.021,.849, -1.896,1.618,.736],
+    [-1.277,.98737,.84752, -1.293,1.651,.764],
+    [-.111,.928,.839, -.173,1.653,.762],
+    [.998,.94991,.83668, .721,1.641,.746],
+    [1.307,.968,.839, .903,1.606,.702],
+  ],
+]
+const vector=(...values:number[])=>'vec'+values.length+'('+values.map(x=>x.toFixed(6)).join(',')+')'
+const plans=stations.map((rails,i)=>{
+  const a=rails[0],b=rails[rails.length-1]
+  const y=Math.min(...rails.map(r=>r[1])),x=Math.max(...rails.map(r=>r[2]))
+  const roof=Math.max(...rails.map(r=>r[4])),cap=Math.max(...rails.map(r=>r[5]))
+  return 'if(cabinID=='+(i+10)+'){'+
+    'sash='+vector(y,roof,x,x-cap)+';ends='+vector(a[0],b[0],a[3],b[3])+';'+
+    'screenY='+vector(a[1],b[1],a[4],b[4])+';screenX='+vector(a[2],b[2],a[5],b[5])+';}'
+}).join('else ')
+
+// Select by the line of each upright, including the raked C and D posts.
+// Use the actual gasket widths of narrow quarter and full door lights.
+const sidelights=stations.map((rails,i)=>{
+  const panels:string[]=[]
+  const span=(a:Rail,b:Rail,k:number)=>Math.hypot(a[k]-b[k],a[k+1]-b[k+1],a[k+2]-b[k+2])
+  const height=(p:Rail)=>Math.hypot(p[0]-p[3],p[1]-p[4],p[2]-p[5])
+  for(let j=i===0?2:1;j<rails.length;j++){
+    const a=rails[j-1],b=rails[j]
+    const slope=(b[3]-b[0])/(b[4]-b[1])
+    const test=j===rails.length-1?'':'if(at.z<'+b[0]+'+(at.y-'+b[1]+')*'+slope.toFixed(6)+')'
+    const spanU=(span(a,b,0)+span(a,b,3))*.5,spanV=(height(a)+height(b))*.5
+    panels.push(test+'{footL='+vector(...a.slice(0,3))+';footR='+vector(...b.slice(0,3))+';'+
+      'railL='+vector(...a.slice(3))+';railR='+vector(...b.slice(3))+';'+
+      'opening='+vector(spanU,spanV,spanU<.5?.038:.053,.061)+';}')
+  }
+  return (i===2?'':'if(cabinID=='+(10+i)+')')+'{'+panels.join('else ')+'}'
+}).join('else ')
+
+// Intersect the opposite leaf, including its changing taper and waist
+// height. Correct the coarse box hit twice against the bilinear stamping.
+// Solve only one bay, only through nearby glass, and preserve the coarse
+// clipping plane at grazing incidence.
+const reveal=String.raw`
+          float doorCut=1.;
+          if(cabinID!=0&&tx<min(ty,tz)+.28&&tx<5.8&&abs(D.x)>.07){
+            vec3 at=P+D*tx;
+            vec3 footL,footR,railL,railR;
+            vec4 opening;
+            ${sidelights}
+            vec3 raySide=vec3(D.z,D.y,abs(D.x));
+            vec3 fromSide=vec3(P.z,P.y,P.x*dir.x);
+            // Resolve the laminate's mean 24 mm recess on the local
+            // stamping normal, including its inward lean at the roof.
+            fromSide+=.024*normalize(cross(railR-railL,railL-footL));
+            float v=clamp((at.y-sash.x)/spanY,0.,1.);
+            float l=mix(footL.x,railL.x,v),r=mix(footR.x,railR.x,v);
+            float u=clamp((at.z-l)/max(.001,r-l),-.15,1.15);
+            for(int fit=0;fit<2;fit++){
+              vec3 left=mix(footL,railL,v);
+              vec3 duSide=mix(footR,railR,v)-left;
+              vec3 dvSide=mix(railL-footL,railR-footR,u);
+              vec3 outward=cross(duSide,dvSide);
+              vec3 gap=fromSide+raySide*tx-(left+u*duSide);
+              float den=dot(raySide,outward);
+              float dt=den>.001?clamp(-dot(gap,outward)/den,-.34,.34):0.;
+              tx=max(.012,tx+dt);
+              gap+=raySide*dt;
+              vec3 inverseArea=outward/max(.00001,dot(outward,outward));
+              u+=dot(cross(gap,dvSide),inverseArea);
+              v+=dot(cross(duSide,gap),inverseArea);
+              u=clamp(u,-.24,1.24);
+              v=clamp(v,-.24,1.24);
+            }
+            vec2 distanceToSeal=opening.zw-(.5-abs(vec2(u,v)-.5))*opening.xy;
+            // A short triangular quarter light can map a ray well
+            // beyond the roof to an in-range parameter after clamping.
+            // Accept a hit only where the fitted surface meets the ray.
+            vec3 onDoor=mix(mix(footL,footR,u),mix(railL,railR,u),v);
+            float miss=length(onDoor-(fromSide+raySide*tx));
+            doorCut=max(max(distanceToSeal.x,distanceToSeal.y),clamp(12.*(miss-.012),-.138,.138));
+          }
+`
+
 // Signed U still distinguishes flank and end panes. Fragment work is
 // bounded by the visible glass only. All intersections use body metres
 // and a single opaque material, including stationary and forward draws.
 const aperture = String.raw`
           int job=int(floor(cabKey));
+          int cabinID=0;
+          #if defined(PORT_FACE) && defined(THIN_INSTANCES) && !defined(CITY_SHAPES)
+            // Fitted Y is unoccupied on negative-lot road glass.
+            // Do not decode dimensions from an atlas or an apron vehicle.
+            if(motorLights.y<0.&&fitted.y>9.5&&fitted.y<12.5)
+              cabinID=int(floor(fitted.y+.5));
+          #endif
           bool enclosed=vDiffuseUV.y< -11.03125;
           bool pickup=enclosed&&job==4;
           bool compact=job==0||job==4;
@@ -67,6 +173,8 @@ const aperture = String.raw`
             }
           }
           if(single||job>=6)floorY=sash.x-.071;
+          vec4 screenY=vec4(0.),screenX=vec4(0.);
+          if(cabinID!=0){${plans}}
           float spanY=sash.y-sash.x;
           // Both derivative frames are centred on the vehicle. A
           // centimetre-wide pixel must resolve the same headrest when
@@ -96,14 +204,24 @@ const aperture = String.raw`
           // surface. A high camera can see the floor between empty seats.
           vec2 rake=(ends.zw-ends.xy)/spanY;
           vec2 here=ends.xy+rake*(P.y-sash.x);
+          if(cabinID!=0){
+            rake=(ends.zw-ends.xy)/(screenY.zw-screenY.xy);
+            here=ends.xy+rake*(P.y-screenY.xy);
+          }
           float width=sash.z-sash.w*(P.y-sash.x)/spanY;
           vec2 xDen=vec2(D.x,-D.x)+sash.w*D.y/spanY;
           vec2 zDen=(D.zz-rake*D.y)*vec2(-1.,1.);
           vec2 xt=max(vec2(.011),width+.023-vec2(P.x,-P.x))/max(xDen,vec2(.0001));
           vec2 zt=max(vec2(.011),(here-P.z)*vec2(-1.,1.)+.032)/max(zDen,vec2(.0001));
           float tx=min(min(xt.x,xt.y),(.031+sash.z-dir.x*P.x)*abs(inv.x));
-          float tz=min(min(zt.x,zt.y),((D.z<0.?ends.x:ends.y)-P.z)*inv.z+.038);
+          float endStop=((D.z<0.?ends.x:ends.y)-P.z)*inv.z+.038;
+          // A horizontal ray parallel to an end stop cannot strike it.
+          // Outside the scuttle the reciprocal guard used to return a
+          // negative hit, creating a phantom pane beyond the bonnet.
+          if(cabinID!=0&&(abs(D.z)<.0002||endStop<=0.))endStop=1.e5;
+          float tz=min(min(zt.x,zt.y),endStop);
           float ty=((D.y<0.?floorY:sash.y+.021)-P.y)*inv.y;
+          ${reveal}
           float closest=max(.012,min(ty,min(tx,tz)));
           vec3 hit=P+D*closest;
           vec3 cabin=vec3(.04,.054,.064);
@@ -112,6 +230,9 @@ const aperture = String.raw`
           float unit=mod(lotCode,21.);
           vec3 stripTint=coach?vec3(.963,.873,.664):job==0?vec3(.815,.59,.356):
               job==5?vec3(.456,.799,.841):vec3(.721,.76,.804);
+          if(cabinID==10)stripTint=vec3(.901,.692,.514);
+          if(cabinID==11)stripTint=vec3(.519,.764,.741);
+          if(cabinID==12)stripTint=vec3(.811,.667,.468);
           vec3 fill=vec3(.31+.69*roadDay)+stripTint*night*(coach?.68:job==0?.19:.081);
           float bank=1.-smoothstep(.01,.36,sash.y-hit.y);
           if(ty<min(tx,tz)){
@@ -139,7 +260,19 @@ const aperture = String.raw`
             float post=2.;
             float returnWidth=job==1?.178:job==2?.141:.193;
             if(single&&!enclosed)cut=max(cut,max(span.x-crossbar,crossbar-span.y)+returnWidth+.061);
-            if(enclosed){
+            if(cabinID!=0){
+              if(side)cut=doorCut;
+              else{
+                bool back=D.z<0.;
+                vec2 railY=back?screenY.xz:screenY.yw;
+                vec2 railX=back?screenX.xz:screenX.yw;
+                float r=clamp((hit.y-railY.x)/(railY.y-railY.x),0.,1.);
+                float rise=back?rake.x:rake.y;
+                float edge=sqrt(1.+rise*rise);
+                float header=max((railY.x-hit.y)*edge+.059,(hit.y-railY.y)*edge+(back?.069:.081));
+                cut=max(header,abs(hit.x)-mix(railX.x,railX.y,r)+.076);
+              }
+            }else if(enclosed){
               if(!side){
                 if(D.z<0.)cut=1.;
                 else cut=max(cut,abs(hit.x)-mix(coach?.81:pickup?.71:.74,coach?.765:pickup?.57:.682,t));
@@ -239,6 +372,9 @@ const chairs = String.raw`
           float seatRise=seatTop-seatBottom;
           vec3 leather=job==0?vec3(.218,.134,.082):job==4?vec3(.296,.203,.129):
             coach?vec3(.096,.184,.177):vec3(.106,.124,.14);
+          if(cabinID==10)leather=vec3(.281,.164,.109);
+          if(cabinID==11)leather=vec3(.114,.208,.219);
+          if(cabinID==12)leather=vec3(.136,.151,.143);
           leather*=.88+.17*fract(unit*.347);
           if(single)leather+=job==1?vec3(.067,.059,.031):
             job==2?vec3(.094,.056,.042):vec3(.029,.057,.086);
@@ -313,7 +449,8 @@ const chairs = String.raw`
               float bolster=smoothstep(.54,.904,abs(r.x)/size.x);
               float roll=smoothstep(.0,.035,r.y+size.y);
               float ribs=1.-smoothstep(.031,.105+aa*12.,abs(fract(r.y*12.+.5)-.5));
-              vec3 upholstery=leather*(.75+.25*roll)*(edge?.76:1.);
+              vec3 cloth=cabinID==11&&x>0.&&!second?vec3(.294,.163,.106):leather;
+              vec3 upholstery=cloth*(.75+.25*roll)*(edge?.76:1.);
               upholstery*=.66+.34*smoothstep(-size.y,size.y,r.y);
               if(!rest){
                 upholstery+=.034*stitch+.026*bolster-.019*ribs*(1.-bolster);
@@ -329,7 +466,18 @@ const chairs = String.raw`
                   upholstery+=vec3(.128,.091,.041)*yoke+.051*saddle;
                   if(r.z>.05)upholstery=mix(upholstery,vec3(.083,.094,.097),.94*belt);
                 }
-                if(job==4){
+                if(cabinID==12){
+                  // Reinforced upper bolster and the web loop that
+                  // releases the split back to load the cargo bed.
+                  float loop=max(abs(abs(r.x)-.126)-.026,abs(r.y-size.y+.053)-.031);
+                  float seam=1.-smoothstep(.003,.011+aa,abs(r.y-.094));
+                  upholstery*=.86+.14*step(.094,r.y);
+                  upholstery+=.044*seam;
+                  if(second&&r.z<-.06)upholstery+=vec3(.337,.191,.052)*(1.-smoothstep(-aa,aa,loop));
+                }else if(cabinID==10){
+                  float piping=1.-smoothstep(.002,.009+aa,abs(seamX-.016));
+                  upholstery+=vec3(.128,.112,.093)*piping;
+                }else if(job==4&&cabinID==0){
                   // Contrast piping follows the bolster. The central
                   // dressed panel has pressed seams and a headrest join.
                   vec2 uv=(r.xy+.03)*vec2(12.,7.);
@@ -537,10 +685,10 @@ export const roadGlass = String.raw`
           // Interior mirror on the roof bracket. Its reflection is
           // deliberately dimmer than the clear portion of the rear glass.
           if(compact){
-            float mirrorZ=job==0?.521:.819;
+            float mirrorZ=cabinID!=0?ends.w-.034:job==0?.521:.819;
             float t=(mirrorZ-P.z)*inv.z;
             if(t>.0&&t<closest){
-              vec2 a=P.xy+D.xy*t-vec2(0.,job==0?1.208:1.496);
+              vec2 a=P.xy+D.xy*t-vec2(0.,cabinID!=0?screenY.w-.091:job==0?1.208:1.496);
               float pad=max(abs(a.x)-.119,abs(a.y)-.04);
               float stalk=max(abs(a.x)-.017,abs(a.y-.083)-.061);
               float mirror=min(pad,stalk);
@@ -589,7 +737,7 @@ export const roadGlass = String.raw`
             float hard=flank?.21:coach?.34:.29;
             cabin*=1.-hard*base-.134*hood;
             cabin*=1.-.233*recess;
-            if(job==4){
+            if(job==4&&cabinID!=12){
               // Diffuse skylight entering through the panoramic glass
               // follows the seat position under the opening.
               vec3 seat=P+closest*D;
