@@ -74,7 +74,7 @@ function check(line,course,posts,theme,q,lod){
       const xyz=ids.map(i=>local(at(g.pos,i)))
       const [a,b,c]=xyz
       const lo=a.map((x,i)=>Math.min(x,b[i],c[i])),hi=a.map((x,i)=>Math.max(x,b[i],c[i]))
-      if(hi[1]<-4||lo[1]>13.7||hi[2]<-13.2||lo[2]>13.2)continue
+      if(hi[1]<-4||lo[1]>22||hi[2]<-13.2||lo[2]>13.2)continue
       for(const row of groups){
         const v=-row.s
         if((v>0?hi[0]:-lo[0])<depth+.51)continue

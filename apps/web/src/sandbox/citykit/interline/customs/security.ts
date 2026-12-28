@@ -58,7 +58,7 @@ function watch(d:Yard){
       if(mid)r.box(steel,x,15.358,5.898,.163,3.966,.153,.033)
     }
     // The pressure return occupies the blind corner over the median.
-    // The station name sits on the free half of the outer gantry.
+    // The station name sits above its approach on the outer gantry.
     slab(r,[0,15.437,4.013,4.611,.614],5.411,6.328,cast,.169)
     intake(r,0,15.518,6.326,3.109,3.011,6)
     box(rib,0,8.918,8.127*s,3.492,.988,10.043,.147)

@@ -98,23 +98,27 @@ function shade(r:Yard,edge:number){
   }
 }
 
-// The other half of each beam carries service equipment, above the
-// lanes that have already gone through the check. Keep the control
-// room identification on the approach face where its full text shows.
-function catwalk(r:Yard,edge:number,check:boolean){
-  const {box,t,mid,fine}=r
-  if(check){
-    slab(r,[0,11.478,10.62,3.651,.571],edge-.409,.354,cast,.187)
-    slab(r,[0,11.572,9.866,2.812,.317],.227,.491,r.service,.117)
-    inscription(r.g,'PORT',[0,11.661,.482],7.371,2.132,r.fire,true,true,.093)
-    box(r.hull,0,13.223,.141,10.393,.476,1.027,.104)
-    for(const k of hands){
-      const x=k*4.526
-      box(r.lip,x,11.59,.462,.327,1.98,.187)
-      if(mid)for(const j of hands)t.pipe(zinc,[x,11.59+j*.736,.479],[x,11.59+j*.736,.645],.091,6)
-    }
-    return
+// Keep the station name over the same carriageway as the control
+// heading. Reading across the median puts a lighting mast in the way.
+function station(r:Yard,edge:number){
+  const {box,t,mid}=r
+  slab(r,[0,15.478,10.62,3.651,.571],edge-.409,.354,cast,.187)
+  slab(r,[0,15.572,9.866,2.812,.317],.227,.491,r.service,.117)
+  inscription(r.g,'PORT',[0,15.661,.482],7.371,2.132,r.fire,true,true,.093)
+  box(r.hull,0,17.223,.141,10.393,.476,1.027,.104)
+  for(const k of hands){
+    const x=k*4.526
+    box(r.lip,x,15.59,.462,.327,1.98,.187)
+    box(steel,x,14.467,edge-.522,.671,5.028,.592,.076)
+    t.beam(weld,[x,11.941,edge-3.971],[x,15.498,edge-.414],.47,.531)
+    if(mid)for(const j of hands)t.pipe(zinc,[x,15.59+j*.736,.479],[x,15.59+j*.736,.645],.091,6)
   }
+}
+
+// The other half of each beam carries service equipment above the
+// lanes that have already gone through the check.
+function catwalk(r:Yard,edge:number){
+  const {box,t,mid,fine}=r
   const front=.613
   box(r.service,0,9.759,(front+edge-.414)*.5,12.061,.479,front-edge+.414,.087)
   box(tread,0,9.974,(front+edge)*.5,11.81,.179,front-edge-.092)
@@ -194,7 +198,8 @@ export function carrier(d:Yard,s:1|-1,check:boolean){
     manifold(other,edge,check)
   }else{
     wind(r,edge)
-    catwalk(other,edge,check)
+    if(check)station(r,edge)
+    catwalk(other,edge)
   }
   return r
 }

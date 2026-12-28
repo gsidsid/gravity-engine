@@ -1,4 +1,4 @@
-name: Capital spillway study
+name: Capital reflections study
 on:
   workflow_dispatch:
 permissions:
@@ -45,23 +45,11 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Cars
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          for i in fleetcheck roadpress;do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || echo review-$i;tail -2 $i.txt;done
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Upload
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/upload.mjs >upload.txt 2>&1;tail -1 upload.txt
       - name: Customs
         if: success() || failure()
         shell: bash
@@ -72,21 +60,16 @@ jobs:
         shell: bash
         run: |
           STRICT=0 node tools/capital/dispatch/customsView.mjs seatplan/live.json seatplan/alternate.json >customsView.txt 2>&1;tail -4 customsView.txt
-      - name: Trails
-        if: success() || failure()
-        shell: bash
-        run: |
-          FULL=1 STRICT=0 node tools/capital/dispatch/transfertrails.mjs seatplan/live.json seatplan/alternate.json >trails.txt 2>&1 || tail -15 trails.txt; tail -6 trails.txt
-      - name: Survey
+      - name: Beams
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/masts.mjs seatplan/live.json seatplan/alternate.json >masts.txt 2>&1;tail -3 masts.txt
+           THEMES=$name node tools/capital/dispatch/laneBeams.mjs >laneBeams.txt 2>&1 || tail -14 laneBeams.txt;tail -3 laneBeams.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: spillway-${{ matrix.mission }}
+          name: reflections-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
