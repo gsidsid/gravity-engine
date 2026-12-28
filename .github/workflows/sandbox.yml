@@ -1,4 +1,4 @@
-name: Capital kerbparcelwire study
+name: Capital kerbcutoff views
 on:
   workflow_dispatch:
 permissions:
@@ -9,15 +9,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
+  photographs:
     strategy:
       fail-fast: false
       matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
+        mission: ["snowport", "spaceport", "dustport"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 355
+    env:
+      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1152
+      H: 648
+      VIEWS: grand
+      FRAMES: 3
+      HOLD_CAMERA: "1"
+      BOOT_SMALL: "1"
+      PREVIEW_WIDTH: "336"
+      OBSERVER: "1"
+      MODEL_LOG: "1"
+      SETTLE: "1"
+      PREFETCH: "1"
+      SCOUT_NEAR: "1"
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,181 +43,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Browser
-        if: success() || failure()
-        shell: bash
+          run-id: 52276763862
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-      - name: Hot
-        if: success() || failure()
-        shell: bash
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          RETURNS_GL=1 THEMES=$name node tools/capital/dispatch/merchantHot.mjs 2>&1 |tee merchantHot.txt
-      - name: Walk
-        if: success() || failure()
+          cd tools/capital
+          PLAN="$MISSION-poses.json" node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLAN=merchantWalk.json THEMES=$name node tools/capital/dispatch/merchantWalk.mjs seatplan/live.json 2>&1 |tee walks.txt
-      - name: Vans
-        if: success() || failure()
-        shell: bash
-        run: |
-          STANDING=1 node tools/capital/dispatch/coachSeats.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee vans.txt
-      - name: Courtyards
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/forecourt.mjs |tee courtyard.txt;fi
-      - name: Goods
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ]; then node tools/capital/dispatch/goods.mjs goods.jpg 2>&1|tee goods.txt;fi
-      - name: Seats
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/goodsRoutes.mjs seatplan/live.json handViews.json 2>&1|tee goodsRoutes.txt
-      - name: Walks
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/addressWalk.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee walk.txt
-      - name: Hire
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 |tee garage.txt
-      - name: Cars
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/garageAccess.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee bay.txt
-      - name: Hoops
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/recreation.mjs match.jpg 2>&1 | tee play.txt;fi
-      - name: Postal
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/merchantPost.mjs 2>&1 |tee post.txt
-      - name: Places
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLAN=merchantDropWalk.json THEMES=$name node tools/capital/dispatch/merchantDropWalk.mjs seatplan/live.json 2>&1 |tee dropwalk.txt
-      - name: Thermal
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then node tools/capital/dispatch/postSeal.mjs 2>&1|tee doors.txt;fi
-      - name: Plan
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/recreationView.mjs seatplan/live.json playViews.json 2>&1|tee playViews.txt
-      - name: Ec
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then node tools/capital/dispatch/sortinghall.mjs sorting.jpg 2>&1|tee sorting.txt;fi
-      - name: Tour
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/postRoutes.mjs seatplan/live.json mailViews.json 2>&1 | tee routes.txt
-      - name: Mail
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/mailHand.mjs seatplan/live.json 2>&1|tee counter.txt
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Work
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/merchants.mjs 2>&1 |tee merchants.txt
-      - name: Banks
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/teller.mjs seatplan/live.json 2>&1 | tee bank.txt
-      - name: Prior
-        if: success() || failure()
-        shell: bash
-        run: |
-          for q in live alternate;do OFFICES=seatplan/$q.json node tools/capital/dispatch/ringAccess.mjs "$MISSION" math 2>&1|tee orbit-$q.txt;done
-      - name: Counters
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/merchantServices.mjs 2>&1 |tee agencies.txt
-      - name: Bins
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLAN=merchantServicesWalk.json THEMES=$name node tools/capital/dispatch/merchantServicesWalk.mjs seatplan/live.json 2>&1 |tee cashboxes.txt
-      - name: Directory
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/directory.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee census.txt
-      - name: Port
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          VIEWS=1 THEMES=$name node tools/capital/dispatch/portCharge.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee service.txt
-      - name: Plant
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          VIEWS=1 THEMES=$name node tools/capital/dispatch/plantCharge.mjs 2>&1 |tee plant.txt
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbparcelwire-${{ matrix.mission }}
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
-            *.jpg
-            merchant*.json
-            mailViews.json
-            playViews.json
-            handViews.json
-            branchViews.json
-            serviceMap.json
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2
