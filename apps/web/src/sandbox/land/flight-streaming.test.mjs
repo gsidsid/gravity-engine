@@ -211,9 +211,18 @@ function replay(t, packets, samples, survey, cold = false, lens = grain) {
       grid.set(data, (y - below) * span);
     }
     else {
-      assert.equal(w, side);
-      assert.equal(h, side);
-      slots.set(y * width + x, data.slice());
+      const i = x % side, j = y % side;
+      assert.ok((w === side || w === 1) && h > 0);
+      assert.ok(i + w <= side && j + h <= side);
+      assert.equal(data.length, w * h);
+      const slot = (y - j) * width + x - i;
+      if (w === side && h === side) slots.set(slot, data.slice());
+      else {
+        const heights = slots.get(slot);
+        assert.ok(heights, "partial upload to an uninitialized height slot");
+        for (let row = 0; row < h; row++)
+          heights.set(data.subarray(row * w, row * w + w), (j + row) * side + i);
+      }
       out.tileBytes += data.byteLength;
     }
   };
@@ -303,13 +312,7 @@ function replay(t, packets, samples, survey, cold = false, lens = grain) {
       );
       material.onBindObservable.notifyObservers(mesh);
       assert.equal(source, slot);
-      const k = (frame * 1223) % count;
-      const y = slots.get(slot)[k];
-      assert.equal(
-        y,
-        n.heights[k],
-        "resident vertex differs from the submitted height",
-      );
+      assert.deepEqual(slots.get(slot), n.heights, "height slot differs from the drawn grid");
       if (n.level < 0) {
         const patch = cover[index] ??= new Array(16).fill(undefined);
         assert.ok(Array.isArray(patch));

@@ -29,6 +29,7 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
   texture.name = 'Basin • drawn ground'
   const held = slotting<Drawn>()
   const side = quads + 1
+  const column = new Float32Array(side)
   const map = new Float32Array(span * span)
   const fine = insets(span)
   const atlas = contactAtlas(map, fine)
@@ -66,10 +67,30 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
       held.release(tile)
       tile.source = undefined
     },
-    /** A moving tile keeps its slot. Its neighbours and chart are unchanged. */
-    refresh(tile: Drawn) {
+    /** A moving tile keeps its slot. On a sparse step the spring supplies
+     * every vertex that can move, in increasing row-major order. */
+    refresh(tile: Drawn, sparse?: Uint16Array) {
       const slot = held.of.get(tile)
-      if (slot !== undefined) upload(tile, slot)
+      if (slot === undefined || sparse?.length === 0) return
+      // A changed edge can contain the extreme height for a cube face.
+      atlas.update(slot, tile)
+      const [x, y] = corner(slot)
+      if (!sparse) return write(tile.heights, x, y, side)
+      const first = Math.floor(sparse[0] / side)
+      const end = Math.floor(sparse[sparse.length - 1] / side) + 1
+      // A north or south seam is already contiguous. For a tall vertical
+      // seam pack the one column, leaving WebGL's unpack state alone.
+      if (end - first > side / 2) {
+        const i = sparse[0] % side
+        let k = 1
+        while (k < sparse.length && sparse[k] % side === i) k++
+        if (k === sparse.length) {
+          for (let j = first; j < end; j++) column[j - first] = tile.heights[j * side + i]
+          return write(column.subarray(0, end - first), x + i, y + first, 1, end - first)
+        }
+      }
+      if (!first && end === side) return write(tile.heights, x, y, side)
+      write(tile.heights.subarray(first * side, end * side), x, y + first, side, end - first)
     },
     /** Says which tiles are drawn from now on. */
     show(tiles: readonly Drawn[]) {

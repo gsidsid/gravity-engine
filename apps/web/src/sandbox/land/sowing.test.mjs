@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Worker } from 'node:worker_threads'
+import { grain } from '../simulation/survey.ts'
 import { urbanClearance } from '../simulation/sites.ts'
 import { advance, finish } from '../view/slices.ts'
 import { grid } from './field.ts'
@@ -34,6 +36,64 @@ test('reordered workers produce the same tree identities, heights and initial su
   castCrowns(result.patches, result.shade, result.size, 0.6, 0.72, -0.3, request.data.at)
   for (let k = 3; k < result.shade.length; k += 4)
     if (result.shade[k] !== reference.shade[k]) assert.fail('a new sun direction moved a tree foot')
+})
+
+test('peers can finish and exit before the joining worker receives its first message', { timeout: 30000 }, async t => {
+  const original = globalThis.Worker
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  globalThis.Worker = Worker
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { hardwareConcurrency: 9 } })
+  const workers = []
+  t.after(async () => {
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+    if (navigator) Object.defineProperty(globalThis, 'navigator', navigator)
+    else delete globalThis.navigator
+    await Promise.all(workers.map(worker => worker.terminate()))
+  })
+  const { data, climate, sun } = grove()
+  const cover = data.seat.cover = new Uint8Array(data.seat.heights.length * grain)
+  for (let k = 0; k < cover.length; k += grain) cover.set([190, 20, 170, 0, 31, 202, 22], k)
+  const lanes = 3, atlas = 128, shoots = 32
+  const expected = finish(combine(Array.from({ length: lanes }, (_, lane) =>
+    finish(prepare({ data, climate, sun, lane, lanes, atlas: lane === 1 ? atlas : 0, shoots: lane ? 0 : shoots })),
+  )))
+  assert.ok(expected.patches.length > 0 && expected.atlas && expected.shoots)
+  const ready = Promise.withResolvers()
+  let release, crop, peers = 0, starts = 0, wakes = 0, joined = 0
+  const create = () => {
+    const lane = workers.length
+    const thread = new Worker(new URL('../../../tests/fixtures/sowing-worker.mjs', import.meta.url))
+    workers.push(thread)
+    thread.on('error', ready.reject)
+    const wrapper = {
+      postMessage(job, transfer) {
+        if (lane) thread.postMessage(job, transfer)
+        else release = () => thread.postMessage(job, transfer)
+      },
+      terminate() { void thread.terminate() },
+    }
+    thread.on('message', data => {
+      if ('joined' in data) joined++
+      else assert.equal(typeof data.planted, 'boolean', 'a separate crop reached the frame thread')
+      wrapper.onmessage({ data })
+    })
+    if (lane) thread.on('exit', () => {
+      if (++peers === lanes - 1) release()
+    })
+    return wrapper
+  }
+  const task = (function* () {
+    crop = yield* sow(data, climate, sun, atlas, create, () => () => {}, shoots, () => starts++)
+  })()
+  t.after(() => task.return())
+  assert.equal(advance(task, 10000, undefined, () => { wakes++; ready.resolve() }), false)
+  assert.equal(workers.length, lanes)
+  await ready.promise
+  assert.equal(advance(task, 10000), true)
+  assert.deepEqual([peers, starts, wakes, joined], [2, 1, 1, 1])
+  assert.deepEqual(crop, expected)
+  assert.equal(cover.length, data.seat.heights.length * grain)
 })
 
 test('turning, rising and crossing a planting cell leave contact at the same trunk', () => {
@@ -104,4 +164,35 @@ test('cancelling a survey terminates pending workers and a failed worker falls b
   const crop = finish(fallback)
   assert.ok(closed && detached)
   assert.equal(crop.patches.length, 0)
+})
+
+test('an unreadable result releases a waiting survey once and ignores all late replies', t => {
+  const original = globalThis.Worker
+  globalThis.Worker = Worker
+  t.after(() => {
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  const { data, climate } = grove()
+  data.seat.cover = new Uint8Array(data.seat.heights.length * grain).fill(150)
+  data.sea = 200
+  const jobs = []
+  const create = () => {
+    const job = Object.assign(new EventTarget(), {
+      postMessage() {},
+      terminate() { this.closed = true },
+    })
+    jobs.push(job)
+    return job
+  }
+  let wakes = 0, sheets = 0
+  const task = sow(data, climate, undefined, 0, create, () => () => {}, 0, () => sheets++)
+  assert.equal(advance(task, 1000, undefined, () => wakes++), false)
+  jobs.at(-1).dispatchEvent(new MessageEvent('messageerror'))
+  assert.ok(jobs.every(j => j.closed))
+  jobs[0].onerror()
+  jobs[0].onmessage({ data: { planted: true } })
+  assert.equal(wakes, 1)
+  assert.equal(sheets, 0)
+  assert.equal(finish(task).patches.length, 0)
 })

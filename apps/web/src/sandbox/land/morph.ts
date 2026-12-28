@@ -449,8 +449,8 @@ export function transitions<T extends Block>(limit = top) {
         end = p.end
       if (!p.age) p.sparse = changes(start, end, v)
       p.age += dt
-      changed.add(p.tile)
       if (p.age >= 0.8) {
+        changed.add(p.tile)
         p.heights = end
         p.start = undefined
         p.low = p.goal.low
@@ -466,17 +466,34 @@ export function transitions<T extends Block>(limit = top) {
         a = (1 + t * frequency) * decay,
         b = t * decay
       if (p.sparse) {
+        // The spring clock keeps running even when a small displacement
+        // rounds back to exactly the last R32F value, including its sign.
+        let dirty = false
         for (let k = 0; k < p.sparse.length; k++) {
           const i = p.sparse[k]
+          const before = h[i]
           const y = end[i] + a * (start[i] - end[i])
           h[i] = v ? y + b * v[i] : y
+          dirty ||= !Object.is(before, h[i])
         }
+        if (dirty) changed.add(p.tile)
         continue
       }
+      // The clock can still move after the whole grid has stopped
+      // changing in R32F. Skip the identical prefix, then resume the
+      // four-wide loop at the first differing group.
+      let first = 0
+      for (; first < count; first++) {
+        const y = end[first] + a * (start[first] - end[first])
+        const next = Math.fround(v ? y + b * v[first] : y)
+        if (!Object.is(h[first], next)) break
+      }
+      if (first === count) continue
+      changed.add(p.tile)
       // The regular grid has 4n + 1 vertices. Work four at a time on
       // dense patches, keeping each sample's original arithmetic order.
       if (v) {
-        for (let i = 0; i < count - 1; i += 4) {
+        for (let i = first & ~3; i < count - 1; i += 4) {
           h[i] = end[i] + a * (start[i] - end[i]) + b * v[i]
           h[i+1] = end[i+1] + a * (start[i+1] - end[i+1]) + b * v[i+1]
           h[i+2] = end[i+2] + a * (start[i+2] - end[i+2]) + b * v[i+2]
@@ -484,7 +501,7 @@ export function transitions<T extends Block>(limit = top) {
         }
         h[count-1] = end[count-1] + a * (start[count-1] - end[count-1]) + b * v[count-1]
       } else {
-        for (let i = 0; i < count - 1; i += 4) {
+        for (let i = first & ~3; i < count - 1; i += 4) {
           h[i] = end[i] + a * (start[i] - end[i])
           h[i+1] = end[i+1] + a * (start[i+1] - end[i+1])
           h[i+2] = end[i+2] + a * (start[i+2] - end[i+2])
