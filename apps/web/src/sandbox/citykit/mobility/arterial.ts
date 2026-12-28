@@ -3,6 +3,7 @@ import { address } from '../../urban/chart.ts'
 import { orbits, type Orbit } from '../orbits/survey.ts'
 import { radialGates, type Gate } from './interlock.ts'
 import { type PortRail, portRail, trunkEnds } from './portway.ts'
+import { approachPlan } from './approach.ts'
 import { type Route, localPoint, pointOn } from './lines.ts'
 
 export type MotorLink=Route & {start:number, atrium:boolean}
@@ -163,18 +164,21 @@ export function towers(line:MotorLink) {
 export function roadside(line:MotorLink){
   const result:{x:number,y:number,z:number,route:boolean}[]=[]
   const masts=towers(line).filter(t=>!t.station)
-  const n=Math.max(2,Math.round(line.length/82))
+  const {checks,course}=approachPlan(line)
+  const closures=course.filter(q=>q.works)
+  const n=Math.max(2,Math.round(line.length/61))
   let count=1
   for(let i=1;i<n;i++){
     const d=line.length*i/n
-    let room=true,inside=false
+    if(checks.some(q=>Math.abs(d-q.at)<42))continue
+    let room=true,inside=closures.some(q=>Math.abs(d-q.at)<q.length*.5+6)
     for(const {span,dx,dz} of masts){
       const t=dx===line.dx&&dz===line.dz?d:line.length-d
       if(Math.abs(t-span)<17)room=false
       if(t<span+Math.min(150,.46*span)+12)inside=true
     }
     if(!room)continue
-    const [x,y,z]=pointOn(line,d),route=!inside&&count>=4
+    const [x,y,z]=pointOn(line,d),route=!inside&&count>=6
     result.push({x,y,z,route})
     count=route?0:count+1
   }

@@ -2,6 +2,7 @@ import { type Yard, ink, rib, sides, zinc } from '../../../urban/admiralty/works
 import { beacon, cast, jamb, legend, pad, slab, weld } from '../../fabric/armour'
 import { brass, hatch, nickel, porcelain, rail, strip, tread } from '../lofts/fabric'
 import { bays, lights, seams } from '../rangespan/joinery'
+import { controlRoof } from './maintenance'
 import { inland, returnWall } from '../reveal'
 
 // The controllers look out through a single unobstructed band beneath the
@@ -43,6 +44,7 @@ export function control(d:Yard,x:number,y:number,z:number,w:number,v:number,name
   pad(d,x,z,w,v,y+61.36,y+82.32,29,rib,1.84)
   pad(d,x,z,w+32,v+31,y+79.64,y+86.77,39,d.alum,2.11)
   pad(d,x,z,w+3,v+7,y+84.32,y+92,31,d.service,1.76)
+  controlRoof(d,x,y+92,z,w,v)
   const rear=inland(d,x,z-b)
   watch(d,x,y+70.62,z+b,w-68)
   watch(rear,0,y+70.62,0,w-71)
@@ -70,7 +72,7 @@ export function control(d:Yard,x:number,y:number,z:number,w:number,v:number,name
   const p=y+25.77,f=z+b-10.5
   slab(d,[x,p,139,24.31,5.73],f-.42,f+4.1,ink,1.14)
   jamb(d,[x,p,137,23.8,5.17],f+3.19,3.81,1.41,d.lip)
-  legend(d,name,x,p,f+4.122,118,13.54,porcelain)
+  legend(d.mid ? d : {...d,mid:true},name,x,p,f+4.122,118,13.54,porcelain)
 
   // This walk remains outside the visual field of the tower controllers.
   // Both airlocks open directly onto it. The centre drain and bracket

@@ -1,4 +1,5 @@
-import { letters } from '../frontage/sign'
+import { trunkShell, intercityCab } from '../citykit/rail/intercity'
+import { trunkRoof } from '../citykit/rail/intercityRoof'
 import { cut } from './bores'
 import { threshold } from './platforms'
 import { type Works, tile } from '../port/kit'
@@ -15,19 +16,14 @@ import {
   alloy,
   brass,
   chrome,
-  carbon,
   metal,
   glass,
   saloonGlass,
-  diode,
-  brake,
   scan,
-  ivory,
   up,
 } from '../motorpool/shop'
 
 type Body = 'cab' | 'saloon' | 'tail' | 'reverse'
-const fore: V = [0, 0, 1]
 const polar = { cream: 0xc4d1d2, paint: 0x364e66, line: 0xe16a31, glass: 0x203e4f }
 const range = { cream: 0xc2b89e, paint: 0x405657, line: 0xc78c37, glass: 0x253e42 }
 type Livery = typeof range
@@ -287,220 +283,6 @@ function saloon(r: Rig, s: number, l: Livery) {
   }
 }
 
-function cockpit(r: Rig, l: Livery, tail: boolean) {
-  const rise = r.frost ? 1.85 : 1.47
-  r.pod(
-    l.paint,
-    [
-      [7.52, 0, 2.25, 2.243, 1.481],
-      [8.561, 0, 2.34, 2.387, 1.717],
-      [9.292, 0, 2.243, 2.323, 1.619],
-      [10.892, 0, 1.912, 2.138, 1.163],
-      [11.497, 0, 1.643, 1.963, 0.823],
-      [11.618, 0, 1.624, 1.648, 0.636],
-    ],
-    0.48,
-    metal,
-  )
-  // Bonded windscreen runs into a deep sill. Recess under the upper
-  // hood is deliberately wider than the nose on both flanks.
-  r.pod(
-    l.glass,
-    [
-      [8.364, 0, 3.414, 2.324, 1.014],
-      [8.891, 0, 3.338, 2.419, 1.021],
-      [9.69, 0, 3.253, 2.348, 0.911],
-      [10.709, 0, 2.927, 2.207, 0.671],
-      [11.39, 0, 2.574, 1.994, 0.379],
-      [11.493, 0, 2.387, 1.838, 0.222],
-    ],
-    0.563,
-    glass,
-  )
-  r.pod(
-    l.cream,
-    [
-      [7.653, 0, 4.011, 2.222, 0.573],
-      [8.476, 0, 4.137, 2.353, 0.463],
-      [9.391, 0, 4.202, 2.245, 0.21],
-      [9.71, 0, 4.154, 2.068, 0.063],
-    ],
-    0.449,
-  )
-  r.pod(
-    iron,
-    [
-      [10.883, 0, 1.309, 2.234, 0.634],
-      [11.372, 0, 1.216, 2.123, 0.571],
-      [11.662, 0, 1.022, 1.872, 0.432],
-    ],
-    0.36,
-    carbon,
-  )
-  r.shield(
-    l.line,
-    1,
-    11.683,
-    [
-      [-1.374, 1.811],
-      [-1.191, 1.502],
-      [1.163, 1.502],
-      [1.374, 1.811],
-    ],
-    0.163,
-    0.028,
-    metal,
-    0.058,
-  )
-  for (const s of signs) {
-    r.cheek(
-      l.cream,
-      s,
-      s * 2.479,
-      [
-        [8.549, 1.896],
-        [8.549, 3.909],
-        [8.983, 3.67],
-        [9.527, 2.476],
-        [10.585, 2.037],
-        [10.727, 1.52],
-        [9.321, 1.512],
-      ],
-      0.421,
-      0.039,
-      metal,
-      0.142,
-    )
-    r.cheek(
-      l.line,
-      s,
-      s * 2.491,
-      [
-        [8.42, 0.783],
-        [8.526, 1.003],
-        [10.289, 1.105],
-        [10.792, 1.049],
-        [10.396, 0.903],
-        [9.311, 0.752],
-      ],
-      0.387,
-      0.014,
-      metal,
-    )
-    const x = s * 1.413
-    r.box(gasket, x, rise, 11.493, 0.897, 0.326, 0.367, 0.087)
-    r.strip(
-      [x - 0.34, rise + 0.037, 11.694],
-      [x + 0.34, rise + 0.037, 11.694],
-      fore,
-      0.091,
-      tail ? brake : diode,
-    )
-    r.g.lamp([x, rise + 0.039, 11.739], tail ? 0xea4f32 : 0xdceefd, tail ? 0.89 : 1.18)
-    r.g.lamp([s * 2.54, 3.929, 7.299], l.line, 0.714)
-    if (!r.near) continue
-    r.strip(
-      [x - 0.15, rise - 0.089, 11.694],
-      [x + 0.15, rise - 0.089, 11.694],
-      fore,
-      0.042,
-      tail ? brake : diode,
-    )
-    r.socket(steel, [s * 1.09, 0.868, 11.647], fore, 0.204, 0.069)
-    // Paired wipers park low, following the two facets of the windscreen.
-    const pivot: V = [s * 0.394, 2.377, 11.577]
-    const hinge: V = [s * 1.019, 2.991, 11.427]
-    r.socket(iron, [s * 0.394, 2.377, 11.457], fore, 0.098, 0.117)
-    r.beam(steel, pivot, hinge, 0.048, 0.062)
-    r.beam(gasket, [s * 0.563, 2.995, 11.432], [s * 1.459, 2.938, 11.432], 0.056, 0.046)
-    r.socket(l.paint, [s * 2.467, 2.095, 8.989], [s, 0, 0], 0.187, 0.026)
-    r.box(l.paint, s * 2.407, 1.148, 9.64, 0.283, 0.677, 1.694, 0.051)
-    for (let i = 0; i < 6; i++)
-      r.box(iron, s * 2.563, 1.073 + 0.059 * i, 9.64, 0.049, 0.028, 1.093, 0.014)
-  }
-  r.hose(
-    iron,
-    [
-      [0, 2.274, 11.528],
-      [0, 2.619, 11.528],
-      [0, 2.982, 11.408],
-      [0, 3.626, 10.721],
-      [0, 4.177, 9.697],
-    ],
-    0.063,
-    r.near ? 13 : 6,
-  )
-  if (r.near) {
-    const code = r.frost ? 'F2' : 'R1'
-    r.box(graphite, 0, 1.671, 11.713, 0.894, 0.279, 0.091, 0.043)
-    letters(r.g, code, [0, 1.666, 11.789], [1, 0, 0], [0, -1, 0], 0.171, ivory)
-    for (const s of signs) {
-      r.screw([s * 0.354, 1.673, 11.768], fore, 0.022)
-      r.pipe(alloy, [s * 0.661, 1.671, 11.703], [s * 0.97, 1.671, 11.703], 0.034, 10)
-    }
-    for (let i = -3; i <= 3; i++) r.box(steel, i * 0.176, 1.021, 11.657, 0.064, 0.596, 0.11, 0.013)
-  }
-}
-
-function roof(r: Rig, l: Livery) {
-  // Removable roof cassette, louvers, paired crossover conduits and
-  // recessed service blocks between the two HVAC housings.
-  for (const s of signs) {
-    const z = 5.189 * s
-    r.pod(
-      l.cream,
-      [
-        [z - 2.326, 0, 4.225, 1.467, 0.292],
-        [z - 1.917, 0, 4.347, 1.722, 0.381],
-        [z + 1.913, 0, 4.347, 1.722, 0.381],
-        [z + 2.31, 0, 4.22, 1.486, 0.288],
-      ],
-      0.37,
-      metal,
-    )
-    r.box(iron, 0, 4.706, z, 2.996, 0.114, 3.737, 0.051)
-    if (!r.near) {
-      r.g.roof(tile.vent, 0, 4.772, z, 2.721, 3.49, 0xa1aeaa)
-      continue
-    }
-    for (let i = -10; i <= 10; i++) r.box(steel, 0, 4.801, z + i * 0.162, 2.862, 0.084, 0.079, 0.02)
-    for (const t of signs) {
-      const x = t * 1.586
-      r.pipe(alloy, [x, 4.113, z - 1.913], [x, 4.113, z + 1.913], 0.073, 12)
-      r.hose(
-        iron,
-        [
-          [x, 4.205, s * 3.652],
-          [x, 4.393, s * 2.839],
-          [x, 4.61, s * 2.477],
-          [x, 4.641, s * 2.122],
-          [x, 4.641, 0],
-        ],
-        0.103,
-        13,
-      )
-      r.pipe(brass, [x, 4.64, s * 1.647], [x, 4.64, s * 1.718], 0.142, 12)
-    }
-    r.cover(
-      l.paint,
-      4.548,
-      [
-        [-0.943, z * 0.432],
-        [0.943, z * 0.432],
-        [1.297, z * 0.364],
-        [1.297, z * 0.017],
-        [-1.297, z * 0.017],
-        [-1.297, z * 0.367],
-      ],
-      0.339,
-      0.039,
-      metal,
-      0.193,
-    )
-    for (const t of signs) r.screw([t * 1.057, 4.551, s * 0.412], up, 0.048)
-  }
-}
-
 export function carriage(g: Works, ice: boolean, type: Body, near: boolean) {
   const cab = type !== 'saloon',
     l = ice ? polar : range
@@ -510,16 +292,7 @@ export function carriage(g: Works, ice: boolean, type: Body, near: boolean) {
     paint: l.cream,
   })
   const front = cab ? 8.372 : 11.214
-  r.pod(
-    l.cream,
-    [
-      [-11.314, 0, 2.635, 2.138, 1.517],
-      [-11.017, 0, 2.623, 2.381, 1.791],
-      [front - 0.597, 0, 2.623, 2.381, 1.791],
-      [front, 0, 2.653, 2.225, 1.68],
-    ],
-    ice ? 0.425 : 0.283,
-  )
+  trunkShell(r,l,front)
   r.box(iron, 0, 0.937, 0, 4.761, 0.372, 18.73, 0.121)
   for (const s of signs) {
     drive(r, s, 6.051)
@@ -559,8 +332,8 @@ export function carriage(g: Works, ice: boolean, type: Body, near: boolean) {
       for (let j = 0; j < 4; j++)
         r.box(steel, 0, 2.451, (11.462 + j * 0.083) * q, 2.667, 3.174, 0.042, 0.018)
   }
-  roof(r, l)
-  if (cab) cockpit(r, l, type === 'tail')
+  trunkRoof(r, l)
+  if (cab) intercityCab(r, l, type === 'tail')
   const side = type === 'tail' || type === 'reverse' ? -1 : 1
   for (const z of [-threshold, threshold]) {
     vestibule(r, -side, z, l, false)

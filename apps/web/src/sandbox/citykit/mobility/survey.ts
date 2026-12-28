@@ -1,6 +1,8 @@
 import type { StationBox } from '../../simulation/sites'
 import type { Capital, Range, Ward } from '../../urban/chart'
 import { lines, localPoint, pointOn, type Route } from './lines.ts'
+import { regionalLampBoxes } from '../roadlights/regionalSurvey.ts'
+import { regionalBay, tunnel } from './r2Survey.ts'
 
 type Grant = { x:number, z:number, u:number, v:number }
 const works = new WeakMap<Capital['wards'],Map<Ward,Grant[]>>()
@@ -60,20 +62,26 @@ const volumes=new WeakMap<Route,Row[]>()
 export function viaductBoxes(line:Route) {
   const boxes:Row[]=[]
   const {dx,dz,length,mode,profile}=line
-  const depth=mode===2?18:mode===3?6:8
+  const depth=mode===3?6:8
   const half=mode===3?8.25:16
   for(const q of sections(line)){
+    if(mode===2){
+      tunnel(boxes,line,q)
+      continue
+    }
     const hy=Math.abs(q.rise)*.5
     boxes.push({box:[q.x,q.z,q.length*.5,half,q.y-hy-depth,depth+2.4+2*hy,dx,-dz]})
   }
   for(const [i,y] of line.feet){
     const [x,head,z]=pointOn(line,length*i/(profile.length-1))
-    boxes.push({box:[x,z,12,half,y,head-y,dx,-dz]})
+    const bearing=mode===2?head-17.773:head
+    boxes.push({box:[x,z,12,half,y,bearing-y,dx,-dz]})
   }
   return boxes
 }
 function routeBoxes(city:Capital,line:Route){
   const boxes=viaductBoxes(line)
+  for(const seat of regionalLampBoxes(line))boxes.push(seat)
   const {dx,dz,length,mode}=line
   const half=mode===3?8.25:16
   for(const k of [0,1]){
@@ -83,7 +91,8 @@ function routeBoxes(city:Capital,line:Route){
     boxes.push({box:[hx,hz,42,23,w[4],42,w[6],w[7]]})
     const [cx,cz]=localPoint(w,-59,-77.5)
     boxes.push({box:[cx,cz,41,14.5,w[4],7,w[6],w[7]]})
-    boxes.push({box:[x,z,21,mode===3?13:23,w[4],y-w[4]+(mode===3?11:16),d*dx,-d*dz]})
+    if(mode===2)regionalBay(boxes,line,k)
+    else boxes.push({box:[x,z,21,mode===3?13:23,w[4],y-w[4]+(mode===3?11:16),d*dx,-d*dz]})
     boxes.push({box:[x-d*dx*27.5,z-d*dz*27.5,6.5,half,w[4],7,d*dx,-d*dz]})
   }
   return boxes

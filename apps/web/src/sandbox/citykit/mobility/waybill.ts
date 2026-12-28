@@ -1,28 +1,16 @@
 // Small solid stencil transfers and insulated switchgear. The city's
 // maintenance stencil comes from the same sign shop as the market fascias.
-import { type V,type Axes,type Coating,cross,sub,tau } from '../../vessel/geometry'
+import { type V,type Axes,type Coating,tau } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
-import { alphabet } from '../market/signs.ts'
+import { castText } from '../letterpress/cast'
 import { type Yard,pair } from './coachwork.ts'
 import { at,brass,cast,clock,dark,die,gun,ivory,meter,nickel,oxide,rect,screw,shade,steel } from './machining.ts'
 import { bleed,fretting } from './yardwear.ts'
 
 export function stamp(a:Yard,p:V,b:Axes,text:string,h:number,tint:Coating=ivory) {
-  const {g}=a,scale=h/8,d=Math.min(.0015,h*.045)
-  for(let i=0;i<text.length;i++){
-    if(text[i]===' ')continue
-    const offset=(i-(text.length-1)/2)*7.1*scale
-    for(const {rim,start,end} of alphabet[text[i]]) {
-      const front=rim.map(([x,y])=>at(p,b,offset+x*scale,y*scale,d))
-      const back=rim.map(([x,y])=>at(p,b,offset+x*scale,y*scale,-d))
-      g.face(front,tint,b[0])
-      for(let k=0;k<4;k++) {
-        if((k===1&&!end)||(k===3&&!start))continue
-        const j=(k+1)%4
-        g.face([front[k],front[j],back[j],back[k]],tint,cross(sub(front[j],front[k]),b[0]))
-      }
-    }
-  }
+  const d=Math.min(.0015,h*.045)
+  castText(a.g,a.dust?'badlands':a.ice?'ice':'alpine',text,(text.length*.8875-.13)*h,h,tint,b[0],
+    (u,v,k)=>at(p,b,u,v,k+d),2*d)
 }
 
 export function gauge(a:Yard,p:V,b:Axes,r:number) {

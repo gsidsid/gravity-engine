@@ -5,6 +5,7 @@ import { legend, label } from '../../port/legends'
 import { type Coating, type V, Y, X, Z } from '../../vessel/geometry'
 import { stock } from '../terminal/profiles'
 import type { Business } from './tenants'
+import { crossStreet } from '../../citykit/fitout/supportsFlank.ts'
 
 export const sides = [-1, 1]
 export const down: V = [0, -1, 0],
@@ -447,70 +448,18 @@ export function reveal(u: Room) {
 }
 
 export function jamb(d: District, a: number, c: number, corner: boolean) {
-  const { t, h, stone, deep, liner, cladding, p, box, fine } = d
+  const { t, h, stone, deep, cladding, fine } = d
   const w = c - a,
     x = (c + a) * 0.5
   t.face(pane(a, c, 0, h, 0), corner ? stone : deep, Z)
-  const b = w * (corner ? 0.283 : 0.362)
-  const q = h * 0.673
-  if (!fine) {
-    t.face(
-      [
-        [x - b, 0, 0.008],
-        [x + b, 0, 0.008],
-        [x + 0.681 * b, q, 0.008],
-        [x - 0.681 * b, q, 0.008],
-      ],
-      cladding,
-      Z,
-    )
+  if (fine) {
+    crossStreet(d, x, w, corner, corner && d.ice ? warm : mist)
     return
   }
-  t.face(
-    [
-      [x - b, 0, 0.105],
-      [x + b, 0, 0.105],
-      [x + 0.681 * b, q, 0.042],
-      [x - 0.681 * b, q, 0.042],
-    ],
-    cladding,
-    Z,
-  )
-  t.face(
-    [
-      [x - 0.681 * b, q, 0.042],
-      [x + 0.681 * b, q, 0.042],
-      [c, h, 0],
-      [a, h, 0],
-    ],
-    p.flank,
-    Z,
-  )
-  for (const s of sides) {
-    t.face(
-      [
-        [x + s * b, 0, 0.105],
-        [x + s * 0.681 * b, q, 0.042],
-        [x + s * 0.681 * b, q, 0],
-        [x + s * b, 0, 0],
-      ],
-      deep,
-      [s, 0, 0],
-    )
-    t.face(
-      [
-        [x + s * 0.681 * b, q, 0.042],
-        [s < 0 ? a : c, h, 0],
-        [x + s * 0.681 * b, q, 0],
-      ],
-      deep,
-      [s, 0, 0],
-    )
-  }
-  box(deep, x, 0.29, 0.048, w * 0.832, 0.566, 0.214)
-  if (corner) d.lens(d.ice ? warm : mist, x, 0.343, 0.163, w * 0.491, 0.073)
-  box(p.rib, x, 0.559, 0.151, w * 0.849, 0.179, 0.117)
-  box(liner, x, 1.681, 0.099, w * 0.377, 1.683, 0.129)
-  d.flat(p.dark, x, 1.931, 0.171, w * 0.302, 0.881)
-  d.flat(corner ? warm : mist, x, 2.114, 0.18, w * 0.162, 0.287)
+  const r = w * (d.ice ? 0.356 : d.dry ? 0.186 : 0.26)
+  const q = h - (d.ice ? 0.614 : d.dry ? 0.311 : 0.432)
+  t.face(pane(x - r, x + r, 0, q, 0.008), cladding, Z)
+  const edge = pane(x - w * 0.458, x + w * 0.458, q, h, 0.008)
+  edge[0][2] = edge[1][2] = 0
+  t.face(edge, stone, Z)
 }

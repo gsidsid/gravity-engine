@@ -3,8 +3,12 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Route } from '../../citykit/mobility/lines'
 import type { PortRail } from '../../citykit/mobility/portway'
 import { bayPlaten } from '../../citykit/interline/bay'
+import { roadDemand, roadLot } from '../../citykit/mobility/trafficPaint'
+import { doorDemand } from '../../citykit/rail/expressDoors'
 import type { Eye, Facilities } from '../../metropolis/intercity'
+import { rollingContact } from '../../citykit/mobility/motor/contact'
 import { webOf } from '../../light/web'
+import { advance } from '../../view/slices'
 import { Works } from '../../port/kit'
 import { portPaint } from '../../port/sheets'
 import { worksMesh } from '../../port/upload'
@@ -13,6 +17,7 @@ import { fleet, rolling } from '../fleet'
 import { campFleet, campRolling } from './bodyworkCamp'
 import { railStock } from './serviceStock'
 import { serviceLight } from './serviceLight'
+import { liftSchedule } from './rampSeats'
 import {
   type Alignment, type Run, cab, orient, pickup, platen, portService, saloon, timetable, truck,
 } from './servicePath'
@@ -21,9 +26,11 @@ type Level = 0 | 1 | 2
 const tau = Math.PI*2
 
 function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
-  hardware: Facilities, model: number, level: Level) {
+  hardware: Facilities, model: number, level: Level, contact: ReturnType<typeof rollingContact>) {
   const g = new Works()
   const road = model<saloon
+  const coach = model===cab || model===saloon
+  const driven = road || coach
   const lift = model>=platen && model<truck
   const name = lift ? 'lift tray' : road ? 'road' : model===truck ? 'bogie' : 'metro'
   if (lift) bayPlaten(g,theme,level,model-platen+1)
@@ -38,9 +45,10 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
   mesh.isVisible=false
   mesh.parent=root
   const [radius,track] = road ? model>=pickup ? campRolling[model-pickup] : rolling[model] : [1,0]
+  const lot = road ? roadLot(theme,model) : 0
   let count=0, capacity=level===2 ? 4 : level===1 ? 12 : 24
   let matrices=new Float32Array(capacity*16)
-  let phase=new Float32Array(road ? capacity*4 : 0)
+  let phase=new Float32Array(driven ? capacity*4 : 0)
   let demand=new Float32Array(phase.length)
   // Follow only nearby movers in the ray scene. Use the same distant
   // silhouette for every visual detail so an approaching cab does not
@@ -55,13 +63,13 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
   }
   function bind() {
     mesh.thinInstanceSetBuffer('matrix',matrices,16,false)
-    if(road) {
+    if(driven) {
       mesh.thinInstanceSetBuffer('motorPhase',phase,4,false)
       mesh.thinInstanceSetBuffer('motorDemand',demand,4,false)
     }
   }
   bind()
-  function submit(line: Alignment, p: Run) {
+  function submit(line: Alignment, p: Run, range: number, opening=0) {
     if (count===capacity) {
       // Density depends on the number of lines in view. Grow the pool
       // when required rather than cutting a consist off halfway.
@@ -69,7 +77,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
       const expanded=new Float32Array(capacity*16)
       expanded.set(matrices)
       matrices=expanded
-      if (road) {
+      if (driven) {
         const wheels=new Float32Array(capacity*4), lamps=new Float32Array(capacity*4)
         wheels.set(phase)
         lamps.set(demand)
@@ -80,10 +88,16 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
     }
     orient(matrices,count*16,line,p)
     if (road) {
+      contact.place(matrices,count*16,model,0,range)
       const j=count*4
       phase[j]=phase[j+1]=(p.wheel/radius)%tau
       demand[j]=track
-      demand[j+3]=p.number*2+p.brake
+      demand[j+3]=roadDemand(lot,p.number,p.brake)
+    } else if(coach) {
+      // Reverse the local boarding side on the opposite driving cab.
+      // A negative track selects the door linkage. Leave lot zero clear.
+      phase[count*4]=opening*p.facing
+      demand[count*4]=-1
     }
     count++
   }
@@ -94,7 +108,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
     mesh.thinInstanceCount=count
     if(count) {
       mesh.thinInstanceBufferUpdated('matrix')
-      if (road) {
+      if (driven) {
         mesh.thinInstanceBufferUpdated('motorPhase')
         mesh.thinInstanceBufferUpdated('motorDemand')
       }
@@ -114,7 +128,7 @@ const roadSight=2240, stationSight=3270, railSight=5170
 export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: Facilities,
   streets: Streets, lines: readonly Route[], express?: PortRail) {
   const routes:Service[]=lines.filter(p=>p.mode>=1 && p.mode<=3 && p.length>0 && p.profile.length>1)
-    .map(timetable)
+    .map((line,i)=>liftSchedule.get(line)??timetable(line,i))
   if (express && express.length>0) routes.push(portService(express))
   const garage=new TransformNode('Regional • assembly',root.getScene())
   garage.parent=root
@@ -127,7 +141,8 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
     for (const lane of p.lanes) for (const model of lane.mix) needed.add(model)
     if(p.trains.length) {needed.add(cab); needed.add(saloon); needed.add(truck)}
   }
-  const build=(model:number,detail:Level) => prepare(garage,root,theme,hardware,model,detail)
+  const contact=rollingContact(root,'Regional')
+  const build=(model:number,detail:Level) => prepare(garage,root,theme,hardware,model,detail,contact)
   function accept(batch:Batch) {
     const choices=fleetByType[batch.model] ??= []
     choices[batch.level]=batch
@@ -135,9 +150,13 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
   }
   for (const model of needed) accept(yield* build(model,0))
   const lighting = routes.length ? serviceLight(root) : undefined
-  let pending: ReturnType<typeof build> | undefined
+  function* commission(model:number,detail:Level){
+    accept(yield* build(model,detail))
+  }
+  let pending: ReturnType<typeof commission> | undefined
   let wanted=-1, next:Level=0, priority=Infinity
   let active:Alignment, view:Eye
+  let opening=0
   const draw=(p:Run)=>{
     const {model}=p
     const lift=model>=platen && model<truck, rail=!lift && model>=saloon
@@ -152,24 +171,29 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
     const detail=d<near*near ? 2 : d<middle*middle ? 1 : 0
     const choices=fleetByType[model]
     if (d<188**2) choices[0].cast(active,p)
-    if(detail && !choices[detail] && !pending) {
-      const rank=d/(near*near)
+    // Prewarm before the exchange, without extending the draw ranges.
+    // A P1 train approaching at 47 m/s needs the cab, saloon and bogie.
+    // Allow 26 slices per prototype at 24 Hz even on the fallback path.
+    if(!pending) {
+      const lead=rail?164:lift?27:43
+      const request:Level=d<(near+lead)**2&&!choices[2]?2:
+        detail!==2&&d<(middle+lead)**2&&!choices[1]?1:0
+      const rank=request?d/(near*near):Infinity
       if(rank<priority) {
         priority=rank
         wanted=model
-        next=detail
+        next=request
       }
     }
     const batch=choices[detail] ?? choices[1] ?? choices[0]
-    batch.submit(active,p)
+    batch.submit(active,p,d,opening)
     if (d<186**2) lighting?.submit(active,p,d)
   }
   return {
     update(time: number, eye: Eye) {
-      if(pending) {
-        const part=pending.next()
-        if(part.done) {accept(part.value); pending=undefined}
-      }
+      // Issue or collect one worker ticket per frame. Calling .next()
+      // directly disables tickets in the occlusion baker.
+      if(pending&&advance(pending,0))pending=undefined
       wanted=-1
       priority=Infinity
       view=eye
@@ -193,15 +217,19 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
           const y=plan.grade.y(at)+train.level+2.7
           const d=(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2
           if (d>railSight**2 || (d>108**2 && !streets.visible(x,y,z,48))) continue
+          opening=doorDemand(train,time,plan.line===express)
           train.sample(time,Math.min(0,train.first-44),line.length,draw,draw)
+          opening=0
         }
       }
-      if(wanted>=0 && !pending) pending=build(wanted,next)
+      if(wanted>=0 && !pending) pending=commission(wanted,next)
       for (const batch of batches) batch.finish()
+      contact.commit()
       lighting?.finish()
     },
     dispose() {
       pending=undefined
+      contact.dispose()
       lighting?.dispose()
       garage.dispose(false,false)
       for(const batch of batches) batch.dispose()

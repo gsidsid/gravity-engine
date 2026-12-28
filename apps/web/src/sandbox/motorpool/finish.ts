@@ -1,15 +1,27 @@
 import { frames, steerLock } from './chassis'
 import { belts } from './traction'
+import { apronPane, apronView } from '../citykit/mobility/motor/apronGlass'
+import { roadGlass } from '../citykit/mobility/motor/roadGlass'
+import { expressPane, expressView } from '../citykit/rail/expressGlassShader'
+import { plugLift, plugStroke } from '../citykit/rail/expressDoors'
 // Vehicle-specific optical finishes share the port's existing metal draw.
 // Negative V bands clamp base diffuse/specular to unmarked cell zero. Their
 // fractional coordinates are the panel's own UVs, so wear, layers and
 // illuminated seams stay attached during turns. Positive V is the site atlas.
 export const finish = String.raw`
 #ifdef DIFFUSE
+  // Linear transmitted light and coverage for the deferred plate. The
+  // regular pass keeps the same projection beneath its reflected sky.
+  vec4 roadWindow=vec4(0.,0.,0.,-1.);
   if(vDiffuseUV.y< -3.5 && vDiffuseUV.y> -23.08){
     float band= -vDiffuseUV.y-4.;
     float coatId=floor(.5*band+.025);
     vec2 q=vec2((abs(vDiffuseUV.x)-.018)/.192,band-2.*coatId);
+    float cabKey=(abs(vDiffuseUV.x)-.25)*32.;
+    bool roadPane=coatId==3.&&cabKey>0.&&cabKey<8.;
+    if(roadPane)q.x=(fract(cabKey)-.0625)/.875;
+    ${expressPane}
+    ${apronPane}
     vec2 edgeDist=min(q,1.-q);
     float seam=max(.0,min(edgeDist.x,edgeDist.y));
     float pixel=max(.00001,length(fwidth(q)));
@@ -56,7 +68,13 @@ export const finish = String.raw`
       glazing+=min(vec3(.738),finalSpecular*1.112)*mirror;
       glazing*=1.+(.117*wash+.044*grit*fine)*closeSkin;
       float seal=1.-smoothstep(.007,.015+pixel,seam);
-      if(vDiffuseUV.x<0.){
+      if(roadPane){
+        ${roadGlass}
+      }else if(railCoach||railCab){
+        ${expressView}
+      }else if(apronLens){
+        ${apronView}
+      }else if(vDiffuseUV.x<0.){
         // Project two cabin depths through each real saloon window. Use
         // car-space metres across the mullions, so the seat backs and
         // continuous ceiling rails move coherently as the viewer walks by.
@@ -129,6 +147,16 @@ export const rotateDrive = String.raw`
     motorLights=motorDemand.zw;
   #endif
   #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL) && defined(MOTOR_TRACTION)
+    #ifdef PORT_FACE
+      // Signed leaf travel is charted separately from the paint and
+      // glazing bands. A cab facing the other way gets the opposite
+      // phase. Its stored transverse coordinate is minus shop Z.
+      if(motorDemand.x<-.5&&abs(portFace.y)==.375&&positionUpdated.x*motorPhase.x<0.){
+        float stroke=abs(motorPhase.x);
+        positionUpdated.x+=sign(positionUpdated.x)*${plugLift}*smoothstep(0.,.16,stroke);
+        positionUpdated.z+=sign(portFace.y)*${plugStroke}*smoothstep(.16,1.,stroke);
+      }
+    #endif
     if (uv.y < -84.) {
       vec2 centre=vec2(uv.x*4.,-90.-uv.y);
       float a=positionUpdated.x<0.?-motorDemand.x:motorDemand.y;

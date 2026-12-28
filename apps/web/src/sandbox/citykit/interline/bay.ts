@@ -6,6 +6,7 @@ import { shaftHouse } from './bayhouse'
 import { bayRoad } from './bayroad'
 import { passenger } from './baymetro'
 import { bayMouth } from './baymouth'
+import { headworks } from './headworks'
 
 /** Lane order follows increasing local Z. Progress measures travel
  * downward from the interurban deck to the municipal street. */
@@ -53,6 +54,7 @@ export function bayPlaten(g: Works, theme: PortTheme, lod: number, mode: number)
 /** Fixed concrete, guides and access rooms. Place one bayPlaten for
  * each lane using bayPose. The +21 m trim plane meets the open line. */
 export function bay(g: Works, theme: PortTheme, lod: number, mode: number, height: number, through = false) {
+  if(mode===1&&through)return headworks(g,theme,lod,height,true)
   const d = bayFrame(g, theme, lod, mode, height)
   bayRoad(d)
   bayMouth(d, through)

@@ -1,5 +1,6 @@
 import { camera, heatedFloorKind, portCoverage } from './glsl'
 import { bankLimit, sheets } from './ledger'
+import { restless } from './motion'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
 import { sheetRead, snowNoise, snowRead } from './snow'
 import { traversal } from './trace'
@@ -396,8 +397,14 @@ void main(){
     }
   }
   float fineMix=0.,wideMix=0.;
-  bool settled=fall.z>0.&&kind!=3&&!deiced;
-  bool frosty=!deiced&&(chill.x>0.||ice>0.);
+  // The angled screens on moving vehicles have a heated laminate.
+  // PortMetal writes .069 for this glass, with one UNORM8 step of
+  // tolerance here. Let the water film below and the bonded rim in
+  // vehicleFinish remain visible. A .35 dusting otherwise changes the
+  // screen from glazing to opaque bodywork at the .30 coverage limit.
+  bool heatedScreen=body==${restless}&&kind==2&&n.y>.09&&abs(rough-.069)<.004;
+  bool settled=fall.z>0.&&kind!=3&&!deiced&&!heatedScreen;
+  bool frosty=!deiced&&!heatedScreen&&(chill.x>0.||ice>0.);
   if(settled||frosty){
     if(!wild)gw=face(p,P,N,V);
     if(ship){

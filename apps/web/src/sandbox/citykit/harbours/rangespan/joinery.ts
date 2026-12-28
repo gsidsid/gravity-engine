@@ -2,7 +2,7 @@ import { type Yard, ink, sides, front, rib, zinc } from '../../../urban/admiralt
 import { tile } from '../../../port/kit'
 import { metal } from '../../../port/metalwork'
 import { cast, jamb, lamp, legend, slab, weld } from '../../fabric/armour'
-import { paint } from '../sill'
+import { castText } from '../../letterpress/cast'
 import { fir, brass, nickel, porcelain, sight } from '../lofts/fabric'
 
 export const schist=metal.grit(0x505c60)
@@ -74,20 +74,15 @@ export function bays(d:Yard,x:number,y:number,z:number,w:number,h:number,n:numbe
   }
 }
 
-// Cast digits on the lift walls and the same segmented stencils inlaid
-// in the arrester decks. Keep a strip of dark paint around each stroke.
+// One regulated drawing for the floor transfer and the illuminated
+// raised figures beside each gate. Keep the top of the two-digit bay
+// code parallel to the sill, even on the reverse side of a folded wall.
 export function stationNumber(d:Yard,id:number,x:number,y:number,z:number,h:number,flat=false){
-  const masks=[63,6,91,79,102,109,125]
-  for(const s of sides){
-    const p=x+s*.384*h,mask=masks[s===-1?0:id]
-    for(let i=0;i<7;i++){
-      if(!(mask&(1<<i)))continue
-      const u=[0,1,1,0,-1,-1,0][i],v=[2,1,-1,-2,-1,1,0][i]
-      const a=p+u*h*.24,b=v*h*.222,w=h*(u?.105:.442),height=h*(u?.314:.103)
-      if(flat)paint(d,line,a,y,z-b,w,height)
-      else d.box(sight,a,y+b,z+.086,w,height,.262)
-    }
-  }
+  const code=String(id).padStart(2,'0')
+  if(flat)castText(d.t,'flight',code,h*1.38,h*1.058,line,[0,1,0],
+    (u,v)=>[x+u,y,z-v],0,line,true)
+  else castText(d.t,'flight',code,h*1.38,h*1.058,sight,front,
+    (u,v,q)=>[x+u,y+v,z+.217+q],.262,d.lip,true)
 }
 
 // Folded, dogged service door with a separate sill and upper inspection

@@ -1,17 +1,22 @@
+import { transmission } from '../../citykit/companies/transmission'
+import { posterHeight, posterWidth } from '../../citykit/companies/aperture'
 import { spillDefinitions } from '../media/spill'
 import { deckDefinitions } from '../admiralty/apron/flood'
 import { shelter } from './shelter'
+import { nightWindows } from '../../citykit/nightfall/scatter'
 
 export const cityDefinitions=spillDefinitions+String.raw`
 #ifdef CITY_COVER
-uniform sampler2D citySurvey;
+uniform highp sampler2D citySurvey;
 uniform sampler2D cityRoofs;
 uniform sampler2D cityPosters;
 uniform highp sampler2D cityDepth;
 ${shelter}
 ${deckDefinitions}
+${nightWindows}
 
 #ifdef DIFFUSE
+${transmission}
 // Keep the spill recorded on the roof plan in step with the window
 // circuit below it. A small pool of light in a dark tar gutter and a
 // bay of frosted glass must not both read as luminous panels.
@@ -77,14 +82,35 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     return;
   }
   if(art.y>=0.&&art.y<=1.&&uv.x<-.5){
-    vec3 c=textureGrad(cityPosters,art,ax,ay).rgb;
-    float edge=1.-abs(dot(normalize(vNormalW),look));
+    const vec2 stockSize=vec2(${posterWidth}.,${posterHeight}.);
+    float span=max(length(ax*stockSize),length(ay*stockSize));
+    float clipMip=min(1.,5./max(.001,span));
+    vec4 plate=textureGrad(cityPosters,art,ax*clipMip,ay*clipMip);
+    vec2 sheet=art*stockSize;
+    float row=floor(sheet.y/256.);
+    sheet.y-=256.*row;
+    vec3 normal=normalize(vNormalW);
+    float edge=1.-abs(dot(normal,look));
     float night=1.-smoothstep(-.12,.18,citySun.y);
-    float power=mix(.47,.78,night)*(1.-.76*pow(clamp(edge,0.,1.),4.));
-    lumenBase.rgb=.037+.18*c;
+    // Dot with the surveyed plane normal is constant over the whole
+    // mount. Its two pieces agree even as the chart origin moves.
+    vec2 ground=vec2(dot(normal.xz,cityFrame.xy),dot(normal.xz,cityFrame.zw));
+    float phase=fract(dot(ground,at)*.0114+.179*row+.257*portClimate);
+    vec3 led;
+    if(sheet.x>1536.){
+      float sub=step(104.,sheet.y);
+      vec2 p=(sheet-vec2(1544.,8.+104.*sub))/vec2(496.,88.);
+      led=neonType(plate,p,row,sub,phase,portTime,span,night);
+    }else{
+      bool tall=sheet.x>576.;
+      vec2 p=tall?vec2((248.-sheet.y)/240.,(sheet.x-584.)/944.):(sheet-8.)/vec2(560.,240.);
+      led=ledReel(plate,p,row,tall,phase,portTime,span,night);
+    }
+    float power=mix(.47,.84,night)*(1.-.76*pow(clamp(edge,0.,1.),4.));
+    lumenBase.rgb=.037+.18*sqrt(max(vec3(0.),led));
     lumenBase.a=.143;
     lumenMeta.r=.684;
-    radiance=pack(unpack(radiance)+c*c*power);
+    radiance=pack(unpack(radiance)+led*power);
     return;
   }
   #endif
@@ -161,11 +187,20 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     float live=siteNoise(circuit+streetKey*.53);
     live=mix(smoothstep(.242,.708,live),.557,smoothstep(7.,23.,broad));
     float load=.25+.68*live+.24*streetKey;
-    vec3 hue=mix(vec3(1.,.67,.36),vec3(.68,.86,1.),smoothstep(.16,.86,streetKey));
+    vec3 dayHue=mix(vec3(1.,.67,.36),vec3(.68,.86,1.),smoothstep(.16,.86,streetKey));
+    vec3 hue=mix(dayHue,districtLamp(streetKey),dusk);
     float sky=dot(normalize(vNormalW),look);
     float rim=pow(1.-min(1.,abs(sky)),4.);
-    vec3 light=hue*load*(.016+.073*dusk)*(1.-rim*.81);
-    radiance=pack(unpack(radiance)+light*pane);
+    vec3 light=hue*load*(.016+.096*dusk)*(1.-rim*.81);
+    // At reduced detail the window and its stone reveal can share a
+    // pixel. Recover only the surrounding opening area within this
+    // elevation. Mip two stays inside its duplicated two-texel border.
+    vec3 area=vec3(pane);
+    if(dusk>.01){
+      float adjacent=textureLod(cityRoofs,st-vec2(0.,2.),2.).a;
+      area+=elevation.rgb*elevation.rgb*(.65*dusk*adjacent*(1.-pane));
+    }
+    radiance=pack(unpack(radiance)+light*area);
     // Use continuous coverage in the G-buffer. The same sky, sun,
     // haze, reflected scene and street shadows illuminate near façades.
     lumenBase.rgb=mix(elevation.rgb,lumenBase.rgb,.095)*(.9+.16*streetKey);
@@ -204,7 +239,7 @@ vec2 cityLevels(vec2 pos,vec4 page,float row) {
   if(max(abs(uv.x-.5),abs(uv.y-.5))>.498)return vec2(-512.);
   // A single bilinear survey page. Adjacent rays stop at different
   // buildings, so no implicit screen gradient exists inside the march.
-  vec4 h=textureLod(citySurvey,vec2(uv.x,(uv.y+row)/3.),0.);
+  vec4 h=textureLod(citySurvey,vec2(uv.x,(uv.y+row)/4.),0.);
   return vec2(dot(h.rg,vec2(6528.,25.5)),dot(h.ba,vec2(6528.,25.5)))-512.;
 }
 float cityCover(vec2 levels,float height,float softness){
@@ -257,7 +292,7 @@ vec2 streetLight(vec3 point,vec3 normal) {
   }
   return vec2(amount/weight,mixIn);
 }
-void cityLight(vec3 point,vec3 normal) {
+void cityLight(vec3 point,vec3 normal,vec3 look,inout vec3 encoded) {
   vec2 local=streetLight(point,normal);
   lumenMeta.b*=1.-nearbyCover(point,normal);
   float shadow=local.x*local.y;
@@ -275,6 +310,7 @@ void cityLight(vec3 point,vec3 normal) {
              cityWell(side,p,page,row)+cityWell(-side,p,page,row);
   // A suspended street restricts the sky without blacking out open sides.
   vec2 cap=cityLevels(p.xz,page,row);
+  if(row==0.)borrowedLight(point,normal,look,cap,edge,encoded);
   float roof=smoothstep(p.y,p.y+6.,cap.y)*smoothstep(p.y+5.,p.y+12.,cap.x);
   float shade=0.;
   vec3 sun=normalize(citySun.xyz);
@@ -307,9 +343,12 @@ export const cityApply=String.raw`
     cityTop(vDiffuseUV,siteP.xz,lumenP.xz,viewDirectionW,gl_FragColor.rgb);
   #endif
   vec3 siteNormal=vec3(dot(nCity.xz,cityFrame.xy),nCity.y,dot(nCity.xz,cityFrame.zw));
-  cityLight(siteP,siteNormal);
-  terminalFlood(siteP,nCity,viewDirectionW,gl_FragColor.rgb);
-  projectionSpill(siteP,nCity,viewDirectionW,gl_FragColor.rgb);
+  vec3 siteView=vec3(dot(viewDirectionW.xz,cityFrame.xy),viewDirectionW.y,dot(viewDirectionW.xz,cityFrame.zw));
+  cityLight(siteP,siteNormal,siteView,gl_FragColor.rgb);
+  // Both emitter tables are in the same unbent survey as siteP. A
+  // rotated city needs the chart-space half-vector for its highlights.
+  terminalFlood(siteP,siteNormal,siteView,gl_FragColor.rgb);
+  projectionSpill(siteP,siteNormal,siteView,gl_FragColor.rgb);
 }
 #endif
 `

@@ -1,5 +1,5 @@
 import { type Yard, ink, rib, sides, zinc } from '../../urban/admiralty/works'
-import { inscription } from '../../urban/estates/front'
+import { flightLabel as inscription } from '../letterpress/cast'
 import { metal } from '../../port/metalwork'
 import { type Coating } from '../../vessel/geometry'
 import { cast, recess, weld, screw, slab, jamb, rooms, intake, lamp } from './armour'

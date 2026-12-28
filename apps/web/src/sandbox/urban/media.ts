@@ -1,3 +1,4 @@
+import { fall } from '../land/curve'
 import type { Addressed } from '../citykit/showrooms/survey'
 import { galleryWindows } from './media/showrooms'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -54,7 +55,7 @@ export function* cityMedia(
   const root=new TransformNode('City • industrial concessions',scene)
   root.parent=parent
   root.setEnabled(false)
-  const windows=galleryWindows(root,showrooms)
+  const windows=galleryWindows(root,showrooms,theme)
   const lights=new Batch()
   const surfaces=new Batch()
   const edges=new Batch()
@@ -100,7 +101,7 @@ export function* cityMedia(
   return {
     update(time,eye,sunHeight){
       const night=unit((.19-sunHeight)/.27)
-      airLight?.update(eye,night)
+      airLight?.update(eye,night,time,fall(1))
       const haze=pipeline?.frame.haze
       let extinction=scene.fogMode?scene.fogDensity:0
       if(haze&&haze[0]){

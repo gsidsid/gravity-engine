@@ -1,5 +1,7 @@
 import type { PortTheme } from '../../../berths/reserve'
 
+export const threshold={alpine:-1034,ice:-1366,badlands:-639}
+
 export type LocalPad = {
   /** Stable gate-local radio designator. */
   id: string
@@ -27,4 +29,19 @@ export function localPads(theme: PortTheme): LocalPad[] {
     id:prefix+(i+1), x:x+i*step, y, z:z+(i===1 ? lead : 0),
     radius:47, heading:0, occupied:i===2,
   }))
+}
+
+// The grate and the inventory use the same socket. In particular, the
+// scrub gate has a rear exit with 1.66 m of protected operating room.
+export const roomOffset=44.385
+export function boardingFixtures(theme:PortTheme) {
+  const pads=localPads(theme), {x,y}=pads[1], pitch=(pads[2].x-x)*.5
+  const z=threshold[theme]-roomOffset
+  return [-1,1].flatMap(s=>{
+    const a=x+s*pitch
+    return [
+      {x:a,y:y+.085,z,id:s<0?'kiosk-foundry-scrubgate':'kiosk-foundry-selvedge'},
+      ...[-1,1].map(hand=>({x:a+hand*6.828,y:y+.085,z,id:'street-foundry-finch-perch'})),
+    ]
+  })
 }

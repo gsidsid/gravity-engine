@@ -15,7 +15,8 @@ import {
   type Axes,
 } from '../../../vessel/geometry'
 import type { Bench } from '../../market/craft.ts'
-import { alphabet, letters } from '../../market/signs.ts'
+import { castText } from '../../letterpress/cast'
+import { letters } from '../../market/signs.ts'
 import { coordinate, shade, skin, socketHead, tau, front, sides } from '../form.ts'
 
 export const hide = metal.cord(0x544737)
@@ -202,21 +203,6 @@ export function gauge(b: Bench, c: V, r: number, needle: number, light = true) {
  * face lands on the substrate even on shallow cover bevels. */
 export function stencil(b: Bench, title: string, c: V, frame: Axes, cap: number, m: Coating = bone) {
   if (!b.fine) return
-  const { g } = b,
-    s = cap / 8
-  for (let i = 0; i < title.length; i++) {
-    if (title[i] === ' ') continue
-    const x = (i - title.length / 2 + 0.5) * 7.1
-    for (const { rim, start, end } of alphabet[title[i]]) {
-      const face = rim.map(([u, v]) => coordinate(c, frame, 0.00049, (x + u) * s, v * s))
-      g.face(face, m, frame[0])
-      for (let j = 0; j < 4; j++) {
-        if ((j === 3 && !start) || (j === 1 && !end)) continue
-        const p = face[j],
-          q = face[(j + 1) % 4],
-          d = mul(frame[0], -0.00065)
-        g.face([p, q, add(q, d), add(p, d)], m, cross(sub(q, p), frame[0]))
-      }
-    }
-  }
+  castText(b.g, b.theme, title, (title.length * .8875 - .13) * cap, cap, m, frame[0],
+    (u, v, d) => coordinate(c, frame, d + .00049, u, v), .00065)
 }

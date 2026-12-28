@@ -1,3 +1,5 @@
+import { workCab, workNose } from '../../citykit/mobility/heavy/campCab'
+import { carrierBed, pickupBed } from '../../citykit/mobility/heavy/campBed'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { frame, outfitter } from './bodyworkCampFrame'
@@ -15,6 +17,13 @@ export function campFleet(g: Works, theme: PortTheme, id: number, lod: number) {
   frame(v)
   cab(v)
   bars(v)
-  if (v.carrier) fieldService(v)
-  else survey(v)
+  workCab(v)
+  workNose(v)
+  if(v.carrier){
+    fieldService(v)
+    carrierBed(v)
+  }else{
+    survey(v)
+    pickupBed(v)
+  }
 }

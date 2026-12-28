@@ -270,7 +270,7 @@ export class Streets {
   add(part:Prototype,source:Float32Array,offset=0){
     // Unlike houses these draw lists double as the local survey of lights.
     if(part.bounds&&this.singleView&&
-      !(part.bounds.fixtures&&nearLights(source[offset+12],source[offset+14],this.last))&&
+      !(part.bounds.fixtures&&nearLights(source[offset+12],source[offset+14],this.last,part.sources,source,offset))&&
       !this.inFrame(part.bounds,source,offset))return
     put(part,source,offset)
   }
@@ -278,7 +278,7 @@ export class Streets {
    * Keep survey and level decisions independent of its individual draws. */
   house(part:Prototype,stakes:Float32Array,offset:number){
     const x=stakes[offset+12],z=stakes[offset+14]
-    if(part.sources&&nearLights(x,z,this.last)){
+    if(part.sources&&nearLights(x,z,this.last,part.sources,stakes,offset)){
       // Keep the original survey order, even for a lamp just behind the
       // observer. Stakes are immutable for the lifetime of this district.
       const lamps=part.lightPlacements??={stakes,offsets:[]}

@@ -16,57 +16,7 @@ import {
   bronze,
 } from './site'
 import { shop, service } from './shop'
-
-// Street arcade. Each column lands on the pavement beyond the door
-// swings, with its head spreading beneath the outer transfer beam.
-function arcade(b: Site, s: number, corner: boolean) {
-  const { u, t, side, edge, ceiling, p, plan, box, front, id, ice, dry } = b
-  const center = (corner ? edge - 0.706 : side + 0.821) * s
-  const depth = plan.porch,
-    z = front + depth * (corner ? 0.693 : 0.634)
-  const stem = ice ? 0.541 : dry ? 0.316 : 0.426
-  const drift = (corner ? -1 : 1) * s
-  const head = corner ? 1.361 : 1.136
-  const leg = id >= 9 || dry
-  t.loft(
-    leg ? p.flank : b.slab,
-    [
-      [0, 0.572, stem + 0.09, 0.103, 0],
-      [ceiling * 0.54, 0.333, stem, 0.044, -0.293, drift * 0.157],
-      [ceiling - 0.067, depth * 0.251, head, 0.162, -0.229, drift * 0.229],
-    ],
-    [center, 0, z],
-    [Y, Z, X],
-  )
-  if (!b.fine) return
-  box(p.frame, center, 0.316, z, 0.393 + stem * 2, 0.617, 1.321, 0.074)
-  box(nickel, center, 0.689, z - 0.047, 0.311 + stem * 2, 0.137, 1.176)
-  const q = center + drift * 0.096
-  box(p.frame, q, 1.78, z + 0.386, 0.363, 2.223, 0.346)
-  box(b.light, q, 2.21, z + 0.568, 0.168, 1.072, 0.048)
-  if (ice) box(b.ink, q, 1.131, z + 0.58, 0.266, 0.242, 0.062)
-  if (leg) {
-    t.beam(
-      p.trim,
-      [center, 2.261, z - 0.133],
-      [center + drift * 1.658, ceiling - 0.242, z + 0.261],
-      0.172,
-      0.263,
-    )
-    for (let i = 0; i < 2; i++) box(p.trim, center, 0.174 + 0.247 * i, z + 0.667, 0.682, 0.136, 0.051)
-  } else {
-    t.beam(
-      b.woodwork,
-      [center, 2.676, z - 0.126],
-      [center, ceiling - 0.218, front + 0.083],
-      0.265,
-      0.322,
-    )
-  }
-  if (corner) {
-    box(p.dark, s * (u - 2.078), ceiling - 0.171, z - 0.614, 0.391, 0.277, 1.481)
-  }
-}
+import { arcade } from '../../citykit/fitout/supports.ts'
 
 function hall(b: Site, front: number, back: number) {
   const { side, ceiling, t, box, p, g, ice, light, ink, fine, v, id } = b

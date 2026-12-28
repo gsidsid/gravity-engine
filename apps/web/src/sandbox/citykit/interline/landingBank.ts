@@ -5,7 +5,7 @@ import { inland, returnWall } from '../harbours/reveal'
 import { arrow, lineOne } from '../transfers/approachMarks'
 import { blue, frost, jade, shade } from '../transfers/finishes'
 import { cladding } from './landingOuter'
-import { rail } from './landingDeck'
+import { deice, rail } from './landingDeck'
 import { lift } from './portalFixtures'
 import { a1 } from './motorpostMarks'
 import { hands, ochre, steel } from './section'
@@ -15,7 +15,9 @@ import { hands, ochre, steel } from './section'
 // A pair of landing locks straddles every door on both floors.
 function doors(d:Yard,x:number,y:number,down:boolean){
   const {box,mid,fine}=d
-  for(const u of [-4.161,0,4.161])lift(d,x+u,y,-47.9,down)
+  deice(d,()=>{
+    for(const u of [-4.161,0,4.161])lift(d,x+u,y,-47.9,down)
+  })
   const h=y+(down?4.368:4.137)
   slab(d,[x,h,12.437,down?1.381:1.022,.206],-48.073,-47.537,down?blue:shade,.082)
   if(down)lineOne(d,x-4.703,h,-47.537,.866,jade)
@@ -91,8 +93,10 @@ function passage(d:Yard,ground:number,s:-1|1){
   const {box,t,mid,fine}=d
   const paving=(l:number,r:number,a:number,b:number) =>
     t.face([[l,ground,s*a],[r,ground,s*a],[r,ground,s*b],[l,ground,s*b]],d.lip,Y)
-  paving(-54.559,4.638,42.391,48.512)
-  paving(-4.638,4.638,s>0?32:42,42.391)
+  deice(d,()=>{
+    paving(-54.559,4.638,42.391,48.512)
+    paving(-4.638,4.638,s>0?32:42,42.391)
+  })
   pad(d,-24.864,s*45.539,58.377,7.352,ground+4.689,ground+5.628,.914,d.service,.172)
   for(const x of [-37.944,-23.468,-8.992]){
     for(const v of [42.72,48.202]){
@@ -113,8 +117,10 @@ function passage(d:Yard,ground:number,s:-1|1){
   if(s>0)link(d,ground)
   // Walk lanes turn toward the existing P1 doors at X=0. Clear the
   // crosswalk at the foot of the bank and the tactile landing locks.
-  box(ochre,-24.239,ground+.011,s*44.553,48.326,.022,.263)
-  box(ochre,.092,ground+.012,s*(s>0?38.344:43.315),.294,.024,s>0?12.581:2.564)
+  deice(d,()=>{
+    box(ochre,-24.239,ground+.011,s*44.553,48.326,.022,.263)
+    box(ochre,.092,ground+.012,s*(s>0?38.344:43.315),.294,.024,s>0?12.581:2.564)
+  })
   if(!mid)return
   for(let i=0;i<3;i++){
     const x=-30.736+i*14.476
@@ -134,12 +140,14 @@ export function bank(d:Yard,ground:number,s:-1|1){
   cladding(s>0?d:inland(d,-48,0),s>0?-48:0,ground)
   for(const y of [74,ground])doors(wall,s<0?-48:0,y,y===74)
   passage(d,ground,s)
-  box(d.hull,-48,73.155,s*45.54,13.24,1.69,5.08)
+  deice(d,()=>box(d.hull,-48,73.155,s*45.54,13.24,1.69,5.08))
   for(const x of [-53.254,-42.746]){
     box(rib,x,71.897,s*45.125,1.971,1.548,6.613,.239)
     if(mid)box(steel,x,71.174,s*45.494,1.275,.369,6.489)
   }
   rail(d,-54.485,s*43.081,-54.485,s*47.813,74)
   if(s<0)rail(d,-41.564,s*43.142,-41.564,s*47.759,74)
-  for(const x of [-51.341,-44.659])box(ochre,x,74.014,s*45.119,.211,.028,3.861)
+  deice(d,()=>{
+    for(const x of [-51.341,-44.659])box(ochre,x,74.014,s*45.119,.211,.028,3.861)
+  })
 }

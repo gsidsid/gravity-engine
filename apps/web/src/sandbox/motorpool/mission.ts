@@ -1,193 +1,32 @@
 // Foam response and snow clearance have different sight lines, attachment
 // points and crew stations. Dimensions in metres in the common +Z chassis.
+import { rescueCell, plowCell } from '../citykit/mobility/heavy/apronResponse'
 import type { V } from '../vessel/geometry'
 import { tile } from '../port/kit'
 import {
   type Rig,
-  type Station,
   signs,
   steel,
   iron,
   graphite,
   gasket,
   alloy,
-  chrome,
   brass,
   rubber,
   fore,
   carbon,
-  glass,
-  metal,
   scan,
-  diode,
-  signal,
 } from './shop'
 import { beacon, cameraHead } from './optics'
 
 const tau = 2 * Math.PI
 
-// Staggered single-seat pressure cells either side of the fixed ground
-// monitor. The monitor must clear the roof turret even in its stowed pose.
-function blister(r: Rig, side: number, driver: boolean, high: boolean) {
-  const x = side * 0.698
-  const y = driver ? 2.185 : high ? 2.421 : 2.093
-  const tip = driver ? 4.314 : high ? 3.722 : 3.519
-  const b = driver ? 1.464 : 1.285
-  const w = driver ? 0.508 : 0.457
-  const h = driver ? 0.776 : high ? 0.675 : 0.563
-  const paint = driver ? r.paint : r.trim
-  const face: V = [side, 0, 0]
-  // A sprung keel runs into the riser behind each pressure bulkhead.
-  r.pod(
-    paint,
-    [
-      [0.315, x, 1.981, 0.327, 0.368],
-      [0.638, x, 2.134, w * 0.874, 0.576],
-      [1.132, x, y - 0.119, w * 0.991, 0.774],
-      [1.938, x, y - 0.362, w + 0.056, y - 1.66],
-      [tip - 0.763, x, y - 0.379, w * 0.956, y - 1.64],
-      [tip - 0.284, x, y - 0.408, w * 0.714, 0.294],
-      [tip + 0.017, x, y - 0.449, w * 0.399, 0.154],
-    ],
-    0.576,
-    0,
-    0,
-    tau,
-    24,
-  )
-  // One uninterrupted laminated visor. Locate the sill, sealing rail and
-  // aft hoop from the same sections at both tessellation levels.
-  const frame: Station[] = [
-    [b - 0.251, x, y - 0.073, w * 0.939, h * 0.833],
-    [b, x, y, w, h],
-    [b + 0.494, x, y, w * 1.017, h * 0.989],
-    [tip - 1.075, x, y - 0.072, w * 0.988, h * 0.876],
-    [tip - 0.568, x, y - 0.156, w * 0.892, h * 0.602],
-    [tip - 0.229, x, y - 0.218, w * 0.665, h * 0.344],
-    [tip - 0.081, x, y - 0.256, w * 0.467, h * 0.172],
-    [tip, x, y - 0.297, w * 0.293, 0.062],
-  ]
-  r.pod(0x172631, frame, 0.8, driver === r.copper ? 8 : glass, 0, tau, 36)
-  r.pod(
-    paint,
-    [
-      [0.388, x, 2.109, w * 0.62, 0.272],
-      [0.638, x, y + 0.06, w * 0.817, h * 0.734],
-      [b - 0.138, x, y, w + 0.026, h + 0.04],
-      [b + 0.088, x, y, w + 0.04, h + 0.059],
-      [b + 0.126, x, y, w + 0.017, h + 0.027],
-    ],
-    0.718,
-    0,
-    0,
-    tau,
-    24,
-  )
-  const hoop = (z: number, a: number, b: number, c: number, m: number) => {
-    r.pod(
-      m,
-      [
-        [z - 0.022, x, a, b, c],
-        [z, x, a, b + 0.013, c + 0.015],
-        [z + 0.045, x, a, b + 0.015, c + 0.018],
-        [z + 0.071, x, a, b, c],
-      ],
-      0.8,
-      metal,
-      0,
-      tau,
-      24,
-    )
-  }
-  hoop(b + 0.129, y, w + 0.009, h + 0.013, graphite)
-  const rail = (e: number, offset: number, dy: number): V[] =>
-    frame.map(([z, mid, elev, a]) => [mid + e * (a + offset), elev + dy, z])
-  for (const e of signs) {
-    const belt = rail(e, 0.009, -0.041)
-    r.hose(driver ? r.stripe : r.paint, belt, 0.067, r.near ? 10 : 4)
-    if (r.near) {
-      r.hose(gasket, rail(e, 0.003, 0.033), 0.019, 7)
-      r.hose(alloy, rail(e, 0.004, -0.113), 0.021, 7)
-    }
-  }
-  // Recessed access spine and rearward-raked exterior hinge.
-  const outer = x + side * (w + 0.074)
-  r.cheek(
-    paint,
-    side,
-    outer,
-    [
-      [0.55, 1.693],
-      [0.941, y + 0.348],
-      [b + 0.039, y + 0.461],
-      [b + 0.133, y + 0.258],
-      [b - 0.079, 1.773],
-      [0.772, 1.613],
-    ],
-    0.224,
-    0.028,
-    0,
-    0.084,
-  )
-  r.cheek(
-    r.stripe,
-    side,
-    outer + side * 0.004,
-    [
-      [0.849, y + 0.027],
-      [0.902, y + 0.167],
-      [b + 0.103, y + 0.223],
-      [b + 0.108, y + 0.093],
-    ],
-    0.039,
-    0.005,
-  )
-  r.side(tile.number, chrome, outer + side * 0.011, y - 0.194, 1.133, 0.339, 0.187, side)
-  if (driver) {
-    const z = b - 0.137
-    r.pipe(iron, [x, y + h - 0.116, z], [x, y + h + 0.064, z], 0.212, 16)
-    beacon(r, x, y + h + 0.047, z, high)
-  }
-  if (!r.near) return
-  hoop(b + 0.552, y - 0.006, w * 1.018, h * 0.996, r.trim)
-  const p: V = [outer + side * 0.012, y + 0.317, b - 0.132]
-  r.socket(steel, p, face, 0.092)
-  r.socket(steel, [outer + side * 0.013, 1.798, 0.864], face, 0.064)
-  for (const v of [
-    [b + 0.024, 1.895],
-    [0.731, 1.813],
-    [1.002, y + 0.231],
-  ]) {
-    r.screw([outer + side * 0.003, v[1], v[0]], face, 0.022)
-  }
-  const tab = driver ? tip - 0.347 : tip - 0.339
-  r.pipe(iron, [x, y - 0.486, tab], [x, y - 0.326, tip - 0.014], 0.116, 14, 0.099)
-  cameraHead(r, [x, y - 0.374, tip + 0.027], 0.097)
-  // A recessed line of sight along the visor, with a guard under the
-  // protruding optic and an emergency pull in the outer sill.
-  r.hose(
-    steel,
-    [
-      [x + side * 0.463, y - 0.193, tip - 1.146],
-      [x + side * 0.442, y - 0.242, tip - 0.606],
-      [x + side * 0.32, y - 0.392, tip - 0.187],
-      [x + side * 0.159, y - 0.512, tip + 0.054],
-      [x - side * 0.162, y - 0.512, tip + 0.054],
-      [x - side * 0.331, y - 0.405, tip - 0.253],
-    ],
-    0.027,
-  )
-  for (const v of [tip - 1.02, tip - 1.341])
-    r.pipe(steel, [x + side * (w - 0.097), y - 0.198, v], [outer, y - 0.191, v], 0.044)
-  r.pipe(brass, [outer, y - 0.191, tip - 1.339], [outer, y - 0.191, tip - 1.023], 0.023)
-  r.beam(r.trim, [x, y - 0.412, tip - 0.057], [x, y - 0.607, tip - 0.14], 0.167, 0.193)
-  r.strip(
-    [x - 0.142, y - 0.523, tip + 0.085],
-    [x + 0.142, y - 0.523, tip + 0.085],
-    fore,
-    0.021,
-    driver ? diode : scan,
-  )
+// The original beacon and optical head share these sockets with the
+// pressure cells. Neither the winch nor the foam monitors move.
+function crew(r:Rig,side:number,driver:boolean,high:boolean){
+  const c=rescueCell(r,side,driver,high)
+  if(driver)beacon(r,c.x,c.roof+.047,1.327,high)
+  if(r.near)cameraHead(r,[c.x,c.y-.374,c.z1+.027],.097)
 }
 
 function winchPack(r: Rig, s: number) {
@@ -285,9 +124,9 @@ function winchPack(r: Rig, s: number) {
 export function rescue(r: Rig) {
   const issue = r.id % 3,
     lead = issue === 1 ? 1 : -1
-  blister(r, lead, true, issue === 1)
+  crew(r, lead, true, issue === 1)
   if (issue === 2) winchPack(r, -lead)
-  else blister(r, -lead, false, issue === 1)
+  else crew(r, -lead, false, issue === 1)
   // The low attack nozzle has a separate feed from the roof monitor.
   r.pod(
     r.trim,
@@ -322,10 +161,7 @@ export function rescue(r: Rig) {
   }
 }
 
-// The deicer is a suspended one-piece heated observation cell. Horizontal
-// sections tilt down over the plough, preserving the sight line to its apex.
-// Rotate the longitudinal loft to +Y and shear it about Z, with the inverse
-// transpose on smooth normals. The arm pivots are outside the pressure hull.
+// Only external fittings follow the original actuator ordinates.
 export function iceBridge(r: Rig) {
   const issue = r.id % 4
   const slope = [0.151, 0.255, 0.192, 0.082][issue]
@@ -333,114 +169,7 @@ export function iceBridge(r: Rig) {
   const shift = [0, -0.134, 0.138, 0][issue]
   const center = 1.09 + shift
   const height = (y: number, z: number) => y + lift - slope * (z - center)
-  const power = issue === 2 ? 0.818 : 0.641
-  const point = (a: number, h: number, z: number, w: number, d: number): V => {
-    const f = (v: number) => Math.sign(v) * Math.abs(v) ** power
-    const along = z + shift + d * f(Math.cos(a))
-    return [w * f(Math.sin(a)), height(h, along), along]
-  }
-  const tier = (m: number, k: number, profile: [number, number, number, number][]) => {
-    const { pos, norm } = r.g.g
-    const first = pos.length
-    r.pod(
-      m,
-      profile.map(([h, z, w, d]): Station => [h, 0, -(z + shift), w, d]),
-      power,
-      k,
-      0,
-      tau,
-      36,
-    )
-    for (let i = first; i < pos.length; i += 3) {
-      const z = -pos[i + 1],
-        y = pos[i + 2]
-      pos[i + 1] = height(y, z)
-      pos[i + 2] = z
-      const a = norm[i],
-        b = norm[i + 2],
-        c = slope * b - norm[i + 1]
-      const f = 1 / Math.hypot(a, b, c)
-      norm[i] = a * f
-      norm[i + 1] = b * f
-      norm[i + 2] = c * f
-    }
-  }
-  tier(r.trim, carbon, [
-    [1.878, 1.071, 0.524, 1.161],
-    [2.038, 1.162, 0.864, 1.477],
-    [2.354, 1.234, 1.042, 1.581],
-    [2.519, 1.25, 1.145, 1.634],
-  ])
-  tier(r.paint, 0, [
-    [2.195, 1.177, 1.01, 1.565],
-    [2.409, 1.257, 1.167, 1.701],
-    [2.508, 1.244, 1.186, 1.692],
-    [2.571, 1.23, 1.154, 1.657],
-  ])
-  tier(gasket, carbon, [
-    [2.518, 1.215, 1.161, 1.674],
-    [2.58, 1.225, 1.173, 1.672],
-    [2.631, 1.222, 1.146, 1.655],
-  ])
-  tier(0x263233, issue < 2 ? glass : 8, [
-    [2.58, 1.181, 1.139, 1.65],
-    [2.754, 1.213, 1.183, 1.707],
-    [2.997, 1.218, 1.213, 1.722],
-    [3.199, 1.137, 1.167, 1.65],
-    [3.342, 1.079, 1.089, 1.555],
-  ])
-  tier(graphite, carbon, [
-    [3.254, 1.117, 1.159, 1.635],
-    [3.32, 1.107, 1.164, 1.618],
-    [3.378, 1.082, 1.105, 1.588],
-  ])
-  tier(issue === 1 ? r.dark : r.stripe, 0, [
-    [3.312, 1.096, 1.172, 1.651],
-    [3.446, 1.079, 1.148, 1.637],
-    [3.544, 0.958, 0.981, 1.332],
-    [3.615, 0.774, 0.714, 0.975],
-  ])
-  // Baffle the sight glass against snow glare. Narrow, amber working
-  // lamps follow the lower rim outside the two sight lines to the blade.
-  const rim = (angle: number) => point(angle, 2.423, 1.258, 1.189, 1.716)
-  for (const e of signs) {
-    const trim = (t: number) => rim(e * t)
-    const a = issue === 1 ? 0.053 : 0.199
-    const b = [0.681, 0.949, 1.117, 0.767][issue]
-    const count = issue === 3 ? 3 : 5
-    for (let j = 0; j < count; j++) {
-      const start = a + ((b - a) * j) / count
-      const end = a + ((b - a) * (j + 0.853)) / count
-      r.strip(
-        trim(start),
-        trim(end),
-        [e * Math.sin(start), 0, Math.cos(start)],
-        issue === 2 ? 0.067 : 0.044,
-        issue === 0 && j === 0 ? diode : signal,
-      )
-    }
-    if (!r.near) continue
-    const edge = (ang: number): V[] => [
-      point(ang, 2.467, 1.25, 1.186, 1.693),
-      point(ang, 2.608, 1.225, 1.172, 1.689),
-      point(ang, 2.754, 1.213, 1.194, 1.718),
-      point(ang, 2.997, 1.218, 1.225, 1.735),
-      point(ang, 3.199, 1.137, 1.178, 1.66),
-      point(ang, 3.328, 1.108, 1.168, 1.628),
-    ]
-    const theta = e * [0.856, 0.577, 0.907, 1.073][issue]
-    r.hose(iron, edge(theta), 0.038, 10)
-    r.hose(steel, edge(theta + 0.043 * e), 0.013, 7)
-    const rail = (h: number, z: number, w: number, d: number) =>
-      Array.from({ length: 13 }, (_, i) => point(e * i * 0.116, h, z, w, d))
-    r.hose(iron, rail(2.535, 1.228, 1.185, 1.69), 0.035, 8)
-    r.hose(alloy, rail(3.296, 1.102, 1.175, 1.657), 0.024, 7)
-    if (issue === 2 || issue === 3) {
-      // Protective top rail with a deicing line inside the seal.
-      r.hose(r.paint, rail(3.416, 1.079, 1.159, 1.651), 0.062, 9)
-      r.hose(brass, rail(3.347, 1.09, 1.177, 1.666), 0.016, 7)
-    }
-  }
+  plowCell(r,shift,lift,height)
   const eye: V = [0, height(2.265, 2.878 + shift), 2.878 + shift]
   r.beam(iron, [0, height(2.277, 2.529 + shift), 2.529 + shift], eye, 0.367, 0.202)
   if (r.near) {

@@ -1,3 +1,4 @@
+import { bonnet } from '../../citykit/mobility/roadPress'
 import { X, Y, Z, type V } from '../../vessel/geometry'
 import { metal, formedTube } from '../../port/metalwork'
 import { label } from '../../port/legends'
@@ -11,17 +12,7 @@ import { type Car, sides, iron, steel, alloy, pane } from './schedule'
 export function estate(b: Car) {
   const { t, fine } = b
   cabin(b)
-  press(
-    b,
-    b.ink,
-    [
-      [1.491, 0, 0.808, 0.739, 0.054],
-      [1.782, 0, 0.823, 0.811, 0.062],
-      [2.116, 0, 0.799, 0.79, 0.052],
-      [2.329, 0, 0.755, 0.727, 0.043],
-    ],
-    0.49,
-  )
+  bonnet(b)
   press(
     b,
     iron,
@@ -65,21 +56,10 @@ export function estate(b: Car) {
     t.box(pane, [0.904 * s, 1.127, 0.793], [0.081, 0.053, 0.012], 0.005)
     t.box(iron, [s * 0.955, 0.661, -0.132], [0.016, 0.206, 0.011])
     t.box(alloy, [s * 0.961, 0.379, 0.121], [0.012, 0.033, 1.713])
-    for (const z of [1.81, 1.91, 2.01, 2.11])
-      t.beam(
-        iron,
-        [s * 0.404, 0.886 - (z - 1.81) * 0.102, z],
-        [s * 0.691, 0.879 - (z - 1.81) * 0.102, z + 0.035],
-        0.017,
-        0.028,
-      )
   }
-  t.box(iron, [0, 0.464, -2.411], [1.31, 0.12, 0.049], fine ? 0.016 : 0)
   t.box(b.ink, [0, 1.673, -1.965], [1.269, 0.048, 0.212], fine ? 0.022 : 0)
   t.box(metal.optic(0xff482c), [0, 1.667, -2.069], [0.427, 0.018, 0.016])
   if (!fine) return
-  t.box(iron, [0, 0.629, -2.409], [0.443, 0.127, 0.027], 0.012)
-  plate(b, label.identity, [0, 0.634, -2.425], 0.398, 0.099, 0.13, [-1, 0, 0])
   for (const z of [-1.223, -0.191])
     t.beam(iron, [-0.604, 1.823, z], [0.604, 1.823, z], 0.032, 0.082, 0.012)
 }
@@ -163,9 +143,5 @@ export function coldChain(b: Car) {
     }
   }
   if (!fine) return
-  t.box(iron, [0, 0.381, -3.153], [1.71, 0.152, 0.093], 0.019)
-  t.box(iron, [0, 0.467, 3.162], [1.38, 0.159, 0.076], 0.023)
-  t.box(steel, [0, 0.784, 3.178], [0.771, 0.427, 0.043], 0.017)
-  for (let i = 0; i < 8; i++) t.box(iron, [0, 0.638 + i * 0.044, 3.201], [0.689, 0.021, 0.024])
   plate(b, label.release, [0.687, 2.244, -3.171], 0.311, 0.077, 0.06, [-1, 0, 0])
 }

@@ -32,7 +32,7 @@ import {
   taxiStalls,
 } from './access'
 import { text } from './booth'
-import { taxi } from './taxi'
+import { parkedCab } from '../../citykit/mobility/motor/parked'
 
 const pavement = metal.grit(0x485159)
 const asphalt = metal.grit(0x343b41)
@@ -342,12 +342,12 @@ function deck(mount: Mount, court: Court) {
   )
   const bays = taxiStalls(site.seed)
   for (const t of [0, 1]) {
-    const poses = bays.filter((q) => q.variant === t).map(({ x, z, turn }) => pose(x, 0.012, z, turn))
+    const poses = bays.filter((q) => q.variant === t).map(({ x, z, turn }) => pose(x, 0, z, turn))
     part(
       'local shuttle ' + t,
-      (w) => taxi(w, t, false),
+      (w) => parkedCab(w, t, false),
       poses,
-      (w) => taxi(w, t, true),
+      (w) => parkedCab(w, t, true),
       42,
     )
   }

@@ -22,7 +22,7 @@ export function wayfinding(d:Yard,x:number,y:number,z:number,id:number,w:number)
 
 // The lift opening clears two metres. Leaves, header, vision panels,
 // push-button and tactile threshold all reference the same landing datum.
-export function lift(d:Yard,x:number,y:number,z:number,down:boolean){
+export function lift(d:Yard,x:number,y:number,z:number,down:boolean,name?:string){
   const {box,t,mid,fine}=d
   box(cast,x,y+1.799,z+.071,3.94,3.578,.31)
   for(const s of hands){
@@ -40,7 +40,10 @@ export function lift(d:Yard,x:number,y:number,z:number,down:boolean){
   }
   box(lamp,x,y+2.939,z+.216,2.677,.113,.162)
   box(steel,x,y+.021,z+.405,2.787,.042,.777)
-  wayfinding(d,x,y+3.279,z+.226,down?label.lift:label.transit,1.61)
+  if(name){
+    box(ink,x,y+3.277,z+.238,2.354,.527,.231)
+    legend(d,name,x,y+3.281,z+.374,1.998,.388,jade)
+  }else wayfinding(d,x,y+3.279,z+.226,down?label.lift:label.transit,1.61)
   if(!mid)return
   const q=x+1.817
   box(ink,q,y+1.392,z+.273,.252,.769,.13)

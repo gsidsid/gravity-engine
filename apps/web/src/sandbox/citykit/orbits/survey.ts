@@ -6,6 +6,7 @@ import { districtSteps, type District } from './land.ts'
 import { crossings, eccentricity, intermediateSteps, stemAxes } from './seats.ts'
 import { radialCut, radialGates } from '../mobility/interlock.ts'
 import { apronBoxes } from '../mobility/interlockDeck.ts'
+import { notices, signBoxes } from './advance.ts'
 
 export type Lamp = {x:number,z:number,y:number,dx:number,dz:number}
 export { eccentricity }
@@ -163,11 +164,16 @@ export function orbits(city:Capital): Plan {
 
 export function* orbitBoxes(city:Capital,range?:Range):Generator<{box:StationBox}> {
   const {loops}=orbits(city)
-  for(const gate of radialGates(city,loops)){
+  const gates=radialGates(city,loops)
+  for(const gate of gates){
     if(range&&Math.max(Math.abs(range.x-gate.x),Math.abs(range.z-gate.z))>range.radius+103)continue
-    yield* apronBoxes(gate)
+    yield* apronBoxes(gate,city.gate?.[6])
   }
-  for(const loop of loops){
+  for(const [i,loop] of loops.entries()){
+    for(const notice of notices(loop,gates,i)){
+      if(range&&Math.max(Math.abs(range.x-notice.x),Math.abs(range.z-notice.z))>range.radius+9)continue
+      yield* signBoxes(notice)
+    }
     for(const {a,b} of loop.spans){
       const midX=(a.x+b.x)*.5,midZ=(a.z+b.z)*.5
       if(range&&Math.max(Math.abs(range.x-midX),Math.abs(range.z-midZ))>range.radius+a.length*.5+11)continue
@@ -193,7 +199,7 @@ export function* orbitBoxes(city:Capital,range?:Range):Generator<{box:StationBox
               const f=(l+r)*.5
               const p=a.y+l*(b.y-a.y),q=a.y+r*(b.y-a.y)
               yield {box:[ax+u*f,az+w*f,length*(r-l)*.5,.381,
-                Math.min(p,q),Math.abs(q-p)+1.31,u/length,-w/length]}
+                Math.min(p,q),Math.abs(q-p)+2.34,u/length,-w/length]}
             }
             continue
           }
@@ -204,7 +210,7 @@ export function* orbitBoxes(city:Capital,range?:Range):Generator<{box:StationBox
           const tail=side<0&&j===n-1&&b.t===-exchange*.5?.199:.63
           const move=(tail-head)*.5
           yield {box:[x-v*a.dz+a.dx*move,z+v*a.dx+a.dz*move,
-            a.length/(2*n)+(head+tail)*.5,.381,base,h+1.31,a.dx,-a.dz]}
+            a.length/(2*n)+(head+tail)*.5,.381,base,h+2.34,a.dx,-a.dz]}
         }
       }
     }

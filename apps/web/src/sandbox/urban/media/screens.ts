@@ -1,3 +1,4 @@
+import { transmission } from '../../citykit/companies/transmission'
 import { campaignRows,posterHeight,posterWidth } from '../../citykit/companies/aperture'
 import { panelDepth } from '../../citykit/products/housing'
 import { posters, type Commission } from '../../citykit/products/survey'
@@ -27,9 +28,18 @@ varying vec3 film;
 varying vec4 printSpec; // physical width, height, house, phase
 varying float gain;
 
-vec3 inkAt(vec2 texel,float row){
-  vec3 c=texture2D(posters,(texel+vec2(0.,row*256.))/vec2(${posterWidth}.,${posterHeight}.)).rgb;
-  return c*c;
+${transmission}
+vec4 plateAt(vec2 texel,float row) {
+  vec2 at=(texel+vec2(0.,row*256.))/vec2(${posterWidth}.,${posterHeight}.);
+  // Limit the mip footprint to the gutter around this aperture.
+  #ifdef WEBGL2
+    vec2 dx=dFdx(texel),dy=dFdy(texel);
+    float fit=min(1.,5./max(.001,max(length(dx),length(dy))));
+    vec2 scale=fit/vec2(${posterWidth}.,${posterHeight}.);
+    return textureGrad(posters,at,dx*scale,dy*scale);
+  #else
+    return texture2D(posters,at);
+  #endif
 }
 float line(float d,float radius,float dx){
   return clamp(.5+(radius-abs(d))/dx,0.,1.)*min(1.,2.*radius/dx);
@@ -42,20 +52,36 @@ vec3 arcade(vec2 p,vec2 px,float id,float phase){
   vec2 typeUV=vec2(p.x/span,p.y*.81);
   vec2 first=clamp(vec2((typeUV.x+1.)/.95,typeUV.y+.5),0.,1.);
   vec2 second=clamp(vec2((typeUV.x-.05)/.95,typeUV.y+.5),0.,1.);
-  vec3 a=inkAt(vec2(1544.,8.)+first*vec2(496.,88.),id);
-  vec3 b=inkAt(vec2(1544.,112.)+second*vec2(496.,88.),id);
+  vec4 a=plateAt(vec2(1544.,8.)+first*vec2(496.,88.),id);
+  vec4 b=plateAt(vec2(1544.,112.)+second*vec2(496.,88.),id);
   float showA=step(-1.,typeUV.x)*step(typeUV.x,-.05);
   float showB=step(.05,typeUV.x)*step(typeUV.x,1.);
-  vec3 lettering=a*showA+.72*b*showB;
-  vec3 tint=inkAt(vec2(1640.,230.),id);
-  tint/=max(.16,max(tint.r,max(tint.g,tint.b)));
-  float trim=p.y-.28*clamp((x-span-.4)*1.65,0.,1.);
-  float tube=line(trim,.049,px.y)+.45*line(trim+.28,.024,px.y);
-  float ends=smoothstep(span+.13,span+.42,x);
-  float ripple=.83+.17*sin(x*.64-air.x*1.28+phase);
-  float light=ends*(tube*1.8+.28*exp(-4.1*abs(trim)))*ripple;
-  light+=.85*line(p.x,.044,px.x)*line(p.y,.46,px.y);
-  return lettering+tint*light;
+  float size=max(px.x*496./span,px.y*88.);
+  vec3 lettering=neonType(a,first,id,0.,phase,air.x,size,air.y)*showA
+    +.82*neonType(b,second,id,1.,phase,air.x,size,air.y)*showB;
+  vec3 tint=signInk(id);
+  float time=reel(id,air.x,phase);
+  float u=max(0.,x-span-.31),v=clamp(id,0.,11.);
+  float profile=mod(v,4.);
+  float start=smoothstep(.0,.27,u);
+  // A run of warm mercury glass, a slotted inverter, a split fibre
+  // optic and a jacketed bus duct, all fed from the arcade's fascias.
+  float join=profile<.5?0.:profile<1.5?.31:profile<2.5?-.23:.169;
+  float trim=p.y-join*clamp(.93*u,0.,1.);
+  float pitch=profile<1.5?2.72:1.33;
+  float sleeve=abs(fract(u/pitch)-.5)*pitch;
+  float socket=1.-line(sleeve,.048,px.x);
+  float travel=pow(.5+.5*cos(1.113*u-18.84956*time),5.);
+  float wire=line(trim,.058,px.y);
+  float lead=line(trim+.24,.019,px.y);
+  if(profile>2.5)wire*=.47+.53*line(sleeve,.43,px.x);
+  if(profile>1.5&&profile<2.5)lead+=line(trim-.24,.023,px.y);
+  float tube=wire*(1.1+.31*travel)+lead*(.57+.28*travel);
+  float hot=1.27*line(trim,.014,px.y);
+  vec3 gas=tint*(tube+.23*exp(-7.1*abs(trim)))+vec3(1.,.878,.683)*hot;
+  gas*=start*socket;
+  gas+=tint*.85*line(p.x,.044,px.x)*line(p.y,.46,px.y);
+  return lettering+gas;
 }
 void main(){
   vec2 size=printSpec.xy;
@@ -66,30 +92,16 @@ void main(){
   vec3 led;
   vec3 reflected;
   if(street>.5) {
-    reflected=inkAt(vec2(1640.,230.),id);
+    reflected=signInk(id);
     led=arcade(p,px,id,phase);
   }else{
     bool tower=size.x<size.y;
     vec2 uv=clamp(film.xy,0.,1.);
-    // Keep the lettering registered while the illustration gently travels.
-    vec2 hero=tower?vec2(.5,.20):vec2(.76,.5);
-    vec2 delta=(uv-hero)*size/min(size.x,size.y);
-    float breathe=.5+.5*sin(air.x*.64+phase*6.283);
-    uv+=(hero-uv)*(.018*breathe*(1.-smoothstep(.10,.43,length(delta))));
     vec2 texel=tower?vec2(584.+944.*uv.y,248.-240.*uv.x):vec2(8.,8.)+vec2(560.,240.)*uv;
-    // Each concession keeps the same manufacturer as its airborne
-    // product. A periodic refresh rolls across the individual carriers.
-    float play=air.x/(15.+7.*phase)+phase;
-    float cut=tower?uv.y+.13*uv.x:uv.x+.13*uv.y;
-    if(phase>.5)cut=1.13-cut;
-    float edge=(fract(play)-.92)*19.-.15-cut;
-    led=inkAt(texel,id);
-    reflected=inkAt(vec2(1880.,230.),id);
-    led*=1.11+.41*exp(-abs(edge)*46.);
-    led*=1.-.13*exp(-abs(edge-.048)*29.);
-    // The LED carrier is resolved only at pedestrian distance.
-    float cells=1.-smoothstep(.015,.053,max(px.x,px.y));
-    led*=1.+cells*.095*(cos(p.x*58.)+cos(p.y*58.));
+    vec4 plate=plateAt(texel,id);
+    float sampleSize=max(length(dFdx(texel)),length(dFdy(texel)));
+    led=ledReel(plate,uv,id,tower,phase,air.x,sampleSize,air.y);
+    reflected=signInk(id);
     // Shallow chamfers cut into the glass, with anti-aliased edge light.
     vec2 room=size*.5-abs(p);
     float cutback=.058*min(size.x,size.y);

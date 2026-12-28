@@ -1,5 +1,5 @@
 import type { PortTheme } from '../../berths/reserve'
-import { commandYard } from '../../citykit/fabric/command'
+import { flightYard } from '../../citykit/fabric/command'
 import { harbours } from '../../citykit/harbours/index'
 import type { Contract } from '../../citykit/harbours/plan'
 import type { Works } from '../../port/kit'
@@ -34,7 +34,7 @@ export function* drawSection(g: Works, { section, theme, level, rise }: Drawing)
   if (typeof section === 'object') {
     const piece = harbourLots(theme).find(p => p.name === section.harbour)
     if (!piece) throw new Error('Unknown ' + theme + ' harbour ' + section.harbour)
-    drawHarbour(commandYard(g, theme, level), piece)
+    drawHarbour(flightYard(g, theme, level), piece)
   } else if (typeof section === 'number') {
     transfer(g, theme, level, undercity(theme)[section], section)
   } else if (section === 'command') {
@@ -42,9 +42,9 @@ export function* drawSection(g: Works, { section, theme, level, rise }: Drawing)
   } else if (section === 'apron') {
     yield* royalApronSteps(g, theme, level)
   } else if (section === 'spine') {
-    foundation(commandYard(g, theme, level), foundations[theme].wings)
+    foundation(flightYard(g, theme, level), foundations[theme].wings)
   } else if (section === 'bearings') {
-    supports(commandYard(g, theme, level), foundations[theme].feet, rise)
+    supports(flightYard(g, theme, level), foundations[theme].feet, rise)
   } else {
     wing(g, theme, section === 'exchange' ? 1 : -1, level)
   }

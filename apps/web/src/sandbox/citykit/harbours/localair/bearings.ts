@@ -6,7 +6,7 @@ import { interval, type Volume } from '../plan'
 import { returnWall } from '../reveal'
 import type { LocalPad } from './locations'
 
-export const threshold={alpine:-1034,ice:-1366,badlands:-639}
+export { threshold } from './locations'
 const gum=metal.elastic(0x171d21)
 const oxide=metal.enamel(0x723f32)
 const beam=metal.carbon(0x363e41)

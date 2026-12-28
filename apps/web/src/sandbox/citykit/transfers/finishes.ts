@@ -2,6 +2,7 @@ import { type Yard, sides, ink, rib, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
 import { label, legend as print } from '../../port/legends'
 import { cast, lamp, legend, slab } from '../fabric/armour'
+import { cabinPanes } from '../fitout/liftGlass'
 
 export const frost=metal.ceramic(0xd1cfc1)
 export const shade=metal.carbon(0x232b32)
@@ -41,11 +42,15 @@ export function sign(d:Yard,x:number,y:number,z:number,w:number,id:number) {
 // the right-hand outer pier where they can be reached from either side.
 export function doors(d:Yard,x:number,z:number) {
   const {box,mid,fine}=d
+  const first=d.t.pos.length/3
   box(ink,x,1.362,z+.035,2.51,2.724,.161)
   for(const s of sides){
     const u=x+s*.572
     box(frost,u,1.264,z+.132,1.127,2.528,.094)
-    if(!mid)continue
+    if(!mid){
+      box(d.sheen,u,1.591,z+.189,.864,1.138,.039)
+      continue
+    }
     box(rib,u,1.582,z+.173,.959,1.262,.042)
     box(d.sheen,u,1.591,z+.194,.864,1.138,.029)
     box(d.lip,x+s*1.193,1.349,z+.163,.098,2.698,.211)
@@ -57,6 +62,7 @@ export function doors(d:Yard,x:number,z:number) {
     }
   }
   box(jade,x,2.639,z+.14,1.87,.068,.075)
+  cabinPanes(d,first,x,0,true)
 }
 
 export function call(d:Yard,x:number,z:number) {

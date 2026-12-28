@@ -1,21 +1,23 @@
 import type {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import type {PortTheme} from '../../berths/reserve'
+import type { Ward } from '../../urban/chart'
+import { districts } from '../roadlights/afterDark'
 import type {Scene} from '@babylonjs/core/scene'
 
 // The weather simulation is shared with the flight instruments. Change
 // just the optical path over an active capital. An outgoing city may
 // still exist while its successor prepares, so track the roots separately.
-type State={root:TransformNode; amount:number; base:number; theme:PortTheme}
+type State={root:TransformNode; amount:number; base:number; theme:PortTheme; centres:ReturnType<typeof districts>}
 const active=new WeakMap<Scene,Set<State>>()
 function fade(a:number,b:number,x:number){
   const t=Math.max(0,Math.min(1,(x-a)/(b-a)))
   return 1-t*t*(3-2*t)
 }
-export function airColumn(root:TransformNode,base:number,theme:PortTheme='alpine'){
+export function airColumn(root:TransformNode,base:number,theme:PortTheme='alpine',wards:readonly Ward[]=[]){
   const scene=root.getScene()
   let group=active.get(scene)
   if(!group)active.set(scene,group=new Set())
-  const state={root,amount:0,base,theme}
+  const state={root,amount:0,base,theme,centres:districts(wards)}
   group.add(state)
   const dispose=()=>group.delete(state)
   root.onDisposeObservable.addOnce(dispose)

@@ -1,5 +1,8 @@
 import { stockDefinitions, readStock, finishStock, portResidue } from '../port/stockShader'
 import { buildingFinish } from '../citykit/fabric/finish'
+import { millFinish } from '../citykit/fitout/rigWorksGlass'
+import { displaySurface } from '../citykit/fitout/display'
+import { trafficPaint } from '../citykit/mobility/trafficPaint'
 import { apron } from './apron'
 import { fixings } from './fixings'
 import { heatedFloorKind, surfaceOutputs, response } from './glsl'
@@ -81,7 +84,7 @@ void lumenFrame(vec3 dpx,vec3 dpy,vec2 dux,vec2 duy,out vec3 T,out vec3 B){
   B=(dpy*dux.x-dpx*duy.x)/det;
 }
 ` +
-  fleetGLSL
+  fleetGLSL + trafficPaint
 
 export const portVertex = {
   definitions: `varying vec3 lumenP,lumenN;`,
@@ -92,8 +95,31 @@ export const portVertex = {
     #else
       vec3 lumenScale=vec3(1.);
     #endif
+    // A gantry can be 15 km from the port and 15 m from the eye.
+    // Rounding the distant translation separately in clip Z and W then
+    // loses centimetres of depth between its lettering and backplate.
+    // For a perspective camera derive both from the same eye depth.
+    // Preserve the projection, including TAA jitter, and leave custom
+    // oblique, orthographic and logarithmic projections untouched.
+    #if defined(WEBGL2) && !defined(LOGARITHMICDEPTH) && !defined(MULTIVIEW) && (defined(CITY_COVER) || defined(MOTOR_TRACTION))
+      #ifndef CITY_COVER
+        if(motorDemand.w<0.)
+      #endif
+      if(abs(projection[2].w)==1.&&projection[3].w==0.&&
+         projection[0].z==0.&&projection[1].z==0.){
+        gl_Position.z=(gl_Position.w*projection[2].w)*projection[2].z+projection[3].z;
+      }
+    #endif
     lumenP=positionUpdated*lumenScale;
     lumenN=normalUpdated/lumenScale;
+    #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL) && defined(MOTOR_TRACTION)
+      // Keep the wheel's grain in the unarticulated mesh frame. Normals
+      // used by the light stage still spin and steer with the vertex.
+      if(motorDemand.w<0.&&uv.y< -23.5&&uv.y> -43.){
+        lumenP=position*lumenScale;
+        lumenN=normal/lumenScale;
+      }
+    #endif
   }`,
 }
 
@@ -176,7 +202,15 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       else if(coatId<3.5||coatId>7.5&&coatId<8.5){
         kindOut=2.;rough=.035;albedo=vec3(.012,.016,.018);
         glow=vec3(.02,.024,.026)*smoothstep(.1,.6,q.y);
+        // Only the road-window slots carry a projection from vehicleFinish.
+        // Their U sign names the flank. Applying the generic seam to that
+        // signed code would classify the entire pane as an opaque gasket.
         float seal=1.-smoothstep(.012,.02+px,seam);
+        if(roadWindow.a>=0.){
+          seal=1.-roadWindow.a;
+          glow=roadWindow.rgb;
+          rough=.069;
+        }
         if(seal>.5){kindOut=1.;rough=.7;albedo=vec3(.015);}
       }else glow=unpack(adopt(color.rgb))*2.5;
       if(coatId<2.5)albedo*=1.-.6*(1.-smoothstep(.004,.008+px,seam))*(1.-smoothstep(.02,.09,px));
@@ -210,6 +244,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
         vec4 sunny=vec4(dot(paneSun.xyz,WT),dot(paneSun.xyz,WB),dot(paneSun.xyz,N),paneSun.w);
         float day=.5*smoothstep(-.12,.3,paneSun.y);
         Pane o=paneAt(f,span,cell,many.x,paneFace.x,dir,sunny,pow(paint,vec3(2.2))*.42,footprint,paneFall,day);
+        ${millFinish}
         N=normalize(WT*o.normal.x+WB*o.normal.y+N*o.normal.z);
         glow=o.glow;albedo=o.albedo;rough=o.rough;metal=o.metal;ao=o.ao;sunlit=o.sunlit;kindOut=o.kind;
         layer=metal>.5?${L.steel}:${L.enamel};
@@ -259,6 +294,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
         if(id==26||id==25||id==21||id==22)glow=albedo*step(.66,max(baseColor.r,baseColor.g))*.35;
       }
     }
+    ${displaySurface}
     #endif`
       : String.raw`
     {
@@ -307,13 +343,33 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     // Rain washes dust down walls and leaves it on ledges.
     vec3 up=normalize(siteN);
     float ground=1.-smoothstep(.1,2.6,siteP.y);
-    ${kind === 'metal' ? 'if(deiced)heated=1.;\n' + portResidue : ''}
+    ${kind === 'metal' ? `if(deiced)heated=1.;
+    #ifdef MOTOR_TRACTION
+      if(motorLights.y>=0.)
+    #endif
+    {${portResidue}}` : ''}
     ${
       kind === 'metal'
         ? String.raw`
     #ifdef MOTOR_TRACTION
-      // The brake light carries the vehicle's number in steps of two.
-      fleetWear(floor(motorLights.y*.5+.25),lumenP,n,.5*(length(dpx)+length(dpy)),layer==${layers.enamel}&&metal<.5,albedo,rough,metal,ao);
+      // Negative lots are the public-road fleet. Keep the port's original
+      // dispatch lots and treatment on every dedicated apron vehicle.
+      float lot=floor(motorLights.y*.5+.25);
+      float pitch=.5*(length(dpx)+length(dpy));
+      bool painted=layer==${layers.enamel}&&metal<.5;
+      bool roadBody=painted&&kindOut<1.5&&dot(glow,glow)<.001;
+      #ifdef DIFFUSE
+        roadBody=roadBody&&vDiffuseUV.y<0.;
+      #endif
+      if(lot<0.){
+        #ifdef DIFFUSE
+          if(vDiffuseUV.y< -23.5&&vDiffuseUV.y> -43.)
+            roadHub(lot,vDiffuseUV,lumenP,pitch,layer==${layers.rubber},albedo,rough,metal,ao);
+          else
+        #endif
+        if(dot(glow,glow)<.001)cityCoat(lot,lumenP,n,pitch,roadBody,albedo,rough,metal,ao);
+      }
+      else fleetWear(lot,lumenP,n,pitch,painted,albedo,rough,metal,ao);
     #endif`
         : String.raw`
     if(siteN.y>.7){

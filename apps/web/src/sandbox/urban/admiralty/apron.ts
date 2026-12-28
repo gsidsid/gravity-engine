@@ -1,7 +1,7 @@
 import type { PortTheme } from '../../berths/reserve'
 import { finish } from '../../view/slices'
 import type { Works } from '../../port/kit'
-import { commandYard } from '../../citykit/fabric/command'
+import { flightYard } from '../../citykit/fabric/command'
 import { finishTerminalFloor } from '../../citykit/fabric/surfaces'
 import { receiving } from '../../citykit/receiving/index'
 import { response } from '../../citykit/response/index'
@@ -21,7 +21,7 @@ export function royalApron(g: Works, theme: PortTheme, lod: 0 | 1 | 2) {
 }
 
 export function* royalApronSteps(g: Works, theme: PortTheme, lod: 0 | 1 | 2) {
-  const d = commandYard(g, theme, lod)
+  const d = flightYard(g, theme, lod)
   const first = g.uniforms.length
   yield* surfaceSteps(d)
   finishTerminalFloor(g, theme, first)

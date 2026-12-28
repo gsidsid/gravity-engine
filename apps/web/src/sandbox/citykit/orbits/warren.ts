@@ -5,6 +5,7 @@ import { type Coating, type V, Y, add, mul, sub } from '../../vessel/geometry'
 import { stock, surface } from '../../urban/terminal/profiles'
 import type { Mark } from './alignment'
 import type { Span } from './survey'
+import { strut, type Fairing } from './fairing'
 
 const sides=[-1,1],down:V=[0,-1,0]
 const zinc=metal.satin(0x797b77),copper=metal.enamel(0x814f36)
@@ -13,18 +14,19 @@ const pad=metal.elastic(0x1f2528)
 /** Two load-bearing webs flank a recessed closed utility cell. All
  * members follow the same transverse cuts and grades as the pavement.
  * The lower chord still meets the normal saddle at deck minus 9.50. */
-export function warren(g:Works,theme:PortTheme,span:Span,origin:V,lod:number) {
+export function warren(g:Works,theme:PortTheme,span:Span,origin:V,lod:number,work?:Fairing) {
   const {a,b,web}=span,t=stock[theme],shell=g.g
-  const forward:V=[a.dx,0,a.dz],across:V=[-a.dz,0,a.dx]
+  const across:V=[-a.dz,0,a.dx]
   const cut=(p:Mark,w:number,h:number):V=>[
     p.x-origin[0]-Math.sin(p.tangent)*w,p.y-origin[1]+h,p.z-origin[2]+Math.cos(p.tangent)*w,
   ]
   const point=(x:number,w:number,h:number)=>{
+    if(work)return work.position(x/a.length,w,h)
     const p=cut(a,w,h)
     return add(p,mul(sub(cut(b,w,h),p),x/a.length))
   }
-  const face=(m:Coating,u:number,y:number,v:number,h:number,n:V=Y)=>
-    surface(g,m,cut(a,u,y),cut(b,u,y),cut(b,v,h),cut(a,v,h),n)
+  const face=work?.face??((m:Coating,u:number,y:number,v:number,h:number,n:V=Y)=>
+    surface(g,m,cut(a,u,y),cut(b,u,y),cut(b,v,h),cut(a,v,h),n))
   const bays=Math.max(1,Math.round(a.length/14.25)),pitch=a.length/bays
   face(t.dark,-3.28,-9.5,3.28,-9.5,down)
   for(const side of sides){
@@ -59,16 +61,18 @@ export function warren(g:Works,theme:PortTheme,span:Span,origin:V,lod:number) {
       if(pitch>=3.04)for(const d of sides){
         const top=point(centre+d*(pitch*.5-.377),side*4.934,-1.504)
         const toe=point(centre+d*.377,side*4.934,-8.156)
-        shell.beam(t.rib,top,toe,.748,.825)
+        strut(g,t.rib,top,toe,.748,.825,lod===2?.063:0)
       }
       if(!lod||pitch<3.04)continue
+      const forward:V=work?work.basis(centre/a.length):[a.dx,0,a.dz]
+      const cross:V=[-forward[2],0,forward[0]],out=mul(cross,side)
       const end=point(centre,side*5.196,-7.882)
-      shell.box(t.frame,end,[1.831,1.137,1.064],.127,[forward,Y,across])
-      shell.box(theme==='badlands'?copper:t.trim,add(end,mul(n,.566)),[1.352,.342,.119],0,[forward,Y,across])
+      shell.box(t.frame,end,[1.831,1.137,1.064],.127,[forward,Y,cross])
+      shell.box(theme==='badlands'?copper:t.trim,add(end,mul(out,.566)),[1.352,.342,.119],0,[forward,Y,cross])
       if(lod<2)continue
       for(const k of sides){
-        const p=add(add(end,mul(forward,.457*k)),mul(n,.599))
-        shell.pipe(zinc,p,add(p,mul(n,.129)),.093,6)
+        const p=add(add(end,mul(forward,.457*k)),mul(out,.599))
+        shell.pipe(zinc,p,add(p,mul(out,.129)),.093,6)
       }
     }
   }

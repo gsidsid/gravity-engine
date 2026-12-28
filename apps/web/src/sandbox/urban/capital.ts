@@ -59,7 +59,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const select=commissionsForStreet()
   const archived=elevations(theme)
   const sky=daylight(root,city,profiles,templates,archived?.paper)
-  const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0,theme)
+  const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0,theme,city.wards)
   const streets=new Streets(root,hardware,sky,entry)
   const plazas=plazaPlan(city)
   yield
@@ -311,7 +311,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       const w=wards[i],end=w[8]+w[9],plaza=plazas.at.get(w)
       for(let j=w[8];j<end;j++)if(!plaza||!retired(plaza,j))horizon[templates[j]]?.set(j,true)
     })
-    streetLife.draw()
+    streetLife.draw(eye)
     signs.draw()
     for(const sector of vicinity){
       lower.draw(sector.galleries,eye,sector.whole)

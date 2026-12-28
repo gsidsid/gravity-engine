@@ -2,7 +2,7 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { type Axes, type Coating, type V, Y } from '../../vessel/geometry'
-import { alphabet } from '../market/signs'
+import { castText } from '../letterpress/cast'
 
 // Stock common to the loading doors and the municipal service contracts.
 // Bare shoulders are much lighter than the deep return of a light trap.
@@ -48,20 +48,8 @@ export function bench(g: Works, theme: PortTheme, lod: number, origin: V, n: V) 
   // new texture page. Raised sides enter the plate by half a millimetre.
   function stamp(word: string, stock: Coating, x: number, y: number, z: number, height: number) {
     if (!lod) return
-    const size = height/8
-    for (let i=0; i<word.length; i++) {
-      const ox = x+(i-(word.length-1)/2)*size*7.1
-      for (const { rim, start, end } of alphabet[word[i]] ?? []) {
-        const face = (depth: number) => rim.map(([a,b]) => at(ox+a*size, y+b*size, z+depth))
-        const a=face(.0024), b=face(-.0005)
-        t.face(a, stock, n)
-        for (let j=0; j<4; j++) {
-          if (j===1 && !end || j===3 && !start) continue
-          const k=(j+1)%4, dx=rim[k][0]-rim[j][0], dy=rim[k][1]-rim[j][1]
-          t.face([a[j], a[k], b[k], b[j]], stock, [dy*u[0], -dx, dy*u[2]])
-        }
-      }
-    }
+    castText(t,theme,word,(word.length*.8875-.13)*height,height,stock,n,
+      (a,b,c)=>at(x+a,y+b,z+.0024+c),.0029)
   }
   // Abrasion starts at the exposed edge of a fold. Each streak tapers
   // back into its receiving plate instead of lying coincident with it.

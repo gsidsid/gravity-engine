@@ -1,3 +1,5 @@
+import { castText } from '../citykit/letterpress/cast'
+import { metal } from './metalwork'
 import { add, type V } from '../vessel/geometry'
 import { type Works, tile, tau, coat } from './kit'
 import {
@@ -17,7 +19,6 @@ import { outfit, type Stock, type Station } from './groundOps'
 import { alloy as c, sides, umbilical, vertical } from './arcticSkin'
 
 type Place = (stock: Stock, x: number, z: number, k: number, turn?: number, height?: number) => void
-const digits = [0x3f, 6, 91, 79, 102, 109, 125, 7, 127, 111]
 // Local number boards are physical, backlit parts. Their numerals can be
 // read from either taxi lane without storing a texture for every door.
 function identifier(g: Works, n: number) {
@@ -25,30 +26,11 @@ function identifier(g: Works, n: number) {
   g.box(c.blue, [0, 4.21, 0], [1.47, 5.43, 8.717], 0.197)
   g.face(tile.checker, -0.763, 6.31, 0, 8.44, 0.897, -1)
   g.box(c.shadow, [-0.791, 3.87, 0], [0.148, 3.718, 6.277])
-  for (const j of [0, 1]) {
-    const d = digits[j ? n % 10 : Math.floor(n / 10)]
-    for (const [i, [z, y, w, h]] of [
-      [0, 1.313, 1.34, 0.184],
-      [0.766, 0.68, 0.192, 1.085],
-      [0.766, -0.668, 0.192, 1.083],
-      [0, -1.311, 1.335, 0.181],
-      [-0.766, -0.663, 0.192, 1.095],
-      [-0.766, 0.669, 0.189, 1.079],
-      [0, 0, 1.342, 0.176],
-    ].entries()) {
-      const led = (d & (1 << i)) !== 0
-      g.face(
-        led ? tile.light : 0,
-        -0.874,
-        3.87 + y,
-        z + (j ? 1.24 : -1.24),
-        w,
-        h,
-        -1,
-        led ? 0xf6dfbc : 0x42382f,
-      )
-    }
-  }
+  // The sign is read along -X. Its horizontal type axis therefore runs
+  // along +Z and its rear return keys into the dark insert.
+  castText(g.g, 'flight', String(n).padStart(2, '0'), 4.87, 3.039,
+    metal.optic(0xa69a7d), [-1, 0, 0], (u, v, q) => [-0.913 - q, 3.87 + v, u],
+    0.061, metal.satin(0x5b646a), true)
   g.lamp([-0.991, 6.71, 3.413], c.lamp, 1.93)
   for (const s of sides) {
     g.box(c.red, [0, 0.83, s * 4.8], [3.114, 1.718, 0.817], 0.11)

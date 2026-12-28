@@ -1,7 +1,7 @@
 import {type Coating, type V, Y, add, mul, sub, unit, cross, tau} from '../../vessel/geometry'
 import {type Bench} from './craft.ts'
 import {skin, type Cut} from './tailor.ts'
-import {alphabet} from './signs.ts'
+import { creases, impressions } from '../letterpress/folds'
 
 // A textile pattern uses an angle around the object and a seam height.
 // A print, patch or rib should follow the drawn triangle exactly, including
@@ -59,33 +59,26 @@ export function covering(
 // Follow the folds, even through a printed character. Shoulder vertices
 // are split along the long strokes so the ink never bridges a deep pleat.
 export function stencil(
-  {g,fine}:Bench,stock:Coating,word:string,cap:number,project:Pattern,
+  {g,fine,theme}:Bench,stock:Coating,word:string,cap:number,project:Pattern,
 ){
   if(!fine)return
-  for(let i=0;i<word.length;i++){
-    const dx=(i-(word.length-1)/2)*7.3*cap/8
-    for(const {rim,start,end} of alphabet[word[i]]??[]){
-      const at=(left:boolean,t:number,h:number)=>{
-        const [x,y]=rim[left?0:3],[u,v]=rim[left?1:2]
-        return project(dx+(x+(u-x)*t)*cap/8,(y+(v-y)*t)*cap/8,h)
+  impressions(theme,word,(word.length*.9125-.131)*cap,cap,triangle=>{
+    creases(triangle,'x',.009,column=>creases(column,'y',.009,path=>{
+      const lid=path.map(({x,y})=>project(x,y,.00083))
+      for(let i=1;i<lid.length-1;i++){
+        const a=lid[0],b=lid[i],c=lid[i+1]
+        const normal=cross(sub(b,a),sub(c,a))
+        if(Math.hypot(...normal)>1e-11)g.face([a,b,c],stock,unit(normal))
       }
-      const count=Math.ceil(Math.hypot(rim[1][0]-rim[0][0],rim[1][1]-rim[0][1])*cap/.057)
-      const step=(a:V,b:V,c:V,d:V)=>{
-        const normal=unit(cross(sub(b,a),sub(d,a)))
-        g.face([a,b,c],stock,normal)
-        g.face([a,c,d],stock,normal)
+      for(let i=0;i<path.length;i++)if(path[i].edge){
+        const j=(i+1)%path.length,a=lid[i],b=lid[j]
+        const e=project(path[i].x,path[i].y,-.00125)
+        const c=project(path[j].x,path[j].y,-.00125)
+        const normal=cross(sub(e,a),sub(b,a))
+        if(Math.hypot(...normal)>1e-10)g.face([e,c,b,a],stock,unit(normal))
       }
-      const top=(t:number)=>[at(true,t,.00083),at(false,t,.00083),at(true,t,-.00125),at(false,t,-.00125)]
-      for(let j=0;j<count;j++){
-        const [a,b,p,q]=top(j/count),[c,d,u,v]=top((j+1)/count)
-        step(a,c,d,b)
-        step(p,u,c,a)
-        step(d,v,q,b)
-        if(j===0&&start)step(p,a,b,q)
-        if(j===count-1&&end)step(c,u,v,d)
-      }
-    }
-  }
+    }))
+  })
 }
 // A free flap needs an underside as well as the turned edges. Its two
 // faces use the same stations, allowing a piping cord to follow either.

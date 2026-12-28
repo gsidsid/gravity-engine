@@ -23,6 +23,7 @@ import { serviceFloor } from './workFloor'
 import type { Scene } from '@babylonjs/core/scene'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { finish as vehicleFinish, rotateDrive } from '../motorpool/finish'
+import { roadFrame } from '../citykit/mobility/motor/roadGlass'
 import { siteNoise, deposits, roofDeposit, infield, access, yardDeposit } from './weathering'
 import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
@@ -538,6 +539,7 @@ export class PortFinish extends MaterialPluginBase {
         componentP=positionUpdated;
       #else
         componentP=position;
+        ${roadFrame}
       #endif
       #ifdef PORT_FACE
         fitted=portFace;

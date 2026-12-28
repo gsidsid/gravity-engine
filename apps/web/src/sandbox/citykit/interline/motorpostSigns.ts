@@ -1,15 +1,15 @@
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
+import { arrowGreen as aperture, lightbox, opal } from '../roadlights/lightbox'
 import { type Yard, ink, rib, zinc } from '../../urban/admiralty/works'
 import type { V } from '../../vessel/geometry'
 import { legend, pad, slab } from '../fabric/armour'
 import { returnWall } from '../harbours/reveal'
 import { arrow } from '../transfers/approachMarks'
-import { frost, jade, shade } from '../transfers/finishes'
+import { shade } from '../transfers/finishes'
 import { a1 } from './motorpostMarks'
 import { hands, ochre, steel } from './section'
 
-const aperture=metal.optic(0x86e9ba)
 const emerald=metal.enamel(0x25453f), navy=metal.enamel(0x1d384c)
 
 // Rotate the two readings into the approach frame on top of the
@@ -32,11 +32,11 @@ export function directions(d:Yard,s:-1|1){
   // The side of each sheet returns past its support girder. Recess
   // the illuminated legend behind the gutter lip. Only the front of
   // the cut-out has luminous stock. Its sides use ordinary metal.
-  slab(road,[0,14.132,13.438,4.729,[.419,.926,.419,.419]],1.529,2.721,plate,.138)
-  slab(road,[-4.63,14.164,3.565,3.554,[.624,.624,.243,.243]],2.647,2.898,shade,.074)
-  a1(road,-4.642,14.142,2.898,2.548,frost)
-  legend(sign,title,1.084,14.147,2.742,6.974,2.503,frost)
-  arrow(road,5.362,14.213,2.721,1.713,2,jade)
+  lightbox(road,[0,14.132,13.438,4.729,[.419,.926,.419,.419]],1.529,2.721,plate,s>0?'way':'port')
+  lightbox(road,[-4.63,14.164,3.565,3.554,[.624,.624,.243,.243]],2.647,2.898,shade,'route')
+  a1(road,-4.642,14.142,2.898,2.548,opal)
+  legend(sign,title,1.084,14.147,2.742,6.974,2.503,opal)
+  arrow(road,5.362,14.213,2.721,1.713,2,aperture)
   for(const k of hands) {
     const u=k*2.7
     slab(road,[u,10.993,4.698,2.016,.242],1.228,2.412,ink,.085)
@@ -51,8 +51,8 @@ export function directions(d:Yard,s:-1|1){
   }
   pad(d,0,s*7.2,7.836,13.362,16.253,17.128,.826,shade,.127)
   const roof=sky(d,s)
-  a1(roof,-4.534,1.162,17.128,2.282,frost)
-  legend(roof,title,1.573,1.209,17.145,8.454,2.348,frost)
+  a1(roof,-4.534,1.162,17.128,2.282,opal)
+  legend(roof,title,1.573,1.209,17.145,8.454,2.348,opal)
   for(const k of hands)arrow(roof,k*2.7,-1.743,17.128,2.003,2,aperture)
   if(!mid)return
   for(const k of hands){

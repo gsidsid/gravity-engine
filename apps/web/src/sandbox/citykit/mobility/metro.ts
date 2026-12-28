@@ -1,13 +1,11 @@
 import type { Capital } from '../../urban/chart'
-import { portRail } from './portway.ts'
+import { feeders } from './feeders.ts'
+import { portBoarding, trunkBoarding } from './platform.ts'
 import { lines } from './lines.ts'
-import { interchanges, Queue, type Network, type Position } from './interchanges.ts'
+import { portTimes } from './serviceRoute.ts'
+import { interchanges, type Network, type Position } from './interchanges.ts'
 
-export function portStation(city:Capital):Position {
-  const p=portRail(city)
-  if(!p)throw new Error('No port in this settlement')
-  return [p.x-112*p.dx,p.y+1.35,p.z-112*p.dz]
-}
+export const portStation=portBoarding
 
 export type Mode='express'|'metro'|'branch'|'regional'|'coach'|'workbus'
 export type Service={to:number,mode:Mode,line:string,seconds:number,metres:number}
@@ -60,12 +58,10 @@ export function* railwaySteps(city:Capital):Generator<void,Railway> {
   // Run one high-capacity line from the gantry to the nearest stations
   // on its outward bearing. All city services change at real headhouses.
   const c=city.gate?.[4]??1,s=city.gate?.[5]??0
-  // The photographed P1 shuttle runs between the port island and a
-  // second island directly below A1. Pass through that transfer before
-  // the protected onward reservation bends towards the first city stop.
-  const head=portRail(city)!
+  // The shuttle changes from a side platform at the port to a
+  // centre island under A1 before the onward metro reservation.
   const portal=stops.length
-  const at:Position=[head.x+(head.length-64)*head.dx,head.y+1.35,head.z+(head.length-64)*head.dz]
+  const at=trunkBoarding(city)
   stops.push({at,ward:-2,region:0,services:[],main:true})
   join(0,portal,'P1','express')
   let last=portal
@@ -129,71 +125,8 @@ export function* railwaySteps(city:Capital):Generator<void,Railway> {
     }
     for(const i of spine)stops[i].main=true
   }
-  // Smaller subway branches are planned under their own settlement.
-  // Grow back towards a connected line. Nearest-first keeps a branch
-  // from passing over a real local stop to reach a more distant one.
-  for(const [region,indices] of districts.entries()){
-    if(!indices?.length)continue
-    const starts=region?[home.get(region)!]:Array.from(spine)
-    if(!starts.length||!starts[0])continue
-    const heap=new Queue()
-    const price=new Map<number,number>(),owner=new Map<number,number>()
-    const linked=new Set(starts)
-    const size=1400,bins=new Map<string,number[]>()
-    const bin=(i:number)=>[Math.floor(stops[i].at[0]/size),Math.floor(stops[i].at[2]/size)]
-    for(const i of indices){
-      const tag=bin(i).join()
-      if(!bins.has(tag))bins.set(tag,[])
-      bins.get(tag)!.push(i)
-    }
-    const relax=(i:number,j:number)=>{
-      if(linked.has(j))return
-      const d=span(i,j)
-      if(d>=(price.get(j)??Infinity))return
-      price.set(j,d);owner.set(j,i);heap.add(d,j)
-    }
-    function grow(i:number){
-      const [u,v]=bin(i)
-      for(let x=u-1;x<=u+1;x++)for(let z=v-1;z<=v+1;z++)
-        for(const j of bins.get(x+','+z)??[])relax(i,j)
-    }
-    for(const i of starts)grow(i)
-    let serial=0
-    const route=new Map<number,string>()
-    while(linked.size<indices.length){
-      if(!heap.list.length){
-        // An isolated shelf can still require a bored connection under
-        // a fault where no street could be seated.
-        for(const i of indices)if(!linked.has(i))for(const j of linked)relax(j,i)
-      }
-      const [d,j]=heap.pop()
-      if(linked.has(j)||d!==price.get(j))continue
-      const i=owner.get(j)!
-      const name=route.get(i)??'L'+region+'-'+(++serial)
-      join(i,j,name,'branch')
-      route.set(j,name)
-      route.delete(i)
-      linked.add(j)
-      grow(j)
-      if(linked.size%128===0)yield
-    }
-  }
-  const minutes=new Float64Array(stops.length).fill(Infinity)
-  const change=new Int32Array(stops.length).fill(-1)
-  const heap=new Queue()
-  heap.add(0,0);minutes[0]=0
-  while(heap.list.length){
-    const [time,i]=heap.pop()
-    if(minutes[i]!==time)continue
-    const next=stops[i].services.find(s=>s.to===change[i])
-    for(const r of stops[i].services){
-      const wait=next&&next.line!==r.line?65:0
-      const arrival=time+(r.seconds+wait)/60
-      if(arrival>=minutes[r.to])continue
-      minutes[r.to]=arrival;change[r.to]=i
-      heap.add(arrival,r.to)
-    }
-  }
+  yield* feeders(stops,districts,spine,home,join)
+  const {minutes,change}=yield* portTimes(city,{stops,board})
   const plan={stops,board,walks,minutes,change}
   grid.set(city.wards,plan)
   return plan

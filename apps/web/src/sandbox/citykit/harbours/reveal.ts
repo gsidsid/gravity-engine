@@ -13,7 +13,9 @@ export function inland(d:Yard,x:number,z:number):Yard {
   return orient(d,x,z,-1,0)
 }
 
-function orient(d:Yard,x:number,z:number,c:number,s:number):Yard {
+/** Position a drawing on a bearing in the ground plane. Supply a
+ * unit cosine and sine pair so sections retain their metric pitch. */
+export function orient(d:Yard,x:number,z:number,c:number,s:number):Yard {
   const point=([u,y,q]:V):V=>[x+u*c+q*s,y,z-u*s+q*c]
   const vector=([u,y,q]:V):V=>[u*c+q*s,y,-u*s+q*c]
   const t:typeof d.t=Object.create(d.t)

@@ -12,7 +12,7 @@ import {
 import { stamp } from '../mobility/waybill.ts'
 import { bleed,chip,fretting,rust } from '../mobility/yardwear.ts'
 import { sector } from '../mobility/sectors.ts'
-import { alphabet } from '../market/signs.ts'
+import { half, impressions } from '../letterpress/folds'
 import { cord } from './joinery.ts'
 
 const ink=metal.enamel(0x20292b),clay=metal.grit(0x55514a),black=metal.carbon(0x202222)
@@ -170,35 +170,25 @@ function normal(a:Yard) {
   fretting(a,[.388,.506,.279],nose,.305,.022,18,25)
   cord(g,dark,[.217,.632,.087],[.055,.494,.145],[.227,.26,.067],[.319,.207,.074],.016,14)
 }
-// Trim the painted numeral to each half-leaf. Untrimmed neighbouring
-// strokes meet at the same mitre; omit their internal walls. The gap
-// belongs to the hinge and remains open across every digit.
+// Set each number in its native proportions. The hinge is the only real
+// break in the ink. A return along either side of it seats on that leaf.
 function numeral(a:Yard,p:V,b:Axes,num:string,stock:Coating) {
-  const {g}=a
-  type Corner={x:number,y:number,cap:boolean}
-  const vertex=({x,y}:Corner,z:number)=>at(p,b,x,y,z)
-  for(const {rim,start,end} of alphabet[num])for(const s of pair){
-    const path:Corner[]=[]
-    for(let i=0;i<4;i++){
-      const [x,y]=rim[i],[u,v]=rim[(i+1)%4]
-      const edge=i===0||i===2||(i===1?end:start)
-      const left=s*y-.196,right=s*v-.196
-      if(left>0)path.push({x:x*.039,y:y*.061,cap:edge})
-      if((left>0)!==(right>0)){
-        const t=left/(left-right)
-        path.push({x:(x+t*(u-x))*.039,y:s*.196*.061,cap:left>0||edge})
+  impressions(a.ice?'ice':a.dust?'badlands':'alpine',num,.225,.401,rim=>{
+    for(const s of pair){
+      const path=half(rim,'y',s*.012,s,true)
+      if(path.length<3)continue
+      const face=path.map(q=>at(p,b,q.x,q.y,.0017))
+      a.g.face(face,stock,b[0])
+      for(let i=0;i<path.length;i++)if(path[i].edge){
+        const j=(i+1)%path.length
+        const left=face[i],right=face[j]
+        const step=sub(right,left)
+        if(Math.hypot(...step)<1e-7)continue
+        a.g.face([left,right,at(p,b,path[j].x,path[j].y,-.001),
+          at(p,b,path[i].x,path[i].y,-.001)],stock,cross(step,b[0]))
       }
     }
-    if(path.length<3)continue
-    const top=path.map(c=>vertex(c,.0017))
-    g.face(top,stock,b[0])
-    for(let j=0;j<path.length;j++){
-      if(!path[j].cap)continue
-      const k=(j+1)%path.length
-      const r=top[j],q=top[k]
-      g.face([r,q,vertex(path[k],-.001),vertex(path[j],-.001)],stock,cross(sub(q,r),b[0]))
-    }
-  }
+  },true)
 }
 
 function flaps(a:Yard,p:V,b:Axes,text:string) {

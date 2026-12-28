@@ -1,3 +1,4 @@
+import { platformTrail } from '../../transfers/trailMarks'
 import type { V } from '../../../vessel/geometry'
 import { type Yard, ink, rib, sides, zinc, up } from '../../../urban/admiralty/works'
 import { legend, slab, weld } from '../../fabric/armour'
@@ -42,7 +43,7 @@ export function platforms(book:Book,p:Stop) {
       for(const r of sides)booking.push(
         part(axis+1.97*r,axis+2.14*r,16.04,19.27,p.seat-.13,2.49))
     }
-    book('P1 '+(s<0?'north':'south')+' boarding',booking,d=>platform(d,p,s))
+    book('P1 '+(s<0?'north':'south')+' boarding',booking,d=>d.g.heatedFloor(()=>platform(d,p,s)))
   }
 }
 
@@ -51,6 +52,7 @@ function platform(d:Yard,p:Stop,s:number) {
   const {x,y,z,base,seat,edge}=p
   const at=(u:number)=>z+s*u
   const a=x+centre
+  if(s===1)platformTrail(d.g,false,x,y,z)
   const broom= d.ice?trace:d.dry?basalt:d.spine
   box(d.hull,a,y+(base+sill)/2,at((lip+shoulder)/2),run,sill-base,shoulder-lip)
   // Set the lower bearing back from the edge of the old track slab.

@@ -12,6 +12,8 @@ export type Lamp = {
   /** Thickness of the source, and the distance where its light ends, metres. */
   radius: number
   reach: number
+  /** Fixed overhead street luminaire with an opaque upper housing. */
+  shielded?: boolean
 }
 export const lampLimit = 8
 
@@ -28,7 +30,8 @@ vec3 lampsAt(vec3 P,vec3 N,vec3 V,vec3 body,vec3 f0,float rough,bool leaf){
   for(int i=0;i<${lampLimit};i++){
     if(float(i)>=lamps)break;
     vec3 A=lampFrom[i].xyz-P,D=lampTo[i].xyz-lampFrom[i].xyz;
-    float reach=lampFrom[i].w,radius=lampTo[i].w,l2=max(1e-6,dot(D,D));
+    bool hood=lampTo[i].w<0.;
+    float reach=lampFrom[i].w,radius=abs(lampTo[i].w),l2=max(1e-6,dot(D,D));
     // Diffuse light comes mostly from the nearest part of the source.
     float t=clamp(-dot(A,D)/l2,0.,1.);
     vec3 L=A+D*t;
@@ -41,12 +44,14 @@ vec3 lampsAt(vec3 P,vec3 N,vec3 V,vec3 body,vec3 f0,float rough,bool leaf){
     float facing=dot(N,L);
     float nl=clamp((facing+min(.4,radius/max(d,radius)))/(1.+min(.4,radius/max(d,radius))),0.,1.);
     vec3 light=lampColor[i]*fall;
+    if(hood)light*=smoothstep(.12,.56,L.y);
     sum+=light*body*.3183*(nl+(leaf?.3*max(0.,-facing):0.));
     // The highlight comes from the part nearest to the mirrored ray.
     float rd=dot(R,D),k=clamp((dot(R,A)*rd-dot(A,D))/max(1e-6,l2-rd*rd),0.,1.);
     vec3 S=A+D*k,off=dot(S,R)*R-S;
     S+=off*clamp(radius/max(length(off),1e-4),0.,1.);
     float sd=max(length(S),1e-3);S/=sd;
+    if(hood)light*=smoothstep(.12,.56,S.y);
     vec3 H=normalize(S+V);
     float nh=max(0.,dot(N,H)),vh=clamp(dot(V,H),0.,1.),sl=max(0.,dot(N,S));
     float wide=clamp(a+radius/(2.*sd),0.,1.),a2=max(1e-5,a*a),spread=a/max(a,wide);
@@ -76,7 +81,7 @@ export function light(effect: Effect, lamps: Iterable<Lamp>, eye: Vector3) {
   if (near.length > lampLimit) near.sort((a, b) => b.worth - a.worth).length = lampLimit
   near.forEach(({ lamp }, i) => {
     from.set([lamp.from.x, lamp.from.y, lamp.from.z, lamp.reach], i * 4)
-    to.set([lamp.to.x, lamp.to.y, lamp.to.z, lamp.radius], i * 4)
+    to.set([lamp.to.x, lamp.to.y, lamp.to.z, lamp.shielded ? -lamp.radius : lamp.radius], i * 4)
     color.set(lamp.color, i * 3)
   })
   effect.setFloat('lamps', near.length)

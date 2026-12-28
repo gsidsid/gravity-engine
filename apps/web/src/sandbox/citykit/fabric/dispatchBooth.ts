@@ -1,8 +1,8 @@
 import { metal } from '../../port/metalwork'
 import type { Coating } from '../../vessel/geometry'
 import { type Yard, sides, ink, zinc, rib } from '../../urban/admiralty/works'
-import { inscription } from '../../urban/estates/front'
-import { alphabet } from '../market/signs'
+import { flightLabel as inscription } from '../letterpress/cast'
+import { castText } from '../letterpress/cast'
 import { type Bench, bench } from '../tenants/workbench'
 import { pad, cast, recess, weld } from './armour'
 
@@ -44,27 +44,14 @@ function header(b:Bench,word:string,stock:Coating,y:number,z:number) {
   inscription(press,word,[0,y,z+.024],5.83,.524,stock,true,true,.038)
 }
 
-// Retain the fine stencil and its numeric glyphs on the equipment.
-// The ordinary shop stamp stands only 2.4 mm off the bed. Give these
-// aprons machined metal returns and a separate, raised reading surface.
+// The baggage office and apron signs share regulated flight lettering.
 function nameplates(b:Bench):Bench['stamp'] {
-  const {at,t,view:[n,u]}=b
+  const {at,t,view:[n]}=b
   return (word,stock,x,y,z,height)=>{
     if(!b.lod&&height<.4)return
-    const size=height/8,depth=Math.min(.059,Math.max(.01,.108*height))
-    for(let i=0;i<word.length;i++){
-      const a=x+(i-(word.length-1)*.5)*size*7.1
-      for(const {rim,start,end} of alphabet[word[i]]??[]){
-        const layer=(r:number)=>rim.map(([h,k])=>at(a+h*size,y+k*size,z+r))
-        const face=layer(depth),back=layer(-.004)
-        t.face(face,stock,n)
-        for(let j=0;j<4;j++){
-          if(j===1&&!end||j===3&&!start)continue
-          const k=(j+1)%4,dx=rim[k][0]-rim[j][0],dy=rim[k][1]-rim[j][1]
-          t.face([face[j],face[k],back[k],back[j]],dx>0?cast:weld,[dy*u[0],-dx,dy*u[2]])
-        }
-      }
-    }
+    const depth=Math.min(.059,Math.max(.01,.108*height))
+    castText(t,'flight',word,(word.length*.8875-.13)*height,height,stock,n,
+      (a,c,r)=>at(x+a,y+c,z+depth+r),depth+.004,weld,true)
   }
 }
 

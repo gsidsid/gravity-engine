@@ -1,6 +1,6 @@
 import { type Yard, ink, rib, sides, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
-import { inscription } from '../../urban/estates/front'
+import { flightLabel as inscription } from '../letterpress/cast'
 import { bench } from '../tenants/workbench'
 import { jamb, lamp, slab, weld } from '../fabric/armour'
 

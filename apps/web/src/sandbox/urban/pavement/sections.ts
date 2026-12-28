@@ -1,3 +1,9 @@
+import { leadIn, stencil } from '../../citykit/kerbs/approachWear'
+import { median } from '../../citykit/kerbs/median'
+import { stopPlate } from '../../citykit/kerbs/stopPlate'
+import { finish } from '../../frontage/stock'
+import { Lines } from './lines'
+import { course, lay } from './finish'
 import { ladderProfile } from '../../citykit/kerbs/ladder'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
@@ -5,41 +11,44 @@ import { across, way, stop, hands, mix, type Paint, fill, strip, boundary } from
 
 // For the touring altitude keep *widths* in metres, fit only the run.
 // The crossing, both bridge sills and the end pockets stay fixed size.
-export function intersection(g: Works, p: Paint) {
+export function intersection(g: Works, p: Paint, long=true) {
   g.heatedFloor(() => {
     ladderProfile(g, p)
-    for (const d of hands) {
-      strip(g, d * across, d * 11.69, -way, way, p.asphalt, metal.asphalt)
-      strip(g, d * 11.69, d * stop, -way * d, 0, mix(p.asphalt, p.paint, 0.68), metal.stripe)
-      strip(g, d * 11.69, d * stop, 0, way * d, p.asphalt, metal.asphalt)
+    const edge=long?leadIn:stop
+    // A taper, stop marking and approach arrow are one measured unit.
+    // Fit only the strip BETWEEN this stencil and the bridge or lift.
+    const d=new Lines([[across,-way],[edge,-way],[edge,way],[across,way]],p.asphalt)
+    d.cells[0].treatment=course.traffic
+    for(const side of hands){
+      d.stroke([across,side*5.92],[edge,side*5.92],.3,p.seam,finish.drainage)
+      d.stroke([across,side*5.57],[edge,side*5.57],.169,p.paint)
     }
+    stopPlate(d,p,false)
+    if(long){
+      median(d,p,edge,false)
+      stencil(d,p,22.38,-1,false)
+    }
+    for (const dir of hands) lay(g,d,dir,dir)
   })
 }
 
 export function carriage(g: Works, p: Paint) {
   g.heatedFloor(() => {
-    strip(g, 0, 100, -0.185, 0.185, p.trim, metal.stripe)
-    for (const k of hands) {
-      fill(
-        g,
-        [
-          [0, 0.185 * k],
-          [100, 0.185 * k],
-          [100, 5.61 * k],
-          [0, 5.61 * k],
-        ],
-        (_, z) => (Math.abs(z) < 1 ? p.asphalt : p.track),
-        metal.asphalt,
-      )
-      strip(g, 0, 100, k * 5.61, k * 5.82, p.paint, metal.stripe)
-      if (k < 0) {
-        strip(g, 0, 100, k * 5.82, k * way, p.seam, metal.grate)
+    strip(g,0,100,-.066,.066,p.asphalt,metal.asphalt)
+    for(const s of hands){
+      strip(g,0,100,s*.066,s*.2,p.trim,metal.stripe)
+      fill(g,[[0,.2*s],[100,.2*s],[100,5.4855*s],[0,5.4855*s]],
+        (_,z)=>Math.abs(z)<1?p.asphalt:p.track,metal.asphalt)
+      strip(g,0,100,s*5.4855,s*5.6545,p.paint,metal.stripe)
+      strip(g,0,100,s*5.6545,s*5.77,p.asphalt,metal.asphalt)
+      if(s<0){
+        strip(g,0,100,s*5.77,s*way,p.seam,metal.grate)
         continue
       }
-      const cut = 32.5
-      strip(g, 0, cut, k * 5.82, k * way, p.seam, metal.grate)
-      strip(g, cut, cut + 1.27, k * 5.82, k * way, p.lamp, metal.optic)
-      strip(g, cut + 1.27, 100, k * 5.82, k * way, p.seam, metal.grate)
+      const cut=32.5
+      strip(g,0,cut,s*5.77,s*way,p.seam,metal.grate)
+      strip(g,cut,cut+1.27,s*5.77,s*way,p.lamp,metal.optic)
+      strip(g,cut+1.27,100,s*5.77,s*way,p.seam,metal.grate)
     }
   })
 }
@@ -152,9 +161,10 @@ export function skyline(g: Works, p: Paint, use: number, plaza: boolean) {
   }
   const dye = mix(p.paver, p.dye[use], 0.52)
   g.heatedFloor(() => {
-    strip(g, -168, 168, -0.29, 0.29, p.trim, metal.stripe)
+    strip(g, -168, 168, -.066, .066, p.asphalt, metal.asphalt)
     for (const s of hands) {
-      strip(g, -168, 168, 0.29 * s, 5.22 * s, p.asphalt, metal.asphalt)
+      strip(g, -168, 168, .066 * s, .2 * s, p.trim, metal.stripe)
+      strip(g, -168, 168, .2 * s, 5.22 * s, p.asphalt, metal.asphalt)
       strip(g, -168, 168, 5.22 * s, 5.9 * s, p.track, metal.asphalt)
       strip(g, -4.41, 4.41, s * 5.9, s * 102, p.walk, metal.footway)
     }

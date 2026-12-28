@@ -1,4 +1,5 @@
 import { metal } from '../../port/metalwork'
+import { skipInspection } from '../fitout/skip'
 import { type Yard, down } from '../../urban/admiralty/works'
 import { type V, type Coating, Y, cross, sub } from '../../vessel/geometry'
 import { alloy, binder, bloom, brick, casting, fired, oil, slag } from './copperCast'
@@ -275,4 +276,5 @@ export function copperSkip(d:Yard,x:number) {
   }
   billet(d,x,434.11,false)
   billet(d,x,451.79,true)
+  skipInspection(d,x)
 }

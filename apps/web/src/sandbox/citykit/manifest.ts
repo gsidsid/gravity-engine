@@ -1,3 +1,4 @@
+import { serviceExamples } from './streetside/register.ts'
 import { serviceDecks } from './serviceDecks.ts'
 import { districtExamples } from './districts.ts'
 import type { CityAsset, CitySocket } from './asset.ts'
@@ -52,6 +53,7 @@ const examples: CityExample[] = [
   ...workshopExamples,
   ...districtExamples,
   ...serviceDecks,
+  ...serviceExamples,
   {
     name: 'Arrival court under the return mains',
     placements: [

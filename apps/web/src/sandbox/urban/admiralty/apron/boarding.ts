@@ -2,7 +2,7 @@ import { metal } from '../../../port/metalwork'
 import type { V } from '../../../vessel/geometry'
 import { dispatchBooth } from '../../../citykit/fabric/dispatchBooth'
 import { canopy } from '../../../citykit/fabric/concourse'
-import { inscription } from '../../estates/front'
+import { flightLabel as inscription } from '../../../citykit/letterpress/cast'
 import { pad, slab, intake, screw } from '../../../citykit/fabric/armour'
 import { type Yard, sides, ink, rib, milk, zinc } from '../works'
 import boxes from './clearance.json' with { type: 'json' }
