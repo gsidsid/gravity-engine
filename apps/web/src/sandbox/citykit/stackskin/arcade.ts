@@ -1,7 +1,8 @@
 import { tile } from '../../port/kit'
 import { type V, X, Y, Z } from '../../vessel/geometry'
 import type { Address } from '../../urban/stacks/frame'
-import { workshop, seal, steel, bronze, sides } from './workshop.ts'
+import { workshop, sides } from './workshop.ts'
+import { stackPier } from '../fitout/supportsStack.ts'
 
 type Grid = { span: number; bays: number; width: number; shutter: (side: number, bay: number) => boolean }
 const down: V = [0,-1,0], left: V = [-1,0,0]
@@ -74,42 +75,8 @@ export function arcadeFront(s:Address, grid:Grid, z:number, soffit:number, hood:
   }
 }
 
-// Each pier is a constant-section casting on a separately replaceable
-// shoe. Upper sockets meet the same level soffit over every entrance.
+// Surveyed centres and load planes shared with the street layout.
 export function arcade(s:Address,x:number,end:boolean,soffit:number) {
-  const { p, v, ice, copper, fine }=s
-  const z=v-(copper ? 2.364 : ice ? 1.881 : 2.034)
-  const { block, cast, ink, jacket }=workshop(s,(u,y,d)=>[x+u,y,z+d])
-  const a=end ? 1.657 : ice ? .925 : copper ? .363 : .573
-  const web=a*(end ? 1.631 : 1.542)
-  const depth=ice ? 1.299 : copper ? 1.154 : 1.203
-  const foot=ice ? .878 : .616
-  const cap=soffit-(end ? .683 : ice ? .579 : .413)
-  cast(p.frame,0,.118,2*a,1.531,0,foot,.127,fine ? .076 : 0)
-  cast(end ? s.rock : s.cheek,0,.109,web,depth,foot-.108,cap+.109,.117)
-  cast(end ? jacket : p.rib,0,.158,1.957*a,1.622,cap,soffit+.074,.169,.048)
-  const face=depth/2+.109
-  if(ice) {
-    block(seal,0,face,web*.614,.164,foot-.124,cap+.066)
-    block(ink,0,face+.074,web*.331,.169,foot+.093,cap-.178)
-  } else if(copper) {
-    block(p.frame,0,face,web*.516,.235,foot-.043,cap+.045)
-    if(fine)for(const y of [1.168,2.287,3.406])
-      block(p.trim,0,face+.109,web*.72,.187,y,y+.152)
-  } else {
-    const lead=end ? .731*Math.sign(x) : 0
-    block(bronze,lead,face,.292,.276,foot-.059,cap+.042)
-    if(fine)for(const y of [.976,2.224,3.635])
-      block(steel,lead,face+.033,.388,.304,y,y+.079)
-  }
-  if(!fine)return
-  const center=end ? -.533*Math.sign(x) : 0
-  block(p.dark,center,face+.127,.284,.274,1.42,2.735)
-  block(s.paper,center,face+.263,.112,.047,1.769,2.591)
-  block(s.accent,0,.156,1.911*a,1.664,cap+.119,cap+.217)
-  if(end)for(const sign of sides) {
-    const q=a*.667*sign
-    block(p.rib,q,.852,.292,.148,.149,.447)
-    block(steel,q,.93,.139,.078,.222,.384)
-  }
+  const z=s.v-(s.copper ? 2.364 : s.ice ? 1.881 : 2.034)
+  stackPier(workshop(s,(u,y,d)=>[x+u,y,z+d]),x,end,soffit)
 }

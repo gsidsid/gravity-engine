@@ -5,6 +5,7 @@ import { inscription } from '../estates/front'
 import { type Site, face, wall, deck, sides, down, left, nickel, rubber, warm, bronze } from './site'
 import type { Unit } from './plans'
 import { display } from './fittings'
+import { rainTray, shopJamb, threshold } from '../../citykit/fitout/supportsStore.ts'
 
 // Double return with a continuous recessed threshold. A service leaf is
 // opaque below its vision panel. Public doors take glazing to the kick.
@@ -24,7 +25,7 @@ function doors(b: Site, x: number, stock: boolean) {
   }
   box(p.flank, x, 2.993, z + 0.062, 3.517, 0.216, 0.361)
   box(b.light, x, 2.981, z + 0.251, 2.444, 0.067, 0.042)
-  box(nickel, x, 0.036, z + 0.317, 3.388, 0.062, 0.763)
+  threshold(b, x, stock)
   box(p.frame, x - 1.841, 1.436, -0.019, 0.348, 0.684, 0.26)
   plate(rubber, x - 1.845, 1.522, 0.129, 0.266, 0.367)
   plate(b.light, x - 1.862, 1.639, 0.141, 0.142, 0.036)
@@ -108,10 +109,7 @@ export function shop(b: Site, w: number, hand: number, [name, trade]: Unit, insi
     g.lamp([store, 3.064, -0.487], sign[0], 1.87, -1)
     for (const s of sides) {
       const q = s * (x - shoe * 0.5)
-      box(p.rib, q, inside ? 0.361 : 0.332, 0.061, shoe - 0.177, 0.647, 0.313)
-      box(trim, q, 2.652, 0.087, 0.348, 3.899, 0.226)
-      box(p.frame, q, 2.73, 0.184, 0.132, 2.797, 0.119)
-      box(b.light, q, 3.488, 0.259, 0.097, 1.059, 0.071)
+      shopJamb(b, q, shoe, s, trim, inside)
     }
   }
   // The projecting sign is the end of the canopy beam on the street.
@@ -149,6 +147,7 @@ export function shop(b: Site, w: number, hand: number, [name, trade]: Unit, insi
   if (!fine) return
   box(nickel, store, y - (inside ? 0.406 : 0.464), reach, board + 0.068, 0.078, 0.301)
   if (!inside) {
+    rainTray(b, store, y, wide, reach, hand)
     for (const s of sides) {
       const a = store + s * wide * 0.369
       t.beam(nickel, [a, y + 0.081, reach - 0.418], [a, ceiling - 0.072, 0.064], 0.091)

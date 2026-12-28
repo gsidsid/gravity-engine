@@ -43,13 +43,17 @@ function make(theme,mode,lod,bow,event){
   return {w,parts:done()}
 }
 function size(w,id){
+  // prepareWorks releases all authoring buffers on completion.
+  const expected=w.g.idx.length,vertices=w.g.pos.length
   const start=performance.now()
   const task=prepareWorks(w,false,true)
   let v=task.next()
   while(!v.done)v=task.next()
   const ms=performance.now()-start
   const {data}=v.value
-  test(!v.value.optical&&data.indices.length===w.g.idx.length&&data.position.every(Number.isFinite),id+' upload')
+  test(!v.value.optical&&data.indices.length===expected&&data.position.length===vertices&&
+    data.position.every(Number.isFinite),id+' upload',
+    [v.value.optical,data.indices.length,expected,data.position.length,vertices])
   uploads++
   return {bytes:bufferBytes(v.value),ms,tris:data.indices.length/3}
 }

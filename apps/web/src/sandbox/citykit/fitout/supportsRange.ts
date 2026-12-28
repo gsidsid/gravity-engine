@@ -12,8 +12,9 @@ export function suspension(a:Bearing){
   shoe(b.slab,0,-.036,.804,.876,.296,knee+.539,.096)
   for(const s of hands){
     const q=reach*s
-    // The change in rise is equal to the change in spread.
-    t.beam(b.slab,at(0,knee,-.036),at(q,h-1.316,-.036),.557,.777)
+    // Each 45-degree leg terminates on its own half of the stem.
+    // A 557 mm member projects 197 mm each side of its seat.
+    t.beam(b.slab,at(.211*s,knee+.211,-.036),at(q,h-1.316,-.036),.557,.777)
     shoe(b.slab,q,-.041,.553,.764,h-1.432,h-.766,.069)
     box(gun,q,h-(fine?.716:.619),-.052,.68,fine?.174:.376,.911)
   }

@@ -1,4 +1,4 @@
-name: Capital newsreel study
+name: Capital peristyle study
 on:
   workflow_dispatch:
 permissions:
@@ -45,43 +45,28 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Light
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/night.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee night.txt
-          fi
-      - name: Beams
+      - name: Scars
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/laneBeams.mjs 2>&1 | tee lanes.txt
-      - name: Berths
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/pierlight.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee piers.txt
-      - name: Casts
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for i in masts motorpost localarms; do
-           THEMES=$name node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || { tail -16 $i.txt;exit 1; }
-           tail -3 $i.txt
-          done
+           THEMES=$name node tools/capital/dispatch/scuffs.mjs seatplan/live.json seatplan/alternate.json >scuffs.txt 2>&1 || { tail -23 scuffs.txt; exit 1; }
+          tail -4 scuffs.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Districts
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name STRICT=1 LIMIT=100 node tools/capital/dispatch/supports.mjs 2>&1|tee bearings.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: newsreel-${{ matrix.mission }}
+          name: peristyle-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
