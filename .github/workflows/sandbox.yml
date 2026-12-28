@@ -1,4 +1,4 @@
-name: Capital opal study
+name: Capital underside study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -31,72 +25,104 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
+      - name: Load flight 80 / spaceport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Load seatplan
+          run-id: 52208946061
+          name: spaceport
+          path: plates/80
+      - name: Load flight 80 / snowport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Web
+          run-id: 52208946061
+          name: snowport
+          path: plates/80
+      - name: Load flight 80 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52208946061
+          name: dustport
+          path: plates/80
+      - name: Load flight 83 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52216593308
+          name: spaceport
+          path: plates/83
+      - name: Load flight 83 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52216593308
+          name: snowport
+          path: plates/83
+      - name: Load flight 83 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52216593308
+          name: dustport
+          path: plates/83
+      - name: Load flight 84 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52216618451
+          name: spaceport
+          path: plates/84
+      - name: Load flight 84 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52216618451
+          name: snowport
+          path: plates/84
+      - name: Load flight 84 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52216618451
+          name: dustport
+          path: plates/84
+      - name: Load flight 85 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52218358068
+          name: spaceport
+          path: plates/85
+      - name: Load flight 85 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52218358068
+          name: snowport
+          path: plates/85
+      - name: Load flight 85 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52218358068
+          name: dustport
+          path: plates/85
+      - name: Prepare drawing tools
+        run: "python3 -m pip install --user --only-binary=:all: pillow --break-system-packages"
+      - name: Layout
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Bends
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/fairing.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee fairing.txt
-      - name: Delivery
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/railbatch.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee railbatch.txt
-      - name: Roads
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          for i in verges curves;do 
-            THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -11 $i.txt
-            tail -1 $i.txt
-          done
-      - name: Beams
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/laneBeams.mjs >laneBeams.txt 2>&1 || tail -14 laneBeams.txt;tail -3 laneBeams.txt
-      - name: Heads
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          for type in city lab;do args="";if [ "$type" == city ];then args="seatplan/live.json seatplan/alternate.json";fi;THEMES=$name STRICT=0 node tools/capital/dispatch/headworks.mjs $args >$type.txt 2>&1;tail -3 $type.txt;done
-      - name: Regional
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/localarms.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee localarms.txt
+          python3 tools/capital/dispatch/streetcontact.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: opal-${{ matrix.mission }}
+          name: underside
           retention-days: 2
           path: |
-            *.txt
-            tender-*.png
-            tender-*.json
-            fitout-*.json
+            arteries*.jpg
+            streetscene*.jpg
+            connecting*.jpg
+            gantries*.jpg
