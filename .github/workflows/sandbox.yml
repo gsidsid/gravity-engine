@@ -1,4 +1,4 @@
-name: Capital showroom views
+name: Capital streetglass views
 on:
   workflow_dispatch:
 permissions:
@@ -15,7 +15,7 @@ jobs:
       matrix:
         mission: ["snowport", "spaceport", "dustport"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 315
+    timeout-minutes: 344
     env:
       GRAVITY_BROWSER: chromium
       MISSION: ${{ matrix.mission }}
@@ -26,10 +26,14 @@ jobs:
       HOLD_CAMERA: "1"
       BOOT_SMALL: "1"
       PREVIEW_WIDTH: "336"
-      FLEET: "1"
-      CONVOY_LIMIT: "24"
-      PICK: "fleet-hire,fleet-reefer,fleet-shuttle,fleet-estate,fleet-sweeper,fleet-tractor"
+      WARDS: "1"
+      WARD_LAST: "20"
+      SCOUT_NEAR: "0"
+      WARD_FIRST: "0"
+      OBSERVER: "1"
       MODEL_LOG: "1"
+      SETTLE: "1"
+      PREFETCH: "1"
       QUERY: ""
       TOUR: ""
       PLAZAS: ""
