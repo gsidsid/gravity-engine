@@ -20,6 +20,8 @@ const {shuttle}=await library('mobility/platform.ts')
 const {platforms}=await library('harbours/services/platform.ts')
 const {stops}=await library('harbours/services/express.ts')
 const {island}=await library('interline/portalRail.ts')
+const {stationFrame}=await library('harbours/expressway.ts')
+const {interline}=await library('interline/index.ts')
 const {cross,sub,dot}=await library('../vessel/geometry.ts')
 const {prepareWorks}=await library('../port/prepared.ts')
 const at=(v,i)=>v.slice(3*i,3*i+3)
@@ -86,7 +88,13 @@ function checkMesh(theme){
     {...stops[theme],x:0,y:0,z:0})
   if(sides.length!==1)throw Error('missing P1 south')
   mesh(theme+'/port/'+detail,g=>sides[0](commandYard(g,theme,detail)))
-  mesh(theme+'/interchange/'+detail,g=>island(commandYard(g,theme,detail)))
+  // The canopy, directions and service lights are suspended from the
+  // real two 64 m gallery tiles. Draw the same ceiling as airportExpress.
+  mesh(theme+'/interchange/'+detail,g=>{
+   const d=commandYard(g,theme,detail)
+   for(const x of [32,96])interline(stationFrame(d.g,x,0,0),theme,detail,4)
+   island(d)
+  })
  }
 }
 function follows(path,x,z,dx,dz){

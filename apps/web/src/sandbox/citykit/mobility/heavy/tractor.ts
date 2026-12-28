@@ -38,12 +38,18 @@ function hitch(b:Car) {
   // Open throat of the fifth wheel. A replaceable horseshoe in
   // hard steel surrounds the pin but leaves the approach from -Z clear.
   const shoe=(profile:[number,number][],start:number,end:number)=>{
-    t.turn(hydraulic,[0,0,z],[...profile,profile[0]],fine?24:12,[Y,Z,X],start,end)
-    for(const q of sides) {
-      const a=q>0?end:start
-      t.face(profile.map(([y,r])=>[r*Math.sin(a),y,z+r*Math.cos(a)]),grit,
-        [q*Math.cos(a),0,-q*Math.sin(a)])
+    // Partial revolutions already cap both radial ends. Close only
+    // the annular underside, without repeating the first rim point.
+    const steps=fine?24:12
+    t.turn(hydraulic,[0,0,z],profile,steps,[Y,Z,X],start,end)
+    const point=(i:number,[y,r]:[number,number]):V=>{
+      const a=start+(end-start)*i/steps
+      return [r*Math.sin(a),y,z+r*Math.cos(a)]
     }
+    const outer=profile[0],inner=profile.at(-1)!
+    for(let i=0;i<steps;i++)t.face([
+      point(i,outer),point(i+1,outer),point(i+1,inner),point(i,inner),
+    ],grit,[0,-1,0])
   }
   shoe([[1.305,.168],[1.379,.168],[1.393,.151],[1.393,.107],
     [1.363,.089],[1.301,.095]],-2.16,2.16)

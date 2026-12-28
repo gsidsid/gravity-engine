@@ -19,11 +19,11 @@ export const streetWear = String.raw`
     float fines=siteNoise(at*26.1+scuff*.46);
     float stone=siteNoise(at*6.31+1.3*fines);
     pitting=1.-smoothstep(.16,.34,fines*.72+stone*.28);
-    grit=closeRange*((stone-.5)*.215+(fines-.5)*.187-.34*pitting);
+    grit=closeRange*((stone-.5)*.177+(fines-.5)*.143-.26*pitting);
     if(grainRange>0.) {
       float chips=siteNoise(at*134.67+fines*.21);
       float grains=siteHash(floor(at*397.))-.5;
-      grit+=grainRange*(.318*(chips-.5)+.214*grains);
+      grit+=grainRange*(.239*(chips-.5)+.153*grains);
     }
   }
   if(coat==79){
@@ -52,12 +52,18 @@ export const streetWear = String.raw`
     }
   }else{
     float wheel=float(coat==76 && coating<.71);
-    float rainTrack=wheel*mix(.3,1.,smoothstep(.22,.72,bank*.67+scuff*.33));
+    // The contact bands are a record of pressure. Only the part
+    // covered by unbroken binder returns a wet, grazing highlight.
+    // The stock number distinguishes that pour from rough aggregate.
+    float glaze=smoothstep(.43,.76,.43*bank+.57*scuff-.11*pitting);
+    float rainTrack=wheel*glaze;
+    surface+=wheel*(.199-.036*glaze);
+    brightness*=1.+wheel*(.053-.082*glaze);
     // Thermoplastic line paint picks out high aggregate. Only the binder
     // wears through, leaving the shape of the vector marking undisturbed.
     float chips=marked*closeRange*clamp(1.9*pitting+.12-.23*scuff,0.,1.);
     brightness*=max(.27,1.+mottling*(.91-.44*marked)+grit*(.84+.37*asphalt)-.13*rainTrack-.65*chips);
-    surface+=.11*(scuff-.5)+.062*(bank-.5)+.133*chips-.124*rainTrack;
+    surface+=.11*(scuff-.5)+.062*(bank-.5)+.133*chips-.058*rainTrack;
     depression*=1.-.14*closeRange*pitting;
   }
   // Deicing leaves a chalky bloom at the edge of wet patches. Worn
@@ -68,12 +74,12 @@ export const streetWear = String.raw`
     vec2 world=siteP.xz;
     float bed=siteNoise(world*.0371+vec2(17.4,5.2));
     float polish=float(coat==76&&coating<.71);
-    float pavement=asphalt*(1.-.37*polish);
+    float pavement=asphalt*(1.-.13*polish);
     float fogOil=smoothstep(.625,.91,.48*bank+.34*bed+.18*scuff);
     float bleed=smoothstep(.48,.59,bank*.58+bed*.42+.067*scuff);
     float salts=4.*bleed*(1.-bleed);
     brightness*=1.+pavement*((bed-.5)*.33+salts*.091)-fogOil*.21;
-    surface-=fogOil*.192+polish*.055;
+    surface-=fogOil*.121+polish*(.019+.017*bleed);
     // Long sealed scars are discontinuous. Resolve the ragged edges of
     // each strip at ground level and integrate to the filter footprint.
     if(roll>.01){

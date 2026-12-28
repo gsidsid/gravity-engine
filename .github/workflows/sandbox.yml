@@ -1,4 +1,4 @@
-name: Capital sightlines study
+name: Capital spillway study
 on:
   workflow_dispatch:
 permissions:
@@ -72,10 +72,21 @@ jobs:
         shell: bash
         run: |
           STRICT=0 node tools/capital/dispatch/customsView.mjs seatplan/live.json seatplan/alternate.json >customsView.txt 2>&1;tail -4 customsView.txt
+      - name: Trails
+        if: success() || failure()
+        shell: bash
+        run: |
+          FULL=1 STRICT=0 node tools/capital/dispatch/transfertrails.mjs seatplan/live.json seatplan/alternate.json >trails.txt 2>&1 || tail -15 trails.txt; tail -6 trails.txt
+      - name: Survey
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/masts.mjs seatplan/live.json seatplan/alternate.json >masts.txt 2>&1;tail -3 masts.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: sightlines-${{ matrix.mission }}
+          name: spillway-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

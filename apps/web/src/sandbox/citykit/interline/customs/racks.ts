@@ -28,7 +28,7 @@ function channels(r:Yard,edge:number){
     t.beam(steel,[u,9.287,edge-.497],[u,9.287-edge,-.497],.473,.629)
     box(weld,u,11.013,-.763,1.309,3.94,.691,.112)
     if(!mid)continue
-    box(ink,u,10.557,edge-.217,1.383,1.996,.619,.087)
+    box(ink,u,10.62,edge-.184,1.383,1.996,.619,.087)
     for(const j of hands){
       const q=u+j*.503
       box(steel,q,10.513,(edge-.959)*.5,.235,1.655,-edge+.293)
@@ -69,7 +69,7 @@ function gutter(r:Yard,edge:number){
     const x=6.528*k
     slab(r,[x,11.538,1.167,4.957,.258],edge-.274,.019,r.service,.127)
     t.pipe(weld,[x,11.119,-.187],[x,13.615,-.187],.26,mid?10:6)
-    if(mid)box(r.lip,x,13.581,.473,.497,.913,1.887,.093)
+    if(mid)box(r.lip,x,13.476,.473,.497,.913,1.887,.093)
   }
   if(!mid)return
   for(let i=-4;i<=4;i++){
@@ -117,7 +117,7 @@ function catwalk(r:Yard,edge:number,check:boolean){
   }
   const front=.613
   box(r.service,0,9.759,(front+edge-.414)*.5,12.061,.479,front-edge+.414,.087)
-  box(tread,0,9.974,(front+edge)*.5,11.81,.179,front-edge)
+  box(tread,0,9.974,(front+edge)*.5,11.81,.179,front-edge-.092)
   for(const k of hands){
     const x=k*4.909
     t.beam(steel,[x,8.882,edge-1.342],[x,9.755,.243],.384,.511)

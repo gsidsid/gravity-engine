@@ -174,7 +174,7 @@ export function impact(b:Car,s:number) {
     // shield, curves around the corners at wheel level.
     t.beam(oil,at(tip,l+.023,shoe+.034),at(tip-.161*q,l+.007,shoe+.017),.029,.042,.004)
     for(let j=0;j<2;j++){
-      const d=.029+j*.009
+      const d=.027-j*.001
       t.beam(steel,at(tip-.033*q,l+.02-j*.007,shoe+d-.014),
         at(tip-.096*q,l+.016-j*.009,shoe+d-.024),.005,.009)
     }

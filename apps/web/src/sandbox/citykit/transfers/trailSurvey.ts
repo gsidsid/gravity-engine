@@ -101,7 +101,9 @@ export function trailLayout(city:Capital,rail:Railway,i:number,seats:readonly Se
   if(!at||at.room<0)return
   const studs:Stud[]=[]
   const put=(p:Stud)=>{
-    if(!dryWalk(w,p))return
+    // A route can lie exactly on the shared edge of two expanded
+    // setbacks. Only install a stud in the entrance's connected room.
+    if(!dryWalk(w,p)||b.area.room([p.x,p.z])!==at.room)return
     for(const q of studs){
       const dx=Math.abs(q.x-p.x),dz=Math.abs(q.z-p.z)
       if(dx<.917&&dz<.917)return

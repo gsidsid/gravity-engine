@@ -106,7 +106,7 @@ export function sweeper(b:Car){
       const a:V=[s*.878,1.133,h],c:V=[s*.878,1.832,h],d:V=[s*.586,2.124,h]
       t.beam(hydraulic,a,c,.067,.036,.006)
       t.beam(hydraulic,c,d,.066,.031,.006)
-      t.beam(iron,c,[s*.777,1.933,h],.079,.049,.008)
+      t.beam(iron,[s*.853,1.857,h],[s*.777,1.933,h],.079,.049,.008)
       t.pipe(rivet,[s*.542,2.104,h],[s*.542,2.14,h],.05,10)
       t.box(iron,[s*.871,1.193,h],[.098,.164,.103],.016)
       t.pipe(steel,[s*.828,1.238,h],[s*.927,1.238,h],.031,10)

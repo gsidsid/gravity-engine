@@ -1,6 +1,8 @@
 // Read street lighting from the *installed* geometry, including light boxes,
 // shop thresholds and fixtures authored for each planet. Do this once per
 // prototype. At run time only its placements change.
+import { lanePools } from '../citykit/roadlights/spill'
+import { fall } from '../land/curve'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import type {Mesh} from '@babylonjs/core/Meshes/mesh'
 import type {TransformNode} from '@babylonjs/core/Meshes/transformNode'
@@ -15,6 +17,7 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
   const face=mesh.getVerticesData('portFace'),paint=mesh.getVerticesData('color'),idx=mesh.getIndices()
   const panels=new Kindling(4.8)
   const mast=mesh.name?.includes('street lantern')
+  const portal=/Interurban A1 (toll|security)\//.test(mesh.name)
   const rows:number[]=[]
   if(p&&n&&face&&paint&&idx){
     for(let i=0;i<idx.length;i+=3){
@@ -29,7 +32,7 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
       // Each lantern optic is an indexed quad. Read the two triangles
       // as a single aperture so a grid seam cannot bisect the lamp, or
       // combine the kerb lamp with the longer throw over the roadway.
-      if(mast&&n[a+1]<-.99&&idx[i]===idx[i+3]){
+      if((mast||(portal&&Math.abs(dot)>.65&&p[a+1]>5.5))&&n[a+1]<-.99&&idx[i]===idx[i+3]){
         const far=idx[i+1]===idx[i+4]||idx[i+1]===idx[i+5]?b:c
         const x=(p[a]+p[far])*.5,y=(p[a+1]+p[far+1])*.5,z=(p[a+2]+p[far+2])*.5
         const area=Math.abs(dot),side=z<0
@@ -42,7 +45,7 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
         const r=rgb[0]**2.2,g=rgb[1]**2.2,blue=rgb[2]**2.2
         const scale=1/Math.max(.005,.2126*r+.7152*g+.0722*blue)
         rows.push(x,y-.092,z,cd,r*scale,g*scale,blue*scale,
-          Math.sqrt(area/Math.PI),0,-Math.sqrt(1-forward*forward),forward,0)
+          Math.sqrt(area/Math.PI),0,-Math.sqrt(1-forward*forward),forward,-1)
         i+=3
         continue
       }
@@ -88,6 +91,9 @@ export function streetLighting(root:TransformNode){
    for(const lamp of reflections)pipe.lamps.delete(lamp)
  })
  const members:number[]=[],ranks:number[]=[],order:number[]=[]
+ const bank=lanePools()
+ const levels=new Float32Array(limit)
+ const pooled=pipe.haze
  function survey(models:Iterable<Prototype>,eye:Point){
     members.length=0;order.length=0
     const within={eye,radius2:327*327}
@@ -116,19 +122,32 @@ export function streetLighting(root:TransformNode){
     set.count=Math.min(limit,order.length)
     for(let i=0;i<set.count;i++){
       const j=order[i]
+      levels[i]=members[j+1]
       for(let k=0;k<EMBER;k++)set.data[i*EMBER+k]=members[j+k]
     }
+    bank.survey(set.data,set.count,eye)
  }
  // The broad pool is diffuse. Retain the four nearest bright sources as
  // finite-radius emitters for specular highlights on wet metal and glass.
  function update(sun:number){
     const m=root.computeWorldMatrix(true).m
+    // The observer and survey stay in the flat chart. The lights must
+    // follow the same curvature as the rendered deck. Always start from
+    // the original surveyed height, even if the camera has not moved.
+    const curve=fall(1)
+    for(let j=0;j<set.count;j++){
+      const i=j*EMBER,p=set.data[i],q=set.data[i+2]
+      const x=p*m[0]+q*m[8]+m[12],z=p*m[2]+q*m[10]+m[14]
+      set.data[i+1]=levels[j]-curve*(x*x+z*z)
+    }
+    const first=bank.light(reflections,m,curve,sun,pooled.active&&pooled.pools)
     const gain=(.012+.13*Math.max(0,Math.min(1,(.26-sun)/.32)))/179
     let k=0
-    for(const lamp of reflections){
+    for(let i=first;i<reflections.length;i++){
+      const lamp=reflections[i]
       for(;k<set.count*EMBER;k+=EMBER){
         const f=set.data
-        if(f[k+9]>.4||f[k+3]<250||f[k+7]>2.2)continue
+        if(f[k+11]<0||f[k+9]>.4||f[k+3]<250||f[k+7]>2.2)continue
         // The same horizontal chart rotation as the road and its
         // atmospheric emitters applies to the wet-surface highlights.
         const x=f[k],z=f[k+2]
