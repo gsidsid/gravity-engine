@@ -28,7 +28,9 @@ export function trunkShell(r:Rig,l:Enamel,front:number){
   for(const s of signs) {
     // The outside end of an open leaf reaches station 9.534. The belt
     // stops just short of its innermost limit at station 4.846.
-    channel({t},rail,[s*2.327,.91,0],[s,0,0],9.531,.151,.189,.041)
+    // Return the sill through the 333 mm polar chine to pick up the
+    // pressure skin. Keep the outboard lip on the 2.516 m tangent.
+    channel({t},rail,[s*2.136,.91,0],[s,0,0],9.531,.151,.38,.041)
     t.box(soot,[s*2.388,4.172,0],[.113,.251,9.483])
     if(!r.near)continue
     for(const z of [-4.582,-1.631,1.631,4.582]){

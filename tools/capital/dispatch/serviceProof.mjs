@@ -11,7 +11,11 @@ const themes=(process.env.THEMES??'alpine,ice,badlands').split(',')
 const expected={
   'weir-transformer':['GRID 21'],'wharf-parcels':['PARCELS'],'sorting-carts':['GLASS','METAL'],
   'glycol-rectifier':['HEAT 9'],'roller-post':['POST'],'fibre-pulper':['PAPER'],
-  'rotary-converter':['BUS 4'],'dispatch-rack':['POST','SEND','TAKE'],'scrap-baler':['SCRAP'],
+  'rotary-converter':['480 V'],'dispatch-rack':['POST','SEND','TAKE'],'scrap-baler':['SCRAP'],
+}
+const secondary={
+  'rotary-converter':['C-419','ISOLATE'],'dispatch-rack':['PT-07','SCAN','10 KG','PULL'],
+  'scrap-baler':['HANDS CLEAR','CP-36'],
 }
 const flags=new Set(),recordings=[]
 const txt=p=>p.map(v=>+v.toFixed(4)).join(',')
@@ -67,10 +71,10 @@ for(const theme of themes){
         p.low[1]<-.00001||p.high[1]>h+.00001)fail('outside '+ref(p)+' '+txt(p.low)+' '+txt(p.high))
     }
     if(low[1]>.00001||high[1]<h*.885)fail('height')
-    if(g.idx.length/3>(fine?6500:520))fail('triangle budget '+g.idx.length/3)
+    if(g.idx.length/3>(fine?14000:520))fail('triangle budget '+g.idx.length/3)
     for(const p of islands(g,parts))fail('loose '+p.length+' '+p.slice(0,6).map(ref).join(' '))
     for(const hit of skins(g,parts))fail('overlap '+hit)
-    const points=[],faces=[]
+    const points=[],details=[],faces=[]
     let k=0
     for(let i=0;i<g.idx.length;i+=3){
       const ids=g.idx.slice(i,i+3),[a,b,c]=ids.map(j=>at(g.pos,j))
@@ -79,14 +83,21 @@ for(const theme of themes){
       if(area<1e-11||ids.some(j=>dot(n,at(g.norm,j))>-.62*area))fail('wind '+ref(p))
       if(p.method==='face'&&p.end-p.start===3&&g.finish[2*ids[0]+1]===70&&g.norm[3*ids[0]+2]>.99999)
         points.push([a,b,c])
+      if(p.method==='face'&&p.end-p.start===3&&g.finish[2*ids[0]]===.3538&&g.norm[3*ids[0]+2]>.99999)
+        details.push([a,b,c])
       faces.push([a,b,c])
     }
     const wanted=fine?expected[id].flatMap(w=>setLine(theme,w,1,1,true).sorts).reduce((n,{form:[,,,lid]})=>n+lid.length/3,0):0
     if(points.length!==wanted)fail('civic caps '+points.length+'/'+wanted)
-    if(fine)sight(tag,faces,points)
-    console.log(tag,'tri',faces.length,'vertices',g.pos.length/3,'caps',points.length,'extents',txt(low),txt(high))
+    const usage=fine?(secondary[id]??[]).flatMap(w=>setLine(theme,w,1,1,true).sorts).reduce((n,{form:[,,,lid]})=>n+lid.length/3,0):0
+    if(details.length!==usage)fail('duty caps '+details.length+'/'+usage)
+    if(fine){
+      sight(tag,faces,points)
+      sight(tag+' duty',faces,details)
+    }
+    console.log(tag,'tri',faces.length,'vertices',g.pos.length/3,'caps',points.length,details.length,'extents',txt(low),txt(high))
     triangles+=faces.length
-    lids+=points.length
+    lids+=points.length+details.length
     recordings.push({theme,id,fine,g,category:item.category})
   }
 }
