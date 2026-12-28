@@ -14,7 +14,7 @@ import { across, bodyRoom, boughQuads, branchCell, bundles, grownBit, handover, 
 import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
-import { ahead, glance, inFrame, misses, passage, shrubSpan, turn, type Eye } from './order'
+import { ahead, glance, inFrame, misses, passage, reedSpan, shrubSpan, turn, type Eye } from './order'
 import { cameraEdges } from './sight'
 import { grain } from '../view/detail'
 import { inSight } from '../land/footprint'
@@ -164,6 +164,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       const species = all_[k + 7]
       if (forest(species, all_[k + 3])) kind[j] = natives[species].form === 'boughs' ? 1 : 2
       else if (species >= firstGrown && natives[species]?.tree === false) spans[j] = shrubSpan(all_[k + 3], spread[species])
+      else if (bank && bank[j - start]) spans[j] = reedSpan(bank[j - start])
       all_[k + 7] += dry(all_[k + 7], all_[k], all_[k + 2])
     }
     copied += trees.length
