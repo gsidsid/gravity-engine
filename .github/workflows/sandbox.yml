@@ -1,4 +1,4 @@
-name: Capital reflections study
+name: Capital apronline study
 on:
   workflow_dispatch:
 permissions:
@@ -50,26 +50,28 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Customs
-        if: success() || failure()
-        shell: bash
-        run: |
-          STRICT=0 node tools/capital/dispatch/border.mjs seatplan/live.json seatplan/alternate.json >border.txt 2>&1;tail -4 border.txt
-      - name: Visibility
-        if: success() || failure()
-        shell: bash
-        run: |
-          STRICT=0 node tools/capital/dispatch/customsView.mjs seatplan/live.json seatplan/alternate.json >customsView.txt 2>&1;tail -4 customsView.txt
       - name: Beams
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
            THEMES=$name node tools/capital/dispatch/laneBeams.mjs >laneBeams.txt 2>&1 || tail -14 laneBeams.txt;tail -3 laneBeams.txt
+      - name: Gate
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          
+          for i in interlock rampSurface; do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1;tail -4 $i.txt;done
+      - name: Trails
+        if: success() || failure()
+        shell: bash
+        run: |
+          FULL=1 STRICT=0 node tools/capital/dispatch/transfertrails.mjs seatplan/live.json seatplan/alternate.json >trails.txt 2>&1 || tail -15 trails.txt; tail -6 trails.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: reflections-${{ matrix.mission }}
+          name: apronline-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

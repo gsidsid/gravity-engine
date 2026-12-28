@@ -25,7 +25,7 @@ export function pedestrianTrail(streets:Streets,city:Capital,theme:PortTheme) {
     if(rail.board[i]<0)return
     const [x,z,u,v,y,,c,s]=city.wards[i]
     const a=eye.x-x,b=eye.z-z
-    if(Math.abs(eye.y-y)>54||Math.abs(a*c-b*s)>u+91||Math.abs(a*s+b*c)>v+91)return
+    if(Math.abs(eye.y-y)>54||Math.abs(a*c-b*s)>u+115||Math.abs(a*s+b*c)>v+115)return
     let planned=cache.get(seats)
     if(planned===undefined){
       planned=trailLayout(city,rail,i,seats)??null
@@ -36,6 +36,10 @@ export function pedestrianTrail(streets:Streets,city:Capital,theme:PortTheme) {
       const h=x+q.x*c+q.z*s,k=z-q.x*s+q.z*c
       if((eye.x-h)**2+(eye.z-k)**2>91*91||!streets.visible(h,y,k,.76))continue
       streets.stand(markers[q.kind],h,y,k,c*q.dz-s*q.dx,s*q.dz+c*q.dx)
+    }
+    for(const q of planned.spans){
+      if((eye.x-q.x)**2+(eye.z-q.z)**2>91*91||!streets.visible(q.x,q.y,q.z,.76))continue
+      streets.stand(markers.along,q.x,q.y,q.z,q.dz,q.dx)
     }
     const gate=planned.boarding
     if(gate.hall)return

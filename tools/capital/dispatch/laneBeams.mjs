@@ -83,7 +83,12 @@ for(const theme of themes)for(const key of ['span','underpass','route','mast','t
     min=Math.min(min,lit);max=Math.max(max,lit)
    }
    cycle(.13)
-   if(slot.count||[...pipe.lamps].some(l=>l.reach))throw Error(label+' on in daylight')
+   // Direction signs keep their own panels at noon. All overhead
+   // apertures and the corresponding width of light must disappear.
+   const overhead=slot.data.subarray(0,slot.count*EMBER).some((v,i)=>i%EMBER===11&&v<0)
+   if(overhead||[...pipe.lamps].some(l=>l.reach&&l.to.subtract(l.from).length()>6))throw Error(label+' on in daylight')
+   if(key!=='route'&&slot.count)throw Error(label+' residual light')
+   if(key==='route'&&(!slot.count||slot.count>count-4))throw Error(label+' missing route indication')
   }
   dispose()
   if(pipe.haze.local.size||pipe.lamps.size)throw Error(label+' stale lamps')

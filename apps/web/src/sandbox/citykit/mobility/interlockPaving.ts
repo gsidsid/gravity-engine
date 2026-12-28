@@ -2,8 +2,10 @@ import type { Yard } from '../../urban/admiralty/works'
 import { type Coating, type V, Y } from '../../vessel/geometry'
 import { surface } from '../../urban/terminal/profiles'
 import { hands, ash, ochre, steel, tar, rubber } from '../interline/section'
-import { type Arm, shoulder } from './interlock.ts'
+import { type Arm, type Gate, shoulder } from './interlock.ts'
 import { type Course, coursePoint, courses, seamCuts, toe, trafficCuts } from './interlockDeck.ts'
+
+import { threshold } from './threshold'
 
 const under:V=[0,-1,0]
 
@@ -16,7 +18,7 @@ function coat(d:Yard,a:Arm,q:number,i:number) {
   if(i>3&&z>.079&&z<.246)return ochre
   if(i>2&&z>12.54&&z<12.74)return ash
   if(i>2&&z>7.116&&z<7.284&&i%2)return ash
-  if(d.mid&&[4.5,9.9].some(p=>Math.abs(Math.abs(p-z)-.867)<.237))return rubber
+  if(d.mid&&i>2&&[4.5,9.9].some(p=>Math.abs(Math.abs(p-z)-.867)<.237))return rubber
   return tar
 }
 
@@ -41,12 +43,14 @@ function edge(d:Yard,a:Arm,rows:Course[],s:number){
   }
 }
 
-export function paving(d:Yard,arm:Arm){
+export function paving(d:Yard,arm:Arm,gate:Gate){
   const rows=courses(arm),widths=trafficCuts(arm,d.mid)
   d.g.heatedFloor(()=>{
+    const flat=rows.length-2
+    threshold(d,gate,arm,rows[flat].reach)
     for(let j=1;j<widths.length;j++){
       const l=widths[j-1],r=widths[j]
-      for(let i=1;i<rows.length;i++){
+      for(let i=1;i<=flat;i++){
         const a=rows[i-1],b=rows[i]
         surface(d.g,coat(d,arm,(l+r)*.5,i),coursePoint(arm,a,l),coursePoint(arm,b,l),
           coursePoint(arm,b,r),coursePoint(arm,a,r),Y)

@@ -5,10 +5,11 @@ import type { Point } from '../mobility/court'
 import { blockPlan, type Block, type Landing } from '../mobility/doorways'
 import type { Railway } from '../mobility/metro'
 import type { Entrance } from '../mobility/interchanges'
+import { bridgeApproach, type BridgeStud } from './trailSpan'
 import type { TrailKind } from './trailMarks'
 
 export type Stud = {kind:TrailKind,x:number,z:number,dx:number,dz:number}
-export type Trail = {studs:Stud[],through:boolean,boarding:Entrance}
+export type Trail = {studs:Stud[],spans:BridgeStud[],through:boolean,boarding:Entrance}
 export type WalkTrace = {origin:string,points:Point[]}
 const sin=[0,1,0,-1],cos=[1,0,-1,0]
 const distance=([x,z]:Point,[a,b]:Point)=>Math.abs(a-x)+Math.abs(b-z)
@@ -24,7 +25,7 @@ export function dryWalk(w:Ward,p:Stud){
   if((u-x-a)/(u/28)+(v-z-b)/(v/17)<1)return false
   if(w[10]>=4&&w[10]<=7){
     if(z-b<way+(p.dz&&p.kind!=='gate'?.8:.163))return false
-    if(x+a>u-35&&z-b<9.76)return false
+    if(x+a>u-14.91&&z-b<9.76)return false
   }
   return true
 }
@@ -99,7 +100,7 @@ export function trailLayout(city:Capital,rail:Railway,i:number,seats:readonly Se
   const b=blockPlan(city,i,seats)
   const at=b.entry
   if(!at||at.room<0)return
-  const studs:Stud[]=[]
+  const studs:Stud[]=[],spans:BridgeStud[]=[]
   const put=(p:Stud)=>{
     // A route can lie exactly on the shared edge of two expanded
     // setbacks. Only install a stud in the entrance's connected room.
@@ -120,6 +121,11 @@ export function trailLayout(city:Capital,rail:Railway,i:number,seats:readonly Se
     if(!points)continue
     trace?.push({origin,points})
     markPath(b,points,put)
+    if(!origin.startsWith('walk/'))continue
+    const id=Number(origin.slice(5))
+    const link=rail.walks.links[i].find(r=>r.walk===id)
+    if(link&&rail.walks.toward[link.to]===i)
+      bridgeApproach(city,i,link,spans)
   }
-  return {studs,boarding,through:service.line==='P1'}
+  return {studs,spans,boarding,through:service.line==='P1'}
 }

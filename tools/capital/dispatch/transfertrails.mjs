@@ -14,7 +14,9 @@ const {entrance}=await library('transfers/index.ts')
 const {streetPlan}=await library('projectors/plan.ts')
 const {railway}=await library('mobility/metro.ts')
 const {blockPlan,relative}=await library('mobility/doorways.ts')
-const {acrossCourt}=await library('mobility/footsteps.ts')
+const {bridgeApproach}=await library('transfers/trailSpan.ts')
+const {fitSpan}=await library('../urban/viaducts/gussets.ts')
+const {acrossCourt,crossLink}=await library('mobility/footsteps.ts')
 const {portRail}=await library('mobility/portway.ts')
 const {shuttle}=await library('mobility/platform.ts')
 const {platforms}=await library('harbours/services/platform.ts')
@@ -124,6 +126,50 @@ function p1(city,theme){
  }
 }
 
+// Invert the surveyed triangles independently. Four corners must fall
+// on the walk, even if opposite sills have different orientations.
+function verifySpan(city,to,stud){
+ const {dx,dz,x,y,z,from,walk}=stud
+ const row=city.walks[walk],outward=new Float32Array(4)
+ const [a,,b,h,,j,width,mode]=row
+ for(const index of [from,to]){
+  const w=city.wards[index],p=relative(w,[a,y,b]),q=relative(w,[h,y,j])
+  const extra=([u,v])=>Math.abs(Math.max(Math.abs(u)-w[2],Math.abs(v)-w[3]))
+  const end=extra(p)>extra(q)
+  const [u,v]=end?q:p
+  const r=Math.abs(u)/w[2]>.99?Math.sign(u):0,t=Math.abs(v)/w[3]>.99?Math.sign(v):0
+  outward.set([r*w[6]+t*w[7],-r*w[7]+t*w[6]],end?2:0)
+ }
+ const first=new Float32Array(16),last=fitSpan(row,0,outward,first)
+ for(const sx of [-.221,.221])for(const sz of [-.297,.297]){
+  const px=x+sx*dz+sz*dx,pz=z-sx*dx+sz*dz
+  const supported=[first,last].some((f,i)=>{
+   if(!f)return false
+   const det=f[0]*f[10]-f[8]*f[2]
+   const u=((px-f[12])*f[10]-(pz-f[14])*f[8])/det
+   const v=((pz-f[14])*f[0]-(px-f[12])*f[2])/det
+   if(last&&(i?-1:1)*(u*50+v*width)>.004)return false
+   if(Math.abs(f[13]+f[9]*v-y)>.0002||Math.abs(v)>=50)return false
+   return mode===0?u>=7.415&&u<=8.607:mode===1&&Math.abs(u)<width-1.22
+  })
+  if(!supported)flag('unsupported bridge tile',stud,px,pz)
+ }
+}
+let trial=0
+for(const mode of [0,1,2])for(const angle of [0,.26,-.54])for(const to of [0,1]){
+ const w=(x,z,c,s)=>[x,z,75,44,0,0,c,s,0,1,6,0]
+ const c=Math.cos(angle),s=Math.sin(angle)
+ const city={wards:[w(-75,0,1,0),w(125+75*c,-75*s,c,s)],walks:[[0,0,0,125,0,0,mode?4.55:9.8,mode]]}
+ const q=[]
+ bridgeApproach(city,to,{walk:0,to:1-to},q)
+ if((mode===2)!==(q.length===0))flag('mode check',mode,to,angle,q)
+ for(const p of q){
+  if((to?1:-1)*p.dx<.5)flag('wrong direction',p)
+  verifySpan(city,to,p)
+  trial++
+ }
+}
+console.log('fitted level bridge trials',trial)
 for(const path of process.argv.slice(2)){
  const input=JSON.parse(readFileSync(path,'utf8'))
  const city=streetPlan(input.capital??input),role=city.gate[6],theme=climates[role]
@@ -141,7 +187,7 @@ for(const path of process.argv.slice(2)){
  if(process.env.FULL==='1')for(const q of rail.stops)add(q.ward)
  const output=[]
  const show=pedestrianTrail({part:key=>key,stand:(...a)=>output.push(a),visible:()=>true},city,theme)
- const info={path,theme,examined:sample.size,active:0,express:0,change:0,walks:0,entrances:0,gate:0,turn:0,along:0,visible:0,peak:0}
+ const info={path,theme,examined:sample.size,active:0,express:0,change:0,walks:0,entrances:0,gate:0,turn:0,along:0,visible:0,peak:0,bridges:0,footway:0,gallery:0}
  for(const i of sample){
   const w=city.wards[i],seats=furnish(w,city,kit),trace=[]
   const plan=trailLayout(city,rail,i,seats,trace)
@@ -176,6 +222,21 @@ for(const path of process.argv.slice(2)){
     if(Math.abs(x-seat.x)<u*.5+.299&&Math.abs(z-seat.z)<v*.5+.299)flag(theme,i,'fitting',p,seat.piece.id)
    }
   }
+  const legs=new Map()
+  for(const p of plan.spans){
+   const {walk,from,x,z,dx,dz}=p
+   if(!legs.has(walk)){
+    const v=city.wards[from],other=blockPlan(city,from,furnish(v,city,kit))
+    const link=rail.walks.links[from].find(r=>r.walk===walk&&r.to===i)
+    const leg=link&&crossLink(city,other,b,link)?.find(q=>q.mode==='bridge')
+    if(!leg)flag(theme,i,'missing bridge approach',walk)
+    legs.set(walk,leg?.path.map(([x,,z])=>[x,z])??[])
+    info.bridges++
+   }
+   if(!follows(legs.get(walk),x,z,dx,dz)||rail.walks.toward[from]!==i)flag(theme,i,'bridge mismatch',p)
+   info[city.walks[walk][7]===0?'footway':'gallery']++
+   verifySpan(city,i,p)
+  }
   const [ex,ey,ez]=boarding.at,eye={x:ex,y:ey+1.65,z:ez}
   output.length=0
   show(i,eye,seats)
@@ -187,7 +248,8 @@ for(const path of process.argv.slice(2)){
     if(Math.hypot(a-boarding.x,h-boarding.z)>.0001||key.endsWith('express')!==through)flag(theme,i,'route plate')
     tags++
    }else{
-    if(!studs.some(p=>key.endsWith(p.kind)&&Math.abs(p.x-a)+Math.abs(p.z-h)<.0001&&
+    const span=plan.spans.some(p=>Math.abs(x-p.x)+Math.abs(z-p.z)+Math.abs(c-p.dz)+Math.abs(s-p.dx)<.00001)
+    if(!span&&!studs.some(p=>key.endsWith(p.kind)&&Math.abs(p.x-a)+Math.abs(p.z-h)<.0001&&
       Math.abs(p.dx*w[6]+p.dz*w[7]-s)<.00001&&Math.abs(p.dz*w[6]-p.dx*w[7]-c)<.00001))
       flag(theme,i,'scene rotation',key,a,h)
     draws++

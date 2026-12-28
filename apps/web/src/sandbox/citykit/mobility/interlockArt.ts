@@ -86,7 +86,7 @@ function gantry(d:Yard,gate:Gate,a:Arm){
 export function apron(g:Works,theme:PortTheme,detail:number,gate:Gate){
   const d=yard(g,theme,detail)
   for(const arm of gate.arms){
-    paving(d,arm)
+    paving(d,arm,gate)
     gallery(d,arm)
     signals(d,gate,arm)
     gantry(d,gate,arm)
