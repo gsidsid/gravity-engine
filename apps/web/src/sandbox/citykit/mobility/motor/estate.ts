@@ -5,6 +5,7 @@ import { plate } from '../../../urban/fleet/bodyworkShell'
 import { type Frame, monocoque } from './monocoque'
 import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
+import { doorPress, returnWing } from './closures'
 import { signature } from './signature'
 import { black, bronze, casting, ceramic, cheek, duct, edge, hem, mirror, orange, panel, red, rubber, white } from './die'
 
@@ -60,11 +61,7 @@ function bow(b:Car) {
     }
   }
   for(const q of sides) {
-    casting(b,1,iron,[
-      [.358,.143,.578,.572,.049,q*.857],[.213,.149,.559,.536,.052,q*.874],
-      [.061,.112,.531,.34,.042,q*.837],
-    ])
-    if(mid) t.pipe(orange,[q*.897,.737,2.18],[q*.898,.737,2.301],.027,10)
+    returnWing(b,1,q)
   }
   casting(b,1,edge,[
     [.439,1.193,.246,.078,.026],[.263,1.412,.253,.075,.029],
@@ -110,14 +107,33 @@ function hatch(b:Car) {
     t.box(seal,[0,.766,-2.412],[.311,.023,.012])
     plate(b,label.identity,[0,.558,-2.414],.384,.083,.15,[-1,0,0])
   }
+  // Tailboard rolls down the lamp shoulders into a replaceable bridge
+  // between the latch and the lower edge of the backlight.
+  casting(b,-1,b.ink,[
+    [.279,1.481,.918,.169,.047],[.193,1.623,.911,.172,.054],
+    [.139,1.592,.906,.16,.046],[.067,1.448,.894,.126,.027],
+  ])
+  casting(b,-1,black,[
+    [.219,1.546,.868,.086,.021],[.054,1.423,.867,.048,.019],
+    [.039,1.39,.864,.027,.011],
+  ])
+  if(mid) {
+    // Hinged spoiler over the stopped wiper. The arc of the high lamp
+    // stays clear underneath the frame.
+    t.loft(b.ink,[
+      [-1.956,.611,.013,.009,0,1.624],[-1.886,.704,.033,.021,0,1.635],
+      [-1.697,.716,.056,.031,0,1.614],[-1.59,.644,.032,.019,0,1.639],
+    ],[0,0,0],[Z,X,Y])
+    t.box(iron,[0,1.608,-1.878],[1.285,.029,.111],.011)
+  }
   for(const q of sides) {
-    casting(b,-1,iron,[
-      [.39,.143,.651,.493,.061,q*.852],[.203,.137,.64,.481,.053,q*.865],
-      [.103,.097,.583,.281,.031,q*.825],
-    ])
+    returnWing(b,-1,q)
     hem(b,black,[[q*.811,.909,-2.189],[q*.794,1.009,-2.149],[q*.688,1.594,-1.816]],.114,.101)
     if(mid)t.beam(red,[q*.801,1.013,-2.199],[q*.709,1.458,-1.947],.034,.042,.009)
     if(!fine)continue
+    t.beam(steel,[q*.109,.868,-2.406],[q*.653,.869,-2.411],.012,.014)
+    t.pipe(black,[q*.685,.937,-2.319],[q*.685,.937,-2.393],.027,12)
+    t.pipe(edge,[q*.685,.937,-2.388],[q*.685,.937,-2.4],.015,6)
     t.box(edge,[q*.544,.428,-2.356],[.316,.034,.149],.014)
     for(let i=0;i<4;i++)t.box(rubber,[q*(.427+.074*i),.443,-2.372],[.043,.014,.076])
     t.pipe(steel,[q*.732,.362,-2.369],[q*.732,.362,-2.399],.041,12)
@@ -132,7 +148,10 @@ function module(b:Car) {
   for(const s of sides) {
     const x=s*.563
     for(const [z,y] of [[-1.423,1.714],[-.374,1.763],[.403,1.728]])
-      t.box(iron,[x,y,z],[.141,.156,.166],mid?.026:0)
+      t.loft(iron,[
+        [z-.119,.053,.026,.013,x,y-.042],[z-.057,.073,.076,.024,x,y],
+        [z+.052,.07,.073,.023,x,y],[z+.13,.05,.024,.014,x,y-.039],
+      ],[0,0,0],[Z,X,Y])
     t.loft(panel,[
       [-1.667,.048,.035,.019,x,1.728],[-1.439,.057,.057,.031,x,1.811],
       [.407,.057,.057,.031,x,1.811],[.588,.049,.027,.014,x,1.735],
@@ -145,7 +164,18 @@ function module(b:Car) {
     t.box(iron,[0,1.779,.524],[.791,.093,.146],.021)
     t.box(white,[0,1.781,.589],[.673,.039,.029],.009)
   }
-  if(fine) for(let i=0;i<6;i++)t.box(panel,[0,1.882,-.956+i*.171],[.596,.009,.063])
+  if(!fine)return
+  for(let i=0;i<6;i++)t.box(panel,[0,1.882,-.956+i*.171],[.596,.009,.063])
+  for(const s of sides) {
+    // Cargo rail lock jaws carry the transverse rack. The insulator
+    // boot and cross-screw remain visible even with the pack installed.
+    for(const z of [-1.278,.222]){
+      t.box(black,[s*.562,1.811,z],[.143,.147,.137],.023)
+      t.pipe(steel,[s*.622,1.819,z],[s*.65,1.819,z],.026,12)
+      t.pipe(iron,[s*.645,1.819,z],[s*.654,1.819,z],.012,6)
+    }
+    t.beam(black,[s*.613,1.819,-1.391],[s*.613,1.819,.378],.021,.018)
+  }
 }
 
 function flank(b:Car,s:number) {
@@ -156,20 +186,18 @@ function flank(b:Car,s:number) {
   cheek(b,s,.932,b.ink,[[-.915,.546],[-.834,.627],[.788,.627],[.861,.551],[.752,.485],[-.915,.485]],.116,.015)
   mirror(b,s,[s*.828,1.091,.887],.17)
   t.beam(iron,[s*.811,.892,.897],[s*.825,1.109,.888],.051,.061,.012)
-  for(const z of [-.872,-.149,.742])
-    t.beam(seal,[s*.929,.394,z],[s*.923,.784,z],.012,.014)
-  for(const z of [-.711,.062]){
-    t.box(black,[s*.922,.746,z],[.041,.061,.241],.012)
-    t.box(edge,[s*.94,.754,z],[.021,.027,.176],.007)
-  }
+  doorPress(b,estateFrame,s)
   // Tall folded rear quarter, with a replaceable radiating panel and
   // protected shouldered hatch. No false window in the cargo locker.
   cheek(b,s,.823,panel,[[-1.974,1.076],[-1.721,1.506],[-1.418,1.506],[-1.402,1.072]],.142,.014)
   if(fine) {
-    for(let j=0;j<4;j++){
-      const y=1.124+.083*j
-      t.beam(black,[s*.826,y,-1.866+.048*j],[s*.826,y,-1.462],.026,.033)
+    for(let j=0;j<5;j++){
+      const y=1.126+.072*j, z=-1.883+.042*j
+      cheek(b,s,.836,black,[[z,y],[z+.018,y+.029],[-1.462,y+.029],[-1.462,y]],.027,.005)
+      t.beam(edge,[s*.834,y+.024,z+.023],[s*.834,y+.024,-1.48],.009,.017)
     }
+    for(const z of [-1.711,-1.441]) for(const y of [1.103,1.479])
+      t.pipe(steel,[s*.806,y,z],[s*.833,y,z],.012,6)
     for(let j=0;j<9;j++)
       t.box(rubber,[s*.941,.257,-.787+.187*j],[.048,.037,.116])
     t.box(orange,[s*.939,.353,.756],[.021,.042,.139],.007)

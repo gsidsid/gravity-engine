@@ -5,6 +5,7 @@ import { plate } from '../../../urban/fleet/bodyworkShell'
 import { type Frame,monocoque } from './monocoque'
 import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
+import { returnWing } from './closures'
 import { signature } from './signature'
 import { black, casting, ceramic, cheek, cool, duct, edge, hem, obsidian, orange, panel, red, white } from './die'
 
@@ -55,10 +56,7 @@ function cab(b:Car) {
   }
   duct(b,1,[[-.662,.451],[-.531,.32],[.531,.32],[.662,.451],[.341,.559],[-.341,.559]],edge,4)
   for(const s of sides){
-    casting(b,1,b.accent,[
-      [.403,.263,.476,.314,.089,s*.86],[.216,.288,.436,.293,.089,s*.893],
-      [.057,.239,.387,.196,.069,s*.797],
-    ])
+    returnWing(b,1,s)
     if(mid){
       t.box(black,[s*.793,.403,2.829],[.192,.103,.062],.021)
       t.box(steel,[s*.795,.414,2.859],[.112,.036,.027],.008)
@@ -93,10 +91,7 @@ function returnBank(b:Car) {
   casting(b,-1,panel,[[.386,1.821,.371,.148,.049],[.082,1.881,.366,.113,.039]])
   for(const s of sides) {
     duct(b,-1,[[.386*s,.693],[.386*s,.543],[.444*s,.494],[.547*s,.694]],black,3,.099)
-    casting(b,-1,b.accent,[
-      [.375,.211,.578,.546,.073,s*.942],[.176,.181,.555,.522,.059,s*.956],
-      [.074,.101,.469,.194,.042,s*.901],
-    ])
+    returnWing(b,-1,s)
     const upright:V[]=[[s*.915,.878,-2.612],[s*.938,1.06,-2.529],[s*.816,2.124,-2.207]]
     hem(b,b.ink,upright,.127,.159)
     if(!mid)continue

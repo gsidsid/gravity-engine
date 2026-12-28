@@ -1,5 +1,5 @@
 import { type Car, sides, down, seal, iron, steel } from '../../../urban/fleet/schedule'
-import { type V, type Coating, Y, add, dot, unit } from '../../../vessel/geometry'
+import { type V, type Coating, Y, dot, unit, sub, cross } from '../../../vessel/geometry'
 import { sheet, mix, nrm, black, rubber, edge, panel } from './die'
 
 // Datum at a pressed body station. The outer line folds under the sill
@@ -23,15 +23,32 @@ export function rib(f: Frame,z: number) {
   return a.map((v,j)=>v+(c[j]-v)*k) as Rib
 }
 
-function shoulder(b:Car, s:number, a:Rib, c:Rib) {
-  const [z,,,x,y,w,h] = a, [v,,,u,p,t,k] = c
-  const q = (r:number,l:number,m:number)=>at(s,r,l,m)
-  const bevel = b.model===3 ? .037 : .021
-  const l = q(x,y,z), r = q(u,p,v)
-  const i = q(x-bevel,y+bevel,z), j = q(u-bevel,p+bevel,v)
-  const e = q(w,h,z), g = q(t,k,v)
-  sheet(b,b.ink,l,r,j,i,[s,1,0])
-  sheet(b,b.model===3?black:b.ink,i,j,g,e,Y)
+// Pressed shoulders change section at whole body stations, independently
+// of tyre tessellation. Share the longitudinal tangent along each fold.
+// Between the folds the 45-degree catchlight stays sharp.
+function shoulder(b:Car,f:Frame,s:number,a:Rib,c:Rib) {
+  const tram=b.model===3
+  const rail=([z,,,x,y,w,h]:Rib)=>{
+    const cut=Math.min(tram?.037:.021,(x-w)*.72)
+    return [at(s,x,y,z),at(s,x-cut,y+cut,z),at(s,w,h,z)]
+  }
+  const start=rail(a),end=rail(c)
+  const tangent=(z:number)=>{
+    const p=rail(rib(f,Math.max(f.ribs[0][0],z-.078)))
+    return rail(rib(f,z+.078)).map((v,j)=>sub(v,p[j]))
+  }
+  const u=tangent(a[0]),v=tangent(c[0])
+  for(let i=0;i<2;i++) {
+    const j=i+1, l=start[i],r=end[i],e=end[j],g=start[j]
+    const coat=tram && i===1?black:b.ink
+    const hint:V=[s,1,0]
+    const local=(d:V,h:V)=>{const n=unit(cross(d,h));return dot(n,hint)>0?n:[-n[0],-n[1],-n[2]] as V}
+    const l0=sub(g,l),r0=sub(e,r)
+    const ns=[local(l0,u[i]),local(r0,v[i]),local(r0,v[j]),local(l0,u[j])]
+    const n=nrm(l,r,e,hint),m=nrm(l,e,g,hint)
+    if(ns.every(p=>dot(n,p)>.74 && dot(m,p)>.74))b.t.face([l,r,e,g],coat,hint,ns)
+    else sheet(b,coat,l,r,e,g,hint)
+  }
 }
 
 // A wing is cut along true radial stations in the tyre plane. Normals
@@ -77,12 +94,22 @@ function wing(b: Car, f: Frame, s: number, z: number) {
       sheet(b,band[j],l[j],o[j],o[j+1],l[j+1],j===0||(fine&&j===1)?inward:ax)
     if(i>0&&i<=n) {
       const a=l.at(-1)!, c=o.at(-1)!, e=last.edge, g=next.edge
-      const n0=nrm(a,c,e,ax), n1=nrm(c,g,e,ax)
-      if(dot(n0,n1)>.82) {
-        const m=unit(add(n0,n1))
-        t.face([a,c,g,e],b.ink,ax,[n0,m,n1,m])
-      } else sheet(b,b.ink,a,c,g,e,ax)
-      shoulder(b,s,last.row,next.row)
+      const n0=nrm(a,c,g,ax), n1=nrm(a,g,e,ax)
+      const skin=(row:Rib,p:V)=>{
+        const d=(j:number)=>{
+          const [z,,,x,y]=rib(f,row[0]+j*.061)
+          return at(s,x,y,z)
+        }
+        const tangent=sub(d(1),d(-1))
+        const slope=sub(d(0),p)
+        const n=unit(cross(tangent,slope))
+        return dot(n,ax)<0?sub([0,0,0],n):n
+      }
+      const l0=skin(last.row,a),r0=skin(next.row,c)
+      if([l0,r0].every(v=>dot(v,n0)>.79 && dot(v,n1)>.79))
+        t.face([a,c,g,e],b.ink,ax,[l0,r0,r0,l0])
+      else sheet(b,b.ink,a,c,g,e,ax)
+      shoulder(b,f,s,last.row,next.row)
     }
     last=next
   }
@@ -114,7 +141,7 @@ function span(b:Car,f:Frame,s:number,lo:number,hi:number,first:boolean,last:bool
     sheet(b,iron,a,c,at(s,wall,c[1],c[2]),at(s,wall,a[1],a[2]),down)
     for(let k=0;k<paint.length;k++)
       sheet(b,paint[k],prev[k],next[k],next[k+1],prev[k+1],out)
-    shoulder(b,s,rails[i-1],row)
+    shoulder(b,f,s,rails[i-1],row)
     prev=next
   }
   if(!first&&!last)return

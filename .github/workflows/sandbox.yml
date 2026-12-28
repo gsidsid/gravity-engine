@@ -1,4 +1,4 @@
-name: Capital mainsworks study
+name: Capital chariot study
 on:
   workflow_dispatch:
 permissions:
@@ -56,45 +56,27 @@ jobs:
            tail -2 $i.txt
           done
           THEMES=$name HOMES=all STRICT=0 node tools/capital/dispatch/streetentries.mjs >entries.txt 2>&1;tail -3 entries.txt
-      - name: Tall
+      - name: Cars
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          SHEET=0
-          if [[ "$name" == alpine ]]; then SHEET=1; fi
-          SHEET=$SHEET STRICT=0 node tools/capital/dispatch/tenderfit.mjs "$name" >tenderfit.txt 2>&1;tail -2 tenderfit.txt
-          node tools/capital/dispatch/airberths.mjs "$name" >airberths.txt 2>&1;tail -3 airberths.txt
+          for i in fleetcheck roadpress;do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || echo review-$i;tail -2 $i.txt;done
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Roads
+      - name: Upload
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          for i in verges curves;do 
-            THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -11 $i.txt
-            tail -1 $i.txt
-          done
-      - name: AirGates
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          for i in gatehall airgates;do
-            STRICT=0 node tools/capital/dispatch/$i.mjs "$name" >$i.txt 2>&1 || tail -11 $i.txt
-            tail -1 $i.txt
-          done
+           THEMES=$name node tools/capital/dispatch/upload.mjs >upload.txt 2>&1;tail -1 upload.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: mainsworks-${{ matrix.mission }}
+          name: chariot-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

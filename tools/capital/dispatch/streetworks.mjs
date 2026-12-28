@@ -8,6 +8,7 @@ import {islands} from '../infrastructure/contact.mjs'
 const {inventory,furnish}=await library('../urban/fittings.ts')
 const {sub,dot,cross}=await library('../vessel/geometry.ts')
 const {streetPlan}=await library('projectors/plan.ts')
+const {interchanges}=await library('mobility/interchanges.ts')
 const {blockPlan}=await library('mobility/doorways.ts')
 const {setback,footprints}=await library('../urban/pavement/survey.ts')
 const {prepareWorks}=await library('../port/prepared.ts')
@@ -75,6 +76,8 @@ for(const theme of themes){
 
 for(const path of process.argv.slice(2)){
  const input=JSON.parse(readFileSync(path,'utf8')),city=streetPlan(input.capital??input)
+ // The live renderer surveys the interchange before placing fixtures.
+ interchanges(city)
  const [gx,gz,gy,,gc,gs,region]=city.gate,theme=['alpine','badlands','ice'][region]
  const kit=kits.get(theme)
  if(!kit)continue
@@ -108,7 +111,7 @@ for(const path of process.argv.slice(2)){
    }
    const plan=blockPlan(city,i,seats,1.36)
    for(const [a,d] of plan.doors)if(d.room<0||d.room!==plan.ground)fail(path+' route '+i,[a,d.room,plan.ground])
-   if(plan.entry&&plan.entry.room<0)fail(path+' lift',i)
+   if(plan.entry&&plan.entry.room<0)fail(path+' lift '+i,[plan.entry,x,z,seats.find(q=>q.piece.id==='metro street lift')])
    seen.set(p.id,(seen.get(p.id)??0)+1)
    placements++
    if(!path.endsWith('live.json'))continue

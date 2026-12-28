@@ -107,7 +107,7 @@ function guard(d:Yard,x:number,index:number) {
   box(d.dry?hazard:d.ice?d.alum:vinyl,x,1.159,z,2.729,.109,.124,.021)
   box(d.lip,x,.213,z,2.647,.212,.059)
   if(mid){
-    box(ink,x,.49,z,2.642,.083,.062)
+    box(ink,x,.49,z,2.612,.083,.062)
     if(index!==0)for(const j of ends)d.t.beam(weld,[x+.045*j,1.134,z],
       [x+1.164*j,.497,z],.051,.061)
     else box(d.service,x,.783,z,2.503,.54,.079,.012)

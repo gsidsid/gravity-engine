@@ -1,10 +1,11 @@
-import { type Car, sides, iron, steel, alloy, seal } from '../../../urban/fleet/schedule'
+import { type Car, sides, iron, steel } from '../../../urban/fleet/schedule'
 import { type V, Z, X, Y } from '../../../vessel/geometry'
 import { label } from '../../../port/legends'
 import { plate } from '../../../urban/fleet/bodyworkShell'
 import { type Frame, monocoque } from './monocoque'
 import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
+import { doorPress, returnWing } from './closures'
 import { signature } from './signature'
 import { black, casting, cheek, cool, duct, edge, hem, mirror, obsidian, orange, panel, white } from './die'
 
@@ -53,10 +54,7 @@ function nose(b:Car) {
   duct(b,1,[[-.561,.302],[-.483,.224],[.483,.224],[.561,.302],[.421,.468],[-.421,.468]],b.accent,5,.018)
   for(const s of sides) {
     duct(b,1,[[s*.535,.46],[s*.674,.268],[s*.81,.268],[s*.866,.324],[s*.866,.468],[s*.548,.485]],black,3,.056)
-    casting(b,1,b.ink,[
-      [.358,.164,.454,.319,.044,s*.837],[.185,.171,.424,.318,.051,s*.835],
-      [.061,.107,.377,.224,.037,s*.781],
-    ])
+    returnWing(b,1,s)
     if(mid) {
       t.beam(black,[s*.731,.272,2.404],[s*.912,.273,2.159],.052,.094,.009)
       t.beam(steel,[s*.483,.462,2.347],[s*.675,.257,2.361],.029,.034)
@@ -67,20 +65,46 @@ function nose(b:Car) {
     [.348,1.622,.249,.069,.023],[.163,1.743,.228,.054,.019],
     [.027,1.461,.218,.039,.015],
   ])
-  // Positive radius on the two raised inner folds of the bonnet.
+  // A one-piece bonnet drops into a continuous pinch weld. The centre
+  // pressing follows the wing rather than standing on the car like a
+  // second plate. Water sheds into a recessed cowl ahead of the wipers.
+  t.loft(iron,[
+    [1.173,.646,.032,.019,0,.806],[1.326,.692,.035,.021,0,.816],
+    [1.714,.653,.042,.023,0,.795],[2.013,.589,.041,.026,0,.758],
+    [2.172,.47,.031,.017,0,.753],[2.277,.341,.026,.019,0,.732],
+  ],[0,0,0],[Z,X,Y])
+  t.loft(b.ink,[
+    [1.247,.646,.021,.013,0,.837],[1.337,.674,.046,.027,0,.835],
+    [1.707,.634,.052,.033,0,.814],[2.007,.567,.047,.031,0,.78],
+    [2.183,.452,.032,.021,0,.766],[2.298,.314,.022,.016,0,.736],
+  ],[0,0,0],[Z,X,Y])
   for(const s of sides) {
     t.loft(b.ink,[
-      [1.087,.142,.028,.012,s*.476,.826],[1.293,.169,.047,.026,s*.495,.836],
-      [1.633,.152,.054,.031,s*.525,.826],[1.94,.126,.051,.028,s*.518,.785],
-      [2.254,.064,.027,.016,s*.459,.738],
+      [1.169,.021,.014,.009,s*.643,.828],[1.34,.087,.044,.026,s*.589,.854],
+      [1.676,.071,.043,.027,s*.567,.839],[1.989,.048,.037,.024,s*.507,.8],
+      [2.23,.019,.018,.012,s*.397,.754],
     ],[0,0,0],[Z,X,Y])
-    if(mid)hem(b,iron,[[s*.312,.846,1.241],[s*.371,.831,1.636],[s*.397,.789,1.922],[s*.389,.762,2.087]],.014,.012)
+    if(!mid)continue
+    // Washer jets and demister at the cowl share the drain channel.
+    t.box(black,[s*.298,.853,1.239],[.545,.042,.114],.012)
+    t.box(edge,[s*.316,.871,1.268],[.047,.024,.043],.008)
+    const x=s*.262
+    casting(b,1,black,[[.249,.048,.341,.201,.013,x],[.047,.028,.341,.207,.009,x]])
+    hem(b,iron,[[s*.442,.882,1.345],[s*.465,.867,1.701],[s*.426,.826,2.008],[s*.351,.796,2.176]],.009,.011)
     if(!fine)continue
-    for(let j=0;j<5;j++) {
-      const z=1.456+j*.067,y=.886-(j<3?j*.003:.009+(j-3)*.009)
-      t.beam(black,[s*.427,y,z],[s*.611,y-.002,z+.037],.023,.035,.004)
-      t.beam(edge,[s*.451,y+.009,z+.011],[s*.592,y+.008,z+.039],.01,.009)
+    t.pipe(black,[s*.316,.872,1.271],[s*.316,.884,1.254],.007,8)
+    for(let j=0;j<6;j++) {
+      const x=s*(.043+j*.081)
+      t.beam(panel,[x,.874,1.214],[x+.021*s,.875,1.28],.016,.021,.004)
     }
+    // Two heat exits at the base of each fold with turned-down lips.
+    for(let j=0;j<3;j++) {
+      const z=1.437+j*.071,y=.878-j*.003
+      t.beam(black,[s*.484,y,z],[s*.636,y+.004,z+.052],.029,.044,.004)
+      t.beam(edge,[s*.497,y+.014,z+.009],[s*.62,y+.017,z+.051],.009,.012)
+    }
+    t.beam(edge,[s*.052,.221,2.42],[s*.362,.218,2.418],.013,.014)
+    t.pipe(steel,[s*.522,.281,2.374],[s*.522,.281,2.407],.012,6)
   }
 }
 
@@ -100,10 +124,7 @@ function tail(b:Car) {
   }
   for(const s of sides) {
     duct(b,-1,[[.282*s,.473],[.323*s,.267],[.684*s,.267],[.814*s,.397],[.814*s,.49]],panel,3,.048)
-    casting(b,-1,b.ink,[
-      [.354,.133,.5,.414,.047,s*.834],[.176,.16,.496,.413,.051,s*.84],
-      [.072,.106,.403,.241,.031,s*.759],
-    ])
+    returnWing(b,-1,s)
   }
   casting(b,-1,black,[[.353,1.551,.279,.139,.051],[.137,1.426,.289,.097,.033]])
   if(fine)for(const x of [-.592,-.375,-.132,.132,.375,.592])
@@ -122,17 +143,10 @@ function doors(b:Car,s:number) {
     t.box(b.accent,[s*.922,.579,z],[.031,.116,.241],.013)
   }
   plate(b,label.transit,[s*.95,.58,-.553],.443,.096,.24,[0,0,-s])
+  doorPress(b,chariotFrame,s)
   mirror(b,s,[s*.747,.934,.934],.144)
   if(!fine)return
   for(let j=0;j<3;j++)t.beam(edge,[s*.931,.519+j*.041,-.945+j*.022],[s*.931,.524+j*.041,-.803+j*.015],.013,.014)
-  for(const z of [-.174,.842]) {
-    t.beam(seal,[s*.914,.398,z],[s*.911,.749,z+.027],.011,.014)
-    t.beam(seal,[s*.911,.749,z+.027],[s*.815,.833,z+.063],.011,.014)
-  }
-  for(const [z,y] of [[-.528,.748],[.079,.72]]) {
-    t.box(iron,[s*.911,y,z],[.044,.047,.189],.011)
-    t.box(alloy,[s*.933,y+.003,z],[.012,.023,.14],.004)
-  }
   t.beam(steel,[s*.931,.282,-.747],[s*.931,.282,.644],.014,.018)
 }
 
@@ -155,5 +169,11 @@ export function chariot(b:Car) {
   if(mid) {
     for(const s of sides)t.box(orange,[s*.233,1.457,-.263],[.031,.044,.134],.009)
     t.box(cool,[0,1.473,-.536],[.282,.028,.059],.007)
+    t.box(black,[0,1.487,-.201],[.458,.017,.113],.005)
+    if(b.fine)for(const s of sides) {
+      t.box(steel,[s*.121,1.429,-.329],[.046,.076,.271],.008)
+      t.box(black,[s*.092,1.456,-.158],[.009,.036,.014])
+      t.pipe(obsidian,[s*.185,1.454,-.165],[s*.185,1.454,-.145],.012,10)
+    }
   }
 }
