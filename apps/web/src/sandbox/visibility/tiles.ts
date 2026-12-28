@@ -10,7 +10,7 @@ export function coverage(mesh: Mesh, planes: readonly Plane[], corner: { x: bool
   // The shared position buffer measures cells (0..64), not world metres.
   // Use the same physical extents as the whole-mesh frustum test, including
   // morph and skirt heights, planetary curvature and the contact aperture.
-  corner.hidden = 0
+  if ('hidden' in corner) corner.hidden = 0
   const info = mesh.getBoundingInfo()
   if (!('terrainFloor' in info)) return 2
   const { minimumWorld: min, maximumWorld: max } = info.boundingBox
@@ -45,5 +45,5 @@ export function coverage(mesh: Mesh, planes: readonly Plane[], corner: { x: bool
       corner.z = n.z > 0
     }
   }
-  return submerged(mesh, info as GroundBounds, corner) ? -1 : reach
+  return submerged(mesh, info as GroundBounds, 'hidden' in corner ? corner : undefined) ? -1 : reach
 }
