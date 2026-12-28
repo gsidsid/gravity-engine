@@ -29,7 +29,9 @@ type Stage = ReturnType<typeof stage>
 function bell(b: Stage, hand: number) {
   const { g, n, point, turn, radius } = b
   if (!g.fine) {
-    turn(shoe,[[.49,.921],[.553,.957],[.623,.884],[.619,.802],[.569,.724]])
+    // Without rolled panel returns the thinner cowl has no inward-facing
+    // skin. A sprung outer land traps the edge of the upper cladding.
+    turn(shoe,[[.451,.895],[.518,.984],[.553,.957],[.623,.884],[.619,.802],[.569,.724]])
     turn(inlet,[[.569,.724],[.413,.664],[.216,.649]])
     return
   }
@@ -128,7 +130,10 @@ function spindle(b: Stage, hand: number) {
 // centre, vanes and lip break up the view of the thermal layer from below.
 function discharge(b: Stage, hand: number) {
   const {g,turn,xyz,radius}=b
-  turn(forged,[[-.36,.651],[-.534,.682],[-.606,.709],[-.631,.766],[-.612,.811],[-.56,.859]])
+  const lip:Course[]=[[-.36,.651],[-.534,.682],[-.606,.709],[-.631,.766],[-.612,.811]]
+  if(g.fine)lip.push([-.56,.859])
+  else lip.push([-.586,.893],[-.551,.931],[-.497,.913])
+  turn(forged,lip)
   turn(hot,[[-.406,.108],[-.406,.665]],g.fine?36:18)
   turn(liner,[[-.403,0],[-.493,.068],[-.509,.123],[-.43,.156],[-.37,.16]],g.fine?24:10)
   if(g.fine){

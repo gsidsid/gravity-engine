@@ -64,11 +64,11 @@ function shoulder(g: Airframe, skin: Surface, s: number) {
 }
 
 function access(g: Airframe, skin: Surface, s: number) {
+  if(!g.fine)return
   // Walk-on strip and a separate access hatch beside the crown aerial.
   // Leave the pressure canopy and the avionics air scoop unobstructed.
   const band:[number,number]=[.081*s,.128*s]
   g.tile(skin,[.964,2.139],band,{coat:ceramicCloth,lift:.112,gap:.009,edge:.016})
-  if(!g.fine)return
   const {pos,frame}=station(g,skin,1.545,.103*s,.136)
   const [n,right,up]=frame
   g.box(boot,pos,[.084,.71,.231],.017,frame)

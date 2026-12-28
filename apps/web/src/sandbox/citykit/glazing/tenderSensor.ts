@@ -86,11 +86,11 @@ function receiver(g: Airframe) {
   g.turn(boot,bearing,[[2.121,.722],[2.214,.808],[2.243,.802],[2.256,.537],[2.22,0]],
     g.fine?48:20,vertical)
   g.turn(cloth,bearing,[[2.201,.749],[2.249,.796],[2.615,.796],[2.686,.741]],steps,vertical,a,b)
-  g.box(forged,seat(.515,0,2.454),[.201,1.146,.493],.025,cockpit)
-  g.box(boot,seat(.608,0,2.446),[.047,1.056,.408],.016,cockpit)
+  g.box(forged,seat(.515,0,2.454),[.201,1.146,.493],g.fine?.025:0,cockpit)
+  g.box(boot,seat(.608,0,2.446),[.047,1.056,.408],g.fine?.016:0,cockpit)
   optics(g,-.239,2.45,.181,filter)
   optics(g,.099,2.489,.112,smoke)
-  g.box(forged,seat(.65,.347,2.501),[.079,.18,.207],.012,cockpit)
+  g.box(forged,seat(.65,.347,2.501),[.079,.18,.207],g.fine?.012:0,cockpit)
   g.box(glassSeal,seat(.686,.347,2.5),[.026,.149,.166],0,cockpit)
   for(const s of hands){
     const u=seat(.69,.347,2.502+s*.038)
@@ -99,7 +99,7 @@ function receiver(g: Airframe) {
   // Rain hood and lip on the lower sill.
   g.loft(cloth,[[.471,.587,.046,.017],[.726,.582,.049,.016],[.817,.537,.029,.013]],
     seat(0,0,2.676),cockpit)
-  g.box(eroded,seat(.613,0,2.235),[.184,1.027,.056],.015,cockpit)
+  g.box(eroded,seat(.613,0,2.235),[.184,1.027,.056],g.fine?.015:0,cockpit)
   if(!g.fine)return
   g.box(shoe,seat(.649,.164,2.315),[.052,.432,.097],.006,cockpit)
   stencil(g,seat(.675,.164,2.315),cockpit,'AZ 04',.327,.065,p.carbon)
@@ -153,8 +153,8 @@ function crown(g: Airframe) {
 function umbilical(g: Airframe) {
   // Sealed feed runs down the fixed side, ahead of the rotary union.
   const block:V=[-1.239,1.815,.075]
-  g.box(forged,block,[.312,.221,.529],.037)
-  g.box(boot,[-1.221,1.921,.075],[.305,.044,.478],.01)
+  g.box(forged,block,[.312,.221,.529],g.fine?.037:0)
+  g.box(boot,[-1.221,1.921,.075],[.305,.044,.478],g.fine?.01:0)
   for(const s of hands){
     const z=.075+s*.139
     g.pipe(p.zinc,[-1.443,1.859,z],[-1.368,1.859,z],.067,10)

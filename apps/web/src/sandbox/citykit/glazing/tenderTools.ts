@@ -20,9 +20,9 @@ export const boot: Coating = [0x151819, .709, .122]
 // The head is backed by a dark annulus. Its perimeter enters the panel,
 // and a smaller broached face ends flush with the shoulder.
 export function keeper(g: Airframe, at: V, r: number, axes: Axes = vertical) {
-  g.turn(boot, at, [[-.9*r, r], [.024*r, r], [.087*r, .796*r], [.087*r, .58*r]], 8, axes)
-  g.turn(p.zinc, at, [[-.28*r, .73*r], [.11*r, .73*r], [.19*r, .58*r], [.19*r, .285*r]], 6, axes)
-  g.turn(p.carbon, at, [[.188*r, .32*r], [.049*r, .292*r], [.049*r, 0]], 6, axes)
+  g.turn(boot, at, [[-.9*r, r], [.087*r, .865*r], [.087*r, .58*r]], 6, axes)
+  g.turn(p.zinc, at, [[-.28*r, .756*r], [.19*r, .646*r], [.19*r, .285*r]], 6, axes)
+  g.turn(p.carbon, at, [[.19*r, .285*r], [.049*r, .267*r], [.049*r, 0]], 6, axes)
 }
 
 /** Raised ink. right and up follow the printed panel as it turns. */
