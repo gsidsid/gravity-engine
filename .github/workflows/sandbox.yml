@@ -1,5 +1,5 @@
-name: Flight checks
-run-name: Measure wall time, input and CPU costs (${{ github.run_number }})
+name: Matched rendering bounds
+run-name: Separate terrain work, windows and tree cost at matched distances (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -8,17 +8,17 @@ permissions:
 env:
   GRAVITY_BROWSER: chrome
 jobs:
-  replay:
+  measure:
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
-        course: [forest,street,dune,city]
+        course: [forest,city,dune,street,canopy,scale-forest,scale-city,scale-dune]
     env:
-      LABEL: clock-${{ matrix.course }}
+      LABEL: scale-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -44,44 +44,89 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 52217707508
-          name: built-staged
-          path: built/staged
-      - name: Independent real-time and native camera controls
-        working-directory: apps/web
+          name: visual-inputs
+          path: apps/web
+      - name: Estimate fragment and vertex opportunities in priority passes
         shell: bash
+        working-directory: apps/web
         run: |
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
-          node --test scripts/flight-study/{wall-clock,gl-wait,ablate}.test.mjs
-          scene="$COURSE"
-          opt=()
-          if [ "$scene" = street ]; then scene=city; opt=(--lowStreet); fi
-          bad=0
-          for key in staged trial; do
-            dir="$GITHUB_WORKSPACE/built/$key"
-            echo "Wall $key"
-            node scripts/flight-study/wall-route.mjs "$dir" "$scene" "$out/$key" --channel chrome --settle --timeout 420000 "${opt[@]}" || bad=1
-          done
-          if [ "$COURSE" != street ]; then
-            for key in trial staged; do
-              dir="$GITHUB_WORKSPACE/built/$key"
-              echo "Native $key"
-              node scripts/flight-study/wall-route.mjs "$dir" "$scene" "$out/live-$key" --channel chrome --warm 24 --modes live --seconds 8 --timeout 420000 || bad=1
-            done
-          fi
+          node --test scripts/flight-study/{surface,canopy-pack,canopy-page,city-bound}.test.mjs
           dir="$GITHUB_WORKSPACE/built/trial"
-          for kind in real blank shadow; do
-            dst="$out/$kind"
-            flags=()
-            if [ "$kind" = blank ]; then flags=(--blank); fi
-            if [ "$kind" = shadow ]; then flags=(--shadow); fi
-            echo "CPU ownership $kind"
-            DEBUG=pw:browser node scripts/flight-study/profile.mjs "$dir" "$scene" "$dst" --channel chrome --settle --timeout 420 --plain --cpu --waits "${opt[@]}" "${flags[@]}" 2>"$RUNNER_TEMP/clock.log" || bad=1
-            grep -Ei "GPU process|CONTEXT_LOST|CommandBufferError|^Error:|^TypeError:" "$RUNNER_TEMP/clock.log" | tail -20 | cut -c1-390 > "$dst.log" || true
-            node scripts/flight-study/cpu-report.mjs "$dst" "$dir" || bad=1
-          done
+          bad=0
+          case "$COURSE" in
+            canopy)
+              for kind in pack stock toggle; do
+                case "$kind" in
+                  pack) flags=(--sample 4 --steps 16 --warm 24);;
+                  stock) flags=(--time --steps 120 --gpu --warm 30);;
+                  toggle) flags=(--time --steps 120 --gpu --warm 30 --paired);;
+                esac
+                node scripts/flight-study/canopy-study.mjs "$dir" "$out/$kind" --channel chrome --width 1280 --treatment "$kind" "${flags[@]}" || bad=1
+              done ;;
+            city|street)
+              extra=()
+              if [ "$COURSE" = street ]; then extra=(--lowStreet); fi
+              for kind in forward backward; do
+                if [ "$kind" = backward ]; then extra+=(--reverse); fi
+                node scripts/flight-study/city-bound.mjs "$dir" "$out/$kind" --channel chrome --modes timed,zoom --gpu --steps 60 --warm 18 --timeout 420 "${extra[@]}" || bad=1
+              done ;;
+            *)
+              scene="${COURSE#scale-}"
+              arms=full,flat,primary,cube,full,hash,noise,octaves,full,four,relief,flat-50,full
+              if [ "$scene" != "$COURSE" ]; then arms=full,full-85,full-67,full-50,full-33,full; fi
+              for kind in forward backward; do
+                flags=()
+                if [ "$kind" = backward ]; then flags=(--reverse); fi
+                node scripts/flight-study/ablate.mjs "$dir" "$scene" "$out/$kind" --surface --channel chrome --arms "$arms" --steps 60 --warm 18 --timeout 420 "${flags[@]}" || bad=1
+              done ;;
+          esac
           exit "$bad"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-${{ env.LABEL }}
+          path: reports
+          retention-days: 5
+          compression-level: 1
+          if-no-files-found: warn
+  screen:
+    if: github.ref == 'refs/heads/work/flight-362-fps'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        site: [city]
+        side: [base]
+    env:
+      LABEL: linux-${{ matrix.site }}-${{ matrix.side }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: |
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52217707508
+          name: built-base
+          path: built
+      - name: Record every output frame, independent of the FPS study
+        working-directory: apps/web
+        run: |
+          extra=
+          if [ "${{ matrix.site }}" = city ]; then extra=--lowStreet; fi
+          node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built" "${{ matrix.site }}" "$GITHUB_WORKSPACE/reports" --software --width 480 --warm 24 --steps 16 --rate 4 --modes pictures,zoomPictures --every 1 --plain --syncPhase --timeout 4080 $extra
       - if: always()
         uses: actions/upload-artifact@v7
         with:
