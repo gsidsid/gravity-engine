@@ -1,3 +1,5 @@
+import { runningTrack, queueGuide } from '../../citykit/kerbs/approachWear'
+import { median, reflectors } from '../../citykit/kerbs/median'
 import { walkingLanes } from '../../citykit/kerbs/walk'
 import { octagon, type Plan } from '../../frontage/inlay'
 import { Lines as Inlay } from './lines'
@@ -69,12 +71,7 @@ function approach(g: Works, p: Paint, dir: number, u: number, link: number, main
   for (const s of hands) {
     d.stroke([stop, s * 5.92], [length, s * 5.92], 0.3, p.seam, finish.drainage)
     d.stroke([stop, s * 5.57], [length, s * 5.57], 0.169, p.paint)
-    d.stroke([14.08, s * 0.133], [edge, s * 0.133], 0.134, p.trim)
-    // Used asphalt has a compacted wheelpath and a darker crown.
-    for (const offset of [-0.849, 0.849]) {
-      const z = s * (2.35 + offset)
-      d.stroke([stop, z], [length, z], 0.57, mix(p.asphalt, p.track, 0.32), course.polish)
-    }
+    runningTrack(d,p,length,s,true)
     if (through) {
       // Bridge centre stripes lie at 65..200 mm from the crown. The
       // lane opens to four lanes, meeting the matching bridge stripes.
@@ -85,6 +82,7 @@ function approach(g: Works, p: Paint, dir: number, u: number, link: number, main
     for (let x = s < 0 ? 22.9 : 34.4; x < length - 2.2; x += main ? 27.8 : 38.9)
       d.stroke([x, s * 5.92], [x + 1.438, s * 5.92], 0.131, x < 32 ? p.caution : p.lamp, finish.guide)
   }
+  median(d,p,edge,true)
   detector(d, p)
   if (length > 27) turn(d, p, 22.38, -1)
   if (through && length > 48) turn(d, p, length - 11.35, 1)
@@ -107,8 +105,10 @@ function approach(g: Works, p: Paint, dir: number, u: number, link: number, main
         i ? finish.paint : finish.signal,
       )
     }
+    if (count > 0) queueGuide(d,p,end)
     if (count > 0) d.stroke([end - 0.57, 0.29], [end - 0.57, 4.96], 0.28, p.paint)
   }
+  if(edge>=20.31)reflectors(g,d,p,dir)
   lay(g, d, dir, dir)
 }
 

@@ -1,3 +1,4 @@
+import { leadIn } from '../../citykit/kerbs/approachWear'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import type { Prototype, Streets } from '../batches'
@@ -29,6 +30,7 @@ export function avenues(streets: Streets, theme: PortTheme, city: Capital) {
     part('quarter ' + use, (g) => skyline(g, p, use, use === 4)),
   )
   const crossing = part('crossing', (g) => intersection(g, p))
+  const shortCrossing = part('short crossing', (g) => intersection(g, p, false))
   const lane = part('causeway', (g) => carriage(g, p))
   const lift = [0, 1].map((link) => part('doors ' + link, (g) => doors(g, p, link)))
   const mall = part('walk', (g) => promenade(g, p))
@@ -58,7 +60,9 @@ export function avenues(streets: Streets, theme: PortTheme, city: Capital) {
       cross = limits[2 * i + 1]
     const cutX = u / 28,
       cutZ = v / 17
-    streets.stand(crossing, x, y, z, c, s)
+    const full = u - Math.max(pocket(mask & 3), pocket((mask >> 2) & 3)) > leadIn
+    const start = full ? leadIn : stop
+    streets.stand(full ? crossing : shortCrossing, x, y, z, c, s)
     for (const hand of hands) {
       const along = c * hand,
         out = s * hand
@@ -77,7 +81,7 @@ export function avenues(streets: Streets, theme: PortTheme, city: Capital) {
           depth * 0.01,
         )
       }
-      put(lane, stop, 0, u - stop - length, 100)
+      put(lane, start, 0, u - start - length, 100)
       if (length) put(lift[end], u - length, 0, 100, 100)
       put(mall, 0, way, 100, v - way)
       for (const { side, cover, path, yard, rear, mitre } of kit) {

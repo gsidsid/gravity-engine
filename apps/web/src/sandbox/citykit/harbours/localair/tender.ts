@@ -1,10 +1,13 @@
 import { type Yard, ink, rib, sides, zinc } from '../../../urban/admiralty/works'
 import { metal } from '../../../port/metalwork'
-import { cast, intake, jamb, legend, pad, screw, slab, weld } from '../../fabric/armour'
-import { inland, returnWall } from '../reveal'
+import { cast, jamb, legend, pad, screw, slab, weld } from '../../fabric/armour'
+import { returnWall } from '../reveal'
 import { paint } from '../sill'
 import type { LocalPad } from './locations'
-import { legs, power } from './turbine'
+import { airframe } from './tenderStock'
+import { rangeTender } from './tenderRange'
+import { frostTender } from './tenderFrost'
+import { copperTender } from './tenderCopper'
 
 const graphite=metal.carbon(0x33383a)
 const brush=metal.satin(0x8f969a)
@@ -86,7 +89,7 @@ function boardingLift(d:Yard,p:LocalPad) {
   // at deck level. The side guides are outside the clear opening.
   slab(wall,[0,y+7.544,3.836,1.047,.116],-.092,.311,graphite,.057)
   wall.box(d.light,0,y+7.82,.311,2.871,.117,.087)
-  legend(wall,'LIFT',0,y+7.436,.326,2.126,.423,d.alum)
+  legend(wall,'LIFT',0,y+7.436,.326,2.126,.423,d.light)
 }
 
 // Both pedestrian paths turn behind the nozzles before crossing in to
@@ -134,31 +137,7 @@ function hatch(d:Yard,y:number) {
   }
 }
 
-// Vertical pressure windows sit between the door posts. Each inset
-// returns into the elastomer gasket, including the upper rain cap.
-function saloon(d:Yard,y:number) {
-  const {box,mid,fine}=d
-  hatch(d,y)
-  for(const s of sides){
-    box(d.service,s*7.379,y+7.734,.03,10.37,2.32,.33,.145)
-    for(let j=0;j<4;j++){
-      const a=s*(3.51+j*2.487)
-      slab(d,[a,y+7.713,2.281,1.941,.29],.12,.271,ink,.044)
-      slab(d,[a,y+7.692,1.99,1.611,.255],.22,.331,j===2 ? smoke : d.sheen,.047)
-      if(mid)jamb(d,[a,y+7.702,2.137,1.82,.272],.197,.204,.096,brush)
-      if(fine) {
-        box(nickel,a,y+7.341,.35,2.053,.055,.117)
-        for(const q of sides)screw(d,a+q*.818,y+8.54,.397,.041)
-      }
-    }
-    box(d.hull,s*7.619,y+9.181,.16,11.248,.429,.76,.094)
-    if(mid)for(let i=0;i<3;i++) {
-      const a=s*(4.13+i*3.47)
-      slab(d,[a,y+5.713,3.28,1.359,.22],-.086,.167,i===1?d.feature:d.service,.064)
-      if(fine)box(ink,a,y+5.71,.193,2.71,.117,.131)
-    }
-  }
-}
+// The broad heated front glazing belongs to the polar mail shuttle.
 
 function bridge(d:Yard,p:LocalPad){
   const {x,y,z}=p
@@ -194,7 +173,7 @@ function bridge(d:Yard,p:LocalPad){
   }
   slab(d,[x,y+4.183,6.33,1.841,.41],nose-.73,nose+.482,d.service,.23)
   box(ink,x,y+4.11,nose+.509,3.812,.673,.26)
-  legend(d,'AIR',x,y+4.12,nose+.652,2.07,.614,d.alum)
+  legend(d,'AIR',x,y+4.12,nose+.652,2.07,.614,d.fire)
   box(graphite,x,y+2.879,nose-1.239,6.48,1.279,3.218,.244)
   box(d.feature,x,y+2.797,nose+.351,4.026,.368,.29)
 }
@@ -206,6 +185,8 @@ function stores(d:Yard,p:LocalPad) {
     // Copper carries tooling cassettes in an external pressure rack.
     pad(d,x,z,10.38,22.32,y+10.218,y+10.893,.987,graphite,.141)
     for(const s of sides)for(let j=-1;j<=1;j++) {
+      // The aft filter drum occupies this slot on the platform side.
+      if(s<0&&j<0)continue
       const a=x+s*2.37,b=z+j*6.817
       box(j<0 ? d.hull : canvas,a,y+11.887,b,4.39,2.37,6.217,.371)
       // Recessed hoist plate, gasket and twin lifting dogs. The code
@@ -285,18 +266,16 @@ function stores(d:Yard,p:LocalPad) {
   }
 }
 
-export function tender(d:Yard,p:LocalPad) {
-  const {x,y,z}=p
-  const {box,mid,fine}=d
-  legs(d,p)
-  pad(d,x,z,10.17,30.21,y+2.433,y+3.913,1.81,graphite,.24)
-  pad(d,x,z,12.87,31.12,y+3.51,y+5.182,2.24,d.lip,.31)
-  pad(d,x,z,12.84,30.267,y+4.79,y+9.53,2.211,d.hull,.23)
-  pad(d,x,z,13.4,31.577,y+9.26,y+10.38,2.657,d.service,.27)
-  for(const s of [-1,1] as const)
-    saloon(returnWall(d,x+s*6.42,z,s),y)
-  bridge(d,p)
-  power(d,p)
+export function tender(yard:Yard,p:LocalPad) {
+  const d=airframe(yard),{x,y,z}=p
+  if(d.ice){
+    frostTender(d,p)
+    bridge(d,p)
+  }else if(d.dry)copperTender(d,p)
+  else rangeTender(d,p)
+  // The pressure seals, 4.39 m sill and accessibility equipment
+  // interchange between operators. Neither route passes under a fan.
+  for(const s of [-1,1] as const)hatch(returnWall(d,x+s*6.42,z,s),y)
   if(!d.ice)stores(d,p)
   d.g.heatedFloor(()=>{
     if(d.ice)stores(d,p)
@@ -304,14 +283,4 @@ export function tender(d:Yard,p:LocalPad) {
     boardingLift(d,p)
     approach(d,p)
   })
-  const rear=inland(d,x,z-14.82)
-  slab(rear,[0,y+6.61,10.756,6.318,.996],-.643,1.114,d.lip,.312)
-  intake(rear,0,y+7.62,1.116,7.811,2.71,6)
-  if(mid)for(const s of sides){
-    rear.box(ink,s*3.39,y+4.98,1.172,2.24,1.17,.38)
-    rear.box(hot,s*3.39,y+5.13,1.34,1.671,.331,.286)
-    if(fine)rear.box(weld,s*3.39,y+4.721,1.382,1.83,.147,.31)
-  }
-  box(ink,x,y+3.21,z-15.271,5.394,1.284,2.03,.32)
-  box(brush,x,y+3.227,z-16.25,3.177,.727,.284)
 }

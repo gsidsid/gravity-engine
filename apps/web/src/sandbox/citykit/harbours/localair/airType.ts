@@ -22,7 +22,7 @@ export function lettering(d:Yard,text:string,x:number,y:number,z:number,w:number
 
 // The estate lettering alphabet has no numerals. Give the actual radio
 // suffix and the metro line a single digit with the same cap height.
-function digit(d:Yard,n:number,x:number,y:number,z:number,h:number,m:Coating){
+export function digit(d:Yard,n:number,x:number,y:number,z:number,h:number,m:Coating){
   const bar=(u:number,v:number,w:number,k:number)=>
     d.box(m,x+u*h,y+v*h,z+.012,w*h,k*h,.09)
   if(n===1){

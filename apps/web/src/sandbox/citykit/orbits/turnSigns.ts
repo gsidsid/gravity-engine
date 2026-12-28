@@ -111,7 +111,10 @@ function cantilever(d:Yard,k:number) {
     for(const j of ends)box(oxide,3.094*k,8.331+j*1.349,-.494,6.513,.349,.582,.078)
     for(let i=0;i<4;i++){
       const y=i%2?9.675:6.987
-      t.beam(weld,[i*1.554*k,y,-.625],[(i+1)*1.554*k,16.662-y,-.625],.241,.26)
+      // The webs stop on opposite sides of each gusset. A shared
+      // corner would duplicate both flat faces of the steel channel.
+      const foot=y+(i%2?-.104:.104)
+      t.beam(weld,[(i*1.554+.136)*k,foot,-.625],[((i+1)*1.554-.136)*k,16.662-foot,-.625],.241,.26)
       if(mid)box(zinc,i*1.554*k,y,-.787,.459,.511,.121,.046)
     }
   }else if(d.ice){

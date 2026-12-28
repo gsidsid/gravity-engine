@@ -1,4 +1,4 @@
-name: Capital vigil study
+name: Capital rimlight study
 on:
   workflow_dispatch:
 permissions:
@@ -45,26 +45,20 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Roads
+      - name: Traffic
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           
-          for i in verges curves localarms;do 
-            THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -11 $i.txt
-            tail -1 $i.txt
-          done
-      - name: AirGates
+          for i in sillmarks curves;do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -10 $i.txt;tail -2 $i.txt;done
+      - name: Air
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           
-          for i in gatehall airgates;do
-            STRICT=0 node tools/capital/dispatch/$i.mjs "$name" >$i.txt 2>&1 || tail -11 $i.txt
-            tail -1 $i.txt
-          done
+          for i in tenderfit airberths gatehall airgates;do STRICT=0 node --max-old-space-size=4096 tools/capital/dispatch/$i.mjs "$name" >$i.txt 2>&1 || tail -10 $i.txt;tail -1 $i.txt;done
       - name: Web
         if: success() || failure()
         shell: bash
@@ -73,7 +67,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: vigil-${{ matrix.mission }}
+          name: rimlight-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            tender-*.json
