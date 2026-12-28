@@ -773,7 +773,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const prepared=!departure||rehearsed&&planetScene?.whole&&!landingPending(planetScene.ground)&&
     (!terrainStatus||terrainStatus.lensReady&&!terrainStatus.departureMissing)&&
     (!lumen||lumen.web.complete&&canvas.dataset.shadows==='ready')
-  const complete=!!(!trial&&!ready&&dockReady&&prepared&&planet.ready()&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
+  const complete=!!(!trial&&!ready&&dockReady&&prepared&&!radiance?.staging&&planet.ready()&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
   if(preparing?launch.submitted(complete):complete){
     delete canvas.dataset.launch
     canvas.dataset.state='ready'

@@ -36,13 +36,30 @@ export function createRadiance(scene:Scene,station:TransformNode,mode:'classic'|
  scene.metadata.gravityRadianceTarget='vessel'
  scene.metadata.gravityRadianceOrigin=seen
  const glimpse=new Vector4(),none=new Vector4()
+ // A single reflected target and the main four-output pass need separate
+ // Metal pipelines, even when the WebGL program already linked. Keep the
+ // first use of each terrain layout on a different launch fence.
+ let prepared=new WeakSet<ShaderMaterial>()
+ let staging=false
+ function nextMaterial(list:readonly {material:unknown}[]){
+   let first:ShaderMaterial|undefined
+   for(const {material} of list){
+     if(!(material instanceof ShaderMaterial)||material===first||prepared.has(material))continue
+     const defines=material.options.defines
+     if(!defines.includes('#define TILED')&&!defines.includes('#define CONTACT_GROUND'))continue
+     if(first)return first
+     first=material
+   }
+   // The last layout can draw as part of the real cube.
+   return undefined
+ }
  // Publish only after all six faces have the same viewpoint. Otherwise a
  // half-complete cube reaches even matte surfaces through the mip chain.
  let retry=false
  function observation(){
    const probe=new ReflectionProbe('Forward observation',size,scene,true,false,false)
    const rtt=probe.cubeTexture
-   const field={origin:probe.position,pending:false,instant:true}
+   const field={origin:probe.position,pending:false,instant:true,trial:undefined as ShaderMaterial|undefined}
    let finish: (()=>boolean)|undefined
    rtt.metadata={...rtt.metadata,observation:field}
    const light=(v:Vector4)=>{
@@ -86,6 +103,11 @@ export function createRadiance(scene:Scene,station:TransformNode,mode:'classic'|
      // Babylon also binds and unbinds for a readiness check. No pixels
      // were rendered then, even though the same callbacks run.
      if(!field.pending&&!scene._viewHistoryIsReadOnly){
+       if(field.trial){
+         prepared.add(field.trial)
+         return
+       }
+       staging=false
        cadence?.complete()
        scene.metadata.gravityRadiance=rtt
        seen.copyFrom(probe.position)
@@ -104,6 +126,9 @@ export function createRadiance(scene:Scene,station:TransformNode,mode:'classic'|
  }
  const restored=engine.onContextRestoredObservable.add(()=>{
    delete scene.metadata.gravityRadiance
+   prepared=new WeakSet()
+   a.field.trial=b.field.trial=undefined
+   staging=false
    lastView=''
    last=-Infinity
  })
@@ -114,7 +139,15 @@ export function createRadiance(scene:Scene,station:TransformNode,mode:'classic'|
  }
  function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3,clearance=0,safe=false){
    scene.metadata.gravityRadianceTarget=active?'vessel':'none'
-   if(!active){off();lastView='';last=-Infinity;return}
+   if(!active){off();staging=false;lastView='';last=-Infinity;return}
+   // The first reflected terrain can trigger a second cold Metal pipeline
+   // while the primary ground shader is still compiling. During covered
+   // assembly only, let the main camera go first.
+   const flags=engine.getRenderingCanvas()?.dataset
+   const preparing=flags?.launch==='preparing'
+   if(ground&&preparing&&flags.scenery==='loading'){
+     off();lastView='';last=-Infinity;return
+   }
    if(!warmed&&sky.isReady(true)){warmed=true;last=-Infinity;lastView=''}
    if(focus)now.copyFrom(focus)
    else now.setAll(0)
@@ -123,7 +156,7 @@ export function createRadiance(scene:Scene,station:TransformNode,mode:'classic'|
    // changes, but the world-space view and the active cube still agree.
    const changed=root!==ground
    const shared=changed&&root&&ground?.metadata?.inheritedTileRoot===root.uniqueId
-   const reset=retry||!warmed||!scene.metadata.gravityRadiance||lastView!==view||(changed&&!shared)||needsLandingCapture(ground)
+   const reset=retry||staging||!warmed||!scene.metadata.gravityRadiance||lastView!==view||(changed&&!shared)||needsLandingCapture(ground)
    retry=false
    const {jump:instant,period}=travel(time,now,clearance,reset)
    root=ground
@@ -153,11 +186,16 @@ export function createRadiance(scene:Scene,station:TransformNode,mode:'classic'|
    write.probe.position.copyFrom(focusAt)
    write.field.instant=action?action==='full':instant
    write.field.pending=false
-   write.probe.renderList=visible(ground,lumen)
+   const list=visible(ground,lumen)
+   const trial=write.field.trial=ground&&preparing?nextMaterial(list):undefined
+   if(trial)staging=true
+   // A trial can touch only the back cube. The following complete
+   // observation redraws all six faces before the launch cover lifts.
+   write.probe.renderList=trial?list.filter(m=>m.material===trial):list
    write.rtt.resetRefreshCounter()
    last=time
  }
- return {update,dispose(){
+ return {update,get staging(){return staging},dispose(){
    off()
    restored.remove()
    delete scene.metadata.gravityRadiance
