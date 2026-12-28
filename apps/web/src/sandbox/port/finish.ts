@@ -4,7 +4,7 @@ import type { Daylight } from '../urban/daylight'
 import { cityDefinitions, cityApply } from '../urban/daylight/shading'
 import { pipelineOf } from '../light/pipeline'
 import { substances } from '../light/substance'
-import { portDefinitions, portSurface, portVertex } from '../light/port'
+import { portDefinitions, portSurface, portVertex, portDepth } from '../light/port'
 import { beamBearing, beaconSites } from '../berths/operations'
 import airfields from '../berths/airfields.json' with { type:'json' }
 import { reliefs, transferShader } from './relief'
@@ -314,7 +314,7 @@ export class PortFinish extends MaterialPluginBase {
       material,
       kind === 'deck' ? 'PortDeck' : kind === 'street' ? 'PortStreet' : 'PortMetal',
       131,
-      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, CITY_OPAQUE:false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
+      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, CITY_OPAQUE:false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, INTERCITY_TRACK: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
       true,
       true,
     )
@@ -371,6 +371,10 @@ export class PortFinish extends MaterialPluginBase {
       PORT_FINISH: this.name === 'PortDeck' ? 1 : this.name === 'PortStreet' ? 2 : 3,
       PORT_STYLE: this.style,
       MOTOR_TRACTION: mesh.isVerticesDataPresent('motorPhase'),
+      // Hero and distant carriages are separate meshes with a common
+      // chart parent. Only Scene UBO programs supply the projection row.
+      INTERCITY_TRACK: mesh.parent?.metadata?.intercityTrack === true &&
+        _scene.getEngine().supportsUniformBuffers,
     })
   }
   override getSamplers(samplers: string[]) {
@@ -583,7 +587,7 @@ export class PortFinish extends MaterialPluginBase {
         siteP=position;
         siteN=normal;
       #endif
-      ` + (this.surfaces ? portVertex.end : ''),
+      ` + (this.surfaces ? portVertex.end : '\n#ifdef INTERCITY_TRACK\n' + portDepth + '\n#endif\n'),
       }
     const site = this.field?.site
     const regional = this.name !== 'PortMetal'

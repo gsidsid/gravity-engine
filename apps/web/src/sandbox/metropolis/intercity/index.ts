@@ -105,6 +105,9 @@ export function* raiseIntercity(
 ) {
   const root = new TransformNode('Intercity • passenger railway', scene)
   root.parent = parent
+  // Near cab, signalling deck and every lower detail level share the
+  // same depth convention, regardless of vehicle drive attributes.
+  root.metadata = { ...root.metadata, intercityTrack: true }
   const plan = 'guides' in lines ? lines : intercityPlan(lines, ground, clear)
   const flux = { time: 0, climate: region === 'ice' ? 1 : region === 'badlands' ? 2 : 0 }
   const atlas = facilities ? undefined : architecture(scene, flux)
