@@ -10,6 +10,9 @@ import { stemAxes } from './seats'
 import { diaphragm } from './warren'
 import { sections } from './traffic'
 import { visibility } from './visibility'
+import { radialGates } from '../mobility/interlock'
+import { notices } from './advance'
+import { turnSign } from './turnSigns'
 
 type Model=(g:Works,t:PortTheme,lod:number)=>void
 type Stock=(key:string,make:Model)=>(distance:number)=>Prototype
@@ -56,6 +59,17 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
   const seat=stock('orbital transfer shoe',shoe)
   const cross=stock('orbital diaphragm',diaphragm)
   const mast=stock('orbital shoulder',shoulder)
+  const gates=radialGates(city,loops)
+  const warnings=new Map<string,ReturnType<Stock>>()
+  const boards=loops.flatMap((route,i)=>notices(route,gates,i).map(n=>{
+    const {text,arrow}=n,key='approach '+text+' '+arrow
+    let model=warnings.get(key)
+    if(!model){
+      model=stock(key,(g,t,l)=>turnSign(g,t,l,{text,arrow}))
+      warnings.set(key,model)
+    }
+    return {notice:n,model}
+  }))
   function draw(eye:Eye) {
     // Streets has finished installing the permanent drawings by the
     // first survey. Keep the optical pass out of the chart/worker path.
@@ -91,6 +105,11 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
       streets.stand(cap(d),a,y,b,dx,-dz)
       if(post.web)streets.stand(cross(d),a,y,b,dx,-dz)
       if(hand)streets.stand(tall?knee(d):seat(d),a,y,b,Math.sign(hand)*dx,-Math.sign(hand)*dz)
+    }
+    for(const {notice:{x,y,z,dx,dz,text},model} of boards){
+      const sq=(eye.x-x)**2+(eye.y-y-5)**2+(eye.z-z)**2
+      if(sq>(text==='marker'?1150:2850)**2||!streets.visible(x,y+5,z,9))continue
+      streets.stand(model(Math.sqrt(sq)),x,y,z,dx,-dz)
     }
     for(const {lamps} of loops)for(const {x,y,z,dx,dz} of lamps){
       const range=Math.hypot(eye.x-x,eye.y-y-6,eye.z-z)

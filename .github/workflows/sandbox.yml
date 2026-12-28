@@ -1,4 +1,4 @@
-name: Capital cuttings study
+name: Capital curvature study
 on:
   workflow_dispatch:
 permissions:
@@ -45,12 +45,12 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Dark
+      - name: Bends
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/masts.mjs seatplan/live.json seatplan/alternate.json >masts.txt 2>&1;tail -3 masts.txt
+           THEMES=$name STRICT=0 node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json >curves.txt 2>&1;tail -1 curves.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -59,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: cuttings-${{ matrix.mission }}
+          name: curvature-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
