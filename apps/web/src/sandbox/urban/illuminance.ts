@@ -55,11 +55,16 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
       panels.add(p,a,dot>0?b:c,dot>0?c:b,rgb,(n[a+1]<-.52?16200:2150)*power)
     }
   }
+  // The haze pass reserves radii below 13 cm for point markers with no
+  // visible housing. A long, narrow diffuser can have a tiny equivalent
+  // area. Its core is already drawn on the panel, behind the light sample.
+  // Give such lights the extended-source fade without changing flux.
+  const panelFloor=.131
   const bright=panels.take()
   for(let i=0;i<bright.length;i+=EMBER){
     const power=bright[i+3]
     if(power<12)continue
-    const radius=bright[i+7],nx=bright[i+8],ny=bright[i+9],nz=bright[i+10]
+    const radius=Math.max(panelFloor,bright[i+7]),nx=bright[i+8],ny=bright[i+9],nz=bright[i+10]
     rows.push(bright[i]+nx*.074,bright[i+1]+ny*.074,bright[i+2]+nz*.074,
       14600*(1-Math.exp(-power/14600)),bright[i+4],bright[i+5],bright[i+6],radius,nx,ny,nz,0)
   }
@@ -67,7 +72,7 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
     const r=((color>>16&255)/255)**2.2,g=((color>>8&255)/255)**2.2,b=((color&255)/255)**2.2
     const norm=1/Math.max(.005,.2126*r+.7152*g+.0722*b)
     const power=Math.min(14800,candelaOf(size))
-    rows.push(...at,power*(mode<0?1:4),r*norm,g*norm,b*norm,.12,0,mode<0?-.91:0,0,Math.max(mode,0))
+    rows.push(...at,power*(mode<0?1:4),r*norm,g*norm,b*norm,mode<0?panelFloor:.12,0,mode<0?-.91:0,0,Math.max(mode,0))
   }
   appendSignLights(rows,mesh)
   return rows.length?Float32Array.from(rows):undefined
