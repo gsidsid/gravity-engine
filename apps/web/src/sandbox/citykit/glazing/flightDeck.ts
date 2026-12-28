@@ -45,17 +45,30 @@ void flightRow(inout FlightHit hit,vec3 eye,vec3 inv,float y,float z,vec3 r,int 
 void flightSaloon(inout FlightHit hit,vec3 p,vec3 inv) {
   flightPart(hit,p,inv,vec3(-.1,.21,0.),vec3(6.1,.07,2.27),1);
   flightPart(hit,p,inv,vec3(-.1,2.18,0.),vec3(6.1,.07,2.27),2);
+  // The moulded skin is at |Z|=2.25..2.53. Starting from a pane, only
+  // the opposite liner is solid. A wall on this side masks the entire car.
+  flightPart(hit,p,inv,vec3(-.1,1.16,p.z<0.?2.27:-2.27),vec3(6.07,.908,.008),5);
+  // Backrests rake back 9 cm over a metre. Transform the ray by the same
+  // shear so all seat parts share the same depth as the shell and aisle.
+  vec3 slope=vec3(1./inv.x+.09/inv.y,1./inv.y,1./inv.z);
+  vec3 seatInv=vec3((slope.x<0.?-1.:1.)/max(.00002,abs(slope.x)),inv.yz);
   for(int i=0;i<2;i++) {
     float side=i==0?1.:-1.;
     flightPart(hit,p,inv,vec3(-.1,1.92,side*1.53),vec3(5.94,.174,.564),3);
     flightPart(hit,p,inv,vec3(-.1,2.064,side*.625),vec3(5.77,.054,.068),4);
-    flightPart(hit,p,inv,vec3(-.1,1.16,side*2.30),vec3(6.07,.908,.008),5);
     flightPart(hit,p,inv,vec3(-.1+side*6.08,1.18,0.),vec3(.025,.93,2.32),6);
+    // Under-bin service strips and grab rails at the two entrances.
+    flightPart(hit,p,inv,vec3(-.1,1.738,side*1.07),vec3(5.71,.016,.036),14);
+    flightPart(hit,p,inv,vec3(-3.755,1.01,side*1.211),vec3(.021,.735,.021),15);
+    flightPart(hit,p,inv,vec3(1.905,1.01,side*1.211),vec3(.021,.735,.021),15);
+    flightRow(hit,p,inv,.837,side*1.999,vec3(.297,.045,.044),16);
     for(int j=0;j<2;j++) {
       float z=side*(j==0?.855:1.642);
-      flightRow(hit,p,inv,1.00,z,vec3(.091,.309,.336),7);
-      flightRow(hit,p,inv,1.415,z,vec3(.105,.118,.246),8);
-      flightRow(hit,p,inv,.645,z,vec3(.347,.073,.326),9);
+      vec3 bench=p-vec3(j==0?.096:0.,0.,0.);
+      vec3 back=bench+vec3(.09*(p.y-.71),0.,0.);
+      flightRow(hit,back,seatInv,1.005,z,vec3(.097,.305,.336),7);
+      flightRow(hit,back,seatInv,1.418,z,vec3(.11,.116,.241),8);
+      flightRow(hit,bench,inv,.645,z,vec3(.347,.073,.326),9);
     }
   }
 }
@@ -101,7 +114,8 @@ void flightLookout(inout FlightHit hit,vec3 eye,vec3 inv) {
 }
 
 float flightLine(float x,float h,float px) {
-  return 1.-smoothstep(max(h-px,0.),h+px,abs(x));
+  float f=max(px,1.e-5);
+  return max(0.,min(x+f,h)-max(x-f,-h))/(2.*f);
 }
 vec3 flightLining(FlightHit hit,float tag,float px,out vec3 lamp) {
   lamp=vec3(0.);
@@ -123,37 +137,71 @@ vec3 flightLining(FlightHit hit,float tag,float px,out vec3 lamp) {
     lamp=vec3(.28,.18,.078)*latch;
   } else if(hit.part==4) {
     finishColor=alloy;
-    lamp=tag>3.35&&tag<3.45?vec3(.83,.605,.358):signalLight*.51;
+    lamp=tag>3.35&&tag<3.45?vec3(.39,.284,.164):signalLight*.246;
   } else if(hit.part==5) {
-    float door=flightLine(q.x+.742,.085,px)+flightLine(q.x-.397,.083,px);
-    float window=flightLine(q.y,.412,a)*(1.-door);
-    finishColor=mix(vec3(.086,.096,.101),vec3(.019,.061,.09),window);
-    lamp=.093*vec3(.53,.8,1.)*window;
+    // Match the far sill, post pitch, doors and wider forward light to
+    // the ferry's cladding. Only the daylight slot has a cool reflection.
+    float x=q.x*6.07+6.,slot=x<10.35?fract(x/1.15):clamp((x-10.35)/1.65,0.,1.);
+    float door=max(flightLine(x-1.725,.56,px),flightLine(x-8.625,.56,px));
+    float frame=max(abs(q.y+.02)*2.19,abs(slot-.5)*2.42);
+    float window=(1.-smoothstep(.89-a,.96+a,frame))*(1.-door);
+    float reveal=flightLine(frame-.995,.062,a);
+    vec3 wall=mix(vec3(.077,.082,.079),vec3(.117,.101,.08),door);
+    finishColor=mix(wall,vec3(.028,.048,.056),window)*(1.-.71*reveal);
+    float sky=clamp(q.y+.5,.12,1.);
+    lamp=vec3(.021,.029,.036)*sky*window;
+    lamp+=vec3(.034,.022,.011)*flightLine(q.y+.61,.024,a)*(1.-door);
   } else if(hit.part==6) {
     float pocket=flightLine(uv.x,.255,a);
     finishColor=mix(vec3(.127,.139,.135),dark,pocket);
     lamp=signalLight*.262*flightLine(uv.y-.71,.039,a)*pocket;
   } else if(hit.part==7||hit.part==8||hit.part==9) {
     bool passenger=tag>3.35&&tag<3.45;
-    vec3 cloth=passenger?mix(vec3(.062,.109,.113),vec3(.128,.074,.047),step(.55,fract(serial*.61))):dark;
-    float welt=flightLine(edge-.131,.024,a)*fine;
-    float pads=flightLine(abs(uv.x)-.633,.14,a);
-    finishColor=mix(cloth,alloy,.23*pads+.49*welt);
-    if(hit.part==8)finishColor=mix(finishColor,passenger?vec3(.365,.337,.252):alloy,.75);
+    vec3 cloth=passenger?mix(vec3(.048,.102,.107),vec3(.117,.074,.047),step(.55,fract(serial*.61))):dark;
+    float piping=flightLine(edge-.124,.024,a)*fine;
+    float pads=flightLine(abs(uv.x)-.623,.147,a);
+    float rib=flightLine(fract(uv.y*3.15)-.5,.083,a*2.)*fine;
+    finishColor=mix(cloth,alloy,.24*pads+.54*piping)*(1.-.16*rib);
+    if(hit.part==8){
+      float cuff=1.-smoothstep(.48,.765,abs(q.z));
+      finishColor=mix(dark,passenger?vec3(.353,.318,.245):alloy,.3+.59*cuff)*(1.-.41*rim);
+      lamp=vec3(.087,.057,.031)*(passenger?1.:0.)*flightLine(q.y+.68,.075,a);
+    }
     if(hit.part==7) {
       float band=flightLine(abs(q.z)-.6,.114,a)*smoothstep(-.1,.7,q.y);
+      float tagPlate=flightLine(q.x,.54,a)*flightLine(q.y-.41,.115,a);
       finishColor=mix(finishColor,passenger?alloy:vec3(.204,.104,.032),band);
+      if(passenger) {
+        finishColor=mix(finishColor,dark,.71*tagPlate);
+        lamp=vec3(.072,.054,.028)*tagPlate*flightLine(q.x+.28,.104,a);
+      }
     }
+  } else if(hit.part==10) {
+    // Structural coaming. Three shadowed access hatches above the knee well.
+    float vamp=abs(fract(uv.x*1.5)-.5);
+    float hatch=flightLine(vamp,.412,a)*flightLine(uv.y,.61,a);
+    float bolts=flightLine(vamp-.308,.027,a)*flightLine(abs(uv.y)-.44,.046,a);
+    finishColor=mix(vec3(.073,.081,.076),dark,hatch)+alloy*bolts*fine;
   } else if(hit.part==11) {
     float screen=(1.-rim)*(1.-smoothstep(.0,.17,max(n.x,-n.y)));
     float scale=flightLine(fract(uv.y*3.6)-.5,.052,a)*fine;
     float mark=flightLine(uv.y-uv.x*.21,.058,a)+flightLine(abs(uv.x)-.762,.053,a);
-    lamp=signalLight*screen*(.081+.224*scale+.48*mark);
+    lamp=signalLight*screen*(.042+.126*scale+.245*mark);
     finishColor=mix(alloy,dark,screen);
   } else if(hit.part==12) {
-    finishColor=mix(vec3(.076,.089,.096),alloy,rim);
+    float vent=flightLine(abs(q.z)-.795,.105,a)*flightLine(q.x,.69,a);
+    float slat=flightLine(fract(q.x*7.)-.5,.182,6.*a)*fine;
+    finishColor=mix(vec3(.068,.077,.085),alloy,rim)*(1.-vent*(.39+.53*slat));
   } else if(hit.part==13) {
     finishColor=mix(dark,vec3(.29,.116,.034),step(.74,q.y));
+  } else if(hit.part==14) {
+    finishColor=alloy;
+    lamp=vec3(.168,.116,.061)*(.36+.64*flightLine(fract(q.x*4.9)-.5,.414,a*2.));
+  } else if(hit.part==15) {
+    finishColor=mix(vec3(.319,.186,.066),alloy,step(.88,abs(q.y)));
+  } else if(hit.part==16) {
+    float release=flightLine(q.x-.52,.18,a)*flightLine(q.y,.47,a);
+    finishColor=mix(dark,alloy,rim)+release*vec3(.173,.068,.033);
   }
   float face=.62+.34*n.y+.061*n.z;
   float reach=1./(1.+.13*hit.t);
@@ -172,7 +220,7 @@ export const flightDeck = String.raw`
     float detailed=1.-smoothstep(.049,.146,localPx);
     bool bus=kind>3.35&&kind<3.45;
     vec3 cabin=bus?vec3(.079,.085,.079):vec3(.044,.066,.072);
-    vec3 cabinLamp=bus?vec3(.038,.025,.013):vec3(.012,.023,.027);
+    vec3 cabinLamp=bus?vec3(.014,.011,.007):vec3(.008,.013,.015);
     if(detailed>0.) {
       FlightHit hit=FlightHit(22.,0,vec3(0.),vec3(0.));
       vec3 inv=(2.*step(vec3(0.),D)-1.)/max(vec3(.00002),abs(D));
@@ -182,28 +230,37 @@ export const flightDeck = String.raw`
       vec3 lit;
       vec3 lining=flightLining(hit,kind,localPx,lit);
       cabin=mix(cabin,lining,detailed);
-      cabinLamp=mix(cabinLamp,lit+.108*lining,detailed);
+      cabinLamp=mix(cabinLamp,lit+(bus?.169:.104)*lining,detailed);
     }
     vec2 pane=vec2(-finish.x-2.,finish.y);
     vec2 edge=min(pane,1.-pane);
-    float rim=min(edge.x,edge.y),f=min(.045,localPx*.75);
-    float sealed=finish.x< -1.5?1.-smoothstep(.017-f,.038+f,rim):0.;
-    // Return and local heater grid in the laminate. Strength falls to zero
-    // before the conductor spacing approaches the footprint of one pixel.
-    float close=1.-smoothstep(.004,.021,localPx);
-    float copper=flightLine(rim-.052,.003,f)*close;
-    float heat=bus?0.:close*flightLine(fract(pane.y*13.)-.5,.019,15.*f)*step(.053,rim);
+    vec2 footprint=fwidth(pane);
+    float rim=min(edge.x,edge.y);
+    float f=clamp(.52*max(footprint.x,footprint.y),.00025,.085);
+    float mapped=step(1.5,-finish.x);
+    float sealed=mapped*(1.-smoothstep(.009-f,.026+f,rim));
+    // Resolve the perimeter bus and laminated heater by their projected
+    // width. Lines that are smaller than one pixel lose energy smoothly.
+    float close=mapped*(1.-smoothstep(.012,.056,f));
+    float copper=flightLine(rim-.044,.003,f)*close;
+    float heat=bus?0.:close*flightLine(fract(pane.y*13.)-.5,.019,6.5*footprint.y)*smoothstep(.05,.06,rim);
     float film=cloudy(at.xz*1.7+at.y*.77+serial);
-    float wick=(1.-smoothstep(.032,.155,rim))*step(.5,-finish.x-1.);
+    float wick=(1.-smoothstep(.032,.155,rim))*mapped;
     float age=wear.y*(.32+.68*film)*(.21+.79*wick);
     float through=(1.-sealed)*(1.-.951*pow(1.-incidence,5.))*(1.-age*.23);
-    vec3 tint=vec3(.689,.828,.857);
-    vec3 stock=vec3(.006,.013,.017)+tint*cabin*through;
+    vec3 tint=bus?vec3(.856,.889,.827):vec3(.734,.824,.843);
+    vec3 stock=vec3(.005,.01,.013)+tint*cabin*through;
     stock=mix(stock,vec3(.012,.015,.017),sealed);
-    stock=mix(stock,vec3(.226,.112,.043),.74*copper+.116*heat);
-    float rough=mix(.056+.115*age,.426,sealed);
+    stock=mix(stock,vec3(.214,.103,.041),.68*copper+.081*heat);
+    // Grow the GGX lobe by normal variance across this pixel, including
+    // the compound corners and grazing angles over the pressure seal.
+    vec3 nx=dFdx(N),ny=dFdy(N);
+    float variance=.25*(dot(nx,nx)+dot(ny,ny));
+    float rough=mix((bus?.152:.115)+.132*age,.421,sealed);
+    float a2=rough*rough;
+    rough=sqrt(sqrt(min(1.,a2*a2+min(.135,variance))));
     gl_FragColor=vec4(pack(cabinLamp*tint*through),0.);
-    lumenSurface(N,stock,rough,0.,1.,mix(1.,.62,sealed),sealed>.77?1.:2.,body);
+    lumenSurface(N,stock,rough,0.,mix(.38,1.,sealed),mix(.887,.58,sealed),sealed>.77?1.:2.,body);
     return;
   }
 `

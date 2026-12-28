@@ -40,7 +40,8 @@ export function winter(q:Seat):V {
   }
   if(end<0){
     for(const x of exchange) {
-      pier(rib,x,55.31,y+2.19,k+.44,3.57,3.92,.142)
+      // Sink 50 mm into the upper bearing face, clear of its underside.
+      pier(rib,x,55.31,y+2.42,k+.44,3.57,3.92,.142)
       for(const b of both)tube(lip,[x+b*.736,y+2.29,57.27],[x+b*.736,k+.38,57.27],.507)
       for(let i=0;i<(mid?11:6);i++){
         const a=y+4.14+i*(mid?3.14:6.28)
