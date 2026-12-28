@@ -143,8 +143,8 @@ function portico(d:Yard,p:Order) {
     for(const k of sides){
       const q=tray+k*2.672
       box(bronze,q,h-.047,2.241,.101,.078,.984)
-      box(green,q,h-.062,2.741,.173,.161,.157)
-      if(fine)screw(d,q,h-.079,2.819,.023)
+      box(green,q,h-.087,2.741,.173,.161,.157)
+      if(fine)screw(d,q,h-.104,2.819,.023)
     }
   }else{
     pad(d,centre,.5*lip-.116,size,lip+.324,h-.15,h+.071,.142,slate,.033)

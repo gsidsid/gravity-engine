@@ -1,3 +1,4 @@
+import { transfer } from '../citykit/letterpress/transfer'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -216,14 +217,8 @@ function marks(slot: number, c: CanvasRenderingContext2D) {
     c.fill()
   }
   c.fillStyle = slot === tile.company ? '#ecdcc0' : '#272826'
-  c.font = '900 49px Arial,sans-serif'
-  c.scale(1, 2.64)
-  c.fillText(
-    slot === tile.terminal ? 'COPPER   •   17' : slot === tile.company ? 'SUNFORGE' : 'D 17',
-    61,
-    66,
-    179,
-  )
+  transfer(c, slot === tile.terminal ? 'COPPER  17' : slot === tile.company ? 'SUNFORGE' : 'D 17',
+    61, 174, 179, 96)
   c.restore()
 }
 
@@ -340,9 +335,7 @@ function* pavement() {
   }
   function letter(word: string, x: number, z: number, size: number, tint = '#d4cbb5') {
     c.fillStyle = tint
-    c.font = '900 ' + size + 'px Arial,sans-serif'
-    c.textAlign = 'center'
-    c.fillText(word, x, z)
+    transfer(c, word, x, z, word.length * .607 * size, size * .8, 'centre')
   }
   // Set large works into the yard by their actual loading and heat
   // clearances. The drive-through solar fields are unsealed gravel.

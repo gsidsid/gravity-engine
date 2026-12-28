@@ -46,6 +46,9 @@ export function fifthSupports(b:Car) {
     formedTube(t,amber,[[-.883,1.233,z+.207],[-.979,1.233,z+.207],
       [-.979,1.225,z+.345],[-.894,1.225,z+.345]],.021,.029,9)
     t.pipe(steel,[-.902,1.225,z+.345],[-.495,1.225,z+.345],.018,9)
+    // Swaged sleeves close both open ends of the bent release handle.
+    t.pipe(grit,[-.869,1.233,z+.207],[-.91,1.233,z+.207],.028,12,.024)
+    t.pipe(grit,[-.879,1.225,z+.345],[-.918,1.225,z+.345],.027,12,.024)
     t.box(iron,[-.637,1.169,z+.314],[.101,.127,.114],.011)
     if(fine)for(let j=0;j<6;j++){
       const v=-.833+j*.029

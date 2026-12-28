@@ -1,3 +1,4 @@
+import { transfer } from '../citykit/letterpress/transfer'
 import { webOf } from '../light/web'
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import { pipelineOf } from '../light/pipeline'
@@ -119,11 +120,7 @@ function* paint() {
     ctx.save()
     ctx.translate(x, z)
     ctx.fillStyle = color
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.font = '900 96px Arial, sans-serif'
-    ctx.scale(w / ctx.measureText(text).width, h / 69)
-    ctx.fillText(text, 0, 0)
+    transfer(ctx, text, 0, 0, w, h, 'middle')
     ctx.restore()
   }
   function stain(x: number, z: number, r: number, color: string) {

@@ -43,7 +43,10 @@ function measure(standard: Standard, words: string, bold: boolean) {
   let x = 0, left = Infinity, right = -Infinity, lower = 0, upper = cap, last = ''
   // Leave a little extra air for bloom and distant, oblique reading.
   const space = bold ? 53 : 40
-  const text = words.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const reading = words.toUpperCase()
+  const title = standard === 'flight' && words === 'bar' ? words :
+    standard === 'flight' && words.endsWith(' MPa') ? reading.slice(0,-1)+'a' : reading
+  const text = title.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[‐‑–—]/g, '-').replace(/[·•]/g, '.').replace(/[‘’]/g, "'").trim()
   for (const ch of text) {
     const form = forms[ch] ?? forms['?']

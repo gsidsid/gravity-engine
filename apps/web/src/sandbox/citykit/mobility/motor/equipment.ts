@@ -68,7 +68,7 @@ export function shuttleTrack(b:Car) {
     t.box(seal,[at(1.052),2.352,0],[.035,.044,3.175],.009)
     t.box(steel,[at(1.062),2.373,0],[.026,.014,3.118],.004)
     // A centre bulb seal separates the two sliding glass cassettes.
-    t.beam(black,[at(1.042),.909,0],[at(.959),2.225,0],.069,.055,.011)
+    t.beam(black,[at(1.042),.909,0],[at(.959),2.225,0],.061,.055,.011)
     for (const q of sides) {
       const end=1.576*q
       t.box(black,[at(1.032),2.322,end],[.117,.118,.117],.022)
@@ -111,7 +111,7 @@ export function estateRig(b:Car) {
         [1.652,.04,.055,.012,at(.728),z],
         [1.686,.055,.083,.021,at(.718),z],
         [1.742,.063,.067,.018,at(.692),z],
-        [1.769,.064,.053,.015,at(.689),z],
+        [1.761,.064,.053,.015,at(.689),z],
       ],[0,0,0],[Y,X,Z])
       t.beam(steel,[at(.772),1.673,z],[at(.69),1.773,z],.047,.074,.009)
       if(fine) {

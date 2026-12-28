@@ -11,6 +11,8 @@ const { appendSignLights, clients }=await library('companies/spectrum.ts')
 const { exhibit,switchPlate }=await library('companies/transmission.ts')
 const { prepareWorks }=await library('../port/prepared.ts')
 const { posterWidth,posterHeight,campaignRows }=await library('companies/aperture.ts')
+const { posters }=await library('products/survey.ts')
+const { panelDepth }=await library('products/housing.ts')
 const { screenFragment }=await library('../urban/media/screens.ts')
 const { monumentVertex,monumentFragment,monumentLineVertex,monumentLineFragment }=await library('../urban/media/monuments.ts')
 const { EMBER }=await library('../light/embers.ts')
@@ -66,7 +68,11 @@ for(let row=0;row<campaignRows;row++){
 const modules=new Map()
 modules.set('/citykit/companies/aperture',
   `export const posterWidth=${posterWidth},posterHeight=${posterHeight},campaignRows=${campaignRows}`)
-for(const key of ['urban/media/press',...['cycles','spectrum','phosphor','houses','illustrations','caps',
+modules.set('/light/pipeline','export const pipelineOf=scene=>scene')
+modules.set('/light/embers','export const EMBER='+EMBER)
+modules.set('/citykit/products/survey','export const posters='+JSON.stringify(posters))
+modules.set('/citykit/products/housing','export const panelDepth='+panelDepth)
+for(const key of ['urban/media/press','urban/media/screens',...['cycles','spectrum','phosphor','houses','illustrations','caps','afterglow','transmission',
   'serif','layout','wordmarks'].map(k=>'citykit/companies/'+k)]){
   modules.set('/'+key,stripTypeScriptTypes(readFileSync(new URL(key+'.ts',root),'utf8')))
 }
@@ -87,6 +93,60 @@ try{
     let phase
     do{phase=plates.next()}while(!phase.done)
     const {width,height,data}=phase.value
+    // Integrate both actual atlas plates with the production finite-area
+    // source. Only the scene's local-light set is provided by this fixture.
+    const {afterglow}=await import('/citykit/companies/afterglow')
+    const {EMBER}=await import('/light/embers')
+    const {display}=await import('/urban/media/screens')
+    const {exhibit,switchPlate}=await import('/citykit/companies/transmission')
+    const scene={haze:{local:new Set()}}
+    const root={getScene:()=>scene,onDisposeObservable:{addOnce(){}},
+      computeWorldMatrix:()=>({m:[.6,0,.8,0,0,1,0,0,-.8,0,.6,0,140,0,20,1]})}
+    let clear=0,low=Infinity,high=0
+    const eye={x:0,z:0,y:120}
+    const media=({p:[],spec:[],index:[],uv:[],axis:[]})
+    for(let row=0;row<12;row++){
+      const angle=(row+1)*2.39996
+      const phase=(row+.039)/12
+      display(media,{phase,scale:0,row,lot:[43*row,34,127,141,88,517,Math.cos(angle),Math.sin(angle),row%2?49:5]},true)
+    }
+    const sites=['serevin','tenrib','vaulsh'].map((id,i)=>({id,x:i*600,y:110,z:0,height:485,width:289}))
+    const glow=afterglow(root,media,sites,phase.value,theme)
+    const source=[...scene.haze.local][0]
+    if(!glow||!source)throw Error('Missing commercial area lights')
+    const frames=[]
+    for(const t of [0,.337,2.56,5.37,8.475,12.1,16.08,19.38]){
+      glow.update(eye,1,t,1/1.7e6)
+      const {count,data}=source
+      if(count<=15)throw Error('Missing metered displays')
+      const frame=[]
+      for(let i=0;i<count;i++){
+        const k=i*EMBER
+        const [x,y,z,p,r,g,b,size,u,v,w]=data.subarray(k,k+11)
+        if(!Number.isFinite(x+y+z+p+r+g+b+size+u+v+w)||p<=0||size<=0)throw Error('Non-finite lamp')
+        if(Math.abs(.2126*r+.7152*g+.0722*b-1)>.00005)throw Error('Energy lost through colour change')
+        if(i>=15&&Math.abs(Math.hypot(u,v,w)-1)>.00005)throw Error('Lost display normal')
+        frame.push(p);low=Math.min(low,p);high=Math.max(high,p)
+      }
+      frames.push(frame)
+    }
+    if(frames.some(q=>q.length!==frames[0].length))throw Error('Light added mid-cycle')
+    for(let i=0;i<frames[0].length;i++){
+      const p=frames.map(q=>q[i])
+      if(Math.max(...p)/Math.min(...p)>1.003)clear++
+    }
+    if(clear<.7*frames[0].length)throw Error('Unaffected light field '+clear+'/'+frames[0].length)
+    const input=source.data
+    glow.update(eye,1,0,0)
+    const centreY=source.data[1]
+    glow.update(eye,1,0,1/1.7e6)
+    if(Math.abs(centreY-source.data[1]-(140*140+20*20)/1.7e6)>.0001)throw Error('Uncorrected source elevation')
+    if(input!==source.data||switchPlate(1,0,0)!==0||exhibit(2,0)!==0)throw Error('Unstable light path')
+    glow.update({x:9800,z:9800,y:600},1,0)
+    if(source.count)throw Error('Out-of-range lamps active')
+    glow.dispose()
+    if(scene.haze.local.size)throw Error('Disposed lamps active')
+    const meter={clear,total:frames[0].length,low,high}
     const make=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c}
     const canvas=make(560,944)
     const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:true})
@@ -157,9 +217,10 @@ try{
       }
       report.push([mean(front),mean(alt),mean(front,alt),mean(front,move),mean(vertical,portrait),mean(neon,strip)])
     }
-    return {report,image:page.toDataURL('image/jpeg',.94).split(',')[1]}
+    return {meter,report,image:page.toDataURL('image/jpeg',.94).split(',')[1]}
   },{ad:screenFragment,films:[[monumentVertex,monumentFragment],[monumentLineVertex,monumentLineFragment]],theme:process.env.THEME??'alpine'})
   if(process.argv[2])writeFileSync(process.argv[2],Buffer.from(result.image,'base64'))
+  console.log('Measured finite lamps',result.meter)
   console.log('mean RGB, A, B, A to B, motion while reading, transit change, fascia change')
   for(const [row,metrics] of result.report.entries())console.log(row,metrics.map(x=>+x.toFixed(3)))
   for(const [row,[a,b,change,motion,portrait,neon]] of result.report.entries()){

@@ -1,3 +1,4 @@
+import { transfer } from '../citykit/letterpress/transfer'
 import { polarFloor } from './workFloor'
 import { webOf } from '../light/web'
 import { InkPaint, Marking } from '../light/marks'
@@ -216,17 +217,14 @@ export const frostFinish: Site = {
     ctx.fillRect(138, 19, 94, 8)
     const letter = (text: string, x: number, y: number, w: number, h: number) => {
       ctx.save()
-      ctx.translate(x, y)
-      ctx.font = '800 100px Helvetica Neue,Arial,sans-serif'
-      ctx.scale(w / ctx.measureText(text).width, h / 73)
-      ctx.fillText(text, 0, 0)
+      transfer(ctx, text, x, y, w, h)
       ctx.restore()
     }
     if (slot === tile.number) {
       letter('72', 19, 178, 208, 131)
-      letter('N   O   R   T   H', 19, 222, 184, 19)
+      letter('NORTH', 19, 222, 184, 19)
     } else {
-      letter('F R O S T', 11, 150, 225, 87)
+      letter('FROST', 11, 150, 225, 87)
       ctx.fillStyle = '#e4aa68'
       letter(slot === tile.terminal ? 'POLAR TERMINAL' : 'INDUCTION DIVISION', 11, 203, 218, 22)
     }
@@ -262,12 +260,8 @@ function* markings() {
   }
   const stencil = (txt: string, x: number, z: number, w: number, h: number, col = white) => {
     ctx.save()
-    ctx.textAlign = 'center'
     ctx.fillStyle = col
-    ctx.translate(x, z)
-    ctx.font = '900 100px Arial,sans-serif'
-    ctx.scale(w / ctx.measureText(txt).width, h / 72)
-    ctx.fillText(txt, 0, 0)
+    transfer(ctx, txt, x, z, w, h, 'centre')
     ctx.restore()
   }
   const stain = (x: number, z: number, r: number) => {
@@ -418,9 +412,9 @@ function* markings() {
         for (let j = 0; j < 5; j++) rect(-0.721, s * (65 + j * 20.75), 1.45, s * 12.16, white)
         stencil('72', s * 67, 4, 11.2, 8)
       }
-      stencil('F R O S T', 0, -10.21, 24.8, 3.34)
+      stencil('FROST', 0, -10.21, 24.8, 3.34)
       stencil('72', -0.95, 6.82, 20.83, 14.321)
-      stencil('V T O L', 0, 13.87, 17.78, 3.27, '#dc8c54')
+      stencil('VTOL', 0, 13.87, 17.78, 3.27, '#dc8c54')
     } else {
       const s = z < 0 ? -1 : 1
       ctx.save()
