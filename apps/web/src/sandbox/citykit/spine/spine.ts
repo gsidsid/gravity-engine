@@ -1,7 +1,7 @@
 import { dot, sub, type Coating, type V } from '../../vessel/geometry'
 import { type Yard, up, down, mix, distance } from '../../urban/admiralty/works'
 import { type Program, type Rise, plan, courses, transfer } from './plan'
-import { bay } from './bays'
+import { bay, type Bay } from './bays'
 import { gallery } from './gallery'
 import { intake } from './intake'
 import { caisson, castStock } from './caisson'
@@ -11,7 +11,7 @@ import { plating, riser } from './risers'
 /** Each collar is a real structural landing with a folded sole, a
  * recessed wall, a shadow under the slab and a continuous fascia.
  * The weather datum and all neighbouring deck bearings survive LOD. */
-export function commandSpine(d: Yard,rows: Rise[],use: Program,seed: number) {
+export function commandSpine(d: Yard,rows: Rise[],use: Program,seed: number,insert?:(panel:Bay)=>boolean) {
   const {t,lip,alum,hull,spine,p}=d
   const core=use==='core',duct=use==='duct',armour=use==='armour'
   const stations=courses(d,rows,use)
@@ -83,7 +83,10 @@ export function commandSpine(d: Yard,rows: Rise[],use: Program,seed: number) {
       const relief=!duct && clear>11.5 && f.h>19 &&
         ((j===4 && !transferLevel) || (j===2 && (!armour||key%3===0)) ||
           (j===(d.dry?1:d.ice?5:7) && (key%2===0 || i===2)))
-      if (inhabited) {
+      // A through-loading bay can replace the infill only. Keep all
+      // of the parent collars, bearings and vertical load paths intact.
+      if (insert?.(f)) { /* framed by the transfer shop */ }
+      else if (inhabited) {
         const a=foot[j],b=roof[j]
         const clearance=(p: V)=>dot(f.n,sub(mix(a,b,(p[1]-a[1])/(b[1]-a[1])),p))
         gallery(f,Math.min(clearance(sole[j]),clearance(crown[j])))
