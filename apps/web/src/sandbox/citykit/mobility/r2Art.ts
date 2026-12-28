@@ -91,7 +91,9 @@ function walk(d:Yard,s:-1|1){
     // A 16 mm rub strip sits directly on the concrete. Its end caps
     // meet the deck at the datum, leaving the two visible ends clean.
     box(ochre,0,level+.008,s*11.059,2*half,.016,.277)
-    box(slip,-.247,level,s*13.312,62.991,.006,.358)
+    // Leave a 35 mm margin beyond the final 31.403 m cleat. The
+    // carrier still terminates ahead of the stop rail at 31.6895.
+    box(slip,-.152,level,s*13.312,63.181,.006,.358)
     for(let i=1;i<coachCentres.length;i++){
       const x=coachCentres[i]-galleryCentre
       for(const k of hands){

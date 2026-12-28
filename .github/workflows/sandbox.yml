@@ -1,4 +1,4 @@
-name: Capital kerbroutefit study
+name: Capital kerbtransfers study
 on:
   workflow_dispatch:
 permissions:
@@ -38,6 +38,13 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
@@ -56,10 +63,16 @@ jobs:
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           depth=298; if [ "$name" = badlands ];then depth=329;fi
           THEMES=$name DEPTHS=$depth node tools/capital/dispatch/portal.mjs > station.txt 2>&1;tail -5 station.txt
+      - name: Landing
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/landing.mjs seatplan/live.json 2>&1|tee lift.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbroutefit-${{ matrix.mission }}
+          name: kerbtransfers-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

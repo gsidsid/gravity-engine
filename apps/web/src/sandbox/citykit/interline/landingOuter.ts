@@ -1,5 +1,6 @@
 import { type Yard, ink, rib } from '../../urban/admiralty/works'
-import { lamp, legend, slab, weld } from '../fabric/armour'
+import { lamp, slab, weld } from '../fabric/armour'
+import { routeLegend as legend } from './portalFixtures'
 import { arrow, lineOne } from '../transfers/approachMarks'
 import { blue, frost, jade, shade } from '../transfers/finishes'
 import { a1 } from './motorpostMarks'
@@ -42,7 +43,16 @@ export function cladding(d:Yard,x:number,ground:number){
   // transfer and its street entrance without relying on the small type.
   for(const down of [false,true]){
     const y=down?74.516:ground+6.054
-    slab(d,[x,y,10.267,8.661,1.487],55.466,55.756,down?blue:shade,.097)
+    const colour=down?blue:shade
+    if(ice){
+      box(colour,x,y,55.611,10.267,8.661,.29,.086)
+      for(const k of hands)box(d.lip,x+k*4.913,y,55.702,.261,8.474,.231)
+    }else if(dry){
+      box(colour,x,y,55.611,10.267,8.661,.29)
+      for(const k of hands)box(rib,x,y+k*4.126,55.706,10.122,.228,.281)
+    }else slab(d,[x,y,10.267,8.661,down?[.319,.319,.319,1.841]:[1.841,.319,.319,.319]],
+      55.466,55.756,colour,.097)
+    if(mid)box(steel,x,y-1.591,55.731,8.381,.081,.098)
     if(down)lineOne(d,x-1.633,y+.94,55.756,4.578,jade)
     else a1(d,x-1.667,y+.943,55.756,3.774,lamp)
     arrow(d,x+2.718,y+.946,55.756,2.977,down?0:2,frost)

@@ -1,19 +1,10 @@
 import { type Yard, ink, rib, zinc } from '../../urban/admiralty/works'
-import { legend, slab, weld } from '../fabric/armour'
+import { slab, weld } from '../fabric/armour'
+import { routeLegend as legend } from './portalFixtures'
 import { returnWall } from '../harbours/reveal'
 import { arrow, cityCode, lineOne } from '../transfers/approachMarks'
 import { frost, jade, shade, slip } from '../transfers/finishes'
 import { boot, hands, ochre, rim, steel } from './section'
-
-// Match the open-stencil line identifier on the P1 express. The cut
-// shoulders are visible at road scale, with a separate terminal flag.
-function one(d:Yard,x:number,y:number,z:number,h:number) {
-  legend({...d,mid:true},'A',x-h*.204,y,z+.02,h*.801,h,frost)
-  const k=h*.138
-  slab(d,[x+h*.422,y,k,h*.867,.124*k],z-.092,z+.152,frost,.019)
-  d.t.beam(frost,[x+h*.206,y+h*.219,z+.058],[x+h*.397,y+h*.41,z+.058],
-    .146,h*.097)
-}
 
 // The entire blade and its two truss chords clear the 16 m roadway
 // aperture under the crosshead. The receiving lanes occupy local +U
@@ -43,14 +34,30 @@ export function blade(d:Yard){
     }
     for(const q of hands)box(d.hull,46.376,y,q*21.477,5.884,12.377,3.727,.389)
   }
-  slab(front,[0,y-.083,47.865,9.911,[1.042,2.853,1.539,1.042]],-1.237,1.737,shade,.388,weld)
-  slab(front,[-17.319,y-.085,10.592,8.103,.964],1.553,2.013,shell,.171)
-  one(front,-17.531,y-.021,2.013,6.131)
-  legend({...front,mid:true},cityCode(d),-5.248,y+.106,1.757,11.838,4.693,frost)
+  // Matched letter plane, independent pressure cases. In Polar the
+  // vertical shoes retain a replaceable face. Copper's three shallow
+  // shades protect the panels below the existing inspection lights.
+  if(ice){
+    front.box(shade,0,y-.083,.25,47.219,9.637,2.974,.189)
+    for(const s of hands)front.box(weld,s*23.559,y-.083,.31,.739,9.722,2.647,.157)
+    if(mid)front.t.pipe(steel,[-22.638,y-4.592,1.741],[22.638,y-4.592,1.741],.132,fine?12:8)
+    front.box(shell,-17.319,y-.085,1.783,10.592,8.103,.46,.136)
+  }else if(dry){
+    front.box(shade,0,y+.214,.25,47.613,9.31,2.974)
+    front.box(steel,0,y-4.71,1.144,43.423,.639,1.312)
+    if(mid)for(const j of [-1,0,1])
+      front.box(weld,j*15.051,y+4.132,1.881,14.991,.108,.663)
+    front.box(shell,-17.319,y-.085,1.783,10.592,8.103,.46)
+  }else{
+    slab(front,[0,y-.083,47.865,9.911,[.171,2.853,.171,.171]],-1.237,1.737,shade,.233,weld)
+    slab(front,[-17.319,y-.085,10.592,8.103,[.204,.204,.204,1.416]],1.553,2.013,shell,.102)
+  }
+  legend(front,'A1',-17.319,y-.021,2.03,7.12,6.131,frost,.117)
+  legend(front,cityCode(d),-5.248,y+.106,1.757,11.838,4.693,frost)
   for(const lane of [4.5,9.9])arrow(front,lane,y-.547,1.737,2.881,0,jade)
   arrow(front,17.623,y-.081,1.737,5.462,1,d.light)
-  if(!mid)return
   legend(front,'LIFTS',7.212,y+2.689,1.757,8.763,1.419,frost)
+  if(!mid)return
   for(let j=-2;j<=2;j++){
     front.box(ink,j*8.297,y+4.658,1.673,6.473,.64,.853)
     front.box(j===1?jade:d.light,j*8.297,y+4.527,2.096,4.934,.247,.368)

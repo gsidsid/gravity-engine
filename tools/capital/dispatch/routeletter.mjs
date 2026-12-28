@@ -32,6 +32,9 @@ const {first,pitch}=await library('../urban/motorways/timetable.ts')
 const {r2Platform}=await library('mobility/r2Art.ts')
 const {platform}=await library('mobility/r2.ts')
 const {portal}=await library('interline/portal.ts')
+const {atrium}=await library('interline/atrium.ts')
+const {landing}=await library('interline/landing.ts')
+const rise=+(process.env.RISE??357.38)
 const {interline}=await library('interline/index.ts')
 const {stationFrame}=await library('harbours/expressway.ts')
 const {trunkEnds}=await library('mobility/portway.ts')
@@ -120,6 +123,21 @@ function approaches(group,s,depth){
   if(group.startsWith('road'))return [0,1,2].map(k=>[n[0]*(k===1?43:29),1.65,-n[0]*(first+pitch*k)])
   if(group==='R2')return [3.54,4.72,5.42].map(d=>eye(d,platform.level+1.65))
   const y=center[1]
+  if(group==='A1'){
+    if(y>15)return [[94,1.65,-4.5],[124,1.65,-9.9]]
+    if(word==='LINK'||n[0]<-.95)return [6.294,7.612,4.743].map(z=>eye(z,1.65))
+    const floor=y<0?-rise:0
+    if(word==='TRANSFER')return [eye(4.579,floor+1.65),eye(5.416,floor+1.65,1.408)]
+    return [21.18,27.07,32.52].map(z=>[-48,floor+1.65,n[2]*z])
+  }
+  if(group==='A1-bank'){
+    // Exterior shaft plates, undercroft doors and the signs hanging
+    // above the street-level passage share a plan but face different ways.
+    const floor=y<0?-depth:74,sy=Math.sign(center[2]),eyeY=floor+1.65
+    if(abs(center[2])>55)return [[-48,eyeY,sy*79.5],[-54,eyeY+5,sy*96.4]]
+    if(abs(center[2])<44)return [[-28.356,eyeY,sy*46.318],[-23.468,eyeY,sy*47.112],[-19.946,eyeY,sy*46.031]]
+    return [[-48,eyeY,sy*44.553],[-47.326,eyeY,sy*43.126],[-49,eyeY,sy*43.765]]
+  }
   if(word.endsWith(' METRO')||word==='CITY LINE')return [eye(69,6.12),eye(105,21.34,11)]
   if(word==='EXPRESS')return [eye(12,y-.686),eye(17,y-1.21,2.05)]
   const floor=y<-100?-depth:y<-15?-24:y<0?-12.31:1.35
@@ -136,10 +154,13 @@ function inspect(theme,lod,name,expected,draw){
   const w=new Works(),g=w.g,depth=trunkEnds[theme].depth,end=capture(w)
   log={g,labels:[]}
   draw(w,depth)
-  const items=log.labels
+  // Keep the complete surroundings, including service signs, as occluders.
+  // Only public destinations are required to hand over exactly at distance.
+  const tower=name==='A1'||name==='A1-bank'
+  const items=tower?log.labels.filter(t=>expected.includes(t.word)):log.labels
   log=undefined
   const parts=end(),model=[theme,name,lod].join('/'),signatures=[]
-  const heavy=name==='P1'
+  const heavy=name==='P1'||tower
   const issues=skins(g,parts)
   for(const p of issues)fail(model,'overlap',p)
   // Geometry travelling with the rails is a separate island. R2 boards
@@ -169,10 +190,21 @@ function inspect(theme,lod,name,expected,draw){
     if(line.word.includes('METRO')&&width>20||word==='CITY LINE'||word==='METRO LIFTS'){
       if(lod===2)console.log('Primary',source,'width',width.toFixed(2),'cap',h.toFixed(2),'normal',key(n))
     }
+    // Verify that the metal edge reaches its actual bearing. Include
+    // the return seam, exclude every face in the lettering itself.
+    const reach=mul(n,s.depth-s.anchor+.00005)
+    const seat=blockers(g,{...s,depth:s.anchor-.00016},[sub(center,reach)])
+      .filter(t=>t.id<begin||t.id>=last)
+    let missed=0
+    for(let i=0;i<s.spread;i++){
+      const p=s.target[i],q=sub(p,reach)
+      if(!seat.some(t=>intersects(p,q,t)))missed++
+    }
+    if(missed)fail(source,'unsupported cap samples',missed,'of',s.spread)
     signatures.push([word,key(center),key(n),key([width,h]),s.spread].join(' '))
     const eyes=approaches(name,s,depth)
     const obstacles=blockers(g,s,eyes)
-    const mandatory=name.startsWith('road')||word.endsWith(' METRO')||word==='CITY LINE'
+    const mandatory=name.startsWith('road')||name==='A1'&&center[1]>15||word.endsWith(' METRO')||word==='CITY LINE'
     let successful=0,block
     for(const eye of eyes){
       let blocker
@@ -210,6 +242,13 @@ for(const theme of (process.env.THEMES??'alpine,ice,badlands').split(',')){
     inspect(theme,lod,'road-rings',['R1','R2','RING'],w=>gantry(w,theme,lod,['R1','R2']))
     inspect(theme,lod,'road-lifts',['LIFT','EXIT'],w=>gantry(w,theme,lod,['LIFT','EXIT']))
     inspect(theme,lod,'R2',['LIFTS','BAY 2','BAY 3','BAY 4'],w=>r2Platform(w,theme,lod))
+    const code=theme==='ice'?'FST':theme==='badlands'?'COP':'RNG'
+    inspect(theme,lod,'A1',['A1',code,'LIFTS','LINK','P1','EXPRESS TRANSFER','HIGHWAY LIFTS','TRANSFER'],w=>{
+      atrium(w,theme,lod,rise)
+      for(const x of [53,117])interline(stationFrame(w,x,0,0),theme,lod,1)
+    })
+    inspect(theme,lod,'A1-bank',['A1','P1','MOTORWAY','PLATFORMS','METRO LIFTS','CITY METRO'],
+      (w,depth)=>landing(w,theme,lod,depth))
     const place=theme==='ice'?'POLAR':theme==='badlands'?'COPPER':'RANGE'
     inspect(theme,lod,'P1',[place+' METRO','CITY LINE','TERMINUS','SUBWAY','EXPRESS','METRO LIFTS',
       'P1','LIFT A','LIFT B','PLATFORM','TICKETS','WAY OUT','LIFTS','TRACK END'],(w,depth)=>{

@@ -1,12 +1,12 @@
 import { type Yard, ink, rib, zinc } from '../../urban/admiralty/works'
 import { Y } from '../../vessel/geometry'
-import { cast, lamp, legend, pad, slab, weld } from '../fabric/armour'
+import { cast, lamp, pad, slab, weld } from '../fabric/armour'
 import { inland, returnWall } from '../harbours/reveal'
 import { arrow, lineOne } from '../transfers/approachMarks'
 import { blue, frost, jade, shade } from '../transfers/finishes'
 import { cladding } from './landingOuter'
 import { deice, rail } from './landingDeck'
-import { lift } from './portalFixtures'
+import { lift, routeLegend as legend } from './portalFixtures'
 import { a1 } from './motorpostMarks'
 import { hands, ochre, steel } from './section'
 
@@ -19,7 +19,12 @@ function doors(d:Yard,x:number,y:number,down:boolean){
     for(const u of [-4.161,0,4.161])lift(d,x+u,y,-47.9,down)
   })
   const h=y+(down?4.368:4.137)
-  slab(d,[x,h,12.437,down?1.381:1.022,.206],-48.073,-47.537,down?blue:shade,.082)
+  // Distinguish the lift landing from its cross-passage. Both banks
+  // are square cassettes with an isolated left-hand service handle.
+  box(down?blue:shade,x,h,-47.805,12.437,down?1.381:1.022,.536,d.ice?.068:0)
+  box(down?steel:rib,x-3.816,h,-47.578,.104,down?1.179:.848,.211)
+  if(mid)for(const s of hands)
+    box(d.lip,x+s*6.036,h,-47.65,.198,down?1.262:.945,.341)
   if(down)lineOne(d,x-4.703,h,-47.537,.866,jade)
   else a1(d,x-4.703,h,-47.537,.738,lamp)
   arrow(d,x+4.707,h,-47.537,.857,down?0:2,down?jade:lamp)
@@ -109,7 +114,14 @@ function passage(d:Yard,ground:number,s:-1|1){
   }
   const sign=s===1?d:inland(d,0,0)
   const y=ground+4.048
-  slab(sign,[-23.468*s,y,11.249,.974,.171],42.953,43.281,blue,.083)
+  const c=-23.468*s
+  if(d.ice){
+    sign.box(blue,c,y,43.117,11.249,.974,.328,.066)
+    if(mid)for(const k of hands)sign.box(steel,c+k*5.562,y,43.122,.112,.902,.381)
+  }else if(d.dry){
+    sign.box(blue,c,y,43.117,11.249,.922,.328)
+    sign.box(d.lip,c,y+.431,43.214,11.107,.084,.24)
+  }else slab(sign,[c,y,11.249,.974,[.062,.062,.227,.062]],42.953,43.281,blue,.041)
   lineOne(sign,-23.468*s-4.587,y,43.281,.717,jade)
   legend(sign,'PLATFORMS',-23.468*s,y,43.292,6.163,.59,frost)
   arrow(sign,-23.468*s+4.489,y,43.281,.717,s>0?1:3,jade)
