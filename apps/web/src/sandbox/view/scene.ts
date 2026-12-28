@@ -57,6 +57,7 @@ import {calm} from './reader'
 import {bindNavigation,navigation,smooth,type Band} from './navigation'
 import {trackside} from './trackside'
 import {daylitLens,dolly,frameAbove,mapLens,type Lens} from './dolly'
+import {orbitArc} from './orbitalZoom'
 import {trajectory,type Cue} from './trajectory'
 import {orbitalPlot} from './orbit'
 import type {SurfaceMark} from '../avionics/waypoint'
@@ -148,7 +149,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    movement.speed=settled?1/(1-inertia):1
  }
  const host=canvas.parentElement!
- const route=navigation()
+ const route=navigation(),arc=orbitArc()
  const roadside=trackside(scene,camera,canvas)
  const ribbon=trajectory(document.querySelector<HTMLCanvasElement>('#wake')??document.createElement('canvas'))
  const sun=new DirectionalLight('Sun',new V(-.63,-.54,.62),scene)
@@ -272,7 +273,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    }[view]
    const [alpha,beta,radius,fov,roll]=lens
    exterior={alpha,beta,radius,roll,fov}
-   if(forceFocus){globe=mapLens();aimed=false}
+   if(forceFocus){globe=mapLens();aimed=false;arc.reset()}
    mapInput=route.band==='orbit'&&view!=='hangar'&&view!=='entry'
    enter(mapInput?globe:exterior)
    camera.bank=roll
@@ -410,7 +411,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const amongRings=sample.setup.mission==='rings'
   // Low over the ring, so that the planet stands over it.
   if(amongRings)track={...track,beta:Math.min(track.beta+.31,3)}
-  const lens=dolly(level,track,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering,landBehind,amongRings?outOfRings:undefined)
+  const lens=dolly(level,track,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering,landBehind,amongRings?outOfRings:undefined,arc)
   // Fixed viewpoints for picture tests, in metres from the ship.
   const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number,/** The sky and the planet follow the eye, too. */aloft?:boolean}}).__lens:undefined
   if(fixed){

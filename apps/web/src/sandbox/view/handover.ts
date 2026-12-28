@@ -1,9 +1,11 @@
 import {clamp} from '../simulation/frames.ts'
 
-/** Height and distance in metres between which the drawn ground gives way to the
- * planet, or the other way round, and where a late fade must finish. */
+/** Below this altitude the local sky and terrain fill the whole view. */
+export const atlasEdge=3800
+/** A ray near the horizon sees the transition long before one through
+ * the ship. Carry the local light across several kilometres of ascent. */
+export const horizonWeight=(height:number)=>clamp((height-atlasEdge)/3000)
 // Leave over three seconds even at 4 times the Kestrel air-control limit.
-// Finish before the distant dolly starts scaling the ship at 14.5 km.
 const low=4500,high=11900,ceiling=16500,gone=14500
 const wide=5800,full=14100
 /** Share per second. */

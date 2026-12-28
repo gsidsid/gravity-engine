@@ -1,4 +1,4 @@
-import { reachOf } from './handover'
+import { atlasEdge as edge, horizonWeight, reachOf } from './handover'
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
 import { bankOnlyUniforms, banksOnly, planetKept, planetOnly, planetOnlyUniforms, planetView } from '../aloft/shader'
 import { createWay } from '../aloft/way'
@@ -267,7 +267,6 @@ function cumulus(scene: Scene) {
 }
 const steps = 72
 /** Height in metres from which the planet as a whole is drawn. */
-const edge = 3800
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
   sky.isPickable = false
@@ -484,7 +483,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         // Weather arrives separately. A late weather chart must not hold
         // back a complete planet until the frame the local ground retires.
         const shown = ground > bankFade && globe.available ? ground : bankFade
-        const amount = Math.min(1, (aloft - edge) / 900) * shown
+        const amount = horizonWeight(aloft) * shown
         if (amount > 0) over.land = { camera, light: all.texture, toScreen: all.toScreen, reach, amount }
       }
       return camera

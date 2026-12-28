@@ -85,6 +85,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  const asked=new Set<string>(),arrived:Extract<AloftResult,{pixels:Uint8Array}>[]=[]
  let axes={globe:Array<number>(9).fill(0),face:Array<number>(9).fill(0),charts:Array<number>(4*layers).fill(0)}
  let stage=0,rows:ReturnType<typeof chartBuffer>|undefined,left=0
+ const retried=new Set<number>()
  let cancelFirst:(()=>void)|undefined
  // texSubImage3D consumes the source on return, so all tile uploads
  // can use the same pair of arrays. Whole charts own their backing data.
@@ -134,7 +135,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   arrived.length=0;asked.clear();weather=undefined;fresh=NaN;faulty=0
   // Charts from the previous world must not authorize an early handover.
   shown=from=to=undefined;mixed=1;bankFade=firstChart(false,0)
-  stage=issued=0;queue=[];survey()
+  stage=issued=0;retried.clear();queue=[];survey()
   // Read the small release map during the low flight. If a flight starts
   // high, the live worker strips can still finish first on a slow network.
   cancelFirst=firstGlobe(next,firstPlan,pixels=>{
@@ -164,6 +165,14 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   const {ask}=reply
   if(ask.kind==='body'||JSON.stringify(ask.world)!==name)return
   if('fault' in reply){
+   // Re-request the missing band once before reporting a failed
+   // first chart. A packaged map can also win while it is retried.
+   if(ask.kind==='whole'){
+    if(!rows||ask.width!==widths[stage])return
+    if(!retried.has(ask.from)){
+     retried.add(ask.from);queue.unshift(ask);return
+    }
+   }
    // One bad piece leaves the coarser one below it on screen.
    if(!faulty++)report('A part of the planet could not be mapped: '+reply.fault)
    if(ask.kind==='tile')asked.delete(nameOf(ask))
@@ -193,7 +202,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   if(!stage){cancelFirst?.();cancelFirst=undefined;reflect(parts.colour,parts.relief,width)}
   base.dispose();heights.dispose()
   base=chart(parts.colour,width,byte,true);heights=chart(parts.relief,width,half,true)
-  rows=undefined;stage++
+  rows=undefined;stage++;retried.clear()
   show()
   if(!resting)survey()
  }

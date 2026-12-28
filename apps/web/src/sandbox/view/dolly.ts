@@ -1,4 +1,4 @@
-import {overhead} from './orbitalZoom'
+import {overhead,type OrbitArc} from './orbitalZoom'
 import {avoidTerrain} from './terrainCamera'
 import {Vector3 as V,Quaternion as Q} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS,type Triple} from '../simulation/schema'
@@ -46,7 +46,8 @@ export function frameAbove(view:{eye:V,nose:V,roof:V},fov:number,fraction:number
 // turns the view from outside to another up than away from the planet. Map orientation is inertial, so
 // a new flight sample or a change in time acceleration cannot turn the globe.
 export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:number,clearance:number,target:V,aspect:number,
- levelHorizon=false, ground?:(x:number,z:number)=>number, tip?:Q) {
+ levelHorizon=false, ground?:(x:number,z:number)=>number, tip?:Q,arc?:OrbitArc) {
+ if(level<=3.18||level>=lenses.nearOrbit)arc?.reset()
  const panel=1-smooth(.025,1,level)
  const seat=1-smooth(1.04,1.38,level)
  const reveal=smooth(1.225,1.405,level)
@@ -69,12 +70,9 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
  const crest=new V(3.1,6.98,-.05).applyRotationQuaternion(ship)
  const exit=V.Lerp(start,crest,smooth(1,1.33,level))
  const depth=lerp(1.08-.58*panel,track.fov,smooth(1.21,2,level))
- // At low altitude the wide lens must rise out of the port structures
- // instead of retreating behind a service tower at the original elevation.
- const lift=wide*(1-smooth(650,3400,alt))
- const near=outward({...track,beta:lerp(track.beta,Math.min(track.beta,.925),lift)})
- near.y=Math.max(near.y,clamp((1-clearance)/track.radius,-.999,.96))
- near.normalize()
+ // Raise the wide lens before it can retreat into a ridge or look
+ // under the orbital shell. Ease out once the entire zoom stays above it.
+ const lift=smooth(2,2.95,level)*(1-smooth(10500,29000,alt))
  // Zooming on the globe stays in its inertial frame. Even at closest
  // approach the eye remains outside the earth. A separate optical span
  // covers the entire hull, service platform and surrounding landscape.
@@ -87,6 +85,13 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
    level<=lenses.nearOrbit?logLerp(far,closest,(level-3)/(lenses.nearOrbit-3)):
    level<=4?logLerp(closest,mapRange,(level-lenses.nearOrbit)/(4-lenses.nearOrbit)):
    mapRange*Math.exp(4.1*(level-4))
+ // A view from beneath the hull would hit level ground almost
+ // vertically. Round that corner ahead of the final clearance check.
+ const margin=3.06+Math.min(36,.023*range)
+ const limitBeta=Math.PI/2+Math.atan2(Math.max(0,clearance-margin),range)
+ const near=outward({...track,beta:Math.min(limitBeta,lerp(track.beta,Math.min(track.beta,.925),lift))})
+ near.y=Math.max(near.y,clamp((1-clearance)/track.radius,-.999,.96))
+ near.normalize()
  // Continue the last safe bearing into the overhead arc. Dropping
  // terrain clearance at exactly level three can swing behind a ridge.
  if(ground&&level>1.2&&level<3.18&&alt<8500)avoidTerrain(near,Math.min(far,range),ground)
@@ -99,9 +104,9 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
    const outer=outward(globe)
    const eciBack:Triple=[outer.z,outer.x,outer.y]
    const scope=orientation(v(h.project(eciBack)),v(h.project([0,0,1])))
-   const arc=overhead(level,range,radial,closest,far,away,scope)
-   rotation=arc.rotation
-   base=arc.base
+   const view=overhead(level,range,radial,closest,far,away,scope,arc)
+   rotation=view.rotation
+   base=view.base
  }else{
    rotation=Q.Slerp(inner,away,path)
    base=target.scale(station)

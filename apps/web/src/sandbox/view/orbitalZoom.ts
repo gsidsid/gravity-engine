@@ -1,12 +1,40 @@
 import {Quaternion as Q, Vector3 as V} from '@babylonjs/core/Maths/math.vector'
 import {lenses, logLerp, smooth} from './navigation.ts'
 
+// Track the pose actually displayed on the preceding draw. Choosing the
+// short arc afresh between both endpoints can swap paths by 180 degrees
+// under a small drag, or even when only the local horizon is moving.
+export function orbitArc(){
+ let previous:{a:Q,b:Q,t:number,view:Q}|undefined
+ return {
+   reset(){previous=undefined},
+   turn(a:Q,b:Q,t:number){
+     let view:Q
+     if(!previous)view=Q.Slerp(a,b,t)
+     else{
+       const p=previous
+       // Follow input at both ends before advancing along the part
+       // of the arc still in front of the lens. Only incremental
+       // rotations are interpolated, even through a full turn.
+       const local=a.multiply(p.a.conjugate())
+       const orbit=b.multiply(p.b.conjugate())
+       const advanced=Q.Slerp(local,orbit,p.t).multiply(p.view).normalize()
+       view=t>p.t?Q.Slerp(advanced,b,(t-p.t)/(1-p.t)):
+         t<p.t?Q.Slerp(advanced,a,(p.t-t)/p.t):advanced
+     }
+     previous={a,b,t,view}
+     return view
+   }
+ }
+}
+export type OrbitArc=ReturnType<typeof orbitArc>
+
 /**
- * Leave the local frame looking down. Then move the focus AND the view
+ * Leave the local frame looking down. Then move the focus and the view
  * around the sphere on the same arc. Interpolating two eye positions on
  * opposite sides of a planet would put the camera inside it.
  */
-export function overhead(level:number,range:number,radial:number,closest:number,far:number,away:Q,scope:Q){
+export function overhead(level:number,range:number,radial:number,closest:number,far:number,away:Q,scope:Q,arc?:OrbitArc){
  const centre=new V(0,-radial,0)
  if(level>=lenses.nearOrbit)return {rotation:scope,base:centre}
  const above=V.Up()
@@ -19,7 +47,7 @@ export function overhead(level:number,range:number,radial:number,closest:number,
  if(level<=elevated)return {rotation:Q.Slerp(away,vertical,smooth(3,elevated,level)),base:V.Zero()}
 
  const turn=smooth(elevated,lenses.nearOrbit,level)
- const rotation=Q.Slerp(vertical,scope,turn)
+ const rotation=arc?arc.turn(vertical,scope,turn):Q.Slerp(vertical,scope,turn)
  // Never subtract a growing fraction of a planet radius from the lens
  // height. Rise monotonically from the last unscaled view to the first
  // orbital one, even when the latter is on the night side.

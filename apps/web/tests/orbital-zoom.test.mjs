@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {registerHooks} from 'node:module'
 import {Vector3 as V, Quaternion as Q} from '@babylonjs/core/Maths/math.vector.js'
-import {createHandover,reachOf} from '../src/sandbox/view/handover.ts'
+import {createHandover,horizonWeight,reachOf} from '../src/sandbox/view/handover.ts'
 import {navigation,lenses,smooth} from '../src/sandbox/view/navigation.ts'
 import {local} from '../src/sandbox/simulation/frames.ts'
 import {globe,goTo} from '../src/sandbox/simulation/body.ts'
@@ -18,6 +18,7 @@ const hooks=registerHooks({
   }
 })
 const {dolly,mapLens,daylitLens}=await import('../src/sandbox/view/dolly.ts')
+const {orbitArc}=await import('../src/sandbox/view/orbitalZoom.ts')
 hooks.deregister()
 goTo({globe:true})
 const home=globe.radius_m
@@ -47,8 +48,8 @@ function travel(hz,az){
       assert(end>start)
       // Centre ray through the ship, using the depth ramp from cloudsOverShader.
       // The moving hull itself is excluded from this ramp in the game.
-      const centre=hand.ground?smooth(3.8,4.7,height*.001)*smooth(start,end,range*.001):1
-      if(!hand.ground)assert(height>4700,'Ground left before the orbital view could replace it')
+      const centre=hand.ground?horizonWeight(height)*smooth(start,end,range*.001):1
+      if(!hand.ground)assert(height>=6800,'Ground left before the orbital view could replace it')
       if(range<=5800)assert.equal(hand.share,0,'The low view still carries an orbital fade')
       if(hand.share>0&&hand.share<1)stats[destination===4?'rise':'fall']++
       if(previous){
@@ -119,6 +120,122 @@ test('the zoom join and near orbit are continuous above high terrain and from ei
           assert(angle(a.view.nose,b.view.nose)<.06)
           assert(angle(a.view.roof,b.view.roof)<.06)
         }
+      }
+    }
+  }
+})
+
+test('an opposite wheel gesture reverses a pending map even while its first chart is still loading',()=>{
+  for(const charted of [false,true]){
+    const r=navigation(3)
+    const step=()=>r.step(1/60,false,charted)
+    for(let i=0;i<4;i++)r.scroll(170)
+    assert.equal(r.destination,4)
+    for(let i=0;i<24;i++)step()
+    const before=r.level
+    assert.equal(r.band,'ship')
+    assert(r.wantsMap)
+    r.scroll(170)
+    assert.equal(r.destination,4)
+    r.scroll(-170)
+    assert.equal(r.destination,3)
+    assert(step().level<=before)
+    for(let i=0;i<12;i++){r.scroll(-120);step()}
+    for(let i=0;i<180;i++)step()
+    assert(!r.wantsMap&&r.band==='ship'&&r.level<3)
+  }
+})
+test('a half-degree drag or drift through the half-turn never reverses the running camera arc',()=>{
+  const rad=home+133
+  for(const motion of ['map','chase',535,2140]){
+    const r=navigation(3),arc=orbitArc()
+    const speed=typeof motion==='number'?motion:0
+    const base=speed===535?3.997591855543588:speed===2140?3.9956794848888846:
+      (motion==='map'?458:512)*Math.PI/360
+    r.go(4)
+    let previous
+    for(let i=0;i<180;i++){
+      const {level}=r.step(1/60)
+      const longitude=i*speed/(rad*60)
+      const frame=local([rad*Math.cos(longitude),rad*Math.sin(longitude),0])
+      const map={...mapLens(),beta:.76}
+      const track={...island}
+      if(speed)map.alpha=base
+      else if(motion==='map')map.alpha=base+(level>3.56?Math.PI/360:0)
+      else track.alpha=base+(level>3.42?Math.PI/360:0)
+      const {view}=dolly(level,track,map,frame,pose,133,133,zero,16/9,false,()=>-133,undefined,arc)
+      if(previous)for(const axis of ['roof','nose']){
+        const turn=angle(previous[axis],view[axis])
+        assert(turn<8,JSON.stringify({motion,level,turn,axis}))
+      }
+      previous=view
+    }
+  }
+})
+
+test('reversing a rapid swipe while still in an adjustable view immediately follows the wheel',()=>{
+  for(const initial of [2,4])for(const charted of [true,false]){
+    const r=navigation(initial),out=initial===2?1:-1
+    for(let i=0;i<28&&(out===1?r.destination<=3:r.destination>=3.74);i++){
+      r.scroll(174*out)
+      r.step(1/60,false,charted)
+    }
+    const before=r.level
+    assert.equal(r.destination,out===1?4:3)
+    r.scroll(-174*out)
+    assert(out*(r.step(1/60,false,charted).level-before)<0)
+  }
+})
+test('an inertial drag crossing a complete turn never picks the opposite halfway rotation',()=>{
+  for(const beta of [1.45,1.5,Math.PI/2]){
+    const route=navigation(3),arc=orbitArc()
+    route.go(4)
+    const map={...mapLens(),beta,alpha:Math.PI/2}
+    const track={...island,alpha:1.5*Math.PI-.02}
+    let before,count=0,offset=0
+    for(let i=0;i<180;i++){
+      const {level,band}=route.step(1/60)
+      if(level>3.19&&band==='ship'){
+        if(count++<8)offset+=300/8/610
+        track.alpha+=offset
+        offset*=.9
+      }
+      const {view}=dolly(level,track,map,horizon,pose,133,133,zero,16/9,false,()=>-133,undefined,arc)
+      if(before)assert(Math.max(angle(before.roof,view.roof),angle(before.nose,view.nose))<24)
+      before=view
+    }
+  }
+})
+test('the same visible ground point never loses its full light when the lens crosses the horizon ramp',()=>{
+  const seconds=1/60
+  for(const alt of [133,3400,3900,4850,7410])for(const beta of [.925,1.34,2.7,3]){
+    const r=navigation(),arc=orbitArc(),step=createHandover()
+    const track={...island,beta},map=mapLens()
+    step({height:alt,range:52,standing:true,mapped:true,seconds,preparing:true})
+    const last=new Map()
+    for(const target of [4,2]){
+      r.go(target)
+      for(let i=0;i<240;i++){
+        const {level}=r.step(seconds)
+        const {height,range,view,fov,factor}=dolly(level,track,map,horizon,pose,alt,alt,zero,16/9,false,()=>-alt,undefined,arc)
+        const hand=step({height:alt,range,standing:true,mapped:true,seconds})
+        const [start,end]=hand.reach??reachOf(hand.share)
+        const eye=view.eye.scale(1/factor)
+        for(const x of [-44000,-43000,-37250,-7000,-6000,-1000,0,3500,7000]){
+          const ray=new V(x*Math.cos(track.alpha),-alt,x*Math.sin(track.alpha)).subtract(eye)
+          const metres=ray.length()
+          // Follow a fixed point on the tangent plane only while it is
+          // in the vertical field and inside both local draws.
+          const depth=V.Dot(ray,view.nose)
+          if(depth<=0||metres<=80||metres>46000||Math.abs(V.Dot(ray,view.roof))>depth*Math.tan(fov/2)){
+            last.delete(x)
+            continue
+          }
+          const w=hand.ground?horizonWeight(height)*smooth(start,end,metres*.001):1
+          if(last.has(x))assert(Math.abs(last.get(x)-w)<.13,JSON.stringify({alt,beta,x,w,prior:last.get(x)}))
+          last.set(x,w)
+        }
+        if(level===target)break
       }
     }
   }
