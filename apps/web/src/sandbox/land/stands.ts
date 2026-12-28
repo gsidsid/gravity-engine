@@ -10,6 +10,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
 import { established, resolved, settling, standing } from './standing'
 import { sow, type Sun } from './sowing'
+import { seedAhead, type Ahead } from './seedAhead'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
 import { clumpReach, vertexSource, fragmentSource } from './foliage'
@@ -118,6 +119,9 @@ export const stands = assembling(function* (
   const forest = alive(data), atlasSide = 1536, phyllo = forest ? 512 : 1
   const lively = !!pipelineOf(scene) && forest
   let floorPlan: ReturnType<typeof plantingPlan> | undefined
+  let ready: Ahead | undefined
+  const forecast = lively && data.globe && !data.town && !data.port &&
+    (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
   let source = standing(inherited, (scene.activeCamera?.globalPosition.x ?? 0) - root.position.x,
     (scene.activeCamera?.globalPosition.z ?? 0) - root.position.z, scene.getFrameId())
   const crop = yield* sow(
@@ -130,7 +134,11 @@ export const stands = assembling(function* (
     forest && !sprayPixels ? phyllo : 0,
     lively ? () => { void drawSprigs() } : undefined,
     source,
-    lively && floored(data) && smallSurvey(data) && lawned(scene, climate, data.theme)
+    forecast ? worker => {
+      ready = seedAhead(worker)
+      claim(ready)
+    } : undefined,
+    !forecast && lively && floored(data) && smallSurvey(data) && lawned(scene, climate, data.theme)
       ? (worker, patches) => {
           floorPlan = plantingPlan(worker, patches)
           claim(floorPlan)
@@ -271,6 +279,10 @@ export const stands = assembling(function* (
       : undefined
   if (turf) materials.push(...turf.materials)
   claim(turf)
+  if (ready && !turf) {
+    ready.dispose()
+    ready = undefined
+  }
   yield
   const streams = new Set<Buffer>()
   claim({ dispose() { for (const stream of streams) stream.dispose() } })
@@ -645,7 +657,7 @@ export const stands = assembling(function* (
   }
   yield
   const groundLayer =
-    floored(data) ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends, !!shelf) : undefined
+    floored(data) ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends, !!shelf, ready) : undefined
   const brush: ReturnType<typeof fallback>[] = []
   if (groundLayer) {
     for (const name of ['Turf and leaves', 'Grassy banks', 'Ferns', 'Root systems', 'Fallen wood', 'Heath', 'Bilberry shoots']) {
@@ -657,7 +669,7 @@ export const stands = assembling(function* (
     }
   }
   yield
-  const local = nursery(data, friends, !turf)
+  const local = nursery(data, friends, !turf, ready)
   if (floorPlan && (!shelf || !turf || !groundLayer)) {
     floorPlan.dispose()
     floorPlan = undefined
@@ -698,7 +710,8 @@ export const stands = assembling(function* (
     below = false,
     lightDirty = !!initial
   yield
-  const clumps = trees ? inView(undergrowth(data, !hire, !turf), bedSide, clumpReach) : undefined
+  const growBed = trees ? undergrowth(data, !hire, !turf) : undefined
+  const clumps = growBed ? inView((i, j) => ready?.clumps(i, j) ?? growBed(i, j), bedSide, clumpReach) : undefined
   /** Plants that are on their way, and where the camera is meanwhile. */
   let planting: ReturnType<typeof plant> | undefined
   const here = { x: 0, y: 0, z: 0 }
@@ -715,6 +728,7 @@ export const stands = assembling(function* (
   }
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
+    if (ready && root.isEnabled()) ready.move(x, z, Math.abs(y - h), below)
     here.x = x
     here.y = y
     here.z = z
@@ -969,6 +983,7 @@ export const stands = assembling(function* (
     dispose() {
       floorPlan?.dispose()
       if (stop) root.onDisposeObservable.remove(stop)
+      ready?.dispose()
       for (const buffer of streams) buffer.dispose()
       clearTimeout(due)
       hire?.dispose()

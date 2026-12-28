@@ -6,10 +6,10 @@ import { cloudGround } from './shade.ts'
 // node apps/web/src/sandbox/sky/reentry.test.mjs --gpu
 // A uniform bank isolates optical depth and illumination from any change
 // in the sampled weather. Each column is one height on a vertical flight.
-async function strip(browser, fragment, middle = false, density = 189) {
+async function strip(browser, fragment, { middle = false, density = 189, deep = false } = {}) {
   const page = await browser.newPage()
   try {
-    return await page.evaluate(({ fragment, middle, density }) => {
+    return await page.evaluate(({ fragment, middle, density, deep }) => {
       const width = 256
       const gl = new OffscreenCanvas(width, 1).getContext('webgl2', { antialias: false })
       gl.disable(gl.DITHER)
@@ -27,9 +27,15 @@ async function strip(browser, fragment, middle = false, density = 189) {
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
       gl.useProgram(program)
       const at = (name) => gl.getUniformLocation(program, name)
-      gl.uniform4f(at('cloudBody'), 2, 3, middle ? 0 : 0.95, 0.9)
-      gl.uniform4f(at('cloudStyle'), 1.1, 0.85, 0, 20)
-      gl.uniform4f(at('cloudLook'), 1, 0, 1, 0.35)
+      if (deep) {
+        gl.uniform4f(at('cloudBody'), 1, 8, 1, 0.6)
+        gl.uniform4f(at('cloudStyle'), 1.1, 1.325, 0.5, 44)
+        gl.uniform4f(at('cloudLook'), 0.61, 0, 1.9, 0.35)
+      } else {
+        gl.uniform4f(at('cloudBody'), 2, 3, middle ? 0 : 0.95, 0.9)
+        gl.uniform4f(at('cloudStyle'), 1.1, 0.85, 0, 20)
+        gl.uniform4f(at('cloudLook'), 1, 0, 1, 0.35)
+      }
       gl.uniform4f(at('cloudMiddle'), 2, 3, middle ? 1 : 0, 0)
       gl.uniform1f(at('cloudCell'), 1)
       gl.uniform1f(at('cloudSteps'), 72)
@@ -47,7 +53,7 @@ async function strip(browser, fragment, middle = false, density = 189) {
       gl.readPixels(0, 0, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, values)
       if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL readback failed')
       return Array.from(values)
-    }, { fragment, middle, density })
+    }, { fragment, middle, density, deep })
   } finally {
     await page.close()
   }
@@ -90,6 +96,28 @@ if (process.argv.includes('--gpu')) {
   const { clouds } = await import('./cloudscape.ts')
   loader.deregister()
 
+  test('zooming above a rainy deck keeps short cloud heads and real gaps distinct', async () => {
+    // From 27 to 38 km only the distance to this vertical column changes.
+    // Adjacent texel values give clear air, a short head and a thick bank.
+    // A fine march through the short one blocks about 93% of the light.
+    for (const density of [108, 109, 110]) {
+      const rows = await strip(browser, clouds + `
+        void main(){
+          float y=27.+11.*gl_FragCoord.x/256.,away;
+          vec4 bank=cloudLight(vec3(0.,y,0.),vec3(0.,-1.,0.),1e3,.5,
+            vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
+          pixel=vec4(1.-cloudGap,1.-bank.a,bank.r,1.);
+        }`, { deep: true, density })
+      const blocked = rows.filter((_, i) => i % 4 === 0)
+      if (density === 108) assert.ok(Math.max(...blocked) <= 10)
+      else {
+        const least = Math.min(...blocked)
+        assert.ok(least >= (density === 109 ? 185 : 245), `column ${density} faded to ${least}/255`)
+        assert.ok(Math.max(...blocked) - least < 55)
+      }
+    }
+  })
+
   test('the first middle clouds build up continuously in the volume and distant sheet', async () => {
     // A saturated map keeps the local patch equally dense even at sparse
     // regional cover. The last column is the established layer at 10%.
@@ -104,7 +132,7 @@ if (process.argv.includes('--gpu')) {
           vec4 bank=allClouds(eye,eye,vec3(0.,-1.,0.),1e3,.5,
             vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
           pixel=vec4(1.-bank.a,bank.r,away*(1.-bank.a)/eye.y,1.-cloudGap);
-        }`, true, 255)
+        }`, { middle: true, density: 255 })
       for (let channel = 0; channel < 4; channel++) {
         const line = rows.filter((_, i) => i % 4 === channel)
         assert.equal(line[80], 0)
@@ -129,7 +157,7 @@ if (process.argv.includes('--gpu')) {
         void main(){
           float dy=(floor(gl_FragCoord.x)-128.)*.00001;
           pixel=vec4(opacity(2.+dy,-.032),opacity(3.+dy,-.032),opacity(2.+dy,-1.),1.);
-        }`, middle)
+        }`, { middle })
       // The shallow ray meets the rising bank about 64 km ahead when
       // right at its foot. A ray into the ground sees no second bank.
       const base = rows.filter((_, i) => i % 4 === 0)
@@ -152,7 +180,7 @@ if (process.argv.includes('--gpu')) {
         vec4 bank=allClouds(eye,eye,d,1e3,.5,vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
         return 1.-bank.a;
       }
-      void main(){pixel=vec4(covered(5.),covered(10.),covered(15.),1.);}`, true)
+      void main(){pixel=vec4(covered(5.),covered(10.),covered(15.),1.);}`, { middle: true })
     for (let channel = 0; channel < 3; channel++) {
       const line = rows.filter((_, i) => i % 4 === channel)
       assert.ok(line[0] > 75)

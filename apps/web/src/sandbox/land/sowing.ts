@@ -199,6 +199,7 @@ export function* sow(
   shoots = 0,
   onForest?: () => void,
   previous?: Standing,
+  keep?: (lane: Worker) => void,
   keepFloor?: (worker: Worker, patches: Crop['patches']) => void,
 ): Slices<Crop> {
   if (!previous?.patches.length && openWater(data, plotSide)) {
@@ -234,7 +235,9 @@ export function* sow(
       const request = yield* survey(data)
       if (typeof MessageChannel !== 'undefined')
         for (let lane = 1; lane < lanes; lane++) channels.push(new MessageChannel())
-      const retain = keepFloor && (lanes === 1 || channels.length) ? keepFloor : undefined
+      // A completed lane can serve one client. Never give two scheduling
+      // protocols access to the same worker or retain another survey.
+      const retain = keep ?? (lanes === 1 || channels.length ? keepFloor : undefined)
       for (let lane = 0; lane < lanes && !failed; lane++) {
         const worker = create()
         workers.push(worker)
@@ -270,7 +273,7 @@ export function* sow(
         if (failed) break
         const job: Job = { data: copy.data, climate: copy.climate, sun, lane, lanes, inherited,
           atlas: lane === Math.min(1, lanes - 1) ? atlas : 0, shoots: lane ? 0 : shoots }
-        if (retain && !lane) job.keepFloor = true
+        if (!keep && retain && !lane) job.keepFloor = true
         const transfer: Transferable[] = copy.transfer
         if (channels.length) {
           if (lane) {
@@ -289,14 +292,16 @@ export function* sow(
         yield wait
         resume = undefined
       }
-      // Hand off only after the joined batch is complete. Until then all
-      // workers still belong to this generator, including on cancellation.
-      if (retain && !failed && done === lanes && crops.length === 1) {
-        const worker = workers[0]
-        worker.onmessage = worker.onerror = null
-        worker.removeEventListener('messageerror', fail)
-        retain(worker, crops[0].patches)
-        workers.shift()
+      if (retain && !failed && done === lanes) {
+        const result = yield* combine(crops)
+        if (!failed) {
+          const lane = workers[0]
+          lane.onmessage = lane.onerror = null
+          lane.removeEventListener?.('messageerror', fail)
+          retain(lane, result.patches)
+          workers.shift()
+        }
+        return result
       }
     } catch {
       // The platform can refuse another worker or reject a clone.

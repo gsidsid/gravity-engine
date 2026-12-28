@@ -384,7 +384,7 @@ for (const cores of [3, 6]) test('joining worker handed off once on ' + cores + 
   for (let i = 0; i < cover.length; i += grain) cover.set([181,26,170,0,31,201,23], i)
   const data = { theme: 'alpine', seed: 444, axis, vertices, biomes, seat: { step: 16, heights, cover } }
   let plan
-  const task = sow(data, grid(data).climate, undefined, 0, create, () => () => {}, 0, undefined, undefined,
+  const task = sow(data, grid(data).climate, undefined, 0, create, () => () => {}, 0, undefined, undefined, undefined,
     (worker, patches) => { plan = plantingPlan(worker, patches) })
   t.after(() => { task.return(); plan?.dispose() })
   assert.equal(advance(task, 10000, undefined, ready.resolve), false)

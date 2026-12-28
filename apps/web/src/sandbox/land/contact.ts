@@ -1,11 +1,11 @@
 import { soilBytes } from '../simulation/survey.ts'
 
 type Covers = { grass: Float32Array; mineral: Float32Array; earth: Float32Array; burnt: Float32Array }
-type Axis = { indices: Uint16Array; weights: Float32Array; edges: Float64Array; uv: Float32Array }
+type Axis = { indices: Uint16Array; weights: Float32Array; edges: Float64Array; uv: Float32Array; span: Float64Array }
 export function axisSpace(n: number): Axis {
   return {
     indices: new Uint16Array(n), weights: new Float32Array(n),
-    edges: new Float64Array(n), uv: new Float32Array(n),
+    edges: new Float64Array(n), uv: new Float32Array(n), span: new Float64Array(n),
   }
 }
 

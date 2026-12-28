@@ -22,7 +22,7 @@ export function locate(axis: Float64Array, x: number) {
 }
 
 function samples(source: Float64Array, coords: Float64Array, space = axisSpace(coords.length)) {
-  const { indices, weights, edges, uv } = space
+  const { indices, weights, edges, uv, span } = space
   const last = coords[coords.length - 1], size = last - coords[0]
   for (let i = 0; i < coords.length; i++) {
     const x = coords[i]
@@ -37,6 +37,7 @@ function samples(source: Float64Array, coords: Float64Array, space = axisSpace(c
     indices[i] = k
     weights[i] = (x - source[k]) / (source[k + 1] - source[k])
     uv[i] = (k + weights[i] + .5) / source.length
+    span[i] = coords[Math.min(coords.length - 1, i + 1)] - coords[Math.max(0, i - 1)]
     edges[i] = Math.min((x - coords[0]) / size, (last - x) / size)
   }
   return space
@@ -192,25 +193,20 @@ export function refine(
         x = xs.weights[i],
         z = zs.weights[j]
       const cell = xs.indices[i] + zs.indices[j] * width
-      const amount = smooth(Math.min(xs.edges[i], zs.edges[j]) / 0.09)
+      const edge = Math.min(xs.edges[i], zs.edges[j])
+      const amount = edge >= 0.09 ? 1 : smooth(edge / 0.09)
       const h = vertices[k * 4]
-      const low =
-        amount === 1
-          ? h
-          : around
-            ? (around(east[i], south[j]) ?? h)
-            : triangle(data.vertices, width, cell, x, z, 0)
       if (!Number.isFinite(h + vertices[k * 4 + 1] + vertices[k * 4 + 2] + vertices[k * 4 + 3]))
         throw new RangeError('Invalid surface detail height')
-      heights[k] = amount === 1 ? h : low + amount * (h - low)
       position[3 * k] = east[i]
-      position[3 * k + 1] = ledger ? h : heights[k]
       position[3 * k + 2] = south[j]
       uv[k * 2] = xs.uv[i]
       uv[k * 2 + 1] = zs.uv[j]
       // Inside the rim only woodland cover still needs the base grid.
       // Avoid up to 23 triangle samples for every interior vertex.
       if (amount === 1 && biomes && soils) {
+        heights[k] = h
+        position[3 * k + 1] = h
         const a = 4 * k, b = 8 * k, d = soilBytes * k
         climate[a] = interior(vertices[a + 1], base.climate, width, cell, x, z, 0)
         climate[a + 1] = interior(vertices[a + 2], base.climate, width, cell, x, z, 1)
@@ -233,40 +229,49 @@ export function refine(
         }
         continue
       }
+      const low = amount === 1 ? h : around
+        ? (around(east[i], south[j]) ?? h)
+        : triangle(data.vertices, width, cell, x, z, 0)
+      heights[k] = amount === 1 ? h : low + amount * (h - low)
+      position[3 * k + 1] = ledger ? h : heights[k]
+      // The 24 material channels share a triangle. Keep the same vertex
+      // order and weights as triangle() on either side of the diagonal.
+      const first = x + z <= 1
+      const r = 4 * (first ? cell : cell + width + 1),
+        s = 4 * (first ? cell + 1 : cell + width),
+        t = 4 * (first ? cell + width : cell + 1)
+      const u = first ? 1 - x - z : x + z - 1,
+        v = first ? x : 1 - x,
+        w = first ? z : 1 - z
       for (let c = 0; c < 4; c++) {
-        const coarse = triangle(base.climate, width, cell, x, z, c)
+        const coarse = base.climate[r + c] * u + base.climate[s + c] * v + base.climate[t + c] * w
         climate[k * 4 + c] = c === 3 ? coarse : coarse + (vertices[k * 4 + c + 1] - coarse) * amount
         if (fixed && soils) {
-          const kept = triangle(base.state, width, cell, x, z, c)
+          const kept = base.state[r + c] * u + base.state[s + c] * v + base.state[t + c] * w
           state[k * 4 + c] = kept + (soils[soilBytes * k + c + 4] / 255 - kept) * amount
           continue
         }
         if (biomes && !Number.isFinite(biomes[8 * k + c] + biomes[8 * k + c + 4]))
           throw new RangeError('Invalid near surface coverage')
-        const green = triangle(base.grass, width, cell, x, z, c)
-        const hard = triangle(base.mineral, width, cell, x, z, c)
+        const green = base.grass[r + c] * u + base.grass[s + c] * v + base.grass[t + c] * w
+        const hard = base.mineral[r + c] * u + base.mineral[s + c] * v + base.mineral[t + c] * w
         grass[k * 4 + c] = biomes ? green + (biomes[8 * k + c] - green) * amount : green
         mineral[k * 4 + c] = biomes ? hard + (biomes[8 * k + c + 4] - hard) * amount : hard
-        const made = triangle(base.earth, width, cell, x, z, c)
-        const kept = triangle(base.state, width, cell, x, z, c)
+        const made = base.earth[r + c] * u + base.earth[s + c] * v + base.earth[t + c] * w
+        const kept = base.state[r + c] * u + base.state[s + c] * v + base.state[t + c] * w
         earth[k * 4 + c] = soils ? made + (soils[soilBytes * k + c] / 255 - made) * amount : made
         state[k * 4 + c] = soils ? kept + (soils[soilBytes * k + c + 4] / 255 - kept) * amount : kept
-        const fired = triangle(base.burnt, width, cell, x, z, c)
+        const fired = base.burnt[r + c] * u + base.burnt[s + c] * v + base.burnt[t + c] * w
         burnt[k * 4 + c] = soils ? fired + (soils[soilBytes * k + c + 8] / 255 - fired) * amount : fired
       }
     }
   }
   for (let j = 0; j < n; j++) {
-    const back = Math.max(0, j - 1), front = Math.min(n - 1, j + 1)
-    const depth = south[front] - south[back]
+    const back = Math.max(0, j - 1) * n, front = Math.min(n - 1, j + 1) * n
     for (let i = 0; i < n; i++) {
       const k = j * n + i
-      const left = Math.max(0, i - 1),
-        right = Math.min(n - 1, i + 1)
-      const a =
-        (heights[j * n + left] - heights[j * n + right]) /
-        (east[right] - east[left])
-      const b = (heights[back * n + i] - heights[front * n + i]) / depth
+      const a = (heights[i > 0 ? k - 1 : k] - heights[i < n - 1 ? k + 1 : k]) / xs.span[i]
+      const b = (heights[back + i] - heights[front + i]) / zs.span[j]
       const s = 1 / Math.sqrt(1 + a * a + b * b)
       normal[3 * k] = a * s
       normal[3 * k + 1] = s
