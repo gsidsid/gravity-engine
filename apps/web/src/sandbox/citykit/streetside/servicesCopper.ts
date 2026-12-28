@@ -1,5 +1,6 @@
 import { formedTube, metal } from '../../port/metalwork'
 import { X, Y, Z } from '../../vessel/geometry'
+import { commutator, pneumatics, pressHead } from './servicesCopperTrim.ts'
 import { type Shop, bronze, chrome, cutout, dial, ember, frame, gasket,
   hands, hose, iron, paper, pilot, red, safety, shoe, zinc } from './servicesKit.ts'
 
@@ -17,7 +18,7 @@ export function rotor(a:Shop){
   box(umber,-1.059,1.087,-.113,1.041,1.466,1.204)
   cover(brick,-1.064,1.103,.571,.965,1.324,.131,.062)
   box(sand,-1.039,1.841,-.107,1.163,.126,1.28)
-  label('BUS 4',-1.068,1.541,.571,.735,.192)
+  label('480 V',-1.249,1.584,.571,.403,.126)
   cutout(a,-1.227,1.145,.571)
   grille(-1.054,.702,.571,.744,.243,4,zinc)
   const y=1.069,z=-.09
@@ -66,6 +67,7 @@ export function rotor(a:Shop){
   box(safety,-1.041,.354,.527,.843,.037,.167)
   box(iron,-1.053,1.172,-.721,.903,1.219,.086)
   for(let i=0;i<6;i++)box(cast,-1.045,.757+.16*i,-.754,.789,.078,.087)
+  commutator(a)
 }
 
 // Opposed pneumatic dispatch cylinders. The sprung half doors turn
@@ -81,7 +83,7 @@ export function dispatch(a:Shop){
   box(dial,0,1.318,.623,.412,.238,.041)
   box(sand,0,1.952,-.077,3.494,.139,1.496)
   box(brick,0,1.881,.668,3.414,.137,.135)
-  label('POST',0,1.876,.7355,.705,.174)
+  label('POST',0,1.876,.7355,.441,.116)
   for(const s of hands){
     const x=s*.974
     t.pipe(iron,[x,.445,-.042],[x,1.968,-.042],.487,fine?24:9)
@@ -92,7 +94,7 @@ export function dispatch(a:Shop){
     box(gasket,x,1.381,.444,.713,.653,.183)
     box(s===1?salt:sand,x,1.641,.544,.806,.178,.122)
     if(!fine)continue
-    label(s<0?'SEND':'TAKE',x,1.643,.605,.649,.154)
+    label(s<0?'SEND':'TAKE',x,1.643,.605,.373,.101)
     for(const k of hands){
       const u=x+k*.403
       box(cast,u,1.292,.445,.096,.519,.278)
@@ -122,6 +124,7 @@ export function dispatch(a:Shop){
   box(iron,0,.657,.538,.543,.164,.147)
   box(oil,0,.644,.608,.418,.061,.043)
   for(let i=0;i<5;i++)box(cast,0,.209+.124*i,-.761,.523,.057,.104)
+  pneumatics(a)
 }
 
 // Rear-fed paper and metal baler. The two hydraulic rams sit under one
@@ -134,7 +137,7 @@ export function baler(a:Shop){
   box(gasket,-.392,1.345,-.121,2.094,.47,1.078)
   box(umber,-.401,1.707,-.022,2.093,.369,1.375)
   box(sand,-.393,1.725,.649,2.017,.304,.135)
-  label('SCRAP',-.393,1.725,.7165,1.086,.215)
+  label('SCRAP',-.693,1.733,.7165,.542,.128)
   box(oil,1.245,.927,-.07,.747,1.127,1.356)
   cover(green,1.244,1.027,.674,.672,.876,.109,.058)
   grille(1.237,.821,.674,.527,.279,5,iron)
@@ -179,6 +182,7 @@ export function baler(a:Shop){
   for(let i=0;i<3;i++)box(i?gasket:ember,1.125+.11*i,1.108,.71,.086,.039,.021)
   t.pipe(brick,[1.232,.787,-.607],[1.232,.787,-.823],.256,18)
   t.turn(iron,[1.232,.787,-.786],[[-.021,.181],[-.067,.181],[-.067,.223],[-.053,.268],[-.021,.268]],16,[Z,X,Y])
+  pressHead(a)
 }
 const soiled=metal.satin(0x6c6151)
 

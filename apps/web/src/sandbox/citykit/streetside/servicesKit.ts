@@ -2,7 +2,7 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { formedTube, metal, press } from '../../port/metalwork'
 import { type Coating, type Shell, X, Y, Z } from '../../vessel/geometry'
-import { exposure } from '../exposure.ts'
+import { usedStock } from './servicesPatina.ts'
 import { inscription } from '../letterpress/cast.ts'
 
 export const hands=[-1,1] as const
@@ -17,13 +17,13 @@ export const white=metal.optic(0xd1c8ab), pilot=metal.optic(0x7ab09e), ember=met
 // All exposed ends use the same local soil field, through the plinth into
 // the rivets. Fine pigment bleeds and film have no per-instance storage.
 export function shop(g:Works,theme:PortTheme,id:string,fine:boolean) {
-  const t:Shell=fine?Object.create(g.g):g.g
-  if(fine) {
-    const finish=exposure(theme,id)
-    t.vertex=(p,n,m,u,v)=>g.g.vertex(p,n,finish(m,p,n),u,v)
-  }
-  const box=(m:Coating,x:number,y:number,z:number,w:number,h:number,d:number)=>
+  const t:Shell=fine?usedStock(g.g,theme,id):g.g
+  const box=(m:Coating,x:number,y:number,z:number,w:number,h:number,d:number)=>{
+    if(fine&&y===h*.5&&w>1.1&&d>1.1)
+      return t.loft(m,[[0,d*.5-.012,w*.5-.012,.019],[.016,d*.5,w*.5,.019],
+        [h-.014,d*.5,w*.5,.019],[h,d*.5-.014,w*.5-.014,.019]],[x,0,z],[Y,Z,X])
     t.box(m,[x,y,z],[w,h,d])
+  }
   // Press square-backed doors with a rolled external lip. The gasket,
   // latch and handle land on this front plane, never on the centreline.
   const cover=(m:Coating,x:number,y:number,z:number,w:number,h:number,d:number,r:number)=>{
@@ -35,13 +35,13 @@ export function shop(g:Works,theme:PortTheme,id:string,fine:boolean) {
     if(!fine)return
     t.turn(m,[x,y,z],[[-.61*r,0],[-.61*r,r],[.41*r,r],[.651*r,.787*r],[.651*r,0]],6,[Z,X,Y],0,Math.PI*2,true)
   }
-  // Face heights in metres. Every return keys 17 mm into the sign bed.
+  // Face heights in metres. Every return keys into a rolled sign bed.
   // Send the civic master explicitly, preserving any host type selection.
   const label=(name:string,x:number,y:number,z:number,w:number,h:number,bg=iron)=>{
-    box(bg,x,y,z+.007,w,h,.038)
+    cover(bg,x,y,z+.02,w,h,.031,.015)
     if(!fine)return
-    inscription(g,name,[x,y,z+.05],w-.076,h-.057,white,true,true,0,theme)
-    for(const s of hands)bolt(x+s*(w*.5-.019),y,z+.026,.0088,zinc)
+    inscription(g,name,[x,y,z+.035],w-.065,h-.028,white,true,true,0,theme)
+    for(const s of hands)bolt(x+s*(w*.5-.019),y,z+.02,.0088,zinc)
   }
   const pull=(x:number,y:number,z:number,w:number,r=.017)=>{
     if(!fine)return
