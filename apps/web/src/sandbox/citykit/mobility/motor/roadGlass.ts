@@ -27,10 +27,10 @@ const aperture = String.raw`
           float offsetX=0.,floorY=.584;
           if(job==1){
             sash=vec4(1.142,2.001,.881,.036);offsetX=.023;
-            ends=vec4(.17,1.872,.216,1.761);drive=vec4(-.344,.61,1.255,1.263);
+            ends=vec4(.17,1.872,.216,1.699);drive=vec4(-.344,.61,1.255,1.263);
           }else if(job==2){
             sash=vec4(1.241,1.956,.638,.051);offsetX=-.397;
-            ends=vec4(.81,2.96,.856,2.752);drive=vec4(0.,1.25,1.354,2.388);
+            ends=vec4(.81,2.96,.856,2.674);drive=vec4(0.,1.25,1.354,2.388);
           }else if(coach){
             sash=vec4(.955,2.274,1.008,.061);floorY=.491;
             ends=vec4(-2.519,2.561,-2.173,2.055);drive=vec4(-.506,1.695,1.352,2.144);
@@ -39,7 +39,7 @@ const aperture = String.raw`
             ends=vec4(-2.103,1.385,-1.766,.763);drive=vec4(-.337,.111,.988,.647);
           }else if(job==5){
             sash=vec4(1.32,2.16,1.021,.064);
-            ends=vec4(.721,2.988,.767,2.745);drive=vec4(-.398,1.161,1.433,2.364);
+            ends=vec4(.721,2.988,.767,2.652);drive=vec4(-.398,1.161,1.433,2.364);
           }else if(job>=6){
             // Original utility stock retains its separate cab drawing.
             sash=job==6?vec4(1.238,1.926,.876,0.):vec4(1.538,2.614,.973,0.);
@@ -121,14 +121,23 @@ const aperture = String.raw`
             if(side){
               if(coach){
                 post=min(abs(hit.z),abs(abs(hit.z)-mix(.898,.885,t)));
-                if(abs(hit.z)<.85)cut=max(cut,.035-abs(hit.y-1.236));
+                if(abs(hit.z)<.85){
+                  cut=max(cut,.035-abs(hit.y-1.236));
+                  cut=max(cut,.031-abs(hit.y-1.992));
+                }
+                // The far traction stack sits behind the rear upright.
+                cut=max(cut,(lotCode>=42.?-1.421:lotCode>=21.?-1.63:-1.528)-hit.z);
+                if(abs(hit.z)>.89)cut=max(cut,1.241-hit.y);
                 post=min(post,min(abs(hit.z-mix(1.966,1.741,t)),abs(hit.z-mix(-1.978,-1.894,t))));
               }else if(compact){
                 post=abs(hit.z-mix(job==4?-.149:-.169,job==4?-.257:-.137,t));
                 if(job==4){
                   post=min(post,abs(hit.z-mix(.949,.579,t)));
-                  cut=max(cut,-1.247-hit.z);
-                }else post=min(post,abs(hit.z-mix(-1.312,-.814,t)));
+                  cut=max(cut,mix(-1.038,-1.39,t)-hit.z);
+                }else {
+                  post=min(post,abs(hit.z-mix(-1.312,-.814,t)));
+                  cut=max(cut,mix(-1.513,-.966,t)-hit.z);
+                }
               }else{
                 float jamb=mix(span.x+.149,span.y-.149,.367);
                 post=abs(hit.z-jamb);
@@ -164,7 +173,7 @@ const chairs = String.raw`
           float seatTop=coach?1.48:job==0?1.073:job==4?1.244:sash.y-.219;
           float seatBottom=coach?.977:job==0?.702:job==4?.763:sash.x+.121;
           float seatRise=seatTop-seatBottom;
-          vec3 leather=job==0?vec3(.218,.134,.082):job==4?vec3(.121,.146,.161):
+          vec3 leather=job==0?vec3(.218,.134,.082):job==4?vec3(.296,.203,.129):
             coach?vec3(.096,.184,.177):vec3(.106,.124,.14);
           leather*=.88+.17*fract(unit*.347);
           // All squabs in a cabin have the same datum. Fold the two
@@ -247,6 +256,16 @@ const chairs = String.raw`
                   upholstery=mix(vec3(.074,.092,.098)+.035*zipper,upholstery,bolster);
                 }
                 if(coach)upholstery+=vec3(.117,.101,.048)*smoothstep(size.y-.099,size.y-.041,r.y);
+                if(job==4){
+                  // Contrast piping follows the bolster. The central
+                  // dressed panel has pressed seams and a headrest join.
+                  vec2 uv=(r.xy+.03)*vec2(12.,7.);
+                  float fold=abs(fract(uv.x+abs(uv.y-.69))-.5);
+                  float welt=1.-smoothstep(.005,.025+aa,abs(seamX-.022));
+                  upholstery*=1.-.158*(1.-smoothstep(.012,.071+aa*11.,fold))*
+                    (1.-bolster)*(1.-smoothstep(.006,.052,aa));
+                  upholstery+=vec3(.081,.057,.034)*welt;
+                }
               }else upholstery*=.84+.21*smoothstep(-.01,.02,inset+size.y-abs(r.y));
               cabin=upholstery*fill+stripTint*(.014+.06*float(coach))*night;
               closest=t;
@@ -485,16 +504,61 @@ export const roadGlass = String.raw`
               cabin+=vec3(.034,.111,.123)*lip*(.31+.69*night);
             }
           }
+          // At eye level the inboard door cap hides the very bottom of
+          // the far pane. It is anchored in metres, independent of how
+          // many triangles the screen or its two adjacent windows use.
+          if(job<6){
+            float kick=clamp((P.y-sash.x)/spanY,0.,1.);
+            float hood=1.-smoothstep(.021,.089+aa,1.-kick);
+            float base=1.-smoothstep(.049,.177+aa,kick);
+            float recess=1.-smoothstep(.028,.131+aa,closest);
+            float hard=flank?.21:coach?.34:.29;
+            cabin*=1.-hard*base-.134*hood;
+            cabin*=1.-.233*recess;
+            if(job==4){
+              // Diffuse skylight entering through the panoramic glass
+              // follows the seat position under the opening.
+              vec3 seat=P+closest*D;
+              float roofLight=1.-smoothstep(.47,.823,abs(seat.x));
+              roofLight*=1.-smoothstep(.731,1.271,abs(seat.z+.387));
+              cabin+=vec3(.064,.078,.082)*roofLight*roadDay*smoothstep(.865,1.244,seat.y);
+            }
+            if(!flank&&!coach&&P.z>(ends.x+ends.y)*.5){
+              // A reflected dash pad and stitched upper eyebrow. Their
+              // image slides across the pane as the observer moves.
+              float rayDepth=max(.104,P.z-drive.w);
+              vec2 dash=P.xy-vec2(drive.x,drive.z)+D.xy*(.218+.321*rayDepth);
+              float visor=dash.y-.091+.243*abs(dash.x);
+              float cap=1.-smoothstep(.021,.049+aa,abs(visor));
+              float seamLight=1.-smoothstep(.003,.011+aa,abs(visor-.024));
+              float reachX=1.-smoothstep(.176,.261+aa,abs(dash.x));
+              cabin+=vec3(.042,.066,.078)*reachX*(cap+.766*seamLight)*(.331+.669*roadDay);
+            }
+          }
           transmitted=mix(transmitted,clamp(cabin,vec3(.023),vec3(.917)),reach);
         }
         #endif
         // Low iron laminate, buried silver film and a narrow lower sky
         // return. Under lamps the direct lobe comes from the scene.
-        float acrossSky=smoothstep(.012,.411,ray.y-.058*cloud);
+        // A shallow bend in each laminated pane moves the skylight
+        // horizon down towards the sill. The printed edge and its
+        // reflected ghost remain aligned in both rendering paths.
+        float warp=flank?.052:.113;
+        float curve=warp*((q.y-.5)*1.6+.334*abs(2.*q.x-1.));
+        float lineOfSky=ray.y-curve-.058*cloud;
+        float acrossSky=smoothstep(-.028,.411,lineOfSky);
+        float topFilm=1.-smoothstep(.007,.127+pixel,q.y);
+        float stripe=1.-smoothstep(.004,.017+pixel,abs(q.y-.079));
+        float fineEdge=1.-smoothstep(.001,.012+pixel,abs(seam-.032));
+        float fresnelStrip=(.101*topFilm+.14*stripe+.116*fineEdge)*closeSkin;
         float sheen=(.78+.22*polar)*(.88+.12*cloud);
         vec3 film=mix(vec3(.078,.103,.129),vec3(.118,.174,.205),acrossSky)*roadDay;
         film+=vec3(.027,.053,.081)*cabinNight*(.433+.567*skyMask);
         film+=vec3(.107,.094,.073)*reflection;
+        film+=vec3(.172,.221,.228)*fresnelStrip*(.243+.757*roadDay);
+        float skyLine=exp(-203.*lineOfSky*lineOfSky);
+        film+=vec3(.085,.087,.078)*skyLine*roadDay*(.381+.619*cloud);
+        transmitted*=1.-fresnelStrip;
         float through=(1.-graze)*(1.-.63*seal);
         glazing*=mix(vec3(.257,.306,.351),vec3(1.),roadDay);
         transmitted*=mix(vec3(.81,.935,.96),vec3(.99),roadDay*.37);

@@ -18,6 +18,7 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
   const face=mesh.getVerticesData('portFace'),paint=mesh.getVerticesData('color'),idx=mesh.getIndices()
   const panels=new Kindling(4.8)
   const mast=mesh.name?.includes('street lantern')
+  const lateral=mesh.name?.includes('street lantern flood/')
   const portal=/Interurban A1 (toll|security)\//.test(mesh.name)
   const rows:number[]=[]
   if(p&&n&&face&&paint&&idx){
@@ -42,11 +43,11 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
         // back over the footway. The shield cuts off light above it.
         const cap=(side?135:167)*y*y
         const cd=cap*(1-Math.exp(-area*(side?17800:32700)/cap))
-        const forward=side?-.28:z>3?.247:.054
+        const forward=side?-.28:lateral?.304:z>3?.247:.054
         const r=rgb[0]**2.2,g=rgb[1]**2.2,blue=rgb[2]**2.2
         const scale=1/Math.max(.005,.2126*r+.7152*g+.0722*blue)
         rows.push(x,y-.092,z,cd,r*scale,g*scale,blue*scale,
-          Math.sqrt(area/Math.PI),0,-Math.sqrt(1-forward*forward),forward,-1)
+          Math.sqrt(area/Math.PI),0,-Math.sqrt(1-forward*forward),forward,lateral?-2:-1)
         i+=3
         continue
       }
@@ -55,11 +56,16 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
       panels.add(p,a,dot>0?b:c,dot>0?c:b,rgb,(n[a+1]<-.52?16200:2150)*power)
     }
   }
+  // The haze pass reserves radii below 13 cm for point markers with no
+  // visible housing. A long, narrow diffuser can have a tiny equivalent
+  // area. Its core is already drawn on the panel, behind the light sample.
+  // Give such lights the extended-source fade without changing flux.
+  const panelFloor=.131
   const bright=panels.take()
   for(let i=0;i<bright.length;i+=EMBER){
     const power=bright[i+3]
     if(power<12)continue
-    const radius=bright[i+7],nx=bright[i+8],ny=bright[i+9],nz=bright[i+10]
+    const radius=Math.max(panelFloor,bright[i+7]),nx=bright[i+8],ny=bright[i+9],nz=bright[i+10]
     rows.push(bright[i]+nx*.074,bright[i+1]+ny*.074,bright[i+2]+nz*.074,
       14600*(1-Math.exp(-power/14600)),bright[i+4],bright[i+5],bright[i+6],radius,nx,ny,nz,0)
   }
@@ -67,7 +73,7 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
     const r=((color>>16&255)/255)**2.2,g=((color>>8&255)/255)**2.2,b=((color&255)/255)**2.2
     const norm=1/Math.max(.005,.2126*r+.7152*g+.0722*b)
     const power=Math.min(14800,candelaOf(size))
-    rows.push(...at,power*(mode<0?1:4),r*norm,g*norm,b*norm,.12,0,mode<0?-.91:0,0,Math.max(mode,0))
+    rows.push(...at,power*(mode<0?1:4),r*norm,g*norm,b*norm,mode<0?panelFloor:.12,0,mode<0?-.91:0,0,Math.max(mode,0))
   }
   appendSignLights(rows,mesh)
   return rows.length?Float32Array.from(rows):undefined

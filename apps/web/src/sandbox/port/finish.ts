@@ -540,6 +540,13 @@ export class PortFinish extends MaterialPluginBase {
       #else
         componentP=position;
         ${roadFrame}
+        #if defined(THIN_INSTANCES) && defined(UV1)
+          // The transit window code already carries its metre coordinates.
+          // Supply the grade here, even on stock without a face attribute.
+          if(uv.x>.96875&&uv.x<.98828125&&uv.y< -10.&&uv.y> -11.){
+            componentP=normalize(finalWorld[1].xyz);
+          }
+        #endif
       #endif
       #ifdef PORT_FACE
         fitted=portFace;

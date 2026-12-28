@@ -7,9 +7,9 @@ import type { Lamp } from '../../light/lamps'
 // diffuse pools still receive the individual directional apertures.
 type Strip={
   x:number, y:number, z:number, dx:number, dz:number,
-  lo:number, hi:number, power:number, r:number, g:number, b:number, radius:number
+  lo:number, hi:number, power:number, rail:boolean, r:number, g:number, b:number, radius:number
 }
-const empty=():Strip=>({x:0,y:0,z:0,dx:0,dz:0,lo:0,hi:0,power:0,r:0,g:0,b:0,radius:0})
+const empty=():Strip=>({x:0,y:0,z:0,dx:0,dz:0,lo:0,hi:0,power:0,rail:false,r:0,g:0,b:0,radius:0})
 export function lanePools(){
   const banks=[empty(),empty(),empty(),empty()]
   let count=0
@@ -24,11 +24,15 @@ export function lanePools(){
       if(power<2100||y<eye.y-72||(x-eye.x)**2+(z-eye.z)**2>112*112)continue
       const a=data[i+8],b=data[i+10],length=Math.hypot(a,b)
       if(length<.01)continue
-      const dx=a/length,dz=b/length
+      // A transverse flood head has three lenses along the traffic axis,
+      // all aimed inwards. The reflected strip follows the rail instead
+      // of the beam. Keep the beam direction for atmospheric scattering.
+      const across=data[i+11]<-1.5
+      const dx=(across?b:a)/length,dz=(across?-a:b)/length
       let j=0,t=0
       for(;j<count;j++){
         const bank=banks[j],u=x-bank.x,v=z-bank.z
-        if(Math.abs(y-bank.y)>.38||Math.abs(bank.dx*dz-bank.dz*dx)>.049)continue
+        if(bank.rail!==across||Math.abs(y-bank.y)>.38||Math.abs(bank.dx*dz-bank.dz*dx)>.049)continue
         if(Math.abs(u*bank.dz-v*bank.dx)>.69)continue
         t=u*bank.dx+v*bank.dz
         if(Math.max(bank.hi,t)-Math.min(bank.lo,t)<=23)break
@@ -36,7 +40,7 @@ export function lanePools(){
       if(j===count){
         if(j===banks.length)continue
         const bank=banks[count++]
-        bank.x=x;bank.y=y;bank.z=z;bank.dx=dx;bank.dz=dz
+        bank.x=x;bank.y=y;bank.z=z;bank.dx=dx;bank.dz=dz;bank.rail=across
         bank.lo=bank.hi=t=0
         bank.power=bank.r=bank.g=bank.b=bank.radius=0
       }
@@ -68,7 +72,9 @@ export function lanePools(){
       lamp.to.set(p,y-curve*(p*p+q*q),q)
       lamp.shielded=true
       lamp.radius=Math.max(.27,b.radius*.73)
-      lamp.reach=Math.min(54,11.5+.123*Math.sqrt(b.power))
+      // The broad-beam rail optics must overlap even across a two-way
+      // merge. Preserve their peak intensity and the shield cut-off.
+      lamp.reach=Math.min(54,11.5+(b.rail?.181:.123)*Math.sqrt(b.power))
       lamp.color[0]=scale*b.r
       lamp.color[1]=scale*b.g
       lamp.color[2]=scale*b.b

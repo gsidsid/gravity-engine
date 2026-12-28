@@ -210,6 +210,8 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
           seal=1.-roadWindow.a;
           glow=roadWindow.rgb;
           rough=.069;
+          // The intercity train uses safety laminate below the shade strip.
+          if(vDiffuseUV.x>.96875&&vDiffuseUV.x<.984375&&coatId==3.)rough=.083+.059*(1.-roadWindow.a);
         }
         if(seal>.5){kindOut=1.;rough=.7;albedo=vec3(.015);}
       }else glow=unpack(adopt(color.rgb))*2.5;
@@ -422,6 +424,13 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   #ifdef MOTOR_TRACTION
     lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,${restless}.);
   #else
-    lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,0.);
+    // A moving train has no motorPhase. Its windshield still needs the
+    // same heated-glass treatment and temporal rejection as the road fleet.
+    float motionBody=0.;
+    #if defined(DIFFUSE) && defined(THIN_INSTANCES) && !defined(CITY_SHAPES)
+      if(vDiffuseUV.x>.96875&&vDiffuseUV.x<.98828125&&vDiffuseUV.y< -10.&&vDiffuseUV.y> -11.)
+        motionBody=${restless}.;
+    #endif
+    lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,motionBody);
   #endif
 }`

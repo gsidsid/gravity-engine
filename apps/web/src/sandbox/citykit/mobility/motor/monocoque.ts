@@ -1,3 +1,4 @@
+import { tractionFloor } from './pressworkFloor'
 import { type Car, sides, down, seal, iron, steel } from '../../../urban/fleet/schedule'
 import { type V, type Coating, Y, dot, unit, sub, cross } from '../../../vessel/geometry'
 import { sheet, mix, nrm, black, rubber, edge, panel } from './die'
@@ -68,7 +69,10 @@ function wing(b: Car, f: Frame, s: number, z: number) {
       const radius=f.arch+height
       const y=i<0||i>n ? low : r+radius*v
       const k=Math.max(y-r,0)/(h-r)
-      const crown=bottom+(top-bottom)*k
+      // The rolled rim stands out over the wheel crown, then returns
+      // to the original surveyed corner at the kick panel and sill.
+      const lift=(model===3?.021:model===4?.014:z>0?.026:.023)*v*v
+      const crown=bottom+(top-bottom)*k+lift*(1-height/f.welt*.31)
       return at(s,liner?wall:crown+distance,y,z+radius*u)
     }
     const lip=[make(0,0,true),make(-.012,0)]
@@ -132,7 +136,7 @@ function span(b:Car,f:Frame,s:number,lo:number,hi:number,first:boolean,last:bool
       p(x-(atWell?0:.043),h),p(x,h+.034),l,chamfer,crest,e,
     ]
   }
-  const paint:Coating[]=[rubber,model===0?iron:panel,b.ink,model===4?black:b.ink,b.ink]
+  const paint:Coating[]=[rubber,model===0?iron:panel,b.ink,b.ink,b.ink]
   let prev=edge(rails[0],!first)
   for(let i=1;i<rails.length;i++){
     const row=rails[i]
@@ -161,6 +165,7 @@ export function monocoque(b:Car,f:Frame) {
   const end=f.ribs.at(-1)![0],start=f.ribs[0][0]
   const wall=b.track-.53*b.r-b.halfTyre
   const k=f.arch+f.welt
+  tractionFloor(b,Math.min(-rear,front)-k)
   const height=model===3?.48:model===4?.654:.629
   const bottom=sill+(model===4?.074:.033)
   t.box(iron,[0,(height+bottom)*.5,(end+start)*.5],[2*wall,height-bottom,end-start-.055],b.mid?.021:0)

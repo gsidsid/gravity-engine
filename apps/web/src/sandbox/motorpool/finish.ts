@@ -1,5 +1,6 @@
 import { frames, steerLock } from './chassis'
 import { belts } from './traction'
+import { intercityPane, intercityView } from '../citykit/fabric/railGlass'
 import { apronPane, apronView } from '../citykit/mobility/motor/apronGlass'
 import { roadGlass } from '../citykit/mobility/motor/roadGlass'
 import { expressPane, expressView } from '../citykit/rail/expressGlassShader'
@@ -22,6 +23,7 @@ export const finish = String.raw`
     if(roadPane)q.x=(fract(cabKey)-.0625)/.875;
     ${expressPane}
     ${apronPane}
+    ${intercityPane}
     vec2 edgeDist=min(q,1.-q);
     float seam=max(.0,min(edgeDist.x,edgeDist.y));
     float pixel=max(.00001,length(fwidth(q)));
@@ -74,6 +76,8 @@ export const finish = String.raw`
         ${expressView}
       }else if(apronLens){
         ${apronView}
+      }else if(intercity){
+        ${intercityView}
       }else if(vDiffuseUV.x<0.){
         // Project two cabin depths through each real saloon window. Use
         // car-space metres across the mullions, so the seat backs and

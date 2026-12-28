@@ -1,3 +1,4 @@
+import { tractorRack } from './pressworkCargo'
 import { fifthSupports } from './service'
 import { towKit } from './depot'
 import { reversing } from '../motor/screenKit'
@@ -145,6 +146,7 @@ export function tractor(b:Car){
   towKit(b)
   const {t,mid,fine}=b
   hitch(b)
+  tractorRack(b)
   fifthSupports(b)
   power(b)
   lines(b)

@@ -44,6 +44,18 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
     }
     return {notice:n,model}
   }))
+  // Reject distant runs before testing individual masts. Each run has
+  // its own surveyed envelope, including long stretches over junctions.
+  const rows=loops.flatMap(({lamps})=>{
+    const groups=[]
+    for(let i=0;i<lamps.length;i+=16){
+      const run=lamps.slice(i,i+16)
+      const {x,y,z}=run[run.length>>1]
+      const radius=2520+Math.max(...run.map(p=>Math.hypot(p.x-x,p.y-y,p.z-z)))
+      groups.push({x,y:y+6,z,run,radius})
+    }
+    return groups
+  })
   function draw(eye:Eye) {
     // Streets has finished installing the permanent drawings by the
     // first survey. Keep the optical pass out of the chart/worker path.
@@ -85,12 +97,16 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
       if(sq>(text==='marker'?1150:2850)**2||!streets.visible(x,y+5,z,9))continue
       streets.stand(model(Math.sqrt(sq)),x,y,z,dx,-dz)
     }
-    for(const {lamps} of loops)for(const {x,y,z,dx,dz} of lamps){
-      const range=Math.hypot(eye.x-x,eye.y-y-6,eye.z-z)
-      if(range>3890||(range>454&&!streets.visible(x,y+6,z,10)))continue
-      // The same daylight switch and cartridge as the trunk motorway.
-      streets.stand(mast(range),x,y,z,-dx,dz)
-      streets.stand(light(range),x,y,z,-dx,dz)
+    for(const row of rows){
+      if((eye.x-row.x)**2+(eye.y-row.y)**2+(eye.z-row.z)**2>row.radius**2)continue
+      for(const {x,y,z,dx,dz} of row.run){
+        const sq=(eye.x-x)**2+(eye.y-y-6)**2+(eye.z-z)**2
+        if(sq>2520**2||(sq>454**2&&!streets.visible(x,y+6,z,10)))continue
+        // Fittings behind the driver can illuminate the visible road.
+        const r=Math.sqrt(sq)
+        streets.stand(mast(r),x,y,z,-dx,dz)
+        streets.stand(light(r),x,y,z,-dx,dz)
+      }
     }
   }
   return {chunks,joins,draw,hosts:sight.hosts,openings:sight.openings}

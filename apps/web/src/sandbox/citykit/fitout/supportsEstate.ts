@@ -43,7 +43,20 @@ function leader(a:Pier){
   shoe(hall?site.ceramic:concrete,leaf,-.048,service?.768:.913,.996,plinth-.051,head+.034,.082)
   box(core,q,mid,-.039,.238,h+.051,.716)
   box(p.flank,-q,mid,.431,.172,h+.084,.184)
-  if(!fine)return
+  if(!fine){
+    box(gun,0,head-.011,-.016,1.103,.152,1.153)
+    box(steel,0,plinth+.037,-.027,1.142,.128,1.158)
+    if(service){
+      box(brass,q,mid,.412,.191,h+.084,.222)
+      box(gun,q,plinth+.183,.427,.304,.289,.332)
+      box(iron,q,mid+.368,.349,.281,.147,.464)
+    }else{
+      box(p.frame,q,mid,.371,.214,h-.091,.186)
+      box(iron,0,1.767,.464,.46,1.473,.151)
+      box(hall?brass:site.lining,0,1.771,.534,.348,.896,.082)
+    }
+    return
+  }
   for(const x of [q,-q]){
     box(gun,x,head-.156,.458,.264,.347,.226)
     stud(hall?brass:nickel,x,head-.218,.561,.052)
@@ -79,7 +92,13 @@ function thermal(a:Pier){
   shoe(p.rib,0,-.108,.982,.928,plinth-.111,head+.084,.139)
   for(const s of hands)box(site.ceramic,s*.377,mid,.212,.227,h+.114,.608)
   box(core,0,mid,.399,.576,h+.011,.194)
-  if(!fine)return
+  if(!fine){
+    box(steel,0,plinth+.03,-.017,1.124,.177,1.183)
+    box(gun,0,head-.51,.483,.56,.747,.156)
+    box(service?felt:site.lining,0,service?plinth+.581:1.818,.468,.479,service?.613:1.191,.171)
+    box(p.shell,0,head-.492,.557,.453,.227,.078)
+    return
+  }
   const vent=(y:number,n:number)=>{
     const height=n*.118+.143
     panel(steel,0,y,.489,.554,height,.168,.054)
@@ -115,7 +134,18 @@ function hoist(a:Pier){
     box(lining,x,mid,.382,heavy?.406:.314,h+.088,.128)
   }
   box(p.frame,0,mid,-.487,.816,h+.056,.12)
-  if(!fine)return
+  if(!fine){
+    box(gun,0,plinth+.131,.326,1.073,.261,.318)
+    box(steel,0,head-.17,.312,.981,.182,.348)
+    if(service){
+      box(brass,0,mid,.217,.132,h-.177,.141)
+      box(p.flank,0,1.538,.329,.893,.313,.367)
+    }else{
+      box(iron,0,2.032,.418,.691,1.424,.213)
+      box(felt,0,2.124,.518,.491,.986,.124)
+    }
+    return
+  }
   const plate=heavy?1.051:.926
   for(const y of [plinth+.171,head-.212]){
     box(gun,0,y,.333,plate,.269,.321)

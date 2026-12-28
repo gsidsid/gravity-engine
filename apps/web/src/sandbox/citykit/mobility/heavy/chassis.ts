@@ -1,3 +1,4 @@
+import { splash, flare, equalizer } from './pressworkAxles'
 import { type V, Y, Z, X } from '../../../vessel/geometry'
 import { type Car, sides, iron, alloy, steel, seal, down } from '../../../urban/fleet/schedule'
 import { flank, grit, hydraulic, pin, shell } from './form'
@@ -19,8 +20,9 @@ function guard(b:Car,s:number,z:number) {
   const row=(a:number,heel:boolean)=>{
     const u=-Math.cos(a),v=Math.sin(a)
     const point=(x:number,d:number):V=>[s*x,heel?spring:r+v*(arch+d),z+u*(arch+d)]
-    return [point(wall,0),point(wing-.014,0),point(wing+.003,.017),
-      point(wing+.003,.035),point(wing-.009,.047),point(wall,.047)]
+    const lip=wing+flare(b,z,v)
+    return [point(wall,0),point(lip-.014,0),point(lip+.003,.017),
+      point(lip+.003,.035),point(lip-.009,.047),point(wall,.047)]
   }
   let prior=row(0,true)
   t.face(prior,seal,down)
@@ -37,6 +39,7 @@ function guard(b:Car,s:number,z:number) {
     prior=next
   }
   t.face(prior,seal,down)
+  splash(b,s,z,wing,arch,spring)
   const c=r+arch+.047
   // Load ears sit over the wheel axis. Only the tread and spider rotate.
   t.box(iron,[s*(wall-.011),c-.031,z],[.124,.135,.26],mid?.016:0)
@@ -48,7 +51,7 @@ function guard(b:Car,s:number,z:number) {
   }
   if(fine)for(const a of [.129,.365,.608,.843]){
     const theta=a*Math.PI
-    pin(b,[s*(wing+.003),r+(arch+.026)*Math.sin(theta),z-(arch+.026)*Math.cos(theta)],flank(s),.013)
+    pin(b,[s*(wing+flare(b,z,Math.sin(theta))+.003),r+(arch+.026)*Math.sin(theta),z-(arch+.026)*Math.cos(theta)],flank(s),.013)
   }
 }
 
@@ -108,6 +111,7 @@ export function frame(b:Car){
     for(const s of sides)guard(b,s,z)
   }
   for(const s of sides){
+    equalizer(b,s,gauge(b).wing)
     const p=s*(nose-.247)
     t.box(hydraulic,[0,belt-.25,p],[1.276,.202,.196],mid?.034:0)
   }

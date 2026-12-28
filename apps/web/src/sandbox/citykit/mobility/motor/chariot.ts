@@ -1,5 +1,5 @@
 import { hireValance } from './equipment'
-import { hireRoof } from './rooftops'
+import { hail, haunch, windChannel } from './pressworkHire'
 import { reversing } from './screenKit'
 import { type Car, sides, iron, steel } from '../../../urban/fleet/schedule'
 import { type V, Z, X, Y } from '../../../vessel/geometry'
@@ -10,7 +10,7 @@ import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
 import { doorPress, returnWing } from './closures'
 import { signature } from './signature'
-import { black, casting, cheek, cool, duct, edge, hem, mirror, obsidian, orange, panel, white } from './die'
+import { black, casting, cheek, duct, edge, hem, mirror, obsidian, panel, white } from './die'
 
 // Low, rear-biased electric hire car. The fender tops are above the
 // depressed hood and the glazing tucks into the shoulder behind the
@@ -137,9 +137,6 @@ function doors(b:Car,s:number) {
   cheek(b,s,.931,b.ink,[[-.907,.276],[-.811,.372],[.738,.372],[.902,.263],[.76,.247],[-.832,.247]],.064)
   if(!mid)return
   cheek(b,s,.929,black,[[-1.011,.492],[-.91,.696],[-.728,.638],[-.808,.483]],.137,.008)
-  for(const z of [-.696,-.409]) {
-    t.box(b.accent,[s*.922,.579,z],[.031,.116,.241],.013)
-  }
   plate(b,label.transit,[s*.95,.58,-.553],.443,.096,.24,[0,0,-s])
   doorPress(b,chariotFrame,s)
   mirror(b,s,[s*.747,.934,.934],.144)
@@ -155,25 +152,13 @@ export function chariot(b:Car) {
   for(const s of sides) {
     doors(b,s)
     signature(b,s)
+    haunch(b,s)
     const v=(z:number,h:number,x:number):V=>[s*x,h,z]
     hem(b,b.ink,[v(-2.074,.894,.755),v(-1.137,1.295,.626),v(-.803,1.337,.66)],.077,.087)
   }
   nose(b)
   hireValance(b)
+  windChannel(b)
   tail(b)
-  hireRoof(b)
-  const {t,mid}=b
-  t.loft(iron,[[-.612,.258,.026,.016,0,1.418],[-.432,.29,.051,.026,0,1.446],
-    [-.279,.268,.054,.027,0,1.451],[-.158,.231,.034,.019,0,1.429]],[0,0,0],[Z,X,Y])
-  t.box(white,[0,1.462,-.204],[.428,.053,.093],.014)
-  if(mid) {
-    for(const s of sides)t.box(orange,[s*.233,1.457,-.263],[.031,.044,.134],.009)
-    t.box(cool,[0,1.473,-.536],[.282,.028,.059],.007)
-    t.box(black,[0,1.487,-.201],[.458,.017,.113],.005)
-    if(b.fine)for(const s of sides) {
-      t.box(steel,[s*.121,1.429,-.329],[.046,.076,.271],.008)
-      t.box(black,[s*.092,1.456,-.158],[.009,.036,.014])
-      t.pipe(obsidian,[s*.185,1.454,-.165],[s*.185,1.454,-.145],.012,10)
-    }
-  }
+  hail(b)
 }

@@ -101,6 +101,22 @@ function shade(g:Brush,row:number,w:number,h:number,x:number,y:number) {
   g.fillRect(0,0,w,h)
 }
 
+// The folded membrane uses six overlapping screens. Limit the transfer
+// of each pass and finish the dark stock before setting the type. This
+// preserves the fine filaments beneath bloom on a wet or snowy street.
+function engraving(g:Brush,row:number,x:number,y:number,zoom:number,w:number,h:number){
+  g.save()
+  if(row!==3)g.globalAlpha=.54
+  figure(g,row,0,x,y,zoom)
+  if(row!==3){
+    g.globalAlpha=1
+    g.globalCompositeOperation='multiply'
+    g.fillStyle='#d4c0bb'
+    g.fillRect(0,0,w,h)
+  }
+  g.restore()
+}
+
 function serial(g:Brush,row:number,x:number,y:number,w:number,h:number){
   const id=art[row],b=house(id)
   const dst:Stamp[]=[]
@@ -117,7 +133,7 @@ function panorama(g:Brush,row:number) {
     // Full bleed tissue engravings with an intentionally quiet imprint.
     const left=row===11
     const x=left?267:29
-    figure(g,row,id,left?104:449,row===3?149:116,row===3?1.28:1.15)
+    engraving(g,row,left?104:449,row===3?149:116,row===3?1.28:1.15,560,240)
     if(!row){
       const dst:Stamp[]=[]
       word(dst,b,title,0,0,290,63,hex(colour),.15,4)
@@ -193,7 +209,8 @@ function portrait(g:Brush,row:number) {
   shade(g,row,240,944,120,132)
   // The first 336 texels must tell the full story on the short transit
   // cases. The long return is visible only on a tower.
-  figure(g,row,id,120,row===3?142:158,row===3?.82:id===0?.87:.84)
+  if(id===0)engraving(g,row,120,row===3?142:158,row===3?.82:.87,240,944)
+  else figure(g,row,id,120,158,.84)
   signature(g,id,28,21,184,32,row===3?fg:undefined)
   if(row===1||row===2)serial(g,row,29,261,182,54)
   else if(row===3){

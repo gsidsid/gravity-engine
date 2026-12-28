@@ -1,3 +1,4 @@
+import { cantrail } from './pressworkCab'
 import { access } from './access'
 import { type V, type Coating, add, sub, mul, unit } from '../../../vessel/geometry'
 import { type Car, iron, steel, seal, sides, fibre, leather } from '../../../urban/fleet/schedule'
@@ -7,9 +8,9 @@ import { amber, flank, front, handle, hydraulic, insert, oil, pin, shell, top, v
 
 type Cell={ x:number; w:number; z:number; nose:number; floor:number; roof:number; cut:number; rake:number }
 const cab:Record<number,Cell>={
-  1:{x:.023,w:.881,z:.17,nose:1.872,floor:.992,roof:2.15,cut:.178,rake:.111},
-  2:{x:-.397,w:.638,z:.81,nose:2.96,floor:1.091,roof:2.093,cut:.141,rake:.208},
-  5:{x:0,w:1.021,z:.721,nose:2.988,floor:1.116,roof:2.297,cut:.193,rake:.243},
+  1:{x:.023,w:.881,z:.17,nose:1.872,floor:.992,roof:2.15,cut:.178,rake:.173},
+  2:{x:-.397,w:.638,z:.81,nose:2.96,floor:1.091,roof:2.093,cut:.141,rake:.286},
+  5:{x:0,w:1.021,z:.721,nose:2.988,floor:1.116,roof:2.297,cut:.193,rake:.336},
 }
 const mix=(a:V,c:V,u:number)=>add(a,mul(sub(c,a),u))
 
@@ -189,5 +190,6 @@ export function driver(b:Car) {
       }
     }
   }
+  cantrail(b,cab[model],a,h,taper)
   if(mid&&model===2)vent(b,[x-.103,roof+.003,1.576],top,.492,.41,6)
 }

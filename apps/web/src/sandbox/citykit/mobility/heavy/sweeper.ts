@@ -1,3 +1,4 @@
+import { tailgate } from './pressworkCargo'
 import { sweepService } from './service'
 import { sprayPack } from './depot'
 import { reversing } from '../motor/screenKit'
@@ -65,6 +66,7 @@ function broom(b:Car,s:number){
 export function sweeper(b:Car){
   reversing(b,0,1.789,-1.943)
   sprayPack(b)
+  tailgate(b)
   sweepService(b)
   const {t,mid,fine,theme}=b
   const rear=end(-1)

@@ -1,3 +1,4 @@
+import { horn } from './pressworkBumper'
 import { type V, type Coating } from '../../../vessel/geometry'
 import { type Car, lamps, sides, seal, iron, steel, alloy } from '../../../urban/fleet/schedule'
 import { brake, diode } from '../../../motorpool/shop'
@@ -126,6 +127,7 @@ export function impact(b:Car,s:number) {
     if(front)vent(b,at(0,.901,.033),a,.879,.178,5,b.accent)
     else insert(b,iron,at(0,.899,.028),a,.982,.148,.036,.054,.009)
   }
+  if(front)horn(b)
   // Keep the centre throat clear of the sealed light pods.
   const throat=short?.643:.763
   if(front)vent(b,at(0,beam+.009,.062),a,throat,.233,5,tractor?steel:iron)

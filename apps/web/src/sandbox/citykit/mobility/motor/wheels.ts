@@ -1,5 +1,6 @@
 import { type V, type Axes, Y } from '../../../vessel/geometry'
 import { type Car, sides, iron, tyre, steel } from '../../../urban/fleet/schedule'
+import { roadDish, beadLock } from './pressworkWheels'
 import { wheelFace } from '../roadWheel'
 
 // The steering pivot and contact patch both use the motion schedule.
@@ -36,43 +37,9 @@ function wheel(b: Car, s: number, z: number) {
   g.articulated(
     -32 - z,
     () => {
-      if (!fine) {
-        t.turn(
-          tyre,
-          at,
-          [
-            [-d, 0],
-            [-d, 0.88 * r],
-            [-0.68 * d, r],
-            [0.69 * d, r],
-            [d, 0.82 * r],
-            [d, 0.59 * r],
-          ],
-          n,
-          axis,
-        )
-        t.turn(
-          steel,
-          at,
-          [
-            [d, 0.59 * r],
-            [d * 0.71, 0.48 * r],
-            [d * 0.71, 0.25 * r],
-            [d, 0.19 * r],
-          ],
-          n,
-          axis,
-        )
-        t.turn(
-          b.accent,
-          at,
-          [[d, 0.19 * r], [d, 0]],
-          n,
-          axis,
-        )
-        return
-      }
-      wheelFace(b, s, z)
+      if (fine && b.model !== 4) wheelFace(b, s, z)
+      else roadDish(b, s, z)
+      if (fine) beadLock(b, s, z)
     },
     r * 0.25,
   )

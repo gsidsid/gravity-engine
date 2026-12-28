@@ -6,6 +6,7 @@ import { X, Y, Z, type Coating, type V } from '../vessel/geometry'
 import { outlines } from '../frontage/sign'
 import { inscription } from './estates/front'
 import { stock } from './terminal/profiles'
+import { foundryRails, railSocket, streetCabinet } from '../citykit/fitout/soffitMarquee.ts'
 
 // The two spill sources are at [±.56, 9.6, 0] in street coordinates.
 // Work in the sign painter's plane, front +Z, then face both carriageways.
@@ -240,7 +241,7 @@ function supply(b: Drawing, shell: Coating, trim: Coating) {
     [0, 0, 0],
     [Y, X, Z],
   )
-  if (!fine) return
+  if (!fine) return streetCabinet(b, false)
   for (const x of sides)
     for (const s of sides) {
       const at: V = [0.537 * x, 0.188, 0.597 * s]
@@ -564,6 +565,7 @@ function foundry(b: Drawing) {
       [0, 0, 0],
       [Y, X, Z],
     )
+    railSocket(b, s, fine)
     for (const k of [2.997, 5.091]) {
       t.beam(p.frame, [0.912 * s, k, 0], [0.008 * s, k - 0.944, 0], 0.131, 0.195)
     }
@@ -949,7 +951,7 @@ function distant(b: Drawing) {
     [8.871, 1.677, 5.628, 0.233],
     [9.591, 1.91, 4.63, 0.787],
   ][id]
-  t.box(p.frame, [0, 1.076, 0], [1.315, 2.152, 1.079])
+  streetCabinet(b, true)
   t.loft(
     p.glass,
     [
@@ -960,8 +962,7 @@ function distant(b: Drawing) {
     [Z, X, Y],
   )
   if (id === 2) {
-    for (const s of sides) t.box(p.rib, [s * 0.891, 6.155, 0], [0.231, 12.31, 0.548])
-    t.box(p.trim, [0, 12.309, 0], [2.106, 0.467, 0.84])
+    foundryRails(b)
   } else {
     for (const s of sides)
       t.beam(
