@@ -1,5 +1,5 @@
 name: Matched rendering bounds
-run-name: Verify whole-plot habitat bounds against live worker packets (${{ github.run_number }})
+run-name: Compare lighting paths in motion with a fixed full-resolution world and output (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -14,17 +14,16 @@ jobs:
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
-        course: [dune,forest,city]
+        course: [time-street,time-forest,time-dune,photo-street,photo-forest,photo-dune]
     env:
-      LABEL: plots-${{ matrix.course }}
+      LABEL: lighting-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 2
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -44,14 +43,27 @@ jobs:
         shell: bash
         working-directory: apps/web
         run: |
-          set -euo pipefail
+          set -eu
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test src/sandbox/genesis/{bareGround,pasture}.test.mjs
-          git show HEAD^:apps/web/src/sandbox/genesis/pasture.ts > "$RUNNER_TEMP/stock.ts"
-          node src/sandbox/genesis/pasture-native.mjs "$dir" "$RUNNER_TEMP/stock.ts" "$RUNNER_TEMP/packets.jsonl" --site "$COURSE" --channel chrome --seconds 12 |tee "$out/replay.log"
+          node --test scripts/flight-study/{optics-study,path-grid}.test.mjs
+          site="${COURSE#*-}"
+          extra=
+          if [[ "$site" == street ]];then site=city;extra=--lowStreet;fi
+          bad=0
+          for mode in timed zoom;do
+            opt=
+            if [[ "$mode" == zoom ]];then opt="--zoom --reverse";fi
+            args=
+            if [[ "$COURSE" == time-* ]];then
+              args="--timed --steps 80 --warm 32"
+              if [[ "$mode" == timed ]];then args="$args --gpu";fi
+            fi
+            node scripts/flight-study/path-grid.mjs "$dir" "$site" "$out/$mode" --channel chrome --grids 3,4 $args $extra $opt || bad=1
+          done
+          exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
         with:

@@ -20,8 +20,8 @@ export function opticsPlan(width,sizes,reverse=false){
 // Only the final film grain's clock is matched. This pass cannot enter
 // history. Every measured picture uses a distinct successive frame just
 // as in the game. The engine counter and all temporal feedback are live.
-export function installOptics(arms,photos){
-  let after,installed=false,film,actual
+export function installOptics(arms,photos,extension){
+  let after=window.__afterFlightFrame,installed=false,film,actual
   const log=()=>window.__routeLog
   function leave(f){
     if(!installed&&f.canvas.dataset.state==='ready'&&f.lumen){
@@ -44,6 +44,7 @@ export function installOptics(arms,photos){
           return set.call(this,name,value)
         }
       }
+      extension?.install(f)
       installed=true
     }
     const n=log()?.frames.length,result=after?.(f)
@@ -52,6 +53,7 @@ export function installOptics(arms,photos){
       if(row.count!==actual||film!==n+1)throw Error('Missing or stale grain phase')
       row.filmFrame=film
     }
+    if(extension&&log()?.frames.length>n)extension.observe(f,log().frames.at(-1))
     film=actual=undefined
     return result
   }
@@ -70,18 +72,19 @@ export function checkOptics(log,arm,options){
   return issues
 }
 
-async function run(){
+export async function runOptics(extension){
   const {positionals:[build,site,out],values:v}=parseArgs({allowPositionals:true,options:{
     sizes:{type:'string'},width:{type:'string'},zoom:{type:'boolean'},timed:{type:'boolean'},
     reverse:{type:'boolean'},channel:{type:'string'},software:{type:'boolean'},steps:{type:'string'},
-    warm:{type:'string'},rate:{type:'string'},lowStreet:{type:'boolean'},all:{type:'boolean'}
+    warm:{type:'string'},rate:{type:'string'},lowStreet:{type:'boolean'},all:{type:'boolean'},
+    ...extension?.args
   }})
   if(!build||!out||!['dune','city','forest'].includes(site)||v.lowStreet&&site!=='city')
     throw Error('Use BUILD dune|forest|city OUT [--sizes 1280,960,640 --lowStreet --zoom --timed]')
   const photos=!v.timed,mode=(photos?(v.zoom?'zoomPictures':'pictures'):(v.zoom?'zoom':'timed'))
   const width=Number(v.width??1280),height=width*9/16,output=[width,height]
   const sizes=(v.sizes??'1280,960,640').split(',').map(Number)
-  const arms=opticsPlan(width,sizes,v.reverse)
+  const arms=extension?extension.plan(width,v):opticsPlan(width,sizes,v.reverse)
   const steps=Number(v.steps??(photos?16:120)),rate=Number(v.rate??(photos?steps/4:30)),warm=Number(v.warm??32)
   const options={site,mode,steps,rate,warm,arms,output,photos,lowStreet:!!v.lowStreet,software:!!v.software}
   const report={options,errors:[],groups:[],pairs:[],inspections:[]}
@@ -98,7 +101,8 @@ async function run(){
     browser=await chromium.launch({channel:v.channel||'chromium',args})
     const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1})
     report.browser=browser.version()
-    await page.addInitScript({content:'('+installOptics+')('+JSON.stringify(arms)+','+photos+')'})
+    const study=extension?extension.script(options,v):'undefined'
+    await page.addInitScript({content:'('+installOptics+')('+JSON.stringify(arms)+','+photos+','+study+')'})
     let i=0
     const logs=await runRoutes({page,site,url:'http://127.0.0.1:'+server.httpServer.address().port,
       modes:arms.map(()=>mode),steps,rate,warm,every:1,syncPhase:photos,lowStreet:!!v.lowStreet,timeout:600000,
@@ -107,11 +111,12 @@ async function run(){
         writeFileSync(join(out,file),Buffer.from(png,'base64'))
         return file
       },
-      onLog(log){
+      async onLog(log){
         const a=arms[i++]
+        const study=await extension?.collect(page,log,a,options,v)
         save(join(a.label,mode),log)
         const errors=checkOptics(log,a,options)
-        const group={...a,n:log.frames.length,issues:log.issues,errors,timing:log.timing}
+        const group={...a,n:log.frames.length,issues:log.issues,errors,timing:log.timing,study}
         report.groups.push(group)
         console.log('optics',JSON.stringify(group))
         report.errors.push(...errors)
@@ -135,7 +140,7 @@ async function run(){
           temporal:s?.worstTemporalTile?.max,meanTemporal:s?.temporal?.mean}))
         report.errors.push(...pair.errors)
         if(!s||s.phaseMismatch||s.grainPhaseMismatch||s.n!==steps+1||s.adjacent!==steps||
-            s.renderMismatch!==(log===last?0:steps+1))report.errors.push('Mismatched comparison '+names)
+            s.renderMismatch!==(String(arms[k].inner)===String(arms[j].inner)?0:steps+1))report.errors.push('Mismatched comparison '+names)
       }
       if(log===last)continue
       const detail=await reviewDetail(first,last,log,rgb)
@@ -165,4 +170,4 @@ async function run(){
     if(report.errors.length)process.exitCode=1
   }
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await run()
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await runOptics()
