@@ -41,7 +41,7 @@ import { bedSize } from './duff'
 import { prepare, reliefSize, wooded, type Groundwork } from './groundwork'
 import { sharedSurvey } from './shared'
 import * as groundSource from './ground'
-import type { Climate } from './climate.ts'
+import { climateDefines, launchClimate, type Climate } from './climate.ts'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
 import { homes, numberOf } from '../simulation/stations'
@@ -262,7 +262,7 @@ export function createLand(
         ...common,
         defines: [
           ...defines,
-          ...(climate ? ['#define ' + climate] : []),
+          ...climateDefines(climate),
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
           ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
           ...(cut ? ['#define CUT'] : []),
@@ -333,14 +333,12 @@ export function createLand(
   }
   const slopes = geology('Mountain ecology', !!ask, !ask)
   // At most one shorter version of the tiled shader per chart. The
-  // central climate only chooses which one to compile. The complete
+  // survey only chooses which one to compile. The complete
   // vertex arrays, including parent covers, decide where it is safe.
   let program = reuse?.program
   if (!reuse && rays && ask && data.globe && data.soils &&
       scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
-    const middle = 4 * Math.floor(geometry.state.length / 8)
-    const warm = geometry.state[middle + 3] >= 155 / 255 && geometry.mineral[middle + 2] === 0
-    program = { climate: warm ? 'WARM_TILE' : 'NO_DESERT_TILE', used: false }
+    program = { climate: launchClimate(geometry), used: false }
   }
   const variant = program
   const alternate = variant && {
