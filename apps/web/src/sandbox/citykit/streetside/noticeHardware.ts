@@ -1,7 +1,8 @@
 import { metal } from '../../port/metalwork'
 import { X, Y, Z } from '../../vessel/geometry'
 import { type Patch, cord, edging, felt, ivory, oxidized, sheet, sides, trench } from './vergeKit.ts'
-import { ash, clay, print, saffron, slate, tannin } from './noticePaper.ts'
+import { abrasion } from './abrasion'
+import { print, saffron, tannin } from './noticePaper.ts'
 
 export const iron=metal.carbon(0x323938),pine=metal.enamel(0x274e49)
 export const alloy=metal.satin(0x8d9086),nickel=metal.turned(0xbab49e)
@@ -76,17 +77,7 @@ const steelLabel=metal.satin(0xaba791)
 // raised side of the paint. Each runoff is a different length and taper.
 export function runoff(p:Patch,x:number,y:number,z:number,w:number,h:number,n:number,key:number){
   if(!p.fine)return
-  const page=print(p,x,y,z,w,h)
-  for(let i=0;i<n;i++){
-    const u=(i+.223+p.random(key+i)*.531)/n-.5
-    const top=.34+p.random(key+i+129)*.131
-    const lo=.199-p.random(key+i+59)*.673
-    const a=(.018+p.random(key+i+391)*.041)/Math.max(.35,w)
-    const b=a*(.119+p.random(key+i+636)*.206)
-    const paint=p.dry?i%2?grease:clay:i%2?ash:slate
-    page.die([[u-a*.5,top],[u+a*.4,top-.018],[u+b*.3,lo],[u-b*.4,lo+.029]],
-      paint,.0011+.00007*i)
-  }
+  abrasion(p.t,(u,v,d)=>[u,v,z+d],Z,p.theme,x,y+.398*h,w,.97*h,key,n)
 }
 
 // Riveted district plate with the local authority's type. The identifier

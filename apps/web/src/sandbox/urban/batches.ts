@@ -17,6 +17,8 @@ import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Facilities, Eye } from '../metropolis/intercity'
+import { glaze } from '../light/glass'
+import { shopfronts } from '../citykit/nightfall/shopfront'
 import { nearLights, sources, streetLighting } from './illuminance'
 import { Works } from '../port/kit'
 import type { Pose } from '../port/fabrication'
@@ -140,7 +142,7 @@ export class Streets {
     this.workshop=new TransformNode('Urban • assembly',root.getScene())
     this.workshop.parent=root
     this.workshop.setEnabled(false)
-    this.lights=streetLighting(root)
+    this.lights=streetLighting(root,shopfronts(glaze))
     this.kit=kit
   }
   part(key:string,make:Model,transient=false){
@@ -175,7 +177,7 @@ export class Streets {
       return
     }
     const mesh=installWorks(part,this.kit.material,this.workshop,name,surveyed)
-    model.sources=this.lights?sources(mesh,part.lamps):undefined
+    model.sources=this.lights?sources(mesh,part.lamps,this.lights.sills):undefined
     if(!surveyed&&(model.street||this.daylight)){
       // Measure the finished local drawings before thin instances can
       // enlarge their bounds. Leave swinging fittings and crew on the
