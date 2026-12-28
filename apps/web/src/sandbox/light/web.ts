@@ -49,7 +49,7 @@ type Placement = {
   matrices: Float32Array
   count: () => number
   mesh?: AbstractMesh
-  aboveSea?: boolean
+  base?: number
 }
 type Job = { work: Slices<() => void>; enter?: () => void }
 
@@ -63,6 +63,14 @@ export class Web {
   private readonly movers = new Set<Placement>()
   private readonly districts = new WeakMap<Node, number>()
   deckHeight = 0
+  private streetBase?: number
+  readonly terminalBounds = new Float32Array(6)
+
+  // Only the terminal drops as one piece at the horizon. Fixed streets
+  // remain on the survey, while the live ray's origin follows the deck.
+  get streetRise() {
+    return this.streetBase === undefined ? 0 : this.streetBase - this.deckHeight
+  }
   private readonly waiting = new Set<Job>()
   // A batch only becomes part of the ray scene once its last shape is
   // ready. Until then shaders can use the previous complete texture.
@@ -243,7 +251,7 @@ export class Web {
     const base = this.surveyBase(mesh)
     if (base !== undefined)
       for (let i = 13; i < copy.length; i += 16) copy[i] -= base
-    const retire = this.shape(mesh, paint, { matrices: copy, count: () => copy.length / 16 })
+    const retire = this.shape(mesh, paint, { matrices: copy, base, count: () => copy.length / 16 })
     mesh.onDisposeObservable.addOnce(retire)
   }
   /** Street and rail assets publish heights above sea level. The terminal
@@ -267,7 +275,7 @@ export class Web {
     paint: Painter,
     solid?: Solid,
   ) {
-    return this.shape(mesh, paint, { matrices, aboveSea: this.surveyBase(mesh) !== undefined, count, mesh }, solid)
+    return this.shape(mesh, paint, { matrices, base: this.surveyBase(mesh), count, mesh }, solid)
   }
 
   /** Let rays pass some triangles of a mesh that is followed, without a new tree. */
@@ -334,7 +342,7 @@ export class Web {
   // even before a refit and round to exactly the height used by the tree.
   private height(p: Placement, at: number) {
     const y = p.matrices[at + 13]
-    return p.aboveSea ? Math.fround(y - this.deckHeight) : y
+    return p.base !== undefined ? Math.fround(y - this.deckHeight) : y
   }
 
   /** Copy of a moving solid with at least `radius`, nearest to a site point. */
@@ -440,9 +448,26 @@ export class Web {
 
     const box = new Float32Array(total * 6),
       raw = new Float32Array(total * 16)
+    // The same tree, including its traversal order, serves both physical
+    // maps and the view. Tag a spare channel on each fixed placement and
+    // keep the union of the deck-local boxes for the view's second query.
+    const bounds = this.terminalBounds
+    bounds.fill(Infinity, 0, 3)
+    bounds.fill(-Infinity, 3)
+    this.streetBase = undefined
     let k = 0
-    for (const p of this.still)
-      for (let i = 0; i < p.count(); i++, k++) this.record(p, p.matrices, i * 16, raw, k * 16, box, k * 6)
+    for (const p of this.still) {
+      if (p.base !== undefined) this.streetBase = p.base
+      for (let i = 0; i < p.count(); i++, k++) {
+        this.record(p, p.matrices, i * 16, raw, k * 16, box, k * 6)
+        raw[k * 16 + 14] = p.base === undefined ? -1 : 1
+        if (p.base === undefined) for (let j = 0; j < 3; j++) {
+          bounds[j] = Math.min(bounds[j], box[k * 6 + j])
+          bounds[j + 3] = Math.max(bounds[j + 3], box[k * 6 + j + 3])
+        }
+      }
+    }
+    if (!Number.isFinite(bounds[0])) bounds.fill(0)
     const top = buildTree(box, 1)
     const items = texels
     texels += total * 4
@@ -609,6 +634,7 @@ export class Web {
     this.texture = undefined
     this.data = new Float32Array(0)
     this.stillRoot = this.moving = 0
+    this.streetBase = undefined
     this.actors = undefined
     this.revision++
     if (this.changedRoof) this.staticRevision++
