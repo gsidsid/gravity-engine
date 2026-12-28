@@ -1,4 +1,4 @@
-name: Capital kerbforge study
+name: Capital kerbdies study
 on:
   workflow_dispatch:
 permissions:
@@ -32,38 +32,28 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Web
+      - name: Press
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Wheels
+          SHEET=1 node tools/capital/dispatch/pressing.mjs 2>&1|tee pressing.txt
+      - name: Fit
         if: success() || failure()
         shell: bash
         run: |
           node tools/capital/dispatch/fleetcheck.mjs 0 4 2>&1|tee fleetcheck.txt
-      - name: Bumpers
+      - name: Bumper
         if: success() || failure()
         shell: bash
         run: |
           node tools/capital/dispatch/roadpress.mjs 2>&1|tee roadpress.txt
-      - name: Interiors
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/hardseats.mjs 2>&1|tee hardseats.txt
-      - name: Rolling
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/axle.mjs > spin.txt 2>&1;tail -4 spin.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbforge
+          name: kerbdies
           retention-days: 2
           path: |
             *.txt
             *.png
             *.jpg
+            pressing.png
