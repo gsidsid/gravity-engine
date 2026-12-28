@@ -47,30 +47,67 @@ if (process.argv.includes('--gpu'))
         for (let i = 0; !clouds.ready && i < 1000; i++)
           await new Promise((resolve) => setTimeout(resolve, 10))
         if (!clouds.ready) throw Error('Cloud generation did not finish')
+        const baseline = { planes, volumes }
+        planes = volumes = 0
+        // Exercise the virtual-only branch on the same GPU as the control.
+        engine.getRenderingCanvas().dataset.launch = 'preparing'
+        engine.getGlInfo = () => ({ renderer: 'ANGLE Metal Renderer: Apple Paravirtual device' })
+        const draw = gl.drawElements.bind(gl)
+        let issued = 0
+        gl.drawElements = (...args) => {
+          issued++
+          return draw(...args)
+        }
+        const staged = probe.createCloudscape(scene)
+        const groups = []
+        for (let i = 0; !staged.ready && i < 3000; i++) {
+          if (!scene.getWaitingItemsCount()) throw Error('Incomplete cloud textures released launch')
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          const before = issued
+          engine.endFrame()
+          if (issued !== before) groups.push(issued - before)
+        }
+        if (!staged.ready || scene.getWaitingItemsCount()) throw Error('Cloud bake did not release launch')
         gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer())
-        const maps = [clouds.base, clouds.fine, clouds.map].map((map) => {
-          const internal = map.getInternalTexture()
+        const maps = ['base', 'fine', 'map'].map((name) => {
+          const internal = clouds[name].getInternalTexture()
           const texture = internal._hardwareTexture.underlyingResource
+          const replacement = staged[name].getInternalTexture()._hardwareTexture.underlyingResource
           const level = Math.log2(internal.width)
           const target = internal.is3D ? gl.TEXTURE_3D : gl.TEXTURE_2D
           gl.bindTexture(target, texture)
-          if (internal.is3D)
-            gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, texture, level, 0)
-          else gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, target, texture, level)
-          const pixel = new Uint8Array(4)
-          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+          let final
+          for (let mip = 0; mip <= level; mip++) {
+            const side = internal.width >> mip
+            const a = new Uint8Array(side * side * 4), b = new Uint8Array(a.length)
+            for (let z = 0; z < (internal.is3D ? side : 1); z++) {
+              function read(source, pixels) {
+                if (internal.is3D)
+                  gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, source, mip, z)
+                else gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, target, source, mip)
+                gl.readPixels(0, 0, side, side, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+              }
+              read(texture, a)
+              read(replacement, b)
+              for (let j = 0; j < a.length; j++)
+                if (a[j] !== b[j]) throw Error([name, mip, z, j, a[j], b[j]].join(' '))
+            }
+            final = a[0]
+          }
           if (gl.getError() !== gl.NO_ERROR) throw Error('Missing final mipmap')
           return (
             internal.useMipMaps &&
             gl.getTexParameter(target, gl.TEXTURE_MIN_FILTER) === gl.LINEAR_MIPMAP_LINEAR &&
-            pixel[0] > 0
+            final > 0
           )
         })
         engine.dispose()
-        return { maps, planes, volumes }
+        return { maps, planes, volumes, baseline, groups }
       })
       // Babylon also allocates the mip chain when it creates each target.
       assert.ok(result.volumes <= 4 && result.planes <= 2, JSON.stringify(result))
+      assert.deepEqual(result.baseline, { planes: result.planes, volumes: result.volumes })
+      assert.deepEqual(result.groups, [...Array(12).fill(16), 1])
       assert.deepEqual(result.maps, [true, true, true])
     } finally {
       await browser.close()

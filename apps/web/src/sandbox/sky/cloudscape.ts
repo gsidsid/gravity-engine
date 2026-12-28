@@ -11,6 +11,7 @@ import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Scene } from '@babylonjs/core/scene'
 import { cloudGround } from './shade'
 import { region, cloudBlock, cloudGrid, cloudTurns } from './handoff.ts'
+import { cloudBake } from './cloudBake.ts'
 
 // Noise that repeats without a seam, drawn once by the graphics processor.
 const noise = `
@@ -96,9 +97,10 @@ export function createCloudscape(scene: Scene): Cloudscape {
     return texture
   })
   const made: Cloudscape = { base, fine, map, ready: false }
-  wrapper.effect.executeWhenCompiled(() => {
-    targets.forEach(([t, depth], kind) => {
-      for (let i = 0; i < Math.max(1, depth); i++) {
+  function draw(kind: number, first: number, end: number) {
+    const [t, depth] = targets[kind]
+    try {
+      for (let i = first; i < end; i++) {
         engine.bindFramebuffer(t, 0, undefined, undefined, true, 0, i)
         quad.setViewport()
         quad.applyEffectWrapper(wrapper)
@@ -106,15 +108,79 @@ export function createCloudscape(scene: Scene): Cloudscape {
         wrapper.effect.setFloat('kind', kind)
         quad.draw()
       }
-      t.texture!.generateMipMaps = true
-      engine.unBindFramebuffer(t)
-    })
-    quad.restoreStates()
+      t.texture!.generateMipMaps = end === Math.max(1, depth)
+    } finally {
+      if (engine._currentRenderTarget === t) engine.unBindFramebuffer(t)
+    }
+  }
+  function release() {
     quad.dispose()
     wrapper.dispose()
     scene.resetCachedMaterial()
-    made.ready = true
+  }
+  const device = engine as Engine
+  if (engine.version !== 2 || engine.getRenderingCanvas()?.dataset?.launch !== 'preparing' ||
+      !/ANGLE Metal Renderer: Apple Paravirtual device/i.test(device.getGlInfo?.().renderer ?? '')) {
+    wrapper.effect.executeWhenCompiled(() => {
+      targets.forEach(([, depth], kind) => draw(kind, 0, Math.max(1, depth)))
+      quad.restoreStates()
+      release()
+      made.ready = true
+    })
+    return made
+  }
+
+  // drawable() checks the scene's pending data before the launch panel
+  // opens. A cloud checkpoint can span several frames of that panel.
+  scene.addPendingData(made)
+  const batch = cloudBake(device._gl, targets.map(([, depth]) => depth), (kind, first, end) => {
+    const viewport = engine.currentViewport
+    quad.saveStates()
+    try {
+      draw(kind, first, end)
+    } finally {
+      quad.restoreStates()
+      if (viewport) engine.setViewport(viewport)
+      scene.resetCachedMaterial()
+    }
   })
+  let started = performance.now()
+  const lost = engine.onContextLostObservable.add(batch.reset)
+  const restored = engine.onContextRestoredObservable.add(() => {
+    // Babylon rebuilt the empty targets. Do not generate any mipmaps
+    // until each replacement volume has all its layers again.
+    for (const [t] of targets) t.texture!.generateMipMaps = false
+    started = performance.now()
+  })
+  const disposed = scene.onDisposeObservable.addOnce(() => stop(false))
+  const next = engine.onEndFrameObservable.add(() => {
+    const now = performance.now()
+    if (device._gl.isContextLost()) return
+    try {
+      if (engine._currentRenderTarget || !wrapper.isReady()) {
+        const error = wrapper.effect.getCompilationError()
+        if (error || now - started > 120000) throw Error(error || 'Cloud noise did not become ready')
+        return
+      }
+      if (batch.advance(now)) stop(true)
+    } catch (error) {
+      // A lost context can recover through the observers above. For a
+      // failed shader or fence keep weather disabled and release launch.
+      if (device._gl.isContextLost()) return
+      stop(false)
+      console.error(error)
+    }
+  })
+  function stop(complete: boolean) {
+    next.remove()
+    lost.remove()
+    restored.remove()
+    disposed.remove()
+    batch.reset()
+    release()
+    made.ready = complete
+    scene.removePendingData(made)
+  }
   return made
 }
 
