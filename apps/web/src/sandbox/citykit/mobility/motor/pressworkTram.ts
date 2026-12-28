@@ -3,7 +3,7 @@ import { type V,X,Y,Z } from '../../../vessel/geometry'
 import { castText } from '../../letterpress/cast'
 import { roll } from './pressingDie'
 import { stackPost, cheekRail } from './pressingCoach'
-import { exchange, frontLip } from './pressingIntake'
+import { airBlade, exchange, frontLip, vaneCount } from './pressingIntake'
 import { black,cheek,edge,hem,lens,obsidian,orange,panel,white } from './die'
 
 // Fixed traction bay stacks run behind the sliding leaves, at the rear
@@ -11,7 +11,6 @@ import { black,cheek,edge,hem,lens,obsidian,orange,panel,white } from './die'
 // Recess and baffle pitch change with the local air supply and exposure.
 export function stack(b:Car,s:number){
   const {t,mid,fine,theme}=b
-  const ice=theme==='ice'
   const pt=(x:number,y:number,z:number):V=>[s*x,y,z]
   const z0=frontLip(b)
   if(mid){
@@ -20,28 +19,16 @@ export function stack(b:Car,s:number){
   }else{
     t.loft(b.ink,[
       [.928,.079,.311,.027,1.003*s,-2.108],
-      [1.113,.116,.366,.043,.978*s,-2.081],
-      [1.871,.109,.302,.044,.942*s,-1.967],
-      [2.222,.116,.254,.039,.911*s,-1.898],
+      [1.113,.116,.366,.043,.908*s,-2.081],
+      [1.871,.109,.302,.044,.914*s,-1.967],
+      [2.222,.116,.254,.039,.896*s,-1.898],
       [2.365,.099,.155,.047,.866*s,-1.819],
     ],[0,0,0],[Y,X,Z])
     cheek(b,s,1.022,b.accent,[[-2.168,1.074],[-2.117,1.931],[-1.952,2.12],
       [z0-.112,2.12],[z0,2.008],[z0,1.247],[z0-.169,1.078]],.159,.028)
     cheek(b,s,1.057,black,[[-2.063,1.186],[-2.063,1.881],[-1.938,2.006],
       [z0-.117,2.006],[z0-.05,1.939],[z0-.05,1.301],[z0-.165,1.186]],.081,.016)
-    const count=3
-    for(let j=0;j<count;j++){
-      const u=j/(count-1),y=1.294+u*.582
-      const x=1.083-.022*u,z=-2.079+u*.068
-      const coat=ice?b.livery:panel
-      const w=ice?.062:.036
-      t.loft(coat,[
-        [z,.024,w,.014,s*(x-.013),y],
-        [z+.046,.031,w,.016,s*(x-.011),y+.013],
-        [z0-.12,.033,w*.826,.019,s*(x-.018),y+.036],
-        [z0-.074,.019,w*.622,.011,s*(x-.031),y+.024],
-      ],[0,0,0],[Z,X,Y])
-    }
+    for(let j=0;j<vaneCount(b);j++)airBlade(b,s,j)
   }
   if(!mid)return
   t.box(iron,pt(.995,2.174,-1.844),[.142,.118,.691],.021)

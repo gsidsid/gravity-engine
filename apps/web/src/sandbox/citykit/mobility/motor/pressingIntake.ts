@@ -1,4 +1,4 @@
-import type { V } from '../../../vessel/geometry'
+import { type V, X, Y, Z } from '../../../vessel/geometry'
 import { type Car, iron, steel, seal } from '../../../urban/fleet/schedule'
 import { black, edge, panel } from './die'
 import { press } from './pressingDie'
@@ -6,12 +6,24 @@ import { press } from './pressingDie'
 // The lip facing the sliding door is closer to the axle in cold weather.
 // Copper has a wider face for the same flow at lower dust velocity.
 export const frontLip=(b:Car)=>b.theme==='ice'?-1.63:b.theme==='badlands'?-1.421:-1.528
-export const vaneCount=(b:Car)=>b.theme==='ice'?4:b.theme==='badlands'?7:5
+export const vaneCount=(b:Car)=>!b.mid?3:b.theme==='ice'?4:b.theme==='badlands'?7:5
 const rear=-2.142
 
 export function airBlade(b:Car,s:number,j:number){
   const count=vaneCount(b),u=j/(count-1)
   const y=1.282+.624*u,ice=b.theme==='ice',sand=b.theme==='badlands'
+  if(!b.mid){
+    // Keep all three broad blades ahead of the reduced black backplate.
+    const z=-2.079+u*.068,w=ice?.062:.036
+    const h=1.294+.582*u,a=frontLip(b)
+    b.t.loft(ice?b.livery:panel,[
+      [z,.024,w,.014,s*1.072,h],
+      [z+.046,.031,w,.016,s*1.074,h+.013],
+      [a-.12,.033,w*.826,.019,s*1.067,h+.036],
+      [a-.074,.019,w*.622,.011,s*1.054,h+.024],
+    ],[0,0,0],[Z,X,Y])
+    return
+  }
   const height=ice?.139:sand?.071:.093
   const front=frontLip(b),span=front-rear
   // The deep foot penetrates the dark bulkhead. A folded flange at the

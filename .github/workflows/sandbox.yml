@@ -1,4 +1,4 @@
-name: Capital kerbquarter study
+name: Capital kerbinlet study
 on:
   workflow_dispatch:
 permissions:
@@ -68,15 +68,10 @@ jobs:
         shell: bash
         run: |
           SHEET=1 node tools/capital/dispatch/coachfit.mjs 2>&1|tee coachfit.txt
-      - name: Service
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/workingDepth.mjs > survey.txt 2>&1;tail -4 survey.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbquarter
+          name: kerbinlet
           retention-days: 2
           path: |
             *.txt

@@ -38,11 +38,14 @@ function tags(b){
   }
 
   if(b.model===3){
-    draw('header',()=>headsign(b))
+    if(b.mid)draw('header',()=>headsign(b))
     for(const s of sides){
-      draw('pillar'+s,()=>windPost(b,s))
-      draw('recess'+s,()=>exchange(b,s))
+      if(b.mid){
+        draw('pillar'+s,()=>windPost(b,s))
+        draw('recess'+s,()=>exchange(b,s))
+      }
       for(let j=0;j<vaneCount(b);j++)draw('vane'+s+'/'+j,()=>airBlade(b,s,j))
+      if(!b.mid)continue
       for(const q of sides){
         draw('post'+s+'/'+q,()=>cheekRail(b,s,q,frontLip(b)))
         draw('control'+s+'/'+q,()=>{request(b,s,q);access(b,s,q)})
@@ -136,7 +139,7 @@ function sight(g,b,names,tag){
       const block=cast([x,y,front+5.67],t,frontSide)
       if(block)flags.add(tag+' blocked front '+fmt(t)+' by '+block)
     }
-  if(!b.mid||b.model!==3)return
+  if(b.model!==3)return
   for(const s of sides){
     const cluster=all.filter(f=>(s>0?f.hi[0]:-f.lo[0])>1.08&&f.lo[2]<-.9)
     for(let j=0;j<vaneCount(b);j++){
@@ -239,8 +242,8 @@ for(const [j,theme] of themes.entries())for(const [m,id] of [3,5].entries())for(
   fleet(w,theme,id,lod)
   const tri=g.idx.length/3,verts=g.pos.length/3,old=previous[theme][m][lod]
   if(tri>(lod?1.08:1)*old)flags.add(tag+' triangles '+tri+'/'+old)
-  const map=lod?tags(b):new Map(),names=[],left=new Set(map.keys())
-  if(lod)for(let i=0;i<g.idx.length;i+=3){
+  const map=lod||id===3?tags(b):new Map(),names=[],left=new Set(map.keys())
+  if(map.size)for(let i=0;i<g.idx.length;i+=3){
     const k=key(face(g,i))
     names.push(map.get(k))
     left.delete(k)
@@ -249,7 +252,7 @@ for(const [j,theme] of themes.entries())for(const [m,id] of [3,5].entries())for(
   sight(g,b,names,tag)
   const swept=lod?arch(w,b,names,tag):null
   const visible=new Map()
-  if(lod)for(const [v,config] of cameras[m].entries()){
+  if(map.size)for(const [v,config] of cameras[m].entries()){
     const high=sheet&&lod===2&&v<3
     const view=project(g,names,config,high?1392:380)
     for(const [name,n] of view.visible)visible.set(name,(visible.get(name)??0)+n)
@@ -261,7 +264,7 @@ for(const [j,theme] of themes.entries())for(const [m,id] of [3,5].entries())for(
   for(const name of new Set(map.values()))if((visible.get(name)??0)<9)flags.add(tag+' obscured '+name)
   for(const name of visible.keys())if(/^(plug|control|lamp)/.test(name))controls++
   console.log(tag,{tri,verts,growth:+((tri/old-1)*100).toFixed(2),registered:map.size,sweptMm:swept===null?null:Math.round(swept*1000),
-    minVisible:lod?Math.min(...visible.values()):null})
+    minVisible:map.size?Math.min(...visible.values()):null})
   assemblies++
 }
 if(sheet)await sharp({create:{width:2200,height:846*themes.length-8,channels:3,background:'#151b1d'}})
