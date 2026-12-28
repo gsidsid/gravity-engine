@@ -1,4 +1,5 @@
 import { formedTube, metal } from '../../port/metalwork'
+import { pulperOutline, rectifierOutline, rollerOutline } from './servicesMid.ts'
 import { exchanger, jacket, rollerTrim } from './servicesFrostTrim.ts'
 import { defrost, receiver, transfer } from './servicesFrostline.ts'
 import { X, Y, Z } from '../../vessel/geometry'
@@ -30,7 +31,7 @@ export function glycol(a:Shop){
   label('600 V',-.635,2.091,.595,.411,.116)
   cutout(a,-.632,1.476,.595)
   grille(-.377,.835,.595,1.136,.379,6,marine)
-  if(!fine)return
+  if(!fine)return rectifierOutline(a)
   // The exchange pipes have separate unions and a stand-off hoop.
   for(const s of hands){
     const x=.742+s*.147
@@ -88,14 +89,14 @@ export function mailbox(a:Shop){
   label('POST',.136,2.255,.716,.446,.133)
   box(safety,-.673,1.994,.637,.492,.161,.049)
   cover(iron,-.659,1.389,.697,.449,.786,.111,.045)
-  const n=fine?6:3
+  const n=6
   for(let j=0;j<n;j++)
     box(j===0?redLead:j%2?soot:frame,.339,1.459+(j+.5)*.534/n,.548,1.054,.531/n-.008,.093)
   if(!fine){
     box(gasket,.337,1.28,.357,1.076,.389,.083)
     box(zinc,.337,1.105,.57,1.107,.096,.447)
+    return rollerOutline(a)
   }
-  if(!fine)return
   cover(clay,.341,.795,.688,1.239,.422,.104,.054)
   pull(.343,.861,.688,.387,.022)
   for(const s of hands){
@@ -150,7 +151,7 @@ export function pulper(a:Shop){
   label('PAPER',x,1.559,.682,.472,.115)
   box(redLead,.729,1.441,.417,.529,.283,.111)
   grille(.73,.791,.395,.433,.545,9,zinc)
-  if(!fine)return
+  if(!fine)return pulperOutline(a)
   for(const y of [.589,1.847]){
     t.turn(zinc,[x,y,z],[[-.051,.703],[-.051,.738],[.051,.738],[.051,.703]],32,[Y,Z,X])
     for(const s of hands){

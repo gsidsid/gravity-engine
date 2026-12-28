@@ -1,4 +1,5 @@
-import { flightPaint as p } from '../vessel/finish'
+import { canopyBars, flightGlass, saloonReturns } from '../citykit/glazing/flightFrames'
+import { flightPaint as p } from '../vessel/paint'
 import { add, along, mul, tau, tilt, type Coating, type V } from '../vessel/geometry'
 import type { AirLane } from '../simulation/aviation'
 import type { Slices } from './slices'
@@ -716,7 +717,7 @@ function chin(g: Airframe, s: Surface, x: number, low: number, wide: number) {
 
 /** A cabin that grows out of the hull: glazing in frames, a roof skin with an
  * overhang, and wipers. */
-function cockpit(g: Airframe, rows: Station[], glass: readonly number[], roof: Coating) {
+function cockpit(g: Airframe, rows: Station[], glass: readonly number[], roof: Coating, canopy: Coating) {
   const s = hull(rows),
     first = rows[0][0],
     last = rows[rows.length - 1][0]
@@ -724,6 +725,7 @@ function cockpit(g: Airframe, rows: Station[], glass: readonly number[], roof: C
   const around = [0, 0.085, 0.165, 0.235, 0.32]
   const us = [first + 0.03, first + (glass[0] - first) * 0.5, ...glass, last - 0.04]
   const panes = glass.length - 1
+  const rake = (i: number, j: number) => i > 1 && i < us.length - 1 ? -0.22 * (j - 1) : 0
   g.clad(
     s,
     us,
@@ -731,14 +733,15 @@ function cockpit(g: Airframe, rows: Station[], glass: readonly number[], roof: C
     (i, j): Plate => {
       const pane = i - 2
       if (j < 3 && pane >= 0 && pane < panes && !(pane === 0 && j === 0))
-        return { coat: p.canopy, lift: 0.015, gap: 0.05, edge: 0.02 }
+        return { coat: canopy, lift: 0.015, gap: 0.05, edge: 0.02 }
       if (pane === panes) return { coat: p.graphite, lift: 0.01, edge: 0.015 }
       if (i <= 2 && j === 0) return { coat: roof, lift: 0.09, edge: 0.026 }
       return { coat: j === 3 ? trim : body, lift: 0.06, edge: 0.022 }
     },
     frame,
-    { lean: (i, j) => (i > 1 && i < us.length - 1 ? -0.22 * (j - 1) : 0) },
+    { lean: rake },
   )
+  canopyBars(g, s, glass, around, rake)
   if (g.fine) {
     for (const e of sides) {
       const u = us[us.length - 2]
@@ -798,6 +801,7 @@ function* survey(g: Airframe, issue: number): Slices<void> {
     ],
     [3.5, 4.75, 6.1, 7.55],
     body,
+    flightGlass.tender,
   )
   nozzle(g, -8, 0.5, 0, 1.42)
   for (const e of sides) {
@@ -892,6 +896,7 @@ function* regional(g: Airframe, issue: number): Slices<void> {
   ]
   const vs = [0, 0.055, 0.125, 0.172, 0.232, 0.262, 0.34, 0.425, 0.5]
   const door = 3 + issue
+  const rake = (i: number, j: number) => i > 11 && i < 15 ? 0.1 * (j - 3) : 0
   yield* g.cladding(
     s,
     us,
@@ -902,7 +907,7 @@ function* regional(g: Airframe, issue: number): Slices<void> {
       if (cabin && j === 3)
         return i === door || i === 9
           ? { coat: body, lift: 0.1, gap: 0.035 }
-          : { coat: p.canopy, lift: 0.02, gap: 0.075, edge: 0.03 }
+          : { coat: flightGlass.saloon, lift: 0.02, gap: 0.075, edge: 0.03 }
       if (j === 4) return cabin && i % 4 === 2 ? undefined : { coat: stripe, lift: 0.06 }
       if (j === 0)
         return i > 2 && i < 10 && i % 2
@@ -912,8 +917,9 @@ function* regional(g: Airframe, issue: number): Slices<void> {
       return { coat: j > 5 ? trim : body, lift: 0.07, edge: 0.024 }
     },
     frame,
-    { lean: (i, j) => (i > 11 && i < 15 ? 0.1 * (j - 3) : 0) },
+    { lean: rake },
   )
+  saloonReturns(g, s, us, vs, door, rake)
   nosecap(g, s, 9.84, 10.2, 10.45)
   mask(g, 10.44, -0.45, 1.12, 0.42)
   yield
@@ -928,6 +934,7 @@ function* regional(g: Airframe, issue: number): Slices<void> {
     ],
     [6, 7.1, 8.1, 8.95],
     body,
+    flightGlass.ferry,
   )
   for (const e of sides) {
     pod(g, 3.72, 5.354 * e, 1.486, e, stripe)
@@ -1080,7 +1087,7 @@ function* heavy(g: Airframe, issue: number): Slices<void> {
       if (j === 0) return i % 3 === 2 ? undefined : { coat: i % 2 ? utility : trim, lift: 0.07 }
       // Panes by the pilots' feet show them the load and the ground.
       if (i > 8 && i < 12 && (j === 4 || (j === 5 && i > 9)))
-        return { coat: p.canopy, lift: 0.02, gap: 0.05 }
+        return { coat: flightGlass.lookout, lift: 0.02, gap: 0.05 }
       if (j === 3) return { coat: front ? stripe : trim, lift: 0.06 }
       if (j === 1 && (i === 3 || i === 6)) return undefined
       return { coat: j > 4 ? trim : body, lift: 0.08, edge: 0.026 }
@@ -1102,6 +1109,7 @@ function* heavy(g: Airframe, issue: number): Slices<void> {
     ],
     [6.1, 7.2, 8.25, 9.1],
     body,
+    flightGlass.lighter,
   )
   for (const e of sides) {
     const z = 2.06 * e,

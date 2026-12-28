@@ -1,6 +1,8 @@
 // Standalone structures for the kit parts that depend on an existing
 // wall, landing or soffit. The whole building reserves one patch of
 // paving. A detail change replaces the contents AND their host together.
+import { serviceWindow, type ReturnLight } from '../../citykit/tenants/returnsPlan'
+import { serviceCase } from '../../citykit/tenants/returns'
 import { pavilionSigns } from '../../citykit/tenants/streets'
 import type { PortTheme } from '../../berths/reserve'
 import { drawCityPlacement, type CityTransform } from '../../citykit'
@@ -197,9 +199,9 @@ function lettering(
     }
 }
 
-function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number) {
+function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number, window?: ReturnLight) {
   const { p, t, box } = fittings(g, theme)
-  const { name, soffit: y, wall, letter } = stall
+  const { name, soffit: y, letter } = stall
   const u = stall.width * 0.5,
     v = stall.depth * 0.5
   const ink = metal.optic(letter)
@@ -253,41 +255,7 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number) {
       box(ink, x, y - 0.143, 0, 0.088, 0.032, 2 * v - 1.04)
     } else box(ink, 0, y + 0.279, s * (v - 0.024), limit * 0.58, 0.101, 0.018)
   }
-  if (wall !== undefined) {
-    const back = -v + 0.161
-    // The bath has an enclosed changing room behind its threshold.
-    box(p.frame, 0, y * 0.5, (wall + back) * 0.5, 2 * u - 0.72, y, wall - back)
-    box(p.glass, 0, y * 0.479, back - 0.022, 2 * u - 0.889, y * 0.45, 0.069)
-    box(p.dark, 0, 0.402, back - 0.041, 2 * u - 0.78, 0.804, 0.118)
-    box(trim, 0, y * 0.72, back - 0.072, 2 * u - 0.824, 0.213, 0.111)
-    box(ink, 0, y * 0.689, back - 0.089, 2 * u - 1.08, 0.026, 0.048)
-    if (lod) {
-      const n = Math.ceil((2 * u - 0.932) / 1.38)
-      for (let j = 0; j <= n; j++) {
-        const x = (2 * u - 0.932) * (j / n - 0.5)
-        box(p.flank, x, y * 0.477, back - 0.073, 0.061, y * 0.464, 0.117)
-        if (j === n) continue
-        const mid = x + ((2 * u - 0.932) * 0.5) / n
-        if (bath || j % 3 === 1) {
-          for (let k = 0; k < (lod === 2 ? 13 : 4); k++)
-            box(
-              p.rib,
-              mid,
-              y * 0.3 + k * y * (lod === 2 ? 0.029 : 0.107),
-              back - 0.08,
-              (2 * u - 0.932) / n - 0.076,
-              0.034,
-              0.071,
-            )
-        } else box(ink, mid, y * 0.449, back - 0.059, (2 * u - 0.932) / n - 0.126, 0.039, 0.019)
-      }
-      for (const r of hands) {
-        box(p.flank, r * (u - 0.416), y * 0.42, back - 0.082, 0.101, y * 0.83, 0.093)
-        if (bath)
-          box(trim, r * (u - 0.359), y * 0.62, (wall + back) * 0.5, 0.083, 0.137, wall - back - 0.11)
-      }
-    }
-  }
+  if (window) serviceCase(g, theme, lod, window, trim)
   if (meal) {
     // A 506 mm riser exits the hood through the weathering course.
     t.pipe(steel, [0.68, y, 0.11], [0.68, y + 1.09, 0.11], 0.253, lod ? 12 : 5)
@@ -321,7 +289,7 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number) {
         t.pipe(steel, [x + s * 0.214, 4.096, -0.43], [x + s * 0.214, 4.612, -0.43], 0.06, 9)
       }
   }
-  if (!shop && !wash && wall === undefined) {
+  if (!shop && !wash && !window) {
     // Inductive parking lane. The offset trike lines up with the shoe.
     for (const x of [-0.131, 1.647]) box(cream, x, 0.006, 0.066, 0.056, 0.012, 3.49)
     box(trim, 0.758, 0.077, -1.493, 1.429, 0.154, 0.144)
@@ -419,7 +387,7 @@ function skywalk(g: Works, theme: PortTheme) {
 }
 
 export function pavilions(theme: PortTheme, entries: Map<string, Piece>) {
-  function mount(site: Site, host: (g: Works, level: number) => void) {
+  function mount(site: Site, host: (g: Works, level: number) => void, window?: ReturnLight) {
     const { name, width, depth, height, clear, parts, shop } = site
     // A reduced catalogue (or a climate without one attachment) must
     // never silently produce an empty stand or shape without its host.
@@ -432,6 +400,7 @@ export function pavilions(theme: PortTheme, entries: Map<string, Piece>) {
       height,
       clear,
       shop,
+      window,
       floor: true,
       stock: parts.map((p) => p.id),
       radius: Math.min(280, 135 + 12 * width),
@@ -454,7 +423,10 @@ export function pavilions(theme: PortTheme, entries: Map<string, Piece>) {
       },
     })
   }
-  for (const s of stalls) mount(s, (g, lod) => coffer(g, theme, s, lod))
+  for (const s of stalls) {
+    const window=serviceWindow(s)
+    mount(s, (g, lod) => coffer(g, theme, s, lod, window), window)
+  }
   mount(gallery, (g, lod) => landings(g, theme, lod))
   mount(lookout, (g, lod) => {
     if (!lod) skywalk(g, theme)

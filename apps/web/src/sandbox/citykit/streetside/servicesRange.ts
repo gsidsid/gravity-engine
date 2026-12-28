@@ -1,4 +1,6 @@
 import { formedTube, metal } from '../../port/metalwork'
+import { X,Y,Z } from '../../vessel/geometry'
+import { cartOutline, weirOutline, wharfOutline } from './servicesMid.ts'
 import { conservator, pigeonholes, sortingTrim } from './servicesRangeTrim.ts'
 import { type Shop, bronze, chrome, chute, cutout, dial, frame, gasket, hands, hose,
   iron, paper, pilot, safety, shoe, slate, white, zinc } from './servicesKit.ts'
@@ -23,12 +25,12 @@ export function weir(a:Shop) {
   cutout(a,-1.146,1.138,.672)
   grille(-.933,.643,.672,.823,.277,6,zinc)
   for(const y of [.491,1.606])box(bottle,.62,y,.511,1.751,.173,.277)
-  const n=fine?17:6
+  const n=fine?17:10
   for(let i=0;i<n;i++)
-    box(i%4?pine:bottle,.619+(i/(n-1)-.5)*1.531,1.061,.537,fine?.042:.108,1.323,.321)
+    box(i%4?pine:bottle,.619+(i/(n-1)-.5)*1.531,1.061,.537,fine?.042:.064,1.323,.321)
   for(const x of [.082,1.126])box(frame,x,1.948,-.126,.129,.244,.463)
   t.pipe(pine,[-.201,2.122,-.147],[1.382,2.122,-.147],.232,fine?24:9)
-  if(!fine)return
+  if(!fine)return weirOutline(a)
   for(const x of [.082,1.126]){
     t.pipe(iron,[x-.042,2.122,-.147],[x+.042,2.122,-.147],.244,24)
     box(steelBand,x,1.949,.061,.104,.123,.209)
@@ -85,13 +87,18 @@ export function wharf(a:Shop) {
   box(bottle,-.648,2.14,.762,1.781,.238,.091)
   label('PARCELS',-.849,2.137,.8075,.772,.133)
   box(brick,-.847,.642,.37,1.091,.757,.077)
-  const cols=fine?2:1,rows=fine?5:3
+  const cols=2,rows=5
   for(let k=0;k<cols;k++)for(let j=0;j<rows;j++){
     const x=.659+(k-(cols-1)*.5)*1.594/cols
     const y=1.135+(j-(rows-1)*.5)*1.803/rows
     const w=1.594/cols-.019,h=1.803/rows-.017
-    box((k+j)%4===2?paper:bottle,x,y,.58,w,h,.073)
-    if(!fine)continue
+    const door=(k+j)%4===2?paper:bottle
+    if(!fine){
+      box(door,x,y,.58,w,h,.073)
+      continue
+    }
+    t.loft(door,[[-.073,h*.5,w*.5,.011],[-.013,h*.5,w*.5,.011],
+      [0,h*.5-.009,w*.5-.009,.01]],[x,y,.6165],[Z,Y,X])
     const q=x+.207
     box(iron,q,y,.626,.234,.148,.037)
     box(zinc,q-.015,y+.009,.648,.127,.066,.031)
@@ -100,7 +107,7 @@ export function wharf(a:Shop) {
   }
   chute(a,-.898,1.631,-.158,.728,.226,bronze)
   t.pipe(bottle,[-1.514,.098,.602],[-1.514,2.275,.602],.058,fine?12:6)
-  if(!fine)return
+  if(!fine)return wharfOutline(a)
   box(wet,-.833,1.176,.426,1.041,.043,.536)
   for(let i=0;i<9;i++)box(zinc,-.837+(i-4)*.102,1.199,.434,.016,.012,.49)
   cover(frame,-.554,1.404,.511,.33,.418,.207,.053)
@@ -162,7 +169,7 @@ export function sorting(a:Shop) {
     box(frame,x,.85,-.788,1.308,1.109,.067)
     for(const j of hands)box(pine,x+j*.542,.841,-.823,.089,1.145,.026)
   }
-  if(!fine)return
+  if(!fine)return cartOutline(a)
   box(iron,0,1.033,.501,.108,1.399,.313)
   box(bronze,0,1.063,.648,.073,.801,.044)
   box(iron,0,1.764,.708,3.361,.043,.048)

@@ -1,4 +1,4 @@
-name: Capital kerbsections study
+name: Capital kerbworkshop study
 on:
   workflow_dispatch:
 permissions:
@@ -45,30 +45,38 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Fit
+      - name: Service
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name SHEET=1 node tools/capital/dispatch/vergefit.mjs 2>&1|tee verge.txt
+           THEMES=$name SHEET=1 node tools/capital/dispatch/serviceProof.mjs >service.txt 2>&1;tail -4 service.txt
+      - name: Shop
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/returns.mjs >shop.txt 2>&1;tail -5 shop.txt
+      - name: Sky
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee apron.txt
+          PAINT_GL=1 node tools/capital/dispatch/airwise.mjs 2>&1|tee airwise.txt
+          fi
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Seat
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name  node tools/capital/dispatch/sidewalk.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee street.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbsections-${{ matrix.mission }}
+          name: kerbworkshop-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
             *.jpg
-            stoops.json
-            density.json
+            *.png

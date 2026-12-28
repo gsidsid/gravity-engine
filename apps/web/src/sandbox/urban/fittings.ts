@@ -1,3 +1,5 @@
+import type { ReturnLight } from '../citykit/tenants/returnsPlan'
+import type { Collector } from '../citykit/tenants/returnsFilm'
 import { streetInventory, streetServices } from '../citykit/streetside/strip'
 import { entrance } from '../citykit/transfers'
 import { pedestrianTrail } from '../citykit/transfers/trail'
@@ -40,6 +42,7 @@ export type Piece = {
   inspect?: boolean
   /** Attended position inside a covered site, in customer-facing axes. */
   visitor?: readonly [x: number, z: number]
+  window?: ReturnLight
   floor?: boolean
   shop?: boolean
   id: string
@@ -578,7 +581,7 @@ type Visible = { x: number; y: number; z: number; c: number; s: number; d: numbe
 
 // Survey only nearby streets. The same local sockets drive the three
 // stages of the mast, the shop, and the close hardware on each machine.
-export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
+export function furnishings(streets: Streets, city: Capital, theme: PortTheme, glazing?: Collector) {
   const kit = inventory(theme)
   const catalogue = new Map<number, Seat[]>()
   const available: Visible[] = []
@@ -692,12 +695,18 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
         }
         if (chosen?.mesh) budget -= chosen.mesh.getTotalIndices() / 3
       }
-      if (chosen) streets.stand(chosen, x, y, z, c, s)
-      else if (outline) streets.stand(outline, x, y, z, c, s, p.width, p.height, p.depth)
+      if (chosen) {
+        const prior = chosen.count
+        streets.stand(chosen, x, y, z, c, s)
+        // A pending bake or a clipped host must never leave glass in the air.
+        if (p.window && chosen.count > prior && chosen.mesh && d < 94)
+          glazing?.set(p.window, x, y, z, c, s)
+      } else if (outline) streets.stand(outline, x, y, z, c, s, p.width, p.height, p.depth)
     }
   }
   return {
     begin: () => {
+      glazing?.begin()
       available.length = 0
     },
     visit,
