@@ -309,11 +309,10 @@ impl Planet {
             let body = rotate(at.up, -epoch * d.spin_rad_s);
             // Friction slows the wind within 400 m of the actual ground.
             let ground_m = (height < d.relief_m + LAYER_M).then(|| {
-                ground_m.unwrap_or_else(|| {
-                    self.kept
-                        .lend(|memo| self.sample(body, FINE_M, memo))
-                        .height_m
-                })
+                // Each airframe probe needs the precise continuous elevation,
+                // not the vegetation and soil on it. Keep this rotated vector
+                // and spacing as-is, without another normalization.
+                ground_m.unwrap_or_else(|| self.kept.lend(|memo| self.sample_height(body, FINE_M, memo)))
             });
             let above = ground_m.map_or(height, |m| (radial - d.radius_m - m).max(0.));
             // Forest brakes it far more than snow, sand or water.
@@ -507,5 +506,120 @@ impl Planet {
 impl Atmosphere for Planet {
     fn sample(&self, p: Vec3, t: i64) -> Result<Air, String> {
         self.observe(p, t).map(|a| a.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::column::{Column, Layer};
+    use crate::planet::{Bench, Grade, Network, Road, SEA_M, terra};
+
+    #[test]
+    fn wind_above_the_exact_surface() {
+        let layer = |height_m, density_kg_m3| Layer {
+            height_m,
+            density_kg_m3,
+            temperature_k: 288.,
+            sound_m_s: 340.,
+            wind_m_s: Vec3::zeros(),
+        };
+        let air = Column {
+            layers: vec![layer(0., 1.22), layer(120_000., 0.)],
+        };
+        let mut d = terra(2026, air).unwrap();
+        let center = Vec3::new(0.23, 0.7, 0.64).normalize();
+        let chart = Chart::new(center, d.radius_m).unwrap();
+        let first = Grade {
+            id: 1,
+            priority: 0,
+            direction: center.into(),
+            yaw_rad: 0.,
+            half_extent_m: [120., 100.],
+            shoulder_m: 32.,
+            elevation_m: 182.,
+        };
+        let second = Grade {
+            id: 2,
+            priority: 1,
+            direction: chart.direction(126., 0.).into(),
+            half_extent_m: [32., 50.],
+            elevation_m: 260.,
+            ..first.clone()
+        };
+        d.grades = vec![second, first];
+        d.roads = Some(Network {
+            id: 3,
+            direction: center.into(),
+            roads: vec![Road {
+                from: [-420., 0., 412.],
+                to: [420., 0., 412.],
+                half_m: [8., 8.],
+            }],
+        });
+        let bench = Bench {
+            centre_m: [0., 0.],
+            half_extent_m: [300., 200.],
+            yaw_rad: 0.,
+            levels_m: [64., 94.],
+        };
+        let build = || d.clone().build().unwrap().with_benches(center, [bench]).unwrap();
+        let (control, trial) = (build(), build());
+        // The old full sampler and the new observation must agree even
+        // where a small error in the height changes wind at the airframe.
+        let check = |n: Vec3, altitude: f64, us: i64| {
+            let angle = us as f64 * 1e-6 * d.spin_rad_s;
+            let p = rotate(n, angle) * (d.radius_m + altitude);
+            let at = Chart::new(p / p.norm(), d.radius_m).unwrap();
+            let body = rotate(at.up, -angle);
+            let full = control.kept.lend(|memo| control.sample(body, FINE_M, memo));
+            let height = trial.kept.lend(|memo| trial.sample_height(body, FINE_M, memo));
+            assert_eq!(height.to_bits(), full.height_m.to_bits());
+            let (a, sky) = control.observe_over(p, us, Some(full.height_m)).unwrap();
+            let (b, actual) = trial.observe(p, us).unwrap();
+            assert_eq!(a.velocity_m_s.map(f64::to_bits), b.velocity_m_s.map(f64::to_bits));
+            assert_eq!(a.sound_m_s.to_bits(), b.sound_m_s.to_bits());
+            assert_eq!(a.temperature_k.to_bits(), b.temperature_k.to_bits());
+            assert_eq!(a.density_kg_m3.to_bits(), b.density_kg_m3.to_bits());
+            assert_eq!(a.until_us, b.until_us);
+            assert_eq!(serde_json::to_vec(&sky).unwrap(), serde_json::to_vec(&actual).unwrap());
+            let (shifted, _) = control.observe_over(p, us, Some(full.height_m + 20.)).unwrap();
+            assert_ne!(shifted.velocity_m_s, a.velocity_m_s, "insensitive wind probe");
+            height
+        };
+        assert_eq!(check(center, 212., 0), 182.);
+        // The later shoulder blends even on the first grade's plateau.
+        let overlap = check(chart.direction(80., 0.), 310., 16_667);
+        assert!(overlap > 182. && overlap < 260.);
+        check(chart.direction(100., 0.), 310., 903_201);
+        check(chart.direction(300., 0.), 460., 601_000_000);
+        check(chart.direction(210., 140.), 128., 1_250_000);
+
+        let place = |lat: f64, lon: f64| {
+            let (s, c) = lat.to_radians().sin_cos();
+            let (y, x) = lon.to_radians().sin_cos();
+            Chart::new(Vec3::new(c * x, c * y, s), d.radius_m).unwrap()
+        };
+        let forest = place(49.0764, -13.6179).direction(-208., -2760.);
+        let day = (std::f64::consts::TAU / d.spin_rad_s * 1e6).round() as i64;
+        check(forest, 187.29, 7 * day);
+
+        // The coastal cliff in tests/walls.rs. Bisect on the full field
+        // since neither chart triangles nor coarse planning heights drive wind.
+        let coast = place(34.54823, -84.20233);
+        let mut wet = coast.direction(1536., 2048.);
+        let mut dry = coast.direction(2560., 1536.);
+        let height = |n| control.kept.lend(|memo| control.sample(n, FINE_M, memo)).height_m;
+        assert!(height(wet) < SEA_M && height(dry) > SEA_M);
+        for _ in 0..13 {
+            let mid = (wet + dry).normalize();
+            if height(mid) < SEA_M {
+                wet = mid;
+            } else {
+                dry = mid;
+            }
+        }
+        assert!(check(wet, SEA_M + 32., 5_000_001) < SEA_M);
+        assert!(check(dry, SEA_M + 32., 5_016_667) >= SEA_M);
     }
 }

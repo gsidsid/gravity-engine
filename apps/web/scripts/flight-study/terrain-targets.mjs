@@ -2,8 +2,9 @@
 // Check __terrainTargets.draws in every run. Compare the matched frames
 // with 'poison' first. Magenta surviving a pass disproves full overwrite.
 export function terrainTargets(mode = 'invalidate') {
-  if (!['baseline', 'invalidate', 'poison'].includes(mode)) throw Error('Unknown load probe')
-  const stats = window.__terrainTargets = { mode, draws: {}, bytes: 0 }
+  const custom = typeof mode === 'function'
+  if (!custom && !['baseline', 'invalidate', 'poison'].includes(mode)) throw Error('Unknown load probe')
+  const stats = window.__terrainTargets = { mode: custom ? 'paired' : mode, draws: {}, bytes: 0 }
   addEventListener('DOMContentLoaded', () => {
     const next = window.__afterFlightFrame
     if (typeof next !== 'function') throw Error('Load probe requires renderer fixture')
@@ -18,17 +19,26 @@ export function terrainTargets(mode = 'invalidate') {
         shrink: 1, grow: 1, meter: 1,
       }))
       const lists = [1, 2, 3].map(n => Array.from({ length: n }, (_, i) => gl.COLOR_ATTACHMENT0 + i))
-      const poison = new Float32Array([8, 0, 8, 1])
+      const poison = new Float32Array([8, 0, 8, 1]), other = new Float32Array([-3, 5, 3, -1])
+      const clear = new Float32Array(4)
+      function load(action, count) {
+        if (action === 'baseline') return
+        if (action === 'invalidate') return gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER, lists[count - 1])
+        const colour = action === 'poison' ? poison : action === 'other' ? other : action === 'clear' ? clear : undefined
+        if (!colour) throw Error('Unexpected load operation')
+        for (let i = 0; i < count; i++) gl.clearBufferfv(gl.COLOR, i, colour)
+      }
+      const choose = custom && mode({ gl, lumen, load })
       lumen.bind = function (name, target) {
-        const result = bind.call(this, name, target)
         const count = counts.get(name)
+        const action = choose && count ? choose(name, target, count) : mode
+        const result = bind.call(this, name, target)
         if (!count) return result
         if (!target || (target.isMulti ? target.textures.length : 1) !== count)
           throw Error('Unexpected attachment count for ' + name)
         stats.draws[name] = (stats.draws[name] ?? 0) + 1
         stats.bytes += 8 * count * target.width * target.height
-        if (mode === 'invalidate') gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER, lists[count - 1])
-        if (mode === 'poison') for (let i = 0; i < count; i++) gl.clearBufferfv(gl.COLOR, i, poison)
+        load(action, count)
         return result
       }
     }

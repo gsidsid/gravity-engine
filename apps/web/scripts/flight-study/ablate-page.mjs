@@ -45,7 +45,11 @@ export function recordCuts(arms,{native=false}={}) {
           last.ground.position.set(-point[0],-y,-point[1])
           row.suspended++
           return last
-        }finally{row.chartMs+=performance.now()-start}
+        }finally{
+          const end=performance.now()
+          row.chartMs+=end-start
+          if(native){row.chartStart=start;row.chartEnd=end}
+        }
       }
     }
     // The transfer counters are kept outside the draw hooks. Workers can
@@ -100,12 +104,18 @@ export function recordCuts(arms,{native=false}={}) {
       if(n==='Canopy')return 'canopy'
       if(n==='Understory'||n==='Branch layers')return 'layers'
       if(n.startsWith('Ground ')||n==='Contact surface')return n==='Contact surface'?'contact':'tiles'
+      // The direct launch and the capital share this material. Use the
+      // survey flags before inferring anything from "Street" or "Port".
+      if(native&&material==='Terminal • shell and glazing'){
+        const a=m.metadata
+        return a?.daylight||a?.streetInstances||a?.cityShapes||a?.cityEntry||a?.city||a?.district?'city':'terminal'
+      }
       if(native&&(/^(Urban|District|Street|Port) • /.test(n)||material==='Industrial finishes'))return 'city'
       if(m?.metadata?.city||m?.metadata?.cityEntry||m?.metadata?.streetInstances||
          m?.metadata?.cityShapes||/Port finish|Port face|District|Buildings|City |Distant port/i.test(material))return 'city'
       if(n.includes('Loose rock')||material.toLowerCase().includes('loose rock'))return 'rocks'
       if(n==='Open water')return 'water'
-      if(/Woods|Grown (trees|plants)|Fir|Aspen|Lawn|Fallen wood|Dead wood|Meadow|Branch|Forest|Shrub|Bush|Tree|Foliage|Grass/i.test(n+' '+material))return 'plants'
+      if(/Woods|Grown (trees|plants)|\bFir|Aspen|Lawn|Fallen wood|Dead wood|Meadow|Branch|Forest|Shrub|Bush|\bTree|Foliage|Grass/i.test(n+' '+material))return 'plants'
       if(/Kestrel/.test(n+material))return 'vessel'
       return 'other'
     }
@@ -138,7 +148,7 @@ export function recordCuts(arms,{native=false}={}) {
     const masks={
       stock:0,traffic:0,frozen:0,'frozen-blank':1,'frozen-lean':1,blank:1,lean:1,world:2,screen:4,cube:8,ground:16,forest:32,city:64,rocks:128,water:256,
       canopy:512,tiles:1024,contact:2048,rays:4096,shade:8192,air:16384,finish:32768,vessel:65536,
-      landscape:16|32|64|128|256,offscreen:8|4,primary:131072,rest:262144,
+      landscape:16|32|64|128|256,offscreen:8|4,primary:131072,rest:262144,terminal:524288,
     }
     const main={canopy:32|512,layers:32,plants:32,city:64,rocks:128,water:256,
       contact:16|2048,tiles:16|1024,vessel:65536,other:262144}
@@ -177,7 +187,8 @@ export function recordCuts(arms,{native=false}={}) {
         const screen=!mesh&&!primary&&!cube&&stage&&engine._currentEffect===effect
         const kind=screen?stage:family(mesh)
         const tag=(cube?'cube/':primary?'main/':screen?'screen/':'aux/')+kind
-        const flags=1|(screen?4|masks[stage]:2|(cube?8:primary?131072:0)|main[kind])
+        const familyMask=kind==='terminal'?(primary&&!cube?masks.terminal:0):main[kind]
+        const flags=1|(screen?4|masks[stage]:2|(cube?8:primary?131072:0)|familyMask)
         const selected=!!(mask&flags)||!!isolate?.intercept(
           cube?'cube':primary?'main':screen?'screen':'aux',kind,n)
         if(native){

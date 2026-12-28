@@ -685,12 +685,24 @@ impl World {
         }
         Ok(g)
     }
+    #[cfg(test)]
     pub fn sensors(&self, r: Vec3, velocity: Vec3, seconds: f64, level: WeatherLevel) -> Result<Sensors, String> {
         let g = self.support(r, seconds)?;
         let (air, weather) = level.observe(self, r, (seconds * 1e6).round() as i64)?;
+        Ok(self.read_sensors(r, velocity, &g, air, weather))
+    }
+    /// The caller sampled this point and epoch for the accepted flight state.
+    pub fn read_sensors(
+        &self,
+        r: Vec3,
+        velocity: Vec3,
+        g: &Ground,
+        air: Air,
+        weather: Weather,
+    ) -> Sensors {
         let deck =
             Vec3::z().cross(&r) * self.planet.definition().spin_rad_s + r.normalize() * g.speed;
-        Ok(Sensors {
+        Sensors {
             weather,
             water: g.water,
             obstruction: g.obstruction,
@@ -698,7 +710,7 @@ impl World {
             wave_speed_m_s: g.speed,
             speed_m_s: (velocity - deck).norm(),
             relative_air_m_s: (velocity - air.velocity_m_s).into(),
-        })
+        }
     }
 }
 
@@ -1522,6 +1534,12 @@ pub fn solid_rocks(world: &str, east: f64, south: f64, side: f64) -> Result<Vec<
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn bump(input: &str) -> Result<Option<String>, String> {
     solid::bump(input)
+}
+
+/// As for bump, with the ordered trunk coordinates separate from the step.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn bump_nearby(input: &str, trunks: &[f64]) -> Result<Option<String>, String> {
+    solid::bump_nearby(input, trunks)
 }
 
 /// Rows of the chart of the whole planet, `aloft::SAMPLE` bytes a sample.

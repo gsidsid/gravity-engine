@@ -1,9 +1,28 @@
 // Installed by Playwright before the first fixture module. Observe only.
 // Leave the real worker URLs, posts, transferable buffers, response values,
 // task order and WebGL inputs untouched. No forced synchronization.
-export function installWorkerLoad({budget=8*1024*1024}={}) {
+export function installWorkerLoad({budget=8*1024*1024,capture=false,surveyLimit=0}={}) {
   const data=window.__workerLoad={version:1,workers:[],jobs:[],errors:[],budget,peak:0,
     evictions:0,timing:{post:0,receive:0},observed:{charts:0,orders:0}}
+  // Keep complete input/output pairs only. Convert to portable byte
+  // strings after measurement, without retaining actual worker replies.
+  const samples=[],counts=new Map()
+  let kept=0
+  if(capture)data.captures={}
+  if(capture)window.__workerLoadSample=(sequence,start=0,size=samples.length)=>{
+    function encode(a){
+      let str=''
+      for(let i=0;i<a.length;i+=16384)str+=String.fromCharCode(...a.subarray(i,i+16384))
+      return btoa(str)
+    }
+    return samples.slice(start,start+size).filter(s=>s.sequence===sequence).map(({input,room,arrays,...rest})=>
+      ({...rest,input:encode(input),room:encode(room),arrays:arrays.map(encode)}))
+  }
+  if(capture)window.__workerLoadRelease=()=>{
+    samples.length=0
+    counts.clear()
+    kept=0
+  }
   const fail=why=>{ if(data.errors.length<12)data.errors.push(String(why).slice(0,320)) }
   const stamp=()=>{
     const r=window.__routeLog
@@ -35,6 +54,7 @@ export function installWorkerLoad({budget=8*1024*1024}={}) {
     j.i=t.i
     j.j=t.j
     const key=p.key=[kind,t.world,j.scale,t.i,t.j].join('/')
+    p.world=t.world
     const previous=history.get(key)
     if(previous){
       j.sameAddress=true
@@ -116,8 +136,20 @@ export function installWorkerLoad({budget=8*1024*1024}={}) {
     const k=p.key,prior=cache.get(k)
     if(prior){used-=prior.bytes;cache.delete(k)}
     const cost=p.input.length+p.room.length+j.bytes
-    cache.set(k,{input:p.input,n:p.n,m:p.m,minimum:p.minimum,room:p.room,arrays:arrays.map(a=>a.slice()),
-      fields,bytes:cost,sequence:j.start[0],index:j.start[1],done:j.start[2]})
+    const sample={input:p.input,n:p.n,m:p.m,minimum:p.minimum,room:p.room,arrays:arrays.map(a=>a.slice()),
+      fields,bytes:cost,sequence:j.start[0],index:j.start[1],done:j.start[2]}
+    cache.set(k,sample)
+    if(capture&&sample.index&&!sample.done&&sample.sequence===j.end[0]&&!j.end[2]&&(!surveyLimit||j.kind==='survey')){
+      const report=data.captures[sample.sequence]??={accepted:0,bytes:0,omitted:0}
+      const group=[sample.sequence,j.kind,j.scale].join('/'), n=counts.get(group)??0
+      if(surveyLimit?samples.length<surveyLimit&&kept+cost<=surveyLimit*5948:n<40&&kept+cost<=16*1024*1024){
+        samples.push({...sample,world:p.world,id:j.id,i:j.i,j:j.j,scale:j.scale,kind:j.kind,worker:j.worker})
+        counts.set(group,n+1)
+        kept+=cost
+        report.accepted++
+        report.bytes+=cost
+      }else report.omitted++
+    }
     used+=cost
     while(used>budget&&cache.size){
       const victim=cache.keys().next().value

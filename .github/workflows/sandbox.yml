@@ -1,24 +1,105 @@
-name: Matched rendering bounds
-run-name: Find limiting work during native flight, measure plant, terrain and light alternatives (${{ github.run_number }})
+name: Flight and asset comparisons
+run-name: Measure dense forest physics and sample live city, forest and desert CPU work (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 env:
-  GRAVITY_BROWSER: chrome
+  BEFORE: 600d71415f5455b1c4d680e24645e12de087f74d
+  GRAVITY_PACKAGE_ROADS: '1'
+  GRAVITY_WASM_PROFILE: release
+  RUSTUP_TOOLCHAIN: 1.90.0
+  CARGO_INCREMENTAL: 0
 jobs:
+  build:
+    if: github.ref == 'refs/heads/work/flight-362-fps'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [trial,staged]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.side == 'staged' && env.BEFORE || github.sha }}
+          persist-credentials: false
+      - if: matrix.side == 'staged'
+        uses: actions/checkout@v7
+        with:
+          path: .study
+          persist-credentials: false
+          sparse-checkout: |
+            apps/web/scripts
+            apps/web/src/sandbox/renderer
+            apps/web/src/sandbox/light
+            apps/web/src/sandbox/view
+      - if: matrix.side == 'staged'
+        run: |
+          mkdir -p apps/web/scripts/flight-study
+          cp .study/apps/web/scripts/renderer-fixture.mjs apps/web/scripts/
+          cp .study/apps/web/scripts/flight-study/spawn-map.mjs apps/web/scripts/flight-study/
+      - if: matrix.side == 'staged'
+        run: node .study/apps/web/scripts/flight-study/stage-control.mjs
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/cache@v6
+        id: wasm
+        with:
+          path: apps/web/src/pkg
+          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
+      - if: steps.wasm.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          tools/wasm.sh
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          cd apps/web
+          node scripts/renderer-fixture.mjs --maps --root . --out "$GITHUB_WORKSPACE/built"
+          du -sh "$GITHUB_WORKSPACE/built"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-${{ matrix.side }}
+          path: built
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wasm-${{ matrix.side }}
+          path: apps/web/src/pkg
+          retention-days: 3
+          if-no-files-found: error
+      - if: matrix.side == 'trial'
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-inputs
+          path: |
+            apps/web/src/pkg
+            apps/web/artifacts/port-packages
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+
   measure:
+    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
-        course: [spawn,layers,pine,sand,terrain,roots,light]
+        course: [entry-forest,cpu-forest,cpu-city,coast-forest,entry-city,pilot-city,terminal,pilot-dune,loads,windows]
     env:
-      LABEL: budget-${{ matrix.course }}
+      LABEL: ${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -35,10 +116,19 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          name: built-trial
+          path: built/trial
+      - uses: actions/download-artifact@v8
+        with:
+          name: built-staged
+          path: built/staged
+      - if: startsWith(matrix.course, 'coast-')
+        uses: actions/download-artifact@v8
+        with:
           github-token: ${{ github.token }}
           run-id: 52275747491
           name: built-trial
-          path: built/trial
+          path: built/previous
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -48,35 +138,40 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{spawn-cost,ablate,wall-live,native-entry,ray-study,spray-variant,terrain-reuse}.test.mjs
+          node --test scripts/flight-study/{native-entry,worker-load,spawn-cpu,terminal-opaque,terminal-cut,spawn-cost,target-study,wall-live,ablate}.test.mjs
           bad=0
           case "$COURSE" in
-            spawn|layers|pine|sand)
-              site=city
-              case "$COURSE" in
-                spawn) arms="stock blank lean tiny-world stock" ;;
-                layers) arms="stock city ground screen stock" ;;
-                pine) site=forest; arms="stock blank forest ground stock" ;;
-                sand) site=dune; arms="stock blank ground screen stock" ;;
-              esac
-              n=0
-              for arm in $arms;do
-                n=$((n+1))
-                echo "Flight $n, $arm"
-                node scripts/flight-study/wall-route.mjs "$dir" "$site" "$out/$n-$arm" --modes live --channel chrome --warm 27 --seconds 12 --timeout 405000 --probe "$arm" || bad=1
+            entry-*|coast-*)
+              site="${COURSE#*-}"
+              control=staged
+              if [[ "$COURSE" = coast-* ]];then control=previous;fi
+              for k in 1-$control 1-trial 2-trial 2-$control;do
+                echo "$k"
+                node scripts/flight-study/native-entry.mjs "$GITHUB_WORKSPACE/built/${k#*-}" "$site" "$out/$k" --channel chrome --timeout 480000 || bad=1
               done
               ;;
-            roots)
-              for k in 1-stock 1-both 2-both 2-stock;do
-                node scripts/flight-study/spray-study.mjs "$dir" "$out/$k" --channel chrome --time --settle --width 1280 --steps 120 --treatment "${k#*-}" --timeout 470 || bad=1
+            cpu-*)
+              site="${COURSE#*-}"
+              for arm in stock blank lean;do
+                node scripts/flight-study/spawn-cpu.mjs "$dir" "$site" "$out/$arm" --probe "$arm" --trace --warm 27 --seconds 12 --channel chrome --require-maps --timeout 450000 || bad=1
               done
               ;;
-            light)
-              node scripts/flight-study/ray-study.mjs "$dir" dune "$out/rays" --channel chrome --at 30,60 --modes timed,zoom --rounds 4 || bad=1
+            terminal)
+              for k in 1-stock 1-terminal 2-terminal 2-stock;do
+                node scripts/flight-study/wall-route.mjs "$dir" city "$out/$k" --modes live --seconds 12 --warm 27 --probe "${k#*-}" --channel chrome --timeout 440000 || bad=1
+              done
               ;;
-            terrain)
-              for pose in zoom-30 timed-60;do
-                node scripts/flight-study/terrain-mix.mjs "$dir" forest "$out/$pose" --mode "${pose%-*}" --at "${pose#*-}" --target all --shader control,reuse-swell,reuse,reuse-census --rounds 4 --channel chrome --timeout 490000 || bad=1
+            windows)
+              for k in 1-stock 1-opaque 2-opaque 2-stock;do
+                node scripts/flight-study/wall-route.mjs "$dir" city "$out/$k" --modes live --seconds 12 --warm 27 --terminal "${k#*-}" --channel chrome --timeout 440000 || bad=1
+              done
+              ;;
+            loads)
+              node scripts/flight-study/target-study.mjs "$dir" dune "$out/layers" --channel chrome --verify --at 30,60 --modes timed,zoom || bad=1
+              ;;
+            pilot-*)
+              for k in 1-staged 1-trial 2-trial 2-staged;do
+                node scripts/flight-study/wall-route.mjs "$GITHUB_WORKSPACE/built/${k#*-}" "${COURSE#*-}" "$out/$k" --modes live --seconds 12 --warm 27 --channel chrome --timeout 440000 || bad=1
               done
               ;;
           esac

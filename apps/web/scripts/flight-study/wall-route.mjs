@@ -1,5 +1,6 @@
 // node scripts/flight-study/wall-route.mjs BUILD forest NEW_DIR [--modes timed,zoom,live]
-// Use --software --width 320 for smoke checks only. No readback or GL probes.
+// Use --software --width 320 for smoke checks only. No readback or GL probes
+// in standard runs. --terminal stock|opaque runs an isolated native diagnostic.
 // Timed and zoom follow a common surveyed track with paused physics. Live
 // runs on a fresh page with normal physics and native inputs from actual spawn.
 import { mkdirSync,writeFileSync } from 'node:fs'
@@ -12,11 +13,14 @@ import { wallHarness,summarizeWall } from './wall-clock.mjs'
 
 const flag={type:'boolean'},arg={type:'string'}
 const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
-  software:flag,width:arg,channel:arg,modes:arg,timeout:arg,warm:arg,seconds:arg,lowStreet:flag,settle:flag,probe:arg,
+  software:flag,width:arg,channel:arg,modes:arg,timeout:arg,warm:arg,seconds:arg,lowStreet:flag,settle:flag,probe:arg,terminal:arg,
 }})
 const modes=(v.modes||'timed,zoom').split(','),seconds=Number(v.seconds??4),width=Number(v.width??1280)
 const warm=Number(v.warm??45),timeout=Number(v.timeout??240000)
-if(v.probe&&(!/^(stock|blank|lean|city|ground|forest|screen|cube|world|primary|tiny-world|tiny-city|tiny-forest)$/.test(v.probe)||
+if(v.terminal!==undefined&&(!['stock','opaque'].includes(v.terminal)||site!=='city'||modes.join()!=='live'||v.probe||warm<6))
+  throw Error('--terminal stock|opaque requires city --modes live --warm >=6 without --probe')
+if(v.probe==='terminal'&&site!=='city')throw Error('--probe terminal requires the city site')
+if(v.probe&&(!/^(stock|blank|lean|city|terminal|ground|forest|screen|cube|world|primary|tiny-world|tiny-city|tiny-forest)$/.test(v.probe)||
    modes.join()!=='live'))throw Error('Use a single live diagnostic and an explicit --modes live')
 if(!out||!['city','forest','dune'].includes(site)||v.lowStreet&&site!=='city'||
   ![4,8,12].includes(seconds)||!Number.isInteger(width)||width<320||width>4096||
@@ -39,7 +43,7 @@ try{
     version:browser.version(),args,build,site,viewport,options:v,modes,warm,seconds})
   const report=log=>{
     save(log.mode,log)
-    console.log(log.mode,JSON.stringify({gpu:log.gpu,errors:log.errors,issues:log.issues,wall:log.wall,cost:log.cost?.active}))
+    console.log(log.mode,JSON.stringify({gpu:log.gpu,errors:log.errors,issues:log.issues,wall:log.wall,cost:log.cost?.active,terminal:log.terminal}))
     if(log.errors.length)process.exitCode=1
   }
   const fresh=()=>browser.newPage({viewport,deviceScaleFactor:1})
@@ -56,6 +60,6 @@ try{
   }
   if(modes.includes('live')){
     const {runLive}=await import('./wall-live.mjs')
-    report(await runLive({page:await fresh(),site,url,warm,timeout,duration:seconds*1000,probe:v.probe}))
+    report(await runLive({page:await fresh(),site,url,warm,timeout,duration:seconds*1000,probe:v.probe,terminal:v.terminal}))
   }
 }finally{await browser?.close();await server.close()}

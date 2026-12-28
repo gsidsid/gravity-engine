@@ -222,8 +222,8 @@ export type Stand = {
   herb: number[]
   herby: number
 }
-export function stand(t: Turf, s: Spot, x: number, z: number): Stand {
-  const grass = grassAt(t, s, x, z)
+export function stand(t: Turf, s: Spot, x: number, z: number, wet = damp(t, x, z)): Stand {
+  const grass = grassAt(t, s, x, z, wet)
   return { ...grass, ...herbAt(t, s, x, z, grass.grassy), ...mossAt(t, s, x, z, grass.grassy) }
 }
 /** Share of the soil that grass, moss and herbs hide at a point. */
@@ -459,9 +459,13 @@ export function canopy(
   /** Leaves that fell on the moss and under the grass, over the tone so far. */
   strew?: (below: Tone) => P,
 ): { tone: P; shade: P; hides: number; height: number; moss: number } {
-  const who = stand(t, s, x, z)
-  const how = mood(t, s, x, z),
-    { vigour } = how
+  const wet = damp(t, x, z)
+  const who = stand(t, s, x, z, wet)
+  // Only an empty species list with zero carrying capacity makes both
+  // leaves and thatch vanish. A short or shadowed sward can still tint
+  // the ground. Keep moss, litter and herbs independent of that decision.
+  const empty = who.fit === 0 && Object.is(who.grassy, 0) && who.grass.every(v => v === 0)
+  const how = t.grasses.length && !empty ? mood(t, s, x, z, wet) : undefined
   const tone: P = [soil[0], soil[1], soil[2]]
   const lay = (c: readonly number[], share: number) => {
     for (let k = 0; k < 3; k++) tone[k] = mix(tone[k], c[k], share)
@@ -481,7 +485,8 @@ export function canopy(
   let height = 0,
     hides = 0,
     deep = 0.12 * moss
-  if (t.grasses.length) {
+  if (how) {
+    const { vigour } = how
     let turned = 0,
       stems = 0,
       long = 0,
@@ -523,6 +528,10 @@ export function canopy(
     height = long * 0.75 * who.grassy
     deep = Math.max(deep, leaves + 0.25 * flat * (1 - leaves))
     hides = 1 - (1 - flat) * (1 - leaves)
+  } else if (t.grasses.length) {
+    // With empty weights, flat and leaves are both +0. Keep the first
+    // zero-weight colour mix so a signed zero in the soil becomes +0.
+    lay(straw, 0)
   }
   if (t.herbs.length)
     lay(
@@ -572,7 +581,8 @@ export function* grass(
     return {
       s,
       who: grassAt(t, s, x, z, wet),
-      how: mood(t, s, x, z, wet),
+      x, z, wet,
+      how: thin?.thatch === 0 ? undefined : mood(t, s, x, z, wet),
       old: thin?.thatch === 0 ? 0 : patchy(t, x, z),
     }
   }
@@ -607,9 +617,14 @@ export function* grass(
       }
       const x = (i + draw(k, 0)) * tuft,
         z = (j + draw(k, 1)) * tuft
-      const { s, who, how, old } = around(x, z)
+      const cell = around(x, z)
+      const { s, who, old } = cell
       const grows = draw(k, 2) < who.grassy
       if (!grows && thin?.thatch === 0) continue
+      // A distant plot has no thatch. Defer the extra noise until one
+      // blade survives. The sample belongs to the cell centre, not the
+      // first blade that happens to use it.
+      const how = cell.how ??= mood(t, s, cell.x, cell.z, cell.wet)
       const n = pick(who.grass, draw(k, 3))
       const sp = t.grasses[n]
       if (!sp) return

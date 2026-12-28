@@ -149,14 +149,19 @@ export function liveEvidence(log,duration,mission){
     pending:inside.filter(f=>!f.lensReady).length,incomplete:inside.filter(f=>!f.whole||!f.lighting||!f.covered).length}
 }
 
-export async function runLive({page,url,site,duration,timeout,warm,probe}){
+export async function runLive({page,url,site,duration,timeout,warm,probe,terminal,onArmed,onDone}){
   const query={forest:'forest&day=7',city:'spaceport',dune:'dune'}[site]
-  const errors=[],fail=e=>errors.push(String(e).slice(0,400))
+  const errors=[],fail=e=>{errors.push(String(e).slice(0,400))}
   page.on('pageerror',fail)
   page.on('console',m=>{if(m.type()==='error'||/INVALID_|CONTEXT_LOST_WEBGL/i.test(m.text()))fail(m.text())})
   try{
     await page.addInitScript(observe,{duration,warm,probe})
     await page.addInitScript(observePilot)
+    if(terminal){
+      if(site!=='city'||probe)throw Error('Terminal trial requires an isolated city page')
+      const {installTerminal}=await import('./terminal-opaque.mjs')
+      await installTerminal(page,terminal,warm)
+    }
     if(probe){
       const {recordCuts}=await import('./ablate-page.mjs')
       const {observePlans}=await import('./native-entry.mjs')
@@ -166,6 +171,7 @@ export async function runLive({page,url,site,duration,timeout,warm,probe}){
     await page.goto(url+'/sandbox.html?flight='+query,{waitUntil:'domcontentloaded',timeout})
     await page.waitForFunction(()=>window.__live.armed,null,{timeout})
     await page.mouse.move(...await page.evaluate(()=>[innerWidth/2,innerHeight/2]))
+    if(onArmed)await onArmed()
     await page.keyboard.press('KeyP')
     const base=performance.now()
     for(const [fraction,dy] of [[.15,160],[.55,-160]]){
@@ -173,12 +179,20 @@ export async function runLive({page,url,site,duration,timeout,warm,probe}){
       await page.mouse.wheel(0,dy)
     }
     await page.waitForFunction(()=>window.__live.done,null,{timeout})
+    if(onDone)await onDone()
   }catch(e){fail(e)}
   const data=await page.evaluate(()=>window.__live).catch(fail)
   const log={mode:'live',clock:'wall / native physics and browser inputs / submission',site,query,duration,...data,
     errors:[...errors,...data?.errors??[]]}
-  if(data)log.wall=liveEvidence(log,duration,query.split('&')[0])
+  if(Array.isArray(data?.frames))log.wall=liveEvidence(log,duration,query.split('&')[0])
   if(log.wall)log.wall.pilot=pilotEvidence(log,duration)
+  if(terminal){
+    log.mode='terminal'
+    log.clock='diagnostic only / native inputs / symmetric linked program replacement'
+    log.trace=await page.evaluate(()=>window.__cityBound).catch(fail)
+    const {terminalEvidence}=await import('./terminal-opaque.mjs')
+    log.terminal=terminalEvidence(log,log.trace,terminal)
+  }
   if(probe){
     log.mode='spawn-cost'
     log.arm=probe

@@ -1,11 +1,13 @@
 // Serialised into the real renderer fixture before Babylon starts. This is
 // a destructive rendering experiment only inside that diagnostic tab.
 // The proof pass always leaves the game's drawings on the original target.
-export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,references=[]}={}){
+export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,references=[]}={},terminal){
   const fabric=family==='WALL_FABRIC'
+  const exact=fabric||!!terminal
   const check=(ok,message)=>{if(!ok)throw Error(message)}
   const flag=(source,key)=>new RegExp('^\\s*#define\\s+'+key+'(?:[ \\t]+1)?[ \\t]*\\r?$','m').test(source)
   function selected(source){
+    if(terminal)return terminal.selected(source)
     return [fabric?'WALL_PANES':family,'THIN_INSTANCES','LUMEN','CITY_OPAQUE'].every(k=>flag(source,k))
   }
   function variants(vs,fs,outputs){
@@ -54,7 +56,7 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
       if(!x&&y)added++
       if(a.depth[i]!==b.depth[i])depth++
     }
-    if(!fabric)return {covered,missing,added,depth}
+    if(!exact)return {covered,missing,added,depth}
     const changed=[0,0,0,0],max=[0,0,0,0]
     for(const [j,u] of a.channels.entries()){
       const v=b.channels[j]
@@ -111,6 +113,7 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
   let current,start,end,poll
   function install({scene,lumen}){
     const engine=scene.getEngine(),gl=engine._gl
+    terminal?.install(scene,lumen,gl)
     const ext=timer&&gl.getExtension('EXT_disjoint_timer_query_webgl2')
     result.timer=!!ext
     const debug=gl.getExtension('WEBGL_debug_renderer_info')
@@ -125,6 +128,7 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
       gl[key]=function(loc,...values){
         const slot=locations.get(loc),set=slot&&programs.get(slot.p)
         if(set){
+          if(terminal&&slot.name==='portShare')terminal.write(set,key,values)
           const copied=values.map(x=>typeof x==='object'&&x?.slice?x.slice():x)
           for(const p of set.choices){
             if(!p.address.has(loc))p.address.set(loc,location.call(gl,p.program,slot.name))
@@ -207,6 +211,15 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
       }
       const info={vs,fs,attributes:attrs(stock),outputs}
       result.programs.push(info)
+      if(terminal){
+        check(outputs.every(Boolean),'Missing terminal MRT outputs')
+        const opaque=terminal.fragment(fs)
+        const general=twin(stock,vs,fs,true),candidate=twin(stock,vs,opaque,true)
+        const set={general,candidate,choices:[general,candidate]}
+        terminal.read(set,stock,info)
+        programs.set(stock,set)
+        return set
+      }
       if(fabric){
         // Both sources are supplied by the running release. The first
         // scratch slot uses the actual bound wall. The others freshly link
@@ -318,7 +331,7 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
           const meta=new Uint8Array(w*h*4),data=new Uint8Array(w*h*4)
           gl.bindFramebuffer(gl.READ_FRAMEBUFFER,fbo)
           const channels=[]
-          if(fabric)for(let i=0;i<3;i++){
+          if(exact)for(let i=0;i<3;i++){
             const out=i===0?new Float32Array(w*h*4):new Uint8Array(w*h*4)
             gl.readBuffer(gl.COLOR_ATTACHMENT0+i)
             gl.readPixels(0,0,w,h,gl.RGBA,i===0?gl.FLOAT:gl.UNSIGNED_BYTE,out)
@@ -326,7 +339,7 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
           }
           gl.readBuffer(gl.COLOR_ATTACHMENT3)
           gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,meta)
-          if(fabric)channels.push(meta)
+          if(exact)channels.push(meta)
           gl.bindFramebuffer(gl.FRAMEBUFFER,read.fbo)
           gl.bindTexture(gl.TEXTURE_2D,map)
           gl.drawArrays(gl.TRIANGLES,0,3)
@@ -363,11 +376,12 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
         if(depth[j]<1)hitDepth++
       }
       const summary={index:current.index,mode:current.mode,depth:current.proof,w,h,bits,
-        calls:current.calls,indices:current.indices,hitDepth,...(fabric?{general:flat,relinked:lean}:{flat,lean})}
+        calls:current.calls,indices:current.indices,hitDepth,...(terminal?{relinked:flat,opaque:lean}:fabric?{general:flat,relinked:lean}:{flat,lean})}
       result.proof.push(summary)
       check(!gl.getError(),'GL error during proof')
       if(current.proof==='clear')check(hitDepth>0&&hitDepth===flat.covered,'Clear-depth control failed')
       for(const r of [flat,lean])check(!(r.missing||r.added||r.depth),'Depth or coverage mismatch')
+      if(terminal)terminal.verify(summary)
       release()
     }
     const raw=gl.drawElementsInstanced.bind(gl)
@@ -404,9 +418,11 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
       const stock=active
       let rendered=false
       try{
+        if(terminal&&!terminal.accept(current,programs.get(stock),args))return raw(...args)
         const set=programs.get(stock)??make(stock)
+        if(terminal)terminal.guard(set)
         const {arm,proof,sequence,index}=current
-        check(args[0]===gl.TRIANGLES&&args[1]>0&&args[4]>0,'Unexpected city draw')
+        check(args[0]===gl.TRIANGLES&&args[1]>0&&args[4]>0,'Unexpected city draw '+args.join())
         current.calls++
         current.indices+=args[1]*args[4]
         current.copies+=args[4]
@@ -445,6 +461,7 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
       }
     }
     start=log=>{
+      if(terminal){current=terminal.begin(log);return}
       const {sequence,mode,steps}=log,index=log.frames.length,arm=arms[sequence]
       poll()
       // First and last route poses, with and without preceding opaque
@@ -467,16 +484,18 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
   let before=window.__beforeFlightFrame,after=window.__afterFlightFrame
   function enter(...args){
     const f=before?.(...args)
-    if(f&&start)start(window.__routeLog)
+    if(terminal&&start)start(window.__live)
+    else if(f&&start)start(window.__routeLog)
     return f
   }
   function leave(f){
     if(!start&&f.canvas.dataset.state==='ready')try{install(f)}catch(e){fail(e)}
-    const log=window.__routeLog,size=log.frames.length
+    const log=terminal?window.__live:window.__routeLog,size=log.frames.length
     const row=current
     current=undefined
     const value=after?.(f)
     if(log.frames.length>size)log.frames[size].bound=row
+    if(terminal)terminal.record(log,f,row,result)
     return value
   }
   Object.defineProperty(window,'__beforeFlightFrame',{configurable:true,get:()=>enter,set:f=>{before=f}})

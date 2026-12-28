@@ -38,6 +38,24 @@ export function spawnCost(log){
         errors.push('Missed suppression or invalid draw totals')
         return
       }
+      if(key==='terminal'){
+        const group=c.groups['main/terminal']
+        let calls=0,indices=0
+        for(const [target,table] of Object.entries(c.meshes??{}))for(const [id,row] of Object.entries(table)){
+          const info=trace.meshes?.[id]
+          const selected=target==='main'&&info?.[0]==='Terminal • shell and glazing'&&info[2]?.length===0
+          if(row[3]!== (selected?row[1]:0)){
+            errors.push('Terminal cut affected an unexpected mesh or missed a draw')
+            return
+          }
+          if(selected){calls+=row[0];indices+=row[1]}
+        }
+        if(!group||!calls||!indices||c.changed!==calls||c.work!==indices||
+          group[0]!==calls||group[1]!==indices||group[2]!==calls||group[3]!==indices){
+          errors.push('Missing or partial main terminal cut')
+          return
+        }
+      }
       const transfers=[...Object.values(c.traffic),...Object.values(c.gap)]
       if(transfers.some(v=>v.length!==5||v.some(n=>!Number.isFinite(n)||n<0)||v[3]>v[2]+1e-4)){
         errors.push('Invalid upload times')

@@ -48,6 +48,34 @@ test('responds to sustained missed presents, ignores load spikes and recovers sl
   assert.equal(budget.size.height,1080)
 })
 
+test('repeated stalls do not prevent adaptation and isolated long frames do not force a drop',()=>{
+  for(const delay of [241,485,930]){
+    const b=frameBudget(),tick=ms=>b.update(1920,1080,ms,true)
+    tick(0)
+    const initial={...b.size}
+    for(let i=0;i<70;i++)tick(i%15===5?delay:16.7)
+    assert.deepEqual(b.size,initial)
+    for(let i=0;i<65;i++)tick(i%15===5?delay:72)
+    assert.deepEqual(b.size,{width:1280,height:720})
+    for(let i=0;i<1200;i++)tick(16.667)
+    assert.deepEqual(b.size,{width:1920,height:1080})
+  }
+})
+
+test('suspension clears history and a 720p canvas always remains native',()=>{
+  const b=frameBudget()
+  b.update(1920,1080,0,true)
+  const initial={...b.size}
+  for(let i=0;i<120;i++)b.update(1920,1080,i%21===2?1000:94,true)
+  assert.deepEqual(b.size,initial)
+  for(let i=0;i<120;i++)b.update(1920,1080,380,true,false)
+  assert.deepEqual(b.size,initial)
+  for(let i=0;i<210;i++){
+    b.update(1280,720,i%2?77:450,true)
+    assert.deepEqual(b.size,{width:1280,height:720})
+  }
+})
+
 test('a burst that has recovered before the decision keeps the current detail',()=>{
   const budget=frameBudget()
   const tick=(ms)=>budget.update(1920,1080,ms,true)

@@ -542,7 +542,8 @@ impl Descent<'_> {
             Vec3::zeros()
         };
         let jets = drive + self.kit.trim_n;
-        let (start, coverage) = self.exchange(s.body, s.elapsed)?;
+        let initial_air = self.air(s.body.r_m, s.elapsed)?;
+        let (start, coverage) = self.exchange_in(initial_air, s.body, s.elapsed)?;
         let loss = if s.thermal.skin_k >= ABLATE_K && s.thermal.coating_kg > 0. {
             (start.heat_w * coverage / LATENT).min(s.thermal.coating_kg / dt)
         } else {
@@ -551,7 +552,7 @@ impl Descent<'_> {
         let mass = |t: f64| (s.body.mass_kg - (flow + loss) * t).max(self.dry);
         let load = self.load(s, dt, |t| jets / mass(t))?;
         let gusts = [
-            self.air(s.body.r_m, s.elapsed)?,
+            initial_air,
             self.air(s.body.r_m + s.body.v_m_s * dt, s.elapsed + dt)?,
         ];
         let invalid = Cell::new(false);
@@ -748,30 +749,43 @@ impl Descent<'_> {
             return Err("descent step budget exceeded".into());
         }
         let ground = self.ground(s)?;
-        let (height, _) = self.surface(s.body.r_m, s.elapsed)?;
-        // Rounding moves a point sideways too, which matters on a slope. The
-        // wider margin there leaves a craft that already rests on it alone.
-        let margin = if height > 0. { 1e-7 } else { 2e-9 };
-        // An obstruction has a vertical wall. Do not lift a side impact
-        // onto its roof, either here or during a checkpoint re-evaluation.
         let wall = if ground {
-            self.world
+            let (height, _) = self.surface(s.body.r_m, s.elapsed)?;
+            // Rounding moves a point sideways too, which matters on a slope.
+            let margin = if height > 0. { 1e-7 } else { 2e-9 };
+            // Never lift a side impact onto a roof.
+            let wall = self
+                .world
                 .as_ref()
                 .map(|w| w.support(s.body.r_m, self.epoch + s.elapsed))
                 .transpose()?
-                .is_some_and(|g| g.obstruction)
+                .is_some_and(|g| g.obstruction);
+            if !wall && (s.body.r_m.norm() - self.pull.r - height).abs() > margin {
+                s.body.r_m = s.body.r_m.normalize() * (self.pull.r + height);
+            }
+            wall
         } else {
             false
         };
-        if ground && !wall && (s.body.r_m.norm() - self.pull.r - height).abs() > margin {
-            s.body.r_m = s.body.r_m.normalize() * (self.pull.r + height);
-        }
-        // Read the ground again at the stored position, so a restore repeats it.
-        let (ground_m, normal) = self.surface(s.body.r_m, s.elapsed)?;
+        // Sample after any touchdown correction, so restore sees the very
+        // same point. Friction, final heat, airframe flow and instruments
+        // all use this observation. The five off-centre probes stay distinct.
+        let (ground_m, normal, observed, environment) = if let Some(world) = &self.world {
+            let seconds = self.epoch + s.elapsed;
+            let r = s.body.r_m;
+            let g = world.support(r, seconds)?;
+            let (a, weather) = self.weather.observe(world, r, (seconds * 1e6).round() as i64)?;
+            let sensors = world.read_sensors(r, s.body.v_m_s, &g, a, weather);
+            (g.height + self.kit.height(r), g.normal, a, Some(sensors))
+        } else {
+            let (height, normal) = self.surface(s.body.r_m, s.elapsed)?;
+            let a = self.air(s.body.r_m, s.elapsed)?;
+            (height, normal, a, None)
+        };
         let w = self.relative(s.body);
         let up = s.body.r_m.normalize();
         let vertical_m_s = w.dot(&up);
-        let (air, _) = self.exchange(s.body, s.elapsed)?;
+        let (air, _) = self.exchange_in(observed, s.body, s.elapsed)?;
         let failed = s.failed();
         // Both lengths are one. This form stays exact near 0 and 180 degrees.
         let tilt = 2.
@@ -779,11 +793,6 @@ impl Descent<'_> {
                 .norm()
                 .atan2((self.kit.normal + normal).norm());
         let tilt_deg = tilt.to_degrees();
-        let environment = self
-            .world
-            .as_ref()
-            .map(|world| world.sensors(s.body.r_m, s.body.v_m_s, self.epoch + s.elapsed, self.weather))
-            .transpose()?;
         let airframe = self
             .frame
             .as_ref()
@@ -794,7 +803,7 @@ impl Descent<'_> {
                 } else {
                     torque
                 };
-                let flow = s.body.v_m_s - self.air(s.body.r_m, s.elapsed)?.velocity_m_s;
+                let flow = s.body.v_m_s - observed.velocity_m_s;
                 Ok::<_, String>(f.loads(s.elapsed, flow, force, mean))
             })
             .transpose()?;
@@ -1068,6 +1077,37 @@ mod tests {
             "stick":stick,"inertia_kg_m2":60000.,"parts":if wings { parts } else { parts[..1].to_vec() },
             "flaps_rad":vec![0.; if wings { 2 } else { 0 }]});
         q
+    }
+
+    #[test]
+    fn forest_sensors_match_fresh_readings_at_the_accepted_state() {
+        let key = json!({"theme":"alpine","seed":2026,"globe":true,
+            "place":[49_076_400, -13_617_900],"day":7});
+        let world = serde_json::from_value::<WorldKey>(key.clone()).unwrap().resolve().unwrap();
+        let (lat, lon) = (49.0764f64.to_radians(), -13.6179f64.to_radians());
+        let up = Vec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
+        let east = Vec3::z().cross(&up).normalize();
+        let radius = Pull::GLOBE.r;
+        let foot = world.support(up * (radius + 3400.), 0.).unwrap().height;
+        let start = up * (radius + foot + 32.);
+        let velocity = Pull::GLOBE.turn().cross(&start) + east * 160.;
+        let mut q = winged([0.1, 0., 0.], true);
+        q["world"] = key;
+        q["state"]["position_m"] = json!(<[f64; 3]>::from(start));
+        q["state"]["velocity_m_s"] = json!(<[f64; 3]>::from(velocity));
+        for dt in [1. / 60., 0., 0.014, 0.] {
+            let out = tick(&mut q, dt, 0.);
+            let s: State = serde_json::from_value(out["state"].clone()).unwrap();
+            let (p, v) = (Vec3::from(s.position_m), Vec3::from(s.velocity_m_s));
+            let measured = world.sensors(p, v, s.time_s, WeatherLevel::default()).unwrap();
+            let (air, _) = world.observe(p, (s.time_s * 1e6).round() as i64).unwrap();
+            let speed = (v - air.velocity_m_s).norm();
+            assert_eq!(out["crashed"], false);
+            assert_eq!(out["environment"], json!(measured));
+            assert_eq!(out["airspeed_m_s"], json!(speed));
+            assert_eq!(out["dynamic_pressure_pa"], json!(air.density_kg_m3 * speed * speed / 2.));
+            assert_eq!(out["ground_m"], json!(world.support(p, s.time_s).unwrap().height));
+        }
     }
 
     #[test]

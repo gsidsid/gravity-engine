@@ -648,7 +648,8 @@ export class Pipeline {
     const canvas = engine.getRenderingCanvas()
     // Shader compilation, asset preparation and hidden tabs are not evidence
     // that the GPU should draw fewer pixels. Measure sustained flight instead.
-    const stable = canvas?.dataset.state === 'ready' && canvas.dataset.scenery !== 'loading'
+    const stable = canvas?.dataset.state === 'ready' && canvas.dataset.scenery !== 'loading' &&
+      !canvas.ownerDocument?.hidden
     const changed = this.budget.update(width, height, engine.getDeltaTime(), true, stable)
     if (changed || this.targets?.width !== width || this.targets.height !== height) {
       const output = this.free(width, height)

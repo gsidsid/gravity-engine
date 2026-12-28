@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
   root: string, out: string, sharpness: string, native: flag, rays: flag, stages: flag, fullTrace: flag, branchControl: flag,
-  intervene: flag,
+  intervene: flag, maps: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
@@ -18,6 +18,7 @@ const outDir = resolve(values.out)
 const plans = ['simulation/sites.ts','urban/chart.ts'].every(file => existsSync(resolve(root, 'src/sandbox', file)))
 assert(![root, resolve(root,'dist')].includes(outDir))
 const seen = new Set()
+const maps = values.maps && await import('./flight-study/spawn-map.mjs')
 const raw = String.raw
 const sceneHook = raw`
   // Freeze after the rich frame has been submitted, before the WebGL back
@@ -59,6 +60,7 @@ function replace(code, from, to) {
 const fixture = {
   name:'flight-evidence', enforce:'pre',
   transform(code,file){
+    const original=code
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
     switch(name){
       case 'genesis/woods.ts':
@@ -202,10 +204,12 @@ const fixture = {
       default:return
     }
     seen.add(name)
+    if(maps&&original!==code)return {code,map:maps.fixtureMap(original,code,file)}
     return code
   }
 }
-await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
+await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false,...(maps?{sourcemap:'hidden'}:{})} })
+if(maps)maps.stripMapSources(outDir)
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)
 if (values.branchControl) assert(seen.has('land/stands.ts'))
 if (values.intervene) for (const name of ['genesis/woods.ts','renderer/contactDepth.ts']) assert(seen.has(name),name)

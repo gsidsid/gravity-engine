@@ -25,7 +25,7 @@ test('only the first low approach to each port requests clearance, never the ful
     return JSON.parse(key).seed === 99 ? '{}' : packet
   }
   t.after(() => { delete globalThis.rubbleSurvey })
-  const stub = 'export const rubble_plan=globalThis.rubbleSurvey, solid_rocks=()=>[], bump=()=>{}'
+  const stub = 'export const rubble_plan=globalThis.rubbleSurvey, solid_rocks=()=>[], bump=()=>{}, bump_nearby=()=>{}'
   const hooks = registerHooks({
     resolve(name, context, next) {
       if (context.parentURL?.endsWith('/simulation/solid.ts') && name === '../../pkg/gravity.js')
