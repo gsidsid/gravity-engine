@@ -1,4 +1,4 @@
-import { misses, type Eye } from './order.ts'
+import { inFrame, misses, type Eye } from './order.ts'
 
 /** Open fronds keep their own transition. For trees with boughs the old
  * transition is the minimum, even on a small display. */
@@ -36,7 +36,17 @@ export type Lead = Pick<Eye, 'x' | 'y' | 'z'>
  * Leave the card sort where it was, but give the branch packer the six
  * frames its sprays need to appear. A late reply cannot extrapolate an
  * entire survey away, and a camera cut supplies no motion. */
-export function branchLead(now: Eye, centre: Eye): Lead | undefined {
+export function branchLead(now: Eye, centre: Eye, prior?: Eye): Lead | undefined {
+  // A banking or zooming lens may need a fresh card order even during a
+  // smooth translation. Allow only the two frames for a branch request
+  // and reply, within the same 176 m jump limit as passage().
+  if (centre === now && prior?.edges && now.edges && inFrame(prior, now, .35)) {
+    const x = now.x - prior.x, y = now.y - prior.y, z = now.z - prior.z
+    const step = Math.hypot(x, y, z)
+    if (step < .5 || step > 176) return
+    const scale = Math.min(2, 136 / step)
+    return { x: x * scale, y: y * scale, z: z * scale }
+  }
   const x = centre.x - now.x, y = centre.y - now.y, z = centre.z - now.z
   const step = Math.hypot(x, y, z)
   if (step < 0.5) return
@@ -49,10 +59,11 @@ export function branchLead(now: Eye, centre: Eye): Lead | undefined {
  * avoids allocating and comparing thousands of objects per camera move. */
 export function branchSurvey(trees: Float32Array, { stands, kind, bodies, limbs }: Survey) {
   const span = 470, margin = 14, step = last + margin + 1
-  const heads = new Int32Array(step * 4)
+  const heads = new Int32Array(step * 5)
   // Grow only as far as the densest neighbourhood visited in this survey.
   let links = new Int32Array(2048), ids = new Uint32Array(2048)
   return ({ x, y, z, edges, pixel = 0.001 }: Eye, lead?: Lead): Selection => {
+    const moving = edges && lead
     heads.fill(-1)
     let n = 0
     const reach = lead ? step + 136 : step
@@ -74,22 +85,33 @@ export function branchSurvey(trees: Float32Array, { stands, kind, bodies, limbs 
         // all nearby forms even when a lens turns away for one frame.
         const middle = b + 0.5 * h
         const near = d < (form === 1 ? handover.far[1] : handover.open[1]) + margin
-        let rank = near || close && (!edges || !misses(edges, a, middle, c, h)) ? 0 : 3
+        let rank = near && !moving || close && (!edges || !misses(edges, a, middle, c, h)) ? 0 : 3
         let distance = d
-        if (rank && lead && d < end + 136) {
+        // Share the first batches with the turn reserve. Sorting strictly
+        // by distance here can fill them entirely below the cockpit.
+        if (!lead && edges && !rank && !misses(edges, a, middle, c, .2 * h)) distance *= .7
+        if ((rank || moving) && lead && d < end + 136) {
           const u = a - lead.x, v = b - lead.y, w = c - lead.z
           const r = u * u + v * v + w * w
-          if (r < end * end && (!edges || !misses(edges, u, v + 0.5 * h, w, h))) {
+          // A dense stand can exhaust both batches under the ship each
+          // frame. Prefer large crowns still in the lens on arrival,
+          // including glancing edges and currently visible close trees.
+          if (moving && r < end * end && (!misses(edges, u, v + 0.5 * h, w, .2 * h) ||
+            d < handover.far[1] + margin && close && !misses(edges, a, middle, c, 0))) {
+            rank = -1
+            distance = Math.sqrt(r) * Math.min(1, 10 / h)
+          } else if (rank && r < end * end && (!edges || !misses(edges, u, v + 0.5 * h, w, h))) {
             rank = 1
             distance = Math.sqrt(r)
           }
         }
         if (rank === 3) {
           if (close && (!edges || !misses(edges, a, middle, c, h + 24 + 0.08 * d))) rank = 1
+          else if (near) rank = 2
           else if (d >= span) continue
           else if (close) rank = 2
         }
-        const bin = Math.floor(distance) + step * rank
+        const bin = Math.floor(distance) + step * (rank + 1)
         if (n === links.length) {
           const old = links, before = ids
           links = new Int32Array(n * 2)
@@ -106,7 +128,7 @@ export function branchSurvey(trees: Float32Array, { stands, kind, bodies, limbs 
     let count = 0, candidates = 0
     for (let b = 0; b < heads.length && count < chosen.length; b++) {
       for (let k = heads[b]; k >= 0 && count < chosen.length; k = links[k]) chosen[count++] = ids[k]
-      if (b < 3 * step) candidates = count
+      if (b < 4 * step) candidates = count
     }
     return { ids: chosen, branches: Math.min(candidates, limbs), candidates }
   }

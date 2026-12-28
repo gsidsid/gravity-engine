@@ -202,6 +202,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   sorter.postMessage({ trees: places, spans, far, survey: sparse ? undefined : plan } satisfies Ask, sparse ? [] : [places.buffer, kind.buffer])
   const latest: Eye = { x: 0, y: 0, z: 0, gaze: { x: 0, y: 0, z: 0 }, cone: 0 }
   const edges = new Float64Array(12)
+  let awaiting = false
   let requested: Eye | undefined, sorting: Eye | undefined, ordered: Eye | undefined, preview: Eye | undefined
   const margin = 0.35, zoom = 1.125
   function covers(from: Eye, distance = from.travel ?? ahead, rotation = margin, allowance = from.swing ?? turn) {
@@ -235,13 +236,18 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       && (latest.pixel ?? 0) <= (ordered.pixel ?? 0) * zoom)) return
     const now = snapshot()
     sorting = passage(now, requested)
+    const lead = branchLead(now, sorting, requested)
+    awaiting = !!(now.edges && requested && !ordered && !sparse)
     requested = now
     stats.sorting = true
-    sorter.postMessage({ eye: withMargin(sorting), lead: branchLead(now, sorting) } satisfies Ask)
+    sorter.postMessage({ eye: withMargin(sorting), lead } satisfies Ask)
   }
   sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer> | Selection>) => {
     if (!(data instanceof Float32Array)) {
-      if (sorting && covers(sorting)) survey(data, sorting)
+      if (sorting && covers(sorting)) {
+        awaiting = false
+        survey(data, sorting)
+      }
       return
     }
     if (sorting && covers(sorting)) {
@@ -425,6 +431,13 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   function ask() {
     // Only the visible survey may write to the shared textures.
     if (source) return
+    // The near list arrives before the full card order. If the old list
+    // no longer covers the lens, avoid refilling both batches from it
+    // while the replacement is already on the way.
+    if (awaiting) {
+      stats.waiting = asked.size
+      return
+    }
     while (asked.size < batch * 2) {
       const trees: Request['trees'] = []
       while (cursor < wanted.length && trees.length < batch) {
@@ -597,6 +610,11 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     stats,
     /** Camera on the site chart, its direction, and half its widest angle. */
     update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1, since = settling) {
+      // Keep the grower supplied even if the sorter falls behind.
+      if (awaiting) {
+        awaiting = false
+        ask()
+      }
       const reveal = planting !== progress || elapsed !== since
       if (reveal) { planting = progress; elapsed = since; changed = true }
       Object.assign(latest, { x, y, z, cone, pixel: grain() })
