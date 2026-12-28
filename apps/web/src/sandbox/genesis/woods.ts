@@ -428,6 +428,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     return planting >= 1 && elapsed >= settling ||
       resolved(stands[Math.floor(id / 65536)], id % 65536, planting + lead / settling, elapsed + lead)
   }
+  type Forecast = (x: number, y: number, z: number, height: number) => boolean
+  let needed: Forecast | undefined
   function ask() {
     // Only the visible survey may write to the shared textures.
     if (source) return
@@ -443,6 +445,10 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       while (cursor < wanted.length && trees.length < batch) {
         const id = wanted[cursor++]
         if (asked.has(id) || (all.of.has(id) && (!branching.has(id) || near.of.has(id)))) continue
+        if (needed) {
+          const { r, k } = read(id)
+          if (!needed(r[k], r[k + 1], r[k + 2], r[k + 3])) continue
+        }
         asked.set(id, true)
         trees.push({ id, tree: treeOf(id) })
       }
@@ -608,6 +614,16 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     material,
     meshes: rings.map((r) => r.mesh),
     stats,
+    /** Leave the selected set and every resident slot intact. A stop
+     * can reuse the same selection indefinitely, so reconsider deferred
+     * work immediately even if the sorter has no reason to run again. */
+    forecast(use?: Forecast) {
+      if (needed && !use) {
+        cursor = 0
+        needed = undefined
+        ask()
+      } else needed = use
+    },
     /** Camera on the site chart, its direction, and half its widest angle. */
     update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1, since = settling) {
       // Keep the grower supplied even if the sorter falls behind.

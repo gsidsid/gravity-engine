@@ -681,8 +681,9 @@ export function* stands(
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
     const above = Math.abs(y - h)
-    const passed = above > 59 && above <= 87 && !!turf && !!shelf && !down.size &&
-      passage.outside(x, y, z, cameraEdges(scene.activeCamera, edges))
+    const needed = passage.move(x, y, z, cameraEdges(scene.activeCamera, edges))
+    wild?.forecast(needed)
+    const passed = above > 59 && above <= 87 && !!turf && !!shelf && !down.size && passage.outside()
     // The outer seed heads, tall grass, tree crowns and shrubs keep
     // their own selection and continue even when the inner disk misses.
     if (ready && root.isEnabled()) ready.move(x, z, passed ? Infinity : above, below)
