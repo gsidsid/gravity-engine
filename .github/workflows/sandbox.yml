@@ -1,4 +1,4 @@
-name: Capital kerbturnstile study
+name: Capital kerbcheckout study
 on:
   workflow_dispatch:
 permissions:
@@ -50,34 +50,23 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Homes
+      - name: Merch
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          HOMES=all THEMES=$name node tools/capital/dispatch/streetentries.mjs > entry.txt 2>&1;tail -4 entry.txt
-      - name: Travel
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          PHYSICAL=0 THEMES=$name node --experimental-strip-types tools/capital/dispatch/merch.mjs merch.jpg 2>&1|tee merch.txt
+      - name: Display
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          FULL=1 THEMES=$name node tools/capital/dispatch/transfertrails.mjs seatplan/live.json 2>&1|tee transfer.txt
-      - name: Cameras
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/hatchview.mjs seatplan/live.json 2>&1|tee views.txt
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/counterLight.mjs counterLight.jpg 2>&1 | tee counterLight.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbturnstile-${{ matrix.mission }}
+          name: kerbcheckout-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.jpg
-            tradewalk.json
-            typewalk.json
-            typeagain.json
-            hatchview.json
             *.jpg

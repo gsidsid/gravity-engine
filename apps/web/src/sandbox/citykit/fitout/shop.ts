@@ -1,6 +1,7 @@
 import { counterGLSL } from './counters.ts'
 import { retailGLSL } from './rigRetail.ts'
 import { merchGLSL } from './merchRack.ts'
+import { tillSurface } from './tillSurface.ts'
 
 // An ordinary unlit stock pane has no alpha pass. Reconstruct the entire
 // sight line inward, then return transmitted radiance and independently
@@ -10,6 +11,7 @@ export const displayGLSL = (light: number, share: number) => String.raw`
 ${merchGLSL}
 ${counterGLSL}
 ${retailGLSL}
+${tillSurface}
 
 // Fronts and trim are laid out in metres on the object that the ray hit.
 // A handle stays attached to its drawer even at a grazing incidence.
@@ -19,7 +21,9 @@ vec3 displayFinish(Inside h,vec3 q,vec3 d,vec3 room,vec2 marker,vec2 id,vec4 tas
   lamp=vec3(0.);
   float along=abs(h.n.x)>.5?q.z:q.x;
   bool face=abs(h.n.y)<.5;
-  if(code>=22){
+  if(code>=31){
+    paint=tillFinish(code,paint,q,h.n,d,room,marker,bank,px,lamp);
+  }else if(code>=22){
     paint=counterFinish(code,paint,q,h.n,room,marker,task,px,lamp);
   }else if(code==11){
     float louvre=baySpan(along/.107,.028,.144,px/.107);
@@ -102,7 +106,7 @@ vec3 displayView(vec3 o,vec3 d,vec3 room,vec2 id,int tag,vec4 sun,vec3 glow,floa
   vec4 task;
   int lease=int(3.*paneHash(id+55.2));
   int bank=(lease+trade)%3;
-  displayFit(o,d,inv,room,id,trade,climate,lease,bank,oak,h,marker,task);
+  displayFit(o,d,inv,room,id,trade,climate,lease,bank,oak,px,h,marker,task);
   vec3 q=o+d*h.t;
   vec3 lamp=vec3(0.);
   // Light now comes from the direction of a fixture, the available
@@ -121,7 +125,8 @@ vec3 displayView(vec3 o,vec3 d,vec3 room,vec2 id,int tag,vec4 sun,vec3 glow,floa
     paint=mix(vec3(.127,.118,.099),vec3(.246,.239,.224),stock);
     paint*=1.-.52*roomLine(min(joint.x,joint.y),.007,px);
     float under=trade<3?task.z:1.47;
-    paint*=.42+.58*smoothstep(.341,.88,abs(q.z-under));
+    if(trade<3&&lease==2)paint*=tillShadow(q.xz-marker,min(room.x*.348,1.95),trade);
+    else paint*=.42+.58*smoothstep(.341,.88,abs(q.z-under));
     paint*=.55+.45*smoothstep(.46,1.18,room.z-q.z);
   }else{
     if(trade<3){

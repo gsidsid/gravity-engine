@@ -3,7 +3,7 @@
 // counters leave circulation space behind their worktops.
 export const counterGLSL = String.raw`
 void displayFit(vec3 o,vec3 d,vec3 inv,vec3 room,vec2 id,int trade,int climate,int lease,int bank,
-                vec3 oak,inout Inside h,out vec2 marker,out vec4 task){
+                vec3 oak,float px,inout Inside h,out vec2 marker,out vec4 task){
   vec3 steel=vec3(.19,.22,.223),black=vec3(.029,.033,.036);
   float w=room.x,z=room.z,y=room.y;
   float odd=paneHash(id+55.2);
@@ -25,7 +25,7 @@ void displayFit(vec3 o,vec3 d,vec3 inv,vec3 room,vec2 id,int trade,int climate,i
   if(trade<3&&lease==1){
     concession(o,inv,x,p,r,trade,oak,h,marker);
   }else if(trade<3&&lease==2){
-    till(o,inv,x,p,r,trade,oak,h,marker);
+    till(o,d,inv,x,p,r,trade,climate,oak,px,h,marker);
   }else if(trade==0){
     // Range supply house. Long oak bench over two separate sets of
     // drawers, instrument case, then a pair of optics on a small stand.
