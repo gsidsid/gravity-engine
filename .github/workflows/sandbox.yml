@@ -1,4 +1,4 @@
-name: Capital lightmeter study
+name: Capital streetboard study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -31,56 +25,60 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
+      - name: Load flight 70 / spaceport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Load seatplan
+          run-id: 52195744495
+          name: spaceport
+          path: plates/70
+      - name: Load flight 70 / snowport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Upload
+          run-id: 52195744495
+          name: snowport
+          path: plates/70
+      - name: Load flight 70 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52195744495
+          name: dustport
+          path: plates/70
+      - name: Load flight 72 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196351895
+          name: spaceport
+          path: plates/72
+      - name: Load flight 72 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196351895
+          name: snowport
+          path: plates/72
+      - name: Load flight 72 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196351895
+          name: dustport
+          path: plates/72
+      - name: Prepare drawing tools
+        run: "python3 -m pip install --user --only-binary=:all: pillow --break-system-packages"
+      - name: Layout
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/upload.mjs >upload.txt 2>&1;tail -1 upload.txt
-      - name: Fit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          for i in fleetcheck boardwalk;do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1;tail -2 $i.txt;done
-          THEMES=$name STRICT=0 node tools/capital/dispatch/masts.mjs seatplan/live.json seatplan/alternate.json >masts.txt 2>&1;tail -4 masts.txt
-      - name: Piers
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          MODES=1 HEIGHTS=24,35.27,87.41,135.36,315.13,650,1540 THEMES=$name STRICT=0 node tools/capital/dispatch/piers.mjs >piers.txt 2>&1;tail -2 piers.txt
-      - name: Heads
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          for type in city lab;do args="";if [ "$type" == city ];then args="seatplan/live.json seatplan/alternate.json";fi;THEMES=$name STRICT=0 node tools/capital/dispatch/headworks.mjs $args >$type.txt 2>&1;tail -3 $type.txt;done
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+          python3 tools/capital/dispatch/streetboard.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: lightmeter-${{ matrix.mission }}
+          name: streetboard
           retention-days: 2
           path: |
-            *.txt
+            alleys*.jpg
+            transferhall*.jpg
