@@ -1,4 +1,4 @@
-name: Capital kerbglyphs study
+name: Capital kerbcase study
 on:
   workflow_dispatch:
 permissions:
@@ -45,36 +45,32 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Fit
+      - name: Print
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name SHEET=1 node tools/capital/dispatch/vergefit.mjs 2>&1|tee verge.txt
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Seat
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name  node tools/capital/dispatch/sidewalk.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee street.txt
+           THEMES=$name node tools/capital/dispatch/printcase.mjs 2>&1|tee print.txt
       - name: Word
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/gateType.mjs 2>&1|tee cut.txt;fi
+      - name: Plan
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json >curves.txt 2>&1;tail -2 curves.txt
+      - name: Web
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbglyphs-${{ matrix.mission }}
+          name: kerbcase-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.jpg
-            *.png
-            stoops.json
-            density.json

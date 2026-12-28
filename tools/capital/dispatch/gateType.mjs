@@ -21,7 +21,7 @@ const {letters}=await library('../urban/skylines/entry.ts')
 const {setLine}=await library('letterpress/measure.ts')
 const {sub,cross,dot}=await library('../vessel/geometry.ts')
 const pt=(v,i)=>v.slice(3*i,3*i+3)
-const key=v=>v.map(n=>Math.round(n*1e5)).join()
+const key=v=>v.map(n=>Math.round(n*1e5+1e-6)).join()
 const faults=new Set(), report=(a,...notes)=>{if(!faults.has(a)&&faults.size<15)console.log('FAIL',a,...notes);faults.add(a)}
 let cases=0,strokes=0
 function matches(g,standard,word,width,h,z,bold,x=0,y=0){

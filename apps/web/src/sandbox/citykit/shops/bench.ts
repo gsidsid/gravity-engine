@@ -1,3 +1,4 @@
+import { castText } from '../letterpress/cast'
 import { metal, formedTube } from '../../port/metalwork'
 import { X, Y, Z, mul, unit, type V, type Axes, type Coating } from '../../vessel/geometry'
 import { coordinate, socketHead, tau } from '../foundry/form.ts'
@@ -190,11 +191,18 @@ export function feed(s: Shop, depth: number, mount: number, r = 0.098) {
   g.band(m.accent, c, -0.049, -0.04, r * 0.95, r * 0.893, 0.001, count, rear)
 }
 
-// Raised seven-segment numerals on the prices, response panels and scales.
+// Keep the powered seven-segment displays on terminals, prices and scales.
 // The shallow gap between strokes prevents the thin end faces from fighting.
 const digits = [63, 6, 91, 79, 102, 109, 125, 7, 127, 111]
 export function numerals(s: Shop, text: string, center: V, size: number, stock = ember, axes = front) {
   if (!s.fine) return
+  if (stock[2] !== 70) {
+    // Pressed serials on enamel drawers, labels and retaining tags. Keep
+    // the existing impression depth and 0.5 mm bite into the backing.
+    castText(s.g,s.theme,text,(text.length*.759-.107)*size,1.09*size,stock,
+      axes[0],(u,v,d)=>coordinate(center,axes,.0027+d,u,v),.0032)
+    return
+  }
   for (let i = 0; i < text.length; i++) {
     const bits = digits[Number(text[i])]
     const x = 0.759 * (i - (text.length - 1) / 2)

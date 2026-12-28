@@ -18,7 +18,7 @@ export function letters(b:Site,x:number,y:number,z:number,height:number){
     return
   }
   const word=names[b.role], stand=Math.min(.29,height*.061)
-  castText(b.g.g,b.theme,word,height*(word.length-.16),height,b.ink,Z,
+  castText(b.g.g,b.theme,word,height*(word.length-.16),height,metal.optic(b.ink),Z,
     (u,v,k)=>[x+u,y+v,z+stand+k],stand+.027,alloy,true)
 }
 

@@ -54,7 +54,8 @@ for(const theme of themes)for(const lod of [0,1,2])for(const text of ['marker','
 
 function inspect(city,label,live){
   const {loops}=orbits(city),gates=radialGates(city,loops)
-  const [gx,gz,gy,,gc,gs,region]=city.gate,tag=['range','copper','frost'][region]
+  // Upload chart coordinates directly for the metric city lens.
+  const [gx,gz,,,,,region]=city.gate,tag=['range','copper','frost'][region]
   const cameras=new Map()
   const boxes=new Set()
   for(const {box} of orbitBoxes(city))if(box[2]===1.19||box[2]===1.23)boxes.add(fmt(box))
@@ -124,8 +125,8 @@ function inspect(city,label,live){
       }
       if(!live)continue
       const p=(l,h,k)=>{
-        const u=x+l*dx-k*dz-gx,v=z+l*dz+k*dx-gz
-        return [u*gc-v*gs,y+h-gy,u*gs+v*gc].map(v=>+v.toFixed(5))
+        const u=x+l*dx-k*dz,v=z+l*dz+k*dx
+        return [u,y+h,v].map(v=>+v.toFixed(5))
       }
       // Trace back along the actual graded lane. A flat tangent 28 m
       // uphill from its sign can be inside the local bridge or its rail.
@@ -138,12 +139,12 @@ function inspect(city,label,live){
         const l=foot(a),r=foot(b)
         const [u,height,v]=l.map((q,i)=>q+t*(r[i]-q))
         if(![u,height,v].every(Number.isFinite))throw Error('Invalid lane interpolation')
-        return [(u-gx)*gc-(v-gz)*gs,height-gy+h,(u-gx)*gs+(v-gz)*gc].map(v=>+v.toFixed(5))
+        return [u,height+h,v].map(v=>+v.toFixed(5))
       }
       const view=(key,from,at,fov)=>{
         const distance=Math.hypot(x-gx,z-gz)
         if(key.startsWith("limit-")&&(cameras.get(key)?.distance??Infinity)>distance){
-          console.log("grade",key,"signed metres above old eye",+(from[1]-(y-gy+2.151)).toFixed(4))
+          console.log("grade",key,"signed metres above old eye",+(from[1]-(y+2.151)).toFixed(4))
         }
         if((cameras.get(key)?.distance??Infinity)>distance)cameras.set(key,{distance,frame:[tag+'-'+key,from,at,fov]})
       }
