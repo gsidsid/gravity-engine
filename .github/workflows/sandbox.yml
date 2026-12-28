@@ -1,4 +1,4 @@
-name: Capital airlobbies study
+name: Capital seatplan study
 on:
   workflow_dispatch:
 permissions:
@@ -9,6 +9,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.90.0
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/cache@v6
+        id: built
+        with:
+          path: apps/web/src/pkg
+          key: capital-2026-12-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.*', 'tools/wasm.sh', 'apps/web/src/sandbox/**/*.json', 'worlds/**/*') }}
+      - name: Prepare the matching flight worker
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl -fsSL --retry 3 "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          GRAVITY_WASM_PROFILE=release tools/wasm.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: capital-worker
+          path: apps/web/src/pkg
+          if-no-files-found: error
+          retention-days: 2
+      - name: Survey current flight plans
+        run: node tools/capital/survey.mjs spaceport snowport dustport
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flight-plans
+          path: tools/capital/plans
+          if-no-files-found: error
+          retention-days: 2
+
   study:
     strategy:
       fail-fast: false
@@ -16,6 +58,7 @@ jobs:
         mission: [spaceport, snowport, dustport]
     env:
       MISSION: ${{ matrix.mission }}
+    needs: worker
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -31,67 +74,49 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
+      - name: Download the paired worker
         uses: actions/download-artifact@v8
         with:
-          github-token: ${{ github.token }}
-          run-id: 52172284972
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load aerodrome
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52186002469
-          name: aerodrome-${{ matrix.mission }}
-          path: aerodrome
-      - name: Anchors
+      - name: Survey
         if: success() || failure()
         shell: bash
         run: |
-          node apps/web/src/sandbox/citykit/harbours/survey.mjs --write |tee bearings.txt
-          cp apps/web/src/sandbox/urban/admiralty/anchorages.json seats.json
-      - name: Service
+          if [ "$MISSION" = spaceport ]; then
+          node apps/web/src/sandbox/citykit/harbours/survey.mjs |tee bounds.txt
+          node apps/web/scripts/terminal-clearance.mjs --check |tee ranges.txt
+          fi
+          node tools/capital/contours.mjs "$MISSION" |head -100 > contour.txt
+          node tools/capital/contours.mjs "$MISSION" regional |head -100 > region.txt
+          for f in live alternate; do
+          node tools/capital/orbits/extent.mjs "$f.json" | tee "$f-extent.txt"
+          done
+          if [ "$MISSION" = spaceport ]; then apps/web/node_modules/.bin/tsc --noEmit -p apps/web |tee types.txt;fi
+      - name: Reaches
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          node tools/capital/harbours/smith.mjs port "$name" > manufacture.txt 2>&1 || echo review-fit
-          node tools/capital/harbours/junctions.mjs "$name" primary > joints.txt 2>&1 || echo review-joints
-          node tools/capital/dispatch/airberths.mjs "$name" >airberths.txt 2>&1 || tail -12 airberths.txt
-      - name: Bridges
+          for f in live alternate;do node tools/capital/dispatch/reaches.mjs "$f.json"|tee "$f-reaches.txt";done
+      - name: Easement
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/footway.mjs aerodrome/live.json aerodrome/alternate.json >footway.txt 2>&1;tail -2 footway.txt
-      - name: Trains
+          node tools/capital/dispatch/rightofway.mjs live.json alternate.json |tee rightofway.txt
+      - name: Access
         if: success() || failure()
         shell: bash
         run: |
-          STRICT=0 node tools/capital/dispatch/railfleet.mjs aerodrome/live.json aerodrome/alternate.json >railfleet.txt 2>&1;tail -3 railfleet.txt
-      - name: Trips
-        if: success() || failure()
-        shell: bash
-        run: |
-          SAVE=1 node tools/capital/dispatch/commute.mjs aerodrome/live.json aerodrome/alternate.json >trips.txt 2>&1;tail -3 trips.txt
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: AirGates
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          STRICT=0 node tools/capital/dispatch/airgates.mjs "$name" >airgates.txt 2>&1;tail -3 airgates.txt
+          node tools/capital/dispatch/a1.mjs live.json alternate.json |tee a1.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: airlobbies-${{ matrix.mission }}
+          name: seatplan-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            seats.json
-            *-trip.json
+            surveys/
+            regional/
+            live.json
+            alternate.json
+            *-travel.json
