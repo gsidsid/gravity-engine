@@ -32,6 +32,10 @@ for(const q of vergeRegister){
    q.draw(w,theme,fine)
    const pieces=captureParts(),g=w.g
    if(theme==='ice'&&!w.heated?.some(r=>r[0]===0&&r[1]===g.pos.length/3))fail('heater')
+   if(kind==='notice'){
+     const power=g.finish.filter((v,i)=>i%2===1&&v===70).length
+     if((power>0)!==id.endsWith('-1'))fail('lamp power '+power+' '+id)
+   }
    const links=islands(g,pieces),common=skins(g,pieces)
    for(const p of links)fail('loose '+p.length+' '+p.slice(0,3).map(ref).join(' '))
    for(const hit of common)fail('overlap '+hit)
@@ -47,7 +51,8 @@ if(process.env.SHEET)for(const [theme,examples] of themes){
   const {q,g,id}=examples[i]
   const scale=Math.max(q.width,q.height,q.depth)*1.136
   for(let j=0;j<2;j++){
-   const {rgb,z}=image(g,j?.421:-.552,j?1.341:.41,w,scale,q.height*.39),data=Buffer.alloc(w*w*3,195)
+   const face=vergeDuty.get(q.id)==='notice'
+   const {rgb,z}=face?image(g,j?.664:0,j?.24:.03,w,scale,1.31):image(g,j?.421:-.552,j?1.341:.41,w,scale,q.height*.39),data=Buffer.alloc(w*w*3,195)
    for(let k=0;k<z.length;k++)if(Number.isFinite(z[k])){
      let ao=0
      for(const o of [1,-1,w,-w,w+1,w-1,-w+1,-w-1]){

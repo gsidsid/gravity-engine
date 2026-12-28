@@ -4,6 +4,7 @@ import type { Piece, Seat } from '../../urban/fittings'
 import { way, across } from '../../urban/pavement/surface'
 import { roll } from '../mobility/abrasion/places.ts'
 import { duty, municipalPrefix } from './register.ts'
+import { vergeDuty, type Verge } from './verge.ts'
 import { conditions } from './district.ts'
 import type { Service } from './services.ts'
 
@@ -21,7 +22,19 @@ export function streetInventory(entries: Map<string, Piece>) {
     p.radius = 204
     pieces.set(category, p)
   }
-  return { pieces }
+  const verge = new Map<Verge, Piece[]>()
+  for (const [id, kind] of vergeDuty) {
+    const p = entries.get(id)
+    if (!p) continue
+    // Thin infill needs neither a proxy building nor an entrance slab.
+    // Its published mounting and service apron stay at pavement level.
+    p.floor = false
+    p.radius = kind === 'notice' ? 125 : kind === 'heave' ? 68 : kind === 'cartons' ? 47 : 48
+    const drawings = verge.get(kind) ?? []
+    drawings.push(p)
+    verge.set(kind, drawings)
+  }
+  return { pieces, verge }
 }
 
 type Strip = { xAxis: boolean; side: number; direction: number; low: number;
@@ -51,7 +64,11 @@ function findSlot(p: Piece, strip: Strip, id: number, seats: Seat[], ground: Sea
   const [margin, back, front] = p.clear
   const width = p.width + 2 * margin, spare = high - low - p.depth - front - back
   if (spare < 0 || reach < gate + width) return false
-  const inward = low + back + .5 * p.depth + Math.min(.43, spare * .3)
+  // Debris gathers in the wind shadow at the edge. The drainage
+  // grating also has to stay at the gutter, well clear of foundations.
+  const kind = vergeDuty.get(p.id)
+  const apron = kind === 'basin' ? 0 : kind === 'cartons' ? .087 : .43
+  const inward = low + back + .5 * p.depth + Math.min(apron, spare * .3)
   const span = reach - gate - width, offset = roll(seed, 91 + id)
   const steps = Math.min(10, Math.ceil(span / 5) + 1)
   for (let i = 0; i < steps; i++) {
@@ -101,4 +118,36 @@ export function streetServices(
       }
     }
   }
+
+  // A cleared transfer core, inhabited quarters and a worn freight
+  // estate share the same survey, but different upkeep. Skip sites
+  // without the surveyed room. Furniture never displaces an entry.
+  function assign(kind: Verge, id: number, probability: number, edition?: number) {
+    if (!strips.length || roll(key, 1130 + id) >= probability) return
+    const series = kit.verge.get(kind)
+    if (!series?.length) return
+    const variant = edition ?? Math.floor(roll(key, 1306 + id) * series.length)
+    const p = series[variant]
+    if (!p) return
+    const start = Math.floor(roll(key, 1467 + id) * strips.length)
+    for (let j = 0; j < strips.length; j++) {
+      const i = (j + start) % strips.length
+      if (!findSlot(p, strips[i], id, seats, ground)) continue
+      strips.splice(i, 1)
+      return
+    }
+  }
+  const { wear, dry, salt } = block
+  assign('basin', 4, salt ? .62 : dry ? .23 : .52)
+  if (salt || !wear) return
+  const neglected = !managed && outskirts && wear > (dry ? .51 : .392)
+  const notice = roll(key, 1504)
+  // The third sheet alone carries unsanctioned marks. Use the intact,
+  // working sign close to the centre and around managed facilities.
+  const issue = neglected && notice < wear * .71 ? 2 :
+    !managed && notice < wear * .92 ? 1 : 0
+  assign('notice', 5, freight ? .19 : outskirts ? .163 : .055, issue)
+  if (managed || wear < .247) return
+  assign('heave', 6, wear * (dry ? .33 : .197))
+  if (neglected) assign('cartons', 7, wear * (freight ? .512 : .328))
 }
