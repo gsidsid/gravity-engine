@@ -94,7 +94,7 @@ const kindFar = `const vec4 kindFar[${natives.length}]=vec4[${natives.length}]($
 const table = String.raw`
 uniform highp usampler2D limbs;
 float part(uint w,int at,int bits,float low,float high){return low+(high-low)*float((w>>uint(at))&((1u<<uint(bits))-1u))/float((1<<bits)-1);}
-attribute float plot;varying vec2 turns;flat varying float branchSeed;
+attribute float plot;varying vec2 turns;flat varying vec2 branchSeed;
 vec3 position,treeNormal;vec4 trait,own;
 varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;
 vec4 leafLight=vec4(1.,0.,0.,0.);float leafAway=0.;
@@ -267,18 +267,22 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
 // of interleaved gradient noise shows through the canopy. Rotate its phase
 // by the same root seed in both representations, then in small cells.
 // Keep the shared pattern of the grown trees during the near exchange.
+// While sprig sheets arrive, a card can still be showing at either end
+// of that exchange. Ease along the shorter arc before the far fade begins.
 const exchange = String.raw`
-float branchGrain(float grain_,float cover_,float key_){
-  if(cover_<=0.||cover_>=1.||key_<0.)return grain_;
+float branchGrain(float grain_,float cover_,vec2 root_){
+  if(cover_<=0.||cover_>=1.||root_.y<=${handover.near[1]}.)return grain_;
   uvec2 cell=uvec2(gl_FragCoord.xy)>>2u;
-  uint phase=(cell.x*0x9E3779B1u)^(cell.y*0x85EBCA77u)^(uint(key_+.5)*0xC2B2AE3Du);
+  uint phase=(cell.x*0x9E3779B1u)^(cell.y*0x85EBCA77u)^(uint(root_.x+.5)*0xC2B2AE3Du);
   phase^=phase>>16u;
-  return fract(grain_+float(phase&255u)/256.);
+  float shift=float(phase&255u)/256.;
+  if(root_.y<${handover.far[0]}.)shift=(shift-step(.5,shift))*smoothstep(${handover.near[1]}.,${handover.far[0]}.,root_.y);
+  return fract(grain_+shift);
 }
 `
 
 const sprayFar = exchange + String.raw`
-varying vec4 organ;varying vec2 turns;flat varying float branchSeed;varying float broadLeaved;
+varying vec4 organ;varying vec2 turns;flat varying vec2 branchSeed;varying float broadLeaved;
 vec3 leafHue=vec3(1.),leafLean=vec3(0.);vec2 leafFleck=vec2(0.);
 vec4 fate(uint a,uint b){
   uint h=a*0x9E3779B1u^(b+0x7F4A7C15u)*0x85EBCA77u;
@@ -338,7 +342,7 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
       before('bulge=normalize(', lighted),
       ['organTint(code,species,seed)', 'organTint(code>7.5&&code<8.5?0.:code,species,seed)'],
       ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `float branchLimit=branchEnd(origin.w);
-  branchSeed=d<${handover.near[1]}.?-1.:floor(seed*65535.+.5);
+  branchSeed=vec2(floor(seed*65535.+.5),d);
   turns=vec2(plot>${grownBit - 1}.?1.-smoothstep(${range(handover.near)},d):0.,tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(branchStart(branchLimit),branchLimit,d));
   if(habit.y>-.5)turns*=1.-sprigCover;
   if(habit.y>-.5)turns.y*=branchArrival(form.z,d);
@@ -465,7 +469,7 @@ void pose(){
     crownKind.y<-.5?smoothstep(${range(handover.open)},crownAt.z):smoothstep(crownForm.z*(${handover.far[0]}./${handover.far[1]}.),crownForm.z,crownAt.z);
   float passed=(1.-visible_)*(crownKind.y<-.5?1.:1.-sprigCover);
   passed*=crownTree-1.;
-  if(branchGrain(grain,passed,crownOwn.y>1.5||crownAt.z<${handover.near[1]}.?-1.:crownForm.w)<passed)discard;
+  if(branchGrain(grain,passed,vec2(crownForm.w,crownOwn.y>1.5?0.:crownAt.z))<passed)discard;
   vec3 right=normalize(vec3(lookAt.z,0.,-lookAt.x)+vec3(1e-5,0.,0.)),up=cross(lookAt,right),dir=-lookAt;
   vec3 q=vec3(0.,crownSpan.y,0.)+right*crownAt.x+up*crownAt.y;
   crownKey=uint(crownForm.w+.5)*40503u;

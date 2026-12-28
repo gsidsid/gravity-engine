@@ -25,11 +25,38 @@ test('both tree forms transfer the same pixel, keeping the near tree on the orig
   const body = transfer(card.fragmentSource)
   assert.ok(body)
   assert.equal(transfer(limb.fragmentSource), body)
-  assert.match(body, /cover_<=0\.\|\|cover_>=1\.\|\|key_<0\.\)return grain_/)
+  assert.match(body, /cover_<=0\.\|\|cover_>=1\.\|\|root_\.y<=47\.\)return grain_/)
+  assert.ok(body.includes('if(root_.y<92.)shift=(shift-step(.5,shift))*smoothstep(47.,92.,root_.y)'))
   assert.ok(card.vertexSource.includes('branchLimit,floor(seed*65535.+.5)'))
-  assert.ok(limb.vertexSource.includes('branchSeed=d<47.?-1.:floor(seed*65535.+.5)'))
-  assert.ok(card.fragmentSource.includes('branchGrain(grain,passed,crownOwn.y>1.5||crownAt.z<47.?-1.:crownForm.w)<passed'))
+  assert.ok(limb.vertexSource.includes('branchSeed=vec2(floor(seed*65535.+.5),d)'))
+  assert.ok(card.fragmentSource.includes('branchGrain(grain,passed,vec2(crownForm.w,crownOwn.y>1.5?0.:crownAt.z))<passed'))
   assert.ok(limb.fragmentSource.includes('grain_<turns.x||branchGrain(grain_,turns.y,branchSeed)>=turns.y'))
+})
+
+test('an arriving leaf sheet can cross 47 m in either direction without resetting its pattern', () => {
+  const fract = x => x - Math.floor(x)
+  for (let i = 0; i < 256; ++i) {
+    const shift = i / 256
+    const value = d => {
+      const t = Math.min(1, Math.max(0, (d - 47) / 45))
+      return d >= 92 ? shift : (shift >= .5 ? shift - 1 : shift) * t * t * (3 - 2 * t)
+    }
+    assert.equal(Math.abs(value(47)), 0)
+    assert.equal(value(92), shift)
+    for (const d of [36, 40, 44, 46.95, 47, 47.1, 54, 69.5, 88, 91.9, 92]) {
+      assert.ok(Math.abs(fract(value(d + .05) - value(d - .05) + .5) - .5) < .0017)
+      // The visible bough interval ends where the card begins. At
+      // close range the fully grown tree owns the start of that interval.
+      for (const cover of [.28, .5, .97]) for (let j = 0; j < 32; ++j) {
+        const grain = (j + .5) / 32
+        const handoff = fract(grain + value(d))
+        const t = Math.min(1, Math.max(0, (d - 38) / 9))
+        const grown = cover * (1 - t * t * (3 - 2 * t))
+        const claims = [grain < grown, grain >= grown && handoff < cover, handoff >= cover]
+        assert.equal(claims.filter(Boolean).length, 1)
+      }
+    }
+  }
 })
 
 // Project the transfer mask onto the interleaved pattern's own spatial
