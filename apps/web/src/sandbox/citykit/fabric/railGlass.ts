@@ -32,19 +32,21 @@ export function indexRailGlass(work: Works, start: number, ice: boolean) {
 }
 
 export const intercityPane = String.raw`
-    float coachCode=(vDiffuseUV.x-.96875)*512.;
-    float coachV=-vDiffuseUV.y-10.;
-    float polarLine=step(.5,coachV);
-    float coachRise=coachV-.5*polarLine;
-    bool intercity=coatId==3.&&coachCode>0.&&coachCode<10.&&
-      fract(coachCode)>.06&&fract(coachCode)<.94&&coachRise>.062&&coachRise<.438;
+    bool intercity=coatId==3.&&vDiffuseUV.x>.96875&&vDiffuseUV.x<.98828125;
     int coachPlane=0;
-    float coachSide=1.;
+    float coachSide=1.,polarLine=0.;
     if(intercity){
-      coachPlane=int(coachCode*.5);
-      coachSide=2.*(floor(coachCode)-float(coachPlane)*2.)-1.;
-      q.x=(fract(coachCode)-.5)/.875*(coachPlane==4?4.2:24.);
-      q.y=1.9+(coachRise-.0625)*(2.3/.375);
+      float coachCode=(vDiffuseUV.x-.96875)*512.;
+      float coachV=-vDiffuseUV.y-10.;
+      polarLine=step(.5,coachV);
+      float coachRise=coachV-.5*polarLine;
+      intercity=fract(coachCode)>.06&&fract(coachCode)<.94&&coachRise>.062&&coachRise<.438;
+      if(intercity){
+        coachPlane=int(coachCode*.5);
+        coachSide=2.*(floor(coachCode)-float(coachPlane)*2.)-1.;
+        q.x=(fract(coachCode)-.5)/.875*(coachPlane==4?4.2:24.);
+        q.y=1.9+(coachRise-.0625)*(2.3/.375);
+      }
     }
 `
 
@@ -280,15 +282,34 @@ export const intercityView = String.raw`
           ${fittings}
           ${bulkheads}
           ${upholstery}
+          if(front){
+            // Reflect the instrument bar in the inboard laminate. The
+            // normal bisects Y and Z, so the reflected axes exchange.
+            float t=(2.592-origin.y)/min(-.08,travel.z);
+            vec2 dash=origin.xz+vec2(-travel.x,travel.y)*t;
+            float image=max(abs(abs(dash.x)-.914)-.515,abs(dash.y-10.245)-.026);
+            float ghost=(1.-smoothstep(-.012,.032+aa,image))*step(.0,t);
+            transmitted+=relay*ghost*.047*nearField;
+          }
         }
         // Low-iron coating. The outer reflection comes from the existing
         // deferred glass pass. Leave the narrow buried film as a weak,
         // angular return and submit the interior as linear radiance.
         float lightPass=(1.-graze)*(1.-.83*seal);
         vec3 tint=mix(vec3(.868,.965,.992),vec3(.944,.974,.932),polarLine);
-        vec3 lens=transmitted*tint*lightPass*(.823+.036*wash+.027*line*fine);
+        float shade=front?smoothstep(3.656,3.906,q.y):smoothstep(lintel-.127,lintel,q.y);
+        float dots=1.-smoothstep(.135,.25,length(fract(q/.014)-.5));
+        float frit=(1.-smoothstep(.034,.086,rubber))*dots*(1.-smoothstep(.002,.008,pixel));
+        tint*=vec3(1.)-vec3(.54,.39,.24)*shade;
+        vec3 lens=transmitted*tint*lightPass*(.823+.036*wash+.027*line*fine)*(1.-.83*frit);
         vec3 film=mix(vec3(.004,.008,.013),vec3(.016,.031,.051),daylight);
         film*=.27+.83*graze+.1*polar;
         glazing=glazing*mix(.32,1.,daylight)*(1.-.74*lightPass)+sqrt(max(vec3(.0),lens));
+        // The deferred renderer applies up to 24^.6 gain to emissive
+        // surfaces at night. Dim the cabin and its displays for service
+        // after dusk so that the pale bulkheads retain separation.
+        #ifdef LUMEN
+          lens*=mix(.181,1.,smoothstep(-.042,.148,paneSun.y));
+        #endif
         roadWindow=vec4(lens+film,1.-seal);
 `

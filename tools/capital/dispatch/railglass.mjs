@@ -15,7 +15,11 @@ const vertex=text('port/finish.ts')
 const start=vertex.indexOf('${roadFrame}')+'${roadFrame}'.length
 const pitch=vertex.slice(start,vertex.indexOf('#ifdef PORT_FACE',start)).trim().replace(/#endif\s*$/,'')
 assert.match(pitch,/componentP\s*=\s*normalize\(finalWorld\[1\]\.xyz\)/)
-assert.match(text('light/port.ts'),/\.98828125&&coatId==3\.\)rough=/)
+const surface=text('light/port.ts')
+assert.match(surface,/if\(roadWindow\.a>=0\.\)\{[^}]+?glow=roadWindow\.rgb/)
+assert.match(surface,/if\(vDiffuseUV\.x>\.96875&&vDiffuseUV\.x<\.984375&&coatId==3\.\)rough=/)
+assert.match(surface,/\.98828125&&vDiffuseUV\.y< -10\.&&vDiffuseUV\.y> -11\.\)\s*motionBody=/)
+assert.match(text('light/rain.ts'),/abs\(rough-\.069\)<\.004/)
 assert(finish.includes(intercityPane)&&finish.includes(intercityView))
 
 // Guard against accidentally claiming another family's glass, including a
@@ -53,6 +57,9 @@ for(const role of ['cab','saloon','tail','reverse',-1,1]){
     if(!key(a))continue
     const slot=Math.floor((uv[2*a]-.96875)*512),kind=slot>>1
     const sign=slot%2?1:-1
+    // Heated-glass eligibility survives the encoded roughness target.
+    const rough=Math.round(255*(uv[2*a]<.984375?.083:.069))/255
+    assert.equal(Math.abs(rough-.069)<.004,kind===4)
     const patch=[]
     for(let k=j;k<j+3;k++){
       const i=indices[k],u=uv[2*i],v=uv[2*i+1]
@@ -104,7 +111,7 @@ try{
     ctx.fillRect(0,0,sheet.width,sheet.height)
     ctx.fillStyle='#c9d6db'
     ctx.font='13px monospace'
-    const titles=['R1  /  diffuse day','R1  /  oblique day','F2  /  graded night','F2  /  forward night']
+    const titles=['R1  /  diffuse day','R1  /  oblique day','F2  /  night • lamp gain','F2  /  forward night']
     titles.forEach((label,j)=>ctx.fillText(label,14+j*(W+14),19))
     const rows=['saloon','sliding pair','passage return','quarter-light','windshield']
     function shader(deferred,moving){
@@ -169,7 +176,7 @@ try{
           vec4 color=vec4(.128,.149,.163,1.);
           float portTime=1.;
           ${finish}
-          result=vec4(${deferred?'sqrt(max(vec3(.0),roadWindow.rgb))':'color.rgb'},roadWindow.a);
+          result=vec4(${deferred?'sqrt(max(vec3(.0),roadWindow.rgb)*(sun<0.?pow(24.,.6):1.))':'color.rgb'},roadWindow.a);
         }`)
       gl.linkProgram(program)
       if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))

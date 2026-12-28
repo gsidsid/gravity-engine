@@ -175,7 +175,9 @@ function passage(r: Rig, s: number, z: number, l: Livery) {
     r.strip([-1.614 * s, 3.777, z + 0.47 * t], [2.256 * s, 3.777, z + 0.47 * t], [0, -1, 0], 0.129)
     r.strip([-1.336 * s, 1.267, z + 0.832 * t], [2.341 * s, 1.267, z + 0.832 * t], up, 0.067, scan)
   }
-  if (!r.near) return
+  // With the outer leaves open, the opposite pressure doors are visible
+  // through the whole passage even beyond the near mesh handoff. Keep
+  // their three seated layers, dropping the grip and plaque at distance.
   for (const t of signs) {
     const v = z + t * 0.452
     r.box(l.paint, -1.786 * s, 2.471, v, 0.149, 2.509, 0.876, 0.079)
@@ -195,10 +197,12 @@ function passage(r: Rig, s: number, z: number, l: Livery) {
       glass,
       0.084,
     )
+    if (!r.near) continue
     r.pipe(alloy, [-1.577 * s, 1.934, v - 0.248], [-1.577 * s, 1.934, v + 0.248], 0.03, 10)
     for (const k of signs)
       r.pipe(iron, [-1.728 * s, 1.934, v + k * 0.216], [-1.566 * s, 1.934, v + k * 0.216], 0.041, 10)
   }
+  if (!r.near) return
   r.box(iron, -1.627 * s, 3.515, z, 0.218, 0.419, 1.528, 0.056)
   legend(r.g.g, label.warning, [-1.468 * s, 3.516, z], 1.257, 0.296, 0.32, [0, 0, -s])
   r.g.roof(tile.grating, 0.749 * s, 1.259, z, 1.85, 1.335, 0x929b9d)
