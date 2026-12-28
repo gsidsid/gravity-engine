@@ -15,8 +15,12 @@ function exhaust(m:Metro,x:number,y:number,z:number) {
   if(!mid)return
   for(let j=0;j<7;j++) {
     const r=j*2*Math.PI/7,u=Math.cos(r),v=Math.sin(r)
-    const a=Math.cos(r+.237),b=Math.sin(r+.237)
-    t.box(nickel,[x+u*.353,y+.061,z+v*.353],[.472,.058,.153],0,[[a,0,b],Y,[-b,0,a]])
+    // Narrow the roots inside the hub, leaving air all the way out
+    // to the lip of each swept blade. The tips clear the 608 mm throat.
+    t.loft(nickel,[
+      [.132,.031,.037,.006,0,.028],[.325,.028,.074,.009,0,.002],
+      [.583,.022,.095,.009,0,-.056],
+    ],[x,y+.061,z],[[u,0,v],Y,[-v,0,u]])
   }
   t.pipe(m.trim,[x,y+.087,z],[x,y+.134,z],.127,fine?16:8)
   const count=fine?4:2

@@ -1,4 +1,4 @@
-name: Capital campers study
+name: Capital bogies study
 on:
   workflow_dispatch:
 permissions:
@@ -45,12 +45,22 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Pickup
+      - name: Rolling
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name CAMP=1 node tools/capital/dispatch/fleetcheck.mjs 0 1 2>&1|tee pickup.txt
+           THEMES=$name node tools/capital/dispatch/roofline.mjs 2>&1|tee roofline.txt
+      - name: Stock
+        if: success() || failure()
+        shell: bash
+        run: |
+          WITH_A1=1 node tools/capital/dispatch/railfleet.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee railfleet.txt
+      - name: Dwell
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/boarding.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee boarding.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -59,7 +69,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: campers-${{ matrix.mission }}
+          name: bogies-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

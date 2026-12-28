@@ -65,7 +65,7 @@ function bay(m: Metro, s: number, start: number, end: number, count: number, dri
       cover(m,m.trim,at(0,3.877,2.324),pitch-0.029,0.23,0.377,0.067)
       t.box(m.beamCoat,at((pitch-0.061)/2,3.043,2.357),[0.133,2.059,0.281])
       if (mid) {
-        t.box(coal,at(0,2.246,2.334),[width+0.143,0.18,0.234])
+        t.box(coal,at(0,2.246,2.322),[width+0.143,0.18,0.234])
         t.box(brushed,at(0,2.253,2.452),[width,0.024,0.044])
       }
     } else if (ice) {

@@ -21,12 +21,15 @@ export function cabinSides(m:Metro) {
   t.loft(m.skin,[
     [a,.427,2.421,.116],[9.811,.427,2.421,.116],[10.071,.357,2.193,.117],
   ],[0,1.708,0])
+  // The glazed course seats in a 26 mm rebate in the partition.
+  // The sill below it returns flush, so the two cut faces cannot lap.
+  const outer=a+.026, inner=b-.026
   t.loft(m.beamCoat,[
-    [-10.041,1.137,2.117,.088],[-9.843,1.19,2.251,.105],[-a,1.19,2.251,.105],
+    [-10.041,1.137,2.117,.088],[-9.843,1.19,2.251,.105],[-outer,1.19,2.251,.105],
   ],[0,3.059,0])
-  t.loft(m.beamCoat,[[-b,1.19,2.251,.105],[b,1.19,2.251,.105]],[0,3.059,0])
+  t.loft(m.beamCoat,[[-inner,1.19,2.251,.105],[inner,1.19,2.251,.105]],[0,3.059,0])
   t.loft(m.beamCoat,[
-    [a,1.19,2.251,.105],[9.827,1.19,2.251,.105],[10.044,1.124,2.106,.088],
+    [outer,1.19,2.251,.105],[9.827,1.19,2.251,.105],[10.044,1.124,2.106,.088],
   ],[0,3.059,0])
   for(const hand of hands) vestibule(m,hand*doorStation)
 }
