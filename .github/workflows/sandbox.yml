@@ -1,4 +1,4 @@
-name: Capital marketrows study
+name: Capital campers study
 on:
   workflow_dispatch:
 permissions:
@@ -45,30 +45,12 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Mounts
+      - name: Pickup
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for i in shopSigns marketSigns streetentries streetLifts;do
-           THEMES=$name node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || { tail -10 $i.txt; touch collisions; }
-           tail -2 $i.txt
-          done
-          test ! -f collisions
-      - name: Homes
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           HOMES=all LIFTS=0 THEMES=$name node tools/capital/dispatch/streetentries.mjs >home.txt 2>&1 || { tail -12 home.txt;exit 1; }
-          tail -1 home.txt
-      - name: Columns
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/supports.mjs seatplan/live.json seatplan/alternate.json >supports.txt 2>&1 || { tail -7 supports.txt; exit 1; }
-          tail -3 supports.txt
+           THEMES=$name CAMP=1 node tools/capital/dispatch/fleetcheck.mjs 0 1 2>&1|tee pickup.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -77,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: marketrows-${{ matrix.mission }}
+          name: campers-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
