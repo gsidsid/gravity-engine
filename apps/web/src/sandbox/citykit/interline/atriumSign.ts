@@ -13,7 +13,11 @@ export function blade(d:Yard){
   const {box,t,mid,fine,dry,ice}=d
   const shell=dry?d.hull:ice?d.spine:d.service
   const y=ice?26.433:dry?22.944:24.353
-  const front=returnWall(d,49.137,0)
+  // Carry Frost's pressure case on the outside edge of the collector.
+  // The roof drip ends at x=62.385, y=32.922. Put the cap faces at
+  // x=60.9–61.3, beneath it but in sight of elevated inbound traffic.
+  const seat=ice?59.137:49.137
+  const front=returnWall(d,seat,0)
   if(ice) {
     slab(front,[0,y,58.148,13.633,[2.226,2.226,3.358,3.358]],-12.419,.68,d.hull,.364,d.lip)
     box(d.lip,43.962,y+6.584,0,15.164,2.547,61.363,.389)
@@ -73,7 +77,7 @@ export function blade(d:Yard){
     front.box(steel,q*grip,y+.879,1.767,.367,4.374,.588)
     front.box(ochre,q*(grip-.016),y+.917,2.146,.291,2.772,.296)
     // The two powered service lamps live in the hoods, facing down.
-    d.g.lamp([51.233,y+4.408,q*2*pitch],d.light[0],1.547,-1)
+    d.g.lamp([seat+2.096,y+4.408,q*2*pitch],d.light[0],1.547,-1)
   }
 }
 

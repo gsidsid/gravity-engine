@@ -1,4 +1,4 @@
-name: Capital kerbshine study
+name: Capital kerbchannel study
 on:
   workflow_dispatch:
 permissions:
@@ -35,7 +35,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52276763862
+          run-id: 52196012508
           name: capital-worker
           path: apps/web/src/pkg
       - name: Load seatplan
@@ -45,34 +45,58 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Sight
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/rt2view.mjs seatplan/live.json 2>&1|tee rt2view.txt
+      - name: Signs
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/routeletter.mjs 2>&1|tee route.txt
+      - name: Customs
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/rt2customs.mjs seatplan/live.json 2>&1|tee rt2customs.txt
+      - name: Bank
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/rt2bank.mjs 2>&1|tee rt2.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Merch
+      - name: Illuminance
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          PHYSICAL=0 THEMES=$name node --experimental-strip-types tools/capital/dispatch/merch.mjs merch.jpg 2>&1|tee merch.txt
-      - name: Display
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/counterLight.mjs counterLight.jpg 2>&1 | tee counterLight.txt;fi
-      - name: Till
+           STANDARDS=1 THEMES=$name node tools/capital/dispatch/ringPools.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee response.txt
+      - name: Highways
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/till.mjs 2>&1 | tee till.txt
+           THEMES=$name node tools/capital/dispatch/laneBeams.mjs >gates.txt 2>&1;tail -4 gates.txt
+      - name: Posts
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/railing.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee seats.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbshine-${{ matrix.mission }}
+          name: kerbchannel-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.jpg
+            rt2view.json
