@@ -34,7 +34,7 @@ vec3 ledReel(vec4 stock,vec2 xy,float row,bool tall,float phase,float seconds,fl
   vec2 pos=tall?xy*vec2(1.,3.933333):xy*vec2(2.333333,1.);
   float x=west?.464:1.81;
   vec2 centre=tall?vec2(.5,.631):vec2(x,row==3.?.607:.5);
-  vec2 finalSpot=tall?vec2(.5,.631):vec2(west?1.8125:.525,.49);
+  vec2 finalSpot=tall?vec2(.5,.631):vec2(west||row==3.?1.8125:.525,.49);
   float split=xy.x;
   if(paper)split=.46*xy.y+.54*xy.x;
   else if(row==1.||row==4.)split=abs(xy.y-.5)*1.62+xy.x*.19;
@@ -109,8 +109,12 @@ vec3 neonType(vec4 plate,vec2 p,float row,float sub,float phase,float seconds,fl
   vec3 dye=signInk(row);
   float t=reel(row,seconds,phase);
   float filament=plate.a;
-  vec3 core=mix(dye,vec3(1.,.943,.824),.63*smoothstep(.61,.98,filament));
-  float lit=filament*(.47+.97*filament);
+  // The white centre of bent lettering must survive mip filtering.
+  // Cooled phosphor on either bank retains the brand colour.
+  float central=sub>.5?.69*smoothstep(.38,.85,filament):.63*smoothstep(.57,.98,filament);
+  float broad=min(.46,.46*smoothstep(.71,4.1,px));
+  vec3 core=mix(dye,vec3(1.,.943,.824),mix(central,max(central,.46),broad));
+  float lit=filament*((sub>.5?.87:.52)+.81*filament+.37*broad);
   float dwell=sub>.5?impression(t,p.x):1.;
   float gain=.94+.06*cos(6.283185*(3.*t-p.x));
   float residual=.26+.36*smoothstep(1.4,5.8,px);

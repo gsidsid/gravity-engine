@@ -125,20 +125,31 @@ function portico(d:Yard,p:Order) {
   const side=p.line==='portico'?-p.hand:p.hand, x=side*2.988
   const deep=p.layout==='porch', wide=p.layout==='bar'
   const h=deep?3.536:wide?3.996:p.layout==='cascade'?3.817:3.611
-  // Keep the full drip line over the door. Clip the porch return to
-  // expose the address around the corner, even on the far approach.
+  // Keep the full drip line over the door, stepping the porch back
+  // in front of the address instead of mitring through its sight line.
   // The rear of the tray still bears on the stone marker by 141 mm.
   const size=deep?6.416:wide?8.92:7.882
   const centre=deep?-1.187*side:wide?0:.452*side
   const lip=deep?2.683:wide?1.918:2.383
-  pad(d,centre,.5*lip-.116,size,lip+.324,h-.15,h+.071,deep?1.02:.381,slate,.033)
-  pad(d,centre,.5*lip-.042,size+.067,lip+.144,h+.032,h+.173,deep?1.072:.443,reed,.03)
-  box(bronze,centre,h-.067,lip+.054,size-(deep?2.086:.781),.068,.087)
-  if(deep)for(const k of sides){
-    // Bent gutter across each mitre. Offset the two ends into the
-    // lower flashing, leaving the address face dry and uncovered.
-    const q=centre+k*(size*.5-1.046)
-    t.beam(bronze,[q,h-.065,lip+.045],[q+k*.914,h-.065,lip-.869],.072,.078)
+  if(deep){
+    const tray=-1.742*side
+    // Each gutter returns into a scupper. The folded side channel
+    // laps the front under a separate, deeper bronze end casting.
+    box(slate,centre,h-.046,.788,size,.219,2.123)
+    box(reed,centre,h+.098,.863,size+.078,.147,2.002)
+    box(slate,tray,h-.021,2.239,5.339,.243,1.013)
+    box(reed,tray,h+.127,2.254,5.414,.122,.921)
+    box(bronze,tray,h-.063,lip+.069,5.451,.099,.082)
+    for(const k of sides){
+      const q=tray+k*2.672
+      box(bronze,q,h-.047,2.241,.101,.078,.984)
+      box(green,q,h-.062,2.741,.173,.161,.157)
+      if(fine)screw(d,q,h-.079,2.819,.023)
+    }
+  }else{
+    pad(d,centre,.5*lip-.116,size,lip+.324,h-.15,h+.071,.142,slate,.033)
+    pad(d,centre,.5*lip-.042,size+.067,lip+.144,h+.032,h+.173,.174,reed,.03)
+    box(bronze,centre,h-.067,lip+.054,size-.261,.068,.087)
   }
   const bank=wide?3.994:deep?3.861:3.189
   // The exposed steel arm supports the wide half over the letterbox.
@@ -170,15 +181,129 @@ function portico(d:Yard,p:Order) {
   for(const y of [.189,1.48,h-.585])
     box(d.lip,tube-side*.181,y,lip-.441,.485,.077,.179)
   box(warm,0,h-.159,.717,2.477,.051,.113)
-  for(let i=-2;i<=2;i++)box(rib,i*.513,h-.163,lip*.473,.082,.133,lip-.127)
+  for(let i=-2;i<=2;i++)
+    box(rib,deep?i*.462-side*.104:i*.513,h-.163,lip*.473,.082,.133,lip-.127)
   if(fine)for(let i=0;i<4;i++)
     box(satin,tube,.261+i*.124,lip-.364,.055,.036,.069)
 }
 
-// The polar lobby has an inner leaf and an enclosed air curtain with
-// two separate heater columns. Weather skins wrap over the upper
-// corners. Snow can be cleared without carrying it into the vestibule.
+// Short sheltered apartments. Two hollow heater blades support a low
+// lintel. The warm-side intercom is under its own cap, with the wind
+// screen on the opposite side. Leave the top of the porch open to light.
+function heaterPorch(d:Yard,p:Order) {
+  const {box,t,fine}=d
+  for(const s of sides){
+    const q=s*1.863
+    box(blue,q,1.707,1.131,.634,3.414,2.493)
+    box(d.spine,q,.236,1.218,.788,.472,2.579)
+    box(d.lip,q,.429,1.246,.797,.109,2.618)
+    box(slate,q,1.846,2.382,.559,2.786,.142)
+    // The fin depth increases towards the outer face. The rearmost
+    // channel contains the supply tube visible through the lower slot.
+    for(let k=0;k<3;k++) {
+      const x=q+s*(k-1)*.176
+      box(k===1?d.hull:chalk,x,2.009,2.481+k*.036,.064,2.202,.269+k*.039)
+      if(fine)t.pipe(k?zinc:bronze,[x,.448,2.423],[x,1.02,2.423],.047,8)
+    }
+    box(d.hull,q,3.157,1.189,.837,.282,2.686)
+    box(satin,q,.85,2.502,.604,.157,.237)
+    box(warm,q-s*.279,2.068,2.441,.047,1.881,.173)
+    box(chalk,s*1.512,1.654,1.119,.159,2.792,2.382)
+    box(amber,s*1.441,2.241,1.104,.058,.068,2.253)
+    if(fine)for(const k of sides){
+      screw(d,q+k*.192,.831,2.619,.033)
+      screw(d,q+k*.293,3.186,2.524,.04)
+    }
+  }
+  // A sealed heat curtain spans the walk. The louvres face down over
+  // the clear boarding area and return into the ribbed side housings.
+  box(d.service,0,3.707,1.054,4.611,1.087,2.389)
+  box(d.hull,0,4.223,1.139,4.769,.193,2.503)
+  box(rib,0,3.676,2.287,4.183,.792,.161)
+  inscription(d.g,p.name,[0,3.682,2.397],3.91,.492,warm,true,true)
+  box(satin,0,3.162,1.072,3.427,.268,2.319)
+  box(slate,0,3.037,1.124,2.968,.153,2.026)
+  for(let j=0;j<5;j++)box(j===4?warm:zinc,0,2.977,.481+j*.366,2.633,.118,.093)
+
+  const a=p.hand*3.315
+  box(d.spine,a,1.438,.938,2.122,2.876,2.117)
+  box(blue,a,2.869,1.004,2.078,.227,2.246)
+  service(d,a,1.434,2.007,1.679,2.031,d.hull)
+  reader(d,a,2.072)
+  box(warm,a,2.595,2.011,1.571,.096,.093)
+  // Narrow replaceable panes are framed on all sides. Keep the guard
+  // free of room charts intended for occupied windows above the street.
+  box(blue,-a,.469,.896,2.105,.938,1.941)
+  box(d.lip,-a,.937,.963,2.155,.134,1.988)
+  for(let i=-1;i<=1;i++) {
+    const x=-a+i*.652
+    box(d.sheen,x,1.808,1.691,.616,1.694,.113)
+  }
+  for(let i=0;i<4;i++)box(satin,-a+(i-1.5)*.652,1.821,1.69,.066,1.771,.159)
+  box(chalk,-a,2.671,1.688,2.018,.153,.193)
+  box(ink,-a,.438,1.854,1.821,.477,.13)
+  for(let j=0;j<3;j++)box(zinc,-a,.294+j*.137,1.923,1.569,.063,.084)
+}
+
+// Split blocks place the heat exchange equipment in a separate high
+// cabinet. The horizontal service duct spans a much wider open return
+// than a porch and the opposite post carries a shallow parcel window.
+function splitLock(d:Yard,p:Order) {
+  const {box,t,fine}=d
+  const s=p.hand,a=3.292*s
+  box(d.spine,a,2.434,1.169,2.061,4.868,2.578)
+  box(blue,a,.253,1.234,2.16,.506,2.782)
+  box(satin,a,.489,1.292,2.124,.131,2.757)
+  box(d.hull,a,4.702,1.253,2.173,.422,2.794)
+  box(slate,a,3.827,2.446,1.948,1.447,.266)
+  intake(d,a,3.819,2.594,1.728,1.279,9,zinc)
+  for(const k of sides){
+    const q=a+k*.937
+    box(d.hull,q,1.817,2.451,.192,2.627,.268)
+    box(k===s?amber:d.lip,q,1.912,2.585,.089,2.013,.041)
+    if(fine)for(const y of [.792,2.897])screw(d,q,y,2.577,.052)
+  }
+  service(d,a,1.783,2.476,1.524,2.247,blue)
+  reader(d,a,2.539)
+  const left=-s*2.232
+  box(blue,left,1.814,.809,.624,3.628,1.903)
+  box(chalk,left,.294,.833,.769,.588,2.002)
+  box(d.lip,left,2.006,1.776,.591,2.868,.171)
+  box(warm,left,2.125,1.862,.126,2.249,.077)
+  box(d.hull,left,3.354,.932,.902,.394,2.173)
+  const x=-s*3.393
+  box(d.spine,x,1.687,.372,1.869,3.374,.985)
+  box(blue,x,1.848,.859,1.575,2.443,.129)
+  box(d.sheen,x,2.024,.927,1.354,.981,.088)
+  box(satin,x,1.492,1.124,1.587,.114,.527)
+  box(ink,x,1.553,1.156,1.364,.057,.387)
+  box(warm,x,2.844,.926,1.332,.079,.093)
+  // The warm recirculation line is visible through the staggered
+  // leading edges. Its elbows land in a dry take-off above the sill.
+  box(rib,-s*.224,3.611,.921,5.173,.859,2.121)
+  box(d.hull,-s*.283,4.094,.642,5.336,.574,1.378)
+  box(blue,-s*.177,3.665,1.968,4.946,.724,.259)
+  inscription(d.g,p.name,[-s*.177,3.677,2.128],4.411,.492,warm,true,true)
+  box(chalk,0,3.125,.955,4.334,.177,2.244)
+  box(ink,0,3.021,1.04,3.842,.161,1.787)
+  for(let k=0;k<5;k++)box(k===0?warm:zinc,0,2.954,.418+.334*k,3.391,.124,.129)
+  box(blue,s*1.914,1.645,.699,.481,3.29,1.445)
+  box(d.lip,s*1.928,1.596,1.451,.466,2.768,.17)
+  box(warm,s*1.926,2.053,1.541,.109,1.701,.059)
+  for(const q of [-2.208,.251,1.984])
+    box(satin,s*q,4.104,1.267,.129,.378,.438)
+  for(const k of sides){
+    const y=4.098+k*.107
+    t.pipe(k<0?bronze:zinc,[-2.369*s,y,1.421],[2.416*s,y,1.421],.079,fine?10:7)
+    box(slate,-2.391*s,y,1.323,.212,.179,.369)
+  }
+}
+
+// Larger blocks keep two heater columns and an enclosed air curtain.
+// Snow can be cleared without carrying it into the vestibule.
 function snowLock(d:Yard,p:Order) {
+  if(p.layout==='porch')return heaterPorch(d,p)
+  if(p.layout==='split')return splitLock(d,p)
   const {box,mid,fine,t}=d
   const court=p.layout==='court', bar=p.layout==='bar', stepped=p.layout==='cascade'
   const width=court?4.655:bar?6.474:stepped?5.724:4.978
@@ -348,9 +473,22 @@ function outside(d:Yard,p:Order,u:number) {
     box(d.lip,1.547*s,1.552,.686,.427,3.104,1.414)
   }
   box(d.service,0,1.519,-.229,2.823,3.038,.291)
-  if(d.ice) {
+  if(d.ice&&p.layout==='split'){
+    box(d.spine,3.293*p.hand,2.455,1.205,2.086,4.91,2.757)
+    box(chalk,-2.229*p.hand,1.79,.797,.731,3.58,2.002)
+    box(blue,-.197*p.hand,3.712,.913,5.203,1.246,2.213)
+  }else if(d.ice&&p.layout==='porch'){
+    for(const s of sides)box(chalk,s*1.865,1.703,1.228,.788,3.406,2.733)
+    box(blue,0,3.682,1.154,4.743,1.25,2.427)
+    box(d.spine,p.hand*3.291,1.443,.941,2.132,2.886,2.182)
+  }else if(d.ice) {
     for(const s of sides)box(chalk,s*2.093,1.813,1.131,1.228,3.626,2.361)
     box(blue,0,3.794,1.238,5.496,1.088,2.577)
+  }else if(!d.dry&&p.layout==='porch'){
+    const hand=p.line==='portico'?-p.hand:p.hand
+    box(green,hand*2.988,2.454,1.044,2.313,4.908,2.421)
+    box(reed,-1.742*hand,3.557,1.173,5.391,.334,3.146)
+    box(green,-3.862*hand,1.741,1.218,.469,3.482,2.654)
   }else{
     const deep=d.dry?1.193:.829
     box(d.dry?tile:green,3*p.hand,2.304,deep,2.252,4.608,deep*2+.164)

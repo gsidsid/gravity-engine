@@ -1,4 +1,4 @@
-name: Capital diecast study
+name: Capital jambs study
 on:
   workflow_dispatch:
 permissions:
@@ -45,33 +45,30 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Cars
+      - name: Seals
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          for i in fleetcheck roadpress;do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || echo review-$i;tail -2 $i.txt;done
-      - name: Glass
+           for i in streetentries streetLifts gatehall fitoutGlass tenderfit;do 
+           THEMES=$name node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || { tail -12 $i.txt; exit 1; }
+           tail -2 $i.txt
+          done
+      - name: Homes
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           HOMES=all LIFTS=0 THEMES=$name node tools/capital/dispatch/streetentries.mjs >home.txt 2>&1 || { tail -12 home.txt;exit 1; }
+          tail -1 home.txt
+      - name: Graphics
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ]; then
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee trafficpaint.txt
+          node tools/capital/dispatch/edition.mjs edition.jpg 2>&1 | tee edition.txt
           fi
-      - name: Columns
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/supports.mjs seatplan/live.json seatplan/alternate.json >supports.txt 2>&1 || { tail -7 supports.txt; exit 1; }
-          tail -3 supports.txt
-      - name: Routes
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for i in gatehall streetentries;do THEMES=$name HOMES=all node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || tail -12 $i.txt;tail -2 $i.txt;done
       - name: Web
         if: success() || failure()
         shell: bash
@@ -80,8 +77,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: diecast-${{ matrix.mission }}
+          name: jambs-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            supports-*.json
+            edition.jpg

@@ -4,7 +4,8 @@ import { Works,library } from '../terrace/load.mjs'
 import { capture } from '../terrace/check.mjs'
 import { skins } from '../terrace/skins.mjs'
 import { islands } from '../infrastructure/contact.mjs'
-const {commandYard}=await library('fabric/command.ts')
+const {setLine}=await library('letterpress/measure.ts')
+const {flightYard}=await library('fabric/command.ts')
 const {terminal,hallSurvey}=await library('harbours/localair/terminal.ts')
 const {passage,passageSurvey}=await library('harbours/localair/passage.ts')
 const {localPads,threshold,roomOffset}=await library('harbours/localair/locations.ts')
@@ -33,21 +34,28 @@ function plate(g,parts,theme,e,p,stand,issues){
   const base=stand?e-14.89-1.29:e-48.932+.642
   const z=base+dir*(theme==='ice'?3.55:theme==='badlands'?1.613:1.295)
   const h=y+(stand?9.187:7.718),id=stand?p.id:'P1'
-  const name=id+' at '+x,lit=[0,0,0],hidden=new Set()
+  const name=id+' at '+x,lit=[0,0],hidden=new Set()
   const candidates=parts.filter(q=>q.high[0]>=x-9&&q.low[0]<=x+9&&q.high[1]>=y+1&&q.low[1]<=h+1.27
     &&q.high[2]>=Math.min(origin[2],z)-eps&&q.low[2]<=Math.max(origin[2],z)+eps)
   const centres=[]
   for(let j=0;j<g.idx.length;j+=3){
     const i=g.idx[j]
     if(Math.abs(g.pos[3*i]-x)>8.58||Math.abs(g.pos[3*i+1]-h)>1.25||g.norm[3*i+2]*dir<.999)continue
-    const q=[.315,.372,.384].findIndex(v=>Math.abs(g.pos[3*i+2]-z-dir*v)<eps)
+    const q=[.315,.372].findIndex(v=>Math.abs(g.pos[3*i+2]-z-dir*v)<eps)
     if(q<0||g.finish[2*i+1]!==70)continue
     const pts=g.idx.slice(j,j+3).map(k=>at(g.pos,k))
     if(!pts.every(pt=>Math.abs(pt[2]-pts[0][2])<eps))continue
     lit[q]++
     centres.push(pts[0].map((_,k)=>(pts[0][k]+pts[1][k]+pts[2][k])/3))
   }
-  if(lit[0]<20||lit[1]<6||lit[2]<4)issues.add(name+' incomplete optical glyphs '+lit)
+  // The code is now one cap line including the final digit. Count the
+  // exact number of optical triangles on each of the two reading planes.
+  const counts=[stand?'STAND':'METRO',id].map(word=>{
+    const {sorts}=setLine('flight',word,8,1,true)
+    if(sorts.length!==word.length)issues.add('missing sorts '+word)
+    return sorts.reduce((sum,{form})=>sum+form[3].length/3,0)
+  })
+  if(lit.some((n,i)=>n!==counts[i]))issues.add(name+' incomplete optical glyphs '+lit+' expected '+counts)
   for(const eye of [origin,[x,y+1.62,e-(stand?35:20)]]){
     for(const aim of centres){
       const block=candidates.find(q=>{
@@ -66,7 +74,7 @@ for(const theme of themes)for(const digit of process.env.DETAIL??'012'){
   for(const p of [null,...pads]){
     const tag=[theme,d,p?p.id:'hall'].join('/'),issues=new Set()
     const w=new Works(),done=capture(w),g=w.g
-    const yard=commandYard(w,theme,d)
+    const yard=flightYard(w,theme,d)
     if(p)passage(yard,p,e,pads.indexOf(p))
     else terminal(yard,pads)
     const parts=done()

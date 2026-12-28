@@ -57,7 +57,7 @@ function type(g:Pen,copy:string,x:number,y:number,w:number,h:number,face:string,
   g.translate(x,y+h*.5)
   g.scale(scale,scale)
   const left=m.actualBoundingBoxLeft||0,base=((m.actualBoundingBoxAscent||70)-(m.actualBoundingBoxDescent||0))*.5
-  g.fillStyle=stroke?'#444':ink
+  g.fillStyle=stroke?'#a6a6a6':ink
   g.fillText(copy,left,base)
   if(stroke){
     g.strokeStyle=ink;g.lineWidth=2.36;g.lineJoin='round'
