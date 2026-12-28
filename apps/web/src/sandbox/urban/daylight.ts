@@ -1,4 +1,5 @@
 import { windows } from '../citykit/nightfall/windows'
+import { roofStudy } from './daylight/relief'
 import { printing } from '../citykit/companies/afterglow'
 import { bindSpill } from './media/spill'
 import { contact } from './daylight/contact'
@@ -29,7 +30,7 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
   let roofs:RawTexture|undefined
   // One extra page shares the nearest height field's metric transform.
   // It is ready before the first nightfall, even if flight starts at noon.
-  const near={sheet:new Uint8Array(4*cells),read:windows(paper,size)}
+  const near={sheet:new Uint8Array(4*cells),read:windows(paper,size,roofStudy)}
   const rows=steps.length+1
   const data=new Uint8Array(4*cells*rows)
   const page=new Uint8Array(4*cells)

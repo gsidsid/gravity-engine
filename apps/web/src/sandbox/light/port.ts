@@ -1,5 +1,6 @@
 import { stockDefinitions, readStock, finishStock, portResidue } from '../port/stockShader'
 import { buildingFinish } from '../citykit/fabric/finish'
+import { displaySurface } from '../citykit/fitout/display'
 import { trafficPaint } from '../citykit/mobility/trafficPaint'
 import { apron } from './apron'
 import { fixings } from './fixings'
@@ -291,6 +292,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
         if(id==26||id==25||id==21||id==22)glow=albedo*step(.66,max(baseColor.r,baseColor.g))*.35;
       }
     }
+    ${displaySurface}
     #endif`
       : String.raw`
     {

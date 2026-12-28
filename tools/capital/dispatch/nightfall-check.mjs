@@ -28,6 +28,23 @@ assert.equal(turnWindows(south,0,-1),56)
 const paper=album(),profiles=[]
 const page=new Uint8Array(cells*4),shadow=new Uint8Array(page.length),sheet=new Uint8Array(page.length)
 
+// Put one lit shop on the left end of the south face only. The signed
+// section stays on that end when a low, wide elevation is stored sideways.
+for(const wide of [false,true]){
+  paper.fill(0)
+  const measure=windows(paper,size,()=>({slot:0}))
+  const cut=wide?5:11,columns=wide?15:7
+  for(let j=0;j<cut;j++)for(let i=0;i<columns;i++){
+    const x=2+(wide?j:i),v=size+66+(wide?i:j)
+    paper[4*(v*size+x)+3]=255
+  }
+  const {sections}=measure(0,wide?41:19,12,49)
+  for(const q of [0,4,8,12]){
+    const m=turnWindows(sections[q],1,0)
+    assert((m>>18)>0 && !(m&((1<<18)-1)))
+    assert.equal(turnWindows(sections[q+3],1,0),0)
+  }
+}
 for(const path of process.argv.slice(2)){
   const city=JSON.parse(readFileSync(path)).capital
   const theme=themes[city.gate[6]]
@@ -44,7 +61,7 @@ for(const path of process.argv.slice(2)){
     let score=0
     for(let j=ward[8];j<ward[8]+count;j++){
       const f=address(city,j)[5]
-      if(f<9||f>=16&&f<46||f>=52&&f<=89)score++
+      if(f<9||f>=16&&f<46||f>=52)score++
     }
     if(score>best){chosen=ward;best=score}
     if(best>=15)break
@@ -54,7 +71,7 @@ for(const path of process.argv.slice(2)){
   let seen=0,measured=0
   for(let j=chosen[8];j<chosen[8]+chosen[9]&&seen<6;j++){
     const [,,w,d,h,f,k]=address(city,j),type=4*f+k
-    if(profiles[type]||f>=9&&f<16||f>=46&&f<52||f>89)continue
+    if(profiles[type]||f>=9&&f<16||f>=46&&f<52)continue
     silhouette(new Works(),theme,f,k,w,d,h,profiles[type]=[],paper)
     const section=catalog(type,w,d,h)
     if(turnWindows(section,1,0)!==0)measured++

@@ -124,7 +124,9 @@ export function threshold(d:Yard,gate:Gate,arm:Arm,start:number){
     }
     const loop=d.ice?drain:cut
     for(const s of hands)for(const k of [4.5,9.9]){
-      const x=s>0?66.891:70.197,z=k*s
+      // Clear the last tread trapezoid end at x=69.265 by a metre.
+      // An induction loop straddling its crease creates a sliver.
+      const x=s>0?66.891:71.274,z=k*s
       p.cut(octagon(x,z,.94,1.037,.116),loop,course.traffic)
       p.cut(octagon(x,z,.872,.969,.078),tar[0],course.traffic)
     }

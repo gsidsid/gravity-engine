@@ -1,4 +1,4 @@
-name: Capital dashboard study
+name: Capital storeroom study
 on:
   workflow_dispatch:
 permissions:
@@ -50,6 +50,26 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Inserts
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/fitout.mjs seatplan/live.json seatplan/alternate.json >fitout.txt 2>&1;tail -6 fitout.txt
+      - name: Studios
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/nightfall-check.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee walls.txt
+      - name: Gate
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          
+          for i in interlock rampSurface; do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1;tail -4 $i.txt;done
       - name: Cars
         if: success() || failure()
         shell: bash
@@ -65,9 +85,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: dashboard-${{ matrix.mission }}
+          name: storeroom-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
             tender-*.png
             tender-*.json
+            fitout-*.json

@@ -1,5 +1,4 @@
-import { shut, sightlines, turnWindows, wall, type windows } from '../../citykit/nightfall/windows'
-import { roofStudy } from './relief'
+import { shut, sightlines, turnWindows, wall, type windows } from '../../citykit/nightfall/windows.ts'
 import {gateBoxes} from '../admiralty/survey.ts'
 import {motorwayBoxes} from '../motorways/section.ts'
 import { section } from '../galleries/section.ts'
@@ -18,6 +17,7 @@ export const steps=[3,16,72] as const
 export const cells=width*width
 export type Field={x:number,z:number,unit:number}
 type Near={sheet:Uint8Array,read:ReturnType<typeof windows>}
+type Frontage={lights:Uint32Array,x:number,z:number,u:number,v:number}
 
 export function tile(unit:number,x:number,z:number):Field{
   const block=width*unit/8
@@ -27,7 +27,7 @@ const height=(v:number)=>Math.max(1,Math.min(65535,Math.round((v+512)*10)))
 
 /** Scan conversion in the two local axes, with no temporary geometry.
  * Each clipped scanline is tested against both pairs of parallel sides. */
-export function draw(page:Uint8Array,field:Field,x:number,z:number,u:number,v:number,c:number,s:number,low:number,high:number,sheet?:Uint8Array,source=shut){
+export function draw(page:Uint8Array,field:Field,x:number,z:number,u:number,v:number,c:number,s:number,low:number,high:number,sheet?:Uint8Array,source=shut,front?:Frontage){
   const step=field.unit, cx=(x-field.x)/step+(width-1)*.5, cz=(z-field.z)/step+(width-1)*.5
   const dx=u/step,dz=v/step,reach=Math.abs(s)*dx+Math.abs(c)*dz
   const i0=Math.max(0,Math.ceil(cz-reach)),i1=Math.min(width-1,Math.floor(cz+reach))
@@ -56,8 +56,18 @@ export function draw(page:Uint8Array,field:Field,x:number,z:number,u:number,v:nu
         page[k]=roof>>>8;page[k+1]=roof
         page[k+2]=base>>>8;page[k+3]=base
         if(sheet){
-          sheet[k]=source>>>24;sheet[k+1]=source>>>16
-          sheet[k+2]=source>>>8;sheet[k+3]=source
+          let record=source
+          if(front){
+            // Project against the whole lease. A recessed shaft and
+            // its podium share a drawing even when their axes differ
+            // from the street grid or their centres are offset.
+            const col=(k>>2)-i*width-cx
+            const east=Math.max(0,Math.min(3,(2+((col*c-row*s)*step+front.x)*front.u)|0))
+            const south=Math.max(0,Math.min(3,(2+((col*s+row*c)*step+front.z)*front.v)|0))
+            record|=front.lights[east+4*south]
+          }
+          sheet[k]=record>>>24;sheet[k+1]=record>>>16
+          sheet[k+2]=record>>>8;sheet[k+3]=record
         }
       }
     }
@@ -73,6 +83,7 @@ export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Arra
   page.fill(0)
   const sheet=near?.sheet
   sheet?.fill(0)
+  const front:Frontage|undefined=near?{lights:new Uint32Array(16),x:0,z:0,u:0,v:0}:undefined
   const radius=field.unit*width*.5+420
   const distant=field.unit>=steps[2]
   const inset=field.unit===steps[0]?1.6:0
@@ -105,15 +116,20 @@ export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Arra
       if(profile?.length){
         const r=turn===0?c:turn===1?-s:turn===2?-c:s
         const t=turn===0?s:turn===1?c:turn===2?-s:-c
-        const lamps=near?turnWindows(near.read(roofStudy(f,type%4,w,l,h)),r,t):0
+        if(near&&front){
+          const {sections}=near.read(type,w,l,h)
+          front.u=2/w;front.v=2/l
+          for(let q=0;q<16;q++)front.lights[q]=turnWindows(sections[q],r,t)
+        }
         for(const m of profile){
+          if(front){front.x=m.x;front.z=m.z}
           draw(page,field,wx+m.x*r+m.z*t,wz-m.x*t+m.z*r,Math.max(1,m.u-inset),Math.max(1,m.v-inset),r,t,below,level+m.top,
-            sheet,lamps?wall(lamps,m.top):shut)
+            sheet,front?wall(0,m.top):shut,front)
         }
       }else draw(page,field,wx,wz,(turn%2?l:w)-inset,(turn%2?w:l)-inset,c,s,below,level+h+(f>=9&&f<=15?22:0),sheet)
     }
     work+=count+1
-    if(work>=1360){work=0;yield}
+    if(work>=(near?128:1360)){work=0;yield}
   }
   if(city.gate)for(const {box} of gateBoxes(city.gate,{x:field.x,z:field.z,radius})){
     const [x,z,u,v,low,h,c,s]=box

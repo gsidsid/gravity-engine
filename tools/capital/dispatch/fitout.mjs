@@ -5,6 +5,7 @@ import {readFileSync,writeFileSync} from 'node:fs'
 import {Works,library} from '../terrace/load.mjs'
 const {address,building}=await library('../urban/chart.ts')
 const {addressModel}=await library('../urban/models.ts')
+const {facesOf,roomLights}=await library('../light/rooms.ts')
 const {streetPlan}=await library('projectors/plan.ts')
 const {sub,add,mul,unit,dot,cross,Y}=await library('../vessel/geometry.ts')
 const cameras={
@@ -33,6 +34,26 @@ const inside=(p,a,b)=>Math.max(a,Math.min(p,b))
 function survey(theme,id,lot,w){
   const g=w.g, areas=new Map(), upper=new Map()
   let errors=0
+  const tags=Float32Array.from(g.uv)
+  const {edges,rises,faces}=facesOf(Float32Array.from(g.pos),tags)
+  let display=0,previous=0,lamps=0,frameArea=0
+  for(let i=0;i<g.pos.length/3;i++){
+    if(!material(g,i).startsWith('display'))continue
+    const across=edges?.slice(i*4,i*4+3),up=rises?.slice(i*3,i*3+3)
+    if(!across||!up||edges[i*4+3]<1){errors++;continue}
+    const normal=unit(cross(across,up))
+    if(dot(normal,point(g.norm,i))<.99999||Math.abs(up[1]-Math.hypot(...up))>.002||
+       Math.abs(across[1])>.002||Math.abs(dot(across,up))>.008)errors++
+    frameArea+=Math.hypot(...across)*Math.hypot(...up)/4
+    display++
+  }
+  for(const f of faces){
+    if(f.shop)previous++
+    for(const l of roomLights(f,11)){
+      if(![...l.at,...l.color,...l.normal,l.area].every(Number.isFinite))errors++
+      lamps++
+    }
+  }
   for(let j=0;j<g.idx.length;j+=3){
     const i=g.idx[j]
     if(Math.abs(g.norm[i*3+1])>.09)continue
@@ -44,7 +65,10 @@ function survey(theme,id,lot,w){
     if(!Number.isFinite(area)||key.startsWith('display')&&
         (material(g,g.idx[j+1])!==key||material(g,g.idx[j+2])!==key))errors++
   }
-  console.log(theme,'model',id,'tris',g.idx.length/3,'surveyed',w.faces.length,
+  let glassArea=0
+  for(const a of [areas,upper])for(const [key,area] of a)if(key.startsWith('display'))glassArea+=area
+  if(Math.abs(frameArea-glassArea)>.02+.0001*glassArea||display%4)errors++
+  console.log(theme,'model',id,'tris',g.idx.length/3,'surveyed',w.faces.length,'shops',previous,'charts',display/4,'lamps',lamps,
     'vertical m² below 10m',JSON.stringify(counts(areas)),'above',JSON.stringify(counts(upper)),
     'lot',JSON.stringify(fmt(lot.slice(0,8))),'flags',errors)
   return errors
@@ -116,6 +140,33 @@ function samples(city){
   }
   return c
 }
+
+// Offer grade-aware detail shots on every fixture, including the
+// alternate terrain where an old camera altitude can be underground.
+function closeups(city){
+  const shots=[]
+  let shop=false,office=false
+  for(const ward of city.wards){
+    for(let i=ward[8];i<ward[8]+ward[9];i++){
+      const [x,z,,b,y,h,u,v,k]=building(ward,address(city,i))
+      if(!h)continue
+      const world=(a,b,d)=>[x+a*u+d*v,y+b,z-a*v+d*u]
+      if(k===45&&!shop){
+        shots.push(['glass-market',world(-40.1,1.697,b+4.22),world(-35.1,1.911,b-2.67),.948])
+        shots.push(['glass-display',world(-34.8,1.64,b+.63),world(-32.8,1.57,b-2.956),.958])
+        shots.push(['glass-arcade',world(-26.95,1.811,b+2.61),world(-33.689,3.26,b-2.88),1.034])
+        shots.push(['glass-well',world(-34.14,19.3,b+6.89),world(-29.57,22.97,b-9.12),.873])
+        shop=true
+      }
+      if(k===100&&!office){
+        shots.push(['glass-office',world(-2.86,16.36,b+9.325),world(3.26,15.671,b-1.28),.947])
+        office=true
+      }
+      if(shop&&office)return shots
+    }
+  }
+  return shots
+}
 let flags=0,plans=0
 for(const path of paths){
   const data=JSON.parse(readFileSync(path,'utf8'))
@@ -124,7 +175,9 @@ for(const path of paths){
   if(!themes.includes(theme))continue
   const [x,z,y,,c,s]=city.gate
   const gate=([a,b,d])=>fmt([(a-x)*c-(d-z)*s,b-y,(a-x)*s+(d-z)*c])
-  const spots=cameras[theme]??samples(city),saved=[]
+  const spots=path.includes('alternate')?samples(city):cameras[theme]??samples(city),saved=[]
+  for(const [name,from,at,fov] of closeups(city))saved.push([name,gate(from),gate(at),fov])
+  console.log('detail cameras',JSON.stringify(saved))
   console.log(path,theme)
   const seen=new Set()
   for(const shot of spots){
@@ -146,6 +199,10 @@ for(const path of paths){
       for(const {tag} of hits.values())plus(countsByTag,tag,1)
       console.log(name,'level',lod,'hits',hits.size,JSON.stringify(counts(countsByTag)))
       if(lod!==2)continue
+      if(theme==='alpine'&&name==='reefer'&&![...hits.values()].some(h=>h.id==='45.0'&&h.stock==='display7')){
+        console.log('Missing commercial glass on live Range reefer')
+        flags++
+      }
       for(let row=4;row>=-3;--row)console.log(Array.from({length:15},(_,i)=>{
         const h=hits.get((i-7)+'/'+row)
         return h?h.id+':'+h.stock.replace('stock','s').replace('atlas','a').replace('display','d'):'-'

@@ -10,41 +10,70 @@ export const shut = 0x80000000
 export const reach = 22
 
 type Study = { slot:number, width:number, depth:number, height:number }
+type Drawing = (family:number,variant:number,width:number,depth:number,height:number)=>Study
 type Sides = { shop:number[], rooms:number[] }
+type Exposure = Sides & { sections:Sides[] }
+const sides = ():Sides => ({shop:[],rooms:[]})
+
+// Miter the transition between occupied strips without losing area at
+// the two end walls. Two consecutive blank strips remain dark at the end.
+function strip(a:number[], i:number, area:number) {
+  return (.76*a[i]+.12*(a[Math.max(i-1,0)]+a[Math.min(i+1,3)]))/(255*area)
+}
 
 /** Read the four measured elevations made by urban/daylight/elevations.
  * Alpha is the unoccluded transparent part, after lintels, opaque parts
  * of blinds and frames. Never infer glazing from a stock or a family.
  * Include the blank pixels of a stepped or split lease in the mean. */
-export function windows(paper:Uint8Array, size:number) {
-  const studies = new Map<number,Sides>()
-  return ({ slot, width, depth, height }:Study) => {
-    const saved = studies.get(slot)
+export function windows(paper:Uint8Array, size:number, study:Drawing) {
+  // Four vertical bands. Compute the stride from the actual album so a
+  // wider archive can add columns without moving the lighting sample.
+  const stride = paper.length / (16*size), columns = stride/64
+  const studies = new Map<number,Exposure>()
+  return (type:number,width:number,depth:number,height:number) => {
+    const saved = studies.get(type)
     if (saved) return saved
-    const shop:number[] = [], rooms:number[] = []
+    const {slot} = study(type>>>2,type&3,width,depth,height)
+    // Four lengths along each elevation keep the return at a corner
+    // pharmacy separate from a loading door in the same wall. Rows on
+    // a long, low hall are turned through 90° in the atlas.
+    const {shop,rooms}=sides()
+    const sections=Array.from({length:16},sides)
     const split = Math.min(.48, 9 / Math.max(1,height))
     for (let face=0; face<4; ++face) {
       const wide = (face & 1 ? depth : width)*2 > height
       // The 2px gutter is duplicated to accommodate mip filtering.
-      const x0 = (slot%16)*64 + (face&1)*32 + 2
-      const z0 = size + (slot>>4)*128 + (face>>1)*64 + 2
+      const x0 = (slot%columns)*64 + (face&1)*32 + 2
+      const z0 = size + Math.floor(slot/columns)*128 + (face>>1)*64 + 2
       const cut = Math.max(1, Math.round((wide ? 28 : 60)*split))
-      let lower = 0, upper = 0
+      const lower=[0,0,0,0], upper=[0,0,0,0]
       for (let v=0; v<60; ++v) {
-        let k = 4*((z0+v)*size+x0)+3
+        let k = 4*((z0+v)*stride+x0)+3
         for (let u=0; u<28; ++u,k+=4) {
-          if ((wide ? u : v)<cut) lower += paper[k]
-          else upper += paper[k]
+          const bin = wide ? (v/15)|0 : (u/7)|0
+          if ((wide ? u : v)<cut) lower[bin] += paper[k]
+          else upper[bin] += paper[k]
         }
       }
       const area = cut*(wide ? 60 : 28)
-      shop.push(lower/(255*area))
-      rooms.push(upper/(255*(28*60-area)))
+      shop.push((lower[0]+lower[1]+lower[2]+lower[3])/(255*area))
+      rooms.push((upper[0]+upper[1]+upper[2]+upper[3])/(255*(28*60-area)))
+      for(let q=0;q<16;++q) {
+        const j=face&1 ? q>>2 : q&3
+        sections[q].shop.push(strip(lower,j,area*.25))
+        sections[q].rooms.push(strip(upper,j,(28*60-area)*.25))
+      }
     }
-    const record = {shop,rooms}
-    studies.set(slot,record)
+    const record = {shop,rooms,sections}
+    studies.set(type,record)
     return record
   }
+}
+
+function lane(sides:Sides, cc:number, ss:number, a:number, b:number) {
+  const rooms=cc*sides.rooms[a]+ss*sides.rooms[b]
+  const shop=cc*sides.shop[a]+ss*sides.shop[b]
+  return Math.min(7,Math.round(7*Math.sqrt(rooms))) | (Math.min(7,Math.round(7*Math.sqrt(shop)))<<3)
 }
 
 /** Rotate the measured exposures onto the survey axes. A view along +X
@@ -54,11 +83,9 @@ export function windows(paper:Uint8Array, size:number) {
 export function turnWindows(sides:Sides, c:number, s:number) {
   const x = c<0 ? 1 : 3, z = s<0 ? 2 : 0
   const r = s<0 ? 3 : 1, t = c<0 ? 2 : 0
-  const oriented = (f:number[], a:number, b:number) =>
-    Math.min(7, Math.round(7*Math.sqrt(c*c*f[a] + s*s*f[b])))
-  const pair = (a:number, b:number) =>
-    oriented(sides.rooms,a,b) | (oriented(sides.shop,a,b)<<3)
-  return pair(x,z) | (pair(x^2,z^2)<<6) | (pair(t,r)<<12) | (pair(t^2,r^2)<<18)
+  const cc=c*c, ss=s*s
+  return lane(sides,cc,ss,x,z) | (lane(sides,cc,ss,x^2,z^2)<<6) |
+    (lane(sides,cc,ss,t,r)<<12) | (lane(sides,cc,ss,t^2,r^2)<<18)
 }
 
 export function wall(windows:number, rise:number) {

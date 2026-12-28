@@ -4,6 +4,7 @@ import type { Coating, V } from '../../vessel/geometry'
 import { finish } from '../../frontage/stock'
 import { metal } from '../../port/metalwork'
 import { substanceOf } from '../../light/stock'
+import { displayZone } from '../fitout/openings'
 
 // The inlay's blank atlas cell identifies the manufacturing process, not
 // a rubber sheet. Supply the missing substrate without changing its pigment,
@@ -61,8 +62,8 @@ export function finishTerminalFloor(w: Works, theme: PortTheme, first: number) {
  * Establish a metric frame on the actual flat piece, including changes of
  * pitch on a folded cover. This is local to buildings. The integer in -u
  * still decodes to Fabric's original substrate, positive v above the atlas
- * identifies a construction face. Glass, sheet artwork, small fixtures,
- * service labels, lathed parts and custom vertex masks pass through.
+ * identifies a construction face. Tag architectural display glass on a
+ * second chart. Artwork, small fixtures and custom masks pass through.
  *
  * The existing UV buffer is enough. No per-instance material or extra draw.
  */
@@ -107,21 +108,28 @@ export function buildingWorks(w: Works, theme: PortTheme): Works {
     return true
   }
   let candidate: V[] | undefined
+  let chart = zone
   g.face = function(points, paint, out, normals, decal) {
     const stock = paint[2]
     const panel = (stock === 74 || stock === 72 || stock === 68 || stock === 64 ||
-      stock === 65 || stock === 69) && !normals && (decal ?? -1) < 0
+      stock === 65 || stock === 69 || stock === 71) && !normals && (decal ?? -1) < 0
     if (!panel) return source.face.call(this,points,paint,out,normals,decal)
     // The winding hint on a loft points roughly outwards. Use the actual
     // face normal computed by Shell so bevels get perpendicular mill axes.
     candidate = points
     source.face.call(this,points,paint,out,normals,decal)
     tag = 0
+    chart = zone
     candidate = undefined
   }
   g.vertex = function(p, n, paint, u = -1, v = -1) {
     if (candidate) {
-      if (map(candidate,n)) tag = -1 - substanceOf(paint[0])
+      if (map(candidate,n)) {
+        if (paint[2] === 71) {
+          chart = displayZone(candidate,n,zone,ux,uz,left,low,across,rise)
+          if (chart) tag = -7
+        } else tag = -1 - substanceOf(paint[0])
+      }
       candidate = undefined
     }
     if (tag && u === -1 && v === -1) {
@@ -129,7 +137,7 @@ export function buildingWorks(w: Works, theme: PortTheme): Works {
       const b = (vx*p[0] + vy*p[1] + vz*p[2] - low)*rise
       // Leave the central control value of -1 alone: Fabric assigns the
       // matching substance to that exact value. All offsets stay in ±.4.
-      return source.vertex(p,n,paint,tag+.4-a,zone+.1+b)
+      return source.vertex(p,n,paint,tag+.4-a,chart+.1+b)
     }
     return source.vertex(p,n,paint,u,v)
   }

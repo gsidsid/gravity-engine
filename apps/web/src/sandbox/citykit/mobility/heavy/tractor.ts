@@ -1,3 +1,4 @@
+import { towKit } from './depot'
 import { reversing } from '../motor/screenKit'
 import { type V, X, Y, Z } from '../../../vessel/geometry'
 import { formedTube } from '../../../port/metalwork'
@@ -140,6 +141,7 @@ function lines(b:Car){
 
 export function tractor(b:Car){
   reversing(b,-.293,1.019,-3.161)
+  towKit(b)
   const {t,mid,fine}=b
   hitch(b)
   power(b)

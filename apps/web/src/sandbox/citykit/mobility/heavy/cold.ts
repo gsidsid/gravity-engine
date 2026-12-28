@@ -1,3 +1,4 @@
+import { reeferRack } from './depot'
 import { reversing } from '../motor/screenKit'
 import type { V } from '../../../vessel/geometry'
 import { formedTube } from '../../../port/metalwork'
@@ -186,6 +187,7 @@ export function coldChain(b:Car){
   const {t,mid}=b
   refrigeratedBox(b)
   plant(b)
+  reeferRack(b)
   for(const s of sides){
     // Each chill circuit has its own compressor, battery and disconnect.
     const f=flank(s)
