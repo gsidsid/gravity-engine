@@ -1,4 +1,4 @@
-name: Capital kerbprobeplate study
+name: Capital kerbhotwell study
 on:
   workflow_dispatch:
 permissions:
@@ -50,19 +50,33 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Paint
+      - name: Fit
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          THEMES=$name node tools/capital/dispatch/enamel.mjs seatplan/live.json 2>&1 |tee enamel.txt
+          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/wallFit.mjs >wall.txt 2>&1;tail -4 wall.txt;fi
+      - name: Sign
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then node tools/capital/dispatch/authority.mjs > signs.txt 2>&1;tail -4 signs.txt;fi
+      - name: Eyeline
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/workEye.mjs seatplan/live.json 2>&1|tee workEye.txt
+      - name: Plan
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/inspection.mjs seatplan/live.json > neighbours.txt 2>&1;tail -1 neighbours.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbprobeplate-${{ matrix.mission }}
+          name: kerbhotwell-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            enamel.jpg
-            enamel.json
+            workEye.json
+            flight.json
+            records.json
