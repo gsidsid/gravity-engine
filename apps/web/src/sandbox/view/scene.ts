@@ -1,5 +1,6 @@
 import {landingPending} from '../renderer/landing'
 import {launchFence} from './launch'
+import {preflight} from './preflight'
 import {localTime} from './localTime'
 import {nativeGlass} from '../presentation/glass'
 import {propulsionFor} from '../optics/propulsion'
@@ -299,10 +300,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  }
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize()
  const lost=(e:Event)=>{e.preventDefault();canvas.dataset.state='lost'}
- const restored=()=>{launch.reset();ready=false;forceFocus=true}
+ const restored=()=>{launch.reset();preflightDraw.reset();ready=false;forceFocus=true}
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored)
  const clock=localTime()
- let lastPreparation=-Infinity,hiddenTurns=0
+ const preflightDraw=preflight()
  const render=()=>{
   // The event for lost graphics comes later than the loss itself.
   if(ctrl.worldPanel||document.hidden||engine._gl.isContextLost())return
@@ -603,32 +604,18 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world??(sample.setup.globe?worldFor(sample.setup):undefined),inFlight?planetScene?.weather:undefined,
    {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings',loosened:sample.loosened},low&&!stationView?land.share:undefined,land.reach,route.wantsMap)
   const preparing=canvas.dataset.launch==='preparing'
-  if(preparing&&launch.pending()){
-    // Keep worker queues and residency advancing without stacking up
-    // expensive full-screen commands behind the last hidden draw.
-    if(planetScene&&!planetScene.whole){
-      planetScene.assemble()
-      if(planetScene.litPort)lumen?.web.stageForLaunch(8)
-    }
-    return
-  }
-  if(preparing&&flight&&low&&planetScene&&!planetScene.whole){
-    // The initial panel is opaque. Service the camera, streaming queues
-    // and shader compiler on every turn, without shading hundreds of
-    // invisible full-screen images while geometry is being assembled.
-    // A settlement already shown to the hidden camera is expensive to
-    // shade. Spend those turns on the next neighbourhood and its BVHs.
-    const interval=world?.port?(planetScene.litPort?224:128):65
-    // A slow first-use draw can consume the entire interval by itself.
-    // Still give the builder three turns without another frame submission.
-    const service=world?.port&&lastPreparation>=0&&++hiddenTurns<4
-    if(service||now-lastPreparation<interval){
-      planetScene.assemble()
-      if(planetScene.litPort)lumen?.web.stageForLaunch(8)
+  if(preparing){
+    // The fence always wins. Once assembled, never throttle the turns that
+    // warm the real lighting history, contact shaders and reflection passes.
+    const assembling=planetScene&&!planetScene.whole
+    if(launch.pending()||assembling&&flight&&low&&
+       !preflightDraw.draw(now,!!world?.port,!!planetScene.litPort,rehearsed)){
+      if(assembling){
+        planetScene.assemble()
+        if(planetScene.litPort)lumen?.web.stageForLaunch(8)
+      }
       return
     }
-    lastPreparation=now
-    hiddenTurns=0
   }
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
@@ -849,7 +836,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     // A teleport may keep the same mission, seed and stand. Invalidate every
     // temporal cache and gate the first complete picture on explicit resets.
     if(restart||t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
-      launch.reset();clock.reset();ready=false;canvas.dataset.state='loading'
+      launch.reset();clock.reset();preflightDraw.reset();ready=false;canvas.dataset.state='loading'
       if(restart){
         // A deliberate jump owns a new first picture, even within the same
         // climate. Never release its survey just because an old one is ready.
