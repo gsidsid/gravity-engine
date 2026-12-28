@@ -1,4 +1,4 @@
-name: Capital kerbairglass study
+name: Capital kerbworksproof study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -32,37 +38,76 @@ jobs:
           run-id: 52196012508
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
+      - name: Docket
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/docket.mjs 2>&1|tee docket.txt;fi
       - name: Exhibit
         if: success() || failure()
         shell: bash
         run: |
-          THEMES=ice node tools/capital/dispatch/exhibit.mjs 2>&1|tee view.txt
-      - name: Install
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/exhibit.mjs 2>&1|tee view.txt
+      - name: Metal
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-      - name: Airwise
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/civicproof.mjs 2>&1|tee metal.txt
+      - name: Print
         if: success() || failure()
         shell: bash
         run: |
-          PAINT_GL=1 node tools/capital/dispatch/airwise.mjs 2>&1|tee airwise.txt
-      - name: Lens
-        if: success() || failure()
-        shell: bash
-        run: |
-          PAINT_GL=1 node tools/capital/dispatch/airglass.mjs 2>&1|tee cabin.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/printcase.mjs 2>&1|tee print.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Cut
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/ribbonfit.mjs 2>&1 | tee cut.txt;fi
+      - name: Drive
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/railbatch.mjs seatplan/live.json seatplan/alternate.json > drive.txt 2>&1; tail -3 drive.txt
+      - name: Rotor
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ]; then node tools/capital/dispatch/tenderRotor.mjs 2>&1|tee rotor.txt; fi
+      - name: Install
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ]; then apps/web/node_modules/.bin/playwright install chromium --only-shell; fi
+      - name: Airwise
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ]; then PAINT_GL=1 node tools/capital/dispatch/airwise.mjs 2>&1|tee airwise.txt; fi
+      - name: Lens
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ]; then PAINT_GL=1 node tools/capital/dispatch/airglass.mjs 2>&1|tee cabin.txt; fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbairglass
+          name: kerbworksproof-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.jpg

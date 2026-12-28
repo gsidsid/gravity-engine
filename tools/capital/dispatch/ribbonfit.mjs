@@ -1,7 +1,16 @@
-import {Works,library,root} from '../terrace/load.mjs'
+
 import {registerHooks,stripTypeScriptTypes} from 'node:module'
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
+const file=new URL('citykit/letterpress/cast.ts',new URL('../../../apps/web/src/sandbox/',import.meta.url))
+const tapped=[]
+const hook=registerHooks({load(url,c,n){
+ if(url!==file.href)return n(url,c)
+ let src=readFileSync(file,'utf8').replace('const top = z +','globalThis.taps.push([standard,words,width,height]);const top = z +')
+ return {format:'module',shortCircuit:true,source:stripTypeScriptTypes(src)}
+}})
+globalThis.taps=tapped
+const {Works,library}=await import('../terrace/load.mjs')
 const {dot,sub,cross}=await library('../vessel/geometry.ts')
 const {Inlay,octagon,area}=await library('../frontage/inlay.ts')
 const {finish}=await library('../frontage/stock.ts')
@@ -76,14 +85,6 @@ for(const shape of survey()){
  partition(deck,a)
  console.log('stand',shape.id,'cells',deck.cells.length,'loss',worst)
 }
-const file=new URL('citykit/letterpress/cast.ts',root)
-const tapped=[]
-const hook=registerHooks({load(url,c,n){
- if(url!==file.href)return n(url,c)
- let src=readFileSync(file,'utf8').replace('const top = z +','globalThis.taps.push([standard,words,width,height]);const top = z +')
- return {format:'module',shortCircuit:true,source:stripTypeScriptTypes(src)}
-}})
-globalThis.taps=tapped
 const {marquee}=await library('../urban/marquees.ts')
 hook.deregister()
 for(const theme of ['alpine','ice','badlands']){
@@ -93,7 +94,8 @@ for(const theme of ['alpine','ice','badlands']){
    tapped.length=0
    marquee(w,theme,id,lod)
    carrier(w)
-   if(tapped.length)check(tapped.every(([t])=>t===theme),'unregistered sign',tapped)
+   const title=['TRAM','STRATA','ARC',lod?'TEA ROOM':'NACRE'][id]
+   check(tapped.filter(([,name])=>name===title).length===2&&tapped.every(([t])=>t===theme),'unregistered sign',theme,lod,title,tapped)
   }
   for(const pass of [false,true]){
    const w=new Works()
