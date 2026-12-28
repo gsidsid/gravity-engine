@@ -1,99 +1,14 @@
-name: Flight and asset comparisons
-run-name: Test real controls and forest depth preparation (${{ github.run_number }})
+name: Matched rendering bounds
+run-name: Reverse which build takes the cold graphics launch on each host (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
-  BEFORE: 056bdb1e35ed3dbc5869d0d223f73bf4c1c711a6
-  CONTROL: 85ffcc1371e53ee4d4d04e8d508740e885332ba2
-  GRAVITY_PACKAGE_ROADS: '1'
-  GRAVITY_WASM_PROFILE: release
-  RUSTUP_TOOLCHAIN: 1.90.0
-  CARGO_INCREMENTAL: 0
+  GRAVITY_BROWSER: chrome
 jobs:
-  build:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [trial,staged,control]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ matrix.side == 'staged' && env.BEFORE || matrix.side == 'control' && env.CONTROL || github.sha }}
-          persist-credentials: false
-      - if: matrix.side == 'staged'
-        uses: actions/checkout@v7
-        with:
-          path: .study
-          persist-credentials: false
-          sparse-checkout: |
-            apps/web/scripts
-            apps/web/src/sandbox/sky
-            apps/web/src/sandbox/renderer
-            apps/web/src/sandbox/light
-            apps/web/src/sandbox/view
-      - if: matrix.side == 'staged'
-        run: |
-          mkdir -p apps/web/scripts/flight-study
-          cp .study/apps/web/scripts/renderer-fixture.mjs apps/web/scripts/
-          cp .study/apps/web/scripts/flight-study/spawn-map.mjs apps/web/scripts/flight-study/
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/cache@v6
-        id: wasm
-        with:
-          path: apps/web/src/pkg
-          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
-      - if: steps.wasm.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
-          mkdir -p .local
-          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          tools/wasm.sh
-      - run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          cd apps/web
-          node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/built"
-          du -sh "$GITHUB_WORKSPACE/built"
-          if [[ "${{ matrix.side }}" = trial ]]; then
-            node --test scripts/flight-study/{suite,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs tests/{landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
-            node_modules/.bin/tsc --noEmit
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: built-${{ matrix.side }}
-          path: built
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wasm-${{ matrix.side }}
-          path: apps/web/src/pkg
-          retention-days: 3
-          if-no-files-found: error
-      - if: matrix.side == 'trial'
-        uses: actions/upload-artifact@v7
-        with:
-          name: visual-inputs
-          path: |
-            apps/web/src/pkg
-            apps/web/artifacts/port-packages
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-
   measure:
-    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
@@ -101,13 +16,14 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        course: [event-forest,first-city,all-forest,first-dune,all-city,first-forest,views-forest,views-spaceport,views-dune]
+        course: [1,2,4,5,6,7,8,11]
     env:
-      LABEL: ${{ matrix.course }}
+      LABEL: reverse-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: b82a184d883b1570b263f0d8ebe9fb620b0b1de8
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -120,18 +36,17 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: 52380445428
           name: built-trial
           path: built/trial
       - uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: 52380445428
           name: built-staged
           path: built/staged
-      - if: startsWith(matrix.course, 'event-')
-        uses: actions/download-artifact@v8
-        with:
-          name: built-control
-          path: built/control
-      - name: Compare complete runs on the same computer
+      - name: Preserve exact renderer and workload, trial first
         shell: bash
         working-directory: apps/web
         run: |
@@ -139,47 +54,9 @@ jobs:
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
-          site="${COURSE#*-}"
-          bad=0
-          if [[ "$COURSE" = views-* ]];then
-            node scripts/flight-study/suite-grid.mjs run "$GITHUB_WORKSPACE/built/staged" "$site" "$out/grid" \
-              --trial "$GITHUB_WORKSPACE/built/trial" --channel chrome --headed --steps 48 --warm 20 --suite full --timeout 490000 \
-              --levels 2.187,2.931 --select low-follow-0,low-wide-535,low-zoom-535,low-zoom-100,low-close-535,low-seam-100,low-aloft-100,low-drag-100,low-switch-100,high-zoom-535,low-at2187-100,low-at2931-100 || bad=1
-            node scripts/flight-study/suite-grid.mjs report "$out/grid" --out "$out/comparison" || bad=1
-            exit "$bad"
-          elif [[ "$COURSE" != event-* ]];then
-            foreground(){ node --import ./scripts/flight-study/foreground.mjs "$@"; }
-            for k in 1-staged 1-trial 2-trial 2-staged;do
-              path="$GITHUB_WORKSPACE/built/${k#*-}"
-              case "$COURSE" in
-                all-city) foreground scripts/flight-study/native-entry.mjs "$path" city "$out/$k" --channel chrome --timeout 460000 --crosswind || bad=1;;
-                all-forest) foreground scripts/flight-study/native-entry.mjs "$path" forest "$out/$k" --channel chrome --timeout 460000 || bad=1;;
-                first-*) foreground scripts/flight-study/wall-route.mjs "$path" "$site" "$out/$k" --modes live --seconds 12 --warm 27 --channel chrome --timeout 440000 || bad=1;;
-                *) exit 2;;
-              esac
-            done
-            node scripts/flight-study/suite-live.mjs "$out/movement.json" "$out/1-staged" "$out/1-trial" "$out/2-trial" "$out/2-staged" || bad=1
-            exit "$bad"
-          fi
-          export SURVEY_SEED_DELAY=0
-          export SURVEY_ROUTE=cell SURVEY_GL=0 SURVEY_PRESSURE=observe SUITE_PROGRESS=observe SUITE_CUT=none
-          order="1-control 1-trial 2-trial 2-control"
-          if [[ "$site" == forest ]];then order="1-trial 1-control 2-control 2-trial";fi
-          bad=0
-          for k in $order;do
-            dir="$GITHUB_WORKSPACE/built/${k#*-}"
-            opt='--select low-follow-535,low-wide-535,low-zoom-535,low-close-535,low-far-535'
-            opt="$opt --passes 2"
-            echo "$k $(date +%s)" |tee -a "$out/launches.txt"
-            (while :; do date +%s; ps -Ao rss=,comm=|awk '/Chrome/{rss+=$1} END {print "Chrome RSS KB",rss}'; sysctl vm.swapusage; sleep 2;done) >"$out/$k-host.txt" &
-            mem=$!
-            DEBUG=pw:browser node --import ./scripts/flight-study/survey-pressure.mjs --import ./scripts/flight-study/suite-progress.mjs --import ./scripts/flight-study/survey-seed.mjs scripts/flight-study/suite.mjs "$dir" "$site" "$out/$k" \
-              --headed --channel chrome --steps 48 --warm 20 --timeout 400000 $opt 2>"$out/$k-browser.log" || { if [[ "$k" == *-trial ]];then bad=1;fi; }
-            kill "$mem" || true
-            tail -6 "$out/$k-browser.log"|cut -c1-192
-          done
-          /usr/bin/log show --style compact --last 50m --predicate 'eventMessage CONTAINS[c] "Command Buffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart"' |grep -Ei 'error|fail|reset|timeout|restart|fault|out of memory'|cut -c1-280|tail -180 > "$out/metal.log" || true
-          exit "$bad"
+          node scripts/flight-study/suite-grid.mjs run "$GITHUB_WORKSPACE/built/staged" all "$out/grid" \
+            --trial "$GITHUB_WORKSPACE/built/trial" --channel chrome --headed --steps 64 --warm 24 --suite smoke \
+            --reverse --lane "$COURSE/12" --timeout 410000
       - if: always()
         uses: actions/upload-artifact@v7
         with:
