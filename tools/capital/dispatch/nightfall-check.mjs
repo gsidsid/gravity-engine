@@ -83,6 +83,11 @@ for(const path of process.argv.slice(2)){
   const cost=performance.now()-start
   assert(Buffer.from(page.buffer).equals(Buffer.from(shadow.buffer)),'daylight roof/underside changed')
   let views=0,walls=0,source=0,lit=0
+  // Optional human review uses the brightest address with a clear
+  // approach in the same survey. Supply a physical camera, never a crop.
+  let lens,rank=0
+  const level=k=>(page[4*k]*256+page[4*k+1])*.1-512
+  const ground=k=>Math.abs(level(k)-chosen[4])<.06&&sheet[4*k]<128
   for(let i=0;i<cells;i++){
     const a=i*4
     if(sheet[a]>=128){
@@ -103,8 +108,24 @@ for(const path of process.argv.slice(2)){
       assert((apertures>>>(lane*6))&63,'direction sees blind wall')
       if(length>1)assert.equal(sheet[(i+delta)*4+lane]&31,length-1,'interrupted line')
       views++
+      if(length<4||length>9||!ground(i))continue
+      const flux=(apertures>>>(lane*6))&63
+      const score=((flux&7)+2*(flux>>3))*(1.5+(sheet[a+lane]>>5))/(2+Math.abs(6-length))
+      if(score<=rank)continue
+      const col=i%width,row=Math.floor(i/width)
+      if(col<8||row<8||col>=width-8||row>=width-8)continue
+      let clear=true
+      for(let t=-2;t<=2&&clear;t++)for(let r=-2;r<=2;r++)if(!ground(i+t+width*r)){clear=false;break}
+      if(!clear)continue
+      const x=field.x+(col+.5-width/2)*3,z=field.z+(row+.5-width/2)*3
+      const dx=lane<2?delta:0,dz=lane<2?0:delta/width
+      const m=3*(length-1)
+      rank=score
+      lens={metric:true,name:theme+'-lightwell',from:[x+dz*5,chosen[4]+2.35,z-dx*5],
+        at:[x+dx*m,chosen[4]+3.35,z+dz*m],fov:1.02}
     }
   }
+  if(lens)console.log('street camera',JSON.stringify(lens))
   console.log(path,{theme,seen,measured,walls,source,lit,views,nearMs:+cost.toFixed(2)})
   assert(measured&&source&&lit&&views)
 }
@@ -114,12 +135,14 @@ for(const path of process.argv.slice(2)){
 const w=64,field=tile(steps[0],0,0),maps={}
 const face=alpha=>[0,0,0,alpha]
 const apertures=(upper,lower)=>turnWindows({rooms:face(upper),shop:face(lower)},1,0)
-for(const name of ['open','blank','wall','bridge','shop','upper']){
+for(const name of ['open','blank','wall','bridge','shop','upper','west','north','south']){
   sheet.fill(0)
   page.fill(0)
   draw(page,field,0,0,110,110,1,0,-20,0,sheet,0)
   const lamps=name==='shop'?apertures(0,.58):name==='upper'?apertures(.58,0):apertures(.58,.58)
-  draw(page,field,24,0,4,39,1,0,-20,49,sheet,name==='blank'?shut:wall(lamps,49))
+  const [c,s]=({west:[-1,0],north:[0,1],south:[0,-1]})[name]??[1,0]
+  const oriented=c===1?lamps:turnWindows({rooms:face(.58),shop:face(.58)},c,s)
+  draw(page,field,24*c,-24*s,4,39,c,s,-20,49,sheet,name==='blank'?shut:wall(oriented,49))
   if(name==='wall')draw(page,field,10,0,3,42,1,0,0,54,sheet,shut)
   if(name==='bridge')draw(page,field,10,0,3,42,1,0,3,6,sheet,0)
   finish(sightlines(sheet,width))
@@ -163,7 +186,7 @@ try{
     void main(){gl_Position=vec4(gl_VertexID==2?3.:-1.,gl_VertexID==1?3.:-1.,0.,1.);}`)
     compile(gl.FRAGMENT_SHADER,`#version 300 es
     precision highp float;
-    precision highp int;
+    precision mediump int;
     #define CITY_COVER
     ${mode==='skyline'?'#define CITY_SHAPES\n#define DIFFUSE':mode==='full'?'#define PORT_FACE\n#define DIFFUSE':''}
     uniform vec4 citySun,cityFrame,streetFloor,streetCentre,streetAcross,streetVertical,streetTowards,terminalOrigin,canopyNear,canopyMid,canopyFar,projectionA,projectionB,projectionC;
@@ -229,10 +252,11 @@ try{
   console.log(mode,JSON.stringify(t))
   const e=name=>t[name].reduce((a,b)=>a+b,0)
   for(const name of ['day','blank','wall','above','back','far'])assert.equal(e(name),0,mode+' '+name)
-  for(const name of ['open','face','shop','upper','reflect','snow','copper'])assert(e(name)>0,mode+' '+name)
+  for(const name of ['open','face','shop','upper','reflect','snow','copper','west','north','south'])assert(e(name)>0,mode+' '+name)
   assert(e('closer')>e('open')&&e('open')>e('covered')&&e('open')>e('bridge'))
   assert(e('face')>e('fromShop')&&e('reflect')>e('glancing'))
-  assert(Math.max(...t.open)-Math.min(...t.open)>0,'neutral return')
+  const chroma=v=>Math.max(...v)-Math.min(...v)
+  assert(chroma(t.open)>0 && chroma(t.snow)<=chroma(t.open),'diffuse snow response')
   if(mode==='skyline')assert(e('reducedFacade')>e('reducedDay'))
  }
  console.log('Daylight invariance, visibility, source, distance, material, snow, LOD and night controls passed')

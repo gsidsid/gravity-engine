@@ -93,7 +93,7 @@ function bow(b:Car) {
 }
 
 function hatch(b:Car) {
-  reversing(b,0,.789,-2.395)
+  reversing(b,0,.789,-2.398)
   const {t,fine,mid}=b
   casting(b,-1,b.ink,[
     [.369,1.657,.898,.221,.051],[.251,1.766,.919,.217,.061],

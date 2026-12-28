@@ -1,4 +1,4 @@
-name: Capital storeroom study
+name: Capital patio study
 on:
   workflow_dispatch:
 permissions:
@@ -63,29 +63,16 @@ jobs:
           apps/web/node_modules/.bin/playwright install chromium --only-shell
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
            THEMES=$name node tools/capital/dispatch/nightfall-check.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee walls.txt
-      - name: Gate
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          for i in interlock rampSurface; do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1;tail -4 $i.txt;done
       - name: Cars
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           for i in fleetcheck roadpress;do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || echo review-$i;tail -2 $i.txt;done
-      - name: Upload
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/upload.mjs >upload.txt 2>&1;tail -1 upload.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: storeroom-${{ matrix.mission }}
+          name: patio-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

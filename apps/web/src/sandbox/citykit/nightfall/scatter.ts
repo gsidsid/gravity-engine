@@ -69,8 +69,10 @@ void borrowedLight(vec3 p,vec3 n,vec3 v,vec2 cap,float edge,inout vec3 encoded){
     float facing=dot(n.xz,axis);
     if(facing<-.07 && abs(n.y)<.08)continue;
     ivec2 hit=q+delta*steps;
-    ivec4 mask=nightRecord(hit,width);
-    int lanes=(mask.g<<16)|(mask.b<<8)|mask.a;
+    // Fragment integer defaults can be 16-bit on mobile. The packed
+    // four directions occupy all 24 bits even on the reduced path.
+    highp ivec4 mask=nightRecord(hit,width);
+    highp int lanes=(mask.g<<16)|(mask.b<<8)|mask.a;
     int bands=(lanes>>(i*6))&63;
     if(bands==0)continue;
     float span=float(mask.r&127)/6.;
@@ -110,8 +112,9 @@ void borrowedLight(vec3 p,vec3 n,vec3 v,vec2 cap,float edge,inout vec3 encoded){
     float shop=lobes.x*1.26/power;
     vec2 at=p.xz+axis*gap;
     float key=siteNoise(at*.0057);
-    float use=siteNoise(vec2(dot(at,vec2(.047,.054)),(p.y+clamp(0.,foot,head))*.139)+key*.53);
     float close=1.-smoothstep(6.,31.,gap);
+    float use=.5;
+    if(close>.001)use=siteNoise(vec2(dot(at,vec2(.047,.054)),(p.y+clamp(0.,foot,head))*.139)+key*.53);
     vec3 colour=districtLamp(mix(key,use,.37*shop*close));
     // Broad fields collect several rooms. Only a close pass resolves
     // individual circuits reflected in a glazed return or wet paving.

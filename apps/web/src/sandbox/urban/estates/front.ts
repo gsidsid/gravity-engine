@@ -9,6 +9,7 @@ import { clients as leases } from './ledger'
 import additions from './commissions.json' with { type: 'json' }
 import { showcase, trade } from './tenants/windows'
 import { residence } from '../../citykit/transfers/residential'
+import { galleryFit } from '../../citykit/fitout/gallery'
 
 // Sign painter's centre lines in eighths of the cap height. Mitre each
 // corner across both edges of the stroke. The same tracing can be cut
@@ -678,14 +679,18 @@ function gallery(b: Drawing, side: number, a: number, end: number, index: number
     const centre = q + side * pitch * 0.5
     member(i % 3 === 1 ? lamp : rib, centre, 3.782, 0.35, pitch - 0.192, 0.066, 0.334)
     if (works) {
-      for (let j = 0; j < 6; j++) {
-        member(j % 2 ? frame : rib, centre, 1.139 + j * 0.372, 0.342, pitch - 0.209, 0.201, 0.36)
+      // The intake and return louvres sit above the occupied display.
+      // The exhibit itself has a shielded head channel at this position.
+      if (i !== Math.floor(n / 2) || pitch < 2.995 || w < 5.9) {
+        member(frame, centre, 3.249, 0.381, pitch - 0.227, 0.111, 0.402)
+        member(rib, centre, 3.487, 0.453, pitch - 0.231, 0.134, 0.531)
       }
     } else if (cold || i % 4 === 1) {
       member(lining, centre, 1.611, 0.244, pitch - 0.14, 0.106, 0.133)
       member(zinc, centre, 2.164, 0.261, 0.074, 2.914, 0.144)
     }
   }
+  galleryFit(b, side, a, w, n, true, inscription)
   if (!works) {
     // Fit one landscape into a full bay, never across a glazing bar.
     const m = Math.floor((n - 1) / 2)
@@ -903,8 +908,9 @@ export function shopfront(g: Works, theme: PortTheme, index: number) {
     pane(glass, center, 2.384, 0.162, span, 3.901)
     pane(rib, center, 0.445, 0.674, span, 0.865)
     pane(lining, center, 4.142, 0.646, span, 0.446)
-    const bays = Math.max(2, Math.min(6, Math.round(span / 4.081)))
+    const bays = Math.max(2, works ? Math.round(span / 4.129) : Math.min(6, Math.round(span / 4.081)))
     for (let i = 0; i <= bays; i++)
       pane(i % 2 ? frame : rib, s * (far + (span * i) / bays), 2.395, 0.728, 0.248, 3.469)
+    if (works) galleryFit(b, s, far, span, bays, false, inscription)
   }
 }
