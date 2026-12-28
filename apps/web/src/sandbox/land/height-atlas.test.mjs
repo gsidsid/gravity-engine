@@ -120,6 +120,30 @@ test('a rounded sparse spring keeps time and wakes on the first changed height',
   assert.deepEqual(patch.heights, n.heights)
 })
 
+test('a rounded dense step still finds motion in the last group or the final vertex', () => {
+  for (let last = count - 5; last < count; last++) {
+    const n = tile(0)
+    const source = tile(0)
+    // More than a perimeter differs, but all except the last difference
+    // stay on their original float32 knot during the first visible step.
+    source.heights.fill(180 + 2 ** -16, 0, 4 * quads)
+    source.heights[last] += 1
+    const track = transitions()
+    track.choose([n])
+    track.inherit(new Map([[source, source]]))
+    track.changed.clear()
+    track.advance(1e-6)
+    const p = track.shown.get(n)
+    assert.equal(p.sparse, undefined)
+    assert.equal(track.changed.size, 0)
+    track.advance(.025)
+    assert.ok(track.changed.has(n))
+    const expected = source.heights.slice()
+    expected[last] = 180 + (1 + p.age * 19) * Math.exp(-p.age * 19)
+    assert.deepEqual(p.heights, expected)
+  }
+})
+
 function relief(k) {
   const bytes = new Uint8Array(12 + (24 + soilBytes) * count)
   const view = new DataView(bytes.buffer)
