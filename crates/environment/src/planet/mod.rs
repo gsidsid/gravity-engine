@@ -204,6 +204,15 @@ pub struct Surface {
     pub site: Option<u32>,
 }
 
+/// What a colour and relief chart needs at one point. A submerged point
+/// contributes sea ice and depth but no colour from the ground.
+pub struct ChartSample {
+    /// Metres relative to the waterline, or the datum on a dry world.
+    pub height_m: f64,
+    pub land: Option<Surface>,
+    pub ice: f64,
+}
+
 fn far_above() -> f64 {
     HIGH_M
 }
@@ -587,6 +596,53 @@ impl Planet {
             .0)
     }
 
+    /// Keep the centre's full shore profile for slopes. Only the off-centre
+    /// samples use the coverage query. Both need the final, graded elevation
+    /// before it is safe to skip soil, biome and vegetation.
+    pub fn chart_sample(
+        &self,
+        direction: Vec3,
+        spacing_m: f64,
+        memo: &mut Memo,
+        sea_m: Option<f64>,
+        centre: bool,
+    ) -> Result<ChartSample, String> {
+        let up = self.view_direction(direction, spacing_m, memo)?;
+        let reading = if centre {
+            ShoreRead::Surface
+        } else {
+            ShoreRead::Coverage
+        };
+        let s = self.survey(up, spacing_m, memo, self.grades_at(up), reading);
+        let height_m = s.terrain.height - sea_m.unwrap_or(0.);
+        if let Some(level) = sea_m
+            && height_m < 0.
+        {
+            // The recipe clamps the bed at its datum. The plain continues
+            // below it. Reuse its survey only for the same exact direction:
+            // the chart samples the plain and ice before normalization.
+            let (plain, ice) = if up == direction {
+                (
+                    self.plain_at(s.base, s.shelf, || s.fire.swell),
+                    self.ice_at(direction, s.plain_k),
+                )
+            } else {
+                (self.plain_m(direction), self.sea_ice(direction))
+            };
+            return Ok(ChartSample {
+                height_m: height_m.min(plain - level),
+                land: None,
+                ice: ice[0],
+            });
+        }
+        let land = self.classify_survey(up, s).0;
+        Ok(ChartSample {
+            height_m,
+            land: Some(land),
+            ice: land.cover.snow.clamp(0., 1.),
+        })
+    }
+
     /// The exact elevation returned by `view`, without constructing the
     /// vegetation, soil, biome or atmospheric properties of that surface.
     pub fn view_height(
@@ -708,11 +764,14 @@ impl Planet {
     /// is the floor, below zero, where a surface has no more height to tell.
     pub fn plain_m(&self, direction: Vec3) -> f64 {
         let (base, shelf) = self.level(direction);
-        let shape = self.spec.landform;
+        self.plain_at(base, shelf, || self.fire(direction).swell)
+    }
+    fn plain_at(&self, base: f64, shelf: f64, swell: impl FnOnce() -> f64) -> f64 {
         self.spec.relief_m
-            * shape.map_or(base, |s| {
-                self.footing(base, shelf, self.fire(direction).swell, s)
-            })
+            * self
+                .spec
+                .landform
+                .map_or(base, |s| self.footing(base, shelf, swell(), s))
     }
     fn shelf(&self, n: Vec3) -> f64 {
         let d = &self.spec;
@@ -946,8 +1005,10 @@ impl Planet {
     /// metres thick it is. It follows the climate alone and changes over some
     /// hundred kilometres. Floes and ragged edges are up to who draws it.
     pub fn sea_ice(&self, direction: Vec3) -> [f64; 2] {
-        let n = direction;
-        let kelvin = self.plain_k(n) + self.patchy_k(n);
+        self.ice_at(direction, self.plain_k(direction))
+    }
+    fn ice_at(&self, n: Vec3, plain_k: f64) -> [f64; 2] {
+        let kelvin = plain_k + self.patchy_k(n);
         let yearly_k = self.yearly_k(n, kelvin, kelvin);
         let pack = polar::pack(yearly_k);
         [pack.share, pack.thick_m]
@@ -1626,6 +1687,10 @@ impl Planet {
         memo: &mut Memo,
         reading: ShoreRead,
     ) -> (Surface, Biome) {
+        self.classify_survey(n, self.survey(n, spacing, memo, self.grades_at(n), reading))
+    }
+
+    fn classify_survey(&self, n: Vec3, survey: Survey) -> (Surface, Biome) {
         let Survey {
             terrain: t,
             site,
@@ -1637,7 +1702,7 @@ impl Planet {
             fire,
             plain_k,
             rain,
-        } = self.survey(n, spacing, memo, self.grades_at(n), reading);
+        } = survey;
         let d = &self.spec;
         let wet = &self.moisture;
         let land = &self.land;
