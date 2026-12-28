@@ -1,3 +1,5 @@
+import { tillGeometry } from './tillGeometry.ts'
+
 // Shop types share a shell and lighting circuit. The profile is owned
 // by the tenant, not the pane. Cabinet bounds are used both to hit the
 // furniture and to place the stock on its real joinery.
@@ -94,33 +96,5 @@ void concession(vec3 o,vec3 inv,float x,float p,float r,int trade,vec3 oak,
   }
 }
 
-void till(vec3 o,vec3 inv,float x,float p,float r,int trade,vec3 oak,
-          inout Inside h,out vec2 marker){
-  vec3 shell=shopColour(trade),black=vec3(.035,.044,.046);
-  vec3 metal=vec3(.221,.23,.22);
-  float a=x-.637*r,b=x+.593*r,k=p+.603;
-  marker=vec2(x-.082*r,1.428);
-  // A service point, set well back from the glass. Leave room
-  // in front for the low seasonal bin. The terminal and thermal printer
-  // have separate feet on the worktop.
-  paneBox(o,inv,vec3(a,.0,k-.392),vec3(b,.927,k+.337),shell,6.,h);
-  paneBox(o,inv,vec3(a-.037,.927,k-.451),vec3(b+.061,1.008,k+.399),oak,1.,h);
-  paneBox(o,inv,vec3(marker.x-.066,1.008,k-.139),vec3(marker.x+.066,1.312,k+.061),metal,1.,h);
-  paneBox(o,inv,vec3(marker.x-.428,1.197,k-.231),vec3(marker.x+.428,1.683,k-.037),black,10.,h);
-  paneBox(o,inv,vec3(x+.363*r,1.008,k-.311),vec3(b,1.273,k+.216),metal,4.,h);
-  float m=trade==1?x-.48*r:x+.47*r;
-  paneBox(o,inv,vec3(m-.43*r,.0,p-.676),vec3(m+.43*r,1.036,p-.078),shell*.71,3.,h);
-  paneBox(o,inv,vec3(m-.467*r,1.036,p-.733),vec3(m+.467*r,1.268,p-.053),
-          trade==0?oak:metal,29.,h);
-  if(trade==0){
-    paneBox(o,inv,vec3(m-.36*r,1.268,p-.474),vec3(m+.37*r,1.485,p-.091),oak,4.,h);
-    paneBox(o,inv,vec3(m-.212*r,1.485,p-.281),vec3(m+.312*r,1.622,p-.076),shell,7.,h);
-  }else if(trade==1){
-    paneBox(o,inv,vec3(m-.312*r,1.268,p-.47),vec3(m+.219*r,1.324,p-.19),oak,1.,h);
-    paneBox(o,inv,vec3(m-.196*r,1.324,p-.454),vec3(m+.133*r,1.649,p-.213),vec3(.51,.47,.389),7.,h);
-  }else{
-    paneBox(o,inv,vec3(m-.124,1.268,p-.353),vec3(m+.133,2.016,p-.156),metal,1.,h);
-    paneBox(o,inv,vec3(m-.392,1.601,p-.472),vec3(m+.392,2.073,p-.187),shell,30.,h);
-  }
-}
+${tillGeometry}
 `

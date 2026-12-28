@@ -139,18 +139,15 @@ vec3 counterFinish(int code,vec3 paint,vec3 q,vec3 n,vec3 room,vec2 marker,
     float rail=roomLine(u-.046,.013,px)*bayStrip(y,.971,1.71,px);
     paint=mix(paint,metal,rail);
     lamp+=vec3(.37,.29,.172)*port*(.43+.72*baySpan(y/.167,.037,.873,px/.167));
-  }else if(code==28||code==30){
+  }else if(code==28){
     float a=x<marker.x?-.454:.396;
-    vec2 at=code==28?vec2(marker.x+a*marker.y,a<0.?1.54:1.337):vec2(task.x+.47*min(.348*room.x,1.95),1.844);
+    vec2 at=vec2(marker.x+a*marker.y,a<0.?1.54:1.337);
     vec2 dial=q.xy-at;
     float r=length(dial);
     float tick=roomLine(abs(dial.y-.387*dial.x),.009,px);
     paint=mix(paint,dark,goodsDisk(r,.124,px));
     paint=mix(paint,metal*(1.-.71*tick),goodsDisk(r,.093,px));
     lamp+=vec3(.613,.484,.334)*goodsDisk(r,.093,px)*(1.-tick);
-  }else if(code==29){
-    float openings=baySpan(x/.399,.196,.82,px/.399)*bayStrip(y,1.146,1.211,px);
-    paint=mix(paint,dark,openings);
   }
   return paint;
 }
