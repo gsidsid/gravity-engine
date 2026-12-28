@@ -7,6 +7,7 @@ import { Works } from '../port/kit'
 import { advance } from '../view/slices'
 import { roadDemand, roadLot } from '../citykit/mobility/trafficPaint'
 import { rollingContact } from '../citykit/mobility/motor/contact'
+import type { Standing } from '../citykit/garages/parking'
 import { chassis, coachSlot, coachworks } from '../citykit/mobility/workshop/identity'
 import { webOf } from '../light/web'
 import { place, type Streets } from './batches'
@@ -17,6 +18,9 @@ import { spill } from './carriageways/lighting'
 import { controls } from './signals/controls'
 
 const limits = [242, 35, 5]
+// Stationary vehicles share the actual mobile mesh and one upload per
+// detail. Always append to the working traffic and retain its full budget.
+const reserved = [18, 7, 2]
 const tau = Math.PI * 2
 
 // Orient the body on the compound fall of a surveyed A1 approach.
@@ -49,14 +53,15 @@ function* batch(
   mesh.doNotSyncBoundingInfo = true
   mesh.isVisible = false
   mesh.parent = root
-  const matrix = new Float32Array(16 * limits[lod])
-  const phase = new Float32Array(4 * limits[lod]),
+  const size=limits[lod]+reserved[lod]
+  const matrix = new Float32Array(16 * size)
+  const phase = new Float32Array(4 * size),
     demand = new Float32Array(phase.length)
   mesh.thinInstanceSetBuffer('matrix', matrix, 16, false)
   mesh.thinInstanceSetBuffer('motorPhase', phase, 4, false)
   mesh.thinInstanceSetBuffer('motorDemand', demand, 4, false)
   let count = 0,
-    casts = 0
+    casts = 0,standing = 0
   const web = lod === 0 ? webOf(root.getScene()) : undefined
   const shadow = web ? new Float32Array(12 * 16) : undefined
   if (web && shadow)
@@ -79,8 +84,27 @@ function* batch(
   function cast({ p }: Passing) {
     if (shadow && casts < 12) seat(shadow,16*casts++,p)
   }
+  function park(car:Standing,patch:ReturnType<typeof rollingContact>){
+    const {x,y,z,c,s,number,range}=car
+    const k=count++
+    place(matrix,k*16,x,y,z,c,s)
+    patch.place(matrix,k*16,gauge,0,range)
+    const i=k*4
+    phase[i]=phase[i+1]=0
+    demand[i]=track
+    demand[i+1]=0
+    // Traffic signal is signed and at most one. Three opens the parked
+    // lighting circuit without spending an extra per-instance attribute.
+    demand[i+2]=3
+    demand[i+3]=roadDemand(lot,number,0)
+    standing++
+  }
+  function shade({x,y,z,c,s}:Standing){
+    if(shadow&&casts<12)place(shadow,16*casts++,x,y,z,c,s)
+  }
   function commit() {
     mesh.isVisible = count > 0
+    mesh.metadata.parked = standing
     mesh.thinInstanceCount = count
     if (count) {
       mesh.thinInstanceBufferUpdated('matrix')
@@ -90,10 +114,11 @@ function* batch(
   }
   return {
     submit,
+    park,shade,
     cast,
     commit,
     begin() {
-      count = casts = 0
+      count = casts = standing = 0
     },
     dispose() {
       mesh.dispose(false, false)
@@ -119,6 +144,7 @@ export function* carriageways(
   garage.parent = root
   garage.setEnabled(false)
   const contact = rollingContact(root, 'Urban')
+  const parking = rollingContact(root, 'Forecourt')
   function* prepare(id: number, lod: number) {
     return yield* batch(garage, root, theme, hardware, id, lod, contact)
   }
@@ -139,7 +165,7 @@ export function* carriageways(
   }
   let pending: ReturnType<typeof commission> | undefined
   return {
-    update(time: number, eye: Eye, express?: readonly Passing[]) {
+    update(time: number, eye: Eye, express?: readonly Passing[],standing?:readonly Standing[]) {
       // A direct next() disallows worker tickets. Let the normal scheduler
       // issue or collect a ticket, at most one slice per frame. If workers
       // are unavailable, the occlusion fallback still yields each stage.
@@ -181,14 +207,38 @@ export function* carriageways(
           far++
         }
       }
+      if(standing){
+        let curb=0,apron=0,edge=0
+        for(const car of standing){
+          if(car.range>=195**2)break
+          const [distant,street,detail]=models[car.id]
+          if(car.range<63**2&&!detail&&!pending){
+            loading=car.id
+            pending=commission()
+          }
+          if(car.range<148**2)distant.shade(car)
+          if(car.range<31**2&&detail&&curb<reserved[2]){
+            detail.park(car,parking)
+            curb++
+          }else if(car.range<87**2&&apron<reserved[1]){
+            street.park(car,parking)
+            apron++
+          }else if(edge<reserved[0]){
+            distant.park(car,parking)
+            edge++
+          }
+        }
+      }
       for (const list of models) for (const part of list) part.commit()
       contact.commit()
+      parking.commit()
       glow?.update(visible)
     },
     dispose() {
       pending = undefined
       garage.dispose(false, false)
       contact.dispose()
+      parking.dispose()
       glow?.dispose()
       posts.dispose()
       for (const list of models) for (const part of list) part.dispose()

@@ -11,6 +11,8 @@ import { stay } from '../interline/stay'
 import { apron } from './interlockArt'
 import { roadside, towers, type Expressway } from './arterial'
 import type { Stock, supplies } from './regional'
+import { portEV } from '../garages/portPlan'
+import { portStation } from '../garages/portStation'
 
 type Site={
   x:number, y:number, z:number, dx:number, dz:number, at:number,
@@ -28,13 +30,19 @@ export function junctions(path:Expressway,theme:PortTheme,streets:Streets,stock:
     sites.push({x,y,z,dx,dz,at:0,bottom:-18,top:20,radius:106,part})
   }
   for(const [i,line] of path.roads.entries()){
+    const ev=portEV(line)
+    if(ev){
+      const {x,y,z,dx,dz}=ev
+      const part=stock('A1 port charging',(g,l)=>portStation(g,theme,l))
+      sites.push({x,y,z,dx,dz,at:0,bottom:-14,top:16,radius:40,part})
+    }
     for(const {x,y,z,control:kind} of approachPlan(line).checks){
       const part=stock('A1 '+kind,(g,l)=>control(g,theme,l,kind))
       sites.push({x,y,z,dx:line.dx,dz:line.dz,at:0,bottom:-10,top:25,radius:33,part})
     }
-    for(const {x,y,z,route,approach} of roadside(line)){
-      const name=approach?'approach':route?'route':'mast'
-      const part=stock('A1 street lantern '+name,(g,l)=>motorpost(g,theme,l,route,approach))
+    for(const {x,y,z,route,approach,opening} of roadside(line)){
+      const name=opening?'approach/gate':approach?'approach':route?'route':'mast'
+      const part=stock('A1 street lantern '+name,(g,l)=>motorpost(g,theme,l,route,approach,opening))
       sites.push({x,y,z,dx:line.dx,dz:line.dz,at:0,bottom:1,top:approach?4:22,radius:17,part,lamp:true})
     }
     for(const [j,tower] of towers(line).entries()){

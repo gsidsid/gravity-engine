@@ -1,3 +1,4 @@
+import { thresholdsAt } from '../../citykit/access/thresholds'
 import { apronJoints, kerb } from '../../citykit/kerbs/kerb'
 import { octagon } from '../../frontage/inlay'
 import { Lines as Inlay } from './lines'
@@ -22,7 +23,8 @@ function foundations(d: Inlay, p: Paint, lots: Footprint[], tint: number) {
 function thresholds(d: Inlay, p: Paint, lots: Footprint[], street: number, cross: number, use: number) {
   const industrial = use === 3
   const width = industrial ? 4.61 : 3.16
-  for (const { x, z, u, v } of lots) {
+  for (const { x, z, u, v, paths } of lots) {
+    if (paths) continue
     const sill = z - v,
       flank = x - u
     // Serve the inward-facing bank first. Never send a path through a
@@ -222,7 +224,8 @@ function court(
     )
     mouth(d, p, u, 1)
   }
-  kerb(g, d, p, dx, dz, u, link, phase)
+  const openings = thresholdsAt(d, p, lots, dx, dz)
+  kerb(g, d, p, dx, dz, u, link, phase, openings)
   lay(g, d, dx, dz, leases, u, v, link === 2, theme === 'ice', theme === 'badlands')
 }
 

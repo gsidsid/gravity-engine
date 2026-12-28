@@ -1,3 +1,4 @@
+import { manometer, pouches } from './dispensary'
 import { metal, formedTube } from '../../port/metalwork'
 import type { Axes } from '../../vessel/geometry'
 import { edge, pair, seal, soot, zinc, linen } from '../tenants/workbench'
@@ -39,8 +40,8 @@ function kettle(b:Bay,u:number,s:number){
   box(s<0?warm:mint,u+.097*s,y+.205,.25,.097,.027,.009)
   t.pipe(zinc,at(u-.081*s,y+.196,.222),at(u-.081*s,y+.196,.252),.083,n)
   t.pipe(linen,at(u-.081*s,y+.196,.245),at(u-.081*s,y+.196,.259),.063,n)
+  if(lod)manometer(b,u,y,s)
   if(fine){
-    t.beam(soot,at(u-.081*s,y+.196,.262),at(u-.052*s,y+.234,.262),.007,.011)
     b.wear(u,y+.492,.231,.332,.031,6,s*.43)
   }
   box(stove,u,y-.114,.108,.311,.167,.205)
@@ -106,12 +107,7 @@ export function handoffShelf(b:Bay){
     }else{
       box(soot,x,y,.115,w-.112,.487,.089)
       box(warm,x,y+.212,.165,w-.23,.029,.022)
-      for(const s of pair){
-        const u=x+s*.15
-        box(jacket,u,y-.099,.172,.251,.286,.12)
-        box(brass,u,y+.039,.181,.256,.068,.124)
-        box(stove,u,y-.068,.22,.174,.051,.038)
-      }
+      pouches(b,x,y)
     }
     if(lod)for(const s of pair){
       const a=x+s*(w*.5-.064)

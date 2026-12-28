@@ -1,6 +1,8 @@
 import { type Trace, roll } from '../mobility/abrasion/places'
 import { mill } from '../mobility/abrasion/pressing'
 import { metal } from '../../port/metalwork'
+import { outside } from '../garages/portShoulder'
+import type { GateCut } from '../garages/portPlan'
 import { ash, boot, ochre, rim, steel, tie, type Drawing } from './section'
 
 const enamel=metal.enamel(0xbdc1b7),black=metal.elastic(0x22292c)
@@ -11,7 +13,7 @@ const foundry=metal.amber(0xbd672c)
 
 // Cross sections in the same open-ended metre frame as road.ts. The
 // rolled edges have real shadow returns. No cap faces at a chord joint.
-export function crashRail(d:Drawing,wall:number,height:number,narrow:boolean,event?:Trace){
+export function crashRail(d:Drawing,wall:number,height:number,narrow:boolean,event?:Trace,gap?:GateCut){
   const {side:s,run:sheet,mid,fine,cold,dry,p,t,cheek}=d
   const z=wall-.583,h=narrow?2.095:cold?2.379:dry?2.227:2.351
   const n=narrow?8:cold?12:dry?8:10,k=64/n
@@ -44,6 +46,7 @@ export function crashRail(d:Drawing,wall:number,height:number,narrow:boolean,eve
 
   for(let i=0;i<n;i++){
     const x=(i+.5)*k-32
+    if(gap&&!outside(gap,x,.332))continue
     const v=(z+(dry||narrow?.136:.041))*s
     t.box(dry?p.frame:p.rib,[x,(height+h)*.5-.038,v],[.252,h-height+.116,.275],fine?.029:0)
     if(!mid)continue
@@ -66,12 +69,13 @@ export function crashRail(d:Drawing,wall:number,height:number,narrow:boolean,eve
   const q=wall+.051
   for(let j=0;j<4;j++){
     const x=j*16-24
-    if(dry||narrow){
+    const cassette=!gap||outside(gap,x,7.06)
+    if(cassette&&(dry||narrow)){
       cheek(j===1?p.rib:p.frame,[x,height*.51,q*s],[13.73,height*.688,.226],.187)
       t.box(tie,[x,height*.49,(q+.143)*s],[10.728,.386,.166])
       if(fine)for(const v of [-2,-1,0,1,2])t.box(v===1?foundry:steel,
         [x+v*1.986,height*.514,(q+.223)*s],[1.753,.172,.086])
-    }else{
+    }else if(cassette){
       cheek(cold?enamel:chalk,[x,height*.407,q*s],[14.083,height*.833,.206],.263)
       t.box(cold?tie:steel,[x,height*.46,(q+.118)*s],[12.332,.233,.119])
       if(fine)for(const v of [-1,1]){

@@ -76,6 +76,15 @@ export const finish = String.raw`
       float seal=1.-smoothstep(.007,.015+pixel,seam);
       if(roadPane){
         ${roadGlass}
+        #ifdef MOTOR_TRACTION
+          // A locked cab returns the sky and seats with the instrument
+          // panel and ceiling switched off. Retain the glass coverage.
+          if(motorLights.x>2.5&&motorLights.y<0.){
+            float stopped=mix(.23,.91,clamp(bandLight+.64*skyMask,0.,1.));
+            glazing*=stopped;
+            roadWindow.rgb*=stopped;
+          }
+        #endif
       }else if(railCoach||railCab){
         ${expressView}
       }else if(apronLens){
@@ -138,6 +147,13 @@ export const finish = String.raw`
       float strip=.74+.24*(.5-.5*cos(6.283*q.y));
       color.rgb=mix(color.rgb*.31+.018,lamp*strip*mix(1.,pulse,pilot),
         (.827+.16*sector)*(.76+.24*buff));
+      #ifdef MOTOR_TRACTION
+        if(motorLights.x>2.5&&motorLights.y<0.){
+          vec3 housing=mix(vec3(.162,.105,.036),vec3(.12,.146,.16),blue);
+          housing=mix(housing,vec3(.244,.035,.019),rear);
+          color.rgb=housing*(.27+.72*bandLight+.28*sector)+vec3(.127*reflection);
+        }
+      #endif
     }
   }
 #endif

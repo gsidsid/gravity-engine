@@ -1,3 +1,4 @@
+import { agency } from '../merchants/agency'
 import { formedTube, metal } from '../../port/metalwork'
 import { X,Y,Z } from '../../vessel/geometry'
 import { cartOutline, weirOutline, wharfOutline } from './servicesMid.ts'
@@ -75,7 +76,7 @@ const steelBand=metal.satin(0x717a70)
 // Wet-weather parcel room. Ten cassettes share the right jamb and
 // the left side opens over a protected shelf with a barcode reader.
 export function wharf(a:Shop) {
-  const {t,fine,box,cover,label,pull,bolt}=a
+  const {t,fine,box,cover,pull,bolt}=a
   box(shoe,0,.074,-.077,3.142,.148,1.481)
   box(bottle,-.821,.661,-.172,1.314,1.081,1.054)
   box(iron,.656,1.119,-.055,1.721,1.974,1.231)
@@ -85,7 +86,7 @@ export function wharf(a:Shop) {
   box(paper,0,2.115,.031,3.146,.22,1.459)
   box(pine,0,2.281,.007,3.322,.154,1.664)
   box(bottle,-.648,2.14,.762,1.781,.238,.091)
-  label('PARCELS',-.849,2.137,.8075,.772,.133)
+  agency(a)
   box(brick,-.847,.642,.37,1.091,.757,.077)
   const cols=2,rows=5
   for(let k=0;k<cols;k++)for(let j=0;j<rows;j++){

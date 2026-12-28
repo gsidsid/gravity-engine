@@ -1,11 +1,12 @@
 import { metal } from '../../port/metalwork'
+import { binNumber } from './dropAccess'
 import { type Drop,iron,boot,lead,steel,peg,cord,nickel,live,amber,off,pair } from './dropGear'
 
 const slate=metal.enamel(0x173337),terracotta=metal.grit(0x86442e),silt=metal.grit(0xa8986c)
 
 // Each wing is independently replaceable. Letter and parcel doors use
 // separate jambs, gaskets, hinge pins and electrically interlocked dogs.
-function hatch(d:Drop,x:number,y:number,w:number,h:number,type:number){
+function hatch(d:Drop,x:number,y:number,w:number,h:number,type:number,id:number){
   const {box,mid,fine,knob,pin,trim,casework,field,dry,frost,hinge}=d
   const hand=x<0?-1:1
   const z=type===2?.392:type===1?.418:.37
@@ -20,6 +21,7 @@ function hatch(d:Drop,x:number,y:number,w:number,h:number,type:number){
   box(steel,edge,y+.069,z+.023,.073,.038,.042)
   box(type===1?amber:type===2?off:live,edge,y-.079,z+.014,.046,.015,.018)
   if(!mid)return
+  binNumber(d,id,x,y,z,w,h,type)
   for(const s of pair){
     hinge(post,y+s*(h*.5-.113),z-.007,.088,.016)
     pin(edge,y+s*(h*.5-.082),z+.0135,.008)
@@ -125,27 +127,27 @@ export function wings(d:Drop){
   wing(d,-1)
   wing(d,1)
   mail(d)
-  hatch(d,-.94,frost?.671:dry?.618:.591,.726,frost?.478:dry?.58:.651,1)
+  hatch(d,-.94,frost?.671:dry?.618:.591,.726,frost?.478:dry?.58:.651,1,frost?2:1)
   if(dry){
     // The left cap overhangs the smaller letter bank. The east side
     // receives a strapped medium parcel, then two shallow satchels.
-    hatch(d,.929,.629,.743,.647,1)
-    hatch(d,.942,1.157,.725,.333,0)
-    hatch(d,.936,1.535,.731,.351,2)
+    hatch(d,.929,.629,.743,.647,1,4)
+    hatch(d,.942,1.157,.725,.333,0,3)
+    hatch(d,.936,1.535,.731,.351,2,2)
     box(field,-.949,1.502,.221,.718,.081,.281)
   }else if(frost){
-    hatch(d,-.935,1.721,.742,.402,0)
+    hatch(d,-.935,1.721,.742,.402,0,1)
     for(const s of pair){
       const x=.933+s*.18
-      hatch(d,x,.68,.344,.494,s>0?0:1)
-      hatch(d,x,1.191,.343,.466,s>0?2:0)
+      hatch(d,x,.68,.344,.494,s>0?0:1,s>0?7:6)
+      hatch(d,x,1.191,.343,.466,s>0?2:0,s>0?5:4)
     }
-    hatch(d,.935,1.761,.726,.588,1)
+    hatch(d,.935,1.761,.726,.588,1,3)
     for(const s of pair)box(trim,s*.941,1.968-(s>0?1.572:0),.217,.659,.041,.236)
   }else{
     // Tall letter tower beside two full-height individually hinged bins.
-    hatch(d,.933,.64,.732,.742,0)
-    hatch(d,.939,1.358,.737,.644,1)
+    hatch(d,.933,.64,.732,.742,0,3)
+    hatch(d,.939,1.358,.737,.644,1,2)
     box(trim,-.951,1.785,.23,.718,.574,.073)
     box(casework,-.954,1.816,.272,.628,.427,.057)
     box(iron,-.951,1.823,.297,.549,.307,.028)

@@ -1,3 +1,4 @@
+import { agency } from '../merchants/agency'
 import { formedTube, metal } from '../../port/metalwork'
 import { pulperOutline, rectifierOutline, rollerOutline } from './servicesMid.ts'
 import { exchanger, jacket, rollerTrim } from './servicesFrostTrim.ts'
@@ -72,7 +73,7 @@ export function glycol(a:Shop){
 // Cold room with a spring-loaded receiving drawer under a segmented
 // roll shutter. The sorter plugs in from the narrow return on the left.
 export function mailbox(a:Shop){
-  const {t,box,fine,cover,label,bolt,pull}=a
+  const {t,box,fine,cover,bolt,pull}=a
   box(soot,0,.125,-.064,2.106,.25,1.552)
   box(slate,.019,.371,-.049,1.969,.318,1.386)
   box(marine,-.686,1.475,-.026,.581,2.158,1.329)
@@ -86,7 +87,7 @@ export function mailbox(a:Shop){
   box(marine,.309,2.054,.664,1.327,.085,.201)
   box(ivory,-.024,2.577,-.014,2.114,.243,1.572)
   box(zinc,-.027,2.722,-.029,2.014,.113,1.462)
-  label('POST',.136,2.255,.716,.446,.133)
+  agency(a)
   box(safety,-.673,1.994,.637,.492,.161,.049)
   cover(iron,-.659,1.389,.697,.449,.786,.111,.045)
   const n=6

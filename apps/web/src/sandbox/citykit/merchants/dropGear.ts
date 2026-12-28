@@ -3,6 +3,7 @@ import type { Works } from '../../port/kit'
 import { metal,formedTube } from '../../port/metalwork'
 import { type Coating,type V } from '../../vessel/geometry'
 import { postalFinish } from './postal'
+import { bayLatch, bezel } from './dropAccess'
 
 export const iron=metal.carbon(0x2c3539),boot=metal.elastic(0x161819),lead=metal.satin(0x414548)
 export const steel=metal.satin(0x858983),peg=metal.turned(0xb5ad99),lens=metal.glass(0x0e1d27)
@@ -34,8 +35,12 @@ export function drawing(g:Works,theme:PortTheme,lod:0|1|2){
       t.pipe(steel,[x,a-h*.169,z],[x,a+h*.169,z],r,n)
     }
   }
+  // The enamel here is on a rain-exposed casting, lighter than the
+  // letter-board and the indoor branch office stock in the same town.
+  const base=postalFinish(theme)
+  const field=theme==='alpine'?metal.enamel(0x276652):base.field
   return {g,t,theme,lod,fine,mid,n,box,pin,tube,knob,hinge,
-    frost:theme==='ice',dry:theme==='badlands',...postalFinish(theme)}
+    frost:theme==='ice',dry:theme==='badlands',...base,field}
 }
 export type Drop=ReturnType<typeof drawing>
 
@@ -74,6 +79,19 @@ function drum(d:Drop){
   box(field,0,.772,.469,.756,.25,.074,.023)
   box(boot,0,.825,.513,.653,.109,.029)
   box(trim,0,.859,.542,.603,.038,.092,.007)
+  // A deep winter glove needs two independent ridges. The dust shoe
+  // uses a comb of sacrificial strips, the rain shoe a single gutter.
+  if(frost){
+    for(const s of pair)box(casework,s*.162,.853,.578,.227,.044,.043,.006)
+    if(mid)for(let j=0;j<3;j++)for(const s of pair)
+      box(peg,s*(.101+j*.059),.852,.6,.023,.032,.009)
+  }else if(dry){
+    for(let j=0;j<7;j++)
+      box(j===3?boot:lead,(j-3)*.078,.858,.586,.037,.037,.023)
+  }else{
+    box(nickel,0,.841,.565,.614,.023,.053,.004)
+    for(const s of pair)box(steel,.292*s,.847,.573,.038,.053,.041)
+  }
   box(iron,0,.762,.528,.511,.041,.044)
   if(mid){
     box(steel,0,.696,.51,.648,.018,.033)
@@ -119,6 +137,7 @@ function terminal(d:Drop){
   box(lead,-.302,1.419,.521,.182,.131,.032)
   box(lens,-.3,1.422,.54,.121,.068,.028)
   box(amber,-.304,1.471,.538,.087,.01,.015)
+  bezel(d)
   if(!mid)return
   // Barcode target. No character decals or invented sale labels.
   for(const s of pair)for(const v of pair){
@@ -148,7 +167,7 @@ export function core(d:Drop){
   box(iron,0,1.809,.373,1.03,.097,.435)
   box(boot,0,1.785,.541,.851,.047,.102)
   box(ink,0,1.76,.537,.742,.021,.068)
-  g.lamp([0,1.742,.553],ink[0],.48,-.579)
+  g.lamp([0,1.742,.573],ink[0],d.frost?.497:d.dry?.535:.566,-.579)
   // Keyed rear collection cassette with active service latch.
   box(iron,0,1.037,-.423,.983,1.608,.061)
   box(field,0,.851,-.46,.928,1.127,.076,.029)
@@ -167,6 +186,7 @@ export function core(d:Drop){
       pin(-.243,.804+s*.327,-.5255)
     }
   }
+  bayLatch(d)
   box(trim,0,1.603,-.444,.843,.256,.068)
   box(boot,0,1.603,-.473,.769,.186,.039)
   const fins=mid?13:6

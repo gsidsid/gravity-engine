@@ -83,7 +83,7 @@ function outreach(d:Yard,s:-1|1){
 // The last straight has a continuous view of the arrivals blade.
 // Use the concrete median and both outer parapets to support opposed
 // cut-off lenses. All four are readable as one switched prototype.
-function approachBank(d:Yard) {
+function approachBank(d:Yard,opening:boolean) {
   const {box,mid,fine,t,dry,ice}=d
   const bearing=ice?1.924:dry?1.552:1.687
   const skin=ice?d.alum:dry?d.hull:d.service
@@ -106,6 +106,7 @@ function approachBank(d:Yard) {
     }
     // Outer stands carry beyond the check rail. Sleeves meet the steel
     // coping below its high edge, even with ±2.5% road grade.
+    if(opening&&s<0)continue
     const z=s*15.392
     for(const a of hands){
       const x=a*1.064
@@ -138,7 +139,7 @@ function approachBank(d:Yard) {
 /** Use an individual Interurban A1 street lantern mast/N or route/N
  * prototype. The stock daylight switch finds the four downward quads
  * and preserves the lane controls as separate, always-readable facets. */
-export function motorpost(g:Works,theme:PortTheme,lod:number,route:boolean,approach=false){
+export function motorpost(g:Works,theme:PortTheme,lod:number,route:boolean,approach=false,opening=false){
   const d=yard(g,theme,lod)
   const lens=metal.optic(d.ice?0xffdbac:d.dry?0xffe2b6:0xdaf4ed)
   // Keep these four lenses independent of all directional signs. There
@@ -146,9 +147,9 @@ export function motorpost(g:Works,theme:PortTheme,lod:number,route:boolean,appro
   if(approach) {
     for(const s of hands) {
       cartridge(g,lod,0,2.541,s*.501,2.861,.311,.222,lens,d.service)
-      cartridge(g,lod,0,3.217,s*14.491,2.941,.526,.235,lens,d.service)
+      if(!opening||s>0)cartridge(g,lod,0,3.217,s*14.491,2.941,.526,.235,lens,d.service)
     }
-    return approachBank(d)
+    return approachBank(d,opening)
   }
   for(const s of hands)for(const lane of [4.5,9.9])
     cartridge(g,lod,0,route?9.847:16.284,s*lane,route?3.12:3.537,2.158,.704,lens,d.service)

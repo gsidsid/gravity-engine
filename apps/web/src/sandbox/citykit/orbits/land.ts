@@ -209,6 +209,20 @@ export function* districtSteps(city:Capital) {
     }
     if(!site)return
     const ward=site.ward!
+    // The unbuilt strip may be the only way out of an occupied court.
+    // Reserve the centre of its front reveal plus a 3.2 m turning area
+    // beyond the 5 m service radius around the post. The search can move
+    // a bearing down the same span in 475 mm steps before fixing a truss.
+    const east=(x-site.x)*site.c-(z-site.z)*site.s
+    const south=(x-site.x)*site.s+(z-site.z)*site.c
+    for(let j=ward[8];j<ward[8]+ward[9];j++){
+      const [a,b,,v,h,,,turn]=address(city,j)
+      if(h<=0)continue
+      const transverse=turn%2?south-b:east-a
+      if(Math.abs(transverse)>=6.69)continue
+      const front=(turn%2?east-a:south-b)*(turn>=2?-1:1)-v
+      if(front>0&&front<8.2)return
+    }
     for(const p of bin.roofs) {
       // The foundation gallery terminates at the edge of the host
       // block, 18 m below its lower street. Its lift sill and all upper
