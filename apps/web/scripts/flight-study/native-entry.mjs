@@ -3,7 +3,8 @@
 // Optional city --crosswind changes the initial flight heading only.
 // One checkpoint establishes the entry. Every flight tick, camera response and
 // worker delay after that belongs to the game. This is a coast, not a rail.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -18,6 +19,32 @@ import { routeObstacles } from '../flight-paths.mjs'
 import { planRoute } from './route-plan.mjs'
 import { terrainWarm } from './route-page.mjs'
 import { liveEvidence, observePilot, pilotEvidence } from './wall-live.mjs'
+
+// Both live CLIs use these host-side stamps, outside the browser measurements.
+// Older standalone runner copies may lack the paired scorer or a built fixture.
+const sources=['native-entry.mjs','native-rate.mjs','wall-route.mjs','wall-live.mjs','wall-clock.mjs',
+  'suite-live.mjs','suite-identity.mjs','route-page.mjs','route-plan.mjs','route.mjs','route-street.mjs','../flight-paths.mjs']
+export function liveScorerIdentity(){
+  const hash=createHash('sha256')
+  for(const file of sources){
+    const url=new URL(file,import.meta.url)
+    if(!existsSync(url))return null
+    const data=readFileSync(url)
+    hash.update(JSON.stringify([file,data.length])+'\n').update(data)
+  }
+  return hash.digest('hex')
+}
+export async function liveStamp(build,browser){
+  const startedAt=Date.now(),scorerId=liveScorerIdentity()
+  if(!scorerId||!existsSync(join(build,'sandbox.html')))return null
+  const {buildIdentity}=await import('./suite-identity.mjs')
+  return {runId:randomUUID(),browser,startedAt,buildId:buildIdentity(resolve(build)),scorerId}
+}
+export function finishLive(host,log){
+  const {runId,browser,startedAt,buildId,scorerId}=host
+  host.endedAt=Date.now()
+  log.provenance={runId,browser,startedAt,buildId,scorerId,endedAt:host.endedAt}
+}
 
 const queries={forest:'forest&day=7',city:'spaceport'}
 const duration=4000
@@ -339,6 +366,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     !Number.isInteger(warm)||warm<1||!Number.isInteger(timeout)||timeout<=0)
     throw Error('Expected BUILD forest|city NEW_DIRECTORY [--software --width 480]')
   const {preview}=await import('vite'),{chromium}=await import('playwright')
+  const stamp=restoreOnly?null:await liveStamp(build,v.channel||'chromium')
   mkdirSync(out)
   const save=(name,data)=>writeFileSync(join(out,name+'.json'),JSON.stringify(data))
   const viewport={width,height:Math.round(width*9/16)}
@@ -349,10 +377,12 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     if(v.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
     else if(process.platform==='darwin')args.push('--use-angle=metal')
     browser=await chromium.launch({channel:v.channel||'chromium',args})
-    save('host',{cpu:cpus()[0]?.model,cores:cpus().length,ram:totalmem(),platform:process.platform,
-      version:browser.version(),args,build,site,viewport,options:v,warm,duration:restoreOnly?0:duration})
+    const host={...stamp,cpu:cpus()[0]?.model,cores:cpus().length,ram:totalmem(),platform:process.platform,
+      version:browser.version(),args,build,site,viewport,options:v,warm,duration:restoreOnly?0:duration}
+    save('host',host)
     const page=await browser.newPage({viewport,deviceScaleFactor:1})
     const log=await runEntry(page,'http://127.0.0.1:'+server.httpServer.address().port,site,warm,timeout,restoreOnly,{crosswind:v.crosswind})
+    if(stamp){finishLive(host,log);save('host',host)}
     save(restoreOnly?'restore':'entry',log)
     console.log(site,JSON.stringify({mode:log.mode,crosswindDeg:log.crosswindDeg,gpu:log.gpu,errors:log.errors,restore:log.restore,course:log.course,
       wall:log.wall,observerMs:log.observerMs,plans:log.planSummary}))

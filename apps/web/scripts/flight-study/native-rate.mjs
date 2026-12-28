@@ -19,7 +19,8 @@ export function auditEntry(host,source,side,site){
   const {build,cpu,cores,ram,version,platform,viewport,options,args}=host
   const l=structuredClone(source),{before,route,frames,start,restore,gpu,launch}=l
   const query={forest:'forest&day=7',city:'spaceport'}[site]
-  need(query&&basename(build)===side&&host.site===site&&host.warm===45&&options?.channel==='chrome'&&
+  const channel=options?.channel??'chromium'
+  need(query&&basename(build)===side&&host.site===site&&host.warm===45&&options&&['chrome','chromium'].includes(channel)&&
     !options.software&&args?.includes('--use-angle=metal')&&platform==='darwin'&&host.duration===duration&&
     same([viewport.width,viewport.height],size)&&cpu&&cores>0&&ram>0&&version,'Wrong host or run')
   need(Array.isArray(l.errors)&&!l.errors.length,l.errors?.[0]||'Missing error record')
@@ -59,7 +60,7 @@ export function auditEntry(host,source,side,site){
     focus:before.focus,eye:before.eye,fov:before.fov}
   const correction=entryHeading(host,l)
   if(site==='city')Object.assign(launchKey,{crosswindDeg:correction,velocity:before.velocity})
-  const device={cpu,cores,ram,version,platform,gpu,viewport}
+  const device={cpu,cores,ram,version,platform,gpu,viewport,channel}
   return {launchKey,device,summary:{fps:wall.updatesPerSecond,advancing:progress.length/4,pace:wall.simPerRealSecond,
     metres:course.alongM,wait:wall.pilot.roundTripMs.p50,slowest:Math.max(...progress,start+duration-last),
     p95:gaps.sort((a,b)=>a-b)[Math.ceil(.95*gaps.length)-1],missed:wall.deadline30.missed,
@@ -100,7 +101,7 @@ export function report(root,out,ids){
     lines.push('## '+name+' · '+result,'')
     if(rows.some(r=>r.launchKey?.crosswindDeg))
       lines.push('City crosswind entries start with the flight heading +2° from the surveyed line. The camera still faces along the original ±10 m corridor. Original and corrected launches cannot form a matched group.','')
-    if(d)lines.push([d.cpu,d.cores+' logical CPUs',(d.ram/2**30).toFixed(1)+' GiB','Chrome '+d.version,d.gpu,'1280 × 720'].join(' · '),'')
+    if(d)lines.push([d.cpu,d.cores+' logical CPUs',(d.ram/2**30).toFixed(1)+' GiB',d.channel+' '+d.version,d.gpu,'1280 × 720'].join(' · '),'')
     lines.push('| Launch | FPS | New states/s | Sim s/s | m covered | Pilot p50 ms | Longest wait for motion ms | Frame p95 ms | Missed / 120 | Pending | Wheel out / back ms |',
       '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
     for(const {key,summary:r} of rows){

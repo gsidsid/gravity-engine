@@ -7,7 +7,7 @@ import {programme} from './suite-plan.mjs'
 import {scorerIdentity} from './suite-identity.mjs'
 import {intervals} from './suite-score.mjs'
 import {suiteReport} from './suite-report.mjs'
-import {pairPlans,pairFrames,qualification,suiteQualify,tailVeto,workloadGaps} from './suite-qualify.mjs'
+import {pairPlans,pairFrames,qualification,suiteQualify,tailVeto,workloadGaps,detailSpikes} from './suite-qualify.mjs'
 
 const scorerId=scorerIdentity()
 function plan(film=0,rounds=1){
@@ -87,6 +87,32 @@ test('same-build workload reports sustained gaps without reacting to isolated or
   assert.deepEqual(workloadGaps([{activeMeshes:60}],[{activeMeshes:60}]),[])
 })
 
+test('severe detail divergence at either endpoint warrants review even with matching streaming duty',()=>{
+  const timed=Array.from({length:65},()=>({active:true,low:true,tiles:{metres:2,stale:true},branches:500,cards:180000}))
+  const film=structuredClone(timed)
+  timed[0].branches=50
+  film[64].cards=90000
+  film[64].tiles.metres=8
+  assert.deepEqual(workloadGaps(timed,film),[])
+  const spikes=detailSpikes(timed,film)
+  assert.deepEqual(spikes.map(g=>[g.field,g.first,g.affected]),[['cards',64,1],['branches',0,1],['tiles.metres',64,1]])
+  assert.deepEqual(spikes[1].peak,{i:0,timed:50,film:500,delta:450})
+  assert.deepEqual(detailSpikes(film,timed)[2].peak,{i:64,timed:8,film:2,delta:6})
+})
+
+test('ignore tiny populations, dormant globe telemetry, one tile level and submission counts',()=>{
+  const a={active:true,low:true,tiles:{metres:2},branches:63,cards:8191,calls:50,activeMeshes:100}
+  const b={...a,tiles:{metres:4},branches:0,cards:0,calls:1,activeMeshes:1}
+  assert.deepEqual(detailSpikes([a],[b]),[])
+  const globe={...a,low:false,branches:900,tiles:{metres:32}}
+  assert.deepEqual(detailSpikes([globe],[{...b,low:false}]),[])
+  assert.deepEqual(detailSpikes([{}],[{}]),[])
+  assert.deepEqual(workloadGaps([{branches:500}],[{}]),[])
+  const [gap]=detailSpikes([{branches:500}],[{}])
+  assert.equal(gap.affected,0)
+  assert.deepEqual(gap.missing,{i:0,timed:500,film:null})
+})
+
 const save=(dir,k,x)=>writeFileSync(join(dir,k+'.json'),JSON.stringify(x))
 async function data(t,step,rounds=1){
   const sharp=(await import('sharp')).default
@@ -101,12 +127,13 @@ async function data(t,step,rounds=1){
     save(root,'manifest',m)
     for(const e of m.entries){
       const dir=join(root,e.key),build=e.arm==='A'?m.build:m.trial
+      const started=10000*(e.round*4+e.index)+(n?40000*rounds:0)
       mkdirSync(dir)
       save(dir,'host',{build,buildId:e.arm==='A'?'a'.repeat(64):'b'.repeat(64),scorerId,runId:m.runId,
         options:m.opts[0],cpu:'fixture',platform:'fixture',cpus:4,ram:1024,browser:'fixture',
-        started:10000*(e.round*4+e.index),headed:true,software:false})
+        started,headed:true,software:false})
       save(dir,'run',{launch:{mission:'raise',sun:[1,0,0],time:0,ms:120,output:[320,180]},device:{renderer:'test',threads:4},
-        firstDraw:30,ready:120,files:['space-native-0-0'],done:true,completed:1,issues:[],errors:[],paths:{},end:10000*(e.round*4+e.index)+9000})
+        firstDraw:30,ready:120,files:['space-native-0-0'],done:true,completed:1,issues:[],errors:[],paths:{},end:started+9000})
       const scene=cell(e.arm==='A'?40:30,n)
       save(dir,'space-native-0-0',scene)
       for(const f of scene.frames)if(f.image)writeFileSync(join(dir,f.image),png)
@@ -114,6 +141,37 @@ async function data(t,step,rounds=1){
   }
   return {time:join(base,'time'),photos:join(base,'photos')}
 }
+
+test('first film launch must not overlap the last timing launch even across different keys',async t=>{
+  const {time,photos}=await data(t,1)
+  const dir=join(photos,'raise-0-0-A'),host=JSON.parse(readFileSync(join(dir,'host.json')))
+  save(dir,'host',{...host,started:39000})
+  assert.equal((await suiteQualify(time,photos)).rows[0].status,'needs-repeat')
+  save(dir,'host',{...host,started:38999})
+  assert.equal(suiteReport(photos).rows[0].status,'diagnostic')
+  const row=(await suiteQualify(time,photos)).rows[0]
+  assert.equal(row.status,'invalid')
+  assert.ok(row.issues.some(s=>s.includes('Overlapping timing raise-0-3-A and film raise-0-0-A')))
+})
+
+test('same-build detail divergence holds a clear image for review without comparing counters across builds',async t=>{
+  const {time,photos}=await data(t,1)
+  const file='space-native-0-0'
+  for(const e of plan().entries)for(const root of [time,photos]){
+    const dir=join(root,e.key),cell=JSON.parse(readFileSync(join(dir,file+'.json')))
+    for(const f of cell.frames)f.branches=e.arm==='A'?500:100
+    save(dir,file,cell)
+  }
+  assert.equal((await suiteQualify(time,photos)).rows[0].status,'needs-repeat')
+  const dir=join(time,'raise-0-1-B'),run=JSON.parse(readFileSync(join(dir,file+'.json')))
+  run.frames[3].branches=10
+  save(dir,file,run)
+  const row=(await suiteQualify(time,photos)).rows[0]
+  assert.deepEqual(row.visual,['clear'])
+  assert.equal(row.status,'review')
+  assert.ok(row.warnings.some(s=>s.includes('branches differ by at least 50%')))
+  assert.equal(row.workload[1].spikes[0].peak.i,3)
+})
 
 test('one pass screens, a null control cannot support a timing claim, altered campaigns fail',async t=>{
   const {time,photos}=await data(t,1)

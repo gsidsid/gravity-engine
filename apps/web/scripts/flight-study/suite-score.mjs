@@ -139,6 +139,9 @@ export function scoreCell(o,c,cell,run) {
   return {id:c.id,pass:c.pass,errors,notes,examples,eligible:ok,warm:cell.warm?.ms,work,costs,
     // The opening submission is the clock anchor, not a timed interval.
     recovery:timing?recovery(frames):undefined,camera:cell.camera,
+    // Preserve the actual lens and command interval at each step. A
+    // transition can stall at a single zoom and still average under 33 ms.
+    profile:costs&&!errors.length?frames.slice(1).map(f=>[f.level,f.range,f.fov,f.dt,f.cpu,f.calls]):undefined,
     firstReady:cell.warm?.firstReadyMs,warmWorst:cell.warm?.slowestMs,
     meanCalls:mean(frames.slice(1).map(f=>f.calls)),meanCpuMs:timing?mean(frames.slice(1).map(f=>f.cpu)):undefined}
 }

@@ -135,6 +135,44 @@ test('matrix selection, worst intervals, filters and details run offline',()=>{
   assert.match(p.detail.innerHTML,/Streaming × 11 from pose 0/)
 })
 
+test('a verified campaign opens across all worlds and remaps launch references without averaging hosts',()=>{
+  const a=sample(),b=sample(2,'ABBA','forest')
+  for(const l of b.launches)l.identity[4]=3
+  const c=b.rows[0]
+  for(const k of c.blocks){
+    k.profile=[[2,56,.82,17,8,171],[2.6,960,.82,65,62,312]]
+    k.costs={...k.costs,n:2,ms:41,max:65,p95:65}
+  }
+  const p=page(boardHTML([a,b],{together:true}))
+  assert.match(p.matrix.innerHTML,/Forest/)
+  assert.match(p.matrix.innerHTML,/Dustport/)
+  assert.match(p.count.textContent,/2 of 2/)
+  assert.match(p.targets.innerHTML,/0 at 30 Hz/)
+  p.open(1)
+  assert.match(p.detail.innerHTML,/A · 5/)
+  assert.match(p.detail.innerHTML,/H2/)
+  assert.match(p.detail.innerHTML,/level 2.600 · 960.0 m/)
+  assert.match(p.detail.innerHTML,/312 calls/)
+  assert.match(p.detail.innerHTML,/Pose 1 · level 2.000/)
+  p.jobs.value='1';p.jobs.onchange()
+  assert.doesNotMatch(p.matrix.innerHTML,/Forest/)
+  p.jobs.value='2';p.jobs.onchange()
+  p.open(0)
+  assert.match(p.detail.innerHTML,/A · 1/)
+  assert.doesNotMatch(p.detail.innerHTML,/A · 5/)
+})
+
+test('bounds per-pose series to finite recorded values and hides timings on mismatched profiles',()=>{
+  const s=sample(),[a,b]=s.rows[0].blocks
+  a.profile=Array.from({length:64},()=>[2,56,.82,40,12,350])
+  b.profile=[[2,56,'</title><script>do-not-write',40,12,350]]
+  const html=boardHTML([s])
+  assert.doesNotMatch(html,/do-not-write/)
+  const p=page(html)
+  p.open(0)
+  assert.doesNotMatch(p.detail.innerHTML,/Frame time through/)
+})
+
 test('same-build signals stay diagnostic even when an old screen labeled them faster',()=>{
   const score=sample(),row=score.rows[0]
   for(const launch of score.launches)launch.buildId='a'.repeat(64)

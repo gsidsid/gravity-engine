@@ -93,6 +93,29 @@ function pairRuns(timingRoot,filmRoot,timing,film,ids){
   return problems
 }
 
+// Each recording is already checked for serial execution. Check the actual
+// launch windows across recordings too, including different rounds and sites.
+// Back-to-back or interleaved but disjoint launches are fine.
+function checkOverlap(timed,film,problems){
+  const windows=records=>records.filter(r=>{
+    if(Number.isFinite(r.started)&&Number.isFinite(r.end)&&r.end>r.started)return true
+    problems.get(r.site).push('Invalid launch window '+r.key)
+    return false
+  }).sort((a,b)=>a.started-b.started)
+  const photos=windows(film)
+  let j=0
+  for(const a of windows(timed)){
+    while(j<photos.length&&photos[j].end<=a.started)j++
+    for(let k=j;k<photos.length&&photos[k].started<a.end;k++){
+      const b=photos[k]
+      if(b.end<=a.started)continue
+      const message='Overlapping timing '+a.key+' and film '+b.key+' launches'
+      problems.get(a.site).push(message)
+      if(b.site!==a.site)problems.get(b.site).push(message)
+    }
+  }
+}
+
 // Veto rather than explain away an isolated new hitch. A hot average and a
 // good p95 can both coexist with a half-second pause in a 64-interval run.
 export function tailVeto(blocks){
@@ -130,16 +153,52 @@ export function workloadGaps(timed,photos){
   for(const [field,floor] of [['activeMeshes',12],['cards',8192],['branches',64]]){
     let first,peak,affected=0
     for(let i=0;i<timed.length;i++){
+      if(field!=='activeMeshes'&&(dormant(timed[i])||dormant(photos[i])))continue
       const a=timed[i][field],b=photos[i][field]
-      const high=Math.max(a??0,b??0),delta=Math.abs((a??0)-(b??0))
+      if(!Number.isFinite(a)||!Number.isFinite(b))continue
+      const high=Math.max(a,b),delta=Math.abs(a-b)
       if(delta<floor||delta<.25*high)continue
       first??=i
       affected++
-      if(!peak||delta>peak.delta)peak={i,timed:a??null,film:b??null,delta}
+      if(!peak||delta>peak.delta)peak={i,timed:a,film:b,delta}
     }
     if(affected>=Math.ceil(timed.length*.2))gaps.push({field,first,affected,peak,floor})
   }
   return gaps
+}
+
+const dormant=f=>f.low===false||f.active===false
+
+// Large, short-lived detail losses can recover in the time spent reading
+// back a single picture. These counters signal a mismatch in the workload,
+// never a pixel verdict. Do not equate fewer calls or meshes with less detail.
+export function detailSpikes(timed,photos){
+  const spikes=[]
+  for(const [field,floor] of [['cards',8192],['branches',64],['tiles.metres',0]]){
+    const spacing=field==='tiles.metres'
+    const value=f=>spacing?f.tiles?.metres:f[field]
+    const valid=x=>Number.isFinite(x)&&(spacing?x>0:x>=0)
+    let first,peak,affected=0,missing
+    for(const [i,t] of timed.entries()){
+      const p=photos[i]
+      // The globe can retain dormant local counters from a previous view.
+      if(dormant(t)||dormant(p))continue
+      if(spacing&&!(t.low&&p.low&&t.active&&p.active))continue
+      const a=value(t),b=value(p)
+      if(!valid(a)||!valid(b)){
+        // Optional vegetation instrumentation may be absent on both sides.
+        if(spacing||valid(a)!==valid(b))missing??={i,timed:a??null,film:b??null}
+        continue
+      }
+      const high=Math.max(a,b),delta=Math.abs(a-b)
+      if(delta<floor||delta<high*(spacing ? .75 : .5))continue
+      first??=i
+      affected++
+      if(!peak||delta>peak.delta)peak={i,timed:a,film:b,delta}
+    }
+    if(affected||missing)spikes.push({field,first,affected,peak,missing})
+  }
+  return spikes
 }
 
 function inspectCell(timingRoot,filmRoot,o,film,entries,c,time,diagnostic,shots,problems,ids){
@@ -157,8 +216,16 @@ function inspectCell(timingRoot,filmRoot,o,film,entries,c,time,diagnostic,shots,
       pairFrames(t,p,o.steps)
       const stale=cell=>cell.frames.filter(f=>f.tiles?.stale).length
       const gaps=workloadGaps(t.frames,p.frames)
-      for(const {field} of gaps)warn.add('Same-build '+field+' differs by at least 25% on 20% or more poses')
-      workload.push({key,arm,timedStreaming:stale(t),filmStreaming:stale(p),warmTiming:t.warm.frames,warmFilm:p.warm.frames,gaps})
+      if(t.frames.some((f,i)=>Number.isFinite(f.activeMeshes)!==Number.isFinite(p.frames[i].activeMeshes)))
+        warn.add('Incomplete same-build mesh counts')
+      for(const {field} of gaps)warn.add('Same-build counts for '+field+' differ by at least 25% on 20% or more poses')
+      const spikes=detailSpikes(t.frames,p.frames)
+      for(const {field,affected,missing} of spikes){
+        if(missing)warn.add('Incomplete same-build '+field+' evidence')
+        if(affected)warn.add(field==='tiles.metres'?'Same-build terrain spacing under the camera differs by at least 4× on a pose':
+          'Same-build counts for '+field+' differ by at least 50% on a pose')
+      }
+      workload.push({key,arm,timedStreaming:stale(t),filmStreaming:stale(p),warmTiming:t.warm.frames,warmFilm:p.warm.frames,gaps,spikes})
     }catch(e){issues.push(key+' '+e.message)}
   }
   if(time.blocks.some(b=>!b.eligible)||diagnostic.blocks.some(b=>!b.eligible))
@@ -211,6 +278,7 @@ function markdown(report){
     [...r.issues,...r.warnings,...r.tails].join(', ').replaceAll('\n',' ').slice(0,800))
   lines.push('','## Coverage limits','',
     'An image quartet compares two baseline and two trial captures. Sampled-only rows skipped intermediate frames. A changed image can reflect streaming or noise, so inspect the saved crops. A review is unresolved. A new severe hitch vetoes a timing win.',
+    'Same-build detail warnings compare timing with film at matching poses. A single gap of at least half the larger count and 64 branches or 8,192 cards, or a fourfold terrain spacing change, calls for review. These counters alone cannot establish a visual change.',
     'These recordings drive the camera and scenery at fixed simulation steps. They do not establish display cadence, real pilot responsiveness or equivalence at untested poses.')
   return lines.join('\n')+'\n'
 }
@@ -265,6 +333,7 @@ export async function suiteQualify(timingRoot,filmRoot,{inspect=false,out=join(t
       // Regenerate from source PNGs. Any older visual verdict alongside
       // the recordings has no vote in the joint decision.
       const timings=suiteReport(timingRoot),diagnostics=suiteReport(filmRoot)
+      checkOverlap(timings.launches,diagnostics.launches,problems)
       const photos=await suiteFilm(filmRoot,{out:join(out,'film')})
       for(const [k,o] of a.opts.entries()){
         const entries=a.entries.filter(e=>e.site===o.site)

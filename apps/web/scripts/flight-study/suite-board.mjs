@@ -36,7 +36,14 @@ function timing(c){
 const valid = t => t?.fps>0 && t.ms>0 && t.p95>0 && t.worst>=t.p95 && t.late30!==null && t.late30<=1
 function block(b,launch){
   const c=b.costs, r=b.recovery
+  const profile=Array.isArray(b.profile)&&b.profile.length>0&&b.profile.length===c?.n&&b.profile.length<=160&&
+    b.profile.every(v=>Array.isArray(v)&&v.length===6&&v.every(x=>num(x)!==null&&x<1e10)&&
+      v[0]>=.99&&v[0]<=4.65&&v[1]>0&&v[2]>0&&v[2]<Math.PI&&v[3]>0&&v[4]<=v[3]+.1&&integer(v[5])>0)&&
+    Math.abs(Math.max(...b.profile.map(v=>v[3]))-c.max)<.001&&
+    Math.abs(b.profile.reduce((a,v)=>a+v[3],0)/c.n-c.ms)<.001?
+    b.profile.map(v=>v.map(x=>+x.toFixed(4))):null
   return {arm:member(b.arm,['A','B'],'?'),run:launch?.run??null,eligible:b.eligible===true,errors:issueCount(b.errors),
+    profile,
     ...values(b,'warm meanCalls meanCpuMs'),cost:timing(c),n:integer(c?.n),over:integer(c?.over100),late:integer(c?.at30?.over),
     recovery:r?{...values(r,'frames ms longest first'),stable:typeof r.stable==='boolean'?r.stable:num(r.stable),
       unfinished:bool(r.unfinished)}:null,
@@ -121,7 +128,22 @@ export function boardData(scores){
   })
 }
 
-function show(jobs){
+// A grid verifies content IDs and an identical plan across its lanes.
+// Only combine the display. Each timing, paired result, hardware reference
+// and launch remains local to its original recording.
+export function allCourses(jobs){
+  const hosts=new Map(),launches=[],rows=[]
+  for(const j of jobs){
+    for(const h of j.hosts)hosts.set(h.id,h)
+    const base=launches.length
+    for(const l of j.launches)launches.push({...l,run:base+l.run})
+    for(const r of j.rows)rows.push({...r,i:rows.length,
+      blocks:r.blocks.map(b=>({...b,run:b.run==null?null:base+b.run}))})
+  }
+  return {job:0,launches,rows,hosts:[...hosts.values()]}
+}
+
+function show(jobs,together,combine){
   const $=id=>document.getElementById(id)
   const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
   const number=(n,d=1)=>Number.isFinite(n)?n.toFixed(d):'—'
@@ -142,6 +164,41 @@ function show(jobs){
   const table=(head,rows)=>`<div class="scroll" tabindex="0"><table><thead><tr>${head.map(h=>'<th scope="col">'+h+'</th>').join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`
   const tr=a=>'<tr>'+a.map((x,i)=>i?'<td>'+x+'</td>':'<th scope="row">'+x+'</th>').join('')+'</tr>'
   const stamp=(r)=>'data-open="'+r.i+'"'
+  function pacing(r){
+    const runs=r.blocks.filter(b=>b.profile&&b.eligible)
+    if(!runs.length||['review','invalid','diagnostic'].includes(r.status))return ''
+    const w=760,h=115,top=92
+    const peak=Math.max(50,...runs.map(b=>b.cost.worst))
+    const high=1000/30
+    const point=(v,i,n)=>((i+.5)/n*w).toFixed(1)+','+(top*(1-v)).toFixed(1)
+    const series=(a,fn)=>a.map((v,i)=>point(fn(v),i,a.length)).join(' ')
+    const lines=[30,60].map(fps=>{
+      const y=top*(1-1000/fps/peak)
+      return '<path stroke="#647789" stroke-dasharray="3 4" d="M0 '+y+' H'+w+'"/>'
+    }).join('')
+    const first=runs[0].profile,levels=first.map(v=>v[0])
+    const lo=Math.min(...levels),hi=Math.max(...levels)
+    const lens=hi-lo<.001?'Level '+number(lo,3):'Levels '+number(lo,3)+' – '+number(hi,3)
+    let html='<h3>Frame time through the camera move</h3><p>'+lens+'. Each row uses the same 0 to '+number(peak)+' ms scale. The dashed lines mark 30 and 60 Hz. The gold line tracks zoom across poses.</p>'
+    for(const b of runs){
+      const a=b.profile
+      const j=a.findIndex(v=>v[3]===Math.max(...a.map(q=>q[3])))
+      const [level,range,fov,dt,cpu,calls]=a[j]
+      const tone=b.arm==='B'?'#69e7c0':'#99c7ff'
+      const dots=a.map(([l,d,f,ms,c,n],i)=>{
+        const x=(i*w/a.length).toFixed(2)
+        const label='Pose '+(i+1)+' · level '+number(l,3)+' · '+number(d)+' m · '+number(f,3)+' rad · '+number(ms)+' ms · CPU '+number(c)+' ms · '+n+' calls'
+        return '<rect x="'+x+'" y="0" width="'+(w/a.length+.1)+'" height="'+top+'" fill="transparent"><title>'+label+'</title></rect>'
+      }).join('')
+      const marker=point(dt/peak,j,a.length).split(',')
+      html+='<div class="trace"><b>'+runName(b)+'</b><span>Peak '+number(dt)+' ms at pose '+(j+1)+' · level '+number(level,3)+' · '+number(range)+' m · '+number(fov,3)+' rad · CPU '+number(cpu)+' ms · '+calls+' calls</span></div>'
+      html+='<svg class="profile" viewBox="-3 -5 '+(w+6)+' '+h+'" role="img" aria-label="Frame intervals for '+runName(b)+'">'+lines+
+        '<polyline fill="none" stroke="#ffc77b" stroke-opacity=".65" points="'+series(a,v=>.12+.72*(v[0]-lo)/Math.max(.001,hi-lo))+'"/>'+
+        '<polyline fill="none" stroke="'+tone+'" stroke-width="2.2" points="'+series(a,v=>v[3]/peak)+'"/>'+
+        '<circle cx="'+marker[0]+'" cy="'+marker[1]+'" r="3.2" fill="'+(dt>high?'#ff999e':tone)+'"/>'+dots+'</svg>'
+    }
+    return html
+  }
   const values=t=>[number(t?.fps),number(t?.ms),number(t?.p95),pct(t?.late30),number(t?.worst)]
   function expand(r){
     $('detail-title').textContent=title(r)
@@ -161,6 +218,7 @@ function show(jobs){
         const host=job.launches[b.run-1]?.host
         return tr([runName(b),host?'H'+host:'—',b.n??'—',...values(b.cost),b.late??'—',b.over??'—',seconds(b.warm),number(b.meanCalls,0)])
       }))
+      html+=pacing(r)
       html+='<h3>Readiness</h3>'
       html+=table(['Run','Wait ms','Waiting frames','Longest','First','Stable','Last pose','Checks'],r.blocks.map(b=>{
         const t=b.recovery
@@ -206,6 +264,12 @@ function show(jobs){
     }
     const ready=job.launches.filter(l=>!l.errors&&l.ready!=null&&(!$('site').value||$('site').value===l.site)).sort((a,b)=>b.ready-a.ready)[0]
     const controls=rows.filter(r=>r.status==='control').length
+    const screened=rows.filter(r=>r.reference||r.status==='baseline'&&r.blocks.length)
+    const hits=fps=>screened.filter(r=>{
+      const active=r.blocks.filter(b=>r.status==='baseline'||r.status==='control'||b.arm==='B')
+      return active.length&&active.every(b=>b.eligible&&b.cost?.p95<=1000/fps&&b.cost.worst<=100)
+    }).length
+    $('targets').innerHTML='<b>'+hits(30)+' at 30 Hz</b><b>'+hits(60)+' at 60 Hz</b><span>Across '+screened.length+' usable cases · '+(rows.length-screened.length)+' withheld or diagnostic</span>'
     $('overview').innerHTML=`<div class="metric">Showing<strong>${rows.length} <small>/ ${job.rows.length} cases</small></strong><small>${rows.filter(r=>r.trial&&!r.signal).length} matched comparisons${controls?' · '+controls+' A/A diagnostics':''}</small></div>`+
       extreme('Worst interval','worst',v=>number(v)+' ms')+extreme('Most time late · 30 Hz','late30',pct)+
       `<a class="metric" href="#startup">Longest launch<strong>${ready?seconds(ready.ready)+' s':'—'}</strong><small>${ready?name(ready.site)+' · '+runName(ready):'No ready time'}</small></a>`
@@ -230,7 +294,8 @@ function show(jobs){
     $('matrix').innerHTML=body.length?table(['World / route','Camera',...speeds.map(s=>s+' m/s')],body):'<p>No cases match these filters.</p>'
     $('count').textContent=rows.length+' of '+job.rows.length+' cases'
   }
-  $('jobs').replaceChildren(...jobs.map((j,i)=>new Option('Job '+j.job+' · '+(j.hosts.map(h=>'H'+h.id).join(', ')||'No host')+' · '+[...new Set(j.rows.map(r=>name(r.site)))].join(', '),i)))
+  if(together&&jobs.length>1)jobs.unshift(combine(jobs))
+  $('jobs').replaceChildren(...jobs.map((j,i)=>new Option(j.job===0?'All courses · '+(jobs.length-1)+' recordings':'Job '+j.job+' · '+(j.hosts.map(h=>'H'+h.id).join(', ')||'No host')+' · '+[...new Set(j.rows.map(r=>name(r.site)))].join(', '),i)))
   $('jobs').onchange=choose
   for(const key of filters)$(key).onchange=render
   $('reset').onclick=()=>{for(const k of filters)$(k).value='';render()}
@@ -254,6 +319,10 @@ header,.bar{display:flex;align-items:center;justify-content:space-between;gap:14
 header{margin-bottom:16px}.eyebrow{font-size:12px;letter-spacing:.15em;text-transform:uppercase;color:var(--mint);font-weight:700}
 #host{font-size:14px;border-left:2px solid #407676;padding-left:14px;margin:8px 0 23px}
 #host div+div{margin-top:8px}#host b{color:var(--mint);margin-right:8px}
+#targets,.trace{display:flex;gap:6px 22px;flex-wrap:wrap;color:var(--muted);font-size:14px}
+#targets b{color:var(--mint)}.trace{font-size:13px;margin-top:6px}
+.profile{display:block;width:100%;max-height:140px;margin:4px auto 8px;background:#0b1521;border-radius:5px}
+.profile rect:hover{fill:#99c7ff22}
 select,button,a{font:inherit;color:inherit;cursor:pointer;text-decoration:none}button,select{background:#162637;border:1px solid #384c64;border-radius:8px;padding:8px 13px}
 select{display:block;margin-top:4px;width:100%}label{font-size:13px;color:var(--muted)}label select{color:var(--ink);font-size:15px}
 button:hover,select:hover,a:hover{background:#20364a;border-color:#5c90af}
@@ -290,7 +359,7 @@ dialog p{font-size:14px}dialog .scroll{margin-top:8px}
 @media(max-width:580px){body{font-size:14px}.metric{font-size:12px}#overview{gap:7px}#matrix th:first-child{position:static}dialog{padding:14px}h2{font-size:18px}}
 `
 
-export function boardHTML(scores){
+export function boardHTML(scores,{together=false}={}){
   const data=JSON.stringify(boardData(scores)).replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('&','\\u0026')
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -299,7 +368,7 @@ export function boardHTML(scores){
 <body><main>
 <header><div><div class="eyebrow">Flight lab &nbsp; / &nbsp; Screening only</div><h1>Flight performance</h1>
 <small>Renderer submissions in a scripted replay. Gameplay and visual quality need separate checks.</small></div>
-<label>Recording · each job stays separate<select id="jobs"></select></label></header>
+<label>Recording<select id="jobs"></select></label></header>
 <div id="host"></div>
 <section class="filters" aria-label="Filter cases">
 <label>World<select id="site"></select></label><label>Route<select id="route"></select></label>
@@ -307,6 +376,8 @@ export function boardHTML(scores){
 <label>Result<select id="status"></select></label><button id="reset">Clear filters</button>
 </section>
 <div id="overview"></div>
+<div id="targets"></div>
+<p>Each trial repeat must meet the p95 target without a gap over 100 ms. For baselines and same-build controls all repeats count.</p>
 <details id="startup"><summary id="start">Initial loading</summary><p>Seconds since navigation for every launch in this job. Route planning is measured separately in milliseconds.</p><div id="launches"></div></details>
 <details><summary>Slowest intervals</summary><p>Up to five eligible runs with the longest single frame interval in the selection. Late count uses the 30 Hz budget.</p><div id="hitches"></div></details>
 <div class="bar"><h2>Camera and speed</h2><small id="count" aria-live="polite"></small></div>
@@ -321,7 +392,7 @@ export function boardHTML(scores){
 </details></main>
 <dialog id="dialog" aria-labelledby="detail-title"><form method="dialog"><button autofocus>Close</button></form><h2 id="detail-title"></h2><div id="detail"></div></dialog>
 <script type="application/json" id="records">${data}</script>
-<script>(${show})(JSON.parse(document.getElementById('records').textContent))</script></body></html>`
+<script>(${show})(JSON.parse(document.getElementById('records').textContent),${together===true},${allCourses})</script></body></html>`
 }
 
 export function main(args=process.argv.slice(2)){

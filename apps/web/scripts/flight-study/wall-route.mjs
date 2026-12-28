@@ -3,7 +3,7 @@
 // in standard runs. --terminal stock|opaque runs an isolated native diagnostic.
 // Timed and zoom follow a common surveyed track with paused physics. Live
 // runs on a fresh page with normal physics and native inputs from actual spawn.
-import { mkdirSync,writeFileSync } from 'node:fs'
+import { existsSync,mkdirSync,writeFileSync } from 'node:fs'
 import { join,resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { cpus,totalmem } from 'node:os'
@@ -28,6 +28,9 @@ if(!out||!['city','forest','dune'].includes(site)||v.lowStreet&&site!=='city'||
   new Set(modes).size!==modes.length||modes.some(m=>!['timed','zoom','live'].includes(m)))
   throw Error('Expected BUILD city|forest|dune NEW_DIR [--seconds 4|8|12] [--modes timed,zoom,live] [--lowStreet]')
 const {runRoutes}=await wallHarness()
+const tracking=modes.includes('live')&&!v.probe&&!v.terminal&&existsSync(join(build,'sandbox.html'))&&
+  existsSync(new URL('./suite-live.mjs',import.meta.url))?await import('./native-entry.mjs'):null
+const stamp=await tracking?.liveStamp(build,v.channel||'chromium')
 mkdirSync(out)
 const save=(file,data)=>writeFileSync(join(out,file+'.json'),JSON.stringify(data))
 const viewport={width,height:Math.round(width*9/16)}
@@ -39,9 +42,11 @@ try{
   if(v.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
   else if(process.platform==='darwin')args.push('--use-angle=metal')
   browser=await chromium.launch({channel:v.channel||'chromium',args})
-  save('host',{cpu:cpus()[0]?.model,cores:cpus().length,ram:totalmem(),platform:process.platform,
-    version:browser.version(),args,build,site,viewport,options:v,modes,warm,seconds})
+  const host={...stamp,cpu:cpus()[0]?.model,cores:cpus().length,ram:totalmem(),platform:process.platform,
+    version:browser.version(),args,build,site,viewport,options:v,modes,warm,seconds}
+  save('host',host)
   const report=log=>{
+    if(log.mode==='live'&&stamp){tracking.finishLive(host,log);save('host',host)}
     save(log.mode,log)
     console.log(log.mode,JSON.stringify({gpu:log.gpu,errors:log.errors,issues:log.issues,wall:log.wall,cost:log.cost?.active,terminal:log.terminal}))
     if(log.errors.length)process.exitCode=1

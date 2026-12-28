@@ -32,6 +32,19 @@ test('physics advances and frame submissions are counted independently',()=>{
   assert.equal(r.summary.metres,48)
   assert.equal(r.summary.slowest,2200)
 })
+test('recorded channel is part of device identity, including default Playwright Chromium',()=>{
+  const [h,l]=data()
+  const read=()=>auditEntry(h,l,'trial','forest')
+  const chrome=read()
+  h.options.channel='chromium'
+  const chromium=read()
+  assert.equal(chromium.device.channel,'chromium')
+  assert.equal(decision([chrome,chromium,chromium,chrome]),'unmatched')
+  delete h.options.channel
+  assert.deepEqual(read().device,chromium.device)
+  h.options.channel='other'
+  assert.throws(read,/Wrong host/)
+})
 test('no credit for incomplete runs, changed graphics or dishonest pace',()=>{
   for(const mutate of [l=>l.errors.push('loss'),l=>l.wall.simPerRealSecond++,
     l=>l.course.alongM++,l=>l.frames[2].output[0]=640,l=>l.frames[2].render[1]=360,

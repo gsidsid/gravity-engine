@@ -187,7 +187,7 @@ export function publish(data,out){
   const totals=report.coverage
   mkdirSync(out)
   save(out,'coverage',report)
-  writeFileSync(join(out,'index.html'),boardHTML(pages.map(p=>p.result)))
+  writeFileSync(join(out,'index.html'),boardHTML(pages.map(p=>p.result),{together:true}))
   const lines=['# Flight coverage','',
     '[Inspect cameras, speeds and loading](index.html) · [Machine-readable coverage](coverage.json)','',
     totals.usable+' usable timing cases out of '+totals.scheduled+' scheduled. Each pass counts separately.',
