@@ -672,17 +672,20 @@ export function* castingCrowns(
     dz = -z / Math.max(0.145, y)
   for (let i = 0; i < shade.length; i += 4) shade[i] = shade[i + 2] = 0
   if (y <= 0) return
+  const slope = dz ? dx / dz : 0
+  const across = Math.sqrt(1 + slope * slope)
   for (const { trees } of patches) {
     yield
     const left = held(trees)
     for (let k = 0; k < trees.length; k += 8) {
       const a = (trees[k] - east) * scale + 0.5 * (size - 1),
         b = (trees[k + 2] - south) * scale + 0.5 * (size - 1)
-      const h = trees[k + 3] * scale
+      const height = trees[k + 3],
+        h = height * scale
       const vx = dx * h,
         vz = dz * h
-      const inv = 1 / (vx * vx + vz * vz + 0.00001)
       const shape = trees[k + 7]
+      const cone = shape < 3
       const r =
         0.59 +
         h *
@@ -693,25 +696,59 @@ export function* castingCrowns(
               : shape === 4
                 ? 0.68
                 : 0.224)
+      // Width is linear in t. Each side of the footprint therefore
+      // reaches its extreme at the root or tip, even for a low sun.
+      const root = cone ? r : 0.63 * r,
+        tip = r * (cone ? 1 - 0.69 : 0.63 + 0.34)
+      const x0 = Math.max(0, Math.ceil(a + Math.min(-root, vx - tip))),
+        x1 = Math.min(size - 1, a + Math.max(root, vx + tip))
+      const z0 = Math.max(0, Math.ceil(b + Math.min(-root, vz - tip))),
+        z1 = Math.min(size - 1, b + Math.max(root, vz + tip))
+      if (x0 > x1 || z0 > z1) continue
+      const inv = 1 / (vx * vx + vz * vz + 0.00001)
       const leafy = left ? left[k / 8] : 1,
         opacity = Math.min(1, h / 0.98) * leafy
-      const x0 = Math.max(0, Math.ceil(Math.min(a, a + vx) - r)),
-        x1 = Math.min(size - 1, Math.floor(Math.max(a, a + vx) + r))
-      const z0 = Math.max(0, Math.ceil(Math.min(b, b + vz) - r)),
-        z1 = Math.min(size - 1, Math.floor(Math.max(b, b + vz) + r))
-      for (let iy = z0; iy <= z1; iy++)
-        for (let ix = x0; ix <= x1; ix++) {
+      // Long diagonals leave large empty corners. A covered pixel lies
+      // within r of the projected line, or r * across along its row.
+      // For short spans, scanning the whole row costs less.
+      const trim = Math.abs(vx) > 3 && Math.abs(vz) > 2
+      const span = r * across
+      for (let iy = z0; iy <= z1; iy++) {
+        const v = iy - b,
+          dot = v * vz,
+          row = iy * size
+        let start = x0,
+          end = x1
+        if (trim) {
+          const centre = a + v * slope
+          start = Math.max(start, Math.floor(centre - span))
+          end = Math.min(end, Math.ceil(centre + span))
+        }
+        for (let ix = start; ix <= end; ix++) {
           const u = ix - a,
-            v = iy - b
-          const t = clamp((u * vx + v * vz) * inv)
+            projection = u * vx + dot
+          // Behind the root t is zero. The beam cuts no height here.
+          if (projection <= 0) {
+            const d = u * u + v * v
+            if (d < root * root) {
+              const at = (row + ix) * 4
+              shade[at] = Math.max(shade[at], (1 - d / (root * root)) * 0.81 * opacity * 255)
+            }
+            continue
+          }
+          const t = Math.min(1, projection * inv)
           const s = u - t * vx,
             q = v - t * vz
-          const width = shape < 3 ? r * (1 - 0.69 * t) : r * (0.63 + 0.34 * t)
-          const strength = clamp(1 - (s * s + q * q) / (width * width))
-          const at = 4 * (iy * size + ix)
+          const width = cone ? r * (1 - 0.69 * t) : r * (0.63 + 0.34 * t)
+          const distance = s * s + q * q,
+            reach = width * width
+          if (distance >= reach) continue
+          const strength = 1 - distance / reach
+          const at = 4 * (row + ix)
           shade[at] = Math.max(shade[at], strength * (0.81 - 0.31 * t) * opacity * 255)
-          shade[at + 2] = Math.max(shade[at + 2], (Math.min(1, 2 * strength) * leafy * t * trees[k + 3] * 255) / overtopping)
+          shade[at + 2] = Math.max(shade[at + 2], (Math.min(1, 2 * strength) * leafy * t * height * 255) / overtopping)
         }
+      }
     }
   }
 }
