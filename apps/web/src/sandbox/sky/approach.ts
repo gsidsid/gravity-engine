@@ -31,10 +31,8 @@ ${bankShift}
 `
 /** Ice high up, in strands that fall and trail behind the wind. */
 export const iceLight = `
-// Its lowest strands, km.
-const float iceFrom=8.8;
-// Below them a picture that adds up over many frames holds some for a while.
-float aboveIce(float km){return smoothstep(iceFrom-.6,iceFrom,km);}
+// Four strata, in kilometres. The overlay clips this same column.
+const float iceFrom=8.8,iceStep=.35,iceTop=iceFrom+4.*iceStep;
 // Light of the ice, by the height of the sun.
 vec3 iceLight(float up){return vec3(.724,.812,.929)*smoothstep(-.14,.15,up)+vec3(.25,.058,.016)*exp(-abs(up+.031)*14.)*smoothstep(-.16,-.04,up);}
 `
@@ -46,7 +44,7 @@ float iceOver(vec3 d,float shift){
   if(cloudHigh==0.||altitude>44.||rain>=1.&&altitude<8.)return 0.;
   // The horizon fade is zero for a downward look below 4 km. Above
   // the last strand every upward sample lies behind the observer.
-  if(altitude<=4.&&e<=0.||altitude>=10.2&&e>=0.)return 0.;
+  if(altitude<=4.&&e<=0.||altitude>=iceTop&&e>=0.)return 0.;
   // Nothing of it shows through the ground.
   if(altitude<8.&&e<0.&&e*e*planetKm>2.*altitude)return 0.;
   vec2 from=cloudOrigin-advection.xz*1.37;
@@ -55,7 +53,7 @@ float iceOver(vec3 d,float shift){
   float away=flat_>0.?2.*abs(middle)/(abs(e)+sqrt(flat_)):60.;
   float warp=1.36*fbm((from+d.xz*min(away,190.))*vec2(.092,.292)*2.8),all=0.;
   for(int i=0;i<4;i++){
-    float H=iceFrom+.35*(float(i)+shift),rise=H-altitude,bent=e*e+2.*rise/planetKm;
+    float H=iceFrom+iceStep*(float(i)+shift),rise=H-altitude,bent=e*e+2.*rise/planetKm;
     if(bent<=0.||rise<0.&&e>=0.)continue;
     // Where the ray meets this height, over a round planet.
     float t=2.*abs(rise)/max(1e-4,(rise>0.?e:-e)+sqrt(bent));
@@ -64,7 +62,7 @@ float iceOver(vec3 d,float shift){
     float near=smoothstep(.05,1.6,t)*(rise>0.?1.-smoothstep(45.,190.,t):1.-smoothstep(40.,60.,t));
     if(near<=0.)continue;
     // Falling ice lags behind its source, more the lower it is.
-    float drop=10.2-H;
+    float drop=iceTop-H;
     vec2 q=(from+d.xz*t+vec2(-1.5,1.05)*drop*drop)*vec2(.092,.292)+warp;
     float strands=fbm(q);
     // The weather may say how much ice there is up high. Else it goes with the clouds.

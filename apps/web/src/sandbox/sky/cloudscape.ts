@@ -811,17 +811,25 @@ float cloudBefore(vec3 far,float body,float at){
 /** What of the picture of the clouds lies before something at a distance. */
 export const cloudOnto = `
 ${cloudFace}
-// Their light and how much passes them, at \`at\` km. \`ice\` is the light of the
-// ice high up, which lies before everything as far as the lens is above it. The
-// picture holds the clouds dimmed by it wherever it looks down.
-vec4 cloudOnto(vec4 bank,vec3 far,vec3 ice,float up,float above,float at){
+// The ice map holds the whole column, without a depth per strand. Clip
+// it to the part traversed before the surface, using the same curved ray
+// as iceOver. The nearest point to the planet bounds a grazing ray.
+float iceBefore(float eye,float up,float at){
+  float turn=-up*planetKm,t=min(at,turn);
+  float top=min(eye,iceTop),bottom=max(iceFrom,eye+.5*up*turn);
+  float hit=eye+t*(up+.5*t/planetKm);
+  return max(0.,top-max(hit,bottom))/max(.001,top-bottom);
+}
+// Their light and transmittance up to the hit, in km. A downward
+// picture holds the low clouds already dimmed by the high ice.
+vec4 cloudOnto(vec4 bank,vec3 far,vec3 ice,float up,float eye,float at){
   float much=far.g,body=1.-bank.a-much;
   // A slope that rises into a cloud sinks into it softly.
   float before=body>.002?cloudBefore(far,body,at):0.;
-  // Inside a cloud the ship stays in sight of a lens that follows it.
-  before*=smoothstep(.08,.6,at);
   vec4 low=vec4(max(bank.rgb-much*ice,vec3(0.)),body)*before;
-  if(up<0.)low+=vec4(ice,1.)*much*above;
+  if(up<0.&&much>0.)low+=vec4(ice,1.)*(much*iceBefore(eye,up,at));
+  // Inside a cloud the ship stays in sight of a lens that follows it.
+  low*=smoothstep(.08,.6,at);
   return vec4(low.rgb,1.-low.a);
 }`
 

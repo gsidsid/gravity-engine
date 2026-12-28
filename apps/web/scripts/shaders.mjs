@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url'
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
 const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom', logLevel: 'error' })
 const L = '/src/sandbox/light/'
-const drifts = await server.ssrLoadModule(L + 'drifts.ts'), snow = await server.ssrLoadModule(L + 'snow.ts'), rain = await server.ssrLoadModule(L + 'rain.ts')
+const drifts = await server.ssrLoadModule(L + 'drifts.ts'), snow = await server.ssrLoadModule(L + 'snow.ts')
+const { weatherVertex, soakShader, ...rain } = await server.ssrLoadModule(L + 'rain.ts')
 const passes = await server.ssrLoadModule(L + 'passes.ts')
 const { bend } = await server.ssrLoadModule('/src/sandbox/land/curve.ts')
 const lawn = await server.ssrLoadModule('/src/sandbox/genesis/lawn.ts')
@@ -53,6 +54,8 @@ const planted = (s, variant = 'TILED') => modern(s.replace(/\battribute\b/g, 'in
 const v3 = (s) => '#version 300 es\n' + s
 const jobs = [
   ['rain on water', 1, modern(water.fragmentSource, [])],
+  ['surface weather vertex', 0, v3(weatherVertex.replace(/\bvarying\b/g, 'out'))],
+  ['surface weather fragment', 1, v3(soakShader.trimStart())],
   ['drifts vertex', 0, v3(drifts.vertexSource.replace(/attribute/g, 'in').replace(/varying/g, 'out'))],
   ['drifts fragment', 1, v3(drifts.fragmentSource.replace(/varying/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace('precision highp int;', 'precision highp int;\nlayout(location=0) out vec4 glFragColor;'))],
   ['tiled terrain vertex', 0, planted(lit.vertexSource)],

@@ -222,6 +222,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
   const latest: Eye = { x: 0, y: 0, z: 0, gaze: { x: 0, y: 0, z: 0 }, cone: 0 }
   const edges = new Float64Array(12)
   const approach = forwardFlight(), prioritize = branchPriority(branchRoom)
+  let awaiting = false
   let requested: Eye | undefined, sorting: Eye | undefined, ordered: Eye | undefined, preview: Eye | undefined
   const margin = 0.35, zoom = 1.125
   function covers(from: Eye, distance = from.travel ?? ahead, rotation = margin, allowance = from.swing ?? turn) {
@@ -256,13 +257,18 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     const now = snapshot()
     approach.post(now, requested, scene.activeCamera?.globalPosition)
     sorting = passage(now, requested)
+    const lead = branchLead(now, sorting, requested)
+    awaiting = !!(now.edges && requested && !ordered && !sparse)
     requested = now
     stats.sorting = true
-    sorter.postMessage({ eye: withMargin(sorting), lead: branchLead(now, sorting) } satisfies Ask)
+    sorter.postMessage({ eye: withMargin(sorting), lead } satisfies Ask)
   }
   sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer> | Selection>) => {
     if (!(data instanceof Float32Array)) {
-      if (sorting && covers(sorting)) survey(data, sorting, true)
+      if (sorting && covers(sorting)) {
+        awaiting = false
+        survey(data, sorting, true)
+      }
       return
     }
     if (sorting && covers(sorting)) {
@@ -471,6 +477,13 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
   function ask() {
     // Only the visible survey may write to the shared textures.
     if (source) return
+    // The near list arrives before the full card order. If the old list
+    // no longer covers the lens, avoid refilling both batches from it
+    // while the replacement is already on the way.
+    if (awaiting) {
+      stats.waiting = asked.size
+      return
+    }
     while (asked.size < batch * 2) {
       const trees: Request['trees'] = []
       while (cursor < wanted.length && trees.length < batch) {
@@ -731,6 +744,11 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       if (!source) stageReady()
       stage?.flush()
       served = false
+      // Keep the grower supplied even if the sorter falls behind.
+      if (awaiting) {
+        awaiting = false
+        ask()
+      }
       const reveal = planting !== progress || elapsed !== since
       if (reveal) { planting = progress; elapsed = since; changed = true }
       Object.assign(latest, { x, y, z, cone, pixel: grain() })

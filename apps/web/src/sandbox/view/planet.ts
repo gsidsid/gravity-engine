@@ -144,7 +144,7 @@ void main(){
         vec2 spot=at.xy/at.w*.5+.5,rim=.5/vec2(textureSize(wayMap,0)),side=rim*vec2(1.,-1.);
         vec3 far=.25*(textureLod(wayMap,spot+rim,0.).rgb+textureLod(wayMap,spot-rim,0.).rgb
           +textureLod(wayMap,spot+side,0.).rgb+textureLod(wayMap,spot-side,0.).rgb);
-        near=cloudOnto(near,far,iceLight(sun.y),d.y,aboveIce(km),land);
+        near=cloudOnto(near,far,iceLight(sun.y),d.y,km,land);
         float body=1.-near.a;
         both=body<.004?color:pack(toneCurve(unpack(mix(adopt(color),adopt(sqrt(near.rgb/body)),body))));
       }
