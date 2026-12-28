@@ -1,5 +1,6 @@
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { halo, lowBeam, rearLamp, surfaceLamp } from '../../citykit/mobility/motor/contactLight'
 import { EMBER } from '../../light/embers'
 import type { Lamp } from '../../light/lamps'
 import { pipelineOf } from '../../light/pipeline'
@@ -30,11 +31,13 @@ export function spill(root: TransformNode) {
   }
   root.onDisposeObservable.addOnce(dispose)
   const { data } = haze
+  const { frame } = pipe
   const pair = new Float64Array(6)
   const high = [0.87, 1.02, 1.19],
     low = [3.96, 0.181, 0.042]
   function update(cars: Passing[]) {
-    const world = root.getWorldMatrix().m
+    const world = root.getWorldMatrix()
+    const dipped = lowBeam(frame.sunward.y, frame.air)
     haze.count = 0
     for (const beam of beams) beam.reach = 0
     for (let i = 0; i < Math.min(limit, cars.length); i++) {
@@ -48,12 +51,11 @@ export function spill(root: TransformNode) {
         lampPair(pair, p, gap, h, offset, pitch)
         const x = pair[0], y = pair[1], z = pair[2]
         const color = end ? low : high
-        const power = end ? 12 + 84 * p.brake : 630
+        const power = end ? rearLamp(p.brake, dipped) : 630 * dipped
         for (let hand = -1; hand <= 1; hand += 2) {
           let j = EMBER * haze.count++
-          data[j++] = x + hand * pair[3]
-          data[j++] = y + hand * pair[4]
-          data[j++] = z + hand * pair[5]
+          halo(data, j, world, x + hand * pair[3], y + hand * pair[4], z + hand * pair[5])
+          j += 3
           data[j++] = power
           data[j++] = color[0]
           data[j++] = color[1]
@@ -68,11 +70,12 @@ export function spill(root: TransformNode) {
         if (i > 1 || range > 74 ** 2) continue
         const beam = beams[i * 2 + end],
           length = (end ? 0.43 : 3.56) * pitch
-        beam.from.set(x + world[12], y + world[13], z + world[14])
-        beam.to.set(
-          beam.from.x + sign * length * p.dx,
-          beam.from.y + length * (sign * p.grade - 0.08),
-          beam.from.z + sign * length * p.dz,
+        surfaceLamp(beam.from, world, x, y, z)
+        surfaceLamp(
+          beam.to, world,
+          x + sign * length * p.dx,
+          y + length * (sign * p.grade - 0.08),
+          z + sign * length * p.dz,
         )
         beam.reach = end ? 2.97 : 7.42
         for (let k = 0; k < 3; k++) beam.color[k] = color[k] * power * 0.000057

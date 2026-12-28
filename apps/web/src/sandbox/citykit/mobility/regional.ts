@@ -3,6 +3,7 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import type { Capital } from '../../urban/chart'
 import { place, type Prototype, type Streets } from '../../urban/batches'
+import { maintenance } from '../interline/maintenance'
 import { interline } from '../interline'
 import { bay } from '../interline/bay'
 import { interlinePier } from '../interline/piers'
@@ -45,6 +46,7 @@ export function supplies(streets:Streets) {
 export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
   const stock=supplies(streets)
   const matrix=new Float32Array(16)
+  const shoulder=stock('shoulder closure',(g,l)=>maintenance(g,theme,l))
   const motorway=airport(city)
   const install=junctions(motorway,theme,streets,stock)
   const services=[...lines(city),...motorway.roads].map(line=>{
@@ -111,6 +113,12 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
         // rail heads, the box girder and the road sealed at grade changes.
         matrix[1]=p.rise/64
         streets.add(p.deck(d),matrix)
+        if(p.works){
+          // The work truck and barriers are not stretched to fit a span.
+          place(matrix,0,p.x,p.y,p.z,dx*p.works,-dz*p.works)
+          matrix[1]=p.rise/p.length*p.works
+          streets.add(shoulder(d),matrix)
+        }
       }
     }
   }

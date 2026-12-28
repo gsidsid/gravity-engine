@@ -8,6 +8,9 @@ import { skins } from '../terrace/skins.mjs'
 import { islands } from '../infrastructure/contact.mjs'
 const {bay,bayPose}=await library('interline/bay.ts')
 const {atriumBoxes}=await library('interline/atriumSurvey.ts')
+const {gallery}=await library('mobility/interlockGallery.ts')
+const {apronBoxes}=await library('mobility/interlockDeck.ts')
+const {yard}=await library('../urban/admiralty/works.ts')
 const {X,Y,Z,dot,sub,cross}=await library('../vessel/geometry.ts')
 const themes=(process.env.THEMES??'alpine,ice,badlands').split(',')
 const detail=process.env.DETAIL??'012',eps=1e-6
@@ -37,14 +40,17 @@ function enters(vertices,n,area){
   }
   return true
 }
-const files=process.argv.slice(2).filter(s=>s.endsWith('.json')),profiles=[]
+const files=process.argv.slice(2).filter(s=>s.endsWith('.json')),profiles=[],supports=[]
 if(files.length){
   const {airport,towers}=await library('mobility/arterial.ts')
   for(const f of files){
     const data=JSON.parse(readFileSync(f,'utf8')),city=data.capital??data
     const theme=['alpine','badlands','ice'][city.gate[6]]
     if(!themes.includes(theme))continue
-    for(const line of airport(city).roads)for(const t of towers(line))
+    const {roads,gates}=airport(city)
+    for(const gate of gates)for(const arm of gate.arms)
+      supports.push({gate,arm,theme,climate:city.gate[6],name:f})
+    for(const line of roads)for(const t of towers(line))
       if(!t.station)profiles.push({theme,depth:t.depth,name:f})
   }
 }else for(const theme of themes)
@@ -112,5 +118,38 @@ for(const {theme,depth,name} of profiles)for(const digit of detail){
   if(issues.size+overlap.length+loose.length)errors++
   draws++
 }
-console.log({draws,errors})
+// The same survey should cover the new gantry *outside* the vehicle
+// envelope. Reproject the real boxes, including the skewed apron axes,
+// independent of the render path. Existing interlock.mjs tests traffic.
+let brackets=0
+for(const {gate,arm,theme,climate,name} of supports)for(const digit of detail){
+  const w=new Works(),g=w.g,done=capture(w),issues=new Set()
+  gallery(yard(w,theme,+digit),arm)
+  const {x,y,z,dx,dz}=gate
+  const boxes=Array.from(apronBoxes(gate,climate),({box})=>box)
+  const visible=p=>boxes.some(([a,b,u,v,h,t,c,s])=>{
+    const A=x+dx*p[0]-dz*p[2]-a,B=z+dz*p[0]+dx*p[2]-b
+    return y+p[1]>=h-eps&&y+p[1]<=h+t+eps&&Math.abs(c*A-s*B)<=u+eps&&Math.abs(c*B+s*A)<=v+eps
+  })
+  const road=region('signal arch',[arm.s>0?60:-94,.08,-13.56],[arm.s>0?94:-60,6.36,13.56])
+  const parts=done()
+  for(const p of parts)for(let j=p.start;j<p.end;j++){
+    const pos=at(g.pos,j)
+    if(!visible(pos)){issues.add('uncovered '+label(p)+' '+key(pos));break}
+  }
+  for(let i=0,k=0;i<g.idx.length;i+=3){
+    while(k+1<parts.length&&g.idx[i]>=parts[k].end)k++
+    const p=parts[k],v=g.idx.slice(i,i+3).map(j=>at(g.pos,j))
+    const centre=v[0].map((a,j)=>(a+v[1][j]+v[2][j])/3)
+    if(!visible(centre))issues.add('interior '+label(p)+' '+key(centre))
+    if(near(p,road,-eps)&&enters(v,cross(sub(v[1],v[0]),sub(v[2],v[0])),road))
+      issues.add('gantry strike '+label(p))
+  }
+  const id=[theme,digit,name,gate.loop,arm.s].join('/')
+  console.log(id,'bracket tri',g.idx.length/3,'issues',issues.size)
+  for(const issue of [...issues].slice(0,20))console.log(id,issue)
+  if(issues.size)errors++
+  brackets++
+}
+console.log({draws,brackets,errors})
 if(errors&&process.env.STRICT!=='0')process.exitCode=1

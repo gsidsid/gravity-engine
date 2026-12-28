@@ -1,5 +1,6 @@
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { halo, lowBeam, rearLamp, surfaceLamp } from '../../citykit/mobility/motor/contactLight'
 import { EMBER } from '../../light/embers'
 import type { Lamp } from '../../light/lamps'
 import { pipelineOf } from '../../light/pipeline'
@@ -22,7 +23,7 @@ export function serviceLight(root: TransformNode) {
   const lights: Lamp[] = Array.from({length:4},()=>({
     from:new Vector3(), to:new Vector3(), color:[0,0,0], radius:0.32, reach:0,
   }))
-  const pos = new Vector3()
+  const { frame } = pipe
   const nearest: Light[] = []
   pipe.haze.local.add(haze)
   for(const light of lights) pipe.lamps.add(light)
@@ -36,6 +37,7 @@ export function serviceLight(root: TransformNode) {
   }
   function finish() {
     const world=root.getWorldMatrix()
+    const dipped=lowBeam(frame.sunward.y,frame.air)
     haze.count=0
     let surfaces=0
     for (const light of lights) light.reach=0
@@ -55,12 +57,11 @@ export function serviceLight(root: TransformNode) {
         const y=p.y+(h+offset*grade)*pitch
         const z=line.z+line.dz*p.x+line.dx*p.z+along*v
         const color=red ? stop : beam
-        const power=red ? 12+84*p.brake : rail ? 970 : 630
+        const power=red ? rearLamp(p.brake,rail?1:dipped) : rail ? 970 : 630*dipped
         for(let hand=-1;hand<=1;hand+=2) {
           let j=EMBER*haze.count++
-          data[j++]=x+hand*gap*v
-          data[j++]=y
-          data[j++]=z-hand*gap*u
+          halo(data,j,world,x+hand*gap*v,y,z-hand*gap*u)
+          j+=3
           data[j++]=power
           data[j++]=color[0]
           data[j++]=color[1]
@@ -76,8 +77,8 @@ export function serviceLight(root: TransformNode) {
         const lamp=lights[surfaces++]
         const length=(red ? 0.43 : rail ? 6.1 : 3.56)*pitch
         const a=end ? -length : length
-        Vector3.TransformCoordinatesToRef(pos.set(x,y,z),world,lamp.from)
-        Vector3.TransformCoordinatesToRef(pos.set(x+a*u,y+a*grade-length*0.08,z+a*v),world,lamp.to)
+        surfaceLamp(lamp.from,world,x,y,z)
+        surfaceLamp(lamp.to,world,x+a*u,y+a*grade-length*0.08,z+a*v)
         lamp.reach=red ? 2.97 : rail ? 12.2 : 7.42
         for(let k=0;k<3;k++) lamp.color[k]=color[k]*power*0.000057
       }

@@ -1,7 +1,7 @@
 import { metal } from '../../../port/metalwork'
 import { type Yard, ink, zinc } from '../../../urban/admiralty/works'
 import { inscription } from '../../../urban/estates/front'
-import { pad, slab, recess, cast, beacon, weld, intake } from '../../fabric/armour'
+import { pad, slab, cast, beacon, weld, intake } from '../../fabric/armour'
 import { inland, returnWall } from '../../harbours/reveal'
 import { hands, ochre, steel } from '../section'
 

@@ -89,7 +89,7 @@ void cityCoat(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 colour,
       panel=mix(panel,mix(brass,shell,split),reflector*readable*tail);
     }
     if(tail>.2&&p.z< -1.87&&abs(p.x)<.273&&px<.059){
-      vec2 q=vec2(-p.x,p.y-(field?.621:estate||cab?.452:.498));
+      vec2 q=vec2(-p.x,p.y-(field?.621:estate?.558:cab?.452:.498));
       float tray=roadRule(q.x,.219,aa)*roadRule(q.y,.084,aa);
       float stamp=roadRule(q.x,.202,aa)*roadRule(q.y,.058,aa);
       vec3 plate=mix(dark,vec3(.477,.467,.389),stamp);

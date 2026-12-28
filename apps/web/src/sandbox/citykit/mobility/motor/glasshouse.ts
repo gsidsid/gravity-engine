@@ -1,4 +1,5 @@
 import { type Car, sides, seal, iron, steel, fibre } from '../../../urban/fleet/schedule'
+import { brake } from '../../../motorpool/shop'
 import { roadPane } from '../../../urban/fleet/cabin'
 import { type V, add, mul, sub, Y } from '../../../vessel/geometry'
 import { black, edge, mix, nrm, sheet, rubber, obsidian } from './die'
@@ -70,6 +71,24 @@ function aperture(b:Car, p:Hole, out:V, side:boolean, vent=false, blind=false) {
       sheet(b,fibre,inside[0],inside[1],inside[2],inside[3],mul(n,-1))
     }
   }
+  if(!side && out[2]<0 && model!==3) {
+    // High stop repeater on the rear screen follows the crown of the
+    // laminate. Fold the two long edges back into the bonded seal so
+    // the lit strip still has a dark housing in a grazing rear view.
+    const step=.013/h
+    const tip=(u:number,v:number,d:number):V=>add(pos(u,.058+v*step),mul(n,d))
+    for(const q of [-1,1]) {
+      const i=.5+q*.159
+      const lens=[tip(.5,-1,.028),tip(i,-1,.028),tip(i,1,.028),tip(.5,1,.028)]
+      b.rig.skin(0xff402a,lens,n,brake)
+      for(const k of [-1,1]){
+        const side=mul(sub(pos(.5,.21),pos(.5,.08)),k)
+        sheet(b,black,tip(.5,k,.028),tip(i,k,.028),tip(i,1.63*k,-.009),tip(.5,1.63*k,-.009),side)
+      }
+      sheet(b,iron,tip(i,-1,.028),tip(i,1,.028),tip(i,1.63,-.009),tip(i,-1.63,-.009),
+        sub(pos(i,.058),pos(.5,.058)))
+    }
+  }
   if(!fine)return
   // Interior pressure flange. The front and rear wipers pivot from
   // the actual curved glass. Their spines clear the metal reveal.
@@ -79,6 +98,16 @@ function aperture(b:Car, p:Hole, out:V, side:boolean, vent=false, blind=false) {
     sheet(b,fibre,u[0],u[1],u[2],u[3],inside)
   }
   if(gap) t.beam(steel,pos(0,gap),pos(1,gap),.014,.014)
+  // The utility hatch has its own wash arm. It parks against the
+  // lower line of the defroster with the pivot through the black border.
+  if(!side && out[2]<0 && model===4) {
+    const bar=(u:number,v:number,d:number):V=>add(pos(u,v),mul(n,d))
+    const a=bar(.245,.878,.012), c=bar(.614,.914,.016)
+    t.beam(rubber,a,c,.022,.021)
+    t.beam(iron,mix(a,c,.463),bar(.694,.981,.025),.019,.021)
+    t.pipe(steel,bar(.694,.981,-.013),bar(.694,.981,.038),.022,12)
+    t.pipe(black,bar(.694,.981,.032),bar(.694,.981,.049),.016,10)
+  }
   if(!side && out[2]>0) for(const offset of [.034,.506]){
     const bar=(u:number,v:number,d:number):V=>add(pos(u+offset,v),mul(n,d))
     const a=bar(.048,.847,.013),c=bar(.377,.923,.014)

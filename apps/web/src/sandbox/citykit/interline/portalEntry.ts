@@ -132,5 +132,7 @@ export function stationEntry(d:Yard,y:number){
     front.box(steel,s*3.922,y+6.692,8.332,.17,3.221,.23)
     arrow(front,s*4.069,h,8.5715,.718,s>0?1:3,jade)
   }
-  legend(front,'A   LIFTS   B',0,h,8.587,6.661,.701,pearl)
+  // The lettering faces out onto the street. This return reverses X,
+  // so the low-X bank A is on the right as passengers enter.
+  legend(front,'LIFT B   LIFT A',0,h,8.587,6.789,.701,pearl)
 }

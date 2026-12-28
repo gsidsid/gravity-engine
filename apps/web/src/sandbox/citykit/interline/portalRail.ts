@@ -51,7 +51,11 @@ export function island(d:Yard){
     box(ink,x,5.852,0,.4,1.039,4.181)
     for(const s of hands){
       box(steel,x,6.886,s*1.613,.219,1.348,.231)
-      indexSign(returnWall(d,x+s*.2,0,s),x===64,s*(x-64)>0)
+      // Approach from side s, travelling in direction -s. The signs
+      // facing out of the platform lead to the nearest bank ahead.
+      const route=x===64?(s>0?'LIFT A':'LIFT B'):
+        s*(x-64)<0?null:x<64?'LIFT A':'LIFT B'
+      indexSign(returnWall(d,x+s*.2,0,s),route)
     }
   }
   // Close the entire gallery cut, including the cavity above the way.

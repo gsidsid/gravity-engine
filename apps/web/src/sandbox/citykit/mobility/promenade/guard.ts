@@ -14,19 +14,33 @@ export function parapet(a:Side){
     [.197,rail+.065,w-.075,zinc,trim],[.244,toe,heel],
   ])
   web(toe,.244,heel,.244,rubber)
-  const throat=rail+.174,returnLip=w-.082
+  const throat=w-.589,returnLip=w-.041
   contour([
     [.974,throat,returnLip,dark,frame],
-    [1.018,throat-.044,returnLip+.044,zincTop,trim],
-    [1.061,throat-.044,returnLip+.044,steel,zincTop],
-    [1.133,throat+.028,returnLip-.028],
+    [1.018,throat,returnLip,zincTop,trim],
+    [1.054,throat,returnLip,steel,zincTop],
+    [1.133,w-.51,w-.12],
   ])
   web(returnLip,.974,throat,.974,dark)
-  web(throat+.028,1.133,returnLip-.028,1.133,zincTop)
+  if(near){
+    // Folded drip edge, 5 m replaceable cappings, isolation gasket
+    // and stainless fishplates flush with the upper bearing datum.
+    web(w-.51,1.133,w-.462,1.133,steel)
+    web(w-.188,1.133,w-.12,1.133,frame)
+    const cover=(lo:number,hi:number,m:typeof zinc)=>web(w-.462,1.133,w-.188,1.133,m,lo,hi)
+    for(let i=-10;i<10;i++){
+      const z=5*i
+      cover(z,z+.058,rubber)
+      cover(z+.058,z+.194,i%4===0?trim:steel)
+      cover(z+.194,z+4.818,zincTop)
+      cover(z+4.818,z+4.964,steel)
+      cover(z+4.964,z+5,rubber)
+    }
+  }else web(w-.51,1.133,w-.12,1.133,zincTop)
   for(const [lo,hi] of [[-50,-49.45],[-.283,.283],[49.45,50]]){
     contour([
-      [.244,toe,heel,frame,skin],[.329,toe+.085,heel-.085,trim,frame],
-      [.867,toe+.085,heel-.085,skin,dark],[.974,throat,returnLip],
+      [.244,toe,heel,frame,skin],[.331,toe+.087,heel-.087,trim,frame],
+      [.9,toe+.087,heel-.087,skin,dark],[.974,throat,returnLip],
     ],lo,hi)
   }
   for(let i=-9;i<=9;i++){
@@ -34,6 +48,7 @@ export function parapet(a:Side){
     const z=5*i
     t.box(frame,p(9.388,.603,z),[.417,.748,.211])
     if(near)standard(a,z,i)
+    else t.box(zinc,p(9.162,.878,z),[.161,.135,.093])
   }
   for(const end of [-1,1]){
     const bar=(x:number,y:number,u:number,v:number,m:typeof zinc)=>{
@@ -92,15 +107,26 @@ function standard(a:Side,z:number,i:number){
   }
 }
 
-// Exposed service identification faces point in towards the walk.
-// The keyed bars remain distinct from the wider emergency reflectors.
+// Recessed escape markers point to the nearer landing. Only the leading
+// arrow is an active safety optic. Its metal returns meet the backing.
 function location(a:Side,z:number){
   const {t,p,s,pad,pin,dry,ice}=a
+  const end=Math.sign(z)
   pad(s.frame,9.226,.583,z,2.145,.477,.283,.066)
   pad(dark,9.2,.581,z,1.952,.381,.056,.047)
-  t.box(dry?bone:ice?oxide:amber,p(9.193,.612,z-.641),[.045,.136,.321])
-  for(let j=0;j<4;j++){
-    t.box(j===0?s.trim:zinc,p(9.181,.609,z-.248+j*.219),[.041,.088,.153])
+  t.box(dry?bone:ice?oxide:amber,p(9.193,.588,z-.681*end),[.045,.193,.181])
+  t.box(steel,p(9.188,.584,z-.252*end),[.042,.073,.487])
+  for(const offset of [.196,.473])for(const q of [-1,1]){
+    const c=z+offset*end
+    const blade=(x:number)=>[
+      p(x,.58,c+.035*end),p(x,.58,c+.122*end),
+      p(x,.58+.127*q,c-.005*end),p(x,.58+.127*q,c-.092*end),
+    ]
+    const f=blade(9.174),b=blade(9.2)
+    t.face(f,offset>.3?s.glow:bone,a.west)
+    t.face([f[1],f[2],b[2],b[1]],zinc,[0,q,end])
+    t.face([f[2],f[3],b[3],b[2]],zinc,[0,q,0])
+    t.face([f[3],f[0],b[0],b[3]],zinc,[0,-q,-end])
   }
-  pin(9.2,.491,z+.791,.028)
+  pin(9.2,.491,z+.791*end,.028)
 }

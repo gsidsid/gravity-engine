@@ -144,33 +144,71 @@ export const finish = String.raw`
           if(coach)interior+=vec3(.329,.314,.248)*(.083+.51*cabinNight)*(.54+railWash);
           // Trace the dashboard and overhead tracks at their own depths.
           float controlsZ=compact?(job==4?.657:.554)-mid:len-.49;
-          vec2 controls=origin+delta*(flank?frame.z-.14:depth-hand*controlsZ);
           if(!coach){
+            // The instrument bezel is recessed into the driver's side
+            // cowl. Only reflected light reaches the outer windshield.
+            vec2 controls=origin+delta*(flank?frame.z+hand*cabin.w:depth-hand*controlsZ);
             float lateral=flank?controls.x-controlsZ:controls.x+cabin.w;
             float dashY=compact?(job==4?.071:.033):.206;
-            float dash=max(abs(lateral)-.173,abs(controls.y-dashY)-.043);
-            interior+=vec3(.119,.34,.329)*(1.-smoothstep(-aa,aa,dash));
+            vec2 local=vec2(lateral,controls.y-dashY);
+            float dash=max(abs(local.x)-(flank?.044:.204),abs(local.y)-.061);
+            float wake=(flank||hand>0.)?1.-smoothstep(-aa,aa,dash):0.;
+            interior=mix(interior,vec3(.042,.053,.067),wake);
+            float sampleX=clamp((local.x+.159)/.039,0.,8.);
+            float span=.013+.019*abs(sin(floor(sampleX)*1.41));
+            float bar=max((abs(fract(sampleX)-.5)-.266)*.039,abs(local.y+.022)-span);
+            float readout=1.-smoothstep(-aa,aa,bar);
+            vec3 digits=mix(vec3(.062,.223,.218),vec3(.313,.253,.149),step(6.,sampleX));
+            interior+=digits*(.14+.72*readout)*wake*(flank?.32:1.);
           }else{
+            // Running rails and the four narrow grip loops line up
+            // with the rails at x=±.507 and the pair of door posts.
             vec2 rail=origin+delta*(flank?frame.z-.507:depth-.923);
-            float post=flank?abs(abs(rail.x)-.923):abs(rail.x-.507);
-            interior=mix(interior,vec3(.315,.294,.237),1.-smoothstep(.015,.027+aa,post));
-            float strip=abs(origin.y+delta.y*(depth-.251)-h+.036);
+            float post=abs(abs(rail.x)-(flank?.923:.507));
+            float grip=1.-smoothstep(.015,.027+aa,post);
+            if(flank){
+              grip=max(grip,1.-smoothstep(.011,.025+aa,abs(rail.y-1.203)));
+              float drop=clamp((1.203-rail.y)/.183,0.,1.);
+              float x=abs(post-.24);
+              float strap=max(abs(x-mix(.016,.064,drop))-.009,abs(rail.y-1.1115)-.0915);
+              float handle=max(abs(rail.y-1.02)-.016,x-.078);
+              float gripLoop=1.-smoothstep(-aa,aa,min(strap,handle));
+              interior=mix(interior,vec3(.069,.063,.041),gripLoop*(1.-smoothstep(.014,.043,pixel)));
+            }
+            interior=mix(interior,vec3(.315,.294,.237),grip);
+            float strip=abs(origin.y+delta.y*(flank?depth-.251:depth-1.3)-h+.036);
             interior+=vec3(.67,.662,.531)*(.64+.36*cabinNight)*(1.-smoothstep(.014,.043+aa,strip));
           }
           // Seats and separate headrests are empty. The sight line targets
           // the nearest complete seat, including offset single-seat cabs.
-          float desk=coach?hand*cabin.z:cabin.z-mid;
+          float backrest=compact?(hand>0.?-.09:job==4?-1.045:-.937):cabin.z;
+          float desk=(coach?hand*(cabin.z+.201):backrest)-mid;
           float chairDepth=flank?frame.z-(single?-hand:1.)*cabin.w:depth-hand*desk;
           vec2 chair=origin+delta*chairDepth;
-          float acrossSeat=flank?(coach?abs(chair.x):chair.x+mid)-cabin.z:
+          float acrossSeat=flank?(coach?abs(chair.x+mid)-.201:chair.x+mid)-cabin.z:
             (single?chair.x+cabin.w:abs(chair.x)-cabin.w);
           // Upper seat backs and their separate head restraints.
           if(compact&&flank)acrossSeat=min(abs(acrossSeat+.201),
             abs(chair.x+mid+(job==4?1.045:.937)));
           float shoulder=compact?(job==4?.327:.232):job>=6?.475:coach?.516:.645;
           float seat=max(abs(acrossSeat)-(flank?.079:.206),chair.y-shoulder);
-          float rest=max(abs(acrossSeat)-(flank?.057:.128),abs(chair.y-shoulder-.069)-.057);
+          float rest=max(abs(acrossSeat)-(flank?.057:.128),abs(chair.y-shoulder-.098)-.063);
+          rest=max(rest,(abs(acrossSeat)+abs(chair.y-shoulder-.098)-(flank?.104:.164))*.707);
           interior=mix(interior,vec3(.045,.053,.058),1.-smoothstep(-aa,aa,min(seat,rest)));
+          // The frost and grit masks use local glass coordinates so
+          // they remain seated on each physical window during turns.
+          if(closeSkin>0.){
+            float unit=mod(-floor(motorLights.y*.5+.25)-1.,64.);
+            float sill=1.-smoothstep(.018,.078+.026*wash,seam);
+            float buildup=sill*closeSkin*clamp(.62+.26*line+.37*grit,.0,1.);
+            vec3 depositTint=unit>=42.?vec3(.347,.205,.102):unit>=21.?vec3(.473,.565,.58):vec3(.174,.226,.242);
+            interior=mix(interior,depositTint*(.19+.81*roadDay),buildup*.43);
+            if(!flank&&hand<0.&&compact){
+              float heat=abs(fract(q.y*17.)-.5);
+              float wire=1.-smoothstep(.016,.032+17.*pixel,heat);
+              interior=mix(interior,vec3(.102,.066,.043),wire*rail*.51*(1.-smoothstep(.002,.018,pixel)));
+            }
+          }
           transmitted=mix(transmitted,interior,reach);
         }
         #endif

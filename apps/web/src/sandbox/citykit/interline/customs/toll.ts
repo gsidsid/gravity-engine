@@ -21,7 +21,7 @@ function openFrame(d:Yard,s:-1|1){
     if(!mid)continue
     box(weld,1.017*a,12.236,z,.422,6.498,3.874,.084)
     t.pipe(cast,[p,11.571,s*2.077],[p+a*.659,12.059,s*2.696],.354,fine?12:6)
-      if(fine)for(const k of hands)box(rim,a*1.183,14.493,z+k*1.339,.391,.453,.693,.062)
+    if(fine)for(const k of hands)box(rim,a*1.183,14.493,z+k*1.339,.391,.453,.693,.062)
   }
 }
 

@@ -110,15 +110,15 @@ export function waiting(d:Yard){
   }
 }
 
-export function indexSign(d:Yard,centre:boolean,towardsExit:boolean){
+export function indexSign(d:Yard,route:'LIFT A'|'LIFT B'|null){
   const h=5.74
   d.box(ink,0,h,.08,5.168,1.126,.216)
   if(!d.mid)return
-  if(centre){
-    for(const s of hands)arrow(d,s*2.031,h,.188,.561,s>0?1:3,jade)
-    legend(d,'EXIT',0,h,.207,2.577,.693,pearl)
-  }else{
+  if(route){
     arrow(d,-1.871,h,.188,.664,2,jade)
-    legend(d,towardsExit?'LIFTS':'WAY OUT',.531,h,.207,3.459,.633,pearl)
+    legend(d,route,.531,h,.207,3.459,.633,pearl)
+  }else{
+    for(const s of hands)d.box(lamp,s*2.183,h,.188,.143,.742,.117)
+    legend(d,'TRACK END',0,h,.207,3.838,.612,pearl)
   }
 }

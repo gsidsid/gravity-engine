@@ -53,6 +53,7 @@ if(process.env.PAINT_GL==='1'){
     const page=await browser.newPage()
     await glazingProof(page)
     await contactProof(page)
+    await lampProof()
     const noise=port.slice(port.indexOf('float lumenHash('),port.indexOf('void lumenTap('))
     const start=port.indexOf('// Negative lots are')
     const end=port.indexOf('else fleetWear(',start)
@@ -294,4 +295,40 @@ async function contactProof(page) {
     return list
   },{vertex,fragment:contactFragment(Math.tan(lock))})
   console.log('tyre/chassis/flank/perimeter alpha',contacts)
+}
+
+// World-space lighting and site-space haze take different paths through
+// the renderer. At remote survey stations both must still meet the lens.
+async function lampProof() {
+  const {library}=await import('../terrace/load.mjs')
+  const {surfaceLamp,halo,lowBeam,rearLamp}=await library('mobility/motor/contactLight.ts')
+  const {fall}=await library('../land/curve.ts')
+  const {Vector3,Matrix}=await import(new URL('../../node_modules/@babylonjs/core/Maths/math.vector.js',source))
+  const positions=new Float32Array(3)
+  let count=0,worst=0
+  const a=new Vector3(),b=new Vector3()
+  for(const yaw of [0,.785,-1.28])for(const axis of [0,.017])for(const shift of [0,930,14500]){
+    const m=Matrix.RotationYawPitchRoll(yaw,axis,-.47*axis)
+    m.setTranslationFromFloats(-shift,570,shift*.35)
+    for(const x of [-.61,.61])for(const z of [-2.447,2.447]){
+      surfaceLamp(a,m,x,.624,z)
+      halo(positions,0,m,x,.624,z)
+      Vector3.TransformCoordinatesFromFloatsToRef(...positions,m,b)
+      const c=Vector3.TransformCoordinates(new Vector3(x,.624,z),m)
+      c.y-=fall(Math.hypot(c.x,c.z))
+      worst=Math.max(worst,Vector3.Distance(a,b),Vector3.Distance(a,c))
+      count++
+    }
+  }
+  assert.ok(worst<.003,'halo shift '+worst)
+  const clear={sight_m:6000,precipitation:0}
+  const day=lowBeam(.82,clear),dusk=lowBeam(.044,clear),night=lowBeam(-.3,clear)
+  assert.ok(day>.1&&day<.3&&day<dusk&&dusk<night&&night===1)
+  assert.ok(lowBeam(.82,{...clear,sight_m:310})===night)
+  assert.ok(lowBeam(.82,{...clear,precipitation:.8})>dusk)
+  for(const power of [day,dusk,night]){
+    assert.ok(rearLamp(0,power)<rearLamp(.5,power))
+    assert.equal(rearLamp(1,power),96)
+  }
+  console.log('surveyed lamp pairs',{count,worst,day,dusk,night})
 }
