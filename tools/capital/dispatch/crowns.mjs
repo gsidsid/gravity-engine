@@ -7,7 +7,7 @@ import {Works,library,root} from '../terrace/load.mjs'
 import {capture} from '../terrace/check.mjs'
 import {skins} from '../terrace/skins.mjs'
 import {islands} from '../infrastructure/contact.mjs'
-const procs=new Map([['exchange','exchangeRoof'],['slip','slipRoof'],['barrage','dryCrest']].map(
+const procs=new Map([['exchange','exchangeRoof'],['slip','slipRoof'],['barrage','dryCrest'],['weirs','regionalCrest']].map(
   ([f,s])=>[new URL('citykit/crowns/'+f+'.ts',root).href,s]))
 const hook=registerHooks({load(url,ctx,next){
   if(!procs.has(url))return next(url,ctx)
@@ -18,6 +18,8 @@ const hook=registerHooks({load(url,ctx,next){
 }})
 const {drawStreet}=await library('../view/streetModels.ts')
 const {plant}=await library('../urban/citadels/plant.ts')
+const {gallery}=await library('../urban/citadels/shop.ts')
+const {tile}=await library('../port/kit.ts')
 const {socket}=await library('products/survey.ts')
 const {sub,dot,cross,unit}=await library('../vessel/geometry.ts')
 hook.deregister()
@@ -27,7 +29,13 @@ globalThis.traceRoof=(b,draw)=>{
   const first=t.pos.length/3,begin=t.idx.length
   if(original){
     if(b.id===0){plant(b,133,474,26,5);plant(b,-76,504,78,4)}
-    if(b.id===2)plant(b,142,195,-56,6)
+    if(b.id===2){
+      if(!b.dry){
+        for(const side of [-1,1])gallery(b,side*220,-16,19,44,221,241,b.shell,tile.ribbon)
+        gallery(b,-55,-42,98,32,248,262,b.shell,tile.transit)
+      }
+      plant(b,142,195,-56,6)
+    }
     if(b.id===5){plant(b,87,348,27,7);plant(b,-93,348,27,6)}
   }else draw(b)
   block={first,begin,last:t.pos.length/3,end:t.idx.length}
@@ -113,7 +121,6 @@ for(const [col,theme] of ['alpine','ice','badlands'].entries())
 for(const f of [46,51,48])
 for(const level of [0,1,2]){
   const [u,v,h,[cx,cy,cz,w],paths]=floors[f]
-  const changed=f!==48||theme==='badlands'
   const src={theme,family:f,variant:0,level}
   const old=new Works()
   block=null;original=true
@@ -123,14 +130,9 @@ for(const level of [0,1,2]){
   block=null;original=false
   drawStreet(output,src)
   const parts=done(),issues=new Set()
-  assert.equal(!!block,changed,'programme dispatch '+theme+'/'+f+'/'+level)
+  assert.equal(!!block,true,'programme dispatch '+theme+'/'+f+'/'+level)
   const bill=t.idx.length/3
   if(level===2)await snapshot(t,f,col)
-  if(!changed){
-    assert.equal(bill,old.g.idx.length/3)
-    console.log(theme,f,level,'original unmodified',bill)
-    continue
-  }
   const {first,last,begin,end}=block
   const {pos,idx,norm}=t
   const lot=[0,0,u,v,0,h,1,0,f,0]
@@ -190,7 +192,7 @@ for(const level of [0,1,2]){
   checks++
   flags+=issues.size
 }
-for(const [key,set] of variants)if(!key.startsWith('48/')&&set.size!==3){
+for(const [key,set] of variants)if(set.size!==3){
   console.log(key,'missing district silhouette');flags++
 }
 const create={width:3*W+2*gap,height:3*H+2*gap,channels:3,background:'#20272d'}

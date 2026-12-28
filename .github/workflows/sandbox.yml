@@ -1,4 +1,4 @@
-name: Capital kerbkeel study
+name: Capital kerbridgeway study
 on:
   workflow_dispatch:
 permissions:
@@ -48,10 +48,15 @@ jobs:
         shell: bash
         run: |
           node tools/capital/dispatch/quayside.mjs quayside.jpg 2>&1 |tee quayside.txt
+      - name: Ridge
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/ridge.mjs ridge.jpg 2>&1|tee ridge.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbkeel
+          name: kerbridgeway
           retention-days: 2
           path: |
             *.txt
