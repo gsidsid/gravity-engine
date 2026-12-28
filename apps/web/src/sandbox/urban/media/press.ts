@@ -1,4 +1,4 @@
-import { counterRoll } from '../../citykit/letterpress/counterRoll'
+import { contactPrint, counterRoll } from '../../citykit/letterpress/counterRoll'
 import { clients } from '../../citykit/companies/spectrum'
 import { expose } from '../../citykit/companies/cycles'
 import type { PortTheme } from '../../berths/reserve'
@@ -278,5 +278,6 @@ export function* printPosters(theme:PortTheme){
     data.set(primary,row*width*256*4)
     yield
   }
+  yield* contactPrint(g,theme,data,width)
   return {width,height,data}
 }

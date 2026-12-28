@@ -1,3 +1,5 @@
+import { serviceTaskGLSL } from '../../citykit/streetside/servicesGlow'
+import { counterGLSL } from '../../citykit/letterpress/reader'
 import { transmission } from '../../citykit/companies/transmission'
 import { posterHeight, posterWidth } from '../../citykit/companies/aperture'
 import { spillDefinitions } from '../media/spill'
@@ -17,6 +19,8 @@ ${nightWindows}
 
 #ifdef DIFFUSE
 ${transmission}
+${counterGLSL}
+${serviceTaskGLSL}
 // Keep the spill recorded on the roof plan in step with the window
 // circuit below it. A small pool of light in a dark tar gutter and a
 // bay of frosted glass must not both read as luminous panels.
@@ -46,6 +50,10 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
   vec2 ax=dFdx(art),ay=dFdy(art);
   vec2 aperture=vec2((-uv.x-2.)*128.,(-uv.y-47.5)*64.);
   vec2 ux=dFdx(aperture),uy=dFdy(aperture);
+  if(uv.y< -48.&&uv.y> -50.&&uv.x<-.5){
+    serviceTask(uv,look,radiance);
+    return;
+  }
   if(uv.y< -47.&&uv.y> -48.&&uv.x<-.5){
     // A translucent safety pane, then baffles on the inner chord. The
     // long axis follows the actual joists on stepped and turned roofs.
@@ -97,7 +105,9 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     vec2 ground=vec2(dot(normal.xz,cityFrame.xy),dot(normal.xz,cityFrame.zw));
     float phase=fract(dot(ground,at)*.0114+.179*row+.257*portClimate);
     vec3 led;
-    if(sheet.x>1536.){
+    if(sheet.x>1536.&&sheet.y>208.){
+      led=counterPrint(sheet,plate,row,phase,portTime,span,night);
+    }else if(sheet.x>1536.){
       float sub=step(104.,sheet.y);
       vec2 p=(sheet-vec2(1544.,8.+104.*sub))/vec2(496.,88.);
       led=neonType(plate,p,row,sub,phase,portTime,span,night);

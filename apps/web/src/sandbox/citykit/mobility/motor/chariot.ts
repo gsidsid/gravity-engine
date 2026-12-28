@@ -1,5 +1,6 @@
 import { hireValance } from './equipment'
 import { hail, haunch, windChannel } from './pressworkHire'
+import { induction } from './induction'
 import { bonnet } from './bonnet'
 import { reversing } from './screenKit'
 import { type Car, sides, iron, steel } from '../../../urban/fleet/schedule'
@@ -55,7 +56,7 @@ function nose(b:Car) {
     t.pipe(steel,[0,.607,2.406],[0,.607,2.424],.021,12)
     t.pipe(obsidian,[0,.607,2.42],[0,.607,2.43],.015,12)
   }
-  duct(b,1,[[-.561,.302],[-.483,.224],[.483,.224],[.561,.302],[.421,.468],[-.421,.468]],b.accent,5,.018)
+  induction(b)
   for(const s of sides) {
     duct(b,1,[[s*.535,.46],[s*.674,.268],[s*.81,.268],[s*.866,.324],[s*.866,.468],[s*.548,.485]],black,3,.056)
     returnWing(b,1,s)

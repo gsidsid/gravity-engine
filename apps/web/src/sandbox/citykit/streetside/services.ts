@@ -1,6 +1,7 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { shop, type Shop } from './servicesKit.ts'
+import { cabinetLights } from './servicesHoods.ts'
 import { sorting, weir, wharf } from './servicesRange.ts'
 import { glycol, mailbox, pulper } from './servicesFrost.ts'
 import { baler, dispatch, rotor } from './servicesCopper.ts'
@@ -37,6 +38,11 @@ const patterns:Record<PortTheme,Pattern[]>={
 export function services(theme:PortTheme):Service[] {
   return patterns[theme].map(([id,category,width,depth,height,make])=>({
     id,category,width,depth,height,
-    build:(g,fine)=>make(shop(g,theme,id,fine)),
+    build:(g,fine)=>{
+      const begin=g.g.content().uv.length
+      const a=shop(g,theme,id,fine)
+      make(a)
+      cabinetLights(a,id,begin)
+    },
   }))
 }
