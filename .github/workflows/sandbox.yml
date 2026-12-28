@@ -1,4 +1,4 @@
-name: Capital kerbjunction study
+name: Capital kerbfreight study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -38,41 +32,15 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Web
+      - name: Wheels
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Route
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/routeletter.mjs 2>&1|tee route.txt
-      - name: Portal
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          depth=298; if [ "$name" = badlands ];then depth=329;fi
-          THEMES=$name DEPTHS=$depth node tools/capital/dispatch/portal.mjs > station.txt 2>&1;tail -5 station.txt
-      - name: Landing
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/landing.mjs seatplan/live.json 2>&1|tee lift.txt
+          LIMIT=50 node tools/capital/dispatch/fleetcheck.mjs 5 2>&1|tee cold.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbjunction-${{ matrix.mission }}
+          name: kerbfreight
           retention-days: 2
           path: |
             *.txt
