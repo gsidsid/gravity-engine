@@ -2,6 +2,8 @@
 // only WebGL2 calls on a fresh browser. No game build needed on replay.
 // node scripts/flight-study/first-gl.mjs capture ../../game city city.gl.gz --software
 // node scripts/flight-study/first-gl.mjs replay city.gl.gz report --channel chrome --modes link,nodraw,scissor,full,fenced
+// Three first-use boundaries, identical draw stream:
+// node scripts/flight-study/first-gl.mjs replay city.gl.gz parts --webkit --modes full,flushed,queued,grouped,full
 // Private fixture data only. Use archives from your own instrumented build.
 import { parseArgs } from 'node:util'
 import { mkdirSync,readFileSync,writeFileSync } from 'node:fs'
@@ -201,6 +203,9 @@ async function replay({mode,chunk}){
   const sleep=ms=>new Promise(done=>setTimeout(done,ms))
   const start=performance.now(),elapsed=()=>performance.now()-start
   let op=0,draws=0,active,scissor=false,rect=[0,0,...h.size],since=0
+  const split=['grouped','queued','flushed'].includes(mode)
+  const cubes=new Map(),boundaries=new Set(),pending=[]
+  let target=null,faces=0
   const mark=(stage,extra={})=>window.__checkpoint({stage,ms:elapsed(),op,draws,id:active?.id,...extra})
   canvas.addEventListener('webglcontextlost',e=>mark('lost',{message:e.statusMessage}))
   await mark('start',{renderer,parallel:!!parallel,site:h.site,target:h.frame,programs,requested:h.draws,commands:stream.length})
@@ -210,11 +215,13 @@ async function replay({mode,chunk}){
     if(err)throw Error('WebGL error 0x'+err.toString(16))
   }
   async function fence(label){
+    const at=elapsed()
     const ticket=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)
     if(!ticket)throw Error('Failed to issue '+label+' fence')
-    const began=elapsed()
-    mark('fence',{label})
+    const issued=elapsed()
     gl.flush()
+    const began=elapsed()
+    mark('fence',{label,at,issued,flushed:began})
     let polls=0
     try{
       for(;;){
@@ -227,6 +234,22 @@ async function replay({mode,chunk}){
       check()
       mark('retired',{label,polls,wall:elapsed()-began})
     }finally{gl.deleteSync(ticket)}
+  }
+  // No event-loop turns and no polling for either nonblocking treatment.
+  // Record the API return timestamps locally before sending any telemetry.
+  function splitGroup(label){
+    boundaries.add(label)
+    if(mode==='grouped')return fence(label)
+    const at=elapsed()
+    if(mode==='queued'){
+      const ticket=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)
+      if(!ticket)throw Error('Failed to queue '+label)
+      pending.push({ticket,label})
+    }
+    const issued=elapsed()
+    gl.flush()
+    const flushed=elapsed()
+    mark(mode,{label,at,issued,flushed})
   }
   try{
     for(const {name,args,values:a,key} of stream){
@@ -249,6 +272,25 @@ async function replay({mode,chunk}){
       if(name==='disable'&&a[0]===gl.SCISSOR_TEST)scissor=false
       if(name==='scissor')rect=a
       const draw=drawCall.test(name)
+      if(split){
+        if(name==='bindFramebuffer'&&a[0]!==gl.READ_FRAMEBUFFER)target=a[1]
+        if(name.startsWith('framebuffer')&&a[0]!==gl.READ_FRAMEBUFFER&&a[1]===gl.COLOR_ATTACHMENT0){
+          const face=a[2]-gl.TEXTURE_CUBE_MAP_POSITIVE_X
+          if(name==='framebufferTexture2D'&&a[3]&&face>=0&&face<6)cubes.set(target,face)
+          else cubes.delete(target)
+        }
+        if(draw){
+          if(cubes.has(target))faces|=1<<cubes.get(target)
+          else if(faces===63&&!boundaries.has('after-cube')){
+            const pause=splitGroup('after-cube')
+            if(pause)await pause
+          }
+          if(!boundaries.has('before-soak')&&active?.shaders.some(s=>s?.name==='fragment:Light • rain on surfaces')){
+            const pause=splitGroup('before-soak')
+            if(pause)await pause
+          }
+        }
+      }
       if(draw){
         if(!active)throw Error('Draw with no program')
         if(mode==='nodraw')continue
@@ -269,6 +311,10 @@ async function replay({mode,chunk}){
         refs.set(key,result)
       }
       if(!draw)continue
+      if(split&&!boundaries.has('after-trace')&&active.shaders.some(s=>s?.name==='fragment:Light • paths')){
+        const pause=splitGroup('after-trace')
+        if(pause)await pause
+      }
       if(mode==='scissor'){
         gl.scissor(...rect)
         if(!scissor)gl.disable(gl.SCISSOR_TEST)
@@ -292,6 +338,15 @@ async function replay({mode,chunk}){
       }
     }
     await fence('end')
+    if(split){
+      if(boundaries.size!==3)throw Error('Incomplete first-use boundaries '+[...boundaries]+' cube mask '+faces)
+      for(const {ticket,label} of pending){
+        const state=gl.clientWaitSync(ticket,0,0)
+        gl.deleteSync(ticket)
+        if(state!==gl.ALREADY_SIGNALED&&state!==gl.CONDITION_SATISFIED)throw Error('Unretired '+label)
+      }
+      check()
+    }
     if(!['link','nodraw'].includes(mode)&&(draws!==h.draws||canvas.width!==h.frame.size[0]||canvas.height!==h.frame.size[1]))
       throw Error('Incorrect draw count or final canvas size')
     await mark('ok',{programs,size:[canvas.width,canvas.height]})
@@ -306,7 +361,7 @@ async function replayArchive(archive,out){
   const file=readFileSync(archive)
   const modes=(values.modes??'link,nodraw,scissor,full,fenced').split(',')
   const chunk=Number(values.chunks??16)
-  if(!Number.isInteger(chunk)||chunk<1||!modes.every(m=>['link','nodraw','scissor','fixed','full','slices','fenced'].includes(m)))throw Error('Invalid mode or chunk')
+  if(!Number.isInteger(chunk)||chunk<1||!modes.every(m=>['link','nodraw','scissor','fixed','full','slices','fenced','grouped','flushed','queued'].includes(m)))throw Error('Invalid mode or chunk')
   mkdirSync(out)
   const server=createServer((req,res)=>{
     if(req.url==='/calls'){
