@@ -90,6 +90,7 @@ test('braking reconsiders deferred trees on the same order and retains resident 
   assert.ok(cost > 0)
   gate.course()
   forest.forecast(gate.move(0, 0, 0, edges))
+  show()
   assert.deepEqual(feed(), [1, 3])
   show()
   assert.equal(forest.stats.triangles, cost)

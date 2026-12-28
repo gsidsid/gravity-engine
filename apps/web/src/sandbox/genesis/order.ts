@@ -13,6 +13,8 @@ export type Eye = {
   edges?: Float64Array
   /** Motion allowed around the centre of an ordered view. */
   travel?: number
+  /** Only card coverage gets the extra frame, never the age of a growth request. */
+  branchTravel?: number
   swing?: number
 }
 const steps = 256
@@ -35,10 +37,11 @@ export function passage(eye: Eye, last?: Eye): Eye {
   // from this centre. Give the sorter that much room on a steady course.
   // Otherwise an ordinary crossing keeps resubmitting whole stands.
   const second = straight ? Math.min(136, 1.5 * step + 4) : 0
+  const branchTravel = Math.max(ahead, step * 0.65 + 12)
   return {
     ...eye,
     x: eye.x + x / 2, y: eye.y + y / 2, z: eye.z + z / 2,
-    travel: Math.max(ahead, step * 0.65 + 12, second),
+    travel: Math.max(branchTravel, second), branchTravel,
     swing: straight ? 0.045 : turn,
   }
 }
