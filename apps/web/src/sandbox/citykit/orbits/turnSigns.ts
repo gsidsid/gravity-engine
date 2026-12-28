@@ -94,7 +94,7 @@ function foot(d:Yard,small:boolean){
 
 function blade(d:Yard,turn:Hand){
   const {box,mid,fine}=d
-  slab(d,[0,3.709,1.424,2.026,.196],.173,.529,d.ice?d.alum:reflector,.063)
+  slab(d,[0,3.709,1.424,2.026,d.ice?.064:d.dry?[.031,.126,.038,.126]:[.196,.196,.042,.042]],.173,.529,d.ice?d.alum:reflector,.063)
   lightbox(d,[0,3.718,1.253,1.873,.132],.482,.633,ink,'blade')
   chevron(d,-turn*.074,3.724,.625,1.316,turn)
   box(d.dry?oxide:cast,0,4.666,.621,1.475,.151,d.ice?.951:.653,.03)
@@ -122,7 +122,7 @@ function cantilever(d:Yard,k:number) {
       if(mid)box(zinc,i*1.554*k,y,-.787,.459,.511,.121,.046)
     }
   }else if(d.ice){
-    slab(d,[3.12*k,8.512,6.671,3.68,[.382,.526,.224,.224]],-.817,.271,d.spine,.201)
+    slab(d,[3.12*k,8.512,6.671,3.68,[.157,.157,.073,.073]],-.817,.271,d.spine,.201)
     box(cast,3.132*k,10.211,.083,6.814,.357,1.975,.076)
     box(d.alum,3.093*k,10.401,.078,6.746,.149,1.897,.051)
     if(mid)for(let i=1;i<=5;i++){
@@ -151,6 +151,11 @@ function cantilever(d:Yard,k:number) {
   }
 }
 
+function tack(d:Yard,x:number,y:number,z:number,r:number){
+  d.t.pipe(zinc,[x,y,z],[x,y,z+.051],r,8)
+  if(d.fine)d.t.pipe(ink,[x,y,z+.044],[x,y,z+.072],r*.626,6)
+}
+
 export function turnSign(g:Works,theme:PortTheme,lod:number,{text,arrow:turn,reverse}:Reading){
   const d=returnWall(yard(g,theme,lod),0,0,-1)
   const {box,mid,fine}=d
@@ -159,8 +164,70 @@ export function turnSign(g:Works,theme:PortTheme,lod:number,{text,arrow:turn,rev
   const speed=text==='50'||text==='70',k=speed?turn:-turn
   cantilever(d,k)
   const x=3.129*k,z=.686
-  slab(d,[x,8.349,6.716,3.387,[.357,.503,.226,.219]],-.198,.306,cast,.073)
-  slab(d,[x,8.362,6.506,3.176,.227],.267,.482,speed?reflector:d.alum,.073)
+  if(d.dry){
+    // The carrier is two pressed channels and a riveted zinc sheet.
+    // Its turned-up ends are open to shed wind-blown dust.
+    box(cast,x,8.342,.061,6.633,3.219,.496,.022)
+    box(speed?reflector:d.spine,x,8.367,.385,6.493,3.067,.202,.017)
+    for(const e of ends){
+      const v=8.327+e*1.619
+      box(oxide,x,v,.207,6.932,.215,.589,.027)
+      box(weld,x,v+.068*e,.493,6.719,.074,.061)
+      const u=x+3.221*e
+      for(let i=0;i<3;i++){
+        const p=7.332+i*1.023
+        box(i===1?d.lip:cast,u,p,.447,.238,.991,.279,.019)
+        if(!mid)continue
+        for(const q of ends)tack(d,u,p+q*.358,.573,.044)
+      }
+    }
+    if(mid){
+      for(const e of ends){
+        const u=x+1.417*e
+        box(d.spine,u,9.978,.519,2.526,.156,.633,.014)
+        box(weld,u,10.041,.823,2.429,.068,.073)
+        if(fine)for(let i=-3;i<=3;i++)
+          box(ink,u+i*.306,9.968,.842,.228,.036,.039)
+      }
+    }
+  }else if(d.ice){
+    // Continuous heated sill. Slots on the two ends of the scupper
+    // discharge behind the barrier. Keep the A1 route tab above it.
+    box(d.hull,x,8.352,.309,6.618,3.316,.319,.047)
+    box(ink,x,8.348,.416,6.433,3.097,.181,.018)
+    box(d.alum,x,6.722,.385,6.547,.319,.917,.048)
+    box(d.lip,x,6.681,.82,6.292,.117,.126,.021)
+    if(mid){
+      for(const e of ends){
+        const u=x+e*3.192
+        box(d.lip,u,8.379,.493,.177,2.953,.326,.021)
+        box(d.spine,u,8.277,.634,.105,2.287,.09)
+        box(d.alum,u,8.313,.671,.057,1.44,.054)
+        if(fine)for(let i=0;i<5;i++)
+          box(ink,x+e*(1.95+.182*i),6.705,.881,.126,.063,.051)
+      }
+    }
+  }else{
+    // Range uses a low gutter folded to the uphill end. Keep the
+    // shoulder sign rectangular where the visor beds onto the jamb.
+    slab(d,[x,8.349,6.716,3.387,[.119,.119,.052,.052]],-.198,.306,cast,.049)
+    slab(d,[x,8.362,6.506,3.176,[.066,.066,.041,.041]],.267,.482,speed?reflector:d.alum,.033)
+    for(const e of ends){
+      const v=x+e*1.894
+      box(d.service,v,9.967,.393,1.496,.171,.848,.026)
+      box(d.lip,v,10.043,.783,1.544,.064,.131,.012)
+      if(mid){
+        box(d.spine,x+e*3.282,8.475,.301,.154,2.988,.446,.019)
+        box(d.lip,x+e*3.305,8.347,.511,.105,2.299,.137,.011)
+      }
+    }
+    if(mid){
+      box(ink,x,6.739,.332,5.214,.172,.538,.019)
+      box(weld,x,6.746,.571,4.684,.116,.196,.014)
+      if(fine)for(let i=-3;i<=3;i++)
+        box(cast,x+i*.638,6.722,.674,.503,.049,.043)
+    }
+  }
   lightbox(d,[x,8.374,6.271,2.954,.168],.432,z,speed?ink:text==='PORT'?ocean:sea,
     speed?'advisory':text==='PORT'?'port':'way')
   if(speed){
