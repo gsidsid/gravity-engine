@@ -9,7 +9,7 @@ import { elevation, grade, halfWidth, side } from './grade'
 import { warren } from './warren'
 import { radialCut } from '../mobility/interlock.ts'
 import { fairing, strut } from './fairing'
-import { isolator } from './isolator'
+export { shoulder } from './gantryMast'
 import { containment, markers } from './containment'
 import { deposits, intervals, paintedLanes } from './surfacing'
 
@@ -255,30 +255,6 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
     }
   }
   if(starts)sections(g,spans,origin,starts)
-}
-
-/** +Z faces into the curve. The foot wraps the outer crash rail. The
- * canted knee and service tray carry a standard expressway light head. */
-export function shoulder(g:Works,theme:PortTheme,lod:number) {
-  const t=stock[theme],b=g.g
-  b.box(t.frame,[0,.396,.018],[.926,2.834,.82],lod?.069:0)
-  b.box(t.flank,[0,5.738,0],[.52,11.771,.538],lod?.043:0)
-  b.box(t.rib,[0,11.823,1.114],[4.56,.753,1.75],lod?.073:0)
-  b.box(t.frame,[0,12.282,1.53],[4.612,.464,.934],lod?.044:0)
-  if(!lod)return
-  for(const s of sides){
-    b.beam(t.frame,[s*.178,10.994,.015],[s*.178,11.97,.991],.226,.216)
-    b.box(zinc,[s*.281,6.284,-.034],[.084,9.844,.29])
-    b.box(black,[s*1.714,11.879,.313],[.381,.496,.158])
-  }
-  isolator(g,theme,lod)
-  b.box(dark,[0,2.116,-.226],[.79,1.432,.351],.053)
-  b.box(theme==='badlands'?copper:t.trim,[0,2.156,-.396],[.613,.781,.095])
-  if(lod<2)return
-  for(const x of [-.321,.321])for(const y of [-.663,.638,1.617])
-    b.pipe(zinc,[x,y,-.446],[x,y,-.354],.059,6)
-  for(let i=0;i<6;i++)b.box(t.rib,[0,1.883+i*.103,-.44],[.462,.042,.046])
-  for(const x of [-1.54,0,1.54])b.box(black,[x,12.505,1.37],[.672,.117,.417])
 }
 
 // The vertical post is scaled between the real pile seat and the
