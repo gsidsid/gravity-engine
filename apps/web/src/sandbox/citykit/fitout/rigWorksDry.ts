@@ -28,7 +28,7 @@ export function clarifier(q:WorksBench){
         block(oxidised,a,y,nose-.337,.607,.352,.639,.044)
         if(close){
           pipe(edge,[a,y-.041,nose-.211],[a,y+.077,nose-.211],r+.058,13)
-          block(dark,a,y+.019,nose+.051,.224,.094,.065)
+          block(dark,a,y+.019,nose+.011,.224,.107,.091)
         }
       }
     }
@@ -62,7 +62,7 @@ export function clarifier(q:WorksBench){
       }else block(m,u,y-.11,depth*.51,bay-.064,.149,depth*.974)
     }
     if(b.fine){
-      block(oxidised,(a+end)/2,y-.432,d*.273,end-a-.142,.116,d*.587)
+      block(oxidised,(a+end)/2,y-.432,d*.277,end-a-.142,.116,d*.587)
       if(fore){
         block(copper,(a+end)/2,y-.416,d*.682,end-a-.276,.137,d*.344,.018)
         block(dark,(a+end)/2,y-.499,d*.819,end-a-.441,.056,.119)

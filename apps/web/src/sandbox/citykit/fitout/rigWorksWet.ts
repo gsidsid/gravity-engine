@@ -11,7 +11,7 @@ export function sampleDeck(q:WorksBench){
   const y=Math.round(.4*rows)*rise
   for(let k=3;k<columns;k+=3){
     const x=pitch*k
-    block(enamel,x,h*.5,.197,.229,h-.093,.423)
+    block(enamel,x,h*.5,.192,.229,h-.093,.437)
     if(q.b.fine)block(alloy,x-.049,h*.503,.418,.041,h-.292,.044)
   }
   if(!fore){
@@ -42,11 +42,11 @@ export function sampleDeck(q:WorksBench){
   for(const level of [.545,1.131]){
     const l=left+(large?.102:1.096),r=right-(large?1.096:.102)
     pipe(level>1?edge:alloy,[l,y+level,lip-.093],[r,y+level,lip-.093],.041,9)
-    if(!close)beam(oxidised,[large?r:l,y+.034,lip-.093],[large?r:l,y+1.135,lip-.093],.072)
+    if(!close&&level>1)beam(oxidised,[large?r:l,y+.034,lip-.093],[large?r:l,y+1.135,lip-.093],.072)
   }
   for(const x of [left+.147,right-.147]){
     block(oxidised,x,y+.512,seat,.073,1.281,.084)
-    beam(alloy,[x,y+1.123,seat],[x,y+1.123,lip-.102],.06,.07)
+    beam(alloy,[x,y+1.125,seat],[x,y+1.125,lip-.102],.074,.078)
   }
   // Feed and return are physically keyed into the cross take-off.
   const x0=large?w-1.386:1.395

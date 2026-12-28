@@ -14,7 +14,7 @@ export function exchanger(a:Shop){
   badge(f,.29,.658,0,'RC-09',.411)
   note(f,-.262,.358,0,'LOCK OUT',.461,.078,true)
   seal(f,-.444,-.265,0)
-  lamp(f,.305,.369,0,.043,pilot)
+  lamp(f,.305,.455,0,.043,pilot)
   box(iron,-.642,1.181,.599,.242,.087,.028)
   for(const x of [-.707,-.578])bolt(x,1.188,.613,.014)
   note(station(a,.782,2.507,.6705),0,0,0,'HOT',.247,.074,true)
@@ -76,8 +76,8 @@ export function rollerTrim(a:Shop){
   for(const s of hands){
     const x=.338+.456*s
     // End caps and scalloped guide bushes on the travelling slats.
-    for(let j=0;j<10;j++){
-      const y=1.133+(j+.5)*.086
+    for(let j=0;j<6;j++){
+      const y=1.459+(j+.5)*.089
       box(j?anode:oxide,x,y,.595,.077,.047,.025)
       bolt(x,y,.6075,.009)
     }

@@ -136,11 +136,15 @@ function inspect(city,label,live){
         const offset=hand*(6.226-lane)
         const foot=r=>[r.x-offset*Math.sin(r.tangent),r.y,r.z+offset*Math.cos(r.tangent)]
         const l=foot(a),r=foot(b)
-        const [u,height,v]=l.map((q,i)=>q+t*(r[i]-q[i]))
+        const [u,height,v]=l.map((q,i)=>q+t*(r[i]-q))
+        if(![u,height,v].every(Number.isFinite))throw Error('Invalid lane interpolation')
         return [(u-gx)*gc-(v-gz)*gs,height-gy+h,(u-gx)*gs+(v-gz)*gc].map(v=>+v.toFixed(5))
       }
       const view=(key,from,at,fov)=>{
         const distance=Math.hypot(x-gx,z-gz)
+        if(key.startsWith("limit-")&&(cameras.get(key)?.distance??Infinity)>distance){
+          console.log("grade",key,"signed metres above old eye",+(from[1]-(y-gy+2.151)).toFixed(4))
+        }
         if((cameras.get(key)?.distance??Infinity)>distance)cameras.set(key,{distance,frame:[tag+'-'+key,from,at,fov]})
       }
       if(q.reverse)view('reverse',eye(20.08,2.263,3.8),p(-.12,7.282,-hand*3.488),.787)

@@ -14,7 +14,7 @@ const loc=p=>p.map(n=>n.toFixed(4)).join(',')
 const ref=p=>p.method+'('+loc(p.low.map((v,i)=>(v+p.high[i])*.5))+')'
 const v=(p,i)=>p.slice(3*i,3*i+3)
 const mounts={tanker:[-.579,3.085,2.278],tug:[.423,2.34,-.559],crane:[-.846,3.043,-2.804]}
-const slot=(u,v)=>u>.75&&u<.922&&v<=-10+.0001&&v>=-11-.0001?Math.floor((u-.75)*64):-1
+const slot=(u,v)=>u>.75&&u<.922&&v<=-10+.0001&&v>=-11-.0001?Math.floor((u-.75)*128):-1
 let flagged=0,draws=0
 for(const site of ['range','frost','copper'])for(const key of Object.keys(apronCells)){
   const c=apronCells[key]
@@ -40,7 +40,7 @@ for(const site of ['range','frost','copper'])for(const key of Object.keys(apronC
       if(!panes.has(id))panes.set(id,[])
       panes.get(id).push(a)
       const side=id%4,level=(y-c.sill)/c.rise
-      const u=((uv[2*i]-.75)*64-id-.125)/.75
+      const u=((uv[2*i]-.75)*128-id-.125)/.75
       if(Math.abs(uv[2*i+1]+10+level)>.0001)fault.add('optical height')
       if(side){
         if(Math.abs(c.back+c.span*u-z)>.0001||Math.abs(x-c.x-(side===1?-1:1)*c.half)>.0001)

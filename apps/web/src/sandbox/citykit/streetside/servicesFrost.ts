@@ -1,5 +1,6 @@
 import { formedTube, metal } from '../../port/metalwork'
 import { exchanger, jacket, rollerTrim } from './servicesFrostTrim.ts'
+import { defrost, receiver, transfer } from './servicesFrostline.ts'
 import { X, Y, Z } from '../../vessel/geometry'
 import { type Shop, bronze, chrome, chute, cutout, dial, ember, frame, gasket,
   hands, hose, iron, pilot, safety, shoe, slate, zinc } from './servicesKit.ts'
@@ -64,6 +65,7 @@ export function glycol(a:Shop){
   box(marine,-.058,.223,.733,2.146,.118,.079)
   for(const x of [-.931,-.494,.403,.938])bolt(x,.223,.7725,.021)
   exchanger(a)
+  defrost(a)
 }
 
 // Cold room with a spring-loaded receiving drawer under a segmented
@@ -74,11 +76,11 @@ export function mailbox(a:Shop){
   box(slate,.019,.371,-.049,1.969,.318,1.386)
   box(marine,-.686,1.475,-.026,.581,2.158,1.329)
   box(enamel,.313,1.502,-.208,1.387,2.101,1.137)
-  box(iron,.341,1.343,.354,1.234,1.413,.174)
+  box(iron,.341,1.765,.354,1.234,.595,.174)
   box(ivory,.311,.807,.391,1.367,.558,.488)
   for(const s of hands)
     box(ivory,.338+.613*s,1.592,.464,.144,1.184,.479)
-  box(gasket,.337,1.555,.467,1.082,.998,.096)
+  box(gasket,.337,1.751,.467,1.082,.606,.096)
   box(ivory,.316,2.245,.439,1.398,.421,.554)
   box(marine,.309,2.054,.664,1.327,.085,.201)
   box(ivory,-.024,2.577,-.014,2.114,.243,1.572)
@@ -86,9 +88,13 @@ export function mailbox(a:Shop){
   label('POST',.136,2.255,.716,.446,.133)
   box(safety,-.673,1.994,.637,.492,.161,.049)
   cover(iron,-.659,1.389,.697,.449,.786,.111,.045)
-  const n=fine?10:3
+  const n=fine?6:3
   for(let j=0;j<n;j++)
-    box(j===0?redLead:j%2?soot:frame,.339,1.133+(j+.5)*.86/n,.548,1.054,.853/n-.008,.093)
+    box(j===0?redLead:j%2?soot:frame,.339,1.459+(j+.5)*.534/n,.548,1.054,.531/n-.008,.093)
+  if(!fine){
+    box(gasket,.337,1.28,.357,1.076,.389,.083)
+    box(zinc,.337,1.105,.57,1.107,.096,.447)
+  }
   if(!fine)return
   cover(clay,.341,.795,.688,1.239,.422,.104,.054)
   pull(.343,.861,.688,.387,.022)
@@ -102,7 +108,7 @@ export function mailbox(a:Shop){
     box(soot,s*.838,.293,.674,.156,.173,.199)
     box(iron,s*.844,1.461,-.742,.174,1.855,.159)
   }
-  box(zinc,.338,1.173,.616,.523,.044,.074)
+  box(zinc,.338,1.501,.616,.523,.044,.074)
   box(ember,.327,2.003,.673,.891,.024,.094)
   box(dial,-.663,1.556,.695,.349,.214,.038)
   box(pilot,-.667,1.552,.717,.192,.032,.014)
@@ -115,6 +121,7 @@ export function mailbox(a:Shop){
   box(soot,.252,1.809,-.764,.899,.808,.089)
   for(let i=0;i<7;i++)box(zinc,.248,1.574+.073*i,-.805,.757,.034,.058)
   rollerTrim(a)
+  transfer(a)
 }
 
 // Insulated fibre pulper. Hoop straps clamp a replaceable vessel to
@@ -130,8 +137,16 @@ export function pulper(a:Shop){
   t.pipe(marine,[x,1.963,z],[x,2.128,z],.682,fine?32:12)
   t.pipe(enamel,[x,2.106,z],[x,2.339,z],.665,fine?32:12,.415)
   t.pipe(iron,[x,2.301,z],[x,2.452,z],.382,fine?24:10)
-  cover(enamel,x,1.294,.682,1.14,.911,.412,.094)
-  chute(a,x,1.154,.682,.924,.302,zinc)
+  cover(enamel,x,1.294,.619,1.14,.911,.349,.094)
+  cover(enamel,x,1.54,.682,1.137,.411,.102,.082)
+  cover(enamel,x,.909,.682,1.123,.137,.104,.048)
+  if(!fine){
+    box(gasket,x,1.153,.62,.97,.367,.037)
+    for(const s of hands){
+      box(zinc,x+.452*s,1.153,.703,.102,.394,.202)
+      box(zinc,x,1.153+s*.161,.707,.937,.064,.207)
+    }
+  }
   label('PAPER',x,1.559,.682,.472,.115)
   box(redLead,.729,1.441,.417,.529,.283,.111)
   grille(.73,.791,.395,.433,.545,9,zinc)
@@ -160,5 +175,6 @@ export function pulper(a:Shop){
     t.pipe(bronze,[q,2.049,u],[q,2.117,u],.056,9)
   }
   jacket(a)
+  receiver(a)
 }
 

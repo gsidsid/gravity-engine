@@ -55,7 +55,7 @@ export function insulatedBay(q:WorksBench){
       const width=w/group
       block(k===lift?joint:alloy,width*(j+.5),y+.039,reach+.049,width-.09,height-.091,.167)
     }
-    block(edge,w*.5,y-.5*height+.038,reach+.146,w-.148,.079,.11)
+    block(edge,w*.5,y-.5*height+.081,reach+.137,w-.148,.108,.128)
     if(k===lift&&fore){
       const x=w*.5
       label(x,y,reach+.165,large?'RECLAIM 2':'FEED 1',2.196,chalk)
