@@ -174,7 +174,7 @@ async function glazingProof(page) {
     .replace('$'+'{apronPane}',()=>apronPane).replace('$'+'{apronView}',()=>apronView)
   const probes=await page.evaluate(({body,roadFrame,apron})=>{
     const canvas=document.createElement('canvas')
-    const W=96,H=64,J=apron?11:8
+    const W=96,H=64,J=apron?15:8
     canvas.width=W;canvas.height=H*4*J
     const gl=canvas.getContext('webgl2',{antialias:false,preserveDrawingBuffer:true})
     if(!gl)throw Error('missing WebGL2')
@@ -229,7 +229,7 @@ async function glazingProof(page) {
           if(job>=8.){
             float cell=(job-8.)*4.+(flank?2.:0.);
             float x=flank?.04+.61*xy.x:xy.x;
-            vDiffuseUV.x=.75+(cell+.125+.75*x)/64.;
+            vDiffuseUV.x=.75+(cell+.125+.75*x)/128.;
           }
           float midX=job==1.?.023:job==2.?-.397:job==7.?-.107:0.;
           float u=.958-.916*xy.y;
@@ -308,7 +308,7 @@ async function glazingProof(page) {
         gl.drawArrays(gl.TRIANGLES,0,3)
         const moved=new Uint8Array(data.length)
         gl.readPixels(0,0,W,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,moved)
-        for(const id of [0,1,2,3,4,5,...(apron?[8,9,10]:[])]){
+        for(const id of [0,1,2,3,4,5,...(apron?[8,9,10,11,12,13,14]:[])]){
           let count=0,max=0
           for(let pane=0;pane<2;pane++)for(let y=7;y<H-7;y++)for(let x=7;x<W-7;x++){
             const i=(((id*4+pane)*H+y)*W+x)*4
@@ -332,7 +332,7 @@ async function glazingProof(page) {
     console.log('road glazing',{deferred,moving,cells:means.length,
       hire:means.slice(0,4),shuttle:means.slice(12,16)})
     if(deferred&&moving) {
-      if(apron)for(const j of [32,36,40]) {
+      if(apron)for(const j of [32,36,40,44,48,52,56]) {
         assert.ok(means[j+2]<means[j]&&means[j+3]<means[j+1],'apron night '+j)
       }
       assert.ok(means[2]<means[0],'dark outside the car at night')

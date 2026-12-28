@@ -42,7 +42,11 @@ function windscreen(r:Rig,c:ApronCell){
   }
   // A single pantograph on the two compact cabs. The tanker has two
   // smaller independent blades to clear the relief operator's view.
-  const pair=c.id===0,brush=pair?half*.423:half*.745
+  if(c.id===6){
+    t.box(frame,at(0,0,.021),[.088,2*h+.079,.072],0,[X,up,n])
+    t.box(nickel,at(0,0,.065),[.041,2*h+.086,.031],0,[X,up,n])
+  }
+  const pair=c.id===0||c.id===6,brush=pair?half*.423:half*.745
   for(const s of pair?signs:[-1]){
     const offset=pair?s*half*.443:0
     const v=-h+.118

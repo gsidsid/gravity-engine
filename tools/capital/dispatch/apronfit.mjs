@@ -24,7 +24,7 @@ for(const site of ['range','frost','copper'])for(const key of Object.keys(apronC
     const w=new Works(),record=capture(w),options={site,detail,variant:site==='frost'?17:site==='range'?0:29}
     const r=new Rig(w,key,options)
     cell(r,key)
-    const g=w.g,parts=record(),{pos,norm,idx,uv}=g.content()
+    const g=w.g,parts=record(),{pos,norm,uv}=g.content(),idx=g.idx
     for(const hit of skins(g,parts))fault.add('surface '+hit)
     for(const a of islands(g,parts))fault.add('loose '+a.length+' '+a.slice(0,3).map(ref).join(' '))
     const low=[Infinity,Infinity,Infinity],high=low.map(x=>-x)
@@ -84,7 +84,7 @@ for(const site of ['range','frost','copper'])for(const key of Object.keys(apronC
     if(!optical)fault.add('beacon optic')
     const bodyEnd=all.pos.length
     if(bodyEnd<=pos.length)fault.add('incomplete vehicle')
-    console.log(tag,loc(low),loc(high),'tri',idx.length/3,'motor',all.idx.length/3,'flags',fault.size)
+    console.log(tag,loc(low),loc(high),'tri',idx.length/3,'motor',vehicle.g.idx.length/3,'flags',fault.size)
     for(const flag of fault)console.log(tag,flag)
     if(fault.size)flagged++
     draws++

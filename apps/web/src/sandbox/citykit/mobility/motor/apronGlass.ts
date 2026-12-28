@@ -12,13 +12,21 @@ export const apronCells={
   tug:plan(1,.453,1.624,-1.498,1.973,.662,.63,.047,.691),
   crane:plan(2,-.786,2.251,-3.752,-.531,.542,.716,.102,.618),
 }
+// Cab origins can move relative to the monitor and snow blade. Those
+// offsets have no effect on the internal depth of each operator cell.
+export const responseCells={
+  pilot:plan(3,.698,2.185,.434,4.314,.478,.776,-.074,1.177),
+  relief:plan(4,.698,2.093,.434,3.519,.449,.563,-.083,.971),
+  high:plan(5,.698,2.421,.434,3.722,.449,.675,-.069,.971),
+  plow:plan(6,0,2.519,-.419,2.891,1.141,.979,-.036,1.117),
+}
 export type ApronCell=typeof apronCells.tanker
 export const apronU=(c:ApronCell,side:number,u:number)=>
-  .75+(4*c.id+(side<0?1:side>0?2:0)+.125+.75*u)/64
+  .75+(4*c.id+(side<0?1:side>0?2:0)+.125+.75*u)/128
 
 export const apronPane=String.raw`
-    float apronKey=(vDiffuseUV.x-.75)*64.;
-    bool apronLens=coatId==3.&&apronKey>0.&&apronKey<11.;
+    float apronKey=(vDiffuseUV.x-.75)*128.;
+    bool apronLens=coatId==3.&&apronKey>0.&&apronKey<27.;
     if(apronLens)q.x=(fract(apronKey)-.125)/.75;
 `
 
@@ -41,7 +49,9 @@ export const apronView=String.raw`
           int face=int(apronKey)-4*job;
           bool flank=face!=0;
           vec3 room=job==0?${section(apronCells.tanker)}:
-            job==1?${section(apronCells.tug)}:${section(apronCells.crane)};
+            job==1?${section(apronCells.tug)}:job==2?${section(apronCells.crane)}:
+            job==3?${section(responseCells.pilot)}:job==4?${section(responseCells.relief)}:
+            job==5?${section(responseCells.high)}:${section(responseCells.plow)};
           float hand=face==1?-1.:1.;
           vec3 paneAxis=normalize(vec3(normalW.x,0.,normalW.z));
           vec3 across=flank?paneAxis*hand:cross(vec3(0.,1.,0.),paneAxis);
@@ -58,7 +68,7 @@ export const apronView=String.raw`
           float depth=max(.011,min(t.x,min(t.y,t.z)));
           vec3 wall=P+D*depth;
           vec3 interior=vec3(.084,.115,.127);
-          vec3 led=job==2?vec3(.874,.521,.214):vec3(.326,.744,.768);
+          vec3 led=job==2||job==6?vec3(.874,.521,.214):vec3(.326,.744,.768);
           if(t.y<min(t.x,t.z)){
             float rail=abs(abs(wall.x)-room.x*.679);
             float lamp=(1.-smoothstep(.017,.031+aa,rail))*smoothstep(.16,.23,-wall.z);
@@ -78,11 +88,11 @@ export const apronView=String.raw`
           }
           // The tanker has a relief operator. The tow truck has a single
           // forward control and the crane has its own low monitor bank.
-          float driver=job==0?-.304:job==1?.088:-.031;
+          float driver=job==0?-.304:job==1?.088:job==6?-.478:-.031;
           float station=job==1?-1.484:-1.365;
           for(int seat=0;seat<2;seat++){
-            if(seat==1&&job!=0)break;
-            vec3 center=vec3(seat==0?driver:.309,.21*room.y,station);
+            if(seat==1&&job!=0&&job!=6)break;
+            vec3 center=vec3(seat==0?driver:job==6?.478:.309,.21*room.y,station);
             vec3 offset=center-P;
             vec3 extent=vec3(.236,.49*room.y,.079);
             vec3 enter=offset*inv-abs(inv)*extent,exitAt=offset*inv+abs(inv)*extent;
@@ -117,7 +127,13 @@ export const apronView=String.raw`
           // as head-on. Its lower stem is set aft of the instrument box.
           float u=D.z-.47*D.y;
           float rayT=(-.785-P.z+.47*(P.y-.157))/(abs(u)<.001?.001:u);
-          if(rayT>0.&&rayT<depth){
+          if((job==4||job==5)&&rayT>0.&&rayT<depth){
+            vec3 stand=P+D*rayT;
+            float console=max(abs(stand.x)-.211,abs(stand.y-.187)-.138);
+            float trace=1.-smoothstep(.014,.038+aa,abs(stand.y-.194-.027*sin(stand.x*42.)));
+            vec3 monitor=vec3(.046,.098,.091)+led*trace;
+            interior=mix(interior,monitor,1.-smoothstep(-aa,aa,console));
+          }else if(rayT>0.&&rayT<depth){
             vec3 wheel=P+D*rayT;
             vec2 v=vec2(wheel.x-driver,(wheel.y-.157)*1.21);
             float rim=abs(length(v)-.166)-.019;
