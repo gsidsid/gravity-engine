@@ -1,4 +1,4 @@
-name: Capital filament study
+name: Capital cant study
 on:
   workflow_dispatch:
 permissions:
@@ -45,30 +45,40 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Signs
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee curves.txt
-      - name: Light
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/night.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee night.txt
-          node tools/capital/dispatch/faceDepth.mjs 2>&1 | tee faces.txt
-          fi
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Bends
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/fairing.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee fairing.txt
+      - name: Delivery
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/railbatch.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee railbatch.txt
+      - name: Roads
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          
+          for i in verges curves;do 
+            THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -11 $i.txt
+            tail -1 $i.txt
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: filament-${{ matrix.mission }}
+          name: cant-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            tender-*.png
+            tender-*.json
+            fitout-*.json

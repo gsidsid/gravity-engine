@@ -8,7 +8,7 @@ import { offset, type Mark } from './alignment'
 import { elevation, grade, halfWidth, side } from './grade'
 import { warren } from './warren'
 import { radialCut } from '../mobility/interlock.ts'
-import { fairing } from './fairing'
+import { fairing, strut } from './fairing'
 import { containment, markers } from './containment'
 import { deposits, intervals, paintedLanes } from './surfacing'
 
@@ -232,18 +232,21 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
       for(let j=0;j<posts;j++){
         const f=(j+.5)/posts,dir=work.basis(f),cross:V=[-dir[2],0,dir[0]]
         const point=(along:number,out:number,h:number)=>position(f+along/a.length,s*out,h)
-        const centre=point(0,4.343,-4.78)
-        b.box(t.frame,centre,[.59,7.721,.672],fine?.048:0,[dir,Y,cross])
+        // Seat the head 128 mm into the deck and the toe 270 mm into
+        // the flange. Neither tip can emerge at maximum road gradient.
+        const fold=fine?.048:0
+        b.loft(t.frame,[[-8.09,.295,.336,fold],[-.932,.295,.336,fold]],
+          point(0,4.343,0),[Y,dir,cross])
         const run=Math.min(6.35,a.length/posts*.394)
         if(run<1.8)continue
         const peak=-7.952+run
         b.box(t.flank,point(0,4.925,peak),[.892,.949,1.464],fine?.076:0,[dir,Y,cross])
         for(const k of sides){
           const root=point(k*.282,5.24,peak-.282),foot=point(k*run,5.24,-7.952)
-          b.beam(t.rib,root,foot,.476,.406,fine?.036:0)
+          strut(g,t.rib,root,foot,.476,.406,fine?.036:0)
         }
         if(fine){
-          const rail=add(centre,mul(cross,s*.353))
+          const rail=point(0,4.696,-4.567)
           b.box(zinc,rail,[.203,6.62,.128],0,[dir,Y,cross])
           b.box(t.trim,point(0,5.675,peak),[.579,.273,.099],0,[dir,Y,cross])
         }

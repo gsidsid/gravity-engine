@@ -101,7 +101,9 @@ export function containment(g:Works,theme:PortTheme,lod:number,a:Mark,b:Mark,s:n
       const f=l+(i+.5)*(r-l)/count,u=work.basis(f),n:V=[-u[2],0,u[0]]
       const block=(m:Coating,w:number,y:number,xSize:number,height:number,depth:number)=>{
         const fold=fine&&xSize>.18?Math.min(.018,.2*xSize,.2*height,.2*depth):0
-        g.g.box(m,at(f,w,y),[xSize,height,depth],fold,[u,Y,n])
+        if(fold&&(height>.7||height<.15&&xSize>.31)){
+          g.g.loft(m,[[-height/2,xSize/2,depth/2,fold],[height/2,xSize/2,depth/2,fold]],at(f,w,y),[Y,u,n])
+        }else g.g.box(m,at(f,w,y),[xSize,height,depth],fold,[u,Y,n])
       }
       block(ice?t.rib:dry?dark:t.frame,6.247,ice?1.559:1.612,.186,ice?.818:.782,ice?.121:.146)
       if(!fine)continue

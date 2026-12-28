@@ -31,7 +31,7 @@ const original=(a,b,f,w)=>{
   const z0=a.z+w*Math.cos(a.tangent),z1=b.z+w*Math.cos(b.tangent)
   return [x0+(x1-x0)*f,z0+(z1-z0)*f]
 }
-let draws=0,tyres=0,sockets=0,rails=0,maxEdge=0,maxAngle=0,maxLod=0
+let draws=0,tyres=0,sockets=0,rails=0,seats=0,maxEdge=0,maxAngle=0,maxLod=0
 const metric=[0,0,0],tally=[0,0,0]
 function cuts({a,b},label){
   const road=grade(a,b),through=locked(a)
@@ -80,6 +80,18 @@ function run(span,theme,lod,key){
   const parts=finish(),hits=skins(g,parts),floor=[],seams=new Set()
   metric[lod]+=g.idx.length/3
   if(hits.length)fail(id+' overlap',hits.slice(0,3))
+  if(lod&&!span.web){
+    const uprights=parts.filter(p=>p.method==='loft'&&near(p.high[1]-p.low[1],7.158))
+    if(uprights.length!==2*Math.max(1,Math.round(a.length/17)))fail(id+' missing uprights',uprights.length)
+    for(const p of uprights){
+      for(let j=p.start;j<p.end;j++){
+        const [x,y,z]=pos(g.pos,j),h=y+a.y-elevation(road,x+a.x,z+a.z)
+        const toe=near(y,p.low[1])
+        if(toe?h< -8.213||h> -7.82:h< -1.06||h> -.64)fail(id+' girder seat',[x,y,z,h])
+      }
+      seats++
+    }
+  }
   if(![g.pos,g.idx,g.norm,g.finish,g.tint,g.uv].every(a=>a.every(Number.isFinite)))fail(id+' streams')
   if(!lod){
     const stock=new Float32Array(g.pos.length/3*4)
@@ -195,5 +207,5 @@ for(const path of process.argv.slice(2)){
 }
 console.log('cuts by detail',tally,'tris',metric,'max edge mm',+(maxEdge*1000).toFixed(3),
   'max far swap mm',+(maxLod*1000).toFixed(3),'max endpoint error deg',+(maxAngle*180/Math.PI).toFixed(4))
-console.log('draws',draws,'tyres',tyres,'sockets',sockets,'rail contacts',rails,'flagged',errors.size)
+console.log('draws',draws,'tyres',tyres,'sockets',sockets,'rail contacts',rails,'seated posts',seats,'flagged',errors.size)
 if(errors.size&&process.env.STRICT!=='0')process.exitCode=1

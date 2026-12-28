@@ -1,6 +1,6 @@
 import type { Works } from '../../port/kit'
 import type { Mark } from './alignment'
-import { type V, type Coating, cross, dot, mul, unit, Y } from '../../vessel/geometry'
+import { type V, type Coating, along, cross, dot, mul, sub, unit, Y } from '../../vessel/geometry'
 import { elevation, type Grade } from './grade'
 
 // A chord remains the authority for surveyed width, tyre support and
@@ -113,3 +113,10 @@ export function fairing(g:Works,a:Mark,b:Mark,origin:V,road:Grade,lod:number,loc
   return {rows,position,basis,intervals,face}
 }
 export type Fairing=ReturnType<typeof fairing>
+
+// Both ends of these members are let into a shoe. Roll the four long
+// edges continuously, without machining two hidden chamfers per end.
+export function strut(g:Works,m:Coating,a:V,b:V,h:number,w:number,fold:number){
+  const length=Math.hypot(...sub(b,a))
+  g.g.loft(m,[[0,h/2,w/2,fold],[length,h/2,w/2,fold]],a,along(a,b))
+}

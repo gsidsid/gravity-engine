@@ -5,7 +5,7 @@ import { type Coating, type V, Y, add, mul, sub } from '../../vessel/geometry'
 import { stock, surface } from '../../urban/terminal/profiles'
 import type { Mark } from './alignment'
 import type { Span } from './survey'
-import type { Fairing } from './fairing'
+import { strut, type Fairing } from './fairing'
 
 const sides=[-1,1],down:V=[0,-1,0]
 const zinc=metal.satin(0x797b77),copper=metal.enamel(0x814f36)
@@ -61,7 +61,7 @@ export function warren(g:Works,theme:PortTheme,span:Span,origin:V,lod:number,wor
       if(pitch>=3.04)for(const d of sides){
         const top=point(centre+d*(pitch*.5-.377),side*4.934,-1.504)
         const toe=point(centre+d*.377,side*4.934,-8.156)
-        shell.beam(t.rib,top,toe,.748,.825,lod===2?.063:0)
+        strut(g,t.rib,top,toe,.748,.825,lod===2?.063:0)
       }
       if(!lod||pitch<3.04)continue
       const forward:V=work?work.basis(centre/a.length):[a.dx,0,a.dz]

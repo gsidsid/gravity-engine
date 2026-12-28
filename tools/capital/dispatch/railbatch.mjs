@@ -10,7 +10,7 @@ const {sections}=await library('orbits/traffic.ts')
 const {deflections}=await library('orbits/advance.ts')
 const {braking}=await library('orbits/surfacing.ts')
 const {prepareWorks}=await library('../port/prepared.ts')
-const {bufferBytes}=await library('layers/residency.ts')
+const {bufferBytes,IdleDrawings}=await library('layers/residency.ts')
 const {wearing}=await library('orbits/steel.ts')
 const errors=new Set()
 function check(condition,name,value){
@@ -169,6 +169,7 @@ function prove(section,theme,tag,measure){
     }
     if(ends[0].size||ends[1].size)checkHere(false,'open end',[label,...ends])
   }
+  measured.set(section,fit)
   let high=0,bytes=0,draws=0,minimum=Infinity
   for(const eye of views){
     frame(eye,'full')
@@ -185,6 +186,130 @@ function prove(section,theme,tag,measure){
   console.log(tag,{spans:flat.length,draws,full,farMid,minimum,high,peakPart,peakStep,
     peakMiB:+(bytes/1048576).toFixed(2),savingPct:+(100-100*high/full).toFixed(2)})
 }
+
+// Walk four consecutive live sections at high survey speed. Model the
+// actual 180-survey expiry and call the project's own idle reserve on
+// packed model sizes. Count one 64-float initial instance buffer per key.
+// The city-wide reserve deliberately excludes currently used, visible
+// and just-acquired assets. Never use 128 MiB as a cap on a visible view.
+const measured=new WeakMap()
+function residency(chunks,best,theme){
+  const loop=chunks.filter(c=>c.lanes===best.lanes),middle=loop.indexOf(best)
+  const path=[-1,0,1,2].map(d=>loop[(middle+loop.length+d)%loop.length])
+  const stocks=new Map(),map=new Map(),horizon=[],idle=new IdleDrawings()
+  const frames=[],runs=path.map(b=>railRuns(b.spans))
+  const mib=n=>+(n/1048576).toFixed(2)
+  const asset=(p)=>p.bytes+p.data.byteLength
+  const verify=(ok,name,why)=>check(ok,theme+' residency '+name,why)
+  let tick=0,expired=0,evictions=0,reacquired=0,bakes=0,farFrames=0,mixed=0
+  let sparePeak=0,inUsePeak=0,visiblePeak=0,peak=0,loading=false
+  const queue=[]
+  const yard={
+    part(key,make,transient=false){
+      if(!map.has(key)){
+        if(stocks.has(key))reacquired++
+        const p={key,make,count:0,used:0,transient,data:new Float32Array(64),bytes:0}
+        if(!transient)p.mesh={}
+        map.set(key,p)
+      }
+      return map.get(key)
+    },
+    request(p,distance){
+      verify(map.get(p.key)===p,'stale request',p.key)
+      p.used=tick
+      if(!p.mesh)queue.push({p,distance})
+      return !!p.mesh
+    },
+    stand(p){
+      verify(map.get(p.key)===p&&!p.disposed&&p.mesh&&!p.count,'draw conflict',p.key)
+      p.count+=16
+      p.used=tick
+    },
+    visible(){return true}
+  }
+  const draw=path.map((b,i)=>railBatch(yard,theme,b,i+2,horizon))
+  const install=p=>{
+    if(!stocks.has(p.key)){
+      const index=Number(p.key.match(/^Orbital (\d+)\./)[1])-2
+      const known=measured.get(path[index])?.get(p.key)
+      if(known)stocks.set(p.key,known.bytes)
+      else{
+        const w=new Works()
+        for(const _ of p.make(w)){}
+        const upload=prepareWorks(w,false,true)
+        let out=upload.next()
+        while(!out.done)out=upload.next()
+        stocks.set(p.key,bufferBytes(out.value))
+        bakes++
+      }
+    }
+    p.bytes=stocks.get(p.key)
+    p.mesh={dispose(){
+      verify(!p.disposed,'duplicate dispose',p.key)
+      p.disposed=true
+      if(loading)evictions++
+      else expired++
+    }}
+  }
+  function step(eye,quota=3){
+    tick++
+    queue.length=0
+    for(const p of map.values()){
+      p.count=0
+      if(p.transient&&tick-p.used>180){
+        p.mesh?.dispose(false,false)
+        map.delete(p.key)
+      }
+    }
+    for(const [i,b] of path.entries()){
+      draw[i](eye,Math.hypot(b.x-eye.x,b.y-eye.y,b.z-eye.z)-b.radius)
+      const base='Orbital '+(i+2),far=map.get(base+'/0').count>0
+      let fine=0
+      for(let j=0;j<runs[i].length;j++){
+        const a=!!map.get(base+'.'+j+'/1')?.count,h=!!map.get(base+'.'+j+'/2')?.count
+        verify(+far + +a + +h===1,'gap or overlap',[tick,base,j])
+        if(h)fine++
+      }
+      if(far)farFrames++
+      if(fine&&fine<runs[i].length)mixed++
+    }
+    for(const p of map.values())if(p.mesh&&!p.count)idle.consider(p,tick)
+    loading=true
+    idle.release(map)
+    loading=false
+    let spare=0,active=0,drawn=0,total=0
+    for(const p of map.values())if(p.transient&&p.mesh){
+      verify(!p.disposed,'dead resident',p.key)
+      total+=asset(p)
+      if(p.count)drawn+=asset(p)
+      if(p.used===tick)active+=asset(p)
+      if(!p.count&&tick-p.used>8)spare+=asset(p)
+    }
+    verify(spare<=128*1048576,'unused reserve',[tick,mib(spare)])
+    sparePeak=Math.max(spare,sparePeak)
+    inUsePeak=Math.max(active,inUsePeak)
+    visiblePeak=Math.max(drawn,visiblePeak)
+    peak=Math.max(total,peak)
+    queue.sort((a,b)=>a.distance-b.distance)
+    for(let i=0;i<Math.min(quota,queue.length);i++)install(queue[i].p)
+  }
+  let next=0
+  for(const batch of path)for(const {a,b} of batch.spans){
+    for(;next<a.length;next+=68)frames.push(original(a,b,next/a.length))
+    next-=a.length
+  }
+  for(let i=0;i<12;i++)step(frames[0])
+  for(const eye of frames)step(eye)
+  const outside={x:0,y:60000,z:0}
+  for(let i=0;i<10;i++)step(outside)
+  for(const eye of frames.reverse())step(eye)
+  for(let i=0;i<182;i++)step(outside)
+  verify(horizon.length===4&&map.size===4&&horizon.every(m=>m===map.get(m.key)),'expiry',map.size)
+  verify(mixed>0&&evictions>0&&reacquired>0,'no pressure',{mixed,evictions,reacquired})
+  console.log(theme,'residency',{ticks:tick,bakes,evictions,reacquired,expired,farFrames,mixed,
+    visibleMiB:mib(visiblePeak),requestedMiB:mib(inUsePeak),idleMiB:mib(sparePeak),residentMiB:mib(peak)})
+}
+
 function survey(loops,theme,tag,measure){
   layouts++
   for(const route of loops)braking(route.marks,route.length,deflections(route).map(r=>r.start))
@@ -192,6 +317,7 @@ function survey(loops,theme,tag,measure){
   const score=b=>b.spans.reduce((n,s)=>n+Math.min(s.a.length,120)+(s.a.junction?11:0)+(s.web?6:0),0)
   const best=chunks.reduce((a,b)=>score(b)>score(a)?b:a)
   for(const [i,batch] of chunks.entries())prove(batch,theme,tag+'/'+i,measure&&batch===best)
+  if(measure)residency(chunks,best,theme)
   console.log(tag,'sections',chunks.length)
 }
 
