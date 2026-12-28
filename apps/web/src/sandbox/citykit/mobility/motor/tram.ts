@@ -1,4 +1,6 @@
 import { headsign, stack, shuttleSill } from './pressworkTram'
+import { docking, shuttleSkid } from './curbTram'
+import { doorShoe, request, access } from './curbDoor'
 import { shuttleTrack } from './equipment'
 import { heatPump, conduit } from './rooftops'
 import { reversing } from './screenKit'
@@ -56,13 +58,10 @@ function cab(b:Car) {
       t.pipe(black,[q*.291,.668,2.866],[q*.291,.668,2.882],.026,12)
     }
   }
-  duct(b,1,[[-.662,.451],[-.531,.32],[.531,.32],[.662,.451],[.341,.559],[-.341,.559]],edge,4)
+  docking(b)
   for(const s of sides){
     returnWing(b,1,s)
-    if(mid){
-      t.box(black,[s*.793,.403,2.829],[.192,.103,.062],.021)
-      t.box(steel,[s*.795,.414,2.859],[.112,.036,.027],.008)
-    }
+    shuttleSkid(b,s)
     // Wrap-around impact posts overlap the vent window. The slim
     // survey camera retracts into a shield clear of the door leaves.
     const a:V=[s*.907,.932,2.494],c:V=[s*.809,2.171,2.087]
@@ -137,40 +136,21 @@ function sliding(b:Car,s:number) {
     cheek(b,s,1.067,b.ink,[[q*.031,.269],[q*.717,.269],[q*.812,.364],
       [q*.812,.916],[q*.031,.916]],.048,.009)
     hem(b,iron,[pos(.821,.296,.064),pos(.821,.939,.064),pos(.845,2.246,.149)],.058,.067)
-    // Formed, replaceable kick shoes with a separate leading pinch
-    // strip. The two leaves meet on the rubber centre stile.
-    cheek(b,s,1.081,iron,[[q*.082,.409],[q*.136,.355],[q*.654,.355],
-      [q*.757,.458],[q*.757,.533],[q*.716,.574],[q*.082,.574]],.043,.009)
+    doorShoe(b,s,q)
     if(mid) {
-      cheek(b,s,1.09,panel,[[q*.123,.43],[q*.157,.396],[q*.646,.396],
-        [q*.704,.454],[q*.704,.531],[q*.123,.531]],.024,.008)
-      t.beam(edge,pos(.138,.544,.027),pos(.705,.544,.027),.019,.013)
-      t.box(steel,pos(.441,.351,.038),[.016,.021,.607])
+      request(b,s,q)
+      access(b,s,q)
       // Tangential roller shoes run behind the pressure seal under the
       // header. Passengers can see both the warning edge and call reader.
       t.beam(orange,pos(.054,.311,.041),pos(.054,.847,.041),.016,.013)
-      t.box(black,pos(.729,.748,.051),[.046,.216,.136],.013)
-      t.box(iron,pos(.151,.767,.038),[.05,.222,.134],.016)
-      t.box(obsidian,pos(.151,.802,.012),[.012,.103,.11],.004)
-      t.box(cool,pos(.15,.725,.014),[.015,.012,.069])
       t.box(panel,pos(.473,2.299,.046),[.047,.094,.484],.016)
       if(fine) {
         for(const z of [.304,.648]) {
           t.pipe(black,pos(z,2.31,.056),pos(z,2.31,.018),.029,12)
           t.pipe(edge,pos(z,2.31,.023),pos(z,2.31,.012),.012,6)
         }
-        for(let j=0;j<3;j++){
-          const z=.221+j*.147
-          t.beam(iron,pos(z,.426,.022),pos(z+.038,.503,.022),.027,.012,.003)
-        }
-        t.box(black,pos(.496,.79,.047),[.028,.078,.189],.007)
-        t.box(b.livery,pos(.498,.792,.033),[.008,.034,.128])
       }
-      t.pipe(iron,pos(.724,.746,.072),pos(.724,.746,.016),.054,14)
-      t.pipe(orange,pos(.724,.746,.021),pos(.724,.746,.009),.032,14)
       t.beam(edge,pos(.062,.959,.095),pos(.062,1.923,.14),.041,.039)
-      t.box(iron,pos(1.146,.671,.067),[.051,.296,.329],.024)
-      if(fine) for(let i=0;i<5;i++) t.box(steel,pos(1.148,.574+i*.047,.039),[.016,.018,.248])
     }
   }
   if(mid) {
