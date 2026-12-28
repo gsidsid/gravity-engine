@@ -19,12 +19,13 @@ import { locate } from './detail.ts'
 import { frost } from './frost.ts'
 import { reading } from './reading.ts'
 import { plotBounds } from './shorePlants.ts'
+import type { Ahead } from './seedAhead.ts'
 import type { Slices } from '../view/slices.ts'
 
 // Each seed belongs to one persistent world cell. Regenerating a nearby
 // window retains the same flowers, shape, height and wind phase in the overlap.
 /** With `company`, records name a kind to grow. Without, they hold a colour for the shared shapes. */
-export function nursery(data: LandData, company?: Company, withGrass = true) {
+export function nursery(data: LandData, company?: Company, withGrass = true, ready?: Ahead) {
   const { axis, south: down = axis, theme, biomes } = data
   const n = axis.length
   const seed = sowing(data)
@@ -237,7 +238,7 @@ export function nursery(data: LandData, company?: Company, withGrass = true) {
           if (seen) next.set(key, seen)
           continue
         }
-        const plants = seen ?? sow(col, row)
+        const plants = seen ?? ready?.nursery(col, row) ?? sow(col, row)
         next.set(key, plants)
         if (!seen) yield
         reeds.push(plants.reeds)
@@ -276,7 +277,7 @@ export function nursery(data: LandData, company?: Company, withGrass = true) {
     outer = next
     return { grasses: [], flowers, reeds }
   }
-  return Object.assign(nearby, { horizon })
+  return Object.assign(nearby, { horizon, sow })
 }
 export type Groundcover = { grasses: Float32Array[]; flowers: Float32Array[]; reeds: Float32Array[] }
 // A shift of one 8 m planting cell moves the contact field exactly 48

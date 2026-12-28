@@ -2,6 +2,7 @@ import { beach, clearance, clamp, lattice, random, smooth, crowded, sowing, elev
 import type { Company } from './company.ts'
 import { reading } from './reading.ts'
 import { plotBounds } from './shorePlants.ts'
+import type { Ahead } from './seedAhead.ts'
 import { maskSize, maskExtent } from './groundcover.ts'
 import type { Built, Slices } from '../view/slices.ts'
 
@@ -10,19 +11,13 @@ import type { Built, Slices } from '../view/slices.ts'
 // The data layout is shared with the tall grass and detailed tree pass.
 type Woodland = readonly { x: number; z: number; trees: Float32Array }[]
 const heathReach = 54
-export function thickets(
-  data: LandData,
-  groves: Woodland,
-  rooted = (kind: number) => kind < 4,
-  company?: Company,
-  heathContactsOnly = false,
-) {
+export function woodlandFloor(data: LandData, company?: Company) {
   const { axis, south: down = axis, biomes } = data
   const n = axis.length,
     ground = reading(data),
     seed = sowing(data),
     noise = lattice(seed ^ 0xab921)
-  function tile(i: number, j: number, heath: boolean) {
+  return function tile(i: number, j: number, heath: boolean) {
     const grass: number[] = [],
       ferns: number[] = [],
       fallen: number[] = []
@@ -118,6 +113,17 @@ export function thickets(
       fallen: Float32Array.from(fallen),
     }
   }
+}
+
+export function thickets(
+  data: LandData,
+  groves: Woodland,
+  rooted = (kind: number) => kind < 4,
+  company?: Company,
+  heathContactsOnly = false,
+  ready?: Ahead,
+) {
+  const { biomes } = data, tile = woodlandFloor(data, company)
   let cache = new Map<number, ReturnType<typeof tile>>()
   return function* (x: number, y: number, z: number, angle: number | null, close = true) {
     const near: number[] = [],
@@ -176,7 +182,7 @@ export function thickets(
               if (dx * dx + dy * dy + dz * dz > range * range + 0.01) continue
             }
           }
-          const bed = saved ?? tile(i, j, shrubs)
+          const bed = saved ?? ready?.floor(i, j, shrubs) ?? tile(i, j, shrubs)
           next.set(key, bed)
           if (!saved) yield
           if (shrubs) fill(bed.grass, shoots, 91, heath, 19)

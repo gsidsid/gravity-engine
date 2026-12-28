@@ -199,6 +199,7 @@ export function* sow(
   shoots = 0,
   onForest?: () => void,
   previous?: Standing,
+  keep?: (lane: Worker) => void,
 ): Slices<Crop> {
   if (!previous?.patches.length && openWater(data, plotSide)) {
     const crop: Crop = { patches: [], bands: [], size: shadeSide, shade: new Uint8Array(shadeSide * shadeSide * 4) }
@@ -249,7 +250,7 @@ export function* sow(
             if (lane) worker.terminate()
             return
           }
-          worker.terminate()
+          if (lane || !keep) worker.terminate()
           if ('joined' in data) {
             crops[0] = data.joined
             done = lanes
@@ -285,6 +286,17 @@ export function* sow(
         resume = resumeOnReply()
         yield wait
         resume = undefined
+      }
+      if (keep && !failed && done === lanes) {
+        const result = yield* combine(crops)
+        if (!failed) {
+          const lane = workers[0]
+          lane.onmessage = lane.onerror = null
+          lane.removeEventListener?.('messageerror', fail)
+          keep(lane)
+          workers.shift()
+        }
+        return result
       }
     } catch {
       // The platform can refuse another worker or reject a clone.
