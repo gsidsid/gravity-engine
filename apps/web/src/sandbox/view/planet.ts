@@ -58,6 +58,8 @@ export type PlanetWeather = {
   top_m?: number
   kind?: 'clear' | 'cumulus' | 'stratus' | 'storm'
   clouds?: CloudAir
+  /** Height of the ship observing a selected weather level, independent of the camera. */
+  selectedAt_m?: number
   theme: 'alpine' | 'dune' | 'ice' | 'ocean' | 'meadow' | 'badlands' | 'marsh'
 }
 
@@ -357,6 +359,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const lean = new Vector2()
   const kind = new Vector4()
   const middle = new Vector4()
+  const report = new Vector4()
   let cell = 1
   const lens = new Vector3()
   const toSun = new Vector3()
@@ -514,6 +517,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
           effect.setFloat('finest', (1.6 * Math.tan(camera.fov / 2)) / Math.min(810, scene.getEngine().getRenderHeight(true)))
           effect.setFloat('bankFade', bankFade)
           effect.setFloat('closeBy', low && themed ? cloudReady * (1 - k * k * (3 - 2 * k)) : 0)
+          effect.setVector4('cloudReport', report)
           effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudKind', kind)
           effect.setTexture('cloudBase', scape.base)
           effect.setTexture('cloudMap', scape.map)
@@ -687,6 +691,13 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       shader.setFloat('cloudCell', (cell = Math.min(8, Math.max(0.3, cell_m * 0.001))))
       shader.setFloat('cloudBend', 500 / RADIUS)
       shader.setFloat('cloudHigh', (icy = weather.clouds?.cirrus ?? -1))
+      // WeatherLevel restores the natural column by 11.5 km. Let the chart
+      // resume before the local volume itself hands over at 28 km. A zoom
+      // changes neither the measured column nor the height of the observer.
+      const local = Math.min(1, Math.max(0, (28000 - (weather.selectedAt_m ?? 28000)) / 16500))
+      // One orbital bank represents both decks. Only the gaps common to
+      // both let the ground show through. The ice stays separate.
+      report.set(1 - (1 - body.z) * (1 - share), convection ?? 0, Math.max(0, icy), cloudReady * local * local * (3 - 2 * local))
       shader.setFloat('cloudSteps', scape?.ready ? steps : 0)
       shader.setFloat('tick', (count = (count + 1) % 1024))
       const travel = weather.aloft_m ?? weather.transport_m
@@ -697,7 +708,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
           : advection.set(...wind).scaleInPlace(seconds * 0.001),
       )
       lens.set(origin.x - advection.x, height * 0.001, origin.y - advection.z)
-    } else body.z = middle.z = kind.w = icy = 0
+    } else body.z = middle.z = kind.w = report.w = icy = 0
     toSun.copyFrom(sun)
     aloft = height
     low = mode < 0.5 && height < 44000

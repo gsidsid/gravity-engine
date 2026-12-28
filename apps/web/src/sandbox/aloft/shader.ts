@@ -658,4 +658,4 @@ void main(){
   }
 }`
 /** What of it to set. */
-export const bankOnlyUniforms=['center','sun','advection','globeAxes','cloudOrigin','height','planetKm','closeBy','finest','bankFade']
+export const bankOnlyUniforms=['center','sun','advection','globeAxes','cloudOrigin','height','planetKm','closeBy','finest','bankFade','cloudReport']

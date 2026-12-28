@@ -45,7 +45,7 @@ vec3 wound(vec3 g,float much){
   }
   return g;
 }
-Weather weatherAt(vec3 g,float seen){
+Weather chartAt(vec3 g,float seen){
   Weather w;
   // The fine shapes are younger than the large ones and less drawn out.
   vec3 fresh=wound(g,.75)-g;
@@ -127,6 +127,24 @@ float alongAt(vec3 p,float m,Weather a,Weather b,float seen,out Weather w){
   return left<=0.?0.:left*waterAt(p*(planetKm/r),r-planetKm,w,seen);
 }
 vec3 fixedOn(vec3 v){return vec3(dot(v,globeAxes[0]),dot(v,globeAxes[1]),dot(v,globeAxes[2]));}
+// The global chart is shared across flights. A selected weather level
+// affects only the observed column and its surroundings on the ground.
+uniform vec4 cloudReport;
+Weather weatherAt(vec3 g,float seen){
+  Weather w=chartAt(g,seen);
+  if(cloudReport.w>0.){
+    vec3 off=g-fixedOn(vec3(0.,planetKm,0.));
+    // Carry the boundary with the fronts of this weather system. Leave
+    // the centre over the ship and the rest of the globe unchanged.
+    vec3 wind=w.bend*min(.5,22./max(1.,length(w.bend)));
+    float distance_=length(off+wind*smoothstep(30.,80.,length(off)));
+    float weight=cloudReport.w*(1.-smoothstep(30.,118.,distance_));
+    w.cover=mix(w.cover,cloudReport.x,weight);
+    w.heaped=mix(w.heaped,cloudReport.y,weight);
+    w.ice=mix(w.ice,cloudReport.z,weight);
+  }
+  return w;
+}
 // Share of the sun at the sea, n its normal and toSea in km from the lens.
 float sunUnder(vec3 n,float seen,vec3 toSea){
   float up=dot(n,sun);

@@ -81,6 +81,22 @@ if (process.argv.includes('--gpu'))
           sample(26, 0, 1, 1, r), sample(26, 1.55, 1, 1, r), sample(26, 2.3, 1, 1, r),
           sample(26, 0, .5, 1, r), sample(26, 0, .5, 0, r),
         ])
+        // Keep the same clear column as the lens climbs out of the local
+        // sky, then move the lens 81 km east and look back at it. The
+        // global chart must still own the weather 210 km away.
+        gl.uniform4f(at('cloudBody'), .88, 4.81, 0, .53)
+        gl.uniform3fv(at('globeAxes'), [0, 1, 0, -1, 0, 0, 0, 0, 1])
+        const reports = [1000, 6371].map(r => {
+          const out = () => sample(90, 0, 0, 1, r, 210)
+          const here = () => sample(90, -.9, 0, 1, r, 81)
+          const distant = out(), natural = here()
+          gl.uniform4f(at('cloudReport'), 0, .8, 0, 1)
+          const cleared = [here(), ...[28, 32, 36, 40, 44].map(h => sample(h, 0, (44 - h) / 16, 1, r))]
+          const outer = out()
+          gl.uniform4f(at('cloudReport'), 0, .8, 0, 0)
+          return { distant, natural, cleared, outer, restored: here() }
+        })
+        gl.uniform3fv(at('globeAxes'), [1, 0, 0, 0, 1, 0, 0, 0, 1])
         // A narrow cloud stripe. From sea level the beam crosses the deck
         // at x = 1.55 - 1.25 + (2.7 + .12) * 4/3 = 4.06 km. Zooming east
         // and looking back at that same patch of sea must keep it in shade.
@@ -98,7 +114,7 @@ if (process.argv.includes('--gpu'))
         const zoom = sample(11, -5 / 11, 1, 1, 1000, 5)
         const beside = sample(6, .15, 1, 1, 1000)
         gl.uniform4f(at('cloudBody'), 1, 2, .95, .53)
-        return { dense, shade, zoom, beside, lower: sample(6, 0, 1, 1, 1000) }
+        return { dense, reports, shade, zoom, beside, lower: sample(6, 0, 1, 1, 1000) }
       }, banksOnly)
       for (const [local, rim, grazing, partial, loading] of samples.dense) {
         assert.equal(local.cloud + local.ice, 0)
@@ -108,6 +124,12 @@ if (process.argv.includes('--gpu'))
         assert.ok(partial.cloud > 0 && partial.ice > 0)
         assert.equal(loading.cloud + loading.ice, 0)
         assert.ok(Math.abs(2 * loading.shadow - local.shadow) <= 1)
+      }
+      for (const { distant, natural, cleared, outer, restored } of samples.reports) {
+        for (const v of [natural, distant]) assert.ok(v.cloud > 0 && v.ice > 0 && v.shadow > 0)
+        for (const v of cleared) assert.deepEqual(v, { cloud: 0, ice: 0, shadow: 0 })
+        assert.deepEqual(outer, distant)
+        assert.deepEqual(restored, natural)
       }
       assert.equal(samples.shade.shadow, samples.dense[0][0].shadow)
       assert.equal(samples.zoom.shadow, samples.shade.shadow)
