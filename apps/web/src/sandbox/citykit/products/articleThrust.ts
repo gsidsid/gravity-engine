@@ -86,7 +86,7 @@ export function thrustCone(p:Vessel,at:V,r:number,line:3|5|6){
     // Each sector is retained through a recessed socket ring. The rear
     // lock washer is a different alloy from the oxide on the throat.
     t.turn(j%3?steel:witness,radial(u,v,.98,-1.145),
-      [[0,.014*r],[0,.026*r],[.021*r,.029*r],[.021*r,.011*r],[0,.014*r]],8,fore)
+      [[0,.014*r],[0,.026*r],[.024*r,.029*r],[.024*r,.011*r],[0,.014*r]],8,fore)
     t.turn(shadow,radial(u,v,.98,-1.139),
       [[0,0],[0,.016*r],[.012*r,.016*r],[.012*r,0]],6,fore)
     t.turn(carbonFibre,radial(u,v,.432,-.542),

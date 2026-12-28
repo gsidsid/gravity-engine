@@ -54,8 +54,8 @@ export function supplyPump(f:Tool){
   // trunk carries a smaller bore, with a split yoke and a sight gauge.
   const high:V[]=[[x-.08,.364,.287],[x+.088,.532,.287],[-.114,.532,.287],[.041,.377,.287]]
   const low:V[]=[[x+.06,-.346,.296],[x+.211,-.497,.296],[-.04,-.497,.296],[.095,-.362,.296]]
-  run(intake,high,.073,detail>1?14:8)
-  run(oxide,low,.062,detail>1?14:8)
+  run(intake,high,.073,detail>1?16:8)
+  run(oxide,low,.062,detail>1?16:8)
   for(const s of pair){
     const loop=s>0?high:low
     collar(nickel,loop[1],loop[2],.481,.093,.122)

@@ -1,4 +1,4 @@
-name: Capital kerbinjector study
+name: Capital kerbthroat study
 on:
   workflow_dispatch:
 permissions:
@@ -61,10 +61,16 @@ jobs:
         shell: bash
         run: |
           node tools/capital/dispatch/drydock.mjs seatplan/live.json 2>&1|tee drydock.txt
+      - name: Measures
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/articleFit.mjs 2>&1 | tee depth.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbinjector-${{ matrix.mission }}
+          name: kerbthroat-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

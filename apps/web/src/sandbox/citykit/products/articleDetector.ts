@@ -1,6 +1,6 @@
 import { metal } from '../../port/metalwork'
 import { type V } from '../../vessel/geometry'
-import { brass, carbon, glass, joint, lip, pair, steel } from './exhibit'
+import { brass, carbon, glass, lip, pair, steel } from './exhibit'
 import { graphite, nickel, oxide, type Tool } from './yardTooling'
 import { fittings } from './articleHardware'
 
