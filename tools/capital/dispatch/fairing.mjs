@@ -7,6 +7,7 @@ import {skins} from '../terrace/skins.mjs'
 import {islands} from '../infrastructure/contact.mjs'
 const {cross,dot,sub}=await library('../vessel/geometry.ts')
 const {wearing}=await library('orbits/steel.ts')
+const {offset}=await library('orbits/alignment.ts')
 const {grade,elevation}=await library('orbits/grade.ts')
 const {fairing,edgeTravel}=await library('orbits/fairing.ts')
 const {containment}=await library('orbits/containment.ts')
@@ -95,8 +96,17 @@ function run(span,theme,lod,key){
     const [x,y,z]=g.pos.slice(j,j+3),h=y+a.y-elevation(road,x+a.x,z+a.z)
     if(h<.08)continue
     const side=z*a.dx-x*a.dz,d=Math.abs(side),hand=Math.sign(side)
+    if(a.opening&&side<0){
+      // The TWO existing six-lane divider end caps belong on the
+      // exact terminal planes. Their hazard paint stands 19 mm proud.
+      const u=x*a.dx+z*a.dz,station=Math.min(Math.abs(u),Math.abs(a.length-u))
+      const host=offset-d
+      const end=near(station,0)&&near(h,1.34)&&(near(host,12.65)||near(host,13.04))
+      const hazard=near(station,.019)&&h<=1.20701&&(near(host,12.69)||near(host,12.977))
+      if(!end&&!hazard)fail(id+' merge blocked',[x,y,z,station,host])
+      continue
+    }
     if(d<5.779-1e-5||d>6.541+.0001||h>2.34+.001)fail(id+' envelope',[x,y,z,d,h])
-    if(a.opening&&side<0)fail(id+' merge blocked',[x,y,z])
     if(!near(h,head,.0001))continue
     for(const [k,t] of [a,b].entries()){
       if(Math.abs((x+a.x-t.x)*Math.cos(t.tangent)+(z+a.z-t.z)*Math.sin(t.tangent))<.0001)seams.add(hand+':'+k)

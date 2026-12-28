@@ -59,7 +59,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const select=commissionsForStreet()
   const archived=elevations(theme)
   const sky=daylight(root,city,profiles,templates,archived?.paper)
-  const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0,theme)
+  const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0,theme,city.wards)
   const streets=new Streets(root,hardware,sky,entry)
   const plazas=plazaPlan(city)
   yield

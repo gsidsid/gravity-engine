@@ -22,7 +22,9 @@ export function flightMotor(b:Drawing,x:number,near:boolean){
   t.turn(light,o,[[-1.086,.314],[-1.051,.369],[-.741,.357],[-.596,.291]],n)
   t.turn(collar,o,[[-.674,.297],[-.312,.253],[.054,.237],[.477,.267],[.579,.148]],n)
   t.turn(nick,o,[[.483,.221],[.661,.173],[.787,.209],[1.088,.365],[1.088,.327],[.721,.149]],n)
-  t.turn(black,o,[[-.793,0],[-.793,.346]],n)
+  // Flared retention edge seats the rotor and its stators on the
+  // inner cowl. The plain web stops 13 mm short of that taper.
+  t.turn(black,o,[[-.793,0],[-.793,.344],[-.804,.366]],n)
   t.turn(oxide,o,[[-.674,.293],[-.643,.321],[-.555,.31],[-.534,.279]],n)
   if(!near)return
   t.turn(nick,o,[[-1.123,0],[-1.066,.081],[-.928,.114],[-.785,.112]],12)

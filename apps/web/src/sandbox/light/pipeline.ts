@@ -1,4 +1,5 @@
 import { frameBudget } from '../optics/budget'
+import { Evening, eveningNames } from '../citykit/roadlights/afterDark'
 import { activeColumn } from '../citykit/glazing/air'
 import { RADIUS } from '../simulation/body'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -136,6 +137,7 @@ export class Pipeline {
   readonly frame: LightFrame
   /** Flames and flares that light the surfaces around them. */
   readonly lamps = new Set<Lamp>()
+  private readonly evening = new Evening()
   /** Vehicles and other bodies that move by themselves. */
   readonly motion = new Motion()
   private bodiesBefore = new Float32Array(0)
@@ -264,7 +266,7 @@ export class Pipeline {
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'lunar', 'urbanNight', 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
@@ -282,7 +284,7 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'cityLayer', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'cityLayer', ...eveningNames, 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: stage(
@@ -1033,7 +1035,10 @@ export class Pipeline {
       const status = !enabled || frame.site && this.sunPlane && !this.mapped ? 'loading' : 'ready'
       if (canvas.dataset.shadows !== status) canvas.dataset.shadows = status
     }
+    const settlement = !this.view ? activeColumn(this.scene) : undefined
+    this.evening.measure(this.scene,frame.sunward,frame.air,this.portShare,settlement)
     let effect = this.bind('trace', t.paths)
+    this.evening.bind(effect,true)
     this.towardSun(effect)
     effect.setFloat('portShare', this.portShare)
     effect.setFloat('sunMapped', flag(this.mapped))
@@ -1105,6 +1110,7 @@ export class Pipeline {
     }
 
     effect = this.bind('shade', t.lit)
+    this.evening.bind(effect)
     this.surfaces(effect)
     this.see(effect)
     bindAll(['bounceMap', 'mirrorMap'], from)
@@ -1121,7 +1127,7 @@ export class Pipeline {
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
     // Keep the street layer low. Rain, dust storms and the flight
     // instruments still use the physical weather at this position.
-    const column = frame.haze[0] && !this.view ? activeColumn(this.scene) : undefined
+    const column = frame.haze[0] ? settlement : undefined
     const city = column?.amount ?? 0
     const clear = city * (1 - .75 * Math.min(1, frame.haze[1]))
     const alpine = column?.theme === 'alpine' ? clear : 0

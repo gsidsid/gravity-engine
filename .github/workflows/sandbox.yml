@@ -1,4 +1,4 @@
-name: Capital turnpike study
+name: Capital afterhours study
 on:
   workflow_dispatch:
 permissions:
@@ -86,10 +86,16 @@ jobs:
             THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -11 $i.txt
             tail -1 $i.txt
           done
+      - name: Beams
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/laneBeams.mjs >laneBeams.txt 2>&1 || tail -14 laneBeams.txt;tail -3 laneBeams.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: turnpike-${{ matrix.mission }}
+          name: afterhours-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

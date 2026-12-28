@@ -132,6 +132,35 @@ function displays(theme){
   }
   return faults
 }
+function handover(theme){
+  // A room is allowed to acquire the cap thickness on approach; it
+  // may not change which light circuit or tenant owns that window.
+  const [street,near]=[1,2].map(lod=>{
+    const w=new Works()
+    addressModel(w,theme,45,0,lod)
+    const {faces}=facesOf(Float32Array.from(w.g.pos),Float32Array.from(w.g.uv))
+    return faces.filter(f=>f.shop&&f.across[0]>24&&Math.abs(f.corner[2]-26.34)<.14)
+      .sort((a,b)=>a.corner[0]-b.corner[0])
+  })
+  if(street.length!==2||near.length!==2){
+    console.log('missing gallery pairs',street.length,near.length)
+    return 1
+  }
+  let faults=0
+  for(let i=0;i<2;i++){
+    const a=street[i],b=near[i]
+    if(a.seed!==b.seed)faults++
+    for(const offset of [0,11,73,177,236,344,397]){
+      const A=roomLights(a,offset),B=roomLights(b,offset)
+      if(A.length!==B.length){faults++;continue}
+      for(let j=0;j<A.length;++j){
+        if(Math.hypot(...sub(A[j].color,B[j].color))>1e-7||Math.hypot(...sub(A[j].at,B[j].at))>.221)faults++
+      }
+    }
+  }
+  console.log('street and close gallery seeds',street.map(f=>f.seed),near.map(f=>f.seed),'mismatches',faults)
+  return faults
+}
 // Clip the camera fan against each signed address before touching its mesh.
 function visible(city,[name,from,at,fov]){
   const f=unit(sub(at,from)),r=unit(cross(Y,f)),u=unit(cross(f,r)),scale=Math.tan(fov/2)
@@ -233,7 +262,7 @@ for(const path of paths){
   const city=streetPlan(data.capital??data)
   const theme=['alpine','badlands','ice'][city.gate[6]]
   if(!themes.includes(theme))continue
-  if(!checked.has(theme)){checked.add(theme);flags+=displays(theme)}
+  if(!checked.has(theme)){checked.add(theme);flags+=displays(theme)+handover(theme)}
   const [x,z,y,,c,s]=city.gate
   const gate=([a,b,d])=>fmt([(a-x)*c-(d-z)*s,b-y,(a-x)*s+(d-z)*c])
   const spots=path.includes('alternate')?samples(city):cameras[theme]??samples(city),saved=[]

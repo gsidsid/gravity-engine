@@ -9,8 +9,8 @@ import { elevation, grade, halfWidth, side } from './grade'
 import { warren } from './warren'
 import { radialCut } from '../mobility/interlock.ts'
 import { fairing } from './fairing'
-import { containment } from './containment'
-import { deposits, paintedLanes } from './surfacing'
+import { containment, markers } from './containment'
+import { deposits, intervals, paintedLanes } from './surfacing'
 
 const tar=metal.asphalt(0x383d40)
 const track=metal.wheelpath(0x34393c)
@@ -18,7 +18,6 @@ const stripe=metal.stripe(0xe2dcca)
 const yellow=metal.stripe(0xcc9e35)
 const black=metal.elastic(0x171a1e)
 const zinc=metal.satin(0x757a7b)
-const studs=metal.optic(0xffbf72)
 const stone=metal.grit(0x47494a)
 const dark=metal.carbon(0x292e32)
 const copper=metal.enamel(0x7c4a37)
@@ -146,12 +145,28 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
       for(const sign of sides){
         const outward=mul(width,sign)
         const exit=sign<0&&a.opening,gap=radialCut(a,sign)
-        const shoulder=(l:number,r:number)=>{
+        const panel=(l:number,r:number,trim?:Coating)=>{
           if((r-l)*a.length<.0001)return
           for(let i=1;i<wall.length;i++){
             const [u,h,m]=wall[i-1],[v,k]=wall[i]
-            face(m,sign*u,h,sign*v,k,[-outward[0]*(k-h),v-u,-outward[2]*(k-h)],l,r)
+            face(trim??m,sign*u,h,sign*v,k,[-outward[0]*(k-h),v-u,-outward[2]*(k-h)],l,r)
           }
+        }
+        const shoulder=(l:number,r:number)=>{
+          if((r-l)*a.length<.0001)return
+          // Split the wall itself at the retaining straps. Every sixth
+          // joint sits over a full 96 m deck compression key.
+          let left=l
+          if(fine)intervals(a,19.071,16,.102,(x,len)=>{
+            if(len<.101||x<l*a.length+.13||x+len>r*a.length-.13)return
+            const start=x/a.length,end=(x+len)/a.length,lip=.028/a.length
+            panel(left,start)
+            panel(start,start+lip,zinc)
+            panel(start+lip,end-lip,black)
+            panel(end-lip,end,zinc)
+            left=end
+          })
+          panel(left,r)
           mark(sign<0?stripe:yellow,l*a.length,.012,sign<0?-5.786:5.665,(r-l)*a.length,.121)
         }
         // The vertical skirt below the running surface is continuous
@@ -174,17 +189,7 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
           // No wall, rail, sign or kerb between the two travel lanes.
           for(let i=0;i<11;i++)mark(stripe,i*10+1,.018,-6.07,3,.159)
         }
-        if(fine&&!exit){
-          const every=Math.max(1,Math.round(a.length/7))
-          for(let i=0;i<every;i++){
-            const f=(i+.5)/every
-            if(gap&&f>=gap.from-.51/a.length&&f<=gap.to+.51/a.length)continue
-            const c=position(f,sign*6.01,.829),dir=work.basis(f)
-            const n:V=[-dir[2],0,dir[0]]
-            b.box(zinc,c,[.61,.184,.16],.021,[dir,Y,n])
-            b.box(studs,add(c,mul(n,-sign*.083)),[.28,.084,.05],.009,[dir,Y,n])
-          }
-        }
+        markers(g,theme,lod,a,sign,work)
       }
       paintedLanes(a,mark,lod)
       if(fine)for(const lane of [-3.76,0,3.76])for(const k of sides)
@@ -228,14 +233,14 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
         const f=(j+.5)/posts,dir=work.basis(f),cross:V=[-dir[2],0,dir[0]]
         const point=(along:number,out:number,h:number)=>position(f+along/a.length,s*out,h)
         const centre=point(0,4.343,-4.78)
-        b.box(t.frame,centre,[.59,7.721,.672],0,[dir,Y,cross])
+        b.box(t.frame,centre,[.59,7.721,.672],fine?.048:0,[dir,Y,cross])
         const run=Math.min(6.35,a.length/posts*.394)
         if(run<1.8)continue
         const peak=-7.952+run
-        b.box(t.flank,point(0,4.925,peak),[.892,.949,1.464],0,[dir,Y,cross])
+        b.box(t.flank,point(0,4.925,peak),[.892,.949,1.464],fine?.076:0,[dir,Y,cross])
         for(const k of sides){
           const root=point(k*.282,5.24,peak-.282),foot=point(k*run,5.24,-7.952)
-          b.beam(t.rib,root,foot,.476,.406)
+          b.beam(t.rib,root,foot,.476,.406,fine?.036:0)
         }
         if(fine){
           const rail=add(centre,mul(cross,s*.353))

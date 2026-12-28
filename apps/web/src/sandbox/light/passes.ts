@@ -12,6 +12,7 @@ import { lampsGLSL } from './lamps'
 import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
+import { terms, skyglow, reflectionPath, moonPath } from '../citykit/roadlights/radiance'
 import { inversion } from '../citykit/glazing/inversion'
 import { iceLight } from '../sky/approach'
 import { cloudFace, cloudOnto } from '../sky/cloudscape'
@@ -59,6 +60,7 @@ layout(location=2) out vec4 guide;` +
   reproject +
   pathPixel +
   String.raw`
+${terms}
 uniform sampler2D bouncePast,guidePast;
 uniform float sparing,kindled,shown;
 uniform vec3 sunward,sunLight,ambientGain;
@@ -149,13 +151,16 @@ vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
     if(gap>.003*seen+.02&&gap<.5+1.6*(t-last)){
       vec4 meta=texelFetch(surfaceMeta,c,0);
       int kind=int(meta.a*255.+.5)&7;
-      if(kind==0||kind==5||texelFetch(emission,c,0).a>.5)continue;
+      vec4 emitted=texelFetch(emission,c,0);
+      if(kind==0||kind==5||emitted.a>.5)continue;
       vec3 n=normalOf(texelFetch(surfaceNormal,c,0)),tone=texelFetch(surfaceBase,c,0).rgb;
       vec3 around=skyGain*skyward(normalize(n+vec3(0.,.35,0.)),skyMips-1.)*(.42+.3*max(0.,n.y))*meta.b;
       float facing=kind==3?.35+.35*max(0.,dot(n,sunward)):max(0.,dot(n,sunward));
       // It fades where the walk ends, by its length or by the edge of the picture.
       vec2 rim=min(at,1.-at);
-      return vec4(tone*tone*(sunLight*facing*meta.g*.3183+around),(1.-smoothstep(.5,1.,t/reach))*smoothstep(0.,.08,min(rim.x,rim.y)));
+      vec3 reflected=tone*tone*(sunLight*facing*meta.g*.3183+around);
+      reflected+=urbanNight.x*unpack(emitted.rgb)*(kind==4?.04:kindled);
+      return vec4(reflected,(1.-smoothstep(.5,1.,t/reach))*smoothstep(0.,.08,min(rim.x,rim.y)));
     }
   }
   return vec4(0.);
@@ -213,6 +218,7 @@ void main(){
   light=sample_(from,d,40.,skyMips*.62,skyGain,true,far);
   // What stands close by hides the sky and gives back a little of its own.
   if(grounded>.5&&!aboard(code)&&nearby(P+N*lift,d,clamp(.09*depth,1.5,14.),clamp(.05*depth,.4,7.),8,stratum(gl_FragCoord.xy,6.).x))light*=.12;
+  ${moonPath}
   // Light that enters foam and water in the open spreads below the surface and
   // comes out again in the shade of a ship.
   if(kind==5||kind==6)light=mix(light,skyward(N,skyMips-1.)*skyGain,kind==6?.5:.35);
@@ -231,6 +237,7 @@ void main(){
       // Where the walk leaves the picture, what hides the sky over the water still hides it.
       seen=mix(seen*smoothstep(.2,.8,meta.b),near_.rgb,near_.a);
     }
+    ${reflectionPath}
     seen=max(seen,vec3(0.));seen*=min(1.,14./max(.001,luminance(seen)));
     mirror=vec4(seen,min(far,3000.));
   }else mirror=rest?vec4(0.,0.,0.,-1.):vec4(light,60.);
@@ -394,6 +401,8 @@ export const shadeShader = (
   snowNoise +
   cloudGround +
   String.raw`
+${terms}
+${skyglow}
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
 uniform samplerCube sky;
@@ -573,6 +582,7 @@ void main(){
       float y=(mat3(toSite)*(-V)).y;
       light=pack(snowReturn(unpack(light),1.-smoothstep(.12,.55,y)));
     }
+    if(urbanNight.x>0.)light=pack(unpack(light)+cityVeil(P,eye,open));
     outColor=vec4(light,1.);return;
   }
   vec3 N=normalOf(texelFetch(surfaceNormal,q,0));
@@ -681,8 +691,13 @@ void main(){
     vec3 way=ways.xyz/max(ways.w,1e-6);
     float facing=max(0.,(dot(N,way)+.1)/1.1)+.12*max(0.,1.-length(way));
     // The eye gets used to the colour of lamps, so snow under them still looks white.
-    sum=mix(vec3(dot(sum,vec3(.2126,.7152,.0722))),sum,.3);
-    light=max(light,sum/w*facing*body*.3183*mix(1.,ao,.5));
+    sum=mix(vec3(dot(sum,vec3(.2126,.7152,.0722))),sum,.3+.46*urbanNight.x);
+    vec3 pool=sum/w*facing*body*.3183*mix(1.,ao,.5);
+    // Preserve baked apron fronts. A pool on lit paving still adds
+    // its own spectrum, with a soft limit in a crowded loading bay.
+    vec3 floorLight=max(light,pool);
+    float share=.74*urbanNight.x/(1.+.21*luminance(pool));
+    light=floorLight+share*min(light,pool);
   }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
   // What lamps send here, as a white surface would show it.
@@ -722,6 +737,7 @@ void main(){
     }
     seen=pack(air);
   }else seen=mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.)));
+  if(urbanNight.x>0.)seen=pack(unpack(seen)+cityVeil(P,eye,false));
   outColor=vec4(seen,low.a);
 }`
 ).replaceAll('COARSE', String(COARSE)).replaceAll('WHIRLS', String(whirlCount))

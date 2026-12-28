@@ -5,6 +5,7 @@ import type {Scene} from '@babylonjs/core/scene'
 import {Vector3,Vector4} from '@babylonjs/core/Maths/math.vector'
 import type {Triple} from '../simulation/schema.ts'
 import type {AloftRequest,AloftResult} from './requests.ts'
+import {projectMoon} from '../citykit/roadlights/afterDark'
 import {moonAt} from './orbit.ts'
 import {grain} from './tiles.ts'
 
@@ -96,6 +97,7 @@ export function createMoon(scene:Scene,shader:ShaderMaterial,free:()=>boolean){
   // A ship that never rests would keep the planet loading for ever.
   if(!asked&&(free()||performance.now()>patience)){asked=true;survey()}
   place.set(...project(seen.way),seen.radius)
+  projectMoon(scene,place)
   const [e,n,o]=seen.axes.map(project)
   shader.setVector4('moon',place)
    .setVector3('moonEast',east.set(...e)).setVector3('moonNorth',north.set(...n)).setVector3('moonOut',out.set(...o))

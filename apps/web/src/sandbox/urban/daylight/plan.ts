@@ -82,7 +82,11 @@ export type Profile={x:number,z:number,u:number,v:number,top:number}[]
 export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Array, field:Field, templates?:Uint16Array, near?:Near){
   page.fill(0)
   const sheet=near?.sheet
-  sheet?.fill(0)
+  if(sheet){
+    yield
+    sheet.fill(0)
+    yield
+  }
   const front:Frontage|undefined=near?{lights:new Uint32Array(16),x:0,z:0,u:0,v:0}:undefined
   let apertures=0
   const radius=field.unit*width*.5+420
@@ -90,8 +94,12 @@ export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Arra
   const inset=field.unit===steps[0]?1.6:0
   const plazas=plazaPlan(city).at
   let work=0
-  const interval=near?48:1360
+  const interval=field.unit===steps[0]?32:1360
+  const measured:ReturnType<Near['read']>[]=[]
   for(let i=0;i<city.wards.length;i++){
+    // An arrival over bare terrain can skip thousands of distant wards
+    // without reaching a single rasterized address.
+    if((i&1023)===1023)yield
     const ward=city.wards[i], x=ward[0],z=ward[1]
     if(Math.abs(x-field.x)>radius||Math.abs(z-field.z)>radius)continue
     const [,,u,v,level,d,c,s,start,count,,seed]=ward
@@ -118,30 +126,41 @@ export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Arra
       if(profile?.length){
         const r=turn===0?c:turn===1?-s:turn===2?-c:s
         const t=turn===0?s:turn===1?c:turn===2?-s:-c
+        let openings=0
         if(near&&front){
-          const {sections}=near.read(type,w,l,h)
+          if(!measured[type]){
+            // A first encounter reads four elevations. Give the caller
+            // a chance to defer the next design in a dense new precinct.
+            measured[type]=near.read(type,w,l,h)
+            yield
+          }
+          const {sections}=measured[type]
           front.u=2/w;front.v=2/l
           for(let q=0;q<16;q++){
             const lights=turnWindows(sections[q],r,t)
             front.lights[q]=lights
-            apertures|=lights
+            openings|=lights
           }
+          apertures|=openings
         }
+        const stamp=openings?front:undefined
         for(const m of profile){
-          if(front){front.x=m.x;front.z=m.z}
+          if(stamp){stamp.x=m.x;stamp.z=m.z}
           draw(page,field,wx+m.x*r+m.z*t,wz-m.x*t+m.z*r,Math.max(1,m.u-inset),Math.max(1,m.v-inset),r,t,below,level+m.top,
-            sheet,front?wall(0,m.top):shut,front)
+            sheet,stamp?wall(0,m.top):shut,stamp)
         }
       }else draw(page,field,wx,wz,(turn%2?l:w)-inset,(turn%2?w:l)-inset,c,s,below,level+h+(f>=9&&f<=15?22:0),sheet)
     }
     work+=count+1
     if(work>=interval){work=0;yield}
   }
+  yield
   if(city.gate)for(const {box} of gateBoxes(city.gate,{x:field.x,z:field.z,radius})){
     const [x,z,u,v,low,h,c,s]=box
     draw(page,field,x,z,u,v,c,s,low,low+h,sheet,h>6?shut:0)
-    if(++work>=interval){work=0;yield}
+    if(++work>=interval||u*v>12000*field.unit*field.unit){work=0;yield}
   }
+  yield
   if(!distant)for(const {box} of motorwayBoxes(city, {x:field.x,z:field.z,radius})){
     const [x,z,u,v,low,h,c,s]=box
     // The road collision envelope includes a 13 m underslung chord

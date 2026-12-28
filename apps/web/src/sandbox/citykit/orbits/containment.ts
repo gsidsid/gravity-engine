@@ -1,11 +1,12 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
-import { type V, type Coating, add, mul, Y } from '../../vessel/geometry'
+import { type V, type Coating, add, mul, sub, Y } from '../../vessel/geometry'
 import { stock } from '../../urban/terminal/profiles'
 import { radialCut } from '../mobility/interlock.ts'
 import { exchange, type Mark } from './alignment.ts'
-import type { Fairing } from './fairing'
+import { fairing, type Fairing } from './fairing'
+import { grade } from './grade'
 
 const galv=metal.satin(0x889397),oxide=metal.enamel(0x86442c)
 const dark=metal.carbon(0x323b40),shoulder=metal.grit(0x5b6465)
@@ -54,8 +55,13 @@ const lowRolled=crown(6.104,6.343,2.108,1.927,galv)
 const lowSnow=crown(6.064,6.371,2.194,1.848,white)
 const lowPress=crown(6.058,6.317,2.121,1.582,oxide)
 
-export function containment(g:Works,theme:PortTheme,lod:number,a:Mark,b:Mark,s:number,work:Fairing){
+type Cut=(mark:Mark,w:number,h:number)=>V
+export function containment(g:Works,theme:PortTheme,lod:number,a:Mark,b:Mark,s:number,source:Fairing|Cut){
   if(s<0&&a.opening)return
+  // A stand-alone fence can still supply the original surveyed centre
+  // cut, while the installed deck shares one full set of fairing stations.
+  const work=typeof source==='function'?
+    fairing(g,a,b,sub([a.x,a.y,a.z],source(a,0,0)),grade(a,b),lod,true):source
   const t=stock[theme],fine=lod===2,ice=theme==='ice',dry=theme==='badlands'
   const gap=radialCut(a,s),n:V=[-a.dz,0,a.dx]
   const at=(f:number,w:number,y:number)=>work.position(f,s*w,y)
@@ -121,5 +127,72 @@ export function containment(g:Works,theme:PortTheme,lod:number,a:Mark,b:Mark,s:n
   else{
     run(0,gap.from,false,gap.first)
     run(gap.to,1,gap.last,false)
+  }
+}
+
+// Pressed side markers sit in the sacrificial strip with the lens below
+// the lip of the die. Keep a similar luminous aperture at medium range.
+export function markers(g:Works,theme:PortTheme,lod:number,a:Mark,s:number,work:Fairing){
+  if(!lod||s<0&&a.opening)return
+  const b=g.g,ice=theme==='ice',dry=theme==='badlands'
+  const gap=radialCut(a,s),count=Math.max(1,Math.round(a.length/7))
+  const rim=ice?white:dry?oxide:galv,eye=s>0?amber:milk
+  for(let i=0;i<count;i++){
+    const f=(i+.5)/count
+    if(gap&&f>=gap.from-.51/a.length&&f<=gap.to+.51/a.length)continue
+    if((a.length/count)<.93)continue
+    const u=work.basis(f),n:V=[s*u[2],0,-s*u[0]]
+    const p=work.position(f,s*6.043,.669)
+    const at=(x:number,y:number,d:number):V=>[
+      p[0]+x*u[0]+d*n[0],p[1]+y,p[2]+x*u[2]+d*n[2],
+    ]
+    const ring=(x:number,y:number,k:number,d:number,top=0):V[]=>k?[
+      at(-x+k,y,d+top),at(x-k,y,d+top),at(x,y-k,d+top),
+      at(x,-y+k,d),at(x-k,-y,d),at(-x+k,-y,d),at(-x,-y+k,d),at(-x,y-k,d+top),
+    ]:[at(-x,y,d),at(x,y,d),at(x,-y,d),at(-x,-y,d)]
+    const connect=(l:V[],r:V[],m:Coating)=>{
+      // The outline shrinks at every station, including the lens
+      // recess. Each face therefore has a positive roadward component.
+      for(let k=0;k<l.length;k++){
+        const j=(k+1)%l.length
+        b.face([l[k],l[j],r[j],r[k]],m,n)
+      }
+    }
+    if(lod===1){
+      const lens=ring(.155,.04,0,.081)
+      connect(ring(.313,.122,0,-.036),lens,rim)
+      b.face(lens,eye,n)
+      continue
+    }
+    const peak=ice?.014:dry?.028:.007
+    const back=ring(.313,.122,.058,-.036)
+    const shell=ring(.292,.101,.047,.068,peak)
+    const face=ring(.271,.08,.031,.089,peak)
+    const lip=ring(.173,.052,.019,.089,peak)
+    const lens=ring(.16,.039,.011,.076)
+    connect(back,shell,dark)
+    connect(shell,face,galv)
+    connect(face,lip,rim)
+    connect(lip,lens,gasket)
+    b.face(lens,eye,n)
+    for(const x of [-.224,.224])b.pipe(shoulder,at(x,0,.078),at(x,0,.119),.023,6)
+    if(ice)for(const x of [-.052,.052])b.box(galv,at(x,0,.083),[.011,.093,.025],0,[u,Y,n])
+    if(dry)b.box(oxide,at(0,0,.084),[.34,.014,.024],0,[u,Y,n])
+
+    const station=a.station+a.length*f
+    if(Math.floor(station/7)%2||a.length/count<1.25)continue
+    // Alpine rain catch, heated frost slot, or replaceable sand vanes.
+    // Keep their lowest corner above the steepest cross-joint grade.
+    const base=work.position(f,s*5.96,.171)
+    const toe=(x:number,y:number,d:number)=>add(base,add(mul(u,x),add(mul(Y,y),mul(n,d))))
+    b.loft(shoulder,[[-.026,.087,.406,.039],[.022,.072,.391,.034]],base,[n,Y,u])
+    b.box(gasket,toe(0,0,.024),[.676,.104,.028],0,[u,Y,n])
+    if(ice){
+      for(const y of [-.031,.031])b.box(galv,toe(0,y,.047),[.69,.018,.035],0,[u,Y,n])
+    }else if(dry){
+      for(const x of [-.234,-.078,.078,.234])
+        b.beam(oxide,toe(x-.052,-.052,.042),toe(x+.052,.052,.042),.03,.032)
+    }else for(const x of [-.25,-.125,0,.125,.25])
+      b.box(dark,toe(x,0,.044),[.032,.119,.038],0,[u,Y,n])
   }
 }

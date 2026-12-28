@@ -623,8 +623,14 @@ export function facesOf(position: ArrayLike<number>, uv: ArrayLike<number>) {
       up = top.map((x, j) => x - low[j]) as Face['up']
     // Adding another facade earlier in a streamed prototype must not
     // renumber all remaining rooms. Anchor to its surveyed lower corner.
-    const idAt = Math.round(low[0] * 4) * 181 + Math.round(low[1] * 4) * 89 +
-      Math.round(low[2] * 4) * 113 + Math.round(across[0]) * 47 + Math.round(across[2]) * 59
+    // The close drawing raises the shop sill to receive the top cap.
+    // Its lintel and centreline survive that change of scale. A rider
+    // approaching a shop should retain the same merchandise and lamps.
+    const idAt = display?.shop
+      ? Math.round(low[0]+.5*across[0])*181 + Math.round(top[1])*89 +
+        Math.round(low[2]+.5*across[2])*113 + Math.round(across[0])*47 + Math.round(across[2])*59
+      : Math.round(low[0] * 4) * 181 + Math.round(low[1] * 4) * 89 +
+        Math.round(low[2] * 4) * 113 + Math.round(across[0]) * 47 + Math.round(across[2]) * 59
     const seed = 1 + (((idAt + id * 97) % 997) + 997) % 997
     const face: Face = { id, corner: low, across, up, seed }
     if (display?.shop) face.shop = true

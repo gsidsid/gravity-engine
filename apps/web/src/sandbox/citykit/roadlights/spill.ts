@@ -21,7 +21,7 @@ export function lanePools(){
     for(let i=0;i<n*EMBER;i+=EMBER){
       if(data[i+11]>=0)continue
       const x=data[i],y=data[i+1],z=data[i+2],power=data[i+3]
-      if(power<2100||y<eye.y-5||(x-eye.x)**2+(z-eye.z)**2>112*112)continue
+      if(power<2100||y<eye.y-72||(x-eye.x)**2+(z-eye.z)**2>112*112)continue
       const a=data[i+8],b=data[i+10],length=Math.hypot(a,b)
       if(length<.01)continue
       const dx=a/length,dz=b/length

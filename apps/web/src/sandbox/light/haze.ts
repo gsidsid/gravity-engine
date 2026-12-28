@@ -12,6 +12,7 @@ import { camera, response } from './glsl'
 import { candelaOf, EMBER, Hearth, Kindling, placeEmbers } from './embers'
 import type { Web } from './web'
 import { advance, type Slices } from '../view/slices'
+import { dusk } from '../citykit/roadlights/afterDark'
 import { daylight as shares } from '../sky/daylight'
 
 /** What the air between the lens and a lamp is like. */
@@ -165,6 +166,8 @@ float showing(vec2 uv,float depth,float ring){
 const haloVertex = vertexHead + camera + sources + seen + String.raw`
 flat out vec3 vAt,vLight,vAxis;
 flat out vec4 vSpan;     // radius, reach, share that shows, distance
+flat out float downlight;
+uniform float streetAir;
 void main(){
   Ember e=emberAt(gl_InstanceID);
   vec3 eye=observer[3].xyz,to=e.at-eye;
@@ -174,6 +177,13 @@ void main(){
   // Distance from the source at which its halo is no longer worth drawing.
   float reach=beam.x*e.power*lost*.55/beam.w;
   reach=min(reach,min(4./beam.x,900.));
+  // A shielded street optic lights a volume below the fixture even
+  // when the lamp itself is hidden by the beam's steel fascia.
+  downlight=e.beat<0.?streetAir:0.;
+  if(streetAir>0.){
+    float span=clamp(1.66*sqrt(max(e.power,0.)),0.,31.);
+    reach=min(38.,max(reach,span*(downlight>0.?1.:.34)*streetAir));
+  }
   vSpan=vec4(max(.05,e.radius),reach,1.,d);
   vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;
   vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
@@ -201,6 +211,7 @@ uniform vec2 full;
 uniform vec4 beam;
 flat in vec3 vAt,vLight,vAxis;
 flat in vec4 vSpan;
+flat in float downlight;
 layout(location=0) out vec4 outColor;
 ` + camera + String.raw`
 vec4 upTo(float a){
@@ -217,6 +228,30 @@ void main(){
   vec3 to=vAt-observer[3].xyz;
   float b=dot(to,ray),off=sqrt(max(1e-6,dot(to,to)-b*b));
   if(off>=vSpan.y)discard;
+  if(downlight>.001){
+    // Integrate only the part of this shield's beam crossed by the
+    // sightline, stopping at the visible depth. Four strata keep the
+    // projected width stable at a grazing view and soften its cut-off.
+    float chord=sqrt(max(.0,vSpan.y*vSpan.y-off*off));
+    float a=max(0.,b-chord),endPoint=min(wall,b+chord);
+    if(endPoint<=a)discard;
+    float stepM=(endPoint-a)*.25;
+    float total=0.;
+    for(int j=0;j<4;j++){
+      float t=a+stepM*(.5+float(j));
+      vec3 w=ray*t-to;
+      float d2=dot(w,w);
+      vec3 beamDir=w*inversesqrt(max(.036,d2));
+      float mu=dot(beamDir,vAxis);
+      float mask=smoothstep(.46,.86,mu)*max(0.,mu);
+      float endFade=max(0.,1.-d2/(vSpan.y*vSpan.y));
+      float phase=.039+.102*pow(max(0.,-dot(beamDir,ray)),3.);
+      total+=mask*phase*endFade*endFade/(d2+vSpan.x*vSpan.x+.29);
+    }
+    float left=exp(-.58*beam.x*max(0.,b));
+    outColor=vec4(vLight*(left*stepM*total*beam.x*downlight),1.);
+    return;
+  }
   float D=max(off,vSpan.x*.5);
   // What stands in front of the source also shades the air before it.
   float open=mix(vSpan.z,1.,smoothstep(-1.5,1.5,wall-b));
@@ -395,6 +430,11 @@ export class Haze {
    * picture can tell them apart. */
   private readonly still: Record<'halo' | 'core', Table>
   private readonly live: Table
+  // The independent city table prevents airport traffic from evicting
+  // street lighting. It is already in curved world coordinates.
+  private readonly streets: Table
+  private readonly world = Matrix.Identity()
+  private airport = false
   private hearth?: Hearth
   private signature = ''
   private place?: number
@@ -421,7 +461,7 @@ export class Haze {
         engine,
       )
     const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock']
-    this.effects = { halo: make(haloVertex, haloFragment, shared), core: make(coreVertex, coreFragment, [...shared, 'glare']), pool: make(poolVertex, poolFragment, shared) }
+    this.effects = { halo: make(haloVertex, haloFragment, [...shared, 'streetAir']), core: make(coreVertex, coreFragment, [...shared, 'glare']), pool: make(poolVertex, poolFragment, shared) }
     this.vao = (engine._gl as WebGL2RenderingContext).createVertexArray()!
     this.sums = new RawTexture(sums(), 256, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
     this.sums.name = 'Light • scattering'
@@ -433,12 +473,13 @@ export class Haze {
     }
     this.still = { halo: table('Light • halos', HALOS), core: table('Light • lamps', CORES) }
     this.live = table('Light • moving lamps', HALOS)
+    this.streets = table('Light • streets', 4 * WIDE)
   }
   get ready() {
-    return this.effects.halo.isReady() && this.effects.core.isReady()
+    return this.effects.halo.isReady() && this.effects.core.isReady() && (!this.pools || this.effects.pool.isReady())
   }
   get count() {
-    return { found: this.hearth?.size ?? 0, halos: this.still.halo.count, lamps: this.still.core.count, moving: this.live.count }
+    return { found: this.hearth?.size ?? 0, halos: this.still.halo.count, lamps: this.still.core.count, moving: this.live.count, streets: this.streets.count }
   }
 
   /** Look for sources again when the site or its buildings have changed. */
@@ -525,6 +566,27 @@ export class Haze {
     this.hidden.length = 0
   }
 
+  private prepareStreets(){
+    const {data:d,limit}=this.streets
+    let n=0
+    if(this.on&&this.local.size&&this.ready){
+      for(const {root,data,count} of this.local){
+        if(!count||!root.isEnabled())continue
+        const m=root.computeWorldMatrix(true).m
+        for(let i=0;i<count&&n<limit;i++){
+          const at=i*EMBER,j=n++*EMBER
+          for(let t=3;t<EMBER;t++)d[j+t]=data[at+t]
+          for(let t=0;t<3;t++){
+            d[j+t]=m[t]*data[at]+m[t+4]*data[at+1]+m[t+8]*data[at+2]+m[t+12]
+            d[j+t+8]=m[t]*data[at+8]+m[t+4]*data[at+9]+m[t+8]*data[at+10]
+          }
+        }
+      }
+    }
+    this.streets.count=n
+    if(n)this.streets.texture.update(d)
+  }
+
   /** Before the scene is drawn: choose what to draw from this place. */
   prepare(site: TransformNode | undefined, eye: Vector3) {
     const active = this.on && !!site?.isEnabled() && this.web.usable && this.ready
@@ -541,8 +603,12 @@ export class Haze {
     // Slow frames take larger pieces, or the search would take minutes there.
     if (active && this.search && advance(this.search, Math.min(100, Math.max(3, gap * 0.15)))) this.search = undefined
     for (const mesh of this.hidden) mesh.isVisible = !active
-    this.active = active && !!this.hearth
-    if (!this.active) return
+    // The street survey is ready independently of ray geometry. Keep
+    // the lamp table usable during arrival and acceleration-tree updates.
+    this.prepareStreets()
+    this.airport = active && !!this.hearth
+    this.active = this.airport || this.streets.count>0
+    if (!this.airport){this.live.count=0;return}
     const at = Vector3.TransformCoordinates(eye, this.inverse)
     // A few metres change nothing for a far group, but near ones split. In
     // fast flight the two lists take turns.
@@ -556,20 +622,6 @@ export class Haze {
     let n = 0
     for (const { mesh, toSite } of this.moving)
       if (mesh.isEnabled()) this.lamps(mesh, toSite, (v) => n < HALOS && this.live.data.set(v, n++ * EMBER))
-    if(this.local.size){
-      for(const {root,data,count} of this.local){
-        if(!count||!root.isEnabled())continue
-        const m=root.computeWorldMatrix(true).multiply(this.inverse).m
-        for(let i=0;i<count&&n<HALOS;i++){
-          const at=i*EMBER,j=n++*EMBER,d=this.live.data
-          for(let t=3;t<EMBER;t++)d[j+t]=data[at+t]
-          for(let t=0;t<3;t++){
-            d[j+t]=m[t]*data[at]+m[t+4]*data[at+1]+m[t+8]*data[at+2]+m[t+12]
-            d[j+t+8]=m[t]*data[at+8]+m[t+4]*data[at+9]+m[t+8]*data[at+10]
-          }
-        }
-      }
-    }
     this.live.count = n
     if (n) this.live.texture.update(this.live.data)
   }
@@ -600,10 +652,30 @@ export class Haze {
     if (kind === 'halo') effect._bindTexture('phaseSums', this.sums.getInternalTexture())
     engine.applyStates()
     engine.bindVertexArrayObject(this.vao, null as never)
-    for (const { texture, count } of [this.still[kind === 'core' ? 'core' : 'halo'], this.live]) {
-      if (!count) continue
-      effect._bindTexture('embers', texture.getInternalTexture())
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
+    const emit=(table:Table)=>{
+      if(!table.count)return
+      effect._bindTexture('embers', table.texture.getInternalTexture())
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, table.count)
+    }
+    if(this.airport){
+      if(kind==='halo')effect.setFloat('streetAir',0)
+      emit(this.still[kind==='core'?'core':'halo'])
+      emit(this.live)
+    }
+    if(this.streets.count){
+      const night=dusk(now.sunHeight)
+      const wet=Math.max(now.precipitation, Math.min(1,4800/Math.max(5,now.sight_m)))
+      const sigma=3.912/Math.max(5,now.sight_m)
+      // Dust and condensation catch light locally. Only change the
+      // emitter's scattering integral. The weather and flight visibility
+      // remain the same outside the illuminated volume.
+      const scatter=kind==='halo'
+      const density=scatter?sigma+night*(.00048+.00034*wet):sigma
+      const gain=scatter?1+night*2.38:kind==='pool'?ground*(1+.16*night):1
+      effect.setMatrix('siteToWorld',this.world)
+      if(scatter)effect.setFloat('streetAir',night)
+      effect.setFloat4('beam',density,now.forward,share*lamp*gain,this.threshold)
+      emit(this.streets)
     }
     ;(engine as unknown as { _unbindVertexArrayObject(): void })._unbindVertexArrayObject()
     engine.setAlphaMode(Constants.ALPHA_DISABLE)
@@ -612,6 +684,7 @@ export class Haze {
     this.show()
     for (const t of Object.values(this.still)) t.texture.dispose()
     this.live.texture.dispose()
+    this.streets.texture.dispose()
     this.sums.dispose()
     this.effects.halo.dispose()
     this.effects.core.dispose()

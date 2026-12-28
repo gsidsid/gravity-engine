@@ -61,7 +61,7 @@ export function warren(g:Works,theme:PortTheme,span:Span,origin:V,lod:number,wor
       if(pitch>=3.04)for(const d of sides){
         const top=point(centre+d*(pitch*.5-.377),side*4.934,-1.504)
         const toe=point(centre+d*.377,side*4.934,-8.156)
-        shell.beam(t.rib,top,toe,.748,.825)
+        shell.beam(t.rib,top,toe,.748,.825,lod===2?.063:0)
       }
       if(!lod||pitch<3.04)continue
       const forward:V=work?work.basis(centre/a.length):[a.dx,0,a.dz]
