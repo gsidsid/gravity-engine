@@ -49,6 +49,7 @@ const observed=finish.replace(where,()=>where+`
 const browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']})
 try{
   const page=await browser.newPage()
+  page.on('console',message=>console.log(message.text()))
   const result=await page.evaluate(({charts,observed,pitch})=>{
     const W=404,H=158
     const canvas=(w,h)=>{
@@ -175,7 +176,8 @@ try{
       const d=draw(i,ice,false,false,0,0,.364)
       const trace=draw(i,ice,false,true)
       const inclined=draw(i,ice,false,true,2.232,-.103)
-      let displaced=0
+      const changes={}, examples=[]
+      let displaced=0, interior=0
       let n=0,m=0,sq=0,z=0,drift=0,parallax=0,clipped=0,miss=0
       let top=0,head=0,back=0
       for(let j=0;j<a.length;j+=4){
@@ -185,7 +187,17 @@ try{
         clipped+=Number(y>=249||night>=249)
         drift+=Math.abs(y-light(c,j))
         parallax+=Math.abs(y-light(d,j))
-        if(tag!==inclined[j]||Math.abs(inclined[j+2]-trace[j+2])>1)displaced++
+        if(tag!==inclined[j]||Math.abs(inclined[j+2]-trace[j+2])>1){
+          displaced++
+          const kind=[tag,inclined[j]].sort((a,b)=>a-b).join('/')
+          changes[kind]=(changes[kind]??0)+1
+          const edge=[4,-4,4*W,-4*W].some(d=>trace[j+d]!==tag||Math.abs(trace[j+d+2]-trace[j+2])>1)
+          if(!edge)interior++
+          if(examples.length<6||!edge&&examples.length<12){
+            const cell=j/4
+            examples.push([cell%W,Math.floor(cell/W),edge?1:0,tag,inclined[j],trace[j+2],inclined[j+2]])
+          }
+        }
         const height=1+3*trace[j+1]/255
         if(tag>14||trace[j+2]===0||trace[j+2]===255)miss++
         else coverage[tag]++
@@ -195,6 +207,7 @@ try{
         if(tag===6||tag===10)top++
       }
       const mean=m/n,sigma=Math.sqrt(sq/n-mean*mean)
+      if(displaced>15)console.log(name,JSON.stringify({changes,interior,examples}))
       rows.push({name,pixels:n,mean,sigma,night:z/n,drift:drift/n,motion:parallax/n,clipped,miss,displaced,head,back,top})
       if(miss||n<3900||drift/n>1.1||displaced>.001*n)errors.push(name+' chart or placement')
       if(clipped>.004*n||mean<12||mean>145||z/n>155||sigma<4)errors.push(name+' exposure')
