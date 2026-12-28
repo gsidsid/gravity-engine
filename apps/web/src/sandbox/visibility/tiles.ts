@@ -1,6 +1,7 @@
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { GroundBounds } from '../land/bounds.ts'
+import { submerged } from './seabed.ts'
 
 // Return the fraction of a tile side reachable from the most restrictive
 // corner, measured along X plus Z. Two spans the whole diagonal, negative
@@ -43,5 +44,5 @@ export function coverage(mesh: Mesh, planes: readonly Plane[], corner: { x: bool
       corner.z = n.z > 0
     }
   }
-  return reach
+  return submerged(mesh, info as GroundBounds) ? -1 : reach
 }

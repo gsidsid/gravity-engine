@@ -773,6 +773,9 @@ export function createLand(
     /** Heights of the drawn tiles, for whatever meets the ground. */
     heights: ledger?.texture,
     above: tiles?.above,
+    seabed: ledger && tiles && rays && data.globe && data.theme !== 'ice' &&
+      data.sea !== undefined && !data.port && !data.town && !dug?.length
+      ? { root, level: data.sea, below: tiles.below, showing: tiles.showing } : undefined,
     handoff: tiles?.handoff,
     get contactShare() { return contactShare },
     get tiles() {

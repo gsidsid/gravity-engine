@@ -242,15 +242,20 @@ export function stepped<T extends TileKey>(
     // close tiles under the eye. One extra level fits inside the
     // existing stitched shoulder. Keep the ordinary survey unchanged.
     const threshold = t.level + (arriving ? 4 : sprint && t.level < 0 ? 3 : 2)
+    // A corner has one common vertex. During a fast crossing, let
+    // stitch() match that point one level further out without withdrawing
+    // four resident siblings. A shared side still needs the full shoulder.
+    // Keep the existing support for the 4 m and 2 m contact grids.
+    const diagonal = arriving && sprint && t.level >= 0 ? threshold + 1 : threshold
     return (
-      (at(x - fraction, z - fraction)?.level ?? finest) >= threshold ||
+      (at(x - fraction, z - fraction)?.level ?? finest) >= diagonal ||
       (at(x, z - fraction)?.level ?? finest) >= threshold ||
-      (at(x + n, z - fraction)?.level ?? finest) >= threshold ||
+      (at(x + n, z - fraction)?.level ?? finest) >= diagonal ||
       (at(x - fraction, z)?.level ?? finest) >= threshold ||
       (at(x + n, z)?.level ?? finest) >= threshold ||
-      (at(x - fraction, z + n)?.level ?? finest) >= threshold ||
+      (at(x - fraction, z + n)?.level ?? finest) >= diagonal ||
       (at(x, z + n)?.level ?? finest) >= threshold ||
-      (at(x + n, z + n)?.level ?? finest) >= threshold
+      (at(x + n, z + n)?.level ?? finest) >= diagonal
     )
   }
   let drawn: Set<T> | undefined, again = true

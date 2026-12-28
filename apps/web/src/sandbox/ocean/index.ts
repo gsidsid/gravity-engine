@@ -41,6 +41,8 @@ import { between } from '../simulation/stations'
 import type { Place } from '../simulation/worlds'
 import { createSpindrift } from './spindrift'
 import type { Blast } from './wash'
+import { seaCover, type Seabed } from '../visibility/seabed.ts'
+import { RADIUS } from '../simulation/body.ts'
 
 export type { OceanFrame } from './waves'
 
@@ -160,6 +162,8 @@ function windSea(scene: Scene, water: ShaderMaterial, sea: Sea) {
     body = new Vector4()
   let prepared = NaN, shown = NaN
   return {
+    long: layers[0].cascade.pixels,
+    middle: layers[1].cascade.pixels,
     reset() {
       prepared = shown = NaN
       for (const { cascade } of layers) cascade.reset()
@@ -444,6 +448,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const bands = rays ? undefined : spectrumPair(scene, water)
   const winds = rays ? windSea(scene, water, sea) : undefined
   let shelf: Elevations | undefined, level = 0, detailActive = false
+  const cover = winds && RADIUS >= 1e6 ? seaCover(mesh, water, winds.long, winds.middle) : undefined
   let above: ((x: number, z: number, reach: number, floor: number) => boolean) | undefined
   const fromScreen = new Matrix()
   const hidden = (state: OceanFrame) => {
@@ -547,7 +552,8 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     if (winds) {
       // Integrate the wind so a gust does not shift a whole flight of history.
       water.setVector2('gustOrigin', gustOrigin.set(offset[0] - 0.7 * travel[0], offset[1] - 0.7 * travel[2]))
-      winds.update(time, state.wind, offset, !!wash || !hidden(state))
+      const visible = !!wash || !hidden(state)
+      winds.update(time, state.wind, offset, visible)
       shore?.update(state.wind)
       // Surf comes in with the period and height of the whole swell.
       let energy = 0,
@@ -581,6 +587,8 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         frozen.set(0.97 * cover * cover * (3 - 2 * cover), 0, 0, 0.15 + 0.05 * Math.max(0, cold))
       }
       water.setVector4('ice', frozen)
+      if (visible && drawn) cover?.update(state, surf.y, roller, frozen, wash)
+      else cover?.reset()
       water.setVector4('surf', surf).setFloat('rain', light!.frame.weather.rain).setFloat('detailGrain', grain())
       params.set(time, beat++ % 4096, likeEarth(sea, speed), wash)
     } else {
@@ -614,6 +622,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     restart() {
       bands?.reset()
       winds?.reset()
+      cover?.reset()
       spindrift.restart()
       current = rippleCurrent()
       lastImpact = undefined
@@ -622,12 +631,14 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       dry()
     },
     /** Heights of the ground tiles that are drawn, from `land/footings.ts`. */
-    setGround(heights: BaseTexture, higher?: typeof above) {
+    setGround(heights: BaseTexture, higher?: typeof above, seabed?: Seabed) {
       above = higher
+      cover?.bind(seabed)
       if (rays) water.setTexture('terrain', heights)
     },
     setSeabed(base: (Elevations & { fire?: Fire }) | undefined, mean: number, detail = false, place?: Place) {
       coast.set(base, mean, detail, !root.isEnabled())
+      cover?.survey(base, mean, detail)
       if (rays) water.setFloat('seaLevel', mean)
       if (detail) {
         detailActive = !!base
@@ -641,6 +652,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     },
     dispose() {
       dry()
+      cover?.bind()
       anchor.dispose()
       coast.dispose()
       hull?.dispose()
