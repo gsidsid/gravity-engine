@@ -5,6 +5,7 @@ import { arcade } from './arcade'
 import { merchant } from './shops'
 import { diningRoom, type DiningRoom } from './diningPlan'
 import { kitchen } from './diningKitchen'
+import { plenum, stations, waitingBench } from './diningStations'
 import {
   ash, bar, brass, chalk, clay, coal, elm, flax, floor, jade, milk, nickel, olive,
   pendant, rust, steel, table, tea, warm,
@@ -104,27 +105,8 @@ function sink(b:Bench,x:number){
   if(fine)for(let j=0;j<6;j++)box(steel,x+.521+.031*j,1.015,.412,.014,.019,.396)
 }
 
-function pantry(b:Bench,x:number,w:number,scheme:number){
-  const {box,ice,lod,fine}=b
-  const count=Math.max(1,Math.floor(w/1.38))
-  for(let i=0;i<count;i++){
-    const u=x+w*((i+.5)/count-.5)
-    const d=(i%2?.173:.343),h=scheme===1?1.48:2.263
-    const paint=ice?steel:scheme===3?clay:scheme===0?tea:ash
-    box(paint,u,h*.5+.006,d*.5+.078,w/count-.021,h-.009,d)
-    box(zinc,u,h-.036,d+.082,w/count-.051,.108,.073)
-    if(!lod)continue
-    box(coal,u,h-.317,d+.073,w/count-.302,.119,.056)
-    box(i%3?brass:milk,u,h-.308,d+.097,.181,.024,.021)
-    for(const s of pair){
-      box(seal,u+s*.094,.896,d+.083,.029,.431,.046)
-      if(fine)box(nickel,u+s*.095,.813,d+.119,.022,.224,.033)
-    }
-  }
-}
-
 export function roomDrawing(b:Bench,p:DiningRoom){
-  const {box,ice,dry,lod,fine}=b
+  const {box,ice,dry,lod}=b
   const {width:w,start,end,side:s,depth:d,scheme}=p
   const height=3.183,centre=(start+end)*.5*s
   floor(b,centre,w,d,height,dry?elm:ice?steel:ash)
@@ -141,25 +123,21 @@ export function roomDrawing(b:Bench,p:DiningRoom){
   kitchen(b,s*p.galley,scheme,height)
   if(end-p.galley>3.174)sink(b,s*(p.galley+2.069))
   const lo=p.galley+(end-p.galley>3.174?2.872:1.392)
-  if(end-lo>1.26)pantry(b,s*(lo+end)*.5,end-lo-.322,scheme)
-  const wing=start+p.sign
-  const run=end-wing
-  if(run>.647){
-    const mid=(wing+end)*.5*s
-    // The cooking extract is separate from the uphill outside-air intake.
-    box(dry?clay:ice?steel:olive,mid,3.721,1.172,run-.066,.959,2.343)
-    box(seal,mid,3.71,2.347,run-.182,.553,.131)
-    const count=lod?6:3
-    for(let i=0;i<count;i++)box(i%3===0?zinc:coal,mid,3.488+i*(lod?.083:.169),2.415,run-.248,.054,.108)
-    if(fine)for(const k of pair)box(ice?nickel:brass,mid+k*(run*.46-.037),3.712,2.449,.073,.719,.119)
-  }
+  stations(b,lo,end,s,scheme,p.index)
+  plenum(b,start+p.sign,end,s,scheme)
   const seats=p.seats
   for(const [j,q] of seats.entries()){
     const u=s*q.x,wide=q.w>1.907
-    if(!wide||scheme===1||(scheme===3&&j%2===1)){
-      bar(b,u,q.w-.138,d-.291,scheme,q.w>2.748?3:q.w>1.631?2:1)
+    const wait=seats.length>5&&j>0&&(j===Math.round(seats.length*.45)||
+      seats.length>12&&j===seats.length-3)
+    const rail=scheme===1?j%4!==1:scheme===3?j%3===1:scheme===2?j%4===2:scheme===4&&j%5===3
+    if(wait)waitingBench(b,u,q.w-.119,d,scheme)
+    else if(!wide||rail){
+      const count=q.w>2.748?3:q.w>1.631?2:1
+      bar(b,u,q.w-.138,d-.291,scheme,count,!j||(j+p.index)%3!==0)
     }else table(b,u,q.w-.117,d-.553,scheme,j)
-    if(j%2===0||scheme===0)pendant(b,u,ice?2.113:2.044,d-.643,height,scheme)
+    if(!j||!wait&&(j%3===1||scheme===0&&j%2===0))
+      pendant(b,u,ice?2.113:2.044,d-.643,height,scheme)
   }
   if(end-p.outer>5.667){
     // A sideboard behind the reeded pane leaves a turning space at

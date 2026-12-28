@@ -265,6 +265,8 @@ for(const theme of (process.env.THEMES??'alpine,ice,badlands').split(',')){
         await photo(g,[2.41,2.01,glass-5.149],[.12,4.645,glass+.11],.936,8,1)
         await photo(g,[1.1,1.65,glass-2.321],[span*.268,1.917,glass+.154],.871,9,0)
         await photo(g,[-1.1,1.65,glass-2.321],[-span*.268,1.917,glass+.154],.871,9,1)
+        await photo(g,[-.319,1.65,5.287],[0,1.88,1.236],.513,14,0)
+        await photo(g,[.919,1.65,glass-2.614],[1.213,1.03,glass+.591],.832,14,1)
       }
     }
     const label=theme+'/bakery/'+level
@@ -310,9 +312,11 @@ for(const theme of (process.env.THEMES??'alpine,ice,badlands').split(',')){
       await photo(g,[-1.38,1.65,6.9],[-1.823,2.436,1.013],1.086,6,0)
       await photo(s,[.41,1.65,8.61],[-.41,3.522,1.463],1.26,6,1)
       await photo(g,[-1.182,1.647,8.7],[-1.437,1.834,.969],.712,7,0)
+      await photo(g,[-3.376,1.671,4.893],[-2.873,1.441,.923],.794,13,0)
+      await photo(g,[-2.319,1.722,2.717],[-2.577,1.219,.802],1.017,13,1)
     }
   }
-  await sharp({create:{width:W*2,height:H*13,channels:3,background:'#ccc'}}).composite(composite).jpeg({quality:95}).toFile('diningBrands-'+theme+'.jpg')
+  await sharp({create:{width:W*2,height:H*15,channels:3,background:'#ccc'}}).composite(composite).jpeg({quality:95}).toFile('diningBrands-'+theme+'.jpg')
 }
 console.log({tri,rays,ads,devices,issues:issues.size})
 for(const x of issues)console.log(x)

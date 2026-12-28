@@ -97,7 +97,7 @@ export function kitchen(b:Bench,x:number,scheme:number,h:number,width=2.506){
     if(lod)for(let j=-3;j<=3;j++)box(soot,z+.084*j,.988,.63,.051,.02,.017)
   }
   const q=x+a*.606
-  box(rail,q,1.26,.277,.429,.672,.409)
+  box(steel,q,1.26,.277,.429,.672,.409)
   box(skin,q,1.483,.38,.497,.281,.344)
   box(nickel,q,1.338,.493,.352,.047,.181)
   box(soot,q,1.463,.55,.391,.101,.031)
@@ -117,4 +117,3 @@ export function kitchen(b:Bench,x:number,scheme:number,h:number,width=2.506){
     }
   }
 }
-const rail=steel

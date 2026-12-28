@@ -125,7 +125,7 @@ function image(g,from,target,focal,width,height){
   for(let j=0;j<g.idx.length;j+=3){
     const ids=g.idx.slice(j,j+3),[a,b,c]=ids.map(i=>projected[i])
     const u=sub(b,a),v=sub(c,a),D=u[0]*v[1]-u[1]*v[0]
-    if(D<.00001)continue
+    if(ids.some(i=>projected[i][2]<=0)||D<.00001)continue
     const left=Math.max(0,Math.floor(Math.min(a[0],b[0],c[0]))),rightmost=Math.min(width,Math.ceil(Math.max(a[0],b[0],c[0])))
     const top=Math.max(0,Math.floor(Math.min(a[1],b[1],c[1]))),base=Math.min(height,Math.ceil(Math.max(a[1],b[1],c[1])))
     const rgb=ids.map(i=>{

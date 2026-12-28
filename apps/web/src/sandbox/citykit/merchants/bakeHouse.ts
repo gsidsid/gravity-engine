@@ -1,4 +1,5 @@
 import type { counterBench } from '../fitout/dayBake'
+import { cutBatch, flourFold, bagPress } from './diningBread'
 import { metal } from '../../port/metalwork'
 import { X,Y,Z } from '../../vessel/geometry'
 
@@ -35,10 +36,13 @@ export function proofers(b:Bench,stock:Product){
       const y=1.161+r*.334
       line(steel,x,y-.027,.759,1.534,.067,.547)
       line(oven,x,y-.02,1.042,1.511,.047,.092)
-      for(let i=0;i<3;i++){
-        if(r&&i===1)continue
-        stock(b,x+(i-1)*.473,y,.806,i+r)
-      }
+      if(rows===1){
+        stock(b,x+.427,y,.82,1)
+        bagPress(b,x-.292,y,.817)
+      }else if(r){
+        flourFold(b,x-.37,y+.004,.806)
+        stock(b,x+.378,y,.827,2)
+      }else cutBatch(b,x,y+.003,.798)
       if(mid)t.pipe(brass,[x-.772,y+.041,1.098],[x+.768,y+.041,1.098],.014,10)
     }
     if(rows===1){
@@ -96,7 +100,7 @@ export function hotstone(b:Bench,stock:Product){
   for(const s of pair){
     const x=a+s*.321
     t.turn(steel,[x,1.619,.756],[[0,0],[0,.278],[.062,.261],[.063,0]],n,[Y,Z,X])
-    stock(b,x,1.675,.756,s+1)
+    if(s===-1)stock(b,x,1.675,.756,0)
   }
   if(mid){
     for(let j=0;j<5;j++)line(steel,a+(j-2)*.137,1.327,1.037,.041,.126,.022)
@@ -108,10 +112,9 @@ export function hotstone(b:Bench,stock:Product){
     const deck=i===1?1.273:i===2?1.136:1.196
     line(i===1?band:brown,x,(deck+1.024)*.5,.77,1.094,deck-1.015,.647,.011)
     line(leaf,x,deck,.793,1.031,.034,.586)
-    for(let k=0;k<2;k++){
-      if(i===2&&k===1)continue
-      stock(b,x-.253+k*.496,deck+.015,.829,k+i+1)
-    }
+    if(i===1)flourFold(b,x,deck+.015,.799)
+    else if(i===0)stock(b,x+.068,deck+.015,.83,2)
+    else bagPress(b,x-.015,deck+.016,.795)
     for(const s of pair)line(cuff,x+s*.505,deck+.037,.768,.066,.154,.616)
     line(brown,x,deck+.019,1.086,1.089,.131,.051)
     if(mid){

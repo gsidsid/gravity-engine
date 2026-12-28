@@ -141,7 +141,7 @@ const iron=metal.satin(0x364146),wood=metal.grit(0x97684b)
 
 // A short shared meal rail with stools. Its slim cantilever clears the
 // knees. A single occupied place leaves the other stool pulled back.
-export function bar(b:Bench,x:number,w:number,z:number,style:number,count=2){
+export function bar(b:Bench,x:number,w:number,z:number,style:number,count=2,served=true){
   const {box,lod,t,at,fine}=b
   const height=.992,span=w-.127
   box(ash,x,height-.043,z,span,.082,.361)
@@ -168,6 +168,6 @@ export function bar(b:Bench,x:number,w:number,z:number,style:number,count=2){
       box(nickel,u,.347,v,.077,.667,.073)
       b.pan(iron,u,.687,v,.332,.116,.333,.042)
     }
-    if(j===0)crockery(b,u+.031,height+.032,z-.065,1)
+    if(served&&j===0)crockery(b,u+.031,height+.032,z-.065,1)
   }
 }
